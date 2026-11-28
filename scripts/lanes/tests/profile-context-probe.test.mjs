@@ -211,7 +211,7 @@ test('roleCoverageProblems: an agent-only plugin counts as loaded', () => {
   assert.deepEqual(roleCoverageProblems(init, ['impeccable@himmel']), []);
 });
 
-test('roleCoverageProblems: an MCP-only plugin counts as loaded (HIMMEL-4067), needs-auth included', () => {
+test('roleCoverageProblems: an MCP-only plugin counts as loaded, needs-auth included', () => {
   const init = { ...LOADED, skills: [], mcp_servers: [{ name: 'plugin:shadcn-mcp:shadcn', status: 'connected' }, { name: 'plugin:context7:context7', status: 'needs-auth' }] };
   assert.deepEqual(roleCoverageProblems(init, ['shadcn-mcp@himmel', 'context7@claude-plugins-official']), []);
 });

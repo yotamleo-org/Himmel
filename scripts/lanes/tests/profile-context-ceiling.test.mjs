@@ -34,7 +34,7 @@ function fixture(t, reg = registry()) {
 }
 function launch(f, profile, extra = {}) {
   return spawnSync(BASH_BIN, [join(ROOT, 'scripts/handover/chief-kit/headed-arm-worker.sh'),
-    '--dry-run', '--profile', profile, 'HIMMEL-4021-fixture', join(f.dir, 'brief.md'),
+    '--dry-run', '--profile', profile, 'ACME-4021-fixture', join(f.dir, 'brief.md'),
     join(f.dir, 'signal'), '99999999999', join(f.dir, 'launch.log'), 'claude-sonnet-5-5'],
   { cwd: f.dir, env: { ...f.env, ...extra }, encoding: 'utf8', timeout: 20000 });
 }
@@ -166,7 +166,7 @@ for (const extra of [
     f.env.PGREP_CMD = BASH_BIN;
     const launchConsole = (env) => spawnSync(BASH_BIN,
       [join(ROOT, 'scripts/handover/headed-arm.sh'), '--dry-run',
-        'HIMMEL-4094-chief-fixture', join(f.dir, 'brief.md'), join(f.dir, 'signal'),
+        'ACME-4094-chief-fixture', join(f.dir, 'brief.md'), join(f.dir, 'signal'),
         '99999999999', join(f.dir, 'launch.log'), 'claude-sonnet-5-5'],
       { cwd: f.dir, env, encoding: 'utf8', timeout: 20000 });
     const baseline = launchConsole(f.env);
@@ -184,7 +184,7 @@ test('headed console launcher validates the profile before rendering argv', (t) 
   const r = registry(); r.profiles.chief.autocompact = '200000';
   const f = fixture(t, r);
   const result = spawnSync(BASH_BIN, [join(ROOT, 'scripts/handover/headed-arm.sh'), '--dry-run',
-    'HIMMEL-4021-chief-fixture', join(f.dir, 'brief.md'), join(f.dir, 'signal'),
+    'ACME-4021-chief-fixture', join(f.dir, 'brief.md'), join(f.dir, 'signal'),
     '99999999999', join(f.dir, 'launch.log')], { cwd: f.dir, env: f.env, encoding: 'utf8' });
   assert.equal(result.status, 2, result.stdout + result.stderr);
   assert.match(result.stderr, /autocompact/);

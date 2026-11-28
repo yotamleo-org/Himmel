@@ -31,7 +31,7 @@ SHIMBIN="$WS/shimbin"; mkdir -p "$SHIMBIN"
 cat > "$SHIMBIN/node" <<NODESTUB
 #!/usr/bin/env bash
 case "\$1" in
-  *egress-matrix-eval.mjs) printf 'allow\tstubbed for HIMMEL-2050 lock-timing test\n'; exit 0 ;;
+  *egress-matrix-eval.mjs) printf 'allow\tstubbed for ACME-2050 lock-timing test\n'; exit 0 ;;
 esac
 exec "$REAL_NODE" "\$@"
 NODESTUB

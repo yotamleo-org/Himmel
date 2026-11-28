@@ -531,7 +531,7 @@ assert_contains "storm log reports no token summary" \
 assert_contains "storm log reports last chunk reached" "last chunk 149/314" "$out"
 assert_contains "storm log counts hollow responses"     "20 hollow responses" "$out"
 assert_contains "storm log flags the storm"           "HOLLOW-BISECT STORM" "$out"
-assert_not_contains "storm label carries no internal id" "HIMMEL-1901" "$out"
+assert_not_contains "storm label carries no internal id" "ACME-1901" "$out"
 assert_contains "healthy log reports token totals" \
     "run summary: 144,540 in / 10,669 out, est. cost (~claude): \$0.1234 | last chunk 12/12 | 0 hollow responses" "$out"
 summary_lines=$(grep -c -F 'run summary:' <<< "$out" || true)
@@ -1740,7 +1740,7 @@ q9() { printf '%q' "$1"; }
 run_cron3 disarm >/dev/null 2>&1 || true
 rm -f "$CRON_DIR3/semantic.paused" "$CRON_DIR3/semantic-luna.paused"
 
-echo "TEST: HIMMEL-9155 adopter station (key in .env, no opt-in): the publish runner renders no API lane"
+echo "TEST: adopter station (key in .env, no opt-in): the publish runner renders no API lane"
 rc=0; out=$(run_adopter arm --vault "$VAULT" --ast-only --with-publish --publish-semantic --semantic-active 2>&1) || rc=$?
 assert_rc "adopter arm --publish-semantic succeeds" 0 "$rc"
 publish_sh=$(cat "$CRON_DIR3/graphmap-publish-himmel.sh" 2>/dev/null || echo MISSING)
@@ -1778,7 +1778,7 @@ assert_not_contains "adopter himmel map runner sets no api lane" "HIMMEL_API_LAN
 assert_contains "adopter bare arm says the API lane is not opted in" "API lane is not opted in" "$out"
 run_cron3 disarm >/dev/null 2>&1 || true
 
-echo "TEST: HIMMEL-9155 adopter station: the luna semantic runner renders no API lane and never calls semantic-update"
+echo "TEST: adopter station: the luna semantic runner renders no API lane and never calls semantic-update"
 rc=0; out=$(run_adopter arm --vault "$VAULT" --luna-only --ast-only --with-luna-semantic --api-account A --semantic-active 2>&1) || rc=$?
 assert_rc "adopter arm --with-luna-semantic succeeds" 0 "$rc"
 sem_sh=$(cat "$CRON_DIR3/graphmap-semantic-luna.sh" 2>/dev/null || echo MISSING)
@@ -1797,7 +1797,7 @@ assert_rc "adopter fire does not call semantic-update" "NOT-RUN" "$(cat "$stub_s
 assert_contains "adopter luna fire logs the skipped semantic pass" "$SKIP_TEXT" "$(cat "$CRON_DIR3/graphmap-semantic-luna.log" 2>/dev/null || echo MISSING)"
 run_cron3 disarm >/dev/null 2>&1 || true
 
-echo "TEST: HIMMEL-9155 --rewrite-armed on an adopter station drops a lane a pre-opt-in render baked, and an opt-in brings it back"
+echo "TEST: --rewrite-armed on an adopter station drops a lane a pre-opt-in render baked, and an opt-in brings it back"
 run_optin arm --vault "$VAULT" --ast-only --with-publish --publish-semantic --semantic-active >/dev/null 2>&1 || true
 run_optin arm --vault "$VAULT" --luna-only --ast-only --with-luna-semantic --api-account A --semantic-active >/dev/null 2>&1 || true
 assert_contains "fixture: the opted-in publish runner carries the lane" "HIMMEL_API_LANE=on" "$(cat "$CRON_DIR3/graphmap-publish-himmel.sh" 2>/dev/null || echo MISSING)"
@@ -1819,7 +1819,7 @@ assert_rc "opted-in arm --rewrite-armed exits 0" 0 "$rc"
 publish_sh=$(cat "$CRON_DIR3/graphmap-publish-himmel.sh" 2>/dev/null || echo MISSING)
 sem_sh=$(cat "$CRON_DIR3/graphmap-semantic-luna.sh" 2>/dev/null || echo MISSING)
 
-echo "TEST: HIMMEL-9155 control: the opted-in render is the render main produced before the gate"
+echo "TEST: control: the opted-in render is the render main produced before the gate"
 exp_pub_base="$(q9 "$TMP_ROOT/bin/bash") $(q9 "$HIMMEL_ROOT_EXP/scripts/graphify/graph-cadence.sh") --corpus-root $(q9 "$HIMMEL_ROOT_EXP") --flow-name $(q9 "graph-publish-$_armed_slug")"
 exp_pub="if [ -e $(q9 "$CRON_DIR3/semantic.paused") ]; then echo \"[semantic paused: marker present]\"; $exp_pub_base; else echo \"[semantic active]\"; HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto GRAPH_CADENCE_SEMANTIC_BACKEND=claude-api $exp_pub_base --semantic; fi"
 assert_contains "opted-in publish payload is byte-identical to main's" "$exp_pub" "$publish_sh"
@@ -1855,7 +1855,7 @@ assert_contains "the opted-in refusal names --api-account" "--api-account" "$out
 assert_contains "the opted-in refusal remedy is the AST-only arm" "--ast-only" "$out"
 run_cron3 disarm >/dev/null 2>&1 || true
 
-echo "TEST: HIMMEL-9155 only the JSON literal true opts in: other values, malformed JSON and links do not"
+echo "TEST: only the JSON literal true opts in: other values, malformed JSON and links do not"
 OPT_BAD="$TMP_ROOT/optin-bad"
 n9=0
 while IFS= read -r body; do
@@ -1901,14 +1901,14 @@ run_pm() {
 pm_tab() { cat "$PMSTATE/crontab" 2>/dev/null || echo MISSING; }
 pm_runner() { cat "$PM_RUNNER" 2>/dev/null || echo MISSING; }
 
-echo "TEST: HIMMEL-9517 2.3 a bare arm never adds the tick"
+echo "TEST: 2.3 a bare arm never adds the tick"
 rm -f "$PMSTATE/crontab"
 run_pm arm --vault "$VAULT" --ast-only >/dev/null 2>&1 || true
 assert_not_contains "bare_arm_has_no_tick: no tick row after a bare arm" "$PM_TASK" "$(pm_tab)"
 if [ ! -e "$PM_RUNNER" ]; then pass "bare_arm_has_no_tick: no tick runner after a bare arm"; else fail "bare_arm_has_no_tick: tick runner written by a bare arm"; fi
 run_pm disarm >/dev/null 2>&1 || true
 
-echo "TEST: HIMMEL-9517 2.3 post-merge graph arms the tick row and touches no other row"
+echo "TEST: 2.3 post-merge graph arms the tick row and touches no other row"
 printf '5 4 * * * /usr/bin/true # operator-own\n15 * * * * /old/ast.sh # HIMMEL-GraphMapAst-Himmel\n' > "$PMSTATE/crontab"
 cp "$PMSTATE/crontab" "$PMSTATE/crontab.before"
 rc=0; out=$(run_pm post-merge graph 2>&1) || rc=$?
@@ -1926,12 +1926,12 @@ assert_registry "post_merge_arms_tick: the task is registered" "any(.expected_ta
 assert_registry "flow_cadence_values: post-merge-graph is 604800 s with a 3600 s stall deadline" 'any(.flows[]; .name == "post-merge-graph" and .cadence_seconds == 604800 and .stall_deadline_seconds == 3600)'
 assert_registry "keyword_flow_only_in_both: graph mode registers no keyword flow" 'all(.flows[]; .name != "post-merge-keyword")'
 
-echo "TEST: HIMMEL-9517 2.3 status lists the tick with its mode"
+echo "TEST: 2.3 status lists the tick with its mode"
 out=$(run_pm status 2>&1)
 assert_contains "status_lists_tick: ARMED line with its schedule" "ARMED      $PM_TASK (cron: */5 * * * *)" "$out"
 assert_contains "status_lists_tick: the mode" "mode: graph" "$out"
 
-echo "TEST: HIMMEL-9517 2.3 arm and arm --force leave the tick alone"
+echo "TEST: 2.3 arm and arm --force leave the tick alone"
 cp "$PM_RUNNER" "$PMSTATE/runner.before"; grep -F "# $PM_TASK" "$PMSTATE/crontab" > "$PMSTATE/row.before"
 rc=0; out=$(run_pm arm --vault "$VAULT" --ast-only 2>&1) || rc=$?
 rc=0; out=$(run_pm arm --vault "$VAULT" --ast-only --force 2>&1) || rc=$?
@@ -1939,7 +1939,7 @@ assert_rc "arm_force_leaves_tick: arm --force exits 0" 0 "$rc"
 if [ "$(grep -F "# $PM_TASK" "$PMSTATE/crontab" || true)" = "$(cat "$PMSTATE/row.before")" ]; then pass "arm_force_leaves_tick: the tick row is untouched"; else fail "arm_force_leaves_tick: tick row changed" "$(pm_tab)"; fi
 if cmp -s "$PM_RUNNER" "$PMSTATE/runner.before"; then pass "arm_force_leaves_tick: the tick runner is untouched"; else fail "arm_force_leaves_tick: tick runner changed"; fi
 
-echo "TEST: HIMMEL-9517 2.3 the keyword flow exists only in both mode"
+echo "TEST: 2.3 the keyword flow exists only in both mode"
 run_pm post-merge both >/dev/null 2>&1 || true
 assert_registry "keyword_flow_only_in_both: both registers the keyword flow" 'any(.flows[]; .name == "post-merge-keyword" and .cadence_seconds == 604800 and .stall_deadline_seconds == 3600)'
 assert_registry "flow_cadence_values: both keeps the graph flow too" 'any(.flows[]; .name == "post-merge-graph" and .cadence_seconds == 604800 and .stall_deadline_seconds == 3600)'
@@ -1950,7 +1950,7 @@ run_pm post-merge graph >/dev/null 2>&1 || true
 assert_registry "keyword_flow_only_in_both: back to graph drops the keyword flow" 'all(.flows[]; .name != "post-merge-keyword")'
 assert_registry "keyword_flow_only_in_both: back to graph keeps the task" "any(.expected_tasks[]; . == \"$PM_TASK\")"
 
-echo "TEST: HIMMEL-9517 2.3 the bare runner"
+echo "TEST: 2.3 the bare runner"
 PM_SCRIPT_Q=$(printf '%q' "$HIMMEL_ROOT_EXP/scripts/luna/post-merge-refresh.sh")
 PM_ALERTS="$PMDIR/alerts.log"; PM_FLOWS="$PMDIR/flows.jsonl"
 pm_exec() {
@@ -1984,7 +1984,7 @@ pm_exec 'exit 0'
 if [ ! -e "$PMDIR/post-merge-refresh.log.prev" ]; then pass "runner_log_capped: a log under the cap is not rotated"; else fail "runner_log_capped: a small log was rotated"; fi
 assert_contains "runner_log_capped: the small log keeps its earlier line" "small" "$(cat "$PMDIR/post-merge-refresh.log")"
 
-echo "TEST: HIMMEL-9517 2.3 carried items: the runner pins PATH and a fixed working directory"
+echo "TEST: 2.3 carried items: the runner pins PATH and a fixed working directory"
 # shellcheck disable=SC2016  # the stub body is sh source: $t and $PM_OUT expand in the stub, not here
 pm_exec 'for t in graphify bun qmd; do command -v "$t" || echo "no-$t"; done > "$PM_OUT"; pwd -P >> "$PM_OUT"'
 pm_out=$(cat "$PMDIR/stub.out" 2>/dev/null || echo MISSING)
@@ -1994,7 +1994,7 @@ assert_contains "runner_pins_path: qmd resolves under cron's PATH" "$PMBIN/qmd" 
 pm_cwd=$(tail -n 1 "$PMDIR/stub.out" 2>/dev/null || echo MISSING)
 if [ "$pm_cwd" = "$(cd "$PMDIR" && pwd -P)" ]; then pass "runner_fixed_cwd: the tick runs from the runner dir, not the caller's"; else fail "runner_fixed_cwd: the tick ran from $pm_cwd"; fi
 
-echo "TEST: HIMMEL-9517 2.3 --rewrite-armed keeps the mode, refuses any other form, and never adds the tick"
+echo "TEST: 2.3 --rewrite-armed keeps the mode, refuses any other form, and never adds the tick"
 run_pm post-merge both >/dev/null 2>&1 || true
 cp "$PMSTATE/crontab" "$PMSTATE/crontab.rw"
 printf '#!/bin/sh\n# himmel-post-merge-mode: both\necho stale\n' > "$PM_RUNNER"; chmod +x "$PM_RUNNER"
@@ -2023,7 +2023,7 @@ assert_rc "rewrite_armed_never_adds_tick: exits 0 with no tick runner" 0 "$rc"
 if [ ! -e "$PM_RUNNER" ]; then pass "rewrite_armed_never_adds_tick: no runner created"; else fail "rewrite_armed_never_adds_tick: runner created"; fi
 if cmp -s "$PMSTATE/crontab" "$PMSTATE/crontab.rw"; then pass "rewrite_armed_never_adds_tick: the crontab is untouched"; else fail "rewrite_armed_never_adds_tick: crontab changed"; fi
 
-echo "TEST: HIMMEL-9517 2.3 disarm: --luna-only keeps the tick, a full disarm removes it"
+echo "TEST: 2.3 disarm: --luna-only keeps the tick, a full disarm removes it"
 run_pm post-merge both >/dev/null 2>&1 || true
 run_pm disarm --luna-only >/dev/null 2>&1 || true
 assert_contains "disarm_luna_only_keeps_tick: the row stays" "# $PM_TASK" "$(pm_tab)"
@@ -2037,7 +2037,7 @@ if [ ! -e "$PM_RUNNER" ]; then pass "disarm_removes_tick: the runner is gone"; e
 assert_registry "disarm_removes_tick: the task is unregistered" "all(.expected_tasks[]; . != \"$PM_TASK\")"
 assert_registry "disarm_removes_tick: both flows are unregistered" 'all(.flows[]; .name != "post-merge-graph" and .name != "post-merge-keyword")'
 
-echo "TEST: HIMMEL-9517 2.3 post-merge off removes only the tick"
+echo "TEST: 2.3 post-merge off removes only the tick"
 printf '5 4 * * * /usr/bin/true # operator-own\n15 * * * * /old/ast.sh # HIMMEL-GraphMapAst-Himmel\n' > "$PMSTATE/crontab"
 cp "$PMSTATE/crontab" "$PMSTATE/crontab.before"
 run_pm post-merge both >/dev/null 2>&1 || true
@@ -2049,7 +2049,7 @@ assert_registry "off_unregisters: the task and both flows are unregistered" "all
 rc=0; out=$(run_pm post-merge off 2>&1) || rc=$?
 assert_rc "off_unregisters: off with nothing armed is idempotent" 0 "$rc"
 
-echo "TEST: HIMMEL-9517 2.3 post-merge refuses a bad mode, a stray flag and a missing graphify; --dry-run writes nothing"
+echo "TEST: 2.3 post-merge refuses a bad mode, a stray flag and a missing graphify; --dry-run writes nothing"
 cp "$PMSTATE/crontab" "$PMSTATE/crontab.before"
 rc=0; run_pm post-merge bogus >/dev/null 2>&1 || rc=$?
 assert_rc "post-merge with an unknown mode exits 1" 1 "$rc"

@@ -257,7 +257,7 @@ class TestKeyAndRoot(unittest.TestCase):
 
     @unittest.skipIf(sys.platform == "darwin", "the resolver skips the keyring on Darwin")
     def test_s0_r6_keyring_only_key(self):
-        """HIMMEL-8370 S0b: a key only in the keyring, no env value, no .env line."""
+        """ACME-8370 S0b: a key only in the keyring, no env value, no .env line."""
         self.addCleanup(Path(_KSTUB_STORE).write_text, "")
         Path(_KSTUB_STORE).write_text("")
         Path(_KSTUB_LOG).write_text("")
@@ -862,7 +862,7 @@ class TestMain(unittest.TestCase):
 
 class TestProviderRegistry(unittest.TestCase):
     """The 3 providers resolve to the right api_style/url/model/key_env/egress
-    (HIMMEL-1167). Anthropic-style providers also carry an auth scheme."""
+   . Anthropic-style providers also carry an auth scheme."""
     def test_all_providers_present_and_default(self):
         self.assertEqual(set(mod.PROVIDERS), {"deepseek", "codex", "claude"})
         self.assertEqual(mod.DEFAULT_PROVIDER, "claude")
@@ -1000,7 +1000,7 @@ class TestAnthropicClient(unittest.TestCase):
 
 class TestProviderEgressWiring(unittest.TestCase):
     """The gate helper + ledger carry the CHOSEN provider's egress id, not a
-    hardcoded 'deepseek' (HIMMEL-1167)."""
+    hardcoded 'deepseek'."""
     def test_gate_eval_passes_provider_egress_id(self):
         seen = {}
         fake_proc = types.SimpleNamespace(returncode=0, stdout="allow+log\tok", stderr="")

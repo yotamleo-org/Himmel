@@ -31,15 +31,15 @@ def amend(fid, br, ts="2026-10-11T00:00:00Z", **st):
 rows = [
     {"kind": "avail", "ts": "2026-10-10T00:00:00Z", "branch": "b1", "head": "h-b1", "model": "codex", "status": "ok",
      "artifact": "diff", "perspective": "off", "responding_model": "gpt-6.1-sol"},
-    fin("f1", "b1", "codex"), amend("f1", "b1", verdict="deferred", deferred_to="HIMMEL-10"),
-    fin("f2", "b2", "coderabbit", verdict="deferred", deferred_to="HIMMEL-11", reason="later"),
-    fin("f3", "b3", "codex"), amend("f3", "b3", verdict="deferred", deferred_to="HIMMEL-12"),
-    fin("f4", "b4", "codex"), amend("f4", "b4", verdict="deferred", deferred_to="HIMMEL-99"),
+    fin("f1", "b1", "codex"), amend("f1", "b1", verdict="deferred", deferred_to="ACME-10"),
+    fin("f2", "b2", "coderabbit", verdict="deferred", deferred_to="ACME-11", reason="later"),
+    fin("f3", "b3", "codex"), amend("f3", "b3", verdict="deferred", deferred_to="ACME-12"),
+    fin("f4", "b4", "codex"), amend("f4", "b4", verdict="deferred", deferred_to="ACME-99"),
     fin("f5", "b5", "codex"), amend("f5", "b5", verdict="deferred"),
-    fin("f6", "b6", "codex"), amend("f6", "b6", verdict="deferred", deferred_to="HIMMEL-10"),
+    fin("f6", "b6", "codex"), amend("f6", "b6", verdict="deferred", deferred_to="ACME-10"),
     amend("f6", "b6", ts="2026-10-12T00:00:00Z", verdict="fixed"),
     fin("f7", "b7", "codex"), amend("f7", "b7", verdict="agreed"),
-    fin("f8", "b8", "codex"), amend("f8", "b8", verdict="deferred", deferred_to="HIMMEL-13"),
+    fin("f8", "b8", "codex"), amend("f8", "b8", verdict="deferred", deferred_to="ACME-13"),
 ]
 with open(sys.argv[1], "w") as fh:
     for r in rows:
@@ -49,10 +49,10 @@ def ticket(key, status, cat, res):
     with open(os.path.join(sys.argv[2], key + ".md"), "w") as fh:
         fh.write('---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "%s"\nresolution: %s\n---\n\n# %s\n'
                  % (key, status, cat, json.dumps(res), key))
-ticket("HIMMEL-10", "Done", "Done", "Done")
-ticket("HIMMEL-11", "To Do", "To Do", None)
-ticket("HIMMEL-12", "wont do", "Done", "Won't Do")
-ticket("HIMMEL-13", "Done", "Done", "Duplicate")
+ticket("ACME-10", "Done", "Done", "Done")
+ticket("ACME-11", "To Do", "To Do", None)
+ticket("ACME-12", "wont do", "Done", "Won't Do")
+ticket("ACME-13", "Done", "Done", "Duplicate")
 PY
 
 out="$(python3 -I "$EVAL" --cr-ledger "$TMP/cr.jsonl" --mirror "$TMP/mirror" 2>"$TMP/err")"; rc=$?
@@ -86,14 +86,14 @@ RH="$TMP/rhome"
 mkdir -p "$RH/.himmel/state/jira-mirror/ZZTEST" "$RH/cache"
 printf 'JIRA_PROJECT_KEY=ZZTEST\n' >"$RH/.himmel/himmel.conf"
 : >"$RH/cache/.env"
-cp "$TMP/mirror/HIMMEL-10.md" "$RH/.himmel/state/jira-mirror/ZZTEST/HIMMEL-10.md" || { echo "test-deferred-outcome: the ZZTEST fixture copy failed" >&2; exit 1; }
+cp "$TMP/mirror/ACME-10.md" "$RH/.himmel/state/jira-mirror/ZZTEST/ACME-10.md" || { echo "test-deferred-outcome: the ZZTEST fixture copy failed" >&2; exit 1; }
 rc=0; env -i HOME="$RH" PATH="$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" python3 -I "$EVAL" --cr-ledger "$TMP/cr.jsonl" >/dev/null 2>"$TMP/err-default" || rc=$?
 eq "default mirror: a himmel.conf-only key reads that project's mirror" "$rc" "0"
 eq "default mirror: it joined the one ticket the resolver's mirror holds" "$(env -i HOME="$RH" PATH="$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" python3 -I "$EVAL" --cr-ledger "$TMP/cr.jsonl" 2>/dev/null | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["metrics"]["fixed_later"])')" "1"
 rc=0; env -i HOME="$RH" PATH="$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" python3 -I "$EVAL" --cr-ledger "$TMP/cr.jsonl" --mirror "$TMP/no-mirror" >/dev/null 2>"$TMP/err-explicit" || rc=$?
 eq "default mirror: an explicit --mirror still wins over the resolver" "$rc" "2"
 mkdir -p "$RH/.himmel/state/jira-mirror/HIMMEL" "$TMP/failbin"
-cp "$TMP/mirror/HIMMEL-10.md" "$RH/.himmel/state/jira-mirror/HIMMEL/HIMMEL-10.md" || { echo "test-deferred-outcome: the HIMMEL fixture copy failed" >&2; exit 1; }
+cp "$TMP/mirror/ACME-10.md" "$RH/.himmel/state/jira-mirror/HIMMEL/ACME-10.md" || { echo "test-deferred-outcome: the HIMMEL fixture copy failed" >&2; exit 1; }
 printf '#!/bin/sh\nexit 1\n' >"$TMP/failbin/bash"; chmod +x "$TMP/failbin/bash"
 rc=0; env -i HOME="$RH" PATH="$TMP/failbin:$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" python3 -I "$EVAL" --cr-ledger "$TMP/cr.jsonl" >/dev/null 2>"$TMP/err-failed" || rc=$?
 eq "failed resolver: no --mirror is refused, never read from the HIMMEL mirror" "$rc" "2"

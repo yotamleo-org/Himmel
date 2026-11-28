@@ -52,9 +52,9 @@ base = [(now - 48 * H - k * H, 980000, 20000) for k in range(6)]
 steady = [(now - 2 * H - k * H, 980000, 20000) for k in range(6)]
 recent_worker = [] if extra == "legsilent" else [(now - 2 * H - k * H, rd, cr) for k in range(6)]
 session("c1", "HIMMEL-nextleg-chief", base + steady)
-session("l1", "HIMMEL-5-foo-N12", base + recent_worker, comps=[now - H] * (9 if extra == "compactions" else 1))
+session("l1", "ACME-5-foo-N12", base + recent_worker, comps=[now - H] * (9 if extra == "compactions" else 1))
 if extra == "lowsession":
-    session("l2", "HIMMEL-6-bar-N13", [(now - 3 * H - k * H, 850000, 150000) for k in range(2)])
+    session("l2", "ACME-6-bar-N13", [(now - 3 * H - k * H, 850000, 150000) for k in range(2)])
 PY
 R="$W/proj"
 STATE="$W/state"
@@ -170,7 +170,7 @@ check "array-form bridge greeting classifies as bridge" bridge "$role"
 rm -rf "$STATE" "$W/sent" "$R"
 python3 -I "$W/gen.py" "$R" "$NOW" 980000 20000 lowsession
 run
-has "session over 1M tokens under 90 % alerts" "session HIMMEL-6-bar-N13: 85.0% hit" "$W/sent"
+has "session over 1M tokens under 90 % alerts" "session ACME-6-bar-N13: 85.0% hit" "$W/sent"
 rm -rf "$STATE" "$W/sent" "$R"
 python3 -I "$W/gen.py" "$R" "$NOW" 980000 20000 compactions
 run

@@ -22,8 +22,8 @@ function row(note, extra = {}) {
   });
 }
 
-const pass = (branch) => row(`PASS HIMMEL-1 ${branch}`);
-const failed = (branch) => row(`FAILED HIMMEL-1 ${branch} no-pr`);
+const pass = (branch) => row(`PASS ACME-1 ${branch}`);
+const failed = (branch) => row(`FAILED ACME-1 ${branch} no-pr`);
 
 function gated(id, passesRequired) {
   return { id, readiness: { passesRequired } };
@@ -37,8 +37,8 @@ test('trailing consecutive passes count from the tail, FAILED resets', () => {
 test('rows of other lanes and other flows never count', () => {
   const ledger = [
     pass('claudex/a'),
-    row('PASS HIMMEL-1 glm/x', { flow: 'other-flow' }),
-    row('PASS HIMMEL-1 glm/y', { ev: 'start' }),
+    row('PASS ACME-1 glm/x', { flow: 'other-flow' }),
+    row('PASS ACME-1 glm/y', { ev: 'start' }),
     pass('glm/z'),
   ].join('\n');
   assert.equal(trailingPasses(ledger, 'glm'), 1);

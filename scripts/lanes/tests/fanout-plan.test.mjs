@@ -13,7 +13,7 @@ const LIVE = [
   { id: 'opus', label: 'Opus 4.8', class: 'claude-tier' },
   { id: 'fable', label: 'Fable 5', class: 'claude-tier' },
   { id: CLAUDEX.id, label: CLAUDEX.label, class: CLAUDEX.class, ...(CLAUDEX.dormant ? { dormant: CLAUDEX.dormant } : {}) },
-  { id: 'hermes-oneshot', label: 'hermes one-shot', class: 'impl', dormant: { reason: 'impl routes to native Claude subagents only (operator ruling 2026-08-19, HIMMEL-1967); opt in per-dispatch', optInEnv: 'HERMES_ONESHOT_LANE_OK' } },
+  { id: 'hermes-oneshot', label: 'hermes one-shot', class: 'impl', dormant: { reason: 'impl routes to native Claude subagents only (operator ruling 2026-08-19); opt in per-dispatch', optInEnv: 'HERMES_ONESHOT_LANE_OK' } },
   { id: 'hermes-critics', label: 'hermes critics', class: 'critic' },
   { id: 'hypothetical-impl', label: 'hypothetical impl lane', class: 'impl' },
 ];

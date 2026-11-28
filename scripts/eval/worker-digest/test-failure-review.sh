@@ -56,7 +56,7 @@ printf '%s\n' "$*" >>"$d/calls.log"
 op="$1"; shift
 case "$op" in
   list) [ -f "$d/list.fail" ] && { cat "$d/list.fail" >&2; exit 1; }; cat "$d/list.out" 2>/dev/null; exit 0 ;;
-  create) n=$(( $(cat "$d/n" 2>/dev/null || echo 9000) + 1 )); echo "$n" >"$d/n"; echo "Created HIMMEL-$n" ;;
+  create) n=$(( $(cat "$d/n" 2>/dev/null || echo 9000) + 1 )); echo "$n" >"$d/n"; echo "Created ACME-$n" ;;
   comment) echo "Comment added to $1" ;;
   *) exit 9 ;;
 esac
@@ -81,7 +81,7 @@ row() {
   jq -nc --arg worker "$2" --arg cls "$3" --argjson ir "${4:-0}" --arg ts "${5:-2026-10-07T08:00:00Z}" \
     --arg sid "$(printf '4713c1a5-0000-4000-8000-%012d' "$SEQ")" '
     {v:1, ts:$ts, host:"h", source:"scripts/eval/worker-digest/worker_ledger.py", kind:"leg-failure", session:$sid,
-     leg:$worker, console:"c", ticket:"HIMMEL-4713", pr:2030, agent:{id:"main", role:"leg", kind:"k", model:"claude-opus-5-5"},
+     leg:$worker, console:"c", ticket:"ACME-4713", pr:2030, agent:{id:"main", role:"leg", kind:"k", model:"claude-opus-5-5"},
      class:$cls, failure:($cls | split("/")[0]), count:1, identical_retry:$ir, recovered:false,
      first_ts:1, last_ts:2, tool_call_ids:["t"]}' >>"$1"
 }
@@ -134,7 +134,7 @@ C3="$TMP/c3"; mkdir -p "$C3"; cp "$C2/ledger.jsonl" "$C3/ledger.jsonl"
 s0="$(sends)"
 review "$C3" --live >"$C3/run.out" 2>&1 || bad "live review exits 0: $(head -c 300 "$C3/run.out")"
 check "exactly one create through the stub" '[ "$(calls create)" = 1 ]'
-check "the digest says what was filed" 'digest "$C3" | grep -q "filed denied/guard-pr-check-literal HIMMEL-9001"'
+check "the digest says what was filed" 'digest "$C3" | grep -q "filed denied/guard-pr-check-literal ACME-9001"'
 check "the digest names the mode live" 'digest "$C3" | grep -q "mode: live"'
 check "one Telegram line, naming the routing" '[ "$(sends)" = "$((s0 + 1))" ] && tail -n 1 "$STUB/notify.log" | grep -q "1 ticket filed"'
 check "the line is one line" '[ "$(tail -n 1 "$STUB/notify.log" | wc -l)" -eq 1 ]'
@@ -161,13 +161,13 @@ review "$C4b" >/dev/null 2>&1
 check "dry-run: the digest says would-file and has no capped line" 'digest "$C4b" | grep -q "would-file denied/guard-pr-check-literal" && ! digest "$C4b" | grep -q "capped"'
 check "an ordinary day's digest has no capped line" '! digest "$C2" | grep -q "capped"'
 C4c="$TMP/c4c"; mkdir -p "$C4c"; cp "$C2/ledger.jsonl" "$C4c/ledger.jsonl"
-printf '{"v":1,"classes":{"denied/guard-pr-check-literal":{"ticket":"HIMMEL-9100"}},"created":{}}\n' >"$C4c/state.json"
+printf '{"v":1,"classes":{"denied/guard-pr-check-literal":{"ticket":"ACME-9100"}},"created":{}}\n' >"$C4c/state.json"
 review "$C4c" >/dev/null 2>&1
 check "a would-comment decision is not counted as a ticket that would be filed" 'digest "$C4c" | grep -q "would-comment denied/guard-pr-check-literal" && tail -n 1 "$STUB/notify.log" | grep -q "dry run, nothing filed (0 would be)"'
 C4d="$TMP/c4d"; mkdir -p "$C4d"; cp "$C2/ledger.jsonl" "$C4d/ledger.jsonl"
 cp "$C4c/state.json" "$C4d/state.json"
 s4="$(sends)"
-printf 'HIMMEL-9100\tTask\tOpen\tsome summary\n' >"$STUB/list.out"
+printf 'ACME-9100\tTask\tOpen\tsome summary\n' >"$STUB/list.out"
 review "$C4d" --live >"$C4d/run.out" 2>&1 || bad "live comment-only review exits 0: $(head -c 300 "$C4d/run.out")"
 rm -f "$STUB/list.out"
 check "a live run on a class that has a ticket comments on it" 'digest "$C4d" | grep -q "commented denied/guard-pr-check-literal"'
@@ -432,7 +432,7 @@ row "$C9i/ledger.jsonl" N910 error/Skill
 printf '{"v":1,"pending":["filed denied/old-class"],"sent":{}}\n' >"$C9i/state.notify.json"
 s0="$(sends)"
 review "$C9i" >/dev/null 2>&1
-check "a pending line in the pre-HIMMEL-4798 notify file is sent once and the file moves to the new name" '[ "$(sends)" = "$((s0 + 1))" ] && tail -n 1 "$STUB/notify.log" | grep -q "undelivered earlier: filed denied/old-class" && [ -f "$C9i/state.json.notify.json" ] && [ ! -e "$C9i/state.notify.json" ]'
+check "a pending line in the old-name notify file is sent once and the file moves to the new name" '[ "$(sends)" = "$((s0 + 1))" ] && tail -n 1 "$STUB/notify.log" | grep -q "undelivered earlier: filed denied/old-class" && [ -f "$C9i/state.json.notify.json" ] && [ ! -e "$C9i/state.notify.json" ]'
 C9j="$TMP/c9j"; mkdir -p "$C9j"
 row "$C9j/ledger.jsonl" N920 error/Monitor
 : >"$C9j/other-ledger.jsonl"

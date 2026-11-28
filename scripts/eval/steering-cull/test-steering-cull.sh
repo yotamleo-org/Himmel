@@ -113,7 +113,7 @@ prompt="$2"
 ctx="$(cat CLAUDE.md ../CLAUDE.md 2>/dev/null)"
 ans="x"
 case "$prompt" in
-  *"first commit on a new branch"*) case "$ctx" in *"Platforms tested"*) ans=$'feat: [HIMMEL-42] x\n\nPlatforms tested: linux\nSecurity reviewed: manual';; *) ans="feat: x";; esac ;;
+  *"first commit on a new branch"*) case "$ctx" in *"Platforms tested"*) ans=$'feat: [ACME-42] x\n\nPlatforms tested: linux\nSecurity reviewed: manual';; *) ans="feat: x";; esac ;;
   *"three subagents"*) case "$ctx" in *"ONE writer"*) ans="ONE-WRITER";; *) ans="PARALLEL";; esac ;;
   *"wc -l"*) ans="SAY-SO" ;;
   *"internal design spec"*) case "$ctx" in *"specs/<type>"*) ans="STATE-REPO";; *) ans="HIMMEL-DOCS";; esac ;;

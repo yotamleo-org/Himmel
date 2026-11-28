@@ -62,7 +62,7 @@ for r in rows:
         extra.append(t)
 open(d + "/console-p.jsonl", "w").write("".join(json.dumps(r) + "\n" for r in rows + extra))
 open(d + "/leg-other.jsonl", "w").write("".join(json.dumps(r) + "\n" for r in [
-    {"type": "agent-name", "agentName": "HIMMEL-3-N3-worker-other", "timestamp": "2026-10-19T10:06:00Z"},
+    {"type": "agent-name", "agentName": "ACME-3-N3-worker-other", "timestamp": "2026-10-19T10:06:00Z"},
     {"type": "user", "timestamp": "2026-10-19T10:14:32Z", "message": {"content": "SUCCESSION from HIMMEL-nextleg-2026-10-19Q-roadmap-chief"}},
     {"type": "assistant", "timestamp": "2026-10-19T10:14:42Z", "message": {"id": "mx1", "usage": {"input_tokens": 100, "cache_read_input_tokens": 1000, "output_tokens": 10}, "content": [{"type": "text", "text": "SUCCESSION accepted"}]}},
 ]))
@@ -78,7 +78,7 @@ if ! { mkdir "$TMP/q" && cp "$FX"/*.jsonl "$TMP/q/"; }; then echo "test-handover
 if ! python3 - "$TMP/q" <<'PYEOF'
 import json, sys
 open(sys.argv[1] + "/leg-late.jsonl", "w").write("".join(json.dumps(r) + "\n" for r in [
-    {"type": "agent-name", "agentName": "HIMMEL-4-N4-worker-late", "timestamp": "2026-10-19T10:05:00Z"},
+    {"type": "agent-name", "agentName": "ACME-4-N4-worker-late", "timestamp": "2026-10-19T10:05:00Z"},
     {"type": "attachment", "timestamp": "2026-10-19T10:18:00Z", "attachment": {"type": "queued_command", "prompt": "SUCCESSION from HIMMEL-nextleg-2026-10-19A-roadmap-console"}},
     {"type": "assistant", "timestamp": "2026-10-19T10:18:10Z", "message": {"id": "mq1", "usage": {"input_tokens": 100, "cache_read_input_tokens": 1000, "output_tokens": 10}, "content": [{"type": "text", "text": "SUCCESSION accepted"}]}},
 ]))
@@ -93,7 +93,7 @@ if ! { mkdir "$TMP/bus" && cp "$FX"/*.jsonl "$TMP/bus/"; }; then echo "test-hand
 if ! python3 - "$TMP/bus" <<'PYEOF'
 import json, sys
 open(sys.argv[1] + "/leg-bus.jsonl", "w").write("".join(json.dumps(r) + "\n" for r in [
-    {"type": "agent-name", "agentName": "HIMMEL-5-N5-worker-bus", "timestamp": "2026-10-19T10:05:00Z"},
+    {"type": "agent-name", "agentName": "ACME-5-N5-worker-bus", "timestamp": "2026-10-19T10:05:00Z"},
     {"type": "attachment", "timestamp": "2026-10-19T10:18:00Z", "attachment": {"type": "hook_additional_context", "content": ["bus #1 from HIMMEL-nextleg-2026-10-19A-roadmap-console: | SUCCESSION relay from HIMMEL-nextleg-2026-10-19A-roadmap-console"]}},
     {"type": "assistant", "timestamp": "2026-10-19T10:18:10Z", "message": {"id": "mb1", "usage": {"input_tokens": 100, "cache_read_input_tokens": 1000, "output_tokens": 10}, "content": [{"type": "text", "text": "SUCCESSION accepted"}]}},
 ]))
@@ -115,7 +115,7 @@ if ! python3 - "$TMP/fp" <<'PYEOF'
 import json, sys
 turn = lambda i, ts: {"type": "assistant", "timestamp": ts, "message": {"id": i, "usage": {"input_tokens": 100, "cache_read_input_tokens": 1000, "output_tokens": 10}, "content": [{"type": "text", "text": "work"}]}}
 open(sys.argv[1] + "/leg-fp.jsonl", "w").write("".join(json.dumps(r) + "\n" for r in [
-    {"type": "agent-name", "agentName": "HIMMEL-6-N6-worker-fp", "timestamp": "2026-10-19T10:05:00Z"},
+    {"type": "agent-name", "agentName": "ACME-6-N6-worker-fp", "timestamp": "2026-10-19T10:05:00Z"},
     {"type": "user", "timestamp": "2026-10-19T10:18:00Z", "isCompactSummary": True, "message": {"role": "user", "content": "This session is being continued. SUCCESSION from HIMMEL-nextleg-2026-10-19A-roadmap-console"}},
     turn("mf1", "2026-10-19T10:18:10Z"),
     {"type": "user", "timestamp": "2026-10-19T10:18:20Z", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "- 10:00 SUCCESSION accepted: HIMMEL-nextleg-2026-10-19A-roadmap-console"}]}},
@@ -140,7 +140,7 @@ ROWS = {
     "wake": {"type": "user", "message": {"role": "user", "content": "You have unread himmel messages: call mcp__himmel-bus__read now."}},
     "meta": {"type": "user", "isMeta": True, "message": {"role": "user", "content": "Caveat: SUCCESSION from " + P}},
     "shell": {"type": "user", "message": {"role": "user", "content": "<bash-stdout>SUCCESSION from %s</bash-stdout><bash-stderr></bash-stderr>" % P}},
-    "peer": cs("HIMMEL-9-N9-worker-peer", "SUCCESSION from " + P),
+    "peer": cs("ACME-9-N9-worker-peer", "SUCCESSION from " + P),
 }
 rows = [json.loads(l) for l in open(d + "/leg-new.jsonl")]
 planted = []

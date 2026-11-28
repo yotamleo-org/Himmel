@@ -119,7 +119,7 @@ const SANCTIONED = [
   'bash scripts/handover/queue-lock.sh acquire /abs/doc.md',
   'bash scripts/handover/wrap-subtree-check.sh',
   'bash scripts/handover/chief-kit/go.sh 1090 abc',
-  'bash scripts/lanes/worker-burn.sh HIMMEL-1-N1-x',
+  'bash scripts/lanes/worker-burn.sh ACME-1-N1-x',
   'bash scripts/lanes/worker-pr-open.sh /t/title /t/body',
   'bash scripts/lib/usage-preflight.sh',
   'bash scripts/git/restore-to-head.sh scripts/x.sh',
@@ -256,7 +256,7 @@ function readyGoNextCommands() {
     copyFileSync(join(REPO_ROOT, 'scripts/lib/gate-repo-resolver.sh'), join(lib, 'gate-repo-resolver.sh'));
     writeFileSync(join(kit, 'ready-check.sh'), 'echo "[PASS] 7. coverage"\necho "READY-CHECK PASS"\n');
     writeFileSync(join(lib, 'go-gate.sh'), 'trust_path_check() { printf "%s\\n" "${STUB_TRUST:-none}"; }\n');
-    writeFileSync(join(dir, 'gh'), '#!/usr/bin/env bash\ncase "$*" in\n*nameWithOwner*) echo o/r;;\n*defaultBranchRef*) echo main;;\n*title*) echo "fix(x): [HIMMEL-1] t";;\nesac\n', { mode: 0o755 });
+    writeFileSync(join(dir, 'gh'), '#!/usr/bin/env bash\ncase "$*" in\n*nameWithOwner*) echo o/r;;\n*defaultBranchRef*) echo main;;\n*title*) echo "fix(x): [ACME-1] t";;\nesac\n', { mode: 0o755 });
     writeFileSync(join(dir, 'jira'), '#!/usr/bin/env bash\nprintf "%s\\tTask\\tIn Review\\tsummary\\n" "$2"\n', { mode: 0o755 });
     const out = [];
     for (const trust of ['none', 'hit scripts/ci/x.sh']) {

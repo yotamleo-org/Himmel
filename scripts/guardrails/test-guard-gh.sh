@@ -157,7 +157,7 @@ else
 fi
 rm -rf "$d"
 
-echo "== pr-create on uninspectable worktree (corrupt index) → still warns rc=1 (HIMMEL-3159) =="
+echo "== pr-create on uninspectable worktree (corrupt index) → still warns rc=1 =="
 d=$(setup_repo feat/x) || exit 1
 git -C "$d" commit --allow-empty -q -m "feat"
 fixture_home=$(fixture_mktemp_dir) || exit 1

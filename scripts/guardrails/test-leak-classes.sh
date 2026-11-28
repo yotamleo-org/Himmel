@@ -802,7 +802,7 @@ else
 fi
 fi
 
-echo "== HIMMEL-2831 #1: a leak-shaped FILE PATH itself, not just its content =="
+echo "== #1: a leak-shaped FILE PATH itself, not just its content =="
 
 PRE_SCRIPT="$WS/leak-classes-pre-2831-1.sh"
 if ! cp "$REPO_ROOT/scripts/guardrails/fixtures/red-control/leak-classes.pre-2831-1.sh" "$PRE_SCRIPT" \
@@ -878,7 +878,7 @@ else
     fail "T13d --staged modified-file path scan scope (staged_rc=$staged_rc staged_out=$staged_out tree_rc=$tree_rc tree_out=$tree_out)"
 fi
 
-echo "== diff-prefix config independence (HIMMEL-2826) =="
+echo "== diff-prefix config independence =="
 
 r=$(new_repo)
 mkdir -p "$r/i"
@@ -952,7 +952,7 @@ else
     fi
 fi
 
-echo "== RED controls (HIMMEL-2518): one mutation per class, call site in scan_line() disabled =="
+echo "== RED controls: one mutation per class, call site in scan_line() disabled =="
 
 run_class_red_control() {
     local label="$1" class="$2" anchor="$3" replacement="$4" repo="$5"
@@ -1029,7 +1029,7 @@ if mutate_call_site '    check_hostname_hits "$content"' 'true # RED-control: ch
     fi
 fi
 
-echo "== RED-control station-denylist independence (HIMMEL-2829) =="
+echo "== RED-control station-denylist independence =="
 
 r=$(new_repo)
 printf 'Device MAC 3a:9f:2c:1e:88:04 registered.\n' > "$r/f.txt"  # leak-allow: mac-address test fixture
@@ -1040,7 +1040,7 @@ HIMMEL_LEAK_DENYLIST="$dl" run_class_red_control "T12-mac-address-under-station-
     '    if check_mac "$content" && ! line_allows "$content" mac-address; then' \
     '    if false && check_mac "$content" && ! line_allows "$content" mac-address; then' "$r"
 
-echo "== RED controls: HIMMEL-2831 #2 / HIMMEL-2854 #6 follow-ups =="
+echo "== RED controls: follow-ups =="
 
 r=$(new_repo)
 printf 'see file:///home/alexphantom/x for details\n' > "$r/f.txt"  # leak-allow: home-path test fixture
@@ -1287,7 +1287,7 @@ else
 fi
 
 echo
-echo "== --files: scan only the named tracked files (HIMMEL-3898) =="
+echo "== --files: scan only the named tracked files =="
 
 r=$(new_repo)
 printf 'See /home/alexphantom/data for details.\n' > "$r/changed.txt"  # leak-allow: home-path test fixture

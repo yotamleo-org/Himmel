@@ -1327,13 +1327,13 @@ const SHIP_STEP_ANCHOR_RULES = [
 ];
 
 for (const name of WORKER_SESSION_PROFILES) {
-  test(`HIMMEL-3783: ${name} with an anchor adds exactly every ship-step anchor twin, nothing more`, () => {
+  test(`${name} with an anchor adds exactly every ship-step anchor twin, nothing more`, () => {
     const { permissions } = resolveProfile(REG, name, { anchor: ANCHOR, installed: [] });
     assert.deepEqual(permissions.allow, [...REG.gateAllow, ...SHIP_STEP_ANCHOR_RULES, ...busAllow(name)]);
   });
 
   for (const rule of SHIP_STEP_ANCHOR_RULES) {
-    test(`HIMMEL-3783: ${name} with an anchor includes ${rule}`, () => {
+    test(`${name} with an anchor includes ${rule}`, () => {
       const { permissions } = resolveProfile(REG, name, { anchor: ANCHOR, installed: [] });
       assert.ok(permissions.allow.includes(rule), permissions.allow.join('\n'));
     });
@@ -1341,26 +1341,26 @@ for (const name of WORKER_SESSION_PROFILES) {
 }
 
 for (const name of ['operator', 'user', 'bare']) {
-  test(`HIMMEL-3567: ${name} gets no allow rules even with an anchor`, () => {
+  test(`${name} gets no allow rules even with an anchor`, () => {
     const out = resolveProfile(REG, name, { anchor: ANCHOR, installed: [] });
     assert.equal(out?.permissions?.allow, undefined);
     assert.deepEqual(out?.permissions, name === 'bare' ? { deny: ['Artifact'] } : undefined);
   });
 
-  test(`HIMMEL-3572: ${name} gets no clear-cr-marker literal even with an anchor (no allow rules at all)`, () => {
+  test(`${name} gets no clear-cr-marker literal even with an anchor (no allow rules at all)`, () => {
     const out = resolveProfile(REG, name, { anchor: ANCHOR, installed: [] });
     assert.equal(out?.permissions?.allow, undefined);
   });
 }
 
 for (const bad of ['/home/u/himmel/.claude/worktrees/fix+x', '/home/u/himmel/.claude/worktrees/fix+x/', 'home/u/himmel', '/home/u/x/../himmel']) {
-  test(`HIMMEL-3567: anchor ${JSON.stringify(bad)} is refused, never emitted`, () => {
+  test(`anchor ${JSON.stringify(bad)} is refused, never emitted`, () => {
     assert.throws(() => resolveProfile(REG, 'worker-impl', { anchor: bad, installed: [] }), /anchor/);
   });
 }
 
 for (const odd of ['/home/u/him mel', '/home/u/*', '/home/u/a)b', '/home/u/$X']) {
-  test(`HIMMEL-3567: anchor ${JSON.stringify(odd)} with a matcher-unsafe character adds no rule`, () => {
+  test(`anchor ${JSON.stringify(odd)} with a matcher-unsafe character adds no rule`, () => {
     const { permissions } = resolveProfile(REG, 'worker-impl', { anchor: odd, installed: [] });
     assert.deepEqual(permissions.allow, expectedAllow('worker-impl'));
   });
@@ -1389,7 +1389,7 @@ test('primaryCheckout resolves a worktree to its primary checkout', () => {
 });
 
 for (const key of ['GIT_DIR', 'GIT_COMMON_DIR']) {
-  test(`HIMMEL-3567: primaryCheckout ignores an inherited ${key} pointing at another repo`, () => {
+  test(`primaryCheckout ignores an inherited ${key} pointing at another repo`, () => {
     const { repo, wt } = primaryWithWorktree();
     const { repo: evil } = primaryWithWorktree();
     const saved = process.env[key];
@@ -1402,7 +1402,7 @@ for (const key of ['GIT_DIR', 'GIT_COMMON_DIR']) {
     }
   });
 
-  test(`HIMMEL-3567: CLI under an inherited ${key} still emits the real primary's merge literal`, () => {
+  test(`CLI under an inherited ${key} still emits the real primary's merge literal`, () => {
     const { root, repo, wt } = primaryWithWorktree();
     const { repo: evil } = primaryWithWorktree();
     const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
@@ -1901,7 +1901,7 @@ const TRIM_DENY = ['NotebookEdit', 'DesignSync', 'CronCreate', 'CronDelete', 'Cr
 const TRIM_NEVER = ['SendMessage', 'ListAgents', 'Bash', 'Read', 'Edit', 'Write', 'Agent'];
 
 for (const name of BUS_PROFILES) {
-  test(`HIMMEL-4983: ${name} denies exactly the unused tools by bare name and disables Workflows`, () => {
+  test(`${name} denies exactly the unused tools by bare name and disables Workflows`, () => {
     const settings = resolveProfile(REG, name, { installed: [] });
     assert.deepEqual(settings.permissions.deny, TRIM_DENY);
     assert.equal(settings.disableWorkflows, true);
@@ -1913,7 +1913,7 @@ test('no shipped profile denies a tool a worker needs, and non-worker profiles c
   for (const [name, spec] of Object.entries(REG.profiles)) {
     for (const t of spec?.denyTools ?? []) assert.ok(!TRIM_NEVER.includes(t), `${name} denies ${t}`);
     if (!BUS_PROFILES.includes(name) && name !== 'chief') {
-      assert.equal(spec?.denyTools, undefined, `${name} must not carry denyTools (the Artifact default is the resolver's, HIMMEL-8384)`);
+      assert.equal(spec?.denyTools, undefined, `${name} must not carry denyTools (the Artifact default is the resolver's)`);
       assert.equal(spec?.disableWorkflows, undefined, `${name} must not carry disableWorkflows`);
     }
   }

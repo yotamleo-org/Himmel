@@ -124,14 +124,14 @@ assert_rc "host fixture is fresh+complete -> rc 0" 0 "$rc"
 assert_contains "prints the all-clear" "OK qmd-staleness: newest indexed doc edited" "$out"
 assert_contains "all-clear cites the real age" "2h ago" "$out"
 
-echo "== no refresh stamp present falls back to the proxy, naming it (HIMMEL-1307) =="
+echo "== no refresh stamp present falls back to the proxy, naming it =="
 rm -f "$STAMP_FILE"
 set_fixture "$HOST_FRESH"
 out=$(run_guard) && rc=0 || rc=$?
 assert_rc "absent stamp falls back to proxy -> rc 0" 0 "$rc"
 assert_contains "names the proxy as the source" "source: proxy" "$out"
 
-echo "== a valid refresh stamp is preferred over the proxy (HIMMEL-1307) =="
+echo "== a valid refresh stamp is preferred over the proxy =="
 set_fixture "$HOST_FRESH"
 STAMP_EPOCH=$(( $(date -u +%s) - 90000 ))
 printf '%s %s\n' "$(iso_from_epoch "$STAMP_EPOCH")" "$STAMP_EPOCH" >"$STAMP_FILE"
@@ -141,7 +141,7 @@ assert_contains "names the stamp as the source" "source: stamp" "$out"
 assert_not_contains "does not fall back to the proxy age when a stamp is present" "2h ago" "$out"
 rm -f "$STAMP_FILE"
 
-echo "== a stale refresh stamp is honored even when the proxy looks fresh (HIMMEL-1307) =="
+echo "== a stale refresh stamp is honored even when the proxy looks fresh =="
 set_fixture "$HOST_FRESH"
 STAMP_EPOCH=$(( $(date -u +%s) - 200000 ))
 printf '%s %s\n' "$(iso_from_epoch "$STAMP_EPOCH")" "$STAMP_EPOCH" >"$STAMP_FILE"
@@ -150,7 +150,7 @@ assert_rc "stale stamp overrides a fresh-looking proxy -> rc 3" 3 "$rc"
 assert_contains "names the stamp as the source" "source: stamp" "$out"
 rm -f "$STAMP_FILE"
 
-echo "== a malformed refresh stamp falls back to the proxy, naming it (HIMMEL-1307) =="
+echo "== a malformed refresh stamp falls back to the proxy, naming it =="
 set_fixture "$HOST_FRESH"
 printf 'not-a-stamp\n' >"$STAMP_FILE"
 out=$(run_guard) && rc=0 || rc=$?
@@ -159,7 +159,7 @@ assert_contains "falls back to the proxy" "source: proxy" "$out"
 assert_contains "still reports the proxy's real age" "2h ago" "$out"
 rm -f "$STAMP_FILE"
 
-echo "== a stamp epoch with a leading zero is not misread as octal (HIMMEL-1307 [codex-2]) =="
+echo "== a stamp epoch with a leading zero is not misread as octal [codex-2] =="
 set_fixture "$HOST_FRESH"
 STAMP_EPOCH=$(( $(date -u +%s) - 1234567 ))
 printf '%s 0%s\n' "$(iso_from_epoch "$STAMP_EPOCH")" "$STAMP_EPOCH" >"$STAMP_FILE"
@@ -168,7 +168,7 @@ assert_rc "leading-zero epoch parsed as decimal is stale -> rc 3" 3 "$rc"
 assert_contains "names the stamp as the source" "source: stamp" "$out"
 rm -f "$STAMP_FILE"
 
-echo "== a stamp with a mismatched epoch (shape-valid, wrong value) falls back to the proxy (HIMMEL-3725) =="
+echo "== a stamp with a mismatched epoch (shape-valid, wrong value) falls back to the proxy =="
 set_fixture "$HOST_FRESH"
 printf '2020-01-01T00:00:00Z %s\n' "$(date -u +%s)" >"$STAMP_FILE"
 out=$(run_guard) && rc=0 || rc=$?
@@ -177,7 +177,7 @@ assert_contains "falls back to the proxy" "source: proxy" "$out"
 assert_contains "still reports the proxy's real age" "2h ago" "$out"
 rm -f "$STAMP_FILE"
 
-echo "== a stamp whose epoch matches its ISO date within tolerance is still trusted (HIMMEL-3725) =="
+echo "== a stamp whose epoch matches its ISO date within tolerance is still trusted =="
 set_fixture "$HOST_FRESH"
 MATCH_EPOCH=$(( $(date -u +%s) - 90000 ))
 printf '%s %s\n' "$(iso_from_epoch "$MATCH_EPOCH")" "$MATCH_EPOCH" >"$STAMP_FILE"
@@ -452,7 +452,7 @@ set_fixture "$HOST_FRESH"
 out=$(unset QMD_EMBED_MODEL; QMD_CONFIG_DIR="$CFG_DIR" run_guard) && rc=0 || rc=$?
 assert_contains "no config falls back to the default model" "embed-model=hf:ggml-org/embeddinggemma-300M-GGUF" "$out"
 
-echo "== the salus named index is flagged when notes outrun its refresh (HIMMEL-8120) =="
+echo "== the salus named index is flagged when notes outrun its refresh =="
 SAL_CFG="$FXHOME/.config/qmd"
 SAL_CACHE="$FXHOME/.cache/qmd"
 SAL_NOTES="$FXHOME/salus-notes"

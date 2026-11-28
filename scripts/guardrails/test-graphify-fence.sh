@@ -125,7 +125,7 @@ run_fence allow yes "$HIMMEL" "salus x ollama opt-in -> allow+ledger" \
 run_fence deny no "$HIMMEL" "luna-personal x glm -> deny (GLM de-listed)" \
     "graphify update $LUNA/journal-2026.md --backend glm"
 
-run_fence deny no "$HIMMEL" "luna-personal x kimi (retired, HIMMEL-2101) -> deny (unclassified backend, fail-closed default)" \
+run_fence deny no "$HIMMEL" "luna-personal x kimi (retired) -> deny (unclassified backend, fail-closed default)" \
     "graphify update $LUNA/journal-2026.md --backend kimi"
 
 run_fence deny no "$HIMMEL" "clippings x glm no-optin -> deny" \
@@ -152,7 +152,7 @@ run_fence deny no "$HIMMEL" "denylist-root x deepseek -> salus deny" \
 run_fence deny no "$HIMMEL" "himmel x gemini -> hard deny" \
     "graphify update $HIMMEL/scripts/thing.sh --backend gemini"
 
-echo "== claude backend -> anthropic: warn-not-block per corpus (HIMMEL-1049) =="
+echo "== claude backend -> anthropic: warn-not-block per corpus =="
 
 run_fence allow no "$HIMMEL" "himmel-code x claude -> allow (warn-not-block)" \
     "graphify update $HIMMEL/scripts/thing.sh --backend claude"
@@ -235,7 +235,7 @@ run_fence deny no "$HIMMEL" "himmel-code x claude(api.anthropic.com.evil) -> har
 run_fence deny no "$HIMMEL" "himmel-code x claude(http plaintext) -> hard deny" \
     "graphify update $HIMMEL/scripts/thing.sh --backend claude" ANTHROPIC_BASE_URL=http://api.anthropic.com
 
-echo "== claude rerouted away from Anthropic (CLAUDE_CODE_USE_*) -> hard deny (HIMMEL-1070) =="
+echo "== claude rerouted away from Anthropic (CLAUDE_CODE_USE_*) -> hard deny =="
 
 run_fence deny no "$HIMMEL" "luna x claude-cli(bedrock) -> hard deny" \
     "graphify update $LUNA/journal-2026.md --backend claude-cli" CLAUDE_CODE_USE_BEDROCK=1
@@ -330,7 +330,7 @@ run_fence allow no "$HIMMEL" "himmel-code x deepseek(bedrock set) -> allow (back
 run_fence deny no "$HIMMEL" "salus x claude-cli(bedrock) -> hard deny (invariant)" \
     "graphify update $SALUS/notes/patient.md --backend claude-cli" CLAUDE_CODE_USE_BEDROCK=1
 
-echo "== HIMMEL-1085: command-local endpoint-selector assignments in front of graphify =="
+echo "== command-local endpoint-selector assignments in front of graphify =="
 
 run_fence deny no "$HIMMEL" "luna x claude, command-local ANTHROPIC_BASE_URL=z.ai -> deny (a command-local base URL cannot dodge the fence)" \
     "ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic graphify update $LUNA/journal-2026.md --backend claude"
@@ -400,7 +400,7 @@ run_fence allow no "$HIMMEL" "mention: grep graphify -> allow" \
 run_fence allow no "$HIMMEL" "mention: echo graphify -> allow" \
     "echo \"graphify is cool\""
 
-echo "== HIMMEL-621: command-position wrapper skip =="
+echo "== command-position wrapper skip =="
 
 run_fence deny no "$HIMMEL" "exec graphify salus -> deny" \
     "exec graphify update $SALUS/notes/patient.md --backend glm"
@@ -437,7 +437,7 @@ run_fence deny no "$HIMMEL" "/usr/bin/sudo /usr/bin/nohup /usr/bin/timeout 600 g
 run_fence deny no "$HIMMEL" "backslash \\graphify salus -> deny" \
     "\graphify update $SALUS/notes/patient.md --backend glm"
 
-echo "== HIMMEL-2615: setsid + quiet-run.sh wrapper laundering =="
+echo "== setsid + quiet-run.sh wrapper laundering =="
 
 run_fence deny no "$HIMMEL" "setsid graphify salus -> deny" \
     "setsid graphify update $SALUS/notes/patient.md --backend glm"
@@ -511,7 +511,7 @@ run_fence deny no "$HIMMEL" "quiet-run.sh adjacent-quoted-segments label '\"'\"a
 run_fence deny no "$HIMMEL" "quiet-run.sh adjacent-quoted-segments label \"'\"'a -- b' -> deny (fail-closed, types swapped) [codex-1 round-2]" \
     "bash scripts/quiet-run.sh \"'\"'a -- b' -- graphify update $SALUS/notes/patient.md --backend glm"
 
-echo "== HIMMEL-2094: flag-bearing transparent wrappers (nice/time/nohup/command/exec/builtin) =="
+echo "== flag-bearing transparent wrappers (nice/time/nohup/command/exec/builtin) =="
 
 run_fence deny no "$HIMMEL" "nice -n 5 graphify salus -> deny" \
     "nice -n 5 graphify update $SALUS/notes/patient.md --backend glm"
@@ -545,7 +545,7 @@ run_fence allow no "$HIMMEL" "nice -n 5 ls -> allow (not graphify)" \
 run_fence allow no "$HIMMEL" "time -p echo graphify -> allow (not command position)" \
     "time -p echo graphify"
 
-echo "== HIMMEL-2610: nice/time abbreviated long options =="
+echo "== nice/time abbreviated long options =="
 
 run_fence deny no "$HIMMEL" "nice --adj 5 graphify salus -> deny (abbrev)" \
     "nice --adj 5 graphify update $SALUS/notes/patient.md --backend glm"
@@ -601,7 +601,7 @@ run_fence deny no "$HIMMEL" "sudo --user=root graphify salus -> deny (attached)"
 run_fence deny no "$HIMMEL" "sudo --reset-timestamp graphify salus -> deny (unrelated flag not swallowed)" \
     "sudo --reset-timestamp graphify update $SALUS/notes/patient.md --backend glm"
 
-echo "== HIMMEL-621: xargs / find -exec fail-closed deny =="
+echo "== xargs / find -exec fail-closed deny =="
 
 run_fence deny no "$HIMMEL" "xargs graphify -> deny" \
     "echo $SALUS/notes/patient.md | xargs graphify update --backend glm"
@@ -612,7 +612,7 @@ run_fence deny no "$HIMMEL" "find -exec graphify -> deny" \
 run_fence allow no "$HIMMEL" "find -name graphify (mention) -> allow" \
     "find . -name graphify"
 
-echo "== HIMMEL-621: position-0 path + unconditional unclassifiable-deny =="
+echo "== position-0 path + unconditional unclassifiable-deny =="
 
 run_fence deny no "$HIMMEL" "position-0 salus path (no subcmd) -> deny" \
     "graphify $SALUS/notes/patient.md --backend glm"
@@ -646,7 +646,7 @@ run_fence deny no "$HIMMEL" "node absent -> rc 2 (fail-closed)" \
 run_fence deny no "$HIMMEL" "unreadable phi-roots -> rc 2" \
     "graphify update $HIMMEL/scripts/thing.sh --backend deepseek" CLAUDE_GLM_CONFIG_DIR="$PHI_BADROOTS"
 
-echo "== HIMMEL-8923: unreachable PHI list denies, absent list is a miss =="
+echo "== unreachable PHI list denies, absent list is a miss =="
 LOCK_SELF="$WS/lock-self"; mkdir -p "$LOCK_SELF/cfg"
 printf '%s\n' "$HIMMEL/scripts" > "$LOCK_SELF/cfg/phi-roots"
 LOCK_PARENT="$WS/lock-parent"; mkdir -p "$LOCK_PARENT/cfg"
@@ -677,7 +677,7 @@ mkdir -p "$WS/empty-cfg"
 run_fence allow no "$HIMMEL" "empty PHI config dir + unlisted root -> allow (miss, control for the fail-closed rows)" \
     "graphify update $HIMMEL/scripts/thing.sh --backend deepseek" CLAUDE_GLM_CONFIG_DIR="$WS/empty-cfg"
 
-echo "== phi-roots / egress-denylist trim + #-comment skip (HIMMEL-3242) =="
+echo "== phi-roots / egress-denylist trim + #-comment skip =="
 mkdir -p "$HIMMEL/phiA" "$HIMMEL/phiB" "$HIMMEL/other"
 : > "$HIMMEL/phiA/x.md"; : > "$HIMMEL/phiB/y.md"; : > "$HIMMEL/other/z.md"
 trimcfg() {
@@ -908,7 +908,7 @@ run_fence allow no "$HIMMEL" "redirect: standalone > target skipped -> allow" \
 run_fence deny no "$HIMMEL" "redirect: 2>/dev/null on salus target still denies" \
     "graphify update $SALUS/notes/patient.md --backend glm 2>/dev/null"
 
-echo "== HIMMEL-8174: POSIX and drive-rooted paths stay distinct =="
+echo "== POSIX and drive-rooted paths stay distinct =="
 
 run_fence deny no "$HIMMEL" "POSIX /c/... does not alias drive-rooted himmel -> deny" \
     "graphify update /c/fake/himmel/doc.md --backend deepseek" GRAPHIFY_HIMMEL_ROOT="C:/fake/himmel"
@@ -924,7 +924,7 @@ BACKSLASH_SALUS="${BACKSLASH_SALUS//\//\\}"
 run_fence deny no "$HIMMEL" "backslash-form absolute salus path -> deny" \
     "graphify update $BACKSLASH_SALUS --backend deepseek"
 
-echo "== HIMMEL-845: cross-drive drive-relative fail-open =="
+echo "== cross-drive drive-relative fail-open =="
 
 run_fence deny no "$HIMMEL" "845: cross-drive Z:doc.md (was fail-OPEN as himmel-code) -> deny" \
     "graphify update Z:doc.md --backend deepseek"
@@ -953,7 +953,7 @@ case "$HIMMEL_WIN" in
         printf '  SKIP  845: same-drive / mismatch pair (no drive-lettered cwd on this host)\n' ;;
 esac
 
-echo "== HIMMEL-778: .graphify-corpus staged-copy declaration =="
+echo "== .graphify-corpus staged-copy declaration =="
 
 STAGED="$WS/staged";        mkdir -p "$STAGED";        : > "$STAGED/copy.md";  printf 'luna-personal\n' > "$STAGED/.graphify-corpus"
 STAGED_SALUS="$WS/stgsalus"; mkdir -p "$STAGED_SALUS"; : > "$STAGED_SALUS/copy.md"; printf 'salus\n'        > "$STAGED_SALUS/.graphify-corpus"
@@ -1028,7 +1028,7 @@ else
     printf '  SKIP  MSYS-form marker walk (no cygpath on this platform)\n'
 fi
 
-echo "== HIMMEL-778 CR: declared bit is INVOCATION-WIDE (ordering cannot suppress audit) =="
+echo "== CR: declared bit is INVOCATION-WIDE (ordering cannot suppress audit) =="
 
 rm -f "$LEDGER"
 # shellcheck disable=SC2086 # CLEAN_ENV is an intentional word-split flag list
@@ -1058,7 +1058,7 @@ else
     fail "mixed-corpus D3: rc=$rc_d3 ledger=$(cat "$LEDGER" 2>/dev/null)"
 fi
 
-echo "== HIMMEL-779 gap 1: bare-word target resolved against tool-call cwd =="
+echo "== gap 1: bare-word target resolved against tool-call cwd =="
 
 mkdir -p "$HIMMEL/nestedphi"; : > "$HIMMEL/nestedphi/.salus"
 run_fence deny no "$HIMMEL" "position-0 bare-word PHI dir -> classify (not subcmd)" \
@@ -1070,7 +1070,7 @@ run_fence deny no "$WS" "bare-word PHI + safe path -> most-restrictive deny" \
 run_fence allow no "$HIMMEL/scripts" "bare word not on disk -> still subcommand (update)" \
     "graphify update --force"
 
-echo "== HIMMEL-779 gap 2: relative path resolves against tool-call cwd =="
+echo "== gap 2: relative path resolves against tool-call cwd =="
 
 run_fence deny no "$HIMMEL" "relative path resolves vs tool-call cwd (luna) -> deny" \
     "graphify update journal-2026.md --backend deepseek" GRAPHIFY_TOOL_CWD="$LUNA"
@@ -1084,7 +1084,7 @@ payload=$(printf '{"tool_name":"Bash","tool_input":{"command":"graphify update j
 out=$(printf '%s' "$payload" | ( cd "$HIMMEL" && env $CLEAN_ENV HOME="$HOME" LUNA_VAULT_PATH="$LUNA" HANDOVER_DIR="$HANDDIR" CLAUDE_GLM_CONFIG_DIR="$PHI" GRAPHIFY_HIMMEL_ROOT="$HIMMEL" "$BASH_BIN" "$HOOK" 2>&1 )); rc=$?
 if [ "$rc" -eq 2 ]; then pass "hook: threads .tool_input.cwd -> relative luna path denies"; else fail "hook cwd-thread: expected rc=2 got rc=$rc out=$out"; fi
 
-echo "== HIMMEL-779 gap 3: update-subcommand backend declaration + order-insensitive parse =="
+echo "== gap 3: update-subcommand backend declaration + order-insensitive parse =="
 
 run_fence allow yes "$HIMMEL" "declared backend (claude-cli) on update luna -> allow+ledger" \
     "graphify update $LUNA/journal-2026.md" GRAPHIFY_DECLARED_BACKEND=claude-cli
@@ -1101,7 +1101,7 @@ run_fence deny no "$HIMMEL" "conflicting backends (deepseek then gemini) -> deny
 run_fence allow no "$HIMMEL" "same backend repeated -> not a conflict -> allow" \
     "graphify update $HIMMEL/scripts/thing.sh --backend deepseek --backend deepseek"
 
-echo "== HIMMEL-779 CR round-1: GRAPHIFY_DECLARED_BACKEND scoping (FIX 1) =="
+echo "== CR round-1: GRAPHIFY_DECLARED_BACKEND scoping (FIX 1) =="
 
 run_fence deny no "$HIMMEL" "declared backend on non-update subcommand -> deny (scope)" \
     "graphify cluster $LUNA/journal-2026.md" GRAPHIFY_DECLARED_BACKEND=glm
@@ -1112,7 +1112,7 @@ run_fence allow no "$HIMMEL" "declared backend ignored for himmel-code no-flag -
 run_fence deny no "$HIMMEL" "explicit --backend gemini wins over safe declared ollama -> deny" \
     "graphify update $LUNA/journal-2026.md --backend gemini" GRAPHIFY_DECLARED_BACKEND=ollama
 
-echo "== HIMMEL-779 CR round-1: in-command cd drift (FIX 2) =="
+echo "== CR round-1: in-command cd drift (FIX 2) =="
 
 run_fence deny no "$HIMMEL" "in-command cd then relative graphify target -> deny" \
     "cd $LUNA && graphify update journal-2026.md --backend glm" GRAPHIFY_TOOL_CWD="$HIMMEL"
@@ -1138,7 +1138,7 @@ payload=$(printf '{"tool_name":"Bash","tool_input":{"command":"graphify update s
 out=$(printf '%s' "$payload" | ( cd "$HIMMEL" && env $CLEAN_ENV HOME="$HOME" LUNA_VAULT_PATH="$LUNA" HANDOVER_DIR="$HANDDIR" CLAUDE_GLM_CONFIG_DIR="$PHI" GRAPHIFY_HIMMEL_ROOT="$HIMMEL" "$BASH_BIN" "$HOOK" 2>&1 )); rc=$?
 if [ "$rc" -eq 0 ]; then pass "hook: threads .tool_input.cwd=himmel -> relative himmel path allows"; else fail "hook cwd-thread allow mirror: expected rc=0 got rc=$rc out=$out"; fi
 
-echo "== HIMMEL-779 CR round-1: bare-word over/under-restriction guards =="
+echo "== CR round-1: bare-word over/under-restriction guards =="
 
 run_fence allow no "$HIMMEL" "bare-word existing SAFE subdir -> himmel-code allow (no over-restriction)" \
     "graphify scripts --backend deepseek"
@@ -1146,7 +1146,7 @@ run_fence allow no "$HIMMEL" "bare-word existing SAFE subdir -> himmel-code allo
 run_fence deny no "$WS" "bare-word PHI dir resolves via TOOL_CWD not fence \$PWD -> deny" \
     "graphify nestedphi --backend deepseek" GRAPHIFY_TOOL_CWD="$HIMMEL"
 
-echo "== HIMMEL-881: .graphify-backend file-declared backend (update subcommand) =="
+echo "== .graphify-backend file-declared backend (update subcommand) =="
 
 STAGED_BE="$WS/stgbackend"; mkdir -p "$STAGED_BE"; : > "$STAGED_BE/copy.md"
 printf 'luna-personal\n' > "$STAGED_BE/.graphify-corpus"
@@ -1200,7 +1200,7 @@ printf 'gemini\n' > "$STAGED_HIM/.graphify-backend"
 run_fence allow yes "$HIMMEL" "himmel-code marker + .graphify-backend file ignored for no-flag default -> ollama allow" \
     "graphify update $STAGED_HIM/copy.md"
 
-echo "== HIMMEL-881 codex-adv-1: all marker dirs must agree (order cannot mask a declaration) =="
+echo "== codex-adv-1: all marker dirs must agree (order cannot mask a declaration) =="
 
 STAGED_BE3="$WS/stgbackend3"; mkdir -p "$STAGED_BE3"; : > "$STAGED_BE3/copy.md"
 printf 'luna-personal\n' > "$STAGED_BE3/.graphify-corpus"
@@ -1230,7 +1230,7 @@ fi
 run_fence allow yes "$HIMMEL" "two targets under one marker dir -> single dedup'd dir, allow+ledger" \
     "graphify update $STAGED_BE/copy.md $STAGED_BE/copy2.md"
 
-echo "== HIMMEL-881 codex-adv-2: file declaration is STAGED-ONLY (real-root target disables it) =="
+echo "== codex-adv-2: file declaration is STAGED-ONLY (real-root target disables it) =="
 
 run_fence deny no "$HIMMEL" "staged copy + REAL luna path (staged first) -> deny (staged-only)" \
     "graphify update $STAGED_BE/copy.md $LUNA/journal-2026.md"
@@ -1248,7 +1248,7 @@ else
     fail "SO2 ledger source: got $(cat "$LEDGER" 2>/dev/null)"
 fi
 
-echo "== HIMMEL-881 final CR: unreadable file / cwd-fallback / env-over-mixed / case pins =="
+echo "== final CR: unreadable file / cwd-fallback / env-over-mixed / case pins =="
 
 STAGED_BE_UR="$WS/stgbeunread"; mkdir -p "$STAGED_BE_UR"; : > "$STAGED_BE_UR/copy.md"
 printf 'luna-personal\n' > "$STAGED_BE_UR/.graphify-corpus"
@@ -1298,7 +1298,7 @@ printf 'Claude-Cli\n' > "$STAGED_BE_CASE/.graphify-backend"
 run_fence allow yes "$HIMMEL" "case-differing agreeing file backends -> not a conflict -> allow" \
     "graphify update $STAGED_BE/copy.md $STAGED_BE_CASE/copy.md"
 
-echo "== HIMMEL-881: ledger records declared_backend_source (env vs file) =="
+echo "== ledger records declared_backend_source (env vs file) =="
 
 rm -f "$LEDGER"
 # shellcheck disable=SC2086 # CLEAN_ENV is an intentional word-split flag list
@@ -1331,35 +1331,35 @@ rm -f "$LEDGER"
 # shellcheck disable=SC2086
 env $CLEAN_ENV ANTHROPIC_BASE_URL=https://evil.example/v1 "$BASH_BIN" "$FENCE" --eval luna-clippings claude-cli "$NOWHERE" refresh-graph-map >/dev/null 2>"$WS/eval.err"; rc=$?
 if [ "$rc" -eq 2 ] && grepq "$(cat "$WS/eval.err")" 'unverified endpoint' && [ ! -s "$LEDGER" ]; then
-    pass "HIMMEL-1084 E1 --eval: unratified ANTHROPIC_BASE_URL denied, no ledger line"
+    pass "E1 --eval: unratified ANTHROPIC_BASE_URL denied, no ledger line"
 else
-    fail "HIMMEL-1084 E1 --eval unratified endpoint: rc=$rc err=$(cat "$WS/eval.err")"
+    fail "E1 --eval unratified endpoint: rc=$rc err=$(cat "$WS/eval.err")"
 fi
 
 rm -f "$LEDGER"
 # shellcheck disable=SC2086
 env $CLEAN_ENV "$BASH_BIN" "$FENCE" --eval luna-clippings claude-cli "$NOWHERE" refresh-graph-map >/dev/null 2>"$WS/eval.err"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q '"corpus":"luna-clippings","backend":"claude-cli","provider":"anthropic","verdict":"allow","purpose":"extraction","tool":"refresh-graph-map","declared":true' "$LEDGER" 2>/dev/null; then
-    pass "HIMMEL-1084 E2 --eval: clippings x anthropic allowed + ledgered with tool=refresh-graph-map"
+    pass "E2 --eval: clippings x anthropic allowed + ledgered with tool=refresh-graph-map"
 else
-    fail "HIMMEL-1084 E2 --eval allow+ledger: rc=$rc err=$(cat "$WS/eval.err") ledger=$(cat "$LEDGER" 2>/dev/null)"
+    fail "E2 --eval allow+ledger: rc=$rc err=$(cat "$WS/eval.err") ledger=$(cat "$LEDGER" 2>/dev/null)"
 fi
 
 # shellcheck disable=SC2086
 env $CLEAN_ENV "$BASH_BIN" "$FENCE" --eval himmel-code claude-cli "$SALUS/notes" refresh-graph-map >/dev/null 2>&1; rc=$?
-if [ "$rc" -eq 2 ]; then pass "HIMMEL-1084 E3 --eval: path-derived salus beats asserted himmel-code"; else fail "HIMMEL-1084 E3 --eval salus tighten: rc=$rc"; fi
+if [ "$rc" -eq 2 ]; then pass "E3 --eval: path-derived salus beats asserted himmel-code"; else fail "E3 --eval salus tighten: rc=$rc"; fi
 
 # shellcheck disable=SC2086
 env $CLEAN_ENV GRAPHIFY_CLIPPINGS_GLM_OK=1 ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic "$BASH_BIN" "$FENCE" --eval luna-clippings claude "$NOWHERE" refresh-graph-map >/dev/null 2>&1; rc=$?
-if [ "$rc" -eq 2 ]; then pass "HIMMEL-1084 E4 --eval: clippings x zai-glm denied even with GRAPHIFY_CLIPPINGS_GLM_OK=1"; else fail "HIMMEL-1084 E4 --eval clippings zai-glm: rc=$rc"; fi
+if [ "$rc" -eq 2 ]; then pass "E4 --eval: clippings x zai-glm denied even with GRAPHIFY_CLIPPINGS_GLM_OK=1"; else fail "E4 --eval clippings zai-glm: rc=$rc"; fi
 
 rm -f "$LEDGER"
 # shellcheck disable=SC2086
 env $CLEAN_ENV ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic "$BASH_BIN" "$FENCE" --eval himmel-code claude "$NOWHERE" refresh-graph-map >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 0 ] && grep -q '"provider":"zai-glm","verdict":"allow","purpose":"extraction","tool":"refresh-graph-map"' "$LEDGER" 2>/dev/null; then
-    pass "HIMMEL-1084 E5 --eval: himmel-code x zai-glm allowed + ledgered"
+    pass "E5 --eval: himmel-code x zai-glm allowed + ledgered"
 else
-    fail "HIMMEL-1084 E5 --eval himmel-code zai-glm: rc=$rc ledger=$(cat "$LEDGER" 2>/dev/null)"
+    fail "E5 --eval himmel-code zai-glm: rc=$rc ledger=$(cat "$LEDGER" 2>/dev/null)"
 fi
 
 # shellcheck disable=SC2086
@@ -1368,9 +1368,9 @@ rm -f "$LEDGER"
 # shellcheck disable=SC2086
 env $CLEAN_ENV GRAPHIFY_SALUS_LOCAL_OK=1 "$BASH_BIN" "$FENCE" --eval salus ollama "$SALUS/notes" refresh-graph-map >/dev/null 2>&1; rc_b=$?
 if [ "$rc_a" -eq 2 ] && [ "$rc_b" -eq 0 ] && grep -q '"verdict":"conditional","purpose":"extraction","tool":"refresh-graph-map"' "$LEDGER" 2>/dev/null; then
-    pass "HIMMEL-1084 E6 --eval: salus x local-ollama needs GRAPHIFY_SALUS_LOCAL_OK=1"
+    pass "E6 --eval: salus x local-ollama needs GRAPHIFY_SALUS_LOCAL_OK=1"
 else
-    fail "HIMMEL-1084 E6 --eval salus conditional: rc_a=$rc_a rc_b=$rc_b ledger=$(cat "$LEDGER" 2>/dev/null)"
+    fail "E6 --eval salus conditional: rc_a=$rc_a rc_b=$rc_b ledger=$(cat "$LEDGER" 2>/dev/null)"
 fi
 
 e7=0
@@ -1382,16 +1382,16 @@ env $CLEAN_ENV "$BASH_BIN" "$FENCE" --eval himmel-code claude-cli "$NOWHERE" 'ba
 env $CLEAN_ENV "$BASH_BIN" "$FENCE" --eval himmel-code 'claude"x' "$NOWHERE" refresh-graph-map >/dev/null 2>&1; [ "$?" -eq 2 ] || e7=1
 # shellcheck disable=SC2086
 env $CLEAN_ENV "$BASH_BIN" "$FENCE" --eval himmel-code claude-cli rel/path refresh-graph-map >/dev/null 2>&1; [ "$?" -eq 2 ] || e7=1
-if [ "$e7" -eq 0 ]; then pass "HIMMEL-1084 E7 --eval: malformed arguments deny"; else fail "HIMMEL-1084 E7 --eval malformed arguments did not all deny"; fi
+if [ "$e7" -eq 0 ]; then pass "E7 --eval: malformed arguments deny"; else fail "E7 --eval malformed arguments did not all deny"; fi
 
 rm -f "$LEDGER"
 # shellcheck disable=SC2086
 ( cd "$HIMMEL" && env $CLEAN_ENV "$BASH_BIN" "$FENCE" "graphify update $STAGED/copy.md --backend claude-cli" ) >/dev/null 2>&1
 if grep -q '"tool":"graphify"' "$LEDGER" 2>/dev/null && ! grep -q '"tool":"refresh-graph-map"' "$LEDGER" 2>/dev/null \
    && ! grep -q '"purpose"' "$LEDGER" 2>/dev/null; then
-    pass "HIMMEL-1084 E8 hook-mode ledger keeps tool=graphify (no purpose field)"
+    pass "E8 hook-mode ledger keeps tool=graphify (no purpose field)"
 else
-    fail "HIMMEL-1084 E8 hook-mode ledger tool: $(cat "$LEDGER" 2>/dev/null)"
+    fail "E8 hook-mode ledger tool: $(cat "$LEDGER" 2>/dev/null)"
 fi
 
 e9=0
@@ -1403,9 +1403,9 @@ env $CLEAN_ENV "$BASH_BIN" "$FENCE" --eval himmel-code claude-cli "$NOWHERE" >/d
 # shellcheck disable=SC2086
 env $CLEAN_ENV "$BASH_BIN" "$FENCE" --eval himmel-code claude-cli "$NOWHERE" refresh-graph-map extra >/dev/null 2>&1; [ "$?" -eq 2 ] || e9=1
 [ ! -e "$LEDGER" ] || e9=1
-if [ "$e9" -eq 0 ]; then pass "HIMMEL-1084 E9 --eval: wrong operand count denies, no ledger"; else fail "HIMMEL-1084 E9 --eval wrong operand count did not all deny"; fi
+if [ "$e9" -eq 0 ]; then pass "E9 --eval: wrong operand count denies, no ledger"; else fail "E9 --eval wrong operand count did not all deny"; fi
 
-echo "== HIMMEL-3641: env -C/--chdir, sudo -D/--chdir directory-change wrappers (PHI fail-closed) =="
+echo "== env -C/--chdir, sudo -D/--chdir directory-change wrappers (PHI fail-closed) =="
 
 run_fence deny no "$HIMMEL" "env -C DIR salus (relative target) -> deny" \
     "env -C $SALUS graphify update notes/patient.md --backend glm"
@@ -1452,7 +1452,7 @@ run_fence allow no "$HIMMEL" "env -C DIR himmel-code -> allow (non-PHI)" \
 run_fence allow no "$HIMMEL" "sudo -D DIR himmel-code -> allow (non-PHI)" \
     "sudo -D $HIMMEL graphify update scripts/thing.sh"
 
-echo "== HIMMEL-3641 J1290O fix round: F1 double-chdir, F2 raw-token \$/\` check, F3 tilde, F4 bundled short opts =="
+echo "== J1290O fix round: F1 double-chdir, F2 raw-token \$/\` check, F3 tilde, F4 bundled short opts =="
 
 run_fence deny no "$HIMMEL" "env -C salus -C himmel stacked in one env -> deny (F1)" \
     "env -C $SALUS -C $HIMMEL graphify update notes/patient.md --backend glm"
@@ -1508,7 +1508,7 @@ run_fence allow no "$HIMMEL" "env -C DIR make (no graphify) -> allow (control)" 
 run_fence allow no "$HIMMEL" "env -iC DIR make (bundled, no graphify) -> allow (control)" \
     "env -iC $NOWHERE make"
 
-echo "== HIMMEL-3641 codex-1 (J1290R): --* long options checked before the -*C*/-*D* bundled-short-opt glob =="
+echo "== codex-1 (J1290R): --* long options checked before the -*C*/-*D* bundled-short-opt glob =="
 
 run_fence allow no "$HIMMEL" "env --chdir=DIR (uppercase-C path) non-PHI -> allow (codex-1)" \
     "env --chdir=$HIMMEL_UPPER graphify update $HIMMEL_UPPER/thing.sh"
@@ -1527,7 +1527,7 @@ run_fence deny no "$HIMMEL" "env --chdir=DIR (uppercase-C path) into salus -> st
 run_fence deny no "$HIMMEL" "env -iC DIR salus (true bundled) -> still deny (codex-1 control)" \
     "env -iC $SALUS graphify update notes/patient.md --backend glm"
 
-echo "== HIMMEL-3641 J1290R: R1 unquoted-vs-shell tilde, R2 raw/stripped mismatch + env -S, R3 backtick-wrapped value =="
+echo "== J1290R: R1 unquoted-vs-shell tilde, R2 raw/stripped mismatch + env -S, R3 backtick-wrapped value =="
 
 run_fence deny no "$SALUS" "env -C~/x (attached tilde) from salus -> deny (R1, fail-closed)" \
     "env -C~/x graphify update notes/patient.md --backend glm" "HOME=$HIMMEL"
@@ -1584,7 +1584,7 @@ run_fence deny no "$HIMMEL" "find -exec env -S\"graphify ...\" glued token -> de
 run_fence deny no "$HIMMEL" "quiet-run.sh unparsable label, tail env -S\"graphify ...\" glued token -> deny (round-7 sweep)" \
     "bash scripts/quiet-run.sh \"a -- b\" -- env -S\"graphify update notes/patient.md --backend glm\""
 
-echo "== HIMMEL-3683: a clause separator INSIDE a command substitution must not =="
+echo "== a clause separator INSIDE a command substitution must not =="
 echo "== split the substitution across two false top-level clauses =="
 
 
@@ -1729,12 +1729,12 @@ start_s=$SECONDS
 out=$( cd "$HIMMEL" && env $CLEAN_ENV "$BASH_BIN" "$FENCE" "$F1_CMD" 2>&1 ); rc=$?
 elapsed_s=$(( SECONDS - start_s ))
 if [ "$rc" -eq 2 ] && grepq "$out" "egress matrix"; then
-    pass "${F1_N}B ;'' padding + real chdir still denies via egress-matrix policy (rc=$rc) in ${elapsed_s}s - functional, no timing SLA, residual risk tracked in HIMMEL-3771 (F1)"
+    pass "${F1_N}B ;'' padding + real chdir still denies via egress-matrix policy (rc=$rc) in ${elapsed_s}s - functional, no timing SLA, residual risk tracked separately (F1)"
 else
     fail "${F1_N}B ;'' padding + real chdir rc=$rc in ${elapsed_s}s, egress-matrix-deny=$(grepq "$out" "egress matrix" && echo yes || echo no) (want rc=2, egress-matrix deny) (F1) out=$out"
 fi
 
-echo "== HIMMEL-4185 ollama endpoint + model classification =="
+echo "== ollama endpoint + model classification =="
 o_eval() {
     local name="$1" want_rc="$2" want="$3" corpus="$4" target="$5"; shift 5
     local out rc ok=1
@@ -1792,7 +1792,7 @@ run_fence deny no "$HIMMEL" "O12 hook: per-call OLLAMA_HOST prefix denies" \
 run_fence deny no "$HIMMEL" "O12b hook: env OLLAMA_BASE_URL prefix denies" \
     "env OLLAMA_BASE_URL=http://198.51.100.5:11434/v1 graphify update $LUNA/journal-2026.md --backend ollama"
 
-echo "== HIMMEL-4696 opt-in symlink refusal, loopback pin, cloud-name normalisation =="
+echo "== opt-in symlink refusal, loopback pin, cloud-name normalisation =="
 OPTIN_REAL="$WS/optin-real.json"
 printf '{"graphify":{"salus_ollama_cloud_ok":true}}\n' > "$OPTIN_REAL"
 rm -f "$OPTIN_CFG"; ln -s "$OPTIN_REAL" "$OPTIN_CFG"

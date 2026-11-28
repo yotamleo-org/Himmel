@@ -277,7 +277,7 @@ out=$(HOME="$HOME1B" GRAPH_CADENCE_HIMMEL_ROOT="$REPO1B" GRAPH_CADENCE_LEDGER_RO
       run_gc --threshold 10 2>&1) || rc=$?
 assert_eq        "untracked-graph rc=0 (rebuild skipped, not a failure)" "0" "$rc"
 assert_contains  "untracked-graph message says retired" "retired from the git tree" "$out"
-assert_not_contains "untracked-graph message carries no internal id" "HIMMEL-2705" "$out"
+assert_not_contains "untracked-graph message carries no internal id" "ACME-2705" "$out"
 assert_contains  "untracked-graph message" "does not track graphify-out/graph.json" "$out"
 CORPUS_SLUG1B=$(corpus_slug_of "$REPO1B")
 WT1B="$HOME1B/.claude/graph-cadence/$CORPUS_SLUG1B"
@@ -929,7 +929,7 @@ true & DEAD_PID=$!
 wait "$DEAD_PID" 2>/dev/null || true
 LOCK_HOST=$(uname -n)
 
-echo "TEST (HIMMEL-2654): two CONCURRENT runs -- a live (and old-looking) holder is never evicted"
+echo "TEST: two CONCURRENT runs -- a live (and old-looking) holder is never evicted"
 lock_fixture 2
 lock_run 2 b; PID_B=$LOCK_PID
 wait_for "$HOLD_L/entered.*" 3000 || fail "holder never entered the pipeline"
@@ -946,7 +946,7 @@ assert_contains "the contender skipped" '"action":"skipped"' "$ledger_a"
 assert_contains "the skip names the live holder" "is alive" "$(cat "$TMP_ROOT/tl2-a.out")"
 if [ -d "$LOCK_L" ]; then fail "holder left its lock behind" "$(ls "$LOCK_L")"; else pass "holder released its lock on exit"; fi
 
-echo "TEST (HIMMEL-2654): a STALE lock blocks and is reported loudly, never taken over"
+echo "TEST: a STALE lock blocks and is reported loudly, never taken over"
 lock_fixture 1
 mkdir "$LOCK_L"
 echo "crashed-holder" > "$LOCK_L/owner"
@@ -971,7 +971,7 @@ lock_fire 1 c
 assert_eq "after a human removes the lock, the next fire completes" "0" "$rc"
 assert_eq "...and reaches reset --hard exactly once" "1" "$(wc -l < "$RESETS_L" | tr -d ' ')"
 
-echo "TEST (HIMMEL-3237): a live pid with a STALE heartbeat (pid reuse) is refused loudly, never skipped"
+echo "TEST: a live pid with a STALE heartbeat (pid reuse) is refused loudly, never skipped"
 lock_fixture 6
 mkdir "$LOCK_L"
 echo "crashed-holder-pid-reused" > "$LOCK_L/owner"
@@ -990,7 +990,7 @@ assert_eq "pid-reuse lock: nothing destructive ran" "0" "$(wc -l < "$RESETS_L" |
 assert_eq "pid-reuse lock: left untouched for the operator" "crashed-holder-pid-reused" "$(cat "$LOCK_L/owner" 2>/dev/null)"
 rm -rf "$LOCK_L"
 
-echo "TEST (HIMMEL-2654): a stamp-less lock (holder died between mkdir and its pid write) is reported, never taken over"
+echo "TEST: a stamp-less lock (holder died between mkdir and its pid write) is reported, never taken over"
 lock_fixture 5
 mkdir "$LOCK_L"
 touch -t 202001010000 "$LOCK_L"
@@ -1001,7 +1001,7 @@ assert_eq "stamp-less lock: nothing destructive ran" "0" "$(wc -l < "$RESETS_L" 
 if [ -d "$LOCK_L" ] && [ -z "$(ls -A "$LOCK_L")" ]; then pass "stamp-less lock: left untouched"; else fail "stamp-less lock: was modified or removed" "$(ls -A "$LOCK_L" 2>&1)"; fi
 rm -rf "$LOCK_L"
 
-echo "TEST (HIMMEL-2654): a fresh HEARTBEAT keeps another host's lock (pid not checkable here) a benign skip"
+echo "TEST: a fresh HEARTBEAT keeps another host's lock (pid not checkable here) a benign skip"
 lock_fixture 3
 mkdir "$LOCK_L"
 echo "holder-on-another-host" > "$LOCK_L/owner"
@@ -1016,7 +1016,7 @@ assert_contains "heartbeat-live lock: the skip names the heartbeat" "last heartb
 assert_eq "heartbeat-live lock: the holder's lock is untouched" "holder-on-another-host" "$(cat "$LOCK_L/owner" 2>/dev/null)"
 rm -rf "$LOCK_L"
 
-echo "TEST (HIMMEL-2654): the holder's heartbeat ADVANCES, and its EXIT trap removes only its OWN lock"
+echo "TEST: the holder's heartbeat ADVANCES, and its EXIT trap removes only its OWN lock"
 lock_fixture 4
 HOME="$HOME_L" GRAPH_CADENCE_HIMMEL_ROOT="$REPO_L" GRAPH_CADENCE_LEDGER_ROOT="$TMP_ROOT/tl4-ledger-b" \
     GRAPH_CADENCE_LOCK_HEARTBEAT_SECONDS=1 FAKE_GRAPHIFY_HOLD_DIR="$HOLD_L" \

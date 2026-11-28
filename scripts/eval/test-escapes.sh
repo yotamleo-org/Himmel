@@ -25,16 +25,16 @@ d = sys.argv[1]
 def pr(n, title, body="", day=10):
     return {"number": n, "title": title, "body": body, "state": "MERGED", "mergedAt": "2026-10-%02dT12:00:00Z" % day,
             "headRefName": "b%d" % n, "headRefOid": "%040x" % n, "mergeCommit": {"oid": "%040x" % (n + 1000)}}
-prs = [pr(10, "feat(x): [HIMMEL-1] add x", day=10),
-       pr(11, 'Revert "feat(x): [HIMMEL-1] add x"', "Reverts #10, it broke main.", day=11),
-       pr(20, "feat(y): [HIMMEL-2] add y", day=12),
-       pr(21, "fix(y): [HIMMEL-3] y handles an empty file", "Follow-up to #20.", day=13),
-       pr(30, "feat(z): [HIMMEL-4] add z", day=14),
-       pr(40, "feat(w): [HIMMEL-5] add w; see #999 and #50", day=15),
-       pr(50, "fix(v): [HIMMEL-6] v", "Names #60, which merged after it.", day=16),
-       pr(60, "feat(v): [HIMMEL-7] v", day=17),
-       pr(70, "feat(u): [HIMMEL-8] u", day=18),
-       pr(71, "revert(u): [HIMMEL-9] withdraw u", "This reverts commit `%040x`; #40 and `%040x` are only context." % (70 + 1000, 40 + 1000), day=19)]
+prs = [pr(10, "feat(x): [ACME-1] add x", day=10),
+       pr(11, 'Revert "feat(x): [ACME-1] add x"', "Reverts #10, it broke main.", day=11),
+       pr(20, "feat(y): [ACME-2] add y", day=12),
+       pr(21, "fix(y): [ACME-3] y handles an empty file", "Follow-up to #20.", day=13),
+       pr(30, "feat(z): [ACME-4] add z", day=14),
+       pr(40, "feat(w): [ACME-5] add w; see #999 and #50", day=15),
+       pr(50, "fix(v): [ACME-6] v", "Names #60, which merged after it.", day=16),
+       pr(60, "feat(v): [ACME-7] v", day=17),
+       pr(70, "feat(u): [ACME-8] u", day=18),
+       pr(71, "revert(u): [ACME-9] withdraw u", "This reverts commit `%040x`; #40 and `%040x` are only context." % (70 + 1000, 40 + 1000), day=19)]
 json.dump(prs, open(os.path.join(d, "prs.json"), "w"))
 def avail(br, model, rm=None, status="ok", ts="2026-10-10T00:00:00Z"):
     r = {"kind": "avail", "ts": ts, "branch": br, "head": "h", "model": model, "status": status,
@@ -49,12 +49,12 @@ with open(os.path.join(d, "cr.jsonl"), "w") as fh:
     for r in cr:
         fh.write(json.dumps(r) + "\n")
 os.makedirs(os.path.join(d, "mirror"))
-with open(os.path.join(d, "mirror", "HIMMEL-90.md"), "w") as fh:
-    fh.write('---\nkey: "HIMMEL-90"\ntype: "Bug"\nlabels: ["main-red"]\ncreated: "2026-10-20T00:00:00.000+0200"\n---\n\n'
-             '# HIMMEL-90\n\nmain went red.\ncaused-by: #30\n')
-with open(os.path.join(d, "mirror", "HIMMEL-91.md"), "w") as fh:
-    fh.write('---\nkey: "HIMMEL-91"\ntype: "Bug"\nlabels: []\ncreated: "2026-10-01T00:00:00.000+0200"\n---\n\n'
-             '# HIMMEL-91\n\nfiled before #40 merged.\ncaused-by: #40\n')
+with open(os.path.join(d, "mirror", "ACME-90.md"), "w") as fh:
+    fh.write('---\nkey: "ACME-90"\ntype: "Bug"\nlabels: ["main-red"]\ncreated: "2026-10-20T00:00:00.000+0200"\n---\n\n'
+             '# ACME-90\n\nmain went red.\ncaused-by: #30\n')
+with open(os.path.join(d, "mirror", "ACME-91.md"), "w") as fh:
+    fh.write('---\nkey: "ACME-91"\ntype: "Bug"\nlabels: []\ncreated: "2026-10-01T00:00:00.000+0200"\n---\n\n'
+             '# ACME-91\n\nfiled before #40 merged.\ncaused-by: #40\n')
 os.makedirs(os.path.join(d, "verdicts", "j1"))
 os.makedirs(os.path.join(d, "verdicts", "j2"))
 with open(os.path.join(d, "verdicts", "j2", "stale.md"), "w") as fh:

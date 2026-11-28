@@ -76,11 +76,11 @@ for (const p of providers) {
     } else if (p === "ollama-cloud" && u === "extraction") {
       assert(effective === "conditional" && rule && rule.provider === "ollama-cloud" &&
         rule.corpus === "salus" && rule.hard === undefined,
-        `salus x ${p} x ${u} must be conditional via its OWN ollama-cloud row (persisted opt-in, HIMMEL-4185), got ${effective}`);
+        `salus x ${p} x ${u} must be conditional via its OWN ollama-cloud row (persisted opt-in), got ${effective}`);
     } else if (p === "openai-codex" && u === "inference") {
       assert(effective === "allow" && rule && rule.corpus === "salus" && rule.provider === "openai-codex" &&
         rule.purpose === "inference" && rule.hard === undefined,
-        `salus x ${p} x ${u} must be allow via its OWN openai-codex row (HIMMEL-5002 ruling), got ${effective}`);
+        `salus x ${p} x ${u} must be allow via its OWN openai-codex row, got ${effective}`);
     } else if (p === "google-antigravity" && u === "inference") {
       assert(effective === "allow" && rule && rule.corpus === "salus" && rule.provider === "google-antigravity" &&
         rule.purpose === "inference" && rule.hard === undefined,
@@ -153,7 +153,7 @@ const enrichmentRule = m.rules.find(r =>
   r.corpus === "luna-personal" && r.provider === "deepseek" && r.purpose === "enrichment");
 assert(enrichmentRule, "missing luna-personal x deepseek x enrichment rule (DeepSeek enrichment rule)");
 assert(enrichmentRule.verdict === "deny",
-  `enrichment cell must be deny post-HIMMEL-1257 (DeepSeek de-listed), got ${enrichmentRule.verdict}`);
+  `enrichment cell must be deny post-ACME-1257 (DeepSeek de-listed), got ${enrichmentRule.verdict}`);
 
 assert(evaluate("mystery-corpus", "mystery-provider", "mystery-purpose").effective === "deny",
   "fully unknown triple must fall through to default deny");
@@ -181,23 +181,23 @@ assert(evaluate("himmel-code", "brand-new-provider", "inference").effective === 
   "himmel-code x * x * is the deliberate allow-all (change this test consciously if narrowing)");
 
 assertExplicitDeny("luna-personal", "deepseek", "extraction",
-  "luna-personal x deepseek x extraction — DeepSeek de-listed (HIMMEL-1257), was the reversed 2026-07-05 override");
+  "luna-personal x deepseek x extraction — DeepSeek de-listed, was the reversed 2026-07-05 override");
 assertExplicitDeny("handover-state", "deepseek", "extraction",
-  "handover-state x deepseek x extraction — DeepSeek de-listed (HIMMEL-1257), was the reversed HIMMEL-343 ratification");
+  "handover-state x deepseek x extraction — DeepSeek de-listed, was the reversed ratification");
 assertExplicitDeny("luna-personal", "deepseek", "enrichment",
-  "luna-personal x deepseek x enrichment — DeepSeek de-listed (HIMMEL-1257), was the reversed HIMMEL-833 ratification");
+  "luna-personal x deepseek x enrichment — DeepSeek de-listed, was the reversed ratification");
 assertExplicitDeny("handover-state", "alibaba", "inference",
-  "handover-state x alibaba x inference — Alibaba de-listed (HIMMEL-1257); the brief-scoped worker cell is denied");
+  "handover-state x alibaba x inference — Alibaba de-listed; the brief-scoped worker cell is denied");
 assertExplicitDeny("luna-personal", "alibaba", "embedding",
   "luna-personal x alibaba x embedding — Alibaba de-listed, 765 pilot not pursued");
 assertExplicitDeny("luna-personal", "zai-glm", "extraction",
-  "luna-personal x zai-glm x extraction — GLM lane dropped (HIMMEL-2224/1749), was the reversed HIMMEL-1122 ratification");
+  "luna-personal x zai-glm x extraction — GLM lane dropped, was the reversed ratification");
 assertExplicitDeny("luna-personal", "zai-glm", "enrichment",
-  "luna-personal x zai-glm x enrichment — GLM lane dropped (HIMMEL-2224/1749), was the reversed HIMMEL-1167 ratification");
+  "luna-personal x zai-glm x enrichment — GLM lane dropped, was the reversed ratification");
 assertExplicitDeny("luna-clippings", "zai-glm", "extraction",
-  "luna-clippings x zai-glm x extraction — GLM lane dropped (HIMMEL-2224/1749); the narrow G2.3 ladder exception is denied");
+  "luna-clippings x zai-glm x extraction — GLM lane dropped; the narrow G2.3 ladder exception is denied");
 assertExplicitDeny("handover-state", "zai-glm", "inference",
-  "handover-state x zai-glm x inference — GLM lane dropped (HIMMEL-2224/1749); the brief-scoped worker cell is denied");
+  "handover-state x zai-glm x inference — GLM lane dropped; the brief-scoped worker cell is denied");
 assert(evaluate("himmel-code", "zai-glm", "inference").effective === "allow",
   "himmel-code x zai-glm stays allow — de-listing is for private-content egress, not public code (wildcard)");
 assert(evaluate("handover-state", "openai-codex", "inference").rule?.verdict === "conditional",
@@ -219,7 +219,7 @@ assert(evaluate("himmel-code", "openai-codex", "inference").effective === "allow
 assert(evaluate("himmel-code", "deepseek", "extraction").effective === "allow",
   "himmel-code x deepseek extraction stays public-code wildcard allow; inference is station-gated");
 assert(evaluate("luna-personal", "zai-glm", "inference").rule === null,
-  "luna-personal x zai-glm x inference must still fall through to DEFAULT deny — the HIMMEL-2224 de-listing adds explicit deny rows only for the four cells that were open, it does not invent new rows");
+  "luna-personal x zai-glm x inference must still fall through to DEFAULT deny — the ACME-2224 de-listing adds explicit deny rows only for the four cells that were open, it does not invent new rows");
 assert(evaluate("luna-personal", "deepseek", "embedding").effective === "deny",
   "luna-personal x deepseek x embedding must deny (DeepSeek de-listed; no embedding cell existed anyway)");
 assert(evaluate("handover-state", "openai-codex", "embedding").effective === "deny",
@@ -228,7 +228,7 @@ assert(evaluate("handover-state", "openai-codex", "embedding").effective === "de
 for (const c of ["luna-personal", "luna-clippings", "salus"]) {
   const { effective, rule } = evaluate(c, "openai-codex", "inference");
   assert(effective === "allow" && rule && rule.corpus === c && rule.provider === "openai-codex" && rule.purpose === "inference",
-    `${c} x openai-codex x inference must be allow via its OWN row (HIMMEL-5002), got ${effective}`);
+    `${c} x openai-codex x inference must be allow via its OWN row, got ${effective}`);
   for (const u of purposes.filter(x => x !== "inference"))
     assert(evaluate(c, "openai-codex", u).effective === "deny", `${c} x openai-codex x ${u} must stay deny (inference-only ruling)`);
   for (const p of ["deepseek", "zai-glm", "openrouter", "alibaba"])
@@ -413,18 +413,18 @@ for (const u of purposes) {
   const { effective, rule } = evaluate("salus", "deepseek", u);
   assert(effective === "deny" && rule && rule.corpus === "salus" && rule.provider === "deepseek" &&
          rule.purpose === "*" && rule.hard === true,
-    `salus x deepseek x ${u} must deny via its OWN hard deepseek row (HIMMEL-6269)`);
+    `salus x deepseek x ${u} must deny via its OWN hard deepseek row`);
 }
 {
   const { effective, rule } = evaluate("luna-clippings", "deepseek", "enrichment");
   assert(effective === "conditional" && rule && rule.corpus === "luna-clippings" && rule.provider === "deepseek" &&
          rule.purpose === "enrichment" && rule.condition === "FOLLOW_WEB_DEEPSEEK=1" && rule.hard === undefined,
-    `luna-clippings x deepseek x enrichment must be conditional on FOLLOW_WEB_DEEPSEEK=1 via its OWN row (HIMMEL-6269), got ${effective}`);
+    `luna-clippings x deepseek x enrichment must be conditional on FOLLOW_WEB_DEEPSEEK=1 via its OWN row, got ${effective}`);
 }
 for (const u of purposes.filter(x => x !== "enrichment"))
-  assert(evaluate("luna-clippings", "deepseek", u).effective === "deny", `luna-clippings x deepseek x ${u} must stay deny (HIMMEL-6269 opens enrichment only)`);
+  assert(evaluate("luna-clippings", "deepseek", u).effective === "deny", `luna-clippings x deepseek x ${u} must stay deny (the carve-out opens enrichment only)`);
 for (const c of ["luna-personal", "handover-state", "voice-audio", "jira-mirror", "operator-repos"])
-  assert(evaluate(c, "deepseek", "enrichment").effective === "deny", `${c} x deepseek x enrichment must stay deny (HIMMEL-6269 opens luna-clippings only)`);
+  assert(evaluate(c, "deepseek", "enrichment").effective === "deny", `${c} x deepseek x enrichment must stay deny (the carve-out opens luna-clippings only)`);
 
 assert(providers.includes("peer-telegram"), "provider peer-telegram must be declared");
 assert(purposes.includes("peer-message"), "purpose peer-message must be declared");

@@ -1258,7 +1258,7 @@ grep -q 'FRESH-MARKER' "$CACHEOUT/.graphify_semantic_marker" 2>/dev/null \
   && pass "T22b semantic artifact removed when absent from final scratch output" \
   || fail "T22b stale seeded analysis survived despite absence from scratch output"
 python3 - "$CACHEOUT/manifest.json" <<'PY' 2>/dev/null \
-  && pass "T22c synthesized HIMMEL-907 manifest replaces graphify native manifest" \
+  && pass "T22c synthesized ACME-907 manifest replaces graphify native manifest" \
   || fail "T22c promoted manifest is not the synthesized freshness manifest"
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -2140,7 +2140,7 @@ out=$( GRAPHIFY_CALL_LOG="$KCALLS_RETIRED" GRAPHIFY_MAP_BIN="$BIN/graphify" \
   bash "$SCRIPT" --name kimi-retired --corpus-root "$KCORPUS" --backend kimi \
   --maps-dir "$KMAPS" --title "Kimi" --slug kimi-retired-map 2>&1 ); rc=$?
 { [ "$rc" -eq 2 ] && grep -qF 'DENY luna-personal x kimi x extraction' <<< "$out" && [ ! -s "$KCALLS_RETIRED" ]; } \
-  && pass "T40a --backend kimi (retired, HIMMEL-2101) fails closed before graphify (no provider mapping)" \
+  && pass "T40a --backend kimi (retired) fails closed before graphify (no provider mapping)" \
   || fail "T40a retired kimi backend should fail rc=2 before graphify (got $rc): $out calls=$(cat "$KCALLS_RETIRED")"
 
 KCTRL_PARENT="$WS/kctrl"; mkdir -p "$KCTRL_PARENT"
@@ -2154,7 +2154,7 @@ if mkdir -p "$KCTRL_CORPUS/notes" 2>/dev/null; then
   cat > "$T40B2_SHIMBIN/node" <<NODESTUB
 #!/usr/bin/env bash
 case "\$1" in
-  *egress-matrix-eval.mjs) printf 'allow+log\tstubbed for HIMMEL-2101 T40b2 ledger escaping test\n'; exit 0 ;;
+  *egress-matrix-eval.mjs) printf 'allow+log\tstubbed for ACME-2101 T40b2 ledger escaping test\n'; exit 0 ;;
 esac
 exec "$T40B2_REAL_NODE" "\$@"
 NODESTUB

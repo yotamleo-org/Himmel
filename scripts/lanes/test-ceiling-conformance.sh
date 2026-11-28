@@ -48,26 +48,26 @@ pgrep_x_stub() {
 
 run_primary() { CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash "$SUT"; }
 
-mkcmdline 101 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-111-legN61-2026-09-13 work
-mkcmdline 102 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-222-legN62-2026-09-13 work
+mkcmdline 101 claude --model claude-sonnet-5 --autocompact 200000 -n ACME-111-legN61-2026-09-13 work
+mkcmdline 102 claude --model claude-sonnet-5 --autocompact 200000 -n ACME-222-legN62-2026-09-13 work
 mkcmdline 103 claude --model claude-fable-5-1 --autocompact auto -n HIMMEL-nextleg-2026-09-13A-chief work
 pgrep_x_stub 101 102 103
 out_a="$(run_primary)"; rc_a=$?
 if [ "$rc_a" -eq 0 ]; then pass 'two pinned workers + one chief exits 0'; else fail "exits 0 (rc=$rc_a)"; fi
 contains 'two pinned workers + one chief -> ceiling=ok' "$out_a" 'ceiling=ok'
-contains 'per-session line for a pinned worker' "$out_a" 'HIMMEL-111-legN61-2026-09-13 200000'
+contains 'per-session line for a pinned worker' "$out_a" 'ACME-111-legN61-2026-09-13 200000'
 contains 'per-session line for the chief' "$out_a" 'HIMMEL-nextleg-2026-09-13A-chief auto'
 
-mkcmdline 104 claude --model claude-sonnet-5 --autocompact auto -n HIMMEL-333-legN63-2026-09-13 work
+mkcmdline 104 claude --model claude-sonnet-5 --autocompact auto -n ACME-333-legN63-2026-09-13 work
 pgrep_x_stub 104
 out_b="$(run_primary)"
-contains 'a worker with --autocompact auto is DRIFT' "$out_b" 'ceiling=DRIFT:HIMMEL-333-legN63-2026-09-13'
+contains 'a worker with --autocompact auto is DRIFT' "$out_b" 'ceiling=DRIFT:ACME-333-legN63-2026-09-13'
 
-mkcmdline 105 claude --model claude-sonnet-5 -n HIMMEL-444-legN64-2026-09-13 work
+mkcmdline 105 claude --model claude-sonnet-5 -n ACME-444-legN64-2026-09-13 work
 pgrep_x_stub 105
 out_c="$(run_primary)"
-contains 'a worker with no --autocompact at all is DRIFT' "$out_c" 'ceiling=DRIFT:HIMMEL-444-legN64-2026-09-13'
-contains 'a worker with no --autocompact prints unset' "$out_c" 'HIMMEL-444-legN64-2026-09-13 unset'
+contains 'a worker with no --autocompact at all is DRIFT' "$out_c" 'ceiling=DRIFT:ACME-444-legN64-2026-09-13'
+contains 'a worker with no --autocompact prints unset' "$out_c" 'ACME-444-legN64-2026-09-13 unset'
 
 mkcmdline 106 claude --autocompact auto -n foo work
 pgrep_x_stub 106
@@ -102,12 +102,12 @@ chmod +x "$W/bin/pgrep"
 out_g="$(run_primary)"
 contains 'pgrep rc=1 (no processes matched) still reports ceiling=ok' "$out_g" 'ceiling=ok'
 
-mkcmdline 108 claude --model claude-sonnet-5 --autocompact auto -n HIMMEL-555-legN70-2026-09-13 \
+mkcmdline 108 claude --model claude-sonnet-5 --autocompact auto -n ACME-555-legN70-2026-09-13 \
     -p 'notes: use --autocompact 200000 here' work
 pgrep_x_stub 108
 out_h="$(run_primary)"
-contains 'a spoofed --autocompact in free-text argv does not override the real value' "$out_h" 'HIMMEL-555-legN70-2026-09-13 auto'
-contains 'the spoofed worker still reports its real DRIFT' "$out_h" 'ceiling=DRIFT:HIMMEL-555-legN70-2026-09-13'
+contains 'a spoofed --autocompact in free-text argv does not override the real value' "$out_h" 'ACME-555-legN70-2026-09-13 auto'
+contains 'the spoofed worker still reports its real DRIFT' "$out_h" 'ceiling=DRIFT:ACME-555-legN70-2026-09-13'
 
 pgrep_x_stub 101 102 103
 cat > "$W/bin/ps" <<'STUB'
@@ -115,8 +115,8 @@ cat > "$W/bin/ps" <<'STUB'
 case "$*" in
   "-ww -o pid=,args= -p "*)
     printf '%s\n' \
-      '101 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-111-legN61-2026-09-13 work' \
-      '102 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-222-legN62-2026-09-13 work' \
+      '101 claude --model claude-sonnet-5 --autocompact 200000 -n ACME-111-legN61-2026-09-13 work' \
+      '102 claude --model claude-sonnet-5 --autocompact 200000 -n ACME-222-legN62-2026-09-13 work' \
       '103 claude --model claude-fable-5-1 --autocompact auto -n HIMMEL-nextleg-2026-09-13A-chief work'
     ;;
   *) exit 1 ;;
@@ -125,7 +125,7 @@ STUB
 chmod +x "$W/bin/ps"
 out_i="$(CLAUDE_SESSIONS_PROC="$W/no-such-proc" PATH="$W/bin:$PATH" bash "$SUT")"
 contains 'the /proc-absent fallback still reports ceiling=ok' "$out_i" 'ceiling=ok'
-contains 'the /proc-absent fallback still prints a pinned worker line' "$out_i" 'HIMMEL-111-legN61-2026-09-13 200000'
+contains 'the /proc-absent fallback still prints a pinned worker line' "$out_i" 'ACME-111-legN61-2026-09-13 200000'
 
 pgrep_x_stub 107 108
 sess_out="$(CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash -c '
@@ -134,32 +134,32 @@ sess_out="$(CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash -c '
 ')"
 sess_lines="$(printf '%s\n' "$sess_out" | grep -c .)"
 if [ "$sess_lines" -eq 2 ]; then pass 'claude_sessions prints exactly two rows'; else fail "claude_sessions prints exactly two rows (got $sess_lines)"; fi
-contains 'claude_sessions row for the pinned worker' "$sess_out" $'108\tHIMMEL-555-legN70-2026-09-13\tclaude-sonnet-5\tauto'
+contains 'claude_sessions row for the pinned worker' "$sess_out" $'108\tACME-555-legN70-2026-09-13\tclaude-sonnet-5\tauto'
 contains 'claude_sessions row for the chief' "$sess_out" $'HIMMEL-nextleg-2026-09-13B-chief\tclaude-fable-5-1\tauto'
 
-mkcmdline 109 claude --model claude-sonnet-5 --autocompact auto -n HIMMEL-666-legN80-2026-09-13 \
+mkcmdline 109 claude --model claude-sonnet-5 --autocompact auto -n ACME-666-legN80-2026-09-13 \
     -p $'notes\n--autocompact\n200000' work
 pgrep_x_stub 109
 out_k="$(run_primary)"
-contains 'an embedded newline in a -p value does not overwrite the real autocompact value' "$out_k" 'HIMMEL-666-legN80-2026-09-13 auto'
-contains 'the embedded-newline worker still reports its real DRIFT' "$out_k" 'ceiling=DRIFT:HIMMEL-666-legN80-2026-09-13'
+contains 'an embedded newline in a -p value does not overwrite the real autocompact value' "$out_k" 'ACME-666-legN80-2026-09-13 auto'
+contains 'the embedded-newline worker still reports its real DRIFT' "$out_k" 'ceiling=DRIFT:ACME-666-legN80-2026-09-13'
 
-mkcmdline 110 claude --model claude-sonnet-5 --autocompact auto -n HIMMEL-999-legN90-2026-09-13 \
+mkcmdline 110 claude --model claude-sonnet-5 --autocompact auto -n ACME-999-legN90-2026-09-13 \
     --append-system-prompt -n work
 pgrep_x_stub 110
 out_l="$(run_primary)"
-contains 'a flag value that looks like -n does not hijack the following token as the real name' "$out_l" 'HIMMEL-999-legN90-2026-09-13 auto'
-contains 'the hijack-attempt worker still reports its real DRIFT' "$out_l" 'ceiling=DRIFT:HIMMEL-999-legN90-2026-09-13'
+contains 'a flag value that looks like -n does not hijack the following token as the real name' "$out_l" 'ACME-999-legN90-2026-09-13 auto'
+contains 'the hijack-attempt worker still reports its real DRIFT' "$out_l" 'ceiling=DRIFT:ACME-999-legN90-2026-09-13'
 
-mkcmdline 111 claude --model claude-sonnet-5 -p -n HIMMEL-100-legN95-2026-09-13 --autocompact 200000
+mkcmdline 111 claude --model claude-sonnet-5 -p -n ACME-100-legN95-2026-09-13 --autocompact 200000
 pgrep_x_stub 111
 sess_out_m="$(CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash -c '
     . "'"$HERE"'/lib/claude-sessions.sh"
     claude_sessions
 ')"
-contains 'a bare -p boolean flag does not swallow the following --model value' "$sess_out_m" $'111\tHIMMEL-100-legN95-2026-09-13\tclaude-sonnet-5\t200000'
+contains 'a bare -p boolean flag does not swallow the following --model value' "$sess_out_m" $'111\tACME-100-legN95-2026-09-13\tclaude-sonnet-5\t200000'
 
-mkcmdline 112 claude --model claude-sonnet-5 --autocompact 200000 -n $'HIMMEL-300-legN97\t2026-09-13'
+mkcmdline 112 claude --model claude-sonnet-5 --autocompact 200000 -n $'ACME-300-legN97\t2026-09-13'
 pgrep_x_stub 112
 sess_out_n="$(CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash -c '
     . "'"$HERE"'/lib/claude-sessions.sh"
@@ -168,38 +168,38 @@ sess_out_n="$(CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash -c '
 nf_n="$(printf '%s' "$sess_out_n" | awk -F'\t' '{print NF; exit}')"
 if [ "$nf_n" -eq 4 ]; then pass 'an embedded TAB in a name value does not widen the TSV row'; else fail "an embedded TAB in a name value does not widen the TSV row (NF=$nf_n)"; fi
 
-mkcmdline 113 claude --model claude-sonnet-5 --autocompact auto -n HIMMEL-200-legN99-2026-09-13 \
+mkcmdline 113 claude --model claude-sonnet-5 --autocompact auto -n ACME-200-legN99-2026-09-13 \
     --system-prompt -n work
 pgrep_x_stub 113
 out_o="$(run_primary)"
-contains 'a --system-prompt value that looks like -n does not hijack the following token as the real name' "$out_o" 'HIMMEL-200-legN99-2026-09-13 auto'
-contains 'the --system-prompt hijack-attempt worker still reports its real DRIFT' "$out_o" 'ceiling=DRIFT:HIMMEL-200-legN99-2026-09-13'
+contains 'a --system-prompt value that looks like -n does not hijack the following token as the real name' "$out_o" 'ACME-200-legN99-2026-09-13 auto'
+contains 'the --system-prompt hijack-attempt worker still reports its real DRIFT' "$out_o" 'ceiling=DRIFT:ACME-200-legN99-2026-09-13'
 
-mkcmdline 120 claude --model claude-sonnet-5-5 --autocompact 850000 -n HIMMEL-301-N1-2026-10-30-worker work
-mkcmdline 121 claude --model claude-opus-5-5 --autocompact 450000 -n HIMMEL-302-N2-2026-10-30-worker work
-mkcmdline 122 claude --model claude-sonnet-4-6 --autocompact 450000 -n HIMMEL-303-N3-2026-10-30-worker work
-mkcmdline 123 claude --model claude-sonnet-5-5 --autocompact 300000 -n HIMMEL-304-N4-2026-10-30-worker work
+mkcmdline 120 claude --model claude-sonnet-5-5 --autocompact 850000 -n ACME-301-N1-2026-10-30-worker work
+mkcmdline 121 claude --model claude-opus-5-5 --autocompact 450000 -n ACME-302-N2-2026-10-30-worker work
+mkcmdline 122 claude --model claude-sonnet-4-6 --autocompact 450000 -n ACME-303-N3-2026-10-30-worker work
+mkcmdline 123 claude --model claude-sonnet-5-5 --autocompact 300000 -n ACME-304-N4-2026-10-30-worker work
 pgrep_x_stub 120
 out_o2="$(run_primary)"
 contains 'a claude-sonnet-5 worker at 850000 is ok' "$out_o2" 'ceiling=ok'
 pgrep_x_stub 121 122 123
 out_o3="$(run_primary)"
-contains 'an Opus worker at 450000 is DRIFT' "$out_o3" 'HIMMEL-302-N2-2026-10-30-worker'
-contains 'a claude-sonnet-4 worker at 450000 is DRIFT' "$out_o3" 'HIMMEL-303-N3-2026-10-30-worker'
-contains 'a Sonnet 5 worker at 300000 is DRIFT' "$out_o3" 'ceiling=DRIFT:HIMMEL-302-N2-2026-10-30-worker,HIMMEL-303-N3-2026-10-30-worker,HIMMEL-304-N4-2026-10-30-worker'
+contains 'an Opus worker at 450000 is DRIFT' "$out_o3" 'ACME-302-N2-2026-10-30-worker'
+contains 'a claude-sonnet-4 worker at 450000 is DRIFT' "$out_o3" 'ACME-303-N3-2026-10-30-worker'
+contains 'a Sonnet 5 worker at 300000 is DRIFT' "$out_o3" 'ceiling=DRIFT:ACME-302-N2-2026-10-30-worker,ACME-303-N3-2026-10-30-worker,ACME-304-N4-2026-10-30-worker'
 
-mkcmdline 124 claude --model claude-opus-5-5 --autocompact 850000 -n HIMMEL-305-N5-2026-11-07-worker work
-mkcmdline 125 claude --model claude-sonnet-5-5 --autocompact 800000 -n HIMMEL-306-N6-2026-11-07-worker work
-mkcmdline 126 claude --model claude-fable-5-1 --autocompact 850000 -n HIMMEL-307-N7-2026-11-07-worker work
-mkcmdline 127 claude --model claude-opus-4-8 --autocompact 850000 -n HIMMEL-308-N8-2026-11-07-worker work
-mkcmdline 128 claude --model claude-opus-5-5 --autocompact 700000 -n HIMMEL-309-N9-2026-11-07-worker work
-mkcmdline 129 claude --model claude-opus-5-5 --autocompact 800000 -n HIMMEL-310-N10-2026-11-08-worker work
+mkcmdline 124 claude --model claude-opus-5-5 --autocompact 850000 -n ACME-305-N5-2026-11-07-worker work
+mkcmdline 125 claude --model claude-sonnet-5-5 --autocompact 800000 -n ACME-306-N6-2026-11-07-worker work
+mkcmdline 126 claude --model claude-fable-5-1 --autocompact 850000 -n ACME-307-N7-2026-11-07-worker work
+mkcmdline 127 claude --model claude-opus-4-8 --autocompact 850000 -n ACME-308-N8-2026-11-07-worker work
+mkcmdline 128 claude --model claude-opus-5-5 --autocompact 700000 -n ACME-309-N9-2026-11-07-worker work
+mkcmdline 129 claude --model claude-opus-5-5 --autocompact 800000 -n ACME-310-N10-2026-11-08-worker work
 pgrep_x_stub 124
 out_o4="$(run_primary)"
 contains 'a claude-opus-5 worker at 850000 is ok' "$out_o4" 'ceiling=ok'
 pgrep_x_stub 125 126 127 128 129
 out_o5="$(run_primary)"
-contains 'Sonnet at 800000, Fable and an older Opus at 850000, and Opus at 700000 or the old 800000, are DRIFT' "$out_o5" 'ceiling=DRIFT:HIMMEL-306-N6-2026-11-07-worker,HIMMEL-307-N7-2026-11-07-worker,HIMMEL-308-N8-2026-11-07-worker,HIMMEL-309-N9-2026-11-07-worker,HIMMEL-310-N10-2026-11-08-worker'
+contains 'Sonnet at 800000, Fable and an older Opus at 850000, and Opus at 700000 or the old 800000, are DRIFT' "$out_o5" 'ceiling=DRIFT:ACME-306-N6-2026-11-07-worker,ACME-307-N7-2026-11-07-worker,ACME-308-N8-2026-11-07-worker,ACME-309-N9-2026-11-07-worker,ACME-310-N10-2026-11-08-worker'
 
 pgrep_x_stub 108 999
 out_p="$(run_primary)"; rc_p=$?
@@ -216,7 +216,7 @@ esac
 if [ "$(id -u)" = "0" ]; then
     printf 'SKIP - unreadable-cmdline case cannot be simulated as root (chmod 000 is still readable to root)\n'
 else
-    mkcmdline 114 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-777-legN101-2026-09-13 work
+    mkcmdline 114 claude --model claude-sonnet-5 --autocompact 200000 -n ACME-777-legN101-2026-09-13 work
     chmod 000 "$W/proc/114/cmdline"
     if [ -r "$W/proc/114/cmdline" ]; then
         printf 'SKIP - unreadable-cmdline case: chmod 000 did not remove read access here\n'
@@ -227,7 +227,7 @@ else
         if [ "$rc_q" -eq 0 ]; then pass 'a degraded scan still exits 0 (report, not a gate)'; else fail "exits 0 (rc=$rc_q)"; fi
         contains 'a scan-degraded pid is named' "$out_q" 'scan-degraded:114'
         contains 'a degraded scan reports ceiling=? not ok/DRIFT' "$out_q" 'ceiling=?'
-        contains 'a degraded scan still prints the readable row' "$out_q" 'HIMMEL-555-legN70-2026-09-13 auto'
+        contains 'a degraded scan still prints the readable row' "$out_q" 'ACME-555-legN70-2026-09-13 auto'
         chmod 700 "$W/proc/114/cmdline"
     fi
 fi
@@ -245,7 +245,7 @@ case "$sess_out_r" in
     *$'115\t'*) fail 'a read-fails-after-precheck pid does not print a data row' ;;
     *) pass 'a read-fails-after-precheck pid does not print a data row' ;;
 esac
-contains 'a read-fails-after-precheck scan still prints the other readable row' "$sess_out_r" $'108\tHIMMEL-555-legN70-2026-09-13\tclaude-sonnet-5\tauto'
+contains 'a read-fails-after-precheck scan still prints the other readable row' "$sess_out_r" $'108\tACME-555-legN70-2026-09-13\tclaude-sonnet-5\tauto'
 out_r="$(run_primary)"
 contains 'ceiling-conformance.sh surfaces the read-fails pid as scan-degraded' "$out_r" 'scan-degraded:115'
 contains 'ceiling-conformance.sh reports ceiling=? over a read-fails pid' "$out_r" 'ceiling=?'
@@ -267,7 +267,7 @@ case "$out_s" in
     *) pass 'a zero-token empty cmdline on a live pid is not reported as scan-degraded' ;;
 esac
 
-mkcmdline 117 claude --model claude-sonnet-5 -n HIMMEL-3009-legN251-2026-09-13 work
+mkcmdline 117 claude --model claude-sonnet-5 -n ACME-3009-legN251-2026-09-13 work
 pgrep_x_stub 108 117
 sess_out_t="$(CLAUDE_SESSIONS_PROC="$W/proc" CLAUDE_SESSIONS_READ_FAULT_AFTER=1 CLAUDE_SESSIONS_READ_FAULT_PID=117 PATH="$W/bin:$PATH" bash -c '
     . "'"$HERE"'/lib/claude-sessions.sh"
@@ -280,14 +280,14 @@ case "$sess_out_t" in
     *$'117\t'*) fail 'a partial-read pid does not print a truncated data row' ;;
     *) pass 'a partial-read pid does not print a truncated data row' ;;
 esac
-contains 'a partial-read scan still prints the other readable row' "$sess_out_t" $'108\tHIMMEL-555-legN70-2026-09-13\tclaude-sonnet-5\tauto'
+contains 'a partial-read scan still prints the other readable row' "$sess_out_t" $'108\tACME-555-legN70-2026-09-13\tclaude-sonnet-5\tauto'
 
 pgrep_x_stub 108
 sess_out_u="$(CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash -c '
     . "'"$HERE"'/lib/claude-sessions.sh"
     claude_sessions
 ')"
-if [ "$sess_out_u" = $'108\tHIMMEL-555-legN70-2026-09-13\tclaude-sonnet-5\tauto' ]; then
+if [ "$sess_out_u" = $'108\tACME-555-legN70-2026-09-13\tclaude-sonnet-5\tauto' ]; then
     pass 'the readable case row is byte-identical to the pre-fix format'
 else
     fail "the readable case row is byte-identical to the pre-fix format (got '$sess_out_u')"

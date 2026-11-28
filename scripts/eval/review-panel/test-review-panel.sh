@@ -951,11 +951,11 @@ eq "case-repo: the head commit is the case diff" "$(git -C "$CR" diff --name-onl
 
 python3 -c 'import json,sys
 m, f = sys.argv[1:3]
-json.dump([{"number": 10, "title": "feat(x): [HIMMEL-1] add the counter", "body": "", "mergedAt": "2026-10-01T10:00:00Z",
+json.dump([{"number": 10, "title": "feat(x): [ACME-1] add the counter", "body": "", "mergedAt": "2026-10-01T10:00:00Z",
             "headRefOid": "h10", "mergeCommit": {"oid": m}},
-           {"number": 11, "title": "Revert \"feat(x): [HIMMEL-1] add the counter\" (#10)", "body": "", "mergedAt": "2026-10-02T10:00:00Z",
+           {"number": 11, "title": "Revert \"feat(x): [ACME-1] add the counter\" (#10)", "body": "", "mergedAt": "2026-10-02T10:00:00Z",
             "headRefOid": "h11", "mergeCommit": {"oid": f}},
-           {"number": 12, "title": "feat(y): [HIMMEL-2] add y", "body": "", "mergedAt": "2026-10-03T10:00:00Z",
+           {"number": 12, "title": "feat(y): [ACME-2] add y", "body": "", "mergedAt": "2026-10-03T10:00:00Z",
             "headRefOid": "h12", "mergeCommit": {"oid": "m12"}}], open(sys.argv[3], "w"))' "$SM" "$SF" "$TMP/prs.json"
 mkdir -p "$TMP/verdicts/q1"
 # shellcheck disable=SC2016  # the backticks are markdown, not a command
@@ -964,7 +964,7 @@ out=$(python3 "$HERE/harvest.py" --prs "$TMP/prs.json" --mirror "$TMP/no-mirror"
 eq "harvest: exit 0" "$rc" "0"
 eq "harvest: the revert (with its fixer) and the NO-GO are both listed" \
   "$(printf '%s\n' "$out" | python3 -c 'import json,sys; print(" ".join("%s:%s:%s:%s" % (r["signal"], r["pr"], r["fix_pr"], r["ticket"]) for r in map(json.loads, filter(str.strip, sys.stdin))))')" \
-  "revert:10:11:HIMMEL-1 judge-no-go:12:None:HIMMEL-2"
+  "revert:10:11:ACME-1 judge-no-go:12:None:ACME-2"
 has "harvest: the escaped PR's base is its merge's first parent" "$out" "\"base\": \"$SB\""
 has "harvest: the NO-GO head" "$out" '"head": "abc12"'
 

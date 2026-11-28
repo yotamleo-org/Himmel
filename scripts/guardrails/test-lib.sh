@@ -107,7 +107,7 @@ is_merged_into_main "$ngd"; rc=$?
 if [ "$rc" -eq 2 ]; then pass "is_merged_into_main non-git -> rc=2"; else fail "is_merged_into_main non-git -> expected 2 got $rc"; fi
 rm -rf "$ngd"
 
-echo "== is_dirty: a git-status failure fails safe (HIMMEL-3101) =="
+echo "== is_dirty: a git-status failure fails safe =="
 ngd2=$(mktemp -d "${TMPDIR:-/tmp}/is-dirty-test.XXXXXX")
 warn=$(is_dirty "$ngd2" 2>&1 >/dev/null); rc=$?
 if [ "$rc" -eq 0 ]; then pass "is_dirty git-status-fails -> rc=0 (treated as dirty)"; else fail "is_dirty git-status-fails -> expected rc=0 got $rc"; fi
@@ -145,7 +145,7 @@ is_merged_into_main "$d"; rc=$?
 if [ "$rc" -eq 1 ]; then pass "regex-meta branch unmerged -> false"; else fail "regex-meta branch -> expected 1 got $rc"; fi
 rm -rf "$d"
 
-echo "== is_merged_into_main: HIMMEL-114 FF-merged + no main advance -> false (chosen tradeoff) =="
+echo "== is_merged_into_main: FF-merged + no main advance -> false (chosen tradeoff) =="
 d=$(setup_repo main) || exit 1
 git -C "$d" commit --allow-empty -q -m "base"
 git -C "$d" checkout -q -b feat/ff
@@ -157,7 +157,7 @@ is_merged_into_main "$d"; rc=$?
 if [ "$rc" -eq 1 ]; then pass "FF-merged + no advance -> false (chosen tradeoff)"; else fail "FF-merged + no advance -> expected 1 (tradeoff) got $rc"; fi
 rm -rf "$d"
 
-echo "== is_merged_into_main: HIMMEL-1947 FF-merged + main advances after -> false (widened tradeoff) =="
+echo "== is_merged_into_main: FF-merged + main advances after -> false (widened tradeoff) =="
 d=$(setup_repo main) || exit 1
 git -C "$d" commit --allow-empty -q -m "base"
 git -C "$d" checkout -q -b feat/ff2
@@ -171,7 +171,7 @@ is_merged_into_main "$d"; rc=$?
 if [ "$rc" -eq 1 ]; then pass "FF-merged + main advances after -> false (chosen tradeoff)"; else fail "FF-merged + main advances after -> expected 1 (tradeoff) got $rc"; fi
 rm -rf "$d"
 
-echo "== is_merged_into_main: HIMMEL-114 fresh branch at main SHA (no unique commits) -> false =="
+echo "== is_merged_into_main: fresh branch at main SHA (no unique commits) -> false =="
 d=$(setup_repo main) || exit 1
 git -C "$d" commit --allow-empty -q -m "base"
 git -C "$d" checkout -q -b feat/fresh
@@ -179,7 +179,7 @@ is_merged_into_main "$d"; rc=$?
 if [ "$rc" -eq 1 ]; then pass "fresh branch at main SHA -> false"; else fail "fresh branch -> expected 1 got $rc"; fi
 rm -rf "$d"
 
-echo "== is_merged_into_main: HIMMEL-1947 fresh branch, main advances -> false (regression repro) =="
+echo "== is_merged_into_main: fresh branch, main advances -> false (regression repro) =="
 d=$(setup_repo main) || exit 1
 git -C "$d" commit --allow-empty -q -m "base"
 git -C "$d" checkout -q -b feat/behind
@@ -191,7 +191,7 @@ is_merged_into_main "$d"; rc=$?
 if [ "$rc" -eq 1 ]; then pass "fresh branch, main advanced -> false (main moving on after the cut does not make the branch merged)"; else fail "fresh branch, main advanced -> expected 1 got $rc"; fi
 rm -rf "$d"
 
-echo "== is_merged_into_main: HIMMEL-1947 direct merge + main advances further -> true (gate still bites) =="
+echo "== is_merged_into_main: direct merge + main advances further -> true (gate still bites) =="
 d=$(setup_repo feat/w) || exit 1
 git -C "$d" commit --allow-empty -q -m "feat: w"
 git -C "$d" checkout -q main
@@ -213,7 +213,7 @@ is_merged_into_main "$d"; rc=$?
 if [ "$rc" -eq 0 ]; then pass "squash-merged -> true"; else fail "squash-merged -> expected 0 got $rc"; fi
 rm -rf "$d"
 
-echo "== is_merged_into_main: HIMMEL-2027 large first-parent history (>64 KiB) does not hang =="
+echo "== is_merged_into_main: large first-parent history (>64 KiB) does not hang =="
 big_history_repo() {
     local dir n i
     n="${1:-1650}"
@@ -273,7 +273,7 @@ setup_master_repo() {
     printf '%s' "$dir"
 }
 
-echo "== master-default repo (HIMMEL-297) =="
+echo "== master-default repo =="
 d=$(setup_master_repo master) || exit 1
 db=$(default_branch "$d")
 if [ "$db" = "master" ]; then pass "default_branch -> master"; else fail "default_branch -> expected master got [$db]"; fi
@@ -315,7 +315,7 @@ git -C "$work" fetch -q origin
 if is_behind_origin_main "$work"; then pass "behind (master default) -> true"; else fail "behind (master default) -> expected 0 got $?"; fi
 rm -rf "$work" "$origin"
 
-echo "== default_branch: both local main+master, origin/HEAD unset -> main + stderr ambiguity note (HIMMEL-323) =="
+echo "== default_branch: both local main+master, origin/HEAD unset -> main + stderr ambiguity note =="
 d=$(fixture_mktemp_dir) || exit 1
 git -C "$d" init -q -b main
 git -C "$d" config user.email t@t
@@ -407,7 +407,7 @@ if [ "$rc" -eq 0 ] && grepq "$out" -i "\.himmel-dev"; then pass "warns from a wo
 git -C "$td" worktree remove --force "$wtd" 2>/dev/null
 rm -rf "$td" "$wtparent"
 
-echo "== HIMMEL-2526: guard_canon_path / repo_root_for_path / primary_checkout_root / main_checkout_verdict =="
+echo "== guard_canon_path / repo_root_for_path / primary_checkout_root / main_checkout_verdict =="
 _REAL_HOME="$HOME"
 # shellcheck source=../hooks/lib-fixture-root.sh
 . "$REPO_ROOT/scripts/hooks/lib-fixture-root.sh"

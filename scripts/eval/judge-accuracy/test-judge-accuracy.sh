@@ -88,15 +88,15 @@ mirror() {
   printf -- '---\nkey: "%s"\ntype: "%s"\nlabels: %s\ncreated: "%s"\n---\n\n# %s: t\n\n## Description\n\n%s\n' \
     "$1" "$2" "$3" "$4" "$1" "$5" >"$TMP/mirror/$1.md"
 }
-mirror HIMMEL-9001 Bug '["bug"]' "2026-10-16T09:00:00.000+0200" "Regression after the merge.
+mirror ACME-9001 Bug '["bug"]' "2026-10-16T09:00:00.000+0200" "Regression after the merge.
 caused-by: #101"
-mirror HIMMEL-9002 Bug '["bug"]' "2026-10-16T09:00:00.000+0200" "Something broke, maybe since #106 merged."
-mirror HIMMEL-9003 Task '[]' "2026-10-16T09:00:00.000+0200" "caused-by: #102"
-mirror HIMMEL-9004 Bug '["bug"]' "2026-10-01T09:00:00.000+0200" "Filed before #106 existed."
-mirror HIMMEL-9005 Bug '["bug"]' "2026-10-18T09:00:00.000+0200" "caused-by: #108"
-mirror HIMMEL-9006 Bug '["bug"]' "2026-10-21T09:00:00.000+0200" "caused-by: #105"
-mirror HIMMEL-9000 Bug '["bug"]' "2026-10-17T09:00:00.000+0200" "Seen again after #101 merged."
-mirror HIMMEL-9007 Bug '["bug"]' "" "caused-by: #106"
+mirror ACME-9002 Bug '["bug"]' "2026-10-16T09:00:00.000+0200" "Something broke, maybe since #106 merged."
+mirror ACME-9003 Task '[]' "2026-10-16T09:00:00.000+0200" "caused-by: #102"
+mirror ACME-9004 Bug '["bug"]' "2026-10-01T09:00:00.000+0200" "Filed before #106 existed."
+mirror ACME-9005 Bug '["bug"]' "2026-10-18T09:00:00.000+0200" "caused-by: #108"
+mirror ACME-9006 Bug '["bug"]' "2026-10-21T09:00:00.000+0200" "caused-by: #105"
+mirror ACME-9000 Bug '["bug"]' "2026-10-17T09:00:00.000+0200" "Seen again after #101 merged."
+mirror ACME-9007 Bug '["bug"]' "" "caused-by: #106"
 
 L="$TMP/ledger.jsonl"; Q="$TMP/queue.jsonl"
 ja() { python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" --main-runs "$TMP/runs.json" --mirror "$TMP/mirror" \
@@ -131,10 +131,10 @@ eq "row: a valid eval-runs row" "$?" "0"
 
 eq "queue: four candidate rows" "$(rows "$Q")" "4"
 q=$(python3 -I "$JA" queue --queue "$Q" 2>&1)
-has "queue: the bug that cites the PR without caused-by" "$q" "esc:106:bug:HIMMEL-9002"
+has "queue: the bug that cites the PR without caused-by" "$q" "esc:106:bug:ACME-9002"
 has "queue: the red main run on the merge commit" "$q" "esc:102:red-main:501"
 has "queue: the NO-GO overturned at the same head" "$q" "nogo:q5/judge"
-case "$q" in *HIMMEL-9004*|*HIMMEL-9003*) fail "queue: a bug filed before the merge or a non-bug is no candidate";;
+case "$q" in *ACME-9004*|*ACME-9003*) fail "queue: a bug filed before the merge or a non-bug is no candidate";;
   *) pass "queue: a bug filed before the merge or a non-bug is no candidate";; esac
 case "$q" in *esc:101:bug:*) fail "queue: a cause a caused-by bug settles asks for no ruling";;
   *) pass "queue: a cause a caused-by bug settles asks for no ruling";; esac
@@ -152,12 +152,12 @@ rule_ok() {
   eq "rule $1: exit 0" "$?" "0"
 }
 rule_ok esc:102:red-main:501 S
-rule_ok esc:106:bug:HIMMEL-9002 P
+rule_ok esc:106:bug:ACME-9002 P
 rule_ok nogo:q5/judge N
 rule_ok esc:101:red-main:504 N
 python3 -I "$JA" rule esc:102:red-main:501 N --evidence again --queue "$Q" >/dev/null 2>&1
 eq "a ruled candidate is never re-asked" "$?" "1"
-python3 -I "$JA" rule esc:999:bug:HIMMEL-1 S --evidence x --queue "$Q" >/dev/null 2>&1
+python3 -I "$JA" rule esc:999:bug:ACME-1 S --evidence x --queue "$Q" >/dev/null 2>&1
 eq "an unknown candidate cannot be ruled" "$?" "1"
 python3 -I "$JA" rule nogo:q5/judge X --evidence x --queue "$Q" >/dev/null 2>&1
 eq "a ruling is S, P or N" "$?" "2"
@@ -189,7 +189,7 @@ python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" --main-runs "$TMP
 eq "a main-run snapshot row that is not an object is refused" "$?" "2"
 
 mkdir -p "$TMP/ledj"
-printf -- '---\npr: 9100\nbug_key: "HIMMEL-9001"\norigin: "#101"\nclass: "test-gap"\nreason: "x"\nsource: "body"\ningested: "2026-11-02T00:00:00Z"\nsynced: false\n---\nPR #9100 (HIMMEL-9001) bug-origin: #101 test-gap — x\n' > "$TMP/ledj/9100.md"
+printf -- '---\npr: 9100\nbug_key: "ACME-9001"\norigin: "#101"\nclass: "test-gap"\nreason: "x"\nsource: "body"\ningested: "2026-11-02T00:00:00Z"\nsynced: false\n---\nPR #9100 (ACME-9001) bug-origin: #101 test-gap — x\n' > "$TMP/ledj/9100.md"
 jac() { python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" --main-runs "$TMP/runs.json" --mirror "$TMP/mirror" \
   --queue "$TMP/q-class.jsonl" --until 2026-10-21T00:00:00Z --days 28 --no-ledger "$@" 2>&1 | grep '^judge-accuracy: escapes=' ; }
 eq "class filter: unfiltered, the caused-by bug is an escape" "$(jac)" "judge-accuracy: escapes=1"
@@ -215,7 +215,7 @@ eq "series: the refused filtered run wrote nothing to the default ledger" "$([ -
 if [ "$(field "$LC" 0 confighash)" != "$(field "$LC" 1 confighash)" ]; then pass "series: the filtered and unfiltered confighash differ"; else fail "series: the filtered and unfiltered confighash differ"; fi
 
 mkdir -p "$TMP/ledm"
-ledm_row() { printf -- '---\npr: %s\nbug_key: "HIMMEL-9001"\norigin: "#101"\nclass: "%s"\nreason: "x"\nsource: "body"\ningested: "2026-11-02T00:00:00Z"\nsynced: false\n---\nPR #%s bug-origin: #101 %s — x\n' "$1" "$2" "$1" "$2" > "$TMP/ledm/$1.md"; }
+ledm_row() { printf -- '---\npr: %s\nbug_key: "ACME-9001"\norigin: "#101"\nclass: "%s"\nreason: "x"\nsource: "body"\ningested: "2026-11-02T00:00:00Z"\nsynced: false\n---\nPR #%s bug-origin: #101 %s — x\n' "$1" "$2" "$1" "$2" > "$TMP/ledm/$1.md"; }
 ledm_row 9100 test-gap
 ledm_row 9101 design-gap
 eq "two rows on a bug: the first row's class keeps it" "$(jac --bug-origin-dir "$TMP/ledm" --class test-gap)" "judge-accuracy: escapes=1"
@@ -231,14 +231,14 @@ rc=0; python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" --mirror "$
 eq "an unknown --class is refused" "$rc" "2"
 
 mkdir -p "$TMP/ledb"
-printf -- '---\npr: 9200\nbug_key: "HIMMEL-9001"\norigin: "#101"\nclass: "test-gap"\nreason: "x"\nsource: "body"\ningested: "2026-10-16T09:00:00Z"\nsynced: false\n---\nPR #9200 (HIMMEL-9001) bug-origin: #101 test-gap — x\n' > "$TMP/ledb/9200.md"
+printf -- '---\npr: 9200\nbug_key: "ACME-9001"\norigin: "#101"\nclass: "test-gap"\nreason: "x"\nsource: "body"\ningested: "2026-10-16T09:00:00Z"\nsynced: false\n---\nPR #9200 (ACME-9001) bug-origin: #101 test-gap — x\n' > "$TMP/ledb/9200.md"
 jacn() { python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" --main-runs "$TMP/runs.json" --mirror "$TMP/no-such-mirror" \
   --queue "$TMP/q-class.jsonl" --until 2026-10-21T00:00:00Z --days 28 --no-ledger "$@" 2>&1 | grep '^judge-accuracy: escapes=' ; }
 eq "no mirror: the ledger row's escape counts" "$(jacn --bug-origin-dir "$TMP/ledb" --class test-gap)" "judge-accuracy: escapes=1"
 eq "negative control: no mirror, another class counts none" "$(jacn --bug-origin-dir "$TMP/ledb" --class design-gap)" "judge-accuracy: escapes=0"
 mkdir -p "$TMP/ledbk" "$TMP/ledbo"
-printf -- '---\npr: 9200\nbug_key: "HIMMEL-9001"\norigin: "#101"\nclass: "test-gap"\nreason: "x"\nsource: "body"\ningested: "2026-11-02T00:00:00Z"\nmerged: "2026-10-16T09:00:00Z"\nsynced: false\n---\nPR #9200 (HIMMEL-9001) bug-origin: #101 test-gap — x\n' > "$TMP/ledbk/9200.md"
-printf -- '---\npr: 9200\nbug_key: "HIMMEL-9001"\norigin: "#101"\nclass: "test-gap"\nreason: "x"\nsource: "body"\ningested: "2026-11-02T00:00:00Z"\nsynced: false\n---\nPR #9200 (HIMMEL-9001) bug-origin: #101 test-gap — x\n' > "$TMP/ledbo/9200.md"
+printf -- '---\npr: 9200\nbug_key: "ACME-9001"\norigin: "#101"\nclass: "test-gap"\nreason: "x"\nsource: "body"\ningested: "2026-11-02T00:00:00Z"\nmerged: "2026-10-16T09:00:00Z"\nsynced: false\n---\nPR #9200 (ACME-9001) bug-origin: #101 test-gap — x\n' > "$TMP/ledbk/9200.md"
+printf -- '---\npr: 9200\nbug_key: "ACME-9001"\norigin: "#101"\nclass: "test-gap"\nreason: "x"\nsource: "body"\ningested: "2026-11-02T00:00:00Z"\nsynced: false\n---\nPR #9200 (ACME-9001) bug-origin: #101 test-gap — x\n' > "$TMP/ledbo/9200.md"
 eq "backfill: a row ingested after --until, merged before, counts in the earlier run" "$(jacn --bug-origin-dir "$TMP/ledbk" --class test-gap)" "judge-accuracy: escapes=1"
 eq "backfill: negative control, an old row with no merge time counts by its ingest time" "$(jacn --bug-origin-dir "$TMP/ledbo" --class test-gap)" "judge-accuracy: escapes=0"
 rc=0; python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" --mirror "$TMP/no-such-mirror" --queue "$TMP/q-class.jsonl" --no-ledger >/dev/null 2>&1 || rc=$?
@@ -270,7 +270,7 @@ for name, got, want in [
         ("match: a set of other classes", cm("design-gap", {"test-gap"}), False)]:
     eq(name, got, want)
 for c in ("test-gap", "design-gap", "review-deferred", "unknown", "review-miss", "review-miss:multi", "review-miss:cr",
-          "review-miss:cr,judge", "residual", "residual:HIMMEL-1", "trigger", "trigger:cron", "commit", "commit:abcdef1"):
+          "review-miss:cr,judge", "residual", "residual:ACME-1", "trigger", "trigger:cron", "commit", "commit:abcdef1"):
     eq("valid class %s" % c, j.valid_class(c), True)
 for c in ("bogus", "", "test", "review-miss:foo", "review-miss:", "residual:", "test-gap:x"):
     eq("invalid class %r" % c, j.valid_class(c), False)
@@ -435,7 +435,7 @@ RH="$TMP/rhome"
 mkdir -p "$RH/.himmel/state/jira-mirror/ZZTEST" "$RH/cache"
 printf 'JIRA_PROJECT_KEY=ZZTEST\n' >"$RH/.himmel/himmel.conf"
 : >"$RH/cache/.env"
-cp "$TMP/mirror/HIMMEL-9005.md" "$RH/.himmel/state/jira-mirror/ZZTEST/HIMMEL-9005.md" || { echo "test-judge-accuracy: the ZZTEST fixture copy failed" >&2; exit 1; }
+cp "$TMP/mirror/ACME-9005.md" "$RH/.himmel/state/jira-mirror/ZZTEST/ACME-9005.md" || { echo "test-judge-accuracy: the ZZTEST fixture copy failed" >&2; exit 1; }
 jar() { env -i HOME="$RH" PATH="$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" "$@" python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" \
   --queue "$TMP/q-resolver.jsonl" --no-ledger; }
 rc=0; err="$(jar 2>&1 >/dev/null)" || rc=$?
@@ -454,7 +454,7 @@ eq "default mirror: MIRROR stays a module-level string, the resolved path" "$(en
   python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import judge_accuracy as j; print(type(j.MIRROR).__name__, j.MIRROR)' "$HERE")" \
   "str $RH/.himmel/state/jira-mirror/ZZTEST"
 mkdir -p "$RH/.himmel/state/jira-mirror/HIMMEL" "$TMP/failbin"
-cp "$TMP/mirror/HIMMEL-9005.md" "$RH/.himmel/state/jira-mirror/HIMMEL/HIMMEL-9005.md" || { echo "test-judge-accuracy: the HIMMEL fixture copy failed" >&2; exit 1; }
+cp "$TMP/mirror/ACME-9005.md" "$RH/.himmel/state/jira-mirror/HIMMEL/ACME-9005.md" || { echo "test-judge-accuracy: the HIMMEL fixture copy failed" >&2; exit 1; }
 rc=0; err="$(jar JIRA_PROJECT_KEY=zztest 2>&1 >/dev/null)" || rc=$?
 has "default mirror: a resolver warning is forwarded when resolution succeeds" "$err" "not a valid project key"
 printf '#!/bin/sh\nexit 1\n' >"$TMP/failbin/bash"; chmod +x "$TMP/failbin/bash"

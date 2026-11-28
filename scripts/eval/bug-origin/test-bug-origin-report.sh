@@ -3,7 +3,7 @@
 # layer map, the review evidence, the five report sections, the eval-runs row and the trace of a fix's
 # introducing commits. Fixtures only: no model, no network, never the live ledgers.
 set -u
-_TK='HIMMEL-'
+_TK='ACME-'
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPORT="$HERE/bug-origin-report.py"
@@ -34,24 +34,24 @@ d = sys.argv[1]
 def pr(n, title, body="", day=10):
     return {"number": n, "title": title, "body": body, "mergedAt": "2026-10-%02dT12:00:00Z" % day,
             "headRefName": "b%d" % n, "headRefOid": "%040x" % n, "mergeCommit": {"oid": "%040x" % (n + 1000)}}
-prs = [pr(2, "fix(a): [HIMMEL-2] older than every row", day=2),
-       pr(5, "feat(a): [HIMMEL-5] older than the ledger", day=2),
-       pr(10, "feat(a): [HIMMEL-10] seen by all three", day=10),
-       pr(11, "feat(a): [HIMMEL-11] seen by none", day=11),
-       pr(20, "fix(a): [HIMMEL-20] x", "bug-origin: #10 review-miss:cr — dropped exit code", 20),
-       pr(21, "fix(a): [HIMMEL-21] x", "bug-origin: #11 review-miss:judge — no evidence for the claim", 21),
-       pr(22, "fix(a): [HIMMEL-22] x", "bug-origin: #5 review-miss:cr — wrong variable", 22),
-       pr(23, "fix(a): [HIMMEL-23] x", "bug-origin: #10 design-gap — the body wins", 23),
-       pr(24, "fix(a): [HIMMEL-24] x", "", 24),
-       pr(25, "fix(a): [HIMMEL-25] a Bug with no row", "", 25),
-       pr(26, "fix(a): [HIMMEL-26] fix-titled and not a Bug", "", 26),
-       pr(27, "chore(a): [HIMMEL-27] a row on a non-Bug", "bug-origin: unknown unknown — slice, origin on HIMMEL-9", 27),
-       pr(28, "fix(a): [HIMMEL-28] x", "bug-origin: #12 test-gap", 28),
-       pr(29, "fix(a): [HIMMEL-29] x", "bug-origin: #29 test-gap — names itself", 29),
-       pr(30, "fix(a): [HIMMEL-30] x", "bug-origin: #31 test-gap — merged later", 29),
-       pr(31, "feat(a): [HIMMEL-31] x", "", 31),
-       pr(32, "fix(a): [HIMMEL-32] x", "bug-origin: #10 test-gap — see #11 as well", 30),
-       pr(33, "fix(a): [HIMMEL-33] x", "bug-origin: abcdef1 review-miss:panel — no such commit", 30)]
+prs = [pr(2, "fix(a): [ACME-2] older than every row", day=2),
+       pr(5, "feat(a): [ACME-5] older than the ledger", day=2),
+       pr(10, "feat(a): [ACME-10] seen by all three", day=10),
+       pr(11, "feat(a): [ACME-11] seen by none", day=11),
+       pr(20, "fix(a): [ACME-20] x", "bug-origin: #10 review-miss:cr — dropped exit code", 20),
+       pr(21, "fix(a): [ACME-21] x", "bug-origin: #11 review-miss:judge — no evidence for the claim", 21),
+       pr(22, "fix(a): [ACME-22] x", "bug-origin: #5 review-miss:cr — wrong variable", 22),
+       pr(23, "fix(a): [ACME-23] x", "bug-origin: #10 design-gap — the body wins", 23),
+       pr(24, "fix(a): [ACME-24] x", "", 24),
+       pr(25, "fix(a): [ACME-25] a Bug with no row", "", 25),
+       pr(26, "fix(a): [ACME-26] fix-titled and not a Bug", "", 26),
+       pr(27, "chore(a): [ACME-27] a row on a non-Bug", "bug-origin: unknown unknown — slice, origin on ACME-9", 27),
+       pr(28, "fix(a): [ACME-28] x", "bug-origin: #12 test-gap", 28),
+       pr(29, "fix(a): [ACME-29] x", "bug-origin: #29 test-gap — names itself", 29),
+       pr(30, "fix(a): [ACME-30] x", "bug-origin: #31 test-gap — merged later", 29),
+       pr(31, "feat(a): [ACME-31] x", "", 31),
+       pr(32, "fix(a): [ACME-32] x", "bug-origin: #10 test-gap — see #11 as well", 30),
+       pr(33, "fix(a): [ACME-33] x", "bug-origin: abcdef1 review-miss:panel — no such commit", 30)]
 json.dump(prs, open(os.path.join(d, "prs.json"), "w"))
 for row in [{"pr": 23, "origin": "#11", "class": "test-gap", "reason": "the seed loses"},
             {"pr": 24, "origin": "#11", "class": "test-gap", "reason": "only the seed has it"}]:
@@ -82,10 +82,10 @@ def ticket(key, typ, body=""):
     with open(os.path.join(d, "mirror", key + ".md"), "w") as fh:
         fh.write('---\ntype: "%s"\nlabels: []\ncreated: "2026-10-01T00:00:00Z"\n---\n%s\n' % (typ, body))
 for n in (2, 20, 21, 22, 23, 24, 25, 28, 29, 30, 33):
-    ticket("HIMMEL-%d" % n, "Bug")
-ticket("HIMMEL-32", "Bug", "caused-by: #11")
+    ticket("ACME-%d" % n, "Bug")
+ticket("ACME-32", "Bug", "caused-by: #11")
 for n in (26, 27):
-    ticket("HIMMEL-%d" % n, "Task")
+    ticket("ACME-%d" % n, "Task")
 PY
 
 rm -f "$TMP/units.out"
@@ -176,7 +176,7 @@ sig = r.escapes.signals(fx, [])[1]
 eq("fix-forward feed", ("fix-forward", "P") in sig.get(1, ()), True)
 
 # the title key against the bash one
-for title in ["fix: [HIMMEL-1] x", "fix: [himmel-2] x", "fix: [A1-3] [B-4] x", "fix: no key", "fix: [1A-5] x", "fix: [A-] x"]:
+for title in ["fix: [ACME-1] x", "fix: [acme-2] x", "fix: [A1-3] [B-4] x", "fix: no key", "fix: [1A-5] x", "fix: [A-] x"]:
     sh = subprocess.run(["bash", "-c", '. "$1" 2>/dev/null; ticket_key_from_title "$2"', "_",
                          os.path.join(os.path.dirname(path), "..", "..", "lib", "ticket-status.sh"), title],
                         capture_output=True, text=True).stdout.strip()
@@ -207,7 +207,7 @@ has "credit: judge" "$out" "credit judge: 1"
 has "credit: says it may sum above the rows" "$out" "may sum above"
 l="$(line_of 'fix #20 ' "$out")"
 has "review-miss row names the review" "$l" "cr=on record: coderabbit-outside"
-has "review-miss row names the ticket and origin" "$l" "HIMMEL-20 origin #10"
+has "review-miss row names the ticket and origin" "$l" "ACME-20 origin #10"
 hasnt "review-miss row with its layer on record: no flag" "$l" "claimed layer"
 l="$(line_of 'fix #21 ' "$out")"
 has "claimed layer not on record is flagged" "$l" "claimed layer not on record"
@@ -242,9 +242,9 @@ d = sys.argv[1]
 now = datetime.datetime.now(datetime.timezone.utc)
 def stamp(days):
     return (now - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-prs = [{"number": 1, "title": "fix: [HIMMEL-20] old", "body": "bug-origin: unknown unknown — old", "mergedAt": stamp(40), "headRefName": "a", "headRefOid": "a", "mergeCommit": None},
-       {"number": 2, "title": "fix: [HIMMEL-21] new", "body": "bug-origin: unknown unknown — new", "mergedAt": stamp(2), "headRefName": "b", "headRefOid": "b", "mergeCommit": None},
-       {"number": 3, "title": "fix: [HIMMEL-22] new, no row", "body": "", "mergedAt": stamp(2), "headRefName": "c", "headRefOid": "c", "mergeCommit": None}]
+prs = [{"number": 1, "title": "fix: [ACME-20] old", "body": "bug-origin: unknown unknown — old", "mergedAt": stamp(40), "headRefName": "a", "headRefOid": "a", "mergeCommit": None},
+       {"number": 2, "title": "fix: [ACME-21] new", "body": "bug-origin: unknown unknown — new", "mergedAt": stamp(2), "headRefName": "b", "headRefOid": "b", "mergeCommit": None},
+       {"number": 3, "title": "fix: [ACME-22] new, no row", "body": "", "mergedAt": stamp(2), "headRefName": "c", "headRefOid": "c", "mergeCommit": None}]
 json.dump(prs, open(os.path.join(d, "recent.json"), "w"))
 PY
 out2="$(python3 "$REPORT" report --prs "$FIX/recent.json" --mirror "$FIX/mirror" --days 7 2>&1)"
@@ -505,7 +505,7 @@ eq("resolve: no HANDOVER_DIR is no ledger", r.judge_accuracy.ledger_dir(repo, {"
 eq("resolve: a HANDOVER_DIR that is no directory is no ledger", r.judge_accuracy.ledger_dir(repo, {"HANDOVER_DIR": os.path.join(tmp, "nope")}), None)
 eq("family: a repeated layer is one layer", r.family("review-miss:cr,cr"), "review-miss:cr")
 eq("family: two layers are multi", r.family("review-miss:cr,judge"), "review-miss:multi")
-eq("family: a payload class is its prefix", r.family("residual:HIMMEL-1"), "residual")
+eq("family: a payload class is its prefix", r.family("residual:ACME-1"), "residual")
 PY
 cat "$TMP/res.out"
 PASS=$((PASS + $(grep -c '^PASS ' "$TMP/res.out")))
@@ -519,10 +519,10 @@ count_files() { local n=0 f; for f in "$@"; do [ -e "$f" ] && n=$((n + 1)); done
 eq "ingest: one file per row" "$(count_files "$LED"/*.md)" "10"
 row20="$(cat "$LED/20.md")"
 has "row: front matter class" "$row20" 'class: "review-miss:cr"'
-has "row: front matter bug key" "$row20" 'bug_key: "HIMMEL-20"'
+has "row: front matter bug key" "$row20" 'bug_key: "ACME-20"'
 has "row: front matter source" "$row20" 'source: "body"'
 has "row: starts unsynced" "$row20" 'synced: false'
-has "row: one plain body line a search finds without the front matter" "$row20" 'PR #20 (HIMMEL-20) bug-origin: #10 review-miss:cr — dropped exit code'
+has "row: one plain body line a search finds without the front matter" "$row20" 'PR #20 (ACME-20) bug-origin: #10 review-miss:cr — dropped exit code'
 has "row: the seed row is marked seed" "$(cat "$LED/24.md")" 'source: "seed"'
 has "row: the body wins over the seed" "$(cat "$LED/23.md")" 'class: "design-gap"'
 eq "ingest: no temp file is left behind" "$(count_files "$LED"/*tmp* "$LED"/.*tmp*)" "0"
@@ -536,7 +536,7 @@ python3 -I - "$TMP" <<'PY' || { echo "test-bug-origin-report: writing the race s
 import json, os, sys
 d = sys.argv[1]
 for tag, reason in (("a", "first writer"), ("b", "second writer")):
-    json.dump([{"number": 901, "title": "fix(a): [HIMMEL-901] x", "body": "bug-origin: #10 test-gap — %s" % reason,
+    json.dump([{"number": 901, "title": "fix(a): [ACME-901] x", "body": "bug-origin: #10 test-gap — %s" % reason,
                 "mergedAt": "2026-10-20T12:00:00Z", "headRefName": "b901", "headRefOid": "%040x" % 901,
                 "mergeCommit": {"oid": "%040x" % 1901}}], open(os.path.join(d, "race-%s.json" % tag), "w"))
 PY
@@ -666,16 +666,16 @@ sy() { JIRA_PROJECT_KEY=HIMMEL FAKE_JIRA_LOG="$2" python3 "$REPORT" sync --ledge
 rc=0; out="$(sy "$LED" "$TMP/jira1.log")" || rc=$?
 eq "sync configured: exit 0" "$rc" "0"
 has "sync configured: ten rows updated" "$out" "jira sync: 10 updated"
-eq "sync configured: a comment per key" "$(grep -c '^comment HIMMEL-' "$TMP/jira1.log")" "10"
+eq "sync configured: a comment per key" "$(grep -c '^comment ACME-' "$TMP/jira1.log")" "10"
 has "sync configured: the comment carries the line" "$(cat "$TMP/jira1.log")" "bug-origin: #10 review-miss:cr — dropped exit code"
 has "sync configured: the row is marked synced" "$(cat "$LED/20.md")" "synced: true"
 rc=0; out="$(sy "$LED" "$TMP/jira1.log")" || rc=$?
 has "sync re-run: nothing to update" "$out" "jira sync: 0 updated"
-eq "sync re-run: no second comment" "$(grep -c '^comment HIMMEL-' "$TMP/jira1.log")" "10"
+eq "sync re-run: no second comment" "$(grep -c '^comment ACME-' "$TMP/jira1.log")" "10"
 ing "$TMP/led-fail" >/dev/null
 rc=0; out="$(JIRA_PROJECT_KEY=HIMMEL FAKE_JIRA_FAIL=1 FAKE_JIRA_LOG="$TMP/jira2.log" python3 "$REPORT" sync --ledger-dir "$TMP/led-fail" --jira-cmd "$FAKEJIRA" 2>&1)" || rc=$?
 eq "sync Jira error: every comment failed, exit 1" "$rc" "1"
-has "sync Jira error: warns" "$out" "warn: jira comment on HIMMEL-20 failed"
+has "sync Jira error: warns" "$out" "warn: jira comment on ACME-20 failed"
 has "sync Jira error: the row stays unsynced" "$(cat "$TMP/led-fail/20.md")" "synced: false"
 rc=0; out="$(sy "$TMP/led-fail" "$TMP/jira2.log")" || rc=$?
 eq "sync retry: exit 0" "$rc" "0"
@@ -737,7 +737,7 @@ has "report: a ledger dir that is not there says so" "$out" "ledger: none (set H
 out="$(python3 "$REPORT" report --prs "$FIX/prs-nobody.json" --ledger-dir "$LED" 2>&1)"
 has "report: a ledger it reads says how many rows" "$out" "ledger: 10 rows from $LED"
 mkdir -p "$TMP/led-off"
-offrow() { printf -- '---\npr: %s\nbug_key: "HIMMEL-%s"\norigin: "#10"\nclass: "%s"\nreason: "%s"\nsource: "body"\ningested: "2026-11-02T00:00:00Z"\nsynced: false\n---\nPR #%s x\n' "$2" "$2" "$3" "$4" "$2" > "$TMP/led-off/$1.md"; }
+offrow() { printf -- '---\npr: %s\nbug_key: "ACME-%s"\norigin: "#10"\nclass: "%s"\nreason: "%s"\nsource: "body"\ningested: "2026-11-02T00:00:00Z"\nsynced: false\n---\nPR #%s x\n' "$2" "$2" "$3" "$4" "$2" > "$TMP/led-off/$1.md"; }
 offrow 20 20 bogus x
 offrow 21 22 test-gap x
 offrow 23 23 test-gap "x "
@@ -752,9 +752,9 @@ import json, sys
 prs = json.load(open(sys.argv[1]))
 base = [p for p in prs if p["number"] == 10]
 def pr(n, body):
-    return {"number": n, "title": "fix(a): [HIMMEL-%d] x" % n, "body": body, "mergedAt": "2026-10-%02dT12:00:00Z" % (n - 30),
+    return {"number": n, "title": "fix(a): [ACME-%d] x" % n, "body": body, "mergedAt": "2026-10-%02dT12:00:00Z" % (n - 30),
             "headRefName": "b%d" % n, "headRefOid": "%040x" % n, "mergeCommit": {"oid": "%040x" % (n + 1000)}}
-bodies = ["#10 review-deferred — the finding was deferred", "#10 residual:HIMMEL-8802 — a partly done finding",
+bodies = ["#10 review-deferred — the finding was deferred", "#10 residual:ACME-8802 — a partly done finding",
           "#10 trigger:cron — only the weekly run shows it", "#10 commit:abcdef1 — the commit is the origin",
           "#10 review-miss:cr,judge — two layers saw it", "#10 review-miss:panel — one layer saw it"]
 json.dump(base + [pr(50 + i, "bug-origin: " + b) for i, b in enumerate(bodies)], open(sys.argv[2], "w"))
@@ -774,7 +774,7 @@ eq "R3: the eval-runs row carries the class count" "$(python3 -I -c 'import json
 ing "$TMP/led-r3" >/dev/null
 rc=0; out="$(PATH="$TMP/nojira-bin:$PATH" python3 "$REPORT" ingest --prs "$FIX/prs-r3.json" --ledger-dir "$TMP/led-r3" 2>&1)" || rc=$?
 has "R3: ingest writes the six" "$out" "ingest: wrote 6"
-has "R3: a payload class is kept whole in the row" "$(cat "$TMP/led-r3/51.md")" 'class: "residual:HIMMEL-8802"'
+has "R3: a payload class is kept whole in the row" "$(cat "$TMP/led-r3/51.md")" 'class: "residual:ACME-8802"'
 
 out="$(rep --seed "$FIX/seed.jsonl" --class test-gap)"
 eq "filter test-gap: rows" "$(line_of 'rows: ' "$out")" "rows: 4"
@@ -808,13 +808,13 @@ def pr(n, title, day):
             "headRefName": "b%d" % n, "headRefOid": "%040x" % n, "mergeCommit": {"oid": "%040x" % (n + 1000)}}
 json.dump([pr(1, "feat(a): [K-1] target one", 1), pr(2, "fix(a): [K-2] later fix (#1)", 2),
            pr(3, "feat(a): [K-3] target two", 1), pr(4, 'Revert "target two" (#3)', 3)], open(os.path.join(d, "prs.json"), "w"))
-open(os.path.join(d, "mirror", "HIMMEL-9.md"), "w").write('---\ntype: "Bug"\nlabels: []\ncreated: "2026-10-20T09:00:00.000+0200"\n---\ncaused-by: #1\n')
+open(os.path.join(d, "mirror", "ACME-9.md"), "w").write('---\ntype: "Bug"\nlabels: []\ncreated: "2026-10-20T09:00:00.000+0200"\n---\ncaused-by: #1\n')
 open(os.path.join(d, "cr.jsonl"), "w").close()
 PY
 lrow() { printf -- '---\npr: %s\nbug_key: "%s"\norigin: "#1"\nclass: "%s"\nreason: "x"\nsource: "body"\ningested: "2026-11-02T00:00:00Z"\nsynced: false\n---\nPR #%s bug-origin: #1 %s — x\n' "$1" "$2" "$3" "$1" "$3" > "$TMP/led-esc/$1.md"; }
 lrow 2 K-2 test-gap
 lrow 4 K-4 design-gap
-lrow 90 HIMMEL-9 design-gap
+lrow 90 ACME-9 design-gap
 esc() { python3 "$HERE/../escapes.py" --prs "$TMP/esc/prs.json" --mirror "$TMP/esc/mirror" --cr-ledger "$TMP/esc/cr.jsonl" "$@" 2>&1 \
   | python3 -I -c 'import json,sys; m=json.load(sys.stdin)["metrics"]; print(m["escapes"], m["escapes_plausible"])'; }
 eq "escapes unfiltered: sure and plausible" "$(esc)" "2 2"

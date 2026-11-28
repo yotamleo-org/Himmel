@@ -77,7 +77,7 @@ expect_clean() {
     pass "$label"
 }
 
-printf 'lint-fail-open suite (HIMMEL-1776)\n\n'
+printf 'lint-fail-open suite\n\n'
 
 printf 'Case 1: detectors proven red against pre-fix reconstructions\n'
 expect_fires  'instance 1 (unreadable phi-roots denylist)' 'instance1-unreadable-denylist.sh.fxt' 'unreadable-config'
@@ -109,7 +109,7 @@ if [ "$LINT_RC" -eq 2 ]; then pass "extensionless file exits 2"; else fail "exte
 run_lint --no-such-flag
 if [ "$LINT_RC" -eq 2 ]; then pass "unknown flag exits 2"; else fail "unknown flag: expected exit 2, got $LINT_RC" "$(cat "$OUT")"; fi
 
-printf '\nCase 4b: a slash-free name=value path is scanned, not read as an awk assignment (HIMMEL-4132)\n'
+printf '\nCase 4b: a slash-free name=value path is scanned, not read as an awk assignment\n'
 NV_DIR="$(mktemp -d "${TMPDIR:-/tmp}/lint-nv.XXXXXX")" || exit 1
 cp "$FIX/instance1-unreadable-denylist.sh.fxt" "$NV_DIR/x=1.sh.fxt"
 LINT_RC=$(cd "$NV_DIR" && bash "$LINT" "x=1.sh.fxt" > "$OUT" 2>&1 </dev/null; echo "$?")
@@ -202,7 +202,7 @@ else
     fi
 fi
 
-printf '\nCase 7: the dropped GLM launcher is not a mandatory guard surface (HIMMEL-7909)\n'
+printf '\nCase 7: the dropped GLM launcher is not a mandatory guard surface\n'
 NG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/lint-noglm.XXXXXX")" || exit 1
 mkdir -p "$NG_DIR/scripts/guardrails" "$NG_DIR/scripts/hooks" "$NG_DIR/scripts/lanes" "$NG_DIR/scripts/graphify"
 if ! { cp "$SCRIPT_DIR/../graphify/refresh-graph-map.sh" "$NG_DIR/scripts/graphify/" \

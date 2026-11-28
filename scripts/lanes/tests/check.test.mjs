@@ -11,7 +11,7 @@ test('re-introduced inventory as a TABLE row → drift', () => {
   const md = '| Lane | Best for |\n| GLM lane (scripts/telegram/spawn-glm.ts) | impl |\n';
   assert.notEqual(detectInventoryDrift(md), null);
 });
-test('re-introduced inventory as a BULLET (the HIMMEL-688 form) → drift', () => {
+test('re-introduced inventory as a BULLET (the old form) → drift', () => {
   const md = '- GLM lane (scripts/telegram/spawn-glm.ts) — impl chunks\n- codex (CR_PROFILE=paid) — escalation\n';
   assert.notEqual(detectInventoryDrift(md), null);
 });

@@ -11,7 +11,7 @@
 set -uo pipefail
 
 if [ "$(uname -s)" = Darwin ]; then
-    echo "SKIP - harness-run.py is Linux-only by design (prctl PR_SET_CHILD_SUBREAPER, /proc); HIMMEL-7101"
+    echo "SKIP - harness-run.py is Linux-only by design (prctl PR_SET_CHILD_SUBREAPER, /proc)"
     exit 0
 fi
 

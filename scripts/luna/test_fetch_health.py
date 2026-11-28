@@ -669,7 +669,7 @@ class FetchHealthTests(unittest.TestCase):
 
 @unittest.skipIf(sys.platform == "darwin", "the resolver skips the keyring on Darwin")
 class KeyringReaderTests(unittest.TestCase):
-    """HIMMEL-8370 S0b: load_repo_env finds a secret in the keyring (rows S0-R6, S0-R2)."""
+    """ACME-8370 S0b: load_repo_env finds a secret in the keyring (rows S0-R6, S0-R2)."""
 
     def setUp(self):
         Path(_KSTUB_STORE).write_text("")

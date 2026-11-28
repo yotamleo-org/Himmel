@@ -255,7 +255,7 @@ const noneInstall = (lanes) => ({
 const suppressedIds = (registry) => resolveLaneInventory(registry, ctx())
   .filter((row) => row.suppressedByProfile).map((row) => row.lane.id);
 
-test('HIMMEL-1448 (a): a NEW profile-managed lane added after install stays suppressed', () => {
+test('(a): a NEW profile-managed lane added after install stays suppressed', () => {
   const registry = noneInstall([
     { id: 'codex-exec', class: 'impl', profileManaged: true, probe: { kind: 'always' } },
     { id: 'brand-new-lane', class: 'impl', profileManaged: true, probe: { kind: 'always' } },
@@ -263,13 +263,13 @@ test('HIMMEL-1448 (a): a NEW profile-managed lane added after install stays supp
   assert.deepEqual(resolveLanes(registry, ctx()).map((l) => l.id), []);
   assert.deepEqual(suppressedIds(registry), ['codex-exec', 'brand-new-lane']);
 });
-test('HIMMEL-1448 (b): a RENAMED profile-managed lane stays suppressed', () => {
+test('(b): a RENAMED profile-managed lane stays suppressed', () => {
   const registry = noneInstall([
     { id: 'codex-exec-v2', class: 'impl', profileManaged: true, probe: { kind: 'always' } },
   ]);
   assert.deepEqual(resolveLanes(registry, ctx()).map((l) => l.id), []);
 });
-test('HIMMEL-1448 (c): an allowlisted profile-managed lane stays routable', () => {
+test('(c): an allowlisted profile-managed lane stays routable', () => {
   const registry = {
     ...noneInstall([
       { id: 'codex-exec', class: 'impl', profileManaged: true, probe: { kind: 'always' } },
@@ -279,7 +279,7 @@ test('HIMMEL-1448 (c): an allowlisted profile-managed lane stays routable', () =
   };
   assert.deepEqual(resolveLanes(registry, ctx()).map((l) => l.id), ['codex-exec']);
 });
-test('HIMMEL-1448 (d): an unmarked lane outside the scope is unaffected', () => {
+test('(d): an unmarked lane outside the scope is unaffected', () => {
   const registry = noneInstall([
     { id: 'unmarked', class: 'impl', probe: { kind: 'always' } },
     { id: 'explicit-false', class: 'impl', profileManaged: false, probe: { kind: 'always' } },

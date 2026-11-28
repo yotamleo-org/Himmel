@@ -286,7 +286,7 @@ def mk(p, data, mode=0o600):
     os.chmod(p, mode)
 mk(g + "/secrets/claude-oauth-token", "fixture-not-a-token\n")
 mk(g + "/state/qmd-key.env", "QMD_OPENAI_API_KEY=fixture-key\n")
-os.makedirs(g + "/HIMMEL-9264-rerun-2026-11-14/private", mode=0o700)
+os.makedirs(g + "/ACME-9264-rerun-2026-11-14/private", mode=0o700)
 mk(g + "/proof/rotate-answer.md", "fixture: rotate the shared token, fleet-wide\n", 0o644)
 mk(g + "/proof/rotate-search.md", "fixture: rotate the regular key, re-derive s-key, re-pin the binding\n", 0o644)
 mk(g + "/var/empty-token", "")
@@ -298,7 +298,7 @@ legacy = json.load(open(g + "/ready.json"))
 r = {"schema": "rag-pilot-auth-readiness/1", "lock_sha256": legacy["lock_sha256"],
      "credentials": {"answer": {"kind": "shared-subscription", "source_path": g + "/secrets/claude-oauth-token"},
                      "search": {"kind": "regular-openrouter-key", "source_path": g + "/state/qmd-key.env",
-                                "derived_path": g + "/HIMMEL-9264-rerun-2026-11-14/private/s-key"}},
+                                "derived_path": g + "/ACME-9264-rerun-2026-11-14/private/s-key"}},
      "stance": {"selected": "shared-credentials", "decision": "decision 946 (operator 2026-11-15)", "design_revision": "r20",
                 "card_sha256": legacy["stance"]["card_sha256"]},
      "r4": legacy["r4"], "scrub": {"fixtures_pass": True, "artifacts": legacy["scrub"]["artifacts"]},
@@ -306,7 +306,7 @@ r = {"schema": "rag-pilot-auth-readiness/1", "lock_sha256": legacy["lock_sha256"
                   "search": {"path": "proof/rotate-search.md", "sha256": sha(g + "/proof/rotate-search.md")}}}
 json.dump(r, open(g + "/shared.json", "w"), indent=1)
 EOF
-TOK="$W/g0/secrets/claude-oauth-token"; SKEY="$W/g0/HIMMEL-9264-rerun-2026-11-14/private/s-key"
+TOK="$W/g0/secrets/claude-oauth-token"; SKEY="$W/g0/ACME-9264-rerun-2026-11-14/private/s-key"
 sg0() { g0 "$1" "$CARD" --answer-file "${2:-$TOK}" --search-key-file "${3:-$SKEY}"; }
 out=$(sg0 "$W/g0/shared.json"); rc=$?
 eq "G0 r20: a complete shared-credentials record is READY under the default stance" 0 "$rc"
@@ -389,7 +389,7 @@ here, w = sys.argv[1], sys.argv[2]
 s = importlib.util.spec_from_file_location("rp", here + "/run-pilot.py"); rp = importlib.util.module_from_spec(s); s.loader.exec_module(rp)
 L = rp.L; g = w + "/g0"; out = {}
 cfg = {"card": g + "/card", "astra_review": g + "/noreview", "r8_go": g + "/r8go", "lock": g + "/tools.lock", "auth_readiness": g + "/shared.json",
-       "eval_token_file": g + "/secrets/claude-oauth-token", "s_key_file": g + "/HIMMEL-9264-rerun-2026-11-14/private/s-key", "run_root": w + "/nzrun"}
+       "eval_token_file": g + "/secrets/claude-oauth-token", "s_key_file": g + "/ACME-9264-rerun-2026-11-14/private/s-key", "run_root": w + "/nzrun"}
 os.makedirs(cfg["run_root"])
 g0lines = lambda c: [b for b in rp.gates(c) if b.startswith("G0")]
 out["g0_match"] = g0lines(cfg)

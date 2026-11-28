@@ -117,7 +117,7 @@ check "(d) an --out bucket URI is refused by the scheme guard" \
     "$ERR" "fleet-scorecard: --out is a local path, never a URL: gs://bucket/report.md"
 check "(d) a refused --out writes nothing in the working dir" "$(ls -A "$TMP")" "report.md"
 
-mkdir -p "$TMP/m" "$TMP/mirror/HIMMEL-1.md"
+mkdir -p "$TMP/m" "$TMP/mirror/ACME-1.md"
 cp "$FX/FT-roadmap-chief.fleet.json" "$TMP/m/workers.json"
 OTHER=$(run --manifest "$TMP/m/workers.json" 2>/dev/null)
 check "(b) a manifest not named *.fleet.json is not read as its own chief doc" \

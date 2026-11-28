@@ -509,7 +509,7 @@ run_hook allow "18: echo hi > /tmp/ok.txt (no procsub at all)" \
 run_hook allow "18: cat scripts/hooks/a.sh (plain read, no procsub, still allowed)" \
     "$(bash_json "cat scripts/hooks/a.sh" "$REPO")" 1
 
-echo "== 19: apply_patch (Codex create/edit envelope, HIMMEL-2170) =="
+echo "== 19: apply_patch (Codex create/edit envelope) =="
 run_hook deny "19: Add File targeting a fenced path -> deny" \
     "$(apply_patch_json "$(printf '*** Begin Patch\n*** Add File: %s/scripts/hooks/y.sh\n+hi\n*** End Patch\n' "$REPO")" "$REPO")" 1
 run_hook deny "19: Update File targeting a fenced path -> deny" \
@@ -537,7 +537,7 @@ run_hook deny "19: standalone Move-to (no preceding Update File) -> deny (malfor
 run_hook deny "19: Move-to after Delete File -> deny (malformed, fail-closed)" \
     "$(apply_patch_json "$(printf '*** Begin Patch\n*** Delete File: %s/scripts/foo.sh\n*** Move to: %s/scripts/bar.sh\n*** End Patch\n' "$REPO" "$REPO")" "$REPO")" 1
 
-echo "== 20: HIMMEL-2610 - env/timeout/sudo wrapper arms recognize abbreviated long options =="
+echo "== 20: env/timeout/sudo wrapper arms recognize abbreviated long options =="
 run_hook deny "20: env --unset FOO cp x scripts/hooks/a.sh (control, unabbreviated)" \
     "$(bash_json "env --unset FOO cp x scripts/hooks/a.sh" "$REPO")" 1
 run_hook deny "20: env --u FOO cp x scripts/hooks/a.sh (abbrev of --unset)" \
@@ -569,7 +569,7 @@ else
     fail "20: env --u expected rc=2 + enforcement-path-signal reason, got rc=$rc out=$out"
 fi
 
-echo "== 21: HIMMEL-3632 - env/sudo value-taking options this hook's arms still missed =="
+echo "== 21: env/sudo value-taking options this hook's arms still missed =="
 run_hook deny "21: env -C cat cp x scripts/hooks/a.sh (env -C swallowed as read-only verb)" \
     "$(bash_json "env -C cat cp x scripts/hooks/a.sh" "$REPO")" 1
 run_hook deny "21: env --argv0 cat cp x scripts/hooks/a.sh (env --argv0 swallowed as read-only verb)" \
@@ -579,7 +579,7 @@ run_hook deny "21: sudo --chdir cat cp x scripts/hooks/a.sh (sudo --chdir swallo
 run_hook deny "21: sudo -D cat cp x scripts/hooks/a.sh (sudo -D swallowed as read-only verb)" \
     "$(bash_json "sudo -D cat cp x scripts/hooks/a.sh" "$REPO")" 1
 
-echo "== 22: HIMMEL-3658/HIMMEL-3659 - env -a and case-folded env/sudo short options =="
+echo "== 22: env -a and case-folded env/sudo short options =="
 run_hook deny "22: env -a cat cp x scripts/hooks/a.sh (env -a swallowed as read-only verb)" \
     "$(bash_json "env -a cat cp x scripts/hooks/a.sh" "$REPO")" 1
 run_hook deny "22: env -S cat cp x scripts/hooks/a.sh (env -S: fail-closed via raw-text signal scan, not a write)" \
@@ -610,7 +610,7 @@ run_hook deny "22c: env -Stee scripts/hooks/a.sh (glued -S form names a protecte
 run_hook deny "22c: env -Secho hi (round-9 fail-closed redesign: benign glued -S form now denies too)" \
     "$(bash_json "env -Secho hi" "$REPO")" 1
 
-echo "== 23: HIMMEL-3658/HIMMEL-3659 J1298O re-judge - path normalization, sudo -R/-T, bundled clusters =="
+echo "== 23: J1298O re-judge - path normalization, sudo -R/-T, bundled clusters =="
 run_hook deny "23: env -S 'tee scripts//hooks/a.sh' (double-slash evades raw-text scan)" \
     "$(bash_json "env -S 'tee scripts//hooks/a.sh'" "$REPO")" 1
 run_hook deny "23: env -S 'tee scripts/./hooks/a.sh' (dot-segment evades raw-text scan)" \

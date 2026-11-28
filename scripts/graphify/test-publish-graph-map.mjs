@@ -22,7 +22,7 @@ const SAMPLE = `# Graph Report - X  (2026-07-09)
 
 ## God Nodes (most connected - your core abstractions)
 1. \`Claude Code\` - 107 edges
-2. \`HIMMEL-654\` - 47 edges
+2. \`ACME-654\` - 47 edges
 
 ## Surprising Connections (you probably didn't know these)
 - \`A\` --references--> \`B\`  [INFERRED]

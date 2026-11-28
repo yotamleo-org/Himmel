@@ -106,7 +106,7 @@ else
     fail "expected rc=1 PROBE DENY with stopReason; rc=$rc out=$out"
 fi
 
-echo "== a hook that exits without reading a LARGE stdin still classifies by its output (HIMMEL-8879) =="
+echo "== a hook that exits without reading a LARGE stdin still classifies by its output =="
 node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({tool_name:"Bash",tool_input:{command:"a".repeat(300000)}}))' "$TMP/big-payload.json"
 out=$(probe --settings "$TMP/settings-continue-false.json" --payload "$TMP/big-payload.json"); rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" '^PROBE DENY' && grepq "$out" 'halted by fixture' && ! grepq "$out" 'EPIPE'; then
@@ -159,7 +159,7 @@ else
     fail "expected rc=1 PROBE DENY for a duplicate member; rc=$rc out=$out"
 fi
 
-echo "== a must-run member that exits non-zero is a DENY (HIMMEL-3601) =="
+echo "== a must-run member that exits non-zero is a DENY =="
 mkdir -p "$TMP/crash" "$TMP/sig" "$TMP/slow" "$TMP/adv"
 printf '#!/usr/bin/env bash\ncat >/dev/null\necho boom >&2\nexit 1\n' > "$TMP/crash/block-git-stash.sh"
 chain_settings "$TMP/settings-crash.json" "$TMP/crash/block-git-stash.sh"
@@ -180,7 +180,7 @@ else
     fail "expected rc=1 PROBE DENY from a signalled must-run member; rc=$rc out=$out"
 fi
 
-echo "== a must-run member that outruns its window is a DENY (HIMMEL-2060) =="
+echo "== a must-run member that outruns its window is a DENY =="
 printf '#!/usr/bin/env bash\nsleep 4\n' > "$TMP/slow/block-read-secrets.sh"
 chain_settings "$TMP/settings-slow.json" "$TMP/slow/block-read-secrets.sh"
 out=$(RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS=700 probe --settings "$TMP/settings-slow.json" --tool Bash --command 'git status'); rc=$?

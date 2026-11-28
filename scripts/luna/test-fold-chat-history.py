@@ -1063,7 +1063,7 @@ class TestCliTelegram(unittest.TestCase):
 
 
 class TestTelegramRobustness(unittest.TestCase):
-    """CR-fix regressions (HIMMEL-1170): natural page order, group-scoped
+    """CR-fix regressions: natural page order, group-scoped
     assets, and no-clobber on a partial re-export."""
 
     def test_page_key_natural_order(self):
