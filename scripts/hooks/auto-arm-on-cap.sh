@@ -105,7 +105,7 @@
 #   AUTO_ARM_STALE_MIN_CHECKS   consecutive stale real checks before the
 #                               safety arm fires (default 3)
 #   AUTO_ARM_BIN                arm-resume.sh override (tests stub this)
-set -euo pipefail
+set -uo pipefail
 
 warn() { echo "auto-arm-on-cap: $*" >&2; }
 
@@ -128,7 +128,6 @@ fi
 # shellcheck source=/dev/null
 { [ -r "$hook_dir/../lib/prim.sh" ] && . "$hook_dir/../lib/prim.sh"; } 2>/dev/null || true
 
-# >>> WS9-QUOTA-GAUGE: best-effort cross-lane quota-gauge observation.
 _qg_lib="$hook_dir/../lib/quota-gauge-ledger.sh"
 [ -f "$_qg_lib" ] || _qg_lib="$project_dir/scripts/lib/quota-gauge-ledger.sh"
 # shellcheck source=../lib/quota-gauge-ledger.sh
@@ -139,7 +138,6 @@ quota_gauge_note_claude() {
     quota_gauge_append "$(quota_gauge_row claude "$@")" 2>/dev/null || true
     return 0
 }
-# <<< WS9-QUOTA-GAUGE
 
 _py_lib="$hook_dir/../lib/py-armor.sh"
 [ -f "$_py_lib" ] || _py_lib="$project_dir/scripts/lib/py-armor.sh"
@@ -187,11 +185,9 @@ resolve_snapshot_dir() {
     if [ -f "$lib" ]; then
         # shellcheck disable=SC1091
         if . "$hook_dir/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
-        set +e
         # shellcheck source=../lib/handover-path.sh
         # shellcheck disable=SC1090,SC1091
         dir=$( (cd "$hook_dir" 2>/dev/null && . "$lib" 2>/dev/null && handover_root 2>/dev/null) ) || dir=""
-        set -e
     fi
     [ -n "$dir" ] || dir="$STATE_DIR"
     printf '%s\n' "$dir"
@@ -213,11 +209,9 @@ read_session_id() {
     payload=""
     IFS= read -t 5 -r payload 2>/dev/null || true
     sid_out="$STATE_DIR/auto-arm-sid-out.$$"
-    set +e
     printf '%s' "$payload" | py_armor -c 'import json,sys
 try: print(json.load(sys.stdin).get("session_id") or "nosession")
 except Exception: print("nosession")' >"$sid_out" 2>/dev/null
-    set -e
     sid=$(head -1 "$sid_out" 2>/dev/null || echo "")
     rm -f "$sid_out" 2>/dev/null || true
     [ -n "$sid" ] || sid="nosession"
@@ -262,13 +256,10 @@ if [ "$cache_age" -gt "$MAX_CACHE_AGE" ]; then
         exit 1
     fi
 
-    # >>> WS9-QUOTA-GAUGE: usage confirmed INVISIBLE (wedged cache).
     quota_gauge_note_claude "invisible" "" "" "" "statusline usage cache wedged"
-    # <<< WS9-QUOTA-GAUGE
 
     command -v python3 >/dev/null 2>&1 || { warn "MALFUNCTION: python3 missing — stale-cache safety arm impossible"; exit 1; }
     stale_slot_out="$STATE_DIR/auto-arm-stale-slot"
-    set +e
     py_armor - "$CACHE_PATH" "$THRESHOLD" <<'PY' >"$stale_slot_out" 2>/dev/null
 import json, sys, datetime
 now = datetime.datetime.now().astimezone()
@@ -327,7 +318,6 @@ except Exception:
 print(target.strftime("%H:%M") + "\t" + source)
 PY
     slot_rc=$?
-    set -e
     slot_line=$(head -1 "$stale_slot_out" 2>/dev/null || echo "")
     slot_hhmm=$(printf '%s' "$slot_line" | cut -f1)
     slot_source=$(printf '%s' "$slot_line" | cut -f2-)
@@ -402,11 +392,9 @@ PY
         warn "MALFUNCTION: arm-resume not found at $ARM_BIN; safety snapshot written to $snapshot but NOT armed"
         exit 1
     fi
-    set +e
     warn "automerge grant NOT carried across automatic re-arm (per-arm opt-in)"
     arm_out=$(ARM_RESUME_SAFETY_ARM=1 bash "$ARM_BIN" --dedup-any --safety-child --time "$slot_hhmm" --handover "$snapshot" 2>&1)
     arm_rc=$?
-    set -e
     case "$arm_rc" in
         0)
             armed_word="SAFETY RESUME ARMED at ${slot_hhmm}"
@@ -466,7 +454,6 @@ if { [ -r "$_lift_lib" ] && . "$_lift_lib"; } 2>/dev/null && usage_lift_valid "$
     SD_THRESHOLD=100
     if [ "${USAGE_LIFT_STANDING:-}" = true ] && [ -z "${CADENCE_USAGE_MAX_PCT:-}" ]; then FH_THRESHOLD=100; fi
 fi
-set +e
 py_armor - "$CACHE_PATH" "$THRESHOLD" "$FH_THRESHOLD" "$SD_THRESHOLD" <<'PY' >"$py_out" 2>"$py_err"
 import json, sys, time
 
@@ -544,7 +531,6 @@ else:
     print("OK")
 PY
 rc=$?
-set -e
 verdict=$(head -1 "$py_out" 2>/dev/null || echo "")
 if [ "$rc" -eq 2 ]; then
     exit 0
@@ -577,7 +563,6 @@ fired_key=$(printf '%s-%s-%s' "$window" "$window_key" "$sid" | tr -c 'A-Za-z0-9.
 fired_marker="$STATE_DIR/auto-arm-fired-$fired_key"
 [ -f "$fired_marker" ] && exit 0
 
-# >>> WS9-QUOTA-GAUGE: observe the tripping window ONCE per trip
 case "$window" in
     five_hour) _qg_window="5h" ;;
     seven_day) _qg_window="weekly" ;;
@@ -588,7 +573,6 @@ case "$resets_display" in
     *)               _qg_reset="$resets_display" ;;
 esac
 quota_gauge_note_claude "arm-threshold" "$util" "$_qg_window" "$_qg_reset" "auto-arm threshold trip"
-# <<< WS9-QUOTA-GAUGE
 
 window_only_key=$(printf '%s-%s' "$window" "$window_key" | tr -c 'A-Za-z0-9._-' '-')
 failcount_file="$STATE_DIR/auto-arm-failcount-$window_only_key"
@@ -653,11 +637,9 @@ if [ ! -f "$ARM_BIN" ]; then
     warn "MALFUNCTION: arm-resume not found at $ARM_BIN; snapshot written to $snapshot but NOT armed"
     exit 1
 fi
-set +e
 warn "automerge grant NOT carried across automatic re-arm (per-arm opt-in)"
 arm_out=$(ARM_RESUME_SAFETY_ARM=1 bash "$ARM_BIN" --dedup-any --time smart --handover "$snapshot" 2>&1)
 arm_rc=$?
-set -e
 
 case "$arm_rc" in
     0)
