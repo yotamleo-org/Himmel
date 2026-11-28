@@ -1161,6 +1161,8 @@ function probeSettingsHooks(item, ctx) {
     return ownedByProject(`no markers in ${filePath}`) || { actual: 'absent', detail: `no himmel PreToolUse markers found in ${filePath}` };
   }
   const missing = PRETOOLUSE_MARKERS.filter((m) => found.indexOf(m) === -1);
+  const owned = ownedByProject(`${found.length}/${PRETOOLUSE_MARKERS.length} markers in ${filePath}`);
+  if (owned) return owned;
   return { actual: 'degraded', detail: `${found.length}/${PRETOOLUSE_MARKERS.length} himmel PreToolUse markers found in ${filePath} (missing: ${missing.join(', ')})` };
 }
 

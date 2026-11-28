@@ -1395,8 +1395,7 @@ echo "ok: settings-hooks (wiring-pretooluse) present/degraded/absent"
 
 # User scope, no user-layer markers, the project layer (the checkout's
 # .claude/settings.json) wires the whole trio -> present (not red), and the detail says
-# wiring the user layer too runs each guard twice (doctor C81). Partial / empty project
-# layers and a partial user layer keep their old verdicts.
+# wiring the user layer too runs each guard twice (doctor C81).
 sh_uhome="$work/sh-uhome"; mkdir -p "$sh_uhome/.claude"
 printf '{}' > "$sh_uhome/.claude/settings.json"
 sh_user_probe() { # <repoRoot dir> <user HOME dir>
@@ -1417,8 +1416,11 @@ outSHb=$(sh_user_probe "$sh_absent" "$sh_uhome")
 echo "$outSHb" | jq -e '.actual == "absent"' >/dev/null \
   || fail "user scope, empty user layer, no project trio must stay absent (got: $outSHb)"
 outSHc=$(sh_user_probe "$sh_present" "$sh_degraded")
-echo "$outSHc" | jq -e '.actual == "degraded"' >/dev/null \
-  || fail "a partial user layer stays degraded even when the project wires the trio (got: $outSHc)"
+echo "$outSHc" | jq -e '.actual == "present" and (.detail | contains("project") and contains("C81"))' >/dev/null \
+  || fail "a partial user layer reads present when the project wires the trio (got: $outSHc)"
+outSHg=$(sh_user_probe "$sh_absent" "$sh_degraded")
+echo "$outSHg" | jq -e '.actual == "degraded"' >/dev/null \
+  || fail "a partial user layer stays degraded when the project does NOT wire the trio (got: $outSHg)"
 sh_corrupt="$work/sh-corrupt"; mkdir -p "$sh_corrupt/.claude"
 printf '{not json' > "$sh_corrupt/.claude/settings.json"
 outSHd=$(sh_user_probe "$sh_present" "$sh_corrupt")
