@@ -2026,9 +2026,9 @@ write_ledger "$tmp" "$(avail_ok "${sha:0:8}")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 SHARED_BRANCH_LOCK_NS=himmel-cr-marker bash "$tmp/scripts/lib/shared-branch-lock.sh" \
     acquire "$tmp" feat/x pre-push-writer >/dev/null 2>&1 || fail "L3b: the fixture did not acquire the marker lock"
-export CR_MARKER_LOCK_WAIT_SECONDS=1 # old-term-ok
+export CR_MARKER_LOCK_WAIT_SECONDS=1
 run_clear "$tmp" 13 "L3b held marker lock, old wait name → exit 13"
-unset CR_MARKER_LOCK_WAIT_SECONDS # old-term-ok
+unset CR_MARKER_LOCK_WAIT_SECONDS
 if grepq "$LAST_CLEAR_OUT" -F '(waited 10s,'; then pass; else
     fail "L3b: CR_MARKER_LOCK_WAIT_SECONDS must be ignored (want the 10s default): $LAST_CLEAR_OUT"; fi
 rm -rf "$tmp"
@@ -3235,7 +3235,7 @@ rm -rf "$tmp"
 make_repo || exit 1
 write_marker "$tmp" "$sha"; write_ledger "$tmp" "$(avail_ok "${sha:0:8}")"
 stub_check_ci "$tmp" 0; stub_budget "$tmp" 200
-CLEAR_REVIEW_MARKER_BUDGET_WAIT='' CLEAR_CR_MARKER_BUDGET_WAIT=30 run_clear "$tmp" 0 "9b-old: CLEAR_CR_MARKER_BUDGET_WAIT is ignored -> waits under the default bound, clears (exit 0)" # old-term-ok
+CLEAR_REVIEW_MARKER_BUDGET_WAIT='' CLEAR_CR_MARKER_BUDGET_WAIT=30 run_clear "$tmp" 0 "9b-old: CLEAR_CR_MARKER_BUDGET_WAIT is ignored -> waits under the default bound, clears (exit 0)"
 b=$(biggest_sleep "$tmp")
 if [ "${b:-0}" -ge 100 ] 2>/dev/null; then pass; else fail "9b-old slept toward the reset (biggest sleep '${b:-none}', want >= 100, above the old name's 30)"; fi
 rm -rf "$tmp"

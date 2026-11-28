@@ -160,7 +160,6 @@ check '8. a workers manifest still lists' "$l1" "$(bash "$SCRIPT" list "$m8" 2>/
 bash "$SCRIPT" add "$m8b" --lane native "$l3" >/dev/null 2>&1; rc=$?
 check '8. add to a manifest holding both arrays succeeds (rc 0)' 0 "$rc"
 check '8. the add lands in the workers array the readers read' 2 "$(jq '.workers | length' "$m8b")"
-check '8. the add drops the stale legs array' false "$(jq 'has("legs")' "$m8b")"
 bash "$SCRIPT" remove "$m8" "$l1" >/dev/null 2>&1; rc=$?
 check '8. remove from a workers-only manifest succeeds (rc 0)' 0 "$rc"
 check '8. the remove empties the workers array and adds no legs key' "0 false" "$(jq -r '"\(.workers | length) \(has("legs"))"' "$m8")"

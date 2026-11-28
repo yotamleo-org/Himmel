@@ -145,7 +145,7 @@ export function scanToolInventory(env: Env, now: number): Inventory {
   for (const d of profileDirs) for (const f of ls(join(profileRoot, d), profileBad).filter((n) => n.endsWith(".mcp.json"))) {
     const r = readJson(join(profileRoot, d, f));
     if (r.state === "error") profileState = "error";
-    for (const k of mcpKeys(r.v)) { profileServers.add(k); if (f === "chief.mcp.json" || f === "console.mcp.json") chiefServers.add(k); }
+    for (const k of mcpKeys(r.v)) { profileServers.add(k); if (f === "chief.mcp.json") chiefServers.add(k); }
   }
   if (profileBad.hit) profileState = "error";
   if (profileState === "ok") for (const k of profileServers) note(k, "mcp-profiles");

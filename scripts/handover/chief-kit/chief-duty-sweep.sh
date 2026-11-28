@@ -124,8 +124,8 @@ unread() { add "DUTY? $1 unread"; }
 short() { printf '%s' "${1:0:7}"; }
 
 fleet_ok=1
-legs=$(jq -r '(.workers // .legs // [])[]? | [(.label // ""), (.doc // ""), (.lane // "unknown")] | @tsv' "$from" 2>/dev/null) || legs=""  # swallow-ok: an unreadable manifest reads as no legs, named below
-if ! jq -e '(.workers // .legs) | type == "array" and all(.[]; type == "object" and all((.label, .doc, .lane); . == null or type == "string"))' "$from" >/dev/null 2>&1; then
+legs=$(jq -r '(.workers // [])[]? | [(.label // ""), (.doc // ""), (.lane // "unknown")] | @tsv' "$from" 2>/dev/null) || legs=""  # swallow-ok: an unreadable manifest reads as no legs, named below
+if ! jq -e '.workers | type == "array" and all(.[]; type == "object" and all((.label, .doc, .lane); . == null or type == "string"))' "$from" >/dev/null 2>&1; then
     unread "fleet"
     legs=""
     fleet_ok=0

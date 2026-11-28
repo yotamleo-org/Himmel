@@ -56,7 +56,7 @@ _gd_block_token() {
 
 gd_live_token() {
     local t
-    t=$(_gd_block_token "$1" workers "$2") || t=""  # swallow-ok: no workers: span falls to the legs: block below
+    t=$(_gd_block_token "$1" workers "$2") || t=""  # swallow-ok: no workers: span is rc 1 below
     [ -n "$t" ] || return 1
     printf '%s\n' "$t"
 }
@@ -87,7 +87,7 @@ gd_worker_token() {
 
 gd_worker_map() {
     local rows label wdoc lane wpr
-    rows=$(jq -r '(.workers // .legs // [])[]? | [.label, .doc, (.lane // "unknown")] | @tsv' "$1" 2>/dev/null) || return 1  # swallow-ok: an unreadable manifest is rc 1, which each caller reports
+    rows=$(jq -r '(.workers // [])[]? | [.label, .doc, (.lane // "unknown")] | @tsv' "$1" 2>/dev/null) || return 1  # swallow-ok: an unreadable manifest is rc 1, which each caller reports
     while IFS=$'\t' read -r label wdoc lane; do
         [ -n "$label" ] && [ -f "$wdoc" ] && [ -r "$wdoc" ] || continue
         wpr=$(doc_pr "$wdoc"); [ -n "$wpr" ] || continue

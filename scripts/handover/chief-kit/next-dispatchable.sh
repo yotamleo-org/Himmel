@@ -441,12 +441,11 @@ def ghrun(argv, **kw):
 
 
 def manifest_workers(m):
-    """The manifest's worker array: `workers`, else the pre-rename `legs` while legacy names are on.
-    A legs-only manifest with legacy names off is unreadable (ValueError), never an empty fleet."""
+    """The manifest's `workers` array. A manifest with no `workers` array is unreadable (ValueError), never an empty fleet."""
     w = m.get('workers')
-    if w is None and 'legs' in m:
-        raise ValueError('fleet manifest carries the pre-rename legs array')
-    return w or []
+    if not isinstance(w, list):
+        raise ValueError('fleet manifest has no workers array')
+    return w
 
 excl = set(filter(None, os.environ.get('NEXT_DISPATCH_EXCLUDE_LABELS',
     'operator-decision,operator,operator-present,operator-gated,blocked,decision,windows-parked,design-deferred,placeholder,held').split(',')))
@@ -1495,7 +1494,7 @@ resume_only = os.environ.get('ND_RESUME_ONLY') == '1'
 def sibling_shape_refused(parsed):
     if not isinstance(parsed, dict):
         return True
-    return any(k in parsed and not isinstance(parsed[k], list) for k in ('workers', 'legs'))
+    return 'workers' in parsed and not isinstance(parsed['workers'], list)
 
 def own_rows_refused(rows):
     return not isinstance(rows, list) or any(not isinstance(r, dict) or ('doc' in r and not isinstance(r['doc'], str)) or isinstance(r.get('label'), (list, dict)) for r in rows)

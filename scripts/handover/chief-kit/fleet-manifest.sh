@@ -90,9 +90,8 @@
 # Schema 1:
 #   {"schema": 1,
 #    "workers": [{"doc": "<absolute worker doc>", "label": "N<k>", "added": "<ISO-8601>"}]}
-# Every write emits `workers` and drops the pre-rename `legs` array, so an old manifest is
-# rewritten on its next add/remove with the same entries in the same order. The readers take
-# `workers` only.
+# Every write emits `workers`, and the readers take `workers` only; a manifest written before
+# the rename (a `legs` array) is refused until scripts/setup/migrate-renamed-names.py rewrites it.
 # add requires --lane (native|claudex|openrouter|deepseek; a missing one is a usage error,
 # rc 2, before any lock or write) and stores it, and with --lockless stores `lockless: true`
 # (an eval/pilot row that holds no queue lock: tick reports NOLOCK and judges it by
@@ -226,7 +225,7 @@ fleet_metadata() (
     exec 9>>"$manifest.lock" && flock -x -w 30 9 || exit 1
     if [ -e "$manifest" ]; then
         fleet_control_manifest_valid "$manifest" || { echo 'fleet-manifest: invalid manifest' >&2; exit 1; }
-        cur=$(jq 'if has("legs") then .workers = (.workers // .legs) | del(.legs) else . end' "$manifest") || exit 1
+        cur=$(jq . "$manifest") || exit 1
     elif [ "$kind:$sub" = control:init ]; then cur='{"schema":1,"workers":[]}'
     else echo 'fleet-manifest: missing manifest' >&2; exit 1
     fi
@@ -352,7 +351,7 @@ fleet_t3() (
     { exec 9>>"$manifest.lock" && flock -x -w 30 9; } || { echo "fleet-manifest: cannot lock $manifest.lock" >&2; exit 1; }
     [ -e "$manifest" ] || { echo "fleet-manifest: missing manifest: $manifest" >&2; exit 1; }
     jq -e -s "$VALID" "$manifest" >/dev/null 2>&1 || { echo "fleet-manifest: refusing to rewrite an invalid manifest: $manifest" >&2; exit 1; }
-    cur=$(jq 'if has("legs") then .workers = (.workers // .legs) | del(.legs) else . end' "$manifest") || exit 1
+    cur=$(jq . "$manifest") || exit 1
     now=$(date -u +%Y-%m-%dT%H:%M:%SZ) || exit 1
     if [ "$sub" = set ]; then
         printf '%s\n' "$cur" | jq -e --arg d "$doc" 'any(.workers[]; .doc == $d)' >/dev/null || { echo "fleet-manifest: not a listed worker doc: $doc" >&2; exit 1; }
@@ -507,8 +506,7 @@ fleet_retire() (
                 esac
             done < "$work/checked"
             [ -n "$drop" ] || exit 0
-            result=$(jq --arg drop "$drop" 'if has("legs") then .workers = (.workers // .legs) | del(.legs) else . end
-                | ($drop | split("\n")) as $D | .workers |= map(select(.doc as $d | any($D[]; . == $d) | not))' "$m" 9>&-) \
+            result=$(jq --arg drop "$drop" '($drop | split("\n")) as $D | .workers |= map(select(.doc as $d | any($D[]; . == $d) | not))' "$m" 9>&-) \
                 || { echo "fleet-manifest: cannot write $m" >&2; exit 1; }
             printf '%s\n' "$result" | atomic_write "$m" || { echo "fleet-manifest: cannot write $m" >&2; exit 1; }
             printf '%s' "$done_rows"
@@ -653,7 +651,7 @@ if [ -e "$manifest" ]; then
         echo "fleet-manifest: refusing to rewrite an invalid manifest: $manifest" >&2
         exit 1
     fi
-    cur="$(jq 'if has("legs") then .workers = (.workers // .legs) | del(.legs) else . end' "$manifest")" || exit 1
+    cur="$(jq . "$manifest")" || exit 1
 else
     cur="{\"schema\":1,\"$wk\":[]}"
 fi

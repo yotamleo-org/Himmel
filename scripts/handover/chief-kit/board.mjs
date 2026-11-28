@@ -152,7 +152,7 @@ const splitTopLevel = (s) => {
 const numberedEntries = (text) => text.split('\n')
     .flatMap((l) => l.split(/(?=\(\d+\) )/)).filter((e) => /^\(\d+\) /.test(e)).map((e) => e.trim());
 const decisionsLine = liveField('decisions');
-const decisionFiles = decisionsLine.match(/specs\/decisions\/(?:chief|console)-decisions-[0-9-]+\.md/g) || [];
+const decisionFiles = decisionsLine.match(/specs\/decisions\/chief-decisions-[0-9-]+\.md/g) || [];
 const fileDecisions = [
     ...decisionFiles.flatMap((f) => (existsSync(join(bucket, f))
         ? numberedEntries(readFileSync(join(bucket, f), 'utf8')) : [`missing decisions file: ${f}`])),
@@ -272,8 +272,8 @@ if (!tickLine) fp = '';
 const field = {};
 for (const m of tickLine.matchAll(/(?:^|\s)([a-z]+)=(\S*)/g)) field[m[1]] = m[2];
 const pairs = (v) => new Map((v || '').split(',').map((p) => p.split(':')).filter((p) => /^N\d+[a-z]*$/.test(p[0] || '')).map((p) => [p[0], p.slice(1).join(':')]));
-const locks = pairs(field.workers ?? field.legs);
-const usage = field.usage ?? field.bank;
+const locks = pairs(field.workers);
+const usage = field.usage;
 const tails = pairs(field.tails);
 const [fleetLive, fleetCap] = (field.fleet || '').split('/').map(Number);
 const fleetOk = Number.isFinite(fleetLive) && Number.isFinite(fleetCap) && fleetCap > 0;

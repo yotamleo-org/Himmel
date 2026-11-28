@@ -964,7 +964,7 @@ def op_backfill(a):
     try:
         with open(a.manifest, encoding='utf-8') as fh:
             m = json.load(fh)
-        workers = m.get('workers') or m.get('legs') or []
+        workers = m.get('workers') or []
     except (OSError, ValueError, AttributeError) as e:
         sys.stderr.write('holds: cannot read the manifest %s: %s\n' % (a.manifest, getattr(e, 'strerror', None) or e))
         return 3
@@ -1026,7 +1026,7 @@ def grant_route(p, rel, trust):
     return 'any'
 
 
-CHIEF_DOC_RE = re.compile(r'-(chief|console)\.md$', re.I)
+CHIEF_DOC_RE = re.compile(r'-chief\.md$', re.I)
 
 
 def lock_dir_for(doc, session):
@@ -1081,7 +1081,7 @@ def chief_session(doc):
     if not os.path.isfile(doc):
         return None, 'the chief doc %s does not exist' % doc
     if not CHIEF_DOC_RE.search(os.path.basename(doc)):
-        return None, '%s is not a chief doc (a chief doc is named *-chief.md or *-console.md)' % doc
+        return None, '%s is not a chief doc (a chief doc is named *-chief.md)' % doc
     res = run_bounded(['bash', os.path.join(HERE, '..', 'queue-lock.sh'), 'status', doc], QL_TIMEOUT)
     if res is None or res[0] != 11:
         return None, 'the queue lock on %s is not held (status rc %s)' % (doc, res[0] if res else 'timeout')

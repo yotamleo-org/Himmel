@@ -33,9 +33,7 @@
 # as tick.sh ends it, plus at a hyphenated label line such as `pool-disposition:`, so
 # that line stays its own line; tick.sh reads its pool-disposition lines one by one and is
 # unaffected) inside `## Live state` is rewritten, to ONE `workers:` line:
-# the entries, then whatever prose the old block carried. A doc still carrying the
-# pre-rename `legs:` block (read only while legacy names are on) has that block
-# REPLACED by the one `workers:` line, in place. Every other line is
+# the entries, then whatever prose the old block carried. Every other line is
 # copied through. --print writes nothing and prints the new line.
 # tick.sh is unchanged: livestate=DRIFT/MALFORMED and nonces= read the result as
 # they read a hand-written line.

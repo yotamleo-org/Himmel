@@ -37,6 +37,8 @@ printf '%s\n' '---' 'processed: true' '---' 'legacy clip' > "$LUNA_VAULT_PATH/Cl
 printf '%s\n' 'run scripts/handover/console-kit/go.sh' > "$HANDOVER_DIR/tester/moved-dir.md"
 printf '%s\n' 'open it with bash scripts/lanes/leg-pr-open.sh t b' > "$HANDOVER_DIR/tester/moved-path.md"
 printf '%s\n' 'CONSOLE_CONTEXT=1m' > "$ROOT/.env"
+MANIFEST="$HANDOVER_DIR/tester/old-chief.fleet.json"
+printf '%s\n' '{"schema":1,"legs":[{"doc":"/w/a.md","label":"N1"},{"doc":"/w/b.md","label":"N2"}],"watch":[]}' > "$MANIFEST"
 SETTINGS="$HOME/.claude/settings.json"
 printf '%s\n' '{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "bash scripts/hooks/guard-console-foreground.sh"}]}]}, "permissions": {"allow": ["Bash(bash scripts/cr/clear-cr-marker.sh:*)"]}}' > "$SETTINGS"
 case "${1:-}" in
@@ -94,6 +96,7 @@ assert_warning 'handover directory-rename' "$HANDOVER_DIR" 'move-renamed-dirs.sh
 assert_warning 'handover directory-rename' "$HANDOVER_DIR" 'move-renamed-dirs.sh --slice W'
 assert_warning 'renamed-names' "$ROOT/.env" 'migrate-renamed-names.py --dry-run'
 assert_warning 'renamed-names' "$SETTINGS" 'migrate-renamed-names.py --dry-run'
+assert_warning 'renamed-names' "1 fleet manifests under $HANDOVER_DIR" 'migrate-renamed-names.py --dry-run'
 assert_unchanged 'check: fixture trees and files byte-identical' "$before"
 
 migrator="$ROOT/scripts/setup/migrate-renamed-names.py"
@@ -113,6 +116,34 @@ if grep -Fq '"Bash(bash scripts/cr/clear-review-marker.sh:*)"' "$settings_copy" 
 else
     assert_fail "renamed-names: --apply left the allow list unrenamed or still pending (check rc $check_rc)"
 fi
+
+manifest_copy="$TMP/apply.fleet.json"
+cp "$MANIFEST" "$manifest_copy"
+python3 -I "$migrator" --apply "$manifest_copy" > /dev/null 2>&1
+check_rc=0
+python3 -I "$migrator" --check "$manifest_copy" > /dev/null 2>&1 || check_rc=$?
+if [ "$(jq -c '[keys_unsorted, [.workers[].label]]' "$manifest_copy")" = '[["schema","workers","watch"],["N1","N2"]]' ] && [ "$check_rc" = 0 ] \
+    && [ -f "$manifest_copy.bak-renamed-names" ] && [ ! -e "$manifest_copy.tmp-renamed-names" ]; then
+    assert_pass 'renamed-names: --apply renames a fleet manifest legs array to workers, rows and key order kept'
+else
+    assert_fail "renamed-names: --apply left the manifest unrenamed or reordered ($(cat "$manifest_copy"), check rc $check_rc)"
+fi
+printf '%s\n' '{"schema":1,"legs":[{"doc":"/w/old.md"}],"workers":[{"doc":"/w/new.md"}]}' > "$manifest_copy"
+python3 -I "$migrator" --apply "$manifest_copy" > /dev/null 2>&1
+if [ "$(jq -c '[keys_unsorted, [.workers[].doc]]' "$manifest_copy")" = '[["schema","workers"],["/w/new.md"]]' ]; then
+    assert_pass 'renamed-names: a manifest already carrying workers keeps them and loses the legs array'
+else
+    assert_fail "renamed-names: a manifest with both arrays migrated wrong ($(cat "$manifest_copy"))"
+fi
+printf '%s\n' '{"schema":1,"legs":[]}' > "$manifest_copy"
+ln -sf "$TMP/elsewhere.lock" "$manifest_copy.lock"
+link_out="$(python3 -I "$migrator" --apply "$manifest_copy" 2>&1)"
+if jq -e 'has("legs")' "$manifest_copy" > /dev/null && grep -Fq 'its lock is a link; skipped' <<< "$link_out"; then
+    assert_pass 'renamed-names: --apply skips a manifest whose lock is a link'
+else
+    assert_fail "renamed-names: --apply rewrote a manifest through a linked lock ($link_out)"
+fi
+rm -f "$manifest_copy.lock"
 
 other_settings="$TMP/settings-other-project.json"
 own_root="$(cd "$ROOT" && pwd -P)"
@@ -144,7 +175,7 @@ if [ "$fail" -eq 0 ]; then
         rc=0
         preview="$(bash -c "$command" 2>&1)" || rc=$?
         assert_eq 'printed preview command: rc 0' 0 "$rc"
-        if grep -Eq 'rename:|PLAN |^total: |^[+].*(CHIEF_CONTEXT|guard-chief-foreground)' <<< "$preview"; then
+        if grep -Eq 'rename:|PLAN |^total: |^[+].*(CHIEF_CONTEXT|guard-chief-foreground|"workers")' <<< "$preview"; then
             assert_pass 'printed preview command: finds legacy data'
         else
             assert_fail "printed preview command: no plan ($preview)"
@@ -169,6 +200,7 @@ mkdir -p "$LUNA_VAULT_PATH/Clippings/_evidence"
 printf '%s\n' 'run scripts/handover/chief-kit/go.sh' > "$HANDOVER_DIR/tester/moved-dir.md"
 printf '%s\n' 'open it with bash scripts/lanes/worker-pr-open.sh t b' > "$HANDOVER_DIR/tester/moved-path.md"
 printf '%s\n' 'CHIEF_CONTEXT=1m' > "$ROOT/.env"
+printf '%s\n' '{"schema":1,"workers":[{"doc":"/w/a.md","label":"N1"}]}' > "$MANIFEST"
 printf '%s\n' '{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "bash scripts/hooks/guard-chief-foreground.sh"}]}]}}' > "$SETTINGS"
 mv "$LUNA_VAULT_PATH/Clippings/legacy.md" "$LUNA_VAULT_PATH/Clippings/_evidence/legacy.md"
 mkdir -p "$LUNA_VAULT_PATH/Clippings/month/deep"
