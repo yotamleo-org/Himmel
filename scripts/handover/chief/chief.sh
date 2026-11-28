@@ -55,7 +55,8 @@
 # real `## Current direction` block; 10 `next` refused: a launch still writes to the
 # predecessor's fleet manifest after the CHIEF_NEXT_LAUNCH_WAIT wait, or that manifest
 # is unreadable; 11 `next` or `wrap` refused: the HANDOFF cannot be read, or a numbered
-# item of it carries no owed-row id (o<N>) and no (closed) mark; 18 `--project` refused: the project folder would not load the
+# item of it carries no owed-row id (o<N>) and no (closed) mark; 12 `next` refused: a live-silent
+# worker has no SILENT-ACTED bullet after its SILENT-ACT bullet in the outgoing doc; 18 `--project` refused: the project folder would not load the
 # himmel guard hooks (UNGUARDED_LAUNCH_OK=1 in the launching shell starts it with one WARN).
 #
 # Platform guard: POSIX bash 3.2+; --arm launches through
@@ -128,7 +129,9 @@ wrap (the predecessor's last step, run from its own session) writes the
 WRAPPED bullet and releases the lock, and refuses (exit 4, nothing written)
 while this session has a live in-process subagent. next and wrap refuse
 (exit 11) while a numbered item of the chief's -HANDOFF.md carries neither an
-owed-row id (o<N>, printed by owe.sh add) nor the mark (closed).
+owed-row id (o<N>, printed by owe.sh add) nor the mark (closed). next also refuses
+(exit 12) while the chief doc holds a SILENT-ACT <worker> live-silent bullet with no
+SILENT-ACTED <worker> unblocked|relaunched|closed bullet after it.
 
 Supervisor sessions (consoles) default to 1m. --context overrides CHIEF_CONTEXT and the default;
 --context standard or CHIEF_CONTEXT=standard opts down to 200000.
@@ -2018,6 +2021,17 @@ check_no_orphan_pr() {
     return 1
 }
 
+check_silent_workers_acted() {
+    local rows
+    rows="$(bash "$kit/chief-duty-sweep.sh" --silent-only --doc "$1" 2>/dev/null)" || { err "warning: the silent-worker check could not run on $1: handover not gated on it"; return 0; }  # swallow-ok: said on stderr, and an unreadable check never refuses
+    rows="$(printf '%s\n' "$rows" | awk '/^DUTY silent-owed /')"
+    [ -n "$rows" ] || return 0
+    err "refusing to hand over: a live silent worker has no act recorded in $1:"
+    printf '%s\n' "$rows" | sed 's/^/  /' >&2
+    err "  check its blocked step against its brief, do it, record it with the SILENT-ACTED bullet named above, and retry"
+    return 1
+}
+
 check_owed_ledger() {
     local default_shift_secs=21600 rows shift_secs named
     shift_secs="${OWED_SHIFT_SECS:-$default_shift_secs}"
@@ -3099,6 +3113,7 @@ cmd_next() {
     check_workers_listed "$predecessor_doc" "$predecessor_live_state" || exit 1
     check_no_orphan_pr "$predecessor_doc" || exit 8
     check_owed_ledger "$(dirname "$predecessor_doc")" || exit 9
+    check_silent_workers_acted "$predecessor_doc" || exit 12
     check_handoff_items_owed "${predecessor_doc%.md}-HANDOFF.md" "$(dirname "$predecessor_doc")" || exit 11
     # The outgoing direction rides into the successor doc and the HANDOFF; the
     # successor's block starts as the predecessor's (a stale one is not detected).
