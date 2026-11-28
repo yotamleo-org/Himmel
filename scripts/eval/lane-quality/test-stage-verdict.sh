@@ -112,6 +112,16 @@ cls "$J" bug-fix "a a a a a a" "a a a a a -"
 printf '{"event":"run","class":"bug-fix","task":"t6","cell":"claude-opus-5-5:high","rc":77,"status":"error","cost_usd":4,"accepted":false}\n' >"$J/stage.jsonl"
 python3 "$VERDICT" "$J" >"$TMP/j.out" 2>&1
 check "a call the grant refused before launch (exit 77) is not an outcome: the task stays unfinished" '[ "$(col "$TMP/j.out" bug-fix 2)" = 5 ] && grep -qi "unfinished" "$TMP/j.out"'
+L="$TMP/l"
+cls "$L" bug-fix "a a a" "a a a"
+jq -c '.cost_usd = null' "$L/bug-fix/t1/claude-opus-5-5_high/runs.jsonl" >"$L/x" && mv "$L/x" "$L/bug-fix/t1/claude-opus-5-5_high/runs.jsonl"
+python3 "$VERDICT" "$L" >"$TMP/l.out" 2>&1
+check "a class that is not tested still prints no mean cost when a finished run is unpriced" '[ "$(verdict_of "$TMP/l.out" bug-fix)" = "not tested" ] && [ "$(col "$TMP/l.out" bug-fix 5)" = "–" ]'
+M="$TMP/m"
+mkdir -p "$M"
+printf '{"event":"run","class":"bug-fix","task":"t1","cell":"claude-sonnet-5-5:high","rc":77,"status":"error","cost_usd":4,"accepted":false}\n{"event":"end","result":"partial","reason":"the grant refused the first call"}\n' >"$M/stage.jsonl"
+python3 "$VERDICT" "$M" >"$TMP/m.out" 2>&1; rc=$?
+check "a stage whose only calls were refused reports the recorded stage line, not just no output" '[ "$rc" -eq 2 ] && grep -q "stage: partial the grant refused the first call" "$TMP/m.out"'
 K="$TMP/k"
 cls "$K" bug-fix "a a a a a a" "a a a a a a"
 printf '{"event":"run","class":"bug-fix","task":"t1","cell":"claude-opus-5-5:medium","rc":1,"status":"error","cost_usd":4,"accepted":false}\n' >"$K/stage.jsonl"

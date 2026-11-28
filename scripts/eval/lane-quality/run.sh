@@ -591,11 +591,11 @@ grant_in_force() {
 }
 
 grant_open() {
-  local decision
+  local decision fields
   [ -r "$GRANT_FILE" ] || die "grant file '$GRANT_FILE' is missing or unreadable"
-  jq -e '(.decision | type == "number" and . > 0 and floor == .) and (.usd | type == "number" and . > 0)' "$GRANT_FILE" >/dev/null 2>&1 \
-    || die "grant file '$GRANT_FILE' must be JSON {\"decision\": <id>, \"usd\": <amount>}"
-  decision="$(jq -r .decision "$GRANT_FILE")"; GRANT_USD="$(jq -r .usd "$GRANT_FILE")"
+  fields="$(jq -r 'if (.decision | type == "number" and . > 0 and floor == .) and (.usd | type == "number" and . > 0) then "\(.decision) \(.usd)" else empty end' "$GRANT_FILE" 2>/dev/null)"
+  [ -n "$fields" ] || die "grant file '$GRANT_FILE' must be JSON {\"decision\": <id>, \"usd\": <amount>}"
+  decision="${fields%% *}"; GRANT_USD="${fields#* }"
   GRANT_BUCKET="${GRANT_BUCKET:-${LQ_GRANT_BUCKET:-}}"
   { [ -n "$GRANT_BUCKET" ] && [ -d "$GRANT_BUCKET" ]; } || die "--grant-bucket <dir>, the bucket holding the decision, is required with --grant-file"
   GRANT_DECISION="$decision"

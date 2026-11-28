@@ -142,7 +142,9 @@ def summarise(klass, runs):
         row["verdicts"] = ["not tested"] * 3
         row["accepted"] = (sum(by_task[t]["sonnet"]["outcome"] == "accepted" for t in finished),
                            sum(by_task[t]["opus"]["outcome"] == "accepted" for t in finished))
-        row["means"] = (mean([by_task[t]["sonnet"]["cost"] for t in finished]), mean([by_task[t]["opus"]["cost"] for t in finished]))
+        row["unknown_costs"] = unknown_costs(by_task, finished)
+        row["means"] = (None, None) if row["unknown_costs"] else (
+            mean([by_task[t]["sonnet"]["cost"] for t in finished]), mean([by_task[t]["opus"]["cost"] for t in finished]))
         row["policy"] = None
         return row
     acc_s = sum(by_task[t]["sonnet"]["outcome"] == "accepted" for t in finished)
@@ -200,7 +202,8 @@ def main(argv):
         print("stage_verdict: %s" % err, file=sys.stderr)
         return 2
     if not runs:
-        print("stage_verdict: no stage output under %s" % out, file=sys.stderr)
+        note = " (%s)" % stage_line(out) if os.path.isfile(os.path.join(out, "stage.jsonl")) else ""
+        print("stage_verdict: no stage output under %s%s" % (out, note), file=sys.stderr)
         return 2
     print("# Stage result")
     print()
