@@ -129,7 +129,7 @@ expect_block "stderr write output" scripts/a.tsx "+process.stderr.write('${H}-12
 expect_block "Python print output" scripts/a.py "+print('${H}-123 ready')"
 expect_block "Python stderr output" scripts/a.py "+sys.stderr.write('${H}-123 failed')"
 expect_block "output marker" scripts/a.sh "+echo '${H}-123 ready' # ${PT} fixed text only, replace when localized"
-expect_allow "output fixture" scripts/fixtures/a.sh "+echo '${H}-123 fixture'"
+expect_block "output fixture" scripts/fixtures/a.sh "+echo '${H}-123 fixture'"
 expect_allow "output test file" scripts/test-a.sh "+echo '${H}-123 test'"
 expect_allow "output test directory" scripts/tests/a.py "+print('${H}-123 test')"
 expect_allow "output JS test file" src/a.test.ts "+console.error('${H}-123 test');"
@@ -150,9 +150,9 @@ if [ "$RC" -eq 1 ] && has "scripts/a.sh:2: ticket id:" && has "echo '${H}-123 fa
 echo "== 9. // comment =="
 expect_block "js comment" scripts/a.mjs "+// ${H}-5 workaround"
 
-echo "== 10. doc heading refused, fixtures path skipped =="
+echo "== 10. doc heading refused, fixtures path refused =="
 expect_block "markdown" docs/x.md "+# ${H}-1 heading"
-expect_allow "fixture"  scripts/fixtures/a.sh "+# ${H}-1 fixture comment"
+expect_block "fixture"  scripts/fixtures/a.sh "+# ${H}-1 fixture comment"
 
 echo "== 11. clean why-comment =="
 expect_allow "why comment" scripts/a.sh '+# macOS bash 3.2 has no mapfile, so read the list in a loop'
@@ -350,18 +350,18 @@ expect_allow "key glued to a word" docs/x.md "+foo${H}-1"
 expect_block "key in parentheses" docs/x.md "+see (${H}-1)"
 expect_block "key at line end" docs/x.md "+ends with ${H}-1"
 expect_block "marker line carries a key" scripts/a.sh "+# ${PT} x, upgrade when ${H}-1234 lands"
-expect_allow "release history" docs/release/v1.md "+- shipped ${H}-1"
-expect_allow "fixture markdown" fixtures/x.md "+${H}-1 input"
+expect_block "release history" docs/release/v1.md "+- shipped ${H}-1"
+expect_block "fixture markdown" fixtures/x.md "+${H}-1 input"
 
 echo "== 27-28. a row's file and shape; other project keys =="
 KB=scripts/handover/chief-kit/known-checker-bugs.tsv
-expect_allow "data row a program reads" "$KB" "+${H}-7980${TAB}UNOWNED${TAB}${H}-7848${TAB}2026-10-28T22:31:00Z"
+expect_block "data row" "$KB" "+${H}-7980${TAB}UNOWNED${TAB}${H}-7848${TAB}2026-10-28T22:31:00Z"
 expect_block "same file, another line" "$KB" "+# note about ${H}-7980"
 FL=scripts/lib/flags.tsv
-expect_allow "flag row ticket columns" "$FL" "+demo_flag${TAB}on${TAB}feature${TAB}${H}-1${TAB}${H}-1${TAB}2026-11-28${TAB}text"
+expect_block "flag row ticket columns" "$FL" "+demo_flag${TAB}on${TAB}feature${TAB}${H}-1${TAB}${H}-1${TAB}2026-11-28${TAB}text"
 expect_block "same flags file, a comment" "$FL" "+# see ${H}-1"
 LW=scripts/ci/live-write-exempt.txt
-expect_allow "live-write exempt line names its quarantine ticket" "$LW" "+*/scripts/x/test-y.sh ${H}-1 quarantined"
+expect_block "live-write exempt line with a ticket column" "$LW" "+*/scripts/x/test-y.sh ${H}-1 quarantined"
 expect_block "same exempt file, a comment" "$LW" "+# see ${H}-1"
 expect_block "LUNA key in a doc" docs/x.md "+see ${LU}-12"
 expect_block "SALUS key in a doc" docs/x.md "+see ${SA}-3"
@@ -440,7 +440,7 @@ printf 'see %s-5\n' "$H" > "$OS/docs/a.md"; printf 'clean\n' > "$OS/docs/clean.m
 printf 'shipped %s-6\n' "$H" > "$OS/docs/release/v1.md"
 git -C "$OS" add -A; git -C "$OS" commit -q -m base
 OUT="$(bash "$ONESHOT" --root "$OS" 2>&1)"; RC=$?
-if [ "$RC" -eq 1 ] && has "HIT docs/a.md:1" && ! has "docs/release"; then pass "one-shot: a tracked key is a HIT, a history row is not"; else fail "one-shot -> rc=$RC: $OUT"; fi
+if [ "$RC" -eq 1 ] && has "HIT docs/a.md:1" && has "HIT docs/release/v1.md:1"; then pass "one-shot: a tracked key is a HIT, a release doc too"; else fail "one-shot -> rc=$RC: $OUT"; fi
 printf 'docs/clean.md\n' > "$T/paths.txt"
 OUT="$(bash "$ONESHOT" --root "$OS" --paths "$T/paths.txt" 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ]; then pass "one-shot: --paths excluding the file exits 0"; else fail "one-shot --paths -> rc=$RC: $OUT"; fi
@@ -560,16 +560,21 @@ expect_marker "marker in a JSDoc line" scripts/a.ts "+ * $PT x, y"
 expect_marker "marker in a JSON string" x.json "+  \"note\": \"$PT x, y\""
 expect_marker "marker in upper case" scripts/a.sh "+# $PTU x, y"
 expect_marker "marker in mixed case" scripts/a.sh "+# $PTM x, y"
-expect_allow "marker under a fixture path" scripts/fixtures/a.sh "+# $PT x, y"
-expect_allow "marker under testdata" scripts/cr/testdata/x.diff "+# $PT x, y"
+expect_marker "marker under a fixture path" scripts/fixtures/a.sh "+# $PT x, y"
+expect_marker "marker under testdata" scripts/cr/testdata/x.diff "+# $PT x, y"
 expect_allow "a deleted marker line" scripts/a.sh "-# $PT x, y" '+echo ok'
 expect_allow "a context marker line" scripts/a.sh "=# $PT x, y" '+echo ok'
 expect_allow "the word without a colon" scripts/a.sh "+# the pony""tail convention is retired"
 OUT="$(printf '%s\n' scripts/a.sh scripts/fixtures/a.sh CHANGELOG.md docs/x.md scripts/cr/testdata/x.diff \
     | LC_ALL=C awk -f "$AWKF" -v allow="$LIST" -v mode=exempt 2>&1)"; RC=$?
-if [ "$RC" -eq 0 ] && [ "$OUT" = "$(printf 'scripts/fixtures/a.sh\nCHANGELOG.md\nscripts/cr/testdata/x.diff')" ]; then
-    pass "exempt mode prints the paths under a whole-file row"
+if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then
+    pass "exempt mode prints nothing: no whole-file row is left"
 else fail "exempt mode -> rc=$RC: $OUT"; fi
+OUT="$(printf '%s\n' scripts/a.sh scripts/fixtures/a.sh CHANGELOG.md docs/x.md scripts/cr/testdata/x.diff \
+    | LC_ALL=C awk -f "$AWKF" -v allow="$LIST" -v mode=comment-exempt 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$OUT" = "$(printf 'scripts/fixtures/a.sh\nscripts/cr/testdata/x.diff')" ]; then
+    pass "comment-exempt mode prints the fixture and testdata paths"
+else fail "comment-exempt mode -> rc=$RC: $OUT"; fi
 
 echo "== 43. the test row: one test-path definition, shared with check-added-unwired.sh =="
 expect_allow "testlib- helper data" scripts/x/testlib-foo.sh "+mk ${H}-1"

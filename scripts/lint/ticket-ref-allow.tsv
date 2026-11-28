@@ -4,10 +4,11 @@
 # test helper or a test fixture. scripts/testing/check-added-unwired.sh reads the same row, so a file is a
 # test helper to both gates or to neither. Every other row exempts the lines it matches from the key
 # refusal and, when the line-regex is empty, from every refusal of the gate.
-# `vendor` rows (column 2 only) name a verbatim upstream tree: the new-comment gate does not judge its
-# comments, and every other refusal still reads its lines.
-# Kinds: K1 history record, K2 fixture, K3 mirror copy, K4 provenance or generated, K6 data value a program
-# reads, K7 this list. A test file key that is not a comment or a citation is test data and needs no row.
+# `vendor` rows (column 2 only) name a tree whose comments are not ours (a verbatim upstream tree, a
+# fixture or generated input): the new-comment gate does not judge its comments, and every other refusal,
+# the ticket key included, still reads its lines.
+# Kind: K6 data value a program reads. A test file key that is not a comment or a citation is test data
+# and needs no row.
 # CI judges a pull request with the BASE copy of this list, so a new row lands in its own change first.
 key	-	(^|[^A-Za-z0-9])(HIMMEL|LUNA|SALUS)-[0-9]+([^0-9]|$)	the ticket key pattern, with word boundaries written out
 test	(^|/)(tests?|__tests__|[^/]*-cases)/|(^|/)(test[-_]|testlib-)[^/]*$|\.(test|spec)\.[^/]*$		a test file: a tests/, __tests__/ or *-cases/ path, a test-, test_ or testlib- name, a .test. or .spec. name
@@ -15,52 +16,11 @@ vendor	^marketplace/plugins/claude-hud/		the vendored claude-hud fork, upstream 
 vendor	^marketplace/plugins/lean-skills/		skill directories copied verbatim from obra/superpowers and mattpocock/skills
 vendor	^marketplace/plugins/pstack/skills/		the vendored pstack skills, byte-identical to cursor/plugins except the deviations VENDORED.md records
 vendor	^marketplace/plugins/i-have-adhd/hooks/		the two hooks copied verbatim from ayghri/i-have-adhd
-K2	^scripts/guardrails/git-env-scrub-cases/		input a test reads verbatim: its comments are what the case checks
-K1	^CHANGELOG\.md$		generated from commit titles
-K1	^templates/luna-second-brain/CHANGELOG\.md$		generated from commit titles
-K1	^docs/release/		a dated release record whose subject is the ticket
-K1	^docs/migration/		a dated migration record whose subject is the ticket
-K1	^archive/		archived history
-K2	(^|/)[^/]*fixtures?/		input a test reads verbatim
-K2	(^|/)testdata/		input a test reads verbatim
-K2	^scripts/lanes/bench/runs/		recorded bench runs a test reads
-K3	(^|/)mirror/		a copy of a ticket, keyed by the ticket
-K4	^THIRD-PARTY-NOTICES\.md$		a provenance record
-K4	(^|/)VENDORED\.md$		a provenance record
-K4	\.md$	[Vv]endored.*pinned	the provenance line of a vendored file
-K4	\.md$	^<!-- Vendored from .* at [0-9a-f]+ 	the provenance comment of a vendored file
-K4	^graphify-out/		generated output
-K4	(^|/)node_modules/		generated output
-K4	\.obsidian/plugins/		generated output
-K6	^scripts/handover/chief-kit/known-checker-bugs\.tsv$	^[A-Z]+-[0-9]+[[:space:]]	known-bugs-sync.sh and drift-summary.mjs read the key columns of each row
-K6	^scripts/cr/known-findings\.json$	"learning_match":	cr-round-metrics.sh and known-findings.sh match this field as a regex against review learnings
-K6	^scripts/cr/class-recurrence\.sh$	^(BUILTIN_MEMBERS=")?[a-z0-9-]+ [A-Z]+-[0-9]+"?$	the class to epic-member table the script reads
-K6	^scripts/ci/suite-tiers\.tsv$	flow-miss:	test-suite-tiers.sh requires the reason flow-miss: plus a key
-K6	^scripts/testing/documented-commands\.tsv$	xfail:	test-documented-commands.sh reads the xfail: verdict and prints its ticket
-K6	^scripts/eval/bug-origin/line-table\.tsv$	residual:	the residual: class the bug-origin parsers accept; the table is their test input
-K6	^scripts/one-shot/leg-term-allow\.tsv$	legs=\|legset=\|lacks	a K5 row whose regex mirrors a test line that carries a key
-K6	^docs/guide/dev-graph/graph\.json$	"ticket":	dev-graph.js links each node to its ticket
-K6	^docs/ui\.md$	^\| `[^|]*` \| [a-z ]+ \| 	test-ui-doc-actions.sh requires an owner on each entry-page row
-K6	^scripts/config-ui/agui-web/src/fixture\.json$	"agent":|/ticket"	agui-reducer.test.ts asserts the agent name and the finding ticket this stream carries
-K6	^scripts/eval/lane-quality/tasks/real-[^/]+/task\.json$	"ticket":	lane-quality/run.sh reads the mined task record
-K6	^scripts/eval/routing/cases/open\.jsonl$	"request":	routing/run.sh hashes the case set, so a rewritten request changes the baseline
-K6	^scripts/eval/routing/results/baseline-[a-z]+\.json$	"request":	recorded results keyed to the case set hash
-K6	^scripts/eval/steering-cull/probes\.json$	"prompt":|"must":	the probe prompt and the regex its answer must match
-K6	^scripts/eval/retrieval-eval/questions\.jsonl$	^\{"id":"q[0-9]+"	the question set test-retrieval-eval.sh checks
-K6	^docs/internals/handover-token-grammar\.md$	[A-Z]+-4999	the example that illustrates the ticket-key label shape the token grammar accepts
-K6	^docs/handover/chief-sections/live-state\.md$	specs/plan/[A-Z]+-3882	tick.sh and wrap-merged.sh read this default plan directory
-K6	^scripts/lib/flags\.tsv$	^[a-z_]+[[:space:]](on|off)[[:space:]]	check-flags.sh reads the ticket and blocker columns of each flag row
-K6	^scripts/ci/live-write-exempt\.txt$	^[^#[:space:]][^[:space:]]*[[:space:]]+HIMMEL-[0-9]+[[:space:]]	run-shell-tests.sh and live-witness.sh refuse an exempt line without its ticket key
-K6	^scripts/handover/chief-kit/test-ready-check-b\.sh$	jira links failed for [A-Z]+-100\)	ready-check prints the ticket its failed links lookup names, and the row asserts it
-K6	^\.github/dependabot\.yml$	prefix: "chore\(deps\): \[[A-Z]+-7588\]"	merge-on-green's Jira end state reads the key in each Dependabot PR title this prefix writes
-K6	^scripts/(adopt|uninstall)\.sh$	# [A-Z]+-2771: native invariant gate; 	uninstall.sh finds an adopted native gate hook by this exact marker text, which installed hooks already carry
-K6	^scripts/test-adopt(-features)?\.sh$	'[A-Z]+-2771: native invariant gate'	the row asserts the marker text adopt.sh writes and uninstall.sh matches
-K2	^scripts/eval/lane-quality/(pilot-4869/(cohort\.tsv|tasks/bench-t4/accept\.sh)|tasks/[^/]+/reference/lq-work/[^/]+)$	[A-Z]+-(4869|4090)	a frozen fixture: pilot.sh verify checks these bytes against FROZEN.sha256
-K6	^scripts/eval/lane-quality/pilot-4869/pilot\.sh$	[A-Z]+-4869-pilot-	headed-arm-worker.sh takes the write-hold key from the brief name this builds
-K2	^scripts/eval/lane-quality/tasks/guard-cmd/(accept\.sh|prompt\.md)$	[A-Z]+-9999	the task asks for a commit subject carrying this ticket ID and its acceptance test checks for it
-K6	^scripts/handover/chief-kit/tracker\.py$	^SKIP_RE = 	tracker.py skips the default plan directory, which is named by its ticket
+vendor	^scripts/guardrails/git-env-scrub-cases/		input a test reads verbatim: its comments are what the case checks
+vendor	^archive/		archived history
+vendor	(^|/)[^/]*fixtures?/		input a test reads verbatim
+vendor	(^|/)testdata/		input a test reads verbatim
+vendor	^graphify-out/		generated output
+vendor	(^|/)node_modules/		generated output
+vendor	\.obsidian/plugins/		generated output
 K6	^scripts/handover/chief-kit/(tick|wrap-merged)\.sh$	specs/plan/[A-Z]+-3882"	tick.sh and wrap-merged.sh read this default plan directory
-K6	^scripts/handover/chief-kit/versionless-done\.sh$	VERSIONLESS_DONE_EXCEPTIONS-[A-Z]+-	the default exception keys versionless-done.sh drops and its suite asserts
-K6	^scripts/handover/chief-kit/focus-refresh\.sh$	--checker [A-Z]+-7980 	known-bugs-sync.sh matches this checker key against the known-checker-bugs.tsv rows
-K6	^scripts/graphify/graph-publish\.sh$	GRAPH_PUBLISH_TICKET:-[A-Z]+-	the default ticket the publish commit subject carries, which the commit-msg gate requires
-K7	^scripts/lint/ticket-ref-allow\.tsv$		this list names the key pattern itself

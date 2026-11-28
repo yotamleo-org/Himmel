@@ -150,7 +150,6 @@
         "changes": [
           {
             "text": "Required for a core ticket before it is built.",
-            "ticket": "HIMMEL-8353",
             "state": "in progress"
           }
         ],
@@ -251,7 +250,6 @@
         "changes": [
           {
             "text": "For a core ticket, the plan is signed with the spec before any build brief.",
-            "ticket": "HIMMEL-8353",
             "state": "in progress"
           }
         ],
@@ -407,7 +405,6 @@
         "changes": [
           {
             "text": "Housekeeping arrives as one digest every 15 minutes, and the wait stays armed.",
-            "ticket": "HIMMEL-8197",
             "state": "in progress"
           }
         ],
@@ -474,12 +471,10 @@
         "changes": [
           {
             "text": "Tickets that share files go to one worker as a stacked series instead of being held back.",
-            "ticket": "HIMMEL-8349",
             "state": "in progress"
           },
           {
             "text": "A blocker outside this version is pulled into it.",
-            "ticket": "HIMMEL-8350",
             "state": "done"
           }
         ],
@@ -516,7 +511,6 @@
         "changes": [
           {
             "text": "A core ticket gets a build brief only after its spec is signed. Design work and urgent fixes pass.",
-            "ticket": "HIMMEL-8353",
             "state": "in progress"
           }
         ],
@@ -806,12 +800,10 @@
         "changes": [
           {
             "text": "The critics may be given context beyond the diff, and must cite it.",
-            "ticket": "HIMMEL-8428",
             "state": "done"
           },
           {
             "text": "Nothing hands them the callers of the changed code or the ticket's intent yet.",
-            "ticket": "HIMMEL-8430",
             "state": "not started"
           }
         ],
@@ -848,7 +840,6 @@
         "changes": [
           {
             "text": "Rounds 2 and 3 review only what changed since the round before. A finding that was already there may be put off if Important; a Critical one always blocks.",
-            "ticket": "HIMMEL-8429",
             "state": "in progress"
           }
         ],
@@ -1037,7 +1028,6 @@
         "changes": [
           {
             "text": "The heavy CI jobs start only once CodeRabbit is clean on the commit, and fall back to running when CodeRabbit is absent. Built, not yet turned on.",
-            "ticket": "HIMMEL-6575",
             "state": "not started"
           }
         ],
@@ -1135,7 +1125,6 @@
         "changes": [
           {
             "text": "When the check passes and a signed judge GO, or a plain GO case, is on the same commit, a script runs it with no chief turn.",
-            "ticket": "HIMMEL-8349",
             "state": "in progress"
           }
         ],
@@ -1232,7 +1221,6 @@
         "changes": [
           {
             "text": "The judge's GO becomes the approval by script, with no chief turn.",
-            "ticket": "HIMMEL-8349",
             "state": "in progress"
           }
         ],
@@ -1270,12 +1258,10 @@
         "changes": [
           {
             "text": "A script writes the GO when every check passes; the chief only sees MERGED.",
-            "ticket": "HIMMEL-8349",
             "state": "in progress"
           },
           {
             "text": "The chief sees the scripted GO in its own record and digest.",
-            "ticket": "HIMMEL-8478",
             "state": "done"
           }
         ],
@@ -1312,7 +1298,6 @@
         "changes": [
           {
             "text": "Stacked pull requests merge in order; the next one then moves onto main.",
-            "ticket": "HIMMEL-8349",
             "state": "in progress"
           }
         ],
@@ -1540,22 +1525,18 @@
         "changes": [
           {
             "text": "The chief hands over after 80 to 120 turns instead of at 45 % context.",
-            "ticket": "HIMMEL-8202",
             "state": "in progress"
           },
           {
             "text": "Each worker accepts the new chief in one turn.",
-            "ticket": "HIMMEL-7720",
             "state": "in progress"
           },
           {
             "text": "An open PR with no live worker blocks the handover.",
-            "ticket": "HIMMEL-8501",
             "state": "done"
           },
           {
             "text": "The new chief also receives the newest ten files of Start, Plan and design work changed in the last two days (saved grill notes, specs and plans), as short pointers only, each with a one-line status, and a count of the rest.",
-            "ticket": "HIMMEL-8549",
             "state": "in progress"
           }
         ],
@@ -1593,7 +1574,7 @@
       "sources": [
         {
           "file": "scripts/handover/chief-kit/headed-arm-worker.sh",
-          "anchor": "Any other verdict (PROCEED, BANK-STALE, BANK-UNKNOWN) falls through."
+          "anchor": "if [ \"$preflight_token\" = SKIPPED-BANK ]; then"
         }
       ],
       "path": {

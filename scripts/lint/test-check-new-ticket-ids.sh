@@ -60,6 +60,12 @@ mkrepo
 printf 'entry %s\n' "$KEY" > "$R/CHANGELOG.md"; stage; want "changelog refused" 1
 mkrepo
 printf '{"ticket": "%s"}\n' "$KEY" > "$R/docs/x.json"; stage; want "json refused" 1
+mkrepo
+mkdir -p "$R/scripts/x/fixtures"; printf '# note %s\n' "$KEY" > "$R/scripts/x/fixtures/a.sh"; stage; want "code fixture comment refused" 1
+mkrepo
+mkdir -p "$R/scripts/x/testdata"; printf 'echo %s\n' "$KEY" > "$R/scripts/x/testdata/a.sh"; stage; want "testdata script refused" 1
+mkrepo
+mkdir -p "$R/scripts/x/mirror"; printf 'copy of %s\n' "$KEY" > "$R/scripts/x/mirror/a.md"; stage; want "mirror copy refused" 1
 
 echo "== 3. all three prefixes are keys =="
 mkrepo
