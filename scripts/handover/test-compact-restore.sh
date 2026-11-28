@@ -101,7 +101,7 @@ def cs(sender, body, origin="peer", hop=False, name=None, vlocal=True):
         d.pop("origin", None)
     else:
         d["origin"].update({"kind": origin, "name": name or sender})
-        if origin != "peer" or vlocal is None:
+        if (origin != "peer" and vlocal != "keep") or vlocal is None:
             d["origin"].pop("verifiedLocal", None)
         elif vlocal is False:
             d["origin"]["verifiedLocal"] = False
@@ -131,7 +131,7 @@ ROWS = {
     "relay-bus-data-chief": lambda: hook(bus["data_chief"]),
     "relay-fresh-unverified": lambda: cs(O, txt("relay-fresh.txt"), vlocal=False),
     "relay-fresh-noverified": lambda: cs(O, txt("relay-fresh.txt"), vlocal=None),
-    "relay-fresh-otherkind": lambda: cs(O, txt("relay-fresh.txt"), origin="agent"),
+    "relay-fresh-otherkind": lambda: cs(O, txt("relay-fresh.txt"), origin="agent", vlocal="keep"),
     "bus-ruling": lambda: hook(bus["ruling"]),
     "relay-sm": lambda: cs(O, txt("relay-sm.txt")),
     "relay-sm-queued": lambda: qcs(O, txt("relay-sm.txt")),
