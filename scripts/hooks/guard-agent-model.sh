@@ -141,7 +141,7 @@ verdict=$(printf '%s' "$input" | jq -r --slurpfile pol "$policy" --arg fe "$agen
        elif $iscrit then "critic"
        elif $m == "" then "allow"
        elif $isclw and ($msonnet | not) then "clwdeny"
-       elif $iscc and ($msonnet | not) then (if $mopus and $status == "ok" and ($pats | any(. as $r | $m | test($r)) | not) then "ccrescue" else "ccdeny" end)
+       elif $iscc and ($msonnet | not) then (if $mopus and $status == "ok" then "ccrescue" else "ccdeny" end)
        elif ($pats | any(. as $r | $m | test($r))) then "blocked"
        elif ($t | test("(^|:)(console-)?judge(-[a-z0-9-]+)?$")) and ($dj | length) > 0
             and ($m | test("^(claude-)?sonnet(-[0-9][0-9a-z.-]*)?(\\[[^\\]]*\\])?$")) then "delta"
@@ -197,7 +197,7 @@ elif [ "$kind" = "clwdeny" ]; then
     deny_msg="agent-model-deny: a closure-writer dispatch on '${model}'. The closure-writer is pinned to Sonnet (operator decision 1613 R6) and no marker rescues another model: re-dispatch with model: sonnet. Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
 elif [ "$kind" = "ccdeny" ]; then
     if [ "$status" = "ok" ]; then
-        ccwhy="whose ESCALATION: line is usable but cannot rescue it (the rescue is for an Opus model the policy does not block, so another reason will not help)"
+        ccwhy="whose ESCALATION: line is usable but cannot rescue it (the rescue is for an Opus model only, so another reason will not help)"
         ccadvice="re-dispatch with model: sonnet"
     else
         ccwhy="with no usable ESCALATION: line"

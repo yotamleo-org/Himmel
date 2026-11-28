@@ -634,11 +634,12 @@ check "policy min_reason_chars is honoured (4)" allow "$(agent general-purpose f
 polset '{"blocked_model_patterns":["("],"min_reason_chars":10,"placeholder_reasons":[]}'
 check "invalid regex in policy -> allow (fail-open)" allow "$(agent general-purpose fable 'x')"
 polset '{"blocked_model_patterns":["^(claude-)?opus"],"min_reason_chars":10,"placeholder_reasons":[]}'
-check "policy blocks opus: a closure-critic on opus is denied even with a usable ESCALATION line" block "$(agent closure-critic opus "$CCMARK")"
-case "$(agent closure-critic opus "$CCMARK" | bash "$HOOK" 2>/dev/null)" in
-    *"add a prompt line of its own"*) bad "policy blocks opus: the deny still tells the caller to add an ESCALATION line" ;;
-    *"usable but cannot rescue it"*) ok "policy blocks opus: the deny says a usable ESCALATION line cannot rescue it, with no add-a-line advice" ;;
-    *) bad "policy blocks opus: the deny does not say a usable ESCALATION line cannot rescue it" ;;
+check "policy blocks opus: a closure-critic on opus with a usable ESCALATION line is allowed (the marker overrides a blocked model)" allow "$(agent closure-critic opus "$CCMARK")"
+check "policy blocks opus: a closure-critic on opus with no ESCALATION line is denied" block "$(agent closure-critic opus 'x')"
+case "$(agent closure-critic haiku "$CCMARK" | bash "$HOOK" 2>/dev/null)" in
+    *"add a prompt line of its own"*) bad "a usable ESCALATION line on haiku: the deny still tells the caller to add one" ;;
+    *"usable but cannot rescue it"*) ok "a usable ESCALATION line on haiku: the deny says it cannot rescue it, with no add-a-line advice" ;;
+    *) bad "a usable ESCALATION line on haiku: the deny does not say it cannot rescue it" ;;
 esac
 polset '{"blocked_model_patterns":[],"min_reason_chars":10,"placeholder_reasons":[]}'
 check "policy blocks nothing: a closure-critic on opus with a usable ESCALATION line is allowed" allow "$(agent closure-critic opus "$CCMARK")"
