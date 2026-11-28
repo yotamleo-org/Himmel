@@ -911,7 +911,6 @@ scripts/lib/test-detect-hook-dup.sh	1
 scripts/lib/test-doc-freshness.sh	1
 scripts/lib/test-doc-guard-map.sh	0
 scripts/lib/test-ensure-workspace-trust.sh	4
-scripts/lib/test-env-alias.sh	7
 scripts/lib/test-env-append.sh	0
 scripts/lib/test-fix-qmd-stub.sh	2
 scripts/lib/test-fixture-trap-clean.sh	71
@@ -936,7 +935,6 @@ scripts/lib/test-host-caps.sh	0
 scripts/lib/test-impacted-suites-runner.sh	1
 scripts/lib/test-initiative-workers.sh	0
 scripts/lib/test-worker-identity.sh	2
-scripts/lib/test-legacy-names.sh	1
 scripts/lib/test-llm-backend.sh	0
 scripts/lib/test-load-config.sh	3
 scripts/lib/test-load-dotenv.sh	6
@@ -1300,7 +1298,6 @@ scripts/handover/test-merge-on-green-jira-end-state.sh	14
 scripts/himmelctl/test/test-wizard-secrets-step.sh	2
 scripts/hooks/test-guard-worker-cache-ttl.sh	2
 scripts/lib/test-bash-ast.sh	10
-scripts/lib/test-deprecated-forwarder.sh	0
 scripts/lib/test-env-value.sh	1
 scripts/lib/test-status-marker.sh	6
 scripts/luna/test-luna-index-hygiene.sh	3

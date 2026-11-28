@@ -243,13 +243,13 @@ printf '# chief\n\n## Live state\nlegs: `N2:Y-N2-aa:lockA:11`\nworkers: `N1:Y-N1
 out="$(run)"
 has "a doc with both lines reads the workers: one (it wins)" "$out" "COMPLETE 2/2"
 lacks "and never the legs: one" "$out" "N2"
-twin legs legs; out="$(HIMMEL_LEGACY_NAMES=0 run)"; rc=$?
-eq "with HIMMEL_LEGACY_NAMES=0 an old legs: doc is not read as complete (rc 1)" "$rc" 1
+twin legs legs; out="$(run)"; rc=$?
+eq "an old legs: doc is not read as complete (rc 1)" "$rc" 1
 lacks "and prints no LIVE line for it" "$out" "append-results.sh"
-twin workers workers; out="$(HIMMEL_LEGACY_NAMES=0 run)"; rc=$?
-eq "with HIMMEL_LEGACY_NAMES=0 a workers: doc still reads complete (rc 0)" "$rc" 0
-twin workers legs; out="$(HIMMEL_LEGACY_NAMES=0 run)"; rc=$?
-eq "with HIMMEL_LEGACY_NAMES=0 an old legs manifest cannot be cross-checked (rc 1)" "$rc" 1
+twin workers workers; out="$(run)"; rc=$?
+eq "a workers: doc still reads complete (rc 0)" "$rc" 0
+twin workers legs; out="$(run)"; rc=$?
+eq "an old legs manifest cannot be cross-checked (rc 1)" "$rc" 1
 has "and says the manifest is unreadable" "$out" "unreadable"
 : "$before"
 

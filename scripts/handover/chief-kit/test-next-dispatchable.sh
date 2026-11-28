@@ -222,11 +222,11 @@ printf '{"schema":1,"legs":[{"doc":"%s/gone.md","label":"N2"}],"workers":[{"doc"
 ob="$(run --workers-from "$WORK/fleet-both.json")"
 has "a manifest with both arrays reads the workers one (the colliding ticket excluded): listed, its shared file an overlap" "$ob" "# overlap HIMMEL-4 "
 lacks "a manifest with both arrays is not reported unknown" "$ob" "live workers unknown"
-off="$(HIMMEL_LEGACY_NAMES=0 run --workers-from "$WORK/fleet.json")"
-has "with HIMMEL_LEGACY_NAMES=0 a legs-only manifest is reported unknown" "$off" "live workers unknown"
-offw="$(HIMMEL_LEGACY_NAMES=0 run --workers-from "$WORK/fleet-w.json")"
-has "with HIMMEL_LEGACY_NAMES=0 a workers manifest still excludes the colliding ticket: listed, its shared file an overlap" "$offw" "# overlap HIMMEL-4 "
-lacks "with HIMMEL_LEGACY_NAMES=0 a workers manifest is not reported unknown" "$offw" "live workers unknown"
+off="$(run --workers-from "$WORK/fleet.json")"
+has "a legs-only manifest is reported unknown" "$off" "live workers unknown"
+offw="$(run --workers-from "$WORK/fleet-w.json")"
+has "a workers manifest still excludes the colliding ticket: listed, its shared file an overlap" "$offw" "# overlap HIMMEL-4 "
+lacks "a workers manifest is not reported unknown" "$offw" "live workers unknown"
 
 # root files and plugins/ take part in the collision check
 M4="$WORK/m4/HIMMEL"; mkdir -p "$M4"
@@ -460,7 +460,7 @@ lacks "no skipped line when nothing matched" "$pw0" "# skipped"
 
 # Fail closed: with the pattern file gone the script exits 2 rather than dispatching unfiltered.
 NF="$WORK/nopat"; mkdir -p "$NF/scripts/handover/chief-kit" "$NF/scripts/lib"
-for nf_lib in env_alias.py fleet_runtime.py gh-quota.sh gh-graphql-budget.sh prim.sh timeout-bin.sh canon-path.sh pr_remainder.py; do
+for nf_lib in fleet_runtime.py gh-quota.sh gh-graphql-budget.sh prim.sh timeout-bin.sh canon-path.sh pr_remainder.py; do
     cp "$(dirname "$SUT")/../../lib/$nf_lib" "$NF/scripts/lib/$nf_lib"
 done
 cp "$SUT" "$NF/scripts/handover/chief-kit/next-dispatchable.sh"

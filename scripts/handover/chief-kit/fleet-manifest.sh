@@ -83,8 +83,8 @@
 #   {"schema": 1,
 #    "workers": [{"doc": "<absolute worker doc>", "label": "N<k>", "added": "<ISO-8601>"}]}
 # Every write emits `workers` and drops the pre-rename `legs` array, so an old manifest is
-# rewritten on its next add/remove with the same entries in the same order. The readers still
-# take `legs` while legacy names are on (scripts/lib/legacy-names.sh).
+# rewritten on its next add/remove with the same entries in the same order. The readers take
+# `workers` only.
 # add requires --lane (native|claudex|openrouter|deepseek; a missing one is a usage error,
 # rc 2, before any lock or write) and stores it, and with --lockless stores `lockless: true`
 # (an eval/pilot row that holds no queue lock: tick reports NOLOCK and judges it by

@@ -510,7 +510,7 @@ test("reply CLI appends one line to the chat's outbox under a scratch BRIDGE_ROO
   expect(meta.chat_id).toBe(1);
 });
 
-test("reply CLI: the old --console is refused even with HIMMEL_LEGACY_NAMES=1; only --chief names the chief", async () => {
+test("reply CLI: the old --console is refused; only --chief names the chief", async () => {
   const reply = async (flag: string, env: Record<string, string> = {}) => {
     const r = root();
     const p = Bun.spawn(["bun", join(import.meta.dir, "chief-route.ts"), "reply", flag, NAME, "1", "answer"], {
@@ -521,8 +521,8 @@ test("reply CLI: the old --console is refused even with HIMMEL_LEGACY_NAMES=1; o
     const outbox = join(r, "sessions", "__chat__", "outbox.jsonl");
     return { code, err, line: existsSync(outbox) ? readFileSync(outbox, "utf8").trim() : null };
   };
-  const fresh = await reply("--chief", { HIMMEL_LEGACY_NAMES: "1" });
-  const old = await reply("--console", { HIMMEL_LEGACY_NAMES: "1" });
+  const fresh = await reply("--chief", {});
+  const old = await reply("--console", {});
   expect(fresh.code).toBe(0);
   expect(JSON.parse(fresh.line!)).toEqual({ text: "answer", console: NAME, format: true });
   expect(old.code).toBe(1);

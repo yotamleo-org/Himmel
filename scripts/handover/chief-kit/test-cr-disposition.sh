@@ -201,7 +201,7 @@ cp "$HERE/../../lib/review-default-base.sh" "$TA/scripts/lib/"
 git -C "$TA" add -A; git -C "$TA" -c user.name=t -c user.email=t@t commit -q -m init
 git -C "$TA" remote add origin "$TO"; git -C "$TA" push -q origin HEAD:refs/heads/main 2>/dev/null
 git -C "$TO" symbolic-ref HEAD refs/heads/main
-export READY_CHECK_ANCHOR="$TA" READY_STUB_TRUST_FILE=scripts/lib/env-alias.sh
+export READY_CHECK_ANCHOR="$TA" READY_STUB_TRUST_FILE=scripts/lib/status-marker.sh
 verdict "$HDIR" JT1 "**GO** for head \`$SHA\`." 90 "census-reset-1@$FHEAD follow-up:HIMMEL-6352"
 gos --trust-reviewed JT1 90 "$SHA"
 check    "7: chief follow-up on a trust-path Important -> exit 9" "$rc" "9"
@@ -387,7 +387,7 @@ t14_reset() {
   [ ! -d "$VD" ] || chmod 755 "$VD"
   cp "$tmp/ledger.bak14" "$LEDGER"
   rm -rf "$VD"/JV* "$HDIR/.locks"
-  export READY_STUB_BRANCH=t14 READY_CHECK_ANCHOR="$TA" READY_STUB_TRUST_FILE=scripts/lib/env-alias.sh \
+  export READY_STUB_BRANCH=t14 READY_CHECK_ANCHOR="$TA" READY_STUB_TRUST_FILE=scripts/lib/status-marker.sh \
     JIRA_CMD="$tmp/bin/jira" HANDOVER_DIR="$HDIR"
   verdict "$HDIR" JV1 "**GO** for head \`$SHA\`." 93
 }

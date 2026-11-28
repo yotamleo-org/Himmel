@@ -20,9 +20,8 @@
 #     scripts/lib/load-dotenv.sh for pr-check-context / pr-check-env, and for
 #     go: scripts/lib/go-gate.sh, handover-path.sh and timeout-bin.sh, its delivery
 #     library go-deliver.sh with what that sources (close-facts.sh, git-clean.sh,
-#     worker-identity.sh, legacy-names.sh, scripts/lanes/lib/claude-sessions.sh) and
-#     the himmel-bus CLI it runs (bin/bus, all of its lib/, scripts/telegram/bus.ts,
-#     scripts/lib/env-alias.mjs).
+#     worker-identity.sh, scripts/lanes/lib/claude-sessions.sh) and
+#     the himmel-bus CLI it runs (bin/bus, all of its lib/, scripts/telegram/bus.ts).
 #   - stdout is not a pipe: `| tail` would hide the rc and part of the output.
 #     A lone --help / -h is exempt (a read-only usage print).
 # Then it execs the anchor's copy with argv from the caller's cwd, so the
@@ -86,9 +85,9 @@ if ! (
             deps=$(git -C "$repo" ls-tree -r --name-only --full-tree refs/heads/main -- marketplace/plugins/himmel-bus/lib) || exit 1
             deps="$deps scripts/lib/go-gate.sh scripts/lib/handover-path.sh scripts/lib/timeout-bin.sh"
             deps="$deps scripts/handover/chief-kit/go-deliver.sh scripts/handover/chief-kit/close-facts.sh"
-            deps="$deps scripts/lib/git-clean.sh scripts/lib/worker-identity.sh scripts/lib/legacy-names.sh"
+            deps="$deps scripts/lib/git-clean.sh scripts/lib/worker-identity.sh"
             deps="$deps scripts/lanes/lib/claude-sessions.sh marketplace/plugins/himmel-bus/bin/bus"
-            deps="$deps scripts/telegram/bus.ts scripts/lib/env-alias.mjs"
+            deps="$deps scripts/telegram/bus.ts"
             ;;
     esac
     # shellcheck disable=SC2086 # deps is a space-free path list

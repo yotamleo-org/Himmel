@@ -879,13 +879,11 @@ scripts/lib/test-cr-ledger-evidence.sh	pr	static-gate
 scripts/lib/test-cr-merge-gate.sh	pr	trust-path
 scripts/lib/test-crontab-locked-rmw.sh	pr	trust-path
 scripts/lib/test-dedupe-path.sh	pr	trust-path
-scripts/lib/test-deprecated-forwarder.sh	pr	trust-path
 scripts/lib/test-detach.sh	pr	trust-path
 scripts/lib/test-detect-hook-dup.sh	pr	trust-path
 scripts/lib/test-doc-freshness.sh	pr	trust-path
 scripts/lib/test-doc-guard-map.sh	pr	trust-path
 scripts/lib/test-ensure-workspace-trust.sh	pr	guard
-scripts/lib/test-env-alias.sh	pr	trust-path
 scripts/lib/test-env-append.sh	pr	trust-path
 scripts/lib/test-env-value.sh	pr	trust-path
 scripts/lib/test-fix-qmd-stub.sh	pr	trust-path
@@ -912,7 +910,6 @@ scripts/lib/test-impacted-suites-runner.sh	pr	trust-path
 scripts/lib/test-initiative-workers.sh	pr	trust-path
 scripts/lib/test-launch-guard-check.sh	pr	trust-path
 scripts/lib/test-worker-identity.sh	pr	trust-path
-scripts/lib/test-legacy-names.sh	pr	trust-path
 scripts/lib/test-llm-backend.sh	pr	trust-path
 scripts/lib/test-load-config.sh	pr	trust-path
 scripts/lib/test-load-dotenv.sh	pr	trust-path

@@ -353,10 +353,10 @@ notcontains "trust: fixtures diff never prints no" "$out" "TRUST-PATH: no"
 contains "trust: a yes line is not a failure of the check" "$out" "[PASS] 12."
 
 reset_stubs
-STUB_FILES="scripts/lib/env-alias.sh"
+STUB_FILES="scripts/lib/status-marker.sh"
 STUB_BODY='## Ticket coverage\n- ask: done\n\nTRUST PATH: none touched\n'
 rc=0; out="$(run)" || rc=$?
-contains "trust: scripts/lib/env-alias.sh diff (PR 2885 shape) prints yes whatever the body claims" "$out" "TRUST-PATH: yes"
+contains "trust: scripts/lib/status-marker.sh diff (PR 2885 shape) prints yes whatever the body claims" "$out" "TRUST-PATH: yes"
 
 reset_stubs
 STUB_FILES="scripts/handover/chief-kit/cr-disposition.sh"

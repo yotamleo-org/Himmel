@@ -643,14 +643,14 @@ git -C "$TP21_ANCHOR" remote add origin "$TP21_ORIGIN"
 git -C "$TP21_ANCHOR" push -q origin HEAD:refs/heads/main 2>/dev/null
 git -C "$TP21_ORIGIN" symbolic-ref HEAD refs/heads/main
 export READY_CHECK_ANCHOR="$TP21_ANCHOR"
-for shape in scripts/lib/fixtures/anything.txt scripts/lib/env-alias.sh; do
+for shape in scripts/lib/fixtures/anything.txt scripts/lib/status-marker.sh; do
   rc=0; out="$(READY_STUB_TRUST_FILE="$shape" HANDOVER_DIR="$ROOT21" bash "$SCRIPT" 85 "$SHA" 2>&1)" || rc=$?
   check    "6033: plain GO on $shape -> exit 8" "$rc" "8"
   contains "6033: $shape refusal names the judge route" "$out" "go.sh --trust-reviewed <judge qid>"
   check    "6033: $shape refusal -> nothing written" "$(find "$ROOT21" -type f | wc -l | tr -d ' ')" "0"
 done
 VPR=85 verdict "$ROOT21" T1 "**GO** for head \`$SHA\`."
-rc=0; READY_STUB_TRUST_FILE=scripts/lib/env-alias.sh HANDOVER_DIR="$ROOT21" bash "$SCRIPT" --trust-reviewed T1 85 "$SHA" >/dev/null 2>&1 || rc=$?
+rc=0; READY_STUB_TRUST_FILE=scripts/lib/status-marker.sh HANDOVER_DIR="$ROOT21" bash "$SCRIPT" --trust-reviewed T1 85 "$SHA" >/dev/null 2>&1 || rc=$?
 check    "6033: --trust-reviewed GO on a trust path -> exit 0" "$rc" "0"
 contains "6033: --trust-reviewed GO is written and signed" "$(cat "$ROOT21/.locks/go/85.$SHA" 2>/dev/null)" "trust-reviewed=T1"
 rc=0; READY_STUB_TRUST_FILE=docs/a.md HANDOVER_DIR="$ROOT21" bash "$SCRIPT" 86 "$SHA" >/dev/null 2>&1 || rc=$?

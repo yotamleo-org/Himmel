@@ -914,7 +914,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/agui/board" || path === "/api/agui/brief") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const q = new URL(req.url).searchParams, board = path.endsWith("board");
-        const name = q.get(board ? "console" : "worker") ?? (board ? null : q.get("leg")); // legacy ?leg= read: the Fleet page still sends it
+        const name = q.get(board ? "console" : "worker");
         if (!validName(name)) return new Response(board ? "bad console" : "bad worker", { status: 400 });
         const doc = await findDoc(env.HANDOVER_DIR || "", name);
         if (!doc) return new Response("no such doc", { status: 404 });

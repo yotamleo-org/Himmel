@@ -6,7 +6,7 @@
 #
 #   gd_token_usable <token>                       dash-joined parts, never NONCE-UNKNOWN
 #   gd_live_token <chief doc> <label>             the token of the one `## Live state` workers: span
-#                                                 for <label> (legs: too while legacy names are on)
+#                                                 for <label>
 #   gd_brief_token <worker doc>                   the first backticked value of the last
 #                                                 `> **RETASK:**` line above `## Results`
 #   gd_worker_token <chief doc> <label> <worker doc> [<root>]  the record's under <root>, else (exit 1/3) the live one, else the brief's; rc 2 unreadable record
@@ -26,7 +26,7 @@
 #   gd_chief_doc <root> <scope>                   <root>/<scope>/$HIMMEL_BUS_NAME.md when readable
 #
 # The library reads no seam variable: each caller passes its own census script and bus CLI.
-# Loading fails (rc 1) when close-facts.sh or legacy-names.sh cannot be sourced.
+# Loading fails (rc 1) when close-facts.sh cannot be sourced.
 # Platform guard: bash 3.2+, jq.
 # shellcheck disable=SC2034  # GD_SESSION, GD_HITS, GD_CANDS, GD_REF and GD_ERR are read by the callers
 

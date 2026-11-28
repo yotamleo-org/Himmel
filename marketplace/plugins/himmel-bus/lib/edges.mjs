@@ -7,9 +7,8 @@
 
 // `console` and `chief` are one role. Writers still store `console` (a reader that
 // predates `chief` drops a record whose role it does not know), so a stored `console`
-// reads as `chief` whatever the legacy-names switch says. A stored record from before
-// the worker rename carries `leg`: it reads as `worker` while the switch is on, and as
-// an unknown role (no edge) when it is off.
+// reads as `chief`. A stored record from before the worker rename carries `leg`: it is
+// an unknown role (no edge).
 export const canonRole = value => (value === 'console' ? 'chief' : value);
 const role = (peers, name) => canonRole(peers[name]?.role);
 const PAIRED = ['worker', 'judge', 'consult'];

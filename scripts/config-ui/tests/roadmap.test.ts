@@ -40,7 +40,7 @@ function station() {
   put(4, issue(4, "To Do", "To Do", ["v1.1.1"], "Left behind"));
   put(5, issue(5, "To Do", "To Do", ["v1.1.2"], "Resumed work", ["product", SYNC_LABEL]));
   put(6, issue(6, "To Do", "To Do", ["v1.1.3"], "Roadmap in the UI!"));
-  put(7, issue(7, "In Review", "In Progress", ["v1.1.2"], "Ready work", [], "### bot — 2026-10-08\n\n[leg-sync] N3 READY: PR #9\n"));
+  put(7, issue(7, "In Review", "In Progress", ["v1.1.2"], "Ready work", [], "### bot — 2026-10-08\n\n[worker-sync] N3 READY: PR #9\n"));
   writeFileSync(join(d, "jira-mirror", "HIMMEL.versions.tsv"), "v1.1.1\ttrue\t2026-10-01\nv1.1.2\tfalse\t\nv1.1.3\tfalse\t\n");
   const plan = join(d, "plan");
   mkdirSync(join(plan, "stage3"), { recursive: true }); mkdirSync(join(plan, "stage1"), { recursive: true });
@@ -144,7 +144,7 @@ test("worker -> Jira sync: flag a stuck worker with the reason, clear the flag o
     ["comment", "HIMMEL-1", "[worker-sync] N1466b BLOCKED: classifier permission hold"],
   ]);
   // resume: only the sync flag goes (--remove-labels), every other label stays
-  expect(of(5).map((o) => o.argv)).toEqual([["edit", "HIMMEL-5", "--remove-labels", "worker-blocked,leg-blocked"]]);
+  expect(of(5).map((o) => o.argv)).toEqual([["edit", "HIMMEL-5", "--remove-labels", "worker-blocked"]]);
   // READY was already noted on the ticket: nothing to write
   expect(of(7)).toEqual([]);
   // the planner never moves a status
@@ -158,28 +158,11 @@ test("worker -> Jira sync: a parked worker is stuck under either marker name", (
   }
 });
 
-test("worker -> Jira sync: a ticket flagged and noted under the pre-rename names is not flagged or noted twice", () => {
-  const tk = (labels: string[], noted: string, marker: string) => ({ k: 1, labels, noted, worker: { label: "N1", marker, reason: "hold" } }) as any;
-  // stuck: the old label and the old comment line already say it
-  expect(legSync([tk(["product", "leg-blocked"], "[leg-sync] N1 BLOCKED: hold", "BLOCKED")])).toEqual([]);
-  // resume: the old label is cleared too
-  expect(legSync([tk(["product", "leg-blocked"], "", "LIVE")]).map((o) => o.argv)).toEqual([["edit", "HIMMEL-1", "--remove-labels", "worker-blocked,leg-blocked"]]);
-  // READY was noted under the old prefix: no second comment
-  expect(legSync([tk([], "[leg-sync] N1 READY: hold", "READY")])).toEqual([]);
-  // the new names are what gets written
-  expect(legSync([tk([], "", "BLOCKED")]).map((o) => o.argv)).toEqual([
-    ["edit", "HIMMEL-1", "--add-labels", "worker-blocked"],
-    ["comment", "HIMMEL-1", "[worker-sync] N1 BLOCKED: hold"],
-  ]);
-});
-
 test("worker -> Jira sync: a ticket whose only labels are sync labels is cleared with --remove-labels, never an empty --labels", () => {
   const tk = (labels: string[]) => ({ k: 1, labels, noted: "", worker: { label: "N1", marker: "LIVE", reason: "" } }) as any;
-  for (const labels of [["worker-blocked"], ["leg-blocked"], ["worker-blocked", "leg-blocked"]]) {
-    const argv = legSync([tk(labels)]).map((o) => o.argv);
-    expect(argv).toEqual([["edit", "HIMMEL-1", "--remove-labels", "worker-blocked,leg-blocked"]]);
-    expect(argv[0]).not.toContain("--labels");
-  }
+  const argv = legSync([tk(["worker-blocked"])]).map((o) => o.argv);
+  expect(argv).toEqual([["edit", "HIMMEL-1", "--remove-labels", "worker-blocked"]]);
+  expect(argv[0]).not.toContain("--labels");
 });
 
 test("librarian: stale In Progress, drift, unthemed, released-but-open and duplicate titles, as proposals", () => {

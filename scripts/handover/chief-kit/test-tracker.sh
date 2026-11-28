@@ -814,13 +814,13 @@ contains 'a worker in the fleet manifest is live with its label and phase' "$fmh
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N57"}]}\n' "$bk/HIMMEL-7-N57-released-worker-2026-10-01.md" > "$bk/test-console.fleet.json"
 rm -f "$out"; render >/dev/null
 contains 'a workers-key fleet manifest lists its worker as live' "$(cat "$out" 2>/dev/null)" '"7":["N57","LIVE"'
-rm -f "$out"; HIMMEL_LEGACY_NAMES=0 render >/dev/null; wrc=$?
-equals 'a workers-key fleet manifest renders with HIMMEL_LEGACY_NAMES=0 (exit status)' "$wrc" 0
-contains 'a workers-key fleet manifest still lists its worker with HIMMEL_LEGACY_NAMES=0' "$(cat "$out" 2>/dev/null)" '"7":["N57","LIVE"'
+rm -f "$out"; render >/dev/null; wrc=$?
+equals 'a workers-key fleet manifest renders (exit status)' "$wrc" 0
+contains 'a workers-key fleet manifest still lists its worker' "$(cat "$out" 2>/dev/null)" '"7":["N57","LIVE"'
 printf '{"schema":1,"legs":[{"doc":"%s","label":"N57"}]}\n' "$bk/HIMMEL-7-N57-released-worker-2026-10-01.md" > "$bk/test-console.fleet.json"
-rm -f "$out"; HIMMEL_LEGACY_NAMES=0 render >/dev/null; lrc=$?
-equals 'a legs-key fleet manifest renders with HIMMEL_LEGACY_NAMES=0 (exit status)' "$lrc" 0
-not_contains 'a legs-key fleet manifest is skipped with HIMMEL_LEGACY_NAMES=0' "$(cat "$out" 2>/dev/null)" '"7":["N57","LIVE"'
+rm -f "$out"; render >/dev/null; lrc=$?
+equals 'a legs-key fleet manifest renders (exit status)' "$lrc" 0
+not_contains 'a legs-key fleet manifest is skipped' "$(cat "$out" 2>/dev/null)" '"7":["N57","LIVE"'
 rm -f "$bk/test-console.fleet.json"
 
 # --- parity: the hero's per-bucket counts for the version worked on equal a live JQL count.
@@ -1167,7 +1167,7 @@ equals 'S8b control: TRACKER_GH set runs its gh child with GH_READ_QUIET=1' "$(c
 contains 'S8b control: TRACKER_GH set still fills the cards' "$(cat "$W/s8-q.html" 2>/dev/null)" '#500 · CI green'
 mkdir -p "$W/s8 sp/scripts/handover/chief-kit" "$W/s8 sp/scripts/lib"
 cp "$HERE/tracker.py" "$W/s8 sp/scripts/handover/chief-kit/tracker.py"
-cp "$HERE/../../lib/gh-read.sh" "$HERE/../../lib/timeout-bin.sh" "$HERE/../../lib/env_alias.py" "$HERE/../../lib/load-dotenv.sh" "$HERE/../../lib/jira-project.sh" "$W/s8 sp/scripts/lib/"
+cp "$HERE/../../lib/gh-read.sh" "$HERE/../../lib/timeout-bin.sh" "$HERE/../../lib/load-dotenv.sh" "$HERE/../../lib/jira-project.sh" "$W/s8 sp/scripts/lib/"
 : > "$S8LOG"
 "${S8ENV[@]}" GH_STUB_MAINFAIL=rate python3 "$W/s8 sp/scripts/handover/chief-kit/tracker.py" --version v1.1.3 --repo example-org/example-repo --mirror-dir "$vp" \
     --priority-file "$W/vp-plan.md" --chains-file "$W/vp-chains.json" --jira-base-url https://jira.example.test --out "$W/s8-sp.html" >/dev/null 2>&1

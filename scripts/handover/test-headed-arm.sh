@@ -84,9 +84,9 @@ fixture_profiles() {
   # A failed copy leaves a fixture that can pass for the wrong reason, so stop the suite.
   mkdir -p "$1/lanes" "$1/lib" || exit 1
   cp "$HERE/../lanes/plugin-profiles.mjs" "$HERE/../lanes/plugin-profiles.json" "$1/lanes/" || exit 1
-  cp "$HERE/../lib/env-alias.mjs" "$HERE/../lib/is-main.mjs" "$1/lib/" || exit 1
+  cp "$HERE/../lib/is-main.mjs" "$1/lib/" || exit 1
   # Every lib headed-arm.sh sources by its own path: bash on macOS stops at a missing one.
-  cp "$HERE/../lib/env-alias.sh" "$HERE/../lib/legacy-names.sh" "$HERE/../lib/dedupe-path.sh" "$1/lib/" || exit 1
+  cp "$HERE/../lib/dedupe-path.sh" "$1/lib/" || exit 1
   cp "$HERE/../lib/fleet-launch.sh" "$HERE/../lib/fleet_runtime.py" "$1/lib/" || exit 1
   if [ -d "$1/bare" ]; then cp "$HERE/argv-has-n-name.sh" "$1/bare/" || exit 1; fi
   return 0
@@ -2025,7 +2025,7 @@ not_contains "38d --role bogus: error does not advertise relay as valid" "$outd3
 # no deprecation line, no launch. Hermetic like 38a: stub konsole/pgrep and a
 # private lock dir, so a regression that accepts the value spawns nothing real.
 d38c2="$tmp/c38c2"; mk_stub "$d38c2" 1 alive "HIMMEL-role38c2"
-outc38c2=$(HIMMEL_LEGACY_NAMES=1 HEADED_ARM_HEADLESS=0 KONSOLE_CMD="$d38c2/konsole" PGREP_CMD="$d38c2/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_LOCK_DIR="$d38c2/locks" HEADED_ARM_PROC="$d38c2/proc" \
+outc38c2=$(HEADED_ARM_HEADLESS=0 KONSOLE_CMD="$d38c2/konsole" PGREP_CMD="$d38c2/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_LOCK_DIR="$d38c2/locks" HEADED_ARM_PROC="$d38c2/proc" \
   bash "$SCRIPT" --role console "HIMMEL-role38c2" "doc38c2.md" "$d38c2/signal-never" "$PAST" "$d38c2/log" 2>&1)
 rc38c2=$?
 check "38c2 --role console: exit 2" "$rc38c2" "2"

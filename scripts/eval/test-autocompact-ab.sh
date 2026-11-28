@@ -28,10 +28,10 @@ sed 's/"workers"/"legs"/' "$tmp/m.json" > "$tmp/ml.json"
 python3 -I "$SUT" --manifest "$tmp/ml.json" --projects "$FX/projects" --json > "$tmp/outw.json" 2>"$tmp/errw"; rcw=$?
 check "a legs-array manifest exits 0" 0 "$rcw"
 check "a legs-array manifest reads the same rows as the workers one" "$(jq -c '.workers' "$out")" "$(jq -c '.workers' "$tmp/outw.json")"
-HIMMEL_LEGACY_NAMES=0 python3 -I "$SUT" --manifest "$tmp/m.json" --projects "$FX/projects" --json > "$tmp/outwo.json" 2>"$tmp/errwo"; rcwo=$?
-check "a workers-array manifest still reads with HIMMEL_LEGACY_NAMES=0" 0 "$rcwo"
-HIMMEL_LEGACY_NAMES=0 python3 -I "$SUT" --manifest "$tmp/ml.json" --projects "$FX/projects" --json > "$tmp/outlo.json" 2>"$tmp/errlo"; rclo=$?
-check "a legs-array manifest is refused with HIMMEL_LEGACY_NAMES=0 (rc 1)" 1 "$rclo"
+python3 -I "$SUT" --manifest "$tmp/m.json" --projects "$FX/projects" --json > "$tmp/outwo.json" 2>"$tmp/errwo"; rcwo=$?
+check "a workers-array manifest still reads" 0 "$rcwo"
+python3 -I "$SUT" --manifest "$tmp/ml.json" --projects "$FX/projects" --json > "$tmp/outlo.json" 2>"$tmp/errlo"; rclo=$?
+check "a legs-array manifest is refused (rc 1)" 1 "$rclo"
 check "and says the manifest is unreadable" 1 "$(grep -c 'unreadable manifest' "$tmp/errlo")"
 c='.workers[] | select(.worker | startswith("HIMMEL-9001"))'
 t='.workers[] | select(.worker | startswith("HIMMEL-9002"))'

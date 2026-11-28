@@ -1552,7 +1552,7 @@ const pluginProfilesModuleCache = new Map<string, Promise<PluginProfilesModule>>
 const pluginProfilesTempDirs = new Map<string, string>();
 // plugin-profiles.mjs's local import graph, relative to its dir, copied beside it
 // when present (a single-file fixture has none), see the lazy-graph note above.
-const PLUGIN_PROFILES_LAZY_GRAPH = ["skill-listing.mjs", "role-requires.mjs", "skill-cost.mjs", "../lib/env-alias.mjs", "../lib/is-main.mjs"];
+const PLUGIN_PROFILES_LAZY_GRAPH = ["skill-listing.mjs", "role-requires.mjs", "skill-cost.mjs", "../lib/is-main.mjs"];
 export async function loadPluginProfilesModule(modulePath: string = join(REPO_ROOT, "scripts", "lanes", "plugin-profiles.mjs")): Promise<PluginProfilesModule> {
   const mtimeMs = (await stat(modulePath)).mtimeMs;
   const siblings: [string, number][] = [];

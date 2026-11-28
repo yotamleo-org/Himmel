@@ -606,7 +606,7 @@ reject_old_flag() {
   case "$script" in *.py) runner=(python3 -I) ;; *.mjs) runner=(node) ;; esac
   shift 3
   out="$(bash "$HERE/clean-sandbox.sh" --scratch "$FT/old-flags" -- \
-    env HIMMEL_LEGACY_NAMES=1 "${runner[@]}" "$ROOT/$script" "$@" 2>&1)"
+    env "${runner[@]}" "$ROOT/$script" "$@" 2>&1)"
   rc=$?
   check "$script rejects $old with its usage status" "$want_rc" "$rc"
   accepted=no
@@ -636,12 +636,12 @@ reject_old_flag scripts/eval/worker-digest/worker_ledger.py --console 2 record -
 mkdir -p "$FT/forwarders/root"
 while IFS='|' read -r old new want_rc want_output; do
   out="$(bash "$HERE/clean-sandbox.sh" --scratch "$FT/forwarders" -- \
-    env HIMMEL_LEGACY_NAMES=1 HANDOVER_DIR="$FT/forwarders/root" HIMMEL_REPO="$ROOT" HIMMEL_INITIATIVE=prcheck,pr \
+    env HANDOVER_DIR="$FT/forwarders/root" HIMMEL_REPO="$ROOT" HIMMEL_INITIATIVE=prcheck,pr \
     bash "$ROOT/$old" 2>&1)"
   rc=$?
-  check "$old never dispatches with legacy names on" 127 "$rc"
+  check "$old never dispatches" 127 "$rc"
   out="$(bash "$HERE/clean-sandbox.sh" --scratch "$FT/forwarders" -- \
-    env HIMMEL_LEGACY_NAMES=1 HANDOVER_DIR="$FT/forwarders/root" HIMMEL_REPO="$ROOT" HIMMEL_INITIATIVE=prcheck,pr \
+    env HANDOVER_DIR="$FT/forwarders/root" HIMMEL_REPO="$ROOT" HIMMEL_INITIATIVE=prcheck,pr \
     bash "$ROOT/$new" 2>&1)"
   rc=$?
   check "$new retains its canonical status" "$want_rc" "$rc"
@@ -673,7 +673,7 @@ check "action-zero silent-alias mutant was built" 0 "$?"
 action_zero_rejects() {
   local script="$1"
   bash "$HERE/clean-sandbox.sh" --scratch "$FT/action-zero/sandbox" -- \
-    env HIMMEL_LEGACY_NAMES=1 bash "$script" --doc "$az_doc" --root "$FT/action-zero/root" \
+    env bash "$script" --doc "$az_doc" --root "$FT/action-zero/root" \
     --repo "$ROOT" --lock-only --render-legs >"$FT/action-zero/out" 2>&1
   az_probe_rc=$?
   [ "$az_probe_rc" -eq 2 ]
@@ -686,7 +686,7 @@ check "the silent-alias mutant succeeds rather than failing to start" 0 "${az_pr
 case "$(<"$FT/action-zero/out")" in *"== LOCK (this document)"*free*) reached=yes ;; *) reached=no ;; esac
 check "the silent-alias mutant reaches the real lock reader" yes "$reached"
 out="$(bash "$HERE/clean-sandbox.sh" --scratch "$FT/action-zero/sandbox" -- \
-  env HIMMEL_LEGACY_NAMES=1 bash "$ROOT/scripts/handover/chief-kit/action-zero.sh" \
+  env bash "$ROOT/scripts/handover/chief-kit/action-zero.sh" \
   --doc "$az_doc" --root "$FT/action-zero/root" --repo "$ROOT" --lock-only --render-workers 2>&1)"
 rc=$?
 check "action-zero accepts canonical --render-workers with valid doc/root" 0 "$rc"
@@ -696,7 +696,7 @@ check "action-zero parser probes leave the scratch doc unchanged" "$(printf '# c
 
 # A full argv must not turn the removed option into the session name.
 out="$(bash "$HERE/clean-sandbox.sh" --scratch "$FT/old-flags" -- \
-  env HIMMEL_LEGACY_NAMES=1 bash "$ROOT/scripts/handover/chief-kit/headed-arm-worker.sh" \
+  env bash "$ROOT/scripts/handover/chief-kit/headed-arm-worker.sh" \
   --dry-run --no-profile --console test-chief test-worker "$FT/brief.md" "$FT/signal" 4102444800 "$FT/launch.log" 2>&1)"
 rc=$?
 check "headed-arm rejects --console with a full launch argv" 2 "$rc"
@@ -706,7 +706,7 @@ case "$out" in *"would exec:"*) launched=yes ;; *) launched=no ;; esac
 check "headed-arm never forwards the removed flag as a session name" no "$launched"
 check "headed-arm refusal leaves the signal and log untouched" yes "$([ ! -e "$FT/signal" ] && [ ! -e "$FT/launch.log" ] && echo yes || echo no)"
 out="$(bash "$HERE/clean-sandbox.sh" --scratch "$FT/old-flags" -- \
-  env HIMMEL_LEGACY_NAMES=1 bash "$ROOT/scripts/handover/chief-kit/headed-arm-worker.sh" \
+  env bash "$ROOT/scripts/handover/chief-kit/headed-arm-worker.sh" \
   --dry-run --no-profile --chief test-chief test-worker "$FT/brief.md" "$FT/signal" 4102444800 "$FT/launch.log" claude-sonnet-5-5 2>&1)"
 rc=$?
 check "headed-arm still accepts --chief with a full launch argv" 0 "$rc"
@@ -718,7 +718,7 @@ check "headed-arm canonical chief retains the bus wire identity" yes "$routed"
 # The old Telegram auto-action op names are plain unknown tokens: they enable nothing,
 # and the renamed op still enables itself (negative control).
 if command -v bun >/dev/null 2>&1; then
-  ops="$(env HIMMEL_LEGACY_NAMES=1 AUTO_ACTION_TS="$ROOT/scripts/telegram/auto-action.ts" bun -e '
+  ops="$(env AUTO_ACTION_TS="$ROOT/scripts/telegram/auto-action.ts" bun -e '
     const { parseEnabledOps, KNOWN_OPS } = await import(process.env.AUTO_ACTION_TS);
     const on = (v) => [...parseEnabledOps(v, KNOWN_OPS)].join(",");
     console.log(["launch-leg", "launch-bypass-leg", "relaunch-console", "launch-worker", "relaunch-chief"].map(on).join("|"));

@@ -63,11 +63,9 @@ check "its metrics are the digest metrics, booleans as 1/0" 'jq -e ".metrics | .
 check "the digest file is written last and the row points at it" '[ -f "$ST/$SID.json" ] && [ "$(jq -r .artifact "$EL")" = "$ST/$SID.json" ]'
 
 echo "1b. the old --leg and --console are no longer accepted"
-HIMMEL_LEGACY_NAMES=1 python3 "$LL" record --failures-ledger "$TMP/ofail.jsonl" --eval-ledger "$TMP/oeval.jsonl" --state-dir "$TMP/ostate" --digest "$TMP/digest.json" --leg N1373 --ticket HIMMEL-4670 --console demo-chief --pr 1990 --doc himmel/x.md >"$TMP/o.out" 2>"$TMP/o.err"; orc=$?
-check "legacy flags are unknown even with compatibility enabled" '[ "$orc" = 2 ] && grep -q "unrecognized arguments: --leg" "$TMP/o.err"'
+python3 "$LL" record --failures-ledger "$TMP/ofail.jsonl" --eval-ledger "$TMP/oeval.jsonl" --state-dir "$TMP/ostate" --digest "$TMP/digest.json" --leg N1373 --ticket HIMMEL-4670 --console demo-chief --pr 1990 --doc himmel/x.md >"$TMP/o.out" 2>"$TMP/o.err"; orc=$?
+check "legacy flags are unknown" '[ "$orc" = 2 ] && grep -q "unrecognized arguments: --leg" "$TMP/o.err"'
 check "legacy flags write no ledgers or state and offer no forwarding" '[ ! -e "$TMP/ofail.jsonl" ] && [ ! -e "$TMP/oeval.jsonl" ] && [ ! -e "$TMP/ostate" ] && ! grep -q "is deprecated: use" "$TMP/o.err"'
-HIMMEL_LEGACY_NAMES=0 python3 "$LL" record --failures-ledger "$TMP/nfail.jsonl" --eval-ledger "$TMP/neval.jsonl" --state-dir "$TMP/nstate" --digest "$TMP/digest.json" --leg N1373 >"$TMP/n.out" 2>"$TMP/n.err"; nrc=$?
-check "legacy names off: --leg is an unknown option (rc 2, nothing written)" '[ "$nrc" = 2 ] && grep -q "unrecognized arguments: --leg" "$TMP/n.err" && [ ! -e "$TMP/nfail.jsonl" ]'
 
 echo "2. idempotence by session id"
 rec --digest "$TMP/digest.json" --worker N1373 >"$TMP/rec2.out" 2>&1 || bad "the second record exits 0"

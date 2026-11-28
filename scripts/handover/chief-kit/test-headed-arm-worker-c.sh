@@ -280,7 +280,7 @@ check "45k2 null-mcpServers: the worker is registered under its chief" \
 check "45k3 null-mcpServers: the launched env carries HIMMEL_BUS_NAME=<name>" "$(bus45_toks)" "HIMMEL_BUS_NAME=PROJ-45-null"
 check "45k4 null-mcpServers: headed-arm.sh is told to bind" "$(sed -n 's/^BUS_FLAG=//p' "$bus45/seen")" "1"
 # the worker role is the canonical name, so it registers with the legacy-names switch off.
-rc=0; HIMMEL_LEGACY_NAMES=0 run45 in PROJ-45-nolegacy || rc=$?
+rc=0; run45 in PROJ-45-nolegacy || rc=$?
 check "45k5 legacy names off: a worker registers as role worker" \
   "$(jq -r '.role' "$bus45/state/himmel/bus/peers/PROJ-45-nolegacy.json" 2>/dev/null || echo none)" "worker"
 # only a judge or consult takes --pair: a worker launched with a pair named records none,

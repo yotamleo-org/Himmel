@@ -46,7 +46,7 @@ mkproject() {
     mkdir -p "$1/scripts/afk" "$1/scripts/lib"
     git init -q -b main "$1"
     cp "$REPO_ROOT"/scripts/afk/*.sh "$REPO_ROOT"/scripts/afk/*.tmpl "$1/scripts/afk/"
-    cp "$REPO_ROOT/scripts/lib/load-dotenv.sh" "$REPO_ROOT/scripts/lib/handover-path.sh" "$REPO_ROOT/scripts/lib/env-alias.sh" "$REPO_ROOT/scripts/lib/legacy-names.sh" "$1/scripts/lib/"
+    cp "$REPO_ROOT/scripts/lib/load-dotenv.sh" "$REPO_ROOT/scripts/lib/handover-path.sh" "$1/scripts/lib/"
     if [ "${2:-}" = clone ]; then : > "$1/scripts/adopt.sh"; fi
 }
 

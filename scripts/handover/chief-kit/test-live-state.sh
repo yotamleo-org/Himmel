@@ -142,7 +142,6 @@ printf '# c\n\n## Live state\n\nlegs: `N61:n11:tok-one:11`\n' > "$con11"
 bash "$FM" add "${con11%.md}.fleet.json" --lane native "$d1" >/dev/null 2>&1
 before11="$(cat "$con11")"
 cp -R "$HERE/.." "$tmp/kitcopy" 2>/dev/null
-mkdir -p "$tmp/lib" && cp "$HERE/../../lib/legacy-names.sh" "$tmp/lib/"   # live-state.sh sources ../../lib/legacy-names.sh
 printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/kitcopy/queue-lock.sh"
 bash "$tmp/kitcopy/chief-kit/live-state.sh" "$con11" >/dev/null 2>&1; rc=$?
 check '11. a lock status failure refuses' 1 "$rc"
@@ -310,11 +309,11 @@ check '21. a doc with both lines renders from workers: (it wins)' workers "$r"
 check '21. a doc with both lines digests the workers: line' 'workers: `N61:nonce-61:tok-one:111`' "$(bash "$SCRIPT" "$wk" --digest 2>/dev/null | grep '^workers:')"
 printf '# c\n\n## Live state\n\nlegs: `N61:nonce-61:tok-one:111`\nqueue: none\n\n## Results\n' > "$wk"
 printf '{"schema":1,"legs":[{"doc":"%s","label":"N61","added":"x"}]}\n' "$d1" > "$wm"
-HIMMEL_LEGACY_NAMES=0 bash "$SCRIPT" "$wk" --print >/dev/null 2>&1; rc=$?
-check '21. with HIMMEL_LEGACY_NAMES=0 an old legs manifest is refused' 1 "$rc"
+bash "$SCRIPT" "$wk" --print >/dev/null 2>&1; rc=$?
+check '21. an old legs manifest is refused' 1 "$rc"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N61","added":"x"}]}\n' "$d1" > "$wm"
-HIMMEL_LEGACY_NAMES=0 bash "$SCRIPT" "$wk" --print >/dev/null 2>&1; rc=$?
-check '21. with HIMMEL_LEGACY_NAMES=0 an old legs: line is not read' 1 "$rc"
+bash "$SCRIPT" "$wk" --print >/dev/null 2>&1; rc=$?
+check '21. an old legs: line is not read' 1 "$rc"
 
 # 22. M1b: the render writes ONE `workers:` line and REPLACES an old `legs:` block in place
 #     (wrapped continuation lines included), entries and prose unchanged, `lockless:` right after.

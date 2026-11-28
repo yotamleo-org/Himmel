@@ -180,12 +180,9 @@ python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --letter ABC --bucket "$BUCKET
 
 # The removal release refuses --console even with compatibility enabled.
 rm -rf "$BUCKET"
-HIMMEL_LEGACY_NAMES=1 python3 "$SUT" "$WORK/spec.json" --console "$CHIEF" --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>"$WORK/old.err"; rc=$?
+python3 "$SUT" "$WORK/spec.json" --console "$CHIEF" --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>"$WORK/old.err"; rc=$?
 [ "$rc" = 2 ] && grep -q 'unrecognized arguments: --console' "$WORK/old.err" && ! ls "$BUCKET"/*.md >/dev/null 2>&1 && pass "the old --console is unknown and writes no brief" || fail "old --console rc=$rc: $(cat "$WORK/old.err")"
 ! grep -q 'is deprecated: use' "$WORK/old.err" && pass "the old --console offers no forwarding" || fail "old --console still forwards: $(cat "$WORK/old.err")"
-rm -rf "$BUCKET"
-HIMMEL_LEGACY_NAMES=0 python3 "$SUT" "$WORK/spec.json" --console "$CHIEF" --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>"$WORK/off.err"; rc=$?
-[ "$rc" = 2 ] && grep -q 'unrecognized arguments: --console' "$WORK/off.err" && ! ls "$BUCKET"/*.md >/dev/null 2>&1 && pass "legacy names off: --console is an unknown option (rc 2, nothing written)" || fail "off --console rc=$rc: $(cat "$WORK/off.err")"
 rm -rf "$BUCKET"
 python3 "$SUT" "$WORK/spec.json" --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>"$WORK/none.err"; rc=$?
 [ "$rc" = 2 ] && grep -q 'required: --chief' "$WORK/none.err" && pass "no chief flag at all is still refused (rc 2)" || fail "missing chief rc=$rc: $(cat "$WORK/none.err")"
