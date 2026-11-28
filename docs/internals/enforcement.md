@@ -800,6 +800,36 @@ unchanged; only the launcher's own process count falls.
   with the launcher reporting what it dropped or denied rather than being
   killed mid-chain with the tail skipped silently.
 
+  **A chain can declare its entry ceiling, so a slow host does not deny an
+  ordinary call for time alone.** The 60 s and 5 s defaults above are for a
+  caller that declares nothing. A `--chain` command may carry
+  `--entry-timeout-s=<n>` as the word right after `--chain`: whole seconds from
+  61 to 600, equal to the entry's own `timeout`. Any other spelling, position or
+  value is refused at argument parsing with exit 2. `wire-hook-bash.mjs --check`
+  refuses an owned entry whose value differs from its `timeout`.
+
+  On a declared chain, a must-run member's window is stretched 4 times when the
+  chain sees the host is slow:
+  - **pace:** once 2 members have run to completion, the lower median of their
+    times is at least 500 ms (`RUN_HOOK_CHAIN_SLOW_PACE_MS`);
+  - **load:** before that, the 1-minute load average per CPU is at least 2.0
+    (`RUN_HOOK_CHAIN_SLOW_LOAD_RATIO`; 0 means any load counts). A load that
+    cannot be read never counts as slow.
+
+  The stretched window is capped by the declared deadline: process start plus
+  the declared ceiling, minus the larger of 5 s and a twelfth of the ceiling
+  (15 s at 180 s). The first stretch moves the whole chain onto that deadline,
+  so a later member is never judged against the 55 s deadline the stretch has
+  already passed. Nothing else changes. A guard that refuses, crashes or breaks
+  its protocol is obeyed at any pace. A guard that still does not decide inside
+  the stretched window is denied. A chain that sees no slowness keeps the
+  windows above.
+
+  Each run-log row carries `host: { declaredS, loadRatio, pace, stretched,
+  preClockMs }`. Each must-run member entry carries its `budget`, and a stretched
+  one also carries `stretched: true` and `baseBudget`, the window it would have
+  had without the stretch.
+
 **SLO: p95 < 1 s per hook.** Claude Code runs matching *entries* concurrently, so
 the stack's cost is roughly the slowest matching entry, not their sum — but a
 `--chain` entry runs its own members serially, so that entry's p95 is their sum
