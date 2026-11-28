@@ -107,12 +107,10 @@ flags, not as part of the message).
 EOF
 }
 
-# Accept either positional message OR --message flag. If both are set,
-# error — the operator's intent is ambiguous.
 while [ $# -gt 0 ]; do
     case "$1" in
         --message)  MESSAGE="${2:-}"; shift 2 ;;
-        --push)     DO_PUSH=1; shift ;;                       # legacy no-op
+        --push)     DO_PUSH=1; shift ;;
         --no-push)  NO_PUSH=1; shift ;;
         --dry-run)  DRY_RUN=1; shift ;;
         -h|--help)  usage; exit 0 ;;
@@ -121,7 +119,7 @@ while [ $# -gt 0 ]; do
                         shift
                     done ;;
         -*)         echo "ERR auto-commit: unknown flag: $1" >&2; usage >&2; exit 1 ;;
-        *)          # Positional — concatenate all positional args into the message
+        *)
                     if [ -z "$MESSAGE" ]; then MESSAGE="$1"; else MESSAGE="$MESSAGE $1"; fi
                     shift
                     ;;
@@ -141,7 +139,6 @@ if ! command -v git >/dev/null 2>&1; then
     exit 2
 fi
 
-# Resolve mode + root via the handover resolver.
 mode=$(handover_mode)
 if [ "$mode" != "B" ]; then
     cat >&2 <<EOF
@@ -164,15 +161,9 @@ EOF
 fi
 
 if ! root=$(handover_root_ensure); then
-    # _ensure prints its own error to stderr on rc=2. Use _ensure (not
-    # pure handover_root) because auto-commit is a WRITE operation that
-    # legitimately requires the Mode A inline dir to exist.
     exit 2
 fi
 
-# Find the git repo that owns the root. Root may be a subdir of the
-# external state repo (e.g. <state-repo>/handovers/ inside <state-repo>/),
-# so walk up to the toplevel rather than assuming root == toplevel.
 if ! handover_repo=$(git -C "$root" rev-parse --show-toplevel 2>&1); then
     echo "ERR auto-commit: handover root is not inside a git repo:" >&2
     echo "    root=$root" >&2
@@ -180,13 +171,6 @@ if ! handover_repo=$(git -C "$root" rev-parse --show-toplevel 2>&1); then
     exit 2
 fi
 
-# Refuse to operate on the himmel repo itself even if HANDOVER_DIR
-# pathologically points inside it — defense in depth against a typo
-# that made it past handover_mode's "B if env var set" check.
-#
-# Canonicalize both sides via canon_path (scripts/lib/prim.sh) so trailing
-# slashes and symlinks normalize to the same string. Every path given to
-# canon() is an existing directory; one that is not stays as given.
 himmel_repo=$(git rev-parse --show-toplevel)
 # shellcheck disable=SC2329  # used after definition below for handover_repo + root canonicalisation
 canon() {
@@ -196,10 +180,6 @@ canon() {
 }
 handover_canon=$(canon "$handover_repo")
 himmel_canon=$(canon "$himmel_repo")
-# On macOS (case-insensitive by default on most installs), lowercase both
-# before comparing. Users running case-sensitive APFS would over-match —
-# accepting that small false-positive risk in exchange for catching the
-# common case.
 case "$OSTYPE" in
     darwin*)
         handover_canon=$(printf '%s' "$handover_canon" | tr '[:upper:]' '[:lower:]')
@@ -212,11 +192,6 @@ if [ "$handover_canon" = "$himmel_canon" ]; then
     exit 3
 fi
 
-# Canonicalise $root and $handover_repo so they share a path style, then
-# compute $rel_root (the path of $root relative to $handover_repo) for use
-# as a git pathspec. Git's absolute-path pathspec matching is brittle on
-# Git Bash (where /tmp/... vs C:/... vs /c/... all coexist), but a relative
-# pathspec works in every shell.
 root=$(canon "$root")
 handover_repo=$(canon "$handover_repo")
 
@@ -230,13 +205,6 @@ if [ -z "$rel_root" ]; then
     exit 2
 fi
 
-# Branch helpers ----------------------------------------------------------
-
-# Read branch_prefix for the handover repo from ~/.claude/handover/registry.json.
-# Compares canonicalised, lowercased paths so Windows c:/ vs C:/ doesn't bite.
-# Returns the literal default "handover/" on missing/malformed registry or no
-# matching entry — fail-OPEN so handover writes still land even on a stale
-# registry; the worst case is a feature branch with the default prefix.
 _lookup_branch_prefix() {
     local repo="$1"
     local registry="$HOME/.claude/handover/registry.json"
@@ -259,11 +227,6 @@ _lookup_branch_prefix() {
     fi
 }
 
-# Compute target branch name from a commit message + the resolved prefix.
-# Ticket regex matches the first PROJECT-N occurrence (uppercase project
-# prefix + digits). When found: `<prefix><PROJECT-N>-<slug>` (slug from
-# the rest of the message, lowercased, non-alnum -> dash, ≤30 chars).
-# When not found: `<prefix>session-YYYY-MM-DD` (UTC).
 _compute_branch_name() {
     local msg="$1" prefix="$2"
     local ticket="" rest="" slug=""
@@ -289,12 +252,6 @@ _compute_branch_name() {
     fi
 }
 
-# Switch to or create the target branch in handover_repo. Idempotent:
-# - branch exists locally    -> checkout
-# - branch exists on origin  -> checkout tracking branch
-# - branch missing entirely  -> create off current HEAD
-# Returns 0 on success, prints an error and exits with the branch-op
-# exit code (6) on failure.
 _switch_to_branch() {
     local repo="$1" target="$2" tmpfile
     tmpfile="/tmp/auto-commit.branch.err.$$"
@@ -311,12 +268,6 @@ _switch_to_branch() {
             exit 6
         fi
     elif git -C "$repo" ls-remote --exit-code --heads origin "$target" >/dev/null 2>&1; then
-        # Fetch the remote branch so `refs/remotes/origin/<target>` exists
-        # locally — without this, `--track origin/<target>` fails on a
-        # fresh clone that hasn't yet fetched the branch (CR scenario:
-        # machine A pushes the branch; machine B's clone is stale).
-        # Fetch failure (network blip) is non-fatal — the subsequent
-        # checkout will surface a clear error if the ref is still missing.
         git -C "$repo" fetch -q origin "$target" 2>/dev/null || true
         if ! git -C "$repo" checkout -b "$target" --track "origin/$target" 2>"$tmpfile"; then
             echo "ERR auto-commit: failed to checkout remote branch $target:" >&2
@@ -336,28 +287,11 @@ _switch_to_branch() {
     return 0
 }
 
-# Echo the repo's default branch name (origin/HEAD short name, minus the
-# `origin/` prefix), or empty when it can't be determined. Used by the
-# single-writer guard to decide whether HEAD is parked off the
-# default branch. Empty result → guard treats the repo as on-default
-# (fail-open: never mis-refuse a repo whose default we can't read).
 _default_branch() {
-    # `|| true` is load-bearing: under `set -o pipefail`, git's exit 128 when
-    # refs/remotes/origin/HEAD is absent would propagate out of the pipeline
-    # and (via the unguarded `sw_default=$(…)` call site under `set -e`) abort
-    # the whole script. Swallow it so the function fails OPEN (empty stdout).
     git -C "$1" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null \
         | sed 's@^origin/@@' || true
 }
 
-# ----------------------------------------------------------------------------
-
-# Resolve target branch BEFORE staging — switching with staged content is
-# risky when the new branch's tree differs significantly from current HEAD.
-# HANDOVER_DIRECT_MAIN=1 short-circuits the resolution and keeps v1
-# behavior (commit on whatever branch is checked out). A .single-writer
-# marker does the same but additionally guards that HEAD is on
-# the default branch (sw_parked → refuse later, exit 7).
 direct_reason=""
 sw_parked=0
 if [ "${HANDOVER_DIRECT_MAIN:-0}" = "1" ]; then
@@ -371,9 +305,6 @@ elif [ -f "$handover_repo/.single-writer" ]; then
     if [ -n "$sw_default" ] && [ "$sw_current" != "$sw_default" ]; then
         sw_parked=1
     elif [ -z "$sw_default" ]; then
-        # Fail-open, but LOUD (himmel no-silent-failure): we can't tell whether
-        # HEAD is the default branch, so we commit on the current branch rather
-        # than refuse. Warn so the degraded path is debuggable.
         echo "WARN auto-commit: .single-writer repo but could not resolve origin/HEAD — committing on current branch '$sw_current' (run: git -C '$handover_repo' remote set-head origin -a)" >&2
     fi
 else
@@ -381,14 +312,6 @@ else
     target_branch=$(_compute_branch_name "$MESSAGE" "$branch_prefix")
 fi
 
-# _hp_collect_or_die <callback-fn> <git-subcommand-and-args...> -- runs
-# `git -C "$handover_repo" "$@" -z -- "$rel_root"` and feeds each
-# NUL-delimited path to <callback-fn>. A process-substitution loop
-# (`< <(git ...)`) does NOT propagate the command's exit status to the
-# caller -- `set -e`/`pipefail` never see it, so a git failure (corrupt repo,
-# transient error) would otherwise look identical to "no output" and every
-# caller below would silently proceed as if nothing changed. Routed through a temp file instead so the exit
-# status is checked explicitly and a git error fails LOUDLY.
 _hp_collect_or_die() {
     local _cb="$1" _hp_tmp
     shift
@@ -404,10 +327,6 @@ _hp_collect_or_die() {
     rm -f "$_hp_tmp"
 }
 
-# Pre-check: any *.md changes under root? Bail early if not — this also
-# avoids a no-op branch switch that would surprise the operator. Keep paths
-# NUL-delimited through collection; porcelain's quoted newline paths are not
-# safe to filter with a line-oriented `grep '\.md$'`.
 mdchange_paths=()
 # shellcheck disable=SC2329,SC2317  # invoked indirectly via _hp_collect_or_die's "$_cb" "$f"
 _collect_mdchange_path() {
@@ -423,10 +342,6 @@ if [ "${#mdchange_paths[@]}" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
     exit 0
 fi
 
-# Worker-split guard collector. Paths arrive NUL-delimited and
-# stay in Bash arrays, so a legal newline inside a path cannot split one index
-# entry into two. Bash 3.2 has no associative arrays; parallel indexed arrays
-# keep the parent-dir + stem key paired with each staged path.
 worker_split_keys=()
 worker_split_paths=()
 worker_split_dupe_keys=()
@@ -489,24 +404,12 @@ _worker_split_print() {
     done
 }
 
-# _worker_split_unstage_all -- unstages EVERYTHING under $rel_root on a
-# refusal. A narrower cleanup that unstaged only the two colliding paths
-# still left every OTHER *.md file this invocation staged
-# sitting in the index, where a later unrelated commit could sweep them in
-# too -- a refusal commits nothing, so
-# nothing under root should remain staged, full stop, whether staged by
-# THIS run's `git add -A` or from before it (the retry shape, T-ls6). Warns
-# rather than silently swallowing a reset failure: the guard's refusal message promises nothing gets committed,
-# and a failed reset would leave that promise only half true.
 _worker_split_unstage_all() {
     if ! git -C "$handover_repo" reset HEAD -- "$rel_root" >/dev/null 2>&1; then
         echo "WARN auto-commit: could not unstage '$rel_root' after the worker-split refusal -- check 'git status' before committing anything else here." >&2
     fi
 }
 
-# Dry-run cannot stage, so preview the union that `git add -A` would turn into
-# additions: additions already in the index plus untracked files under root.
-# The real commit path below always rebuilds this set from the post-stage index.
 if [ "${HANDOVER_WORKER_SPLIT_OK:-}" != "1" ] && [ "$DRY_RUN" -eq 1 ]; then
     _hp_collect_or_die _worker_split_add_path diff --cached --name-only --diff-filter=A
     _hp_collect_or_die _worker_split_add_path ls-files --others --exclude-standard
@@ -546,38 +449,18 @@ if [ "$DRY_RUN" -eq 1 ]; then
     exit 0
 fi
 
-# Single-writer guard: a .single-writer repo must commit on its
-# default branch. If it's parked elsewhere, refuse rather than entangle the
-# handover state onto a feature branch. Enforced AFTER the no-op early-exit
-# above (a no-op stays a quiet exit 0) and BEFORE staging (nothing committed).
 if [ "$sw_parked" -eq 1 ]; then
     echo "ERR auto-commit: single-writer repo '$handover_repo' is on '$sw_current', not the default branch '$sw_default'." >&2
     echo "    Handover state must land on '$sw_default'. Run: git -C '$handover_repo' checkout $sw_default" >&2
     exit 7
 fi
 
-# Switch to the target branch on the branched path. Done BEFORE staging
-# so the index lands cleanly on the target branch's tree.
 if [ -n "$target_branch" ]; then
     _switch_to_branch "$handover_repo" "$target_branch"
 fi
 
-# Stage anything *.md under $root that's tracked-modified or untracked.
-# Use `git add` with the root path; git takes care of recursion.
 git -C "$handover_repo" add -A -- "$rel_root"
 
-# Filter to only *.md changes — if the operator scribbled non-md files,
-# unstage them so this commit stays handover-scoped. Runs BEFORE the
-# worker-split guard below (CR finding, codex-1 Important): the guard's own
-# exit 8 refusal happens right after `git add -A`, so if this ran AFTER the
-# guard, a refusal would leave unrelated non-.md files sitting staged in
-# the index even though nothing gets committed.
-#
-# Routed through _hp_collect_or_die/NUL-delimited paths, not a line-oriented
-# `git diff --name-only | grep` (CR finding, Critical): git C-quotes a path
-# containing a newline in its default line-oriented output, so a
-# newline-named non-.md file's quoted-and-escaped line never matches the
-# unquoted `reset -- "$f"` call that follows it and stays staged.
 _non_md_found=0
 # shellcheck disable=SC2329,SC2317  # invoked indirectly via _hp_collect_or_die's "$_cb" "$f"
 _unstage_if_non_md() {
@@ -593,9 +476,6 @@ _unstage_if_non_md() {
 }
 _hp_collect_or_die _unstage_if_non_md diff --cached --name-only
 
-# Worker-split guard: inspect the REAL post-stage additions,
-# including files that were already staged before this invocation. `-z` plus
-# read -d '' preserves every legal path byte except Git's NUL separator.
 if [ "${HANDOVER_WORKER_SPLIT_OK:-}" != "1" ]; then
     _worker_split_reset
     _hp_collect_or_die _worker_split_add_path diff --cached --name-only --diff-filter=A
@@ -610,13 +490,11 @@ if [ "${HANDOVER_WORKER_SPLIT_OK:-}" != "1" ]; then
     fi
 fi
 
-# Anything left?
 if git -C "$handover_repo" diff --cached --quiet; then
     echo "auto-commit: no *.md changes to commit — nothing to do."
     exit 0
 fi
 
-# Commit. Prefix the message so handover commits are greppable.
 if ! git -C "$handover_repo" commit -m "handover: ${MESSAGE}" 2>/tmp/auto-commit.err.$$; then
     echo "ERR auto-commit: git commit failed:" >&2
     cat /tmp/auto-commit.err.$$ >&2
@@ -633,8 +511,6 @@ else
 fi
 
 if [ "$DO_PUSH" -eq 1 ]; then
-    # On the branched path, use `-u` so subsequent pushes are no-prompt
-    # for the same branch. The set-upstream is idempotent.
     if [ -n "$target_branch" ]; then
         push_args=(-u origin "$target_branch")
     else
@@ -647,11 +523,6 @@ if [ "$DO_PUSH" -eq 1 ]; then
         exit 5
     fi
     rm -f /tmp/auto-commit.err.$$
-    # best-effort PR open/update on the branched path.
-    # Skipped when HANDOVER_PR_AUTO=0, when not on a handover/* branch,
-    # or when pr-open.sh is missing. Failures inside pr-open are
-    # already treated as best-effort (exit 0); auto-commit must never
-    # fail because of a PR-layer issue.
     pr_open_script="$SCRIPT_DIR/pr-open.sh"
     if [ -n "$target_branch" ] \
         && [ "${HANDOVER_PR_AUTO:-1}" != "0" ] \

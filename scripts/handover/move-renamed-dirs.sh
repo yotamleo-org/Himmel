@@ -51,8 +51,6 @@ awk -F'\t' -v s="$slice" '!/^[[:space:]]*#/ && $5 == s && ($3 == "directory" || 
   "$registry" > "$tmp/rows" || exit 2
 [ -s "$tmp/rows" ] || { echo "move-renamed-dirs: no directory or path rows for slice $slice in $registry" >&2; exit 2; }
 
-# rewrite <apply|count>: read NUL-separated file names on stdin, print
-# "<count><TAB><file>" for each file with old spellings, rewrite it when apply.
 # shellcheck disable=SC2016  # perl source: $ must not expand here
 REWRITE='
 use strict; use warnings;
@@ -89,7 +87,7 @@ while (my $f = <STDIN>) {
 '
 rewrite() { perl -e "$REWRITE" "$1" "$tmp/rows"; }
 
-report() { # report <rewrite output file> - print it and a total, return 1 when it is not empty
+report() {
   [ -s "$1" ] || return 0
   cat "$1" # read-sink-ok: callers pass only this script's own rewrite output under $tmp
   awk -F'\t' '{ n += $1 } END { printf "total: %d replacements in %d files\n", n, NR }' "$1"

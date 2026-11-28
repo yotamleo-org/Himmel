@@ -27,19 +27,14 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
 # shellcheck disable=SC1091
 if . "$SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 # shellcheck source=../lib/handover-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/handover-path.sh"
-# default_branch() resolves the handover repo's default (main OR master)
-# for the PR base / merged-check below.
 # shellcheck source=../guardrails/lib.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../guardrails/lib.sh"
-# Forge-dispatch seam: the PR-state queries route through forge_*,
-# so flush works against a GitHub or Bitbucket Cloud handover repo.
 # shellcheck source=../lib/forge.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/forge.sh"
@@ -51,8 +46,6 @@ GIT_CMD="${GIT_CMD:-git}"
 DRY_RUN=0
 CLEANUP=0
 NO_PR_OPEN=0
-# Empty unless explicitly pinned; resolved to the handover repo's default
-# branch (main OR master) once the repo root is known.
 DEFAULT_BASE="${HANDOVER_PR_BASE:-}"
 
 usage() {
@@ -110,18 +103,12 @@ if ! handover_repo=$($GIT_CMD -C "$root" rev-parse --show-toplevel 2>&1); then
     exit 2
 fi
 
-# Resolve the PR base = the handover repo's default branch (main OR master),
-# unless HANDOVER_PR_BASE pinned it explicitly above.
 if [ -z "$DEFAULT_BASE" ]; then
     DEFAULT_BASE=$(default_branch "$handover_repo")
 fi
 
-# Forge queries run pinned to the handover repo — its origin determines the
-# forge — regardless of flush's own cwd.
 forge_in_handover() { ( cd "$handover_repo" && "$@" ); }
 
-# Detect whether the forge CLI is usable (forge resolvable + authenticated).
-# When unusable, fall back to "report + dump commands" mode for the PR step.
 forge_usable=1
 if ! forge_in_handover forge_detect >/dev/null 2>&1; then
     forge_usable=0
@@ -132,8 +119,6 @@ if [ "$forge_usable" -eq 0 ] && [ "$NO_PR_OPEN" -eq 0 ]; then
     echo "flush: WARNING — forge CLI not usable (missing or unauthenticated). PR-open step will be replaced with command dumps." >&2
 fi
 
-# Collect local handover/* branches. Sorted for deterministic output.
-# bash 3.2-safe (macOS): no mapfile.
 branches=()
 while IFS= read -r _line; do branches+=("$_line"); done < <($GIT_CMD -C "$handover_repo" for-each-ref --format='%(refname:short)' 'refs/heads/handover/' 2>/dev/null | sort)
 
@@ -142,10 +127,7 @@ if [ ${#branches[@]} -eq 0 ]; then
     exit 0
 fi
 
-# Ensure origin/<default> is up-to-date for the merged check. Best-effort.
 $GIT_CMD -C "$handover_repo" fetch -q origin "$DEFAULT_BASE" 2>/dev/null || true
-
-# Per-branch reconciliation -------------------------------------------
 
 unpushed=0
 pushed=0
@@ -164,9 +146,7 @@ for branch in "${branches[@]}"; do
     pr_state="-"
     merged_state="-"
 
-    # 1. Push state -----------------------------------------------------
     if $GIT_CMD -C "$handover_repo" rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null 2>&1; then
-        # an unanswered count must not read as in-sync: "unknown" falls through to a push attempt
         # shellcheck disable=SC2086  # GIT_CMD may carry leading args, as on every other call here
         if run_or_unknown $GIT_CMD -C "$handover_repo" rev-list --count "origin/$branch..$branch"; then
             ahead="$RESULT_OUT"
@@ -194,13 +174,11 @@ for branch in "${branches[@]}"; do
         fi
     fi
 
-    # 2. PR state -------------------------------------------------------
     if [ "$NO_PR_OPEN" -eq 1 ]; then
         pr_state="skipped"
     elif [ "$forge_usable" -eq 0 ]; then
         pr_state="FORGE-UNAVAIL"
         pr_dumped=$((pr_dumped+1))
-        # Dump the command operator should run.
         echo "flush: forge CLI unavailable — to open the PR for $branch, run:" >&2
         echo "    cd $handover_repo && git checkout $branch && bash $SCRIPT_DIR/pr-open.sh --base $DEFAULT_BASE" >&2
     else
@@ -212,8 +190,6 @@ for branch in "${branches[@]}"; do
             if [ "$DRY_RUN" -eq 1 ]; then
                 pr_state="WOULD-open"
             else
-                # pr-open.sh requires HEAD on the target branch. Switch + invoke,
-                # then restore the prior branch on exit.
                 prior=$($GIT_CMD -C "$handover_repo" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
                 if $GIT_CMD -C "$handover_repo" checkout -q "$branch" 2>/dev/null; then
                     if ( cd "$handover_repo" && GH_CMD="$GH_CMD" bash "$SCRIPT_DIR/pr-open.sh" --base "$DEFAULT_BASE" >/dev/null 2>&1 ); then
@@ -234,22 +210,12 @@ for branch in "${branches[@]}"; do
         fi
     fi
 
-    # 3. Merged state ---------------------------------------------------
-    # `merge-base --is-ancestor <branch> origin/<default>` covers
-    # fast-forward + merge-commit (tip is an ancestor of the default branch).
-    # For squash-merged branches, the tip is NOT an
-    # ancestor; instead detect via `git cherry origin/<default> <branch>`
-    # — all commits with a `-` prefix means everything was applied upstream.
     is_merged=0
     if $GIT_CMD -C "$handover_repo" merge-base --is-ancestor "$branch" "origin/$DEFAULT_BASE" 2>/dev/null; then
         is_merged=1
     else
-        # Squash detection: are all commits on <branch> patch-equivalent to
-        # commits on origin/<default>? `git cherry` prints `+` for missing,
-        # `-` for applied. Empty `+` output → all applied → merged.
         if $GIT_CMD -C "$handover_repo" rev-parse --verify --quiet "origin/$DEFAULT_BASE" >/dev/null 2>&1; then
             cherry_missing=$($GIT_CMD -C "$handover_repo" cherry "origin/$DEFAULT_BASE" "$branch" 2>/dev/null | grep -c '^+' || true)
-            # `wc -l`-style — but cherry_missing is the count; treat 0 as merged.
             if [ "$cherry_missing" = "0" ]; then
                 is_merged=1
             fi
@@ -258,7 +224,6 @@ for branch in "${branches[@]}"; do
     if [ "$is_merged" -eq 1 ]; then
         merged_reported=$((merged_reported+1))
         if [ "$CLEANUP" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
-            # Don't delete the currently-checked-out branch.
             current=$($GIT_CMD -C "$handover_repo" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
             if [ "$branch" = "$current" ]; then
                 merged_state="merged-held"
@@ -277,8 +242,6 @@ for branch in "${branches[@]}"; do
     printf '%-50s %-15s %-15s %-10s\n' "$branch" "$push_state" "$pr_state" "$merged_state"
 done
 
-# Summary -------------------------------------------------------------
-
 echo
 echo "===================================="
 echo "flush summary:"
@@ -296,7 +259,4 @@ echo "  merged           : $merged_reported"
 echo "  errors           : $errors"
 echo "===================================="
 
-# Always exit 0 — per-branch errors are surfaced in the table, but a
-# sweep is best-effort by design (a single broken branch shouldn't
-# block the rest).
 exit 0

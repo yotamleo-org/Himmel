@@ -19,7 +19,7 @@ mode="resume" id="" repo_root=""
 while [ $# -gt 0 ]; do case "$1" in
   --list) mode="list"; shift;;
   --repo-root) [ $# -ge 2 ] || { echo "resume.sh: --repo-root needs a value" >&2; exit 2; }
-               repo_root="$2"; shift 2;;   # test/override hook (mirrors resolve-active-item.sh)
+               repo_root="$2"; shift 2;;
   -h|--help) echo "usage: resume.sh <#N|PROJECT-N|N>   |   resume.sh --list" >&2; exit 0;;
   --*) echo "resume.sh: unknown flag '$1'" >&2; exit 2;;
   *) if [ -n "$id" ]; then echo "resume.sh: too many arguments (one ID only)" >&2; exit 2; fi
@@ -34,10 +34,6 @@ if [ "$mode" = "resume" ] && [ -z "$id" ]; then
   echo "resume.sh: no ID given (use --list for the picker)" >&2; exit 2
 fi
 
-# handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
-# An exported HANDOVER_DIR wins (load_dotenv only fills an absent key). When it
-# differs from the .env root /handover-setup chose, say so in one line instead
-# of silently searching the other folder.
 # shellcheck disable=SC1091
 if . "$SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null; then
   if [ -n "${HANDOVER_DIR-}" ]; then
@@ -48,7 +44,6 @@ if . "$SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null; then
   fi
   load_dotenv HANDOVER_DIR 2>/dev/null || true
 fi
-# --- handover root + repo/bucket resolution (mirrors resolve-active-item.sh) ---
 # shellcheck source=/dev/null
 . "$SCRIPT_DIR/../lib/handover-path.sh" || { echo "resume.sh: cannot source handover-path.sh" >&2; exit 2; }
 root="$(handover_root)" || { echo "resume.sh: handover root unresolved" >&2; exit 2; }
@@ -64,9 +59,6 @@ rr_canon="$(canon "$(canon_path "$repo_root" || printf '%s' "$repo_root")")"
 
 reg="${HANDOVER_REGISTRY:-$HOME/.claude/handover/registry.json}"
 [ -f "$reg" ] || { echo "resume.sh: registry not found ($reg)" >&2; exit 3; }
-# node exits 0 (match, prints user\tbucket\tjira), 1 (no matching repo ->
-# graceful skip), or 2 (registry unreadable -> hard error). Same contract as
-# resolve-active-item.sh.
 meta="$(REG="$reg" RR="$rr_canon" node -e '
   const fs=require("fs"), e=process.env;
   let j; try{ j=JSON.parse(fs.readFileSync(e.REG,"utf8")); }catch(err){ console.error("resume.sh: registry parse error: "+err.message); process.exit(2); }
@@ -88,23 +80,21 @@ jira_uc="$(printf '%s' "$jira" | tr '[:lower:]' '[:upper:]')"
 
 state_root="$root/$user"
 base="$state_root/$bucket"
-[ -d "$base" ] || base="$state_root"     # no-bucket (flat) fallback
+[ -d "$base" ] || base="$state_root"
 
-# --- helpers ---
 item_status(){ grep -m1 '^\*\*Status:\*\*' "$1" 2>/dev/null | sed 's/^\*\*Status:\*\*[[:space:]]*//'; }
 is_active(){ case "$1" in not-started|in-progress|pending|planned|blocked) return 0;; *) return 1;; esac; }
 
-# --- list mode (No-ID picker feed: ID<TAB>slug<TAB>status<TAB>type per line) ---
 if [ "$mode" = "list" ]; then
   printed=0
-  emit(){ # $1=dir $2=primary-file $3=type
+  emit(){
     local d="$1" f="$2" t="$3" bn st id2 slug
     [ -d "$d" ] || return 0
     [ -f "$d/$f" ] || return 0
     st="$(item_status "$d/$f")"
     is_active "$st" || return 0
     bn="$(basename "$d")"
-    id2="$(printf '%s' "$bn" | sed -En "s/^(#?${jira_uc}-[0-9]+|#[0-9]+).*/\1/p")"
+    id2="$(printf '%s' "$bn" | sed -En "s/^(#?${jira_uc}-[0-9]+|[#][0-9]+).*/\1/p")"
     [ -n "$id2" ] || id2="$bn"
     slug="${bn#"$id2"-}"
     printf '%s\t%s\t%s\t%s\n' "$id2" "$slug" "$st" "$t"
@@ -117,22 +107,17 @@ if [ "$mode" = "list" ]; then
   exit 0
 fi
 
-# --- resume mode: normalize ID -> scan forms ---
-raw="${id#\#}"                            # strip a leading #
+raw="${id#\#}"
 if printf '%s' "$raw" | grep -qiE '^[A-Za-z][A-Za-z0-9-]*-[0-9]+$'; then
-  # PROJECT-K form (incl. multi-part keys like LUNA-BRAIN-5) -> key namespace only
-  # (charset-bounded: alnum + hyphen only — no shell metacharacters reach the globs)
   key="$(printf '%s' "$raw" | tr '[:lower:]' '[:upper:]')"
   forms=("$key")
 elif printf '%s' "$raw" | grep -qE '^[0-9]+$'; then
-  # bare numeric -> both <JIRA>-N and #N namespaces (routing.md v2 rule)
   forms=("${jira_uc}-${raw}" "#${raw}")
 else
   echo "resume.sh: invalid ID '$id' (want #N, ${jira_uc}-N, or a bare number)" >&2
   exit 2
 fi
 
-# --- scan for the item dir (standalone, epic, epic-task; first match wins) ---
 item_dir="" item_file=""
 for form in "${forms[@]}"; do
   for pair in "standalones|brief.md" "epics|master-plan.md"; do
@@ -153,8 +138,6 @@ if [ -z "$item_dir" ]; then
   exit 3
 fi
 
-# --- latest next-session-*.md -> Cold-Start Prompt block (trimmed) ---
-# Highest N by numeric compare (portable — no ls / no `sort -V`).
 latest="" latest_n=-1
 for f in "$item_dir"/next-session-*.md; do
   [ -f "$f" ] || continue
@@ -184,11 +167,9 @@ else
   cat "$item_dir/$item_file"
 fi
 
-# --- open bugs + latest CR findings panel (prints nothing when clean) ---
 panel="$(bash "$SCRIPT_DIR/resume-context.sh" --item "$item_dir")"
 [ -n "$panel" ] && printf '\n%s\n' "$panel"
 
-# --- stale nudge (top-3 lingering/zombie bullets from tech-debt.md) ---
 td="$state_root/tech-debt.md"
 if [ -f "$td" ]; then
   nudge="$(awk '

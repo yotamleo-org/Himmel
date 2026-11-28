@@ -36,9 +36,6 @@ if [ $# -gt 0 ] || [ ! -r "$runner" ] || [ "${#suites[@]}" -eq 0 ]; then
   exit 2
 fi
 
-# table <VAR> — the body of the runner's `VAR="…"` block, entries one per line.
-# Exit 1 when the block opens but never closes: an unterminated table swallows
-# the rest of the runner, so it is unparseable, not merely long.
 table() { awk -v v="$1" '$0 == v "=\"" {on=1; next} on && $0 == "\"" {closed=1; exit} on; END {exit on && !closed}' "$runner"; }
 if ! skip_list="$(table SKIP_LIST)" || ! tier_list="$(table SUITE_TIER_DEFAULT)"; then
   echo "suite-coverage.sh: $runner has an unterminated SKIP_LIST / SUITE_TIER_DEFAULT table — not a run-shell-tests.sh this helper understands" >&2
@@ -50,18 +47,6 @@ if [ -z "$skip_list" ] || [ -z "$tier_list" ]; then
   exit 2
 fi
 
-# cap <suite> — the runner's per-suite timeout, READ AS DATA: the
-# runner's shell is never sourced or eval'd. cap_arms holds "<glob-list><TAB><N>"
-# per arm of the function's Linux `case "${1#./}"`; the `*)` arm is the default.
-# The reader is a closed grammar: inside the case, a comment or blank line is
-# skipped and every other line must be a header `    <glob>[|<glob>]...)`
-# (4 spaces, no quote, paren, space or comment) followed by exactly one
-# 6-space body line ending in `;;`: `printf 'N' ;;`, the `*` arm's
-# `printf '%s' "$SUITE_TIMEOUT" ;;` (the default), or
-# `if [ "${V:-d}" = lit ] || ...; then printf 'A'; else printf 'B'; fi ;;`, which
-# is evaluated as data against the unset environment (a test is true when its
-# default equals its literal). Any other line makes the table unreadable (exit 2),
-# never a guessed cap.
 cap_arms="$(awk '
   function fail(m) { print "!ERR\t" NR ": " m; bad = 1; exit }
   function done_arm(v) { print pat "\t" v; if (pat == "*") star = 1; arm = 0 }
@@ -127,8 +112,6 @@ cap() {
   return 1
 }
 
-# entry_for <table> <suite> — the table line designating the suite (full-path
-# match on a "/" boundary, same as the runner's suite_entry_matches).
 entry_for() {
   local line path
   while IFS= read -r line; do
@@ -149,7 +132,6 @@ for s in "${suites[@]}"; do
       echo "$s: runs in PR CI (ci-quick claude-startup group)"
     elif grep -q 'superseded by' <<< "$reason"; then
       wrappers="$(grep -o 'test-[A-Za-z0-9._-]*\.sh' <<< "$reason" | grep -vxF "$(basename "$s")" | awk '!seen[$0]++' | paste -sd, - | sed 's/,/, /g')"
-      # a wrapper carries the coverage only if it exists next to the monolith and is not itself skipped
       lost=""
       for w in $(tr -d ',' <<< "$wrappers"); do
         wp="$(dirname "$s")/$w"

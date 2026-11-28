@@ -32,16 +32,12 @@ export UNGUARDED_LAUNCH_OK=1
 printf '#!/usr/bin/env bash\necho "bank-preflight: worker=unknown five_hour=9.0 seven_day=91.0 extra_usage=n/a"\necho PROCEED\n' > "$tmp/facts-bank.sh"
 printf '#!/usr/bin/env bash\necho "#5 [DEMO-1] stub pr (feat/x)"\n' > "$tmp/facts-prs.sh"
 export HANDOFF_FACTS_BANK="$tmp/facts-bank.sh" HANDOFF_FACTS_PRS="$tmp/facts-prs.sh"
-# `next` refuses on an open PR with no live worker or queue hold: an empty PR list keeps this suite off the real gh
 printf '[]\n' > "$tmp/orphan-prs-none.json"
 export ORPHAN_PR_CHECK_PRS="$tmp/orphan-prs-none.json"
 
 fails=0
 check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 
-# Every Live-state field and where `next` puts it. CARRIED fields span shifts;
-# SEEDED fields are per-shift. Both land verbatim in the successor doc's own
-# Live state; the HANDOFF only points at it. Add a new field here first.
 carried_fields="board
 tracker
 epics
@@ -74,14 +70,12 @@ root="$tmp/handovers"
 export HIMMEL_RELEASE_STATE_DIR="$tmp/releases"
 mkdir -p "$root" "$HIMMEL_RELEASE_STATE_DIR"
 today="$(date +%F)"
-# chief.sh re-reads `date +%F` per call: pin it so a run crossing UTC midnight keeps one day
 datepin="$tmp/datepin"; mkdir -p "$datepin"
 printf '#!/bin/sh\nif [ "$*" = "+%%F" ]; then echo %s; else exec %s "$@"; fi\n' "$today" "$(command -v date)" > "$datepin/date"; chmod +x "$datepin/date"
 PATH="$datepin:$PATH"; export PATH
 chief() { ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$tmp/work" bash "$C" "$@" ); }
 live_state() { awk '$0 == "## Live state" { f = 1; next } f && /^## / { exit } f' "$1"; }
 
-# --- 1: the field list matches the template and chief.sh ------------------
 tpl="$REPO_REAL/docs/handover/chief-template.md"
 tpl_fields="$(awk '
     $0 == "## Live state" { f = 1; next }
@@ -101,7 +95,6 @@ EOF
 check "1 every template/chief.sh Live-state field is in the test's field list; unlisted:${missing:- none}" "${missing:- none}" " none"
 check "1 the carry loop in chief.sh was found" "$([ -n "$sh_fields" ] && echo yes)" "yes"
 
-# --- 2: the round trip ------------------------------------------------------
 chief new --bucket rtsrc >/dev/null 2>&1
 docA="$root/tester/rtsrc/DEMO-nextleg-${today}A-chief.md"
 docB="$root/tester/rtdst/DEMO-nextleg-${today}B-chief.md"
@@ -123,7 +116,6 @@ rm: HIMMEL-rm-fixture /fixture/rm/doc.md epoch=2
 focus-version: v1.1.3
 focus-plan: /fixture/plan/focus-plan.md
 '
-# ENVIRON, not `-v`: BSD awk (macOS) refuses a newline in a -v value.
 LIVE="$fixture_live" awk '
     $0 == "## Live state" { f = 1; print; next }
     f && /^workers:/ { printf "%s\n", ENVIRON["LIVE"]; skip = 1; next }
@@ -153,18 +145,15 @@ check "2 HANDOFF carries no copy of a worker nonce" "$(grep -c 'AP-N[12]-' "$han
 check "2 successor doc has no placeholder decisions: none" "$(grep -Fxc 'decisions: none' "$docB" 2>/dev/null)" "0"
 check "2 successor doc has no unrendered slot" "$(grep -c '{{[A-Z_]*}}' "$docB" 2>/dev/null)" "0"
 
-# Missing seeding would leave both the first chief and a legacy successor unable to wake the RM.
 mkdir -p "$HIMMEL_RELEASE_STATE_DIR/R1"
 printf '{}\n' > "$HIMMEL_RELEASE_STATE_DIR/R1/release.json"
 chief new --bucket seeded >/dev/null 2>&1
 seedA="$root/tester/seeded/DEMO-nextleg-${today}A-chief.md"
 check "3 new seeds the unique declaration, not the bucket or version" "$(live_state "$seedA" | grep '^release:')" "release: R1"
-# Legacy docs have no line; next must repair them too.
 grep -v '^release:' "$seedA" > "$seedA.new" && mv "$seedA.new" "$seedA"
 chief next --bucket seeded --doc "$seedA" >/dev/null 2>&1
 seedB="$root/tester/seeded/DEMO-nextleg-${today}B-chief.md"
 check "3 next seeds a legacy doc's missing release" "$(live_state "$seedB" | grep '^release:')" "release: R1"
-# Explicit disable is not an absent line.
 awk '{ print; if ($0 == "## Live state") print "release: none" }' "$seedA" > "$seedA.new" && mv "$seedA.new" "$seedA"
 chief next --bucket disabled --doc "$seedA" >/dev/null 2>&1
 check "3 next preserves explicit none" "$(live_state "$root/tester/disabled/DEMO-nextleg-${today}B-chief.md" | grep '^release:')" "release: none"
@@ -177,7 +166,6 @@ ambiguousA="$root/tester/ambiguous/DEMO-nextleg-${today}A-chief.md"
 check "3 ambiguous new writes a nonempty doc" "$([ -s "$ambiguousA" ] && echo yes)" "yes"
 check "3 new never chooses among multiple declarations" "$(live_state "$ambiguousA" | grep '^release:')" ""
 rm -rf "$HIMMEL_RELEASE_STATE_DIR/R1" "$HIMMEL_RELEASE_STATE_DIR/R2"
-# Without an override the canonical repo bucket is repo, even with --bucket foreign.
 mkdir -p "$root/tester/repo/release/R3"
 printf '{}\n' > "$root/tester/repo/release/R3/release.json"
 unset HIMMEL_RELEASE_STATE_DIR

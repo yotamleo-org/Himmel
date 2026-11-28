@@ -3,15 +3,10 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; R="$HERE/resolve-active-item-report.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/test-resolve-active-item-report.XXXXXX")" || exit 1
-tmp="$(cd "$tmp" && pwd -P)"  # macOS: /var/folders -> /private/var (git reports the real path)
+tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
 fails=0; check(){ [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 
-# tmp itself is the fixture repo root: resolve-active-item.sh derives
-# repo_root from git when --repo-root is not passed, and this wrapper never
-# forwards --repo-root (it only ever takes --branch, matching pr-check.md's
-# own call shape), so the wrapper's invocation must run with cwd inside a
-# registered git repo.
 git -C "$tmp" init -q
 git -C "$tmp" -c user.name=t -c user.email=t@t commit -q --allow-empty -m x
 

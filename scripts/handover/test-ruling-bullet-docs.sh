@@ -18,7 +18,6 @@ fails=0
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 
-# 1. plain-fact RESOLVED wording present, old "what was ruled" wording gone
 if grep -qF 'ruling received, see chief message' "$PREFACE"; then
     pass "RESOLVED rule names the plain-fact wording"
 else
@@ -30,27 +29,19 @@ else
     pass "RESOLVED rule no longer asks the worker to write what was ruled"
 fi
 
-# approval word may sit before or after the bullet noun; bare GO counts
 KW='(GO( <pr>)?|approved|authoris|authoriz|token)'
-# the optional prefix captures a negation of the write directive itself, so only
-# "never/do not write ..." is exempt, not any sentence that says "not" later on
 NEG="((never|do not|don't|not) +)?"
 BAD_RE="${NEG}(write|record|append)[^.]{0,80}(bullet|Results)[^.]{0,80}${KW}[^.]*|${NEG}(write|record|append)[^.]{0,80}${KW}[^.]{0,80}(bullet|Results)[^.]*"
-# 2. no preface instructs the worker to write GO / approval / token text into a doc bullet
 bad=0
 for f in "$DOCS"/handover/worker-preface*.md "$DOCS"/handover/worker-sections/*.md; do
-    # lines joined so an instruction wrapped across lines is still one sentence
     if [ ! -r "$f" ]; then fail "$(basename "$f") unreadable"; bad=1; continue; fi
     joined="$(tr '\n' ' ' < "$f")"
-    # LC_ALL=C: a multibyte [^.]{0,80} exceeds ugrep's complexity limit, and the
-    # resulting rc=2 would otherwise read as "no match" (vacuous pass)
     found="$(printf '%s\n' "$joined" | LC_ALL=C grep -oiE "$BAD_RE")"
     rc=$?
     if [ "$rc" -gt 1 ]; then fail "$(basename "$f") scan errored (grep rc=$rc)"; bad=1; continue; fi
     hit="$(printf '%s\n' "$found" | grep -viE '^(never|do not|don.t|not) |no token|release-token' | head -n 1)"
     if [ -n "$hit" ]; then fail "$(basename "$f") tells the worker to write approval/GO/token text into a bullet: $hit"; bad=1; fi
 done
-# positive control: the same scan must catch a wrapped bad instruction
 for c in 'Always write the GO into your\nResults bullet along with your\ntoken.\n' \
          'Always write GO into your Results bullet.\n' \
          'Record the approved merge in a Results bullet.\n' \
@@ -60,7 +51,6 @@ for c in 'Always write the GO into your\nResults bullet along with your\ntoken.\
 done
 [ "$bad" -eq 0 ] && pass "no worker preface asks for approval/GO/token text in a doc bullet"
 
-# 3. quote-back stays in the reply, stated in the preface
 # shellcheck disable=SC2016  # literal backticks, nothing to expand
 qb="$(tr '\n' ' ' < "$PREFACE" | grep -oiE 'quote-back[^.]*goes only in your `SendMessage` reply')"
 if [ -n "$qb" ]; then
@@ -69,7 +59,6 @@ else
     fail "preface keeps the token quote-back in the reply"
 fi
 
-# 4. SUCCESSION grammar tick.sh parses is intact
 # shellcheck disable=SC2016  # literal backticks, nothing to expand
 if grep -qF -- '`- SUCCESSION accepted: <new chief session> replaces <old>`' "$DOCS/handover/worker-sections/succession.md"; then
     pass "SUCCESSION accepted bullet grammar unchanged"

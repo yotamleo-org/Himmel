@@ -29,10 +29,9 @@ fails=0
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 flat() { tr '\n' ' ' | tr -s ' '; }
-contains() {  # contains <label> <haystack> <needle>  (case-insensitive, fixed, whitespace-flattened)
+contains() {
     if printf '%s\n' "$2" | flat | grep -iF -- "$3" > /dev/null; then pass "$1"; else fail "$1 (missing '$3')"; fi
 }
-# section <file> <heading-regex> -- the body under a heading, up to the next heading of any level
 section() {
     awk -v re="$2" '
         $0 ~ re { f = 1; next }
@@ -45,7 +44,6 @@ for f in "$PREFACE" "$SHELL_SECTION" "$CHIEF" "$MERGES" "$PLAYBOOK" "$AFK" "$RES
     [ -r "$f" ] || { printf 'FAIL - unreadable %s\n' "$f"; exit 1; }
 done
 
-# --- 1. worker-preface.md: names the path, the BLOCKED shape, the loop rule ----
 ship="$(section "$PREFACE" '^## Shipping')"
 [ -n "$ship" ] || fail 'worker-preface.md has a "## Shipping" section'
 contains 'preface Shipping names the resolve CLI' "$ship" 'thread-resolve-action-cli.mjs'
@@ -58,7 +56,6 @@ contains 'preface Shipping names the rejected reason the hook accepts' "$ship" '
 work="$(section "$PREFACE" '^## How you work')"
 contains 'preface: a classifier denial on a loop shape is a shape denial' "$work" 'a denied loop is a shape denial'
 
-# --- 2. worker-sections/shell-and-tests.md: the full call --------------------
 shell="$(cat "$SHELL_SECTION")"
 contains 'shell section spells the full resolve call' "$shell" 'thread-resolve-action-cli.mjs --owner <o> --repo <r> --number <pr> --thread-id'
 contains 'shell section lists the followup reason' "$shell" 'followup HIMMEL-<n>'
@@ -66,7 +63,6 @@ contains 'shell section lists the rejected reason' "$shell" 'rejected <why>'
 contains 'shell section: one literal call per thread' "$shell" 'one literal call per thread, never a loop'
 contains 'shell section: the chief resolves a denied thread itself' "$shell" 'the chief verifies each thread against the head and resolves it itself'
 
-# --- 3. chief template + merges section: the chief resolves, never the operator
 merges_tpl="$(section "$CHIEF" '^## Merges')"
 contains 'chief template Merges names BLOCKED resolve' "$merges_tpl" 'BLOCKED resolve'
 contains 'chief template Merges: never the operator' "$merges_tpl" 'never the operator'
@@ -76,13 +72,11 @@ contains 'merges section: verify against the PR head first' "$merges" 'against t
 contains 'merges section: the chief runs the same CLI with a reason' "$merges" 'run the same CLI with the matching reason'
 contains 'merges section names the ruling it codifies' "$merges" 'N2224'
 
-# --- 4. stuck-playbook + overnight-mode: the carve-out from "defer to the operator"
 contains 'stuck-playbook carves review-thread writes out of the operator defer' "$(cat "$PLAYBOOK")" 'review-thread resolve or reply'
 contains 'stuck-playbook sends them to the chief' "$(cat "$PLAYBOOK")" 'a review-thread write goes to the chief instead'
 contains 'afk-mode step 11: a review-thread resolve is never an operator action' "$(cat "$AFK")" 'review-thread resolve is never an operator action'
 contains 'afk-mode external writes: the review-thread exception' "$(cat "$AFK")" 'A review-thread resolve is the exception'
 
-# --- 5. /gh-pr-resolve passes the reason the CLI now requires --------------
 # shellcheck disable=SC2016  # the literal "$2" is the needle
 contains '/gh-pr-resolve passes --reason' "$(cat "$RESOLVE_CMD")" '--reason "$2"'
 

@@ -12,10 +12,8 @@ fail=0
 ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; [ -n "${2:-}" ] && printf '    got: %s\n' "$2"; fail=1; }
 
-# a hook may export repo-location variables; they must not redirect the fixture's git calls
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 
-# a repo whose origin/main the script fetches and compares against --latest-sha
 git init -q --bare -b main "$tmp/origin.git"
 git init -q -b main "$tmp/work"
 git -C "$tmp/work" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one
@@ -23,23 +21,19 @@ git -C "$tmp/work" remote add origin "$tmp/origin.git"
 git -C "$tmp/work" push -q origin main 2>/dev/null
 TIP="$(git -C "$tmp/work" rev-parse HEAD)"
 
-# runraw <desc> <expected-rc> <expected-ere> [args] -- uses $tmp/{pr,base,latest,pr-cases,base-cases}
 runraw() {
   local d="$1" want="$2" re="$3" out rc
   shift 3
   out=$(cd "$tmp/work" && bash "$MF" --pr "$tmp/pr" --main-base "$tmp/base" --main-latest "$tmp/latest" --pr-cases "$tmp/pr-cases" --base-cases "$tmp/base-cases" --main-base-conclusion failure "$@" 2>&1); rc=$?
   if [ "$rc" -eq "$want" ] && grep -Eq -- "$re" <<< "$out"; then ok "$d"; else bad "$d (rc=$rc, want $want)" "$out"; fi
 }
-# run = runraw with valid sha flags; later flags in "$@" override these
 run() { local d="$1" want="$2" re="$3" mb; shift 3; mb="$(git -C "$tmp/work" merge-base origin/main HEAD)"; runraw "$d" "$want" "$re" --base-sha "$mb" --main-base-sha "$mb" --latest-sha "$TIP" --pr-sha "$(git -C "$tmp/work" rev-parse HEAD)" "$@"; }
-# set3 writes the three job files; each red row gets the one case `c1` in the case files
 set3() {
   printf '%b' "$1" > "$tmp/pr"; printf '%b' "$2" > "$tmp/base"; printf '%b' "$3" > "$tmp/latest"
   awk -F'\t' '$2=="failure"||$2=="timed_out"||$2=="startup_failure" {print $1"\tc1"}' "$tmp/pr" > "$tmp/pr-cases"
   awk -F'\t' '$2=="failure"||$2=="timed_out"||$2=="startup_failure" {print $1"\tc1"}' "$tmp/base" > "$tmp/base-cases"
 }
 
-# the defect: green at base, red on the PR, green on latest = the PR's own red
 set3 'shell-tests\tfailure\nlint\tsuccess\n' 'shell-tests\tsuccess\nlint\tsuccess\n' 'shell-tests\tsuccess\nlint\tsuccess\n'
 run "green at base + red on PR + green on latest: REFUSE (the PR's own red)" 1 'REFUSE.*shell-tests.*not inherited'
 
@@ -64,13 +58,11 @@ run "red on latest main too: REFUSE" 1 'REFUSE.*a.*not proven fixed'
 set3 'a\tsuccess\nb\tskipped\n' 'a\tsuccess\n' 'a\tsuccess\n'
 run "nothing red: no merge-forward needed" 3 'nothing red'
 
-# awk skips a directory with rc 0, which would read as "nothing red"
 set3 'a\tfailure\n' 'a\tfailure\n' 'a\tsuccess\n'
 rm -f "$tmp/pr"; mkdir "$tmp/pr"
 run "PR job file is a directory (unparseable): usage, never 'nothing red'" 2 'usage'
 rmdir "$tmp/pr"
 
-# F1: the base run sha check is mandatory
 set3 'a\tfailure\n' 'a\tfailure\n' 'a\tsuccess\n'
 run "base run sha differs from the merge-base: REFUSE" 1 'REFUSE.*merge-base' --base-sha abc123 --main-base-sha def456
 runraw "no sha flags at all: usage, never ALLOW" 2 'usage'
@@ -78,16 +70,12 @@ runraw "empty --base-sha and --main-base-sha: usage, never ALLOW" 2 'usage' --ba
 runraw "--base-sha without --main-base-sha: usage" 2 'usage' --base-sha abc123 --latest-sha "$TIP"
 runraw "--main-base-sha without --base-sha: usage" 2 'usage' --main-base-sha abc123 --latest-sha "$TIP"
 
-# the stated base must be the real merge-base of origin/main and HEAD, not any equal pair
 run "--base-sha and --main-base-sha agree but are not the merge-base: REFUSE" 1 'REFUSE.*not the merge-base' --base-sha abc123 --main-base-sha abc123
 
-# the PR run must be the run of HEAD, not an older one that predates the PR's own red
 run "--pr-sha is not HEAD: REFUSE (an older PR run)" 1 'REFUSE.*--pr run is for deadbeef' --pr-sha deadbeef
 runraw "--pr-sha omitted: usage, never ALLOW" 2 'usage' --base-sha abc123 --main-base-sha abc123 --latest-sha "$TIP"
 runraw "--pr-sha empty: usage, never ALLOW" 2 'usage' --base-sha abc123 --main-base-sha abc123 --latest-sha "$TIP" --pr-sha ''
 
-# F3: the latest run must be ON origin/main and at or after the verdict run;
-# main CI is a cron, so it is usually behind the tip
 runraw "--latest-sha omitted: usage, never ALLOW" 2 'usage' --base-sha abc123 --main-base-sha abc123
 runraw "--latest-sha empty: usage, never ALLOW" 2 'usage' --base-sha abc123 --main-base-sha abc123 --latest-sha ''
 run "--latest-sha is a full sha that is not a commit here: REFUSE (a foreign run posing as latest)" 1 'REFUSE.*not on origin/main' --latest-sha dddddddddddddddddddddddddddddddddddddddd
@@ -98,7 +86,6 @@ run "latest run predates the merge-base: REFUSE (it proves nothing about the bas
 TIP="$(git -C "$tmp/work" rev-parse HEAD)"
 run "--latest-sha equals the fetched origin/main: ALLOW" 0 'ALLOW'
 run "ALLOW names the validated tip to merge, not a fresh origin/main" 0 "git merge $TIP"
-# the cron world: origin/main moved on after the latest completed run, which still descends from the base
 git clone -q "$tmp/origin.git" "$tmp/other"
 git -C "$tmp/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m three
 git -C "$tmp/other" push -q origin main 2>/dev/null
@@ -107,8 +94,6 @@ run "latest run is behind origin/main but descends from the merge-base: ALLOW, n
 out=$(cd "$tmp" && bash "$MF" --pr "$tmp/pr" --main-base "$tmp/base" --main-latest "$tmp/latest" --pr-cases "$tmp/pr-cases" --base-cases "$tmp/base-cases" --base-sha a --main-base-sha a --latest-sha "$TIP" --pr-sha p --main-base-conclusion failure 2>&1); rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'cannot fetch origin main' <<< "$out"; then ok "outside a repo with origin/main: repo check fails, usage, never ALLOW"; else bad "outside a repo exits 2 on the fetch check (rc=$rc)" "$out"; fi
 
-# --no-fetch (the claudex lane forbids fetch) skips git fetch and trusts only the local origin/main,
-# which must already contain the --latest-sha run. A PATH git stub logs every git call and delegates to the real git.
 REAL_GIT="$(command -v git)"
 mkdir -p "$tmp/nfbin"
 # shellcheck disable=SC2016  # the stub body is literal text, expanded when the stub runs
@@ -119,7 +104,6 @@ set3 'a\tfailure\n' 'a\tfailure\n' 'a\tsuccess\n'
 git -C "$tmp/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m four
 git -C "$tmp/other" push -q origin main 2>/dev/null
 TIP4="$(git -C "$tmp/other" rev-parse HEAD)"
-# the work clone's origin/main is $TIP3: $TIP4 (pushed since) is not in its object store, and no fetch may bring it
 nflog run "--no-fetch with origin/main behind the --main-latest sha: REFUSE, exit 1" 1 'REFUSE.*--no-fetch.*does not contain' --no-fetch --latest-sha "$TIP4"
 if ! grep -q 'fetch' "$tmp/nf.log"; then ok "--no-fetch REFUSE ran no git fetch"; else bad "--no-fetch REFUSE ran a git fetch" "$(cat "$tmp/nf.log")"; fi
 nflog run "--no-fetch with a fresh origin/main: passes the fetch step, ALLOW" 0 "ALLOW.*git merge $TIP3" --no-fetch
@@ -127,7 +111,6 @@ if [ -s "$tmp/nf.log" ] && ! grep -q 'fetch' "$tmp/nf.log"; then ok "--no-fetch 
 nflog run "default invocation (no --no-fetch) with a stale local origin/main: fetches and ALLOWs the newer latest run" 0 "ALLOW.*git merge $TIP4" --latest-sha "$TIP4"
 if grep -q '^fetch --quiet origin main$' "$tmp/nf.log"; then ok "the default path still runs git fetch --quiet origin main"; else bad "the default path ran no git fetch" "$(cat "$tmp/nf.log")"; fi
 
-# F2: a shard that fails the base's case AND one of its own is the PR's own red
 set3 'shard-3\tfailure\n' 'shard-3\tfailure\n' 'shard-3\tsuccess\n'
 printf 'shard-3\tX\nshard-3\tY\n' > "$tmp/pr-cases"; printf 'shard-3\tX\n' > "$tmp/base-cases"
 run "PR shard fails X (inherited) and Y (its own), base fails only X: REFUSE" 1 'REFUSE.*shard-3.*Y'
@@ -152,7 +135,6 @@ set3 'a\tfailure\n' 'a\tfailure\n' 'a\tsuccess\n'
 rm -f "$tmp/base-cases"
 run "base case file missing: usage error, never ALLOW" 2 'usage'
 
-# awk -v would read a literal \101 as A: names must be compared as written
 set3 'shard-3\tfailure\n' 'shard-3\tfailure\n' 'shard-3\tsuccess\n'
 printf 'shard-3\t\\101\n' > "$tmp/pr-cases"; printf 'shard-3\tA\n' > "$tmp/base-cases"
 run "PR case literal \\101 vs base case A: REFUSE (no escape processing)" 1 'REFUSE.*shard-3'
@@ -162,7 +144,6 @@ printf 'j\\101\tfailure\n' > "$tmp/pr"; printf 'jA\tfailure\n' > "$tmp/base"; pr
 printf 'j\\101\tc1\n' > "$tmp/pr-cases"; printf 'jA\tc1\n' > "$tmp/base-cases"
 run "PR job literal j\\101 vs base job jA: REFUSE (no escape processing)" 1 'REFUSE.*absent'
 
-# numeric-looking names must compare as strings: case 01 is not case 1, job 01 is not job 1
 set3 'shard-3\tfailure\n' 'shard-3\tfailure\n' 'shard-3\tsuccess\n'
 printf 'shard-3\t01\n' > "$tmp/pr-cases"; printf 'shard-3\t1\n' > "$tmp/base-cases"
 run "PR case 01 vs base case 1: REFUSE (string compare)" 1 'REFUSE.*shard-3.*01'
@@ -170,10 +151,6 @@ printf '01\tfailure\n' > "$tmp/pr"; printf '1\tfailure\n' > "$tmp/base"; printf 
 printf '01\tc1\n' > "$tmp/pr-cases"; printf '1\tc1\n' > "$tmp/base-cases"
 run "PR job 01 vs base job 1: REFUSE (string compare)" 1 'REFUSE.*01'
 
-# the merge-base run was cancelled (a newer merge replaced the pending
-# sweep), so the verdict comes from the next completed sweep covering it. History
-# P -- S -- C -- T on main: P the previous completed sweep, S the merge-base
-# (cancelled run), C the covering sweep, T the tip; HEAD is a worker branch off S.
 git init -q --bare -b main "$tmp/cov-origin.git"
 git init -q -b main "$tmp/cov"
 cc() { git -C "$tmp/cov" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$1"; git -C "$tmp/cov" rev-parse HEAD; }
@@ -182,14 +159,12 @@ git -C "$tmp/cov" remote add origin "$tmp/cov-origin.git"
 git -C "$tmp/cov" push -q origin main 2>/dev/null
 git -C "$tmp/cov" checkout -q -b worker "$CS"
 CH="$(cc worker)"
-# runcov <desc> <rc> <ere> [args] -- the cov repo, valid sha flags for S and T
 runcov() {
   local d="$1" want="$2" re="$3" out rc
   shift 3
   out=$(cd "$tmp/cov" && bash "$MF" --pr "$tmp/pr" --main-base "$tmp/base" --main-latest "$tmp/latest" --pr-cases "$tmp/pr-cases" --base-cases "$tmp/base-cases" --base-sha "$CS" --main-base-sha "$CS" --latest-sha "$CT" --pr-sha "$CH" --main-base-conclusion failure "$@" 2>&1); rc=$?
   if [ "$rc" -eq "$want" ] && grep -Eq -- "$re" <<< "$out"; then ok "$d"; else bad "$d (rc=$rc, want $want)" "$out"; fi
 }
-# the cancelled exact run has 0 jobs; the covering sweep's jobs go in $tmp/cover
 set3 'a\tfailure\n' '' 'a\tsuccess\n'
 printf 'a\tfailure\n' > "$tmp/cover"; printf 'a\tc1\n' > "$tmp/base-cases"
 runcov "cancelled merge-base run + red covering sweep (same case) + green latest: ALLOW, says so" 0 "ALLOW.*a.*covering main run at $CC.*no completed run" \
@@ -206,7 +181,6 @@ runcov "cancelled merge-base run + red covering sweep + red latest: REFUSE" 1 'R
   --base-cover "$tmp/cover" --base-cover-conclusion failure --base-cover-sha "$CC" --base-cover-from "$CP"
 printf 'a\tsuccess\n' > "$tmp/latest"
 runcov "cancelled merge-base run, no covering sweep given: REFUSE" 1 'REFUSE.*no completed main run.*no completed run covering.*next cron or dispatch'
-# main CI is a cron, so the latest completed run is behind the tip and the covering run may be it
 runcov "latest run is the covering run, behind the tip: ALLOW" 0 "ALLOW.*covering main run at $CC" \
   --base-cover "$tmp/cover" --base-cover-conclusion failure --base-cover-sha "$CC" --base-cover-from "$CP" --latest-sha "$CC"
 runcov "latest run resolves and descends from the base but is OFF origin/main (the worker's own commit): REFUSE" 1 'REFUSE.*not on origin/main' \
@@ -230,7 +204,6 @@ runcov "--base-cover without --base-cover-conclusion: usage (a cancelled run's r
   --base-cover "$tmp/cover" --base-cover-sha "$CC" --base-cover-from "$CP"
 runcov "--main-base-conclusion omitted: usage, never ALLOW" 2 'usage' --main-base-conclusion ''
 runcov "unknown run conclusion: usage" 2 'usage.*conclusion' --main-base-conclusion failed
-# the range start is the merge-base under another spelling: (S, C] does not contain S
 runcov "cover-from is a short sha of the merge-base: REFUSE" 1 'REFUSE.*does not cover' \
   --base-cover "$tmp/cover" --base-cover-conclusion failure --base-cover-sha "$CC" --base-cover-from "${CS:0:8}"
 runcov "cover-from is S^0: REFUSE" 1 'REFUSE.*does not cover' \
@@ -243,7 +216,6 @@ runcov "cover-sha does not resolve: REFUSE" 1 'REFUSE.*cannot resolve' \
   --base-cover "$tmp/cover" --base-cover-conclusion failure --base-cover-sha nosuchref --base-cover-from "$CP"
 runcov "cover-sha given as origin/main: ALLOW names the resolved sha, not the ref" 0 "ALLOW.*covering main run at $CT.*range $CP\.\.$CT" \
   --base-cover "$tmp/cover" --base-cover-conclusion failure --base-cover-sha origin/main --base-cover-from "$CP"
-# a non-regular file reads as empty, i.e. cancelled: it must never open the cover path
 runcov "--main-base /dev/null with a cover: usage, not ALLOW" 2 'usage' \
   --main-base /dev/null --base-cover "$tmp/cover" --base-cover-conclusion failure --base-cover-sha "$CC" --base-cover-from "$CP"
 runcov "--main-base a directory with a cover: usage, not ALLOW" 2 'usage' \
@@ -258,7 +230,6 @@ runcov "merge-base run completed: its own verdict stands, a cover is a usage err
   --base-cover "$tmp/cover" --base-cover-conclusion failure --base-cover-sha "$CC" --base-cover-from "$CP"
 runcov "merge-base run completed red, no cover: ALLOW as before" 0 'ALLOW.*a'
 
-# only success|failure are completed verdicts; none must come with an empty file
 runcov "base conclusion none with NON-empty rows, no cover: REFUSE (rows contradict none)" 1 'REFUSE.*none' --main-base-conclusion none
 runcov "base conclusion none with NON-empty rows + cover: REFUSE" 1 'REFUSE.*none' --main-base-conclusion none \
   --base-cover "$tmp/cover" --base-cover-conclusion failure --base-cover-sha "$CC" --base-cover-from "$CP"
@@ -276,11 +247,6 @@ for c in timed_out neutral stale skipped startup_failure action_required; do
 done
 printf 'a\tfailure\n' > "$tmp/base"
 
-# Real-environment rows. The merge-base de9b2a8e8 (main after PR 2277) has NO CI run:
-#   gh run list --commit de9b2a8e82ecdc393fa7b5619525ff80107f5b61 --json databaseId,event,conclusion  ->  []
-# so --main-base is an empty file. Cover = job rows of run 38014176513 (main push 34d7d3d31, CI,
-# real `gh run view --json jobs --jq '.jobs[]|[.name,.conclusion]|@tsv'` output) with a real
-# `failure` row; latest = rows of run 38002387566 (main push 3b31ceaa5, all green).
 cat > "$tmp/real-cover" <<'ROWS'
 bun-suites (ubuntu-latest)	cancelled
 bwk-awk-mktemp-gate	success
@@ -336,13 +302,10 @@ shell-unit (ubuntu-latest)	success
 ROWS
 printf 'shell-unit (ubuntu-latest)\tfailure\n' > "$tmp/pr"; printf 'shell-unit (ubuntu-latest)\tc1\n' > "$tmp/pr-cases"; printf 'shell-unit (ubuntu-latest)\tc1\n' > "$tmp/base-cases"
 : > "$tmp/base"; cp "$tmp/real-cover" "$tmp/cover"; cp "$tmp/real-latest" "$tmp/latest"
-# run 38014176513 has conclusion=cancelled: its only failure row is the aggregator failing because
-# every shard was cancelled, so the rows alone read as a real red. The run conclusion is what refuses it.
 runcov "real rows: the covering run's conclusion is cancelled though its rows show a failure: REFUSE" 1 'REFUSE.*covering run.*cancelled' \
   --base-cover "$tmp/cover" --base-cover-conclusion cancelled --base-cover-sha "$CC" --base-cover-from "$CP" --latest-sha "$CC"
 runcov "real rows: the merge-base run's conclusion is cancelled though its rows show a failure, no cover: REFUSE" 1 'REFUSE.*cancelled' \
   --main-base "$tmp/cover" --main-base-conclusion cancelled
-# a genuinely completed red main run: 37964772913 (conclusion failure)
 cat > "$tmp/real-red" <<'ROWS'
 lint	success
 shell-unit-shard (ubuntu-latest, 6)	success
@@ -360,12 +323,6 @@ printf 'lint\tfailure\n' > "$tmp/pr"; printf 'lint\tc1\n' > "$tmp/pr-cases"
 runcov "real rows: PR red job was cancelled/green on the covering run: REFUSE (the PR's own red)" 1 'REFUSE.*lint.*not inherited' \
   --base-cover "$tmp/cover" --base-cover-conclusion failure --base-cover-sha "$CC" --base-cover-from "$CP" --latest-sha "$CC"
 
-# the covering run already holds the fix, so its rows read green and every inherited red looked
-# like the PR's own. Real rows: run 38329960360 (workflow_dispatch, main 915c81d1, #2495,
-# `gh run view --json jobs --jq '.jobs[]|[.name,.conclusion]|@tsv'`), git-env-scrub success in it; the
-# previous completed run 38289276849 sat at 65506b96. PRs 2486 2488 2491 2493 2496 2498 were refused
-# "git-env-scrub (base: success - not inherited)". --base-cases-local lists the cases reproduced failing at
-# the merge-base in a scratch worktree.
 cat > "$tmp/real-fixed-cover" <<'ROWS'
 commit-lint	success
 doc-invariants	success
@@ -408,7 +365,6 @@ printf 'git-env-scrub\tfailure\n' > "$tmp/pr"; printf 'git-env-scrub\tsrt-poc-en
 mklocal "$CS" 'git-env-scrub\tsrt-poc-env-finding\t1\n'
 printf 'git-env-scrub\tfailure\n' > "$tmp/latest-red"
 runcov "fixed cover + local reproduction but latest main red: REFUSE (not proven fixed)" 1 'REFUSE.*git-env-scrub.*not proven fixed' "${fixed[@]}" --base-cases-local "$tmp/local-cases" --main-latest "$tmp/latest-red"
-# a completed run AT the merge-base is that commit's own verdict: a local reproduction never overrides it
 printf 'git-env-scrub\tsuccess\n' > "$tmp/base"
 runcov "merge-base's own completed green run + local reproduction, no cover: REFUSE (a flake is the PR's own red)" 1 'REFUSE.*git-env-scrub.*not inherited' \
   --main-base-conclusion success --base-cases-local "$tmp/local-cases"
@@ -443,7 +399,6 @@ printf 'git-env-scrub\tfailure\n' > "$tmp/pr"; printf 'git-env-scrub\tsrt-poc-en
 runcov "one job with two PR cases, only one reproduced at the merge-base: REFUSE" 1 'REFUSE.*git-env-scrub.*second-case' "${fixed[@]}" --base-cases-local "$tmp/local-cases"
 printf 'git-env-scrub\tfailure\n' > "$tmp/pr"; printf 'git-env-scrub\tsrt-poc-env-finding\n' > "$tmp/pr-cases"
 
-# input errors
 set3 'a\tfailure\n' 'a\tfailure\n' 'a\tsuccess\n'
 rm -f "$tmp/base"
 run "base file missing: usage error, never ALLOW" 2 'usage'
@@ -461,7 +416,6 @@ else
   echo "SKIP: trailing --main-latest no-hang row (no timeout binary)"
 fi
 
-# a malformed PR row must not be silently ignored (it could hide a red)
 set3 'a\tfailure\nb failure\n' 'a\tfailure\nb\tfailure\n' 'a\tsuccess\nb\tsuccess\n'
 run "malformed PR row (no tab): usage error, never ALLOW" 2 'malformed'
 set3 'a\tfailure\nb\tfailure \n' 'a\tfailure\nb\tfailure\n' 'a\tsuccess\nb\tsuccess\n'
@@ -473,19 +427,15 @@ run "malformed latest row (three fields): usage error, never ALLOW" 2 'malformed
 set3 'a\tfailure\n' 'a failure\n' 'a\tsuccess\n'
 run "malformed base row (no tab): usage error, never REFUSE-by-accident" 2 'malformed'
 
-# an empty job name must not hide a red as "nothing red"
 set3 'a\tfailure\n' 'a\tfailure\n' 'a\tsuccess\n'
 printf '\tfailure\n' > "$tmp/pr"
 run "PR row with an empty job name: usage error, never nothing-red" 2 'malformed'
 
-# duplicate job names: one green row on latest must not hide a red one
 set3 'a\tfailure\n' 'a\tfailure\n' 'a\tsuccess\na\tfailure\n'
 run "duplicate job on latest, one row red: REFUSE" 1 'REFUSE.*a.*not proven fixed'
 set3 'a\tfailure\n' 'a\tsuccess\na\tfailure\n' 'a\tsuccess\n'
 run "duplicate job at base, one row red: inherited, ALLOW" 0 'ALLOW.*a'
 
-# the latest main run may be a dispatch run (aggregator named "(dispatch verify)"), and the
-# same case lands in a different shard on a PR run (impacted suites only) than on a full base run
 SHP='shell-unit-shard (ubuntu-latest, 1)'; SHB='shell-unit-shard (ubuntu-latest, 7)'
 set3 "$SHP\tfailure\nshell-unit (ubuntu-latest)\tfailure\n" "$SHB\tfailure\nshell-unit (ubuntu-latest)\tfailure\n" 'shell-unit-shard (ubuntu-latest, 1)\tsuccess\nshell-unit-shard (ubuntu-latest, 7)\tsuccess\nshell-unit (dispatch verify) (ubuntu-latest)\tsuccess\n'
 printf '%s\tX\nshell-unit (ubuntu-latest)\tX\n' "$SHP" > "$tmp/pr-cases"; printf '%s\tX\nshell-unit (ubuntu-latest)\tX\n' "$SHB" > "$tmp/base-cases"
@@ -501,10 +451,6 @@ printf 'shell-unit-shard (ubuntu-latest, 1)\tsuccess\nshell-unit-shard (ubuntu-l
 : > "$tmp/pr-cases"
 run "a PR shard with no failing case recorded still REFUSEs under the renamed jobs" 1 'REFUSE.*shell-unit-shard.*no failing case'
 
-# --- the chain-s2 reason: a green PR merges main forward after its S2 predecessor has merged.
-# The checker derives its own evidence: it binds <pr> to HEAD's PR, reads the predecessor from gh (MERGED, merge sha
-# on origin/main), rebuilds the pair with chain-graph.py --pair from the predecessor's premerge head, and runs the
-# flag-free planner. gh is a PATH stub reading $CS_FIX; no plan file and no flag value can change the verdict.
 CORE="${CHAIN_PLAN_CORE:-$HERE/chief-kit/chain-plan-core.sh}"
 CGRAPH="${CHAIN_GRAPH:-$HERE/chief-kit/chain-graph.py}"
 mkdir -p "$tmp/csbin" "$tmp/csfix"
@@ -539,7 +485,6 @@ git -C "$tmp/w2" remote add origin "$tmp/o2.git"
 git -C "$tmp/w2" push -q origin main 2>/dev/null
 git clone -q "$tmp/o2.git" "$tmp/cs" 2>/dev/null
 git -C "$tmp/cs" config user.name t; git -C "$tmp/cs" config user.email t@t
-# the predecessor #10 adds a row near the top of the row registry; #99 touches an unrelated doc
 git -C "$tmp/w2" checkout -q -b p10
 awk 'NR==2{print "scripts/p/test-p.sh\tlocal\tp"} 1' "$tmp/w2/scripts/ci/suite-tiers.tsv" > "$tmp/w2/t" && mv "$tmp/w2/t" "$tmp/w2/scripts/ci/suite-tiers.tsv"
 git -C "$tmp/w2" commit -q -am "feat: [HIMMEL-1] the predecessor"
@@ -550,7 +495,6 @@ git -C "$tmp/w2" commit -q -am "feat: [HIMMEL-3] an unrelated change"
 P99="$(git -C "$tmp/w2" rev-parse HEAD)"
 git -C "$tmp/w2" push -q origin "$P10:refs/pull/10/head" "$P99:refs/pull/99/head" 2>/dev/null
 git -C "$tmp/w2" checkout -q main
-# the successor #11 (this worktree) appends a row at the end: a disjoint row addition, so the pair is S2
 printf 'scripts/s/test-s.sh\tlocal\ts\n' >> "$tmp/cs/scripts/ci/suite-tiers.tsv"
 git -C "$tmp/cs" commit -q -am "feat: [HIMMEL-2] the successor"
 CSHEAD="$(git -C "$tmp/cs" rev-parse HEAD)"
@@ -562,11 +506,9 @@ prjson 11 "feat: [HIMMEL-2] the successor" "$CSHEAD" OPEN null head
 printf 'scripts/ci/suite-tiers.tsv\tmodified\t\n' > "$tmp/csfix/files-10.tsv"
 cp "$tmp/csfix/files-10.tsv" "$tmp/csfix/files-11.tsv"
 csenv() { PATH="$tmp/csbin:$PATH" CS_FIX="$tmp/csfix" CHAIN_GRAPH_JIRA="$tmp/csbin/jira" "$@"; }
-# while both PRs are open, the flag-free planner derives the S2 pair from the two heads
 (cd "$tmp/cs" && csenv python3 "$CGRAPH" --prs 10,11 --base origin/main --cache-dir "$tmp/cscache0" --json) > "$tmp/cs-open.json" 2> "$tmp/cs-open.err"
 out="$(bash "$CORE" --evidence --graph "$tmp/cs-open.json" 2>&1)"
 if [ "$out" = 'MERGE-FORWARD 11 after 10 (S2 D6)' ]; then ok "chain-s2: both PRs open, the planner derives 11 after 10 (S2)"; else bad "chain-s2: both open, S2 derived" "$out $(cat "$tmp/cs-open.err")"; fi
-# the predecessor squash-merges onto main, then #99
 git -C "$tmp/w2" merge -q --squash p10 && git -C "$tmp/w2" commit -q -m "feat: [HIMMEL-1] the predecessor (#10)"
 M10="$(git -C "$tmp/w2" rev-parse HEAD)"
 git -C "$tmp/w2" merge -q --squash p99 && git -C "$tmp/w2" commit -q -m "feat: [HIMMEL-3] an unrelated change (#99)"
@@ -609,7 +551,6 @@ MOVED="$(git -C "$tmp/cs" commit-tree "$CSHEAD^{tree}" -p "$CSHEAD" -m "feat: [$
 prjson 11 "feat: [HIMMEL-2] the successor" "$MOVED" OPEN null 11
 cs "chain-s2: the PR moves while the pair is rebuilt (graph head is not HEAD): REFUSE" 1 'REFUSE.*PR moved'
 prjson 11 "feat: [HIMMEL-2] the successor" "$CSHEAD" OPEN null 11
-# a caller-written plan file is never trusted: --chain-plan is dropped, flag on and off
 printf 'chain-plan: chain_merge_plan on\nORDER 10 11\nMERGE-FORWARD 11 after 10 (S2 D6)\n' > "$tmp/plan-hand"
 r0="$(csflag 0 --chain-s2 11 --chain-plan "$tmp/plan-hand" --chain-after-sha "$M10" --pr "$tmp/cs-pr" --pr-sha "$CSHEAD")"
 r1="$(csflag 1 --chain-s2 11 --chain-plan "$tmp/plan-hand" --chain-after-sha "$M10" --pr "$tmp/cs-pr" --pr-sha "$CSHEAD")"

@@ -62,8 +62,6 @@
 # written; a body runs its command only after that ack.
 set -u
 
-# shared with arm-resume.sh's own macOS headed launch -- one
-# copy of the ARM_TERMINAL_APP / ARM_APP_DIRS resolution instead of two.
 . "$(cd "$(dirname "$0")" && pwd)/../lib/macos-app-resolve.sh"
 # shellcheck source=scripts/lib/prim.sh
 . "$(cd "$(dirname "$0")" && pwd)/../lib/prim.sh"
@@ -86,16 +84,13 @@ while [ $# -gt 0 ]; do
             [ $# -ge 2 ] || { echo "konsole-macos: -p needs a value" >&2; exit 2; }
             case "$2" in
                 tabtitle=*) TABTITLE="${2#tabtitle=}" ;;
-                *) : ;;   # any other -p profile property: accepted, ignored
+                *) : ;;
             esac
             shift 2
             ;;
         -e)
             shift
             _saw_e=1
-            # Check the operand here (PR 1129 CR): `-e` as the last argument
-            # leaves CMD empty, and an empty array under `set -u` is not safe
-            # to expand on bash 3.2, the macOS system bash.
             [ $# -gt 0 ] || { echo "konsole-macos: no command given (-e is required)" >&2; exit 2; }
             CMD=("$@")
             break
@@ -116,32 +111,13 @@ if [ -n "$WORKDIR" ] && [ ! -d "$WORKDIR" ]; then
     exit 2
 fi
 
-# Same resolution order, variable names and fail-open policy as
-# arm-resume.sh's macOS headed launch -- one vocabulary for one decision,
-# shared via scripts/lib/macos-app-resolve.sh.
-# codex-review S10: arm-resume.sh documents ARM_TERMINAL_APP=none as "opt out
-# to a headless inline launch". This launcher exists solely to give the
-# session a TTY, so it has no headless mode to opt into -- treating "none" as
-# an app name would WARN about a missing none.app and open a Terminal window
-# anyway, contradicting the documented meaning of the variable the operator
-# set. Refuse with the real reason instead.
 if [ "${ARM_TERMINAL_APP:-}" = "none" ]; then
     echo "konsole-macos: ARM_TERMINAL_APP=none is not supported here - headed-arm needs a real TTY, so this launcher has no headless mode (arm-resume.sh's crontab arms are the path that does)" >&2
     exit 2
 fi
 TERM_APP="$(macos_resolve_term_app konsole-macos)"
 
-# Startup budget: the window has to come up and the body has to reach its
-# `echo $$`. 20s is generous for a cold app launch and still bounded, so a
-# launch that silently never starts fails loudly instead of hanging an arm.
 _ticks="${KONSOLE_MACOS_STARTUP_TICKS:-200}"
-# `[ -ge ]` on a non-numeric _ticks doesn't abort -
-# it errors to stderr every iteration and evaluates false, so a malformed
-# KONSOLE_MACOS_STARTUP_TICKS (e.g. "abc") spins this loop forever instead of
-# failing bounded. Validated BEFORE `open -a` (N357, codex-1): a refusal
-# after the launch would leave a running, untracked session behind.
-# headed-arm.sh validates the same var with this same pattern before it
-# sizes its own budget from it, so both sides refuse alike.
 case "$_ticks" in
     ''|*[!0-9]*)
         echo "konsole-macos: KONSOLE_MACOS_STARTUP_TICKS must be a plain decimal integer, got '$_ticks'" >&2
@@ -154,42 +130,13 @@ RUNDIR="$(tmpdir)" || {
     echo "konsole-macos: could not create a scratch dir for the launch body" >&2
     exit 3
 }
-# Limitation: this delete races the terminal app's
-# own read of $CMDFILE if `open -a` is slow handing it to `sh`. Probed as
-# safe -- a `.command` `sh` has already opened keeps running to completion
-# after the unlink, standard POSIX unlink-while-open semantics -- but that is
-# a probed behavior on the filesystems tried, not something this shim
-# enforces; it is not re-checked after cleanup.
 trap 'rm -rf "$RUNDIR"' EXIT
 PIDFILE="$RUNDIR/pid"
 RCFILE="$RUNDIR/rc"
 GOFILE="$RUNDIR/go"
 CMDFILE="$RUNDIR/session.command"
 
-# %q-quote every element so an argv value carrying spaces/quotes (a claude
-# prompt, a tabtitle) survives the trip through the .command file's shell.
 _q_cmd=$(printf '%q ' "${CMD[@]}")
-# Measured: the .command BODY does not inherit the launching shell's
-# environment the way konsole inherits its parent's -- it starts from the
-# terminal app's own login-shell environment. (The APP is another matter: an
-# app `open -a` has to START inherits the caller's whole environment; see the
-# marker clear before the launch below.) Without this, $PATH is
-# whatever the GUI session has and the launcher (`claude`) either resolves
-# to a different binary or is not found at all, which is the same class of
-# bug fixed on arm-resume.sh's macOS path. Propagate PATH
-# explicitly, exactly as arm-resume.sh's generated crontab runner does.
-# PATH ONLY. Every other variable the arming shell exported is deliberately
-# dropped (codex-review I2): the macOS arm starts from the GUI session's
-# environment, not the arming session's, which DIVERGES from Linux, where
-# konsole inherits its parent's env wholesale. The three vars headed-arm.sh
-# sets itself travel in $CMD's own `env -u ... VAR=val` prefix and are
-# unaffected; its `-u` clears become no-ops, since nothing was inherited to
-# clear. But anything an operator exported in the launching shell -- e.g.
-# HANDOVER_DIR, JIRA_PROJECT_KEY, a hook-bypass var -- does NOT reach the
-# armed session here; the CLAUDE_CODE_MAX_* / FLEET_CAP fan-out caps are the
-# one exception, forwarded below. Propagating a wider allowlist
-# is a deliberate non-goal for now; widening it is a policy decision about
-# what an armed successor should inherit, not a shim detail.
 _q_path=$(printf '%q' "$PATH")
 _q_workdir=$(printf '%q' "${WORKDIR:-$PWD}")
 _q_pidfile=$(printf '%q' "$PIDFILE")
@@ -201,9 +148,6 @@ _q_rundir=$(printf '%q' "$RUNDIR")
     printf '#!/bin/sh\n'
     printf '# generated by konsole-macos.sh -- headed session body\n'
     printf 'PATH=%s; export PATH\n' "$_q_path"
-    # the fan-out caps are the one exception to PATH ONLY above -
-    # dropping them runs a Mac worker uncapped, which is a safety loss, not a
-    # policy choice about what a successor inherits.
     for _v in $(compgen -e); do
         case "$_v" in
             CLAUDE_CODE_MAX_*|FLEET_CAP)
@@ -212,21 +156,7 @@ _q_rundir=$(printf '%q' "$RUNDIR")
         esac
     done
     printf 'cd %s || exit 1\n' "$_q_workdir"
-    # The wrapper shell deliberately does NOT exec the command (codex-review
-    # I4): it must OUTLIVE it to record the rc on the line after, which is
-    # what the shim reads back at the end. Its pid is still a faithful
-    # session lifetime, because it waits on the command. Do not "restore" an
-    # exec here -- $RCFILE would then never be written and every launch would
-    # report success regardless of outcome.
-    # `|| exit 1` (N357 r2 codex-1): a body the terminal opened just before
-    # the shim's timeout cleanup removed $RUNDIR can no longer record its pid.
-    # The shim has already given up on it, so running the command would leave
-    # an untracked session a retry could duplicate - stop here instead.
     printf 'echo $$ > %s || exit 1\n' "$_q_pidfile"
-    # Startup handshake: a pid written after the shim's last
-    # check but before its exit-4 cleanup lands, and the body would run a
-    # session the shim already reported as failed. So the body waits for the
-    # shim's go/ack, and exits once the shim or its scratch dir is gone.
     printf 'while [ ! -e %s ]; do\n' "$_q_gofile"
     printf '    [ -d %s ] || exit 1\n' "$_q_rundir"
     printf '    kill -0 %s 2>/dev/null || exit 1\n' "$$"
@@ -238,9 +168,6 @@ _q_rundir=$(printf '%q' "$RUNDIR")
 chmod +x "$CMDFILE"
 
 if [ -n "$TABTITLE" ]; then
-    # Title via the terminal's own OSC escape rather than AppleScript: it
-    # works identically in iTerm and Terminal.app, needs no Automation
-    # (TCC) permission prompt, and cannot fail the launch.
     {
         printf '#!/bin/sh\n'
         printf 'printf "\\033]0;%%s\\007" %s\n' "$(printf '%q' "$TABTITLE")"
@@ -249,25 +176,10 @@ if [ -n "$TABTITLE" ]; then
     chmod +x "$CMDFILE"
 fi
 
-# Open the worker in the arming session's own iTerm window (#3602). `open -a`
-# names no window, so iTerm puts the tab in whichever window is frontmost -
-# often one the operator is working in, not the chief's. When the arming
-# shell runs inside iTerm, $ITERM_SESSION_ID (w<n>t<n>p<n>:<uuid>) names its
-# session; create the tab in the window that holds it. Fail open: osascript
-# failing (Automation permission denied, session gone) means no tab was
-# created, so falling back to `open -a` cannot launch the body twice.
-#
-# Clear claude's session marker first (SCRUM-2). When the terminal app is not
-# running yet, `open -a` (or osascript's `tell application`) starts it with THIS
-# process's environment, and the app keeps it for life: armed from a claude
-# Bash tool, every later tab would carry CLAUDE_CODE_CHILD_SESSION=1 and every
-# claude started there would save no transcript. The body never needed these.
 unset CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDECODE CLAUDE_CODE_SESSION_ID \
     CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN CLAUDE_JOB_DIR NO_COLOR
 _launched=0
 if [ -n "${HEADED_ARM_TMUX_SESSION:-}" ]; then
-    # `=` is tmux's exact session match (a bare name would prefix-match another
-    # session); the trailing `:` makes the target a session, not a window.
     if ! tmux has-session -t "=$HEADED_ARM_TMUX_SESSION" 2>/dev/null; then
         echo "konsole-macos: tmux session '$HEADED_ARM_TMUX_SESSION' does not exist (HEADED_ARM_TMUX_SESSION) - no session was launched" >&2
         exit 3
@@ -318,15 +230,11 @@ while [ ! -s "$PIDFILE" ]; do
     _waited=$((_waited + 1))
 done
 CHILD="$(cat "$PIDFILE")"
-# The ack the body is waiting on. Written only here, never on
-# the timeout path above, so a body that missed the budget can never run.
 : > "$GOFILE" || {
     echo "konsole-macos: could not write the startup ack for the session" >&2
     exit 4
 }
 
-# Block for the life of the session -- the --separate contract headed-arm.sh
-# depends on. kill -0 is the liveness probe; the body writes its rc on exit.
 while kill -0 "$CHILD" 2>/dev/null; do
     sleep 1
 done

@@ -19,7 +19,6 @@ SHA="0123456789abcdef0123456789abcdef01234567"
 printf '# HIMMEL-1\n\nBODYSECRET\n\n## Results\n\n- 10:00 LIVE — x\n- 10:10 FINDING — the guard over-denies\n- 10:40 WRAPPED — PR #3713 merged, sha %s\n' "$SHA" > "$B/HIMMEL-1-first-2026-10-20.md"
 printf '# HIMMEL-2\n\n## Results\n\n- 09:05 BLOCKED — the VM queue is full\n- 09:10 HALTED — chief halted\n' > "$B/HIMMEL-2-second-2026-10-21.md"
 
-# the stub claude: records argv and stdin, prints the envelope in $STUB_ENV
 cat > "$W/bin/claude-stub" <<EOF
 #!/usr/bin/env bash
 echo called >> "$W/calls"
@@ -31,7 +30,6 @@ chmod +x "$W/bin/claude-stub"
 printf '#!/usr/bin/env bash\necho PROCEED\n' > "$W/bin/pf-ok"; chmod +x "$W/bin/pf-ok"
 printf '#!/usr/bin/env bash\necho SKIPPED-BANK\n' > "$W/bin/pf-skip"; chmod +x "$W/bin/pf-skip"
 
-# envelope <file> <result json text> [is_error]
 envelope() { python3 -I -c '
 import json, sys
 env = {"type": "result", "is_error": sys.argv[3] == "true", "result": sys.argv[2],
@@ -49,13 +47,11 @@ run() { COMPOUND_CLAUDE="$W/bin/claude-stub" COMPOUND_PREFLIGHT_CMD="$W/bin/pf-o
   bash "$SUT" --root "$R" --bucket "$B" --mirror "$MIR" --since-days 0 --week 2026-W43 --out-dir "$OUT" "$@"; }
 calls() { [ -f "$W/calls" ] && wc -l < "$W/calls" | tr -d ' ' || echo 0; }
 
-# --- RED: today there is no distill runner ------------------------------------------
 [ -f "$SUT" ] || { check "RED: compound-distill.sh exists" yes no; echo "pass=$PASS fail=$FAIL"; exit 1; }
 [ -f "$REPO/scripts/handover/compound-schema.json" ] || { check "compound-schema.json exists" yes no; echo "pass=$PASS fail=$FAIL"; exit 1; }
 
 envelope "$W/env.json" "$GOOD"
 
-# --- the billed opt-in -----------------------------------------------------------------
 run --review-dir "$REV" >/dev/null 2>&1; check "no --billed and no HIMMEL_BILLED_OK: exit 2" 2 "$?"
 check "and claude was never called" 0 "$(calls)"
 HIMMEL_BILLED_OK=1 run >/dev/null 2>&1; check "a dry run without --review-dir: exit 2" 2 "$?"
@@ -65,25 +61,21 @@ check "an out dir that resolves into specs/lessons is refused: exit 2" 2 "$?"
 HIMMEL_BILLED_OK=1 run --review-dir "$REV" --bogus >/dev/null 2>&1; check "an unknown flag: exit 2" 2 "$?"
 check "none of the refusals reached claude" 0 "$(calls)"
 
-# --- input size is measured and refused above the limit ---------------------------------
 o="$(HIMMEL_BILLED_OK=1 run --review-dir "$REV" --max-tokens 10 2>&1)"; check "input above --max-tokens: exit 3" 3 "$?"
 check "and the refusal names the estimate and the limit" yes "$(grep -Eq 'est_input_tokens=[0-9]+ .*max=10' <<< "$o" && echo yes || echo no)"
 check "and claude was not called" 0 "$(calls)"
 
-# --- the preflight verdict is respected ---------------------------------------------------
 o="$(HIMMEL_BILLED_OK=1 COMPOUND_PREFLIGHT_CMD="$W/bin/pf-skip" bash "$SUT" --root "$R" --bucket "$B" --mirror "$MIR" --since-days 0 --week 2026-W43 --out-dir "$OUT" --review-dir "$REV" 2>&1)"
 check "a SKIPPED-BANK preflight is a quiet skip (exit 0)" 0 "$?"
 check "and says what the preflight said" yes "$(grep -q 'skipped, preflight said: SKIPPED-BANK' <<< "$o" && echo yes || echo no)"
 check "and claude was not called" 0 "$(calls)"
 check "and nothing was written" no "$([ -e "$REV" ] && echo yes || echo no)"
 
-# --- a nothing-to-compound week never calls claude -----------------------------------------
 mkdir -p "$W/empty/u/himmel"
 o="$(HIMMEL_BILLED_OK=1 COMPOUND_CLAUDE="$W/bin/claude-stub" COMPOUND_PREFLIGHT_CMD="$W/bin/pf-ok" bash "$SUT" --root "$W/empty" --bucket "$W/empty/u/himmel" --mirror "$MIR" --week 2026-W43 --out-dir "$OUT" --review-dir "$REV" 2>&1)"
 check "an empty extract exits 0" 0 "$?"
 check "and claude was not called" 0 "$(calls)"
 
-# --- a valid run ---------------------------------------------------------------------------
 o="$(HIMMEL_BILLED_OK=1 run --review-dir "$REV" 2>&1)"; check "valid output: exit 0" 0 "$?"
 check "claude was called once" 1 "$(calls)"
 check "the call is -p" yes "$(has "$W/args" '^-p$')"
@@ -107,7 +99,6 @@ check "and a dry-run label" yes "$(grep -q 'compound-distill: dry-run ' <<< "$o"
 check "no CLAUDE.md, MEMORY.md or specs/lessons is ever written" 0 \
   "$(find "$W" \( -name CLAUDE.md -o -name MEMORY.md -o -path '*/specs/lessons*' \) | wc -l | tr -d ' ')"
 
-# --- --apply writes the out dir and feeds the existing themes back ---------------------------
 rm -f "$W/calls"
 o="$(HIMMEL_BILLED_OK=1 run --apply 2>&1)"; check "--apply exits 0" 0 "$?"
 check "--apply writes the weekly note to the out dir" yes "$([ -f "$OUT/2026-W43.md" ] && echo yes || echo no)"
@@ -115,8 +106,7 @@ check "--apply writes the theme note to the out dir" yes "$([ -f "$OUT/themes/gu
 rm -f "$W/calls"; HIMMEL_BILLED_OK=1 run --apply >/dev/null 2>&1
 check "the next run hands the existing theme note to claude" yes "$(has "$W/stdin" 'read-only greps must pass')"
 
-# --- invalid output is refused and writes nothing -----------------------------------------------
-bad() {  # bad <label> <result text> [is_error]
+bad() {
   rm -rf "$REV"; envelope "$W/env.json" "$2" "${3:-false}"
   o="$(HIMMEL_BILLED_OK=1 run --review-dir "$REV" 2>&1)"; check "$1: exit 1" 1 "$?"
   check "$1: nothing written" no "$([ -e "$REV" ] && echo yes || echo no)"
@@ -137,7 +127,6 @@ bad "a theme title naming an extracted key that no entry or lesson backs" '{"wee
 bad "two themes with one slug" '{"week":"2026-W43","entries":[],"proposals":[],"themes":[{"slug":"t","title":"a","lessons":[{"text":"x","keys":["HIMMEL-1"]}]},{"slug":"t","title":"b","lessons":[{"text":"y","keys":["HIMMEL-2"]}]}]}'
 bad "two entries for one key" '{"week":"2026-W43","entries":[{"key":"HIMMEL-1","outcome":"a","decision":"","lesson":""},{"key":"HIMMEL-1","outcome":"b","decision":"","lesson":""}],"themes":[],"proposals":[]}'
 
-# --- provenance comes from the extract only, never from the model -----------------------------------
 rm -rf "$REV"
 envelope "$W/env.json" '{"week":"2026-W43","entries":[{"key":"HIMMEL-1","outcome":"m","decision":"","lesson":""},{"key":"HIMMEL-2","outcome":"h","decision":"","lesson":"","pr":"555","sha":"cafef00d"}],"themes":[],"proposals":[]}'
 HIMMEL_BILLED_OK=1 run --review-dir "$REV" >/dev/null 2>&1
@@ -146,7 +135,6 @@ check "and wrote the weekly note" yes "$([ -f "$REV/2026-W43.md" ] && echo yes |
 check "a model-supplied PR for a key the extract has no PR for is dropped" no "$(has "$REV/2026-W43.md" '555')"
 check "and so is a model-supplied sha" no "$(has "$REV/2026-W43.md" 'cafef00d')"
 
-# --- a rerun with no proposals removes the previous proposals file ----------------------------------
 rm -rf "$REV"; envelope "$W/env.json" "$GOOD"
 HIMMEL_BILLED_OK=1 run --review-dir "$REV" >/dev/null 2>&1
 check "the first run wrote a proposals file" yes "$([ -f "$REV/proposals-2026-W43.md" ] && echo yes || echo no)"
@@ -154,7 +142,6 @@ envelope "$W/env.json" '{"week":"2026-W43","entries":[],"themes":[],"proposals":
 HIMMEL_BILLED_OK=1 run --review-dir "$REV" >/dev/null 2>&1
 check "a rerun with zero proposals removes the stale file" no "$([ -f "$REV/proposals-2026-W43.md" ] && echo yes || echo no)"
 
-# --- a symlinked destination into specs/lessons is refused -----------------------------------------
 mkdir -p "$W/x/specs/lessons"; ln -s "$W/x/specs/lessons" "$W/lnk"
 HIMMEL_BILLED_OK=1 run --review-dir "$W/lnk" >/dev/null 2>&1
 check "a review dir that is a symlink into specs/lessons: exit 2" 2 "$?"
@@ -164,7 +151,6 @@ check "a themes dir that is a symlink into specs/lessons: exit 1" 1 "$?"
 check "and nothing was written through it" 0 "$(find "$W/x/specs/lessons" -type f | wc -l | tr -d ' ')"
 check "and nothing else was written either" no "$([ -e "$W/out2/2026-W43.md" ] && echo yes || echo no)"
 
-# --- a doc name carrying a second key cannot cite that key ----------------------------------------------
 mkdir -p "$W/dn/u/himmel"
 printf '# HIMMEL-3\n\n## Results\n\n- 09:05 BLOCKED — x\n- 09:10 HALTED — y\n' > "$W/dn/u/himmel/HIMMEL-3.related.HIMMEL-99.2026-10-22.md"
 envelope "$W/env.json" '{"week":"2026-W43","entries":[{"key":"HIMMEL-3","outcome":"halted","decision":"","lesson":""}],"themes":[],"proposals":[]}'
@@ -173,13 +159,11 @@ check "a doc name with a second key: exit 0" 0 "$?"
 check "and the weekly note does not cite the second key" no "$(has "$W/dn/out/2026-W43.md" "$KP-99")"
 check "and the weekly note still cites the doc's own key on its docs line" yes "$(has "$W/dn/out/2026-W43.md" "^- docs:.*$KP-3")"
 
-# --- a fenced JSON result is accepted ---------------------------------------------------------------
 rm -rf "$REV"
 # shellcheck disable=SC2016  # the backticks are the literal fence
 envelope "$W/env.json" "$(printf '```json\n%s\n```' "$GOOD")"
 HIMMEL_BILLED_OK=1 run --review-dir "$REV" >/dev/null 2>&1; check 'a fenced json result: exit 0' 0 "$?"
 
-# --- a claude that exits non-zero ----------------------------------------------------------------------
 printf '#!/usr/bin/env bash\ncat >/dev/null; echo boom >&2; exit 7\n' > "$W/bin/claude-fail"; chmod +x "$W/bin/claude-fail"
 rm -rf "$REV"
 HIMMEL_BILLED_OK=1 COMPOUND_CLAUDE="$W/bin/claude-fail" COMPOUND_PREFLIGHT_CMD="$W/bin/pf-ok" bash "$SUT" --root "$R" --bucket "$B" --mirror "$MIR" --since-days 0 --week 2026-W43 --out-dir "$OUT" --review-dir "$REV" >/dev/null 2>&1

@@ -17,17 +17,12 @@ SCRIPTS="$(cd "$HERE/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/handover-root-dotenv.XXXXXX")" || exit 1; trap 'rm -rf "$tmp"' EXIT
 fails=0
 check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
-# has <label> <haystack> <needle> / lacks
 has()   { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] lacks [$3]"; fails=$((fails+1)) ;; esac; }
 lacks() { case "$2" in *"$3"*) echo "FAIL - $1: [$2] has [$3]"; fails=$((fails+1)) ;; *) echo "ok - $1" ;; esac; }
 
 HO="$tmp/ho"; mkdir -p "$tmp/cache" "$HO" "$tmp/work" "$tmp/conf"
 printf 'HANDOVER_DIR=%s\n' "$HO" > "$tmp/cache/.env"
 cd "$tmp/work" || exit 1
-# probe <cmd...>: stdout+stderr, HANDOVER_DIR unset, .env only in the cache dir,
-# no himmel.conf (HIMMEL_CONFIG_DIR is an empty fixture dir).
-# A probe that cannot run at all (rc 126/127) would pass every "lacks" check, so
-# it is logged to $tmp/unrunnable and fails the suite at the end.
 probe() {
     local o rc
     o="$(env -u HANDOVER_DIR HIMMEL_CONFIG_DIR="$tmp/conf" HIMMELCTL_CACHE_DIR="$tmp/cache" "$@" 2>&1 </dev/null)"; rc=$?
@@ -35,7 +30,6 @@ probe() {
     printf '%s' "$o"
 }
 
-# Abort before any probe can write: the resolved root must be the fixture.
 out="$(probe bash "$SCRIPTS/handover-link.sh")"
 case "$out" in
     *"root:       $HO"*) ;;
@@ -97,12 +91,6 @@ mkdir -p "$HO/breadcrumbs"; printf '{}\n' > "$HO/breadcrumbs/HIMMEL-1.json"
 out="$(probe bash "$SCRIPTS/where-are-we/statusline-segment.sh" --branch feat/himmel-1-x --cwd "$tmp/work")"
 has "statusline-segment: breadcrumb marker found via the .env root" "$out" "📋"
 
-# Callers whose root use is not observable from outside (the fence and the gate
-# swallow the resolver; the smoke is opt-in and spends bank): assert the loader
-# runs before the first handover_root call.
-# block-unresolved-cr-merge.sh and merge-on-green.sh are not listed: they resolve
-# their root through go_resolve_root, which loads the anchor's .env itself, so
-# they never call a bare handover_root.
 for f in hermes/egress-gate.sh guardrails/graphify-fence.sh handover/chief-kit/smoke-consult-sandbox.sh \
          hooks/auto-arm-on-cap.sh hooks/auto-arm-on-subagent-cap.sh hooks/chief-compact-reinject.sh \
          hooks/chief-precompact-snapshot.sh hooks/guard-relay-writes.sh hooks/stop-chief-idle-guard.sh \
@@ -112,10 +100,6 @@ for f in hermes/egress-gate.sh guardrails/graphify-fence.sh handover/chief-kit/s
     check "$f: load_dotenv precedes handover_root" "$([ -n "$ld" ] && [ -n "$hr" ] && [ "$ld" -lt "$hr" ] && echo yes || echo "no (ld=$ld hr=$hr)")" "yes"
 done
 
-# hook-integrity walks every file a hook sources and DENIES every
-# tool call when a source statement does not resolve (PR 2202 locked the fleet
-# out that way). Run each changed hook through the guard's own resolver and
-# fail on any unresolved statement.
 if command -v node >/dev/null 2>&1; then
     for f in hooks/auto-arm-on-cap.sh hooks/auto-arm-on-subagent-cap.sh hooks/chief-compact-reinject.sh \
              hooks/chief-precompact-snapshot.sh hooks/guard-relay-writes.sh hooks/stop-chief-idle-guard.sh; do
@@ -127,7 +111,6 @@ else
     echo "FAIL - node missing: hook-integrity resolution rows cannot run"; fails=$((fails+1))
 fi
 
-# A live value still wins over .env (load_dotenv fills only an absent key).
 other="$tmp/other"; mkdir -p "$other"
 out="$(env HANDOVER_DIR="$other" HIMMEL_CONFIG_DIR="$tmp/conf" HIMMELCTL_CACHE_DIR="$tmp/cache" bash "$SCRIPTS/handover-link.sh" 2>&1 </dev/null)"
 has "handover-link: a live HANDOVER_DIR wins over .env" "$out" "root:       $other"

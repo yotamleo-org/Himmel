@@ -11,13 +11,6 @@
 #   7. No handover/* branches → "nothing to do" + exit 0.
 set -euo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -42,14 +35,11 @@ assert_contains() {
     if grepq "$haystack" -F -- "$needle"; then pass "$name"; else fail "$name" "needle '$needle' missing"; fi
 }
 
-# Setup ---------------------------------------------------------------
-
 TMP_ROOT=$(mktemp -d)
 if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 echo "test: TMP_ROOT=$TMP_ROOT"
 SLUG="dpz$$"
 
-# Fake gh that pretends auth is OK and returns canned responses.
 FAKE_GH="$TMP_ROOT/gh-fake.sh"
 cat >"$FAKE_GH" <<'FAKEGH'
 #!/usr/bin/env bash
@@ -69,7 +59,6 @@ exit 0
 FAKEGH
 chmod +x "$FAKE_GH"
 
-# Bare origin + working clone act as the handover repo.
 ORIGIN="$TMP_ROOT/origin.git"
 HANDOVER="$TMP_ROOT/handover"
 git init -q --bare --initial-branch=main "$ORIGIN" 2>/dev/null || git init -q --bare "$ORIGIN"
@@ -84,8 +73,6 @@ git clone -q "$ORIGIN" "$HANDOVER" 2>/dev/null
 
 mkdir -p "$HANDOVER/handovers/$SLUG"
 
-# A "himmel" repo for cwd context (flush.sh needs handover-path.sh's
-# resolver — which only requires HANDOVER_DIR + an existing dir).
 HIMMEL="$TMP_ROOT/himmel"
 git init -q "$HIMMEL"
 (
@@ -93,8 +80,6 @@ git init -q "$HIMMEL"
     git -c user.email=t@test.com -c user.name=test commit -q --allow-empty -m "init"
 )
 
-# Helper: invoke flush.sh from HIMMEL with HANDOVER_DIR pointed at
-# HANDOVER/handovers.
 run_flush() {
     (
         cd "$HIMMEL"
@@ -103,14 +88,10 @@ run_flush() {
         # shellcheck disable=SC2030
         export FAKE_GH_LOG="$TMP_ROOT/gh.log"
         : > "$FAKE_GH_LOG"
-        # FORGE=github pins the forge seam to the github backend;
-        # the handover repo's real origin is a local bare repo, used only for
-        # git push/clone mechanics, so forge_detect can't read it from the URL.
         FORGE=github GH_CMD="$FAKE_GH" bash "$FLUSH" "$@" 2>&1
     )
 }
 
-# Seed 3 unpushed handover branches with content.
 make_branch_with_commit() {
     local branch="$1" file="$2" body="$3"
     (
@@ -124,8 +105,6 @@ make_branch_with_commit() {
     )
 }
 
-# Test 1: 3 unpushed branches -> flush pushes all 3, opens 3 PRs ------
-
 echo "TEST: 3 unpushed handover branches → push + open PR for each"
 make_branch_with_commit "handover/HIMMEL-901-one" "one.md"   "one"
 make_branch_with_commit "handover/HIMMEL-902-two" "two.md"   "two"
@@ -137,7 +116,6 @@ printf '%s\n' "$out" | awk '{print "  > "$0}'
 for n in 901 902 903; do
     if git -C "$ORIGIN" show-ref --verify --quiet "refs/heads/handover/HIMMEL-$n-${n/901/one}"; then :; fi
 done
-# Direct branch-existence checks
 for b in handover/HIMMEL-901-one handover/HIMMEL-902-two handover/HIMMEL-903-three; do
     if git -C "$ORIGIN" show-ref --verify --quiet "refs/heads/$b"; then
         pass "branch $b pushed to origin"
@@ -148,21 +126,15 @@ done
 assert_contains "summary mentions pushed: 3"     "pushed           : 3" "$out"
 assert_contains "summary mentions PR opened: 3"  "PR opened        : 3" "$out"
 
-# Test 2: in-sync branch reports as in-sync ---------------------------
-
 echo "TEST: in-sync branch reports as in-sync"
 out=$(run_flush)
 assert_contains "in-sync count incremented" "in-sync          : 3" "$out"
 
-# Test 3: merged-into-main branch reported as merged -----------------
-
 echo "TEST: squash-merged branch reported as merged"
-# Simulate squash: cherry-pick the branch tip onto main on the origin.
 (
     cd "$HANDOVER"
     git checkout -q main
     git pull -q origin main 2>/dev/null || true
-    # Squash-merge handover/PROJ-901-one into main.
     git merge --squash handover/HIMMEL-901-one
     git -c user.email=t@test.com -c user.name=test commit -q -m "squash merge of #901"
     git push -q origin main
@@ -170,8 +142,6 @@ echo "TEST: squash-merged branch reported as merged"
 out=$(run_flush)
 printf '%s\n' "$out" | grep -E '(901|merged|HIMMEL)' | awk '{print "  > "$0}'
 assert_contains "merged count at least 1" "merged           : 1" "$out"
-
-# Test 4: --cleanup deletes the merged local branch ------------------
 
 echo "TEST: --cleanup deletes merged local branch"
 out=$(run_flush --cleanup)
@@ -181,10 +151,7 @@ else
     pass "merged local branch deleted by --cleanup"
 fi
 
-# Test 5: --dry-run touches nothing -----------------------------------
-
 echo "TEST: --dry-run touches nothing"
-# Add a new unpushed branch.
 make_branch_with_commit "handover/HIMMEL-904-four" "four.md" "four"
 out=$(run_flush --dry-run)
 if git -C "$ORIGIN" show-ref --verify --quiet "refs/heads/handover/HIMMEL-904-four"; then
@@ -194,12 +161,8 @@ else
 fi
 assert_contains "dry-run mentions would-push" "would-push       : 1" "$out"
 
-# Test 6: gh unavailable → command dumps ------------------------------
-
 echo "TEST: gh unavailable → command dumps + still pushes"
-# Reset state by pushing 904 first so its push step is a no-op next call.
 ( cd "$HANDOVER" && git checkout -q handover/HIMMEL-904-four && git push -q -u origin handover/HIMMEL-904-four )
-# Add yet another unpushed branch.
 make_branch_with_commit "handover/HIMMEL-905-five" "five.md" "five"
 out=$(
     cd "$HIMMEL"
@@ -219,10 +182,7 @@ else
     fail "push did not happen when gh unavailable"
 fi
 
-# Test 7: no handover branches → nothing to do ------------------------
-
 echo "TEST: no handover/* branches → nothing to do"
-# Fresh handover repo with no handover/* branches.
 HANDOVER2="$TMP_ROOT/handover-empty"
 ORIGIN2="$TMP_ROOT/origin-empty.git"
 git init -q --bare --initial-branch=main "$ORIGIN2" 2>/dev/null || git init -q --bare "$ORIGIN2"
@@ -240,8 +200,6 @@ out=$(
     FORGE=github GH_CMD="$FAKE_GH" bash "$FLUSH" 2>&1
 )
 assert_contains "empty repo says nothing to do" "no local handover/* branches" "$out"
-
-# Test 8: a failed ahead-count is never reported as in-sync -------------
 
 echo "TEST: rev-list --count failing is not rendered as in-sync"
 (
@@ -267,8 +225,6 @@ out=$(
 )
 assert_contains "unknown count is treated as unpushed" "WOULD-push" "$out"
 if grepq "$out" -F -- "in-sync          : 1"; then fail "unknown count rendered as in-sync"; else pass "unknown count is not in-sync"; fi
-
-# Summary --------------------------------------------------------------
 
 echo
 echo "===================================="

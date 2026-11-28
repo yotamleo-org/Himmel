@@ -57,8 +57,6 @@ case "$sub" in
     [ -f "$bugs" ] || { echo "bug.sh fix: $bugs not found" >&2; exit 3; }
     n="${id#BUG-}"
     grep -qE "^### BUG-${n} — " "$bugs" || { echo "bug.sh fix: $id not found" >&2; exit 3; }
-    # Insert the outcome bullet right after the target bug's "Fixes tried:" line.
-    # `inbug` is on only between the target heading and the next "### " heading.
     if ! { out="$(awk -v n="$n" -v line="  - ${note} → ${outcome}" '
       /^### BUG-/ { inbug = ($0 ~ ("^### BUG-" n " — ")) }
       { print }
@@ -88,7 +86,7 @@ case "$sub" in
         show = (only_open=="") || (cur_st=="open") || (cur_st=="fixing")
         if (show) {
           if (porc != "") {
-            s=cur_sym; gsub(/\t/, " ", s)   # tabs would break the porcelain field contract
+            s=cur_sym; gsub(/\t/, " ", s)
             printf "BUG-%s\t%s\t%s\t%s\n", cur_n, cur_st, cur_nf, s
           }
           else {
@@ -103,7 +101,7 @@ case "$sub" in
         cur_nf=0
         line=$0
         cur_n=line;  sub(/^### BUG-/,"",cur_n);   sub(/ — .*/,"",cur_n)
-        cur_st="open"   # default for a legacy/hand-edited heading missing the status comment
+        cur_st="open"
         if (line ~ /<!-- status: [a-z]+ -->/) { cur_st=line; sub(/.*<!-- status: /,"",cur_st); sub(/ -->.*/,"",cur_st) }
         cur_sym=line; sub(/^### BUG-[0-9]+ — /,"",cur_sym); sub(/ <!-- status:.*/,"",cur_sym)
         next
@@ -118,11 +116,6 @@ case "$sub" in
     ' "$bugs"
     ;;
   find)
-    # Query by CR finding-id → echo "BUG-N<TAB>status" for the FIRST bug whose
-    # `**CR finding:**` bullet matches (finding-ids are unique per bugs.md by the
-    # bridge's contract). Empty output if none. The em-dash placeholder is never
-    # matchable (bridge always passes a real id). status comes from the bug's
-    # heading comment, same source `list` uses.
     [ -n "$finding_id" ] || { echo "bug.sh find: --finding-id required" >&2; exit 2; }
     [ "$finding_id" = "—" ] && exit 0
     [ -f "$bugs" ] || exit 0

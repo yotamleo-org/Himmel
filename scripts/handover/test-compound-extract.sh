@@ -16,7 +16,6 @@ age() {
   stamp="$(python3 -I -c 'import sys,time; print(time.strftime("%Y%m%d%H%M", time.localtime(time.time()-int(sys.argv[1])*86400)))' "$d")"
   touch -t "$stamp" "$@"
 }
-# rec <jsonl> <key> <python expr over r>: print one field of the record for <key>
 rec() { python3 -I -c '
 import json, sys
 for l in open(sys.argv[1]):
@@ -78,7 +77,7 @@ printf '# t\n\n## Results\n\n- 10:00 WRAPPED — chief\n' > "$B/HIMMEL-nextleg-2
 printf '# t\n\n## Results\n\n- 10:00 WRAPPED — old\n' > "$B/HIMMEL-6-old-2026-10-01.md"
 age 20 "$B/HIMMEL-6-old-2026-10-01.md"
 age 2 "$B"/HIMMEL-1-*.md "$B"/HIMMEL-2-*.md "$B"/HIMMEL-3-*.md "$B"/HIMMEL-4-*.md "$B"/HIMMEL-5-*.md "$B"/HIMMEL-7-*.md
-age 1 "$B/HIMMEL-3-third-2026-10-22-b.md"   # the newer worker of the third key
+age 1 "$B/HIMMEL-3-third-2026-10-22-b.md"
 mkdir -p "$B/specs/plans"; printf '# plan\n\n- 10:00 WRAPPED — a spec\n' > "$B/specs/plans/p.md"
 
 cat > "$MIR/HIMMEL-1.md" <<EOF
@@ -111,7 +110,6 @@ EOF
 OUT="$W/out.jsonl"
 run() { bash "$SUT" --root "$R" --bucket "$B" --mirror "$MIR" "$@"; }
 
-# --- RED: today there is no extractor ------------------------------------------
 [ -f "$SUT" ] || { check "RED: compound-extract.sh exists" yes no; echo "pass=$PASS fail=$FAIL"; exit 1; }
 
 run > "$OUT" 2> "$W/err"; check "default run exits 0" 0 "$?"
@@ -119,7 +117,6 @@ check "one record per ticket key (1, 2, 3; not 4 unfinished, 5 locked, 6 old, 7 
   "HIMMEL-1 HIMMEL-2 HIMMEL-3" "$(python3 -I -c 'import json,sys; print(" ".join(json.loads(l)["key"] for l in open(sys.argv[1])))' "$OUT")"
 check "every line is one JSON object" 3 "$(python3 -I -c 'import json,sys; print(sum(1 for l in open(sys.argv[1]) if isinstance(json.loads(l), dict)))' "$OUT")"
 
-# --- marker bullets only --------------------------------------------------------
 check "HIMMEL-1 keeps FINDING RESOLVED READY WRAPPED, drops LIVE" "FINDING RESOLVED READY WRAPPED" \
   "$(rec "$OUT" HIMMEL-1 '" ".join(b.split()[2] for b in r["bullets"])')"
 check "HIMMEL-2 keeps BLOCKED and HALTED" "BLOCKED HALTED" "$(rec "$OUT" HIMMEL-2 '" ".join(b.split()[2] for b in r["bullets"])')"
@@ -129,18 +126,15 @@ check "the PR number is extracted" 3713 "$(rec "$OUT" "$KP"-1 'r["pr"]')"
 check "the full head sha is extracted" "$SHA" "$(rec "$OUT" "$KP"-1 'r["sha"]')"
 check "a key with no PR or sha records empty fields" "|" "$(rec "$OUT" "$KP"-2 'r["pr"] + "|" + r["sha"]')"
 
-# --- two docs of one key merge --------------------------------------------------
 check "two docs of one key become one record with both docs" 2 "$(rec "$OUT" HIMMEL-3 'len(r["docs"])')"
 check "and both docs' marker bullets" 3 "$(rec "$OUT" HIMMEL-3 'len(r["bullets"])')"
 check "the later PR wins" 4002 "$(rec "$OUT" "$KP"-3 'r["pr"]')"
 
-# --- closing comments from the mirror -------------------------------------------
 check "the last two mirror comments are kept" 2 "$(rec "$OUT" HIMMEL-1 'len(r["comments"])')"
 check "the newest comment is last" yes "$(rec "$OUT" "$KP"-1 '"yes" if "closing comment" in r["comments"][-1] else "no"')"
 check "an older comment is dropped" 0 "$(grep -c 'not the closing one' "$OUT")"
 check "a key with no mirror file has no comments" 0 "$(rec "$OUT" HIMMEL-2 'len(r["comments"])')"
 
-# --- window and exclusions ------------------------------------------------------
 check "specs tree is never read" 0 "$(grep -c 'a spec' "$OUT")"
 run --since-days 0 > "$W/all.jsonl" 2>/dev/null
 check "--since-days 0 takes every finished doc (adds the old one)" "HIMMEL-1 HIMMEL-2 HIMMEL-3 HIMMEL-6" \
@@ -150,13 +144,11 @@ check "a Done ticket with a non-wrapped tail counts as finished" yes \
      printf -- '---\nkey: "HIMMEL-7"\nstatusCategory: "Done"\n---\n\n# HIMMEL-7: x\n' > "$MIR/HIMMEL-7.md"
      [ "$(run 2>/dev/null | grep -c "\"key\": \"$KP-7\"")" = 1 ] && echo yes || echo no)"
 
-# --- bounded bullet ---------------------------------------------------------------
 LONG="$(python3 -I -c 'print("x"*5000)')"
 printf '# t\n\n## Results\n\n- 10:00 WRAPPED — %s\n' "$LONG" > "$B/HIMMEL-8-long-2026-10-22.md"; age 2 "$B/HIMMEL-8-long-2026-10-22.md"
 run > "$W/long.jsonl" 2>/dev/null
 check "a very long bullet is capped" yes "$(rec "$W/long.jsonl" HIMMEL-8 '"yes" if len(r["bullets"][0]) <= 700 else "no"')"
 
-# --- group lock: a dotted doc name is its own group, a locked dot sibling holds its primary ----------
 G="$W/g"; GB="$G/u/himmel"; mkdir -p "$GB" "$G/.locks/queue"
 printf '# t\n\n## Results\n\n- 10:00 WRAPPED — v1\n' > "$GB/HIMMEL-11-api.v1-2026-10-21.md"
 printf '# t\n\n## Results\n\n- 10:00 WRAPPED — v2\n' > "$GB/HIMMEL-11-api.v2-2026-10-22.md"
@@ -173,7 +165,6 @@ check "a locked HIMMEL-11 v1 doc does not hold the v2 doc of the same key" "HIMM
 check "a locked dot sibling holds its primary: HIMMEL-12 is not extracted" 0 "$(grep -c "\"key\": \"$KP-12\"" "$W/g.jsonl")"
 check "a locked primary holds its unlocked dot sibling: HIMMEL-13 is not extracted" 0 "$(grep -c "\"key\": \"$KP-13\"" "$W/g.jsonl")"
 
-# --- usage ------------------------------------------------------------------------
 bash "$SUT" --root "$W/nope" --bucket "$B" >/dev/null 2>&1; check "missing root exits 2" 2 "$?"
 bash "$SUT" --bogus >/dev/null 2>&1; check "unknown flag exits 2" 2 "$?"
 bash "$SUT" --since-days x --root "$R" --bucket "$B" >/dev/null 2>&1; check "a non-numeric --since-days exits 2" 2 "$?"

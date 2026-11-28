@@ -201,39 +201,15 @@
 set -uo pipefail
 
 _QL_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
 # shellcheck disable=SC1091
-# load_dotenv reads $HOME; a sourcer with no HOME (a scrubbed hook env) must not abort on nounset.
 set +u
 if . "$_QL_SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 set -u
 # shellcheck source=../lib/handover-path.sh
 # shellcheck disable=SC1091
 . "$_QL_SCRIPT_DIR/../lib/handover-path.sh"
-# _arm_registry_identity_path / _hp_arms_record_matches_path are NEW (see the registry-lifecycle comment above
-# _ql_arms_registry_retire_fired). The source above is NOT fail-open --
-# a missing/broken lib still aborts queue-lock.sh outright -- but a
-# partially-deployed lib (an OLDER handover-path.sh predating them that
-# still parses and exports handover_root + the JSON helpers, just not
-# these two identity helpers) sources cleanly and would otherwise let the
-# CONSUME path (_ql_arms_registry_retire_fired, called from every
-# `acquire`) call an undefined function under `set -uo pipefail`: the
-# empty $key from a missing `_arm_registry_identity_path` is harmless, but
-# `_HP_ARMS_MATCH` would stay completely unset and the `-u` reference to
-# it below aborts the whole acquire -- an irreversible action (the lock
-# dir may already be created) reported as a failure. Mirrors the
-# arm-resume.sh fallback for the exact same partial-deployment scenario
-# (scripts/handover/arm-resume.sh, near its own `_arm_registry_identity_path`
-# guard) so both the write and consume sides degrade the same way instead
-# of one surviving and the other aborting.
 command -v _arm_registry_identity_root >/dev/null 2>&1 || _arm_registry_identity_root() { printf '%s' "$1"; }
 command -v _arm_registry_identity_path >/dev/null 2>&1 || _arm_registry_identity_path() { printf 'absolute:%s' "$1"; }
-# Mirrors the real contract: the result is returned in the global
-# $_HP_ARMS_MATCH (1 = this record identifies the handover), NOT the exit
-# status, which is always 0. A miss just degrades duplicate-record
-# retirement to a no-op for that record (it stays PENDING and gets
-# retired later, same fail-open posture as every other branch in
-# _ql_arms_registry_retire_fired), never a wrong abort.
 _HP_ARMS_MATCH=0
 command -v _hp_arms_record_matches_path >/dev/null 2>&1 || _hp_arms_record_matches_path() {
     local _hp_raw_marker
@@ -309,9 +285,6 @@ EOF
 _ql_now_iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 _ql_now_epoch() { date -u +%s; }
 
-# _ql_epoch_of_iso <iso8601> -- print epoch seconds, or empty on failure.
-# GNU date first (Git Bash / Linux), BSD date fallback (macOS), armored
-# python3 last resort -- same fallback shape as py_armor_mtime.
 _ql_epoch_of_iso() {
     local iso="$1" e=""
     e=$(date -u -d "$iso" +%s 2>/dev/null) || e=""
@@ -328,11 +301,6 @@ print(int(d.timestamp()))' "$iso" 2>/dev/null; then
     printf '%s' "$e"
 }
 
-# _ql_idle_warn_threshold -- print the QUEUE_LOCK_IDLE_WARN_SECONDS value
-# (default 2700), digits-only-validated. Factored out so the
-# single-queue `status` idle-warn line and `status --sweep`'s IDLE-HELD? flag
-# read the SAME knob the SAME way -- one default, not two
-# copy-pasted 2700s that could drift apart.
 _ql_idle_warn_threshold() {
     local v="${QUEUE_LOCK_IDLE_WARN_SECONDS:-2700}"
     case "$v" in ''|*[!0-9]*) v=2700 ;; esac
@@ -346,9 +314,6 @@ _ql_hostname() {
     printf '%s' "$h"
 }
 
-# _ql_token_host <host> -- the host as it appears in a release token: lower
-# case, every non-alphanumeric run folded to one "-", so the token stays in
-# the handover-token grammar (docs/internals/handover-token-grammar.md).
 _ql_token_host() {
     local h
     h=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9][^a-z0-9]*/-/g' -e 's/^-//' -e 's/-$//')
@@ -357,16 +322,6 @@ _ql_token_host() {
 
 _ql_default_session() { printf '%s-pid%s' "$(_ql_token_host "$(_ql_hostname)")" "$$"; }
 
-# _ql_strip_backticks <token> -- acquire prints the token
-# backticked ("release-token: `<token>`") so a worker copy-pasting the line
-# into a markdown handover doc can't have gitleaks capture trailing
-# punctuation into the "secret". Strips ONLY when BOTH a leading and
-# trailing backtick are present (never a single stray one), so a token
-# that itself starts or ends with a backtick -- never actually produced by
-# this script, but not to rule out for an external caller -- is not
-# silently mangled. A candidate this reduces to empty (e.g. the 2-char
-# literal "``") is exactly the case _ql_token_matches below exists to
-# refuse rather than treat as "no token given" -- see its comment.
 _ql_strip_backticks() {
     local t="$1"
     if [ "${#t}" -ge 2 ] && [ "${t#\`}" != "$t" ] && [ "${t%\`}" != "$t" ]; then
@@ -376,39 +331,17 @@ _ql_strip_backticks() {
     printf '%s' "$t"
 }
 
-# _ql_token_matches <candidate> <owner-value> -- rc 0 when <candidate> IS
-# the holder's token, accepting it either exactly as stored (the pre-2910
-# bare form, or a recalled token, or a caller-chosen id that happens to
-# itself start/end with a backtick) OR with one matched pair of backticks
-# stripped (the copy-paste shape acquire now prints). Tried in that order
-# and ONLY that order: normalizing <candidate>
-# before this comparison, as an earlier revision did, collapses the 2-char
-# literal "``" to empty and made an explicitly wrong argv token
-# indistinguishable from "no token was given", which then fell through to
-# a token-file RECALL instead of being refused. Comparing both forms
-# against the SAME unmodified <candidate> here means a degenerate explicit
-# token still fails both comparisons and is correctly refused, while an
-# exact match (including one on a self-backticked id) is
-# always tried FIRST and never overridden by the stripped form.
 _ql_token_matches() {
     local candidate="$1" owner="$2"
     [ "$candidate" = "$owner" ] && return 0
     [ "$(_ql_strip_backticks "$candidate")" = "$owner" ]
 }
 
-# JSON escape/extract now delegate to the shared pure-bash helpers in
-# scripts/lib/handover-path.sh (_hp_json_escape / _hp_json_field): zero forks per call site that uses them directly, and the
-# extractor is escape-AWARE (scans to the first UNESCAPED closing quote by
-# trailing-backslash parity), so values containing \" and backslash runs --
-# legal in macOS/Linux paths -- extract correctly. These $()-style wrappers
-# keep the existing one-shot call sites unchanged; HOT loops call the _hp_*
-# helpers directly (no substitution fork).
 _ql_json_escape() {
     _hp_json_escape "$1"
     printf '%s' "$_HP_ESC"
 }
 
-# _ql_json_field <file> <key> -- extract a flat string field's value.
 _ql_json_field() {
     local _raw=""
     _raw=$(cat "$1" 2>/dev/null) || _raw=""
@@ -416,27 +349,11 @@ _ql_json_field() {
     printf '%s' "$_HP_FIELD"
 }
 
-# _ql_json_field_str <json-string> <key> -- same extraction from an
-# in-memory string. acquire parses ALL fields from ONE captured read
-# (o_raw) so the staleness judgment and the CAS takeover verify below
-# operate on the same generation -- N separate file reads could straddle
-# a concurrent owner.json rewrite.
 _ql_json_field_str() {
     _hp_json_field "$1" "$2"
     printf '%s' "$_HP_FIELD"
 }
 
-# _ql_slug <handover-path> -- normalize a handover path to a filesystem-
-# safe queue slug. Relativizes against the handover root when the path
-# falls under it (the common case); otherwise normalizes the raw path.
-# NOTE: "/" folds to "__", so a path containing a literal "__" collides
-# with the same path using "/" at that spot -- theoretical only; the repo
-# handover naming convention never produces "__" in a path component.
-# _ql_slug_for_root <handover-path> <root> -- the slug the given root would
-# use for this handover. Split out of _ql_slug because the
-# cross-root search has to ask that question of a root that is NOT the one
-# handover_root resolves here: the slug is the path relativized against ITS
-# root, so the same document slugs differently under two different roots.
 _ql_slug_for_root() {
     local p="${1//\\//}" root="${2:-}"
     p="${p%.md}"
@@ -447,11 +364,6 @@ _ql_slug_for_root() {
         esac
     fi
     p=$(printf '%s' "$p" | sed 's#/#__#g')
-    # NOTE: this final fold also collapses every OTHER non [A-Za-z0-9_-]
-    # separator (space, dot, colon, ...) to "-", so e.g. "foo bar" and
-    # "foo-bar" slug identically -- same theoretical-only caveat as the "/"
-    # fold above; the repo handover naming convention never produces two
-    # distinct paths differing only in which separator they use.
     printf '%s' "$p" | tr -c 'A-Za-z0-9_-' '-'
 }
 
@@ -461,23 +373,6 @@ _ql_slug() {
     _ql_slug_for_root "$1" "$root"
 }
 
-# _ql_write_owner -- ATOMIC owner.json write: write to
-# a tmp file in the lock dir, then mv into place (same-dir file rename --
-# atomic; readers never see a torn owner.json), rc-checked at every step.
-# Returns 1 on any failure; callers MUST check and never report a
-# successful acquire/heartbeat over a failed write -- a torn/absent
-# owner.json parses as CORRUPT-held (fail-closed) forever otherwise.
-#
-# [expect-gen]: when given, the generation the caller verified.
-# It is re-read after the tmp write and right before the mv, and a mismatch
-# returns 3 (tmp removed, owner.json untouched): the lock was taken over and
-# this write would land in the NEW holder's generation.
-#
-# [expect-arbiter]: when given (8th arg), the owner ARBITER
-# the caller verified, re-checked the same way. A takeover by a copy of this
-# script that predates the generation fence mints no gen file, so gen alone
-# can read "" both before and after; the arbiter (written O_EXCL by every
-# acquire, pre-988 copies included) still changes and catches it.
 _ql_write_owner() {
     local lockdir="$1" session="$2" host="$3" ho="$4" started="$5" heartbeat="$6"
     local tmp="$lockdir/owner.json.tmp.$$"
@@ -506,51 +401,10 @@ _ql_write_owner() {
     return 0
 }
 
-# CROSS-ROOT LOCK RESOLUTION ----------------------------------
-#
-# WHY: `acquire` runs with the queue's handover root in scope (in Mode B,
-# HANDOVER_DIR exported on the command line), but the matching `release` at
-# wrap is routinely issued from a worker's WORKTREE cwd with that env gone.
-# handover_root then resolves a DIFFERENT root -- the repo's inline
-# handovers/ -- the lookup misses a root it never looked in, and the caller
-# is told nothing was held (silently, rc=0) while the real lock stays HELD.
-# Six workers orphaned their locks that way on 2026-09-09; the chief had to
-# force-release all six. Per the enforcement-strength convention
-# the second drift escalates to STRUCTURAL: the script itself
-# now looks in the other roots this machine knows about instead of relying
-# on every caller to remember the env prefix.
-#
-# SAFETY: reaching into another root is gated on the OWNER TOKEN -- a
-# candidate lock is accepted only when its owner.json session matches the
-# token the caller already had to supply. That is the same proof the
-# same-root path demands, so this widens WHERE the lock is looked for and
-# never WHOSE lock may be touched. The token-less force-release path gets
-# no search for exactly this reason (see queue_lock_release).
-
-# _ql_registry_path -- the handover repos registry. HANDOVER_REGISTRY is
-# the same override resolve-active-item.sh and arm-resume.sh honour.
 _ql_registry_path() {
     printf '%s' "${HANDOVER_REGISTRY:-$HOME/.claude/handover/registry.json}"
 }
 
-# _ql_candidate_roots -- print, one per line, the handover roots worth
-# searching. HANDOVER_DIR first, then every registered repo's inline
-# handovers/ dir (a registry entry's "path" is the REPO root; its handover
-# root is that repo's handovers/ -- handover_root's own Mode A default, and
-# what HANDOVER_DIR points at in Mode B). Best effort by design: a missing,
-# unreadable or malformed registry just yields fewer candidates, never an
-# error -- the caller falls back to today's "nothing held" answer. Parsed
-# with grep/sed rather than jq/node so a lock script keeps zero hard runtime
-# deps; escaped backslashes in a Windows path are folded to "/" (accepted
-# by Git-Bash) so those entries resolve too.
-#
-# `grep -o`, not a `sed -n s///p`: sed matches at most ONCE per LINE and its
-# leading `.*` is greedy, so a registry written as compact single-line JSON
-# (perfectly valid, and what any programmatic rewriter emits) yielded only
-# the LAST repo -- every other repo's root silently dropped out of the
-# candidate list, which is precisely the "lock left unreleasable" failure
-# this whole block exists to fix. `grep -o` emits every occurrence on its
-# own line, so the parse no longer depends on how the JSON is formatted.
 _ql_candidate_roots() {
     if [ -n "${HANDOVER_DIR:-}" ] && [ -d "$HANDOVER_DIR" ]; then
         ( cd "$HANDOVER_DIR" && pwd )
@@ -565,7 +419,6 @@ _ql_candidate_roots() {
             _hp_json_unescape "$repo"
             [ "$_HP_UNESC_OK" -eq 1 ] || continue
             repo="${_HP_UNESC//\\//}"
-            # Roots are line-delimited; never split one path into candidates.
             case "$repo" in *$'\n'*) continue ;; esac
             [ -n "$repo" ] || continue
             [ -d "$repo/handovers" ] || continue
@@ -573,14 +426,6 @@ _ql_candidate_roots() {
         done
 }
 
-# _ql_search_roots <handover-path> <token> -- print the lock dir for this
-# queue found under a root OTHER than the cwd-resolved one and owned by
-# <token>, or nothing (rc 1). Emits exactly ONE WARN naming both roots when
-# it finds one, so the mismatch is visible in the worker's wrap output instead
-# of being silently papered over. The recorded root comes from the lock's
-# own `root` marker when present; a lock dir written by the pre-root-marker
-# script has no marker, so the candidate root itself is named instead --
-# that is the whole backward-compat story for old lock dirs.
 _ql_search_roots() {
     local ho="$1" token="$2"
     [ -n "$token" ] || return 1
@@ -606,33 +451,6 @@ EOF
     return 1
 }
 
-# ONE DOC, ONE KEY --------------------------------------------
-#
-# WHY: the key used to be a function of how the CALLER spelled things. Two live
-# workers held locks under the wrong key on 2026-09-20 and `status` answered
-# `free` for both -- which the chief reads as "reclaim it": N211b ran with
-# HANDOVER_DIR naming the vault's PARENT (recorded root = the vault, `handovers__`
-# absorbed into the slug), N212 passed a bare filename from the primary's cwd
-# (right root, unprefixed slug). Neither worker reasoned badly; the script honoured
-# both spellings literally.
-#
-# THE PRINCIPLE: a doc belongs to exactly one handover root -- the MOST SPECIFIC
-# known root that contains it -- so the key <root, slug> is a property of the
-# DOC, not of the cwd, the env or the spelling. "Known" = HANDOVER_DIR, the
-# cwd-resolved root, and every registry root (_ql_candidate_roots, the ONE
-# cross-root resolution -- there is no second copy). A HANDOVER_DIR that
-# CONTAINS the doc still keys there unless a deeper known root does too; when it
-# is an ANCESTOR of the keying root (N211b) the collapse is said on stderr,
-# never silent. A HANDOVER_DIR that contains a doc and has nothing deeper under
-# it is honoured exactly as before (that is every scratch-root test).
-#
-# A relative or bare doc arg is canonicalised first: cwd-relative if that file
-# exists, else the ONE file of that name under a known root; two candidates are
-# REFUSED (rc 1), never guessed -- a guess would put the defect one layer up.
-
-# _ql_roots_all -- the known handover roots, one per line, deduplicated: the
-# candidates plus the cwd-resolved root (which is Mode A's inline dir when no
-# HANDOVER_DIR is exported).
 _ql_roots_all() {
     {
         _ql_candidate_roots
@@ -640,11 +458,6 @@ _ql_roots_all() {
     } | awk 'NF && !seen[$0]++'
 }
 
-# _ql_lock_roots -- _ql_roots_all plus each root's PARENT. The parent step is a
-# MIGRATION-ERA DISCOVERY AFFORDANCE for the N211b class (a lock recorded under
-# the vault dir one level above the registered root), bounded to exactly one
-# level: it is never an upward walk toward "/". Reads only; nothing here moves
-# or deletes a lock.
 _ql_lock_roots() {
     {
         _ql_roots_all
@@ -652,8 +465,6 @@ _ql_lock_roots() {
     } | awk 'NF && !seen[$0]++'
 }
 
-# _ql_find_doc <name> -- print every file under a known root named <name>(.md),
-# excluding lock dirs.
 _ql_find_doc() {
     local name="${1%.md}" root
     while IFS= read -r root; do
@@ -665,12 +476,6 @@ $(_ql_roots_all)
 EOF
 }
 
-# _ql_canon_doc <doc-arg> -- set _QL_DOC to the canonical absolute path of the
-# doc (backslashes folded, directory part normalised through `cd && pwd` -- the
-# same normalisation _ql_candidate_roots applies, so containment compares like
-# with like). rc 0 ok; rc 2 ambiguous bare name (message on stderr). An arg that
-# resolves to nothing is kept as given: the pre-3290 behaviour for a doc that
-# does not exist yet.
 _QL_DOC=""
 _ql_canon_doc() {
     local d="${1//\\//}" abs=0 hits n dir base
@@ -704,9 +509,6 @@ _ql_canon_doc() {
     return 0
 }
 
-# _ql_key_root <canonical-doc> -- set _QL_ROOT to the root the doc is keyed
-# under (see THE PRINCIPLE above). No known root contains it -> handover_root
-# as before (creating Mode A's inline dir).
 _QL_ROOT=""
 _ql_key_root() {
     local doc="$1" root best="" hd=""
@@ -734,9 +536,6 @@ EOF
     return 0
 }
 
-# _ql_enter <doc-arg> <root-failure-message> -- resolve the key once for a verb:
-# sets _QL_DOC (canonical doc), _QL_ROOT, _QL_SLUG, _QL_LOCKDIR. rc 1 on failure
-# with a message on stderr.
 _QL_SLUG=""
 _QL_LOCKDIR=""
 _ql_enter() {
@@ -750,10 +549,6 @@ _ql_enter() {
     return 0
 }
 
-# _ql_doc_matches <lock's recorded handover field> <canonical doc> -- rc 0 when
-# the two name the same doc: equal, or one ends in "/" + the other (a legacy
-# lock recorded the doc as the caller spelled it -- a bare filename or a
-# root-relative path).
 _ql_doc_matches() {
     local h="${1//\\//}" d="${2//\\//}"
     h="${h%.md}"; d="${d%.md}"
@@ -761,19 +556,10 @@ _ql_doc_matches() {
     [ "$h" = "$d" ] && return 0
     case "$d" in */"$h") return 0 ;; esac
     case "$h" in */"$d") return 0 ;; esac
-    # A spelling through a symlink (an aliased vault path) is neither a suffix
-    # nor a prefix of the canonical one, but names the same file.
     [ -f "$1" ] && [ "$1" -ef "$2" ] && return 0
     return 1
 }
 
-# _ql_scan_namesakes <canonical-doc> -- print every lock dir, under any known
-# root or one level above one, that is NAMED for this doc (slug = the doc's
-# basename slug, or ends in `__` + it) but whose owner.json does not attribute
-# it to a different existing doc: owner.json missing, no handover field, or a
-# recorded path that resolves to nothing here (another host's path, a doc
-# since moved). Such a lock can neither be ruled this doc's nor ruled out, so
-# `status` reports it rather than answering `free`. Reading only.
 _ql_scan_namesakes() {
     local doc="$1" root lk name h s
     s=$(_ql_slug_for_root "${doc##*/}" "")
@@ -795,9 +581,6 @@ $(_ql_lock_roots)
 EOF
 }
 
-# _ql_scan_locks <canonical-doc> -- print every lock dir, under any known root
-# or one level above one, whose owner.json records this doc: exact recorded
-# match first, suffix matches after. Reading only.
 _ql_scan_locks() {
     local doc="$1" root lk h exact="" loose=""
     while IFS= read -r root; do
@@ -818,11 +601,6 @@ EOF
     printf '%s%s' "$exact" "$loose" | awk 'NF && !seen[$0]++'
 }
 
-# _ql_find_owned <canonical-doc> <token> -- token-gated: print the ONE lock
-# dir that records this doc AND is owned by <token>. The recovery path for a
-# lock held under a legacy (mis-keyed) key: it widens WHERE a lock is looked
-# for, never WHOSE lock may be touched. rc 0 found, 1 none, 2 ambiguous (two
-# equally good locks -- refused, never guessed).
 _ql_find_owned() {
     local doc="$1" token="$2" lk h exact="" loose="" ne=0 nl=0 pick=""
     [ -n "$token" ] || return 1
@@ -852,13 +630,6 @@ EOF
     printf '%s' "$pick"
 }
 
-# _ql_warn_aging <age> <ttl> [suffix] -- the AGING warning
-# (heartbeat age >= half the TTL), hoisted out of `status` so `heartbeat` and
-# `release` -- the two verbs a long worker DOES call -- say it too. A worker that
-# acquires at step 0 and releases at wrap never calls `status`, so the warning
-# used to be unreachable for exactly the workers it exists for. stderr only,
-# never changes an exit code; a non-numeric <age> (unparsable heartbeat) is
-# silent. The status wording is load-bearing (tests grep AGING).
 _ql_warn_aging() {
     local age="$1" ttl="$2" sfx="${3:-}"
     case "$age" in ''|*[!0-9]*) return 0 ;; esac
@@ -869,8 +640,6 @@ _ql_warn_aging() {
     return 0
 }
 
-# _ql_hb_age <lockdir> -- print the lock's current heartbeat age in seconds
-# (negative skew clamped to 0), or nothing when it cannot be parsed.
 _ql_hb_age() {
     local hb hb_epoch now_epoch age
     hb=$(_ql_json_field "$1/owner.json" heartbeat)
@@ -882,14 +651,6 @@ _ql_hb_age() {
     printf '%s' "$age"
 }
 
-# _ql_holder_live <lockdir> <ttl> -- rc 0 when the holder is
-# provably still working, whatever its heartbeat says: <lockdir>/liveness
-# (written by `self-heartbeat` from the hook payload) names THIS host and a
-# transcript file whose mtime is younger than <ttl> seconds. Any failure --
-# no marker, another host, a missing transcript, an unreadable mtime -- is rc 1
-# (not live), so the probe can only ever KEEP a lock alive on positive
-# evidence, never invent one. On success the transcript's age is left in
-# $_QL_LIVE_AGE for the caller's message.
 _ql_holder_live() {
     local lk="$1" ttl="$2" lv_host lv_tr m now age
     _QL_LIVE_AGE=""
@@ -898,7 +659,6 @@ _ql_holder_live() {
     lv_host=$(sed -n 's/^host=//p' "$lk/liveness" 2>/dev/null | head -n 1)
     lv_tr=$(sed -n 's/^transcript=//p' "$lk/liveness" 2>/dev/null | head -n 1)
     [ -n "$lv_host" ] && [ "$lv_host" = "$(_ql_hostname)" ] || return 1
-    # a marker that does not describe the recorded holder proves nothing about it.
     [ "$lv_host" = "$(_ql_json_field "$lk/owner.json" host)" ] || return 1
     [ -n "$lv_tr" ] && [ -f "$lv_tr" ] || return 1
     m=$(py_armor_mtime "$lv_tr") || m=""
@@ -912,9 +672,6 @@ _ql_holder_live() {
     return 0
 }
 
-# _ql_lock_is_fresh <lockdir> -- rc 0 when the lock's heartbeat is inside the
-# TTL, or its holder is provably live (_ql_holder_live). An
-# unparsable heartbeat is FRESH (fail-closed), as in `status`.
 _ql_lock_is_fresh() {
     local ttl="${QUEUE_LOCK_TTL_SECONDS:-21600}" hb hb_epoch now_epoch
     case "$ttl" in ''|*[!0-9]*) ttl=21600 ;; esac
@@ -926,16 +683,6 @@ _ql_lock_is_fresh() {
     _ql_holder_live "$1" "$ttl"
 }
 
-# _ql_owner_provably_dead <lockdir> <ttl> -- rc 0 ONLY on positive
-# proof that the holder is gone, never on the absence of evidence. Every one of
-# these must hold: owner.json names THIS host; the session token is exactly
-# <host>-pid<N> with N digits; no live pid N (kill -0 then ps -p, so an EPERM
-# pid reads alive); the liveness probe (_ql_holder_live) does not keep it
-# alive; and no live process (queue-lock's own excepted) names the lock's doc
-# (the session name is the doc's stem, which is on the claude command line, or
-# on a wrapper's). A missing census, an
-# unreadable field or another host is rc 1 (not proven), so the reap can only
-# ever release a lock whose owner is demonstrably dead.
 _ql_owner_provably_dead() {
     local lk="$1" ttl="$2" host raw session pid doc stem procs line cpid cargs
     [ -f "$lk/owner.json" ] || return 1
@@ -944,7 +691,6 @@ _ql_owner_provably_dead() {
     session=$(_ql_json_field "$lk/owner.json" session)
     raw="$host"
     host=$(_ql_token_host "$host")
-    # a token minted before the hostname fold still carries the raw hostname
     case "$session" in
         "$host"-pid*) pid="${session#"$host"-pid}" ;;
         "$raw"-pid*) pid="${session#"$raw"-pid}" ;;
@@ -959,7 +705,6 @@ _ql_owner_provably_dead() {
     stem="${doc##*/}"
     stem="${stem%.md}"
     [ -n "$stem" ] || return 1
-    # -ww: a COLUMNS in the environment would otherwise cut the doc name out of argv
     procs=$(ps -ww -eo pid=,args= 2>/dev/null) || procs=$(ps -eo pid=,args= 2>/dev/null) || return 1
     [ -n "$procs" ] || return 1
     while IFS= read -r line; do
@@ -967,14 +712,10 @@ _ql_owner_provably_dead() {
         cpid="${line%% *}"
         cargs="${line#* }"
         [ "$cpid" = "$$" ] && continue
-        # any live process naming the doc blocks the reap -- not only one that
-        # starts with claude (node-launched or wrapped sessions); queue-lock's
-        # own invocations (this status call, in any subshell) are excluded.
         case "$cargs" in
             *queue-lock.sh*) continue ;;
             *"$stem"*) return 1 ;;
         esac
-        # a session handed the doc through its environment rather than argv.
         if [ -r "/proc/$cpid/environ" ] && grep -qaF -- "$stem" "/proc/$cpid/environ" 2>/dev/null; then
             return 1
         fi
@@ -984,23 +725,12 @@ EOF
     return 0
 }
 
-# _ql_halted_marker <doc> <session> <how> -- the lock of a worker that died has just been
-# freed: append that worker's HALTED Results bullet, so its doc stops reading
-# LIVE and the ticket and the orphan-PR gate see a dead worker. Callers run it only after
-# _ql_owner_provably_dead said yes and BEFORE the lock dir is removed: while the dead holder
-# still owns the lock no successor can have written its own LIVE yet. Writes nothing for a doc with no
-# marker bullet (not a worker doc) or whose newest marker is already WRAPPED / HALTED. Never
-# fails the caller: a refused append is a WARN, and the lock is freed either way. Output is
-# discarded so acquire's last stdout line stays the release token.
 _ql_halted_marker() {
     local doc="$1" session="$2" how="$3" tail=""
     [ -n "$doc" ] && [ -f "$doc" ] || return 0
     tail=$( . "$_QL_SCRIPT_DIR/../lib/worker-tail-status.sh" 2>/dev/null && worker_tail_status "$doc" ) || tail=""  # swallow-ok: an unreadable tail reads as no marker, so no HALTED is written
     case "$tail" in ''|WRAPPED|HALTED) return 0 ;; esac
-    # bounded: append-results waits on the doc flock and may run bus adopt, and a stuck doc lock must never stall a release.
-    # HIMMEL_BUS_NAME is unset so a sweeper never adopts a dead worker's chief edge under its own identity.
     local tmo="${QUEUE_LOCK_HALTED_TIMEOUT_SECS:-10}"
-    # zero would switch the bound off (timeout 0 = no limit), so it reads as unset like any other bad value
     case "$tmo" in ''|*[!0-9]*) tmo=10 ;; esac
     [ "$((10#$tmo))" -gt 0 ] || tmo=10
     # shellcheck source=../lib/timeout-bin.sh
@@ -1013,12 +743,6 @@ _ql_halted_marker() {
     return 0
 }
 
-# _ql_scan_pick <canonical-doc> [skip-lockdir] -- print the lock dir that
-# answers "who holds this doc": the first FRESH one _ql_scan_locks finds, else
-# the first at all. A stale lock that sorts before a fresh one must not hide
-# it, or a second writer is admitted over a live holder. [skip-lockdir] (the
-# canonical key, when the caller is about to act on it) is left out. Reading
-# only.
 _ql_scan_pick() {
     local lk first="" skip="${2:-}"
     while IFS= read -r lk; do
@@ -1037,86 +761,8 @@ EOF
     printf '%s' "$first"
 }
 
-# PER-SESSION TOKEN PERSISTENCE -------------------------------
-#
-# WHY: the release token exists in exactly one place -- the line `acquire`
-# printed into the session transcript -- and a mid-worker autocompact
-# SUMMARISES THAT AWAY. Two certifier workers lost theirs that way on
-# 2026-09-07/08 and had to QUEUE_LOCK_FORCE_RELEASE their own locks, which
-# writes a FORCED entry to takeovers.log: that file is meant to be the audit
-# trail for genuine takeovers, so routine wraps landing in it destroy the
-# signal it exists to carry. `acquire` therefore also writes the token to a
-# per-session file keyed by the handover path, and a token-less `release` /
-# `heartbeat` reads it back and SAYS on stderr that it did.
-#
-# THIS DOES NOT WEAKEN THE TOKEN CONTRACT. It is the same
-# token, stored where only this user can read it, and every refusal stays
-# exactly as it was: an argv token still WINS over the file, a WRONG argv
-# token is still refused rc=2 even when a valid file sits next to it, and a
-# missing/unreadable file leaves today's token-less refusal untouched. What
-# it removes is only the case where the sole copy of a VALID token was a
-# transcript line that no longer exists.
-#
-# WHERE: <XDG_RUNTIME_DIR>/himmel-queue-lock/<digest of the handover path>,
-# dir 0700, file 0600. XDG_RUNTIME_DIR is the right home -- it is already
-# per-user, 0700, and cleared at logout, so the token dies with the login
-# session like the lock it releases. The /tmp fallback for systems without
-# one is WORLD-WRITABLE, which is why _ql_token_dir_ensure below proves the
-# directory is ours before anything is written to or read from it: a
-# pre-created attacker-owned dir there would otherwise collect every token
-# this host writes, and a token is a capability to release someone else's
-# lock.
-#
-# RESIDUAL, stated rather than papered over: the check and the subsequent
-# write are two steps, so on the /tmp fallback an attacker who can swap the
-# directory between them still wins the race. Closing that needs
-# openat(O_NOFOLLOW)-style primitives bash does not have. It does not arise
-# under XDG_RUNTIME_DIR, whose 0700 parent is what makes the swap
-# impossible -- which is the reason that is the default and /tmp only the
-# fallback. The blast radius either way is one queue lock, and the worst
-# outcome is the pre-persistence one: the token is unavailable and the
-# caller force-releases.
-#
-# SCOPED TO THE SESSION, NOT JUST THE USER. Keying the
-# file on the handover path alone made it readable by ANY process running as
-# this user: a sibling worker that never acquired could run a token-less release
-# and be handed the holder's token -- reopening the precise hole C1 exists to
-# close ("a token-less release could rm another session's LIVE lock"), and
-# himmel runs many concurrent workers as one user. The digest therefore covers a
-# SESSION SCOPE as well as the path, so a different session resolves a
-# different filename and simply finds nothing. When no scope can be
-# established the feature turns ITSELF OFF -- nothing is persisted and
-# nothing is recalled -- rather than falling back to a user-wide file: the
-# safe degradation is the pre-persistence argv-only behaviour, never a
-# weaker token contract.
-#
-# The digest is a filename key, not a security primitive -- only collision
-# resistance matters. It uses sha256, with the sha256sum / shasum -a 256
-# fallback pair the rest of the repo already uses (context-fill.sh's
-# sha256_of), rather than the sha1 the ticket sketched: there is no portable
-# sha1 helper here to follow, and some hardened distributions no longer ship
-# sha1 tooling.
-
 _ql_token_dir() { printf '%s/himmel-queue-lock' "${XDG_RUNTIME_DIR:-/tmp}"; }
 
-# _ql_session_scope -- an id shared by every invocation of ONE session and by
-# no other, or rc 1 when none can be established. Exactly two sources, both
-# genuinely per-session:
-#   QUEUE_LOCK_SESSION_SCOPE  explicit, for callers that know their own scope
-#                             (and for this repo's tests)
-#   CLAUDE_CODE_SESSION_ID    the per-session id under Claude Code, which is
-#                             where the autocompact this feature exists for
-#                             actually happens
-# There is deliberately NO fallback below those. An
-# earlier revision fell back to the POSIX session id, which is shared by
-# every process in one terminal -- so two agents launched from the same
-# terminal would have shared a token file, and a sibling's token-less
-# release could recall the holder's token: the very hole the scope was added
-# to close, reintroduced one layer down. A guarantee that quietly does not
-# hold in some deployments is worse than no feature, so when neither source
-# is set the persistence turns itself off and the caller keeps today's
-# argv-only behaviour. Any other caller that wants it sets
-# QUEUE_LOCK_SESSION_SCOPE explicitly and thereby states its own scope.
 _ql_session_scope() {
     if [ -n "${QUEUE_LOCK_SESSION_SCOPE:-}" ]; then
         printf '%s' "$QUEUE_LOCK_SESSION_SCOPE"
@@ -1139,23 +785,11 @@ _ql_digest_of() {
     fi
 }
 
-# _ql_token_dir_ensure <dir> -- create the token dir 0700 and prove it is
-# OURS before any token is written to or read from it. rc 1 (the caller then
-# degrades to today's argv-only behaviour) when it cannot be created, is a
-# SYMLINK, is not owned by this user, or is not mode 0700. Under
-# XDG_RUNTIME_DIR those hold by construction; the /tmp fallback is where
-# they must be checked, because a directory another user pre-created there
-# would hand them every token this host writes.
 _ql_token_dir_ensure() {
     local dir="$1"
     [ -L "$dir" ] && return 1
     if [ ! -d "$dir" ]; then
         ( umask 077; mkdir -p "$dir" ) 2>/dev/null || return 1
-        # Only ever tighten a dir WE just created. An unconditional chmod
-        # here would "repair" a hostile pre-created 0777 dir into a passing
-        # 0700 one and then trust it -- which defeats the entire check
-        # below, since the attacker still owns it and keeps their handle.
-        # An existing dir is validated as found, never fixed up.
         chmod 700 "$dir" 2>/dev/null
     fi
     local om uid
@@ -1167,25 +801,12 @@ _ql_token_dir_ensure() {
     return 0
 }
 
-# _ql_token_digest <handover-path> -- the scope|path digest shared by every
-# acquisition of this queue, or rc 1 when no scope or no digest tool exists.
-# Backslashes fold to "/" first so a Git-Bash spelling and a POSIX spelling
-# of the same document key alike -- the same normalisation _ql_slug_for_root
-# applies.
 _ql_token_digest() {
     local p="${1//\\//}" scope
-    # No resolvable session scope -> no digest at all (see the SCOPED TO THE
-    # SESSION note above): persist, recall and forget all become no-ops.
     scope=$(_ql_session_scope) || return 1
     _ql_digest_of "$scope|$p"
 }
 
-# _ql_token_suffix <token> -- the filename-safe suffix for one acquisition's
-# token file. Tokens are `[A-Za-z0-9_-]+` by construction; the digest
-# fallback exists only so a token that somehow fails that shape still gets
-# its own per-acquisition file instead of colliding on a bare, unsuffixed
-# path shared with every other acquisition (the per-acquisition token file exists to get rid of
-# exactly that shared path).
 _ql_token_suffix() {
     case "$1" in
         *[!A-Za-z0-9_-]*|'') _ql_digest_of "$1" ;;
@@ -1193,12 +814,6 @@ _ql_token_suffix() {
     esac
 }
 
-# _ql_token_file <handover-path> <token> -- the file for ONE acquisition of
-# this queue's lock: "<h>.<suffix>", `<h>` the scope|path digest
-# (_ql_token_digest) and `<suffix>` derived from `<token>`
-# (_ql_token_suffix). Two different acquisitions of the same queue -- even
-# by the same session across a release/reacquire -- always resolve to two
-# different files, so forgetting one can never address the other's.
 _ql_token_file() {
     local dir h suf
     dir=$(_ql_token_dir)
@@ -1209,19 +824,6 @@ _ql_token_file() {
     printf '%s/%s.%s' "$dir" "$h" "$suf"
 }
 
-# _ql_token_persist <handover-path> <token> [<lockdir>] -- best-effort ON
-# PURPOSE: a failure here costs the compaction safety net, never the acquire,
-# which by then holds a valid lock releasable with the printed token exactly as
-# before. with <lockdir> it also writes a `<file>.doc` sidecar
-# (line 1 the canonical doc path, line 2 the lock dir) -- the registration
-# `self-heartbeat` enumerates to find the locks this session holds.
-# The sidecar lives in the session's OWN scope.<digest-of-scope>/ directory
-# under the token dir (_ql_sidecar_dir), so `self-heartbeat` reads exactly this
-# session's registrations and never has to hash another session's: its cost
-# does not grow with the number of sessions that ever ran on the host.
-# rc 0 = everything asked for was written; rc 1 = something was not (no
-# token dir, no scope, a failed write). The acquire path ignores the rc on
-# purpose (see _ql_register_owner); `adopt` reports it.
 _ql_token_persist() {
     local f sdir
     _ql_token_dir_ensure "$(_ql_token_dir)" || return 1
@@ -1234,9 +836,6 @@ _ql_token_persist() {
     return 0
 }
 
-# _ql_sidecar_dir -- this session's registration directory, or rc 1 with no
-# scope. One digest of the scope alone; the filenames inside are the token
-# file names, so forget addresses exactly the sidecar persist wrote.
 _ql_sidecar_dir() {
     local s sd
     s=$(_ql_session_scope) || return 1
@@ -1245,12 +844,6 @@ _ql_sidecar_dir() {
     printf '%s/scope.%s' "$(_ql_token_dir)" "$sd"
 }
 
-# _ql_token_recall <handover-path> -- print the persisted token (rc 0) or
-# nothing (rc 1). Globs every acquisition's file for this queue and picks
-# the newest by mtime when more than one exists (a stale leftover from a
-# lost race; recalling the wrong token is safe -- the owner check downstream
-# simply refuses it). Names the file it came from on stderr, so a release
-# that succeeded on a RECALLED token is never mistaken for a token-less one.
 _ql_token_recall() {
     local dir h f newest t
     dir=$(_ql_token_dir)
@@ -1260,7 +853,6 @@ _ql_token_recall() {
     newest=""
     for f in "$dir/$h".*; do
         [ -f "$f" ] || continue
-        # a .doc sidecar is registration data, never a token.
         case "$f" in *.doc) continue ;; esac
         if [ -z "$newest" ] || [ "$f" -nt "$newest" ]; then
             newest="$f"
@@ -1273,12 +865,6 @@ _ql_token_recall() {
     printf '%s' "$t"
 }
 
-# _ql_token_forget <handover-path> <token> -- drop OUR OWN acquisition's
-# token file once the lock it releases is gone. One file per acquisition
-# means the file this removes is named for <token> itself, so
-# there is nothing to read or compare first: a fresh acquire landing in the
-# same window (this runs AFTER the lock dir is
-# removed) persists to ITS OWN file under ITS OWN token, never this one.
 _ql_token_forget() {
     local f sdir
     f=$(_ql_token_file "$1" "$2") || return 0
@@ -1287,73 +873,17 @@ _ql_token_forget() {
     return 0
 }
 
-# _ql_owner_matches <lockdir> <token> -- rc 0 when this lock dir's
-# owner.json names <token> as the holder (via
-# _ql_token_matches, so a backticked <token> matches its bare stored form
-# too). A missing dir, a missing or unreadable owner.json, and a different
-# holder all return non-zero, so callers can use one test for "this is not
-# my lock, wherever it is" and let the existing corrupt-lock /
-# refused-release branches below decide what that means.
 _ql_owner_matches() {
     [ -f "$1/owner.json" ] || return 1
     _ql_token_matches "$2" "$(_ql_json_field "$1/owner.json" session)"
 }
 
-# _ql_write_root_marker <lockdir> <root> -- record the root this lock
-# actually lives under. Best-effort ON PURPOSE: the cross-root search keys
-# off the owner token, not this file, and every pre-root-marker lock dir
-# lacks it, so a write failure costs one diagnostic line in a WARN -- never
-# the acquire, which by then holds a valid, released-normally lock.
 _ql_write_root_marker() {
     printf '%s\n' "$2" > "$1/root" 2>/dev/null || true
 }
 
-# _ql_arms_registry_retire_fired <handover-path> [<root>] -- registry
-# lifecycle: on a SUCCESSFUL acquire, CONSUME (drop) every still-pending
-# <handover-root>/.locks/arms.jsonl record for THIS host + this handover.
-# arms.jsonl (scripts/handover/arm-resume.sh) is append-only
-# and nothing previously retired a record when its arm fired -- so a re-arm
-# of the SAME handover from ANOTHER host kept matching the stale record and
-# hard-refusing rc=8 forever (ARM_DUP_OK=1 required on every re-arm). An
-# armed session that reaches the point of acquiring its queue lock has, by
-# definition, fired, so this is the natural place to retire its record(s).
-# RETENTION SHAPE: a fired record is inert coordination state
-# (the foreign-hits scan skips it; takeovers.log + session notes are the
-# audit trail), so instead of marking records "fired" and carrying them
-# forever -- which made the registry O(all arms ever) and a long rewrite a
-# mutex-expiry hazard -- consumed records are DROPPED, and any legacy
-# '"fired":"true"'-marked line (written by the earlier marking revision) is
-# garbage-collected in passing. Both rewriters GC this way, so the file
-# stays O(active arms). Matches by host+canonical handover identity only (not
-# task-name/fire-at), with raw-field fallback for records without the canonical identity, so
-# it also clears earlier SAME-host records left by a re-arm/
-# --force replace that never itself fired (arm-resume.sh additionally
-# prunes those at re-schedule time -- see its own comment).
-#
-# Best-effort and fail-open: a missing/unresolvable registry, a mutex
-# timeout, a mid-rewrite mutex theft, or a write failure just leaves the
-# record(s) unconsumed (WARN on stderr) -- same contract as the rest of the
-# arms-registry integration (a registry hiccup must never fail an acquire
-# that otherwise succeeded). CRASH-atomic: filtered content is written to a
-# same-dir temp file, then mv'd into place (matches _ql_write_owner's
-# owner.json pattern) so a mid-write crash never leaves a torn arms.jsonl
-# -- but temp+mv alone does NOT protect against a CONCURRENT rewriter, so
-# the whole read-filter-rewrite runs under the OWNER-TOKENED
-# _ql_arms_mutex_acquire mkdir-CAS mutex shared with arm-resume.sh's
-# _arm_registry_replace_and_append, and the mv happens only while the
-# owner token still names us (a holder that outlives the mutex's
-# 60s staleness expiry gets reclaimed; its snapshot is then stale and its
-# blind mv/rmdir would corrupt the reclaimer's generation).
 _ql_arms_registry_retire_fired() {
     local ho="$1" root registry_root reg key host tmp tok cur line l_host host_esc changed=0 failed=0 stolen=0 wfail_err=""
-    # handover_root failure here would require an external race (the root
-    # deleted out from under us mid-acquire): _ql_enter already resolved
-    # this same root moments earlier via handover_root_ensure, so this is
-    # structurally can't-happen on this call path -- silent return is
-    # intentional, not an oversight (unlike every other failure branch
-    # below, which WARNs).
-    # acquire passes the root the lock was keyed under ($2) so the
-    # consume looks in the SAME root as the lock, not the cwd's.
     root="${2:-}"
     [ -n "$root" ] || root=$(handover_root 2>/dev/null) || return 0
     [ -n "$root" ] || return 0
@@ -1366,35 +896,21 @@ _ql_arms_registry_retire_fired() {
         return 0
     fi
     tok="$_QL_ARMS_MUTEX_TOKEN"
-    # Host stays escaped-vs-escaped. Path identity delegates to the shared
-    # dual-format matcher: canonical root-relative handover-key for new records,
-    # exact/canonicalized raw fallback for records already on disk.
     host=$(_ql_hostname)
     _hp_json_escape "$host"; host_esc="$_HP_ESC"
     tmp="$reg.tmp.$$"
-    # capture stderr instead of discarding it, so a real
-    # write failure (disk full / permission denied / RO-fs / AV lock) folds
-    # its first line into the WARN below and reads differently from a
-    # mutex timeout or theft -- 2>/dev/null made all of these look like the
-    # same generic "could not rewrite" message.
     if wfail_err=$( { : > "$tmp"; } 2>&1 ); then
-        # `|| [ -n "$line" ]`: read returns 1 at
-        # EOF-without-newline while still filling $line -- without the guard
-        # the rewrite silently DELETES a final record lacking a trailing
-        # newline. Blank lines are dropped on rewrite (aligned with
-        # _arm_registry_replace_and_append). ZERO forks per line
-        # (_hp_json_field returns via $_HP_FIELD, no $().
         while IFS= read -r line || [ -n "$line" ]; do
             [ -z "$line" ] && continue
             case "$line" in
-                *'"fired":"true"'*) changed=1; continue ;;   # GC legacy fired-marked line
+                *'"fired":"true"'*) changed=1; continue ;;
             esac
             _hp_json_field "$line" host; l_host="$_HP_FIELD"
             if [ "$l_host" = "$host_esc" ]; then
                 _hp_arms_record_matches_path "$line" "$ho" "$key" "$registry_root"
                 if [ "$_HP_ARMS_MATCH" -eq 1 ]; then
                     changed=1
-                    continue   # consumed: this acquire IS the arm's session start
+                    continue
                 fi
             fi
             printf '%s\n' "$line" >> "$tmp" || failed=1
@@ -1404,12 +920,6 @@ _ql_arms_registry_retire_fired() {
         failed=1
     fi
     if [ "$failed" -eq 0 ] && [ "$changed" -eq 1 ]; then
-        # OWNER-TOKEN verify: mv only while the mutex still names
-        # us. If it was reclaimed mid-rewrite our snapshot is stale -- skip
-        # the mv (the release below WARNs about the theft). The cat->mv
-        # window is microseconds vs the whole-rewrite window it replaces --
-        # residual (accepted), same class as the release function's
-        # token-read->rmdir gap documented below.
         cur=$(cat "$reg.lock/owner" 2>/dev/null) || cur=""
         if [ "$cur" = "$tok" ]; then
             # prim-ok: hooks source this file and hook-integrity cannot resolve lib/prim.sh's dynamic source, so it stays off prim.sh
@@ -1432,32 +942,6 @@ _ql_arms_registry_retire_fired() {
     return 0
 }
 
-# _ql_arms_mutex_acquire <registry-file> -- acquire
-# the short-lived mkdir-CAS mutex (<registry>.lock, a DIRECTORY -- the same
-# atomic primitive as the queue lock and the takeover claim above) that
-# serializes every arms.jsonl read-filter-rewrite writer (this script's
-# consume + arm-resume.sh's prune-and-append; the path AND the owner-token
-# protocol must stay identical in both). On success the lock dir carries an
-# `owner` token file and $_QL_ARMS_MUTEX_TOKEN names it -- release/mv are
-# compare-then-act against that token (a holder reclaimed after
-# the 60s staleness expiry must not blind-rmdir the reclaimer's lock or mv
-# a stale snapshot over its rewrite). Bounded: nominal ~4s of 0.1s retries
-# (platform-dependent -- measured ~2x that, ~8.7s, on Windows/Git-Bash from
-# per-iteration mkdir+sleep overhead), then rc 1 -- callers keep the
-# fail-open contract (WARN + skip the registry op, never fail the
-# acquire/arm). A mutex stranded by a crashed writer is cleared when its
-# dir mtime is >=60s old, re-probed every 10th iteration across the retry
-# budget (NOT every iteration -- py_armor_mtime forks python and
-# Windows python startup is ~100-300ms; probing every 10th yields ~4 probes
-# across the ~40-iteration budget, bounding the extra forks while still
-# catching a lock that crosses the 60s threshold mid-wait -- a lock that
-# was, say, 56s old when this contender started is not yet stale at
-# tries==0 but would previously never be re-checked, burning the whole
-# retry budget instead of reclaiming it; a failed probe never clears).
-# The staleness threshold is NAMED so the stress test can assert against the
-# real lease instead of duplicating a magic 60. Keep the
-# `_QL_ARMS_MUTEX_STALE_SECS=<n>` spelling on one line: test-queue-lock.sh reads
-# this value straight out of the source and fails loudly if it stops matching.
 _QL_ARMS_MUTEX_STALE_SECS=60
 _QL_ARMS_MUTEX_TOKEN=""
 _ql_arms_mutex_acquire() {
@@ -1466,30 +950,11 @@ _ql_arms_mutex_acquire() {
     while :; do
         # prim-ok: an owner-branded lease that outlives the call and is reclaimed when stale; with_lock fails closed on a dead owner
         if mkdir "$lockd" 2>/dev/null; then
-            # Brand the lock. pid alone is unique among LIVE processes;
-            # $RANDOM guards the recycled-pid edge.
-            #
-            # mkdir is NOT a reliable mutual-exclusion primitive on every
-            # platform: uutils coreutils 0.8.0 (the Rust coreutils shipped on
-            # some Windows/WSL apt boxes) resolves two CONCURRENT mkdir of the
-            # same path to BOTH rc=0 -- a non-atomic check-then-create that
-            # breaks the mkdir(2) EEXIST guarantee this lock relied on
-            # (measured ~96% double-win on ext4, so two writers
-            # entered the arms-registry critical section at once and one
-            # consume was lost). So the OWNER create, not the mkdir, is the
-            # real arbiter: set -C (noclobber) makes it a single kernel
-            # open(O_CREAT|O_EXCL) -- performed by bash itself, no coreutils
-            # binary -- atomic on every POSIX fs. Exactly one co-winner of a
-            # double-won mkdir wins this create; the losers leave the winner's
-            # lock alone and fall through to the spin/reclaim path.
             tok="pid$$-r$RANDOM"
             if ( set -C; printf '%s' "$tok" > "$lockd/owner" ) 2>/dev/null; then
                 _QL_ARMS_MUTEX_TOKEN="$tok"
                 return 0
             fi
-            # Lost the O_EXCL owner create to a co-winner that branded first
-            # -- it is the true holder; do NOT tear down its lock. Fall
-            # through and retry (spin, or reclaim if it later goes stale).
         fi
         if [ $(( tries % 10 )) -eq 0 ]; then
             m=$(py_armor_mtime "$lockd") || m=""
@@ -1506,15 +971,6 @@ _ql_arms_mutex_acquire() {
     done
 }
 
-# _ql_arms_mutex_release <registry-file> <token> -- compare-then-delete
-# release the arms mutex ONLY if its owner token is still ours.
-# A mismatch means the lock was reclaimed from under us (we outlived the
-# 60s staleness expiry mid-rewrite) -- WARN loudly and leave the
-# reclaimer's lock alone (rc 1); the caller has already skipped its stale
-# mv on the same comparison. Residual (accepted): a reclaim landing between
-# the token read and the rmdir can still lose its lock -- a microsecond
-# window vs the whole-rewrite window this closes, same accepted-residual
-# class as the takeover claim's rm->mkdir gap above.
 _ql_arms_mutex_release() {
     local reg="$1" tok="$2" cur=""
     cur=$(cat "$reg.lock/owner" 2>/dev/null) || cur=""
@@ -1527,32 +983,6 @@ _ql_arms_mutex_release() {
     return 0
 }
 
-# _ql_emit_close_evidence -- best-effort declare THIS session
-# closable, at the moment a real release succeeds. session_dead_total
-# (flow-exporter.ts) false-pages when a terminal is closed: claude is
-# killed with no SessionEnd hook, so the session ages into "dead" with no
-# evidence it ever wrapped up cleanly. This is the reconciler -- release is
-# the operator-preferred call site because every mission worker releases its
-# queue lock at wrap, so coverage is automatic rather than convention-
-# dependent. Writer path resolved relative to THIS script's own location
-# (not cwd); runtime/invocation form matches
-# scripts/observability/wire-session-telemetry-hooks.mjs's wiring. MUST
-# stay silent and never affect this script's own exit code or stdout (the
-# "release-token: <token>" contract) -- stdout/stderr redirected, no stdin
-# attached, `|| true`. NOT called from the QUEUE_LOCK_FORCE_RELEASE=1 branch:
-# the session running a force-release is typically a STRANGER cleaning up
-# someone else's stranded lock, not the holder wrapping up -- it is alive and
-# continuing, so a close row keyed to ITS OWN $CLAUDE_CODE_SESSION_ID would
-# wrongly and PERMANENTLY exempt that live session from session_dead_total.
-# Only the token-verified normal path below is, by construction, the lock's
-# own holder actually closing.
-#
-# bounded with `timeout` when available -- a hung bun
-# runtime would otherwise block the release caller despite the `|| true`
-# below (rc is only checked after the call returns), stranding an unattended
-# overnight worker on its wrap path. Same graceful-degrade convention as
-# scripts/cr/critic-panel.sh's per-member hang protection: run unbounded
-# when `timeout` is absent. 15s is ample for a one-line append.
 _ql_emit_close_evidence() {
     local timeout_bin
     timeout_bin="$(command -v timeout 2>/dev/null)" || timeout_bin=""
@@ -1565,66 +995,24 @@ _ql_emit_close_evidence() {
     fi
 }
 
-# LOCK GENERATION FENCE ----------------------------------------
-#
-# WHY: every acquire -- fresh or takeover -- recreates the lock dir at the SAME
-# path, so a caller that verified ownership and then stalled (GC pause,
-# suspend, a slow host) acted on whatever lived at that path when it resumed:
-# a stalled heartbeat wrote its owner.json into the NEW holder's lock, a
-# stalled release rm'd it, and a taker stalled past its 120s claim TTL deleted
-# the generation a reclaiming taker had just acquired. Two sessions then both
-# believed they held the queue.
-#
-# FIX: each acquire mints a generation id into <lockdir>/gen (O_EXCL, like the
-# `owner` arbiter), and every destructive or rewriting act re-verifies it at
-# the act boundary: heartbeat and release capture the generation BEFORE they
-# check the token and refuse (rc=2, "taken over") if it changed before they
-# write or delete; a taker re-verifies its claim brand, the lock's bytes and
-# the generation right before its Step-3 delete. `gen` is a separate file on
-# purpose: owner.json (what `status` prints) keeps its exact format. A lock
-# written before this change has no `gen`; it reads as "" and is fenced the
-# moment a takeover gives the path a real one.
-
-# _ql_new_gen -- a generation id unique per acquire on this host.
 _ql_new_gen() { printf 'g%s-%s-%s%s' "$(_ql_now_epoch)" "$$" "$RANDOM" "$RANDOM"; }
 
-# _ql_read_gen <lockdir> -- the lock's generation, "" when it has none. A gen
-# that exists but cannot be read fails CLOSED: each read yields a different
-# sentinel, so two reads never compare equal and the fence refuses.
 _ql_read_gen() {
     [ -e "$1/gen" ] || return 0
     cat "$1/gen" 2>/dev/null || printf '!unreadable-%s-%s%s' "${BASHPID:-$$}" "$RANDOM" "$RANDOM"
 }
 
-# _ql_brand_gen <lockdir> -- write a fresh generation (O_EXCL). rc!=0 = not
-# written; the caller treats that like a failed owner.json write.
 _ql_brand_gen() { ( set -C; _ql_new_gen > "$1/gen" ) 2>/dev/null; }
 
-# _ql_read_arbiter <lockdir> -- the lock's owner ARBITER: a
-# plain-text file written O_EXCL by every acquire, including copies that
-# predate the generation fence. "" when it has
-# none. Fails CLOSED the same way _ql_read_gen does: an existing-but-unreadable
-# arbiter yields a fresh sentinel on every read, so two failed reads never
-# compare equal.
 _ql_read_arbiter() {
     [ -e "$1/owner" ] || return 0
     cat "$1/owner" 2>/dev/null || printf '!unreadable-%s-%s%s' "${BASHPID:-$$}" "$RANDOM" "$RANDOM"
 }
 
-# _ql_gen_unreadable <lockdir> -- true when a gen file exists but cannot be
-# read right now (permissions). This fails closed exactly
-# like a real takeover (two failed reads never compare equal), but it is not
-# one -- callers use this to say so instead of reporting a silent takeover.
 _ql_gen_unreadable() {
     [ -e "$1/gen" ] && ! cat "$1/gen" >/dev/null 2>&1
 }
 
-# _ql_test_pause <point> -- TEST SEAM. Inert unless BOTH
-# QUEUE_LOCK_TEST_PAUSE_AT names this point and QUEUE_LOCK_TEST_PAUSE_FILE is
-# set: then it creates <file>.reached and waits (bounded, ~30s) while <file>
-# exists. It lets a test freeze one caller between its ownership check and
-# its act, so an interleaving can be replayed deterministically instead of
-# hoped for. The seam only ever delays; it never changes a decision.
 _ql_test_pause() {
     [ "${QUEUE_LOCK_TEST_PAUSE_AT:-}" = "$1" ] || return 0
     local f="${QUEUE_LOCK_TEST_PAUSE_FILE:-}" i=0
@@ -1637,9 +1025,6 @@ _ql_test_pause() {
     return 0
 }
 
-# Drop a takeover claim only while its atomic owner brand still names us.
-# A taker that outlives the 120s claim TTL must not remove a reclaimer's
-# newly created generation.
 _ql_takeover_claim_release() {
     local claim="$1" token="$2" current=""
     current=$(cat "$claim/owner" 2>/dev/null) || current=""
@@ -1651,14 +1036,12 @@ _ql_takeover_claim_release() {
     return 0
 }
 
-# _ql_force_claim_cleanup -- trap body of the forced release: drop its release claim while the brand still names it (idempotent).
 _ql_force_claim_cleanup() {
     [ -n "${_QL_FORCE_CLAIM:-}" ] || return 0
     _ql_takeover_claim_release "$_QL_FORCE_CLAIM" "${_QL_FORCE_TOKEN:-}" || true  # swallow-ok: a brand that no longer names us means the claim is already gone or another taker's, which is not ours to remove
     return 0
 }
 
-# _ql_force_trap_reset <saved-traps> -- forget the forced release's claim and put back the traps the caller had (trap -p output).
 _ql_force_trap_reset() {
     _QL_FORCE_CLAIM="" _QL_FORCE_TOKEN="" _QL_FORCE_PREV="" _QL_FORCE_PREV_EXIT="" _QL_FORCE_PREV_INT=""
     trap - EXIT INT TERM HUP
@@ -1666,25 +1049,19 @@ _ql_force_trap_reset() {
     return 0
 }
 
-# _ql_force_on_signal <SIG> -- free the claim, give the caller its traps back, then raise the signal again so the caller's own handling (or the default) applies.
 _ql_force_on_signal() {
     local sig="$1" code=0 self own_int=0
     [ -z "${_QL_FORCE_PREV_INT:-}" ] || own_int=1
     case "$sig" in INT) code=130 ;; TERM) code=143 ;; HUP) code=129 ;; esac
     _ql_force_claim_cleanup
     _ql_force_trap_reset "${_QL_FORCE_PREV:-}"
-    # the claim is gone, so if the caller's own handler returns instead of exiting the release must stop at its next checkpoint, not carry on unguarded
     _QL_FORCE_ABORT="$code"
-    # BASHPID does not exist on bash 3.2 and $$ is the outer shell inside a subshell; the exec'd child's parent is this shell. The signal itself comes from the builtin kill: bash drops an INT sent from a child it is waiting on.
     self=$(exec sh -c 'echo "$PPID"')
-    # Apple bash 3.2 keeps its own INT handler after a self-raised INT and carries on; with no INT handler of the caller's own, resetting to the default first lets the signal land (a handler or ignore of the caller's stays, so it still runs)
     case "$sig:$own_int" in INT:0) trap - INT ;; esac
     kill -s "$sig" "$self"
-    # still here with no INT handler of the caller's own: the raise did not end this shell, so end it by the status a killed one would report
     case "$sig:$own_int" in INT:0) exit "$code" ;; esac
 }
 
-# _ql_force_on_exit -- free the claim, then run the EXIT action the caller had before the forced release replaced it, with the exit status it would have seen.
 _ql_force_on_exit() {
     local rc=$? prev_exit="${_QL_FORCE_PREV_EXIT:-}"
     _ql_force_claim_cleanup
@@ -1694,7 +1071,6 @@ _ql_force_on_exit() {
     eval "${3:-}"
 }
 
-# _ql_release_claim_take <lockdir> <token> -- take and brand the release claim; rc 2 (stderr says why) when a contender holds it.
 _ql_release_claim_take() {
     local lockdir="$1" claim_token="$2"
     local claim="${lockdir}.claim" created=0
@@ -1702,8 +1078,6 @@ _ql_release_claim_take() {
     if mkdir "$claim" 2>/dev/null; then created=1; fi
     if [ "$created" -ne 1 ] \
         || ! ( set -C; printf '%s' "$claim_token" > "$claim/owner" ) 2>/dev/null; then
-        # Only our own failed brand may leave an empty claim to clean up.
-        # A failed mkdir leaves the other contender's unbranded claim alone.
         if [ "$created" -eq 1 ]; then rmdir "$claim" 2>/dev/null || true; fi
         echo "queue-lock: release refused -- another taker or release holds the claim ($claim); nothing was released. If a release crashed, stop all contenders before manual recovery: rm -rf '$claim'" >&2
         return 2
@@ -1711,16 +1085,10 @@ _ql_release_claim_take() {
     return 0
 }
 
-# A release holds the same claim as takeover/reap across its final fence and
-# delete. A fresh mkdir cannot succeed until that delete removes the old dir.
-# Release brands never expire: reclaiming one while its rm is stalled would
-# reopen the very check/delete gap this claim closes. A crash needs explicit
-# claim cleanup with all contenders stopped, not a timeout-based guess.
 _ql_release_remove() {
     local lockdir="$1" rel_gen="$2" rel_arbiter="$3" force="${4:-0}" held_token="${5:-}"
     local claim="${lockdir}.claim" claim_token="release-pid$$-r$RANDOM" rc=0
     if [ -n "$held_token" ]; then
-        # the caller already took the claim (see _ql_release_claim_take) and keeps it through its own work; this call only deletes and frees it
         claim_token="$held_token"
     else
         _ql_release_claim_take "$lockdir" "$claim_token" || return 2
@@ -1740,10 +1108,6 @@ _ql_release_remove() {
     return "$rc"
 }
 
-# _ql_arms_retire_both <canonical> <raw> <root> -- an arms.jsonl record may
-# carry the doc as the arm wrote it (raw, e.g. a backslash or odd path) or as
-# the canonical key, so consume under both spellings; the second
-# pass is a no-op when the first already dropped the record.
 _ql_arms_retire_both() {
     _ql_arms_registry_retire_fired "$1" "$3"
     [ "$1" = "$2" ] || _ql_arms_registry_retire_fired "$2" "$3"
@@ -1756,9 +1120,6 @@ queue_lock_acquire() {
         return 1
     fi
     local lockdir
-    # the key is derived from the DOC (canonical path, deepest
-    # known root containing it), so `ho` from here on is the canonical path --
-    # what owner.json records and what the token file is keyed on.
     local ho_raw="$ho"
     _ql_enter "$ho" "queue-lock: could not resolve handover root (HANDOVER_DIR unset and no inline handovers/ dir?)" || return 1
     lockdir="$_QL_LOCKDIR"
@@ -1767,14 +1128,8 @@ queue_lock_acquire() {
     local host now lock_root
     host=$(_ql_hostname)
     now=$(_ql_now_iso)
-    # the root the lock is about to live under, recorded inside it.
     lock_root="$_QL_ROOT"
 
-    # ONE DOC, ONE LOCK. A lock for this doc under a legacy
-    # (mis-keyed) key is invisible to the mkdir below, so a second writer
-    # would take the doc while the first still holds it (a double-holder
-    # class). Refuse while ANY such lock is fresh -- also when the canonical
-    # key holds a stale lock about to be taken over; a stale one is no obstacle.
     local legacy_lk
     legacy_lk=$(_ql_scan_pick "$ho" "$lockdir")
     if [ -n "$legacy_lk" ] && _ql_lock_is_fresh "$legacy_lk"; then
@@ -1783,23 +1138,15 @@ queue_lock_acquire() {
         return 2
     fi
 
-    # Check the parent mkdir explicitly so a permission failure reports its
-    # true cause instead of surfacing later as a misleading lock-mkdir
-    # failure.
     if ! mkdir -p "$(dirname "$lockdir")" 2>/dev/null; then
         echo "queue-lock: cannot create the lock parent dir '$(dirname "$lockdir")' (permissions? a file in the way?)" >&2
         return 1
     fi
-    # uutils mkdir can report success to concurrent creators of the same
-    # directory. The owner create is the real CAS: bash noclobber maps to
-    # open(O_CREAT|O_EXCL), so only its winner may brand owner.json.
     # prim-ok: this IS the queue lease (owner.json, generation, takeover) held across processes; with_lock cannot express it
     if mkdir "$lockdir" 2>/dev/null; then
         if ( set -C; printf '%s' "$session" > "$lockdir/owner" ) 2>/dev/null; then
             if ! _ql_brand_gen "$lockdir" \
                 || ! _ql_write_owner "$lockdir" "$session" "$host" "$ho" "$now" "$now"; then
-                # C3: never report acquired over a failed owner write -- the
-                # torn lock would parse as CORRUPT-held (fail-closed) forever.
                 rm -rf "$lockdir" 2>/dev/null
                 echo "queue-lock: acquire FAILED -- owner.json (or its generation) could not be written; the lock dir was removed, nothing is acquired" >&2
                 return 1
@@ -1811,24 +1158,12 @@ queue_lock_acquire() {
             echo "release-token: \`$session\`"
             return 0
         elif [ ! -e "$lockdir/owner" ]; then
-            # Owner create failed with NO winner branded (ENOSPC/ACL/IO --
-            # not a lost race; codex-adv 981-r1): an unbranded dir would
-            # wedge every future taker on manual cleanup. rmdir (never
-            # rm -rf) is race-safe -- it only removes an EMPTY dir, so a
-            # racer branding between the check and here makes it a no-op.
             rmdir "$lockdir" 2>/dev/null
             echo "queue-lock: acquire FAILED -- the owner file could not be created (disk full? permissions?); the empty lock dir was removed, nothing is acquired" >&2
             return 1
         fi
-        # owner exists: a uutils co-winner branded first -- we LOST the
-        # arbiter; fall through to the loser/spin path below.
     fi
 
-    # Lost the mkdir race, but the WINNER may not have finished writing
-    # owner.json yet (mkdir-then-write is not a single atomic step) -- a
-    # concurrent loser landing in that narrow window would otherwise
-    # misread a healthy fresh lock as "corrupt". Bounded spin-wait (up to
-    # ~1s) before concluding genuine corruption.
     if [ ! -f "$lockdir/owner.json" ]; then
         local _wait_i=0
         while [ "$_wait_i" -lt 20 ] && [ ! -f "$lockdir/owner.json" ]; do
@@ -1841,8 +1176,6 @@ queue_lock_acquire() {
         return 1
     fi
 
-    # ONE raw read; every field (and the CAS verify in the takeover branch)
-    # derives from this single captured generation.
     local o_raw o_gen o_session o_host o_started o_heartbeat
     o_gen=$(_ql_read_gen "$lockdir")
     o_raw=$(cat "$lockdir/owner.json" 2>/dev/null) || o_raw=""
@@ -1863,10 +1196,6 @@ queue_lock_acquire() {
     else
         echo "WARN queue-lock: could not parse heartbeat '$o_heartbeat' -- treating as FRESH (fail-closed on unparsable timestamps)" >&2
     fi
-    # a heartbeat past the TTL is only STALE if the holder is not
-    # provably still working -- a worker that never heartbeated but whose
-    # transcript on this host is still being written is LIVE. The existing
-    # "held (FRESH)" refusal below then applies; QUEUE_LOCK_TAKEOVER=1 forces.
     local holder_live=0
     if [ "$stale" -eq 1 ] && _ql_holder_live "$lockdir" "$ttl"; then
         stale=0
@@ -1881,39 +1210,7 @@ queue_lock_acquire() {
         else
             reason="forced (QUEUE_LOCK_TAKEOVER=1, lock is still FRESH)"
         fi
-        # ATOMIC TAKEOVER: never write into a lock
-        # dir we did not just create via mkdir. An in-place owner.json
-        # rewrite would let two concurrent stale-acquirers BOTH "win".
-        # NOTE: an earlier revision claimed the old dir via `mv` to a
-        # graveyard name -- observed UNRELIABLE (rc-0 mv with a missing
-        # or empty target under concurrent rename), so the
-        # only atomic primitive this takeover trusts is mkdir:
-        #   1. mkdir <lockdir>.claim -- the exclusive right to take over
-        #      this slug. Exactly one contender wins; every other taker
-        #      reports held (rc=2). A crashed taker's claim expires after
-        #      120s (dir mtime) and is cleared by the next taker.
-        #   2. CAS re-verify UNDER the claim: the lock's owner.json must
-        #      still byte-match the generation judged stale above
-        #      ($o_raw). A mismatch means the lock changed hands since we
-        #      read it (another taker superseded it, or the holder
-        #      heartbeat) -- it is LIVE: drop the claim, report held.
-        #   3. rm -rf the verified-stale dir, then the normal fresh
-        #      `mkdir` acquire + owner.json + takeovers.log trail, then
-        #      drop the claim. A fresh acquirer slipping into the
-        #      rm->mkdir gap just wins instead of us (exactly one mkdir
-        #      succeeds) -- a normal rc-2 loss for us, and a trail-less
-        #      but correct single ownership handoff.
-        # Residual (accepted, microsecond-scale): a holder judged stale
-        # who actively RELEASES between step 2 and step 3, immediately
-        # followed by a fresh third-party acquire inside that same window,
-        # could have that fresh lock rm'd -- it requires a by-definition
-        # dead session to act, plus a third contender, inside a
-        # microsecond window; the fail-open TTL design already accepts
-        # takeover-vs-revival at far larger windows than this.
         local claim="${lockdir}.claim"
-        # Expire a crashed taker's claim: older than 120s by mtime. A
-        # failed mtime probe treats the claim as fresh (fail-safe: never
-        # clear a claim we cannot age).
         if [ -d "$claim" ]; then
             local claim_mtime claim_age claim_owner
             # swallow-ok: an unreadable brand is release-unverified, so expiry refuses rather than deleting an unknown claim
@@ -1931,20 +1228,13 @@ queue_lock_acquire() {
                     rm -rf "$claim" 2>/dev/null
                 fi
             else
-                # Probe failed: fail-closed (treat as fresh -- never clear
-                # a claim we cannot age) but say so, with the manual escape
-                # hatch, instead of a misleading "try again shortly".
                 echo "WARN queue-lock: cannot age the takeover claim '$claim' (mtime probe failed) -- treating it as fresh. If it is stuck from a crashed taker, remove it manually: rm -rf '$claim'" >&2
             fi
         fi
-        # mkdir success is provisional on uutils. Atomically brand the
-        # claim with bash noclobber; a co-winner leaves the true winner's
-        # directory/owner untouched and follows the normal held path.
         local claim_token="pid$$-r$RANDOM" claim_created=0
         if mkdir "$claim" 2>/dev/null; then claim_created=1; fi
         if [ "$claim_created" -ne 1 ] \
             || ! ( set -C; printf '%s' "$claim_token" > "$claim/owner" ) 2>/dev/null; then
-            # Empty-directory cleanup cannot remove a co-winner's owner.
             if [ "$claim_created" -eq 1 ]; then rmdir "$claim" 2>/dev/null || true; fi
             {
                 echo "queue-lock: held -- another taker holds the takeover claim for this queue right now ($claim)"
@@ -1952,15 +1242,10 @@ queue_lock_acquire() {
             } >&2
             return 2
         fi
-        # CAS re-verify under the claim (step 2).
         local v_raw
         v_raw=$(cat "$lockdir/owner.json" 2>/dev/null) || v_raw=""
         if [ "$v_raw" != "$o_raw" ] || [ "$(_ql_read_gen "$lockdir")" != "$o_gen" ]; then
             _ql_takeover_claim_release "$claim" "$claim_token" || true
-            # an unreadable gen fails closed exactly like a
-            # real takeover, but when the owner.json bytes are UNCHANGED it
-            # is not one -- say so and name the recovery instead of a
-            # generic (and here misleading) "changed hands".
             if [ "$v_raw" = "$o_raw" ] && _ql_gen_unreadable "$lockdir"; then
                 echo "queue-lock: takeover aborted -- the lock's generation file is unreadable (permissions?), so ownership could not be re-verified even though nothing else changed; this is NOT a confirmed takeover. If the lock is actually dead: QUEUE_LOCK_FORCE_RELEASE=1 queue-lock.sh release '$ho'" >&2
                 return 2
@@ -1975,19 +1260,12 @@ queue_lock_acquire() {
             return 2
         fi
         _ql_test_pause takeover-verified
-        # generation fence: a taker that stalled here past the 120s claim TTL
-        # may find the claim reclaimed and the lock re-acquired by another
-        # taker. Re-verify the claim brand, the verified bytes and the
-        # generation at the delete boundary; any change = hands off.
         local f_claim f_raw
         f_claim=$(cat "$claim/owner" 2>/dev/null) || f_claim=""
         f_raw=$(cat "$lockdir/owner.json" 2>/dev/null) || f_raw=""
         if [ "$f_claim" != "$claim_token" ] || [ "$f_raw" != "$o_raw" ] \
             || [ "$(_ql_read_gen "$lockdir")" != "$o_gen" ]; then
             _ql_takeover_claim_release "$claim" "$claim_token" || true
-            # see the identical check in the CAS re-verify
-            # above -- an unreadable gen with an unchanged claim and
-            # owner.json is not a real takeover.
             if [ "$f_claim" = "$claim_token" ] && [ "$f_raw" = "$o_raw" ] && _ql_gen_unreadable "$lockdir"; then
                 echo "queue-lock: takeover fenced -- the lock's generation file is unreadable (permissions?), so ownership could not be re-verified even though nothing else changed; this is NOT a confirmed takeover. If the lock is actually dead: QUEUE_LOCK_FORCE_RELEASE=1 queue-lock.sh release '$ho'" >&2
                 return 2
@@ -1998,21 +1276,12 @@ queue_lock_acquire() {
             } >&2
             return 2
         fi
-        # Step 3: destroy the verified-stale generation, fresh-acquire.
-        # the proof reads owner.json, so take it before the dir goes away
         local t_doc=""
         if _ql_owner_provably_dead "$lockdir" "$ttl"; then
             t_doc=$(_ql_json_field_str "$o_raw" handover)
         fi
-        # written while the dead holder still owns the lock and this taker holds the claim
         _ql_halted_marker "$t_doc" "$o_session" "a takeover by a new acquire"
         rm -rf "$lockdir" 2>/dev/null
-        # Same owner-file arbiter as the fresh acquire above: a uutils
-        # mkdir co-winner must not overwrite or remove the true winner.
-        # And same write-failure contract (codex-adv 981-r1): a failed owner
-        # create with NO winner branded is an IO/permissions error, not a
-        # lost race -- rmdir the unbranded dir (race-safe: rmdir refuses a
-        # non-empty dir) instead of leaving a queue-wedging husk.
         local takeover_owner_ok=0
         # prim-ok: this IS the queue lease takeover (owner.json, generation) held across processes; with_lock cannot express it
         if mkdir "$lockdir" 2>/dev/null; then
@@ -2028,8 +1297,6 @@ queue_lock_acquire() {
         if [ "$takeover_owner_ok" -eq 1 ]; then
             if ! _ql_brand_gen "$lockdir" \
                 || ! _ql_write_owner "$lockdir" "$session" "$host" "$ho" "$now" "$now"; then
-                # C3: same contract as the fresh path -- never report a
-                # takeover over a failed owner write.
                 rm -rf "$lockdir" 2>/dev/null
                 _ql_takeover_claim_release "$claim" "$claim_token" || true
                 echo "queue-lock: takeover FAILED -- owner.json (or its generation) could not be written; the lock dir was removed, nothing is acquired" >&2
@@ -2047,7 +1314,6 @@ queue_lock_acquire() {
             echo "release-token: \`$session\`"
             return 0
         fi
-        # Lost the rm->mkdir gap to a fresh acquirer -- it owns the lock.
         _ql_takeover_claim_release "$claim" "$claim_token" || true
         local l_session="" l_host=""
         if [ -f "$lockdir/owner.json" ]; then
@@ -2082,16 +1348,9 @@ queue_lock_heartbeat() {
     _ql_enter "$ho" "queue-lock: could not resolve handover root" || return 1
     lockdir="$_QL_LOCKDIR"
     ho="$_QL_DOC"
-    # no token on argv -- try the per-session file before
-    # refusing. An argv token always wins (this only runs when there is
-    # none), and a recall that finds nothing falls through to the unchanged
-    # refusal below. the file may be keyed on the doc as a
-    # pre-fix acquire spelled it, so the raw spelling is tried too.
     if [ -z "$session" ]; then
         session=$(_ql_token_recall "$ho") || session=$(_ql_token_recall "$ho_raw") || session=""
     fi
-    # C1: the token is MANDATORY -- a token-less heartbeat could refresh
-    # (and keep alive) another session's lock.
     if [ -z "$session" ]; then
         {
             echo "queue-lock: heartbeat requires the session token printed by acquire (release-token: \`<token>\`)"
@@ -2105,19 +1364,11 @@ queue_lock_heartbeat() {
         } >&2
         return 2
     fi
-    # the cwd may resolve a different root than the acquire did
-    # (a worker heartbeating from its worktree). Search the other roots this
-    # machine knows about whenever the lock HERE is not ours -- absent, yes,
-    # but also present-and-held-by-someone-else: two roots can carry the same
-    # slug, and refusing on the local stranger's lock would leave OUR lock in
-    # the other root unrefreshed until its TTL expired.
     if ! _ql_owner_matches "$lockdir" "$session"; then
         local hb_found hb_rc
         if hb_found=$(_ql_search_roots "$ho" "$session"); then
             lockdir="$hb_found"
         else
-            # a lock recorded under a legacy (mis-keyed) key --
-            # token AND doc must both match (see _ql_find_owned).
             hb_found=$(_ql_find_owned "$ho" "$session"); hb_rc=$?
             if [ "$hb_rc" -eq 0 ]; then
                 lockdir="$hb_found"
@@ -2128,32 +1379,18 @@ queue_lock_heartbeat() {
                 return 2
             fi
         fi
-        # else: a lock IS held here, by someone else, and no lock of ours
-        # lives in any other root -- fall through to the holder check below
-        # for the unchanged rc=2 "held by session=..." refusal.
     fi
-    # the generation is read BEFORE the token check, so the write
-    # below can only land in the generation that check verified. The arbiter is read alongside it --
-    # see _ql_write_owner's header.
     local o_session o_host o_started hb_gen hb_arbiter hb_rc
     hb_gen=$(_ql_read_gen "$lockdir")
     hb_arbiter=$(_ql_read_arbiter "$lockdir")
     o_session=$(_ql_json_field "$lockdir/owner.json" session)
     o_host=$(_ql_json_field "$lockdir/owner.json" host)
     o_started=$(_ql_json_field "$lockdir/owner.json" started)
-    # _ql_token_matches, not a bare `!=`, so a backticked argv
-    # token matches its bare owner.json form too (see the helper's comment
-    # for why an EARLIER, now-removed revision that stripped $session before
-    # this point was wrong). On a match, normalize to the owner's own
-    # canonical value -- nothing downstream needs $session's original form.
     if ! _ql_token_matches "$session" "$o_session"; then
         echo "queue-lock: heartbeat refused -- held by session=$o_session, not '$session'" >&2
         return 2
     fi
     session="$o_session"
-    # the age of the PREVIOUS heartbeat, read before the rewrite
-    # below replaces it -- a refresh that arrives past half the TTL means the
-    # lock was AGING (possibly takeable) until this very call.
     local hb_prev_age hb_ttl="${QUEUE_LOCK_TTL_SECONDS:-21600}"
     case "$hb_ttl" in ''|*[!0-9]*) hb_ttl=21600 ;; esac
     hb_prev_age=$(_ql_hb_age "$lockdir")
@@ -2172,11 +1409,6 @@ queue_lock_heartbeat() {
     return 0
 }
 
-# _ql_write_liveness <lockdir> <transcript> -- record this host
-# and the holder's transcript path as <lockdir>/liveness (the input of
-# _ql_holder_live). Best-effort and silent: atomic tmp+mv like owner.json, and
-# the file is only rewritten when its content differs so a hook firing on
-# every tool call does not churn the lock dir. Writes ONLY inside <lockdir>.
 _ql_write_liveness() {
     local lk="$1" tr="$2" want have tmp
     [ -n "$tr" ] && [ -d "$lk" ] || return 0
@@ -2193,23 +1425,12 @@ _ql_write_liveness() {
     return 0
 }
 
-# _ql_acquire_liveness <lockdir> [<token>] -- on acquire, record the
-# acquiring session's own transcript as the liveness marker when it can be
-# found: the first ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/*/<session>.jsonl.
-# Cheap (one glob), silent, best-effort; the PostToolUse self-heartbeat hook
-# is the primary writer and overwrites this with the payload's exact
-# transcript_path. A no-op without CLAUDE_CODE_SESSION_ID (tests, non-Claude
-# callers).
 _ql_acquire_liveness() {
     local sid="${CLAUDE_CODE_SESSION_ID:-}" cand
     [ -n "$sid" ] || return 0
     case "$sid" in *[!A-Za-z0-9_-]*) return 0 ;; esac
     for cand in "${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}"/projects/*/"$sid".jsonl; do
         [ -f "$cand" ] || continue
-        # With <token> (adopt) the marker is written only while that token still
-        # holds the lock, checked right before the write; a takeover landing
-        # between this check and the write is the same window the hook's own
-        # liveness write has, and the next hook call overwrites it.
         [ -z "${2:-}" ] || _ql_owner_matches "$1" "$2" || return 0
         _ql_write_liveness "$1" "$cand"
         break
@@ -2217,30 +1438,15 @@ _ql_acquire_liveness() {
     return 0
 }
 
-# _ql_register_owner <doc> <token> <lockdir> -- bind a fresh acquisition to the
-# CALLING session: its token file, its .doc sidecar (what self-heartbeat
-# enumerates) and its transcript as the liveness marker. A caller that acquires
-# FOR ANOTHER session (a chief launching its successor) sets
-# QUEUE_LOCK_ON_BEHALF=1: nothing is registered, because the invoker's hook
-# would otherwise keep the successor's lock fresh for as long as the invoker
-# works and blind the sweep's idle detection. The owner binds it itself with
-# `adopt`. A session's own acquire never sets the flag and is unchanged.
 _ql_register_owner() {
     if [ "${QUEUE_LOCK_ON_BEHALF:-}" = "1" ]; then
         echo "queue-lock: acquired on behalf of another session: not registered for this session's self-heartbeat; the owner binds it with 'queue-lock.sh adopt <handover-path> <token>'" >&2
         return 0
     fi
-    # best-effort on purpose: a failed registration costs the safety net, never the acquire
     _ql_token_persist "$1" "$2" "$3" || true
     _ql_acquire_liveness "$3"
 }
 
-# queue_lock_adopt <doc> <token> -- the owner of a lock that was acquired on its
-# behalf binds it to ITS OWN session: after the token is proved against
-# owner.json, the token file, .doc sidecar and liveness marker are registered
-# under the caller's scope, so the caller's self-heartbeat keeps it fresh. rc 2
-# for a token that is not the holder's or a caller with no session scope; it
-# writes nothing in either case and never touches the lock itself.
 queue_lock_adopt() {
     local ho="${1:-}" session="${2:-}" lockdir o_session
     if [ -z "$ho" ] || [ -z "$session" ]; then
@@ -2266,9 +1472,6 @@ queue_lock_adopt() {
         echo "queue-lock: adopt failed -- the registration could not be written (token dir unusable or not writable); nothing registered" >&2
         return 1
     fi
-    # The lock may have changed hands since the check above: then what was just
-    # written names a holder that is gone. Take it back and say so, rather
-    # than leave a registration (or a liveness marker in the new holder's lock).
     if ! _ql_owner_matches "$lockdir" "$o_session"; then
         _ql_token_forget "$ho" "$o_session"
         echo "queue-lock: adopt refused -- the lock changed hands while adopting; nothing registered" >&2
@@ -2278,23 +1481,6 @@ queue_lock_adopt() {
     echo "queue-lock: adopted (session=$o_session): this session's self-heartbeat now keeps it fresh"
 }
 
-# queue_lock_self_heartbeat -- the PostToolUse hook verb. Reads
-# the hook payload from stdin and keeps THIS session's own queue locks alive
-# without the worker having to remember to `heartbeat`. CONTRACT: always rc 0 and
-# no output on stdout or stderr -- it runs on every tool call, so it must be
-# silent and fail-open; every failure path is a plain `return 0`.
-#
-# Which locks are "ours": acquire registered each one as a `<token file>.doc`
-# sidecar (see _ql_token_persist) in this session's own scope.<digest>/
-# directory (_ql_sidecar_dir). The hook reads only that directory, so it never
-# opens, let alone hashes, another session's registrations, whatever their
-# number (a flat layout cost ~7 spawns per foreign sidecar on every tool
-# call). The token inside is checked against owner.json
-# (_ql_owner_matches) before anything is written -- the same ownership proof a
-# manual heartbeat needs. The heartbeat itself is the unchanged
-# queue_lock_heartbeat, run in a subshell with HANDOVER_DIR pinned to the
-# lock's root so its generation fence and cross-root search behave exactly as
-# for a manual call.
 queue_lock_self_heartbeat() {
     local raw="" session_id="" transcript="" dir sdir sidecar doc lk tokfile token
     local iv="${QUEUE_LOCK_SELF_HEARTBEAT_SECONDS:-300}" age root
@@ -2322,10 +1508,6 @@ queue_lock_self_heartbeat() {
         [ -n "$lk" ] || continue
         tokfile="$dir/${sidecar##*/}"
         tokfile="${tokfile%.doc}"
-        # A registration whose lock dir is gone (released by another path,
-        # reaped, taken over and released) is dead weight: drop it. Only when
-        # the queue's lock directory itself is readable, so an unmounted
-        # handover root never reads as "every lock is gone".
         if [ ! -d "$lk" ]; then
             [ -d "${lk%/*}" ] && rm -f "$sidecar" "$tokfile" 2>/dev/null
             continue
@@ -2346,12 +1528,6 @@ queue_lock_self_heartbeat() {
     return 0
 }
 
-# _ql_operand_is_token <operand> -- rc 0 when the operand is a session token
-# shifted into the handover-path slot (`release <token>`, `status <token>`):
-# no path separator, shaped like a generated `<host>-pid<N>` token or a UUID
-# session id, and naming no existing doc. Nothing else is rejected, so every
-# bare doc name keeps resolving under the known roots. The backticked form
-# `acquire` prints is classified by its stripped value.
 _ql_operand_is_token() {
     local op
     op="$(_ql_strip_backticks "$1")"
@@ -2381,15 +1557,10 @@ queue_lock_release() {
     _ql_enter "$ho" "queue-lock: could not resolve handover root" || return 1
     lockdir="$_QL_LOCKDIR"
     ho="$_QL_DOC"
-    # Emergency override (C1): releases regardless of token -- loud on
-    # stderr AND logged to the queue-level takeovers.log (the lock's own
-    # takeovers.log dies with the dir, so the trail lives one level up).
     if [ "${QUEUE_LOCK_FORCE_RELEASE:-}" = "1" ]; then
         if [ ! -d "$lockdir" ]; then
             return 0
         fi
-        # the release claim is taken before the proof and kept through the append and the removal, so a contender holding it stops us before any HALTED is written
-        # a release claim never expires, so a signal while it is held would wedge the doc: the trap frees it, then the caller's own traps come back (the suite sources this file)
         local f_claim_token="release-pid$$-r$RANDOM" f_prev_traps="" f_rc=0
         f_prev_traps=$(trap -p EXIT INT TERM HUP)
         _QL_FORCE_ABORT=""
@@ -2406,7 +1577,6 @@ queue_lock_release() {
         local f_session f_host
         f_session=$(_ql_json_field "$lockdir/owner.json" session)
         f_host=$(_ql_json_field "$lockdir/owner.json" host)
-        # the proof reads owner.json, so take it before the dir goes away
         local f_doc="" f_raw="" f_ttl="${QUEUE_LOCK_TTL_SECONDS:-21600}"
         case "$f_ttl" in ''|*[!0-9]*) f_ttl=21600 ;; esac
         if _ql_owner_provably_dead "$lockdir" "$f_ttl"; then
@@ -2415,8 +1585,6 @@ queue_lock_release() {
         fi
         _ql_test_pause forced-proved
         [ -z "$_QL_FORCE_ABORT" ] || return "$_QL_FORCE_ABORT"
-        # written while the dead holder still owns the lock and we hold the claim, so a successor's LIVE cannot precede it;
-        # re-read owner.json anyway and write nothing when it changed
         [ "$(cat "$lockdir/owner.json" 2>/dev/null)" = "$f_raw" ] || f_doc=""  # swallow-ok: an unreadable owner.json differs from f_raw, so no HALTED is written
         _ql_halted_marker "$f_doc" "$f_session" "a forced release (QUEUE_LOCK_FORCE_RELEASE=1)"
         [ -z "$_QL_FORCE_ABORT" ] || return "$_QL_FORCE_ABORT"
@@ -2427,22 +1595,11 @@ queue_lock_release() {
             "$(_ql_now_iso)" "${f_session:-unknown}" "${f_host:-unknown}" "$lockdir" "$$" "$(_ql_hostname)" \
             >> "$(dirname "$lockdir")/takeovers.log" 2>/dev/null || true
         echo "WARN queue-lock: FORCED release of session=${f_session:-unknown} host=${f_host:-unknown} (QUEUE_LOCK_FORCE_RELEASE=1) -- logged to $(dirname "$lockdir")/takeovers.log" >&2
-        # No _ql_emit_close_evidence here -- see its header comment: the
-        # forcing session is a cleaner, not the holder wrapping up.
         return 0
     fi
-    # no token on argv -- try the per-session file before
-    # refusing. This runs AFTER the force-release block above, so that path
-    # is untouched, and only when argv carried nothing, so an explicit token
-    # always wins. A recall that finds nothing falls through to the
-    # unchanged refusal below.
     if [ -z "$session" ]; then
         session=$(_ql_token_recall "$ho") || session=$(_ql_token_recall "$ho_raw") || session=""
     fi
-    # C1: the token is MANDATORY -- a token-less release would rm another
-    # session's LIVE lock (the exact incident class this script prevents).
-    # Separate script invocations cannot re-derive a stable per-session id,
-    # so a re-derived default would "prove" nothing.
     if [ -z "$session" ]; then
         {
             echo "queue-lock: release requires the session token printed by acquire (release-token: \`<token>\`)"
@@ -2457,29 +1614,17 @@ queue_lock_release() {
         } >&2
         return 2
     fi
-    # same cross-root resolution as heartbeat, on the same
-    # "the lock here is not ours" trigger. When nothing of ours is found
-    # ANYWHERE this now exits 3 instead of the old silent 0 -- a lock the
-    # caller believes it released but did not is exactly the failure that
-    # went unnoticed six times on 2026-09-09, and rc=0 is what every worker and
-    # the chief read as "released cleanly".
     if ! _ql_owner_matches "$lockdir" "$session"; then
         local rel_found rel_rc
         if rel_found=$(_ql_search_roots "$ho" "$session"); then
             lockdir="$rel_found"
         else
-            # a lock recorded under a legacy (mis-keyed) key --
-            # token AND doc must both match (see _ql_find_owned).
             rel_found=$(_ql_find_owned "$ho" "$session"); rel_rc=$?
             if [ "$rel_rc" -eq 0 ]; then
                 lockdir="$rel_found"
             elif [ "$rel_rc" -eq 2 ]; then
                 return 2
             elif [ ! -d "$lockdir" ]; then
-                # nothing of OURS anywhere, but a lock for this
-                # doc may be held by someone else under a legacy key. Say so
-                # (rc=2, the same refusal as a stranger at the canonical key)
-                # rather than "nothing held" -- and touch nothing.
                 local rel_other
                 rel_other=$(_ql_scan_locks "$ho" | sed -n 1p)
                 if [ -n "$rel_other" ] && [ -f "$rel_other/owner.json" ]; then
@@ -2494,46 +1639,23 @@ queue_lock_release() {
                 return 3
             fi
         fi
-        # else: a lock IS held here, by someone else, and no lock of ours
-        # lives in any other root -- fall through to the holder check below
-        # for the unchanged rc=2 "release refused -- held by session=..."
-        # (or the fail-closed refusal when neither owner source is readable).
     fi
-    # generation read BEFORE the token check -- see heartbeat.
-    # the arbiter is read alongside it -- see
-    # _ql_write_owner's header.
     local rel_gen rel_arbiter o_session=""
     rel_gen=$(_ql_read_gen "$lockdir")
     rel_arbiter=$(_ql_read_arbiter "$lockdir")
     if [ -f "$lockdir/owner.json" ]; then
         o_session=$(_ql_json_field "$lockdir/owner.json" session)
     fi
-    # A lock with no readable owner.json session is still somebody's: a taker
-    # that has branded the owner arbiter (before gen and owner.json) but not
-    # finished, or a lock whose owner.json was lost. The arbiter names that
-    # holder, so a stranger's release is refused instead of deleting a lock it
-    # does not own. With neither, ownership is unproven: a fresh acquire is
-    # also empty between mkdir and its owner brand. Never delete that window.
     local rel_holder="${o_session:-$rel_arbiter}"
     if [ -z "$rel_holder" ]; then
         echo "queue-lock: release refused -- no readable owner; ownership cannot be verified (QUEUE_LOCK_FORCE_RELEASE=1 for manual cleanup after stopping contenders); nothing was released" >&2
         return 2
     fi
-    # _ql_token_matches, not a bare `!=` -- see the
-    # heartbeat function's identical comment. Normalize to the owner's
-    # canonical value on a match so _ql_token_forget below compares the
-    # PERSISTED file's exact content, not whatever form the caller
-    # happened to pass.
     if ! _ql_token_matches "$session" "$rel_holder"; then
         echo "queue-lock: release refused -- held by session=$rel_holder, not '$session' (QUEUE_LOCK_FORCE_RELEASE=1 to force)" >&2
         return 2
     fi
     session="$rel_holder"
-    # the age at release time, read before the dir goes away. A
-    # worker that held its lock past half the TTL without a single heartbeat
-    # outran its own safety margin unseen -- say so now, while it still can.
-    # Read before the claim-protected re-check/delete, keeping the claim's
-    # critical section short.
     local rel_age rel_ttl="${QUEUE_LOCK_TTL_SECONDS:-21600}"
     case "$rel_ttl" in ''|*[!0-9]*) rel_ttl=21600 ;; esac
     rel_age=$(_ql_hb_age "$lockdir")
@@ -2548,16 +1670,6 @@ queue_lock_release() {
 
 queue_lock_status() {
     local ho="${1:-}"
-    # --sweep is a SEPARATE code path: $2, if given, is a
-    # handover ROOT (not a single handover path) -- see
-    # queue_lock_status_sweep's own header comment. Dispatched here (rather
-    # than a new top-level verb) since the CLI shape is `status --sweep`.
-    #
-    # more than one operand is a usage error (rc=1, nothing on
-    # stdout) for both shapes. An unquoted path containing a space arrives as
-    # TWO operands; reading only the first swept the wrong root and printed a
-    # confident "no held locks" (rc 0) -- the rc=1 is distinct from the
-    # sweep's own 0 / 20.
     if [ "$ho" = "--sweep" ]; then
         shift
         _QL_SW_REAP=0
@@ -2592,15 +1704,9 @@ queue_lock_status() {
     lockdir="$_QL_LOCKDIR"
     ho="$_QL_DOC"
     if [ ! -d "$lockdir" ]; then
-        # `free` only when NO lock anywhere records this doc. A
-        # lock under a legacy (mis-keyed) key is HELD -- answering `free` for
-        # it is what let a chief read a live worker's lock as reclaimable.
         local legacy_lk
         legacy_lk=$(_ql_scan_pick "$ho")
         if [ -z "$legacy_lk" ]; then
-            # A lock named for this doc that records no resolvable doc is
-            # neither held-by-this-doc nor provably someone else's: say so,
-            # fail-closed (rc 11, like CORRUPT) -- `free` means "reclaim it".
             local namesake
             namesake=$(_ql_scan_namesakes "$ho" | head -n 1)
             if [ -n "$namesake" ]; then
@@ -2613,8 +1719,6 @@ queue_lock_status() {
         echo "WARN queue-lock: the lock for this doc is keyed at $legacy_lk, not at its canonical key $lockdir (a mis-keyed lock) -- reporting it; nothing is moved" >&2
         lockdir="$legacy_lk"
     elif ! _ql_lock_is_fresh "$lockdir"; then
-        # A STALE canonical lock must not hide a FRESH legacy-keyed holder: the
-        # answer would be `STALE` (reclaimable) while a live worker holds the doc.
         local legacy_fresh
         legacy_fresh=$(_ql_scan_pick "$ho" "$lockdir")
         if [ -n "$legacy_fresh" ] && _ql_lock_is_fresh "$legacy_fresh"; then
@@ -2623,17 +1727,11 @@ queue_lock_status() {
         fi
     fi
     if [ ! -f "$lockdir/owner.json" ]; then
-        # Distinguish corruption from a live holder in the OUTPUT (a
-        # passthrough caller like arm-resume would otherwise misdiagnose
-        # this as a live session) while keeping rc=11 -- fail-closed.
         echo "held -- CORRUPT lock dir (owner.json missing/unreadable): $lockdir"
         echo "manual cleanup once verified dead: rm -rf '$lockdir'"
         return 11
     fi
     cat "$lockdir/owner.json"
-    # an unreadable gen fails every future takeover closed
-    # SILENTLY (two failed reads never compare equal) -- say why here, once,
-    # rather than leaving every refusal to explain itself from scratch.
     if _ql_gen_unreadable "$lockdir"; then
         echo "WARN queue-lock: this lock's generation file ($lockdir/gen) is unreadable (permissions?) -- every takeover attempt will be refused as if the lock changed hands, even when it did not; recover with QUEUE_LOCK_FORCE_RELEASE=1 queue-lock.sh release '$ho'" >&2
     fi
@@ -2650,8 +1748,6 @@ queue_lock_status() {
     else
         echo "WARN queue-lock: could not parse heartbeat '$o_heartbeat' -- treating as FRESH (fail-closed on unparsable timestamps)" >&2
     fi
-    # a heartbeat past the TTL is STALE only if the holder is not
-    # provably still working (transcript on this host written within the TTL).
     if [ "$stale" -eq 1 ] && _ql_holder_live "$lockdir" "$ttl"; then
         stale=0
         echo "WARN queue-lock: heartbeat age ${age}s is past the TTL (${ttl}s) but the holder's transcript on this host was written ${_QL_LIVE_AGE}s ago -- the holder is LIVE, reporting FRESH" >&2
@@ -2664,20 +1760,7 @@ queue_lock_status() {
         echo "status: STALE (age ${age}s >= ttl ${ttl}s)"
         return 12
     fi
-    # Aging warning (C2): a FRESH lock past half the TTL is drifting toward a
-    # stale takeover window -- surface it before it becomes one:
-    # the PostToolUse self-heartbeat hook keeps a wired session's lock young;
-    # heartbeat and release carry the same warning (_ql_warn_aging).
     _ql_warn_aging "$age" "$ttl"
-    # the TTL/aging thresholds above are sized for the overnight
-    # BUDGET (hours) -- too coarse to catch a worker hung on an interactive
-    # permission prompt (nobody unattended to answer it), which stalls its
-    # heartbeat within minutes. A tighter idle-warn threshold (default 45m)
-    # flags that narrower class; "possibly" because queue-lock.sh alone can't
-    # tell a stuck prompt from any other reason a session stopped ticking --
-    # the chief cross-checks ListAgents (session still listed = likely a
-    # live prompt, not a crash) before acting. See
-    # docs/internals/environment-gotchas.md for the operator recovery.
     local idle_warn
     idle_warn=$(_ql_idle_warn_threshold)
     if [ "$age" -ge 0 ] && [ "$age" -ge "$idle_warn" ]; then
@@ -2687,135 +1770,20 @@ queue_lock_status() {
     return 11
 }
 
-# queue_lock_status_sweep [<handover-root>] -- `status` inspects
-# ONE queue at a time, but the chief's periodic tick needs a cheap way to
-# ask "is ANY worker on this machine stuck?" without already knowing every
-# handover path in advance (a worker hung on an interactive prompt, or idle-
-# waiting on an operator action, stops heartbeating within minutes but holds
-# its lock for the full multi-hour TTL -- the single-queue
-# idle-warn line can't help unless something already knows to ask about that
-# ONE queue). This enumerates every lock dir under <root>/.locks/queue/ and
-# reports each on its own line.
-#
-# <handover-root>, when given, IS the handover root (unlike every other verb
-# here, which takes a single handover PATH) -- resolved via
-# handover_root_ensure, same as every other scripts/handover/*.sh script,
-# when omitted. Never hardcodes ./handovers/.
-#
-# One line per lock dir to stdout (machine-greppable):
-#   slug=<slug> session=<s> host=<h> age=<n>s status=<TOKEN>
-# slug/session/host are filesystem- or owner-controlled, so they are run
-# through _ql_sweep_field before ever reaching an echo:
-# whitespace and control bytes -- a literal newline most
-# of all -- are folded to "_" and the value is length-capped, so a crafted
-# or merely odd value can never forge or split the one-line-per-lock
-# contract a caller parses this output against.
-# status is one of:
-#   OK            -- held, heartbeat age below the idle-warn threshold
-#   STALE-DEAD    -- heartbeat age >= QUEUE_LOCK_TTL_SECONDS AND
-#                    the owner is provably dead (_ql_owner_provably_dead).
-#                    Flagged (rc=20) until reaped; `--reap-dead` releases it
-#                    and prints reap=released (or reap=failed, still flagged).
-#   IDLE-HELD?    -- heartbeat age >= QUEUE_LOCK_IDLE_WARN_SECONDS (the SAME
-#                    knob and comparison as the single-queue status
-#                    idle-warn; see _ql_idle_warn_threshold -- one
-#                    threshold, not two)
-#   CORRUPT       -- owner.json missing for longer than
-#                    _QL_SWEEP_CORRUPT_GRACE_SECS (see INDETERMINATE below),
-#                    or present but session/host/heartbeat ALL extract empty
-#                    (wholly unparsable)
-#   UNKNOWN       -- owner.json parsed (some field(s) may be present -- a
-#                    partially-parseable owner is NOT healthy just because
-#                    one field survived) but the heartbeat could not be
-#                    parsed into an epoch, so this lock's freshness cannot
-#                    be assessed at all
-#   INDETERMINATE -- owner.json is missing but the lock DIRECTORY is younger
-#                    than _QL_SWEEP_CORRUPT_GRACE_SECS: `acquire` mkdirs the lock dir and
-#                    THEN writes owner.json a moment later (a takeover does
-#                    the same rm+re-mkdir dance; `release`'s rm -rf can also
-#                    unlink owner.json before the directory entry itself is
-#                    gone) -- a sweep landing in that narrow, routine window
-#                    would otherwise call a perfectly healthy in-flight
-#                    acquire/release CORRUPT. The chief runs this sweep on
-#                    a periodic tick while workers acquire/release constantly,
-#                    so that race is not rare, it is scheduled -- and a
-#                    sweep that cries wolf gets ignored, which defeats the
-#                    whole point of the rc=20 signal. NOT flagged (does not
-#                    contribute to rc=20) -- but deliberately narrow, not a
-#                    way to silence real corruption (see below).
-# CORRUPT and UNKNOWN both count as FLAGGED (rc=20), the SAME fail-closed
-# posture as IDLE-HELD?: a lock this sweep
-# could not fully assess must never report a clean status=OK. This differs
-# from the single-queue `status` path on purpose -- there, an unparsable
-# heartbeat still returns rc=11 (held), never a clean verdict, so "treat as
-# FRESH" is safe; here, unflagged + exit 0 IS the sweep's clean verdict, so
-# "we could not age it" must not look identical to "we checked and it's
-# fine". One bad lock (corrupt OR unassessable) never aborts the rest of
-# the sweep -- it is reported on its own line and the loop continues.
-# INDETERMINATE does NOT weaken this: the discriminator is the lock
-# DIRECTORY's own mtime (py_armor_mtime -- the same primitive the
-# takeover-claim and arms-mutex staleness checks already use elsewhere in
-# this file), fail-closed on a failed probe (an mtime that cannot be read
-# is treated as OLD, i.e. still CORRUPT+flagged, never silently waved
-# through) -- so a lock genuinely stuck with no owner.json for longer than
-# the grace period still reports CORRUPT and still exits 20. This is NOT
-# "skip missing-owner locks": a young miss is reported as its own visible
-# INDETERMINATE line (not silently dropped), and the grace window
-# (seconds) is tiny next to the idle-warn threshold (minutes) it sits next
-# to, so it cannot mask a real stuck lock.
-#
-# Exit codes (a SEPARATE table from the single-queue status codes above):
-#   0  no held locks at all ("sweep: no held locks" is printed so silence
-#      is never ambiguous), or locks present but none flagged (an
-#      INDETERMINATE line alone does not flag)
-#   20 at least one lock is IDLE-HELD?, CORRUPT, or UNKNOWN -- a tick
-#      script checking only the exit code (never scanning stdout) cannot
-#      miss it
-# A lock dir younger than this many seconds with no owner.json yet is
-# "being acquired/released", not corrupt -- see INDETERMINATE above. Named
-# (not inlined) so the test suite can read it back rather than duplicate
-# the magic number (same convention as _QL_ARMS_MUTEX_STALE_SECS). Small
-# next to QUEUE_LOCK_IDLE_WARN_SECONDS (minutes) on purpose: the real
-# acquire/release window this covers is sub-second even under load; this
-# gives generous margin without coming anywhere near masking a genuinely
-# stuck lock.
 _QL_SWEEP_CORRUPT_GRACE_SECS=5
 
-# _ql_sweep_field <value> -- ONE shared
-# sanitize path for every filesystem- or owner-controlled value the sweep
-# emits (slug, session, host) so a future field added to the line can't
-# slip through un-sanitized -- see the "slug/session/host are..." note in
-# the header comment above. Folds to the same kind of safe charset
-# _ql_slug already uses for filesystem-derived slugs (alnum plus a few
-# characters legal in hostnames/session ids); every other byte, INCLUDING
-# a literal newline or space, becomes "_" so it can never forge or split
-# the one-record-per-line contract. Length-capped so one long odd value
-# can't blow up the line either.
 _ql_sweep_field() {
     local v
     v=$(printf '%s' "$1" | tr -c 'A-Za-z0-9_.:@+-' '_')
     printf '%.200s' "$v"
 }
 
-# _ql_sweep_path <path> -- like _ql_sweep_field but keeps "/" so a root reads
-# as a path. Same forgery-proofing: every other odd byte, newline included,
-# becomes "_", and the value is length-capped.
 _ql_sweep_path() {
     local v
     v=$(printf '%s' "$1" | tr -c 'A-Za-z0-9_.:@+/-' '_')
     printf '%.300s' "$v"
 }
 
-# a sweep that reads ONE root misses a live lock held under
-# another (N211b's sat one level above the registered root, and `sweep: no
-# held locks` was the answer). With NO operand the sweep now enumerates the
-# resolved root plus every known root and each one's parent (_ql_lock_roots --
-# the one cross-root resolution, parent step bounded to one level, a
-# migration-era affordance). A lock found under any root but the primary one
-# carries a trailing ` root=<that root>` field; a primary-root line is byte-
-# identical to before, so existing parsers are undisturbed. With an EXPLICIT
-# <root> operand the caller asked for that root: it is swept alone, and stderr
-# says so -- "no held locks" then means "none under THIS root", stated.
 queue_lock_status_sweep() {
     local root="${1:-}" r
     _QL_SW_FOUND=0
@@ -2847,9 +1815,6 @@ EOF
     return 0
 }
 
-# _ql_sweep_one_root <root> <line-suffix> -- report every lock dir under
-# <root>/.locks/queue, appending <line-suffix> to each line; accumulates into
-# _QL_SW_FOUND / _QL_SW_FLAGGED (one bad lock never aborts the rest).
 _QL_SW_FOUND=0
 _QL_SW_FLAGGED=0
 _ql_sweep_one_root() {
@@ -2867,19 +1832,11 @@ _ql_sweep_one_root() {
         slug=$(basename "$lockdir" .lock)
         slug=$(_ql_sweep_field "$slug")
         if [ ! -f "$lockdir/owner.json" ]; then
-            # a missing owner.json is NOT
-            # automatically CORRUPT -- `acquire` mkdirs this dir and writes
-            # owner.json a moment later (release/takeover have the same
-            # kind of gap in reverse); discriminate by the dir's own mtime
-            # so a sweep landing in that routine, sub-second window doesn't
-            # cry wolf on a perfectly healthy in-flight operation. Fail
-            # CLOSED on a failed mtime probe (dir_mtime empty) -- an
-            # unreadable timestamp must never mask genuine corruption.
             local dir_mtime="" dir_age=0 mtime_ok=0
             dir_mtime=$(py_armor_mtime "$lockdir" 2>/dev/null) || dir_mtime=""
             if [ -n "$dir_mtime" ] && [ -n "$now_epoch" ]; then
                 dir_age=$(( now_epoch - dir_mtime ))
-                [ "$dir_age" -lt 0 ] && dir_age=0   # clock-skew/rounding, not a failed probe
+                [ "$dir_age" -lt 0 ] && dir_age=0
                 mtime_ok=1
             fi
             if [ "$mtime_ok" -eq 1 ] && [ "$dir_age" -lt "$_QL_SWEEP_CORRUPT_GRACE_SECS" ]; then
@@ -2903,12 +1860,6 @@ _ql_sweep_one_root() {
             continue
         fi
         age=-1
-        # Guard the EMPTY-string case before calling _ql_epoch_of_iso: GNU
-        # `date -d ""` does NOT error -- it silently parses an empty string
-        # as "today at midnight" and returns a valid-looking epoch, which
-        # would otherwise sneak an owner.json missing its heartbeat key
-        # straight past the UNKNOWN check below with a bogus small age
-        # An empty heartbeat is unconditionally unassessable; skip the call.
         if [ -n "$o_heartbeat" ]; then
             hb_epoch=$(_ql_epoch_of_iso "$o_heartbeat")
             if [ -n "$hb_epoch" ] && [ -n "$now_epoch" ]; then
@@ -2917,20 +1868,13 @@ _ql_sweep_one_root() {
             fi
         fi
         if [ "$age" -ge 0 ] && [ "$age" -ge "$ttl" ] && _ql_owner_provably_dead "$lockdir" "$ttl"; then
-            # past the TTL with a provably dead owner. Not a held
-            # lock any more -- stop guard / tick skip it; --reap-dead releases it.
             if [ "${_QL_SW_REAP:-0}" -eq 1 ]; then
-                # Take the same mkdir takeover claim a stale taker holds, so a
-                # concurrent takeover and this reap are mutually exclusive, then
-                # CAS-verify owner.json under it before the rm.
                 local rclaim="${lockdir}.claim" rtoken="reap-pid$$-r$RANDOM"
                 local rclaim_ok=0
                 if mkdir "$rclaim" 2>/dev/null; then
                     if ( set -C; printf '%s' "$rtoken" > "$rclaim/owner" ) 2>/dev/null; then
                         rclaim_ok=1
                     else
-                        # never strand a claim we created but could not brand
-                        # (rmdir refuses a co-winner's non-empty dir)
                         rmdir "$rclaim" 2>/dev/null
                     fi
                 fi
@@ -2972,10 +1916,6 @@ _ql_sweep_one_root() {
         elif [ "$age" -ge 0 ]; then
             echo "slug=$slug session=${o_session:-unknown} host=${o_host:-unknown} age=${age}s status=OK$sfx"
         else
-            # Heartbeat missing or present-but-unparsable:
-            # fail-closed -- flagged, not a clean OK. See the
-            # header comment above for why this can't mirror the single-queue
-            # status path's "treat as FRESH".
             echo "slug=$slug session=${o_session:-unknown} host=${o_host:-unknown} age=unknown status=UNKNOWN$sfx"
             flagged=1
         fi
@@ -2985,9 +1925,6 @@ _ql_sweep_one_root() {
     return 0
 }
 
-# _ql_doc_worktree_changes <handover-doc> -- print the repo-relative files the
-# doc's `resume_cwd:` checkout has changed (committed past the base branch,
-# plus uncommitted). Prints nothing when the doc names no usable checkout.
 _ql_doc_worktree_changes() {
     local doc="$1" cwd base
     [ -f "$doc" ] || return 0
@@ -3001,8 +1938,6 @@ _ql_doc_worktree_changes() {
     } | sort -u
 }
 
-# _ql_doc_repo_id <handover-doc> -- print the git common dir of the doc's
-# `resume_cwd:` checkout (one id per repository, shared by its worktrees).
 _ql_doc_repo_id() {
     local doc="$1" cwd
     [ -f "$doc" ] || return 0
@@ -3011,13 +1946,6 @@ _ql_doc_repo_id() {
     git_clean -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true
 }
 
-# queue_lock_preflight <handover-path> [file...] -- READ-ONLY collision
-# preflight: compares the files this session intends to touch
-# (the operands, plus whatever its own resume_cwd checkout has already
-# changed) against the files changed in the checkout of every OTHER live held
-# lock, and prints one `COLLISION file=<f> slug=<s> session=<id>` line per
-# overlap. Exit 20 on any overlap (a warning, never a block), 0 when clean.
-# STALE-DEAD locks and this doc's own lock are skipped.
 queue_lock_preflight() {
     local ho="${1:-}"
     if [ -z "$ho" ]; then
@@ -3083,9 +2011,6 @@ _ql_main() {
     esac
 }
 
-# Sourcing guard (bash 3.2-safe form of "is this file executed, not
-# sourced"), same idiom as shared-branch-lock.sh -- lets tests source this
-# file and call the queue_lock_* functions in-process.
 if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then
     _ql_main "$@"
     exit $?

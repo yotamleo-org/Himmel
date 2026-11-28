@@ -74,12 +74,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/handover-path.sh"
 
-# pull HANDOVER_DIR / USER_SLUG from <repo>/.env when the
-# launching shell didn't export them (a live env value still wins). Makes
-# .env a real config source for the handover root instead of a hardcode.
-# pin to this script's OWN checkout, never the caller's CWD repo
-# (load_dotenv with no --root resolves via the process CWD's git repo — see
-# usage-preflight.sh for the failure mode).
 load_dotenv --root "$(_load_dotenv_primary_for "$SCRIPT_DIR/../..")" HANDOVER_DIR USER_SLUG
 
 MESSAGE=""
@@ -92,11 +86,6 @@ HOP_DOC=""
 NAMED_HANDOVER=""
 HANDOVER_GIVEN=0
 
-# Capture ORIGIN repo BEFORE any work — this is the repo claude should
-# run from in the relaunched session. The snapshot lives under the
-# handover root (often a separate state repo), but arm-resume's default
-# RESUME_CWD derivation would land claude in that repo (wrong repo). Pass
-# through arm-resume's --cwd flag to override.
 if ! ORIGIN_REPO=$(git rev-parse --show-toplevel 2>/dev/null); then
     ORIGIN_REPO="$(pwd)"
 fi
@@ -160,10 +149,6 @@ if [ "$HANDOVER_GIVEN" -eq 1 ]; then
     fi
 fi
 
-# Resolve handover root. Priority:
-#   1. --handover-root flag (explicit override; used verbatim)
-#   2. shared resolver (HANDOVER_DIR Mode B, else <repo>/handovers inline)
-#      joined to the operator's user slug — <state-root> = <root>/<slug>.
 if [ -z "$HANDOVER_ROOT" ]; then
     if ! _hop_root=$(handover_root); then
         echo "ERR hop: cannot resolve handover root." >&2
@@ -189,13 +174,6 @@ if ! command -v claude >/dev/null 2>&1; then
     exit 2
 fi
 
-# the hopped-to session runs under the profile of the role that is
-# hopping, not the operator's full plugin set. Precedence:
-# HOP_PROFILE; else the role read from the hopping session's handover doc (--doc,
-# or HIMMEL_CONSOLE_DOC when it is a file) via role-profile.sh, so a design or
-# reviewer worker keeps its profile; else role env: a chief session
-# (HIMMEL_CONSOLE_DOC) hops as `console`, a worker (HIMMEL_CONSOLE_LEG) as
-# `worker-impl`, anything else as `user`.
 [ -z "$HOP_DOC" ] && [ -f "${HIMMEL_CONSOLE_DOC:-}" ] && HOP_DOC="$HIMMEL_CONSOLE_DOC"
 if [ -n "$HOP_DOC" ] && [ ! -f "$HOP_DOC" ]; then
     echo "ERR hop: --doc is not a file: $HOP_DOC" >&2
@@ -213,7 +191,6 @@ hop_settings=$(bash "$(dirname "${BASH_SOURCE[0]}")/../lanes/profile-settings.sh
     exit 2
 }
 
-# UTC timestamp for the snapshot filename. Avoid colons (Windows-hostile).
 TS=$(date -u +%Y%m%dT%H%M%SZ)
 SNAPSHOT="$HANDOVER_ROOT/context-hop-$TS.md"
 RESUME_PROMPT="load $SNAPSHOT context-hop mode"
@@ -272,8 +249,6 @@ if [ "$DRY_RUN" -eq 1 ]; then
             local_hh_mm=$(date -d "+$DELAY_MINUTES minutes" +%H:%M 2>/dev/null \
                 || date -v "+${DELAY_MINUTES}M" +%H:%M 2>/dev/null \
                 || echo "now+${DELAY_MINUTES}m")
-            # FORCE defaults to "0" (non-empty), so `${FORCE:+ --force}`
-            # always expands — use an explicit integer check.
             force_flag=""
             [ "$FORCE" -eq 1 ] && force_flag=" --force"
             echo "DRY hop: would invoke: bash scripts/handover/arm-resume.sh --time $local_hh_mm --handover '$SNAPSHOT' --cwd '$ORIGIN_REPO' --profile $hop_profile$force_flag"
@@ -287,11 +262,6 @@ if [ "$DRY_RUN" -eq 1 ]; then
     exit 0
 fi
 
-# best-effort flush pass before snapshot so cap-resume
-# hand-off cannot leave un-pushed handover state. Failures inside
-# flush.sh are absorbed (`|| true`) — hop must never fail because of
-# a flush-layer issue. The snapshot write below is the load-bearing
-# step.
 flush_script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/flush.sh"
 if [ -f "$flush_script" ]; then
     echo "hop: running handover-flush sweep before snapshot..."
@@ -305,8 +275,6 @@ fi
 
 case "$MODE" in
     schedule)
-        # Compute now+delay in HH:MM. date -d works on GNU coreutils
-        # (Linux, Git Bash); date -v works on BSD (macOS).
         if hop_time=$(date -d "+$DELAY_MINUTES minutes" +%H:%M 2>/dev/null); then
             :
         elif hop_time=$(date -v "+${DELAY_MINUTES}M" +%H:%M 2>/dev/null); then
@@ -319,8 +287,6 @@ case "$MODE" in
         echo "hop: relaunched session will cd into origin repo: $ORIGIN_REPO"
         arm_args=(--time "$hop_time" --handover "$SNAPSHOT" --cwd "$ORIGIN_REPO" --profile "$hop_profile")
         [ "$FORCE" -eq 1 ] && arm_args+=(--force)
-        # `if ! cmd; then rc=$?` would capture the negation's status (0), hiding
-        # a refusal — take the real status first.
         rc=0
         bash "$ORIGIN_REPO/scripts/handover/arm-resume.sh" "${arm_args[@]}" || rc=$?
         if [ "$rc" -ne 0 ]; then

@@ -23,7 +23,6 @@ contains() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (missing '$3' in '$2'
 lacks() { case "$2" in *"$3"*) fail "$1 (unexpected '$3' in '$2')" ;; *) pass "$1" ;; esac; }
 
 mkdir -p "$W/bin"
-# The ONE argv the SUT may use, answered from $PS_FIXTURE; PS_FAIL=1 fails it.
 cat > "$W/bin/ps" <<'STUB'
 #!/usr/bin/env bash
 # like a real ps, a COLUMNS in the environment cuts every row unless -ww is given
@@ -40,9 +39,6 @@ exec /bin/ps "$@"
 STUB
 chmod +x "$W/bin/ps"
 
-# 101 = the session. 110/112 are harness MCP servers (111 is a child of one).
-# 900 is the tool-call wrapper running this check, 901 the check itself, 902
-# its own `ps`: none of those may withhold their own banner.
 cat > "$W/clean.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
   101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
@@ -54,10 +50,6 @@ cat > "$W/clean.txt" <<'FIX'
   902   901       00:00 ps -eo pid=,ppid=,etime=,args=
   999     1    01:00:00 /usr/bin/zsh -c source /home/u/.claude/shell-snapshots/snapshot-zsh-8-y.sh && eval 'sleep 5'
 FIX
-# 203 is a poll loop that outlived its agent (205 its sleep), 204 a wrapper
-# whose command text merely CONTAINS "mcp" (a wrapper is never harness), 206 a
-# sibling backgrounded from the SAME tool call as the check (900's child).
-# 999 above is another session's process: outside the subtree, never listed.
 {
     cat "$W/clean.txt"
     cat <<'FIX'
@@ -70,14 +62,13 @@ FIX
 FIX
 } > "$W/dirty.txt"
 
-# /proc stand-in: <pid>/cwd symlinks. A pid with no cwd link has an unreadable cwd.
 mkdir -p "$W/proc"
 setcwd() {
     mkdir -p "$W/proc/$1" || { fail "fixture setup: mkdir for pid $1 failed"; return 1; }
     ln -s "$2" "$W/proc/$1/cwd" || { fail "fixture setup: cwd link for pid $1 -> $2 failed"; return 1; }
 }
 
-run() { # run <fixture> [args...] — SUT under the hermetic seams, self = 901
+run() {
     local fx="$1"; shift
     PATH="$W/bin:$PATH" PS_FIXTURE="$fx" WRAP_SUBTREE_SELF=901 WRAP_SUBTREE_PROC="$W/proc" WRAP_SUBTREE_HOME=/home/u bash "$SUT" "$@"
 }
@@ -139,10 +130,6 @@ lacks 'no session found never prints CLOSABLE' "$out" 'CLOSABLE:'
 run "$W/clean.txt" not-a-pid >/dev/null 2>&1; rc=$?
 eq 'a non-numeric pid is a usage error' 2 "$rc"
 
-# A chain deeper than any fixed hop budget: the check is pid 4066, 67 tool-call
-# shells below the session, and 5000 is a poll loop beside it. It must still be
-# listed (a walk that runs out of hops fails closed, never "outside") and the
-# check's own long chain must not be counted.
 {
     printf '    1     0 40-00:00:01 /sbin/init\n  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work\n'
     prev=101
@@ -159,11 +146,6 @@ eq 'a process beyond the old 64-hop budget is still withheld: rc 1 (codex-1 r2)'
 contains 'only the deep sibling is listed; the check'"'"'s own 67-deep chain is exempt' "$out" 'WITHHELD: 1 process(es)'
 contains 'the deep sibling is named' "$out" 'pid=5000'
 
-# harness-owned MCP servers that match no name pattern. The shapes
-# are the real ones read off a live station (mcp-obsidian under `uv tool uvx`,
-# graphify-mcp, an `uv run … server.py`, each with its python child): direct
-# children of the session, forked within ~1s of it. 101's etime is 05:00:00, so
-# an etime of 04:59:59 is "started 1s after the session".
 cat > "$W/base.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
   101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
@@ -179,10 +161,6 @@ cat > "$W/mcp-children.txt" <<'FIX'
   124   123    04:59:59 /home/u/.cache/uv/builds-v0/.tmp/bin/python /home/u/.claude/skills/obsidian-second-brain/integrations/obsidian-mcp-server/server.py
 FIX
 cat "$W/base.txt" "$W/mcp-children.txt" > "$W/mcp-only.txt"
-# The same session, but the worker also left work behind: 203/205 a poll loop and
-# its sleep (a tool-call wrapper, late), 208 a NON-wrapper direct child forked
-# hours after the session, 209 a tool-call wrapper forked 2s after the session
-# (inside the window — a wrapper is never harness, whenever it started).
 {
     cat "$W/mcp-only.txt"
     cat <<'FIX'
@@ -195,11 +173,11 @@ FIX
 
 MCP_PIDS='120 121 122 123 124'
 WORKER_SESSION_PIDS='203 205 208 209'
-names_all() { # names_all <out> <label> <pid…>: every pid is a withheld row
+names_all() {
     local o="$1" p; shift
     for p in "$@"; do case "$o" in *"  pid=$p ppid="*) ;; *) return 1 ;; esac; done
 }
-names_none() { # names_none <out> <pid…>: no pid is a withheld row
+names_none() {
     local o="$1" p; shift
     for p in "$@"; do case "$o" in *"  pid=$p ppid="*) return 1 ;; esac; done
 }
@@ -214,7 +192,6 @@ contains 'an ignored child says why' "$out" 'why=session-start'
 contains 'a grandchild of a session-started MCP launcher is ignored transitively (uvx child)' "$out" 'ignored pid=121 ppid=120 etime=04:59:59 why=session-start via=120 '
 contains 'a grandchild of a session-started MCP launcher is ignored transitively (uv run child)' "$out" 'ignored pid=124 ppid=123 etime=04:59:59 why=session-start via=123 '
 
-# THE CONTROL: one run, harness-shaped and worker-spawned children side by side.
 out="$(run "$W/mixed.txt" 101 2>&1)"; rc=$?
 eq 'mixed run (MCP servers + worker-left loop): rc 1 (3265)' 1 "$rc"
 contains 'mixed run withholds exactly the four worker-spawned processes (3265)' "$out" 'WITHHELD: 4 process(es) still alive under claude pid 101'
@@ -226,13 +203,10 @@ if names_none "$out" $MCP_PIDS; then pass 'mixed run does not list any MCP serve
 for p in $MCP_PIDS; do contains "mixed run still reports ignored MCP pid $p" "$out" "ignored pid=$p "; done
 contains 'the WITHHELD text says never to stop a process the worker did not start (3265)' "$out" 'did not start'
 
-# The exemption comes from the start-time rule, not from somewhere else: switch
-# it off and the same MCP-only table is withheld.
 out="$(WRAP_SUBTREE_START_WINDOW=0 run "$W/mcp-only.txt" 101 2>&1)"; rc=$?
 eq 'start-time rule off: the MCP-only table is withheld, rc 1 (3265)' 1 "$rc"
 contains 'start-time rule off lists all five' "$out" 'WITHHELD: 5 process(es)'
 
-# Window edge (default 10s): forked at +10s is harness-shaped, +11s is not.
 {
     cat "$W/base.txt"
     cat <<'FIX'
@@ -245,8 +219,6 @@ eq 'window edge: only the +11s child withholds, rc 1' 1 "$rc"
 contains 'window edge: +11s child is named' "$out" '  pid=211 ppid='
 lacks 'window edge: +10s child is exempt' "$out" '  pid=210 ppid='
 
-# Fail closed: a bad window value, and an etime the rule cannot read, never
-# produce CLOSABLE.
 out="$(WRAP_SUBTREE_START_WINDOW=ten run "$W/mcp-only.txt" 101 2>&1)"; rc=$?
 eq 'a non-numeric WRAP_SUBTREE_START_WINDOW fails closed: rc 2' 2 "$rc"
 lacks 'a bad window never prints CLOSABLE' "$out" 'CLOSABLE:'
@@ -255,20 +227,11 @@ out="$(run "$W/bad-etime.txt" 101 2>&1)"; rc=$?
 eq 'an unreadable child etime is not exempted (fails toward WITHHELD): rc 1' 1 "$rc"
 contains 'the unreadable-etime child and the python child beneath it both withhold' "$out" 'WITHHELD: 2 process(es)'
 contains 'the unreadable-etime child is pid 120' "$out" '  pid=120 ppid='
-# A child that appears to predate the session (negative delta) is not exempt.
 sed 's/04:59:59 \/home\/u\/.local\/share\/uv\/tools\/graphifyy/05:00:09 \/home\/u\/.local\/share\/uv\/tools\/graphifyy/' "$W/mcp-only.txt" > "$W/pre-session.txt"
 out="$(run "$W/pre-session.txt" 101 2>&1)"; rc=$?
 eq 'a child older than its session is not exempt: rc 1' 1 "$rc"
 contains 'the older-than-session child is pid 122' "$out" '  pid=122 ppid='
 
-# #1337: a harness-spawned tree macOS workers actually produce, that the
-# name/session-start matcher does not catch. The session keep-awake
-# (`caffeinate`) re-arms on a rolling cadence, so its etime never lands inside
-# the isearly() start window (proven here by a session that has run 5h against
-# a caffeinate that just (re)started); it must be exempt by name alone. A
-# stray node server and a worker's own sleep sit alongside it and must still
-# withhold. (#1337 also reported a claude-hud statusline false WITHHELD; a
-# claude-hud-by-path exemption was tried and reverted on re-judge — so no claude-hud row is exempt here.)
 cat > "$W/harness-trees.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
   101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
@@ -286,12 +249,6 @@ contains 'harness pid 300 is ignored, not withheld (#1337)' "$out" 'ignored pid=
 lacks 'harness pid 300 is not listed as withheld (#1337)' "$out" '  pid=300 ppid='
 contains 'the caffeinate keep-awake is name-matched (#1337)' "$out" 'ignored pid=300 ppid=101 etime=00:05 why=name-match cmd=/usr/bin/caffeinate'
 
-# The #1337 fix above matched `caffeinate` as a
-# WORD anywhere in argv, so a worker running a real job named
-# `caffeinate ./long-job.sh`, or a `sleep` invocation that merely mentions the
-# word, got falsely exempted too. Anchor caffeinate to the PROGRAM position
-# (only flags may follow); the legit row from #1337 above (300) must stay
-# exempt alongside the new decoys withholding.
 cat > "$W/decoys.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
   101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
@@ -309,14 +266,6 @@ contains '"sleep 999 caffeinate" is not exempt by the word alone (J1355O)' "$out
 lacks 'a withheld run never prints CLOSABLE (J1355O)' "$out" 'CLOSABLE:'
 contains 'the legit caffeinate keep-awake stays exempt (J1355O)' "$out" 'ignored pid=300 '
 
-# A claude-hud-by-path exemption
-# (`^([^ ]*/)?(node|bun) [^ ]*/claude-hud/[^ ]*`) was proposed to fix the
-# claude-hud half of #1337 and rejected — it exempted ANY node/bun script
-# under any directory merely NAMED claude-hud, plus its descendants, not just
-# the real statusline install. That exemption was removed entirely (not
-# fixed here); this row is the negative control proving
-# it stays gone: a real service that happens to live under a `claude-hud`
-# directory, with its own child, must still withhold.
 cat > "$W/claude-hud-decoy.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
   101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
@@ -329,13 +278,6 @@ contains 'the claude-hud-path decoy withholds (J1355P)' "$out" '  pid=340 ppid='
 contains "the decoy's own child withholds too (J1355P)" "$out" '  pid=341 ppid='
 lacks 'no claude-hud exemption remains (J1355P)' "$out" 'why=name-match cmd=node /repo/claude-hud'
 
-# the real
-# statusLine refresh (`sh -c [ -f P ] && exec node P || true`, so argv is
-# `node <repo>/marketplace/plugins/claude-hud/dist/index.js`) re-spawns every few
-# seconds under the session, with hud-custom-lines.sh, statusline-segment.sh and
-# a `timeout 3 node …/provision.mjs slice` beneath it, all at etime 00:00. That
-# whole subtree is harness; the path anchor is the exact install shape, not any
-# directory named claude-hud (the decoy above stays withheld).
 HUD=/home/u/himmel/marketplace/plugins/claude-hud/dist/index.js
 cat > "$W/hud-tree.txt" <<FIX
     1     0 40-00:00:01 /sbin/init
@@ -351,7 +293,6 @@ eq 'a fresh claude-hud statusline subtree is harness: rc 0' 0 "$rc"
 contains 'the hud subtree prints CLOSABLE, all five counted' "$out" 'CLOSABLE: no non-harness process under claude pid 101 (5 harness-owned children ignored)'
 contains 'the hud root is name-matched' "$out" "ignored pid=400 ppid=101 etime=00:00 why=statusline-chain cmd=node $HUD"
 contains 'a hud descendant inherits the ignore' "$out" 'ignored pid=404 '
-# The same subtree beside genuine leftovers: only the leftovers withhold.
 {
     cat "$W/hud-tree.txt"
     cat <<'FIX'
@@ -365,8 +306,6 @@ contains 'exactly the two leftovers withhold' "$out" 'WITHHELD: 2 process(es) st
 contains 'the worker sleep is named' "$out" '  pid=410 ppid='
 contains 'the worker loop wrapper is named' "$out" '  pid=411 ppid='
 lacks 'the hud root is not listed as withheld' "$out" '  pid=400 ppid='
-# Near-misses of the anchor must NOT be exempt: `..` segment, extra argv, a
-# non-absolute path, a different plugin dir, a different file, a non-node program.
 cat > "$W/hud-decoys.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
   101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
@@ -382,20 +321,14 @@ out="$(run "$W/hud-decoys.txt" 101 2>&1)"; rc=$?
 eq 'near-miss hud paths all withhold: rc 1' 1 "$rc"
 contains 'all seven near-misses withhold' "$out" 'WITHHELD: 7 process(es) still alive under claude pid 101'
 lacks 'a decoy never prints CLOSABLE' "$out" 'CLOSABLE:'
-# The WITHHELD text does not order a worker to stop what it did not start.
 out="$(run "$W/dirty.txt" 101 2>&1)"
 lacks 'WITHHELD text does not tell the worker to TaskStop every process listed' "$out" 'still alive under claude pid 101 — TaskStop every'
 contains 'WITHHELD text limits TaskStop to what the worker started' "$out" 'TaskStop only what you started'
 
-# the whole per-render statusline chain is exempt as a subtree whose
-# EVERY member matches a tight install-path anchor — also when the claude-hud node
-# is not in the table (a render caught mid-way), and real `timeout N` / `$(…)`
-# subshell shapes. A non-chain process anywhere in the subtree still withholds.
 SL=/home/u/himmel/scripts
-one_row() { # <name> <row>: fixture of the session plus one row under it
+one_row() {
     printf '    1     0 40-00:00:01 /sbin/init\n  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work\n%s\n' "$2" > "$W/$1.txt"
 }
-# (a) each chain member alone, directly under the session.
 one_row chain-a1 "  500   101       00:00 node $HUD"
 one_row chain-a2 "  500   101       00:00 bash $SL/statusline/hud-custom-lines.sh"
 one_row chain-a3 "  500   101       00:00 bash $SL/where-are-we/statusline-segment.sh --cwd /home/u/himmel/.claude/worktrees/fix+x"
@@ -407,8 +340,6 @@ for n in a1 a2 a3 a4 a5 a6; do
     eq "chain member $n alone is exempt: rc 0" 0 "$rc"
     contains "chain member $n alone prints CLOSABLE" "$out" 'CLOSABLE: no non-harness process under claude pid 101 (1 harness-owned children ignored)'
 done
-# (b) the chain nested as it really nests, with `timeout` and `$(…)` subshells
-# (same argv as their parent), and the hud node absent from the table.
 cat > "$W/chain-full.txt" <<FIX
     1     0 40-00:00:01 /sbin/init
   101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
@@ -427,8 +358,6 @@ contains 'the full chain prints CLOSABLE, all eight counted' "$out" 'CLOSABLE: n
 grep -v ' node /home/u/himmel/marketplace' "$W/chain-full.txt" | sed 's/^  501   500/  501   101/' > "$W/chain-nohud.txt"
 out="$(run "$W/chain-nohud.txt" 101 2>&1)"; rc=$?
 eq 'the chain without its hud node is exempt too: rc 0' 0 "$rc"
-# (c) a non-chain child of a chain node is a chain descendant and is ignored
-#; a chain member under a non-chain parent still withholds (below).
 { cat "$W/chain-full.txt"; printf '  510   500       00:00 sleep 100\n'; } > "$W/chain-extra-under-hud.txt"
 out="$(run "$W/chain-extra-under-hud.txt" 101 2>&1)"; rc=$?
 eq 'a non-chain child of the hud node is a chain descendant, ignored: rc 0' 0 "$rc"
@@ -437,18 +366,11 @@ contains 'the extra hud child is listed as ignored via the chain top' "$out" 'ig
 out="$(run "$W/chain-extra-deep.txt" 101 2>&1)"; rc=$?
 eq 'a non-chain child deep in the chain is a chain descendant, ignored: rc 0' 0 "$rc"
 contains 'the deep extra child is listed as ignored' "$out" 'ignored pid=511 '
-# A chain member beneath a non-chain parent: the parent withholds, the member is
-# NOT laundered by its own shape.
 printf '  520   101    00:10:00 sleep 100\n  521   520       00:00 bash %s/statusline/hud-custom-lines.sh\n' "$SL" > "$W/chain-under-sleep.rows"
 { printf '    1     0 40-00:00:01 /sbin/init\n  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work\n'; cat "$W/chain-under-sleep.rows"; } > "$W/chain-under-sleep.txt"
 out="$(run "$W/chain-under-sleep.txt" 101 2>&1)"; rc=$?
 eq 'a chain member under a non-chain parent withholds: rc 1' 1 "$rc"
 contains 'both the parent and the member are named' "$out" 'WITHHELD: 2 process(es)'
-# (e) a git/other child the statusline chain itself spawns (claude-hud
-# runs `git status --porcelain` in the session cwd, new pid each render, etime
-# 00:00) is a DESCENDANT of an ignored chain node and inherits the ignore, matched
-# by the parent chain. A worker-owned git (child of a tool-call wrapper or of the
-# session) is not under a chain node and still withholds.
 { cat "$W/chain-full.txt"; printf '  540   500       00:00 git status --porcelain\n  541   507       00:00 git -C /home/u/w rev-parse HEAD\n'; } > "$W/chain-git-child.txt"
 out="$(run "$W/chain-git-child.txt" 101 2>&1)"; rc=$?
 eq 'a git child of the hud chain is harness: rc 0' 0 "$rc"
@@ -471,7 +393,6 @@ contains 'a git under a worker wrapper is named' "$out" '  pid=551 ppid='
 contains 'a worker sleep under a worker wrapper is named' "$out" '  pid=552 ppid='
 contains 'a git directly under the session is named' "$out" '  pid=553 ppid='
 lacks 'the hud git child is not withheld' "$out" '  pid=540 ppid='
-# (d) look-alike paths all withhold.
 cat > "$W/chain-decoys.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
   101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
@@ -490,10 +411,6 @@ eq 'look-alike chain paths all withhold: rc 1' 1 "$rc"
 contains 'all nine look-alikes withhold' "$out" 'WITHHELD: 9 process(es) still alive under claude pid 101'
 lacks 'a look-alike never prints CLOSABLE' "$out" 'CLOSABLE:'
 
-# fx3: the SAME tool call that starts a background job also runs the check —
-# a shell wrapper backgrounds `caffeinate -i ./long-job.sh` and the check
-# itself with `&`, both children of one wrapper. The job must withhold even
-# though it shares a wrapper with the check being run.
 cat > "$W/same-tool-call.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
   101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
@@ -509,16 +426,11 @@ contains 'the same-tool-call caffeinate job withholds (fx3)' "$out" '  pid=951 p
 contains "the job's own child withholds too (fx3)" "$out" '  pid=952 ppid='
 lacks 'a withheld run never prints CLOSABLE (fx3)' "$out" 'CLOSABLE:'
 
-# Weakening controls. Each weakened check must RUN
-# and lose the worker-left loop for the specific reason — a check that merely
-# crashes would "fail" every assertion and prove nothing.
 # shellcheck disable=SC2086 # the pid lists are space-separated words on purpose
 worker_loop_kept() { names_all "$1" $WORKER_SESSION_PIDS && ! case "$1" in *'CLOSABLE:'*) true ;; *) false ;; esac; }
 out="$(run "$W/mixed.txt" 101 2>&1)"; rc=$?
 if [ "$rc" -eq 1 ] && worker_loop_kept "$out"; then pass 'control baseline: the real check keeps the worker-left loop'; else fail 'control baseline broken'; fi
 
-# (a) A start window wide enough to swallow the late direct child (208) drops it
-# — and only it: the wrappers (203 205 209) stay, so the check RAN.
 out="$(WRAP_SUBTREE_START_WINDOW=99999999 run "$W/mixed.txt" 101 2>&1)"; rc=$?
 if [ "$rc" -eq 1 ] && names_all "$out" 203 205 209 && names_none "$out" 208; then
     pass 'control (a): an over-wide start window loses the late direct child, and only it'
@@ -527,7 +439,6 @@ else
 fi
 if worker_loop_kept "$out"; then fail 'control (a): the worker-loop assertion could not catch an over-wide window'; else pass 'control (a): the worker-loop assertion catches an over-wide window'; fi
 
-# (b) A check that never counts anything prints CLOSABLE over the same table.
 sed 's/^        n++$/        n += 0/' "$SUT" > "$W/never-counts.sh"
 if cmp -s "$SUT" "$W/never-counts.sh"; then
     fail 'control (b): mutation did not apply (n++ line moved) — the control is vacuous'
@@ -541,8 +452,6 @@ else
     if worker_loop_kept "$out"; then fail 'control (b): the worker-loop assertion could not catch an always-CLOSABLE check'; else pass 'control (b): the worker-loop assertion catches an always-CLOSABLE check'; fi
 fi
 
-# The wrap step points every worker/judge at this script instead of a hand-typed
-# banner: pin the three docs that carry the HALT/WRAP line.
 DOCS="$HERE/../../docs/handover"
 for f in worker-preface.md judge-preface.md worker-brief-template.md; do
     if grep -q 'wrap-subtree-check.sh' "$DOCS/$f"; then
@@ -564,10 +473,6 @@ else
     fail "worker-preface.md must say TaskStop only what it lists as still running, keep the CLOSABLE: line, and drop TaskStop EVERY background"
 fi
 
-# Claude Code's own plugin-marketplace refresh forks a
-# `git -c core.fsmonitor= -c core.hooksPath=/dev/null -c core.askPass= …` directly
-# under the session, with a `git remote-https origin <github url>` child, new pids at
-# etime 00:00 on every run; a plugin-cache clone targets .../plugins/cache/temp_git_*.
 cat > "$W/mkt-fetch.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
   101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
@@ -581,9 +486,6 @@ out="$(run "$W/mkt-fetch.txt" 101 2>&1)"; rc=$?
 eq 'a marketplace fetch and plugin-cache clone read CLOSABLE: rc 0' 0 "$rc"
 contains 'all four fetch/clone pids are listed as ignored' "$out" 'CLOSABLE: no non-harness process under claude pid 101 (4 harness-owned children ignored)'
 contains 'the remote-https child is listed ignored' "$out" 'ignored pid=501 '
-# Claude Code 2.1.303 prefixes its hardened git with a long -c list (protocol.ext.allow,
-# hook.*.enabled, ...) between core.askPass and the verb; the prefix below is copied from
-# a live `ps` row of that git, verb swapped to fetch.
 cat > "$W/mkt-fetch-long.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
   101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
@@ -596,8 +498,6 @@ eq 'the long-prefix marketplace fetch beside a long-prefix push: rc 1' 1 "$rc"
 contains 'long-prefix fetch pid=520 is ignored' "$out" 'ignored pid=520 '
 contains 'its remote-https child pid=521 is ignored' "$out" 'ignored pid=521 '
 contains 'long-prefix push pid=522 still withholds' "$out" '  pid=522 ppid='
-# Anything broader still withholds: a worker push, a fetch without the three -c flags,
-# a non-github remote, a remote-https under a non-fetch parent, a wrapper that quotes it.
 cat > "$W/mkt-decoys.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
   101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
@@ -618,12 +518,6 @@ for dp in 510 511 512 514 515 516 517 518; do
 done
 lacks 'the exact-shape fetch beside the decoys is still ignored, not withheld' "$out" '  pid=513 ppid='
 
-# Claude Code 2.1.303's real refresh, shapes copied from live `ps` rows
-# with the hook.* list dropped: the hardened git is a direct child of the session whose
-# cwd is the plugin cache (or a temp_git_/temp_subdir_ dir under it, or /tmp/claude-lsremote-*),
-# the -c list carries a `core.sshCommand=ssh -o BatchMode=yes ...` value with spaces and a
-# `-C <dir>`, the verb is clone / fetch / ls-remote / read-tree, and the children are
-# `git remote-https`, `git index-pack` and `git fetch`.
 PC=/home/u/.claude/plugins/cache
 HARD='-c core.fsmonitor= -c core.hooksPath=/dev/null -c core.askPass= -c submodule.recurse=false -c gc.auto=0 -c core.sshCommand=ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -c protocol.ext.allow=never -c protocol.git.allow=never -c init.defaultRefFormat=files'
 HARD2='-c core.askPass= -c submodule.recurse=false -c gc.auto=0 -c core.hooksPath=/dev/null -c core.fsmonitor= -c core.sshCommand=ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -c protocol.ext.allow=never -c init.defaultRefFormat=files'
@@ -650,9 +544,6 @@ contains 'all nine refresh pids are listed as ignored' "$out" 'CLOSABLE: no non-
 contains 'the ignore reason is marketplace-refresh' "$out" 'ignored pid=601 ppid=600 etime=00:00 why=marketplace-refresh'
 contains 'the index-pack child is ignored' "$out" 'ignored pid=602 '
 
-# What must still withhold beside it: the same hardened argv with a cwd outside the plugin
-# dirs, from a non-GitHub or ssh remote, a tool-call shell's git (even with a cache cwd), a
-# bare remote-https under the session, a non-refresh verb, an unreadable cwd, a `/..` cwd.
 cat > "$W/mkt-live-decoys.txt" <<FIX
     1     0 40-00:00:01 /sbin/init
   101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
@@ -690,8 +581,6 @@ for dp in 700 701 702 703 704 705 706 707 708 709 710 711 712 713 714 715; do
     contains "live-shape decoy pid=$dp withholds" "$out" "  pid=$dp ppid="
 done
 
-# --queue-doc <doc> withholds CLOSABLE while the worker's queue lock
-# is still held. Real queue-lock.sh over a scratch handover root.
 QL="$HERE/queue-lock.sh"
 Q6_ROOT="$W/q6038"; mkdir -p "$Q6_ROOT/q" "$W/xdg"; chmod 700 "$W/xdg"
 Q6_DOC="$Q6_ROOT/q/worker-6038.md"; : > "$Q6_DOC"

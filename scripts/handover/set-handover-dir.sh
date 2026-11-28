@@ -65,13 +65,6 @@ if [ "$INLINE" -eq 1 ] && [ -n "$HDIR" ]; then
     exit 1
 fi
 
-# Read modes: print one layer's HANDOVER_DIR through the loader, never touching a file.
-# They exist so /handover-setup can read a layer with `bash <this> --read-env`, a shape
-# the secrets and main-checkout guards pass (a `bash -c` body with a redirect is refused).
-#   --read-env     the .env layer only (config files off): `HANDOVER_DIR=<value>` or `unset`
-#   --read-config  the himmel.conf layers (.local, station profile, himmel.conf): same output
-#   --root <dir>   the repo root whose .env is read (default: the primary checkout)
-# Non-zero exit means the loader could not be read; it never prints `unset` then.
 if [ -n "$READ_MODE" ]; then
     if [ "$INLINE" -eq 1 ] || [ -n "$HDIR" ]; then
         echo "ERR set-handover-dir: --read-env/--read-config take no handover dir and no --inline" >&2
@@ -113,15 +106,11 @@ if [ "$INLINE" -eq 0 ] && [ ! -d "$HDIR" ]; then
     exit 2
 fi
 
-# Canonicalize (absolute, forward slashes — some Windows bash builds emit
-# backslashes from pwd; normalize so the stored value is shell-safe).
 # shellcheck disable=SC1003  # '\\' is a literal backslash for tr, not a quote escape
 if [ "$INLINE" -eq 0 ]; then
     HDIR="$(cd "$HDIR" && pwd | tr '\\' '/')"
 fi
 
-# Resolve the target .env: explicit --env-file, else the primary checkout root
-# (parent of git-common-dir — finds the real .env from inside a worktree too).
 if [ -z "$ENV_FILE" ]; then
     if common=$(git rev-parse --git-common-dir 2>/dev/null); then # swallow-ok: not in a git repo takes the else branch, a script-relative .env
         ENV_FILE="$(cd "$common/.." && pwd)/.env"
@@ -134,8 +123,6 @@ if [ ! -e "$ENV_FILE" ]; then
     mkdir -p "$(dirname "$ENV_FILE")"
     : > "$ENV_FILE"
 elif [ ! -f "$ENV_FILE" ]; then
-    # Exists but is a directory / symlink-to-dir / device — refuse rather than
-    # clobber or write into something unexpected.
     echo "ERR set-handover-dir: target is not a regular file: $ENV_FILE" >&2
     exit 1
 fi
@@ -143,8 +130,6 @@ fi
 new_line="HANDOVER_DIR=$HDIR"
 
 if grep -qE '^[[:space:]]*HANDOVER_DIR=' "$ENV_FILE"; then
-    # Follow a symlinked .env to its real file so the rename replaces the target,
-    # not the link (readlink without -f: bash 3.2 / macOS safe).
     target="$ENV_FILE"
     hops=0
     while [ -L "$target" ] && [ "$hops" -lt 20 ]; do
@@ -155,8 +140,6 @@ if grep -qE '^[[:space:]]*HANDOVER_DIR=' "$ENV_FILE"; then
         esac
         hops=$((hops + 1))
     done
-    # mktemp in the target's dir (0600, unpredictable name); copy the original
-    # mode onto it so the update never widens a 0600 .env to the umask mode.
     tmp=$(mktemp "$target.XXXXXX") || { echo "ERR set-handover-dir: mktemp failed for $target" >&2; exit 1; }
     trap 'rm -f "$tmp"' EXIT
     perm=$(stat -c '%a' "$target" 2>/dev/null || stat -f '%Lp' "$target" 2>/dev/null || echo '') # swallow-ok: an unreadable mode skips the chmod, the temp keeps its 0600

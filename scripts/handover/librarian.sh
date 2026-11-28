@@ -82,7 +82,6 @@ fi
 [ -d "$SESSIONS" ] && SESSIONS="$(cd "$SESSIONS" && pwd -P)" || SESSIONS=""
 [ -n "$MIRROR" ] || MIRROR="${HIMMEL_JIRA_MIRROR:-$HOME/.himmel/state/jira-mirror/${JIRA_PROJECT_KEY:-HIMMEL}}"
 
-# The marker parser is the shared bash one; ask it once for every bucket-root doc.
 TAILS="$(mktemp -t librarian-tails.XXXXXX)" || exit 1
 trap 'rm -f "$TAILS"' EXIT
 for f in "$BUCKET"/*.md; do

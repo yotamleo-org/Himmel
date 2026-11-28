@@ -15,7 +15,6 @@ check() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
 SID=9163c0de-0000-4000-8000-000000000001
 SID2=9163c0de-0000-4000-8000-000000000002
 C="$TMP/cache"; mkdir -p "$TMP/home"
-# the reader's view of a session: (profile, lane) from the launch record under cache $1 for who $2 (json)
 reader() { HIMMELCTL_CACHE_DIR="$1" python3 -c 'import sys, json; sys.path.insert(0, sys.argv[1]); import worker_ledger as w; who = json.loads(sys.argv[2]); print(w.launch_profile(who), w.record_lane(who))' "$WL" "$2" 2>&1; }
 
 echo "1. a headless run: found by its session id"

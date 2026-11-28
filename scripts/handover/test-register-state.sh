@@ -63,7 +63,6 @@ run --repo-path "$tmp/beta" --state-host "$state2" --user tester --registry "$tm
 [ "$rc" -eq 0 ] && [ ! -e "$tmp/reg2.json.lock" ] || fail "lock must be released after a run (rc=$rc: $out)"
 echo "ok: registry lock held -> refused, released after use"
 
-# init_templates_from_himmel_repo: a copy with no marketplace/ beside it, as a project install has.
 root="$(cd "$here/../.." && pwd)"
 cp_dir="$tmp/projcopy"; mkdir -p "$cp_dir/scripts/handover" "$cp_dir/scripts/lib" "$tmp/state3"
 cp "$script" "$cp_dir/scripts/handover/"; cp "$root/scripts/lib/git-clean.sh" "$root/scripts/lib/user-slug.sh" "$cp_dir/scripts/lib/"

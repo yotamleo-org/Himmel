@@ -38,21 +38,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/handover-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/handover-path.sh"
-# forge_detect: the date-ranged merged-PR query below is a
-# GitHub-specific `gh pr list --search` (no forge-seam verb covers a date range),
-# so it's gated to a github origin — as are the PR-correlation calls.
 # shellcheck source=../lib/forge.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/forge.sh"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/result.sh"
-# Which tracker the current project uses (jira | local | none).
 # shellcheck source=../lib/project-mode.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/project-mode.sh"
 
-# himmel-only commands are hinted only where they ship (an adopted project has
-# neither): cmd_hint NAME prints " (/NAME)" or nothing.
 cmd_hint() {
     if [ -f "$SCRIPT_DIR/../../.claude/commands/$1.md" ]; then printf ' (/%s)' "$1"; fi
 }
@@ -147,27 +141,19 @@ if [ -z "$repo_root" ]; then
     exit 2
 fi
 
-# Resolve --since SHA when not passed.
 if [ -z "$SINCE_SHA" ]; then
     if last_tag=$($GIT_CMD -C "$repo_root" describe --tags --abbrev=0 2>/dev/null); then
         SINCE_SHA="$last_tag"
     elif $GIT_CMD -C "$repo_root" rev-parse --verify -q "HEAD~50" >/dev/null 2>&1; then
         SINCE_SHA="HEAD~50"
     else
-        # A project younger than 50 commits has no HEAD~50: list its whole history.
         SINCE_SHA="start of history"
         since_all=1
     fi
 fi
-# Markdown for the Source markers line: only a real revision is offered as --since.
 since_marker="\`--since $SINCE_SHA\`"
 [ "$since_all" -eq 1 ] && since_marker="the whole history (fewer than 50 commits)"
 
-# LOCAL day, computed ONCE. Reused for the
-# --since-date default, the output filename, and the header so a run spanning
-# local midnight can't put one date in the filename and another in the header.
-# The report day's zone is the `report_day` setting (local | utc, Configure's "Reports and shifts"):
-# a new value applies from the next report on, a report already made keeps the window it was made with.
 report_day="local"
 report_cfg="${HIMMEL_LUNA_CONFIG_PATH:-${HOME:-}/.himmel/config.json}"
 if [ -f "$report_cfg" ] && command -v jq >/dev/null 2>&1; then
@@ -176,7 +162,7 @@ if [ -f "$report_cfg" ] && command -v jq >/dev/null 2>&1; then
     case "$_rd" in utc) report_day="utc" ;; esac
 fi
 if [ -n "${MORNING_TODAY:-}" ]; then
-    today="$MORNING_TODAY"   # test seam: the report day
+    today="$MORNING_TODAY"
 elif [ "$report_day" = "utc" ]; then
     today=$(TZ=UTC date +%F)
 else
@@ -188,26 +174,18 @@ next_day=$(date -d "$today + 1 day" +%F 2>/dev/null || date -j -v+1d -f %F "$tod
 # swallow-ok: no weekday form (GNU or BSD date) leaves the bare date as the day's label
 day_label=$(LC_ALL=C date -d "$today" '+%a %-d %b' 2>/dev/null || LC_ALL=C date -j -f %F "$today" '+%a %-d %b' 2>/dev/null || echo "$today") # gnu-ok: paired with the BSD date -j form
 
-# Resolve --since-date when not passed — LOCAL day.
 [ -z "$SINCE_DATE" ] && SINCE_DATE="$today"
 
-# The handover root a station configured (/handover-setup writes HANDOVER_DIR into .env) reaches this run even
-# when the invoking shell never exported it; a value the shell did export wins. The shift helper inherits it.
 # shellcheck source=../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/load-dotenv.sh"
 load_dotenv HANDOVER_DIR || true
 if [ -z "${HANDOVER_DIR:-}" ]; then
-    # A himmelctl cache .env without the key hides the checkout's own .env (where set-handover-dir.sh writes it).
-    # The primary checkout is the parent of the git common dir, as set-handover-dir.sh resolves it.
     # swallow-ok: no resolvable common dir means no primary .env to read
     _primary=$( (cd "$repo_root" && cd "$($GIT_CMD rev-parse --git-common-dir)/.." && pwd) 2>/dev/null ) || _primary=""
     if [ -n "$_primary" ]; then load_dotenv --root "$_primary" HANDOVER_DIR || true; fi
 fi
 
-# Resolve --out when not passed.
-# A himmel checkout (it ships scripts/handover/chief-kit/) never keeps a report: its handovers/ is a
-# stub, so a run without a handover root would leave the report where the operator does not look.
 refuse_no_root() {
     echo "ERR briefing: $1; no report was written." >&2
     echo "Set the handover root and run it again: HANDOVER_DIR=<root> bash scripts/handover/generate-morning-briefing.sh" >&2
@@ -218,10 +196,6 @@ himmel_checkout=0
 
 if [ -z "$OUT_FILE" ]; then
     [ "$himmel_checkout" -eq 1 ] && [ -z "${HANDOVER_DIR:-}" ] && refuse_no_root "HANDOVER_DIR is not set and no .env configures one, in a himmel checkout"
-    # _ensure: this script WRITES the report to OUT_FILE, so we need the Mode A
-    # inline dir to exist. Stderr is NOT suppressed: a broken HANDOVER_DIR (Mode
-    # B typo) must surface so the operator notices the silent fallback to
-    # <repo>/handovers/ that would otherwise write to the wrong root.
     if root=$(handover_root_ensure); then
         OUT_FILE="$root/morning-report-$today.md"
     else
@@ -231,41 +205,32 @@ if [ -z "$OUT_FILE" ]; then
     fi
 fi
 
-# The tracker is the current project's: jira only when project-mode says so (a
-# JIRA_CMD override means jira). No tracker is a normal state, not an outage.
 no_tracker=0
 no_tracker_msg="No Jira tracker configured."
 JIRA_ARGV=()
 if [ -z "$JIRA_CMD" ]; then
     load_dotenv JIRA_PROJECT_KEY || true
     if run_or_unknown project_mode_tracker && [ "$RESULT_OUT" = "jira" ]; then
-        # Resolve jira CLI (best-effort; absence is non-fatal).
         if [ -f "$repo_root/scripts/jira/dist/index.js" ] && command -v node >/dev/null 2>&1; then
             JIRA_ARGV=(node "$repo_root/scripts/jira/dist/index.js")
             JIRA_CMD="${JIRA_ARGV[*]}"
         fi
     else
         no_tracker=1
-        # rc 2 is a setting project-mode rejects (TRACKER invalid, jira without a key).
         [ "$RESULT_RC" = "2" ] && no_tracker_msg="The tracker setting is invalid (check TRACKER and JIRA_PROJECT_KEY)."
     fi
 fi
 
-# A JIRA_CMD override is a command line; the resolved CLI keeps its path as one word.
 if [ ${#JIRA_ARGV[@]} -eq 0 ] && [ -n "$JIRA_CMD" ]; then
     read -r -a JIRA_ARGV <<<"$JIRA_CMD"
 fi
 
 briefing_forge=$(forge_detect 2>/dev/null || true)
 
-# Docs drift — advisory; gated by HIMMEL_DOC_FRESHNESS morning worker. A project
-# without the doc-freshness lib has no such section.
 docs_drift=""
 docs_drift_present=0
 if [ -f "$SCRIPT_DIR/../lib/doc-freshness.sh" ]; then
     docs_drift_present=1
-    # Source the clone's .env so the morning worker activates when himmel turned it on
-    # there (mirrors inject-where-are-we.sh; the cadence/skill may not export it).
     if [ -f "$repo_root/.env" ]; then
         load_dotenv --root "$repo_root" HIMMEL_DOC_FRESHNESS || true
     fi
@@ -277,18 +242,10 @@ if [ -f "$SCRIPT_DIR/../lib/doc-freshness.sh" ]; then
     fi
 fi
 
-# Reachability flags — distinguish "tool returned nothing" from "tool call
-# FAILED" so a jira/gh outage doesn't render as a confident all-clear (a 0 must
-# read as "unknown", not "none"). jira_ok starts 0 when the CLI isn't even
-# resolved; both flip to 0 on a real query failure below. A project with no
-# tracker leaves jira_ok 0 too, but says "No Jira tracker configured" instead.
 jira_ok=1
 [ -z "$JIRA_CMD" ] && jira_ok=0
 pr_map_ok=1
 
-# Gather sections (all PARENT-scope; the template heredoc only prints these) ----
-
-# The default branch: origin's HEAD, else main or master, as the local branch when it exists (else origin's), else HEAD.
 # swallow-ok: no origin/HEAD leaves the name empty, so main or master, else HEAD, is the default branch
 default_branch=$($GIT_CMD -C "$repo_root" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)
 default_branch="${default_branch#origin/}"
@@ -303,11 +260,6 @@ if [ -n "$default_branch" ]; then
     elif $GIT_CMD -C "$repo_root" rev-parse --verify -q "refs/remotes/origin/$default_branch" >/dev/null 2>&1; then default_ref="refs/remotes/origin/$default_branch"; fi
 fi
 
-# Commits: the report day's, [today 00:00, today 23:59:59] on the default branch (second resolution: a commit at the next
-# midnight belongs to the next day), read with the zone pinned on the git call (UTC when report_day=utc, the station zone
-# otherwise) so git and `today` agree. --since-as-filter reads every commit in range, so a commit dated out of order
-# does not end the walk early; a git without it falls back to --since. --since SHA is the explicit override: SHA..HEAD,
-# and the heading then says "since SHA".
 day_commits() { ( [ "$report_day" = "utc" ] && export TZ=UTC; $GIT_CMD -C "$repo_root" log --oneline "$1=$today 00:00:00" --until="$today 23:59:59" "$default_ref" 2>/dev/null ); }
 if [ "$since_given" -eq 1 ]; then
     commit_range="${SINCE_SHA}..HEAD"
@@ -328,14 +280,11 @@ else
 fi
 commit_count=$(printf '%s\n' "$commits_raw" | grep -c . || true)
 
-# Extract HIMMEL-N / LUNA-N ticket keys from commit messages.
-# bash 3.2-safe (macOS): no mapfile.
 ticket_keys=()
 while IFS= read -r _line; do ticket_keys+=("$_line"); done < <(printf '%s\n' "$commits_raw" \
     | grep -oE '[A-Z][A-Z0-9]+-[0-9]+' \
     | sort -u)
 
-# Merged PRs via gh (best-effort) — GitHub only (date-ranged `--search`).
 pr_table=""
 pr_count=0
 pr_count_ok=0
@@ -355,9 +304,6 @@ if [ "$briefing_forge" = "github" ] && command -v "${GH_CMD%% *}" >/dev/null 2>&
     fi
 fi
 
-# Done tickets via jira (best-effort): the tickets whose status moved to Done inside the report day, from Jira's own
-# transition history (the commits no longer filter them). A merged PR of the day that names the key adds its number.
-# A window with no end is never queried: without a next day the section says so.
 done_block=""
 done_skipped=0
 if [ -n "$JIRA_CMD" ]; then
@@ -367,7 +313,6 @@ if [ -n "$JIRA_CMD" ]; then
         done_jql="status CHANGED TO Done DURING (\"$today\", \"$next_day\")"
         [ -n "${JIRA_PROJECT_KEY:-}" ] && done_jql="project = $JIRA_PROJECT_KEY AND $done_jql"
         if done_raw=$("${JIRA_ARGV[@]}" list --jql "$done_jql" --limit "$JIRA_LIMIT" 2>/dev/null); then
-            # BSD awk (macOS) rejects a newline inside -v, so the PR rows go over tab-separated.
             done_block=$(printf '%s\n' "$done_raw" | awk -F'\t' -v prs="$(printf '%s' "$pr_table" | tr '\n' '\t')" '
                 BEGIN {
                     n = split(prs, row, "\t")
@@ -388,10 +333,6 @@ if [ -n "$JIRA_CMD" ]; then
     fi
 fi
 
-# All-state PR map (single call; github only) — reused by In-flight + Stale.
-# Lines: STATE<TAB>headRefName<TAB>number. The 500 cap is a generous safety
-# bound on total PRs scanned for branch correlation (a different axis from the
-# jira-limit knob).
 pr_map=""
 pr_cap=500
 if [ "$briefing_forge" = "github" ]; then
@@ -406,8 +347,6 @@ if [ "$briefing_forge" = "github" ]; then
     fi
 fi
 
-# The all-state list is capped, so an old open PR can fall out of it: OPEN is decided from its own list (open PRs
-# number far fewer than the cap), and a branch missing from a list that hit the cap is "PR unknown", never "no PR".
 pr_capped=0; open_branches=""; open_ok=1
 if [ "$briefing_forge" = "github" ] && [ "$pr_map_ok" -eq 1 ]; then
     # swallow-ok: a failed count reads as not capped only when the list itself parsed above
@@ -426,11 +365,9 @@ if [ "$briefing_forge" = "github" ] && [ "$pr_map_ok" -eq 1 ]; then
     fi
 fi
 
-# Worktree branches (porcelain → "branch refs/heads/<name>" lines).
 wt_porcelain=$($GIT_CMD -C "$repo_root" worktree list --porcelain 2>/dev/null || true)
 wt_branches=$(printf '%s\n' "$wt_porcelain" | awk '/^branch /{sub("refs/heads/","",$2); print $2}')
 
-# In-Progress tickets.
 inprogress_raw=""
 if [ -n "$JIRA_CMD" ]; then
     if ! inprogress_raw=$("${JIRA_ARGV[@]}" list --status 'In Progress' --limit "$JIRA_LIMIT" 2>/dev/null); then
@@ -439,10 +376,6 @@ if [ -n "$JIRA_CMD" ]; then
     fi
 fi
 
-# Stale branches, one table of two kinds of row. worktree: a worktree branch whose PR is MERGED (main + the current
-# checkout excluded; "no PR yet" is active WIP, NOT stale). remote: origin/<branch> idle at least STALE_BRANCH_DAYS
-# (committer date) whose PR is merged, closed or absent; an OPEN PR is never listed, nor origin/HEAD, origin/main or the
-# default branch. The report does not fetch: it says how old the remote refs are. The copy command is never run.
 cur_branch=$($GIT_CMD -C "$repo_root" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
 stale_rows=""
 while IFS= read -r br; do
@@ -459,7 +392,7 @@ EOF_WT
 
 stale_days="${STALE_BRANCH_DAYS:-7}"
 case "$stale_days" in ''|*[!0-9]*) stale_days=7 ;; esac
-stale_days=$((10#$stale_days))   # a leading zero (08) is decimal here, not octal
+stale_days=$((10#$stale_days))
 remote_scanned=0; stale_odd=0; fetch_note=""
 if [ "$briefing_forge" = "github" ] && [ "$pr_map_ok" -eq 1 ] && [ "$open_ok" -eq 1 ]; then
     remote_scanned=1
@@ -476,7 +409,6 @@ if [ "$briefing_forge" = "github" ] && [ "$pr_map_ok" -eq 1 ] && [ "$open_ok" -e
             tolower($2) == tolower(b) { if ($1 == "OPEN") o = 1; else if ($1 == "MERGED" && !m) m = $3; else if ($1 == "CLOSED" && !c) c = $3 }
             END { if (o) print "OPEN"; else if (m) print "MERGED " m; else if (c) print "CLOSED " c; else print "none" }')
         [ "$_pr" = "OPEN" ] && continue
-        # The delete command is pasted into a shell: a name outside the plain set is not offered as one.
         case "$rb" in *[!A-Za-z0-9._/+@=-]*) stale_odd=$((stale_odd + 1)); continue ;; esac
         if [ "$_pr" = "none" ] && [ "$pr_capped" -eq 1 ]; then
             stale_rows="$stale_rows| \`origin/$rb\` | remote | PR unknown (list capped) | check the PR first |"$'\n'
@@ -498,13 +430,6 @@ if [ "$briefing_forge" = "github" ] && [ "$pr_map_ok" -eq 1 ] && [ "$open_ok" -e
     fi
 fi
 
-# Frame 16 inputs -------------------------------------------------------------
-# Three lead lines read an input of their own. Each fails open: a source that is
-# absent or errors leaves its *_ok flag 0 and the template prints the "not
-# available" line, never a zero or a guess. The empty string for a MORNING_* seam
-# means "no such input" (tests); unset means the real source.
-
-# Shift spend: the shift_spend record (scripts/api-lane/shift-spend.mjs) over the last 24h.
 spend_ok=0; spend_bank=""; spend_bank_reset=""; spend_api=""; spend_api_floor=""
 if command -v jq >/dev/null 2>&1; then
     spend_argv=()
@@ -533,8 +458,6 @@ if command -v jq >/dev/null 2>&1; then
     fi
 fi
 
-# Waiting on you, workers: the newest marker bullet of each worker handover doc touched in the last 3 days.
-# READY awaits a GO; BLOCKED or FINDING is a question. A root with no such doc is no input, not a clean zero.
 waiting_dir=""
 # swallow-ok: no resolvable root leaves waiting_dir empty, so workers_ok stays 0 and the lines read not available
 if [ "${MORNING_WAITING_DIR+set}" = set ]; then waiting_dir="$MORNING_WAITING_DIR"; else waiting_dir=$(handover_root 2>/dev/null || echo ""); fi
@@ -557,7 +480,6 @@ if [ -n "$waiting_dir" ] && [ -d "$waiting_dir" ]; then
     done)
 fi
 
-# Waiting on you, CI and review state of the open PRs (github only).
 ci_ok=0; ci_approved=0; ci_changes=0; ci_failing=0; ci_seen=0; ci_oldest=""; ci_cap=100
 if [ "$briefing_forge" = "github" ] && command -v "${GH_CMD%% *}" >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     # swallow-ok: a failed gh read leaves ci_ok 0, so the line reads not available
@@ -574,7 +496,6 @@ if [ "$briefing_forge" = "github" ] && command -v "${GH_CMD%% *}" >/dev/null 2>&
     fi
 fi
 
-# Release progress: done/total per unreleased version (the first three), from the tracker's fixVersion.
 release_parts=""; rel_cap=1000
 # swallow-ok: a failed versions read leaves release_parts empty, so the line reads not available
 if [ -n "$JIRA_CMD" ] && [ "$jira_ok" -eq 1 ] && vers_raw=$("${JIRA_ARGV[@]}" versions 2>/dev/null); then
@@ -595,13 +516,6 @@ $rel_versions
 EOF_VER
 fi
 
-# Shifts ---------------------------------------------------------
-# The shift record (shifts.jsonl, the one writer is scripts/config-ui/shift.ts) is read here, never
-# written. The helper runs first so a close pending since the last poll is written before the count.
-# Each shift id is counted in exactly one report: the first one made after its row is written. A
-# ledger beside the record (shifts.reported.tsv, id TAB report day) is that memory, so a re-run of a
-# day keeps its shifts and a re-run of an older day takes none that were written since.
-# The empty string for SHIFTS_FILE / MORNING_SHIFT_CMD means "no such input" (tests); unset means the real source.
 shifts_ok=0; shifts_json="[]"; shifts_n=0; shifts_why=""; ledger_new=""; ledger=""
 shifts_file=""
 if [ "${SHIFTS_FILE+set}" = set ]; then
@@ -638,11 +552,10 @@ else
         # swallow-ok: an unreadable record leaves no ids, and the section reads not available
         all_ids=$(jq -r '.id // empty' "$shifts_file" 2>/dev/null | awk '!seen[$0]++') || all_ids=""
         ledger_latest=""
-        ledger_new=""   # claimed here, written to the ledger only after the report is on disk
+        ledger_new=""
         [ -f "$ledger" ] && ledger_latest=$(cut -f2 "$ledger" | sort | tail -1)
         counted=""
         [ -f "$ledger" ] && counted=$(awk -F'\t' -v d="$today" '$2 == d { print $1 }' "$ledger")
-        # A shift not yet in the ledger belongs to this report, unless a later day's report exists.
         if [ -z "$ledger_latest" ] || ! [[ "$today" < "$ledger_latest" ]]; then
             while IFS= read -r _id; do
                 [ -n "$_id" ] || continue
@@ -662,7 +575,6 @@ else
     fi
 fi
 
-# ISO-8601 with an offset to epoch seconds: shifts store their times so, gh stores UTC.
 # shellcheck disable=SC2016 # a jq program: $t, $e and $o are jq variables, not shell ones
 jq_ep='def ep: capture("^(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})(:(?<s>[0-9]{2}))?(?<z>Z|[+-][0-9]{2}:[0-9]{2})?$") as $m
     | (($m.d + ":" + ($m.s // "00") + "Z") | fromdateiso8601) as $e | ($m.z // "Z") as $o
@@ -670,8 +582,6 @@ jq_ep='def ep: capture("^(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})(:(?<
       else ((($o[1:3] | sub("^0"; "") | if . == "" then 0 else tonumber end) * 3600) + (($o[4:6] | sub("^0"; "") | if . == "" then 0 else tonumber end) * 60)) as $s
         | if $o[0:1] == "+" then $e - $s else $e + $s end end;'
 
-# Merged PRs for the per-shift column: its own query, from the day before the earliest counted shift opened,
-# since a night shift can reach back before the report day.
 shift_pr_json=""
 if [ "$shifts_n" -gt 0 ] && [ "$briefing_forge" = "github" ] && command -v "${GH_CMD%% *}" >/dev/null 2>&1; then
     _min_open=$(jq -r 'map(.opened[0:10]) | min' <<<"$shifts_json")
@@ -682,14 +592,12 @@ if [ "$shifts_n" -gt 0 ] && [ "$briefing_forge" = "github" ] && command -v "${GH
     printf '%s' "$shift_pr_json" | jq -e 'type == "array"' >/dev/null 2>&1 || shift_pr_json=""
 fi
 
-# The Chiefs table, one row per chief per counted shift, from the stored span function output.
 chiefs_rows=""
 if [ "$shifts_n" -gt 0 ]; then
     chiefs_rows=$(jq -r '.[] | .name as $sh | .id as $id | .chiefs[]? |
         "| \(.name) | \(.span.start[11:16]) to \(if .span.end then .span.end[11:16] else "open" end)\(if .span.approx then " (approx)" else "" end) | \(.prs | length) | \($sh) \($id) |"' <<<"$shifts_json")
 fi
 
-# The Waiting rows snapshotted at the cut that closed the last counted shift, labelled with that time.
 waiting_snap=""; waiting_snap_at=""
 if [ "$shifts_n" -gt 0 ]; then
     waiting_snap_at=$(jq -r '[ .[] | select(.waiting != null and .why != "idle") ] | last | .closed // empty' <<<"$shifts_json")
@@ -699,8 +607,6 @@ if [ "$shifts_n" -gt 0 ]; then
     fi
 fi
 
-# Spend per shift: the spend reader once per counted shift over its own [opened, closed); one cell per
-# source, each with its source mark, none a sum of another. A shift whose reader fails reads not available.
 na5="not available | not available | not available | not available | not available"
 shift_rows=""
 if [ "$shifts_n" -gt 0 ]; then
@@ -742,8 +648,6 @@ if [ "$shifts_n" -gt 0 ]; then
         shift_rows="$shift_rows| $_sname $_sid | $_sspan | $_sprs | $_schiefs | $_cells |"$'\n'
     done
 fi
-
-# Deterministic judgment strings -----------------------------------------------
 
 inprog_count=$(printf '%s\n' "$inprogress_raw" | awk -F'\t' 'NF>=3 && $1!="KEY"{c++} END{print c+0}')
 stale_count=$(printf '%s\n' "$stale_rows" | grep -c . || true)
@@ -790,26 +694,20 @@ order_default=$(
     [ "$stale_count" -gt 0 ] && { printf '%d. Prune %s stale branch(es)%s.\n' "$n" "$stale_count" "$(cmd_hint clean)"; n=$((n+1)); }
     [ "$open_prs" -gt 0 ] && { printf '%d. Review/merge %s open PR(s)%s.\n' "$n" "$open_prs" "$(cmd_hint pr-check)"; n=$((n+1)); }
     [ "$inprog_count" -gt 0 ] && { printf '%d. Advance %s In-Progress ticket(s).\n' "$n" "$inprog_count"; n=$((n+1)); }
-    :   # force final exit 0 — a trailing short-circuit && would propagate rc1 to
-        # the assignment and abort under set -e (nothing in flight / jira down).
+    :
 )
 if [ -z "$order_default" ]; then
     if [ "$no_tracker" -eq 1 ]; then order_default="_Nothing waiting on you._"; else order_default="_Nothing in flight._"; fi
 fi
 
-# --llm enrichment (opt-in, fail-open per block) -------------------------------
-
 tldr_final="$tldr_default"
 order_final="$order_default"
-llm_status=""   # ok | failed | unresolved; empty when --llm did not run
+llm_status=""
 
-# extract_block RAW NAME → text between <<<NAME_BEGIN>>>/<<<NAME_END>>> (exclusive).
 extract_block() {
     printf '%s\n' "$1" | sed -n "/<<<$2_BEGIN>>>/,/<<<$2_END>>>/p" | sed '1d;$d'
 }
 
-# under Codex a claude fork is a nested harness; keep the heuristic
-# report. CODEX_THREAD_ID is set only inside a real codex runtime.
 if [ "$LLM" -eq 1 ] && [ -n "${CODEX_THREAD_ID:-}" ]; then
     echo "NOTE: skipping --llm under Codex (no nested claude fork); using deterministic heuristics" >&2
     LLM=0
@@ -831,7 +729,6 @@ a numbered suggested order of what to do next
 In-flight: ${inprog_count}; stale: ${stale_count}; Done: ${done_count}
 In-Progress:
 ${inprogress_raw}"
-    # a text-in/text-out summary needs no plugins beyond the floor.
     if ! llm_settings=$(bash "$(dirname "${BASH_SOURCE[0]}")/../lanes/profile-settings.sh" bare); then
         llm_status="unresolved"
         echo "WARNING: --llm plugin profile 'bare' did not resolve; using heuristic" >&2
@@ -846,13 +743,6 @@ ${inprogress_raw}"
     fi
 fi
 
-# Failure review body -----------------------------------------------------------
-# The digest the daily failure-review cadence wrote for the report day. failure_review.py writes it twice: failure-review-<day>.md
-# and failure-review-<day>.json beside it. A usable JSON is drawn as a table; with none, or one that fails the check below,
-# the markdown goes under a "raw digest" disclosure, headings dropped one level (and one line says why the JSON was not used).
-# Worker names never print on the table path: workers_sample is not read, and the raw markdown is not pasted.
-# The check, in one place: the file parses; it is an object with window.start and window.end strings, classes and routing arrays,
-# a totals object, and every classes[] row has class, kind, rows, workers and recurring; a schema_version key, if present, is 1.
 # shellcheck disable=SC2016  # the jq programs: $d, $nc and the rest are jq variables, not shell ones
 fr_shape_jq='(.window | type == "object" and (.start | type == "string") and (.end | type == "string"))
     and (.classes | type == "array") and (.routing | type == "array") and (.totals | type == "object")
@@ -874,7 +764,7 @@ fr_table_jq='def cell: tostring | gsub("\\|"; "\\|") | gsub("\n"; " ");
       ($d.routing[:10][] | "- \((.decision // "?") | cell) \((.class // "?") | cell)\(if .ticket then " " + (.ticket | tostring) else "" end) (\(.workers // 0) workers)"),
       (if $nr > 10 then "- and \($nr - 10) more" else empty end),
       (if $nr == 0 then "- none" else empty end)'
-failure_review_body() {   # <digest .md> <digest .json> <report day>
+failure_review_body() {
     local md="$1" js="$2" day="$3" why="" table=""
     if [ -f "$js" ]; then
         if ! command -v jq >/dev/null 2>&1; then why="jq is not installed"
@@ -926,8 +816,6 @@ clip_funnel_body() {
     fi
 }
 
-# Template ---------------------------------------------------------------------
-
 briefing=$(
     cat <<EOF
 # 🌅 Morning Report — $today
@@ -940,8 +828,6 @@ briefing=$(
 > Day starts: $zone_label · change on Configure.
 
 EOF
-    # Reachability banner — when a tool call FAILED (not just returned nothing),
-    # the counts below are unknown, not zero. Surface it so a 0 isn't read as "none".
     jira_down=0
     [ "$jira_ok" -eq 0 ] && [ "$no_tracker" -eq 0 ] && jira_down=1
     if [ "$jira_down" -eq 1 ] || [ "$pr_map_ok" -eq 0 ]; then
@@ -950,8 +836,6 @@ EOF
         [ "$pr_map_ok" -eq 0 ] && printf 'gh PR state unavailable — Stale + PR correlation SKIPPED. '
         printf '\n\n'
     fi
-    # The four answers a reader back from a shift needs first (v5 frame 16);
-    # every older section follows unchanged. A field with no input says so.
     printf '## ✅ What shipped\n\n'
     if [ "$done_skipped" -eq 1 ]; then done_shown="not available (no day window to query)"
     elif [ "$jira_ok" -eq 1 ]; then done_shown="**$done_count**"
@@ -1086,10 +970,7 @@ EOF
         printf '_No ticket moved to Done on %s._\n' "$day_label"
     fi
 
-    # In-flight WIP -----------------------------------------------------------
     printf '\n## 🔴 In-flight WIP\n\n'
-    # annotated_branches MUST be initialized OUTSIDE the if — the catch-all below
-    # references it unconditionally; under set -u an unset var aborts this subshell.
     annotated_branches=""
     wip_keys=$(printf '%s\n' "$inprogress_raw" | awk -F'\t' 'NF>=3 && $1!="KEY"{print $1}')
     if [ -n "$wip_keys" ]; then
@@ -1117,8 +998,6 @@ EOF_WIP
     else
         printf '_No In-Progress tickets._\n'
     fi
-    # BSD awk (macOS) rejects a newline inside -v, so hand the
-    # branch list over tab-separated (a branch name cannot contain a tab).
     catchall=$(printf '%s\n' "$pr_map" | awk -F'\t' -v seen="$(printf '%s' "$annotated_branches" | tr '\n' '\t')" '
         BEGIN{ n=split(seen,s,"\t"); for(i in s) skip[tolower(s[i])]=1 }
         $1=="OPEN" && !( tolower($2) in skip ){ printf "- PR #%s — %s\n", $3, $2 }')
@@ -1126,7 +1005,6 @@ EOF_WIP
         printf '\n_Other open PRs / worktrees (no In-Progress ticket):_\n%s\n' "$catchall"
     fi
 
-    # Stale worktrees ---------------------------------------------------------
     printf '\n## 🧹 Stale worktrees\n\n'
     if [ -n "$stale_rows" ]; then
         printf '| Branch | Kind | State | Action |\n|---|---|---|---|\n'
@@ -1151,7 +1029,6 @@ EOF_WIP
         printf '\n'
     fi
 
-    # Docs drift -------------------------------------------------
     if [ "$docs_drift_present" -eq 1 ]; then
         printf '\n## 📄 Docs drift\n\n'
         if ! df_worker_active morning; then
@@ -1166,18 +1043,12 @@ EOF_WIP
         fi
     fi
 
-    # Failure review --------------------------------------------
-    # The digest the daily failure-review cadence wrote today (see failure_review_body). Only where the cadence ships:
-    # the shared state dir may hold another project's digest.
     failure_review="${HIMMEL_FAILURE_REVIEW_DIR:-$HOME/.himmel/state/failure-review}/failure-review-$today"
     if [ -f "$SCRIPT_DIR/../eval/worker-digest/failure-review-cadence.sh" ]; then
         printf '\n## 🧯 Failure review\n\n'
         failure_review_body "$failure_review.md" "$failure_review.json" "$today"
     fi
 
-    # Prompt cache ------------------------------------------------------------
-    # One zero-token line from the cache-health metrics (scripts/eval/cache-health.py).
-    # Only where the reader ships.
     if [ -f "$SCRIPT_DIR/cache-health-line.py" ]; then
         printf '\n## 🗄️ Prompt cache\n\n'
         if ! python3 -I "$SCRIPT_DIR/cache-health-line.py" \
@@ -1191,11 +1062,8 @@ EOF_WIP
         clip_funnel_body "$clip_funnel_vault" "$today"
     fi
 
-    # Suggested order ---------------------------------------------------------
     printf '\n## Suggested order\n\n%s\n' "$order_final"
 )
-
-# Write / print ----------------------------------------------------------------
 
 if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY briefing: would write to $OUT_FILE"
@@ -1206,7 +1074,6 @@ fi
 
 mkdir -p "$(dirname "$OUT_FILE")"
 printf '%s\n' "$briefing" > "$OUT_FILE"
-# The shifts this report counted are claimed only now that it is on disk, so a failed write leaves them for the next day.
 [ -n "$ledger_new" ] && printf '%s' "$ledger_new" >>"$ledger"
 echo "briefing: wrote $OUT_FILE ($pr_count PRs, $commit_count commits, ${#ticket_keys[@]} ticket keys)"
 exit 0

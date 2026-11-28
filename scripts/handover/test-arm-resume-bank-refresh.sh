@@ -28,11 +28,10 @@ TMP=$(mktemp -d) || { echo "FAIL: mktemp -d failed; refusing to run without a sc
 trap 'rm -rf "$TMP"' EXIT
 
 FAILED=0
-check() { # label, condition-rc
+check() {
     if [ "$2" -eq 0 ]; then echo "PASS $1"; else echo "FAIL $1"; FAILED=$((FAILED + 1)); fi
 }
 
-# --- hermetic shields (same set test-arm-resume-queue-lock.sh carries) ----------
 FLEET_PS_STUB="$TMP/no-fleet-ps.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'true' > "$FLEET_PS_STUB"
 chmod +x "$FLEET_PS_STUB"
@@ -56,7 +55,6 @@ export ARM_TEMP_CWD_OK=1 ARM_SPLIT_WORKER_OK=1 ARM_SHIPPED_OK=1 ARM_TICKET_DUP_O
 export WORKER_BRIDGE_ROOT="$TMP/worker-bridge-shield"
 export ARM_RESUME_LOG_DIR="$TMP/arm-logs" ARM_RUNNER_DIR="$TMP/arm-runners"
 
-# Scheduler stubs: an `at`/crontab pair that record instead of scheduling.
 SCHED_STUB="$TMP/sched-stub"
 mkdir -p "$SCHED_STUB"
 cat > "$SCHED_STUB/atq" <<EOF
@@ -90,9 +88,6 @@ case "\${1:-}" in
     *)  exit 0 ;;
 esac
 EOF
-# schtasks: on msys/MINGW arm-resume registers through it, so a real one would
-# create a real HIMMEL-Resume-* task. /create registers the name (the post-arm
-# existence verify reads /query), same shape as test-arm-resume-queue-lock.sh.
 cat > "$SCHED_STUB/schtasks" <<EOF
 #!/usr/bin/env bash
 db="$TMP/sched-stub.tasks"
@@ -126,8 +121,6 @@ printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$SCHED_STUB/claude"
 chmod +x "$SCHED_STUB/atq" "$SCHED_STUB/at" "$SCHED_STUB/crontab" "$SCHED_STUB/schtasks" "$SCHED_STUB/claude"
 export PATH="$SCHED_STUB:$PATH"
 
-# The producer under test is a marker stub; the cache is scratch. Either alone
-# would keep the live cache safe, both make a leak impossible even if one is wrong.
 MARKER="$TMP/producer-ran"
 PRODUCER_STUB="$TMP/producer-stub.sh"
 printf '%s\n' '#!/usr/bin/env bash' "printf 'ran\n' >> \"$MARKER\"" > "$PRODUCER_STUB"
@@ -137,15 +130,11 @@ export CADENCE_USAGE_CACHE="$TMP/bank-cache.json"
 export CADENCE_USAGE_LEDGER="$TMP/bank-ledger.jsonl"
 unset CADENCE_USAGE_SKIP_REFRESH CLAUDE_USAGE_CACHE RESUME_SLOT_CACHE 2>/dev/null || true
 
-# --- control: bank-preflight itself DOES run the producer refresh ---------------
-# Without this the stub wiring could be dead and the arm assertion below would
-# pass vacuously.
 rm -f "$MARKER"
 bash "$PREFLIGHT" </dev/null >/dev/null 2>&1
 if [ -f "$MARKER" ]; then ctl=0; else ctl=1; fi
 check "control: usage-preflight.sh (no skip) invokes the producer stub" "$ctl"
 
-# --- a real arm must NOT ---------------------------------------------------------
 future_time() { python3 -c 'import datetime; print((datetime.datetime.now()+datetime.timedelta(minutes=30)).strftime("%H:%M"))'; }
 HO="$HANDOVER_DIR/HIMMEL-3846-test/next-session-1.md"
 mkdir -p "$(dirname "$HO")"
@@ -164,10 +153,6 @@ check "the arm was a real one, not a dry-run" "$rc_dry"
 if [ ! -f "$MARKER" ]; then ran=0; else ran=1; fi
 check "real arm did NOT run the usage-cache producer refresh" "$ran"
 
-# --- --time auto / smart (live cache) READ the cache by mtime, so the refresh stays ---
-# (adversarial review of PR 1437: skipping it there left an old cache stale and
-# made the slot lookup fail). The result of the arm itself is not asserted -- the
-# slot lookup reads whatever cache the host has -- only that the refresh ran.
 rm -f "$MARKER"
 bash "$ARM" --time auto --handover "$HO" >/dev/null 2>&1
 if [ -f "$MARKER" ]; then ran_auto=0; else ran_auto=1; fi

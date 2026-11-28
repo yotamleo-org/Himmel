@@ -29,21 +29,17 @@ eq()   { if [ "$2" = "$3" ]; then ok "$1"; else fail "$1" "expected [$2], got [$
 has()  { case "$3" in *"$2"*) ok "$1" ;; *) fail "$1" "missing: $2" ;; esac; }
 hasnt() { case "$3" in *"$2"*) fail "$1" "unexpected: $2" ;; *) ok "$1" ;; esac; }
 
-# ---- A. helper -------------------------------------------------------------
 PROCD="$TMP/proc"
-# A host with no procfs (macOS) cannot report the helper's own start time: give it one between PSTART=1 and the default.
 [ -r /proc/self/stat ] || export ARM_RESUME_SELF_START=50000000000
-mkproc() { # mkproc <pid> <comm> <argv...>
+mkproc() {
     local pid="$1" comm="$2"; shift 2
     mkdir -p "$PROCD/$pid"
     printf '%s' "$comm" > "$PROCD/$pid/comm"
     : > "$PROCD/$pid/cmdline"
     local a; for a in "$@"; do printf '%s\0' "$a" >> "$PROCD/$pid/cmdline"; done
-    # stat: "<pid> (<comm>) S" + fields 4..21 (zeros) + field 22 start time;
-    # PSTART defaults far after this helper's own start, 1 = long before it
     printf '%s (%s) S 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 %s\n' "$pid" "$comm" "${PSTART:-99999999999}" > "$PROCD/$pid/stat"
 }
-mkbus() { # mkbus <mode: ok|refuse|hang>
+mkbus() {
     cat > "$TMP/bus" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/bus-calls"
@@ -55,10 +51,10 @@ exit 0
 EOF
     chmod +x "$TMP/bus"
 }
-late() { # late <pid> <comm> <argv...>: the child appears 1s AFTER the helper starts
+late() {
     ( sleep 1; mkproc "$@" ) &
 }
-run_helper() { # run_helper <name> <wait> <secs>
+run_helper() {
     : > "$TMP/bus-calls"; : > "$TMP/log"
     local hrc
     ARM_RESUME_PROC="$PROCD" bash "$HELPER" "$1" "$TMP/bus" "$TMP/log" "$2" "$3"
@@ -88,9 +84,6 @@ eq "A3 refused rebind: one call" "rebind HIM-1 4242" "$(cat "$TMP/bus-calls")"
 eq "A3 refused rebind: exits 0" 0 "$rc"
 has "A3 refused rebind: WARN carries the bus message" "bound pid is still live" "$(cat "$TMP/log")"
 
-# A5: a matching claude that started BEFORE the helper is the OLD session;
-# only the one that started after it is rebound. Both are already present when
-# the helper first scans, so the check cannot depend on scan-vs-launch order.
 rm -rf "$PROCD"; PSTART=1 mkproc 4242 claude claude -n HIM-1 "old"
 mkproc 5555 claude claude -n HIM-1 "new"
 mkbus ok
@@ -107,8 +100,6 @@ eq "A4 hung rebind: exits 0" 0 "$rc"
 if [ $((t1 - t0)) -le 10 ]; then ok "A4 hung rebind killed inside the bound ($((t1 - t0))s)"; else fail "A4 hung rebind not bounded" "$((t1 - t0))s"; fi
 has "A4 hung rebind: timeout WARN" "timed out" "$(cat "$TMP/log")"
 
-# A6: an ARM_RESUME_SELF_START inherited WITHOUT the ARM_RESUME_PROC seam is ignored (an `at` job inherits the submitting environment).
-# A real claude-named process older than the helper must still be skipped, though the leaked value says the helper started before it.
 if [ -r /proc/self/stat ]; then
     cp "$(command -v bash)" "$TMP/claude"
     "$TMP/claude" -c 'sleep 8; :' -n HIM-9 &
@@ -123,14 +114,13 @@ else
     echo "SKIP A6 inherited-start row (this host has no procfs)"
 fi
 
-# ---- B. emission -----------------------------------------------------------
 BIN="$TMP/bin"; mkdir -p "$BIN"
 for t in at atq crontab claude; do printf '#!/usr/bin/env bash\nexit 0\n' > "$BIN/$t"; chmod +x "$BIN/$t"; done
 HOD="$TMP/ho"; mkdir -p "$HOD"
 printf -- '---\nsession_kind: test\nresume_cwd: %s\n---\n# T\n' "$HERE" > "$HOD/bn.md"
 XDG="$TMP/xdg"; mkdir -p "$XDG/himmel/bus/peers"
 FUT=$(date -d '+10 min' +%H:%M 2>/dev/null || date -v+10M +%H:%M)
-arm() { # arm <env...> -- run a dry-run arm, stdout+stderr
+arm() {
     env ARM_RESUME_UNAME="${ARM_RESUME_UNAME:-Linux}" PATH="$BIN:$PATH" HANDOVER_DIR="$HOD" XDG_STATE_HOME="$XDG" SKILL_TELEMETRY_DISABLE=1 \
         ARM_COLLISION_CANDIDATES="" HIMMEL_HEADROOM_PROXY=0 ARM_BRIDGE_LIVE=0 \
         ARM_RESUME_LOG_DIR="$TMP/arm-logs" ARM_RUNNER_DIR="$TMP/arm-runners" "$@" \

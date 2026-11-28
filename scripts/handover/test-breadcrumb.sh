@@ -25,13 +25,6 @@
 #    14.  missing/unknown subcommand → exit 1.
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -64,7 +57,6 @@ if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); 
 HROOT="$TMP_ROOT/handover"; mkdir -p "$HROOT"
 export HANDOVER_DIR="$HROOT"
 
-# Temp git repo with a commit naming the ticket, on a ticket branch.
 REPO="$TMP_ROOT/repo"; mkdir -p "$REPO"
 git -C "$REPO" init -q
 git -C "$REPO" config user.email t@e.x
@@ -76,7 +68,6 @@ printf 'work\n' > "$REPO/b.txt"; git -C "$REPO" add b.txt
 git -C "$REPO" commit -qm "feat: [HIMMEL-477] resume resolver wip"
 HEAD1=$(git -C "$REPO" rev-parse HEAD)
 
-# Jira stub: prints a canned line for `get`.
 JSTUB="$TMP_ROOT/jira-stub.sh"
 cat > "$JSTUB" <<'STUB'
 #!/usr/bin/env bash
@@ -88,8 +79,6 @@ chmod +x "$JSTUB"
 JCMD="bash \"$JSTUB\""
 
 BC="$HROOT/breadcrumbs/HIMMEL-477.json"
-
-# === write ===============================================================
 
 echo "TEST 1: write auto-detects git facts"
 out=$(bash "$SCRIPT" write --ticket HIMMEL-477 --cwd "$REPO" --next-step "run /pr-check" 2>&1)
@@ -120,11 +109,8 @@ echo "TEST 4: missing --ticket → exit 1"
 rc=0; out=$(bash "$SCRIPT" write --cwd "$REPO" 2>&1) || rc=$?
 case "$rc" in 1) pass "exit 1 without --ticket";; *) fail "want rc=1, got $rc" "$out";; esac
 
-# Re-establish a clean valid breadcrumb at HEAD1 for resolve tests.
 bash "$SCRIPT" write --ticket HIMMEL-477 --cwd "$REPO" --next-step "run /pr-check" \
     --completed "built self-heal" >/dev/null 2>&1
-
-# === resolve =============================================================
 
 echo "TEST 5: FRESH — head matches → deterministic resume (exit 0)"
 rc=0; out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
@@ -154,9 +140,6 @@ assert_contains "stale reason (head mismatch)" "stale — breadcrumb head" "$out
 assert_contains "stale still surfaces recorded next step" "old step" "$out"
 
 echo "TEST 8: STALE — branch diverged → DEGRADED (exit 3)"
-# breadcrumb on this branch but resolve from a different branch HEAD that still
-# carries the ticket-derived lookup. Write a breadcrumb at the CURRENT head, then
-# checkout a different branch with the same HEAD content but different name.
 HEADX=$(git -C "$REPO" rev-parse HEAD)
 bash "$SCRIPT" write --ticket HIMMEL-477 --cwd "$REPO" --branch feat/himmel-477-resolver --head-sha "$HEADX" --next-step "s" >/dev/null 2>&1
 git -C "$REPO" checkout -q -b feat/himmel-477-other
@@ -177,13 +160,10 @@ rc=0; out=$(bash "$SCRIPT" resolve --cwd "$REPO" --no-jira 2>&1) || rc=$?
 assert_contains "derived ticket HIMMEL-477" "resume resolver: HIMMEL-477" "$out"
 
 echo "TEST 11: jira modes — stub / --no-jira / failure"
-# stub enriches
 out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --jira-cmd "$JCMD" 2>&1 || true)
 assert_contains "jira stub line present" "C3: Durable handover/resume resolver" "$out"
-# --no-jira skips
 out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --no-jira 2>&1 || true)
 assert_contains "no-jira note" "skipped — --no-jira" "$out"
-# failing jira-cmd → git-only, no crash
 out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --jira-cmd "bash \"$TMP_ROOT/nope.sh\"" 2>&1 || true)
 assert_contains "jira failure degrades to git-only" "jira lookup failed" "$out"
 
@@ -196,10 +176,7 @@ else
     fail "degraded did not couple flag+exit3 (rc=$rc)" "$out"
 fi
 
-# === epic-done resume self-test ==========================================
-
 echo "TEST 13: EPIC-DONE resume self-test (deleted → flagged recovery; valid → deterministic)"
-# (a) valid breadcrumb at current HEAD → deterministic.
 HEADV=$(git -C "$REPO" rev-parse HEAD)
 bash "$SCRIPT" write --ticket HIMMEL-477 --cwd "$REPO" --head-sha "$HEADV" \
     --branch feat/himmel-477-resolver --next-step "open the PR" --completed "CR clean" >/dev/null 2>&1
@@ -209,7 +186,6 @@ if [ "$rc" -eq 0 ] && grepq "$out" -F "NEXT STEP: open the PR"; then
 else
     fail "valid breadcrumb not deterministic (rc=$rc)" "$out"
 fi
-# (b) delete it → resolver reconstructs + flags degraded (never silent).
 rm -f "$BC"
 rc=0; out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --jira-cmd "$JCMD" 2>&1) || rc=$?
 if [ "$rc" -eq 3 ] \
@@ -221,11 +197,7 @@ else
     fail "deleted breadcrumb recovery not flagged (rc=$rc)" "$out"
 fi
 
-# === CR round regressions ================================================
-
 echo "TEST 15: FRESH must be POSITIVELY verified — empty current HEAD degrades"
-# A valid breadcrumb but resolve from a NON-git cwd → cur_head empty → must NOT
-# be blessed FRESH (the silent-degrade the ticket exists to prevent).
 HEADN=$(git -C "$REPO" rev-parse HEAD)
 bash "$SCRIPT" write --ticket HIMMEL-477 --cwd "$REPO" --head-sha "$HEADN" \
     --branch feat/himmel-477-resolver --next-step "go" >/dev/null 2>&1
@@ -257,9 +229,6 @@ rc=0; out=$(bash "$SCRIPT" resolve --ticket "bad ticket" --cwd "$REPO" --no-jira
 case "$rc" in 1) pass "resolve rejects malformed ticket";; *) fail "want rc=1, got $rc" "$out";; esac
 
 echo "TEST 19: glob chars in a field are NOT expanded (set -f around the split)"
-# next_step is a literal "*"; resolve's field-split runs in the process cwd, so
-# without set -f the "*" would expand to that dir's entries. Run from a dir with
-# a sentinel file and assert the "*" survives verbatim.
 bash "$SCRIPT" write --ticket HIMMEL-477 --cwd "$REPO" --head-sha "$HEADN" \
     --branch feat/himmel-477-resolver --next-step "*" >/dev/null 2>&1
 globdir="$TMP_ROOT/globdir"; mkdir -p "$globdir"; : > "$globdir/sentinel-file"
@@ -274,11 +243,6 @@ if find "$HROOT/breadcrumbs" -name '*.tmp.*' 2>/dev/null | grep -q .; then
 else
     pass "no .tmp.* leftover after atomic write"
 fi
-
-# === a test never writes a real root =====================================
-# RREAL is a temp dir the guard is told to treat as the real handover root
-# (add-only seams), so a refused write lands nowhere real. The guard does not
-# run on Darwin.
 
 if [ "$(uname -s)" = Linux ]; then
     echo "TEST 21: a test run is refused a write to a real root; a real session and a detached caller still write"
@@ -308,8 +272,6 @@ if [ "$(uname -s)" = Linux ]; then
         echo "  SKIP: setsid missing, detached-caller row not run"
     fi
 fi
-
-# === usage ===============================================================
 
 echo "TEST 14: usage errors"
 rc=0; out=$(bash "$SCRIPT" 2>&1) || rc=$?

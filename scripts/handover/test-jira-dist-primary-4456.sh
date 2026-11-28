@@ -32,7 +32,6 @@ git -C "$PRIMARY" config commit.gpgsign false
 git -C "$PRIMARY" add -A >/dev/null 2>&1; git -C "$PRIMARY" commit -qm seed
 git -C "$PRIMARY" worktree add -q -b feat/x "$WT" >/dev/null 2>&1
 
-# fake CLI: `get <key>` -> key<TAB>summary<TAB>status ; status/marker per dist
 mkdir -p "$PRIMARY/scripts/jira/dist"
 cat > "$PRIMARY/scripts/jira/dist/index.js" <<'EOF'
 if (process.argv[2] === 'get') console.log(process.argv[3] + '\tPRIMARY-DIST-MARK\tDone');
@@ -62,8 +61,6 @@ echo "TEST 3: arm-resume.sh in a worktree refuses a Done ticket via the primary'
 HO="$TMP_ROOT/handover.md"
 printf -- '---\nticket: HIMMEL-9004\nresume_cwd: %s\n---\n\n# HIMMEL-9004 thing\n' "$REPO" > "$HO"
 t=$(python3 -c "import datetime,time; print(datetime.datetime.fromtimestamp(time.time()+1800).strftime('%H:%M'))")
-# Scheduler stubs: if the preflight no-ops (the bug), the arm must not reach a
-# REAL at/cron. --dry-run is no use here: it skips the preflight entirely.
 STUBS="$TMP_ROOT/stubs"; mkdir -p "$STUBS"
 printf '#!/bin/sh\ncat >/dev/null\necho "job 1 at stub"\n' > "$STUBS/at"
 printf '#!/bin/sh\nexit 0\n' > "$STUBS/atq"; cp "$STUBS/atq" "$STUBS/atrm"; cp "$STUBS/atq" "$STUBS/crontab"
