@@ -10,6 +10,8 @@
 # `chief-route.ts send-file` re-hashes the named file and refuses a spec or plan page whose bytes
 # changed after the critic read them. Refuses, and leaves the verdict file untouched, when:
 #   - the verdict file or the read file is missing, or the verdict file's last line is no verdict;
+#   - the verdict file holds a `<task-notification>` block lacking a `<tool-use-id>` or an `<output-file>`
+#     (a pasted completion notice, not the critic's return; the refusal names the cause);
 #   - the verdict file does not itself quote the sha (the critic's return is the proof of what it read);
 #   - the read file on disk no longer hashes to the quoted sha (it changed since the critic read it);
 #   - the verdict file already seals that same file. A critic that read several files (the spec and its
@@ -28,9 +30,22 @@ die() { echo "critic-seal: $*" >&2; exit 1; }
 [ "$#" -eq 3 ] || die "usage: critic-seal.sh <verdict-file> <file-the-critic-read> <sha256-the-critic-quoted>"
 verdict=$1; read_file=$2; quoted=$3
 
+notice_check() {
+  awk '
+    /<task-notification>/ { inb = 1; id = 0; of = 0 }
+    inb && /<tool-use-id>[^<]+<\/tool-use-id>/ { id = 1 }
+    inb && /<output-file>[^<]+<\/output-file>/ { of = 1 }
+    inb && /<\/task-notification>/ { if (!id || !of) bad = 1; inb = 0 }
+    END { if (inb && (!id || !of)) bad = 1; if (bad) print "bad" }
+  ' "$1"
+}
+
 [ -f "$verdict" ] || die "verdict file not found: $verdict"
 [ -f "$read_file" ] || die "file the critic read not found: $read_file"
 [[ "$quoted" =~ ^[0-9a-f]{64}$ ]] || die "not a sha256 (64 lowercase hex): $quoted"
+
+notice_refusal=$(notice_check "$verdict")
+[ -z "$notice_refusal" ] || die "$verdict holds a task-notification block with no tool-use-id or no output-file; a completion notice pasted into a verdict file is not the critic's own return, so the seal refuses it"
 
 # Each reader below consumes the whole file before the match: a `grep -q` at the end of a pipe exits
 # at its first hit, and under pipefail the upstream grep then dies of SIGPIPE on a large return.
