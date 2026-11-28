@@ -4,7 +4,7 @@ description: "Apply before you measure, and before you trust, report, or act on 
 disable-model-invocation: true
 ---
 
-<!-- Vendored from cursor/plugins pstack/skills/principle-explain-the-number/SKILL.md at 0b46ec399d55f2829e88822998f53b84944837d3 (MIT, (c) 2026 Lauren Tan; ../../LICENSE). HIMMEL-5803. Deviations: none. -->
+<!-- Vendored from cursor/plugins pstack/skills/principle-explain-the-number/SKILL.md at 0b46ec399d55f2829e88822998f53b84944837d3 (MIT, (c) 2026 Lauren Tan; ../../LICENSE). Deviations: none. -->
 
 # Explain the Number
 

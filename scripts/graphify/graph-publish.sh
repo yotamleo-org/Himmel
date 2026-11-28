@@ -101,11 +101,14 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/forge.sh
 # shellcheck disable=SC1091
 . "$HERE/../lib/forge.sh"
+# shellcheck source=../lib/jira-project.sh
+# shellcheck disable=SC1091
+. "$HERE/../lib/jira-project.sh"
 
 DRY_RUN=0
 BASE_REF="${GRAPH_PUBLISH_BASE:-main}"
 DO_FETCH=1
-TICKET="${GRAPH_PUBLISH_TICKET:-HIMMEL-2095}"
+TICKET="${GRAPH_PUBLISH_TICKET:-$(jira_project_key)-2095}"
 
 usage() {
     cat <<'EOF'

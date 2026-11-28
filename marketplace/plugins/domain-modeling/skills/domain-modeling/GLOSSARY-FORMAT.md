@@ -1,4 +1,4 @@
-> **Vendored, pinned (HIMMEL-5498).** Source: `mattpocock/skills` commit
+> **Vendored, pinned.** Source: `mattpocock/skills` commit
 > `49dd158d1076134a641b33efb035946536778336`, `skills/engineering/domain-modeling/GLOSSARY-FORMAT.md`.
 > MIT (`LICENSE` beside this file). Retargeted at `docs/glossary.md` and its table
 > format; the multi-context `GLOSSARY-MAP.md` section is dropped. See `SKILL.md`.

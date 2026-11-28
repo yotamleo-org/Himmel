@@ -519,8 +519,8 @@ now is state, so it stays in the fleet manifest.
 ## Feature flags
 
 A feature flag ships new behaviour dark and lets one run turn it on. The registry
-is `scripts/lib/flags.tsv`: one row per flag (`name default kind owner removal
-expires description`). A flag is read only through `scripts/lib/flags.sh`
+is `scripts/lib/flags.tsv`: one row per flag (`name default kind expires
+description`). A flag is read only through `scripts/lib/flags.sh`
 (`himmel_flag <name>`, rc 0 on, 1 off, 2 unknown), `flags.py` or `flags.mjs`.
 
 Resolution order, first hit wins: the process env `HIMMEL_FLAG_<NAME>` (`1` or `0`),
@@ -532,7 +532,7 @@ Rules, enforced by `scripts/ci/check-flags.sh` on every CI event:
 - **No guard behind a flag.** A flag never wraps a safety rail: not under
   `scripts/hooks/`, not in a gate script, not on a `ci-trust-paths.txt` path.
 - **14-day expiry.** `expires` is 14 days from birth; once it passes, CI goes red on
-  main too. The removal sub-task named in the row deletes the flag and its branches.
+  main too. Deleting the row and its branches removes the flag.
 - **Registered and read.** A flag the code reads must be in the registry, and a
   registered flag must have a reader.
 

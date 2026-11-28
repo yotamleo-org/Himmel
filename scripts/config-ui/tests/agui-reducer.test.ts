@@ -69,7 +69,7 @@ test("STATE_SNAPSHOT replaces state, STATE_DELTA patches it", () => {
   const snap = upTo((e) => e.type === "STATE_SNAPSHOT");
   expect(snap.state.review.findings.map((f: any) => f.verdict)).toEqual([undefined, undefined, undefined]);
   expect(end.state.review.findings.map((f: any) => [f.severity, f.verdict, f.ticket])).toEqual([
-    ["crit", "agreed", undefined], ["imp", "deferred", `${KP}-4650`], ["sug", "disproved", undefined],
+    ["crit", "agreed", undefined], ["imp", "deferred", `ACME-4650`], ["sug", "disproved", undefined],
   ]);
   expect(snap.state).not.toBe(end.state);
 });
@@ -401,7 +401,7 @@ describe("failure navigator", () => {
     const list = failureList(end);
     expect(list.map((f) => f.ref.id)).toEqual(["t4", "c2a", "c3b"]);
     expect(list.map((f) => f.n)).toEqual([1, 2, 3]);
-    expect(list.map((f) => [f.word, f.agent])).toEqual([["error", `${KP}-1957-N1290-check-ci-cap`], ["suite failed", "tests"], ["denied", "security"]]);
+    expect(list.map((f) => [f.word, f.agent])).toEqual([["error", `ACME-1957-N1290-check-ci-cap`], ["suite failed", "tests"], ["denied", "security"]]);
   });
 
   test("stepping wraps at both ends and says so; the first press from nowhere is not a wrap", () => {
@@ -415,8 +415,8 @@ describe("failure navigator", () => {
 
   test("the sentence names the failure, its agent and its call", () => {
     const [first] = failureList(end);
-    expect(failureSentence(first, 3, "Agent security review", false)).toBe(`Failure 1 of 3: error, in ${KP}-1957-N1290-check-ci-cap, at Agent security review`);
-    expect(failureSentence(first, 3, "x", true)).toBe(`Failure 1 of 3: error, in ${KP}-1957-N1290-check-ci-cap, at x (back to the first)`);
+    expect(failureSentence(first, 3, "Agent security review", false)).toBe(`Failure 1 of 3: error, in ACME-1957-N1290-check-ci-cap, at Agent security review`);
+    expect(failureSentence(first, 3, "x", true)).toBe(`Failure 1 of 3: error, in ACME-1957-N1290-check-ci-cap, at x (back to the first)`);
     expect(failureSentence({ ...first, n: 3 }, 3, "x", true)).toContain("(back to the last)");
   });
 

@@ -17,7 +17,7 @@ The rule has four alternatives:
 | Alternative | Example |
 |---|---|
 | `<host>-pid<N>` | `cachyos-x8664-pid2124755` |
-| `<letters>-<label>-<hex>` | `S-N2802-7023775e`, `Z-HIMMEL-4999-26f92f7e` |
+| `<letters>-<label>-<hex>` | `S-N2802-7023775e`, `Z-ACME-4999-26f92f7e` |
 | 40 lowercase hex | a git commit sha |
 | 64 lowercase hex | a sha256 digest, a GO `mac=` line |
 
@@ -25,7 +25,7 @@ The rule has four alternatives:
 - The letters are one to three upper-case chief letters.
 - The label is a worker label or a judge qid in one of two low-entropy shapes: up to
   four letters, one to five digits and up to two letters (`N2802`, `N236b`,
-  `jX3206m`), or an upper-case ticket key (`HIMMEL-4999`). Either may end in
+  `jX3206m`), or an upper-case ticket key (`ACME-4999`). Either may end in
   `_` and up to eight lower-case letters (`J12_tune`). A random string does not
   fit, so a secret wrapped as `S-<secret>-abcd` is still caught.
 - One trailing `.,;:)` is allowed for a token quoted at the end of a sentence.

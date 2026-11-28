@@ -68,7 +68,7 @@ rows="$(printf '%s\n' "$rows" | grep -E '^[A-Z][A-Z0-9]*-[0-9]+')" || rows=""
 truncated=0
 [ -z "$rows" ] || [ "$(printf '%s\n' "$rows" | wc -l | tr -d ' ')" -lt "$limit" ] || truncated=1
 
-exceptions="${VERSIONLESS_DONE_EXCEPTIONS-HIMMEL-3011 HIMMEL-1528}"
+exceptions="${VERSIONLESS_DONE_EXCEPTIONS-${project}-3011 ${project}-1528}"
 for ex in $exceptions; do
     rows="$(printf '%s\n' "$rows" | grep -v -E "^$ex([[:space:]]|\$)")" || rows=""
 done

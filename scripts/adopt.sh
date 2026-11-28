@@ -895,9 +895,10 @@ _native_hook_rec() {
 install_native_hooks() {
   local hooks_dir hook script hooks_dir_canon target_canon backup marker
   local common_dir common_dir_canon payload_dir payload_file hooks_path_configured
-  local payload_pre hop hsnap
+  local payload_pre hop hsnap prior_marker
   local -a hpre
-  marker='# HIMMEL-2771: native invariant gate; lint hooks require pre-commit.'
+  marker='# native invariant gate; lint hooks require pre-commit.'
+  prior_marker='-2771: native invariant gate; lint hooks require pre-commit.'
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: place executable native commit-msg, pre-commit, pre-push hooks in $TARGET (used when the target has no .pre-commit-config.yaml, or pre-commit is unavailable or fails)"
     echo "DRY: copy native gate scripts and guardrails/lib.sh into $TARGET if needed"
@@ -989,7 +990,7 @@ install_native_hooks() {
       hop=replace; hpre=(--pre-text "symlink:$(readlink "$backup")")
       _native_hook_rec create symlink "$backup" git-hook-backups --pre-absent --post-text "$(readlink "$backup")"
       echo "  git gate hooks — existing $hook (a symlink) backed up to $hook.himmel-backup (chained after the himmel gate only if the link still resolves to something executable; a dangling link will not run)"
-    elif [[ -e "$hooks_dir/$hook" ]] && ! grep -qF "$marker" "$hooks_dir/$hook" 2>/dev/null; then
+    elif [[ -e "$hooks_dir/$hook" ]] && ! grep -qF -e "$marker" -e "$prior_marker" "$hooks_dir/$hook" 2>/dev/null; then
       backup="$hooks_dir/$hook.himmel-backup"
       if [[ -e "$backup" || -L "$backup" ]]; then
         echo "  git gate hooks — FAILED (native: $backup already exists — move it aside and re-run)" >&2

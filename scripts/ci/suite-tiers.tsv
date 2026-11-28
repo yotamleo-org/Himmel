@@ -1,7 +1,7 @@
 # suite-tiers.tsv: one machine-read tier per suite, path<TAB>tier<TAB>reason.
 #
 # tier    pr | local | flow | quarantine | daily
-# reason  pr: catch:<PR> | trust-path | static-gate | guard | flow-miss:HIMMEL-<n>; any other tier: free text
+# reason  pr: catch:<PR> | trust-path | static-gate | guard | flow-miss; any other tier: free text
 # A trust-owned suite (its path, or a sibling of a file, under ci-trust-paths.txt) is never local.
 # scripts/ci/run-shell-tests.sh reads local rows in pr mode, quarantine rows in every mode, and daily rows in every mode: a daily suite (a timing suite) is skipped in all of them but SUITE_TIER_MODE=daily, the timing-daily job. scripts/ci/test-suite-tiers.sh lints it; each of these fails the build:
 # a row with no suite (stale), a duplicate row, a malformed row (not three fields),
@@ -525,7 +525,7 @@ scripts/handover/test-compound-distill.sh	local	behaviour suite, new
 scripts/handover/test-compound-extract.sh	local	behaviour suite, new
 scripts/handover/test-flush.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-friction-gate-docs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-generate-morning-briefing.sh	pr	flow-miss:HIMMEL-11303
+scripts/handover/test-generate-morning-briefing.sh	pr	flow-miss
 scripts/handover/test-handover-root-dotenv.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-headed-arm-tabs.sh	local	new since the audit, behaviour suite
 scripts/handover/test-headed-arm.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -602,7 +602,7 @@ scripts/himmelctl/test/test-wizard-bootstrap.sh	local	behaviour suite, 0 catches
 scripts/himmelctl/test/test-wizard-cadence-per-unit.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/himmelctl/test/test-wizard-cadence-registry.sh	pr	static-gate
 scripts/himmelctl/test/test-wizard-commit-rules.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/himmelctl/test/test-wizard-himmel-conf.sh	pr	flow-miss:HIMMEL-5373
+scripts/himmelctl/test/test-wizard-himmel-conf.sh	pr	flow-miss
 scripts/himmelctl/test/test-wizard-config.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/himmelctl/test/test-wizard-contributor-profile.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/himmelctl/test/test-wizard-deps-lint.sh	local	behaviour suite, 0 catches in the 400-PR audit window

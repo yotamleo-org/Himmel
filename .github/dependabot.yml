@@ -36,7 +36,7 @@ updates:
   - package-ecosystem: "npm"
     labels: []
     commit-message:
-      prefix: "chore(deps): [HIMMEL-7588]"
+      prefix: "chore(deps)"
     directories:
       - "/scripts/jira"
       - "/scripts/bitbucket"
@@ -73,7 +73,7 @@ updates:
   - package-ecosystem: "github-actions"
     labels: []
     commit-message:
-      prefix: "chore(deps): [HIMMEL-7588]"
+      prefix: "chore(deps)"
     directory: "/"
     schedule:
       interval: "weekly"
@@ -85,7 +85,7 @@ updates:
   - package-ecosystem: "docker"
     labels: []
     commit-message:
-      prefix: "chore(deps): [HIMMEL-7588]"
+      prefix: "chore(deps)"
     directory: "/.github/ci-image"
     schedule:
       interval: "weekly"
@@ -102,7 +102,7 @@ updates:
   - package-ecosystem: "pip"
     labels: []
     commit-message:
-      prefix: "chore(deps): [HIMMEL-7588]"
+      prefix: "chore(deps)"
     directory: "/.github/ci-image"
     schedule:
       interval: "weekly"
@@ -114,7 +114,7 @@ updates:
   - package-ecosystem: "pip"
     labels: []
     commit-message:
-      prefix: "chore(deps): [HIMMEL-7588]"
+      prefix: "chore(deps)"
     directory: "/marketplace/plugins/obsidian-triage/tools"
     schedule:
       interval: "weekly"

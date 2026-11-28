@@ -4,7 +4,7 @@ description: "Check a TLA+ model of a system that moves between states, such as 
 disable-model-invocation: true
 ---
 
-<!-- Vendored from cursor/plugins pstack/skills/statechart/SKILL.md at 0b46ec399d55f2829e88822998f53b84944837d3 (MIT, (c) 2026 Lauren Tan; ../../LICENSE). HIMMEL-6690. Deviations: see ../../VENDORED.md. -->
+<!-- Vendored from cursor/plugins pstack/skills/statechart/SKILL.md at 0b46ec399d55f2829e88822998f53b84944837d3 (MIT, (c) 2026 Lauren Tan; ../../LICENSE). Deviations: see ../../VENDORED.md. -->
 
 # Statechart
 

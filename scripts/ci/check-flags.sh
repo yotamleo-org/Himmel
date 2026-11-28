@@ -8,7 +8,7 @@
 #                merge-on-green.sh, go.sh, merge-forward-check.sh) or on a path in ci-trust-paths.txt or
 #                ci-trust-paths-core.txt, or in a file one of those sources or execs by a literal
 #                path (one level down): a flag never wraps a safety rail
-#   malformed / duplicate   a registry row that is not 7 columns, has a default other than
+#   malformed / duplicate   a registry row that is not 5 columns, has a default other than
 #                on|off, a kind other than feature|content, a bad date, or repeats a name
 #
 # Usage: check-flags.sh [--root DIR] [--today YYYY-MM-DD]
@@ -71,15 +71,12 @@ while IFS= read -r line || [ -n "$line" ]; do
   ncols="$(printf '%s' "$line" | awk -F'\t' '{print NF}')"
   default="$(printf '%s' "$line" | cut -f2)"
   kind="$(printf '%s' "$line" | cut -f3)"
-  owner="$(printf '%s' "$line" | cut -f4)"
-  removal="$(printf '%s' "$line" | cut -f5)"
-  expires="$(printf '%s' "$line" | cut -f6)"
-  if [ "$ncols" -ne 7 ] || ! printf '%s' "$name" | grep -Eq '^[a-z][a-z0-9_]*$' \
+  expires="$(printf '%s' "$line" | cut -f4)"
+  if [ "$ncols" -ne 5 ] || ! printf '%s' "$name" | grep -Eq '^[a-z][a-z0-9_]*$' \
      || { [ "$default" != on ] && [ "$default" != off ]; } \
      || { [ "$kind" != feature ] && [ "$kind" != content ]; } \
-     || [ -z "$owner" ] || [ -z "$removal" ] \
      || ! printf '%s' "$expires" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' || ! real_date "$expires"; then
-    finding "malformed: ${name:-?} (want 7 tab-separated columns: name, default on|off, kind feature|content, owner, removal, expires YYYY-MM-DD, description)"
+    finding "malformed: ${name:-?} (want 5 tab-separated columns: name, default on|off, kind feature|content, expires YYYY-MM-DD, description)"
     continue
   fi
   if grep -qxF "$name" "$NAMES"; then finding "duplicate: $name"; continue; fi

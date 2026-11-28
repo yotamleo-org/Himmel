@@ -74,7 +74,7 @@ def default_handovers(luna):
 LAYERS = ['bugs', 'enhancements', 'features', 'misc', 'audit']
 VER_RE = re.compile(r'^v1\.0\.(\d+)([a-z]?)$')
 TRAIN_RE = re.compile(r'^v1\.\d+\.\d+[a-z]?$')
-SKIP_RE = re.compile(r'HIMMEL-3882|/dashboard|/artifacts|backlog|\.bak|/graphify-out/')
+SKIP_TAIL = r'|/dashboard|/artifacts|backlog|\.bak|/graphify-out/'
 KEY_RE = re.compile(r'HIMMEL-\d+')
 MAX_NOTES, TTL = 5, 7 * 86400
 ROOT = OUT = LUNA_MAP = VERSIONS = ''
@@ -1011,6 +1011,7 @@ def note_title(rel):
 def grep_index():
     """key -> [(rel, nkeys)] over the handover tree; dump-like files (>25 keys) are skipped."""
     idx = {}
+    SKIP_RE = re.compile(re.escape(jira_project_key() + '-3882') + SKIP_TAIL)
     for dp, dn, fn in os.walk(HANDOVERS):
         if SKIP_RE.search(dp + '/'):
             continue

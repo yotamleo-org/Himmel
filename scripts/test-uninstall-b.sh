@@ -19,7 +19,7 @@
 set -uo pipefail
 
 CLI="$(cd "$(dirname "$0")" && pwd)/uninstall.sh"
-NATIVE_MARKER="$(sed -n "s/^ *marker='\(# [A-Z]*-2771: native invariant gate;.*\)'$/\1/p" "$(dirname "$CLI")/adopt.sh")"
+NATIVE_MARKER="$(sed -n "s/^ *marker='\(# native invariant gate;.*\)'$/\1/p" "$(dirname "$CLI")/adopt.sh")"
 [ -n "$NATIVE_MARKER" ] || { echo "FAIL could not read the native gate marker from adopt.sh"; exit 1; }
 
 TMPDIR=$(cd -P -- "${TMPDIR:-/tmp}" && pwd) || exit 1; export TMPDIR

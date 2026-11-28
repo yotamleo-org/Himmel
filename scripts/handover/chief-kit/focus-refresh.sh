@@ -89,6 +89,9 @@ export LC_ALL=C
 # shellcheck source=../../lib/timeout-bin.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/timeout-bin.sh"
+# shellcheck source=../../lib/jira-project.sh
+# shellcheck disable=SC1091
+. "$HERE/../../lib/jira-project.sh"
 GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 if [ "$GH_READ_BIN" != gh ]; then
@@ -438,7 +441,7 @@ if [ -z "$DRIFT_WARN" ] || [ -n "$DRIFT_PUBLISH" ]; then mv -f "$stage/drift.txt
 ksync_left=$((10#$BUDGET - SECONDS - 5))
 [ "$ksync_left" -le 60 ] || ksync_left=60
 if [ "$ksync_left" -ge 5 ]; then
-    KBS_JIRA="${FR_JIRA:-}" bounded "$ksync_left" "${KSYNC[@]}" --checker HIMMEL-7980 --log "$DIR/known-bugs-sync.log" >/dev/null 2>&1 \
+    KBS_JIRA="${FR_JIRA:-}" bounded "$ksync_left" "${KSYNC[@]}" --checker "$(jira_project_key)-7980" --log "$DIR/known-bugs-sync.log" >/dev/null 2>&1 \
         || echo "focus-refresh: WARN: known-bugs-sync failed; the known-checker-bugs file is as it was" >&2
 else
     echo "focus-refresh: WARN: known-bugs-sync skipped; too little of the refresh budget is left" >&2
