@@ -476,7 +476,7 @@ reset
 STUB_FILE=VERSION run --dry-run 77 "$SHA";  esc "check 8 changes the root VERSION file" 8
 reset; STUB_FILE=plugins/x/VERSION run --dry-run 77 "$SHA"
 check "check 8 a nested VERSION file is not a release cut" "$RC" "0"
-reset; STUB_COMMIT_MSG=$'fix(x): ['"$KP"'-1] t\n\nFixes-main-red: run=123' run --dry-run 77 "$SHA";  esc "check 8 declared fix for a red main" 8
+reset; STUB_COMMIT_MSG=$'fix(x): ['"$KP"$'-1] t\n\nFixes-main-red: run=123' run --dry-run 77 "$SHA";  esc "check 8 declared fix for a red main" 8
 reset; STUB_COMMITS_FAIL=1 run --dry-run 77 "$SHA";  esc "check 8 unreadable commit list" 8
 reset; STUB_FILE=VERSION STUB_LABELS_HIMMEL_1=held run --dry-run 77 "$SHA";  esc "order: held label and VERSION escalate at 4, not 8" 4
 reset

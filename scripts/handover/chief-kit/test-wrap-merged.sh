@@ -347,7 +347,7 @@ if command -v python3 >/dev/null 2>&1; then
     run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
     contains "19: a wrap renders the remaining board, remaining=CHANGED" "$out" "remaining=CHANGED"
     contains "19: the plan is the one named for the version, not the newest of another" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "## rest of version (2)"
-    contains "19: the dated plan wins over the undated one" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" $'## rest of version (2)\n- '"$KP"'-2 [To Do] an open ticket\n- '"$KP"'-40 '
+    contains "19: the dated plan wins over the undated one" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" $'## rest of version (2)\n- '"$KP"$'-2 [To Do] an open ticket\n- '"$KP"$'-40 '
     contains "19: the board lists the open ticket" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "$KP-2 [To Do] an open ticket"
     lacks "19: the board has no Done ticket" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "$KP-3"
 
