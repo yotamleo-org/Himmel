@@ -675,7 +675,8 @@ den_case() {
     local c="$1" label="$2" dm="$3" ak="$4" noff="$5" poff="${6:-0}" B P dir key
     B="$(date +%s)"; P=$((B + poff)); dir="$WORK/den-$c"; mkdir -p "$dir/acks" "$dir/w"
     key="$(printf '%s' "$label" | tr -c 'A-Za-z0-9._#+-' '_')"
-    printf 'leg=%s\ncount=1\nclass=%s\nts=%s\n' "$label" "${DEN_CLASS:-PAUSE-RISK}" "$P" > "$dir/acks/$key.page"
+    printf 'leg=%s\ncount=1\nclass=%s\nts=%s\n%s' "$label" "${DEN_CLASS:-PAUSE-RISK}" "$P" "${DEN_WIN:+win=$DEN_WIN
+}" > "$dir/acks/$key.page"
     [ "$ak" = none ] || printf 'leg=%s\ncount=1\nclass=PAUSE-RISK\nts=%s\n' "$label" $((P + ak)) > "$dir/acks/$key.ack"
     [ -z "${DEN_CHIEF:-}" ] || printf '%s\n' $((P + noff - DEN_CHIEF)) > "$dir/acks/$key.$P.chief"
     if [ -n "${DEN_CHIEF_EMPTY:-}" ]; then : > "$dir/acks/$key.$P.chief"; touch -d "@$((P + noff - DEN_CHIEF_EMPTY))" "$dir/acks/$key.$P.chief"; fi  # gnu-ok: Linux-only kit
@@ -701,7 +702,7 @@ den_case() {
     unset I_SEED
 }
 den_wake() { grep '^WAKE denial-stuck ' "$WORK/$1.out" 2>/dev/null | cut -d' ' -f1-4 | paste -sd, -; }
-den_acked_by() { sed -n 's/^by=//p' "$WORK/den-$1/acks/$2.wack" 2>/dev/null; }
+den_acked_by() { cat "$WORK/den-$1/acks/$2".*.wack 2>/dev/null | sed -n 's/^by=//p'; }
 den_case dn1 N1 none none 1860
 check "(11765) a manifest denial unacked at minute 31 with no doc write wakes the chief and pages the operator nothing" "WAKE denial-stuck N1 PAUSE-RISK:0" "$(den_wake dn1):$(pk_n)"
 check "(11765) ... and records the chief's wake beside the page" "yes" "$(grep -qE '^[0-9]+$' "$WORK/den-dn1/acks/N1.$(sed -n 's/^ts=//p' "$WORK/den-dn1/acks/N1.page").chief" && echo yes)"
@@ -734,6 +735,8 @@ DEN_UNAVAIL=1 DEN_REACH=2400 DEN_COMMIT=600 TICK_DENIALS_WINDOW_MIN=60 den_case 
 check "(11765) with a 60-minute denial window, a tail reaching back 40 minutes proves nothing: not acked" "" "$(den_acked_by dn12w N9)"
 DEN_UNAVAIL=1 DEN_REACH=1860 DEN_COMMIT=600 den_case dn12k N9 none none 900
 check "(11765) a tail starting just one minute before the window leaves no room for hook skew: not acked" "" "$(den_acked_by dn12k N9)"
+DEN_UNAVAIL=1 DEN_REACH=2400 DEN_COMMIT=600 DEN_WIN=60 den_case dn12v N9 none none 900
+check "(11765) a page classed in a 60-minute window keeps it even when the waiter's default is 30: a 40-minute reach proves nothing" "" "$(den_acked_by dn12v N9)"
 DEN_UNAVAIL=1 DEN_REACH=2400 DEN_COMMIT=600 den_case dn12x N9 none none 900
 check "(11765) control: the same 40-minute reach covers the default 30-minute window: acked" "waiter-progress" "$(den_acked_by dn12x N9)"
 DEN_CHIEF_EMPTY=600 den_case dn1e N1 none none 3660

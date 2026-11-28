@@ -6,12 +6,12 @@
 #
 # Records live in ONE directory, ${HIMMEL_DENIAL_ACK_DIR:-~/.himmel/state/denial-acks}
 # (dir 0700, files 0600), files per worker key:
-#   <key>.page   written by chief-wait.sh when it pages a SHIP-STEP/PAUSE-RISK rise
-#   <key>.ack    written by ack-denial.sh when the operator has looked
-#   <key>.wack   written by chief-wait.sh (by=waiter-progress, ts = the page's) when every
-#                denial behind the page was "Classifier unavailable" and the worker
-#                committed after it; it never touches .ack
-# All are `name=value` lines: leg=, count=, class=, ts= (epoch seconds), [by=].
+#   <key>.page        written by chief-wait.sh when it pages a SHIP-STEP/PAUSE-RISK rise
+#   <key>.ack         written by ack-denial.sh when the operator has looked
+#   <key>.<ts>.wack   written once by chief-wait.sh (by=waiter-progress) for the page of that
+#                     ts when every denial behind it was "Classifier unavailable" and the
+#                     worker committed after it; it never touches .ack
+# All are `name=value` lines: leg=, count=, class=, ts= (epoch seconds), [win= | by=].
 #
 # The records hold the worker label, count and class ONLY -- exactly what the
 # Telegram page carries. Nothing here reads the classifier-denial log (its
@@ -19,9 +19,10 @@
 # test allows); the class arrives from tick.sh's `denials=` field via
 # chief-wait.sh, which is the only writer of a page record.
 #
-# A worker is un-acked when its .page ts is newer than both its .ack and .wack ts (or
-# neither exists) and the page class is SHIP-STEP or PAUSE-RISK. Every reader FAILS OPEN:
-# a missing dir, a missing or garbled record, a non-numeric ts = not un-acked.
+# A worker is un-acked when its .page ts is newer than its .ack ts (or no .ack exists), no
+# .wack exists for that page ts, and the page class is SHIP-STEP or PAUSE-RISK. Every reader
+# FAILS OPEN: a missing dir, a missing or garbled page record or a non-numeric page ts = not
+# un-acked; a missing or garbled ack record counts as no ack.
 #
 
 # shellcheck source=../../lib/prim.sh
@@ -57,14 +58,14 @@ denial_doc_label() {
 # denial_field <file> <name>: the first `name=` value in a record.
 denial_field() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1; }
 
-# denial_record_write <file> <label> <count> <class> <ts> [by]: atomic, 0600 file in
-# a 0700 dir; `by=` is written only when given. rc 1 when the dir or file cannot be written.
+# denial_record_write <file> <label> <count> <class> <ts> [name=value]: atomic, 0600 file in
+# a 0700 dir; the extra line is written only when given. rc 1 when the dir or file cannot be written.
 denial_record_write() {
     local dir
     dir="$(dirname "$1")"
     # Created 0700; an existing dir is left as the operator set it.
     [ -d "$dir" ] || { ( umask 077; mkdir -p "$dir" ) 2>/dev/null && chmod 700 "$dir" 2>/dev/null; } || return 1
-    { printf 'leg=%s\ncount=%s\nclass=%s\nts=%s\n' "$2" "$3" "$4" "$5"; [ -z "${6:-}" ] || printf 'by=%s\n' "$6"; } | atomic_write "$1" 2>/dev/null
+    { printf 'leg=%s\ncount=%s\nclass=%s\nts=%s\n' "$2" "$3" "$4" "$5"; [ -z "${6:-}" ] || printf '%s\n' "$6"; } | atomic_write "$1" 2>/dev/null
 }
 
 denial_waiter_ack() {
@@ -72,16 +73,16 @@ denial_waiter_ack() {
     d="$(denial_ack_dir)"; pg="$d/$1.page"
     [ -r "$pg" ] || return 1
     [ "$(denial_field "$pg" ts)" = "$2" ] || return 1
-    ! [ "$(denial_field "$d/$1.wack" ts)" -ge "$2" ] 2>/dev/null || return 0  # swallow-ok: no or a garbled waiter ack reads as none, so the waiter writes one
-    denial_record_write "$d/$1.wack" "$1" "$(denial_field "$pg" count)" "$(denial_field "$pg" class)" "$2" waiter-progress
+    [ ! -e "$d/$1.$2.wack" ] || return 0
+    denial_record_write "$d/$1.$2.wack" "$1" "$(denial_field "$pg" count)" "$(denial_field "$pg" class)" "$2" by=waiter-progress
 }
 
-# denial_page_write <label> <count> <class>: record that a page was sent (or
+# denial_page_write <label> <count> <class> [name=value]: record that a page was sent (or
 # attempted) for this rise. rc 1 on any write failure; callers ignore it.
 denial_page_write() {
     local key
     key="$(denial_key "$1")" || return 1
-    denial_record_write "$(denial_ack_dir)/$key.page" "$key" "$2" "$3" "$(date +%s)"
+    denial_record_write "$(denial_ack_dir)/$key.page" "$key" "$2" "$3" "$(date +%s)" "${4:-}"
 }
 
 # denial_unacked <key>: rc 0 (and prints "<class> <count>") only when a
@@ -95,12 +96,13 @@ denial_unacked() {
     pts="$(denial_field "$pg" ts)"
     case "$pts" in ''|*[!0-9]*) return 1 ;; esac
     count="$(denial_field "$pg" count)"
-    for ak in "$d/$1.ack" "$d/$1.wack"; do
-        [ -r "$ak" ] || continue
+    [ ! -e "$d/$1.$pts.wack" ] || return 1
+    ak="$d/$1.ack"
+    if [ -r "$ak" ]; then
         ats="$(denial_field "$ak" ts)"
         case "$ats" in ''|*[!0-9]*) ats=0 ;; esac
         [ "$ats" -ge "$pts" ] && return 1
-    done
+    fi
     printf '%s %s' "$class" "${count:-?}"
 }
 

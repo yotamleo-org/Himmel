@@ -107,21 +107,25 @@ check "(i) the unacked reader names no denial once acked" "none" "$(. "$HERE/den
 
 mkpage feat+worker-j 3 PAUSE-RISK 1795000000
 rc="$(. "$HERE/denial-ack-lib.sh"; denial_waiter_ack feat+worker-j 1794999999; echo $?)"
-check "(j) a waiter ack checked against an older page ts is refused" "1:no" "$rc:$([ -e "$HIMMEL_DENIAL_ACK_DIR/feat+worker-j.wack" ] && echo yes || echo no)"
+JW="$HIMMEL_DENIAL_ACK_DIR/feat+worker-j.1795000000.wack"
+check "(j) a waiter ack checked against an older page ts is refused" "1:no" "$rc:$([ -e "$JW" ] && echo yes || echo no)"
 rc="$(. "$HERE/denial-ack-lib.sh"; denial_waiter_ack feat+worker-j 1795000000; echo $?)"
-check "(j) a waiter ack checked against the page's own ts writes by=waiter-progress" "0:waiter-progress:PAUSE-RISK" "$rc:$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-j.wack" by):$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-j.wack" class)"
-check "(j) the waiter ack carries the checked page's ts" "1795000000" "$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-j.wack" ts)"
+check "(j) a waiter ack is its own record, keyed by the page ts it checked, with by=waiter-progress" "0:waiter-progress:PAUSE-RISK:1795000000" "$rc:$(field "$JW" by):$(field "$JW" class):$(field "$JW" ts)"
 check "(j) and the unacked reader counts it" "none" "$(. "$HERE/denial-ack-lib.sh"; denial_unacked feat+worker-j || echo none)"
 mkpage feat+worker-j 3 PAUSE-RISK 1795000100
 check "(j) a newer page stays un-acked" "PAUSE-RISK 3" "$(. "$HERE/denial-ack-lib.sh"; denial_unacked feat+worker-j)"
+rc="$(. "$HERE/denial-ack-lib.sh"; denial_waiter_ack feat+worker-j 1795000100; echo $?)"
+check "(j) acking the newer page leaves the older page's waiter ack as it was" "0:1795000000:1795000100" "$rc:$(field "$JW" ts):$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-j.1795000100.wack" ts)"
 mkpage feat+worker-k 3 PAUSE-RISK 1795000000
 printf 'leg=feat+worker-k\ncount=3\nclass=PAUSE-RISK\nts=1794990000\n' > "$HIMMEL_DENIAL_ACK_DIR/feat+worker-k.ack"
 cp "$HIMMEL_DENIAL_ACK_DIR/feat+worker-k.ack" "$WORK/k.ack.before"
 rc="$(. "$HERE/denial-ack-lib.sh"; denial_waiter_ack feat+worker-k 1795000000; echo $?)"
-check "(k) a waiter ack never writes the operator's ack file, even an older one" "0:same:1795000000" "$rc:$(cmp -s "$WORK/k.ack.before" "$HIMMEL_DENIAL_ACK_DIR/feat+worker-k.ack" && echo same):$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-k.wack" ts)"
-printf 'leg=feat+worker-k\ncount=3\nclass=PAUSE-RISK\nts=1795000050\nby=waiter-progress\n' > "$HIMMEL_DENIAL_ACK_DIR/feat+worker-k.wack"
+check "(k) a waiter ack never writes the operator's ack file, even an older one" "0:same:1795000000" "$rc:$(cmp -s "$WORK/k.ack.before" "$HIMMEL_DENIAL_ACK_DIR/feat+worker-k.ack" && echo same):$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-k.1795000000.wack" ts)"
+cp "$HIMMEL_DENIAL_ACK_DIR/feat+worker-k.1795000000.wack" "$WORK/k.wack.before"
 rc="$(. "$HERE/denial-ack-lib.sh"; denial_waiter_ack feat+worker-k 1795000000; echo $?)"
-check "(k) a waiter ack keeps a waiter ack already past the checked page" "0:1795000050" "$rc:$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-k.wack" ts)"
+check "(k) a second waiter ack of the same page leaves its record as it was" "0:same" "$rc:$(cmp -s "$WORK/k.wack.before" "$HIMMEL_DENIAL_ACK_DIR/feat+worker-k.1795000000.wack" && echo same)"
+(. "$HERE/denial-ack-lib.sh"; denial_page_write feat+worker-l 3 PAUSE-RISK win=45)
+check "(l) a page record carries the denial window it was classed in" "45:PAUSE-RISK" "$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-l.page" win):$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-l.page" class)"
 
 echo "----"
 if [ "$fails" -eq 0 ]; then echo "PASS - test-ack-denial.sh"; exit 0; fi
