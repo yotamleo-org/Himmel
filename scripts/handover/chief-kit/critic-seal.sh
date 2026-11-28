@@ -32,10 +32,17 @@ verdict=$1; read_file=$2; quoted=$3
 
 notice_check() {
   awk '
-    /<task-notification>/ { inb = 1; id = 0; of = 0 }
-    inb && /<tool-use-id>[^<]+<\/tool-use-id>/ { id = 1 }
-    inb && /<output-file>[^<]+<\/output-file>/ { of = 1 }
-    inb && /<\/task-notification>/ { if (!id || !of) bad = 1; inb = 0 }
+    {
+      line = $0; op = index(line, "<task-notification>")
+      if (op) { inb = 1; id = 0; of = 0; line = substr(line, op) }
+      if (inb) {
+        cl = index(line, "</task-notification>")
+        seg = cl ? substr(line, 1, cl - 1) : line
+        if (seg ~ /<tool-use-id>[^<]+<\/tool-use-id>/) id = 1
+        if (seg ~ /<output-file>[^<]+<\/output-file>/) of = 1
+        if (cl) { if (!id || !of) bad = 1; inb = 0 }
+      }
+    }
     END { if (inb && (!id || !of)) bad = 1; if (bad) print "bad" }
   ' "$1"
 }
@@ -44,7 +51,7 @@ notice_check() {
 [ -f "$read_file" ] || die "file the critic read not found: $read_file"
 [[ "$quoted" =~ ^[0-9a-f]{64}$ ]] || die "not a sha256 (64 lowercase hex): $quoted"
 
-notice_refusal=$(notice_check "$verdict")
+notice_refusal=$(notice_check "$verdict") || die "cannot scan $verdict for a pasted completion notice"
 [ -z "$notice_refusal" ] || die "$verdict holds a task-notification block with no tool-use-id or no output-file; a completion notice pasted into a verdict file is not the critic's own return, so the seal refuses it"
 
 # Each reader below consumes the whole file before the match: a `grep -q` at the end of a pipe exits
