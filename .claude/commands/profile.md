@@ -1,7 +1,7 @@
 ---
 description: Toggle always-on vs on-demand plugins.
 disable-model-invocation: true
-argument-hint: [list [--json]|lean|full|enable <spec>|disable <spec>] [--dry-run]
+argument-hint: "[list [--json]|lean|full|enable <spec>|disable <spec>] [--dry-run]"
 ---
 
 himmel plugins split into two tiers (`docs/setup/settings-template.json`): ALWAYS (installed + enabled on every machine) and ON-DEMAND (installed but left disabled, reachable in one command). `list` shows both tiers with each plugin's live state; `lean` disables every enabled on-demand plugin; `full` enables all of them; `enable <spec>`/`disable <spec>` toggle one (a bare plugin name resolves if unambiguous). `disable` refuses the harness-operational floor (`handover@himmel`, `himmel-ops@himmel`, `qmd@himmel`).
