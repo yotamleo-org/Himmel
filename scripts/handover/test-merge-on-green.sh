@@ -3756,6 +3756,10 @@ assert_audit_has "11770-e: MERGED recorded" "MERGED repo="
 MOG_NOGO="K,MAYBE,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-f: an unparsed verdict at the head refuses as a read failure → exit 17"
 assert_err_has "11770-f: stderr says nothing was judged" "could not be read, so nothing was judged"
 assert_err_lacks "11770-f: stderr asks for no new judge round" "for a new judge round"
+MOG_NOGO_LATE=1 MOG_NOGO="K,MAYBE,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-g: an unparsed verdict landing before the merge call refuses as a read failure → exit 17"
+assert_audit_has "11770-g: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
+assert_err_has "11770-g: stderr says nothing was judged" "could not be read, so nothing was judged"
+assert_err_lacks "11770-g: stderr asks for no new judge round" "for a new judge round"
 
 # 7165-a — a valid GO file exists but the worker's merge line carries no --go:
 # refused before any merge call, so a merge command always shows its evidence.
