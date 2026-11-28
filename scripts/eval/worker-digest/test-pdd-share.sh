@@ -13,9 +13,11 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PDD="$HERE/pdd_share.py"
 EVR="$HERE/../lib/eval_runs.py"
-FX="$HERE/fixtures/pdd"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/pdd-share-test.XXXXXX")" || { echo "test-pdd-share: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
+source "$HERE/../lib/kp-stage.sh"
+FX="$TMP/pdd"
+kp_stage "$HERE/fixtures/pdd" "$FX" HIMMEL || exit 1
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/never-eval.jsonl"
 PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }

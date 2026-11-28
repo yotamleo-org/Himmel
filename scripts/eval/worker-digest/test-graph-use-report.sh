@@ -12,6 +12,10 @@ unset HANDOVER_DIR
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RPT="$HERE/graph-use-report.sh"
 FX="$HERE/fixtures/graph-use"
+QS="$(mktemp -d "${TMPDIR:-/tmp}/graph-use-qmd.XXXXXX")" || exit 1
+trap 'rm -rf "$QS"' EXIT
+source "$HERE/../lib/kp-stage.sh"
+kp_stage "$HERE/fixtures/graph-use-qmd" "$QS" HIMMEL || exit 1
 PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
@@ -41,7 +45,7 @@ check "the share of tool-using himmel claude main journals that called the graph
 check "the report states what is counted and what is not" 'grep -q "^counted:" <<<"$OUT" && grep -q "^not counted:" <<<"$OUT"'
 
 # shellcheck disable=SC2034
-QOUT="$(bash "$RPT" --days 36500 --root "$FX/../graph-use-qmd/claude/projects" 2>&1)"
+QOUT="$(bash "$RPT" --days 36500 --root "$QS/claude/projects" 2>&1)"
 # shellcheck disable=SC2034
 QRC=$?
 check "the qmd fixtures report exits 0 and prints a graph and a qmd table" '[ "$QRC" = 0 ] && grep -q "^== graph ==" <<<"$QOUT" && grep -q "^== qmd ==" <<<"$QOUT"'
@@ -55,7 +59,7 @@ check "a judge-ro subagent is role judge, any other subagent is role sub" '[ "$(
 check "search_pct is journals with a qmd search over journals that ran a tool" '[ "$(qcells all other main search_pct)" = 50% ]'
 
 # shellcheck disable=SC2034
-BOUT="$(bash "$RPT" --days 36500 --root "$FX/../graph-use-qmd/claude/projects" --handovers "$FX/../graph-use-qmd/handovers" 2>&1)"
+BOUT="$(bash "$RPT" --days 36500 --root "$QS/claude/projects" --handovers "$QS/handovers" 2>&1)"
 brow() { printf '%s\n' "$BOUT" | awk -F'\t' -v r="$1" -v c="$2" '
   /^== / { split($0, a, " "); cur = a[2]; next }
   cur == "bullets" && $1 == "role" { for (i = 1; i <= NF; i++) if ($i == c) col = i }
@@ -67,7 +71,7 @@ check "a doc without a Results heading is not counted and has no role row" '[ -z
 check "a bullet before the Results heading is not read: the leg doc that has one stays no_data, used_or_cited stays 1" '[ "$(brow leg no_data)/$(brow leg used_or_cited)" = 1/1 ]'
 check "--handovers with a missing directory exits 2" 'bash "$RPT" --handovers "$FX/no-such-dir" >/dev/null 2>&1; [ $? = 2 ]'
 # shellcheck disable=SC2034
-MOUT="$(bash "$RPT" --days 36500 --min-tools 5 --root "$FX/../graph-use-qmd/claude/projects" 2>&1)"
+MOUT="$(bash "$RPT" --days 36500 --min-tools 5 --root "$QS/claude/projects" 2>&1)"
 check "--min-tools 5 keeps the leg journal (5 tools) and drops the console journal (4 tools)" '[ "$(OUT="$MOUT" SEC=qmd ROLE=leg cell all claude main journals)" = 1 ] && [ -z "$(OUT="$MOUT" SEC=qmd ROLE=console cell all claude main journals)" ]'
 check "--until-epoch in the past leaves out journals changed since: 0 journals, and says where the window ends" 'grep -q "window 36500d ending at epoch 1000000000, 0 journals" <<<"$(bash "$RPT" --days 36500 --until-epoch 1000000000 --root "$FX/claude/projects" 2>&1)"'
 check "--until-epoch in the year 2100 keeps them: 8 + 1 journals under the claude fixture root" 'grep -q "ending at epoch 4102444800, 9 journals in 1 roots" <<<"$(bash "$RPT" --days 36500 --until-epoch 4102444800 --root "$FX/claude/projects" 2>&1)"'

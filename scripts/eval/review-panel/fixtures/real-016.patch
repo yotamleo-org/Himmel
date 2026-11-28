@@ -41,9 +41,9 @@ index a9c589f91..4c720d9b4 100755
      run_check_ci
 -    if [ "$inc" = "$KNOWN_GAP_7045" ]; then
 -        if [ "$RC" -eq 1 ]; then
--            ok "KNOWN-GAP HIMMEL-7045 check-ci $inc: recorded CLEAN, check-ci exits 1 on stale failed suites"
+-            ok "KNOWN-GAP ACME-7045 check-ci $inc: recorded CLEAN, check-ci exits 1 on stale failed suites"
 -        else
--            bad "KNOWN-GAP HIMMEL-7045 check-ci $inc: rc=$RC, the gap is closed: assert green_iff_clean and drop the gap row"
+-            bad "KNOWN-GAP ACME-7045 check-ci $inc: rc=$RC, the gap is closed: assert green_iff_clean and drop the gap row"
 -        fi
 -    else
 -        green_iff_clean "check-ci $inc"

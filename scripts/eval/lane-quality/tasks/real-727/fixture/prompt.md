@@ -1,7 +1,7 @@
 # leak-classes: refine home-path ERE-metachar/ellipsis heuristics (dotted usernames, truncated real leaks)
 
 Context
-HIMMEL-2828's check_home_path() regression fix (PR #664, commit 0cbd3f6) excludes core ERE metacharacters ( [ . * + ? { } | ^ $ from the home-path username capture, and skips a captured name immediately followed by a doc-style ellipsis (... / …). Both changes were required to stop 6 regex-definition source files from self-flagging as leaks (verified: all 6 are actually stopped by the [/|/( exclusions, not by .).
+ACME-2828's check_home_path() regression fix (PR #664, commit 0cbd3f6) excludes core ERE metacharacters ( [ . * + ? { } | ^ $ from the home-path username capture, and skips a captured name immediately followed by a doc-style ellipsis (... / …). Both changes were required to stop 6 regex-definition source files from self-flagging as leaks (verified: all 6 are actually stopped by the [/|/( exclusions, not by .).
 The /pr-check critic panel round on that commit raised two genuine, narrower follow-on gaps in the same mechanism that are out of scope for the #664 regression fix itself:
 Finding 1 (codex-1, panel round 2 on #664)
 Excluding . from the name-capture class means a real dotted username (e.g. /home/<user>/Documents, a common corporate first.last shape) only captures user up to the dot. If that leading segment happens to be allowlisted, the full dotted identity is never flagged, and the rest of the line (smith/Documents) isn't rescanned because it no longer follows a /home/<user> prefix.

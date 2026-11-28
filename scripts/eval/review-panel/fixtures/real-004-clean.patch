@@ -6,7 +6,7 @@ index ff7c302d1..cd01be16e 100755
  const trusted = new Map();
  let key = null, hash = null, off = false;
  const flush = () => { if (key !== null && hash !== null && !off) trusted.set(key, hash); };
-+// HIMMEL-5350: a header-looking line inside a multi-line string is string content
++// ACME-5350: a header-looking line inside a multi-line string is string content
 +// to codex, so track """ / \x27\x27\x27 across lines (single-line strings and
 +// comments skipped) and read only the lines that start outside one.
 +let ml = null;
@@ -56,7 +56,7 @@ index ff7c302d1..cd01be16e 100755
      // backslash, no bracket, no brace. A quantifier needs an atom before it (and
      // may then take one lazy ?), groups balance to at most 16 deep (Rust refuses
      // past 250) and no alternative or group is empty.
-+    // HIMMEL-5350: no counted repetition, so the compiled size is linear in the
++    // ACME-5350: no counted repetition, so the compiled size is linear in the
 +    // length; a length cap keeps it far under the Rust compile-size limit.
 +    // ponytail: a conservative length bound, not the crate real size accounting
 +    // (it refuses some matchers codex would compile); revisit if a legitimate
@@ -83,7 +83,7 @@ index e8f867596..905c1816f 100755
  # must not change the identity: dispatch still accepts the unchanged hashes.
  shape_case "18n matcher on a Stop group is ignored" 0 "" 'd.hooks.Stop[0].matcher = "Bash"; return d;'
 
-+# 18aw-18bc (HIMMEL-5350): residual differences from codex. A matcher inside the
++# 18aw-18bc (ACME-5350): residual differences from codex. A matcher inside the
 +# closed grammar can still blow the Rust regex compile-size limit (no counted
 +# repetition, so the cost is linear in its length: refuse past a conservative
 +# length cap), and codex skips a command hook whose command is empty or only
@@ -96,7 +96,7 @@ index e8f867596..905c1816f 100755
 +shape_case "18bb NBSP-only command (Unicode White_Space)" 2 "command is empty" 'd.hooks.PreToolUse[0].hooks[0].command = String.fromCharCode(0xa0); return d;'
 +shape_case "18bc BOM-only command is not White_Space to Rust" 2 "stale trusted_hash" 'd.hooks.PreToolUse[0].hooks[0].command = String.fromCharCode(0xfeff); return d;'
 +
-+# 19a-i (HIMMEL-5350): the config.toml reader counts only what codex keeps. An
++# 19a-i (ACME-5350): the config.toml reader counts only what codex keeps. An
 +# entry whose `enabled` is not a TOML boolean is discarded by codex; a header
 +# inside a multi-line string is string content, not a table.
 +: > "$LOG"

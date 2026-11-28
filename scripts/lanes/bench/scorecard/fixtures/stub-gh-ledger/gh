@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deterministic gh stub for test-ledger-metrics.sh's main fixture: a fixed
-# 4-PR merged list spanning the --since/--until boundary under test (HIMMEL-2981).
+# 4-PR merged list spanning the --since/--until boundary under test (ACME-2981).
 set -u
 case "$*" in
     "pr list "*)

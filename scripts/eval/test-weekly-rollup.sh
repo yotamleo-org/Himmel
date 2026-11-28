@@ -6,7 +6,7 @@
 # ledger all live in a mktemp dir. Never calls a model or the network.
 # Exit: 0 = all pass, 1 = a case failed.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass always succeeds
-KP=HIMMEL
+KP=ACME
 set -uo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"

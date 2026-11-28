@@ -6,9 +6,11 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 FRICTION="${FRICTION_PY:-$HERE/friction.py}"
-FIX="$HERE/fixtures"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/friction-test.XXXXXX")" || { echo "test-friction: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
+source "$HERE/../lib/kp-stage.sh"
+FIX="$TMP/fixtures"
+kp_stage "$HERE/fixtures" "$FIX" HIMMEL || exit 1
 export HIMMEL_USER_REPORTS="$TMP/no-user-reports.jsonl"
 
 PASS=0; FAIL=0

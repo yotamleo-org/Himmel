@@ -94,7 +94,7 @@ export SCORECARD_PROJECTS_DIR="$HERE/fixtures/context-record/projects"
 unset SCORECARD_LAUNCH_LOG_DIR
 export HIMMELCTL_CACHE_DIR="$HERE/fixtures/context-record/cache"
 CTX_LOGS="$HERE/fixtures/context-record/cache/launch-logs"
-KP=HIMMEL
+KP=ACME
 
 CTX_ALL=$("$POSTPIN" --since 2026-01-01T00:00:00Z --role chief 2>/dev/null)
 check "context-record: precondition, all six chiefs are counted without --context" \

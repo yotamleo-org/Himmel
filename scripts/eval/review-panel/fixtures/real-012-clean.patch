@@ -36,7 +36,7 @@ index 8cf2268a3..84ba91314 100755
 +        # run supersedes nothing). Every other state (queued, in progress, failure,
 +        # timed out) stays judged whatever a higher run id shows, as does a row
 +        # with no readable run id or no workflow (fail closed).
-+        # ponytail: a CANCELLED row in a job the newer run skipped stays droppable, non-required rows only (the ruleset holds the required contexts), HIMMEL-8239 confirms the run itself through the run API
++        # ponytail: a CANCELLED row in a job the newer run skipped stays droppable, non-required rows only (the ruleset holds the required contexts), ACME-8239 confirms the run itself through the run API
 +        | . as $all
 +        | ($all | map(select(.run != null and .workflow != "")) | group_by([.workflow, .run])
 +           | map(select(all(.[]; .ok) and any(.[]; .success)) | {workflow: .[0].workflow, run: .[0].run})) as $green

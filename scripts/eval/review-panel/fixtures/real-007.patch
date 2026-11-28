@@ -260,7 +260,7 @@ index b7c61e623..fd6101094 100755
 @@ -192,7 +192,7 @@ out=$("$BUS" status legA 2>&1)
  case "$out" in live|gone) pass "bus status <name> keeps its live/gone meaning" ;; *) fail "status name: $out" ;; esac
 
- echo "== wait (HIMMEL-4831) =="
+ echo "== wait (ACME-4831) =="
 -"$BUS" register waiter --role worker --console con >/dev/null 2>&1
 +"$BUS" register waiter --role worker --chief con >/dev/null 2>&1
  t0=$(date +%s)
@@ -269,7 +269,7 @@ index b7c61e623..fd6101094 100755
 @@ -217,18 +217,18 @@ out=$(as waiter wait --timeout 99999999999999999999999999 2>&1); rc=$?
  if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ] && grep -q 'at most 86400 seconds' <<< "$out"; then pass "wait refuses a --timeout beyond the cap"; else fail "huge timeout (rc=$rc): $out"; fi
 
- echo "== succession adopt + unread (HIMMEL-6127) =="
+ echo "== succession adopt + unread (ACME-6127) =="
 -"$BUS" register con2 --role console --predecessor con >/dev/null 2>&1
 +"$BUS" register con2 --role chief --predecessor con >/dev/null 2>&1
  printf 'your console is now con2\n' > "$tmp/relay"
@@ -284,8 +284,8 @@ index b7c61e623..fd6101094 100755
 -"$BUS" register con3 --role console --predecessor con2 >/dev/null 2>&1
 +"$BUS" register con3 --role chief --predecessor con2 >/dev/null 2>&1
  out=$(as legA succeed con3 2>&1); rc=$?
--if [ "$rc" -ne 0 ] && grep -q 'legA is not a console' <<< "$out"; then pass "succeed from a worker is refused (HIMMEL-7262)"; else fail "worker succeed (rc=$rc): $out"; fi
-+if [ "$rc" -ne 0 ] && grep -q 'legA is not a chief' <<< "$out"; then pass "succeed from a worker is refused (HIMMEL-7262)"; else fail "worker succeed (rc=$rc): $out"; fi
+-if [ "$rc" -ne 0 ] && grep -q 'legA is not a console' <<< "$out"; then pass "succeed from a worker is refused (ACME-7262)"; else fail "worker succeed (rc=$rc): $out"; fi
++if [ "$rc" -ne 0 ] && grep -q 'legA is not a chief' <<< "$out"; then pass "succeed from a worker is refused (ACME-7262)"; else fail "worker succeed (rc=$rc): $out"; fi
  out=$(as con succeed con3 2>&1); rc=$?
  if [ "$rc" -ne 0 ] && grep -q 'con3 does not succeed con' <<< "$out"; then pass "succeed names only the caller's own successor"; else fail "wrong-predecessor succeed (rc=$rc): $out"; fi
  out=$(as con2 succeed con3 2>&1); rc=$?
@@ -334,7 +334,7 @@ index dca7133ee..38b6b8922 100644
    assert.deepEqual(await identity.resolveIdentity(root, { proc, pid: 300 }), { name: 'worker' });
  });
 
- test('T1.3b re-arm of a registered-but-unbound name is adopted, a changed or bound one is refused (HIMMEL-5207)', async t => {
+ test('T1.3b re-arm of a registered-but-unbound name is adopted, a changed or bound one is refused (ACME-5207)', async t => {
    const { root } = await fixture(t);
    const proc = await fakeProc(t, chain);
 -  await identity.register(root, 'con', { role: 'console' });
