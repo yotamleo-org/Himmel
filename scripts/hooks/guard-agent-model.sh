@@ -196,7 +196,9 @@ if [ "$kind" = "tierdeny" ]; then
 elif [ "$kind" = "clwdeny" ]; then
     deny_msg="agent-model-deny: a closure-writer dispatch on '${model}'. The closure-writer is pinned to Sonnet (operator decision 1613 R6) and no marker rescues another model: re-dispatch with model: sonnet. Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
 elif [ "$kind" = "ccdeny" ]; then
-    deny_msg="agent-model-deny: a closure-critic dispatch on '${model}' with no usable ESCALATION: line. The closure-critic runs on Sonnet at high effort (operator decision 1606): re-dispatch with model: sonnet. For ONE genuinely hard call on Opus add a prompt line of its own 'ESCALATION: <reason>' with a real reason, not empty and not a placeholder such as 'test' or 'n/a'; no marker rescues haiku or fable here. Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
+    ccwhy="with no usable ESCALATION: line"
+    [ "$status" = "ok" ] && ccwhy="whose ESCALATION: line is usable but cannot rescue it (the rescue is for an Opus model the policy does not block, so another reason will not help)"
+    deny_msg="agent-model-deny: a closure-critic dispatch on '${model}' ${ccwhy}. The closure-critic runs on Sonnet at high effort (operator decision 1606): re-dispatch with model: sonnet. For ONE genuinely hard call on Opus add a prompt line of its own 'ESCALATION: <reason>' with a real reason, not empty and not a placeholder such as 'test' or 'n/a'; no marker rescues haiku or fable here. Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
 else
     case "$kind" in
         critic) what="a spec or plan critic round or closure check sent as a judge agent" ;;
