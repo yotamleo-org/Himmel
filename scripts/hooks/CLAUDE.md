@@ -18,6 +18,9 @@ is how to safely edit a hook.
   Exception: `auto-arm-on-cap.sh` is a WATCHDOG, deliberately fail-open
   (it must never block tool calls on its own bugs) — do not "fix" it
   back to fail-closed; see its header for the exit-semantics contract.
+  Exception: `record-subagent-state.sh` is fail-open too: it always exits 0,
+  because an exit 2 on SubagentStop or Stop would keep a child or the session
+  running; `live-subagents.sh` keeps a missing or partial record safe instead.
 
 ## Adding a NEW hook (the non-obvious part)
 
@@ -136,6 +139,10 @@ Never enqueue a command whose ARGUMENTS carry a credential — an entry is a fil
 Inspect with `node scripts/hooks/stop-queue.mjs status`, drain by hand with
 `… work`. Layout + secrets model:
 [`docs/internals/enforcement.md`](../../docs/internals/enforcement.md).
+One named exception: `record-subagent-state.sh`'s `Stop` entry runs
+synchronously, never through the queue, because its sweep line must land in
+`~/.himmel/state/subagent-state/<session-id>.jsonl` before the next turn's
+`open` lines, or it could close a child that is still running.
 
 ## Reference
 - Hook + guardrail detail:
