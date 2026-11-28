@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox guard-identical-denied-retry.sh+auto-approve-safe-bash.sh+check-cr-marker-on-pr-create.sh+block-fork-sync-pr.sh+block-read-secrets.sh+read-clamp.sh+block-destructive-commands.sh+block-git-stash.sh+block-bare-qmd-query.sh+block-rogue-claude-schedule.sh+require-quiet-run.sh+block-edit-live-settings.sh+block-docker-privesc.sh+block-infra-destroy.sh+block-merged-pr-commit.sh+block-terminal-write-fence.sh+block-lesson-enforcement-writes.sh+block-bank-lift-writes.sh+block-himmel-config-writes.sh+guard-pr-check-literal.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox guard-identical-denied-retry.sh+auto-approve-safe-bash.sh+check-cr-marker-on-pr-create.sh+block-fork-sync-pr.sh+block-read-secrets.sh+read-clamp.sh+block-destructive-commands.sh+block-git-stash.sh+block-bare-qmd-query.sh+block-rogue-claude-schedule.sh+require-quiet-run.sh+block-edit-live-settings.sh+block-docker-privesc.sh+block-infra-destroy.sh+block-merged-pr-commit.sh+block-terminal-write-fence.sh+block-lesson-enforcement-writes.sh+block-bank-lift-writes.sh+block-himmel-config-writes.sh+guard-pr-check-literal.sh",
             "timeout": 60
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox block-read-secrets.sh+read-clamp.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox block-read-secrets.sh+read-clamp.sh",
             "timeout": 60
           }
         ]
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox block-edit-on-main.sh+block-lesson-enforcement-writes.sh+block-bank-lift-writes.sh+block-himmel-config-writes.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox block-edit-on-main.sh+block-lesson-enforcement-writes.sh+block-bank-lift-writes.sh+block-himmel-config-writes.sh",
             "timeout": 60
           }
         ]
@@ -36,7 +36,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox mcp-policy.sh+block-backend-tier.sh+guard-t3-thread-tools.sh+block-t3code-unwatch-open-pr.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox mcp-policy.sh+block-backend-tier.sh+guard-t3-thread-tools.sh+block-t3code-unwatch-open-pr.sh",
             "timeout": 60
           }
         ]
@@ -46,7 +46,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox auto-arm-on-cap.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox auto-arm-on-cap.sh",
             "timeout": 60
           }
         ]
@@ -56,7 +56,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox guard-worker-context-handoff.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox guard-worker-context-handoff.sh",
             "timeout": 15
           }
         ]
@@ -66,7 +66,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox peer-taint-gate.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox peer-taint-gate.sh",
             "timeout": 10
           }
         ]
@@ -78,7 +78,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox auto-arm-on-subagent-cap.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox auto-arm-on-subagent-cap.sh",
             "timeout": 60
           }
         ]
@@ -88,12 +88,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox detect-dirty-primary.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox detect-dirty-primary.sh",
             "timeout": 15
           },
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox memory-bash-line-check.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox memory-bash-line-check.sh",
             "timeout": 15
           }
         ]
@@ -103,7 +103,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox detect-token-in-output.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox detect-token-in-output.sh",
             "timeout": 60
           }
         ]
@@ -113,7 +113,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox peer-taint-mark.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox peer-taint-mark.sh",
             "timeout": 15
           }
         ]
@@ -123,7 +123,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox phi-read-mark.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox phi-read-mark.sh",
             "timeout": 15
           }
         ]
@@ -134,7 +134,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox --lifecycle check-update-available.sh+inject-initiative.sh+inject-where-are-we.sh+inject-doc-freshness.sh+record-primary-baseline.sh+peer-taint-resume.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { echo \"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); hook did not run\" >&2; exit 1; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox --lifecycle check-update-available.sh+inject-initiative.sh+inject-where-are-we.sh+inject-doc-freshness.sh+record-primary-baseline.sh+peer-taint-resume.sh",
             "timeout": 60
           }
         ]
@@ -145,17 +145,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox --lifecycle refresh-where-are-we-on-end.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { echo \"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); hook did not run\" >&2; exit 1; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox --lifecycle refresh-where-are-we-on-end.sh",
             "timeout": 15
           },
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox --lifecycle jira-nudge-on-end.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { echo \"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); hook did not run\" >&2; exit 1; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox --lifecycle jira-nudge-on-end.sh",
             "timeout": 15
           },
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox --lifecycle end-session-wiki.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { echo \"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); hook did not run\" >&2; exit 1; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox --lifecycle end-session-wiki.sh",
             "timeout": 30
           }
         ]
@@ -166,7 +166,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".codex/run-hook.sh --sandbox --lifecycle telegram-session-end.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { echo \"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); hook did not run\" >&2; exit 1; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox --lifecycle telegram-session-end.sh",
             "timeout": 3
           }
         ]

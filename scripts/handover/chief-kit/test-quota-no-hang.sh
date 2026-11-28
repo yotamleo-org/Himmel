@@ -2,13 +2,14 @@
 # shellcheck disable=SC2016  # the single-quoted bodies are scripts written to files and run by bash -c, expanded there
 # scripts/handover/chief-kit/test-quota-no-hang.sh - T1 of the shared PR watcher plan, the RED suite for the quota gate.
 #
-#   test-quota-no-hang.sh [--caller <name>] [--mode <stub mode>] [--keep] [--strict] [--full]
+#   test-quota-no-hang.sh [--caller <name>] [--mode <stub mode>] [--keep] [--strict] [--full] [--slow <sec>]
 #     --caller  run one caller's rows (go.sh, ready-check.sh, cr-disposition.sh, tick.sh,
 #               next-dispatchable.sh, check-ci.sh, chief-wait.sh, pr-sweep.sh; scans =
 #               status-sweep.sh and focus-refresh.sh)
 #     --mode    run one stub mode only (debugging a row); --keep leaves the scratch tree
 #               (each row's out and stub.log) and prints its path
 #     --strict  ignore the KNOWN-RED marks: every failing row fails the suite (T1 pastes this)
+#     --slow    simulate a slow runner: every stub gh call sleeps <sec> first (debugging a bound row)
 #     --full    hung rows at DEFAULT settings (the only proof of a hung bound; up to ~45 min,
 #               run once per caller by hand at T12). Without it hung rows use the scaled seams
 #               and prove the branch taken (exit and wording), not the bound.
@@ -30,7 +31,8 @@ while [ "$#" -gt 0 ]; do
         --mode) MODE_ONLY="${2:-}"; shift 2 2>/dev/null || shift "$#" ;;
         --strict) STRICT=1; shift ;;
         --full) FULL=1; shift ;;
-        *) echo "usage: test-quota-no-hang.sh [--caller <name>] [--strict] [--full]" >&2; exit 2 ;;
+        --slow) export STUB_SLOW="${2:-}"; shift 2 2>/dev/null || shift "$#" ;;
+        *) echo "usage: test-quota-no-hang.sh [--caller <name>] [--strict] [--full] [--slow <sec>]" >&2; exit 2 ;;
     esac
 done
 case "$ONLY" in *.sh) ONLY="${ONLY%.sh}" ;; esac
@@ -64,6 +66,7 @@ STUBBIN="$tmp/stubbin"; mkdir -p "$STUBBIN"
 cat > "$STUBBIN/gh" <<'STUB'
 #!/usr/bin/env bash
 mode="${STUB_MODE:-healthy}"
+[ -z "${STUB_SLOW:-}" ] || sleep "$STUB_SLOW"
 tok=main
 [ -n "${STUB_READ_TOKEN:-}" ] && [ "${GH_TOKEN:-}" = "$STUB_READ_TOKEN" ] && tok=read
 [ "$tok" = read ] && [ -n "${STUB_DELAY:-}" ] && sleep "$STUB_DELAY"
@@ -205,6 +208,23 @@ names_limit() {
     fi
 }
 
+REF_CALLS=20 REF_BASE_MS=60 FACTOR_CAP=2
+slow_factor() {
+    local t0 t1 i f
+    if [ -n "${SLOW_FACTOR_FORCE:-}" ]; then
+        f=$SLOW_FACTOR_FORCE
+    else
+        t0=$(date +%s%N)
+        case "$t0" in "" | *[!0-9]*) echo 1; return 0 ;; esac
+        for ((i = 0; i < REF_CALLS; i++)); do STUB_MODE=healthy "$STUBBIN/gh" api rate_limit > /dev/null 2>&1; done
+        t1=$(date +%s%N)
+        f=$(( ((t1 - t0) / 1000000 + REF_BASE_MS - 1) / REF_BASE_MS ))
+    fi
+    [ "$f" -ge 1 ] || f=1
+    [ "$f" -le "$FACTOR_CAP" ] || f=$FACTOR_CAP
+    echo "$f"
+}
+
 exec_row() {
     local bound="$1"
     shift
@@ -214,20 +234,31 @@ exec_row() {
     ROW_RC=$?
     t1=$(date +%s)
     ROW_SECS=$((t1 - t0))
+    ROW_BOUND=$bound ROW_FACTOR=1
+    case "$ROW_RC" in 124 | 137) ;; *)
+        if [ "$ROW_SECS" -gt "$bound" ]; then
+            ROW_FACTOR=$(slow_factor)
+            ROW_BOUND=$((bound * ROW_FACTOR))
+        fi ;;
+    esac
     ROW_OUT="$(cat "$ROW_DIR/out" 2>/dev/null)"  # read-sink-ok: the row's own capture file
+}
+
+bound_line() {
+    case "$ROW_RC" in
+        124 | 137) echo "FAIL $1 $2 bound UNBOUNDED killed after ${ROW_SECS}s (limit $(($3 * 3))s)" ;;
+        *)
+            if [ "$ROW_SECS" -le "$ROW_BOUND" ]; then
+                echo "PASS $1 $2 bound ${ROW_SECS}s<=${ROW_BOUND}s$([ "$ROW_FACTOR" -le 1 ] || echo " (${3}s x$ROW_FACTOR, a slow runner)")"
+            else
+                echo "FAIL $1 $2 bound ${ROW_SECS}s>${ROW_BOUND}s"
+            fi ;;
+    esac
 }
 
 judge_row() {
     local caller="$1" mode="$2" bound="$3" want="$4" class="$5" fp
-    local killed=0
-    case "$ROW_RC" in 124 | 137) killed=1 ;; esac
-    if [ "$killed" = 1 ]; then
-        emit "FAIL $caller $mode bound UNBOUNDED killed after ${ROW_SECS}s (limit $((bound * 3))s)"
-    elif [ "$ROW_SECS" -le "$bound" ]; then
-        emit "PASS $caller $mode bound ${ROW_SECS}s<=${bound}s"
-    else
-        emit "FAIL $caller $mode bound ${ROW_SECS}s>${bound}s"
-    fi
+    emit "$(bound_line "$caller" "$mode" "$bound")"
     case "$class" in
         none)  # the mode refuses nothing this caller reads: it proceeds, rc 0, and claims no limit
             emit "PASS $caller $mode names-limit n/a"
@@ -406,10 +437,10 @@ drive_go() {
             printf '%s\n' "HANDOVER_DIR=$cdir/root" "HIMMEL_REPO=$GATE_REPO" "GO_DEADLINE=1")
         exec_row 14 env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY -u CHIEF_SESSION_NAME \
             -u himmel_github_token_vm2 -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN "${cenv[@]}" bash "$script" 77 "$SHA"
-        if [ "$ROW_RC" = 11 ] && [ "$ROW_SECS" -le 14 ]; then
-            emit "PASS go.sh main-hung-cut deadline-fires rc=11 ${ROW_SECS}s<=14s"
+        if [ "$ROW_RC" = 11 ] && [ "$ROW_SECS" -le "$ROW_BOUND" ]; then
+            emit "PASS go.sh main-hung-cut deadline-fires rc=11 ${ROW_SECS}s<=${ROW_BOUND}s"
         else
-            emit "FAIL go.sh main-hung-cut deadline-fires rc=$ROW_RC ${ROW_SECS}s want rc=11 within 14s"
+            emit "FAIL go.sh main-hung-cut deadline-fires rc=$ROW_RC ${ROW_SECS}s want rc=11 within ${ROW_BOUND}s"
         fi
     fi
     EXTRA_ENV=""
@@ -768,6 +799,36 @@ suite_rows() {
     else
         emit "FAIL suite names-limit-control"
     fi
+    local saved_slow="${STUB_SLOW:-}" line
+    ROW_DIR="$tmp/bound-control"; mkdir -p "$ROW_DIR"
+    export STUB_SLOW=0.2
+    case "$(date +%s%N)" in
+        "" | *[!0-9]*) emit "PASS suite bound-slow-runner-control n/a (no ns clock: the factor is always 1)" ;;
+        *)
+            exec_row 3 bash -c 'for i in $(seq 22); do "$1" api rate_limit; done' _ "$STUBBIN/gh"
+            line=$(bound_line suite slow-runner 3)
+            case "$line" in
+                PASS*) if [ "$ROW_SECS" -gt 3 ] && [ "$ROW_FACTOR" -eq 2 ]; then emit "PASS suite bound-slow-runner-control $line"
+                       else emit "FAIL suite bound-slow-runner-control the row did not miss its bound or the factor is not capped at 2 (${ROW_SECS}s, x$ROW_FACTOR)"; fi ;;
+                *) emit "FAIL suite bound-slow-runner-control $line" ;;
+            esac ;;
+    esac
+    export SLOW_FACTOR_FORCE=1
+    exec_row 2 bash -c 'sleep 3'
+    unset SLOW_FACTOR_FORCE
+    line=$(bound_line suite pinned 2)
+    case "$line" in
+        FAIL*UNBOUNDED*) emit "FAIL suite bound-factor-1-control the row was killed, not judged late: $line" ;;
+        FAIL*) emit "PASS suite bound-factor-1-control $line" ;;
+        *) emit "FAIL suite bound-factor-1-control a row over its bound passed at factor 1: $line" ;;
+    esac
+    exec_row 1 bash -c 'exec sleep 600'
+    line=$(bound_line suite hang 1)
+    case "$line" in
+        FAIL*UNBOUNDED*) emit "PASS suite bound-hang-control $line" ;;
+        *) emit "FAIL suite bound-hang-control a command that never returns was not failed: $line" ;;
+    esac
+    if [ -n "$saved_slow" ]; then export STUB_SLOW="$saved_slow"; else unset STUB_SLOW; fi
 }
 
 want_caller() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ] || [ "$ONLY" = "$(out_name_of "$1")" ]; }
