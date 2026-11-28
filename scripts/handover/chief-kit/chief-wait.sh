@@ -1493,15 +1493,17 @@ page_denials_stuck() {
         ticket="$(ticket_of_doc "$ldoc")"
         cf="$d/$key.$pts.chief"
         if [ ! -e "$cf" ]; then
-            ( set -C; printf '%s\n' "$now" > "$cf" ) 2>/dev/null || continue  # swallow-ok: another waiter on this station woke its chief first
-            printf 'WAKE denial-stuck %s %s parked %s min on %s. Review it, then: bash %s/ack-denial.sh %s (the operator is paged if it is still parked in %s min)\n' \
-                "$label" "$cls" $(( (now - pts) / 60 )) "$ticket" "$HERE" "$label" $(( chief_window_secs / 60 ))
-            woke=0
-            continue
+            if ( set -C; printf '%s\n' "$now" > "$cf" ) 2>/dev/null && [ -s "$cf" ]; then  # swallow-ok: a marker that cannot be written or stays empty falls through to the operator page
+                printf 'WAKE denial-stuck %s %s parked %s min on %s. Review it, then: bash %s/ack-denial.sh %s (the operator is paged if it is still parked in %s min)\n' \
+                    "$label" "$cls" $(( (now - pts) / 60 )) "$ticket" "$HERE" "$label" $(( chief_window_secs / 60 ))
+                woke=0
+                continue
+            fi
+        else
+            chief_at="$(sed -n 1p "$cf" 2>/dev/null)"  # swallow-ok: an unreadable wake time falls back to the marker's mtime
+            case "$chief_at" in ''|*[!0-9]*) chief_at="$(stat -c %Y "$cf" 2>/dev/null)" || chief_at="$now" ;; esac  # gnu-ok: Linux-only kit; swallow-ok: no mtime holds the window open this pass
+            [ $(( now - chief_at )) -ge "$chief_window_secs" ] || continue
         fi
-        chief_at="$(sed -n 1p "$cf" 2>/dev/null)"  # swallow-ok: an unreadable wake time falls back to the marker's mtime
-        case "$chief_at" in ''|*[!0-9]*) chief_at="$(stat -c %Y "$cf" 2>/dev/null)" || chief_at="$now" ;; esac  # gnu-ok: Linux-only kit; swallow-ok: no mtime holds the window open this pass
-        [ $(( now - chief_at )) -ge "$chief_window_secs" ] || continue
         rc_name="$(rc_session_for "$label")"
         act="run ack-denial.sh $label"
         [ -z "$rc_name" ] || act="open the Remote Control session $rc_name in the Claude app, or run ack-denial.sh $label"

@@ -679,6 +679,7 @@ den_case() {
 }" > "$dir/acks/$key.page"
     [ "$ak" = none ] || printf 'leg=%s\ncount=1\nclass=PAUSE-RISK\nts=%s\n' "$label" $((P + ak)) > "$dir/acks/$key.ack"
     [ -z "${DEN_CHIEF:-}" ] || printf '%s\n' $((P + noff - DEN_CHIEF)) > "$dir/acks/$key.$P.chief"
+    [ -z "${DEN_CHIEF_LINK:-}" ] || ln -s "$dir/nowhere/marker" "$dir/acks/$key.$P.chief"
     if [ -n "${DEN_CHIEF_EMPTY:-}" ]; then : > "$dir/acks/$key.$P.chief"; touch -d "@$((P + noff - DEN_CHIEF_EMPTY))" "$dir/acks/$key.$P.chief"; fi  # gnu-ok: Linux-only kit
     if [ -n "${DEN_LEFTOVER:-}" ]; then
         git init -q "$dir/wt"; mkdir -p "$dir/wt/$label"
@@ -698,7 +699,9 @@ den_case() {
     [ -z "${DEN_UNAVAIL:-}" ] || sed -i "s/ denials=none/ denial-unavail=$label@$((P - ${DEN_REACH:-7200})) denials=none/" "$STUB/tick.line"  # gnu-ok: Linux-only kit
     I_SEED="$(new_inbox "$c")"
     DEN_NOW=$((P + noff))
+    [ -z "${DEN_RO:-}" ] || chmod 500 "$dir/acks"
     HIMMEL_DENIAL_ACK_DIR="$dir/acks" CHIEF_WAIT_WORKTREE_ROOT="$dir/wt" CHIEF_WAIT_PAGE_CMD="$STUB/pagek.sh" HIMMEL_TEST_FIXTURE="${DEN_FIXTURE:-1}" CHIEF_WAIT_NOW="$DEN_NOW" stuck_run "$c" --doc "$dir/chief.md" --workers-from "$dir/chief.fleet.json"
+    [ -z "${DEN_RO:-}" ] || chmod 700 "$dir/acks"
     unset I_SEED
 }
 den_wake() { grep '^WAKE denial-stuck ' "$WORK/$1.out" 2>/dev/null | cut -d' ' -f1-4 | paste -sd, -; }
@@ -739,6 +742,14 @@ DEN_UNAVAIL=1 DEN_REACH=2400 DEN_COMMIT=600 DEN_WIN=60 den_case dn12v N9 none no
 check "(11765) a page classed in a 60-minute window keeps it even when the waiter's default is 30: a 40-minute reach proves nothing" "" "$(den_acked_by dn12v N9)"
 DEN_UNAVAIL=1 DEN_REACH=2400 DEN_COMMIT=600 den_case dn12x N9 none none 900
 check "(11765) control: the same 40-minute reach covers the default 30-minute window: acked" "waiter-progress" "$(den_acked_by dn12x N9)"
+DEN_CHIEF_LINK=1 den_case dn1l N1 none none 1860
+check "(11765) a dangling entry at the chief-wake marker path never drops the record: the operator is paged" "denial-stuck" "$(pk_kinds)"
+if [ "$(id -u)" = 0 ]; then
+    pass "(11765) an unwritable ack dir pages the operator: skipped as root, where chmod does not bind"
+else
+    DEN_RO=1 den_case dn1r N1 none none 1860
+    check "(11765) an ack dir the waiter cannot write never drops the record: the operator is paged" "denial-stuck" "$(pk_kinds | cut -d, -f1)"
+fi
 DEN_CHIEF_EMPTY=600 den_case dn1e N1 none none 3660
 check "(11765) an empty chief-wake marker written 10 minutes ago still holds the chief's window" "0" "$(pk_n)"
 den_case dn3 himmel#81843b5d none none 1860
