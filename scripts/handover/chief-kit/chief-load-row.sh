@@ -33,16 +33,13 @@
 #                    holds it: in the result of a call that reads a `/tasks/<id>.output` file, or
 #                    in the <event> of a Monitor event turn. A line seen again from the same output
 #                    file counts once, however many turns later, and a line of a call that reads
-#                    several files counts once when any of them already gave it. A wake the chief
-#                    never read adds nothing, so the counts are a floor.
+#                    several files counts once when any of them already gave it
 #   boot_calls       calls from the session start to the first chief-wait.sh arm, the arm included;
 #                    null with no arm
 #   prev_tail_calls  calls in the predecessor's transcript after its own `chief.sh next` call. The
 #                    predecessor is the row whose next_shift is this shift (the key workers_start
-#                    uses); its transcript is the newest regular file among the 400 newest `*.jsonl`
-#                    under the projects tree whose first 64 KiB names that row's shift as its custom
-#                    title and that holds a `chief.sh next` call. Null with no such row, no such
-#                    transcript, or no such call; never estimated.
+#                    uses), its transcript the one titled for that row's shift. Null with no such
+#                    row, transcript or call; never estimated.
 #   ready_to_go_min  median minutes from a PR's first READY to the chief's first GO for it: a
 #                    `go.sh ... <pr> <sha>` call, or a SendMessage starting `[<label> ]GO [PR ]<pr> [at ]<sha>`;
 #                    READY is a worker message starting `READY <pr>` or a `WAKE ready <pr>` /
