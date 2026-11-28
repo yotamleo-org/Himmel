@@ -121,7 +121,7 @@ scan() {
             echo "reply-readback: cannot read $inbox.readback" >&2
             n=unrecorded ;;
     esac
-    render "$inbox" "$n" "$ask" "$text"
+    render "$inbox" "$n" "$ask" "$text" || return 1
     [ "$n" != unrecorded ]
 }
 

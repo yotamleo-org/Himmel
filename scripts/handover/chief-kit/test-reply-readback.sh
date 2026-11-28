@@ -36,7 +36,7 @@ mkdir -p "$WORK/inbox"; : > "$I"
 line='- 19:21Z [telegram from=1 chat=2 reply_to=77 quote="Needs you: extend the rule?" answers=4] Yes we should verify as part of completion of the work'
 out="$(bash "$RB" scan "$I" 0 "$line")"
 check "scan renders READ-BACK-OWED with the ask key and the reply text" \
-    "READ-BACK-OWED rb=1 ask=4 reply=\"Yes we should verify as part of completion of the work\" — send the operator a one-line read-back, then: bash scripts/handover/chief-kit/reply-readback.sh confirm $I 1 --words \"<their confirming words>\"" \
+    "READ-BACK-OWED rb=1 ask=4 reply=\"Yes we should verify as part of completion of the work\" — send the operator a one-line read-back, then: bash scripts/handover/chief-kit/reply-readback.sh confirm $(printf '%q' "$I") 1 --words \"<their confirming words>\"" \
     "$out"
 bash "$RB" scan "$I" 0 "$line" >/dev/null
 check "a replayed line (same offset) is recorded once" 1 "$(grep -c '^mark	' "$I.readback")"
