@@ -91,7 +91,7 @@
 #   {"schema": 1,
 #    "workers": [{"doc": "<absolute worker doc>", "label": "N<k>", "added": "<ISO-8601>"}]}
 # Every write emits `workers`, and the readers take `workers` only; a manifest written before
-# the rename (a `legs` array) is refused until scripts/setup/migrate-renamed-names.py rewrites it.
+# the rename is refused until scripts/setup/migrate-renamed-names.py rewrites it.
 # add requires --lane (native|claudex|openrouter|deepseek; a missing one is a usage error,
 # rc 2, before any lock or write) and stores it, and with --lockless stores `lockless: true`
 # (an eval/pilot row that holds no queue lock: tick reports NOLOCK and judges it by

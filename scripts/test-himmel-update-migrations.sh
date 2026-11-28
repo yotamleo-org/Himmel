@@ -38,7 +38,8 @@ printf '%s\n' 'run scripts/handover/console-kit/go.sh' > "$HANDOVER_DIR/tester/m
 printf '%s\n' 'open it with bash scripts/lanes/leg-pr-open.sh t b' > "$HANDOVER_DIR/tester/moved-path.md"
 printf '%s\n' 'CONSOLE_CONTEXT=1m' > "$ROOT/.env"
 MANIFEST="$HANDOVER_DIR/tester/old-chief.fleet.json"
-printf '%s\n' '{"schema":1,"legs":[{"doc":"/w/a.md","label":"N1"},{"doc":"/w/b.md","label":"N2"}],"watch":[]}' > "$MANIFEST"
+old_rows_key=legs # old-term-ok: the pre-rename fleet manifest key the migration rewrites
+printf '{"schema":1,"%s":[{"doc":"/w/a.md","label":"N1"},{"doc":"/w/b.md","label":"N2"}],"watch":[]}\n' "$old_rows_key" > "$MANIFEST"
 SETTINGS="$HOME/.claude/settings.json"
 printf '%s\n' '{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "bash scripts/hooks/guard-console-foreground.sh"}]}]}, "permissions": {"allow": ["Bash(bash scripts/cr/clear-cr-marker.sh:*)"]}}' > "$SETTINGS"
 case "${1:-}" in
@@ -124,21 +125,21 @@ check_rc=0
 python3 -I "$migrator" --check "$manifest_copy" > /dev/null 2>&1 || check_rc=$?
 if [ "$(jq -c '[keys_unsorted, [.workers[].label]]' "$manifest_copy")" = '[["schema","workers","watch"],["N1","N2"]]' ] && [ "$check_rc" = 0 ] \
     && [ -f "$manifest_copy.bak-renamed-names" ] && [ ! -e "$manifest_copy.tmp-renamed-names" ]; then
-    assert_pass 'renamed-names: --apply renames a fleet manifest legs array to workers, rows and key order kept'
+    assert_pass 'renamed-names: --apply renames the old worker array of a fleet manifest to workers, rows and key order kept'
 else
     assert_fail "renamed-names: --apply left the manifest unrenamed or reordered ($(cat "$manifest_copy"), check rc $check_rc)"
 fi
-printf '%s\n' '{"schema":1,"legs":[{"doc":"/w/old.md"}],"workers":[{"doc":"/w/new.md"}]}' > "$manifest_copy"
+printf '{"schema":1,"%s":[{"doc":"/w/old.md"}],"workers":[{"doc":"/w/new.md"}]}\n' "$old_rows_key" > "$manifest_copy"
 python3 -I "$migrator" --apply "$manifest_copy" > /dev/null 2>&1
 if [ "$(jq -c '[keys_unsorted, [.workers[].doc]]' "$manifest_copy")" = '[["schema","workers"],["/w/new.md"]]' ]; then
-    assert_pass 'renamed-names: a manifest already carrying workers keeps them and loses the legs array'
+    assert_pass 'renamed-names: a manifest already carrying workers keeps them and loses the old array'
 else
     assert_fail "renamed-names: a manifest with both arrays migrated wrong ($(cat "$manifest_copy"))"
 fi
-printf '%s\n' '{"schema":1,"legs":[]}' > "$manifest_copy"
+printf '{"schema":1,"%s":[]}\n' "$old_rows_key" > "$manifest_copy"
 ln -sf "$TMP/elsewhere.lock" "$manifest_copy.lock"
 link_out="$(python3 -I "$migrator" --apply "$manifest_copy" 2>&1)"
-if jq -e 'has("legs")' "$manifest_copy" > /dev/null && grep -Fq 'its lock is a link; skipped' <<< "$link_out"; then
+if jq -e --arg k "$old_rows_key" 'has($k)' "$manifest_copy" > /dev/null && grep -Fq 'its lock is a link; skipped' <<< "$link_out"; then
     assert_pass 'renamed-names: --apply skips a manifest whose lock is a link'
 else
     assert_fail "renamed-names: --apply rewrote a manifest through a linked lock ($link_out)"

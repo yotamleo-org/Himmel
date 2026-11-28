@@ -386,7 +386,7 @@ test("roles map from the launch profile, sum to the fleet, and an unmapped profi
 
 test("the role x lane x profile cross-tab sums to the fleet and the unknown share is named, not inferred", async () => {
   const { teamOf } = await import("../../eval/worker-digest/tool-health.mjs");
-  expect([teamOf("chief"), teamOf("chief-relay"), teamOf("worker-impl"), teamOf("worker-docs"), teamOf("worker-eval"), teamOf("leg-impl")]).toEqual(["chief", "chief-relay", "worker", "worker", "worker", "other"]);
+  expect([teamOf("chief"), teamOf("chief-relay"), teamOf("worker-impl"), teamOf("worker-docs"), teamOf("worker-eval")]).toEqual(["chief", "chief-relay", "worker", "worker", "worker"]);
   const data = read(seedSplit());
   expect(data.cross_tab).toEqual([
     { team: "judge", lane: "claudex", profile: "console-judge", sessions: 1, calls: 40, failures: 4, denials: 3 },

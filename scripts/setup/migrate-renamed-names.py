@@ -3,8 +3,8 @@
 
   migrate-renamed-names.py [--check | --dry-run | --apply] [--registry FILE] FILE...
 
-A fleet manifest (*.fleet.json) has its `legs` array renamed to `workers`, rows and key order kept; one that
-already carries `workers` loses its `legs` array, which no reader took over `workers`. --apply rewrites a
+A fleet manifest (*.fleet.json) has its pre-rename worker array renamed to `workers`, rows and key order kept;
+one that already carries `workers` loses the old array, which no reader took over `workers`. --apply rewrites a
 manifest under its own lock (<manifest>.lock, the one fleet-manifest.sh takes) and skips one whose lock is a link.
 Any other *.json FILE is a settings file: every slice W `path` row is rewritten in its hook commands: an old script or hook
 path becomes its new path, matched as a whole path run (the rule of move-renamed-dirs.sh). A permissions rule
@@ -27,6 +27,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT_EXT = (".sh", ".ts", ".mjs", ".js", ".py")
 SKIP_DIRS = {"fixtures", "node_modules", "testdata", "dist", ".git"}
+OLD_ROWS_KEY = "legs"  # old-term-ok: the pre-rename fleet manifest key this migration rewrites
 
 
 def live_names(root):
@@ -113,11 +114,11 @@ def rewrite_settings(text, paths):
 
 def rewrite_manifest(text):
     data = json.loads(text)
-    if not isinstance(data, dict) or "legs" not in data:
+    if not isinstance(data, dict) or OLD_ROWS_KEY not in data:
         return text, 0
     out = {}
     for k, v in data.items():
-        if k != "legs":
+        if k != OLD_ROWS_KEY:
             out[k] = v
         elif "workers" not in data:
             out["workers"] = v
