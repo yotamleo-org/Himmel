@@ -62,7 +62,7 @@ test('a Tests: trailer also satisfies the receipt check', () => {
 });
 
 test('no-upstream + branch exists with commits ahead of origin/main: push-block hint', () => {
-  const r = verifyReturn('glm/himmel-1640-x', {
+  const r = verifyReturn('glm/acme-1640-x', {
     exec: stubExec({ 'for-each-ref': '\n', 'rev-parse --verify': 'abc123\n', 'rev-list': '2\n' }),
   });
   assert.equal(r.verdict, 'FAILED');

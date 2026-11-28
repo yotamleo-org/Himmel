@@ -10,7 +10,7 @@ fail=0
 check() { [ "$1" = "$2" ] || { echo "FAIL: got '$1' want '$2'"; fail=1; }; }
 check "$(lane_classify glm/spike-a)"        claude
 check "$(lane_classify codex/hermes-task)"  cheap-codex
-check "$(lane_classify feat/himmel-654)"    claude
+check "$(lane_classify feat/acme-654)"    claude
 check "$(lane_classify main)"               claude
 check "$(lane_classify glmfoo)"             claude
 check "$(bash "$DIR/lane-classify.sh" codex/x)" cheap-codex

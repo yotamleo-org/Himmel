@@ -753,7 +753,7 @@ make_repo || exit 1
 write_marker "$tmp" "$sha"
 _pf_main=$(git -C "$tmp" rev-parse --verify refs/heads/main)
 _pf_side=$(git -C "$tmp" commit-tree "$_pf_main^{tree}" -p "$_pf_main" -m side)
-write_ledger "$tmp" "$(_pf_score 2026-11-01T03:39:00Z himmel-8519-spec)" "$(_pf_score 2026-11-01T04:21:00Z "${_pf_main:0:8}")" \
+write_ledger "$tmp" "$(_pf_score 2026-11-01T03:39:00Z acme-8519-spec)" "$(_pf_score 2026-11-01T04:21:00Z "${_pf_main:0:8}")" \
     "$(_pf_score 2026-11-01T05:00:00Z "${_pf_side:0:8}")" "$(_pf_row 2026-11-01T07:17:54Z "$sha")" \
     "$(_pf_score 2026-11-01T07:19:00Z "$sha")" "$(avail_ok "${sha:0:8}")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
@@ -762,7 +762,7 @@ rm -rf "$tmp"
 
 make_repo || exit 1
 write_marker "$tmp" "$sha"
-write_ledger "$tmp" "$(_pf_score 2026-10-01T10:00:00Z himmel-8519-spec)" "$(_pf_score 2026-11-01T10:00:00Z "$sha")" \
+write_ledger "$tmp" "$(_pf_score 2026-10-01T10:00:00Z acme-8519-spec)" "$(_pf_score 2026-11-01T10:00:00Z "$sha")" \
     "$(_pf_row 2026-11-01T11:00:00Z "$sha")" "$(avail_ok "${sha:0:8}")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 14 "4e-b a branch commit scored before the preflight → exit 14"
@@ -2568,8 +2568,8 @@ rm -rf "$tmp"
 make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_ledger "$tmp" \
-    "$(printf '{"kind":"finding","head":"himmel-8519-spec","branch":"feat/x","model":"codex","finding_id":"codex-1","severity":"imp","file":"","line":0,"artifact":"spec","verdict":"fixed"}')" \
-    "$(printf '{"kind":"finding","head":"himmel-8519-plan","branch":"feat/x","model":"claude","finding_id":"claude-18","severity":"imp","file":"","line":0,"artifact":"plan","verdict":"fixed"}')" \
+    "$(printf '{"kind":"finding","head":"acme-8519-spec","branch":"feat/x","model":"codex","finding_id":"codex-1","severity":"imp","file":"","line":0,"artifact":"spec","verdict":"fixed"}')" \
+    "$(printf '{"kind":"finding","head":"acme-8519-plan","branch":"feat/x","model":"claude","finding_id":"claude-18","severity":"imp","file":"","line":0,"artifact":"plan","verdict":"fixed"}')" \
     "$(avail_ok "${sha:0:8}")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 0 "8aa fixed spec and plan rows at non-commit heads need no variant-sweep record -> exit 0"
@@ -2579,8 +2579,8 @@ rm -rf "$tmp"
 make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_ledger "$tmp" \
-    "$(printf '{"kind":"finding","head":"himmel-8519-spec","branch":"feat/x","model":"codex","finding_id":"codex-1","severity":"imp","file":"","line":0,"artifact":"spec","verdict":"agreed"}')" \
-    "$(printf '{"kind":"finding","head":"himmel-8519-plan","branch":"feat/x","model":"claude","finding_id":"claude-18","severity":"imp","file":"","line":0,"artifact":"plan","verdict":"agreed"}')" \
+    "$(printf '{"kind":"finding","head":"acme-8519-spec","branch":"feat/x","model":"codex","finding_id":"codex-1","severity":"imp","file":"","line":0,"artifact":"spec","verdict":"agreed"}')" \
+    "$(printf '{"kind":"finding","head":"acme-8519-plan","branch":"feat/x","model":"claude","finding_id":"claude-18","severity":"imp","file":"","line":0,"artifact":"plan","verdict":"agreed"}')" \
     "$(avail_ok "${sha:0:8}")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 0 "8aa-agreed agreed spec and plan rows at non-commit heads clear the sweep gate and gate 4c -> exit 0"
@@ -2589,8 +2589,8 @@ rm -rf "$tmp"
 
 sweep_fixture
 write_ledger "$tmp" \
-    "$(printf '{"kind":"finding","head":"himmel-8519-spec","branch":"feat/x","model":"codex","finding_id":"codex-1","severity":"imp","file":"","line":0,"artifact":"spec","verdict":"agreed"}')" \
-    "$(printf '{"kind":"finding","head":"himmel-8519-plan","branch":"feat/x","model":"claude","finding_id":"claude-18","severity":"imp","file":"","line":0,"artifact":"plan","verdict":"agreed"}')" \
+    "$(printf '{"kind":"finding","head":"acme-8519-spec","branch":"feat/x","model":"codex","finding_id":"codex-1","severity":"imp","file":"","line":0,"artifact":"spec","verdict":"agreed"}')" \
+    "$(printf '{"kind":"finding","head":"acme-8519-plan","branch":"feat/x","model":"claude","finding_id":"claude-18","severity":"imp","file":"","line":0,"artifact":"plan","verdict":"agreed"}')" \
     "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"d1","severity":"imp","file":"a.sh","line":1,"verdict":"agreed"}' "$_r1")" \
     "$(avail_ok "${_tip:0:8}")"
 write_sweeps "$tmp" "SWEEP [d1@$_r1] class=unquoted path :: sites=a.sh:1, b.sh:4"
@@ -2604,7 +2604,7 @@ rm -rf "$tmp"
 make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_ledger "$tmp" \
-    "$(printf '{"kind":"finding","head":"himmel-8519-spec","branch":"feat/x","model":"codex","finding_id":"d2","severity":"imp","file":"a.sh","line":1,"verdict":"agreed"}')" \
+    "$(printf '{"kind":"finding","head":"acme-8519-spec","branch":"feat/x","model":"codex","finding_id":"d2","severity":"imp","file":"a.sh","line":1,"verdict":"agreed"}')" \
     "$(avail_ok "${sha:0:8}")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 14 "8aa-diff-nonhex an agreed diff row at a non-commit head is refused -> exit 14"
@@ -2612,8 +2612,8 @@ if grepq "$LAST_CLEAR_OUT" -F 'REFUSED reason=missing-variant-sweep'; then pass;
     fail "8aa-diff-nonhex must stop at the sweep gate: $LAST_CLEAR_OUT"; fi
 _nh_rc=0
 _nh_out=$(cd "$tmp" && bash "$tmp/scripts/cr/review-round.sh" promote --branch feat/x --head "$sha" 2>&1) || _nh_rc=$?
-if [ "$_nh_rc" -eq 3 ] && grepq "$_nh_out" -F 'still-open d2@himmel-8'; then pass; else
-    fail "8aa-diff-nonhex promote must hold d2@himmel-8519-spec (rc=$_nh_rc): $_nh_out"; fi
+if [ "$_nh_rc" -eq 3 ] && grepq "$_nh_out" -F 'still-open d2@acme-851'; then pass; else
+    fail "8aa-diff-nonhex promote must hold d2@acme-8519-spec (rc=$_nh_rc): $_nh_out"; fi
 rm -rf "$tmp"
 
 sweep_fixture
@@ -2638,19 +2638,19 @@ rm -rf "$tmp"
 
 sweep_fixture
 write_ledger "$tmp" \
-    "$(printf '{"kind":"finding","head":"himmel-8519-spec","branch":"feat/x","model":"codex","finding_id":"s2","severity":"sug","file":"a.sh","line":1,"artifact":"spec","verdict":"agreed"}')" \
+    "$(printf '{"kind":"finding","head":"acme-8519-spec","branch":"feat/x","model":"codex","finding_id":"s2","severity":"sug","file":"a.sh","line":1,"artifact":"spec","verdict":"agreed"}')" \
     "$(avail_ok "${_tip:0:8}")"
-append_ledger "$tmp" "8aa-rekey re-key the spec row" amend --head himmel-8519-spec --id s2 --artifact spec --set "head=$_r1" --reason "the finding is about this commit"
+append_ledger "$tmp" "8aa-rekey re-key the spec row" amend --head acme-8519-spec --id s2 --artifact spec --set "head=$_r1" --reason "the finding is about this commit"
 write_sweeps "$tmp" "SWEEP [s2@$_r1] class=unquoted path :: sites=a.sh:1, b.sh:4"
 run_clear "$tmp" 14 "8aa-rekey a spec row re-keyed onto a commit stays open -> exit 14"
-if grepq "$LAST_CLEAR_OUT" -F 'REFUSED reason=unadjudicated-earlier-round' && grepq "$LAST_CLEAR_OUT" -F 'still-open s2@himmel-8'; then pass; else
+if grepq "$LAST_CLEAR_OUT" -F 'REFUSED reason=unadjudicated-earlier-round' && grepq "$LAST_CLEAR_OUT" -F 'still-open s2@acme-851'; then pass; else
     fail "8aa-rekey must refuse with reason=unadjudicated-earlier-round naming s2: $LAST_CLEAR_OUT"; fi
 rm -rf "$tmp"
 
 make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_ledger "$tmp" \
-    "$(printf '{"kind":"finding","head":"himmel-8519-spec","branch":"feat/x","model":"codex","finding_id":"codex-1","severity":"imp","file":"","line":0,"artifact":"spec","verdict":""}')" \
+    "$(printf '{"kind":"finding","head":"acme-8519-spec","branch":"feat/x","model":"codex","finding_id":"codex-1","severity":"imp","file":"","line":0,"artifact":"spec","verdict":""}')" \
     "$(avail_ok "${sha:0:8}")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 14 "8aa-empty an undecided spec row at a non-commit head stays open -> exit 14"
@@ -2671,15 +2671,15 @@ rm -rf "$tmp"
 make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_ledger "$tmp" \
-    "$(printf '{"kind":"finding","head":"himmel-8519-spec","branch":"feat/x","model":"codex","finding_id":"codex-1","severity":"imp","file":"","line":0,"artifact":"spec","verdict":"agreed"}')" \
-    "$(printf '{"kind":"finding","head":"himmel-8519-plan","branch":"feat/x","model":"claude","finding_id":"claude-18","severity":"imp","file":"","line":0,"artifact":"plan","verdict":"agreed"}')" \
+    "$(printf '{"kind":"finding","head":"acme-8519-spec","branch":"feat/x","model":"codex","finding_id":"codex-1","severity":"imp","file":"","line":0,"artifact":"spec","verdict":"agreed"}')" \
+    "$(printf '{"kind":"finding","head":"acme-8519-plan","branch":"feat/x","model":"claude","finding_id":"claude-18","severity":"imp","file":"","line":0,"artifact":"plan","verdict":"agreed"}')" \
     "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"d1","severity":"sug","file":"a.sh","line":1,"verdict":"agreed"}' "${sha:0:8}")" \
     "$(avail_ok "${sha:0:8}")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 14 "8ab an agreed diff finding with no sweep record is still refused beside spec and plan rows -> exit 14"
 if grepq "$LAST_CLEAR_OUT" -F 'REFUSED reason=missing-variant-sweep' && grepq "$LAST_CLEAR_OUT" -F "d1@${sha:0:8}"; then pass; else
     fail "8ab must refuse missing-variant-sweep naming d1@${sha:0:8}: $LAST_CLEAR_OUT"; fi
-if grepq "$LAST_CLEAR_OUT" -F 'himmel-8519-spec' || grepq "$LAST_CLEAR_OUT" -F 'himmel-8519-plan'; then
+if grepq "$LAST_CLEAR_OUT" -F 'acme-8519-spec' || grepq "$LAST_CLEAR_OUT" -F 'acme-8519-plan'; then
     fail "8ab must not name the spec or plan rows: $LAST_CLEAR_OUT"; else pass; fi
 if marker_exists "$tmp"; then pass; else fail "8ab: marker must REMAIN"; fi
 rm -rf "$tmp"

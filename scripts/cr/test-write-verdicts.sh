@@ -35,9 +35,9 @@ check "$(cat "$git_dir/cr-aggregate-verdicts/t1")" "VERDICT [coderabbit-3] = una
 check "$(cat "$git_dir/cr-prior-blocking/t1")" "VERDICT [x-1] = disproved
 VERDICT [codex-adv-2] = agreed" "T2 prior-blocking untouched by aggregate write"
 
-( cd "$repo" && printf 'VERDICT [a-1] = conflict\n' | bash "$SCRIPT" prior-blocking --branch feat/himmel-2131/sub )
+( cd "$repo" && printf 'VERDICT [a-1] = conflict\n' | bash "$SCRIPT" prior-blocking --branch feat/acme-2131/sub )
 check "$?" "0" "T3 rc"
-check "$(cat "$git_dir/cr-prior-blocking/feat/himmel-2131/sub")" "VERDICT [a-1] = conflict" "T3 contents"
+check "$(cat "$git_dir/cr-prior-blocking/feat/acme-2131/sub")" "VERDICT [a-1] = conflict" "T3 contents"
 
 mkdir -p "$git_dir/cr-prior-blocking"
 printf 'SENTINEL — do not overwrite' >"$git_dir/cr-prior-blocking/t4"

@@ -54,7 +54,7 @@ rc=0; out=$(bash "$SCRIPT" --check "$tmp/leak.md" 2>&1) || rc=$?
 check "--check: leaked ticket key rc 1" "$rc" "1"
 contains "--check: names the section" "$out" "What you can now do"
 
-for shape in 'himmel-7' "${KL}-9" "${KP}-1/2"; do
+for shape in "$(printf %s "$KP" | tr "[:upper:]" "[:lower:]")-7" "${KL}-9" "${KP}-1/2"; do
     sed "s|^- The run page shows a live board\.|- Board work for $shape.|" "$tmp/gen.md" > "$tmp/shape.md"
     rc=0; out=$(bash "$SCRIPT" --check "$tmp/shape.md" 2>&1) || rc=$?
     check "--check: [$shape] in a user section rc 1" "$rc" "1"

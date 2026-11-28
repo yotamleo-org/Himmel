@@ -509,7 +509,7 @@ check "a malformed --deferred-to is rejected" "$?" "2"
 
 CR_LEDGER="$AM" bash "$LA" finding --branch b --head AH5 --model glm --id glm-3 --severity imp --file f --line 1 --verdict deferred --deferred-to "HI-1x" --reason r 2>/dev/null
 check "ticket key with a trailing non-digit is rejected (glob-vs-regex)" "$?" "2"
-CR_LEDGER="$AM" bash "$LA" finding --branch b --head AH5 --model glm --id glm-3 --severity imp --file f --line 1 --verdict deferred --deferred-to "himmel-1" --reason r 2>/dev/null
+CR_LEDGER="$AM" bash "$LA" finding --branch b --head AH5 --model glm --id glm-3 --severity imp --file f --line 1 --verdict deferred --deferred-to "acme-1" --reason r 2>/dev/null
 check "lowercase ticket key is rejected" "$?" "2"
 CR_LEDGER="$AM" bash "$LA" finding --branch b --head AH6 --model glm --id glm-4 --severity imp --file f --line 1 --verdict deferred --deferred-to "HI-1" --reason r --fu-class hardening --fu-why no-check
 check "a minimal well-formed ticket key is accepted" "$?" "0"
@@ -612,11 +612,11 @@ CR_LEDGER="$AT" bash "$LA" attempt --branch b --head TH4 --model glm --status ok
 check "attempt rejects a non-numeric --duration-secs" "$?" "2"
 
 DG="$tmp/delegation.jsonl"
-CR_LEDGER="$DG" bash "$LA" delegation --branch fix/himmel-2335-prcheck-anchor --head cccccccccccccccccccccccccccccccccccccccc --reason "diff touches scripts/cr/ - branch self-review required" --detail "anchor=fake-anchor-dir delegate=fake-delegate-dir"
+CR_LEDGER="$DG" bash "$LA" delegation --branch fix/acme-2335-prcheck-anchor --head cccccccccccccccccccccccccccccccccccccccc --reason "diff touches scripts/cr/ - branch self-review required" --detail "anchor=fake-anchor-dir delegate=fake-delegate-dir"
 check "delegation write exits 0" "$?" "0"
 check "delegation row shape: kind/branch/head/reason/detail" \
     "$(L="$DG" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).find(r=>r.kind==="delegation");console.log(o.kind+"|"+o.branch+"|"+o.head+"|"+o.reason+"|"+o.detail)')" \
-    "delegation|fix/himmel-2335-prcheck-anchor|cccccccccccccccccccccccccccccccccccccccc|diff touches scripts/cr/ - branch self-review required|anchor=fake-anchor-dir delegate=fake-delegate-dir"
+    "delegation|fix/acme-2335-prcheck-anchor|cccccccccccccccccccccccccccccccccccccccc|diff touches scripts/cr/ - branch self-review required|anchor=fake-anchor-dir delegate=fake-delegate-dir"
 check "delegation row has no artifact/perspective keys (not part of the delegation contract)" \
     "$(L="$DG" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).find(r=>r.kind==="delegation");console.log(("artifact" in o)+","+("perspective" in o))')" \
     "false,false"
@@ -634,7 +634,7 @@ CR_LEDGER="$DG" bash "$LA" delegation --branch b --head eeeeeeeeeeeeeeeeeeeeeeee
 check "delegation without --reason is refused (exit 2)" "$?" "2"
 check "delegation without --reason names --reason in the refusal" "$(grep -c -- '--reason' "$tmp/dg-no-reason.err")" "1"
 
-CR_LEDGER="$DG" bash "$LA" delegation --branch fix/himmel-2335-prcheck-anchor --head cccccccccccccccccccccccccccccccccccccccc --reason "diff touches scripts/cr/ - branch self-review required" --detail "anchor=fake-anchor-dir delegate=fake-delegate-dir"
+CR_LEDGER="$DG" bash "$LA" delegation --branch fix/acme-2335-prcheck-anchor --head cccccccccccccccccccccccccccccccccccccccc --reason "diff touches scripts/cr/ - branch self-review required" --detail "anchor=fake-anchor-dir delegate=fake-delegate-dir"
 check "delegation identical repeat exits 0 (not a refusal)" "$?" "0"
 check "delegation identical repeat still appends a SECOND row (never deduped)" \
     "$(grep -c '"kind":"delegation".*"head":"cccccccccccccccccccccccccccccccccccccccc"' "$DG")" "2"
