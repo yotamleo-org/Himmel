@@ -32,8 +32,9 @@
 #                    in the waiter's output file, so a `WAKE` line counts only where the transcript
 #                    holds it: in the result of a call that reads a `/tasks/<id>.output` file, or
 #                    in the <event> of a Monitor event turn. A line seen again from the same output
-#                    file counts once, however many turns later. A wake the chief never read adds
-#                    nothing, so the counts are a floor.
+#                    file counts once, however many turns later, and a line of a call that reads
+#                    several files counts once when any of them already gave it. A wake the chief
+#                    never read adds nothing, so the counts are a floor.
 #   boot_calls       calls from the session start to the first chief-wait.sh arm, the arm included;
 #                    null with no arm
 #   prev_tail_calls  calls in the predecessor's transcript after its own `chief.sh next` call. The
@@ -143,7 +144,7 @@ READY_MSG = re.compile(r"^\W*READY (\d+)\b")
 MERGED_MSG = re.compile(r"^\W*MERGED #(\d+)\b")
 GO_MSG = re.compile(r"^\s*(?:\S+\s+)?GO (?:PR )?(\d+)(?: at)? [0-9a-f]{7,40}\b")
 GO_SH = re.compile(r"(?<![\w.-])go\.sh\b[^;&|\n]*?\s(\d+)\s+[0-9a-f]{7,40}\b")
-WAITER_OUTPUT = re.compile(r"/tasks/[\w-]+\.output\b")
+WAITER_OUTPUT = re.compile(r"[^\s\"'\\]*/tasks/[\w-]+\.output(?![\w.-])")
 MERGED_LINE = re.compile(r"\bmerged=\d+ \(([^)]*)\)")
 PEER_BODY = re.compile(r"<(?:cross-session-message|teammate-message)[^>]*>\s*(.*?)\s*(?:</(?:cross-session-message|teammate-message)>|$)", re.S)
 
@@ -234,12 +235,17 @@ def measure(file, expect):
     episode = 0
     trigger = None
 
-    def scan(text, t, source):
+    def first_sight(kind, sources, line):
+        keys = [(kind, s, line) for s in sources]
+        if any(k in seen for k in keys):
+            return False
+        seen.update(keys)
+        return True
+
+    def scan(text, t, sources):
         for w in WAKE_LINE.finditer(text):
-            key = ("W", source, w.group(1).strip())
-            if key in seen:
+            if not first_sight("W", sources, w.group(1).strip()):
                 continue
-            seen.add(key)
             kinds[w.group(2)] += 1
             pr = None
             if w.group(2) == "ready":
@@ -252,9 +258,7 @@ def measure(file, expect):
             for pr in re.findall(r"#(\d+)", g.group(1)):
                 merged.setdefault(int(pr), t)
         for g in DUTY_GO_OWED.finditer(text):
-            key = ("D", source, g.group(1).strip())
-            if key not in seen:
-                seen.add(key)
+            if first_sight("D", sources, g.group(1).strip()):
                 m["go_owed"] += 1
 
     fh = open(file, errors="replace")
@@ -291,7 +295,7 @@ def measure(file, expect):
             m[trigger] += 1
             if trigger == "waiter":
                 for ev in re.findall(r"<event>(.*?)</event>", txt, re.S):
-                    scan(ev, t, ("event", episode))
+                    scan(ev, t, (("event", episode),))
             if trigger == "worker":
                 if "JUDGE-REQUEST" in txt:
                     m["judge_requests"] += 1
@@ -320,7 +324,7 @@ def measure(file, expect):
                 if not isinstance(b, dict) or b.get("type") != "tool_use":
                     continue
                 inp = b.get("input") or {}
-                reads_output[b.get("id")] = ",".join(sorted(set(WAITER_OUTPUT.findall(json.dumps(inp))))) or None
+                reads_output[b.get("id")] = tuple(sorted(set(WAITER_OUTPUT.findall(json.dumps(inp))))) or None
                 cmd = str(inp.get("command") or "")
                 if b.get("name") == "Bash":
                     if arm is None and runs_script(cmd, "chief-wait.sh"):

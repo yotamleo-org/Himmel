@@ -174,10 +174,29 @@ ND="$tmp/bucket-d"; mkdir -p "$ND"
 CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidd" bash "$W" --bucket "$ND" --shift S-D1 --next-shift S-D2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
 check "a WAKE line counts once per waiter output file (two files, one text: two; a reread after another turn: not again; a .output outside tasks/ is no waiter output)" "$(jq -c '.wakes_by_kind' "$ND/chief-load.jsonl")" '{"tick":2}'
 check "a go.sh call chained after auto-go.sh is the GO of its own PR" "$(jq -r '.ready_to_go_min' "$ND/chief-load.jsonl")" "1.5"
-mkfifo "$N/projects/p/fifo.jsonl"
+check "the fixture puts a FIFO named like a transcript under projects" "$(mkfifo "$N/projects/p/fifo.jsonl" && echo made)" "made"
 rc=0; CLAUDE_CONFIG_DIR="$N" timeout 30 bash "$W" --bucket "$ND" --shift S-D2 --next-shift S-D3 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1 || rc=$?
 check "a FIFO named like a transcript under projects does not block the predecessor search" "$rc $(tail -n 1 "$ND/chief-load.jsonl" | jq -r '"\(.shift) \(.prev_tail_calls)"')" "0 S-D2 null"
 rm "$N/projects/p/fifo.jsonl"
+
+side=11754aaa-0000-4000-8000-000000000006; sid=$side
+{
+    printf '{"type":"custom-title","customTitle":"S-E1","sessionId":"%s"}\n' "$sid"
+    asst 00:00:00 e1 Bash '{"command":"bash /k/chief-wait.sh"}'
+    asst 00:00:10 e2 Bash '{"command":"cat /tmp/p1/tasks/a.output"}' f1
+    res 00:00:11 f1 "WAKE tick x"
+    asst 00:00:20 e3 Bash '{"command":"cat /tmp/p1/tasks/a.output /tmp/p1/tasks/b.output"}' f2
+    res 00:00:21 f2 $'WAKE tick x\nWAKE tick y'
+    asst 00:00:30 e4 Bash '{"command":"cat /tmp/pa/tasks/b1.output"}' f3
+    res 00:00:31 f3 "WAKE doctor ok"
+    asst 00:00:40 e5 Bash '{"command":"cat /tmp/pb/tasks/b1.output"}' f4
+    res 00:00:41 f4 "WAKE doctor ok"
+    asst 00:00:50 e6 Bash '{"command":"cat /tmp/p1/tasks/a.output.bak"}' f5
+    res 00:00:51 f5 "WAKE bak x"
+} > "$N/projects/p/$side.jsonl"
+NE="$tmp/bucket-e"; mkdir -p "$NE"
+CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$side" bash "$W" --bucket "$NE" --shift S-E1 --next-shift S-E2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
+check "a line a single-file read gave is not counted again by a later read of that file with another; the same id in two directories is two files; a name that only starts like an output file is none" "$(jq -c '.wakes_by_kind' "$NE/chief-load.jsonl")" '{"tick":2,"doctor":2}'
 
 NF="$tmp/bucket-bf"; mkdir -p "$NF"; bf="$NF/chief-load-backfill.jsonl"
 sid=$sidn; fx S-BF > "$tmp/old-chief.jsonl"
