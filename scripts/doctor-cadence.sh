@@ -209,7 +209,7 @@ holds_maintenance() { # <primary root>
 # cmd_run is a plain pass; cmd_arm/cmd_status/cmd_disarm are the contract
 # test-wizard-cadence-registry.sh lints every registry row for.
 cmd_run() (
-    local root out keys new="" k sev lock_rc id detail="" item new_n=0 shown=0 knock_on=0 todo="" cause="" graph_alerts="" delivered=1 want kind
+    local root out keys new="" k sev lock_rc id detail="" item new_n=0 shown=0 knock_on=0 todo="" cause="" graph_alerts="" delivered=1 want kind failed_sevs=""
     local sent_dir="${CADENCE_ALERT_DEDUPE_DIR:-${HOME:-}/.himmel/state/cadence-alert-sent}"
     root="$(resolve_primary)" || { echo "doctor-cadence: cannot resolve the primary checkout" >&2; return 2; }
     mkdir -p "$STATE_DIR" || return 2
@@ -280,14 +280,26 @@ cmd_run() (
         kind=""; [ "$want" = FAIL ] && kind=doctor-fail
         CADENCE_ALERT_KIND="$kind" CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 bash "$root/scripts/luna/cadence-alert.sh" fail himmel-doctor "$new_n new finding$([ "$new_n" -eq 1 ] || echo s): $detail" "$out" \
             "${cause:-a doctor check reports a problem it did not at the previous run}" \
-            "${todo:-run bash scripts/himmel-doctor.sh and read the lines for the ids above}" || delivered=0
+            "${todo:-run bash scripts/himmel-doctor.sh and read the lines for the ids above}" || { delivered=0; failed_sevs="$failed_sevs $want"; }
     fi
     done
     # alerted.tsv is still the PREVIOUS run here: a WARN in both is persisting.
     [ "$first" -eq 0 ] && file_persisting_warns "$root" "$keys" "$out"
     # advance the baseline only after a delivered alert; a disappeared finding
     # leaves it, so one that comes back alerts again.
-    if [ "$delivered" -eq 0 ]; then rm -f "$kf"; return 1; fi
+    if [ "$delivered" -eq 0 ]; then
+        local merged
+        merged="$(mktemp "$STATE_DIR/.keys.XXXXXX")" || { rm -f "$kf"; return 1; }
+        for want in FAIL WARN; do
+            case "$failed_sevs" in
+                *" $want"*) [ ! -f "$STATE_DIR/alerted.tsv" ] || grep "^$want " "$STATE_DIR/alerted.tsv" >> "$merged" || true ;;
+                *) grep "^$want " "$kf" >> "$merged" || true ;;
+            esac
+        done
+        mv -f "$merged" "$STATE_DIR/alerted.tsv"
+        rm -f "$kf"
+        return 1
+    fi
     mv -f "$kf" "$STATE_DIR/alerted.tsv"
     return 0
 )

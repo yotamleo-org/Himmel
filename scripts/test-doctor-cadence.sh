@@ -277,6 +277,23 @@ run_cad_ok "the retry run"
 check "the next run retries the undelivered alert" 1 "$(sent_n)"
 case "$(tail -1 "$SENT")" in *C55-new*) pass "the retried alert names the finding" ;; *) fail "the retried alert names the finding" ;; esac
 case "$(cat "$STATE/alerted.tsv")" in *C55-new*) pass "a delivered send advances the baseline" ;; *) fail "a delivered send advances the baseline" ;; esac
+cat > "$W/send-warn-down.sh" <<'SH'
+#!/usr/bin/env bash
+[ "$HIMMEL_ALERT_KIND" = cadence:himmel-doctor ] && [ -e "$WARN_DOWN" ] && exit 1
+printf '%s|%s\n' "$HIMMEL_ALERT_KIND" "$1" >> "$SENT"
+SH
+chmod +x "$W/send-warn-down.sh"
+rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
+doctor_out "" "C99-base"; run_cad_ok "the per-kind baseline run"
+doctor_out "C1-new" "C99-base C2-new"
+export WARN_DOWN="$W/warn-down"; : > "$WARN_DOWN"
+CADENCE_ALERT_SEND_CMD="$W/send-warn-down.sh" run_cad
+check "a WARN send that fails makes the run exit 1" 1 "$?"
+check "the FAIL went out in that run" 1 "$(grep -c '^doctor-fail|' "$SENT")"
+rm -f "$WARN_DOWN"; : > "$SENT"
+CADENCE_ALERT_SEND_CMD="$W/send-warn-down.sh" run_cad_ok "the run after the WARN sender recovers"
+check "the next run re-sends only the WARN" 1 "$(sent_n)"
+case "$(cat "$SENT")" in "cadence:himmel-doctor|"*"C2-new"*) pass "the re-sent line is the WARN" ;; *) fail "the re-sent line is the WARN (got: $(cat "$SENT"))" ;; esac
 # the sender exits 0 on a failed send unless the caller opts in to the delivery status.
 CADENCE_ALERT_SEND_CMD="$W/send-fail.sh" CADENCE_ALERT_DEDUPE_DIR="$W/sent-rc" CADENCE_ALERT_FILE="$W/a-rc.log" bash "$P/scripts/luna/cadence-alert.sh" fail legy why /x.log 2>/dev/null
 check "a failed send exits 0 by default" 0 "$?"
