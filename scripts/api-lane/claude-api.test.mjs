@@ -791,7 +791,7 @@ function routeFixture(access, dotenv) {
 test('an alert goes to the operator chat in access.json as the api-lane-alert kind, and a chat id in .env is never read', () => {
   const op = routeFixture({ allowFrom: ['1234567'] }, 'TELEGRAM_CHAT_ID=1111111\nTELEGRAM_GROUP_CHAT_ID=-7654321\n');
   assert.equal(op.go().status, 2);
-  assert.match(op.sends(), /^args=.*scripts\/telegram\/chief-route\.ts reply --kind api-lane-alert 1234567 kind eval, account \?, refused \(exit 2\): /m);
+  assert.match(op.sends(), /^args=.*\/telegram\/chief-route\.ts reply --kind api-lane-alert 1234567 kind eval, account \?, refused \(exit 2\): /m);
   assert.doesNotMatch(op.sends(), /7654321|1111111/);
   assert.equal(op.stamps().length, 1, 'a delivered alert stamps the hour');
   assert.equal(op.undelivered().length, 0);
