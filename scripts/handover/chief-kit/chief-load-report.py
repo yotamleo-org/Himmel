@@ -3,7 +3,12 @@
 
   chief-load-report.py <bucket dir | chief-load.jsonl> [--last N] [--workers N]
 
-Reads the rows chief-load-row.sh appends at each chief handover; writes nothing.
+Reads the rows chief-load-row.sh appends at each chief handover, and the backfill rows it appends to
+chief-load-backfill.jsonl beside the record; writes nothing. A schema 1 row, a schema 2 row and a
+backfill row (backfill: true, null for what a transcript cannot give) all read; a key a row lacks is
+null. The two files are keyed by shift: for a shift in both, the live row is taken and only its null
+fields are filled from the backfill row, so no shift counts twice. A shift only the backfill file
+holds comes first, in file order, then the live rows.
 
 Prints one line per shift of the last N (default 7): workers mean, hours, start-up context (at the
 first waiter arm), end context, the shift's tokens per live worker-hour and the handover reason.
@@ -25,6 +30,37 @@ import statistics
 import sys
 
 
+def read_rows(path):
+    rows, seen = [], set()
+    with open(path, errors="replace") as fh:
+        for line in fh:
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(r, dict):
+                continue
+            s = r.get("shift")
+            if isinstance(s, str):
+                if s in seen:
+                    continue
+                seen.add(s)
+            rows.append(r)
+    return rows
+
+
+def join(live, backfill):
+    by_shift = {r["shift"]: r for r in backfill if isinstance(r.get("shift"), str)}
+    out = [r for r in backfill if r.get("shift") not in {x.get("shift") for x in live}]
+    for r in live:
+        row = dict(r)
+        for k, v in by_shift.get(r.get("shift"), {}).items():
+            if k != "backfill" and row.get(k) is None and v is not None:
+                row[k] = v
+        out.append(row)
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("record")
@@ -34,19 +70,20 @@ def main(argv=None):
     if a.workers is not None and not (math.isfinite(a.workers) and a.workers > 0):
         ap.error("--workers must be a finite number above 0")
     path = os.path.join(a.record, "chief-load.jsonl") if os.path.isdir(a.record) else a.record
-    rows = []
+    backfill_path = os.path.join(os.path.dirname(path), "chief-load-backfill.jsonl")
     try:
-        with open(path, errors="replace") as fh:
-            for line in fh:
-                try:
-                    r = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(r, dict):
-                    rows.append(r)
+        backfill = read_rows(backfill_path) if os.path.isfile(backfill_path) else []
     except OSError as e:
-        print("chief-load-report: cannot read %s: %s" % (path, e.strerror), file=sys.stderr)
+        print("chief-load-report: cannot read %s: %s" % (backfill_path, e.strerror), file=sys.stderr)
         return 2
+    try:
+        live = read_rows(path)
+    except OSError as e:
+        if not (backfill and not os.path.exists(path)):
+            print("chief-load-report: cannot read %s: %s" % (path, e.strerror), file=sys.stderr)
+            return 2
+        live = []
+    rows = join(live, backfill)
     rows = rows[-a.last:] if a.last > 0 else rows
     num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
     full = [r for r in rows if all(num(r.get(k)) for k in ("hours", "workers_mean", "ctx_start", "ctx_end"))
