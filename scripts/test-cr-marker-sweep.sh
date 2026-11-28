@@ -31,11 +31,7 @@ trap cleanup EXIT
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
 
-# ── shared setup ─────────────────────────────────────────────────────────────
-
 TMP_ROOT=$(mktemp -d)
-# TMP_ROOT_UNIX stays as the POSIX path — needed for PATH prepend in Git Bash.
-# TMP_ROOT may be converted to a Windows-style path for git commands on Windows.
 TMP_ROOT_UNIX="$TMP_ROOT"
 if command -v cygpath >/dev/null 2>&1; then
     TMP_ROOT=$(cygpath -m "$TMP_ROOT")
@@ -48,8 +44,6 @@ git init -q --initial-branch=main "$REPO" 2>/dev/null || {
 }
 git -C "$REPO" -c user.email=t@test.com -c user.name=t commit -q --allow-empty -m "init"
 git -C "$REPO" branch -m main 2>/dev/null || true
-# Forge seam: clean-garden resolves the forge from origin; a github
-# origin selects the github backend (bare `gh` via the stub on PATH).
 git -C "$REPO" remote add origin https://github.com/owner/repo.git
 
 COMMON_DIR=$(git -C "$REPO" rev-parse --git-common-dir)
@@ -57,7 +51,6 @@ case "$COMMON_DIR" in /*|?:/*|?:\\*) ;; *) COMMON_DIR="$REPO/$COMMON_DIR" ;; esa
 CR_DIR="${COMMON_DIR}/cr-pending"
 mkdir -p "$CR_DIR"
 
-# Helper: write a fake marker file (branch name may include '/').
 write_marker() {
     local branch="$1"
     local marker="${CR_DIR}/${branch}"
@@ -65,15 +58,9 @@ write_marker() {
     printf '2026-06-12T00:00:00+00:00 | deadbeef\n' > "$marker"
 }
 
-# Helper: stub gh binary that returns configurable open-PR counts.
-# Writes a script to $TMP_ROOT_UNIX/bin/gh and returns the UNIX-path bin dir
-# so callers can prepend it to PATH correctly in Git Bash.
 make_stub_gh() {
-    # Use TMP_ROOT_UNIX (POSIX path) — Windows-style paths don't work as
-    # PATH entries in Git Bash even with a leading forward slash.
     local stub_dir="$TMP_ROOT_UNIX/bin"
     mkdir -p "$stub_dir"
-    # $1 = branch name, $2 = open count for that branch (others → 0)
     local branch="${1:-__none__}"
     local count="${2:-0}"
     cat > "$stub_dir/gh" <<STUB
@@ -110,9 +97,6 @@ STUB
 
 run_sweep_only() {
     local stub_bin_dir="$1"
-    # Run clean-garden --prune-only in the repo; PATH prepend provides stub gh.
-    # We capture output and exit code; the prune phase finds zero non-primary
-    # worktrees (repo has no extra worktrees) so only the sweep runs.
     (
         # shellcheck disable=SC2030  # PATH override scoped to this subshell on purpose
         export PATH="${stub_bin_dir}:${PATH}"
@@ -120,8 +104,6 @@ run_sweep_only() {
         bash "$CLEAN_GARDEN" prune 2>&1
     )
 }
-
-# ── Test A: branch still exists locally → KEEP ───────────────────────────────
 
 echo "TEST A: branch exists locally -> marker kept"
 git -C "$REPO" checkout -q -b feat/alive
@@ -141,11 +123,8 @@ case "$out" in
     *) fail "A: expected 'kept (branch exists)' in output" "out: $out" ;;
 esac
 
-# ── Test B: branch gone, open PR → KEEP ──────────────────────────────────────
-
 echo "TEST B: branch gone locally, open PR -> marker kept"
 write_marker "feat/open-pr"
-# Do NOT create the local branch — it's "gone".
 
 STUB_BIN=$(make_stub_gh "feat/open-pr" 1)
 out=$(run_sweep_only "$STUB_BIN")
@@ -160,11 +139,8 @@ case "$out" in
     *) fail "B: expected 'open PR' note in output" "out: $out" ;;
 esac
 
-# ── Test C: branch gone, no open PR → SWEEP ──────────────────────────────────
-
 echo "TEST C: branch gone, no open PR -> marker swept"
 write_marker "fix/stale-merged"
-# Branch does not exist locally; stub gh returns 0 open PRs.
 
 STUB_BIN=$(make_stub_gh "__none__" 0)
 out=$(run_sweep_only "$STUB_BIN")
@@ -179,13 +155,8 @@ case "$out" in
     *) fail "C: expected 'swept' in output" "out: $out" ;;
 esac
 
-# ── Test D: gh unavailable → SWEEP based on local branch only ────────────────
-
 echo "TEST D: gh unavailable, branch gone -> marker swept (local-only fallback)"
 write_marker "chore/no-gh-branch"
-# No local branch. An empty PATH-prepend dir does NOT hide a real gh later on
-# PATH, so simulate unavailability the way clean-garden detects it: a stub gh
-# whose `auth status` fails -> HAVE_GH=0 -> local-only fallback.
 NOAUTH_BIN="$TMP_ROOT_UNIX/noauthbin"
 mkdir -p "$NOAUTH_BIN"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$NOAUTH_BIN/gh"
@@ -198,8 +169,6 @@ if [ -f "${CR_DIR}/chore/no-gh-branch" ]; then
 else
     pass "D: marker swept (gh unavailable, branch gone)"
 fi
-
-# ── Test E: dry-run does not delete markers ───────────────────────────────────
 
 echo "TEST E: --dry-run does not delete markers"
 write_marker "fix/dry-run-test"
@@ -222,11 +191,8 @@ case "$dry_out" in
     *) fail "E: expected dry-run sweep message" "out: $dry_out" ;;
 esac
 
-# ── Test F: gh present but query fails → KEEP (unknown ≠ no PR) ──────────────
-
 echo "TEST F: gh query fails -> marker kept (PR state unknown)"
 write_marker "fix/gh-flaky"
-# Stub gh that succeeds for auth/repo detection but FAILS pr-list queries.
 FLAKY_BIN="$TMP_ROOT_UNIX/flakybin"
 mkdir -p "$FLAKY_BIN"
 cat > "$FLAKY_BIN/gh" <<'STUB'
@@ -254,8 +220,6 @@ case "$out" in
     *"PR state unknown"*) pass "F: warn message names unknown PR state" ;;
     *) fail "F: expected 'PR state unknown' warning" "out: $out" ;;
 esac
-
-# ── Summary ──────────────────────────────────────────────────────────────────
 
 echo
 echo "===================================="

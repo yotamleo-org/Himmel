@@ -43,7 +43,6 @@ rc_is() { [ "$(rc_of "$1")" = "$2" ]; }
 has_ref() { git -C "$REPO" rev-parse --verify -q "$1" >/dev/null; }
 ref_is() { [ "$(git -C "$REPO" rev-parse --verify -q "$1")" = "$2" ]; }
 
-# ── shared setup ─────────────────────────────────────────────────────────────
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-wt-orphans.XXXXXX") || exit 1
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
@@ -69,8 +68,6 @@ mkdir -p "$WT_HOME"
 HANDOVER_ROOT="$TMP_ROOT/handover-root"
 mkdir -p "$HANDOVER_ROOT"
 
-# Stub gh: feat/* = merged PR at its tip, open/* = open PR, anything else has
-# no PR. A state=open listing returns the open rows only, like the real API.
 STUB_DIR="$TMP_ROOT/bin"
 mkdir -p "$STUB_DIR"
 cat > "$STUB_DIR/gh" <<'STUB'
@@ -93,8 +90,6 @@ exit 0
 STUB
 chmod +x "$STUB_DIR/gh"
 
-# mk_wt <name> <branch> [commit] — a branch worktree; commit=1 adds one
-# commit off main so the tip is not on main.
 mk_wt() {
     local name="$1" branch="$2" wt="$WT_HOME/$1"
     git -C "$REPO" worktree add -q "$wt" -b "$branch" >/dev/null 2>&1 || { echo "setup: worktree add $name failed" >&2; exit 1; }
@@ -104,8 +99,6 @@ mk_wt() {
     fi
     echo "$wt"
 }
-# mk_detached <name> [commit] — a detached HEAD worktree; commit=1 leaves a
-# commit no ref points at (the shepherd/judge shape after its run).
 mk_detached() {
     local name="$1" wt="$WT_HOME/$1"
     git -C "$REPO" worktree add -q --detach "$wt" main >/dev/null 2>&1 || { echo "setup: worktree add $name failed" >&2; exit 1; }
@@ -116,7 +109,6 @@ mk_detached() {
     echo "$wt"
 }
 
-# run_wt <args...> — prints combined output then "rc=<n>".
 run_wt() {
     (
         export PATH="${RACE_PATH:+$RACE_PATH:}$STUB_DIR:$PATH"
@@ -131,7 +123,6 @@ run_wt() {
     )
 }
 
-# ── case 1: prune reclaims a detached tree ───────────────────────────────────
 echo "CASE 1: fleet prune reclaims an idle detached tree"
 WT_DET=$(mk_detached det-off 1) || exit 1
 DET_TIP=$(git -C "$WT_DET" rev-parse HEAD)
@@ -142,8 +133,6 @@ WT_DET_IGN=$(mk_detached det-ignored) || exit 1
 printf '.env\n' >> "$(git -C "$WT_DET_IGN" rev-parse --git-common-dir)/info/exclude"
 printf 'SECRET=1\n' > "$WT_DET_IGN/.env"
 WT_MERGED=$(mk_wt merged feat/merged 1) || exit 1
-# An unpushed local-only ref is a ticket's only copy: neither its own
-# worktree's reclaim nor a detached tree sitting on its tip may drop the ref.
 WT_LOCALONLY=$(mk_wt localonly fix/local-only 1) || exit 1
 LOCAL_TIP=$(git -C "$WT_LOCALONLY" rev-parse HEAD)
 WT_DET_ONLOCAL="$WT_HOME/det-onlocal"
@@ -169,21 +158,17 @@ expect "1: unpushed local-only ref still at its tip" "$out" ref_is refs/heads/fi
 expect "1: detached tree on a local-only tip reclaimed" "$out" is_gone "$WT_DET_ONLOCAL"
 expect_not "1: a tip a local ref reaches gets no extra pin" "$out" has_ref "refs/heads/wip/detached-${LOCAL_TIP:0:12}"
 
-# ── case 2: the idle gate keeps a fresh detached tree ────────────────────────
 echo "CASE 2: idle gate"
 WT_FRESH=$(mk_detached det-fresh) || exit 1
 out=$(WORKTREE_ORPHAN_HOURS=1 run_wt prune)
 expect "2: rc=0" "$out" rc_is "$out" 0
 expect "2: freshly used detached tree kept under a 1h gate" "$out" is_dir "$WT_FRESH"
 
-# ── case 3: --only reclaims a named detached tree regardless of age ──────────
 echo "CASE 3: --only <detached>"
 out=$(WORKTREE_ORPHAN_HOURS=1 run_wt prune --only "$WT_FRESH")
 expect "3: rc=0" "$out" rc_is "$out" 0
 expect "3: --only reclaimed the detached tree" "$out" is_gone "$WT_FRESH"
 
-# A commit landing after the worktree list was read: the git shim commits in
-# the tree at the first git call matching RACE_ON, after the prune's checks.
 RACE_DIR="$TMP_ROOT/race-bin"
 mkdir -p "$RACE_DIR"
 cat > "$RACE_DIR/git" <<'SHIM'
@@ -203,7 +188,6 @@ expect "3: a detached tree whose HEAD moved during the prune is kept" "$out" is_
 expect "3: its new commit is still checked out" "$out" test "$(git -C "$WT_RACE" log -1 --format=%s 2>/dev/null)" = race
 expect "3: the moved tree is reported" "$out" grepq "$out" "moved during prune"
 [ -z "$RACE_TIP" ] || git -C "$REPO" worktree remove --force "$WT_RACE" >/dev/null 2>&1
-# The same race on a merged branch tree: branch -D would take the new commit.
 WT_BRACE=$(mk_wt brace feat/brace 1) || exit 1
 out=$(RACE_ON="status --porcelain --untracked-files=no" REAL_GIT="$(command -v git)" RACE_WT="$WT_BRACE" RACE_DONE="$TMP_ROOT/brace-done" RACE_PATH="$RACE_DIR" run_wt prune --only "$WT_BRACE")
 expect "3: the branch race fired" "$out" test -e "$TMP_ROOT/brace-done"
@@ -212,7 +196,6 @@ expect "3: its branch still holds the new commit" "$out" test "$(git -C "$REPO" 
 expect "3: the moved branch is reported" "$out" grepq "$out" "feat/brace moved during prune"
 git -C "$REPO" worktree remove --force "$WT_BRACE" >/dev/null 2>&1
 
-# ── case 4: --orphans flags every unheld leftover ────────────────────────────
 echo "CASE 4: prune --orphans"
 WT_NOPR=$(mk_wt nopr fix/no-pr 1) || exit 1
 WT_MDIRTY=$(mk_wt mdirty feat/mdirty 1) || exit 1
@@ -221,11 +204,11 @@ WT_OPEN=$(mk_wt openpr open/live 1) || exit 1
 WT_LOCKED=$(mk_wt locked fix/locked 1) || exit 1
 git -C "$REPO" worktree lock "$WT_LOCKED" >/dev/null 2>&1
 WT_RESUME=$(mk_wt resumed fix/resumed 1) || exit 1
-printf -- '---\nresume_cwd: %s\n---\n\n# resume\n' "$WT_RESUME" > "$HANDOVER_ROOT/HIMMEL-1-N1b-x-RESUME.md"
+printf -- '---\nresume_cwd: %s\n---\n\n# resume\n' "$WT_RESUME" > "$HANDOVER_ROOT/ACME-1-N1b-x-RESUME.md"
 WT_OLDRESUME=$(mk_wt oldresume fix/old-resume 1) || exit 1
-printf -- '---\nresume_cwd: %s\n---\n' "$WT_OLDRESUME" > "$HANDOVER_ROOT/HIMMEL-2-N2b-x-RESUME.md"
+printf -- '---\nresume_cwd: %s\n---\n' "$WT_OLDRESUME" > "$HANDOVER_ROOT/ACME-2-N2b-x-RESUME.md"
 old_ts=$(date -d '30 days ago' +%Y%m%d%H%M 2>/dev/null || date -v-30d +%Y%m%d%H%M) || { echo "setup: no date form for 30 days ago" >&2; exit 1; }
-touch -t "$old_ts" "$HANDOVER_ROOT/HIMMEL-2-N2b-x-RESUME.md" || { echo "setup: touch -t failed" >&2; exit 1; }
+touch -t "$old_ts" "$HANDOVER_ROOT/ACME-2-N2b-x-RESUME.md" || { echo "setup: touch -t failed" >&2; exit 1; }
 
 out=$(run_wt prune --orphans)
 expect "4: rc=1 on an orphan" "$out" rc_is "$out" 1
@@ -243,7 +226,6 @@ expect "4: read-only: merged dirty tree untouched" "$out" is_dir "$WT_MDIRTY"
 out=$(WORKTREE_ORPHAN_HOURS=1 run_wt prune --orphans)
 expect "4b: a tree touched within the idle window is held" "$out" rc_is "$out" 0
 
-# ── case 5: ceiling alarm well below the hard ceiling ────────────────────────
 echo "CASE 5: ceiling alarm"
 out=$(HIMMEL_WORKTREE_ALARM=2 WORKTREE_ORPHAN_HOURS=1 run_wt prune --orphans)
 expect "5: rc=1 at the alarm" "$out" rc_is "$out" 1
@@ -251,13 +233,11 @@ expect "5: CEILING line names live/ceiling" "$out" grepq "$out" -E "^CEILING [0-
 out=$(HIMMEL_WORKTREE_ALARM=99 WORKTREE_ORPHAN_HOURS=1 run_wt prune --orphans)
 expect_not "5: no CEILING line under the alarm" "$out" grepq "$out" "^CEILING"
 
-# ── case 6: flag hygiene ─────────────────────────────────────────────────────
 echo "CASE 6: --orphans takes no other flag"
 out=$(run_wt prune --orphans --dry-run)
 expect "6: --orphans --dry-run refused" "$out" rc_is "$out" 1
 expect "6: refusal names --orphans" "$out" grepq "$out" -- "--orphans"
 
-# ── case 7: prune reclaims a clean parked branch tree, never its branch ─────
 echo "CASE 7: fleet prune reclaims an idle clean branch tree with no open PR"
 git -C "$REPO" push -q origin main >/dev/null 2>&1 || { echo "setup: push main failed" >&2; exit 1; }
 WT_PARK=$(mk_wt park fix/park 1) || exit 1
@@ -307,7 +287,6 @@ expect "7: a tree whose branch a live worker doc names is kept" "$out" is_dir "$
 expect "7: a branch that only shares the doc's branch prefix is reclaimed" "$out" is_gone "$WT_PARK_DOC2"
 HANDOVER_DIR="$HANDOVER_ROOT" bash "$SCRIPT_DIR/handover/queue-lock.sh" release "$HANDOVER_ROOT/worker-live.md" >/dev/null 2>&1 || true
 
-# a lock doc that cannot be read leaves "no live worker names this branch" unproven
 WT_PARK_UNREAD=$(mk_wt parkunread fix/park-unread 1) || exit 1
 printf -- '---\nresume_cwd: %s/elsewhere\n---\n\nbranch fix/other\n' "$TMP_ROOT" > "$HANDOVER_ROOT/worker-unread.md"
 HANDOVER_DIR="$HANDOVER_ROOT" bash "$SCRIPT_DIR/handover/queue-lock.sh" acquire "$HANDOVER_ROOT/worker-unread.md" "orphans-test-unread-$$" >/dev/null 2>&1 \

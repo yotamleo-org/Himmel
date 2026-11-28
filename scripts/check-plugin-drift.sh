@@ -95,12 +95,9 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# Paths are env-overridable so the test harness can point at fixtures.
 MJSON="${DRIFT_MJSON:-$ROOT/marketplace/.claude-plugin/marketplace.json}"
-UPSTREAMS="${DRIFT_UPSTREAMS:-$ROOT/scripts/plugin-upstreams.json}"  # per-plugin true-upstream overrides (may be absent)
+UPSTREAMS="${DRIFT_UPSTREAMS:-$ROOT/scripts/plugin-upstreams.json}"
 PLUGINS_DIR="${DRIFT_PLUGINS_DIR:-$ROOT/marketplace/plugins}"
-# A pin-holds row with "release": "vm-proof" is lifted by VM proof, and the
-# route to that proof is the adopter's vm.mode, resolved once here.
 # shellcheck source=lib/vm-mode.sh
 . "$ROOT/scripts/lib/vm-mode.sh"
 if [ -f "$ROOT/scripts/lib/gh-read.sh" ]; then
@@ -110,8 +107,6 @@ if [ -f "$ROOT/scripts/lib/gh-read.sh" ]; then
 else
   gh_read() { gh "$@"; }
 fi
-# A resolver error (rc 2) is not a configured none: it offers only "fix the
-# config", never the operator-ack route.
 vm_mode_load
 VM_PROOF_RELEASE="$(vm_proof_route)"
 case $? in
@@ -120,9 +115,6 @@ case $? in
   *) VM_PROOF_RELEASE="vm-proof: vm.mode config error (${VM_MODE_NOTE:-scripts/lib/vm-mode.sh did not load}), held until fixed; fix ~/.himmel/config.json (docs/setup/vm-mode.md)" ;;
 esac
 
-# check_manifest_versions — the --manifest-only check. Local
-# only, no gh/network, so it can run on every commit. Fails closed: an
-# unreadable/unparsable manifest counts as bad, never a silent pass.
 check_manifest_versions() {
   if ! command -v python3 >/dev/null 2>&1; then
     echo "check-plugin-drift --manifest-only: python3 not available — cannot verify plugin manifest versions." >&2
@@ -169,36 +161,7 @@ if [ "${1:-}" = "--manifest-only" ]; then
   exit $?
 fi
 
-# check_bump_required — the --bump-required check. A commit (or
-# PR range) that changes a marketplace/plugins/<p>/ file must raise that
-# plugin's .claude-plugin/plugin.json "version" strictly above the base's, so
-# himmel-update refreshes the version-keyed install caches at once and two
-# contents never ship under one version. A bump with no other change in that
-# plugin (a manifest edit beyond "version" counts as a change) is refused.
-# A release cut (a change to the root VERSION file, which only the release-cut
-# PR makes) raises every plugin it touches above the base, bump-only included.
-# The manifest keeps its "version" field (check_manifest_versions). Range mode, non-release: a version equal to the base tip's passes only when the PR raised it there from the same
-# old version the base moved from, and no first-parent commit since the merge-base touched VERSION; a release cut stays strictly above the tip.
-#
-# Two modes, both git-diff based (never DRIFT_PLUGINS_DIR — that override
-# exists for the network-free class above; this check is inherently
-# range-based, so its fixtures are throwaway git repos, not bare directories):
-#   - no arg:      staged diff (`git diff --cached`) — the pre-commit shape.
-#   - <base-ref>:  <base-ref>...HEAD selects the PR's changes and versions
-#                  compare the merge-base to HEAD, so a version change that
-#                  landed on the base is never this PR's; a release cut also
-#                  compares against <base-ref> itself (the current-base CI shape).
-#
-# No marketplace.json entry currently pins a "version" field for a
-# directory-sourced (local) plugin — only the two git-remote plugins
-# (claude-obsidian, plannotator-effective-html) carry a version-shaped field,
-# and it's a `ref`/`sha` pin, not a `version` key, and neither has files under
-# marketplace/plugins/ (they're fetched from their own upstream repos) — so
-# they never enter this gate's diff scope. The existing pinned-remote drift
-# check above (the `gh api` sweep) is what catches THEIR staleness. If a future
-# local plugin's marketplace.json entry ever gains a "version" key, extend this
-# check then; today it would be dead code.
-manifest_version() {  # <git object spec> — prints its "version", empty when absent or unreadable
+manifest_version() {
   git show "$1" 2>/dev/null | python3 -c 'import json,sys
 try:
     print(json.load(sys.stdin).get("version",""))
@@ -206,7 +169,7 @@ except Exception:
     print("")' 2>/dev/null
 }
 
-manifest_rest() {  # <git object spec> — its manifest without "version", canonical, "!" when unreadable
+manifest_rest() {
   git show "$1" 2>/dev/null | python3 -c 'import json,sys
 try:
     d=json.load(sys.stdin)
@@ -246,7 +209,7 @@ check_bump_required() {
   local rel="marketplace/plugins"
   local changed release
   local diff_rc rel_rc
-  local vref=""  # the version a non-release change must rise above (set once old_ref is known)
+  local vref=""
   if [ -n "$base_ref" ]; then
     if ! git rev-parse --verify --quiet "$base_ref" >/dev/null 2>&1; then
       echo "ERR check-plugin-drift --bump-required: cannot resolve base ref '$base_ref'" >&2
@@ -259,12 +222,6 @@ check_bump_required() {
     changed="$(git -c core.quotePath=false diff --no-renames --name-only --diff-filter=ACMRD "${base_ref}...HEAD" -- "$rel")"; diff_rc=$?
     release="$(git diff --no-renames --name-only "${base_ref}...HEAD" -- VERSION)"; rel_rc=$?
   else
-    # Mid-merge (GH #2205): the staged diff against HEAD carries everything the
-    # merged-in parent brought, so count only what the merge result adds over
-    # MERGE_HEAD (the branch's own work) and compare versions against it too.
-    # Only a merge-forward qualifies: MERGE_HEAD must already be on the default
-    # branch. Any other incoming branch (feature into main, feature into
-    # feature) keeps the HEAD diff so its own plugin edits stay visible.
     if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
       local dref
       for dref in refs/remotes/origin/main refs/heads/main refs/remotes/origin/master refs/heads/master; do
@@ -276,9 +233,6 @@ check_bump_required() {
     fi
     changed="$(git -c core.quotePath=false diff --cached --no-renames --name-only --diff-filter=ACMRD "$old_ref" -- "$rel")"; diff_rc=$?
     release="$(git diff --cached --no-renames --name-only "$old_ref" -- VERSION)"; rel_rc=$?
-    # A later commit on a branch that already bumped needs no second bump: compare
-    # with where the branch left the default branch, not with the previous commit
-    # (a merge-forward already compares with MERGE_HEAD, the base tip).
     vref="$old_ref"
     if [ "$old_ref" = "HEAD" ]; then
       local dref mbase
@@ -295,8 +249,6 @@ check_bump_required() {
     echo "ERR check-plugin-drift --bump-required: git diff failed (rc=$diff_rc/$rel_rc) — cannot determine changed plugin files" >&2
     return 1
   fi
-  # quotePath=false still C-quotes names holding a quote, backslash, TAB or LF;
-  # the name sed cannot attribute such a line to a plugin, so refuse it.
   case $'\n'"$changed" in
     *$'\n"'*)
       echo "ERR check-plugin-drift --bump-required: a changed path under $rel/ is quoted by git and cannot be attributed to a plugin — rename it" >&2
@@ -315,9 +267,6 @@ check_bump_required() {
   while IFS= read -r name; do
     [ -n "$name" ] || continue
     local manifest="$rel/$name/.claude-plugin/plugin.json"
-    # A plugin removed whole needs no version: nothing is tracked at its path on
-    # the new side (no trailing slash, so a symlink swapped in still counts)
-    # AND marketplace.json no longer lists it (a move out stays listed).
     local remaining mjson listed new_spec
     if [ -n "$base_ref" ]; then
       remaining="$(git ls-tree -r --name-only HEAD -- "$rel/$name")"
@@ -328,7 +277,6 @@ check_bump_required() {
       mjson="$(git show ":marketplace/.claude-plugin/marketplace.json" 2>/dev/null)"
       new_spec=":$manifest"
     fi
-    # Unreadable or unparsable marketplace.json counts as listed: fail closed.
     listed="$(printf '%s' "$mjson" | python3 -c 'import json,sys
 n=sys.argv[1]
 try:
@@ -342,19 +290,15 @@ except Exception:
     fi
     local old_ver new_ver tip_ver
     if [ -z "$release" ]; then
-      # A staged commit is judged as the branch so far (index against the branch base),
-      # so a version-only follow-up commit is not a bare bump; range mode already is.
       local cmp_ref="$old_ref" cchanged="$changed"
       if [ -z "$base_ref" ] && [ "$vref" != "$old_ref" ]; then
         cmp_ref="$vref"
         cchanged="$(git -c core.quotePath=false diff --cached --no-renames --name-only --diff-filter=ACMRD "$vref" -- "$rel/$name")" || cchanged="$changed"
       fi
-      # Newly introduced (absent at the base of the comparison AND on the live base): nothing to compare.
       if ! git cat-file -e "$cmp_ref:$manifest" 2>/dev/null \
          && { [ -z "$base_ref" ] || ! git cat-file -e "$base_ref:$manifest" 2>/dev/null; }; then
         continue
       fi
-      # A change = any changed file but the manifest, or a manifest edit beyond "version".
       local substantive=0 f
       while IFS= read -r f; do
         case "$f" in
@@ -374,13 +318,12 @@ except Exception:
         fi
         continue
       fi
-      # The version must rise above the base tip (the live base in range mode).
       local tip_ref="$vref"
       if [ -n "$base_ref" ] && git cat-file -e "$base_ref:$manifest" 2>/dev/null; then
         tip_ref="$base_ref"
       fi
       if ! git cat-file -e "$tip_ref:$manifest" 2>/dev/null; then
-        continue  # plugin.json absent at the base — nothing to compare against
+        continue
       fi
       tip_ver="$(manifest_version "$tip_ref:$manifest")"
       if [ -z "$new_ver" ] || ! version_above "$tip_ver" "$new_ver"; then
@@ -398,13 +341,12 @@ except Exception:
       fi
       continue
     fi
-    # A release cut raises every plugin it touches above the base tip.
     local tip_ref="$old_ref"
     if [ -n "$base_ref" ] && git cat-file -e "$base_ref:$manifest" 2>/dev/null; then
       tip_ref="$base_ref"
     fi
     if ! git cat-file -e "$tip_ref:$manifest" 2>/dev/null; then
-      continue  # plugin.json newly introduced — nothing to compare against
+      continue
     fi
     tip_ver="$(manifest_version "$tip_ref:$manifest")"
     new_ver="$(manifest_version "$new_spec")"
@@ -433,12 +375,6 @@ if [ "${1:-}" = "--bump-required" ]; then
   exit $?
 fi
 
-# Portable replacement for `sort -V | tail -1`: GNU-only (BSD sort on macOS has
-# no -V), which would silently leave `latest`/`hi` empty on macOS and either
-# mark a tag_release check UNCHECKED or misreport it as BEHIND. Reads
-# newline-separated version strings on stdin (optional leading 'v', extra
-# non-numeric suffixes tolerated) and prints the one with the highest
-# major.minor.patch — via the python3 this class already requires.
 highest_version() {
   python3 -c '
 import re, sys
@@ -458,16 +394,6 @@ if lines:
 '
 }
 
-# pin_hold_reason <eco> <key> <current> <latest_reviewed> — the reason of the
-# scripts/upstreams/pin-holds.json row for this pin, or nothing. A row applies
-# only while the pin is still at `current` AND upstream's newest is still
-# `latest_reviewed` (a leading v is ignored on both sides) and the row's optional
-# `eligible` time (UTC, YYYY-MM-DDTHH:MMZ) has not passed; anything newer, or a
-# passed time, re-raises BEHIND. An unreadable file, row or time prints nothing,
-# so it reads BEHIND, never HELD. DRIFT_NOW (same format) stands in for the
-# clock in tests. eco "plugin" = a marketplace pin by plugin name
-# (current/latest_reviewed are SHAs for a plain pin, versions for a fork
-# override); eco "upstream" = a scripts/upstreams.json row by its name.
 pin_hold_reason() {
   python3 -c 'import datetime as d,json,os,sys
 p,e,k,c,l,vm,now=sys.argv[1:8]
@@ -494,10 +420,6 @@ if ! command -v python3 >/dev/null 2>&1; then
   echo "  ? python3 not available — cannot parse marketplace.json; pinned-remote class UNCHECKED."
   incomplete=1
 else
-  # Capture the parser output + its exit status separately, so a python3 crash
-  # (the Windows Store stub can wedge) is treated as UNCHECKED, never as "0 pins".
-  # Each line: name|repo|ref|upstream_repo|track|synced_base (last three empty
-  # unless scripts/plugin-upstreams.json declares a true-upstream override).
   IFS= read -r -d '' _pins_py <<'PY' || true
 import json, os, sys
 m = json.load(open(sys.argv[1]))
@@ -542,52 +464,30 @@ for name, o in ups.items():
                     o.get("tag_prefix", "")]))
 PY
   pins_out="$(python3 -c "$_pins_py" "$MJSON" "$UPSTREAMS" 2>/dev/null | tr -d '\r')"
-  pins_rc=$?  # pipefail makes this the pipeline's status (= python3's, if it failed)
+  pins_rc=$?
   if [ "$pins_rc" -ne 0 ]; then
     echo "  ? marketplace.json / plugin-upstreams.json parse failed (python3 error) — pinned-remote class UNCHECKED."
     incomplete=1
   else
     while IFS='|' read -r name repo ref up_repo up_track up_base up_prefix; do
       [ -n "$name" ] || continue
-      # Sub-case (b): fork with a true-upstream override. The marketplace `repo`
-      # is OUR fork; check the named upstream's latest STABLE version TAG against
-      # synced_base. We use the highest stable semver tag (sort -V), NOT the
-      # GitHub Releases API: releases/latest silently omits tag-only releases,
-      # which would read as CURRENT while upstream had actually moved — exactly
-      # the false-negative this script's header forbids. Prereleases are excluded
-      # below (a stale same-version prerelease would otherwise read as BEHIND).
       if [ -n "$up_repo" ]; then
         if [ "$up_track" != "release" ]; then
           echo "  $name: ? upstream override has unknown track='$up_track' — UNCHECKED"
           incomplete=1
           continue
         fi
-        # A malformed override (missing synced_base) must be UNCHECKED, never a
-        # comparison — else a real upstream tag != "" reads as a phantom BEHIND.
         if [ -z "$up_base" ]; then
           echo "  $name: ? upstream override missing synced_base — UNCHECKED (fix scripts/plugin-upstreams.json)"
           incomplete=1
           continue
         fi
-        # Capture raw tags first and gate on gh's EXIT STATUS (a pipe would mask
-        # it behind sort/tail). per_page=100 so the newest tag is in the page.
         tags_raw="$(gh_read api "repos/$up_repo/tags?per_page=100" --jq '.[].name' 2>/dev/null)"; api_rc=$?
         if [ "$api_rc" -ne 0 ] || [ -z "$tags_raw" ]; then
           echo "  $name: ? true upstream unreachable ($up_repo tags) — UNCHECKED"
           incomplete=1
           continue
         fi
-        # Consider STABLE version tags only (vMAJOR.MINOR[.PATCH], no -suffix).
-        # synced_base is a stable release; including prereleases would let a stale
-        # same-version prerelease (e.g. v1.9.2-alpha, which keys equal to v1.9.2
-        # under highest_version) be picked as "latest" and read as a phantom
-        # BEHIND against a current base. A real new stable release still trips
-        # the BEHIND path. highest_version, not `sort -V | tail -1`: BSD sort
-        # has no -V, and this was the last live GNU-only site.
-        # tag_prefix: a repo with several tag streams (impeccable:
-        # skill-v* is the skill, engine-v* the CLI) names the one it pins; only
-        # that stream is compared. The prefix is stripped for the semver sort and
-        # restored on the winner so it compares equal to synced_base.
         if [ -n "$up_prefix" ]; then
           latest="$(printf '%s\n' "$tags_raw" | awk -v p="$up_prefix" 'index($0, p) == 1 { print substr($0, length(p) + 1) }' | grep -E '^[0-9]+\.[0-9]+(\.[0-9]+)?$' | highest_version)"
           [ -z "$latest" ] || latest="$up_prefix$latest"
@@ -612,17 +512,12 @@ PY
         fi
         continue
       fi
-      # Sub-case (a): plain pin — ref must be a 40-hex SHA to compare against HEAD.
-      # A non-SHA ref (tag/branch) with no override can't be compared meaningfully.
       if ! printf '%s' "$ref" | grep -qE '^[0-9a-f]{40}$'; then
         echo "  $name: ? non-SHA ref '$ref' with no upstream override — UNCHECKED (declare it in scripts/plugin-upstreams.json)"
         incomplete=1
         continue
       fi
       head="$(gh_read api "repos/$repo/commits/HEAD" --jq '.sha' 2>/dev/null)"; api_rc=$?
-      # Gate on gh's EXIT STATUS, not stdout emptiness: gh api prints a non-empty
-      # error body to stdout on HTTP 4xx/5xx. Also require a 40-hex sha so any
-      # error/`null` payload is UNCHECKED, never compared.
       if [ "$api_rc" -ne 0 ] || ! printf '%s' "$head" | grep -qE '^[0-9a-f]{40}$'; then
         echo "  $name: ? upstream unreachable ($repo) — UNCHECKED"
         incomplete=1
@@ -657,20 +552,12 @@ for pin in "$ROOT"/marketplace/plugins/*/UPSTREAM_PIN; do
     incomplete=1
     continue
   fi
-  # Capture the raw upstream content FIRST and guard it: an empty/failed fetch
-  # must be UNCHECKED, not hashed — sha256sum of empty input is a real digest
-  # (e3b0c442…), which would otherwise be mis-reported as DRIFT.
   content="$(gh_read api "repos/$urepo/contents/$upath" --jq '.content' 2>/dev/null)"; api_rc=$?
-  # Gate on gh's exit status (HTTP errors print a non-empty body to stdout) AND
-  # on a non-empty payload (directory / >1MB file return content="").
   if [ "$api_rc" -ne 0 ] || [ -z "$content" ]; then
     echo "  $plug: ? upstream file unreachable or not a plain file ($urepo:$upath) — UNCHECKED"
     incomplete=1
     continue
   fi
-  # Decode to a temp file (NOT a $(...) capture — that strips trailing newlines
-  # and breaks the byte-exact hash) so we can both guard a failed/empty decode
-  # AND hash the exact bytes the pin's sha256 was computed over.
   tmp="$(mktemp)"
   printf '%s' "$content" | base64 -d >"$tmp" 2>/dev/null
   dec_rc=${PIPESTATUS[1]:-1}
@@ -705,23 +592,12 @@ done
 
 echo ""
 echo "== carried upstreams =="
-# scripts/upstreams.json enumerates the rest of the carried fleet (including
-# claude-hud, claude-obsidian's resync metadata, the luna template's bundled
-# third-party assets, hermes-agent, rtk, graphify, and qmd); installed
-# marketplaces are discovered from known_marketplaces.json. Both paths are
-# env-overridable so the test harness can point at fixtures / a stubbed gh.
 REGISTRY="${DRIFT_REGISTRY:-$ROOT/scripts/upstreams.json}"
 KNOWN_MKTS="${DRIFT_KNOWN_MARKETPLACES:-$HOME/.claude/plugins/known_marketplaces.json}"
 if ! command -v python3 >/dev/null 2>&1; then
   echo "  ? python3 not available — cannot parse the upstream registry / known marketplaces; carried-upstreams class UNCHECKED."
   incomplete=1
 else
-  # Emit one line per carried upstream: name<US>kind<US>repo<US>mode<US>v1<US>v2<US>tier,
-  # <US> = ASCII unit separator (\x1f), NOT `|` — a probe entry's version_regex
-  # can itself contain `|` (regex alternation), which would silently misalign a
-  # pipe-delimited protocol. v1/v2 are kind/mode-specific (see header). A
-  # malformed JSON file raises -> the pipeline exits non-zero -> class UNCHECKED;
-  # a missing/empty file emits nothing (clean).
   IFS= read -r -d '' _reg_py <<'PY' || true
 import json, os, re, sys
 reg_path, mkt_path = sys.argv[1], sys.argv[2]
@@ -811,7 +687,6 @@ PY
       if [ -n "$tier" ]; then tier_note="  [$tier]"; fi
       case "$kind" in
         commit_head)
-          # Resolve the LOCAL commit: a pinned SHA, or the HEAD of a checkout.
           if [ "$mode" = "pin" ]; then
             local_ref="$v1"
             if [ -z "$local_ref" ]; then
@@ -825,11 +700,6 @@ PY
               incomplete=1; continue
             fi
             if ! git -C "$path" rev-parse --git-dir >/dev/null 2>&1; then
-              # Claude Code's own plugin manager installs some official
-              # marketplaces (claude-plugins-official) as a GCS tarball
-              # snapshot, not a git clone — no .git dir, but a .gcs-sha file
-              # recording the fetched commit. Read that instead
-              # of failing UNCHECKED.
               if [ -f "$path/.gcs-sha" ]; then
                 local_ref="$(tr -d '[:space:]' < "$path/.gcs-sha")"
               else
@@ -844,18 +714,12 @@ PY
               incomplete=1; continue
             fi
           elif [ "$mode" = "no-install-location" ]; then
-            # Older/foreign known_marketplaces.json entry shape: github-sourced
-            # but no installLocation field to check out. Skip with a named,
-            # explicit UNCHECKED note — never let an empty path fall through to
-            # the checkout branch above (that would print "()" and read like a
-            # real absent checkout instead of a metadata-shape gap).
             echo "  $name: ? marketplace entry lacks installLocation (older/foreign metadata shape) — UNCHECKED${tier_note}"
             incomplete=1; continue
           else
             echo "  $name: ? commit_head mode '$mode' unknown — UNCHECKED (fix scripts/upstreams.json)"
             incomplete=1; continue
           fi
-          # Normalize the local ref to a full 40-hex SHA (short SHA -> gh resolves).
           if printf '%s' "$local_ref" | grep -qE '^[0-9a-f]{40}$'; then
             local_sha="$local_ref"
           else
@@ -884,7 +748,6 @@ PY
           fi
           ;;
         tag_release)
-          # Resolve the LOCAL version: a recorded synced_base, or a probed one.
           if [ "$mode" = "base" ]; then
             local_ver="$v1"
             if [ -z "$local_ver" ]; then
@@ -897,42 +760,20 @@ PY
               echo "  $name: ? probe entry missing version_command/version_regex — UNCHECKED (fix scripts/upstreams.json)"
               incomplete=1; continue
             fi
-            # version_command is simple space-separated tokens; split into an array.
             read -r -a cmd_arr <<< "$cmd_str"
             if ! command -v "${cmd_arr[0]}" >/dev/null 2>&1; then
               echo "  $name: ? tool '${cmd_arr[0]}' not installed — UNCHECKED${tier_note}"
               incomplete=1; continue
             fi
-            # A --version that exits non-zero after printing the version is
-            # fine: we extract the version from combined output.
             if command -v timeout >/dev/null 2>&1; then
               probe_out="$(timeout 10 "${cmd_arr[@]}" 2>&1)"; probe_rc=$?
-              # rc=124 is `timeout`'s own kill signal; 137 (128+9) shows up if
-              # the probe was SIGKILLed some other way. Either means the probe
-              # never finished — route to UNCHECKED, never parse the partial
-              # output (a probe that prints a version line and THEN hangs
-              # would otherwise parse as CURRENT/BEHIND on truncated output).
               if [ "$probe_rc" -eq 124 ] || [ "$probe_rc" -eq 137 ]; then
                 echo "  $name: ? probe timed out (10s) — UNCHECKED${tier_note}"
                 incomplete=1; continue
               fi
             else
-              # No `timeout` on PATH (uncommon but not guaranteed — a stripped
-              # PATH, an odd distro): fall back to a portable bash-native
-              # watchdog so a hanging probe can never wedge the whole run.
-              # Plain background job + sleep-then-kill — no `wait -n` (absent
-              # on bash 3.2 / older Git-Bash), so this stays portable.
               echo "  $name: note — 'timeout' unavailable, using bash-native watchdog fallback (10s budget)${tier_note}"
               probe_tmp="$(mktemp)"
-              # Best-effort GROUP cleanup: with `setsid` the probe becomes its
-              # own process-group leader, so `kill -9 -- -$probe_pid` (negative
-              # pid = the whole group) also reaps any children it spawned.
-              # Without setsid (not every box has coreutils/util-linux) we fall
-              # back to killing the direct pid plus any direct children found
-              # via `ps -ef` ppid matching — NOT full-group semantics
-              # (grandchildren can survive), but probes here are short-lived
-              # `--version`-style calls, so the residual leak is small. Real
-              # process-group semantics need the `timeout` path above (coreutils).
               if command -v setsid >/dev/null 2>&1; then
                 setsid "${cmd_arr[@]}" >"$probe_tmp" 2>&1 &
                 probe_pid=$!
@@ -957,10 +798,6 @@ PY
               watchdog_pid=$!
               wait "$probe_pid" 2>/dev/null
               probe_status=$?
-              # Probe finished (or was killed) — the watchdog's sleep is no
-              # longer needed either way; reap it so it doesn't linger. Cleanup
-              # above is best-effort only — it must never change probe_status
-              # or the UNCHECKED verdict path below.
               kill "$watchdog_pid" 2>/dev/null
               wait "$watchdog_pid" 2>/dev/null
               if [ "$probe_status" -ge 128 ]; then
@@ -981,24 +818,13 @@ PY
             incomplete=1; continue
           fi
           if [ "$latest_src" = "release" ]; then
-            # Non-monotonic tags: a stale higher-semver tag (e.g. graphify's
-            # v1.0.0, cut months before the current v0.9.x line) would make
-            # `sort -V` pick a phantom "latest" and report a permanent false
-            # BEHIND. Opt into the maintainer's own latest-non-prerelease
-            # designation (the Releases API), which reflects real recency.
             latest="$(gh_read api "repos/$repo/releases/latest" --jq '.tag_name' 2>/dev/null)"; api_rc=$?
-            # tag_prefix: bun tags its releases `bun-v1.4.4`; strip the
-            # stream prefix so synced_base and the BEHIND line stay bare versions.
             [ -z "$tag_pfx" ] || latest="${latest#"$tag_pfx"}"
             if [ "$api_rc" -ne 0 ] || ! printf '%s' "$latest" | grep -qE '^v?[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
               echo "  $name: ? no parseable latest release on $repo (latest_source=release) — UNCHECKED"
               incomplete=1; continue
             fi
           elif [ -n "$latest_src" ]; then
-            # Only an empty latest_source means "default: highest stable tag". Any
-            # other non-empty value is a typo (e.g. "releases") that would silently
-            # fall into tag mode and re-introduce the phantom-drift this option
-            # exists to prevent — mark it UNCHECKED, never guess.
             echo "  $name: ? unknown latest_source '$latest_src' — UNCHECKED (use 'release' or omit; fix scripts/upstreams.json)"
             incomplete=1; continue
           else
@@ -1013,7 +839,6 @@ PY
               incomplete=1; continue
             fi
           fi
-          # Normalize leading 'v' on both sides before comparing.
           norm_local="${local_ver#v}"
           norm_latest="${latest#v}"
           if [ "$norm_local" = "$norm_latest" ]; then
@@ -1021,13 +846,8 @@ PY
           else
             hi="$(printf '%s\n%s\n' "$norm_local" "$norm_latest" | highest_version)"
             if [ "$hi" = "$norm_local" ]; then
-              # Installed is newer than the latest STABLE tag (e.g. a prerelease or
-              # locally-built version): not behind upstream's stable line.
               echo "  $name: CURRENT  (installed $norm_local >= $repo latest stable $norm_latest)${tier_note}"
             else
-              # A reviewed hold (eco "upstream", key = registry name) in pin-holds.json
-              # reads HELD while current and latest_reviewed both still match, as in
-              # pin-scan.py; a newer upstream release re-raises BEHIND.
               hold_reason="$(pin_hold_reason upstream "$name" "$norm_local" "$norm_latest")"
               if [ -n "$hold_reason" ]; then
                 echo "  $name: HELD     (latest $latest reviewed and held back: $hold_reason)${tier_note}"
@@ -1047,12 +867,6 @@ PY
   fi
 fi
 
-# Fork defaults are discovered, not registered: a new fork is checked on the
-# next run. Discovery lists the forks of yotamleo and of every owner named in
-# scripts/guardrails/himmel-adapters.json; each adapter row with an upstream adds
-# its himmel_branch. Registry fork blocks add pinned branches;
-# explicit holds apply only to the named branch (or the default branch when
-# branch is omitted). An archived fork reads ARCHIVED: read-only, not drift.
 echo ""
 echo "== fork branches (upstream default-branch comparison) =="
 if ! command -v python3 >/dev/null 2>&1; then
@@ -1191,11 +1005,6 @@ PY
   if [ $((fork_rc & 2)) -ne 0 ] || [ "$fork_rc" -gt 3 ]; then incomplete=1; fi
 fi
 
-# Pinned tools and packages. Not a registry: scripts/upstreams/
-# pin-scan.py DISCOVERS every npm/bun dependency (at its lockfile version), every
-# pre-commit rev, every workflow `uses:`, the gitleaks `ver=` literal and the
-# OXLINT_VERSION= literal in scripts/hooks, so a new pin is watched from the day
-# it lands. A bump held back on purpose lives in scripts/upstreams/pin-holds.json.
 echo ""
 echo "== pinned tools and packages (npm/bun deps, pre-commit revs, actions, oxlint) =="
 if ! command -v python3 >/dev/null 2>&1; then

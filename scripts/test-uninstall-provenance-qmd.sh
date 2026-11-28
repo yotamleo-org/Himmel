@@ -14,14 +14,7 @@ lib="$repo_root/scripts/lib"
 # shellcheck disable=SC1091
 . "$here/lib/tests/testlib-uninstall-provenance.sh"
 
-echo "==== RED20 (HIMMEL-3332 slice3): install-created qmd kept by default, removed under --purge-state; stub never removed ===="
-# Fixture shape mirrors the real prov_record call sites (scripts/lib/qmd-bin.sh
-# lines 595-655, scripts/lib/fix-qmd-stub.sh line 66): fork checkout is a
-# `create file` row on the build stamp, the bun-global link is a `create
-# symlink` row (--post-text stores the target string's SHA, never the
-# literal), the collection is a `register collection` row (path arg `-`,
-# ownership by unit name), and the stub patch is a `replace file` row with
-# --backup that NEVER gates a removal (chief ruling, 2026-09-23).
+echo "==== RED20 (slice3): install-created qmd kept by default, removed under --purge-state; stub never removed ===="
 new_case red20a
 CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
@@ -58,9 +51,6 @@ check "RED20a: stub kept line printed" \
 new_case red20b
 CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
-# a real fork checkout is always a git work tree; a plain
-# directory is the "unknown state" the fix now keeps rather than removes, so
-# this --purge-state-removes fixture needs a clean git checkout to reach rm.
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 STAMP20B="$CASE_QMD_FORK_DIR/.himmel-build-ok"
 GLOBAL_DIR20B="$CASE_BUN_INSTALL/install/global/node_modules/@tobilu/qmd"
@@ -90,12 +80,7 @@ check "RED20b: --purge-state STILL never touches the stub" "$(cat "$STUB20B")" "
 check "RED20b: stub kept line still printed under --purge-state" \
   "$(printf '%s\n' "$out20b" | grep -c 'qmd plugin stub himmel patched')" "1"
 
-echo "==== RED21 (HIMMEL-3332 slice3): pre-existing qmd (no qmd-fork ledger rows) survives both modes byte-identical ===="
-# The real qmd-bin.sh only ever calls _qmd_prov_record when IT created the
-# path (preexisted=false); a pre-existing fork/symlink/collection gets no row
-# at all (scripts/lib/qmd-bin.sh lines 590-657). A ledger session that
-# recorded something unrelated (so LEDGER_OK=1) but nothing for qmd-fork is
-# the realistic pre-existing-qmd shape, not an absent ledger (that is RED22).
+echo "==== RED21 (slice3): pre-existing qmd (no qmd-fork ledger rows) survives both modes byte-identical ===="
 new_case red21a
 CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
@@ -144,7 +129,7 @@ check "RED21b: --purge-state still keeps the stub byte-identical" "$(cat "$STUB2
 check "RED21b: stub kept line still printed under --purge-state" \
   "$(printf '%s\n' "$out21b" | grep -c 'qmd plugin stub himmel patched')" "1"
 
-echo "==== RED22 (HIMMEL-3332 slice3): no ledger at all -- --purge-state keeps qmd, it cannot tell installed from pre-existing ===="
+echo "==== RED22 (slice3): no ledger at all -- --purge-state keeps qmd, it cannot tell installed from pre-existing ===="
 new_case red22
 CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
@@ -155,7 +140,6 @@ mkdir -p "$(dirname "$GLOBAL_DIR22")"
 ln -s "$CASE_QMD_FORK_DIR" "$GLOBAL_DIR22"
 STUB22="$CASE_DIR/stub-qmd-22"; printf 'no-ledger stub\n' > "$STUB22"
 cp "$STUB22" "$SUITE_TMP/red22-stub-before"
-# no prov_begin/prov_record/prov_end at all -- a pre-ledger install.
 out22=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc22=$?
 check "RED22: uninstall exit status" "$rc22" "0"
 check "RED22: --purge-state with no ledger keeps the fork checkout stamp byte-identical" "$(cat "$STAMP22")" "no-ledger"
@@ -169,11 +153,7 @@ check "RED22: no-ledger kept message printed" \
 check "RED22: stub kept line printed" \
   "$(printf '%s\n' "$out22" | grep -c 'qmd plugin stub himmel patched')" "1"
 
-echo "==== RED23 (HIMMEL-3332 slice3 chief ruling 1): a redirected/tampered fork-checkout stamp path is refused, never rm -rf'd ===="
-# The ledger's recorded path for the qmd-fork file-create row resolves
-# OUTSIDE the expected fork dir (QMD_FORK_DIR at record time != at uninstall
-# time, or a tampered row) -- qmd_unwire_fork_checkout must refuse rather
-# than rm -rf whatever dirname(path) turns out to be.
+echo "==== RED23 (slice3 chief ruling 1): a redirected/tampered fork-checkout stamp path is refused, never rm -rf'd ===="
 new_case red23
 CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
@@ -192,7 +172,7 @@ check "RED23: the decoy stamp survives byte-identical" "$(cat "$STAMP23" 2>/dev/
 check "RED23: a refusal warning is printed" \
   "$(printf '%s\n' "$out23" | grep -c 'refusing to remove unexpected path')" "1"
 
-echo "==== RED24 (HIMMEL-3332 slice3 chief ruling 1): a noop (not create) fork-checkout row keeps the dir even under --purge-state ===="
+echo "==== RED24 (slice3 chief ruling 1): a noop (not create) fork-checkout row keeps the dir even under --purge-state ===="
 new_case red24
 CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
@@ -209,10 +189,7 @@ check "RED24: a noop row keeps the stamp byte-identical" "$(cat "$STAMP24" 2>/de
 check "RED24: a noop row is reported kept, not removed" \
   "$(printf '%s\n' "$out24" | grep -c 'removed:.*qmd fork checkout')" "0"
 
-echo "==== RED25 (HIMMEL-3332 slice3 chief ruling 1): a file-create row under a DIFFERENT row id is never touched by qmd dirname-removal ===="
-# prov_read_units --row qmd-fork scopes the whole qmd unwire loop; a row filed
-# under any other id must never reach qmd_unwire_fork_checkout, no matter its
-# kind or ops. Prove it with a decoy dir that a matching bug WOULD remove.
+echo "==== RED25 (slice3 chief ruling 1): a file-create row under a DIFFERENT row id is never touched by qmd dirname-removal ===="
 new_case red25
 CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
@@ -231,20 +208,10 @@ check "RED25: its stamp survives byte-identical" "$(cat "$STAMP25" 2>/dev/null)"
 check "RED25: the qmd unwire loop never even mentions the other-row path" \
   "$(printf '%s\n' "$out25" | grep -c "$OTHERROW25")" "0"
 
-echo "==== RED26 (HIMMEL-3332 slice3, critic panel codex-1): qmd collection remove runs before the fork checkout/symlink are unwired ===="
-# A real qmd_cmd resolves through the bun-global symlink into the fork
-# checkout's dist/cli/qmd.js, or (failing that) a `qmd` already on PATH.
-# Removing the fork checkout or the global symlink before calling `qmd
-# collection remove` can leave `qmd_cmd` unable to resolve at all in a real
-# install. QMD_ORDER_CHECK_FORK_DIR/QMD_ORDER_CHECK_SYMLINK make the fake qmd
-# stub fail exactly the way a real one would if the unwire loop got the order
-# wrong, independent of which path a real qmd_cmd would have taken.
+echo "==== RED26 (slice3, critic panel codex-1): qmd collection remove runs before the fork checkout/symlink are unwired ===="
 new_case red26
 CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
-# a real fork checkout is always a git work tree; a plain
-# directory is the "unknown state" the fix now keeps rather than removes, so
-# this --purge-state-removes fixture needs a clean git checkout to reach rm.
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 STAMP26="$CASE_QMD_FORK_DIR/.himmel-build-ok"
 GLOBAL_DIR26="$CASE_BUN_INSTALL/install/global/node_modules/@tobilu/qmd"
@@ -270,12 +237,7 @@ check "RED26: --purge-state still calls qmd collection remove qmd-vault" \
 check "RED26: the fake qmd never saw the fork checkout already removed" \
   "$(printf '%s\n' "$out26" | grep -c 'already removed')" "0"
 
-echo "==== RED27 (HIMMEL-3524): a qmd fork checkout carrying user work is kept, never rm -rf'd, even under --purge-state ===="
-# qmd_unwire_fork_checkout's ledger verdict only proves himmel CREATED the
-# checkout; it says nothing about what has happened in it since. A real fork
-# checkout is a git work tree, so the fix checks its live git state before
-# removing it: a dirty tree (tracked-file edit or untracked file) or an
-# unpushed local commit is user work the ledger cannot see, and must be kept.
+echo "==== RED27: a qmd fork checkout carrying user work is kept, never rm -rf'd, even under --purge-state ===="
 new_case red27a
 CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
@@ -337,17 +299,11 @@ check "RED27d: a fork checkout with an unpushed local commit is KEPT under --pur
 check "RED27d: a user-modified kept line is printed" \
   "$(printf '%s\n' "$out27d" | grep -c 'kept:.*user-modified: unpushed local commits')" "1"
 
-echo "==== RED28 (HIMMEL-3534): a qmd fork checkout carrying user data in a git-ignored path is kept ===="
-# an earlier change's git-dirty check (RED27) is blind to ignored paths --
-# `status --porcelain` never lists them, so a user file placed inside one
-# (next to node_modules/ or dist/) read as clean and was silently rm -rf'd.
-# The fix diffs ignored paths against an allowlist of what the fork's own
-# build creates (node_modules/, dist/): anything else ignored is user work.
+echo "==== RED28: a qmd fork checkout carrying user data in a git-ignored path is kept ===="
 
 new_case red28a
 CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
-# Only the build's own output present -- a real built fork, nothing else.
 mkdir -p "$CASE_QMD_FORK_DIR/node_modules" "$CASE_QMD_FORK_DIR/dist"
 printf 'pkg\n' > "$CASE_QMD_FORK_DIR/node_modules/pkg.js"
 printf 'out\n' > "$CASE_QMD_FORK_DIR/dist/out.js"
@@ -365,9 +321,6 @@ check "RED28a: a removed line is printed" \
 new_case red28b
 CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
-# A user file dropped into a git-ignored path OUTSIDE the build's allowlist
-# (not node_modules/ or dist/) -- e.g. next to the fork's own build output,
-# matching the ticket's "a stray personal note" example.
 mkdir -p "$CASE_QMD_FORK_DIR/notes"
 printf 'secret user note\n' > "$CASE_QMD_FORK_DIR/notes/mine.txt"
 ( prov_begin --writer install.sh -- seed-red28b >/dev/null
@@ -385,10 +338,6 @@ check "RED28b: a user-modified kept line is printed" \
 new_case red28c
 CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
-# A user file placed INSIDE an allowlisted dir (node_modules/) is still
-# removed with the rest of the checkout -- the documented trade-off: the
-# allowlist trusts the build's own directories wholesale, it does not
-# distinguish a stray file from real build output within them.
 mkdir -p "$CASE_QMD_FORK_DIR/node_modules"
 printf 'not really a package\n' > "$CASE_QMD_FORK_DIR/node_modules/users-own-file.txt"
 ( prov_begin --writer install.sh -- seed-red28c >/dev/null
@@ -402,13 +351,7 @@ check "RED28c: a user file inside an allowlisted build dir (node_modules/) is RE
 check "RED28c: a removed line is printed" \
   "$(printf '%s\n' "$out28c" | grep -c 'removed:.*qmd fork checkout')" "1"
 
-echo "==== RED29 (HIMMEL-3534, regression from HIMMEL-3524/#1175): the build stamp itself never blocks removal ===="
-# _qmd_build_stamp (scripts/lib/qmd-bin.sh:82) writes .himmel-build-ok
-# untracked at the fork root on every successful build. RED27's dirty-tree
-# check (`status --porcelain --untracked-files=normal`) read that file as an
-# untracked change on EVERY built fork, so --purge-state never removed one --
-# _red_seed_git_fork now seeds the stamp on every case (matching a real
-# build), which is what makes RED27a/26/20b exercise this path too.
+echo "==== RED29 (regression from #1175): the build stamp itself never blocks removal ===="
 new_case red29a
 CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
@@ -423,12 +366,7 @@ check "RED29a: a freshly built (stamp-only-dirty) fork checkout IS removed under
 check "RED29a: never reports the stamp itself as a user modification" \
   "$(printf '%s\n' "$out29a" | grep -c 'kept:.*user-modified')" "0"
 
-echo "==== RED30 (HIMMEL-3525 S16 case f): a collection re-pointed after install survives --purge-state ===="
-# The install recorded the collection's live identity token (name, canonical
-# path, pattern) read back from qmd; the user then re-pointed the same name at
-# another vault. The verdict re-reads the live identity, finds a token himmel
-# never recorded, and keeps the collection. The control keeps the live path
-# where the install left it, and the collection is removed.
+echo "==== RED30 (S16 case f): a collection re-pointed after install survives --purge-state ===="
 tok30=$(printf 'collection\nqmd-vault\n/vaultA\n**/*.md' | _prov_sha256)
 for sub in repointed control; do
   new_case "red30-$sub"
@@ -446,12 +384,7 @@ for sub in repointed control; do
 done
 unset rc30 tok30 want
 
-echo "==== RED31 (HIMMEL-3525 S17): a plugin/marketplace re-pointed after install survives --purge-state ===="
-# Install recorded the marketplace's + plugin's live identity token (design
-# §3.2/§3.3); the plugin's own identity folds in the marketplace's live
-# token, so re-pointing the marketplace alone is enough to keep BOTH rows --
-# no separate cascade logic needed. The control leaves the marketplace
-# source where install left it: both remove.
+echo "==== RED31 (S17): a plugin/marketplace re-pointed after install survives --purge-state ===="
 new_case red31-tok
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell leak
 mkdir -p "$HOME/.claude/plugins"
@@ -506,17 +439,7 @@ for sub in repointed control; do
 done
 unset mkt_tok31 plug_tok31 rc31 out31
 
-echo "==== RED32 (HIMMEL-3525 S18): a cron line edited after install survives --purge-state ===="
-# Install recorded the LIVE crontab line's identity token (marker-suffixed
-# line, design §3.4); the user then hand-edited that line (same marker,
-# different schedule). At base (a816d911) ledger_job_markers emits every
-# recorded marker unconditionally with no identity check, so the edited line
-# is stripped anyway (see the RED-at-base excerpt in the PR body). The
-# verdict now re-reads the live crontab, finds a token himmel never
-# recorded, and keeps the line. The control leaves the line exactly where
-# install left it: it is removed. A duplicated marker (two lines ending in
-# the same marker) is never resolved to one at random: kept,
-# identity-unreadable.
+echo "==== RED32 (S18): a cron line edited after install survives --purge-state ===="
 tok32=$(printf 'job\n0 3 * * * run.sh # HIMMEL-Qmd-Reindex' | _prov_sha256)
 for sub in edited control duplicated; do
   new_case "red32-$sub"
@@ -553,7 +476,7 @@ for sub in edited control duplicated; do
 done
 unset tok32 rc32 out32
 
-echo "==== RED33 (HIMMEL-9769 S4): the daily graph pass armed through its real arm is removed by a plain uninstall ===="
+echo "==== RED33 (S4): the daily graph pass armed through its real arm is removed by a plain uninstall ===="
 new_case red33
 CASE_CRONTAB_FILE="$CASE_DIR/crontab.txt"
 mkdir -p "$CASE_DIR/tools"

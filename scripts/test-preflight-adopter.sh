@@ -24,13 +24,6 @@
 
 set -euo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 repo_root=$(git rev-parse --show-toplevel)
@@ -44,12 +37,6 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 
 work=$(mktemp -d)
 
-# scripts/jira/dist + scripts/jira/node_modules are gitignored build artifacts
-# in THIS worktree — move any existing ones aside so every scenario below
-# starts from a known "absent" baseline (preflight_check_jira_dist reads
-# $HIMMEL_ROOT, which the standalone runner derives from its own path == this
-# repo, and F3 now checks both halves). Restored unconditionally on exit,
-# alongside the scratch dir.
 real_jira_dist="$repo_root/scripts/jira/dist"
 real_jira_node_modules="$repo_root/scripts/jira/node_modules"
 dist_backup=""
@@ -70,8 +57,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# No tracker config reaches the scenarios from the real machine: an empty HOME
-# (no ~/.himmel/himmel.conf) and no TRACKER / JIRA_PROJECT_KEY in the environment.
 export HOME="$work/home"; mkdir -p "$HOME"
 unset TRACKER JIRA_PROJECT_KEY
 
@@ -79,16 +64,6 @@ unset TRACKER JIRA_PROJECT_KEY
 # shellcheck disable=SC1091
 . "$repo_root/scripts/lib/hermetic-path.sh"
 
-# Hermeticity: scrub every dir carrying a real uv/pipx/node/npm/bun off PATH so
-# no scenario below can observe (or be confused by) the real dev machine's
-# toolchain. Scenarios re-add their own stubs on top of this scrubbed base.
-#
-# on stock Ubuntu npm lives in /usr/bin alongside bash itself, so
-# the scrub below drops bash wholesale and every `PATH="$tool_free_path" bash
-# ...` invocation below fails to resolve bash before running a single line of
-# the target script (the identical bug fixed in test-adopt.sh).
-# Pre-link bash + the tools preflight-adopter.sh needs into a hermetic stub
-# dir BEFORE scrubbing, then prepend that stub dir on every invocation below.
 mkdir -p "$work/bin"
 for _tool in bash dirname sed git; do
   link_hermetic_tool "$_tool"
@@ -97,7 +72,6 @@ tool_free_path=$(scrub_path "$PATH" uv pipx node npm bun)
 PATH="$work/bin" command -v bash >/dev/null 2>&1 \
   || fail "hermetic stub dir must provide bash even if every scrubbed dir is removed"
 
-# ── 1. standalone, fully clean env -> "0 warnings", exit 0 ───────────────────
 c1bin="$work/c1bin"; mkdir -p "$c1bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$c1bin/uv"; chmod +x "$c1bin/uv"
 mkdir -p "$real_jira_dist"; : > "$real_jira_dist/index.js"
@@ -109,7 +83,6 @@ grepq "$out" '0 warnings' || fail "clean env: missing '0 warnings' summary (got:
 if grepq "$out" 'WARN:'; then fail "clean env: unexpected WARN line (got: $out)"; fi
 echo "ok: standalone clean env reports 0 warnings, exit 0"
 
-# ── 2. pipx present (uv absent) -> clean, exit 0 (F6: the check is uv OR pipx) ─
 c2bin="$work/c2bin"; mkdir -p "$c2bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$c2bin/pipx"; chmod +x "$c2bin/pipx"
 mkdir -p "$real_jira_dist"; : > "$real_jira_dist/index.js"
@@ -121,7 +94,6 @@ grepq "$out" '0 warnings' || fail "pipx-only: missing '0 warnings' summary (got:
 if grepq "$out" 'WARN:'; then fail "pipx-only: unexpected WARN line (got: $out)"; fi
 echo "ok: pipx present (uv absent) reports 0 warnings, exit 0"
 
-# ── 3. uv+pipx both absent -> WARN, exit 0 (non-strict default) ──────────────
 mkdir -p "$real_jira_dist"; : > "$real_jira_dist/index.js"
 mkdir -p "$real_jira_node_modules"
 out=$(PATH="$work/bin:$tool_free_path" bash "$preflight" 2>&1); rc=$?
@@ -131,7 +103,6 @@ grepq "$out" "neither 'uv' nor 'pipx' found" || fail "uv/pipx gap: missing WARN 
 grepq "$out" 'warning(s)' || fail "uv/pipx gap: missing warning-count summary (got: $out)"
 echo "ok: uv+pipx absent WARNs and exits 0 (non-strict)"
 
-# ── 3b. same env + --no-vault -> no uv/pipx WARN, 0 warnings ────
 mkdir -p "$real_jira_dist"; : > "$real_jira_dist/index.js"
 mkdir -p "$real_jira_node_modules"
 out=$(PATH="$work/bin:$tool_free_path" bash "$preflight" --no-vault 2>&1); rc=$?
@@ -141,7 +112,6 @@ if grepq "$out" "neither 'uv' nor 'pipx' found"; then fail "--no-vault: uv/pipx 
 grepq "$out" '0 warnings' || fail "--no-vault: missing '0 warnings' summary (got: $out)"
 echo "ok: --no-vault suppresses the uv/pipx WARN"
 
-# ── 4. node present + npm absent -> WARN, exit 0 (non-strict) ────────────────
 c4bin="$work/c4bin"; mkdir -p "$c4bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$c4bin/uv";   chmod +x "$c4bin/uv"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$c4bin/node"; chmod +x "$c4bin/node"
@@ -153,17 +123,13 @@ rm -rf "$real_jira_dist" "$real_jira_node_modules"
 grepq "$out" "'node' found but 'npm' is missing" || fail "node-without-npm: missing WARN text (got: $out)"
 echo "ok: node-without-npm WARNs and exits 0 (non-strict)"
 
-# ── 5. jira dist+node_modules absent -> WARN, exit 0 (non-strict) ────────────
 c5bin="$work/c5bin"; mkdir -p "$c5bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$c5bin/uv"; chmod +x "$c5bin/uv"
-# real_jira_dist / real_jira_node_modules stay absent (moved-aside baseline).
-# E-02: only an install that tracks work in Jira has the gap.
 out=$(TRACKER=jira JIRA_PROJECT_KEY=ABC PATH="$c5bin:$work/bin:$tool_free_path" bash "$preflight" 2>&1); rc=$?
 [ "$rc" -eq 0 ] || fail "jira-dist gap: non-strict should exit 0, got $rc"
 grepq "$out" 'scripts/jira/dist/index.js not built' || fail "jira-dist gap: missing WARN text (got: $out)"
 echo "ok: jira dist+node_modules absent WARNs and exits 0 (non-strict) when Jira is the tracker"
 
-# ── 5b. E-02: a starter install (no tracker config) gets no Jira warning ─────
 out=$(PATH="$c5bin:$work/bin:$tool_free_path" bash "$preflight" 2>&1); rc=$?
 [ "$rc" -eq 0 ] || fail "starter jira-dist: expected exit 0, got $rc"
 if grepq "$out" 'not built'; then fail "starter: the Jira not-built warning must not print without a Jira tracker (got: $out)"; fi
@@ -176,7 +142,6 @@ out=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=himmel.tracker GIT_CONFIG_VALUE_0=jira
 grepq "$out" 'scripts/jira/dist/index.js not built' || fail "git config himmel.tracker=jira must keep the Jira warning (got: $out)"
 echo "ok: no Jira tracker -> no Jira not-built warning (E-02)"
 
-# ── 5c. E-02: the operator's Jira config (himmel.conf / JIRA_PROJECT_KEY) still warns ─
 mkdir -p "$HOME/.himmel"; printf 'TRACKER=jira\nJIRA_PROJECT_KEY=ABC\n' > "$HOME/.himmel/himmel.conf"
 out=$(PATH="$c5bin:$work/bin:$tool_free_path" bash "$preflight" 2>&1)
 grepq "$out" 'scripts/jira/dist/index.js not built' || fail "himmel.conf TRACKER=jira must keep the Jira warning (got: $out)"
@@ -185,18 +150,15 @@ out=$(JIRA_PROJECT_KEY=ABC PATH="$c5bin:$work/bin:$tool_free_path" bash "$prefli
 grepq "$out" 'scripts/jira/dist/index.js not built' || fail "JIRA_PROJECT_KEY alone must keep the Jira warning (got: $out)"
 echo "ok: Jira configured -> the not-built warning stays (E-02, operator profile)"
 
-# ── 6. --strict with a WARN present -> exit 1 ─────────────────────────────────
-# real_jira_dist/node_modules absent -> the jira-dist gap alone trips --strict.
 c6bin="$work/c6bin"; mkdir -p "$c6bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$c6bin/uv"; chmod +x "$c6bin/uv"
 set +e
 out=$(TRACKER=jira JIRA_PROJECT_KEY=ABC PATH="$c6bin:$work/bin:$tool_free_path" bash "$preflight" --strict 2>&1); rc=$?
 set -e
 [ "$rc" -eq 1 ] || fail "--strict with a WARN present should exit 1, got $rc"
-grepq "$out" 'Re-run with --strict' || true  # informational only when warns==0; not asserted here
+grepq "$out" 'Re-run with --strict' || true
 echo "ok: --strict exits 1 when any WARN is present"
 
-# ── 7. --strict with a fully clean env -> exit 0 ──────────────────────────────
 c7bin="$work/c7bin"; mkdir -p "$c7bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$c7bin/uv"; chmod +x "$c7bin/uv"
 mkdir -p "$real_jira_dist"; : > "$real_jira_dist/index.js"
@@ -207,26 +169,17 @@ rm -rf "$real_jira_dist" "$real_jira_node_modules"
 grepq "$out" '0 warnings' || fail "--strict clean env: missing '0 warnings' summary (got: $out)"
 echo "ok: --strict exits 0 on a fully clean env"
 
-# ── 8. structural: adopt.sh's require_tools() reuses the shared lib ──────────
-#  (no duplicated logic, per the spec) instead of re-implementing
-# the check/warn-text logic inline.
 grep -q 'lib/preflight-adopter\.sh' "$adopt" \
   || fail "structural: adopt.sh does not source scripts/lib/preflight-adopter.sh"
 for fn in preflight_check_uv_pipx preflight_check_npm_invocable preflight_check_jira_dist; do
   grep -q "$fn" "$adopt" \
     || fail "structural: adopt.sh's require_tools() does not call $fn (shared lib function)"
 done
-# The shared warn text must live in the lib, not be re-typed into adopt.sh —
-# a duplicate would let the two entry points drift (the spec's stated risk).
 if grep -q "neither 'uv' nor 'pipx' found" "$adopt"; then
   fail "structural: adopt.sh duplicates the uv/pipx warn text instead of reusing the shared lib"
 fi
 echo "ok: adopt.sh's require_tools() calls the shared preflight-adopter.sh lib functions (no duplicated logic)"
 
-# ── 9. F2: preflight_check_jira_dist WARNs + returns 1 when HIMMEL_ROOT unset ─
-# A caller bug (forgetting to set $HIMMEL_ROOT before calling the check) must
-# surface, not silently pass. Source the lib directly (not via the standalone
-# runner, which always sets HIMMEL_ROOT) in a subshell with it unset.
 out=$(bash -c 'unset HIMMEL_ROOT; source "'"$lib"'"; preflight_check_jira_dist; echo "rc=$?"' 2>&1)
 grepq "$out" 'HIMMEL_ROOT not set' || fail "F2: missing HIMMEL_ROOT-unset WARN text (got: $out)"
 grepq "$out" 'rc=1' || fail "F2: preflight_check_jira_dist should return 1 when HIMMEL_ROOT unset (got: $out)"

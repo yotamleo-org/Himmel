@@ -44,7 +44,6 @@ ORIG4_BYTES=$(cat "$DEST4")
 ORIG4_MODE=$(_prov_mode "$DEST4")
 SNAP4=$(mktemp "$SUITE_TMP/SNAP4.XXXXXX") || exit 1
 cp -p "$DEST4" "$SNAP4"
-# simulate adopt.sh's real overwrite (copy_recorded): new bytes, new mode
 printf '#!/bin/sh\necho himmel-installed-script\n' > "$DEST4"
 chmod 755 "$DEST4"
 ( prov_begin --writer adopt.sh -- seed-red4 >/dev/null
@@ -71,8 +70,6 @@ printf '#!/bin/sh\necho himmel-installed-script\n' > "$DEST5"
     --writer adopt.sh --pre-file "$SNAP5" --backup --post-file "$DEST5" >/dev/null
   prov_end ok >/dev/null )
 rm -f "$SNAP5"
-# the operator edits the file again AFTER install recorded it -- current
-# bytes no longer match the ledger's recorded post-sha.
 printf '#!/bin/sh\necho operator-edited-after-install\n' > "$DEST5"
 USER_MODIFIED5_BYTES=$(cat "$DEST5")
 out5=$(run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks --skip-settings)
@@ -81,7 +78,7 @@ kept_line5=$(printf '%s\n' "$out5" | grep -c -E 'kept.*bar\.sh.*user-modified')
 check "RED5 uninstall: user-modified adopter-script kept as-is + reported user-modified" \
   "$AFTER5_BYTES|$kept_line5" "$USER_MODIFIED5_BYTES|1"
 
-echo "==== RED6: missing ledger -- six overwrite-prone rows protected (hud-config's own path), plugins skipped; a legacy pre-HIMMEL-3334 swept-path leftover is kept while the statusLine stays wired ===="
+echo "==== RED6: missing ledger -- six overwrite-prone rows protected (hud-config's own path), plugins skipped; a legacy swept-path leftover is kept while the statusLine stays wired ===="
 new_case red6
 mkdir -p "$HOME/.claude/plugins/claude-hud"
 cat > "$CASE_SETTINGS" <<JSON
@@ -92,13 +89,6 @@ cat > "$CASE_SETTINGS" <<JSON
 JSON
 printf '{"display":{"customLineCommand":"bash \\"/fake/scripts/statusline/hud-custom-lines.sh\\""}}\n' \
   > "$HOME/.claude/claude-hud.json"
-# a leftover config at the pre-migration swept path
-# (plugins/claude-hud/config.json, inside Claude Code's plugin-manager
-# sweep) is ledger-independent -- gated by unwire_hud_config's
-# customLineCommand shape check -- but it is KEPT while the statusLine
-# is still wired (here the no-ledger branch protects the statusLine), so an
-# upgraded-but-not-yet-rewired install keeps its HUD; the row's OWN (new,
-# un-swept) path is protected too, asserted separately below.
 printf '{"display":{"customLineCommand":"bash \\"/fake/scripts/statusline/hud-custom-lines.sh\\""}}\n' \
   > "$HOME/.claude/plugins/claude-hud/config.json"
 printf '[{"id":"himmel-ops@himmel","scope":"user"}]\n' > "$CASE_PLUGINS_JSON"
@@ -157,13 +147,6 @@ printf '#!/bin/sh\necho himmel9\n' > "$DEST9"
   prov_end ok >/dev/null )
 rm -f "$SNAP9"
 BACKUP9=$(find "$(prov_dir)/provenance-backups" -type f | head -n1)
-# assert rc=0 BEFORE the survival check. A backup that survives
-# an uninstall that crashed early looks identical to one that survives a
-# clean dry-run, so the survival check alone is vacuous against a crash.
-# (--skip-settings used to be withheld here because it skipped the
-# unwire_settings `_LEDGER_PROTECTED=""` reset and the script then aborted
-# on an unbound variable; uninstall.sh now initialises it once globally, so
-# that is no longer a hazard and the rc check would catch it if it returned.)
 run_uninstall --dry-run --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
 rc9=$?
 check "RED9 codex-1: dry-run uninstall exits 0" "$rc9" "0"
@@ -195,8 +178,6 @@ check "RED10 codex-2: sibling-project adopter-scripts file untouched" "$AFTER10B
 
 echo "==== RED11 (codex-8): file_created=false ledger row passes --file-created no ===="
 new_case red11
-# RED7's HOME override, `( HOME set inside a subshell )`, closed long before this line; HOME here is the
-# suite's own scratch HOME, exactly as intended.
 # shellcheck disable=SC2031
 RULE11="$HOME/.claude/CLAUDE.md"
 printf '<!-- BEGIN HIMMEL:working-principles -->\n## Working principles\n- think first\n<!-- END HIMMEL:working-principles -->\n' > "$RULE11"
@@ -227,14 +208,6 @@ B12B_INSTALLED=$(cat "$DEST12B")
     --writer adopt.sh --pre-file "$SNAP12B" --backup --post-file "$DEST12B" >/dev/null
   prov_end ok >/dev/null )
 rm -f "$SNAP12A" "$SNAP12B"
-# Corrupt (not delete) DEST12A's recorded backup: prov_read_verdict only
-# checks the backup is present+readable ("restore ours"), so a MISSING
-# backup verdicts "keep no-backup" instead and never reaches
-# prov_read_apply at all -- no failure, no halt. A backup whose CONTENT no
-# longer matches the unit's recorded eff_pre.sha lets the restore copy
-# succeed mechanically but fail prov_read_apply's post-restore sha check
-# (provenance-read.sh's file-restore case), which is a real `failed`
-# outcome -> fail_step -> HALTED=1.
 BK12A=$(grep -rl "a-original" "$(prov_dir)/provenance-backups" 2>/dev/null | head -n1)
 [ -n "$BK12A" ] || { echo "FAIL - RED12 setup: backup for DEST12A not found"; fails=$((fails+1)); }
 printf '#!/bin/sh\necho corrupted-backup\n' > "$BK12A"
@@ -245,13 +218,9 @@ check "RED12 codex-9: second adopter-scripts unit untouched after the first fail
 
 echo "==== RED13 (codex-4): ledger loaded but silent on statusLine/HANDOVER_DIR/hud -- kept like no-ledger, not stripped; a legacy swept-path leftover is kept while the statusLine stays wired ===="
 new_case red13
-# RED7's HOME override, `( HOME set inside a subshell )`, closed long before this line; HOME here is the
-# suite's own scratch HOME, exactly as intended.
 # shellcheck disable=SC2031
 HUD13="$HOME/.claude/claude-hud.json"
 mkdir -p "$(dirname "$HUD13")"
-# a leftover legacy-path config, same reasoning as RED6 --
-# kept while the loaded-but-silent ledger keeps the statusLine wired.
 # shellcheck disable=SC2031
 HUD13_LEGACY="$HOME/.claude/plugins/claude-hud/config.json"
 mkdir -p "$(dirname "$HUD13_LEGACY")"
@@ -265,10 +234,6 @@ printf '{"display":{"customLineCommand":"bash \\"/fake/scripts/statusline/hud-cu
   > "$HUD13"
 printf '{"display":{"customLineCommand":"bash \\"/fake/scripts/statusline/hud-custom-lines.sh\\""}}\n' \
   > "$HUD13_LEGACY"
-# a REAL, loaded ledger (LEDGER_OK=1) that records only an UNRELATED unit --
-# never a json-key unit for /statusLine or /env/HANDOVER_DIR, and never a
-# file unit for the hud config path -- so every one of these six-row
-# fallbacks must trigger on "ledger loaded but silent", not "no ledger".
 ( prov_begin --writer install-plugins.sh -- seed-red13 >/dev/null
   prov_record register plugin - --unit unrelated-plugin@some-marketplace --scope machine --class code \
     --writer install-plugins.sh --row plugins --field 'cli_scope="user"' --field preexisted=false >/dev/null
@@ -279,9 +244,6 @@ handover_kept13=$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$CASE_SETTINGS")
 hud_kept13=$([ -f "$HUD13" ] && echo yes || echo no)
 hud_legacy_kept13=$([ -f "$HUD13_LEGACY" ] && echo yes || echo no)
 notinledger13=$(printf '%s\n' "$out13" | grep -c 'kept (not in ledger)')
-# S6 slice2: workspace-trust is now ledger-decided too, so a
-# loaded-but-silent ledger also keeps it "not in ledger" -- a 4th line,
-# alongside statusLine, env.HANDOVER_DIR and the hud config.
 check "RED13 codex-4: loaded-but-silent ledger keeps statusLine/HANDOVER_DIR/hud-config(new path) like the no-ledger branch, legacy swept-path leftover kept while statusLine is wired" \
   "$statusline_kept13|$handover_kept13|$hud_kept13|$hud_legacy_kept13|$notinledger13" "true|/opt/red13-handover|yes|yes|4"
 
@@ -292,14 +254,6 @@ cat > "$CASE_SETTINGS" <<JSON
   "env": {"HANDOVER_DIR": "/opt/red14-handover", "LUNA_VAULT_PATH": "/opt/red14-preexisting-vault"}
 }
 JSON
-# Two json-key units on the same settings path: /env/HANDOVER_DIR sorts
-# before /env/LUNA_VAULT_PATH (fold groups are alphabetical by unit), so
-# corrupting HANDOVER_DIR's backup forces the per-unit loop to halt on the
-# FIRST unit -- LUNA_VAULT_PATH (a "keep user-modified" verdict, since its
-# current value is the pre-existing one, not the installed one) is never
-# reached and never added to _LEDGER_PROTECTED. Without the codex-5 halt
-# check, the unconditional legacy helper loop below would still run and
-# unwire-luna-vault.sh strips env.LUNA_VAULT_PATH unconditionally.
 ( prov_begin --writer adopt.sh -- seed-red14 >/dev/null
   prov_record replace json-key "$CASE_SETTINGS" --unit /env/HANDOVER_DIR --scope user --class code \
     --writer adopt.sh --row env --pre-json '"/opt/red14-pre-handover"' --backup --post-json '"/opt/red14-handover"' >/dev/null
@@ -314,7 +268,7 @@ vault_after14=$(jq -r '.env.LUNA_VAULT_PATH // "ABSENT"' "$CASE_SETTINGS")
 check "RED14 codex-5: LUNA_VAULT_PATH unit never reached after the halt is left untouched, not legacy-stripped" \
   "$vault_after14" "/opt/red14-preexisting-vault"
 
-echo "==== RED15 (codex-6, HIMMEL-3787 S2a): --purge-state --keep-backups RETAINS ledger + backups, never orphans them ===="
+echo "==== RED15 (codex-6, S2a): --purge-state --keep-backups RETAINS ledger + backups, never orphans them ===="
 new_case red15
 mkdir -p "$CASE_DIR/cwd/scripts"
 DEST15="$CASE_DIR/cwd/scripts/red15.sh"
@@ -326,22 +280,11 @@ printf '#!/bin/sh\necho himmel-installed-script\n' > "$DEST15"
     --writer adopt.sh --pre-file "$SNAP15" --backup --post-file "$DEST15" >/dev/null
   prov_end ok >/dev/null )
 rm -f "$SNAP15"
-# the operator edits the file again after install recorded it -- verdict
-# "keep user-modified", so its backup is NOT pruned by the ordinary
-# per-unit prune (codex-1) and survives to see whether --purge-state /
-# --keep-backups treats it correctly.
 printf '#!/bin/sh\necho operator-edited-after-install\n' > "$DEST15"
 BACKUP15=$(find "$(prov_dir)/provenance-backups" -type f | head -n1)
 [ -n "$BACKUP15" ] || { echo "FAIL - RED15 setup: backup for DEST15 not found"; fails=$((fails+1)); }
 LEDGER_PATH15="$(prov_ledger_path)"
-# (the former note about --skip-settings and the unbound
-# `_LEDGER_PROTECTED` was stale -- uninstall.sh initialises it globally now.)
 run_uninstall --yes --purge-state --keep-backups --skip-tasks --skip-plugins --skip-hooks >/dev/null
-# S2a: the OLD contract left the ledger deleted
-# and provenance-backups/ behind as a permanent orphan at these exact paths.
-# The fixed contract retain-MOVES both together into one never-auto-deleted
-# retained-<stamp>/ directory -- so the old paths are now BOTH gone, and a
-# retained-* dir holding both the ledger and the backup content exists.
 ledger_gone15=$([ -f "$LEDGER_PATH15" ] && echo present || echo gone)
 backup_gone15=$([ -f "$BACKUP15" ] && echo present || echo gone)
 RETAINED15=$(find "$(prov_dir)" -maxdepth 1 -type d -name 'retained-*' | head -n1)
@@ -353,13 +296,6 @@ check "RED15 codex-6 (S2a): --purge-state --keep-backups retain-moves ledger+bac
 echo "==== RED16 (R2-codex8): DRY preview never announces removing a unit the ledger pass already kept ===="
 new_case red16
 printf '{"env":{"HIMMEL_REPO":"/opt/red16-operator-value"}}\n' > "$CASE_SETTINGS"
-# A ledger unit for env.HIMMEL_REPO whose recorded post value differs from
-# the settings file's CURRENT value (the operator changed it since install)
-# -> prov_read_verdict returns "keep user-modified", so ledger_apply_unit
-# masks env.HIMMEL_REPO out of the DRY preview via _mask_repo. Before the
-# codex-8 fix, himmel_wiring_lines was always called with a literal 0 for
-# mask_repo, so the preview still announced removing it despite the ledger
-# pass one line above having just kept it.
 ( prov_begin --writer install.sh -- seed-red16 >/dev/null
   prov_record replace json-key "$CASE_SETTINGS" --unit /env/HIMMEL_REPO --scope machine --class code \
     --writer install.sh --row env --pre-absent --post-json '"/opt/red16-himmel-value"' >/dev/null
@@ -370,13 +306,11 @@ removed_line16=$(printf '%s\n' "$out16" | grep -c 'would remove env\.HIMMEL_REPO
 check "RED16 R2-codex8: masked env.HIMMEL_REPO kept once and never also previewed as removed" \
   "$kept_line16|$removed_line16" "1|0"
 
-echo "==== RED17 (HIMMEL-3389): a himmel-created empty hooks object is dropped; a pre-existing one survives ===="
-# The REAL wire records the /hooks container it creates; uninstall then drops the
-# empty object only when that governed /hooks unit says himmel created it.
+echo "==== RED17: a himmel-created empty hooks object is dropped; a pre-existing one survives ===="
 new_case red17
 bash "$lib/wire-pretooluse-hooks.sh" "$CASE_SETTINGS" "C:/fake/himmel" >/dev/null
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
-check "RED17 HIMMEL-3389: a himmel-created hooks object is gone after uninstall" \
+check "RED17: a himmel-created hooks object is gone after uninstall" \
   "$(jq -c '.hooks // "ABSENT"' "$CASE_SETTINGS")" '"ABSENT"'
 new_case red17c
 printf '{"hooks":{}}\n' > "$CASE_SETTINGS"
@@ -387,21 +321,19 @@ check "RED17 control: a pre-existing empty hooks object survives uninstall" \
 new_case red17n
 printf '{"hooks":null}\n' > "$CASE_SETTINGS"
 bash "$lib/wire-pretooluse-hooks.sh" "$CASE_SETTINGS" "C:/fake/himmel" >/dev/null
-check "RED17 HIMMEL-3490 precondition: the wire populated the hooks container" \
+check "RED17 precondition: the wire populated the hooks container" \
   "$(jq -r '.hooks | type' "$CASE_SETTINGS")" 'object'
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
-check "RED17 HIMMEL-3490: an explicit hooks null is restored to null after uninstall" \
+check "RED17: an explicit hooks null is restored to null after uninstall" \
   "$(jq -c 'if has("hooks") then .hooks else "ABSENT" end' "$CASE_SETTINGS")" 'null'
 new_case red17e
 printf '{"env":null}\n' > "$CASE_SETTINGS"
 bash "$lib/wire-himmel-repo.sh" "$CASE_SETTINGS" "C:/fake/himmel" >/dev/null
-check "RED17 HIMMEL-3490 precondition: the wire populated the env container" \
+check "RED17 precondition: the wire populated the env container" \
   "$(jq -r '.env.HIMMEL_REPO // "ABSENT"' "$CASE_SETTINGS")" 'C:/fake/himmel'
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
-check "RED17 HIMMEL-3490: an explicit env null is restored to null after uninstall" \
+check "RED17: an explicit env null is restored to null after uninstall" \
   "$(jq -c 'if has("env") then .env else "ABSENT" end' "$CASE_SETTINGS")" 'null'
-# The null restore verifies the /env backup like the sibling restores.
-# env23_ledger <jq-filter> -- rewrite the governed /env row of the case ledger.
 env23_ledger() {
   local led="$HIMMEL_PROVENANCE_DIR/provenance.jsonl"
   jq -c "$1" "$led" > "$led.new" && mv "$led.new" "$led"
@@ -416,19 +348,19 @@ env23_state() { jq -c 'if has("env") then .env else "ABSENT" end' "$CASE_SETTING
 env23_case red17m
 rm -f "$(env23_backup)"
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
-check "RED17 HIMMEL-6096: a missing /env backup leaves the empty env container untouched" "$(env23_state)" '"ABSENT"'
+check "RED17: a missing /env backup leaves the empty env container untouched" "$(env23_state)" '"ABSENT"'
 env23_case red17b
 printf '{bad' > "$(env23_backup)"
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
-check "RED17 HIMMEL-6096: a corrupt /env backup leaves the empty env container untouched" "$(env23_state)" '"ABSENT"'
+check "RED17: a corrupt /env backup leaves the empty env container untouched" "$(env23_state)" '"ABSENT"'
 env23_case red17s
 env23_ledger 'if .unit=="/env" and .pre.backup != null then .pre.sha = "0000000000000000000000000000000000000000000000000000000000000000" else . end'
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
-check "RED17 HIMMEL-6096: a /env backup that fails its recorded sha leaves the empty env container untouched" "$(env23_state)" '"ABSENT"'
+check "RED17: a /env backup that fails its recorded sha leaves the empty env container untouched" "$(env23_state)" '"ABSENT"'
 env23_case red17l
 env23_ledger 'if .unit=="/env" and .pre.backup != null then del(.pre.sha) else . end'
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
-check "RED17 HIMMEL-6096 control: a legacy /env row with no recorded sha still restores null" "$(env23_state)" 'null'
+check "RED17 control: a legacy /env row with no recorded sha still restores null" "$(env23_state)" 'null'
 new_case red17a
 printf '{}\n' > "$CASE_SETTINGS"
 bash "$lib/wire-himmel-repo.sh" "$CASE_SETTINGS" "C:/fake/himmel" >/dev/null
@@ -442,11 +374,7 @@ run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hoo
 check "RED17 control: a non-empty pre-existing env object is restored as it was" \
   "$(jq -c '.env' "$CASE_SETTINGS")" '{"OPERATOR_KEY":"keep"}'
 
-echo "==== RED18 (HIMMEL-3398): a protected /statusLineX or /env/HIMMEL_REPOX never masks /statusLine or /env/HIMMEL_REPO ===="
-# /statusLineX and /env/HIMMEL_REPOX are kept (noop-preexisted), so they land in
-# _LEDGER_PROTECTED. /statusLine is a heuristic unit (noop, not preexisted) and
-# env.HIMMEL_REPO has no unit at all, so only today's helpers remove them --
-# unless a prefix match on the protected list wrongly masks those helpers.
+echo "==== RED18: a protected /statusLineX or /env/HIMMEL_REPOX never masks /statusLine or /env/HIMMEL_REPO ===="
 new_case red18
 SL18="bash \"$repo_root/marketplace/plugins/claude-hud/dist/index.js\""
 jq -n --arg c "$SL18" '{statusLine: {type: "command", command: $c}, statusLineX: "u",
@@ -461,24 +389,14 @@ jq -n --arg c "$SL18" '{statusLine: {type: "command", command: $c}, statusLineX:
     --writer install.sh --pre-json '"x"' --post-json '"x"' --field preexisted=true >/dev/null
   prov_end ok >/dev/null )
 out18=$(run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks)
-check "RED18 HIMMEL-3398: /statusLine and env.HIMMEL_REPO removed; /statusLineX and env.HIMMEL_REPOX kept" \
+check "RED18: /statusLine and env.HIMMEL_REPO removed; /statusLineX and env.HIMMEL_REPOX kept" \
   "$(jq -c '[has("statusLine"), (.env | has("HIMMEL_REPO")), .statusLineX, .env.HIMMEL_REPOX]' "$CASE_SETTINGS")" \
   '[false,false,"u","x"]'
 check "RED18: both protected units reported kept" \
   "$(printf '%s\n' "$out18" | grep -c -E 'kept /(statusLineX|env/HIMMEL_REPOX) \(noop-preexisted\)')" "2"
 
-echo "==== RED19 (HIMMEL-3332 S6 slice2): workspace-trust json-key ledger excision ===="
-# applyWorkspaceTrust (himmelctl bin.js) records a json-key row for
-# /projects/<dir>/hasTrustDialogAccepted in ~/.claude.json. Today's
-# uninstall.sh has no code path that ever reads ~/.claude.json -- these four
-# rows are proven RED against the unfixed tree.
-# These fixtures put ~/.claude.json under the case's scratch HOME, which the
-# wet-run fence reads as a live operator profile. The HOME is a
-# temp dir, so lift the fence the way test-uninstall.sh's u_run_fx does --
-# for these four calls only.
+echo "==== RED19 (S6 slice2): workspace-trust json-key ledger excision ===="
 new_case red19a
-# RED7's HOME override, `( HOME set inside a subshell )`, closed long before this line; HOME here is the
-# suite's own scratch HOME, exactly as intended.
 # shellcheck disable=SC2031
 CFG19A="$HOME/.claude.json"
 jq -n '{projects: {"/proj": {hasTrustDialogAccepted: true}}}' > "$CFG19A"
@@ -510,8 +428,6 @@ check "RED19b: pre-existing trust key survives byte-identical" \
 new_case red19c
 # shellcheck disable=SC2031
 CFG19C="$HOME/.claude.json"
-# himmel's own row says it wrote "true" at install; the operator has since
-# revoked trust (current file has "false") -- verdict must be user-modified.
 jq -n '{projects: {"/proj": {hasTrustDialogAccepted: false}}}' > "$CFG19C"
 ( prov_begin --writer himmelctl-bin.js -- seed-red19c >/dev/null
   prov_record create json-key "$CFG19C" --unit '/projects/~1proj/hasTrustDialogAccepted' --scope user --class code \
@@ -526,14 +442,11 @@ new_case red19d
 CFG19D="$HOME/.claude.json"
 jq -n '{projects: {"/proj": {hasTrustDialogAccepted: true}}}' > "$CFG19D"
 cp "$CFG19D" "$SUITE_TMP/red19d-before.json"
-# no prov_begin/prov_record/prov_end at all -- a pre-ledger install.
 run_uninstall_fx --yes --skip-tasks --skip-plugins --skip-hooks >/dev/null; check "RED19d: uninstall exit status" "$?" "0"
 check "RED19d: with no ledger, the trust key is kept exactly as today" \
   "$(jq -c . "$CFG19D")" "$(jq -c . "$SUITE_TMP/red19d-before.json")"
 
 echo "==== sessionend: uninstall removes the session end hook a vault wire added ===="
-# sessionend_fresh_luna_clean: a real wire-luna-vault.sh run (vault path, SessionEnd hook and the
-# /hooks container it created), read back through the real provenance-read.sh at uninstall.
 new_case sefresh
 bash "$lib/wire-luna-vault.sh" "$CASE_SETTINGS" "C:/fake/vault" >/dev/null
 check "sessionend_fresh_luna_clean precondition: the wire added a SessionEnd entry" \
@@ -542,8 +455,6 @@ run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hoo
 check "sessionend_fresh_luna_clean: no SessionEnd key and the himmel-created hooks object is dropped" \
   "$(jq -c '[(.hooks // "ABSENT"), (.env.LUNA_VAULT_PATH // "ABSENT")]' "$CASE_SETTINGS")" '["ABSENT","ABSENT"]'
 
-# sessionend_removed_under_mask: a user-modified trio element protects /hooks/PreToolUse (_mask_hooks=1);
-# the session end hook has no ledger unit, so it goes anyway and the modified element stays.
 new_case semask
 bash "$lib/wire-pretooluse-hooks.sh" "$CASE_SETTINGS" "C:/fake/himmel" >/dev/null
 bash "$lib/wire-pretooluse-hooks.sh" --sessionend "$CASE_SETTINGS" "C:/fake/himmel" >/dev/null
@@ -552,7 +463,6 @@ run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hoo
 check "sessionend_removed_under_mask: SessionEnd entry removed, the user-modified PreToolUse element kept" \
   "$(jq -c '[(.hooks.SessionEnd // "ABSENT"), .hooks.PreToolUse[0].hooks[0].timeout]' "$CASE_SETTINGS")" '["ABSENT",77]'
 
-# sessionend_dry_run_previews: --dry-run prints the row and writes nothing.
 new_case sedry
 bash "$lib/wire-luna-vault.sh" "$CASE_SETTINGS" "C:/fake/vault" >/dev/null
 cp "$CASE_SETTINGS" "$SUITE_TMP/sedry-before.json"
@@ -562,7 +472,6 @@ check "sessionend_dry_run_previews: the DRY row is printed" \
 check "sessionend_dry_run_previews: the settings file is untouched" \
   "$(jq -cS . "$CASE_SETTINGS")" "$(jq -cS . "$SUITE_TMP/sedry-before.json")"
 
-# sessionend_hooks_null: an explicit `"hooks": null` is restored to null, not left as {}.
 new_case senull
 printf '{"hooks":null}\n' > "$CASE_SETTINGS"
 bash "$lib/wire-luna-vault.sh" "$CASE_SETTINGS" "C:/fake/vault" >/dev/null

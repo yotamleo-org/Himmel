@@ -264,15 +264,8 @@ THREADS_ONLY=0
 EXCEPT_CTX=""
 GRACE=180
 SETTLE="${CHECK_CI_SETTLE:-30}"
-# Default 900s: the measured slowest shell-unit shard runs
-# 12m16s-12m45s, over the prior 540s default.
 MAX_WAIT="${CHECK_CI_MAX_WAIT:-900}"
 POLL="${CHECK_CI_POLL_INTERVAL:-10}"
-# The GraphQL budget (5000/h) is shared by every worker on the box and
-# ~7 watchers each spending ~30 calls/min ran it dry twice in three hours. Both
-# cadences are per-watcher GraphQL spend, so they are knobs — defaults chosen so
-# a watcher costs ~6 calls/min: gh's own poll (3 setup + 1 status per poll) every
-# 30 s = ~2/min, and the 4-call watch_decidable probe every 60 s = ~4/min.
 WATCH_INTERVAL="${CHECK_CI_WATCH_INTERVAL:-30}"
 PROBE_INTERVAL="${CHECK_CI_PROBE_INTERVAL:-60}"
 case "$WATCH_INTERVAL" in
@@ -283,11 +276,6 @@ case "$PROBE_INTERVAL" in
     ''|*[!0-9]*|0) echo "check-ci: CHECK_CI_PROBE_INTERVAL='$PROBE_INTERVAL' is not a positive integer — using 60" >&2
         PROBE_INTERVAL=60 ;;
 esac
-# The shared per-PR status cache (scripts/lib/gh-ci-cache.sh) and the
-# cache-backed watch helper (scripts/lib/check-ci-watch.sh). One cost knob per
-# concern; CHECK_CI_CACHE=0 restores the pre-cache behaviour exactly (gh's own
-# --watch and one gh call per probe). Every knob is validated here; the lib and
-# the helper re-read the same env names.
 CACHE_ON=1
 [ "${CHECK_CI_CACHE:-1}" = 0 ] && CACHE_ON=0
 CACHE_TTL="${CHECK_CI_CACHE_TTL:-120}"
@@ -306,15 +294,6 @@ case "$WATCH_INTERVAL_MAX" in
         WATCH_INTERVAL_MAX=120 ;;
 esac
 export CHECK_CI_CACHE_TTL="$CACHE_TTL" CHECK_CI_DECIDE_TTL="$DECIDE_TTL"
-# Sleep seam. EVERY wall-clock wait below goes through this one
-# command word so a hermetic suite can inject `:` and never burn real seconds on
-# a simulated poll — a test that sleeps is a test that can hang, and a hang is
-# indistinguishable from a slow suite.
-#
-# A single command word by design — no argument splitting, so `sleep 0.5` here
-# would not work and is not meant to. It widens no trust boundary: a caller who
-# can set this can already set PATH, which decides what `sleep` itself resolves
-# to.
 CHECK_CI_SLEEP_CMD="${CHECK_CI_SLEEP_CMD:-sleep}"
 case "$POLL" in
     ''|*[!0-9]*)
@@ -322,12 +301,6 @@ case "$POLL" in
         POLL=10 ;;
 esac
 
-# Un-maskable verdict line — installed BEFORE arg parsing
-# so a usage error (exit 64) prints its marker too: a caller that
-# read only `$?` used to record a gate result for a gate that never ran. Prints
-# on EVERY exit path but --help: a piped caller's pipeline exit code is the LAST
-# command's, not this script's, so the numeric verdict must survive in the
-# output text. --help clears the trap below — asking for help is not a gate result.
 CHECK_CI_REFUSED=""
 CHECK_CI_REFUSED_OUTER="${GH_READ_REFUSED_FILE:-}"
 _refused_note() { [ -z "${CHECK_CI_REFUSED:-}" ] || printf '%s %s rate-limit\n' main "${1:-graphql}" >> "$CHECK_CI_REFUSED" 2>/dev/null; return 0; }
@@ -375,10 +348,7 @@ while [ $# -gt 0 ]; do
         --run)
             if [ $# -lt 2 ] || [ -n "$RUN_ID" ]; then echo "check-ci: --run needs one run id" >&2; exit 64; fi
             case "$2" in ''|*[!0-9]*|0) echo "check-ci: --run needs a positive numeric run id" >&2; exit 64 ;; esac
-            # Strip leading zeros without arithmetic; reject overflow BEFORE
-            # conversion so a huge selector cannot wrap to another run id.
             RUN_ID="${2#"${2%%[!0]*}"}"
-            # Equal-length digit strings are compared lexically to avoid overflow.
             # shellcheck disable=SC2071
             if [ -z "$RUN_ID" ] || [ "${#RUN_ID}" -gt 19 ] || { [ "${#RUN_ID}" -eq 19 ] && [[ "$RUN_ID" > 9223372036854775807 ]]; }; then
                 echo "check-ci: --run needs a positive run id within the signed 64-bit range" >&2; exit 64
@@ -419,21 +389,16 @@ esac
 case "$MAX_WAIT" in
     ''|*[!0-9]*) echo "check-ci: --max-wait must be a non-negative integer, got '$MAX_WAIT'" >&2; exit 64 ;;
 esac
-MAX_WAIT=$((10#$MAX_WAIT))   # a leading zero (08) must not read as octal below
+MAX_WAIT=$((10#$MAX_WAIT))
 if [ -n "$RUN_ID" ]; then
     if [ -n "$selector" ] || [ "$THREADS_ONLY" = 1 ] || [ -n "$EXCEPT_CTX" ]; then
         echo "check-ci: --run cannot be combined with a PR selector, --threads-only or --except-context" >&2
         exit 64
     fi
-    # Run mode has no settle/review gates: reuse the cache-backed watch in the
-    # foreground, before any PR-only GraphQL preflight or head read.
     bash "$(cd "$(dirname "$0")" && pwd)/lib/check-ci-watch.sh" --run "$RUN_ID" "$JOB_NAME" "$MAX_WAIT"
     exit $?
 fi
 if [ -n "$JOB_NAME" ]; then echo "check-ci: --job requires --run" >&2; exit 64; fi
-# The settle wait comes out of the same deadline, so a deadline
-# shorter than it can never certify green — every run would exit 2. Refuse the
-# combination here (flags or the env defaults alike) instead.
 if [ "$MAX_WAIT" -gt 0 ] && [ "$MAX_WAIT" -lt "$SETTLE" ]; then
     echo "check-ci: --max-wait (${MAX_WAIT}s) is below --settle (${SETTLE}s) — the settle wait alone would outlast the deadline, so no run could go green. Raise --max-wait, lower --settle, or pass --max-wait 0 (unbounded)" >&2
     exit 64
@@ -442,8 +407,6 @@ fi
 CHECK_CI_REFUSED=$(mktemp "${TMPDIR:-/tmp}/check-ci-refused.XXXXXX" 2>/dev/null) || CHECK_CI_REFUSED=""  # swallow-ok: no scratch file means no quota marker, never a different verdict
 [ -z "$CHECK_CI_REFUSED" ] || export GH_READ_REFUSED_FILE="$CHECK_CI_REFUSED"
 
-# --max-wait bounds the WHOLE run, not each watch round. RUN_START
-# anchors one deadline; _budget_left is what remains of it (0 once spent).
 RUN_START=$SECONDS
 _budget_left() {
     local left=$((MAX_WAIT - (SECONDS - RUN_START)))
@@ -451,11 +414,6 @@ _budget_left() {
     echo "$left"
 }
 
-# A DEADLINE-PENDING verdict exits 2 like every other "cannot
-# evaluate", unless the caller opts in with CHECK_CI_DISTINCT_DEADLINE=1 — then
-# it exits 7, so merge-on-green can re-run the watch on a slow-but-healthy CI
-# without also re-running on a gh error or a moved head. Only the two
-# DEADLINE-PENDING sites call this; a red is exit 1 either way.
 _deadline_exit() {
     if [ "${CHECK_CI_DISTINCT_DEADLINE:-0}" = 1 ]; then _threads_at_exit 7; exit 7; fi
     _threads_at_exit 2
@@ -477,9 +435,6 @@ _threads_at_exit() {
     fi
 }
 
-# _cr_actionable — the actionable comments CodeRabbit's reviews at head0 say they
-# posted ("Actionable comments posted: N", summed). Its check row reads pass even
-# then, so a pass is not a clean review. rc 1 = not armed, or the reviews are unread.
 _cr_actionable() {
     [ "$CR_ARMED" -eq 1 ] && [ -n "${head0:-}" ] || return 1
     local uid json n
@@ -492,10 +447,6 @@ _cr_actionable() {
     printf '%s\n' "$n"
 }
 
-# A GraphQL-budget wait is bounded by what is LEFT of --max-wait,
-# not the whole of it, so the rate-limit waits stay inside the run's deadline.
-# Prints the bound to hand the budget helper (0 = unbounded, as --max-wait 0
-# is); rc 1 = the deadline is already spent, so no wait may be taken at all.
 _rl_bound() {
     local left
     if [ "$MAX_WAIT" -eq 0 ]; then echo 0; return 0; fi
@@ -509,18 +460,9 @@ if ! command -v gh >/dev/null 2>&1; then
     exit 2
 fi
 
-# GraphQL budget preflight. The shared helper reads the
-# X-Ratelimit-* headers of ONE real call (`gh api rate_limit` misreports) and,
-# when the budget is under its floor, sleeps until the reset instead of letting
-# the first gh call fail generically. Called once here and again only after a
-# rate-limit error (_rl_recover) — never per poll round: the preflight is a
-# request too. Bounded by --max-wait; a reset further away than that is exit 2,
-# the same "cannot evaluate" every other unreadable gate already reports.
 # shellcheck source=scripts/lib/gh-graphql-budget.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "$0")" && pwd)/lib/gh-graphql-budget.sh"
-# reads (pr view/checks, check-runs, status, review threads) ride the read-only token;
-# gh_read_init warns once if it is missing and the reads fall back to the main one
 # shellcheck source=scripts/lib/gh-read.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "$0")" && pwd)/lib/gh-read.sh"
@@ -541,11 +483,6 @@ _every_secs() {
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "$0")" && pwd)/lib/open-review-threads.sh"
 RL_RECOVERIES=0
-# _rl_recover — after a gh failure that reads as a rate limit: wait for the
-# reset and tell the caller to retry (rc 0), at most 3 times per run. rc 1 =
-# do not retry (recovery budget spent, the reset is beyond --max-wait, or the
-# preflight saw a healthy budget so waiting would not help): the caller keeps
-# its original fail-closed exit.
 _rl_recover() {
     local bound waited
     GHQ_CORE_WAITED=0; GHQ_CORE_EXHAUSTED=0
@@ -574,60 +511,23 @@ if ! rl_bound=$(_rl_bound) || ! ghq_wait_core "$rl_bound" "$CHECK_CI_SLEEP_CMD";
     exit 2
 fi
 _refused_clear
-# jq is needed to read CodeRabbit's status + review-body findings, so require
-# it only when the CodeRabbit signal gate is ARMED. --threads-only is not a pure GraphQL+gh path;
-# it also runs cr_signal_gate + cr_body_gate (a body-only finding
-# is exactly as invisible to /pr-check step 4.8's threads-only call as it is
-# to the full run), so it needs jq too whenever CodeRabbit is in play.
-# Is the CodeRabbit App configured for this repo at all? The
-# signal + body gates below are armed ONLY when it is: on a repo without
-# CodeRabbit, "absent" is the permanent steady state — and "absent" is
-# advisory rather than blocking, so this now only controls whether
-# the gates run at all, not a fail-closed exit. Probed once here;
-# cr_signal_gate/cr_body_gate read the result.
 # shellcheck source=scripts/lib/coderabbit-available.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "$0")" && pwd)/lib/coderabbit-available.sh"
 CR_ARMED=0
-# ONE probe, read twice: the rc arms the gates below exactly as it
-# always did, and CR_STATE names WHY — which is the difference between an
-# adopter who never had CodeRabbit and a repo that just lost its gate to a typo.
 CR_STATE=$(cr_app_state "$PWD")
 [ "$CR_STATE" = armed ] && CR_ARMED=1
 
-# The ONE merge-block alert: a MERGE-BLOCKED line + one operator DM, except a worker's own pre-GO red (merge-block-alert.sh).
 # shellcheck source=scripts/lib/merge-block-alert.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "$0")" && pwd)/lib/merge-block-alert.sh"
 
-# The one state that must NOT stay silent.
-# `not-configured` is the adopter and gets no line at all — "an adopter must not
-# notice it exists" (scripts/test-check-ci.sh case 57 pins that, and it still
-# passes). `broken` is different in kind: the marker IS set, so this repo was
-# meant to have the CodeRabbit gates, and a value git cannot parse as a boolean
-# silently disarms them. Every green below would then assert a review nobody
-# ever checked for — the one genuinely vacuous pass in this design. Warn, do not
-# block: this gate exists to stop blocking on CodeRabbit's absence, and a
-# config typo must not wedge a merge at 3am.
 if [ "$CR_STATE" = broken ]; then
     echo "check-ci: WARNING - this repo's himmel.coderabbit marker holds a value git cannot parse as a boolean, so the CodeRabbit gates are DISARMED and any green below certifies a CodeRabbit review that was never checked for. If this repo HAS CodeRabbit: git config --local himmel.coderabbit true. If it does not: git config --local --unset himmel.coderabbit." >&2
 fi
 
-# `not-configured` is silently correct for the adopter with no
-# CodeRabbit at all (case 17's whole point) — but a repo that carries a
-# COMMITTED `.coderabbit.yaml`/`.yml` has declared it wants CodeRabbit, so an
-# unarmed marker here is not the adopter's steady state, it is a clone nobody
-# ever ran `git config --local himmel.coderabbit true` on. Every green below
-# would then certify a review that was never armed to run. Fail loud instead
-# of silently certifying it, same as the vacuous-green class this ticket
-# names. CR_APP=0 is the sole bypass, and it already is
-# one: CR_APP=0 makes cr_app_state report `disabled`, never `not-configured`,
-# so this block cannot fire while it is set.
 if [ "$CR_STATE" = not-configured ]; then
     cr_repo_root=$(git rev-parse --show-toplevel 2>/dev/null) || cr_repo_root="$PWD"
-    # Read the COMMITTED tree at HEAD, not the working
-    # tree — an untracked local .coderabbit.yaml must not arm this gate, and
-    # a tracked one a caller merely deleted locally must not disarm it.
     if git -C "$cr_repo_root" cat-file -e HEAD:.coderabbit.yaml 2>/dev/null || git -C "$cr_repo_root" cat-file -e HEAD:.coderabbit.yml 2>/dev/null; then
         echo "check-ci: CR-UNARMED - this repo carries .coderabbit.yaml/.yml (it expects CodeRabbit) but no clone has ever armed the gate, so no green here can certify a CodeRabbit review. Arm it: git config --local himmel.coderabbit true. If this repo genuinely has no CodeRabbit App, bypass for this run with CR_APP=0." >&2
         exit 2
@@ -639,31 +539,17 @@ if [ "$CR_ARMED" -eq 1 ]; then
         echo "check-ci: jq not found on PATH (required to read CodeRabbit's status)" >&2
         exit 2
     fi
-    # The ONE reader for CodeRabbit's verdict.
     # shellcheck source=scripts/lib/coderabbit-signal.sh
     # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
     . "$(cd "$(dirname "$0")" && pwd)/lib/coderabbit-signal.sh"
-    # The ONE reader for CodeRabbit's review-BODY findings —
-    # outside-diff-range / nitpick / additional comments the thread gate below
-    # cannot see (no thread, no isResolved, unresolvable by construction).
     # shellcheck source=scripts/lib/coderabbit-body-findings.sh
     # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
     . "$(cd "$(dirname "$0")" && pwd)/lib/coderabbit-body-findings.sh"
-    # The CR-ledger evidence reader: tells _cr_outside_gate below
-    # whether an outside-diff-range finding has a recorded exact-head
-    # disposition (deferred/disproved). The lib's OTHER
-    # function, cr_ledger_carries_gate (the rate-limited/absent-signal panel
-    # carry) — that reader is now unused, but the lib stays sourced for
-    # cr_ledger_outside_dispositioned.
     # shellcheck source=scripts/lib/review-ledger-evidence.sh
     # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
     . "$(cd "$(dirname "$0")" && pwd)/lib/review-ledger-evidence.sh"
 fi
 
-# The check-rollup read: `gh pr checks [<selector>] <args>`, args verbatim, on the
-# read-only token so a spent main token does not stop the wait. A
-# refused read token falls back to the main one inside gh_read. Not the forge
-# seam's _gh_pr_checks, which runs bare `gh`.
 pr_checks() {
     if [ -n "$selector" ]; then gh_read pr checks "$selector" "$@"; else gh_read pr checks "$@"; fi
 }
@@ -680,18 +566,12 @@ _export_read_token_if_usable() {
     export GH_TOKEN="$_GHR_TOK"
 }
 
-# The per-PR check rows through the shared cache.
 # shellcheck source=scripts/lib/gh-ci-cache.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "$0")" && pwd)/lib/gh-ci-cache.sh"
-# A budget wait taken in this process is bounded by what is LEFT of --max-wait
-# (_cic_get_bounded sets it before each read) and goes through the
-# same sleep seam as every other wait here (0 = unbounded, as --max-wait 0 is).
 # shellcheck disable=SC2034  # read by the sourced lib/gh-ci-cache.sh
 CIC_MAX_WAIT="$MAX_WAIT"
 CIC_SLEEP_CMD="${CIC_SLEEP_CMD:-$CHECK_CI_SLEEP_CMD}"
-# _cic_get_bounded <ttl> — cic_get with its budget wait bounded by the deadline
-# left. The lib reads 0 as unbounded, so a spent deadline hands it 1.
 _cic_get_bounded() {
     CIC_MAX_WAIT=0
     if [ "$MAX_WAIT" -gt 0 ]; then
@@ -701,11 +581,6 @@ _cic_get_bounded() {
     cic_get "$1"
 }
 
-# _prune_cache_dir <dir> — drop aged pr-*/run-* cache rows and their
-# .wait heartbeats. Only REGULAR files directly in <dir> (no recursion, a symlink
-# is never matched or followed), older than the cache TTL plus the longest watch
-# interval a live waiter can go between heartbeats. A row with a fresh .wait
-# heartbeat has a live waiter and stays. Best-effort: never fails the caller.
 _prune_cache_dir() {
     local dir="$1" mins f w
     [ -d "$dir" ] || return 0
@@ -727,9 +602,6 @@ if [ "$CACHE_ON" -eq 1 ]; then _prune_cache_dir "${CHECK_CI_CACHE_DIR:-${HOME:-/
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "$0")" && pwd)/lib/non-gating-contexts.sh"
 
-# pr_rows <ttl> — "<bucket>\t<name>" per check. Cached mode reads (or fetches once
-# for the whole fleet) a head-bound snapshot no older than <ttl> seconds; legacy
-# mode is the one direct gh call it always was. rc 1 = unreadable.
 _pr_rows_all() {
     if [ "$CACHE_ON" -eq 1 ]; then
         _cic_get_bounded "$1" || return 1
@@ -756,15 +628,8 @@ _fail_count() {
     printf '%s\n' "$rows" | awk -F'\t' '$1 == "fail" { c++ } END { print c + 0 }'
 }
 
-# The required-check gate. GitHub refuses a merge while a check the
-# base branch REQUIRES is failed or has never reported; watching cannot fix
-# either, so neither is waited on past --grace. `gh pr checks --watch` knows
-# nothing about the required set, which is why a required check that never
-# registers used to read as green (or wait out --max-wait twice).
 _alert() { local f=(); [ "${1:-}" = --red ] && { f=(--red); shift; }; merge_watch_alert ${f[@]+"${f[@]}"} "${owner:-?}/${repo:-?}" "${num:-?}" "${head0:-}" "$@"; }
 
-# The pure classifier (_required_normalize, _has_producer_ids, _required_status,
-# _join_by_status) is shared with the Jira status derive.
 # shellcheck source=scripts/lib/required-checks.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "$0")" && pwd)/lib/required-checks.sh"
@@ -780,12 +645,6 @@ _read_paused() {
     return 1
 }
 
-# required_set — one required check context per line. The EFFECTIVE set is the
-# union of rulesets (rules/branches/<base>, which covers protect-main's ruleset
-# checks) and classic branch protection. A failed read returns 1: the caller
-# fails CLOSED — an unreadable set must never be mistaken for an empty one. Only
-# a 404 on the classic endpoint ("Branch not protected" / "Required status
-# checks not enabled") means "no classic rule".
 required_set() {
     local base rules classic
     local base_err
@@ -797,7 +656,6 @@ required_set() {
     fi
     rm -f "$base_err"
     [ -n "$base" ] || return 1
-    # these two captures merge stderr into the data, so the helper's fallback warning stays off them
     if ! rules=$(GH_READ_QUIET=1 gh_read api "repos/$owner/$repo/rules/branches/$base" \
         --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]? | "\(.context)\t\(.integration_id // "")"' 2>&1); then
         _req_transient "$rules" && return 3
@@ -810,25 +668,15 @@ required_set() {
     printf '%s\n%s\n' "$rules" "$classic" | sed '/^$/d' | sort -u | _required_normalize | awk -F'\t' -v x="$EXCEPT_CTX" 'x == "" || $1 != x'
 }
 
-# _required_rows — "<bucket>\t<name>" for every check on the PR.
 _required_rows() {
     pr_rows "$DECIDE_TTL"
 }
 
-# _ci_ran_jobs <reqs> <rows> — rc 0 when a required check's row passed; a red with none is billing-shaped, sent without --red.
 _ci_ran_jobs() {
     awk -F'\t' 'NR == FNR { if ($1 != "") req[$1] = 1; next } $1 == "pass" && ($2 in req) { f = 1 } END { exit !f }' \
         <(printf '%s\n' "$1") <(printf '%s\n' "$2")
 }
 
-# _producer_rows — "<bucket>\t<name>\t<app id>\t<started_at>\t<id>" for every
-# check run on the head. `gh pr checks --json` exposes no app id, so a
-# producer-pinned requirement is read from the check-runs API instead.
-# --paginate: a busy head has more than one page of runs, and an
-# unread page would read as "missing". `id` lets the caller judge only the
-# LATEST run of a name (what this list returns: above `_required_status` in scripts/lib/required-checks.sh).
-# started_at is carried for diagnostics only — ordering uses `id` alone (see
-# `_required_status`).
 _producer_rows() {
     local errf out rc
     errf=$(mktemp "${TMPDIR:-/tmp}/check-ci-prod.XXXXXX") || return 1
@@ -843,11 +691,6 @@ _producer_rows() {
     [ -z "$out" ] || printf '%s\n' "$out"
 }
 
-# _status_only <required status rows> — of the MISSING producer-pinned
-# labels ("<name> (app <id>)"), the ones a commit STATUS by that name exists for,
-# comma-joined ("" when none, or when the status read fails — no cause is guessed).
-# Naming the cause is all this does: a missing check stays missing either way.
-#
 _status_only() {
     local ctx label name hit=""
     ctx=$(gh_read api "repos/$owner/$repo/commits/$head0/status?per_page=100" --paginate \
@@ -860,14 +703,6 @@ _status_only() {
     printf '%s' "$hit"
 }
 
-# _job_log_hint — the pre-READY red is the WORKER's to fix, so name each
-# failed GitHub Actions job's log command the moment a red is known (job id from
-# the check's link; `gh run view --log-failed` refuses until the whole run ends).
-# Best effort: an unreadable read or a non-Actions link (an external status)
-# prints nothing, and never changes the verdict.
-#
-# The same moment leaves the CI failure ledger rows (scripts/cr/ci-fail-record.sh): one per
-# impacted suite that failed in each failed run, before any re-run can turn the check green.
 _job_log_hint() {
     local links name link id run runs=""
     links=$(pr_checks --json bucket,name,link --jq '.[] | select(.bucket == "fail") | "\(.name)\t\(.link)"' 2>/dev/null) || return 0
@@ -884,12 +719,6 @@ _job_log_hint() {
         || echo "check-ci: the CI failure ledger write failed (advisory; the verdict stands)" >&2
 }
 
-# _cr_first_event — one CI-release event. ci.yml ignores CI_GO_GATE (keep it off), so with
-# the variable off or unset this is silent, and with it on the lib is quiet once a heavy job
-# runs at the head. It runs scripts/lib/cr-first-release.sh's CLI at the head and
-# prints its CR-FIRST lines on stderr. Switch off or unset, a fork, a head already released,
-# a missing lib or a failed read: silent, rc 0. rc 1 = the head is HELD (CR-FIRST HOLD
-# printed); rc 2 = it was released just now. Best effort: it never fails check-ci.
 _cr_first_event() {
     local lib out rc=0 h
     lib="$(cd "$(dirname "$0")" && pwd)/lib/cr-first-release.sh"
@@ -902,16 +731,9 @@ _cr_first_event() {
     return 0
 }
 
-# required_gate <wait> — 1 = a missing required check may register within
-# --grace (the stated bound, the same one "no checks registered" already uses) and
-# is deferred to the watch while any check is still pending; 0 = it had its
-# window, refuse now. Runs BEFORE the watch (fail fast) and after
-# the settle round.
 required_gate() {
     local wait_ok="$1" reqs rows prows="" st missing pending status_only failed req_start tries=0 max_tries
     local cf_at=-100000 cf_held=0 cf_rc=0 pr_rc
-    # Backstop beside the SECONDS bound: a no-op sleep seam (CHECK_CI_SLEEP_CMD=:)
-    # or a POLL of 0 must not turn the bounded wait into a spin.
     max_tries=$(( GRACE / (POLL > 0 ? POLL : 1) + 1 ))
     local rs_rc=0 rt_start rt_tries=0 rt_nap rt_poll
     reqs=$(required_set) || rs_rc=$?
@@ -946,8 +768,6 @@ required_gate() {
             echo "check-ci: cannot read the PR's check rows for the required-check gate — cannot evaluate; re-run" >&2
             exit 2
         fi
-        # An unreadable producer read fails CLOSED like the set itself —
-        # falling back to the name-only rows would certify the wrong producer.
         if _has_producer_ids "$reqs"; then
             pr_rc=0
             prows=$(_producer_rows) || pr_rc=$?
@@ -981,16 +801,13 @@ required_gate() {
         missing=$(_join_by_status missing "$st")
         pending=$(_join_by_status pending "$st")
         if [ -z "$missing" ] && [ -z "$pending" ]; then return 0; fi
-        # CI_GO_GATE off or unset: silent. Left on, the lib is quiet once a heavy job runs
-        # at the head, which ends any hold within one poll; it is read at most every
-        # CR_FIRST_EVERY seconds.
         if [ "$wait_ok" -eq 1 ]; then
             if [ $((SECONDS - cf_at)) -ge "$(_every_secs "${CR_FIRST_EVERY:-60}")" ]; then
                 cf_at=$SECONDS; cf_held=0; cf_rc=0
                 _cr_first_event || cf_rc=$?
                 case "$cf_rc" in
                     1) cf_held=1 ;;
-                    2) req_start=$SECONDS; tries=0 ;;   # released: the normal registration window starts now
+                    2) req_start=$SECONDS; tries=0 ;;
                 esac
             fi
             if [ "$cf_held" -eq 1 ]; then
@@ -1002,12 +819,6 @@ required_gate() {
                 continue
             fi
         fi
-        # A required job held by `needs:` (an aggregator behind pending shards) is
-        # not listed until its dependencies finish, so "missing" while another
-        # check is still pending is not yet "never reported": leave it to the
-        # watch; the post-settle call (wait 0) is the one that refuses. A
-        # required check whose own latest run is still pending
-        # gets the same grace, not a silent pass.
         if [ "$wait_ok" -eq 1 ] && { [ -n "$pending" ] || printf '%s\n' "$rows" | awk -F'\t' '$1 == "pending" { f = 1 } END { exit !f }'; }; then
             return 0
         fi
@@ -1028,9 +839,6 @@ required_gate() {
     done
 }
 
-# _red_alert — a red watch verdict is a merge block only when a REQUIRED check
-# failed; name which. Best effort: an unreadable set/rows sends nothing (the
-# exit-1 verdict stands either way).
 _red_alert() {
     local reqs rows prows="" failed
     reqs=$(required_set 2>/dev/null) || return 0
@@ -1045,7 +853,6 @@ _red_alert() {
 }
 
 red_exit() {
-    # $1 = gh rc, $2 = elapsed seconds of the failing watch round
     echo "check-ci: checks FAILED (gh rc=$1 after ${2}s)" >&2
     if [ "$2" -le 20 ]; then
         echo "check-ci: hint — all-red within seconds is usually a GitHub Actions billing/permissions block, not a code failure; check the run annotations before debugging the diff" >&2
@@ -1056,19 +863,6 @@ red_exit() {
     exit 1
 }
 
-# watch_decidable — is the watch's verdict already decidable
-# without waiting out CodeRabbit's pending rollup row? True when every check
-# NOT named CodeRabbit is terminal (not in the "pending" bucket).
-# CodeRabbit is best effort — this never waits on CodeRabbit's own status to
-# settle either; cr_signal_gate reads whatever state the head carries when the
-# rest of the run reaches it and prints an advisory NOTE, it never blocks the
-# watch.
-#
-# Fail-SAFE by construction: any unreadable/unparsable probe returns 1 (keep
-# watching) — this can only ever shorten a wait, never fabricate a verdict.
-# Cached, a "decidable" answer on a poll-grade snapshot is only
-# accepted after the same test passes on a decide-grade one, so a check that went
-# pending inside the poll TTL is never stopped over.
 watch_decidable() {
     if [ "$CACHE_ON" -eq 1 ]; then
         _watch_decidable_at "$CACHE_TTL" && _watch_decidable_at "$DECIDE_TTL"
@@ -1080,9 +874,6 @@ watch_decidable() {
 _watch_decidable_at() {
     local rows first n low
     if [ "$CACHE_ON" -eq 1 ] || [ -n "$EXCEPT_CTX" ]; then
-        # From the shared snapshot ($1 = its max age) instead of a gh
-        # call per probe. An empty snapshot is not "decidable" (fail-safe: keep
-        # watching).
         rows=$(pr_rows "$1") || return 1
         [ -n "$rows" ] || return 1
         rows=$(printf '%s\n' "$rows" | awk -F'\t' '$1 != "pass" && $1 != "skipping" && $1 != "fail" && $1 != "cancel" { print $2 }')
@@ -1092,18 +883,10 @@ _watch_decidable_at() {
     fi
     first=${rows%%$'\n'*}
     [ "$first" = "CHECKCI_OK" ] || return 1
-    # Every remaining line (if any) is a still-pending check name; all must be
-    # CodeRabbit's. A pipe into `while read` runs the loop in a subshell and
-    # swallows this function's `return` — iterate over a here-string instead
-    # so `return 1` actually exits watch_decidable.
     while IFS= read -r n; do
         [ "$n" = "CHECKCI_OK" ] && continue
         [ -n "$n" ] || continue
         low=$(printf '%s' "$n" | tr '[:upper:]' '[:lower:]')
-        # Exact match, not a substring: the
-        # rollup's own check name is exactly "CodeRabbit" — a substring glob
-        # would also treat a hypothetical "CodeRabbit integration tests"
-        # check as the ignorable rollup and certify green over it.
         case "$low" in
             coderabbit) ;;
             *) return 1 ;;
@@ -1113,12 +896,6 @@ _watch_decidable_at() {
     return 0
 }
 
-# _pending_checks_report names (and counts) the checks still in
-# the "pending" bucket, for the one-time cap-extension notice and the
-# cannot-evaluate line below — a reader should see "shell-unit-shard (ubuntu-
-# latest, 7)" instead of a bare "checks still pending". Fail-safe like
-# watch_decidable: an unreadable/unparsable probe reports zero names rather
-# than fabricating any; callers fall back to generic wording.
 _pending_checks_report() {
     if [ "$CACHE_ON" -eq 1 ] || [ -n "$EXCEPT_CTX" ]; then
         local rows
@@ -1145,32 +922,8 @@ _except_ctx_stands_alone() {
 }
 
 watch_round() {
-    # $1 — extensions still allowed this call: 1 (default, the
-    # outer caller) permits ONE more full --max-wait round on a cap-with-
-    # pending verdict before refusing; the recursive self-call below passes 0
-    # so a second cap-with-pending exits 2 instead of extending forever.
     local extend_ok="${1:-1}"
-    # Runs one `gh pr checks --watch --fail-fast`, BOUNDED:
-    # foreground would block a session's tool wrapper past its own timeout
-    # even after the verdict is decidable, because CodeRabbit's rollup row can
-    # sit "pending"/"Review queued" long after every other check (and, when
-    # armed, CodeRabbit's own gate status) is terminal. Run it in the
-    # background and supervise it — stop it early once the verdict no longer
-    # depends on watching further (watch_decidable), or at --max-wait,
-    # whichever comes first — and derive the verdict structurally either way.
-    #
-    # stdout stays connected to the terminal (it's the live progress display);
-    # stderr is captured to a temp file so a gh-level failure (auth error,
-    # cancellation, network) is distinguishable from a genuinely red check —
-    # same convention as the probe loop above: a red check's failure list
-    # prints to STDOUT with EMPTY stderr; a gh error writes to stderr. Nonzero
-    # rc + non-empty stderr → cannot evaluate (exit 2); nonzero rc + empty
-    # stderr → red_exit.
     local err_file err wpid stopped failed rc_file gh_pid_file gh_pid_recorded _gh_pid_wait
-    # This round's cap comes out of the ONE run deadline. A round
-    # that may still be extended takes half of what is left, so the extension
-    # keeps a real window inside the same total; the last round takes it all.
-    # --max-wait 0 (unbounded) is untouched.
     local WATCH_CAP=0 LIB_CAP left_now
     local watch_ff=--fail-fast
     [ -z "$EXCEPT_CTX" ] || watch_ff=""
@@ -1178,61 +931,17 @@ watch_round() {
         left_now=$(_budget_left)
         if [ "$extend_ok" -eq 1 ]; then WATCH_CAP=$(((left_now + 1) / 2)); else WATCH_CAP=$left_now; fi
     fi
-    # The cache lib reads 0 as unbounded, so a spent budget hands it 1.
     LIB_CAP=$WATCH_CAP
     [ "$MAX_WAIT" -gt 0 ] && [ "$LIB_CAP" -lt 1 ] && LIB_CAP=1
     err_file=$(mktemp) || { echo "check-ci: mktemp failed — cannot evaluate the gate" >&2; exit 2; }
     rc_file="$err_file.rc"
     gh_pid_file="$err_file.ghpid"
     watch_start=$SECONDS
-    # `kill -0 "$wpid"` is NOT a valid liveness probe for a
-    # backgrounded child — once gh exits it becomes a
-    # zombie until something `wait`s on it, and `kill -0` on a zombie
-    # SUCCEEDS. The loop below never observed gh actually finishing, so
-    # every round ran out the --max-wait cap and silently discarded gh's real
-    # rc/stderr. `wait` itself is fine (it's the reaping call, not the broken
-    # part) — the fix is to poll a child-written rc sentinel file for
-    # liveness instead of kill -0. The inner `gh` runs inside a small subshell
-    # so its own pid can be recorded (to $gh_pid_file) independently of the
-    # subshell's pid ($wpid): the early-stop path below must be able to kill
-    # the real gh process, not just the wrapper, or a stopped watch leaves gh
-    # running detached. Both sidecars are written tmp-then-`mv -f` (same
-    # directory, so the mv is atomic) so the poll loop below never observes a
-    # half-written file.
-    # This fallback replaces an earlier kill-0-based one, which a wrapper wedged into a zombie by the exact
-    # behavior this ticket exists to route around would ALSO answer kill -0
-    # as "alive" forever, so that fallback could not actually fire in the
-    # case it was written for. Fixed the right way instead — write-side, not
-    # read-side: an EXIT trap makes the rc write UNCONDITIONAL on however the
-    # subshell exits (normal fall-through, the explicit `exit`, or anything
-    # else bash treats as a trap-worthy exit), rather than depending on one
-    # specific line of the main body running. `gh_rc` defaults to 1 so a
-    # truly abnormal exit (the trap firing before `gh_rc` is ever assigned)
-    # reads as "cannot evaluate" downstream (rc=1 with no structural red
-    # confirmed → exit 2), never a false green or a false red. This still
-    # cannot survive a filesystem that rejects EVERY write (no file-based
-    # signal can), but that is a different, unsolvable failure, not the one
-    # under discussion.
-    # Verified, not theoretical (reproduced directly with `ps -W`): backgrounding the `pr_checks` FUNCTION call
-    # (`pr_checks --watch --fail-fast &`) does not exec into `gh` — bash
-    # forks a process to run the function body, and calling `gh` from inside
-    # an if/else keeps that wrapper alive as `gh`'s PARENT, one level below
-    # $gh_pid. Killing $gh_pid then only killed that wrapper; the real `gh`
-    # (confirmed with a live process tree: killing both $wpid and the
-    # wrapper left `gh`'s PID alive, reparented) was left running detached —
-    # exactly the orphan this rewrite must not introduce. Fixed by dropping
-    # the shared `pr_checks` helper for THIS ONE background call and
-    # `exec`-ing `gh` directly inside its own subshell: `exec` replaces that
-    # subshell's image outright (never forks again), so $! after backgrounding
-    # it IS gh's real pid — verified with the same live process tree (no
-    # wrapper level; killing it killed `gh` directly, nothing orphaned).
     (
         gh_rc=1
         trap 'printf "%s\n" "$gh_rc" >"$rc_file.tmp" 2>/dev/null && mv -f "$rc_file.tmp" "$rc_file" 2>/dev/null' EXIT
         (
             if [ "$CACHE_ON" -eq 1 ]; then
-                # The cache-backed loop stands in for gh's own --watch
-                # (which polls per watcher and cannot be cached); same exit contract.
                 exec env CHECK_CI_WATCH_INTERVAL="$WATCH_INTERVAL" CHECK_CI_WATCH_INTERVAL_MAX="$WATCH_INTERVAL_MAX" \
                     CHECK_CI_CACHE_HEAD="$cache_head" CHECK_CI_MAX_WAIT="$LIB_CAP" CIC_NOTICE_FD=1 CHECK_CI_EXCEPT_CONTEXT="$EXCEPT_CTX" \
                     bash "$(cd "$(dirname "$0")" && pwd)/lib/check-ci-watch.sh" ${selector:+"$selector"}
@@ -1245,47 +954,15 @@ watch_round() {
             fi
         ) 2>"$err_file" &
         gh_pid=$!
-        # The pid-sidecar write below is a single unguarded line, not a trap: if it never
-        # lands (write failure, or the outer subshell is killed inside the
-        # 10s pid-write-race poll below before the write completes), the
-        # early-stop path has no pid to read and gh survives reparented —
-        # the exact orphan this rewrite exists to prevent, reached through
-        # the error path instead of the happy path). Make the kill
-        # independent of any file write: a TERM trap on the process that
-        # actually knows gh's pid kills it directly. `wait` is interruptible
-        # and traps run during it, so the parent's `kill "$wpid"` (which
-        # sends TERM) reaches gh whether or not the sidecar ever landed.
-        # `kill "$gh_pid"` with an empty/unset $gh_pid under 2>/dev/null is
-        # harmless. The sidecar stays too — it is what covers the OTHER
-        # half: the outer subshell already dead and unable to run its own
-        # trap. Neither depends on the other.
         trap 'kill "$gh_pid" 2>/dev/null' TERM
         printf '%s\n' "$gh_pid" >"$gh_pid_file.tmp" && mv -f "$gh_pid_file.tmp" "$gh_pid_file"
         wait "$gh_pid"; gh_rc=$?
         exit "$gh_rc"
     ) &
     wpid=$!
-    stopped=""            # "" = gh exited on its own; "cap" | "decidable" = we stopped it
-    # Probe throttle. The wall-clock wait goes through the
-    # CHECK_CI_SLEEP_CMD seam, which hermetic suites set to `:` — and
-    # CHECK_CI_POLL_INTERVAL can legitimately be 0 — so this loop can spin with
-    # no delay at all. watch_decidable forks a `gh` call, so an unthrottled spin
-    # is a subprocess STORM: it made test-check-ci.sh crawl and intermittently
-    # wedge on Windows Git-Bash. Probe at most once per $PROBE_INTERVAL seconds
-    # (was once per real second, i.e. every loop pass, = 4 GraphQL
-    # calls per probe and ~80% of the watcher's spend; the first probe is still
-    # the first pass); between probes the loop body is builtins only (a file
-    # existence test + arithmetic), which costs nothing and stays correct
-    # because the rc sentinel appears on its own once gh exits.
+    stopped=""
     local last_probe=-1 elapsed remaining sleep_for
     while [ ! -f "$rc_file" ]; do
-        # Cap check BEFORE sleeping + clamp the sleep to the remaining budget:
-        # sleeping the full $POLL first let
-        # --max-wait overshoot by up to one whole CHECK_CI_POLL_INTERVAL —
-        # arbitrarily long on a high POLL. Sleeping min(POLL, remaining)
-        # instead means the cap fires within ~1s of the deadline regardless
-        # of POLL, through the same CHECK_CI_SLEEP_CMD seam (hermetic suites
-        # still see one no-op `:` call either way).
         sleep_for=$(_poll_secs)
         if [ "$MAX_WAIT" -gt 0 ]; then
             elapsed=$((SECONDS - watch_start))
@@ -1293,14 +970,6 @@ watch_round() {
             remaining=$((WATCH_CAP - elapsed))
             [ "$remaining" -lt "$sleep_for" ] && sleep_for=$remaining
         fi
-        # Floor at 1s: CHECK_CI_POLL_INTERVAL=0
-        # is documented as legitimate, and the 1/s watch_decidable throttle above
-        # does not gate this sleep call itself — an unfloored POLL=0 forks
-        # "$CHECK_CI_SLEEP_CMD" 0 on every spin, a sleep-fork storm. Flooring
-        # makes POLL=0 behave as a 1s poll, matching the throttle's
-        # intent (no unthrottled spin). Only fires for POLL=0: remaining is
-        # always >=1 once the MAX_WAIT clamp above applies. The `:` seam used by
-        # hermetic suites is unaffected either way (its argument is a no-op).
         [ "$sleep_for" -lt 1 ] && sleep_for=1
         "$CHECK_CI_SLEEP_CMD" "$sleep_for"
         [ -f "$rc_file" ] && break
@@ -1312,11 +981,6 @@ watch_round() {
     done
 
     if [ -z "$stopped" ]; then
-        # gh finished on its own — reap the wrapper subshell (it has already
-        # exited or is about to, immediately after writing $rc_file) and read
-        # gh's real rc from the sentinel rather than trust the wrapper's own
-        # status blindly: validate the sentinel is
-        # actually numeric before treating it as a verdict).
         wait "$wpid" 2>/dev/null
         rc=$(cat "$rc_file" 2>/dev/null)
         err=$(cat "$err_file" 2>/dev/null)
@@ -1328,8 +992,6 @@ watch_round() {
         esac
         if [ "$rc" -ne 0 ]; then
             if [ -n "$err" ]; then
-                # A rate limit is not a verdict — wait for the
-                # reset and re-run the round instead of exit 2.
                 if ghb_is_rate_limited "$err"; then
                     if _rl_recover; then
                         watch_round "$extend_ok"
@@ -1340,17 +1002,10 @@ watch_round() {
                 echo "check-ci: gh pr checks --watch failed — cannot evaluate the gate: $err" >&2
                 exit 2
             fi
-            # gh's documented red-check exit code is 1; anything else with
-            # empty stderr (8 = pending after an interrupted watch,
-            # cancellation codes, timeouts) is NOT a confirmed red — fail
-            # closed as cannot-evaluate.
             if [ "$rc" -ne 1 ]; then
                 echo "check-ci: gh pr checks --watch exited rc=$rc with no error output — cannot evaluate the gate; re-run" >&2
                 exit 2
             fi
-            # rc 1 is ALSO gh's generic failure code — confirm the red
-            # structurally (at least one check in the "fail" bucket) before
-            # reporting exit 1.
             failed=$(_fail_count)
             case "$failed" in
                 ''|*[!0-9]*)
@@ -1367,67 +1022,12 @@ watch_round() {
         return 0
     fi
 
-    # We stopped the watch ourselves — gh never gave a verdict, so derive one
-    # structurally, the same probe the rc==1 path above already uses.
-    #
-    # Kill BOTH the wrapper subshell ($wpid) AND the real gh pid recorded in
-    # $gh_pid_file: the inner `gh pr checks --watch` runs one
-    # process below the subshell now, so signaling only $wpid would leave gh
-    # itself running detached — still writing to the terminal after this gate
-    # has already moved on to a structural verdict.
-    #
-    # The pid write is the FIRST
-    # thing the subshell does, but a stop requested in that same instant
-    # could still race it — killing $wpid before the write lands would leave
-    # gh already started with no recorded pid to terminate. A short bounded
-    # poll here (real, not through CHECK_CI_SLEEP_CMD — a hermetic suite
-    # pays nothing for it either way, since the write normally lands on the
-    # very first check) closes that window before anything gets signaled.
-    # 10s, matching the identical wait the codex-adv harvest in
-    # .claude/commands/pr-check.md already uses for the same class of race —
-    # any finite bound still has a "what if it takes even longer" edge in
-    # principle, which is why that idiom's bound is what it is rather than
-    # something tighter.
-    # $rc_file is checked twice below
-    # (the poll's own loop condition, then again immediately before
-    # signaling anything) rather than once, because gh can finish NATURALLY
-    # at any point in this sequence — the poll can run up to 10 real
-    # seconds, ample time for it to happen mid-poll, and the instant between
-    # the poll ending and the kill is a race too. When gh finishes on its
-    # own, $wpid exits normally, reaps gh via its own `wait`, and writes
-    # $rc_file — signaling anything after that is not just redundant, it is
-    # actively unsafe: $gh_pid_recorded would name an ALREADY-REAPED pid
-    # that may have been reused by an unrelated process by the time a kill
-    # reaches it. Each re-check narrows the window rather than claiming to
-    # eliminate it (the codex-adv harvest's own bound in
-    # .claude/commands/pr-check.md carries the same "what if it takes even
-    # longer" edge in principle for the same class of race).
-    #
-    # The pid write is the FIRST
-    # thing the subshell does, but a stop requested in that same instant
-    # could still race it — killing $wpid before the write lands would leave
-    # gh already started with no recorded pid to terminate. This poll (real,
-    # not through CHECK_CI_SLEEP_CMD — a hermetic suite pays nothing for it
-    # either way, since the write normally lands on the very first check)
-    # closes that window before anything gets signaled. 10s, matching the
-    # identical wait the codex-adv harvest uses for the same class of race.
     _gh_pid_wait=0
     while [ ! -s "$gh_pid_file" ] && [ ! -f "$rc_file" ] && [ "$_gh_pid_wait" -lt 10 ]; do
         sleep 1 2>/dev/null || :
         _gh_pid_wait=$((_gh_pid_wait + 1))
     done
     if [ ! -f "$rc_file" ]; then
-        # Only fall back to killing the raw
-        # recorded pid when $wpid was ALREADY gone (kill on it failed) —
-        # when $wpid was alive, its own TERM trap (armed right after
-        # $gh_pid was assigned) already signals the real gh directly, so
-        # signaling $gh_pid_recorded a second time here is redundant AND,
-        # if gh has since exited and been reaped, risks PID reuse aiming
-        # that second signal at an unrelated process. This does not weaken
-        # the fallback: $wpid already dead here (rather than exited
-        # cleanly, which the check above already routes around) means its
-        # trap never ran, so the explicit kill below is still the only
-        # thing that can reach gh in that case.
         if ! kill "$wpid" 2>/dev/null; then
             if [ -s "$gh_pid_file" ]; then
                 gh_pid_recorded=$(cat "$gh_pid_file" 2>/dev/null)
@@ -1456,14 +1056,6 @@ watch_round() {
         red_exit 1 $((SECONDS - watch_start))
     fi
 
-    # Cap ONLY: a cap reached with non-CodeRabbit work still pending is not a
-    # decidable verdict on its own: nothing failed here (the
-    # check above already returned otherwise) — a slow-but-healthy shard
-    # still mid-run must not read as "cannot evaluate" on the FIRST cap. So
-    # extend once: run one more full --max-wait round before refusing. Only a
-    # SECOND cap-with-pending (extend_ok=0, the recursive call below) exits 2
-    # — the "decidable" stop already proved a bare terminal-check set never
-    # hits this branch, so it never hits.
     if [ "$stopped" = cap ] && ! watch_decidable; then
         local report pending_n pending_names
         report=$(_pending_checks_report)
@@ -1484,9 +1076,6 @@ watch_round() {
     return 0
 }
 
-# One startup snapshot supplies head, base, URL and the first review decision.
-# Post-watch review and head reads remain fresh: these facts can change while
-# the immutable commit endpoints are being watched.
 initial_pr=$(GH_READ_QUIET=1 pr_view --json url,reviewDecision,headRefOid,baseRefName --jq '[.url, (if (.reviewDecision // "") == "" then "null" else .reviewDecision end), .headRefOid, .baseRefName] | @tsv' 2>&1) || {
     if [ -n "$CHECK_CI_REFUSED" ] && [ -s "$CHECK_CI_REFUSED" ]; then
         echo "check-ci: the PR was not read, GitHub refused it — cannot evaluate: $initial_pr" >&2
@@ -1510,11 +1099,6 @@ export CHECK_CI_CACHE_REPO="${initial_url#https://github.com/}"
 CHECK_CI_CACHE_REPO="${CHECK_CI_CACHE_REPO%/pull/*}"
 
 if [ "$THREADS_ONLY" -eq 0 ]; then
-    # The wait's start and end each ask the status funnel to re-derive the PR
-    # title's first [KEY]; the funnel, not this script, picks the status.
-    # Best-effort: the funnel warns and exits 0 on any Jira failure, each call
-    # is bounded by a fixed 30s timeout and skipped when no timeout binary
-    # exists, and the verdict exit code is unchanged. WORKER_SESSION_JIRA_STATUS=0 opts out.
     if [ "${WORKER_SESSION_JIRA_STATUS:-1}" != "0" ]; then
         # shellcheck source=scripts/lib/ticket-status.sh
         # shellcheck disable=SC1091
@@ -1539,18 +1123,7 @@ if [ "$THREADS_ONLY" -eq 0 ]; then
             trap _verdict_then_event EXIT
         fi
     fi
-    # Grace window: probe (non-watch) until the PR has registered checks. gh exit
-    # codes on the probe: 0 = all pass, 8 = pending — both mean checks exist, so
-    # hand off to the watch. "no checks reported" right after a push is the CI
-    # provider not having picked up the head SHA yet — retry through it. "no pull
-    # requests found" is terminal. A non-zero rc with EMPTY stderr is a red check
-    # (the failure list went to the discarded stdout) — hand off to the watch,
-    # which produces the authoritative verdict. Any OTHER stderr (auth, network,
-    # rate-limit) is a gate we cannot evaluate — exit 2, never a fake red.
     start=$SECONDS
-    # Bind the cache to the head read up front; a PR gh cannot resolve
-    # (or a cache dir that cannot be made) drops to the uncached path, whose
-    # messages are the ones callers already know.
     cache_head=""
     if [ "$CACHE_ON" -eq 1 ]; then
         cache_head="$initial_head"
@@ -1558,9 +1131,6 @@ if [ "$THREADS_ONLY" -eq 0 ]; then
     fi
     while :; do
         if [ "$CACHE_ON" -eq 1 ]; then
-            # Same three outcomes the direct probe below yields: rows = checks
-            # exist (rc 0, or a red the watch will report), an error = its text on
-            # stderr, nothing = "no checks reported".
             if _cic_get_bounded "$CACHE_TTL"; then
                 err=""; rc=0
                 [ -n "$CIC_ROWS" ] || { err="no checks reported"; rc=1; }
@@ -1579,7 +1149,6 @@ if [ "$THREADS_ONLY" -eq 0 ]; then
             exit 2
         fi
         if ! printf '%s' "$err" | grep -i 'no checks reported' >/dev/null; then
-            # Budget exhaustion is a wait, not a verdict.
             if ghb_is_rate_limited "$err"; then
                 _rl_recover && continue
                 _refused_note graphql
@@ -1594,29 +1163,17 @@ if [ "$THREADS_ONLY" -eq 0 ]; then
         "$CHECK_CI_SLEEP_CMD" "$(_poll_secs)"
     done
 
-    # Bind the verdict to this head: a concurrent push during the run would
-    # make the certified commit differ from the one a merge would take.
     head0="$initial_head"
     if [ -z "$head0" ]; then
         echo "check-ci: cannot read the PR head SHA — cannot bind the verdict; re-run" >&2
         exit 2
     fi
-    # A push landed since the cache was bound: its snapshots describe another head,
-    # so the rest of the run reads gh directly (the pre-cache behaviour).
     if [ "$CACHE_ON" -eq 1 ] && [ "$head0" != "$cache_head" ]; then CACHE_ON=0; fi
 
 fi
 
-# Thread gate: checks green is not merge-safe while PR review comments sit
-# unresolved — every addressed CR finding must have its thread resolved.
-# Fail-closed on a query error (exit 2): a gate we cannot evaluate must not
-# pass; re-run when gh/API recovers. Owner/repo/number come from the PR's own
-# URL so a URL/branch selector pointing at another repo still gates the RIGHT
-# repo (github.com only — a GHE host would need gh --hostname, out of scope).
 ctx="checks green but "
 [ "$THREADS_ONLY" -eq 1 ] && ctx=""
-# url + reviewDecision in ONE query: url doubles as the success probe, so a
-# failed call can never silently read as "no decision".
 pr_url="$initial_url"
 case "$pr_url" in
     https://github.com/*/pull/*) ;;
@@ -1630,21 +1187,8 @@ owner=${nwo%%/*}
 repo_rest=${nwo#*/}
 repo=${repo_rest%%/*}
 
-# review_state_gate — the CHANGES_REQUESTED blocker + the paginated
-# unresolved-thread gate, as one re-runnable unit. It runs BEFORE the zombie
-# probe (fail-fast, and the override's zero-unresolved evidence) and AGAIN
-# after the final watch/settle on every success path:
-# review state can change during a long watch WITHOUT moving the head SHA —
-# a pre-watch snapshot must never be what gets certified.
 review_state_gate() {
     local decision unresolved cursor pages sent_cursor page page_count rest has_next
-    # Fresh reviewDecision each call (the module-top pr_json copy would be a
-    # stale snapshot by the post-watch call). An explicit CHANGES_REQUESTED
-    # review is a merge blocker. Approval is NOT required — single-operator
-    # repos carry no GitHub approval objects (the CR flow is the approval
-    # gate); only the affirmative "do not merge" signal blocks.
-    # Fail CLOSED on a failed/malformed refresh (coderabbit 980-r3): an empty
-    # snapshot would otherwise skip the CHANGES_REQUESTED check silently.
     if [ "$initial_review" = 1 ]; then
         decision="$initial_url|$initial_decision"
         initial_review=0
@@ -1662,22 +1206,15 @@ review_state_gate() {
         exit 3
     fi
 
-    # Paginate: first:100 alone would let unresolved threads beyond page one slip
-    # through the gate. Each page reports "<unresolved-count> <hasNextPage> <endCursor>".
     unresolved=0
     cursor=""
     pages=0
     while :; do
-        # Hard page cap: bounds EVERY malformed-pagination shape (incl. non-adjacent
-        # cursor cycles like A→B→A that a last-cursor comparison can't see) at
-        # 50 pages = 5000 threads — far beyond any real PR. Fail closed past it.
         pages=$((pages + 1))
         if [ "$pages" -gt 50 ]; then
             echo "check-ci: ${ctx}the review-thread query did not terminate within 50 pages (cursor cycle?) — check threads manually on PR #$num" >&2
             exit 2
         fi
-        # Positional args are free after option parsing — reuse them for the
-        # conditional cursor without an unquoted expansion (function-local $@).
         sent_cursor="$cursor"
         set -- -f o="$owner" -f r="$repo" -F n="$num"
         [ -n "$cursor" ] && set -- "$@" -f c="$cursor"
@@ -1692,9 +1229,6 @@ review_state_gate() {
         cursor=${rest#* }
         case "$page_count" in
             ''|*[!0-9]*)
-                # Stderr is discarded above, so ask the budget
-                # itself: exhausted -> wait for the reset and retry THIS page;
-                # healthy (or beyond --max-wait) -> the original fail-closed exit.
                 if _rl_recover; then pages=$((pages - 1)); cursor="$sent_cursor"; continue; fi
                 echo "check-ci: ${ctx}the review-thread query failed — re-run, or check threads manually on PR #$num" >&2
                 exit 2 ;;
@@ -1709,7 +1243,6 @@ review_state_gate() {
             echo "check-ci: ${ctx}the review-thread query returned a malformed page (hasNextPage=true with no cursor) — re-run, or check threads manually on PR #$num" >&2
             exit 2
         fi
-        # A repeated cursor with hasNextPage=true would loop forever — fail closed.
         if [ "$has_next" = "true" ] && [ "$cursor" = "$sent_cursor" ]; then
             echo "check-ci: ${ctx}the review-thread query returned a malformed page (cursor did not advance) — re-run, or check threads manually on PR #$num" >&2
             exit 2
@@ -1726,44 +1259,11 @@ review_state_gate() {
 [ "$THREADS_ONLY" -eq 1 ] || required_gate 1
 review_state_gate
 
-# cr_signal_gate
-#
-# `gh pr checks --watch` only waits on checks that EXIST when the watch starts.
-# CodeRabbit registers seconds-to-minutes after a push, so a watch launched right
-# after `git push` concluded "all checks green" over a rollup containing only
-# `Mergeable` (title/message lint — not a review). Reproduced on PR #1249 @
-# 80042b18: at T+0 `grep -c CodeRabbit` over the watch output was 0 and this
-# script exited 0; at T+~4min the rollup showed CodeRabbit PENDING. The gate
-# concluded before the reviewer arrived. That false green is what merged #1243
-# with 6 unresolved threads.
-#
-# So the CodeRabbit signal is REQUIRED, not merely evaluated-if-present: it must
-# be PRESENT and CONCLUDED on the exact head SHA we watched. "Whatever is in the
-# rollup right now" cannot tell `not required` from `hasn't posted yet` from
-# `passed` — only an explicit requirement can.
-#
-# Runs AFTER the watch + settle so the normal registration race resolves itself
-# in the window that already exists; only a signal still missing by then fails.
 cr_signal_gate() {
-    # Availability gate: no CodeRabbit App on this repo -> no-op.
-    # Silent on purpose — an adopter without CodeRabbit must not notice that a
-    # CodeRabbit gate exists. Note this turns OFF only the CodeRabbit-status
-    # requirement; review_state_gate above is a generic unresolved-THREAD gate
-    # (human reviewers included) and stays armed for everyone, unchanged.
     [ "$CR_ARMED" -eq 1 ] || return 0
 
     local state
-    # CodeRabbit is best effort. Every state but success
-    # (pending, failure, error, absent, skipped, paged, anything this script
-    # does not recognize) is advisory, never a block — and so is a status
-    # read that FAILED: an unreadable advisory signal cannot be a gate
-    # outcome either. The thread gate (review_state_gate) and the
-    # body-findings gate (cr_body_gate) keep their own fail-closed reads and
-    # are what still certify the merge.
     state=$(cr_signal_state "$owner" "$repo" "$head0") || state=unreadable
-    # A `skipped` whose description says rate limit is its own state. On the Advanced plan CodeRabbit posts success + "Review rate
-    # limited" and reviews nothing; it is named, never read as a review. An
-    # unreadable description keeps the plain `skipped` reading.
     if [ "$state" = skipped ]; then
         local rl_desc
         rl_desc=$(cr_signal_description "$owner" "$repo" "$head0") || rl_desc=""
@@ -1780,31 +1280,9 @@ cr_signal_gate() {
     if act=$(_cr_actionable) && [ "$act" -gt 0 ]; then
         echo "check-ci: CodeRabbit $state on head $head0 of PR #$num posted $act actionable comment(s): $act finding(s), not a clean pass; the thread gate below decides" >&2
     fi
-    # A CodeRabbit verdict was just read: one CI-release event, switch read first.
     _cr_first_event || true
 }
 
-# cr_body_gate (see coderabbit-body-findings.sh header):
-# CodeRabbit posts findings the thread gate above cannot see at all — outside-
-# diff-range / nitpick / additional comments living only in the review BODY
-# text, never as a resolvable thread. Runs after cr_signal_gate (concluded)
-# and review_state_gate (threads) — spec order concluded -> threads -> bodies
-# -> head re-bind — so a body posted while CodeRabbit was still concluding is
-# caught by the same re-verification window the other two gates already rely
-# on.
-#
-# check-ci is the CERTIFIER (spec §4): it fails CLOSED everywhere, so the
-# reader's rc 1 (infrastructure) and rc 2 (anti-drift canary) both mean
-# "cannot certify" here, unlike cr-merge-gate's asymmetric fail-open/closed
-# split on the same two codes.
-#
-# nitpick/additional counts are non-blocking; they ride the caller's final
-# success line via body_nitpick/body_additional + _cbg_note (globals, not
-# `local` — they must survive past this function's return).
-# _cr_body_read — one fail-closed read+parse+validate unit, shared by the
-# normal gate and the bounded escalation loop. The _cbg_* outputs are globals
-# so a successful loop re-read becomes the normal evaluation below; duplicating
-# this parser would risk drifting the load-bearing per-field validation.
 _cr_body_read() {
     local line rc tok _v
     line=$(cr_body_findings "$owner" "$repo" "$num" "$head0")
@@ -1822,11 +1300,6 @@ _cr_body_read() {
             exit 2 ;;
     esac
 
-    # Word-split + anchor on `case`, NOT a `.*key=` sed/grep regex: the line
-    # carries both `outside=` and `prior_outside=`, and an unanchored
-    # `.*outside=` regex greedily matches the LATTER. `case` patterns match
-    # from the START of the token, so `outside=*` cannot match a token that
-    # begins with `prior_outside=`.
     _cbg_outside=""; _cbg_nitpick=""; _cbg_additional=""; _cbg_prior_outside=""; _cbg_head_reviews=""; _cbg_substantive=""
     for tok in $line; do
         case "$tok" in
@@ -1838,12 +1311,6 @@ _cr_body_read() {
             substantive=*) _cbg_substantive=${tok#substantive=} ;;
         esac
     done
-    # Validate EACH field independently, NOT the concatenation (CR #1297): a
-    # missing/empty `outside` would be masked by the other numerics in the
-    # joined string (nitpick=5 additional=3 -> "53" passes the all-digits test),
-    # then `[ "$_cbg_outside" -gt 0 ]` below errors on the empty value, is
-    # treated as false, and the outside-diff gate fails OPEN. Per-field guards
-    # fail closed.
     for _v in "$_cbg_outside" "$_cbg_nitpick" "$_cbg_additional" "$_cbg_prior_outside" "$_cbg_head_reviews" "$_cbg_substantive"; do
         case "$_v" in
             ''|*[!0-9]*)
@@ -1854,24 +1321,10 @@ _cr_body_read() {
 }
 
 cr_body_gate() {
-    # Availability gate, same posture as cr_signal_gate above:
-    # cr_body_findings lives in coderabbit-body-findings.sh, which is only SOURCED when
-    # CR_ARMED=1 (see the sourcing block near the top of this script) — reaching
-    # past this early return while disarmed would call an undefined function.
     [ "$CR_ARMED" -eq 1 ] || return 0
 
     _cr_body_read
 
-    # operator ruling (2026-09-21): best effort covers ABSENCE
-    # only — a rate-limited/silent/not-yet-posted CodeRabbit never waits or
-    # re-triggers. It does NOT cover a finding CodeRabbit already POSTED: when
-    # this head carries no review of its own (substantive=0, outside=0) but a
-    # prior head DOES carry outside-diff findings (prior_outside>0), that
-    # prior review still GOVERNS the gate — it must be dispositioned exactly
-    # like a finding at this head, just keyed to the head that actually
-    # carries it. EVERY prior head with a posted finding governs,
-    # not only the latest one — a newer prior review must not mask an older
-    # head's undispositioned finding.
     if [ "$_cbg_prior_outside" -gt 0 ] && [ "$_cbg_substantive" -eq 0 ] && [ "$_cbg_outside" -eq 0 ]; then
         _cr_prior_outside_gate
     fi
@@ -1885,13 +1338,6 @@ cr_body_gate() {
     body_additional="$_cbg_additional"
 }
 
-# _cr_prior_outside_gate. head0 carries no review of its own, but
-# prior head(s) carry posted outside-diff findings (prior_outside>0): run the
-# outside gate over EVERY such head (cr_body_prior_outside_heads), each finding
-# keyed to the head that raised it, and report every undispositioned one in ONE
-# exit 3 — never just the latest prior head's (a newer prior review must not
-# mask an older head's finding). `exit 2` is safe here: the reader runs in a
-# `$(…)` only after `|| { …; exit 2; }`, so the exit lands in this shell.
 _cr_prior_outside_gate() {
     local heads ph gated=""
     heads=$(cr_body_prior_outside_heads "$owner" "$repo" "$num" "$head0") || {
@@ -1910,26 +1356,6 @@ _cr_prior_outside_gate() {
     fi
 }
 
-# _cr_outside_gate <gate_head> <expected_count> [defer]. An outside-diff-
-# range finding has no thread, so it was once clearable only by a commit
-# (which moves the head and discards CodeRabbit's review, an
-# entire re-review over a Minor). Each one may instead carry an explicit,
-# adjudicated ledger disposition AT THIS EXACT HEAD (cr_ledger_outside_
-# dispositioned: deferred + tracked ticket + reason, or disproved + reason;
-# never severity-gated). ANY undispositioned finding keeps the old exit 3; a
-# list that cannot be trusted (query failure, or the header count differs from
-# what parsed) is exit 2 and prints NO recording recipe.
-#
-# <gate_head> is head0 at the call site above, OR a PRIOR head that carries a
-# posted finding (_cr_prior_outside_gate calls this once per such head;
-# operator ruling: best effort covers ABSENCE at head0 only, not a
-# finding CodeRabbit already posted at a prior head). A non-empty [defer] (3rd
-# arg) turns the undispositioned exit 3 into `_cog_blocked=1` + return, after the
-# message is printed, so the caller can gate every prior head and exit 3 once
-# (exit 2, cannot-evaluate, still exits at once). <expected_count> is the reader's own header count, used for a
-# format-drift cross-check; empty skips that check — on the prior-head path
-# cr_body_outside_findings's own header-vs-parsed check (inside the reader)
-# already covers it. On success sets body_outside_note for _cbg_note.
 _cr_outside_gate() {
     local gate_head="$1" expected="$2" defer="${3:-}"
     local rows rc id sev file line title n_ok=0 n_all=0 c=0 i=0 s=0 msg="" q qf extra use_head0=0 dispositioned
@@ -1965,8 +1391,6 @@ _cr_outside_gate() {
             n_ok=$((n_ok + 1))
             case "$sev" in crit) c=$((c + 1)) ;; imp) i=$((i + 1)) ;; *) s=$((s + 1)) ;; esac
         else
-            # single-quote the reviewer-authored path and title for the paste-ready
-            # recipe (either may hold a quote; id/sev/line/head are inert by shape)
             q=${title//\'/\'\\\'\'}
             qf=${file//\'/\'\\\'\'}
             msg="$msg
@@ -1990,9 +1414,6 @@ _cr_outside_gate() {
     body_outside_note=" (outside-diff dispositioned=$n_ok (crit=$c imp=$i sug=$s))"
 }
 
-# _cbg_note — appended to the success line when non-blocking body findings
-# exist (the failure mode was invisibility, not permissiveness —
-# surface the count, never block on it alone).
 _cbg_note() {
     printf '%s' "${body_outside_note:-}"
     if [ "${body_nitpick:-0}" -gt 0 ] || [ "${body_additional:-0}" -gt 0 ]; then
@@ -2000,11 +1421,6 @@ _cbg_note() {
     fi
 }
 
-# merge_state_gate. The verdict equals GitHub's mergeStateStatus
-# at the watched head; nothing here models WHY GitHub says what it says. Any
-# state other than a mergeable one is re-read through --grace (UNKNOWN is "not
-# computed yet", and a BLOCKED can lag checks that just went green), then
-# decided on the last read.
 merge_state_gate() {
     local row state mhead="" start=$SECONDS tries=0 max_tries runs rev
     max_tries=$(( GRACE / (POLL > 0 ? POLL : 1) + 1 ))
@@ -2018,7 +1434,6 @@ merge_state_gate() {
             exit 2
         fi
         case "$state" in CLEAN|HAS_HOOKS|UNSTABLE) return 0 ;; esac
-        # GitHub's BLOCKED names no cause, so another non-check cause behind the non-green gate is not seen here.
         if [ "$state" = BLOCKED ] && [ -n "$EXCEPT_CTX" ] && _except_ctx_not_green; then return 0; fi
         tries=$((tries + 1))
         if [ $((SECONDS - start)) -ge "$GRACE" ] || [ "$tries" -ge "$max_tries" ]; then break; fi
@@ -2026,7 +1441,6 @@ merge_state_gate() {
     done
     case "$state" in
         BLOCKED|BEHIND|DIRTY|DRAFT)
-            # Diagnosis only: which runs on the head did not pass. Never a verdict input.
             runs=$(gh_read api "repos/$owner/$repo/commits/$head0/check-runs?per_page=100" --paginate \
                 --jq '.check_runs[] | select(.conclusion != "success" and .conclusion != "neutral" and .conclusion != "skipped") | "\(.name) \(.conclusion // .status)"' 2>/dev/null | sort -u | paste -sd, - | sed 's/,/, /g')
             rev=""
@@ -2043,10 +1457,6 @@ merge_state_gate() {
 }
 
 if [ "$THREADS_ONLY" -eq 1 ]; then
-    # Bind + certify this path's own head (previously skipped entirely — S1
-    # was invisible here too): cr_signal_gate/cr_body_gate both need a head0,
-    # and /pr-check step 4.8 calling this path must get the SAME body-finding
-    # protection as the full run, not just the thread gate.
     if [ "$CR_ARMED" -eq 1 ]; then
         head0="$initial_head"
         if [ -z "$head0" ]; then
@@ -2055,21 +1465,10 @@ if [ "$THREADS_ONLY" -eq 1 ]; then
         fi
         cr_signal_gate
 
-        # Re-verify threads AFTER CodeRabbit has concluded (this mirrors the full
-        # path's post-watch re-verification): CodeRabbit can post an unresolved thread and THEN flip its
-        # status to success WHILE cr_signal_gate ran above — the pre-conclude
-        # snapshot from the earlier unconditional review_state_gate call
-        # (before this if) must not be the one that gets certified.
         review_state_gate
 
-        # Body findings (freshness is no longer gated here — a
-        # body becoming visible during the thread re-verification must not
-        # slip past on a pre-refresh read).
         cr_body_gate
 
-        # Re-read the head: the verdict this path just certified (threads +
-        # CodeRabbit concluded + body findings) only holds for the SHA it
-        # queried — mirrors the full path's post-watch head1 re-bind below.
         head1=$(pr_view --json headRefOid --jq .headRefOid 2>/dev/null)
         if [ "$head1" != "$head0" ]; then
             echo "check-ci: PR head moved during the run (${head0} → ${head1:-unreadable}) — checks certified a different commit; re-run" >&2
@@ -2080,13 +1479,9 @@ if [ "$THREADS_ONLY" -eq 1 ]; then
     exit 0
 fi
 
-# First watch: authoritative red/green for the checks registered so far.
 watch_round
 
-# Settle: give slow-registering check runs time to appear,
-# then watch again — the second watch waits for (or fails fast on) any late arrivals.
 if [ "$SETTLE" -gt 0 ]; then
-    # The settle wait comes out of the same --max-wait deadline.
     settle_for=$SETTLE
     if [ "$MAX_WAIT" -gt 0 ]; then
         settle_left=$(_budget_left)
@@ -2094,44 +1489,22 @@ if [ "$SETTLE" -gt 0 ]; then
     fi
     [ "$settle_for" -gt 0 ] && "$CHECK_CI_SLEEP_CMD" "$settle_for"
     if [ "$settle_for" -lt "$SETTLE" ]; then
-        # The deadline cut the settle window short: a green now would certify a
-        # check set late registrars never had their window to join. Not an error.
         echo "check-ci: DEADLINE-PENDING — the ${MAX_WAIT}s --max-wait deadline left only ${settle_for}s of the ${SETTLE}s settle window; not certifying an incomplete check set (not an error, re-invoke)" >&2
         _deadline_exit
     fi
     watch_round
 fi
 
-# A required check that STILL has not reported after the watch + settle had its
-# window: refuse now rather than certify a green GitHub will block.
 required_gate 0
 
-# CodeRabbit must be PRESENT + CONCLUDED on this head. It runs
-# AFTER the watch/settle (that window is where a racing review posts) but BEFORE
-# the thread re-verification below, and that order is load-bearing:
-# threads-first loses a race — snapshot threads (clean) ->
-# CodeRabbit posts its findings and flips to success -> read the verdict
-# (success) -> exit 0 over threads never seen. Establishing that the reviewer
-# CONCLUDED first makes the thread set below final.
 cr_signal_gate
 
-# Re-verify review state AFTER the watch/settle and after the
-# verdict: a review can request changes or a new unresolved thread can land
-# during a long watch without moving the head SHA — certifying the pre-watch
-# snapshot would let merge-on-green proceed over fresh blocking feedback.
 review_state_gate
 
-# Body findings: runs after the concluded + threads
-# re-verification above, before the final head re-bind (spec-ordered
-# concluded -> threads -> bodies -> head re-bind) — a body becoming visible
-# in the same post-watch window the other gates already re-check must not
-# slip past on a stale pre-watch read. Review freshness is no
-# longer gated here — CodeRabbit is best effort.
 cr_body_gate
 
 merge_state_gate
 
-# Re-read the head: the green verdict only holds for the SHA we watched.
 head1=$(pr_view --json headRefOid --jq .headRefOid 2>/dev/null)
 if [ "$head1" != "$head0" ]; then
     echo "check-ci: PR head moved during the run (${head0} → ${head1:-unreadable}) — checks certified a different commit; re-run" >&2

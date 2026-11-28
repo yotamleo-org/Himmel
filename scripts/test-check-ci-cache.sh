@@ -52,9 +52,6 @@ export HIMMEL_QUOTA_DIR="$ROOT/quota"
 
 BIN="$ROOT/bin"
 mkdir -p "$BIN"
-# the cache reads go through the second token, and gh-read.sh retries a refused
-# read on the main one, which would swallow the stub's one-shot rate limit (case 5). No read
-# token is visible here (an empty .env root, keyring off), as on CI; row 14 brings its own.
 mkdir -p "$ROOT/emptyroot" "$ROOT/ghr-root"; : > "$ROOT/emptyroot/.env"
 printf 'himmel_github_token_vm2=%s\n' ghp_CACHEREADTOKEN > "$ROOT/ghr-root/.env"
 export GH_READ_ENV_ROOT="$ROOT/emptyroot" HIMMEL_SECRETS_KEYRING=off
@@ -142,7 +139,6 @@ esac
 EOF
 chmod +x "$BIN/gh" || { echo "FATAL: chmod gh stub"; exit 1; }
 
-# The fake clock + the sleep seam every wait goes through.
 fakesleep() {
     local now; now=$(cat "$GHC_DIR/clock" 2>/dev/null); now=${now:-1000000000}
     echo $((now + ${1:-0})) > "$GHC_DIR/clock"
@@ -180,7 +176,6 @@ else
 # shellcheck disable=SC1091
 . "$LIB"
 
-# 1 — N concurrent waiters, one PR, one fetch.
 new_case
 echo slow > "$CASE_DIR/mode"
 for i in 1 2 3 4 5 6 7 8; do
@@ -193,7 +188,6 @@ same=$(cat "$CASE_DIR"/out.* | sort -u | wc -l | tr -d ' ')
 if [ "$(find "$CASE_DIR" -maxdepth 1 -name 'out.*' | wc -l | tr -d ' ')" -eq 8 ] && [ "$same" -eq 2 ]; then pass "1b every waiter read the same 2 rows"; else fail "1b rows" "distinct lines=$same"; fi
 : > "$CASE_DIR/calls.log"; echo > "$CASE_DIR/mode"
 
-# 2 — TTL and the tighter decide TTL.
 new_case
 cic_init "" && cic_get 60; cic_init "" && cic_get 60
 n=$(fetches); if [ "$n" -eq 1 ]; then pass "2 second read inside the TTL is a hit"; else fail "2 hit" "fetches=$n want 1"; fi
@@ -203,7 +197,6 @@ cic_init "" && cic_get 5; n=$(fetches); if [ "$n" -eq 2 ]; then pass "2c age 30 
 setclock 1000000100
 cic_init "" && cic_get 60; n=$(fetches); if [ "$n" -eq 3 ]; then pass "2d past the TTL: refetch"; else fail "2d" "fetches=$n want 3"; fi
 
-# 3 — the head binds the entry.
 new_case
 cic_init "" && cic_get 60
 echo sha9 > "$CASE_DIR/head"
@@ -216,7 +209,6 @@ echo sha1 > "$CASE_DIR/head"; echo > "$CASE_DIR/mode"
 cic_init "" && cic_get 60
 n=$(fetches); if [ "$n" -eq 2 ]; then pass "3b a head that moved during the fetch is not cached (re-binding the ORIGINAL head must refetch)"; else fail "3b bracket" "fetches=$n want 2 (rows fetched across a head change were stored under the bound head)"; fi
 
-# 4 — graphql remaining below the floor waits; a drained REST core bucket does not.
 new_case
 echo 1000000090 > "$CASE_DIR/rl_reset"; echo 100 > "$CASE_DIR/rl_core"
 cic_init "" ; cic_get 60 2>"$CASE_DIR/err"; rc=$?
@@ -236,14 +228,11 @@ echo 100 > "$CASE_DIR/rl_gql"
 CHECK_CI_API_FLOOR=0 cic_init "" ; CHECK_CI_API_FLOOR=0 cic_get 60 2>/dev/null
 if [ ! -s "$CASE_DIR/sleeps.log" ] && ! grep -q rate_limit "$CASE_DIR/calls.log"; then pass "4f CHECK_CI_API_FLOOR=0 opts out (no wait, no rate_limit call)"; else fail "4f opt-out" "sleeps=$(sleeps)"; fi
 
-# 5 — a 403 on the fetch: wait for the reset, resume, never cache the error.
 new_case
 echo rl-once > "$CASE_DIR/mode"
 cic_init "" ; cic_get 60 2>"$CASE_DIR/err"; rc=$?
 if [ "$rc" -eq 1 ] && [ ! -s "$CASE_DIR/sleeps.log" ] && [ "$(fetches)" -eq 1 ]; then pass '5 unreadable REST and GraphQL 403 stop after one fallback'; else fail '5 fallback cap' "rc=$rc sleeps=$(sleeps)"; fi
 if [ -z "$CIC_ROWS" ]; then pass '5b failed API reads leave no cached green'; else fail '5b rows' "$CIC_ROWS"; fi
-# a plain error is returned (rc 1), is not a wait, and is never cached: it is one caller's
-# failure (a blip, a bad token), not another waiter's exit 2
 new_case
 echo err > "$CASE_DIR/mode"
 cic_init "" ; cic_get 60 2>/dev/null; rc=$?
@@ -251,8 +240,6 @@ if [ "$rc" -eq 1 ] && grep -q 'error connecting' <<<"$CIC_ERR"; then pass "5c no
 cic_init "" ; cic_get 60 2>/dev/null; n=$(fetches)
 if [ "$n" -eq 2 ]; then pass "5d an error is never cached: the next caller refetches"; else fail "5d err cache" "fetches=$n want 2"; fi
 
-# 6 — reset beyond the bound: the pre-check is advisory (fetch, as the legacy path does); only
-# a real rate-limit error refuses to proceed.
 new_case
 echo 1000001000 > "$CASE_DIR/rl_reset"; echo 0 > "$CASE_DIR/rl_gql"
 CIC_MAX_WAIT=60 cic_init "" ; CIC_MAX_WAIT=60 cic_get 60 2>"$CASE_DIR/err"; rc=$?
@@ -263,13 +250,11 @@ echo rl-once > "$CASE_DIR/mode"
 CIC_MAX_WAIT=30 cic_init "" ; CIC_MAX_WAIT=30 cic_get 60 2>"$CASE_DIR/err"; rc=$?
 if [ "$rc" -eq 1 ] && [ ! -s "$CASE_DIR/sleeps.log" ]; then pass '6e unreadable REST plus GraphQL 403 is fail-closed, no reset sleep'; else fail '6e 403 bound' "rc=$rc sleeps=$(sleeps)"; fi
 
-# 6c — a killed gh (no rows, no stderr, exit above gh's own 1/8) is an error, never "no checks".
 new_case
 echo die > "$CASE_DIR/mode"
 cic_init "" ; cic_get 60 2>/dev/null; rc=$?
 if [ "$rc" -eq 1 ] && grep -q 'exited 137' <<<"$CIC_ERR"; then pass "6c a killed gh is rc 1 with a reason (not an empty-rows rc 0)"; else fail "6c die" "rc=$rc err=$CIC_ERR rows=$CIC_ROWS"; fi
 
-# 6d — a lock whose holder died before writing its timestamp is broken, not waited out.
 new_case
 cic_init "" ; mkdir "$CIC_LOCK"
 start=$SECONDS
@@ -277,15 +262,11 @@ cic_get 60 2>/dev/null; rc=$?
 if [ "$rc" -eq 0 ] && [ "$(fetches)" -eq 1 ] && [ -f "$CIC_FILE" ] && [ ! -d "$CIC_LOCK" ] && [ $((SECONDS - start)) -lt 20 ]; then pass "6d a timestamp-less orphan lock is reclaimed (fetch cached, lock released, $((SECONDS - start))s)"; else fail "6d orphan lock" "rc=$rc fetches=$(fetches) file=$([ -f "$CIC_FILE" ] && echo y || echo n) lock=$([ -d "$CIC_LOCK" ] && echo held || echo free)"; fi
 fi
 
-# 7 — helper: adaptive interval.
 if [ ! -f "$HELPER" ]; then
     fail "7 helper exists" "$HELPER is missing"
 else
     new_case
     printf 'pending\tunit-tests\n' > "$CASE_DIR/rows"
-    # Polls land at t=0,30,90,210,... (a poll inside the 60 s TTL is a cache hit,
-    # not a fetch), so fetch n is poll n+1 from the third poll on: the rollup
-    # CHANGES on fetch 6 (poll 7) and settles on fetch 8 (poll 9).
     printf 'pending\tunit-tests\npending\tlint\n' > "$CASE_DIR/rows.6"
     cp "$CASE_DIR/rows.6" "$CASE_DIR/rows.7"
     printf 'pass\tunit-tests\n' > "$CASE_DIR/rows.8"
@@ -300,7 +281,6 @@ else
     CHECK_CI_CACHE_TTL=1 CHECK_CI_WATCH_INTERVAL=10 CHECK_CI_WATCH_INTERVAL_MAX=25 timeout_run bash "$HELPER" >/dev/null 2>&1
     case "$(sleeps)" in "10 20 25 ") pass "7d floor/ceiling knobs are honoured" ;; *) fail "7d knobs" "sleeps: $(sleeps)" ;; esac
 
-    # 8 — verdicts.
     new_case
     printf 'pass\ta\nskipping\tb\n' > "$CASE_DIR/rows"
     timeout_run bash "$HELPER" > "$CASE_DIR/out" 2>"$CASE_DIR/err"; rc=$?
@@ -327,8 +307,6 @@ else
     timeout_run bash "$HELPER" > "$CASE_DIR/out" 2>"$CASE_DIR/err"; rc=$?
     if [ "$rc" -eq 2 ] && [ -s "$CASE_DIR/err" ]; then pass "8e no rows is an error, never green (fail closed)"; else fail "8e empty" "rc=$rc out=$(cat "$CASE_DIR/out")"; fi
     new_case
-    # A 30 s-old cached "all pass" (inside the 60 s poll TTL, outside the 5 s decide TTL) while
-    # the live rollup has a pending check: the confirm read must refetch and NOT certify it.
     printf 'pending\ta\n' > "$CASE_DIR/rows.1"; printf 'pass\ta\n' > "$CASE_DIR/rows"
     cic_init "" || fail "8f setup" "cic_init failed"
     { printf '%s\t%s\t0\n' 999999970 sha1; printf 'pass\ta\n'; } > "$CIC_FILE"
@@ -336,7 +314,6 @@ else
     slept=$(sleeps)
     if [ "$rc" -eq 0 ] && [ -n "$slept" ] && [ "$(fetches)" -ge 1 ]; then pass "8f a green is confirmed on a decide-grade read: a 30 s-old snapshot is not certified"; else fail "8f confirm" "rc=$rc fetches=$(fetches) sleeps=$slept (0 fetches + no sleep = the stale snapshot was certified)"; fi
 
-    # 8g-8k — CHECK_CI_EXCEPT_CONTEXT: one context's row is dropped and a red row no longer ends the watch.
     gate=codeowner-review-gate
     new_case
     printf 'fail\t%s\npass\tunit-tests\n' "$gate" > "$CASE_DIR/rows"
@@ -360,7 +337,6 @@ else
     if [ "$rc" -eq 1 ] && [ "$(sleeps)" = "10 " ]; then pass "8k not fail-fast: another red beside a pending check waits one interval for it, then rc 1"; else fail "8k not fail-fast" "rc=$rc sleeps=$(sleeps) out=$(cat "$CASE_DIR/out")"; fi
 fi
 
-# 9 — api-budget.sh
 if [ ! -f "$BUDGET" ]; then
     fail "9 api-budget.sh exists" "$BUDGET is missing"
 else
@@ -371,8 +347,7 @@ else
     if [ "$(grep -vc 'rate_limit' "$CASE_DIR/calls.log")" -eq 0 ]; then pass "9b read-only: only the free rate_limit endpoint is called"; else fail "9b calls" "$(cat "$CASE_DIR/calls.log")"; fi
 fi
 
-# 10 — check-ci end to end (cache on).
-run_ci() {   # run_ci <outfile-prefix> <check-ci args...>
+run_ci() {
     local p="$1"; shift
     ( cd "$CASE_DIR/cwd" && \
       CHECK_CI_SLEEP_CMD="${RUN_SLEEP:-fakesleep}" CHECK_CI_SETTLE=0 CR_APP=0 CR_PROFILE=none GH_BUDGET_PREFLIGHT=0 \
@@ -403,7 +378,6 @@ else
     run_ci "$CASE_DIR/c" 42 --max-wait 900
     if [ "$(cat "$CASE_DIR/c.rc")" -eq 0 ]; then pass "10e only CodeRabbit pending -> decidable, rc 0 unchanged"; else fail "10e decidable" "rc=$(cat "$CASE_DIR/c.rc") err=$(cat "$CASE_DIR/c.err")"; fi
 
-    # Budget waits taken by check-ci's own reads honour --max-wait and only follow GraphQL.
     maxsleep() { awk 'BEGIN{m=0} $1>m{m=$1} END{print m}' "$CASE_DIR/sleeps.log"; }
     new_case
     printf 'pass\tunit-tests\n' > "$CASE_DIR/rows"
@@ -420,8 +394,6 @@ else
     run_ci "$CASE_DIR/x" 42 --max-wait 900
     RUN_SLEEP=: run_ci "$CASE_DIR/y" 42 --max-wait 900
     if [ "$(cat "$CASE_DIR/x.rc")" -eq "$(cat "$CASE_DIR/y.rc")" ] && [ "$(cat "$CASE_DIR/x.rc")" -eq 0 ]; then pass "10k a cancel beside passes gives the same verdict (rc 0) at any poll timing"; else fail "10k cancel" "rc=$(cat "$CASE_DIR/x.rc")/$(cat "$CASE_DIR/y.rc") err=$(cat "$CASE_DIR/x.err")"; fi
-    # The decidable early stop must rest on a decide-grade read: a 30 s-old snapshot where only
-    # CodeRabbit is pending, while the live rollup has a failure, must NOT end the watch green.
     new_case
     printf 'pass\tunit-tests\n' > "$CASE_DIR/rows"
     run_ci "$CASE_DIR/w" 42 --max-wait 900
@@ -431,7 +403,6 @@ else
     run_ci "$CASE_DIR/z" 42 --max-wait 60
     if [ "$(cat "$CASE_DIR/z.rc")" -ne 0 ]; then pass "10l a stale all-terminal snapshot never ends the watch green over a live pending check (rc $(cat "$CASE_DIR/z.rc"))"; else fail "10l stale decidable" "rc=$(cat "$CASE_DIR/z.rc") err=$(cat "$CASE_DIR/z.err") (0 = the stale snapshot was certified)"; fi
 
-    # A second run inside the TTL reads the first run's snapshot.
     new_case
     printf 'pass\tunit-tests\n' > "$CASE_DIR/rows"
     RUN_SLEEP=: run_ci "$CASE_DIR/s1" 42 --max-wait 900
@@ -440,7 +411,6 @@ else
     n2=$(fetches)
     if [ "$n2" -eq "$n1" ]; then pass "10h a second run inside the TTL costs no rollup fetch ($n1 -> $n2)"; else fail "10h reuse" "fetches $n1 -> $n2, want no new rollup fetch inside the TTL"; fi
 
-    # N concurrent runs share fetches.
     new_case
     printf 'pass\tunit-tests\n' > "$CASE_DIR/rows"
     for i in 1 2 3 4 5; do RUN_SLEEP=: run_ci "$CASE_DIR/n$i" 42 --max-wait 900 & done
@@ -451,16 +421,13 @@ else
     if [ "$n" -le 3 ]; then pass "10g 5 concurrent runs -> $n rollup fetches (uncached: >= 15)"; else fail "10g fetches" "$n fetches, want <= 3 (one per TTL window)"; fi
 fi
 
-# 11 — the escape hatch keeps the legacy watch.
 new_case
 printf 'pass\tunit-tests\n' > "$CASE_DIR/rows"
 ( cd "$CASE_DIR/cwd" && CHECK_CI_CACHE=0 CHECK_CI_SLEEP_CMD="${RUN_SLEEP:-fakesleep}" CHECK_CI_SETTLE=0 CR_APP=0 CR_PROFILE=none GH_BUDGET_PREFLIGHT=0 \
     ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 120} bash "$CHECK_CI" 42 --max-wait 900 >"$CASE_DIR/o.out" 2>"$CASE_DIR/o.err" ); rc=$?
 if [ "$rc" -eq 0 ] && grep -q -- '--watch' "$CASE_DIR/calls.log"; then pass "11 CHECK_CI_CACHE=0 -> legacy gh pr checks --watch, rc 0"; else fail "11 legacy" "rc=$rc"; fi
 
-# 12 — check-ci prunes aged pr-/run- rows and their .wait heartbeats from the
-# cache dir, and nothing else. Fixtures live under the case dir, never the real cache.
-_age() {   # _age <path> — mtime two hours back (GNU touch -d, BSD touch -t fallback)
+_age() {
     touch -d '2 hours ago' "$1" 2>/dev/null || touch -t "$(date -v-2H +%Y%m%d%H%M.%S)" "$1"
 }
 new_case
@@ -470,12 +437,12 @@ echo x > "$C/pr-1.rows";            _age "$C/pr-1.rows"
 echo x > "$C/pr-1.rows.77.wait";    _age "$C/pr-1.rows.77.wait"
 echo x > "$C/run-2.rows";           _age "$C/run-2.rows"
 echo x > "$C/run-2.rows.88.wait";   _age "$C/run-2.rows.88.wait"
-echo x > "$C/pr-3.rows"                                                  # fresh row
-echo x > "$C/pr-4.rows";            _age "$C/pr-4.rows"                  # aged row, live waiter
-echo x > "$C/pr-4.rows.99.wait"                                          # fresh heartbeat
-echo x > "$C/other.txt";            _age "$C/other.txt"                  # non-matching name
-ln -s "$OUT" "$C/pr-5.rows"                                              # symlink to an outside file
-mkdir "$C/pr-6.rows.lock"; echo x > "$C/pr-6.rows.lock/inner"            # a subdirectory
+echo x > "$C/pr-3.rows"
+echo x > "$C/pr-4.rows";            _age "$C/pr-4.rows"
+echo x > "$C/pr-4.rows.99.wait"
+echo x > "$C/other.txt";            _age "$C/other.txt"
+ln -s "$OUT" "$C/pr-5.rows"
+mkdir "$C/pr-6.rows.lock"; echo x > "$C/pr-6.rows.lock/inner"
 _age "$C/pr-6.rows.lock"
 run_ci "$CASE_DIR/pr" 42 --max-wait 900
 gone=""; for f in pr-1.rows pr-1.rows.77.wait run-2.rows run-2.rows.88.wait; do [ -e "$C/$f" ] && gone="$gone $f"; done
@@ -484,8 +451,6 @@ kept=""; for f in pr-3.rows pr-4.rows pr-4.rows.99.wait other.txt pr-6.rows.lock
 if [ -z "$kept" ]; then pass "12b fresh row, live-waiter row, non-matching name and subdirectory survive"; else fail "12b survivors" "removed:$kept"; fi
 if [ -L "$C/pr-5.rows" ] && [ "$(cat "$OUT")" = keep ]; then pass "12c a symlink is neither followed nor removed"; else fail "12c symlink" "link or target lost"; fi
 
-# 13 — a status context on the non-gating list neither fails nor blocks the gate;
-# any other name (including lookalikes) still does.
 new_case
 printf 'fail\tsecurity/snyk (yotamleo)\npass\tunit-tests\n' > "$CASE_DIR/rows"
 run_ci "$CASE_DIR/n1" 42 --max-wait 900
@@ -503,9 +468,6 @@ printf 'pending\tsecurity/snyk (yotamleo)\npass\tunit-tests\n' > "$CASE_DIR/rows
 run_ci "$CASE_DIR/n4" 42 --max-wait 900
 if [ "$(cat "$CASE_DIR/n4.rc")" -eq 0 ]; then pass "13d a pending listed context does not block -> rc 0"; else fail "13d listed pending" "rc=$(cat "$CASE_DIR/n4.rc") err=$(cat "$CASE_DIR/n4.err")"; fi
 
-# 14 — the main token is spent (every call on it is HTTP 403). The budget probe,
-# the PR head read and the rollup fetch all ride the read token, so the snapshot still reads.
-# A fresh process: the router loads its token once per process.
 new_case
 : > "$CASE_DIR/main_spent"; : > "$CASE_DIR/toks.log"
 got=$(GH_READ_ENV_ROOT="$ROOT/ghr-root" bash -c '. "$1"; cic_init "" && cic_get 60; echo "rc=$? rows=$(printf "%s" "$CIC_ROWS" | tr "\n\t" ",_")"' _ "$LIB" 2>/dev/null)

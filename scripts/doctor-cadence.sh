@@ -55,11 +55,7 @@ resolve_primary() {
     (cd "$(dirname "$common")" 2>/dev/null && pwd)
 }
 
-# A WARN present in two consecutive runs files ONE Jira ticket:
-# an open ticket carrying the check id is commented on instead of re-filed, and
-# ticketed.tsv remembers the ids already handled so a standing WARN does not
-# comment every day. A Jira failure leaves the id unrecorded (retried next run).
-file_persisting_warns() { # <root> <keys> <log>; STATE_DIR/alerted.tsv = previous run
+file_persisting_warns() {
     local root="$1" keys="$2" log="$3" k id found desc proj="${JIRA_PROJECT_KEY:-HIMMEL}" tf="$STATE_DIR/ticketed.tsv"
     local mirror="${DOCTORCAD_MIRROR_DIR:-${HOME:-}/.himmel/state/jira-mirror/$proj}" f candidate query
     local -a J
@@ -67,7 +63,6 @@ file_persisting_warns() { # <root> <keys> <log>; STATE_DIR/alerted.tsv = previou
     elif [ -f "$root/scripts/jira/dist/index.js" ]; then J=(node "$root/scripts/jira/dist/index.js")
     else return 0; fi
     touch "$tf"
-    # forget ids whose WARN is gone, so one that returns is looked up again
     printf '%s\n' "$keys" | sed -n 's/^WARN //p' | grep -xFf - "$tf" > "$tf.new" || true
     mv -f "$tf.new" "$tf"
     while IFS= read -r k; do
@@ -75,8 +70,6 @@ file_persisting_warns() { # <root> <keys> <log>; STATE_DIR/alerted.tsv = previou
         grep -qxF "$k" "$STATE_DIR/alerted.tsv" || continue
         id="${k#WARN }"
         grep -qxF "$id" "$tf" && continue
-        # Search the local mirror first, then verify candidates live: the mirror
-        # may lag a ticket closure. Do not require our label on existing work.
         query="project = $proj AND statusCategory != Done AND text ~ \"\\\"$id\\\"\""
         for f in "$mirror"/"$proj"-*.md; do
             [ -f "$f" ] || continue
@@ -89,22 +82,23 @@ file_persisting_warns() { # <root> <keys> <log>; STATE_DIR/alerted.tsv = previou
         done
         found="$(JIRA_PROJECT_KEY="$proj" "${J[@]}" list --jql "$query" 2>/dev/null)" || continue
         found="$(printf '%s\n' "$found" | grep -oE -m1 '^[A-Z][A-Z0-9]*-[0-9]+')" || found=""
+        h2="##"
         desc="## Impact
 The station has a persistent tool-health warning ($id).
 
-## What
+${h2} What
 Resolve the warning or correct the doctor check if it is inaccurate.
 
-## Why
+${h2} Why
 The warning was present in two consecutive daily runs; leaving it unresolved teaches operators to ignore tool health.
 
-## Plan
+${h2} Plan
 1. Check scripts/himmel-doctor.sh ($id), then fix the cause or correct the check.
 
-## DoD
+${h2} DoD
 - Running scripts/himmel-doctor.sh no longer prints WARN $id, or the check reports it with an accurate paste-ready remedy.
 
-## Agent detail
+${h2} Agent detail
 Regression suite: scripts/test-himmel-doctor.sh.
 $(grep -A1 -E "^WARN +$id:" "$log" | head -2)"
         if [ -n "$found" ]; then
@@ -116,24 +110,9 @@ $(grep -A1 -E "^WARN +$id:" "$log" | head -2)"
     done <<< "$keys"
 }
 
-# Before the doctor reads the holds registers, prune them: holds.py gc stops at its own 10 s box and the next pass
-# resumes where it left off, so a register bigger than one box is swept over several passes. Passes go round the
-# registers whose repo still exists (one each before any gets a second), so no register waits behind another. A
-# register the budget stopped at is written to holds-gc.next and goes first on the next run, so the extra passes
-# rotate as well as the first ones. A busy answer judged nothing: that register is counted as starved, not served, and
-# the first one to answer busy goes first on the next run, so the pass is retried and never read as progress. Passes per
-# register stop at a complete cycle (or a busy answer, or a failure) and are capped; the whole step has one time
-# budget (DOCTORCAD_HOLDS_GC_BUDGET) that never stops the first pass of a run, so it ends within the budget plus one
-# pass (30 s). Whether a repo is gone is holds.py's answer (repo-gone), the same one the doctor's C95 uses; only a
-# proven removal skips a register. The run lock held by cmd_run keeps two scheduled runs from overlapping; holds.py's
-# own per-repo lock covers a manual gc. The step is best-effort: holds-gc.log holds this run's pass lines and ends
-# with one summary line (or one skipped line), which `status` shows; a failure never fails the run. The passes run
-# gc --keep-aged-resume: a row whose only sign of death is an unwrapped RESUME doc past 24 hours is never pruned by the
-# schedule, because nothing frees ownership by age on its own. Each such row is counted: a pass line ends waiting=<n>, and
-# the summary line ends waiting=<total> when any waited; a chief or the operator releases them by running gc by hand.
 holds_gc_note() { printf '%s %s\n' "$(date +%FT%T)" "$*" >> "$STATE_DIR/holds-gc.log"; }
 
-holds_maintenance() { # <primary root>
+holds_maintenance() {
     local root="$1" py="$1/scripts/handover/chief-kit/holds.py" holds="${HOME:-}/.himmel/state/holds"
     local nextf="$STATE_DIR/holds-gc.next" passes="${DOCTORCAD_HOLDS_GC_PASSES:-12}" budget="${DOCTORCAD_HOLDS_GC_BUDGET:-120}"
     local reg repo i k n end out rc tmo want w left waited="" start=0 total=0 served=0 starved=0 partial=0 failed=0 waiting=0 progress stop_at=""
@@ -206,22 +185,16 @@ holds_maintenance() { # <primary root>
     return 0
 }
 
-# cmd_run is a plain pass; cmd_arm/cmd_status/cmd_disarm are the contract
-# test-wizard-cadence-registry.sh lints every registry row for.
 cmd_run() (
     local root out keys new="" k sev lock_rc id detail="" item new_n=0 shown=0 knock_on=0 todo="" cause="" graph_alerts="" delivered=1
     local sent_dir="${CADENCE_ALERT_DEDUPE_DIR:-${HOME:-}/.himmel/state/cadence-alert-sent}"
     root="$(resolve_primary)" || { echo "doctor-cadence: cannot resolve the primary checkout" >&2; return 2; }
     mkdir -p "$STATE_DIR" || return 2
-    # Hold through doctor, alerts and Jira filing. Keep the lock file's inode:
-    # the kernel releases the descriptor lock even after SIGKILL or a reboot.
     exec 9>"$STATE_DIR/.run-lock" || return 2
     if command -v flock >/dev/null 2>&1; then
         # prim-ok: a non-blocking try-lock held on fd 9 for the rest of cmd_run; with_lock blocks and wraps one command
         flock -n 9; lock_rc=$?
     else
-        # macOS lacks the flock utility; Perl uses the same process-scoped lock
-        # on the inherited descriptor, which this shell keeps open until exit.
         perl -MFcntl=LOCK_EX,LOCK_NB -e '
             open(my $lock, ">&=9") or exit 2;
             flock($lock, LOCK_EX | LOCK_NB) or exit(($!{EWOULDBLOCK} || $!{EAGAIN}) ? 1 : 2);
@@ -239,8 +212,6 @@ cmd_run() (
     fi
     keys="$(sed -n -E 's/^(FAIL|WARN) +([A-Za-z0-9_-]+):.*/\1 \2/p' "$out" | sort -u)"
     local first=0 kf
-    # alerted.tsv is THIS script's alert baseline; an ad-hoc doctor run never
-    # touches it, so a finding it first saw still alerts here.
     [ -f "$STATE_DIR/alerted.tsv" ] || first=1
     kf="$(mktemp "$STATE_DIR/.keys.XXXXXX")" || return 2
     printf '%s\n' "$keys" | sed '/^$/d' > "$kf"
@@ -254,15 +225,12 @@ cmd_run() (
         new="${new:+$new, }$k"
         new_n=$((new_n + 1))
         id="${k#* }"
-        # Telegram refuses a message over 4096 characters: each finding is cut to 120,
-        # the list stops at 2400, and the rest is counted in a "+N more" tail.
         item="$k: $(sed -n -E "s/^$sev +$id: *//p" "$out" | head -n 1 | cut -c1-120)"
         if [ $((${#detail} + ${#item} + 2)) -le 2400 ]; then
             detail="${detail:+$detail; }$item"
             shown=$((shown + 1))
         fi
         [ -n "$todo" ] || todo="$(grep -A1 -E "^$sev +$id:" "$out" | sed -n -E '2s/^ *→ *//p' | sed -E 's/ +#.*//' | cut -c1-300)"
-        # a standing graph-*-backoff alert is a skipped file on a run that succeeded, so it does not explain a stale graph
         if [ "$id" = C33-graph-stale ]; then
             graph_alerts=$(compgen -G "$sent_dir/graph-*" | grep -v -- '-backoff[.]')
             [ -z "$graph_alerts" ] || knock_on=1
@@ -270,25 +238,18 @@ cmd_run() (
     done <<< "$keys"
     if [ -n "$new" ]; then
         [ "$knock_on" -eq 1 ] && cause="C33-graph-stale follows from the failing graph cadence and clears when that runs clean"
-        # clear first: the sender's per-reason dedupe must not mute a key that
-        # went away and came back; THIS script's prev-diff is the dedupe.
         bash "$root/scripts/luna/cadence-alert.sh" clear himmel-doctor
         [ "$shown" -lt "$new_n" ] && detail="$detail; +$((new_n - shown)) more, see $out"
         CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 bash "$root/scripts/luna/cadence-alert.sh" fail himmel-doctor "$new_n new finding$([ "$new_n" -eq 1 ] || echo s): $detail" "$out" \
             "${cause:-a doctor check reports a problem it did not at the previous run}" \
             "${todo:-run bash scripts/himmel-doctor.sh and read the lines for the ids above}" || delivered=0
     fi
-    # alerted.tsv is still the PREVIOUS run here: a WARN in both is persisting.
     [ "$first" -eq 0 ] && file_persisting_warns "$root" "$keys" "$out"
-    # advance the baseline only after a delivered alert; a disappeared finding
-    # leaves it, so one that comes back alerts again.
     if [ "$delivered" -eq 0 ]; then rm -f "$kf"; return 1; fi
     mv -f "$kf" "$STATE_DIR/alerted.tsv"
     return 0
 )
 
-# "no crontab for <user>" is an empty table; any other read failure is an error
-# (installing over it would drop the operator's other jobs).
 cron_read() {
     local err
     CRON_TAB=""
@@ -302,8 +263,6 @@ cron_read() {
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
 
-# The edit steps run under crontab_locked_rmw on the table it just read;
-# $force and $entry are cmd_arm's locals, visible because cmd_arm is on the call stack.
 arm_edit() {
     if [ -n "$(cron_entry)" ] && [ "$force" -eq 0 ]; then
         echo "ERR doctor-cadence: already armed: $TASK_NAME (use --force to replace)" >&2
@@ -335,13 +294,11 @@ cmd_arm() {
         return 3
     fi
     runner="$RUNNER_DIR/doctor-cadence.sh"
-    # cron reads an unescaped % as a newline, even inside quotes.
     entry="${time#*:} ${time%:*} * * * \"${runner//%/\\%}\" # $TASK_NAME"
     if [ "$dry" -eq 1 ]; then
         echo "DRY doctor-cadence: would write $runner and install: $entry"
         return 0
     fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/lib/test-run-guard" check --tool "$CRONTAB_BIN" doctor-cadence-arm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
@@ -360,7 +317,7 @@ cmd_arm() {
     echo "doctor-cadence ARMED: daily $time — $runner (status: bash scripts/doctor-cadence.sh status)"
 }
 
-status_log() { # <log>: the run log's last write and last line, in the shape every cadence prints
+status_log() {
     local log="$1" mtime last
     if [ -f "$log" ]; then
         mtime=$(date -r "$log" '+%Y-%m-%d %H:%M' 2>/dev/null \
@@ -404,7 +361,6 @@ cmd_disarm() {
     cron_read || return 4
     if [ -z "$(cron_entry)" ]; then echo "doctor-cadence: nothing armed — disarm is a no-op"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "DRY doctor-cadence: would remove the $TASK_NAME crontab entry"; return 0; fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/lib/test-run-guard" check --tool "$CRONTAB_BIN" doctor-cadence-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77

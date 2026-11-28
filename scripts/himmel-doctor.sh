@@ -18,11 +18,6 @@
 # row; HIMMEL_DOCTOR_PARALLEL=0 runs them in-process, unbounded, as before.
 set -uo pipefail
 
-# the doctor judges the STATION (primary) checkout, resolved via
-# git-common-dir like doctor-cadence, so a run from a worker worktree reports what
-# the primary reports. `--root <path>` / HIMMEL_DOCTOR_ROOT judges another
-# checkout (a worker testing its own branch); a run whose root is not the station
-# publishes no state.
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 common="$(git -C "$SELF_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
 STATION_ROOT=""
@@ -51,8 +46,6 @@ REPO_ROOT="$STATION_ROOT"
 # shellcheck source=lib/handover-path.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/handover-path.sh"
-# The station/--root checkout may predate this lib (a worker testing its own
-# branch, an older primary): fall back to the lib beside this script.
 # shellcheck source=lib/claude-version.sh
 # shellcheck disable=SC1091
 if [ -f "$REPO_ROOT/scripts/lib/claude-version.sh" ]; then
@@ -65,7 +58,6 @@ CLAUDE_DIR_R="${CLAUDE_DIR:-${HOME:-}/.claude}"
 SETTINGS="$CLAUDE_DIR_R/settings.json"
 REGISTRY="$CLAUDE_DIR_R/handover/registry.json"
 
-# --- args ---
 DO_FIX=0; DO_FILE=0; DO_JSON=0; REPO_FLAG=""; USE_COLOR=1; ONLY=""
 [ -t 1 ] || USE_COLOR=0
 while [ $# -gt 0 ]; do
@@ -83,7 +75,7 @@ while [ $# -gt 0 ]; do
                 done
                 [ "$ONLY" != ",," ] || { echo "himmel-doctor: --only needs a check id" >&2; exit 2; } ;;
         --root) [ -n "${2:-}" ] || { echo "himmel-doctor: --root needs a path" >&2; exit 2; }
-                shift ;; # the value was read by the pre-scan above
+                shift ;;
         --no-color) USE_COLOR=0 ;;
         -h|--help) sed -n '2,/^set /p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
         *) echo "himmel-doctor: unknown arg '$1'" >&2; exit 2 ;;
@@ -91,9 +83,6 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-# --json: keep the real stdout on fd 3 for emit()'s JSON lines and point fd 1
-# at stderr, so every other print (headers, detail lines, the Summary, child
-# processes) leaves stdout without a per-call-site edit.
 if [ "$DO_JSON" = 1 ]; then
     command -v jq >/dev/null 2>&1 || { echo "himmel-doctor: --json needs jq on PATH" >&2; exit 2; }
     USE_COLOR=0
@@ -109,9 +98,6 @@ KEYS="$(mktemp "${TMPDIR:-/tmp}/himmel-doctor-keys.XXXXXX")" || { echo "himmel-d
 trap 'rm -f "$BODY" "$KEYS"' EXIT
 printf '## himmel-doctor findings (%s)\n\n' "$(uname -s 2>/dev/null || echo ?)" >> "$BODY"
 
-# ledger_registry_path <id> — a ledger's default path from the registry
-# (scripts/observability/ledgers.json; HIMMEL_LEDGERS_JSON overrides the file),
-# ~ and <repo> expanded. Non-zero when jq, the registry or the row is missing.
 ledger_registry_path() {
     local reg="${HIMMEL_LEDGERS_JSON:-$SELF_DIR/observability/ledgers.json}" p
     command -v jq >/dev/null 2>&1 && [ -f "$reg" ] || return 1
@@ -123,15 +109,10 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-# Each check declares the scope its --json row carries: "shared" = the machine or himmel itself (one
-# answer for every project), "project" = the default. The per-repo index checks (graph freshness, semantic graph)
-# are project rows that name the repo they judge, so a feed saved under another project does not carry them.
-# A check id is its Cn prefix (C40-qmd-vec -> C40).
 DOCTOR_SHARED_CHECKS=" C12 C19 C20 C22 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
-# emit <SEV> <id> <msg> <remedy>
 emit() {
     local sev="$1" id="$2" msg="$3" remedy="${4:-}" col="" cn="${2%%-*}" scope="project" repo=""
     case "$DOCTOR_SHARED_CHECKS" in *" $cn "*) scope="shared" ;; esac
@@ -153,16 +134,6 @@ emit() {
     if [ "$sev" != OK ]; then printf -- '- **%s** %s: %s\n  - → %s\n' "$sev" "$id" "$msg" "$remedy" >> "$BODY"; fi
 }
 
-# --- C1-node: RETIRED --------------------------------------------
-# The response-compression plugin whose SessionStart/UserPromptSubmit node hooks
-# this check classified and healed is gone, so there is nothing left to check.
-# Check ids are NOT renumbered: C1-guardrail below and C2..C21 keep their ids.
-
-# --- C1-guardrail: user-level guardrail block's baked node path -----------------
-# scripts/setup-hooks.sh --guardrail-mode global bakes the setup-time
-# ABSOLUTE node path into the 3 user-level guardrail hooks. If node moves
-# (e.g. a switch between node version managers) every tool
-# call errors and the guardrails fail OPEN.
 check_c1_guardrail() {
     [ -f "$SETTINGS" ] || return 0
     local gb="$REPO_ROOT/scripts/hooks/guardrail-block.mjs"
@@ -199,7 +170,6 @@ fix_c1_guardrail() {
     check_c1_guardrail
 }
 
-# --- C2: claude-obsidian shadow (prompt-type-hook risk) -------------------------
 check_c2() {
     local shadow=""
     for d in "$CLAUDE_DIR_R"/plugins/cache/claude-obsidian-marketplace \
@@ -214,7 +184,6 @@ check_c2() {
     fi
 }
 
-# --- C3: dirty single-writer luna vault (won't autosync) ------------------------
 check_c3() {
     local v=""
     for c in "${LUNA_VAULT_PATH:-}" "${HOME:-}/Documents/luna" "${HOME:-}/luna"; do
@@ -222,19 +191,8 @@ check_c3() {
     done
     [ -n "$v" ] || { emit OK C3-luna "no local luna vault found (skipped)"; return; }
     if [ ! -f "$v/.single-writer" ]; then emit OK C3-luna "luna vault present, not single-writer (skipped)"; return; fi
-    # the vault holds the handover root, which workers write to
-    # continuously between sweeper ticks (scripts/luna/vault-sweep-cadence.sh owns the
-    # commits; github-sync is the legacy alternative), so handovers/ churn is ignored.
-    # Any other dirty path is a finding only once it is older than the sync cadence (HIMMEL_DOCTOR_C3_DIRTY_MIN, default 30 min).
     local dirty_min="${HIMMEL_DOCTOR_C3_DIRTY_MIN:-30}" rec p age last stale="" fresh=0 skip_orig=0 commit_old=""
     case "$dirty_min" in ''|*[!0-9]*) dirty_min=30 ;; esac
-    # porcelain v2 -z — paths arrive raw (never C-quoted), so a
-    # non-ASCII or quote-bearing name resolves. A rename ("2") record is followed
-    # by its origPath record, which is skipped; its destination is aged by ctime
-    # (a move keeps the old mtime but stamps ctime). So is an
-    # untracked path, an unstaged mv's destination. Ages are stat-based against
-    # now (HIMMEL_DOCTOR_C3_NOW, an epoch, is a test-only clock seam: a ctime
-    # cannot be backdated); stat -c is GNU, stat -f is BSD/macOS.
     local now stat_fmt_m stat_fmt_c ts
     now="${HIMMEL_DOCTOR_C3_NOW:-$(date +%s)}"
     case "$now" in ''|*[!0-9]*) now="$(date +%s)" ;; esac
@@ -253,8 +211,6 @@ check_c3() {
         [ -n "$p" ] || continue
         case "$p" in handovers/*) continue ;; esac
         if [ ! -e "$v/$p" ]; then
-            # a deletion has no mtime to age: it is stale only once the vault's
-            # last commit (the sync tick) is older than the window too
             if [ -z "$commit_old" ]; then
                 commit_old=0
                 last="$(git -C "$v" log -1 --format=%ct 2>/dev/null)"
@@ -269,8 +225,6 @@ check_c3() {
         fi
     done < <(git -C "$v" status --porcelain=v2 -z -uall 2>/dev/null)
     if [ -n "$stale" ]; then
-        # Only a vault with a remote or a sync plugin has something that commits
-        # for it; a local-only vault never auto-commits, so the fix is to commit.
         # shellcheck source=scripts/lib/vault-sync.sh
         . "$SELF_DIR/lib/vault-sync.sh"
         if vault_has_sync "$v"; then
@@ -285,11 +239,7 @@ check_c3() {
     fi
 }
 
-# --- C4: bitbucket remote where gh-based flows fail -----------------------------
 check_c4() {
-    # the ORIGIN's host decides, via the one matcher the rest of the
-    # harness routes on (forge_detect) — not a substring of the URL. FORGE is unset
-    # for the call: it overrides forge_detect but says nothing about this origin.
     # shellcheck source=scripts/lib/forge.sh
     # shellcheck disable=SC1091
     . "$REPO_ROOT/scripts/lib/forge.sh"
@@ -299,14 +249,10 @@ check_c4() {
     fi
 }
 
-# --- C5: cwd repo not registered for handover-resume ----------------------------
 check_c5() {
     local top="$REPO_ROOT"
     [ -n "$top" ] || return
     [ -f "$REGISTRY" ] || { emit INFO C5-handover "no handover registry yet" "/handover-setup to enable handover-resume"; return; }
-    # Case-insensitive (a registry may hold lowercased paths) + accept a
-    # registered path that is a PARENT of $top (so a worktree under the main
-    # checkout still counts as registered).
     local match; match="$(jq -r --arg p "$top" '
         ($p | ascii_downcase) as $pl
         | [.. | .path? // empty] | map(ascii_downcase)
@@ -316,20 +262,9 @@ check_c5() {
     fi
 }
 
-# --- C6: PATH-fragile bare-interpreter MCP servers + hooks ----------------------
-# Same failure class as C1-guardrail: a macOS GUI launch has a minimal PATH, so an MCP
-# server wired as a bare interpreter name (uvx/bun/deno/python) silently fails
-# to start and all its tools vanish. Scans user settings + the himmel plugins.
-#
-# C6-hooks extends the scan to HOOK commands. A hook wired to lead
-# with a bare interpreter that is NOT installed on THIS host prints
-# `<interp>: command not found` every session. Unlike the MCP scan
-# (which flags any bare interpreter, since the GUI PATH differs), the hook scan
-# gates on the interpreter being genuinely absent here — that is the actual
-# per-session error.
 check_c6() {
     local fragile="" name c
-    _scan_mcp() { # $1 = json file with .mcpServers
+    _scan_mcp() {
         [ -f "$1" ] || return
         while IFS="$(printf '\t')" read -r name c; do
             [ -n "$c" ] || continue
@@ -348,12 +283,11 @@ EOF
         emit OK C6-mcp "no PATH-fragile bare-interpreter MCP servers"
     fi
 
-    # C6-hooks: bare-interpreter hook commands whose interpreter is MISSING here.
     local hook_bad="" cmd lead
     if [ -f "$SETTINGS" ]; then
         while IFS= read -r cmd; do
             [ -n "$cmd" ] || continue
-            lead="${cmd%% *}"          # leading token = the interpreter
+            lead="${cmd%% *}"
             case "$lead" in */*) continue ;; esac
             case "$lead" in
                 uvx|uv|bun|node|deno|python|python3)
@@ -371,10 +305,6 @@ EOF
     fi
 }
 
-# --- C7: lingering merged-PR worktrees (READ-ONLY detective check) --------------
-# Scans non-primary, non-locked, non-detached worktrees and flags any whose
-# branch has a merged PR.  Never issues a destructive git verb; only emits
-# findings and points to /clean.
 check_c7() {
     local wt_root="${DOCTOR_WORKTREE_ROOT:-$REPO_ROOT}"
     # shellcheck source=scripts/lib/branch-shipped.sh
@@ -401,38 +331,10 @@ check_c7() {
         branch_has_merged_pr "$wt_branch" "$wt_root"
         local brc=$?
         if [ "$brc" -eq 0 ]; then
-            # /clean already refuses to prune a worktree with
-            # TRACKED modifications, so "prune with /clean" is misleading
-            # advice for one that is dirty — it will just skip it.
-            # THREE states, not two. Tracked modifications
-            # are a definite refusal. Untracked files are the AMBIGUOUS case —
-            # clean-garden force-prunes its is_ignorable_stray() allowlist and
-            # refuses everything else as forgotten work — but "ambiguous" is not
-            # a reason to fall back to the flat "prune with /clean", which is
-            # exactly wrong for the shape this ticket was filed over (a 502-line
-            # untracked spec sitting in a merged worktree). Say what is actually
-            # known and point at --dry-run, rather than asserting either verdict.
-            # Deliberately does NOT re-enumerate the allowlist here: duplicating
-            # it in the doctor is what would drift out of sync with the sweep.
-            #
-            # Do NOT advise "just commit it". On a
-            # NON-GITHUB forge, clean-garden's is_branch_mergeable_for_prune()
-            # falls back to a per-branch merged-PR COUNT with no tip match, so a
-            # fresh commit on this already-merged branch does not protect it:
-            # the prune still fires and takes the branch with it, leaving that
-            # commit reachable only through the reflog. (On github the exact
-            # PR_HEAD_MATCH check does stop the prune — but the remedy must be
-            # safe on both forges, not just the one this box happens to use.)
-            # Moving the work OFF the merged branch is correct on every forge.
             local c7_remedy="verify, then prune with /clean (dry-runs first); do NOT reuse this branch name"
             if [ -n "$(git -C "$wt_path" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
                 c7_remedy="worktree has uncommitted changes — /clean refuses to prune it; move them OFF this merged branch (git switch -c <new-branch>, or stash) then re-run /clean — do NOT just commit in place, a non-github prune ignores the moved tip and would delete the commit with the branch"
             elif [ -n "$(git -C "$wt_path" ls-files --others --exclude-standard 2>/dev/null)" ]; then
-                # Phrasing note: write "dry-run /clean", not the double-dash
-                # flag spelling. The C7 STATIC guard in test-himmel-doctor.sh
-                # scans this entire function body — comments included — for
-                # destructive-git substrings, and the flag spelling collides
-                # with one of them even inside a quoted advisory string.
                 c7_remedy="worktree has UNTRACKED files — /clean prunes it only if they are known-disposable tool strays, and refuses them as forgotten work otherwise; dry-run /clean first, and move anything worth keeping OFF this merged branch before pruning"
             fi
             emit WARN C7-shipped \
@@ -476,18 +378,7 @@ EOF
     fi
 }
 
-# --- C8: stale cadence runners (armed before a format change) -----------------
-# The cadence runners (.sh) are GENERATED at arm time and NOT regenerated
-# on a code change, so a cadence armed before a
-# runner-format change keeps firing the old format with no nudge. Read-only:
-# compare the version stamped into the runners against the current
-# CADENCE_RUNNER_FORMAT_VERSION and point stale ones at `arm --force`. No --fix
-# — a re-arm touches the OS scheduler, so this stays advisory (mirrors C7).
 check_c8() {
-    # Defaults must match each emitter's runner home EXACTLY — the emitters
-    # key off resolve_user_home, NOT $CLAUDE_DIR, so probe via the lib's
-    # cadence_user_home rather than $HOME or $CLAUDE_DIR_R.
-    # PIPELINE_BAT_DIR/GRAPHMAP_BAT_DIR/... override those homes.
     local label bat_dir rearm ver saw_any=0 uh
     uh="$(cadence_user_home)"
     while IFS='|' read -r label bat_dir rearm; do
@@ -516,13 +407,6 @@ EOF
     fi
 }
 
-# --- C9: auto-arm scheduler backend (read-only; enable needs sudo) -------------
-# arm-resume.sh schedules the usage-cap auto-resume via an OS scheduler backend
-# (linux=at+atd else crontab, macos=crontab). If that backend
-# is absent/disabled the armed resume silently never fires. Detect + remediate
-# only — NEVER sudo (enable lives in the installers). WARN never FAILs: auto-arm
-# is a safety net, its absence must not flip the scripted exit code (mirrors
-# C7/C8).
 check_c9() {
     # shellcheck source=scripts/lib/scheduler-backend.sh
     # shellcheck disable=SC1091
@@ -537,13 +421,6 @@ check_c9() {
     esac
 }
 
-# --- C12: codex startup health (read-only advisory) -----------------
-# Surfaces a DEGRADED codex CLI startup (skills silently truncated / lifecycle
-# hooks silently ignored / oversized _where-are-we injection) so a codex
-# delegation lane that LOOKS healthy but starts degraded becomes visible. Runs
-# scripts/codex/startup-health.sh, which reads only the most-recent codex session
-# logs under CODEX_HOME. Skips cleanly when codex is absent (detector rc=2).
-# NON-fatal (WARN at most, never FAIL): a broken detector must never fail doctor.
 check_c12() {
     local detector="$REPO_ROOT/scripts/codex/startup-health.sh"
     if [ ! -f "$detector" ]; then
@@ -566,21 +443,11 @@ check_c12() {
     esac
 }
 
-# --- C13: himmel-ops plugin hooks resolve in this checkout ----------------------
-# The plugin-delivered hooks.json deliberately guards project-local hooks with
-# `[ -f "$h" ] && exec ...` so external/adopter repos fail open.  That also makes
-# a missing/moved himmel hook script silent in a himmel checkout.  Doctor surfaces
-# that drift without changing hook runtime semantics.
 check_c13() {
     local hooks_files=() hooks_json f unverified="" stale="" stale_fix="" served="" served_ver=""
     if [ -n "${DOCTOR_HIMMEL_OPS_HOOKS_JSON:-}" ]; then
         hooks_files=("$DOCTOR_HIMMEL_OPS_HOOKS_JSON")
     else
-        # Only cache versions installed_plugins.json pins are live; unpinned
-        # leftovers are dead weight. No readable registry -> scan the whole cache.
-        # A directory-sourced himmel marketplace serves himmel-ops from its folder,
-        # so a pin older than that folder's version is stale registry data: report
-        # it as INFO and check the served hooks.json instead.
         local installed="$CLAUDE_DIR_R/plugins/installed_plugins.json" pins="" cache_hooks=()
         local known="$CLAUDE_DIR_R/plugins/known_marketplaces.json" pin_ver pin_scope pin_proj pin_fix
         if [ -r "$known" ]; then
@@ -641,13 +508,6 @@ EOF_CMDS
     fi
 }
 
-# --- C14: ollama zero-egress defense-in-depth pin (OLLAMA_NO_CLOUD) -------------
-# ADVISORY only. The PRIMARY zero-egress guarantee for the ollama-local lane is
-# structural and holds regardless of this var: bare model names never reach
-# cloud, cloud is opt-in only via the -cloud suffix. OLLAMA_NO_CLOUD=1 is an
-# additional belt-and-suspenders pin applied at machine-setup (see
-# docs/setup/new-machine.md) — never a hard fail, and skipped where ollama
-# isn't installed.
 check_c14() {
     if ! command -v ollama >/dev/null 2>&1; then
         emit OK C14-ollama-no-cloud "ollama CLI not on PATH (ollama-local lane not in use here — skipped)"
@@ -662,32 +522,7 @@ check_c14() {
     fi
 }
 
-# --- C16: delegate to `himmelctl status --json` for install/wiring TRUTH -------
-# Doctor<->status dedup, operator-locked design:
-# `himmelctl status --json` OWNS install/wiring truth (the install manifest's
-# desired-vs-actual diff). C1-C15 stay harness-health checks status does not
-# cover (resolution robustness, shadowing, dirty vaults, drift, PATH-
-# fragility, worktrees, registry gaps, egress pins, startup health) -- none
-# of them reimplement a manifest presence probe, so there is nothing to
-# dedup there. This section instead COMPOSES the two surfaces: run status
-# ONCE and surface its red/degraded DESIRED items as doctor findings, rather
-# than doctor re-deriving any install/wiring presence fact itself. Read-only;
-# degrades gracefully -- no install profile (rc=2), no node, or any other
-# unparsable/non-zero result never crashes the doctor or raises a false FAIL
-# (mirrors the read-only advisory stance of C7/C9-C12).
-#
-# Severity is a DISCRIMINATION, not a constant (a gate you could
-# not run must not be recorded as a gate that ran). Same line drawn
-# in himmelctl's status-report.js -- n/a is a clean absence of something never
-# opted into; a probe that could not evaluate stays loud:
-#   INFO  no install profile (rc=2), or no node AND no profile: nothing was ever
-#         installed here, so there is no install/wiring truth to validate.
-#   WARN  bin.js missing, status --json exits non-zero, output unparsable or of
-#         the wrong shape, jq missing, or no node although a profile exists (an
-#         install ran, so node was there): this should have worked and did not,
-#         and the install/wiring coverage silently vanished from the report.
 check_c16() {
-    # Consequence first (the coverage lost), then the mechanism.
     c16_lost() { emit WARN C16-status "install/wiring findings are NOT being checked at all -- $1" "$2"; }
     local profile="${HIMMELCTL_CACHE_DIR:-${HOME:-}/.claude/himmel}/install-profile.json"
     local node_bin
@@ -713,11 +548,6 @@ check_c16() {
         *) c16_lost "'himmelctl status --json' exited rc=$rc" "node scripts/himmelctl/bin.js status   # run it directly to see the error"; return ;;
     esac
 
-    # Require the EXPECTED schema, not merely valid JSON: an object with an
-    # array-valued .items. Valid JSON of the wrong shape (e.g. `{}` from a
-    # future/broken status build) would otherwise pass a bare `jq -e .`, yield
-    # zero items, and emit a misleading "no findings" OK — treat it as
-    # unavailable and take the coverage-lost path instead.
     if ! command -v jq >/dev/null 2>&1; then
         c16_lost "jq is not on PATH, so 'himmelctl status --json' cannot be read" "install jq"
         return
@@ -736,19 +566,12 @@ check_c16() {
     fi
     emit WARN C16-status "$count himmelctl install/wiring finding(s) (delegated from 'himmelctl status --json')" "node scripts/himmelctl/bin.js status   # or: ... ensure"
     printf '%s\n' "$bad" | sed 's/^/       · /'
-    # Persist the per-item detail into the filed-issue body too, not only
-    # stdout — otherwise `--file-issue` reports the count without the items.
     printf '%s\n' "$bad" | sed 's/^/  - /' >> "$BODY"
 }
 
-# --- issue filing ---------------------------------------------------------------
 resolve_issue_repo() {
     [ -n "$REPO_FLAG" ] && { printf '%s\n' "$REPO_FLAG"; return 0; }
     [ -n "${HIMMEL_DOCTOR_ISSUE_REPO:-}" ] && { printf '%s\n' "$HIMMEL_DOCTOR_ISSUE_REPO"; return 0; }
-    # the ORIGIN's host decides, via the one matcher the rest of the
-    # harness routes on (forge_detect, as check_c4) — not a substring of the URL.
-    # FORGE is unset for the call: it overrides forge_detect but says nothing about
-    # this origin. Only then is the owner/repo cut from the URL's PATH.
     # shellcheck source=scripts/lib/forge.sh
     # shellcheck disable=SC1091
     . "$REPO_ROOT/scripts/lib/forge.sh"
@@ -756,9 +579,6 @@ resolve_issue_repo() {
     [ "$forge" = github ] || return 1
     local url path owner name
     url="$(git remote get-url origin 2>/dev/null || true)"
-    # scheme://[userinfo@]host[:port]/path, else scp-like [userinfo@]host:path
-    # (a prefix before `://` that is not a plain scheme — `git@host:p/x://y` — is scp-like,
-    # the same split as _forge_origin_host).
     case "${url%%://*}" in
         ''|*[!A-Za-z0-9+.-]*) path="${url#*:}" ;;
         *) path="${url#*://}"; path="${path#*/}" ;;
@@ -767,7 +587,6 @@ resolve_issue_repo() {
     owner="${path%%/*}"
     name="${path#*/}"; name="${name%%/*}"; name="${name%.git}"
     [ "$owner" != "$path" ] && [ -n "$owner" ] && [ -n "$name" ] || return 1
-    # A GitHub owner/repo is [A-Za-z0-9._-]: `git@github.com:o/r.git://y` is no repo.
     case "$owner$name" in *[!A-Za-z0-9._-]*) return 1 ;; esac
     printf '%s/%s\n' "$owner" "$name"
 }
@@ -791,20 +610,12 @@ file_issue() {
         return 0
     fi
     if ! gh issue create --repo "$repo" --title "$title" --body-file "$BODY"; then
-        # Don't lose the report when filing fails (auth/network) — the EXIT trap rm's $BODY.
         cp "$BODY" "$CLAUDE_DIR_R/himmel-doctor-report.md" 2>/dev/null \
             && echo "  issue filing failed — report saved at $CLAUDE_DIR_R/himmel-doctor-report.md" >&2
         return 0
     fi
 }
 
-# --- C15: enabled-plugin drift beyond the lean floor ----------------
-# Read-only WARN: surfaces plugins enabled beyond the lean template floor (the
-# ad-hoc /plugin drift that costs context at session start). Never mutates — it
-# tells the operator what /himmel-update's reconcile WOULD disable so a plugin
-# they intentionally want isn't lost: keep it by adding it to settings.local.json.
-# The lean floor = template-`true` plugins; settings.local.json `true` entries
-# also count as intentionally-kept (never reported as drift).
 check_c15() {
     local tmpl="$REPO_ROOT/docs/setup/settings-template.json"
     if [ ! -f "$SETTINGS" ]; then
@@ -824,8 +635,6 @@ check_c15() {
         return
     fi
     local tmpl_ep live_ep local_ep local_file drift count
-    # A parseable file whose enabledPlugins is a non-object (string/array) would
-    # make the drift has($k) query error (suppressed → a false OK). Skip instead.
     case "$(jq -r '.enabledPlugins | type' "$tmpl" 2>/dev/null)" in
         object|null) ;;
         *) emit INFO C15-plugins "lean template has a non-object enabledPlugins — drift not checked"; return ;;
@@ -834,11 +643,6 @@ check_c15() {
         object|null) ;;
         *) emit INFO C15-plugins "settings.json has a non-object enabledPlugins — drift not checked"; return ;;
     esac
-    # onDemandPlugins is the ON-DEMAND tier (installed, shipped
-    # disabled) — a key from it that the operator has intentionally enabled
-    # must not be counted as drift below. Same non-object shape-check as
-    # enabledPlugins above: a malformed onDemandPlugins skips the whole check
-    # rather than risking has($k) erroring into a false OK.
     case "$(jq -r '.onDemandPlugins | type' "$tmpl" 2>/dev/null)" in
         object|null) ;;
         *) emit INFO C15-plugins "lean template has a non-object onDemandPlugins — drift not checked"; return ;;
@@ -849,36 +653,19 @@ check_c15() {
     local_file="$CLAUDE_DIR_R/settings.local.json"
     local_ep='{}'
     if [ -f "$local_file" ]; then
-        # A malformed local file is NOT "no overrides": treating it as {} would
-        # report the operator's intentionally-kept plugins as drift, while the
-        # reconciler itself refuses to run in that state. Skip the check instead.
         if ! jq -e . "$local_file" >/dev/null 2>&1; then
             emit INFO C15-plugins "settings.local.json ($local_file) not valid JSON — drift not checked (its overrides can't be read)"
             return
         fi
-        # `jq -e .` only proves it PARSES. A parseable file whose enabledPlugins
-        # is not an object (string/array/number) makes local_ep unusable and the
-        # later has($k) would error (suppressed → false OK). Skip on bad shape too.
         case "$(jq -r '.enabledPlugins | type' "$local_file" 2>/dev/null)" in
             object|null) local_ep="$(jq -c '.enabledPlugins // {}' "$local_file")" ;;
             *) emit INFO C15-plugins "settings.local.json ($local_file) has a non-object enabledPlugins — drift not checked"; return ;;
         esac
     fi
-    # drift = live-enabled specs that are NOT template-true AND absent from
-    # settings.local.json AND not an onDemandPlugins spec. ANY local entry
-    # (true OR false) is an explicit operator override, so it is never drift
-    # — a local `false` means the operator already disabled it on purpose.
-    # An onDemandPlugins spec the operator enabled is likewise never drift —
-    # it's the ON-DEMAND tier working as designed — but it IS reported below
-    # via on_demand_enabled, informationally.
     drift="$(jq -rn --argjson t "$tmpl_ep" --argjson l "$live_ep" --argjson lo "$local_ep" --argjson od "$tmpl_od" '
         [ $l | to_entries[] | select(.value != false)
           | .key as $k | select( (($t[$k]) != true) and (($lo | has($k)) | not) and (($od | has($k)) | not) ) | $k ] | .[]' 2>/dev/null || true)"
     count="$(printf '%s\n' "$drift" | grep -c . || true)"
-    # Current user-scope runtime state comes from settings.json. The sibling
-    # settings.local.json above is himmel reconciliation input, not a Claude
-    # Code runtime layer; reconcile-enabled-plugins copies its values into the
-    # target settings.json before they become live.
     local on_demand_enabled on_demand_count
     on_demand_enabled="$(jq -rn --argjson l "$live_ep" --argjson od "$tmpl_od" '
         [ $l | to_entries[] | select(.value != false) | .key as $k | select($od | has($k)) | $k ] | .[]' 2>/dev/null || true)"
@@ -898,14 +685,6 @@ check_c15() {
         "reclaim: bash \"$REPO_ROOT/scripts/machine-setup/reconcile-enabled-plugins.sh\" (or set HIMMEL_RECONCILE_PLUGINS=1 so /himmel-update enforces it). Keep any you want by adding \"<plugin>\": true to ~/.claude/settings.local.json first."
 }
 
-# --- C17: dependency readiness -- enabled skills vs their required API keys ----
-# Delegates to scripts/lib/dependency-readiness.sh so the SAME
-# declaration map + logic is shared with himmel-update's dependency-readiness advisory step. Two
-# drift directions, both WARN-only, never FAIL: (1) an enabled skill declares
-# a required env key that is absent/blank; (2) an enabled+keyed skill whose
-# toolkit a doc still calls disabled. Presence-only -- never reads/prints a
-# key VALUE. See the lib's own header comment for the motivating case (a
-# credentials file existing is not evidence of an active subscription).
 check_c17() {
     local lib="$REPO_ROOT/scripts/lib/dependency-readiness.sh"
     if [ ! -f "$lib" ]; then
@@ -928,21 +707,12 @@ check_c17() {
     printf '%s\n' "$out" | grep '^READY-DRIFT doc-disabled ' | awk '{print "       · "$3" is enabled+keyed but a doc still marks its toolkit disabled"}'
 }
 
-# --- C19: observability stack drift + endpoint readiness (read-only advisory) ---
-# the alerting assets existed in-repo while the installed stack had
-# no rule groups. Compare the installed copies and query the two local endpoints;
-# every branch is WARN/INFO-only and no --fix path mutates the stack.
 check_c19() {
     if [ "${DOCTOR_OBSERVABILITY_SKIP:-0}" = 1 ]; then
         emit OK C19-observability "observability drift checks skipped by test seam"
         return
     fi
 
-    # gate on whether the observability item is DESIRED and
-    # applicable on this host (himmelctl status: observability-stack /
-    # observability-grafana, desired and not n/a), never on the OS. Unknown
-    # (no node/profile/jq) stays quiet rather than WARNing on a guess.
-    # Seams: DOCTOR_OBSERVABILITY_DESIRED=1|0, DOCTOR_STATUS_JSON=<file>.
     local want="${DOCTOR_OBSERVABILITY_DESIRED:-}" gmode="${DOCTOR_OBSERVABILITY_GRAFANA:-0}"
     if [ -z "$want" ]; then
         local sj="" node_bin=""
@@ -956,7 +726,6 @@ check_c19() {
             return
         fi
         want="$(printf '%s' "$sj" | jq -er '.items | arrays | [.[] | select((.id == "observability-stack" or .id == "observability-grafana") and .desired == true and .severity != "n/a")] | if length > 0 then "1" else "0" end' 2>/dev/null)" || want=""
-        # the opt-in Linux install (user units under XDG_DATA_HOME) has its own layout.
         gmode="$(printf '%s' "$sj" | jq -er '.items | arrays | [.[] | select(.id == "observability-grafana" and .desired == true and .severity != "n/a")] | if length > 0 then "1" else "0" end' 2>/dev/null)" || gmode=0
         if [ -z "$want" ]; then
             emit INFO C19-observability "himmelctl status output unreadable -- observability not checked (cannot tell whether it is desired here)"
@@ -968,15 +737,9 @@ check_c19() {
         return
     fi
 
-    # Installed assets exist only for the opt-in Grafana tier (install-grafana.sh);
-    # the exporter-only install (install-stack.sh) has none to compare.
     local install_dir source_dir="$REPO_ROOT/scripts/observability"
     local fix_hint="bash scripts/observability/install-grafana.sh install"
     local drift=""
-    # compared=1 only on the branch that actually ran cmp/diff (glm-2 CR
-    # finding): cmp/diff-unavailable already emits its own INFO
-    # here, so it must not ALSO fall through to the "match the repo copies" OK
-    # below — that would claim a verification that never happened.
     local compared=0
     if [ "$gmode" = 1 ]; then
         install_dir="${DOCTOR_OBSERVABILITY_INSTALL_DIR:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/himmel/observability}"
@@ -1025,16 +788,6 @@ check_c19() {
         emit WARN C19-observability "flow exporter on $exporter_url is not answering" "start himmel-observability-flow-exporter, then re-run"
     fi
 
-    # Grafana liveness (codex-adv CR finding): the checks above
-    # (Prometheus rule-group count) can all read OK while
-    # the component that actually evaluates + delivers alerts is down —
-    # README.md's Alert rules section is explicit that "No Alertmanager is
-    # installed in this stack" and Grafana's provisioning/alerting/rules.yaml
-    # "is what actually evaluates and delivers to Telegram" (RATIFIED F3).
-    # This is a liveness probe only (Grafana up/down), not a verification of
-    # its provisioned alert-rule/contact-point state — narrower than the full
-    # readiness check codex recommended, but it closes the "Do not ship" case
-    # the finding raised: Grafana's task stopped, everything else reports OK.
     local grafana_url="${DOCTOR_GRAFANA_HEALTH_URL:-http://127.0.0.1:3000/api/health}"
     if "$curl_bin" -fsS --max-time 2 "$grafana_url" >/dev/null 2>&1; then
         emit OK C19-observability "Grafana answers on $grafana_url (the actual alert evaluator/delivery path)"
@@ -1043,33 +796,10 @@ check_c19() {
     fi
 }
 
-# --- C20: running node major vs .nvmrc --------------
-# FAILS on drift. It shipped advisory because the drift was TRUE
-# on the box it landed on — on OVERLORD8 (2026-08-20/21) .nvmrc pinned 24 while
-# every hook, the Jira CLI, run-hook-with-bash.js and the lanes suites ran on
-# v26.7.0, and a default-fail check would have been an outage, not a gate. That
-# machine is now aligned, so the ladder's second rung applies: a
-# rediscovered-every-session drift becomes structural, not a louder warning.
-# The doctor still never edits .nvmrc and never switches a runtime — WHICH major
-# to converge on stays the operator's call, the FAIL only refuses to let the two
-# disagree silently.
-#
-# Two exits, both still visible as a WARN:
-#   $CI / $GITHUB_ACTIONS  — a runner installs the pin itself; its node is not
-#                            this operator's machine to fix.
-#   NODE_MAJOR_DRIFT_OK=1  — the documented bypass (deliberately exercising an
-#                            unpinned major), same *_OK=1 shape as the hooks.
-#
-# PATH's node, not resolve_node's fallback chain: the question is what the next
-# hook/CLI invocation will ACTUALLY run, and that is `command -v node`.
-# Test seam: DOCTOR_NVMRC overrides the pin file.
 check_c20() {
     local nvmrc pin node_bin cur cur_major sev=FAIL why=""
     nvmrc="${DOCTOR_NVMRC:-$REPO_ROOT/.nvmrc}"
     if [ ! -f "$nvmrc" ]; then emit OK C20-node "no .nvmrc in this checkout (skipped)"; return; fi
-    # The pin is parsed by the shared runtime policy, not a second
-    # copy here: `24`, `v24`, `24.1.0` -> 24; `lts/iron` -> empty (nothing to
-    # compare, which is a skip and never a drift).
     pin="$(RUNTIME_PREFLIGHT_NVMRC="$nvmrc" runtime_preflight_pin)"
     if [ -z "$pin" ]; then
         emit INFO C20-node "$nvmrc does not pin a numeric major — nothing to compare" "pin a major (e.g. 24) if this checkout should hold one"
@@ -1081,9 +811,6 @@ check_c20() {
         return
     fi
     cur="$("$node_bin" --version 2>/dev/null | tr -d '\r')"
-    # Same anchored parser as the pin above: a prefix-only read
-    # would report `v24-corrupt` as ALIGNED with a pin of 24 instead of saying
-    # it could not read the version at all.
     cur_major="$(_runtime_preflight_major "$cur")"
     if [ -z "$cur_major" ]; then
         emit INFO C20-node "node --version returned '$cur' — cannot read a major to compare against the pin ($pin)"
@@ -1099,18 +826,6 @@ check_c20() {
         "align this box (nvm/volta: install + use $pin), or bump .nvmrc to $cur_major once run-shell-tests.sh and the lanes suite are green on it — the pin bump is the operator's call, the doctor never makes it; NODE_MAJOR_DRIFT_OK=1 downgrades this to a warning"
 }
 
-# --- C21: hermes himmel_agent profile default vs lanes.json record (advisory) ---
-# hermes-critic.sh and hermes-oneshot both defer to whichever
-# model the himmel_agent hermes profile currently defaults to (deliberately
-# NOT pinned in this repo — that is deliberate), so a
-# silent hermes-side profile-default swap changes their behaviour with
-# nothing here to notice it. Advisory only (WARN, never FAIL): this never
-# edits the hermes profile or lanes.json, and never invokes the hermes CLI —
-# a plain offline read of the active profile's config.yaml. The expected
-# model is READ from lanes.json (`profileDefaultModel` on the hermes rows),
-# never hardcoded here, so a future profile move only needs a lanes.json edit.
-# Test seams: DOCTOR_HERMES_HOME overrides the resolved hermes install root;
-# DOCTOR_LANES_JSON overrides the lanes.json path read for profileDefaultModel.
 check_c21() {
     local lanes_json expected oneshot_model critics_model hermes_home active_profile cfg cur_model
     lanes_json="${DOCTOR_LANES_JSON:-$REPO_ROOT/scripts/lanes/lanes.json}"
@@ -1122,11 +837,6 @@ check_c21() {
         emit INFO C21-hermes-profile "lanes.json not found/parseable — hermes profile-default drift not checked"
         return
     fi
-    # Both hermes-oneshot and hermes-critics are expected to carry
-    # profileDefaultModel. Read each SEPARATELY (not merged via `// empty` +
-    # sort -u) so a row that silently DROPPED the field is distinguishable
-    # from the two rows genuinely agreeing — merging first would let one
-    # undeclared row hide behind the other's value and still read as OK.
     oneshot_model="$(jq -r '.lanes[] | select(.id=="hermes-oneshot") | .profileDefaultModel // empty' "$lanes_json" 2>/dev/null)"
     critics_model="$(jq -r '.lanes[] | select(.id=="hermes-critics") | .profileDefaultModel // empty' "$lanes_json" 2>/dev/null)"
     if [ -z "$oneshot_model" ] && [ -z "$critics_model" ]; then
@@ -1144,9 +854,6 @@ check_c21() {
         return
     fi
     expected="$oneshot_model"
-    # Resolution order: DOCTOR_HERMES_HOME (test-only override) > HERMES_HOME
-    # (explicit override) > $HOME/.hermes (upstream hermes' own default
-    # config home).
     if [ -n "${DOCTOR_HERMES_HOME:-}" ]; then hermes_home="$DOCTOR_HERMES_HOME"
     elif [ -n "${HERMES_HOME:-}" ]; then hermes_home="$HERMES_HOME"
     else hermes_home="$HOME/.hermes"
@@ -1162,10 +869,6 @@ check_c21() {
         emit INFO C21-hermes-profile "no config.yaml for the active hermes profile ($active_profile) — drift not checked"
         return
     fi
-    # Strip a trailing \r (CRLF config), a trailing "# comment", and
-    # surrounding quotes — a hermes-side re-dump of this YAML is free to
-    # quote/comment the scalar and this is advisory-only: a false WARN from
-    # a cosmetic re-dump is exactly the noise this check must not add.
     cur_model="$(awk "
         /^model:/ { f=1; next }
         f && /^[^ ]/ { f=0 }
@@ -1189,12 +892,6 @@ check_c21() {
         "if the swap is real and lasting: update profileDefaultModel on the hermes-oneshot/hermes-critics rows in scripts/lanes/lanes.json and re-profile (docs/internals/lane-calibration.md, ox-alpha section); if temporary, no action needed"
 }
 
-# --- C22: hook chain budget skips/denies (read-only advisory) ------
-# run-hook-with-bash.js --chain durably logs every member the shared chain
-# budget starved to .claude/logs/hook-chain-skips.jsonl (one JSON row per
-# skip/deny). Counts per member so a member starved often enough to matter is
-# visible without grepping session transcripts. No log = nothing has been
-# starved yet — OK, not a finding.
 check_c22() {
     local log="${HIMMEL_DOCTOR_CHAIN_SKIPS_LOG:-}"
     [ -n "$log" ] || log="$(ledger_registry_path hook-chain-skips)" || { emit INFO C22-chain-skips "ledger registry unreadable (needs jq + scripts/observability/ledgers.json) — hook-chain-skips path unknown"; return; }
@@ -1202,23 +899,9 @@ check_c22() {
     command -v jq >/dev/null 2>&1 || { emit INFO C22-chain-skips "hook-chain-skips.jsonl present but jq missing — counts not checked"; return; }
     local summary jq_rc=0 window_h="${HIMMEL_DOCTOR_CHAIN_SKIPS_WINDOW_H:-24}" total cutoff
     case "$window_h" in ''|*[!0-9]*) window_h=24 ;; esac
-    window_h=$((10#$window_h))  # 08/09 are decimal, not invalid octal
+    window_h=$((10#$window_h))
     cutoff=$(( $(date +%s) - window_h * 3600 ))
-    # only rows inside the recent window are a finding. The log is
-    # append-only and written by the hook chain (scripts/hooks), so
-    # it is not rotated here — the window makes its age harmless to this check.
-    # A row with a missing/unparseable ts cannot be proven old, so it counts.
-    # Grouped by reason too: an ENOBUFS row
-    # is an output-buffer overflow (a chatty hook), not budget starvation —
-    # folding both into one "starved" label made the remedy text below
-    # misleading for a box that is only seeing chatty-hook overflows.
-    # the log also records the hook suites' own fixture members
-    # (hang/hog/flood and anything under a scripts/**/test or fixtures dir); only a real
-    # hook's starvation is a finding, so those rows are dropped before counting.
     summary="$(jq -rs --argjson cut "$cutoff" 'map(select((.member // "") | test("^(hang[0-9]*|hog[0-9]*|flood[0-9]*)\\.sh$|(^|/)scripts/([^/]+/)*(tests?|fixtures?)/") | not)) | map(select((try (.ts | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch 9999999999) >= $cut)) | group_by(.action + "/" + .member + "/" + (.reason // "?")) | map({action: .[0].action, member: .[0].member, reason: (.[0].reason // "?"), n: length}) | sort_by(-.n) | .[] | "\(.n)x \(.action) \(.member) (\(.reason))"' "$log" 2>/dev/null)" || jq_rc=$?
-    # A malformed/partially-written row makes the WHOLE `jq -s` slurp fail
-    #  — distinguish that from a genuinely
-    # empty log rather than reporting both as the same clean OK.
     if [ "$jq_rc" -ne 0 ]; then
         emit INFO C22-chain-skips "hook-chain-skips.jsonl present but could not be parsed (a malformed row?) — counts not checked"
         return
@@ -1236,36 +919,14 @@ check_c22() {
         "reason=ETIMEDOUT means a hook ran past the chain's time budget (DEFAULT_CHAIN_BUDGET_MS in scripts/hooks/run-hook-with-bash.js); reason=ENOBUFS is an output-buffer overflow (a chatty hook), not a budget problem; a 'deny' action means a must-run security guard hit either one and the chain failed closed"
 }
 
-# --- C23: unlanded local work (read-only advisory) -----------------
-# scripts/unlanded-work.sh finds local branches ahead of origin/main that
-# never became a PR — the gap /clean's patch-id rail can't see (a squash
-# rewrites the patch-id) and never looked for in the first place (it only
-# prunes a branch whose PR already MERGED). Delegates entirely to that
-# script's --tsv classification; never re-derives it here. WARN only when
-# there is AGED live work worth a nudge; INFO for everything else that isn't
-# a clean bill of health; never FAIL — this is a nudge, not a break.
 check_c23() {
     local script="$REPO_ROOT/scripts/unlanded-work.sh"
     [ -f "$script" ] || { emit OK C23-unlanded "scripts/unlanded-work.sh not found (skipped)"; return; }
-    # Test seam (mirrors DOCTOR_WORKTREE_ROOT on C7): scan a different repo dir
-    # instead of this checkout, so the suite can hermetically fixture branches.
     local scan_dir="${DOCTOR_UNLANDED_DIR:-$REPO_ROOT}"
-    # Capture stderr separately: unlanded-work.sh
-    # always exits 0 by contract even when it could not scan at all (e.g. an
-    # unresolvable --base) — it writes the diagnostic to stderr instead. A
-    # discarded stderr made an operational failure and a genuinely clean repo
-    # both print "no unlanded work", so an unresolvable base on some other
-    # operator's machine would read as OK here. When the TSV is empty AND the
-    # scan printed a diagnostic, surface it as INFO rather than a false-clean OK.
     local stderr_tmp; stderr_tmp="$(mktemp)"
     local tsv sub_rc
     tsv="$(cd "$scan_dir" 2>/dev/null && bash "$script" --tsv 2>"$stderr_tmp")"; sub_rc=$?
     local scan_stderr; scan_stderr="$(cat "$stderr_tmp" 2>/dev/null)"; rm -f "$stderr_tmp"
-    # A `cd` failure short-circuits the `&&`
-    # before the script ever runs, so nothing lands in stderr_tmp — the
-    # non-zero $sub_rc is the ONLY signal that distinguishes "cd into
-    # scan_dir failed" from "the scan genuinely found nothing", so it must be
-    # checked alongside scan_stderr, not instead of it.
     if [ -z "$tsv" ] && { [ -n "$scan_stderr" ] || [ "$sub_rc" -ne 0 ]; }; then
         emit INFO C23-unlanded "unlanded-work scan produced no data: $(printf '%s' "${scan_stderr:-cd into $scan_dir failed (rc=$sub_rc)}" | head -1)" "bash scripts/unlanded-work.sh   # investigate directly"
         return
@@ -1290,129 +951,23 @@ check_c23() {
     emit OK C23-unlanded "no unlanded work"
 }
 
-# --- C24: expected-but-absent cadence tasks (read-only advisory) ---
-# The cadence scripts (graphmap-cadence.sh, qmd-cadence.sh, ...)
-# self-register every task they arm into observability_registry_path()'s
-# .expected_tasks[] (and unregister it on disarm). An operator-armed cadence
-# that silently stops existing — deleted, never armed, wiped by the OS
-# scheduler — is otherwise indistinguishable from one that is working and just
-# hasn't fired yet. This is that detector. Read-only: only queries the live
-# scheduler, never mutates the registry or any task. WARN-only (never FAIL),
-# mirroring the read-only advisory stance of C7-C9: a missing cadence is a
-# nudge to re-arm, not a guardrail break.
-#
-# the Telegram bridge's Linux persistence is a systemd --user
-# unit (scripts/himmelctl/lib/bridge-persistence.js installSystemdUnit()),
-# not a crontab row — but the registry names it "HimmelTelegramBridge" (the
-# name of the retired Windows scheduled task, kept stable on purpose, so
-# this fix does NOT rename the registry entry). The crontab-only probe below
-# therefore WARNed "expected-but-absent" on every Linux station with a
-# WORKING bridge — a permanent false alarm that trains the operator to
-# ignore C24. Fix: for that one task name, probe
-# `systemctl --user is-enabled telegram-bridge.service` first when systemctl
-# is on PATH; "enabled" counts as present. The crontab probe stays the
-# fallback: unconditionally for every OTHER task, and for this task too when
-# systemctl is absent, or its answer is inconclusive (see
-# _systemd_user_unit_state below — a bus-unreachable "Failed to connect to
-# bus" is NOT evidence the unit is absent, so it must not be read as one).
-#
-# Test seam: HIMMEL_DOCTOR_SYSTEMCTL (shared with C30's check below)
-# overrides the systemctl binary; default "systemctl" (PATH-resolved).
-#
-# _systemd_user_unit_state <systemctl_bin> <unit> [--reason] — echoes "enabled",
-# "disabled", "notfound" or "unknown". --reason appends ": <cause>" to unknown,
-# including the first output line for unrecognised answers; without it, C24
-# keeps its state-only contract. Shared by C24 (this check) and C30
-# below — named check-neutral on purpose (an earlier draft called this
-# _c24_systemd_enabled, which read as C24-owned to a reviewer despite C30
-# calling it too, and invited deleting it if C24 is ever retired/rewritten).
-# is-enabled only reads the unit's enablement symlinks (it starts and stops
-# nothing), so this is as read-only as the crontab probe C24 augments.
-#
-# Every `systemctl --user is-enabled` answer is handled BY NAME below (per
-# `man systemctl` Table 3 and empirically verified against this box's
-# systemd 261) rather than falling through an undocumented wildcard — an
-# earlier draft's silent `*) -> disabled` mapped "enabled-runtime" (rc 0,
-# same "this unit WILL autostart" meaning as "enabled", differing only in
-# whether the enablement symlink lives in /etc, permanent, or /run,
-# runtime-only) to "disabled", reproducing THIS TICKET'S OWN false-absent
-# bug in a narrower case (a bridge enabled with `enable --runtime` would
-# read as expected-but-absent).
 _systemd_user_unit_state() {
     local bin="$1" unit="$2" out
-    # LC_ALL=C: the stdout enum (enabled/not-found/...) is
-    # never translated, but the bus-failure diagnostic below is a strerror()
-    # tail and IS locale-dependent on this box (`locale -a` lists de_DE.utf8
-    # among others) -- this repo has already been bitten once by parsing an
-    # unpinned localized label, so pin it here even though it costs nothing
-    # for the common (non-failure) path.
     out="$(LC_ALL=C "$bin" --user is-enabled "$unit" 2>&1)"
     case "$out" in
         *"Failed to connect to"*"bus"*)
-            # Transient/environment failure, not a unit-state answer at all —
-            # NOT evidence the unit is absent. The wording is
-            # systemd-version-dependent -- both forms observed for real (
-            # this station's systemd 261, forced via
-            # XDG_RUNTIME_DIR=/nonexistent DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent):
-            #   older systemd: "Failed to connect to bus: No such file or directory"
-            #   this station:  "Failed to connect to user scope bus via local
-            #                   transport: No such file or directory"
-            # A literal `*"Failed to connect to bus"*` glob (the original,
-            # untested-against-a-real-failure version) matches the first but
-            # NOT the second -- "to bus" is never a contiguous substring in
-            # the real message this box's systemd produces, so it fell
-            # through to the `*)` default below and silently reproduced the
-            # exact false-absent bug this ticket exists to fix. This looser
-            # two-part glob matches either wording.
             printf 'unknown'
             if [ "${3:-}" = "--reason" ]; then
                 printf ': systemd user bus unreachable'
             fi
             ;;
         enabled|enabled-runtime)
-            # Both mean systemd WILL start this unit on its own — the only
-            # difference is where the enablement symlink lives.
             printf 'enabled' ;;
         not-found)
-            # The unit file does not exist at all (exit 4) — genuinely
-            # nothing installed, distinct from "installed but not enabled"
-            # (see C30's E2 fix below, which needs this distinction to word
-            # its OK message honestly).
             printf 'notfound' ;;
         disabled|static|indirect|generated|transient|alias|linked|linked-runtime|masked|masked-runtime|bad)
-            # Named deliberately, not swallowed by a wildcard (E1):
-            #   disabled          — has an [Install] section but isn't enabled.
-            #   static            — no [Install] section; can't be enabled at all.
-            #   indirect          — enables OTHER units via Also=, not itself.
-            #   generated         — a generator-tool unit; "may not be enabled".
-            #   transient         — created via the runtime API; "may not be enabled".
-            #   alias             — a symlinked alternate name, not itself an
-            #                       enablement (rc 0, but not "will autostart").
-            #   linked/-runtime   — a unit file made available via a symlink,
-            #                       WITHOUT the WantedBy enablement this check
-            #                       cares about.
-            #   masked/-runtime   — explicitly BLOCKED from ever starting.
-            #   bad               — invalid unit / another error (is-enabled
-            #                       normally prints an error instead of this
-            #                       literal token, but the table documents it).
-            # None of these mean "systemd will autostart this on its own", so
-            # all count as "not enabled" for C24/C30's purposes -- but every
-            # one of them still means the unit is INSTALLED (unlike
-            # "not-found" above), which is why this bucket stays "disabled",
-            # never folded into "notfound".
             printf 'disabled' ;;
         *)
-            # A systemd is-enabled answer this helper does not recognise yet
-            # (a future state, a permission-denied/other failed invocation, or
-            # a translated/locale string) — genuinely UNVERIFIED, not "not
-            # enabled". Default to "unknown", never "disabled": "disabled" asserts the unit
-            # IS installed, a fact this branch never established (a bare
-            # permission error proves nothing about install state either way).
-            # Both callers already have a real inconclusive-answer path for
-            # exactly this: C24 falls back to its crontab probe, C30 declines
-            # to guess and emits INFO — folding an unrecognised/failed answer
-            # into "disabled" instead skips both of those and asserts a fact
-            # the probe never proved.
             printf 'unknown'
             if [ "${3:-}" = "--reason" ]; then
                 printf ': probe output unrecognised (%s)' "${out%%$'\n'*}"
@@ -1421,43 +976,12 @@ _systemd_user_unit_state() {
     esac
 }
 
-# _c24_cron_has_task <task> — true (rc 0) when the current user's crontab
-# has a row whose comment marker is exactly "# <task>" at end of line, false
-# (rc 1) otherwise (including "no crontab for this user" at all).
-#
-# the shape this replaces,
-# `crontab -l 2>/dev/null | grep -qE "# ${task}\$"`, is a
-# `<producer> | grep -q` pipeline under this file's `set -uo pipefail`
-# (line 10) — grep -q exits the instant it matches, crontab then takes
-# SIGPIPE writing whatever output is left, and pipefail reports the
-# PIPELINE as failed if any stage exited non-zero. So a SUCCESSFUL match
-# can still read as "not found" — a false "expected-but-absent cadence
-# task" WARN, exactly the bug class this ticket exists to remove
-# (known-findings.json: grep-q-pipe-under-pipefail). Fix: capture the
-# command's own output into a local first, then match against that with no
-# pipe in the way (this repo's `known-findings.sh` prescribes the same
-# capture-then-match shape). A here-string is used for the match rather than
-# a second pipe; a crontab is comfortably under the ~64 KiB here-string
-# size that wedges Git Bash, so it's safe at this size.
-#
-# This fixes BOTH call sites in check_c24's task loop below: the new
-# systemctl-"unknown" fallback branch, and the PRE-EXISTING `else` branch a
-# few lines under it — same latent bug in the same loop, and the `else`
-# branch is the primary path taken for every non-bridge cadence task, so it
-# needed the identical fix.
 _c24_cron_has_task() {
     local task="$1" cron
     cron="$(crontab -l 2>/dev/null)"
     grep -qE "# ${task}\$" <<< "$cron"
 }
 
-# _c24_dead_cron_paths — for each uncommented crontab row tagged "# HIMMEL-<name>", print "<name>: <path>"
-# for every absolute path that does not exist: the row's command word, and every absolute script path
-# (.sh .py .mjs .cjs .js .ts) on the row or on a line of its runner when the command is a readable #! file.
-# Lines are read word by word with shell punctuation stripped, not parsed as shell, so a script is found after
-# a separator, inside $( ) or ( ), or behind an interpreter flag. A word that follows a --long option is
-# data, not a script; a word that whitespace splitting cut is skipped. A path that never reaches such a word
-# (inside ${X:-/p}, behind a variable, with a space) is not judged. Read-only.
 _c24_word_path() {
     local w="$1" dq sq
     _c24_p=""
@@ -1467,7 +991,6 @@ _c24_word_path() {
     w="${w//\\/}"; w="${w//\"/}"; w="${w//\'/}"
     _c24_p="$w"
 }
-# _c24_line_paths <words...> — prints each absolute script path a line of words names.
 _c24_line_paths() {
     local w prev="" before
     for w in "$@"; do
@@ -1503,7 +1026,6 @@ _c24_dead_cron_paths() {
         while IFS= read -r p; do
             [ -e "$p" ] || printf '%s: %s\n' "$task" "$p"
         done < <(_c24_line_paths ${words[@]+"${words[@]}"})
-        # The runner is a generated #! script that names the scripts it runs.
         if [ -n "$runner" ] && [ -f "$runner" ] && [ -r "$runner" ]; then
             IFS= read -r -n 2 rline < "$runner" || true
             [ "$rline" = '#!' ] || continue
@@ -1543,35 +1065,16 @@ check_c24() {
         emit OK C24-cadence-registry "registry present but no cadence tasks expected"
         return
     fi
-    # Probe the scheduler ITSELF once before looping --
-    # without this, an access-denied/transient crontab error
-    # reads identically to "every expected task is gone" and WARNs on all of
-    # them, a false alarm distinct from a genuinely absent task.
-    # Availability is tracked PER BACKEND: a missing/failing
-    # crontab only takes crontab-probed tasks off the table (each becomes
-    # INDETERMINATE per-task below, reusing the existing bucket
-    # rather than inventing a second one); a systemd-probed task is
-    # unaffected by crontab's availability. The whole-check bail a few lines
-    # down still fires when it is genuinely the right call -- crontab
-    # unreachable AND no expected task has any OTHER backend (no
-    # HimmelTelegramBridge expected, or systemctl itself unavailable too) --
-    # because in that case nothing here could be checked either way, and
-    # skipping the whole check is more honest than a false-clean OK or a
-    # false WARN on tasks crontab was never going to be able to answer for.
     local crontab_unavailable=0 crontab_err=""
     local systemctl_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}"
     if ! command -v crontab >/dev/null 2>&1; then
         crontab_unavailable=1
     else
         crontab_err="$(crontab -l 2>&1 >/dev/null)"
-        # Mirrors graphmap-cadence.sh's cron_read classification: "no
-        # crontab for this user" is the normal empty case, not a failure.
         if ! crontab -l >/dev/null 2>/dev/null && ! printf '%s' "$crontab_err" | grep -qi 'no crontab'; then
             crontab_unavailable=1
         fi
     fi
-    # here-string, not a `producer | grep -q` pipe -- see _c24_cron_has_task's
-    # comment above on why that shape is unsafe under this file's pipefail.
     if [ "$crontab_unavailable" -eq 1 ] && { ! grep -qx 'HimmelTelegramBridge' <<< "$expected" || ! command -v "$systemctl_bin" >/dev/null 2>&1; }; then
         emit INFO C24-cadence-registry "the live scheduler (crontab) is unreachable -- expected-cadence check skipped (not a false-clean OK)" "verify manually: crontab -l"
         return
@@ -1583,37 +1086,15 @@ check_c24() {
         [ -n "$task" ] || continue
         if [ "$task" = "HimmelTelegramBridge" ] && command -v "$systemctl_bin" >/dev/null 2>&1; then
             case "$(_systemd_user_unit_state "$systemctl_bin" telegram-bridge.service)" in
-                enabled) : ;; # present via systemd — the crontab probe never had this task's row
+                enabled) : ;;
                 unknown)
-                    # Bus unreachable/unrecognized: not evidence of absence —
-                    # fall back to the same crontab probe a systemctl-less
-                    # host would use, UNLESS crontab is already known
-                    # unavailable -- then skip straight to
-                    # indeterminate instead of invoking a crontab already
-                    # known unable to answer. If crontab ALSO has no row,
-                    # NEITHER probe established absence — this task's
-                    # enablement is genuinely INDETERMINATE, not missing. Track it apart from $missing so it
-                    # never joins the expected-but-absent WARN, while still
-                    # surfacing it below rather than dropping it silently.
                     if [ "$crontab_unavailable" -eq 1 ] || ! _c24_cron_has_task "$task"; then
                         indeterminate="$indeterminate $task"
                     fi
                     ;;
-                *) missing="$missing $task" ;; # disabled OR notfound -- neither counts as armed
+                *) missing="$missing $task" ;;
             esac
         elif [ "$crontab_unavailable" -eq 1 ]; then
-            # This task's only backend is crontab and crontab is
-            # unreachable — INDETERMINATE (the existing bucket),
-            # never silently dropped and never joining the
-            # expected-but-absent WARN (that would blame the task for
-            # something crontab, not it, made unknowable). Tracked in its own
-            # $indeterminate_crontab_only bucket too so the
-            # diagnostic below can name crontab, not systemd, as this task's
-            # cause — this branch is never reached for HimmelTelegramBridge
-            # while crontab is unavailable (the whole-check bail above
-            # guarantees systemctl is available whenever the bridge is
-            # expected and crontab_unavailable=1), so every task landing here
-            # is a genuinely crontab-only task.
             indeterminate="$indeterminate $task"
             indeterminate_crontab_only="$indeterminate_crontab_only $task"
         else
@@ -1630,18 +1111,6 @@ EOF
     else
         emit OK C24-cadence-registry "all $(printf '%s\n' "$expected" | grep -c .) expected cadence task(s) present on the live scheduler"
     fi
-    # A task reaches the $indeterminate bucket via two unrelated routes:
-    # HimmelTelegramBridge when the systemd probe answered "unknown"
-    # (crontab consulted as a fallback, or itself unavailable), or a
-    # crontab-only sibling when CRONTAB ITSELF is what's unreachable
-    # ($indeterminate_crontab_only above) -- nothing to do with systemd or the
-    # bridge. Telling that sibling's operator to check telegram-bridge.service
-    # names a cause this check never established and hands a remedy that
-    # cannot help, so the cause and remedy are chosen per route.
-    # Attribute per task instead: the bridge (the only task ever routed
-    # through the systemd probe) gets its own line, naming BOTH backends when
-    # crontab was also unavailable rather than picking one; any crontab-only
-    # sibling gets a separate line naming crontab and `crontab -l`.
     case " $indeterminate " in
         *' HimmelTelegramBridge '*)
             if [ "$crontab_unavailable" -eq 1 ]; then
@@ -1659,51 +1128,22 @@ EOF
     fi
 }
 
-# --- C25: orphaned scratchpad watcher processes -------------------
-# On 2026-08-16 a watch-branches.sh poll loop written into a Claude session's
-# scratchpad was found still running ~10 hours after its session had died --
-# orphaned, spinning off children, and helping make the box unresponsive.
-# Scratchpad watcher loops have no TTL, never check whether the session they
-# serve still exists, and nothing swept for them (scripts/lib/watch-loop.sh is
-# how loops bound themselves going forward; this check sweeps for the ones
-# already running). Reports processes whose COMMAND LINE (or, on Linux via
-# /proc, CWD) references a Claude per-session area -- .claude*/projects/
-# session dirs or the himmel handover bridge session dirs -- AND whose parent
-# process is dead, NAMING the dead parent. A dead parent has usually been
-# reparented to init, so ppid 1 is flagged as such. REPORT and OFFER the kill only -- this check never terminates
-# anything itself. Never a FAIL: like C7-C19 it is advisory, so scripted
-# doctor runs stay usable while an operator decides.
-#
-# Test seams: DOCTOR_ORPHAN_SCAN_SKIP=1 skips (hermeticity for unrelated
-# cases); DOCTOR_ORPHAN_SCAN_SHIM=<exe> replaces the platform producer with
-# a fixture emitter of pid|ppid|cmdline lines.
 check_c25() {
     if [ "${DOCTOR_ORPHAN_SCAN_SKIP:-0}" = 1 ]; then
         emit OK C25-orphans "orphaned scratchpad watcher scan skipped by test seam"
         return
     fi
-    # A scratchpad reference: a per-session Claude path, any CLAUDE_DIR suffix (e.g. the glm lane's ~/.claude-glm).
     local c25_pattern='\.claude([A-Za-z0-9_-]*)[/\\](projects[/\\]|handover[/\\]bridge[/\\])'
     local scan="" rc=0
     if [ -n "${DOCTOR_ORPHAN_SCAN_SHIM:-}" ]; then
         scan="$("$DOCTOR_ORPHAN_SCAN_SHIM" 2>/dev/null)" || rc=$?
     else
-        # Normalise pid/ppid/command into the same pid|ppid|cmdline
-        # shape (the command column is last, so a | inside it survives the
-        # field split below).
         scan="$({ ps -ww -e -o pid=,ppid=,command= || ps -e -o pid=,ppid=,command=; } 2>/dev/null | sed -E 's/^ *([0-9]+) +([0-9]+) /\1|\2|/')" || rc=$?
     fi
     if [ "$rc" -ne 0 ] || [ -z "$scan" ]; then
-        # An empty table is a failed scan, not an empty machine -- never a
-        # false clean.
         emit WARN C25-orphans "cannot evaluate orphaned scratchpad watchers (process scan unavailable, rc=$rc) -- this is NOT a clean bill of health" "inspect the platform scan command, then re-run"
         return
     fi
-    # Linux cwd add-on: /proc exposes each process's working directory, so a
-    # watcher whose cmdline no longer names the scratchpad but which still
-    # RUNS from one is caught too. (macOS exposes no cheap
-    # per-process cwd; the cmdline scan is the whole story there.) Skipped
-    # under the shim so fixtures stay host-independent.
     if [ -z "${DOCTOR_ORPHAN_SCAN_SHIM:-}" ] && [ -r /proc/self/cwd ]; then
         local c25_dir c25_p c25_link c25_pp
         for c25_dir in /proc/[0-9]*; do
@@ -1721,9 +1161,6 @@ $scan"
     local live_pids="" cands=""
     live_pids="$(printf '%s\n' "$scan" | awk -F'|' '{print $1}')"
     cands="$(printf '%s\n' "$scan" | grep -Ei "$c25_pattern" || true)"
-    # Candidate rows are ARBITRARY process command lines, so the loop reads
-    # them from a temp file, not an unquoted heredoc -- a cmdline containing
-    # $(...) or backticks must never be expanded by this script.
     local c25_tmp="" line pid pppid cmd parent_note rows="" n=0 seen=""
     c25_tmp="$(mktemp)"
     printf '%s\n' "$cands" > "$c25_tmp"
@@ -1735,8 +1172,6 @@ $scan"
 $seen"
         parent_note=""
         if printf '%s\n' "$live_pids" | grep -qx "$pppid"; then
-            # Parent alive. An orphan is usually REPARENTED to init,
-            # which hides the dead parent -- flag that shape.
             if [ "$pppid" = 1 ]; then
                 parent_note="reparented to init (pid 1) -- original parent exited"
             else
@@ -1764,22 +1199,6 @@ $seen"
     fi
 }
 
-# --- C26: salus profile marker present but PHI guard marker absent (advisory) ---
-# The salus medical-vault profile installer/upgrade drops `.salus-profile`
-# (template machinery) at the vault root; the PHI launcher guards (claude-glm/
-# claude-codex + the hermes parity guard, and
-# scripts/telegram/phi-egress-guard.ts) test for `.salus` before refusing a cloud/
-# codex launch there (now `.salus-profile` too, as a defense
-# part 2). A vault that carries the profile marker but no `.salus` looks
-# PHI-protected to the operator (it opted into the medical profile) yet had no
-# armed guard before part 2 shipped. Kept as a standing detectability layer
-# even after the guards were widened — it still catches future marker drift
-# (a hand-rolled vault, a guard that regresses to a single-marker test, or a
-# guard this ticket missed). Scans SALUS_VAULT_PATH if set, else the
-# documented ~/Documents/salus convention (docs/setup/new-machine.md #4d),
-# guarded by existence — doctor has no general vault-discovery mechanism to
-# delegate to (mirrors C3's LUNA_VAULT_PATH pattern). NON-fatal (WARN, never
-# FAIL), matching the read-only advisory stance of C3/C7-C12.
 check_c26() {
     local v=""
     for c in "${SALUS_VAULT_PATH:-}" "${HOME:-}/Documents/salus"; do
@@ -1799,29 +1218,6 @@ check_c26() {
         "touch '$v/.salus' (or re-run the salus profile installer or upgrade, which writes it)"
 }
 
-# --- C27: PHI/egress guard signal readability ---------------
-# graphify-fence.sh (interactive) honors $CLAUDE_GLM_CONFIG_DIR (default
-# ~/.config/claude-glm) for its phi-roots/egress-denylist lookup.
-# refresh-graph-map.sh's scheduled salus guard deliberately does NOT: it
-# hard-codes ~/.config/claude-glm regardless of the override (CR codex-adv
-# r4 — a caller-controllable env var must not steer a fail-closed check).
-# BOTH fail CLOSED (deny every corpus) when a listed file exists but is not
-# a readable regular file — the shared _guard_file_readable predicate,
-# scripts/guardrails/phi-egress-lib.sh. Denying is the
-# safe outcome, but an operator who never sees that deny message still has
-# an armed guard whose SALUS-classification signal is silently broken (the
-# inert-guard shape). This check surfaces the same readability
-# signal read-only, before it ever blocks a real extraction. Checking only
-# $CLAUDE_GLM_CONFIG_DIR would falsely certify config the scheduled guard
-# never reads when the override is set and differs — check the scheduled
-# guard's hard-coded location too whenever it diverges. Neither directory
-# declared here is a normal skip, same stance as C3/C26.
-#
-# The neutral dir ~/.config/himmel/phi: NO GUARD READS IT YET. A root listed
-# there and not under the old path has no guard behind it, which is a live PHI
-# fail-open, so that row is a FAIL and not a WARN; nothing creates the neutral
-# dir today, so it cannot fire on a station nobody touched. The old-only WARN never says to move or remove a list:
-# obeying that would cause the very fail-open this check exists to catch.
 check_c27() {
     local cfgdir="${CLAUDE_GLM_CONFIG_DIR:-${HOME:-}/.config/claude-glm}"
     local sched_cfgdir="${HOME:-}/.config/claude-glm"
@@ -1833,8 +1229,6 @@ check_c27() {
     for d in "${dirs[@]}" "$neutral"; do
         [ -d "$d" ] && any_dir=1
     done
-    # [ -e ] is also false on EACCES, so a locked parent of the neutral dir (rc 1)
-    # is not a skip. Only rc 1 counts: a lib without the function gives 127.
     local prc=0
     if [ -f "$lib" ]; then
         # shellcheck source=guardrails/phi-egress-lib.sh
@@ -1894,73 +1288,7 @@ check_c27() {
     emit OK C27-guard-signals "phi-roots/egress-denylist under ${dirs[*]} (where present) are readable regular files"
 }
 
-# --- C29: claude child-session launchers running without persistence (advisory) ---
-# claude exports CLAUDE_CODE_CHILD_SESSION=1 and CLAUDE_PID into every process
-# it spawns. A claude session launched from inside another claude session's
-# Bash tool therefore inherits a "throwaway child" marker: claude saves NO
-# transcript for it, scripts/context-fill.sh reads it blind (rc=4), and
-# /handover-resume-armed has nothing to read. The fix (headed-arm.sh,
-# arm-resume.sh) launches through
-# `env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 ...`.
-# This check sweeps for a claude session that inherited the marker anyway — a
-# launcher that forgot the clears.
-#
-# A ROOT session, not a named one: a claude process with no live claude
-# ancestor. A genuine child (a print-mode claude from a Bash tool) has its
-# parent claude above it and is meant to be a throwaway; a session with no claude
-# above it cannot be one, whatever its name. The old `-n HIMMEL-` gate missed
-# adopters' ticket keys and unnamed sessions — including the macOS case
-# where a GUI app (a launcher like Raycast, then the terminal it opens)
-# inherited a claude's env and every tab started marked.
-#
-# THE TRAP (verified this session): reading $CLAUDE_CODE_CHILD_SESSION from
-# THIS SCRIPT's own environment tells us nothing — claude sets it in every
-# subprocess, doctor included, so a self-env check would WARN on every
-# healthy run. The honest source is each candidate PROCESS's own /proc
-# environ, read directly — never our own env.
-#
-# A SECOND trap (seen as a live false positive):
-# headed-arm.sh's konsole launcher process ALSO has a cmdline that names
-# `claude ... -n HIMMEL-...` (that is the command it was told to run) and
-# ALSO inherited CLAUDE_CODE_CHILD_SESSION=1 from whatever armed it — but
-# konsole is not claude, and the claude process it actually spawns is a
-# SEPARATE pid that (when correctly launched) carries only
-# CLAUDE_CODE_FORCE_SESSION_PERSISTENCE. Without a comm==claude gate, every
-# headed launch double-counts (launcher + claude) and a healthy session gets
-# reported broken via its own launcher's stale marker. Same comm guard as
-# context-fill.sh's own launched_as_child_session().
-#
-# Where /proc is absent (macOS) the same facts come from ps: `ps -axo` for
-# the process tree and `ps -E` for a process's environment (readable for the
-# current user's own processes).
-# Only a platform with neither procfs nor `ps -E` skips cleanly, never
-# a false WARN.
-# An orphaned `claude -p`/`--print` or `claude daemon run` root
-# is not an interactive session and is left alone.
-#
-# r11-codex-3 (accuracy, not a false-WARN risk - the WARN itself is already
-# gated below on comm==claude PLUS the environ check, both exact; this can
-# only ever affect the DISPLAYED name for a pid already correctly flagged):
-# the name used to come from grep -Eo against the FLATTENED cmdline
-# (`-n HIMMEL-[^ ]*`), the same weakness fixed in headed-arm.sh's
-# own dedup match - a flattened string cannot tell an actual `-n` OPTION
-# from the same text sitting inside a PROMPT argument. A session whose
-# prompt happens to contain "-n HIMMEL-decoy" ahead of its genuine
-# "-n HIMMEL-real" option would have this check print the WRONG name for a
-# correctly-flagged pid - a mislabeled diagnostic (sends an operator to the
-# wrong window), not a false alarm. Fixed the same way headed-arm.sh reads
-# argv: walk /proc/<pid>/cmdline's real NUL-separated elements positionally
-# and take the value immediately following a literal "-n" element, rather
-# than matching a pattern against space-joined text. Two checks in this PR
-# disagreeing about how to read a command line is the same inconsistency
-# fixed for the persistence-variable contract - C29 and
-# headed-arm.sh now read argv the same way.
-_c29_argv_n_value() { # _c29_argv_n_value <cmdline-file> - echoes the value
-                       # immediately following the FIRST element that
-                       # equals "-n" exactly, walking the real NUL-separated
-                       # argv (positional and exact, never a substring or
-                       # regex match against flattened text). Empty output
-                       # if there is no such pair or the file is unreadable.
+_c29_argv_n_value() {
     local f="$1" prev="" cur
     [ -r "$f" ] || return 0
     while IFS= read -r -d '' cur; do
@@ -1972,9 +1300,6 @@ _c29_argv_n_value() { # _c29_argv_n_value <cmdline-file> - echoes the value
     done < "$f"
 }
 
-# _c29_table <proc|ps> - one "pid ppid comm" line per process. From procfs,
-# ppid is the second field after the LAST ") " of stat (comm itself may hold
-# ") "); a missing stat reads as ppid 0, i.e. no known parent.
 _c29_table() {
     local d pid ppid comm stat
     if [ "$1" = ps ]; then
@@ -1994,8 +1319,6 @@ _c29_table() {
     done
 }
 
-# _c29_roots - reads _c29_table rows on stdin, prints the pid of every claude
-# process with no claude ancestor (the comm gate: see the konsole trap above).
 _c29_roots() {
     awk '{ c = $0; sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+/, "", c); sub(/.*\//, "", c)
            par[$1] = $2; if (c == "claude") cl[$1] = 1 }
@@ -2006,10 +1329,6 @@ _c29_roots() {
                  if (!anc) print p } }' | sort -n
 }
 
-# _c29_environ <proc|ps> <pid> - the process's environment, one KEY=VALUE per
-# line. `ps -E` prints the command line THEN the environment, space-joined, so
-# the plain command line is stripped off the front first: a prompt argument
-# can never be read as an env entry. rc 1 when it cannot be read.
 _c29_environ() {
     if [ "$1" = proc ]; then
         [ -r "$c29_proc/$2/environ" ] || return 1
@@ -2023,12 +1342,6 @@ _c29_environ() {
     printf '%s\n' "${full#"$args"}" | tr ' ' '\n'
 }
 
-# _c29_headless <proc|ps> <pid> - rc 0 when the claude is not a human-launched
-# session: the `daemon run` service or a `-p`/`--print` run. Either inherits the
-# marker from whatever spawned it and has no interactive transcript to lose, so
-# an orphaned one must not read as a launcher missing persistence. procfs reads
-# the real argv (the service test is chokepoint-seam-guard's own); ps only has
-# the flattened command line, so its words are split on spaces.
 _c29_headless() {
     local w a1="" a2="" a3="" n=0
     if [ "$1" = proc ]; then
@@ -2053,8 +1366,6 @@ _c29_headless() {
     return 1
 }
 
-# Test seams: HIMMEL_DOCTOR_PROC overrides the proc root (default /proc) and
-# HIMMEL_DOCTOR_PS the ps binary, so the suite can point either at a stub.
 check_c29() {
     local c29_proc="${HIMMEL_DOCTOR_PROC:-/proc}" c29_ps="${HIMMEL_DOCTOR_PS:-ps}"
     local src c29_pid c29_environ c29_name rows="" n=0
@@ -2070,32 +1381,17 @@ check_c29() {
         _c29_headless "$src" "$c29_pid" && continue
         c29_environ="$(_c29_environ "$src" "$c29_pid")" || continue
         grep -q '^CLAUDE_CODE_CHILD_SESSION=1$' <<< "$c29_environ" || continue
-        # r3-codex-4: an EMPTY value is absent, not present - matches
-        # context-fill.sh's launched_as_child_session() contract exactly
-        # (same asymmetry: any NON-EMPTY value still counts as
-        # persistence-on, never require exactly "=1"). Two checks in this
-        # PR disagreeing about the same variable would be worse than either
-        # rule alone.
         grep -q '^CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=.' <<< "$c29_environ" && continue
         if [ "$src" = proc ]; then
             c29_name="$(_c29_argv_n_value "$c29_proc/$c29_pid/cmdline")"
             c29_name="${c29_name:-unnamed}"
         else
-            # ps flattens argv, so a `-n` value cannot be read reliably
-            # (r11-codex-3); the tty finds the window just as well.
             c29_name="tty $("$c29_ps" -o tty= -p "$c29_pid" 2>/dev/null | tr -d ' ')"
         fi
         n=$((n+1))
-        # A plain $(...) here would swallow the trailing newline (each
-        # appended row then runs into the next on one line) -- keep the
-        # newline OUTSIDE the substitution.
         rows="$rows$(printf '       · pid %s (%s)' "$c29_pid" "$c29_name")
 "
     done
-    # SCRUM-2 (ps route only): a Mac app opened via `open -a` from a claude Bash
-    # tool keeps CLAUDE_CODE_CHILD_SESSION=1 and that claude's CLAUDE_PID for its
-    # whole life; once that claude is gone, every claude started from the app
-    # saves no transcript. Name each such app bundle once (lowest pid).
     local app_n=0 app_rows="" app_pids="" app_seen="" app_names="" app_pid app_bundle app_env app_cpid
     if [ "$src" = ps ]; then
         app_pids=" $(_c29_table ps | awk '{ print $1 }' | tr '\n' ' ')"
@@ -2104,11 +1400,9 @@ check_c29() {
             case "$app_seen" in *"|$app_bundle|"*) continue ;; esac
             app_env="$(_c29_environ ps "$app_pid")" || continue
             grep -q '^CLAUDE_CODE_CHILD_SESSION=1$' <<< "$app_env" || continue
-            # a non-empty persistence override means its claudes DO save transcripts
             grep -q '^CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=.' <<< "$app_env" && continue
             app_cpid="$(grep -m1 '^CLAUDE_PID=' <<< "$app_env")"
             app_cpid="${app_cpid#CLAUDE_PID=}"
-            # a live claude owns the marker legitimately; empty/absent = dead
             case "$app_pids" in *" $app_cpid "*) [ -n "$app_cpid" ] && continue ;; esac
             app_seen="$app_seen|$app_bundle|"
             app_n=$((app_n+1))
@@ -2138,53 +1432,12 @@ check_c29() {
     fi
 }
 
-# --- C30: telegram-bridge liveness (read-only advisory) ------------
-# C24 only answers "is the systemd unit ARMED" (is-enabled reads WantedBy
-# symlinks; it says nothing about whether the process is actually running).
-# Type=simple + Restart=on-failure means a crash-looping bridge reports
-# "enabled" indefinitely with no other signal from C24's probe. This check
-# reads the live unit's MainPID and confirms that pid is still alive (kill
-# -0) rather than trusting ActiveState/is-enabled alone — added alongside the
-# C24 fix above because C24
-# answering "armed" invites exactly this "but is it actually up" follow-up.
-# Read-only, like C24: only ever queries systemctl show/is-enabled, never
-# start/stop/restart/reload/kill — this station's bridge is a LIVE
-# production unit. WARN-only (never FAIL). The state that matters most:
-# NEVER warn when no bridge persistence was ever installed here — most
-# adopters have none, and a doctor that nags every station that never armed
-# one is the exact "operators learn to ignore this check" failure C24's own
-# false alarm already demonstrated.
-#
-# Test seam: HIMMEL_DOCTOR_SYSTEMCTL (shared with C24's probe above) — the
-# systemctl binary to invoke; default "systemctl" (PATH-resolved).
 check_c30() {
     local systemctl_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" unit="telegram-bridge.service"
     if ! command -v "$systemctl_bin" >/dev/null 2>&1; then
-        # Scoped to SYSTEMD persistence specifically:
-        # this check only ever speaks to the systemd unit, so it must not
-        # imply a whole-host verdict. C24 covers the crontab-registered
-        # `HimmelTelegramBridge` task, which this check knows nothing about --
-        # "no bridge persistence possible here" would be false there.
         emit OK C30-bridge-liveness "no systemctl on this host — no systemd-unit bridge persistence to check here (a scheduled-task equivalent, if any, is C24's concern, not this check's)"
         return
     fi
-    # Gate on is-enabled FIRST (shared with C24's probe): reading MainPID for
-    # a unit that was never armed would come back 0/empty too —
-    # indistinguishable from "armed but crashed" unless this is checked
-    # first. Most adopters have no bridge at all; this is what keeps this
-    # check from warning at every one of them (the exact
-    # false-alarm-trains-operators-to-ignore-it failure C24 already
-    # demonstrated — see the banner above).
-    #
-    # "notfound" and "disabled" get DISTINCT OK messages:
-    # both are correctly OK (nothing armed, nothing to WARN about), but they
-    # are not the same fact -- "notfound" means the unit file does not exist
-    # at all, "disabled" means it IS installed and someone (deliberately or
-    # not) left it unarmed. Collapsing them into one "no unit installed"
-    # message is false in the second case, and an operator who installed the
-    # bridge and then intentionally disabled it, reading "not installed",
-    # concludes the check is broken -- the same trust-erosion this ticket
-    # exists to fix, arriving via the message instead of the verdict.
     local unit_state
     unit_state="$(_systemd_user_unit_state "$systemctl_bin" "$unit" --reason)"
     case "$unit_state" in
@@ -2203,16 +1456,6 @@ check_c30() {
             return
             ;;
     esac
-    # The MainPID `show` query's exit status was never checked --
-    # a query that FAILS (bus dropped mid-run, unit torn down between the
-    # is-enabled gate above and this query, a resource limit, ...) prints
-    # nothing to stdout, and the sanitiser two lines down used to read that
-    # empty output exactly like a genuine "MainPID=0" answer, asserting
-    # "armed but not running" from a query that established nothing --
-    # this ticket's own bug class, reachable even though is-enabled and
-    # show are two SEPARATE invocations and the bus-unreachable case above
-    # only gates on the first of them. Capture the exit status and treat a
-    # FAILED query as undetermined, never as a live "0".
     local mainpid mainpid_rc nrestarts nrestarts_rc
     mainpid="$("$systemctl_bin" --user show "$unit" -p MainPID --value 2>/dev/null)"
     mainpid_rc=$?
@@ -2221,14 +1464,6 @@ check_c30() {
             "verify manually: $systemctl_bin --user show $unit -p MainPID --value"
         return
     fi
-    # Sanitisation stays for the SUCCESS path only: a query that returned rc 0
-    # but printed something non-numeric (or nothing) still isn't a pid, and
-    # that is a DIFFERENT answer from a literal numeric "0". A literal "0" (or a
-    # numeric pid that is no longer alive) genuinely establishes the bridge is not
-    # running -- that is what the WARN below is for. An empty/non-numeric value
-    # from a query that itself SUCCEEDED establishes nothing either way, so
-    # treating it as "0" would assert "armed but not running" from evidence that
-    # never said so.
     case "$mainpid" in
         ''|*[!0-9]*)
             emit INFO C30-bridge-liveness "$unit is enabled but its MainPID query returned an unreadable value ('$mainpid') — bridge-liveness undetermined, not evidence it is down" \
@@ -2241,19 +1476,8 @@ check_c30() {
             "systemctl --user status $unit   # inspect; restarting it is an OPERATOR decision, this check never restarts it"
         return
     fi
-    # NRestarts is decoration on the OK line below, not evidence of anything
-    # -- so a FAILED query here degrades the count to "unknown" rather than
-    # blocking the liveness verdict the MainPID query already established
-    # (deliberate: unlike MainPID, there is no WARN this could wrongly
-    # trigger, so there is nothing to protect by returning early).
     nrestarts="$("$systemctl_bin" --user show "$unit" -p NRestarts --value 2>/dev/null)"
     nrestarts_rc=$?
-    # The two ways this can come up empty are NOT
-    # the same fact -- a FAILED query (rc != 0) genuinely means "NRestarts
-    # query failed", but a SUCCESSFUL query that printed something
-    # non-numeric named that same failure on no evidence of it. Track which
-    # happened so the OK line below never claims a cause the query didn't
-    # establish.
     local nrestarts_unreadable=0
     if [ "$nrestarts_rc" -ne 0 ]; then
         nrestarts=""
@@ -2269,116 +1493,28 @@ check_c30() {
     fi
 }
 
-# --- C31: codex still wires the dropped tokensave server -----
-# tokensave was evaluated (a GPT-6 audit, a Claude Fable audit, and a
-# measured 3-op benchmark, all three independently) and DROPPED — it lost to
-# plain Grep+Read on all three measured symbol-level ops. The
-# finding this check reports is now the OPPOSITE of what it used to report:
-# a codex config that still declares an ENABLED [mcp_servers.tokensave]
-# table is itself the problem, because codex will keep trying to spawn a
-# server the harness no longer recommends. The doctor never edits operator
-# machine state — it only WARNs and names the remedy (remove the block from
-# the codex config by hand).
-#
-# Test seam: CODEX_HOME (codex's OWN env var, not a test-only invention;
-# matches scripts/codex/startup-health.sh's convention) selects the config
-# file.
 check_c31() {
     local codex_home="${CODEX_HOME:-${HOME:-}/.codex}"
     local cfg="$codex_home/config.toml"
 
     if [ ! -f "$cfg" ]; then
-        # Distinct wording from "does not wire tokensave" below (CR-round
-        # precedent, C30): "no codex config at all" and "a config that wires
-        # something else" are different facts, and collapsing them into one
-        # message is itself a finding.
         emit OK C31-tokensave-dropped "no codex config at $cfg — nothing to check"
         return
     fi
     if [ ! -r "$cfg" ]; then
-        # A failed read establishes NOTHING about what the config wires.
-        # Calling that "not wired" would assert an OK from evidence that
-        # never said so — the same finding class as C30's MainPID-query
-        # rows. Never OK, never WARN: only INFO (undetermined).
         local cfg_q; cfg_q=$(printf '%q' "$cfg")
         emit INFO C31-tokensave-dropped "$cfg exists but is not readable — tokensave wiring undetermined" \
             "chmod +r $cfg_q   # or re-run this check as the file's owner"
         return
     fi
-    # Anchored to the exact parent-table header, never a bare substring
-    # match: a real wired config carries 80+ per-tool
-    # [mcp_servers.tokensave.tools.<name>] sub-tables, which declare no
-    # `command` (codex spawns nothing from them) — a substring match on
-    # '[mcp_servers.tokensave' would misread those as wiring. Requiring
-    # `\]` immediately (mod whitespace) after the SECOND segment is what
-    # keeps those sub-tables excluded: `.tools.foo]` puts a literal `.`
-    # where the pattern instead demands whitespace-then-`]`, so the match
-    # fails and the sub-table row stays "not wired". The leading
-    # ^[[:space:]]* anchor is what excludes a commented-out
-    # `# [mcp_servers.tokensave]` header too.
-    #
-    # Past this point TOML's own header grammar has three independent
-    # dimensions, and this pattern covers each one FULLY rather than
-    # accreting one more bolted-on alternative per CR round (three rounds
-    # each added a single case; this rewrite closes the shape instead):
-    #   - whitespace: TOML permits it after the opening `[`, on both
-    #     sides of the dotted-key `.` separator, and before the closing
-    #     `]` — every `[[:space:]]*` below is one of those four spots.
-    #   - key spelling: EACH dotted segment (`mcp_servers` and
-    #     `tokensave` independently, not just the second) may be a bare
-    #     key, a basic string (`"key"`), or a literal string (`'key'`) —
-    #     hence the three-way alternation applied twice, once per
-    #     segment.
-    #   - trailing comment: `[[:space:]]*(#.*)?$` tolerates an inline
-    #     TOML comment after the closing bracket (e.g.
-    #     `[mcp_servers.tokensave] # local server`) — TOML permits that,
-    #     and without it a commented-header config reads as unwired,
-    #     which is a false OK that suppresses the WARN below.
-    #
-    # Deliberate boundary: this is a regex, not a TOML parser, so escape
-    # sequences INSIDE a quoted key are not decoded — a header spelled
-    # with an escape (e.g. a key containing `t`) would still read as
-    # unwired here. No tool in the wild writes that, and correctly
-    # decoding it needs a real TOML parser, not one more alternation. A
-    # future round that turns up such a spelling should record it as a
-    # documented scope line here, not bolt on another case.
     local hdr_re
     hdr_re='^[[:space:]]*\[[[:space:]]*(mcp_servers|"mcp_servers"|'"'"'mcp_servers'"'"')[[:space:]]*\.[[:space:]]*(tokensave|"tokensave"|'"'"'tokensave'"'"')[[:space:]]*\][[:space:]]*(#.*)?$'
     if ! grep -qE "$hdr_re" "$cfg"; then
         emit OK C31-tokensave-dropped "codex config at $cfg does not wire tokensave — nothing to remove"
         return
     fi
-    # `enabled = false` on an MCP server table is a REAL codex key, IN USE on
-    # this station's own ~/.codex/config.toml (mcp_servers.telegram carries
-    # `enabled = false`) — not a hypothetical branch. A disabled tokensave
-    # table means codex will never start it, so the dropped-server problem
-    # this check exists to catch cannot occur: warning here would be exactly
-    # the "nag when nothing is armed" failure C30's banner exists to avoid.
-    # Read ONLY the parent
-    # table's own body — from its header line up to (not including) the
-    # next TOML table header — because the real config carries 80+
-    # [mcp_servers.tokensave.tools.*] sub-tables right after the parent, and
-    # an `enabled` line inside one of those is NOT part of the parent's body
-    # (see the negative-control test row for this exact trap).
-    #
-    # Like hdr_re above, the `enabled` key itself accepts all three TOML key
-    # spellings — bare, "enabled", and 'enabled' — since `"enabled" = false`
-    # and `'enabled' = false` are the same key as the bare form and a config
-    # using either spelling is genuinely disabled. The same documented
-    # boundary as hdr_re applies here too: this is a regex, not a TOML
-    # parser, so escape sequences inside a quoted key are not decoded. Only
-    # the KEY spelling is widened, never the value — `enabled = "false"` is
-    # the TOML string "false", not the boolean, so it must still fall
-    # through to the WARN below (see the value-not-key control).
     local hdr_line
     hdr_line=$(grep -nE "$hdr_re" "$cfg" | head -n1 | cut -d: -f1)
-    # awk reads the parent table's own body and answers the question
-    # itself — via its own exit status — so there is no pipeline for
-    # `pipefail` to invert (a `printf | grep -q` producer/consumer pair can
-    # SIGPIPE on an early match, turning a SUCCESSFUL match into a failed
-    # pipeline) and no here-string to materialise the body
-    # into a shell variable, which would hit Git Bash's ~64 KiB here-string
-    # limit on a large config.
     if awk -v start="$hdr_line" '
         NR == start { in_body = 1; next }
         in_body && /^[[:space:]]*\[/ { exit }
@@ -2432,7 +1568,6 @@ check_c97_codex_mcp_literal_key() {
         function is_plain_text_value(v,   c, rest) {
             v = trim(v); c = substr(v, 1, 1)
             if (c == "\"" || c == "\047") {
-                # a triple-quoted string opens with the same two characters as an empty pair
                 if (substr(v, 2, 1) != c) return 1
                 if (substr(v, 3, 1) == c) rest = (substr(v, 4, 3) == c c c) ? trim(substr(v, 7)) : "x"
                 else rest = trim(substr(v, 3))
@@ -2766,21 +1901,6 @@ PY
     fi
 }
 
-# --- C35: VM after-report runner reachable -------------------
-# Advisory only — scripts/vm/after-report.sh has its own loud fallback to the
-# host invocation when the VM runner is unavailable, so nothing here is ever
-# a FAIL; this row just tells the operator WHY that fallback would fire
-# before they hit it mid-run.
-#
-# NUMBERED C35, NOT C32 (2026-09-06 allocation): main independently landed
-# its own check_c32()/C32-main-ref-guard (#2195). A later worker hit the
-# collision this avoids first-hand — himmel-doctor.sh merges TEXTUALLY CLEAN
-# with two check_c32() definitions and one call site, bash silently keeps
-# the LATER definition, and the doctor still reports a clean row while one
-# guard never runs again. Nothing in the merge, the diff, or a normal test
-# run says a word about it. That night's allocation: C32 main-ref-guard
-# (main), C33 graph-stale, C34 cost-guards (other workers, unmerged at the
-# time), C35 vm-ar (this one) — never reuse C32-C34 for this check.
 check_c35() {
     local vbm="${VBOXMANAGE_PATH:-/usr/bin/VBoxManage}"
     if ! command -v "$vbm" >/dev/null 2>&1 && [ ! -x "$vbm" ]; then
@@ -2794,13 +1914,6 @@ check_c35() {
             "python3 -m venv ~/.himmel/vm-venv   # or set HIMMEL_VM_PYTHON at an existing python3"
         return
     fi
-    # CodeRabbit (PR #2206): 'list vms' had no timeout — a wedged VBoxSVC
-    # blocked this call indefinitely, and with it every remaining doctor
-    # check and the whole summary. The doctor is an interactive
-    # diagnostic; hanging is the one thing it must not do. Same optional-
-    # timeout convention as critic-panel.sh and the VM scripts: wrap when
-    # 'timeout' is present, degrade to an uncapped call (with that gap
-    # named) when it is not.
     local timeout_bin
     timeout_bin="$(command -v timeout 2>/dev/null)" || timeout_bin=""
     local list_vms_rc=0
@@ -2822,117 +1935,20 @@ check_c35() {
         fi
         return
     fi
-    # CR finding codex-10: VBoxManage/venv being PRESENT is not the same
-    # fact as after-report.sh being willing to USE them right now — with
-    # VBOXMANAGE_PATH unset (the normal state in an interactive shell) it
-    # refuses outright unless HIMMEL_VM_AR_LIVE=1 is set for that one
-    # invocation. Saying plain "reachable"
-    # here would read as "ready to go" in exactly the configuration the
-    # runner itself explicitly does not trust.
     if [ -z "${VBOXMANAGE_PATH:-}" ] && [ "${HIMMEL_VM_AR_LIVE:-0}" != "1" ]; then
-        # CodeRabbit (PR #2206): this row's own text says "will still
-        # refuse" — `emit OK` excludes a row from $BODY and every counter,
-        # so that refusal was invisible in the summary and in
-        # --file-issue reports. INFO is the honest severity for it.
         emit INFO C35-vm-ar "VBoxManage + venv python present, but scripts/vm/after-report.sh will still refuse an unset VBOXMANAGE_PATH without HIMMEL_VM_AR_LIVE=1 set for that invocation (by design: a real VM run is opt-in) — set it for a real run"
         return
     fi
     emit OK C35-vm-ar "VM after-report runner reachable (VBoxManage + venv python present, opt-in guard satisfied for this environment)"
 }
 
-# --- C32: main-branch reference-transaction guard installed -------
-# scripts/hooks/check-main-ref-transaction.sh refuses a `git commit
-# --no-verify` (then `push --no-verify`) landing directly on refs/heads/main
-# — the exact bypass class d05ef8ca/913073df/378c21f9/310646da used, since
-# --no-verify skips pre-commit/commit-msg/pre-push but NOT
-# reference-transaction. That script being TRACKED is not the same as the
-# protection being ACTIVE: `.git/hooks/` is untracked, so shipping the
-# script ships nothing until scripts/hooks/install-main-ref-transaction.sh
-# has actually written the shim into the git common dir. WARN, never FAIL —
-# same rationale as C8/C9: this is a safety net whose absence must not flip
-# the scripted exit code (no --fix here either, for the same reason C7/C9
-# stay advisory-only: re-arming a git hook is a real repo mutation, not
-# something a read-only doctor pass should do unasked).
-#
-# GIT VERSION: this check's hooks-directory resolution (`git rev-parse
-# --path-format=absolute --git-path hooks`, in check_c32 below) needs git
-# >= 2.31 -- but this repo's declared minimum is git 2.30
-# (docs/setup/new-machine.md, scripts/install/deps.json). CodeRabbit (PR
-# #2195) caught this exposure; a first fix pass assumed an unsupported
-# `--path-format` makes `rev-parse` FAIL, so it was safe to branch on the
-# resolved value being empty -- THAT ASSUMPTION WAS WRONG and was reported
-# as fact without being tested. Proven directly instead: `git rev-parse
-# --totally-unknown-option --git-path hooks` echoes the unrecognised
-# option back as an ordinary output line, THEN the (relative, since the
-# format request was never honoured) resolved path -- and still exits 0.
-# `rev-parse` does not reject options it does not recognise; it echoes
-# them. So on git < 2.31, `rev-parse --path-format=absolute --git-path
-# hooks` returns rc=0 with a garbled, non-absolute value -- NOT empty, NOT
-# an error -- and a bare `[ -z "$hooks_dir" ]` check would have let that
-# value through as if it were a real hooks directory, exactly the "false
-# OK on a supported configuration" pattern this whole guard exists to
-# close, in the code meant to close it. Fixed below by validating the
-# VALUE (single-line, starts with `/` or a drive letter) rather than
-# trusting the exit status -- an invalid value is normalized to empty and
-# falls into the SAME repo-check branch a genuinely failed/empty
-# resolution does, so a station on git 2.30 reports WARN "UNVERIFIED"
-# either way, never a false OK. Validating the value, not the git version,
-# because a version check is only as good as our own reading of which
-# versions echo which options -- this proved that reading wrong once
-# already.
-#
-# Test seams: HIMMEL_DOCTOR_MAIN_REF_HOOKS_DIR overrides the resolved hooks
-# directory this check probes (default: `git -C "$REPO_ROOT" rev-parse
-# --path-format=absolute --git-path hooks` -- git's own answer, see
-# check_c32's own comment); HIMMEL_DOCTOR_MAIN_REF_TARGET, when SET (even to
-# an empty string -- presence, not non-emptiness, `${VAR+set}`), overrides
-# the target value this check reads instead of querying `git -C "$REPO_ROOT"
-# config --local --get himmel-main-ref.target`. Both required because THIS
-# station's real checkout may or may not have the hook installed, or a
-# target configured, depending on when this ran relative to setup.sh -- and
-# because check_c32 always reads $REPO_ROOT's OWN git config (never a fake
-# sandbox's), the target-VALUE seam is the only way to observe the
-# missing/mismatched-target WARN rows without mutating the real checkout's
-# git config from a test (the exact hermeticity class this ticket's own
-# test suites were hardened against — scripts/himmelctl/test/
-# test-suite-hermeticity.sh names the invariant). The hooks_dir RESOLUTION
-# itself (core.hooksPath unset/relative/absolute, any invoking cwd, any
-# worktree) is git's own logic via that one call, not re-derived here, so
-# it needs no separate test seam of its own -- it is exercised end-to-end
-# by install-main-ref-transaction.sh's sandboxed test suite (real toplevels
-# and worktrees are cheap to fabricate there; this suite's REPO_ROOT is
-# fixed to the real checkout).
 check_c32() {
     local marker="# himmel-main-ref-transaction-v1"
 
-    # Where THIS checkout's git actually looks for a hook -- git's OWN
-    # resolution (`--path-format=absolute --git-path hooks`), the exact
-    # call install-main-ref-transaction.sh uses (see that installer's
-    # header): already correct for core.hooksPath unset, relative,
-    # or absolute, and already correct regardless of invoking cwd. A
-    # hand-rolled re-derivation of "common dir + /hooks" here would be a
-    # FOURTH copy of arithmetic that has already been wrong twice on this
-    # ticket -- ask git instead of re-deriving its answer.
-    #
-    # Note on scope: a RELATIVE core.hooksPath resolves PER WORKTREE (git's
-    # own semantics -- confirmed empirically, see the installer's header).
-    # This check reports on THIS checkout alone, same as every other row in
-    # this doctor pass; it does not enumerate sibling worktrees. The
-    # installer, unlike this check, DOES cover every linked worktree that
-    # EXISTS AT INSTALL TIME when core.hooksPath is relative -- see its own
-    # header for why C32 does not need to, and for the residual gap
-    # (a worktree created afterwards needs the installer re-run).
     local hooks_dir="${HIMMEL_DOCTOR_MAIN_REF_HOOKS_DIR:-}"
     if [ -z "$hooks_dir" ]; then
         local hooks_dir_raw
         hooks_dir_raw=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-path hooks 2>/dev/null) || hooks_dir_raw=""
-        # Validate the VALUE, not just the exit status -- see the GIT
-        # VERSION note above: git < 2.31 echoes an unrecognised
-        # --path-format=absolute back as output and still exits 0, so a
-        # non-empty, rc=0 result is not proof the format was honoured. An
-        # invalid value normalizes to empty here, so it falls into the SAME
-        # repo-check branch immediately below that an actually-empty
-        # resolution does -- one decision point, not two.
         case "$hooks_dir_raw" in
             /*|[A-Za-z]:[/\\]*) hooks_dir="$hooks_dir_raw" ;;
             *) hooks_dir="" ;;
@@ -2940,10 +1956,6 @@ check_c32() {
     fi
 
     if [ -z "$hooks_dir" ]; then
-        # empty hooks_dir is NOT automatically "nothing to check" -- confirm
-        # with a call that needs no particular git version (`rev-parse
-        # --git-dir`, supported since git's earliest releases) whether we
-        # are actually inside a repo before deciding which verdict applies.
         if git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
             emit WARN C32-main-ref-guard "inside a git repo, but could not resolve an absolute hooks directory (git rev-parse --path-format=absolute --git-path hooks did not return a usable absolute path -- this needs git >= 2.31; this station's git may be older) -- treating as UNVERIFIED, not protecting" \
                 "upgrade git to >= 2.31 and re-run himmel-doctor; if the git version is already >= 2.31, run: git -C $REPO_ROOT rev-parse --path-format=absolute --git-path hooks   # and report what it prints"
@@ -2954,59 +1966,22 @@ check_c32() {
     fi
     local hook_path="$hooks_dir/reference-transaction"
     if [ -f "$hook_path" ] && grep -Fq "$marker" "$hook_path"; then
-        # Git silently ignores a non-executable hook on Unix -- a hook that
-        # lost its +x bit (a chmod, a checkout on a filesystem that drops
-        # the mode, a copy) provides nothing while reading as "installed".
         if [ ! -x "$hook_path" ]; then
             emit WARN C32-main-ref-guard "reference-transaction guard installed at $hook_path but is NOT EXECUTABLE — git silently ignores a non-executable hook on Unix, so this is currently NOT protecting main" \
                 "chmod +x $hook_path   # or re-run: bash $REPO_ROOT/scripts/hooks/install-main-ref-transaction.sh"
             return
         fi
-        # The shim itself deliberately FAILS OPEN when its configured
-        # target stops resolving (install-main-ref-transaction.sh's own
-        # header explains why: refusing on a broken shim would fail EVERY
-        # ref update in the repo, not just main). That means "installed"
-        # alone is not "protecting" -- surface the silently-absent case as
-        # a WARN instead of an OK, or this check itself becomes blind to
-        # exactly the failure mode it exists to catch.
-        #
-        # The target is read the EXACT same way the shim itself reads it at
-        # hook-run time: `git config --local --get himmel-main-ref.target`.
-        # NEVER read, parse, or evaluate anything out of the hook FILE's
-        # content beyond the plain marker-presence grep above -- two prior
-        # rounds tried embedding the target INSIDE this file (an `eval`-ed
-        # shell assignment, then a literal comment line) and each broke a
-        # different way (arbitrary code execution via a hostile marker'd
-        # file; a newline byte in the path injecting a shell line). git
-        # config is the representation with no escaping question left --
-        # see the installer's own header for the full reasoning and the
-        # empirical proof (a value containing `$`, backticks, `"`, and a
-        # literal embedded newline round-trips byte-exact).
         local target_path
         if [ "${HIMMEL_DOCTOR_MAIN_REF_TARGET+set}" = "set" ]; then
             target_path="$HIMMEL_DOCTOR_MAIN_REF_TARGET"
         else
             target_path=$(git -C "$REPO_ROOT" config --local --get himmel-main-ref.target 2>/dev/null) || target_path=""
         fi
-        # A missing/unconfigured target must WARN, not silently fall
-        # through to OK -- an empty target_path here previously skipped the
-        # unreadable-target check entirely and reported a broken shim as
-        # protecting (fixed: require a successfully configured, non-empty,
-        # READABLE target before ever reporting OK).
         if [ -z "$target_path" ]; then
             emit WARN C32-main-ref-guard "reference-transaction guard installed at $hook_path but no target is configured (git config himmel-main-ref.target is unset) — treating as UNVERIFIED, not protecting" \
                 "bash $REPO_ROOT/scripts/hooks/install-main-ref-transaction.sh   # re-run to configure the target"
             return
         fi
-        # `-f`, not just `-r` (mirrors the shim's own check -- see
-        # install-main-ref-transaction.sh's header): `[ -r DIR ]` is TRUE
-        # for a readable directory, so this check would otherwise certify
-        # a target shape the shim itself would brick on (bash fails to
-        # `exec` a directory, so the shim would fail-CLOSED instead of the
-        # documented fail-open -- every ref update refused). No realistic
-        # route makes the installer-set target a directory, but reporting
-        # OK for a shape that would brick the repo is worse than the
-        # negligible probability costs to guard against.
         if [ ! -f "$target_path" ] || [ ! -r "$target_path" ]; then
             emit WARN C32-main-ref-guard "reference-transaction guard installed at $hook_path but its configured target check script is missing/unreadable/not-a-regular-file ($target_path) — the shim fails OPEN (silently NOT protecting main) rather than bricking every ref update" \
                 "bash $REPO_ROOT/scripts/hooks/install-main-ref-transaction.sh   # re-run from a checkout that still has scripts/hooks/check-main-ref-transaction.sh"
@@ -3024,37 +1999,12 @@ check_c32() {
         "bash $REPO_ROOT/scripts/hooks/install-main-ref-transaction.sh"
 }
 
-# --- C33: graphify graph staleness --------------------------------
-# scripts/graphify/graph-cadence.sh (arm-time task HIMMEL-GraphPublish-Himmel,
-# scripts/luna/graphmap-cadence.sh, 6-hour interval) appends one JSONL row to
-# <handover-root>/.graph-cadence/ledger.jsonl per fire. This check reads only
-# the LAST row -- it reports current staleness, not history. Read-only,
-# advisory, no --fix (mirrors C7/C8/C9's own "never sudo/mutate, WARN
-# never FAILs" rationale: an unpublished graph degrades graphify query
-# quality, it never breaks the harness itself).
-#
-# NEVER FAIL, always OK/WARN/INFO -- same rationale as C9's own comment: a
-# stale graph is real drift, but flipping himmel-doctor's scripted exit code
-# over it would make an advisory row block scripted callers (--fix loops,
-# CI-adjacent wrappers) that only care about hard guardrail breakage.
-#
-# THRESHOLD = 3x the armed cadence interval (18h at the 6h default) before
-# WARNing on age alone -- one MISSED fire is not staleness (the next one is
-# due within the interval), three in a row is. `action:"failed"` on the last
-# row WARNs immediately regardless of age -- a failing cadence needs
-# attention now, not after it has ALSO gone quiet for 18h.
 DOCTOR_C33_CADENCE_INTERVAL_S=$((6 * 3600))
 
-# portable ISO8601 UTC ("...Z") -> epoch seconds; GNU date first (Git Bash/
-# Linux), then BSD date -j (macOS). Echoes nothing (rc=1) on an unparsable
-# timestamp; callers treat that as "can't determine age", never crash.
 _c33_epoch() {
     date -d "$1" +%s 2>/dev/null || date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s 2>/dev/null  # gnu-ok: GNU date -d is paired with the BSD date -j fallback on this same line
 }
 
-# human-readable age from a second count: Nd / Nh / Nm, coarsest unit that
-# is >=1, never a bare second count (which would read as spuriously precise
-# for a check that only samples once).
 _c33_age_human() {
     local s="$1"
     if [ "$s" -ge 86400 ]; then printf '%dd' $((s / 86400));
@@ -3062,8 +2012,6 @@ _c33_age_human() {
     else printf '%dm' $((s / 60)); fi
 }
 
-# A cadence alert whose Telegram send failed leaves a marker (cadence-alert.sh);
-# a failed worker nobody was told about is its own WARN, not a silent log line.
 _c33_alert_delivery() {
     local mark="${HOME:-}/.himmel/state/cadence-alert-send-failed" what
     [ -s "$mark" ] || return 0
@@ -3071,9 +2019,6 @@ _c33_alert_delivery() {
     emit WARN C33-alert-delivery "a cadence failure alert could not be delivered to Telegram (last: $what) -- a failed worker may have gone unannounced" "check the Telegram sender (scripts/luna/vault-stall-alert.sh), then rm $mark"
 }
 
-# The default handover root is the git toplevel of the working directory (handover-path.sh), so a
-# doctor launched from elsewhere would judge another checkout; resolve it from the judged checkout.
-# An explicit HANDOVER_DIR is used as given. PURE, like handover_root.
 doctor_handover_root() {
     if [ -n "${HANDOVER_DIR:-}" ]; then
         handover_root 2>/dev/null
@@ -3096,9 +2041,6 @@ _c33_ledger_lock() {
 check_c33_graph_stale() {
     local root ledger
     _c33_alert_delivery
-    # PURE resolver (never handover_root_ensure) -- himmel-doctor is
-    # read-only and must not create the handover dir as a side effect of a
-    # diagnostic pass.
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
     if ! root="$(doctor_handover_root)" || [ -z "$root" ]; then
         emit WARN C33-graph-stale "graph-cadence: handover root is broken (HANDOVER_DIR unresolvable) — graph-cadence.sh refuses to run against it, so no ledger can be written and staleness cannot be determined (this is NOT the same as healthy, nor the same as not yet armed)" "fix HANDOVER_DIR (see /handover-setup); the armed cadence's next fire then writes the ledger (bash scripts/luna/graphmap-cadence.sh status shows the armed task)"
@@ -3109,16 +2051,6 @@ check_c33_graph_stale() {
         emit OK C33-graph-stale "graph-cadence: ledger absent ($ledger) — cadence not yet armed or has not fired"
         return
     fi
-    # PR-B panel r3, codex-1 (the same class as codex-8 and r2's codex-4, a
-    # third level down): `tail`'s failure was discarded by 2>/dev/null, so an
-    # UNREADABLE ledger produced an empty $last_line and fell into the branch
-    # below that reports OK "has not completed a run yet" -- this row calling
-    # a ledger it could not read HEALTHY. `[ -f ]` does not test readability,
-    # so a chmod 000 ledger (or any I/O error) reaches here: probed at the
-    # site -- -f passes, tail exits 1, output empty. Separate the two states
-    # by tail's own exit status, exactly as the jq gate below separates
-    # "cannot read" from "read and empty": unreadable is WARN (undetermined),
-    # genuinely empty is still OK.
     local last_line tail_rc=0
     last_line="$(tail -n 1 "$ledger" 2>/dev/null)" || tail_rc=$?
     if [ "$tail_rc" -ne 0 ]; then
@@ -3129,12 +2061,6 @@ check_c33_graph_stale() {
         emit OK C33-graph-stale "graph-cadence: ledger present but empty — cadence has not completed a run yet"
         return
     fi
-    # PR-B panel r1, codex-8: "cannot tell" must never render as "healthy".
-    # A missing jq is reported directly here (WARN, not a silent fall-through
-    # to a "?"-filled OK line below) -- same rationale as check_c24's own
-    # jq-availability gate, but WARN rather than INFO: unlike C24 (a scan
-    # that can legitimately have nothing to check), this row's whole job is a
-    # staleness verdict, and "undetermined" is never a safe default for one.
     if ! command -v jq >/dev/null 2>&1; then
         emit WARN C33-graph-stale "graph-cadence: jq not on PATH -- cannot read the ledger's last row, so staleness cannot be determined (this is NOT the same as healthy)" "install jq"
         return
@@ -3144,12 +2070,6 @@ check_c33_graph_stale() {
     action="$(printf '%s' "$last_line" | jq -r '.action // "?"' 2>/dev/null)"
     ts="$(printf '%s' "$last_line" | jq -r '.ts // empty' 2>/dev/null)"
     age_human="unknown"
-    # PR-B panel r2, codex-4 (codex-8's own class, one level down): a
-    # RECOGNIZED action with a missing or unparseable timestamp used to still
-    # earn OK, because the failed-parse branch simply never ran and
-    # `stale_on_age` was left at its 0 default -- "the age check didn't fire"
-    # silently read as "the age check passed". Track age determination
-    # EXPLICITLY instead of inferring it from stale_on_age's default.
     local now_epoch ts_epoch stale_on_age=0 age_undetermined=1
     now_epoch="$(date -u +%s)"
     if [ -n "$ts" ] && ts_epoch="$(_c33_epoch "$ts")" && [ -n "$ts_epoch" ]; then
@@ -3204,16 +2124,8 @@ check_c33_graph_stale() {
         emit WARN C33-graph-stale "graph stale: $behind commits behind main / last cadence run $age_human ago (no run in over 3x the armed interval)" "check that the publish task is still armed and firing (bash scripts/luna/graphmap-cadence.sh status shows its next run and run log); a run without --semantic only records a skipped row and hides this"
         return
     fi
-    # codex-8 (cont.): an unreadable/malformed ledger row (jq failed to parse
-    # the last line, or a genuinely unrecognized `action` value) leaves
-    # `action` as "?" or empty -- that must WARN too, not fall through to OK
-    # just because it also isn't literally "failed". Only the pipeline's own
-    # KNOWN-GOOD action values earn an OK verdict.
     case "$action" in
         skipped|refreshed|published|published-channel|merged)
-            # codex-4 (cont.): ...and even a known-good action only earns OK
-            # when its age was actually established. "Cannot tell how old
-            # this is" must never render as "recent enough to be healthy".
             if [ "$age_undetermined" -eq 1 ]; then
                 emit WARN C33-graph-stale "graph-cadence: last ledger row (action=$action) has a missing or unparseable timestamp -- its age cannot be established, so staleness cannot be ruled out (this is NOT the same as healthy)" "inspect $ledger directly"
             else
@@ -3226,14 +2138,6 @@ check_c33_graph_stale() {
     esac
 }
 
-# _c34_subagent_guard_registered <hooks.json> - true only when
-# guard-subagent-model.sh is registered under a PreToolUse entry whose
-# matcher includes "Agent" as a whole alternative (not a substring match of
-# e.g. "AgentFoo"). A bare grep for the filename anywhere in the file passes
-# just as confidently for a mention under a different event, a different
-# matcher, or a disabled/commented block - which is not proof the guard is
-# actually wired on Agent dispatch. Requires jq and
-# a parseable file; both absent count as "not verified", never as registered.
 _c34_subagent_guard_registered() {
     command -v jq >/dev/null 2>&1 || return 1
     jq -e --arg pat 'guard-subagent-model\.sh' '
@@ -3246,22 +2150,12 @@ _c34_subagent_guard_registered() {
     ' "$1" >/dev/null 2>&1
 }
 
-# --- C34-cost-guards: cost guards actually in force ------------------
-# The fleet was found burning 73% of its weekly bank in ~1.5 days
-# while the live dispatch gate watched only the five-hour window, plus
-# subagents at 50.06% of raw spend (general-purpose alone 49.85%) with no
-# structural nudge toward naming a model. This reports whether the three
-# guards that answer those findings are actually wired in THIS checkout, not
-# just present as unreferenced files. Reads only tracked repo files (no
-# operator machine state), so there is no HOME/CLAUDE_DIR seam here — REPO_ROOT
-# is the only variable.
 check_c34() {
     local hooks_json="$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json"
     local subagent_guard="$REPO_ROOT/scripts/hooks/guard-subagent-model.sh"
     local impl_guard="$REPO_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
     local ctx_fill="$REPO_ROOT/scripts/context-fill.sh"
     local lift_lib="$REPO_ROOT/scripts/lib/usage-lift.sh"
-    # Read the same fenced policy and validation reason as the launch gate.
     # shellcheck disable=SC1090
     if [ -r "$lift_lib" ] && . "$lift_lib"; then
         if usage_lift_valid; then
@@ -3312,19 +2206,6 @@ check_c34() {
     fi
 }
 
-# --- C36: stray .git at the system temp dir root -----------------
-# Incident 2026-09-07 09:4x: a subagent's fixture work ran `git init` relative
-# to an inherited (unset/broken) cwd and it landed at /tmp, leaving an EMPTY
-# /tmp/.git behind. From then on block-edit-on-main walked UP from every
-# edited path under /tmp, found that .git, treated /tmp itself as a repo
-# root, and failed closed on every Write/Edit under /tmp station-wide with
-# "cannot determine branch for '/tmp' - refusing to evaluate" — invisible to
-# this doctor until now. The system temp dir is ${TMPDIR:-/tmp}.
-#
-# WARN only, never FAIL: this is an environmental accident, not a repo
-# misconfiguration, and the doctor's exit code must not flip on it. Never
-# --fix here either — an EMPTY .git is safe to rmdir but a NON-EMPTY one must
-# never be touched by an unattended pass; the remedy is printed, not run.
 check_c36_stray_tmp_git() {
     local tmp_git="" tmp_git_q=""
     tmp_git="${TMPDIR:-/tmp}/.git"
@@ -3348,18 +2229,6 @@ check_c36_stray_tmp_git() {
     fi
 }
 
-# --- C37: lean-skills@himmel vendored-skill overlap with an enabled upstream ----
-# lean-skills@himmel vendors 12 of superpowers' 15 skills plus
-# grilling from mattpocock/skills and the himmel-authored context7-mcp, so a
-# session lists 14 skills instead of 26.
-# That is only a win while the upstream plugins stay disabled -- an adopter
-# who ALSO enables superpowers@claude-plugins-official or
-# mattpocock-skills@claude-plugins-official gets both copies listed. Advisory
-# only, never FAIL: this is a suboptimal-but-working state (the resolution
-# rule is "prefer upstream"), not a broken one. Delegates to
-# scripts/lanes/vendored-skill-dupes.mjs, same degrade-gracefully stance as
-# C16's himmelctl delegation: no node, a missing script, or a non-{0,10,2}
-# exit is an INFO skip, never a crash or a false FAIL.
 check_c37_vendored_skill_dupes() {
     local node_bin
     if ! node_bin="$(resolve_node 2>/dev/null)"; then
@@ -3392,13 +2261,6 @@ check_c37_vendored_skill_dupes() {
         "node $detector"
 }
 
-# --- C38: uv on PATH (graphify is uv-managed) --------------------------------------
-# (follow-up promised on adopter issue #769.) himmel-update reports
-# a missing uv and never installs/updates graphify without it, but
-# only when that path runs -- this surfaces it up front. WARN only: a box that
-# never uses graphify is fine without uv. The remedy is the platform install
-# line; docs/setup/new-machine.md carries the fuller "why".
-# Test seam: HIMMEL_DOCTOR_UV (the uv command to probe, default `uv`).
 check_c38_uv() {
     local uv_bin="${HIMMEL_DOCTOR_UV:-uv}"
     if command -v "$uv_bin" >/dev/null 2>&1; then
@@ -3414,16 +2276,6 @@ check_c38_uv() {
         "$hint (see docs/setup/new-machine.md)"
 }
 
-# --- C39: functional GNU timeout on macOS -------------------------------------------
-#  macOS ships no GNU `timeout`; Homebrew coreutils installs it as
-# `gtimeout`. Without one, scripts/graphify/refresh-graph-map.sh runs graph
-# extraction with its run deadline DISABLED and skips the bounded pre-pull
-# auto-commit/fetch. The probe mirrors refresh-graph-map's own:
-# being on PATH is insufficient -- the bounded calls need `-k`, so accept only a
-# candidate that passes `-k 1 1 true`. Darwin only: elsewhere `timeout` ships with
-# coreutils, so the check is an OK skip, never a WARN.
-# Test seam: HIMMEL_DOCTOR_TIMEOUT_BINS (space-separated candidates, default
-# `timeout gtimeout`).
 check_c39_gtimeout_darwin() {
     if [ "$(uname -s 2>/dev/null || echo x)" != Darwin ]; then
         emit OK C39-gtimeout-darwin "not macOS — GNU timeout probe skipped"
@@ -3440,26 +2292,8 @@ check_c39_gtimeout_darwin() {
         "brew install coreutils (installs gtimeout; no PATH change needed — see docs/setup/new-machine.md)"
 }
 
-# --- C40: qmd vector-search health --------------------------------
-# On 2026-09-16 every vec sub-query to the qmd MCP server timed out while lex
-# kept working -- semantic retrieval was silently down and agents reported
-# coverage they did not have. A timeout is indistinguishable from a slow query;
-# this check turns it into a named finding. It asks the server two things: does
-# its index have vectors at all (the initialize reply's instructions carry the
-# "No vector embeddings yet" / "N documents need embedding" notes), and does a
-# real BOUNDED vec probe come back. qmd is optional, so a REFUSED connection (nothing
-# listening, curl rc 7) is an INFO skip (the qmd plugin's SessionStart hook owns
-# starting it); a foreign listener, an empty initialize body / other transport
-# failure (WARN naming the curl rc and HTTP code), or a probe that hangs / errors /
-# returns nothing readable is a WARN.
-# The probe spans every collection and loads the embedding model on a cold
-# server (~6s warm on a loaded 21k-doc box), hence the 30s default.
 # Test seams: HIMMEL_DOCTOR_QMD_URL (default http://localhost:8181/mcp --
-# localhost, NOT 127.0.0.1: the server binds ::1 only),
-# HIMMEL_DOCTOR_QMD_CURL (default curl), HIMMEL_DOCTOR_QMD_VEC_TIMEOUT (seconds,
-# a positive integer -- 0 / non-numeric / empty falls back to 30 with an INFO,
-# since curl -m 0 is "no timeout").
-_c40_outage_alert() { # <url>
+_c40_outage_alert() {
     bash "$REPO_ROOT/scripts/luna/cadence-alert.sh" fail qmd-outage "the qmd server is not answering" "$HOME/.cache/qmd/mcp.log" \
         "connection refused on $1 although qmd is set up on this station; every qmd content search fails" \
         "check the log, then start it: bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh" </dev/null >/dev/null 2>&1 || true  # t13b-ok: alert text naming the existing start script, starts nothing
@@ -3485,17 +2319,10 @@ check_c40_qmd_vec() {
     local url="${HIMMEL_DOCTOR_QMD_URL:-http://localhost:8181/mcp}"
     local curl_bin="${HIMMEL_DOCTOR_QMD_CURL:-curl}"
     local vec_timeout=30 init_timeout=10
-    # the operator switched the daemon off on purpose (flag file or
-    # QMD_DAEMON_DISABLED=1, same seam as ensure-qmd-daemon.sh): INFO, never WARN.
     if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}" ]; then
         emit INFO C40-qmd-vec "qmd off by operator (qmd-daemon-off flag) -- vector-health check skipped; turn on: bash marketplace/plugins/qmd/scripts/qmd-daemon-switch.sh on"
         return
     fi
-    # the initialize budget is a measured loaded figure, not a guess.
-    # Live 2026-10-05: idle 0.33-0.39s; under 8 concurrent vec queries the peak was
-    # 2.87s, so the old 3s flapped a healthy daemon. 10s is ~2x that peak. A genuine
-    # wedge still WARNs; the budget only stops a slow-but-alive daemon reading as one.
-    # HIMMEL_DOCTOR_QMD_INIT_TIMEOUT overrides it (positive integer, else the default).
     if [ -n "${HIMMEL_DOCTOR_QMD_INIT_TIMEOUT+x}" ] && [[ "$HIMMEL_DOCTOR_QMD_INIT_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
         init_timeout="$HIMMEL_DOCTOR_QMD_INIT_TIMEOUT"
     fi
@@ -3509,12 +2336,6 @@ check_c40_qmd_vec() {
     fi
 
     local remedy="see the server log ~/.cache/qmd/mcp.log; restart the qmd server (stop the 'qmd mcp' process, then start a session; start command: see marketplace/plugins/qmd/README.md)"
-    # daemon liveness (the initialize round-trip) is owned by
-    # `himmelctl status`'s qmd-daemon item; C40 composes it the way C16 composes
-    # status. Not wanted = INFO, absent = INFO skip (qmd is optional), degraded =
-    # WARN with status's detail. Only a live daemon reaches the vec probe below.
-    # Unknown status (no node, no item, unreadable) keeps C40's own probe below,
-    # never a silent pass. Seam: DOCTOR_STATUS_JSON=<file> (as C19/C44).
     local sj="" node_bin="" qd_row="" qd_desired qd_actual qd_detail
     if [ -n "${DOCTOR_STATUS_JSON:-}" ]; then
         sj="$(cat "$DOCTOR_STATUS_JSON" 2>/dev/null)"
@@ -3536,8 +2357,6 @@ check_c40_qmd_vec() {
             return
             ;;
         degraded)
-            # status's detail already names the listener and the one
-            # fix; a token problem is not cured by restarting the server.
             case "$qd_detail" in
             *"bearer token"*) remedy="set QMD_HTTP_AUTH_FILE to the qmd server's token file (default ~/.config/qmd/http-token, mode 600); see marketplace/plugins/qmd/README.md" ;;
             esac
@@ -3554,13 +2373,9 @@ check_c40_qmd_vec() {
     local init_payload='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"himmel-doctor","version":"1"}}}'
     local vec_payload='{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"query","arguments":{"searches":[{"type":"vec","query":"qmd semantic search health check"}],"limit":1,"rerank":false}}}'
     local init init_rc init_code=""
-    # the daemon requires a bearer token; it goes to
-    # curl as a config on stdin (never argv), read through the plugin's helper.
     local qd_tok qd_auth=()
     qd_tok="$(bash "$REPO_ROOT/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh" --token-for "$url" 2>/dev/null)" || qd_tok=""
     [ -n "$qd_tok" ] && qd_auth=(-q --noproxy '*' -g -K -)
-    # `-w '%{http_code}'` appends the status after the body ("000" when no HTTP
-    # exchange happened); peel it off so an empty body can be told apart by status.
     init="$(printf 'header = "Authorization: Bearer %s"\n' "$qd_tok" | "$curl_bin" ${qd_auth[@]+"${qd_auth[@]}"} -s -m "$init_timeout" -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$init_payload" "$url" 2>/dev/null)"; init_rc=$?
     case "${init: -3}" in [0-9][0-9][0-9]) init_code="${init: -3}"; init="${init%???}" ;; esac
     if _c40_server_answered "$init" "$init_code"; then _c40_outage_clear; fi
@@ -3568,9 +2383,6 @@ check_c40_qmd_vec() {
         emit WARN C40-qmd-vec "a process on $url accepted the connection but did not answer initialize within ${init_timeout}s -- the qmd server is wedged, vec search is not being served" "$remedy"
         return
     fi
-    # Only a refused connection (curl rc 7) means nothing is listening. An empty
-    # body from a live listener (HTTP 204, a connection closed without a reply)
-    # is a fault, not an absent optional service.
     if [ -z "$init" ] && [ "$init_rc" -eq 7 ]; then
         if [ "${qd_actual:-}" = starting ]; then
             emit INFO C40-qmd-vec "the qmd server is starting on $url (himmelctl status: ${qd_detail:-starting}) -- vector-health check skipped, not a fault yet"
@@ -3583,8 +2395,6 @@ check_c40_qmd_vec() {
         fi
         return
     fi
-    # a 401/403 is a qmd daemon that wants its token, not a foreign
-    # listener; checked before the empty-body fault so a body-less 401 is named too.
     case "$init_code" in
     401|403)
         local tok_state="none is readable"
@@ -3602,11 +2412,6 @@ check_c40_qmd_vec() {
         emit WARN C40-qmd-vec "a process on $url returned no usable initialize reply (curl rc=$init_rc, HTTP ${init_code:-unknown}) -- vec search is not being served" "$remedy"
         return
     fi
-    # Classify from the PARSED reply, never a substring of the raw body: jq
-    # rejects a truncated or non-JSON body outright, and reads a pretty-printed
-    # reply exactly like qmd's compact one.
-    # qmd answers as an SSE event (`event: message` / `data: <json>`); take the
-    # data: payload when there is one, else the body as-is (a plain JSON reply).
     local init_json server_name instr
     init_json="$(printf '%s\n' "$init" | sed -n 's/^data:[[:space:]]*//p')"
     [ -n "$init_json" ] || init_json="$init"
@@ -3616,10 +2421,6 @@ check_c40_qmd_vec() {
             "free port 8181 (see marketplace/plugins/qmd/scripts/), then start a fresh session"
         return
     fi
-    # A daemon started before the fork's last build still serves the old code
-    # from memory, and an old build reads a migrated index as having no vectors.
-    # The pid file's mtime is the daemon's start; the build stamp's is the install.
-    # A pid file left by a daemon that died says nothing about the one answering.
     local qd_pidfile qd_stamp qd_pid
     qd_pidfile="${XDG_CACHE_HOME:-$HOME/.cache}/qmd/mcp.pid"
     # shellcheck disable=SC1090
@@ -3640,8 +2441,6 @@ check_c40_qmd_vec() {
         ;;
     esac
 
-    # The override must be a positive integer: curl -m 0 means NO timeout, so a
-    # wedged server would hang the doctor -- the very failure this check reports.
     if [ -n "${HIMMEL_DOCTOR_QMD_VEC_TIMEOUT+x}" ]; then
         if [[ "$HIMMEL_DOCTOR_QMD_VEC_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
             vec_timeout="$HIMMEL_DOCTOR_QMD_VEC_TIMEOUT"
@@ -3662,9 +2461,6 @@ check_c40_qmd_vec() {
         emit WARN C40-qmd-vec "qmd server dropped or cut off the vector probe (curl rc=$rc) -- vec search is not being served" "$remedy"
         return
     fi
-    # One parse of the whole reply: "<kind>" or "<kind><TAB><reason>". Anything
-    # jq cannot parse to a complete value (a truncated body, HTML, garbage) or that
-    # is not a JSON-RPC error / CallToolResult falls to "bad".
     local body_json cls kind reason
     body_json="$(printf '%s\n' "$body" | sed -n 's/^data:[[:space:]]*//p')"
     [ -n "$body_json" ] || body_json="$body"
@@ -3702,10 +2498,6 @@ check_c40_qmd_vec() {
     local pending
     pending="$(printf '%s' "$instr" | sed -n 's/.*Note: \([0-9][0-9]*\) documents need embedding.*/\1/p' | head -1)"
     if [ -n "$pending" ]; then
-        # un-embedded docs are invisible to vec search, a real degradation,
-        # but the nightly reindex leaves up to a day of fresh notes (~45 docs measured
-        # 2026-10-07: 25 new + 18 updated), so only a backlog at/above the floor WARNs.
-        # HIMMEL_DOCTOR_QMD_PENDING_WARN overrides the floor (positive integer).
         local floor="${HIMMEL_DOCTOR_QMD_PENDING_WARN:-50}"
         [[ "$floor" =~ ^[1-9][0-9]*$ ]] || floor=50
         if [ "$((10#$pending))" -ge "$floor" ]; then
@@ -3716,22 +2508,10 @@ check_c40_qmd_vec() {
     fi
 }
 
-# --- C45-qmd-daemon: qmd daemon RSS + uptime vs the recycle ceiling
-# The qmd HTTP daemon grows native memory over hours (6.8 GB after ~4.5 h) until
-# vec queries time out while lex keeps working. The qmd plugin's SessionStart
-# hook (ensure-qmd-daemon.sh) recycles it once RSS passes QMD_RSS_CEILING_MB
-# (default 4096; 0 disables); this row reports RSS and uptime from ONE ps call
-# (no network) and WARNs when the daemon sits over that ceiling. Silent when no
-# pidfile, a dead pid, or a pid that is not a qmd mcp process (the hook owns
-# starting it; C40-qmd-vec reports whether it serves).
-# Test seams: HIMMEL_DOCTOR_QMD_PIDFILE (default
-# ${XDG_CACHE_HOME:-~/.cache}/qmd/mcp.pid, where qmd writes it),
-# HIMMEL_DOCTOR_QMD_PS (default ps).
 check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps only, starts nothing
     local pidfile="${HIMMEL_DOCTOR_QMD_PIDFILE:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/mcp.pid}"
     local ps_bin="${HIMMEL_DOCTOR_QMD_PS:-ps}"
     local ceiling="${QMD_RSS_CEILING_MB:-4096}" pid row rss_kb etime rss_mb
-    # A non-numeric ceiling disables the hook's recycle, so it disables the WARN.
     case "$ceiling" in ''|*[!0-9]*) ceiling=0 ;; esac
     ceiling=$((10#$ceiling))
     [ -f "$pidfile" ] || return 0
@@ -3742,7 +2522,6 @@ check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps only, starts nothi
     read -r rss_kb etime _ <<< "$row"
     case "$rss_kb" in ''|*[!0-9]*) return 0 ;; esac
     rss_mb=$((rss_kb / 1024))
-    # Compare in KB, the unit the hook uses, so a 4096.5 MB daemon is over too.
     if [ "$ceiling" -gt 0 ] && [ "$rss_kb" -gt $((ceiling * 1024)) ]; then
         local fix="the qmd plugin's SessionStart hook recycles it on the next session start (log: ~/.cache/qmd/recycle.log); QMD_RSS_CEILING_MB tunes the ceiling"
         emit WARN C45-qmd-daemon "qmd daemon pid $pid: RSS $rss_mb MB, up $etime -- over the recycle ceiling $ceiling MB (vec queries degrade as it grows)" "$fix"  # t13b-ok: doctor report text, starts nothing
@@ -3751,14 +2530,6 @@ check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps only, starts nothi
     fi
 }
 
-# --- C49-qmd-embed-model: index vectors vs the configured embed model
-# qmd stores the embed model per vector but searches without filtering by it, so
-# a configured model that differs from the index's returns errors (a dimension
-# change) or silent garbage (same dimension). This row WARNs; qmd-reindex.sh
-# refuses to run on a mismatch. Silent when there is no index (qmd unused here).
-# Reads the index read-only through scripts/luna/qmd-embed-model.sh check.
-# Test seam: HIMMEL_DOCTOR_QMD_INDEX (default INDEX_PATH, else
-# ${XDG_CACHE_HOME:-~/.cache}/qmd/index.sqlite, where qmd keeps it).
 check_c49_qmd_embed_model() {
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}"
     local tool out rc=0 want have
@@ -3776,15 +2547,6 @@ check_c49_qmd_embed_model() {
     esac
 }
 
-# --- C56-qmd-orphans: orphaned embedding chunks ------------------
-# Orphans are vectors whose content hash no longer exists; qmd-reindex.sh now runs
-# `qmd cleanup`, and before that nothing did (10,618 chunks, 6 % on 2026-10-07).
-# They bloat the index and slow vec scans but never hide a document, so this is
-# its own row, apart from C40 (pending docs). WARN at >= 5 % of vectors (a
-# healthy nightly leaves ~0; 5 % is where the index is visibly carrying dead
-# weight), INFO below it, OK at none. Silent when there is no index (like C49).
-# Seams: HIMMEL_DOCTOR_QMD_INDEX gates the row; HIMMEL_DOCTOR_QMD_STATUS is a
-# command whose stdout is `qmd status` (default: the resolved qmd).
 check_c56_qmd_orphans() {
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}"
     local out line n pct
@@ -3814,13 +2576,6 @@ check_c56_qmd_orphans() {
     fi
 }
 
-# --- C83-qmd-embed-backlog: what the last reindex left un-embedded, and why ---
-# qmd-reindex.sh writes `reindex-state` (key=value: rc, remaining, last_error)
-# beside the index where its embed ends incomplete (rc 5) or verified complete;
-# any other start removes it. WARN on an incomplete embed with the remaining
-# unique-hash count and the last provider error (HTTP status + provider), OK on a
-# complete one, silent with no state (qmd unused, or the last run died earlier).
-# Test seam: HIMMEL_DOCTOR_QMD_REINDEX_STATE (default: beside HIMMEL_DOCTOR_QMD_INDEX).
 check_c83_qmd_embed_backlog() {
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
     local f="${HIMMEL_DOCTOR_QMD_REINDEX_STATE:-$(dirname "$idx")/reindex-state}"
@@ -3842,23 +2597,9 @@ check_c83_qmd_embed_backlog() {
         "bash scripts/luna/qmd-reindex.sh   # resumes the embed; the cause is in ~/.claude/qmd-cadence/qmd-reindex.log"
 }
 
-# --- C84-release-queue: a declared release the chief cannot wake the manager for ---
-# The tick wakes the release manager only from the newest chief doc's `release:` line, and
-# prints rm-queue=off when a release is declared but that line or the declaration is unusable.
-# WARN when a release is declared (<handover>/<slug>/himmel/release/<R>/release.json) and the
-# newest <slug>/himmel/*-chief.md has no `release:` line, names a release with no non-empty
-# declaration, or there is no chief doc at all; INFO when nothing is declared or the chief doc
-# says `release: none` (disabled on purpose); OK otherwise. Only the declaration of the release
-# the chief doc names is validated: another release's empty release.json is unused and does not
-# warn. The release.json is HMAC-signed, so for the release the chief names the check also reads
-# `jira release state <R> --json` (the same read the tick makes) and WARNs unless its status is OK,
-# including a read that ran (exit 0 or 3) and printed nothing, which reads UNREADABLE; it cannot
-# judge that when the jira CLI, JIRA_PROJECT_KEY or jq is missing, and says so on the OK row.
-# Test seams: HIMMEL_RELEASE_STATE_DIR (the release root; the chief docs sit beside it) and
-# HIMMEL_DOCTOR_RM_STATE_PROBE (a script standing in for `jira release state <R> --json`).
 _c84_release_state() {
     local rel="$1" cli json="" rc=0 pk node_bin out
-    command -v jq >/dev/null 2>&1 || return 0  # prints nothing: the state cannot be judged here
+    command -v jq >/dev/null 2>&1 || return 0
     if [ -n "${HIMMEL_DOCTOR_RM_STATE_PROBE:-}" ]; then
         json="$(bash "$HIMMEL_DOCTOR_RM_STATE_PROBE" "$rel" --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
     else
@@ -3870,13 +2611,10 @@ _c84_release_state() {
         { [ -n "$pk" ] && [ -f "$cli" ]; } || return 0
         json="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" release state "$rel" --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
     fi
-    # The read ran: any failure is a state the tick also reads as rm-queue=off, never a pass.
-    # Exit 3 is the CLI's not-OK status and still prints the state.
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then
         printf 'UNREADABLE\tjira release state exited %s\n' "$rc"
         return 0
     fi
-    # jq over empty input exits 0 and prints nothing: a probe that ran and said nothing is unreadable.
     out="$(jq -r '"\(.status // "UNKNOWN")\t\((.integrity // [])[0] // "")"' <<< "$json" 2>/dev/null)" || out=""  # swallow-ok: an empty result reads as UNREADABLE below
     if [ -n "$out" ]; then printf '%s\n' "$out"; else printf 'UNREADABLE\tjira release state printed no readable JSON\n'; fi
 }
@@ -3929,7 +2667,6 @@ check_c84_release_queue() {
         any=1
         cdir="${root%/*}"
         # shellcheck disable=SC2012  # chief doc names are plain; the newest by mtime is wanted
-        # no pipe into head: under pipefail its early exit SIGPIPEs ls and the lookup reads as empty
         doc="$(ls -t "$cdir"/*-chief.md 2>/dev/null)" || doc=""
         doc="${doc%%$'\n'*}"
         if [ -z "$doc" ]; then
@@ -3971,14 +2708,6 @@ check_c84_release_queue() {
     fi
 }
 
-# --- C72-design-mcp-auth: design profile MCP logins ---
-# The design profile needs context7 and builder-visual's agent-native-dispatch
-# logged in once per machine; a worker cannot answer the OAuth prompt, so
-# a missing login looks like a hang. Claude Code keeps the grants under
-# mcpOAuth in $CLAUDE_DIR/.credentials.json. A plugin's server is stored as
-# plugin:<plugin>:<server>, so match the last segment of serverName; read server
-# names only, never the token values, and make no network call. Silent where that file is absent
-# (keychain platforms), since the state cannot be read there.
 check_c72_design_mcp_auth() {
     local cred="$CLAUDE_DIR_R/.credentials.json" have missing="" s
     [ -f "$cred" ] || return 0
@@ -3993,16 +2722,6 @@ check_c72_design_mcp_auth() {
     fi
 }
 
-# --- C73-bun-compiled: a bun build --compile binary embeds a Bun older than .bun-version ---
-# A compiled binary carries its own Bun runtime, so bumping the system bun never
-# patches it (the CodeRabbit CLI embeds its own Bun, older than every pin).
-# Scans executable regular files over HIMMEL_DOCTOR_BUN_MIN_KB (default 10 MB) in
-# ~/.local/bin, ~/.bun/bin, ~/.himmel and /usr/local/bin at -maxdepth 3 for the
-# release URL a compiled binary embeds (bun/releases/download/bun-vX.Y.Z/; a
-# symlink is followed to its target) and
-# WARNs when the highest such version sorts below .bun-version. Report only: the
-# fix is a vendor build on the newer Bun, never a hand patch.
-# Seams: HIMMEL_DOCTOR_BUN_SCAN_DIRS (colon-separated dirs), HIMMEL_DOCTOR_BUN_VERSION_FILE, HIMMEL_DOCTOR_ACK_FILE.
 check_c73_bun_compiled() {
     local vfile="${HIMMEL_DOCTOR_BUN_VERSION_FILE:-$REPO_ROOT/.bun-version}" pin dirs d f emb scanned=0 stale=0 snoozed=0
     local min_kb="${HIMMEL_DOCTOR_BUN_MIN_KB:-10240}" home="${HOME:-}"
@@ -4041,13 +2760,6 @@ _doctor_env_file() {
     ( cd "$root" 2>/dev/null && _load_dotenv_envfile "" )
 }
 
-# --- C74-config-split: the configuration split (docs/internals/config-layers.md) ---
-# Three rows: ~/.himmel/himmel.conf present and parseable (INFO when absent, WARN
-# when a line is not KEY=value or the link dangles); behaviour keys still in
-# .env (WARN, names only); the policy file ~/.himmel/config.json parseable and
-# holding every gate key the legacy .env still carries (WARN otherwise). Key
-# classes come from _himmel_key_class; .env is read for key NAMES only and no
-# value is ever printed. Seam: HIMMEL_DOCTOR_ENV_FILE (the .env to list).
 check_c74_config_split() {
     local dir conf pol envfile bad names key held miss="" cfg="" present="" envbad=""
     local conf_move_cmd="bash $REPO_ROOT/scripts/setup/migrate-env-config.sh"
@@ -4088,7 +2800,6 @@ check_c74_config_split() {
         }' "$envfile")"
         for key in $names; do
             case "$(_himmel_key_class "$key")" in
-                # An env-only key is never moved: only .env serves it.
                 config) ! _himmel_env_only_key "$key" || continue; cfg="${cfg:+$cfg, }$key" ;;
                 policy) present="$present $key" ;;
             esac
@@ -4101,8 +2812,6 @@ check_c74_config_split() {
         fi
     fi
 
-    # config.json existed once when a backup holds it or the last snapshot saw it.
-    # A no-op install never creates it, so an install alone is no sign of a loss.
     local had_pol="" st="${HIMMEL_CONFIG_AUDIT_DIR:-$dir/state/config-audit}" b
     for b in "$st"/backups/*/config.json; do [ -f "$b" ] && had_pol=1 && break; done
     if [ -z "$had_pol" ] && [ -f "$st/watch.json" ] && command -v node >/dev/null 2>&1 \
@@ -4110,7 +2819,6 @@ check_c74_config_split() {
         had_pol=1
     fi
     if [ ! -e "$pol" ]; then
-        # Its loss on an installed station silently resets every gate.
         if [ -n "$had_pol" ] && [ -f "${HIMMELCTL_CACHE_DIR:-${HOME:-}/.claude/himmel}/install-profile.json" ]; then
             emit FAIL C74-policy "$pol is missing on an installed station; every gate fell back to its default" \
                 "list the backups: bash $REPO_ROOT/scripts/lib/config-audit.sh list, then the operator restores one at their own prompt (or /config restore from Telegram)"
@@ -4146,8 +2854,6 @@ $key="*) ;; *) miss="$miss $key" ;; esac
         fi
     fi
 
-    # C74-config-keys: a config file lost a key against the last recorded snapshot
-    # Key names only; never a value.
     local ca="$REPO_ROOT/scripts/lib/config-audit.sh" out rc line f kind keys bk lost=0
     if ! command -v node >/dev/null 2>&1 || [ ! -f "$ca" ]; then
         emit INFO C74-config-keys "the config key snapshot was not checked (no node or no $ca)" "install Node (see docs/setup/new-machine.md)"
@@ -4182,12 +2888,6 @@ EOF
     fi
 }
 
-# --- C75-keyring: the OS keyring and the layer serving each secret ---
-# Two rows: the keyring state scripts/lib/himmel-secrets sees (unlocked, locked,
-# absent, off, unsupported) and, for each secret-class key in
-# scripts/himmelctl/lib/secrets-manifest.json, the layer serving it. The resolver
-# runs with --no-dotenv and prints layers only; .env is read for key NAMES
-# only. No value is ever printed. Seam: HIMMEL_DOCTOR_ENV_FILE (shared with C74).
 check_c75_keyring() {
     local hs="$SELF_DIR/lib/himmel-secrets" envfile state names="" key layer
     local envnames="" dot="" kr=0 other=0 unset_n=0 status_out names_failed=0
@@ -4196,7 +2896,6 @@ check_c75_keyring() {
         emit WARN C75-keyring "$hs is missing or not executable" "restore it: git checkout -- scripts/lib/himmel-secrets"
         return 0
     fi
-    # The secret key set has one owner: the resolver (manifest names in the secret class).
     names=$("$hs" names --class secret 2>/dev/null) || names_failed=1
     names=$(printf '%s\n' "$names" | tr '\n' ' ')
     # shellcheck disable=SC2086 # one word per key name
@@ -4245,10 +2944,6 @@ check_c75_keyring() {
     else
         emit OK C75-secrets "no secret comes from .env ($kr from the keyring, $other from the environment, $unset_n unset)"
     fi
-    # A served credential whose paired setting resolves nowhere is a consumer that
-    # fails at its first call. Jira's URL and the chat ids also resolve from
-    # himmel.conf (including .local and the active station profile).
-    # Optional defaulted keys (WHISPER_MODEL, FIRECRAWL_BASE_URL) are not paired.
     local pair secret setting miss="" confdir
     confdir="$(_himmel_config_dir)"
     for pair in JIRA_API_TOKEN:JIRA_BASE_URL TELEGRAM_BOT_TOKEN:TELEGRAM_CHAT_ID TELEGRAM_BOT_TOKEN:TELEGRAM_GROUP_CHAT_ID; do
@@ -4277,14 +2972,6 @@ check_c75_keyring() {
     fi
 }
 
-# --- C50-qmd-fork-stamp: build stamp vs deployed HEAD vs the pin ---
-# `himmelctl update` once rolled the station's qmd fork back to the pin with
-# nothing reporting it. Three values must agree: the fork clone's build-success
-# stamp (.himmel-build-ok, the SHA the artifacts were BUILT from), the clone's
-# HEAD, and the QMD_FORK_REF pin in scripts/lib/qmd-bin.sh. Stamp != HEAD is a
-# stale build; HEAD != pin is drift, either direction. Read-only: it never
-# rebuilds, checks out or updates anything. Dir and pin resolve through
-# qmd-bin.sh itself (QMD_FORK_DIR / QMD_FORK_REF honoured), which is the test seam.
 check_c50_qmd_fork_stamp() {
     local lib="$REPO_ROOT/scripts/lib/qmd-bin.sh" dir pin stamp head stamp_file
     [ -f "$lib" ] || return 0
@@ -4293,7 +2980,6 @@ check_c50_qmd_fork_stamp() {
     # shellcheck disable=SC1090
     pin="$( . "$lib" >/dev/null 2>&1; _qmd_fork_ref )"
     stamp_file="$dir/.himmel-build-ok"
-    # An abbreviated or symbolic QMD_FORK_REF names the same commit as a full SHA; compare resolved.
     pin="$(git -C "$dir" rev-parse --verify --quiet "$pin^{commit}" 2>/dev/null || printf '%s' "$pin")"
     if ! git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
         emit WARN C50-qmd-fork-stamp "no qmd fork checkout at $dir -- nothing to compare against the pin ${pin:0:8}" \
@@ -4322,15 +3008,6 @@ check_c50_qmd_fork_stamp() {
     fi
 }
 
-# --- C89-qmd-rerank: qmd running without its reranker ---
-# An adopter with no OpenRouter key searches on qmd's local models; rerank is the largest single
-# retrieval gain measured, so a qmd that cannot rerank is worth a WARN. Three ways to
-# lose it: QMD_RERANK=off (or 0/false) in the environment, no remote reranker configured and no local
-# reranker model in the cache (qmd pull never ran or failed), or neither. INFO and skip when qmd is
-# absent or the operator switched it off. Read-only. Seams: HIMMEL_DOCTOR_QMD_BIN (default: qmd-bin.sh has_qmd),
-# HIMMEL_DOCTOR_QMD_MODELS_DIR (default ${XDG_CACHE_HOME:-~/.cache}/qmd/models, where the fork keeps
-# its gguf files), QMD_CONFIG_DIR (default ${XDG_CONFIG_HOME:-~/.config}/qmd), QMD_DAEMON_DISABLED
-# and QMD_DAEMON_OFF_FLAG (the same off switch as C40).
 check_c89_qmd_rerank() {
     local qbin="${HIMMEL_DOCTOR_QMD_BIN:-qmd}" models qcfg rerank_env have_qmd=0
     models="${HIMMEL_DOCTOR_QMD_MODELS_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/models}"
@@ -4339,8 +3016,6 @@ check_c89_qmd_rerank() {
         emit INFO C89-qmd-rerank "qmd off by operator (the qmd off flag) -- rerank check skipped"
         return 0
     fi
-    # An adopter's qmd is the bun-global script, not always a `qmd` on PATH: ask qmd-bin.sh's own presence test
-    # unless the seam names a binary.
     if [ -n "${HIMMEL_DOCTOR_QMD_BIN:-}" ]; then
         command -v "$qbin" >/dev/null 2>&1 && have_qmd=1
     elif [ -f "$REPO_ROOT/scripts/lib/qmd-bin.sh" ]; then
@@ -4375,11 +3050,6 @@ check_c89_qmd_rerank() {
     fi
 }
 
-# --- C90-effort-pin: a settings env block pins CLAUDE_CODE_EFFORT_LEVEL ---
-# A settings env value wins over both the launcher's process env and `claude --effort` (claude 2.1.319:
-# with the pin at high, a worker asked for medium still sent high), so every worker on this station
-# runs at the pinned effort whatever its brief asked. WARN names each file and value; OK without a pin.
-# Reads the user settings, the user settings.local.json and the project's two settings files. Read-only.
 check_c90_effort_pin() {
     command -v jq >/dev/null 2>&1 || { emit INFO C90-effort-pin "jq not on PATH -- settings effort pin scan skipped"; return 0; }
     local f v pins=""
@@ -4523,9 +3193,6 @@ check_c94_graph_config() {
         "${fix:-run node scripts/himmelctl/lib/graph-choices.js check}${rest:+; $rest}"
 }
 
-# a register whose repo path is gone is skipped. Whether it is gone is holds.py's answer (repo-gone: a real ENOENT and nothing
-# else), the same question the doctor cadence asks before it prunes a register; no answer, a slow one or an older holds.py without
-# the verb reads the register as before.
 c95_repo_gone() {
     ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 "$(( $3 < 10 ? $3 : 10 ))"} python3 -I "$1" repo-gone --repo "$2" </dev/null >/dev/null 2>&1
 }
@@ -4536,7 +3203,6 @@ check_c95_barrier_off() {
     local -a regs
     if [ -e "$off" ] || [ -L "$off" ]; then
         warned=1
-        # a FIFO or device named OFF would block the read: only a regular file (or a link to one) is read
         [ -f "$off" ] && offline="$(head -n 1 "$off" 2>/dev/null | cut -c1-300)" || offline=""
         off_sentinel_rx='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z'"$(printf '\t')"
         if [ -f "$off" ] && grep -qE "$off_sentinel_rx" <<< "$offline"; then
@@ -4654,20 +3320,6 @@ check_c96_jira_test_project() {
     esac
 }
 
-# --- C41: MCP server credential on the command line ---------------
-# An MCP server entry launched as `npm exec <server> --api-key <key>` puts the key
-# in argv, so any local user reads it via ps or /proc/<pid>/cmdline, and it lands
-# in every process listing a session captures. The fix is the server's `env`
-# block (or a file the server reads), never an `args` element. This check scans
-# each server's `args` array in ~/.claude.json (top level and per-project),
-# <root>/.mcp.json, <root>/.claude/mcp-profiles/local.*.json (build-mcp-profiles
-# copies the machine's specs there verbatim) and <root>/marketplace/plugins/*/.mcp.json,
-# and WARNs on (a) a credential-named flag (key/token/secret/password) followed by
-# a value, or written --flag=value, or (b) an argument shaped like a key (known
-# vendor prefixes, a JWT, a 32+ char alphanumeric mix, a URL query parameter named
-# key/token/secret). It prints the server NAME and the flag / arg index only --
-# NEVER the value.
-# Test seam: HIMMEL_DOCTOR_MCP_ROOT (the <root> above, default this checkout).
 check_c41_mcp_argv_key() {
     if ! command -v jq >/dev/null 2>&1; then
         emit INFO C41-mcp-argv-key "jq not found -- MCP argv-credential scan skipped"
@@ -4676,7 +3328,6 @@ check_c41_mcp_argv_key() {
     local root="${HIMMEL_DOCTOR_MCP_ROOT:-$REPO_ROOT}" f shown out rc name what n=0 hits=0 bad=0 acked=0
     local ack_file="${HIMMEL_DOCTOR_ACK_FILE:-${HOME:-}/.claude/himmel/doctor-ack.txt}"
     local remedy="move the key into the server's env block (mcpServers.<name>.env) or a file the server reads, never an args element; then rotate the exposed key. Do NOT swap in \${VAR} inside args: the expanded value is still on the child's argv, and Claude Code documents expansion for .mcp.json only. Use the server's env field (mcpServers.<name>.env, \${VAR} expands there), if the server reads the key from its environment; the key you put there must be the one the server was signed in with (a sign-in key and a .env key may differ -- never assume they match). To accept the exposure, add the line 'C41-mcp-argv-key <server>' to $ack_file"
-    # The jq program is deliberately single-quoted: its $vars are jq's, not the shell's.
     # shellcheck disable=SC2016
     local program='
         def toks: sub("^-+"; "") | gsub("(?<lo>[a-z0-9])(?<up>[A-Z])"; "\(.lo)-\(.up)") | ascii_downcase | split("[-_]"; null);
@@ -4746,15 +3397,6 @@ check_c41_mcp_argv_key() {
     fi
 }
 
-# --- C42: sweep health alarms (read-only advisory) -------------------
-# scripts/worktree.sh prune --health prints ONLY alarm lines -- LOST-COMMITS (work
-# pushed after its PR merged, never shipped), STUCK (a worktree/branch the sweep
-# keeps skipping), SWEEP-ERROR (the sweep could not classify a branch) -- and
-# prints nothing when the sweep is healthy. Delegates entirely to it; one WARN
-# per alarm line. Never FAIL: a nudge to look, not a guardrail break. A run that
-# could not happen (script missing, exit other than 0/1, exit 1 with no lines)
-# is INFO, never a false-clean OK.
-# Test seam: DOCTOR_SWEEP_HEALTH_SCRIPT replaces the script (hermetic suite).
 check_c42_sweep_health() {
     local script="${DOCTOR_SWEEP_HEALTH_SCRIPT:-$REPO_ROOT/scripts/worktree.sh}"
     [ -f "$script" ] || { emit OK C42-sweep-health "sweep-health script not found (skipped)"; return; }
@@ -4784,22 +3426,6 @@ check_c42_sweep_health() {
     done <<< "$out"
 }
 
-# --- C43: bare `rtk hook claude` PreToolUse entry ----------------
-# `rtk init -g` unconditionally appends a bare `rtk hook claude` PreToolUse
-# entry to ~/.claude/settings.json; himmel's setup swaps it for
-# rtk-hook-guard.sh (scripts/lib/reconcile-rtk-hook.sh), whose whole job is
-# suppressing `rtk find` rewrites that carry a compound predicate/action
-# (-not/-exec/-o/-a/-delete/!/(...)/-prune) rtk find rejects or silently
-# mishandles at runtime -- the bug that broke every LUNA runbook
-# clip scan. An operator re-running `rtk init -g` on their own (outside
-# machine-setup) re-adds the bare entry and silently bypasses the guard; rtk
-# then also prints its usual "No hook installed" banner, which is otherwise
-# benign noise (docs/internals/enforcement.md) but here is the one case where
-# that banner IS a real problem. Read-only: reuses reconcile-rtk-hook.sh's own
-# BARE_RTK_RE so detection never drifts from the swap it is warning about.
-# WARN only, never FAIL (an environment drift, not a repo misconfiguration);
-# no --fix here either -- reconcile-rtk-hook.sh is user-scope-only and
-# operator-run by design (mirrors C7/C8/C36's read-only stance).
 check_c43_rtk_bare_hook() {
     [ -f "$SETTINGS" ] || { emit OK C43-rtk-hook "no settings.json (nothing to check)"; return; }
     command -v jq >/dev/null 2>&1 || { emit INFO C43-rtk-hook "jq not found -- bare rtk hook scan skipped"; return; }
@@ -4817,26 +3443,6 @@ check_c43_rtk_bare_hook() {
     fi
 }
 
-# --- C44: /skill-find's qmd 'skills' collection missing or empty --
-# /skill-find's own docs anticipate a missing collection ("if $SKILL_INDEX_DIR
-# is empty, run ...") but that only helps a session that already invoked the
-# skill and read past the raw `Collection not found: skills` failure -- and
-# nothing rebuilds it automatically yet (the skill's own acceptance list
-# still has "auto-rebuild on plugin manifest change" unchecked). Same
-# "armed but inert" shape as C26/C28: the harness advertises /skill-find as
-# available at session start, but it silently reverts to guessing
-# skill/command names the moment the collection is absent or was never
-# ingested with any files. FAIL (not WARN): a doctor advisory here is the
-# whole point of the ticket -- catch the gap before the next session burns
-# calls rediscovering it. qmd itself is optional (no qmd, no /skill-find
-# expectation), so a machine with qmd unreachable is a skip, not a FAIL.
-#
-# HIMMEL_DOCTOR_SKILL_INDEX_QMD (test seam, mirrors C40's HIMMEL_DOCTOR_QMD_CURL):
-# when set, this executable is invoked directly for `collection list` instead
-# of going through qmd_cmd's real bun/PATH resolution -- lets the test suite
-# force a deterministic "qmd absent" (point at a nonexistent path) for every
-# unrelated case without an operator's real qmd install leaking a live FAIL/OK
-# here, and lets dedicated C44 cases substitute their own stub.
 check_c44_skill_index() {
     local qmd_probe="${HIMMEL_DOCTOR_SKILL_INDEX_QMD:-}"
     local list_out
@@ -4860,9 +3466,6 @@ check_c44_skill_index() {
     files_line="$(printf '%s\n' "$list_out" | grep -A2 '^skills (' | grep 'Files:')"
     count="$(printf '%s' "$files_line" | grep -oE '[0-9]+' || true)"
     if [ -z "$count" ] || [ "$count" -eq 0 ]; then
-        # a starter install never enables the qmd items, so nothing can
-        # build the collection -- not wanted is INFO, not a FAIL. Unknown (no node,
-        # jq or status) keeps the FAIL. Seam: DOCTOR_STATUS_JSON=<file> (as C19).
         local sj="" node_bin="" qmd_wanted=""
         if [ -n "${DOCTOR_STATUS_JSON:-}" ]; then
             sj="$(cat "$DOCTOR_STATUS_JSON" 2>/dev/null)"
@@ -4884,10 +3487,6 @@ check_c44_skill_index() {
     emit OK C44-skill-index "'skills' qmd collection present ($count files)"
 }
 
-# --- C46: enabledPlugins true for a plugin that is not installed --
-# The /plugin Errors tab reports "enabled in project settings but isn't
-# installed here" for exactly this. WARN, naming the settings file, so the
-# source is findable. Scopes read: user (+ local) under CLAUDE_DIR and this
 check_c46_plugin_enabled_missing() {
     local proj_dir="${HIMMEL_DOCTOR_PROJECT_CLAUDE_DIR:-$REPO_ROOT/.claude}"
     local bin="${HIMMEL_DOCTOR_CLAUDE_BIN:-claude}"
@@ -4897,12 +3496,7 @@ check_c46_plugin_enabled_missing() {
         return
     fi
     command -v jq >/dev/null 2>&1 || { emit INFO C46-plugin-enabled-missing "jq not found -- enabled-but-not-installed plugin scan skipped"; return; }
-    # A failed or non-array listing is a skip; a valid EMPTY array is a real
-    # answer (nothing installed, so every enabled entry is missing).
     local list_json installed
-    # Scope-exact: an install counts only if it applies to this
-    # checkout, i.e. user scope (no projectPath) or a project/local install whose
-    # projectPath is this checkout. An install for another project does not.
     if ! list_json="$("$bin" plugin list --json 2>/dev/null)" || [ -z "$list_json" ] || ! installed="$(printf '%s' "$list_json" | jq -r --arg root "$REPO_ROOT" 'if type == "array" then .[] | select((.projectPath // null) == null or .projectPath == $root) | .id // empty else error("not an array") end' 2>/dev/null | sort -u)"; then
         emit INFO C46-plugin-enabled-missing "'claude plugin list --json' failed or was not a JSON array -- scan skipped"
         return
@@ -4929,11 +3523,6 @@ check_c46_plugin_enabled_missing() {
     fi
 }
 
-# --- C76: one plugin installed many times ---
-# `claude plugin list --json` listed atlassian@claude-plugins-official 132 times: a
-# local-scope install per worktree. Each copy loads, so startup time and context
-# pay for it. WARN on any plugin id with more than HIMMEL_DOCTOR_DUP_PLUGIN_MAX
-# (default 3) entries across all scopes. Read-only. Shares C46's claude seam.
 check_c76_duplicate_plugin_installs() {
     local max="${HIMMEL_DOCTOR_DUP_PLUGIN_MAX:-3}"
     local bin="${HIMMEL_DOCTOR_CLAUDE_BIN:-claude}"
@@ -4961,11 +3550,6 @@ check_c76_duplicate_plugin_installs() {
         "each copy loads and costs startup time and context; run:$fix"
 }
 
-# --- C47-runaway-procs: long-lived himmel-shaped process pegging a core ---
-# Runaway qmd queries and orphaned hook.sh fixtures ran ~99 % CPU for hours unnoticed.
-# WARN on a current-user process older than HIMMEL_DOCTOR_RUNAWAY_MIN_AGE_MIN (30) at
-# >= HIMMEL_DOCTOR_RUNAWAY_CPU_PCT (90) whose cmdline is qmd / hook.sh / bash scripts/.
-# Report only (pid, etime, %CPU, cmdline); never kills. Seam: HIMMEL_DOCTOR_RUNAWAY_PS.
 check_c47_runaway_procs() {  # t13b-ok: doctor row that reads ps only, kills nothing
     local ps_bin="${HIMMEL_DOCTOR_RUNAWAY_PS:-ps}"
     local min_age="${HIMMEL_DOCTOR_RUNAWAY_MIN_AGE_MIN:-30}" cpu_min="${HIMMEL_DOCTOR_RUNAWAY_CPU_PCT:-90}"
@@ -4978,7 +3562,6 @@ check_c47_runaway_procs() {  # t13b-ok: doctor row that reads ps only, kills not
     while read -r pid etime pcpu args; do
         case "$pid" in ''|*[!0-9]*) continue ;; esac
         case "$args" in *qmd*|*hook.sh*|*"bash scripts/"*) ;; *) continue ;; esac
-        # etime is [[dd-]hh:]mm:ss
         d=0; hms="$etime"
         case "$etime" in *-*) d="${etime%%-*}"; hms="${etime#*-}" ;; esac
         case "$hms" in *:*:*) ;; *) hms="0:$hms" ;; esac
@@ -4998,12 +3581,6 @@ check_c47_runaway_procs() {  # t13b-ok: doctor row that reads ps only, kills not
     fi
 }
 
-# --- C54-hook-copy-reaper: orphaned hook copies spinning a core ---
-# Runs scripts/handover/chief-kit/hook-copy-reaper.sh REPORT-ONLY (never --kill):
-# rc 0 -> OK, rc 1 -> one WARN per pid=/age=/cpu=/script= row, any other rc -> WARN
-# naming the failure (never a silent OK). C47 matches hook.sh by name and misses
-# arbitrarily named /tmp/claude-*/ copies reparented to the user subreaper.
-# Seam: HIMMEL_DOCTOR_HOOK_REAPER (the reaper script; absent -> silent).
 check_c54_hook_copy_reaper() {  # t13b-ok: doctor row that runs the reaper report-only, kills nothing
     local reaper="${HIMMEL_DOCTOR_HOOK_REAPER:-$REPO_ROOT/scripts/handover/chief-kit/hook-copy-reaper.sh}"
     local out rc line found=0 shown=0
@@ -5026,11 +3603,6 @@ check_c54_hook_copy_reaper() {  # t13b-ok: doctor row that runs the reaper repor
     esac
 }
 
-# --- C55-project-mode: which tracker, which forge -
-# Reports scripts/lib/project-mode.sh's answer for the judged checkout; the
-# resolver is the one owner, this row never re-derives it. A
-# refusal (rc 2: an invalid or contradictory setting) is a WARN carrying the
-# resolver's own message. A checkout without the resolver gets no row.
 check_c55_project_mode() {
     local lib="$REPO_ROOT/scripts/lib/project-mode.sh" out rc=0 tracker forge req
     [ -f "$lib" ] || return 0
@@ -5047,11 +3619,6 @@ check_c55_project_mode() {
     emit OK C55-project-mode "tracker=$tracker forge=$forge ($req)"
 }
 
-# --- C58-mcp-sdk-v1: no v1 MCP SDK dependency or import -----------
-# Runs scripts/lint/check-mcp-sdk-v1.sh against the judged checkout. A finding
-# is a WARN naming the hits; the gate is also enforced at commit time. Vendored
-# and externally configured servers are NOTEs of the gate, never a compliance
-# claim. A checkout without the gate gets no row.
 check_c58_mcp_sdk_v1() {
     local lint="$REPO_ROOT/scripts/lint/check-mcp-sdk-v1.sh" out rc=0
     [ -f "$lint" ] || return 0
@@ -5064,10 +3631,6 @@ check_c58_mcp_sdk_v1() {
     esac
 }
 
-# --- C48-tmp-usage: /tmp at 80 % or more --------------------------
-# On 2026-10-03 the /tmp tmpfs filled and fleet Bash hit ENOSPC. WARN at >= 80 % used
-# and name scripts/tmp-reap.sh (dry-run by default) as the remedy. Report only.
-# Seam: HIMMEL_DOCTOR_TMP_DF (a df stand-in printing `df -P /tmp` output).
 check_c48_tmp_usage() {
     local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" pct
     command -v "$df_bin" >/dev/null 2>&1 || return 0
@@ -5080,13 +3643,6 @@ check_c48_tmp_usage() {
     fi
 }
 
-# --- C51-firecrawl-parked ------------------------------------------
-# Items parked because Firecrawl was unavailable (credits exhausted, rate-limited).
-# Folds the enveloped state file the harvest tool and follow-web write: `parked`
-# adds, `resolved` removes, `available` clears the status and follow-web rows.
-# A harvest item whose vault file is gone no longer counts. doctor-cadence diffs
-# this WARN between runs and DMs once for a new one.
-# Seam: HIMMEL_FIRECRAWL_PARKED (the state file).
 check_c51_firecrawl_parked() {
     local f="${HIMMEL_FIRECRAWL_PARKED:-}" now
     if [ -z "$f" ] && ! f="$(ledger_registry_path firecrawl-parked)"; then
@@ -5098,7 +3654,6 @@ check_c51_firecrawl_parked() {
         return 0
     fi
     local parked status reason reset n=0 vault item site
-    # parked: unresolved rows as tab lines (site, vault, item); status: last unavailable/available row.
     parked="$(jq -rRs '
         [split("\n")[] | (try fromjson catch empty) | select(type == "object")] as $rows
         | reduce $rows[] as $r ({items: {}, st: null};
@@ -5114,12 +3669,10 @@ check_c51_firecrawl_parked() {
     reason="${status%%$'\t'*}"; reset="${status#*$'\t'}"
     while IFS=$'\t' read -r site vault item; do
         if [ -z "$site" ] || [ "$site" = STATUS ]; then continue; fi
-        # a harvest item whose clip file is gone is resolved by the next harvest as `gone`
         if [ "$site" = follow-web ] || [ -f "$vault/$item" ]; then n=$((n+1)); fi
     done <<< "$parked"
     now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     if [ "$n" -eq 0 ]; then
-        # unavailable with nothing parked: only worth a WARN while the reset is still ahead
         if [ -n "$reason" ] && [ -n "$reset" ] && [[ "$reset" > "$now" ]]; then
             emit WARN C51-firecrawl-parked "Firecrawl unavailable ($reason), no items parked yet" "credits return around ${reset%%T*}; harvests skip Firecrawl until then"
         else
@@ -5131,13 +3684,6 @@ check_c51_firecrawl_parked() {
     emit WARN C51-firecrawl-parked "$n item(s) parked: Firecrawl unavailable (${reason:-unknown})" "parked items retry automatically on the next harvest once credits return (reset ${rd:-unknown})"
 }
 
-# --- C52: graphify [ollama] extra -----------
-# graph-cadence's semantic step runs `graphify --backend ollama` only when
-# GRAPH_CADENCE_SEMANTIC_BACKEND=ollama (default claude-cli), which
-# needs the extra's openai client inside the uv graphifyy venv. Any other
-# backend skips the check. Never runs graphify itself
-# (a graphify invocation auto-refreshes the user's skill dirs) -- only the venv
-# python. Seams: HIMMEL_DOCTOR_GRAPHIFY_VENV (venv dir), HIMMEL_DOCTOR_UV.
 # billed-exempt: read-only diagnostic; it sources the llm-backend.sh resolver to name a backend and makes no model call
 check_c52_graphify_ollama() {
     local uv_bin="${HIMMEL_DOCTOR_UV:-uv}" venv tooldir="" py="" c backend
@@ -5169,16 +3715,6 @@ check_c52_graphify_ollama() {
     fi
 }
 
-# --- C53-vm-mode: the VM-proof route and whether its VM answers ---
-# vm.mode (scripts/lib/vm-mode.sh) says how a VM-proof hold is lifted: on the
-# local test VM, on vm.remote, or (none) by an operator ack plus a rollback
-# point. For local and remote the probe is a read-only TCP connect to the ssh
-# port; it never starts, stops or logs in to a VM. A down local VM is INFO (it
-# is started on demand); a down remote VM is WARN, and a remote one routed
-# through a ProxyJump/ProxyCommand is INFO, as is a down remote one
-# whose ssh -G lookup failed. HIMMEL_DOCTOR_VM_PROBE is a
-# test seam: a command run as `<probe> <host> <port>`; set but not executable =
-# the mode is reported without a probe.
 check_c53_vm_mode() {
     # shellcheck source=lib/vm-mode.sh
     . "$SELF_DIR/lib/vm-mode.sh"
@@ -5194,19 +3730,10 @@ check_c53_vm_mode() {
         return
     fi
     local host="${VM_MODE_HOST#*@}" port="$VM_MODE_PORT" probe="${HIMMEL_DOCTOR_VM_PROBE:-}" rc=0 timeout_bin="" t g k v via="" unresolved=""
-    # macOS ships no `timeout`; coreutils installs `gtimeout` (as C39 checks).
     for t in ${HIMMEL_DOCTOR_TIMEOUT_BINS:-timeout gtimeout}; do
         timeout_bin="$(command -v "$t" 2>/dev/null)" && break
         timeout_bin=""
     done
-    # A remote target may be an ssh config alias: `ssh -G` prints
-    # the effective config offline, connecting to nothing, so the probe uses
-    # its HostName and port; a ProxyJump/ProxyCommand route is one a raw TCP
-    # connect cannot follow, so it is reported, not probed. -p mirrors the
-    # drivers, which always pass it. Only under timeout: a Match exec in the ssh
-    # config runs a command, which could stall the doctor. A failed or timed-out
-    # lookup leaves the host as written, possibly an unresolved alias, so the
-    # result says so and a down probe is INFO, not WARN.
     if [ "$VM_MODE" = remote ] && [ -n "$timeout_bin" ] && command -v ssh >/dev/null 2>&1; then
         g="$("$timeout_bin" 5 ssh -G -p "$VM_MODE_PORT" "$VM_MODE_HOST" 2>/dev/null)" \
             || { g=""; unresolved="; ssh -G failed, probed the configured host as written"; }
@@ -5238,7 +3765,6 @@ EOF
             # shellcheck disable=SC2016  # $1 $2 expand in the child shell
             "$timeout_bin" 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$host" "$port" >/dev/null 2>&1 || rc=$?
         else
-            # an unbounded connect could stall the whole doctor run
             emit INFO C53-vm-mode "vm.mode=$VM_MODE ($VM_MODE_HOST:$VM_MODE_PORT), reachability not probed: no timeout binary" \
                 "install coreutils timeout to enable the probe"
             return
@@ -5258,7 +3784,6 @@ EOF
     fi
 }
 
-# C57 — every loader must name its own keys; diagnostics never print values.
 check_c57_dotenv_allowlists() {
     local audit="$REPO_ROOT/scripts/lib/dotenv-audit.mjs" rows sev msg node_bin
     if [ ! -f "$audit" ]; then
@@ -5275,16 +3800,10 @@ check_c57_dotenv_allowlists() {
     done <<< "$rows"
 }
 
-# --- C59-codex-bank-cache: a codex bank cache older than its TTL ---
-# bank-status reads this cache and reports codex=? once it is older than
-# CODEX_USAGE_CACHE_TTL_SECONDS (6 h). bank-status refreshes it itself, so a
-# WARN here means the refresh did not run or failed (codex missing, logged out,
-# probe timing out). Read-only: it never runs the probe.
 check_c59_codex_bank_cache() {
     local cache="${CODEX_USAGE_CACHE:-${HOME:-}/.himmel/cache/codex-bank.json}"
     local ttl=21600 cmd="bun $REPO_ROOT/scripts/lanes/codex-usage-probe.ts"
     local at captured now age
-    # the new name counts only when it is a positive number, as bank-status reads it.
     case "${CODEX_USAGE_CACHE_TTL_SECONDS:-}" in
         '' | *[!0-9]*) ;;
         *) if [ "$((10#$CODEX_USAGE_CACHE_TTL_SECONDS))" -gt 0 ]; then ttl="$CODEX_USAGE_CACHE_TTL_SECONDS"; fi ;;
@@ -5297,7 +3816,6 @@ check_c59_codex_bank_cache() {
     at="$(jq -r '.capturedAt // empty' "$cache" 2>/dev/null)" || at=""
     captured=""
     if [ -n "$at" ]; then
-        # the probe writes fractional seconds; both date flavours want them off
         at="${at%%.*}"; at="${at%Z}"
         captured="$(date -u -d "${at}Z" +%s 2>/dev/null || date -u -j -f '%Y-%m-%dT%H:%M:%S' "$at" +%s 2>/dev/null)" || captured=""
     fi
@@ -5314,11 +3832,6 @@ check_c59_codex_bank_cache() {
     fi
 }
 
-# --- C60-hermes-origin: an ssh origin breaks `hermes update` ------
-# hermes's updater runs git with the global url.insteadOf ignored
-# (GIT_CONFIG_GLOBAL=/dev/null) and ssh forced to BatchMode, so an ssh origin
-# can fail without a usable key/agent. Read-only: read the stored origin url,
-# not remote get-url, which applies the global insteadOf rewrite.
 check_c60_hermes_origin() {
     local co="${DOCTOR_HERMES_CHECKOUT:-}" url
     if [ -z "$co" ]; then
@@ -5338,13 +3851,6 @@ check_c60_hermes_origin() {
     esac
 }
 
-# --- C66-hermes-cron-hooks: scheduled jobs run without the profile's hooks ---
-# Under a managed systemd gateway each cron job runs in its own
-# `python -m cron.scheduler --external-worker-file` process. Before upstream
-# 946eafdf2fe that entrypoint never registered the profile's `hooks:` block, so
-# every pre_tool_call guard (parity_guard.py) was absent for scheduled jobs
-# while `hermes hooks doctor` reported them healthy. Read-only: scans the
-# worker function in cron/scheduler.py, ignoring comment lines.
 check_c66_hermes_cron_hooks() {
     local co="${DOCTOR_HERMES_CHECKOUT:-}" f body gw_pid gw_age gw_start mtime
     if [ -z "$co" ]; then
@@ -5364,7 +3870,6 @@ check_c66_hermes_cron_hooks() {
         return
     fi
     if grep -qE 'register_from_config|_register_config_hooks' <<< "$body"; then
-        # the source on disk is fenced; the running gateway only has it if it started after the file last changed
         gw_pid="$(systemctl --user show -p MainPID --value hermes-gateway.service 2>/dev/null)" || gw_pid=""
         if [ -n "${DOCTOR_HERMES_GATEWAY_START:-}" ]; then gw_start="$DOCTOR_HERMES_GATEWAY_START"
         elif [ -n "$gw_pid" ] && [ "$gw_pid" != 0 ]; then
@@ -5385,12 +3890,6 @@ check_c66_hermes_cron_hooks() {
     fi
 }
 
-# --- C67-hermes-fail-open: a parity_guard hook registered fail-open ---
-# hermes registers a shell hook with fail_closed=False unless the entry says
-# otherwise, so a parity_guard that crashes, times out or cannot start ALLOWS
-# the tool call. install-himmel-profile.sh writes `fail_closed: true`; a profile
-# wired before that still runs fail-open. Read-only: scans every profile's
-# config.yaml (default + profiles/*), never runs hermes.
 check_c67_hermes_fail_open() {
     local hermes_home cfg open="" n
     if [ -n "${DOCTOR_HERMES_HOME:-}" ]; then hermes_home="$DOCTOR_HERMES_HOME"
@@ -5403,7 +3902,6 @@ check_c67_hermes_fail_open() {
     fi
     for cfg in "$hermes_home/config.yaml" "$hermes_home"/profiles/*/config.yaml; do
         [ -f "$cfg" ] || continue
-        # count parity_guard pre_tool_call entries without `fail_closed: true`
         n="$(awk '
             function flush() { if (cur && pg && !fc) bad++; cur = pg = fc = 0 }
             { sub(/\r$/, "") }
@@ -5433,9 +3931,6 @@ check_c67_hermes_fail_open() {
     fi
 }
 
-# --- C68-konsole-dbus: konsolerc lacks EnableSecuritySensitiveDBusAPI=true ---
-# Without it konsole refuses the D-Bus sendText call, so bus-idle-waker.sh cannot
-# wake an idle chief (rc 3). Read-only; the doctor does not edit konsolerc.
 check_c68_konsole_dbus() {
     local rc="${XDG_CONFIG_HOME:-${HOME:-}/.config}/konsolerc"
     if ! command -v "${DOCTOR_KONSOLE:-konsole}" >/dev/null 2>&1; then
@@ -5450,11 +3945,6 @@ check_c68_konsole_dbus() {
         "add 'EnableSecuritySensitiveDBusAPI=true' under [KonsoleWindow] in $rc, then restart konsole"
 }
 
-# --- C71-verdict-scratch: judge scratch under ~/.cache/himmel/verdicts grows unpruned ---
-# Chief judges write their scratch (repo extracts, tarballs) to
-# ~/.cache/himmel/verdicts/<qid>/, and nothing removes it on its own. WARN above
-# 5 GB (HIMMEL_DOCTOR_VERDICT_CACHE_KB) and name the pruner, which is a dry run
-# until --apply. Report only. Seam: HIMMEL_DOCTOR_VERDICT_CACHE (the cache dir).
 check_c71_verdict_scratch() {
     local dir="${HIMMEL_DOCTOR_VERDICT_CACHE:-${HOME:-}/.cache/himmel/verdicts}"
     local limit_kb="${HIMMEL_DOCTOR_VERDICT_CACHE_KB:-5242880}" kb
@@ -5474,22 +3964,6 @@ check_c71_verdict_scratch() {
     fi
 }
 
-# --- C70-graph-semantic: the himmel graph's semantic layer is stale or stuck ---
-# Runs check-graph-freshness.sh against the graph the session-start advisory
-# reads (the station checkout's graphify-out, so the two never judge different
-# manifests) and prints its "graph-freshness: semantic ..." line verbatim (last
-# run, failed, refused, backed-off, oldest unstamped file). A file failed or
-# refused in each of the last 3 runs (the script's rc 3, or rc 1 on a stale
-# graph, carrying "semantic refresh stuck") is WARN naming the files and the
-# `semantic-merge.py unstick` verb that clears them. A SEMANTIC-STALE line (the
-# semantic layer older than its daily cadence allows, or content failures,
-# refusals or unstamped files past the script's bounds; the AST layer can be
-# fresh meanwhile) is WARN naming the age, the counts and the semantic pass to
-# run, never OK. No graphify-out or no
-# semantic-runs.jsonl is an OK skip; any other rc 2, or an rc the script does not
-# define (it could not run), is INFO -- never a healthy OK -- the graph's own
-# staleness being C33's. Seams: HIMMEL_DOCTOR_GRAPH_OUT (graphify-out dir),
-# HIMMEL_DOCTOR_GRAPH_CHECK (the freshness script).
 check_c70_graph_semantic() {
     local out="${HIMMEL_DOCTOR_GRAPH_OUT:-$REPO_ROOT/graphify-out}"
     local check="${HIMMEL_DOCTOR_GRAPH_CHECK:-$SELF_DIR/graphify/check-graph-freshness.sh}"
@@ -5502,7 +3976,6 @@ check_c70_graph_semantic() {
     fi
     graph_semantic_station_verdict
     graph_data_station_verdict
-    # the semantic cadence merges into its own worktree graph, not the station graph
     slug="$(printf '%s' "$(basename "$REPO_ROOT")" | tr -c 'A-Za-z0-9._-' '-')"
     cadence_out="${HIMMEL_DOCTOR_CADENCE_OUT:-$HOME/.claude/graph-cadence/$slug/graphify-out}"
     [ "$cadence_out" != "$out" ] && [ -f "$cadence_out/semantic-runs.jsonl" ] && [ -f "$out/semantic-runs.jsonl" ] || return 0
@@ -5561,10 +4034,6 @@ graph_semantic_station_verdict() {
     fi
 }
 
-# The key probe runs in a command substitution so the key stays out of the
-# doctor's own environment. Its body is a function because bash 3.2 (macOS)
-# cannot parse a `case` with `)` patterns inside a multi-line $( ). It prints a
-# verdict word, never the key; tracing stays off so `bash -x` never prints it.
 _c69_probe_key() {  # t13b-ok: reads the key file and asks the provider, starts nothing
     local cfg="$1" lib="$2" curl_bin="$3" url="$4" rc=0 sess_key code=""
     set +x
@@ -5575,7 +4044,7 @@ _c69_probe_key() {  # t13b-ok: reads the key file and asks the provider, starts 
     set +x
     case "$rc" in
         10) echo "readable-by-others:$QMD_KEY_FILE_PATH"; return 0 ;;
-        11) # the CLI also accepts a session key when the file holds none
+        11)
             if [ -n "$sess_key" ]; then QMD_OPENAI_API_KEY="$sess_key"; else echo "missing:$QMD_KEY_FILE_PATH"; return 0; fi ;;
     esac
     if ! command -v "$curl_bin" >/dev/null 2>&1; then echo "no-curl"; return 0; fi
@@ -5596,15 +4065,6 @@ _c69_probe_cli() {  # t13b-ok: one bounded read-only vsearch through the bare CL
     else echo "other:$rc"; fi
 }
 
-# --- C69-qmd-cli-key: the qmd CLI's OpenRouter key is missing or rejected ---
-# A key-less CLI call gets "401 No cookie auth credentials found" on every
-# generate and embed, while the daemon (which loads its own key) still answers,
-# so C40 stays green. This row loads the key the way scripts/lib/qmd-bin.sh does
-# (scripts/lib/qmd-daemon-env.sh) and asks OpenRouter's key endpoint whether it
-# is accepted. Silent when the config names no OpenRouter model. A missing or
-# group-readable key file and a 401/403 are FAIL; an unreachable provider or no
-# curl is INFO, never a credential verdict. The key reaches curl on stdin only.
-# Seams: HIMMEL_DOCTOR_QMD_CURL (curl binary), HIMMEL_DOCTOR_QMD_KEY_URL.
 check_c69_qmd_cli_key() {  # t13b-ok: doctor row that reads the key file and asks the provider, starts nothing
     local cfg="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/index.yml"
     local curl_bin="${HIMMEL_DOCTOR_QMD_CURL:-curl}"
@@ -5647,9 +4107,6 @@ check_c69_qmd_cli_key() {  # t13b-ok: doctor row that reads the key file and ask
     esac
 }
 
-# --- C61-codex-cli: codex CLI older than the latest release ------
-# Latest comes from DOCTOR_CODEX_LATEST (tests) else `npm view` (10 s cap); an
-# unreachable registry is INFO, never a WARN. Read-only: it never upgrades.
 check_c61_codex_cli() {
     local bin="${DOCTOR_CODEX_BIN:-codex}" cur latest older timeout_bin="" t
     if ! command -v "$bin" >/dev/null 2>&1; then
@@ -5663,7 +4120,6 @@ check_c61_codex_cli() {
             timeout_bin="$(command -v "$t" 2>/dev/null)" && break
             timeout_bin=""
         done
-        # Without a timeout implementation, skip rather than hang on a registry.
         if [ -n "$timeout_bin" ]; then
             latest="$("$timeout_bin" 10 npm view @openai/codex version 2>/dev/null | grep -oE '^[0-9]+(\.[0-9]+)+$' | head -1)"
         fi
@@ -5687,12 +4143,6 @@ check_c61_codex_cli() {
     fi
 }
 
-# --- C62-oxlint-runner: can the oxlint pre-commit gates run? ------
-# check-oxlint-complexity.sh / check-oxlint-hardening.sh run oxlint through
-# `bunx`, falling back to `bun x`; with neither they fail OPEN with only a
-# scrolled-past WARN, so every commit silently skips both gates. bun installed
-# without a bunx symlink is fine (the gates use `bun x`); only no bun at all WARNs.
-# Test seams: HIMMEL_DOCTOR_BUNX / HIMMEL_DOCTOR_BUN (commands to probe).
 check_c62_oxlint_runner() {
     local bunx_bin="${HIMMEL_DOCTOR_BUNX:-bunx}" bun_bin="${HIMMEL_DOCTOR_BUN:-bun}"
     if command -v "$bunx_bin" >/dev/null 2>&1; then
@@ -5705,9 +4155,6 @@ check_c62_oxlint_runner() {
     fi
 }
 
-# --- C63-claude-cli: claude below the chief-launch floor ------
-# The floor is the one constant in scripts/lib/claude-version.sh, shared with the
-# launch preflight and himmel update. Read-only; /himmel-update does the upgrade.
 check_c63_claude_cli() {
     local bin="${DOCTOR_CLAUDE_BIN:-claude}" rc=0
     claude_floor_check "$bin" || rc=$?
@@ -5718,10 +4165,6 @@ check_c63_claude_cli() {
     esac
 }
 
-# --- C64-vm-runner -----------------------------------------------
-# The VM CI runner's health: snapshot present, NAT loopback off, fork-approval
-# policy still all_external_contributors, no DEAD/STUCK units. The probes live in
-# vm-runner.sh doctor (TSV: SEV, id, msg); skipped there when no VM exists.
 check_c64_vm_runner() {
     local runner="${DOCTOR_VM_RUNNER:-$REPO_ROOT/scripts/handover/chief-kit/vm-runner.sh}" rows sev id msg
     if [ ! -f "$runner" ]; then
@@ -5746,15 +4189,6 @@ $rows
 EOF_ROWS
 }
 
-# --- C65-git-gates: are the git gates ON here? ---------------------------------
-# A gate that is not installed, or that git never reaches, is no gate. FAILs (the
-# one doctor check that does) when pre-commit / commit-msg / pre-push are not
-# executable in the hooks dir git actually uses, when core.hooksPath points out of
-# the repo, or when GitHub shows no protection on main (classic or ruleset). A CI
-# checkout is not a dev station (INFO); an unreadable protection answer is WARN,
-# never a false OK. An executable hook not generated by pre-commit for its own type
-# (an `exit 0` stub, husky, a leftover) FAILs as foreign. A missing jq WARNs: three gates exit 0 without it. Test seams:
-# HIMMEL_DOCTOR_GH (the gh binary), HIMMEL_DOCTOR_JQ.
 check_c65_git_gates() {
     local gh_bin="${HIMMEL_DOCTOR_GH:-gh}" hooks_dir missing="" foreign="" h hp_out url nwo out rc n gh_to=""
     command -v timeout >/dev/null 2>&1 && gh_to="timeout 20"
@@ -5840,15 +4274,6 @@ _c77_fmt() {
     date -d "@$1" '+%F %H:%M' 2>/dev/null || date -r "$1" '+%F %H:%M' 2>/dev/null  # gnu-ok: BSD date -r follows on this same line
 }
 
-# --- C77: telegram-bridge poller older than its code ---
-# The 10-27 AI TODO outage: a pull changed scripts/telegram, scripts/lanes and scripts/lib while the
-# bridge process kept the code it started with, and a group went unanswered for 12 h. C30 only asks
-# whether the unit is alive. This asks whether the live poller started after the newest commit to the
-# directories it imports from. Read-only like C30 (systemctl show / git log only, never a restart);
-# station-sync.sh restarts the bridge after a merge to those dirs and the fix line
-# names the stamp it writes (~/.himmel/state/bridge-restart.ts).
-# Silent when no bridge unit is enabled here (C24/C30 speak to that) or its start time is unknown.
-# Seam: HIMMEL_DOCTOR_SYSTEMCTL (shared with C24/C30); --root picks the checkout whose git log is read.
 check_c77_bridge_stale() {
     local systemctl_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" unit="telegram-bridge.service"
     local started started_ts commit_ts subject started_fmt commit_fmt
@@ -5882,11 +4307,6 @@ check_c77_bridge_stale() {
     emit OK C77-bridge-stale "$unit started after the newest commit to scripts/telegram, scripts/lanes and scripts/lib"
 }
 
-# --- C78: shfmt on PATH (the Bash guards parse commands with it) -------------------
-# Without shfmt the PreToolUse guards that read a command's AST deny every
-# command naming a stash, ref-plumbing or graphify verb, so the operator first
-# hears of it as a refusal mid-session. Same up-front shape as C38/C39. WARN only.
-# Test seam: HIMMEL_DOCTOR_SHFMT (the shfmt command to probe, default `shfmt`).
 check_c78_shfmt() {
     local shfmt_bin="${HIMMEL_DOCTOR_SHFMT:-shfmt}"
     if command -v "$shfmt_bin" >/dev/null 2>&1; then
@@ -5902,9 +4322,6 @@ check_c78_shfmt() {
         "$hint (see docs/setup/new-machine.md)"
 }
 
-# --- C79: an installed plugin cache that differs from the checkout at the same version ---
-# WARN when an enabled checkout-sourced @himmel plugin's same-version cache differs anywhere in its tree: a shipped file differing or missing, or
-# a cache file neither shipped, excluded nor ignored (scripts/lib/plugin-cache-drift.sh); an incomplete compare WARNs too.
 check_c79_plugin_cache_drift() {
     local manifest="$REPO_ROOT/marketplace/.claude-plugin/marketplace.json"
     local installed="$CLAUDE_DIR_R/plugins/installed_plugins.json"
@@ -5949,13 +4366,6 @@ EOF_PLUGINS
     emit OK C79-plugin-cache-drift "$n installed @himmel plugin cache(s) match the checkout at the same version"
 }
 
-# --- C80-status-drift: the saved run of the Jira-against-events drift check ---
-# Reads the focus-drift.txt the chief's focus refresh last wrote (never re-runs the 90 s pass) through
-# drift-summary.mjs and prints its time, so a reader can tell a saved run from a fresh one. Single-user
-# (the default; tracker.teamMode off): any real row is a WARN. Known-checker-bug and transient rows are
-# listed and never counted. Team mode: INFO. A stale file or an unreadable run is a WARN, never a zero.
-# Seams: HIMMEL_DOCTOR_FOCUS_DRIFT (the file; default the newest <handover root>/*/himmel/focus-drift.txt),
-# DRIFT_SUMMARY_KNOWN, HIMMEL_CONFIG_DIR.
 check_c80_status_drift() {
     command -v jq >/dev/null 2>&1 || return 0
     local file="${HIMMEL_DOCTOR_FOCUS_DRIFT:-}" root s hm sd real known trans checkers parts rows_word node_bin
@@ -6000,23 +4410,16 @@ check_c80_status_drift() {
     fi
 }
 
-# --- C81-hook-layers: one hook script wired from more than one settings layer ---
-# A hook wired from the user settings AND the project settings (or an enabled plugin) runs twice
-# per matching call: two bash startups, two log rows. FAIL names each script, its
-# event and the layers carrying it. A user entry run through guardrail-skip-in-himmel.js and a
-# plugin entry that reads the project's .claude/settings.json skip themselves when the project
-# layer covers the script, so neither counts. The plugin layer reads the newest cached
-# hooks/hooks.json of each enabled plugin, else the repo's marketplace copy.
 check_c81_hook_layers() {
     command -v jq >/dev/null 2>&1 || { emit INFO C81-hook-layers "jq not on PATH -- hook layer scan skipped"; return 0; }
     local rows="" name f c dups
-    _c81_rows() { # <layer> <settings-or-hooks.json>
+    _c81_rows() {
         [ -r "$2" ] || return 0
         jq -r --arg layer "$1" '(.hooks // {}) | to_entries[] | .key as $ev | (.value // [])[]? | (.hooks // [])[]? | (.command // "")
             | select((contains("guardrail-skip-in-himmel") or contains("CLAUDE_PROJECT_DIR/.claude/settings.json")) | not)
             | [scan("hooks/[A-Za-z0-9_-]+\\.sh") | ltrimstr("hooks/")] | unique[] | [$layer, $ev, .] | @tsv' "$2" 2>/dev/null
     }
-    _c81_drop_quiet() { # <plugin hooks dir>
+    _c81_drop_quiet() {
         local l e s
         while IFS=$'\t' read -r l e s; do
             [ -n "$s" ] || continue
@@ -6047,18 +4450,9 @@ $(_c81_rows "plugin:$name" "$f" | _c81_drop_quiet "${f%/hooks.json}")"
         "keep one owner per hook (docs/setup/install.md#hook-owner): drop the raw user entry with bash \"$REPO_ROOT/scripts/lib/unwire-pretooluse-hooks.sh\" \"$SETTINGS\"; for a plugin entry, disable the plugin"
 }
 
-# --- C85-self-heartbeat: the queue lock's PostToolUse self-heartbeat hook is wired ---
-# Without it a worker that holds its queue lock across a long run goes STALE after one TTL and
-# is takeable meanwhile. FAIL when no PostToolUse hook in the project settings, the project's
-# settings.local.json or the user settings runs scripts/handover/queue-lock.sh self-heartbeat from a
-# group that fires after every tool (no matcher, or "*"; a matcher such as "Agent" runs it only for
-# that tool); FAIL too when the effective disableAllHooks is true, which switches the hook off.
-# OK otherwise. The remedy is the sanctioned writer, which himmel-update.sh runs on every update.
 check_c85_self_heartbeat() {
     command -v jq >/dev/null 2>&1 || { emit INFO C85-self-heartbeat "jq not on PATH -- self-heartbeat hook scan skipped"; return 0; }
     local f layers="" found="" off="" v=""
-    # disableAllHooks takes the value of the highest-precedence layer that sets it
-    # (project local, then project, then user), so a user-level true that a higher layer sets to false is not off.
     for f in "$REPO_ROOT/.claude/settings.local.json" "$REPO_ROOT/.claude/settings.json" "$SETTINGS"; do
         [ -r "$f" ] || continue
         v="$(jq -r 'if has("disableAllHooks") then (.disableAllHooks | tostring) else "unset" end' "$f" 2>/dev/null)" || continue
@@ -6086,12 +4480,6 @@ check_c85_self_heartbeat() {
         "run bash scripts/himmel-update.sh (it wires the entry), or node \"$REPO_ROOT/scripts/observability/wire-session-telemetry-hooks.mjs\" \"$REPO_ROOT/.claude/settings.json\" (restore a missing .claude/settings.json first with git checkout -- .claude/settings.json); on an operator station wire it VM-first"
 }
 
-# --- C86-morning-report: the newest morning report is under 36 h old ---
-# Same rule as the Morning report page (scripts/config-ui/reports.ts): the newest
-# morning-report-YYYY-MM-DD.md by name under the handover root, aged by its mtime.
-# WARN over 36 h. INFO (never a standing WARN) with no handover root, or with no report
-# on a machine that never armed the cadence; a cadence armed over 36 h ago with still no
-# report WARNs, since the schedule has had time to fire.
 check_c86_morning_report() {
     local root newest="" m now age cron runner rm_
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
@@ -6136,14 +4524,6 @@ check_c86_morning_report() {
     fi
 }
 
-# --- C88-graph-api-optin: the graph cadence's billed API lane needs a station opt-in ---
-# graphmap-cadence.sh renders the semantic runners on the API lane (HIMMEL_API_LANE=on, claude-api) only
-# when graphify.semantic_api_ok is the JSON literal true in ~/.himmel/config.json (semantic_api_opted_in
-# there; a symlink, a malformed file or any other value is off). This row reports that state. WARN when
-# the opt-in is off, a lane-key name has a value in the himmel .env, and an armed runner still bakes
-# HIMMEL_API_LANE=on: that cadence draws the key without an opt-in until it is re-rendered. A baked lane
-# with no key in .env draws nothing (INFO). Key NAMES only: no .env value is printed.
-# Seams: HIMMEL_DOCTOR_ENV_FILE (the .env, as C74), GRAPHMAP_BAT_DIR (the runner dir).
 check_c88_graph_api_optin() {
     local envfile keys="" lanes="" role state drop gc="$SELF_DIR/himmelctl/lib/graph-choices.js"
     envfile="${HIMMEL_DOCTOR_ENV_FILE:-$(_doctor_env_file)}"
@@ -6206,14 +4586,6 @@ EOF
     [ -z "$lanes" ] || emit INFO C102-lane-grants "$lanes"
 }
 
-# --- C87-stub-handover-state: state written under the stub handover folder after the root was configured ---
-# The stub folder is <checkout>/handovers, the root a script falls back to when HANDOVER_DIR is
-# unset. With the root configured elsewhere (any layer load_dotenv reads), a chief script that
-# skipped load_dotenv writes its state (a judge ladder, an arm record, a new doc) under the stub,
-# where nothing reads it. WARN names the files newer than the baseline: the mtime of the marker
-# file the operator touches once the stub is dealt with (default ~/.himmel/state/stub-handover-baseline,
-# seam HIMMEL_DOCTOR_STUB_BASELINE). No marker means no baseline: any file counts. The baseline is not
-# the config time: a config layer is touched after the strays it should catch. INFO with no split root.
 check_c87_stub_handover_state() {
     local stub="$REPO_ROOT/handovers" root new n names baseline baseline_word
     baseline="${HIMMEL_DOCTOR_STUB_BASELINE:-${HOME:-}/.himmel/state/stub-handover-baseline}"
@@ -6255,17 +4627,10 @@ check_c87_stub_handover_state() {
         "move what you need under $root, make the script load HANDOVER_DIR (load_dotenv --root <primary checkout> HANDOVER_DIR, as focus-refresh.sh does), then touch $baseline"
 }
 
-# --- C82-mcp-sources: every MCP server with the layer it comes from ---
-# Read only, key names only: never an env, header or argument value. Layers: user config
-# (~/.claude.json mcpServers), project .mcp.json, an enabled plugin's .mcp.json (newest
-# cached copy, else the repo's marketplace copy), the himmel lane catalog (scripts/lanes/
-# plugin-profiles.json mcpCatalog) and the runtime built-ins: plugins compiled into the
-# Claude Code binary that register a tool through $.tool.register, so no file of ours
-# names them (docs/internals/mcp-servers.md#runtime-registered-servers-easel).
 check_c82_mcp_sources() {
     command -v jq >/dev/null 2>&1 || { emit INFO C82-mcp-sources "jq not on PATH -- MCP source listing skipped"; return 0; }
     local rows="" enabled="" key name mkt f n pin
-    _c82_keys() { # <label> <json file> <jq path to the server object>
+    _c82_keys() {
         local out
         [ -e "$2" ] || [ -L "$2" ] || return 0
         out="$(jq -r --arg l "$1" "($3 // {}) | keys[] | . + \" [\" + \$l + \"]\"" "$2" 2>/dev/null)" \
@@ -6437,13 +4802,6 @@ check_c103_bypass_launcher() {
     fi
 }
 
-# --- check dispatch: --only selector + bounded parallel heavy checks ---
-# Profile (OVERLORD8, 2026-10-14, full cold run 189 s): C42 67 s, C23 60 s, C40 27 s,
-# C7 19 s; the other ~60 checks 8 s together. C42/C23 delegate to scripts that fork
-# git per branch/worktree; C7 asks the forge per worktree; C40 probes a daemon.
-# Those four run in the background as `himmel-doctor.sh --only <id> --json` under a
-# real `timeout`, and their rows are replayed through emit() at the end so the
-# FAIL/WARN/INFO counts, the issue body and the statusline keys stay exact.
 doctor_wants() {
     [ -z "$ONLY" ] && return 0
     case "$ONLY" in *",$1,"*) return 0 ;; esac
@@ -6460,12 +4818,8 @@ if [ -f "$REPO_ROOT/scripts/lib/timeout-bin.sh" ]; then
 fi
 trap 'rm -f "$BODY" "$KEYS"; [ -z "$HEAVY_DIR" ] || rm -rf "$HEAVY_DIR"' EXIT
 
-# run_check <Cn> <fn>: the serial dispatch every check goes through.
 run_check() { doctor_wants "$1" || return 0; "$2"; }
 
-# run_heavy <Cn> <fn> <row-id>: launch <fn> as a bounded background doctor child
-# when parallelism is possible (no --only, a real timeout binary, jq to read the
-# child's rows back); otherwise just run it in-process like run_check.
 run_heavy() {
     local id="$1" fn="$2" label="$3" rows
     doctor_wants "$id" || return 0
@@ -6483,8 +4837,6 @@ run_heavy() {
     HEAVY_JOBS="$HEAVY_JOBS$!|$id|$label|$rows"$'\n'
 }
 
-# heavy_join: wait for every launched child and replay its rows. A child past its
-# bound reports TIMEOUT for itself and the sweep carries on.
 heavy_join() {
     local pid id label rows rc row n
     while IFS='|' read -r pid id label rows; do
@@ -6613,12 +4965,6 @@ heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
 
-# a full run refreshes the statusline counts. There is no subset
-# flag but --only; it, a heavy check that timed out or died, and the two *_SKIP
-# seams skip checks, so a run with any of them set is a subset and never writes
-# (it would publish a falsely low count). A
-# run judging a non-station root never writes either; counts and
-# last.tsv are published together by doctor_state_publish.
 if [ "$REPO_ROOT" = "$STATION_ROOT" ] && [ "${DOCTOR_OBSERVABILITY_SKIP:-0}" != 1 ] && [ "${DOCTOR_ORPHAN_SCAN_SKIP:-0}" != 1 ] && [ -z "$ONLY" ] && [ "$HEAVY_INCOMPLETE" = 0 ]; then
     # shellcheck source=doctor-counts.sh
     . "$SELF_DIR/doctor-counts.sh"

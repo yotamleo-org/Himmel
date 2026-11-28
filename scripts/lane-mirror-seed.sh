@@ -65,7 +65,6 @@ try {
 }
 
 lane_seed_make_writable() {
-  # Only mirrored directories need write permission for removal; never follow links.
   node -e '
 const fs=require("fs"), path=require("path");
 // The pathname lstat-then-chmod walk can race a concurrent non-cooperating replacement (Node has no portable fd-relative traversal); revisit if mirror dirs become shared-writer.
@@ -82,7 +81,6 @@ catch(e) { console.error("lane mirror permissions: "+e.message); process.exit(4)
 }
 
 seed_config_dir() {
-  # Remove the completion marker FIRST; fingerprint and sentinel are written LAST.
   rm -f "${CONFIG_DIR:?}/.seeded" || seed_fail "clear the stale .seeded sentinel"
   SRC="${HOME}/.claude"
   seed_fingerprint="$(lane_seed_fingerprint)" || seed_fail "fingerprint the seed source"
@@ -133,7 +131,6 @@ seed_config_dir() {
 }
 
 config_seed_stale() {
-  # Codex generation/model migrations still precede the freshness opt-out.
   if [ "${SEED_STAMP_REQUIRED:-0}" = 1 ]; then
     [ "$(cat "$CONFIG_DIR/.seeded" 2>/dev/null)" = "$(seed_stamp)" ] || return 0
   fi
@@ -158,7 +155,6 @@ config_seed_stale() {
 }
 
 seed_process_start() {
-  # /proc start ticks survive PID reuse; ps lstart is the macOS fallback.
   local process_stat process_start
   if [ -r "/proc/$1/stat" ]; then
     IFS= read -r process_stat < "/proc/$1/stat" || return 1
@@ -191,9 +187,6 @@ try {
 }
 
 lane_seed_retire_lock() {
-  # Keep a non-empty destination named for the checked inode. Two contenders
-  # delayed even after rechecking target the SAME destination; only one rename
-  # can succeed. No pre-rename reservation can strand a lock after a crash.
   node -e '
 const fs=require("fs"), path=require("path"), lock=process.argv[1], identity=process.argv[2];
 try {
@@ -230,7 +223,6 @@ seed_lock_is_stale() {
   [ -n "$lock_mt" ] || return 1
   lock_age=$(( $(date +%s) - lock_mt ))
   [ "$lock_age" -ge "$SEED_LOCK_STALE" ] || return 1
-  # New locks publish ownership atomically; retain age-based legacy recovery.
   if [ ! -r "$LOCK/owner" ] || ! { IFS= read -r owner_pid; IFS= read -r owner_start; } 2>/dev/null < "$LOCK/owner"; then
     seed_legacy_lock_stale "$lock_age"
   else
@@ -253,7 +245,6 @@ seed_release_lock() {
 }
 
 lane_seed_publish_lock() {
-  # Publish a populated directory atomically, never mv's directory nesting.
   node -e '
 const fs=require("fs"), candidate=process.argv[1], lock=process.argv[2];
 try {
@@ -290,7 +281,6 @@ seed_with_lock() {
     sleep 0.5
     seed_lock_ticks=$(( seed_lock_ticks + 1 ))
   done
-  # The public lock already contains its owner; no mkdir/write crash window.
   if [ "$RESEED" -eq 1 ] || [ ! -f "$CONFIG_DIR/.seeded" ] || config_seed_stale; then
     seed_config_dir
   fi

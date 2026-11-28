@@ -29,18 +29,10 @@ fi
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# scope the profile lookup to this suite's own tmp dir and clear
-# any inherited channel so a station's real install profile (e.g. channel:
-# stable) cannot steer this --only marketplace scenario.
 export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
 mkdir -p "$HIMMELCTL_CACHE_DIR"
 unset HIMMEL_UPDATE_CHANNEL
 
-# this suite still pins a throwaway CLAUDE_CONFIG_DIR/HERMES_HOME
-# floor for setup (make_repo_channel, --plugins-check) so nothing but the one
-# marketplace assertion below ever touches real host state — that assertion
-# deliberately overrides HOME back to the real one (below) because it is the
-# one case that needs it.
 REAL_HOME="$HOME"
 export USERPROFILE=''
 export HOME="$TMP/suite-home"
@@ -51,22 +43,12 @@ mkdir -p "$HOME/.claude"
 # shellcheck source=lib/himmel-update-fixtures.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib/himmel-update-fixtures.sh"
 
-# ─── Test 19 — the one sub-case of ──
-# this scenario that needs the real station HOME/marketplace registration.
-# The rest of Test 19 (--plugins-check and --only pull) is hermetic and runs
-# in test-himmel-update-check.sh instead.
 echo "Test 19 (residual): malformed profile channel does not abort an unrelated --only marketplace item"
 make_repo_channel
 PROFILE_DIR="$TMP/th19-profile"
 mkdir -p "$PROFILE_DIR"
 printf '{"channel":false}\n' > "$PROFILE_DIR/install-profile.json"
 rc=0
-# Pre-existing, out-of-scope gap: `claude plugin
-# marketplace update himmel` only succeeds against this station's real
-# marketplace registration, so this one case needs the real HOME rather than
-# the suite-level throwaway — `--only marketplace` never reaches
-# rewire_statusline/update_hermes, so this does not reopen the leak the
-# suite-level sandbox above exists to close.
 env -u CLAUDE_CONFIG_DIR HIMMELCTL_CACHE_DIR="$PROFILE_DIR" HOME="$REAL_HOME" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only marketplace >/dev/null 2>&1 || rc=$?
 assert_eq "malformed channel: --only marketplace (unrelated item) still exits 0" "0" "$rc"
 

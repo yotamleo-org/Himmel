@@ -7,12 +7,11 @@ set -u
 # shellcheck source=tests/testlib-adopt-sequences.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"
 
-# id|xfail-ticket|verbs
 SEQS=(
   "uninstall-on-clean||U A U"
-  "declined-restore-HIMMEL-6110|HIMMEL-6110|N A T U"
-  "strict-residue-HIMMEL-6729||A P S W"
-  "reinstall-reuninstall-HIMMEL-3767|HIMMEL-3767|A U D A W"
+  "declined-restore|HIMMEL-6110|N A T U"
+  "strict-residue||A P S W"
+  "reinstall-reuninstall-xfail|HIMMEL-3767|A U D A W"
 )
 for g in 1 2 3; do
   SEQS+=("generated-seed-${SEED}-${g}||$(gen_seq $(( SEED + g )))")

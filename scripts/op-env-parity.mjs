@@ -68,12 +68,7 @@ export function parseEnvKeys(text) {
     const line = rawLine.trimStart();
     if (line === '' || line.startsWith('#')) continue;
     for (const token of tokenizeLine(line)) {
-      // A token that starts with `#` begins an inline comment (whitespace-delimited,
-      // outside quotes) — stop, so `FOO=bar # NOTE=x` does not mint a phantom NOTE key.
-      // `#` inside a quoted value (FOO="a # b") or with no leading space (FOO=a#b) stays
-      // part of that single token and is captured as its name.
       if (token.startsWith('#')) break;
-      // Capture group 1 = the name; everything from `=` onward (the value) is ignored.
       const m = token.match(/^([A-Za-z_][A-Za-z0-9_]*)=/);
       if (m) keys.add(m[1]);
     }
@@ -107,8 +102,8 @@ export function diffKeys(envKeys, opKeys) {
   const envSet = new Set(envKeys);
   const opSet = new Set(opKeys);
   return {
-    missingInOp: envKeys.filter((k) => !opSet.has(k)).sort(), // in .env, absent from Environment
-    missingInEnv: opKeys.filter((k) => !envSet.has(k)).sort(), // in Environment, absent from .env
+    missingInOp: envKeys.filter((k) => !opSet.has(k)).sort(),
+    missingInEnv: opKeys.filter((k) => !envSet.has(k)).sort(),
   };
 }
 
@@ -215,7 +210,6 @@ function main() {
   process.exit(drift ? 1 : 0);
 }
 
-// Run main only when invoked directly (not when imported by the test).
 if (process.argv[1]?.endsWith('op-env-parity.mjs')) {
   main();
 }

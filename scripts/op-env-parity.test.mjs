@@ -27,11 +27,10 @@ function tmpFiles(t, files) {
 
 test('parseEnvKeys: basic one-per-line assignments', () => {
   const keys = parseEnvKeys('JIRA_EMAIL=a@b.com\nJIRA_API_TOKEN=xyz\n');
-  assert.deepEqual(keys, ['JIRA_API_TOKEN', 'JIRA_EMAIL']); // sorted
+  assert.deepEqual(keys, ['JIRA_API_TOKEN', 'JIRA_EMAIL']);
 });
 
 test('parseEnvKeys: TWO assignments on one physical line (the reported bug)', () => {
-  // HIMMEL_WHERE_ARE_WE=1 USER_SLUG=exampleuser on a single line must yield BOTH keys.
   const keys = parseEnvKeys('HIMMEL_WHERE_ARE_WE=1 USER_SLUG=exampleuser\n');
   assert.deepEqual(keys, ['HIMMEL_WHERE_ARE_WE', 'USER_SLUG']);
 });
@@ -71,7 +70,7 @@ test('parseEnvKeys: never leaks a value into the output', () => {
 });
 
 test('parseOpKeys: JSON array form', () => {
-  assert.deepEqual(parseOpKeys('["B","A","A"]'), ['A', 'B']); // sorted + deduped
+  assert.deepEqual(parseOpKeys('["B","A","A"]'), ['A', 'B']);
 });
 
 test('parseOpKeys: newline-separated form', () => {
@@ -84,8 +83,8 @@ test('parseOpKeys: rejects an invalid variable name', () => {
 
 test('diffKeys: reports each side of the drift', () => {
   const diff = diffKeys(['A', 'B', 'PERPLEXITY_API_KEY'], ['A', 'B', 'USER_SLUG']);
-  assert.deepEqual(diff.missingInOp, ['PERPLEXITY_API_KEY']); // in .env, absent from Environment
-  assert.deepEqual(diff.missingInEnv, ['USER_SLUG']); // in Environment, absent from .env
+  assert.deepEqual(diff.missingInOp, ['PERPLEXITY_API_KEY']);
+  assert.deepEqual(diff.missingInEnv, ['USER_SLUG']);
 });
 
 test('diffKeys: identical sets produce no drift', () => {
@@ -120,14 +119,12 @@ test('formatReport: one-sided drift omits the rename note', () => {
   assert.doesNotMatch(report, /renamed key appears as one/);
 });
 
-// --- inline-comment handling (a `# ...` inline comment must not mint a phantom key) ---
-
 test('parseEnvKeys: inline comment after an assignment is not a key', () => {
   assert.deepEqual(parseEnvKeys('FOO=bar # NOTE=x'), ['FOO']);
 });
 
 test('parseEnvKeys: a # with no leading space stays part of the value token', () => {
-  assert.deepEqual(parseEnvKeys('FOO=bar#baz'), ['FOO']); // one token, name FOO
+  assert.deepEqual(parseEnvKeys('FOO=bar#baz'), ['FOO']);
 });
 
 test('parseEnvKeys: a # inside a quoted value does not start a comment', () => {
@@ -137,8 +134,6 @@ test('parseEnvKeys: a # inside a quoted value does not start a comment', () => {
 test('parseEnvKeys: an unquoted spaced value word (no =) never becomes a key', () => {
   assert.deepEqual(parseEnvKeys('TOKEN=abc secretword'), ['TOKEN']);
 });
-
-// --- CLI layer: exit-code contract (0 in-sync/list, 1 drift, 2 usage/IO) and I/O paths ---
 
 test('CLI: identical key sets exit 0', (t) => {
   const f = tmpFiles(t, { '.env': 'A=1\nB=2\n', 'op.json': '["A","B"]' });
@@ -191,7 +186,7 @@ test('CLI: --op-keys from stdin (-) works and reports drift', (t) => {
 });
 
 test('CLI: malformed JSON op-keys exits 2', (t) => {
-  const f = tmpFiles(t, { '.env': 'A=1\n', 'op.json': '["A"' }); // unterminated array
+  const f = tmpFiles(t, { '.env': 'A=1\n', 'op.json': '["A"' });
   const r = runCli(['--env', f.path('.env'), '--op-keys', f.path('op.json')]);
   assert.equal(r.code, 2);
   assert.match(r.stderr, /bad op-keys/);

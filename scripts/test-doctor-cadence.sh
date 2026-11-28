@@ -15,17 +15,14 @@ REAL_ROOT="$(cd "$DIR/.." && pwd)"
 FAILED=0
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
-# check <label> <expected> <actual>
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2', got '$3')"; fi; }
 
 W="$(mktemp -d)" || exit 1
-# the script under test reports physical paths; macOS's $TMPDIR sits behind the /var symlink
 W="$(cd "$W" && pwd -P)" || exit 1
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
 unset HIMMEL_DOCTOR_STATE_DIR CADENCE_ALERT_FILE CADENCE_ALERT_DEDUPE_DIR
 
-# A primary checkout with a linked worktree; both carry the script under test.
 P="$W/primary"; WT="$W/wt"
 mkdir -p "$P/scripts/luna" "$P/scripts/lib"
 git init -q "$P"
@@ -34,7 +31,6 @@ cp "$DIR/doctor-cadence.sh" "$P/scripts/doctor-cadence.sh" 2>/dev/null || true
 cp "$DIR/doctor-counts.sh" "$P/scripts/doctor-counts.sh" 2>/dev/null || true
 cp "$REAL_ROOT/scripts/lib/crontab-locked-rmw.sh" "$P/scripts/lib/"
 cp "$REAL_ROOT/scripts/luna/cadence-alert.sh" "$P/scripts/luna/cadence-alert.sh"
-# The stub doctor: prints $STUB_OUT, records where it ran.
 cat > "$P/scripts/himmel-doctor.sh" <<'SH'
 #!/usr/bin/env bash
 printf '%s|%s|%s\n' "$PWD" "$0" "$*" >> "$STUB_WHERE"
@@ -59,7 +55,7 @@ chmod +x "$W/send.sh"
 export SENT STUB_OUT="$W/doctor.out" STUB_WHERE="$W/where.log" CADENCE_ALERT_SEND_CMD="$W/send.sh"
 STATE="$HOME/.himmel/state/doctor-cadence"
 
-doctor_out() { # <fail-ids> <warn-ids>  (space separated)
+doctor_out() {
     { echo "himmel-doctor — Linux"; echo
       local i nf=0 nw=0
       for i in $1; do echo "FAIL $i: broken"; echo "       → fix it"; nf=$((nf+1)); done
@@ -68,9 +64,8 @@ doctor_out() { # <fail-ids> <warn-ids>  (space separated)
       echo; echo "Summary: $nf FAIL  $nw WARN  0 INFO"; } > "$STUB_OUT"
 }
 run_cad() { bash "${1:-$P}/scripts/doctor-cadence.sh" run >/dev/null 2>&1; }
-# run_cad_ok <what>: one run that must exit 0, so a sent alert is not read off a run that then failed.
 run_cad_ok() { run_cad; check "$1 exits 0" 0 "$?"; }
-kill_cad() { # Kill only an isolated fixture group, then await descriptor closure.
+kill_cad() {
     local pid pgid rc i=0 live
     : > "$STUB_WHERE"
     export STUB_GATE="$W/killed.release"
@@ -96,34 +91,27 @@ kill_cad() { # Kill only an isolated fixture group, then await descriptor closur
 }
 sent_n() { wc -l < "$SENT" | tr -d ' '; }
 
-# 1. first run with a FAIL → exactly one alert naming it.
 doctor_out "C16-hooks" ""
 run_cad
 check "first run with a FAIL sends one alert" 1 "$(sent_n)"
 grep -q 'C16-hooks' "$SENT" && pass "alert names the FAIL id" || fail "alert names the FAIL id"
 
-# 2. identical second run → no new alert.
 run_cad
 check "identical second run sends no alert" 1 "$(sent_n)"
 
-# 3. a new WARN id → one more alert.
 doctor_out "C16-hooks" "C3-new"
 run_cad
 check "a new WARN id sends an alert" 2 "$(sent_n)"
 tail -1 "$SENT" | grep -q 'C3-new' && pass "alert names the new WARN" || fail "alert names the new WARN"
 
-# 4. a WARN that disappears → no alert.
 doctor_out "C16-hooks" ""
 run_cad
 check "a WARN that disappears sends no alert" 2 "$(sent_n)"
 
-# 5. state: counts file + previous run kept for diffing.
 check "counts file reflects the last run" "fail=1 warn=0" "$(cat "$STATE/counts" 2>/dev/null)"
 [ -s "$STATE/alerted.tsv" ] && pass "alert baseline kept" || fail "alert baseline kept"
 check "last.tsv and counts come from the same run" "FAIL C16-hooks" "$(cat "$STATE/last.tsv" 2>/dev/null)"
 
-# 5b. an ad-hoc doctor run that introduces a new finding must not
-# swallow the cadence alert (the baseline is the cadence's own, not last.tsv).
 : > "$SENT"; doctor_out "C16-hooks" ""; run_cad
 n0="$(sent_n)"
 # shellcheck source=doctor-counts.sh
@@ -138,27 +126,22 @@ case "$last_alert" in *C77-adhoc*) pass "that alert names the ad-hoc finding" ;;
 run_cad
 check "the next identical cadence run does not alert again" "$((n0 + 1))" "$(sent_n)"
 
-# 6. a first-ever run with only WARNs is a baseline: no alert.
 rm -rf "$STATE"; : > "$SENT"
 doctor_out "" "C3-old C4-old"
 run_cad
 check "first run with only WARNs is a baseline (no alert)" 0 "$(sent_n)"
 
-# 7. run from a worktree resolves the primary checkout.
 : > "$STUB_WHERE"
 run_cad "$WT"
 grep -q "^$P|$P/scripts/himmel-doctor.sh|" "$STUB_WHERE" && pass "worktree run executes the PRIMARY's doctor from the primary" \
     || fail "worktree run executes the PRIMARY's doctor (saw: $(cat "$STUB_WHERE"))"
 
-# 8. a doctor that crashes (no Summary line) alerts and leaves state alone.
 : > "$SENT"; before="$(cat "$STATE/counts")"
 echo "boom" > "$STUB_OUT"
 run_cad
 check "crashed doctor sends one alert" 1 "$(sent_n)"
 check "crashed doctor leaves the counts file alone" "$before" "$(cat "$STATE/counts")"
 
-# 8a. the alert is plain: each new finding carries its check's text, a WARN that follows from a failing
-# graph cadence says so, and the message ends in the next step and the log. The WARN lines are the doctor's own.
 rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
 doctor_out "" "C99-base"; run_cad_ok "the 3-WARN baseline run"
 mkdir -p "$HOME/.himmel/state/cadence-alert-sent"; : > "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel.x"
@@ -183,7 +166,6 @@ case "$plain" in *"WARN C15-plugins: 3 plugin(s) enabled beyond the lean floor"*
 case "$plain" in *"Cause: C33-graph-stale follows from the failing graph cadence"*) pass "doctor alert names the knock-on cause" ;; *) fail "doctor alert names the knock-on cause (got: $plain)" ;; esac
 case "$plain" in *". Do: trim enabledPlugins to the lean set. Log: $STATE/last-run.log") pass "doctor alert ends in the next step and the log" ;; *) fail "doctor alert ends in the next step and the log (got: $plain)" ;; esac
 rm -f "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel.x"
-# a standing backoff alert alone does not explain a stale graph, so C33 keeps its own message.
 rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
 doctor_out "" "C99-base"; run_cad_ok "the backoff baseline run"
 mkdir -p "$HOME/.himmel/state/cadence-alert-sent"; : > "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel-backoff.x"
@@ -200,7 +182,6 @@ run_cad_ok "the backoff-only run"
 plain="$(tail -1 "$SENT")"
 case "$plain" in *"follows from the failing graph cadence"*) fail "a backoff-only sentinel is not a knock-on cause (got: $plain)" ;; *"WARN C33-graph-stale: graph stale"*"Do: bash scripts/graphify/graph-cadence.sh"*) pass "a backoff-only sentinel is not a knock-on cause" ;; *) fail "a backoff-only sentinel keeps C33's own step (got: $plain)" ;; esac
 rm -f "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel-backoff.x"
-# C33 alone, with a failing graph cadence: the knock-on cause shows and the step is still C33's own remedy.
 rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
 doctor_out "" "C99-base"; run_cad_ok "the knock-on baseline run"
 mkdir -p "$HOME/.himmel/state/cadence-alert-sent"; : > "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel.x"
@@ -218,8 +199,7 @@ plain="$(tail -1 "$SENT")"
 case "$plain" in *"Cause: C33-graph-stale follows from the failing graph cadence"*". Do: bash scripts/graphify/graph-cadence.sh. Log: "*) pass "a knock-on C33 alone still gives C33's own step" ;; *) fail "a knock-on C33 alone still gives C33's own step (got: $plain)" ;; esac
 rm -f "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel.x"
 
-# 8c. many findings still make ONE message under Telegram's 4096-character limit; the overflow is a "+N more" tail.
-long_out() { # <count>: that many FAILs, each with a 300-character detail line
+long_out() {
     local i pad
     pad="$(printf 'x%.0s' $(seq 1 300))"
     { echo "himmel-doctor — Linux"; echo
@@ -241,7 +221,6 @@ big="$(tail -1 "$SENT")"
 [ "${#big}" -lt 4096 ] && pass "60 new findings fit one Telegram message (${#big} chars)" || fail "60 new findings fit one Telegram message (${#big} chars)"
 case "$big" in *"; +43 more, see $STATE/last-run.log"*) pass "the overflow is a '+N more, see <log>' tail" ;; *) fail "the overflow is a '+N more, see <log>' tail (got: ${big: -200})" ;; esac
 
-# 8d. a 300-character reason writes its dedupe sentinel without error, and still dedupes.
 reason300="$(printf 'r%.0s' $(seq 1 300))"
 rm -rf "$W/sent300"; : > "$SENT"
 err="$(CADENCE_ALERT_DEDUPE_DIR="$W/sent300" CADENCE_ALERT_FILE="$W/a300.log" bash "$P/scripts/luna/cadence-alert.sh" fail legx "$reason300" /x.log 2>&1)"
@@ -249,7 +228,6 @@ check "a 300-character reason writes its sentinel without error" "" "$err"
 CADENCE_ALERT_DEDUPE_DIR="$W/sent300" CADENCE_ALERT_FILE="$W/a300.log" bash "$P/scripts/luna/cadence-alert.sh" fail legx "$reason300" /x.log 2>/dev/null
 check "a repeat of the 300-character reason sends once" 1 "$(sent_n)"
 
-# 8e. a failed send leaves the alert baseline alone, so the next run tells the operator.
 printf '#!/usr/bin/env bash\nexit 1\n' > "$W/send-fail.sh"; chmod +x "$W/send-fail.sh"
 rm -rf "$STATE"; : > "$SENT"
 doctor_out "" "C99-base"; run_cad_ok "the failed-send baseline run"
@@ -262,7 +240,6 @@ run_cad_ok "the retry run"
 check "the next run retries the undelivered alert" 1 "$(sent_n)"
 case "$(tail -1 "$SENT")" in *C55-new*) pass "the retried alert names the finding" ;; *) fail "the retried alert names the finding" ;; esac
 case "$(cat "$STATE/alerted.tsv")" in *C55-new*) pass "a delivered send advances the baseline" ;; *) fail "a delivered send advances the baseline" ;; esac
-# the sender exits 0 on a failed send unless the caller opts in to the delivery status.
 CADENCE_ALERT_SEND_CMD="$W/send-fail.sh" CADENCE_ALERT_DEDUPE_DIR="$W/sent-rc" CADENCE_ALERT_FILE="$W/a-rc.log" bash "$P/scripts/luna/cadence-alert.sh" fail legy why /x.log 2>/dev/null
 check "a failed send exits 0 by default" 0 "$?"
 CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 CADENCE_ALERT_SEND_CMD="$W/send-fail.sh" CADENCE_ALERT_DEDUPE_DIR="$W/sent-rc" CADENCE_ALERT_FILE="$W/a-rc.log" bash "$P/scripts/luna/cadence-alert.sh" fail legy why /x.log 2>/dev/null
@@ -270,8 +247,6 @@ check "a failed send exits 1 when the caller opts in" 1 "$?"
 CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 CADENCE_ALERT_DEDUPE_DIR="$W/sent-rc" CADENCE_ALERT_FILE="$W/a-rc.log" bash "$P/scripts/luna/cadence-alert.sh" fail legy why /x.log 2>/dev/null
 check "a delivered send exits 0 when the caller opts in" 0 "$?"
 
-# 8b. a WARN seen in 2 consecutive runs files ONE deduplicated
-# Jira ticket (a stubbed jira CLI records every call; nothing leaves the box).
 cat > "$W/jira" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$JIRA_LOG"
@@ -281,12 +256,12 @@ case "$1" in
         for heading in '## Impact' '## What' '## Why' '## Plan' '## DoD' '## Agent detail'; do
             case "$*" in *"$heading"*) ;; *) exit 1 ;; esac
         done
-        echo "HIMMEL-9001" ;;
+        echo "ACME-9001" ;;
 esac
 exit 0
 SH
 chmod +x "$W/jira"
-export JIRA_LOG="$W/jira.log" JIRA_LIST_OUT="$W/jira-list.out" DOCTORCAD_JIRA_CMD="$W/jira"
+export JIRA_PROJECT_KEY=ACME JIRA_LOG="$W/jira.log" JIRA_LIST_OUT="$W/jira-list.out" DOCTORCAD_JIRA_CMD="$W/jira"
 jira_n() { grep -c "^$1" "$JIRA_LOG" 2>/dev/null || true; }
 rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
 doctor_out "" "C77-stuck"
@@ -298,21 +273,18 @@ grep '^create.*C77-stuck' "$JIRA_LOG" >/dev/null && pass "the ticket names the c
 grep -e '--sector Visibility --backlog --proposed-version backlog --why' "$JIRA_LOG" >/dev/null && pass "the ticket is placed in the backlog" || fail "the ticket is placed in the backlog"
 run_cad
 check "a 3rd run does not file a second ticket" 1 "$(jira_n create)"
-# an existing open ticket for the id is extended, not re-filed
-rm -rf "$STATE"; : > "$JIRA_LOG"; printf 'HIMMEL-123\tTask\tTo Do\t[doctor] C78-old persists\n' > "$JIRA_LIST_OUT"
+rm -rf "$STATE"; : > "$JIRA_LOG"; printf 'ACME-123\tTask\tTo Do\t[doctor] C78-old persists\n' > "$JIRA_LIST_OUT"
 doctor_out "" "C78-old"
 run_cad; run_cad
 check "an existing ticket is not re-filed" 0 "$(jira_n create)"
-grep -q '^comment HIMMEL-123' "$JIRA_LOG" && pass "the existing ticket gets a comment" || fail "the existing ticket gets a comment"
-# Mirror candidates are searched before the live summary fallback.
+grep -q '^comment ACME-123' "$JIRA_LOG" && pass "the existing ticket gets a comment" || fail "the existing ticket gets a comment"
 export DOCTORCAD_MIRROR_DIR="$W/mirror"
 mkdir -p "$DOCTORCAD_MIRROR_DIR"
-printf '%s\n' '---' 'statusCategory: "In Progress"' '---' '# HIMMEL-123: Existing tool health work' 'C78-old' > "$DOCTORCAD_MIRROR_DIR/HIMMEL-123.md"
+printf '%s\n' '---' 'statusCategory: "In Progress"' '---' '# ACME-123: Existing tool health work' 'C78-old' > "$DOCTORCAD_MIRROR_DIR/ACME-123.md"
 rm -rf "$STATE"; : > "$JIRA_LOG"
 run_cad; run_cad
-if grep -F 'key = HIMMEL-123' "$JIRA_LOG" >/dev/null; then pass "mirror candidate checked before filing"; else fail "mirror candidate checked before filing"; fi
+if grep -F 'key = ACME-123' "$JIRA_LOG" >/dev/null; then pass "mirror candidate checked before filing"; else fail "mirror candidate checked before filing"; fi
 unset DOCTORCAD_MIRROR_DIR
-# a FAIL never files a ticket; a WARN that leaves and returns is not 2 consecutive
 rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
 doctor_out "C16-hooks" ""; run_cad; run_cad
 check "a FAIL never files a ticket" 0 "$(jira_n create)"
@@ -320,9 +292,6 @@ doctor_out "" "C79-flap"; run_cad
 doctor_out "" ""; run_cad
 doctor_out "" "C79-flap"; run_cad
 check "a WARN that left in between files no ticket" 0 "$(jira_n create)"
-# 8c. Hold the first doctor open: an overlapping run must exit cleanly without
-# invoking another doctor or filing the same persisting WARN twice.
-# A PATH without flock exercises the real Perl/kernel fallback, not a fake lock.
 mkdir -p "$W/no-flock-bin"
 for tool in awk bash cat date dirname git grep head mkdir mktemp mv perl ps rm sed sleep sort stat touch tr; do
     ln -s "$(command -v "$tool")" "$W/no-flock-bin/$tool"
@@ -335,7 +304,6 @@ PATH="$W/no-flock-bin" run_cad & first_pid=$!
 i=0
 while [ ! -s "$STUB_WHERE" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
 [ -s "$STUB_WHERE" ] && pass "first concurrent doctor started" || fail "first concurrent doctor started"
-# Without timeout, the stub's gate still releases after five seconds.
 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 3} bash "$P/scripts/doctor-cadence.sh" run >/dev/null 2>&1; overlap_rc=$?
 check "overlapping cadence exits cleanly" 0 "$overlap_rc"
 check "overlapping cadence does not start a second doctor" 1 "$(wc -l < "$STUB_WHERE" | tr -d ' ')"
@@ -349,7 +317,6 @@ check "overlapping cadence files one persisting WARN ticket" 1 "$(jira_n create)
 run_cad; check "cadence releases its lock after completion" 0 $?
 check "subsequent cadence actually invokes the doctor" 1 "$(wc -l < "$STUB_WHERE" | tr -d ' ')"
 check "subsequent cadence does not re-file the ticket" 1 "$(jira_n create)"
-# A dead holder must not silently disable all later daily passes.
 kill_cad; check "killed cadence exits with SIGKILL status" 137 $?
 : > "$STUB_WHERE"
 run_cad; check "cadence can run after a killed holder" 0 $?
@@ -363,7 +330,6 @@ run_cad; check "cadence can run after a killed Perl-lock holder" 0 $?
 check "cadence after a killed Perl-lock holder invokes the doctor" 1 "$(wc -l < "$STUB_WHERE" | tr -d ' ')"
 unset DOCTORCAD_JIRA_CMD
 
-# 9. statusline segment: renders from a fixture, silent when absent / clean.
 SEG_STATE="$W/segstate"; mkdir -p "$SEG_STATE"
 seg() { HIMMEL_DOCTOR_STATE_DIR="$SEG_STATE" HIMMEL_WHERE_ARE_WE=off \
         bash "$REAL_ROOT/scripts/statusline/hud-custom-lines.sh" </dev/null 2>/dev/null; }
@@ -375,7 +341,6 @@ check "segment prints nothing when the doctor is clean" "" "$(seg)"
 echo "garbage" > "$SEG_STATE/counts"
 check "segment prints nothing on a malformed state file" "" "$(seg)"
 
-# 9b. a counts file older than 24 h shows its age; a fresh one does not.
 echo "fail=1 warn=12" > "$SEG_STATE/counts"
 check "fresh counts show no age" "himmel-doctor  1 FAIL  12 WARN" "$(seg)"
 age_file() { perl -e 'utime $ARGV[0], $ARGV[0], $ARGV[1]' "$(($(date +%s) - $1))" "$2"; }
@@ -383,7 +348,6 @@ age_file 259200 "$SEG_STATE/counts"
 check "counts over 24h old show the age in days" "himmel-doctor  1 FAIL  12 WARN (3d old)" "$(seg)"
 age_file 108000 "$SEG_STATE/counts"
 check "counts 30h old show the age in hours" "himmel-doctor  1 FAIL  12 WARN (30h old)" "$(seg)"
-# the shared writer: atomic (no tmp left behind), creates the dir, exact format.
 # shellcheck source=doctor-counts.sh
 . "$DIR/doctor-counts.sh" 2>/dev/null
 WSTATE="$W/wstate/nested"
@@ -391,7 +355,6 @@ doctor_counts_write "$WSTATE" 4 7 2>/dev/null
 check "shared writer writes fail=/warn=" "fail=4 warn=7" "$(cat "$WSTATE/counts" 2>/dev/null)"
 check "shared writer leaves no tmp file" "counts" "$(ls "$WSTATE" 2>/dev/null)"
 
-# 10. cron arm / status / disarm through a stub crontab; never the real one.
 cat > "$W/crontab" <<'SH'
 #!/usr/bin/env bash
 if [ "${1:-}" = "-l" ]; then cat "$FAKE_CRON" 2>/dev/null || { echo "no crontab for t" >&2; exit 1; }
@@ -423,7 +386,6 @@ bash "$P/scripts/doctor-cadence.sh" disarm >/dev/null 2>&1; check "disarm exits 
 grep -q 'HIMMEL-Doctor' "$FAKE_CRON"; rc=$?
 check "disarm removes the entry (grep: 1 = absent from a readable file)" 1 "$rc"
 
-# 10b. BSD stat/date accept -f %m and -r <epoch>, not GNU's forms.
 REAL_STAT="$(command -v stat)"; REAL_DATE="$(command -v date)"
 export REAL_STAT REAL_DATE
 mkdir -p "$W/bsd-bin"
@@ -453,9 +415,6 @@ st="$(PATH="$W/bsd-bin:$PATH" TZ=UTC bash "$P/scripts/doctor-cadence.sh" status 
 case "$st" in *'(1970-01-03 00:00)'*) pass "BSD status renders counts mtime" ;; *) fail "BSD status renders counts mtime ($st)" ;; esac
 check "BSD stat keeps the HUD counts age" "himmel-doctor  1 FAIL  12 WARN (30h old)" "$(PATH="$W/bsd-bin:$PATH" seg)"
 
-# 11. hardening: a dangling --time fails fast instead of looping;
-# a runner dir with a space is quoted in the crontab line; an unreadable
-# crontab is never mistaken for an empty one.
 if [ -n "$_TIMEOUT_BIN" ]; then
     "$_TIMEOUT_BIN" 5 bash "$P/scripts/doctor-cadence.sh" arm --time >/dev/null 2>&1; rc=$?
     check "arm --time with no value fails fast (no hang)" 1 "$rc"
@@ -476,7 +435,6 @@ chmod +x "$W/crontab-broken"
 DOCTORCAD_CRONTAB="$W/crontab-broken" bash "$P/scripts/doctor-cadence.sh" arm >/dev/null 2>&1; rc=$?
 if [ "$rc" -ne 0 ] && grep -q keepme "$FAKE_CRON"; then pass "a failed crontab read does not overwrite existing jobs"; else fail "a failed crontab read does not overwrite existing jobs (rc=$rc)"; fi
 
-# an unwritable runner dir must fail arm BEFORE any crontab is installed.
 printf '0 1 * * * keepme\n' > "$FAKE_CRON"
 : > "$W/notadir"
 DOCTORCAD_RUNNER_DIR="$W/notadir/sub" bash "$P/scripts/doctor-cadence.sh" arm >/dev/null 2>&1; rc=$?
@@ -485,15 +443,11 @@ if [ "$rc" -ne 0 ] && [ "$grep_rc" -eq 1 ]; then pass "an unwritable runner dir 
 DOCTORCAD_RUNNER_DIR="$W/runner2" bash "$P/scripts/doctor-cadence.sh" arm >/dev/null 2>&1
 head -1 "$W/runner2/doctor-cadence.sh" | grep -qx '#!/usr/bin/env bash' && pass "the runner uses a bash shebang" || fail "the runner uses a bash shebang"
 
-# a % in the runner path is escaped: cron reads an unescaped % as a newline.
 PCT="$W/100%/run"
 DOCTORCAD_RUNNER_DIR="$PCT" bash "$P/scripts/doctor-cadence.sh" arm --force >/dev/null 2>&1
 grep -qF "\"$W/100\\%/run/doctor-cadence.sh\"" "$FAKE_CRON" && pass "a % in the runner path is escaped in the crontab line" || fail "a % in the runner path is escaped in the crontab line"
 DOCTORCAD_RUNNER_DIR="$PCT" bash "$P/scripts/doctor-cadence.sh" disarm >/dev/null 2>&1
 
-# A grep error at the negative assertion must fail the real suite, not count
-# as absence. Run it once with that grep call fault-injected (no recursion).
-# two cadences arming at the same moment both land, with the unrelated job
 export W
 cat > "$W/slowcron" <<'SH'
 #!/usr/bin/env bash
@@ -512,7 +466,6 @@ check "concurrent arms keep the doctor entry" 1 "$(grep -c '# HIMMEL-Doctor' "$F
 check "concurrent arms keep the morning-report entry" 1 "$(grep -c '# HIMMEL-MorningReport' "$FAKE_CRON")"
 check "concurrent arms keep the unrelated job" 1 "$(grep -c 'keepme' "$FAKE_CRON")"
 
-# 12. a run prunes the holds registers (bounded gc, no overlap) before the doctor reads them.
 HOLDS_PY="$P/scripts/handover/chief-kit/holds.py"; mkdir -p "$(dirname "$HOLDS_PY")"
 cat > "$HOLDS_PY" <<'PY'
 import os, sys, time
@@ -571,7 +524,6 @@ case "$(tail -n 1 "$STATE/holds-gc.log")" in *"run registers=1 served=1 starved=
 gc_reset; gc_reg "$P"
 GC_STUB_MODE=busy run_cad_ok "a run whose register is busy"
 check "a busy answer ends the register's passes at once" 1 "$(gc_calls)"
-# a busy answer judged nothing: it is not served and not progress, and the register is retried first by the next run
 case "$(tail -n 1 "$STATE/holds-gc.log")" in *"run registers=1 served=0 starved=1 partial=0 failed=0 passes=1") pass "a busy register is starved in the run summary, not served" ;; *) fail "a busy register is starved in the run summary, not served ($(tail -n 1 "$STATE/holds-gc.log"))" ;; esac
 check "a register that answered busy is named for the next run" "$P" "$(cat "$STATE/holds-gc.next" 2>/dev/null)"
 gc_reset; gc_reg "$W/hr-live" "$W/hr-live2" "$P"
@@ -586,7 +538,6 @@ run_cad_ok "the next run after a busy register"
 check "the register that answered busy is retried first by the next run" "gc $W/hr-live" "$(grep '^gc ' "$GC_LOG" | head -n 1)"
 case "$(tail -n 1 "$STATE/holds-gc.log")" in *"run registers=3 served=3 starved=0 partial=0 failed=0 passes=3") pass "the retried register is served once it answers" ;; *) fail "the retried register is served once it answers ($(tail -n 1 "$STATE/holds-gc.log"))" ;; esac
 check "a clean run leaves no retry mark" "no" "$([ -e "$STATE/holds-gc.next" ] && echo yes || echo no)"
-# fairness: every register gets one pass before any gets a second; a register the budget starved is served first on the next run
 gc_reset; gc_reg "$W/hr-live" "$W/hr-live2" "$P"
 GC_STUB_MODE=partial DOCTORCAD_HOLDS_GC_PASSES=2 run_cad_ok "a run with three endless registers"
 check "passes go round the registers (one each, then a second each), not all of them to the first" "gc $P
@@ -606,7 +557,6 @@ case "$(tail -n 1 "$STATE/holds-gc.log")" in *"run registers=3 served=2 starved=
 GC_STUB_MODE=partial GC_STUB_SLEEP=2.5 DOCTORCAD_HOLDS_GC_BUDGET=4 run_cad_ok "the next run after a starved register"
 check "the register the last run starved is served first by the next" "gc $W/hr-live2" "$(grep '^gc ' "$GC_LOG" | head -n 1)"
 if [ "${DOCTORCAD_TEST_GREP_ERROR:-0}" = 0 ]; then
-    # the extra passes rotate too: a run that spends its budget in a second round leaves the next run to start where it stopped
     gc_reset; gc_reg "$W/hr-live" "$W/hr-live2" "$P"
     GC_STUB_MODE=partial GC_STUB_SLEEP=2 DOCTORCAD_HOLDS_GC_BUDGET=8 run_cad_ok "a run with a budget for four passes over three registers"
     check "four passes over three registers: one each, then the primary again" "gc $P
@@ -626,7 +576,6 @@ doctor" "$(cat "$GC_LOG")"
 GC_STUB_MODE=partial DOCTORCAD_HOLDS_GC_BUDGET=0 run_cad_ok "the next run with no budget"
 check "... and the register it left out goes first on the next run" "gc $W/hr-live
 doctor" "$(cat "$GC_LOG")"
-# a budget with a leading zero is a decimal number: read as octal, 08 aborts the pass
 gc_reset; gc_reg "$P"
 GC_STUB_MODE=partial DOCTORCAD_HOLDS_GC_PASSES=2 DOCTORCAD_HOLDS_GC_BUDGET=08 run_cad_ok "a run whose budget is 08"
 check "a budget of 08 does not abort the pass: the register gets its passes" 2 "$(gc_calls)"
@@ -645,7 +594,6 @@ gc_reset
 run_cad_ok "a run with no holds register"
 check "no register: no gc call, the doctor still ran" "doctor" "$(cat "$GC_LOG")"
 
-# no overlap: a second run while one is inside the doctor returns at once and runs no gc
 gc_reset; gc_reg "$P"; : > "$STUB_WHERE"; rm -f "$W/ovl.release"
 STUB_GATE="$W/ovl.release" run_cad &
 OVL=$!
@@ -654,13 +602,11 @@ run_cad
 check "a run that finds the lock held runs no second gc" 1 "$(gc_calls)"
 touch "$W/ovl.release"; wait "$OVL"; check "the run that held the lock exits 0" 0 "$?"
 
-# a missing holds.py is not an error (an older primary checkout)
 gc_reset; gc_reg "$P"; mv "$HOLDS_PY" "$HOLDS_PY.off"
 run_cad_ok "a run whose primary has no holds.py"
 check "no holds.py: no gc call, the doctor still ran" "doctor" "$(cat "$GC_LOG")"
 mv "$HOLDS_PY.off" "$HOLDS_PY"
 
-# status names the last gc pass, so an installed schedule can be seen to have used it
 gc_reset; gc_reg "$P"
 run_cad_ok "a run for the status line"
 st="$(bash "$P/scripts/doctor-cadence.sh" status 2>&1)"
@@ -669,7 +615,6 @@ case "$(cat "$STATE/holds-gc.log")" in *"gc $P: gc visited="*"run registers=1"*)
 gc_reset; gc_reg "$W/hr-live" "$P"
 GC_STUB_MODE=fail run_cad_ok "a run whose gc fails everywhere"
 case "$(tail -n 1 "$STATE/holds-gc.log")" in *"run registers=2 served=2 starved=0 partial=0 failed=2 passes=2") pass "a failure of any register shows in the summary" ;; *) fail "a failure of any register shows in the summary ($(tail -n 1 "$STATE/holds-gc.log"))" ;; esac
-# an early return writes its own stamp, so status never shows a pass from an older run
 gc_reset; gc_reg "$P"; mv "$HOLDS_PY" "$HOLDS_PY.off"
 mkdir -p "$STATE"; printf '2020-01-01T00:00:00 gc /old/repo: gc visited=1 cycle=complete\n' > "$STATE/holds-gc.log"
 run_cad_ok "a run with a stale log and no holds.py"
@@ -679,7 +624,6 @@ rm -f "$STATE/holds-gc.log"
 st="$(bash "$P/scripts/doctor-cadence.sh" status 2>&1)"
 case "$st" in *"holds gc"*"no pass recorded"*) pass "status says so when no pass is recorded" ;; *) fail "status says so when no pass is recorded ($st)" ;; esac
 
-# eventual progress with the REAL holds.py (its BOX shrunk by a shim): one pass per run still prunes a register bigger than a box
 if [ "${DOCTORCAD_TEST_GREP_ERROR:-0}" = 0 ]; then
     cat > "$HOLDS_PY" <<'PY'
 import importlib.util, os, sys
@@ -702,7 +646,6 @@ PY
     check "one boxed pass per run prunes the dead rows behind a slow alive prefix within 8 runs" none "$([ -e "$HREG/$(esc_w "$HPROG")/scripts%2Fz2.sh" ] && echo row || echo none)"
     check "... and more than one run was needed (the register was bigger than a box)" yes "$([ "$runs" -gt 1 ] && echo yes || echo no)"
     check "... and the alive rows are all still there" 6 "$(find "$HREG/$(esc_w "$HPROG")" -type f -name 'scripts%2Fa*' | grep -c . || true)"
-    # the cadence and the doctor ask holds.py the same question about a repo: a removed repo is left alone, an unreadable one is not
     mkdir -p "$HREG/$(esc_w "$W/hr-removed")"
     : > "$STATE/holds-gc.log"
     run_cad
@@ -716,8 +659,6 @@ PY
     else
         echo "SKIP the unsearchable-parent sweep (root searches any directory)"
     fi
-    # the pass is scheduled, so nothing in it frees ownership by age: a row whose only sign of death is an unwrapped RESUME doc past
-    # 24 hours stays, and the count of those rows reaches the run log and the status line for a chief to decide
     printf '#!/usr/bin/env bash\necho "sweep: no held locks"\n' > "$W/ql-none"; chmod +x "$W/ql-none"
     gc_reset; HAGE="$W/hr-aged"; HAGE2="$W/hr-aged2"; HAGEH="$W/hr-aged-h"
     gc_reg "$HAGE" "$HAGE2"; git -C "$HAGE" init -q; git -C "$HAGE2" init -q

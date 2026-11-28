@@ -66,7 +66,6 @@ check_eq()    { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 — expected '$2'
 
 gitq() { git -c user.email=t@test.test -c user.name=Test "$@"; }
 
-# --- publisher side --------------------------------------------------------
 BARE="$TMP/origin.git"
 PUB="$TMP/pub"
 git init --quiet --bare "$BARE"
@@ -80,8 +79,6 @@ gitq -C "$PUB" push --quiet origin HEAD:refs/heads/main
 git -C "$BARE" symbolic-ref HEAD refs/heads/main
 SEED_SHA="$(git -C "$PUB" rev-parse HEAD)"
 
-# make_src <dir> <built_at_commit> — a publishable graphify-out with decoys
-# that must never be published.
 make_src() {
     local d="$1" bac="$2"
     rm -rf "$d"; mkdir -p "$d/cache"
@@ -96,7 +93,7 @@ make_src() {
 
 GL_STUB="$TMP/gitleaks-clean"
 printf '%s\n' '#!/bin/sh' 'exit 0' > "$GL_STUB"; chmod +x "$GL_STUB"
-run_publish() {  # <src> [extra env assignments via env]
+run_publish() {
     PUB_RC=0
     local gl=gitleaks
     command -v gitleaks >/dev/null 2>&1 || gl="$GL_STUB"
@@ -153,7 +150,6 @@ fi
 
 echo "publish: the scan blocks a planted host path"
 make_src "$SRC" "$SEED_SHA"
-# The planted paths are split in the source so the repo's own leak gate does not match this file.
 printf '{"nodes":[{"id":"x","source_file":"%s/alice/private/notes.md"}],"built_at_commit":"%s"}\n' "/ho""me" "$SEED_SHA" > "$SRC/graph.json"
 : > "$CADENCE_ALERT_FILE"
 run_publish "$SRC"
@@ -199,13 +195,9 @@ PUB_OUT="$(GRAPH_CHANNEL_GITLEAKS="$TMP/no-such-gitleaks" bash "$PUBLISH" --src 
 if [ "$PUB_RC" -ne 0 ]; then ok "missing gitleaks exits non-zero"; else bad "missing gitleaks published"; fi
 check_eq "branch untouched" "$GOOD_TIP" "$(branch_tip)"
 
-# --- adopter side ----------------------------------------------------------
-# make_adopter <dir> <bare> — a clone of <bare> carrying the scripts sync_graph
-# runs (untracked copies, the way test-himmel-update-tools.sh builds its clone).
 make_adopter() {
     local d="$1" b="$2" f
     rm -rf "$d"
-    # --no-local: a local clone hardlinks every object, graph-data's included.
     git clone --quiet --no-local --single-branch --branch main "$b" "$d" || return 1
     mkdir -p "$d/scripts/guardrails" "$d/scripts/lib" "$d/scripts/graphify" "$d/scripts/himmelctl/lib"
     for f in himmel-update.sh guardrails/lib.sh lib/cadence-format.sh lib/resolve-hermes-py.sh lib/load-dotenv.sh \
@@ -216,12 +208,12 @@ make_adopter() {
     mkdir -p "$d/graphify-out"
     printf 'sentinel-graph\n' > "$d/graphify-out/graph.json"
 }
-run_update() {  # <adopter> <args...>
+run_update() {
     local d="$1"; shift
     UP_RC=0
     UP_OUT="$(cd "$d" && bash scripts/himmel-update.sh "$@" 2>&1)" || UP_RC=$?
 }
-untouched() {  # <label> <adopter>
+untouched() {
     check_eq "$1: graphify-out/graph.json untouched" "sentinel-graph" "$(cat "$2/graphify-out/graph.json" 2>/dev/null)"
     if [ -e "$2/graphify-out/.graphify_published" ]; then bad "$1: install marker written"; else ok "$1: no install marker"; fi
 }
@@ -229,13 +221,12 @@ installed() {
     if [ -e "$2/graphify-out/.graphify_published" ] && [ "$(cat "$2/graphify-out/graph.json" 2>/dev/null)" != sentinel-graph ]; then
         ok "$1"; else bad "$1 — not installed: $UP_OUT"; fi
 }
-plan_batch() {  # <adopter> — files a semantic pass would extract now
+plan_batch() {
     python3 "$1/scripts/graphify/semantic-merge.py" plan --root "$1" --out "$1/graphify-out" \
         --max-files 150 --plan "$TMP/plan.json" >/dev/null 2>&1 || { echo err; return; }
     python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))["batch"]))' "$TMP/plan.json"
 }
 
-# Publish the good graph again for the fetch rows.
 make_src "$SRC" "$SEED_SHA"
 run_publish "$SRC"
 check_eq "fetch fixture published" 0 "$PUB_RC"
@@ -305,9 +296,6 @@ check_eq "missing branch rc 0" 0 "$UP_RC"
 untouched "missing branch" "$ADO"
 check_has "missing branch says AST-only" "AST-only" "$UP_OUT"
 
-# plant_branch <graph.json content> [<built_at_commit content>] — a hand-built
-# graph-data tip that skipped the publisher's scan; no second argument leaves
-# the built_at_commit file out.
 plant_branch() {
     local gj gr mf ba tree c
     gj="$(printf '%s\n' "$1" | git -C "$BARE" hash-object -w --stdin)"
@@ -347,7 +335,6 @@ check_eq "no built_at_commit rc 0" 0 "$UP_RC"
 untouched "no built_at_commit" "$ADO"
 check_has "no built_at_commit says AST-only" "AST-only" "$UP_OUT"
 
-# Restore the good branch for the last rows.
 git -C "$BARE" update-ref refs/heads/graph-data "$DATA_TIP"
 
 echo "fetch: a held promote lock falls back and the lock stays"
@@ -362,7 +349,6 @@ check_eq "the other holder's lock is left alone" "other-refresh" "$(cat "$ADO/gr
 rm -rf "$ADO/graphify-out/.promote.lock"
 
 echo "fetch: the install holds the promote lock with an acquired stamp"
-# A mv shim records the lock's acquired stamp at the moment graph.json moves in.
 mkdir -p "$TMP/mvshim"
 cat > "$TMP/mvshim/mv" <<'SHIM'
 #!/usr/bin/env bash

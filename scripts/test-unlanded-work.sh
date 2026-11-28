@@ -4,7 +4,6 @@
 # Usage: bash scripts/test-unlanded-work.sh
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a here-string, not a pipeline: grep -q under pipefail SIGPIPEs the producer.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
@@ -15,8 +14,6 @@ failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
-# make_repo <dir> — a base "main" (also aliased as origin/main, so the
-# script's default --base origin/main resolves without a real remote).
 make_repo() {
     local d="$1"
     mkdir -p "$d"
@@ -30,28 +27,6 @@ make_repo() {
     git -C "$d" update-ref refs/remotes/origin/main refs/heads/main
 }
 
-# commit_dated <dir> <hours-ago> <file> <content> [message] — commit on the
-# CURRENT branch with an explicit author/committer date <hours-ago> hours
-# before now (0 = now). Uses git's "@<unix-ts> +0000" date form — the one
-# format every git build parses unconditionally (unlike the approxidate
-# keywords "now" / "N hours ago", which this git build's GIT_AUTHOR_DATE
-# parser rejects outright: `fatal: invalid date format: now`) — so no
-# `date -d` dependency and no cross-platform/cross-git-version guessing.
-#
-# [message] defaults to "work: $f" (every pre-existing call site is
-# unaffected). Pass a distinct one whenever two commit_dated calls would
-# otherwise be IDENTICAL commit objects: same file, same content, same
-# hours_ago, same default message, AND the same parent (e.g. a branch-side
-# commit and a main-side commit made right after `checkout main`, before
-# main has diverged). If both calls also land in the same wall-clock second
-# (ts collision — a real risk on a fast machine, not a hypothetical), every
-# field git hashes — tree, parent, message, author date, committer date — is
-# equal, so git produces the SAME SHA for both: main and the branch become
-# literally the same commit. `rev-list --count BASE..branch` is then 0, the
-# `[ "$ahead" -gt 0 ] || continue` guard in unlanded-work.sh skips the branch
-# entirely, and the fixture's row goes MISSING (not misclassified) — the
-# "reverse-applies"/"human report" flake. Give the second commit
-# a distinct message to force a distinct object.
 commit_dated() {
     local d="$1" hours_ago="$2" f="$3" content="$4" msg="${5:-work: $3}" ts
     ts=$(( $(date +%s) - hours_ago * 3600 ))
@@ -60,15 +35,6 @@ commit_dated() {
     GIT_AUTHOR_DATE="@$ts +0000" GIT_COMMITTER_DATE="@$ts +0000" git -C "$d" commit -q -m "$msg"
 }
 
-# make_gh_stub <dir> <branch:state:number[:sha[:base]] ...> — a gh stub
-# answering `gh pr list --state all --limit 1000 --json
-# headRefName,number,state,headRefOid,baseRefName` with a fixed JSON array
-# built from the given rows (state is OPEN|MERGED|CLOSED). sha is optional
-# (defaults to empty, i.e. never matches a real tip) — a MERGED row only
-# counts when its sha equals the branch's CURRENT tip.
-# The base is optional (defaults to "main", matching every existing
-# test's --base main) — a MERGED row only counts when its base equals the
-# script's configured base.
 make_gh_stub() {
     local d="$1"; shift
     mkdir -p "$d"
@@ -85,7 +51,6 @@ EOF
     chmod +x "$d/gh"
 }
 
-# tsv_row <tsv> <branch> — the matching TSV row (empty if none).
 tsv_row() { printf '%s\n' "$1" | awk -F'\t' -v b="$2" '$2==b'; }
 
 echo "== --help exits 0 =="
@@ -111,10 +76,6 @@ t="$(mktemp -d)"; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b feat/reverse-applies
 commit_dated "$t/repo" 0 extra.md "reverse-apply me"
 git -C "$t/repo" checkout -q main
-# Land the SAME content on main (a different commit, same net diff) so the
-# branch's delta reverse-applies against main's current tree. Distinct
-# message (see commit_dated) so this doesn't collapse to the branch-side
-# commit's exact SHA when both land in the same wall-clock second.
 commit_dated "$t/repo" 0 extra.md "reverse-apply me" "landed on main: extra.md"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
 row="$(tsv_row "$out" feat/reverse-applies)"
@@ -248,10 +209,6 @@ else
 fi
 rm -rf "$t"
 
-# a MERGED PR recorded against a branch
-# name whose CURRENT tip has since moved (reused/rewound branch name) must
-# NOT be trusted as forge evidence — it falls through to the git-based rules
-# instead of asserting LANDED-ELSEWHERE off a stale tip.
 echo "== forge: merged PR at a STALE (non-current) tip -> NOT LANDED-ELSEWHERE via forge =="
 t="$(mktemp -d)"; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b feat/himmel-9115-stale-tip
@@ -267,10 +224,6 @@ else
 fi
 rm -rf "$t"
 
-# a MERGED PR recorded against a DIFFERENT
-# base branch (never necessarily landed on the configured --base at all)
-# must not be trusted as forge evidence either -- same fall-through as a
-# stale tip.
 echo "== forge: merged PR against a DIFFERENT base branch -> NOT LANDED-ELSEWHERE via forge =="
 t="$(mktemp -d)"; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b feat/himmel-9117-wrong-base
@@ -358,8 +311,6 @@ t="$(mktemp -d)"; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b glm/himmel-9113-landed
 commit_dated "$t/repo" 0 same.md "content"
 git -C "$t/repo" checkout -q main
-# Distinct message (see commit_dated) — same file/content/hours_ago as the
-# branch-side commit above would otherwise collapse to the same SHA.
 commit_dated "$t/repo" 0 same.md "content" "landed on main: same.md"
 git -C "$t/repo" checkout -q -b fix/himmel-9114-stale
 commit_dated "$t/repo" 0 conflict2.md "branch"
@@ -374,28 +325,14 @@ else
 fi
 rm -rf "$t"
 
-# the printed drop command must be
-# shell-safe-quoted (bash's own %q), not merely wrapped in "..." — a
-# double-quoted ref name does NOT neutralize "$(...)"/backticks, and git ref
-# names may legally contain either. Exercise a path with a literal space (the
-# cheapest real case: a Windows username with a space) to prove %q actually
-# escapes rather than passing through unquoted.
 echo "== human report: worktree path is shell-safe-quoted (%q) in the drop command (codex-5) =="
 t="$(mktemp -d)"; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b glm/himmel-9116-quoted
 commit_dated "$t/repo" 0 same2.md "content"
 git -C "$t/repo" checkout -q main
-# Distinct message (see commit_dated) — same file/content/hours_ago as the
-# branch-side commit above would otherwise collapse to the same SHA.
 commit_dated "$t/repo" 0 same2.md "content" "landed on main: same2.md"
 mkdir -p "$t/with space"
 git -C "$t/repo" worktree add -q "$t/with space/wt-quoted" glm/himmel-9116-quoted
-# Derive the expected path from the script's OWN --tsv output, not from the
-# raw $t shell variable: on Windows Git Bash, `git worktree list` normalizes
-# a POSIX-form mktemp path (/tmp/tmp.XXXXX) to its Windows form
-# (C:/Users/.../AppData/Local/Temp/tmp.XXXXX) -- comparing against $t
-# directly would compare two different string representations of the same
-# location and never match, regardless of whether %q is correct.
 actual_wt="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1 | awk -F'\t' '$1=="LANDED-ELSEWHERE"{print $7; exit}')"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main 2>&1)"
 expected_q="$(printf '%q' "$actual_wt")"
@@ -407,9 +344,6 @@ fi
 git -C "$t/repo" worktree remove --force "$t/with space/wt-quoted" >/dev/null 2>&1 || true
 rm -rf "$t"
 
-# ── pr<N> review refs classified by tip; readable SWEEP-ERROR;
-# --health alarms (LOST-COMMITS / SWEEP-ERROR). ────────────────────────────
-
 echo "== pr<N> review ref at or behind a MERGED PR's head -> LANDED-ELSEWHERE (matched by tip, not name) =="
 t="$(mktemp -d)"; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b feat/himmel-9200-prref
@@ -417,11 +351,11 @@ commit_dated "$t/repo" 0 conflict.md "branch v1" "feat: first"
 mid9200="$(git -C "$t/repo" rev-parse HEAD)"
 commit_dated "$t/repo" 0 conflict.md "branch v2" "feat: second"
 head9200="$(git -C "$t/repo" rev-parse HEAD)"
-git -C "$t/repo" branch pr77 "$head9200"          # review snapshot AT the merged head
-git -C "$t/repo" branch pr78 "$mid9200"           # review snapshot BEHIND the merged head
+git -C "$t/repo" branch pr77 "$head9200"
+git -C "$t/repo" branch pr78 "$mid9200"
 git -C "$t/repo" checkout -q pr77
 commit_dated "$t/repo" 0 conflict.md "branch v3" "feat: post-merge extra"
-git -C "$t/repo" branch pr79 HEAD                 # review snapshot AHEAD of the merged head
+git -C "$t/repo" branch pr79 HEAD
 git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 0 conflict.md "unrelated main version" "main: unrelated"
 git -C "$t/repo" branch -f pr77 "$head9200"
@@ -432,7 +366,6 @@ r77="$(tsv_row "$out" pr77)"; r78="$(tsv_row "$out" pr78)"; r79="$(tsv_row "$out
 if grepq "$r77" '^LANDED-ELSEWHERE' && grepq "$r77" -F 'merged PR #77'; then pass "pr ref AT the merged head -> LANDED-ELSEWHERE"; else fail "pr ref at merged head -> $r77"; fi
 if grepq "$r78" '^LANDED-ELSEWHERE'; then pass "pr ref BEHIND the merged head -> LANDED-ELSEWHERE"; else fail "pr ref behind merged head -> $r78"; fi
 if grepq "$r79" '^STALE'; then pass "control: pr ref AHEAD of the merged head stays STALE (unlanded commits are never called landed)"; else fail "pr ref ahead of merged head -> $r79"; fi
-# A merged PR whose base is NOT the configured base proves nothing about landing on it.
 make_gh_stub "$t/stub" "feat/himmel-9200-prref:MERGED:77:$head9200:develop"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
 r77="$(tsv_row "$out" pr77)"
@@ -497,8 +430,8 @@ git -C "$t/repo" checkout -q -b feat/himmel-9220-lost
 commit_dated "$t/repo" 0 lost.md "shipped" "feat: shipped"
 head9220="$(git -C "$t/repo" rev-parse HEAD)"
 commit_dated "$t/repo" 0 lost2.md "post-merge commit that never landed" "feat: after merge"
-git -C "$t/repo" checkout -q -b feat/himmel-9221-clean "$head9220"      # control: exactly at the merged head
-git -C "$t/repo" checkout -q -b feat/himmel-9222-active "$head9220"     # control: ahead but an OPEN PR exists
+git -C "$t/repo" checkout -q -b feat/himmel-9221-clean "$head9220"
+git -C "$t/repo" checkout -q -b feat/himmel-9222-active "$head9220"
 commit_dated "$t/repo" 0 active.md "wip" "feat: wip"
 git -C "$t/repo" checkout -q main
 git -C "$t/repo" update-ref refs/remotes/origin/feat/himmel-9223-remote "$(git -C "$t/repo" rev-parse feat/himmel-9220-lost)"
@@ -554,10 +487,10 @@ git -C "$t/origin.git" config uploadpack.allowReachableSHA1InWant true
 git -C "$t/repo" remote add origin "$t/origin.git"
 git -C "$t/repo" checkout -q -b feat/himmel-9260-stale
 commit_dated "$t/repo" 0 stale.md "first push" "feat: first push"
-git -C "$t/repo" update-ref refs/remotes/origin/feat/himmel-9260-stale HEAD   # the last tip this clone fetched
+git -C "$t/repo" update-ref refs/remotes/origin/feat/himmel-9260-stale HEAD
 commit_dated "$t/repo" 0 stale2.md "pushed before merge" "feat: second push"
 head9260="$(git -C "$t/repo" rev-parse HEAD)"
-git -C "$t/repo" push -q origin "HEAD:refs/pull/260/head"                     # the forge keeps the PR head; the branch is gone
+git -C "$t/repo" push -q origin "HEAD:refs/pull/260/head"
 git -C "$t/repo" checkout -q main
 git -C "$t/repo" branch -q -D feat/himmel-9260-stale
 git -C "$t/repo" reflog expire --expire=now --all
@@ -577,7 +510,6 @@ out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --health 2
 if [ "$rc" -eq 1 ] && grepq "$out" -E '^SWEEP-ERROR \(forge\) '; then pass "forge outage -> SWEEP-ERROR (forge), rc1"; else fail "forge outage --health -> rc=$rc out=$out"; fi
 rm -rf "$t"
 
-# ── SUPERSEDED (closed-PR head) and FIXTURE (lane-quality lq- backup) ────────
 echo "== CLOSED PR whose head is the branch tip -> SUPERSEDED with the PR number, never aged =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b docs/himmel-6645-prose-terms-d1
@@ -671,7 +603,7 @@ echo "== lane-quality lq- backup branch with a pinned 2026-01-01 commit date -> 
 t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
 lqbranch="claude/backup-6584-lq-20261009T001656Z-api-claude-sonnet-5-5-doc-plus-code"
 git -C "$t/repo" checkout -q -b "$lqbranch"
-ts=1767225600   # 2026-01-01T00:00:00Z
+ts=1767225600
 printf 'fixture\n' > "$t/repo/lq-work.md"; git -C "$t/repo" add lq-work.md
 GIT_AUTHOR_DATE="@$ts +0000" GIT_COMMITTER_DATE="@$ts +0000" git -C "$t/repo" commit -q -m "lane-quality fixture: doc-plus-code"
 git -C "$t/repo" checkout -q main

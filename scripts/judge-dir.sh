@@ -24,7 +24,6 @@ TMP_ROOT="${TMP_REAP_TMP_ROOT:-/tmp}"
 SESSIONS="${TMP_REAP_SESSIONS_DIR:-$HOME/.claude/sessions}"
 DIR="$TMP_ROOT/claude-$(id -u)/j$PR$SUF"
 
-# /proc/<pid>/stat field 22 (after the last ')'), empty when unreadable
 pstart() {
     local s
     s="$(cat "/proc/$1/stat" 2>/dev/null)" || return 1
@@ -34,7 +33,7 @@ pstart() {
     shift 19
     echo "$1"
 }
-ppid_of() { # parent pid, empty when unreadable
+ppid_of() {
     local s
     s="$(cat "/proc/$1/stat" 2>/dev/null)" || return 1
     s="${s##*) }"
@@ -43,23 +42,18 @@ ppid_of() { # parent pid, empty when unreadable
     echo "$2"
 }
 
-# nearest ancestor that is a registered claude session; else "-" (unknown, not the parent shell)
 holder=""; p="$PPID"; n=0
 while [ -n "$p" ] && [ "$p" -gt 1 ] && [ "$n" -lt 32 ]; do
     if [ -f "$SESSIONS/$p.json" ]; then holder="$p"; break; fi
     p="$(ppid_of "$p")" || break
     n=$((n+1))
 done
-[ -n "$holder" ] || holder="-"   # no session ancestor: unknown (kept by the 6 h floor), never the short-lived parent shell
+[ -n "$holder" ] || holder="-"
 start="$(pstart "$holder")" || start="-"
 [ -n "$start" ] || start="-"
 
 mkdir -p "$DIR" 2>/dev/null && [ -d "$DIR" ] || die "cannot create $DIR"
-# a dir someone else pre-created, or a symlinked holder, would turn the write below
-# into a write through their link
 [ -O "$DIR" ] && [ ! -L "$DIR" ] && [ ! -L "$DIR/.holder" ] || die "refusing $DIR: not ours or a symlink"
-# the holder check and the holder write below are one critical section: two judges
-# starting together on one PR and suffix must not both pass the check
 if command -v flock >/dev/null 2>&1; then
     [ ! -L "$DIR/.lock" ] || die "refusing $DIR: .lock is a symlink"
     # prim-ok: bounded 10 s wait that dies naming the dir; with_lock waits unbounded and its lock ends with one command
@@ -74,16 +68,12 @@ else # no flock (macOS): an atomic mkdir is the lock, removed on every exit path
     done
     trap 'rmdir "$DIR/.lock.d" 2>/dev/null' EXIT
 fi
-# a live judge of another process already holds this dir: pick another suffix
 if [ -s "$DIR/.holder" ]; then
     read -r op os < "$DIR/.holder" 2>/dev/null
     case "$op" in ''|*[!0-9]*) ;; *)
         [ "$op" != "$holder" ] && [ "$os" != "-" ] && [ "$(pstart "$op")" = "$os" ] \
             && die "$DIR is held by live pid $op; use another suffix"
     ;; esac
-    # the SAME live holder asking again (two in-process judges under one chief
-    # share its pid) must not share a dir that already has contents: the first verdict's
-    # release marker would delete the second judge's evidence. An empty dir is still reusable.
     if [ "$op" = "$holder" ] && [ "$os" != "-" ] && [ "$os" = "$start" ]; then
         for f in "$DIR"/* "$DIR"/.[!.]* "$DIR"/..?*; do
             [ -e "$f" ] || [ -L "$f" ] || continue
@@ -92,8 +82,6 @@ if [ -s "$DIR/.holder" ]; then
         done
     fi
 fi
-# a dir whose verdict is written is released to tmp-reap.sh and may be deleted at any
-# moment; reusing it would race the reaper, so the caller picks another suffix instead
 [ -f "$DIR/.verdict-written" ] && [ ! -L "$DIR/.verdict-written" ] \
     && die "$DIR already released by a written verdict; use another suffix"
 [ -z "${JUDGE_DIR_TEST_SLEEP:-}" ] || sleep "$JUDGE_DIR_TEST_SLEEP"

@@ -40,8 +40,6 @@ check() {
 # shellcheck disable=SC1091
 . "$HERE/lib/fixture-tempdir.sh"
 
-# Every fixture dir is recorded in FIXTURE_LIST (a file, so a record made inside a
-# subshell survives) and removed by the one EXIT trap.
 FIXTURE_LIST=$(mktemp "${TMPDIR:-/tmp}/himmel-fixture-list.XXXXXX") || exit 1
 _d=''
 trap 'while IFS= read -r _d; do [ -n "$_d" ] && rm -rf "$_d"; done <"$FIXTURE_LIST"; rm -f "$FIXTURE_LIST"' EXIT
@@ -52,11 +50,6 @@ tracked_fixture_dir() {
     printf '%s\n' "$d"
 }
 
-# A stub `gitleaks` first on PATH keeps every row hermetic (CI images need not
-# ship the real binary) and lets the N rows observe how the wrapper calls it.
-# FAKE_GITLEAKS_LOG gets one line per call; FAKE_GITLEAKS_HOLD names a marker
-# touched on entry, after which the stub sleeps 1.5s (a long scan);
-# FAKE_GITLEAKS_RC is its exit status.
 GLBIN=$(tracked_fixture_dir) || exit 1
 cat > "$GLBIN/gitleaks" <<'STUB'
 #!/usr/bin/env bash
@@ -72,14 +65,6 @@ if ! command -v pre-commit >/dev/null 2>&1; then
   exit 0
 fi
 
-# installer_copy_into <dir> -- places a real copy of install-nostash-hooks.sh
-# at the SAME relative path a scaffolded vault ships it at
-# (scripts/hooks/install-nostash-hooks.sh). Required F6:
-# the installer derives its target repo from its OWN script location
-# ($(dirname "$0")/../..), not the caller's cwd -- invoking the real
-# checked-out template copy directly against a fixture dir would resolve to
-# the wrong root. Still the real, unmodified script content: not a
-# hand-rolled stand-in.
 installer_copy_into() {
   local dir="$1"
   mkdir -p "$dir/scripts/hooks"
@@ -87,8 +72,6 @@ installer_copy_into() {
   chmod +x "$dir/scripts/hooks/install-nostash-hooks.sh"
 }
 
-# mk_seed_repo <dir> -- a git repo with a real pre-commit local hook (`hold`,
-# just sleeps) wired via .pre-commit-config.yaml, one commit in.
 mk_seed_repo() {
   local dir="$1"
   git -C "$dir" init -q -b main
@@ -121,24 +104,12 @@ CFG
   installer_copy_into "$dir"
 }
 
-# assert_toplevel_is <dir> -- confirms git resolves <dir> itself as the repo
-# toplevel before an installer is allowed to touch it:
-# install-nostash-hooks.sh infers its target from cwd via
-# `git rev-parse --show-toplevel`, with no target argument -- a stray cd
-# elsewhere silently installs into the WRONG repo's shared .git/hooks/).
 assert_toplevel_is() {
   local dir="$1" top
   top=$(cd "$dir" && git rev-parse --show-toplevel 2>/dev/null)
   [ "$top" = "$(cd "$dir" && pwd -P)" ]
 }
 
-# run_race <repo> -- stage ONLY commit-file.txt, leave data.json dirty and
-# UNSTAGED, fire a background writer that waits for hold.sh to actually
-# START (its own "started" marker, not a fixed timer -- a slow hook
-# startup must not be able to put the write outside the hold window) and
-# then clobbers data.json partway into the 1.5s hold, commit through
-# whatever hook is installed. Prints data.json's final content and the
-# tail of the commit's output.
 run_race() {
   local repo="$1"
   local marker="$repo/.git-hook-hold/started" waited=0
@@ -163,10 +134,6 @@ run_race() {
   cat "$repo/data.json"
 }
 
-# ---------------------------------------------------------------------------
-# RED: stock `pre-commit install` (the stash/rollback installer) reverts a
-# concurrent writer's edit to an UNRELATED unstaged tracked file.
-# ---------------------------------------------------------------------------
 R=$(tracked_fixture_dir) || { echo "FAIL - could not allocate RED fixture dir"; fails=$((fails+1)); }
 if [ -n "${R:-}" ]; then
   mk_seed_repo "$R"
@@ -187,12 +154,6 @@ if [ -n "${R:-}" ]; then
   fi
 fi
 
-# ---------------------------------------------------------------------------
-# GREEN: the real install-nostash-hooks.sh wrapper (--files, no stash) never
-# touches data.json, so the concurrent writer's edit survives. The commit
-# STILL does not land -- pre-commit's own whole-tree modified-files check
-# fires regardless of the stash mechanism -- but nothing is lost.
-# ---------------------------------------------------------------------------
 G=$(tracked_fixture_dir) || { echo "FAIL - could not allocate GREEN fixture dir"; fails=$((fails+1)); }
 if [ -n "${G:-}" ]; then
   mk_seed_repo "$G"
@@ -213,13 +174,6 @@ if [ -n "${G:-}" ]; then
   fi
 fi
 
-# ---------------------------------------------------------------------------
-# F1: a global core.hooksPath must make the
-# installer refuse -- not write into that shared location -- and must leave
-# the global hooks dir and any pre-existing global hook byte-unchanged.
-# Scratch HOME + GIT_CONFIG_NOSYSTEM=1 so this never touches the operator's
-# real ~/.gitconfig or global hooks.
-# ---------------------------------------------------------------------------
 F1_HOME=$(tracked_fixture_dir) || { echo "FAIL - could not allocate F1 scratch HOME"; fails=$((fails+1)); }
 if [ -n "${F1_HOME:-}" ]; then
   F1_GLOBAL_HOOKS="$F1_HOME/global-hooks"
@@ -227,15 +181,10 @@ if [ -n "${F1_HOME:-}" ]; then
   printf '#!/bin/sh\necho pre-existing global hook\n' > "$F1_GLOBAL_HOOKS/pre-commit"
   chmod +x "$F1_GLOBAL_HOOKS/pre-commit"
   # shellcheck disable=SC2030,SC2031 # each ( ) below deliberately re-exports
-  # its own HOME/GIT_CONFIG_NOSYSTEM into its own subshell; nothing here
-  # expects the export to survive past the subshell that set it.
   ( export HOME="$F1_HOME" GIT_CONFIG_NOSYSTEM=1
     git config --global core.hooksPath "$F1_GLOBAL_HOOKS"
     git config --global user.email t@t
     git config --global user.name t )
-  # git hash-object, not sha256sum: sha256sum is not on stock macOS, and a
-  # missing binary would make BOTH hashes empty and pass the byte-integrity
-  # check vacuously; a failed hash command must fail the test instead.
   if ! f1_before_sha=$(git hash-object --no-filters "$F1_GLOBAL_HOOKS/pre-commit"); then
     echo "FAIL - could not hash F1 pre-existing global hook"; fails=$((fails+1)); f1_before_sha="hash-error-before"
   fi
@@ -262,11 +211,6 @@ if [ -n "${F1_HOME:-}" ]; then
   check "F1: global hooks dir listing unchanged" "$f1_after_listing" "$f1_before_listing"
 fi
 
-# ---------------------------------------------------------------------------
-# F3 (judge finding 3): the generated pre-commit hook must not rely on
-# `mapfile` (bash >=4.4 only). Simulate stock macOS bash 3.2 by disabling the
-# builtin via BASH_ENV, the same technique the judge used.
-# ---------------------------------------------------------------------------
 F3=$(tracked_fixture_dir) || { echo "FAIL - could not allocate F3 fixture dir"; fails=$((fails+1)); }
 if [ -n "${F3:-}" ]; then
   mk_seed_repo "$F3"
@@ -277,8 +221,6 @@ if [ -n "${F3:-}" ]; then
     (cd "$F3" && bash "$F3/scripts/hooks/install-nostash-hooks.sh" >/dev/null) || { echo "FAIL - F3 install-nostash-hooks.sh failed"; fails=$((fails+1)); }
     f3_bashenv=$(mktemp "${TMPDIR:-/tmp}/himmel-f3-bashenv.XXXXXX") || { echo "FAIL - could not allocate F3 BASH_ENV file"; fails=$((fails+1)); }
     printf '%s\n' "$f3_bashenv" >>"$FIXTURE_LIST"
-    # "mapfile" here is a string literal disabling the builtin via BASH_ENV
-    # (the bash-3.2 simulation) -- not an actual mapfile call in this script.
     printf 'enable -n mapfile\n' > "$f3_bashenv"
     printf 'staged-change\n' > "$F3/commit-file.txt"
     git -C "$F3" add commit-file.txt
@@ -290,12 +232,6 @@ if [ -n "${F3:-}" ]; then
   fi
 fi
 
-# ---------------------------------------------------------------------------
-# F4 (judge finding 4): pre-commit resolved from PATH at commit time breaks
-# under a minimal PATH (GUI/Obsidian-Git commits). Install with the full
-# PATH, then commit with pre-commit AND a working `pre_commit` module both
-# off the PATH -- the baked-at-install-time interpreter must still work.
-# ---------------------------------------------------------------------------
 F4=$(tracked_fixture_dir) || { echo "FAIL - could not allocate F4 fixture dir"; fails=$((fails+1)); }
 if [ -n "${F4:-}" ]; then
   mk_seed_repo "$F4"
@@ -306,16 +242,9 @@ if [ -n "${F4:-}" ]; then
     (cd "$F4" && bash "$F4/scripts/hooks/install-nostash-hooks.sh" >/dev/null) || { echo "FAIL - F4 install-nostash-hooks.sh failed"; fails=$((fails+1)); }
     f4_minbin=$(mktemp -d "${TMPDIR:-/tmp}/himmel-f4-minbin.XXXXXX") || { echo "FAIL - could not allocate F4 minbin"; fails=$((fails+1)); }
     printf '%s\n' "$f4_minbin" >>"$FIXTURE_LIST"
-    # ssh-keygen: not part of what's under test (pre-commit resolution), but
-    # this host signs commits (commit.gpgsign=true, gpg.format=ssh) and git
-    # itself needs it on PATH for ANY commit, restricted or not.
     for b in git bash env sh cat sleep mkdir dirname touch rm ls true sed grep awk ssh-keygen; do
       bin_path=$(command -v "$b" 2>/dev/null) && ln -sf "$bin_path" "$f4_minbin/$b"
     done
-    # python3/python present but WITHOUT a working pre_commit module (-S
-    # isolates from site-packages), matching the judge's E3 simulation -- so
-    # the OLD runtime PATH-resolution fallback cannot succeed either; only a
-    # baked-at-install-time absolute path can.
     real_python3=$(command -v python3)
     printf '#!/bin/sh\nexec %s -S "$@"\n' "$real_python3" > "$f4_minbin/python3"
     cp "$f4_minbin/python3" "$f4_minbin/python"
@@ -329,16 +258,6 @@ if [ -n "${F4:-}" ]; then
   fi
 fi
 
-# ---------------------------------------------------------------------------
-# C1: on an empty ACMR-staged-files list, the
-# e9abfdf9 --all-files branch runs every fixer over the WHOLE vault --
-# rewriting an unstaged tracked file and re-triggering the very stash-loss
-# failure mode this wrapper exists to avoid. Stock pre-commit on an empty
-# diff only runs always_run hooks; file-pattern hooks see nothing. Fixtures
-# use the REAL template config (as the judge's own exp-e8.sh did), not the
-# synthetic mk_seed_repo above, so a regression in the template's actual
-# fixer hooks (trailing-whitespace, end-of-file-fixer, check-json) is caught.
-# ---------------------------------------------------------------------------
 mk_c1_repo() {
   local dir="$1"
   cp -a "$TEMPLATE"/. "$dir"/
@@ -354,7 +273,6 @@ mk_c1_repo() {
   (cd "$dir" && bash "$dir/scripts/hooks/install-nostash-hooks.sh" >/dev/null 2>&1)
 }
 
-# E8a: --allow-empty commit with an UNSTAGED edit to a tracked .json.
 C1A=$(tracked_fixture_dir) || { echo "FAIL - could not allocate C1a fixture dir"; fails=$((fails+1)); }
 if [ -n "${C1A:-}" ]; then
   mk_c1_repo "$C1A"
@@ -370,8 +288,6 @@ if [ -n "${C1A:-}" ]; then
   [ "$c1a_rc" -ne 0 ] && echo "  C1a output: $c1a_out"
 fi
 
-# E8b: deletion-only commit next to an UNRELATED tracked file with a
-# pre-existing (already-committed) JSON violation.
 C1B=$(tracked_fixture_dir) || { echo "FAIL - could not allocate C1b fixture dir"; fails=$((fails+1)); }
 if [ -n "${C1B:-}" ]; then
   mk_c1_repo "$C1B"
@@ -386,8 +302,6 @@ if [ -n "${C1B:-}" ]; then
   check "C1b: deletion-only commit landed" "$c1b_msg" "chore: delete a note"
   [ "$c1b_rc" -ne 0 ] && echo "  C1b output: $c1b_out"
 
-  # E8c: message-only amend (nothing staged), same repo, chained on E8b's
-  # commit -- also next to the same unrelated pre-existing bad JSON.
   c1c_out=$(cd "$C1B" && git commit --amend -m "chore: reworded" 2>&1)
   c1c_rc=$?
   check "C1c: message-only amend (nothing staged) succeeds despite the unrelated bad JSON" "$c1c_rc" "0"
@@ -396,15 +310,6 @@ if [ -n "${C1B:-}" ]; then
   [ "$c1c_rc" -ne 0 ] && echo "  C1c output: $c1c_out"
 fi
 
-# ---------------------------------------------------------------------------
-# C2: installer:37 compared a `pwd -P` path against
-# `git rev-parse --show-toplevel`'s own output as strings -- on Git-Bash
-# these spell the identical directory differently (`/c/...` vs `C:/...`),
-# so the comparison falsely refuses a legitimate install. There is no
-# Windows host here, so a stubbed `git` simulates the mismatch: it leaves
-# every real git operation alone except `rev-parse --show-toplevel`, whose
-# output it re-spells with a `C:` prefix, exactly like Git-Bash would.
-# ---------------------------------------------------------------------------
 C2=$(tracked_fixture_dir) || { echo "FAIL - could not allocate C2 fixture dir"; fails=$((fails+1)); }
 if [ -n "${C2:-}" ]; then
   mk_seed_repo "$C2"
@@ -431,8 +336,6 @@ if [ -n "${C2:-}" ]; then
   c2_rc=$?
   check "C2: installer succeeds under a stubbed git that re-spells --show-toplevel (C:/... vs pwd -P's /...)" "$c2_rc" "0"
   [ "$c2_rc" -ne 0 ] && echo "  C2 output: $c2_out"
-  # Prove the hooks actually landed where git will look for them, and work:
-  # a real commit through the generated hook must run it, not silently skip.
   printf 'staged-change\n' > "$C2/commit-file.txt"
   git -C "$C2" add commit-file.txt
   c2_commit_out=$(cd "$C2" && git commit -qm "feat: stubbed-git commit" 2>&1)
@@ -446,11 +349,6 @@ if [ -n "${C2:-}" ]; then
   fi
 fi
 
-# ---------------------------------------------------------------------------
-# I1: installer:137 passed every staged
-# path on ONE argv. A large commit (Windows' ~32K command-line limit; Linux
-# ARG_MAX is bigger but still finite) must not overflow it.
-# ---------------------------------------------------------------------------
 mk_argv_repo() {
   local dir="$1"
   git -C "$dir" init -q -b main
@@ -486,13 +384,6 @@ if [ -n "${I1:-}" ]; then
   [ "$i1_rc" -ne 0 ] && echo "  I1 output (truncated): $(printf '%s' "$i1_out" | head -c 300)"
 fi
 
-# ---------------------------------------------------------------------------
-# codex-1 (/pr-check round-10 critic panel, important): the backup check used
-# `-e` alone, which is FALSE for a DANGLING symlink, so a pre-planted dangling
-# symlink at the hook path bypassed the backup and let the later `cat > "$f"`
-# follow it and write the generated hook wherever it points -- possibly
-# outside the vault.
-# ---------------------------------------------------------------------------
 CODEX1=$(tracked_fixture_dir) || { echo "FAIL - could not allocate codex-1 fixture dir"; fails=$((fails+1)); }
 if [ -n "${CODEX1:-}" ]; then
   mk_seed_repo "$CODEX1"
@@ -515,15 +406,6 @@ if [ -n "${CODEX1:-}" ]; then
   fi
 fi
 
-# ---------------------------------------------------------------------------
-# A symlink at the hook path
-# pointing at an EXISTING file that already contains the "Generated by..."
-# marker text is grep-matched as "ours" and skipped by the backup check --
-# but the write below still follows the symlink and overwrites that
-# target, which can be anywhere the marker text happens to appear. `-e`/`-L`
-# alone do not cover this: the fix must stop the write itself from ever
-# following a symlink at the hook path.
-# ---------------------------------------------------------------------------
 R10C1=$(tracked_fixture_dir) || { echo "FAIL - could not allocate r10-codex-1 fixture dir"; fails=$((fails+1)); }
 if [ -n "${R10C1:-}" ]; then
   mk_seed_repo "$R10C1"
@@ -549,12 +431,6 @@ if [ -n "${R10C1:-}" ]; then
   fi
 fi
 
-# ---------------------------------------------------------------------------
-# backing up a foreign hook to
-# the fixed name `<hook>.bak-preinstall` clobbers an earlier backup left by a
-# PRIOR install, silently losing the original hook it protected. The fix
-# must refuse rather than overwrite an existing backup.
-# ---------------------------------------------------------------------------
 R10C2=$(tracked_fixture_dir) || { echo "FAIL - could not allocate r10-codex-2 fixture dir"; fails=$((fails+1)); }
 if [ -n "${R10C2:-}" ]; then
   mk_seed_repo "$R10C2"
@@ -569,15 +445,6 @@ if [ -n "${R10C2:-}" ]; then
   [ "$r10c2_rc" -ne 0 ] && echo "  r10-codex-2 output (installer refused, expected): $r10c2_out"
 fi
 
-# ---------------------------------------------------------------------------
-# The earlier fix checked
-# clobber-and-moved each hook in the SAME pass, called sequentially for
-# pre-commit then commit-msg. If pre-commit's move succeeded but commit-msg's
-# clobber check then refused, the script exited having ALREADY moved
-# pre-commit's original hook aside with nothing regenerated in its place --
-# leaving the repo with NEITHER hook installed. The fix must check BOTH
-# paths before moving EITHER.
-# ---------------------------------------------------------------------------
 R11C1=$(tracked_fixture_dir) || { echo "FAIL - could not allocate r11-codex-1 fixture dir"; fails=$((fails+1)); }
 if [ -n "${R11C1:-}" ]; then
   mk_seed_repo "$R11C1"
@@ -607,14 +474,6 @@ if [ -n "${R11C1:-}" ]; then
   check "r11-codex-1: the earlier commit-msg backup is not clobbered" "$r11c1_cm_bak_after_sha" "$r11c1_cm_bak_before_sha"
 fi
 
-# ---------------------------------------------------------------------------
-# The ownership check matched the
-# marker sentence as a SUBSTRING anywhere in the file, so a foreign hook that
-# merely quotes or embeds that sentence somewhere other than its actual
-# generated-preamble line was wrongly judged "ours" and silently overwritten
-# with no backup. The fix must require an EXACT line-2 match, not a grep hit
-# anywhere in the file.
-# ---------------------------------------------------------------------------
 R11C2=$(tracked_fixture_dir) || { echo "FAIL - could not allocate r11-codex-2 fixture dir"; fails=$((fails+1)); }
 if [ -n "${R11C2:-}" ]; then
   mk_seed_repo "$R11C2"
@@ -631,12 +490,6 @@ if [ -n "${R11C2:-}" ]; then
   fi
 fi
 
-# ---------------------------------------------------------------------------
-# M1: a foreign pre-existing pre-commit / commit-msg hook is backed up AND
-# chained (stock `pre-commit install` does the same with a legacy hook): it
-# still runs on commit, receives the hook's arguments, and its failure fails
-# the commit.
-# ---------------------------------------------------------------------------
 M1=$(tracked_fixture_dir) || { echo "FAIL - could not allocate M1 fixture dir"; fails=$((fails+1)); }
 if [ -n "${M1:-}" ]; then
   mk_seed_repo "$M1"
@@ -661,7 +514,6 @@ if [ -n "${M1:-}" ]; then
   m1_arg=$(cat "$M1/foreign-commit-msg-arg" 2>/dev/null | head -n 1)
   check "M1: the foreign commit-msg hook still runs and receives the message file" "$m1_arg" "feat: m1 chained"
 
-  # Idempotence control: a second install changes nothing and never chains its own hook.
   m1_sha_before=$(git hash-object --no-filters "$M1/.git/hooks/pre-commit")$(git hash-object --no-filters "$M1/.git/hooks/commit-msg")
   m1_bak_before=$(find "$M1/.git/hooks" -maxdepth 1 -name '*pre*' -o -maxdepth 1 -name 'commit-msg*' | sort | tr '\n' ' ')
   bash "$M1/scripts/hooks/install-nostash-hooks.sh" >/dev/null 2>&1
@@ -671,7 +523,6 @@ if [ -n "${M1:-}" ]; then
   check "M1: a second install leaves both hooks byte-identical" "$m1_sha_after" "$m1_sha_before"
   check "M1: a second install makes no second backup" "$m1_bak_after" "$m1_bak_before"
 
-  # A failing foreign hook fails the commit.
   printf '#!/bin/sh\nexit 1\n' > "$M1/.git/hooks/pre-commit.bak-preinstall"
   printf 'staged-again\n' > "$M1/commit-file.txt"
   git -C "$M1" add commit-file.txt
@@ -680,10 +531,6 @@ if [ -n "${M1:-}" ]; then
   check "M1: a failing foreign pre-commit hook fails the commit" "$([ "$m1_blocked_rc" -ne 0 ] && echo failed || echo passed)" "failed"
 fi
 
-# ---------------------------------------------------------------------------
-# M2: the baked pre-commit path can go stale (Python/pipx moved). The generated
-# hook falls back to pre-commit on PATH at commit time instead of failing.
-# ---------------------------------------------------------------------------
 M2=$(tracked_fixture_dir) || { echo "FAIL - could not allocate M2 fixture dir"; fails=$((fails+1)); }
 if [ -n "${M2:-}" ]; then
   mk_seed_repo "$M2"
@@ -704,7 +551,6 @@ if [ -n "${M2:-}" ]; then
   check "M2: commit succeeds after the baked pre-commit path is gone (PATH fallback)" "$m2_rc" "0"
   [ "$m2_rc" -ne 0 ] && echo "  M2 output: $m2_out"
 
-  # Baked launcher still present and executable, but its shebang interpreter moved.
   printf '#!/nonexistent/moved/python\n' > "$m2_bin/pre-commit"
   chmod +x "$m2_bin/pre-commit"
   printf 'staged-again\n' > "$M2/commit-file.txt"
@@ -714,10 +560,6 @@ if [ -n "${M2:-}" ]; then
   check "M2: commit succeeds when the baked launcher exists but its interpreter moved" "$m2b_rc" "0"
   [ "$m2b_rc" -ne 0 ] && echo "  M2b output: $m2b_out"
 
-  # The same broken launcher is also first on PATH: the fallback must probe
-  # it and move on to python -m pre_commit.
-  # Needs a python that can import pre_commit; an isolated (pipx) install may
-  # expose only the launcher, so skip rather than fail there.
   m2c_py=0
   for py in python python3; do
     command -v "$py" >/dev/null 2>&1 && "$py" -m pre_commit --version >/dev/null 2>&1 && m2c_py=1
@@ -734,16 +576,6 @@ if [ -n "${M2:-}" ]; then
   fi
 fi
 
-# ---------------------------------------------------------------------------
-# N: gitleaks runs from the generated wrapper itself, NOT as a
-# pre-commit-framework hook. A framework hook is covered by pre-commit's
-# whole-tree "files were modified by this hook" check, and a real gitleaks
-# scan of a large staged set takes seconds: on a busy vault a concurrent
-# writer (another session appending to a tracked handover doc) always lands in
-# that window, so every commit attempt failed and the autosync stalled.
-# ---------------------------------------------------------------------------
-# mk_fast_repo <dir> -- mk_seed_repo, but with a no-op framework hook instead
-# of the 1.5s hold, so only gitleaks is slow.
 mk_fast_repo() {
   local dir="$1"
   mk_seed_repo "$dir"
@@ -796,7 +628,6 @@ if [ -n "${N2:-}" ]; then
     echo "FAIL - N2 fixture toplevel is not [$N2]; refusing to install into it"
     fails=$((fails+1))
   else
-    # Own copy of the stub so the baked path can be deleted after install.
     n2_gl=$(mktemp -d "${TMPDIR:-/tmp}/himmel-n2-gl.XXXXXX") || { echo "FAIL - could not allocate N2 gl dir"; exit 1; }
     printf '%s\n' "$n2_gl" >>"$FIXTURE_LIST"
     cp "$GLBIN/gitleaks" "$n2_gl/gitleaks"
@@ -838,12 +669,8 @@ if [ -n "${N3:-}" ]; then
   fi
 fi
 
-# The template config must not carry the framework gitleaks hook any more.
 check "N4: template .pre-commit-config.yaml has no framework gitleaks hook" "$(grep -v '^[[:space:]]*#' "$TEMPLATE/.pre-commit-config.yaml" | grep -c 'gitleaks')" "0"
 
-# ---------------------------------------------------------------------------
-# 2. Wiring: a fresh scaffold from the template must get the wrapper.
-# ---------------------------------------------------------------------------
 if [ -x "$INSTALLER" ]; then
   check "template ships install-nostash-hooks.sh (executable)" yes yes
 else
@@ -858,11 +685,6 @@ for twin in scripts/setup.sh; do
   else
     check "$twin wires install-nostash-hooks.sh" no yes
   fi
-  # The stashing installer must not still be used for pre-commit/commit-msg
-  # (pre-push staying on the framework installer is correct and expected).
-  # Captured into a variable rather than piped into a terminal `grep -q`:
-  # under `pipefail`, `grep -q`'s early exit on first match can SIGPIPE an
-  # upstream grep stage and flip the pipeline's exit status.
   stashing_calls=$(grep -vE '^[[:space:]]*#' "$f" 2>/dev/null \
       | grep -E "(pre_commit|pre-commit) install( |$)" \
       | grep -v -- "--hook-type pre-push")

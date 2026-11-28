@@ -13,9 +13,6 @@
 # A third-party tool on another checkout runs directly, not through here:
 # label `suite` refuses a directory option aimed outside the worktree.
 set -euo pipefail
-# refuse a chokepoint seam that differs from the session's launch env.
-# Parameter expansion, not dirname: a PATH-shadowed dirname must not pick
-# what is sourced before the seam guard.
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
@@ -49,13 +46,6 @@ for arg in "$@"; do
     esac
 done
 
-# an untracked test-*.sh is accepted when it is a regular,
-# non-symlink file whose physical path lies inside the worktree, so a RED-first
-# run of a new suite works before its first commit. $1 is the path exactly as
-# bash will execute it (relative to the cwd); $2 the worktree top level.
-# Anything outside the worktree, any symlink (a link can be retargeted after
-# this check) and any link in a parent directory that leaves the worktree is
-# refused - the reason the tracked-only rule existed.
 untracked_suite_in_worktree() {
     local path="$1" top="$2" dir real_top real_dir
     [ -f "$path" ] && [ ! -L "$path" ] || return 1
@@ -82,9 +72,6 @@ if [ "$LABEL" = "suite" ] && [ "${1:-}" = "bash" ]; then
         while [ "${SUITE_PATH#./}" != "$SUITE_PATH" ]; do
             SUITE_PATH="${SUITE_PATH#./}"
         done
-        # on Git-Bash git prints the toplevel in mixed form
-        # (D:/a/repo) while a caller's absolute path is POSIX (/d/a/repo);
-        # strip either. Never empty (an empty pattern would match every path).
         REPO_TOPLEVEL_POSIX="$REPO_TOPLEVEL"
         if command -v cygpath >/dev/null 2>&1; then
             REPO_TOPLEVEL_POSIX=$(cygpath -u "$REPO_TOPLEVEL" 2>/dev/null) || REPO_TOPLEVEL_POSIX="$REPO_TOPLEVEL"
@@ -120,18 +107,11 @@ if [ "$LABEL" = "suite" ] && [ "${1:-}" = "bash" ]; then
     fi
 fi
 
-# label `suite` runs this worktree's suites only.
-# A directory option aimed outside the worktree (`--directory /tmp/fork`,
-# `--cwd=/x`, `-C /x`; the names below) is a tool run on another checkout: wrapping it buys no
-# allow rule, so refuse and name the direct form. `bash <test-*.sh>` was vetted above and a
-# positional path is data, so neither is checked here.
 if [ "$LABEL" = "suite" ] && [ "${1:-}" != "bash" ] && QR_TOP=$(git rev-parse --show-toplevel 2>/dev/null); then
     QR_REAL_TOP=$(cd "$QR_TOP" 2>/dev/null && pwd -P) || QR_REAL_TOP="$QR_TOP"
     qr_prev=""
     for arg in "$@"; do
         qr_path=""
-        # the '..' refusal above misses `--opt=../x`, so a leading '..' after '='
-        # is caught here; every other '..' was refused before this loop.
         case "$arg" in
             --directory=/*|--cwd=/*|--dir=/*|--project=/*|--prefix=/*|--work-tree=/*) qr_path="${arg#*=}" ;;
             --directory=..*|--cwd=..*|--dir=..*|--project=..*|--prefix=..*|--work-tree=..*) qr_path=.. ;;
@@ -145,10 +125,6 @@ if [ "$LABEL" = "suite" ] && [ "${1:-}" != "bash" ] && QR_TOP=$(git rev-parse --
     done
 fi
 
-# label `suite` is a suite chokepoint -- whatever it runs (bash
-# test-*.sh, bun test, node --test) takes a slot of the machine-wide suite
-# budget first, and a busy budget fails loud with rc 75 (SUITE_LOCK_WAIT=<n>
-# waits instead). A missing lib refuses rather than running unbudgeted.
 if [ "$LABEL" = "suite" ]; then
     SEM_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-semaphore.sh"
     # shellcheck source=lib/suite-semaphore.sh
@@ -160,10 +136,7 @@ if [ "$LABEL" = "suite" ]; then
     suite_sem_acquire suite "bash scripts/quiet-run.sh suite -- $*" || SEM_RC=$?
     [ "$SEM_RC" -eq 0 ] || exit "$SEM_RC"
     trap suite_sem_release EXIT
-    # No suite reads the operator's OS keyring.
     export HIMMEL_SECRETS_KEYRING=off
-    # No suite writes the live quota state (gh-quota.sh): a stubbed 0 there
-    # would pause the station's real scans. A caller's own dir is kept.
     if [ -z "${HIMMEL_QUOTA_DIR:-}" ]; then
         QR_QUOTA_DIR=$(mktemp -d "${TMPDIR:-/tmp}/quiet-run-quota.XXXXXX") || { # prim-ok: named for its owner so a leftover dir is traceable; removed by the EXIT trap below
             echo "ERR quiet-run: cannot make a scratch HIMMEL_QUOTA_DIR" >&2
@@ -182,15 +155,10 @@ LOG="${TMPDIR:-/tmp}/quiet-run-${LABEL}-$(date +%Y%m%d-%H%M%S)-$$.log"
     echo ""
 } >>"$LOG"
 
-# a wrapper that dies leaves its command (and everything that
-# command spawned) running with no owning session. Run the command as its own
-# process group (`set -m`; unlike a bare `&` it keeps stdin) and, on
-# TERM/INT/HUP, reap that whole group before exiting 128+signal.
 # shellcheck disable=SC2329,SC2317  # invoked only through the traps below
 reap() {
     local sig="$1" code="$2" i=0
     trap '' TERM INT HUP
-    # A signal can land between the spawn and `CHILD=$!`; $! still names the job.
     CHILD="${CHILD:-${!:-}}"
     if [ -z "$CHILD" ]; then
         echo "ERR quiet-run $LABEL killed by $sig before the command started (log: $LOG)" >&2
@@ -229,9 +197,6 @@ if [ "$LABEL" = "suite" ]; then
         suite_ledger_append "${SUITE_PATH:-$*}" "$RC" "$(( $(date +%s) - START ))" || true
     fi
 fi
-# The one-line `OK quiet-run <label> (...)` / `ERR quiet-run <label> exit=<rc> (...)`
-# shape is read by scripts/eval/lane-quality/trajectory.py as a test run's outcome
-#  - keep it stable.
 if [ "$RC" -eq 0 ]; then
     DUR=$(( $(date +%s) - START ))
     echo "OK quiet-run $LABEL (${DUR}s, log: $LOG)"

@@ -20,7 +20,6 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
 # shellcheck disable=SC1091
 if . "$SCRIPT_DIR/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 # shellcheck source=lib/handover-path.sh
@@ -71,8 +70,6 @@ root:       ${root:-<unresolved>}
 HANDOVER_DIR=${HANDOVER_DIR:-<unset>}
 EOF
 
-# Diagnostic checks. status reports only; doctor exits 1 on the first
-# issue so CI/pre-push can gate on it.
 issues=0
 issue() {
     echo "  - $1"
@@ -84,10 +81,6 @@ if [ "$resolve_rc" -ne 0 ]; then
     echo "issues:"
     issue "resolver failed (rc=$resolve_rc) — see stderr above"
 elif [ "$mode" = "B" ]; then
-    # Mode B sanity: external root should NOT live inside the current
-    # repo (that defeats the point of externalising). Use prefix match
-    # on resolved paths; both came through `cd && pwd` so are
-    # canonical-ish.
     if repo_root=$(git rev-parse --show-toplevel 2>/dev/null); then
         repo_real=$(cd "$repo_root" && pwd)
         case "$root" in

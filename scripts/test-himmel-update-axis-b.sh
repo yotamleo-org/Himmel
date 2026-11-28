@@ -46,13 +46,8 @@ fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-# vm.mode comes from each case's fixture HOME or the seam below,
-# never from the operator's shell.
 unset HIMMEL_VM_MODE_CONFIG HIMMEL_UPDATE_VM_ACK
 
-# A deterministic copy of the caller's executable search path with uname -s
-# stubbed. This exercises the Linux lane regardless of the host OS; a case can
-# override the stub OS.
 NO_PWSH_BIN="$TMP/no-pwsh-bin"
 mkdir -p "$NO_PWSH_BIN"
 REAL_UNAME="$(command -v uname)"
@@ -65,9 +60,6 @@ else
 fi
 SH
 chmod +x "$NO_PWSH_BIN/uname"
-# The same stub alone in its own dir, prepended to PATH by run_update and
-# run_only_cli_proxy: sync_cli_proxy is Linux-only, so on a macOS host the
-# cli-proxy cases must still see Linux.
 UNAME_BIN="$TMP/uname-bin"
 mkdir -p "$UNAME_BIN"
 cp "$NO_PWSH_BIN/uname" "$UNAME_BIN/uname"
@@ -87,8 +79,6 @@ fail=0
 assert_pass() { pass=$((pass + 1)); echo "  PASS: $1"; }
 assert_fail() { fail=$((fail + 1)); echo "  FAIL: $1"; }
 
-# grepq — `grep -q` with NO pipeline (pipefail + SIGPIPE would report a
-# SUCCESSFUL early match as a failed pipeline;).
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 assert_contains() {
     local desc="$1" pattern="$2" actual="$3"
@@ -109,8 +99,6 @@ assert_eq() {
 
 _repo_counter=0
 
-# Build a mock upstream bare repo + a clone carrying himmel-update.sh and the
-# libs it sources, all COMMITTED so the tree starts clean. Sets CHECKOUT_DIR.
 make_mock_clone() {
     _repo_counter=$((_repo_counter + 1))
     local base="$TMP/repo_${_repo_counter}"
@@ -150,14 +138,7 @@ make_mock_clone() {
     CHECKOUT_DIR="$clone"
 }
 
-# --roll is now the ONE call sync_cli_proxy issues, so the fake
-# lane owns the stop -> install -> restart sequencing internally instead of
-# himmel-update.sh issuing three separate invocations. The rc knobs keep their
-# old positional meaning; $3 (the call log) records only the OUTER invocation
-# ("--roll", once) -- matching what a real caller sees, since the fake's own
-# internal stop/install/restart bookkeeping is no longer separately observable
-# from outside a single subcommand.
-write_fake_linux_lane() {   # <clone> <version> <call-log> [install-rc] [stop-rc] [restart-rc]
+write_fake_linux_lane() {
     mkdir -p "$1/scripts/setup"
     printf 'running\n' > "$3.state"
     cat > "$1/scripts/setup/cli-proxy-lane.sh" <<SH
@@ -189,15 +170,12 @@ SH
     git -C "$1" commit --quiet -m "fake linux lane"
 }
 
-# A fake lane carrying only the VERSION pin, for cases that never roll.
-write_fake_lane() {   # <clone> <version>
+write_fake_lane() {
     write_fake_linux_lane "$1" "$2" "$TMP/unused-lane-calls"
 }
 
-make_claude_stub() {   # <path> <exit-code> [call-log]
+make_claude_stub() {
     if [ -n "${3:-}" ]; then
-        # SC2016: `$4` must reach the GENERATED stub verbatim — expanding it
-        # here would bake this shell's own $4 into the stub.
         # shellcheck disable=SC2016
         printf '#!/bin/sh\necho "$4" >> "%s"\nexit %s\n' "$3" "$2" > "$1"
     else
@@ -206,9 +184,7 @@ make_claude_stub() {   # <path> <exit-code> [call-log]
     chmod +x "$1"
 }
 
-# Run himmel-update.sh in the mock clone under a fake HOME. Extra env is passed
-# through the caller's own `env` prefix via RUN_ENV (space-separated K=V).
-run_update() {   # <clone> <fake-home> <claude-stub> [args...]
+run_update() {
     local clone="$1" fh="$2" stub="$3"; shift 3
     mkdir -p "$fh"
     unset CLAUDE_CONFIG_DIR
@@ -238,12 +214,6 @@ echo ""
 echo "Test 2: --only <item> runs ONE step, not the chain"
 OUT="$(run_update "$CLONE1" "$FH1" "$STUB1" --only marketplace)"; RC=$?
 assert_eq "--only marketplace exits 0" "0" "$RC"
-# EVERY selectable item must have its function defined ABOVE the dispatch. Two
-# of the three advisory ones were moved there when --only was added and
-# sync_graphify was missed, so `--only graphify` died with
-# "sync_graphify: command not found" and exited 127 before the status table
-# (CodeRabbit, PR #1928). Walk the whole list rather than spot-checking one:
-# a spot check is what let this through the first time.
 for _item in pull marketplace jira_cli qmd_fork hermes luna_template graphify cli_proxy marketplaces; do
     _o="$(run_update "$CLONE1" "$FH1" "$STUB1" --only "$_item")"; _r=$?
     assert_not_contains "--only $_item resolves its function" "command not found" "$_o"
@@ -255,7 +225,6 @@ for _item in pull marketplace jira_cli qmd_fork hermes luna_template graphify cl
     assert_contains "--only $_item still prints the status table" "==> update chain status" "$_o"
 done
 assert_contains "--only marketplace ran the marketplace step" "marketplace  *updated" "$OUT"
-# The whole point of --only: the dependency chain is NOT walked.
 assert_not_contains "--only did NOT run the chain" "\\[1/6\\]" "$OUT"
 assert_not_contains "--only did NOT run the jira dist rebuild" "\\[3/6\\]" "$OUT"
 assert_contains "--only still prints the status table" "==> update chain status" "$OUT"
@@ -388,15 +357,9 @@ OUT="$(USERPROFILE='' HOME="$FH1" HIMMEL_UPDATE_CLAUDE_BIN="$STUB1" HERMES_HOME=
 assert_eq "--only pull + autostash exits 0" "0" "$RC"
 assert_contains "--only pull + autostash prints the autostashing notice" "autostashing local changes" "$OUT"
 assert_not_contains "--only pull + autostash does not refuse" "refusing to pull into a dirty tree" "$OUT"
-# A no-op --autostash (e.g. `pull` alone, upstream not actually conflicting)
-# would also print the notice and exit 0 — assert the reapply actually
-# happened: the dirty content survived, the stash was popped (not left
-# dangling), and the tree is still dirty with that same edit.
 assert_contains "--only pull + autostash preserves the dirty edit's content" "dirty" "$(cat "$CLONE1/file.txt")"
 assert_eq "--only pull + autostash leaves no stash behind" "" "$(git -C "$CLONE1" stash list)"
 assert_contains "--only pull + autostash leaves the tree dirty with the restored edit" "file.txt" "$(git -C "$CLONE1" status --porcelain -- file.txt)"
-# --autostash reapplies the dirty edit after the pull — reset so later tests
-# reusing CLONE1 cannot depend on test order.
 git -C "$CLONE1" checkout --quiet -- file.txt
 
 echo ""
@@ -430,7 +393,6 @@ printf '1.0.0\n' > "$FH5/.cli-proxy-api/cli-proxy-api.version"
 OUT="$(run_update "$CLONE5" "$FH5" "$STUB1" --check)"; RC=$?
 assert_eq "--check exits 0 with a behind host" "0" "$RC"
 assert_contains "behind host names both versions" "behind: host v1.0.0 < pin v9.9.9" "$OUT"
-# --check must stay a zero-mutation dry run: no roll.
 assert_not_contains "--check never rolls the host" "rolling host" "$OUT"
 
 echo ""
@@ -469,25 +431,15 @@ assert_eq "--check invoked the claude stub ZERO times" "" "$(cat "$CALLLOG")"
 
 echo ""
 echo "Test 8b: cli-proxy roll — an AHEAD host is left alone, never downgraded"
-# A bare `!=` treated newer-than-pin as drift and rolled the host BACKWARDS
-# while printing it as an upgrade. Pin is 9.9.9.
 printf '99.0.0\n' > "$FH5/.cli-proxy-api/cli-proxy-api.version"
 OUT="$(run_update "$CLONE5" "$FH5" "$STUB1" --check)"; RC=$?
 assert_eq "--check exits 0 with an ahead host" "0" "$RC"
 assert_contains "an ahead host is reported as not-behind" "not behind: host" "$OUT"
-# Match the check-mode BEHIND line's own shape ("v… < pin v…"), not the bare
-# word "behind" — the not-behind message contains it as a substring.
 assert_not_contains "an ahead host is never called behind" "< pin" "$OUT"
 assert_not_contains "an ahead host is never rolled" "rolling host" "$OUT"
 
 echo ""
 echo "Test 8c: cli-proxy roll — an UNPARSEABLE stamp is never rolled"
-# 'custom' used to parse to (0,0,0) and read as behind everything, triggering an
-# unattended roll that clobbered a hand-built install.
-# "Cannot compare" must be its own outcome, not a silent "behind".
-# 'custom' is the obvious shape; '1.custom' is the one that got through a
-# leading-component-only check by degrading its tail to 0 -> (1,0,0) -> "behind"
-# -> rolled anyway. Both must land in cannot-compare.
 for _bad in custom 1.custom 1.2.x ""; do
     printf '%s\n' "$_bad" > "$FH5/.cli-proxy-api/cli-proxy-api.version"
     OUT="$(run_update "$CLONE5" "$FH5" "$STUB1" --check)"; RC=$?
@@ -495,7 +447,6 @@ for _bad in custom 1.custom 1.2.x ""; do
     assert_not_contains "stamp '${_bad:-<empty>}' is never called behind" "< pin" "$OUT"
     assert_not_contains "stamp '${_bad:-<empty>}' is never rolled" "rolling host" "$OUT"
 done
-# The last iteration's output still holds; assert the operator-facing text once.
 printf 'custom\n' > "$FH5/.cli-proxy-api/cli-proxy-api.version"
 OUT="$(run_update "$CLONE5" "$FH5" "$STUB1" --check)"
 assert_contains "an unparseable stamp is reported as unverifiable" "cannot verify" "$OUT"
@@ -503,9 +454,6 @@ assert_contains "and hands over the manual roll command" "cli-proxy-lane.sh.* --
 
 echo ""
 echo "Test 8d: cli-proxy roll — a PRERELEASE is behind the same stable pin"
-# Pin is 9.9.9. A prerelease sorts below the same stable core (semver), so
-# 9.9.9-rc1 must roll FORWARD to the pin — convergence, not a downgrade. Build
-# metadata carries no ordering, so 9.9.9+build must read as equal (leave alone).
 printf '9.9.9-rc1\n' > "$FH5/.cli-proxy-api/cli-proxy-api.version"
 OUT="$(run_update "$CLONE5" "$FH5" "$STUB1" --check)"; RC=$?
 assert_eq "--check exits 0 with a prerelease stamp" "0" "$RC"
@@ -515,21 +463,15 @@ assert_not_contains "a prerelease is not treated as unverifiable" "cannot verify
 printf '9.9.9+build17\n' > "$FH5/.cli-proxy-api/cli-proxy-api.version"
 OUT="$(run_update "$CLONE5" "$FH5" "$STUB1" --check)"; RC=$?
 assert_eq "--check exits 0 with build metadata" "0" "$RC"
-# The literal-equality fast path does not fire (the strings differ), so this
-# lands in the comparator and must come out EQUAL -> "not behind" -> left alone.
 assert_contains "build metadata carries no ordering — reads as not-behind" "not behind: host v9.9.9+build17" "$OUT"
 assert_not_contains "build metadata is never called behind" "< pin" "$OUT"
 assert_not_contains "build metadata is never rolled" "rolling host" "$OUT"
 
 echo ""
 echo "Test 9: cli-proxy roll — APPLY mode actually rolls the host"
-# The state-changing path: every case above asserts on
-# --check, which shells out to nothing. Here `--only cli_proxy` drives JUST that
-# step against a fake lane that logs its arguments, so the roll is exercised
-# without a pull/marketplace/jira-dist cycle and without touching a real proxy.
 C5LOG="$TMP/c5-lane-calls"; : >"$C5LOG"
 write_fake_linux_lane "$CLONE5" "9.9.9" "$C5LOG"
-run_only_cli_proxy() {   # <clone> <fake-home>
+run_only_cli_proxy() {
     local clone="$1" fh="$2"
     mkdir -p "$fh"
     PATH="$UNAME_BIN:$PATH" \
@@ -645,13 +587,9 @@ assert_eq "an unverifiable Linux stamp never invokes the lane" "" "$(cat "$LINUX
 
 echo ""
 echo "Test 9v: cli-proxy roll — VM proof first: vm.mode gates the roll"
-# The roll is a VM-proof step (pin-holds.json cli-proxy-api). local/remote roll
-# and name the route; a configured none HOLDS unless `--only cli_proxy` carries
-# HIMMEL_UPDATE_VM_ACK=<existing rollback point>; a resolver error HOLDS with
-# "fix the config" only, an ack ignored. Every config is a fixture file.
 write_fake_linux_lane "$LINUXCLONE" "8.8.8" "$LINUXLOG"
 VMC="$TMP/vm-cfg.json"
-vm_roll() {   # <config json> [ack path] -> $OUT $RC, lane log
+vm_roll() {
     printf '%s\n' "$1" > "$VMC"
     printf '1.0.0\n' > "$LINUXHOME/.cli-proxy-api/cli-proxy-api.version"
     : >"$LINUXLOG"
@@ -700,8 +638,6 @@ OUT="$(HIMMEL_VM_MODE_CONFIG="$VMC" PATH="$NO_PWSH_BIN" run_update "$LINUXCLONE"
 assert_eq "malformed vm config: exits 1" "1" "$RC"
 assert_eq "malformed vm config: the lane never runs" "" "$(cat "$LINUXLOG")"
 
-# The full chain never rolls under a configured none, ack or not: the ack is an
-# `--only cli_proxy` operator action, never an unattended update.
 printf '{"vm":{"mode":"none"}}\n' > "$VMC"
 : >"$C5LOG"
 printf '1.0.0\n' > "$FH5/.cli-proxy-api/cli-proxy-api.version"
@@ -713,15 +649,10 @@ printf '1.0.0\n' > "$LINUXHOME/.cli-proxy-api/cli-proxy-api.version"
 
 echo ""
 echo "Test 10: cli-proxy roll — a REFUSED bounce warns, never aborts the update"
-# The lane refusing under a live codex-lane client is the expected
-# non-zero here. It must stay advisory: warn with the re-run command, rc 0.
 : >"$C5LOG"
 write_fake_linux_lane "$CLONE5" "9.9.9" "$C5LOG" 1
 printf '1.0.0\n' > "$FH5/.cli-proxy-api/cli-proxy-api.version"
 OUT="$(run_only_cli_proxy "$CLONE5" "$FH5")"; RC=$?
-# --only cli_proxy PROPAGATES the failure: the operator asked for exactly this
-# step and is entitled to a truthful exit code. (Inside the full run the
-# advisory block still swallows it — asserted by test 13 below.)
 assert_eq "--only cli_proxy propagates a failed roll (rc 1)" "1" "$RC"
 assert_contains "warns that the roll did not complete" "roll did not complete" "$OUT"
 assert_contains "names the host version it stayed on" "host stays on v1.0.0" "$OUT"
@@ -730,10 +661,6 @@ assert_not_contains "never retries with --force on the operator's behalf" "force
 
 echo ""
 echo "Test 11: cli-proxy roll — APPLY mode with an AHEAD host completes"
-# Regression: _cli_proxy_version_cmp's bare `cmd; rc=$?` tripped errexit on a
-# non-zero cmp_rc (1 = not behind) and killed the whole script BEFORE cmp_rc
-# was ever captured — masked in --check mode by the `|| true` at the check
-# call site, but --only (like the apply block) calls sync_cli_proxy bare.
 write_fake_linux_lane "$CLONE5" "9.9.9" "$C5LOG"
 : >"$C5LOG"
 printf '99.0.0\n' > "$FH5/.cli-proxy-api/cli-proxy-api.version"
@@ -757,8 +684,6 @@ assert_eq "an uncomparable stamp never invokes the lane" "" "$(cat "$C5LOG")"
 
 echo ""
 echo "Test 13: a failed cli-proxy roll never aborts a FULL himmel update"
-# The other half of the same contract: advisory inside the chain run, truthful
-# under --only. A roll failure must not take down an entire update.
 write_fake_linux_lane "$CLONE5" "9.9.9" "$C5LOG" 1
 : >"$C5LOG"
 printf '1.0.0\n' > "$FH5/.cli-proxy-api/cli-proxy-api.version"
@@ -781,12 +706,6 @@ assert_eq "lane pins match cli-proxy-api synced_base" "$REGISTRY_PIN" "$SH_PIN"
 
 echo ""
 echo "Test 15: graphify uv-missing skip is loud"
-# sync_graphify used to print `skip: uv not on PATH` and finish green with NO
-# status-table row, so graphify never installed and every graphify surface
-# failed later with no pointer back. It must now name the gap in the table and
-# print the platform-correct install hint. NO_UV_BIN is NO_PWSH_BIN (a copy of
-# the caller's PATH with a uname stub) minus uv/uvx, so the case holds on a
-# host that has uv installed.
 NO_UV_BIN="$TMP/no-uv-bin"
 mkdir -p "$NO_UV_BIN"
 for _exe in "$NO_PWSH_BIN"/*; do
@@ -810,25 +729,19 @@ assert_not_contains "no-uv (Linux): no brew hint" "brew install uv" "$OUT"
 OUT="$(PATH="$NO_UV_BIN" HIMMEL_TEST_UNAME_S=Darwin run_update "$CLONE15" "$FH15" "$STUB15" --only graphify)"
 assert_contains "no-uv (macOS): brew hint" "brew install uv" "$OUT"
 assert_not_contains "no-uv (macOS): no astral hint" "astral.sh/uv/install.sh" "$OUT"
-# The full apply chain must surface it too — it is the run an operator reads.
 OUT="$(PATH="$NO_UV_BIN" run_update "$CLONE15" "$FH15" "$STUB15")"; RC=$?
 assert_contains "full run without uv: graphify row is in the status table" "graphify  *skipped  *uv missing" "$OUT"
-# With uv present the row must NOT claim a skip.
 UV_OK_BIN="$TMP/uv-ok-bin"; mkdir -p "$UV_OK_BIN"
 printf '#!/bin/sh\nexit 0\n' > "$UV_OK_BIN/uv"; chmod +x "$UV_OK_BIN/uv"
 OUT="$(PATH="$UV_OK_BIN:$NO_UV_BIN" run_update "$CLONE15" "$FH15" "$STUB15" --only graphify)"
 assert_not_contains "uv present: no uv-missing row" "uv missing" "$OUT"
 
-# --graphify-only is the standing way to clear a pin-sync skip from
-# a slot with no live session; it is the same step as --only graphify.
 OUT="$(PATH="$NO_UV_BIN" run_update "$CLONE15" "$FH15" "$STUB15" --graphify-only)"; RC=$?
 assert_eq "--graphify-only exits 0 (advisory)" "0" "$RC"
 assert_contains "--graphify-only runs only the graphify step" "graphify  *skipped  *uv missing" "$OUT"
 assert_not_contains "--graphify-only does not run the chain" "git pull --ff-only" "$OUT"
 assert_contains "graphify step names --graphify-only as the way to clear a held skip" "himmel-update.sh --graphify-only" "$OUT"
 
-# A held-guard skip must leave a non-OK table row (never an empty one that
-# reads as up to date) naming the count, versions and the clearing command.
 HELD_BIN="$TMP/held-bin"; mkdir -p "$HELD_BIN" "$TMP/held-tools/graphifyy"
 printf 'requirements = [{ name = "graphifyy", extras = [] }]\n' > "$TMP/held-tools/graphifyy/uv-receipt.toml"
 # shellcheck disable=SC2016
@@ -842,7 +755,6 @@ assert_contains "held guard: status row names the clearing command" "pin NOT adv
 OUT="$(PATH="$HELD_BIN:$NO_UV_BIN" GRAPHIFY_MCP_HOLDERS=2 UV_TOOL_DIR="$TMP/held-tools" run_update "$CLONE15" "$FH15H" "$STUB15" --graphify-only)"
 assert_contains "held guard: second run reads 2 consecutive" "graphify  *skipped  *2 consecutive skip(s)" "$OUT"
 
-# An exported CLAUDE_CONFIG_DIR (the lane wrappers set it) must not receive the skip counter.
 LEAK15="$TMP/leak15"; mkdir -p "$LEAK15"
 OUT="$(CLAUDE_CONFIG_DIR="$LEAK15" PATH="$HELD_BIN:$NO_UV_BIN" GRAPHIFY_MCP_HOLDERS=2 UV_TOOL_DIR="$TMP/held-tools" run_update "$CLONE15" "$TMP/home15i" "$STUB15" --graphify-only)"
 assert_eq "held guard: exported CLAUDE_CONFIG_DIR is not written to" "0" "$(find "$LEAK15" -type f | wc -l | tr -d ' ')"

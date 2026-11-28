@@ -58,30 +58,17 @@ if [ ! -r "$TEMPLATE_JSON" ]; then
   exit 1
 fi
 
-# <himmel-path> in a "directory" source's path is a placeholder the
-# installer expands to the target repo root (scripts/machine-setup/
-# install-plugins.sh). Here there is no install target — default to the
-# repo root implied by the template's own location (docs/setup/<file> is
-# always two levels under the repo root), env-overridable for tests whose
-# fixture templates live elsewhere.
 if [ -z "${HIMMEL_PATH_ROOT:-}" ]; then
   tmpl_dir="$(dirname -- "$TEMPLATE_JSON")"
   HIMMEL_PATH_ROOT="$(cd -- "$tmpl_dir/../.." 2>/dev/null && pwd || printf '%s' "$tmpl_dir/../..")"
 fi
 
-# Resolve a (possibly relative, possibly <himmel-path>-prefixed) directory
-# path against $1=base. Prints the resolved path; does not require the
-# directory to exist (a missing target is reported by the caller).
 resolve_dir_path() {
   local base="$1" p="$2"
   case "$p" in
     "<himmel-path>"*) p="${HIMMEL_PATH_ROOT}${p#<himmel-path>}" ;;
   esac
   case "$p" in
-    # A leading POSIX / is absolute everywhere; a drive-letter prefix
-    # (C:/... or C:\...) is absolute on the explicitly supported Git Bash
-    # platform — without this branch it would
-    # be treated as relative and wrongly prefixed with $base.
     /*|[A-Za-z]:[/\\]*) : ;;
     *) p="$base/$p" ;;
   esac
@@ -90,10 +77,6 @@ resolve_dir_path() {
 
 bad=""
 
-# Applies the hermetic predicate to every plugin entry in the
-# marketplace.json under directory $1, transitively. $2=depth (1 = the
-# top-level directory-sourced marketplace itself), $3=label for diagnostics,
-# $4=space-separated ancestor directories (cycle guard).
 check_marketplace_dir() {
   local dir="$1" depth="$2" label="$3" ancestors="$4" mpjson mp_extract mp_err jq_rc
   case " $ancestors " in
@@ -126,14 +109,6 @@ check_marketplace_dir() {
     return
   fi
 
-  # NUL-delimited (never @tsv): @tsv backslash-escapes ("\" -> "\\") and a
-  # plain `read -r` does not un-escape it, so a nested Windows path using
-  # backslash separators would reach resolve_dir_path doubled.
-  # Extracted to a temp file first (not straight into process substitution)
-  # so jq's own exit status is checked: a `while read < <(cmd)` loop never
-  # sees cmd's exit code, so a jq error mid-stream (e.g. a non-object
-  # plugins[] entry, or an entry whose .source is neither an object nor a
-  # string) would leave $bad untouched and PASS a malformed marketplace.
   mp_extract="$(mktemp)" || { bad="$bad  $label (mktemp failed while extracting marketplace.json plugins)
 "; return; }
   mp_err="$(mktemp)" || { rm -f "$mp_extract"; bad="$bad  $label (mktemp failed while extracting marketplace.json plugins)
@@ -170,10 +145,6 @@ check_marketplace_dir() {
 "
         ;;
       STRING)
-        # Absolute/traversal checks run against a backslash-normalized copy
-        # so a mixed-separator path (e.g. "plugins/..\../outside") can't slip
-        # through by matching neither the all-slash nor all-backslash pattern
-        # alternatives.
         pdetail_norm=${pdetail//\\//}
         case "$pdetail" in
           *://*)
@@ -194,7 +165,7 @@ check_marketplace_dir() {
                 bad="$bad  $label > $pname (source: STRING, but value escapes the marketplace tree via a \"..\" path segment, not a relative path: $pdetail)
 "
                 ;;
-              *) ;; # relative path within this marketplace's own tree — hermetic
+              *) ;;
             esac
             ;;
         esac
@@ -220,11 +191,6 @@ check_marketplace_dir() {
   rm -f "$mp_extract"
 }
 
-# The install set (install-plugins.sh:261-270) is
-# enabledPlugins-true (the ALWAYS tier) UNION onDemandPlugins' keys (the
-# ON-DEMAND tier — installed by install-plugins.sh but left disabled, e.g.
-# codex@openai-codex, so it still needs a hermetic marketplace source). A
-# `false` entry ABSENT from onDemandPlugins is genuinely never installed.
 specs="$(jq -r '
   ((.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key),
   ((.onDemandPlugins // {}) | keys[])

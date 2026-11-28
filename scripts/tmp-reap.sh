@@ -38,13 +38,8 @@ while [ "$#" -gt 0 ]; do
     esac
     shift
 done
-# Scoped: only the judged PR's judge dirs (j<N>, j<N>[a-z]) and the one
-# session dir; no fixtures, no cache-break copy, the same 6 h floor on judge dirs as the unscoped sweep, none on the session
-# (liveness and the census still apply). Never a fleet-wide sweep. A judge dir's .holder
-# (judge_holder, below) overrides the floor: a live holder is always kept, a dead one reaped at once.
 SCOPED=0; [ -n "$SCOPE_JUDGE$SCOPE_SESSION" ] && SCOPED=1
 command -v jq >/dev/null 2>&1 || { echo "tmp-reap: jq is required" >&2; exit 2; }
-# liveness is read from /proc: without it nothing can be proven dead, so never apply
 if [ "$APPLY" = 1 ] && [ ! -r /proc/self/stat ]; then echo "tmp-reap: /proc is unreadable, refusing --apply" >&2; exit 2; fi
 
 TMP_ROOT="${TMP_REAP_TMP_ROOT:-/tmp}"
@@ -52,17 +47,17 @@ CLAUDE_ROOT="$TMP_ROOT/claude-$(id -u)"
 ARCHIVE="${TMP_REAP_ARCHIVE_ROOT:-$HOME/.himmel/eval/archive}"
 SESSIONS="${TMP_REAP_SESSIONS_DIR:-$HOME/.claude/sessions}"
 MANIFEST="$ARCHIVE/MANIFEST.jsonl"
-JUDGE_AGE=21600     # 6 h
-FIXTURE_AGE=3600    # 1 h
-SESSION_AGE=3600    # 1 h floor on a dead session dir: a just-created dir may predate its sessions file
+JUDGE_AGE=21600
+FIXTURE_AGE=3600
+SESSION_AGE=3600
 MAX_BYTES=5242880
 NOW="$(date +%s)"
 MONTH="$(date +%Y-%m)"
 FAMILIES="mog-run.* mog-home.* himmel-git-empty-template.* himmel-fixture.* himmel-prov.* capguard-* poller-* cr-floor-probe-* clean-sandbox.* rt-tarball-out.*"
-if [ "$SCOPED" = 1 ]; then FAMILIES=""; SESSION_AGE=0; fi   # judge floor stays 6 h unless the dir's .holder proves its judge dead (judge_holder)
+if [ "$SCOPED" = 1 ]; then FAMILIES=""; SESSION_AGE=0; fi
 
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo "$NOW"; }
-sha() { # sha256 hex of a file, non-zero when neither tool can read it
+sha() {
     local s
     s="$(sha256sum "$1" 2>/dev/null)" || s="$(shasum -a 256 "$1" 2>/dev/null)" || return 1
     printf '%s\n' "${s%% *}"
@@ -70,7 +65,6 @@ sha() { # sha256 hex of a file, non-zero when neither tool can read it
 owner() { stat -c %u "$1" 2>/dev/null || stat -f %u "$1" 2>/dev/null; }
 size_kb() { du -sk "$1" 2>/dev/null | cut -f1; }
 
-# /proc/<pid>/stat field 22 (starttime), taken after the last ')' so a comm with spaces cannot shift it.
 proc_start() {
     local s
     s="$(cat "/proc/$1/stat" 2>/dev/null)" || return 1
@@ -81,7 +75,6 @@ proc_start() {
     echo "$1"
 }
 
-# Session ids whose pid is alive AND whose start time matches procStart (guards pid reuse).
 LIVE_IDS=""; LIVE_PIDS=""; DEAD_START_MIN=""
 if [ -d "$SESSIONS" ]; then
     for f in "$SESSIONS"/*.json; do
@@ -93,7 +86,6 @@ if [ -d "$SESSIONS" ]; then
             LIVE_IDS="$LIVE_IDS
 $1"; LIVE_PIDS="$LIVE_PIDS $2"; continue
         fi
-        # a dead session with a dir on disk: keep the oldest start (see detached())
         case "$3" in ''|*[!0-9]*) continue ;; esac
         set -- "$1" "$2" "$3" "$CLAUDE_ROOT"/-*/"$1"
         [ -d "$4" ] && { [ -z "$DEAD_START_MIN" ] || [ "$3" -lt "$DEAD_START_MIN" ]; } && DEAD_START_MIN="$3"
@@ -104,17 +96,8 @@ session_live() { case "$LIVE_IDS
 $1
 "*) return 0 ;; esac; return 1; }
 
-# Every cwd / open-fd path of a process, filtered to the scanned roots once. A pid
-# whose cwd cannot be read is counted by owner: an unreadable same-uid entry could
-# hide a live dir, so --apply refuses; other-uid ones only warn. A zombie holds no cwd.
 CENSUS_WARNED=0
-# A non-dumpable same-uid process (desktop daemons with file caps or setgid) always has an unreadable
-# cwd. It is detached when its ppid chain reads cleanly to pid 1 and crosses no live session pid: it
-# cannot then be a descendant of a session, so it holds no session's scratch. Unknown = not detached.
-# a child a DEAD session spawned also reaches pid 1 yet can hold that session's scratch, so a
-# process that started at or after the oldest dead session dir's procStart (same clock ticks) is not detached;
-# an unknown start time is not detached either.
-detached() { # <pid>
+detached() {
     local pid="$1" hops=0 s st
     if [ -n "$DEAD_START_MIN" ]; then
         s="$(cat "${TMP_REAP_PROC:-/proc}/$pid/stat" 2>/dev/null)" || return 1
@@ -140,11 +123,11 @@ detached() { # <pid>
 }
 census() {
     local proc="${TMP_REAP_PROC:-/proc}" me="${TMP_REAP_UID:-$(id -u)}" raw same other det o st
-    if [ ! -d "$proc" ]; then   # no census root = no liveness snapshot at all
+    if [ ! -d "$proc" ]; then
         echo "tmp-reap: census root $proc is not a directory; refusing" >&2
         [ "$APPLY" = 1 ] && exit 2
     fi
-    set -- "$proc"/[0-9]*   # census takes no arguments; reuse the positionals
+    set -- "$proc"/[0-9]*
     if [ -d "$proc" ] && { [ ! -r "$proc" ] || [ ! -x "$proc" ] || [ ! -e "$1" ]; }; then
         echo "tmp-reap: census root $proc lists no process (unreadable or empty); refusing" >&2
         [ "$APPLY" = 1 ] && exit 2
@@ -152,12 +135,12 @@ census() {
     raw="$(
         for p in "$proc"/[0-9]*; do
             if ! readlink "$p/cwd" 2>/dev/null; then
-                [ -d "$p" ] || continue   # exited mid-walk
-                st="$(cat "$p/stat" 2>/dev/null)"; st="${st##*) }"   # state follows the LAST ')' (a comm may hold ') Z ')
+                [ -d "$p" ] || continue
+                st="$(cat "$p/stat" 2>/dev/null)"; st="${st##*) }"
                 case "$st" in ("Z "*) continue ;; esac
-                o="$(owner "$p")"   # an unknown owner counts as same-uid: unknown is never safe
-                [ -n "$o" ] || [ -d "$p" ] || continue   # exited between the checks: not unknown, just gone
-                case "$o" in (''|*[!0-9]*) o="$me" ;; esac   # non-numeric (the fs report of a stat -f fallback) is unknown too
+                o="$(owner "$p")"
+                [ -n "$o" ] || [ -d "$p" ] || continue
+                case "$o" in (''|*[!0-9]*) o="$me" ;; esac
                 if [ "$o" != "$me" ]; then echo '@@unread other'
                 elif detached "${p##*/}"; then echo '@@unread detached'
                 else echo '@@unread same'; fi
@@ -185,7 +168,7 @@ census() {
     CENSUS_WARNED=1
 }
 census
-in_use() { # a process cwd or open fd at or under $1
+in_use() {
     local p
     [ -n "$OPEN_PATHS" ] || return 1
     while IFS= read -r p; do
@@ -196,13 +179,7 @@ EOF
     return 1
 }
 
-# Judge holder: scripts/judge-dir.sh writes <dir>/.holder = "<pid> <starttime>"
-# (starttime = /proc/<pid>/stat field 22; the pid is the judge's nearest claude-session ancestor).
-# live = pid alive with the SAME start time; dead = pid gone or a different start time (pid reuse);
-# unknown = no/garbled holder, no starttime recorded ("-", a platform without /proc), or an unreadable
-# /proc: unknown is never dead, it takes the 6 h-floor path. An in-process console-judge shares its
-# parent's claude process, so its dir reads live until that session exits: fails safe, toward keep.
-judge_holder() { # <dir>: live | dead | unknown
+judge_holder() {
     local h pid st cur
     h="$(cat "$1/.holder" 2>/dev/null)" || { echo unknown; return; }
     set -f; set -- $h; set +f
@@ -211,11 +188,10 @@ judge_holder() { # <dir>: live | dead | unknown
     pid="$1"; st="$2"
     [ -r /proc/self/stat ] || { echo unknown; return; }
     if [ ! -d "/proc/$pid" ]; then echo dead; return; fi
-    cur="$(proc_start "$pid")" || { echo unknown; return; }   # alive but unreadable: not provably dead
+    cur="$(proc_start "$pid")" || { echo unknown; return; }
     if [ "$cur" = "$st" ]; then echo live; else echo dead; fi
 }
 
-# kind of a whitelisted file name, or empty
 file_kind() {
     case "$1" in
         suite-verdicts.txt|commit.txt|pr-title.txt|pr-body.md) echo pr-verdicts ;;
@@ -223,29 +199,27 @@ file_kind() {
     esac
 }
 
-whitelist_files() { # <dir>: files worth keeping, never inside a checkout/fixture dir
+whitelist_files() {
     find "$1" \( -type d \( -name base -o -name head -o -name fx -o -name tree -o -name stub -o -name exp \
         -o -name probe -o -name cwd -o -name home -o -name hh -o -name fxrepo -o -name .git -o -name node_modules \) -prune \) \
         -o -type f -size -$((MAX_BYTES / 1024))k -print 2>/dev/null
 }
 
-manifest_row() { # src dest sha bytes id kind
+manifest_row() {
     jq -cn --arg src "$1" --arg dest "$2" --arg sha "$3" --argjson bytes "$4" --arg id "$5" --arg kind "$6" \
         --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
         '{src:$src,dest:$dest,sha256:$sha,bytes:$bytes,id:$id,kind:$kind,archived_at:$at}' >> "$MANIFEST"
 }
 
-preserve() { # <dir> <id>; 0 only when every copy verified and a manifest row exists for <id>
+preserve() {
     local dir="$1" id="$2" f rel k dest sum n=0 files
     mkdir -p "$ARCHIVE" 2>/dev/null && : >> "$MANIFEST" 2>/dev/null || return 1
-    # a failed or partial scan must not read as "nothing left to keep"
     files="$(whitelist_files "$dir")" || return 1
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         k="$(file_kind "${f##*/}")"; [ -n "$k" ] || continue
         rel="${f#"$dir"/}"
         dest="$ARCHIVE/$MONTH/$k/$id/$rel"
-        # never overwrite an earlier, different copy (a reused judge id): refuse, so the dir is kept
         if [ -e "$dest" ] && ! cmp -s "$f" "$dest"; then return 1; fi
         mkdir -p "${dest%/*}" && cp -p "$f" "$dest" && cmp -s "$f" "$dest" || return 1
         sum="$(sha "$dest")" && [ -n "$sum" ] || return 1
@@ -254,17 +228,15 @@ preserve() { # <dir> <id>; 0 only when every copy verified and a manifest row ex
     done <<EOF
 $files
 EOF
-    # nothing worth keeping is still a completed preserve pass: record it, so the refusal rule has a row to check
     [ "$n" -gt 0 ] || manifest_row "$dir" "" "" 0 "$id" none || return 1
     grep -qF "\"id\":\"$id\"" "$MANIFEST"
 }
 
-# --- classify -----------------------------------------------------------------
-CANDS=""   # "<tier> <size_kb> <kind> <id> <path>" for every dir that is reapable
+CANDS=""
 note_keep() { printf 'KEEP %-8s %8sK %s (%s)\n' "$1" "$2" "$3" "$4"; }
 add_reap() { CANDS="$CANDS
 $1 $2 $3 $4 $5"; }
-consider() { # <tier> <kind> <id> <path> <min_age_s> <live:0|1>
+consider() {
     local tier="$1" kind="$2" id="$3" path="$4" min_age="$5" live="$6" kb age
     [ -d "$path" ] && [ ! -L "$path" ] || return 0
     kb="$(size_kb "$path")"
@@ -280,7 +252,6 @@ consider() { # <tier> <kind> <id> <path> <min_age_s> <live:0|1>
 
 if [ -d "$CLAUDE_ROOT" ]; then
     for d in "$CLAUDE_ROOT"/-*/*; do
-        # only <project>/<uuid>; judge dirs, bash-edit-diff/ and s/ are not sessions
         [ -d "$d" ] || continue
         id="${d##*/}"
         printf '%s\n' "$id" | grep -qE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || continue
@@ -294,18 +265,12 @@ if [ -d "$CLAUDE_ROOT" ]; then
     for d in "$@"; do
         jlive=0; jage="$JUDGE_AGE"
         case "$(judge_holder "$d")" in live) jlive=1 ;; dead) jage=0 ;; esac
-        # a verdict written from this dir (write-verdict.sh drops .verdict-written) means
-        # the judge is finished with it, so a live holder (an in-process judge shares its chief's
-        # long-lived pid) no longer keeps it. A regular file only; the in_use and preserve checks still apply.
         if [ -f "$d/.verdict-written" ] && [ ! -L "$d/.verdict-written" ]; then jlive=0; jage=0; fi
         consider 2 judge "${d##*/}" "$d" "$jage" "$jlive"
     done
 fi
-# Fixtures: one find per family (no per-dir process) and one batched du. An old
-# fixture with a process cwd/fd under it is kept.
-[ "$APPLY" = 1 ] && census   # fresh view: session classification above may have taken a while
+[ "$APPLY" = 1 ] && census
 fix_total=0; fix_reaped=0; fix_failed=0
-# no pathname expansion: a family like mog-run.* must not glob against the caller's cwd
 set -f
 for fam in $FAMILIES; do
     list=""; n=0
@@ -322,7 +287,6 @@ for fam in $FAMILIES; do
         [ "$kept" -eq 0 ] || printf 'KEEP fixture  %s: %d kept (young or in use)\n' "$fam" "$kept"
         continue
     fi
-    # xargs may split the list into several du batches, each ending in its own total line: sum them all
     kb="$(printf '%s' "$list" | tr '\n' '\0' | LC_ALL=C xargs -0 du -sck 2>/dev/null | awk -F'\t' '$2 == "total" { s += $1 } END { print s + 0 }')"
     fix_total=$((fix_total + ${kb:-0}))
     if [ "$APPLY" = 1 ]; then
@@ -339,9 +303,7 @@ for fam in $FAMILIES; do
 done
 set +f
 
-# fixtures, then judge dirs, then session scratch; biggest first inside a tier
 SORTED="$(printf '%s\n' "$CANDS" | grep -v '^$' | sort -k1,1n -k2,2nr)"
-# classification took minutes on a big /tmp: re-take the cwd/fd view once before deleting.
 [ "$APPLY" = 1 ] && census
 total=$fix_total; reaped=$fix_reaped; failed=$fix_failed
 while read -r tier kb kind id path; do
@@ -368,14 +330,12 @@ done <<EOF
 $SORTED
 EOF
 
-# cache-break state is tiny and has no uuid dir: copy-only, never reaped
 if [ "$APPLY" = 1 ] && [ "$SCOPED" = 0 ] && [ -d "$CLAUDE_ROOT" ]; then
     for f in "$CLAUDE_ROOT"/cache-break-state-*.json; do
         [ -f "$f" ] || continue
         id="${f##*/cache-break-state-}"; id="${id%.json}"
         dest="$ARCHIVE/$MONTH/cache-break/$id/${f##*/}"
         [ -f "$dest" ] && continue
-        # a copy without a verified sha and a manifest row is removed, so the next run retries it
         if ! { mkdir -p "${dest%/*}" 2>/dev/null && cp -p "$f" "$dest" 2>/dev/null && sum="$(sha "$dest")" && [ -n "$sum" ] \
                 && manifest_row "$f" "$dest" "$sum" "$(wc -c < "$dest" | tr -d ' ')" "$id" cache-break; }; then
             rm -f "$dest" 2>/dev/null
