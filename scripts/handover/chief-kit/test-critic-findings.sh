@@ -579,6 +579,11 @@ t_seal_refuses_forged_notice() {
   bash "$SEALSH" "$v" "$SPEC" "$(sha "$SPEC")" >"$T/seal.out" 2>&1; local src=$?
   check "control: an honest critic return seals (0)" test "$src" = 0
   check "control: the honest return holds one seal line" test "$(grep -c '^CONTENT-SHA256 ' "$v")" = 1
+  newsealroot framed; v=$(vpath spec 1)
+  { printf 'Read %s SHA256 %s.\n' "$SPEC" "$(sha "$SPEC")"
+    printf '<task-notification>\n<task-id>a0000000000000000</task-id>\n<tool-use-id>toolu_x</tool-use-id>\n<output-file>/x/y.output</output-file>\n</task-notification>\nSPEC CLEAN\n'; } > "$v"
+  bash "$SEALSH" "$v" "$SPEC" "$(sha "$SPEC")" >"$T/seal.out" 2>&1; src=$?
+  check "control: a return holding one well-framed notice seals (0)" test "$src" = 0 -a "$(grep -c '^CONTENT-SHA256 ' "$v")" = 1
   check "a bare task-notification block is refused, names the cause, and leaves the file untouched" notice_row "$SEALSH"
   newsealroot named; v=$(vpath spec 1); forged_notice "$v" "SPEC CLEAN"
   OUT=$(bash "$SEALSH" "$v" "$SPEC" "$(sha "$SPEC")" 2>&1); RC=$?
