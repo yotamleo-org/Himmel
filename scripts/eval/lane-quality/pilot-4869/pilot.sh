@@ -29,9 +29,6 @@ die() { echo "pilot: $*" >&2; exit 1; }
 
 # shellcheck source=../../../lib/canon-path.sh
 . "$HERE/../../../lib/canon-path.sh" || die "cannot source lib/canon-path.sh"
-# shellcheck source=../../../lib/jira-project.sh
-. "$HERE/../../../lib/jira-project.sh" || die "cannot source lib/jira-project.sh"
-BRIEF_NAME="$(jira_project_key)-4869-pilot"
 
 REPO="${PILOT_REPO:-$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")}"
 BASE_SHA="${PILOT_BASE_SHA:-$(cat "$LQ/BASE_SHA")}"
@@ -169,6 +166,9 @@ write_jail_guard() {
 cmd_prepare() {
   local row="$1" lane model effort task wt fix doc nonce snap prefix seen est spent r
   cmd_verify >/dev/null
+  # shellcheck source=../../../lib/jira-project.sh
+  . "$HERE/../../../lib/jira-project.sh" || die "cannot source lib/jira-project.sh"
+  BRIEF_NAME="$(jira_project_key)-4869-pilot"
   load_env
   lane="$(row_field "$row" 2)"; [ -n "$lane" ] || die "unknown row '$row'"
   model="$(row_field "$row" 3)"; effort="$(row_field "$row" 4)"; task="$(row_field "$row" 5)"
