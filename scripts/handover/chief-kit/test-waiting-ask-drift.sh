@@ -114,6 +114,7 @@ id="$(add operator step "sign the notes")"
 ask "$id" "sign the release notes"; delivered "$id"
 bash "$OWE" close --bucket "$B" --id "$id" --key fixture-closed >/dev/null
 bash "$OWE" correct --bucket "$B" --id "$id" --field key --value TKT-1 --reason 'a ticket is the better key' >/dev/null
+check "D6c the correction row was appended" "$(jq -r 'select(.op == "correct") | .ref' "$B/owed.jsonl")" "$id"
 run
 check "D6c rc 0" "$RC" "0"
 check "D6c prints nothing" "$OUT" ""

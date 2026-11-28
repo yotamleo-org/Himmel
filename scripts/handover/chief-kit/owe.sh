@@ -118,7 +118,11 @@ lock_ledger() {
 ledger_ok() { [ ! -s "$F" ] || jq -e -s 'all(.[]; type == "object" and (.op == "add" or .op == "close" or .op == "correct"))' "$F" >/dev/null 2>&1; }
 not_a_commit() {
     [[ $1 =~ ^[0-9a-fA-F]{7,40}$ ]] || return 1
-    ! git_clean -C "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" cat-file -e "$1^{commit}" 2>/dev/null
+    local want got
+    want="$(printf '%s' "$1" | tr 'A-F' 'a-f')"
+    got="$(git_clean -C "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" rev-parse --verify --quiet "$1^{commit}" 2>/dev/null)" || return 0  # swallow-ok: a failed lookup means no such commit, so the key is refused
+    [[ $got == "$want"* ]] && return 1
+    return 0
 }
 refuse_not_a_commit() {
     echo "owe: '$1' looks like a commit id but is no commit in this checkout; pass the real sha (git log), a ticket key or a decision id" >&2

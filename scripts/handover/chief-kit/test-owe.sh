@@ -319,6 +319,12 @@ check "11774 control: a close with a real commit id still exits 0" "$rc" "0"
 check "11774 control: the close row carries the real sha" "$(tail -n 1 "$SF" | jq -r .key)" "$SHA"
 bash "$OWE" close --bucket "$S" --id o1 --key HIMMEL-9525 >/dev/null 2>&1; rc=$?
 check "11774 control: a ticket key is not checked as a commit" "$rc" "0"
+bash "$OWE" add --bucket "$S" --chief Z --kind step --text 'short sha' >/dev/null
+bash "$OWE" close --bucket "$S" --id o3 --key "$(printf '%s' "$SHA" | cut -c1-7)" >/dev/null 2>&1; rc=$?
+check "11774 control: a 7-character prefix of a real commit still closes" "$rc" "0"
+bash "$OWE" add --bucket "$S" --chief Z --kind step --text 'upper sha' >/dev/null
+bash "$OWE" close --bucket "$S" --id o4 --key "$(printf '%s' "$SHA" | tr 'a-f' 'A-F')" >/dev/null 2>&1; rc=$?
+check "11774 control: an upper-case real commit id still closes" "$rc" "0"
 
 S2="$WORK/s2-bucket"; mkdir -p "$S2"
 S2F="$S2/owed.jsonl"
@@ -352,7 +358,7 @@ bash "$OWE" correct --bucket "$S" --id o2 --field key --value HIMMEL-1 --reason 
 check "11774 a correction of a row closed with a real sha works" "$rc" "0"
 bash "$OWE" add --bucket "$S" --chief Z --kind step --text 'still open' >/dev/null
 before="$(cat "$SF")"
-bash "$OWE" correct --bucket "$S" --id o3 --field key --value HIMMEL-1 --reason r >/dev/null 2>&1; rc=$?
+bash "$OWE" correct --bucket "$S" --id o5 --field key --value HIMMEL-1 --reason r >/dev/null 2>&1; rc=$?
 check "11774 a correction of an open row exits 1" "$rc" "1"
 check "11774 and appends nothing" "$(cat "$SF")" "$before"
 
