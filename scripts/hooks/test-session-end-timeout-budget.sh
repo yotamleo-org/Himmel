@@ -106,7 +106,7 @@ assert_declared_within_clamp ".codex/hooks.json" "$CODEX_HOOKS"
 if [ -z "$_TIMEOUT_BIN" ]; then
     echo "SKIP session-end-command-budget (no GNU coreutils timeout on this runner)"
 else
-    T="$(mktemp -d "${TMPDIR:-/tmp}/himmel-2492-budget.XXXXXX" 2>/dev/null)"
+    T="$(mktemp -d "${TMPDIR:-/tmp}/acme-2492-budget.XXXXXX" 2>/dev/null)"  # mktemp-unchecked-ok: validated by the case below
     mktemp_rc=$?
     case "$T" in
         /*) : ;;
@@ -131,7 +131,7 @@ else
             fail "session-end-command-budget: stub bun at $T/stub/bun is not executable after chmod (the network-containment guarantee would not hold)"
         else
             PAYLOAD="$(jq -nc --arg cwd "$T/repo" --arg tx "$T/transcript.jsonl" \
-                '{session_id:"himmel-2492-budget", cwd:$cwd, transcript_path:$tx, hook_event_name:"SessionEnd", reason:"other"}')"
+                '{session_id:"acme-2492-budget", cwd:$cwd, transcript_path:$tx, hook_event_name:"SessionEnd", reason:"other"}')"
 
             jq -r '.hooks.SessionEnd // [] | .[] | .hooks[] | select(.type == "command") | .command' "$PLUGIN_HOOKS" \
                 > "$T/commands"

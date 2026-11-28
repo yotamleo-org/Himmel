@@ -328,14 +328,14 @@ const fs = require('fs');
 const real = fs.statSync;
 
 fs.statSync = () => ({ dev: 0, ino: 0 });
-const degenerate = bin.sameFsEntry('/tmp/himmel-2501-a', '/tmp/himmel-2501-b');
+const degenerate = bin.sameFsEntry('/tmp/acme-2501-a', '/tmp/acme-2501-b');
 if (degenerate !== false) {
   console.error('FAIL: degenerate ino=0 must not compare equal, got ' + degenerate);
   process.exit(1);
 }
 
 fs.statSync = (p) => ({ dev: 7, ino: 42 });
-const control = bin.sameFsEntry('/tmp/himmel-2501-a', '/tmp/himmel-2501-b');
+const control = bin.sameFsEntry('/tmp/acme-2501-a', '/tmp/acme-2501-b');
 if (control !== true) {
   console.error('FAIL: equal non-zero dev+ino must still compare equal, got ' + control);
   process.exit(1);

@@ -107,13 +107,13 @@ grep -q "leftover.* $VICTIM " "$WS/s1.err" \
 rm -rf "$VICTIM"
 
 echo "S2: leftover scratches/quarantines holding a graph.json are named, not deleted"
-LEFT1="$SP/graphify-refresh-luna-4242"; mkdir -p "$LEFT1/graphify-out"
+LEFT1="$SP/graphify-refresh-luna-run4242"; mkdir -p "$LEFT1/graphify-out"
 printf '{"nodes":[{"id":"left1"}]}' > "$LEFT1/graphify-out/graph.json"
-LEFT2="$SP/graphify-refresh-luna-4243.quarantine"; mkdir -p "$LEFT2"
+LEFT2="$SP/graphify-refresh-luna-run4243.quarantine"; mkdir -p "$LEFT2"
 printf '{"nodes":[{"id":"left2"}]}' > "$LEFT2/graph.json"
 OTHER="$SP/graphify-refresh-other-4244"; mkdir -p "$OTHER/graphify-out"
 printf '{"nodes":[]}' > "$OTHER/graphify-out/graph.json"
-EMPTY="$SP/graphify-refresh-luna-4245"; mkdir -p "$EMPTY"
+EMPTY="$SP/graphify-refresh-luna-run4245"; mkdir -p "$EMPTY"
 out=$( run_refresh 2>&1 ); rc=$?
 [ "$rc" -eq 0 ] && pass "S2 the run completes (rc=0)" || fail "S2 the run should exit 0 (got $rc): $out"
 [ -f "$LEFT1/graphify-out/graph.json" ] && [ -f "$LEFT2/graph.json" ] \

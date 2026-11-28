@@ -4960,7 +4960,7 @@ rm -f "$bh_posix_state/no-unit"
 
 rm -rf "$bh_proc_root"; mkdir -p "$bh_proc_root/9201"
 printf '%s\0' bun poller.ts > "$bh_proc_root/9201/cmdline"
-ln -sf "$work/himmel-2947-does-not-exist" "$bh_proc_root/9201/cwd"
+ln -sf "$work/acme-2947-does-not-exist" "$bh_proc_root/9201/cwd"
 rm -f "$bh_posix_log"; : > "$bh_posix_state/no-unit"
 outBHlinuxV=$(BH_PGREP_N=1 run_bh_posix)
 if bh_posix_log_has "pgrep -f"; then

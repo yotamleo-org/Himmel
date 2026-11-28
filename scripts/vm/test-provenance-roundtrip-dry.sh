@@ -356,7 +356,7 @@ fi
 if OUT=$(HIMMEL_VM_LOCK_DIR="$lockdir" bash -c '. "$1"; vm_lock_acquire himmel-ar-1' _ "$REPO_ROOT/scripts/vm/vm-lock.sh" 2>&1); then
     pass "D10b the vm-lock on himmel-ar-1 is free after the run"; else fail_case "D10b lock still held: $OUT"; fi
 
-run_rt "$BOTH" no-such-ref-himmel-3332 --expect-red
+run_rt "$BOTH" no-such-ref-acme-3332 --expect-red
 if [ "$RC" -eq 2 ] && [ ! -s "$LOG" ]; then pass "D11 bad ref exits 2 before touching VBoxManage"; else fail_case "D11 bad ref: rc=$RC"; dump; fi
 
 run_rt "$BOTH" f73a62f1 --profile bogus

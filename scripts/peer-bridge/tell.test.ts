@@ -430,7 +430,7 @@ test("the review of a chief draft names tell.ts and the unverified session, neve
 });
 
 test("slugOf maps every non-alphanumeric character to a dash, as the CLI names project dirs", () => {
-  expect(slugOf("/home/u/Documents/github/himmel/.claude/worktrees/feat+himmel-10581-tell-a-peer")).toBe("-home-u-Documents-github-himmel--claude-worktrees-feat-himmel-10581-tell-a-peer");
+  expect(slugOf("/home/u/Documents/github/himmel/.claude/worktrees/feat+acme-10581-tell-a-peer")).toBe("-home-u-Documents-github-himmel--claude-worktrees-feat-acme-10581-tell-a-peer");
 });
 
 test("the notify chain of a queued chief draft carries the session, and the review text is the stored text", async () => {

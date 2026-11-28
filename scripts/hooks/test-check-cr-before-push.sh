@@ -1951,7 +1951,7 @@ bk_push() {
     out=$(cd "$BK_P" && bash "$HOOK" origin "$BK_ORIGIN" <<< "refs/heads/$br $bk_tip refs/heads/$br $Z40" 2>&1) || rc=$?
     bk_marker="$BK_P/.git/cr-pending/$br"
 }
-bk_push claude/backup-6584-fix+himmel-1843-hook-matcher
+bk_push claude/backup-6584-fix+acme-1843-hook-matcher
 if [ "$rc" -eq 0 ] && [ ! -f "$bk_marker" ] && [[ "$out" == *"worktree backup ref"* ]]; then
     pass "backup: claude/backup-6584-<slug> with a code diff -> rc=0, exemption message, no CR marker written"
 else

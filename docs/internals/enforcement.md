@@ -1792,7 +1792,7 @@ each hop's own containing directory was never canonicalised — proven by
 adjudicate8 rows 1a and 2a plus the `test-lib.sh` rows. Each row reproduces
 against a real linked worktree with passing negative controls:
 
-    PROBE_WT=<worktree> bash "$HOME/.himmel-2592-adjudicateN.sh" <scratch-dir-under-$HOME>
+    PROBE_WT=<worktree> bash "$HOME/.adjudicateN.sh" <scratch-dir-under-$HOME>
 
 Instance 2 was filed as a DESIGN ticket, not a bug: the third occurrence of
 one pattern (an operand check nested inside a sibling's resolution guard,
@@ -4770,7 +4770,6 @@ the tree. The URL is not logged, since it can carry a token. Suites:
 (runs the installed `hooks.json` command in a non-himmel fixture repo) and
 `scripts/hooks/test-redirect-webfetch-walled-hosts.sh` (the project-lane shim).
 
-<a id="guard-worker-context-handoffsh--chief-spawned-worker-context-hand-off-himmel-4569"></a>
 
 ### `guard-worker-context-handoff.sh` — chief-spawned worker context hand-off
 

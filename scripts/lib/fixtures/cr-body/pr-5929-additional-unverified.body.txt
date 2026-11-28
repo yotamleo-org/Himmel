@@ -207,7 +207,7 @@ review. Visit https://docs.coderabbit.ai/cli?utm_source=ghpr
 
 - **Source mode**: Auto
 - **Repository**: [yotamleo-org/Himmel](<https://github.com/yotamleo-org/Himmel>)
-- **Branch**: [feat/himmel-10913-chief-duty-sweep](<https://github.com/yotamleo-org/Himmel/tree/feat%2Fhimmel-10913-chief-duty-sweep>)
+- **Branch**: [feat/acme-10913-chief-duty-sweep](<https://github.com/yotamleo-org/Himmel/tree/feat%2Fhimmel-10913-chief-duty-sweep>)
 - **File**: [.coderabbit.yaml](<https://github.com/yotamleo-org/Himmel/blob/16ea713f3fa81fd91badbff40156e780a02e936f/.coderabbit.yaml>)
 - **Commit**: [16ea713](<https://github.com/yotamleo-org/Himmel/commit/16ea713f3fa81fd91badbff40156e780a02e936f>)
 - **Layers**: Repository YAML

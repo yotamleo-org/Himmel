@@ -35,7 +35,7 @@ command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 # shellcheck source=lib-fixture-root.sh
 . "$HOOKS/lib-fixture-root.sh"
 _FROOT=$(fixture_root) || exit 1
-FIX=$(mktemp -d "$_FROOT/.himmel-5098-fencefix-XXXXXX") || exit 1
+FIX=$(mktemp -d "$_FROOT/.acme-5098-fencefix-XXXXXX") || exit 1
 trap 'rm -rf "$FIX"' EXIT
 
 export HOME="$FIX/home"

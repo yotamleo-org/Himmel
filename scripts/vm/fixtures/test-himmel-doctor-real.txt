@@ -5,11 +5,11 @@ OK   C2-obsidian: no shadowing claude-obsidian marketplace detected
 OK   C3-luna: luna vault clean (handovers/ churn ignored)
 OK   C6-mcp: no PATH-fragile bare-interpreter MCP servers
 OK   C6-hooks: no hooks wired to a missing bare interpreter
-WARN C7-shipped: worktree /home/user/Documents/github/himmel/.claude/worktrees/feat+himmel-4869-deepseek-phase-b-pilot (branch feat/himmel-4869-deepse
+WARN C7-shipped: worktree /home/user/Documents/github/himmel/.claude/worktrees/feat+acme-4869-deepseek-phase-b-pilot (branch feat/acme-4869-deepse
        → verify, then prune with /clean (dry-runs first); do NOT reuse this branch name
-WARN C7-shipped: worktree /home/user/Documents/github/himmel/.claude/worktrees/fix+himmel-5250-adopt-pr-2333-bash32 (branch fix/record-hook-integrity-
+WARN C7-shipped: worktree /home/user/Documents/github/himmel/.claude/worktrees/fix+acme-5250-adopt-pr-2333-bash32 (branch fix/record-hook-integrity-
        → verify, then prune with /clean (dry-runs first); do NOT reuse this branch name
-WARN C7-shipped: worktree /home/user/Documents/github/himmel/.claude/worktrees/test+himmel-5232-review-gate-live-e2e (branch test/himmel-5232-review-g
+WARN C7-shipped: worktree /home/user/Documents/github/himmel/.claude/worktrees/test+acme-5232-review-gate-live-e2e (branch test/acme-5232-review-g
        → worktree has UNTRACKED files — /clean prunes it only if they are known-disposable tool strays, and refuses them as forgotten work otherwise;
 OK   C8-cadence: pipeline-cadence runners current (format v20)
 OK   C8-cadence: qmd-cadence runners current (format v20)
@@ -53,9 +53,9 @@ OK   C40-qmd-vec: qmd vector search served a probe query in 20s (http://localhos
 WARN C40-qmd-vec: 394 docs not embedded, invisible to vec search
        → bash scripts/luna/qmd-reindex.sh   # update + embed + cleanup
 OK   C41-mcp-argv-key: scanned 10 MCP config file(s); no credential passed on a server command line
-WARN C42-sweep-health: STUCK /home/user/Documents/github/himmel/.claude/worktrees/docs+himmel-4903-agents-md-review merged, but the worktree has untra
+WARN C42-sweep-health: STUCK /home/user/Documents/github/himmel/.claude/worktrees/docs+acme-4903-agents-md-review merged, but the worktree has untra
        → bash scripts/worktree.sh prune --dry-run   # fix the named reason, then re-run /clean
-WARN C42-sweep-health: STUCK /home/user/Documents/github/himmel/.claude/worktrees/feat+himmel-4869-deepseek-phase-b-pilot merged, but the worktree is
+WARN C42-sweep-health: STUCK /home/user/Documents/github/himmel/.claude/worktrees/feat+acme-4869-deepseek-phase-b-pilot merged, but the worktree is
        → bash scripts/worktree.sh prune --dry-run   # fix the named reason, then re-run /clean
 OK   C43-rtk-hook: no bare rtk hook entry (guard-wrapped or absent)
 OK   C44-skill-index: 'skills' qmd collection present (486 files)

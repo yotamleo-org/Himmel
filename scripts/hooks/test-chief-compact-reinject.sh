@@ -212,7 +212,7 @@ if [ -z "$out" ]; then ok "worker/judge with a leaked HIMMEL_CONSOLE_DOC prints 
 echo "== non-chief session (no HIMMEL_CONSOLE_DOC, session name has no -chief suffix) -> SILENT no-op =="
 CMDLINE_WORKER="$TMP/cmdline-worker"
 printf 'claude\0-n\0himmel-2973-legN5\0' > "$CMDLINE_WORKER"
-mk_chief_doc "$TMP/himmel-2973-legN5.md"
+mk_chief_doc "$TMP/acme-2973-legN5.md"
 out="$(env -u HIMMEL_CONSOLE_DOC CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE="$CMDLINE_WORKER" HANDOVER_DIR="$TMP" bash "$HOOK")"; rc=$?
 if [ "$rc" -eq 0 ]; then ok "non-chief session exits 0"; else bad "expected rc 0, got $rc"; fi
 if [ -z "$out" ]; then ok "non-chief session prints NOTHING"; else bad "expected total silence for a non-chief session - got: $out"; fi

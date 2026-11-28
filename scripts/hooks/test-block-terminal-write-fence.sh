@@ -18,7 +18,7 @@ command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 # shellcheck source=lib-fixture-root.sh
 . "$HOOKS/lib-fixture-root.sh"
 _FROOT=$(fixture_root) || exit 1
-T="$(mktemp -d "$_FROOT/.himmel-2526-tfixture-XXXXXX")" || exit 1; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d "$_FROOT/.acme-2526-tfixture-XXXXXX")" || exit 1; trap 'rm -rf "$T"' EXIT
 export HOME="$T"
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL="$T/.gitconfig"
@@ -34,7 +34,7 @@ mkrepo "$T/featrepo"  "feat/x"
 MAIN="$T/mainrepo"
 FEAT="$T/featrepo"
 SWR="$T/swrepo"; mkrepo "$SWR" "feat/x"; touch "$SWR/.single-writer"
-TMPMAIN_ROOT="$(mktemp -d /tmp/himmel-2526-fence-tmpmain.XXXXXX)" || exit 1
+TMPMAIN_ROOT="$(mktemp -d /tmp/acme-2526-fence-tmpmain.XXXXXX)" || exit 1
 trap 'rm -rf "$T" "$TMPMAIN_ROOT"' EXIT
 mkrepo "$TMPMAIN_ROOT/mainrepo" "main"
 TMPMAIN="$TMPMAIN_ROOT/mainrepo"

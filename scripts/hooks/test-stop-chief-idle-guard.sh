@@ -59,7 +59,7 @@ WAIT_HB="$BRIDGE_ROOT/consoles/FIXTURE-nextleg-chief.md.wait"
 mkdir -p "$BRIDGE_ROOT/consoles"
 export BRIDGE_ROOT
 
-SESSION_ID="test-session-himmel-3144"
+SESSION_ID="test-session-acme-3144"
 CHIEF_DOC="$HANDOVER_DIR/FIXTURE-nextleg-chief.md"
 printf 'fixture chief doc\n' > "$CHIEF_DOC"
 
@@ -85,13 +85,13 @@ cleanup() {
     rm -f "$WAIT_HB" 2>/dev/null
     rmdir "$BRIDGE_ROOT/consoles" "$BRIDGE_ROOT" 2>/dev/null
     rm -f "$TMP/bank-preflight-stub.sh" 2>/dev/null
-    rm -f "$TMP/prefix-repo-himmel-3148/scripts/hooks/stop-chief-idle-guard.sh" 2>/dev/null
-    rm -f "$TMP/prefix-repo-himmel-3148/scripts/hooks/stop-chief-idle-guard.pre4567.sh" 2>/dev/null
-    rm -f "$TMP/prefix-repo-himmel-3148/scripts/lib/handover-path.sh" 2>/dev/null
-    rmdir "$TMP/prefix-repo-himmel-3148/scripts/hooks" 2>/dev/null
-    rmdir "$TMP/prefix-repo-himmel-3148/scripts/lib" 2>/dev/null
-    rmdir "$TMP/prefix-repo-himmel-3148/scripts" 2>/dev/null
-    rmdir "$TMP/prefix-repo-himmel-3148" 2>/dev/null
+    rm -f "$TMP/prefix-repo-acme-3148/scripts/hooks/stop-chief-idle-guard.sh" 2>/dev/null
+    rm -f "$TMP/prefix-repo-acme-3148/scripts/hooks/stop-chief-idle-guard.pre4567.sh" 2>/dev/null
+    rm -f "$TMP/prefix-repo-acme-3148/scripts/lib/handover-path.sh" 2>/dev/null
+    rmdir "$TMP/prefix-repo-acme-3148/scripts/hooks" 2>/dev/null
+    rmdir "$TMP/prefix-repo-acme-3148/scripts/lib" 2>/dev/null
+    rmdir "$TMP/prefix-repo-acme-3148/scripts" 2>/dev/null
+    rmdir "$TMP/prefix-repo-acme-3148" 2>/dev/null
     rmdir "$TMP" 2>/dev/null
 }
 trap cleanup EXIT
@@ -173,7 +173,7 @@ out="$(run_guard "$CHIEF_PAYLOAD")"
 if is_block "$out"; then ok "(d-ii) control: the real usage-preflight.sh still blocks (stub was exercised, not bypassed)"; else bad "(d-ii) control: the real usage-preflight.sh no longer blocks — got: $out"; fi
 
 PREDICATE_BASE_SHA="5e58a2f3fa30ee6b44d5df2ebee19a2cba418e34"
-PREFIX_ROOT="$TMP/prefix-repo-himmel-3148"
+PREFIX_ROOT="$TMP/prefix-repo-acme-3148"
 PREFIX_HOOK=""
 mkdir -p "$PREFIX_ROOT/scripts/hooks" "$PREFIX_ROOT/scripts/lib"
 if cp "$HOOKS/fixtures/red-control/stop-chief-idle-guard.pre-himmel3148.sh" \
@@ -371,7 +371,7 @@ QUEUE_LOCK_FORCE_RELEASE=1 bash "$REPO/scripts/handover/queue-lock.sh" release "
 
 FAKE_CLAUDE="$TMP/claude"
 cp "$(command -v bash)" "$FAKE_CLAUDE" 2>/dev/null
-"$FAKE_CLAUDE" -c 'sleep 60; :' -n HIMMEL-fixture-live-worker-himmel-7430 </dev/null >/dev/null 2>&1 &
+"$FAKE_CLAUDE" -c 'sleep 60; :' -n HIMMEL-fixture-live-worker-acme-7430 </dev/null >/dev/null 2>&1 &
 FAKE_PID=$!
 sleep 1
 kill -0 "$FAKE_PID" 2>/dev/null || bad "(x) fixture worker did not start; the count below would not prove the fix"
@@ -402,10 +402,10 @@ census_verdict "(x)" "$before_n" "$cols_n" "$after_n"
 mkdir -p "$TMP/two"
 FAKE2="$TMP/two/claude"
 cp "$(command -v bash)" "$FAKE2" 2>/dev/null
-"$FAKE2" -c 'sleep 60; :' -n HIMMEL-fixture-live-worker-himmel-8701 </dev/null >/dev/null 2>&1 &
+"$FAKE2" -c 'sleep 60; :' -n HIMMEL-fixture-live-worker-acme-8701 </dev/null >/dev/null 2>&1 &
 FAKE2_PID=$!
 cp "$(command -v bash)" "$FAKE_CLAUDE" 2>/dev/null
-"$FAKE_CLAUDE" -c 'sleep 60; :' -n HIMMEL-fixture-live-worker-himmel-7430 </dev/null >/dev/null 2>&1 &
+"$FAKE_CLAUDE" -c 'sleep 60; :' -n HIMMEL-fixture-live-worker-acme-7430 </dev/null >/dev/null 2>&1 &
 FAKE_PID=$!
 sleep 1
 if ! kill -0 "$FAKE2_PID" 2>/dev/null || ! kill -0 "$FAKE_PID" 2>/dev/null; then
@@ -425,7 +425,7 @@ census_verdict "(x2) a matching process gone between the reads:" "$before_n" "$c
 
 CHIEF_NAMED_DOC="$HANDOVER_DIR/FIXTURE-nextleg-roadmap-chief.md"
 printf 'fixture chief doc\n' > "$CHIEF_NAMED_DOC"
-chief_session="test-session-himmel-7505"
+chief_session="test-session-acme-7505"
 chief_lock_out="$(QUEUE_LOCK_SESSION_SCOPE="$chief_session" bash "$REPO/scripts/handover/queue-lock.sh" acquire "$CHIEF_NAMED_DOC")" \
     || { echo "setup: could not acquire the fixture chief lock" >&2; exit 1; }
 # shellcheck disable=SC2016  # backtick span pattern, not a shell expansion

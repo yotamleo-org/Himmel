@@ -5,6 +5,7 @@
 # Usage: bash scripts/hooks/test-guard-implementor-dispatch.sh
 set -uo pipefail
 KEY_PFX=HIMMEL
+kp=$(printf "%s" "$KEY_PFX" | tr '[:upper:]' '[:lower:]')
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -337,9 +338,9 @@ assert_rc "'look at A and then fix B' stays governed (unaffected by the gate reo
 RC84=$(run_hook investigate-afterwards-implement "$REG_CLAUDEX" "$(payload general-purpose sonnet 'Drift work' 'Investigate the drift; afterwards implement the fix.')")
 assert_rc "'investigate; afterwards implement' stays governed (unaffected by the gate reorder)" 2 "$RC84"
 
-RC87=$(run_hook pure-research-himmel-1534 "$REG_CLAUDEX" "$(payload general-purpose sonnet "Research ${KEY_PFX}-1534" 'Research the parser module. Report findings only, read-only.')")
+RC87=$(run_hook pure-research-acme-1534 "$REG_CLAUDEX" "$(payload general-purpose sonnet "Research ${KEY_PFX}-1534" 'Research the parser module. Report findings only, read-only.')")
 assert_rc "pure research with no action transition remains allowed" 0 "$RC87"
-assert_empty "pure research with no action transition is silent" "$(combined_output pure-research-himmel-1534)"
+assert_empty "pure research with no action transition is silent" "$(combined_output pure-research-acme-1534)"
 
 RC88=$(run_hook fix-colon-in-table "$REG_CLAUDEX" "$(payload general-purpose sonnet 'Cluster tickets' 'Cluster these tickets by subject. | Type | Count |
 |---|---|
@@ -1101,7 +1102,7 @@ payload_cwd() {
 }
 
 RG_REPO_AD="$TMP/round-repo-ad"
-RG_BRANCH_AD="fix/himmel-9001-round-a"
+RG_BRANCH_AD="fix/${kp}-9001-round-a"
 mk_round_repo "$RG_REPO_AD" "$RG_BRANCH_AD"
 RG_H1=$(round_head h1); RG_H2=$(round_head h2); RG_H3=$(round_head h3)
 {
@@ -1129,7 +1130,7 @@ assert_rc "(d) research-shaped dispatch at 3 blocking rounds stays exempt" 0 "$R
 assert_empty "(d) research-shaped dispatch is silent (round-guard block never reached)" "$(combined_output round-3-research-exempt)"
 
 RG_REPO_B="$TMP/round-repo-b"
-RG_BRANCH_B="fix/himmel-9002-round-b"
+RG_BRANCH_B="fix/${kp}-9002-round-b"
 mk_round_repo "$RG_REPO_B" "$RG_BRANCH_B"
 RG_H4=$(round_head h4); RG_H5=$(round_head h5)
 {
@@ -1147,7 +1148,7 @@ assert_rc "(b) 2 blocking rounds + substantive INVARIANT: allows" 0 "$RC_RG_B"
 assert_contains "(b) round-guard note reaches the transcript" "round guard" "$(combined_output round-2-invariant)"
 
 RG_REPO_C="$TMP/round-repo-c"
-RG_BRANCH_C="fix/himmel-9003-round-c"
+RG_BRANCH_C="fix/${kp}-9003-round-c"
 mk_round_repo "$RG_REPO_C" "$RG_BRANCH_C"
 RG_H6=$(round_head h6); RG_H7=$(round_head h7)
 {
@@ -1159,7 +1160,7 @@ RC_RG_C=$(run_hook round-2-clean "$REG_NONE" "$(payload_cwd general-purpose sonn
 assert_rc "(c) 2 reviewed, non-blocking heads allow without an INVARIANT" 0 "$RC_RG_C"
 
 RG_REPO_E="$TMP/round-repo-e"
-RG_BRANCH_E="fix/himmel-9004-round-e"
+RG_BRANCH_E="fix/${kp}-9004-round-e"
 mk_round_repo "$RG_REPO_E" "$RG_BRANCH_E"
 RG_H8=$(round_head h8); RG_H9=$(round_head h9); RG_H10=$(round_head h10)
 {
@@ -1177,7 +1178,7 @@ RC_RG_E=$(run_hook round-avail-nonok-excluded "$REG_NONE" "$(payload_cwd general
 assert_rc "(e) a non-ok avail row does not count toward the trailing round total" 0 "$RC_RG_E"
 
 RG_REPO_G="$TMP/round-repo-g"
-RG_BRANCH_G="fix/himmel-9005-round-g"
+RG_BRANCH_G="fix/${kp}-9005-round-g"
 mk_round_repo "$RG_REPO_G" "$RG_BRANCH_G"
 RG_H11=$(round_head h11); RG_H12=$(round_head h12)
 {

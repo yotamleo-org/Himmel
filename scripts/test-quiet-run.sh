@@ -476,11 +476,11 @@ UVSTUB="$SCRATCH/uvstub"
 mkdir -p "$UVSTUB"
 printf '#!/bin/sh\ntouch "%s/ran"\n' "$UVSTUB" > "$UVSTUB/uv"
 chmod +x "$UVSTUB/uv"
-N4192_ARGV=(uv run --directory /tmp/himmel-8282-graphify-4576-wt --frozen pyright graphify --outputjson)
+N4192_ARGV=(uv run --directory /tmp/acme-8282-graphify-4576-wt --frozen pyright graphify --outputjson)
 OUT=$(cd "$REPO_ROOT" && PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" suite -- "${N4192_ARGV[@]}" 2>&1)
 RC=$?
 assert_rc "suite refuses a command run from a checkout outside the worktree" 2 "$RC"
-assert_contains "refusal names the direct form" "run it directly: uv run --directory /tmp/himmel-8282-graphify-4576-wt --frozen pyright graphify --outputjson" "$OUT"
+assert_contains "refusal names the direct form" "run it directly: uv run --directory /tmp/acme-8282-graphify-4576-wt --frozen pyright graphify --outputjson" "$OUT"
 if [ -e "$UVSTUB/ran" ]; then
     echo "FAIL refused suite command must not run"
     FAILED=$((FAILED + 1))
@@ -488,14 +488,14 @@ if [ -e "$UVSTUB/ran" ]; then
 else
     echo "PASS refused suite command never ran"
 fi
-OUT=$(cd "$REPO_ROOT" && PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" suite -- uv run --directory=/tmp/himmel-8282-graphify-4576-wt --frozen pyright 2>&1)
+OUT=$(cd "$REPO_ROOT" && PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" suite -- uv run --directory=/tmp/acme-8282-graphify-4576-wt --frozen pyright 2>&1)
 RC=$?
 assert_rc "suite refuses an --opt=/outside path too" 2 "$RC"
-OUT=$(cd "$REPO_ROOT" && PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" suite -- uv run --directory=../himmel-8282-graphify-4576-wt --frozen pyright 2>&1)
+OUT=$(cd "$REPO_ROOT" && PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" suite -- uv run --directory=../acme-8282-graphify-4576-wt --frozen pyright 2>&1)
 RC=$?
 assert_rc "suite refuses an --opt=../outside path" 2 "$RC"
-assert_contains "the --opt=../ refusal names the direct form" "run it directly: uv run --directory=../himmel-8282-graphify-4576-wt" "$OUT"
-OUT=$(cd "$REPO_ROOT" && PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" suite -- git -C /tmp/himmel-8282-graphify-4576-wt status 2>&1)
+assert_contains "the --opt=../ refusal names the direct form" "run it directly: uv run --directory=../acme-8282-graphify-4576-wt" "$OUT"
+OUT=$(cd "$REPO_ROOT" && PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" suite -- git -C /tmp/acme-8282-graphify-4576-wt status 2>&1)
 RC=$?
 assert_rc "suite refuses -C /outside" 2 "$RC"
 OUT=$(cd "$REPO_ROOT" && TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- sh -c 'exit 0' "$SCRATCH/positional" 2>&1)

@@ -129,12 +129,12 @@ next step does exactly what the message says.
 ## 2. Create a worktree
 
 ```
-/worktree docs/himmel-289-daily-loop
+/worktree docs/daily-loop
 ```
 
 `/worktree` runs `scripts/worktree.sh <branch>`, which creates
-`.claude/worktrees/docs+himmel-289-daily-loop/` without pruning and checks out a new
-branch `docs/himmel-289-daily-loop`. Branch names must be `type/slug`
+`.claude/worktrees/docs+daily-loop/` without pruning and checks out a new
+branch `docs/daily-loop`. Branch names must be `type/slug`
 (for example `feat/foo`, `docs/bar`).
 
 You now have an isolated copy of the repo. Claude's file operations in
@@ -142,7 +142,7 @@ this session target the worktree path, not the primary checkout, so the
 `block-edit-on-main` hook no longer fires.
 
 To prune old merged-PR worktrees at the same time, use `/clean_garden
-docs/himmel-289-daily-loop` (runs prune then create). To only prune
+docs/daily-loop` (runs prune then create). To only prune
 without creating a new one, use `/clean`.
 
 ---
@@ -262,7 +262,7 @@ pr-review-toolkit ad-hoc`.
 ## 5. Push
 
 ```
-git push -u origin docs/himmel-289-daily-loop
+git push -u origin docs/daily-loop
 ```
 
 Several **pre-push gates** run in sequence:
@@ -286,11 +286,11 @@ themselves (docs-only fast-path). The important gate is
 ### The review-owed marker flow
 
 On push, `check-cr-before-push.sh` writes a marker file at
-`.git/cr-pending/docs/himmel-289-daily-loop`. It does NOT run a review;
+`.git/cr-pending/docs/daily-loop`. It does NOT run a review;
 it flags that a review is owed. You see:
 
 ```
-→ code-review: docs-audit marker written for docs/himmel-289-daily-loop (HEAD=abc1234). Run /pr-check (docs-audit lane: one code-reviewer with the docs charter) before opening the PR — docs are never zero-CR.
+→ code-review: docs-audit marker written for docs/daily-loop (HEAD=abc1234). Run /pr-check (docs-audit lane: one code-reviewer with the docs charter) before opening the PR — docs are never zero-CR.
 ```
 
 (Our toy change edits `docs/contributing.md`, a reviewable doc, so it gets a
@@ -341,7 +341,7 @@ While the marker exists, `gh pr create` is blocked by the
 `check-cr-marker-on-pr-create` PreToolUse hook:
 
 ```
-Automated review pending for docs/himmel-289-daily-loop (HEAD=abc1234). Run /pr-check (or /pr-review-toolkit:review-pr) first. After review passes, marker auto-clears.
+Automated review pending for docs/daily-loop (HEAD=abc1234). Run /pr-check (or /pr-review-toolkit:review-pr) first. After review passes, marker auto-clears.
 ```
 
 You cannot open a PR until the marker is cleared by a passing review.
@@ -518,7 +518,7 @@ the `ticket` step in `HIMMEL_INITIATIVE` does it for you.
 
 `/clean` runs `scripts/clean.sh`, the prune verb of `scripts/worktree.sh`. It identifies
 worktrees whose branch has a merged PR and removes them. The worktree at
-`.claude/worktrees/docs+himmel-289-daily-loop/` disappears.
+`.claude/worktrees/docs+daily-loop/` disappears.
 
 ---
 

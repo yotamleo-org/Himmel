@@ -58,7 +58,7 @@ run_hook() {
     if [ "$rc" = "$want" ]; then pass "$label (rc=$rc)"; else fail "$label: want rc=$want got rc=$rc; stderr: $LAST_ERR"; fi
 }
 
-CORE3="gh pr create --repo yotamleo-org/core --base dev --head home-assistant:dev --no-maintainer-edit --title 'chore(deps): [ACME-8282] sync core dev from upstream' --body-file /tmp/himmel-8282-core-sync-body.md"
+CORE3="gh pr create --repo yotamleo-org/core --base dev --head home-assistant:dev --no-maintainer-edit --title 'chore(deps): [ACME-8282] sync core dev from upstream' --body-file /tmp/acme-8282-core-sync-body.md"
 run_hook "core#3 replay: upstream head into our fork is refused" 2 "$CORE3"
 if grepq "$LAST_ERR" -F "resync-fork.sh --sync"; then pass "deny names the replacement"; else fail "deny must name resync-fork.sh --sync: $LAST_ERR"; fi
 if grepq "$LAST_ERR" -F "FORK_SYNC_PR_OK=1"; then pass "deny names the bypass"; else fail "deny must name the bypass"; fi

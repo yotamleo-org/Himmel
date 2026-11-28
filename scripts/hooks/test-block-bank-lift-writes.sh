@@ -22,7 +22,7 @@ HOOKS="$(cd "$(dirname "$0")" && pwd)"
 HOOK="$HOOKS/block-bank-lift-writes.sh"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/himmel-4445.XXXXXX") || exit 1
+T=$(mktemp -d "${TMPDIR:-/tmp}/acme-4445.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"
 ST="$HOME/.himmel/state"

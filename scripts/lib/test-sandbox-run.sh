@@ -376,7 +376,7 @@ OUT=$(HIMMEL_EVAL_RUNS_LEDGER="$TMP/eval-runs.jsonl" PATH="$TMP/findfail:$PATH" 
 if [ "$RC" = 3 ] && [[ "$OUT" == *'ODD-RC idx=0'*'base-stderr='*'Permission denied'* ]]; then
     ok "diff ODD-RC row shows the runner's stderr"
 else bad "diff ODD-RC stderr: rc=$RC $OUT"; fi
-for spec in '--canary' '--read-only' '--write-mask-list' '--read-only /nonexistent/himmel-8736'; do
+for spec in '--canary' '--read-only' '--write-mask-list' '--read-only /nonexistent/acme-8736'; do
     # shellcheck disable=SC2086  # the spec is a fixed word list
     OUT=$(bash "$RUNNER" $spec 2>&1); RC=$?
     if [ "$RC" = 125 ] && [ -n "$OUT" ]; then ok "refusal of '$spec' prints a reason"

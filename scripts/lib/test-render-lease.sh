@@ -68,7 +68,7 @@ if [ "${1:-}" = --posix-defaults-only ]; then
     exit 0
 fi
 
-check "slash branch slugs to +2F" "$(render_lease_slug 'feat/himmel-1509-x')" "feat+2Fhimmel-1509-x"
+check "slash branch slugs to +2F" "$(render_lease_slug 'feat/acme-1509-x')" "feat+2Facme-1509-x"
 check "hostile chars hex-encode per byte" "$(render_lease_slug 'a b!c')" "a+20b+21c"
 check "literal plus escapes the escape" "$(render_lease_slug 'feat/a+b')" "feat+2Fa+2Bb"
 check "aliasing branches stay distinct" "$(render_lease_slug 'feat/a/b')" "feat+2Fa+2Fb"

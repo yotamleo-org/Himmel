@@ -62,8 +62,8 @@ expect() {
 expect "append-results (source set unbounded) passes through" pass "$WT" Bash "bash scripts/handover/chief-kit/append-results.sh $DOC \"LIVE — step done\""
 expect "append-results absolute spelling passes through" pass "$WT" Bash "bash $WT/scripts/handover/chief-kit/append-results.sh $DOC \"LIVE — x\""
 expect "impacted-suites --check --from-file" allow "$WT" Bash "bash scripts/cr/impacted-suites.sh --check $SHA..$SHA --from-file .tmp/v.txt"
-expect "review-round promote" allow "$WT" Bash "bash scripts/cr/review-round.sh promote --branch 'feat/himmel-1-x' --head $SHA"
-expect "write-verdicts aggregate" allow "$WT" Bash "bash scripts/cr/write-verdicts.sh aggregate --branch feat/himmel-1-x --from-file .tmp/v.txt"
+expect "review-round promote" allow "$WT" Bash "bash scripts/cr/review-round.sh promote --branch 'feat/acme-1-x' --head $SHA"
+expect "write-verdicts aggregate" allow "$WT" Bash "bash scripts/cr/write-verdicts.sh aggregate --branch feat/acme-1-x --from-file .tmp/v.txt"
 expect "check-ci (source set unbounded) passes through" pass "$WT" Bash "bash scripts/check-ci.sh 123 --max-wait 600"
 expect "SKIP=no-history-comments commit" allow "$WT" Bash "SKIP=no-history-comments git commit -F .tmp/msg.txt"
 

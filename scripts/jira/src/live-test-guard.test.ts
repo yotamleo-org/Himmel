@@ -231,7 +231,7 @@ describe('liveTestContext', () => {
 
   it('malformed value is set with no own keys', () => {
     const root = fakeProc([init, self(30, 1)]);
-    expect(liveTestContext({ procRoot: root, pid: 30, env: { HIMMEL_JIRA_LIVE_TEST: 'himmel-1' } })).toMatchObject({ set: true, ownKeys: [] });
+    expect(liveTestContext({ procRoot: root, pid: 30, env: { HIMMEL_JIRA_LIVE_TEST: 'acme-1' } })).toMatchObject({ set: true, ownKeys: [] });
   });
 
   it('under the vitest harness the ancestor walk is skipped', () => {
