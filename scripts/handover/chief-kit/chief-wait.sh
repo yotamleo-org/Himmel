@@ -1493,12 +1493,14 @@ page_denials_stuck() {
         ticket="$(ticket_of_doc "$ldoc")"
         cf="$d/$key.$pts.chief"
         if [ ! -e "$cf" ]; then
-            if ( set -C; printf '%s\n' "$now" > "$cf" ) 2>/dev/null && [ -s "$cf" ]; then  # swallow-ok: a marker that cannot be written or stays empty falls through to the operator page
+            if printf '%s\n' "$now" 2>/dev/null > "$cf.$$" && [ -s "$cf.$$" ] && ln "$cf.$$" "$cf" 2>/dev/null; then  # swallow-ok: a marker that cannot be written falls through to the operator page
+                rm -f "$cf.$$"
                 printf 'WAKE denial-stuck %s %s parked %s min on %s. Review it, then: bash %s/ack-denial.sh %s (the operator is paged if it is still parked in %s min)\n' \
                     "$label" "$cls" $(( (now - pts) / 60 )) "$ticket" "$HERE" "$label" $(( chief_window_secs / 60 ))
                 woke=0
                 continue
             fi
+            rm -f "$cf.$$" 2>/dev/null
             [ ! -s "$cf" ] || continue
         else
             chief_at="$(sed -n 1p "$cf" 2>/dev/null)"  # swallow-ok: an unreadable wake time falls back to the marker's mtime

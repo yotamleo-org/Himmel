@@ -255,7 +255,7 @@ failing under load, so it never counts toward a class.
 A page still un-acked after 30 minutes, whose worker has made no doc write or
 commit since, wakes you with `WAKE denial-stuck <worker> <class> …`. The
 operator is paged only if it is still parked 30 minutes after that wake. If the
-waiter cannot record the wake, it pages the operator at once instead.
+waiter cannot write the wake record at all, it pages the operator at once instead.
 
 A paged worker is **refused** on re-dispatch (`headed-arm-worker.sh` exits 14)
 until someone has looked and run

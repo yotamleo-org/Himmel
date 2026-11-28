@@ -5902,9 +5902,10 @@ only the tick's `denials=` field.
 - **Stuck page, chief first.** A page that is still un-acked 30 min on, with no doc
   write and no commit on the worker's worktree since, wakes the chief once:
   `WAKE denial-stuck <worker> <class> …`. `<key>.<ts>.chief` holds the wake time.
-  The operator's `denial-stuck` page goes 30 min after that wake. If the waiter
-  cannot write the marker, or the write leaves it empty, the operator page goes at
-  once (fail open).
+  The operator's `denial-stuck` page goes 30 min after that wake. The marker is
+  written to a temp file and linked into place, so it never exists empty. If the
+  waiter cannot write it, the operator page goes at once (fail open). A marker an
+  earlier crash left empty counts from its mtime.
 - **Waiter ack.** For a page whose leg is on `denial-unavail=`, the waiter writes
   `<key>.<ts>.wack` (`by=waiter-progress`) once the worker commits after the page.
   It does so only while the page still carries that ts, and only when the tail
