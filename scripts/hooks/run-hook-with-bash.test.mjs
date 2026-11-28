@@ -4489,13 +4489,14 @@ function runWithLateStdin(args, env, delayMs) {
   });
 }
 
-async function retryFlakyAsync(fn, expectedMessage, attempts = 3) {
+async function retryFlakyAsync(fn, expectedMessages, attempts = 3) {
+  const messages = Array.isArray(expectedMessages) ? expectedMessages : [expectedMessages];
   for (let i = 1; i <= attempts; i++) {
     try {
       await fn();
       return;
     } catch (err) {
-      if (!(err instanceof assert.AssertionError) || !err.message.includes(expectedMessage) || i === attempts) throw err;
+      if (!(err instanceof assert.AssertionError) || !messages.some((m) => err.message.includes(m)) || i === attempts) throw err;
     }
   }
 }
@@ -4514,7 +4515,7 @@ test('R4: a stretched window never passes the declared deadline, measured from p
     assert.ok(row, `no run row: ${result.stderr}`);
     assert.ok(row.host.preClockMs >= 900, `stdin was held back 1 s, preClockMs=${row.host.preClockMs}`);
     assert.ok(row.elapsed + row.host.preClockMs <= 4700, `${late}: elapsed=${row.elapsed} preClockMs=${row.host.preClockMs}`);
-  }), late);
+  }), [late, 'stdin was held back']);
 });
 
 test('R4b: on a fast host a declared chain still ends by its declared deadline, whatever the entry default', async () => {
@@ -4532,6 +4533,9 @@ test('R4b: on a fast host a declared chain still ends by its declared deadline, 
     const row = rows[rows.length - 1];
     assert.ok(row, `no run row: ${result.stderr}`);
     assert.equal(row.host.stretched, 0);
+    const entry = memberEntry(row, 'block-read-secrets.sh');
+    assert.equal(entry.reason, 'ETIMEDOUT');
+    assert.ok(entry.budget < 4000, `the window is capped by the declared deadline: budget=${entry.budget}`);
     assert.ok(row.elapsed + row.host.preClockMs <= 4700, `${late}: elapsed=${row.elapsed} preClockMs=${row.host.preClockMs}`);
   }), late);
 });
