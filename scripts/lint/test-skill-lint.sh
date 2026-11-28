@@ -716,7 +716,7 @@ cat > "$YD/cline/SKILL.md" <<'EOF'
 ---
 name: cline
 description: Use when you want a description followed by a comment line.
-  # an indented comment line is not description text
+  #97 starts a comment line, so YAML drops the rest of the description
 ---
 
 body
@@ -724,7 +724,8 @@ EOF
 printf -- '---\nname: blanks\ndescription: aa\n\n\n\n\n\n\n  cc #x\n---\n\nbody\n' > "$YD/blanks/SKILL.md"
 
 OUTY9="$(ylint "$YD/cline/SKILL.md")"; ECY9=$?
-if [ "$ECY9" -eq 0 ]; then pass "Y9: an indented comment line after a plain description is not a cut"; else fail "Y9: expected exit 0, got $ECY9" "$OUTY9"; fi
+if [ "$ECY9" -eq 1 ]; then pass "Y9: an indented comment line after a plain description is a cut"; else fail "Y9: expected exit 1, got $ECY9" "$OUTY9"; fi
+assert_contains "Y9: the cut is [desc-truncated]" "[desc-truncated]" "$OUTY9"
 OUTY10="$(ylint "$YD/blanks/SKILL.md")"; ECY10=$?
 if [ "$ECY10" -eq 1 ]; then pass "Y10: blank lines in a plain scalar do not hide a trailing ' #' cut"; else fail "Y10: expected exit 1, got $ECY10" "$OUTY10"; fi
 assert_contains "Y10: the cut is [desc-truncated]" "[desc-truncated]" "$OUTY10"

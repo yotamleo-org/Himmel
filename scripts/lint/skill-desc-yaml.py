@@ -71,7 +71,7 @@ def check(path):
                  "description parses as %s, not text — quote it" % type(value).__name__)]
     if key_value[:1] in ('"', "'", "|", ">"):
         return []
-    parts = [key_value] + [c.strip() for c in continuation if not c.lstrip().startswith("#")]
+    parts = [key_value] + [c.strip() for c in continuation]
     written = " ".join(" ".join(parts).split())
     read = " ".join(value.split())
     if len(read) < len(written):
