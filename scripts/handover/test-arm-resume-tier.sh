@@ -282,7 +282,7 @@ assert_contains "e5: refusal names the single-printable-line rule" 'must be a si
 echo "---"
 echo "Run scripts/handover/test-arm-resume.sh and scripts/handover/test-arm-resume-identity.sh"
 echo "separately for the dedupe/collision/self-cleaning regression coverage this suite does"
-echo "not duplicate (per HIMMEL-2332 scope)."
+echo "not duplicate (per ACME-2332 scope)."
 
 if [ "$FAILED" -gt 0 ]; then
     echo "---"

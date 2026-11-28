@@ -111,7 +111,7 @@ mk_ho() {
         printf 'session_kind: test\n'
         printf 'resume_cwd: %s\n' "$WORK_REPO"
         printf -- '---\n'
-        printf '# HIMMEL-1304 test handover\n'
+        printf '# ACME-1304 test handover\n'
     } > "$p"
 }
 

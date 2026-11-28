@@ -11,7 +11,7 @@
 #
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
-KP=HIMMEL
+KP=ACME
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 GO_SH="$HERE/chief-kit/go.sh"
@@ -87,7 +87,7 @@ unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
 
 printf '%s\n' '[{"nwo":"yotamleo-org/qmd","upstream":"tobi/qmd","himmel_branch":"himmel/pin-http-auth","pin_site":"scripts/lib/qmd-bin.sh","role":"runtime-dependency","merge_allowed":true},{"nwo":"yotamleo-org/off","upstream":"x/off","himmel_branch":"himmel/x","pin_site":null,"role":"dormant","merge_allowed":false}]' > "$STUB_ALLOW"
 GOODCHK='[{"name":"ci","status":"COMPLETED","conclusion":"SUCCESS"}]'
-prview() { printf '{"state":"%s","headRefOid":"%s","mergeable":"%s","baseRefName":"%s","mergeStateStatus":"%s","statusCheckRollup":%s,"title":"%s"}\n' "${1:-OPEN}" "${2:-$SHA}" "${3:-MERGEABLE}" "${4:-$BASE}" "${5:-CLEAN}" "${6:-$GOODCHK}" "${STUB_TITLE:-fix(qmd): [HIMMEL-5899] pin http auth}" > "$STUB_PRVIEW"; }
+prview() { printf '{"state":"%s","headRefOid":"%s","mergeable":"%s","baseRefName":"%s","mergeStateStatus":"%s","statusCheckRollup":%s,"title":"%s"}\n' "${1:-OPEN}" "${2:-$SHA}" "${3:-MERGEABLE}" "${4:-$BASE}" "${5:-CLEAN}" "${6:-$GOODCHK}" "${STUB_TITLE:-fix(qmd): [ACME-5899] pin http auth}" > "$STUB_PRVIEW"; }
 prview
 
 fails=0
@@ -100,7 +100,7 @@ mkdir -p "$HOME/.config/himmel"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
 
 verdict() {
-  local vf="$ROOT/$VSCOPE/verdicts/$1/HIMMEL-5899-judge-$1.md" vmac
+  local vf="$ROOT/$VSCOPE/verdicts/$1/ACME-5899-judge-$1.md" vmac
   mkdir -p "$ROOT/$VSCOPE/verdicts/$1"
   # shellcheck disable=SC2016
   printf '# VERDICT %s - judge\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n**%s** for head `%s`\n\npr: %s\nrepo: %s\n\nreason\n\n## Evidence checked\n\ne\n' "$1" "$2" "$3" "$4" "$FORK" > "$vf"
@@ -262,7 +262,7 @@ contains "merge valid squashes with the head pinned" "$(cat "$STUB_LOG")" "MERGE
 contains "9272 evidence: names the repo and PR" "$out" "$FORK PR #18"
 contains "9272 evidence: names the full head" "$out" "$SHA"
 contains "9272 evidence: names the GO file" "$out" "$ROOT/.locks/go/18.$SHA"
-contains "9272 evidence: names the judge verdict file" "$out" "$ROOT/$VSCOPE/verdicts/j1/HIMMEL-5899-judge-j1.md"
+contains "9272 evidence: names the judge verdict file" "$out" "$ROOT/$VSCOPE/verdicts/j1/ACME-5899-judge-j1.md"
 contains "9272 evidence: names the signed qid" "$out" "qid j1"
 contains "9272 evidence: names the live PR state" "$out" "OPEN, CLEAN"
 contains "9272 evidence: says threads are resolved" "$out" "every review thread resolved"
@@ -321,7 +321,7 @@ for e in "$HERE"/*; do
   case "${e##*/}" in merge-fork-pr.sh) ;; *) ln -s "$e" "$JT/scripts/handover/${e##*/}" ;; esac
 done
 cp "$MERGE_SH" "$JT/scripts/handover/merge-fork-pr.sh"
-cp "$JREAL/scripts/jira/reconcile-config.json" "$JT/scripts/jira/reconcile-config.json"
+printf '{"ACME":{"targetStatus":"Done"}}\n' > "$JT/scripts/jira/reconcile-config.json"
 : > "$JT/scripts/jira/dist/index.js"
 jira_merge() {
   prview; : > "$STUB_LOG"; : > "$STUB_JIRA_LOG"
@@ -330,27 +330,27 @@ jira_merge() {
 rc=0; out="$(jira_merge)" || rc=$?
 check "merge --jira-transition -> exit 0" "$rc" 0
 check "merge --jira-transition still ran exactly one gh pr merge" "$(merged)" 1
-contains "merge --jira-transition comments on the ticket first" "$(jlog)" "JIRA comment HIMMEL-5899 --comment-file"
-contains "merge --jira-transition moves the ticket to Done" "$(jlog)" "JIRA transition HIMMEL-5899 Done"
+contains "merge --jira-transition comments on the ticket first" "$(jlog)" "JIRA comment ACME-5899 --comment-file"
+contains "merge --jira-transition moves the ticket to Done" "$(jlog)" "JIRA transition ACME-5899 Done"
 check "merge --jira-transition comments before it transitions" "$(jlog | grep -v 'JIRA get' | cut -d' ' -f2 | tr '\n' ' ')" "comment transition "
-contains "merge --jira-transition reports the outcome" "$out" "jira-transition=ok key=HIMMEL-5899 status=Done"
+contains "merge --jira-transition reports the outcome" "$out" "jira-transition=ok key=ACME-5899 status=Done"
 prview; : > "$STUB_LOG"; : > "$STUB_JIRA_LOG"; : > "$TTLOG"
 env GH_READ_ENV_ROOT="$tmp/ttroot" PATH="$tmp/tt:$PATH" GH_STUB_DELEGATE="$tmp/bin/gh" GH_STUB_READ_TOKEN="$TTREAD" GHLOG="$TTLOG" HANDOVER_DIR="$ROOT" bash "$JT/scripts/handover/merge-fork-pr.sh" --jira-transition "$FORK" 18 "$SHA" >/dev/null 2>&1
 check "2b --jira-transition: the title read logs tok=read" "$(ttn "^tok=read argv=pr view 18 --repo $FORK --json title\$")" 1
 rc=0; out="$(STUB_JIRA_TYPE=Epic jira_merge)" || rc=$?
 check "merge --jira-transition on an Epic -> exit 0" "$rc" 0
 check "merge --jira-transition never transitions an Epic" "$(grep -c '^JIRA transition' "$STUB_JIRA_LOG")" 0
-contains "merge --jira-transition on an Epic reports the skip" "$out" "jira-transition=skip=never-touch-type key=HIMMEL-5899 type=Epic"
+contains "merge --jira-transition on an Epic reports the skip" "$out" "jira-transition=skip=never-touch-type key=ACME-5899 type=Epic"
 rc=0; out="$(STUB_TITLE='fix(qmd): pin http auth' jira_merge)" || rc=$?
 check "merge --jira-transition with no ticket tag -> exit 0" "$rc" 0
 contains "merge --jira-transition with no ticket tag reports the skip" "$out" "jira-transition=skip=no-ticket-tag"
 rc=0; out="$(STUB_JIRA_TRANSITION_RC=1 jira_merge)" || rc=$?
 check "merge --jira-transition whose transition fails still exits 0 (the merge landed)" "$rc" 0
-contains "merge --jira-transition whose transition fails reports it" "$out" "jira-transition=failed key=HIMMEL-5899 status=Done rc=1"
+contains "merge --jira-transition whose transition fails reports it" "$out" "jira-transition=failed key=ACME-5899 status=Done rc=1"
 rm -f "$JT/scripts/jira/dist/index.js"
 rc=0; out="$(jira_merge)" || rc=$?
 check "merge --jira-transition with no jira CLI build -> exit 0 (the merge landed)" "$rc" 0
-contains "merge --jira-transition with no jira CLI build reports its own skip" "$out" "jira-transition=skip=no-jira-cli-build key=HIMMEL-5899"
+contains "merge --jira-transition with no jira CLI build reports its own skip" "$out" "jira-transition=skip=no-jira-cli-build key=ACME-5899"
 check "merge --jira-transition with no jira CLI build never reaches Jira" "$(jlog)" ""
 : > "$JT/scripts/jira/dist/index.js"
 rc=0; merge --jira-transition "$FORK" 18 >/dev/null 2>&1 || rc=$?

@@ -2,7 +2,7 @@
 # shellcheck disable=SC2015
 # Hermetic tests for resume.sh — no git repo needed (uses --repo-root override).
 set -uo pipefail
-KP=HIMMEL
+KP=ACME
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -15,13 +15,13 @@ has(){ grepq "$2" "$3" && echo "ok - $1" || { echo "FAIL - $1: missing [$3]"; fa
 hasnt(){ grepq "$2" "$3" && { echo "FAIL - $1: unexpected [$3]"; fails=$((fails+1)); } || echo "ok - $1"; }
 
 root="$tmp/handovers"; base="$root/yotamleo/himmel"
-mkdir -p "$base/standalones/HIMMEL-389-vault-upgrade" \
+mkdir -p "$base/standalones/ACME-389-vault-upgrade" \
          "$base/standalones/#77-bare-item" \
-         "$base/epics/HIMMEL-414-cr-epic" \
-         "$base/epics/HIMMEL-500-live-epic"
+         "$base/epics/ACME-414-cr-epic" \
+         "$base/epics/ACME-500-live-epic"
 
-printf '**Status:** pending\n' > "$base/standalones/HIMMEL-389-vault-upgrade/brief.md"
-cat > "$base/standalones/HIMMEL-389-vault-upgrade/next-session-1.md" <<'MD'
+printf '**Status:** pending\n' > "$base/standalones/ACME-389-vault-upgrade/brief.md"
+cat > "$base/standalones/ACME-389-vault-upgrade/next-session-1.md" <<'MD'
 ## Cold-Start Prompt
 
 RESUME-389-V1 old body.
@@ -29,7 +29,7 @@ RESUME-389-V1 old body.
 ## Overnight Mode Trigger
 ignore me
 MD
-cat > "$base/standalones/HIMMEL-389-vault-upgrade/next-session-2.md" <<'MD'
+cat > "$base/standalones/ACME-389-vault-upgrade/next-session-2.md" <<'MD'
 # Next Session
 ## Cold-Start Prompt
 
@@ -42,22 +42,22 @@ MD
 
 printf '**Status:** in-progress\nBRIEF-77-MARKER body.\n' > "$base/standalones/#77-bare-item/brief.md"
 
-printf '**Status:** done\n' > "$base/epics/HIMMEL-414-cr-epic/master-plan.md"
-printf '**Status:** in-progress\n' > "$base/epics/HIMMEL-500-live-epic/master-plan.md"
+printf '**Status:** done\n' > "$base/epics/ACME-414-cr-epic/master-plan.md"
+printf '**Status:** in-progress\n' > "$base/epics/ACME-500-live-epic/master-plan.md"
 
-mkdir -p "$base/epics/HIMMEL-500-live-epic/tasks/HIMMEL-501-first-task"
-printf '**Status:** in-progress\nTASK-501-MARKER body.\n' > "$base/epics/HIMMEL-500-live-epic/tasks/HIMMEL-501-first-task/brief.md"
+mkdir -p "$base/epics/ACME-500-live-epic/tasks/ACME-501-first-task"
+printf '**Status:** in-progress\nTASK-501-MARKER body.\n' > "$base/epics/ACME-500-live-epic/tasks/ACME-501-first-task/brief.md"
 
 cat > "$root/yotamleo/tech-debt.md" <<'MD'
 ## Lingering (decompose me)
 
-- **HIMMEL-999** lingering-example — decompose
+- **ACME-999** lingering-example — decompose
 MD
 
 reg="$tmp/registry.json"
 cat > "$reg" <<'JSON'
 { "repos": { "himmel": {
-  "path": "c:/work/himmel", "user": "yotamleo", "jira_project": "HIMMEL"
+  "path": "c:/work/himmel", "user": "yotamleo", "jira_project": "ACME"
 } } }
 JSON
 RR="C:/Work/Himmel"
@@ -78,14 +78,14 @@ has "hash form 77 -> #77 fallback"  "$(run '#77')" "BRIEF-77-MARKER"
 
 o="$(run "$KP"-501)"
 has "epic-task resolves"       "$o" "TASK-501-MARKER"
-has "epic-task id not truncated" "$o" "for HIMMEL-501"
+has "epic-task id not truncated" "$o" "for ACME-501"
 
 o="$(run --list)"
-has "list: live standalone"  "$o" "HIMMEL-389"
+has "list: live standalone"  "$o" "ACME-389"
 has "list: #77 item"         "$o" "#77"
-has "list: live epic"        "$o" "HIMMEL-500"
+has "list: live epic"        "$o" "ACME-500"
 has "list: epic-task row"    "$o" "$(printf '%s\tfirst-task\tin-progress\ttask' "$KP-501")"
-hasnt "list: excludes done"  "$o" "HIMMEL-414"
+hasnt "list: excludes done"  "$o" "ACME-414"
 
 run merge >/dev/null 2>&1; check "invalid ID -> rc 2" "$?" "2"
 run 999999 >/dev/null 2>&1; check "not found -> rc 3" "$?" "3"
@@ -94,7 +94,7 @@ HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg" bash "$R" --repo-root >/dev/null 2
 check "--repo-root without value -> rc 2" "$?" "2"
 HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg" bash "$R" --repo-root "C:/Work/Other" 5 >/dev/null 2>&1
 check "unregistered repo -> rc 3" "$?" "3"
-run --list HIMMEL-389 >/dev/null 2>&1
+run --list ACME-389 >/dev/null 2>&1
 check "--list with an ID -> rc 2" "$?" "2"
 
 fakebin="$tmp/fakebin"; mkdir -p "$fakebin"
@@ -112,7 +112,7 @@ printf '**Status:** pending\nBUCKETNAME-610-MARKER body.\n' > "$bn_base/standalo
 reg_bn="$tmp/registry-bucketname.json"
 cat > "$reg_bn" <<'JSON'
 { "repos": { "myrepo": {
-  "path": "c:/work/myrepo", "user": "yotamleo", "jira_project": "HIMMEL", "bucket_name": "renamed-bucket"
+  "path": "c:/work/myrepo", "user": "yotamleo", "jira_project": "ACME", "bucket_name": "renamed-bucket"
 } } }
 JSON
 o="$(HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg_bn" bash "$R" --repo-root "c:/work/myrepo" 610 2>&1)"
@@ -123,7 +123,7 @@ has "bucket_name: --list reads the registered bucket" "$o" "#610"
 cache="$tmp/cache"; other_root="$tmp/other-root"; fakehome="$tmp/fakehome"
 mkdir -p "$cache" "$other_root/yotamleo/himmel" "$fakehome"
 printf 'HANDOVER_DIR=%s\n' "$other_root" > "$cache/.env"
-run_env(){ HOME="$fakehome" HIMMELCTL_CACHE_DIR="$cache" HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg" bash "$R" --repo-root "$RR" HIMMEL-389; }
+run_env(){ HOME="$fakehome" HIMMELCTL_CACHE_DIR="$cache" HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg" bash "$R" --repo-root "$RR" ACME-389; }
 err="$(run_env 2>&1 >/dev/null)"
 has "env differs: warns about the exported root"  "$err" "exported HANDOVER_DIR"
 has "env differs: warning names the .env root"    "$err" "$other_root"
@@ -135,11 +135,11 @@ hasnt "env matches: no warning" "$err" "exported HANDOVER_DIR"
 
 mkdir -p "$tmp/real-repo"; ln -s "$tmp/real-repo" "$tmp/link-repo"
 reg_ln="$tmp/registry-symlink.json"
-printf '{ "repos": { "himmel": { "path": "%s", "user": "yotamleo", "jira_project": "HIMMEL" } } }\n' "$tmp/link-repo" > "$reg_ln"
+printf '{ "repos": { "himmel": { "path": "%s", "user": "yotamleo", "jira_project": "ACME" } } }\n' "$tmp/link-repo" > "$reg_ln"
 has "symlinked registry path matches the physical repo root" \
   "$(HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg_ln" bash "$R" --repo-root "$tmp/real-repo" 389 2>&1)" "RESUME-389-V2 line one"
 reg_ph="$tmp/registry-physical.json"
-printf '{ "repos": { "himmel": { "path": "%s", "user": "yotamleo", "jira_project": "HIMMEL" } } }\n' "$tmp/real-repo" > "$reg_ph"
+printf '{ "repos": { "himmel": { "path": "%s", "user": "yotamleo", "jira_project": "ACME" } } }\n' "$tmp/real-repo" > "$reg_ph"
 has "physical registry path matches the symlinked repo root" \
   "$(HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg_ph" bash "$R" --repo-root "$tmp/link-repo" 389 2>&1)" "RESUME-389-V2 line one"
 

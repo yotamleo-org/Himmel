@@ -57,9 +57,9 @@ export ARM_SHIPPED_OK=1
 export ARM_TICKET_DUP_OK=1
 
 future_time() { python3 -c 'import datetime; print((datetime.datetime.now()+datetime.timedelta(minutes=30)).strftime("%H:%M"))'; }
-HO="$HANDOVER_DIR/HIMMEL-856-test/next-session-1.md"
+HO="$HANDOVER_DIR/ACME-856-test/next-session-1.md"
 mkdir -p "$(dirname "$HO")"
-printf -- '---\nsession_kind: test\n---\n# HIMMEL-856 test handover\n' > "$HO"
+printf -- '---\nsession_kind: test\n---\n# ACME-856 test handover\n' > "$HO"
 HO_KEY=$(_arm_registry_identity_path "$HO" "$HANDOVER_DIR")
 
 FAILED=0
@@ -213,8 +213,8 @@ out=$(bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
 assert_rc "T6: same-host registry entry is not a cross-machine dup" 0 "$rc"
 
-HO_ALT="$HANDOVER_DIR/HIMMEL-856-test/../HIMMEL-856-test/next-session-1.md"
-printf '{"host":"other-host","handover":"%s","handover-key":"%s","ticket":"HIMMEL-856","fire-at":"202601010000","task-name":"HIMMEL-Resume-other-host"}\n' \
+HO_ALT="$HANDOVER_DIR/ACME-856-test/../ACME-856-test/next-session-1.md"
+printf '{"host":"other-host","handover":"%s","handover-key":"%s","ticket":"ACME-856","fire-at":"202601010000","task-name":"HIMMEL-Resume-other-host"}\n' \
     "$HO_ALT" "$HO_KEY" > "$HANDOVER_DIR/.locks/arms.jsonl"
 out=$(bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
@@ -229,8 +229,8 @@ rc=$?
 assert_rc "T7b: legacy alternate-spelling record still refuses during migration" 8 "$rc"
 assert_contains "T7b: refusal names the legacy host" "legacy-host" "$out"
 
-HO7C="$HANDOVER_DIR/HIMMEL-856-test/next-session-7c.md"
-printf -- '---\nsession_kind: test\n---\n# HIMMEL-856 t7c handover\n' > "$HO7C"
+HO7C="$HANDOVER_DIR/ACME-856-test/next-session-7c.md"
+printf -- '---\nsession_kind: test\n---\n# ACME-856 t7c handover\n' > "$HO7C"
 HO7C_FALLBACK_KEY="absolute:$HO7C"
 printf '{"host":"fallback-foreign-host","handover":"%s","handover-key":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t7c-scan"}\n' \
     "$HO7C" "$HO7C_FALLBACK_KEY" > "$HANDOVER_DIR/.locks/arms.jsonl"
@@ -269,7 +269,7 @@ fi
 bash "$QL" release "$HO7C" "t7c-consumer" >/dev/null 2>&1
 rm -f "$HANDOVER_DIR/.locks/arms.jsonl"
 
-printf '{"host":"other-host","handover":"%s","handover-key":"%s","ticket":"HIMMEL-856","fire-at":"202601010000","task-name":"HIMMEL-Resume-other-host"}\n' \
+printf '{"host":"other-host","handover":"%s","handover-key":"%s","ticket":"ACME-856","fire-at":"202601010000","task-name":"HIMMEL-Resume-other-host"}\n' \
     "$HO_ALT" "$HO_KEY" > "$HANDOVER_DIR/.locks/arms.jsonl"
 
 out=$(ARM_DUP_OK=1 bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
@@ -277,7 +277,7 @@ rc=$?
 assert_rc "T8: ARM_DUP_OK=1 overrides cross-host refusal" 0 "$rc"
 assert_contains "T8: WARN present on override" "WARN arm-resume: this handover already has a PENDING arm" "$out"
 
-OTHER_HO="$HANDOVER_DIR/HIMMEL-856-test/next-session-2.md"
+OTHER_HO="$HANDOVER_DIR/ACME-856-test/next-session-2.md"
 : > "$OTHER_HO"
 printf '{"host":"other-host","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-unrelated"}\n' \
     "$OTHER_HO" > "$HANDOVER_DIR/.locks/arms.jsonl"
@@ -292,7 +292,7 @@ assert_rc "T10: stubbed real arm succeeds" 0 "$rc"
 if [ -f "$HANDOVER_DIR/.locks/arms.jsonl" ] \
     && grep -q "\"handover\":\"$HO\"" "$HANDOVER_DIR/.locks/arms.jsonl" \
     && grep -qF "\"handover-key\":\"$HO_KEY\"" "$HANDOVER_DIR/.locks/arms.jsonl" \
-    && grep -qF '"ticket":"HIMMEL-856"' "$HANDOVER_DIR/.locks/arms.jsonl" \
+    && grep -qF '"ticket":"ACME-856"' "$HANDOVER_DIR/.locks/arms.jsonl" \
     && grep -q '"task-name":"HIMMEL-Resume-' "$HANDOVER_DIR/.locks/arms.jsonl"; then
     echo "PASS T10: arms.jsonl gained raw+canonical+ticket fields for this arm"
 else
@@ -301,8 +301,8 @@ else
 fi
 assert_not_contains "T10: dry-run banner absent on a real (non-dry-run) arm" "dry-run complete" "$out"
 
-HO11="$HANDOVER_DIR/HIMMEL-856-test/next-session-11.md"
-printf -- '---\nsession_kind: test\n---\n# HIMMEL-856 t11 handover\n' > "$HO11"
+HO11="$HANDOVER_DIR/ACME-856-test/next-session-11.md"
+printf -- '---\nsession_kind: test\n---\n# ACME-856 t11 handover\n' > "$HO11"
 printf '{"host":"rival-host","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-rival"}\n' \
     "$HO11" > "$HANDOVER_DIR/.locks/arms.jsonl"
 out=$(ARM_DUP_OK=1 bash "$ARM" --time "$(future_time)" --handover "$HO11" 2>&1)
@@ -319,8 +319,8 @@ else
 fi
 rm -f "$HANDOVER_DIR/.locks/arms.jsonl"
 
-HO12="$HANDOVER_DIR/HIMMEL-856-test/next-session-12.md"
-printf -- '---\nsession_kind: test\n---\n# HIMMEL-856 t12 handover\n' > "$HO12"
+HO12="$HANDOVER_DIR/ACME-856-test/next-session-12.md"
+printf -- '---\nsession_kind: test\n---\n# ACME-856 t12 handover\n' > "$HO12"
 out=$(bash "$ARM" --time "$(future_time)" --handover "$HO12" 2>&1)
 rc=$?
 assert_rc "T12: clean single-host arm succeeds" 0 "$rc"
@@ -347,8 +347,8 @@ for lib in $HARD_LIBS; do
         FAILED=$((FAILED + 1))
     fi
 done
-HO13="$HANDOVER_DIR/HIMMEL-856-test/next-session-13.md"
-printf -- '---\nsession_kind: test\n---\n# HIMMEL-856 t13 handover\n' > "$HO13"
+HO13="$HANDOVER_DIR/ACME-856-test/next-session-13.md"
+printf -- '---\nsession_kind: test\n---\n# ACME-856 t13 handover\n' > "$HO13"
 out=$(bash "$FAKE/handover/arm-resume.sh" --time "$(future_time)" --handover "$HO13" --dry-run 2>&1)
 rc=$?
 assert_rc "T13: arm proceeds with queue-lock.sh missing" 0 "$rc"
@@ -378,7 +378,7 @@ if cp "$PRE_1344_LIB" "$FAKE/lib/handover-path.sh" \
     assert_rc "T13c: arm proceeds against a pre-1344 handover-path.sh" 0 "$rc"
     assert_contains "T13c: dry-run reaches the completion banner" "dry-run complete" "$out"
 else
-    echo "FAIL T13c: pre-1344 fixture missing or unexpectedly defines HIMMEL-1344 helpers"
+    echo "FAIL T13c: pre-1344 fixture missing or unexpectedly defines ACME-1344 helpers"
     FAILED=$((FAILED + 1))
 fi
 rm -f "$FAKE/lib/handover-path.sh" "$HANDOVER_DIR/.locks/arms.jsonl"
@@ -389,12 +389,12 @@ rc=$?
 assert_rc "T14: arm proceeds despite a broken status probe" 0 "$rc"
 assert_contains "T14: WARN reports the unexpected status rc" "queue-lock status failed (rc=5)" "$out"
 
-HO15="$HANDOVER_DIR/HIMMEL-856-test/next-session-15.md"
-printf -- '---\nsession_kind: test\n---\n# HIMMEL-856 t15 handover\n' > "$HO15"
+HO15="$HANDOVER_DIR/ACME-856-test/next-session-15.md"
+printf -- '---\nsession_kind: test\n---\n# ACME-856 t15 handover\n' > "$HO15"
 out=$(bash "$ARM" --time "$(future_time)" --handover "$HO15" 2>&1)
 rc=$?
 assert_rc "T15: first real arm succeeds" 0 "$rc"
-HO15_ALT="$HANDOVER_DIR/HIMMEL-856-test/../HIMMEL-856-test/next-session-15.md"
+HO15_ALT="$HANDOVER_DIR/ACME-856-test/../ACME-856-test/next-session-15.md"
 : > "$TMP/sched-stub.tasks"
 rm -rf "$TMP/sched-stub.atdir"
 rm -f "$TMP/sched-stub.crontab"
@@ -412,8 +412,8 @@ else
 fi
 rm -f "$HANDOVER_DIR/.locks/arms.jsonl"
 
-HO16="$HANDOVER_DIR/HIMMEL-856-test/next-session-16.md"
-printf -- '---\nsession_kind: test\n---\n# HIMMEL-856 t16 handover\n' > "$HO16"
+HO16="$HANDOVER_DIR/ACME-856-test/next-session-16.md"
+printf -- '---\nsession_kind: test\n---\n# ACME-856 t16 handover\n' > "$HO16"
 printf '{"host":"other-host","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-fired","fired":"true"}\n' \
     "$HO16" > "$HANDOVER_DIR/.locks/arms.jsonl"
 out=$(bash "$ARM" --time "$(future_time)" --handover "$HO16" --dry-run 2>&1)
@@ -422,8 +422,8 @@ assert_rc "T16: fired foreign-host record no longer blocks re-arm" 0 "$rc"
 assert_not_contains "T16: no rc=8 PENDING-arm refusal for a fired record" "already has a PENDING arm" "$out"
 rm -f "$HANDOVER_DIR/.locks/arms.jsonl"
 
-HO17="$HANDOVER_DIR/HIMMEL-856-test/next-session-17b.md"
-printf -- '---\nsession_kind: test\n---\n# HIMMEL-856 t17 handover\n' > "$HO17"
+HO17="$HANDOVER_DIR/ACME-856-test/next-session-17b.md"
+printf -- '---\nsession_kind: test\n---\n# ACME-856 t17 handover\n' > "$HO17"
 printf '{"host":"other-host","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-still-live"}\n' \
     "$HO17" > "$HANDOVER_DIR/.locks/arms.jsonl"
 out=$(bash "$ARM" --time "$(future_time)" --handover "$HO17" --dry-run 2>&1)
@@ -431,8 +431,8 @@ rc=$?
 assert_rc "T17: still-live (unfired) foreign-host record still refuses rc=8" 8 "$rc"
 rm -f "$HANDOVER_DIR/.locks/arms.jsonl"
 
-HO18="$HANDOVER_DIR/HIMMEL-856-test/next-session-18.md"
-printf -- '---\nsession_kind: test\n---\n# HIMMEL-856 t18 handover\n' > "$HO18"
+HO18="$HANDOVER_DIR/ACME-856-test/next-session-18.md"
+printf -- '---\nsession_kind: test\n---\n# ACME-856 t18 handover\n' > "$HO18"
 {
     printf '{"host":"fired-host","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t18-fired","fired":"true"}\n' "$HO18"
     printf '{"host":"pending-host","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t18-pending"}\n' "$HO18"
@@ -444,13 +444,13 @@ assert_contains "T18: refusal names the pending host" "pending-host" "$out"
 assert_not_contains "T18: refusal does not list the fired host as a hit" "fired-host" "$out"
 rm -f "$HANDOVER_DIR/.locks/arms.jsonl"
 
-HO19P="$HANDOVER_DIR/HIMMEL-856-test/next-session-19.md"
-printf -- '---\nsession_kind: test\n---\n# HIMMEL-856 t19 handover\n' > "$HO19P"
+HO19P="$HANDOVER_DIR/ACME-856-test/next-session-19.md"
+printf -- '---\nsession_kind: test\n---\n# ACME-856 t19 handover\n' > "$HO19P"
 if command -v cygpath >/dev/null 2>&1; then
     HO19=$(cygpath -w "$HO19P")
 else
-    HO19="$HANDOVER_DIR/HIMMEL-856-test/"'back\slash-19.md'
-    printf -- '---\nsession_kind: test\n---\n# HIMMEL-856 t19 handover\n' > "$HO19"
+    HO19="$HANDOVER_DIR/ACME-856-test/"'back\slash-19.md'
+    printf -- '---\nsession_kind: test\n---\n# ACME-856 t19 handover\n' > "$HO19"
 fi
 HO19_ESC=$(printf '%s' "$HO19" | sed -e 's/\\/\\\\/g')
 out=$(bash "$ARM" --time "$(future_time)" --handover "$HO19" 2>&1)
@@ -472,10 +472,10 @@ fi
 rm -f "$HANDOVER_DIR/.locks/arms.jsonl"
 
 HD20="$TMP/statedocs-t20/handovers"
-mkdir -p "$HD20/HIMMEL-856-test"
+mkdir -p "$HD20/ACME-856-test"
 : > "$HD20/.locks"
-HO20="$HD20/HIMMEL-856-test/next-session-20.md"
-printf -- '---\nsession_kind: test\n---\n# HIMMEL-856 t20 handover\n' > "$HO20"
+HO20="$HD20/ACME-856-test/next-session-20.md"
+printf -- '---\nsession_kind: test\n---\n# ACME-856 t20 handover\n' > "$HO20"
 out=$(HANDOVER_DIR="$HD20" bash "$ARM" --time "$(future_time)" --handover "$HO20" 2>&1)
 rc=$?
 assert_rc "T20: arm still succeeds when the registry root is unwritable" 0 "$rc"
@@ -484,9 +484,9 @@ assert_contains "T20: WARN names the failed registry append" "failed to append t
 T21_BAD=""
 t21_i=0
 while [ "$t21_i" -lt 6 ]; do
-    HOA="$HANDOVER_DIR/HIMMEL-856-test/t21-arm-$t21_i.md"
-    printf -- '---\nsession_kind: test\n---\n# HIMMEL-856 t21 handover\n' > "$HOA"
-    HOB="$HANDOVER_DIR/HIMMEL-856-test/t21-acq-$t21_i.md"
+    HOA="$HANDOVER_DIR/ACME-856-test/t21-arm-$t21_i.md"
+    printf -- '---\nsession_kind: test\n---\n# ACME-856 t21 handover\n' > "$HOA"
+    HOB="$HANDOVER_DIR/ACME-856-test/t21-acq-$t21_i.md"
     THIS_HOST=$(hostname 2>/dev/null || echo "${COMPUTERNAME:-${HOSTNAME:-unknown-host}}")
     printf '{"host":"%s","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t21-acq"}\n' \
         "$THIS_HOST" "$HOB" > "$HANDOVER_DIR/.locks/arms.jsonl"
@@ -509,8 +509,8 @@ else
 fi
 rm -f "$HANDOVER_DIR/.locks/arms.jsonl"
 
-HO22="$HANDOVER_DIR/HIMMEL-856-test/next-session-22b.md"
-printf -- '---\nsession_kind: test\n---\n# HIMMEL-856 t22 handover\n' > "$HO22"
+HO22="$HANDOVER_DIR/ACME-856-test/next-session-22b.md"
+printf -- '---\nsession_kind: test\n---\n# ACME-856 t22 handover\n' > "$HO22"
 {
     printf '{"host":"other-host","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t22-legacy-fired","fired":"true"}\n' "$HO22"
     printf '{"host":"other-host","handover":"t22-unrelated.md","fire-at":"202601010000","task-name":"HIMMEL-Resume-t22-pending-bystander"}\n'

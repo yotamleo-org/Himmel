@@ -136,9 +136,9 @@ if [ -f "$MARKER" ]; then ctl=0; else ctl=1; fi
 check "control: usage-preflight.sh (no skip) invokes the producer stub" "$ctl"
 
 future_time() { python3 -c 'import datetime; print((datetime.datetime.now()+datetime.timedelta(minutes=30)).strftime("%H:%M"))'; }
-HO="$HANDOVER_DIR/HIMMEL-3846-test/next-session-1.md"
+HO="$HANDOVER_DIR/ACME-3846-test/next-session-1.md"
 mkdir -p "$(dirname "$HO")"
-printf -- '---\nsession_kind: test\n---\n# HIMMEL-3846 test handover\n' > "$HO"
+printf -- '---\nsession_kind: test\n---\n# ACME-3846 test handover\n' > "$HO"
 
 rm -f "$MARKER"
 out=$(bash "$ARM" --time "$(future_time)" --handover "$HO" 2>&1)

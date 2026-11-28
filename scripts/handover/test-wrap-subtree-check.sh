@@ -41,7 +41,7 @@ chmod +x "$W/bin/ps"
 
 cat > "$W/clean.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   110   101    05:00:00 node /home/u/.npm/mcp-server-foo/index.js
   111   110    05:00:00 sleep 1
   112   101    05:00:00 /home/u/.bun/bin/bun /opt/qmd/dist/cli/qmd.js mcp
@@ -131,7 +131,7 @@ run "$W/clean.txt" not-a-pid >/dev/null 2>&1; rc=$?
 eq 'a non-numeric pid is a usage error' 2 "$rc"
 
 {
-    printf '    1     0 40-00:00:01 /sbin/init\n  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work\n'
+    printf '    1     0 40-00:00:01 /sbin/init\n  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work\n'
     prev=101
     i=4000
     while [ "$i" -le 4066 ]; do
@@ -148,7 +148,7 @@ contains 'the deep sibling is named' "$out" 'pid=5000'
 
 cat > "$W/base.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   900   101       00:05 /usr/bin/zsh -c source /home/u/.claude/shell-snapshots/snapshot-zsh-9-z.sh && eval 'bash scripts/handover/wrap-subtree-check.sh'
   901   900       00:00 bash scripts/handover/wrap-subtree-check.sh
   902   901       00:00 ps -eo pid=,ppid=,etime=,args=
@@ -234,7 +234,7 @@ contains 'the older-than-session child is pid 122' "$out" '  pid=122 ppid='
 
 cat > "$W/harness-trees.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   300   101       00:05 /usr/bin/caffeinate -i -t 300
   320   101    00:10:00 node /repo/server.js
   321   101    00:05:00 sleep 999
@@ -251,7 +251,7 @@ contains 'the caffeinate keep-awake is name-matched (#1337)' "$out" 'ignored pid
 
 cat > "$W/decoys.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   300   101       00:05 /usr/bin/caffeinate -i -t 300
   330   101    00:10:00 caffeinate -i ./long-job.sh
   331   330    00:10:00 /bin/bash ./long-job.sh
@@ -268,7 +268,7 @@ contains 'the legit caffeinate keep-awake stays exempt (J1355O)' "$out" 'ignored
 
 cat > "$W/claude-hud-decoy.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   340   101    00:10:00 node /repo/claude-hud/server.js
   341   340    00:10:00 node /repo/claude-hud/worker.js
 FIX
@@ -281,7 +281,7 @@ lacks 'no claude-hud exemption remains (J1355P)' "$out" 'why=name-match cmd=node
 HUD=/home/u/himmel/marketplace/plugins/claude-hud/dist/index.js
 cat > "$W/hud-tree.txt" <<FIX
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   400   101       00:00 node $HUD
   401   400       00:00 bash /home/u/himmel/scripts/statusline/hud-custom-lines.sh
   402   401       00:00 bash /home/u/himmel/scripts/where-are-we/statusline-segment.sh
@@ -308,7 +308,7 @@ contains 'the worker loop wrapper is named' "$out" '  pid=411 ppid='
 lacks 'the hud root is not listed as withheld' "$out" '  pid=400 ppid='
 cat > "$W/hud-decoys.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   420   101    00:10:00 node /home/u/evil/../himmel/marketplace/plugins/claude-hud/dist/index.js
   421   101    00:10:00 node /home/u/himmel/marketplace/plugins/claude-hud/dist/index.js --serve
   422   101    00:10:00 node marketplace/plugins/claude-hud/dist/index.js
@@ -327,13 +327,13 @@ contains 'WITHHELD text limits TaskStop to what the worker started' "$out" 'Task
 
 SL=/home/u/himmel/scripts
 one_row() {
-    printf '    1     0 40-00:00:01 /sbin/init\n  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work\n%s\n' "$2" > "$W/$1.txt"
+    printf '    1     0 40-00:00:01 /sbin/init\n  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work\n%s\n' "$2" > "$W/$1.txt"
 }
 one_row chain-a1 "  500   101       00:00 node $HUD"
 one_row chain-a2 "  500   101       00:00 bash $SL/statusline/hud-custom-lines.sh"
 one_row chain-a3 "  500   101       00:00 bash $SL/where-are-we/statusline-segment.sh --cwd /home/u/himmel/.claude/worktrees/fix+x"
 one_row chain-a4 "  500   101       00:00 timeout 3 bash $SL/where-are-we/statusline-segment.sh --cwd /home/u/w"
-one_row chain-a5 "  500   101       00:00 /usr/bin/node $SL/where-are-we/provision.mjs slice --ledger /home/u/himmel/.where-are-we/ledger.jsonl --for HIMMEL-4161"
+one_row chain-a5 "  500   101       00:00 /usr/bin/node $SL/where-are-we/provision.mjs slice --ledger /home/u/himmel/.where-are-we/ledger.jsonl --for ACME-4161"
 one_row chain-a6 "  500   101       00:00 timeout 3 /usr/bin/node $SL/where-are-we/provision.mjs slice --ledger /l --for K-1"
 for n in a1 a2 a3 a4 a5 a6; do
     out="$(run "$W/chain-$n.txt" 101 2>&1)"; rc=$?
@@ -342,7 +342,7 @@ for n in a1 a2 a3 a4 a5 a6; do
 done
 cat > "$W/chain-full.txt" <<FIX
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   500   101       00:00 node $HUD
   501   500       00:00 bash $SL/statusline/hud-custom-lines.sh
   502   501       00:00 bash $SL/statusline/hud-custom-lines.sh
@@ -367,7 +367,7 @@ out="$(run "$W/chain-extra-deep.txt" 101 2>&1)"; rc=$?
 eq 'a non-chain child deep in the chain is a chain descendant, ignored: rc 0' 0 "$rc"
 contains 'the deep extra child is listed as ignored' "$out" 'ignored pid=511 '
 printf '  520   101    00:10:00 sleep 100\n  521   520       00:00 bash %s/statusline/hud-custom-lines.sh\n' "$SL" > "$W/chain-under-sleep.rows"
-{ printf '    1     0 40-00:00:01 /sbin/init\n  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work\n'; cat "$W/chain-under-sleep.rows"; } > "$W/chain-under-sleep.txt"
+{ printf '    1     0 40-00:00:01 /sbin/init\n  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work\n'; cat "$W/chain-under-sleep.rows"; } > "$W/chain-under-sleep.txt"
 out="$(run "$W/chain-under-sleep.txt" 101 2>&1)"; rc=$?
 eq 'a chain member under a non-chain parent withholds: rc 1' 1 "$rc"
 contains 'both the parent and the member are named' "$out" 'WITHHELD: 2 process(es)'
@@ -378,7 +378,7 @@ contains 'the hud git children are counted as ignored' "$out" 'CLOSABLE: no non-
 contains 'the hud git child is listed via the chain top' "$out" 'ignored pid=540 ppid=500 etime=00:00 why=statusline-chain via=500 cmd=git status --porcelain'
 cat > "$W/worker-git-child.txt" <<FIX
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   500   101       00:00 node $HUD
   540   500       00:00 git status --porcelain
   550   101    00:10:00 /usr/bin/zsh -c source /home/u/.claude/shell-snapshots/snapshot-zsh-5-e.sh && eval 'sleep 999 & git log'
@@ -395,7 +395,7 @@ contains 'a git directly under the session is named' "$out" '  pid=553 ppid='
 lacks 'the hud git child is not withheld' "$out" '  pid=540 ppid='
 cat > "$W/chain-decoys.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   530   101    00:10:00 bash /tmp/statusline-segment.sh
   531   101    00:10:00 bash /home/u/x/where-are-we/statusline-segment.sh --cwd /w
   532   101    00:10:00 bash /home/u/himmel/scripts/statusline/hud-custom-lines.sh --serve
@@ -413,7 +413,7 @@ lacks 'a look-alike never prints CLOSABLE' "$out" 'CLOSABLE:'
 
 cat > "$W/same-tool-call.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   950   101       00:05 /usr/bin/zsh -c source /home/u/.claude/shell-snapshots/snapshot-zsh-9-z.sh && eval 'caffeinate -i ./long-job.sh & bash scripts/handover/wrap-subtree-check.sh'
   951   950       00:05 caffeinate -i ./long-job.sh
   952   951       00:05 /bin/bash ./long-job.sh
@@ -475,7 +475,7 @@ fi
 
 cat > "$W/mkt-fetch.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   500   101       00:00 /usr/bin/git -c core.fsmonitor= -c core.hooksPath=/dev/null -c core.askPass= fetch origin
   501   500       00:00 git remote-https origin https://github.com/atlassian/atlassian-mcp-server.git
   502   101       00:00 git -c core.fsmonitor= -c core.hooksPath=/dev/null -c core.askPass= clone --depth 1 https://github.com/kepano/obsidian-skills.git /home/u/.claude/plugins/cache/temp_git_1792105184121_b88lv6
@@ -488,7 +488,7 @@ contains 'all four fetch/clone pids are listed as ignored' "$out" 'CLOSABLE: no 
 contains 'the remote-https child is listed ignored' "$out" 'ignored pid=501 '
 cat > "$W/mkt-fetch-long.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   520   101       00:00 /usr/bin/git -c core.fsmonitor= -c core.hooksPath=/dev/null -c core.askPass= -c protocol.ext.allow=never -c submodule.recurse=false -c log.showSignature=false -c format.pretty=medium -c gc.auto=0 -c maintenance.auto=false -c hook.applypatch-msg.enabled=false -c hook.pre-applypatch.enabled=false -c hook.post-applypatch.enabled=false -c hook.pre-commit.enabled=false -c hook.pre-merge-commit.enabled=false -c hook.prepare-commit-msg.enabled=false -c hook.commit-msg.enabled=false -c hook.post-commit.enabled=false -c hook.pre-rebase.enabled=false -c hook.post-checkout.enabled=false -c hook.post-merge.enabled=false -c hook.pre-push.enabled=false -c hook.pre-receive.enabled=false -c hook.update.enabled=false -c hook.proc-receive.enabled=false -c hook.post-receive.enabled=false -c hook.post-update.enabled=false -c hook.reference-transaction.enabled=false -c hook.push-to-checkout.enabled=false -c hook.pre-auto-gc.enabled=false -c hook.post-rewrite.enabled=false -c hook.sendemail-validate.enabled=false -c hook.fsmonitor-watchman.enabled=false -c hook.p4-changelist.enabled=false -c hook.p4-prepare-changelist.enabled=false -c hook.p4-post-changelist.enabled=false -c hook.p4-pre-submit.enabled=false -c hook.post-index-change.enabled=false -c core.quotepath=false fetch origin
   521   520       00:00 /usr/lib/git-core/git-remote-https origin https://github.com/atlassian/atlassian-mcp-server.git
   522   101       00:00 /usr/bin/git -c core.fsmonitor= -c core.hooksPath=/dev/null -c core.askPass= -c protocol.ext.allow=never -c submodule.recurse=false -c log.showSignature=false -c format.pretty=medium -c gc.auto=0 -c maintenance.auto=false -c hook.applypatch-msg.enabled=false -c hook.pre-applypatch.enabled=false -c hook.post-applypatch.enabled=false -c hook.pre-commit.enabled=false -c hook.pre-merge-commit.enabled=false -c hook.prepare-commit-msg.enabled=false -c hook.commit-msg.enabled=false -c hook.post-commit.enabled=false -c hook.pre-rebase.enabled=false -c hook.post-checkout.enabled=false -c hook.post-merge.enabled=false -c hook.pre-push.enabled=false -c hook.pre-receive.enabled=false -c hook.update.enabled=false -c hook.proc-receive.enabled=false -c hook.post-receive.enabled=false -c hook.post-update.enabled=false -c hook.reference-transaction.enabled=false -c hook.push-to-checkout.enabled=false -c hook.pre-auto-gc.enabled=false -c hook.post-rewrite.enabled=false -c hook.sendemail-validate.enabled=false -c hook.fsmonitor-watchman.enabled=false -c hook.p4-changelist.enabled=false -c hook.p4-prepare-changelist.enabled=false -c hook.p4-post-changelist.enabled=false -c hook.p4-pre-submit.enabled=false -c hook.post-index-change.enabled=false -c core.quotepath=false push origin HEAD
@@ -500,7 +500,7 @@ contains 'its remote-https child pid=521 is ignored' "$out" 'ignored pid=521 '
 contains 'long-prefix push pid=522 still withholds' "$out" '  pid=522 ppid='
 cat > "$W/mkt-decoys.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   510   101       00:00 git push origin HEAD
   511   510       00:00 git remote-https origin https://github.com/atlassian/atlassian-mcp-server.git
   512   101       00:00 git fetch origin
@@ -523,7 +523,7 @@ HARD='-c core.fsmonitor= -c core.hooksPath=/dev/null -c core.askPass= -c submodu
 HARD2='-c core.askPass= -c submodule.recurse=false -c gc.auto=0 -c core.hooksPath=/dev/null -c core.fsmonitor= -c core.sshCommand=ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -c protocol.ext.allow=never -c init.defaultRefFormat=files'
 cat > "$W/mkt-live.txt" <<FIX
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   600   101       00:00 /usr/bin/git $HARD clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/atlassian/atlassian-mcp-server.git $PC/temp_git_1792433434918_8mlpxu
   601   600       00:00 /usr/lib/git-core/git remote-https origin https://github.com/atlassian/atlassian-mcp-server.git
   602   600       00:00 /usr/lib/git-core/git --shallow-file $PC/temp_git_1792433434918_8mlpxu/.git/shallow.lock index-pack --stdin --fix-thin --keep=fetch-pack 600 on host
@@ -546,7 +546,7 @@ contains 'the index-pack child is ignored' "$out" 'ignored pid=602 '
 
 cat > "$W/mkt-live-decoys.txt" <<FIX
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   700   101       00:00 /usr/bin/git $HARD fetch origin
   701   700       00:00 /usr/lib/git-core/git remote-https origin https://github.com/a/b.git
   702   101       00:00 /usr/bin/git $HARD clone --depth 1 https://evil.example/x/y.git $PC/temp_git_1792433434918_aaaaaa
@@ -626,8 +626,8 @@ STUB
 P7="$W/q10955"
 p7_doc() {
     rm -rf "$P7"; mkdir -p "$P7"
-    P7_DOC="$P7/HIMMEL-77-N77-proof-in-session-2026-11-24.md"
-    { printf '# HIMMEL-77\n\n> owed → proof (a brief line above Results is never read)\n\n## Results (newest at the bottom)\n'
+    P7_DOC="$P7/ACME-77-N77-proof-in-session-2026-11-24.md"
+    { printf '# ACME-77\n\n> owed → proof (a brief line above Results is never read)\n\n## Results (newest at the bottom)\n'
       for b in "$@"; do printf '%s\n' "$b"; done; } > "$P7_DOC"
 }
 p7_run() { WRAP_SUBTREE_QUEUE_LOCK="$W/ql-free.sh" run "$W/clean.txt" 101 --queue-doc "$P7_DOC" 2>&1; }
@@ -653,7 +653,7 @@ done
 p7_doc '- 11:00 WRAPPED — Owed -> Proof by 2026-12-01; owed->Operator; OWED → vm'
 out="$(p7_run)"; rc=$?
 eq 'any case and either arrow with a date or an outside actor is accepted: rc 0' 0 "$rc"
-P7_DOC="$P7/HIMMEL-77-N77-absent-2026-11-24.md"
+P7_DOC="$P7/ACME-77-N77-absent-2026-11-24.md"
 out="$(p7_run)"; rc=$?
 eq 'an unreadable doc with a free lock: rc 2, fail closed' 2 "$rc"
 contains 'unreadable doc: WITHHELD says so' "$out" "WITHHELD: cannot read $P7_DOC"
@@ -674,31 +674,31 @@ out="$(p7_run)"; rc=$?
 eq 'a newest marker that is not WRAPPED: the owed rule is not read (rc 0)' 0 "$rc"
 
 p7_doc '- 11:00 WRAPPED — merged #9'
-p7_owe --kind step --key HIMMEL-77 --text 'HIMMEL-77 PR #9: run the live proof' --metadata '{"actor":"proof","action":"next-step"}'
+p7_owe --kind step --key ACME-77 --text 'ACME-77 PR #9: run the live proof' --metadata '{"actor":"proof","action":"next-step"}'
 out="$(p7_run)"; rc=$?
 eq 'an open ledger proof row with no due date for the doc ticket: rc 1' 1 "$rc"
 contains 'ledger proof row: WITHHELD names the row id' "$out" 'WITHHELD: an owed proof has no window end date or outside actor: o1'
 p7_doc '- 11:00 WRAPPED — merged #9'
-p7_owe --kind step --key HIMMEL-77 --text 'HIMMEL-77 PR #9: the 5-day count' --metadata '{"actor":"proof","action":"next-step","due":"2026-11-30"}'
-p7_owe --kind proof --key HIMMEL-77 --text 'proof by 2026-12-02: the next nightly'
-p7_owe --kind proof --key HIMMEL-77 --text 'Validate proof HIMMEL-77' --metadata '{"actor":"chief","action":"validate-proof"}'
-p7_owe --kind step --key HIMMEL-77 --text 'HIMMEL-77 PR #9: operator taps' --metadata '{"actor":"operator","action":"next-step"}'
-p7_owe --kind proof --key HIMMEL-78 --text 'another ticket proof, undated'
+p7_owe --kind step --key ACME-77 --text 'ACME-77 PR #9: the 5-day count' --metadata '{"actor":"proof","action":"next-step","due":"2026-11-30"}'
+p7_owe --kind proof --key ACME-77 --text 'proof by 2026-12-02: the next nightly'
+p7_owe --kind proof --key ACME-77 --text 'Validate proof ACME-77' --metadata '{"actor":"chief","action":"validate-proof"}'
+p7_owe --kind step --key ACME-77 --text 'ACME-77 PR #9: operator taps' --metadata '{"actor":"operator","action":"next-step"}'
+p7_owe --kind proof --key ACME-78 --text 'another ticket proof, undated'
 out="$(p7_run)"; rc=$?
 eq 'ledger rows with a due, a by-date, the chief validation, an operator step, another key: rc 0' 0 "$rc"
-p7_owe --kind step --key HIMMEL-77 --text 'HIMMEL-77 PR #9: proof by 2026-12-01 or by 2026-12-08' --metadata '{"actor":"proof","action":"next-step"}'
+p7_owe --kind step --key ACME-77 --text 'ACME-77 PR #9: proof by 2026-12-01 or by 2026-12-08' --metadata '{"actor":"proof","action":"next-step"}'
 out="$(p7_run)"; rc=$?
 eq 'a ledger proof row with two by-dates and no due names no date the wake fires on: rc 1' 1 "$rc"
-OWE_NOW_EPOCH=1795485900 bash "$OWE" close --bucket "$P7" --id o6 --key HIMMEL-77 >/dev/null
-p7_owe --kind step --key HIMMEL-77 --text 'HIMMEL-77 PR #9: a bad due' --metadata '{"actor":"proof","action":"next-step","due":"2026-02-30"}'
+OWE_NOW_EPOCH=1795485900 bash "$OWE" close --bucket "$P7" --id o6 --key ACME-77 >/dev/null
+p7_owe --kind step --key ACME-77 --text 'ACME-77 PR #9: a bad due' --metadata '{"actor":"proof","action":"next-step","due":"2026-02-30"}'
 out="$(p7_run)"; rc=$?
 eq 'a ledger proof row whose due is no calendar date: rc 1' 1 "$rc"
-OWE_NOW_EPOCH=1795485900 bash "$OWE" close --bucket "$P7" --id o7 --key HIMMEL-77 >/dev/null
-p7_owe --kind proof --key HIMMEL-77 --text 'an undated proof'
+OWE_NOW_EPOCH=1795485900 bash "$OWE" close --bucket "$P7" --id o7 --key ACME-77 >/dev/null
+p7_owe --kind proof --key ACME-77 --text 'an undated proof'
 out="$(p7_run)"; rc=$?
 eq 'an undated kind proof row with no actor: rc 1' 1 "$rc"
 contains 'undated kind proof row: WITHHELD names it' "$out" 'o8'
-OWE_JIRA_CLI="$HERE/chief-kit/fixtures/jira-comments-stub.sh" OWE_STUB_DIR="$W" OWE_NOW_EPOCH=1795485900 bash "$OWE" close --bucket "$P7" --id o8 --key HIMMEL-77 --proof-result PASS --proof-artifact doc:1 >/dev/null
+OWE_JIRA_CLI="$HERE/chief-kit/fixtures/jira-comments-stub.sh" OWE_STUB_DIR="$W" OWE_NOW_EPOCH=1795485900 bash "$OWE" close --bucket "$P7" --id o8 --key ACME-77 --proof-result PASS --proof-artifact doc:1 >/dev/null
 out="$(p7_run)"; rc=$?
 eq 'the same row closed: rc 0' 0 "$rc"
 p7_doc '- 11:00 WRAPPED — merged #9'

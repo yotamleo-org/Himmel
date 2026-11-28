@@ -106,9 +106,9 @@ make_branch_with_commit() {
 }
 
 echo "TEST: 3 unpushed handover branches → push + open PR for each"
-make_branch_with_commit "handover/HIMMEL-901-one" "one.md"   "one"
-make_branch_with_commit "handover/HIMMEL-902-two" "two.md"   "two"
-make_branch_with_commit "handover/HIMMEL-903-three" "three.md" "three"
+make_branch_with_commit "handover/ACME-901-one" "one.md"   "one"
+make_branch_with_commit "handover/ACME-902-two" "two.md"   "two"
+make_branch_with_commit "handover/ACME-903-three" "three.md" "three"
 
 out=$(run_flush)
 printf '%s\n' "$out" | awk '{print "  > "$0}'
@@ -116,7 +116,7 @@ printf '%s\n' "$out" | awk '{print "  > "$0}'
 for n in 901 902 903; do
     if git -C "$ORIGIN" show-ref --verify --quiet "refs/heads/handover/HIMMEL-$n-${n/901/one}"; then :; fi
 done
-for b in handover/HIMMEL-901-one handover/HIMMEL-902-two handover/HIMMEL-903-three; do
+for b in handover/ACME-901-one handover/ACME-902-two handover/ACME-903-three; do
     if git -C "$ORIGIN" show-ref --verify --quiet "refs/heads/$b"; then
         pass "branch $b pushed to origin"
     else
@@ -135,7 +135,7 @@ echo "TEST: squash-merged branch reported as merged"
     cd "$HANDOVER"
     git checkout -q main
     git pull -q origin main 2>/dev/null || true
-    git merge --squash handover/HIMMEL-901-one
+    git merge --squash handover/ACME-901-one
     git -c user.email=t@test.com -c user.name=test commit -q -m "squash merge of #901"
     git push -q origin main
 )
@@ -145,16 +145,16 @@ assert_contains "merged count at least 1" "merged           : 1" "$out"
 
 echo "TEST: --cleanup deletes merged local branch"
 out=$(run_flush --cleanup)
-if git -C "$HANDOVER" show-ref --verify --quiet "refs/heads/handover/HIMMEL-901-one"; then
+if git -C "$HANDOVER" show-ref --verify --quiet "refs/heads/handover/ACME-901-one"; then
     fail "merged local branch still present after --cleanup"
 else
     pass "merged local branch deleted by --cleanup"
 fi
 
 echo "TEST: --dry-run touches nothing"
-make_branch_with_commit "handover/HIMMEL-904-four" "four.md" "four"
+make_branch_with_commit "handover/ACME-904-four" "four.md" "four"
 out=$(run_flush --dry-run)
-if git -C "$ORIGIN" show-ref --verify --quiet "refs/heads/handover/HIMMEL-904-four"; then
+if git -C "$ORIGIN" show-ref --verify --quiet "refs/heads/handover/ACME-904-four"; then
     fail "--dry-run pushed a branch to origin"
 else
     pass "--dry-run did not push"
@@ -162,8 +162,8 @@ fi
 assert_contains "dry-run mentions would-push" "would-push       : 1" "$out"
 
 echo "TEST: gh unavailable → command dumps + still pushes"
-( cd "$HANDOVER" && git checkout -q handover/HIMMEL-904-four && git push -q -u origin handover/HIMMEL-904-four )
-make_branch_with_commit "handover/HIMMEL-905-five" "five.md" "five"
+( cd "$HANDOVER" && git checkout -q handover/ACME-904-four && git push -q -u origin handover/ACME-904-four )
+make_branch_with_commit "handover/ACME-905-five" "five.md" "five"
 out=$(
     cd "$HIMMEL"
     # shellcheck disable=SC2030,SC2031
@@ -176,7 +176,7 @@ out=$(
 printf '%s\n' "$out" | awk '{print "  > "$0}'
 assert_contains "warning about forge unusable"   "forge CLI not usable" "$out"
 assert_contains "summary lists PR command dumps" "PR command dumps" "$out"
-if git -C "$ORIGIN" show-ref --verify --quiet "refs/heads/handover/HIMMEL-905-five"; then
+if git -C "$ORIGIN" show-ref --verify --quiet "refs/heads/handover/ACME-905-five"; then
     pass "push still happened despite gh unavailable"
 else
     fail "push did not happen when gh unavailable"
@@ -204,12 +204,12 @@ assert_contains "empty repo says nothing to do" "no local handover/* branches" "
 echo "TEST: rev-list --count failing is not rendered as in-sync"
 (
     cd "$HANDOVER2"
-    git checkout -q -b handover/HIMMEL-908-unknown
+    git checkout -q -b handover/ACME-908-unknown
     mkdir -p "handovers/$SLUG"
     printf 'eight\n' > "handovers/$SLUG/eight.md"
     git -c user.email=t@test.com -c user.name=test add "handovers/$SLUG/eight.md"
     git -c user.email=t@test.com -c user.name=test commit -q -m "handover: seed 908"
-    git push -q -u origin handover/HIMMEL-908-unknown 2>/dev/null
+    git push -q -u origin handover/ACME-908-unknown 2>/dev/null
 )
 BADGIT="$TMP_ROOT/badgit.sh"
 # shellcheck disable=SC2016  # the wrapper body is literal text for the stub

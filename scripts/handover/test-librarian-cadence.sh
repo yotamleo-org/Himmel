@@ -4,7 +4,7 @@
 # root. Arms nothing on the station and never touches the live bucket.
 # shellcheck disable=SC2016  # the generated fake scripts keep their $1 literal
 set -uo pipefail
-KP=HIMMEL
+KP=ACME
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 SUT="$REPO/scripts/handover/librarian-cadence.sh"
 PASS=0; FAIL=0
@@ -61,8 +61,8 @@ done
 export USER_SLUG=u
 mk_bucket() {
   mkdir -p "$1/u/himmel" "$W/sessions"; git -C "$1" init -q 2>/dev/null
-  printf '# d\n\n- 10:05 WRAPPED — done\n' > "$1/u/himmel/HIMMEL-9-x-2026-01-01.md"
-  python3 -I -c 'import os, sys, time; t = time.time() - 60 * 86400; os.utime(sys.argv[1], (t, t))' "$1/u/himmel/HIMMEL-9-x-2026-01-01.md"
+  printf '# d\n\n- 10:05 WRAPPED — done\n' > "$1/u/himmel/ACME-9-x-2026-01-01.md"
+  python3 -I -c 'import os, sys, time; t = time.time() - 60 * 86400; os.utime(sys.argv[1], (t, t))' "$1/u/himmel/ACME-9-x-2026-01-01.md"
   git -C "$1" add -A && git -C "$1" -c user.email=t@t -c user.name=t commit -q -m seed
 }
 H="$W/handovers"; mk_bucket "$H"

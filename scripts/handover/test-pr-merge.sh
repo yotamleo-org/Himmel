@@ -165,7 +165,7 @@ STUB
     if [ "${STUB_JIRA_BUILD:-0}" = "1" ]; then
         mkdir -p "$tmp/scripts/jira/dist"
         : > "$tmp/scripts/jira/dist/index.js"
-        printf '{"HIMMEL":{"targetStatus":"Done"}}\n' > "$tmp/scripts/jira/reconcile-config.json"
+        printf '{"ACME":{"targetStatus":"Done"}}\n' > "$tmp/scripts/jira/reconcile-config.json"
         : > "$jiralog"
         real_node=$(command -v node)
         cat > "$tmp/bin/node" <<STUBNODE
@@ -436,18 +436,18 @@ if STUB_JIRA_BUILD=1 STUB_PR_TITLE="chore: tidy things up" \
     assert_jira_log_lacks "transition" "no-tag case makes no jira transition call"
 fi
 
-if STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
-    run_case "handover/HIMMEL-374-jira-transition" 0 "jira: default (no --jira-transition) only reports what it would do"; then
+if STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+    run_case "handover/ACME-374-jira-transition" 0 "jira: default (no --jira-transition) only reports what it would do"; then
     assert_jira_log_lacks "comment" "default case makes no jira comment call"
     assert_jira_log_lacks "transition" "default case makes no jira transition call"
-    assert_err_has "skip=partial key=HIMMEL-374 status-unchanged" "default case reports the ticket status unchanged on stderr"
+    assert_err_has "skip=partial key=ACME-374 status-unchanged" "default case reports the ticket status unchanged on stderr"
     assert_err_lacks "would auto-transition" "default case no longer claims the ticket would transition"
 fi
 
-if STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
-    run_case "handover/HIMMEL-374-jira-transition" 0 "jira: --jira-transition runs comment then transition" -- --jira-transition; then
-    assert_jira_log_has "comment HIMMEL-374" "comment call carries the extracted key"
-    assert_jira_log_has "transition HIMMEL-374 Done" "transition call carries the key + configured status"
+if STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+    run_case "handover/ACME-374-jira-transition" 0 "jira: --jira-transition runs comment then transition" -- --jira-transition; then
+    assert_jira_log_has "comment ACME-374" "comment call carries the extracted key"
+    assert_jira_log_has "transition ACME-374 Done" "transition call carries the key + configured status"
     comment_ln=$(grep -n 'dist/index.js comment ' "$LAST_JIRA_LOG" | head -1 | cut -d: -f1)
     transition_ln=$(grep -n 'dist/index.js transition ' "$LAST_JIRA_LOG" | head -1 | cut -d: -f1)
     if [ -n "$comment_ln" ] && [ -n "$transition_ln" ] && [ "$comment_ln" -lt "$transition_ln" ]; then
@@ -457,47 +457,47 @@ if STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
     fi
 fi
 
-if STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
-    run_case "handover/HIMMEL-374-jira-transition" 0 "merge row: --jira-transition merge" -- --jira-transition; then
-    assert_merge_row "HIMMEL-374/42/abc123/yes/moved" "a --jira-transition merge writes a contract=yes row with the PR, head and result"
+if STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+    run_case "handover/ACME-374-jira-transition" 0 "merge row: --jira-transition merge" -- --jira-transition; then
+    assert_merge_row "ACME-374/42/abc123/yes/moved" "a --jira-transition merge writes a contract=yes row with the PR, head and result"
 fi
-if STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
-    run_case "handover/HIMMEL-374-jira-transition" 0 "merge row: default merge"; then
-    assert_merge_row "HIMMEL-374/42/abc123/no/noop" "a default merge writes a contract=no row (the partial)"
+if STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+    run_case "handover/ACME-374-jira-transition" 0 "merge row: default merge"; then
+    assert_merge_row "ACME-374/42/abc123/no/noop" "a default merge writes a contract=no row (the partial)"
 fi
-if STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_FAIL=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
-    run_case "handover/HIMMEL-374-jira-transition" 0 "merge row: failed transition" -- --jira-transition; then
-    assert_merge_row "HIMMEL-374/42/abc123/yes/miss" "a failed transition leaves a contract=yes miss row (done-pending, never To Do)"
+if STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+    run_case "handover/ACME-374-jira-transition" 0 "merge row: failed transition" -- --jira-transition; then
+    assert_merge_row "ACME-374/42/abc123/yes/miss" "a failed transition leaves a contract=yes miss row (done-pending, never To Do)"
 fi
-if STUB_JIRA_BUILD=1 STUB_JIRA_GET_EMPTY=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
-    run_case "handover/HIMMEL-374-jira-transition" 0 "merge row: unverifiable issue type" -- --jira-transition; then
-    assert_merge_row "HIMMEL-374/42/abc123/yes/miss" "a merge whose ticket type cannot be read leaves a contract=yes miss row (done-pending, never To Do)"
+if STUB_JIRA_BUILD=1 STUB_JIRA_GET_EMPTY=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+    run_case "handover/ACME-374-jira-transition" 0 "merge row: unverifiable issue type" -- --jira-transition; then
+    assert_merge_row "ACME-374/42/abc123/yes/miss" "a merge whose ticket type cannot be read leaves a contract=yes miss row (done-pending, never To Do)"
     assert_jira_log_lacks "transition" "and makes no jira transition call"
 fi
 if STUB_PR_TITLE="chore: tidy things up" run_case "handover/x-slug" 0 "merge row: no ticket key"; then
     assert_merge_row "////" "a merge with no ticket key writes no row"
 fi
 
-if STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_FAIL=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
-    run_case "handover/HIMMEL-374-jira-transition" 0 "jira: opted-in failed transition does not fail the merge" -- --jira-transition; then
-    assert_err_has "Jira transition of HIMMEL-374" "transition failure is reported on stderr"
+if STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+    run_case "handover/ACME-374-jira-transition" 0 "jira: opted-in failed transition does not fail the merge" -- --jira-transition; then
+    assert_err_has "Jira transition of ACME-374" "transition failure is reported on stderr"
 fi
 
-if STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Epic STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
-    run_case "handover/HIMMEL-374-jira-transition" 0 "jira: Epic ticket is never transitioned" -- --jira-transition; then
+if STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Epic STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+    run_case "handover/ACME-374-jira-transition" 0 "jira: Epic ticket is never transitioned" -- --jira-transition; then
     assert_jira_log_lacks "comment" "Epic case makes no jira comment call"
     assert_jira_log_lacks "transition" "Epic case makes no jira transition call"
     assert_err_has "never auto-transitioning" "Epic case reports the never-touch skip on stderr"
 fi
 
-if STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Story STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
-    run_case "handover/HIMMEL-374-jira-transition" 0 "jira: Story ticket is transitioned on --jira-transition" -- --jira-transition; then
+if STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Story STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+    run_case "handover/ACME-374-jira-transition" 0 "jira: Story ticket is transitioned on --jira-transition" -- --jira-transition; then
     assert_jira_log_has "comment" "Story case makes the jira comment call"
     assert_jira_log_has "transition" "Story case makes the jira transition call"
 fi
 
-if STUB_JIRA_BUILD=1 STUB_JIRA_COMMENT_FAIL=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
-    run_case "handover/HIMMEL-374-jira-transition" 0 "jira: opted-in failed comment skips the transition" -- --jira-transition; then
+if STUB_JIRA_BUILD=1 STUB_JIRA_COMMENT_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+    run_case "handover/ACME-374-jira-transition" 0 "jira: opted-in failed comment skips the transition" -- --jira-transition; then
     assert_jira_log_lacks "transition" "failed-comment case makes no jira transition call"
     assert_err_has "not auto-transitioning" "failed-comment case reports the skip on stderr"
 fi
@@ -506,7 +506,7 @@ tt_count() {
     local got; got=$(grep -c -E -- "$3" "$LAST_TT_LOG")
     if [ "$got" = "$2" ]; then pass; else fail "$1 (want $2 got $got of '$3' in: $(cat "$LAST_TT_LOG"))"; fi
 }
-if STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" TT_SPENT=1 TT_ROOT="$TT_BASE/ttroot" \
+if STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" TT_SPENT=1 TT_ROOT="$TT_BASE/ttroot" \
     run_case "handover/x-slug-tt" 0 "main spent: the vetted head and title reads succeed"; then
     assert_log_has "--match-head-commit abc123" "main spent: the merge is bound to the vetted head"
     tt_count "main spent: the vetted head read logs tok=read" 1 '^tok=read argv=pr view 42 --json headRefOid --jq'
@@ -515,7 +515,7 @@ if STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" TT_SPEN
     tt_count "main spent: no merge rides the read token" 0 '^tok=read argv=pr merge'
     assert_err_lacks "cannot read the head SHA" "main spent: no unbound-merge refusal"
 fi
-if STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" TT_ROOT="$TT_BASE/emptyroot" \
+if STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" TT_ROOT="$TT_BASE/emptyroot" \
     run_case "handover/x-slug-tt" 0 "control, no read token: the merge succeeds"; then
     tt_count "control: the vetted head read logs tok=main" 1 '^tok=main argv=pr view 42 --json headRefOid --jq'
     tt_count "control: the title read logs tok=main" 1 '^tok=main argv=pr view 42 --json title'

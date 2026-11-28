@@ -10,7 +10,7 @@
 # the contract under test is the CLI exit-code table.
 
 set -uo pipefail
-KP=HIMMEL
+KP=ACME
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -60,7 +60,7 @@ QUEUE_LOCK_SESSION_SCOPE="test-queue-lock-suite"
 export QUEUE_LOCK_SESSION_SCOPE
 unset QUEUE_LOCK_TAKEOVER QUEUE_LOCK_TTL_SECONDS
 
-HO1="$HANDOVER_DIR/HIMMEL-856-test/next-session-1.md"
+HO1="$HANDOVER_DIR/ACME-856-test/next-session-1.md"
 mkdir -p "$(dirname "$HO1")"
 : > "$HO1"
 
@@ -268,7 +268,7 @@ fi
 
 out="$(bash "$LIB" acquire "$HO1" "session-a" 2>&1)"
 rc=$?
-lockdir="$HANDOVER_DIR/.locks/queue/HIMMEL-856-test__next-session-1.lock"
+lockdir="$HANDOVER_DIR/.locks/queue/ACME-856-test__next-session-1.lock"
 if [ "$rc" -eq 0 ]; then
     pass "T1: acquire rc=0"
 else
@@ -309,10 +309,10 @@ else
 fi
 bash "$LIB" acquire "$HO1" "session-a" >/dev/null 2>&1
 
-HO1E="$HANDOVER_DIR/HIMMEL-856-test/next-session-1e.md"
+HO1E="$HANDOVER_DIR/ACME-856-test/next-session-1e.md"
 mkdir -p "$(dirname "$HO1E")"
 : > "$HO1E"
-LOCKDIR1E="$HANDOVER_DIR/.locks/queue/HIMMEL-856-test__next-session-1e.lock"
+LOCKDIR1E="$HANDOVER_DIR/.locks/queue/ACME-856-test__next-session-1e.lock"
 # shellcheck disable=SC2016  # a literal backtick-quoted session id, not command substitution
 bash "$LIB" acquire "$HO1E" '`selfquoted`' >/dev/null 2>&1
 bash "$LIB" release "$HO1E" >/dev/null 2>&1
@@ -444,7 +444,7 @@ else
 fi
 bash "$LIB" release "$HO1" "session-f" >/dev/null 2>&1
 
-HO2="$HANDOVER_DIR/HIMMEL-856-test/next-session-2.md"
+HO2="$HANDOVER_DIR/ACME-856-test/next-session-2.md"
 : > "$HO2"
 bash "$LIB" acquire "$HO1" "session-g" >/dev/null 2>&1
 rc1=$?
@@ -480,7 +480,7 @@ else
     fail "T12: unknown verb rc=1 (got $rc)"
 fi
 
-HO3="$HANDOVER_DIR/HIMMEL-856-test/next-session-3.md"
+HO3="$HANDOVER_DIR/ACME-856-test/next-session-3.md"
 : > "$HO3"
 OUT_A="$TMPDIR_ROOT/race-a.rc"
 OUT_B="$TMPDIR_ROOT/race-b.rc"
@@ -496,9 +496,9 @@ else
 fi
 QUEUE_LOCK_FORCE_RELEASE=1 bash "$LIB" release "$HO3" >/dev/null 2>&1
 
-HO4="$HANDOVER_DIR/HIMMEL-856-test/next-session-4.md"
+HO4="$HANDOVER_DIR/ACME-856-test/next-session-4.md"
 : > "$HO4"
-LOCKDIR4="$HANDOVER_DIR/.locks/queue/HIMMEL-856-test__next-session-4.lock"
+LOCKDIR4="$HANDOVER_DIR/.locks/queue/ACME-856-test__next-session-4.lock"
 mkdir -p "$LOCKDIR4"
 printf '{"session":"dead-session","host":"old-host","handover":"%s","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
     "$HO4" > "$LOCKDIR4/owner.json"
@@ -547,9 +547,9 @@ else
 fi
 bash "$LIB" release "$HO4" "$winner" >/dev/null 2>&1
 
-HO15="$HANDOVER_DIR/HIMMEL-856-test/next-session-15.md"
+HO15="$HANDOVER_DIR/ACME-856-test/next-session-15.md"
 : > "$HO15"
-LOCKDIR15="$HANDOVER_DIR/.locks/queue/HIMMEL-856-test__next-session-15.lock"
+LOCKDIR15="$HANDOVER_DIR/.locks/queue/ACME-856-test__next-session-15.lock"
 bash "$LIB" acquire "$HO15" "session-t15" >/dev/null 2>&1
 rm -f "$XDG_RUNTIME_DIR/himmel-queue-lock/"*
 err="$(bash "$LIB" release "$HO15" 2>&1 1>/dev/null)"
@@ -586,9 +586,9 @@ else
     fail "T15: queue-level takeovers.log missing the forced-release record ($(cat "$HANDOVER_DIR/.locks/queue/takeovers.log" 2>/dev/null || echo MISSING))"
 fi
 
-HO16="$HANDOVER_DIR/HIMMEL-856-test/next-session-16.md"
+HO16="$HANDOVER_DIR/ACME-856-test/next-session-16.md"
 : > "$HO16"
-LOCKDIR16="$HANDOVER_DIR/.locks/queue/HIMMEL-856-test__next-session-16.lock"
+LOCKDIR16="$HANDOVER_DIR/.locks/queue/ACME-856-test__next-session-16.lock"
 t16_out=$(bash -c '. "$1"; _ql_write_owner() { return 1; }; queue_lock_acquire "$2" "sess-t16"; echo "RC=$?"' _ "$LIB" "$HO16" 2>&1)
 if grepq "$t16_out" 'RC=1' && [ ! -d "$LOCKDIR16" ]; then
     pass "T16: failed owner write -> rc=1 and the lock dir is removed"
@@ -601,9 +601,9 @@ else
     fail "T16: failure output wrong (no loud error, or a token line leaked): $t16_out"
 fi
 
-HO17="$HANDOVER_DIR/HIMMEL-856-test/next-session-17.md"
+HO17="$HANDOVER_DIR/ACME-856-test/next-session-17.md"
 : > "$HO17"
-LOCKDIR17="$HANDOVER_DIR/.locks/queue/HIMMEL-856-test__next-session-17.lock"
+LOCKDIR17="$HANDOVER_DIR/.locks/queue/ACME-856-test__next-session-17.lock"
 mkdir -p "$LOCKDIR17"
 out="$(bash "$LIB" status "$HO17" 2>&1)"
 rc=$?
@@ -614,9 +614,9 @@ else
 fi
 QUEUE_LOCK_FORCE_RELEASE=1 bash "$LIB" release "$HO17" >/dev/null 2>&1
 
-HO18="$HANDOVER_DIR/HIMMEL-856-test/next-session-18.md"
+HO18="$HANDOVER_DIR/ACME-856-test/next-session-18.md"
 : > "$HO18"
-LOCKDIR18="$HANDOVER_DIR/.locks/queue/HIMMEL-856-test__next-session-18.lock"
+LOCKDIR18="$HANDOVER_DIR/.locks/queue/ACME-856-test__next-session-18.lock"
 mkdir -p "$LOCKDIR18"
 printf '{"session":"ager","host":"h","handover":"%s","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
     "$HO18" > "$LOCKDIR18/owner.json"
@@ -638,9 +638,9 @@ else
 fi
 QUEUE_LOCK_FORCE_RELEASE=1 bash "$LIB" release "$HO18" >/dev/null 2>&1
 
-HO19="$HANDOVER_DIR/HIMMEL-856-test/next-session-19.md"
+HO19="$HANDOVER_DIR/ACME-856-test/next-session-19.md"
 : > "$HO19"
-HO19_SIBLING="$HANDOVER_DIR/HIMMEL-856-test/next-session-19b.md"
+HO19_SIBLING="$HANDOVER_DIR/ACME-856-test/next-session-19b.md"
 mkdir -p "$HANDOVER_DIR/.locks"
 THIS_HOST=$(hostname 2>/dev/null || echo "${COMPUTERNAME:-${HOSTNAME:-unknown-host}}")
 ARMS_REGISTRY="$HANDOVER_DIR/.locks/arms.jsonl"
@@ -683,7 +683,7 @@ else
 fi
 bash "$LIB" release "$HO19" "session-t19" >/dev/null 2>&1
 
-HO20="$HANDOVER_DIR/HIMMEL-856-test/next-session-20.md"
+HO20="$HANDOVER_DIR/ACME-856-test/next-session-20.md"
 : > "$HO20"
 rm -f "$ARMS_REGISTRY"
 bash "$LIB" acquire "$HO20" "session-t20" >/dev/null 2>&1
@@ -695,7 +695,7 @@ else
 fi
 bash "$LIB" release "$HO20" "session-t20" >/dev/null 2>&1
 
-HO21="$HANDOVER_DIR/HIMMEL-856-test/next-session-21.md"
+HO21="$HANDOVER_DIR/ACME-856-test/next-session-21.md"
 : > "$HO21"
 {
     printf '{"host":"%s","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t21-mine"}\n' "$THIS_HOST" "$HO21"
@@ -723,7 +723,7 @@ else
 fi
 bash "$LIB" release "$HO21" "session-t21b" >/dev/null 2>&1
 
-HO22="$HANDOVER_DIR/HIMMEL-856-test/next-session-22.md"
+HO22="$HANDOVER_DIR/ACME-856-test/next-session-22.md"
 : > "$HO22"
 BYSTANDER22='{"host":"other-host","handover":"unrelated-22.md","fire-at":"202601010000","task-name":"HIMMEL-Resume-t22-bystander"}'
 {
@@ -744,7 +744,7 @@ else
 fi
 bash "$LIB" release "$HO22" "session-t22" >/dev/null 2>&1
 
-HO30="$HANDOVER_DIR/HIMMEL-856-test/next-session-30.md"
+HO30="$HANDOVER_DIR/ACME-856-test/next-session-30.md"
 : > "$HO30"
 T30_BYSTANDER='{"host":"other-host","handover":"unrelated-30.md","fire-at":"202601010000","task-name":"HIMMEL-Resume-t30-bystander"}'
 {
@@ -766,7 +766,7 @@ fi
 bash "$LIB" release "$HO30" "session-t30" >/dev/null 2>&1
 rm -f "$ARMS_REGISTRY"
 
-HO23='C:\fake\HIMMEL-882\next-session-23.md'
+HO23='C:\fake\ACME-882\next-session-23.md'
 HO23_ESC=$(printf '%s' "$HO23" | sed -e 's/\\/\\\\/g')
 printf '{"host":"%s","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t23-bslash"}\n' \
     "$THIS_HOST" "$HO23_ESC" > "$ARMS_REGISTRY"
@@ -779,17 +779,17 @@ else
 fi
 QUEUE_LOCK_FORCE_RELEASE=1 bash "$LIB" release "$HO23" >/dev/null 2>&1
 
-HO31="$HANDOVER_DIR/HIMMEL-856-test/next-session-31.md"
-HO31_ALT="$HANDOVER_DIR/HIMMEL-856-test/../HIMMEL-856-test/next-session-31.md"
-HO31_SIB="$HANDOVER_DIR/HIMMEL-856-test/next-session-31b.md"
+HO31="$HANDOVER_DIR/ACME-856-test/next-session-31.md"
+HO31_ALT="$HANDOVER_DIR/ACME-856-test/../ACME-856-test/next-session-31.md"
+HO31_SIB="$HANDOVER_DIR/ACME-856-test/next-session-31b.md"
 : > "$HO31"
 : > "$HO31_SIB"
 HO31_KEY=$(_arm_registry_identity_path "$HO31" "$HANDOVER_DIR")
 HO31_SIB_KEY=$(_arm_registry_identity_path "$HO31_SIB" "$HANDOVER_DIR")
 {
-    printf '{"host":"%s","handover":"%s","handover-key":"%s","ticket":"HIMMEL-1344","fire-at":"202601010000","task-name":"HIMMEL-Resume-t31-target"}\n' \
+    printf '{"host":"%s","handover":"%s","handover-key":"%s","ticket":"ACME-1344","fire-at":"202601010000","task-name":"HIMMEL-Resume-t31-target"}\n' \
         "$THIS_HOST" "$HO31_ALT" "$HO31_KEY"
-    printf '{"host":"%s","handover":"%s","handover-key":"%s","ticket":"HIMMEL-1344","fire-at":"202601010000","task-name":"HIMMEL-Resume-t31-sibling"}\n' \
+    printf '{"host":"%s","handover":"%s","handover-key":"%s","ticket":"ACME-1344","fire-at":"202601010000","task-name":"HIMMEL-Resume-t31-sibling"}\n' \
         "$THIS_HOST" "$HO31_SIB" "$HO31_SIB_KEY"
 } > "$ARMS_REGISTRY"
 err="$(bash "$LIB" acquire "$HO31" "session-t31" 2>&1 1>/dev/null)"
@@ -817,9 +817,9 @@ else
 fi
 bash "$LIB" release "$HO31" "session-t31b" >/dev/null 2>&1
 
-HO24="$HANDOVER_DIR/HIMMEL-856-test/next-session-24.md"
+HO24="$HANDOVER_DIR/ACME-856-test/next-session-24.md"
 : > "$HO24"
-LOCKDIR24="$HANDOVER_DIR/.locks/queue/HIMMEL-856-test__next-session-24.lock"
+LOCKDIR24="$HANDOVER_DIR/.locks/queue/ACME-856-test__next-session-24.lock"
 mkdir -p "$LOCKDIR24"
 printf '{"session":"dead-session","host":"old-host","handover":"%s","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
     "$HO24" > "$LOCKDIR24/owner.json"
@@ -855,8 +855,8 @@ T25_BYSTANDER='{"host":"other-host","handover":"t25-bystander.md","fire-at":"202
 T25_BAD=""
 t25_i=0
 while [ "$t25_i" -lt 20 ]; do
-    HOA="$HANDOVER_DIR/HIMMEL-856-test/race-a-$t25_i.md"
-    HOB="$HANDOVER_DIR/HIMMEL-856-test/race-b-$t25_i.md"
+    HOA="$HANDOVER_DIR/ACME-856-test/race-a-$t25_i.md"
+    HOB="$HANDOVER_DIR/ACME-856-test/race-b-$t25_i.md"
     {
         printf '{"host":"%s","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t25-a"}\n' "$THIS_HOST" "$HOA"
         printf '{"host":"%s","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t25-b"}\n' "$THIS_HOST" "$HOB"
@@ -878,7 +878,7 @@ else
     fail "T25: concurrent rewrite lost an update ($T25_BAD)"
 fi
 
-HO26="$HANDOVER_DIR/HIMMEL-856-test/next-session-26.md"
+HO26="$HANDOVER_DIR/ACME-856-test/next-session-26.md"
 : > "$HO26"
 printf '{"host":"%s","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t26-failopen"}\n' \
     "$THIS_HOST" "$HO26" > "$ARMS_REGISTRY"
@@ -902,7 +902,7 @@ fi
 bash "$LIB" release "$HO26" "sess-t26" >/dev/null 2>&1
 rm -f "$ARMS_REGISTRY"
 
-HO27="$HANDOVER_DIR/HIMMEL-856-test/next-session-27.md"
+HO27="$HANDOVER_DIR/ACME-856-test/next-session-27.md"
 : > "$HO27"
 t27_out=$(bash -c '
     . "$1"
@@ -952,7 +952,7 @@ rm -f "$ARMS_REGISTRY.lock/owner"; rmdir "$ARMS_REGISTRY.lock" 2>/dev/null
 bash "$LIB" release "$HO27" "sess-t27b" >/dev/null 2>&1
 rm -f "$ARMS_REGISTRY"
 
-HO31="$HANDOVER_DIR/HIMMEL-856-test/next-session-31.md"
+HO31="$HANDOVER_DIR/ACME-856-test/next-session-31.md"
 : > "$HO31"
 mkdir -p "$ARMS_REGISTRY.lock"
 printf '%s' "stale-holder-tok" > "$ARMS_REGISTRY.lock/owner"
@@ -972,7 +972,7 @@ fi
 rm -f "$ARMS_REGISTRY.lock/owner" 2>/dev/null; rmdir "$ARMS_REGISTRY.lock" 2>/dev/null
 rm -f "$ARMS_REGISTRY"
 
-HO28="$HANDOVER_DIR/HIMMEL-856-test/next-session-28.md"
+HO28="$HANDOVER_DIR/ACME-856-test/next-session-28.md"
 : > "$HO28"
 {
     printf '{"host":"%s","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t28-mine"}\n' "$THIS_HOST" "$HO28"
@@ -1002,7 +1002,7 @@ t28b_lease=$(sed -n 's/^_QL_ARMS_MUTEX_STALE_SECS=\([0-9][0-9]*\).*/\1/p' "$LIB"
 if [ -z "$t28b_lease" ]; then
     fail "T28b: cannot read _QL_ARMS_MUTEX_STALE_SECS from $LIB -- the lease constant moved or was renamed; re-point this test at it"
 else
-    HO28B="$HANDOVER_DIR/HIMMEL-856-test/next-session-28b.md"
+    HO28B="$HANDOVER_DIR/ACME-856-test/next-session-28b.md"
     : > "$HO28B"
     {
         printf '{"host":"%s","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t28b-mine"}\n' "$THIS_HOST" "$HO28B"
@@ -1063,9 +1063,9 @@ fi
 QUEUE_LOCK_FORCE_RELEASE=1 bash "$LIB" release "$HO29" >/dev/null 2>&1
 rm -f "$ARMS_REGISTRY"
 
-HO32="$HANDOVER_DIR/HIMMEL-856-test/next-session-32.md"
+HO32="$HANDOVER_DIR/ACME-856-test/next-session-32.md"
 : > "$HO32"
-LOCKDIR32="$HANDOVER_DIR/.locks/queue/HIMMEL-856-test__next-session-32.lock"
+LOCKDIR32="$HANDOVER_DIR/.locks/queue/ACME-856-test__next-session-32.lock"
 mkdir -p "$LOCKDIR32"
 printf '{"session":"dead-session","host":"old-host","handover":"%s","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
     "$HO32" > "$LOCKDIR32/owner.json"
@@ -1095,9 +1095,9 @@ else
 fi
 rm -rf "$LOCKDIR32" "${LOCKDIR32}.claim"
 
-HO33="$HANDOVER_DIR/HIMMEL-856-test/next-session-33.md"
+HO33="$HANDOVER_DIR/ACME-856-test/next-session-33.md"
 : > "$HO33"
-LOCKDIR33="$HANDOVER_DIR/.locks/queue/HIMMEL-856-test__next-session-33.lock"
+LOCKDIR33="$HANDOVER_DIR/.locks/queue/ACME-856-test__next-session-33.lock"
 mkdir -p "$LOCKDIR33"
 printf '{"session":"dead-session","host":"old-host","handover":"%s","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
     "$HO33" > "$LOCKDIR33/owner.json"
@@ -1143,7 +1143,7 @@ cp "$SCRIPT_DIR/../lib/prim.sh" "$FAKE_QL/lib/prim.sh"
 if cp "$PRE_1344_LIB" "$FAKE_QL/lib/handover-path.sh" \
     && ! grep -q '^_arm_registry_identity_path()' "$FAKE_QL/lib/handover-path.sh" \
     && ! grep -q '^_hp_arms_record_matches_path()' "$FAKE_QL/lib/handover-path.sh"; then
-    HO34="$HANDOVER_DIR/HIMMEL-856-test/next-session-34.md"
+    HO34="$HANDOVER_DIR/ACME-856-test/next-session-34.md"
     : > "$HO34"
     printf '{"host":"%s","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t34"}\n' \
         "$THIS_HOST" "$HO34" > "$ARMS_REGISTRY"
@@ -1156,12 +1156,12 @@ if cp "$PRE_1344_LIB" "$FAKE_QL/lib/handover-path.sh" \
     fi
     bash "$FAKE_QL/handover/queue-lock.sh" release "$HO34" "session-t34" >/dev/null 2>&1
 else
-    fail "T34: pre-1344 fixture missing or unexpectedly defines HIMMEL-1344 helpers"
+    fail "T34: pre-1344 fixture missing or unexpectedly defines ACME-1344 helpers"
 fi
 rm -f "$ARMS_REGISTRY"
 
 
-HO35="$HANDOVER_DIR/HIMMEL-856-test/next-session-35.md"
+HO35="$HANDOVER_DIR/ACME-856-test/next-session-35.md"
 : > "$HO35"
 T35_PROBE="$TMPDIR_ROOT/t35-emit-probe"
 T35_BIN="$TMPDIR_ROOT/t35-bin"
@@ -1201,9 +1201,9 @@ fi
 rm -f "$T35_PROBE"
 rm -rf "$T35_BIN"
 
-HO36="$HANDOVER_DIR/HIMMEL-856-test/next-session-36.md"
+HO36="$HANDOVER_DIR/ACME-856-test/next-session-36.md"
 : > "$HO36"
-LOCKDIR36="$HANDOVER_DIR/.locks/queue/HIMMEL-856-test__next-session-36.lock"
+LOCKDIR36="$HANDOVER_DIR/.locks/queue/ACME-856-test__next-session-36.lock"
 mkdir -p "$LOCKDIR36"
 t36_hb=$(_t_date_at "$(( $(date -u +%s) - 3000 ))" +%Y-%m-%dT%H:%M:%SZ)
 printf '{"session":"idler","host":"h","handover":"%s","started":"%s","heartbeat":"%s"}\n' \
@@ -1242,7 +1242,7 @@ fi
 
 SWEEP_QDIR="$SWEEP_ROOT/.locks/queue"
 mkdir -p "$SWEEP_QDIR"
-FRESH_SLUG="HIMMEL-2369-test__fresh"
+FRESH_SLUG="ACME-2369-test__fresh"
 FRESH_LOCKDIR="$SWEEP_QDIR/$FRESH_SLUG.lock"
 mkdir -p "$FRESH_LOCKDIR"
 fresh_hb="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -1262,7 +1262,7 @@ else
 fi
 rm -rf "$FRESH_LOCKDIR"
 
-OLD_SLUG="HIMMEL-2369-test__old"
+OLD_SLUG="ACME-2369-test__old"
 OLD_LOCKDIR="$SWEEP_QDIR/$OLD_SLUG.lock"
 mkdir -p "$OLD_LOCKDIR"
 printf '{"session":"sweep-old","host":"h","handover":"old.md","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
@@ -1300,12 +1300,12 @@ else
 fi
 rm -rf "$FRESH_LOCKDIR" "$OLD_LOCKDIR"
 
-CORRUPT1_SLUG="HIMMEL-2369-test__corrupt-missing"
+CORRUPT1_SLUG="ACME-2369-test__corrupt-missing"
 CORRUPT1_LOCKDIR="$SWEEP_QDIR/$CORRUPT1_SLUG.lock"
 mkdir -p "$CORRUPT1_LOCKDIR"
 t42_grace=$(sed -n 's/^_QL_SWEEP_CORRUPT_GRACE_SECS=\([0-9][0-9]*\).*/\1/p' "$LIB" | head -1)
 _t_touch_at "$(( $(date -u +%s) - ${t42_grace:-5} - 60 ))" "$CORRUPT1_LOCKDIR"
-CORRUPT2_SLUG="HIMMEL-2369-test__corrupt-garbage"
+CORRUPT2_SLUG="ACME-2369-test__corrupt-garbage"
 CORRUPT2_LOCKDIR="$SWEEP_QDIR/$CORRUPT2_SLUG.lock"
 mkdir -p "$CORRUPT2_LOCKDIR"
 printf 'not json at all' > "$CORRUPT2_LOCKDIR/owner.json"
@@ -1331,7 +1331,7 @@ else
 fi
 rm -rf "$CORRUPT1_LOCKDIR" "$CORRUPT2_LOCKDIR" "$FRESH_LOCKDIR"
 
-SESSIONONLY_SLUG="HIMMEL-2369-test__session-only"
+SESSIONONLY_SLUG="ACME-2369-test__session-only"
 SESSIONONLY_LOCKDIR="$SWEEP_QDIR/$SESSIONONLY_SLUG.lock"
 mkdir -p "$SESSIONONLY_LOCKDIR"
 printf '{"session":"sweep-sessiononly"}\n' > "$SESSIONONLY_LOCKDIR/owner.json"
@@ -1344,7 +1344,7 @@ else
 fi
 rm -rf "$SESSIONONLY_LOCKDIR"
 
-BADHB_SLUG="HIMMEL-2369-test__heartbeat-unparsable"
+BADHB_SLUG="ACME-2369-test__heartbeat-unparsable"
 BADHB_LOCKDIR="$SWEEP_QDIR/$BADHB_SLUG.lock"
 mkdir -p "$BADHB_LOCKDIR"
 printf '{"heartbeat":"not-a-real-timestamp"}\n' > "$BADHB_LOCKDIR/owner.json"
@@ -1384,7 +1384,7 @@ else
         fail "T44: py_armor_mtime precheck failed (mtime=$t44_probe_mtime age=$t44_probe_age) -- the age mechanism this fix relies on may not behave as expected here"
     fi
 
-    YOUNG_SLUG="HIMMEL-2369-test__missing-owner-young"
+    YOUNG_SLUG="ACME-2369-test__missing-owner-young"
     YOUNG_LOCKDIR="$SWEEP_QDIR/$YOUNG_SLUG.lock"
     mkdir -p "$YOUNG_LOCKDIR"
     out="$(HANDOVER_DIR="$SWEEP_ROOT" bash "$LIB" status --sweep 2>&1)"
@@ -1401,7 +1401,7 @@ else
     fi
     rm -rf "$YOUNG_LOCKDIR"
 
-    OLDMISS_SLUG="HIMMEL-2369-test__missing-owner-old"
+    OLDMISS_SLUG="ACME-2369-test__missing-owner-old"
     OLDMISS_LOCKDIR="$SWEEP_QDIR/$OLDMISS_SLUG.lock"
     mkdir -p "$OLDMISS_LOCKDIR"
     t44_old_epoch=$(( $(date -u +%s) - T44_GRACE - 60 ))
@@ -1416,14 +1416,14 @@ else
     rm -rf "$OLDMISS_LOCKDIR"
 fi
 
-SPACE_SLUG="HIMMEL-2369-test__esc-space"
+SPACE_SLUG="ACME-2369-test__esc-space"
 SPACE_LOCKDIR="$SWEEP_QDIR/$SPACE_SLUG.lock"
 mkdir -p "$SPACE_LOCKDIR"
 esc_hb="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 printf '{"session":"bad session","host":"h","handover":"x.md","started":"%s","heartbeat":"%s"}\n' \
     "$esc_hb" "$esc_hb" > "$SPACE_LOCKDIR/owner.json"
 
-NL_SLUG="HIMMEL-2369-test__esc-newline"
+NL_SLUG="ACME-2369-test__esc-newline"
 NL_LOCKDIR="$SWEEP_QDIR/$NL_SLUG.lock"
 mkdir -p "$NL_LOCKDIR"
 printf '{"session":"bad\nsession","host":"h","handover":"x.md","started":"%s","heartbeat":"%s"}\n' \
@@ -1447,9 +1447,9 @@ rm -rf "$SPACE_LOCKDIR" "$NL_LOCKDIR"
 X_STATE="$TMPDIR_ROOT/2861-state"
 mkdir -p "$X_STATE/handovers/yotamleo/himmel"
 X_ROOT="$(cd "$X_STATE/handovers" && pwd)"
-X_DOC="$X_ROOT/yotamleo/himmel/HIMMEL-2861-legN114-RESUME.md"
+X_DOC="$X_ROOT/yotamleo/himmel/ACME-2861-legN114-RESUME.md"
 : > "$X_DOC"
-X_LOCKDIR="$X_ROOT/.locks/queue/yotamleo__himmel__HIMMEL-2861-legN114-RESUME.lock"
+X_LOCKDIR="$X_ROOT/.locks/queue/yotamleo__himmel__ACME-2861-legN114-RESUME.lock"
 
 X_WT="$TMPDIR_ROOT/2861-worktree"
 mkdir -p "$X_WT/handovers"
@@ -1700,9 +1700,9 @@ rmdir "$X_WT_LOCKDIR" 2>/dev/null || true
 
 P_ROOT="$TMPDIR_ROOT/2813-root"
 mkdir -p "$P_ROOT/yotamleo/himmel"
-P_DOC="$P_ROOT/yotamleo/himmel/HIMMEL-2813-RESUME.md"
+P_DOC="$P_ROOT/yotamleo/himmel/ACME-2813-RESUME.md"
 : > "$P_DOC"
-P_LOCKDIR="$P_ROOT/.locks/queue/yotamleo__himmel__HIMMEL-2813-RESUME.lock"
+P_LOCKDIR="$P_ROOT/.locks/queue/yotamleo__himmel__ACME-2813-RESUME.lock"
 P_XDG="$TMPDIR_ROOT/2813-xdg"
 mkdir -p "$P_XDG"
 chmod 700 "$P_XDG"
@@ -2003,10 +2003,10 @@ QUEUE_LOCK_SESSION_SCOPE="" CLAUDE_CODE_SESSION_ID="" \
     bash "$LIB" release "$S_DOC" >/dev/null 2>&1
 
 X_ROOT="$TMPDIR_ROOT/2409-sweep-root"
-mkdir -p "$X_ROOT/.locks/queue/HIMMEL-2409-test__fresh.lock"
+mkdir -p "$X_ROOT/.locks/queue/ACME-2409-test__fresh.lock"
 x_hb="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 printf '{"session":"x-fresh","host":"h","handover":"f.md","started":"%s","heartbeat":"%s"}\n' \
-    "$x_hb" "$x_hb" > "$X_ROOT/.locks/queue/HIMMEL-2409-test__fresh.lock/owner.json"
+    "$x_hb" "$x_hb" > "$X_ROOT/.locks/queue/ACME-2409-test__fresh.lock/owner.json"
 x_resolved=$(HANDOVER_DIR="$X_ROOT" bash -c '. "$1"; handover_root_ensure' _ "$SCRIPT_DIR/../lib/handover-path.sh")
 if [ "$x_resolved" = "$X_ROOT" ]; then
     pass "T70: fixture root actually resolves as the handover root (not real state)"
@@ -2015,14 +2015,14 @@ else
 fi
 out="$(HANDOVER_DIR="$X_ROOT" bash "$LIB" status --sweep "$X_ROOT" 2>&1)"
 rc=$?
-if [ "$rc" -eq 0 ] && grepq "$out" "slug=HIMMEL-2409-test__fresh session=x-fresh"; then
+if [ "$rc" -eq 0 ] && grepq "$out" "slug=ACME-2409-test__fresh session=x-fresh"; then
     pass "T70: one-arg 'status --sweep <root>' unchanged -- sweeps that root, rc=0"
 else
     fail "T70: one-arg sweep regressed (rc=$rc out=$out)"
 fi
 out="$(HANDOVER_DIR="$X_ROOT" bash "$LIB" status --sweep 2>&1)"
 rc=$?
-if [ "$rc" -eq 0 ] && grepq "$out" "slug=HIMMEL-2409-test__fresh session=x-fresh"; then
+if [ "$rc" -eq 0 ] && grepq "$out" "slug=ACME-2409-test__fresh session=x-fresh"; then
     pass "T70: zero-arg 'status --sweep' unchanged -- sweeps HANDOVER_DIR, rc=0"
 else
     fail "T70: zero-arg sweep regressed (rc=$rc out=$out)"
@@ -2044,12 +2044,12 @@ if [ "$rc" -eq 1 ] && [ -z "$x_out" ]; then
 else
     fail "T70: word-split sweep operand must be refused (rc=$rc stdout=$x_out)"
 fi
-mkdir -p "$X_ROOT/.locks/queue/HIMMEL-2409-test__old.lock"
+mkdir -p "$X_ROOT/.locks/queue/ACME-2409-test__old.lock"
 printf '{"session":"x-old","host":"h","handover":"o.md","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
-    > "$X_ROOT/.locks/queue/HIMMEL-2409-test__old.lock/owner.json"
+    > "$X_ROOT/.locks/queue/ACME-2409-test__old.lock/owner.json"
 out="$(HANDOVER_DIR="$X_ROOT" bash "$LIB" status --sweep "$X_ROOT" 2>&1)"
 rc=$?
-if [ "$rc" -eq 20 ] && grepq "$out" "HIMMEL-2409-test__old.*IDLE-HELD"; then
+if [ "$rc" -eq 20 ] && grepq "$out" "ACME-2409-test__old.*IDLE-HELD"; then
     pass "T70: one-arg sweep of a flagged root still exits 20 (unchanged)"
 else
     fail "T70: flagged one-arg sweep should still be rc=20 (rc=$rc out=$out)"
@@ -2092,12 +2092,12 @@ M_VAULT="$(cd "$M_VAULT" && pwd)"; M_ROOT="$(cd "$M_ROOT" && pwd)"
 M_BUCKET="$(cd "$M_BUCKET" && pwd)"; M_PRIMARY="$(cd "$M_PRIMARY" && pwd)"
 M_REG="$M_BASE/registry.json"
 printf '{"repos":{"vault":{"path":"%s","user":"yotamleo","branch_prefix":"handover/"}}}\n' "$M_VAULT" > "$M_REG"
-M_DOC_A="$M_BUCKET/HIMMEL-3290-TA-RESUME.md"
-M_DOC_B="$M_BUCKET/HIMMEL-3290-TB-RESUME.md"
-M_DOC_C="$M_BUCKET/HIMMEL-3290-TC-RESUME.md"
-M_DOC_D="$M_BUCKET/HIMMEL-3290-TD-RESUME.md"
+M_DOC_A="$M_BUCKET/ACME-3290-TA-RESUME.md"
+M_DOC_B="$M_BUCKET/ACME-3290-TB-RESUME.md"
+M_DOC_C="$M_BUCKET/ACME-3290-TC-RESUME.md"
+M_DOC_D="$M_BUCKET/ACME-3290-TD-RESUME.md"
 : > "$M_DOC_A"; : > "$M_DOC_B"; : > "$M_DOC_C"; : > "$M_DOC_D"
-: > "$M_BUCKET/HIMMEL-3290-DUP-RESUME.md"; : > "$M_ROOT/yotamleo/other/HIMMEL-3290-DUP-RESUME.md"
+: > "$M_BUCKET/ACME-3290-DUP-RESUME.md"; : > "$M_ROOT/yotamleo/other/ACME-3290-DUP-RESUME.md"
 m_key() { printf 'yotamleo__himmel__%s.lock' "$1"; }
 
 if [ -d "$M_VAULT/.git" ] && [ -f "$M_VAULT/.single-writer" ] && [ -d "$M_PRIMARY/.git" ] && [ -f "$M_DOC_A" ] && [ -f "$M_REG" ]; then
@@ -2126,8 +2126,8 @@ m_legacy_lock() {
 }
 
 out="$(m_run "$M_PRIMARY" "$M_VAULT" acquire "$M_DOC_A" tokTA)"
-if [ -f "$M_ROOT/.locks/queue/$(m_key HIMMEL-3290-TA-RESUME)/owner.json" ] \
-   && [ "$(cat "$M_ROOT/.locks/queue/$(m_key HIMMEL-3290-TA-RESUME)/root" 2>/dev/null)" = "$M_ROOT" ] \
+if [ -f "$M_ROOT/.locks/queue/$(m_key ACME-3290-TA-RESUME)/owner.json" ] \
+   && [ "$(cat "$M_ROOT/.locks/queue/$(m_key ACME-3290-TA-RESUME)/root" 2>/dev/null)" = "$M_ROOT" ] \
    && [ ! -d "$M_VAULT/.locks/queue" ]; then
     pass "T72: HANDOVER_DIR=<vault parent> keys the lock under the registered root $M_ROOT (root marker recorded there)"
 else
@@ -2146,8 +2146,8 @@ else
 fi
 
 out="$(m_run "$M_PRIMARY" "$M_ROOT" acquire "$KP-3290-TB-RESUME.md" tokTB)"
-if [ -f "$M_ROOT/.locks/queue/$(m_key HIMMEL-3290-TB-RESUME)/owner.json" ] \
-   && [ ! -d "$M_ROOT/.locks/queue/HIMMEL-3290-TB-RESUME.lock" ]; then
+if [ -f "$M_ROOT/.locks/queue/$(m_key ACME-3290-TB-RESUME)/owner.json" ] \
+   && [ ! -d "$M_ROOT/.locks/queue/ACME-3290-TB-RESUME.lock" ]; then
     pass "T73: a bare filename acquires under the canonical prefixed slug, not an unprefixed one"
 else
     fail "T73: bare filename mis-keyed: $(find "$M_ROOT/.locks/queue" -mindepth 1 -maxdepth 1 2>/dev/null | tr '\n' ' ') :: $out"
@@ -2180,10 +2180,10 @@ else
     fail "T74: ambiguous bare name not refused cleanly (rc=$rc before=$m_before after=$m_after): $out"
 fi
 
-M_WORKER_C="$M_VAULT/.locks/queue/handovers__yotamleo__himmel__HIMMEL-3290-TC-RESUME.lock"
-M_WORKER_D="$M_ROOT/.locks/queue/HIMMEL-3290-TD-RESUME.lock"
+M_WORKER_C="$M_VAULT/.locks/queue/handovers__yotamleo__himmel__ACME-3290-TC-RESUME.lock"
+M_WORKER_D="$M_ROOT/.locks/queue/ACME-3290-TD-RESUME.lock"
 m_legacy_lock "$M_WORKER_C" legN211b "$M_DOC_C" "$M_VAULT"
-m_legacy_lock "$M_WORKER_D" legN212 "HIMMEL-3290-TD-RESUME.md" "$M_ROOT"
+m_legacy_lock "$M_WORKER_D" legN212 "ACME-3290-TD-RESUME.md" "$M_ROOT"
 if [ -f "$M_WORKER_C/owner.json" ] && [ -f "$M_WORKER_D/owner.json" ] \
    && [ ! -d "$M_ROOT/.locks/queue/$(m_key "$KP"-3290-TC-RESUME)" ] \
    && [ ! -d "$M_ROOT/.locks/queue/$(m_key "$KP"-3290-TD-RESUME)" ]; then
@@ -2255,8 +2255,8 @@ else
     fail "T78: release of the N211b-shape lock failed (rc=$rc): $out"
 fi
 
-M_DOC_E="$M_BUCKET/HIMMEL-3290-TE-RESUME.md"
-M_DOC_F="$M_BUCKET/HIMMEL-3290-TF-RESUME.md"
+M_DOC_E="$M_BUCKET/ACME-3290-TE-RESUME.md"
+M_DOC_F="$M_BUCKET/ACME-3290-TF-RESUME.md"
 : > "$M_DOC_E"; : > "$M_DOC_F"
 m_lock_at() {
     mkdir -p "$1"
@@ -2284,7 +2284,7 @@ else
     fail "T79: status reported the wrong legacy holder (rc=$rc): $out"
 fi
 M_CANON_F="$M_ROOT/.locks/queue/$(m_key "$KP"-3290-TF-RESUME)"
-M_WORKER_F="$M_ROOT/.locks/queue/HIMMEL-3290-TF-RESUME.lock"
+M_WORKER_F="$M_ROOT/.locks/queue/ACME-3290-TF-RESUME.lock"
 m_lock_at "$M_CANON_F" legOldF "$M_DOC_F" "$M_ROOT" "2020-01-01T00:00:00Z"
 m_lock_at "$M_WORKER_F" legFreshF "$M_DOC_F" "$M_ROOT" "$m_now"
 out="$(m_run "$M_PRIMARY" "$M_ROOT" acquire "$M_DOC_F" tokY)"; rc=$?
@@ -2302,29 +2302,29 @@ fi
 
 M_ALIAS="$M_BASE/alias-vault"
 ln -s "$M_VAULT" "$M_ALIAS"
-M_DOC_G="$M_BUCKET/HIMMEL-3290-TG-RESUME.md"
-M_DOC_H="$M_BUCKET/HIMMEL-3290-TH-RESUME.md"
-M_DOC_I="$M_BUCKET/HIMMEL-3290-TI-RESUME.md"
+M_DOC_G="$M_BUCKET/ACME-3290-TG-RESUME.md"
+M_DOC_H="$M_BUCKET/ACME-3290-TH-RESUME.md"
+M_DOC_I="$M_BUCKET/ACME-3290-TI-RESUME.md"
 mkdir -p "$M_ROOT/yotamleo/salus"
-: > "$M_DOC_G"; : > "$M_DOC_H"; : > "$M_DOC_I"; : > "$M_ROOT/yotamleo/salus/HIMMEL-3290-TI-RESUME.md"
-m_lock_at "$M_ROOT/.locks/queue/alias-slug__HIMMEL-3290-TG-RESUME.lock" legAliasG \
-    "$M_ALIAS/handovers/yotamleo/himmel/HIMMEL-3290-TG-RESUME.md" "$M_ROOT" "$m_now"
+: > "$M_DOC_G"; : > "$M_DOC_H"; : > "$M_DOC_I"; : > "$M_ROOT/yotamleo/salus/ACME-3290-TI-RESUME.md"
+m_lock_at "$M_ROOT/.locks/queue/alias-slug__ACME-3290-TG-RESUME.lock" legAliasG \
+    "$M_ALIAS/handovers/yotamleo/himmel/ACME-3290-TG-RESUME.md" "$M_ROOT" "$m_now"
 out="$(m_run "$M_PRIMARY" "$M_ROOT" status "$M_DOC_G")"; rc=$?
 if [ "$rc" -eq 11 ] && grepq "$out" 'legAliasG'; then
     pass "T80: a lock recorded under a symlinked spelling of the doc reads held (rc=11)"
 else
     fail "T80: status answered rc=$rc for a doc held under a symlink-alias spelling: $out"
 fi
-m_lock_at "$M_ROOT/.locks/queue/HIMMEL-3290-TH-RESUME.lock" legElsewhereH \
-    "/other-host/handovers/yotamleo/himmel/HIMMEL-3290-TH-RESUME.md" "/other-host/handovers" "$m_now"
+m_lock_at "$M_ROOT/.locks/queue/ACME-3290-TH-RESUME.lock" legElsewhereH \
+    "/other-host/handovers/yotamleo/himmel/ACME-3290-TH-RESUME.md" "/other-host/handovers" "$m_now"
 out="$(m_run "$M_PRIMARY" "$M_ROOT" status "$M_DOC_H")"; rc=$?
 if [ "$rc" -eq 11 ] && grepq "$out" 'UNVERIFIED' && ! grepq "$out" '^free$'; then
     pass "T80: a namesake lock recording an unresolvable path reads held -- UNVERIFIED (rc=11), not free"
 else
     fail "T80: status answered rc=$rc for an unattributable namesake lock: $out"
 fi
-m_lock_at "$M_ROOT/.locks/queue/yotamleo__salus__HIMMEL-3290-TI-RESUME.lock" legSalusI \
-    "$M_ROOT/yotamleo/salus/HIMMEL-3290-TI-RESUME.md" "$M_ROOT" "$m_now"
+m_lock_at "$M_ROOT/.locks/queue/yotamleo__salus__ACME-3290-TI-RESUME.lock" legSalusI \
+    "$M_ROOT/yotamleo/salus/ACME-3290-TI-RESUME.md" "$M_ROOT" "$m_now"
 out="$(m_run "$M_PRIMARY" "$M_ROOT" status "$M_DOC_I")"; rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = "free" ]; then
     pass "T80: control -- a namesake lock for a different existing doc leaves this one free (rc=0)"
@@ -2428,7 +2428,7 @@ rm -f "$F_P"; wait
 a_rc="$(cat "$F_P.rc" 2>/dev/null)"
 if [ "$a_rc" = 2 ] && grepq "$(cat "$F_P.out")" -i 'taken over' \
     && grep -q '"session":"fenceNewB85"' "$F_LK/owner.json" 2>/dev/null; then
-    pass "T85: a pre-HIMMEL-988 takeover (no gen minted) still fences a stalled heartbeat via the owner arbiter"
+    pass "T85: a pre-ACME-988 takeover (no gen minted) still fences a stalled heartbeat via the owner arbiter"
 else
     fail "T85: pre-988-style takeover not fenced: a_rc=$a_rc out=$(cat "$F_P.out") owner.json=$(cat "$F_LK/owner.json" 2>/dev/null)"
 fi
@@ -2466,7 +2466,7 @@ rm -f "$F_P"; wait
 a_rc="$(cat "$F_P.rc" 2>/dev/null)"
 if [ "$a_rc" = 2 ] && grepq "$(cat "$F_P.out")" -i 'taken over' \
     && grep -q '"session":"fenceNewB87"' "$F_LK/owner.json" 2>/dev/null; then
-    pass "T87: a pre-HIMMEL-988 takeover (no gen minted) still fences a stalled release via the owner arbiter"
+    pass "T87: a pre-ACME-988 takeover (no gen minted) still fences a stalled release via the owner arbiter"
 else
     fail "T87: pre-988-style takeover not fenced on release: a_rc=$a_rc out=$(cat "$F_P.out") owner.json=$(cat "$F_LK/owner.json" 2>/dev/null)"
 fi
@@ -2519,9 +2519,9 @@ else
 fi
 rm -rf "$F_LK"
 
-A_HO="$TMPDIR_ROOT/handovers/HIMMEL-2318-test"
+A_HO="$TMPDIR_ROOT/handovers/ACME-2318-test"
 mkdir -p "$A_HO"
-a_lockdir() { printf '%s/.locks/queue/HIMMEL-2318-test__%s.lock' "$TMPDIR_ROOT/handovers" "$1"; }
+a_lockdir() { printf '%s/.locks/queue/ACME-2318-test__%s.lock' "$TMPDIR_ROOT/handovers" "$1"; }
 a_backdate() { sed -i.bak "s/\"heartbeat\":\"[^\"]*\"/\"heartbeat\":\"$2\"/" "$1/owner.json" && rm -f "$1/owner.json.bak"; }
 a_hb() { _hp_json_field "$(cat "$1/owner.json" 2>/dev/null)" heartbeat; printf '%s' "$_HP_FIELD"; }
 OLD_HB="2020-01-01T00:00:00Z"
@@ -2811,20 +2811,20 @@ d_lock() {
     printf '{"session":"%s","host":"%s","handover":"/x/%s.md","started":"%s","heartbeat":"%s"}\n' \
         "$2" "$3" "$4" "$D_OLD_HB" "$D_OLD_HB" > "$D_QDIR/$1.lock/owner.json"
 }
-d_lock dead-worker "$D_HOST-pid$D_DEAD_PID" "$D_HOST" "HIMMEL-5541-fixture-dead-worker"
-d_lock alive-worker "$D_HOST-pid$$" "$D_HOST" "HIMMEL-5541-fixture-alive-worker"
-d_lock otherhost-worker "other-host-pid$D_DEAD_PID" "other-host" "HIMMEL-5541-fixture-otherhost-worker"
-d_lock opaque-worker "legacy-opaque-token" "$D_HOST" "HIMMEL-5541-fixture-opaque-worker"
-d_lock claude-worker "$D_HOST-pid$D_DEAD_PID" "$D_HOST" "HIMMEL-5541-fixture-claude-worker"
-( exec -a claude bash -c 'sleep 60; :' _ HIMMEL-5541-fixture-claude-worker ) &
+d_lock dead-worker "$D_HOST-pid$D_DEAD_PID" "$D_HOST" "ACME-5541-fixture-dead-worker"
+d_lock alive-worker "$D_HOST-pid$$" "$D_HOST" "ACME-5541-fixture-alive-worker"
+d_lock otherhost-worker "other-host-pid$D_DEAD_PID" "other-host" "ACME-5541-fixture-otherhost-worker"
+d_lock opaque-worker "legacy-opaque-token" "$D_HOST" "ACME-5541-fixture-opaque-worker"
+d_lock claude-worker "$D_HOST-pid$D_DEAD_PID" "$D_HOST" "ACME-5541-fixture-claude-worker"
+( exec -a claude bash -c 'sleep 60; :' _ ACME-5541-fixture-claude-worker ) &
 D_CLAUDE_PID=$!
-d_lock wrapped-worker "$D_HOST-pid$D_DEAD_PID" "$D_HOST" "HIMMEL-5541-fixture-wrapped-worker"
-( exec -a node-wrapper bash -c 'sleep 60; :' _ HIMMEL-5541-fixture-wrapped-worker ) &
+d_lock wrapped-worker "$D_HOST-pid$D_DEAD_PID" "$D_HOST" "ACME-5541-fixture-wrapped-worker"
+( exec -a node-wrapper bash -c 'sleep 60; :' _ ACME-5541-fixture-wrapped-worker ) &
 D_WRAPPED_PID=$!
 D_ENV_PID=""
 if [ -r /proc/self/environ ]; then
-    d_lock env-worker "$D_HOST-pid$D_DEAD_PID" "$D_HOST" "HIMMEL-5541-fixture-env-worker"
-    ( HIMMEL_5541_FIXTURE_DOC=HIMMEL-5541-fixture-env-worker exec sleep 60 ) &
+    d_lock env-worker "$D_HOST-pid$D_DEAD_PID" "$D_HOST" "ACME-5541-fixture-env-worker"
+    ( HIMMEL_5541_FIXTURE_DOC=ACME-5541-fixture-env-worker exec sleep 60 ) &
     D_ENV_PID=$!
 fi
 sleep 0.3
@@ -2873,7 +2873,7 @@ printf '#!/bin/sh\necho Ubuntu_VM.local\n' > "$TMPDIR_ROOT/fold-bin/hostname"
 chmod +x "$TMPDIR_ROOT/fold-bin/hostname"
 for f in "folded-worker ubuntu-vm-local" "raw-worker Ubuntu_VM.local"; do
     mkdir -p "$F_QDIR/${f%% *}.lock"
-    printf '{"session":"%s-pid%s","host":"Ubuntu_VM.local","handover":"/x/HIMMEL-4999-fixture-%s.md","started":"%s","heartbeat":"%s"}\n' \
+    printf '{"session":"%s-pid%s","host":"Ubuntu_VM.local","handover":"/x/ACME-4999-fixture-%s.md","started":"%s","heartbeat":"%s"}\n' \
         "${f#* }" "$D_DEAD_PID" "${f%% *}" "$D_OLD_HB" "$D_OLD_HB" > "$F_QDIR/${f%% *}.lock/owner.json"
 done
 out="$(HANDOVER_DIR="$F_ROOT" PATH="$TMPDIR_ROOT/fold-bin:$PATH" bash "$LIB" status --sweep 2>/dev/null)"
@@ -2888,7 +2888,7 @@ if ! grepq "$out" "STALE-DEAD"; then
 else
     fail "T101: STALE-DEAD survived the reap (out=$out)"
 fi
-D_HO="$D_ROOT/HIMMEL-5541-test"; mkdir -p "$D_HO"
+D_HO="$D_ROOT/ACME-5541-test"; mkdir -p "$D_HO"
 D_DOC="$D_HO/single-dead.md"; : > "$D_DOC"
 HANDOVER_DIR="$D_ROOT" bash "$LIB" acquire "$D_DOC" single102 >/dev/null 2>&1
 D_LK="$(find "$D_QDIR" -maxdepth 1 -type d -name "*single-dead.lock" 2>/dev/null | head -n 1)"
@@ -2904,7 +2904,7 @@ if [ "$rc" -eq 12 ] && grepq "$out" "status: STALE-DEAD"; then
 else
     fail "T102: single status (rc=$rc out=$out)"
 fi
-d_lock claimed-worker "$D_HOST-pid$D_DEAD_PID" "$D_HOST" "HIMMEL-5541-fixture-claimed-worker"
+d_lock claimed-worker "$D_HOST-pid$D_DEAD_PID" "$D_HOST" "ACME-5541-fixture-claimed-worker"
 mkdir -p "$D_QDIR/claimed-worker.lock.claim"
 rout="$(HANDOVER_DIR="$D_ROOT" bash "$LIB" status --sweep --reap-dead 2>&1)"
 if [ -d "$D_QDIR/claimed-worker.lock" ] && grepq "$rout" "slug=claimed-worker .*reap=skipped-claimed"; then
@@ -2922,11 +2922,11 @@ kill "$D_CLAUDE_PID" "$D_WRAPPED_PID" "$D_ENV_PID" 2>/dev/null; wait "$D_CLAUDE_
 
 H_ROOT="$TMPDIR_ROOT/halted-root"
 H_QDIR="$H_ROOT/.locks/queue"
-mkdir -p "$H_ROOT/HIMMEL-8541-test" "$H_QDIR"
+mkdir -p "$H_ROOT/ACME-8541-test" "$H_QDIR"
 H_HOST="$(hostname 2>/dev/null)"
 h_dead_pid() { sleep 30 & local p=$!; kill "$p" 2>/dev/null; wait "$p" 2>/dev/null; printf '%s' "$p"; }
 h_doc() {
-    local d="$H_ROOT/HIMMEL-8541-test/$1.md"
+    local d="$H_ROOT/ACME-8541-test/$1.md"
     printf '%s\n' '# worker doc' "> RETASK token \`fixture\`" '' '## Results (newest at the bottom)' "- 10:00 $2" > "$d"
     printf '%s' "$d"
 }

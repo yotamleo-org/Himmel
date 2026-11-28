@@ -127,11 +127,11 @@ git init -q --initial-branch=main "$REPO" 2>/dev/null || git init -q "$REPO"
     git symbolic-ref HEAD refs/heads/main 2>/dev/null || true
     git -c user.email=t@test.com -c user.name=test commit -q --allow-empty -m "init"
     git branch -m main 2>/dev/null || true
-    git checkout -q -b handover/HIMMEL-141-pr-finisher
+    git checkout -q -b handover/ACME-141-pr-finisher
     mkdir -p handovers/$SLUG
     echo "content" > handovers/$SLUG/state.md
     git -c user.email=t@test.com -c user.name=test add handovers/$SLUG/state.md
-    git -c user.email=t@test.com -c user.name=test commit -q -m "handover: HIMMEL-141 seed"
+    git -c user.email=t@test.com -c user.name=test commit -q -m "handover: ACME-141 seed"
     git remote add origin https://github.com/test/test.git
 )
 
@@ -154,7 +154,7 @@ humanizer_rows() {
     output=$(cd "$REPO"; GH_CMD="$FAKE_GH" FAKE_GH_PR_LIST="" bash "$PR_OPEN" --dry-run --base main --humanized-body "$TMP_ROOT/faithful.md" 2>&1) || rc=$?
     assert_eq "faithful handover PR rewrite passes" 0 "$rc"
     assert_contains "handover PR selects rewrite" 'State update on' "$output"
-    sed 's/HIMMEL-141/HIMMEL-142/g' "$candidate" > "$TMP_ROOT/unsafe.md"
+    sed 's/ACME-141/ACME-142/g' "$candidate" > "$TMP_ROOT/unsafe.md"
     rc=0
     output=$(cd "$REPO"; GH_CMD="$FAKE_GH" FAKE_GH_PR_LIST="" bash "$PR_OPEN" --dry-run --base main --humanized-body "$TMP_ROOT/unsafe.md" 2>&1) || rc=$?
     assert_eq "unsafe handover rewrite never blocks" 0 "$rc"
@@ -175,7 +175,7 @@ out=$(
 assert_contains "body has ## Summary"        "## Summary"        "$out"
 assert_contains "body has ## Files changed"  "## Files changed"  "$out"
 assert_contains "body has ## Ticket"         "## Ticket"         "$out"
-assert_contains "body has HIMMEL-141 link"   "HIMMEL-141"        "$out"
+assert_contains "body has ACME-141 link"   "ACME-141"        "$out"
 assert_contains "dry-run announces create"   "would create a PR on github" "$out"
 
 echo "TEST: ticket link comes from JIRA_BASE_URL, never a derived host"
@@ -183,12 +183,12 @@ out=$(
     cd "$REPO"
     JIRA_BASE_URL="https://jira.example.net/" GH_CMD="$FAKE_GH" FAKE_GH_PR_LIST="" bash "$PR_OPEN" --dry-run --base main 2>&1
 )
-assert_contains "link uses configured base"  "- HIMMEL-141: https://jira.example.net/browse/HIMMEL-141" "$out"
+assert_contains "link uses configured base"  "- ACME-141: https://jira.example.net/browse/ACME-141" "$out"
 out=$(
     cd "$REPO"
     env -u JIRA_BASE_URL GH_CMD="$FAKE_GH" FAKE_GH_PR_LIST="" bash "$PR_OPEN" --dry-run --base main 2>&1
 )
-assert_contains "no base: bare ticket key"   "- HIMMEL-141" "$out"
+assert_contains "no base: bare ticket key"   "- ACME-141" "$out"
 if grepq "$out" -F ".atlassian.net"; then
     fail "no base: a host was derived from the project key"
 else
@@ -202,7 +202,7 @@ out=$(
     cd "$REPO"
     GH_CMD="$FAKE_GH" bash "$PR_OPEN" 2>&1
 ) || rc=$?
-git -C "$REPO" checkout -q handover/HIMMEL-141-pr-finisher
+git -C "$REPO" checkout -q handover/ACME-141-pr-finisher
 assert_eq        "rc=3 on non-handover branch" "3" "$rc"
 assert_contains  "stderr mentions handover/*"  "handover/* branch" "$out"
 
@@ -214,8 +214,8 @@ out=$(
 )
 log=$(cat "$FAKE_GH_LOG")
 assert_contains "log has 'gh pr create'" "pr create" "$log"
-assert_contains "log has '--head handover/HIMMEL-141-pr-finisher'" \
-    "head handover/HIMMEL-141-pr-finisher" "$log"
+assert_contains "log has '--head handover/ACME-141-pr-finisher'" \
+    "head handover/ACME-141-pr-finisher" "$log"
 assert_contains "log has '--base main'" "base main" "$log"
 
 echo "TEST: pr-open routes to gh pr edit when PR exists"

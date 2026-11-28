@@ -1658,7 +1658,7 @@ out66b="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PR
     WORKER_SESSION_LANE=openrouter OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 \
     WORKER_SESSION_API_LANE=on WORKER_SESSION_API_ACCOUNT=A \
     CR_TRIGGER_SUPPRESS=1 IMPL_GUARD_OK=1 INLINE_IMPL_OK=1 HIMMEL_READ_CLAMP_LINES=4000 \
-    HIMMEL_CONSOLE_RELAY=1 HIMMEL_HOLD_KEY=HIMMEL-1 HIMMEL_HOLD_DOC=/leaked-66/doc.md HIMMEL_HOLD_LABEL=N1 WRITE_HOLD_OK=1 \
+    HIMMEL_CONSOLE_RELAY=1 HIMMEL_HOLD_KEY=ACME-1 HIMMEL_HOLD_DOC=/leaked-66/doc.md HIMMEL_HOLD_LABEL=N1 WRITE_HOLD_OK=1 \
     HEADED_ARM_LAUNCHER=/leaked-66/worker-claude-launcher.sh HEADED_ARM_RECORDER=1 \
     HEADED_ARM_REQUIRED_AUTOCOMPACT=200000 \
     HEADED_ARM_LAUNCHER_ENV_LINES=LEAK=1 \
@@ -2060,19 +2060,19 @@ check "77 the predecessor's manifest is left in place (copy, not rename)" "$([ -
 check "77 successor step 10 names the carried manifest path (arm command and Your manifest line)" "$(manifest_lines77 "$man77B" "$doc77B")" "1/1/2"
 check "77 no unrendered {{FLEET_MANIFEST}} left in the successor doc" "$(grep -Fc '{{FLEET_MANIFEST' "$doc77B" 2>/dev/null)" "0"
 w77="$tmp/w77"; mkdir -p "$w77"
-orig77="$w77/HIMMEL-10257-BL1a-owed-2026-11-23.md"; res77="${orig77%.md}-RESUME.md"
-own77="$w77/HIMMEL-10464-N5-own-2026-11-23.md"; ownres77="${own77%.md}-RESUME.md"
+orig77="$w77/ACME-10257-BL1a-owed-2026-11-23.md"; res77="${orig77%.md}-RESUME.md"
+own77="$w77/ACME-10464-N5-own-2026-11-23.md"; ownres77="${own77%.md}-RESUME.md"
 printf '# RESUME brief\n' > "$res77"; printf '# brief\n\n## Results\n- 10:00 LIVE — started\n' > "$own77"
 touch -d '1 hour ago' "$res77" "$own77"  # gnu-ok: Linux-only kit
 printf '# brief\n\n## Results\n- 10:00 LIVE — started\n- 19:31 READY 5793 %s GREEN\n' "$(printf 'a%.0s' $(seq 40))" > "$orig77"
 printf '# RESUME brief\n\n## Results\n- 11:00 LIVE — resumed\n' > "$ownres77"
-printf '{"schema":1,"workers":[{"doc":"%s","label":"HIMMEL-10257-BL1a-owed-2026-11-23-RESUME","lane":"native"},{"doc":"%s","label":"N5","lane":"native"}]}\n' "$res77" "$ownres77" > "$man77A"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"ACME-10257-BL1a-owed-2026-11-23-RESUME","lane":"native"},{"doc":"%s","label":"N5","lane":"native"}]}\n' "$res77" "$ownres77" > "$man77A"
 doc77D="$root/tester/fleet77dst3/DEMO-nextleg-${today}B-chief.md"
 tok77own="$(token_of "$(HANDOVER_DIR="$root" bash "$QL" acquire "$ownres77" 2>/dev/null)")"
 chief next --bucket fleet77dst3 --doc "$doc77A" >/dev/null 2>&1
 HANDOVER_DIR="$root" bash "$QL" release "$ownres77" "$tok77own" >/dev/null 2>&1
 check "77 (10901) a markerless RESUME row is carried naming the original doc the worker writes" \
-    "$(jq -r '.workers[0] | "\(.doc) \(.label) \(.lane)"' "${doc77D%.md}.fleet.json" 2>/dev/null)" "$orig77 HIMMEL-10257-BL1a-owed-2026-11-23 native"
+    "$(jq -r '.workers[0] | "\(.doc) \(.label) \(.lane)"' "${doc77D%.md}.fleet.json" 2>/dev/null)" "$orig77 ACME-10257-BL1a-owed-2026-11-23 native"
 check "77 (10901) a RESUME row whose doc carries its own marker is carried unchanged" \
     "$(jq -r '.workers[1].doc' "${doc77D%.md}.fleet.json" 2>/dev/null)" "$ownres77"
 HANDOVER_DIR="$root" bash "$QL" release "$doc77A" "$token77" >/dev/null 2>&1
@@ -2543,7 +2543,7 @@ doc86A="$root/tester/carrysrc/DEMO-nextleg-${today}A-chief.md"
 doc86B="$root/tester/carrydst/DEMO-nextleg-${today}B-chief.md"
 pri86='priority: 6127 | 6137(K1) 6143(K7) | 6123 6125'
 dec86='decisions: OPERATOR 10-17 (BINDING): free slots fill only from the priority pool'
-epi86='epics: HIMMEL-6169=12'
+epi86='epics: ACME-6169=12'
 ver86='versions: v1.1.3'
 tpl86='tracker-plan: /fixture/plan'
 rel86='release: v1.1.3-4'
@@ -2580,16 +2580,16 @@ check "86 a PRIORITY-PRUNE bullet accepts an emptied priority: line" "$rc86" "0"
 chief new --bucket rmsrc >/dev/null
 doc86bA="$root/tester/rmsrc/DEMO-nextleg-${today}A-chief.md"
 doc86bB="$root/tester/rmdst/DEMO-nextleg-${today}B-chief.md"
-printf '%s\n' '- 07:12 residual-must HIMMEL-302 (security)' 'residual-must HIMMEL-303 (data loss)' \
-    '- 07:40 residual-must HIMMEL-302 (security)' '- 08:01 LIVE — said residual-must HIMMEL-304 in prose' \
+printf '%s\n' "- 07:12 residual-must $KP-302 (security)" "residual-must $KP-303 (data loss)" \
+    "- 07:40 residual-must $KP-302 (security)" "- 08:01 LIVE — said residual-must $KP-304 in prose" \
     'docs name a residual-must <KEY> line' >> "$doc86bA"
 rc86b=0
 chief next --bucket rmdst --doc "$doc86bA" >/dev/null 2>&1 || rc86b=$?
 check "86b next succeeds against a doc carrying residual-must lines" "$rc86b" "0"
 check "86b the timestamped residual-must bullet reaches the successor as a bare line" \
-    "$(grep -Fxc 'residual-must HIMMEL-302 (security)' "$doc86bB" 2>/dev/null)" "1"
+    "$(grep -Fxc "residual-must $KP-302 (security)" "$doc86bB" 2>/dev/null)" "1"
 check "86b the bare residual-must line reaches the successor" \
-    "$(grep -Fxc 'residual-must HIMMEL-303 (data loss)' "$doc86bB" 2>/dev/null)" "1"
+    "$(grep -Fxc "residual-must $KP-303 (data loss)" "$doc86bB" 2>/dev/null)" "1"
 check "86b a prose mention of residual-must is not carried" \
     "$(grep -c "$KP-304" "$doc86bB" 2>/dev/null)" "0"
 check "86b the successor lines are read by next-dispatchable's regex" \
@@ -2935,10 +2935,10 @@ for _b in rif9846 noledger9846; do
 done
 old9846="$(python3 -I -c 'import datetime; print(datetime.date.today() - datetime.timedelta(days=10))')"
 for _n in 906 907 908; do printf 'OPERATOR words of %s.\n' "$_n" > "$root/tester/rif9846/specs/decisions/verbatim-decision-$_n-x.txt"; done
-printf 'HIMMEL-9001\n' > "$root/tester/rif9846/specs/decisions/closed-keys.txt"
+printf '%s-9001\n' "$KP" > "$root/tester/rif9846/specs/decisions/closed-keys.txt"
 bash "$rif" record --bucket "$root/tester/rif9846" --id 906 --status in-force --date "$old9846" --line 'foxtrot older than 7 days, no topic' --path specs/decisions/verbatim-decision-906-x.txt >/dev/null
-bash "$rif" record --bucket "$root/tester/rif9846" --id 907 --status in-force --date "$today" --line 'golf on closed HIMMEL-9001 only' --path specs/decisions/verbatim-decision-907-x.txt >/dev/null
-bash "$rif" record --bucket "$root/tester/rif9846" --id 908 --status in-force --date "$today" --line 'hotel on open HIMMEL-9002' --path specs/decisions/verbatim-decision-908-x.txt >/dev/null
+bash "$rif" record --bucket "$root/tester/rif9846" --id 907 --status in-force --date "$today" --line "golf on closed $KP-9001 only" --path specs/decisions/verbatim-decision-907-x.txt >/dev/null
+bash "$rif" record --bucket "$root/tester/rif9846" --id 908 --status in-force --date "$today" --line "hotel on open $KP-9002" --path specs/decisions/verbatim-decision-908-x.txt >/dev/null
 bash "$rif" record --bucket "$root/tester/rif9846" --id 901 --status in-force --date "$today" --line 'alpha in force' --path specs/decisions/verbatim-decision-901-x.txt >/dev/null
 bash "$rif" record --bucket "$root/tester/rif9846" --id 902 --status 'superseded-by 903' --date 2026-11-11 --line 'bravo superseded' --path specs/decisions/verbatim-decision-902-x.txt >/dev/null
 bash "$rif" record --bucket "$root/tester/rif9846" --id 904 --status "done" --date 2026-11-10 --line 'charlie done' --path specs/decisions/verbatim-decision-904-x.txt >/dev/null
@@ -3777,7 +3777,7 @@ cfg11266="$tmp/cfg11266"; mkdir -p "$cfg11266/projects/p"
     printf '{"type":"user","timestamp":"2026-01-01T00:10:00Z","message":{"role":"user","content":"<task-notification>waiter woke</task-notification>"}}\n'
     printf '{"type":"assistant","timestamp":"2026-01-01T00:10:30Z","message":{"id":"m2","usage":{"input_tokens":10,"cache_read_input_tokens":149990,"cache_creation_input_tokens":0},"content":[{"type":"text","text":"ok"}]}}\n'
     printf '{"type":"user","timestamp":"2026-01-01T00:20:00Z","message":{"role":"user","content":"<cross-session-message from=\\"N1\\" from-mode=\\"worker\\">JUDGE-REQUEST 4242 abc</cross-session-message>"}}\n'
-    printf '{"type":"assistant","timestamp":"2026-01-01T00:26:00Z","message":{"id":"m3","usage":{"input_tokens":10,"cache_read_input_tokens":199990,"cache_creation_input_tokens":0},"content":[{"type":"tool_use","id":"t3","name":"Agent","input":{"subagent_type":"judge-ro","description":"Judge q1 on HIMMEL-1"}}]}}\n'
+    printf '{"type":"assistant","timestamp":"2026-01-01T00:26:00Z","message":{"id":"m3","usage":{"input_tokens":10,"cache_read_input_tokens":199990,"cache_creation_input_tokens":0},"content":[{"type":"tool_use","id":"t3","name":"Agent","input":{"subagent_type":"judge-ro","description":"Judge q1 on ACME-1"}}]}}\n'
     printf '{"type":"user","timestamp":"2026-01-01T00:30:00Z","message":{"role":"user","content":"status?"}}\n'
     printf '{"type":"assistant","timestamp":"2026-01-01T00:31:00Z","message":{"id":"m4","usage":{"input_tokens":10,"cache_read_input_tokens":249990,"cache_creation_input_tokens":0},"content":[{"type":"text","text":"ok"}]}}\n'
     printf '{"type":"assistant","timestamp":"2026-01-01T02:00:00Z","message":{"id":"m5","usage":{"input_tokens":10,"cache_read_input_tokens":299990,"cache_creation_input_tokens":0},"content":[{"type":"text","text":"handing over"}]}}\n'

@@ -487,35 +487,35 @@ git clone -q "$tmp/o2.git" "$tmp/cs" 2>/dev/null
 git -C "$tmp/cs" config user.name t; git -C "$tmp/cs" config user.email t@t
 git -C "$tmp/w2" checkout -q -b p10
 awk 'NR==2{print "scripts/p/test-p.sh\tlocal\tp"} 1' "$tmp/w2/scripts/ci/suite-tiers.tsv" > "$tmp/w2/t" && mv "$tmp/w2/t" "$tmp/w2/scripts/ci/suite-tiers.tsv"
-git -C "$tmp/w2" commit -q -am "feat: [HIMMEL-1] the predecessor"
+git -C "$tmp/w2" commit -q -am "feat: [$KP-1] the predecessor"
 P10="$(git -C "$tmp/w2" rev-parse HEAD)"
 git -C "$tmp/w2" checkout -q -b p99 main
 echo more >> "$tmp/w2/docs/x.md"
-git -C "$tmp/w2" commit -q -am "feat: [HIMMEL-3] an unrelated change"
+git -C "$tmp/w2" commit -q -am "feat: [$KP-3] an unrelated change"
 P99="$(git -C "$tmp/w2" rev-parse HEAD)"
 git -C "$tmp/w2" push -q origin "$P10:refs/pull/10/head" "$P99:refs/pull/99/head" 2>/dev/null
 git -C "$tmp/w2" checkout -q main
 printf 'scripts/s/test-s.sh\tlocal\ts\n' >> "$tmp/cs/scripts/ci/suite-tiers.tsv"
-git -C "$tmp/cs" commit -q -am "feat: [HIMMEL-2] the successor"
+git -C "$tmp/cs" commit -q -am "feat: [$KP-2] the successor"
 CSHEAD="$(git -C "$tmp/cs" rev-parse HEAD)"
 git -C "$tmp/cs" push -q origin "$CSHEAD:refs/pull/11/head" 2>/dev/null
 prjson() { printf '{"number":%s,"title":"%s","headRefOid":"%s","headRefName":"b%s","baseRefName":"main","state":"%s","mergeCommit":%s}\n' "$1" "$2" "$3" "$1" "$4" "$5" > "$tmp/csfix/pr-$6.json"; }
-prjson 10 "feat: [HIMMEL-1] the predecessor" "$P10" OPEN null 10
-prjson 11 "feat: [HIMMEL-2] the successor" "$CSHEAD" OPEN null 11
-prjson 11 "feat: [HIMMEL-2] the successor" "$CSHEAD" OPEN null head
+prjson 10 "feat: [$KP-1] the predecessor" "$P10" OPEN null 10
+prjson 11 "feat: [$KP-2] the successor" "$CSHEAD" OPEN null 11
+prjson 11 "feat: [$KP-2] the successor" "$CSHEAD" OPEN null head
 printf 'scripts/ci/suite-tiers.tsv\tmodified\t\n' > "$tmp/csfix/files-10.tsv"
 cp "$tmp/csfix/files-10.tsv" "$tmp/csfix/files-11.tsv"
 csenv() { PATH="$tmp/csbin:$PATH" CS_FIX="$tmp/csfix" CHAIN_GRAPH_JIRA="$tmp/csbin/jira" "$@"; }
 (cd "$tmp/cs" && csenv python3 "$CGRAPH" --prs 10,11 --base origin/main --cache-dir "$tmp/cscache0" --json) > "$tmp/cs-open.json" 2> "$tmp/cs-open.err"
 out="$(bash "$CORE" --evidence --graph "$tmp/cs-open.json" 2>&1)"
 if [ "$out" = 'MERGE-FORWARD 11 after 10 (S2 D6)' ]; then ok "chain-s2: both PRs open, the planner derives 11 after 10 (S2)"; else bad "chain-s2: both open, S2 derived" "$out $(cat "$tmp/cs-open.err")"; fi
-git -C "$tmp/w2" merge -q --squash p10 && git -C "$tmp/w2" commit -q -m "feat: [HIMMEL-1] the predecessor (#10)"
+git -C "$tmp/w2" merge -q --squash p10 && git -C "$tmp/w2" commit -q -m "feat: [$KP-1] the predecessor (#10)"
 M10="$(git -C "$tmp/w2" rev-parse HEAD)"
-git -C "$tmp/w2" merge -q --squash p99 && git -C "$tmp/w2" commit -q -m "feat: [HIMMEL-3] an unrelated change (#99)"
+git -C "$tmp/w2" merge -q --squash p99 && git -C "$tmp/w2" commit -q -m "feat: [$KP-3] an unrelated change (#99)"
 M99="$(git -C "$tmp/w2" rev-parse HEAD)"
 git -C "$tmp/w2" push -q origin main 2>/dev/null
-prjson 10 "feat: [HIMMEL-1] the predecessor" "$P10" MERGED "{\"oid\":\"$M10\"}" 10
-prjson 99 "feat: [HIMMEL-3] an unrelated change" "$P99" MERGED "{\"oid\":\"$M99\"}" 99
+prjson 10 "feat: [$KP-1] the predecessor" "$P10" MERGED "{\"oid\":\"$M10\"}" 10
+prjson 99 "feat: [$KP-3] an unrelated change" "$P99" MERGED "{\"oid\":\"$M99\"}" 99
 printf 'a\tsuccess\nb\tsuccess\n' > "$tmp/cs-pr"
 cs() {
   local d="$1" want="$2" re="$3" out rc; shift 3
@@ -548,9 +548,9 @@ printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/csbin/jira"
 cs "chain-s2: Jira unreadable (a Blocks link may hide an H1 pair): REFUSE" 1 'REFUSE.*Jira links are unreadable'
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/csbin/jira"
 MOVED="$(git -C "$tmp/cs" commit-tree "$CSHEAD^{tree}" -p "$CSHEAD" -m "feat: [$KP-2] a later push")"
-prjson 11 "feat: [HIMMEL-2] the successor" "$MOVED" OPEN null 11
+prjson 11 "feat: [$KP-2] the successor" "$MOVED" OPEN null 11
 cs "chain-s2: the PR moves while the pair is rebuilt (graph head is not HEAD): REFUSE" 1 'REFUSE.*PR moved'
-prjson 11 "feat: [HIMMEL-2] the successor" "$CSHEAD" OPEN null 11
+prjson 11 "feat: [$KP-2] the successor" "$CSHEAD" OPEN null 11
 printf 'chain-plan: chain_merge_plan on\nORDER 10 11\nMERGE-FORWARD 11 after 10 (S2 D6)\n' > "$tmp/plan-hand"
 r0="$(csflag 0 --chain-s2 11 --chain-plan "$tmp/plan-hand" --chain-after-sha "$M10" --pr "$tmp/cs-pr" --pr-sha "$CSHEAD")"
 r1="$(csflag 1 --chain-s2 11 --chain-plan "$tmp/plan-hand" --chain-after-sha "$M10" --pr "$tmp/cs-pr" --pr-sha "$CSHEAD")"
@@ -559,7 +559,7 @@ case "$r1" in "rc=1 "*REFUSE*never\ trusted*) ok "chain-s2: a hand-written plan 
 cs "chain-s2: --chain-plan beside --predecessor: REFUSE" 1 'REFUSE.*never trusted' --chain-plan "$tmp/plan-hand"
 cs "chain-s2: <pr> is not HEAD's PR: REFUSE" 1 'REFUSE.*HEAD.*#11' --chain-s2 12
 cs "chain-s2: the wrong predecessor (#99, no S2 pair with 11): REFUSE" 1 'REFUSE.*no MERGE-FORWARD' --predecessor 99
-prjson 10 "feat: [HIMMEL-1] the predecessor" "$P10" OPEN null 10
+prjson 10 "feat: [$KP-1] the predecessor" "$P10" OPEN null 10
 cs "chain-s2: the predecessor is still open: REFUSE" 1 'REFUSE.*#10.*MERGED'
 git -C "$tmp/w2" checkout -q -b side main~2
 git -C "$tmp/w2" commit -q --allow-empty -m "feat: off main (#10)"
@@ -567,10 +567,10 @@ OFF="$(git -C "$tmp/w2" rev-parse HEAD)"
 git -C "$tmp/w2" push -q origin "$OFF:refs/heads/side" 2>/dev/null
 git -C "$tmp/w2" checkout -q main
 git -C "$tmp/cs" fetch -q origin side
-prjson 10 "feat: [HIMMEL-1] the predecessor" "$P10" MERGED "{\"oid\":\"$OFF\"}" 10
+prjson 10 "feat: [$KP-1] the predecessor" "$P10" MERGED "{\"oid\":\"$OFF\"}" 10
 cs "chain-s2: the merge sha is not an ancestor of origin/main: REFUSE" 1 'REFUSE.*origin/main'
-prjson 10 "feat: [HIMMEL-1] the predecessor" "$P10" MERGED "{\"oid\":\"$M10\"}" 10
-git -C "$tmp/cs" commit -q --allow-empty -m "feat: [HIMMEL-2] a later commit"
+prjson 10 "feat: [$KP-1] the predecessor" "$P10" MERGED "{\"oid\":\"$M10\"}" 10
+git -C "$tmp/cs" commit -q --allow-empty -m "feat: [$KP-2] a later commit"
 MOVED="$(git -C "$tmp/cs" rev-parse HEAD)"
 cs "chain-s2: HEAD moved past the PR run: REFUSE" 1 'REFUSE.*HEAD'
 cs "chain-s2: HEAD is not the PR's head on GitHub: REFUSE" 1 'REFUSE.*HEAD' --pr-sha "$MOVED"
@@ -586,10 +586,10 @@ if [ "$w0" = "$w1" ] && [ "${w0%% *}" = "rc=1" ]; then ok "chain-s2: the verdict
 git -C "$tmp/cs" fetch -q origin
 git -C "$tmp/cs" merge -q --no-edit origin/main 2>/dev/null
 MERGED="$(git -C "$tmp/cs" rev-parse HEAD)"
-prjson 11 "feat: [HIMMEL-2] the successor" "$MERGED" OPEN null head
+prjson 11 "feat: [$KP-2] the successor" "$MERGED" OPEN null head
 cs "chain-s2: the predecessor is already in HEAD: nothing to merge forward (exit 3)" 3 'nothing to merge forward' --pr-sha "$MERGED"
 git -C "$tmp/cs" reset -q --hard "$CSHEAD"
-prjson 11 "feat: [HIMMEL-2] the successor" "$CSHEAD" OPEN null head
+prjson 11 "feat: [$KP-2] the successor" "$CSHEAD" OPEN null head
 cs "chain-s2: a non-numeric predecessor: usage error" 2 'usage' --predecessor 'x;y'
 cs "chain-s2: mixing the inherited-red flags in: usage error" 2 'usage' --main-base "$tmp/cs-pr"
 out=$(cd "$tmp/cs" && csenv bash "$MF" --chain-s2 11 --pr "$tmp/cs-pr" --pr-sha "$CSHEAD" 2>&1); rc=$?

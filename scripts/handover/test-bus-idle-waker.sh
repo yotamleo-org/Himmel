@@ -165,7 +165,7 @@ rc=$?
 BUS_N=2 run 3 0 --pid "$$"
 [ "$RUN_RC" -eq 0 ] && grep -qF 'unread himmel messages: call mcp__himmel-bus__read now.' "$QLOG" && pass "--pid: a live konsole still gets the wake" || fail "--pid live: rc=$RUN_RC, qlog: $(cat "$QLOG")"
 
-echo "== rewake cap (HIMMEL-8863) =="
+echo "== rewake cap (ACME-8863) =="
 sends() { grep -cF "$FIXED" "$QLOG"; }
 wc -c < "$HANDOVER_DIR/inbox/legX.md" | tr -d ' \n' > "$HANDOVER_DIR/inbox/.cursor/legX"
 rm -rf "$BUS_WAKER_STATE_DIR"
@@ -247,7 +247,8 @@ QPID_LATER=4444 BUS_N=2 run 3 0
 [ "$RUN_RC" -eq 4 ] && [ ! -s "$QLOG" ] && pass "a session whose process changed after startup is refused before the wake, rc=4" || fail "replaced target: rc=$RUN_RC, qlog: $(cat "$QLOG")"
 mkdir -p "$tmp/proc/4545" && cp "$FIX/cmdline-leg" "$tmp/proc/4545/cmdline"
 : > "$QLOG"
-QPID=4545 BUS_N=2 BUS_WAKER_QDBUS="$tmp/qdbus" BUS_WAKER_BUS="$tmp/bus" bash "$WAKER" --name HIMMEL-6343-N2734-write-verdict-affects-version-2026-10-19 \
+LEGNAME="$(tr '\0' '\n' < "$FIX/cmdline-leg" | grep -x -A1 -e '-n' | tail -n 1)"
+QPID=4545 BUS_N=2 BUS_WAKER_QDBUS="$tmp/qdbus" BUS_WAKER_BUS="$tmp/bus" bash "$WAKER" --name "$LEGNAME" \
   --service org.kde.konsole-1 --session /Sessions/3 --poll 0.2 --grace 0 --rewake 100 --max-polls 3 >/dev/null 2>&1
 rc=$?
 [ "$rc" -eq 0 ] && grep -qF "$FIXED" "$QLOG" && pass "a real worker argv naming the session (-n <name>) is accepted" || fail "real worker argv: rc=$rc, qlog: $(cat "$QLOG")"

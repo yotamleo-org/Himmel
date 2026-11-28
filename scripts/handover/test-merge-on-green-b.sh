@@ -10,127 +10,127 @@ echo "== merge-on-green.sh tests (part 2) =="
 export ARMAUTOMERGE=1
 export USER_SLUG=u
 mog_go_fixture
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="chore: tidy things up HIMMEL-99" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="chore: tidy things up ACME-99" \
     run_mog 0 "jira: no ticket tag skips transition"
 assert_audit_has "jira: no-tag case records the skip reason" "jira-transition=skip=no-ticket-tag"
 assert_jira_log_lacks "jira: no-tag case makes no jira comment call" "comment"
 assert_jira_log_lacks "jira: no-tag case makes no jira transition call" "transition"
 
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: default (no --jira-transition) leaves the ticket status unchanged"
-assert_audit_has "jira: default case records the partial skip" "jira-transition=skip=partial key=HIMMEL-374 status-unchanged"
+assert_audit_has "jira: default case records the partial skip" "jira-transition=skip=partial key=ACME-374 status-unchanged"
 assert_audit_lacks "jira: default case no longer reports would-transition" "would-transition"
 assert_jira_log_lacks "jira: partial merge makes no transition call" "index.js transition"
-assert_jira_log_lacks "jira: partial merge never transitions to Done" "transition HIMMEL-374 Done"
+assert_jira_log_lacks "jira: partial merge never transitions to Done" "transition ACME-374 Done"
 assert_jira_log_has "jira: partial merge comments a Remaining line" "comment-body: Remaining:"
-STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "8823: partial merge of a ticket in a later version"
 assert_jira_log_lacks "8823: partial merge writes no stamp" "edit-writer:"
 assert_jira_log_lacks "8823: partial merge makes no edit call" "index.js edit"
-assert_err_has "jira: bare merge prints the PARTIAL line" "PARTIAL HIMMEL-374: next slice not dispatched"
-STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+assert_err_has "jira: bare merge prints the PARTIAL line" "PARTIAL ACME-374: next slice not dispatched"
+STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a bare merge of a ticket held in a later version files an INTAKE request"
-assert_jira_log_has "7641: the INTAKE goes to the current version from the held one" "release request v1.1.3 --verb INTAKE --key HIMMEL-374 --from v1.1.4 --to v1.1.3"
+assert_jira_log_has "7641: the INTAKE goes to the current version from the held one" "release request v1.1.3 --verb INTAKE --key ACME-374 --from v1.1.4 --to v1.1.3"
 assert_audit_has "7641: the request rides the audit line" "intake=Q-v1.1.3-0099"
-assert_jira_log_lacks "7641: the merge still never edits the ticket's versions" "edit HIMMEL-374"
-STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.3"}' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+assert_jira_log_lacks "7641: the merge still never edits the ticket's versions" "edit ACME-374"
+STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.3"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a bare merge of a ticket already in the current version files nothing"
 assert_jira_log_lacks "7641: a current ticket files no request" "release request"
-STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"},{"name":"v1.1.3"}' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"},{"name":"v1.1.3"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a bare merge of a ticket holding the current version as well files nothing"
 assert_jira_log_lacks "7641: a ticket that also holds the current version files no request" "release request"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a bare merge of an unversioned ticket files nothing"
 assert_jira_log_lacks "7641: an unversioned ticket files no request" "release request"
-STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.0"}' STUB_JIRA_VERSIONS='v1.1.3\tfalse\t2026-10-22\tfalse\nv1.1.0\tfalse\t2026-10-01\ttrue\n' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.0"}' STUB_JIRA_VERSIONS='v1.1.3\tfalse\t2026-10-22\tfalse\nv1.1.0\tfalse\t2026-10-01\ttrue\n' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a bare merge of a ticket held in an older archived version files nothing"
 assert_jira_log_lacks "7641: an archived held version is not a later one" "release request"
-STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_JIRA_REQUEST_FAIL=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_JIRA_REQUEST_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: an INTAKE request that cannot be filed still lets the merge succeed"
 assert_audit_has "7641: an unfiled INTAKE request is on the audit line" "intake=failed"
 mog_doc="$LAST_TMP/chief-doc.md"
 printf '# chief\n\n## Results\n' > "$mog_doc"
-HIMMEL_CONSOLE_DOC="$mog_doc" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+HIMMEL_CONSOLE_DOC="$mog_doc" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: bare merge with HIMMEL_CONSOLE_DOC set"
-if grep -q 'PARTIAL HIMMEL-374: next slice not dispatched' "$mog_doc"; then pass; else fail "jira: bare merge appends PARTIAL to the chief Results (doc: $(cat "$mog_doc"))"; fi
+if grep -q 'PARTIAL ACME-374: next slice not dispatched' "$mog_doc"; then pass; else fail "jira: bare merge appends PARTIAL to the chief Results (doc: $(cat "$mog_doc"))"; fi
 mog_doc2="$LAST_TMP/chief-doc2.md"
 printf '# chief\n\n## Results\n' > "$mog_doc2"
-HIMMEL_CONSOLE_DOC="$mog_doc2" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+HIMMEL_CONSOLE_DOC="$mog_doc2" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: opted-in merge with HIMMEL_CONSOLE_DOC set" -- --jira-transition
 assert_err_lacks "jira: an opted-in merge prints no PARTIAL line" "PARTIAL"
 if grep -q 'PARTIAL' "$mog_doc2"; then fail "jira: an opted-in merge appends no PARTIAL bullet"; else pass; fi
 
-STUB_JIRA_BUILD=1 STUB_JIRA_STATUS="In Progress" STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
+STUB_JIRA_BUILD=1 STUB_JIRA_STATUS="In Progress" STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
     run_mog 0 "6094: bare merge on an In Progress ticket"
 assert_jira_log_lacks "6094: In Progress ticket gets no transition call" "index.js transition"
 assert_jira_log_has "6094: In Progress ticket still gets the Remaining comment" "comment-body: Remaining: slice 2"
 assert_audit_lacks "6094: audit never says would-transition" "would-transition"
-assert_audit_has "6094: audit says the status is unchanged" "jira-transition=skip=partial key=HIMMEL-374 status-unchanged"
+assert_audit_has "6094: audit says the status is unchanged" "jira-transition=skip=partial key=ACME-374 status-unchanged"
 
 worker_no="$LAST_TMP/worker-no.md"; worker_yes="$LAST_TMP/worker-yes.md"
 printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n' > "$worker_no"
 printf '# worker\n\n> **Completes ticket:** yes\n\n## Results\n' > "$worker_yes"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'slice 1\nRemaining: slice 2\n' \
     run_mog 0 "5843: brief says no, --jira-transition given" -- --jira-transition --worker-doc "$worker_no"
 assert_err_has "5843: the ignored flag is announced" "merge-on-green: brief says completes-ticket: no; --jira-transition ignored"
-assert_jira_log_lacks "5843: brief no never transitions to Done" "transition HIMMEL-374 Done"
+assert_jira_log_lacks "5843: brief no never transitions to Done" "transition ACME-374 Done"
 assert_jira_log_lacks "5843: brief no leaves the ticket status alone" "index.js transition"
 assert_jira_log_has "5843: brief no comments the Remaining line" "comment-body: Remaining: slice 2"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" HIMMEL_WORKER_SESSION_DOC="$worker_no" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" HIMMEL_WORKER_SESSION_DOC="$worker_no" \
     run_mog 0 "5843: brief no via HIMMEL_WORKER_SESSION_DOC" -- --jira-transition
-assert_jira_log_lacks "5843: HIMMEL_WORKER_SESSION_DOC binds the same way" "transition HIMMEL-374 Done"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" HIMMEL_WORKER_SESSION_DOC="$worker_no" \
+assert_jira_log_lacks "5843: HIMMEL_WORKER_SESSION_DOC binds the same way" "transition ACME-374 Done"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" HIMMEL_WORKER_SESSION_DOC="$worker_no" \
     run_mog 0 "5843: --worker-doc beats HIMMEL_WORKER_SESSION_DOC" -- --jira-transition --worker-doc "$worker_yes"
-assert_jira_log_has "5843: the flag value wins over the env var" "transition HIMMEL-374 Done"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+assert_jira_log_has "5843: the flag value wins over the env var" "transition ACME-374 Done"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "5843: brief yes, flag missing" -- --worker-doc "$worker_yes"
 assert_err_has "5843: the missing flag is warned" "brief expects the ticket to close"
-assert_jira_log_lacks "5843: brief yes never transitions on its own" "transition HIMMEL-374 Done"
+assert_jira_log_lacks "5843: brief yes never transitions on its own" "transition ACME-374 Done"
 assert_jira_log_lacks "5843: brief yes without the flag stays partial, status untouched" "index.js transition"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "5843: brief yes, flag given" -- --jira-transition --worker-doc "$worker_yes"
-assert_jira_log_has "5843: brief yes with the flag transitions" "transition HIMMEL-374 Done"
+assert_jira_log_has "5843: brief yes with the flag transitions" "transition ACME-374 Done"
 assert_err_lacks "5843: brief yes with the flag warns nothing" "brief says completes-ticket"
 printf '# worker\n\nno such line\n' > "$LAST_TMP/worker-none.md"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "5843: worker doc without the line" -- --jira-transition --worker-doc "$LAST_TMP/worker-none.md"
-assert_jira_log_has "5843: no line leaves --jira-transition working" "transition HIMMEL-374 Done"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+assert_jira_log_has "5843: no line leaves --jira-transition working" "transition ACME-374 Done"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "5843: unreadable worker doc is a warning" -- --jira-transition --worker-doc "$LAST_TMP/absent.md"
 assert_err_has "5843: unreadable worker doc is named" "cannot read worker doc"
-assert_jira_log_has "5843: unreadable worker doc leaves --jira-transition working" "transition HIMMEL-374 Done"
+assert_jira_log_has "5843: unreadable worker doc leaves --jira-transition working" "transition ACME-374 Done"
 printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n- 10:00 LIVE — x\n> **Completes ticket:** yes\n' > "$LAST_TMP/worker-no-then-yes.md"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "5843: header no, yes appended below Results" -- --jira-transition --worker-doc "$LAST_TMP/worker-no-then-yes.md"
-assert_jira_log_lacks "5843: an appended yes does not override the header no" "transition HIMMEL-374 Done"
+assert_jira_log_lacks "5843: an appended yes does not override the header no" "transition ACME-374 Done"
 assert_err_has "5843: the header no still announces the ignored flag" "brief says completes-ticket: no; --jira-transition ignored"
 printf '# worker\n\n> **Completes ticket:** yes\n> **Completes ticket:** no\n\n## Results\n' > "$LAST_TMP/worker-yes-then-no.md"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "5843: any no above Results wins" -- --jira-transition --worker-doc "$LAST_TMP/worker-yes-then-no.md"
-assert_jira_log_lacks "5843: a no anywhere in the chief region wins" "transition HIMMEL-374 Done"
+assert_jira_log_lacks "5843: a no anywhere in the chief region wins" "transition ACME-374 Done"
 run_mog 10 "5843: --worker-doc with an empty value" -- --worker-doc ""
 run_mog 10 "5843: --worker-doc swallowing --dry-run" -- --worker-doc --dry-run
 assert_err_has "5843: the bad --worker-doc value is named" "--worker-doc needs a path"
 
 
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Summary\nslice 1\nRemaining: slice 2 (the closed-unmerged handler)\n' \
     run_mog 0 "jira: partial merge quotes the PR body Remaining line"
 assert_jira_log_has "jira: Remaining text is quoted in the comment" "comment-body: Remaining: slice 2 (the closed-unmerged handler)"
 assert_jira_log_lacks "jira: partial merge on a Remaining body makes no transition" "index.js transition"
-assert_audit_has "jira: partial merge audit records the unchanged status and comment" "jira-transition=skip=partial key=HIMMEL-374 status-unchanged comment=ok"
+assert_audit_has "jira: partial merge audit records the unchanged status and comment" "jira-transition=skip=partial key=ACME-374 status-unchanged comment=ok"
 
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="just a summary" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="just a summary" \
     run_mog 26 "8673: partial merge with no remainder in the body is refused"
 assert_err_has "8673: the refusal names the missing Remaining: line" "has no \`Remaining:\` line and no \`<ask>: deferred -> <KEY>\` line under \`## Ticket coverage\`"
 assert_audit_has "8673: the refusal is audited" "REFUSED reason=partial-remainder-missing"
 assert_jira_log_lacks "8673: a refused partial merge posts no comment" "comment-body"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY=$'## Ticket coverage\n- slice one: done\n- slice two: done\n' \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'## Ticket coverage\n- slice one: done\n- slice two: done\n' \
     run_mog 26 "8673: a coverage of done lines only is refused without --jira-transition"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY=$'## Summary\nslice one\n\n## Ticket coverage\n- slice one: done\n- rest: deferred \xe2\x86\x92 HIMMEL-9\n' \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'## Summary\nslice one\n\n## Ticket coverage\n- slice one: done\n- rest: deferred \xe2\x86\x92 ACME-9\n' \
     run_mog 26 "8673: a coverage line deferred wholly to another ticket is refused"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY=$'## Ticket coverage\n- slice one: done\n' \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'## Ticket coverage\n- slice one: done\n' \
     run_mog 0 "8673: a completing merge needs no remainder" -- --jira-transition
 
 mog_rdr=$(mktemp -d "${TMPDIR:-/tmp}/mog-reader.XXXXXX")
@@ -140,148 +140,148 @@ else
     printf 'import sys\nprint("none")\n' > "$mog_rdr/says-none.py"
     printf 'import sys\n' > "$mog_rdr/says-nothing.py"
     printf 'import sys\nprint("remaining\\tslice 2")\nsys.exit(5)\n' > "$mog_rdr/fails-with-answer.py"
-    MOG_ANCHOR_READER="$mog_rdr/says-none.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
+    MOG_ANCHOR_READER="$mog_rdr/says-none.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
         run_mog 26 "8673: the anchor's reader decides, not the worktree's"
     assert_audit_has "8673: the anchor's none is the audited reason" "REFUSED reason=partial-remainder-missing"
     assert_gh_lacks "8673: the anchor's none merged nothing" "pr merge"
-    MOG_POISON=lib/pr_remainder.py MOG_ANCHOR_READER="$SCRIPT_DIR/../lib/pr_remainder.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
+    MOG_POISON=lib/pr_remainder.py MOG_ANCHOR_READER="$SCRIPT_DIR/../lib/pr_remainder.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
         run_mog 0 "8673: a poisoned worktree reader is not run, the anchor's decides"
     if [ -e "$LAST_TMP/poison.ran" ]; then fail "8673: the worktree's own reader ran inside the gate"; else pass; fi
     assert_gh_has "8673: the anchor's reader accepted, the merge happened" "pr merge"
-    MOG_ANCHOR_READER=ABSENT STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
+    MOG_ANCHOR_READER=ABSENT STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
         run_mog 26 "8673: an anchor without the reader refuses"
     assert_audit_has "8673: a missing reader is audited as unreadable" "REFUSED reason=partial-remainder-unreadable"
     assert_gh_lacks "8673: a missing reader merged nothing" "pr merge"
-    MOG_ANCHOR_READER="$mog_rdr/says-nothing.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
+    MOG_ANCHOR_READER="$mog_rdr/says-nothing.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
         run_mog 26 "8673: a reader that answers nothing refuses"
     assert_audit_has "8673: an empty answer is audited as unreadable" "REFUSED reason=partial-remainder-unreadable"
     assert_gh_lacks "8673: an empty answer merged nothing" "pr merge"
-    MOG_ANCHOR_READER="$mog_rdr/fails-with-answer.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
+    MOG_ANCHOR_READER="$mog_rdr/fails-with-answer.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
         run_mog 26 "8673: a reader that exits non-zero refuses even with an answer"
     assert_audit_has "8673: a failing reader is audited as unreadable" "REFUSED reason=partial-remainder-unreadable"
     assert_gh_lacks "8673: a failing reader merged nothing" "pr merge"
     printf 'import sys\nprint("remaining\\tslice 2")\n' > "$mog_rdr/no-units.py"
-    MOG_ANCHOR_READER="$mog_rdr/no-units.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
+    MOG_ANCHOR_READER="$mog_rdr/no-units.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
         run_mog 26 "10194: an anchor reader with no --units answer refuses"
     assert_err_has "10194: the refusal names the --units read" "--units gave no chief-owed answer"
     assert_gh_lacks "10194: the no-units refusal merged nothing" "pr merge"
     rm -rf "$mog_rdr"
 fi
-STUB_BODY_RC=3 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
+STUB_BODY_RC=3 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
     run_mog 26 "8673: a body read where gh exits 3 is refused"
 assert_audit_has "8673: the failed read is audited as unreadable" "REFUSED reason=partial-remainder-unreadable"
 assert_gh_lacks "8673: the failed read merged nothing" "pr merge"
-STUB_BODY_RC=1 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
+STUB_BODY_RC=1 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
     run_mog 26 "8673: a body read where gh exits 1 is refused"
 assert_gh_lacks "8673: the exit-1 read merged nothing" "pr merge"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="just a summary" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="just a summary" \
     run_mog 26 "8673: no remainder refuses before the merge call"
 assert_gh_lacks "8673: the refused partial merge never called pr merge" "pr merge"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="just a summary" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="just a summary" \
     run_mog 26 "8673: no remainder refuses on --dry-run too" -- --dry-run
 assert_audit_has "8673: the dry-run refusal is audited" "REFUSED reason=partial-remainder-missing"
 assert_audit_lacks "8673: the dry-run refusal wrote no would-merge line" "DRYRUN would-merge"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY=$'## Ticket coverage\n- slice one: done\n' \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'## Ticket coverage\n- slice one: done\n' \
     run_mog 26 "8673: a coverage of done lines refuses before the merge call"
 assert_gh_lacks "8673: the done-only refusal never called pr merge" "pr merge"
 printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n' > "$LAST_TMP/worker-no-8673.md"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="just a summary" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="just a summary" \
     run_mog 26 "8673: a brief that says no is a partial merge even with --jira-transition" -- --jira-transition --worker-doc "$LAST_TMP/worker-no-8673.md"
 assert_gh_lacks "8673: the brief-no refusal never called pr merge" "pr merge"
-s3_body=$'## Ticket coverage\n- a: done\n- b: deferred \xe2\x86\x92 HIMMEL-2\n'
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="Remaining: x" run_mog 0 "9561 S3 setup: a scratch run to own the brief path"
+s3_body=$'## Ticket coverage\n- a: done\n- b: deferred \xe2\x86\x92 ACME-2\n'
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: x" run_mog 0 "9561 S3 setup: a scratch run to own the brief path"
 s3_doc="$LAST_TMP/worker-no-s3.md"
 printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n' > "$s3_doc"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="$s3_body" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s3_body" \
     run_mog 26 "9561 S3: brief no with a handed-off remainder is refused" -- --worker-doc "$s3_doc"
-assert_err_has "9561 S3: the refusal names the other key" "HIMMEL-2"
+assert_err_has "9561 S3: the refusal names the other key" "ACME-2"
 assert_err_has "9561 S3: the refusal names the brief line" "Completes ticket: no"
 assert_err_has "9561 S3: the refusal names the doc path" "$s3_doc"
 assert_err_has "9561 S3: the refusal offers a Remaining: line" "Remaining:"
 assert_audit_has "9561 S3: the refusal is audited" "REFUSED reason=partial-remainder-handed-off"
 assert_gh_lacks "9561 S3: the handed-off refusal never called pr merge" "pr merge"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="$s3_body" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s3_body" \
     run_mog 26 "9561 S3: the brief's no beats --jira-transition on a handed-off remainder" -- --jira-transition --worker-doc "$s3_doc"
 assert_err_has "9561 S3: the flag row still names the brief line" "Completes ticket: no"
 assert_gh_lacks "9561 S3: the flag row never called pr merge" "pr merge"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="$s3_body" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s3_body" \
     run_mog 26 "9561 S3: no brief line and no flag refuses a handed-off remainder"
 assert_err_has "9561 S3: the no-brief refusal names --jira-transition" "--jira-transition"
-assert_err_has "9561 S3: the no-brief refusal names the other key" "HIMMEL-2"
+assert_err_has "9561 S3: the no-brief refusal names the other key" "ACME-2"
 assert_audit_has "9561 S3: the no-brief refusal is audited" "REFUSED reason=partial-remainder-handed-off"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY=$'Remaining: x\n\n## Ticket coverage\n- a: done\n- b: deferred \xe2\x86\x92 HIMMEL-2\n' \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'Remaining: x\n\n## Ticket coverage\n- a: done\n- b: deferred \xe2\x86\x92 ACME-2\n' \
     run_mog 0 "9561 S3 control: a Remaining: line beside a deferred line still merges" -- --worker-doc "$s3_doc"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="just a summary" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="just a summary" \
     run_mog 26 "9561 S3 control: a none body keeps the missing-remainder refusal" -- --worker-doc "$s3_doc"
 assert_audit_has "9561 S3 control: a none body is still audited as missing" "REFUSED reason=partial-remainder-missing"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="$s3_body" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s3_body" \
     run_mog 0 "9561 S3 control: --jira-transition with no brief no line merges a handed-off body" -- --jira-transition
 s4_day() { python3 -I -c 'import datetime, sys; print(datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=int(sys.argv[1])))' "$1"; }
 s4_d2=$(s4_day 2); s4_d3=$(s4_day 3); s4_d4=$(s4_day 4)
 s4_arrow=$'\xe2\x86\x92'
 s4_body=$'## Ticket coverage\n- a: done\n- live proof: owed '"$s4_arrow"' operator by '"$s4_d2"$'\n'
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="$s4_body" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s4_body" \
     run_mog 0 "9561 S4a: a coverage line owed to the operator by a date is a recorded remainder, the merge lands"
 assert_gh_has "9561 S4a: the owed merge called pr merge" "pr merge"
 assert_status_row "9561 S4a: the final merge row carries remainder=owed owed=operator owed_due=<date>" \
-    '.event == "merge" and .key == "HIMMEL-374" and .contract == "no" and .result == "noop" and .remainder == "owed" and .owed == "operator" and .owed_due == "'"$s4_d2"'"'
+    '.event == "merge" and .key == "ACME-374" and .contract == "no" and .result == "noop" and .remainder == "owed" and .owed == "operator" and .owed_due == "'"$s4_d2"'"'
 assert_status_row "9561 S4a: the pre-merge row carries the owed fields too" \
     '.event == "merge" and .stage == "pre-merge" and .remainder == "owed" and .owed == "operator" and .owed_due == "'"$s4_d2"'"'
 assert_status_row "9561 S4a: the pre-jira row carries the owed fields too" \
     '.event == "merge" and .stage == "pre-jira" and .remainder == "owed" and .owed == "operator" and .owed_due == "'"$s4_d2"'"'
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="Remaining: x" run_mog 0 "9561 S4a: a Remaining: merge writes its rows"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: x" run_mog 0 "9561 S4a: a Remaining: merge writes its rows"
 if jq -e -s '[.[] | select(.event == "merge" and .contract == "no")] | length >= 3 and all(.remainder == "remaining" and (has("owed") | not) and (has("owed_due") | not))' \
     "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "9561 S4a: every contract=no row of a Remaining: merge carries remainder=remaining and no owed fields (rows: $(cat "$LAST_TMP/ts/status-events.jsonl" 2>/dev/null))"; fi
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="$s4_body" run_mog 0 "9561 S4a: an owed merge writes its rows"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s4_body" run_mog 0 "9561 S4a: an owed merge writes its rows"
 if jq -e -s '[.[] | select(.event == "merge" and .contract == "no")] | length >= 3 and all(.remainder == "owed" and .owed == "operator" and .owed_due == "'"$s4_d2"'")' \
     "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "9561 S4a: every contract=no row of an owed merge carries remainder=owed owed=operator owed_due (rows: $(cat "$LAST_TMP/ts/status-events.jsonl" 2>/dev/null))"; fi
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY=$'## Ticket coverage\n- slice one: done\n' \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'## Ticket coverage\n- slice one: done\n' \
     run_mog 0 "9561 S4a: a completing merge writes its rows" -- --jira-transition
 if jq -e -s '[.[] | select(.event == "merge" and .contract == "yes")] | length >= 3 and all(has("remainder") == false and has("owed") == false and has("owed_due") == false)' \
     "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "9561 S4a: a contract=yes row carries none of remainder, owed and owed_due (rows: $(cat "$LAST_TMP/ts/status-events.jsonl" 2>/dev/null))"; fi
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="$s3_body" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s3_body" \
     run_mog 26 "9561 S4a: the brief-no handed-off refusal offers an owed line" -- --worker-doc "$s3_doc"
 assert_err_has "9561 S4a: the brief-no refusal ends with the owed clause" "or an owed $s4_arrow line"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="$s3_body" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s3_body" \
     run_mog 26 "9561 S4a: the no-brief handed-off refusal offers an owed line"
 assert_err_has "9561 S4a: the no-brief refusal ends with the owed clause" "or an owed $s4_arrow line"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- the INTAKE age (tick.sh, held by another worker): owed '"$s4_arrow"' chief by '"$s4_d2"$'\n' \
     run_mog 26 "10194: an owed-to-chief line naming a repo file is refused"
 assert_err_has "10194: the refusal names the path" "tick.sh"
 assert_err_has "10194: the refusal says to write it as Remaining:" "Remaining:"
 assert_audit_has "10194: the refusal is audited" "REFUSED reason=partial-owed-names-path"
 assert_gh_lacks "10194: the refused merge never called pr merge" "pr merge"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- part B under scripts/handover/chief-kit/ held for the chief: owed '"$s4_arrow"' chief by '"$s4_d2"$'\n' \
     run_mog 26 "10194: an owed-to-chief line naming a repo directory is refused"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- run sudo bash scripts/lib/afk-sudo/install.sh on the station: owed '"$s4_arrow"' operator by '"$s4_d2"$'\n' \
     run_mog 0 "10194 control: an owed-to-operator line naming a repo path merges"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- set enabled in /etc/himmel/afk-sudo.json and ~/.codex/config.toml on the VM: owed '"$s4_arrow"' chief by '"$s4_d2"$'\n' \
     run_mog 26 "10220: absolute paths alone do not make a step chief-only"
 assert_err_has "10220: the refusal gives proof routing advice" "owed → proof"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Ticket coverage\n- run the live proof on the station: owed -> chief by '"$s4_d2"$'\n' \
     run_mog 26 "10220: an executable station proof is not chief-only"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Ticket coverage\n- sign the spec: owed -> chief by '"$s4_d2"$'\n' \
     run_mog 0 "10220: a chief signature remains allowed"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY=$'Remaining: the INTAKE age in tick.sh\n' \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'Remaining: the INTAKE age in tick.sh\n' \
     run_mog 0 "10194 control: a Remaining: line naming a repo path merges"
 s10194_dir=$(mktemp -d "${TMPDIR:-/tmp}/mog-10194.XXXXXX")
 if [ -z "$s10194_dir" ] || [ ! -d "$s10194_dir" ]; then
     fail "10194b setup: mktemp -d produced no chief bucket"
 else
     printf '# chief\n\n## Results\n' > "$s10194_dir/chief.md"
-    HIMMEL_CONSOLE_DOC="$s10194_dir/chief.md" HIMMEL_CONSOLE_NAME=AJ-chief STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+    HIMMEL_CONSOLE_DOC="$s10194_dir/chief.md" HIMMEL_CONSOLE_NAME=AJ-chief STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
         STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- the live proof: owed '"$s4_arrow"' proof by '"$s4_d2"$'\n- rotate the key: owed -> operator by '"$s4_d3"$'\n' \
         run_mog 0 "10194b: a partial merge with two owed lines and a chief doc set merges"
-    if jq -e -s --arg k "$(printf '%s-%s' HIMMEL 374)" 'length == 2 and all(.kind == "owed" and .key == $k and .pr == 77)
+    if jq -e -s --arg k "ACME-374" 'length == 2 and all(.kind == "owed" and .key == $k and .pr == 77)
         and (.[0] | .who == "proof" and .due == "'"$s4_d2"'" and .text == "the live proof: owed → proof by '"$s4_d2"'")
         and (.[1] | .who == "operator" and .due == "'"$s4_d3"'" and .text == "rotate the key: owed -> operator by '"$s4_d3"'")' \
         "$LAST_TMP/ts/owe-spool.jsonl" >/dev/null 2>&1; then pass
@@ -289,32 +289,32 @@ else
     if [ -e "$s10194_dir/owed.jsonl" ]; then fail "10194b: with a chief doc set, no ledger row is written ($(cat "$s10194_dir/owed.jsonl"))"; else pass; fi
     assert_audit_has "10194b: the chief-doc merge is owe=spooled:2" "owe=spooled:2"
     rm -f "$s10194_dir/owed.jsonl"
-    HIMMEL_CONSOLE_DOC="$s10194_dir/chief.md" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY=$'Remaining: slice 2\n' \
+    HIMMEL_CONSOLE_DOC="$s10194_dir/chief.md" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'Remaining: slice 2\n' \
         run_mog 0 "10194b control: a Remaining: merge"
     if [ -e "$s10194_dir/owed.jsonl" ] || [ -e "$LAST_TMP/ts/owe-spool.jsonl" ]; then fail "10194b control: a Remaining: merge writes no owe row"; else pass; fi
-    HIMMEL_CONSOLE_DOC="$s10194_dir/chief.md" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+    HIMMEL_CONSOLE_DOC="$s10194_dir/chief.md" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
         STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- the live proof: owed '"$s4_arrow"' proof by '"$s4_d2"$'\n' \
         run_mog 0 "10194b control: a completing merge with an owed line" -- --jira-transition
     if [ -e "$s10194_dir/owed.jsonl" ] || [ -e "$LAST_TMP/ts/owe-spool.jsonl" ]; then fail "10194b control: a completing merge writes no owe row"; else pass; fi
     printf 'import os, sys\nif "--owed-lines" in sys.argv:\n    sys.exit(3)\nos.execv(sys.executable, [sys.executable, "-I", %s] + sys.argv[1:])\n' \
         "'$(cd "$SCRIPT_DIR/../lib" && pwd)/pr_remainder.py'" > "$s10194_dir/owed-lines-fail.py"
     s10194_owed=$'## Ticket coverage\n- a: done\n- the live proof: owed '"$s4_arrow"' proof by '"$s4_d2"$'\n'
-    MOG_ANCHOR_READER="$s10194_dir/owed-lines-fail.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="$s10194_owed" \
+    MOG_ANCHOR_READER="$s10194_dir/owed-lines-fail.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s10194_owed" \
         run_mog 0 "10194b: a failing reader: exit 0"
     assert_audit_has "10194b: a failing reader is owe=unread" "owe=unread"
-    if jq -e -s --arg k "$(printf '%s-%s' HIMMEL 374)" 'length == 1 and .[0].kind == "unread" and .[0].key == $k and .[0].pr == 77 and .[0].repo == "owner/repo"' \
+    if jq -e -s --arg k "ACME-374" 'length == 1 and .[0].kind == "unread" and .[0].key == $k and .[0].pr == 77 and .[0].repo == "owner/repo"' \
         "$LAST_TMP/ts/owe-spool.jsonl" >/dev/null 2>&1; then pass
     else fail "10194b: a failing reader spools one unread row (spool: $(cat "$LAST_TMP/ts/owe-spool.jsonl" 2>/dev/null))"; fi
     mkdir -p "$s10194_dir/ts-bad/owe-spool.jsonl"
-    MOG_TS_DIR="$s10194_dir/ts-bad" MOG_ANCHOR_READER="$s10194_dir/owed-lines-fail.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+    MOG_TS_DIR="$s10194_dir/ts-bad" MOG_ANCHOR_READER="$s10194_dir/owed-lines-fail.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
         STUB_PR_BODY="$s10194_owed" run_mog 0 "10194b: a failing reader and an unwritable spool: exit 0"
     assert_audit_has "10194b: a failing reader and an unwritable spool is owe=miss:?:write" "owe=miss:?:write"
-    assert_err_has "10194b: the unwritten unread row names the PR on stderr" "the owed lines of HIMMEL-374 PR #77 were not spooled"
+    assert_err_has "10194b: the unwritten unread row names the PR on stderr" "the owed lines of ACME-374 PR #77 were not spooled"
     MOG_TS_DIR="$s10194_dir/ts-bad" assert_status_row "10194b: the unwritten unread row writes one owe-miss status row" \
-        '.event == "owe-miss" and .key == "'"$(printf '%s-%s' HIMMEL 374)"'" and .pr == "77"'
+        '.event == "owe-miss" and .key == "'"ACME-374"'" and .pr == "77"'
     rm -rf "$s10194_dir"
 fi
-s4_read() { printf '%s' "$1" | python3 -I "$SCRIPT_DIR/../lib/pr_remainder.py" HIMMEL-374 2>/dev/null; }
+s4_read() { printf '%s' "$1" | python3 -I "$SCRIPT_DIR/../lib/pr_remainder.py" ACME-374 2>/dev/null; }
 s4_ans=$(s4_read "$(printf 'Remaining: x\n\n## Ticket coverage\n- a: done\n- b: owed %s operator by %s\n' "$s4_arrow" "$s4_d2")")
 case "$s4_ans" in remaining$'\t'*) pass ;; *) fail "9561 S4a: a Remaining: line beats an owed line (reader said: $s4_ans)" ;; esac
 case "$s4_ans" in remaining$'\t'*"owed $s4_arrow operator by $s4_d2"*) pass ;; *) fail "9561 S4a: a Remaining: line keeps a valid owed line in its text, so the breadcrumb names the owner and date (reader said: $s4_ans)" ;; esac
@@ -322,62 +322,62 @@ s4_ans=$(s4_read "$(printf '## Ticket coverage\n- a: owed %s chief by %s\n- b: o
 case "$s4_ans" in owed$'\t'operator$'\t'"$s4_d3"$'\t'*) pass ;; *) fail "9561 S4a: two owed lines answer the earlier date and its who (reader said: $s4_ans)" ;; esac
 s4_ans=$(s4_read "${s3_body}$(printf -- '- c: owed %s chief by %s\n' "$s4_arrow" "$s4_d2")")
 case "$s4_ans" in owed$'\t'chief$'\t'"$s4_d2"$'\t'*) pass ;; *) fail "9561 S4a: an owed line beats a deferred-to-another-ticket line (reader said: $s4_ans)" ;; esac
-s4_own=$(printf '%s-%s' HIMMEL 374)
+s4_own=ACME-374
 s4_ans=$(s4_read "$(printf '## Ticket coverage\n- a: owed %s chief by %s\n- b: deferred %s %s\n' "$s4_arrow" "$s4_d2" "$s4_arrow" "$s4_own")")
 case "$s4_ans" in remaining$'\t'*) pass ;; *) fail "9561 S4a: a deferred line naming the ticket itself stays remaining work and beats an owed line (reader said: $s4_ans)" ;; esac
 s4_ans=$(s4_read "$(printf '## Ticket coverage\n- a: done\n### More\n- b: owed %s chief by 2099-01-01\n' "$s4_arrow")")
 case "$s4_ans" in remaining$'\t'*) pass ;; *) fail "9561 S4a: an owed line under a ### heading is never owed, so it cannot dodge ready-check's window (reader said: $s4_ans)" ;; esac
 s4_ans=$(s4_read "$(printf '## Ticket coverage\n- a: done\nowed %s chief by 2099-01-01\n' "$s4_arrow")")
 case "$s4_ans" in remaining$'\t'*) pass ;; *) fail "9561 S4a: an owed line that is not a list line is never owed (reader said: $s4_ans)" ;; esac
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY="$(printf '## Ticket coverage\n- a: owed %s operator by %s\r- c: done\n' "$s4_arrow" "$s4_d2")" \
     run_mog 0 "9561 S4a: a lone CR in the body reads as ready-check reads it (joined), so the owed line is not owed"
 assert_status_row "9561 S4a: a lone CR joined the owed line to the next, so the row says remaining" \
     '.event == "merge" and .stage == "pre-merge" and .remainder == "remaining" and (has("owed") | not)'
 STUB_PR_BODY="just a summary" run_mog 0 "8673: a title with no ticket key asks for no remainder"
 assert_gh_has "8673: the keyless title merged" "pr merge"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY=$'slice 1\nRemaining: slice 2\n\n## Ticket coverage\n- rest: deferred -> HIMMEL-9\n' \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'slice 1\nRemaining: slice 2\n\n## Ticket coverage\n- rest: deferred -> ACME-9\n' \
     run_mog 0 "8673: a Remaining line beside a deferred line is one remainder"
-assert_jira_log_has "8673: the breadcrumb posts both" "comment-body: Remaining: slice 2; rest: deferred -> HIMMEL-9"
+assert_jira_log_has "8673: the breadcrumb posts both" "comment-body: Remaining: slice 2; rest: deferred -> ACME-9"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_STATUS=Done STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_STATUS=Done STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: partial merge leaves an already-Done ticket alone"
 assert_jira_log_lacks "jira: Done ticket gets no transition" "transition"
-STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Epic STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Epic STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: partial merge never moves an Epic"
 assert_jira_log_lacks "jira: Epic partial merge gets no transition" "transition"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_COMMENT_FAIL=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_COMMENT_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: partial merge with a failed comment"
 assert_jira_log_lacks "jira: failed comment means no To Do transition" "transition"
 
-STUB_JIRA_BUILD=1 STUB_STATE=CLOSED STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_STATE=CLOSED STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: closed-unmerged PR fires the closed event"
 assert_jira_log_lacks "jira: closed PR makes no transition itself" "index.js transition"
 assert_jira_log_has "jira: closed PR comments why" "comment-body: PR #77"
-assert_funnel_has "jira: closed PR fires the funnel's closed event" "HIMMEL-374 --event closed --pr 77"
-STUB_JIRA_BUILD=1 STUB_STATE=CLOSED STUB_JIRA_ISSUE_TYPE=Epic STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+assert_funnel_has "jira: closed PR fires the funnel's closed event" "ACME-374 --event closed --pr 77"
+STUB_JIRA_BUILD=1 STUB_STATE=CLOSED STUB_JIRA_ISSUE_TYPE=Epic STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: closed-unmerged PR on an Epic"
 assert_funnel_not_called "jira: an Epic's closed PR fires no event"
 assert_jira_log_lacks "jira: an Epic's closed PR gets no comment" "comment-body:"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_STATUS="To Do" STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
+STUB_JIRA_BUILD=1 STUB_JIRA_STATUS="To Do" STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
     run_mog 0 "jira: partial merge on a To Do ticket still comments"
 assert_jira_log_has "jira: To Do ticket still gets the Remaining comment" "comment-body: Remaining: slice 2"
 assert_jira_log_lacks "jira: To Do ticket needs no transition" "index.js transition"
-STUB_JIRA_BUILD=1 STUB_JIRA_STATUS="" STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
+STUB_JIRA_BUILD=1 STUB_JIRA_STATUS="" STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
     run_mog 0 "jira: partial merge with an unreadable status touches nothing"
 assert_jira_log_lacks "jira: unreadable status gets no comment" "comment-body:"
 assert_jira_log_lacks "jira: unreadable status gets no transition" "index.js transition"
-STUB_JIRA_BUILD=1 STUB_STATE=MERGED STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_STATE=MERGED STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: an already-MERGED PR is not treated as closed-unmerged"
 assert_jira_log_lacks "jira: MERGED NOOP makes no transition" "transition"
 
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: --jira-transition runs comment then transition" -- --jira-transition
-assert_audit_has "jira: opted-in case records success" "jira-transition=ok key=HIMMEL-374 status=Done"
-assert_jira_log_has "jira: comment call carries the extracted key" "comment HIMMEL-374"
-assert_jira_log_has "jira: transition call carries the key + configured status" "transition HIMMEL-374 Done"
+assert_audit_has "jira: opted-in case records success" "jira-transition=ok key=ACME-374 status=Done"
+assert_jira_log_has "jira: comment call carries the extracted key" "comment ACME-374"
+assert_jira_log_has "jira: transition call carries the key + configured status" "transition ACME-374 Done"
 jira_comment_ln=$(grep -n 'dist/index.js comment ' "$LAST_JIRA_LOG" | head -1 | cut -d: -f1)
 jira_transition_ln=$(grep -n 'dist/index.js transition ' "$LAST_JIRA_LOG" | head -1 | cut -d: -f1)
 if [ -n "$jira_comment_ln" ] && [ -n "$jira_transition_ln" ] && [ "$jira_comment_ln" -lt "$jira_transition_ln" ]; then
@@ -386,73 +386,73 @@ else
     fail "jira: comment precedes transition (comment@${jira_comment_ln:-none} transition@${jira_transition_ln:-none})"
 fi
 
-HIMMEL_CONSOLE_DOC=/nonexistent/chief.md STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+HIMMEL_CONSOLE_DOC=/nonexistent/chief.md STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "focus: a failing mark-dirty never fails the merge" -- --jira-transition
-assert_audit_has "focus: the transition is still recorded ok" "jira-transition=ok key=HIMMEL-374 status=Done"
+assert_audit_has "focus: the transition is still recorded ok" "jira-transition=ok key=ACME-374 status=Done"
 MOG_FOCUS_DOC="$MOG_SUITE_TMP/focus-chief/chief.md"
 mkdir -p "${MOG_FOCUS_DOC%/*}"; printf '# chief\nfocus-version: v1.1.3\n' > "$MOG_FOCUS_DOC"
 printf 'status=ok\ngen=1\ndirty=\n' > "${MOG_FOCUS_DOC%/*}/focus-state"
 # shellcheck disable=SC2016 # $JIRA_LOG, $* and $@ must reach the stub FILE unexpanded
 mog_focus_order_stub() {
     mv "$1/bin/node" "$1/bin/node.real"
-    printf '#!/usr/bin/env bash\ncase "$*" in *" edit HIMMEL-374 --fix-version"*) grep -q "^dirty=." "%s" && echo "fold: dirty" >> "$JIRA_LOG" ;; esac\nexec "%s" "$@"\n' \
+    printf '#!/usr/bin/env bash\ncase "$*" in *" edit ACME-374 --fix-version"*) grep -q "^dirty=." "%s" && echo "fold: dirty" >> "$JIRA_LOG" ;; esac\nexec "%s" "$@"\n' \
         "${MOG_FOCUS_DOC%/*}/focus-state" "$1/bin/node.real" > "$1/bin/node"
     chmod +x "$1/bin/node"
 }
 HIMMEL_CONSOLE_DOC="$MOG_FOCUS_DOC" MOG_ANCHOR_SETUP=mog_focus_order_stub STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' \
-    STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" run_mog 0 "focus: a merge that folds the fixVersion" -- --jira-transition
+    STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" run_mog 0 "focus: a merge that folds the fixVersion" -- --jira-transition
 if grep -q '^dirty=[0-9]' "${MOG_FOCUS_DOC%/*}/focus-state" && grep -q '^status=ok$' "${MOG_FOCUS_DOC%/*}/focus-state" \
     && [ -s "${MOG_FOCUS_DOC%/*}/focus-state.again" ]; then pass
 else fail "focus: the transition marks the FOCUS page dirty ($(tr '\n' '|' < "${MOG_FOCUS_DOC%/*}/focus-state"))"; fi
-if grep -q 'index.js edit HIMMEL-374 --fix-version' "$LAST_JIRA_LOG" && ! grep -q '^fold: dirty$' "$LAST_JIRA_LOG"; then pass
-else fail "focus: the mark follows the fixVersion fold ($(grep -E 'fold: dirty|index\.js edit HIMMEL-374 ' "$LAST_JIRA_LOG" | tr '\n' '|'))"; fi
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+if grep -q 'index.js edit ACME-374 --fix-version' "$LAST_JIRA_LOG" && ! grep -q '^fold: dirty$' "$LAST_JIRA_LOG"; then pass
+else fail "focus: the mark follows the fixVersion fold ($(grep -E 'fold: dirty|index\.js edit ACME-374 ' "$LAST_JIRA_LOG" | tr '\n' '|'))"; fi
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "focus: a merge with no chief doc" -- --jira-transition
 if [ -n "$(find "$LAST_TMP" -name 'focus-state*' 2>/dev/null)" ]; then fail "focus: with no chief doc nothing is marked"; else pass; fi
 
-STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_FAIL=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: opted-in failed transition does not fail the merge, and is surfaced" -- --jira-transition
-assert_audit_has "jira: failed-transition case records the failure" "jira-transition=failed key=HIMMEL-374 status=Done"
+assert_audit_has "jira: failed-transition case records the failure" "jira-transition=failed key=ACME-374 status=Done"
 assert_status_row "jira: a failed Done write logs a completes=yes miss" \
-    '.event == "merge" and .key == "HIMMEL-374" and .contract == "yes" and .result == "miss" and .stage == "transition"'
+    '.event == "merge" and .key == "ACME-374" and .contract == "yes" and .result == "miss" and .stage == "transition"'
 
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "status: opted-in merge" -- --jira-transition
 assert_status_row "status: a Done write logs moved with completes=yes" \
-    '.event == "merge" and .key == "HIMMEL-374" and .pr == "77" and .head == "abc123def456" and .contract == "yes" and .result == "moved"'
+    '.event == "merge" and .key == "ACME-374" and .pr == "77" and .head == "abc123def456" and .contract == "yes" and .result == "moved"'
 assert_funnel_not_called "status: a completes=yes merge fires no funnel event"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "status: partial merge"
 assert_status_row "status: a partial merge logs noop with completes=no" \
-    '.event == "merge" and .key == "HIMMEL-374" and .contract == "no" and .result == "noop"'
-assert_funnel_has "status: a partial merge fires the funnel's merge event" "HIMMEL-374 --event merge --pr 77 --head abc123def456"
+    '.event == "merge" and .key == "ACME-374" and .contract == "no" and .result == "noop"'
+assert_funnel_has "status: a partial merge fires the funnel's merge event" "ACME-374 --event merge --pr 77 --head abc123def456"
 assert_funnel_has "status: the funnel reads the merged PR's repository" "--repo owner/repo"
-STUB_JIRA_BUILD=1 STUB_JIRA_COMMENT_FAIL=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_COMMENT_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "status: partial merge with a failed comment"
 assert_status_row "status: a partial merge whose comment failed is a miss" \
     '.event == "merge" and .contract == "no" and .result == "miss" and .stage == "comment"'
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="chore: tidy things up HIMMEL-99" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="chore: tidy things up ACME-99" \
     run_mog 0 "status: no ticket tag"
 assert_status_row "status: an early return is classified" '.event == "merge" and .result == "skip" and .stage == "no-ticket-tag"'
 assert_funnel_not_called "status: no key, no funnel event"
-STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Epic STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Epic STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "status: Epic" -- --jira-transition
 assert_status_row "status: an Epic is a classified skip" '.event == "merge" and .result == "skip" and .stage == "never-touch-type"'
-STUB_JIRA_BUILD=1 STUB_JIRA_KILL_RUN=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_KILL_RUN=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 137 "status: a partial merge killed in the Jira step"
 assert_status_row "status: a partial merge killed in the Jira step still leaves its completes=no row" \
-    '.event == "merge" and .key == "HIMMEL-374" and .pr == "77" and .head == "abc123def456" and .contract == "no" and .result == "pending"'
-STUB_JIRA_BUILD=1 STUB_JIRA_KILL_RUN=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+    '.event == "merge" and .key == "ACME-374" and .pr == "77" and .head == "abc123def456" and .contract == "no" and .result == "pending"'
+STUB_JIRA_BUILD=1 STUB_JIRA_KILL_RUN=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 137 "status: an opted-in merge killed in the Jira step" -- --jira-transition
 assert_status_row "status: an opted-in merge killed in the Jira step still leaves its completes=yes row" \
-    '.event == "merge" and .key == "HIMMEL-374" and .contract == "yes" and .result == "pending"'
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+    '.event == "merge" and .key == "ACME-374" and .contract == "yes" and .result == "pending"'
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "status: a finished merge keeps both rows, the Jira outcome last" -- --jira-transition
 assert_status_row "status: a finished merge leaves the pre-Jira row too" \
     '.event == "merge" and .contract == "yes" and .result == "pending" and .stage == "pre-jira"'
-w0_title="feat(jira): [HIMMEL-374] reconciler"
+w0_title="feat(jira): [ACME-374] reconciler"
 STUB_JIRA_BUILD=1 STUB_MERGE_SNAPSHOT=1 STUB_PR_TITLE="$w0_title" run_mog 0 "W0: the row exists when the merge call runs"
-if jq -e -s 'map(select(.event == "merge" and .key == "HIMMEL-374" and .pr == "77" and .head == "abc123def456" and .repo == "owner/repo" and .contract == "no" and .result == "pending" and .stage == "pre-merge")) | length == 1' \
+if jq -e -s 'map(select(.event == "merge" and .key == "ACME-374" and .pr == "77" and .head == "abc123def456" and .repo == "owner/repo" and .contract == "no" and .result == "pending" and .stage == "pre-merge")) | length == 1' \
     "$LAST_GH_LOG.rows-at-merge" >/dev/null 2>&1; then pass
 else fail "W0: the pending pre-merge row is in the log before gh pr merge runs (rows then: $(cat "$LAST_GH_LOG.rows-at-merge" 2>/dev/null))"; fi
 STUB_JIRA_BUILD=1 STUB_MERGE_SNAPSHOT=1 STUB_PR_TITLE="$w0_title" run_mog 0 "W0: an opted-in merge" -- --jira-transition
@@ -461,13 +461,13 @@ if jq -e -s 'map(select(.event == "merge" and .contract == "yes" and .result == 
 else fail "W0: the pre-merge row of an opted-in merge says contract=yes (rows then: $(cat "$LAST_GH_LOG.rows-at-merge" 2>/dev/null))"; fi
 STUB_JIRA_BUILD=1 STUB_MERGE_KILL=before STUB_PR_TITLE="$w0_title" run_mog 137 "W0: killed before the merge lands"
 assert_status_row "W0: a run killed before the merge leaves its pre-merge row" \
-    '.event == "merge" and .key == "HIMMEL-374" and .pr == "77" and .contract == "no" and .result == "pending" and .stage == "pre-merge"'
+    '.event == "merge" and .key == "ACME-374" and .pr == "77" and .contract == "no" and .result == "pending" and .stage == "pre-merge"'
 STUB_JIRA_BUILD=1 STUB_MERGE_KILL=after STUB_PR_TITLE="$w0_title" run_mog 137 "W0: killed right after the merge landed"
 assert_status_row "W0: a run killed right after the merge still leaves its pending row" \
-    '.event == "merge" and .key == "HIMMEL-374" and .pr == "77" and .head == "abc123def456" and .result == "pending" and .stage == "pre-merge"'
+    '.event == "merge" and .key == "ACME-374" and .pr == "77" and .head == "abc123def456" and .result == "pending" and .stage == "pre-merge"'
 STUB_MERGE_POLICY_REFUSED=1 STUB_PR_TITLE="$w0_title" run_mog 18 "W0: GitHub refused the merge"
 assert_status_row "W0: a refused merge is marked not-merged for the same pr and head, with no contract" \
-    '.event == "merge" and .key == "HIMMEL-374" and .pr == "77" and .head == "abc123def456" and .result == "not-merged" and (has("contract") | not)'
+    '.event == "merge" and .key == "ACME-374" and .pr == "77" and .head == "abc123def456" and .result == "not-merged" and (has("contract") | not)'
 STUB_MERGE_FAIL=1 STUB_POST_STATE=CLOSED STUB_PR_TITLE="$w0_title" run_mog 15 "W0: the merge failed and the PR is closed"
 assert_status_row "W0: a failed merge of a PR that did not merge is marked not-merged" \
     '.event == "merge" and .pr == "77" and .head == "abc123def456" and .result == "not-merged"'
@@ -480,11 +480,11 @@ assert_gh_has "W0: the merge still ran with an unwritable status log" "pr merge 
 rm -f "$w0_file"
 if command -v flock >/dev/null 2>&1; then
     mog_ts="$(mktemp -d "${TMPDIR:-/tmp}/mog-ts.XXXXXX")" || { echo "FAIL: mktemp -d" >&2; exit 1; }
-    mkdir -p "$mog_ts/status-locks"; : > "$mog_ts/status-locks/HIMMEL-374"
-    MOG_TS_DIR="$mog_ts" MOG_WRAP="flock $mog_ts/status-locks/HIMMEL-374" TICKET_STATUS_LOCK_WAIT=1 \
-        STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+    mkdir -p "$mog_ts/status-locks"; : > "$mog_ts/status-locks/ACME-374"
+    MOG_TS_DIR="$mog_ts" MOG_WRAP="flock $mog_ts/status-locks/ACME-374" TICKET_STATUS_LOCK_WAIT=1 \
+        STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
         run_mog 0 "status: Done write under a held status lock" -- --jira-transition
-    assert_audit_has "status: a held lock defers the Done write" "jira-transition=deferred stage=lock key=HIMMEL-374"
+    assert_audit_has "status: a held lock defers the Done write" "jira-transition=deferred stage=lock key=ACME-374"
     assert_jira_log_lacks "status: a deferred Done write makes no transition" "index.js transition"
     MOG_TS_DIR="$mog_ts" assert_status_row "status: the deferral is a completes=yes row" \
         '.event == "merge" and .contract == "yes" and .result == "deferred" and .stage == "lock"'
@@ -500,116 +500,116 @@ status_event() {
 EOF
     mog_ts="$(mktemp -d "${TMPDIR:-/tmp}/mog-ts.XXXXXX")" || { echo "FAIL: mktemp -d" >&2; exit 1; }
     TS_LIB_SRC="$ts_probe/ticket-status.sh" MOG_TS_DIR="$mog_ts" STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_FAIL=1 \
-        STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+        STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
         run_mog 0 "status: failed Done write with a lock probe" -- --jira-transition
     if [ "$(tail -n 1 "$mog_ts/probe.log" 2>/dev/null)" = held ]; then pass
     else fail "status: the completes=yes merge row is written under the status lock (probe: $(cat "$mog_ts/probe.log" 2>/dev/null))"; fi
     rm -rf "$mog_ts" "$ts_probe"
 fi
 
-STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Epic STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Epic STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: Epic ticket is never transitioned" -- --jira-transition
-assert_audit_has "jira: Epic case records the never-touch skip" "jira-transition=skip=never-touch-type key=HIMMEL-374 type=Epic"
+assert_audit_has "jira: Epic case records the never-touch skip" "jira-transition=skip=never-touch-type key=ACME-374 type=Epic"
 assert_jira_log_lacks "jira: Epic case makes no jira comment call" "comment"
 assert_jira_log_lacks "jira: Epic case makes no jira transition call" "transition"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Story STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Story STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: Story ticket is transitioned on --jira-transition" -- --jira-transition
-assert_audit_has "jira: Story case records success" "jira-transition=ok key=HIMMEL-374 status=Done"
-assert_jira_log_has "jira: Story case comments" "comment HIMMEL-374"
-assert_jira_log_has "jira: Story case transitions" "transition HIMMEL-374 Done"
+assert_audit_has "jira: Story case records success" "jira-transition=ok key=ACME-374 status=Done"
+assert_jira_log_has "jira: Story case comments" "comment ACME-374"
+assert_jira_log_has "jira: Story case transitions" "transition ACME-374 Done"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Story STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Story STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: Story without --jira-transition leaves the status unchanged"
-assert_audit_has "jira: Story bare merge records the partial skip" "jira-transition=skip=partial key=HIMMEL-374 status-unchanged"
-assert_jira_log_lacks "jira: Story bare merge never transitions to Done" "transition HIMMEL-374 Done"
+assert_audit_has "jira: Story bare merge records the partial skip" "jira-transition=skip=partial key=ACME-374 status-unchanged"
+assert_jira_log_lacks "jira: Story bare merge never transitions to Done" "transition ACME-374 Done"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_COMMENT_FAIL=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_COMMENT_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: opted-in failed comment skips the transition" -- --jira-transition
-assert_audit_has "jira: failed-comment case records the skip" "jira-transition=skip=comment-failed key=HIMMEL-374"
+assert_audit_has "jira: failed-comment case records the skip" "jira-transition=skip=comment-failed key=ACME-374"
 assert_jira_log_lacks "jira: failed-comment case makes no jira transition call" "index.js transition"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: closed ticket in a later unreleased version is folded to the current one" -- --jira-transition
-assert_jira_log_has "jira: fold sets fixVersion to the current unreleased version" "edit HIMMEL-374 --fix-version v1.1.3"
-assert_audit_has "jira: fold is recorded on the audit line" "jira-transition=ok key=HIMMEL-374 status=Done fixversion=v1.1.3"
+assert_jira_log_has "jira: fold sets fixVersion to the current unreleased version" "edit ACME-374 --fix-version v1.1.3"
+assert_audit_has "jira: fold is recorded on the audit line" "jira-transition=ok key=ACME-374 status=Done fixversion=v1.1.3"
 assert_jira_log_has "8823: merge stamp carries merge-stamp" "edit-writer: merge-stamp"
 assert_jira_log_lacks "8823: no merge-stamp edit goes out unnamed" "edit-writer: unset"
 
-assert_jira_log_has "jira: the versions lookup names the ticket's project" "versions --project HIMMEL"
+assert_jira_log_has "jira: the versions lookup names the ticket's project" "versions --project ACME"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"},{"name":"v1.1.2"}' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"},{"name":"v1.1.2"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: fold keeps a released version the ticket already holds" -- --jira-transition
-assert_jira_log_has "jira: fold re-adds the released version" "edit HIMMEL-374 --add-fix-version v1.1.2"
+assert_jira_log_has "jira: fold re-adds the released version" "edit ACME-374 --add-fix-version v1.1.2"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_ADD_FIX_FAIL=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"},{"name":"v1.1.2"}' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_ADD_FIX_FAIL=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"},{"name":"v1.1.2"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a failed re-add of a held version names it on the audit line" -- --jira-transition
 assert_audit_has "jira: failed re-add keeps the lost version recoverable" "fixversion=failed keep=v1.1.2"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_ADD_FIX_FAIL_ONCE=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"},{"name":"v1.1.2"}' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_ADD_FIX_FAIL_ONCE=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"},{"name":"v1.1.2"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a re-add that fails once is retried" -- --jira-transition
-assert_audit_has "jira: the retried re-add leaves the fold ok" "jira-transition=ok key=HIMMEL-374 status=Done fixversion=v1.1.3"
+assert_audit_has "jira: the retried re-add leaves the fold ok" "jira-transition=ok key=ACME-374 status=Done fixversion=v1.1.3"
 if [ "$(grep -c '^edit-writer: merge-stamp$' "$LAST_JIRA_LOG")" = 3 ]; then pass; else fail "8823: retry after a failed add still carries merge-stamp (jira log: $(cat "$LAST_JIRA_LOG" 2>/dev/null))"; fi  # read-sink-ok: LAST_JIRA_LOG is this suite's own stub log inside its sandbox
 assert_jira_log_lacks "8823: no retry edit goes out unnamed" "edit-writer: unset"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_VERSIONS='v1.1.3\tfalse\t\nv1.1.4\tfalse\t\n' STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_VERSIONS='v1.1.3\tfalse\t\nv1.1.4\tfalse\t\n' STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: with no dated version the first unreleased one is current" -- --jira-transition
-assert_jira_log_has "jira: undated fold uses the first unreleased version" "edit HIMMEL-374 --fix-version v1.1.3"
+assert_jira_log_has "jira: undated fold uses the first unreleased version" "edit ACME-374 --fix-version v1.1.3"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.3"}' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.3"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: closed ticket already in the current version is not edited" -- --jira-transition
 assert_jira_log_lacks "jira: no fixVersion edit when already current" "edit "
 
-STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.2"}' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.2"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: closed ticket in a released version is not edited" -- --jira-transition
 assert_jira_log_lacks "jira: no fixVersion edit for a released version" "edit "
 
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: closed unversioned ticket is stamped with the current version" -- --jira-transition
-assert_jira_log_has "jira: unversioned stamp sets the current unreleased version" "edit HIMMEL-374 --fix-version v1.1.3"
-assert_audit_has "jira: unversioned stamp is recorded on the audit line" "jira-transition=ok key=HIMMEL-374 status=Done fixversion=v1.1.3"
+assert_jira_log_has "jira: unversioned stamp sets the current unreleased version" "edit ACME-374 --fix-version v1.1.3"
+assert_audit_has "jira: unversioned stamp is recorded on the audit line" "jira-transition=ok key=ACME-374 status=Done fixversion=v1.1.3"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_FIX_FAIL=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_FIX_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a failed unversioned stamp is a WARN, the merge still succeeds" -- --jira-transition
-assert_audit_has "jira: failed unversioned stamp is recorded" "jira-transition=ok key=HIMMEL-374 status=Done fixversion=failed"
-assert_err_has "jira: a failed stamp prints a WARN" "WARN HIMMEL-374 closed unplaced"
-assert_jira_log_has "jira: a failed stamp files a Done-fold INTAKE into the current version" "release request v1.1.3 --verb INTAKE --key HIMMEL-374 --to v1.1.3"
+assert_audit_has "jira: failed unversioned stamp is recorded" "jira-transition=ok key=ACME-374 status=Done fixversion=failed"
+assert_err_has "jira: a failed stamp prints a WARN" "WARN ACME-374 closed unplaced"
+assert_jira_log_has "jira: a failed stamp files a Done-fold INTAKE into the current version" "release request v1.1.3 --verb INTAKE --key ACME-374 --to v1.1.3"
 assert_audit_has "jira: the Done-fold request rides the audit line" "fixversion=failed fold-request=Q-v1.1.3-0099"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_FIX_FAIL=1 STUB_JIRA_REQUEST_FAIL=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_FIX_FAIL=1 STUB_JIRA_REQUEST_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a Done-fold request that cannot be filed still lets the merge succeed" -- --jira-transition
 assert_err_has "jira: an unfiled Done-fold request is said on stderr" "Done-fold request into v1.1.3 was NOT filed"
 assert_audit_has "jira: an unfiled Done-fold request is on the audit line" "fold-request=failed"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_STAMPS=v1.1.3 STUB_JIRA_FIX_FAIL=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_STAMPS=v1.1.3 STUB_JIRA_FIX_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a ticket the transition stamped is not folded again" -- --jira-transition
-assert_audit_has "jira: a transition-stamped ticket records a clean move" "jira-transition=ok key=HIMMEL-374 status=Done"
+assert_audit_has "jira: a transition-stamped ticket records a clean move" "jira-transition=ok key=ACME-374 status=Done"
 assert_audit_lacks "jira: a transition-stamped ticket is not recorded as unplaced" "fixversion=failed"
-assert_jira_log_lacks "jira: a transition-stamped ticket gets no fixVersion edit" "edit HIMMEL-374"
+assert_jira_log_lacks "jira: a transition-stamped ticket gets no fixVersion edit" "edit ACME-374"
 assert_jira_log_lacks "jira: a transition-stamped ticket files no Done-fold request" "release request"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_RC3=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_RC3=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a transition that closes the ticket unstamped (exit 3) is a moved status" -- --jira-transition
-assert_audit_has "jira: exit 3 records the move and the failed placement" "jira-transition=ok key=HIMMEL-374 status=Done fixversion=failed fold-request=Q-v1.1.3-0099"
-assert_jira_log_lacks "jira: exit 3 makes no fixVersion edit past the deferral" "edit HIMMEL-374"
+assert_audit_has "jira: exit 3 records the move and the failed placement" "jira-transition=ok key=ACME-374 status=Done fixversion=failed fold-request=Q-v1.1.3-0099"
+assert_jira_log_lacks "jira: exit 3 makes no fixVersion edit past the deferral" "edit ACME-374"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_VERSIONS='v1.1.3\tfalse\t\nv1.1.4\tfalse\t\n' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_VERSIONS='v1.1.3\tfalse\t\nv1.1.4\tfalse\t\n' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: unversioned stamp with no dated version uses the first unreleased one" -- --jira-transition
-assert_jira_log_has "jira: undated unversioned stamp uses the first unreleased version" "edit HIMMEL-374 --fix-version v1.1.3"
+assert_jira_log_has "jira: undated unversioned stamp uses the first unreleased version" "edit ACME-374 --fix-version v1.1.3"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_NO_FIXVERSIONS=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_NO_FIXVERSIONS=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a get reply without a fixVersions field is not stamped" -- --jira-transition
 assert_jira_log_lacks "jira: no fixVersion edit when the field is missing from the reply" "edit "
 
-STUB_JIRA_BUILD=1 STUB_JIRA_VERSIONS='v1.1.1\tfalse\t2026-10-01\ttrue\nv1.1.3\tfalse\t2026-10-22\tfalse\nv1.1.4\tfalse\t\tfalse\n' STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_VERSIONS='v1.1.1\tfalse\t2026-10-01\ttrue\nv1.1.3\tfalse\t2026-10-22\tfalse\nv1.1.4\tfalse\t\tfalse\n' STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: an archived earlier unreleased version is not the fold target" -- --jira-transition
-assert_jira_log_has "jira: fold skips the archived version and picks the live one" "edit HIMMEL-374 --fix-version v1.1.3"
+assert_jira_log_has "jira: fold skips the archived version and picks the live one" "edit ACME-374 --fix-version v1.1.3"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_VERSIONS='v1.1.2\ttrue\t2026-10-11\n' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_VERSIONS='v1.1.2\ttrue\t2026-10-11\n' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: an unversioned ticket with no unreleased version is not edited" -- --jira-transition
 assert_jira_log_lacks "jira: no fixVersion edit when no unreleased version exists" "edit "
 
-STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: bare merge (no --jira-transition) never edits fixVersion"
 assert_jira_log_lacks "jira: bare merge makes no fixVersion edit" "edit "
 
@@ -1645,8 +1645,8 @@ CR_TRIGGER_LEDGER_PATH="$CR9697_LEDGER" CR_TRIGGER_REPOS="owner/repo" CR_TRIGGER
 assert_gh_lacks "9697-e: a dry run posts no trigger" "pr comment"
 rm -f "$CR9697_LEDGER"
 
-bk_title="feat(jira): [HIMMEL-374] reconciler"
-bk_out_line="OUTSIDE HIMMEL-374 v1.1.4 current=v1.1.3 open=5"
+bk_title="feat(jira): [ACME-374] reconciler"
+bk_out_line="OUTSIDE ACME-374 v1.1.4 current=v1.1.3 open=5"
 bk_root="$(mktemp -d "${TMPDIR:-/tmp}/mog-bk.XXXXXX")" || { echo "FAIL: mktemp -d" >&2; exit 1; }
 bk_arm() { mkdir -p "$bk_root/consoles"; : > "$bk_root/consoles/chief.md"; }
 bk_inbox_lines() { grep -c . "$bk_root/consoles/chief.md" 2>/dev/null || true; }
@@ -1663,16 +1663,16 @@ bk_arm
 MERGE_WATCH_ALERT_BRIDGE_ROOT="$bk_root" HIMMEL_CONSOLE_NAME=chief STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="$bk_out_line" STUB_PR_TITLE="$bk_title" \
     run_mog 0 "9001-a: an OUTSIDE merge is not stopped"
 assert_audit_has "9001-a: the audit line carries bucket=OUTSIDE" " bucket=OUTSIDE"
-assert_err_has "9001-a: the stderr line names version, current and open count" "merge-on-green: LEAK HIMMEL-374 merged outside the bucket: in v1.1.4, current v1.1.3, 5 open (PR #77). Not stopped."
+assert_err_has "9001-a: the stderr line names version, current and open count" "merge-on-green: LEAK ACME-374 merged outside the bucket: in v1.1.4, current v1.1.3, 5 open (PR #77). Not stopped."
 assert_bk_rows "9001-a: one bucket-leak row" 1
-assert_status_row "9001-a: the row names key, pr, head and verdict" '.event == "bucket-leak" and .key == "HIMMEL-374" and .pr == "77" and .head == "abc123def456" and .verdict == "OUTSIDE"'
+assert_status_row "9001-a: the row names key, pr, head and verdict" '.event == "bucket-leak" and .key == "ACME-374" and .pr == "77" and .head == "abc123def456" and .verdict == "OUTSIDE"'
 assert_bk_inbox "9001-a: one line in the chief inbox" 1
-if grep -qF 'Bucket leak, not stopped: PR #77 merged. feat(jira): [HIMMEL-374] reconciler. It sits in v1.1.4; current is v1.1.3, 5 open.' "$bk_root/consoles/chief.md"; then pass
+if grep -qF 'Bucket leak, not stopped: PR #77 merged. feat(jira): [ACME-374] reconciler. It sits in v1.1.4; current is v1.1.3, 5 open.' "$bk_root/consoles/chief.md"; then pass
 else fail "9001-a: the inbox line holds the title, version, current and open count ($(cat "$bk_root/consoles/chief.md"))"; fi
 if [ "$(alert_lines)" = "0" ]; then pass; else fail "9001-a: the operator alert sink saw an alert ($(cat "$LAST_ALERT_LOG"))"; fi # read-sink-ok: the suite's own alert-log fixture file
 
 bk_arm
-MERGE_WATCH_ALERT_BRIDGE_ROOT="$bk_root" HIMMEL_CONSOLE_NAME=chief STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="OUTSIDE HIMMEL-374 none current=v1.1.3 open=2" STUB_PR_TITLE="$bk_title" \
+MERGE_WATCH_ALERT_BRIDGE_ROOT="$bk_root" HIMMEL_CONSOLE_NAME=chief STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="OUTSIDE ACME-374 none current=v1.1.3 open=2" STUB_PR_TITLE="$bk_title" \
     run_mog 0 "9001-a2: an OUTSIDE merge of a ticket with no version"
 assert_err_has "9001-a2: the stderr line says none" "merged outside the bucket: in none, current v1.1.3, 2 open (PR #77). Not stopped."
 if grep -qF 'It sits in no version; current is v1.1.3, 2 open.' "$bk_root/consoles/chief.md"; then pass
@@ -1692,17 +1692,17 @@ assert_bk_rows "9001-b2: the row is still written" 1
 assert_bk_inbox "9001-b2: no chief name, no inbox line" 0
 
 bk_arm
-MERGE_WATCH_ALERT_BRIDGE_ROOT="$bk_root" HIMMEL_CONSOLE_NAME=chief STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="DONE HIMMEL-374" STUB_PR_TITLE="$bk_title" \
+MERGE_WATCH_ALERT_BRIDGE_ROOT="$bk_root" HIMMEL_CONSOLE_NAME=chief STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="DONE ACME-374" STUB_PR_TITLE="$bk_title" \
     run_mog 0 "9001-c: a merge on a ticket already Done is not stopped"
 assert_audit_has "9001-c: the audit line carries bucket=DONE" " bucket=DONE"
-assert_err_has "9001-c: the stderr line says Done" "merge-on-green: LEAK HIMMEL-374 merged on a ticket already Done (PR #77). Not stopped."
+assert_err_has "9001-c: the stderr line says Done" "merge-on-green: LEAK ACME-374 merged on a ticket already Done (PR #77). Not stopped."
 assert_bk_rows "9001-c: one row" 1
 assert_status_row "9001-c: the row's verdict is DONE" '.event == "bucket-leak" and .verdict == "DONE"'
 assert_bk_inbox "9001-c: one inbox line" 1
-if grep -qF 'Bucket leak, not stopped: PR #77 merged on a ticket already Done. feat(jira): [HIMMEL-374] reconciler.' "$bk_root/consoles/chief.md"; then pass
+if grep -qF 'Bucket leak, not stopped: PR #77 merged on a ticket already Done. feat(jira): [ACME-374] reconciler.' "$bk_root/consoles/chief.md"; then pass
 else fail "9001-c: the inbox line says Done ($(cat "$bk_root/consoles/chief.md"))"; fi
 
-for bk_v in "IN HIMMEL-374 current=v1.1.3 via=mirror" "NONE HIMMEL-374 /mirror" "APPROVED HIMMEL-374 decision=1 record=O-v1.1.3-0001"; do
+for bk_v in "IN ACME-374 current=v1.1.3 via=mirror" "NONE ACME-374 /mirror" "APPROVED ACME-374 decision=1 record=O-v1.1.3-0001"; do
     bk_f=${bk_v%% *}
     bk_arm
     MERGE_WATCH_ALERT_BRIDGE_ROOT="$bk_root" HIMMEL_CONSOLE_NAME=chief STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="$bk_v" STUB_PR_TITLE="$bk_title" \
@@ -1714,7 +1714,7 @@ for bk_v in "IN HIMMEL-374 current=v1.1.3 via=mirror" "NONE HIMMEL-374 /mirror" 
 done
 
 bk_n=0
-for bk_case in "FAILED|FAILED HIMMEL-374 no readable mirror at /m|" "rc1||1" "silent||"; do
+for bk_case in "FAILED|FAILED ACME-374 no readable mirror at /m|" "rc1||1" "silent||"; do
     bk_n=$((bk_n + 1))
     bk_v=${bk_case#*|}; bk_rc=${bk_v#*|}; bk_v=${bk_v%%|*}
     bk_arm
@@ -1735,7 +1735,7 @@ if command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; th
     if [ $((SECONDS - bk_t0)) -lt 15 ]; then pass; else fail "9001-f: the merge waited $((SECONDS - bk_t0))s on a hung bucket-check"; fi
     assert_audit_has "9001-f: the field is unread" " bucket=unread"
     assert_bk_rows "9001-f: one unread row" 1
-    assert_jira_log_has "9001-f: the close still ran after the timeout" "transition HIMMEL-374 Done"
+    assert_jira_log_has "9001-f: the close still ran after the timeout" "transition ACME-374 Done"
     assert_bk_inbox "9001-f: no inbox line" 0
     bk_arm
     MERGE_BUCKET_TIMEOUT_SECS=1 STUB_BUCKET_SLEEP_AFTER=20 STUB_BUCKET_VERDICT="$bk_out_line" MERGE_WATCH_ALERT_BRIDGE_ROOT="$bk_root" HIMMEL_CONSOLE_NAME=chief STUB_JIRA_BUILD=1 STUB_PR_TITLE="$bk_title" \
@@ -1764,7 +1764,7 @@ assert_bk_rows "9001-g2: the row is still written" 1
 assert_bk_inbox "9001-g2: no inbox line" 0
 rm -rf "$bk_probe"
 
-STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="$bk_out_line" STUB_PR_TITLE="chore: tidy things up HIMMEL-99" \
+STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="$bk_out_line" STUB_PR_TITLE="chore: tidy things up ACME-99" \
     run_mog 0 "9001-h: a title with no bracketed key"
 assert_audit_has "9001-h: the field is not-asked" " bucket=not-asked"
 assert_jira_log_lacks "9001-h: no bucket-check call" "bucket-check"
@@ -1773,7 +1773,7 @@ MOG_CWD="$bk_root/nocli" STUB_BUCKET_VERDICT="$bk_out_line" STUB_PR_TITLE="$bk_t
 assert_audit_has "9001-i: the field is not-asked" " bucket=not-asked"
 assert_audit_has "9001-i: the Jira step skipped for the missing build" "skip=no-jira-cli-build"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_STAMPS=v1.1.3 STUB_BUCKET_VERDICT="OUTSIDE HIMMEL-374 none current=v1.1.3 open=1" STUB_PR_TITLE="$bk_title" \
+STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_STAMPS=v1.1.3 STUB_BUCKET_VERDICT="OUTSIDE ACME-374 none current=v1.1.3 open=1" STUB_PR_TITLE="$bk_title" \
     run_mog 0 "9001-j: bucket-check comes before the close" -- --jira-transition
 assert_audit_has "9001-j: a versionless ticket reads OUTSIDE" " bucket=OUTSIDE"
 bk_check_ln=$(grep -n 'release bucket-check' "$LAST_JIRA_LOG" | head -1 | cut -d: -f1)
@@ -1784,19 +1784,19 @@ else fail "9001-j: bucket-check (line '${bk_check_ln:-none}') comes before the t
 STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="$bk_out_line" STUB_MERGE_POLICY_REFUSED=1 STUB_PR_TITLE="$bk_title" run_mog 18 "9001-k1: GitHub refused the merge"
 assert_jira_log_lacks "9001-k1: no bucket-check on a refused merge" "bucket-check"
 assert_audit_lacks "9001-k1: no bucket field on a refused merge" " bucket="
-STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="$bk_out_line" STUB_PR_TITLE="[HIMMEL-1] fix the thing" run_mog 20 "9001-k2: the title gate refused"
+STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="$bk_out_line" STUB_PR_TITLE="[ACME-1] fix the thing" run_mog 20 "9001-k2: the title gate refused"
 assert_jira_log_lacks "9001-k2: no bucket-check on a title refusal" "bucket-check"
 assert_audit_lacks "9001-k2: no bucket field on a title refusal" " bucket="
 
 STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="$bk_out_line" STUB_MERGE_FAIL=1 STUB_POST_STATE=MERGED STUB_PR_TITLE="$bk_title" run_mog 0 "9001-l1: gh failed, then MERGED"
 assert_audit_has "9001-l1: that path carries the field" " bucket=OUTSIDE"
 assert_audit_has "9001-l1: it is the gh-exit path" "gh-exit="
-STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="IN HIMMEL-374 current=v1.1.3 via=mirror" STUB_PR_TITLE="$bk_title" run_mog 0 "9001-l2: the normal path"
+STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="IN ACME-374 current=v1.1.3 via=mirror" STUB_PR_TITLE="$bk_title" run_mog 0 "9001-l2: the normal path"
 assert_audit_has "9001-l2: the normal path carries the field" " bucket=IN"
 assert_audit_lacks "9001-l2: it is not the gh-exit path" "gh-exit="
 
-STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="IN HIMMEL-374 current=v1.1.3 via=mirror" STUB_PR_TITLE="$bk_title" run_mog 0 "9001-m: the mirror is read from the key's project"
-assert_jira_log_has "9001-m: the mirror is the key's project" "release bucket-check --mirror $HOME/.himmel/state/jira-mirror/HIMMEL HIMMEL-374"
+STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="IN ACME-374 current=v1.1.3 via=mirror" STUB_PR_TITLE="$bk_title" run_mog 0 "9001-m: the mirror is read from the key's project"
+assert_jira_log_has "9001-m: the mirror is the key's project" "release bucket-check --mirror $HOME/.himmel/state/jira-mirror/ACME ACME-374"
 bk_farm=$(mktemp -d "${TMPDIR:-/tmp}/mog-bk-nt.XXXXXX") || bk_farm=""
 if [ -z "$bk_farm" ] || [ ! -d "$bk_farm" ]; then
     fail "9001-n: setup: no scratch dir for the no-timeout PATH"

@@ -508,14 +508,14 @@ assert_rc "f: forced re-arm of a task whose own runner had gone stale survives a
 if [ -f "$RUNNER_PATH_F" ]; then
     echo "PASS f: runner file exists after the forced re-arm (not pruned out from under its own replacement write)"
 else
-    echo "FAIL f: HIMMEL-3122 -- runner file is GONE after the forced re-arm ($RUNNER_PATH_F); rc=$rc2, output: $out2"; FAILED=$((FAILED + 1))
+    echo "FAIL f: ACME-3122 -- runner file is GONE after the forced re-arm ($RUNNER_PATH_F); rc=$rc2, output: $out2"; FAILED=$((FAILED + 1))
 fi
 installed2=$(cat "$CRON_STORE" 2>/dev/null || true)
 if grep -qF "# $TASK_NAME_F" <<<"$installed2"; then
     if [ -f "$RUNNER_PATH_F" ]; then
         echo "PASS f: the installed crontab entry's runner exists (not dangling)"
     else
-        echo "FAIL f: HIMMEL-3122 RED CONTROL -- crontab entry for $TASK_NAME_F is installed but its runner is MISSING (the exact dangling-entry bug)"; FAILED=$((FAILED + 1))
+        echo "FAIL f: ACME-3122 RED CONTROL -- crontab entry for $TASK_NAME_F is installed but its runner is MISSING (the exact dangling-entry bug)"; FAILED=$((FAILED + 1))
     fi
 else
     echo "FAIL f: no crontab entry for $TASK_NAME_F survives the forced re-arm attempt"; FAILED=$((FAILED + 1))

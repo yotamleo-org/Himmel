@@ -24,7 +24,7 @@
 set -uo pipefail
 
 unset ARMAUTOMERGE CR_MERGE_GATE_OK HIMMEL_CONSOLE_LEG HIMMEL_WORKER_SESSION_DOC HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME HIMMEL_REPO WORKER_SESSION_JIRA_CLI
-export JIRA_PROJECT_KEY=HIMMEL CHECK_CI_CACHE=0
+export JIRA_PROJECT_KEY=ACME CHECK_CI_CACHE=0
 export MERGE_STATIC_RECHECK=0
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -70,7 +70,7 @@ s="$JIRA_STATE"
 echo "$*" >> "$s/calls"
 case "$1" in
     get|comment|transition|edit)
-        [ "$2" = "HIMMEL-9001" ] || { echo "jira-stub: unexpected key $2" >&2; exit 1; } ;;
+        [ "$2" = "ACME-9001" ] || { echo "jira-stub: unexpected key $2" >&2; exit 1; } ;;
 esac
 case "$1" in
     get)
@@ -153,18 +153,18 @@ new_case() {
 }
 
 own_ticket() {
-    OWNER_DOC="$TMP/HIMMEL-9001-N1-thing.md"
+    OWNER_DOC="$TMP/ACME-9001-N1-thing.md"
     [ -e "$OWNER_DOC" ] || printf '# worker\n\n## Results\n' > "$OWNER_DOC"
     printf -- '- 10:%02d %s — x\n' "$(grep -c '^- ' "$OWNER_DOC")" "$1" >> "$OWNER_DOC"
     mkdir -p "$TMP/ts/workers"
-    [ -e "$TMP/ts/workers/HIMMEL-9001.json" ] || printf '{"key":"HIMMEL-9001","doc":"%s","prs":{"42":{"open":true}}}\n' "$OWNER_DOC" \
-        > "$TMP/ts/workers/HIMMEL-9001.json"
+    [ -e "$TMP/ts/workers/ACME-9001.json" ] || printf '{"key":"ACME-9001","doc":"%s","prs":{"42":{"open":true}}}\n' "$OWNER_DOC" \
+        > "$TMP/ts/workers/ACME-9001.json"
 }
 
 run_funnel() {
     JIRA_STATE="$TMP/state" PATH="$TMP/dbin:$TMP/bin:$PATH" TICKET_STATUS_STATE_DIR="$TMP/ts" \
         TICKET_STATUS_QUEUE_LOCK="$TMP/derive/lock-stub" GH_LOG="$TMP/gh.log" \
-        bash "$TMP/scripts/handover/chief-kit/worker-jira-status.sh" HIMMEL-9001 "$@" >/dev/null 2>>"$TMP/funnel.err"
+        bash "$TMP/scripts/handover/chief-kit/worker-jira-status.sh" ACME-9001 "$@" >/dev/null 2>>"$TMP/funnel.err"
 }
 
 run_merge() {
@@ -192,7 +192,7 @@ assert_comment_has() {
     if grep -qF -- "$2" "$TMP/state/comments"; then pass; else fail "$1 (comments: $(cat "$TMP/state/comments"))"; fi
 }
 
-export STUB_PR_TITLE="feat(x): [HIMMEL-9001] a thing"
+export STUB_PR_TITLE="feat(x): [ACME-9001] a thing"
 new_case "In Review" "v1.1.3"
 run_merge 0 --jira-transition
 assert_eq "1 full merge: final status" "$(state_status)" "Done"
@@ -230,7 +230,7 @@ if [ ! -s "$CC_DIR/gh-checkci" ]; then echo "FAIL: could not lift the check-ci g
 cat > "$CC_DIR/gh" <<'STUBGH'
 #!/usr/bin/env bash
 case "$*" in
-    "pr list "*) echo '[{"number":42,"title":"feat(x): [HIMMEL-9001] a thing","headRefOid":"sha1","baseRefName":"main","reviewDecision":""}]'; exit 0 ;;
+    "pr list "*) echo '[{"number":42,"title":"feat(x): [ACME-9001] a thing","headRefOid":"sha1","baseRefName":"main","reviewDecision":""}]'; exit 0 ;;
     "pr checks 42 --json bucket,name") echo '[{"bucket":"pass","name":"unit-tests"}]'; exit 0 ;;
     "api graphql -F owner={owner}"*) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}'; exit 0 ;;
     "api repos/{owner}/{repo}/rules/branches/"*) echo '[]'; exit 0 ;;
@@ -247,7 +247,7 @@ PATH="$CC_DIR:$PATH" GH_STUB_MODE=cr-completed GH_STUB_ARGS="$CC_DIR/args" GH_ST
     GH_STUB_WATCH="$CC_DIR/watch" GH_STUB_API="$CC_DIR/api" GH_STUB_HEADC="$CC_DIR/headc" \
     GH_STUB_STATUSES="$CC_DIR/statuses" GH_STUB_REVIEWS="$CC_DIR/reviews" GH_STUB_FRESHNESS_READS="$CC_DIR/freshness-reads" \
     GH_STUB_COMMENTS="$CC_DIR/comments" GH_STUB_CLAIMS="$CC_DIR/claims" GH_STUB_MSC="$CC_DIR/msc" \
-    GH_STUB_TITLE="feat(x): [HIMMEL-9001] a thing" GH_STUB_MERGE_STATE=CLEAN GH_STUB_MERGE_HEAD=sha1 \
+    GH_STUB_TITLE="feat(x): [ACME-9001] a thing" GH_STUB_MERGE_STATE=CLEAN GH_STUB_MERGE_HEAD=sha1 \
     GH_STUB_THREADS=0 GH_STUB_FRESHNESS=fresh GH_STUB_FILES=README.md GH_STUB_MPR=none GH_STUB_CHECKS=pass:unit-tests \
     GH_STUB_RULES=none GH_STUB_CLASSIC=none GH_STUB_PRODUCERS=none GH_STUB_STATUSCTX=none GH_STUB_HEAD=stable GH_STUB_DECISION=null \
     HIMMEL_CONSOLE_LEG=0 HIMMEL_TEST_FIXTURE=1 CR_APP=1 CR_PROFILE="" CR_BOT_LOGINS="" \
@@ -265,7 +265,7 @@ assert_eq "4 IN CI ticket after the merge close" "$(state_status)" "Done"
 assert_eq "4 fixVersion after the merge close" "$(state_versions)" "v1.1.3"
 fi
 
-export STUB_PR_TITLE="feat(x): [HIMMEL-9001] a thing"
+export STUB_PR_TITLE="feat(x): [ACME-9001] a thing"
 
 new_case "In Review" "v1.1.3"
 own_ticket LIVE
@@ -279,7 +279,7 @@ assert_eq "5 closed PR, owner WRAPPED" "$(state_status)" "To Do"
 
 export STUB_PR_BODY="Remaining: slice 2 of 3"
 new_case "In Review" "v1.1.3"
-printf '[{"number":88,"title":"feat(x): [HIMMEL-9001] slice 2","headRefOid":"s88","baseRefName":"main","reviewDecision":""}]\n' > "$TMP/derive/prs.json"
+printf '[{"number":88,"title":"feat(x): [ACME-9001] slice 2","headRefOid":"s88","baseRefName":"main","reviewDecision":""}]\n' > "$TMP/derive/prs.json"
 printf '[{"bucket":"pending","name":"unit-tests"}]\n' > "$TMP/derive/checks-88.json"
 STUB_NUM=42 run_merge 0
 assert_eq "6 partial merge, second PR in CI" "$(state_status)" "IN CI"
@@ -298,7 +298,7 @@ else fail "7 the WRAPPED event logs done-pending (rows: $(cat "$TMP/ts/status-ev
 
 if command -v flock >/dev/null 2>&1; then
 new_case "In Review" "v1.1.3"
-printf '[{"number":42,"title":"feat(x): [HIMMEL-9001] a thing","headRefOid":"sha1","baseRefName":"main","reviewDecision":""}]\n' > "$TMP/derive/prs.json"
+printf '[{"number":42,"title":"feat(x): [ACME-9001] a thing","headRefOid":"sha1","baseRefName":"main","reviewDecision":""}]\n' > "$TMP/derive/prs.json"
 printf '[{"bucket":"pending","name":"unit-tests"}]\n' > "$TMP/derive/checks-42.json"
 : > "$TMP/state/slow-in-ci"
 run_funnel --event ci-exit --pr 42 --head sha1 &

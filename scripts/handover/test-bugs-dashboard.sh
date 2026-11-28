@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
 set -uo pipefail
-KP=HIMMEL
+KP=ACME
 HERE="$(cd "$(dirname "$0")" && pwd)"; D="$HERE/bugs-dashboard.sh"; B="$HERE/bug.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 fails=0; check(){ [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 
 root="$tmp/state"
-mkdir -p "$root/epics/HIMMEL-1-alpha" "$root/standalones/HIMMEL-2-beta"
-ba="$root/epics/HIMMEL-1-alpha/bugs.md"; bb="$root/standalones/HIMMEL-2-beta/bugs.md"
+mkdir -p "$root/epics/ACME-1-alpha" "$root/standalones/ACME-2-beta"
+ba="$root/epics/ACME-1-alpha/bugs.md"; bb="$root/standalones/ACME-2-beta/bugs.md"
 bash "$B" add --bugs "$ba" --symptom "alpha race" >/dev/null
 bash "$B" fix --bugs "$ba" --id BUG-1 --outcome FAILED --note "x" >/dev/null
 bash "$B" add --bugs "$bb" --symptom "beta leak" >/dev/null
@@ -28,13 +28,13 @@ oout="$(bash "$D" --open --root "$root")"
 check "open: keeps alpha" "$(printf '%s' "$oout" | grep -c 'alpha race')" "1"
 check "open: drops beta"  "$(printf '%s' "$oout" | grep -c 'beta leak')" "0"
 
-mkdir -p "$root/standalones/HIMMEL-3-pipe"
-bash "$B" add --bugs "$root/standalones/HIMMEL-3-pipe/bugs.md" --symptom 'a | b' >/dev/null
+mkdir -p "$root/standalones/ACME-3-pipe"
+bash "$B" add --bugs "$root/standalones/ACME-3-pipe/bugs.md" --symptom 'a | b' >/dev/null
 pout="$(bash "$D" --root "$root")"
 check "pipe escaped" "$(printf '%s' "$pout" | grep -cF 'a \| b')" "1"
 
-root4="$tmp/multi"; mkdir -p "$root4/epics/HIMMEL-7-multi"
-m="$root4/epics/HIMMEL-7-multi/bugs.md"
+root4="$tmp/multi"; mkdir -p "$root4/epics/ACME-7-multi"
+m="$root4/epics/ACME-7-multi/bugs.md"
 bash "$B" add --bugs "$m" --symptom "first open" >/dev/null
 bash "$B" add --bugs "$m" --symptom "second done" >/dev/null
 bash "$B" status --bugs "$m" --id BUG-2 --to resolved

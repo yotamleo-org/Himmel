@@ -7,13 +7,13 @@
 # the fail-closed gate sequence + that a real merge only ever fires with
 # --squash + --match-head-commit <certified-sha>.
 set -uo pipefail
-KP=HIMMEL
+KP=ACME
 
 unset ARMAUTOMERGE CR_MERGE_GATE_OK
 unset HIMMEL_CONSOLE_LEG HIMMEL_WORKER_SESSION_DOC
 unset HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME
 unset HIMMEL_REPO
-export JIRA_PROJECT_KEY=HIMMEL
+export JIRA_PROJECT_KEY=ACME
 export MERGE_STATIC_RECHECK=0
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -161,19 +161,19 @@ case "$verb" in
                 # Shared by TWO callers: jira_auto_transition_on_merge's own
                 # title read (--json title -q .title, no --jq) AND the
                 # pre-merge title gate (--json title --jq '.title').
-                # Defaults to a conventional, ticketed (JIRA_PROJECT_KEY=HIMMEL
+                # Defaults to a conventional, ticketed (JIRA_PROJECT_KEY=ACME
                 # above), UNBRACKETED title — passes the title gate (so
                 # every pre-existing case, which never sets STUB_PR_TITLE, is
                 # unaffected) while carrying no `[KEY-N]` bracket tag, so
                 # jira_auto_transition's own extraction still resolves to its
                 # no-op skip by default.
-                printf '%s' "${STUB_PR_TITLE-fix(x): HIMMEL-1 stub title}" ;;
+                printf '%s' "${STUB_PR_TITLE-fix(x): ACME-1 stub title}" ;;
             title,author)
                 # Guard 3c's
                 # own query, distinct from the "title"-only case above (jira's
                 # caller never asks for author) — tab-separated title\tauthor,
                 # matching the wrapper's --jq expression.
-                printf '%s\t%s' "${STUB_PR_TITLE-fix(x): HIMMEL-1 stub title}" "${STUB_PR_AUTHOR-someone}" ;;
+                printf '%s\t%s' "${STUB_PR_TITLE-fix(x): ACME-1 stub title}" "${STUB_PR_AUTHOR-someone}" ;;
             "state,url,number,headRefOid,baseRefName,headRefName")
                 # Consolidated meta query (baseRefName; then headRefName, LAST, for the
                 # post-merge worktree prune):
@@ -262,13 +262,13 @@ case "$verb" in
                 [ "${STUB_SNAPSHOT_FAIL:-0}" = "1" ] && { echo "gh: snapshot failed" >&2; exit 1; }
                 # A hung read: the process itself sleeps (exec), so the bound's kill ends it and no child holds the pipe.
                 [ "${STUB_SNAPSHOT_HANG:-0}" = "1" ] && exec sleep 40
-                jq -n --argjson n "${STUB_NUM:-77}" --arg t "${STUB_PR_TITLE-fix(x): HIMMEL-1 stub title}" \
+                jq -n --argjson n "${STUB_NUM:-77}" --arg t "${STUB_PR_TITLE-fix(x): ACME-1 stub title}" \
                     --arg b "${STUB_PR_BODY-Remaining: the next slice}" --arg h "${STUB_SHA-abc123def456}" \
                     '{number: $n, title: $t, body: $b, mergedAt: "2026-11-03T09:00:00Z", headRefName: "feat/stub-head", headRefOid: $h, mergeCommit: {oid: $h}}' ;;
             number,title,body,mergedAt,mergeCommit,headRefOid,isCrossRepository)
                 [ "${STUB_SNAPSHOT_FAIL:-0}" = "1" ] && { echo "gh: snapshot failed" >&2; exit 1; }
                 [ "${STUB_CF_SNAPSHOT_HANG:-0}" = "1" ] && exec sleep 40
-                jq -n --argjson n "${STUB_NUM:-77}" --arg t "${STUB_PR_TITLE-fix(x): HIMMEL-1 stub title}" \
+                jq -n --argjson n "${STUB_NUM:-77}" --arg t "${STUB_PR_TITLE-fix(x): ACME-1 stub title}" \
                     --arg b "${STUB_PR_BODY-Remaining: the next slice}" --arg h "${STUB_SHA-abc123def456}" \
                     '{number: $n, title: $t, body: $b, mergedAt: "2026-11-03T09:00:00Z", headRefOid: $h, mergeCommit: {oid: $h}, isCrossRepository: false}' ;;
             *) echo "gh stub: unhandled 'pr view' query: --json '$json'" >&2; exit 90 ;;
@@ -529,7 +529,7 @@ STUB
         git init -q "$tmp" >/dev/null 2>&1
         mkdir -p "$tmp/scripts/jira/dist"
         : > "$tmp/scripts/jira/dist/index.js"
-        printf '{"HIMMEL":{"targetStatus":"Done"}}\n' > "$tmp/scripts/jira/reconcile-config.json"
+        printf '{"ACME":{"targetStatus":"Done"}}\n' > "$tmp/scripts/jira/reconcile-config.json"
         local real_node; real_node=$(command -v node)
         cat > "$tmp/bin/node" <<STUBNODE
 #!/usr/bin/env bash
@@ -820,7 +820,7 @@ go_write() {
     local root="$1" head
     shift
     for head in "$@"; do :; done
-    (cd "$GO_READY_REPO" && HIMMEL_REPO="$GO_READY_REPO" READY_STUB_HEAD="$head" READY_STUB_NWO=owner/repo HANDOVER_DIR="$root" \
+    (cd "$GO_READY_REPO" && JIRA_PROJECT_KEY=HIMMEL HIMMEL_REPO="$GO_READY_REPO" READY_STUB_HEAD="$head" READY_STUB_NWO=owner/repo HANDOVER_DIR="$root" \
         PATH="$GO_READY_REPO/.bin:$GO_WRITER_BIN:$PATH" bash "$GO_WRITER" "$@" >/dev/null 2>&1)
 }
 no_merge_call() {
@@ -863,7 +863,7 @@ fi
 if [ "${HIMMEL_6079_SELF:-0}" = "1" ]; then
     export ARMAUTOMERGE=1
     _probe_fail_before=$FAIL
-    STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+    STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
         run_mog 0 "chief-doc probe: bare merge"
     if [ -n "${HIMMEL_CONSOLE_DOC:-}" ]; then
         echo "chief-doc-partial=$(grep -c "PARTIAL $KP-374" "$HIMMEL_CONSOLE_DOC")"
@@ -1291,18 +1291,18 @@ else
     echo "  SKIP: jq not installed — null-defaultBranchRef-pre-merge case (CodeRabbit)"
 fi
 
-STUB_PR_TITLE="[HIMMEL-1] fix the thing" \
+STUB_PR_TITLE="[ACME-1] fix the thing" \
     run_mog 20 "type-less title at pre-merge → exit 20"
 assert_gh_lacks "title-gate: no merge attempted" "pr merge"
 assert_audit_has "title-gate audits the refusal reason" "reason=title-gate-failed"
-assert_audit_has "title-gate audit records the bad title" "title=[HIMMEL-1] fix the thing"
+assert_audit_has "title-gate audit records the bad title" "title=[ACME-1] fix the thing"
 assert_err_has "title-gate stderr names the conventional-commit rule" "conventional-commit"
 
 STUB_PR_TITLE="" run_mog 20 "undeterminable title at pre-merge → exit 20 fail-closed"
 assert_gh_lacks "undeterminable-title: no merge attempted" "pr merge"
 assert_audit_has "undeterminable-title audits the reason" "reason=title-undeterminable"
 
-STUB_SHA="titleok01" STUB_PR_TITLE="fix(x): [HIMMEL-42] thing" \
+STUB_SHA="titleok01" STUB_PR_TITLE="fix(x): [ACME-42] thing" \
     run_mog 0 "conventional ticketed title → merged"
 assert_merge_has "title-gate-ok merge pins the certified sha" "--match-head-commit titleok01"
 
@@ -1567,7 +1567,7 @@ case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
         PWSH=$(command -v pwsh || command -v powershell || true)
         if [ -z "$PWSH" ]; then
-            echo "  SKIP: no pwsh/powershell on PATH — HIMMEL-2227 in-use-worktree case needs a native Windows holder"
+            echo "  SKIP: no pwsh/powershell on PATH — ACME-2227 in-use-worktree case needs a native Windows holder"
         else
             read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
             ready="$P_WT.mog-test-ready"
@@ -2273,7 +2273,7 @@ cf_clean_setup() {
     return 0
 }
 cf_body=$'## Conflicts resolved\n- f.sh vs #12: kept both\n\nRemaining: x'
-cf_title='fix(x): [HIMMEL-9560] stub'
+cf_title='fix(x): [ACME-9560] stub'
 cf_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-cf.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 cf_row() { local f; for f in "$1"/zed/*/conflicts/"$2".jsonl; do [ -f "$f" ] && { printf '%s' "$f"; return 0; }; done; return 0; }
 cf_doc() { printf '# doc\n\n## Results (newest at the bottom)\n- 09:00 LIVE start\n' > "$1"; }
@@ -2287,7 +2287,7 @@ if command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; th
     if [ -n "$cf_file" ] && grep -qF '"file": "f.sh"' "$cf_file" 2>/dev/null; then pass; else fail "11za-a: no ledger row for PR 77 under $cf_root/a"; fi
     assert_audit_has "11za-a: audit records the written row" "conflicts=wrote:1"
     cf_last=$(tail -n 1 "$cf_root/doc-a")
-    case "$cf_last" in *'conflicts recorded for PR #77 (HIMMEL-9560): f.sh vs #12 merged'*) pass ;; *) fail "11za-e: the doc's last line is: $cf_last" ;; esac
+    case "$cf_last" in *'conflicts recorded for PR #77 (ACME-9560): f.sh vs #12 merged'*) pass ;; *) fail "11za-e: the doc's last line is: $cf_last" ;; esac
     mkdir -p "$cf_root/worker"
     CF_HD="$cf_root/worker" STUB_NUM=82 STUB_PR_BODY="$cf_body" cf_run 0 "11za-d: a worker HANDOVER_DIR does not steer the ledger"
     if [ -z "$(cf_row "$cf_root/worker" 82)" ]; then pass; else fail "11za-d: a row landed under the worker's HANDOVER_DIR"; fi
@@ -2303,7 +2303,7 @@ if command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; th
     assert_audit_has "11za-c: audit records the failed recorder" "conflicts=failed"
     assert_audit_has "11za-c: the merge is still recorded as MERGED" "MERGED repo="
     cf_last=$(tail -n 1 "$cf_root/doc-c")
-    case "$cf_last" in *'conflicts not recorded for PR #79 (HIMMEL-9560): failed'*) pass ;; *) fail "11za-e: the doc's last line is: $cf_last" ;; esac
+    case "$cf_last" in *'conflicts not recorded for PR #79 (ACME-9560): failed'*) pass ;; *) fail "11za-e: the doc's last line is: $cf_last" ;; esac
     printf '# doc\n' > "$cf_root/doc-f"
     HIMMEL_CONSOLE_DOC="$cf_root/doc-f" STUB_NUM=80 STUB_PR_BODY="$cf_body" cf_run 0 "11za-f: a doc with no Results heading never fails the merge"
     assert_audit_has "11za-f: audit still records the written row" "conflicts=wrote:1"
@@ -2427,7 +2427,7 @@ if [ "${HIMMEL_1495_SELF:-0}" != "1" ] && [ "${HIMMEL_6079_SELF:-0}" != "1" ]; t
             --observed     "$cd_seen" \
             --expect-wrong "chief-doc-partial=1" \
             --correct      "chief-doc-partial=unset" \
-            --note "without the startup 'unset HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME' a launching chief's doc leaks in and a bare merge appends PARTIAL HIMMEL-374 to it, and the suite certifies a hermeticity it does not have"
+            --note "without the startup 'unset HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME' a launching chief's doc leaks in and a bare merge appends PARTIAL ACME-374 to it, and the suite certifies a hermeticity it does not have"
         then
             pass
         else
@@ -2803,7 +2803,7 @@ else
             -- bash "$rc5_tmp/scripts/handover/merge-on-green.sh"
         rc5_merged=no
         grep -Eq '^pr merge( |$)' "$rc5_gh" 2>/dev/null && rc5_merged=yes
-        if red_control_assert --label "HIMMEL-3142-RC127-MOG-RC" --expect-rc 0 \
+        if red_control_assert --label "ACME-3142-RC127-MOG-RC" --expect-rc 0 \
             --observed     "rc=$RED_CONTROL_RC merged=$rc5_merged" \
             --expect-wrong "rc=0 merged=yes" \
             --correct      "rc=17 merged=no" \
@@ -2880,7 +2880,7 @@ EOF
             -- bash "$rc6_tmp/scripts/handover/merge-on-green.sh"
         rc6_merged=no
         grep -Eq '^pr merge( |$)' "$rc6_gh" 2>/dev/null && rc6_merged=yes
-        if red_control_assert --label "HIMMEL-3142-RC6-RC" --expect-rc 0 \
+        if red_control_assert --label "ACME-3142-RC6-RC" --expect-rc 0 \
             --observed     "rc=$RED_CONTROL_RC merged=$rc6_merged" \
             --expect-wrong "rc=0 merged=yes" \
             --correct      "rc=17 merged=no" \
@@ -2936,7 +2936,7 @@ EOF
             -- bash "$rc7_tmp/scripts/handover/merge-on-green.sh"
         rc7_merged=no
         grep -Eq '^pr merge( |$)' "$rc7_gh" 2>/dev/null && rc7_merged=yes
-        if red_control_assert --label "HIMMEL-3142-RC7-RC" --expect-rc 0 \
+        if red_control_assert --label "ACME-3142-RC7-RC" --expect-rc 0 \
             --observed     "rc=$RED_CONTROL_RC merged=$rc7_merged" \
             --expect-wrong "rc=0 merged=yes" \
             --correct      "rc=17 merged=no" \
@@ -2985,14 +2985,14 @@ ob_arrow=$'\xe2\x86\x92'
 ob_proof="the live proof: owed $ob_arrow proof by $ob_d2"
 ob_operator="rotate the key: owed -> operator by $ob_d3"
 ob_body=$'## Ticket coverage\n- a: done\n- '"$ob_proof"$'\n- '"$ob_operator"$'\n'
-ob_key=$(printf '%s-%s' HIMMEL 374)
+ob_key=ACME-374
 ob_id() { printf '%s\n' "$ob_key" 91 "$1" "$2" "$3" | sha256sum | cut -d' ' -f1; }
 ob_spool() { printf '%s' "$ob_tmp/$1/ts/owe-spool.jsonl"; }
 ob_merge() {
     local case="$1"; shift
     mkdir -p "$ob_tmp/$case/ts" "$ob_tmp/$case/handover"
     HIMMEL_CONSOLE_DOC='' HIMMEL_CONSOLE_NAME='' MOG_TS_DIR="$ob_tmp/$case/ts" HANDOVER_DIR="$ob_tmp/$case/handover" USER_SLUG=zed \
-        HANDOVER_REGISTRY="$ob_tmp/none.json" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" STUB_NUM=91 \
+        HANDOVER_REGISTRY="$ob_tmp/none.json" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_NUM=91 \
         run_mog "$@"
 }
 ob_spooled() {
@@ -3067,26 +3067,26 @@ assert_audit_has "10194b control: a Remaining:-only merge is owe=none" "owe=none
 if [ -e "$(ob_spool g)" ]; then fail "10194b control: a Remaining:-only merge wrote the spool ($(cat "$(ob_spool g)"))"; else pass; fi
 rm -rf "$ob_tmp"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "S2: the merge stamp folds a Done ticket from v1.1.4" -- --jira-transition
-assert_jira_log_has "S2: the stamp replaces the later version with the current one" "edit HIMMEL-374 --fix-version v1.1.3"
+assert_jira_log_has "S2: the stamp replaces the later version with the current one" "edit ACME-374 --fix-version v1.1.3"
 assert_jira_log_has "S2: the stamp names merge-stamp" "edit-writer: merge-stamp"
 assert_audit_has "S2: the fold is recorded" "fixversion=v1.1.3"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_JIRA_FIX_FAIL=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_JIRA_FIX_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
 STUB_JIRA_FOR_PROJECT='[{"release":"R9","current":"v1.1.3","versions":["v1.1.3","v1.1.4"]}]' \
     run_mog 0 "S2: a stamp the leave check refuses ends fixversion=failed and files the fold to the declared release" -- --jira-transition
 assert_audit_has "S2: the refused stamp is failed and its fold request rides the audit line" "fixversion=failed fold-request=Q-v1.1.3-0099"
-assert_jira_log_has "S2: the fold reads the declared release" "release for-project HIMMEL --json"
-assert_jira_log_has "S2: the INTAKE goes to the declared release, --to its declared current" "release request R9 --verb INTAKE --key HIMMEL-374 --to v1.1.3"
+assert_jira_log_has "S2: the fold reads the declared release" "release for-project ACME --json"
+assert_jira_log_has "S2: the INTAKE goes to the declared release, --to its declared current" "release request R9 --verb INTAKE --key ACME-374 --to v1.1.3"
 assert_jira_log_has "S2: the PR is in the evidence" '--evidence {"pr":'
 
-STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_JIRA_FIX_FAIL=1 STUB_JIRA_FOR_PROJECT='[]' STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_JIRA_FIX_FAIL=1 STUB_JIRA_FOR_PROJECT='[]' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "S2: no declared release names the project: no fold request" -- --jira-transition
 assert_audit_has "S2: no declaration reads fold-request=none" "fixversion=failed fold-request=none"
 assert_jira_log_lacks "S2: no declaration files no request" "release request"
 
-STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_JIRA_FIX_FAIL=1 STUB_JIRA_FOR_PROJECT_FAIL=1 STUB_PR_TITLE="feat(jira): [HIMMEL-374] reconciler" \
+STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_JIRA_FIX_FAIL=1 STUB_JIRA_FOR_PROJECT_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "S2: an unreadable declaration files no fold request and still merges" -- --jira-transition
 assert_audit_has "S2: an unreadable declaration reads fold-request=failed" "fixversion=failed fold-request=failed"
 assert_jira_log_lacks "S2: an unreadable declaration files no request" "release request"

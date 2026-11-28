@@ -176,7 +176,7 @@ mk_ho() {
         printf 'session_kind: test\n'
         printf 'resume_cwd: %s\n' "$WORK_REPO"
         printf -- '---\n'
-        printf '# HIMMEL-1304 test handover\n'
+        printf '# ACME-1304 test handover\n'
     } > "$p"
 }
 
@@ -515,7 +515,7 @@ assert_slots "G3.4 UNRELATED victim slot is NOT destroyed by a failed --dedup-an
 rm -f "$HANDOVER_DIR/.locks/arms.jsonl"
 
 echo
-echo "== Group 4: HIMMEL-1475 long-gap guard still fires (regression coverage) =="
+echo "== Group 4: ACME-1475 long-gap guard still fires (regression coverage) =="
 G4_DIR="$HANDOVER_DIR/g4"; HO_FAR="$G4_DIR/far.md"; mk_ho "$HO_FAR"
 FAR_TIME=$(python3 -c 'import datetime; print((datetime.datetime.now()+datetime.timedelta(hours=2)).strftime("%H:%M"))')
 DB11=$(new_db "$TMP/db11.tasks")
@@ -531,7 +531,7 @@ assert_slots "G4.2 sanctioned far arm armed ONE slot" 1 "$DB11" "${DB11}.atdir" 
 rm -f "$HANDOVER_DIR/.locks/arms.jsonl"
 
 echo
-echo "== Group 4b: HIMMEL-2147 a past --time gets an explicit rollover refusal =="
+echo "== Group 4b: ACME-2147 a past --time gets an explicit rollover refusal =="
 G4B_DIR="$HANDOVER_DIR/g4b"; HO_PAST="$G4B_DIR/past.md"; mk_ho "$HO_PAST"
 PAST_TIME=$(python3 -c 'import datetime; n=datetime.datetime.now(); t=n-datetime.timedelta(minutes=5); print("00:00" if t.date()!=n.date() else t.strftime("%H:%M"))')
 DB12=$(new_db "$TMP/db12.tasks")
@@ -547,7 +547,7 @@ assert_slots "G4B.2 sanctioned rolled arm armed ONE slot" 1 "$DB12" "${DB12}.atd
 rm -f "$HANDOVER_DIR/.locks/arms.jsonl"
 
 echo
-echo "== Group 5: a foreign chain's arm SURVIVES a cancel/replace (HIMMEL-1563) =="
+echo "== Group 5: a foreign chain's arm SURVIVES a cancel/replace (ACME-1563) =="
 
 G5_FOREIGN="HIMMEL-Resume-trust-envelope-chain-06"
 
@@ -575,7 +575,7 @@ assert_slots "G5.1 foreign chain arm SURVIVES a --dedup-any --force of our own" 
 if marker_recorded "$DB12" "${DB12}.atdir" "$G5_FOREIGN"; then
     echo "PASS G5.1 foreign victim name still recorded verbatim after the force"
 else
-    echo "FAIL G5.1 foreign victim was reaped by --dedup-any --force (HIMMEL-1563 regression): $G5_FOREIGN not in scheduler"
+    echo "FAIL G5.1 foreign victim was reaped by --dedup-any --force (ACME-1563 regression): $G5_FOREIGN not in scheduler"
     FAILED=$((FAILED + 1))
 fi
 rm -f "$HANDOVER_DIR/.locks/arms.jsonl"
@@ -598,7 +598,7 @@ fi
 rm -f "$HANDOVER_DIR/.locks/arms.jsonl"
 
 echo
-echo "== Group 6: HIMMEL-2774 fleet reservation sanitization + release-on-every-exit =="
+echo "== Group 6: ACME-2774 fleet reservation sanitization + release-on-every-exit =="
 
 OBS="$TMP/obs-bin"; mkdir -p "$OBS"
 for _obs_tool in at atq atrm schtasks crontab; do

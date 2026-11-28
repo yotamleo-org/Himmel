@@ -80,35 +80,35 @@ S1-S5|S1-S5 S1 S2 S3 S4 S5
 N9-N13|N9-N13 N9 N10 N11 N12 N13 S6 S7 S8 S9 S10 S11 S12
 macOS|macOS
 T-awkfail|T-awkfail
-1365|1365 HIMMEL-1365
-1331|1331 HIMMEL-1331
+1365|1365 ACME-1365
+1331|1331 ACME-1331
 1331b|1331b
-1329|1329 HIMMEL-1329
-1330|1330 HIMMEL-1330
-9026|9026 HIMMEL-9026
-1603|1603 HIMMEL-1603
-1640|1640 HIMMEL-1640
-1719|1719 HIMMEL-1719
-1674|1674 HIMMEL-1674
-1879|1879 HIMMEL-1879
-1879-lapse|1879-lapse 1999 HIMMEL-1999
-1879-1365|1879-1365 1998 HIMMEL-1998
-812|812 HIMMEL-812
-2973|2973 HIMMEL-2973
-1830|1830 HIMMEL-1830
-1636|1636 HIMMEL-1636
-2113c|2113c HIMMEL-2113
-2113d|2113d HIMMEL-2113
-2113e|2113e HIMMEL-2113
-2113f|2113f HIMMEL-2113
-2113g|2113g HIMMEL-2113
-2128|2128 HIMMEL-2128
-2147|2147 HIMMEL-2147
-2192|2192 HIMMEL-2192
-2199|2199 HIMMEL-2199
-2545|2545 HIMMEL-2545
-3118|3118 HIMMEL-3118
-9525|9525 HIMMEL-9525'
+1329|1329 ACME-1329
+1330|1330 ACME-1330
+9026|9026 ACME-9026
+1603|1603 ACME-1603
+1640|1640 ACME-1640
+1719|1719 ACME-1719
+1674|1674 ACME-1674
+1879|1879 ACME-1879
+1879-lapse|1879-lapse 1999 ACME-1999
+1879-1365|1879-1365 1998 ACME-1998
+812|812 ACME-812
+2973|2973 ACME-2973
+1830|1830 ACME-1830
+1636|1636 ACME-1636
+2113c|2113c ACME-2113
+2113d|2113d ACME-2113
+2113e|2113e ACME-2113
+2113f|2113f ACME-2113
+2113g|2113g ACME-2113
+2128|2128 ACME-2128
+2147|2147 ACME-2147
+2192|2192 ACME-2192
+2199|2199 ACME-2199
+2545|2545 ACME-2545
+3118|3118 ACME-3118
+9525|9525 ACME-9525'
 
 _section_alias_known() {
     local _candidate="$1" _label _aliases _alias
@@ -1939,7 +1939,7 @@ out=$(_w9_run "$(_w9_ho "$KP"-1332-w13.md "$TMP/w9-other")" --cwd "$W9_ROOT")
 assert_contains "W13 --cwd naming the primary checkout defaults to a worktree" "would create worktree 'fix/himmel-1332-arm'" "$out"
 assert_contains "W13 exits 0" "arm-rc=0" "$out"
 W14_HO="$HANDOVER_DIR/luna-note-w14.md"
-printf -- '---\nsession_kind: test\nticket: HIMMEL-1332\n---\n# t\n' > "$W14_HO"
+printf -- '---\nsession_kind: test\nticket: %s-1332\n---\n# t\n' "$KP" > "$W14_HO"
 out=$(_w9_run "$W14_HO")
 assert_contains "W14 missing resume_cwd plus a frontmatter ticket isolates" "would create worktree 'fix/himmel-1332-arm'" "$out"
 assert_contains "W14 exits 0" "arm-rc=0" "$out"
@@ -2027,23 +2027,23 @@ fi
 
 if _sec_selected "N1-N8" "N1" "N2" "N3" "N4" "N5" "N6" "N7" "N8"; then
 
-HO=$(make_handover_titled "Test handover" "HIMMEL-540")
+HO=$(make_handover_titled "Test handover" "ACME-540")
 out=$(PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
 assert_rc "N1 ticket: frontmatter arm exits 0" 0 "$rc"
-assert_contains "N1 name carries the front-matter ticket" "HIMMEL-Resume-HIMMEL-540-" "$out"
+assert_contains "N1 name carries the front-matter ticket" "HIMMEL-Resume-ACME-540-" "$out"
 
-HO=$(make_handover_titled "Resume: foo HIMMEL-540 (bar)")
+HO=$(make_handover_titled "Resume: foo ACME-540 (bar)")
 out=$(PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
 assert_rc "N2 H1-title-derived arm exits 0" 0 "$rc"
-assert_contains "N2 name carries the H1-title ticket" "HIMMEL-Resume-HIMMEL-540-" "$out"
+assert_contains "N2 name carries the H1-title ticket" "HIMMEL-Resume-ACME-540-" "$out"
 
 HO=$(make_handover "")
-out=$(PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO" --worktree feat/himmel-540-x --dry-run 2>&1)
+out=$(PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO" --worktree feat/acme-540-x --dry-run 2>&1)
 rc=$?
 assert_rc "N3 worktree-branch arm exits 0" 0 "$rc"
-assert_contains "N3 lowercase branch ticket is uppercased into the name" "HIMMEL-Resume-HIMMEL-540-" "$out"
+assert_contains "N3 lowercase branch ticket is uppercased into the name" "HIMMEL-Resume-ACME-540-" "$out"
 
 HO=$(make_handover_titled "Test handover")
 out=$(PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
@@ -2052,15 +2052,15 @@ assert_rc "N4 ticketless arm exits 0" 0 "$rc"
 assert_contains "N4 name keeps the HIMMEL-Resume- prefix" "HIMMEL-Resume-" "$out"
 assert_not_contains "N4 no ticket segment for a ticketless handover" "HIMMEL-Resume-HIMMEL-" "$out"
 
-HO=$(make_handover_titled "No ticket title" "" "see LUNA-9 for context")
+HO=$(make_handover_titled "No ticket title" "" "see OTHER-9 for context")
 out=$(PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
 assert_rc "N5 body-mention arm exits 0" 0 "$rc"
-assert_not_contains "N5 body LUNA-9 is NOT welded into the name" "HIMMEL-Resume-LUNA-9-" "$out"
+assert_not_contains "N5 body OTHER-9 is NOT welded into the name" "HIMMEL-Resume-OTHER-9-" "$out"
 assert_not_contains "N5 no ticket segment at all (H1 had no key)" "HIMMEL-Resume-HIMMEL-" "$out"
 
 DBN6=$(_collision_db); DBN6D=$(_collision_dbdir); : > "$DBN6"; mkdir -p "$DBN6D"
-HO=$(make_handover_titled "Resume: HIMMEL-540 collision case")
+HO=$(make_handover_titled "Resume: ACME-540 collision case")
 out=$(TMPDIR="$TMP" SCHED_DB="$DBN6" SCHED_DB_DIR="$DBN6D" PATH="$STATEFUL_STUB:$PATH" \
     ARM_COLLISION_CANDIDATES="$(printf 'HIMMEL-Pipeline-Harvest\t02:00')" \
     bash "$ARM" --time "02:00" --handover "$HO" --long-gap --dry-run 2>&1)
@@ -2069,12 +2069,12 @@ assert_rc "N6 collision still HARD-REFUSES with a ticket-prefixed name (rc 6)" 6
 assert_contains "N6 ERR names the collision" "time collision" "$out"
 
 HO_N7="$HANDOVER_DIR/ho-n7-crlf-$RANDOM.md"
-printf -- '---\r\nsession_kind: test\r\nticket: "HIMMEL-540"\r\n---\r\n# No key in title\r\n' > "$HO_N7"
+printf -- '---\r\nsession_kind: test\r\nticket: "ACME-540"\r\n---\r\n# No key in title\r\n' > "$HO_N7"
 out=$(PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO_N7" --dry-run 2>&1)
 rc=$?
 assert_rc "N7 quoted+CRLF ticket: arm exits 0" 0 "$rc"
-assert_contains "N7 quoted+CRLF ticket: resolves into the name" "HIMMEL-Resume-HIMMEL-540-" "$out"
-assert_not_contains "N7 no stray quote/CR welded into the task name" 'Resume-HIMMEL-540"' "$out"
+assert_contains "N7 quoted+CRLF ticket: resolves into the name" "HIMMEL-Resume-ACME-540-" "$out"
+assert_not_contains "N7 no stray quote/CR welded into the task name" 'Resume-ACME-540"' "$out"
 
 HO_N8=$(make_handover_titled "No key title" "ABC-123-456")
 out=$(PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO_N8" --dry-run 2>&1)
@@ -2087,14 +2087,14 @@ fi
 if _sec_selected "S1-S5" "S1" "S2" "S3" "S5"; then
 
 HO=$(make_handover "")
-out=$(PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO" --worktree feat/himmel-702-demo --dry-run 2>&1)
+out=$(PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO" --worktree feat/acme-702-demo --dry-run 2>&1)
 rc=$?
 assert_rc "S1 worktree arm exits 0" 0 "$rc"
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
-        assert_contains "S1 win .bat bakes -n <ticket> <name>" '-n "HIMMEL-702 demo"' "$out" ;;
+        assert_contains "S1 win .bat bakes -n <ticket> <name>" '-n "ACME-702 demo"' "$out" ;;
     *)
-        assert_contains "S1 cron/at bakes -n <ticket> <name>" '-n HIMMEL-702\ demo' "$out" ;;
+        assert_contains "S1 cron/at bakes -n <ticket> <name>" '-n ACME-702\ demo' "$out" ;;
 esac
 
 HO=$(make_handover_titled "Test handover")
@@ -2110,15 +2110,15 @@ case "$(uname -s)" in
 esac
 assert_contains "S2 slug also welds into the task name" "HIMMEL-Resume-$S2_STEM-" "$out"
 
-HO=$(make_handover_titled "Test handover" "HIMMEL-702")
+HO=$(make_handover_titled "Test handover" "ACME-702")
 out=$(PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
 assert_rc "S3 ticket-only arm exits 0" 0 "$rc"
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
-        assert_contains "S3 win .bat bakes -n <ticket>" '-n "HIMMEL-702"' "$out" ;;
+        assert_contains "S3 win .bat bakes -n <ticket>" '-n "ACME-702"' "$out" ;;
     *)
-        assert_contains "S3 cron/at bakes -n <ticket>" '-n HIMMEL-702 ' "$out" ;;
+        assert_contains "S3 cron/at bakes -n <ticket>" '-n ACME-702 ' "$out" ;;
 esac
 
 HO=$(make_handover "")
@@ -2148,23 +2148,23 @@ make_handover_chained() {
     printf '%s' "$path"
 }
 
-HO=$(make_handover_chained "HIMMEL-654-ws7-gates" 32 "HIMMEL-654")
+HO=$(make_handover_chained "ACME-654-ws7-gates" 32 "ACME-654")
 out=$(PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
 assert_rc "N9 chained ticketed arm exits 0" 0 "$rc"
-assert_contains "N9 task name carries epic slug + chain position" "HIMMEL-Resume-HIMMEL-654-ws7-gates-s32-" "$out"
+assert_contains "N9 task name carries epic slug + chain position" "HIMMEL-Resume-ACME-654-ws7-gates-s32-" "$out"
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
-        assert_contains "S6 win .bat bakes -n <ticket> <slug> s<N>" '-n "HIMMEL-654 ws7-gates s32"' "$out" ;;
+        assert_contains "S6 win .bat bakes -n <ticket> <slug> s<N>" '-n "ACME-654 ws7-gates s32"' "$out" ;;
     *)
-        assert_contains "S6 cron/at bakes -n <ticket> <slug> s<N>" '-n HIMMEL-654\ ws7-gates\ s32' "$out" ;;
+        assert_contains "S6 cron/at bakes -n <ticket> <slug> s<N>" '-n ACME-654\ ws7-gates\ s32' "$out" ;;
 esac
 
-HO=$(make_handover_chained "HIMMEL-654-ws7-gates" 7 "")
+HO=$(make_handover_chained "ACME-654-ws7-gates" 7 "")
 out=$(PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
 assert_rc "N10 chained key-less arm exits 0" 0 "$rc"
-assert_contains "N10 epic-dir key + slug + chain position welded" "HIMMEL-Resume-HIMMEL-654-ws7-gates-s7-" "$out"
+assert_contains "N10 epic-dir key + slug + chain position welded" "HIMMEL-Resume-ACME-654-ws7-gates-s7-" "$out"
 
 HO_S7="$HANDOVER_DIR/nightly-refactor-notes.md"
 printf -- '---\nsession_kind: test\n---\n# Adopter handover, no ticket\n' > "$HO_S7"
@@ -2179,13 +2179,13 @@ case "$(uname -s)" in
         assert_contains "S7 cron/at bakes -n <slug>" '-n nightly-refactor-notes ' "$out" ;;
 esac
 
-HO_S8="$HANDOVER_DIR/HIMMEL-716-arm-naming.md"
-printf -- '---\nsession_kind: test\nticket: HIMMEL-716\n---\n# Template case\n' > "$HO_S8"
+HO_S8="$HANDOVER_DIR/ACME-716-arm-naming.md"
+printf -- '---\nsession_kind: test\nticket: ACME-716\n---\n# Template case\n' > "$HO_S8"
 out=$(ARM_NAME_TEMPLATE='{slug}' PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO_S8" --dry-run 2>&1)
 rc=$?
 assert_rc "S8 template arm exits 0" 0 "$rc"
 assert_contains "S8 slug-only template drives the task name" "HIMMEL-Resume-arm-naming-" "$out"
-assert_not_contains "S8 template drops the ticket segment" "HIMMEL-Resume-HIMMEL-716-" "$out"
+assert_not_contains "S8 template drops the ticket segment" "HIMMEL-Resume-ACME-716-" "$out"
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
         assert_contains "S8 win .bat bakes the template title" '-n "arm-naming"' "$out" ;;
@@ -2215,30 +2215,30 @@ case "$(uname -s)" in
         assert_contains "S10 cron/at bakes -n s<N>" '-n s3 ' "$out" ;;
 esac
 
-HO=$(make_handover_chained "HIMMEL-654-x" 5 "HIMMEL-654")
-out=$(PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO" --worktree feat/himmel-654-demo --dry-run 2>&1)
+HO=$(make_handover_chained "ACME-654-x" 5 "ACME-654")
+out=$(PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO" --worktree feat/acme-654-demo --dry-run 2>&1)
 rc=$?
 assert_rc "N11 worktree+chain arm exits 0" 0 "$rc"
-assert_contains "N11 task name carries worktree name-half + chain position" "HIMMEL-Resume-HIMMEL-654-demo-s5-" "$out"
-assert_not_contains "N11 epic-dir slug is NOT used (worktree half wins)" "HIMMEL-Resume-HIMMEL-654-x-" "$out"
+assert_contains "N11 task name carries worktree name-half + chain position" "HIMMEL-Resume-ACME-654-demo-s5-" "$out"
+assert_not_contains "N11 epic-dir slug is NOT used (worktree half wins)" "HIMMEL-Resume-ACME-654-x-" "$out"
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
-        assert_contains "S11 win .bat bakes -n <ticket> <wt-name> s<N>" '-n "HIMMEL-654 demo s5"' "$out" ;;
+        assert_contains "S11 win .bat bakes -n <ticket> <wt-name> s<N>" '-n "ACME-654 demo s5"' "$out" ;;
     *)
-        assert_contains "S11 cron/at bakes -n <ticket> <wt-name> s<N>" '-n HIMMEL-654\ demo\ s5' "$out" ;;
+        assert_contains "S11 cron/at bakes -n <ticket> <wt-name> s<N>" '-n ACME-654\ demo\ s5' "$out" ;;
 esac
 
 
-HO=$(make_handover_chained "HIMMEL-654-x" 5 "HIMMEL-654")
+HO=$(make_handover_chained "ACME-654-x" 5 "ACME-654")
 out=$(ARM_NAME_TEMPLATE='{ticket}-{session}' PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
 assert_rc "N13 mixed-template chained arm exits 0" 0 "$rc"
-assert_contains "N13 template renders ticket+session into the task name" "HIMMEL-Resume-HIMMEL-654-s5-" "$out"
+assert_contains "N13 template renders ticket+session into the task name" "HIMMEL-Resume-ACME-654-s5-" "$out"
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
-        assert_contains "S12 win .bat bakes the mixed template title" '-n "HIMMEL-654-s5"' "$out" ;;
+        assert_contains "S12 win .bat bakes the mixed template title" '-n "ACME-654-s5"' "$out" ;;
     *)
-        assert_contains "S12 cron/at bakes the mixed template title" '-n HIMMEL-654-s5 ' "$out" ;;
+        assert_contains "S12 cron/at bakes the mixed template title" '-n ACME-654-s5 ' "$out" ;;
 esac
 fi
 
@@ -2267,9 +2267,9 @@ assert_contains "macOS uses crontab entry" "crontab entry" "$out"
 assert_not_contains "macOS avoids at -t" "at -t" "$out"
 
 S4_HO="$(make_handover "$WORK_REPO")"
-out="$(mac_env bash "$ARM" --time "$(future_time)" --handover "$S4_HO" --worktree feat/himmel-702-demo --dry-run 2>&1)"; rc=$?
+out="$(mac_env bash "$ARM" --time "$(future_time)" --handover "$S4_HO" --worktree feat/acme-702-demo --dry-run 2>&1)"; rc=$?
 assert_rc "S4 macOS/cron worktree arm exits 0" 0 "$rc"
-assert_contains "S4 crontab entry bakes -n <ticket> <name> (%q-escaped)" '-n HIMMEL-702\ demo' "$out"
+assert_contains "S4 crontab entry bakes -n <ticket> <name> (%q-escaped)" '-n ACME-702\ demo' "$out"
 
 mac_env bash "$ARM" --time "$(future_time)" --handover "$MAC_HO" >/dev/null 2>&1
 out="$(mac_env bash "$ARM" --time "$(future_time)" --handover "$MAC_HO" 2>&1)"; rc=$?
@@ -2350,7 +2350,7 @@ posix_env() {
     env PATH="$_dir:$PATH" OSTYPE=linux-gnu "$@"
 }
 
-if _sec_selected "1365" "HIMMEL-1365"; then
+if _sec_selected "1365" "ACME-1365"; then
 R1365="$TMP/h1365"
 mkdir -p "$R1365/handovers"
 printf -- '---\nresume_cwd: %s\n---\n\n# temp target\n' "$WORK_REPO" \
@@ -2402,14 +2402,14 @@ assert_not_11() {
     fi
 }
 
-if _sec_selected "1331" "HIMMEL-1331"; then
+if _sec_selected "1331" "ACME-1331"; then
 R1331="$TMP/h1331"
 mkdir -p "$R1331/bin" "$R1331/repo" "$R1331/state/handovers"
 ( cd "$R1331/repo" && git init -q -b feat/shipped-thing . \
     && git config user.email t@t.t && git config user.name t \
     && git config commit.gpgsign false \
     && git commit -q --allow-empty -m seed ) >/dev/null 2>&1
-printf -- '---\nresume_cwd: %s\n---\n\n# HIMMEL-9001 shipped thing\n' "$R1331/repo" \
+printf -- '---\nresume_cwd: %s\n---\n\n# ACME-9001 shipped thing\n' "$R1331/repo" \
     > "$R1331/state/handovers/shipped.md"
 
 GH_FAKE="$R1331/bin/ghfake"
@@ -2479,7 +2479,7 @@ assert_rc "1331 control: the probe logs tok=main" 1 "$(grep -c -E '^tok=main arg
 assert_rc "1331 control: no call logs tok=read" 0 "$(grep -c -E '^tok=read ' "$GH_TTLOG")"
 fi
 
-if _sec_selected "1331b" "1331" "HIMMEL-1331"; then
+if _sec_selected "1331b" "1331" "ACME-1331"; then
 if command -v node >/dev/null 2>&1; then
     R1331B="$TMP/h1331b"
     mkdir -p "$R1331B/repo"
@@ -2496,7 +2496,7 @@ if (args[0] === 'get') {
 }
 EOF
     HO_1331B="$R1331B/repo-handover.md"
-    printf -- '---\nticket: HIMMEL-9002\nresume_cwd: %s\n---\n\n# HIMMEL-9002 ticket-status thing\n' \
+    printf -- '---\nticket: ACME-9002\nresume_cwd: %s\n---\n\n# ACME-9002 ticket-status thing\n' \
         "$R1331B/repo" > "$HO_1331B"
 
     _a1331b() {
@@ -2508,7 +2508,7 @@ EOF
 
     _a1331b Done; rc=$?
     assert_rc "1331b Done ticket status refuses (rc=11)" 11 "$rc"
-    assert_contains "1331b ERR names the ticket" "HIMMEL-9002" "$out"
+    assert_contains "1331b ERR names the ticket" "ACME-9002" "$out"
 
     _a1331b "In Progress"; assert_not_11 "1331b In-Progress ticket does not trip the preflight" "$?"
 
@@ -2520,7 +2520,7 @@ else
 fi
 fi
 
-if _sec_selected "2113c" "HIMMEL-2113"; then
+if _sec_selected "2113c" "ACME-2113"; then
 if command -v node >/dev/null 2>&1; then
     R2113C="$TMP/h2113c"
     mkdir -p "$R2113C/repo"
@@ -2538,7 +2538,7 @@ if (args[0] === 'get') {
 EOF
     mkdir -p "$R2113C/epic-notes"
     HO_2113C="$R2113C/epic-notes/next-session-64.md"
-    printf -- '---\nresume_cwd: %s\n---\n\n# Next Session — LUNA-64\n' "$R2113C/repo" > "$HO_2113C"
+    printf -- '---\nresume_cwd: %s\n---\n\n# Next Session — OTHER-64\n' "$R2113C/repo" > "$HO_2113C"
 
     out=$(TMPDIR="$TMP" GH_CMD=/nonexistent/gh ARM_JIRA_CLI="$JIRA_FAKE_2113C" ARM_PROFILE=1 \
         PATH="$ARMED_STUB:$PATH" \
@@ -2546,7 +2546,7 @@ EOF
     rc=$?
     if grep -q "shipped-work-preflight=" <<<"$out"; then
         assert_not_11 "2113c worker-header false positive no longer refuses (rc!=11)" "$rc"
-        assert_not_contains "2113c worker-header key not welded into the task name" "LUNA-64" "$out"
+        assert_not_contains "2113c worker-header key not welded into the task name" "OTHER-64" "$out"
     else
         echo "PASS 2113c skipped — shipped-work preflight never ran (blocked upstream, e.g. a live/unprobeable worker on this host, rc=$rc); host state, not a fixture bug"
     fi
@@ -2555,7 +2555,7 @@ else
 fi
 fi
 
-if _sec_selected "2113d" "HIMMEL-2113"; then
+if _sec_selected "2113d" "ACME-2113"; then
 NEAR_2113D=$(python3 -c 'import datetime; print((datetime.datetime.now()+datetime.timedelta(minutes=2)).strftime("%H:%M"))')
 HO_2113D=$(make_handover "$WORK_REPO")
 out=$(PATH="$SCHED_STUB_T17:$PATH" \
@@ -2572,7 +2572,7 @@ assert_rc "2113d far --time arms (rc=0)" 0 "$rc"
 assert_not_contains "2113d no outrun WARN for a far --time" "outrun that lead" "$out"
 fi
 
-if _sec_selected "2113e" "HIMMEL-2113"; then
+if _sec_selected "2113e" "ACME-2113"; then
 HO_2113E=$(make_handover "$WORK_REPO")
 out=$(ARM_PROFILE=1 PATH="$SCHED_STUB_T17:$PATH" \
     bash "$ARM" --time "$(future_time)" --handover "$HO_2113E" --dry-run 2>&1)
@@ -2593,7 +2593,7 @@ assert_rc "2113e refusal path still exits 19" 19 "$rc"
 assert_contains "2113e PROFILE line fires on the EXIT-trap refusal path too" "PROFILE arm-resume: usage-cache-slot-resolve" "$out"
 fi
 
-if _sec_selected "2113f" "HIMMEL-2113"; then
+if _sec_selected "2113f" "ACME-2113"; then
 if command -v node >/dev/null 2>&1; then
     R2113F="$TMP/h2113f"
     mkdir -p "$R2113F/repo"
@@ -2609,8 +2609,8 @@ if (args[0] === 'get') {
     console.log(args[1] + '\tsome summary\tDone');
 }
 EOF
-    mkdir -p "$R2113F/HIMMEL-9004-parent-dir-thing"
-    HO_2113F="$R2113F/HIMMEL-9004-parent-dir-thing/next-session-1.md"
+    mkdir -p "$R2113F/ACME-9004-parent-dir-thing"
+    HO_2113F="$R2113F/ACME-9004-parent-dir-thing/next-session-1.md"
     printf -- '---\nresume_cwd: %s\n---\n\n# Next Session — worker 1\n' "$R2113F/repo" > "$HO_2113F"
 
     out=$(TMPDIR="$TMP" GH_CMD=/nonexistent/gh ARM_JIRA_CLI="$JIRA_FAKE_2113F" ARM_PROFILE=1 \
@@ -2619,7 +2619,7 @@ EOF
     rc=$?
     if grep -q "shipped-work-preflight=" <<<"$out"; then
         assert_rc "2113f parent-dir ticket (no frontmatter) still trips the Done refusal (rc=11)" 11 "$rc"
-        assert_contains "2113f ERR names the parent-dir ticket" "HIMMEL-9004" "$out"
+        assert_contains "2113f ERR names the parent-dir ticket" "ACME-9004" "$out"
     else
         echo "PASS 2113f skipped — shipped-work preflight never ran (blocked upstream, e.g. a live/unprobeable worker on this host, rc=$rc); host state, not a fixture bug"
     fi
@@ -2638,7 +2638,7 @@ else
 fi
 fi
 
-if _sec_selected "2113g" "HIMMEL-2113"; then
+if _sec_selected "2113g" "ACME-2113"; then
 if command -v node >/dev/null 2>&1; then
     R2113G="$TMP/h2113g"
     mkdir -p "$R2113G/repo"
@@ -2654,8 +2654,8 @@ if (args[0] === 'get') {
     console.log(args[1] + '\tsome summary\tDone');
 }
 EOF
-    mkdir -p "$R2113G/HIMMEL-9004foo"
-    HO_2113G="$R2113G/HIMMEL-9004foo/next-session-1.md"
+    mkdir -p "$R2113G/ACME-9004foo"
+    HO_2113G="$R2113G/ACME-9004foo/next-session-1.md"
     printf -- '---\nresume_cwd: %s\n---\n\n# Next Session — worker 1\n' "$R2113G/repo" > "$HO_2113G"
 
     out=$(TMPDIR="$TMP" GH_CMD=/nonexistent/gh ARM_JIRA_CLI="$JIRA_FAKE_2113G" ARM_PROFILE=1 \
@@ -2664,7 +2664,7 @@ EOF
     rc=$?
     if grep -q "shipped-work-preflight=" <<<"$out"; then
         assert_not_11 "2113g undelimited parent-dir prefix does not false-trip the preflight (rc!=11)" "$rc"
-        assert_not_contains "2113g HIMMEL-9004 never gets welded out of HIMMEL-9004foo" "HIMMEL-9004 is 'Done'" "$out"
+        assert_not_contains "2113g ACME-9004 never gets welded out of ACME-9004foo" "ACME-9004 is 'Done'" "$out"
     else
         echo "PASS 2113g skipped — shipped-work preflight never ran (blocked upstream, e.g. a live/unprobeable worker on this host, rc=$rc); host state, not a fixture bug"
     fi
@@ -2673,7 +2673,7 @@ else
 fi
 fi
 
-if _sec_selected "2128" "HIMMEL-2128"; then
+if _sec_selected "2128" "ACME-2128"; then
 HO_2128A2=$(make_handover "$WORK_REPO")
 out=$(PATH="$SCHED_STUB_T17:$PATH" \
     bash "$ARM" --time "$(future_time)" --handover "$HO_2128A2" --dry-run --automerge 2>&1)
@@ -2714,7 +2714,7 @@ assert_not_contains "2128b2 no WARN when CR_FLOOR_FALLBACK is set" "PARKING the 
 rm -f "$ARM_RESUME_DOTENV_ROOT/.env"
 fi
 
-if _sec_selected "2147" "HIMMEL-2147"; then
+if _sec_selected "2147" "ACME-2147"; then
 
 printf 'ARMAUTOMERGE=1\n' > "$ARM_RESUME_DOTENV_ROOT/.env"
 HO_2147A=$(make_handover "$WORK_REPO")
@@ -2753,7 +2753,7 @@ assert_contains "2147d launch carries ARMAUTOMERGE=1 from the explicit flag" "AR
 rm -f "$ARM_RESUME_DOTENV_ROOT/.env"
 fi
 
-if _sec_selected "3118" "HIMMEL-3118"; then
+if _sec_selected "3118" "ACME-3118"; then
 
 HO_3118A=$(make_handover "$WORK_REPO")
 out=$(env -u ARMAUTOMERGE PATH="$SCHED_STUB_T17:$PATH" \
@@ -2813,7 +2813,7 @@ assert_contains "3118g unset ambient resolves the same as a set-but-ignored ambi
 rm -f "$ARM_RESUME_DOTENV_ROOT/.env"
 fi
 
-if _sec_selected "9525" "HIMMEL-9525"; then
+if _sec_selected "9525" "ACME-9525"; then
 for _c9525 in a b; do
     S9525="$TMP/s9525$_c9525"
     mkdir -p "$S9525/tmp" "$S9525/home/.himmel"
@@ -2834,7 +2834,7 @@ for _c9525 in a b; do
 done
 fi
 
-if _sec_selected "1329" "HIMMEL-1329"; then
+if _sec_selected "1329" "ACME-1329"; then
 R1329="$TMP/h1329"
 mkdir -p "$R1329/repo"
 ( cd "$R1329/repo" && git init -q . \
@@ -2848,11 +2848,11 @@ HO_1329_B="$R1329/worker-b.md"
 HO_1329_D="$R1329/worker-d-force.md"
 HO_1329_E="$R1329/worker-e-env-override.md"
 HO_1329_C="$R1329/worker-c-unrelated.md"
-printf -- '---\nticket: HIMMEL-9003\nresume_cwd: %s\n---\n\n# HIMMEL-9003 worker A\n' "$R1329/repo" > "$HO_1329_A"
-printf -- '---\nticket: HIMMEL-9003\nresume_cwd: %s\n---\n\n# HIMMEL-9003 worker B\n' "$R1329/repo" > "$HO_1329_B"
-printf -- '---\nticket: HIMMEL-9003\nresume_cwd: %s\n---\n\n# HIMMEL-9003 worker D\n' "$R1329/repo" > "$HO_1329_D"
-printf -- '---\nticket: HIMMEL-9003\nresume_cwd: %s\n---\n\n# HIMMEL-9003 worker E\n' "$R1329/repo" > "$HO_1329_E"
-printf -- '---\nticket: HIMMEL-9004\nresume_cwd: %s\n---\n\n# HIMMEL-9004 unrelated\n' "$R1329/repo" > "$HO_1329_C"
+printf -- '---\nticket: ACME-9003\nresume_cwd: %s\n---\n\n# ACME-9003 worker A\n' "$R1329/repo" > "$HO_1329_A"
+printf -- '---\nticket: ACME-9003\nresume_cwd: %s\n---\n\n# ACME-9003 worker B\n' "$R1329/repo" > "$HO_1329_B"
+printf -- '---\nticket: ACME-9003\nresume_cwd: %s\n---\n\n# ACME-9003 worker D\n' "$R1329/repo" > "$HO_1329_D"
+printf -- '---\nticket: ACME-9003\nresume_cwd: %s\n---\n\n# ACME-9003 worker E\n' "$R1329/repo" > "$HO_1329_E"
+printf -- '---\nticket: ACME-9004\nresume_cwd: %s\n---\n\n# ACME-9004 unrelated\n' "$R1329/repo" > "$HO_1329_C"
 
 _a1329() {
     local ho="$1"; shift
@@ -2866,7 +2866,7 @@ assert_rc "1329 first worker (handover A) arms cleanly (rc=0)" 0 "$rc"
 
 _a1329 "$HO_1329_B"; rc=$?
 assert_rc "1329 second worker (handover B, SAME ticket) refuses (rc=13)" 13 "$rc"
-assert_contains "1329 ERR names the ticket" "HIMMEL-9003" "$out"
+assert_contains "1329 ERR names the ticket" "ACME-9003" "$out"
 assert_contains "1329 ERR points at the override" "ARM_TICKET_DUP_OK=1" "$out"
 
 _a1329 "$HO_1329_D" --force; rc=$?
@@ -2882,7 +2882,7 @@ _a1329 "$HO_1329_C"; rc=$?
 assert_rc "1329 leaves an unrelated ticket alone" 0 "$rc"
 fi
 
-if _sec_selected "1640" "HIMMEL-1640"; then
+if _sec_selected "1640" "ACME-1640"; then
 R1640="$TMP/h1640"
 mkdir -p "$R1640/repo"
 ( cd "$R1640/repo" && git init -q . \
@@ -2892,10 +2892,10 @@ mkdir -p "$R1640/repo"
 SCHED_DB_1640="$TMP/h1640-sched.db"; SCHED_DB_DIR_1640="$TMP/h1640-sched.atdir"
 : > "$SCHED_DB_1640"; mkdir -p "$SCHED_DB_DIR_1640"
 HO_1640_A="$R1640/worker-a-closed.md"
-printf -- '---\nticket: HIMMEL-9999\nresume_cwd: %s\n---\n\n# HIMMEL-9999 worker A (closed frontmatter)\n' \
+printf -- '---\nticket: ACME-9999\nresume_cwd: %s\n---\n\n# ACME-9999 worker A (closed frontmatter)\n' \
     "$R1640/repo" > "$HO_1640_A"
 HO_1640_B="$R1640/worker-b-unclosed.md"
-printf -- '---\nsession_kind: test\nresume_cwd: %s\n\n# worker B (frontmatter never closes)\n\nticket: HIMMEL-9999\nsome unrelated body line\n' \
+printf -- '---\nsession_kind: test\nresume_cwd: %s\n\n# worker B (frontmatter never closes)\n\nticket: ACME-9999\nsome unrelated body line\n' \
     "$R1640/repo" > "$HO_1640_B"
 
 _a1640() {
@@ -2916,7 +2916,7 @@ assert_not_contains "1640 worker B is not refused as a ticket dup" "already has 
 assert_not_contains "1640 worker B did not arm" "RESUME ARMED" "$out"
 
 HO_1640_C="$R1640/worker-c-truncated.md"
-printf -- '---\nticket: HIMMEL-9999\nresume_cwd: %s\n\n# HIMMEL-9999 worker C (closer lost)\n' \
+printf -- '---\nticket: ACME-9999\nresume_cwd: %s\n\n# ACME-9999 worker C (closer lost)\n' \
     "$R1640/repo" > "$HO_1640_C"
 _a1640 "$HO_1640_C" --cwd "$R1640/repo"; rc=$?
 assert_rc "1640 worker C (truncated REAL frontmatter ticket) hard-refuses (rc=1), never silently bypasses the mutex" 1 "$rc"
@@ -2932,7 +2932,7 @@ assert_contains "1640 worker D arm banner printed" "RESUME ARMED" "$out"
 assert_not_contains "1640 worker D not refused as unclosed frontmatter" "unclosed YAML frontmatter" "$out"
 
 HO_1640_E="$R1640/worker-e-no-frontmatter-two-rules.md"
-printf -- '# worker E (no frontmatter, two body rules)\n\nIntro.\n\n---\n\nticket: HIMMEL-9999\n\n---\n\nTrailer.\n' \
+printf -- '# worker E (no frontmatter, two body rules)\n\nIntro.\n\n---\n\nticket: ACME-9999\n\n---\n\nTrailer.\n' \
     > "$HO_1640_E"
 _a1640 "$HO_1640_E" --cwd "$R1640/repo"; rc=$?
 assert_rc "1640 worker E (no frontmatter, two body --- rules around a ticket) arms cleanly (rc=0), not a ticket dup" 0 "$rc"
@@ -2941,7 +2941,7 @@ assert_not_contains "1640 worker E not refused as a ticket dup" "already has ano
 assert_not_contains "1640 worker E not refused as unclosed frontmatter" "unclosed YAML frontmatter" "$out"
 
 HO_1640_F="$R1640/worker-f-bom.md"
-printf -- '\357\273\277---\nticket: HIMMEL-9999\nresume_cwd: %s\n---\n\n# HIMMEL-9999 worker F (BOM frontmatter)\n' \
+printf -- '\357\273\277---\nticket: ACME-9999\nresume_cwd: %s\n---\n\n# ACME-9999 worker F (BOM frontmatter)\n' \
     "$R1640/repo" > "$HO_1640_F"
 _a1640 "$HO_1640_F" --cwd "$R1640/repo"; rc=$?
 assert_rc "1654 worker F (BOM before frontmatter) parses the ticket and is refused as a dup (rc=13)" 13 "$rc"
@@ -2949,7 +2949,7 @@ assert_contains "1654 worker F refused by the ticket mutex" "already has another
 assert_not_contains "1654 worker F did not arm" "RESUME ARMED" "$out"
 fi
 
-if _sec_selected "1330" "HIMMEL-1330"; then
+if _sec_selected "1330" "ACME-1330"; then
 R1330="$TMP/h1330"
 mkdir -p "$R1330/vault/handovers"
 git init -q "$R1330/vault" >/dev/null 2>&1
@@ -2994,7 +2994,7 @@ rc=$?
 assert_rc "1330 leaves a normal auto-detected cwd alone" 0 "$rc"
 fi
 
-if _sec_selected "2147" "HIMMEL-2147"; then
+if _sec_selected "2147" "ACME-2147"; then
 R2147="$TMP/h2147"
 mkdir -p "$R2147/vault/handovers/testuser/myrepo-bucket"
 git init -q "$R2147/vault" >/dev/null 2>&1
@@ -3041,7 +3041,7 @@ assert_rc "2147h missing registry file falls through to refusal (rc=14)" 14 "$rc
 fi
 
 
-if _sec_selected "1603" "HIMMEL-1603"; then
+if _sec_selected "1603" "ACME-1603"; then
 R1603="$TMP/h1603"
 mkdir -p "$R1603/state/handovers/yotamleo/himmel" "$R1603/notgit" "$R1603/loose"
 printf -- '---\nresume_cwd: %s\n---\n\n# t\n' "$R1603/notgit" \
@@ -3072,7 +3072,7 @@ fi
 
 
 
-if _sec_selected "1719" "HIMMEL-1719"; then
+if _sec_selected "1719" "ACME-1719"; then
 echo "--- 1719 ---"
 HO=$(make_handover "$WORK_REPO")
 EXPECTED_1719="load $HO overnight mode. Apply the Launch preamble standing instructions in docs/handover/afk-mode.md before Phase 1."
@@ -3121,7 +3121,7 @@ else
 fi
 fi
 
-if _sec_selected "1879" "HIMMEL-1879" "1879-lapse" "1999" "HIMMEL-1999"; then
+if _sec_selected "1879" "ACME-1879" "1879-lapse" "1999" "ACME-1999"; then
 S1879="$TMP/s1879-stub-bin"
 make_stateful_sched "$S1879"
 DB_1879="$TMP/s1879.tasks"; DBD_1879="$TMP/s1879.atdir"
@@ -3216,7 +3216,7 @@ done
 }
 fi
 
-if _sec_selected "1879" "HIMMEL-1879"; then
+if _sec_selected "1879" "ACME-1879"; then
 echo "--- 1879 ---"
 
 SLOT_FREE_1879="$TMP/usage-free-1879.json"
@@ -3528,12 +3528,12 @@ assert_contains "1879e the POSIX ERR names the missing entry" "post-arm verify f
 lapse_scenarios 1879f-empty 1879f-fired 1879h
 fi
 
-if _sec_selected "1879-lapse" "1999" "HIMMEL-1999"; then
+if _sec_selected "1879-lapse" "1999" "ACME-1999"; then
 echo "--- 1879-lapse ---"
 lapse_scenarios 1879j 1999a 1999b
 fi
 
-if _sec_selected "1879-1365" "1365" "HIMMEL-1365" "1998" "HIMMEL-1998"; then
+if _sec_selected "1879-1365" "1365" "ACME-1365" "1998" "ACME-1998"; then
 echo "--- 1879-1365 ---"
 HO_T1365="$(make_handover "$WORK_REPO")"
 out=$(env -u ARM_TEMP_CWD_OK -u ARM_FIXTURE_OK TMPDIR="$TMP" \
@@ -3582,7 +3582,7 @@ if [ "$(cat "$LTA_DB/crontab.fixture")" = "$before" ]; then rc=0; else rc=1; fi
 assert_rc "LTA cron sweep preserves the entry" 0 "$rc"
 fi
 
-if _sec_selected "1830" "HIMMEL-1830"; then
+if _sec_selected "1830" "ACME-1830"; then
 echo "--- 1830 ---"
 R1830="$TMP/h1830"
 mkdir -p "$R1830/repo" "$R1830/chain"
@@ -3591,7 +3591,7 @@ mkdir -p "$R1830/repo" "$R1830/chain"
     && git config commit.gpgsign false \
     && git commit -q --allow-empty -m seed ) >/dev/null 2>&1
 _mk1830() {
-    printf -- '---\nticket: HIMMEL-9830\nresume_cwd: %s\n---\n\n# %s\n' "$R1830/repo" "$2" > "$1"
+    printf -- '---\nticket: ACME-9830\nresume_cwd: %s\n---\n\n# %s\n' "$R1830/repo" "$2" > "$1"
 }
 HO_1830_A="$R1830/chain/EPIC-9830-dispatch-session-4.md"
 HO_1830_B="$R1830/chain/EPIC-9830-dispatch-session-5.md"
@@ -3618,7 +3618,7 @@ _a1830 "$L1830" "$HO_1830_B"; rc=$?
 assert_rc "1830 a sibling that WAS a relaunch point still arms (rc=0)" 0 "$rc"
 
 L1830F="$TMP/1830-foreign.jsonl"
-printf '{"flow":"armed-resume","ev":"start","run_id":"r1","task_name":"HIMMEL-Resume-HIMMEL-9830-other-chain-s4-other_chain_session_4-h0123456789ab"}\n' > "$L1830F"
+printf '{"flow":"armed-resume","ev":"start","run_id":"r1","task_name":"HIMMEL-Resume-ACME-9830-other-chain-s4-other_chain_session_4-h0123456789ab"}\n' > "$L1830F"
 _a1830 "$L1830F" "$HO_1830_B"; rc=$?
 assert_rc "1830 a DIFFERENT chain's worker-4 row does not clear the refusal (rc=17)" 17 "$rc"
 
@@ -3642,7 +3642,7 @@ assert_rc "1830 a zero-padded split worker refuses cleanly (rc=17, not an arithm
 assert_contains "1830 the padded sibling is the one named" "EPIC-9830-dispatch-session-07.md" "$out"
 fi
 
-if _sec_selected "812" "HIMMEL-812"; then
+if _sec_selected "812" "ACME-812"; then
 echo "--- 812 ---"
 HO_812="$(make_handover "$WORK_REPO")"
 _SC812='AUTO_ARM_SAFETY_CHILD=1'
@@ -3681,7 +3681,7 @@ assert_not_contains "812 at: no mark without the flag" "$_SC812" "$out"
 assert_contains "812 at: the job body CLEARS an ambient mark" "unset AUTO_ARM_SAFETY_CHILD" "$out"
 fi
 
-if _sec_selected "2973" "HIMMEL-2973"; then
+if _sec_selected "2973" "ACME-2973"; then
 echo "--- 2973 ---"
 HO_2973="$(make_handover "$WORK_REPO")"
 HO_2973C="$HANDOVER_DIR/n46-chief.md"
@@ -3740,7 +3740,7 @@ assert_contains "2973 at: a non-chief arm still CLEARS an ambient pair" "unset H
 assert_not_contains "2973 at: a non-chief arm exports no HIMMEL_CONSOLE=1" " HIMMEL_CONSOLE=1" "$out"
 fi
 
-if _sec_selected "1636" "HIMMEL-1636"; then
+if _sec_selected "1636" "ACME-1636"; then
 echo "--- 1636 ---"
 R1636="$TMP/h1636"
 mkdir -p "$R1636/repo"
@@ -3750,8 +3750,8 @@ mkdir -p "$R1636/repo"
     && git commit -q --allow-empty -m seed ) >/dev/null 2>&1
 HO_1636_A="$R1636/worker-a.md"
 HO_1636_B="$R1636/worker-b.md"
-printf -- '---\nticket: HIMMEL-9636\nresume_cwd: %s\n---\n\n# HIMMEL-9636 worker A\n' "$R1636/repo" > "$HO_1636_A"
-printf -- '---\nticket: HIMMEL-9636\nresume_cwd: %s\n---\n\n# HIMMEL-9636 worker B\n' "$R1636/repo" > "$HO_1636_B"
+printf -- '---\nticket: ACME-9636\nresume_cwd: %s\n---\n\n# ACME-9636 worker A\n' "$R1636/repo" > "$HO_1636_A"
+printf -- '---\nticket: ACME-9636\nresume_cwd: %s\n---\n\n# ACME-9636 worker B\n' "$R1636/repo" > "$HO_1636_B"
 _1636_WARN="already has another armed resume slot"
 
 DBD_1636="$TMP/h1636.atdir"; rm -rf "$DBD_1636"; mkdir -p "$DBD_1636"
@@ -3801,7 +3801,7 @@ assert_rc "1636 cron: a genuinely DIFFERENT handover on the same ticket still re
 assert_contains "1636 cron: that refusal is the ticket mutex" "$_1636_WARN" "$out"
 fi
 
-if _sec_selected "2192" "HIMMEL-2192"; then
+if _sec_selected "2192" "ACME-2192"; then
 HO_2192=$(make_handover "$WORK_REPO")
 out=$(posix_env "$SCHED_STUB_T17" bash "$ARM" --time "$(future_time)" --handover "$HO_2192" --model opus --dry-run 2>&1)
 rc=$?
@@ -3875,7 +3875,7 @@ assert_rc "2192 --model with an LF exits 2" 2 "$rc"
 assert_contains "2192 control-char --model error names the reason" "--model must contain only printable, non-whitespace characters" "$out"
 fi
 
-if _sec_selected "2199" "HIMMEL-2199"; then
+if _sec_selected "2199" "ACME-2199"; then
 CRONBIN2199="$TMP/cronbin2199"; mkdir -p "$CRONBIN2199"
 printf '#!/bin/sh\nexit 0\n' > "$CRONBIN2199/claude"; chmod +x "$CRONBIN2199/claude"
 CRON_STORE_2199="$TMP/cron2199.store"; : > "$CRON_STORE_2199"
@@ -3917,7 +3917,7 @@ assert_not_contains "2199 RED CONTROL -- cwd is not \\%-escaped" 'work\%repo && 
 fi
 
 
-if _sec_selected "2545" "HIMMEL-2545"; then
+if _sec_selected "2545" "ACME-2545"; then
 : > "$TMP/sched-stub-t17.tasks"
 rm -f "$TMP/sched-stub-t17.atdir"/job-*
 _2545_UNSET='unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR'
@@ -3977,19 +3977,19 @@ fi
 _ft_last_target=0; _ft_last_value=""
 [ -s "$_FT_FILE" ] && read -r _ft_last_target _ft_last_value < "$_FT_FILE"
 if [ -f "$_FT_STALE_FILE" ] || { [ -n "$_ft_last_value" ] && [ "$(date +%s)" -ge "$_ft_last_target" ]; }; then
-    echo "WARN test-arm-resume.sh: the run outlived its own fixture window -- a future_time() target (last: $_ft_last_value) went PAST during the run, so any rc=9 above is suite shelf life (HIMMEL-1579), not a code defect. Re-run on an idle box before believing this list."
+    echo "WARN test-arm-resume.sh: the run outlived its own fixture window -- a future_time() target (last: $_ft_last_value) went PAST during the run, so any rc=9 above is suite shelf life (ACME-1579), not a code defect. Re-run on an idle box before believing this list."
 fi
 if [ -z "$ONLY_FILTERS" ]; then
     if [ ! -s "$BANK_PRODUCER_LOG" ]; then
         echo "FAIL no non-dry-run arm reached the bank-preflight producer refresh -- the cache-redirect check below would be vacuous"
         FAILED=$((FAILED + 1))
     elif grep -qvxF "$TMP/bank-cache.json" "$BANK_PRODUCER_LOG"; then
-        echo "FAIL a bank-preflight refresh was aimed at a cache other than \$TMP/bank-cache.json -- a real arm may have rewritten the live usage cache (HIMMEL-3846):"
+        echo "FAIL a bank-preflight refresh was aimed at a cache other than \$TMP/bank-cache.json -- a real arm may have rewritten the live usage cache (ACME-3846):"
         grep -vxF "$TMP/bank-cache.json" "$BANK_PRODUCER_LOG"
         FAILED=$((FAILED + 1))
     fi
 fi
-if _sec_selected "9026" "HIMMEL-9026"; then
+if _sec_selected "9026" "ACME-9026"; then
 G9026="$TMP/g9026"
 mkdir -p "$G9026/scratch" "$G9026/vault/handovers" "$G9026/fakeco/scripts/handover"
 git init -q "$G9026/scratch" >/dev/null 2>&1
@@ -4031,21 +4031,21 @@ ln -s "$(cd "$(dirname "$ARM")/../.." && pwd)/scripts" "$G9026/fakeco/scripts"
 git init -q "$G9026/fakeco" >/dev/null 2>&1
 rm -f "$G9026/wt-created"
 out=$(env -u UNGUARDED_LAUNCH_OK ARM_WORKTREE_CMD="touch $G9026/wt-created" GH_CMD=/nonexistent/gh TMPDIR="$TMP" PATH="$ARMED_STUB:$PATH" \
-    bash "$G9026/fakeco/scripts/handover/arm-resume.sh" --time "$(future_time)" --handover "$HO_9026" --worktree fix/himmel-9026-guard 2>&1)
+    bash "$G9026/fakeco/scripts/handover/arm-resume.sh" --time "$(future_time)" --handover "$HO_9026" --worktree fix/acme-9026-guard 2>&1)
 rc=$?
 assert_rc "guard_arm_worktree_refused_no_create refuses on the parent checkout (rc=18)" 18 "$rc"
-if [ ! -e "$G9026/wt-created" ] && [ ! -d "$G9026/fakeco/.claude/worktrees/fix+himmel-9026-guard" ]; then
+if [ ! -e "$G9026/wt-created" ] && [ ! -d "$G9026/fakeco/.claude/worktrees/fix+acme-9026-guard" ]; then
     echo "PASS guard_arm_worktree_refused_no_create no worktree created"
 else echo "FAIL guard_arm_worktree_refused_no_create a worktree was created"; FAILED=$((FAILED + 1)); fi
 
 out=$(env -u UNGUARDED_LAUNCH_OK GH_CMD=/nonexistent/gh TMPDIR="$TMP" PATH="$ARMED_STUB:$PATH" \
-    bash "$ARM" --time "$(future_time)" --handover "$HO_9026" --worktree fix/himmel-9026-guard --dry-run 2>&1)
+    bash "$ARM" --time "$(future_time)" --handover "$HO_9026" --worktree fix/acme-9026-guard --dry-run 2>&1)
 rc=$?
 assert_rc "guard_arm_worktree_dry_run_himmel control rc 0" 0 "$rc"
 assert_not_contains "guard_arm_worktree_dry_run_himmel control: a guarded himmel checkout is not refused" "would REFUSE" "$out"
 
 _g_wt_root="$(cd "$(dirname "$ARM")/../.." && pwd)"
-_g_slug="himmel-9026-reused-$$-$RANDOM"
+_g_slug="acme-9026-reused-$$-$RANDOM"
 _g_reuse="$_g_wt_root/.claude/worktrees/fix+$_g_slug"
 if [ -e "$_g_reuse" ]; then echo "FAIL guard_reused_worktree_refused fixture path already exists: $_g_reuse"; FAILED=$((FAILED + 1)); _g_reuse=""; fi
 if [ -n "$_g_reuse" ]; then

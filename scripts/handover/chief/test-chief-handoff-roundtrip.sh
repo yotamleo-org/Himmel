@@ -106,11 +106,11 @@ last GO: 3101:0123456789abcdef0123456789abcdef01234567
 acked: esc-17, esc-18
 board: https://claude.ai/artifact/fixture-6591-board
 tracker: https://claude.ai/artifact/fixture-6591-tracker
-epics: HIMMEL-5654=21, HIMMEL-6579=9
+epics: ACME-5654=21, ACME-6579=9
 decisions: OPERATOR 10-20 (BINDING): drain owner-less In Progress first; FOCUS v1.1.3 second
 priority: 6591 6592 | 6593(K2) | 6594
 versions: v1.1.3, v1.1.4
-tracker-plan: /fixture/plan/HIMMEL-3882
+tracker-plan: /fixture/plan/ACME-3882
 release: v1.1.3-4
 rm: HIMMEL-rm-fixture /fixture/rm/doc.md epoch=2
 focus-version: v1.1.3

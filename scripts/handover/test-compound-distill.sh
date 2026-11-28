@@ -2,7 +2,7 @@
 # test-compound-distill.sh — hermetic: a stub claude and a stub preflight; no paid or live run.
 # A scratch handover bucket, a scratch Jira mirror and scratch output dirs.
 set -uo pipefail
-KP=HIMMEL
+KP=ACME
 unset HIMMEL_BILLED_OK
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 SUT="$REPO/scripts/handover/compound-distill.sh"
@@ -16,8 +16,8 @@ has() { grep -q -- "$2" "$1" 2>/dev/null && echo yes || echo no; }
 R="$W/handovers"; B="$R/u/himmel"; MIR="$W/mirror"
 mkdir -p "$B" "$R/.locks/queue" "$MIR" "$W/bin"
 SHA="0123456789abcdef0123456789abcdef01234567"
-printf '# HIMMEL-1\n\nBODYSECRET\n\n## Results\n\n- 10:00 LIVE — x\n- 10:10 FINDING — the guard over-denies\n- 10:40 WRAPPED — PR #3713 merged, sha %s\n' "$SHA" > "$B/HIMMEL-1-first-2026-10-20.md"
-printf '# HIMMEL-2\n\n## Results\n\n- 09:05 BLOCKED — the VM queue is full\n- 09:10 HALTED — chief halted\n' > "$B/HIMMEL-2-second-2026-10-21.md"
+printf '# ACME-1\n\nBODYSECRET\n\n## Results\n\n- 10:00 LIVE — x\n- 10:10 FINDING — the guard over-denies\n- 10:40 WRAPPED — PR #3713 merged, sha %s\n' "$SHA" > "$B/ACME-1-first-2026-10-20.md"
+printf '# ACME-2\n\n## Results\n\n- 09:05 BLOCKED — the VM queue is full\n- 09:10 HALTED — chief halted\n' > "$B/ACME-2-second-2026-10-21.md"
 
 cat > "$W/bin/claude-stub" <<EOF
 #!/usr/bin/env bash
@@ -37,10 +37,10 @@ env = {"type": "result", "is_error": sys.argv[3] == "true", "result": sys.argv[2
 open(sys.argv[1], "w").write(json.dumps(env))' "$1" "$2" "${3:-false}"; }
 
 GOOD='{"week":"2026-W43","entries":[
- {"key":"HIMMEL-1","outcome":"merged","decision":"narrow the guard","lesson":"test the read-only path","pr":"999","sha":"deadbee"},
- {"key":"HIMMEL-2","outcome":"halted","decision":"","lesson":""}],
- "themes":[{"slug":"guard-overdeny","title":"Guard over-deny","lessons":[{"text":"read-only greps must pass","keys":["HIMMEL-1"]}]}],
- "proposals":[{"text":"add a lessons note on read-only greps","keys":["HIMMEL-1","HIMMEL-2"]}]}'
+ {"key":"ACME-1","outcome":"merged","decision":"narrow the guard","lesson":"test the read-only path","pr":"999","sha":"deadbee"},
+ {"key":"ACME-2","outcome":"halted","decision":"","lesson":""}],
+ "themes":[{"slug":"guard-overdeny","title":"Guard over-deny","lessons":[{"text":"read-only greps must pass","keys":["ACME-1"]}]}],
+ "proposals":[{"text":"add a lessons note on read-only greps","keys":["ACME-1","ACME-2"]}]}'
 
 OUT="$W/out"; REV="$W/review"
 run() { COMPOUND_CLAUDE="$W/bin/claude-stub" COMPOUND_PREFLIGHT_CMD="$W/bin/pf-ok" \
@@ -87,7 +87,7 @@ check "stdin carries the extract's marker bullets" yes "$(has "$W/stdin" 'the gu
 check "stdin carries no doc body" no "$(has "$W/stdin" 'BODYSECRET')"
 check "stdin carries the schema" yes "$(has "$W/stdin" '"additionalProperties"')"
 check "the weekly note is in the review dir" yes "$([ -f "$REV/2026-W43.md" ] && echo yes || echo no)"
-check "the weekly note has an entry per key" 2 "$(grep -c '^## HIMMEL-' "$REV/2026-W43.md")"
+check "the weekly note has an entry per key" 2 "$(grep -c '^## ACME-' "$REV/2026-W43.md")"
 check "the extract's PR overrides the model's" yes "$(has "$REV/2026-W43.md" 'PR: #3713')"
 check "the extract's sha overrides the model's" yes "$(has "$REV/2026-W43.md" "$SHA")"
 check "a theme note is written with its source key" yes "$(grep -q "read-only greps must pass.*$KP-1" "$REV/themes/guard-overdeny.md" 2>/dev/null && echo yes || echo no)"
@@ -117,18 +117,18 @@ bad "an unknown top-level field" '{"week":"2026-W43","entries":[],"themes":[],"p
 bad "a malformed week" '{"week":"43","entries":[],"themes":[],"proposals":[]}'
 bad "more than 10 themes" "$(python3 -I -c 'import json; print(json.dumps({"week":"2026-W43","entries":[],"proposals":[],"themes":[{"slug":"t%d"%i,"title":"t","lessons":[]} for i in range(11)]}))')"
 bad "a theme slug that could escape the dir" '{"week":"2026-W43","entries":[],"proposals":[],"themes":[{"slug":"../x","title":"t","lessons":[]}]}'
-bad "an entry for a key that is not in the extract" '{"week":"2026-W43","entries":[{"key":"HIMMEL-99","outcome":"x","decision":"","lesson":""}],"themes":[],"proposals":[]}'
-bad "a proposal citing a key that is not in the extract" '{"week":"2026-W43","entries":[],"themes":[],"proposals":[{"text":"t","keys":["HIMMEL-99"]}]}'
+bad "an entry for a key that is not in the extract" '{"week":"2026-W43","entries":[{"key":"ACME-99","outcome":"x","decision":"","lesson":""}],"themes":[],"proposals":[]}'
+bad "a proposal citing a key that is not in the extract" '{"week":"2026-W43","entries":[],"themes":[],"proposals":[{"text":"t","keys":["ACME-99"]}]}'
 bad "an error envelope" "$GOOD" true
-bad "an entry's prose naming a key that is not in the extract" '{"week":"2026-W43","entries":[{"key":"HIMMEL-1","outcome":"see HIMMEL-99","decision":"","lesson":""}],"themes":[],"proposals":[]}'
-bad "a lesson's prose naming a key that is not in the extract" '{"week":"2026-W43","entries":[],"proposals":[],"themes":[{"slug":"t","title":"t","lessons":[{"text":"as in HIMMEL-77","keys":["HIMMEL-1"]}]}]}'
-bad "a theme title naming a key that is not in the extract" '{"week":"2026-W43","entries":[],"proposals":[],"themes":[{"slug":"t","title":"HIMMEL-77 notes","lessons":[]}]}'
-bad "a theme title naming an extracted key that no entry or lesson backs" '{"week":"2026-W43","entries":[],"proposals":[],"themes":[{"slug":"t","title":"HIMMEL-1 notes","lessons":[]}]}'
-bad "two themes with one slug" '{"week":"2026-W43","entries":[],"proposals":[],"themes":[{"slug":"t","title":"a","lessons":[{"text":"x","keys":["HIMMEL-1"]}]},{"slug":"t","title":"b","lessons":[{"text":"y","keys":["HIMMEL-2"]}]}]}'
-bad "two entries for one key" '{"week":"2026-W43","entries":[{"key":"HIMMEL-1","outcome":"a","decision":"","lesson":""},{"key":"HIMMEL-1","outcome":"b","decision":"","lesson":""}],"themes":[],"proposals":[]}'
+bad "an entry's prose naming a key that is not in the extract" '{"week":"2026-W43","entries":[{"key":"ACME-1","outcome":"see ACME-99","decision":"","lesson":""}],"themes":[],"proposals":[]}'
+bad "a lesson's prose naming a key that is not in the extract" '{"week":"2026-W43","entries":[],"proposals":[],"themes":[{"slug":"t","title":"t","lessons":[{"text":"as in ACME-77","keys":["ACME-1"]}]}]}'
+bad "a theme title naming a key that is not in the extract" '{"week":"2026-W43","entries":[],"proposals":[],"themes":[{"slug":"t","title":"ACME-77 notes","lessons":[]}]}'
+bad "a theme title naming an extracted key that no entry or lesson backs" '{"week":"2026-W43","entries":[],"proposals":[],"themes":[{"slug":"t","title":"ACME-1 notes","lessons":[]}]}'
+bad "two themes with one slug" '{"week":"2026-W43","entries":[],"proposals":[],"themes":[{"slug":"t","title":"a","lessons":[{"text":"x","keys":["ACME-1"]}]},{"slug":"t","title":"b","lessons":[{"text":"y","keys":["ACME-2"]}]}]}'
+bad "two entries for one key" '{"week":"2026-W43","entries":[{"key":"ACME-1","outcome":"a","decision":"","lesson":""},{"key":"ACME-1","outcome":"b","decision":"","lesson":""}],"themes":[],"proposals":[]}'
 
 rm -rf "$REV"
-envelope "$W/env.json" '{"week":"2026-W43","entries":[{"key":"HIMMEL-1","outcome":"m","decision":"","lesson":""},{"key":"HIMMEL-2","outcome":"h","decision":"","lesson":"","pr":"555","sha":"cafef00d"}],"themes":[],"proposals":[]}'
+envelope "$W/env.json" '{"week":"2026-W43","entries":[{"key":"ACME-1","outcome":"m","decision":"","lesson":""},{"key":"ACME-2","outcome":"h","decision":"","lesson":"","pr":"555","sha":"cafef00d"}],"themes":[],"proposals":[]}'
 HIMMEL_BILLED_OK=1 run --review-dir "$REV" >/dev/null 2>&1
 check "the provenance run exits 0" 0 "$?"
 check "and wrote the weekly note" yes "$([ -f "$REV/2026-W43.md" ] && echo yes || echo no)"
@@ -152,8 +152,8 @@ check "and nothing was written through it" 0 "$(find "$W/x/specs/lessons" -type 
 check "and nothing else was written either" no "$([ -e "$W/out2/2026-W43.md" ] && echo yes || echo no)"
 
 mkdir -p "$W/dn/u/himmel"
-printf '# HIMMEL-3\n\n## Results\n\n- 09:05 BLOCKED — x\n- 09:10 HALTED — y\n' > "$W/dn/u/himmel/HIMMEL-3.related.HIMMEL-99.2026-10-22.md"
-envelope "$W/env.json" '{"week":"2026-W43","entries":[{"key":"HIMMEL-3","outcome":"halted","decision":"","lesson":""}],"themes":[],"proposals":[]}'
+printf '# ACME-3\n\n## Results\n\n- 09:05 BLOCKED — x\n- 09:10 HALTED — y\n' > "$W/dn/u/himmel/ACME-3.related.ACME-99.2026-10-22.md"
+envelope "$W/env.json" '{"week":"2026-W43","entries":[{"key":"ACME-3","outcome":"halted","decision":"","lesson":""}],"themes":[],"proposals":[]}'
 HIMMEL_BILLED_OK=1 COMPOUND_CLAUDE="$W/bin/claude-stub" COMPOUND_PREFLIGHT_CMD="$W/bin/pf-ok" bash "$SUT" --root "$W/dn" --bucket "$W/dn/u/himmel" --mirror "$MIR" --since-days 0 --week 2026-W43 --out-dir "$W/dn/out" --apply >/dev/null 2>&1
 check "a doc name with a second key: exit 0" 0 "$?"
 check "and the weekly note does not cite the second key" no "$(has "$W/dn/out/2026-W43.md" "$KP-99")"

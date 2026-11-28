@@ -6,7 +6,7 @@
 # himmel-bus glossary entry. bash 3.2-safe.
 # Run: bash scripts/handover/test-retask-doc-bus.sh
 set -u
-KP=HIMMEL
+KP=ACME
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 DOC="$REPO_ROOT/docs/internals/retask-channel.md"

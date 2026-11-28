@@ -531,10 +531,10 @@ mkdir -p "$REPO2"
 if git -C "$REPO2" rev-parse --verify -q "refs/heads/$OTHER_BRANCH" >/dev/null 2>&1; then
     ok "positive control: $OTHER_BRANCH exists in the second repo"
 else
-    ko "positive control: $OTHER_BRANCH missing from the second repo -- HIMMEL-2403 assertions below would be vacuous"
+    ko "positive control: $OTHER_BRANCH missing from the second repo -- ACME-2403 assertions below would be vacuous"
 fi
 if git -C "$REPO" rev-parse --verify -q "refs/heads/$OTHER_BRANCH" >/dev/null 2>&1; then
-    ko "positive control: $OTHER_BRANCH unexpectedly exists in the default repo -- HIMMEL-2403 assertions below would be vacuous"
+    ko "positive control: $OTHER_BRANCH unexpectedly exists in the default repo -- ACME-2403 assertions below would be vacuous"
 else
     ok "positive control: $OTHER_BRANCH is absent from the default repo"
 fi

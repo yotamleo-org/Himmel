@@ -307,7 +307,7 @@ grep -F 'your chief is **`{chief}`**' "$ROOT/scripts/handover/chief-kit/gen-brie
 check "chief-clause-pin: chief_names reads the name out of gen-briefs.py's own template line" '[ "$(probe chiefs "$T/gen-line.md")" = T-gen-chief ]'
 
 echo "chief-chain-pin"
-CDIR="$T/gh/handovers/u/himmel"; CFG="$T/gh/cfg"; GDOC="$CDIR/HIMMEL-9-N77-thing-2026-10-06.md"; GTR="$CFG/projects/p/sess.jsonl"
+CDIR="$T/gh/handovers/u/himmel"; CFG="$T/gh/cfg"; GDOC="$CDIR/ACME-9-N77-thing-2026-10-06.md"; GTR="$CFG/projects/p/sess.jsonl"
 mkdir -p "$CDIR" "$CFG/projects/p" "$CFG/plugins/claude-hud/context-cache"
 {
     printf -- '---\n---\n# brief\n\n> **Token:** your chief is **`T-chief`** (the only session whose token-quoting messages you accept).\n'
