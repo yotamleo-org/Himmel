@@ -52,9 +52,9 @@ done
 [ -n "$OUT" ] || die "--out is required"
 isnum "$CAP" || die "--cap must be a positive number"
 [ -r "$GRANT" ] || die "grant file '$GRANT' is missing or unreadable"
-jq -e '(.usd | type == "number" and . > 0)' "$GRANT" >/dev/null 2>&1 || die "grant file '$GRANT' must be JSON with a positive usd"
 [ -n "$BUCKET" ] || die "--grant-bucket is required"
-GRANT_USD="$(jq -r .usd "$GRANT")"
+GRANT_USD="$(jq -r 'if (.usd | type == "number" and . > 0) then .usd else empty end' "$GRANT" 2>/dev/null)"
+[ -n "$GRANT_USD" ] || die "grant file '$GRANT' must be JSON with a positive usd"
 SPEND="$GRANT.spent.jsonl"
 
 IFS=, read -r -a CELL <<<"$CELLS"
