@@ -976,6 +976,8 @@ same "check --before: the dropped cut fold lines are no LOST" "$(printf '%s\n' "
 DR="$W/render-dispo"; DRD="$DR/specs/decisions"; mkdir -p "$DRD"
 printf 'Decision 7001.\n' > "$DRD/verbatim-decision-7001-operator-11-28-FJ.txt"
 bash "$SUT" record --bucket "$DR" --id 7001 --status in-force --date 2026-11-28 --line 'a rule in force for the dispositions fixture' --path specs/decisions/verbatim-decision-7001-operator-11-28-FJ.txt >/dev/null 2>&1
+printf 'Decision 7002.\n' > "$DRD/verbatim-decision-7002-operator-11-28-FJ.txt"
+bash "$SUT" record --bucket "$DR" --id 7002 --status in-force --date 2026-11-28 --line 'a second rule in force for the dispositions fixture' --path specs/decisions/verbatim-decision-7002-operator-11-28-FJ.txt >/dev/null 2>&1
 printf 'Disposition %s-9001-2026-11-28-FJ: operator, 2026-11-28, on %s-9001.\n\nVerbatim:\nyes\n' "$kk" "$kk" > "$DRD/verbatim-disposition-${kk}-9001-2026-11-28-FJ.txt"
 printf '{"ref": "%s-9001-2026-11-28-FJ", "line": "yes, place it in v1.1.3", "path": "specs/decisions/verbatim-disposition-%s-9001-2026-11-28-FJ.txt"}\n' "$kk" "$kk" > "$DRD/dispositions.jsonl"
 drout="$(r6 "$DR" "$wptr
@@ -983,9 +985,10 @@ drout="$(r6 "$DR" "$wptr
 OPERATOR 11-28 FJ, disposition ${kk}-9001-2026-11-28-FJ: yes, place it in v1.1.3 …
 the line directly under that disposition
 OPERATOR 11-28 FJ, disposition ${kk}-9002-2026-11-28-FJ: a disposition the store does not hold …
-OPERATOR 11-28 FK, decision 7002, disposition ${kk}-9001-2026-11-28-FJ: a new ruling citing the recorded ref …" 2>/dev/null)"; rc=$?
+OPERATOR 11-28 FK, decision 7003, disposition ${kk}-9001-2026-11-28-FJ: a new ruling citing the recorded ref …
+OPERATOR 11-28 FL, decisions 7001, 7002, and 7003, disposition ${kk}-9001-2026-11-28-FJ: a serial-comma list ending in an unledgered decision …" 2>/dev/null)"; rc=$?
 same "render: a line naming a recorded disposition ref leaves with the line under it; one naming an unrecorded ref, or an unledgered decision too, stays" \
-    "$rc/$(printf '%s\n' "$drout" | grep -c -e '^OPERATOR 11-28 FJ, disposition [A-Z]*-9001-' -e '^the line directly under')/$(printf '%s\n' "$drout" | grep -c -e "-9002-2026-11-28-FJ: a disposition the store" -e '^OPERATOR 11-28 FK, decision 7002, ')" "0/0/2"
+    "$rc/$(printf '%s\n' "$drout" | grep -c -e '^OPERATOR 11-28 FJ, disposition [A-Z]*-9001-' -e '^the line directly under')/$(printf '%s\n' "$drout" | grep -c -e "-9002-2026-11-28-FJ: a disposition the store" -e '^OPERATOR 11-28 FK, decision 7003, ' -e '^OPERATOR 11-28 FL, decisions 7001, 7002, and 7003, ')" "0/0/3"
 TK="$W/render-2000"; mkled "$TK" long
 tkout="$(r6 "$TK" "$wptr" 2>"$W/tk.err")"; rc=$?
 same "render: 2,000 rule rows over 120 days render a 40-line index within the byte budget" \

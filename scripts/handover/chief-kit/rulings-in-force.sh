@@ -867,7 +867,7 @@ G_OTHER = re.compile(r"^([0-9]+) ([0-9]{4}-[0-9]{2}-[0-9]{2}) (.+) \(verbatim ([
 SHIFT = re.compile(r"specs/decisions/verbatim-decision-([0-9]+)-operator-([0-9]{2}-[0-9]{2})-([A-Z]{2})(-copied)?\.txt")
 VID = re.compile(r"specs/decisions/verbatim-decision-(.+)\.txt")
 HEAD = re.compile(r"^(?:OPERATOR|CHIEF)(?:[^:(]|(?<=\d):(?=\d))*(?:, decisions? \d[\d, ]*)?(?: \((?:carry|standing|not marked binding)\))?: ")
-LISTP = re.compile(r"\bdecisions?\s+(\d+(?:\s*(?:,|and|to|-|–)\s*\d+)*)", re.I)
+LISTP = re.compile(r"\bdecisions?\s+(\d+(?:\s*(?:,\s*and|,|and|to|-|–)\s*\d+)*)", re.I)
 RAW = re.compile(r"^((?:OPERATOR|CHIEF)[^(]*?) \(([^()]*(?:\{[^{}]*\}[^()]*)*)\)[.:]?\s*(.*)$")
 AFTER = re.compile(r"^, (decisions? [0-9][0-9, andto–-]*?) \(")
 
@@ -1194,7 +1194,7 @@ note = ("Full original text of every ruling, byte for byte, is in %d file%s unde
     + (" The head counts the rules in force this index does not name, %s: each stays in force. Before you act on a topic, run rulings-in-force.sh find --bucket <bucket> <id or word> on it, then read its verbatim file." % span if older else "")
     + (" A disposition (an approval or placement for named tickets) is never listed here: rulings-in-force.sh find --bucket <bucket> --ticket <KEY> prints what binds a ticket." if counts()[3] else "")
     + (" Under Standing rules, one line folds the rulings on one topic: the reading is the newest ruling\x27s, then the ids it folds, newest first; find each id before you act on it." if folds else "")
-    + (" The OPERATOR and CHIEF lines outside that index are rulings the ledger does not hold yet, as one-line readings: READ ALL OF those files in your first turn, in the same batch as this document. Each such line, with the lines directly under it, is BINDING unless it says otherwise; any other line is context, not a ruling." if left else " Every ruling the block held is in that index or counted in its head; any other line is context, not a ruling."))
+    + (" The OPERATOR and CHIEF lines outside that index are rulings the ledger does not hold yet, as one-line readings: READ ALL OF those files in your first turn, in the same batch as this document. Each such line, with the lines directly under it, is BINDING unless it says otherwise; any other line is context, not a ruling." if left else " Every ruling the block held is in that index, counted in its head, or a disposition find --ticket prints; any other line is context, not a ruling."))
 out = lead + [note, ""] + index(cap) + [""] + rest
 
 if fault is not None:
