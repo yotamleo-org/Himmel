@@ -208,15 +208,20 @@ names_limit() {
     fi
 }
 
-REF_CALLS=20 REF_BASE_MS=60
+REF_CALLS=20 REF_BASE_MS=60 FACTOR_CAP=2
 slow_factor() {
     local t0 t1 i f
-    t0=$(date +%s%N)
-    case "$t0" in "" | *[!0-9]*) echo 1; return 0 ;; esac
-    for ((i = 0; i < REF_CALLS; i++)); do STUB_MODE=healthy "$STUBBIN/gh" api rate_limit > /dev/null 2>&1; done
-    t1=$(date +%s%N)
-    f=$(( ((t1 - t0) / 1000000 + REF_BASE_MS - 1) / REF_BASE_MS ))
+    if [ -n "${SLOW_FACTOR_FORCE:-}" ]; then
+        f=$SLOW_FACTOR_FORCE
+    else
+        t0=$(date +%s%N)
+        case "$t0" in "" | *[!0-9]*) echo 1; return 0 ;; esac
+        for ((i = 0; i < REF_CALLS; i++)); do STUB_MODE=healthy "$STUBBIN/gh" api rate_limit > /dev/null 2>&1; done
+        t1=$(date +%s%N)
+        f=$(( ((t1 - t0) / 1000000 + REF_BASE_MS - 1) / REF_BASE_MS ))
+    fi
     [ "$f" -ge 1 ] || f=1
+    [ "$f" -le "$FACTOR_CAP" ] || f=$FACTOR_CAP
     echo "$f"
 }
 
@@ -796,17 +801,26 @@ suite_rows() {
     fi
     local saved_slow="${STUB_SLOW:-}" line
     ROW_DIR="$tmp/bound-control"; mkdir -p "$ROW_DIR"
-    export STUB_SLOW=0.1
+    export STUB_SLOW=0.2
     case "$(date +%s%N)" in
         "" | *[!0-9]*) emit "PASS suite bound-slow-runner-control n/a (no ns clock: the factor is always 1)" ;;
         *)
-            exec_row 2 bash -c 'for i in $(seq 30); do "$1" api rate_limit; done' _ "$STUBBIN/gh"
-            line=$(bound_line suite slow-runner 2)
+            exec_row 3 bash -c 'for i in $(seq 22); do "$1" api rate_limit; done' _ "$STUBBIN/gh"
+            line=$(bound_line suite slow-runner 3)
             case "$line" in
-                PASS*) if [ "$ROW_SECS" -gt 2 ] && [ "$ROW_FACTOR" -gt 1 ]; then emit "PASS suite bound-slow-runner-control $line"
-                       else emit "FAIL suite bound-slow-runner-control the row did not miss its bound (${ROW_SECS}s, x$ROW_FACTOR): the control proves nothing"; fi ;;
+                PASS*) if [ "$ROW_SECS" -gt 3 ] && [ "$ROW_FACTOR" -eq 2 ]; then emit "PASS suite bound-slow-runner-control $line"
+                       else emit "FAIL suite bound-slow-runner-control the row did not miss its bound or the factor is not capped at 2 (${ROW_SECS}s, x$ROW_FACTOR)"; fi ;;
                 *) emit "FAIL suite bound-slow-runner-control $line" ;;
             esac ;;
+    esac
+    export SLOW_FACTOR_FORCE=1
+    exec_row 2 bash -c 'sleep 3'
+    unset SLOW_FACTOR_FORCE
+    line=$(bound_line suite pinned 2)
+    case "$line" in
+        FAIL*UNBOUNDED*) emit "FAIL suite bound-factor-1-control the row was killed, not judged late: $line" ;;
+        FAIL*) emit "PASS suite bound-factor-1-control $line" ;;
+        *) emit "FAIL suite bound-factor-1-control a row over its bound passed at factor 1: $line" ;;
     esac
     exec_row 1 bash -c 'exec sleep 600'
     line=$(bound_line suite hang 1)
