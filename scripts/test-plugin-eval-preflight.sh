@@ -16,12 +16,6 @@ if bash -n "$SCRIPT"; then ok "syntax (bash -n)"; else bad "syntax"; fi
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/plugin-eval-preflight-test.XXXXXX") || { echo "FAIL - mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
-# T1: bank refuses (SKIPPED-BANK) — the script must exit 1 WITHOUT ever
-# invoking `claude` at all (bank check gates before the version check).
-# A fake lib/usage-preflight.sh forces the refusal deterministically; a
-# failing PATH-stub `claude` proves it was never reached — if the script
-# called it, the stub's own failure would surface as a DIFFERENT error
-# than the expected bank-refusal message.
 mkdir -p "$TMP/t1/scripts/lib" "$TMP/t1/bin"
 cp "$SCRIPT" "$TMP/t1/scripts/plugin-eval-preflight.sh"
 cat > "$TMP/t1/scripts/lib/usage-preflight.sh" <<'EOF'
@@ -44,12 +38,6 @@ else
     bad "T1 bank refusal — rc=$rc out=$out"
 fi
 
-# T2: bank proceeds — a deterministic PROCEED stub, same pattern as T1, so
-# this non-billing test never depends on the REAL bank's live state (it did
-# fail this way once: the ambient bank hit its 85% cap mid-session and T2/T3
-# both read the real scripts/lib/usage-preflight.sh, which returned
-# SKIPPED-BANK instead of PROCEED) — but claude reports a version below the
-# 2.1.269 floor, so the script must refuse.
 mkdir -p "$TMP/t2/scripts/lib" "$TMP/t2/bin"
 cp "$SCRIPT" "$TMP/t2/scripts/plugin-eval-preflight.sh"
 cat > "$TMP/t2/scripts/lib/usage-preflight.sh" <<'EOF'
@@ -76,9 +64,6 @@ else
     bad "T2 below-floor version — rc=$rc out=$out"
 fi
 
-# T3: bank proceeds (same deterministic stub as T2), claude reports a
-# version at the floor — the script must PROCEED (still non-billing: PROCEED
-# means "safe to run", it does not itself run `claude plugin eval`).
 mkdir -p "$TMP/t3/scripts/lib" "$TMP/t3/bin"
 cp "$SCRIPT" "$TMP/t3/scripts/plugin-eval-preflight.sh"
 cat > "$TMP/t3/scripts/lib/usage-preflight.sh" <<'EOF'

@@ -23,11 +23,6 @@ doctor_counts_write() {
     return 0
 }
 
-# doctor_state_publish <state-dir> <keys-file> <fail> <warn>
-# One run's published state: last.tsv ("<SEV> <id>" per FAIL/WARN, sorted
-# unique, atomic) and the counts file, written together so they always come
-# from the same run. Callers: a full himmel-doctor run on the primary
-# checkout, and doctor-cadence.
 doctor_state_publish() {
     local dir="${1:-}" keys="${2:-}" f="${3:-}" w="${4:-}" out
     [ -n "$dir" ] && [ -f "$keys" ] || return 2

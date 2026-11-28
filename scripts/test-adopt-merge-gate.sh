@@ -49,7 +49,6 @@ chmod +x "$work/bin/python3" || exit 1
 qmd_free_path=$(scrub_path "$PATH" qmd bun npm node uv pipx codex) || exit 1
 export PATH="$work/bin:$qmd_free_path"
 
-# A missing portable gate or helper must not silently drop the merge refusal.
 test_adopt_merge_gate() (
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
   unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX
@@ -129,7 +128,7 @@ STUB
     rc=0; out=$("$work/merge-gate-bin/gh" api "repos/adopter/project/commits/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/$f" 2>&1) || rc=$?
     [ "$rc" -ne 0 ] || fail "wrong-SHA $f query received green fixture data: $out"
   done
-  echo "ok: HIMMEL-7000 gh fixture refuses check-runs and statuses for the wrong head"
+  echo "ok: gh fixture refuses check-runs and statuses for the wrong head"
   if [ "${1:-}" != --merge-gate-only ]; then
     jq -n --arg cwd "$target" '{tool_name:"Bash",cwd:$cwd,tool_input:{command:"gh pr merge 42 --squash --match-head-commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}' > "$work/merge-gate-payload.json"
     merge_gate_run() (
@@ -147,22 +146,18 @@ STUB
     printf 'true\n' > "$target/.git/fixture-resolved"
     rc=0; out=$(merge_gate_run 2>&1) || rc=$?
     [ "$rc" -eq 0 ] || fail "resolved finding must allow a clean adopted merge (rc=$rc): $out"
-    echo "ok: HIMMEL-7000 adopted hook refuses unresolved finding and allows resolved finding with green CI"
+    echo "ok: adopted hook refuses unresolved finding and allows resolved finding with green CI"
   fi
   core_lines=$(grep -Ev '^(#|$)' "$repo_root/scripts/ci/ci-trust-paths-core.txt") || fail "no core trust list"
   while IFS= read -r f; do
     grep -qxF -e "$f" "$trust" || fail "the seeded trust list lacks the core line $f"
   done <<< "$core_lines"
-  echo "ok: HIMMEL-7391 the seeded trust list holds every core line"
-  # The adopted repo judged through merge-on-green's anchor: a himmel stand-in
-  # carrying the core list (any trust_path_check refusal there is exit 21).
+  echo "ok: the seeded trust list holds every core line"
   local anchor="$work/core-anchor" sha
   mkdir -p "$anchor/scripts/ci"
   HOME="$home" git -C "$anchor" init -q || exit 1
   HOME="$home" git -C "$anchor" remote add origin https://github.com/yotamleo-org/Himmel.git || exit 1
   cp "$repo_root/scripts/ci/ci-trust-paths-core.txt" "$anchor/scripts/ci/" || exit 1
-  # A local bare origin stands in for GitHub, so a trust-path hit passes the
-  # anchor-current check without the network; remote.origin.url stays github.com.
   HOME="$home" git -C "$anchor" add -A && HOME="$home" git -C "$anchor" -c user.name=fixture \
     -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -q -m anchor || exit 1
   HOME="$home" git clone -q --bare "$anchor" "$work/core-anchor-origin.git" || exit 1
@@ -180,18 +175,17 @@ case "\$2" in
 esac
 STUB
   chmod +x "$work/core-gh" || exit 1
-  core_pr() {  # <file>: branch pr off main touching <file>, print its head
+  core_pr() {
     HOME="$home" git -C "$target" checkout -q -B pr main && printf 'pr\n' >> "$target/$1" \
       && HOME="$home" git -C "$target" add "$1" && HOME="$home" git -C "$target" -c commit.gpgsign=false commit -q -m pr \
       && HOME="$home" git -C "$target" checkout -q main && git -C "$target" rev-parse pr
   }
-  core_check() {  # <head>: trust_path_check for PR 7 at <head> through the stand-in anchor
+  core_check() {
     GH="$work/core-gh" bash -c '. "$1"; shift; trust_path_check "$@"' _ "$repo_root/scripts/lib/go-gate.sh" adopter/project 7 "$1" main "$anchor" 2>&1
   }
   jq -e '(.env.HIMMEL_REPO // null) == null' "$settings" >/dev/null \
     || fail "core/project wrote env.HIMMEL_REPO, an absolute clone path, into the shared file"
   HOME="$home" git -C "$target" add .claude/settings.json || exit 1
-  # R6: the adopter declares its own trust path on the default branch.
   printf '^deploy/\n' >> "$trust" && mkdir -p "$target/deploy" "$target/src" \
     && printf 'deploy\n' > "$target/deploy/prod.sh" && printf 'app\n' > "$target/src/app.sh" \
     && HOME="$home" git -C "$target" add scripts/ci/ci-trust-paths.txt deploy src \
@@ -199,46 +193,41 @@ STUB
   sha=$(core_pr deploy/prod.sh) || exit 1
   rc=0; out=$(core_check "$sha") || rc=$?
   [ "$rc:$out" = '0:hit deploy/prod.sh' ] \
-    || fail "HIMMEL-6995 R6: an adopter-declared path is not a trust-path hit (rc=$rc): $out"
-  # R7 (control): an undeclared path stays none.
+    || fail "R6: an adopter-declared path is not a trust-path hit (rc=$rc): $out"
   sha=$(core_pr src/app.sh) || exit 1
   rc=0; out=$(core_check "$sha") || rc=$?
-  [ "$rc:$out" = '0:none' ] || fail "HIMMEL-6995 R7: an undeclared src/app.sh is not none (rc=$rc): $out"
-  # R8 (control): the added line does not displace a core path.
+  [ "$rc:$out" = '0:none' ] || fail "R7: an undeclared src/app.sh is not none (rc=$rc): $out"
   sha=$(core_pr .claude/settings.json) || exit 1
   rc=0; out=$(core_check "$sha") || rc=$?
   [ "$rc:$out" = '0:hit .claude/settings.json' ] \
-    || fail "HIMMEL-6995 R8: a core path is not a hit beside an adopter line (rc=$rc): $out"
-  echo "ok: HIMMEL-6995 an adopter-declared path is a trust-path hit; an undeclared path stays none; core paths still hit"
-  # R2: the list lacks the core line for .claude/settings.json.
+    || fail "R8: a core path is not a hit beside an adopter line (rc=$rc): $out"
+  echo "ok: an adopter-declared path is a trust-path hit; an undeclared path stays none; core paths still hit"
   grep -vxF '^[.]claude/settings[.]json$' "$trust" > "$work/core-trimmed" && cp "$work/core-trimmed" "$trust" || exit 1
   HOME="$home" git -C "$target" add scripts/ci/ci-trust-paths.txt || exit 1
   HOME="$home" git -C "$target" -c commit.gpgsign=false commit -q -m 'chore: trim the trust list' || exit 1
   sha=$(core_pr .claude/settings.json) || exit 1
   rc=0; out=$(core_check "$sha") || rc=$?
   [ "$rc:$out" = '2:list core-missing ^[.]claude/settings[.]json$' ] \
-    || fail "HIMMEL-7391 R2: a trimmed adopter list let .claude/settings.json through (rc=$rc): $out"
-  # R5 (control): the trimmed list and an undeclared README.md.
+    || fail "R2: a trimmed adopter list let .claude/settings.json through (rc=$rc): $out"
   printf 'readme\n' > "$target/README.md" && HOME="$home" git -C "$target" add README.md \
     && HOME="$home" git -C "$target" -c commit.gpgsign=false commit -q -m readme || exit 1
   sha=$(core_pr README.md) || exit 1
   rc=0; out=$(core_check "$sha") || rc=$?
-  [ "$rc:$out" = '0:none' ] || fail "HIMMEL-7391 R5: an undeclared README.md is not none (rc=$rc): $out"
-  # R1: the list is deleted on the default branch.
+  [ "$rc:$out" = '0:none' ] || fail "R5: an undeclared README.md is not none (rc=$rc): $out"
   HOME="$home" git -C "$target" rm -q scripts/ci/ci-trust-paths.txt \
     && HOME="$home" git -C "$target" -c commit.gpgsign=false commit -q -m 'chore: drop the trust list' || exit 1
   sha=$(core_pr .claude/settings.json) || exit 1
   rc=0; out=$(core_check "$sha") || rc=$?
   case "$rc:$out" in
     '2:list scripts/ci/ci-trust-paths.txt is missing on adopter/project@main'*adopted*) ;;
-    *) fail "HIMMEL-7391 R1: an adopted repo with its list deleted was not refused (rc=$rc): $out" ;;
+    *) fail "R1: an adopted repo with its list deleted was not refused (rc=$rc): $out" ;;
   esac
-  echo "ok: HIMMEL-7391 an adopted repo's deleted or trimmed list refuses; an undeclared path stays none"
+  echo "ok: an adopted repo's deleted or trimmed list refuses; an undeclared path stays none"
   printf '# adopter-owned list\n^private-policy/\n' > "$trust"
   HOME="$home" bash "$adopt" --profile core --scope project --target "$target" >/dev/null || exit 1
   [ "$(cat "$trust")" = $'# adopter-owned list\n^private-policy/' ] \
     || fail "re-adopt overwrote the adopter trust list"
-  echo "ok: HIMMEL-7000 adopted merge gate and transitive helpers are byte-identical; wiring preserves settings and is idempotent; trust list is seeded but never overwritten"
+  echo "ok: adopted merge gate and transitive helpers are byte-identical; wiring preserves settings and is idempotent; trust list is seeded but never overwritten"
   local fresh="$work/merge-gate-fresh-project" ledger="$work/merge-gate-fresh-ledger"
   mkdir -p "$fresh"
   HOME="$home" HIMMEL_PROVENANCE_DIR="$ledger" bash "$adopt" --profile core --scope project --target "$fresh" >/dev/null || exit 1

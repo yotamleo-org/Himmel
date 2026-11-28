@@ -11,7 +11,7 @@
 #
 # Usage: bash scripts/test-e2e-provenance-settings.sh
 set -u
-here="$(cd "$(dirname "$0")" && pwd)"   # <repo>/scripts
+here="$(cd "$(dirname "$0")" && pwd)"
 lib="$here/lib"
 # shellcheck source=scripts/lib/sha256-bin.sh
 . "$lib/sha256-bin.sh"
@@ -23,10 +23,6 @@ command -v jq >/dev/null 2>&1 || { echo "test-e2e-provenance-settings: jq requir
 td="$(mktemp -d "${TMPDIR:-/tmp}/prov-settings.XXXXXX")" || { echo "test-e2e-provenance-settings: mktemp failed" >&2; exit 2; }
 trap 'rm -rf "$td"' EXIT
 HIMMEL_FAKE="C:/fake/himmel"
-# A scratch HOME for the whole run: the ledger defaults to $HOME/.himmel, so this
-# is what keeps the suite off the operator's real ~/.himmel. CLAUDE_CONFIG_DIR is
-# unset (the wire scripts honour it) and HIMMEL_PROVENANCE_DIR / _IID are cleared
-# so the default location and the implicit one-row session are what is exercised.
 export HOME="$td/home"
 unset CLAUDE_CONFIG_DIR HIMMEL_PROVENANCE_DIR HIMMEL_PROVENANCE_IID
 SETTINGS="$HOME/.claude/settings.json"
@@ -34,8 +30,6 @@ LEDGER="$HOME/.himmel/provenance.jsonl"
 mkdir -p "$(dirname "$SETTINGS")" "$td/cwd"
 cd "$td/cwd" || exit 2
 
-# The operator's own settings: an rtk guard, a user statusLine (keys deliberately
-# not in jq -S order) and an MCP allow. No .env, so the wires create it.
 cat > "$SETTINGS" <<'JSON'
 {
   "hooks": {"PreToolUse": [{"matcher":"Bash","hooks":[{"type":"command","command":"bash /opt/rtk-hook-guard.sh"}]}]},
@@ -55,7 +49,6 @@ wires() {
 }
 # shellcheck disable=SC2119 # sha256_hex reads stdin here, by design
 sha() { printf '%s' "$1" | sha256_hex; }
-# rows_of <unit> [op] -- artifact rows for one unit, optionally one op
 rows_of() { jq -c --arg u "$1" --arg o "${2:-}" 'select(.unit==$u and ($o=="" or .op==$o))' "$LEDGER" 2>/dev/null; }
 count_of() { rows_of "$@" | grep -c . ; }
 field() { jq -r "$1" 2>/dev/null; }
@@ -65,7 +58,6 @@ wires
 check "ledger written" "$([ -s "$LEDGER" ] && echo yes || echo no)" "yes"
 check "every ledger line parses" "$(jq -c . "$LEDGER" >/dev/null 2>&1 && echo yes || echo no)" "yes"
 
-# --- /statusLine: the user's own value is replaced, so it is backed up -------------
 check "one /statusLine row"            "$(count_of /statusLine)" "1"
 sl="$(rows_of /statusLine)"
 check "statusLine op=replace"          "$(printf '%s' "$sl" | field .op)" "replace"
@@ -80,7 +72,6 @@ check "statusLine backup exists"             "$([ -f "$bk" ] && echo yes || echo
 check "statusLine backup jq -S-equals the seed" "$(jq -S . "$bk" 2>/dev/null | jq -cS .)" "$SEED_STATUSLINE"
 n_backups_1="$(find "$HOME/.himmel/provenance-backups" -type f | wc -l | tr -d ' ')"
 
-# --- /env: created by the first wire that needs it, once ---------------------------
 check "one /env create row"             "$(count_of /env create)" "1"
 check "/env/CLAUDE_HUD_ALLOW_EXTRA_CMD create" "$(rows_of /env/CLAUDE_HUD_ALLOW_EXTRA_CMD | field .op)" "create"
 check "/env/HIMMEL_REPO create"         "$(rows_of /env/HIMMEL_REPO | field .op)" "create"
@@ -89,7 +80,6 @@ check "/env/HIMMEL_REPO post.sha"       "$(rows_of /env/HIMMEL_REPO | field .pos
 check "/env/LUNA_VAULT_PATH create"     "$(rows_of /env/LUNA_VAULT_PATH | field .op)" "create"
 check "/env/HANDOVER_DIR create"        "$(rows_of /env/HANDOVER_DIR | field .op)" "create"
 
-# --- PreToolUse trio + SessionStart: elements inserted into a container -------------
 check "three PreToolUse insert rows"    "$(count_of /hooks/PreToolUse insert)" "3"
 check "PreToolUse container pre-existed" "$(rows_of /hooks/PreToolUse insert | field .container_created | sort -u)" "false"
 check "PreToolUse elem_sha = post.sha"  "$(rows_of /hooks/PreToolUse insert | jq -r 'select(.elem_sha != .post.sha)' | grep -c .)" "0"
@@ -104,7 +94,6 @@ check "no /hooks row: the operator's hooks object pre-existed" "$(count_of /hook
 check "SessionStart elem_sha = wired hook sha" "$(rows_of /hooks/SessionStart insert | field .elem_sha)" \
   "$(sha "$(jq -cS '.hooks.SessionStart[0].hooks[0]' "$SETTINGS")")"
 
-# --- one session per wire call: every row carries a session and a writer ------------
 check "every artifact row names its writer" "$(jq -r 'select(.kind and (.writer|not))' "$LEDGER" | grep -c .)" "0"
 check "every artifact row carries a manifest row" "$(jq -r 'select(.kind and (.manifest_row|not))' "$LEDGER" | grep -c .)" "0"
 
@@ -125,8 +114,6 @@ check "second HIMMEL_REPO row is a noop"  "$(rows_of /env/HIMMEL_REPO | tail -1 
 check "the second run recorded rows"    "$([ "$(wc -l < "$LEDGER" | tr -d ' ')" -gt "$n_rows_1" ] && echo yes || echo no)" "yes"
 
 echo "==== CHANGED VALUES (replace + backup) ===="
-# A moved clone: every himmel-owned value changes. Each replace backs up the prior
-# value, and the PreToolUse / SessionStart entries are edited in place.
 bash "$lib/wire-himmel-repo.sh"       "$SETTINGS" "C:/moved/himmel" >/dev/null
 bash "$lib/wire-pretooluse-hooks.sh"  "$SETTINGS" "C:/moved/himmel" >/dev/null
 bash "$lib/wire-pretooluse-hooks.sh"  --sessionstart "$SETTINGS" "C:/moved/himmel" "inject-initiative.sh" >/dev/null
@@ -153,13 +140,8 @@ check "project: /hooks writer"          "$(prow /hooks | field .writer)" "wire-p
 check "project PreToolUse rows scope"   "$(jq -r --arg p "$(cd "$td/proj/.claude" && pwd -P)/settings.json" 'select(.unit=="/hooks/PreToolUse" and .path==$p) | .scope' "$LEDGER" | sort -u)" "project"
 
 echo "==== AN EXPLICIT JSON null PRE-STATE IS RECORDED AS null, NOT AS ABSENT ===="
-# `"statusLine": null` / `"env": null` / `"env": {"K": null}` are present-with-null:
-# the row must be pre.state=present with the sha of `null` (and a backup, since the
-# wire replaces it), so a rollback restores the null instead of deleting the key.
 NULLSHA="$(sha null)"
-# null_rows <settings dir> <unit> -- the rows one settings file wrote for one unit
 null_rows() { jq -c --arg u "$2" --arg p "$(cd "$1" && pwd -P)/settings.json" 'select(.unit==$u and .path==$p)' "$LEDGER"; }
-# null_case <label> <settings JSON> <unit> <expected op> <writer lib> <wire arg> [<key>]
 null_case() {
   local label="$1" seed="$2" unit="$3" want_op="$4" wlib="$5" warg="$6" d r bk
   d="$td/null-$label/.claude"; mkdir -p "$d"; printf '%s' "$seed" > "$d/settings.json"
@@ -181,16 +163,12 @@ null_case lv-envkey     '{"env": {"LUNA_VAULT_PATH": null}}'                   /
 null_case hd-env        '{"env": null}'                                        /env                           replace wire-handover-dir.sh "C:/fake/handovers"
 null_case hooks-null     '{"hooks": null}'                                      /hooks                         replace wire-pretooluse-hooks.sh "$HIMMEL_FAKE"
 null_case hd-envkey     '{"env": {"HANDOVER_DIR": null}}'                      /env/HANDOVER_DIR              replace wire-handover-dir.sh "C:/fake/handovers"
-# A null-valued sibling key is not the key being wired: the wired key is still `create`.
 d="$td/null-sibling/.claude"; mkdir -p "$d"; printf '%s' '{"env": {"OTHER": null}}' > "$d/settings.json"
 bash "$lib/wire-himmel-repo.sh" "$d/settings.json" "$HIMMEL_FAKE" >/dev/null
 check "a null SIBLING key leaves the wired key a create" "$(null_rows "$d" /env/HIMMEL_REPO | field .op)" "create"
 check "a null SIBLING key leaves the wired key absent"   "$(null_rows "$d" /env/HIMMEL_REPO | field .pre.state)" "absent"
 
 echo "==== A LEADING ~ IN CLAUDE_CONFIG_DIR IS EXPANDED WHEN CLASSIFYING SCOPE ===="
-# The settings file sits in the user's config dir, spelled `~/tildecfg` in
-# CLAUDE_CONFIG_DIR. Every recorder must classify it `user`, as the hud's own
-# getClaudeConfigDir() does; unexpanded, `cd '~/tildecfg'` fails and it reads `project`.
 TCFG="$HOME/tildecfg"; mkdir -p "$TCFG"
 TSET="$TCFG/settings.json"
 # shellcheck disable=SC2088  # the literal `~/` is the input under test
@@ -204,7 +182,6 @@ CLAUDE_CONFIG_DIR="$TILDE" bash "$lib/wire-pretooluse-hooks.sh" --sessionstart "
 for u in /statusLine /env/HIMMEL_REPO /env/LUNA_VAULT_PATH /env/HANDOVER_DIR /hooks/PreToolUse /hooks/SessionStart; do
   check "tilde CLAUDE_CONFIG_DIR: $u scope=user" "$(null_rows "$TCFG" "$u" | field .scope | sort -u)" "user"
 done
-# Control: the tilde must not over-match -- a settings file elsewhere stays project.
 TPROJ="$td/tilde-proj/.claude"; mkdir -p "$TPROJ"
 CLAUDE_CONFIG_DIR="$TILDE" bash "$lib/wire-himmel-repo.sh" "$TPROJ/settings.json" "$HIMMEL_FAKE" >/dev/null
 check "tilde CLAUDE_CONFIG_DIR: a project settings file stays project" "$(null_rows "$TPROJ" /env/HIMMEL_REPO | field .scope)" "project"
@@ -218,8 +195,6 @@ check "settings still wired"            "$(jq -r .env.HIMMEL_REPO "$S2")" "C:/fa
 check "a warning names the record failure" "$([ "$(printf '%s' "$err" | grep -c 'provenance')" -ge 1 ] && echo yes || echo no)" "yes"
 
 echo "==== A FAILED WRITE STILL FAILS THE WIRE (never a success echo) ===="
-# A directory squatting on the temp path makes the redirect fail, so the settings
-# write itself fails. Recording must not turn that into a reported success.
 for w in himmel-repo:himmelrepo luna-vault:lunavault handover-dir:handoverdir; do
   lib_name="${w%%:*}"; tmp_tag="${w##*:}"
   WF="$td/wf-$lib_name/.claude/settings.json"; mkdir -p "$WF.$tmp_tag.tmp"

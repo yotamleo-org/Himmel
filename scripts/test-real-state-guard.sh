@@ -15,7 +15,6 @@ set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"
 GUARD="$root/scripts/lib/test-run-guard"
-# Pinned to /tmp, not $TMPDIR: a TMPDIR under the home would make every hermetic target here count as real.
 TMP="$(mktemp -d /tmp/real-state-guard.XXXXXX)" || exit 1
 TMP="$(realpath "$TMP")"
 SRV=""
@@ -75,7 +74,6 @@ CLAUDE_STUB="$TMP/boundary/claude"
 mkdir -p "$TMP/boundary"
 printf '#!/bin/bash\n"$@"\n' >"$CLAUDE_STUB"
 chmod +x "$CLAUDE_STUB"
-# as_session <cmd...>: run it the way a real session does, below a process named claude.
 as_session() { "$CLAUDE_STUB" "$@"; }
 
 reset() { : >"$REC"; : >"$REC.atbody"; }
@@ -83,7 +81,6 @@ calls() { grep -c "^$1 " "$REC" || true; }
 check() { bash "$GUARD" check "$@" >"$TMP/g.out" 2>&1; echo $?; }
 session_check() { as_session bash "$GUARD" check "$@" >"$TMP/g.out" 2>&1; echo $?; }
 
-# ---- the detector ----
 real_home="$(getent passwd "$(id -u)" | cut -d: -f6)"
 echo "== detector"
 eq "G1 a test ancestor plus a real target is refused" "$(check g1 "$FAKE_REAL/x")" 77
@@ -120,8 +117,9 @@ cat >"$TMP/real-tool.sh" <<EOF
 #!/usr/bin/env bash
 bash "$GUARD" check mention "$FAKE_REAL/x"
 EOF
+_hash="#"
 eq "N1 test-x.sh named inside a -c body" "$(as_session bash -c "bash '$GUARD' check n1 '$FAKE_REAL/x'; : test-x.sh" >/dev/null 2>&1; echo $?)" 0
-eq "N2 a -lc body starting with a test path" "$(as_session bash -lc "bash '$GUARD' check n2 '$FAKE_REAL/x' #" scripts/test-x.sh >/dev/null 2>&1; echo $?)" 0
+eq "N2 a -lc body starting with a test path" "$(as_session bash -lc "bash '$GUARD' check n2 '$FAKE_REAL/x' ${_hash}" scripts/test-x.sh >/dev/null 2>&1; echo $?)" 0
 eq "N3 test-x.sh as a later argument" "$(as_session bash "$TMP/real-tool.sh" test-x.sh >/dev/null 2>&1; echo $?)" 0
 mkdir -p "$TMP/fix+test-worktree-name"
 cp "$TMP/real-tool.sh" "$TMP/fix+test-worktree-name/tool.sh"
@@ -152,7 +150,6 @@ echo "== failure directions"
 NOBIN="$TMP/nobin"
 mkdir -p "$NOBIN"
 BASH_BIN="$(command -v bash)"
-# Nothing on PATH: uname, id, getent, cut and realpath all fail, so home and every path are unresolved.
 eq "F1 failed reads beside a test signal fail closed" "$(PATH="$NOBIN" "$BASH_BIN" "$GUARD" check f1 "$TMP/scratch/x" >/dev/null 2>&1; echo $?)" 77
 eq "F2 failed reads in a real session do not refuse" "$(PATH="$NOBIN" "$CLAUDE_STUB" "$BASH_BIN" "$GUARD" check f2 "$TMP/scratch/x" >/dev/null 2>&1; echo $?)" 0
 ( setsid bash -c "bash '$GUARD' check orphan '$FAKE_REAL/x'; echo \$? >'$TMP/orphan.rc'" >/dev/null 2>&1 & )
@@ -160,7 +157,6 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$TMP/orphan.rc" ] && break; sleep 0.2; d
 eq "F3 an orphan with no markers and no ancestor is allowed: the pinned residual" "$(cat "$TMP/orphan.rc" 2>/dev/null)" 0
 
 echo "== detector gaps"
-# A passwd home that is a symlink: the stub getent is the suite's seam, the guard asks getent by name.
 GE="$TMP/getent-bin"
 mkdir -p "$GE" "$TMP/realhome-target/.himmel"
 ln -s "$TMP/realhome-target" "$TMP/homelink"
@@ -173,7 +169,6 @@ eq "H1 a path under a symlinked passwd home is real" "$(PATH="$GE:$PATH" check h
 eq "H2 the resolved path under a symlinked passwd home is real" "$(PATH="$GE:$PATH" check h2 "$TMP/realhome-target/.himmel/x")" 77
 eq "H3 negative control: a fixture home outside the symlinked passwd home is allowed" "$(PATH="$GE:$PATH" check h3 "$TMP/scratch/x")" 0
 
-# A runner the list did not name: the process name or argv is the only fact the guard reads.
 cp "$TMP/real-tool.sh" "$TMP/pkg.test"
 eq "U1 mocha is a runner" "$(as_session bash -c "exec -a mocha bash '$TMP/real-tool.sh'" >/dev/null 2>&1; echo $?)" 77
 eq "U2 playwright is a runner" "$(as_session bash -c "exec -a playwright bash '$TMP/real-tool.sh'" >/dev/null 2>&1; echo $?)" 77
@@ -186,8 +181,6 @@ cp "$TMP/real-tool.sh" "$TMP/dir"
 eq "U4b go -C dir test is a runner: the option value is skipped" "$(cd "$TMP" && as_session bash -c 'exec -a go bash -C dir test' >/dev/null 2>&1; echo $?)" 77
 eq "U6 negative control: go with a non-test argument is not a runner" "$(as_session bash -c "exec -a go bash '$TMP/real-tool.sh'" >/dev/null 2>&1; echo $?)" 0
 
-# A real package manager retitles itself, so /proc/<pid>/cmdline is ONE string ("npm test"), not an argv.
-# titled <title>: a real node process retitled that way, with real-tool.sh running below it.
 titled() {
   as_session "$TITLE_NODE" -e "process.title = process.argv[1]; process.exitCode = require('child_process').spawnSync('bash', [process.argv[2]], { stdio: 'ignore' }).status" "$1" "$TMP/real-tool.sh" >/dev/null 2>&1
   echo $?
@@ -219,8 +212,6 @@ else
   echo "SKIP - U5 to U28: no real node on PATH before the recorder dir"
 fi
 
-# The refusal names a command that runs. The guest line is run through guest-exec.sh with a stub SDK that
-# joins argv with a space and hands it to bash -c in the fixture guest home, as vmsdk.py's exec does.
 cat >"$TMP/vmsdk-stub.py" <<'PY'
 import os, subprocess, sys
 rest = sys.argv[3:]
@@ -259,12 +250,10 @@ git -C "$WR" checkout -q --detach
 (cd "$WR" && as_session bash scripts/test-w.sh >"$TMP/w.out" 2>&1)
 has "W6 a detached HEAD prints the <branch> placeholder" "$TMP/w.out" "himmel-ar-1 clone <branch>"
 
-# A detached test that is still alive keeps its test ancestor, so it is refused.
 ( setsid bash -c "bash '$TMP/test-inner.sh' >/dev/null 2>&1; echo \$? >'$TMP/orphan2.rc'" >/dev/null 2>&1 & )
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$TMP/orphan2.rc" ] && break; sleep 0.2; done
 eq "D1 a detached test with a live test ancestor is refused" "$(cat "$TMP/orphan2.rc" 2>/dev/null)" 77
 
-# Pinned residuals: no door runs for these, so the guard is never asked. Closing them needs a sandbox.
 printf x >"$FAKE_REAL/redirect-out"
 if [ -s "$FAKE_REAL/redirect-out" ]; then pass "X1 residual: a plain redirect from a test reaches the file, no door runs"; else fail "X1 residual pin"; fi
 reset
@@ -283,7 +272,6 @@ echo "== the VM check"
   [ "$rc" = "$([ "$on_vm" = 1 ] && echo 0 || echo 77)" ]
 ) || fails=$((fails + 1))
 
-# ---- the doors ----
 echo "== keyring door"
 HS="$root/scripts/lib/himmel-secrets"
 reset
@@ -303,22 +291,22 @@ if grep -q '^secret-tool lookup' "$REC"; then pass "K4 a read is not refused"; e
 
 echo "== inbox door"
 SEND="$root/scripts/handover/chief-kit/inbox-send.sh"
-INBOX="$HANDOVER_DIR/inbox/HIMMEL-1-chief.md"
-rc=0; bash "$SEND" HIMMEL-1-chief "from a test" >"$TMP/i.out" 2>&1 || rc=$?
+INBOX="$HANDOVER_DIR/inbox/ACME-1-chief.md"
+rc=0; bash "$SEND" ACME-1-chief "from a test" >"$TMP/i.out" 2>&1 || rc=$?
 eq "I1 a test's send to a real inbox exits 77" "$rc" 77
 if [ -e "$INBOX" ]; then fail "I1 a test's send wrote the real inbox"; else pass "I1 a test's send wrote nothing"; fi
 has "I1 the refusal names the VM command" "$TMP/i.out" "scripts/vm/"
-as_session bash "$SEND" HIMMEL-1-chief "from a session" >/dev/null 2>&1
+as_session bash "$SEND" ACME-1-chief "from a session" >/dev/null 2>&1
 if grep -q 'from a session' "$INBOX" 2>/dev/null; then pass "I2 a real session's send arrives"; else fail "I2 a real session's send arrives"; fi
-HANDOVER_DIR="$TMP/hermetic-handovers" bash "$SEND" HIMMEL-1-chief "hermetic" >/dev/null 2>&1
-if grep -q hermetic "$TMP/hermetic-handovers/inbox/HIMMEL-1-chief.md" 2>/dev/null; then pass "I3 a send to a temp root stays local"; else fail "I3 a send to a temp root stays local"; fi
+HANDOVER_DIR="$TMP/hermetic-handovers" bash "$SEND" ACME-1-chief "hermetic" >/dev/null 2>&1
+if grep -q hermetic "$TMP/hermetic-handovers/inbox/ACME-1-chief.md" 2>/dev/null; then pass "I3 a send to a temp root stays local"; else fail "I3 a send to a temp root stays local"; fi
 
 echo "== notifier door"
 NOTIFY="$root/scripts/eval/worker-digest/failure-route-notify.sh"
 SWEEP="$TMP/sweep"
-printf '#!/usr/bin/env bash\nprintf "slug=HIMMEL-2-chief age=5s status=OK\\n"\n' >"$SWEEP"
+printf '#!/usr/bin/env bash\nprintf "slug=ACME-2-chief age=5s status=OK\\n"\n' >"$SWEEP"
 chmod +x "$SWEEP"
-INBOX2="$HANDOVER_DIR/inbox/HIMMEL-2-chief.md"
+INBOX2="$HANDOVER_DIR/inbox/ACME-2-chief.md"
 reset
 rc=0; FAILURE_ROUTE_SWEEP_CMD="$SWEEP" bash "$NOTIFY" chief "from a test" >"$TMP/n.out" 2>&1 || rc=$?
 eq "R1 the notifier's chief line from a test exits 77" "$rc" 77
@@ -342,9 +330,9 @@ echo "== plan-index door"
 PI="$root/scripts/roadmap/plan-index.sh"
 plan="$TMP/plan"
 mkdir -p "$plan/stage1" "$plan/stage3"
-printf 'key\ttheme\tepic\tgoals\timpact\timpact_evidence\talignment\tdeps\tdup_of\tclose_flag\tclose_evidence\tnotes\nHIMMEL-111\tKnowledge substrate\tHIMMEL-100\tG7;G3\t2\te\t0.5\t\t\tnone\t\tn\n' >"$plan/stage1/C01.tsv"
-printf 'key\tuser_impact\tissue_plain\nHIMMEL-111\tinternal\tA plain sentence.\n' >"$plan/stage1/C01.explain.tsv"
-printf 'key\troi\tconfidence\teffort_mid\trank\tversion\tcommit\tslice_effort\tlayer\treason\nHIMMEL-111\t1\t1\t1\t1\tv1.0.1\tcommitted\t\tbugs\twhy-one\n' >"$plan/stage3/placement.tsv"
+printf 'key\ttheme\tepic\tgoals\timpact\timpact_evidence\talignment\tdeps\tdup_of\tclose_flag\tclose_evidence\tnotes\nACME-111\tKnowledge substrate\tACME-100\tG7;G3\t2\te\t0.5\t\t\tnone\t\tn\n' >"$plan/stage1/C01.tsv"
+printf 'key\tuser_impact\tissue_plain\nACME-111\tinternal\tA plain sentence.\n' >"$plan/stage1/C01.explain.tsv"
+printf 'key\troi\tconfidence\teffort_mid\trank\tversion\tcommit\tslice_effort\tlayer\treason\nACME-111\t1\t1\t1\t1\tv1.0.1\tcommitted\t\tbugs\twhy-one\n' >"$plan/stage3/placement.tsv"
 printf '{"stage":3}\n' >"$plan/stage3/meta.json"
 reset
 rc=0; bash "$PI" --refresh --plan-dir "$plan" --out "$FAKE_REAL/plan-out" >"$TMP/p.out" 2>&1 || rc=$?
@@ -436,7 +424,6 @@ EOF
   rc=0; as_session env HIMMEL_RELEASE_STATE_DIR="$TMP/jc-state" HIMMEL_RELEASE_KEY_DIR="$TMP/jr-keys" "${DOOR[@]}" release "${JR_ATTEMPT[@]}" >"$TMP/j.out" 2>&1 || rc=$?
   eq "JC an unfenced operator attempt with no preload records, rc 0" "$rc" 0
   has "JC the attempt is recorded" "$TMP/j.out" "attempt recorded"
-  # The mint has its own door: a temp ledger passes J1's, and homedir() follows a fixture HOME, so the default key path looks temp.
   KEY_HOME="$TMP/key-home"
   mkdir -p "$KEY_HOME"
   rc=0; env -u HIMMEL_RELEASE_KEY_DIR HOME="$KEY_HOME" HIMMEL_RELEASE_STATE_DIR="$TMP/key-state-a" "${DECLARE[@]}" >"$TMP/j.out" 2>&1 || rc=$?
@@ -449,7 +436,6 @@ EOF
   if [ -e "$TMP/key-temp/R8752.key" ]; then pass "K3 a test naming a temp key dir still mints there"; else fail "K3 a test naming a temp key dir still mints there ($(head -c 300 "$TMP/j.out"))"; fi
   "$CLAUDE_STUB" env -u HIMMEL_RELEASE_KEY_DIR HOME="$KEY_HOME" HIMMEL_RELEASE_STATE_DIR="$TMP/key-state-d" "${DECLARE_DOOR[@]}" >"$TMP/j.out" 2>&1
   if [ -e "$KEY_HOME/.config/himmel/release/R8752.key" ]; then pass "K4 a real session still mints the default key"; else fail "K4 a real session still mints the default key ($(head -c 300 "$TMP/j.out"))"; fi
-  # leaks --comment posts a real comment. Jira here is a local recorder, so a door that lets a run through shows as a request.
   HTTPLOG="$TMP/http.log"
   : >"$HTTPLOG"
   cat >"$TMP/rec-server.py" <<'PY'
@@ -481,7 +467,6 @@ PY
   python3 -I "$TMP/rec-server.py" "$HTTPLOG" "$TMP/port" >/dev/null 2>&1 &
   SRV=$!
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$TMP/port" ] && break; sleep 0.2; done
-  # A mirror of K-1 alone (no leak) and one with K-2 too (a leak): the recorder answers, so a run that gets through shows as a POST.
   : >"$TMP/ledger.jsonl"
   for m in mirror-none mirror-leak; do
     mkdir -p "$TMP/$m"
@@ -503,12 +488,9 @@ PY
   as_session "${LEAKS[@]}" --comment >"$TMP/j.out" 2>&1
   if grep -q 'REFUSED' "$TMP/j.out"; then fail "J6 a real session's leaks --comment was refused"; else pass "J6 a real session's leaks --comment is not refused"; fi
   if grep -q '^POST .*/issue/K-2/comment' "$HTTPLOG"; then pass "J6 a real session's leaks --comment posts its comment"; else fail "J6 a real session's leaks --comment posts its comment ($(head -c 300 "$HTTPLOG") $(head -c 300 "$TMP/j.out"))"; fi
-  # J7/J8: the door must refuse on the Jira post itself, not only on the release root. A temp root, or no root at all, leaves the root door open.
   : >"$HTTPLOG"
   J7=(env HIMMEL_RELEASE_STATE_DIR="$TMP/j7-queue" JIRA_BASE_URL=http://jira.invalid JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token HIMMEL_ADMISSIONS_LEDGER="$TMP/ledger.jsonl" "$REAL_BUN" "$J" release leaks v1.1.3 --mirror-root "$TMP/mirror-leak" --comment)
-  # The guard prints REFUSED before the door acts, so the proof is the door's own message and no host lookup:
-  # a run that got past the door fails on DNS for jira.invalid, which never resolves.
-  j_post_refused() { # <label> <cmd...>
+  j_post_refused() {
     local label="$1" jrc=0
     shift
     "$@" >"$TMP/j.out" 2>&1 || jrc=$?
@@ -519,7 +501,6 @@ PY
   j_post_refused "J7 a test's leaks --comment with a temp release root" "${J7[@]}"
   J8=(env -u USER_SLUG -u HIMMEL_RELEASE_STATE_DIR JIRA_BASE_URL=http://jira.invalid JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token HIMMEL_ADMISSIONS_LEDGER="$TMP/ledger.jsonl" "$REAL_BUN" "$J" release leaks v1.1.3 --mirror-root "$TMP/mirror-leak" --comment)
   j_post_refused "J8 a test's leaks --comment with no release root at all" "${J8[@]}"
-  # J9: the production path. A real session posting to a non-loopback Jira is not refused and reaches the host lookup.
   as_session "${J7[@]}" >"$TMP/j.out" 2>&1
   if grep -q 'nothing was posted' "$TMP/j.out"; then fail "J9 a real session's leaks --comment to a non-loopback Jira was refused"; else pass "J9 a real session's leaks --comment to a non-loopback Jira is not refused"; fi
   has "J9 a real session's leaks --comment reaches the Jira host lookup" "$TMP/j.out" "ENOTFOUND"
@@ -543,7 +524,6 @@ cat >"$TMP/watch-run.sh" <<'EOF'
 merge_watch_alert o/r 2 fed456abc "a rule"
 EOF
 n=0
-# alert_env <cmd...>: the alert's own env under a fresh sentinel dir, so no row is deduped by another.
 alert_env() { n=$((n + 1)); env TELEGRAM_ACCESS_PATH="$TMP/access.json" MERGE_BLOCK_ALERT_DIR="$TMP/sent-$n" "$@" >/dev/null 2>&1; }
 reset
 alert_env bash "$TMP/alert-run.sh" "$MBA"
@@ -565,7 +545,6 @@ eq "M4 a real alert still goes with the guard missing" "$(calls bun)" 1
 reset
 alert_env bash "$TMP/alert-run.sh" "$TMP/mba-crash/merge-block-alert.sh"
 eq "M5 a real alert still goes with the guard crashing" "$(calls bun)" 1
-# merge-on-green's own two lines (the source and block_alert), taken from the file, not copied.
 # shellcheck disable=SC2016
 grep -E '^\. "\$himmel_repo/scripts/lib/merge-block-alert\.sh"|^block_alert\(\)' "$root/scripts/handover/merge-on-green.sh" >"$TMP/mog-alert.lib"
 eq "MOG0 merge-on-green still sources the alert and defines block_alert" "$(wc -l <"$TMP/mog-alert.lib" | tr -d ' ')" 2
@@ -586,7 +565,6 @@ eq "MOG2 the same alert from a test sends nothing" "$(calls bun)" 0
 BR="$FAKE_REAL/bridge"
 mkdir -p "$BR/consoles"
 CHIEF_INBOX="$BR/consoles/chiefx.md"
-# The inbox append needs a real node, so these rows leave the recorder bin off PATH.
 NODEPATH="${PATH#"$BIN":}"
 watch_env() { alert_env HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=chiefx MERGE_WATCH_POST_GO=1 MERGE_WATCH_ALERT_BRIDGE_ROOT="$BR" PATH="$NODEPATH" "$@"; }
 : >"$CHIEF_INBOX"
@@ -594,7 +572,6 @@ watch_env bash "$TMP/watch-run.sh" "$MBA"
 eq "M6 a test's route to a real bridge appends nothing" "$(wc -c <"$CHIEF_INBOX" | tr -d ' ')" 0
 watch_env "$CLAUDE_STUB" bash "$TMP/watch-run.sh" "$MBA"
 has "M7 a real route to the bridge appends" "$CHIEF_INBOX" "[merge-watch o/r#2]"
-# M8: a refused send is not a delivered one. The test's refusal leaves no sentinel, so a real alert for the same head still goes.
 mkdir -p "$TMP/sent-m8" "$TMP/sent-m8w"
 reset
 alert_env MERGE_BLOCK_ALERT_DIR="$TMP/sent-m8" bash "$TMP/alert-run.sh" "$MBA"
@@ -606,8 +583,6 @@ watch_env MERGE_BLOCK_ALERT_DIR="$TMP/sent-m8w" bash "$TMP/watch-run.sh" "$MBA"
 eq "M8 a test's refused chief route leaves no sentinel" "$(find "$TMP/sent-m8w" -type f | wc -l | tr -d ' ')" 0
 watch_env MERGE_BLOCK_ALERT_DIR="$TMP/sent-m8w" "$CLAUDE_STUB" bash "$TMP/watch-run.sh" "$MBA"
 has "M8 a real route for the same head after a refusal still appends" "$CHIEF_INBOX" "[merge-watch o/r#2]"
-# M9: a refused send crosses the process boundary as exit 77. Through it cadence-alert.sh records neither a
-# delivery (the sentinel) nor a failed send (the marker doctor warns on).
 reset
 rc=0; env TELEGRAM_ACCESS_PATH="$TMP/access.json" bash "$root/scripts/luna/vault-stall-alert.sh" "from a test" >/dev/null 2>&1 || rc=$?
 eq "M9 a test's refused vault-stall alert exits 77" "$rc" 77
@@ -651,21 +626,16 @@ has "C4 a real tick's steering-cull proposal appends" "$SC_INBOX" "[steering-cul
 echo "== doc mirror door"
 DOC="$FAKE_REAL/handovers/doc-d1.md"
 printf '# doc\n\n## Chief Rulings (newest at the bottom)\n' >"$DOC"
-rc=0; HIMMEL_CONSOLE_RUNDIR="$TMP/rundir" HANDOVER_DIR="$TMP/hermetic-handovers" bash "$SEND" HIMMEL-1-chief "mirror from a test" --doc "$DOC" >"$TMP/d.out" 2>&1 || rc=$?
+rc=0; HIMMEL_CONSOLE_RUNDIR="$TMP/rundir" HANDOVER_DIR="$TMP/hermetic-handovers" bash "$SEND" ACME-1-chief "mirror from a test" --doc "$DOC" >"$TMP/d.out" 2>&1 || rc=$?
 eq "D1 a test's send with a real doc mirror exits 77" "$rc" 77
 if grep -q 'mirror from a test' "$DOC"; then fail "D1 a test wrote the real doc mirror"; else pass "D1 a test wrote nothing to the real doc"; fi
-HIMMEL_CONSOLE_RUNDIR="$TMP/rundir" HANDOVER_DIR="$TMP/hermetic-handovers" as_session bash "$SEND" HIMMEL-1-chief "mirror from a session" --doc "$DOC" >/dev/null 2>&1
+HIMMEL_CONSOLE_RUNDIR="$TMP/rundir" HANDOVER_DIR="$TMP/hermetic-handovers" as_session bash "$SEND" ACME-1-chief "mirror from a session" --doc "$DOC" >/dev/null 2>&1
 has "D2 a real session's doc mirror is written" "$DOC" "mirror from a session"
 TDOC="$TMP/hermetic-handovers/doc-d3.md"
 printf '# doc\n\n## Chief Rulings (newest at the bottom)\n' >"$TDOC"
-HIMMEL_CONSOLE_RUNDIR="$TMP/rundir" HANDOVER_DIR="$TMP/hermetic-handovers" bash "$SEND" HIMMEL-1-chief "mirror hermetic" --doc "$TDOC" >/dev/null 2>&1
+HIMMEL_CONSOLE_RUNDIR="$TMP/rundir" HANDOVER_DIR="$TMP/hermetic-handovers" bash "$SEND" ACME-1-chief "mirror hermetic" --doc "$TDOC" >/dev/null 2>&1
 has "D3 a send with a temp doc stays local" "$TDOC" "mirror hermetic"
 
-# ---- the scheduler, the second Telegram sender and the Jira post doors ----
-# Every tool is a recorder first on PATH (asserted below), so a door that fails to refuse reaches a
-# recorder, never the real crontab, atd or Telegram. SCH rows: arm-resume's crontab and at writes.
-# CAS rows: the config-audit alert's chief-route sender. JP rows: release apply, release rm-run and jira
-# create, each against a Jira host that never resolves, so a run past the door shows as a host lookup.
 echo "== scheduler, config-audit sender and Jira post doors"
 unset CRON_LIST
 cat >"$BIN/sched-recorder" <<'STUB'
@@ -685,7 +655,6 @@ for tool in crontab at atrm atq; do
   [ "$(command -v "$tool")" = "$BIN/$tool" ] || { echo "FAIL - suite guard: $tool does not resolve to the recorder"; exit 1; }
 done
 calls_exact() { grep -c -x -- "$1" "$REC" || true; }
-# at_jobs: at -t submissions with a timestamp, so a changed scheduling call does not count.
 at_jobs() { grep -c -E '^at -t [0-9]{8,12}$' "$REC" || true; }
 
 ARM="$root/scripts/handover/arm-resume.sh"
@@ -696,7 +665,6 @@ git init -q "$TMP/arm-docs"
 # shellcheck disable=SC2016 # the stub's own $1, expanded when it runs
 printf '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.296 (Claude Code)"; exit 0; fi\nexit 0\n' >"$ARMBIN/claude"
 chmod +x "$ARMBIN/claude"
-# arm-resume resolves its plugin profile with node, so the arm gets the real one; no scheduler tool is behind it.
 REAL_NODE="$(PATH="${PATH#"$BIN":}" command -v node || true)"
 [ -n "$REAL_NODE" ] && ln -sf "$REAL_NODE" "$ARMBIN/node"
 printf '%s' '{"oauthAccount":{"accountUuid":"uuid-real-state-guard"}}' >"$TMP/claude-account.json"
@@ -710,17 +678,14 @@ ARM_ENV=(env PATH="$ARMBIN:$PATH" FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 ARM_TER
   CADENCE_USAGE_CACHE="$TMP/bank-cache.json" CLAUDE_USAGE_CACHE="$TMP/bank-cache.json"
   CLAUDE_ACCOUNT_CONFIG="$TMP/claude-account.json" HANDOVER_DIR="$TMP/arm-docs/handovers")
 
-# SCH1/SCH2: the crontab install (the macOS shape and the Linux fallback), forced with OSTYPE.
 reset
 rc=0; "${ARM_ENV[@]}" OSTYPE=darwin23 bash "$ARM" --time "$ARM_TIME" --handover "$ARM_DOC" >"$TMP/s.out" 2>&1 || rc=$?
 eq "SCH1 a test's crontab arm exits 77" "$rc" 77
 eq "SCH1 a test's crontab arm installs nothing" "$(calls_exact 'crontab -')" 0
-# A door that refuses late (after the runner dir or the runner script) would pass the row above.
 if [ -e "$TMP/arm-runners" ]; then fail "SCH1 a refused arm created the runner dir"; else pass "SCH1 a refused arm left the runner dir uncreated"; fi
 reset
 as_session "${ARM_ENV[@]}" OSTYPE=darwin23 bash "$ARM" --time "$ARM_TIME" --handover "$ARM_DOC" >"$TMP/s.out" 2>&1
 eq "SCH2 a real session's crontab arm installs its entry" "$(calls_exact 'crontab -')" 1
-# SCH3/SCH4: the at job.
 reset
 rc=0; "${ARM_ENV[@]}" bash "$ARM" --time "$ARM_TIME" --handover "$ARM_DOC" >"$TMP/s.out" 2>&1 || rc=$?
 eq "SCH3 a test's at arm exits 77" "$rc" 77
@@ -730,7 +695,6 @@ as_session "${ARM_ENV[@]}" bash "$ARM" --time "$ARM_TIME" --handover "$ARM_DOC" 
 eq "SCH4 a real session's at arm schedules its job" "$(at_jobs)" 1
 has "SCH4 the job body carries the resume marker" "$REC.atbody" "# HIMMEL-Resume-"
 
-# CAS1/CAS2: the config-audit alert's Telegram sender is the chief-route bun call.
 CA_ACCESS="$TMP/ca-access.json"
 printf '{"allowFrom":["12345"]}\n' >"$CA_ACCESS"
 # shellcheck disable=SC2016 # the inline script's own $1, expanded by the child bash
@@ -740,20 +704,18 @@ reset
 "${CA_ALERT[@]}" >/dev/null 2>&1
 eq "CAS1 a test's config alert sends no Telegram message" "$(calls bun)" 0
 reset
-# The real node comes first so the operator chat id is read from the access file; the recorded call must carry it.
 mkdir -p "$TMP/node-only"
 ln -sf "$(PATH="${PATH#"$BIN":}" command -v node)" "$TMP/node-only/node"
 as_session env PATH="$TMP/node-only:$PATH" "${CA_ALERT[@]}" >/dev/null 2>&1
 eq "CAS2 a real session's config alert sends its Telegram message" "$(calls bun)" 1
 has "CAS2 the sender is told the operator chat" "$REC" "reply --kind config-audit 12345"
 
-# JP rows: release apply, release rm-run and jira create post to Jira.
 if [ -n "$REAL_BUN" ] && [ -d "$root/scripts/jira/node_modules/commander" ]; then
   J="$root/scripts/jira/src/index.ts"
   VENV=(env HIMMEL_RELEASE_STATE_DIR="$TMP/v-queue" JIRA_BASE_URL=http://jira.invalid JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token JIRA_PROJECT_KEY=HIMMEL)
   V_BODY="$(printf '## Impact\nx\n\n## What\nx\n\n## Why\nx\n\n## Plan\n- x\n\n## DoD\n- x\n\n## Proof\nx\n\n## Agent detail\nx\n')"
   V_CREATE=("$REAL_BUN" "$J" create --type Task --title "from a test" --desc "$V_BODY" --labels standalone --backlog --proposed-version backlog --why "a test must not file this")
-  v_refused() { # <label> <cmd...>
+  v_refused() {
     local label="$1" vrc=0
     shift
     "$@" >"$TMP/v.out" 2>&1 || vrc=$?
@@ -761,7 +723,7 @@ if [ -n "$REAL_BUN" ] && [ -d "$root/scripts/jira/node_modules/commander" ]; the
     has "$label is refused at the door" "$TMP/v.out" "refused, nothing was posted"
     if grep -q 'ENOTFOUND' "$TMP/v.out"; then fail "$label reached the Jira host lookup"; else pass "$label never looked up the Jira host"; fi
   }
-  v_open() { # <label> <downstream text the run must reach> <cmd...>
+  v_open() {
     local label="$1" want="$2"
     shift 2
     "$@" >"$TMP/v.out" 2>&1
@@ -777,9 +739,7 @@ else
   echo "SKIP - JP rows: no bun or no scripts/jira/node_modules here; the node-suites vitest rows in release.test.ts and create.test.ts (post door from a test on the station) gate the same doors"
 fi
 
-# SCH5-SCH8, CAS3/CAS4: a missing or crashing guard fails open, as M4/M5 do for the merge alert. The mirror is
-# the repo with every entry symlinked except the script under test (copied) and scripts/lib/test-run-guard.
-mk_mirror() { # <dir> <missing|crash>
+mk_mirror() {
   local d="$1" mode="$2" e
   mkdir -p "$d/scripts/lib" "$d/scripts/handover"
   for e in "$root"/* "$root"/.[!.]*; do [ "${e##*/}" = scripts ] || ln -s "$e" "$d/${e##*/}"; done
@@ -795,7 +755,6 @@ mk_mirror() { # <dir> <missing|crash>
 }
 mk_mirror "$TMP/mir-missing" missing
 mk_mirror "$TMP/mir-crash" crash
-# The fail-open rows below mean nothing unless the mirror's guard really is missing or really crashes with 1.
 if [ -e "$TMP/mir-missing/scripts/lib/test-run-guard" ]; then fail "MIR the missing-guard mirror holds a guard"; else pass "MIR the missing-guard mirror has no guard"; fi
 rc=0; bash "$TMP/mir-crash/scripts/lib/test-run-guard" check mir "$FAKE_REAL/x" >/dev/null 2>&1 || rc=$?
 eq "MIR the crash mirror's guard exits 1" "$rc" 1
@@ -815,7 +774,6 @@ for mode in missing crash; do
   eq "$n_ca a test's config alert still sends with the guard $mode" "$(calls bun)" 1
 done
 
-# SCH9/SCH10: a stub crontab or at outside the real-tool dirs stays allowed for a test (the door asks --tool, not --real).
 mkdir -p "$TMP/stubtools"
 cp "$BIN/sched-recorder" "$TMP/stubtools/crontab"
 cp "$BIN/sched-recorder" "$TMP/stubtools/at"
@@ -830,8 +788,6 @@ rc=0; "${STUB_ARM[@]}" OSTYPE=darwin23 bash "$ARM" --time "$ARM_TIME" --handover
 eq "SCH10 a test's crontab arm with a stub crontab is not refused" "$([ "$rc" = 77 ] && echo refused || echo ok)" ok
 eq "SCH10 the stub crontab was reached" "$(calls_exact 'crontab -')" 1
 
-# SCH11/SCH12: a stub crontab does not open the door when the runner dir is a real path: the runner script and
-# the log dir are real writes whatever scheduler follows.
 reset
 rc=0; "${STUB_ARM[@]}" OSTYPE=darwin23 ARM_RUNNER_DIR="$FAKE_REAL/arm-runners-real" bash "$ARM" --time "$ARM_TIME" --handover "$ARM_DOC" >"$TMP/s.out" 2>&1 || rc=$?
 eq "SCH11 a test's crontab arm with a stub crontab and a real runner dir exits 77" "$rc" 77
@@ -842,8 +798,6 @@ as_session "${STUB_ARM[@]}" OSTYPE=darwin23 ARM_RUNNER_DIR="$FAKE_REAL/arm-runne
 eq "SCH12 a real session's arm with a real runner dir installs" "$(calls_exact 'crontab -')" 1
 rm -rf "$FAKE_REAL/arm-runners-real"
 
-# ARD rows: the superseded-arm removal. The functions are taken from arm-resume.sh, not copied, and run as the
-# script runs them (soft, after the new arm stands). A stub at lets the new arm through while atrm or crontab is real.
 awk '/^(_scheduler_remove_door|_crontab_delete|delete_existing)\(\) \{/ { p = 1 } p { print } /^\}/ { p = 0 }' "$ARM" >"$TMP/del.lib"
 eq "ARD0 the removal functions were taken from arm-resume.sh" "$(grep -c '^[a-z_]*() {' "$TMP/del.lib")" 3
 cat >"$TMP/del-run.sh" <<'EOF'
@@ -875,10 +829,6 @@ reset
 CRON_LIST="$TMP/cron-ard" as_session bash "$TMP/del-run.sh" "$ARD_DIR" "$TMP/del.lib" '0 7 * * * run.sh # HIMMEL-Resume-ard' soft >"$TMP/ard.out" 2>&1
 eq "ARD5 a real session's removal of a crontab line rewrites the crontab" "$(calls_exact 'crontab -')" 1
 
-# ---- the cadence crontab doors ----
-# Each cadence script arms and disarms through its own crontab writer. XA: a test's arm installs nothing and writes
-# no runner; XB: a real session's arm installs and writes its runner; XC/XD: the same for disarm of a seeded
-# entry; XE: a stub crontab with a temp runner dir stays local. The recorder crontab answers `-l` from $CRON_LIST.
 echo "== cadence crontab doors"
 CADENCE_ROWS=(
   "SC|scripts/cleanup/steering-cull-cadence.sh|STEERING_CULL|HIMMEL-SteeringCull|--proposal-dir $TMP/cad-prop"
@@ -928,7 +878,6 @@ for row in "${CADENCE_ROWS[@]}"; do
   rc="$(env "${pfx}_CRONTAB=$TMP/stubtools/crontab" "${pfx}_RUNNER_DIR=$HD" "${pfx}_STATE_DIR=$TMP/cad-state-$id" bash "$S" arm $armargs >"$TMP/cad.out" 2>&1; echo $?)"
   eq "${id}E a stub crontab with a temp runner dir is not refused" "$([ "$rc" = 77 ] && echo refused || echo ok)" ok
   eq "${id}E the stub crontab was reached" "$(calls_exact 'crontab -')" 1
-  # XF/XG: each target decides alone. XF a real crontab with a temp runner dir; XG a stub crontab with a real runner dir.
   reset
   HF="$TMP/hermetic-runner-f-$id"
   # shellcheck disable=SC2086
@@ -947,7 +896,6 @@ for row in "${CADENCE_ROWS[@]}"; do
   rc="$(env "${pfx}_CRONTAB=$TMP/stubtools/crontab" "${pfx}_RUNNER_DIR=$RD" "${pfx}_STATE_DIR=$TMP/cad-state-$id" HIMMEL_DOCTOR_STATE_DIR="$TMP/cad-state-$id" CRON_LIST="$TMP/cron-list-$id" bash "$S" disarm >"$TMP/cad.out" 2>&1; echo $?)"
   eq "${id}I a stub crontab with a real runner dir is refused on disarm" "$rc" 77
 done
-# A multi-word crontab command is judged by its first word: "env crontab" is a system tool, not a stub.
 reset
 rc="$(env SCORECARD_CRONTAB="env crontab" SCORECARD_RUNNER_DIR="$TMP/hermetic-runner-ssm" SCORECARD_STATE_DIR="$TMP/cad-state-ssm" bash "$root/scripts/eval/stability-scorecard.sh" arm >"$TMP/cad.out" 2>&1; echo $?)"
 eq "SSM a multi-word crontab command with a temp runner dir is refused" "$rc" 77
@@ -957,10 +905,7 @@ rc="$(env SCORECARD_CRONTAB="env crontab" SCORECARD_RUNNER_DIR="$TMP/hermetic-ru
 eq "SSM a multi-word crontab command with a temp runner dir is refused on disarm" "$rc" 77
 eq "SSM and rewrites no crontab on disarm" "$(calls_exact 'crontab -')" 0
 
-# ---- the vault, config and index writer doors ----
 echo "== vault, config and index writer doors"
-# LU rows: luna-upgrade-all apply and restore. The door sits before the vault is classified, so a vault with only
-# .obsidian/ is enough: a run past the door stops at "unstamped", and a refused run says nothing of the sort.
 LU="$root/scripts/luna-upgrade-all.sh"
 mkdir -p "$FAKE_REAL/lu-vault/.obsidian"
 rc=0; bash "$LU" apply --vault "$FAKE_REAL/lu-vault" >"$TMP/lu.out" 2>&1 || rc=$?
@@ -979,7 +924,6 @@ mkdir -p "$TMP/lu-hermetic/.obsidian"
 rc=0; bash "$LU" apply --vault "$TMP/lu-hermetic" >"$TMP/lu.out" 2>&1 || rc=$?
 eq "LU6 a test's apply on a temp vault stays local" "$([ "$rc" = 77 ] && echo refused || echo ok)" ok
 
-# ME rows: migrate-env-config writes ~/.himmel/himmel.conf and a vault's .himmel.
 ME="$root/scripts/setup/migrate-env-config.sh"
 printf 'HIMMEL_INITIATIVE=prcheck\n' >"$TMP/me.env"
 MHOME="$FAKE_REAL/mhome"
@@ -996,7 +940,6 @@ rc=0; env HOME="$TMP/me-hermetic-home2" bash "$ME" --env "$TMP/me.env" --vault "
 eq "ME4 a test's --vault link into a real vault exits 77" "$rc" 77
 if [ -e "$FAKE_REAL/me-vault" ]; then fail "ME4 a test created the real vault dir"; else pass "ME4 a test created no vault dir"; fi
 
-# AU rows: ast-update rebuilds <corpus>/graphify-out. graphify is a recorder.
 AU="$root/scripts/graphify/ast-update.sh"
 mkdir -p "$FAKE_REAL/au-corpus"
 reset
@@ -1012,8 +955,6 @@ reset
 bash "$AU" "$TMP/au-hermetic" >"$TMP/au.out" 2>&1
 has "AU3 a test's ast-update on a temp corpus stays local" "$REC" "graphify update"
 
-# GC rows: graph-cadence. Every worker script is a recorder and the repo is empty, so a run past the door
-# fails at its first git step; the proof is what it wrote before that.
 GCS="$root/scripts/graphify/graph-cadence.sh"
 git init -q "$FAKE_REAL/gc-himmel"
 GC_ENV=(env GRAPH_CADENCE_HIMMEL_ROOT="$FAKE_REAL/gc-himmel" GRAPH_CADENCE_DOTENV_ROOT="$TMP/gc-dotenv" GRAPH_CADENCE_LEDGER_ROOT="$FAKE_REAL/gc-ledger"
@@ -1025,7 +966,6 @@ if [ -e "$FAKE_REAL/gc-ledger" ] || [ -e "$FAKE_REAL/gc-wt.log" ]; then fail "GC
 rc=0; "${GC_ENV[@]}" "$CLAUDE_STUB" bash "$GCS" >"$TMP/gc.out" 2>&1 || rc=$?
 eq "GC2 a real session's graph-cadence is not refused" "$([ "$rc" = 77 ] && echo refused || echo ok)" ok
 if [ -d "$FAKE_REAL/gc-ledger/.graph-cadence" ]; then pass "GC2 a real session's graph-cadence writes its ledger"; else fail "GC2 a real session's graph-cadence writes its ledger ($(head -c 300 "$TMP/gc.out"))"; fi
-# GC3/GC4: temp worktree and corpus, so the first door passes; only the ledger root decides.
 git init -q "$TMP/gc-himmel-t"
 GC_T_ENV=(env GRAPH_CADENCE_HIMMEL_ROOT="$TMP/gc-himmel-t" GRAPH_CADENCE_DOTENV_ROOT="$TMP/gc-dotenv" GRAPH_CADENCE_WORKTREE_DIR="$TMP/gc-wt-t"
   GRAPH_CADENCE_AST_UPDATE="$BIN/qmd" GRAPH_CADENCE_GRAPH_PUBLISH="$BIN/qmd" GRAPH_CADENCE_MERGE_ON_GREEN="$BIN/qmd")
@@ -1036,7 +976,6 @@ if [ -e "$FAKE_REAL/gc-ledger3" ]; then fail "GC3 a test's graph-cadence wrote a
 rc=0; "${GC_T_ENV[@]}" GRAPH_CADENCE_LEDGER_ROOT="$TMP/gc-ledger4" bash "$GCS" >"$TMP/gc.out" 2>&1 || rc=$?
 eq "GC4 a test's graph-cadence with a temp ledger root is not refused" "$([ "$rc" = 77 ] && echo refused || echo ok)" ok
 
-# RG rows: refresh-graph-map. --no-update, so no extraction runs; the proof is the out dir and the lock it takes.
 RG="$root/scripts/graphify/refresh-graph-map.sh"
 mkdir -p "$FAKE_REAL/rg-corpus"
 RG_ARGS=(--name t --corpus-root "$FAKE_REAL/rg-corpus" --maps-dir "$FAKE_REAL/rg-maps" --title T --slug s --no-update)
@@ -1049,13 +988,11 @@ mkdir -p "$TMP/rg-hermetic"
 rc=0; bash "$RG" --name t --corpus-root "$TMP/rg-hermetic" --maps-dir "$TMP/rg-hermetic-maps" --title T --slug s --no-update >"$TMP/rg.out" 2>&1 || rc=$?
 eq "RG3 a test's refresh of a temp corpus stays local" "$([ "$rc" = 77 ] && echo refused || echo ok)" ok
 
-# SE rows: cloud/setup-env.sh. Every earlier step finds its tool present (recorders on PATH) and the root has no
-# repo, so the writers left are the graphify rebuild and the qmd index, which is qmd-bounded.sh, a recorder here.
 SE="$root/scripts/cloud/setup-env.sh"
 SE_ROOT="$FAKE_REAL/cloud-root"
 mkdir -p "$TMP/cloudbin" "$TMP/stubq"
 cp "$BIN/qmd" "$TMP/stubq/qmd"
-mk_se_root() { # <dir>: a cloud root with no guard of its own; the script finds the guard beside itself
+mk_se_root() {
   mkdir -p "$1/scripts/lib" "$1/scripts/jira/dist"
   : >"$1/scripts/jira/dist/index.js"
   # shellcheck disable=SC2016 # the recorder's own $* and $REC, expanded when it runs
@@ -1080,7 +1017,6 @@ reset
 "${SE_ENV[@]}" bash "$SE" --dry-run >"$TMP/se.out" 2>&1
 eq "SE3 a test's --dry-run changes nothing and is not refused" "$(calls 'graphify update')" 0
 has "SE3 the dry run prints its plan" "$TMP/se.out" "step=graphify-graph"
-# SE4/SE5/SE6: each of the two targets decides alone (the real qmd tool, the real graph dir).
 mk_se_root "$TMP/cloud-root-t"
 reset
 rc=0; env PATH="$TMP/cloudbin:$PATH" HIMMEL_CLOUD_ROOT="$TMP/cloud-root-t" bash "$SE" >"$TMP/se.out" 2>&1 || rc=$?
@@ -1092,7 +1028,6 @@ eq "SE5 a stub qmd with a real root is refused" "$rc" 77
 rc=0; env PATH="$TMP/stubq:$TMP/cloudbin:$PATH" HIMMEL_CLOUD_ROOT="$TMP/cloud-root-t" bash "$SE" >"$TMP/se.out" 2>&1 || rc=$?
 eq "SE6 a stub qmd with a temp root is not refused" "$([ "$rc" = 77 ] && echo refused || echo ok)" ok
 
-# GC5/GC6, RG4/RG5, LU7/LU8, SCH13: the second target of each two-target door decides alone.
 reset
 rc=0; "${GC_T_ENV[@]}" GRAPH_CADENCE_WORKTREE_DIR="$FAKE_REAL/gc-wt5" GRAPH_CADENCE_LEDGER_ROOT="$TMP/gc-ledger5" bash "$GCS" >"$TMP/gc.out" 2>&1 || rc=$?
 eq "GC5 a real worktree with a temp corpus is refused" "$rc" 77
@@ -1111,7 +1046,6 @@ rc=0; "${STUB_ARM[@]}" OSTYPE=darwin23 ARM_RESUME_LOG_DIR="$FAKE_REAL/arm-logs-r
 eq "SCH13 a stub crontab with a real log dir is refused" "$rc" 77
 if [ -e "$FAKE_REAL/arm-logs-real" ]; then fail "SCH13 the real log dir was created"; else pass "SCH13 the real log dir was not created"; fi
 
-# VR rows: vault-stall run. The vault and its state dir each decide alone.
 VSC="$root/scripts/luna/vault-stall-cadence.sh"
 git init -q "$FAKE_REAL/vs-vault"
 rc=0; env VAULT_STALL_STATE_DIR="$TMP/vs-state1" bash "$VSC" run --vault "$FAKE_REAL/vs-vault" >"$TMP/vs.out" 2>&1 || rc=$?
@@ -1125,9 +1059,7 @@ eq "VR3 a test's run on a temp vault stays local" "$([ "$rc" = 77 ] && echo refu
 rc=0; env VAULT_STALL_STATE_DIR="$TMP/vs-state4" "$CLAUDE_STUB" bash "$VSC" run --vault "$FAKE_REAL/vs-vault" >"$TMP/vs.out" 2>&1 || rc=$?
 eq "VR4 a real session's run on a real vault is not refused" "$([ "$rc" = 77 ] && echo refused || echo ok)" ok
 
-# FO rows: a missing or crashing guard lets every new door through (only exit 77 refuses). The mirror holds a real
-# copy of the script under test and no guard, or a guard that exits 1.
-shadow() { # <mirror> <repo-relative script>: real directories down to the script, then a copy of it
+shadow() {
   local d="$1" rest="$2" cur="" part e
   while [[ "$rest" == */* ]]; do
     part="${rest%%/*}"; rest="${rest#*/}"; cur="${cur:+$cur/}$part"
@@ -1159,7 +1091,6 @@ for mode in missing crash; do
     if [ "$rc" = 77 ]; then fail "FO the guard $mode refused ${id} disarm"; else pass "FO the guard $mode does not refuse ${id} disarm"; fi
     eq "FO the guard $mode lets ${id} disarm rewrite the crontab" "$(calls_exact 'crontab -')" 1
   done
-  # The arm-resume removal door: the functions run against the mirror dir, so the guard is the missing or crashing one.
   reset
   bash "$TMP/del-run.sh" "$M/scripts/handover" "$TMP/del.lib" at-job-7 soft >"$TMP/fo.out" 2>&1
   eq "FO the guard $mode lets the arm-resume removal door run atrm" "$(calls_exact 'atrm 7')" 1

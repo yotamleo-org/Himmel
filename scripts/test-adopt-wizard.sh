@@ -16,18 +16,6 @@ set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/adopt-test-fixture.sh"
 
 
-# ── 20. himmelctl wizard + machine-setup shim suites ──────────
-# A plain `bash scripts/test-adopt-wizard.sh` run exercises the himmelctl install
-# wizard + the T7/T8 bootstrap/deprecation-shim suites, so a regression in any
-# of them fails THIS harness, not just the CI shell-test sweep. Each suite runs
-# as a self-contained `bash <script>` subprocess (own `set -e` + trap + temp
-# dir), isolating it from this script's hermetic PATH scrub. That scrub dropped
-# node/npm/bun suite-wide for the adopt.sh scenarios above; the wizard suites
-# shell out to bin.js and need a REAL node, so each is invoked with `saved_path`
-# (the pre-scrub environment PATH captured above).
-#
-# run_wizard_suite <relpath-under-scripts/> <label> — run one suite under the
-# real PATH; tail its log + fail on non-zero (cleans up via this script's trap).
 run_wizard_suite() {
   local _rel="$1" _label="$2" _path
   _path="$repo_root/scripts/$_rel"

@@ -24,8 +24,6 @@
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 
-# tmp-reap.sh proves a dir dead from /proc (its --apply refuses without it) and every section
-# builds on that census, so a host with no procfs (macOS) has nothing to assert.
 [ -r /proc/self/stat ] || { echo "SKIP - no /proc on this host: tmp-reap.sh is Linux-only by design (liveness is read from /proc)"; exit 0; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -55,7 +53,6 @@ DEAD=44444444-4444-4444-4444-444444444444
 mkd() { mkdir -p "$1/scratchpad"; printf '{"a":1}\n' > "$1/scratchpad/corpus-x.jsonl"; printf 'junk\n' > "$1/scratchpad/notes.md"; mkdir -p "$1/scratchpad/head"; printf 'checkout\n' > "$1/scratchpad/head/corpus-y.jsonl"; }
 old() { touch -t "$OLD" "$@"; }
 
-# $$ is this shell; its start time is field 22 of /proc/$$/stat (after the comm).
 pstart() { local s; s="$(cat "/proc/$1/stat")"; s="${s##*) }"; set -f; set -- $s; set +f; shift 19; echo "$1"; }
 
 build_tree() {
@@ -75,8 +72,6 @@ build_tree() {
     old "$ROOT/claude-$(id -u)/j9002/corpus-b.jsonl" "$ROOT/claude-$(id -u)/j9002"
     old "$ROOT/mog-run.old/f" "$ROOT/mog-run.old" "$ROOT/unrelated-dir"
 }
-# TMP_REAP_UID defaults to a uid nobody has, so an unreadable same-uid entry in the HOST's
-# /proc (a non-dumpable runner process) only warns instead of refusing --apply; section 10 sets it.
 reap() { TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID="${TMP_REAP_UID:-99998}" bash "$SCRIPT" "$@" 2>&1; }
 
 build_tree
@@ -146,7 +141,7 @@ contains "collision is reported as a failed preserve" "$out" "preserve failed"
 
 echo "== 10. unreadable /proc entries: same-uid refuses --apply, other-uid warns =="
 FP="$T/proc"; rm -rf "$FP"; mkdir -p "$FP/100" "$FP/200"; ln -s "$T" "$FP/100/cwd"
-build_tree; rm -rf "$ARCH"   # section 9 left a colliding j9002 archive copy behind
+build_tree; rm -rf "$ARCH"
 out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
 check "same-uid unreadable entry: --apply rc 2" "$rc" 2
 contains "same-uid refusal is reported" "$out" "1 same-uid /proc entr(ies) unreadable: a live dir could be held by one; refusing --apply"
@@ -203,10 +198,7 @@ printf '300 (x y) Z 1 2 3\n' > "$FP/300/stat"
 out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
 check "a real zombie is skipped: --apply rc 0" "$rc" 0
 
-# Non-dumpable same-uid daemons (kwin, systemd --user, 1Password) always read as unreadable. One whose
-# ppid chain reads cleanly to pid 1 without crossing a live session pid cannot hold a session's scratch.
 rm -rf "$FP/300"; mkdir -p "$FP/1" "$FP/400" "$FP/401" "$FP/402" "$FP/403"
-# fst <pid> <comm> <ppid> <starttime>: a stat line with field 22 (starttime) set
 fst() { printf '%s (%s) S %s 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 %s\n' "$1" "$2" "$3" "$4"; }
 fst 1 systemd 0 1 > "$FP/1/stat"
 fst 400 kwin 1 4000 > "$FP/400/stat"
@@ -233,9 +225,6 @@ out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
 check "unreadable grandchild with a broken chain: --apply rc 2" "$rc" 2
 rm -rf "$FP/401" "$FP/402"
 
-# a non-dumpable child a dead session spawned and that outlived it is reparented to pid 1 but can
-# still hold that session's scratch. An unreadable detached process that started at or after the oldest dead
-# session's procStart is NOT detached (refuse); one that started before it (a desktop daemon) only warns.
 rm -rf "$FP/403"; mkdir -p "$FP/500"
 build_tree; printf '{"pid":999999,"sessionId":"%s","procStart":"5000"}\n' "$DEAD" > "$SESS/dead.json"
 fst 500 orphan 1 6000 > "$FP/500/stat"
@@ -262,7 +251,7 @@ out="$(cd "$CWD" && reap --apply)"; rc=$?
 check "apply from a cwd with family-named files rc 0" "$rc" 0
 absent "11. old fixture reaped despite cwd files" "$ROOT/mog-run.old"
 
-echo "== 16. cache-break archive: manifest row only when sha succeeded (HIMMEL-4263) =="
+echo "== 16. cache-break archive: manifest row only when sha succeeded =="
 build_tree; printf '{"k":1}\n' > "$ROOT/claude-$(id -u)/cache-break-state-aaaa.json"
 mkdir -p "$T/nosha"
 for t in sha256sum shasum; do printf '#!/bin/sh\nexit 1\n' > "$T/nosha/$t"; chmod +x "$T/nosha/$t"; done
@@ -274,7 +263,7 @@ absent "16. the unrecorded copy is removed so a later run retries it" "$ARCH/$(d
 out="$(reap --apply)"
 check "16. a working sha archives it with a non-empty sha256" "$(jq -r 'select(.kind=="cache-break")|.sha256' "$ARCH/MANIFEST.jsonl" | grep -c '^[0-9a-f]\{64\}$')" 1
 
-echo "== 17. fixture du sums every xargs batch (HIMMEL-4263) =="
+echo "== 17. fixture du sums every xargs batch =="
 build_tree
 for n in a b c; do mkdir -p "$ROOT/mog-run.$n"; head -c 65536 /dev/zero > "$ROOT/mog-run.$n/f"; old "$ROOT/mog-run.$n/f" "$ROOT/mog-run.$n"; done
 mkdir -p "$T/onebatch"
@@ -283,7 +272,7 @@ want=0; for n in old a b c; do want=$((want + $(du -sk "$ROOT/mog-run.$n" | cut 
 out="$(PATH="$T/onebatch:$PATH" reap)"
 contains "17. reported fixture size is the sum of all batches" "$out" "REAP fixture  mog-run.*: 4 dir(s), ${want}K;"
 
-echo "== 12. scoped to one worker (HIMMEL-4235): --judge / --session =="
+echo "== 12. scoped to one worker: --judge / --session =="
 build_tree
 touch -t 200001010000 "$ROOT/claude-$(id -u)/j9001"
 out="$(reap --apply --judge 9001)"; rc=$?
@@ -309,7 +298,7 @@ check "non-numeric --judge rc 2" "$rc" 2
 out="$(reap --session nope)"; rc=$?
 check "malformed --session rc 2" "$rc" 2
 
-echo "== 13. judge holder (HIMMEL-4325): .holder = '<pid> <starttime>' =="
+echo "== 13. judge holder: .holder = '<pid> <starttime>' =="
 JD="$ROOT/claude-$(id -u)"
 holder() { printf '%s\n' "$2" > "$1/.holder"; }
 sleep 600 & HOLD_PID=$!
@@ -340,7 +329,7 @@ exists "13. long-lived parent holder survives an unscoped sweep" "$JD/j9106"
 absent "13. unscoped sweep reaps the no-holder aged dir (today's path)" "$JD/j9002"
 kill "$HOLD_PID" 2>/dev/null; HOLD_PID=""
 
-echo "== 15. a written verdict releases its judge dir (HIMMEL-5165) =="
+echo "== 15. a written verdict releases its judge dir =="
 build_tree
 mkdir -p "$JD/j9401" "$JD/j9402" "$JD/j9403" "$JD/j9404"
 for n in 9401 9402 9403 9404; do : > "$JD/j$n/f"; holder "$JD/j$n" "$$ $(pstart $$)"; done
@@ -369,7 +358,6 @@ check "14. creates and prints the dir" "$d" "$JD/j9201"
 check "14. rc 0" "$rc" 0
 check "14. holder = ancestor session pid + start time" "$(cat "$JD/j9201/.holder")" "$$ $(pstart $$)"
 d="$(jd 9201 b)"; check "14. suffix dir" "$d" "$JD/j9201b"
-# the SAME live holder asking again shares nothing once the dir has contents
 mkdir -p "$JD/j9210"; : > "$JD/j9210/evidence.md"; echo "$$ $(pstart $$)" > "$JD/j9210/.holder"
 d="$(jd 9210 2>/dev/null)"; rc=$?
 check "14. same live holder, dir with contents: refused" "$rc" 1
@@ -378,7 +366,6 @@ check "14. ... and the contents are untouched" "$([ -f "$JD/j9210/evidence.md" ]
 mkdir -p "$JD/j9211"; echo "$$ $(pstart $$)" > "$JD/j9211/.holder"
 d="$(jd 9211 2>/dev/null)"; rc=$?
 check "14. same live holder, empty dir (only .holder): reusable" "$rc" 0
-# the first call's session holds j9201, so use the released-dir row on a dir we mark ourselves
 : > "$JD/j9201/.verdict-written"; d="$(jd 9201 2>/dev/null)"; rc=$?
 check "14. a released dir (verdict marker) is not reused" "$rc" 1
 check "14. ... and prints no dir" "$d" ""
@@ -400,9 +387,7 @@ d="$(jd 9302 2>/dev/null)"; rc=$?; check "14. a symlinked .holder is refused" "$
 check "14. ... and its target is not written" "$(wc -c < "$ROOT/victim" | tr -d ' ')" 0
 d="$(TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_SESSIONS_DIR="$ROOT/no-sessions" bash "$JDS" 9303)"; check "14. no session ancestor: holder is unknown, not the parent shell" "$(cat "$JD/j9303/.holder")" "- -"
 out="$(reap --apply --judge 9303)"; exists "14. ... and tmp-reap keeps the fresh dir (unknown holder, 6 h floor)" "$JD/j9303"
-# two judges (distinct session wrappers) starting at the same instant with the
-# check-to-write gap forced open: exactly one may win a shared PR+suffix
-conc() { # <judge-dir.sh> <PR> <sufA> <sufB> [PATH for the judge]: rc per worker lands in $ROOT/cc/rc{A,B}
+conc() {
     rm -rf "$JD" "$ROOT/cc"; build_tree; mkdir -p "$ROOT/cc"
     local w suf pids=""
     for w in A B; do
@@ -425,7 +410,6 @@ conc "$JDS" 9601 "" ""
 check "14. simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(cat "$ROOT/cc/rcA" 2>/dev/null)" "$(cat "$ROOT/cc/rcB" 2>/dev/null)" | sort | tr '\n' ' ')" "0 1 "
 conc "$JDS" 9602 a b
 check "14. simultaneous, different suffixes: both win (negative control)" "$(cat "$ROOT/cc/rcA" 2>/dev/null)$(cat "$ROOT/cc/rcB" 2>/dev/null)" 00
-# no flock on PATH (macOS): the mkdir lock must give the same one-winner result
 NOFLOCK="$T/noflock-bin"; mkdir -p "$NOFLOCK"
 for t in bash cat id mkdir rmdir sleep; do ln -sf "$(command -v "$t")" "$NOFLOCK/$t"; done
 conc "$JDS" 9603 "" "" "$NOFLOCK"

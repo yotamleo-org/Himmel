@@ -67,13 +67,6 @@ assert_contains() {
     esac
 }
 
-# 1. RED control: the traversal shape against a SELF-CONTAINED pre-fix
-# fixture (no argv path validation at all, matching the guard's absence
-# before) executes - proves the control can actually fail
-# before asserting the fixed script blocks it. Self-contained rather than
-# extracted from a historical commit: a `git show
-# <sha>:path` extraction depends on that object being reachable, which a
-# shallow clone or squash-merged checkout may not have.
 PRE_FIX="$SCRATCH/quiet-run-prefix.sh"
 mkdir -p "$SCRATCH/red-log" "$SCRATCH/green-log"
 cat > "$PRE_FIX" <<'PRE_FIX_EOF'
@@ -98,8 +91,6 @@ RC=$?
 assert_rc "RED: traversal executes against pre-fix script" 127 "$RC"
 assert_contains "RED: traversal exit=127 surfaced (i.e. it ran)" "exit=127" "$OUT"
 
-# 2. GREEN: same shape against the FIXED script is refused before exec -
-# rc=2, refusal line, and no log file created (proves it never reached exec).
 OUT=$(cd "$REPO_ROOT" && TMPDIR="$SCRATCH/green-log" bash "$QUIET_RUN" suite -- bash scripts/hooks/test-x/../../evil.sh 2>&1)
 RC=$?
 assert_rc "GREEN: traversal refused by fixed script" 2 "$RC"
@@ -111,21 +102,15 @@ else
     echo "PASS GREEN: no log file created for refused traversal"
 fi
 
-# 3. A ".." element under a non-suite label is refused too - the guard
-# applies to every label, not just suite.
 OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" npm-install -- bash scripts/foo/../bar.sh 2>&1)
 RC=$?
 assert_rc "non-suite label with '..' component" 2 "$RC"
 assert_contains "non-suite '..' refusal message" "refusing '..' path component" "$OUT"
 
-# 4. A literal ".." inside a filename (not a path component) is not a
-# traversal and must stay accepted.
 OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" mylabel -- printf 'a..b' 2>&1)
 RC=$?
 assert_rc "'a..b' filename-shaped element accepted" 0 "$RC"
 
-# 5. label "suite" with an untracked test-*.sh INSIDE the worktree runs
-#  (a RED-first run of a new suite before its first commit).
 UNTRACKED_REL="scripts/hooks/test-untracked-quiet-run-2967-$$.sh"
 UNTRACKED_ABS="$REPO_ROOT/$UNTRACKED_REL"
 printf '#!/usr/bin/env bash\necho hi\n' > "$UNTRACKED_ABS"
@@ -133,9 +118,6 @@ OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash "$UNTRACKED_REL" 2>&1)
 RC=$?
 assert_rc "suite with untracked in-worktree test-*.sh" 0 "$RC"
 
-# 5b. The untracked-suite rule keeps the tracked-only rule's protection: the
-# file must resolve inside the worktree, be a regular non-symlink file, and be
-# named test-*.sh. Throwaway nested repo; fixtures are never added to the index.
 NEWREPO="$SCRATCH/newrepo"
 mkdir -p "$NEWREPO/lib" "$NEWREPO/sub" "$SCRATCH/outside"
 git -C "$NEWREPO" init -q
@@ -162,24 +144,10 @@ OUT=$(nr helper.sh);                   RC=$?; assert_rc "untracked non-test name
 OUT=$(nr test-dir.sh);                 RC=$?; assert_rc "directory named test-*.sh refused" 2 "$RC"
 OUT=$(nr test-missing.sh);             RC=$?; assert_rc "nonexistent test-*.sh refused" 2 "$RC"
 
-# 6. label "suite" with a tracked test-*.sh passes.
 OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash scripts/hooks/test-require-quiet-run.sh 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh" 0 "$RC"
 
-# 6b. RED/GREEN: git ls-files pathspec-glob bypass.
-# A literal argv path containing pathspec-glob metacharacters (e.g. a filename
-# that is literally "test-*.sh") can satisfy a bare
-# `git ls-files --error-unmatch -- "$SUITE_PATH"` by glob-matching some OTHER
-# tracked test-*.sh file, even though the literal path bash actually executes
-# is an untracked, attacker-controlled file. --literal-pathspecs disables the
-# wildcard interpretation. RED runs against a SELF-CONTAINED fixture that
-# reproduces the pre-this-fix tracked-file check (same logic, minus
-# --literal-pathspecs) to prove the bypass is real; GREEN proves the fixed
-# script refuses it. Self-contained rather than extracted from a historical
-# commit: a `git show <sha>:path` extraction depends on
-# that object being reachable, which a shallow clone or squash-merged
-# checkout may not have.
 GLOB_VULN="$SCRATCH/quiet-run-globvuln.sh"
 cat > "$GLOB_VULN" <<'GLOB_VULN_EOF'
 #!/usr/bin/env bash
@@ -221,9 +189,6 @@ else
     RC=$?
     assert_rc "RED: glob-pathspec bypass executes against pre-fix guard" 0 "$RC"
 
-    # with the literal file present it is an untracked in-worktree
-    # regular file and runs; the bypass is a glob matching ANOTHER tracked file,
-    # so GREEN removes the literal and the glob must resolve to nothing.
     rm -f "$GLOB_UNTRACKED_ABS"
     GLOB_CREATED=0
     OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash "$GLOB_UNTRACKED_REL" 2>&1)
@@ -232,9 +197,6 @@ else
     assert_contains "GREEN: glob-pathspec refusal message" "requires a tracked test-*.sh" "$OUT"
 fi
 
-# 7. label "suite" with `node --test <tracked file>` is unaffected - the
-# tracked-file check applies only when argv is `bash <path> ...`; node
-# suites stay on the classifier path exactly as before this change.
 if command -v node >/dev/null 2>&1; then
     OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- node --test scripts/lanes/tests/plugin-profiles.test.mjs 2>&1)
     RC=$?
@@ -248,16 +210,9 @@ else
     echo "SKIP 7: node not found on this host - the node --test row needs a node binary"
 fi
 
-# 8. Outside a git repo, the tracked-file check is skipped (does not break
-# non-repo callers) but the '..' guard still applies. GIT_CEILING_DIRECTORIES
-# pins discovery to SCRATCH itself: without it, a TMPDIR
-# that happens to live inside a checkout lets git discover that ANCESTOR
-# repo instead of finding none, so this case would fail despite quiet-run.sh
-# behaving correctly.
 NOTREPO="$SCRATCH/notrepo"
 mkdir -p "$NOTREPO/scripts" "$NOTREPO/lib"
 cp "$QUIET_RUN" "$NOTREPO/quiet-run.sh"
-# label `suite` sources its semaphore lib beside it.
 cp "$(dirname "$QUIET_RUN")/lib/suite-semaphore.sh" "$(dirname "$QUIET_RUN")/lib/proc-tree.sh" "$(dirname "$QUIET_RUN")/lib/chokepoint-seam-guard.sh" "$NOTREPO/lib/"
 printf '#!/usr/bin/env bash\necho hi\n' > "$NOTREPO/scripts/test-x.sh"
 OUT=$(cd "$NOTREPO" && GIT_CEILING_DIRECTORIES="$SCRATCH" bash quiet-run.sh suite -- bash scripts/test-x.sh 2>&1)
@@ -268,17 +223,9 @@ OUT=$(cd "$NOTREPO" && GIT_CEILING_DIRECTORIES="$SCRATCH" bash quiet-run.sh suit
 RC=$?
 assert_rc "outside git repo: '..' still refused" 2 "$RC"
 
-# 9. A broken/invalid git repository pointer must fail
-# closed, not be treated as "no repo, skip the check" - git's diagnostic for
-# an invalid gitdir also contains the substring "not a git repository", but
-# with a different, more specific shape ("not a git repository: <path>")
-# than genuine absence ("not a git repository (or any parent/of the parent
-# directories)"). A caller with corrupted git metadata must not be able to
-# smuggle an untracked suite past the tracked-file check.
 BROKENGIT="$SCRATCH/brokengit"
 mkdir -p "$BROKENGIT/scripts" "$BROKENGIT/lib"
 cp "$QUIET_RUN" "$BROKENGIT/quiet-run.sh"
-# every chokepoint fails closed without its seam-guard lib.
 cp "$(dirname "$QUIET_RUN")/lib/chokepoint-seam-guard.sh" "$BROKENGIT/lib/"
 printf '#!/usr/bin/env bash\necho hi\n' > "$BROKENGIT/scripts/test-x.sh"
 OUT=$(cd "$BROKENGIT" && GIT_DIR="$SCRATCH/does-not-exist" bash quiet-run.sh suite -- bash scripts/test-x.sh 2>&1)
@@ -286,15 +233,6 @@ RC=$?
 assert_rc "broken GIT_DIR: fails closed, not skipped" 2 "$RC"
 assert_contains "broken GIT_DIR: unexpected-failure message" "failed unexpectedly" "$OUT"
 
-# 10. Directory-pathspec bypass: `git ls-files -- <path>`
-# matches a pathspec against index entries by directory-prefix too, not just
-# exact file paths. If the tracked history once held a directory literally
-# named like a test-*.sh file (e.g. "test-x.sh/inner.sh" tracked), an
-# attacker who replaces that directory in the working tree with an untracked
-# plain file of the same name could pass the old --error-unmatch check
-# (prefix match still succeeds) while the file bash actually executes is
-# untracked. Requiring the ls-files output to equal SUITE_PATH exactly closes
-# this. Built as a throwaway nested repo, not the real himmel history.
 DIRBYPASS="$SCRATCH/dirbypass"
 mkdir -p "$DIRBYPASS"
 git -C "$DIRBYPASS" init -q
@@ -308,12 +246,8 @@ rm -rf "${DIRBYPASS:?}/test-x.sh"
 printf '#!/usr/bin/env bash\necho pwned\n' > "$DIRBYPASS/test-x.sh"
 chmod +x "$DIRBYPASS/test-x.sh"
 cp "$QUIET_RUN" "$DIRBYPASS/quiet-run.sh"
-# every chokepoint fails closed without its seam-guard lib.
 mkdir -p "$DIRBYPASS/lib"
 cp "$(dirname "$QUIET_RUN")/lib/chokepoint-seam-guard.sh" "$DIRBYPASS/lib/"
-# the replacement plain file is untracked but inside the worktree
-# and regular, so it now runs on its own merits; what must stay refused is the
-# directory itself standing where the file would be.
 rm -f "$DIRBYPASS/test-x.sh"
 mkdir -p "$DIRBYPASS/test-x.sh"
 OUT=$(cd "$DIRBYPASS" && bash quiet-run.sh suite -- bash test-x.sh 2>&1)
@@ -321,39 +255,19 @@ RC=$?
 assert_rc "directory named like a tracked test-*.sh refused" 2 "$RC"
 assert_contains "directory refusal message" "requires a tracked test-*.sh" "$OUT"
 
-# 11. label "suite" with a `./`-prefixed path to a tracked test-*.sh must
-# still pass - the same file that passes as a bare repo-relative path
-# (case 6) is illegitimately refused today because the tracked-file check
-# requires `git ls-files` output to equal SUITE_PATH byte-for-byte, and
-# ls-files normalizes away a leading "./".
 OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash ./scripts/hooks/test-require-quiet-run.sh 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh via ./-prefixed path" 0 "$RC"
 
-# 12. label "suite" with an absolute path (resolving under the repo root) to
-# the same tracked test-*.sh must also pass - ls-files output is always
-# repo-relative, so an absolute SUITE_PATH can never equal it under the
-# current exact-match check.
 ABS_TRACKED="$REPO_ROOT/scripts/hooks/test-require-quiet-run.sh"
 OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh via absolute path" 0 "$RC"
 
-# 13. label "suite" with an absolute path, invoked from a repo SUBDIRECTORY
-# cwd, must also pass - stripping REPO_TOPLEVEL leaves a root-relative
-# pathspec, and `git ls-files` resolves a pathspec relative to the current
-# directory, not the repo root, so the lookup must be pinned to
-# REPO_TOPLEVEL for this case.
 OUT=$(cd "$REPO_ROOT/scripts/lanes" && bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh via absolute path from a subdirectory cwd" 0 "$RC"
 
-# 14. Git-Bash on Windows: `git rev-parse --show-toplevel` prints the MIXED
-# form (D:/a/repo) while a caller's absolute path is POSIX (/a/repo). The
-# guard must also strip the `cygpath -u` form of the toplevel, or a tracked
-# suite is refused rc=2. Emulated with a git stub that prefixes
-# `D:` (and strips it back from `-C`) plus a cygpath stub; skipped on a real
-# Windows host, where the native cases above already exercise the real forms.
 case "$(uname -s 2>/dev/null)" in
     MINGW*|MSYS*|CYGWIN*)
         echo "SKIP 14: real Windows host - native cases above cover the mixed toplevel form"
@@ -384,8 +298,6 @@ case "$1" in
 esac
 CYGSTUB
         chmod +x "$WINSTUB/git" "$WINSTUB/cygpath"
-        # RED control: same emulation with cygpath absent (the pre-fix shape:
-        # nothing converts the D:/ toplevel back to POSIX) must still refuse.
         mkdir -p "$SCRATCH/winstub-nocyg"
         cp "$WINSTUB/git" "$SCRATCH/winstub-nocyg/git"
         OUT=$(cd "$REPO_ROOT" && PATH="$SCRATCH/winstub-nocyg:$PATH" bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
@@ -397,21 +309,12 @@ CYGSTUB
         ;;
 esac
 
-# 15. Killing quiet-run.sh must reap the command it wraps, grandchildren
-# included - a TERM/INT/HUP to the wrapper used to leave the whole suite
-# running with no owning session. The wrapped command spawns a
-# long sleep and records its pid; after the signal that pid must be gone.
-# A runner that starts this suite with SIGINT already ignored (the macOS
-# CI shell does) hands that to every descendant, and an inherited ignore cannot be
-# trapped or reset from bash; python3 resets it to the default before the exec.
 SIGDFL="$SCRATCH/sigdfl.py"
 printf '%s\n' 'import os, signal, sys' 'signal.signal(signal.SIGINT, signal.SIG_DFL)' 'os.execvp(sys.argv[1], sys.argv[1:])' > "$SIGDFL"
 PY3=$(command -v python3 2>/dev/null) || PY3=""
 for SIG in TERM INT HUP; do
     PIDFILE="$SCRATCH/reap-$SIG.pid"
     rm -f "$PIDFILE"
-    # A non-interactive `&` starts its child with INT ignored (and an ignored
-    # signal cannot be trapped); job control gives it the default disposition.
     set -m
     (
         # shellcheck disable=SC2016  # the inner script expands $! and $1 itself
@@ -432,9 +335,6 @@ for SIG in TERM INT HUP; do
         continue
     fi
     kill -"$SIG" "$QR_PID" 2>/dev/null
-    # Bounded: an unreaped wrapper (the pre-fix shape) sits out its child. 10 s,
-    # twice the handler's own 5 s TERM-to-KILL budget, so a slow reap is not
-    # mistaken for a missing one.
     for _ in $(seq 1 40); do
         kill -0 "$QR_PID" 2>/dev/null || break
         sleep 0.25
@@ -458,11 +358,6 @@ for SIG in TERM INT HUP; do
     fi
 done
 
-# 16. Running the command as its own process group must not cost it stdin: a
-# suite that reads stdin still gets the caller's bytes and exits with its own
-# rc. The control is the naive shape (a bare `&` with job control off), which
-# hands the command /dev/null - it must read nothing, proving this case can
-# fail.
 NAIVE="$SCRATCH/quiet-run-naive-bg.sh"
 cat > "$NAIVE" <<'NAIVE_EOF'
 #!/usr/bin/env bash
@@ -492,10 +387,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# 17. A command that reads the caller's TTY must not be stopped: a background
-# process group that reads the terminal gets SIGTTIN (wrapper rc 149), so with a
-# tty on stdin quiet-run keeps the foreground shape. Needs python3's pty module;
-# skipped where it is absent (Windows).
 if command -v python3 >/dev/null 2>&1; then
     TTYIN="$SCRATCH/pty-stdin.py"
     cat > "$TTYIN" <<'TTYIN_EOF'
@@ -544,10 +435,6 @@ else
     echo "SKIP 17: python3 not found"
 fi
 
-# 18. Label "suite" switches the OS keyring off for the suite it runs; any
-# other label leaves the caller's env alone. The fixture lives in the worktree
-# (untracked is accepted there) and prints the variable into its log. It sits at
-# the worktree root, outside the roots run-shell-tests.sh scans for suites.
 KEYRING_ABS="$REPO_ROOT/test-quiet-run-keyring-$$.sh"
 # shellcheck disable=SC2016  # the fixture expands the variable, not this printf
 printf '#!/usr/bin/env bash\necho "keyring=${HIMMEL_SECRETS_KEYRING-unset}"\n' > "$KEYRING_ABS"
@@ -585,11 +472,6 @@ rm -f "$SCRATCH"/quiet-run-suite-*.log
 OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-suite-*.log)
 assert_eq "a caller's own HIMMEL_QUOTA_DIR is kept" "keyring=quota=$SCRATCH/mine dir=" "$OUT"
 
-# 19. Label "suite" runs this worktree's suites only: an argv
-# path outside the worktree is refused before anything runs, and the refusal
-# names the direct form. The argv is N4192's real one from the station's
-# classifier-denial log (2026-10-30T23:38:57Z, denied as Code from External).
-# A stub `uv` records whether it ran, so the real pyright never does.
 UVSTUB="$SCRATCH/uvstub"
 mkdir -p "$UVSTUB"
 printf '#!/bin/sh\ntouch "%s/ran"\n' "$UVSTUB" > "$UVSTUB/uv"
@@ -616,17 +498,12 @@ assert_contains "the --opt=../ refusal names the direct form" "run it directly: 
 OUT=$(cd "$REPO_ROOT" && PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" suite -- git -C /tmp/himmel-8282-graphify-4576-wt status 2>&1)
 RC=$?
 assert_rc "suite refuses -C /outside" 2 "$RC"
-# A positional outside path is data (the suite-semaphore holder passes its
-# scratch pid file that way), not a checkout.
 OUT=$(cd "$REPO_ROOT" && TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- sh -c 'exit 0' "$SCRATCH/positional" 2>&1)
 RC=$?
 assert_rc "suite still runs a command given a positional outside path" 0 "$RC"
 OUT=$(cd "$REPO_ROOT" && TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- sh -c 'exit 0' x --output="$SCRATCH/out.json" --config "$SCRATCH/c.json" 2>&1)
 RC=$?
 assert_rc "suite still runs a command given an outside output or config option" 0 "$RC"
-# Negative controls: another label keeps quiet-run's generic shape, and a
-# repo suite under "suite" still runs (cases 6 and 12 cover relative and
-# absolute in-worktree paths).
 OUT=$(cd "$REPO_ROOT" && TMPDIR="$SCRATCH" PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" pyright -- "${N4192_ARGV[@]}" 2>&1)
 RC=$?
 assert_rc "a non-suite label still runs an outside-worktree command" 0 "$RC"

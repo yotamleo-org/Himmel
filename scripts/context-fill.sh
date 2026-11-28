@@ -47,10 +47,6 @@
 # parser would add a dependency without adding a control.
 set -euo pipefail
 
-# A non-numeric or non-positive value would make the -gt comparison below error
-# out and read as FALSE, silently disabling the staleness check - the fail-OPEN
-# direction this script exists to avoid. Same fallback convention as
-# critic-panel.sh's CRITIC_TIMEOUT_SECS: warn and use the default, never die.
 MAX_AGE_SECONDS="${CONTEXT_FILL_MAX_AGE_SECONDS:-900}"
 case "$MAX_AGE_SECONDS" in
   ''|*[!0-9]*)
@@ -60,10 +56,6 @@ case "$MAX_AGE_SECONDS" in
 esac
 [ "$MAX_AGE_SECONDS" -gt 0 ] || MAX_AGE_SECONDS=900
 
-# Same fail-safe convention: a frozen-snapshot lag beyond this many seconds is
-# STALE. Default 60s sits comfortably above the HUD's own
-# WRITE_TTL_MS=3000 write-throttle plus its 300ms tick debounce, and far below
-# the 900s freshness window above.
 MAX_LAG_SECONDS="${CONTEXT_FILL_MAX_LAG_SECONDS:-60}"
 case "$MAX_LAG_SECONDS" in
   ''|*[!0-9]*)
@@ -111,8 +103,6 @@ die_unknown() {
   exit 4
 }
 
-# Mirror of the HUD's getClaudeConfigDir(): CLAUDE_CONFIG_DIR wins, with a
-# leading ~ expanded; otherwise $HOME/.claude.
 config_dir() {
   local d="${CLAUDE_CONFIG_DIR:-}"
   if [ -z "$d" ]; then
@@ -127,23 +117,14 @@ config_dir() {
   printf '%s\n' "$d"
 }
 
-# Node's path.resolve() form of a path, which is what the HUD hashes.
 native_path() {
   local p="$1" d
-  # The HUD hashes path.resolve() output, which is always absolute. Canonicalise
-  # the directory first so a relative CLAUDE_CONFIG_DIR or CONTEXT_FILL_TRANSCRIPT
-  # cannot hash a relative path that could never match the HUD's key. `cd`+`pwd`
-  # collapses '.' and '..' the way path.resolve does; it is a no-op on the
-  # already-absolute path the session-id lookup produces.
   if d=$(cd "$(dirname "$p")" 2>/dev/null && pwd); then
     p="$d/$(basename "$p")"
   fi
   printf '%s\n' "$p"
 }
 
-# Portable mtime in epoch seconds: GNU stat (Git Bash/Linux) first, then
-# BSD/macOS stat. Prints nothing and returns nonzero when neither works or the
-# path is unreadable - callers must treat that as "cannot determine", not "0".
 transcript_mtime() {
   stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null  # gnu-ok: GNU -c paired with BSD -f on this line
 }
@@ -158,8 +139,6 @@ sha256_of() {
   fi
 }
 
-# The session's transcript: an explicit override, else
-# <claude-config>/projects/<any project slug>/<CLAUDE_CODE_SESSION_ID>.jsonl.
 resolve_transcript() {
   if [ -n "${CONTEXT_FILL_TRANSCRIPT:-}" ]; then
     printf '%s\n' "$CONTEXT_FILL_TRANSCRIPT"
@@ -177,46 +156,16 @@ resolve_transcript() {
   return 1
 }
 
-# name the cause when resolution fails, instead of leaving the
-# reader with "fill is blind on this station" (five chief handovers carried
-# that note through one night; it was never a station property).
-#
-# THE TRAP: claude exports CLAUDE_CODE_CHILD_SESSION=1 into EVERY process it
-# spawns - this script included - so our OWN environment says nothing about how
-# the claude session we belong to was launched. Keying the hint off our own
-# $CLAUDE_CODE_CHILD_SESSION would print it in perfectly healthy sessions too.
-# The honest source is the claude PROCESS's own environ, and claude hands us
-# its pid in CLAUDE_PID. comm is checked because a stale CLAUDE_PID may have
-# been recycled onto some unrelated process.
-#
-# FORCE_SESSION_PERSISTENCE on the claude process means the launcher already
-# did the right thing, so whatever broke resolution here it is not this bug.
-# Silent (rc 1) whenever the answer cannot be established: no CLAUDE_PID, no
-# procfs (macOS, Git Bash), an unreadable environ. A wrong hint is worse than
-# none - the whole point of this script is refusing to guess.
-# CONTEXT_FILL_PROC is the test seam: a stubbed process tree.
 launched_as_child_session() {
   local proc_root="${CONTEXT_FILL_PROC:-/proc}"
   local pid="${CLAUDE_PID:-}" comm environ
   [ -n "$pid" ] || return 1
-  # A pid is a number - reject anything else (e.g. a path-traversal payload
-  # like ../../something) before it ever reaches the filesystem.
   case "$pid" in ''|*[!0-9]*) return 1 ;; esac
   [ -r "$proc_root/$pid/comm" ] || return 1
   comm="$(cat "$proc_root/$pid/comm" 2>/dev/null)" || return 1
   [ "$comm" = "claude" ] || return 1
   [ -r "$proc_root/$pid/environ" ] || return 1
   environ="$(tr '\0' '\n' < "$proc_root/$pid/environ" 2>/dev/null)" || return 1
-  # An EMPTY value (CLAUDE_CODE_FORCE_SESSION_PERSISTENCE= with nothing
-  # after the =) is treated as absent, not present: every launcher in this
-  # ticket sets it to "1", so an empty value is meaningless, never a
-  # deliberate spelling of "on". The `.` requires at least one character
-  # after `=`. Deliberately asymmetric the OTHER way too: any NON-EMPTY
-  # value (not just "1") still counts as persistence-on - requiring
-  # exactly "=1" would flip a session persisting under some other truthy
-  # spelling into a false "broken child session" hint, which is the exact
-  # failure mode this whole ticket exists to prevent. A missed hint (rare:
-  # only an explicitly empty value) is cheap; a false hint is not.
   if grep -q '^CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=.' <<< "$environ"; then
     return 1
   fi
@@ -229,8 +178,6 @@ launched_as_child_session() {
 resolve_cache_path() {
   local transcript hash hint=""
   if ! transcript="$(resolve_transcript)"; then
-    # only when the claude PROCESS itself carries the marker -
-    # see launched_as_child_session() for why our own env cannot be trusted.
     if launched_as_child_session; then
       hint='
 context-fill: hint: this session inherited CLAUDE_CODE_CHILD_SESSION, so claude writes no transcript and context fill cannot be read; relaunch claude with env -u CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 in front of the command'
@@ -242,27 +189,11 @@ context-fill: hint: this session inherited CLAUDE_CODE_CHILD_SESSION, so claude 
   printf '%s/plugins/claude-hud/context-cache/%s.json\n' "$(config_dir)" "$hash"
 }
 
-# The snapshot is compact JSON.stringify output of a flat object whose only
-# nested value (current_usage) shares no key names with the fields read here,
-# so a scalar-key extraction is exact for this writer.
-# Both anchors are load-bearing. The trailing [,}] rejects a value with trailing
-# junk (`"used_percentage":42junk`). The LEADING [{,] rejects a key that is not
-# actually a key: without it, `{GARBAGE"used_percentage":42,...}` passed the
-# object check and was reported as a real 42% measurement. In the object the HUD
-# writes, every key is immediately preceded by `{` or `,`, so a "key" lacking
-# that delimiter is text that merely looks like one.
 json_num() { sed -n 's/.*[{,][[:space:]]*"'"$1"'":\(-\{0,1\}[0-9][0-9.]*\)[,}].*/\1/p' <<<"$2" | head -n 1; }
 json_str() { sed -n 's/.*[{,][[:space:]]*"'"$1"'":"\([^"]*\)".*/\1/p' <<<"$2" | head -n 1; }
 
 round() { awk -v n="$1" 'BEGIN{printf "%.0f", n}'; }
 
-# Print the absolute input tokens on the latest assistant turn in this session's
-# OWN transcript. Claude Code reports uncached input, cache creation, and cache
-# reads separately; all three are input resident on that turn. output_tokens is
-# deliberately excluded. Parse the JSONL rather than grepping arbitrary assistant
-# content: a response can itself quote usage-shaped JSON before message.usage. A
-# malformed/incomplete line is skipped rather than returned as a partial sum; the
-# newest complete assistant message wins.
 last_assistant_input_tokens() {
   command -v node >/dev/null 2>&1 || return 1
   node - "$1" <<'NODE'
@@ -289,15 +220,6 @@ if (latest !== undefined) process.stdout.write(`${latest}\n`);
 NODE
 }
 
-# a STALE snapshot (aged out, or frozen behind the transcript) is
-# not a dead end when the session transcript still carries usage. Estimate the
-# fill as the latest assistant turn's resident input tokens over the snapshot's
-# context_window_size, print it labelled "~NN% (est)" on stdout and exit 5 - a
-# distinct code, never 0, so a caller that treats rc 0 as "measured" (the worker
-# context guard, tick, /context-hop) never mistakes it for a measurement. When
-# the estimate cannot be formed (no window, no transcript, no complete usage
-# counters) it returns and the caller falls through to the plain STALE exit 3
-# with empty stdout. $window is the snapshot's own window, parsed by then.
 stale_estimate_or_return() {
   local tr tok est
   case "${window:-}" in ''|*[!0-9]*) return 0 ;; esac
@@ -318,22 +240,11 @@ stale_estimate_or_return() {
   exit 5
 }
 
-# True when $1 is a plain decimal percentage in 0-100. Used for every percentage
-# this script reports: a number it cannot vouch for is not a measurement.
 valid_pct() { awk -v v="$1" 'BEGIN{ exit !(v ~ /^[0-9]+(\.[0-9]+)?$/ && v+0 >= 0 && v+0 <= 100) }'; }
 
 mode="human"
 mode_flag=""
 warn_at_arg=""
-# A loop (not the old single-arg case) so --warn-at N can compose with
-# --percent/--cache-path/(no flag). Any other/unknown token
-# still fails the documented way (exit 2) rather than silently ignoring it.
-# --percent and --cache-path remain mutually exclusive output modes: the old
-# single-arg parser rejected two of them together via `[ "$#" -gt 1 ]`, and a
-# bare loop over both would silently let the LAST one win instead. mode_flag
-# tracks which output-mode flag (if any) already won, so a second, DIFFERENT
-# one is rejected the same way an unknown token is; repeating the SAME flag
-# (--percent --percent) is harmless and allowed.
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --percent|--cache-path)
@@ -357,13 +268,6 @@ while [ "$#" -gt 0 ]; do
         usage >&2
         exit 2
       fi
-      # CR (CodeRabbit): an option-like token (--percent, --cache-path,
-      # --warn-at again, --help/-h) must not be swallowed as the threshold
-      # value -- that silently eats the caller's real flag (e.g. --warn-at
-      # --percent left mode=human while only warning about a bogus
-      # threshold). --*|-h only, not a bare -*: a NEGATIVE number (-5) stays
-      # on the existing documented range check below, which already warns
-      # and falls back to 50 -- this must not turn that into a hard exit.
       case "$1" in
         --*|-h)
           printf 'context-fill: --warn-at requires a value\n' >&2
@@ -378,11 +282,6 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-# flag beats env beats default. Values 1-100 retain
-# the original percentage meaning; larger values are absolute per-turn input
-# token thresholds (input + cache-read + cache-create from the latest assistant
-# message in this session's own transcript). A bad threshold warns and falls
-# back to 50%, never breaking the readout.
 WARN_AT="${warn_at_arg:-${CONTEXT_FILL_WARN_AT:-50}}"
 case "$WARN_AT" in
   ''|*[!0-9]*)
@@ -411,21 +310,10 @@ fi
   || die_unknown "no HUD snapshot for this session ($cache_path). Is the claude-hud statusline running?"
 
 snapshot="$(cat "$cache_path")"
-# Every field below is individually validated, but that is not sufficient on its
-# own: a file that is not JSON at all - GARBAGE"used_percentage":42,"saved_at":N,xx
-# - offers plausible fragments to a regex extractor and was reported as a real
-# 42% measurement. Require the payload to be the object the HUD writes before
-# reading anything out of it. (Truncated writes already fail on the per-field
-# checks; this closes the non-object shape those checks cannot see.)
 case "$snapshot" in
   '{'*'}') ;;
   *) die_unknown "snapshot is not a JSON object - refusing to read a measurement out of it ($cache_path)" ;;
 esac
-# A top-level `}{` means more than one object in the file. That matters more
-# than it looks: sed's `.*` is greedy, so each extractor takes the LAST match of
-# a key - a two-object file reported the SECOND object's percentage, i.e. a real
-# number from the wrong snapshot. Nested objects always close with `},` or `}}`,
-# never `}{`, so this cannot fire on a well-formed payload.
 case "$snapshot" in
   *'}'[[:space:]]*'{'*|*'}{'*)
     die_unknown "snapshot contains more than one top-level object - it is corrupt, and a greedy extractor would report the wrong one ($cache_path)" ;;
@@ -438,9 +326,6 @@ valid_pct "$used" \
 window="$(json_num context_window_size "$snapshot")"
 remaining="$(json_num remaining_percentage "$snapshot")"
 saved_at_ms="$(json_num saved_at "$snapshot")"
-# Epoch milliseconds is an integer. json_num permits dots (percentages can be
-# fractional), so a corrupt "saved_at":<ms>.1.2 would reach awk, parse as a
-# plausible current timestamp, and certify a corrupt snapshot as fresh.
 case "$saved_at_ms" in
   ''|*[!0-9]*) die_unknown "snapshot has a malformed saved_at ('$saved_at_ms') - its age cannot be established, so it cannot be certified current ($cache_path)" ;;
 esac
@@ -454,9 +339,6 @@ else
 fi
 
 age="$(awk -v ms="$saved_at_ms" -v now="$(date +%s)" 'BEGIN{printf "%d", now - int(ms/1000)}')"
-# A negative age means the snapshot claims to be from the future - clock skew or
-# a corrupt timestamp. Neither can certify freshness, and accepting it would read
-# as current indefinitely, so it is UNKNOWN like any other unusable timestamp.
 [ "$age" -ge 0 ] \
   || die_unknown "snapshot timestamp is in the future (age ${age}s) - clock skew or a corrupt saved_at, so it cannot be certified current ($cache_path)"
 
@@ -469,16 +351,6 @@ if [ "$age" -gt "$MAX_AGE_SECONDS" ]; then
   exit 3
 fi
 
-# The age check above cannot see a frozen snapshot: the HUD can
-# skip a cache write on a documented in-flight used_percentage=0 tick, and a
-# frozen-but-recent saved_at is indistinguishable from a genuinely quiet
-# session by age alone. Compare saved_at against the transcript's own mtime -
-# the transcript advances on every tool round and the HUD writes within its
-# own 3s throttle on every tick, so a large lag means writes are being
-# skipped. A transcript OLDER than the snapshot is normal (the write lands
-# after the append that triggered it), so that case reads as zero lag rather
-# than a negative that could read as a trip. Unreadable/undeterminable mtime
-# SKIPS this check rather than fabricating a STALE verdict.
 t_mtime=""
 if lag_transcript="$(resolve_transcript)" \
   && t_mtime="$(transcript_mtime "$lag_transcript")" \
@@ -490,10 +362,6 @@ then
   else
     lag=0
   fi
-  # Informational only - the human-readable (no-flag) readout, not --percent:
-  # a worker polling --percent in a loop must not gain a stderr line on every
-  # healthy call. The STALE message below already carries both age and lag in
-  # every mode, so that audit trail is not lost when this is skipped.
   if [ "$mode" = "human" ]; then
     printf 'context-fill: snapshot age %ss, transcript lag %ss (lag window %ss).\n' \
       "$age" "$lag" "$MAX_LAG_SECONDS" >&2
@@ -516,9 +384,6 @@ if usage_transcript="$(resolve_transcript)"; then
   input_tokens_this_turn="$(last_assistant_input_tokens "$usage_transcript")" || input_tokens_this_turn=""
 fi
 
-# Exact resident-token count when the HUD recorded the per-counter usage; the
-# four counters together are the tokens sitting in the window. Printed only
-# when all four are present, so the figure is never a partial sum.
 tokens="$(awk '{
   split("input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens", f, " ")
   n = 0; c = 0
@@ -539,9 +404,6 @@ printf '\n'
 printf '  session: %s | snapshot age: %ss\n' "${session_name:-unnamed}" "$age"
 printf '  NOTE: this is context-window FILL, NOT the <total_tokens> spend budget.\n'
 
-# name the crossing so a worker reads it without doing
-# the arithmetic itself. Human mode only - a worker polling --percent in a loop
-# must not gain a line (mirrors the lag-diagnostic printf above).
 if [ "$WARN_AT_KIND" = "percent" ] && [ "$used_pct" -ge "$WARN_AT" ]; then
   printf 'context-fill: WARNING - %s%% of the context window used (>= %s%% handover threshold). himmel'"'"'s rule is to hand over to a fresh session at %s%% fill; every later turn re-reads this whole context.\n' \
     "$used_pct" "$WARN_AT" "$WARN_AT" >&2

@@ -4,13 +4,6 @@
 # PR head, and remote-only branches are classified from one cached PR listing.
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -32,13 +25,9 @@ pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-accounting.XXXXXX")
-# `git worktree list` reports the physical path, so the fixture root
-# must be the physical spelling before any worktree path is built from it (macOS
-# TMPDIR sits behind the /var -> /private/var link).
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
-# Scratch var: a failed substitution would blank TMP_ROOT and cleanup() would skip it.
 CANON_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed for the fixture root" >&2; exit 1; }
 TMP_ROOT="$CANON_ROOT"
 TMP_ROOT_UNIX="$TMP_ROOT"
@@ -52,11 +41,6 @@ git init -q --initial-branch=main "$REPO" 2>/dev/null || {
 }
 git -C "$REPO" config user.email t@test.com
 git -C "$REPO" config user.name t
-# every `git commit` here spawns a DETACHED `git maintenance run
-# --auto`, whose worktree-prune task deletes any .git/worktrees/<n> that has no
-# `gitdir` file yet — exactly the state mk_husk leaves between its `mkdir` and
-# its `gitdir` write. Under load the detached child lands inside that window
-# (F3/F4 "checkpoint missing", or a husk mid-build erased). No async pruner.
 git -C "$REPO" config maintenance.auto false
 HANDOVER_DIR="$TMP_ROOT/handover-root"
 HANDOVER_REGISTRY="$TMP_ROOT/handover-registry.json"
@@ -101,8 +85,6 @@ git -C "$WT_DETACHED" add detached.txt
 git -C "$WT_DETACHED" commit -q -m "detached work"
 DETACHED_SHA=$(git -C "$WT_DETACHED" rev-parse HEAD)
 
-# Remote-only tips. commit-tree avoids creating local branches/worktrees for
-# these fixtures while still producing real commits for merge-base checks.
 TREE=$(git -C "$REPO" rev-parse "main^{tree}")
 REMOTE_MERGED=$(printf 'remote merged\n' | git -C "$REPO" commit-tree "$TREE" -p "$MAIN_SHA")
 REMOTE_OLD=$(printf 'remote old\n' | git -C "$REPO" commit-tree "$TREE" -p "$MAIN_SHA")
@@ -118,8 +100,6 @@ git -C "$REPO" update-ref refs/remotes/origin/chore/open "$REMOTE_OPEN"
 
 GH_ROWS_ORIGIN="$TMP_ROOT_UNIX/origin.tsv"
 GH_CALLS="$TMP_ROOT_UNIX/gh-calls"
-# A merged PR opened from a fork: base repo is owner/repo, head repo is not.
-# Fed through the REAL --jq filter (the stub runs it), unlike the TSV rows above.
 GH_PULLS_JSON="$TMP_ROOT_UNIX/pulls.json"
 cat > "$GH_PULLS_JSON" <<JSON
 [{"state":"closed","merged_at":"2026-01-01T00:00:00Z","base":{"repo":{"full_name":"owner/repo"}},"head":{"ref":"feat/forked","sha":"$FORK_SHA","repo":{"full_name":"fork-user/repo"}}}]
@@ -159,9 +139,6 @@ chmod +x "$STUB_DIR/gh"
 
 run_clean() {
     (
-        # Subshell-local PATH is the POINT: the gh stub must be visible to this
-        # one invocation and to nothing else in the suite. The pre-commit lint
-        # runs at INFO, where SC2030/SC2031 flag exactly this deliberate idiom.
         # shellcheck disable=SC2030,SC2031
         export PATH="${STUB_DIR}:${PATH}"
         export GH_ROWS_ORIGIN GH_CALLS GH_PULLS_JSON
@@ -231,10 +208,6 @@ else
     fail "expected one origin PR API call, got $origin_calls" "$out"
 fi
 
-# --- checkpoint reap (F1/F2) --------------------------------------
-# prune_checkpoint_refs reads %(committerdate:unix), so a checkpoint's age is
-# its COMMIT date; stamp that via env on commit-tree (no host clock-warping).
-# days_old>0 = past (stale under a small TTL), 0 = now (fresh).
 mk_checkpoint() {
     local slug="$1" days_old="$2" tree ts oid
     ts=$(( $(date +%s) - days_old * 86400 ))
@@ -249,19 +222,11 @@ clear_checkpoints() {
         | while IFS= read -r r; do [ -n "$r" ] && git -C "$REPO" update-ref -d "$r" 2>/dev/null; done
 }
 ckpt_exists() { git -C "$REPO" rev-parse --quiet --verify "$1" >/dev/null 2>&1; }
-# ckpt_exists returns only an exit code (no stdout), so $(ckpt_exists ...) would
-# always be empty — this echoes a status word for diagnostics.
 ckpt_status() { ckpt_exists "$1" && printf kept || printf gone; }
 
-# Run clean-garden --prune-only with a given CHECKPOINT_TTL_DAYS (empty arg =
-# unset → the script's 14 default). Captures combined output + exit code, with
-# the same gh-stub PATH the accounting runs above use.
 run_clean_ttl() {
     local ttl="$1"
     (
-        # Subshell-local PATH is the POINT: the gh stub must be visible to this
-        # one invocation and to nothing else in the suite. The pre-commit lint
-        # runs at INFO, where SC2030/SC2031 flag exactly this deliberate idiom.
         # shellcheck disable=SC2030,SC2031
         export PATH="${STUB_DIR}:${PATH}"
         export GH_ROWS_ORIGIN GH_CALLS
@@ -271,17 +236,11 @@ run_clean_ttl() {
     )
 }
 
-echo "RUN C: HIMMEL-1596 checkpoint TTL validation (F1)"
+echo "RUN C: checkpoint TTL validation (F1)"
 
-# Leading-zero 08: all digits, so the fix ACCEPTS it (via 10#) as decimal 8 — no
-# warn, no error. Under TTL=8 a 3-day-old ref is kept and a 30-day-old ref is
-# reaped. Unfixed, `$(( 08 * 86400 ))` is an invalid octal: clean-garden prints
-# "value too great for base" and the reap silently no-ops (the error does not
-# propagate out of the function under this shell's `set -e`), so NOTHING is
-# reaped and the 30d ref wrongly survives.
 clear_checkpoints
-mk_checkpoint ttl-octal-keep 3 >/dev/null      # <8d  -> kept under TTL=8
-mk_checkpoint ttl-octal-reap 30 >/dev/null     # >8d  -> reaped under TTL=8
+mk_checkpoint ttl-octal-keep 3 >/dev/null
+mk_checkpoint ttl-octal-reap 30 >/dev/null
 out=$(run_clean_ttl 08); rc=$?
 if [ "$rc" -eq 0 ] && ckpt_exists refs/checkpoints/ttl-octal-keep \
    && ! ckpt_exists refs/checkpoints/ttl-octal-reap \
@@ -291,9 +250,6 @@ else
     fail "F1 octal TTL: rc=$rc keep=$(ckpt_status refs/checkpoints/ttl-octal-keep) reap=$(ckpt_status refs/checkpoints/ttl-octal-reap)" "$out"
 fi
 
-# Negative TTL: the fix rejects it (warn + 14 default) so a FRESH ref survives.
-# Unfixed, the cutoff swings to a FUTURE time and EVERY checkpoint — including a
-# fresh one — reads as stale and is deleted (data loss on a typo).
 clear_checkpoints
 mk_checkpoint ttl-neg 0 >/dev/null
 out=$(run_clean_ttl -5); rc=$?
@@ -308,9 +264,6 @@ else
     fail "F1: expected a CHECKPOINT_TTL_DAYS warning on stderr" "$out"
 fi
 
-# Non-numeric: the fix rejects it (warn + 14). Unfixed, bash treats the bare
-# word as an unset variable (0), collapsing the cutoff to ~now and reaping a
-# 3-day-old ref.
 clear_checkpoints
 mk_checkpoint ttl-abc 3 >/dev/null
 out=$(run_clean_ttl abc); rc=$?
@@ -320,9 +273,6 @@ else
     fail "F1 non-numeric TTL: rc=$rc kept=$(ckpt_status refs/checkpoints/ttl-abc)" "$out"
 fi
 
-# Positive control (not a discriminator): the default-14 path still reaps a
-# genuinely-stale ref and keeps a fresh one — i.e. the validation did not break
-# the happy path, and the F2 oid-threaded delete still fires on a matching ref.
 clear_checkpoints
 mk_checkpoint ttl-stale 30 >/dev/null
 mk_checkpoint ttl-fresh 0 >/dev/null
@@ -334,19 +284,14 @@ else
 fi
 clear_checkpoints
 
-echo "RUN D: HIMMEL-1596 checkpoint compare-and-swap delete (F2)"
+echo "RUN D: checkpoint compare-and-swap delete (F2)"
 
-# A `git` proxy that simulates a worker REPLACING one checkpoint ref between
-# clean-garden's enumerate and its delete — the live race shared-branch mode
-# creates (it reuses the slug). Every other git call passes straight through to
-# the real git. RACE_REAL_GIT is resolved BEFORE this wrapper shadows `git` on
-# PATH, and the quoted heredoc + env mirrors the gh-stub idiom above.
 RACE_REF="refs/checkpoints/race-slug"
 RACE_REAL_GIT="$(command -v git)"
 RACE_STUB_DIR="$TMP_ROOT_UNIX/race-bin"
 mkdir -p "$RACE_STUB_DIR"
 clear_checkpoints
-mk_checkpoint race-slug 30 >/dev/null          # stale → eligible to reap
+mk_checkpoint race-slug 30 >/dev/null
 RACE_TREE=$(git -C "$REPO" rev-parse "main^{tree}")
 RACE_FRESH_OID=$(GIT_COMMITTER_DATE="@$(date +%s)" GIT_AUTHOR_DATE="@$(date +%s)" \
                  git -C "$REPO" commit-tree "$RACE_TREE" -m "fresh worker ckpt")
@@ -370,7 +315,6 @@ export RACE_REAL_GIT RACE_WT RACE_FRESH_OID
 
 run_clean_race() {
     (
-        # Subshell-local by design, same as run_clean above (SC2030/SC2031).
         # shellcheck disable=SC2030,SC2031
         export PATH="${RACE_STUB_DIR}:${STUB_DIR}:${PATH}"
         export GH_ROWS_ORIGIN GH_CALLS
@@ -381,9 +325,6 @@ run_clean_race() {
 }
 
 out=$(run_clean_race); rc=$?
-# Fixed: the stale ref was replaced mid-reap; the CAS delete sees the mismatch
-# and refuses, so the (now-fresh) ref SURVIVES with a WARN. Unfixed: a plain
-# update-ref -d destroys the fresh ref.
 if [ "$rc" -eq 0 ] && ckpt_exists "$RACE_REF"; then
     pass "F2: a ref replaced mid-reap survives (CAS refuses the moved ref)"
 else
@@ -394,7 +335,6 @@ if grepq "$out" -F "could not delete stale checkpoint $RACE_REF"; then
 else
     fail "F2: expected a WARN for the moved checkpoint ref" "$out"
 fi
-# The survivor holds the worker's FRESH commit, not the stale one we judged.
 cur=$(git -C "$REPO" rev-parse "$RACE_REF" 2>/dev/null)
 if [ "$cur" = "$RACE_FRESH_OID" ]; then
     pass "F2: surviving ref holds the worker's fresh commit"
@@ -403,18 +343,8 @@ else
 fi
 clear_checkpoints
 
-echo "RUN E: HIMMEL-1692 dirty merged worktree is never pruned + is checkpointed"
+echo "RUN E: dirty merged worktree is never pruned + is checkpointed"
 
-# --- E fixtures --------------------------------------------------------------
-# RUN A..D mutate the repo (RUN A prunes wt-merged etc.) and RUN D's tail
-# already calls clear_checkpoints, so this section starts from a clean
-# checkpoint namespace and adds its own worktrees rather than reusing any
-# from A-D.
-#
-# (a) feat/staged-wip: STAGED (git add, uncommitted) + UNSTAGED (tracked,
-#     modified) work in a worktree whose branch tip nonetheless has a merged
-#     PR — the exact 3,089-line staged-but-uncommitted loss shape
-#     documents. Only the dirty guard stands between this and deletion.
 WT_STAGED=$(mk_wt_commit wt-staged feat/staged-wip)
 STAGED_TIP=$(git -C "$WT_STAGED" rev-parse HEAD)
 STAGED_NEW_CONTENT="staged-new-file-$$"
@@ -423,15 +353,11 @@ git -C "$WT_STAGED" add new-staged-file.txt
 STAGED_DIRTY_CONTENT="unstaged-dirty-mod-$$"
 printf '%s\n' "$STAGED_DIRTY_CONTENT" > "$WT_STAGED/wt-staged.txt"
 
-# (b) feat/untracked-wip: merged row, tip matches, plus one untracked
-#     non-allowlisted file — the case `git stash create` alone cannot capture.
 WT_UNTRACKED=$(mk_wt_commit wt-untracked feat/untracked-wip)
 UNTRACKED_TIP=$(git -C "$WT_UNTRACKED" rev-parse HEAD)
 UNTRACKED_CONTENT="forgotten-file-content-$$"
 printf '%s\n' "$UNTRACKED_CONTENT" > "$WT_UNTRACKED/forgotten-notes.txt"
 
-# Both branches are prune-ELIGIBLE by the merged-PR predicate (tip == recorded
-# head), so ONLY the dirty guard stands between them and deletion.
 {
     printf 'owner/repo\tfeat/staged-wip\tmerged\t%s\n' "$STAGED_TIP"
     printf 'owner/repo\tfeat/untracked-wip\tmerged\t%s\n' "$UNTRACKED_TIP"
@@ -512,16 +438,6 @@ else
 fi
 clear_checkpoints
 
-# --- E11: tool-generated churn is NOT user work -----------------------------
-# The dirty guard must refuse genuine WIP without also jamming on churn that
-# no human wrote. .tokensave/ is the live case on this box: a tokensave watcher
-# chained off the GLOBAL git hookspath mints a SQLite DB inside a worktree
-# seconds after `git worktree add`, so without the is_ignorable_stray entry
-# EVERY merged worktree would classify "forgotten" and never prune again —
-# a guard that refuses everything is as useless as one that refuses nothing.
-# Note this fixture repo has NO .gitignore yet (RUN F writes the first one), so
-# .tokensave/ here really is unignored-untracked: this exercises the allowlist
-# itself, which is the adopter-checkout shape where .gitignore lacks the entry.
 WT_CHURN=$(mk_wt_commit wt-churn feat/tool-churn)
 CHURN_TIP=$(git -C "$WT_CHURN" rev-parse HEAD)
 mkdir -p "$WT_CHURN/.tokensave"
@@ -542,14 +458,6 @@ else
 fi
 clear_checkpoints
 
-# --- E12: a STAGED version superseded on disk is not lost --------------------
-# `add -A` records only the WORKING-TREE content, so a file staged with one
-# content and then edited again keeps just the on-disk version — the staged
-# snapshot in between would vanish. One tree cannot hold
-# both, so the index is captured as its own commit and hung off the checkpoint
-# as an extra parent. Assert BOTH survive: the checkpoint tree carries the
-# worktree version (what `git restore --source` should yield), and some parent
-# carries the staged version.
 WT_IDX=$(mk_wt_commit wt-idx feat/idx-split)
 IDX_TIP=$(git -C "$WT_IDX" rev-parse HEAD)
 IDX_STAGED="staged-version-$$"
@@ -582,30 +490,12 @@ else
 fi
 clear_checkpoints
 
-# --- E13: staged-only work, reverted on disk, is still checkpointed ---------
-# The complementary case to E12, and the sharper one: stage X, then put the
-# file back to HEAD's content on disk. `status --porcelain` still reports the
-# worktree dirty (a staged modification), so the prune refuses and calls
-# checkpoint_worktree — but the WORKTREE tree now collapses back to HEAD's own
-# tree. A nothing-to-save early-return placed before the index capture exits 0
-# there and silently discards X. The staged
-# snapshot is the only work that exists, so it must become the checkpoint's own
-# tree, not a parent nobody restores.
 WT_SONLY=$(mk_wt_commit wt-sonly feat/staged-only)
 SONLY_TIP=$(git -C "$WT_SONLY" rev-parse HEAD)
 SONLY_STAGED="staged-only-version-$$"
 printf '%s\n' "$SONLY_STAGED" > "$WT_SONLY/wt-sonly.txt"
 git -C "$WT_SONLY" add wt-sonly.txt
-# Restore HEAD's blob BYTE-EXACTLY. `$(cat file)` strips the trailing newline,
-# so writing it back with printf leaves a one-byte difference — the worktree
-# tree then does NOT equal head_tree and this test silently exercises E12's
-# path instead of the staged-only one it exists for.
 git -C "$WT_SONLY" show "HEAD:wt-sonly.txt" > "$WT_SONLY/wt-sonly.txt"
-# Assert the fixture really is the staged-only shape, or this test passes for
-# the wrong reason. NOTE the two diffs are different questions: plain
-# `git diff` is WORKTREE-vs-INDEX (non-empty here BY DESIGN — that is the
-# staged delta), so it is the wrong guard. `git diff HEAD` is WORKTREE-vs-HEAD,
-# which is the invariant that makes the temporary tree collapse to head_tree.
 if [ -n "$(git -C "$WT_SONLY" diff HEAD --name-only)" ]; then
     fail "E13 fixture: worktree still differs from HEAD — the staged-only case is not being exercised"
 fi
@@ -629,18 +519,8 @@ else
 fi
 clear_checkpoints
 
-echo "RUN F: HIMMEL-1692 stray-husk sweep is fail-closed on unsaved work"
+echo "RUN F: stray-husk sweep is fail-closed on unsaved work"
 
-# --- F fixtures --------------------------------------------------------------
-# The stray sweep only looks under $PRIMARY_WORKTREE/.claude/worktrees, and
-# in this suite PRIMARY_WORKTREE == $REPO (git-common-dir of a non-worktree
-# checkout). The real himmel repo gitignores /.claude/worktrees (see its
-# .gitignore) — that matters here: a plain leftover directory placed there
-# has no `.git` of its own, so `classify_worktree` resolves it by walking up
-# to $REPO's OWN repo boundary; without the gitignore its junk files would
-# show up as $REPO's own untracked files (verdict "forgotten", wrongly
-# refused). Replicate the real gitignore so F6 exercises the actual
-# production shape rather than an artifact of this fixture's repo missing it.
 printf '/.claude/worktrees\n' > "$REPO/.gitignore"
 git -C "$REPO" add .gitignore
 git -C "$REPO" commit -q -m "gitignore worktrees (RUN F fixture)"
@@ -648,41 +528,6 @@ git -C "$REPO" commit -q -m "gitignore worktrees (RUN F fixture)"
 STRAY_HOME_F="$REPO/.claude/worktrees"
 mkdir -p "$STRAY_HOME_F"
 
-# mk_husk <name> <branch> — a HAND-BUILT worktree admin record under
-# .claude/worktrees, wired up WITHOUT ever calling `git worktree add`. It
-# produces the same end state the old "real worktree add, then corrupt the
-# back-reference" approach did: an admin dir at $REPO/.git/worktrees/<name>/
-# whose "gitdir" file (what `git worktree list` reads to report the
-# worktree's path) is bogus from birth, so the husk is invisible to
-# clean-garden's registered_worktree_path() lookup and reads as an
-# unregistered stray — while REMAINING a fully live git worktree: `git -C
-# <husk> ...` still resolves HEAD/index/status normally, because those
-# commands consult the husk's OWN .git file + the admin dir's HEAD/commondir,
-# never the "gitdir" back-reference. This is the shape a partially-failed
-# `git worktree remove` leaves behind when the working directory survives (a
-# locked file, say) but the admin record is already gone — see
-# mk_broken_husk below for what happens once the ENTIRE admin dir (not just
-# this one file) is gone.
-#
-# .tokensave note (measured, not guessed):
-# this machine chains a tokensave.exe watcher off the GLOBAL git hookspath
-# (core.hookspath) — post-checkout fires `tokensave.exe init &` whenever the
-# old-SHA arg is all-zeros (i.e. on any real `git worktree add` or `git
-# clone`), and post-commit fires `tokensave.exe sync &` on EVERY commit,
-# unconditionally. A real `git worktree add` here attracted a live
-# .tokensave/ (config.json + a WAL-mode SQLite db) within 1-2s, and every
-# subsequent commit inside that worktree re-attracted it within 0-1s — even
-# right after deleting it, and the delete could itself fail with "Device or
-# resource busy" while tokensave's own process still held the db file open.
-# That race made RUN F's assertions pass/fail for the WRONG reason: the
-# stray-sweep's freshness gate (`find -mmin -1440`) saw the husk as
-# touched-in-the-last-24h and skipped it before the guard this
-# suite exists to test ever ran. Building the admin record BY HAND never
-# fires post-checkout at all (no `git worktree add` ⇒ no "old SHA is
-# all-zeros" event) — measured across a hand-built create + a real
-# `git -C husk commit`, polled for 20s: .tokensave never appeared either
-# time. Do not "simplify" this back to `git worktree add` + stale_husk; that
-# reintroduces the race this comment documents.
 mk_husk() {
     local name="$1" branch="$2" wt admin head_sha
     wt="$STRAY_HOME_F/$name"
@@ -692,8 +537,6 @@ mk_husk() {
     git -C "$REPO" update-ref "refs/heads/$branch" "$head_sha"
     printf 'ref: refs/heads/%s\n' "$branch" > "$admin/HEAD"
     printf '../..\n' > "$admin/commondir"
-    # bogus from birth — same end state the old corrupt-after-the-fact
-    # version produced, so this is an unregistered stray immediately.
     printf 'bogus-unregistered-path-for-%s\n' "$name" > "$admin/gitdir"
     printf 'gitdir: %s\n' "$admin" > "$wt/.git"
     git -C "$wt" read-tree HEAD >/dev/null 2>&1
@@ -704,12 +547,6 @@ mk_husk() {
     printf '%s\n' "$wt"
 }
 
-# mk_broken_husk <name> — NOT a real worktree: a plain directory whose own
-# `.git` is a FILE with a gitdir: line pointing at a path that does not
-# exist — the real broken-admin-record shape (the WHOLE
-# $REPO/.git/worktrees/<name> admin dir is gone, not just one file inside
-# it). git cannot resolve HEAD from here at all ("fatal: not a git
-# repository"), so classify_worktree reports scanfail.
 mk_broken_husk() {
     local name="$1" wt
     wt="$STRAY_HOME_F/$name"
@@ -719,8 +556,6 @@ mk_broken_husk() {
     printf '%s\n' "$wt"
 }
 
-# mk_plain_leftover <name> — no `.git` anywhere: an ordinary directory that
-# is simply not a worktree at all.
 mk_plain_leftover() {
     local name="$1" wt
     wt="$STRAY_HOME_F/$name"
@@ -729,11 +564,6 @@ mk_plain_leftover() {
     printf '%s\n' "$wt"
 }
 
-# stale_husk <dir> — back-date every entry inside <dir> (including <dir>
-# itself) to 3 days ago, then VERIFY the freshness gate (`find -mmin -1440`,
-# which the sweep also uses) actually sees it as stale. The sweep skips
-# anything with an entry touched in the last 24h, so an unverified back-date
-# would make later assertions pass or fail for the wrong reason.
 stale_husk() {
     local dir="$1"
     local stamp
@@ -746,20 +576,10 @@ stale_husk() {
     return 0
 }
 
-# norm_path <dir> — resolve <dir> the way clean-garden.sh's OWN bash session
-# will report it, not the cygpath -m form this suite built $wt from. MSYS
-# normalizes cwd-relative paths under TEMP to its /tmp mount regardless of
-# which path form you cd'd in with (the "MSYS mangling" trap) — so the
-# stray-sweep's WARN/DRY lines echo $stray_dir in that mounted form, which
-# can differ textually (though not physically) from $HUSK_*. Any assertion
-# that literal-matches clean-garden's echoed text must compare against THIS
-# form.
 norm_path() {
     ( cd "$1" 2>/dev/null && pwd ) || printf '%s' "$1"
 }
 
-# verify_unregistered <dir> — sanity-check the mk_husk corruption actually
-# worked before trusting assertions built on top of it.
 verify_unregistered() {
     local wt="$1" wt_norm wt_list
     wt_norm=$(cd "$wt" 2>/dev/null && pwd || echo "$wt")
@@ -773,30 +593,25 @@ verify_unregistered() {
 
 clear_checkpoints
 
-# --- F1/F2/F3: tracked uncommitted work survives + is checkpointed ----------
 HUSK_TRACKED=$(mk_husk husk-tracked exp/husk-tracked)
 printf 'MODIFIED after commit\n' > "$HUSK_TRACKED/committed.txt"
 HUSK_TRACKED_CONTENT=$(cat "$HUSK_TRACKED/committed.txt")
 verify_unregistered "$HUSK_TRACKED"
 stale_husk "$HUSK_TRACKED" || fail "F-fixture: stale_husk failed for husk-tracked"
 
-# --- F4: untracked non-stray file survives + is checkpointed ----------------
 HUSK_UNTRACKED=$(mk_husk husk-untracked exp/husk-untracked)
 HUSK_UNTRACKED_CONTENT="forgotten-husk-content-$$"
 printf '%s\n' "$HUSK_UNTRACKED_CONTENT" > "$HUSK_UNTRACKED/forgotten.txt"
 verify_unregistered "$HUSK_UNTRACKED"
 stale_husk "$HUSK_UNTRACKED" || fail "F-fixture: stale_husk failed for husk-untracked"
 
-# --- F5: clean worktree husk — positive control, still swept ----------------
 HUSK_CLEAN=$(mk_husk husk-clean exp/husk-clean)
 verify_unregistered "$HUSK_CLEAN"
 stale_husk "$HUSK_CLEAN" || fail "F-fixture: stale_husk failed for husk-clean"
 
-# --- F6: plain non-git leftover directory — still swept ---------------------
 LEFTOVER_PLAIN=$(mk_plain_leftover leftover-plain)
 stale_husk "$LEFTOVER_PLAIN" || fail "F-fixture: stale_husk failed for leftover-plain"
 
-# --- F7: broken/unreadable .git — scanfail, fail-closed ---------------------
 HUSK_BROKEN=$(mk_broken_husk husk-broken)
 stale_husk "$HUSK_BROKEN" || fail "F-fixture: stale_husk failed for husk-broken"
 
@@ -868,7 +683,6 @@ else
     fail "F8: expected the stray-sweep summary to report '3 refused'" "$f_out"
 fi
 
-# --- F9: --dry-run neither sweeps nor refuses destructively -----------------
 HUSK_DRY=$(mk_husk husk-dry exp/husk-dry)
 verify_unregistered "$HUSK_DRY"
 stale_husk "$HUSK_DRY" || fail "F-fixture: stale_husk failed for husk-dry"
@@ -886,15 +700,7 @@ fi
 
 clear_checkpoints
 
-# --- RUN G: stale remote-tracking refs are not phantom orphans ---
-# refs/remotes/origin/* is a local CACHE. With deleteBranchOnMerge=true (and
-# merge-on-green no longer running `gh pr merge --delete-branch`)
-# a merged branch disappears server-side without touching that cache, so the
-# ref lingered and was re-reported MERGED-CLEAN forever — the "19 MERGED-CLEAN,
-# 0 pruned" report that read as a broken pruner. Needs a REACHABLE origin, so
-# this fixture uses a local bare repo + FORGE=github (the documented test
-# override) instead of the unreachable https URL the fixture above uses.
-echo "RUN G: HIMMEL-1970 stale remote-tracking refs"
+echo "RUN G: stale remote-tracking refs"
 G_BARE="$TMP_ROOT/g-origin.git"
 git init -q --bare "$G_BARE" 2>/dev/null || git init -q --bare "$G_BARE"
 G_REPO="$TMP_ROOT/g-repo"
@@ -910,7 +716,6 @@ git -C "$G_REPO" commit -q -m "g base"
 git -C "$G_REPO" branch -m main 2>/dev/null || true
 git -C "$G_REPO" remote add origin "$G_BARE"
 git -C "$G_REPO" push -q origin main
-# A merged branch that origin STILL has — the row that must survive.
 git -C "$G_REPO" checkout -q -b chore/g-live
 printf 'g live\n' > "$G_REPO/live.txt"
 git -C "$G_REPO" add live.txt
@@ -919,8 +724,6 @@ git -C "$G_REPO" push -q origin chore/g-live
 G_LIVE_SHA=$(git -C "$G_REPO" rev-parse chore/g-live)
 git -C "$G_REPO" checkout -q main
 git -C "$G_REPO" fetch -q origin
-# A merged branch origin already deleted server-side: only the stale
-# remote-tracking ref remains locally (never pushed).
 G_TREE=$(git -C "$G_REPO" rev-parse "main^{tree}")
 G_GONE_SHA=$(printf 'g gone\n' | git -C "$G_REPO" commit-tree "$G_TREE" -p "$(git -C "$G_REPO" rev-parse main)")
 git -C "$G_REPO" update-ref refs/remotes/origin/chore/g-gone "$G_GONE_SHA"
@@ -936,14 +739,13 @@ run_clean_g() {
         export PATH="${STUB_DIR}:${PATH}"
         # shellcheck disable=SC2030  # subshell modification intentional in this test harness
         export GH_ROWS_ORIGIN="$G_ROWS" GH_CALLS
-        export FORGE=github   # origin is a local path, not a github URL
+        export FORGE=github
         cd "$G_REPO" || exit 1
         bash "$CLEAN_GARDEN" prune "$@" 2>&1
     )
 }
 g_ref_exists() { git -C "$G_REPO" rev-parse --quiet --verify refs/remotes/origin/chore/g-gone >/dev/null 2>&1; }
 
-# G1 — --dry-run classifies identically but touches no ref.
 g_dry=$(run_clean_g --dry-run)
 if grepq "$g_dry" -F "branch=chore/g-gone"; then
     fail "G1: --dry-run still reported the stale remote-tracking ref as an orphan" "$g_dry"
@@ -956,7 +758,6 @@ else
     fail "G1: --dry-run deleted a remote-tracking ref" "$g_dry"
 fi
 
-# G2 — the real run skips it AND drops the dead ref, so the count stops lying.
 g_out=$(run_clean_g)
 if grepq "$g_out" -F "branch=chore/g-gone"; then
     fail "G2: stale remote-tracking ref was still classified" "$g_out"
@@ -976,8 +777,6 @@ else
     fail "G2: expected 'remote branches: 1 MERGED-CLEAN' in the accounting summary" "$g_out"
 fi
 
-# G3 — unreachable remote: fail OPEN (classify as before) and say so in the
-# DEFAULT (non-verbose) output, so a stale remote-branch count is never silent.
 git -C "$G_REPO" remote set-url origin "$TMP_ROOT/g-nonexistent.git"
 g_off=$(run_clean_g)
 if grepq "$g_off" -F "remote-tracking refresh skipped (origin unreachable)"; then
@@ -988,14 +787,7 @@ fi
 assert_line "G3: unreachable remote still classifies as before" "$g_off" \
     "remote=origin branch=chore/g-live" "category=MERGED-CLEAN"
 
-echo "RUN H: HIMMEL-2227 in-use worktree probe before remove"
-# A plain `git worktree remove` is NOT atomic on Windows (see
-# scripts/lib/worktree-inuse.sh's own header for the measured repro): with a
-# native process holding a directory inside the tree, git deletes the
-# CONTENTS, deregisters the admin entry, and only then fails the final
-# rmdir. clean-garden's prune loop now probes BEFORE the remove (gating both
-# the plain and the --force/strays paths) so an in-use tree is skipped WHOLE
-# instead of gutted.
+echo "RUN H: in-use worktree probe before remove"
 
 h_wt_list_has() {
     local path="$1" path_pwd line wt wt_pwd
@@ -1013,16 +805,6 @@ h_wt_list_has() {
 }
 h_branch_gone() { ! git -C "$REPO" rev-parse --quiet --verify "refs/heads/$1" >/dev/null 2>&1; }
 
-# H1 — NEGATIVE CONTROL, the probe must not block a legitimate prune: already
-# proven by RUN A's very first assertion ("exact merged PR head is pruned",
-# above) — a merged, clean, NOT-held worktree with no holder involved at all
-# is pruned normally there, under this same (post-fix) clean-garden.sh.
-
-# H2 — NEGATIVE CONTROL: a merged worktree with uncommitted (staged) work is
-# still refused and left INTACT — not merely `[ -d ]` (a GUTTED tree also
-# satisfies that, the exact blind spot an earlier change closes), but with its
-# .git, its `git worktree list` admin row, and its tracked file's content all
-# surviving.
 WT_H2=$(mk_wt_commit wt-h2-dirty feat/h2-dirty)
 H2_SHA=$(git -C "$WT_H2" rev-parse HEAD)
 printf 'dirty work\n' >> "$WT_H2/wt-h2-dirty.txt"
@@ -1052,28 +834,16 @@ else
 fi
 clear_checkpoints
 
-# H3 — POSITIVE CONTROL (fails before this change / passes after): a merged,
-# CLEAN worktree held open by a real native pwsh process is SKIPPED and
-# survives WHOLE. Windows-gated: a native process holding a directory is the
-# only thing MEASURED to block the rename probe (worktree-inuse.sh's own
-# repro table) — an MSYS bash holder does not — so this case is not
-# constructible on other platforms.
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
         PWSH=$(command -v pwsh || command -v powershell || true)
         if [ -z "$PWSH" ]; then
-            echo "  SKIP: H3 — no pwsh/powershell on PATH — HIMMEL-2227 in-use-worktree case needs a native Windows holder"
+            echo "  SKIP: H3 — no pwsh/powershell on PATH — in-use-worktree case needs a native Windows holder"
         else
             WT_H3=$(mk_wt_commit wt-h3-held feat/h3-held)
             H3_SHA=$(git -C "$WT_H3" rev-parse HEAD)
             # shellcheck disable=SC2031  # GH_ROWS_ORIGIN modified in subshell intentionally in this test harness
             printf 'owner/repo\tfeat/h3-held\tmerged\t%s\n' "$H3_SHA" >> "$GH_ROWS_ORIGIN"
-            # Ready marker lives OUTSIDE the worktree (a sibling path), not
-            # inside it: an extra untracked file INSIDE the tree perturbs the
-            # very git-worktree-remove behaviour under test. cygpath -m (not a
-            # bare argv pass) so a native pwsh.exe gets the real Windows path,
-            # not MSYS's naive /tmp -> C:\tmp argv mangling (a different,
-            # wrong root from /tmp's actual mount).
             ready="$WT_H3.test-ready"
             ready_win=$(cygpath -m "$ready" 2>/dev/null || printf '%s' "$ready")
             rm -f "$ready"
@@ -1114,8 +884,6 @@ case "$(uname -s)" in
                     fail "H3: expected a WARN naming the worktree in-use/skipped" "$h3_out"
                 fi
             fi
-            # ALWAYS kill the holder, pass or fail, or the suite leaves an
-            # orphan pwsh process behind.
             kill "$HOLDER" 2>/dev/null
             wait "$HOLDER" 2>/dev/null
         fi
@@ -1126,39 +894,12 @@ case "$(uname -s)" in
 esac
 clear_checkpoints
 
-# H4 — POSITIVE CONTROL (fails before this change / passes after): a merged,
-# CLEAN worktree held open by a FOREIGN live process (its cwd inside the
-# tree) is SKIPPED by a real --prune-only run and survives WHOLE.
-# Linux-gated: the fix is a /proc scan (worktree-inuse.sh) that walks
-# /proc/*/cwd for a live process anchored inside the tree and, if that
-# holder is not in the calling process's OWN ancestry, reports it as an
-# in-use-confirmed foreign holder -- that scan only exists on Linux, so
-# before a held cwd here was invisible to worktree_in_use (the
-# rename probe is a no-op on POSIX, exactly like H3's *) arm above), and
-# clean-garden's last guard before `git worktree remove` would have pruned
-# a live session's own worktree out from under it.
 case "$(uname -s)" in
     Linux)
         WT_H4=$(mk_wt_commit wt-h4-held-linux feat/h4-held-linux)
         H4_SHA=$(git -C "$WT_H4" rev-parse HEAD)
         # shellcheck disable=SC2031  # GH_ROWS_ORIGIN modified in subshell intentionally in this test harness
         printf 'owner/repo\tfeat/h4-held-linux\tmerged\t%s\n' "$H4_SHA" >> "$GH_ROWS_ORIGIN"
-        # Launched as a DIRECT CHILD OF THIS TEST SCRIPT -- a SIBLING of the
-        # clean-garden process run_clean forks below, never its ancestor --
-        # which is what makes it FOREIGN under the ancestry predicate in
-        # worktree-inuse.sh and is the whole point of this row. No ready
-        # marker inside the tree (same reason as H3: an extra untracked file
-        # inside the worktree perturbs the very git-worktree-remove behaviour
-        # under test) -- the marker instead lives at a SIBLING path outside
-        # the worktree. The holder idles until that marker is REMOVED rather
-        # than a fixed sleep: a fixed sleep races run_clean's own duration --
-        # on a loaded box a slow run_clean can outlive it, worktree_in_use
-        # would then correctly find no holder, and this row would go red for
-        # a reason that is not a real regression.
-        # Self-bounded at 60s (300 * 0.2s) so a failing case can never strand
-        # this process on the box. Readiness for run_clean is still confirmed
-        # by polling the holder's cwd via /proc, bounded, exactly as
-        # test-worktree-inuse.sh's own wait_cwd helper does.
         h4_ready="$WT_H4.test-ready"
         rm -f "$h4_ready"
         # shellcheck disable=SC2016  # $1/$2 are the CHILD bash's own positional args (set via the trailing `_ "$WT_H4" "$h4_ready"`), not meant to expand in this shell
@@ -1205,9 +946,6 @@ case "$(uname -s)" in
                 fail "H4: expected the WARN to name the holding pid, confirmed via /proc" "$h4_out"
             fi
         fi
-        # ALWAYS reap the holder, pass or fail, or the suite leaves an orphan
-        # sleeper behind -- remove the marker first so the holder's own loop
-        # exits on its own, then kill+wait as a backstop in case it is stuck.
         rm -f "$h4_ready"
         kill "$H4_HOLDER" 2>/dev/null
         wait "$H4_HOLDER" 2>/dev/null

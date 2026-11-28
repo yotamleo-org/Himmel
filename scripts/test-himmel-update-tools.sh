@@ -57,7 +57,6 @@ if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     exit 1
 fi
 
-# --check fetches the checkout's upstream first, so give it a local bare origin.
 if git init --bare --quiet "$TMP/upstream.git" \
     && git -C "$CLONE" config user.email test@test.test \
     && git -C "$CLONE" config user.name Test \
@@ -70,15 +69,11 @@ else
     echo "FAIL: mock origin setup" >&2; exit 1
 fi
 
-STATE="$TMP/state"     # one file per fake tool: its installed version
+STATE="$TMP/state"
 BIN="$TMP/bin"
 LOG="$TMP/upgrade.log"
 mkdir -p "$STATE" "$BIN" || exit 1
 
-# Fake tools: `<tool> --version` prints the version in $STATE/<tool>.
-# `<tool>-up` is the upgrade command: it appends to $LOG and, unless
-# $STATE/<tool>.fail exists, moves the version to $STUB_LATEST (rc 0); with
-# .fail it exits 1 and leaves the version where it was.
 for t in alpha beta; do
     printf '#!/bin/sh\ncat "%s/%s"\n' "$STATE" "$t" > "$BIN/$t"
     # shellcheck disable=SC2016 # $STUB_LATEST must expand when the stub runs
@@ -87,7 +82,6 @@ for t in alpha beta; do
     chmod +x "$BIN/$t" "$BIN/$t-up"
 done
 
-# Stub drift guard: same output shape as the real one for tag_release/probe rows.
 cat > "$CLONE/scripts/check-plugin-drift.sh" <<'EOF'
 #!/usr/bin/env bash
 for t in alpha beta; do
@@ -102,7 +96,6 @@ exit 0
 EOF
 chmod +x "$CLONE/scripts/check-plugin-drift.sh"
 
-# write_registry <alpha-unattended> <beta-unattended>
 write_registry() {
     cat > "$TMP/registry.json" <<EOF
 {"entries":[
@@ -119,14 +112,12 @@ write_registry() {
 EOF
 }
 
-# reset <alpha-ver> <beta-ver>
 reset() {
     rm -f "$STATE"/*.fail "$STATE"/*.stdin "$LOG"
     printf '%s\n' "$1" > "$STATE/alpha"
     printf '%s\n' "$2" > "$STATE/beta"
 }
 
-# run <flags...> — output in $OUT, rc in $RC.
 run() {
     RC=0
     OUT="$(cd "$CLONE" && PATH="$BIN:/usr/bin:/bin" STATE_DIR="$STATE" STUB_LATEST="2.0.0" \

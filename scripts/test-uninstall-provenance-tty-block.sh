@@ -14,12 +14,11 @@ lib="$repo_root/scripts/lib"
 # shellcheck disable=SC1091
 . "$here/lib/tests/testlib-uninstall-provenance.sh"
 
-echo "==== RED61 (HIMMEL-3787 S2b, spec 5.5): a TTY [r]estore on a user-modified file saves the live bytes to a sidecar FIRST ===="
+echo "==== RED61 (S2b, spec 5.5): a TTY [r]estore on a user-modified file saves the live bytes to a sidecar FIRST ===="
 new_case red61
 DEST61="$CASE_DIR/cwd/scripts/red61.sh"
 seed_modified_unit "$DEST61"
 SIDE61="$DEST61.himmel-uninstall-backup"
-# "y" answers the Proceed? confirm, "r" the per-unit [k]eep/[r]estore offer.
 out61=$(RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks)
 check "RED61: uninstall completed" "$(printf '%s\n' "$out61" | tr -d '\r' | grep -c '^Uninstall complete\.$')" "1"
 check "RED61: the sidecar holds the operator's live bytes" \
@@ -29,7 +28,7 @@ check "RED61: the file was restored to the pre-himmel original" \
 check "RED61: the report names the sidecar path" \
   "$([ "$(printf '%s\n' "$out61" | grep -c -F -- "$SIDE61")" -ge 1 ] && echo yes || echo no)" "yes"
 
-echo "==== RED61b (HIMMEL-3787 S2b): --yes never restores, even on a TTY, and writes no sidecar ===="
+echo "==== RED61b (S2b): --yes never restores, even on a TTY, and writes no sidecar ===="
 new_case red61b
 DEST61B="$CASE_DIR/cwd/scripts/red61b.sh"
 seed_modified_unit "$DEST61B"
@@ -40,12 +39,10 @@ check "RED61b: --yes leaves the operator's edit in place" \
 check "RED61b: --yes writes no sidecar" \
   "$([ -e "$DEST61B.himmel-uninstall-backup" ] && echo yes || echo no)" "no"
 
-echo "==== RED61c (HIMMEL-3787 S2b): a sidecar that cannot be written fails closed -- no restore, failed, backup kept ===="
+echo "==== RED61c (S2b): a sidecar that cannot be written fails closed -- no restore, failed, backup kept ===="
 new_case red61c
 DEST61C="$CASE_DIR/cwd/scripts/red61c.sh"
 seed_modified_unit "$DEST61C"
-# an earlier save already sits at the sidecar path: never clobbered, so the
-# save is refused and the restore must not run.
 printf 'earlier-save\n' > "$DEST61C.himmel-uninstall-backup"
 out61c=$(RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks)
 check "RED61c: uninstall reported INCOMPLETE, not complete" "$(printf '%s\n' "$out61c" | tr -d '\r' | grep -c '^Uninstall INCOMPLETE')" "1"
@@ -58,7 +55,7 @@ check "RED61c: a failed outcome row is written" \
   "$(jq -r 'select(.op=="failed") | .op' "$(prov_dir)/provenance.jsonl" 2>/dev/null | head -n1)" "failed"
 
 
-echo "==== RED64 (HIMMEL-3787 S2b, ruling 2026-09-29): a TTY [d]elete on a user-modified created file saves the live bytes to a sidecar FIRST ===="
+echo "==== RED64 (S2b, ruling 2026-09-29): a TTY [d]elete on a user-modified created file saves the live bytes to a sidecar FIRST ===="
 new_case red64
 DEST64="$CASE_DIR/cwd/scripts/red64.sh"
 seed_created_unit "$DEST64"
@@ -71,7 +68,7 @@ check "RED64: the file was deleted" "$([ -e "$DEST64" ] && echo present || echo 
 check "RED64: the report names the sidecar path" \
   "$([ "$(printf '%s\n' "$out64" | grep -c -F -- "$SIDE64")" -ge 1 ] && echo yes || echo no)" "yes"
 
-echo "==== RED64b (HIMMEL-3787 S2b): Enter keeps the file; --yes (tty or not) never deletes; no sidecar in either ===="
+echo "==== RED64b (S2b): Enter keeps the file; --yes (tty or not) never deletes; no sidecar in either ===="
 new_case red64b
 DEST64B="$CASE_DIR/cwd/scripts/red64b.sh"
 seed_created_unit "$DEST64B"
@@ -89,7 +86,7 @@ check "RED64b: a non-tty --yes run never deletes" \
 check "RED64b: no sidecar written by any keep path" \
   "$([ -e "$DEST64B.himmel-uninstall-backup" ] && echo yes || echo no)" "no"
 
-echo "==== RED64c (HIMMEL-3787 S2b): a [d]elete whose sidecar cannot be written fails closed -- file kept, failed row, non-zero ===="
+echo "==== RED64c (S2b): a [d]elete whose sidecar cannot be written fails closed -- file kept, failed row, non-zero ===="
 new_case red64c
 DEST64C="$CASE_DIR/cwd/scripts/red64c.sh"
 seed_created_unit "$DEST64C"
@@ -105,7 +102,7 @@ check "RED64c: a failed outcome row is written" \
   "$(jq -r 'select(.op=="failed") | .op' "$(prov_dir)/provenance.jsonl" 2>/dev/null | head -n1)" "failed"
 check "RED64c: the run exits non-zero" "$([ "$rc64c" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
 
-echo "==== RED62 (HIMMEL-3787 S2b, J1408A F1): a failed backups-dir mv must not move the ledger into retained-* ===="
+echo "==== RED62 (S2b, J1408A F1): a failed backups-dir mv must not move the ledger into retained-* ===="
 new_case red62
 DEST62="$CASE_DIR/cwd/scripts/red62.sh"
 seed_modified_unit "$DEST62"
@@ -127,7 +124,7 @@ install_retained_mkdir_counter() {
 }
 remove_retained_mkdir_counter() { rm -f "$SUITE_TMP/bin/mkdir"; }
 
-echo "==== RED63 (HIMMEL-3787 S2b, J1408A F2): an unwritable base dir fails fast, not after ~53 s of EACCES retries ===="
+echo "==== RED63 (S2b, J1408A F2): an unwritable base dir fails fast, not after ~53 s of EACCES retries ===="
 new_case red63
 DEST63="$CASE_DIR/cwd/scripts/red63.sh"
 seed_modified_unit "$DEST63"
@@ -146,14 +143,11 @@ check "RED63: finishes inside the 60 s backstop" "$([ "$_d63" -lt 60 ] && echo f
 check "RED63: the real mkdir error is surfaced" \
   "$([ "$(printf '%s\n' "$out63" | grep -c -i 'permission denied')" -ge 1 ] && echo yes || echo no)" "yes"
 
-echo "==== RED65 (HIMMEL-3787 S2c, spec 5.3): a v2 install's .ours snapshots are accounted for -- --purge-state is not refused as an orphan ===="
+echo "==== RED65 (S2c, spec 5.3): a v2 install's .ours snapshots are accounted for -- --purge-state is not refused as an orphan ===="
 new_case red65
 mkdir -p "$CASE_DIR/cwd/scripts"
 DEST65="$CASE_DIR/cwd/scripts/red65.sh"
 printf '#!/bin/sh\necho himmel-installed-script\n' > "$DEST65"
-# A create (pre absent) holds NO .pre.backup -- its only file under
-# provenance-backups/ is the .ours snapshot, so the orphan scan can only
-# account for it by knowing the row's top-level .snap.
 ( prov_begin --writer adopt.sh -- seed-red65 >/dev/null
   prov_record create file "$DEST65" --scope project --class code --row adopter-scripts \
     --writer adopt.sh --pre-absent --post-file "$DEST65" >/dev/null
@@ -167,9 +161,7 @@ check "RED65: no orphan-backup refusal for the .ours snapshot" \
 check "RED65: the snapshot is purged with the state (no orphan left behind)" \
   "$(find "$(prov_dir)/provenance-backups" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 
-# ---- S2d: the himmel-marked working-principles block ---------------
-
-echo "==== RED66 (HIMMEL-3787 S2d, spec 2): wire_user_claude_md records a block row -- sha of the BEGIN..END text, a snapshot, file_created ===="
+echo "==== RED66 (S2d, spec 2): wire_user_claude_md records a block row -- sha of the BEGIN..END text, a snapshot, file_created ===="
 new_case red66
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T66="$HOME/.claude/CLAUDE.md"
@@ -198,7 +190,7 @@ seed_block "$T66C"
 check "RED66c: the Codex target records under row user-agents-md" \
   "$(jq -r 'select(.kind=="block") | .manifest_row' "$HIMMEL_PROVENANCE_DIR/provenance.jsonl" 2>/dev/null)" "user-agents-md"
 
-echo "==== RED67 (HIMMEL-3787 S2d): a clean block is removed and recorded -- the file install created goes with it, in BOTH rule files ===="
+echo "==== RED67 (S2d): a clean block is removed and recorded -- the file install created goes with it, in BOTH rule files ===="
 new_case red67
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T67C="$HOME/.claude/CLAUDE.md"
@@ -211,7 +203,7 @@ check "RED67: CLAUDE.md install created is gone" "$([ -e "$T67C" ] && echo prese
 check "RED67: AGENTS.md install created is gone" "$([ -e "$T67A" ] && echo present || echo gone)" "gone"
 check "RED67: an outcome row per block, both removed:ours" "$(block_outcomes)" "removed:ours removed:ours"
 
-echo "==== RED67b (HIMMEL-3787 S2d): a block appended to the user's file is stripped, the user's bytes come back exactly ===="
+echo "==== RED67b (S2d): a block appended to the user's file is stripped, the user's bytes come back exactly ===="
 new_case red67b
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T67B="$HOME/.claude/CLAUDE.md"
@@ -221,7 +213,7 @@ check "RED67b: exits 0" "$rc67b" "0"
 check "RED67b: the user's own bytes are back exactly" "$(cat "$T67B"; printf x)" "$(printf '# mine\nbe kind\nx')"
 check "RED67b: outcome removed:ours" "$(block_outcomes)" "removed:ours"
 
-echo "==== RED68 (HIMMEL-3787 S2d): a user edit OUTSIDE the block survives -- only himmel's block goes ===="
+echo "==== RED68 (S2d): a user edit OUTSIDE the block survives -- only himmel's block goes ===="
 new_case red68
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T68="$HOME/.claude/CLAUDE.md"
@@ -234,7 +226,7 @@ check "RED68: both user edits kept, block gone" "$(cat "$T68"; printf x)" \
   "$(printf '# mine (edited)\nbe kind\na line the user added after install\nx')"
 check "RED68: outcome removed:ours" "$(block_outcomes)" "removed:ours"
 
-echo "==== RED69 (HIMMEL-3787 S2d): a user edit INSIDE the block keeps the whole file, reported, exit 0 ===="
+echo "==== RED69 (S2d): a user edit INSIDE the block keeps the whole file, reported, exit 0 ===="
 new_case red69
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T69="$HOME/.claude/CLAUDE.md"
@@ -249,16 +241,13 @@ check "RED69: the run says the block was kept" "$(printf '%s\n' "$out69" | grep 
 check "RED69: no sidecar written for a kept block" "$([ -e "$T69.himmel-uninstall-backup" ] && echo present || echo none)" "none"
 check "RED69: no STILL WIRED probe failure" "$(printf '%s\n' "$out69" | grep -c 'STILL WIRED')" "0"
 
-echo "==== RED69b (HIMMEL-3787 S2d): a TTY [d]elete answer never deletes a user-edited block ===="
+echo "==== RED69b (S2d): a TTY [d]elete answer never deletes a user-edited block ===="
 new_case red69b
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T69B="$HOME/.claude/CLAUDE.md"
 seed_block "$T69B" $'# mine\n'
 awk -v b="$BLK_BEGIN" '{print} $0==b{print "an edit the user made inside himmel block"}' "$T69B" > "$T69B.new" && mv "$T69B.new" "$T69B"
 cp "$T69B" "$CASE_DIR/red69b.before"
-# "y" answers the Proceed? confirm (a lone "d" would abort there and never reach
-# any unit -- the vacuous shape this row first shipped with), "d" would answer a
-# per-unit [k]eep/[d]elete offer if the block were ever offered one.
 rc69b=0
 out69b=$(RUN_TTY_ANSWER=$'y\nd' run_uninstall_fx --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks 2>&1) || rc69b=$?
 [ "$rc69b" -eq 0 ] || printf '%s\n' "$out69b" | tail -n 15 | sed 's/^/    | /'
@@ -270,7 +259,7 @@ check "RED69b: outcome kept:user-modified" "$(block_outcomes)" "kept:user-modifi
 check "RED69b: no [d]elete offer was printed for the block" \
   "$(printf '%s\n' "$out69b" | grep -c -F '[d]elete')" "0"
 
-echo "==== RED70 (HIMMEL-3787 S2d): torn markers -- a BEGIN with no END, an END with no BEGIN -- keep the file, reported, exit 0 ===="
+echo "==== RED70 (S2d): torn markers -- a BEGIN with no END, an END with no BEGIN -- keep the file, reported, exit 0 ===="
 new_case red70
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T70="$HOME/.claude/CLAUDE.md"
@@ -292,7 +281,7 @@ check "RED70b: torn BEGIN -- exits 0" "$rc70b" "0"
 check "RED70b: torn BEGIN -- file byte-identical" "$(cmp -s "$T70B" "$CASE_DIR/red70b.before" && echo same || echo differs)" "same"
 check "RED70b: torn BEGIN -- outcome kept:block-malformed" "$(block_outcomes)" "kept:block-malformed"
 
-echo "==== RED71 (HIMMEL-3787 S2d): a duplicated block is never guessed at -- kept, reported, exit 0 ===="
+echo "==== RED71 (S2d): a duplicated block is never guessed at -- kept, reported, exit 0 ===="
 new_case red71
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T71="$HOME/.claude/CLAUDE.md"
@@ -304,7 +293,7 @@ check "RED71: exits 0" "$rc71" "0"
 check "RED71: file byte-identical" "$(cmp -s "$T71" "$CASE_DIR/red71.before" && echo same || echo differs)" "same"
 check "RED71: outcome kept:block-malformed" "$(block_outcomes)" "kept:block-malformed"
 
-echo "==== RED72 (HIMMEL-3787 S2d): a missing file is kept as already-absent -- nothing created, exit 0 ===="
+echo "==== RED72 (S2d): a missing file is kept as already-absent -- nothing created, exit 0 ===="
 new_case red72
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T72="$HOME/.claude/CLAUDE.md"
@@ -315,7 +304,7 @@ check "RED72: exits 0" "$rc72" "0"
 check "RED72: the file was not re-created" "$([ -e "$T72" ] && echo present || echo absent)" "absent"
 check "RED72: outcome kept:already-absent" "$(block_outcomes)" "kept:already-absent"
 
-echo "==== RED73 (HIMMEL-3787 S2d): --dry-run writes nothing -- the file, its sidecar, and the ledger are all untouched ===="
+echo "==== RED73 (S2d): --dry-run writes nothing -- the file, its sidecar, and the ledger are all untouched ===="
 new_case red73
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T73="$HOME/.claude/CLAUDE.md"
@@ -330,7 +319,7 @@ check "RED73: ledger byte-identical" "$(prov_sha_file "$HIMMEL_PROVENANCE_DIR/pr
 check "RED73: the dry run names the strip it would do" "$(printf '%s\n' "$out73" | grep -c 'DRY: would remove block')" "1"
 
 
-echo "==== RED74 (HIMMEL-3787 S2d, Q5): an UNRECORDED block that is byte-identical to the template is still stripped ===="
+echo "==== RED74 (S2d, Q5): an UNRECORDED block that is byte-identical to the template is still stripped ===="
 new_case red74
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T74="$HOME/.claude/CLAUDE.md"
@@ -340,7 +329,7 @@ run_uninstall_fx "${BLK_UNINSTALL_ARGS[@]}" >/dev/null 2>&1; rc74=$?
 check "RED74: exits 0" "$rc74" "0"
 check "RED74: the user's own bytes are back exactly" "$(cat "$T74"; printf x)" "$(printf '# mine\nx')"
 
-echo "==== RED74b (HIMMEL-3787 S2d, Q5): same when a ledger exists but holds no block row ===="
+echo "==== RED74b (S2d, Q5): same when a ledger exists but holds no block row ===="
 new_case red74b
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T74B="$HOME/.claude/CLAUDE.md"
@@ -350,7 +339,7 @@ run_uninstall_fx "${BLK_UNINSTALL_ARGS[@]}" >/dev/null 2>&1; rc74b=$?
 check "RED74b: exits 0" "$rc74b" "0"
 check "RED74b: the user's own bytes are back exactly" "$(cat "$T74B"; printf x)" "$(printf '# mine\nx')"
 
-echo "==== RED75 (HIMMEL-3787 S2d, Q5): an UNRECORDED block that differs from the template is kept -- it may hold the user's edits ===="
+echo "==== RED75 (S2d, Q5): an UNRECORDED block that differs from the template is kept -- it may hold the user's edits ===="
 new_case red75
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T75="$HOME/.claude/CLAUDE.md"
@@ -364,7 +353,7 @@ check "RED75: the run says why" "$(printf '%s\n' "$out75" | grep -c 'kept (block
 check "RED75: no sidecar" "$([ -e "$T75.himmel-uninstall-backup" ] && echo present || echo none)" "none"
 check "RED75: no STILL WIRED probe failure" "$(printf '%s\n' "$out75" | grep -c 'STILL WIRED')" "0"
 
-echo "==== RED75b (HIMMEL-3787 S2d, Q5): an UNRECORDED block with a torn marker is kept and reported, exit 0 -- not a halt ===="
+echo "==== RED75b (S2d, Q5): an UNRECORDED block with a torn marker is kept and reported, exit 0 -- not a halt ===="
 new_case red75b
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T75B="$HOME/.claude/CLAUDE.md"
@@ -378,9 +367,7 @@ check "RED75b: the run says kept (block-malformed)" "$(printf '%s\n' "$out75b" |
 check "RED75b: no sidecar" "$([ -e "$T75B.himmel-uninstall-backup" ] && echo present || echo none)" "none"
 
 
-# ── the reconcile report ────────────────────────────────────
-
-echo "==== RED76 (HIMMEL-3787 S3): a kept unit's report entry carries its backup path and hand commands ===="
+echo "==== RED76 (S3): a kept unit's report entry carries its backup path and hand commands ===="
 new_case red76
 seed_kept_file red76
 out76=$(run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks --skip-settings); rc76=$?
@@ -400,7 +387,7 @@ check "RED76: no printed command deletes the live file" "$(printf '%s\n' "$out76
 check "RED76: the held-backups line counts it" "$(printf '%s\n' "$out76" | grep -c -E '^  backups held: 1 ')" "1"
 check "RED76: the backup is still on disk" "$([ -f "$S3_BACKUP" ] && echo yes || echo no)" "yes"
 
-echo "==== RED76b (HIMMEL-3787 S3): a DRY run labels the report DRY and still lists the kept unit ===="
+echo "==== RED76b (S3): a DRY run labels the report DRY and still lists the kept unit ===="
 new_case red76b
 seed_kept_file red76b
 LEDGER76B_BEFORE=$(prov_sha_file "$HIMMEL_PROVENANCE_DIR/provenance.jsonl")
@@ -410,7 +397,7 @@ check "RED76b: the heading carries DRY:" "$(printf '%s\n' "$out76b" | grep -c '^
 check "RED76b: the dry report carries the backup path" "$(printf '%s\n' "$out76b" | grep -c -F "what you had before himmel:  $S3_BACKUP")" "1"
 check "RED76b: ledger byte-identical after --dry-run" "$(prov_sha_file "$HIMMEL_PROVENANCE_DIR/provenance.jsonl")" "$LEDGER76B_BEFORE"
 
-echo "==== RED77 (HIMMEL-3787 S3, S2d Minor b): a DRY run's unrecorded kept block is DRY:-labelled and reaches the report ===="
+echo "==== RED77 (S3, S2d Minor b): a DRY run's unrecorded kept block is DRY:-labelled and reaches the report ===="
 new_case red77
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T77="$HOME/.claude/CLAUDE.md"
@@ -427,7 +414,7 @@ check "RED77: no bare 'kept (block-unrecorded-modified)' line under --dry-run" \
 check "RED77: the report sees it as NEEDS YOU" "$(printf '%s\n' "$out77" | grep -c -E '^  NEEDS YOU +1$')" "1"
 check "RED77: the entry says what to do by hand" "$(printf '%s\n' "$out77" | grep -c '^      remove it by hand between the BEGIN/END markers')" "1"
 
-echo "==== RED78 (HIMMEL-3787 S3, S2d Minor a): a block-malformed entry carries the scanner's own non-empty reason ===="
+echo "==== RED78 (S3, S2d Minor a): a block-malformed entry carries the scanner's own non-empty reason ===="
 new_case red78
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T78="$HOME/.claude/CLAUDE.md"
@@ -440,7 +427,7 @@ check "RED78: the scanner's reason is printed, not an empty indent" \
   "$(printf '%s\n' "$out78" | grep -c -E '^    [^ ].*1 BEGIN and 0 END markers')" "1"
 check "RED78: the report lists it as NEEDS YOU with the same reason" "$(printf '%s\n' "$out78" | grep -c -E '^      why: .*1 BEGIN and 0 END markers')" "1"
 
-echo "==== RED79 (HIMMEL-3787 S3, Q7): a retained-* directory from an earlier purge is listed with its delete command ===="
+echo "==== RED79 (S3, Q7): a retained-* directory from an earlier purge is listed with its delete command ===="
 new_case red79
 seed_kept_file red79
 RET79="$(prov_dir)/retained-20260101T000000Z"
@@ -451,7 +438,7 @@ check "RED79: the retained line names the dir and its delete command" \
   "$(printf '%s\n' "$out79" | grep -c -F "retained from an earlier purge: $RET79  (rm -rf $RET79 when done)")" "1"
 check "RED79: the retained dir is not deleted" "$([ -d "$RET79" ] && echo yes || echo no)" "yes"
 
-echo "==== RED79b (HIMMEL-3787 S3): a clean uninstall reports zero NEEDS YOU, no held or retained line ===="
+echo "==== RED79b (S3): a clean uninstall reports zero NEEDS YOU, no held or retained line ===="
 new_case red79b
 mkdir -p "$CASE_DIR/cwd/scripts"
 DEST79B="$CASE_DIR/cwd/scripts/red79b.sh"

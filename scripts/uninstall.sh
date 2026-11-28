@@ -111,33 +111,10 @@
 # "Uninstall complete." is printed only on 0.
 set -uo pipefail
 
-# WHY: a fixture can test hook detection without inspecting or
-# changing the checkout's real hooks, like the settings/cache overrides below.
 REPO_ROOT="${HIMMEL_UNINSTALL_REPO_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
 
-# [5/8]'s git-hooks target must be the repo adopt.sh actually
-# wrote hooks into — the invocation CWD, same target [6/8]'s project-settings
-# unwire already keys off ($PWD, project_is_himmel_checkout below) — never
-# REPO_ROOT, which points at the checkout providing THIS script's own sibling
-# scripts and is only the same repo by coincidence (a dev self-hosted
-# uninstall, or --scope user run from inside the checkout). himmelctl/bin.js
-# never sets HIMMEL_UNINSTALL_REPO_ROOT for a real run, so this defaults to
-# $PWD there; an explicit override still wins,
-# unchanged, for every existing hook-detection test.
 HOOKS_REPO_ROOT="${HIMMEL_UNINSTALL_REPO_ROOT:-$PWD}"
 
-# S12: CLONE_ROOT started as a REPORTING-ONLY value -- what the
-# himmel-clone tsv row's {REPO_ROOT} token expands to. It equals REPO_ROOT
-# here and stays that way for every script-location use (SCRIPT_DIR, REPO_ROOT
-# itself); it is refined below, once the ledger has loaded, only when
-# REPO_ROOT turns out to be a standalone bundle standing in for a clone that
-# may no longer exist.
-# under that same bundle condition, CLONE_ROOT (and the
-# IS_STANDALONE_BUNDLE flag set alongside it below) also feeds
-# project_is_himmel_checkout's identity decision -- no new trust boundary,
-# since CLONE_ROOT is itself the ledger's/bundle.json's own record of where
-# himmel was installed from, no less trustworthy than the ledger data this
-# script already relies on elsewhere (LEDGER_OK gating, prov_read_units).
 CLONE_ROOT="$REPO_ROOT"
 IS_STANDALONE_BUNDLE=0
 
@@ -151,9 +128,6 @@ SKIP_TASKS=0
 SKIP_HOOKS=0
 SKIP_SETTINGS=0
 SOURCE_ONLY=0
-# S6: the ledger-load block below needs the argv this script was
-# actually invoked with (prov_read_session_begin records it for audit) — the
-# flag-parsing loop consumes "$@", so it must be snapshotted before that loop.
 _ORIG_ARGV=("$@")
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -179,17 +153,11 @@ if [ "$PURGE_STATE" -eq 1 ] && [ "$KEEP_TELEGRAM_STATE" -eq 1 ]; then
   echo "ERROR: --purge-state and --keep-telegram-state contradict each other — pick one." >&2
   exit 2
 fi
-# an unset or empty $HOME is refused outright, dry-run included —
-# every {HOME} target would otherwise print (or remove) as a root-relative path.
 if [ -z "${HOME:-}" ]; then
   echo "ERROR: refusing to run — real-home check (HOME-unset): \$HOME is unset or empty" >&2
   exit 3
 fi
 
-# strip_trailing_slash <path>.3: a trailing slash makes
-# `cd`/`rm -rf` follow a symlinked directory instead of the removal sites
-# treating it as the link itself — strip it right after each removal-target
-# var is assigned, below. Never reduces "/" itself.
 strip_trailing_slash() {
   local _v="$1"
   while [ "$_v" != "/" ] && [ "${_v%/}" != "$_v" ]; do
@@ -198,7 +166,6 @@ strip_trailing_slash() {
   printf '%s\n' "$_v"
 }
 
-# squash_leading_slashes <path> — collapse a leading run of `/` to one.
 squash_leading_slashes() {
   local _v="$1"
   while [ "${_v#//}" != "$_v" ]; do
@@ -207,13 +174,6 @@ squash_leading_slashes() {
   printf '%s\n' "$_v"
 }
 
-# --- Path manifest ---------------------------------------------
-# scripts/install/uninstall-manifest.tsv is the ONE list of every surface this
-# script acts on. It is READ here — removal targets, the code-vs-state class
-# behind --purge-state, the printed footprint and the post-run read-back all
-# come from it — so a surface cannot be touched without being listed.
-# Fail-closed: an unreadable/malformed manifest is a refusal, never a fallback
-# to a re-derived list (a re-derived list is how paths get missed).
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 MANIFEST_FILE="${HIMMEL_UNINSTALL_MANIFEST:-$SCRIPT_DIR/install/uninstall-manifest.tsv}"
 M_ID=(); M_CLASS=(); M_KIND=(); M_ENV=(); M_PATH=(); M_STEP=(); M_WHAT=()
@@ -242,9 +202,6 @@ load_manifest() {
       -) ;;
       *[!A-Za-z0-9_]*|[0-9]*|'') echo "ERROR: row '$_id' has env '$_env' (want a shell variable name or -) in $MANIFEST_FILE" >&2; return 1 ;;
     esac
-    # Structural contract of the rows this script reads by id: kind, step and
-    # whether it carries a path. Each field valid on its own is not enough — a
-    # cache row of path '-' and step '-' would target the literal '-'.
     case "$_id" in
       bridge-process)   _want="process - 1" ;;
       telegram-channel) _want="dir path 2" ;;
@@ -281,7 +238,6 @@ load_manifest() {
   [ "${#M_ID[@]}" -gt 0 ] || { echo "ERROR: uninstall manifest has no rows: $MANIFEST_FILE" >&2; return 1; }
 }
 
-# m_index <id> — echo the row index; rc=1 (and an error) when the id is absent.
 m_index() {
   local _i
   for _i in "${!M_ID[@]}"; do
@@ -291,16 +247,10 @@ m_index() {
   return 1
 }
 
-# m_path <row-index> — the row's target: its override env var when set, else
-# the default template with {HOME} {PWD} {REPO_ROOT} {HOOKS_REPO_ROOT} expanded.
 m_path() {
   local _i="$1" _var="${M_ENV[$1]}" _p _t
   if [ "$_var" != "-" ] && [ -n "${!_var:-}" ]; then
     _p="${!_var}"
-    # S12: HIMMEL_PROVENANCE_DIR overrides the LEDGER's directory
-    # (shared with the provenance-ledger row); this row's target is the
-    # "uninstall" bundle dir underneath it, so the override needs the same
-    # join the default {HOME}/.himmel/uninstall template gets below.
     [ "${M_ID[$_i]}" = "standalone-uninstaller" ] && _p="$_p/uninstall"
     printf '%s\n' "$_p"
     return 0
@@ -309,22 +259,15 @@ m_path() {
   if [ "$_p" = "-" ]; then printf '%s\n' "-"; return 0; fi
   _t='{HOME}';            _p="${_p//"$_t"/$HOME}"
   _t='{PWD}';             _p="${_p//"$_t"/$PWD}"
-  # S12: {REPO_ROOT} (himmel-clone row only) reports the CLONE the
-  # running script stands in for, not REPO_ROOT (this script's own location,
-  # which is a bundle dir once S13 lands) -- see CLONE_ROOT's definition.
   _t='{REPO_ROOT}';       _p="${_p//"$_t"/$CLONE_ROOT}"
   _t='{HOOKS_REPO_ROOT}'; _p="${_p//"$_t"/$HOOKS_REPO_ROOT}"
   printf '%s\n' "$_p"
 }
 
-# The preview names only what can exist on this host: the AUR payload needs
-# /opt/himmel.
-# m_applies <i> — 1 for a row whose item cannot exist on this host.
 m_applies() {
   [ "${M_ID[$1]}" = "aur-package" ] && [ ! -e "$(m_path "$1")" ] && return 1
   return 0
 }
-# m_what <i> — the row's description, minus the manifest's logon-task suffix.
 m_what() {
   local _w="${M_WHAT[$1]}"
   _w="${_w// + the HimmelTelegramBridge logon task/}"
@@ -361,17 +304,8 @@ _ix_ca_backups=$(m_index config-audit-backups) || exit 2
 
 CHANNEL_DIR="$(strip_trailing_slash "$(m_path "$_ix_channel")")"
 BRIDGE_ROOT="$(strip_trailing_slash "$(m_path "$_ix_bridge")")"
-# Test override (HIMMEL_USER_SETTINGS, the manifest row's env column) so the
-# [6/8] settings-unwire can target a temp file instead of the operator's real
-# ~/.claude/settings.json.
 USER_SETTINGS="$(m_path "$_ix_settings")"
-# Same override himmelctl reads (scripts/himmelctl/bin.js) — pointing one at a
-# temp dir must point the other there too, or uninstall would delete the real
-# cache during a test.
 HIMMEL_CACHE_DIR="$(strip_trailing_slash "$(m_path "$_ix_cache")")"
-# the 3 cadence runner dirs an arm writes into (never removed by
-# any cadence script's own disarm, which only clears files inside them) and
-# the observability registry any cadence arm's register call writes.
 CADENCE_PIPELINE_DIR="$(strip_trailing_slash "$(m_path "$_ix_cadence_pipeline")")"
 CADENCE_QMD_DIR="$(strip_trailing_slash "$(m_path "$_ix_cadence_qmd")")"
 CADENCE_GRAPHMAP_DIR="$(strip_trailing_slash "$(m_path "$_ix_cadence_graphmap")")"
@@ -379,14 +313,8 @@ CADENCE_GRAPH_CHOICES_DIR="$(strip_trailing_slash "$(m_path "$_ix_cadence_graphc
 GRAPH_CHOICES_GRAPHS_DIR="$(strip_trailing_slash "$(m_path "$_ix_graph_choices_graphs")")"
 OBSERVABILITY_REGISTRY="$(m_path "$_ix_obs")"
 
-# Operator state (manifest class=state) is removed only on --purge-state; the
-# legacy --keep-telegram-state can only ever keep more, and contradicts the
-# purge flag above.
 state_removed() { [ "$PURGE_STATE" -eq 1 ] && [ "$KEEP_TELEGRAM_STATE" -eq 0 ]; }
 
-# class_removes <row-index> — does this run delete the row's target? The
-# manifest CLASS decides (code: yes; state: only when state_removed; keep:
-# never), so the printed footprint and the deletion cannot disagree.
 class_removes() {
   case "${M_CLASS[$1]}" in
     code)  return 0 ;;
@@ -395,7 +323,6 @@ class_removes() {
   esac
 }
 
-# step_skipped <step> — is the manifest step turned off by a --skip-* flag?
 step_skipped() {
   case "$1" in
     3)   [ "$SKIP_TASKS" -eq 1 ] ;;
@@ -406,10 +333,6 @@ step_skipped() {
   esac
 }
 
-# WHY: `claude plugin list --json` is the primary source for
-# each installed plugin's scope. The profile supplies only the child's
-# fallback --scope when enumeration is unavailable, and the marketplace-only
-# phase's scope. Missing/unreadable profiles or jq fall back to "user".
 PLUGIN_SCOPE="user"
 _profile_file="$HIMMEL_CACHE_DIR/install-profile.json"
 if [ -f "$_profile_file" ] && command -v jq >/dev/null 2>&1; then
@@ -419,26 +342,16 @@ if [ -f "$_profile_file" ] && command -v jq >/dev/null 2>&1; then
   esac
 fi
 
-# Steps that HAD to run and could not. Non-empty ⇒ rc=2 and no completion
-# claim.
 STEPS_INCOMPLETE=()
 
-# WHY: ANY failed step halts every later destructive step.
-# Keep the first cause distinct from the later steps skipped because of it.
 HALTED=0
 HALTED_AT=""
 
-# fail_step <label> — record a step that HAD to run and could not, and HALT the
-# rest of the sequence. Every destructive step below checks
-# $HALTED first. The FIRST failure is what $HALTED_AT names; later entries are
-# consequences of it.
 fail_step() {
   STEPS_INCOMPLETE+=("$1")
   if [ "$HALTED" -eq 0 ]; then HALTED=1; HALTED_AT="$1"; fi
 }
 
-# note_step <text> — something that did not need to run. Never halts, never
-# affects the exit code.
 note_step() { echo "  note: $1"; }
 
 run() {
@@ -449,17 +362,6 @@ run() {
   fi
 }
 
-# canonicalize_target <path> — echo a canonical absolute path for comparison
-# purposes only. Bash 3.2-safe (no `realpath`).
-# An EXISTING path resolves the same way suspicious_rm_path always has: `cd …
-# && pwd -P` on a dir, or the same on its parent with the basename re-appended
-# for a file/symlink (so a dangling symlink, where `-e` is false, is still
-# treated as present rather than walked past). A path that does NOT exist yet
-# walks UP to the nearest EXISTING ancestor, canonicalizes THAT, and
-# re-appends every missing path segment in order — so
-# "$HOME/.claude/himmel" (not yet created) still canonicalizes to
-# ".../.claude/himmel", not to its existing parent "$HOME/.claude" alone.
-# Returns 1 (echoing nothing) when no ancestor at all can be resolved.
 canonicalize_target() {
   local _t="$1" _tail="" _cur _resolved _base
   [ -n "$_t" ] || return 1
@@ -476,8 +378,6 @@ canonicalize_target() {
     _resolved=$(cd -- "$(dirname -- "$_cur")" 2>/dev/null && pwd -P) || return 1
     _resolved="$_resolved/$_base"
   fi
-  # `pwd -P` keeps a leading `//` (POSIX leaves it implementation-defined;
-  # Linux treats it as `/`): collapse it so every comparison sees one spelling.
   _resolved=$(squash_leading_slashes "$_resolved")
   if [ -n "$_tail" ]; then
     printf '%s/%s\n' "$_resolved" "$_tail"
@@ -486,15 +386,6 @@ canonicalize_target() {
   fi
 }
 
-# normalize_lexical <path> — (revised): pure STRING
-# normalization, NO filesystem access at all: collapse repeated "/", drop
-# "/./" segments, resolve ".." segments lexically by popping the previous
-# segment (never touches disk to confirm what it popped), and strip a
-# trailing "/". $HOME itself is never resolved by this — callers compare its
-# output against literal "$HOME/<suffix>" strings, $HOME used exactly as
-# given. Says nothing about symlinks on disk; that's the separate
-# target_has_symlinked_component_below_home check, paired with this one in
-# protected_path below. Returns 1 (echoing nothing) only on an empty input.
 normalize_lexical() {
   local _t="$1" _rest _seg _abs=0
   [ -n "$_t" ] || return 1
@@ -529,33 +420,6 @@ normalize_lexical() {
   fi
 }
 
-# target_has_symlinked_component_below_home <as-spelled path>
-# (revised a third time, gap A's gap's gap): the filesystem half of the
-# allowed-target exemption, paired with normalize_lexical above. The caller
-# passes the ORIGINAL, un-collapsed target — NOT normalize_lexical's output
-# — because collapsing ".." lexically before this walk is exactly what let a
-# target dodge it: "$HOME/.claude/link/../himmel" lexically collapses to
-# "$HOME/.claude/himmel" (an allowed suffix) while the REAL removal follows
-# the ORIGINAL spelling, resolving "link" to wherever it points FIRST and
-# applying ".." relative to THAT. This walk inspects the as-spelled
-# components in order (after collapsing only "//" and "/./" noise — NEVER
-# ".." — so cosmetic slash/dot variation can't fool the "$HOME/" prefix test
-# below): "" and "." are skipped, ".." pops the running path lexically,
-# anything else is appended and tested — so a symlinked component is always
-# tested BEFORE a later ".." can pop it out of the walk. Returns success
-# (0 = true = blocked) the moment an EXISTING component — the leaf included
-# — is itself a symlink; a component that does not exist yet is skipped, not
-# treated as a block, since nothing not-yet-created could have redirected
-# the walk. protected_path only ever calls this once the LEXICAL form has
-# already matched an allowed suffix, so "can't confirm this reaches $HOME
-# safely" must mean BLOCKED, not "no symlink found" — two cases the walk
-# used to hand back as 1 (safe) and now refuses (0) instead: the as-spelled
-# target not literally starting with "$HOME/" at all (e.g.
-# "$TMP/link/../home/.claude/himmel" where "link" is a SIBLING symlink
-# outside $HOME — never even reaches $HOME as spelled, so the real removal
-# follows "link", not $HOME), and a ".." that would pop the running path
-# ABOVE $HOME (popping back down to exactly $HOME stays fine — nothing
-# above $HOME is ever in scope for this exemption).
 target_has_symlinked_component_below_home() {
   local _t="$1" _rel _cur _seg _rest _norm="" _abs=0
   case "$_t" in /*) _abs=1 ;; esac
@@ -584,8 +448,6 @@ target_has_symlinked_component_below_home() {
     case "$_seg" in
       ""|".") continue ;;
       "..")
-        # A ".." while AT $HOME would pop ABOVE it — refuse; popping DOWN to
-        # exactly $HOME (from one level below) stays fine.
         [ "$_cur" = "$HOME" ] && return 0
         _cur="${_cur%/*}"
         ;;
@@ -598,50 +460,12 @@ target_has_symlinked_component_below_home() {
   return 1
 }
 
-# protected_path <target> — (revised again after gap A's own
-# gap): a FIXED allowlist-independent hard refusal, distinct from (and
-# checked before) suspicious_rm_path's root/$HOME-alias checks below. A
-# target is exempted from the protected-set checks below only when its
-# pure-lexical spelling (normalize_lexical — no filesystem access) is
-# EXACTLY $HOME/<suffix> for one of the three documented removal targets AND
-# no path component between $HOME and the leaf (leaf included) is, on disk,
-# a symlink (target_has_symlinked_component_below_home) — so neither a
-# symlinked ancestor (e.g. $HOME/.claude/channels ->
-# $HOME/Documents routing the documented telegram target into real user
-# data) nor a symlinked leaf can ever satisfy the exemption; anything else
-# falls through to the equality/ancestor/descendant checks below. Those
-# checks run TWICE — once against the leaf-RESOLVED $_t_resolved (which
-# catches $HOME/. and $HOME/../<user>, and a target that resolves INTO a
-# protected destination through a symlink), and once against the pure-
-# LEXICAL $_t_lexical compared to each protected path's own literal
-# "$HOME/..." string (which catches the opposite direction: a non-exempt
-# override like "$HOME/.claude/link/data", with "$HOME/.claude/link" a
-# symlink OUT of $HOME, resolves to somewhere that matches no protected
-# path at all even though, AS SPELLED, it is a strict descendant of
-# protected $HOME/.claude and the real removal follows the link —
-# gap 2's own gap). Either form hitting is a refusal. An
-# unresolvable target is refused, not assumed safe.
-# The symlink walk is handed the ORIGINAL $_target, NOT $_t_lexical: the
-# lexical identity check above may use the collapsed form to decide
-# WHETHER the suffix matches, but the filesystem walk must see ".."
-# spellings as-is or a "link/.." segment can collapse into an allowed
-# suffix lexically while the real `rm -rf` — which the kernel resolves
-# left-to-right on the ORIGINAL spelling — follows the live symlink FIRST
-# and applies ".." relative to wherever it points (an earlier change's own
-# gap, caught post-merge).
 protected_path() {
   local _target="$1" _t_resolved _t_lexical _p _p_resolved _prefix _p_prefix
   local _lex_prefix _p_lex_prefix
   local _allowed=0 _suffix
   _t_resolved=$(canonicalize_target "$_target") || return 0
   [ -n "$_t_resolved" ] || return 0
-  # The protected-set equality/ancestor/descendant checks further down run
-  # on BOTH the leaf-RESOLVED $_t_resolved (catches $HOME/. and
-  # $HOME/../<user>, and a target that resolves INTO a protected destination
-  # through a symlink) AND the pure-LEXICAL $_t_lexical (catches the
-  # opposite: a target that resolves OUT of a protected location through an
-  # ancestor symlink but is, as spelled, still a descendant of it — see
-  # header comment). The exemption above also compares the lexical form.
   _t_lexical=$(normalize_lexical "$_target") || _t_lexical=""
   local _protected_paths=(
     "/" "$HOME" "$HOME/.claude" "$HOME/.claude.json" "$HOME/.claude/.credentials.json"
@@ -650,11 +474,6 @@ protected_path() {
     "$HOME/.cache" "$HOME/.bashrc" "$HOME/.profile" "$HOME/.zshrc" "$HOME/Documents"
     "/etc" "/usr" "/bin" "/var" "/opt"
   )
-  # The documented removal targets are descendants of protected $HOME (or
-  # $HOME/.claude) by design and must stay allowed no matter what the
-  # descendant check below would otherwise do to them — but only when BOTH
-  # conditions in the header comment hold (lexical identity AND no symlinked
-  # component). Neither check alone is enough.
   local _allowed_suffixes=(
     ".claude/himmel" ".claude/channels/telegram" ".claude/handover/bridge"
     ".himmel" ".himmel/state/config-audit/backups"
@@ -670,11 +489,6 @@ protected_path() {
     done
   fi
   if [ "$_allowed" -eq 1 ]; then
-    # A symlinked component below $HOME is refused OUTRIGHT (rc=0), never
-    # handed down to the resolved-path checks below: those only know
-    # PROTECTED destinations, so an ancestor symlink into an unprotected
-    # place (~/.claude/channels -> /tmp/x) would pass them and the recursive
-    # removal would follow the link into whatever it points at.
     target_has_symlinked_component_below_home "$_target" && return 0
     return 1
   fi
@@ -685,23 +499,13 @@ protected_path() {
     if [ "$_t_resolved" = "$_p_resolved" ]; then
       return 0
     fi
-    # Literal (non-glob) prefix test: quoting the pattern inside a parameter
-    # expansion disables its special-character meaning, so a path containing
-    # a glob metacharacter can't misfire this check.
     if [ "${_p_resolved#"$_prefix"}" != "$_p_resolved" ]; then
       return 0
     fi
-    # Gap 2: the target is a strict DESCENDANT of this protected path —
-    # already exempted above if it's one of the three documented targets.
     _p_prefix="$_p_resolved/"
     if [ "${_t_resolved#"$_p_prefix"}" != "$_t_resolved" ]; then
       return 0
     fi
-    # Gap 2's own gap: the SAME three checks again, but against the pure-
-    # LEXICAL spelling on both sides — $_p is already a literal "$HOME/..."
-    # (or root-anchored) string, no resolution needed. Catches a target
-    # whose AS-SPELLED path is equal/ancestor/descendant of a protected path
-    # even though an ancestor symlink resolves it somewhere else entirely.
     if [ -n "$_t_lexical" ]; then
       if [ "$_t_lexical" = "$_p" ]; then
         return 0
@@ -718,57 +522,22 @@ protected_path() {
   return 1
 }
 
-# Obviously wrong rm -rf target (empty / root / $HOME itself)? rc=0 = yes.
-# Checked by the caller (with `continue`, mirroring the ps1 sibling) so a
-# refusal is never conflated with an rm FAILURE — the residue WARN must not
-# tell the operator to manually remove $HOME.
-#
-# CANONICALIZE BEFORE COMPARING: the literal match below passes `$HOME/.` and
-# `$HOME/../<user>`, both of which resolve TO $HOME and would take the
-# operator's home directory with them. `cd … && pwd -P` is the bash 3.2-safe
-# canonicalizer (no `realpath` on macOS). Only an EXISTING directory can be
-# resolved that way — which is exactly the case that matters, since the callers
-# only remove paths that exist.
 suspicious_rm_path() {
   local _resolved _home_resolved
-  # protected_path is the hard-refuse allowlist check; every
-  # caller of suspicious_rm_path inherits it by running it first here.
   protected_path "$1" && return 0
   case "$1" in
     ""|"/"|"$HOME"|"$HOME/") return 0 ;;
-    # A drive-root spelling, checked on the RAW argument before any `cd`. The
-    # post-canonicalization arm below only fires on a shell where
-    # `cd -- "C:/"` actually succeeds and resolves to `/c` — a shell that
-    # canonicalizes a drive root some OTHER way would fall through it
-    # undetected. Checking the literal spelling first makes the refusal
-    # independent of canonicalization behaviour, which is the whole point of
-    # a destructive-removal guard.
-    # Exact drive-root spellings only (`C:`, `C:/`, `C:\`) — a real subpath
-    # like `C:/Users/x` is not a root and must still reach the checks below.
     [A-Za-z]:|[A-Za-z]:/|[A-Za-z]:\\) return 0 ;;
   esac
   if [ -d "$1" ]; then
     _resolved=$(cd -- "$1" 2>/dev/null && pwd -P) || _resolved=""
     _home_resolved=$(cd -- "$HOME" 2>/dev/null && pwd -P) || _home_resolved=""
-    # An unresolvable target is not proof it is safe — refuse it.
     [ -n "$_resolved" ] || return 0
-    # Refuse anything that IS a filesystem root: `/`, a UNC share root
-    # (`//server/share` — long and not $HOME, so only an explicit shape check
-    # catches it), and a drive root. A shell may canonicalize
-    # `C:/` (and `D:/`, …) to a bare one-letter top-level path — `/c`, `/d` —
-    # not `/`, so the `/` arm above cannot see it; a caller that passes
-    # HIMMELCTL_CACHE_DIR=C:/ would otherwise sail past every check here and
-    # `rm -rf` the whole drive, the exact class this guard exists to stop.
-    # Match the letter class (`/[A-Za-z]`, with or without a trailing slash),
-    # not just one specific letter. Refusing a genuine one-letter top-level
-    # directory on native Linux (`/c`, `/x`, …) as a side effect is a
-    # deliberate fail-closed trade in a destructive-removal guard, not a
-    # false positive worth tolerating.
     case "$_resolved" in
       "/") return 0 ;;
-      //*/*/*) : ;;                 # deeper than a share root — fine
-      //*/*)  return 0 ;;           # exactly //server/share
-      /[A-Za-z]|/[A-Za-z]/) return 0 ;;   # exactly /c or /c/ — a drive root
+      //*/*/*) : ;;
+      //*/*)  return 0 ;;
+      /[A-Za-z]|/[A-Za-z]/) return 0 ;;
     esac
     if [ -n "$_home_resolved" ] && [ "$_resolved" = "$_home_resolved" ]; then
       return 0
@@ -777,17 +546,6 @@ suspicious_rm_path() {
   return 1
 }
 
-# Where setup.sh / machine-setup put the tools this script drives. A stock
-# Ubuntu account has TWO PATH layers — ~/.profile owns ~/.local/bin and applies
-# to a login shell, ~/.bashrc owns ~/.bun/bin and early-returns for
-# non-interactive shells — so `command -v` alone is blind under
-# `ssh host 'cmd'`, cron, CI, or an agent, and steps 4+5 then skipped silently
-# while the run still claimed success (same class as
-# an earlier change's resolve_bun in check-lockfile-integrity.sh).
-#
-# tool_candidates <name> — echo every place we look, one per line, in order.
-# Also printed verbatim when the tool is NOT found, so "where did it look?" is
-# answerable from the failure message alone.
 tool_candidates() {
   local name="$1"
   command -v "$name" 2>/dev/null || true
@@ -803,16 +561,11 @@ tool_candidates() {
   return 0
 }
 
-# resolve_tool <name> — echo an ABSOLUTE path to the tool, rc=0; rc=1 if absent.
 resolve_tool() {
   local name="$1" cand
   while IFS= read -r cand; do
     [ -n "$cand" ] || continue
     [ -x "$cand" ] || continue
-    # `command -v` builds its answer from the matching PATH entry, so a
-    # RELATIVE entry yields a relative path — and both call sites run the tool
-    # after `cd "$HOOKS_REPO_ROOT"`, where it would resolve against the wrong
-    # directory. Normalize before returning (no `realpath`: macOS bash 3.2).
     local _abs
     _abs=$(cd "$(dirname "$cand")" 2>/dev/null && printf '%s/%s' "$(pwd)" "$(basename "$cand")")
     [ -n "$_abs" ] || continue
@@ -824,19 +577,9 @@ EOF
   return 1
 }
 
-# rerun_command [skip-flag] — the exact command that re-runs this uninstall,
-# runnable as printed. It bypasses himmelctl on purpose:
-# `himmelctl uninstall` forwards only --dry-run/--yes/--purge-state, so a
-# --skip-* remedy is not reachable through it. HIMMEL_UNINSTALL_REAL_HOME=1 is
-# what himmelctl's own spawn sets past the wet-run fence below; the absolute
-# script path works from any cwd.
 rerun_command() {
   local cmd
   cmd="HIMMEL_UNINSTALL_REAL_HOME=1 bash $(printf '%q' "$SCRIPT_DIR/uninstall.sh") --yes"
-  # Mirror EVERY mode flag the run was given (all but --yes, always printed, and
-  # --source-only, a test seam): a rerun that dropped one would remove what the
-  # operator chose to keep, or turn a dry run into a wet teardown. The remedy
-  # flag is added once.
   [ "$DRY_RUN" -eq 1 ] && cmd="$cmd --dry-run"
   [ "$PURGE_STATE" -eq 1 ] && cmd="$cmd --purge-state"
   [ "$KEEP_TELEGRAM_STATE" -eq 1 ] && cmd="$cmd --keep-telegram-state"
@@ -850,8 +593,6 @@ rerun_command() {
   printf '%s\n' "$cmd"
 }
 
-# report_unresolved <step-label> <tool> <skip-flag>: record the gap and say where
-# we looked. The skip flag is remembered for the footer's runnable advice.
 HALT_SKIP_FLAG=""
 report_unresolved() {
   local step="$1" tool="$2"
@@ -863,28 +604,8 @@ report_unresolved() {
   fail_step "$step: \`$tool\` not found"
 }
 
-# pre_commit/commands/install_uninstall.py's is_our_script() —
-# CURRENT_HASH then PRIOR_HASHES. `pre-commit install` writes exactly one of
-# these into every hook it owns, and `pre-commit uninstall` removes a hook only
-# when the file carries one; match all six, since an adopter on an older
-# pre-commit is exactly who this path exists for.
 FRAMEWORK_HOOK_HASHES='138fd403232d2ddd5efb44317e38bf03 4d9958c90bc262f47553e2c073f14cfe d8ee923c46731b42cd95cc869add4062 49fd668cb42069aa1b6048464be5d395 79f09a650522a87b0da915d0d983b2de e358c9dae00eac5d06b38dfdb1e33a8c'
 
-# repo_has_framework_hooks — rc 0 iff this repo actually carries hooks that
-# `pre-commit uninstall` would have to remove: a set
-# core.hooksPath, or a non-.sample file in the resolved hooks directory that
-# carries one of the framework's own identity hashes —
-# the framework's is_our_script() test, so an adopter's own hook that merely
-# mentions pre-commit is not one (`pre-commit uninstall` could never remove it).
-# a file carrying $NATIVE_GATE_MARKER is a
-# native gate, never a framework hook — checked and skipped before the hash
-# test. rc 1 = definitely none, including a missing directory resolved
-# by git; rc 2 = missing directory whose location could not be resolved
-# because git was absent or rev-parse failed, or an existing hook file that
-# could not be read (including a grep error), or a hooks directory that exists but cannot be read or searched.
-# When it returns 1 and pre-commit is absent, [5/8] has nothing to
-# do — a note, not a halt (a plain adopter install without uv/pipx never
-# places framework hooks at all;).
 repo_has_framework_hooks() {
   local hooks_path f grep_rc hooks_dir="" resolved_hooks_dir hooks_resolved=0 hooks_unreadable=0 h
   local -a hash_args=()
@@ -895,9 +616,6 @@ repo_has_framework_hooks() {
     if resolved_hooks_dir="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-path hooks 2>/dev/null)"; then
       hooks_resolved=1
       hooks_dir="$resolved_hooks_dir"
-      # WHY: Git for Windows returns drive-letter absolute paths.
-      # Prefixing one produces a nonexistent directory that the resolved-path
-      # branch below would misreport as "definitely none".
       case "$hooks_dir" in
         ""|/*|[A-Za-z]:[/\\]*) ;;
         *) hooks_dir="$HOOKS_REPO_ROOT/$hooks_dir" ;;
@@ -909,22 +627,14 @@ repo_has_framework_hooks() {
     if [ "$hooks_resolved" -eq 1 ]; then return 1; fi
     return 2
   fi
-  # WHY: a directory we cannot enumerate is unresolved, not empty —
-  # the glob below would silently expand to nothing and report "definitely none".
   if [ ! -r "$hooks_dir" ] || [ ! -x "$hooks_dir" ]; then
     return 2
   fi
   for f in "$hooks_dir"/*; do
     case "$f" in *.sample) continue ;; esac
-    # `<hook>.himmel-backup` is the ADOPTER's own hook, displaced by
-    # adopt.sh's install_native_hooks — never one the framework installed, and
-    # marker-free, so its text (often naming pre-commit) must not read as one.
-    # [5/8] restores it (restore_hook_backups); it is not this scan's business.
     case "$f" in *.himmel-backup) continue ;; esac
     if [ ! -f "$f" ]; then continue; fi
     if [ ! -r "$f" ]; then hooks_unreadable=1; continue; fi
-    # a native gate is never a framework hook —
-    # check for it FIRST so it can never be misidentified as one.
     grep -qF "$NATIVE_GATE_MARKER" "$f" 2>/dev/null && continue
     grep_rc=0
     grep -qF "${hash_args[@]}" "$f" || grep_rc=$?
@@ -938,22 +648,8 @@ repo_has_framework_hooks() {
   return 1
 }
 
-# adopt.sh's install_native_hooks places these
-# hooks directly, outside the pre-commit framework, when pre-commit cannot be
-# bootstrapped — `pre-commit uninstall` never recognizes them. This marker is
-# the exact literal adopt.sh writes as the first line of each such hook; it
-# must stay byte-identical to adopt.sh's copy so this step finds exactly what
-# adopt.sh placed, nothing more.
 NATIVE_GATE_MARKER='# HIMMEL-2771: native invariant gate; lint hooks require pre-commit.'
 
-# resolve_native_hooks_dir — echo the hooks directory adopt.sh's
-# install_native_hooks would have written into for $HOOKS_REPO_ROOT: a single
-# `git rev-parse --git-path hooks`, which already honors core.hooksPath and
-# worktrees (verified: it returns a configured core.hooksPath verbatim), with
-# the same Windows-drive-letter-safe HOOKS_REPO_ROOT prefixing repo_has_framework_hooks
-# uses. Falls back to $HOOKS_REPO_ROOT/.git/hooks when git is absent or rev-parse
-# fails — the same best-effort guess repo_has_framework_hooks falls back to,
-# and still worth scanning: it is the plain non-worktree default either way.
 resolve_native_hooks_dir() {
   local resolved hooks_dir=""
   if command -v git >/dev/null 2>&1 && resolved="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-path hooks 2>/dev/null)"; then
@@ -967,26 +663,6 @@ resolve_native_hooks_dir() {
   printf '%s\n' "$hooks_dir"
 }
 
-# remove_native_gate_hooks — remove every hook file in the resolved hooks dir
-# whose text carries $NATIVE_GATE_MARKER, and ONLY those: a `.sample`, an
-# adopter's own unrelated hook, or a pre-commit-framework-generated hook (none
-# of which carry the marker) is never touched. Prints "removed native gate:
-# <path>" per file removed ("DRY: would remove native gate: <path>" under
-# --dry-run, nothing removed), or "no native gates found" when none match.
-# The step's own read-back (a report of success with the hooks
-# still present is exactly the bug this closes) re-scans after removal and
-# fails if any marker-bearing file survives — never trusts `rm`'s rc alone.
-# rc 0 = clean (including "none found" and --dry-run); rc 1 = a matched file
-# could not be removed, one still carries the marker after the pass, or a
-# hook file / the hooks directory itself could not be read or scanned to
-# check (a grep read-error is not a nonmatch —
-# treating it as one let an unreadable, or otherwise unscannable, marker-
-# bearing hook survive both the removal loop and the verification re-scan
-# while the function still reported rc 0. The `-r` precheck alone
-# does not cover a grep call that itself errors — e.g. a TOCTOU race after
-# the precheck — so both scans also discriminate grep's own exit status
-# (0 = matched, 1 = no match, anything else = a scan error) the same way
-# repo_has_framework_hooks already does for its own grep calls.)
 remove_native_gate_hooks() {
   local hooks_dir f found=0 rc=0 grep_rc payload_dir hooks_path_configured
   hooks_dir="$(resolve_native_hooks_dir)"
@@ -1024,16 +700,6 @@ remove_native_gate_hooks() {
           rc=1
         fi
       done
-      # adopt.sh's install_native_hooks also drops a shared
-      # fallback copy of scripts/hooks at <hooks_dir>/himmel-payload for the
-      # dispatchers above to source — but ONLY when core.hooksPath is unset
-      # (adopt.sh's own hooks_path_configured gate: when core.hooksPath IS
-      # configured, adopt.sh sets payload_dir="" and never writes there,
-      # since a configured hooksPath can point at a directory shared with
-      # other repos/tools). Removal must mirror that exact gate: with
-      # core.hooksPath configured, a same-named himmel-payload under it was
-      # never ours to begin with, and deleting it risks destroying something
-      # unrelated (CodeRabbit #2288, scripts/uninstall.sh:723).
       hooks_path_configured=0
       if command -v git >/dev/null 2>&1 && git -C "$HOOKS_REPO_ROOT" config --get core.hooksPath >/dev/null 2>&1; then
         hooks_path_configured=1
@@ -1086,18 +752,6 @@ remove_native_gate_hooks() {
   return "$rc"
 }
 
-# restore_hook_backups — give the adopter back the hook adopt.sh's
-# install_native_hooks displaced to <hook>.himmel-backup. Only the
-# three names adopt.sh ever backs up are considered, and a backup is only ever
-# MOVED to its own name, never deleted or copied over anything: when <hook>
-# exists and is not a himmel gate (no $NATIVE_GATE_MARKER, or a symlink) the
-# backup stays where it is and the row says so — the adopter loses nothing
-# either way. A target that still carries the marker is restored over: under
-# --dry-run the gate has not been removed yet, and in a wet run it is already
-# gone, so the two runs report the same row. Prints "restored: <hook> (from
-# <backup>)" / "DRY: would restore: …" / "kept (not restored): …" per backup.
-# rc 0 = every backup restored or deliberately kept; rc 1 = a move failed or a
-# target could not be read to classify it.
 restore_hook_backups() {
   local hooks_dir hook backup target grep_rc rc=0
   hooks_dir="$(resolve_native_hooks_dir)"
@@ -1138,35 +792,11 @@ restore_hook_backups() {
   return "$rc"
 }
 
-# --- Runtime real-home refusal ---------------------------------
-# The wet-run fence below is lifted by HIMMEL_UNINSTALL_REAL_HOME=1, and the
-# static caller guard (scripts/test-uninstall-real-home-callers.sh) only reads
-# how callers SPELL $HOME. A $HOME that claims to be scratch but RESOLVES into
-# the real home — `ln -s ~ "$td/home"`, a scratch $HOME whose .claude links to
-# the real one, an override target like HIMMELCTL_CACHE_DIR aimed into the
-# real ~/.claude — passes both. This check resolves the real home WITHOUT
-# $HOME and refuses such a run before any step.
-#
-# A $HOME spelled exactly as a protected home (trailing slashes trimmed, no
-# other normalisation) is a DECLARED real-home run — the operator's own shell,
-# himmelctl's confirmed spawn (scripts/himmelctl/bin.js), the VM harness — and
-# passes through to the fence unchanged. Any other spelling that resolves
-# there (`$R/.`, `/home//me`, a symlink) is refused.
-#
-
-# real_home_resolve — the invoking user's passwd home, never read from $HOME:
-# bash's own `~<user>` expansion (getpwnam, no external binary), then
-# `getent passwd <uid>`, then macOS `dscl`. The name from `id -un` is
-# charset-checked BEFORE the single eval, so it can never inject; an unknown
-# user leaves `~name` unexpanded, which counts as unresolved. rc=1 (nothing
-# printed) when no source yields an absolute path.
 real_home_resolve() {
   local _u _uid _h=""
   _u=$(id -un 2>/dev/null) || _u=""
   case "$_u" in ''|-*|*[!A-Za-z0-9._-]*) _u="" ;; esac
   if [ -n "$_u" ]; then
-    # An all-digit name never reaches the eval: `~N` expands from the
-    # directory stack (`~0` is $PWD), not from the passwd database.
     case "$_u" in *[!0-9]*) eval "_h=~$_u" ;; esac
     case "$_h" in /*) ;; *) _h="" ;; esac
   fi
@@ -1183,12 +813,6 @@ real_home_resolve() {
   printf '%s\n' "$_h"
 }
 
-# real_home_protected_homes — every home a fence-lifted run must not resolve
-# into, one per line. Each source only ADDS: the passwd home (required; rc=1
-# when unresolved) and the test seam HIMMEL_UNINSTALL_TEST_REAL_HOME, which fixtures point at a FAKE real home.
-# The seam can never replace or drop the passwd home; set to "/" it protects
-# the root, so a HOME resolving to "/" or an override target outside $HOME is
-# refused and nothing else changes.
 real_home_protected_homes() {
   local _h
   _h=$(real_home_resolve) || return 1
@@ -1199,18 +823,6 @@ real_home_protected_homes() {
   return 0
 }
 
-# real_home_phys <path> — the physical path: a symlinked leaf is followed
-# (files too — `jq >` writes through the link), then canonicalize_target
-# resolves the rest. rc=1 when nothing resolves. rc=2 (the path still
-# printed) when the answer cannot be trusted, which every real-home caller
-# treats as a refusal (fail closed): the leaf chain does not end, a
-# component on the way up is a DANGLING symlink, or the missing tail
-# canonicalize_target re-appends lexically — from the caller's text or from
-# readlink text — has a `.` or `..` segment. Such a tail resolves somewhere
-# else once uninstall itself creates the missing component (step [4/8]'s
-# `mkdir -p` of the cache dir, `pre-commit`'s cache), so no answer computed
-# now is the one a later write or removal meets. The strictness lives here,
-# not in canonicalize_target, so suspicious_rm_path keeps its semantics.
 real_home_phys() {
   local _p="$1" _l _n=0 _cur _b _rc=0
   while [ -L "$_p" ] && [ "$_n" -lt 40 ]; do
@@ -1230,8 +842,6 @@ real_home_phys() {
   return "$_rc"
 }
 
-# real_home_under <path> <root> — true when path is root or below it. Both
-# sides lose a leading `//` first: an unresolved fallback is compared raw.
 real_home_under() {
   local _p _q
   _p=$(squash_leading_slashes "$1")
@@ -1241,17 +851,9 @@ real_home_under() {
   return 1
 }
 
-# real_home_target_ok <label> <target> <physical $HOME> <roots> — rc=1 (one
-# stderr line, check c) when the target resolves into one of the
-# newline-separated roots outside $HOME, or anywhere in a root that $HOME is
-# an ancestor of — or when the target CONTAINS a root (`/` included: it is an
-# ancestor of every root), since a recursive removal of an ancestor takes the
-# whole real home with it. This does not rely on suspicious_rm_path.
 real_home_target_ok() {
   local _tp _root _prc=0
   _tp=$(real_home_phys "$2") || _prc=$?
-  # A removal acts on a dangling leaf link itself, not on where it points:
-  # judge the link's own location (its parent must still resolve cleanly).
   if [ "$_prc" -eq 2 ] && [ "$1" = removal ] && [ -L "$2" ] && [ ! -e "$2" ]; then
     if _tp=$(real_home_phys "$(dirname -- "$2")"); then
       _tp="$(strip_trailing_slash "$_tp")/$(basename -- "$2")"
@@ -1281,11 +883,6 @@ real_home_target_ok() {
   return 0
 }
 
-# real_home_spelling_ok <label> <target> — rc=1 (one stderr line, check c)
-# when an env- or row-derived removal target is relative or SPELLED with a `.`
-# or `..` segment. No normalization to get wrong: a `..` behind a component
-# that is missing at check time (one uninstall itself creates later, e.g. the
-# scope-map `mkdir -p`) would resolve somewhere else by the time it is removed.
 real_home_spelling_ok() {
   case "$2" in
     /*) ;;
@@ -1303,14 +900,6 @@ real_home_spelling_ok() {
   return 0
 }
 
-# guarded <cmd> [args] -- <path>... — EVERY destructive removal (rm, and the
-# mv that restores a hook backup over its target) goes through here. Once
-# real_home_check has passed (RH_ARMED=1), each path after `--` is resolved
-# physically AT THE MOMENT OF USE and re-judged by real_home_target_ok; a
-# refusal exits the whole run rc=3 before anything is removed. The one-shot
-# real_home_check stays as the early fail-fast; this closes the gap between
-# it and steps [2/8], [5/8] and [8/8]. Unarmed (a dry run, or --source-only)
-# it just runs the command.
 RH_ARMED=0
 RH_HP=""
 RH_ROOTS=""
@@ -1332,11 +921,6 @@ guarded() {
   "$@"
 }
 
-# rh_helper_ok <label> <path>... — the call-site twin of `guarded` for the
-# helpers uninstall runs but does not own (unwire-*.sh, the ledger's
-# settings rewrites, `pre-commit uninstall`): each path the helper will write
-# is re-judged by real_home_target_ok right before it runs. rc=1 plus a WARN
-# means skip that helper; the caller records the fail_step. Unarmed, rc=0.
 rh_helper_ok() {
   local _l="$1" _a
   [ "$RH_ARMED" -eq 1 ] || return 0
@@ -1350,22 +934,6 @@ rh_helper_ok() {
   return 0
 }
 
-# real_home_check — rc=0 when this run may proceed; otherwise ONE stderr line
-# naming the check that fired and the two physical paths, and rc=1:
-#   unresolved  the passwd home could not be resolved (fail-closed)
-#   a           physical $HOME is a protected home, or $HOME is a symlink
-#               (physical != lexical) into a protected root
-#   b           physical $HOME/.claude is at or under a protected home's
-#               physical .claude (followed when it is symlinked out of the home)
-#   c           a removal target resolves into a protected root but outside
-#               $HOME — or anywhere in it when $HOME is an ancestor of that
-#               root. Targets: every non-keep manifest row with a path (its
-#               override env, {HOME}, {PWD}, {HOOKS_REPO_ROOT} or an absolute
-#               path), the hooks dir after core.hooksPath resolution, and
-#               HIMMELCTL_SYSTEMD_USER_UNIT_DIR. The roots are the physical
-#               home plus the physical location of every path prefix of every
-#               {HOME} row (.claude, .claude/himmel, ...), so a real-home entry
-#               symlinked out at any depth stays protected
 real_home_check() {
   local _homes _r _rp _rc _hp _cp _i _t _home _c _comps _roots _root _allroots
   if ! _homes=$(real_home_protected_homes); then
@@ -1383,11 +951,6 @@ real_home_check() {
     echo "ERROR: refusing a wet uninstall — real-home check (b): \$HOME/.claude meets a dangling symlink or a . / .. segment in a missing tail ($_cp)" >&2
     return 1
   else _cp=$(squash_leading_slashes "$HOME/.claude"); fi
-  # Every path prefix of every {HOME} manifest row (.claude, .claude/channels,
-  # .claude/channels/telegram, ...): a real home may symlink any of them OUT
-  # of itself (a dotfiles layout), at any depth, so each is protected at its
-  # PHYSICAL location too. A prefix absent at the real home is still covered:
-  # its deepest EXISTING ancestor is a shorter prefix (or the home itself).
   _comps=""
   for _i in "${!M_ID[@]}"; do
     case "${M_PATH[$_i]}" in '{HOME}/'*) ;; *) continue ;; esac
@@ -1447,9 +1010,6 @@ $_t"
     _allroots="$_allroots
 $_roots"
   done <<< "$_homes"
-  # The spelling rule runs for every run, a declared real-home run included
-  # (whose passwd home the loop above skips); after (a)/(b), which name the
-  # sharper cause for a HOME spelled with `.`.
   for _i in "${!M_ID[@]}"; do
     [ "${M_CLASS[$_i]}" = keep ] && continue
     _t=$(m_path "$_i")
@@ -1465,29 +1025,11 @@ $_roots"
   return 0
 }
 
-# `. scripts/uninstall.sh --source-only` loads everything above —
-# the suspicious_rm_path guard in particular — and stops HERE, before the
-# banner, the prompt and every step. It exists so a suite can assert the
-# guard's return codes in isolation (scripts/test-uninstall-guard.sh) instead
-# of proving it through the destructive caller; never mutation-test the guard
-# by reverting it in-tree and running test-uninstall.sh, whose wet rows rely
-# on it as their only protection.
 if [ "$SOURCE_ONLY" -eq 1 ]; then
   # shellcheck disable=SC2317  # the exit is reached only when --source-only is EXECUTED rather than sourced
   return 0 2>/dev/null || exit 0
 fi
 
-# --- Wet-run fence ---------------------------------------------
-# 2026-09-03: a mutation-test run executed this script (no --dry-run) against
-# the operator's REAL $HOME and swept ~/.claude, ~/.ssh, ~/.gitconfig,
-# ~/.codex, ~/.local. --dry-run is never fenced — nothing is removed under it.
-# A WET run is refused, before the banner/prompt/any step, when $HOME carries
-# a live-operator marker, unless the caller set HIMMEL_UNINSTALL_REAL_HOME=1
-# (the operator's own shell, the himmelctl wizard's confirmed spawn, or the
-# VM harness — never a test suite, which must set its own fixture $HOME).
-# Markers checked: $HOME/.claude/.credentials.json, $HOME/.claude.json,
-# $HOME/.codex (an existing dir OR file counts — a Codex-only profile with no
-# other marker must still fence), $HOME/.ssh/id_*, $HOME/.gitconfig.
 if [ "$DRY_RUN" -eq 0 ] && [ "${HIMMEL_UNINSTALL_REAL_HOME:-0}" != "1" ]; then
   _live_marker=""
   for _m in "$HOME/.claude/.credentials.json" "$HOME/.claude.json" "$HOME/.codex"; do
@@ -1516,40 +1058,16 @@ if [ "$DRY_RUN" -eq 0 ] && [ "${HIMMEL_UNINSTALL_REAL_HOME:-0}" != "1" ]; then
   fi
 fi
 
-# the runtime real-home refusal (functions above the
-# --source-only stop), for every wet run — fence lifted or not.
 if [ "$DRY_RUN" -eq 0 ] && ! real_home_check; then
   exit 3
 fi
 
-# --- Provenance ledger load ---------------------------------
-# source THIS script's own lib dir, never $REPO_ROOT (a
-# HIMMEL_UNINSTALL_REPO_ROOT fixture can point at a different checkout).
-# Read-only, safe under --dry-run and before the confirm prompt; runs before
-# the plan printout below so the preview reflects what the ledger decided.
 LEDGER_OK=0
-# codex-9 fix: ledger_apply_unit (shared by the settings/hud-config/
-# adopter-scripts loops below) reads-then-appends this on every restore/keep
-# verdict. unwire_settings() resets it before ITS loop, but --skip-settings
-# skips unwire_settings entirely -- leaving it unset for the hud-config/
-# adopter-scripts loops under `set -uo pipefail` (line 111). Initialize it
-# globally, once, so no loop order or skip combination hits an unbound var.
 _LEDGER_PROTECTED=""
 if command -v jq >/dev/null 2>&1; then
   # shellcheck source=lib/provenance-read.sh
   . "$SCRIPT_DIR/lib/provenance-read.sh"
   prov_read_load
-  # S6 fix: this trap must NOT rm -f "$_scope_map" -- $_scope_map
-  # is not yet assigned here (it is set well below) and, on a real (non-dry)
-  # run, it is later pointed at the PERSISTENT $HIMMEL_CACHE_DIR/uninstall-scope-map
-  # file, which an earlier change deliberately leaves in place across a halt so a
-  # retry can recover the original removal scopes. An EXIT trap that always
-  # rm -f's whatever "$_scope_map" currently holds would delete that
-  # persistent handoff on every exit (including a halt), silently breaking
-  # an earlier change's retry contract. Only the later, ephemeral-only scope-map
-  # branches (mktemp'd for --dry-run or an unusable cache dir) re-install a
-  # trap that also cleans up "$_scope_map" -- correctly, since by then it
-  # really is a throwaway tempfile.
   trap 'prov_read_cleanup; rm -f "${_ledger_owned:-}"' EXIT
   _prov_ledger_path="$(prov_ledger_path 2>/dev/null || true)"
   case "$PROV_READ_STATE" in
@@ -1573,12 +1091,6 @@ else
   echo "  (jq is not installed; the ledger cannot be read)"
 fi
 
-# S12: REPO_ROOT is a bundle, not a clone, when $REPO_ROOT/bundle.json
-# carries BUNDLE_MARKER -- CLONE_ROOT then becomes the clone the bundle stands
-# in for (last ledger install-begin, else bundle.json's own record), so the
-# himmel-clone row reports where the clone actually is (or was).
-# HIMMEL_UNINSTALL_REPO_ROOT names REPO_ROOT
-# outright, so it wins for CLONE_ROOT too -- unchanged, no bundle lookup.
 if command -v jq >/dev/null 2>&1 && [ -z "${HIMMEL_UNINSTALL_REPO_ROOT:-}" ] \
     && [ -f "$REPO_ROOT/bundle.json" ] \
     && jq -e --arg m "$BUNDLE_MARKER" '.marker == $m' "$REPO_ROOT/bundle.json" >/dev/null 2>&1; then
@@ -1593,9 +1105,6 @@ if command -v jq >/dev/null 2>&1 && [ -z "${HIMMEL_UNINSTALL_REPO_ROOT:-}" ] \
   [ -n "$_clone_root" ] && CLONE_ROOT="$_clone_root"
 fi
 
-# S12: rows a hand-edited/older ledger still references but the
-# CURRENT tsv no longer lists -- reported so an operator on a stale ledger
-# knows the report may be incomplete, never treated as an error.
 _ledger_unknown_rows=0
 if [ "$LEDGER_OK" -eq 1 ]; then
   _known_ids=$(printf '%s\n' "${M_ID[@]}" | jq -R -s 'split("\n") | map(select(length>0))')
@@ -1621,9 +1130,6 @@ fi
 if [ "$LEDGER_OK" -eq 1 ] && class_removes "$_ix_bproc"; then
   echo "     and disable + remove the telegram-bridge systemd unit the ledger recorded (linger only if it was not already on)"
 fi
-# Step 2 acts per row: the plan says REMOVE/keep for each row from the same
-# class_removes the step and the footprint read (a hand-edited manifest can
-# keep one row while --purge-state removes the other).
 if class_removes "$_ix_channel" && class_removes "$_ix_bridge"; then
   echo "  2. REMOVE telegram pairing + bridge state (--purge-state):"
   echo "       $CHANNEL_DIR   (bot-token .env + access.json)"
@@ -1645,8 +1151,6 @@ elif [ "${M_CLASS[$_ix_channel]}" = state ] && [ "${M_CLASS[$_ix_bridge]}" = sta
   echo "       $CHANNEL_DIR"
   echo "       $BRIDGE_ROOT"
 else
-  # A row re-classed keep is never removed, --purge-state or not: say so per
-  # row instead of offering --purge-state as the way to remove it.
   echo "  2. keep telegram pairing + bridge state, per manifest class:"
   for _ix2 in "$_ix_channel:$CHANNEL_DIR" "$_ix_bridge:$BRIDGE_ROOT"; do
     if [ "${M_CLASS[${_ix2%%:*}]}" = state ]; then
@@ -1735,10 +1239,6 @@ if [ "$LEDGER_OK" -eq 1 ] && [ "$PURGE_STATE" -eq 1 ]; then
 fi
 echo ""
 
-# Footprint — every manifest row with its disposition, so the operator sees the
-# code-vs-state split and what is never touched before confirming. REMOVE =
-# himmel code (default), KEEP = operator state without --purge-state, SKIP =
-# switched off by a --skip-* flag, NEVER = not uninstall's to touch.
 echo "Footprint (scripts/install/uninstall-manifest.tsv):"
 for _mi in "${!M_ID[@]}"; do
   m_applies "$_mi" || continue
@@ -1754,8 +1254,6 @@ for _mi in "${!M_ID[@]}"; do
   esac
   _mp=$(m_path "$_mi")
   [ "$_mp" = "-" ] && _mp="(${M_ID[$_mi]})"
-  # S12: himmel-clone reports CLONE_ROOT, which in bundle mode is
-  # not this script's own directory and may no longer exist at all.
   [ "${M_ID[$_mi]}" = "himmel-clone" ] && [ ! -e "$_mp" ] && _mp="$_mp (not present)"
   echo "  $_disp  $_mp — $(m_what "$_mi")"
 done
@@ -1764,10 +1262,6 @@ if ! state_removed; then
 fi
 echo ""
 
-# S2b: ledger_apply_unit runs inside `while ... done <<EOF` loops,
-# where fd 0 is the heredoc, so its `[ -t 0 ]` was never true and the TTY
-# [k]eep/[r]estore|[d]elete offers were unreachable. Keep the real terminal on
-# fd 8 (only when both ends are a TTY) and let the offers test/read that.
 _TTY_FD8=0
 if [ -t 0 ] && [ -t 1 ]; then exec 8<&0; _TTY_FD8=1; fi
 
@@ -1789,16 +1283,9 @@ elif [ "$YES" -ne 1 ]; then
 fi
 echo ""
 
-# S6: begin the uninstall session AFTER a declined run has
-# already exited above (a decline writes nothing). No-op when the ledger
-# did not load (prov_read_session_begin checks PROV_READ_STATE itself).
-# S12: threaded into the written row as ledger_unknown_rows.
 # shellcheck disable=SC2034  # read by prov_read_session_begin in provenance-read.sh
 PROV_READ_UNKNOWN_ROWS="$_ledger_unknown_rows"
 if [ "$LEDGER_OK" -eq 1 ]; then
-  # bash 3.2: "${arr[@]}" on an EMPTY array errors under `set -u` — the
-  # "${arr[@]+...}" guard is this script's existing idiom for that (see
-  # _plug_args below).
   if [ "$DRY_RUN" -eq 1 ]; then
     prov_read_session_begin dry ${_ORIG_ARGV[@]+"${_ORIG_ARGV[@]}"}
   else
@@ -1806,16 +1293,6 @@ if [ "$LEDGER_OK" -eq 1 ]; then
   fi
 fi
 
-# ledger_report_kept_units <plugin|marketplace> — for every fold unit of
-# this register kind whose verdict is NOT `remove`, print "kept (<reason>)"
-# and write its outcome row; also prints one count line for `ours-unverified`
-# removals (a legacy row with no recorded identity, removed unverified).
-# Shared by [4/8] and [7/8] (verdict-based
-# S17 — replaces ledger_report_preexisted_units, which only reported
-# ours=false rows and missed a kept-for-identity registration entirely).
-# job has its own reporter, ledger_job_report_kept: the
-# plan's required wording ("kept cron line <marker> (<reason>)") differs from
-# this helper's generic "kept (<label>): <unit>" phrasing.
 ledger_report_kept_units() {
   local _kind="$1" _units _unit_json _unit _verdict _action _reason _label _unverified=0
   _units=$(prov_read_units --kind "$_kind")
@@ -1843,28 +1320,15 @@ EOF
   [ "$_unverified" -gt 0 ] && echo "  ($_unverified removed without identity verification — legacy record)"
 }
 
-# ledger_apply_unit <unit-json> [step-label] — the ledger-driven per-unit action shared by
-# [6/8]'s settings/adopter-scripts/hud-config passes (S8 also
-# calls it from [1/8] for the bridge unit file, passing its own step label):
-# computes prov_read_verdict, then removes/restores/keeps and writes the
-# outcome row. rc 1 means the unit is PROTECTED (kept or restored — the
-# caller must mask it out of any read-back and skip the matching today's
-# helper); rc 0 means removed, skipped, heuristic, or an already-reported
-# failure. Appends every PROTECTED unit's pointer/path to the global
-# _LEDGER_PROTECTED (newline-separated; the caller resets it before its loop).
 ledger_apply_unit() {
   local u="$1" _step="${2:-[6/8]}" verdict action reason unit backup _ans _apply_args
   verdict=$(prov_read_verdict "$u") || { fail_step "$_step ledger verdict: could not read current state for a unit"; return 0; }
   action="${verdict%% *}"; reason="${verdict#* }"
-  # A block's unit id is the same constant in every rule file; the file is what
-  # the operator recognises.
   unit=$(printf '%s' "$u" | jq -r 'if .kind == "block" then (.path // .unit // "?") else (.unit // .path // "?") end')
   _apply_args=()
   [ "$DRY_RUN" -eq 1 ] && _apply_args=(--dry-run)
   case "$action" in
     skip|heuristic)
-      # Not uninstall's ledger call — class-state (untouched by uninstall) or
-      # an ungoverned unit the caller's own default logic decides instead.
       return 0 ;;
     remove)
       backup=$(printf '%s' "$u" | jq -r '.eff_pre.backup // empty')
@@ -1896,9 +1360,6 @@ $unit"
       else
         echo "  kept $unit ($reason)"
         if [ "$(printf '%s' "$u" | jq -r '.kind')" = "block" ]; then
-          # S2d: no [r]estore/[d]elete offer for a block -- there is no
-          # pre-state to restore, and a delete would take the operator's edits
-          # with it. Say what to do by hand instead.
           case "$reason" in
             user-modified|block-malformed)
               echo "    remove himmel's block by hand: delete the lines from <!-- BEGIN HIMMEL:working-principles --> through <!-- END HIMMEL:working-principles --> in $unit" ;;
@@ -1912,11 +1373,6 @@ $unit"
             read -r _ans <&8
             case "$_ans" in
               [rR]*)
-                # S2b (design §5.5): the restore overwrites the
-                # operator's live bytes, so save them to a sidecar first and
-                # fail closed (no restore, backup kept) if the save cannot be
-                # made. An existing sidecar (an earlier save) or a symlink at
-                # that path is never clobbered or written through.
                 _live=$(printf '%s' "$u" | jq -r '.path // empty')
                 _side="$_live.himmel-uninstall-backup"
                 if [ -n "$_live" ] && [ -f "$_live" ] && [ ! -e "$_side" ] && [ ! -L "$_side" ] \
@@ -1944,9 +1400,6 @@ $unit"
             read -r _ans <&8
             case "$_ans" in
               [dD]*)
-                # S2b: the delete destroys the operator's live
-                # bytes too, so it takes the same sidecar save as [r]estore
-                # and fails closed (file kept, failed row) if it cannot.
                 _live=$(printf '%s' "$u" | jq -r '.path // empty')
                 _side="$_live.himmel-uninstall-backup"
                 if [ -n "$_live" ] && [ -f "$_live" ] && [ ! -e "$_side" ] && [ ! -L "$_side" ] \
@@ -1990,13 +1443,6 @@ $unit"
   esac
 }
 
-# ledger_job_markers <cron|at> —: the markers
-# of `job register` rows himmel brought (ours=true) for this scheduler whose
-# verdict is `remove`, one per line — a marker whose live line has changed
-# since it was recorded (verdict `keep user-modified`/`identity-unreadable`)
-# is never handed to the crontab-rewrite filter. Only a HIMMEL-... token is
-# accepted: a tampered row naming a bare word must never turn into a line
-# filter over the operator's crontab.
 ledger_job_markers() {
   [ "$LEDGER_OK" -eq 1 ] || return 0
   local _unit_json _verdict
@@ -2011,13 +1457,6 @@ ledger_job_markers() {
     | grep -E '^HIMMEL-[A-Za-z0-9._-]+$' || true
 }
 
-# ledger_job_report_kept: for every `job register` fold
-# unit whose verdict is NOT `remove`, print the plan's required line and
-# write its outcome row. Job units get their own reporter (rather than
-# sharing ledger_report_kept_units) because the plan's wording ("kept cron
-# line <marker> (<reason>)") differs from that helper's generic "kept
-# (<label>): <unit>" phrasing. The unit's own recorded scheduler picks the
-# noun; an unrecognized/missing one falls back to "job".
 ledger_job_report_kept() {
   local _units _unit_json _marker _scheduler _noun _verdict _action _reason
   _units=$(prov_read_units --kind job)
@@ -2037,9 +1476,6 @@ $_units
 EOF
 }
 
-# job_line_marker <line> <markers> — prints the recorded marker a crontab line
-# (or an at-job body line) ends with as ` # <marker>`, rc 0; rc 1 when none.
-# EXACT trailing match: a lookalike (`# HIMMEL-Qmd-Reindex-extra`) is not it.
 job_line_marker() {
   local _l="$1" _m
   _l="${_l%"${_l##*[![:space:]]}"}"
@@ -2054,8 +1490,6 @@ EOF
   return 1
 }
 
-# cron_strip_recorded <markers> — stdin filter for the [3/8] rewrite: drops the
-# legacy HIMMEL-Resume- lines and lines ending in a recorded marker, keeps the rest.
 cron_strip_recorded() {
   local _line
   while IFS= read -r _line || [ -n "$_line" ]; do
@@ -2066,7 +1500,6 @@ cron_strip_recorded() {
   return 0
 }
 
-# ledger_job_outcome <marker> <removed|kept|failed> <reason> — outcome row for one job unit.
 ledger_job_outcome() {
   local _uj
   _uj=$(prov_read_units --kind job | jq -c --arg m "$1" 'select(.unit == $m)' | head -n 1)
@@ -2074,20 +1507,6 @@ ledger_job_outcome() {
   return 0
 }
 
-# ledger_teardown_bridge_unit: the telegram-bridge
-# systemd user unit bridge-persistence.js installed. Runs BEFORE the supervisor
-# kill so systemd cannot restart a bridge we just stopped. Ownership comes from
-# the recorded `file` row at the unit path (the `register unit` row carries no
-# `preexisted`, so its own fold verdict is meaningless); only linger_preexisted
-# is read from the register row. remove -> `systemctl --user disable --now`,
-# then the unit file goes, then daemon-reload; restore (the operator had their
-# own unit) -> the file comes back, nothing is disabled; keep (user-modified,
-# no backup) -> nothing is touched and the interactive [d]elete/[r]estore
-# override is never offered (it would swap the file under a live unit, and the
-# disable -> reload sequence only runs for a removal this function drives).
-# `disable-linger` runs only when this uninstall removed or restored the unit
-# AND linger_preexisted is literally false — null (unknown) and true both leave
-# linger alone.
 ledger_teardown_bridge_unit() {
   local _upath _uj _verdict _act _regj _linger _steps_before
   _upath="${HIMMELCTL_SYSTEMD_USER_UNIT_DIR:-$HOME/.config/systemd/user}/telegram-bridge.service"
@@ -2099,7 +1518,7 @@ ledger_teardown_bridge_unit() {
     remove|restore) ;;
     skip|heuristic) return 0 ;;
     *)
-      YES=1 ledger_apply_unit "$_uj" "[1/8]" || true   # YES=1: report kept, never prompt
+      YES=1 ledger_apply_unit "$_uj" "[1/8]" || true
       if [ "${_verdict#* }" = "user-modified" ] && [ -e "$_upath" ] && [ "$DRY_RUN" -ne 1 ]; then
         echo "  hand step: systemctl --user disable --now telegram-bridge.service, then remove $_upath"
       fi
@@ -2119,7 +1538,7 @@ ledger_teardown_bridge_unit() {
     fi
   fi
   _steps_before=${#STEPS_INCOMPLETE[@]}
-  ledger_apply_unit "$_uj" "[1/8]" || true   # rc 1 = a restore, still a done unit
+  ledger_apply_unit "$_uj" "[1/8]" || true
   [ "${#STEPS_INCOMPLETE[@]}" -gt "$_steps_before" ] && return 0
   if ! run systemctl --user daemon-reload; then
     echo "  WARN: systemd user manager reload failed — run it by hand." >&2
@@ -2147,13 +1566,6 @@ ledger_teardown_bridge_unit() {
   fi
 }
 
-# stop_bridge_supervisor_directly: when $REPO_ROOT has no
-# scripts/telegram (running from the standalone bundle, not the clone), stop
-# the bun supervisor without shelling to bun at all: read its own recorded
-# pid, verify it is really the supervisor (never signal a recycled pid), TERM
-# it, and poll. Mirrors supervisor.ts --kill's own return-code contract (0
-# gone, 1 no pidfile, >=2 may still be running) so the caller's fail_step
-# logic does not need to know which path ran.
 stop_bridge_supervisor_directly() {
   local _pidfile="$BRIDGE_ROOT/supervisor.pid" _pid _cmdline _waited
   [ -f "$_pidfile" ] || return 1
@@ -2172,10 +1584,6 @@ stop_bridge_supervisor_directly() {
   else
     _cmdline="$(ps -p "$_pid" -o args= 2>/dev/null)"
   fi
-  # A bare substring match on "supervisor.ts"
-  # also fires on an unrelated recycled pid whose cmdline merely mentions the
-  # string (e.g. a "supervisor.ts.bak" argument) -- require it as its own
-  # whitespace-delimited token instead.
   case " $_cmdline " in
     *' supervisor.ts '*|*'/supervisor.ts '*) ;;
     *)
@@ -2200,21 +1608,12 @@ stop_bridge_supervisor_directly() {
   return 0
 }
 
-# --- [1/8] stop the bridge -------------------------------------------------
-# Uses the documented cross-platform lever (supervisor.pid under the bridge
-# root; see docs/internals/telegram-bridge.md). BRIDGE_ROOT is passed through
-# so a non-default root kills the matching bridge, not another one.
-# WHY: halt if the bridge may still be live — removing state
-# would recreate it (and on Windows, locked files make removal fail partway).
 echo "[1/8] Stopping telegram bridge..."
-# S8: the systemd unit goes first — see ledger_teardown_bridge_unit.
 if [ "$LEDGER_OK" -eq 1 ] && class_removes "$_ix_bproc"; then
   ledger_teardown_bridge_unit
 fi
 if ! class_removes "$_ix_bproc"; then
   echo "  kept (manifest class ${M_CLASS[$_ix_bproc]}): bridge left running."
-  # A bridge that stays running must not have its state deleted under it: the
-  # supervisor would recreate it — refuse rather than half-remove.
   if [ -f "$BRIDGE_ROOT/supervisor.pid" ] \
       && { class_removes "$_ix_channel" || class_removes "$_ix_bridge"; }; then
     echo "  ERROR: the bridge is kept running (manifest class ${M_CLASS[$_ix_bproc]}) but its state would be removed:" >&2
@@ -2236,17 +1635,12 @@ elif [ -f "$REPO_ROOT/scripts/telegram/supervisor.ts" ]; then
   else
     run env BRIDGE_ROOT="$BRIDGE_ROOT" bun --cwd "$REPO_ROOT/scripts/telegram" supervisor.ts --kill
     _rc=$?
-    # --kill rc: 0 = killed/already gone, 1 = pidfile absent (not running),
-    # 2 = pidfile unreadable/corrupt OR a signal failed (e.g. EPERM) → bridge
-    # MAY still be running (supervisor keeps the pidfile in that case).
     if [ "$DRY_RUN" -eq 0 ] && [ "$_rc" -ge 2 ]; then
       echo "  WARN: supervisor --kill rc=$_rc — bridge may still be running; check manually." >&2
       fail_step "[1/8] telegram bridge: could not stop the supervisor"
     fi
   fi
 else
-  # S12: no clone/bundle telegram dir (running from a bundle) —
-  # stop the supervisor directly instead of shelling to bun.
   stop_bridge_supervisor_directly
   _rc=$?
   if [ "$_rc" -ge 2 ]; then
@@ -2255,7 +1649,6 @@ else
 fi
 echo ""
 
-# --- [2/8] remove telegram pairing + bridge state ----------------------------
 echo "[2/8] Removing telegram pairing + bridge state..."
 if [ "$HALTED" -eq 1 ]; then
   echo "  SKIPPED: step 1 could not stop the bridge — halted after an earlier failure"
@@ -2286,8 +1679,6 @@ else
       continue
     fi
     if [ -L "$_dir" ]; then
-      # gap A.3: the target is a symlink — unlink the link
-      # itself, never `rm -rf` through it into whatever it points at.
       if guarded run rm -f -- "$_dir"; then
         if [ "$DRY_RUN" -eq 0 ]; then
           echo "  removed symlink (link only): $_dir"
@@ -2314,9 +1705,6 @@ else
 fi
 echo ""
 
-# --- [3/8] remove scheduled jobs ---------------------------------------------
-# Mirrors scripts/handover/arm-resume.sh job discovery: at-job body marker /
-# crontab line marker.
 echo "[3/8] Removing scheduled jobs (HIMMEL-Resume-*)..."
 if [ "$HALTED" -eq 1 ]; then
   echo "  skipped (halted after an earlier failure)"
@@ -2328,14 +1716,10 @@ elif ! class_removes "$_ix_jobs"; then
 else
   _found=0
   _query_failed=0
-  # S8: the routines a cadence arm recorded, plus the report of the
-  # job rows that were already the operator's (kept, never removed).
   _rec_cron=$(ledger_job_markers cron)
   _rec_at=$(ledger_job_markers at)
   [ "$LEDGER_OK" -eq 1 ] && ledger_job_report_kept
   if command -v atq >/dev/null 2>&1; then
-    # Capture the atq rc separately — `atq || true` would mask an
-    # enumeration failure as "no jobs" (same precedent as above).
     _atq_out=$(atq 2>&1)
     _atq_rc=$?
     if [ "$_atq_rc" -ne 0 ]; then
@@ -2381,19 +1765,10 @@ EOF
     fi
   fi
   if command -v crontab >/dev/null 2>&1; then
-    # Snapshot `crontab -l` output + rc FIRST (pipeline-cadence cron_read
-    # precedent): piping `crontab -l 2>/dev/null` straight into grep would mask
-    # a read failure as "no match", and feeding the rewrite below from a failed
-    # (empty) listing would install an EMPTY crontab — wiping every unrelated
-    # job. Fail-closed classifier: only rc=1 with empty stderr or the standard
-    # "no crontab for <user>" message is trusted as "no crontab installed";
-    # anything else WARNs and skips the rewrite.
     _cron_err=$(mktemp)
     _cron_out=$(LC_ALL=C crontab -l 2>"$_cron_err")
     _cron_rc=$?
     if [ "$_cron_rc" -eq 0 ]; then
-      # S8: also drop the lines the ledger says a cadence arm added.
-      # Only the recorded markers, matched EXACTLY as the trailing ` # <marker>`.
       _cron_hit=""
       while IFS= read -r _m; do
         [ -n "$_m" ] || continue
@@ -2419,9 +1794,6 @@ EOF
           done <<EOF
 $_cron_hit
 EOF
-        # cron_strip_recorded always returns 0: a crontab whose every line is a
-        # himmel line legitimately becomes an empty one, and a filter that ended
-        # rc 1 would otherwise mask that successful rewrite as failed.
         elif printf '%s\n' "$_cron_out" | cron_strip_recorded "$_rec_cron" | crontab -; then
           case "$_cron_out" in *HIMMEL-Resume-*) echo "  stripped HIMMEL-Resume-* lines from crontab" ;; esac
           while IFS= read -r _m; do
@@ -2443,7 +1815,7 @@ EOF
         fi
       fi
     elif [ "$_cron_rc" -eq 1 ] && { [ ! -s "$_cron_err" ] || grep -qi 'no crontab' "$_cron_err"; }; then
-      : # no crontab installed — genuinely nothing to do
+      :
     else
       _query_failed=1
       echo "  WARN: crontab -l failed (rc=$_cron_rc) — cannot enumerate cron jobs;" >&2
@@ -2454,10 +1826,6 @@ EOF
   fi
   [ "$_found" -eq 0 ] && [ "$_query_failed" -eq 0 ] && echo "  no matching scheduled jobs found."
 fi
-# cadence-jobs above only strips the crontab entry — the
-# runner scripts + settings fragment an arm writes into these dirs are never
-# touched by that, and each cadence script's own disarm only clears files
-# inside its BAT_DIR, never the directory itself.
 for _ix_cad in "$_ix_cadence_pipeline" "$_ix_cadence_qmd" "$_ix_cadence_graphmap" "$_ix_cadence_graphchoices" "$_ix_graph_choices_graphs"; do
   case "$_ix_cad" in
     "$_ix_cadence_pipeline") _cad_dir="$CADENCE_PIPELINE_DIR" ;;
@@ -2504,21 +1872,11 @@ for _ix_cad in "$_ix_cadence_pipeline" "$_ix_cadence_qmd" "$_ix_cadence_graphmap
 done
 echo ""
 
-# WHY: wet-run removal scopes deliberately outlive a halted
-# teardown so a retry can remove marketplaces at their original scopes.
-# Successful teardown removes the handoff with the cache in the last step.
 _scope_map=""
-# S6: --ledger-owned handoff for uninstall-plugins.sh — a TSV of
-# the plugin/marketplace register units the fold says himmel itself installed
-# (prov_read_owned). Only built when the ledger loaded; [4/8]/[7/8] pass it
-# through so a pre-existing plugin/marketplace is told apart from himmel's own.
 _ledger_owned=""
 if [ "$LEDGER_OK" -eq 1 ] && [ "$HALTED" -eq 0 ] && [ "$SKIP_PLUGINS" -eq 0 ] &&
    { class_removes "$_ix_plug" || class_removes "$_ix_mkt"; }; then
   if _ledger_owned=$(mktemp "${TMPDIR:-/tmp}/himmel-uninstall-ledger-owned.XXXXXX"); then
-    # Same fix as the earlier ledger-load trap: never rm -f "$_scope_map" here
-    # -- it is not assigned yet, and by the time it is (below), a real run
-    # points it at the PERSISTENT cache-dir handoff that must survive a halt.
     trap 'prov_read_cleanup; rm -f "${_ledger_owned:-}"' EXIT
     prov_read_owned "$_ledger_owned"
   else
@@ -2535,7 +1893,6 @@ if [ "$HALTED" -eq 0 ] && [ "$SKIP_PLUGINS" -eq 0 ] && { class_removes "$_ix_plu
          [ -f "$HIMMEL_CACHE_DIR/uninstall-scope-map" ] &&
          [ ! -L "$HIMMEL_CACHE_DIR/uninstall-scope-map" ] &&
          [ -r "$HIMMEL_CACHE_DIR/uninstall-scope-map" ]; then
-        # WHY: a failed read empties the handoff; make the fallback preview explicit.
         cat "$HIMMEL_CACHE_DIR/uninstall-scope-map" > "$_scope_map" 2>/dev/null || {
           : > "$_scope_map"
           echo "WARN: could not read $HIMMEL_CACHE_DIR/uninstall-scope-map; preview will show marketplace removals at the fallback scope rather than the recorded scopes." >&2
@@ -2565,15 +1922,11 @@ if [ "$HALTED" -eq 0 ] && [ "$SKIP_PLUGINS" -eq 0 ] && { class_removes "$_ix_plu
   fi
 fi
 
-# ledger_owned_hand_command <kind: plugins|marketplaces> — the single hand
-# command both [4/8] and [7/8] point at when there is no ledger to decide
-# ownership (S6, spec §4/§8 case 3).
 ledger_owned_hand_command() {
   printf '    remove by hand: bash %q --scope %q\n' \
     "$REPO_ROOT/scripts/machine-setup/uninstall-plugins.sh" "$PLUGIN_SCOPE"
 }
 
-# --- [4/8] uninstall plugins ------------------------------------------------
 echo "[4/8] Uninstalling Claude plugins..."
 if [ "$HALTED" -eq 1 ]; then
   echo "  skipped (halted after an earlier failure)"
@@ -2613,9 +1966,6 @@ else
   done; })
   _plug_args=(--plugins-only --scope "$PLUGIN_SCOPE" --scope-map "$_scope_map" --ledger-owned "$_ledger_owned")
   [ "$DRY_RUN" -eq 1 ] && _plug_args+=(--dry-run)
-  # uninstall-plugins.sh does its own `command -v claude` and hard-exits when
-  # it fails, so the resolved directory has to be on the CHILD's PATH — passing
-  # the path alone would leave the child just as blind as this script was.
   if PATH="$(dirname "$_claude_bin"):$PATH" \
       bash "$REPO_ROOT/scripts/machine-setup/uninstall-plugins.sh" ${_plug_args[@]+"${_plug_args[@]}"}; then
     _plug_outcome="removed"; _plug_reason="ours"
@@ -2645,8 +1995,6 @@ $(prov_read_units --row plugin-flags --kind file)
 EOF
 fi
 
-# --- [5/8] uninstall git hooks -------------------------------------------------
-# Mirror of setup-hooks.sh / setup.sh step 2.
 echo "[5/8] Uninstalling git hooks (this repo)..."
 if [ "$HALTED" -eq 1 ]; then
   echo "  skipped (halted after an earlier failure)"
@@ -2656,42 +2004,7 @@ elif [ "$SKIP_HOOKS" -eq 1 ]; then
 elif ! class_removes "$_ix_ghooks"; then
   echo "  kept (manifest class ${M_CLASS[$_ix_ghooks]})."
 elif command -v git >/dev/null 2>&1 && ! _hooks_git_probe=$(LC_ALL=C git -C "$HOOKS_REPO_ROOT" rev-parse --is-inside-work-tree 2>&1); then
-  # a `--scope user` offboard run from a plain (non-git) $PWD has
-  # no repo-local hooks to remove — the native-gate scan and every
-  # `pre-commit uninstall` call below assume a git work tree and otherwise
-  # fail_step (and HALT every later step) for a directory that was never a
-  # git repo to begin with. But `rev-parse` also fails non-zero for a repo
-  # git refuses to trust (safe.directory dubious-ownership) or one whose
-  # metadata it could not read — those ARE git work trees that may still
-  # carry installed hooks. git's "not a git repository" wording is identical
-  # whether `.git` is genuinely absent or present-but-broken (e.g. a missing
-  # HEAD), so string-matching that text cannot tell them apart
-  # — check for a `.git` entry instead. A single check at
-  # HOOKS_REPO_ROOT is not enough either: HOOKS_REPO_ROOT
-  # can itself be a SUBDIRECTORY of the real repo root (dubious-ownership
-  # rejects rev-parse the same way from a subdirectory), where `.git` lives
-  # only at the ancestor. Walk up, mirroring git's own repo-discovery search,
-  # so only a confirmed absence of `.git` anywhere in the ancestor chain
-  # takes the clean skip.
-  #
-  # a relative HOOKS_REPO_ROOT reaches
-  # dirname's textual fixed point (".") without ever visiting the real
-  # absolute ancestors above $PWD — resolve to an absolute physical path
-  # first; an unresolvable start (dir missing, or inaccessible) is never a
-  # clean skip.
-  # A relative HOOKS_REPO_ROOT is subject to CDPATH
-  # lookup, which can make `cd` print its resolved destination to stdout and
-  # contaminate the captured path — clear it for this cd only (not a special
-  # builtin, so the assignment does not persist past the command).
   if _hooks_probe_dir="$(CDPATH='' cd -- "$HOOKS_REPO_ROOT" 2>/dev/null && pwd -P)" && [ -n "$_hooks_probe_dir" ]; then
-    # `[ -e ]` can't tell "confirmed absent"
-    # apart from "inspection failed" — a permission-denied ancestor (stat
-    # fails) or a dangling `.git` symlink (target absent) both read as
-    # absence and could walk past a real repo. Classify each level: (a)
-    # `.git` present → found; (b) `.git` a dangling symlink → found but
-    # unresolvable; (c) the directory itself unreadable/unsearchable →
-    # unresolvable. Only a chain where every level is inspectable and `.git`
-    # is confirmed absent may continue to the next ancestor.
     _hooks_found_git=0
     _hooks_unresolved_reason=""
     while :; do
@@ -2708,9 +2021,6 @@ elif command -v git >/dev/null 2>&1 && ! _hooks_git_probe=$(LC_ALL=C git -C "$HO
         break
       fi
       _hooks_probe_parent="$(dirname "$_hooks_probe_dir")"
-      # Stop at any root spelling: "/", ".", and Git-for-Windows "C:/" —
-      # dirname never reaches "/" for a drive-letter root (it settles at a
-      # fixed point instead), so a bare `!= "/"` check spins forever (CodeRabbit).
       [ "$_hooks_probe_parent" != "$_hooks_probe_dir" ] || break
       _hooks_probe_dir="$_hooks_probe_parent"
     done
@@ -2726,8 +2036,6 @@ elif command -v git >/dev/null 2>&1 && ! _hooks_git_probe=$(LC_ALL=C git -C "$HO
     fail_step "[5/8] git hooks: hooks-repo git status unresolved"
   fi
 else
-  # native gates live outside the pre-commit
-  # framework — remove them independent of whether pre-commit resolves below.
   if ! remove_native_gate_hooks; then
     fail_step "[5/8] git hooks: native gate hook(s) survived removal"
   fi
@@ -2761,9 +2069,6 @@ else
       fi
     done
   fi
-  # hand the adopter's displaced hooks back. Runs LAST and only when
-  # nothing above failed — a restored hook is marker-free, so restoring before
-  # the framework check above would let it trip that check within this same run.
   if [ "$HALTED" -eq 0 ]; then
     if ! class_removes "$_ix_hbak"; then
       echo "  kept displaced hook backups (manifest class ${M_CLASS[$_ix_hbak]})."
@@ -2774,48 +2079,13 @@ else
 fi
 echo ""
 
-# --- [6/8] unwire user/project settings.json -------
-# Symmetric inverse of setup.sh [9/10] + adopt: remove the
-# statusLine, env.HIMMEL_REPO, env.LUNA_VAULT_PATH, env.HANDOVER_DIR
-# and the UNIVERSAL hooks that himmel wired into
-# ~/.claude/settings.json. Each helper removes ONLY its own key/stanza
-# (refuses invalid JSON, preserves every non-himmel key: rtk guard, the
-# operator's own hooks, MCP config). --dry-run flows through to each.
 echo "[6/8] Unwiring ~/.claude/settings.json (statusLine, HIMMEL_REPO, LUNA_VAULT_PATH, HANDOVER_DIR, hooks)..."
-# One sanctioned unwire sequence for both scopes; retain the user-scope order.
-#
-# the patterns the read-back matches are read from THIS script's
-# own sibling libs (never from $REPO_ROOT, which a fixture or a stub can
-# replace), each in a subshell — those libs set `set -euo pipefail` when
-# sourced. The read-back re-reads the settings file with jq; it never trusts a
-# helper's return code, because a helper that exits 0 without removing anything
-# is the failure this guards against.
 HIMMEL_HOOK_PAT="$( . "$SCRIPT_DIR/lib/unwire-pretooluse-hooks.sh" >/dev/null 2>&1; printf '%s|%s|%s' "${_UNWIRE_PRE_PAT:-}" "${_UNWIRE_SS_PAT:-}" "${_UNWIRE_SE_PAT:-}" )"
 [ "$HIMMEL_HOOK_PAT" = "||" ] && HIMMEL_HOOK_PAT=""
 HIMMEL_SL_PAT="$( . "$SCRIPT_DIR/lib/unwire-statusline.sh" >/dev/null 2>&1; printf '%s' "${_UNWIRE_SL_PAT:-}" )"
 
-# himmel_wiring_lines <settings> [mask_hooks mask_sl mask_repo mask_vault
-# mask_hd] — one "<what>" line per himmel wiring currently in the file: each
-# himmel hook command, the himmel statusLine and each of the three himmel env
-# keys (env.CLAUDE_HUD_ALLOW_EXTRA_CMD is not listed: the statusline helper
-# never removes it; only the ledger's /env/CLAUDE_HUD_ALLOW_EXTRA_CMD unit does,
-# so with no ledger it stays beside the kept statusLine). Not suppressing: a jq failure is a
-# non-zero rc, so the read-back cannot mistake "could not read" for "clean".
-# The five mask_* flags (all default 0 = unmasked when
-# omitted) exclude a category the ledger explicitly kept or restored — a
-# PROTECTED unit must never read back as "STILL WIRED", it is wired on
-# purpose.
 himmel_wiring_lines() {
   local settings="$1" mask_hooks="${2:-0}" mask_sl="${3:-0}" mask_repo="${4:-0}" mask_vault="${5:-0}" mask_hd="${6:-0}"
-  # S6 fix: jq's --argjson hands these in as JSON NUMBERS (0/1),
-  # and jq truthiness treats 0 as truthy (only `false`/`null` are falsy) — so
-  # a `($mX|not)` test was always false regardless of the mask value, which
-  # silently excluded EVERY hook/statusLine/env row from both the dry-run
-  # preview (D1/S1: hook command lines never appeared) and, far more
-  # seriously, the post-removal read-back verification, which could then
-  # never report "STILL WIRED" no matter what a broken helper left behind
-  # (R1/R2: a no-op unwire falsely completed instead of halting). Compare the
-  # mask against 0 numerically instead of relying on jq boolean coercion.
   jq -r --arg pat "$HIMMEL_HOOK_PAT" --arg sl "$HIMMEL_SL_PAT" \
       --argjson mhooks "$mask_hooks" --argjson msl "$mask_sl" \
       --argjson mrepo "$mask_repo" --argjson mvault "$mask_vault" --argjson mhd "$mask_hd" '
@@ -2841,32 +2111,13 @@ unwire_settings() {
     return 0
   fi
   if [ "$LEDGER_OK" -eq 1 ]; then
-    # Ledger-driven per-unit pass: every json-key/json-elem
-    # fold unit recorded at THIS settings path gets its own verdict —
-    # removed, restored from its recorded backup, or kept (already-absent,
-    # preexisted, user-modified since install, or no backup to restore
-    # from). A key/unit the ledger never recorded (predates per-key
-    # recording) is untouched here — the mask flags below only ever protect
-    # a key the ledger EXPLICITLY kept or restored, so today's helper loop
-    # further down still runs for anything the ledger stayed silent on.
     _units="$(prov_read_units --path "$settings" --kind json-key)
 $(prov_read_units --path "$settings" --kind json-elem)"
     while IFS= read -r _u; do
       [ "$HALTED" -eq 0 ] || break
       [ -n "$_u" ] || continue
-      # F3 (parent review): the /env container unit's recorded post sha goes
-      # stale the moment a second /env/KEY is added, so it would always read
-      # user-modified here — skip it with no print/outcome row;
-      # prov_read_drop_env_if_ours (below, after the helper loop) drops the
-      # now-empty container once its /env/<KEY> units are handled. The /hooks
-      # container goes stale the same way and is dropped the same way,
-      # as do install-plugins.sh's enabledPlugins / extraKnownMarketplaces.
       case "$(printf '%s' "$_u" | jq -r '.unit // ""')" in
         /env|/hooks|/enabledPlugins|/extraKnownMarketplaces) continue ;;
-        # R2-codex4: track whether the ledger recorded a unit AT ALL for
-        # these two rows -- distinct from whether ledger_apply_unit ended up
-        # protecting it (below), so a governed-but-e.g.-removed row still
-        # counts as "seen" and does not fall into the not-in-ledger branch.
         /statusLine)          _seen_sl=1 ;;
         /env/HANDOVER_DIR)    _seen_hd=1 ;;
       esac
@@ -2874,28 +2125,12 @@ $(prov_read_units --path "$settings" --kind json-elem)"
     done <<EOF
 $_units
 EOF
-    # whole-entry membership. The list is newline-led; the
-    # trailing newline added here closes the last entry, so a protected
-    # /statusLineX never reads as /statusLine. `/hooks/` alone is a deliberate
-    # prefix class (any protected /hooks/<Event> unit masks the hooks helper),
-    # still anchored to an entry start.
     _prot="$_LEDGER_PROTECTED"$'\n'
     case "$_prot" in *$'\n''/statusLine'$'\n'*)          _mask_sl=1 ;; esac
     case "$_prot" in *$'\n''/env/HIMMEL_REPO'$'\n'*)     _mask_repo=1 ;; esac
     case "$_prot" in *$'\n''/env/LUNA_VAULT_PATH'$'\n'*) _mask_vault=1 ;; esac
     case "$_prot" in *$'\n''/env/HANDOVER_DIR'$'\n'*)    _mask_hd=1 ;; esac
     case "$_prot" in *$'\n''/hooks/'*)                   _mask_hooks=1 ;; esac
-    # S6 fix: no early return here for DRY_RUN. ledger_apply_unit
-    # above already printed its own per-unit DRY line for anything the
-    # ledger DID track, but a key/unit the ledger never recorded (predates
-    # per-key recording) is untouched by it -- the shared preview block
-    # below (same one the no-ledger branch uses) is what falls through to
-    # preview those, mirroring the WET helper loop further down, which
-    # already unconditionally re-runs every non-masked helper regardless of
-    # whether the ledger already handled it. Without this fall-through, a
-    # --dry-run under a ledger silently under-reported HIMMEL_REPO /
-    # LUNA_VAULT_PATH / hook removals the wet run still performs (caught by
-    # U22: 6 rows expected, only the hooks line was printed).
   fi
   if [ "$LEDGER_OK" -ne 1 ] || [ "$_seen_sl" -eq 0 ]; then
     _kept_as="no ledger"; [ "$LEDGER_OK" -eq 1 ] && _kept_as="not in ledger"
@@ -2907,12 +2142,6 @@ EOF
       _mask_sl=1
     fi
   fi
-  # exported so unwire_user_files can tell whether the
-  # statusLine THIS CALL just governed will actually survive, without
-  # re-reading $settings -- which under DRY_RUN is never mutated and would
-  # otherwise always read as "still wired" regardless of what a wet run
-  # would really do (ledger-owned strip included). Every path through this
-  # function reaches here with _mask_sl at its final value.
   _UNWIRE_SETTINGS_SL_MASKED="$_mask_sl"
   if [ "$LEDGER_OK" -ne 1 ] || [ "$_seen_hd" -eq 0 ]; then
     _kept_as="no ledger"; [ "$LEDGER_OK" -eq 1 ] && _kept_as="not in ledger"
@@ -2923,37 +2152,14 @@ EOF
       _mask_hd=1
     fi
   fi
-  # A halt mid per-unit ledger loop must stop HERE
-  # -- neither the DRY preview nor the unconditional legacy-helper loop below
-  # may run afterward (they would strip a unit the halted pass never got to
-  # verdict, or re-strip one it already restored).
   [ "$HALTED" -eq 0 ] || return 0
-  # Print exactly what is about to change (dry-run: what WOULD change) or, on
-  # a wet run, narrate it -- masking out anything either branch above already
-  # protected. fix: shared by the ledger and no-ledger paths,
-  # since a key/unit neither branch masked still needs this preview whether
-  # the ledger stayed silent on it (predates per-key recording) or there is
-  # no ledger at all -- mirroring the WET helper loop below, which already
-  # unconditionally re-runs every non-masked helper regardless of LEDGER_OK.
-  # Preview only: an unreadable file is reported by the helpers / the read-back.
   if [ -n "$HIMMEL_HOOK_PAT" ] && [ -n "$HIMMEL_SL_PAT" ]; then
-    # Pass every COMPUTED mask (not a literal 0 for
-    # mask_hooks/mask_repo/mask_vault) -- the DRY preview must never announce
-    # removal of a unit the ledger pass above already kept/restored.
     { himmel_wiring_lines "$settings" "$_mask_hooks" "$_mask_sl" "$_mask_repo" "$_mask_vault" "$_mask_hd" 2>/dev/null || true; } | while IFS= read -r _line; do
       if [ "$DRY_RUN" -eq 1 ]; then echo "DRY: would remove $_line  [$settings]"
       else echo "  removing $_line  [$settings]"; fi
     done
   fi
   if [ "$DRY_RUN" -eq 1 ]; then
-    # One row per still-unmasked helper (the hooks helper prints its own
-    # DRY row), so a preview never shows fewer removals than the real run.
-    # S6 fix: statusLine/HANDOVER_DIR need this same unconditional
-    # row too -- the pre-S6 baseline always printed all four (regardless of
-    # whether the key was actually present, since the helpers are idempotent
-    # no-ops), and the no-ledger branch's "kept (no ledger)" checks above only
-    # fire when the value IS present, leaving an absent-and-unmasked case with
-    # no preview line at all otherwise (caught by U22: 3 rows instead of 6).
     [ "$_mask_sl" -eq 0 ]    && echo "DRY: unwire statusLine (himmel) from $settings"
     [ "$_mask_repo" -eq 0 ]  && echo "DRY: unwire env.HIMMEL_REPO from $settings"
     [ "$_mask_vault" -eq 0 ] && echo "DRY: unwire env.LUNA_VAULT_PATH from $settings"
@@ -2961,8 +2167,6 @@ EOF
     if [ "$_mask_hooks" -eq 0 ] && ! bash "$REPO_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" "$settings" 1; then
       fail_step "[6/8] settings unwire: unwire-pretooluse-hooks dry-run failed"
     fi
-    # The session end hook has its own call, outside the _mask_hooks skip: the
-    # ledger records no entry row for it, so no protected unit can govern it.
     if ! bash "$REPO_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" --sessionend "$settings" 1; then
       fail_step "[6/8] settings unwire: unwire-pretooluse-hooks --sessionend dry-run failed"
     fi
@@ -2987,10 +2191,6 @@ EOF
     fi
   done
   [ "$HALTED" -eq 0 ] || return 0
-  # The session end hook is its own call, not a loop entry: detect-hook-dup.sh
-  # and install-engine.js call the trio helper above and must never reach it.
-  # It runs even when _mask_hooks skipped the helper (no ledger unit governs
-  # it) and before the container drop below, so an emptied `hooks` can go.
   if ! rh_helper_ok "unwire-pretooluse-hooks --sessionend" "$settings"; then
     fail_step "[6/8] settings unwire: unwire-pretooluse-hooks --sessionend skipped — $settings fails the real-home check"
   elif ! bash "$REPO_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" --sessionend "$settings"; then
@@ -3004,9 +2204,6 @@ EOF
       fail_step "[6/8] ledger: could not drop the now-empty /$_c from $settings"
     fi
   done
-  # Positive read-back: the file itself, not the helpers' exit codes. A
-  # PROTECTED key/hook is masked out here too — it is meant to still be
-  # wired, so it must never read back as "STILL WIRED".
   if [ -z "$HIMMEL_HOOK_PAT" ] || [ -z "$HIMMEL_SL_PAT" ]; then
     echo "  ERROR: cannot verify $settings — hook/statusLine patterns unavailable" >&2
     fail_step "[6/8] read-back: cannot verify $settings (hook/statusLine patterns unavailable)"
@@ -3021,19 +2218,6 @@ EOF
   fi
 }
 
-# Same project target as install-plugins.sh/adopt.sh: invocation CWD, not the
-# clone providing the helpers. Match checkUninstallCompleteness's identity
-# guard: direct inode equality, then git-common-dir for linked worktrees.
-# rc 2 means identity is unresolved, never permission to edit repo source.
-# under the S13 standalone bundle, source_root (this script's own
-# location) has no .git, so the git-common-dir compare below can never
-# resolve -- every project used to come back rc 2 and halt step [6/8]. Only
-# when IS_STANDALONE_BUNDLE was actually set (the bundle-marker check at
-# L1582-1594, not a bare missing .git -- a git-less tarball copy with no
-# bundle marker must still return 2, unchanged) do we fall back to CLONE_ROOT,
-# the clone this bundle stands in for. If that clone is gone, nothing can -ef
-# a path that no longer exists, so an unrelated project correctly falls
-# through to rc 1 (not himmel's checkout) instead of halting every run.
 project_is_himmel_checkout() {
   local dir="${1:-$PWD}" source_root identity_root project_common identity_common
   source_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)" || return 2
@@ -3045,21 +2229,9 @@ project_is_himmel_checkout() {
   elif [ -f "$source_root/VERSION" ] \
       && [ -L "$(dirname -- "$source_root")/current" ] \
       && [ "$(dirname -- "$source_root")/current" -ef "$source_root" ]; then
-    # S6: a tarball/versioned install (no .git; <base>/current is
-    # a symlink resolving to this very dir; the same test himmelctl's JS
-    # versionedLayout() uses) is a valid himmel identity root too. The VERSION
-    # file requirement keeps this from matching an arbitrary directory that
-    # merely happens to sit next to an unrelated `current` symlink.
     identity_root="$source_root"
   elif [ -f "$source_root/VERSION" ] \
       && [ "$(cat -- "$source_root/.himmel-install-kind" 2>/dev/null)" = aur ]; then
-    # S6b: the AUR package's flat /opt/himmel prefix -- no .git,
-    # no `current` symlink (packaging/aur/PKGBUILD: "a FLAT tree with no
-    # `current` link"), so neither case above ever matches it. VERSION is
-    # already there (git-archived into the tarball PKGBUILD packages), so it
-    # alone can't discriminate; .himmel-install-kind is a second marker only
-    # PKGBUILD's package() writes, guarding against an arbitrary directory
-    # that merely happens to hold a stray VERSION file.
     identity_root="$source_root"
   else
     return 2
@@ -3120,13 +2292,6 @@ $(prov_read_units --row project-settings --kind file)
 EOF
 }
 
-# unwire_recorded_projects: every OTHER project the
-# ledger recorded himmel wiring into (a project-scope settings row whose path
-# is not $PWD's), unwired through the same unwire_settings pass and behind the
-# same guards as the $PWD block: himmel's own checkout is kept, an unresolved
-# identity or a symlinked `.claude`/settings.json is refused, a target that is
-# already gone is only reported. The list comes from the ledger alone — no
-# directory is ever discovered by scanning the disk.
 unwire_recorded_projects() {
   local _targets _t _dir _id _dir_real
   _targets=$(prov_read_units --row project-settings \
@@ -3136,15 +2301,11 @@ unwire_recorded_projects() {
     [ "$HALTED" -eq 0 ] || return 0
     [ -n "$_t" ] || continue
     _dir="${_t%/.claude/*}"
-    [ "$_dir" -ef "$PWD" ] && continue   # $PWD's own settings are the block above's job
+    [ "$_dir" -ef "$PWD" ] && continue
     if [ ! -e "$_t" ] && [ ! -L "$_t" ]; then
       echo "  project settings: recorded target already gone: $_t"
       continue
     fi
-    # a recorded dir replaced after recording with a symlink (itself or an
-    # ancestor component) must not silently redirect unwire_settings into an
-    # unrelated directory: resolve it and require the string to match what
-    # was recorded (no bare `realpath` — this file targets bash 3.2/macOS).
     _dir_real=$(cd -P -- "$_dir" 2>/dev/null && pwd) || _dir_real=""
     _id=0
     project_is_himmel_checkout "$_dir" || _id=$?
@@ -3171,26 +2332,11 @@ $_targets
 EOF
 }
 
-# unwire_user_files — the user-scope files install writes beside settings.json
-# the working-principles block in ~/.claude/CLAUDE.md and
-# ~/.codex/AGENTS.md, and the claude-hud config. One helper call per manifest
-# row, each row's class deciding whether it acts; the helpers come from THIS
-# script's own lib dir and the read-back
-# re-reads the files rather than trusting a helper's rc. --dry-run flows through.
-# The rule-file read-back is the helper's own `--probe`: it must
-# agree with the strip about what a marker IS -- a whole line outside a fenced
-# code block -- or a file that merely quotes the block would read as still wired.
-# HIMMEL_HUD_PAT (the pattern used to verify a
-# post-strip hud config was really himmel's) is no longer read anywhere --
-# the pattern-matched strip below it used to guard is gone, replaced by the
-# ledger-or-kept fallback -- so the computation is dropped as an orphan of
-# that fix rather than left unused.
 unwire_user_files() {
   local _ix _p _dry=0 _probe_rc _hud_units _hu _hud_legacy _hud_sl_still_wired _block_unit _trust_units _tu _ext_rc _ext_text _tpl_file _tpl_text
   local _hud_legacy_unit _hud_legacy_backup _hud_legacy_args
   [ "$DRY_RUN" -eq 1 ] && _dry=1
   for _ix in "$_ix_ucm" "$_ix_uam" "$_ix_hud" "$_ix_trust"; do
-    # A failure on one file halts the step: never edit the next file after it.
     [ "$HALTED" -eq 0 ] || return 0
     _p="$(m_path "$_ix")"
     if ! class_removes "$_ix"; then
@@ -3198,28 +2344,6 @@ unwire_user_files() {
       continue
     fi
     if [ "$_ix" = "$_ix_hud" ]; then
-      # $_p is the NEW un-swept path; a box upgraded but not yet
-      # re-wired since this fix may still have a earlier config at the
-      # OLD swept plugins/ path, with no ledger entry under $_p to key on (the
-      # ledger only ever recorded whichever path was live at write time). Run
-      # this FIRST, before either ledger branch below can `continue` past it.
-      # Best effort, ledger-independent: unwire_hud_config's own safety check
-      # (the customLineCommand pattern match) is what makes this safe
-      # unconditionally, same as wire-statusline.sh's own migration cleanup —
-      # EXCEPT when unwire_settings just KEPT (no-ledger) a statusLine still
-      # wired to the hud renderer (codex-1): on a box not yet re-wired since
-      # then, the legacy path IS the config that still-active statusLine
-      # reads, so deleting it here would break a HUD uninstall just reported
-      # as left working. Kept, same as the new-path config's own no-ledger row.
-      # Prefer unwire_settings's own verdict for THIS run
-      # (_UNWIRE_SETTINGS_SL_MASKED, set right after it decides the
-      # statusLine's fate) over re-reading $USER_SETTINGS -- under DRY_RUN the
-      # file is never mutated, so a raw re-read would always say "still
-      # wired" even when a wet run's ledger-owned strip would actually remove
-      # it, mismatching the dry-run preview against real behaviour. Fall back
-      # to the file read only when unwire_settings was never called for this
-      # run (--skip-settings, a kept manifest class, or no file at all) --
-      # none of those touch the file either, so reading it is accurate there.
       _hud_sl_still_wired=0
       if [ -n "$_UNWIRE_SETTINGS_SL_MASKED" ]; then
         _hud_sl_still_wired="$_UNWIRE_SETTINGS_SL_MASKED"
@@ -3231,68 +2355,23 @@ unwire_user_files() {
       if [ "$_hud_sl_still_wired" -eq 1 ] && [ "$_hud_legacy" != "$_p" ] && [ -e "$_hud_legacy" ]; then
         echo "  kept (statusLine still wired): $_hud_legacy — remove by hand: bash $SCRIPT_DIR/lib/unwire-hud-config.sh $_hud_legacy"
       elif [ "$_hud_legacy" != "$_p" ] && [ -e "$_hud_legacy" ] && command -v jq >/dev/null 2>&1; then
-        # C1/I1: a pre-himmel config may
-        # once have lived at $_hud_legacy and been REPLACED by himmel's own
-        # install, recording a ledger `replace` unit with a backup of the
-        # operator's original bytes -- the live file now matches himmel's own
-        # customLineCommand pattern (it IS himmel's template), so
-        # unwire_hud_config's own safety check alone cannot tell "himmel wrote
-        # this fresh" from "himmel overwrote the operator's own config" and
-        # would just rm -f it, losing the operator's original for good.
-        # Consult the ledger for THIS path first, the same primitive the F1
-        # (file-absent) branch below uses, before ever touching the file.
         _hud_legacy_unit=""
         if [ "$LEDGER_OK" -eq 1 ]; then
           _hud_legacy_unit="$(prov_read_units --path "$_hud_legacy" --kind file | head -n1)"
         fi
         if [ -n "$_hud_legacy_unit" ]; then
-          # N1/N2/N3: route through the
-          # same verdict-then-apply wrapper every other manifest branch uses
-          # (ledger_apply_unit) instead of a raw restore/rm -- its drift check
-          # (prov_read_verdict) is what tells an operator's post-install edit
-          # (keep user-modified) or a missing backup (keep no-backup) apart
-          # from a clean replace/create unit.
           ledger_apply_unit "$_hud_legacy_unit"
         elif [ "$LEDGER_OK" -eq 1 ]; then
-          # I1: a ledger exists but holds
-          # no unit at all for this path -- no ledger evidence himmel ever
-          # wrote or replaced this file, so it cannot be told from an
-          # operator's own pre-himmel config that merely happens to match the
-          # customLineCommand pattern. Leave it, same as the no-ledger-at-all
-          # fallback below.
           echo "  kept (no ledger unit): $_hud_legacy — remove by hand: bash $SCRIPT_DIR/lib/unwire-hud-config.sh $_hud_legacy"
         else
-          # No ledger to consult at all, or a unit exists with no backup
-          # (himmel wrote this file fresh, nothing of the operator's to lose)
-          # -- best-effort pattern-gated rm, same as before this fix.
-          # unwire-hud-config.sh sets `set -euo pipefail` when
-          # sourced, so it is sourced in a subshell (same pattern as the
-          # comment below) to avoid leaking strict-mode into this
-          # script's own shell.
           # shellcheck source=lib/unwire-hud-config.sh
           ( . "$SCRIPT_DIR/lib/unwire-hud-config.sh"; unwire_hud_config "$_hud_legacy" "$_dry" "$REPO_ROOT" ) || true
         fi
       elif [ "$_hud_legacy" != "$_p" ] && [ ! -e "$_hud_legacy" ] && [ "$LEDGER_OK" -eq 1 ] && command -v jq >/dev/null 2>&1; then
-        # F1: a re-wire on THIS box already
-        # migrated the legacy path away (wire-statusline.sh's own migration
-        # `rm -f`s it once the new path is live, with no provenance record of
-        # its own) -- so the file is gone before this branch ever runs, and
-        # neither branch above fires. If an operator's own pre-himmel config
-        # once lived there, ITS ledger row (a `replace` unit recorded back
-        # when this box's config.json still wrote to the legacy path) is the
-        # only place its backup survives. prov_read_verdict would just answer
-        # "keep already-absent" here -- true of the CURRENT file, but blind to
-        # that backup -- so this restores straight from the unit via
-        # prov_read_apply, the same primitive ledger_apply_unit itself calls.
         _hud_legacy_unit="$(prov_read_units --path "$_hud_legacy" --kind file | head -n1)"
         _hud_legacy_backup=""
         [ -n "$_hud_legacy_unit" ] && _hud_legacy_backup="$(printf '%s' "$_hud_legacy_unit" | jq -r '.eff_pre.backup // empty')"
         if [ -n "$_hud_legacy_unit" ]; then
-          # I1: a missing/unreadable backup here
-          # (the clean-end prune already deleted it, or the plugin-dir sweep
-          # took it) is not a halt -- mirror prov_read_verdict's own
-          # "keep no-backup" policy instead of calling prov_read_apply
-          # unconditionally and letting fail_step stop the run.
           if [ -n "$_hud_legacy_backup" ] && [ -r "$_hud_legacy_backup" ]; then
             _hud_legacy_args=()
             [ "$_dry" -eq 1 ] && _hud_legacy_args=(--dry-run)
@@ -3327,19 +2406,11 @@ unwire_user_files() {
         done <<EOF
 $_hud_units
 EOF
-      # R2-codex4: the ledger loaded but never recorded THIS hud-config path
-      # (predates per-file recording) -- treat it exactly like the no-ledger
-      # branch above (kept with a hand command), not an unconditional strip;
-      # "kept (no ledger)" would be misleading with a real ledger present.
-      # m1: only print it when $_p exists
-      # -- the message is truthful only about a file that's actually there.
       elif [ -e "$_p" ]; then
         echo "  kept (not in ledger): $_p — remove by hand: bash $SCRIPT_DIR/lib/unwire-hud-config.sh $_p"
       fi
     elif [ "$_ix" = "$_ix_trust" ]; then
       if [ "$LEDGER_OK" -ne 1 ]; then
-        # S6 slice2: no ledger to tell a pre-existing trust entry
-        # from himmel's own -- kept exactly as before this fix, by hand.
         echo "  kept (no ledger): $_p — revoke it in Claude Code if you want it gone"
         continue
       fi
@@ -3362,13 +2433,7 @@ EOF
         [ -n "$_block_unit" ] && [ "$(printf '%s' "$_block_unit" | jq -r '.governed')" = "true" ] || _block_unit=""
       fi
       if [ -n "$_block_unit" ]; then
-        # S2d: install recorded this block, so the ledger decides.
-        # An unchanged block is stripped (file_created decides whether an
-        # emptied file goes too); an edited or torn one is KEPT and reported
-        # with exit 0 -- a unit left for the operator is not a failure.
         if ledger_apply_unit "$_block_unit"; then
-          # 0 = the block was acted on: confirm the file really is clean. A kept
-          # block (rc 1) is still wired on purpose, so it skips the read-back.
           if [ "$HALTED" -eq 0 ] && [ "$_dry" -eq 0 ] && [ -f "$_p" ]; then
             _probe_rc=0
             bash "$SCRIPT_DIR/lib/unwire-user-claude-md.sh" --probe "$_p" >/dev/null 2>&1 || _probe_rc=$?
@@ -3383,20 +2448,10 @@ EOF
         fi
         continue
       fi
-      # No install record for this block (an install from before S2d, a
-      # Windows install, a ledger-less box): Q5 -- strip it ONLY when
-      # its text is byte-identical to the block the current himmel would write;
-      # anything else may hold the operator's own edits, so it is kept and
-      # reported. A block the scanner refuses (torn, duplicated ...) is kept and
-      # reported the same way, exit 0, like the recorded path's block-malformed.
       if [ -f "$_p" ]; then
         _ext_rc=0
         _ext_text="$(bash "$SCRIPT_DIR/lib/unwire-user-claude-md.sh" --extract "$_p" 2>/dev/null)" || _ext_rc=$?
         if [ "$_ext_rc" -ne 0 ] && [ "$_ext_rc" -ne 3 ]; then
-          # The scanner's own reason (CRLF markers, open fence, marker counts ...).
-          # --extract is silent, so ask the strip path: run in dry mode it refuses
-          # these same states with a reason and writes nothing (S2d
-          # Minor a: this line used to print empty).
           _ext_why="$(bash "$SCRIPT_DIR/lib/unwire-user-claude-md.sh" "$_p" 1 2>&1 >/dev/null | sed 's/^unwire-user-claude-md: //')"
           _kept_lbl="  kept"; [ "$_dry" -eq 1 ] && _kept_lbl="DRY: would keep"
           echo "$_kept_lbl (block-malformed): $_p — no install record, and its himmel markers are torn, duplicated or unreadable; fix or remove the block by hand"
@@ -3419,8 +2474,6 @@ EOF
       if ! bash "$SCRIPT_DIR/lib/unwire-user-claude-md.sh" "$_p" "$_dry"; then
         fail_step "[6/8] user rule file: could not strip himmel's block from $_p"
       elif [ "$_dry" -eq 0 ] && [ -f "$_p" ]; then
-        # 0 = clean; 3 = a marker is still there; anything else = the probe
-        # itself failed, which is NOT a verified-clean file.
         _probe_rc=0
         bash "$SCRIPT_DIR/lib/unwire-user-claude-md.sh" --probe "$_p" >/dev/null 2>&1 || _probe_rc=$?
         if [ "$_probe_rc" -eq 3 ]; then
@@ -3437,11 +2490,6 @@ EOF
 
 _user_settings="$USER_SETTINGS"
 _project_settings="$(m_path "$_ix_pset")"
-# reset before every call site that MAY skip
-# unwire_settings ($_user_settings) below (--skip-settings, a kept manifest
-# class, a missing file) -- unwire_user_files falls back to reading
-# $USER_SETTINGS directly in those cases, which is accurate precisely
-# because none of them mutate it either.
 _UNWIRE_SETTINGS_SL_MASKED=""
 if [ "$HALTED" -eq 1 ]; then
   echo "  skipped (halted after an earlier failure)"
@@ -3488,24 +2536,12 @@ else
   if [ "$HALTED" -eq 0 ] && class_removes "$_ix_pset"; then
     unwire_local_settings "$_project_settings"
   fi
-  # S8: the other projects the ledger recorded, same guards.
   if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ] && class_removes "$_ix_pset"; then
     unwire_recorded_projects
   fi
 fi
-# adopter-scripts: a project-scope script install replaced,
-# ledger-restorable — new with S6 (the manifest's `adopter-scripts` row was
-# class=keep/step='-' before, listed for completeness only, never acted on).
-# Runs independently of --skip-settings: a different surface ({PWD}/scripts
-# files, not settings.json), gated only on HALTED like every other sub-step.
 if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ]; then
   _adopter_units="$(prov_read_units --row adopter-scripts)"
-  # codex-2 fix: an adopter-scripts row is written once per adopted project,
-  # not scoped to any one of them — without this filter a ledger recording
-  # several adopted projects would act on every one of them from whichever
-  # project uninstall.sh happens to run in. Restrict to units whose recorded
-  # .path (physically resolved the same way _prov_abs_path recorded it) lies
-  # under the CURRENT project root; a unit outside it is silently left alone.
   _adopter_proj_root="$(canon_path_native "$PWD" 2>/dev/null)" || _adopter_proj_root="$PWD"
   while IFS= read -r _au; do
     [ "$HALTED" -eq 0 ] || break
@@ -3514,15 +2550,6 @@ if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ]; then
     case "$_adopter_path" in
       "$_adopter_proj_root"/*) ;;
       *)
-        # a unit outside this cwd's project root is left alone
-        # (codex-2 fix above), but if it genuinely needs restoring, silently
-        # skipping it would let this run finish at rc=0 having restored
-        # nothing — and a later --purge-state would then delete its only
-        # backup. Halt instead: the caller re-runs from the recorded project.
-        # "keep already-absent" (the project dir itself, not just the file,
-        # is gone -- the "clone deleted" shape) is just as unsafe as
-        # a live "restore" verdict: prov_read_verdict can't tell a genuinely
-        # gone project from this bug's wrong-cwd trap, so both halt.
         _adopter_verdict="$(prov_read_verdict "$_au")" || _adopter_verdict=""
         case "$_adopter_verdict" in
           restore\ *|"keep already-absent")
@@ -3539,7 +2566,6 @@ EOF
 fi
 echo ""
 
-# --- [7/8] remove marketplaces ----------------------------------------------
 echo "[7/8] Removing Claude marketplaces..."
 if [ "$HALTED" -eq 1 ]; then
   echo "  skipped (halted after an earlier failure)"
@@ -3579,9 +2605,6 @@ else
   done; })
   _plug_args=(--marketplaces-only --scope "$PLUGIN_SCOPE" --scope-map "$_scope_map" --ledger-owned "$_ledger_owned")
   [ "$DRY_RUN" -eq 1 ] && _plug_args+=(--dry-run)
-  # uninstall-plugins.sh does its own `command -v claude` and hard-exits when
-  # it fails, so the resolved directory has to be on the CHILD's PATH — passing
-  # the path alone would leave the child just as blind as this script was.
   if PATH="$(dirname "$_claude_bin"):$PATH" \
       bash "$REPO_ROOT/scripts/machine-setup/uninstall-plugins.sh" ${_plug_args[@]+"${_plug_args[@]}"}; then
     _mkt_outcome="removed"; _mkt_reason="ours"
@@ -3599,9 +2622,6 @@ $_mkt_ours_units
 EOF
   fi
 fi
-# the marketplace removals above run after step 6's container
-# drop, so an extraKnownMarketplaces object install created can only be empty
-# now -- drop it here too (only where the ledger shows it was absent).
 if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ]; then
   _drop_args=(); [ "$DRY_RUN" -eq 1 ] && _drop_args=(--dry-run)
   while IFS= read -r _mp; do
@@ -3620,7 +2640,6 @@ if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ] && [ "$SKIP_SETTINGS" -eq 0 ] &
 fi
 echo ""
 
-# Check owned plugin containers only after their child entries and marketplaces settle.
 if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] \
     && [ "$SKIP_PLUGINS" -eq 0 ] && class_removes "$_ix_plug"; then
   while IFS= read -r _u; do
@@ -3639,12 +2658,6 @@ $(prov_read_units --kind json-key | jq -c 'select(.unit == "/enabledPlugins" or 
 EOF
 fi
 
-# --- [8/8] remove the himmelctl cache + state ------------------
-# install-profile.json + state.json survived a COMPLETE uninstall, so a
-# re-install started against the PREVIOUS install's profile and state ledger.
-# WHY: keep the cache LAST — install-profile.json records the
-# install and must outlive every step that may need a retry.
-# Honours HIMMELCTL_CACHE_DIR, the same override himmelctl itself reads.
 echo "[8/8] Removing himmelctl cache + state ($HIMMEL_CACHE_DIR)..."
 if [ "$HALTED" -eq 1 ]; then
   echo "  skipped (halted after an earlier failure)"
@@ -3652,21 +2665,11 @@ if [ "$HALTED" -eq 1 ]; then
 elif ! class_removes "$_ix_cache"; then
   echo "  kept (manifest class ${M_CLASS[$_ix_cache]}): $HIMMEL_CACHE_DIR"
 elif suspicious_rm_path "$HIMMEL_CACHE_DIR"; then
-  # A refusal is not a teardown: the cache is still there. Unlike step [2/8],
-  # where the guard protects an OPTIONAL removal, this step is required, so a
-  # refusal is an incomplete step and must not end in "Uninstall complete."
   echo "  ERROR: refusing to remove suspicious path: '$HIMMEL_CACHE_DIR'" >&2
   fail_step "[8/8] himmelctl cache: refused a suspicious HIMMELCTL_CACHE_DIR ('$HIMMEL_CACHE_DIR')"
-# -e, not -d: a regular FILE at this path is residue too, and reporting it
-# "absent" would leave it behind while claiming a complete uninstall. Also
-# check -L: a DANGLING symlink makes -e false (it follows the link to a
-# target that doesn't exist), which would report "absent" and leave the
-# dead link itself behind as residue.
 elif [ ! -e "$HIMMEL_CACHE_DIR" ] && [ ! -L "$HIMMEL_CACHE_DIR" ]; then
   echo "  absent, skipping: $HIMMEL_CACHE_DIR"
 elif [ -L "$HIMMEL_CACHE_DIR" ]; then
-  # gap A.3: the target is a symlink — unlink the link itself,
-  # never `rm -rf` through it into whatever it points at.
   if guarded run rm -f -- "$HIMMEL_CACHE_DIR"; then
     [ "$DRY_RUN" -eq 0 ] && echo "  removed symlink (link only): $HIMMEL_CACHE_DIR"
   else
@@ -3674,17 +2677,10 @@ elif [ -L "$HIMMEL_CACHE_DIR" ]; then
     fail_step "[8/8] himmelctl cache: $HIMMEL_CACHE_DIR could not be removed"
   fi
 else
-  # Name the known state files before removing, so --dry-run is auditable. The
-  # last four are the session-start update check's (check-update-available.sh):
-  # it keeps its throttle stamp, first-attempt stamp and release
-  # cache in this same dir so they survive a reboot — and go with it here.
   for _cache_file in install-profile.json state.json \
     himmel-update-check-last himmel-update-check-first himmel-latest-release himmel-latest-release.fail; do
     [ -f "$HIMMEL_CACHE_DIR/$_cache_file" ] && echo "  contains: $HIMMEL_CACHE_DIR/$_cache_file"
   done
-  # headed-arm-worker.sh appends one launch record per worker launch to
-  # launch-logs/<session>.log here (the cost cohort's source). One line naming
-  # the dir + a count, not one line per worker: a long-lived machine has hundreds.
   if [ -d "$HIMMEL_CACHE_DIR/launch-logs" ]; then
     _launch_n=0
     for _launch_rec in "$HIMMEL_CACHE_DIR"/launch-logs/*.log; do
@@ -3695,15 +2691,10 @@ else
   if guarded run rm -rf -- "$HIMMEL_CACHE_DIR"; then
     [ "$DRY_RUN" -eq 0 ] && echo "  removed: $HIMMEL_CACHE_DIR"
   else
-    # A failed removal is residue that survives the uninstall — the exact
-    # thing an earlier change says must not end in "Uninstall complete." at rc=0.
     echo "  ERROR: failed to remove $HIMMEL_CACHE_DIR — residue remains; remove it manually." >&2
     fail_step "[8/8] himmelctl cache: $HIMMEL_CACHE_DIR could not be removed"
   fi
 fi
-# the cadence observability registry — any cadence arm's
-# register call writes it (graphmap-cadence.sh today), but nothing ever
-# deleted it; only its JSON content was ever mutated, by unregister.
 if [ "$HALTED" -eq 1 ]; then
   STEPS_INCOMPLETE+=("[8/8] observability registry: skipped — halted after an earlier failure")
 elif ! class_removes "$_ix_obs"; then
@@ -3721,9 +2712,6 @@ else
     fail_step "[8/8] observability registry: $OBSERVABILITY_REGISTRY could not be removed"
   fi
 fi
-# the operator's configuration files: state rows, so removed only under
-# --purge-state. `rm -f` unlinks a symlink (himmel.conf is a link into the luna
-# vault on a luna install) and never follows it, so the vault target stays.
 for _ix in "$_ix_conf" "$_ix_conf_local" "$_ix_conf_json"; do
   _cf="$(m_path "$_ix")"
   if [ "$HALTED" -eq 1 ]; then
@@ -3736,7 +2724,6 @@ for _ix in "$_ix_conf" "$_ix_conf_local" "$_ix_conf_json"; do
   elif [ ! -e "$_cf" ] && [ ! -L "$_cf" ]; then
     echo "  absent, skipping: $_cf"
   else
-    # The removal leaves an audit row and a backup of the set.
     _ca_id=""
     [ "$DRY_RUN" -eq 1 ] || _ca_id=$(bash "$SCRIPT_DIR/lib/config-audit.sh" pre "$_cf" --script uninstall.sh 2>/dev/null) || _ca_id=""
     if guarded run rm -f -- "$_cf"; then
@@ -3751,8 +2738,6 @@ for _ix in "$_ix_conf" "$_ix_conf_local" "$_ix_conf_json"; do
     fi
   fi
 done
-# the config audit backups: each holds a copy of the .env, so they go on every
-# uninstall, after the loop above (whose own removals add one more backup).
 _cab="$(strip_trailing_slash "$(m_path "$_ix_ca_backups")")"
 if [ "$HALTED" -eq 1 ]; then
   STEPS_INCOMPLETE+=("[8/8] config audit backups: skipped — halted after an earlier failure")
@@ -3771,9 +2756,6 @@ else
 fi
 echo ""
 
-# S8: `tool register` rows are docs-only — himmel records the tool
-# it installed but uninstall never removes one. One line each in the final
-# "NOT touched" report, one kept outcome each in the ledger session.
 _kept_tools=""
 if [ "$LEDGER_OK" -eq 1 ]; then
   _tool_units=$(prov_read_units --kind tool)
@@ -3786,24 +2768,6 @@ $_tool_units
 EOF
 fi
 
-# slice 3: row "qmd-fork" folds up to 4
-# himmel-owned units — the fork checkout (kind file, the .himmel-build-ok
-# build stamp, op create), the bun-global symlink (kind symlink), the index
-# collection registration (kind collection, a register kind), and the
-# plugin-cache stub patch (kind file, op replace only — never "create").
-# The manifest class is "state": kept by default (the generic "NOT touched"
-# report below announces that, same as telegram-channel/telegram-bridge —
-# no per-unit line needed here for a default run), and under --purge-state
-# removed only for units this install created. The stub is the one
-# exception: reverting it restores a broken vendor stub, so it is NEVER
-# removed and its kept line prints unconditionally below, in both modes,
-# ledger or not (chief ruling on , 2026-09-23).
-# git-ignored top-level paths the fork's own build creates --
-# `node_modules/` (bun install, scripts/lib/qmd-bin.sh:546) and `dist/` (bun
-# run build -> node scripts/build.mjs, scripts/lib/qmd-bin.sh:546; TS outDir
-# is "dist" per the fork's tsconfig.build.json). Anything else git-ignored in
-# the checkout (a stray note next to node_modules/, etc.) is user work, not
-# build output, and must keep the checkout.
 _QMD_FORK_BUILD_ALLOWLIST="node_modules dist"
 
 qmd_unwire_fork_checkout() {
@@ -3831,33 +2795,17 @@ qmd_unwire_fork_checkout() {
     prov_read_outcome failed "$u" "suspicious-path"
     return 0
   fi
-  # the ledger only proves himmel created the checkout, not that
-  # nothing has touched it since — a dirty tree or an unpushed commit is user
-  # work the ledger has no way to see, so check the live git state before rm.
-  # A failing `git status` (not a repo, corrupt .git, unreadable) is itself an
-  # unknown state and must keep rather than fall through to rm -rf.
   if ! _porcelain=$(git -C "$resolved" status --porcelain --untracked-files=normal 2>&1); then
     echo "  kept: $resolved (user-modified: could not read git status)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
-  # the fork's own build
-  # stamp is untracked by design (_qmd_build_stamp, scripts/lib/qmd-bin.sh:82),
-  # so every successfully built fork showed as dirty here and was kept
-  # forever under --purge-state. Drop exactly that one root-anchored line —
-  # a literal match, never a glob — before judging the tree clean.
   _porcelain="$(printf '%s\n' "$_porcelain" | grep -v -x '?? \.himmel-build-ok')"
   if [ -n "$_porcelain" ]; then
     echo "  kept: $resolved (user-modified: uncommitted changes)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
-  # `status --porcelain` never lists git-ignored paths, so a
-  # user file placed inside one (next to node_modules/ or dist/) read as
-  # clean and was silently rm -rf'd. Any ignored path outside the build's own
-  # output is user work and keeps the checkout too; the build's own output
-  # (a user file placed INSIDE node_modules/ or dist/) is still removed --
-  # a deliberate trade-off, not a gap.
   if ! _ignored=$(git -C "$resolved" ls-files --others --ignored --exclude-standard --directory 2>&1); then
     echo "  kept: $resolved (user-modified: could not read git status)"
     prov_read_outcome kept "$u" "user-modified"
@@ -3877,8 +2825,6 @@ qmd_unwire_fork_checkout() {
 $_ignored
 EOF
   fi
-  # HEAD is included explicitly so an unpushed commit on a detached HEAD is
-  # caught too, not just commits reachable from a local branch ref.
   if ! _unpushed=$(git -C "$resolved" log HEAD --branches --not --remotes -1 2>&1); then
     echo "  kept: $resolved (user-modified: could not read git log)"
     prov_read_outcome kept "$u" "user-modified"
@@ -3899,14 +2845,6 @@ EOF
   fi
 }
 
-# qmd_unwire_global_symlink <unit_json> — prov_read_verdict's current-state
-# reader falls back to ABSENT unconditionally for symlink kind (no real
-# support for it), so verdict computation is bypassed entirely here:
-# ownership comes straight from .ops (himmel only ever records "create" for
-# a symlink it made), and the current-state comparison hashes a fresh
-# `readlink` with prov_sha_text and compares it to .eff_post.sha — the
-# ledger itself only ever stored a --post-text SHA, never the literal
-# target string (scripts/lib/provenance.sh _prov_body()).
 qmd_unwire_global_symlink() {
   local u="$1" path ours cur_target cur_sha post_sha
   path=$(printf '%s' "$u" | jq -r '.path // empty')
@@ -3944,16 +2882,6 @@ qmd_unwire_global_symlink() {
   fi
 }
 
-# qmd_unwire_collection <unit_json> — "collection" is a register kind, so
-# prov_read_verdict checks the LIVE registration: it reads
-# `qmd collection show <name>` through prov_identity_live and removes only
-# when the live identity is one himmel recorded (a legacy row falls back to
-# its recorded path); a re-pointed collection is kept. Only the apply step is
-# bespoke, since prov_read_apply supports file/json-key/json-elem only.
-# It has no filesystem path to protect (it calls the qmd CLI, not `rm`), so
-# it goes through `run` only — same as uninstall-plugins.sh's own register-kind
-# removals, never through `guarded` (which requires a `--`-delimited path
-# target and would hard-refuse this call with no path to check).
 qmd_unwire_collection() {
   local u="$1" verdict action reason name
   verdict=$(prov_read_verdict "$u") || { echo "  WARN: qmd collection: could not read current state" >&2; return 0; }
@@ -3974,9 +2902,6 @@ qmd_unwire_collection() {
   fi
 }
 
-# qmd_print_stub_kept_line <unit_json|""> — unconditional (chief ruling):
-# the patched plugin-cache stub is never reverted, so this prints in BOTH
-# the default run and --purge-state, ledger or not.
 qmd_print_stub_kept_line() {
   local u="$1" path=""
   [ -n "$u" ] && path=$(printf '%s' "$u" | jq -r '.path // empty')
@@ -3994,12 +2919,6 @@ echo "[qmd] provenance-recorded qmd install:"
 _qmd_stub_unit=""
 if [ "$LEDGER_OK" -eq 1 ]; then
   _qmd_units=$(prov_read_units --row qmd-fork)
-  # Collection removal goes through qmd_cmd (scripts/lib/qmd-bin.sh), which
-  # resolves either through the fork checkout's dist/cli/qmd.js (via the
-  # bun-global symlink) or a `qmd` already on PATH — so it must run BEFORE
-  # the fork checkout or the global symlink are unwired, not after.
-  # Two passes over the same ledger read:
-  # collection first, then symlink/file in ledger order.
   while IFS= read -r _u; do
     [ -n "$_u" ] || continue
     [ "$(printf '%s' "$_u" | jq -r '.kind // ""')" = "collection" ] || continue
@@ -4028,16 +2947,8 @@ fi
 qmd_print_stub_kept_line "$_qmd_stub_unit"
 echo ""
 
-# S3: the reconcile report -- what was reverted, what was skipped,
-# and every unit left for the operator with its backup and hand commands. It
-# prints while the ledger session is still open (a purge below deletes the
-# ledger) and before the INCOMPLETE summary, so a failed run still says what
-# it kept.
 [ "$LEDGER_OK" -eq 1 ] && { prov_read_reconcile_report; echo ""; }
 
-# S6: close the ledger session. On a halt, keep everything —
-# backups and (with --purge-state) the ledger itself — so a retry has the
-# recorded pre-state to work from; only a clean end may purge.
 if [ "$LEDGER_OK" -eq 1 ]; then
   if [ "$HALTED" -eq 1 ]; then
     prov_read_session_end halted
@@ -4045,44 +2956,10 @@ if [ "$LEDGER_OK" -eq 1 ]; then
     _prov_session_iid="$_PROV_READ_IID"
     prov_read_session_end ok
     if [ "$PURGE_STATE" -eq 1 ]; then
-      # fail closed — a backup is the only copy of whatever it
-      # holds, so purging it out from under a unit that still verdicts
-      # "restore" (unrestored, live state still himmel's) would destroy it
-      # for good. This is a defense-in-depth scan across every recorded
-      # backup, independent of row/kind and of any earlier step's own
-      # cwd-scoping, so a gap like it never turns into silent data loss.
-      # A unit this run explicitly decided to keep (e.g. the qmd plugin
-      # stub, an earlier change's "never gates a removal" ruling) already has a
-      # kept/restored/removed outcome row for this session's iid — that's
-      # a policy decision, not the bug; only a unit with NO outcome row at
-      # all (silently skipped) is what must refuse the purge.
       _prov_scan_dir="$(prov_dir 2>/dev/null || true)"
       _prov_scan_ledger="${_prov_scan_dir:+$_prov_scan_dir/provenance.jsonl}"
       _prov_handled_keys=""
       if [ -n "$_prov_session_iid" ] && [ -n "$_prov_scan_ledger" ] && [ -f "$_prov_scan_ledger" ]; then
-        # Key by path+unit, not path alone -- two
-        # different fold units (e.g. distinct hooks nested at the same file
-        # path) each get their own outcome row, so an outcome for one must
-        # never mask a different, still-unrestored unit at the same path.
-        # The key is a jq-encoded [path,unit] JSON
-        # array, not a NUL-joined string -- bash's handling of an embedded
-        # NUL inside a variable is undocumented and version-dependent (this
-        # project must stay bash-3.2-safe), so a NUL separator is not a safe
-        # foundation for a substring-match key on every supported shell.
-        # a "kept" op with reason `user-modified`, bare
-        # `already-absent` or `no-systemctl` is deliberately excluded here --
-        # those are still HELD (§5.1), and folding them into "handled" let
-        # them skip the unrestored scan below entirely and lose their only
-        # backup (`no-systemctl`: the bridge unit was never restored, so its
-        # backup is the operator's only copy). Every OTHER "kept" reason
-        # (`class-keep`, `preexisted`, `no-backup`, `linger-preexisted`,
-        # etc.) is a policy exemption the ledger recorded deliberately and
-        # was never meant to hold a backup for (e.g. the qmd plugin-cache
-        # stub, an earlier change's "never gates a removal" chief ruling) --
-        # excluding those too would refuse --purge-state on backups nothing
-        # is actually waiting to resolve. The excluded units are re-checked
-        # by prov_read_unit_resolved instead, which is what accepts the new
-        # resolved reasons.
         _prov_handled_keys="$(jq -c --arg iid "$_prov_session_iid" \
           'select(.iid==$iid and (.op=="restored" or .op=="removed" or (.op=="kept" and (.reason != "user-modified" and .reason != "already-absent" and .reason != "no-systemctl")))) | [(.path // ""), (.unit // "")]' \
           "$_prov_scan_ledger")"
@@ -4091,27 +2968,13 @@ if [ "$LEDGER_OK" -eq 1 ]; then
 $_prov_handled_keys
 "
       _prov_unrestored=""
-      # backups held by a resolvable-but-not-yet-resolved unit
-      # (chiefly `keep user-modified`, §5.1) are tracked separately from
-      # `_prov_unrestored` -- a bad row or orphan backup always refuses, but
-      # a held backup is exactly what `--keep-backups` is for (§5.4): it
-      # retains instead of refusing.
       _prov_held_backups=""
       if ! _prov_units_raw="$(prov_read_units)"; then
-        # prov_read_units itself failing (a malformed
-        # provenance fold file, not just one bad row) must not look like "no
-        # units to check" -- an empty `$()` here fed the loop nothing and let
-        # --purge-state through with zero checks. Fail the whole scan closed
-        # instead of silently skipping it.
         echo "WARN: refusing --purge-state — could not read the provenance ledger units (prov_read_units failed)" >&2
         fail_step "[8/8] provenance ledger: refused to purge — provenance ledger unreadable"
       else
         while IFS= read -r _pu; do
           [ -n "$_pu" ] || continue
-          # A genuinely unparsable row must not look
-          # like "row has no path"/"row has no backup" -- both silently fell
-          # into the same `|| continue` as a legitimate skip. Validate JSON
-          # parseability up front so that failure is unresolvable, not safe.
           if ! printf '%s' "$_pu" | jq -e '.
 # pu-json' >/dev/null 2>&1; then
             _prov_unrestored="${_prov_unrestored}(unparsable provenance row)"$'\n'
@@ -4119,34 +2982,16 @@ $_prov_handled_keys
           fi
           _pu_path="$(printf '%s' "$_pu" | jq -r '.path // empty')"
           [ -n "$_pu_path" ] || continue
-          # `.eff_pre.backup?` (not `.eff_pre.backup`) -- some legitimate
-          # rows carry a non-object eff_pre (e.g. `false`), which a bare
-          # `.eff_pre.backup` errors on (a jq type error, not "no backup");
-          # `?` makes that case resolve to "no backup" like any other absent
-          # field, so `|| continue` here can only mean a genuine no-backup
-          # row now that the row is already known to be valid JSON above.
           printf '%s' "$_pu" | jq -e '.eff_pre.backup? // empty' >/dev/null 2>&1 || continue
           _pu_unit="$(printf '%s' "$_pu" | jq -r '.unit // ""')"
           _pu_key="$(jq -cn --arg p "$_pu_path" --arg u "$_pu_unit" '[$p,$u]')"
           case "$_prov_handled_keys" in *"
 $_pu_key
 "*) continue ;; esac
-          # A verdict this can't even COMPUTE (rc!=0 --
-          # malformed row, missing field) is unresolvable, not safe -- fail
-          # closed on it exactly like an explicit "restore" verdict, rather
-          # than silently letting `|| continue` skip past it and purge.
           if ! _pu_verdict="$(prov_read_verdict "$_pu")"; then
             _prov_unrestored="${_prov_unrestored}${_pu_path}"$'\n'
             continue
           fi
-          # resolved status now comes from prov_read_unit_resolved
-          # (spec §5.1) -- `keep already-base` and `surgical *` release their
-          # backup exactly like restore/remove already did, while `keep
-          # user-modified` is caught here for the first time. It used to fall
-          # into a `*) continue` default and its backup was purged out from
-          # under it. "keep already-absent" still counts as
-          # held here (§5.1 excludes bare already-absent from "resolved" even
-          # though §3.2's own, more permissive test does not).
           if prov_read_unit_resolved "$_pu" ""; then
             continue
           fi
@@ -4155,16 +3000,6 @@ $_pu_key
 $_prov_units_raw
 EOF
       fi
-      # a torn/unparsable ledger row is dropped silently at LOAD
-      # (prov_read_load counts it in PROV_READ_BAD_ROWS but drops it before it
-      # ever reaches prov_read_units), so the per-unit scan above never sees
-      # it and has nothing to refuse on. Two independent, backup-preserving
-      # checks close that gap: (a) any bad row at all makes the ledger's
-      # account of what's on disk unreliable, so refuse outright; (b) scan the
-      # backup directory itself for files no VALID raw row's .pre.backup
-      # or .snap (S2c ours snapshot) references at all -- an orphan left
-      # behind by exactly this failure mode, regardless of whether (a)
-      # already caught it.
       if [ "${PROV_READ_BAD_ROWS:-0}" -gt 0 ] 2>/dev/null; then
         _prov_unrestored="${_prov_unrestored}(unparsable provenance ledger row(s): $PROV_READ_BAD_ROWS)"$'\n'
       fi
@@ -4202,10 +3037,6 @@ EOF
         done
         fail_step "[8/8] provenance ledger: refused to purge — unrestored backup(s) would be lost"
       fi
-      # (design §5.4, Minor 1): a held backup (chiefly
-      # `keep user-modified`) is not the same kind of problem as a bad row or
-      # orphan above -- nothing is lost by keeping it around, so
-      # --keep-backups is a real escape hatch here, not a refusal.
       if [ -n "$_prov_held_backups" ] && [ "$KEEP_BACKUPS" -ne 1 ]; then
         echo "WARN: refusing --purge-state — these backups are still held:" >&2
         printf '%s' "$_prov_held_backups" | while IFS= read -r _pu_path; do
@@ -4223,29 +3054,10 @@ EOF
           _prov_backups_dir="$_prov_base_dir/provenance-backups"
           _prov_ledger_file="$_prov_base_dir/provenance.jsonl"
           if [ "$KEEP_BACKUPS" -eq 1 ]; then
-            # (design §5.4, Minor 1): --keep-backups under
-            # --purge-state used to leave the ledger deleted and
-            # provenance-backups/ behind as a permanent orphan -- the next
-            # purge's own orphan scan (above) would then refuse forever,
-            # since nothing ever accounted for those files again. Retaining
-            # BOTH the ledger and the backups together into one
-            # never-auto-deleted `retained-<UTC stamp>/` directory closes
-            # that gap: the orphan scan only looks at the live
-            # provenance-backups/ path, which this empties by moving it away.
             _prov_retained_dir="$_prov_base_dir/retained-$(date -u +%Y%m%dT%H%M%SZ)"
             if [ "$DRY_RUN" -eq 1 ]; then
               echo "DRY: would retain provenance ledger + backups into $_prov_retained_dir"
             else
-              # the stamp is
-              # second-precision, so two --purge-state --keep-backups purges
-              # within the same second used to reuse the same
-              # retained-<stamp>/ dir -- `mkdir -p` succeeded silently on it,
-              # so the second mv could land inside the first purge's already-
-              # retained set instead of a fresh one. mkdir without -p fails on
-              # an existing dir; retry with an incrementing suffix until a
-              # fresh directory is actually created. Retry ONLY on
-              # a collision (the dir now exists); any other mkdir failure
-              # (EACCES, read-only fs) fails at once with the real error.
               _prov_retained_suffix=0
               _prov_retain_ok=1
               while ! _prov_mkdir_err=$(guarded run mkdir -- "$_prov_retained_dir" 2>&1); do
@@ -4267,9 +3079,6 @@ EOF
                 if [ -d "$_prov_backups_dir" ] || [ -L "$_prov_backups_dir" ]; then
                   guarded run mv -- "$_prov_backups_dir" "$_prov_retained_dir/provenance-backups" || _prov_retain_ok=0
                 fi
-                # F1: the ledger only follows its backups -- moving it
-                # after a failed backups mv would leave live backups no ledger
-                # accounts for (the next purge's orphan scan refuses forever).
                 if [ "$_prov_retain_ok" -eq 1 ] && [ -f "$_prov_ledger_file" ]; then
                   guarded run mv -- "$_prov_ledger_file" "$_prov_retained_dir/provenance.jsonl" || _prov_retain_ok=0
                 fi
@@ -4282,8 +3091,6 @@ EOF
               fi
             fi
           else
-            # gap A.3: a symlinked backups dir is unlinked, never
-            # `rm -rf`'d through into whatever it points at.
             if [ -L "$_prov_backups_dir" ]; then
               guarded run rm -f -- "$_prov_backups_dir"
             else
@@ -4294,8 +3101,6 @@ EOF
         fi
       fi
     elif [ "$KEEP_BACKUPS" -ne 1 ]; then
-      # codex-1 fix: a dry run must not delete real backup files -- only say
-      # what a wet run would do.
       if [ "$DRY_RUN" -eq 1 ]; then
         echo "DRY: would prune provenance-backups/"
       else
@@ -4305,10 +3110,6 @@ EOF
   fi
 fi
 
-# A step that HAD to run and could not is not a completed uninstall. Saying so
-# — and exiting non-zero — is the whole point: a caller reading
-# the rc, or a human reading the last line, was previously told a full teardown
-# happened when the two most consequential steps never ran.
 if [ "${#STEPS_INCOMPLETE[@]}" -gt 0 ]; then
   {
     echo "Uninstall INCOMPLETE — ${#STEPS_INCOMPLETE[@]} step(s) did not run:"
@@ -4339,8 +3140,6 @@ if [ "${#STEPS_INCOMPLETE[@]}" -gt 0 ]; then
 fi
 
 if [ "$DRY_RUN" -eq 0 ]; then
-  # Footprint read-back: every manifest directory this run was
-  # meant to remove is checked absent on disk — the file system, not the rc.
   for _mi in "${!M_ID[@]}"; do
     case "${M_KIND[$_mi]}:${M_ID[$_mi]}" in
       dir:*|file:himmel-conf|file:himmel-conf-local|file:himmel-config-json) ;;
@@ -4379,22 +3178,11 @@ for _mi in "${!M_ID[@]}"; do
 done
 if [ -n "$_kept_tools" ]; then printf '%s' "$_kept_tools"; fi
 
-# --- Standalone bundle purge --------------------------------
-# The last thing this script may ever do: the bundle himmelctl copies beside
-# the ledger (S13) is uninstall.sh's own to remove, and only as the true final
-# statement -- once the group below starts, NOTHING may run after it, since it
-# can unlink the very directory this running script's siblings live in (POSIX
-# keeps an already-open script's inode alive for the process running it, so
-# self-deletion here is safe; anything queued after the group would not be
-# able to rely on that).
 if [ "$PURGE_STATE" -eq 1 ] && [ "$HALTED" -eq 0 ] && command -v jq >/dev/null 2>&1; then
   _bundle_dir="${HIMMEL_PROVENANCE_DIR:-$HOME/.himmel}/uninstall"
   if [ -d "$_bundle_dir" ] && [ ! -L "$_bundle_dir" ] && [ -f "$_bundle_dir/bundle.json" ] \
       && jq -e --arg m "$BUNDLE_MARKER" '.marker == $m' "$_bundle_dir/bundle.json" >/dev/null 2>&1; then
     echo "  removing the standalone uninstaller bundle: $_bundle_dir"
-    # the group must be parsed whole before rm runs: rm deletes this running
-    # script's own bundle, and a second line read after that would be read
-    # from a file that no longer exists.
     { guarded run rm -rf -- "$_bundle_dir"; exit $?; }
   elif [ -e "$_bundle_dir" ]; then
     echo "  kept: not himmel's ($_bundle_dir)"

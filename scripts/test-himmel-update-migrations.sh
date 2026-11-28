@@ -36,9 +36,9 @@ printf '%s\n' '---' 'template_version: 1' 'jira: TEST-7' '---' > "$HANDOVER_DIR/
 printf '%s\n' '---' 'processed: true' '---' 'legacy clip' > "$LUNA_VAULT_PATH/Clippings/legacy.md"
 printf '%s\n' 'run scripts/handover/console-kit/go.sh' > "$HANDOVER_DIR/tester/moved-dir.md"
 printf '%s\n' 'open it with bash scripts/lanes/leg-pr-open.sh t b' > "$HANDOVER_DIR/tester/moved-path.md"
-printf '%s\n' 'CONSOLE_CONTEXT=1m' > "$ROOT/.env" # old-term-ok
+printf '%s\n' 'CONSOLE_CONTEXT=1m' > "$ROOT/.env"
 SETTINGS="$HOME/.claude/settings.json"
-printf '%s\n' '{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "bash scripts/hooks/guard-console-foreground.sh"}]}]}, "permissions": {"allow": ["Bash(bash scripts/cr/clear-cr-marker.sh:*)"]}}' > "$SETTINGS" # old-term-ok
+printf '%s\n' '{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "bash scripts/hooks/guard-console-foreground.sh"}]}]}, "permissions": {"allow": ["Bash(bash scripts/cr/clear-cr-marker.sh:*)"]}}' > "$SETTINGS"
 case "${1:-}" in
     --real-clip) cp "$2" "$LUNA_VAULT_PATH/Clippings/legacy.md" ;;
     --real-vault) cp -R "$2/." "$LUNA_VAULT_PATH/" ;;
@@ -96,7 +96,6 @@ assert_warning 'renamed-names' "$ROOT/.env" 'migrate-renamed-names.py --dry-run'
 assert_warning 'renamed-names' "$SETTINGS" 'migrate-renamed-names.py --dry-run'
 assert_unchanged 'check: fixture trees and files byte-identical' "$before"
 
-# A retired script name whose forwarder is gone is renamed in the install's allow rules too.
 migrator="$ROOT/scripts/setup/migrate-renamed-names.py"
 preview="$(python3 -I "$migrator" --dry-run "$SETTINGS" 2>&1)"
 if grep -Eq '^[+].*clear-review-marker[.]sh' <<< "$preview"; then
@@ -115,10 +114,9 @@ else
     assert_fail "renamed-names: --apply left the allow list unrenamed or still pending (check rc $check_rc)"
 fi
 
-# A retired script name matches only as a scripts/ path: another project's script sharing the bare name is left alone.
 other_settings="$TMP/settings-other-project.json"
 own_root="$(cd "$ROOT" && pwd -P)"
-printf '{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "/some/other/project/console.sh"}]}]}, "permissions": {"allow": ["Bash(/some/other/project/console.sh:*)", "Bash(/some/other/project/scripts/console.sh:*)", "Bash(/backup%s/scripts/console.sh:*)", "Bash(/backup+%s/scripts/console.sh:*)", "Bash(%s/scripts/../../other/scripts/console.sh:*)"]}}\n' "$own_root" "$own_root" "$own_root" > "$other_settings" # old-term-ok
+printf '{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "/some/other/project/console.sh"}]}]}, "permissions": {"allow": ["Bash(/some/other/project/console.sh:*)", "Bash(/some/other/project/scripts/console.sh:*)", "Bash(/backup%s/scripts/console.sh:*)", "Bash(/backup+%s/scripts/console.sh:*)", "Bash(%s/scripts/../../other/scripts/console.sh:*)"]}}\n' "$own_root" "$own_root" "$own_root" > "$other_settings"
 other_before="$(cat "$other_settings")"
 other_rc=0
 python3 -I "$migrator" --apply "$other_settings" > /dev/null 2>&1 || other_rc=$?
@@ -127,21 +125,19 @@ if [ "$other_rc" = 0 ] && [ "$(cat "$other_settings")" = "$other_before" ] && [ 
 else
     assert_fail "renamed-names: --apply rewrote another project's script ($(cat "$other_settings"))"
 fi
-# The install's own absolute scripts/ path still migrates (negative control for the anchor above).
 own_settings="$TMP/settings-own-root.json"
 # shellcheck disable=SC2016 # the literal $HIMMEL_REPO belongs in the settings file
-printf '{"permissions": {"allow": ["Bash(%s/scripts/console.sh:*)", "Bash($HIMMEL_REPO/scripts/console.sh:*)"]}}\n' "$own_root" > "$own_settings" # old-term-ok
+printf '{"permissions": {"allow": ["Bash(%s/scripts/console.sh:*)", "Bash($HIMMEL_REPO/scripts/console.sh:*)"]}}\n' "$own_root" > "$own_settings"
 own_rc=0
 python3 -I "$migrator" --apply "$own_settings" > /dev/null 2>&1 || own_rc=$?
 # shellcheck disable=SC2016 # matching the literal $HIMMEL_REPO
 if [ "$own_rc" = 0 ] && grep -Fq "Bash($own_root/scripts/console.sh:*)" "$own_settings" && grep -Fq "Bash($own_root/scripts/chief.sh:*)" "$own_settings" \
-    && grep -Fq 'Bash($HIMMEL_REPO/scripts/console.sh:*)' "$own_settings" && grep -Fq 'Bash($HIMMEL_REPO/scripts/chief.sh:*)' "$own_settings"; then # old-term-ok
+    && grep -Fq 'Bash($HIMMEL_REPO/scripts/console.sh:*)' "$own_settings" && grep -Fq 'Bash($HIMMEL_REPO/scripts/chief.sh:*)' "$own_settings"; then
     assert_pass 'renamed-names: --apply still renames a retired script under this install'"'"'s own scripts/ path'
 else
     assert_fail "renamed-names: --apply left this install's own script unrenamed ($(cat "$own_settings"))"
 fi
 
-# The printed commands must actually target these installs, even with spaces.
 if [ "$fail" -eq 0 ]; then
     while IFS= read -r line; do
         command="${line#*preview: }"
@@ -157,7 +153,6 @@ if [ "$fail" -eq 0 ]; then
     assert_unchanged 'printed previews: fixture trees byte-identical' "$before"
 fi
 
-# Apply mode may update its mock checkout, but must never migrate user data.
 rc=0
 out="$(bash "$ROOT/scripts/himmel-update.sh" 2>&1)" || rc=$?
 assert_eq 'apply: updater succeeds' 0 "$rc"
@@ -194,7 +189,6 @@ out="$(unset HANDOVER_DIR LUNA_VAULT_PATH; bash "$ROOT/scripts/himmel-update.sh"
 assert_eq 'unset inputs: updater succeeds' 0 "$rc"
 if grep -q 'migration needed' <<< "$out"; then assert_fail 'unset inputs: silent'; else assert_pass 'unset inputs: silent'; fi
 
-# Both engines failing must remain an advisory-only no-op, not an update failure.
 printf '#!/usr/bin/env bash\nexit 2\n' > "$ROOT/marketplace/plugins/handover/scripts/migrate-v1-to-v2.sh"
 printf 'process.exit(2);\n' > "$ROOT/marketplace/plugins/obsidian-triage/tools/migrate-clip-lifecycle.mjs"
 run_check
@@ -206,7 +200,6 @@ run_check
 assert_eq 'partial probe errors: updater succeeds' 0 "$rc"
 if grep -q 'migration needed' <<< "$out"; then assert_fail 'partial probe errors: silent'; else assert_pass 'partial probe errors: silent'; fi
 
-# A wedged engine is killed within the per-migration budget (plus kill grace).
 printf '#!/usr/bin/env bash\nexec sleep 30\n' > "$ROOT/marketplace/plugins/handover/scripts/migrate-v1-to-v2.sh"
 printf 'setInterval(() => {}, 1000);\n' > "$ROOT/marketplace/plugins/obsidian-triage/tools/migrate-clip-lifecycle.mjs"
 start=$SECONDS
@@ -216,15 +209,12 @@ assert_eq 'hung probes: updater succeeds' 0 "$rc"
 if [ "$elapsed" -lt 12 ]; then assert_pass 'hung probes: bounded'; else assert_fail "hung probes: took ${elapsed}s"; fi
 if grep -q 'migration needed' <<< "$out"; then assert_fail 'hung probes: silent'; else assert_pass 'hung probes: silent'; fi
 
-# Without a GNU timer, never fall back to an unbounded scan.
 printf '_TIMEOUT_BIN=""\n' > "$ROOT/scripts/lib/timeout-bin.sh"
 start=$SECONDS
 run_check
 assert_eq 'timer unavailable: updater succeeds' 0 "$rc"
 if [ "$((SECONDS - start))" -lt 3 ]; then assert_pass 'timer unavailable: skips probes'; else assert_fail 'timer unavailable: unbounded fallback'; fi
 
-# A failure-review runner armed before the rename calls scripts/eval/leg-digest/, which is gone.
-# check advises; apply re-arms at the same time and in the same mode. Scratch crontab and runner dir only.
 mkdir -p "$ROOT/scripts/eval/worker-digest" "$ROOT/scripts/lib"
 cp "$SOURCE_ROOT/scripts/eval/worker-digest/failure-review-cadence.sh" "$ROOT/scripts/eval/worker-digest/"
 cp "$SOURCE_ROOT/scripts/lib/resolve-user-home.sh" "$ROOT/scripts/lib/"
@@ -234,14 +224,13 @@ printf '%s\n' '#!/bin/sh' 'case "$1" in' '    -l) if [ -f "$FAKECRON_FILE" ]; th
 chmod +x "$FAILREV_CRONTAB"
 RUNNER="$FAILREV_RUNNER_DIR/failure-review-cadence.sh"
 CADENCE="$ROOT/scripts/eval/worker-digest/failure-review-cadence.sh"
-# arm_old_layout <time> [--live]: arm with the real script, then point the runner back at the retired directory.
 arm_old_layout() {
     if ! JIRA_PROJECT_KEY=TESTPROJ bash "$CADENCE" arm --force --time "$1" --vault "${ARM_VAULT:-$LUNA_VAULT_PATH}" ${2:+"$2"} > /dev/null 2>&1; then
         assert_fail "arm_old_layout $1: the arm failed"
         return 0
     fi
-    sed -i.bak 's#/scripts/eval/worker-digest/#/scripts/eval/leg-digest/#' "$RUNNER" && rm -f "$RUNNER.bak" # old-term-ok
-    if ! grep -Fq '/scripts/eval/leg-digest/' "$RUNNER"; then # old-term-ok
+    sed -i.bak 's#/scripts/eval/worker-digest/#/scripts/eval/leg-digest/#' "$RUNNER" && rm -f "$RUNNER.bak"
+    if ! grep -Fq '/scripts/eval/leg-digest/' "$RUNNER"; then
         assert_fail "arm_old_layout $1: the runner is not on the retired path"
     fi
 }
@@ -263,7 +252,7 @@ rc=0
 out="$(bash "$ROOT/scripts/himmel-update.sh" 2>&1)" || rc=$?
 assert_eq 'cron runner: apply succeeds' 0 "$rc"
 if grep -Fq 'TESTPROJ' <<< "$out"; then assert_fail 'cron runner: apply printed the project key'; else assert_pass 'cron runner: apply prints no project key'; fi
-if grep -Fq "$ROOT/scripts/eval/worker-digest/failure-review-cadence.sh run --vault" "$RUNNER" && ! grep -Fq 'leg-digest' "$RUNNER"; then # old-term-ok
+if grep -Fq "$ROOT/scripts/eval/worker-digest/failure-review-cadence.sh run --vault" "$RUNNER" && ! grep -Fq 'leg-digest' "$RUNNER"; then
     assert_pass 'cron runner: apply points the runner at worker-digest'
 else
     assert_fail "cron runner: runner still on the old path ($(grep -F 'run --vault' "$RUNNER"))"
@@ -292,7 +281,6 @@ else
     assert_fail "cron runner: dry-run runner changed mode or time ($(cat "$RUNNER"))"
 fi
 
-# Rows the migration must leave alone: no advisory, and apply leaves the runner and the crontab byte-identical.
 cron_case() {
     local label="$1" rb cb
     rb="$(cat "$RUNNER")"; cb="$(cat "$FAKECRON_FILE")"
@@ -305,7 +293,6 @@ cron_case() {
     assert_eq "cron runner: $label: runner untouched" "$rb" "$(cat "$RUNNER")"
     assert_eq "cron runner: $label: crontab untouched" "$cb" "$(cat "$FAKECRON_FILE")"
 }
-# Rows the migration cannot re-arm: apply reports failed and leaves the runner and the crontab byte-identical.
 cron_failed_case() {
     local label="$1" rb cb
     rb="$(cat "$RUNNER")"; cb="$(cat "$FAKECRON_FILE")"
@@ -322,7 +309,7 @@ arm_old_layout 07:40 --live
 : > "$FAKECRON_FILE"
 cron_case 'no cron row for the runner'
 arm_old_layout 07:40
-sed -i.bak 's#/scripts/eval/leg-digest/#/scripts/eval/other-dir/#' "$RUNNER" && rm -f "$RUNNER.bak" # old-term-ok
+sed -i.bak 's#/scripts/eval/leg-digest/#/scripts/eval/other-dir/#' "$RUNNER" && rm -f "$RUNNER.bak"
 cron_case 'a dead path with no alias'
 arm_old_layout 07:40
 sed -i.bak 's/^/# /' "$FAKECRON_FILE" && rm -f "$FAKECRON_FILE.bak"

@@ -5,11 +5,6 @@ set -uo pipefail
 # shellcheck source=tests/testlib-himmel-doctor.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-himmel-doctor.sh"
 
-# ── C30: telegram-bridge liveness ───────────────────────────────
-# check_c30 must never touch the REAL telegram-bridge.service -- every
-# case below points HIMMEL_DOCTOR_SYSTEMCTL at a fake binary or a nonexistent
-# path, never at the real "systemctl" on PATH.
-
 echo "== C30: unit enabled, active, live MainPID -> OK naming the pid and NRestarts =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c30.XXXXXX")" || { fail "C30 live: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
@@ -49,9 +44,6 @@ rm -rf "$t"
 echo "== C30: unit enabled, MainPID names a pid that is NOT alive -> WARN =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c30.XXXXXX")" || { fail "C30 dead-pid: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
-# A guaranteed-dead pid: spawn a trivial child, reap it, then CONFIRM with
-# kill -0 that the pid is actually gone (never assume a bare high number is
-# unused -- pid reuse is a real risk, so this verifies rather than guesses).
 dead_pid=""
 for _try in 1 2 3 4 5; do
     ( exit 0 ) & _cand=$!
@@ -94,11 +86,6 @@ else
     fail "C30 mainpid-empty-success -> $(printf '%s' "$out" | grep C30)"
 fi
 rm -rf "$t"
-
-# The "other direction" for this finding -- a SUCCESSFUL query that returns
-# a literal numeric "0" must STILL WARN, unlike the unreadable-value case
-# above -- is already covered by the pre-existing "unit enabled but
-# MainPID=0 -> WARN" row further up this file; no need to duplicate it here.
 
 echo "== C30 (CR round 2): unit enabled, live MainPID, but the NRestarts show query FAILS -> STILL OK (liveness known), restart count reported unknown =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c30.XXXXXX")" || { fail "C30 nrestarts-query-fails: mktemp -d failed"; exit 1; }
@@ -186,68 +173,6 @@ else
 fi
 rm -rf "$t"
 
-# ── C31: codex still wires the dropped tokensave server ────────
-# tokensave was evaluated and dropped (it lost to plain Grep+Read on every
-# measured op). The finding is now inverted from the old check:
-# an ENABLED [mcp_servers.tokensave] table in the codex config is itself the
-# WARN, and the remedy is to remove it by hand. One seam: CODEX_HOME (codex's
-# OWN env var, not a test-only invention) selects the config file. THIS
-# station may or may not wire tokensave, so the WARN row is not observable
-# here live: every case below drives it from a stub config. The real
-# ~/.codex/config.toml is never mutated by this suite.
-#
-# write_codex_config <dir> <mode> — writes <dir>/config.toml.
-#   wired      the table shape read off this station's REAL ~/.codex/config.toml
-#              (verified 2026-09-06 — `args` first, then an absolute `command`),
-#              surrounded by the same kind of neighbouring [mcp_servers.*] and
-#              per-tool sub-tables a real wired config carries. The point of
-#              copying the real shape is that the parser must not be validated
-#              against a wording only this suite and the parser agree on.
-#   wired-comment  same as wired but with a trailing TOML comment on the
-#              parent-table header line (`[mcp_servers.tokensave] # ...`) —
-#              a valid TOML header, still wired.
-#   subtables  ONLY per-tool [mcp_servers.tokensave.tools.*] tables and NO
-#              parent table. The real config carries 80+ of these, and they
-#              declare no `command` — codex spawns nothing from them, so this
-#              is NOT wired.
-#   commented  the parent table present but commented out — also not wired.
-#   unwired    a real-shaped config wiring a DIFFERENT MCP server only.
-#   wired-disabled  the parent table carries `enabled = false` in its own
-#              body, followed by the same per-tool sub-tables `wired` emits
-#              — proves the body scan still stops at the next table header.
-#   wired-disabled-large  same as wired-disabled, but with several THOUSAND
-#              filler key lines between `enabled = false` and the next table
-#              header. This size is the entire point (regression
-#              guard): `enabled = false` lands on line 4 of the body while a
-#              large remainder is still unwritten, which is exactly the
-#              shape that turns a `printf | grep -q` pipeline's SUCCESSFUL
-#              early-exit match into a pipefail failure via SIGPIPE. Do not
-#              "simplify" this down to a small fixture — that silently
-#              deletes the regression coverage.
-#   wired-subtable-disabled  the parent table is enabled (no `enabled` key),
-#              but a per-tool sub-table carries its OWN `enabled = false` —
-#              negative control: that must NOT read as the parent disabled.
-#   wired-quoted-key  same as `wired` but the header spells the key as the
-#              TOML literal-string form `[mcp_servers.'tokensave']`.
-#   wired-spaced-dot  same as `wired` but the header has whitespace around
-#              the dotted-key separator: `[mcp_servers . tokensave]`.
-#   wired-spaced-brackets  same as `wired` but with whitespace immediately
-#              inside both the opening and closing brackets:
-#              `[ mcp_servers.tokensave ]`.
-#   wired-quoted-first  same as `wired` but the FIRST segment is a
-#              basic-string key: `["mcp_servers".tokensave]`.
-#   wired-pathological  same as `wired` but combines several dimensions at
-#              once — whitespace inside both brackets, a quoted first
-#              segment, a literal-string second segment, and a trailing
-#              comment: `[ "mcp_servers" . 'tokensave' ]  # local`.
-#   wired-disabled-quoted-basic  same as `wired-disabled` but the disabled
-#              key is spelled as the TOML basic-string form `"enabled"`.
-#   wired-disabled-quoted-literal  same as `wired-disabled` but the disabled
-#              key is spelled as the TOML literal-string form `'enabled'`.
-#   wired-disabled-string  same as `wired-disabled` but the VALUE is the TOML
-#              string `"false"`, not the boolean `false` — negative control:
-#              only the KEY spelling is widened, never the value, so this
-#              must still read as wired/enabled (WARN), never disabled.
 write_codex_config() {
     local dir="$1" mode="$2"
     mkdir -p "$dir"
@@ -472,9 +397,6 @@ TOML
     esac
 }
 
-# Sanity: the fixture's own wired table must be byte-identical to the shape the
-# doctor's parser is asked to recognise on a REAL station. Asserted here rather
-# than assumed, so a future edit to either side cannot quietly drift them apart.
 c31_fx="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c31.XXXXXX")" || { fail "C31 fixture: mktemp -d failed"; exit 1; }
 write_codex_config "$c31_fx" wired
 if grepq "$(cat "$c31_fx/config.toml")" -F '[mcp_servers.tokensave]
@@ -575,9 +497,6 @@ else
 fi
 rm -rf "$t"
 
-# A config that cannot be READ says nothing about what it wires. Reading a
-# failed grep as "not wired" would assert an OK from evidence that never
-# established it — the same finding class C30's MainPID-query rows exist for.
 if [ "$(id -u 2>/dev/null || echo 0)" = "0" ]; then
     echo "== C31: unreadable config -> SKIPPED (running as root: mode 000 is still readable) =="
 else
@@ -649,7 +568,7 @@ else
 fi
 rm -rf "$t"
 
-echo "== C31: enabled = false on a LARGE tokensave table body -> OK (disabled), never a WARN (HIMMEL-1430 regression guard) =="
+echo "== C31: enabled = false on a LARGE tokensave table body -> OK (disabled), never a WARN (regression guard) =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c31.XXXXXX")" || { fail "C31 wired-disabled-large: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 write_codex_config "$t/codex" wired-disabled-large
@@ -738,12 +657,6 @@ else
 fi
 rm -rf "$t"
 
-# write_c32_shim DEST -- writes a C32 test fixture matching the REAL
-# installer's shim shape: 100% STATIC content, marker only, no
-# per-checkout data embedded in the file AT ALL. check_c32 never reads
-# anything from a hook file beyond the plain marker-presence grep; the
-# target value comes from HIMMEL_DOCTOR_MAIN_REF_TARGET below (which stands
-# in for `git config --local --get himmel-main-ref.target` in production).
 write_c32_shim() {
     local dest="$1"
     mkdir -p "$(dirname "$dest")"
@@ -751,24 +664,7 @@ write_c32_shim() {
     chmod +x "$dest"
 }
 
-echo "== C32 (HIMMEL-2095, panel round 10, CodeRabbit PR #2195): git < 2.31 does NOT fail on an unsupported --path-format -- it ECHOES the option as output and still exits 0, returning a garbled/relative value -- must WARN UNVERIFIED, never a false OK (this repo's declared minimum is git 2.30, docs/setup/new-machine.md) =="
-# The first fix pass for this finding assumed an unsupported --path-format
-# makes `rev-parse` FAIL (exit nonzero) -- proven WRONG on this station
-# (git 2.55): `git rev-parse --totally-unknown-option --git-path hooks`
-# prints the unknown option back as its own output line, THEN the
-# (relative, since the format request was never honoured) resolved path,
-# and still exits 0. `rev-parse` echoes options it does not recognise; it
-# does not reject them. This shim reproduces THAT mechanism precisely,
-# not a hard failure: it strips --path-format=absolute out of the argv,
-# echoes it back as its own line (matching git's own observed behaviour
-# byte-for-byte), then execs the REAL git with the remaining args -- which
-# for `rev-parse --git-path hooks` (no format flag) genuinely returns a
-# RELATIVE path with rc=0, exactly reproducing the two-line, rc=0, non-
-# absolute value a real 2.30 station would produce. Every OTHER git
-# invocation (rev-parse --show-toplevel for this file's own REPO_ROOT,
-# rev-parse --git-dir for check_c32's own repo probe, and everything else
-# every other check in this suite runs) passes through unaffected, since
-# none of them pass --path-format=absolute.
+echo "== C32 (panel round 10, CodeRabbit PR #2195): git < 2.31 does NOT fail on an unsupported --path-format -- it ECHOES the option as output and still exits 0, returning a garbled/relative value -- must WARN UNVERIFIED, never a false OK (this repo's declared minimum is git 2.30, docs/setup/new-machine.md) =="
 c32ver_fakegit_dir="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32-fakegit.XXXXXX")" || { fail "C32 git-2.30: mktemp -d (fakegit) failed"; exit 1; }
 c32ver_real_git="$(command -v git)"
 cat > "$c32ver_fakegit_dir/git" <<GITSHIM
@@ -788,8 +684,6 @@ fi
 exec "$c32ver_real_git" "\${args[@]}"
 GITSHIM
 chmod +x "$c32ver_fakegit_dir/git"
-# Sanity-check the shim itself reproduces the coordinator's own probe
-# before trusting it as this test's RED/GREEN instrument.
 c32ver_probe="$(PATH="$c32ver_fakegit_dir:$PATH" git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-path hooks 2>&1)"
 c32ver_probe_lines="$(printf '%s\n' "$c32ver_probe" | wc -l)"
 if [ "$c32ver_probe_lines" -ne 2 ] || ! grepq "$c32ver_probe" '^--path-format=absolute$'; then
@@ -805,7 +699,7 @@ else
 fi
 rm -rf "$t" "$c32ver_fakegit_dir"
 
-echo "== C32 (HIMMEL-2095): reference-transaction guard installed, target resolves -> OK =="
+echo "== C32: reference-transaction guard installed, target resolves -> OK =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C32 installed: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/hooks"; write_settings "$t/claude" "$WRAPPER"
 write_c32_shim "$t/hooks/reference-transaction"
@@ -817,7 +711,7 @@ else
 fi
 rm -rf "$t"
 
-echo "== C32 (HIMMEL-2095): guard installed, but its configured TARGET check script is missing -> WARN, not OK (the shim fails open silently; this check is the only thing that catches it) =="
+echo "== C32: guard installed, but its configured TARGET check script is missing -> WARN, not OK (the shim fails open silently; this check is the only thing that catches it) =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C32 broken-target: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/hooks"; write_settings "$t/claude" "$WRAPPER"
 write_c32_shim "$t/hooks/reference-transaction"
@@ -829,18 +723,11 @@ else
 fi
 rm -rf "$t"
 
-echo "== C32 (HIMMEL-2095, panel round 9): configured target is a READABLE DIRECTORY, not a regular file -> WARN, not OK (the shim would fail-CLOSED on this shape, so certifying it as protecting is worse than the missing-file case) =="
+echo "== C32 (panel round 9): configured target is a READABLE DIRECTORY, not a regular file -> WARN, not OK (the shim would fail-CLOSED on this shape, so certifying it as protecting is worse than the missing-file case) =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C32 target-is-directory: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/hooks"; write_settings "$t/claude" "$WRAPPER"
 write_c32_shim "$t/hooks/reference-transaction"
 mkdir -p "$t/target-is-a-directory"
-# `[ -r DIR ]` is TRUE for a readable directory -- a bare readability check
-# (this test's RED control, run against the code as committed before this
-# fix) reports this shape as a resolvable target and OK-protecting, even
-# though the real shim's `exec bash "$target"` would fail on a directory
-# argument and fail-CLOSE the hook (every ref update refused) instead of
-# the documented fail-open. GREEN requires BOTH readable AND a regular
-# file before reporting OK.
 out="$(HIMMEL_DOCTOR_MAIN_REF_HOOKS_DIR="$t/hooks" HIMMEL_DOCTOR_MAIN_REF_TARGET="$t/target-is-a-directory" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
 if grepq "$out" 'WARN C32-main-ref-guard' && ! grepq "$out" 'OK   C32-main-ref-guard' && grepq "$out" -F 'not-a-regular-file'; then
     pass "C32 -> WARN (configured target is a directory, not a regular file -- never reported as protecting)"
@@ -849,7 +736,7 @@ else
 fi
 rm -rf "$t"
 
-echo "== C32 (HIMMEL-2095): guard marker present + target resolves, but NOT EXECUTABLE -> WARN, not OK =="
+echo "== C32: guard marker present + target resolves, but NOT EXECUTABLE -> WARN, not OK =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C32 not-executable: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/hooks"; write_settings "$t/claude" "$WRAPPER"
 write_c32_shim "$t/hooks/reference-transaction"
@@ -862,18 +749,10 @@ else
 fi
 rm -rf "$t"
 
-echo "== C32 (HIMMEL-2095, codex-2, panel round 3): marker present, but NO target configured at all -> WARN as UNVERIFIED, never fall through to OK =="
+echo "== C32 (codex-2, panel round 3): marker present, but NO target configured at all -> WARN as UNVERIFIED, never fall through to OK =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C32 no-target-configured: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/hooks"; write_settings "$t/claude" "$WRAPPER"
 write_c32_shim "$t/hooks/reference-transaction"
-# HIMMEL_DOCTOR_MAIN_REF_TARGET set to EMPTY (not unset -- presence, not
-# non-emptiness, matches check_c32's own `${VAR+set}` test) deterministically
-# forces the "no target configured" branch regardless of what this real
-# checkout's own `git config himmel-main-ref.target` actually holds. This
-# reproduces the ORIGINAL panel-round-2 finding in its current form: an
-# empty target_path used to skip the unreadable-target WARN entirely and
-# fall through to an unconditional OK -- a broken/unconfigured shim
-# certifying itself as protecting.
 out="$(HIMMEL_DOCTOR_MAIN_REF_HOOKS_DIR="$t/hooks" HIMMEL_DOCTOR_MAIN_REF_TARGET="" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
 if grepq "$out" 'WARN C32-main-ref-guard' && ! grepq "$out" 'OK   C32-main-ref-guard' && grepq "$out" -F 'no target is configured'; then
     pass "C32 -> WARN (no target configured -> UNVERIFIED, never silently OK)"
@@ -882,38 +761,11 @@ else
 fi
 rm -rf "$t"
 
-echo "== C32 (HIMMEL-2095, codex-1, panel round 3): the hook FILE's content is irrelevant beyond the marker -- nothing in it is ever read, parsed, or executed for the target =="
+echo "== C32 (codex-1, panel round 3): the hook FILE's content is irrelevant beyond the marker -- nothing in it is ever read, parsed, or executed for the target =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C32 no-eval: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/hooks"; write_settings "$t/claude" "$WRAPPER"
 canary="$t/PWNED_CANARY"
 rm -f "$canary"
-# Two earlier rounds each carried the target INSIDE the hook file's TEXT --
-# an `eval`-ed shell assignment, then a literal comment line
-# (whose fix was broken by an embedded newline) -- and each
-# broke a different way. The redesign removes the question rather
-# than patching it a third time: the target lives ONLY in git config now
-# (see install-main-ref-transaction.sh's header), and check_c32 never reads
-# hook-file content beyond the plain marker grep. Proven here: the fixture
-# file carries hostile, command-substitution-shaped TEXT in the OLD
-# `target=$(...)` shape -- UNCOMMENTED, a literal `target=` assignment, not
-# decoration. This case exists to catch the round-2 RCE coming back (a
-# marker-carrying hook executing arbitrary commands during a read-only
-# himmel-doctor run) -- an earlier draft of this
-# fixture had this same line commented out (`# target=$(...)`), so it began
-# with `# ` and could never match check_c32's own eval-based parser had one
-# ever been restored: the case would have stayed green even with the RCE
-# back, proving nothing while reading as coverage. Verified BOTH ways by
-# hand (not committed, since restoring the eval path here would itself be
-# the round-2 bug): with a temporary eval-based parser reinstated in
-# check_c32, this exact fixture creates the canary and the case goes RED;
-# with the real (git-config-only, never-reads-the-file) parser, it stays
-# GREEN. The REAL target for this case comes from
-# HIMMEL_DOCTOR_MAIN_REF_TARGET (standing in for git config), pointed at a
-# real, readable script. The canary must never appear, and the verdict
-# must correctly reflect the real target, proving check_c32 reads NEITHER
-# the marker line's neighbours NOR anything else in the file -- and, unlike
-# the earlier draft, that this is actually exercised, not merely written
-# down.
 # shellcheck disable=SC2016 # the $(...) inside this printf is literal decorative text for the fixture file, never expanded here
 printf '#!/usr/bin/env bash\n# himmel-main-ref-transaction-v1\ntarget=$(touch %s; echo /nonexistent/never-reached.sh)\nexit 0\n' "$canary" > "$t/hooks/reference-transaction"
 chmod +x "$t/hooks/reference-transaction"
@@ -925,16 +777,10 @@ else
 fi
 rm -rf "$t"
 
-echo "== C32 (HIMMEL-2095): guard NOT installed (no reference-transaction file) -> WARN with the install remedy =="
+echo "== C32: guard NOT installed (no reference-transaction file) -> WARN with the install remedy =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C32 missing: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/hooks"; write_settings "$t/claude" "$WRAPPER"
 out="$(HIMMEL_DOCTOR_MAIN_REF_HOOKS_DIR="$t/hooks" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
-# Both WARN branches of check_c32 share generic words ("NOT", and even
-# "install-main-ref-transaction.sh" -- the foreign-hook branch's remedy also
-# names the installer). Pin the MISSING branch's own distinguishing phrase
-# and, as a negative twin, rule out the foreign-hook branch's phrase -- a
-# loose `-F 'install-main-ref-transaction.sh'` check here would pass even if
-# check_c32 emitted the foreign-hook message by mistake (CR finding).
 if grepq "$out" 'WARN C32-main-ref-guard' && grepq "$out" -F 'guard NOT installed at' && ! grepq "$out" -F "is NOT Himmel's main-branch reference-transaction guard"; then
     pass "C32 -> WARN (missing, names the installer as remedy, not the foreign-hook branch)"
 else
@@ -942,17 +788,11 @@ else
 fi
 rm -rf "$t"
 
-echo "== C32 (HIMMEL-2095): a FOREIGN reference-transaction hook (no marker) -> WARN, never claimed as ours =="
+echo "== C32: a FOREIGN reference-transaction hook (no marker) -> WARN, never claimed as ours =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C32 foreign: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/hooks"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/usr/bin/env bash\n# some other tool'"'"'s hook\nexit 0\n' > "$t/hooks/reference-transaction"
 out="$(HIMMEL_DOCTOR_MAIN_REF_HOOKS_DIR="$t/hooks" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
-# `-F 'NOT'` alone is too loose -- BOTH WARN branches say "NOT" ("is NOT
-# Himmel's guard" vs "guard NOT installed at"), so that
-# assertion would pass even if check_c32 emitted the MISSING-hook message
-# for a hook that is actually present-but-foreign (the exact confusion this
-# case exists to catch). Pin the foreign branch's own phrase and rule out
-# the missing branch's phrase as a negative twin.
 if grepq "$out" 'WARN C32-main-ref-guard' && grepq "$out" -F "is NOT Himmel's main-branch reference-transaction guard" && ! grepq "$out" -F 'guard NOT installed at'; then
     pass "C32 -> WARN (foreign hook present, not claimed as Himmel's, not the missing-hook branch)"
 else
@@ -960,15 +800,9 @@ else
 fi
 rm -rf "$t"
 
-# =============================================================================
-# C33: graphify graph staleness
-# =============================================================================
-
 echo "== C33: HANDOVER_DIR set but unresolvable -> WARN (the runner refuses with rc=2; broken is not healthy) =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 no-root: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-# A HANDOVER_DIR pointed at a non-existent path fails handover_root() closed
-# (rc=2) — graph-cadence.sh refuses the same state, so C33 must not call it OK.
 out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/does-not-exist" bash "$DOC" --no-color 2>&1)"
 c33_line="$(printf '%s' "$out" | grep -A1 'C33-graph-stale')"
 if grepq "$c33_line" 'WARN C33-graph-stale' && grepq "$c33_line" -F 'handover root is broken' && grepq "$c33_line" -F 'NOT the same as healthy' \
@@ -1004,20 +838,6 @@ else
 fi
 rm -rf "$t"
 
-# PR-B panel r3, codex-1. The row above and this one are the SAME `tail`
-# returning an empty string; only its exit status tells them apart. Before the
-# fix both landed on the OK above, so C33 reported a ledger it could not read
-# as "has not completed a run yet" -- healthy. Asserting the WARN alone would
-# not have caught that: the OK row was already green and stayed green. What
-# makes this pair load-bearing is that they pin the SPLIT, not either verdict.
-#
-# Skipped for root and on filesystems where the mode does not deny the owner
-# (Git Bash / Windows): chmod 000 is the fixture's whole mechanism, and where
-# it does not bite the file is READABLE, so the test would assert a WARN the
-# code correctly does not emit. Probing the fixture rather than the platform
-# keeps it honest about what it actually established -- this is codex-3's
-# class, applied here at the point it was learned rather than
-# repeated as a new instance of it.
 echo "== C33: ledger present but UNREADABLE -> WARN, never the empty-ledger OK =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 unreadable: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/handover/.graph-cadence"; write_settings "$t/claude" "$WRAPPER"
@@ -1085,7 +905,6 @@ if grepq "$c33_line" 'WARN C33-graph-stale' && grepq "$c33_line" -F 'FAILED (boo
 else
     fail "C33 failed-action -> $c33_line"
 fi
-# a failed row whose error carries the lane's refusal names that reason.
 printf '{"ts":"%s","head":"aaa","graph_head":"bbb","merges_behind":40,"action":"failed","pr":null,"duration_s":5,"error":"semantic-update.sh exited 1: semantic-update: graphify extract exited 1 (refused: stale-snapshot) -- graph and manifest untouched"}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$t/handover/.graph-cadence/ledger.jsonl"
 out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --no-color 2>&1)"
@@ -1160,7 +979,6 @@ if grepq "$c33_line" -F 'WARN C33-graph-stale' && grepq "$c33_line" -F 'check th
 else
     fail "C33 locked walk with no lock left -> $c33_line"
 fi
-# a cadence alert whose Telegram send failed is its own WARN.
 mkdir -p "$t/home/.himmel/state"
 printf '2026-10-23T14:35:00Z graph-cadence semantic-failed\n' > "$t/home/.himmel/state/cadence-alert-send-failed"
 out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --no-color 2>&1)"
@@ -1177,8 +995,6 @@ if grep -q 'C33-alert-delivery' <<< "$out"; then
 else
     pass "C33 alert delivery is silent without the marker"
 fi
-# WARN never FAILs the scripted exit code (mirrors C7/C8/C9/C10's own
-# contract) — assert the overall run still exits 0.
 rc=0; CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --no-color >/dev/null 2>&1 || rc=$?
 if [ "$rc" -eq 0 ]; then
     pass "C33 WARN never flips himmel-doctor's own exit code"
@@ -1209,15 +1025,12 @@ fi
 rm -rf "$t"
 
 echo "== C33: BSD date fallback (no GNU -d) reads a Z timestamp as UTC, not local time =="
-# The shim emulates BSD date on top of GNU date, so a host without GNU -d cannot build it.
 if ! date -u -d '1 hour ago' +%s >/dev/null 2>&1; then
     echo "  SKIP: C33 bsd-date — host date lacks GNU -d, the BSD emulation shim cannot be built"
 else
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 bsd-date: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/handover/.graph-cadence" "$t/shim"; write_settings "$t/claude" "$WRAPPER"
 REAL_DATE="$(command -v date)"
-# Emulates BSD date: rejects GNU -d; `date -j [-u] -f FMT TS +%s` parses TS as
-# UTC only under -u, else as the zone in $TZ. Anything else passes through.
 cat > "$t/shim/date" <<SHIM
 #!/usr/bin/env bash
 case "\$1" in
@@ -1232,7 +1045,6 @@ case "\$1" in
 esac
 SHIM
 chmod +x "$t/shim/date"
-# Row stamped one hour ago; with local time at UTC+14 a local-time read puts it 15h back.
 printf '{"ts":"%s","head":"aaa","graph_head":"bbb","merges_behind":2,"action":"skipped","pr":null,"duration_s":1,"error":null}\n' \
     "$("$REAL_DATE" -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)" > "$t/handover/.graph-cadence/ledger.jsonl"
 out="$(PATH="$t/shim:$PATH" TZ=Etc/GMT-14 CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --no-color 2>&1)"
@@ -1250,9 +1062,6 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 no-jq
 mkdir -p "$t/claude" "$t/handover/.graph-cadence"; write_settings "$t/claude" "$WRAPPER"
 printf '{"ts":"%s","head":"aaa","graph_head":"bbb","merges_behind":2,"action":"skipped","pr":null,"duration_s":1,"error":null}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$t/handover/.graph-cadence/ledger.jsonl"
-# Shadow PATH: symlink every REAL /usr/bin entry except jq into a private
-# dir, then use ONLY that dir (plus /bin) as PATH -- `command -v jq` inside
-# the doctor's own subprocess must genuinely fail, not merely be told to.
 NOJQ_BIN="$t/nojq-bin"
 mkdir -p "$NOJQ_BIN"
 for f in /usr/bin/*; do
@@ -1260,24 +1069,6 @@ for f in /usr/bin/*; do
     [ "$b" = "jq" ] && continue
     [ -x "$f" ] && ln -s "$f" "$NOJQ_BIN/$b" 2>/dev/null
 done
-# PATH is ONLY the shadow dir -- NOT also /bin: on a merged-/usr distro
-# (Arch/CachyOS et al.) /bin is a symlink to /usr/bin, so appending it would
-# silently reintroduce the very jq this test exists to hide.
-#
-# CodeRabbit (PR #2209): guard the curated PATH like this file's two other
-# curated-PATH cases already do (the gh-absent case, and C19's cmp/diff case
-# at line ~1131, which both document that Git Bash .exe symlinks do not
-# execute). Because PATH is replaced WHOLESALE, the `bash "$DOC"` lookup
-# itself has to resolve inside $NOJQ_BIN -- so where the symlinks are inert
-# the doctor never runs at all and this case fails for an environment reason
-# rather than a code one. That is the same false-red the sibling cases were
-# guarded against, and this case (added on this branch) simply had not
-# inherited the convention.
-#
-# Probe the curated PATH itself rather than sniffing the platform: it must be
-# able to run bash AND must genuinely lack jq. Both halves matter -- without
-# the second, a shadow dir that accidentally still exposed jq would "pass" the
-# probe and then assert a WARN the doctor is right not to emit.
 if PATH="$NOJQ_BIN" bash -c 'command -v bash >/dev/null 2>&1 && ! command -v jq >/dev/null 2>&1' 2>/dev/null; then
     out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" PATH="$NOJQ_BIN" bash "$DOC" --no-color 2>&1)"
     c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
@@ -1333,28 +1124,14 @@ else
 fi
 rm -rf "$t"
 
-# ── C34: cost-guard wiring ─────────────────────────────────────
-# check_c32 reads TRACKED REPO FILES (hooks.json, the two guard scripts,
-# context-fill.sh) through $REPO_ROOT, not operator machine state, so there
-# is no HOME/CLAUDE_DIR seam to redirect. himmel-doctor.sh resolves
-# REPO_ROOT via `git rev-parse --show-toplevel` FIRST and only falls back to
-# $HIMMEL_REPO when that fails (see its own top-of-file resolution) — so
-# each fixture below runs from a non-git cwd (a fresh mktemp -d, never
-# nested under this checkout) with HIMMEL_REPO pointing at a from-scratch
-# fake repo tree. The other checks source their own libs from
-# $REPO_ROOT/scripts/lib/*, which do not exist in these minimal fixtures;
-# those sourcing lines fail loudly to stderr (the script has no `set -e`,
-# so it keeps running) and are irrelevant here — only the C34 line matters.
 c32_fixture_base() {
     local root="$1"
     mkdir -p "$root/scripts/hooks" "$root/marketplace/plugins/himmel-ops/hooks"
 }
 run_doctor_fake_repo() {
-    # run_doctor_fake_repo <fake-repo-root> <home-scratch-dir>
     (cd "$1" && HIMMEL_REPO="$1" HIMMEL_DOCTOR_ROOT="$1" CLAUDE_DIR="$2/claude" HOME="$2" DOCTOR_OBSERVABILITY_SKIP=1 bash "$DOC" --no-color 2>/dev/null)
 }
 
-# missing validation/reporting would hide a configured invalid lift.
 echo "== C34: configured lift reports validation reason =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-lift.XXXXXX")" || exit 1
 c32_fixture_base "$t"
@@ -1368,10 +1145,10 @@ chmod 666 "$t/home/.himmel/state/usage-lift.json"
 out="$(USAGE_LIFT_FILE="$t/home/.himmel/state/usage-lift.json" CADENCE_USAGE_CACHE="$t/cache.json" run_doctor_fake_repo "$t" "$t/home")"
 if grepq "$out" -F 'lift set but INVALID: trust'; then pass "C34 explains untrusted lift"; else fail "C34 missing trust reason"; fi
 rm -f "$t/home/.himmel/state/usage-lift.json"
-printf '%s' '{broken' > "$t/home/.himmel/state/bank-lift.json" # old-term-ok
-chmod 600 "$t/home/.himmel/state/bank-lift.json" # old-term-ok
+printf '%s' '{broken' > "$t/home/.himmel/state/bank-lift.json"
+chmod 600 "$t/home/.himmel/state/bank-lift.json"
 out="$( (unset USAGE_LIFT_FILE; CADENCE_USAGE_CACHE="$t/cache.json" run_doctor_fake_repo "$t" "$t/home") )"
-if grepq "$out" -F 'lift set but INVALID: parse'; then fail "C34 read the retired bank-lift.json"; else pass "C34 ignores the retired bank-lift.json"; fi # old-term-ok
+if grepq "$out" -F 'lift set but INVALID: parse'; then fail "C34 read the retired bank-lift.json"; else pass "C34 ignores the retired bank-lift.json"; fi
 rm -rf "$t"
 
 echo "== C34: lift after an account switch -> remedy per reason, followed OK =="
@@ -1476,7 +1253,7 @@ else
 fi
 rm -rf "$t"
 
-echo "== C34: guard-subagent-model.sh mentioned under the WRONG matcher -> WARN, not the false OK (CR round 3, HIMMEL-2653) =="
+echo "== C34: guard-subagent-model.sh mentioned under the WRONG matcher -> WARN, not the false OK (CR round 3) =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C34 wrong-matcher: mktemp -d failed"; exit 1; }
 c32_fixture_base "$t"
 cp "$REPO_ROOT/scripts/hooks/guard-subagent-model.sh" "$t/scripts/hooks/guard-subagent-model.sh"
@@ -1492,7 +1269,7 @@ else
 fi
 rm -rf "$t"
 
-echo "== C34: guard-subagent-model.sh mentioned only under a non-PreToolUse event -> WARN, not the false OK (CR round 3, HIMMEL-2653) =="
+echo "== C34: guard-subagent-model.sh mentioned only under a non-PreToolUse event -> WARN, not the false OK (CR round 3) =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C34 wrong-event: mktemp -d failed"; exit 1; }
 c32_fixture_base "$t"
 cp "$REPO_ROOT/scripts/hooks/guard-subagent-model.sh" "$t/scripts/hooks/guard-subagent-model.sh"
@@ -1540,12 +1317,6 @@ else
 fi
 rm -rf "$t"
 
-# ── C15: tier-aware plugin drift ────────────────────────────────
-# check_c15 reads REPO_ROOT/docs/setup/settings-template.json — same
-# git-toplevel-first / HIMMEL_REPO-fallback resolution as C34 above — so
-# these fixtures reuse the same from-scratch fake-repo + run_doctor_fake_repo
-# idiom to supply a controlled onDemandPlugins shape instead of depending on
-# the real (co-owned) template.
 c15_fixture_base() {
     mkdir -p "$1/docs/setup"
 }
@@ -1702,8 +1473,6 @@ else
 fi
 rm -rf "$t"
 
-# CodeRabbit (PR #2229): a temp dir with a space in it must produce a
-# copy-pasteable (shell-escaped) rmdir remedy, not a broken one.
 echo "== C36: EMPTY .git under a temp dir path containing a space -> rmdir remedy is shell-escaped =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c36.XXXXXX")" || { fail "C36 spaced path: mktemp -d failed"; exit 1; }
 t_spaced="$t/has space"
@@ -1717,16 +1486,6 @@ else
 fi
 rm -rf "$t"
 
-# --- C37: vendored-skill overlap ------
-# One case per branch of check_c37_vendored_skill_dupes: OK (rc 0), WARN (rc 10),
-# and every INFO skip (no node, detector absent, rc 2, any other rc, no jq,
-# unparsable --json). Every case runs in a FAKE repo whose scripts/lib is a
-# symlink to the real one (the doctor sources its libs from HIMMEL_REPO, so an
-# empty fake repo would leave resolve_node undefined and turn every case into the
-# "no node" branch for the wrong reason) and whose detector is a copy of the real
-# one -- the detector derives its repoRoot from its own path, so the fake
-# marketplace/plugins/lean-skills/skills tree is what it sees. The detector's
-# VENDORED_DUPES_* seams keep it off the operator's real ~/.claude and cwd walk.
 c37_setup() {
     c37_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c37.XXXXXX")" || { fail "C37 setup: mktemp -d failed"; exit 1; }
     mkdir -p "$c37_t/scripts/lanes" "$c37_t/marketplace/plugins/lean-skills/skills/test-driven-development" "$c37_t/home" "$c37_t/cfg"
@@ -1734,17 +1493,17 @@ c37_setup() {
     cp "$REPO_ROOT/scripts/lanes/vendored-skill-dupes.mjs" "$c37_t/scripts/lanes/vendored-skill-dupes.mjs"
     printf '{"enabledPlugins":{"lean-skills@himmel":true}}' > "$c37_t/cfg/settings.json"
 }
-c37_detector_rc() {  # rc the detector itself gives this fixture (precondition probe)
+c37_detector_rc() {
     env VENDORED_DUPES_HOME="$c37_t/home" VENDORED_DUPES_CWD="" VENDORED_DUPES_CONFIG_DIR="$c37_t/cfg" \
         node "$c37_t/scripts/lanes/vendored-skill-dupes.mjs" --json >/dev/null 2>&1
     echo $?
 }
-c37_run() {  # c37_run [extra env assignments...] -> the doctor's stdout
+c37_run() {
     (cd "$c37_t" && env HIMMEL_REPO="$c37_t" HIMMEL_DOCTOR_ROOT="$c37_t" CLAUDE_DIR="$c37_t/claude" HOME="$c37_t/home" DOCTOR_OBSERVABILITY_SKIP=1 \
         VENDORED_DUPES_HOME="$c37_t/home" VENDORED_DUPES_CWD="" VENDORED_DUPES_CONFIG_DIR="$c37_t/cfg" \
         "$@" "$BASH" "$DOC" --no-color 2>/dev/null)
 }
-c37_overlap() {  # turn the fixture into a rc=10 overlap
+c37_overlap() {
     printf '{"enabledPlugins":{"lean-skills@himmel":true,"superpowers@claude-plugins-official":true}}' > "$c37_t/cfg/settings.json"
 }
 
@@ -1850,14 +1609,6 @@ else
 fi
 rm -rf "$c37_t"
 
-# --- C38 / C39: uv + GNU timeout presence, reported up front ----
-# Seams: HIMMEL_DOCTOR_UV (uv command, default `uv`) and HIMMEL_DOCTOR_TIMEOUT_BINS
-# (space-separated GNU-timeout candidates, default `timeout gtimeout`). /usr/bin
-# holds the REAL uv and timeout on this station and TOOLS_PATH cannot scrub it, so
-# "absent" is an absolute nonexistent path (`command -v` on one never falls
-# through to PATH -- same shape as the HIMMEL_DOCTOR_SYSTEMCTL seam). "Present"
-# is a stub FIRST on PATH. Every case asserts what the doctor will SEE before
-# running it, so a stub that silently failed to take effect cannot pass.
 c3839_setup() {
     c3839_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c3839.XXXXXX")" || { fail "C38/C39 setup: mktemp -d failed"; exit 1; }
     mkdir -p "$c3839_t/darwin" "$c3839_t/uvbin" "$c3839_t/tbin" "$c3839_t/badt"
@@ -1974,9 +1725,6 @@ else
 fi
 rm -rf "$c3839_t"
 
-# --- C78: shfmt presence, reported up front ----
-# Seam: HIMMEL_DOCTOR_SHFMT (the shfmt command, default `shfmt`). "Absent" is an
-# absolute nonexistent path, "present" a stub first on PATH, as for C38.
 c78_setup() {
     c78_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c78.XXXXXX")" || { fail "C78 setup: mktemp -d failed"; exit 1; }
     mkdir -p "$c78_t/darwin" "$c78_t/sbin"
@@ -2029,13 +1777,9 @@ else
 fi
 rm -rf "$c78_t"
 
-# --- C79: an installed plugin cache that differs from the checkout at the same version ---
-# The hooks.json lines are copied from the real station cache
-# (~/.claude/plugins/cache/himmel/himmel-ops/0.4.141/hooks/hooks.json): the cache
-# lacks the `Bash|` alternative main's egress matcher carries.
 c79_main='{ "matcher": "Bash|mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*" }'
 c79_cache='{ "matcher": "mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*" }'
-c79_setup() {   # <cache hooks.json content>
+c79_setup() {
     c79_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c79.XXXXXX")" || { fail "C79 setup: mktemp -d failed"; exit 1; }
     mkdir -p "$c79_t/repo/marketplace/.claude-plugin" "$c79_t/repo/marketplace/plugins/p1/.claude-plugin" "$c79_t/repo/marketplace/plugins/p1/hooks" \
              "$c79_t/claude/plugins/cache/himmel/p1/1.0.0/hooks" "$c79_t/home"
@@ -2239,12 +1983,6 @@ else
 fi
 rm -rf "$c79_t"
 
-# --- C40: qmd vector-search health ------------------------------
-# Seam: HIMMEL_DOCTOR_QMD_CURL (the curl binary C40 uses, default `curl`). The
-# stub answers by C40_MODE and logs each call's -m bound + JSON-RPC method, so a
-# case can assert the vec probe is BOUNDED (-m) and really sent a vec sub-query.
-# Every case runs the stub against the init payload first (precondition) so a
-# stub that silently failed to take effect cannot pass.
 c40_setup() {
     c40_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c40.XXXXXX")" || { fail "C40 setup: mktemp -d failed"; exit 1; }
     cat > "$c40_t/curl" <<'STUB'
@@ -2307,7 +2045,6 @@ exit 0
 STUB
     chmod +x "$c40_t/curl"
     : > "$c40_t/log"
-    # the alert sender stub: one line per delivered alert, never the real Telegram path
     cat > "$c40_t/send" <<'SEND'
 #!/usr/bin/env bash
 printf '%s %s\n' "${HIMMEL_ALERT_KIND:-}" "$1" >> "$C40_SENT"
@@ -2319,9 +2056,7 @@ SEND
     IFS=: read -ra c40_path_dirs <<< "$PATH"
     for d in "${c40_path_dirs[@]}"; do [ -x "$d/qmd" ] || c40_nq_path="${c40_nq_path:+$c40_nq_path:}$d"; done
 }
-# C40 composes himmelctl status's qmd-daemon item, so a case feeds it
-# a status fixture (DOCTOR_STATUS_JSON) instead of running a 13s real status.
-c40_status() { # <desired true|false> <actual> <detail> — writes $c40_t/status.json
+c40_status() {
     jq -n --argjson d "$1" --arg a "$2" --arg t "$3" '{items:[{id:"qmd-daemon",desired:$d,actual:$a,detail:$t}]}' > "$c40_t/status.json"
 }
 c40_probe_fixture() {
@@ -2339,7 +2074,7 @@ const v = runProbe(item, { repoRoot: root, targetPath: root, scope: "user", env:
 console.log(JSON.stringify({ items: [{ id, desired: true, actual: v.actual, detail: v.detail }] }));
 ' "$REPO_ROOT" "$item_id" > "$c40_t/status.json"
 }
-c40_run() { # <mode>
+c40_run() {
     case "$1" in
         down) c40_probe_fixture down "${C40_QMD_SETUP:-yes}" ;;
         probeok) c40_probe_fixture probeok yes ;;
@@ -2352,13 +2087,12 @@ c40_run() { # <mode>
         foreign) c40_status true degraded "a process answers but it is NOT qmd (initialize reply has no qmd serverInfo)" ;;
         *) c40_status true present "initialize answered in 0.3s" ;;
     esac
-    # CI runners export XDG_CONFIG_HOME, which would point the token path past the fixture HOME.
     env -u XDG_CONFIG_HOME -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE \
         PATH="$FAKEBIN:$PATH" C40_MODE="$1" C40_PENDING="${C40_PENDING:-12}" C40_LOG="$c40_t/log" HIMMEL_DOCTOR_QMD_CURL="$c40_t/curl" DOCTOR_STATUS_JSON="$c40_t/status.json" \
         C40_SENT="$c40_t/sent" CADENCE_ALERT_SEND_CMD="$c40_t/send" HIMMEL_DOCTOR_QMD_BIN="${C40_QMD_BIN:-$c40_t/qmdbin/qmd}" \
         CLAUDE_DIR="$c40_t/claude" HOME="$c40_t/home" bash "$DOC" --no-color 2>&1
 }
-c40_precond() { # <mode> — the stub must answer the init payload the way the mode says
+c40_precond() {
     local got rc
     got="$(C40_MODE="$1" C40_LOG="$c40_t/log" "$c40_t/curl" -s -m 3 -d '{"method":"initialize"}' http://x)"; rc=$?
     : > "$c40_t/log"
@@ -2371,7 +2105,7 @@ c40_precond() { # <mode> — the stub must answer the init payload the way the m
     esac
 }
 
-echo "== C40: operator opt-out flag -> INFO 'qmd off by operator', no probe (HIMMEL-4494) =="
+echo "== C40: operator opt-out flag -> INFO 'qmd off by operator', no probe =="
 c40_setup
 mkdir -p "$c40_t/home/.himmel/state"; : > "$c40_t/home/.himmel/state/qmd-daemon.off"
 out="$(c40_run down)"
@@ -2395,7 +2129,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40: daemon that requires the bearer token (HIMMEL-5227, RED) =="
+echo "== C40: daemon that requires the bearer token (RED) =="
 c40_setup
 out="$(c40_run auth)"
 if grepq "$out" 'WARN C40-qmd-vec.*HTTP 401.*bearer token' && ! grepq "$out" 'NOT qmd'; then
@@ -2412,7 +2146,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40: the bearer goes only to a loopback qmd and never through a proxy (HIMMEL-10299, RED) =="
+echo "== C40: the bearer goes only to a loopback qmd and never through a proxy (RED) =="
 c40_setup
 mkdir -p "$c40_t/home/.config/qmd"; printf 'tok-for-the-test-only\n' > "$c40_t/home/.config/qmd/http-token"; chmod 600 "$c40_t/home/.config/qmd/http-token"
 : > "$c40_t/hdr"
@@ -2444,7 +2178,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40: slow-but-alive daemon (initialize answers in ~5s under load) -> OK, not a wedge WARN (HIMMEL-4383, RED) =="
+echo "== C40: slow-but-alive daemon (initialize answers in ~5s under load) -> OK, not a wedge WARN (RED) =="
 c40_setup
 if ! c40_precond slowinit; then fail "C40 slowinit: precondition — stub did not time out at -m 3"
 else
@@ -2457,9 +2191,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40 (HIMMEL-4432): the verdict FOLLOWS himmelctl status's qmd-daemon item, not C40's own probe (RED) =="
-# The stub curl answers every initialize happily (mode ok); only the status
-# fixture varies, so a verdict that tracks the fixture cannot come from a probe.
+echo "== C40: the verdict FOLLOWS himmelctl status's qmd-daemon item, not C40's own probe (RED) =="
 c40_setup
 c40_status false absent "not wanted"
 out="$(PATH="$FAKEBIN:$PATH" C40_MODE=ok C40_LOG="$c40_t/log" HIMMEL_DOCTOR_QMD_CURL="$c40_t/curl" DOCTOR_STATUS_JSON="$c40_t/status.json" CLAUDE_DIR="$c40_t/claude" HOME="$c40_t/home" bash "$DOC" --no-color 2>&1)"
@@ -2484,7 +2216,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40 (HIMMEL-4432): unknown status (no qmd-daemon item) keeps C40's own probe, never a silent pass =="
+echo "== C40: unknown status (no qmd-daemon item) keeps C40's own probe, never a silent pass =="
 c40_setup
 printf '{"items":[]}' > "$c40_t/status.json"
 out="$(PATH="$FAKEBIN:$PATH" C40_MODE=inithang C40_LOG="$c40_t/log" HIMMEL_DOCTOR_QMD_CURL="$c40_t/curl" DOCTOR_STATUS_JSON="$c40_t/status.json" CLAUDE_DIR="$c40_t/claude" HOME="$c40_t/home" bash "$DOC" --no-color 2>&1)"
@@ -2495,9 +2227,6 @@ else
 fi
 rm -rf "$c40_t"
 
-# A pinned daemon answers a down embedder within its 15 s budget (the embedskip row below); this row
-# still proves the probe's own curl bound: a daemon that never answers at all (wedged server, or a
-# pre-breaker pin) gives curl rc 28 -> WARN, never OK.
 echo "== C40: vec query hangs (curl rc 28) -> WARN naming the timeout, not OK =="
 c40_setup
 if ! c40_precond hang; then fail "C40 hang: precondition — stub did not answer init"
@@ -2576,7 +2305,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40 (HIMMEL-6324): daemon started before the installed qmd build -> WARN stale daemon, not 'no vector index' (RED) =="
+echo "== C40: daemon started before the installed qmd build -> WARN stale daemon, not 'no vector index' (RED) =="
 c40_setup
 mkdir -p "$c40_t/home/.cache/qmd" "$c40_t/home/.himmel/qmd-fork"
 echo $$ > "$c40_t/home/.cache/qmd/mcp.pid"
@@ -2611,7 +2340,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40 (HIMMEL-4860): documents awaiting embedding at/above the floor -> WARN with count + fix =="
+echo "== C40: documents awaiting embedding at/above the floor -> WARN with count + fix =="
 c40_setup
 if ! c40_precond stale; then fail "C40 backlog: precondition — stub did not answer init"
 else
@@ -2748,7 +2477,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40 (HIMMEL-10928): refused connection where qmd is set up -> WARN naming the url, never 'optional' (RED) =="
+echo "== C40: refused connection where qmd is set up -> WARN naming the url, never 'optional' (RED) =="
 c40_setup
 if ! c40_precond down; then fail "C40 down: precondition — stub did not fail init"
 else
@@ -2763,7 +2492,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40 (HIMMEL-10928): refused connection on a station with no qmd setup -> INFO skip, qmd is optional =="
+echo "== C40: refused connection on a station with no qmd setup -> INFO skip, qmd is optional =="
 c40_setup
 out="$(C40_QMD_SETUP=no c40_run down)"
 if grepq "$out" 'INFO C40-qmd-vec.*qmd is optional' && ! grepq "$out" 'WARN C40-qmd-vec' && ! grep -q '^vec ' "$c40_t/log"; then
@@ -2773,7 +2502,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40 (HIMMEL-10928): qmd set up and answering, verdict from the real probe -> OK, no WARN =="
+echo "== C40: qmd set up and answering, verdict from the real probe -> OK, no WARN =="
 c40_setup
 out="$(c40_run probeok)"
 if grepq "$out" 'OK   C40-qmd-vec' && ! grepq "$out" 'WARN C40-qmd-vec' && grep -q '"actual":"present"' "$c40_t/status.json"; then
@@ -2783,7 +2512,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40 (HIMMEL-10933): a refused connection where qmd is set up sends ONE alert per outage, re-armed once qmd answers (RED) =="
+echo "== C40: a refused connection where qmd is set up sends ONE alert per outage, re-armed once qmd answers (RED) =="
 c40_setup
 c40_run down >/dev/null; c40_run down >/dev/null
 c40_n1="$(grep -c . "$c40_t/sent")"
@@ -2812,7 +2541,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40 (HIMMEL-10933): a refused connection with no qmd setup, or a starting daemon, sends no alert =="
+echo "== C40: a refused connection with no qmd setup, or a starting daemon, sends no alert =="
 c40_setup
 out_a="$(C40_QMD_SETUP=no c40_run down)"
 out_b="$(c40_run downstart)"
@@ -2824,7 +2553,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40 (HIMMEL-10933): status unreadable and the connection refused where qmd is set up -> WARN naming the url, never 'optional', one alert (RED) =="
+echo "== C40: status unreadable and the connection refused where qmd is set up -> WARN naming the url, never 'optional', one alert (RED) =="
 c40_setup
 if ! c40_precond down; then fail "C40 downfb: precondition — stub did not fail init"
 else
@@ -2839,7 +2568,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40 (HIMMEL-10933): status unreadable and the connection refused with no qmd setup -> INFO skip, no alert =="
+echo "== C40: status unreadable and the connection refused with no qmd setup -> INFO skip, no alert =="
 c40_setup
 out="$(C40_QMD_BIN="$c40_t/no-such-qmd" c40_run downfb)"
 if grepq "$out" 'INFO C40-qmd-vec.*qmd is optional' && ! grepq "$out" 'WARN C40-qmd-vec' && [ ! -s "$c40_t/sent" ]; then
@@ -2872,7 +2601,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40 (HIMMEL-3224): an unusable HIMMEL_DOCTOR_QMD_VEC_TIMEOUT falls back to 30 with one INFO naming it (curl -m 0 = no timeout = a hang) =="
+echo "== C40: an unusable HIMMEL_DOCTOR_QMD_VEC_TIMEOUT falls back to 30 with one INFO naming it (curl -m 0 = no timeout = a hang) =="
 for c40_bad in 0 abc 1.5 -5 ''; do
     c40_setup
     if ! c40_precond ok; then fail "C40 timeout '$c40_bad': precondition — stub did not answer init"
@@ -2888,7 +2617,7 @@ for c40_bad in 0 abc 1.5 -5 ''; do
     rm -rf "$c40_t"
 done
 
-echo "== C40 (HIMMEL-3224): a valid positive-integer timeout passes through, no rejection INFO =="
+echo "== C40: a valid positive-integer timeout passes through, no rejection INFO =="
 c40_setup
 if ! c40_precond ok; then fail "C40 timeout 7: precondition — stub did not answer init"
 else
@@ -2901,7 +2630,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40 (HIMMEL-3224): HTTP 204 / empty initialize body is a WARN naming the status, not 'no server answering' =="
+echo "== C40: HTTP 204 / empty initialize body is a WARN naming the status, not 'no server answering' =="
 c40_setup
 if ! c40_precond empty204; then fail "C40 empty204: precondition — stub did not return an empty 204"
 else
@@ -2915,7 +2644,7 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40 (HIMMEL-3224): connection dropped without a reply (curl rc 52) is a WARN naming the rc =="
+echo "== C40: connection dropped without a reply (curl rc 52) is a WARN naming the rc =="
 c40_setup
 if ! c40_precond reset; then fail "C40 reset: precondition — stub did not fail with rc 52"
 else
@@ -2928,14 +2657,6 @@ else
 fi
 rm -rf "$c40_t"
 
-# --- C45-qmd-daemon: daemon RSS + uptime vs the recycle ceiling --
-# The qmd daemon grows native memory over hours until vec queries time out. The
-# qmd plugin's SessionStart hook recycles it over QMD_RSS_CEILING_MB; this row
-# reports RSS and uptime (one ps call, no network) and WARNs over the ceiling.
-# Seams: HIMMEL_DOCTOR_QMD_PIDFILE (the daemon pidfile), HIMMEL_DOCTOR_QMD_PS
-# (the ps binary; the stub prints C44D_ROW for the pid it is asked about).
-# An operator-exported ceiling (0 = off) must not leak into the default cases;
-# the 08/lots cases set it per call.
 unset QMD_RSS_CEILING_MB
 c44d_setup() {
     c44d_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c44.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
@@ -2945,7 +2666,7 @@ c44d_setup() {
     printf '#!/usr/bin/env bash\n[ -n "${C44D_ROW:-}" ] || exit 1\necho "$C44D_ROW"\n' > "$c44d_t/ps"
     chmod +x "$c44d_t/ps"
 }
-c44d_run() { # <ps row> [<pidfile>]
+c44d_run() {
     PATH="$FAKEBIN:$PATH" C44D_ROW="$1" HIMMEL_DOCTOR_QMD_PS="$c44d_t/ps" \
         HIMMEL_DOCTOR_QMD_PIDFILE="${2:-$c44d_t/mcp.pid}" \
         CLAUDE_DIR="$c44d_t/claude" HOME="$c44d_t/home" bash "$DOC" --no-color 2>&1
@@ -2996,14 +2717,6 @@ else
 fi
 rm -rf "$c44d_t"
 
-# --- C41: MCP server credential on the command line --------------
-# A key passed as an argv element is readable by any local user through ps and
-# /proc/<pid>/cmdline. C41 scans the MCP server specs (user ~/.claude.json incl.
-# per-project entries, plus <root>/.mcp.json, <root>/.claude/mcp-profiles/local.*.json
-# and <root>/marketplace/plugins/*/.mcp.json) and WARNs on a credential-shaped
-# flag+value or a key-shaped argument -- printing the server NAME and flag only,
-# never the value. Seam: HIMMEL_DOCTOR_MCP_ROOT (the <root> above, default the
-# checkout); HOME is redirected per case for the user-level file.
 c41_setup() {
     c41_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c41.XXXXXX")" || { fail "C41 setup: mktemp -d failed"; exit 1; }
     mkdir -p "$c41_t/home" "$c41_t/root"
@@ -3152,12 +2865,8 @@ else
 fi
 rm -rf "$c41_t"
 
-# --- C42: sweep health alarms ------------------------------------
-# C42 delegates to `worktree.sh prune --health` (alarm lines only, empty = healthy,
-# exit 0/1) and WARNs once per line. Seam: DOCTOR_SWEEP_HEALTH_SCRIPT -- a stub
-# here, so no case makes a live forge call or reads real branches.
 c42_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c42.XXXXXX")" || { fail "C42 setup: mktemp -d failed"; exit 1; }
-c42_stub() { # $1 exit code, $2.. stdout lines
+c42_stub() {
     local rc="$1" l; shift
     # shellcheck disable=SC2016  # $1/$* belong to the generated stub, not to this shell
     { printf '#!/bin/sh\n[ "$1 $2" = "prune --health" ] || { echo "stub: wrong args: $*" >&2; exit 9; }\n'
@@ -3235,10 +2944,6 @@ else
 fi
 rm -rf "$c42_t"
 
-# --- C43: bare `rtk hook claude` PreToolUse entry ---------------
-# `rtk init -g` re-adds this entry, bypassing rtk-hook-guard.sh and regressing
-# the guard. Read-only detection only, mirrors C6-hooks' settings.json fixture
-# shape.
 echo "== C43: bare 'rtk hook claude' PreToolUse entry -> WARN =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/c43-bare.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }; mkdir -p "$t/claude"
 cat > "$t/claude/settings.json" <<'EOF'
@@ -3278,8 +2983,6 @@ else
 fi
 rm -rf "$t"
 
-# --- C46: enabledPlugins true for a plugin that is not installed -
-# project/local settings come from a fixture dir, never the host checkout's .claude/
 c46_proj="$(mktemp -d "${TMPDIR:-/tmp}/c46-proj.XXXXXX")" || { echo "FATAL: C46 setup mktemp failed" >&2; exit 1; }
 export HIMMEL_DOCTOR_PROJECT_CLAUDE_DIR="$c46_proj"
 echo "== C46: enabled-but-not-installed plugin -> WARN naming the file =="
@@ -3295,7 +2998,6 @@ chmod +x "$t/claude-stub"
 out="$(HIMMEL_DOCTOR_CLAUDE_BIN="$t/claude-stub" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
 if grepq "$out" 'WARN C46-plugin-enabled-missing' && grepq "$out" -F 'atlassian@claude-plugins-official' && grepq "$out" -F "$t/claude/settings.json"; then
     c46="$(printf '%s' "$out" | grep -F 'C46-plugin-enabled-missing')"
-    # only the missing one is named; installed (kept) and disabled (off) are not
     if [[ "$c46" == *kept@himmel* || "$c46" == *off@himmel* ]]; then fail "C46 names a plugin that is installed or disabled: $c46"; else
     pass "C46 enabled-but-missing -> WARN"; fi
 else
@@ -3361,12 +3063,11 @@ else
 fi
 rm -rf "$t"
 
-echo "== C46: install scope must match this checkout (HIMMEL-4046) =="
+echo "== C46: install scope must match this checkout =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/c46-scope.XXXXXX")" || { echo "FATAL: C46 setup mktemp failed" >&2; exit 1; }
 mkdir -p "$t/claude" "$t/home" || { echo "FATAL: C46 setup mkdir failed" >&2; exit 1; }
 echo '{ "enabledPlugins": { "scoped@himmel": true } }' > "$t/claude/settings.json"
 c46_root="$(git rev-parse --show-toplevel)"
-# JSON via jq (--arg escapes the path); the stubs cat it, so no path is embedded in shell source
 jq -nc --arg p "/elsewhere/other-project" '[{id:"scoped@himmel",scope:"project",projectPath:$p}]' > "$t/list-other.json"
 jq -nc --arg p "$c46_root" '[{id:"scoped@himmel",scope:"project",projectPath:$p}]' > "$t/list-here.json"
 cat > "$t/claude-other" <<'EOF'
@@ -3403,7 +3104,7 @@ else
 fi
 rm -rf "$t"
 
-echo "== C46: project-local settings are read from the seam dir only (HIMMEL-5084) =="
+echo "== C46: project-local settings are read from the seam dir only =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/c46-seam.XXXXXX")" || { echo "FATAL: C46 setup mktemp failed" >&2; exit 1; }; mkdir -p "$t/claude" "$t/home" || { echo "FATAL: C46 setup mkdir failed" >&2; exit 1; }
 echo '{ "enabledPlugins": { "kept@himmel": true } }' > "$t/claude/settings.json"
 cat > "$t/claude-stub" <<'EOF'

@@ -4,10 +4,8 @@
 # nested content stranded by mtimes, live-lock theft, and dead-owner/PID reuse.
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# Own the clean-sandbox parent as well as its fixtures, including failure exits.
 SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/clean-sandbox.XXXXXX") || { echo 'FAIL: scratch mktemp failed' >&2; exit 1; }
 trap 'chmod -R u+rwX "$SCRATCH"; rm -rf "$SCRATCH"' EXIT
-# Optional scripts copy lets mutation checks leave the real helper untouched.
 bash "$HERE/lib/clean-sandbox.sh" --scratch "$SCRATCH" -- node - "${1:-$HERE}" <<'NODE'
 const fs=require('fs'), path=require('path'), cp=require('child_process'), assert=require('assert');
 const scripts=process.argv[2], roots=[];

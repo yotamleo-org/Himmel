@@ -49,7 +49,6 @@ fi
 printf '20\n' > "$CLONE/.nvmrc"
 printf '1.4.4\n' > "$CLONE/.bun-version"
 
-# vm.mode=local so the VM-first gate lets a roll through; a separate case holds it.
 export HIMMEL_VM_MODE_CONFIG="$TMP/config.json"
 printf '{"vm":{"mode":"local"}}\n' > "$HIMMEL_VM_MODE_CONFIG"
 
@@ -59,14 +58,11 @@ mkdir -p "$STUBS" "$NPMROOT" || exit 1
 STATE="$TMP/state"
 mkdir -p "$STATE" || exit 1
 
-# codex lives under an npm node_modules tree, as on a real npm-global install.
 cat > "$NPMROOT/codex.js" <<'EOF'
 #!/bin/sh
 printf 'codex-cli %s\n' "$(cat "$STUB_STATE/codex.ver")"
 EOF
 ln -s "$NPMROOT/codex.js" "$STUBS/codex"
-# Output shape copied from this station's real `claude --version`:
-# "2.1.296 (Claude Code)"; `update` is the native self-updater.
 cat > "$STUBS/claude" <<'EOF'
 #!/bin/sh
 case "$1" in
@@ -103,7 +99,6 @@ printf '#!/bin/sh\nprintf "v20.1.0\\n"\n' > "$STUBS/node"
 chmod +x "$STUBS/claude" "$STUBS/npm" "$STUBS/bun" "$STUBS/node" "$NPMROOT/codex.js"
 export STUB_STATE="$STATE"
 
-# run_only <item> — output of `himmel-update.sh --only <item>`, rc in $RC
 RC=0
 run_only() {
     RC=0
@@ -269,7 +264,6 @@ fi
 
 reset_state
 RC=0
-# --check needs a reachable origin: a throwaway bare repo with the clone's HEAD pushed.
 git -C "$CLONE" -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m init >/dev/null 2>&1
 git init --quiet --bare "$TMP/origin.git" >/dev/null 2>&1
 git -C "$CLONE" remote add origin "$TMP/origin.git" >/dev/null 2>&1
@@ -302,7 +296,7 @@ case "$1" in
 esac
 EOF
 chmod +x "$STUBS/pacman"
-STUB_CLAUDE_PATH="$(cd "$STUBS" && pwd -P)/claude" || exit 1  # the updater asks pacman about the physical path (/tmp is /private/tmp on macOS)
+STUB_CLAUDE_PATH="$(cd "$STUBS" && pwd -P)/claude" || exit 1
 export STUB_CLAUDE_PATH
 run_only clis
 if has 'needs you.*sudo pacman -Syu claude-code' && [ ! -f "$STATE/pm.log" ] \
@@ -324,7 +318,6 @@ else
     assert_fail "off-pin bun → NOT self-upgrading + remedy + skipped row, no upgrade run: $OUT"
 fi
 
-# bun owned by the system package manager: say who updates it, never the curl installer.
 cat > "$STUBS/pacman" <<'EOF'
 #!/bin/sh
 [ "$1" = "-Qo" ] && { echo "$2 is owned by bun 1.2.3-1"; exit 0; }

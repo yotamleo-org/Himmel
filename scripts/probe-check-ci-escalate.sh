@@ -24,8 +24,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SUITE="$SCRIPT_DIR/test-check-ci.sh"
 [ -r "$SUITE" ] || { echo "FATAL: cannot read $SUITE" >&2; exit 1; }
 
-# Every case whose verdict can turn on _cr_body_escalate: the A2 escalation
-# block, the B2 block, and the claim/retry block.
 CASES=${*:-"44 45 46 47 48 49 50 51 52 77 78 79 80 81 82 83 84 85 86 90 91 92 93"}
 
 # shellcheck source=lib/prim.sh
@@ -35,23 +33,12 @@ trap 'rm -rf "$WORK"' EXIT
 SPLICED="$WORK/spliced.sh"
 
 {
-    # 1. Setup prefix: everything above the suite's first case (the gh stub,
-    #    the run/assert helpers, the per-case overrides).
     awk '/^echo "test-check-ci\.sh"$/ { exit } { print }' "$SUITE"
-    # The prefix derives SCRIPT from its OWN location; the splice runs out of a
-    # temp dir, where that resolves to a check-ci.sh that does not exist and
-    # every case fails rc 127. Re-point it at the real script under test.
     printf 'SCRIPT_DIR=%q\nSCRIPT=%q\n' "$SCRIPT_DIR" "$SCRIPT_DIR/check-ci.sh"
-    # 2. The exact-head ledger fixture repos, which the suite builds mid-file
-    #    (the escalate cases run inside them). From the first fixture line to
-    #    the line before the first case that uses one.
     awk '/^EMPTY_LEDGER_REPO=/ { p=1 } p && /^run_in_repo /  { exit } p { print }' "$SUITE"
     echo 'echo "probe-check-ci-escalate.sh (spliced from test-check-ci.sh)"'
 } > "$SPLICED"
 
-# 3. The wanted case blocks, verbatim. A block runs from its `# <n> — ` header
-#    to the blank line that follows its assertions; the seen-a-run guard keeps
-#    a blank line inside a long comment header from ending the block early.
 for c in $CASES; do
     if ! grep -q -- "^# $c — " "$SUITE"; then
         echo "FATAL: case $c not found in $SUITE (renumbered?)" >&2

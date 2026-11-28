@@ -9,14 +9,12 @@ set -uo pipefail
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPTS/.." && pwd)"
+NATIVE_MARKER="$(sed -n "s/^ *marker='\(# [A-Z]*-2771: native invariant gate;.*\)'$/\1/p" "$SCRIPTS/adopt.sh")"
+[ -n "$NATIVE_MARKER" ] || { echo "FAIL could not read the native gate marker from adopt.sh"; exit 1; }
 CLI="$SCRIPTS/uninstall.sh"
 BIN_JS="$SCRIPTS/himmelctl/bin.js"
 MANIFEST="$SCRIPTS/install/uninstall-manifest.tsv"
 
-# The uninstaller reads path overrides from the environment; an operator's own
-# (e.g. TELEGRAM_CHANNEL_DIR pointing at the live channel) must never steer a
-# fixture run at a real directory. Cases that want an
-# override set it per command.
 unset TELEGRAM_CHANNEL_DIR BRIDGE_ROOT HIMMEL_USER_SETTINGS HIMMELCTL_CACHE_DIR \
       HIMMEL_UNINSTALL_MANIFEST HIMMEL_UNINSTALL_REPO_ROOT HIMMEL_UNINSTALL_REAL_HOME
 
@@ -39,8 +37,6 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/uninstall-ux.XXXXXX") || { echo "FAIL could not
 [ -n "$TMP" ] && [ -d "$TMP" ] || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-# Hermetic PATH (same recipe as test-uninstall.sh): no real claude/pre-commit/
-# bun/crontab/schtasks/systemctl can be reached.
 HBIN="$TMP/hbin"
 mkdir -p "$HBIN"
 # shellcheck source=lib/hermetic-path.sh
@@ -58,8 +54,6 @@ if ! host_isolated_bash_boots; then
     exit "$((FAILED > 0 ? 1 : 0))"
 fi
 
-# A claude stub that answers the read-only listings with "nothing installed"
-# and logs every call, so a dry-run that mutated plugins would show up.
 STUB="$TMP/stub"
 mkdir -p "$STUB"
 export CLAUDE_CALL_LOG="$TMP/claude-calls.log"
@@ -78,8 +72,6 @@ HOOK_SS='bash /fixture/himmel/scripts/hooks/inject-initiative.sh'
 HOOK_FOREIGN='/opt/mine/keep-me.sh'
 SETTINGS_JSON='{"env":{"HIMMEL_REPO":"/fixture/himmel","LUNA_VAULT_PATH":"/fixture/luna","KEEP":"yes"},"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"'"$HOOK_PRE"'"},{"type":"command","command":"'"$HOOK_FOREIGN"'"}]}],"SessionStart":[{"hooks":[{"type":"command","command":"'"$HOOK_SS"'"}]}]}}'
 
-# fixture <name> — a fresh HOME + project repo holding every surface the
-# manifest lists. Sets FX_HOME FX_PROJ and the state paths.
 fixture() {
     FX="$TMP/fx-$1"
     FX_HOME="$FX/home"
@@ -93,50 +85,40 @@ fixture() {
     printf '{"allowFrom":["42"]}\n' > "$FX_HOME/.claude/channels/telegram/access.json"
     printf 'x\n' > "$FX_HOME/.claude/handover/bridge/sessions/S1/inbox.jsonl"
     printf '{"scope":"user"}\n' > "$FX_HOME/.claude/himmel/install-profile.json"
-    # the runner scripts a cadence arm writes into its BAT_DIR,
-    # and the observability registry graphmap-cadence.sh registers into —
-    # neither had a manifest row, so uninstall left them behind.
     printf '#!/usr/bin/env bash\nexit 0\n' > "$FX_HOME/.claude/pipeline-cadence/run.sh"
     printf '#!/usr/bin/env bash\nexit 0\n' > "$FX_HOME/.claude/qmd-cadence/run.sh"
     printf '#!/usr/bin/env bash\nexit 0\n' > "$FX_HOME/.claude/graphmap-cadence/run.sh"
     printf '{"flows":[{"name":"graphmap","cadence_seconds":3600}],"expected_tasks":["graphmap"]}\n' \
         > "$FX_HOME/.himmel/observability.json"
-    # a config audit backup holds a copy of the .env; the audit log beside it holds key names only
     mkdir -p "$FX_HOME/.himmel/state/config-audit/backups/b1"
     printf 'FIXTURE_KEY=fixture\n' > "$FX_HOME/.himmel/state/config-audit/backups/b1/.env"
     printf '{"keys":["FIXTURE_KEY"]}\n' > "$FX_HOME/.himmel/state/config-audit/audit.jsonl"
     printf '%s\n' "$SETTINGS_JSON" > "$FX_HOME/.claude/settings.json"
     printf '%s\n' "$SETTINGS_JSON" > "$FX_PROJ/.claude/settings.json"
     git -C "$FX_PROJ" init -q 2>/dev/null
-    mkdir -p "$FX_PROJ/.git/hooks"   # a git with no template dir (CI) creates none
-    printf '#!/usr/bin/env bash\n# HIMMEL-2771: native invariant gate; lint hooks require pre-commit.\nexit 0\n' \
+    mkdir -p "$FX_PROJ/.git/hooks"
+    printf '#!/usr/bin/env bash\n%s\nexit 0\n' "$NATIVE_MARKER" \
         > "$FX_PROJ/.git/hooks/pre-commit"
     chmod 755 "$FX_PROJ/.git/hooks/pre-commit"
     : > "$CLAUDE_CALL_LOG"
 }
 
-# snap <root...> — names + content checksums, so "byte-identical" is checkable.
 snap() {
     find "$@" 2>/dev/null | LC_ALL=C sort
     find "$@" -type f -exec cksum {} + 2>/dev/null | LC_ALL=C sort
 }
 
-# run_uninstall <args...> — the executor, from the fixture project.
 run_uninstall() {
     out=$(cd "$FX_PROJ" && HOME="$FX_HOME" PATH="$STUB:$HBIN" \
         bash "$CLI" "$@" </dev/null 2>&1); rc=$?
 }
 
-# ── M1 — the manifest is well-formed and every row maps to a real step ─────
 if [ ! -f "$MANIFEST" ]; then
     fail "M1 manifest missing: $MANIFEST"
     m1_ok=0
 else
     m1_ok=1
     m1_ids=""
-    # S11: the shipped file has 9 columns; the 9th (record) names the
-    # provenance-ledger kinds install writes for the row, drawn from provenance.sh's
-    # own vocabulary, or 'none'. (The reader still accepts the 8-column form — M2/L1.)
     m1_kinds=$(sed -n 's/^_PROV_KINDS="\(.*\)"$/\1/p' "$SCRIPTS/lib/provenance.sh")
     [ -n "$m1_kinds" ] || { fail "M1 could not read _PROV_KINDS from provenance.sh"; m1_ok=0; }
     while IFS=$'\t' read -r id class surface kind env path step what record extra; do
@@ -162,10 +144,8 @@ else
     done < "$MANIFEST"
     [ "$m1_ok" -eq 1 ] && pass "M1 manifest rows well-formed"
 fi
-# The rows S11 adds: class, kind, env, step and record are the contract S6/S8 read.
-# m1_col <id> <field-no> — one column of one row.
 m1_col() { awk -F'\t' -v id="$1" -v n="$2" '$1==id{print $n}' "$MANIFEST"; }
-m1_want() { # <id> <class> <kind> <env> <step> <record>
+m1_want() {
     m1_got="$(m1_col "$1" 2)/$(m1_col "$1" 4)/$(m1_col "$1" 5)/$(m1_col "$1" 7)/$(m1_col "$1" 9)"
     if [ "$m1_got" = "$2/$3/$4/$5/$6" ]; then pass "M1 row $1 is $2/$3/$4/step $5/record $6"
     else fail "M1 row $1: got '$m1_got', want '$2/$3/$4/$5/$6'"; fi
@@ -185,15 +165,8 @@ m1_steps=$(grep -v '^#' "$MANIFEST" 2>/dev/null | awk -F'\t' '$2!="keep"{print $
 if [ "$m1_steps" = "1 2 3 4 5 6 7 8 " ]; then pass "M1 every uninstall step 1-8 is covered by a manifest row"
 else fail "M1 manifest covers steps '$m1_steps', expected 1..8"; fi
 
-# ── W1 — S11 writer-presence: every recorded row has a writer, or a named gap ──
-# A row's `record` column (M1) says install WRITES that ledger kind for it; W1
-# checks that a writer actually exists, so the column cannot drift into
-# documentation of something no code does. For each row with record != none,
-# either a colon-separated list of source files that contain a
-# provenance-writing call, or PENDING(<slice/ticket/reason>) when no writer
-# was found anywhere in the tree (a real gap, not this row's to fix).
 w1_map_ids=""
-w1_writer() { # <id> <PENDING(...)|file[:file...]>
+w1_writer() {
     w1_map_ids="$w1_map_ids $1"
     case "$2" in
         PENDING\(*\))
@@ -236,8 +209,6 @@ w1_writer workspace-trust scripts/himmelctl/bin.js
 w1_writer adopter-scripts scripts/adopt.sh
 w1_writer himmel-clone scripts/himmelctl/bin.js
 w1_writer standalone-uninstaller "PENDING(slice S13 — bundle writer not built yet)"
-# Coverage: a manifest row added later with record != none and no w1_writer
-# call above must fail here, not pass silently by never being checked.
 w1_missing=""
 while IFS=$'\t' read -r w1_id _ _ _ _ _ _ _ w1_record w1_extra; do
     case "$w1_id" in ''|'#'*) continue ;; esac
@@ -248,7 +219,6 @@ done < "$MANIFEST"
 if [ -z "$w1_missing" ]; then pass "W1 every recorded manifest row has a writer-presence entry"
 else fail "W1 rows with no writer-presence entry:$w1_missing"; fi
 
-# ── M2 — the uninstaller READS the manifest (a fixture manifest re-points it)
 fixture m2
 ALT="$FX/alt-channel"
 mkdir -p "$ALT"
@@ -263,7 +233,6 @@ assert_rc "M2 dry-run with a fixture manifest" 0 "$rc"
 assert_has "M2 the manifest's path is the one targeted" "DRY: rm -rf -- $ALT" "$out"
 assert_not_has "M2 the built-in default path is NOT re-derived" "channels/telegram" "$out"
 
-# ── D1 — himmelctl uninstall --dry-run lists everything, changes nothing ───
 fixture d1
 before="$FX/before.txt"; after="$FX/after.txt"
 snap "$FX_HOME" "$FX_PROJ" > "$before"
@@ -289,8 +258,6 @@ assert_has "D1 lists the settings keys it would remove" "env.HIMMEL_REPO" "$out"
 assert_not_has "D1 never lists a foreign hook as removed" "$HOOK_FOREIGN" "$out"
 assert_has "D1 says it is a dry run" "dry-run" "$out"
 
-# ── E06 — the preview names only items that exist on this machine ─────────────
-# A Linux/macOS install has no Windows logon task and no AUR payload.
 fixture e06
 run_uninstall --dry-run --skip-plugins
 assert_rc "E06 dry-run on a host without an AUR payload" 0 "$rc"
@@ -308,12 +275,6 @@ run_uninstall --dry-run --skip-plugins
 rm -f "$STUB/schtasks"
 assert_not_has "E06 a host with schtasks on PATH still lists no logon task" "logon task" "$out"
 
-# ── S1 — DEFAULT uninstall removes himmel's code, keeps operator state ─────
-# no --skip-tasks here (unlike the other scenarios) — the cadence
-# runner dirs are gated on it the same as cadence-jobs (removing a runner dir
-# while its scheduled entry survives would leave a broken job), so exercising
-# their removal needs the flag OFF. Safe to omit: crontab/atq/schtasks are
-# unreachable in this hermetic PATH, so step 3's job-marker code no-ops.
 fixture s1
 run_uninstall --yes --skip-plugins
 assert_rc "S1 default uninstall" 0 "$rc"
@@ -329,8 +290,6 @@ assert_has "S1 positive read-back of the user settings" "verified: no himmel wir
 assert_has "S1 positive read-back of the project settings" "verified: no himmel wiring left in $FX_PROJ/.claude/settings.json" "$out"
 assert_has "S1 footprint marks state as kept" "KEEP" "$out"
 assert_has "S1 footprint names the purge flag" "--purge-state" "$out"
-# himmel's own cadence runner dirs + observability registry are
-# code, not operator state — removed by DEFAULT, same as himmelctl-cache.
 assert_absent "S1 pipeline-cadence dir removed (himmel's own code)" "$FX_HOME/.claude/pipeline-cadence"
 assert_absent "S1 qmd-cadence dir removed (himmel's own code)" "$FX_HOME/.claude/qmd-cadence"
 assert_absent "S1 graphmap-cadence dir removed (himmel's own code)" "$FX_HOME/.claude/graphmap-cadence"
@@ -338,7 +297,6 @@ assert_absent "S1 observability registry removed (himmel's own bookkeeping)" "$F
 assert_absent "S1 config audit backups removed (each holds a .env copy)" "$FX_HOME/.himmel/state/config-audit/backups"
 assert_exists "S1 config audit log kept (key names only)" "$FX_HOME/.himmel/state/config-audit/audit.jsonl"
 
-# ── S2 — --purge-state ALSO removes operator state (distinct outcome) ──────
 fixture s2
 run_uninstall --yes --skip-tasks --skip-plugins --purge-state
 assert_rc "S2 --purge-state uninstall" 0 "$rc"
@@ -347,16 +305,11 @@ assert_absent "S2 bridge state removed" "$FX_HOME/.claude/handover/bridge"
 assert_absent "S2 himmelctl cache removed" "$FX_HOME/.claude/himmel"
 assert_not_has "S2 no himmel hook left in user settings" "inject-initiative" "$(cat "$FX_HOME/.claude/settings.json")"
 
-# ── S3 — --purge-state and --keep-telegram-state contradict: refused ───────
 fixture s3
 run_uninstall --yes --skip-tasks --skip-plugins --purge-state --keep-telegram-state
 assert_rc "S3 contradictory flags refused" 2 "$rc"
 assert_exists "S3 nothing removed on refusal" "$FX_HOME/.claude/channels/telegram/access.json"
 
-# ── K1 — deletion honours the manifest CLASS, not only the printed footprint ─
-# A manifest that re-classes himmelctl-cache as keep and telegram-channel as
-# keep must leave BOTH on disk, even with --purge-state (the footprint must not
-# say KEEP while the step deletes).
 fixture k1
 sed -e $'s/^himmelctl-cache\tcode/himmelctl-cache\tkeep/' \
     -e $'s/^telegram-channel\tstate/telegram-channel\tkeep/' "$MANIFEST" > "$FX/keep-manifest.tsv"
@@ -366,7 +319,6 @@ assert_rc "K1 uninstall with a re-classed manifest" 0 "$rc"
 assert_exists "K1 himmelctl-cache class=keep is not deleted" "$FX_HOME/.claude/himmel/install-profile.json"
 assert_exists "K1 telegram-channel class=keep survives --purge-state" "$FX_HOME/.claude/channels/telegram/access.json"
 assert_absent "K1 telegram-bridge (still state) IS purged" "$FX_HOME/.claude/handover/bridge"
-# …and the reverse: a code row re-classed as state is kept without --purge-state.
 fixture k2
 sed -e $'s/^himmelctl-cache\tcode/himmelctl-cache\tstate/' "$MANIFEST" > "$FX/state-manifest.tsv"
 out=$(cd "$FX_PROJ" && HOME="$FX_HOME" PATH="$STUB:$HBIN" HIMMEL_UNINSTALL_MANIFEST="$FX/state-manifest.tsv" \
@@ -374,10 +326,6 @@ out=$(cd "$FX_PROJ" && HOME="$FX_HOME" PATH="$STUB:$HBIN" HIMMEL_UNINSTALL_MANIF
 assert_rc "K2 uninstall with the cache re-classed as state" 0 "$rc"
 assert_exists "K2 himmelctl-cache class=state is kept by default" "$FX_HOME/.claude/himmel/install-profile.json"
 
-# ── K3 — EVERY step honours its row's class, not just steps 2 and 8 ─────────
-# Re-class the seven non-directory rows as keep: no step may act on them (no
-# --skip-* here, so only the manifest class can hold them back), each says so,
-# and the code row still removed (himmelctl-cache) proves the run was live.
 fixture k3
 sed -e $'s/^bridge-process\tcode/bridge-process\tkeep/' \
     -e $'s/^scheduled-jobs\tcode/scheduled-jobs\tkeep/' \
@@ -402,9 +350,6 @@ if [ -s "$CLAUDE_CALL_LOG" ]; then fail "K3 plugins/marketplaces class=keep stil
 else pass "K3 plugins/marketplaces class=keep made no claude call"; fi
 assert_absent "K3 the still-code cache row was removed (the run was live)" "$FX_HOME/.claude/himmel"
 
-# ── K4 — the step-2 PLAN says what the step does, per row class ────────────
-# A state row re-classed keep must not be announced as REMOVE under
-# --purge-state: the plan, the footprint and the step all read the same class.
 fixture k4
 sed -e $'s/^telegram-channel\tstate/telegram-channel\tkeep/' "$MANIFEST" > "$FX/k4-mixed.tsv"
 sed -e $'s/^telegram-channel\tstate/telegram-channel\tkeep/' \
@@ -423,7 +368,6 @@ k4_plan=$(printf '%s\n' "$out" | sed -n '/^This will:/,/^Footprint/p')
 assert_not_has "K4 both: the plan does not announce removal" "REMOVE telegram pairing" "$k4_plan"
 assert_has "K4 both: the plan says keep by manifest class" "keep telegram pairing + bridge state (manifest class keep)" "$k4_plan"
 
-# ── K5 — a kept-running bridge must not have its state deleted under it ─────
 fixture k5
 k5_man="$FX/k5-manifest.tsv"
 sed -e $'s/^bridge-process\tcode/bridge-process\tkeep/' "$MANIFEST" > "$k5_man"
@@ -435,8 +379,6 @@ else fail "K5 expected a non-zero rc, got 0"; fi
 assert_has "K5 names why" "kept running but its state" "$out"
 assert_exists "K5 the running bridge's state is not deleted" "$FX_HOME/.claude/handover/bridge/supervisor.pid"
 assert_not_has "K5 never claims completion" "Uninstall complete." "$out"
-# Controls: without --purge-state the state is kept, so nothing conflicts; with
-# no supervisor.pid there is no live bridge to protect.
 fixture k5b
 printf '99999\n' > "$FX_HOME/.claude/handover/bridge/supervisor.pid"
 out=$(cd "$FX_PROJ" && HOME="$FX_HOME" PATH="$STUB:$HBIN" HIMMEL_UNINSTALL_MANIFEST="$k5_man" \
@@ -449,7 +391,6 @@ out=$(cd "$FX_PROJ" && HOME="$FX_HOME" PATH="$STUB:$HBIN" HIMMEL_UNINSTALL_MANIF
 assert_rc "K5 control: kept bridge, no supervisor.pid, --purge-state" 0 "$rc"
 assert_absent "K5 control: state purged when no live bridge exists" "$FX_HOME/.claude/handover/bridge"
 
-# ── L1 — a malformed manifest fails closed (rc=2) with a named ERROR ────────
 fixture l1
 { cat "$MANIFEST"; grep '^himmelctl-cache' "$MANIFEST"; } > "$FX/dup-manifest.tsv"
 sed -e $'s/^himmelctl-cache\tcode\thimmelctl\tdir/himmelctl-cache\tcode\thimmelctl\tbogus/' "$MANIFEST" > "$FX/kind-manifest.tsv"
@@ -463,8 +404,6 @@ for l1_case in "dup:duplicate manifest id 'himmelctl-cache'" "kind:has kind 'bog
 done
 assert_exists "L1 nothing removed on refusal" "$FX_HOME/.claude/himmel/install-profile.json"
 
-# ── L2 — the reader takes an 8- OR 9-column row, never a 10th ─
-# 8 = the pre-record layout (older fixtures), 9 = the shipped layout with `record`.
 fixture l2
 awk -F'\t' -v OFS='\t' '/^#/||NF==0{print;next}{NF=8;print}' "$MANIFEST" > "$FX/cols8-manifest.tsv"
 sed -e $'s/^himmelctl-cache\\(.*\\)$/himmelctl-cache\\1\\textra/' "$MANIFEST" > "$FX/cols10-manifest.tsv"
@@ -478,7 +417,6 @@ assert_has "L2 a 10-column row names the column rule" "8 or 9 tab-separated colu
 out=$(cd "$FX_PROJ" && HOME="$FX_HOME" PATH="$STUB:$HBIN" bash "$CLI" --dry-run </dev/null 2>&1); rc=$?
 assert_rc "L2 the shipped 9-column manifest loads" 0 "$rc"
 
-# ── F1 — the footprint reflects --skip-* (a skipped code row is not REMOVE) ──
 fixture f1
 run_uninstall --dry-run --skip-tasks --skip-plugins --skip-hooks --skip-settings
 assert_rc "F1 dry-run with every --skip-*" 0 "$rc"
@@ -488,8 +426,6 @@ assert_not_has "F1 skipped git-hooks row is not REMOVE" "REMOVE  $FX_PROJ/.git/h
 assert_has "F1 skipped rows read SKIP" "SKIP" "$f1_fp"
 assert_has "F1 the un-skipped cache row is still REMOVE" "REMOVE  $FX_HOME/.claude/himmel" "$f1_fp"
 
-# ── R1 — read-back is independent of the unwire helper's own rc ────────────
-# A helper that exits 0 without removing anything must FAIL the uninstall.
 fixture r1
 FIXREPO="$FX/repo"
 mkdir -p "$FIXREPO/scripts/lib" "$FIXREPO/scripts/machine-setup"
@@ -501,7 +437,6 @@ assert_rc "R1 a no-op unwire (helper rc=0) fails the uninstall" 2 "$rc"
 assert_has "R1 names the hook that is still wired" "still wired" "$out"
 assert_not_has "R1 never claims completion" "Uninstall complete." "$out"
 
-# ── H1 — himmelctl passes --purge-state and --dry-run to the executor ──────
 fixture h1
 HREPO="$FX/hrepo"
 mkdir -p "$HREPO/scripts"
@@ -527,9 +462,6 @@ assert_has "H1 dry-run runs the executor's own --dry-run" "--dry-run" "$h1_args"
 assert_has "H1 dry-run carries --purge-state" "--purge-state" "$h1_args"
 assert_not_has "H1 dry-run never passes --yes" "--yes" "$h1_args"
 
-# ── L2 — the loader checks each required row's structural contract ─────────
-# Kind/step each valid on their own is not enough: a cache row of path '-' and
-# step '-' targets the literal '-' and reports the real cache absent.
 fixture l2
 sed -e $'s/\t{HOME}\\/.claude\\/himmel\t8\t/\t-\t-\t/' "$MANIFEST" > "$FX/l2-nopath-manifest.tsv"
 sed -e $'s/^user-settings\tcode\tclaude-settings\tsettings/user-settings\tcode\tclaude-settings\tdir/' "$MANIFEST" > "$FX/l2-kind-manifest.tsv"
@@ -547,12 +479,6 @@ for l2_case in "nopath:row 'himmelctl-cache' violates its contract" \
 done
 assert_exists "L2 nothing removed on refusal" "$FX_HOME/.claude/himmel/install-profile.json"
 
-# ── R2 — read-back covers statusLine and env, not only hooks ───────────────
-# Every unwire helper is a no-op (rc=0). The settings hold a himmel statusLine
-# and the three himmel env keys but no hook: the read-back must still refuse
-# (via the always-checked env.HIMMEL_REPO/LUNA_VAULT_PATH
-# rows -- statusLine and env.HANDOVER_DIR are two of the six overwrite-prone
-# rows and, with no ledger here, are KEPT rather than attempted).
 fixture r2
 R2REPO="$FX/repo"
 mkdir -p "$R2REPO/scripts/lib" "$R2REPO/scripts/machine-setup"
@@ -566,20 +492,11 @@ printf '{}\n' > "$FX_PROJ/.claude/settings.json"
 out=$(cd "$FX_PROJ" && HOME="$FX_HOME" PATH="$STUB:$HBIN" HIMMEL_UNINSTALL_REPO_ROOT="$R2REPO" \
     bash "$CLI" --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "R2 no-op unwire leaving statusLine + env fails the uninstall" 2 "$rc"
-# S6: with no ledger for this $HOME, statusLine and
-# env.HANDOVER_DIR are two of the six overwrite-prone rows -- they are KEPT
-# on purpose (masked out of the read-back) rather than attempted and then
-# caught still-wired; the no-op helper still leaves env.HIMMEL_REPO
-# (untouched by the six-row protection) genuinely wired, which is what
-# still fails this run.
 assert_has "R2 names the leftover statusLine as kept (no ledger)" "kept (no ledger): statusLine" "$out"
 assert_has "R2 names the leftover env.HIMMEL_REPO" "STILL WIRED: env.HIMMEL_REPO" "$out"
 assert_has "R2 names the leftover env.HANDOVER_DIR as kept (no ledger)" "kept (no ledger): env.HANDOVER_DIR" "$out"
 assert_not_has "R2 the intentionally retained env key is not flagged" "CLAUDE_HUD_ALLOW_EXTRA_CMD" "$out"
 assert_not_has "R2 never claims completion" "Uninstall complete." "$out"
-# Control: the real (non-no-op) helpers clear env.HIMMEL_REPO/LUNA_VAULT_PATH;
-# with no ledger, statusLine/env.HANDOVER_DIR are still kept on purpose, the
-# retained key survives either way, and the run still completes rc=0.
 fixture r2b
 printf '%s\n' "$R2_JSON" > "$FX_HOME/.claude/settings.json"
 printf '{}\n' > "$FX_PROJ/.claude/settings.json"
@@ -588,11 +505,10 @@ assert_rc "R2 control: real helpers clear env.HIMMEL_REPO/LUNA_VAULT_PATH" 0 "$r
 assert_has "R2 control: verified line printed" "verified: no himmel wiring left in $FX_HOME/.claude/settings.json" "$out"
 assert_has "R2 control: the retained env key survives" "CLAUDE_HUD_ALLOW_EXTRA_CMD" "$(cat "$FX_HOME/.claude/settings.json")"
 
-# ── K6 — the step-8 PLAN says what step 8 does, per the cache row's class ───
 fixture k6
 sed -e $'s/^himmelctl-cache\tcode/himmelctl-cache\tkeep/' "$MANIFEST" > "$FX/k6-keep.tsv"
 sed -e $'s/^himmelctl-cache\tcode/himmelctl-cache\tstate/' "$MANIFEST" > "$FX/k6-state.tsv"
-k6_run() { # <manifest> <args...>
+k6_run() {
     k6_m="$1"; shift
     out=$(cd "$FX_PROJ" && HOME="$FX_HOME" PATH="$STUB:$HBIN" HIMMEL_UNINSTALL_MANIFEST="$k6_m" \
         bash "$CLI" --dry-run --skip-tasks --skip-plugins "$@" </dev/null 2>&1); rc=$?
@@ -610,9 +526,6 @@ assert_has "K6 state with --purge-state: the plan removes" "8. REMOVE the himmel
 k6_run "$MANIFEST"
 assert_has "K6 control: the shipped code-class cache row is removed" "8. REMOVE the himmelctl cache + state" "$k6_plan"
 
-# ── K7 — the step-2 PLAN, without --purge-state, says per row what step 2 does ─
-# A row re-classed keep is never touched, so the plan must not tell the operator
-# that --purge-state would remove it (the old else-branch did, for both rows).
 sed -e $'s/^telegram-channel\tstate/telegram-channel\tkeep/' "$MANIFEST" > "$FX/k7-mixed.tsv"
 sed -e $'s/^telegram-channel\tstate/telegram-channel\tkeep/' \
     -e $'s/^telegram-bridge\tstate/telegram-bridge\tkeep/' "$MANIFEST" > "$FX/k7-keep.tsv"
@@ -628,21 +541,15 @@ assert_not_has "K7 both keep: --purge-state is not offered as a way to remove th
 k6_run "$MANIFEST"
 assert_has "K7 control: the shipped state rows still offer --purge-state" "2. KEEP telegram pairing + bridge state (pass --purge-state to remove it):" "$k6_plan"
 
-# ── DOC2 — a guarded --purge-state is documented as conditional ────────────
 if [ "$(grep -c 'still running' "$ROOT/docs/setup/updating.md")" -ge 2 ]; then pass "DOC2 updating.md qualifies --purge-state at both sites"
 else fail "DOC2 updating.md does not qualify --purge-state with the running-supervisor guard at both sites"; fi
 if grep -q 'still running' "$ROOT/docs/setup/install.md"; then pass "DOC2 install.md qualifies --purge-state"
 else fail "DOC2 install.md does not qualify --purge-state with the running-supervisor guard"; fi
 
-# ── C — the operator configuration files are state rows ────────────────────
-# ~/.himmel/himmel.conf, himmel.conf.local and config.json hold the operator's
-# behaviour config and gate policy: the footprint names them, a default
-# uninstall keeps them byte-identical, --purge-state removes them, and a
-# himmel.conf linked into a vault loses only the link.
 m1_want himmel-conf state file - 8 none
 m1_want himmel-conf-local state file - 8 none
 m1_want himmel-config-json state file - 8 none
-c_plant() { # plants the three files as regular files in the fixture HOME
+c_plant() {
     printf 'HIMMEL_INITIATIVE=opt-in\n' > "$FX_HOME/.himmel/himmel.conf"
     printf 'HIMMEL_INITIATIVE=off\n' > "$FX_HOME/.himmel/himmel.conf.local"
     printf '{"graphify":{"salus_ollama_cloud_ok":false}}\n' > "$FX_HOME/.himmel/config.json"
@@ -708,7 +615,6 @@ assert_rc "C5 --purge-state with a dangling himmel.conf link" 0 "$rc"
 assert_absent "C5 the dangling link is removed" "$FX_HOME/.himmel/himmel.conf"
 assert_not_has "C5 no error for the dangling link" "ERROR" "$out"
 
-# ── DOC — the install doc and the README link the command ──────────────────
 if grep -Eq 'himmelctl.*uninstall.*--dry-run|uninstall --dry-run' "$ROOT/docs/setup/install.md"; then pass "DOC install.md documents uninstall --dry-run"
 else fail "DOC install.md does not document uninstall --dry-run"; fi
 if grep -q 'purge-state' "$ROOT/docs/setup/install.md"; then pass "DOC install.md documents --purge-state"
@@ -716,10 +622,6 @@ else fail "DOC install.md does not document --purge-state"; fi
 if grep -Eq 'uninstall --dry-run' "$ROOT/README.md"; then pass "DOC README links the dry-run uninstall"
 else fail "DOC README does not mention uninstall --dry-run"; fi
 
-# an unset or empty $HOME is refused (rc=3) before anything else,
-# dry-run included — every {HOME} target would otherwise be root-relative.
-# Kept here, not in test-uninstall-real-home-runtime.sh: this suite never lifts
-# the wet-run fence, and a file that drops HOME may not (the static caller guard).
 out=$(env -u HOME bash "$CLI" --dry-run </dev/null 2>&1); rc=$?
 assert_rc "HOME unset is refused" 3 "$rc"
 assert_has "HOME unset names the check" "real-home check (HOME-unset)" "$out"

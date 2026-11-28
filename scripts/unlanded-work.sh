@@ -114,7 +114,6 @@ if ! git rev-parse --verify -q "${BASE}^{commit}" >/dev/null 2>&1; then
     exit 0
 fi
 
-# ── shared temp index for the apply-ability probes, cleaned up on exit ──────
 idx="$(mktemp)"
 rows_file="$(mktemp)"
 health_file="$(mktemp)"
@@ -122,14 +121,13 @@ err_file="$(mktemp)"
 trap 'rm -f "$idx" "$rows_file" "$health_file" "$err_file"' EXIT
 GIT_INDEX_FILE="$idx" git read-tree "$BASE" >/dev/null 2>&1 || true
 
-reverse_applies() { # $1 = delta text
+reverse_applies() {
     printf '%s\n' "$1" | GIT_INDEX_FILE="$idx" git apply --cached --check -R - >/dev/null 2>&1
 }
-forward_applies() { # $1 = delta text
+forward_applies() {
     printf '%s\n' "$1" | GIT_INDEX_FILE="$idx" git apply --cached --check - >/dev/null 2>&1
 }
 
-# ── worktree lookup (built once) ─────────────────────────────────────────────
 WT_PATHS=(); WT_BRANCHES=()
 _wt_path=""; _wt_branch=""
 _wt_flush() {
@@ -153,7 +151,6 @@ worktree_for_branch() {
     printf ''
 }
 
-# ── forge cache: ONE call, timeout-bounded, fail-OPEN ────────────────────────
 FORGE_OK=0
 FORGE_CACHE=""
 if [ "$FORGE_ON" = 1 ] && command -v jq >/dev/null 2>&1; then
@@ -175,24 +172,11 @@ if [ "$FORGE_ON" = 1 ] && command -v jq >/dev/null 2>&1; then
     fi
 fi
 
-# BASE_BARE: the bare branch name gh's baseRefName field reports (never a
-# remote prefix) — strip exactly one leading "<remote>/" segment from BASE
-# but ONLY when BASE is actually a
-# remote-tracking ref: a bare LOCAL --base can itself
-# be a nested branch name containing a slash (e.g. --base release/2.0), and
-# blindly stripping up to the first slash would mangle that into "2.0",
-# never matching a real merged PR's baseRefName. Confirming refs/remotes/
-# first distinguishes "origin/main" (strip "origin/") from "release/2.0"
-# (already bare, pass through unchanged).
 BASE_BARE="$BASE"
 if git rev-parse --verify -q "refs/remotes/${BASE}" >/dev/null 2>&1; then
     case "$BASE" in */*) BASE_BARE="${BASE#*/}" ;; esac
 fi
 
-# MERGED_HEADS: "<headRefOid> <number>" for every MERGED PR into
-# BASE whose head commit exists in THIS repo -- the evidence for the tip rule in
-# forge_tip_lookup. Built once; a head that was never fetched cannot be compared
-# and is left out (the fail-LOUD direction: no evidence, no LANDED).
 MERGED_HEADS=""
 if [ "$FORGE_OK" = 1 ]; then
     _mh="$(printf '%s' "$FORGE_CACHE" | jq -r --arg base "$BASE_BARE" \
@@ -205,17 +189,6 @@ if [ "$FORGE_OK" = 1 ]; then
     fi
 fi
 
-# forge_tip_lookup <tip-sha> -> "TIPMERGED\t<n>" or empty. A ref whose tip
-# EQUALS or is an ANCESTOR of a MERGED PR's final head has no commit of its own
-# that the PR did not carry into BASE -- whatever the ref is called. This is what
-# classifies a review snapshot (pr<N>, pr<N>tmp, ...) the name-keyed rule below
-# can never match. A tip AHEAD of the head is not an ancestor and
-# falls through to the git rules.
-#
-# One rev-list answers "is the tip reachable from ANY head in this slice" (the
-# tip minus everything the heads reach is empty), so a miss costs one git call
-# however many merged PRs exist, and a hit bisects to the first matching head
-# in about log2(heads) calls instead of forking merge-base per head.
 MH_OID=(); MH_NUM=()
 while read -r _o _n; do
     [ -n "$_o" ] || continue
@@ -224,7 +197,6 @@ done <<EOF
 $MERGED_HEADS
 EOF
 
-# tip_in_heads <tip> <lo> <hi> -> 0 when <tip> is reachable from MH_OID[lo..hi].
 tip_in_heads() {
     local k
     [ "$(for ((k = $2; k <= $3; k++)); do printf '^%s\n' "${MH_OID[k]}"; done | git rev-list --count --stdin "$1" 2>/dev/null)" = 0 ]
@@ -241,21 +213,6 @@ forge_tip_lookup() {
     printf 'TIPMERGED\t%s\n' "${MH_NUM[lo]}"
 }
 
-# forge_lookup <branch> <tip-sha> -> "OPEN\t<n>" or "MERGED\t<n>" (by name) or
-# "TIPMERGED\t<n>" (by tip, name-agnostic) or "CLOSED\t<n>" (a closed, unmerged
-# PR whose recorded head IS the branch's current tip) or empty (open wins). MERGED requires BOTH the PR's recorded headRefOid to equal the
-# branch's CURRENT tip AND its baseRefName to equal BASE_BARE:
-#   - tip match: a branch name can be reused/rewound after its PR merged (a
-#     mere "this branch name once had a merged PR" is not evidence the
-#     CURRENT tip's content shipped — the same trap clean-garden.sh's own
-#     PR_HEAD_MATCH check exists to close);
-#   - base match: a PR merged into some OTHER branch never necessarily
-#     landed on the configured BASE at all.
-# Either mismatch falls through to the git-based rules (3-6) instead of a
-# forge-asserted LANDED-ELSEWHERE — the FAIL-LOUD direction. OPEN carries
-# neither risk (any currently-open PR for this branch name is live
-# work-in-progress regardless of its target branch or exact pinned commit),
-# so it stays both tip- and base-agnostic.
 forge_lookup() {
     [ "$FORGE_OK" = 1 ] || return 0
     local row
@@ -268,17 +225,11 @@ forge_lookup() {
     if [ -n "$row" ]; then printf '%s\n' "$row"; return 0; fi
     row="$(forge_tip_lookup "$2")"
     if [ -n "$row" ]; then printf '%s\n' "$row"; return 0; fi
-    # A CLOSED PR counts only at the tip it was closed with: commits made after
-    # it closed are work no PR has seen, and fall through to the git rules.
     printf '%s' "$FORGE_CACHE" | jq -r --arg b "$1" --arg tip "$2" '
         [.[] | select(.headRefName==$b and .state=="CLOSED" and .headRefOid==$tip)]
         | if length > 0 then "CLOSED\t\(map(.number) | max)" else empty end' 2>/dev/null
 }
 
-# closed_pr_beyond_cache <branch> <tip-sha> -> the number of a CLOSED (unmerged)
-# PR whose head is the tip, for a branch with no row in the 1000-PR FORGE_CACHE;
-# empty otherwise. One per-branch forge call, timeout-bounded like the cache;
-# rc 1 when that call fails, so the caller can tell a failure from no match.
 closed_pr_beyond_cache() {
     local rows
     [ "$FORGE_OK" = 1 ] || return 0
@@ -287,10 +238,6 @@ closed_pr_beyond_cache() {
     printf '%s' "$rows" | jq -r --arg tip "$2" '[.[] | select(.state=="CLOSED" and .headRefOid==$tip) | .number] | max // empty' 2>/dev/null
 }
 
-# diff_failure_cause <branch> <rc> -- a readable cause for a failed delta, never
-# a bare rc. No merge base is the one known systematic case: a
-# branch whose root commit comes from another repo's history (e.g. the archived
-# private himmel) has nothing to diff against.
 diff_failure_cause() {
     local first
     if ! git merge-base "$BASE" "$1" >/dev/null 2>&1; then
@@ -303,7 +250,6 @@ diff_failure_cause() {
 
 now="$(date +%s)"
 
-# ── classify every local branch ahead of BASE ────────────────────────────────
 while IFS= read -r branch; do
     [ -n "$branch" ] || continue
 
@@ -326,15 +272,6 @@ while IFS= read -r branch; do
     key="$(printf '%s' "$branch" | grep -oiE '(himmel|luna|salus)-[0-9]+' | head -1 | tr '[:lower:]' '[:upper:]')"
     key_sha=""
     if [ -n "$key" ]; then
-        # Bracket-anchored, not a bare substring match: this repo's convention
-        # (CLAUDE.md) is every landing commit carries "[TICKET-ID]" in its
-        # subject. A bare `--grep="$key"` also matches a commit that merely
-        # DISCUSSES the ticket in its body (e.g. a triage/CR commit noting
-        # "deferred to PROJ-123") without that ticket's work ever landing —
-        # a false LANDED-ELSEWHERE, i.e. exactly the quieter-than-true
-        # misclassification the FAIL-LOUD invariant forbids. Tightening to the
-        # bracket form only ever REDUCES matches relative to the bare form, so
-        # it can only push a branch toward the louder class, never the quieter one.
         key_sha="$(git log "$BASE" --grep="\[$key\]" -E --format=%h -1 2>/dev/null)"
     fi
 
@@ -342,41 +279,17 @@ while IFS= read -r branch; do
 
     forge_row="$(forge_lookup "$branch" "$tip")"
     case "$forge_row" in
-        # KNOWN LIMITATION (deferred): ACTIVE is deliberately tip-agnostic per the
-        # ticket's own explicit rule 1 ("forge says an OPEN PR exists for
-        # this branch head -> ACTIVE") — it does not check whether local
-        # commits made AFTER the PR's last push are reflected in it. Low
-        # risk in practice: ACTIVE branches are never offered a drop
-        # command by this tool or its callers, so this is a visibility gap,
-        # not a data-loss one.
         OPEN*)   class="ACTIVE";           evidence="open PR #${forge_row#OPEN$'\t'}" ;;
         MERGED*) class="LANDED-ELSEWHERE"; evidence="merged PR #${forge_row#MERGED$'\t'}" ;;
         TIPMERGED*) class="LANDED-ELSEWHERE"; evidence="merged PR #${forge_row#TIPMERGED$'\t'} (ref tip is at or behind the PR head)" ;;
         CLOSED*) closed_pr="${forge_row#CLOSED$'\t'}" ;;
     esac
 
-    # lane-quality backups (claude/backup-<ticket>-lq-<run id>-..., the backup ref
-    # of an lq-<run id>-<task> eval worktree) carry a pinned fake commit date and
-    # are never meant to land. Anchored to that shape so an ordinary branch that
-    # merely contains such a segment is still judged on its content.
     if [ -z "$class" ] && [[ $branch =~ ^claude/backup-[0-9]+-lq-[0-9]{8}T[0-9]{6}Z- ]]; then
         class="FIXTURE"; evidence="lane-quality fixture branch, never meant to land"
     fi
 
     if [ -z "$class" ]; then
-        # Capture the exit code: a FAILED
-        # `git diff` also yields empty stdout, which the FAIL-LOUD invariant
-        # forbids treating the same as a genuinely empty (already-landed)
-        # delta -- that would silently misclassify a branch whose delta
-        # simply could not be computed as safe-to-drop. A failure routes to
-        # the loudest class instead.
-        # --binary: a plain `git diff` on a
-        # binary file emits only a "Binary files ... differ" placeholder, not
-        # the actual patch data, so `git apply --check` on it fails both
-        # probes even for a branch that genuinely, uniquely changed that
-        # file -- a false STALE/LANDED-ELSEWHERE for binary-only work. With
-        # --binary the delta embeds real (literal/delta) binary patch data
-        # apply can act on.
         delta="$(git diff --binary "${BASE}...${branch}" 2>"$err_file")" || delta_rc=$?
         if [ "$delta_rc" -ne 0 ]; then
             class="UNLANDED-LIVE"
@@ -394,9 +307,6 @@ while IFS= read -r branch; do
             [ "$age_hours" -gt "$AGE_THRESHOLD" ] && aged=1
         else
             if [ -n "$key_sha" ]; then
-                # A "[$key]" commit on main counts as the landing only when the
-                # [$key] commits there touch every file the branch changes; a
-                # file none of them touched is work that never landed.
                 missing_files="$(comm -23 \
                     <(git diff --name-only "${BASE}...${branch}" 2>/dev/null | sort -u) \
                     <(git log "$BASE" --grep="\[$key\]" -E --name-only --format= 2>/dev/null | sort -u) \
@@ -423,9 +333,6 @@ while IFS= read -r branch; do
         fi
     fi
 
-    # A branch whose tip is the head of a closed PR was opened and ruled on:
-    # not "never opened as a PR". Content already on main keeps its quieter
-    # LANDED-ELSEWHERE; a delta that could not be computed stays loud.
     if [ -n "$closed_pr" ] && [ "$delta_rc" -eq 0 ] && { [ "$class" = "UNLANDED-LIVE" ] || [ "$class" = "STALE" ]; }; then
         class="SUPERSEDED"; aged=0
         evidence="head of closed PR #${closed_pr}, never merged"
@@ -435,12 +342,7 @@ while IFS= read -r branch; do
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$class" "$branch" "$ahead" "$age_hours" "$aged" "$evidence" "$wt" >> "$rows_file"
 done < <(git for-each-ref --format='%(refname:short)' refs/heads/)
 
-# ── --health: LOST-COMMITS over local AND remote-tracking branches ───────────
-# A branch whose PR MERGED but whose tip carries commits that are in neither the
-# merged head nor BASE: work pushed after the merge that never shipped. An open
-# PR for the same name = live work, skipped. Only alarms are printed; the class
-# tables below are not.
-lost_scan() { # $1 label, $2 PR head-branch name, $3 tip
+lost_scan() {
     local label="$1" name="$2" tip="$3" info n oid k d
     local healthy=0 best_k="" best_n="" unknown_n="" base_ahead
     info="$(printf '%s' "$FORGE_CACHE" | jq -r --arg b "$name" --arg base "$BASE_BARE" '
@@ -456,9 +358,6 @@ lost_scan() { # $1 label, $2 PR head-branch name, $3 tip
             k="$(git rev-list --count "$tip" "^$oid" "^$BASE" 2>/dev/null)" || k=""
             case "$k" in ''|*[!0-9]*) unknown_n="$n"; continue ;; esac
             if [ "$k" -eq 0 ]; then healthy=1; break; fi
-            # Commits ahead of the merged head can still be on BASE under other
-            # shas (a follow-up squashed/cherry-picked elsewhere): if the delta
-            # oid..tip already reverse-applies to BASE, nothing was lost.
             d="$(git diff --binary "$oid" "$tip" 2>/dev/null)" || d="x"
             if [ -z "$d" ] || { [ "$d" != "x" ] && reverse_applies "$d"; }; then healthy=1; break; fi
             if [ -z "$best_k" ] || [ "$k" -lt "$best_k" ]; then best_k="$k"; best_n="$n"; fi
@@ -479,17 +378,11 @@ EOF
     return 0
 }
 
-# #2453: the forge deletes a branch when its PR merges, and a fetch without
-# --prune keeps the remote-tracking ref at whatever tip was last fetched. The
-# merged head is then on no advertised ref, so it is never fetched, and lost_scan
-# read every such leftover as SWEEP-ERROR. Fetch the missing merged heads of the
-# branches scanned here by sha: one bounded call that adds objects and writes no
-# ref. On failure they stay missing and still report SWEEP-ERROR (fail-loud).
-prefetch_merged_heads() { # $1 remote
+prefetch_merged_heads() {
     local remote="$1" names oid missing=()
     names="$(git for-each-ref --format='%(refname:lstrip=2)' refs/heads/; git for-each-ref --format='%(refname:lstrip=3)' "refs/remotes/$remote/")"
     while read -r oid; do
-        case "$oid" in ''|*[!0-9a-f]*) continue ;; esac   # a sha, never an option
+        case "$oid" in ''|*[!0-9a-f]*) continue ;; esac
         git cat-file -e "${oid}^{commit}" 2>/dev/null || missing+=("$oid")
     done < <(printf '%s' "$FORGE_CACHE" | jq -r --arg base "$BASE_BARE" --arg names "$names" '
         ($names | split("\n")) as $n
@@ -523,7 +416,6 @@ if [ "$HEALTH" = 1 ]; then
             [ -n "$ref" ] || continue
             name="${ref#refs/remotes/"$REMOTE_NAME"/}"
             case "$name" in HEAD|"$BASE_BARE") continue ;; esac
-            # Same name and same tip as a local branch: already judged there.
             [ "$(git rev-parse -q --verify "refs/heads/$name" 2>/dev/null)" = "$tip" ] && continue
             lost_scan "$REMOTE_NAME/$name" "$name" "$tip"
         done < <(git for-each-ref --format='%(refname)%09%(objectname)' "refs/remotes/$REMOTE_NAME/")
@@ -532,7 +424,6 @@ if [ "$HEALTH" = 1 ]; then
     exit 0
 fi
 
-# ── output ────────────────────────────────────────────────────────────────
 if [ "$TSV" = 1 ]; then
     if [ -n "$CLASS_FILTER" ]; then
         awk -F'\t' -v c="$CLASS_FILTER" '$1==c' "$rows_file"
@@ -578,20 +469,6 @@ if [ -z "$CLASS_FILTER" ] || [ "$CLASS_FILTER" = "LANDED-ELSEWHERE" ]; then
         echo "  Drop commands:"
         while IFS=$'\t' read -r c b ahead age aged ev wt; do
             [ "$c" = "LANDED-ELSEWHERE" ] || continue
-            # printf '%q', not a double-quoted
-            # %s: a git ref name may legally contain "$(...)", backticks, or a
-            # literal single/double quote (check-ref-format does not forbid any
-            # of them) — a double-quoted value still expands command
-            # substitution inside a shell, so a printed command copy-pasted
-            # from a maliciously or accidentally named ref could execute
-            # injected shell syntax. %q is bash's own shell-safe quoting.
-            # No --force: plain `git
-            # worktree remove` already refuses when the worktree carries any
-            # uncommitted or untracked change, so it is the operator's own
-            # natural pause point before anything is discarded. --force
-            # bypasses that safety check entirely -- advertising it by
-            # default would make a copy-pasted "safe to drop" command able
-            # to destroy real uncommitted work sitting in the worktree.
             [ -n "$wt" ] && printf '    git worktree remove %q\n' "$wt"
             printf '    git branch -D %q\n' "$b"
         done < "$rows_file"

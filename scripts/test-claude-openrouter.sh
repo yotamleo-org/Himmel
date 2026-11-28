@@ -16,9 +16,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 LAUNCHER="$HERE/claude-openrouter"
 REAL_MATRIX="$HERE/guardrails/egress-matrix.json"
 
-t() { # t <name> <expected-exit> — runs launcher in the prepared sandbox.
-  # OR_CWD (optional) pins CLAUDE_OPENROUTER_CWD so the egress consult
-  # classifies a chosen corpus without the test having to chdir there.
+t() {
   local name="$1" want="$2"; shift 2
   ( cd "$WORK" && HOME="$FAKEHOME" PATH="$BIN:$PATH" OPENROUTER_API_KEY="${KEY-}" \
       CLAUDE_OPENROUTER_DOTENV_ROOT="$WORK" \
@@ -34,11 +32,11 @@ t() { # t <name> <expected-exit> — runs launcher in the prepared sandbox.
   fi
 }
 
-setup() { # fresh sandbox: fake HOME with minimal ~/.claude, mock claude in BIN
+setup() {
   unset OPENROUTER_MODEL OPENROUTER_HAIKU OPENROUTER_SONNET OPENROUTER_OPUS WORKER_SESSION_LANE
   FAKEHOME="$(mktemp -d)"; WORK="$(mktemp -d)"; BIN="$(mktemp -d)"
-  MATRIX=""   # empty -> t() defaults to the REAL matrix (no openrouter cell)
-  API_BASE="http://127.0.0.1:1/api/v1"   # fast-failing loopback -> credit UNKNOWN, no network
+  MATRIX=""
+  API_BASE="http://127.0.0.1:1/api/v1"
   mkdir -p "$FAKEHOME/.claude"
   printf '{"model":"claude-fable-5[1m]","env":{"ANTHROPIC_MODEL":"x","CLAUDE_CODE_AUTO_MODE_SERVER":"1","HIMMEL_INITIATIVE":"1"}}' \
     > "$FAKEHOME/.claude/settings.json"
@@ -57,9 +55,6 @@ done
 exit 0
 MOCK
   chmod +x "$BIN/claude"
-  # curl stub: the credit probe is a launch GATE now, so every test
-  # needs a deterministic balance. Body comes from $BIN/credits.json (default: $20
-  # remaining); a missing file makes the stub fail like an unreachable API.
   printf '{"data":{"total_credits":21,"total_usage":1}}' > "$BIN/credits.json"
   printf '{"data":{"limit":null,"limit_remaining":null}}' > "$BIN/key.json"
 cat > "$BIN/curl" <<'CURLSTUB'
@@ -75,8 +70,6 @@ CURLSTUB
   export MOCK_ARGV_OUT="$WORK/claude-argv.txt"
 }
 
-# A hermetic matrix that DECLARES openrouter + an explicit allow cell (the only
-# shape under which the lane may proceed). write_allow_matrix <path>.
 write_allow_matrix() {
   cat > "$1" <<'JSON'
 { "providers": { "openrouter": { "region": "US", "note": "test fixture" } },
@@ -85,9 +78,6 @@ write_allow_matrix() {
 JSON
 }
 
-# A hermetic matrix that DECLARES openrouter but offers ONLY a wildcard-provider
-# allow (provider:"*", never provider:"openrouter"). The lane must STILL refuse —
-# a wildcard allow does not authorize a new third-party path. write_wildcard_matrix <path>.
 write_wildcard_matrix() {
   cat > "$1" <<'JSON'
 { "providers": { "openrouter": { "region": "US", "note": "test fixture" } },
@@ -96,10 +86,6 @@ write_wildcard_matrix() {
 JSON
 }
 
-# purpose-scoped fixtures. The matrix's rules are
-# (corpus, provider, purpose) cells and the launcher performs INFERENCE, so an
-# allow scoped to a DIFFERENT purpose must not authorize the lane, while an
-# explicit "inference" cell must (the "*" case is write_allow_matrix above).
 write_other_purpose_matrix() {
   cat > "$1" <<'JSON'
 { "providers": { "openrouter": { "region": "US", "note": "test fixture" } },
@@ -116,11 +102,6 @@ write_inference_purpose_matrix() {
 JSON
 }
 
-# first-match-wins fixtures. An explicit deny placed
-# ABOVE a later permissive openrouter row must win — the real matrix depends on
-# that ordering, and a gate that scanned past the deny for a later allow would
-# silently void every explicit vault deny the moment a wildcard-corpus allow is
-# ratified. write_deny_then_allow_matrix <path>.
 write_deny_then_allow_matrix() {
   cat > "$1" <<'JSON'
 { "providers": { "openrouter": { "region": "US", "note": "test fixture" } },
@@ -130,9 +111,6 @@ write_deny_then_allow_matrix() {
 JSON
 }
 
-# A "conditional" cell is permitted ONLY while its condition holds; this
-# launcher cannot evaluate matrix conditions, so it must fail closed rather than
-# treat the cell as an unconditional allow. write_conditional_matrix <path>.
 write_conditional_matrix() {
   cat > "$1" <<'JSON'
 { "providers": { "openrouter": { "region": "US", "note": "test fixture" } },
@@ -141,15 +119,10 @@ write_conditional_matrix() {
 JSON
 }
 
-# --- T1: missing key -> exit 2, claude never launched
 setup; KEY=""
 t "missing key exits 2" 2
 [ ! -f "$WORK/child-env.txt" ] || { echo "FAIL: claude launched without key"; FAILS=$((FAILS+1)); }
 
-# --- T2 (CENTERPIECE): the real matrix allows ONLY himmel-code + handover-state
-# An UNCLASSIFIED cwd (temp dir -> corpus
-# "unknown") refuses fail-closed with exit 3, claude never launched, and the
-# message names the corpus with no permitting cell.
 setup; KEY="or-test-123"
 t "real matrix refuses unclassified cwd fail-closed" 3
 grep -q "REFUSED" "$WORK/out.txt" || { echo "FAIL: no REFUSED line"; FAILS=$((FAILS+1)); }
@@ -157,14 +130,10 @@ grep -qi "no egress-matrix cell permits" "$WORK/out.txt" || { echo "FAIL: refusa
 grep -qi "unknown" "$WORK/out.txt" || { echo "FAIL: refusal does not name the unknown corpus"; FAILS=$((FAILS+1)); }
 [ ! -f "$WORK/child-env.txt" ] || { echo "FAIL: claude launched past the egress refusal"; FAILS=$((FAILS+1)); }
 
-# --- T2d: the DECLARED real-matrix cell authorizes a himmel-code cwd (the
-# ruling's first allow). CLAUDE_OPENROUTER_CWD pins the corpus classification
-# to this checkout without chdir-ing the harness out of its sandbox.
 setup; KEY="or-test-123"; OR_CWD="$HERE/.."
 t "real matrix allows himmel-code cwd (declared cell)" 0
 grep -q "ANTHROPIC_AUTH_TOKEN=or-test-123" "$WORK/child-env.txt" || { echo "FAIL: declared cell did not launch himmel-code"; FAILS=$((FAILS+1)); }
 
-# --- T2f: a foreign git repo nested inside the checkout is not himmel-code.
 setup; KEY="or-test-123"
 NESTED="$(mktemp -d "$HERE/../.nested-foreign.XXXXXX")" || exit 1
 git -C "$NESTED" init -q
@@ -173,9 +142,6 @@ t "real matrix refuses a foreign repo nested in the checkout" 3
 rm -rf "$NESTED"
 grep -qi "unknown" "$WORK/out.txt" || { echo "FAIL: nested foreign repo not classified unknown"; FAILS=$((FAILS+1)); }
 
-# --- T2e: the real matrix DENIES a luna vault cwd even with the provider
-# declared (vault corpora stay DENY per the ruling; the explicit deny row, not
-# the wildcard, is what a future rule cannot silently shadow).
 setup; KEY="or-test-123"
 mkdir -p "$WORK/vault"
 SAVED_LVP="${LUNA_VAULT_PATH-}"
@@ -187,23 +153,16 @@ grep -q "REFUSED" "$WORK/out.txt" || { echo "FAIL: no REFUSED line for luna cwd"
 if [ -n "$SAVED_LVP" ]; then LUNA_VAULT_PATH="$SAVED_LVP"; export LUNA_VAULT_PATH; else unset LUNA_VAULT_PATH; fi
 unset OR_CWD
 
-# --- T2b: --force does NOT bypass the egress gate (no proceed-anyway override)
 setup; KEY="or-test-123"
 t "egress refusal survives --force" 3 --force
 [ ! -f "$WORK/child-env.txt" ] || { echo "FAIL: --force bypassed the egress refusal"; FAILS=$((FAILS+1)); }
 
-# --- T2c: declaring the provider alone is NOT enough — a wildcard-provider allow
-# (provider:"*") must not authorize the new third-party path. Only an EXPLICIT
-# provider:"openrouter" rule permits the lane.
 setup; KEY="or-test-123"
 write_wildcard_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "wildcard-provider allow still refuses" 3
 grep -qi "no egress-matrix cell permits" "$WORK/out.txt" || { echo "FAIL: wildcard refusal message wrong"; FAILS=$((FAILS+1)); }
 [ ! -f "$WORK/child-env.txt" ] || { echo "FAIL: wildcard allow let the lane proceed"; FAILS=$((FAILS+1)); }
 
-# --- T3: declared openrouter + explicit allow cell -> exit 0 and the full env
-# contract reaches the child (base URL = Anthropic endpoint, auth from the key,
-# Claude 1M model pin, 1M auto-compact window, per-lane config dir).
 setup; KEY="or-test-123"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "declared cell launches" 0
@@ -218,15 +177,8 @@ for pair in \
   "CLAUDE_CONFIG_DIR=$FAKEHOME/.claude-openrouter"; do
   grep -qxF "$pair" "$WORK/child-env.txt" || { echo "FAIL: child env missing $pair"; FAILS=$((FAILS+1)); }
 done
-# ANTHROPIC_API_KEY must reach the child EXPLICITLY EMPTY (whole-line match): the
-# empty key is load-bearing — it is what forces the SDK onto the OpenRouter path
-# (verified 2026-08-15; every OpenRouter Claude Code example carries this shape).
 grep -qxF "ANTHROPIC_API_KEY=" "$WORK/child-env.txt" || { echo "FAIL: ANTHROPIC_API_KEY not exported empty"; FAILS=$((FAILS+1)); }
 
-# --- T3a: the un-swept claude-hud.json path (new, alongside
-# the legacy plugins/claude-hud/config.json) is seeded, staleness-tracked and
-# mirror-deleted too — a lane must not lose the HUD after an operator's box
-# has migrated off the legacy path.
 setup; KEY="or-test-123"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 printf '{"display":{"customLineCommand":"new-path"}}\n' > "$FAKEHOME/.claude/claude-hud.json"
@@ -241,22 +193,16 @@ rm -f "$FAKEHOME/.claude/claude-hud.json"
 t "deleted new-path hud source mirrors removal" 0
 [ ! -f "$FAKEHOME/.claude-openrouter/claude-hud.json" ] || { echo "FAIL: stale claude-hud.json (new path) survived source deletion"; FAILS=$((FAILS+1)); }
 
-# --- a settings env CLAUDE_CODE_AUTO_MODE_SERVER beats the launcher export, so the seed must strip it
 [ -f "$FAKEHOME/.claude-openrouter/settings.json" ] || { echo "FAIL: seeded settings.json missing"; FAILS=$((FAILS+1)); }
 grep -q "HIMMEL_INITIATIVE" "$FAKEHOME/.claude-openrouter/settings.json" || { echo "FAIL: seeded settings.json unreadable or lost the kept env key (matcher control)"; FAILS=$((FAILS+1)); }
 ! grep -q "CLAUDE_CODE_AUTO_MODE_SERVER" "$FAKEHOME/.claude-openrouter/settings.json" 2>/dev/null || { echo "FAIL: env.CLAUDE_CODE_AUTO_MODE_SERVER survived the seed"; FAILS=$((FAILS+1)); }
 
-# --- T3b: model pin — the pinned model is a Claude slug AND the window is the 1M
-# tier.
 setup; KEY="or-test-123"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "model pin is a Claude 1M tier" 0
 grep -qE "ANTHROPIC_MODEL=anthropic/claude" "$WORK/child-env.txt" || { echo "FAIL: model is not a Claude slug"; FAILS=$((FAILS+1)); }
 grep -qF "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000" "$WORK/child-env.txt" || { echo "FAIL: context window is not the 1M tier"; FAILS=$((FAILS+1)); }
 
-# --- the client classifier side query carries no reasoning and the gateway 400s on a
-# mandatory-reasoning slug, so the launcher must hand the child a thinking body (the `thinking` shape
-# is what worked live; `reasoning.effort` did not). A caller-set CLAUDE_CODE_EXTRA_BODY wins.
 grep -qF 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"enabled","budget_tokens":2048}}' "$WORK/child-env.txt" || { echo "FAIL: child lacks the default thinking EXTRA_BODY"; FAILS=$((FAILS+1)); }
 setup; KEY="or-test-123"; export CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}'
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
@@ -264,32 +210,24 @@ t "caller EXTRA_BODY launches" 0
 grep -qF 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"disabled"}}' "$WORK/child-env.txt" || { echo "FAIL: caller-set EXTRA_BODY was overwritten"; FAILS=$((FAILS+1)); }
 unset CLAUDE_CODE_EXTRA_BODY
 
-# --- T3c: OPENROUTER_MODEL override reaches the child verbatim
 setup; KEY="or-test-123"; export OPENROUTER_MODEL="anthropic/claude-sonnet-5"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "model override launches" 0
 grep -qF "ANTHROPIC_MODEL=anthropic/claude-sonnet-5" "$WORK/child-env.txt" || { echo "FAIL: OPENROUTER_MODEL override did not reach child"; FAILS=$((FAILS+1)); }
 unset OPENROUTER_MODEL
 
-# --- T3d: OPENROUTER_ANTHROPIC_BASE_URL override reaches the child
 setup; KEY="or-test-123"; export OPENROUTER_ANTHROPIC_BASE_URL="http://127.0.0.1:7777"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "base-url override launches" 0
 grep -qF "ANTHROPIC_BASE_URL=http://127.0.0.1:7777" "$WORK/child-env.txt" || { echo "FAIL: base-url override did not reach child"; FAILS=$((FAILS+1)); }
 unset OPENROUTER_ANTHROPIC_BASE_URL
 
-# --- T3e: an ambient non-empty ANTHROPIC_API_KEY is NEUTRALIZED — the launcher
-# exports it empty regardless of what the calling shell carries (an inherited
-# key would pull the SDK back onto its Anthropic-native auth path).
 setup; KEY="or-test-123"; export ANTHROPIC_API_KEY="sk-ant-ambient-999"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "ambient ANTHROPIC_API_KEY neutralized to empty" 0
 grep -qxF "ANTHROPIC_API_KEY=" "$WORK/child-env.txt" || { echo "FAIL: ambient ANTHROPIC_API_KEY not neutralized"; FAILS=$((FAILS+1)); }
 unset ANTHROPIC_API_KEY
 
-# --- T3e2: a session started from another Claude session's Bash tool must not
-# inherit that session's job dir or messaging socket/token: claude would adopt the
-# launcher's name from the job's state.json and route messages as the launcher.
 setup; KEY="or-test-123"
 export CLAUDE_JOB_DIR=/nonexistent/jobs/launcher CLAUDE_CODE_MESSAGING_SOCKET=/nonexistent/launcher.sock CLAUDE_CODE_MESSAGING_TOKEN=launcher-token
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
@@ -300,11 +238,6 @@ for _v in CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKE
 done
 unset CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN
 
-# --- T3f/T3g/T3h: the egress gate is PURPOSE-aware. The launcher
-# performs inference, so (f) an allow scoped to a DIFFERENT purpose must NOT
-# authorize it (still exit 3, claude never launched, refusal names the purpose),
-# (g) a purpose:"*" rule still authorizes (no regression), and (h) an explicit
-# purpose:"inference" rule authorizes.
 setup; KEY="or-test-123"
 write_other_purpose_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "other-purpose allow still refuses" 3
@@ -313,7 +246,7 @@ grep -qi "purpose" "$WORK/out.txt" || { echo "FAIL: refusal does not name the pu
 [ ! -f "$WORK/child-env.txt" ] || { echo "FAIL: other-purpose allow let the lane proceed"; FAILS=$((FAILS+1)); }
 
 setup; KEY="or-test-123"
-write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"   # purpose: "*"
+write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "purpose-wildcard allow still authorizes" 0
 grep -q "ANTHROPIC_AUTH_TOKEN=or-test-123" "$WORK/child-env.txt" || { echo "FAIL: purpose-* cell did not launch"; FAILS=$((FAILS+1)); }
 
@@ -322,13 +255,6 @@ write_inference_purpose_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "inference-purpose allow authorizes" 0
 grep -q "ANTHROPIC_AUTH_TOKEN=or-test-123" "$WORK/child-env.txt" || { echo "FAIL: inference-purpose cell did not launch"; FAILS=$((FAILS+1)); }
 
-# --- T3i/T3j: the gate honours the matrix's FIRST-MATCH-WINS
-# semantics. (i) An explicit deny placed ABOVE a later permissive openrouter row
-# must WIN — the real matrix relies on exactly this ordering to keep its vault
-# denies effective above any future wildcard-corpus allow. (j) A "conditional"
-# cell is permitted only while its condition holds, and this launcher cannot
-# evaluate matrix conditions, so it must fail CLOSED rather than launch as if
-# the cell were unconditional.
 setup; KEY="or-test-123"
 write_deny_then_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "earlier deny wins over a later permissive row" 3
@@ -340,14 +266,11 @@ write_conditional_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "conditional cell fails closed" 3
 [ ! -f "$WORK/child-env.txt" ] || { echo "FAIL: conditional cell launched unconditionally"; FAILS=$((FAILS+1)); }
 
-# --- T4: key never echoed to stdout/stderr
 setup; KEY="or-test-123"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "no key echo" 0
 grep -q "or-test-123" "$WORK/out.txt" && { echo "FAIL: key echoed"; FAILS=$((FAILS+1)); }
 
-# --- T5: key resolvable from a repo .env ONLY (the load_dotenv path), incl.
-# surrounding-quote strip. gitleaks markers required on dummy key lines.
 setup; KEY=""
 printf 'OPENROUTER_API_KEY=from-dotenv-456\n' > "$WORK/.env"  # gitleaks:allow
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
@@ -360,10 +283,6 @@ write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "quoted .env key launches" 0
 grep -qF "ANTHROPIC_AUTH_TOKEN=quoted-val-789" "$WORK/child-env.txt" || { echo "FAIL: surrounding quotes not stripped from key"; FAILS=$((FAILS+1)); }  # gitleaks:allow
 
-# --- T6: PHI refusal — .salus marker and phi-roots both refuse
-# with exit 3 EVEN under a declared allow cell (PHI is absolute, no override),
-# matching the sibling structure.: the marker-based guard is inert on
-# the real vault, but its STRUCTURE is what this asserts.
 setup; KEY="or-test-123"; touch "$WORK/.salus"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "salus refuses despite declared cell" 3
@@ -375,9 +294,6 @@ printf '%s\n' "$WORK" > "$FAKEHOME/.config/claude-glm/phi-roots"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "phi-root refuses despite declared cell + --force" 3 --force
 
-# --- T7: egress-denylist -> refuse without --force, proceed with it (under a
-# declared cell). The path denylist keeps the --force override the siblings carry;
-# the egress MATRIX does not (T2b).
 setup; KEY="or-test-123"
 mkdir -p "$FAKEHOME/.config/claude-glm"
 printf '%s\n' "$WORK" > "$FAKEHOME/.config/claude-glm/egress-denylist"
@@ -385,10 +301,6 @@ write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "denylist refuses under declared cell" 3
 t "denylist + --force proceeds under declared cell" 0 --force
 
-# --- T8: a broken/missing node fails CLOSED — the egress matrix cannot be
-# consulted, so claude is NEVER launched un-audited.
-# Simulated with a node shim that exits 127 (command -v still finds it, so the
-# presence guard passes; the consultation then propagates the nonzero exit).
 setup; KEY="or-test-123"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 cat > "$BIN/node" <<'NODESHIM'
@@ -404,9 +316,6 @@ if [ "$t8_rc" -eq 0 ]; then echo "FAIL: broken node launched (exit 0)"; cat "$WO
 [ ! -f "$WORK/child-env.txt" ] || { echo "FAIL: launched claude with a broken node"; FAILS=$((FAILS+1)); }
 rm -f "$BIN/node"
 
-# --- T9: the credit probe is a launch GATE. An UNKNOWN balance or
-# one below OPENROUTER_MIN_CREDIT_USD (default 3) refuses with exit 5 and never
-# launches claude; a balance at/above the floor launches and prints the line.
 setup; KEY="or-test-123"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 rm -f "$BIN/credits.json"
@@ -427,10 +336,6 @@ OPENROUTER_MIN_CREDIT_USD=junk t "garbage floor falls back to 3 (3.00 admitted)"
 printf '{"data":{"total_credits":21,"total_usage":20}}' > "$BIN/credits.json"
 OPENROUTER_MIN_CREDIT_USD=junk t "garbage floor falls back to 3 (1.00 refused)" 5
 
-# --- T9b: the per-key MONTHLY cap (GET /key limit_remaining) gates too:
-# a 403 "Key limit exceeded" hit a real probe while /credits still showed $19+.
-# limit null = no cap (launch); an unreadable /key refuses; limit_remaining under
-# the floor or exhausted refuses; otherwise the smaller figure is reported.
 setup; KEY="or-test-123"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 printf '{"data":{"limit":10,"limit_remaining":1.5}}' > "$BIN/key.json"
@@ -452,7 +357,6 @@ t "smaller of credit 20.00 and key 19.50 reported" 0
 # shellcheck disable=SC2016  # literal $ in the expected text
 grep -q 'effective balance \$19.50 (key limit_remaining)' "$WORK/out.txt" || { echo "FAIL: effective balance line missing"; FAILS=$((FAILS+1)); }
 
-# --- T9c: unknown JSON types and sub-cent balances must never pass admission.
 setup; KEY="or-test-123"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 for bad in null true '""' '"20"'; do
@@ -477,7 +381,6 @@ t "unrounded key 2.999 below floor refuses" 5
 OPENROUTER_MIN_CREDIT_USD=NaN t "non-finite floor falls back to 3" 5
 OPENROUTER_MIN_CREDIT_USD=Infinity t "infinite floor falls back to 3" 5
 
-# --- T9d: non-worker Haiku overrides retain their own identity in the label.
 setup; KEY="or-test-123"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 OPENROUTER_HAIKU=anthropic/claude-haiku-4.5 t "non-worker Haiku override launches" 0
@@ -487,7 +390,6 @@ else
   echo 'FAIL: non-worker Haiku label names the wrong model'; FAILS=$((FAILS+1))
 fi
 
-# --- tiers stay independent, including in a managed worker.
 setup; KEY="or-test-123"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 for lane in standalone openrouter; do
@@ -500,7 +402,6 @@ for lane in standalone openrouter; do
     grep -qxF "$pair" "$WORK/child-env.txt" || { echo "FAIL: independent tiers missing $pair"; FAILS=$((FAILS+1)); }
   done
   for tier in HAIKU SONNET OPUS; do
-    # Cross-family overrides are intentional: the operator chooses the slug.
     export "OPENROUTER_$tier=anthropic/claude-sonnet-4.6"
     WORKER_SESSION_LANE="$lane" t "$tier override ($lane)" 0
     grep -qxF "ANTHROPIC_DEFAULT_${tier}_MODEL=anthropic/claude-sonnet-4.6" "$WORK/child-env.txt" || { echo "FAIL: $tier override lost"; FAILS=$((FAILS+1)); }
@@ -516,20 +417,16 @@ for lane in standalone openrouter; do
   done
 done
 
-# --- T10: claude flags pass through verbatim; leading --reseed is consumed
 setup; KEY="or-test-123"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "passthrough launch" 0 --reseed -p hello -d
 grep -qF -- "-p hello -d" "$WORK/claude-argv.txt" || { echo "FAIL: claude flags not passed verbatim"; FAILS=$((FAILS+1)); }
 grep -qF -- "--reseed" "$WORK/claude-argv.txt" && { echo "FAIL: --reseed leaked to claude argv"; FAILS=$((FAILS+1)); }
 
-# --- T11: launcher propagates claude's exit code
 setup; KEY="or-test-123"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "exit code propagates from claude" 7 --mock-exit-7
 
-# --- T12: first launch under a declared cell seeds the config dir; credentials
-# NEVER copied.
 setup; KEY="or-test-123"
 mkdir -p "$FAKEHOME/.claude/commands" "$FAKEHOME/.claude/plugins/marketplaces"
 printf 'x' > "$FAKEHOME/.claude/CLAUDE.md"

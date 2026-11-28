@@ -25,7 +25,6 @@ export KEY='{"data":{"limit":10,"limit_remaining":7.5}}'
 PASS=0; FAIL=0
 check() { if [ "$2" = "$3" ]; then PASS=$((PASS+1)); echo "ok - $1"; else FAIL=$((FAIL+1)); echo "FAIL - $1: want=$2 got=$3"; fi; }
 run() { bash "$HERE/lanes/openrouter-cost.sh" "$@" 2>"$W/err"; }
-# A missing min(balance, key remaining) calculation misreports available spend.
 check 'capped key is effective minimum' 'balance=7.50:key-limit_remaining spend=?' "$(run)"
 export KEY='{"data":{"limit":100,"limit_remaining":50}}'
 check 'credits are effective minimum' 'balance=16.00:credit spend=?' "$(run)"

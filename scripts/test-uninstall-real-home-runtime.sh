@@ -15,11 +15,6 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CLI="$HERE/uninstall.sh"
 FAILED=0
-# physical temp root. On macOS /tmp is a symlink to /private/tmp,
-# and uninstall.sh's real-home check (a) refuses a $HOME whose physical path
-# differs from its spelling — case (s3) builds its scratch HOME under $TMP and
-# was refused on the nightly. TMPDIR is canonicalised (not TMP itself) so the
-# mktemp line stays a scratch shape for test-uninstall-real-home-callers.sh.
 TMPDIR=$(cd "${TMPDIR:-/tmp}" && pwd -P) || { echo "FAIL could not canonicalise temp root"; exit 1; }
 export TMPDIR
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/uninstall-realhome.XXXXXX") || { echo "FAIL could not create temp dir"; exit 1; }
@@ -55,8 +50,6 @@ if ! host_isolated_bash_boots; then
     exit 0
 fi
 
-# mk_fake <dir> — a fake "real home" carrying sentinels in every place a wet
-# uninstall would remove (the cache, state dirs) or rewrite (settings).
 mk_fake() {
     mkdir -p "$1/.claude/himmel" "$1/.claude/channels/telegram" "$1/.claude/handover/bridge" "$1/.himmel"
     printf 'sentinel\n' > "$1/.claude/himmel/sentinel"
@@ -74,16 +67,12 @@ FAKE="$TMP/fakereal"
 mk_fake "$FAKE"
 
 FLAGS=(--purge-state --yes --skip-tasks --skip-plugins --skip-hooks)
-# (scratch HOME prefix) run_wet [VAR=val ...] — a fence-lifted wet run against the
-# HOME given on the call (always a literal "$TMP/..." spelling, so the static
-# caller guard scripts/test-uninstall-real-home-callers.sh can trace it), cwd in scratch, the
-# seam naming $FAKE. Output in $out, rc in $rc.
 run_wet() {
     out=$(cd "$TMP/cwd" && env PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 \
         HIMMEL_UNINSTALL_TEST_REAL_HOME="$FAKE" "$@" \
         bash "$CLI" "${FLAGS[@]}" </dev/null 2>&1); rc=$?
 }
-expect_refused() {  # <label> <check-name> [fake real home, default $FAKE]
+expect_refused() {
     local _f="${3:-$FAKE}"
     if [ "$rc" -eq 3 ]; then pass "$1: rc=3"; else fail "$1: expected rc=3, got $rc — $out"; fi
     case "$out" in
@@ -93,49 +82,37 @@ expect_refused() {  # <label> <check-name> [fake real home, default $FAKE]
     case "$out" in *"Uninstall complete."*) fail "$1: claimed completion" ;; esac
     if fake_intact "$_f"; then pass "$1: fake real home untouched"; else fail "$1: fake real home was modified"; mk_fake "$_f"; fi
 }
-# mk_scratch <dir> — a genuine scratch HOME carrying a himmel cache to remove.
 mk_scratch() { rm -rf "$1"; mkdir -p "$1/.claude/himmel"; printf 'x\n' > "$1/.claude/himmel/install-profile.json"; }
 
-# (a) portal: $HOME is a symlink to the real home.
 mkdir -p "$TMP/a"
 ln -s "$FAKE" "$TMP/a/home"
 HOME="$TMP/a/home" run_wet
 expect_refused "(a) HOME symlink portal" a
 
-# (a2) another spelling of the real home itself is NOT the lexical
-# pass-through (only trailing slashes are trimmed) and resolves into it.
 HOME="$FAKE/." run_wet
 expect_refused "(a2) \$R/. spelling for HOME" a
 HOME="$TMP/./fakereal" run_wet
 expect_refused "(a3) \$TMP/./fakereal spelling for HOME" a
 
-# (b) nested portal: $HOME is scratch, $HOME/.claude links to the real .claude.
 mkdir -p "$TMP/b/home"
 ln -s "$FAKE/.claude" "$TMP/b/home/.claude"
 HOME="$TMP/b/home" run_wet
 expect_refused "(b) nested .claude portal" b
 
-# (c) an override target aimed into the real .claude with a scratch HOME.
 mkdir -p "$TMP/c/home"
 HOME="$TMP/c/home" run_wet HIMMELCTL_CACHE_DIR="$FAKE/.claude/himmel"
 expect_refused "(c) HIMMELCTL_CACHE_DIR override into the real .claude" c
 HOME="$TMP/c/home" run_wet HIMMEL_PROVENANCE_DIR="$FAKE/.himmel"
 expect_refused "(c2) HIMMEL_PROVENANCE_DIR override into the real home" c
 
-# (c3) a deeper portal: a real scratch .claude whose himmel/ links to the real one.
 mkdir -p "$TMP/c3/home/.claude"
 ln -s "$FAKE/.claude/himmel" "$TMP/c3/home/.claude/himmel"
 HOME="$TMP/c3/home" run_wet
 expect_refused "(c3) \$HOME/.claude/himmel portal" c
 
-# (c4) $HOME is an ANCESTOR of the real home: an override target inside the
-# real .claude is also under $HOME, which must not exempt it.
 HOME="$TMP" run_wet HIMMELCTL_CACHE_DIR="$FAKE/.claude/himmel"
 expect_refused "(c4) HOME an ancestor of the real home, override into the real .claude" c
 
-# (b2)/(c5) the real home's own .claude and .himmel are symlinks OUT of it
-# (a dotfiles layout): a scratch HOME whose .claude or .himmel points at the
-# same physical directory is refused although nothing resolves under $FAKE3.
 mk_fake "$TMP/ext3"
 FAKE3="$TMP/fake3"
 mkdir -p "$FAKE3"
@@ -150,9 +127,6 @@ ln -s "$TMP/ext3/.himmel" "$TMP/c5/home/.himmel"
 HOME="$TMP/c5/home" run_wet HIMMEL_UNINSTALL_TEST_REAL_HOME="$FAKE3"
 expect_refused "(c5) scratch .himmel links to the real .himmel's physical dir" c "$FAKE3"
 
-# (c6)-(c9) targets that do not derive from $HOME: repo-rooted rows (the hooks
-# dir, project settings), an absolute manifest path, and a core.hooksPath —
-# each aimed into the fake real home while $HOME is a genuine scratch dir.
 mkdir -p "$FAKE/repo/.git/hooks" "$FAKE/repo/.claude"
 printf 'sentinel\n' > "$FAKE/repo/.git/hooks/pre-commit"
 printf '{"sentinel":true}\n' > "$FAKE/repo/.claude/settings.json"
@@ -185,8 +159,6 @@ else
     pass "(c9) skipped: no git on this host"
 fi
 
-# (c10) a DEEPER symlink out of the real home: the real .claude/himmel links
-# to an external dir, and a scratch HOME's own .claude/himmel links there too.
 mk_fake "$TMP/fake10"
 mkdir -p "$TMP/ext10"
 mv "$TMP/fake10/.claude/himmel" "$TMP/ext10/himmel"
@@ -196,10 +168,6 @@ ln -s "$TMP/ext10/himmel" "$TMP/c10/home/.claude/himmel"
 HOME="$TMP/c10/home" run_wet HIMMEL_UNINSTALL_TEST_REAL_HOME="$TMP/fake10"
 expect_refused "(c10) scratch .claude/himmel links to the real .claude/himmel's external dir" c "$TMP/fake10"
 
-# (c11) the same, one level up and with the row's leaf ABSENT at the real home:
-# the real .claude/channels links out and has no telegram/ under it, so the
-# deepest EXISTING ancestor is what is protected — a scratch telegram/ linked
-# to a sibling inside that external dir is refused.
 mk_fake "$TMP/fake11"
 mkdir -p "$TMP/ext11/channels/tg2"
 printf 'sentinel\n' > "$TMP/ext11/channels/tg2/sentinel"
@@ -211,9 +179,6 @@ HOME="$TMP/c11/home" run_wet HIMMEL_UNINSTALL_TEST_REAL_HOME="$TMP/fake11"
 expect_refused "(c11) absent real-home leaf under a linked-out ancestor" c "$FAKE"
 if [ -f "$TMP/ext11/channels/tg2/sentinel" ]; then pass "(c11) external dir untouched"; else fail "(c11) external dir was modified"; fi
 
-# (c12)/(c13) an override target that CONTAINS the real home: a recursive
-# removal of an ancestor would take the whole real home with it. Each fake
-# real home sits alone in its own ancestor dir, so a RED run destroys only it.
 mk_fake "$TMP/anc12/real"
 mkdir -p "$TMP/c12/home"
 HOME="$TMP/c12/home" run_wet HIMMEL_UNINSTALL_TEST_REAL_HOME="$TMP/anc12/real" TELEGRAM_CHANNEL_DIR="$TMP/anc12"
@@ -222,13 +187,6 @@ mk_fake "$TMP/anc13/real"
 HOME="$TMP/c12/home" run_wet HIMMEL_UNINSTALL_TEST_REAL_HOME="$TMP/anc13/real" HIMMELCTL_CACHE_DIR="$TMP/anc13"
 expect_refused "(c13) HIMMELCTL_CACHE_DIR override is an ancestor of the real home" c "$TMP/anc13/real"
 
-# (d1)-(d6) an override SPELLED with a `.`/`..` segment, or relative, is
-# refused outright: a `..` behind a component missing at check time (one
-# uninstall itself creates later) resolves somewhere else by the time step
-# [8/8] removes it. Each fake sits alone in its own dir.
-# d1/d5 keep step [4/8] on: its scope-map `mkdir -p "$HIMMEL_CACHE_DIR"` is
-# what creates the missing component, so step [8/8] then removes the fake.
-# A stub `claude` (on the resolver's $HOME/.local/bin list) lets step [4/8] run.
 mk_claude_stub() { mkdir -p "$1/.local/bin"; printf '#!/usr/bin/env bash\nexit 0\n' > "$1/.local/bin/claude"; chmod +x "$1/.local/bin/claude"; }
 mkdir -p "$TMP/d/home"
 mk_claude_stub "$TMP/d/home"
@@ -256,14 +214,8 @@ FLAGS=(--purge-state --yes --skip-tasks --skip-plugins --skip-hooks)
 HOME="$TMP/d/home" run_wet HIMMELCTL_CACHE_DIR="rel/cache"
 expect_refused "(d6) relative HIMMELCTL_CACHE_DIR" c
 
-# (e3)/(e4) a pre-staged DANGLING symlink: $HOME/.claude links through a
-# component missing at check time, with the `..` in the LINK TEXT (the spelling
-# rule reads env/row text only). A later step creates the missing component
-# (step [4/8]'s scope-map mkdir, pre-commit's cache dir), the link goes live
-# into the real .claude, and step [6/8]'s unwire helpers rewrite its
-# settings.json. The fake settings carry a himmel env key to prove it.
 mk_fake_wired() { mk_fake "$1"; printf '{"sentinel":true,"env":{"HIMMEL_REPO":"/x"}}\n' > "$1/.claude/settings.json"; }
-wired_intact() {  # <label> <fake>
+wired_intact() {
     if grep -q HIMMEL_REPO "$2/.claude/settings.json"; then pass "$1: fake settings.json not rewritten"; else fail "$1: fake settings.json was rewritten"; fi
 }
 mk_fake_wired "$TMP/e4real"
@@ -293,8 +245,6 @@ else
 fi
 FLAGS=(--purge-state --yes --skip-tasks --skip-plugins --skip-hooks)
 
-# (p1) provenance-read.sh's removals go through the same wrapper: a
-# ledger-derived file unit inside the real home is refused at the point of use.
 mk_fake "$TMP/p1/real"
 mkdir -p "$TMP/p1/home"
 _p1real=$(cd "$TMP/p1/real" && pwd -P)
@@ -305,9 +255,6 @@ out=$(env HOME="$TMP/p1/home" PATH="$HBIN" bash -c '. "$1" --source-only || exit
     RH_ARMED=1; RH_HP="$2"; RH_ROOTS="$3"
     prov_read_apply "$4" remove' _ "$CLI" "$_p1home" "$_p1real" "$_p1unit" </dev/null 2>&1); rc=$?
 expect_refused "(p1) provenance file-unit removal inside the real home" c "$TMP/p1/real"
-# (h1) the call-site check before a helper uninstall does not own: armed, a
-# settings path that lands in the real home is refused with a WARN (the
-# helper is skipped); a scratch settings path passes.
 out=$(env HOME="$TMP/p1/home" PATH="$HBIN" bash -c '. "$1" --source-only || exit 9
     RH_ARMED=1; RH_HP="$2"; RH_ROOTS="$3"
     rh_helper_ok unwire-statusline "$3/.claude/settings.json" && exit 4
@@ -317,15 +264,12 @@ case "$rc:$out" in
     *) fail "(h1) rc=$rc — $out" ;;
 esac
 
-# (w1)-(w4) the point-of-use wrapper, armed by hand over --source-only: a path
-# that reaches the fake real home only through a symlink that exists at USE
-# time is refused rc=3 with the fake intact; a scratch path is removed.
 mk_fake "$TMP/w/real"
 mkdir -p "$TMP/w/home/junk"
 ln -s "$TMP/w/real/.claude" "$TMP/w/home/link"
 _wreal=$(cd "$TMP/w/real" && pwd -P)
 _whome=$(cd "$TMP/w/home" && pwd -P)
-guarded_call() {  # <path|--no-dashdash> — output in $out, rc in $rc
+guarded_call() {
     out=$(env HOME="$TMP/w/home" PATH="$HBIN" bash -c '. "$1" --source-only || exit 9
         RH_ARMED=1; RH_HP="$2"; RH_ROOTS="$3"
         if [ "$4" = --no-dashdash ]; then guarded rm -rf "$2/junk"; else guarded rm -rf -- "$4"; fi' \
@@ -340,9 +284,6 @@ if [ "$rc" -eq 0 ] && [ ! -e "$TMP/w/home/junk" ]; then pass "(w3) guarded remov
 mkdir -p "$TMP/w/home/junk"
 guarded_call --no-dashdash
 if [ "$rc" -eq 3 ] && [ -e "$TMP/w/home/junk" ]; then pass "(w4) guarded removal without -- is refused"; else fail "(w4) rc=$rc — $out"; fi
-# (w5) armed by real_home_check itself, not by hand: the roots it hands the
-# wrapper must not refuse a scratch path outside every root (an empty root
-# line once matched every absolute path).
 mkdir -p "$TMP/w/scratch/junk"
 out=$(cd "$TMP/w/scratch" && env HOME="$TMP/w/home" PATH="$HBIN" HIMMEL_UNINSTALL_TEST_REAL_HOME="$TMP/w/real" \
     bash -c '. "$1" --source-only || exit 9
@@ -350,14 +291,6 @@ out=$(cd "$TMP/w/scratch" && env HOME="$TMP/w/home" PATH="$HBIN" HIMMEL_UNINSTAL
     guarded rm -rf -- "$2"' _ "$CLI" "$TMP/w/scratch/junk" </dev/null 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && [ ! -e "$TMP/w/scratch/junk" ]; then pass "(w5) real_home_check-armed wrapper removes a scratch path"; else fail "(w5) rc=$rc — $out"; fi
 
-# (g1) every removal in uninstall.sh AND in the libs it sources that remove
-# ledger-recorded files (provenance-read.sh, and provenance-identity.sh which
-# it sources) goes through the guarded wrapper: the only bare rm left are the
-# mktemp handoff files (EXIT traps, the crontab stderr, the lib's own
-# .provread temp files and the identity reader's per-run cache beside them),
-# and the lib's one `find -delete` runs right after a guarded check of the
-# same dir. The reconcile report's retained-* line only PRINTS that command
-# for the operator; nothing here runs it.
 _allowed=$(cat <<'EOF'
 trap 'prov_read_cleanup; rm -f "${_ledger_owned:-}"' EXIT
 rm -f "$_cron_err"
@@ -383,9 +316,6 @@ else
     fail "(g1) $_nguard guarded sites; bare removals: $_bare"
 fi
 
-# (a4) $HOME is a symlink into a SUBDIRECTORY of the real home: physical and
-# lexical HOME differ and the physical one is inside a protected root. (A
-# lexical HOME under the real home is a scratch dir by design and passes.)
 mkdir -p "$FAKE/Documents/.claude/himmel" "$TMP/a4"
 printf 'sentinel\n' > "$FAKE/Documents/.claude/himmel/sentinel"
 ln -s "$FAKE/Documents" "$TMP/a4/home"
@@ -393,14 +323,6 @@ HOME="$TMP/a4/home" run_wet
 expect_refused "(a4) HOME symlinks into a real-home subdirectory" a
 if [ -f "$FAKE/Documents/.claude/himmel/sentinel" ]; then pass "(a4) real-home subdirectory untouched"; else fail "(a4) real-home subdirectory was modified"; fi
 
-# (ds) a leading `//` (or `///`) HOME or target: `cd -P && pwd -P` keeps a
-# leading `//`, so an unnormalized physical path never matched a root spelled
-# `/...` and every check was skipped. The settings step runs (no
-# --skip-settings, and no --purge-state, whose own halt would end the run
-# first), so the fake's settings.json must stay byte-identical.
-# The `//` spellings come from a guarded mktemp (the static caller guard only
-# accepts a HOME built from one), and each fake is named to the seam with ONE
-# leading slash, so the exact-spelling pass-through never matches.
 FLAGS=(--yes --skip-tasks --skip-plugins --skip-hooks)
 DSTPL="/$TMP/ds.XXXXXX"
 DS=$(mktemp -d "$DSTPL") || exit 1
@@ -410,7 +332,6 @@ mk_fake "${DS#/}/fakereal"
 mkdir -p "${DS#/}/fakereal/Documents/.claude/himmel"
 printf '{"sentinel":true}\n' > "${DS#/}/fakereal/Documents/.claude/settings.json"
 mk_fake "${DS3#//}/fakereal"
-# ds_settings <label> <settings.json> — byte-identical to the mk_fake original.
 printf '{"sentinel":true}\n' > "$TMP/ds-settings.before"
 ds_settings() {
     if cmp -s "$TMP/ds-settings.before" "$2"; then pass "$1: fake settings.json byte-identical"
@@ -433,14 +354,6 @@ expect_refused "(ds4) manifest row spelled //<fake real home>/..." c
 ds_settings "(ds4)" "$FAKE/.claude/settings.json"
 FLAGS=(--purge-state --yes --skip-tasks --skip-plugins --skip-hooks)
 
-# (d) HOME unset / empty lives in scripts/test-uninstall-ux.sh: that check
-# fires before the fence, and a file that drops HOME may not lift the fence
-# (the static caller guard, scripts/test-uninstall-real-home-callers.sh).
-
-# (s) the seam cannot disable or widen the check. Empty = only the passwd home
-# is protected, so a genuine scratch HOME proceeds as today. `/` protects the
-# root: an override target outside $HOME is refused (check c), a
-# self-contained scratch HOME still proceeds, and the passwd home stays listed.
 mk_scratch "$TMP/s/home"
 out=$(cd "$TMP/cwd" && env HOME="$TMP/s/home" PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 \
     HIMMEL_UNINSTALL_TEST_REAL_HOME= bash "$CLI" "${FLAGS[@]}" </dev/null 2>&1); rc=$?
@@ -459,8 +372,6 @@ if [ "$rc" -eq 3 ] && [ -e "$TMP/s/home/.claude/himmel" ] && [ -d "$TMP/s/outsid
 else
     fail "(s2) seam=/ + outside override: expected rc=3 + nothing removed, got rc=$rc — $out"
 fi
-# Self-contained includes the cwd: its repo-rooted targets (hooks dir, project
-# settings) sit outside $HOME otherwise, and seam=/ refuses those (check c).
 out=$(cd "$TMP/s/home" && env HOME="$TMP/s/home" PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 \
     HIMMEL_UNINSTALL_TEST_REAL_HOME=/ bash "$CLI" "${FLAGS[@]}" </dev/null 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && [ ! -e "$TMP/s/home/.claude/himmel" ]; then
@@ -481,17 +392,12 @@ for _seam in "" "/"; do
     fi
 done
 
-# (e) control: a genuine scratch HOME with the fence lifted proceeds exactly
-# as today — rc=0, its cache removed, the fake untouched.
 mk_scratch "$TMP/e/home"
 HOME="$TMP/e/home" run_wet
 if [ "$rc" -eq 0 ]; then pass "(e) scratch HOME control: rc=0"; else fail "(e) scratch HOME control: expected rc=0, got $rc — $out"; fi
 if [ -e "$TMP/e/home/.claude/himmel" ]; then fail "(e) scratch cache survived"; else pass "(e) scratch cache removed"; fi
 if fake_intact "$FAKE"; then pass "(e) fake real home untouched"; else fail "(e) fake real home was modified"; fi
 
-# (f) control: a HOME that IS the protected home, spelled exactly (a declared
-# real-home run — the operator's shell, the wizard's spawn) passes through to
-# the existing fence unchanged.
 FAKE2="$TMP/fakereal2"
 mk_fake "$FAKE2"
 out=$(cd "$TMP/cwd" && env HOME="$FAKE2" PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 \
@@ -502,8 +408,6 @@ else
     fail "(f) declared run (HOME is $FAKE2): expected rc=0 + cache removed, got rc=$rc — $out"
 fi
 
-# (r) the resolver: sourced, it finds the passwd home without $HOME and keeps
-# it protected even when the seam is set. Read-only: prints paths, runs nothing.
 _rh=$(env HOME="$TMP/suitehome" PATH="$HBIN" HIMMEL_UNINSTALL_TEST_REAL_HOME="$FAKE" bash -c \
     '. "$1" --source-only && real_home_protected_homes' _ "$CLI" 2>&1)
 case "$_rh" in
@@ -517,19 +421,13 @@ else
     fail "(r) passwd home '$_pw' not resolved, taken from \$HOME, or dropped when the seam is set — $_rh"
 fi
 
-# (u) an unresolvable passwd home fails CLOSED. A stub `id` ahead of $HBIN
-# (which has no getent/dscl fallback) answers (u1) a name outside
-# [A-Za-z0-9._-] carrying a command substitution whose body is a builtin redirect
-# (no PATH lookup, so it would fire if evaluated) — refused, never eval'd —
-# (u2) an unknown user, whose `~name` stays literal — unresolved — and (u3) an
-# all-digit name, which must never reach the `~` expansion.
 UBIN="$TMP/ubin"
 mkdir -p "$UBIN" "$TMP/u/home"
 for _case in u1 u2 u3; do
     case "$_case" in
         u1) _name="x\$(: >$TMP/pwned)" ;;
         u2) _name="himmel_no_such_user_3415" ;;
-        *) _name="0" ;;  # all digits: ~0 would expand from the dirstack ($PWD)
+        *) _name="0" ;;
     esac
     printf '%s\n' "$_name" > "$UBIN/id.name"
     cat > "$UBIN/id" <<EOF

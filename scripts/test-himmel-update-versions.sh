@@ -53,9 +53,6 @@ assert_eq() {
     if [ "$2" = "$3" ]; then assert_pass "$1"; else assert_fail "$1 — expected '$2', got '$3'"; fi
 }
 
-# Self-test: assert_not_contains must FAIL a grep error (status >= 2, e.g. an
-# invalid pattern), not treat it as a passing "no match" (status 1). Runs in
-# isolated counters so it never skews the suite's own pass/fail totals.
 echo "Test 0: assert_not_contains distinguishes grep no-match from grep error"
 _outer_pass=$pass; _outer_fail=$fail
 pass=0; fail=0
@@ -75,9 +72,6 @@ assert_pass "assert_not_contains: grep-status split (self-test)"
 
 _repo_counter=0
 
-# make_mock_clone — bare upstream + a clone carrying himmel-update.sh (+ the
-# libs it sources), scaffolding COMMITTED so the tree starts clean.
-# Sets CHECKOUT_DIR and UPSTREAM_BARE.
 make_mock_clone() {
     _repo_counter=$((_repo_counter + 1))
     local base="$TMP/repo_${_repo_counter}"
@@ -113,15 +107,12 @@ make_mock_clone() {
 
 commit_scaffold() { git -C "$CHECKOUT_DIR" add -A; git -C "$CHECKOUT_DIR" commit --quiet -m "scaffold"; }
 
-# A `claude` stub that APPENDS every invocation to a log — the read-only
-# assertions check the log stays empty.
-make_claude_stub() {   # <path> <log>
+make_claude_stub() {
     printf '#!/bin/sh\necho "$@" >> "%s"\nexit 0\n' "$2" > "$1"
     chmod +x "$1"
 }
 
-# A stub luna upgrade.sh: `--check` prints upgrade.sh's own one-line contract.
-make_luna_fixture() {   # <template-version> <vault-version>
+make_luna_fixture() {
     mkdir -p "$CHECKOUT_DIR/templates/luna-second-brain/scripts" "$TMP/vault"
     cat > "$CHECKOUT_DIR/templates/luna-second-brain/scripts/upgrade.sh" <<EOF
 #!/usr/bin/env bash
@@ -133,9 +124,8 @@ fi
 exit 0
 EOF
 }
-# (the heredoc above expands \$1/\$2 at WRITE time — the two versions are baked in)
 
-run_update() {   # <fake-home> <claude-stub> args...
+run_update() {
     local fh="$1" cl="$2"; shift 2
     USERPROFILE='' HOME="$fh" HIMMEL_UPDATE_CLAUDE_BIN="$cl" HERMES_HOME="$TMP/no-hermes" \
         HIMMEL_UPDATE_AUTOSTASH='' CLAUDE_USER_SETTINGS="$fh/.claude/settings.json" \
@@ -143,11 +133,6 @@ run_update() {   # <fake-home> <claude-stub> args...
         bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1
 }
 
-# Hermetic codex row: the report reads the installed codex (`$CODEX_BIN --version`)
-# and the registry's latest (`npm view @openai/codex version`). Both are stubbed so
-# no row depends on the host's codex or the network. Default = current (0.163.0
-# both sides); the 0.162.1 / 0.163.0 pair is the stale row from a real
-# `himmel-update.sh --versions` run on a station whose codex trails upstream.
 REAL_NPM="$(command -v npm 2>/dev/null || true)"
 mkdir -p "$TMP/shim"
 cat > "$TMP/shim/npm" <<EOF
@@ -163,7 +148,6 @@ EOF
 chmod +x "$TMP/shim/npm" "$TMP/shim/codex"
 export PATH="$TMP/shim:$PATH" CODEX_BIN="$TMP/shim/codex"
 
-# ─── 1 + 2: --help / -h / unknown flag run NOTHING ───────────────────────────
 echo "Test 1: --help / -h print usage, exit 0, run nothing"
 make_mock_clone; commit_scaffold
 fh="$TMP/home-help"; mkdir -p "$fh"
@@ -189,19 +173,14 @@ for flag in --bogus --versoins foo; do
 done
 assert_eq "unknown flag: claude stub never invoked" "" "$(cat "$log1")"
 
-# ─── 3: --versions, every component behind ───────────────────────────────────
 echo "Test 3: --versions with components behind -> rows, rc 1, nothing mutated"
 make_mock_clone
-# jira CLI: source newer than the built dist -> behind
 mkdir -p "$CHECKOUT_DIR/scripts/jira/src" "$CHECKOUT_DIR/scripts/jira/dist"
 printf '{"name":"jira"}\n' > "$CHECKOUT_DIR/scripts/jira/package.json"
 printf 'x\n' > "$CHECKOUT_DIR/scripts/jira/src/index.ts"
-# toolchain: a pin far above any real node
 printf '999\n' > "$CHECKOUT_DIR/.nvmrc"
-# cli-proxy: the lane script carries the pin
 mkdir -p "$CHECKOUT_DIR/scripts/setup"
 printf 'VERSION="1.2.3"\n' > "$CHECKOUT_DIR/scripts/setup/cli-proxy-lane.sh"
-# qmd fork: a stub qmd-bin.sh that is NOT served
 cat > "$CHECKOUT_DIR/scripts/lib/qmd-bin.sh" <<'EOF'
 qmd_fork_served() { return 1; }
 qmd_cmd() { echo "qmd 1.0.0"; }
@@ -210,7 +189,6 @@ EOF
 make_luna_fixture "0.4.47" "0.4.30"
 commit_scaffold
 touch -d '2020-01-01 00:00:00' "$CHECKOUT_DIR/scripts/jira/dist/index.js" 2>/dev/null || { : > "$CHECKOUT_DIR/scripts/jira/dist/index.js"; touch -d '2020-01-01 00:00:00' "$CHECKOUT_DIR/scripts/jira/dist/index.js"; }
-# hermes: a NousResearch-named local checkout whose upstream advanced
 hb="$TMP/NousResearch/hermes-agent.git"; mkdir -p "$hb"; git init --bare --quiet "$hb"
 hseed="$TMP/hermes-seed"; git clone --quiet "$hb" "$hseed" 2>/dev/null
 git -C "$hseed" config user.email t@t.t; git -C "$hseed" config user.name T
@@ -219,12 +197,10 @@ hdef=$(git -C "$hseed" rev-parse --abbrev-ref HEAD); git -C "$hseed" push --quie
 mkdir -p "$TMP/hermes-home"; git clone --quiet "$hb" "$TMP/hermes-home/hermes-agent" 2>/dev/null
 printf 'b\n' > "$hseed/b"; git -C "$hseed" add b; git -C "$hseed" commit --quiet -m two
 git -C "$hseed" push --quiet origin "HEAD:$hdef" 2>/dev/null
-# himmel checkout: upstream advanced
 seed2="$TMP/himmel-seed"; git clone --quiet "$UPSTREAM_BARE" "$seed2" 2>/dev/null
 git -C "$seed2" config user.email t@t.t; git -C "$seed2" config user.name T
 printf 'new\n' > "$seed2/new.txt"; git -C "$seed2" add new.txt; git -C "$seed2" commit --quiet -m "upstream advance"
 git -C "$seed2" push --quiet origin "HEAD:$(git -C "$CHECKOUT_DIR" rev-parse --abbrev-ref HEAD)" 2>/dev/null
-# cli-proxy stamp older than the pin
 fh3="$TMP/home-versions"; mkdir -p "$fh3/.cli-proxy-api"; printf '1.2.0\n' > "$fh3/.cli-proxy-api/cli-proxy-api.version"
 log3="$TMP/claude-versions.log"; : > "$log3"; make_claude_stub "$TMP/claude-versions" "$log3"
 export LUNA_VAULT_PATH="$TMP/vault"
@@ -233,7 +209,6 @@ before_head=$(git -C "$CHECKOUT_DIR" rev-parse HEAD)
 before_status=$(git -C "$CHECKOUT_DIR" status --porcelain --ignore-submodules)
 before_home=$(find "$fh3" \( -type f -exec cksum {} \; -o -type d -print \) 2>/dev/null | sort)
 before_hermes=$(git -C "$TMP/hermes-home/hermes-agent" rev-parse HEAD)
-# sync_cli_proxy is Linux-only, so on a macOS host the cli_proxy row still needs a Linux uname
 UNAME_BIN="$TMP/uname-bin"; mkdir -p "$UNAME_BIN"
 REAL_UNAME="$(command -v uname)"
 {
@@ -269,7 +244,6 @@ assert_eq "versions: himmel tree unchanged" "$before_status" "$(git -C "$CHECKOU
 assert_eq "versions: fake HOME unchanged" "$before_home" "$(find "$fh3" \( -type f -exec cksum {} \; -o -type d -print \) 2>/dev/null | sort)"
 assert_eq "versions: hermes checkout unchanged (no pull)" "$before_hermes" "$(git -C "$TMP/hermes-home/hermes-agent" rev-parse HEAD)"
 
-# ─── 4: everything current -> rc 0 ───────────────────────────────────────────
 echo "Test 4: --versions with everything current -> rc 0"
 make_mock_clone
 make_luna_fixture "0.4.47" "0.4.47"
@@ -282,7 +256,6 @@ assert_contains "current: himmel current" "^ *himmel  *current" "$out"
 assert_contains "current: luna_template current" "^ *luna_template  *current  *v0\\.4\\.47" "$out"
 assert_not_contains "current: nothing marked behind" "  behind " "$out"
 
-# ─── 5: offline -> himmel unknown, others still print, rc 3 ──────────────────
 echo "Test 5: --versions offline -> himmel unknown, rows still print, rc 3"
 make_mock_clone
 make_luna_fixture "0.4.47" "0.4.47"
@@ -295,7 +268,6 @@ assert_eq "offline: rc 3" "3" "$rc"
 assert_contains "offline: himmel unknown" "^ *himmel  *unknown" "$out"
 assert_contains "offline: luna row still printed" "^ *luna_template  *current" "$out"
 
-# ─── 6: plugins row — installed @himmel plugin vs marketplace source ─────────
 echo "Test 6: --versions plugins row: current, version drift, not installed"
 make_mock_clone
 mkdir -p "$CHECKOUT_DIR/marketplace/plugins/alpha/.claude-plugin"
@@ -303,7 +275,7 @@ printf '{"name":"alpha","version":"2.0.0"}\n' > "$CHECKOUT_DIR/marketplace/plugi
 printf '{"name":"himmel","plugins":[{"name":"alpha"}]}\n' > "$TMP/market.json"
 commit_scaffold
 fh6="$TMP/home-plugins"; mkdir -p "$fh6"
-plugins_row() {   # <installed-version|""> -> the --versions output
+plugins_row() {
     if [ -n "$1" ]; then
         printf '{"plugins":{"alpha@himmel":[{"version":"%s"}]}}\n' "$1" > "$TMP/installed.json"
     else
@@ -320,9 +292,7 @@ assert_contains "plugins: older installed copy -> behind, names the drift" "^ *p
 out=$(plugins_row "") || true
 assert_contains "plugins: declared but not installed -> behind" "^ *plugins  *behind  *0/1 installed" "$out"
 
-# installed_plugins.json holds one entry per scope; a stale project-scope pin
-# listed before the user install must not read as drift.
-pin_row() {   # <installed-json> -> the --versions output
+pin_row() {
     printf '%s\n' "$1" > "$TMP/installed-pin.json"
     HIMMEL_MARKETPLACE_JSON="$TMP/market.json" HIMMEL_INSTALLED_PLUGINS_JSON="$TMP/installed-pin.json" \
         LUNA_VAULT_PATH="$TMP/vault" run_update "$fh6" "$TMP/claude-versions" --versions
@@ -334,8 +304,6 @@ assert_contains "plugins: older user install behind a current project pin -> beh
 out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"project","projectPath":"/x","version":"1.0.0"}]}}') || true
 assert_contains "plugins: no user install -> falls back to the first entry" "^ *plugins  *behind .*alpha(1\\.0\\.0->2\\.0\\.0)" "$out"
 
-# an unreadable installed OR source version must report unknown,
-# never claim "current" (version equality was never established).
 printf '{"plugins":{"alpha@himmel":[{}]}}\n' > "$TMP/installed-noiv.json"
 rc=0
 out=$(HIMMEL_MARKETPLACE_JSON="$TMP/market.json" HIMMEL_INSTALLED_PLUGINS_JSON="$TMP/installed-noiv.json" \
@@ -355,7 +323,6 @@ assert_eq "plugins: unreadable source version -> rc 0 (installed is current)" "0
 assert_contains "plugins: unreadable source version -> installed reported current" "^ *plugins  *current" "$out"
 assert_not_contains "plugins: unreadable source version -> not unknown" "^ *plugins  *unknown" "$out"
 
-# a local manifest that does not parse is an unread source -> unknown.
 mkdir -p "$CHECKOUT_DIR/marketplace/plugins/gamma/.claude-plugin"
 printf '{ not json\n' > "$CHECKOUT_DIR/marketplace/plugins/gamma/.claude-plugin/plugin.json"
 printf '{"name":"himmel","plugins":[{"name":"gamma","version":"1.0.0"}]}\n' > "$TMP/market-gamma.json"
@@ -366,9 +333,7 @@ out=$(HIMMEL_MARKETPLACE_JSON="$TMP/market-gamma.json" HIMMEL_INSTALLED_PLUGINS_
 assert_eq "plugins: malformed local manifest + marketplace version -> rc 3" "3" "$rc"
 assert_contains "plugins: malformed local manifest -> unknown, not current" "^ *plugins  *unknown" "$out"
 
-# an external plugin (git-subdir/url source) has no local dir, so
-# its source version comes from the marketplace entry, then the installed sha.
-ext_row() {   # <market-json> <installed-json> -> the --versions output, its rc
+ext_row() {
     printf '%s\n' "$1" > "$TMP/market-ext.json"
     printf '%s\n' "$2" > "$TMP/installed-ext.json"
     HIMMEL_MARKETPLACE_JSON="$TMP/market-ext.json" HIMMEL_INSTALLED_PLUGINS_JSON="$TMP/installed-ext.json" \
@@ -395,7 +360,6 @@ rc=0; out=$(ext_row "$mk_sha" '{"plugins":{"ext@himmel":[{}]}}') || rc=$?
 assert_eq "ext: neither version nor sha -> rc 3" "3" "$rc"
 assert_contains "ext: neither version nor sha -> unknown" "^ *plugins  *unknown" "$out"
 
-# ─── 7: release channel — the himmel row follows the tag, not the upstream ────
 echo "Test 7: --versions with HIMMEL_UPDATE_CHANNEL follows release tags"
 make_mock_clone
 make_luna_fixture "0.4.47" "0.4.47"
@@ -414,7 +378,6 @@ rc=0; out=$(HIMMEL_UPDATE_CHANNEL=stable LUNA_VAULT_PATH="$TMP/vault" run_update
 assert_eq "channel: a newer tag -> rc 1" "1" "$rc"
 assert_contains "channel: behind the newer tag" "^ *himmel  *behind .*v9\\.9\\.10" "$out"
 
-# ─── 8: codex row is hermetic — stale / current / absent stubs ───────────────
 echo "Test 8: codex row follows the stubs, never the host's codex"
 make_mock_clone
 make_luna_fixture "0.4.47" "0.4.47"

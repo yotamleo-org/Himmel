@@ -20,12 +20,8 @@
 # the VM is provisioned.
 set -uo pipefail
 
-# The default target is vm.mode's VM, not a hardcoded local one; vm.mode=none
-# SKIPs.
 # shellcheck source=lib/vm-mode.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/lib/vm-mode.sh"
-# rc 1 = a configured none: SKIP (exit 3); rc 2 = a resolver error: a loud
-# config error (exit 2), never a SKIP.
 vm_mode_e2e_guard "$(basename -- "$0")" || { vm_guard_rc=$?; [ "$vm_guard_rc" = 1 ] && exit 3; exit "$vm_guard_rc"; }
 HOSTSPEC="${1:-$VM_MODE_HOST}"
 PORT="${2:-$VM_MODE_PORT}"
@@ -34,54 +30,33 @@ SSH_OPTS="-p $PORT -i $IDENT -o BatchMode=yes -o ConnectTimeout=10 $(vm_ssh_opts
 REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 REMOTE_DIR="/tmp/himmel-symmetry-vm"
 
-# Intentional: $SSH_OPTS word-splits into flags (SC2086) and the remote command
-# expands host-side before transport (SC2029 -- we WANT host vars like REMOTE_DIR
-# substituted before the VM runs the body).
 # shellcheck disable=SC2086,SC2029
 ssh_vm() { ssh $SSH_OPTS "$HOSTSPEC" "$@"; }
 
 echo "==> VM validation: $HOSTSPEC:$PORT (worktree: $REPO)"
 
-# 0. connectivity (fail soft with rc 3 -- VM not ready is not a code defect).
 if ! PROBE_ERR="$(ssh_vm 'echo connected' 2>&1 >/dev/null)"; then
   vm_ssh_probe_report "$PROBE_ERR" "$HOSTSPEC" "$PORT" "$IDENT"
   exit 3
 fi
 
-# 1. stage the branch (rsync when both sides have it, else a tar pipe). Both apply
-#    the shared secret excludes (.env, .env.*, *.local.json) -- the host checkout's
-#    gitignored-but-present secrets must never reach the guest.
 # shellcheck source=lib/vm-guest-excludes.sh
 . "$REPO/scripts/lib/vm-guest-excludes.sh" \
   || { echo "==> REFUSING: cannot load scripts/lib/vm-guest-excludes.sh; nothing was copied" >&2; exit 1; }
-# The exclude list must be in force BEFORE any copy: with no errexit a failed load
-# would leave it empty and the secrets already in the guest when the post-copy
-# assert fires. vm_stage_tree re-checks it; this early stop also keeps
-# the stage lib (which a caller with a broken helper tree may lack) from loading first.
 if [ -z "$(vm_guest_rsync_excludes)" ] || [ -z "$(vm_guest_tar_excludes)" ]; then
   echo "==> REFUSING: the secret-exclusion list is empty; nothing was copied" >&2; exit 1
 fi
 
-# The ONE list of repo-relative paths staged onto the guest; BOTH copy paths below
-# consume it, so they cannot drift apart.
-# Every entry still passes through the secret excludes above.
 STAGE_PATHS=(scripts
   docs/setup/settings-template.json
   docs/setup/user-scope-claude-md-template.md
   marketplace/plugins/claude-hud/config/himmel-config.json)
 
-# vm_stage_tree (scripts/vm/lib/vm-clone.sh) clears $REMOTE_DIR, copies STAGE_PATHS
-# (+ .env.example) by rsync when both sides have it, else a tar pipe, then asserts the
-# guest is clean; it returns non-zero on a refused/failed stage.
 # shellcheck source=vm/lib/vm-clone.sh
 . "$REPO/scripts/vm/lib/vm-clone.sh" \
   || { echo "==> REFUSING: cannot load scripts/vm/lib/vm-clone.sh; nothing was copied" >&2; exit 1; }
 vm_stage_tree "$REPO" "$REMOTE_DIR" ssh_vm "ssh $SSH_OPTS" "$HOSTSPEC" "${STAGE_PATHS[@]}" || exit 1
 
-# 2. run the assertions on the VM. The remote body is self-contained: it runs the
-#    hermetic suites that map to each SC, the real out-of-repo auto-approve (SC2),
-#    a setup.sh syntax+arg-parse smoke, and the GAP scan. It echoes a final
-#    RESULT: line and exits non-zero on any failure.
 ssh_vm "REMOTE_DIR=$REMOTE_DIR bash -s" <<'REMOTE'
 set -uo pipefail
 DIR="$REMOTE_DIR"
@@ -149,7 +124,7 @@ run_suite "E2E install->uninstall"    scripts/test-e2e-symmetry.sh
 # the hook the exact payload Claude Code would.
 echo "---- SC2: out-of-repo auto-approve ----"
 AA="$DIR/scripts/hooks/auto-approve-safe-bash.sh"
-SC2_IN="{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"node $DIR/scripts/jira/dist/index.js transition HIMMEL-1 Done\"}}"
+SC2_IN="{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"node $DIR/scripts/jira/dist/index.js transition ACME-1 Done\"}}"
 if command -v jq >/dev/null 2>&1; then
   sc2_out=$(cd /tmp && printf '%s' "$SC2_IN" | bash "$AA" 2>/dev/null)
   if grep -q '"permissionDecision"[: ]*"allow"' <<<"$sc2_out"; then
@@ -188,24 +163,12 @@ else
   echo "==> VM validation FAILED (rc=$rc)" >&2
 fi
 
-# 3. opt-in upgrade-path stage: HIMMEL_VM_E2E_UPGRADE=1 runs
-#    scripts/vm/upgrade-path-e2e.sh after a green symmetry pass. It installs tools
-#    into the guest HOME, so use a disposable clone and restore it afterwards. The
-#    station targets are stage inputs (UPGRADE_AST_GREP_VERSION,
-#    UPGRADE_GRAPHIFY_VERSION, UPGRADE_CLIPROXY_VERSION, UPGRADE_CLIPROXY_SHA256).
-#    Off by default: an unset var changes nothing above.
 if [ "$rc" -eq 0 ] && [ "${HIMMEL_VM_E2E_UPGRADE:-0}" = "1" ]; then
   echo "==> upgrade-path stage (HIMMEL_VM_E2E_UPGRADE=1)"
   bash "$REPO/scripts/vm/upgrade-path-e2e.sh" "$HOSTSPEC" "$PORT" "$IDENT"
   rc=$?
 fi
 
-# 4. opt-in over-install stage: HIMMEL_VM_E2E_OVERINSTALL=1 runs
-#    scripts/vm/over-install-e2e.sh after a green symmetry pass (and a green upgrade
-#    stage when that is on). It installs the previous release then the candidate over
-#    it in the guest HOME, so use a disposable clone and restore it afterwards.
-#    Refs: OVERINSTALL_BASE_REF (default v1.1.2), OVERINSTALL_CAND_REF (default HEAD).
-#    Off by default: an unset var changes nothing above.
 if [ "$rc" -eq 0 ] && [ "${HIMMEL_VM_E2E_OVERINSTALL:-0}" = "1" ]; then
   echo "==> over-install stage (HIMMEL_VM_E2E_OVERINSTALL=1)"
   bash "$REPO/scripts/vm/over-install-e2e.sh" "$HOSTSPEC" "$PORT" "$IDENT"

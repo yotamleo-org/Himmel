@@ -16,17 +16,13 @@
 #
 # Usage: bash scripts/test-uninstall-real-home-callers.sh
 set -u
-here="$(cd "$(dirname "$0")" && pwd)"   # <repo>/scripts
+here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"
 fails=0
 check(){ [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 
-# The var name is assembled so this file's own text never matches the scan.
 V="HIMMEL_UNINSTALL_""REAL_HOME"
 
-# Operator-path callers: they run uninstall against the machine the operator
-# just confirmed offboarding, so a scratch HOME would defeat them. One reason
-# each; a new entry is a deliberate act.
 ALLOW_PATHS=(
   "scripts/himmelctl/lib/uninstall-wrapper.js"
   "scripts/uninstall.sh"
@@ -37,28 +33,9 @@ ALLOW_WHY=(
   "matches only remedy TEXT (the re-run hint printed for a refused wet run); it never sets the variable itself"
   "sets the variable only inside a command string dispatched via guest_ssh (line 474) to the disposable VM or AUR container guest, whose HOME is /home/\$GUEST_USER (line 209), never the operator's real HOME; the VM guest only -- the clone-side fence-lift path is not here"
 )
-# both halves are ALLOW-LISTS. Enumerating dangerous spellings lost
-# repeatedly to shapes nobody had listed, so the rule is inverted: a
-# write of the var counts as a lift unless it is provably not 1 (and a text matcher can
-# prove nothing -- see scan_callers), and HOME counts as scratch only in the few shapes
-# below. Anything else flags. A real caller that trips it is rewritten (a second mktemp,
-# a guard), never the matcher loosened.
 
-# join_continued <file> -- the file as the shell reads it: every backslash-newline removed.
 join_continued() { sed -e ':a' -e '/\\$/N' -e 's/\\\n//' -e 'ta' "$1"; }
 
-# home_is_scratch <file> -- succeed when EVERY assignment to HOME in the file (at least
-# one) is one of exactly: "$v", $v, "${v}", ${v}, "$v/<literal path>" (no `..`), or a
-# literal $(mktemp -d [template]), quoted or not; and the file never drops HOME
-# (`unset HOME`, `export -n HOME`, `env -u HOME`, `env -i`, `exec -c`, quoted or not:
-# a child without HOME falls back to the passwd home).
-# v is scratch when EVERY assignment to it is one of the same shapes, a mktemp one
-# followed by `|| exit` / `|| return` / `|| { ...; exit N; }` -- an unguarded failed
-# mktemp leaves v empty, and "$v/home/<user>" is then the real HOME. The template is one
-# word: a literal, or a quoted literal after at most one `$x` / `${x}` / `${x:-/tmp}`
-# (mktemp -d prints a fresh directory or fails, whatever the template says).
-# Everything else is NOT scratch -- $(dirname ...), `..`, $PWD, $1, "$v-x", a concatenation,
-# and any write that is not a plain `NAME=` (`v+=`, `v[i]=`, `${v:=...}`).
 home_is_scratch() {
   local file="$1" line rest name s i j ok changed homes=0
   local assign_re='(^|[^A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)(\[[^]]*\])?([-+:*/%&|^]?)=(.*)'
@@ -66,32 +43,27 @@ home_is_scratch() {
   local tpl='([A-Za-z0-9_./%+-]+|"(\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*(:-/tmp)?\})?[A-Za-z0-9_./%+-]*")'
   local mk='\$\(mktemp -d( '"$tpl"')?\)'
   local mk_re='^('"$mk"'|"'"$mk"'")(.*)$'
-  # the brace form must END in an unconditional exit/return: every command before it is
-  # `;`-separated with no `&&` / `||` / `&` / `|` bar a `>&N` redirect (`{ false && exit 1; }` falls through).
   local guard_re='^[[:space:]]*\|\|[[:space:]]*((exit|return)([[:space:]]+[0-9]+)?[[:space:]]*([;)#]|$)|\{(([^};&|]|>&[0-9])*;)*[[:space:]]*(exit|return)([[:space:]]+[0-9]+)?[[:space:]]*;[[:space:]]*\})'
   local drop_re='(^|[^A-Za-z0-9_])(unset([[:space:]]+-[A-Za-z]+)*([[:space:]]+[A-Za-z_][A-Za-z0-9_]*)*[[:space:]]+HOME|export[[:space:]]+-[A-Za-z]*n[A-Za-z]*([[:space:]]+[A-Za-z_][A-Za-z0-9_]*)*[[:space:]]+HOME|env[[:space:]].*(-u[[:space:]]*|--unset=)HOME)([^A-Za-z0-9_]|$)|(^|[^A-Za-z0-9_])(env([[:space:]]+-[A-Za-z]*i[A-Za-z]*|[[:space:]]+--ignore-environment|[[:space:]]+-)|exec[[:space:]]+-[A-Za-z]*c[A-Za-z]*)([[:space:]]|$)'
   local decl_re='(^|[^A-Za-z0-9_./-])(local|export|declare|readonly|typeset)[[:space:]]([^;&|]*)$'
   local scratch=" " names=() vals=() decls=() before m
   while IFS= read -r line || [ -n "$line" ]; do
-    [[ "$line" =~ $drop_re || "${line//[\"\']/}" =~ $drop_re ]] && return 1   # quotes deleted too: `unset "HOME"`
+    [[ "$line" =~ $drop_re || "${line//[\"\']/}" =~ $drop_re ]] && return 1
     rest="$line"
     while [[ "$rest" =~ $assign_re ]]; do
-      # a declaration builtin returns its own status: a guard after its mktemp never fires.
       m=("${BASH_REMATCH[@]}")
       before="${line:0:${#line}-${#m[0]}+${#m[1]}}"
       if [[ "$before" =~ $decl_re ]]; then decls+=(1); else decls+=(0); fi
       names+=("${m[2]}"); rest="${m[5]}"
-      # `v+=`, `v[i]=`, `${v:=...}`: never a scratch shape (`<op>` matches none).
       if [ -n "${m[3]}${m[4]}" ]; then vals+=("<op>"); else vals+=("$rest"); fi
     done
   done < <(join_continued "$file")
-  # scratch_value <value> <guard:0|1> <decl:0|1> -- the value (the text after `=`) is a scratch shape.
   scratch_value() {
     local val="$1" rest r
     if [[ "$val" =~ $mk_re ]]; then
       rest="${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}"
       [[ "$rest" =~ $end_re ]] || return 1
-      [ "$3" -eq 0 ] || [ "$2" -eq 0 ] || return 1   # declared on the same line: the guard cannot fire
+      [ "$3" -eq 0 ] || [ "$2" -eq 0 ] || return 1
       [ "$2" -eq 0 ] || [[ "$rest" =~ $guard_re ]]
       return
     fi
@@ -103,7 +75,7 @@ home_is_scratch() {
     done
     return 1
   }
-  while :; do   # least fixpoint: v joins once every assignment to it is scratch
+  while :; do
     changed=0
     for ((i=0; i<${#names[@]}; i++)); do
       name="${names[$i]}"
@@ -126,29 +98,16 @@ home_is_scratch() {
   [ "$homes" -gt 0 ]
 }
 
-# VCI: the var name matching any case ([Hh][Ii]...): Windows env names are case-insensitive.
 VCI=""; _up="$(printf '%s' "$V" | tr '[:lower:]' '[:upper:]')"; _lo="$(printf '%s' "$V" | tr '[:upper:]' '[:lower:]')"
 for ((_k=0; _k<${#V}; _k++)); do
   case "${_up:$_k:1}" in [A-Z]) VCI="${VCI}[${_up:$_k:1}${_lo:$_k:1}]" ;; *) VCI="$VCI${_up:$_k:1}" ;; esac
 done
 
-# sets_var <file> -- succeed when the file WRITES the var anywhere: the name (any case,
-# not inside a longer identifier), an optional `[subscript]` and closing quotes/brackets,
-# then `=`, `+=` / `??=` / any operator-assignment, `:` (a JS/YAML key, `${VAR:=...}`)
-# or `,` (SetEnvironmentVariable("VAR", ...), a JS shorthand key). Only the shell READS
-# `${VAR:-...}` / `${VAR:+...}` / `${VAR:?...}` are exempt. Every write is a lift: no
-# value is provably not 1 to a line matcher, because under `declare -i` / `let` /
-# `(( ))` (possibly declared on another line) `1-extra`, `0|1`, `2 -1` and even an empty
-# value followed by ` 1` are 1, and in JS `+"1"`, `1.0`, `0x1` are. So `=10`, `=unset`
-# and `=0` flag too (a false flag, never a false pass). It runs on the raw lines AND on
-# the continuation-joined text with every quote and backslash deleted, so a name split
-# by a continuation, quotes or a backslash (`export HIMMEL_''..=1`) is still seen.
-sets_var() (   # rc 0 = writes the var, 1 = does not, 2 = the file could not be scanned
+sets_var() (
   set -o pipefail
   local file="$1" read_re site_re st
   read_re="\\\$\\{$VCI:[-+?]"
   site_re="(^|[^A-Za-z0-9_])$VCI(\\[[^]]*\\])?[]'\"}]*[[:space:]]*([-+*/%&|^?<>!]*=|:|,)"
-  # grep without -q reads to EOF, so no producer takes SIGPIPE; any producer failure is rc 2.
   { cat -- "$file" && printf '\n' && join_continued "$file" | sed -e "s/\\\$\\([\"']\\)/\\1/g" -e "s/[\"'\\\\]//g"; } \
     | sed -E "s/$read_re//g" | grep -E "$site_re" >/dev/null
   st=("${PIPESTATUS[@]}")
@@ -156,21 +115,15 @@ sets_var() (   # rc 0 = writes the var, 1 = does not, 2 = the file could not be 
   exit "${st[2]}"
 )
 
-# scan_callers <root> [allowed-path...] -- print (root-relative) every file under
-# <root>/scripts that writes the var (sets_var) without a scratch HOME
-# (home_is_scratch) and is not allowed. A new operator-path caller has to be added to
-# ALLOW_PATHS on purpose; that friction is the point.
 scan_callers() {
   local root="$1"; shift
   local f rel a allowed list rc
-  # A failed traversal (unreadable subtree) is reported, not scanned around.
   list="$(find "$root/scripts" -path '*/node_modules' -prune -o -type f \
     \( -name '*.sh' -o -name '*.js' -o -name '*.mjs' -o -name '*.ts' -o -name '*.ps1' \) -print)" \
     || { printf 'scripts (find failed under %s)\n' "$root"; return 0; }
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     rel="${f#"$root"/}"
-    # an unreadable file is reported rather than passed as a non-match.
     if [ ! -r "$f" ]; then printf '%s (unreadable)\n' "$rel"; continue; fi
     sets_var "$f"; rc=$?
     [ "$rc" -eq 1 ] && continue
@@ -187,69 +140,40 @@ td="$(mktemp -d "${TMPDIR:-/tmp}/real-home-callers.XXXXXX")" || { echo "test-uni
 trap 'chmod -R u+rwx "$td" 2>/dev/null; rm -rf "$td"' EXIT
 fx="$td/tree"; mkdir -p "$fx/scripts"
 
-# pre-#1015 shape: fence lifted, HOME never reassigned.
 printf '#!/usr/bin/env bash\n%s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-pre1015.sh"
-# a HOME-shaped variable is not HOME.
 printf '#!/usr/bin/env bash\ntd=$(mktemp -d /tmp/x.XXXXXX)\nFAKE_HOME="$td"\n%s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-fake-home.sh"
-# HOME reassigned, but not to a scratch dir.
 printf '#!/usr/bin/env bash\nHOME="$HOME"\n%s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-not-scratch.sh"
-# scratch HOME in the same file.
 printf '#!/usr/bin/env bash\ntd=$(mktemp -d /tmp/x.XXXXXX) || exit 1\nHOME="$td/home" %s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-scratch.sh"
-# an unrelated mktemp does not make HOME a scratch dir.
 printf '#!/usr/bin/env bash\ntmp="$(mktemp -d /tmp/x.XXXXXX)"\nHOME="$HOME"\n%s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-unrelated-mktemp.sh"
-# HOME assigned from a variable that is NOT mktemp-derived.
 printf '#!/usr/bin/env bash\ntmp="$(mktemp -d /tmp/x.XXXXXX)"\nother=/somewhere/real\nHOME="$other"\n%s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-home-from-other.sh"
-# HOME derived from a mktemp variable through a second variable
-# (the shape of test-e2e-symmetry-isolation.sh) passes.
 printf '#!/usr/bin/env bash\ntd="$(mktemp -d /tmp/x.XXXXXX)" || exit 1\nctl="$td/ctlhome"\nHOME="$ctl" %s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-scratch-transitive.sh"
-# the split form (declare, then guard on its own plain line) passes: the fix is no loosening.
 printf '#!/usr/bin/env bash\nlocal td\ntd=$(mktemp -d /tmp/x.XXXXXX) || exit 1\nHOME="$td/home" %s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-scratch-split-decl.sh"
-# a declared HOME needs no guard (guard=0 on the HOME assignment): still passes.
 printf '#!/usr/bin/env bash\nexport HOME="$(mktemp -d /tmp/x.XXXXXX)"\n%s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-scratch-export-home.sh"
-# a literal mktemp on the HOME assignment passes.
 printf '#!/usr/bin/env bash\nHOME="$(mktemp -d /tmp/x.XXXXXX)" %s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-scratch-literal.sh"
-# an expansion operator can swap the scratch value for the real one.
 printf '#!/usr/bin/env bash\ntd="$(mktemp -d /tmp/x.XXXXXX)"\nHOME="${td:+$HOME}" %s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-scratch-operator.sh"
-# ... but an operator INSIDE the mktemp command substitution is fine (test-uninstall.sh's shape).
 printf '#!/usr/bin/env bash\ntd=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX") || { echo no tmp; exit 1; }\nHOME="$td/home" %s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-scratch-tmpdir.sh"
 printf '#!/usr/bin/env bash\ntd="$(mktemp -d /tmp/x.XXXXXX)"\nother=/somewhere/real\nHOME="${other:-$td}" %s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-scratch-inside-operator.sh"
-# the word mktemp inside a path is not a mktemp call.
 printf '#!/usr/bin/env bash\nHOME=/opt/mktemp-user %s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-mktemp-in-path.sh"
-# fence lifted through a quoted JS key + numeric value, an unquoted
-# key + numeric value, and a PowerShell $env: assignment -- all uncovered pre-fix.
 printf "runSpawn(cmd, { env: { '%s': 1 } });\n" "$V" > "$fx/scripts/quoted-key.js"
 printf 'runSpawn(cmd, { env: { %s: 1 } });\n' "$V" > "$fx/scripts/numeric-value.mjs"
 printf '$env:%s = 1\n& uninstall.ps1 -Yes\n' "$V" > "$fx/scripts/ps-env.ps1"
-# read these as not-lifts (uninstall.sh lifts only for exactly 1); the scanner flags
-# them: under declare -i / let / (( )) `1-extra` is 1, so no value is provably not 1 (false flags).
 printf '#!/usr/bin/env bash\n%s=10 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-value-10.sh"
 printf '#!/usr/bin/env bash\n%s=1x bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-value-1x.sh"
 printf '#!/usr/bin/env bash\n%s=1.5 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-value-1dot5.sh"
 printf '#!/usr/bin/env bash\n%s=1-extra bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-value-1dash.sh"
-# shapes that MUST stay flagged, pinned after the matcher was tried with
-# looser rules (a quoted 1 read as a concatenation, a dirname of a scratch dir read as
-# scratch) and each loosening opened a real false pass. Each of these lifts the fence for
-# real (the shell sets the value to 1, or HOME resolves to the real HOME) and is flagged
-# by the strict matcher. Cited: an independent false-pass review of the loosened matcher
-# (2 Critical) plus the panel's own five rounds. @V@ stands for the variable name.
-# The shapes #1069 left unpinned (false passes at its base) are pinned below under
-# the allow-list rewrite, which inverted the matcher to allow-lists. Never pin a lift as "passes":
-# that assertion would enshrine the hole.
 pinned=()
-RH=/ho"me"/someone   # @H@ in a fixture: a literal real home dir, spelled apart so the leak gate skips this source
-pin() {   # pin <file> <line>... -- write one must-flag fixture under scripts/
+RH=/ho"me"/someone
+pin() {
   local name="$1" line; shift
   : > "$fx/scripts/$name"
   for line in "$@"; do line="${line//@V@/$V}"; printf '%s\n' "${line//@H@/$RH}" >> "$fx/scripts/$name"; done
   pinned+=("$name")
 }
 CR=$'\r'
-# the two ticket shapes, flagged on purpose: a quoted 1 glued to a word, a dirname of a scratch dir.
 pin ticket-concat-dq-word.sh '@V@="1"x bash uninstall.sh --yes'
 pin ticket-concat-sq-word.sh "@V@='1'x bash uninstall.sh --yes"
 pin ticket-concat-dq-dq.sh '@V@="1""x" bash uninstall.sh --yes'
 pin ticket-dirname-scratch-dq.sh 'td=$(mktemp -d /tmp/x.XXXXXX)' 'HOME="$(dirname "$td")" @V@=1 bash uninstall.sh --yes'
-# a quoted 1 followed by an expansion or an empty string is still 1.
 pin q-var-dq.sh '@V@="1"$y bash uninstall.sh --yes'
 pin q-var-dq-dq.sh '@V@="1""$y" bash uninstall.sh --yes'
 pin q-var-sq.sh "@V@='1'\$y bash uninstall.sh --yes"
@@ -261,7 +185,6 @@ pin q-empty-sq-dq.sh "@V@='1'\"\" bash uninstall.sh --yes"
 pin q-empty-dq-dq-sq.sh "@V@=\"1\"\"\"'' bash uninstall.sh --yes"
 pin q-empty-ansi.sh "@V@=\"1\"\$'' bash uninstall.sh --yes"
 pin q-bare-1-dq.sh '@V@=1"" bash uninstall.sh --yes'
-# a quoted 1 followed by a redirect, a control operator or a comment is a lift.
 pin q-redir-dq.sh '@V@="1">/dev/null bash uninstall.sh --yes'
 pin q-redir-sq.sh "@V@='1'>/dev/null bash uninstall.sh --yes"
 pin q-redir-in-dq.sh '@V@="1"</dev/null bash uninstall.sh --yes'
@@ -281,14 +204,12 @@ pin q-enclosing.sh "sh -c \"@V@='1' bash uninstall.sh --yes\""
 pin q-declare.sh 'declare -x @V@="1"' 'bash uninstall.sh --yes'
 pin q-export.sh 'export @V@="1"' 'bash uninstall.sh --yes'
 pin q-readonly.sh "readonly @V@='1'" 'bash uninstall.sh --yes'
-# JS and PowerShell spellings of a quoted 1 that something follows.
 pin q-js-comment.js 'spawn(c,{env:{@V@:"1"/*x*/}})'
 pin q-js-linecomment.js "spawn(c,{env:{@V@: \"1\"//x" '}})'
 pin q-js-plus.js 'spawn(c,{env:{@V@:"1"+""}})'
 pin q-js-crlf.js "spawn(c,{env:{@V@: \"1\"$CR" "}})$CR"
 pin q-ps-crlf.ps1 "\$env:@V@ = \"1\"$CR" "& uninstall.ps1 -Yes$CR"
 pin q-ps-hash.ps1 '$env:@V@ = "1"#c' '& uninstall.ps1 -Yes'
-# HOME resolves to the real HOME although a scratch dir is named on the line.
 pin h-under-home.sh 'td=$(mktemp -d "$HOME/x.XXXXXX")' 'HOME="$(dirname "$td")" @V@=1 bash uninstall.sh --yes'
 pin h-under-tilde-dq.sh 'td=$(mktemp -d ~/x.XXXXXX)' 'HOME="$(dirname "$td")" @V@=1 bash uninstall.sh --yes'
 pin h-dirname-other.sh 'other=/somewhere/real' 'HOME=$(dirname "$other") @V@=1 bash uninstall.sh --yes'
@@ -311,14 +232,12 @@ pin h-td-reassigned.sh 'td=$(mktemp -d)' 'td=@H@' 'HOME="$(dirname "$td")/overlo
 pin h-td-real.sh 'td=$HOME' 'HOME="$td"' '@V@=1 bash uninstall.sh --yes'
 pin h-td-tilde.sh 'td=~' 'HOME="$td"' '@V@=1 bash uninstall.sh --yes'
 pin h-tmpdir.sh 'td=$(TMPDIR=@H@ mktemp -d)' 'HOME="$(dirname "$td")"' '@V@=1 bash uninstall.sh --yes'
-# a declaration builtin returns its own status, so a trailing guard never fires on a failed mktemp.
 pin h-local-guard.sh 'local td=$(mktemp -d /nonexistent/x.XXXXXX) || exit 1' 'HOME="$td/home/someone" @V@=1 bash uninstall.sh --yes'
 pin h-export-guard.sh 'export td=$(mktemp -d /nonexistent/x.XXXXXX) || exit 1' 'HOME="$td/home/someone" @V@=1 bash uninstall.sh --yes'
 pin h-declare-guard.sh 'declare -r td=$(mktemp -d /nonexistent/x.XXXXXX) || exit 1' 'HOME="$td/home/someone" @V@=1 bash uninstall.sh --yes'
 pin h-readonly-guard.sh 'readonly td=$(mktemp -d /nonexistent/x.XXXXXX) || exit 1' 'HOME="$td/home/someone" @V@=1 bash uninstall.sh --yes'
 pin h-typeset-guard.sh 'typeset -x td=$(mktemp -d /nonexistent/x.XXXXXX) || exit 1' 'HOME="$td/home/someone" @V@=1 bash uninstall.sh --yes'
 pin h-local-guard-second.sh 'local a=1 td=$(mktemp -d /nonexistent/x.XXXXXX) || exit 1' 'HOME="$td/home/someone" @V@=1 bash uninstall.sh --yes'
-# the eleven false passes of the enumerating matcher (the chief's review of #1069).
 # shellcheck disable=SC1003  # the backslash is the fixture
 pin v-backslash.sh '@V@=\1 bash uninstall.sh --yes'
 pin v-ansi-c.sh "@V@=\$'1' bash uninstall.sh --yes"
@@ -331,8 +250,7 @@ pin h-dirname-under-real.sh 'td=$(mktemp -d @H@/x.XXXXXX) || exit 1' 'HOME=$(dir
 pin h-dotdot.sh 'td=$(mktemp -d "$HOME/x.XXXXXX") || exit 1' 'HOME="$td/.." @V@=1 bash uninstall.sh --yes'
 pin h-cd-home-bare.sh 'td=$(mktemp -d) || exit 1' 'HOME=$(cd "$td"; cd; pwd) @V@=1 bash uninstall.sh --yes'
 pin h-printenv-bare.sh 'td=$(mktemp -d) || exit 1' 'HOME=$(printenv HOME; : "$td") @V@=1 bash uninstall.sh --yes'
-# classes the allow-list closes beyond the eleven.
-QV="HIMMEL_UNINSTALL_''REAL_HOME"   # the name split by an empty quote; bash still reads the full name
+QV="HIMMEL_UNINSTALL_''REAL_HOME"
 pin w-split-name.sh "export $QV=1" 'bash uninstall.sh --yes'
 pin w-continued-name.sh "export @V@\\" '=1' 'bash uninstall.sh --yes'
 pin w-arith.sh 'declare -i @V@' '@V@=2-1 bash uninstall.sh --yes'
@@ -348,7 +266,6 @@ pin h-second-home.sh 'td=$(mktemp -d) || exit 1' 'HOME="$td" true' 'HOME=~ @V@=1
 pin h-unset-home.sh 'td=$(mktemp -d) || exit 1' 'HOME="$td" true' 'unset HOME' '@V@=1 bash uninstall.sh --yes'
 pin h-env-i.sh 'td=$(mktemp -d) || exit 1' 'HOME="$td" true' 'env -i PATH=/usr/bin @V@=1 bash uninstall.sh --yes'
 pin h-env-u.sh 'td=$(mktemp -d) || exit 1' 'HOME="$td" true' 'env -u HOME @V@=1 bash uninstall.sh --yes'
-# the same drops, quoted or spelled another way.
 pin h-unset-quoted.sh 'td=$(mktemp -d) || exit 1' 'HOME="$td" true' 'unset "HOME"' '@V@=1 bash uninstall.sh --yes'
 pin h-export-n.sh 'td=$(mktemp -d) || exit 1' 'HOME="$td" true' 'export -n HOME' '@V@=1 bash uninstall.sh --yes'
 pin h-env-i-quoted.sh 'td=$(mktemp -d) || exit 1' 'HOME="$td" true' 'env "-i" PATH=/usr/bin @V@=1 bash uninstall.sh --yes'
@@ -365,13 +282,9 @@ pin h-conditional-guard.sh 'td=$(mktemp -d /nonexistent/x.XXXXXX) || { false && 
 pin h-redirect-and-guard.sh 'td=$(mktemp -d /nonexistent/x.XXXXXX) || { echo no >&2 && exit 1; }' 'HOME="$td@H@" @V@=1 bash uninstall.sh --yes'
 pin h-guard-exit-hyphen.sh 'td=$(mktemp -d /nonexistent/x.XXXXXX) || exit-later' 'HOME="$td@H@" @V@=1 bash uninstall.sh --yes'
 pin h-guard-exit-later.sh 'td=$(mktemp -d /nonexistent/x.XXXXXX) || { exit_later=1; }' 'HOME="$td@H@" @V@=1 bash uninstall.sh --yes'
-# (CodeRabbit): a longer identifier ending in the name is not the name.
 printf '#!/usr/bin/env bash\nNOT_%s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-prefixed-name.sh"
-# a JS operator-path caller, on the allowlist below.
 printf "runSpawn(cmd, { env: { ...process.env, %s: '1' } });\n" "$V" > "$fx/scripts/wizard.js"
-# only unsets / reads it.
 printf '#!/usr/bin/env bash\nunset %s\necho "${%s:-unset}"\n' "$V" "$V" > "$fx/scripts/test-unset-only.sh"
-# a caller the scan cannot read (root reads through the mode, so it is skipped there).
 printf '#!/usr/bin/env bash\n%s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-unreadable.sh"
 chmod 000 "$fx/scripts/test-unreadable.sh"
 
@@ -431,7 +344,6 @@ check "file that only unsets/reads the var passes" \
 if [ "$(id -u)" -ne 0 ]; then
   check "an unreadable file is flagged, not passed as a non-match" \
     "$(printf '%s' "$got" | grep -c 'scripts/test-unreadable.sh (unreadable')" "1"
-  # a separate tree: a failed traversal returns early, so it would mask the checks above.
   mkdir -p "$td/locked/scripts/sub"; chmod 000 "$td/locked/scripts/sub"
   check "an unreadable subtree is flagged, not scanned around" \
     "$(scan_callers "$td/locked" 2>/dev/null | grep -c 'find failed')" "1"
@@ -446,9 +358,6 @@ sets_var "$fx/scripts/no-such-file.sh" 2>/dev/null; check "a read error in sets_
 echo "== the real tree =="
 check "no un-allowlisted fence-lifting caller under scripts/" \
   "$(scan_callers "$repo_root" "${ALLOW_PATHS[@]}" | tr '\n' ' ')" ""
-# Control: without the allowlist the scan finds exactly the allowlisted files, so
-# the real-tree scan above is not vacuous and every other caller passes on its
-# own scratch HOME.
 check "without the allowlist the scan flags exactly the allowlisted files" \
   "$(scan_callers "$repo_root" | sort | tr '\n' ' ')" "$(printf '%s\n' "${ALLOW_PATHS[@]}" | sort | tr '\n' ' ')"
 i=0

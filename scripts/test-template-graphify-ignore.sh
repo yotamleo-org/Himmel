@@ -48,15 +48,8 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/template-graphify-ignore.XXXXXX")" || {
 }
 trap 'rm -rf "$WORK"' EXIT
 
-# ---------------------------------------------------------------------------
-# 1. .gitignore: graphify-out/ is ignored.
-# ---------------------------------------------------------------------------
 mkdir -p "$WORK/repo"
 git init -q "$WORK/repo"
-# Disable the user's own global core.excludesFile for this repo so the
-# assertion can only pass because of the copied .gitignore, never because
-# graphify-out/ happens to be ignored globally on the machine running the
-# test.
 git -C "$WORK/repo" config core.excludesFile /dev/null
 cp "$TMPL/.gitignore" "$WORK/repo/.gitignore"
 if git -C "$WORK/repo" check-ignore -q graphify-out/graph.json; then
@@ -65,10 +58,6 @@ else
     bad "template .gitignore does NOT match graphify-out/graph.json"
 fi
 
-# ---------------------------------------------------------------------------
-# 1b. .gitignore: judge/worker scratch dirs are ignored, verdicts
-# themselves are not.
-# ---------------------------------------------------------------------------
 if git -C "$WORK/repo" check-ignore -q handovers/u/b/verdicts/J1/scratch/x.sh; then
     ok "template .gitignore matches handovers/**/verdicts/*/scratch/"
 else
@@ -80,9 +69,6 @@ else
     ok "template .gitignore does not ignore verdict files"
 fi
 
-# ---------------------------------------------------------------------------
-# 2-4. gitleaks: baseline leaks, allowlisted nonce doesn't, suffixed does.
-# ---------------------------------------------------------------------------
 if ! command -v gitleaks >/dev/null 2>&1; then
     skip "gitleaks not on PATH — nonce-allowlist rows not run"
 elif ! command -v jq >/dev/null 2>&1; then
@@ -91,32 +77,15 @@ else
     FIX="$WORK/fixtures"
     mkdir -p "$FIX"
     printf 'token="Y-N204-a68d71"\n' > "$FIX/nonce-alone.txt" # gitleaks:allow
-    # Built at runtime from short parts on separate lines, never a contiguous
-    # Stripe-shaped literal (or a base64 blob of one) in this tracked file —
-    # GitHub push protection and gitleaks (8.30.1 decodes base64 segments in a
-    # tree scan) flag committed blobs for exactly that shape, so a key literal
-    # here gets the push or the security-scan rejected even though it is only
-    # a test fixture. gitleaks scans by
-    # LINE, so each part stays too short to match the stripe rule alone.
     fx_a='Y-N204-a68d71-sk_'
     fx_b='live_'
     fx_c='4eC39HqLyj'
     fx_d='WDarjtT1zdp7dc'
     printf 'token="%s%s%s%s"\n' "$fx_a" "$fx_b" "$fx_c" "$fx_d" > "$FIX/nonce-suffixed.txt"
 
-    # Baseline config = the template's own .gitleaks.toml with the
-    # handover-token grammar regex (docs/internals/handover-token-grammar.md)
-    # stripped out, so it still carries useDefault + every OTHER allowlist
-    # entry — isolating just the line that admits the nonce.
-    # '[A-Z]{1,3}-' is unique to that one regex line; if the grammar line
-    # stops matching it, the strip is a no-op and the RED control below
-    # reports itself vacuous.
     BASELINE_CFG="$WORK/gitleaks-baseline.toml"
     grep -vF '[A-Z]{1,3}-' "$TMPL/.gitleaks.toml" > "$BASELINE_CFG"
 
-    # run_gitleaks <source> <config> <report-path>; sets GITLEAKS_RC to
-    # gitleaks' own exit code (0 clean, 1 leak found, anything else a
-    # scanner/config error).
     run_gitleaks() {
         gitleaks detect --no-git --source "$1" \
             --config "$2" --no-banner \
@@ -124,12 +93,6 @@ else
         GITLEAKS_RC=$?
     }
 
-    # Exit 1 alone does not prove a LEAK was found — gitleaks can also exit 1
-    # on some scanner/config errors, so a broken baseline config could satisfy
-    # this branch without ever matching the nonce.
-    # Require a JSON finding whose Secret is the nonce and whose RuleID is
-    # generic-api-key (confirmed the rule this fixture trips under the
-    # template's ruleset).
     BASELINE_REPORT="$WORK/report-baseline.json"
     run_gitleaks "$FIX/nonce-alone.txt" "$BASELINE_CFG" "$BASELINE_REPORT"
     case "$GITLEAKS_RC" in
@@ -153,12 +116,6 @@ else
         *) bad "nonce-alone: gitleaks scanner error (rc=$GITLEAKS_RC), not a leak verdict" ;;
     esac
 
-    # The suffixed control must prove the SPECIFIC finding's detected secret
-    # covers the nonce-prefixed value, not merely that the nonce prefix
-    # appears SOMEWHERE in the report (e.g. a Match/context field) — an
-    # unrelated rule could match the appended credential alone even if the
-    # allowlist regex lost its `$` anchor and over-suppressed the nonce
-    # prefix. Check the .Secret field itself.
     SUFFIX_REPORT="$WORK/report-suffixed.json"
     run_gitleaks "$FIX/nonce-suffixed.txt" "$TMPL/.gitleaks.toml" "$SUFFIX_REPORT"
     case "$GITLEAKS_RC" in
@@ -175,22 +132,11 @@ else
         *) bad "nonce-suffixed: gitleaks scanner error (rc=$GITLEAKS_RC), not a leak verdict" ;;
     esac
 
-    # -----------------------------------------------------------------------
-    # 5-7.: the RETASK nonce grew to 16 hex (`B-N44-<16 hex>`), so
-    # the allowlist's hex run is bounded {4,16}, not {4,8}. Same three-part
-    # shape as rows 2-4: RED baseline, allowlisted GREEN, anchor controls.
-    # None of these literals is Stripe-shaped, so they can sit inline here
-    # with the same-line gitleaks:allow the row-2 fixture uses.
-    # -----------------------------------------------------------------------
     NONCE16='B-N44-b5c0792bbc9bdc03'
     printf 'token="B-N44-b5c0792bbc9bdc03"\n' > "$FIX/nonce16-alone.txt" # gitleaks:allow
     printf 'token="B-N44-b5c0792bbc9bdc035"\n' > "$FIX/nonce17-alone.txt" # gitleaks:allow
     printf 'token="B-N44-b5c0792bbc9bdc03-x9Kq2mZ7vLp4Rt8w"\n' > "$FIX/nonce16-suffixed.txt" # gitleaks:allow
 
-    # leaks_with_secret <fixture> <config> <report> <eq|prefix>: 0 iff gitleaks
-    # exits 1 AND a generic-api-key finding's .Secret equals (eq) or starts
-    # with (prefix) the nonce — an rc=1 alone does not prove the fixture was
-    # detected.
     leaks_with_secret() {
         run_gitleaks "$1" "$2" "$3"
         [ "$GITLEAKS_RC" -eq 1 ] || return 1
@@ -212,8 +158,6 @@ else
         *) bad "nonce16-alone: gitleaks scanner error (rc=$GITLEAKS_RC), not a leak verdict" ;;
     esac
 
-    # Controls: one hex digit past the bound, and a real-looking suffix, must
-    # each still leak with the nonce inside the finding's own .Secret.
     if leaks_with_secret "$FIX/nonce17-alone.txt" "$TMPL/.gitleaks.toml" "$WORK/report-17.json" prefix; then
         ok "17-hex tail still leaks — allowlist hex bound stops at 16 (control)"
     else

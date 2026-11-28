@@ -4,13 +4,6 @@
 # HERMES_HOME fixtures — no network, no repo mutation.
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,7 +14,7 @@ HIMMEL_UPDATE_LIB=1 . "$HERE/himmel-update.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 fail=0
 
-check() {  # <description> <expected-substring> <actual-output>
+check() {
   if grepq "$3" -E "$2"; then
     echo "ok: $1"
   else
@@ -30,20 +23,6 @@ check() {  # <description> <expected-substring> <actual-output>
   fi
 }
 
-# run_hermes_check_bounded <HERMES_HOME> — invoke `update_hermes check`
-# bounded by `timeout` when it's on PATH. Cases 3/4 below point at the REAL
-# NousResearch/hermes-agent remote, so their `git ls-remote` genuinely hits
-# github.com with no bound otherwise — making a normally-local/hermetic
-# suite network-dependent, and able to hang. `timeout` can't
-# run a shell function directly, so it's exported and invoked via `bash -c`;
-# falls back to an unbounded direct call when `timeout` isn't available
-# (same graceful-degrade convention as check-plugin-drift.sh).
-# Budget (re-measured 2026-10-03 on a loaded fleet): the WHOLE
-# suite took 5s and 60s alone, 53s and 60s as concurrent runs, and one run hit
-# the old 60s per-call cap (exit 124, killed at 68s), and a later run beside
-# three other suites took 116s. The four bounded calls share the suite's time,
-# so one call's worst figure is <= 116s. Rule: loaded x2 -- 116 * 2 = 232,
-# rounded up to 240.
 run_hermes_check_bounded() {
   if [ -n "$_TIMEOUT_BIN" ]; then
     export -f update_hermes
@@ -53,19 +32,6 @@ run_hermes_check_bounded() {
   fi
 }
 
-# mk_systemctl_stub <dir> <unit>... — writes a fake `systemctl` into <dir>
-# that logs every invocation's argv (one line per call) to
-# <dir>/systemctl.log, answers `--user list-units ... --plain --no-legend`
-# with the given fixture unit lines FILTERED against the PATTERN arguments
-# the caller actually passed (each fixture unit is matched with shell `case`
-# glob semantics against every pattern, same fnmatch-style rules real
-# systemctl uses: this is what makes a glob-only
-# `hermes-gateway-*` list call miss a bare `hermes-gateway.service` fixture,
-# same as the real multiplexer unit), and answers `--user restart <unit>`
-# with rc=1 when <unit> equals $SYSTEMCTL_STUB_FAIL_UNIT (read at RUNTIME,
-# by the generated stub — not expanded here), else rc=0. Never the real
-# systemd bus, so safe to run against this station's live hermes-gateway
-# units.
 mk_systemctl_stub() {
   local dir="$1"; shift
   mkdir -p "$dir"
@@ -105,11 +71,6 @@ EOF
   chmod +x "$dir/systemctl"
 }
 
-# mk_systemctl_liststub_fail <dir> — writes a fake `systemctl` whose
-# `--user list-units` branch prints a diagnostic to stderr and exits 1
-# (a broken --user D-Bus session), logging every invocation's argv like
-# mk_systemctl_stub. `restart` is never expected to be reached from this
-# stub (list-units failure must not read as "no units").
 mk_systemctl_liststub_fail() {
   local dir="$1"
   mkdir -p "$dir"
@@ -125,16 +86,6 @@ EOF
   chmod +x "$dir/systemctl"
 }
 
-# ── suite-level systemctl stub ────────────────────────────────
-# restart_hermes_gateways() fires whenever `update_hermes apply` genuinely
-# moves the checkout head — not only from the dedicated gateway-restart cases
-# further down. Cases 8/9 below drive `apply` against REAL local git remotes
-# and genuinely move the head, so without a stub in place before they run,
-# `systemctl` resolves to the real binary and restarts this station's REAL
-# hermes-gateway unit (it did, 2026-09-18 15:12:49). Put a
-# recording stub first on PATH before ANY case runs. Cases that assert
-# restart behaviour (Case 13 on) push their own stub further ahead on PATH
-# and are unaffected — their systemctl.log stays separate from this one.
 suite_systemctl_dir="$tmp/suite-systemctl"
 mk_systemctl_stub "$suite_systemctl_dir" hermes-gateway.service
 export PATH="$suite_systemctl_dir:$PATH"
@@ -142,9 +93,6 @@ export HOME="$tmp/suite-home"; mkdir -p "$HOME"
 export CLAUDE_CONFIG_DIR="$tmp/suite-claude-config"; mkdir -p "$CLAUDE_CONFIG_DIR"
 export HERMES_HOME="$tmp/suite-hermes-home-default"
 
-# Sentinel: refuse to run a single case if `systemctl` does not resolve to
-# the suite stub above — the alternative is this suite silently falling
-# through to the real systemd bus.
 resolved_systemctl="$(command -v systemctl)"
 if [ "$resolved_systemctl" != "$suite_systemctl_dir/systemctl" ]; then
   echo "FAIL: sentinel — systemctl resolved to '$resolved_systemctl', not the suite stub ($suite_systemctl_dir/systemctl); refusing to run (would hit the real hermes-gateway bus)."
@@ -153,45 +101,24 @@ if [ "$resolved_systemctl" != "$suite_systemctl_dir/systemctl" ]; then
 fi
 echo "ok: sentinel — systemctl resolves to the suite stub"
 
-# HERMES_HOME is the install ROOT; the git checkout is its hermes-agent/ subdir.
-
-# Case 1: install root with no hermes-agent checkout → "not installed" skip.
 out=$(HERMES_HOME="$tmp/nope" update_hermes check 2>&1)
 check "absent hermes skips" "skip: hermes not installed as a git checkout" "$out"
 
-# Case 2: hermes-agent/ checkout with a foreign remote → "not a … checkout" skip
-# (returns before any fetch/pull, so this stays offline).
 git init -q "$tmp/other/hermes-agent"
 git -C "$tmp/other/hermes-agent" remote add origin https://github.com/x/y.git
 out=$(HERMES_HOME="$tmp/other" update_hermes apply 2>&1)
 check "foreign checkout skips" "is not a NousResearch/hermes-agent checkout" "$out"
 
-# Case 3: NousResearch hermes-agent/ checkout, check mode, fetch unreachable →
-# graceful handling (offline / current / update-available), never crash/push.
 git init -q "$tmp/install/hermes-agent"
 git -C "$tmp/install/hermes-agent" remote add origin https://github.com/NousResearch/hermes-agent.git
 out=$(run_hermes_check_bounded "$tmp/install")
 check "nous checkout check handled" "could not reach origin|hermes is current|update available" "$out"
 
-# Case 4: HERMES_HOME pointing STRAIGHT at the checkout (…/.git present) is
-# tolerated — same NousResearch handling.
 git init -q "$tmp/direct"
 git -C "$tmp/direct" remote add origin https://github.com/NousResearch/hermes-agent.git
 out=$(run_hermes_check_bounded "$tmp/direct")
 check "direct checkout tolerated" "could not reach origin|hermes is current|update available" "$out"
 
-# ── fail-vs-skip (CR: genuine hermes failures must not be hidden as skipped)─
-# update_hermes used to `git pull --ff-only` in one shot
-# and swallow BOTH a real non-ff failure AND an unreachable origin as the
-# same non-aborting "warn" — hiding a genuinely broken hermes update behind
-# "skipped". These cases build REAL local git remotes (bare repos / local
-# paths — no real network) so fetch/pull genuinely succeed or fail, then
-# assert the fail-vs-skip split end to end (update_hermes AND run_hermes_step,
-# whose non-zero return is what makes the chain's
-# `if ! run_hermes_step apply; then chain_rc=1; fi` abort like any other item).
-
-# Case 5: a REAL non-fast-forward divergence (local unpushed commit + a
-# different commit pushed to origin meanwhile) -> genuine FAILURE, not a skip.
 bare5="$tmp/bare5/NousResearch/hermes-agent.git"
 mkdir -p "$bare5"; git init -q --bare "$bare5"
 seed5="$tmp/seed5"
@@ -214,11 +141,6 @@ out=$(HERMES_HOME="$tmp/failcase" update_hermes apply 2>&1) || rc=$?
 check "real pull failure: FAILED message (update_hermes)" "FAILED: hermes git pull was not fast-forward" "$out"
 if [ "$rc" -ne 0 ]; then echo "ok: real pull failure -> non-zero exit (update_hermes)"; else echo "FAIL: real pull failure -> exit was 0 (update_hermes)"; fail=1; fi
 
-# NOTE: run_hermes_step is called as a plain redirected command here, NOT
-# inside a `$(...)` command substitution — command substitution always forks
-# a subshell in bash, which would make the function's STATUS_hermes= write
-# invisible to this (parent) shell. A redirect on a simple/function command
-# does not fork a subshell, so the global assignment is observable afterward.
 rc=0
 run_out5="$tmp/run-hermes-step-fail.out"
 HERMES_HOME="$tmp/failcase" run_hermes_step apply > "$run_out5" 2>&1 || rc=$?
@@ -228,7 +150,6 @@ if [ "$rc" -ne 0 ]; then echo "ok: real pull failure -> non-zero exit (run_herme
 # shellcheck disable=SC2154  # STATUS_hermes is set by the sourced himmel-update.sh (HIMMEL_UPDATE_LIB=1 seam above)
 if [ "$STATUS_hermes" = "failed" ]; then echo "ok: run_hermes_step sets STATUS_hermes=failed on a genuine failure"; else echo "FAIL: STATUS_hermes was '$STATUS_hermes', expected 'failed'"; fail=1; fi
 
-# Case 6: absent hermes -> skipped + run_hermes_step never aborts (rc 0).
 rc=0
 run_out6="$tmp/run-hermes-step-absent.out"
 HERMES_HOME="$tmp/nope2" run_hermes_step apply > "$run_out6" 2>&1 || rc=$?
@@ -238,14 +159,6 @@ if [ "$rc" -eq 0 ]; then echo "ok: absent hermes -> exit 0 (run_hermes_step, cha
 # shellcheck disable=SC2154  # STATUS_hermes is set by the sourced himmel-update.sh (HIMMEL_UPDATE_LIB=1 seam above)
 if [ "$STATUS_hermes" = "skipped" ]; then echo "ok: run_hermes_step sets STATUS_hermes=skipped when absent"; else echo "FAIL: STATUS_hermes was '$STATUS_hermes', expected 'skipped'"; fail=1; fi
 
-# Case 7: a LOCAL remote path that does not exist forces a
-# deterministic, instant, network-free fetch failure — but git's own message
-# for it ("does not appear to be a git repository" / "Could not read from
-# remote repository") is NOT an offline/DNS-reachability phrase. Before
-# EVERY fetch error was masqueraded as a clean skip; now only a
-# genuine network-unreachable error gets that treatment, so an invalid/broken
-# remote correctly surfaces as a real FAILURE instead. Case 7b below covers
-# the genuine-offline classification (skip) via a fake git shim.
 git init -q "$tmp/offline/hermes-agent"
 git -C "$tmp/offline/hermes-agent" remote add origin "$tmp/no-such-remote/NousResearch/hermes-agent"
 rc=0
@@ -253,12 +166,6 @@ out=$(HERMES_HOME="$tmp/offline" update_hermes apply 2>&1) || rc=$?
 check "invalid remote path (apply): FAILED, not masqueraded as offline" "FAILED: hermes git fetch failed" "$out"
 if [ "$rc" -ne 0 ]; then echo "ok: invalid remote path (apply) -> non-zero exit (real failure)"; else echo "FAIL: invalid remote path (apply) -> exit was 0"; fail=1; fi
 
-# Case 7b: a genuine offline/DNS-resolution-style git error
-# (matched case-insensitively, e.g. "Could not resolve host") must still be
-# a clean SKIP. Real DNS failures aren't reproducible hermetically, so a fake
-# `git` shim simulates the exact message; every other git subcommand passes
-# straight through to the real git (same idiom as
-# scripts/hooks/test-check-pr-mergeable.sh's FAKE_GIT_BIN).
 git init -q "$tmp/offline-dns/hermes-agent"
 git -C "$tmp/offline-dns/hermes-agent" remote add origin https://github.com/NousResearch/hermes-agent.git
 REAL_GIT_7B=$(command -v git)
@@ -290,10 +197,6 @@ out=$(PATH="$FAKE_GIT_7B:$PATH" HERMES_HOME="$tmp/offline-dns" update_hermes app
 check "genuine DNS-style fetch failure: skip message, not FAILED" "skip: could not reach origin" "$out"
 if [ "$rc" -eq 0 ]; then echo "ok: genuine DNS-style failure (apply) -> exit 0 (skip, not fail)"; else echo "FAIL: genuine DNS-style failure (apply) -> exit $rc"; fail=1; fi
 
-# Case 8: apply mode follows the branch's CONFIGURED upstream — including a
-# non-origin remote and a differently named remote branch — instead of fetching
-# origin and then merging @{u}. Keep origin valid-looking but unreachable so
-# the old hard-coded behavior would skip without updating.
 bare8="$tmp/bare8/NousResearch/hermes-agent.git"
 mkdir -p "$bare8"; git init -q --bare "$bare8"
 seed8="$tmp/seed8"
@@ -316,14 +219,6 @@ got8=$(git -C "$src8" rev-parse HEAD)
 if [ "$rc" -eq 0 ]; then echo "ok: configured upstream (apply) -> exit 0"; else echo "FAIL: configured upstream (apply) -> exit $rc"; printf '%s\n' "$out"; fail=1; fi
 if [ "$got8" = "$want8" ]; then echo "ok: apply fetches configured non-origin/differently-named upstream"; else echo "FAIL: apply HEAD was '$got8', expected '$want8'"; printf '%s\n' "$out"; fail=1; fi
 
-# ── --check must not mutate the checkout (CR: was fetch-based) ─────────────
-# `update_hermes check` used to run a real `git fetch`,
-# which writes FETCH_HEAD and updates remote-tracking refs in the EXTERNAL
-# hermes checkout — mutating state under a read-only `--check` contract. Now
-# it compares via `git ls-remote` (queries the remote directly, writes
-# nothing locally). Build a REAL, reachable local "origin" (a bare repo, no
-# real network) and snapshot FETCH_HEAD + every ref before/after — mirrors
-# test-himmel-update-chain.sh's Test 4 full-state-snapshot technique.
 bareC="$tmp/bare-check/NousResearch/hermes-agent.git"
 mkdir -p "$bareC"; git init -q --bare "$bareC"
 seedC="$tmp/seed-check"
@@ -350,8 +245,6 @@ after_refs=$(refs_snapshot "$tmp/checkmode/hermes-agent")
 if [ "$before_fetch_head" = "$after_fetch_head" ]; then echo "ok: --check leaves FETCH_HEAD unchanged"; else echo "FAIL: --check mutated FETCH_HEAD ('$before_fetch_head' -> '$after_fetch_head')"; fail=1; fi
 if [ "$before_refs" = "$after_refs" ]; then echo "ok: --check leaves refs/remote-tracking unchanged (no fetch)"; else echo "FAIL: --check mutated refs"; printf 'before:\n%s\nafter:\n%s\n' "$before_refs" "$after_refs"; fail=1; fi
 
-# Remote gains a new commit meanwhile — --check must detect it via ls-remote
-# (never fetch) and STILL leave FETCH_HEAD/refs untouched.
 printf 'v2\n' > "$seedC/f.txt"; git -C "$seedC" add f.txt; git -C "$seedC" commit --quiet -m v2
 git -C "$seedC" push --quiet origin "HEAD:$defbranchC"
 out=$(HERMES_HOME="$tmp/checkmode" update_hermes check 2>&1)
@@ -361,15 +254,6 @@ after2_refs=$(refs_snapshot "$tmp/checkmode/hermes-agent")
 if [ "$before_fetch_head" = "$after2_fetch_head" ]; then echo "ok: --check (update-available case) still leaves FETCH_HEAD unchanged"; else echo "FAIL: --check (update-available case) mutated FETCH_HEAD"; fail=1; fi
 if [ "$before_refs" = "$after2_refs" ]; then echo "ok: --check (update-available case) still leaves refs unchanged"; else echo "FAIL: --check (update-available case) mutated refs"; fail=1; fi
 
-# ── force-pushed upstream must RESYNC, not wedge ──────────────
-# NousResearch force-pushes hermes-agent's main, so our HEAD stops being an
-# ancestor of upstream and the ff-only merge fails FOREVER — which used to
-# abort the whole update chain until a human hand-reset the checkout. Now a
-# non-ff FETCH_HEAD resyncs, but ONLY on a clean tree with no commit of our
-# own. Both fixtures below deliberately give the SEED and the CHECKOUT
-# DIFFERENT identities: `FETCH_HEAD..HEAD` after a force-push holds the OLD
-# UPSTREAM commits, so a shared identity would make every case look like
-# "our own commit" and the resync could never be exercised.
 bareF="$tmp/bareF/NousResearch/hermes-agent.git"
 mkdir -p "$bareF"; git init -q --bare "$bareF"
 seedF="$tmp/seedF"
@@ -379,8 +263,6 @@ printf 'v1\n' > "$seedF/f.txt"; git -C "$seedF" add f.txt; git -C "$seedF" commi
 defbranchF=$(git -C "$seedF" rev-parse --abbrev-ref HEAD)
 git -C "$seedF" push --quiet origin "HEAD:$defbranchF"
 
-# Both checkouts are cloned BEFORE the rewrite, so they hold the pre-force-push
-# commit exactly like the real hermes checkout does.
 git clone -q "$bareF" "$tmp/forcepush/hermes-agent"
 git -C "$tmp/forcepush/hermes-agent" config user.email "operator@test"
 git -C "$tmp/forcepush/hermes-agent" config user.name "Operator"
@@ -393,13 +275,11 @@ printf 'mine\n' > "$tmp/forcepush-ours/hermes-agent/mine.txt"
 git -C "$tmp/forcepush-ours/hermes-agent" add mine.txt
 git -C "$tmp/forcepush-ours/hermes-agent" commit --quiet -m "operator work"
 
-# Upstream REWRITES the very commit we hold and force-pushes over it.
 printf 'v1-rewritten\n' > "$seedF/f.txt"; git -C "$seedF" add f.txt
 git -C "$seedF" commit --quiet --amend -m "v1 rewritten"
 git -C "$seedF" push --quiet --force origin "HEAD:$defbranchF"
 wantF=$(git -C "$seedF" rev-parse HEAD)
 
-# Case 9: clean tree, no commit of ours → resync to upstream HEAD, rc 0.
 rc=0
 out=$(HERMES_HOME="$tmp/forcepush" update_hermes apply 2>&1) || rc=$?
 check "force-pushed upstream: resync message, not FAILED" "upstream rewrote history — resynced" "$out"
@@ -409,10 +289,6 @@ if [ "$gotF" = "$wantF" ]; then echo "ok: force-pushed upstream -> checkout move
 rescuedF=$(git -C "$tmp/forcepush/hermes-agent" rev-parse himmel-pre-resync 2>/dev/null || echo missing)
 if [ "$rescuedF" = "$oldF" ]; then echo "ok: previous HEAD preserved at tag himmel-pre-resync"; else echo "FAIL: rescue tag was '$rescuedF', expected '$oldF'"; fail=1; fi
 
-# Case 8 and Case 9 above are real head-changing `apply` calls
-# with no case-local systemctl stub — exactly the shape that hit the
-# operator's real hermes-gateway.service on 2026-09-18. Assert the SUITE
-# stub (not the real bus) is what intercepted both restarts.
 suite_restarts=$(grep -c -- '--user restart hermes-gateway\.service' "$suite_systemctl_dir/systemctl.log" 2>/dev/null) || true
 suite_restarts=${suite_restarts:-0}
 if [ "$suite_restarts" -eq 2 ]; then
@@ -423,10 +299,6 @@ else
   fail=1
 fi
 
-# Case 10: same force-push shape but the checkout holds a commit by its OWN
-# identity → the contract wins, still a genuine FAILURE. This is
-# what proves the discriminator is a CONJUNCTION and not just "tree is clean"
-# (the tree here is perfectly clean — the work is committed).
 rc=0
 out=$(HERMES_HOME="$tmp/forcepush-ours" update_hermes apply 2>&1) || rc=$?
 check "force-push + our own commit: still FAILED" "FAILED: hermes git pull was not fast-forward" "$out"
@@ -434,10 +306,6 @@ if [ "$rc" -ne 0 ]; then echo "ok: force-push + our own commit -> non-zero exit"
 oursHead=$(git -C "$tmp/forcepush-ours/hermes-agent" rev-parse HEAD)
 if [ "$oursHead" != "$wantF" ]; then echo "ok: force-push + our own commit -> checkout NOT reset (work preserved)"; else echo "FAIL: our commit was discarded by the resync"; fail=1; fi
 
-# Case 11: the commit is ours but the configured identity now
-# differs only in CASE. git preserves the case an identity was committed with,
-# so a case-sensitive match would read our own commit as upstream churn and
-# reset --hard over it. Must still FAIL.
 git clone -q "$bareF" "$tmp/forcepush-case/hermes-agent"
 git -C "$tmp/forcepush-case/hermes-agent" config user.email "Operator@Test"
 git -C "$tmp/forcepush-case/hermes-agent" config user.name "Operator"
@@ -446,7 +314,6 @@ printf 'mine\n' > "$tmp/forcepush-case/hermes-agent/mine.txt"
 git -C "$tmp/forcepush-case/hermes-agent" add mine.txt
 git -C "$tmp/forcepush-case/hermes-agent" commit --quiet -m "operator work (mixed-case identity)"
 caseHead=$(git -C "$tmp/forcepush-case/hermes-agent" rev-parse HEAD)
-# The checkout now reports its identity in a different case than the commit.
 git -C "$tmp/forcepush-case/hermes-agent" config user.email "operator@test"
 rc=0
 out=$(HERMES_HOME="$tmp/forcepush-case" update_hermes apply 2>&1) || rc=$?
@@ -455,13 +322,6 @@ if [ "$rc" -ne 0 ]; then echo "ok: case-variant identity -> non-zero exit"; else
 caseNow=$(git -C "$tmp/forcepush-case/hermes-agent" rev-parse HEAD)
 if [ "$caseNow" = "$caseHead" ]; then echo "ok: case-variant identity -> checkout NOT reset (work preserved)"; else echo "FAIL: case-variant identity -> our commit was discarded"; fail=1; fi
 
-# Case 12: no HERMES_HOME override and no LOCALAPPDATA (the
-# Linux/macOS station shape) must resolve the default root to $HOME/.hermes —
-# NEVER $HOME/AppData/Local/hermes (a Windows %LOCALAPPDATA% layout rendered
-# under a POSIX $HOME, the ticket's own repro). Both vars are unset in a
-# subshell so the rest of the suite's own HERMES_HOME usage elsewhere is
-# unaffected; no checkout exists under the scratch $HOME, so this stays a
-# cheap offline "not installed" skip that still proves the RESOLVED path.
 out=$(
   unset HERMES_HOME LOCALAPPDATA
   HOME="$tmp/linux-default"
@@ -476,19 +336,10 @@ else
   echo "ok: default root resolution never falls back to \$HOME/AppData/Local on Linux/macOS"
 fi
 
-# ── restart_hermes_gateways() ───────────────────
-# himmel-update fast-forwards the hermes-agent checkout but a running
-# hermes-gateway unit — per-profile (hermes-gateway-<profile>.service) or the
-# multiplexer — keeps old modules
-# in memory until restarted (09-08 ImportError incident). These cases drive
-# update_hermes via a systemctl STUB on PATH — never the real systemd bus
-# (do-not: this station has live units of both shapes).
 GW1=hermes-gateway-grow_agent.service
 GW2=hermes-gateway-himmel_agent.service
 GW3=hermes-gateway.service
 
-# Case 13: apply path, checkout genuinely moves → ONE restart per listed
-# unit, and the output names each restarted unit.
 bare13="$tmp/bare13/NousResearch/hermes-agent.git"
 mkdir -p "$bare13"; git init -q --bare "$bare13"
 seed13="$tmp/seed13"
@@ -512,8 +363,6 @@ restarts13=$(grep -c -- '--user restart' "$stub13/systemctl.log" 2>/dev/null) ||
 restarts13=${restarts13:-0}
 if [ "$restarts13" -eq 2 ]; then echo "ok: exactly one restart call per listed unit"; else echo "FAIL: expected 2 restart calls, stub log shows $restarts13"; cat "$stub13/systemctl.log" 2>/dev/null; fail=1; fi
 
-# Case 14: apply path, checkout already current (no move) → ZERO systemctl
-# calls — the control proving restart is gated on movement, not on every run.
 bare14="$tmp/bare14/NousResearch/hermes-agent.git"
 mkdir -p "$bare14"; git init -q --bare "$bare14"
 seed14="$tmp/seed14"
@@ -528,7 +377,6 @@ mk_systemctl_stub "$stub14" "$GW1" "$GW2"
 out=$(PATH="$stub14:$PATH" HERMES_HOME="$tmp/current14" update_hermes apply 2>&1)
 if [ -s "$stub14/systemctl.log" ]; then echo "FAIL: no-move apply invoked systemctl"; cat "$stub14/systemctl.log"; fail=1; else echo "ok: no-move apply -> zero systemctl calls"; fi
 
-# Case 15: --check mode never touches systemctl (read-only contract).
 bare15="$tmp/bare15/NousResearch/hermes-agent.git"
 mkdir -p "$bare15"; git init -q --bare "$bare15"
 seed15="$tmp/seed15"
@@ -543,11 +391,6 @@ mk_systemctl_stub "$stub15" "$GW1" "$GW2"
 out=$(PATH="$stub15:$PATH" HERMES_HOME="$tmp/checkgw15" update_hermes check 2>&1)
 if [ -s "$stub15/systemctl.log" ]; then echo "FAIL: --check invoked systemctl"; cat "$stub15/systemctl.log"; fail=1; else echo "ok: --check -> zero systemctl calls"; fi
 
-# Case 16: apply path, checkout moves, NO systemctl anywhere on PATH (scrub
-# it — a curated symlink PATH,
-# since this station's real systemctl must never run in this suite) → no
-# failure, and the output carries the loud advisory naming the exact
-# restart shape the operator must run by hand.
 bare16="$tmp/bare16/NousResearch/hermes-agent.git"
 mkdir -p "$bare16"; git init -q --bare "$bare16"
 seed16="$tmp/seed16"
@@ -568,9 +411,6 @@ out=$(PATH="$NOSYSTEMCTL" HERMES_HOME="$tmp/nosysctl16" update_hermes apply 2>&1
 if [ "$rc" -eq 0 ]; then echo "ok: no-systemctl apply -> exit 0"; else echo "FAIL: no-systemctl apply -> exit $rc"; printf '%s\n' "$out"; fail=1; fi
 check "no systemctl on PATH: loud advisory names exact restart shape" "systemctl --user restart hermes-gateway\\.service \\(multiplexer\\) or hermes-gateway-<profile>\\.service" "$out"
 
-# Case 17: apply path, restart fails for ONE unit → reported FAILED-to-restart
-# with the by-hand command, chain NOT aborted (rc 0), and the OTHER unit
-# still restarts.
 bare17="$tmp/bare17/NousResearch/hermes-agent.git"
 mkdir -p "$bare17"; git init -q --bare "$bare17"
 seed17="$tmp/seed17"
@@ -590,10 +430,6 @@ if [ "$rc" -eq 0 ]; then echo "ok: one restart failing -> exit 0 (chain not abor
 check "failed restart names the by-hand command for $GW1" "systemctl --user restart $GW1" "$out"
 check "other unit still restarted" "restarted $GW2" "$out"
 
-# Case 18: apply path, checkout moves, list-units ITSELF fails
-# (broken --user bus) → must not read as "no units running": a loud warn:
-# line names the failure + the by-hand fallback, restart is never attempted,
-# and the update chain is NOT aborted (rc 0).
 bare18="$tmp/bare18/NousResearch/hermes-agent.git"
 mkdir -p "$bare18"; git init -q --bare "$bare18"
 seed18="$tmp/seed18"
@@ -615,9 +451,6 @@ restarts18=$(grep -c -- '--user restart' "$stub18/systemctl.log" 2>/dev/null) ||
 restarts18=${restarts18:-0}
 if [ "$restarts18" -eq 0 ]; then echo "ok: list-units failure -> zero restart calls"; else echo "FAIL: expected 0 restart calls, stub log shows $restarts18"; cat "$stub18/systemctl.log" 2>/dev/null; fail=1; fi
 
-# Case 19: list-units SUCCEEDS with EMPTY output (no
-# gateways currently running) → no warn: line, zero restart calls — today's
-# silent no-op behaviour is preserved for the genuinely-empty case.
 bare19="$tmp/bare19/NousResearch/hermes-agent.git"
 mkdir -p "$bare19"; git init -q --bare "$bare19"
 seed19="$tmp/seed19"
@@ -640,11 +473,6 @@ restarts19=$(grep -c -- '--user restart' "$stub19/systemctl.log" 2>/dev/null) ||
 restarts19=${restarts19:-0}
 if [ "$restarts19" -eq 0 ]; then echo "ok: empty list-units output -> zero restart calls"; else echo "FAIL: expected 0 restart calls, stub log shows $restarts19"; cat "$stub19/systemctl.log" 2>/dev/null; fail=1; fi
 
-# Case 20: apply path, checkout moves, ONLY the multiplexer
-# unit ($GW3, bare hermes-gateway.service — no per-profile units running) →
-# it still gets restarted. A `list-units 'hermes-gateway-*'`-only call (the
-# pre-fix glob) never matches this fixture, so this case is RED against the
-# unmodified script and GREEN once the list call also names the bare unit.
 bare20="$tmp/bare20/NousResearch/hermes-agent.git"
 mkdir -p "$bare20"; git init -q --bare "$bare20"
 seed20="$tmp/seed20"
@@ -667,10 +495,6 @@ restarts20=$(grep -c -- '--user restart' "$stub20/systemctl.log" 2>/dev/null) ||
 restarts20=${restarts20:-0}
 if [ "$restarts20" -eq 1 ]; then echo "ok: multiplexer-only -> exactly one restart call"; else echo "FAIL: expected 1 restart call, stub log shows $restarts20"; cat "$stub20/systemctl.log" 2>/dev/null; fail=1; fi
 
-# Case 21: apply path, checkout moves, multiplexer unit ($GW3)
-# running ALONGSIDE a per-profile unit ($GW1) — the mixed-shape window
-# during/after a `hermes gateway migrate --standalone` rollback — BOTH get
-# restarted.
 bare21="$tmp/bare21/NousResearch/hermes-agent.git"
 mkdir -p "$bare21"; git init -q --bare "$bare21"
 seed21="$tmp/seed21"
@@ -691,17 +515,10 @@ restarts21=$(grep -c -- '--user restart' "$stub21/systemctl.log" 2>/dev/null) ||
 restarts21=${restarts21:-0}
 if [ "$restarts21" -eq 2 ]; then echo "ok: mixed shapes -> exactly two restart calls"; else echo "FAIL: expected 2 restart calls, stub log shows $restarts21"; cat "$stub21/systemctl.log" 2>/dev/null; fail=1; fi
 
-# ── report_cadence_stale() — stale cadence runner nudge ─────
-# Same lib seams; *_BAT_DIR point at fixture runner dirs.
-# cadence_runner_stamp reads only POSIX .sh runners.
-
-# Case 5: no runners present anywhere → silent no-op (cadences not armed).
 out=$(PIPELINE_BAT_DIR="$tmp/cad-empty" \
   GRAPHMAP_BAT_DIR="$tmp/graphmap-empty" QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
 if [ -z "$out" ]; then echo "ok: cadence absent → silent"; else echo "FAIL: cadence absent not silent"; printf '%s\n' "$out"; fail=1; fi
 
-# Case 6: a retired-format-only directory is not armed, even if a stale
-# platform override remains in the environment.
 mkdir -p "$tmp/cad-bat-current"
 printf 'rem himmel-cadence-runner-format: %s\r\n' "$CADENCE_RUNNER_FORMAT_VERSION" \
   > "$tmp/cad-bat-current/pipeline-harvest.bat"
@@ -711,17 +528,12 @@ else
   echo "ok: retired-format-only directory is not armed"
 fi
 
-# Case 6b: the SAME .bat-only fixture, read as Linux → the
-# dormant Windows twin is invisible to the Linux reader (reads as "not
-# armed" there) instead of pinning a false-stale floor.
 if ver=$(CADENCE_RUNNER_PLATFORM_OS=linux cadence_runner_stamp "$tmp/cad-bat-current" 2>&1); then
   echo "FAIL: Linux-platform probe unexpectedly saw the dormant .bat twin (got '$ver')"; fail=1
 else
   echo "ok: Linux-platform probe ignores the dormant .bat twin (not armed)"
 fi
 
-# Case 7: pipeline runner with no format stamp →
-# STALE nudge with pipeline re-arm hint.
 mkdir -p "$tmp/cad-stale"
 printf '#!/bin/sh\necho old\n' > "$tmp/cad-stale/pipeline-harvest.sh"
 out=$(PIPELINE_BAT_DIR="$tmp/cad-stale" \
@@ -729,7 +541,6 @@ out=$(PIPELINE_BAT_DIR="$tmp/cad-stale" \
 check "stale pipeline cadence nudged (message)" "pipeline-cadence runners are STALE" "$out"
 check "stale pipeline cadence nudged (rearm hint)" "bash scripts/luna/pipeline-cadence.sh arm --force" "$out"
 
-# Case 9: graphmap runner stamped stale → STALE nudge with graphmap re-arm hint.
 mkdir -p "$tmp/cad-graphmap-stale"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old\n' "$((CADENCE_RUNNER_FORMAT_VERSION - 1))" \
   > "$tmp/cad-graphmap-stale/graphmap-himmel.sh"
@@ -738,8 +549,6 @@ out=$(PIPELINE_BAT_DIR="$tmp/cad-empty" \
 check "stale graphmap cadence nudged (message)" "graphmap-cadence runners are STALE" "$out"
 check "stale graphmap cadence nudged (rearm hint)" "bash scripts/luna/graphmap-cadence.sh arm --rewrite-armed" "$out"
 
-# Case 10: pipeline-only runner stamped at the current version → no nudge and
-# empty graphmap dirs do not false-positive.
 mkdir -p "$tmp/cad-current"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho cur\n' "$CADENCE_RUNNER_FORMAT_VERSION" \
     > "$tmp/cad-current/pipeline-harvest.sh"
@@ -754,8 +563,6 @@ out=$(PIPELINE_BAT_DIR="$tmp/cad-empty" STEERING_CULL_RUNNER_DIR="$tmp/cad-steer
 check "stale steering-cull cadence nudged (message)" "steering-cull-cadence runners are STALE" "$out"
 check "stale steering-cull cadence nudged (rearm hint)" "bash scripts/cleanup/steering-cull-cadence.sh arm --force --proposal-dir" "$out"
 
-# Case 11: malformed marker (present but no version number) → safe fallback to
-# version 0 → treated as stale (nudge), never a crash under set -e.
 mkdir -p "$tmp/cad-malformed"
 printf '#!/bin/sh\n# himmel-cadence-runner-format:\necho bad\n' > "$tmp/cad-malformed/pipeline-harvest.sh"
 out=$(PIPELINE_BAT_DIR="$tmp/cad-malformed" \
@@ -763,8 +570,6 @@ out=$(PIPELINE_BAT_DIR="$tmp/cad-malformed" \
 check "malformed stamp → stale fallback (message)" "pipeline-cadence runners are STALE" "$out"
 check "malformed stamp → stale fallback (rearm hint)" "bash scripts/luna/pipeline-cadence.sh arm --force" "$out"
 
-# Case 12: MIXED runner versions in one dir → probe returns the MINIMUM (one
-# current runner must not mask a stale sibling — interrupted re-arm).
 mkdir -p "$tmp/cad-mixed"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho cur\n' "$CADENCE_RUNNER_FORMAT_VERSION" \
   > "$tmp/cad-mixed/pipeline-harvest.sh"
@@ -776,10 +581,6 @@ out=$(PIPELINE_BAT_DIR="$tmp/cad-mixed" \
   GRAPHMAP_BAT_DIR="$tmp/graphmap-empty" QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
 check "mixed-version cadence nudged" "pipeline-cadence runners are STALE" "$out"
 
-# Case 12b: a dormant STALE .bat twin alongside a
-# CURRENT .sh runner for the SAME basename must not pin the Linux minimum —
-# only the current platform's extension is read, so the dormant cross-
-# platform twin never masks (or is masked by) the live one.
 mkdir -p "$tmp/cad-platform-twin"
 printf 'rem himmel-cadence-runner-format: %s\r\n' "$((CADENCE_RUNNER_FORMAT_VERSION - 1))" \
   > "$tmp/cad-platform-twin/pipeline-harvest.bat"
@@ -794,7 +595,6 @@ if [ -z "$out" ]; then echo "ok: pipeline platform-twin fixture → no STALE lin
 ver=$(CADENCE_RUNNER_PLATFORM_OS=windows cadence_runner_stamp "$tmp/cad-platform-twin")
 if [ "$ver" = "$CADENCE_RUNNER_FORMAT_VERSION" ]; then echo "ok: retired platform override cannot select the .bat twin"; else echo "FAIL: retired platform override changed the POSIX stamp to '$ver'"; fail=1; fi
 
-# Case 13: cadence_user_home echoes $HOME verbatim.
 uh=$(USERPROFILE='' HOME="$tmp/fake-home" cadence_user_home)
 if [ "$uh" = "$tmp/fake-home" ]; then echo "ok: cadence_user_home falls back to HOME"; else echo "FAIL: cadence_user_home got '$uh'"; fail=1; fi
 
@@ -883,10 +683,6 @@ out=$(PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" GRAPHMAP_BAT_DIR="
 check "steering-cull with an unreadable runner falls back to the nudge" "steering-cull-cadence runners are STALE" "$out"
 if [ ! -s "$rr/arm.log" ]; then echo "ok: unreadable steering-cull runner is not armed blind"; else echo "FAIL: steering-cull armed without its proposal dir"; fail=1; fi
 
-# a PM-managed install (.hermes/bin/hermes) owns its dependency
-# generations — apply must NOT pip-install into its interpreter. A legacy venv
-# install keeps the editable refresh. Both cases pull nothing (heads equal), so
-# they add no gateway restart to the suite-stub count asserted above.
 bareP="$tmp/bareP/NousResearch/hermes-agent.git"
 mkdir -p "$bareP"; git init -q --bare "$bareP"
 seedP="$tmp/seedP"

@@ -28,9 +28,6 @@ else
     abort_line=$(awk -v lo="$preflight_line" \
         'NR > lo && /FAILED" -gt 0/ {print NR; exit}' "$LIB")
     if [ -n "$abort_line" ]; then
-        # exit 1 must appear within the next 4 lines — i.e. inside the SAME
-        # `if [ "$FAILED" -gt 0 ]; then ... fi` block, not some unrelated
-        # later exit that would let this test PASS without the abort existing.
         exit_after=$(awk -v start="$abort_line" \
             'NR > start && NR <= start + 4 && /exit 1/ {print NR; exit}' "$LIB")
     fi
