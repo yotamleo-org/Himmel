@@ -379,6 +379,11 @@ refusal "a contract copy over 200,000 bytes and under 1,800 lines" cap
 RDOC_R="$WDIR/PROJ-1-N1-refuse-deadline-2026-11-28.md"; mkworker "$RDOC_R" "$T/c12.md"
 CR_ENV=COMPACT_RESTORE_DEADLINE=0 restore "$RDOC_R" "$T/r1.jsonl" "$O"
 refusal "COMPACT_RESTORE_DEADLINE=0" deadline
+RDOC_R="$WDIR/PROJ-1-N1-refuse-oserror-2026-11-28.md"; mkworker "$RDOC_R" "$T/c12.md"
+: >"$T/rd-is-a-file"
+RD_KEEP="$T/rd-is-a-file" restore "$RDOC_R" "$T/r1.jsonl" "$O"
+refusal "a restore directory that cannot be made (a file is in its place)" pack
+check "a filesystem error still exits 0 with no traceback" '[ "$(cat "$HDR.rc")" = 0 ] && ! grep -q Traceback "$HDR.err"'
 check "Z3: a COMPACT_RESTORE_DEADLINE above 50 is read as 50, below it as given, junk as 50" '[ "$(COMPACT_RESTORE_DEADLINE=1000 probe deadline)" = 50 ] && [ "$(COMPACT_RESTORE_DEADLINE=7 probe deadline)" = 7.0 ] && [ "$(COMPACT_RESTORE_DEADLINE=x probe deadline)" = 50 ]'
 DOCD="$WDIR/PROJ-1-N1-deadline-big-2026-11-28.md"; mkworker "$DOCD" "$T/c12.md"
 CR_ENV=COMPACT_RESTORE_DEADLINE=1000 restore "$DOCD" "$T/r1.jsonl" "$O"

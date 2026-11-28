@@ -69,14 +69,6 @@ def rows_on_disk(path):
         return f.read().count(b"\n")
 
 
-def sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 16), b""):
-            h.update(block)
-    return h.hexdigest()
-
-
 def run_hop(args, end):
     left = end - time.monotonic()
     if left <= 0:
@@ -107,9 +99,13 @@ def restore(doc, hook, end, gate):
         raise Refused("pack", state)
     if time.monotonic() >= end:
         raise Refused("deadline", state)
-    if not contract or not want or not os.path.isfile(contract) or sha256(contract) != want:
+    if not contract or not want or not os.path.isfile(contract):
         raise Refused("contract", state)
-    contract_text = open(contract, encoding="utf-8", errors="replace").read()
+    with open(contract, "rb") as f:
+        contract_bytes = f.read()
+    if hashlib.sha256(contract_bytes).hexdigest() != want:
+        raise Refused("contract", state)
+    contract_text = contract_bytes.decode("utf-8", errors="replace")
     try:
         doc_text = open(doc, encoding="utf-8", errors="replace").read()
     except OSError:
@@ -148,11 +144,11 @@ def restore(doc, hook, end, gate):
         if time.monotonic() >= end:
             raise Refused("deadline", state)
         hb.write_private(copy, text)
-    except Refused:
+    except (Refused, OSError) as e:
         for p in (pack, copy):
             if os.path.exists(p):
                 os.unlink(p)
-        raise
+        raise Refused(e.args[0] if isinstance(e, Refused) else "pack", state)
     lines = ["HIMMEL-RESTORE v1 n=%d%s" % (n, " unresolved" if unresolved else ""),
              "contract: %s" % copy,
              "pack: %s" % pack]
@@ -201,6 +197,8 @@ def main(argv):
     except Refused as e:
         n = e.args[1]["n"] if len(e.args) > 1 else 1
         print(refused(a.doc, n, e.args[0]))
+    except OSError:
+        print(refused(a.doc, 1, "pack"))
     return 0
 
 
