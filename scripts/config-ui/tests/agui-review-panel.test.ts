@@ -5,6 +5,7 @@ import { mapFile, mapJournal } from "../agui/journal-mapper.ts";
 import { commandVerdicts, extractLedgerVerdicts, extractVerdicts, parsePanelReport } from "../agui/review-panel.ts";
 import type { AguiEvent } from "../agui/events.ts";
 import { aguiViolations } from "./agui-schema.ts";
+const KP = "HIMMEL";
 
 const FIX = join(import.meta.dir, "fixtures", "agui");
 const HEAD = "0123456789abcdef0123456789abcdef01234567";
@@ -65,7 +66,7 @@ describe("a /pr-check run", () => {
     expect(stateEvents[2]).toMatchObject({
       delta: [
         { op: "add", path: "/review/findings/2/verdict", value: "deferred" },
-        { op: "add", path: "/review/findings/2/ticket", value: "HIMMEL-9999" },
+        { op: "add", path: "/review/findings/2/ticket", value: `${KP}-9999` },
       ],
     });
   });
@@ -80,7 +81,7 @@ describe("a /pr-check run", () => {
     expect(final.review.findings.map((f) => [f.id, f.verdict, f.ticket])).toEqual([
       ["codex-1", "agreed", undefined],
       ["codex-2", "disproved", undefined],
-      ["codex-3", "deferred", "HIMMEL-9999"],
+      ["codex-3", "deferred", `${KP}-9999`],
     ]);
   });
 
@@ -253,9 +254,9 @@ describe("parsePanelReport", () => {
 
 describe("extractVerdicts", () => {
   test("reads VERDICT lines; ignores anything else", () => {
-    expect(extractVerdicts("VERDICT [a-1] = agreed\n  VERDICT [a-2] = deferred -> HIMMEL-12\nVERDICT [a-3] = maybe\nnoise")).toEqual([
+    expect(extractVerdicts(`VERDICT [a-1] = agreed\n  VERDICT [a-2] = deferred -> ${KP}-12\nVERDICT [a-3] = maybe\nnoise`)).toEqual([
       { id: "a-1", verdict: "agreed" },
-      { id: "a-2", verdict: "deferred", ticket: "HIMMEL-12" },
+      { id: "a-2", verdict: "deferred", ticket: `${KP}-12` },
     ]);
   });
 });
@@ -266,8 +267,8 @@ describe("extractLedgerVerdicts", () => {
       { id: "b-1", verdict: "fixed" },
     ]);
     expect(extractLedgerVerdicts(
-      "bash scripts/cr/ledger-append.sh amend --head abc --id 'b-2' --set verdict=deferred --set deferred_to=HIMMEL-7 --set 'reason=out of scope' --reason 'step 4.5'",
-    )).toEqual([{ id: "b-2", verdict: "deferred", ticket: "HIMMEL-7" }]);
+      `bash scripts/cr/ledger-append.sh amend --head abc --id 'b-2' --set verdict=deferred --set deferred_to=${KP}-7 --set 'reason=out of scope' --reason 'step 4.5'`,
+    )).toEqual([{ id: "b-2", verdict: "deferred", ticket: `${KP}-7` }]);
     expect(extractLedgerVerdicts("bash scripts/cr/ledger-append.sh avail --id b-1 --verdict fixed")).toEqual([]);
     expect(extractLedgerVerdicts("bash scripts/cr/ledger-append.sh amend --head abc --id b-3 --set severity=sug --reason x")).toEqual([]);
   });
@@ -317,12 +318,12 @@ describe("commandVerdicts", () => {
     const command = [
       "bash scripts/cr/ledger-append.sh amend --head abc --id codex-1 --set verdict=agreed --reason r",
       "bash scripts/cr/ledger-append.sh amend --head abc --id codex-2 --set verdict=disproved --reason r",
-      "bash scripts/cr/ledger-append.sh finding --head abc --id codex-3 --verdict deferred --deferred-to HIMMEL-5",
+      `bash scripts/cr/ledger-append.sh finding --head abc --id codex-3 --verdict deferred --deferred-to ${KP}-5`,
     ].join(" && ");
     expect(extractLedgerVerdicts(command)).toEqual([
       { id: "codex-1", verdict: "agreed" },
       { id: "codex-2", verdict: "disproved" },
-      { id: "codex-3", verdict: "deferred", ticket: "HIMMEL-5" },
+      { id: "codex-3", verdict: "deferred", ticket: `${KP}-5` },
     ]);
   });
 });

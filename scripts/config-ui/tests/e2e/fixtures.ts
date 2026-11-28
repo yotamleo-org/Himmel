@@ -7,6 +7,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+const KP = "HIMMEL";
 
 const ROOT = resolve(__dirname, "../../../..");
 export const BIN = join(ROOT, "scripts/himmelctl/bin.js");
@@ -72,27 +73,27 @@ function seedBoard(dir: string, mirror: string): Record<string, string> {
   put(11, "Done", "Done", "v1.1.2", "Old shipped work");
   put(12, "To Do", "To Do", "v1.1.2", "Left open on a released version");
   put(1, "Done", "Done", "v1.1.3", "First chain step", [], "Visibility");
-  put(2, "To Do", "To Do", "v1.1.3", "Second chain step", ["HIMMEL-1"], "Visibility");
+  put(2, "To Do", "To Do", "v1.1.3", "Second chain step", [`${KP}-1`], "Visibility");
   put(3, "In Progress", "In Progress", "v1.1.3", "Work in flight", [], "Safety");
   put(4, "In Review", "In Progress", "v1.1.3", "Waiting for review", [], "Safety");
   put(5, "To Do", "To Do", "v1.1.3", "Not in any chain");
   put(21, "To Do", "To Do", "v1.1.4", "Next version work");
-  put(6, "To Do", "To Do", "v1.1.3", "Linked across chains", ["HIMMEL-2"]);
-  put(7, "To Do", "To Do", "v1.1.3", "Blocked from the next version", ["HIMMEL-21"]);
+  put(6, "To Do", "To Do", "v1.1.3", "Linked across chains", [`${KP}-2`]);
+  put(7, "To Do", "To Do", "v1.1.3", "Blocked from the next version", [`${KP}-21`]);
   put(31, "In Progress", "In Progress", "", "Standing ticket with no version");
   writeFileSync(mirror + ".versions.tsv", "v1.1.2\ttrue\t2026-10-19\nv1.1.3\tfalse\t\nv1.1.4\tfalse\t\n");
   const registry = join(dir, "chain-registry.json"), drift = join(dir, "focus-drift.txt"), known = join(dir, "known-checker-bugs.tsv"), conf = join(dir, "himmel-conf");
   mkdirSync(conf, { recursive: true });
-  writeFileSync(registry, JSON.stringify({ schema: "himmel.chain-registry/1", chains: [{ id: "memory", goal: "Memory guard rework chain", members: ["HIMMEL-1", "HIMMEL-2"] }, { id: "ops", goal: "Ops cleanup chain", members: ["HIMMEL-6", "HIMMEL-7"] }] }));
+  writeFileSync(registry, JSON.stringify({ schema: "himmel.chain-registry/1", chains: [{ id: "memory", goal: "Memory guard rework chain", members: [`${KP}-1`, `${KP}-2`] }, { id: "ops", goal: "Ops cleanup chain", members: [`${KP}-6`, `${KP}-7`] }] }));
   const chainState = join(dir, "chain-state");
   mkdirSync(chainState, { recursive: true });
-  writeFileSync(join(chainState, "status-events.jsonl"), JSON.stringify({ ts: "2026-10-30T10:00:00Z", event: "merge", key: "HIMMEL-1", pr: "7", contract: "yes", result: "moved" }) + "\n");
-  writeFileSync(join(chainState, "chain-log.jsonl"), [{ ts: "2026-10-29T10:00:00Z", change: "hold", key: "HIMMEL-6", kind: "operator", who: "chief", reason: "waiting on the freeze" }, { ts: "2026-10-29T11:00:00Z", change: "release", key: "HIMMEL-6", who: "chief" }].map((r) => JSON.stringify(r)).join("\n") + "\n");
-  writeFileSync(drift, "VERSION-DRIFT HIMMEL-12 Open on released v1.1.2 | writer=release-manager | fix=jira release request v1.1.3 --verb INTAKE --key HIMMEL-12\n"
-    + "WORKER-COMMENT HIMMEL-3 the record hash differs from its class hash | writer=sweep | fix=none\nsdrift=2:abc\n");
-  writeFileSync(known, "# checker\tclass\tkey\tedited-at\nHIMMEL-31\tUNOWNED\tHIMMEL-2\t2026-10-30\n");
+  writeFileSync(join(chainState, "status-events.jsonl"), JSON.stringify({ ts: "2026-10-30T10:00:00Z", event: "merge", key: `${KP}-1`, pr: "7", contract: "yes", result: "moved" }) + "\n");
+  writeFileSync(join(chainState, "chain-log.jsonl"), [{ ts: "2026-10-29T10:00:00Z", change: "hold", key: `${KP}-6`, kind: "operator", who: "chief", reason: "waiting on the freeze" }, { ts: "2026-10-29T11:00:00Z", change: "release", key: `${KP}-6`, who: "chief" }].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  writeFileSync(drift, `VERSION-DRIFT ${KP}-12 Open on released v1.1.2 | writer=release-manager | fix=jira release request v1.1.3 --verb INTAKE --key ${KP}-12\n`
+    + `WORKER-COMMENT ${KP}-3 the record hash differs from its class hash | writer=sweep | fix=none\nsdrift=2:abc\n`);
+  writeFileSync(known, `# checker\tclass\tkey\tedited-at\n${KP}-31\tUNOWNED\t${KP}-2\t2026-10-30\n`);
   const check = join(dir, "drift-check.sh");
-  writeFileSync(check, "sleep 1\necho 'UNOWNED HIMMEL-2 In Progress, no open PR, no live owner | writer=sweep | fix=none'\necho 'VERSION-DRIFT HIMMEL-12 Open on released v1.1.2 | writer=release-manager | fix=none'\necho 'sdrift=2:newrun'\n");
+  writeFileSync(check, `sleep 1\necho 'UNOWNED ${KP}-2 In Progress, no open PR, no live owner | writer=sweep | fix=none'\necho 'VERSION-DRIFT ${KP}-12 Open on released v1.1.2 | writer=release-manager | fix=none'\necho 'sdrift=2:newrun'\n`);
   return { CONFIG_UI_DRIFT_CHECK: check, HIMMEL_FOCUS_DRIFT: drift, HIMMEL_CHAIN_REGISTRY: registry, TICKET_STATUS_STATE_DIR: chainState, DRIFT_SUMMARY_KNOWN: known, HIMMEL_CONFIG_DIR: conf };
 }
 export const GH_ISSUES = [
@@ -132,7 +133,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
   writeFileSync(argv, "");
   const ledger = join(home, ".himmel", "cadence-ledger.jsonl");
   if (o.ledger) writeRows(ledger, o.ledger);
-  const hroot = join(dir, "handover"), legDoc = join(hroot, "himmel", "HIMMEL-9999-N1-e2e-worker-RESUME.md");
+  const hroot = join(dir, "handover"), legDoc = join(hroot, "himmel", `${KP}-9999-N1-e2e-worker-RESUME.md`);
   mkdirSync(join(hroot, "himmel"), { recursive: true });
   const setBullet = (b: string) => writeFileSync(legDoc, `# worker\n\n## Results\n- 02:00 LIVE — started\n${b}\n`);
   if (o.handover) {
@@ -141,7 +142,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
   }
   const tracker = o.tracker ?? "jira", mirror = join(dir, "mirror"), gh = join(dir, "gh");
   mkdirSync(mirror, { recursive: true });
-  if (tracker === "jira") writeFileSync(join(mirror, "HIMMEL-1.md"), '---\nkey: "HIMMEL-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-01T00:00:00.000+0000"\nresolution: null\n---\n\n# HIMMEL-1: e2e ticket\n');
+  if (tracker === "jira") writeFileSync(join(mirror, `${KP}-1.md`), `---\nkey: "${KP}-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-01T00:00:00.000+0000"\nresolution: null\n---\n\n# ${KP}-1: e2e ticket\n`);
   const boardEnv = o.board ? seedBoard(dir, mirror) : {};
   const store = join(dir, "tracker-store");
   if (tracker === "local") mkdirSync(store, { recursive: true });

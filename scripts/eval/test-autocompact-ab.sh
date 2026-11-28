@@ -2,6 +2,7 @@
 # test-autocompact-ab.sh: scripts/eval/autocompact-ab.py over the
 # fixture workers (one 200k control with a compaction, one 400k arm with a
 # handoff and a second READY, one unwrapped worker). Linux-only like the console kit.
+KP=HIMMEL
 set -u
 _TK='HIMMEL-'
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -12,10 +13,10 @@ fails=0
 unset WORKER_SESSION_BURN_W_CACHE_READ WORKER_SESSION_BURN_W_CACHE_CREATE WORKER_SESSION_BURN_W_CACHE_CREATE_1H WORKER_SESSION_BURN_W_INPUT WORKER_SESSION_BURN_W_OUTPUT
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected [$2] got [$3]"; fails=$((fails + 1)); fi; }
 
-ctl="$FX/docs/HIMMEL-9001-N901-ctl-2026-10-11.md"
-trt="$FX/docs/HIMMEL-9002-N902-trt-2026-10-11.md"
-opn="$FX/docs/HIMMEL-9003-N903-open-2026-10-11.md"
-res="$FX/docs/HIMMEL-9002-N902b-trt-RESUME.md"
+ctl="$FX/docs/${KP}-9001-N901-ctl-2026-10-11.md"
+trt="$FX/docs/${KP}-9002-N902-trt-2026-10-11.md"
+opn="$FX/docs/${KP}-9003-N903-open-2026-10-11.md"
+res="$FX/docs/${KP}-9002-N902b-trt-RESUME.md"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N901","arm":"200k"},{"doc":"%s","label":"N902","arm":"400k"},{"doc":"%s","label":"N902b","arm":"400k"},{"doc":"%s","label":"N903","arm":"400k"}]}\n' "$ctl" "$trt" "$res" "$opn" > "$tmp/m.json"
 
 out="$tmp/out.json"
@@ -28,8 +29,8 @@ check "a workers-array manifest still reads" 0 "$rcwo"
 python3 -I "$SUT" --manifest "$tmp/ml.json" --projects "$FX/projects" --json > "$tmp/outlo.json" 2>"$tmp/errlo"; rclo=$?
 check "a legs-array manifest is refused (rc 1)" 1 "$rclo"
 check "and says the manifest is unreadable" 1 "$(grep -c 'unreadable manifest' "$tmp/errlo")"
-c='.workers[] | select(.worker | startswith("HIMMEL-9001"))'
-t='.workers[] | select(.worker | startswith("HIMMEL-9002"))'
+c='.workers[] | select(.worker | startswith("'"${KP}"'-9001"))'
+t='.workers[] | select(.worker | startswith("'"${KP}"'-9002"))'
 check "ctl arm from the manifest" 200k "$(jq -r "$c | .arm" "$out")"
 check "ctl calls deduped by message id" 3 "$(jq "$c | .calls" "$out")"
 check "ctl cache_read" 3500 "$(jq "$c | .cache_read" "$out")"
@@ -45,8 +46,8 @@ check "ctl pr" 101 "$(jq -r "$c | .pr" "$out")"
 check "ctl handoffs" 0 "$(jq "$c | .handoffs" "$out")"
 check "trt arm from the manifest" 400k "$(jq -r "$t | .arm" "$out")"
 check "listed RESUME successor folds into ONE worker row" 1 "$(jq "[$t] | length" "$out")"
-check "chain row is the parent worker" HIMMEL-9002-N902-trt-2026-10-11 "$(jq -r "$t | .worker" "$out")"
-check "chain wrapped by its last doc (parent BLOCKED)" 1 "$(jq '[.workers[] | select(.worker | startswith("HIMMEL-9002"))] | length' "$out")"
+check "chain row is the parent worker" ${KP}-9002-N902-trt-2026-10-11 "$(jq -r "$t | .worker" "$out")"
+check "chain wrapped by its last doc (parent BLOCKED)" 1 "$(jq '[.workers[] | select(.worker | startswith("'"${KP}"'-9002"))] | length' "$out")"
 check "summary counts the chain as one 400k worker" "1 0" "$(jq -r '.summary[] | select(.arm=="400k") | "\(.workers) \(.unmeasured)"' "$out")"
 check "both transcripts counted once (listed + globbed)" 2 "$(jq "$t | .transcripts" "$out")"
 printf '{"schema":1,"workers":[{"doc":"%s","arm":"200k"},{"doc":"%s","arm":"400k"},{"doc":"%s","arm":"200k"}]}\n' "$ctl" "$trt" "$res" > "$tmp/mm.json"
@@ -60,15 +61,15 @@ python3 -I "$SUT" --manifest "$tmp/c1.json" --manifest "$tmp/c2.json" --projects
 check "contradictory arms for one doc: unproven" unproven "$(jq -r '.workers[0].arm' "$tmp/cc.out")"
 check "contradictory arms for one doc: out of the summary" 0 "$(jq '.summary | length' "$tmp/cc.out")"
 mkdir -p "$tmp/proj/p"; cp "$FX/projects/p/s-ctl.jsonl" "$tmp/proj/p/s-ctl.jsonl"
-printf '{"type":"custom-title","customTitle":"HIMMEL-9003-N903-open-2026-10-11"}\n' >> "$tmp/proj/p/s-ctl.jsonl"
+printf '{"type":"custom-title","customTitle":"%s-9003-N903-open-2026-10-11"}\n' "$KP" >> "$tmp/proj/p/s-ctl.jsonl"
 python3 -I "$SUT" --manifest "$tmp/m.json" --projects "$tmp/proj" --all --json > "$tmp/sh.json" 2>/dev/null
 check "shared session: first worker owns it" 1 "$(jq "$c | .transcripts" "$tmp/sh.json")"
-check "shared session: second worker does not recount it" 0 "$(jq '.workers[] | select(.worker | startswith("HIMMEL-9003")) | .transcripts' "$tmp/sh.json")"
+check "shared session: second worker does not recount it" 0 "$(jq '.workers[] | select(.worker | startswith("'"${KP}"'-9003")) | .transcripts' "$tmp/sh.json")"
 python3 -I "$SUT" --doc "$trt" --projects "$FX/projects" --json > "$tmp/b.json" 2>/dev/null
 check "brief ruling line alone is not evidence of the arm" unlabelled "$(jq -r '.workers[0].arm' "$tmp/b.json")"
-cp "$FX/docs/HIMMEL-9002-N902b-trt-RESUME.md" "$tmp/HIMMEL-9002-N9020-other-RESUME.md"
-cp "$trt" "$tmp/HIMMEL-9002-N902-trt-2026-10-11.md"; cp "$FX/docs/HIMMEL-9002-N902b-trt-RESUME.md" "$tmp/"
-python3 -I "$SUT" --doc "$tmp/HIMMEL-9002-N902-trt-2026-10-11.md" --projects "$FX/projects" --all --json > "$tmp/r.json" 2>/dev/null
+cp "$FX/docs/${KP}-9002-N902b-trt-RESUME.md" "$tmp/${KP}-9002-N9020-other-RESUME.md"
+cp "$trt" "$tmp/${KP}-9002-N902-trt-2026-10-11.md"; cp "$FX/docs/${KP}-9002-N902b-trt-RESUME.md" "$tmp/"
+python3 -I "$SUT" --doc "$tmp/${KP}-9002-N902-trt-2026-10-11.md" --projects "$FX/projects" --all --json > "$tmp/r.json" 2>/dev/null
 check "N902 RESUME glob does not collect N9020 docs" 1 "$(jq '.workers[0].handoffs' "$tmp/r.json")"
 check "trt compactions" 0 "$(jq "$t | .compactions | length" "$out")"
 check "trt handoffs (RESUME doc)" 1 "$(jq "$t | .handoffs" "$out")"
@@ -98,8 +99,8 @@ check "--all text table marks a wrapped worker" 1 "$(grep -c "${_TK}9001.* wrapp
 printf '{"schema":1,"workers":[{"doc":"%s","arm":"400k"}]}\n' "$trt" > "$tmp/g.json"
 python3 -I "$SUT" --manifest "$tmp/g.json" --projects "$FX/projects" --json > "$tmp/g.out" 2>/dev/null
 check "glob-only successor: chain is unproven" unproven "$(jq -r "$t | .arm" "$tmp/g.out")"
-mkdir -p "$tmp/pr"; cp "$trt" "$tmp/pr/HIMMEL-9002-N902-trt-RESUME.md"; cp "$res" "$tmp/pr/"
-printf '{"schema":1,"workers":[{"doc":"%s","arm":"400k"}]}\n' "$tmp/pr/HIMMEL-9002-N902b-trt-RESUME.md" > "$tmp/pm.json"
+mkdir -p "$tmp/pr"; cp "$trt" "$tmp/pr/${KP}-9002-N902-trt-RESUME.md"; cp "$res" "$tmp/pr/"
+printf '{"schema":1,"workers":[{"doc":"%s","arm":"400k"}]}\n' "$tmp/pr/${KP}-9002-N902b-trt-RESUME.md" > "$tmp/pm.json"
 python3 -I "$SUT" --manifest "$tmp/pm.json" --projects "$FX/projects" --json > "$tmp/pm.out" 2>/dev/null
 check "unlisted -RESUME parent: chain is unproven" unproven "$(jq -r '.workers[0].arm' "$tmp/pm.out")"
 printf -- '- 10:00 WRAPPED — done\n' > "$tmp/notes-random.md"
@@ -108,7 +109,7 @@ check "identity fallback warns on stderr" 1 "$(grep -c 'worker-identity' "$tmp/w
 
 printf '{"schema":1,"workers":[{"doc":"%s","arm":"400k"}]}\n' "$res" > "$tmp/so.json"
 python3 -I "$SUT" --manifest "$tmp/so.json" --projects "$FX/projects" --all --json > "$tmp/so.out" 2>/dev/null
-check "successor-only: one row, the parent worker" HIMMEL-9002-N902-trt-2026-10-11 "$(jq -r '.workers[0].worker' "$tmp/so.out")"
+check "successor-only: one row, the parent worker" ${KP}-9002-N902-trt-2026-10-11 "$(jq -r '.workers[0].worker' "$tmp/so.out")"
 check "successor-only: parent doc is in the chain" 2 "$(jq '.workers[0].chain | length' "$tmp/so.out")"
 check "successor-only: handoff counted" 1 "$(jq '.workers[0].handoffs' "$tmp/so.out")"
 check "successor-only: both transcripts counted" 2 "$(jq '.workers[0].transcripts' "$tmp/so.out")"

@@ -3,6 +3,7 @@
 # test-stability-scorecard.sh — stability-scorecard.sh row writer: one row per UTC day,
 # metrics parsed from fixtures, unknown on a failed source, cron arm/status/disarm.
 # Hermetic: every source is a seam command; the real ledgers, gh and Jira are never touched.
+KP=HIMMEL
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 tool="$here/stability-scorecard.sh"
@@ -24,8 +25,8 @@ cat >"$td/ci.md" <<'E'
 E
 printf '%s\n' '#!/usr/bin/env bash' 'cat "$SCORECARD_FIX/ci.md"' >"$td/ci.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'echo 2' >"$td/redmain.sh"
-printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *deferred-escape*) echo "HIMMEL-1 x" ;; *"resolution = Done"*) printf "HIMMEL-2 a\nHIMMEL-3 b\nHIMMEL-9 z\n" ;; *"resolved >="*) printf "HIMMEL-2 a\nHIMMEL-3 b\nHIMMEL-9 z\nHIMMEL-10 e\nHIMMEL-11 f\nHIMMEL-12 g\n" ;; *) printf "HIMMEL-2 a\nHIMMEL-3 b\nHIMMEL-4 c\n" ;; esac' >"$td/jira.sh"
-printf '%s\n' '#!/usr/bin/env bash' 'printf "HIMMEL-2\nHIMMEL-3\nHIMMEL-77\n"' >"$td/mainkeys.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *deferred-escape*) echo "'"${KP}"'-1 x" ;; *"resolution = Done"*) printf "'"${KP}"'-2 a\n'"${KP}"'-3 b\n'"${KP}"'-9 z\n" ;; *"resolved >="*) printf "'"${KP}"'-2 a\n'"${KP}"'-3 b\n'"${KP}"'-9 z\n'"${KP}"'-10 e\n'"${KP}"'-11 f\n'"${KP}"'-12 g\n" ;; *) printf "'"${KP}"'-2 a\n'"${KP}"'-3 b\n'"${KP}"'-4 c\n" ;; esac' >"$td/jira.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "'"${KP}"'-2\n'"${KP}"'-3\n'"${KP}"'-77\n"' >"$td/mainkeys.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'exit 3' >"$td/fail.sh"
 now=$(date -u +%s)
 iso_of() { date -u -d "@$1" +%FT%TZ 2>/dev/null || date -u -r "$1" +%FT%TZ; }
@@ -66,7 +67,7 @@ check "jira list at the 500-row cap exits 1" "$rc" 1
 check "jira list at the cap reads unknown" "$(sed -n 7p "$td/s.tsv" | cut -f9)" unknown
 [ ! -d "$td/s.tsv.lock" ] && ok "no lock left behind" || bad "no lock left behind"
 
-printf '%s\n' '#!/usr/bin/env bash' 'git rev-parse --git-common-dir >/dev/null 2>&1 || exit 7' 'echo "HIMMEL-9 z"' >"$td/jgit.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'git rev-parse --git-common-dir >/dev/null 2>&1 || exit 7' 'echo "'"${KP}"'-9 z"' >"$td/jgit.sh"
 mkdir "$td/nogit"
 (cd "$td/nogit" && SCORECARD_JIRA_CMD="bash $td/jgit.sh" SCORECARD_TSV="$td/cwd.tsv" bash "$tool" run --date 2026-10-25 >/dev/null 2>&1); rc=$?
 check "jira cells are numeric when run outside any repo" "$(sed -n 2p "$td/cwd.tsv" | cut -f9,10)" "$(printf '1\t1')"
@@ -88,12 +89,12 @@ cat >"$td/jesc.sh" <<'E'
 #!/usr/bin/env bash
 case "$*" in
   *"priority = Highest"*) : ;;
-  *"priority = High"*) echo "HIMMEL-1 x" ;;
-  *"priority = Medium"*) printf 'HIMMEL-5 y\nHIMMEL-6 z\n' ;;
+  *"priority = High"*) echo "@@KP@@-1 x" ;;
+  *"priority = Medium"*) printf '@@KP@@-5 y\n@@KP@@-6 z\n' ;;
   *"priority ="*) : ;;
-  *deferred-escape*--labels*) printf 'HIMMEL-1\tBug\tDone\tx\tdeferred-escape,class-fail-open\nHIMMEL-5\tBug\tDone\ty\tclass-fail-open,deferred-escape\nHIMMEL-6\tBug\tDone\tz\tdeferred-escape\nHIMMEL-7\tBug\tDone\tw\tdeferred-escape\n' ;;
+  *deferred-escape*--labels*) printf '@@KP@@-1\tBug\tDone\tx\tdeferred-escape,class-fail-open\n@@KP@@-5\tBug\tDone\ty\tclass-fail-open,deferred-escape\n@@KP@@-6\tBug\tDone\tz\tdeferred-escape\n@@KP@@-7\tBug\tDone\tw\tdeferred-escape\n' ;;
   *deferred-escape*) : ;;
-  *) echo "HIMMEL-2 a" ;;
+  *) echo "@@KP@@-2 a" ;;
 esac
 E
 SCORECARD_JIRA_CMD="bash $td/jesc.sh" SCORECARD_TSV="$td/esc.tsv" bash "$tool" run --date 2026-10-28 >/dev/null 2>&1; rc=$?

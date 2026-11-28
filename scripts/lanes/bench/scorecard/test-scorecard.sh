@@ -285,9 +285,9 @@ for marker in PARKED-USAGE PARKED-BANK; do
     # shellcheck disable=SC2016  # literal backticks are the LIVE lock-token shape
     printf '%s\n' '- 10:00 LIVE — lock `fixture`, effort=high model=test' \
         '- 10:10 WRAPPED — earlier run' "- 10:20 $marker — usage limit" \
-        > "$RGL_TMP/fleet/HIMMEL-9001-N1-parked-2026-10-31.md"
+        > "$RGL_TMP/fleet/${KP}-9001-N1-parked-2026-10-31.md"
     FLEET_OUT=$(bash "$HERE/fleet-scorecard.sh" \
-        --doc "$RGL_TMP/fleet/HIMMEL-9001-N1-parked-2026-10-31.md" \
+        --doc "$RGL_TMP/fleet/${KP}-9001-N1-parked-2026-10-31.md" \
         --chief-doc "$RGL_TMP/fleet/chief.md" --cr-ledger "$RGL_TMP/fleet/absent-ledger" \
         --denials "$RGL_TMP/fleet/absent-denials" --mirror "$RGL_TMP/fleet/absent-mirror" --tz UTC)
     check_exit "fleet: $marker report succeeds" "$?" "0"

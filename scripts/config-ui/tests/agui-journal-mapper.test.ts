@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { createJournalMapper, MAPPER_SCHEMA, mapFile, mapJournal } from "../agui/journal-mapper.ts";
 import type { AguiEvent } from "../agui/events.ts";
 import { aguiViolations } from "./agui-schema.ts";
+const KP = "HIMMEL";
 
 const FIX = join(import.meta.dir, "fixtures", "agui");
 const fixture = (name: string) => join(FIX, name);
@@ -144,7 +145,7 @@ describe("agents and failures", () => {
   const starts = (id: string) => events.find((e) => e.type === "TOOL_CALL_START" && e.toolCallId === id) as any;
   const result = (id: string) => events.find((e) => e.type === "TOOL_CALL_RESULT" && e.toolCallId === id) as any;
   const texts = events.filter((e) => e.type === "TEXT_MESSAGE_START") as any[];
-  const lead = { id: "main", name: "HIMMEL-4669-roadmap-console", role: "console", model: "claude-opus-5-5" };
+  const lead = { id: "main", name: `${KP}-4669-roadmap-console`, role: "console", model: "claude-opus-5-5" };
   const critic = { id: "a1b2c3", name: "Review the diff", role: "critic", kind: "code-critic", model: "claude-sonnet-5-5", parentToolCallId: "toolu_agent" };
 
   test("the stream stays valid AG-UI and one run: sidechain prompts and turns are not run boundaries", () => {
@@ -155,7 +156,7 @@ describe("agents and failures", () => {
 
   test("the session's agent is named by its agent-name record, with its role and model", () => {
     expect(starts("toolu_agent").agent).toEqual(lead);
-    expect(texts[0].agent).toEqual({ id: "main", name: "HIMMEL-4669-roadmap-console", role: "console" });
+    expect(texts[0].agent).toEqual({ id: "main", name: `${KP}-4669-roadmap-console`, role: "console" });
   });
 
   test("a subagent is bound to the Agent call whose prompt it received", () => {
@@ -302,9 +303,9 @@ describe("a session with no agent-name record is named from its branch, cwd or f
 
   test("an agent-name record wins whether it comes before or after, and still sets the role", () => {
     const rec = user({ gitBranch: "fix/x", cwd: "/w/r" });
-    expect(mainName([nameRec("HIMMEL-1-roadmap-chief"), rec])).toMatchObject({ name: "HIMMEL-1-roadmap-chief", role: "console" });
-    const evs = mapJournal([rec, nameRec("HIMMEL-1-N2-worker"), user({ gitBranch: "fix/y" }, "later", "u2")].join("\n") + "\n").events as any[];
-    expect(evs.filter((e) => e.agent?.id === "main").at(-1).agent).toMatchObject({ name: "HIMMEL-1-N2-worker", role: "worker" });
+    expect(mainName([nameRec(`${KP}-1-roadmap-chief`), rec])).toMatchObject({ name: `${KP}-1-roadmap-chief`, role: "console" });
+    const evs = mapJournal([rec, nameRec(`${KP}-1-N2-worker`), user({ gitBranch: "fix/y" }, "later", "u2")].join("\n") + "\n").events as any[];
+    expect(evs.filter((e) => e.agent?.id === "main").at(-1).agent).toMatchObject({ name: `${KP}-1-N2-worker`, role: "worker" });
   });
 
   test("the name is stable: later records do not rename, and a second pass agrees", () => {

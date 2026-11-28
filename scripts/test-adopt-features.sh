@@ -11,6 +11,7 @@
 # no shard is bounded by this one suite.
 
 # shellcheck disable=SC2154 # the fixture, sourced below, assigns work/adopt/pchome and the rest
+KP=HIMMEL
 set -euo pipefail
 
 # shellcheck source=lib/adopt-test-fixture.sh
@@ -33,7 +34,7 @@ out=$(PATH="$crbin1:$work/bin:$native_free_path" HOME="$pchome" bash "$adopt" \
 set -e
 [ "$rc" -eq 0 ] || fail "CR foreign-hook: adopt exited $rc: $out"
 [ -x "$crtarget1/.git/hooks/commit-msg" ] || fail "CR foreign-hook: native commit-msg hook absent"
-grepq "$(cat "$crtarget1/.git/hooks/commit-msg")" 'HIMMEL-2771: native invariant gate' \
+grepq "$(cat "$crtarget1/.git/hooks/commit-msg")" ''"${KP}"'-2771: native invariant gate' \
   || fail "CR foreign-hook: native hook was not written in place of the foreign one"
 [ -f "$crtarget1/.git/hooks/commit-msg.himmel-backup" ] \
   || fail "CR foreign-hook: no backup of the adopter's original hook"
@@ -113,7 +114,7 @@ set -e
 [ "$rc" -eq 0 ] || fail "CR relative-target: adopt exited $rc: $out"
 [ -x "$crrelbase/reltarget/.git/hooks/commit-msg" ] \
   || fail "CR relative-target: native commit-msg hook absent"
-grepq "$(cat "$crrelbase/reltarget/.git/hooks/commit-msg")" 'HIMMEL-2771: native invariant gate' \
+grepq "$(cat "$crrelbase/reltarget/.git/hooks/commit-msg")" ''"${KP}"'-2771: native invariant gate' \
   || fail "CR relative-target: hook is not the native gate"
 echo "ok: CR relative-target still places the native gate"
 
@@ -219,7 +220,7 @@ dir_is_empty "$croutside13" \
   || fail "CR5 symlink-dangling: hooks-dir entry is not a regular file after adopt"
 [ ! -L "$crtarget13/.git/hooks/commit-msg" ] \
   || fail "CR5 symlink-dangling: hooks-dir entry is still a symlink after adopt"
-grepq "$(cat "$crtarget13/.git/hooks/commit-msg")" 'HIMMEL-2771: native invariant gate' \
+grepq "$(cat "$crtarget13/.git/hooks/commit-msg")" ''"${KP}"'-2771: native invariant gate' \
   || fail "CR5 symlink-dangling: replacement entry is not the native gate"
 echo "ok: CR5 symlink-dangling: a dangling hook symlink is backed up (not followed) and replaced with a real file"
 

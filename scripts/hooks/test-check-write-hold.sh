@@ -7,6 +7,7 @@
 # A stub holds.py sits in a copied tree (stub_tree), so the hook carries no test seam for it.
 #
 # Every payload is a fixture file written by fx. Rows are aged with python's os.utime, so the suite needs no GNU touch.
+TK=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -373,8 +374,8 @@ for p in scripts/handover/chief-kit/holds.py scripts/hooks/check-write-hold.sh; 
     if printf '%s\n' "$p" | grep -qE -f "$W/trust-patterns"; then pass "$p matches ci-trust-paths.txt"; else fail "$p matches ci-trust-paths.txt"; fi
 done
 
-KT=HIMMEL-1541
-KS=HIMMEL-1542
+KT=${TK}-1541
+KS=${TK}-1542
 free_trust_text() {
     printf '%s is a trust path outside your brief Writes, held by no one: a trust path needs a grant before your first write. Keep working on other files. This deny is logged: your chief sees it on its tick (hreg=) and can stamp a grant with: python3 -I %q grant --key %s --repo %q --chief-doc CHIEF_DOC %q . Otherwise the operator launches with WRITE_HOLD_OK=1' \
         "$1" "$HOLDS_REAL" "$2" "$R" "$1"
@@ -440,7 +441,7 @@ w "$KT" "$R/scripts/ci/v-slash.sh/"
 same "free trust path, a trailing slash: exit 2" "$RC" 2
 contains "free trust path, a trailing slash: the deny names the file" "$ERR" "scripts/ci/v-slash.sh is a trust path outside your brief Writes"
 norow "free trust path, a trailing slash: no row" scripts/ci/v-slash.sh
-KD=HIMMEL-1543
+KD=${TK}-1543
 hold "$KD" scripts/ci/dead-11544.sh
 age_row scripts/ci/dead-11544.sh
 before="$(ev_count)"
@@ -451,7 +452,7 @@ same "dead holder: no takeover, the row still names it" "$(row_field scripts/ci/
 same "dead holder: one event" "$(ev_count)" "$((before + 1))"
 same "dead holder: a deny event naming no holder" "$(tail -n 1 "$EVENTS" | cut -f2-5)" "$(printf 'deny\tscripts/ci/dead-11544.sh\t%s\tnobody' "$KT")"
 contains "dead holder: the chief's asks list it" "$(hp asks --repo "$R")" "$(printf '%s\tscripts/ci/dead-11544.sh\tnobody\t' "$KT")"
-KP=HIMMEL-1544
+KP=${TK}-1544
 mkdir -p "$W/ghstub"
 printf '#!/bin/sh\necho MERGED\n' > "$W/ghstub/gh"
 chmod +x "$W/ghstub/gh"
@@ -473,8 +474,8 @@ else
     printf 'SKIP - the case-variant row needs a case-sensitive file system\n'
 fi
 
-K3A=HIMMEL-311
-K3B=HIMMEL-312
+K3A=${TK}-311
+K3B=${TK}-312
 printf '# %s %s\n' "$K3A" "$K3B" > "$HANDOVER_DIR/u/r/$K3A-$K3B.md"
 hp claim --key "$K3A" --label orig --doc "$HANDOVER_DIR/u/r/$K3A-$K3B.md" --repo "$R" c01.txt > /dev/null 2>&1
 fx Write file_path "$R/c01.txt"

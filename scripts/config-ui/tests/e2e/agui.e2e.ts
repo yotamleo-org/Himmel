@@ -11,6 +11,7 @@ import { CLOUD, FLEET, PRIOR_CHIEF } from "../agui-fleet-fixture";
 import { aguiBuilt, bootAgui, denseRun, J, play, type AguiHarness } from "./agui-fixtures";
 import { shortName } from "../../agui-web/src/fleet-model";
 import type { Page } from "@playwright/test";
+const KP = "HIMMEL";
 
 const card = (page: Page, name: string) => page.locator(`[id="fleet-${name}"]`);
 const expand = (page: Page, name: string) => card(page, name).locator("> .fleet-line .fleet-chev").click();
@@ -122,7 +123,7 @@ test("4. each agent is named with its role and model, its work under its name, a
   await expect(page.getByRole("status")).toHaveText(IDLE);
   const agents = page.locator(".agents .agent");
   await expect(agents).toHaveCount(2);
-  await expect(agents.nth(0)).toContainText("HIMMEL-1957-N1290-check-ci-cap");
+  await expect(agents.nth(0)).toContainText(`${KP}-1957-N1290-check-ci-cap`);
   await expect(agents.nth(0)).toContainText("worker session · opus 5.5");
   await expect(agents.nth(1)).toContainText("correctness critic");
   await expect(agents.nth(1)).toContainText("judge · sonnet 5.5");
@@ -290,7 +291,7 @@ test("9.the fleet landing lists 3 live sessions and 1 wrapped one, and a row ope
   await expect(live.nth(0).locator(".fleet-name")).toHaveAttribute("title", FLEET.console.name);
   await expect(live.nth(0)).toContainText("chief");
   const worker = card(page, FLEET.worker.name);
-  await expect(worker.locator(".fleet-chip")).toHaveText("HIMMEL-901");
+  await expect(worker.locator(".fleet-chip")).toHaveText(`${KP}-901`);
   await expect(worker.locator(".fleet-detail")).toHaveCount(0);
   await expand(page, FLEET.worker.name);
   await expect(worker.locator(".fleet-chev")).toHaveAttribute("aria-expanded", "true");
@@ -450,26 +451,26 @@ test("11. cloud sessions: a node under the console, its shepherd under it, token
   h = await bootAgui("", { fleet: true, cloud: true });
   await page.goto(h.url);
   const live = page.locator(".fleet .fleet-row:not(.finished)");
-  const done = card(page, "cloud-HIMMEL-905");
-  await expect(done.locator(".fleet-chip")).toHaveText("HIMMEL-905");
+  const done = card(page, `cloud-${KP}-905`);
+  await expect(done.locator(".fleet-chip")).toHaveText(`${KP}-905`);
   await expect(done.locator("> .fleet-line .state")).toHaveText("shepherded");
-  await expect(card(page, "cloud-HIMMEL-906").locator("> .fleet-line .state")).toHaveText("working");
+  await expect(card(page, `cloud-${KP}-906`).locator("> .fleet-line .state")).toHaveText("working");
   await expect(done.locator("> .fleet-line a.fleet-head")).toHaveAttribute("href", CLOUD.url);
-  await expand(page, "cloud-HIMMEL-905");
-  await expand(page, "cloud-HIMMEL-906");
+  await expand(page, `cloud-${KP}-905`);
+  await expand(page, `cloud-${KP}-906`);
   await expect(done.locator(".fleet-role")).toHaveText("cloud · cloud usage budget");
   await expect(done.locator(".fleet-cloud-phase")).toHaveText("PR 1905 · CLOUD-DONE, shepherd's turn · cloud session");
   await expect(done.locator("a.fleet-cloud")).toHaveAttribute("href", CLOUD.url);
   await expect(done.locator(".fleet-context")).toHaveText("tokens not measured (cloud)");
   await expect(done.locator(".fleet-usage")).toHaveText("tokens not measured: a cloud session keeps no local journal and no source exposes its usage");
-  await expect(done.locator(".fleet-graph")).toHaveText(`operator › ${shortName(FLEET.console.name)} › cloud-HIMMEL-905`);
-  await expect(page.getByRole("list", { name: "Under cloud-HIMMEL-905" }).locator(".fleet-row")).toHaveText([new RegExp(shortName(CLOUD.shepherd.name))]);
-  await expect(card(page, "cloud-HIMMEL-906").locator(".fleet-cloud-phase")).toHaveText("no CLOUD-DONE yet");
+  await expect(done.locator(".fleet-graph")).toHaveText(`operator › ${shortName(FLEET.console.name)} › cloud-${KP}-905`);
+  await expect(page.getByRole("list", { name: `Under cloud-${KP}-905` }).locator(".fleet-row")).toHaveText([new RegExp(shortName(CLOUD.shepherd.name))]);
+  await expect(card(page, `cloud-${KP}-906`).locator(".fleet-cloud-phase")).toHaveText("no CLOUD-DONE yet");
   await expect(page.locator("#fleet-sec-attention")).toHaveCount(0);
   await expect(page.locator("#fleet-sec-orphans")).toHaveCount(0);
-  await expect(live.filter({ has: page.locator('[title="cloud-HIMMEL-907"]') })).toHaveCount(0);
+  await expect(live.filter({ has: page.locator(`[title="cloud-${KP}-907"]`) })).toHaveCount(0);
   await page.locator("details.fleet-closed > summary").click();
-  await expect(page.getByRole("list", { name: "Finished sessions" }).locator('[id="fleet-cloud-HIMMEL-907"] .fleet-meta')).toHaveText("PR merged · PR 1907");
+  await expect(page.getByRole("list", { name: "Finished sessions" }).locator(`[id="fleet-cloud-${KP}-907"] .fleet-meta`)).toHaveText("PR merged · PR 1907");
 });
 
 for (const [width, tallest] of [[1280, 120], [390, 180]] as const) {
@@ -554,7 +555,7 @@ test("J2. the AG-UI rail's Docs link opens the public site in a new tab, no sess
   expect(await panelVar()).toMatch(/^#(fff|ffffff)$/i);
 });
 
-const WORKER2 = "HIMMEL-902-N9002-second-worker-2026-10-07", JUDGE = "HIMMEL-901-J9001-judge-2026-10-07";
+const WORKER2 = `${KP}-902-N9002-second-worker-2026-10-07`, JUDGE = `${KP}-901-J9001-judge-2026-10-07`;
 const usage = (calls: number, input: number, output: number, cacheRead: number, cacheCreate: number, ceiling: number, ceilingFrom: string, fill: number, costEq: number | null) =>
   ({ calls, input, output, cacheRead, cacheCreate, costEq, resident: Math.round((fill / 100) * ceiling), ceiling, ceilingFrom, fill });
 async function withTeam(page: Page) {
@@ -564,10 +565,10 @@ async function withTeam(page: Page) {
     const worker = body.sessions.find((r: any) => r.name === FLEET.worker.name);
     const under = { parent: FLEET.console.name, console: FLEET.console.name, run: null, pr: null, activity: null, failures: 0, runtime: null };
     body.sessions.push(
-      { ...worker, ...under, name: WORKER2, pid: 4106, ticket: "HIMMEL-902", state: "waiting for GO", marker: "READY",
+      { ...worker, ...under, name: WORKER2, pid: 4106, ticket: `${KP}-902`, state: "waiting for GO", marker: "READY",
         agents: [{ name: "correctness critic", role: "judge", state: "done" }, { name: "diff reader", role: "Explore", state: "running" }],
         subagents: { total: 2, running: 1 }, usage: usage(7, 1200, 3400, 250_000, 18_000, 400_000, "autocompact", 62.5, 65_700) },
-      { ...worker, ...under, name: JUDGE, pid: 4107, role: "judge", ticket: "HIMMEL-901", state: "idle", marker: null,
+      { ...worker, ...under, name: JUDGE, pid: 4107, role: "judge", ticket: `${KP}-901`, state: "idle", marker: null,
         agents: [], subagents: { total: 0, running: 0 }, usage: usage(2, 400, 900, 60_000, 4000, 200_000, "window", 81, 15_900) },
     );
     await route.fulfill({ response, json: body });

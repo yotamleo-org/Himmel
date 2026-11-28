@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016
+KP=HIMMEL
 set -uo pipefail
 
 CHECK="$(cd "$(dirname "$0")" && pwd)/check-memory-truth.sh"
@@ -21,8 +22,8 @@ printf 'x\n' > "$REPO/README.md"
 printf '*.local.json\n' > "$REPO/.gitignore"
 g() { git -C "$REPO" -c user.name=t -c user.email=t@t -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
 if ! { g init -q -b main && g add -A && g commit -qm fixture; }; then echo "FAIL fixture repo"; exit 1; fi
-printf -- '---\nkey: "HIMMEL-9032"\nstatusCategory: "Done"\n---\n' > "$MIRROR/HIMMEL/HIMMEL-9032.md"
-printf -- '---\nkey: "HIMMEL-77"\nstatusCategory: "In Progress"\n---\n' > "$MIRROR/HIMMEL/HIMMEL-77.md"
+printf -- '---\nkey: "%s-9032"\nstatusCategory: "Done"\n---\n' "$KP" > "$MIRROR/HIMMEL/${KP}-9032.md"
+printf -- '---\nkey: "%s-77"\nstatusCategory: "In Progress"\n---\n' "$KP" > "$MIRROR/HIMMEL/${KP}-77.md"
 
 note() { printf -- '---\nname: %s\n---\n\n%s\n' "${1%.md}" "$2" > "$MEM/$1"; }
 fresh() { rm -rf "$MEM"; mkdir -p "$MEM"; printf '# Memory index\n' > "$MEM/MEMORY.md"; }
@@ -42,15 +43,15 @@ ok "T2 no finding" lacks "$out" "dead-path"
 
 echo "== T3 a wait-on ticket the mirror shows Done is reported; an open one is not"
 fresh
-note waits.md 'CR work and sweeps sync with HIMMEL-9032 design first.
-Eval work waits on HIMMEL-77.
-A judge waiting on CI burns cache (HIMMEL-9032). "Never wait on time." HIMMEL-9032 sat for days.'
+note waits.md 'CR work and sweeps sync with '"${KP}"'-9032 design first.
+Eval work waits on '"${KP}"'-77.
+A judge waiting on CI burns cache ('"${KP}"'-9032). "Never wait on time." '"${KP}"'-9032 sat for days.'
 printf -- '- [CR](waits.md) — CR/eval work + sweeps wait on 9032\n' >> "$MEM/MEMORY.md"
 run
 assert_rc "T3 rc" 1 "$rc"
-ok "T3 the Done key is reported" has "$out" "closed-wait waits.md:5 HIMMEL-9032"
-ok "T3 a bare number after 'wait on' in the index is reported" has "$out" "closed-wait MEMORY.md:2 HIMMEL-9032"
-ok "T3 the open key is not" lacks "$out" "HIMMEL-77"
+ok "T3 the Done key is reported" has "$out" "closed-wait waits.md:5 ${KP}-9032"
+ok "T3 a bare number after 'wait on' in the index is reported" has "$out" "closed-wait MEMORY.md:2 ${KP}-9032"
+ok "T3 the open key is not" lacks "$out" "${KP}-77"
 ok "T3 a key outside the phrase's clause is not" lacks "$out" "waits.md:7"
 
 echo "== T4 an Incident line records history and is not judged"
@@ -87,9 +88,9 @@ assert_rc "T7 rc" 1 "$rc"
 ok "T7 store unchanged" test "$before" = "$after"
 
 echo "== T8 every wait phrase on a line is judged, not only the first"
-fresh; note two.md 'Eval waits on HIMMEL-77; CR syncs with HIMMEL-9032 first.'
+fresh; note two.md 'Eval waits on '"${KP}"'-77; CR syncs with '"${KP}"'-9032 first.'
 run
-ok "T8 the second phrase's Done key is reported" has "$out" "closed-wait two.md:5 HIMMEL-9032"
+ok "T8 the second phrase's Done key is reported" has "$out" "closed-wait two.md:5 ${KP}-9032"
 
 echo "== T9 a note that cannot be read stops the run instead of passing it"
 fresh; note locked.md 'Run `scripts/handover/console/console.sh next`.'
@@ -109,18 +110,18 @@ run
 assert_rc "T10 rc" 0 "$rc"
 
 echo "== T11 no mirror while a note waits on a ticket is a setup error, never a pass"
-fresh; note waits.md 'Eval work waits on HIMMEL-9032.'
+fresh; note waits.md 'Eval work waits on '"${KP}"'-9032.'
 out="$(MEMDIR="$MEM" MEMORY_TRUTH_REPO="$REPO" MEMORY_TRUTH_REF=main MEMORY_TRUTH_MIRROR="$SB/no-mirror" JIRA_PROJECT_KEY=HIMMEL bash "$CHECK" 2>&1)"; rc=$?
 assert_rc "T11 rc" 2 "$rc"
 ok "T11 names the missing mirror" has "$out" "Jira mirror missing or unreadable"
-chmod 000 "$MIRROR/HIMMEL/HIMMEL-9032.md" || { echo "FAIL T11 fixture chmod"; FAILED=1; }
-if [ -r "$MIRROR/HIMMEL/HIMMEL-9032.md" ]; then
+chmod 000 "$MIRROR/HIMMEL/${KP}-9032.md" || { echo "FAIL T11 fixture chmod"; FAILED=1; }
+if [ -r "$MIRROR/HIMMEL/${KP}-9032.md" ]; then
     echo "SKIP T11 unreadable ticket: this user can read a mode-000 file"
 else
     run
     assert_rc "T11 an unreadable ticket file is unverified, never open" 2 "$rc"
 fi
-chmod 644 "$MIRROR/HIMMEL/HIMMEL-9032.md"
+chmod 644 "$MIRROR/HIMMEL/${KP}-9032.md"
 note dead.md 'Run `scripts/handover/console/console.sh next`.'
 out="$(MEMDIR="$MEM" MEMORY_TRUTH_REPO="$REPO" MEMORY_TRUTH_REF=main MEMORY_TRUTH_MIRROR="$SB/no-mirror" JIRA_PROJECT_KEY=HIMMEL bash "$CHECK" 2>&1)"; rc=$?
 assert_rc "T11 a dead path still reports without the mirror" 1 "$rc"

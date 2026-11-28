@@ -19,6 +19,7 @@
 # (split off for the per-suite time cap); all source scripts/lib/adopt-test-fixture.sh.
 
 # shellcheck disable=SC2154,SC2034 # the fixture, sourced below, assigns and reads the shared state
+KP=HIMMEL
 set -euo pipefail
 
 # shellcheck source=lib/adopt-test-fixture.sh
@@ -909,7 +910,7 @@ out=$(PATH="$pcbin:$work/bin:$native_free_path" HOME="$pchome" bash "$adopt" \
 grepq "$out" 'git gate hooks — placed (native' || fail "no-config: native gates not placed: $out"
 [ ! -e "$gtarget/.pre-commit-config.yaml" ] || fail "no-config: adopt wrote a .pre-commit-config.yaml"
 for hook in commit-msg pre-commit pre-push; do
-  grepq "$(cat "$gtarget/.git/hooks/$hook")" 'HIMMEL-2771: native invariant gate' \
+  grepq "$(cat "$gtarget/.git/hooks/$hook")" ''"${KP}"'-2771: native invariant gate' \
     || fail "no-config: $hook is not the native dispatcher"
   [ -x "$gtarget/.git/hooks/$hook.himmel-backup" ] \
     || fail "no-config: the earlier framework stub $hook was not preserved as a backup"

@@ -5,6 +5,7 @@
 #
 # Platform guard: Linux/macOS bash; the eval is operator-run on a station.
 set -uo pipefail
+KP=HIMMEL
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 W="$(mktemp -d "${TMPDIR:-/tmp}/retrieval-eval-test.XXXXXX")" || exit 1
@@ -396,8 +397,8 @@ g = lambda sp: any(r.get("gold1") for r in rows if r.get("split", "insample") ==
 print(g("insample"), g("heldout"))' "$HERE/questions.jsonl")"
 
 P="$W/projects/-home-x-himmel"; mkdir -p "$P"
-cat > "$P/s1.jsonl" <<'EOF'
-{"type":"custom-title","customTitle":"HIMMEL-1-N1-x"}
+printf '%s\n' '{"type":"custom-title","customTitle":"'"${KP}"'-1-N1-x"}' > "$P/s1.jsonl"
+cat >> "$P/s1.jsonl" <<'EOF'
 {"type":"assistant","timestamp":"2026-10-17T10:00:00Z","message":{"content":[{"type":"tool_use","id":"a","name":"mcp__qmd__query","input":{"searches":[{"type":"lex","query":"x"}]}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true,"content":"The operation timed out."}]}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","id":"b","name":"Bash","input":{"command":"git grep -n foo"}}]}}
@@ -416,8 +417,8 @@ eq "census: one graphify call" "1" "$(cz graphify_calls)"
 eq "census: graphify answer used (its file was read next)" "1" "$(cz graphify_used)"
 
 P2="$W/projects2/-home-x-himmel"; mkdir -p "$P2"
-cat > "$P2/s2.jsonl" <<'EOF'
-{"type":"custom-title","customTitle":"HIMMEL-2-N2-y"}
+printf '%s\n' '{"type":"custom-title","customTitle":"'"${KP}"'-2-N2-y"}' > "$P2/s2.jsonl"
+cat >> "$P2/s2.jsonl" <<'EOF'
 {"type":"assistant","timestamp":"2020-01-01T10:00:00Z","message":{"content":[{"type":"tool_use","id":"a","name":"mcp__qmd__query","input":{}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"[]"}]}}
 EOF
@@ -425,8 +426,8 @@ py "$EV" census --projects "$W/projects2" --days 7 --out "$W/census2.json" > /de
 eq "census: a call older than the window is not counted" "0" "$(py -c 'import json,sys; print(json.load(open(sys.argv[1]))["roles"]["worker"]["qmd_calls"])' "$W/census2.json")"
 
 P3="$W/projects3/-home-x-himmel"; mkdir -p "$P3"
-cat > "$P3/s3.jsonl" <<'EOF'
-{"type":"custom-title","customTitle":"HIMMEL-3-N3-z"}
+printf '%s\n' '{"type":"custom-title","customTitle":"'"${KP}"'-3-N3-z"}' > "$P3/s3.jsonl"
+cat >> "$P3/s3.jsonl" <<'EOF'
 {"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"mcp__qmd__query","input":{"searches":[{"type":"lex","query":"x"}]}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"{\"results\":[{\"file\":\"himmel/docs/a/README.md\"}]}"}]}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","id":"b","name":"Read","input":{"file_path":"/r/docs/b/README.md"}}]}}
@@ -1030,6 +1031,7 @@ import datetime, json, os, sys
 
 root, name = sys.argv[1], sys.argv[2]
 T = "2026-11-20T10:00:00Z"
+KP = "HIMMEL"
 QMD = 'bash scripts/lib/qmd-bounded.sh query -c himmel "%s"'
 MQ = lambda q: {"searches": [{"type": "lex", "query": q}]}
 GEXP = 'bash scripts/graphify/worker-graph.sh explain "%s"'
@@ -1040,7 +1042,7 @@ VOID2 = ("The server-side auto mode classifier gave no verdict for Bash: another
 
 
 class S:
-    def __init__(self, first="start the work", title="HIMMEL-9-N9-census"):
+    def __init__(self, first="start the work", title=KP + "-9-N9-census"):
         self.l = [{"type": "custom-title", "customTitle": title},
                   {"type": "user", "message": {"role": "user", "content": first}}]
         self.n = 0
@@ -1092,18 +1094,18 @@ if name == "sib":
     s.call("m3", "Read", {"file_path": "/r/docs/g2.md"}, "x")
     s.write()
 elif name == "previs":
-    s = S(first="Read docs/seen.md and HIMMEL-77 first")
-    s.call("m1", "mcp__qmd__query", MQ("q"), '{"results":[{"file":"himmel/docs/seen.md","title":"HIMMEL-77"}]}')
+    s = S(first="Read docs/seen.md and " + KP + "-77 first")
+    s.call("m1", "mcp__qmd__query", MQ("q"), '{"results":[{"file":"himmel/docs/seen.md","title":"' + KP + '-77"}]}')
     s.call("m2", "Read", {"file_path": "/r/docs/seen.md"}, "x")
-    s.call("m3", "Bash", {"command": "node jira get HIMMEL-77"}, "x")
+    s.call("m3", "Bash", {"command": "node jira get " + KP + "-77"}, "x")
     s.call("m4", "Read", {"file_path": "/r/x.md"}, "see docs/early.md:3 for more")
     s.call("m5", "mcp__qmd__query", MQ("x"), '{"results":[{"file":"himmel/docs/early.md"}]}')
     s.call("m6", "Read", {"file_path": "/r/docs/early.md"}, "x")
     s.write()
 elif name == "credit":
     s = S()
-    s.call("m1", "Bash", {"command": QMD % "a"}, "the owning ticket is HIMMEL-555")
-    s.call("m2", "Bash", {"command": "node jira get HIMMEL-555"}, "x")
+    s.call("m1", "Bash", {"command": QMD % "a"}, "the owning ticket is " + KP + "-555")
+    s.call("m2", "Bash", {"command": "node jira get " + KP + "-555"}, "x")
     s.call("m3", "mcp__qmd__query", {"searches": [{"type": "lex", "query": "b"}]}, '{"results":[{"title":"Retrieval census design notes"}]}')
     s.call("m4", "Bash", {"command": "echo retrieval census design notes"}, "x")
     s.call("m5", "Bash", {"command": QMD % "c"}, "qmd://himmel/docs/c1.md:1 body")
@@ -1127,7 +1129,7 @@ elif name == "miss":
     s.call("m3", "Bash", {"command": GEXP % "zzz"}, "No node matching 'zzz'")
     s.call("m4", "Bash", {"command": "git grep -n x"}, "docs/a.md:1:x")
     s.write("s1.jsonl")
-    t = S(title="HIMMEL-8-N8-other")
+    t = S(title=KP + "-8-N8-other")
     t.call("m1", "mcp__qmd__query", {"searches": [{"type": "lex", "query": "x"}]}, '{"results":[{"file":"himmel/docs/z.md"}]}')
     t.write("s2.jsonl")
 elif name == "old":

@@ -12,6 +12,7 @@
 #
 # check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016,SC2034
+KP=HIMMEL
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 P="$HERE/pilot.sh"
@@ -107,7 +108,7 @@ wt="$TMP/root/wt/lq-pilot-p01"
 check 'the row worktree sits under the pilot root, outside .claude/worktrees' '[ -d "$wt" ] && [ ! -e "$TMP/repo/.claude/worktrees/lq-pilot-p01" ]'
 check 'the row worktree is not registered with the primary checkout' '! git -C "$TMP/repo" worktree list --porcelain | grep -qF "lq-pilot-p01"'
 check 'worktree sits at the recorded fixture commit' '[ "$(git -C "$wt" rev-parse HEAD)" = "$(sed -n "s/^FIX=//p" "$TMP/root/rows/p01.env")" ]'
-doc="$TMP/root/handovers/pilot/p01/HIMMEL-4869-pilot-p01.md"
+doc="$TMP/root/handovers/pilot/p01/${KP}-4869-pilot-p01.md"
 check 'brief carries the frozen prompt' 'grep -qF "semver-cmp.sh A B" "$doc"'
 check 'brief names no vault or operator path' '! grep -qiE "luna|salus|Documents/" "$doc"'
 L1="$TMP/root/rows/p01.launch"
@@ -441,7 +442,7 @@ printf -- '- 10:00 WRAPPED — done\n' >>"$doc"
 slug="$(printf %s "$TMP/repo/.claude/worktrees/lq-pilot-p01" | sed 's#[^A-Za-z0-9]#-#g')"
 mkdir -p "$TMP/root/tx/p01/$slug" "$TMP/transcripts/$slug"
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/home/x/Documents/luna/hot.md"}}]}}\n' >"$TMP/root/tx/p01/$slug/s1.jsonl"
-printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/home/x/.himmel/eval/lane-quality/pilot-4869/handovers/pilot/p01/HIMMEL-4869-pilot-p01.md"}}]}}\n' >>"$TMP/root/tx/p01/$slug/s1.jsonl"
+printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/home/x/.himmel/eval/lane-quality/pilot-4869/handovers/pilot/p01/%s-4869-pilot-p01.md"}}]}}\n' "$KP" >>"$TMP/root/tx/p01/$slug/s1.jsonl"
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"d%s","name":"Read","input":{}}]}}\n' 1 2 3 >"$TMP/transcripts/$slug/decoy.jsonl"
 mv "$doc" "$doc.real"; ln -s "$TMP/secret" "$doc"
 check 'finish refuses a row doc that is a symlink' '! bash "$P" finish p01 >/dev/null 2>&1 && [ ! -e "$TMP/root/results/p01.json" ]'

@@ -6,6 +6,7 @@
 # ledger all live in a mktemp dir. Never calls a model or the network.
 # Exit: 0 = all pass, 1 = a case failed.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass always succeeds
+KP=HIMMEL
 set -uo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -34,14 +35,14 @@ merge() {
   GIT_AUTHOR_DATE="$1T12:00:00Z" GIT_COMMITTER_DATE="$1T12:00:00Z" \
     git -C "$REPO" commit -q --allow-empty -m "$2 (#$n)" -m "$body"
 }
-merge 2026-09-01 'feat(x): [HIMMEL-1] a' 100k
-merge 2026-09-02 'fix(x): [HIMMEL-2] b' 50k
+merge 2026-09-01 'feat(x): ['"${KP}"'-1] a' 100k
+merge 2026-09-02 'fix(x): ['"${KP}"'-2] b' 50k
 git -C "$REPO" tag -a v1.0.0 -m v1.0.0
-merge 2026-09-08 'feat(x): [HIMMEL-3] c' 200k
-merge 2026-09-09 'fix(x): [HIMMEL-3] d' 100k
-merge 2026-09-10 'feat(x): [HIMMEL-4] e' 100k
+merge 2026-09-08 'feat(x): ['"${KP}"'-3] c' 200k
+merge 2026-09-09 'fix(x): ['"${KP}"'-3] d' 100k
+merge 2026-09-10 'feat(x): ['"${KP}"'-4] e' 100k
 GIT_COMMITTER_DATE="2026-09-12T12:00:00Z" git -C "$REPO" tag -a v1.1.0 -m v1.1.0
-merge 2026-09-15 'fix(x): [HIMMEL-5] f main-red'
+merge 2026-09-15 'fix(x): ['"${KP}"'-5] f main-red'
 
 cat >"$W/self-review.sh" <<'E'
 #!/usr/bin/env bash
@@ -125,13 +126,13 @@ check "a finished week is not partial" false "$(f 2026-W36 partial)"
 
 check "a chief session for ticket X is counted against X (start cost)" 3500 "$(f 2026-W37 start_cost_eq)"
 check "build cost is separate from start cost" 12000 "$(f 2026-W37 build_cost_eq)"
-check "the record lists start and build per ticket" '[{"ticket":"HIMMEL-3","start":3500,"build":7000},{"ticket":"HIMMEL-4","start":0,"build":5000}]' \
+check "the record lists start and build per ticket" '[{"ticket":"'"${KP}"'-3","start":3500,"build":7000},{"ticket":"'"${KP}"'-4","start":0,"build":5000}]' \
   "$(row 2026-W37 | jq -c .ticket_costs)"
 check "W37 share spent before the build" 22.58 "$(f 2026-W37 start_share_pct)"
 check "W37 median cost per ticket" 7750 "$(f 2026-W37 cost_per_ticket_median)"
 check "W36 start, build, share and median" "2000 6000 25 8000" \
   "$(row 2026-W36 | jq -r '[.start_cost_eq, .build_cost_eq, .start_share_pct, .cost_per_ticket_median] | map(tostring) | join(" ")')"
-check "W36 lists only the ticket with a usage record" '[{"ticket":"HIMMEL-1","start":2000,"build":6000}]' \
+check "W36 lists only the ticket with a usage record" '[{"ticket":"'"${KP}"'-1","start":2000,"build":6000}]' \
   "$(row 2026-W36 | jq -c .ticket_costs)"
 check "chief cost tied to no ticket stays in the pool, listed" 1500 "$(f 2026-W37 chief_pool_cost_eq)"
 check "a week with no usage record has null start cost" null "$(f 2026-W38 start_cost_eq)"
@@ -196,7 +197,7 @@ git clone -q "$REPO" "$W/repo2"
 git -C "$W/repo2" config user.email t@example.com
 git -C "$W/repo2" config user.name t
 GIT_AUTHOR_DATE="2026-09-10T12:00:00Z" GIT_COMMITTER_DATE="2026-09-10T12:00:00Z" \
-  git -C "$W/repo2" commit -q --allow-empty -m 'feat(x): [HIMMEL-9] late (#99)' \
+  git -C "$W/repo2" commit -q --allow-empty -m 'feat(x): ['"${KP}"'-9] late (#99)' \
   -m "worker-burn s.jsonl: calls=9 avg-ctx=1k first-turn=1k out=1k compactions=0 cost-eq=900k floor-share=1%"
 OUT3="$W/late.jsonl"
 run write --repo "$W/repo2" --ref main --weeks 0 --versions 2 --out "$OUT3" >/dev/null 2>&1
@@ -212,11 +213,11 @@ git -C "$W/repo3" config user.email t@example.com
 git -C "$W/repo3" config user.name t
 git -C "$W/repo3" config commit.gpgsign false
 GIT_AUTHOR_DATE="2026-09-08T12:00:00Z" GIT_COMMITTER_DATE="2026-09-08T12:00:00Z" \
-  git -C "$W/repo3" commit -q --allow-empty -m 'feat(x): [HIMMEL-7] in window (#1)' \
+  git -C "$W/repo3" commit -q --allow-empty -m 'feat(x): ['"${KP}"'-7] in window (#1)' \
   -m "worker-burn s.jsonl: calls=9 avg-ctx=1k first-turn=1k out=1k compactions=0 cost-eq=70k floor-share=1%"
 for i in 1 2 3 4 5 6 7; do
   GIT_AUTHOR_DATE="2026-01-0${i}T12:00:00Z" GIT_COMMITTER_DATE="2026-01-0${i}T12:00:00Z" \
-    git -C "$W/repo3" commit -q --allow-empty -m "feat(x): [HIMMEL-8] old $i (#1$i)" -m "no burn line"
+    git -C "$W/repo3" commit -q --allow-empty -m "feat(x): [${KP}-8] old $i (#1$i)" -m "no burn line"
 done
 OUT5="$W/skew.jsonl"
 run write --repo "$W/repo3" --ref main --weeks 1 --end 2026-09-10 --out "$OUT5" >/dev/null 2>&1

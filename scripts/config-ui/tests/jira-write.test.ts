@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { startServer, jiraBin } from "../server";
 import { readRoadmap } from "../roadmap";
 import { renderKanban } from "../public/roadmap.js";
+const KP = "HIMMEL";
+const KS = "SALUS";
 const PFX_H = "HIMMEL";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
@@ -40,32 +42,32 @@ function boot(extra: Record<string, string> = {}, checkout?: string, project?: s
 
 test("a drop transitions the ticket with the mapped Jira status name", async () => {
   const b = boot();
-  const r = await b.post({ key: "HIMMEL-5491", status: "rev" });
+  const r = await b.post({ key: `${KP}-5491`, status: "rev" });
   expect(r.status).toBe(200);
-  expect(b.calls().find((c) => c[0] === "transition")).toEqual(["transition", "HIMMEL-5491", "In Review"]);
-  expect(await r.json()).toMatchObject({ ok: true, key: "HIMMEL-5491", status: "rev" });
-  expect(b.audit()[0]).toMatchObject({ action: "jira-transition", target: "HIMMEL-5491", value: "rev", rc: 0 });
+  expect(b.calls().find((c) => c[0] === "transition")).toEqual(["transition", `${KP}-5491`, "In Review"]);
+  expect(await r.json()).toMatchObject({ ok: true, key: `${KP}-5491`, status: "rev" });
+  expect(b.audit()[0]).toMatchObject({ action: "jira-transition", target: `${KP}-5491`, value: "rev", rc: 0 });
 });
 
 test("a Sector select sets the Sector with `edit --sector` and touches no label", async () => {
   const b = boot();
-  const r = await b.post({ key: "HIMMEL-12", sector: "Ship loop" });
+  const r = await b.post({ key: `${KP}-12`, sector: "Ship loop" });
   expect(r.status).toBe(200);
   expect(b.calls().map((c) => c[0])).toEqual(["edit", "mirror"]);
-  expect(b.calls()[0]).toEqual(["edit", "HIMMEL-12", "--sector", "Ship loop"]);
-  expect(await r.json()).toMatchObject({ ok: true, key: "HIMMEL-12", sector: "Ship loop" });
-  expect(b.audit()[0]).toMatchObject({ action: "jira-sector", target: "HIMMEL-12", value: "Ship loop", rc: 0 });
+  expect(b.calls()[0]).toEqual(["edit", `${KP}-12`, "--sector", "Ship loop"]);
+  expect(await r.json()).toMatchObject({ ok: true, key: `${KP}-12`, sector: "Ship loop" });
+  expect(b.audit()[0]).toMatchObject({ action: "jira-sector", target: `${KP}-12`, value: "Ship loop", rc: 0 });
 });
 
 test("the old {theme} body is refused: the page no longer writes theme labels", async () => {
   const b = boot();
-  expect((await b.post({ key: "HIMMEL-12", theme: "tracker" })).status).toBe(400);
+  expect((await b.post({ key: `${KP}-12`, theme: "tracker" })).status).toBe(400);
   expect(b.calls()).toEqual([]);
 });
 
 test("a Jira refusal of the Sector is an error, audited with its rc, with no mirror refresh", async () => {
   const b = boot({ STUB_JIRA_FAIL: "edit" });
-  const r = await b.post({ key: "HIMMEL-12", sector: "Nope" });
+  const r = await b.post({ key: `${KP}-12`, sector: "Nope" });
   expect(r.status).toBe(502);
   expect(b.calls().map((c) => c[0])).toEqual(["edit"]);
   expect(b.audit()[0]).toMatchObject({ action: "jira-sector", rc: 1 });
@@ -73,20 +75,20 @@ test("a Jira refusal of the Sector is an error, audited with its rc, with no mir
 
 test("refused with no CLI call: missing token, bad key, unknown status, bad Sector, both or neither field", async () => {
   const b = boot();
-  expect((await b.post({ key: "HIMMEL-1", status: "done" }, { token: null })).status).toBe(401);
-  expect((await b.post({ key: "HIMMEL-1", status: "done" }, { token: "x".repeat(64) })).status).toBe(401);
-  expect((await b.post({ key: "HIMMEL-1; rm", status: "done" })).status).toBe(400);
-  expect((await b.post({ key: "SALUS-1", status: "done" })).status).toBe(400);
-  expect((await b.post({ key: "HIMMEL-1", status: "Done" })).status).toBe(400);
-  expect((await b.post({ key: "HIMMEL-1", status: "nope" })).status).toBe(400);
-  expect((await b.post({ key: "HIMMEL-1", sector: "" })).status).toBe(400);
+  expect((await b.post({ key: `${KP}-1`, status: "done" }, { token: null })).status).toBe(401);
+  expect((await b.post({ key: `${KP}-1`, status: "done" }, { token: "x".repeat(64) })).status).toBe(401);
+  expect((await b.post({ key: `${KP}-1; rm`, status: "done" })).status).toBe(400);
+  expect((await b.post({ key: `${KS}-1`, status: "done" })).status).toBe(400);
+  expect((await b.post({ key: `${KP}-1`, status: "Done" })).status).toBe(400);
+  expect((await b.post({ key: `${KP}-1`, status: "nope" })).status).toBe(400);
+  expect((await b.post({ key: `${KP}-1`, sector: "" })).status).toBe(400);
   expect((await b.post({ key: `${PFX_H}-1`, sector: null })).status).toBe(400);
   expect((await b.post({ key: `${PFX_H}-1`, sector: "-x" })).status).toBe(400);
-  expect((await b.post({ key: "HIMMEL-1", sector: "a\nb" })).status).toBe(400);
-  expect((await b.post({ key: "HIMMEL-1", sector: "a".repeat(61) })).status).toBe(400);
-  expect((await b.post({ key: "HIMMEL-1", status: "done", sector: "x" })).status).toBe(400);
-  expect((await b.post({ key: "HIMMEL-1" })).status).toBe(400);
-  expect((await b.post({ key: "HIMMEL-1", status: "done" }, { origin: "http://evil.example" })).status).toBe(403);
+  expect((await b.post({ key: `${KP}-1`, sector: "a\nb" })).status).toBe(400);
+  expect((await b.post({ key: `${KP}-1`, sector: "a".repeat(61) })).status).toBe(400);
+  expect((await b.post({ key: `${KP}-1`, status: "done", sector: "x" })).status).toBe(400);
+  expect((await b.post({ key: `${KP}-1` })).status).toBe(400);
+  expect((await b.post({ key: `${KP}-1`, status: "done" }, { origin: "http://evil.example" })).status).toBe(403);
   expect(b.calls()).toEqual([]);
   expect(b.audit()).toEqual([]);
 });
@@ -94,7 +96,7 @@ test("refused with no CLI call: missing token, bad key, unknown status, bad Sect
 
 test("a Jira refusal comes back as an error, is audited with its rc, and the mirror is not refreshed", async () => {
   const b = boot({ STUB_JIRA_FAIL: "transition" });
-  const r = await b.post({ key: "HIMMEL-1", status: "done" });
+  const r = await b.post({ key: `${KP}-1`, status: "done" });
   expect(r.status).toBe(502);
   expect((await r.json()).error).toMatch(/refused/);
   expect(b.calls().map((c) => c[0])).toEqual(["transition"]);
@@ -103,7 +105,7 @@ test("a Jira refusal comes back as an error, is audited with its rc, and the mir
 
 test("after a write the mirror is refreshed for the board", async () => {
   const b = boot();
-  const r = await b.post({ key: "HIMMEL-1", status: "prog" });
+  const r = await b.post({ key: `${KP}-1`, status: "prog" });
   expect(b.calls().map((c) => c[0])).toEqual(["transition", "mirror"]);
   expect((await r.json()).mirror).toBe("refreshed");
 });
@@ -117,10 +119,10 @@ test("a drop refreshes, and reads before and after from, the mirror the cards re
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const mirror = join(dir, "env-mirror");
   mkdirSync(mirror);
-  writeFileSync(join(mirror, "HIMMEL-7.md"), issue(7, []));
+  writeFileSync(join(mirror, `${KP}-7.md`), issue(7, []));
   writeFileSync(join(dir, ".env"), `HIMMEL_JIRA_MIRROR=${mirror}\n`);
   const b = boot({ HIMMEL_JIRA_MIRROR: "" }, dir);
-  expect((await b.post({ key: "HIMMEL-7", status: "rev" })).status).toBe(200);
+  expect((await b.post({ key: `${KP}-7`, status: "rev" })).status).toBe(200);
   expect(b.calls().find((c) => c[0] === "mirror")).toEqual(["mirror", "--root", mirror]);
   expect(b.audit()[0].before).toEqual({ status: "To Do" });
 });
@@ -134,7 +136,7 @@ function checkoutWith(lines: string[]) {
 
 test("a drop is refused when only the project's .env says the tracker is none: the write gate reads the same settings as the rail", async () => {
   const b = boot({}, checkoutWith(["TRACKER=none"]));
-  const r = await b.post({ key: "HIMMEL-7", status: "rev" });
+  const r = await b.post({ key: `${KP}-7`, status: "rev" });
   expect(r.status).toBe(403);
   expect(b.calls()).toEqual([]);
 });
@@ -153,7 +155,7 @@ test("a drop is refused when the project is a subdirectory of the repo whose top
   const { top } = projectRepo();
   mkdirSync(join(top, "sub"));
   const b = boot({}, undefined, join(top, "sub"));
-  expect((await b.post({ key: "HIMMEL-7", status: "rev" })).status).toBe(403);
+  expect((await b.post({ key: `${KP}-7`, status: "rev" })).status).toBe(403);
   expect(b.calls()).toEqual([]);
 });
 
@@ -163,7 +165,7 @@ test("a drop is refused when the project is a git worktree of the repo whose top
   git("worktree", "add", "-q", wt);
   cleanups.push(() => rmSync(wt, { recursive: true, force: true }));
   const b = boot({}, undefined, wt);
-  expect((await b.post({ key: "HIMMEL-7", status: "rev" })).status).toBe(403);
+  expect((await b.post({ key: `${KP}-7`, status: "rev" })).status).toBe(403);
   expect(b.calls()).toEqual([]);
 });
 
@@ -171,7 +173,7 @@ test("the Jira child gets the card's own project key, not the .env's, and no oth
   const log = join(mkdtempSync(join(tmpdir(), "jira-env-")), "env.log");
   cleanups.push(() => rmSync(join(log, ".."), { recursive: true, force: true }));
   const b = boot({ STUB_JIRA_ENV_LOG: log }, checkoutWith(["JIRA_PROJECT_KEY=ZED", "PLANTED_SECRET=hunter2-planted"])); // a planted fake, not a credential gitleaks:allow
-  expect((await b.post({ key: "HIMMEL-7", status: "rev" })).status).toBe(200);
+  expect((await b.post({ key: `${KP}-7`, status: "rev" })).status).toBe(200);
   const seen = readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
   expect(seen.length).toBeGreaterThan(0);
   expect(seen.every((x) => x.key === "HIMMEL")).toBe(true);
@@ -182,9 +184,9 @@ test("5494 row 4: a drop on a SALUS card runs the CLI as SALUS, refreshes SALUS'
   const log = join(mkdtempSync(join(tmpdir(), "jira-env-")), "env.log");
   cleanups.push(() => rmSync(join(log, ".."), { recursive: true, force: true }));
   const b = boot({ STUB_JIRA_ENV_LOG: log }, undefined, undefined, ["HIMMEL", "SALUS"]);
-  const r = await b.post({ key: "SALUS-3", status: "prog" });
+  const r = await b.post({ key: `${KS}-3`, status: "prog" });
   expect(r.status).toBe(200);
-  expect(b.calls().find((c) => c[0] === "transition")).toEqual(["transition", "SALUS-3", "In Progress"]);
+  expect(b.calls().find((c) => c[0] === "transition")).toEqual(["transition", `${KS}-3`, "In Progress"]);
   expect(b.calls().find((c) => c[0] === "mirror")![2]).toMatch(/jira-mirror\/SALUS$/);
   const seen = readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
   expect(seen.length).toBeGreaterThan(0);
@@ -196,9 +198,9 @@ test("5494 row 4: a drop on a SALUS card runs the CLI as SALUS, refreshes SALUS'
 test("5494: a Board narrowed to SALUS (the --project option, then its env twin) writes SALUS cards and refuses a HIMMEL card before any CLI call", async () => {
   for (const narrow of [{ only: ["SALUS"], extra: {} }, { only: undefined, extra: { HIMMEL_BOARD_PROJECTS: "SALUS" } }]) {
     const b = boot(narrow.extra, undefined, undefined, ["HIMMEL", "SALUS"], narrow.only);
-    expect((await b.post({ key: "SALUS-3", status: "prog" })).status).toBe(200);
+    expect((await b.post({ key: `${KS}-3`, status: "prog" })).status).toBe(200);
     expect((await b.post({ key: `${PFX_H}-3`, status: "prog" })).status).toBe(400);
-    expect(b.calls().filter((c) => c[0] === "transition")).toEqual([["transition", "SALUS-3", "In Progress"]]);
+    expect(b.calls().filter((c) => c[0] === "transition")).toEqual([["transition", `${KS}-3`, "In Progress"]]);
   }
 });
 
@@ -207,11 +209,11 @@ test("roadmap.ts falls back to the Jira theme label over the plan theme, and map
   cleanups.push(() => rmSync(d, { recursive: true, force: true }));
   const mirror = join(d, "m"), plan = join(d, "plan");
   mkdirSync(mirror); mkdirSync(join(plan, "stage1"), { recursive: true });
-  writeFileSync(join(mirror, "HIMMEL-1.md"), issue(1, ["theme-fleet-ops"]));
-  writeFileSync(join(mirror, "HIMMEL-2.md"), issue(2, ["theme-brand-new"]));
-  writeFileSync(join(mirror, "HIMMEL-3.md"), issue(3, []));
+  writeFileSync(join(mirror, `${KP}-1.md`), issue(1, ["theme-fleet-ops"]));
+  writeFileSync(join(mirror, `${KP}-2.md`), issue(2, ["theme-brand-new"]));
+  writeFileSync(join(mirror, `${KP}-3.md`), issue(3, []));
   writeFileSync(join(mirror, "..", "m.versions.tsv"), "v1.1.2\tfalse\t\n");
-  writeFileSync(join(plan, "stage1", "C01.tsv"), "key\ttheme\nHIMMEL-1\ttracker\nHIMMEL-3\ttracker\nHIMMEL-9\tFleet Ops\n");
+  writeFileSync(join(plan, "stage1", "C01.tsv"), `key\ttheme\n${KP}-1\ttracker\n${KP}-3\ttracker\n${KP}-9\tFleet Ops\n`);
   const r = readRoadmap({ mirrorDir: mirror, planDir: plan, workers: { state: "absent" } as never });
   const t = Object.fromEntries(r.tickets.map((x) => [x.k, r.themes[x.theme]]));
   expect(t).toEqual({ 1: "Fleet Ops", 2: "brand-new", 3: "tracker" });
@@ -224,7 +226,7 @@ test("the Kanban card carries a Sector select and a draggable card; columns are 
   expect(html).toContain('draggable="true"');
   expect(html).toContain('data-rm-drop="prog"');
   expect(html).toMatch(/data-rm-theme-key="7"/);
-  expect(html).toContain('aria-label="Sector of HIMMEL-7"');
+  expect(html).toContain(`aria-label="Sector of ${KP}-7"`);
   expect(html).toContain('<option value="Visibility" selected>');
   expect(renderKanban(data, {})).not.toContain('draggable="true"');
 });

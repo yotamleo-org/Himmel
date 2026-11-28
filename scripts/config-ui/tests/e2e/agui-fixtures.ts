@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fleetFixture, FLEET } from "../agui-fleet-fixture";
 import { BIN, buildFeed, spawnServer, stopChild } from "./fixtures";
+const KP = "HIMMEL";
 const PFX_H = "HIMMEL";
 
 export const RUN = "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5b";
@@ -36,7 +37,7 @@ export const J = {
 };
 
 export function denseRun(): string {
-  const rows = [J.name("HIMMEL-4711-dense-run"), J.prompt("Dense run: keep this first transcript entry in view.")];
+  const rows = [J.name(`${KP}-4711-dense-run`), J.prompt("Dense run: keep this first transcript entry in view.")];
   for (let i = 1; i <= 9; i++) {
     const sub = { sub: `dense${i}` };
     rows.push(J.tool(`parent${i}`, "Agent", { description: `CV cold review ${i} (v7 correctness)`, prompt: `Review slice ${i}` }));
@@ -101,7 +102,7 @@ export async function bootAgui(initial = "", opts: { fleet?: boolean; cloud?: bo
   writeFileSync(journal, initial);
   const mirror = join(dir, "mirror");
   mkdirSync(mirror, { recursive: true });
-  writeFileSync(join(mirror, "HIMMEL-1.md"), '---\nkey: "HIMMEL-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-01T00:00:00.000+0000"\nresolution: null\n---\n\n# HIMMEL-1: e2e ticket\n');
+  writeFileSync(join(mirror, `${KP}-1.md`), `---\nkey: "${KP}-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-01T00:00:00.000+0000"\nresolution: null\n---\n\n# ${KP}-1: e2e ticket\n`);
   const env: Record<string, string | undefined> = {
     ...process.env, HOME: home, CONFIG_UI_HIMMELCTL: join(__dirname, "e2e-stub.js"), CONFIG_UI_IDLE_MS: "300000",
     TRACKER: "jira", HIMMEL_JIRA_MIRROR: mirror, JIRA_PROJECT_KEY: "HIMMEL",
@@ -156,11 +157,11 @@ const PANEL = [
   "## Suggestions (1 found)",
   "- [r1-3]: The test header names the wrong ticket [tests/test-check-ci.sh:3]",
 ].join("\n");
-const VERDICTS = "VERDICT [r1-1] = agreed\nVERDICT [r1-2] = deferred -> HIMMEL-4650\nVERDICT [r1-3] = disproved\n";
+const VERDICTS = `VERDICT [r1-1] = agreed\nVERDICT [r1-2] = deferred -> ${KP}-4650\nVERDICT [r1-3] = disproved\n`;
 const SONNET = { sub: CRITIC, model: "claude-sonnet-5-5" };
 const OPUS = { model: "claude-opus-5-5" };
 export const SCENE: { sub?: string; rec: () => string; pause: number }[] = [
-  { rec: () => J.name("HIMMEL-1957-N1290-check-ci-cap"), pause: 0 },
+  { rec: () => J.name(`${KP}-1957-N1290-check-ci-cap`), pause: 0 },
   { rec: () => J.prompt("Run /pr-check on PR 1957, then the check-ci suite."), pause: 900 },
   { rec: () => J.text("Running the critic panel on the head first.", "tool_use", OPUS), pause: 700 },
   { rec: () => J.tool("toolu_panel", "Bash", { command: `bash scripts/cr/panel-first-pass.sh --head ${HEAD} --branch 'fix/check-ci-cap'`, description: "Run the critic panel" }, OPUS), pause: 1400 },
