@@ -178,7 +178,7 @@ for row in $SPELLINGS; do
     exp_truthy="${row##*|}"
     val="${val#\"}"; val="${val%\"}"
     rc=0
-    HANDOVER_DIR="$ROOT" HIMMEL_CONSOLE_LEG="$val" _as_claude bash "$GO_SCRIPT" 77 "$SHA" >/dev/null 2>&1 || rc=$?
+    USER_SLUG=u HANDOVER_DIR="$ROOT" HIMMEL_CONSOLE_LEG="$val" _as_claude bash "$GO_SCRIPT" 77 "$SHA" >/dev/null 2>&1 || rc=$?
     if [ "$exp_truthy" -eq 1 ]; then
         if [ "$rc" -ne 3 ]; then
             fail "go.sh HIMMEL_CONSOLE_LEG='$val' expected refusal (rc 3), got rc=$rc"
@@ -210,7 +210,7 @@ rc=0; out=$(gate 91 "$SHA") || rc=$?
 case "$out" in *mac*) ;; *) fail "4a: refusal does not name the mac as the cause: $out" ;; esac
 
 # 4b. A real chief GO written by go.sh passes.
-rc=0; HANDOVER_DIR="$GROOT" bash "$GO_SCRIPT" 92 "$SHA" >/dev/null 2>&1 || rc=$?
+rc=0; USER_SLUG=u HANDOVER_DIR="$GROOT" bash "$GO_SCRIPT" 92 "$SHA" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 0 ] || fail "4b: go.sh could not write a GO (rc=$rc)"
 rc=0; out=$(gate 92 "$SHA") || rc=$?
 [ "$rc" -eq 0 ] || fail "4b: a real chief GO was refused (rc=$rc): $out"
@@ -967,7 +967,7 @@ r2=0; wait "$p2" || r2=$?
 n=$(find "$GK2H/.config/himmel" -type f 2>/dev/null | wc -l | tr -d ' ')
 [ "$n" = 1 ] || fail "GK2: want exactly one key file after concurrent calls, found $n"
 gk2key=$(cat "$GK2K" 2>/dev/null)
-rc=0; HOME="$GK2H" HANDOVER_DIR="$GROOT" bash "$GO_SCRIPT" 94 "$SHA" >/dev/null 2>&1 || rc=$?
+rc=0; USER_SLUG=u HOME="$GK2H" HANDOVER_DIR="$GROOT" bash "$GO_SCRIPT" 94 "$SHA" >/dev/null 2>&1 || rc=$?
 want=$(printf 'himmel-go-v2|o/r|94|%s' "$SHA" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$gk2key" 2>/dev/null | awk '{print $NF}')
 [ "$rc" -eq 0 ] && [ -n "$gk2key" ] && [ "$(sed -n 's/^mac=//p' "$GROOT/.locks/go/94.$SHA" 2>/dev/null)" = "$want" ] \
     || fail "GK2c: go.sh (rc=$rc) did not sign with the key go_key_ensure minted"
