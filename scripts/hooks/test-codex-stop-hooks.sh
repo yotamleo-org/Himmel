@@ -168,7 +168,7 @@ for h in $STOP_HOOKS; do
   # exercises the adapter branch that will actually run it.
   ev="$(hook_event "$h")"
   payload="$(stop_payload "$REPO_ROOT" "" "$ev")"
-  # shellcheck disable=SC2086 # $ENV_CLEAN flags are an intentional split
+  # shellcheck disable=SC2086
   # HOME=$TMP_ROOT keeps any HOME-rooted lookup (vault resolution, breadcrumb store)
   # off the real machine -- tests must never touch real data.
   ( cd "$REPO_ROOT" && printf '%s' "$payload" \
@@ -219,7 +219,7 @@ else
 printf '%s\n' "\$1" >> "$NUDGE_RELAY_LOG"
 RELAYEOF
   chmod +x "$NUDGE_RELAY"
-  # shellcheck disable=SC2086 # $ENV_CLEAN flags are an intentional split
+  # shellcheck disable=SC2086
   ( cd "$REPO_ROOT" && printf '%s' "$NUDGE_PAYLOAD" \
       | env $ENV_CLEAN HOME="$TMP_ROOT" HIMMEL_JIRA_NUDGE=1 JIRA_PROJECT_KEY=TESTKEY JIRA_NUDGE_RELAY_CMD="$NUDGE_RELAY" \
         env -u BASH_ENV bash -c "$nudge_cmd" >"$nout" 2>"$nerr" ); rc=$?

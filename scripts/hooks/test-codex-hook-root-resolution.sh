@@ -1,37 +1,6 @@
 #!/usr/bin/env bash
-# Regression test: every command in .codex/hooks.json finds its launcher
-# (.codex/run-hook.sh) from the git root of the folder the session runs in.
-#
-# Codex runs a hook command in the session's working directory. A command that
-# starts with the relative path `.codex/run-hook.sh` is "not found" from a
-# subfolder, Codex counts that as a failed hook and lets the tool call run, so
-# every guard is silently off. Each command now asks git for the top of the
-# checkout it is in and runs that checkout's launcher; with no launcher to be
-# found, a command with no --lifecycle marker blocks (static JSON, rc 0) and one
-# with --lifecycle reports a hook failure (stderr, rc 1).
-#
-# The commands are read from the real .codex/hooks.json, never typed here, and run
-# the way Codex can run them: `<shell> -c` for bash, zsh, sh and dash (the common
-# path) and `<shell> -lc` for bash, zsh and fish (the $SHELL fallback path), each
-# that is installed. A missing shell is a NOTE, never a pass; bash -c and sh -c
-# must be present.
-#
-# Rows (R = RED on a relative-path command, C = control that passes either way):
-#   R1  block form from the repo's scripts/jira reaches the repo's guard
-#   R2  block form from the worktree's scripts/jira reaches the worktree's guard
-#   R3  block form outside any repo prints exactly the fallback block JSON, rc 0
-#   R4  failure form outside any repo: rc != 0, empty stdout, fallback on stderr
-#   R5  shape of every command in the real file (count read from the file)
-#   R6  the real Read|Grep command from a nested folder denies a Read of .env
-#   R7  failure form from the repo's scripts/jira reaches the guard (SessionEnd)
-#   C1  block form from the repo top      C2  from the worktree top
-#   C3  the real Read|Grep command from the checkout top allows a harmless file
-#
-# Hermetic: HOME and XDG_CONFIG_HOME are a temp folder; ZDOTDIR, BASH_ENV, ENV,
-# every GIT_* location variable, CLAUDE_PROJECT_DIR and HIMMEL_CONSOLE_LEG are
-# unset for every shell run. bash 3.2-safe.
-# The command texts below are single-quoted on purpose: they are shell code that
-# Codex runs, not text this script expands.
+# Codex runs a hook command in the session's working directory, and a hook it
+# cannot find counts as failed and lets the tool call run.
 # shellcheck disable=SC2016
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES
