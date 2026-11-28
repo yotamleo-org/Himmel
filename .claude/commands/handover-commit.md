@@ -1,5 +1,6 @@
 ---
 description: Commit *.md changes in an external handover root.
+disable-model-invocation: true
 argument-hint: <message> [--push] [--dry-run]
 ---
 

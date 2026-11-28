@@ -1,5 +1,6 @@
 ---
 description: Squash-merge the current handover branch's PR.
+disable-model-invocation: true
 argument-hint: [--dry-run]
 ---
 

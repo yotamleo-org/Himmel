@@ -194,7 +194,7 @@ When the `console` profile opts into the bus, the `claude` call runs through
 and non-Anthropic ids (`gpt-*`, `glm-*`, anything with a `/`) never take it
 at all. `--autocompact` and the Opus 5.5 id need Claude Code 2.1.280 or
 newer: an armed launch on an older CLI refuses and names `claude update`
-(`/himmel-update` brings it current).
+(`bash scripts/himmel-update.sh` brings it current).
 
 Chiefs default to 1m context with `--autocompact auto`
 (a chief exemption). Both `chief new` and `next`

@@ -184,7 +184,7 @@ SD="$TMP/s4"; mkdir -p "$SD"
 out=$(UPDATE_CHECK_STATE_DIR="$SD" CLAUDE_PROJECT_DIR="$CHECKOUT_DIR" bash "$HOOK" 2>/dev/null) || true
 assert_contains "behind=2: system-reminder tag" "system-reminder" "$out"
 assert_contains "behind=2: count in output" "2 commit" "$out"
-assert_contains "behind=2: /himmel-update mention" "/himmel-update" "$out"
+assert_contains "behind=2: /himmel-ops:himmel-update mention" "/himmel-ops:himmel-update" "$out"
 
 # ─── Test 5: no remote at all → silent (fetch-exit path) ───────────────────────────────────
 echo "Test 5: no remote → silent (@{u} path)"
@@ -323,7 +323,7 @@ run_nongit() {
         bash "$PHOOK" 2>/dev/null || true
 }
 
-echo "Test 10: non-git, cached latest release is newer → nudge that does NOT claim /himmel-update can pull"
+echo "Test 10: non-git, cached latest release is newer → nudge that does NOT claim /himmel-ops:himmel-update can pull"
 make_nongit_prefix "0.3.0"
 SD="$TMP/s10"; mkdir -p "$SD"; printf 'v0.4.0\n' > "$SD/himmel-latest-release"
 out=$(run_nongit "$SD")
@@ -623,7 +623,7 @@ profile "$TMP/c25b" '{"channel":"pre"}'
 out=$(run_chan "$TMP/s25b" "$TMP/c25b")
 assert_contains "25b: detached behind the newest pre tag — nudge names the tag" "v0\.2\.0-pre\.1" "$out"
 assert_contains "25b: …names the channel" "pre release" "$out"
-assert_contains "25b: …points at /himmel-update" "/himmel-update" "$out"
+assert_contains "25b: …points at /himmel-ops:himmel-update" "/himmel-ops:himmel-update" "$out"
 assert_not_contains "25b: …never the branch-count wording" "commit(s) behind" "$out"
 
 chan_repo 2
@@ -680,7 +680,7 @@ sync_private
 profile "$TMP/c25i" '{ not json'
 out=$(run_chan "$TMP/s25i" "$TMP/c25i")
 assert_contains "25i: malformed profile: says the channel is unreadable" "update channel is unreadable" "$out"
-assert_contains "25i: …and that /himmel-update will refuse" "will refuse" "$out"
+assert_contains "25i: …and that /himmel-ops:himmel-update will refuse" "will refuse" "$out"
 assert_not_contains "25i: …never the pull nudge" "commit(s) behind" "$out"
 profile "$TMP/c25i2" '{"channel":"nightly"}'
 out=$(run_chan "$TMP/s25i2" "$TMP/c25i2")

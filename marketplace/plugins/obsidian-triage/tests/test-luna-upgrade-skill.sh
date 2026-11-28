@@ -24,7 +24,7 @@ PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_DIR="$(cd "$PLUGIN_DIR/../../.." && pwd)"
 
 SKILL="$PLUGIN_DIR/skills/luna-upgrade/SKILL.md"
-WRAPPER="$REPO_DIR/.claude/commands/luna-upgrade.md"
+COMMANDS_DIR="$REPO_DIR/.claude/commands"
 
 pass=0
 fail=0
@@ -60,25 +60,10 @@ echo "Test 4: description starts with 'Use when' (CSO best practice)"
 if grep -qE "^description:[[:space:]]+Use when" <<<"$fm_lines"; then cso_ok=yes; else cso_ok=no; fi
 assert "description starts with 'Use when'" "yes" "$cso_ok"
 
-echo "Test 5: slash-command wrapper exists"
-[ -r "$WRAPPER" ] && wrap_exists=yes || wrap_exists=no
-assert "$WRAPPER exists" "yes" "$wrap_exists"
-
-echo "Test 6: wrapper delegates via actual Skill-tool invocation (does NOT duplicate runbook body)"
-if [ "$wrap_exists" = "yes" ]; then
-    # shellcheck disable=SC2016
-    if grep -qE 'Skill[[:space:]]*\{[[:space:]]*skill:[[:space:]]*"obsidian-triage:luna-upgrade"' "$WRAPPER" \
-       && grep -qE 'args:[[:space:]]*"\$ARGUMENTS"' "$WRAPPER"; then invokes=yes; else invokes=no; fi
-    assert "wrapper issues Skill { skill: \"obsidian-triage:luna-upgrade\", args: \"\$ARGUMENTS\" }" "yes" "$invokes"
-
-    if awk '/^---$/{c++; next} c==1' "$WRAPPER" | grep -qE "^allowed-tools:.*\bSkill\b"; then allowed=yes; else allowed=no; fi
-    assert "wrapper frontmatter allowed-tools: includes Skill" "yes" "$allowed"
-
-    skill_lines=$(wc -l < "$SKILL" | tr -d ' ')
-    wrap_lines=$(wc -l < "$WRAPPER" | tr -d ' ')
-    if [ "$wrap_lines" -lt $((skill_lines / 5)) ]; then is_thin=yes; else is_thin=no; fi
-    assert "wrapper is >=5x shorter than the skill (no body duplication)" "yes" "$is_thin"
-fi
+echo "Test 5: no project command wraps the skill (it answers to /luna-upgrade itself)"
+grep -lE 'skill:[[:space:]]*"obsidian-triage:luna-upgrade"' "$COMMANDS_DIR"/*.md >/dev/null
+case $? in 0) wrapped=yes ;; 1) wrapped=no ;; *) wrapped=scan-error ;; esac
+assert "no .claude/commands file dispatches obsidian-triage:luna-upgrade" "no" "$wrapped"
 
 echo "Test 7: skill body documents the upgrade contract (engine + dry-run -> confirm -> apply + --vault-dir)"
 for marker in "upgrade.sh" "--dry-run" "--vault-dir" "--yes" "--check"; do

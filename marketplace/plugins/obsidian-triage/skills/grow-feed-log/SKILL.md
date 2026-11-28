@@ -1,6 +1,7 @@
 ---
 name: grow-feed-log
 description: Record grow-tent feeding, watering or nutrient-label details from Telegram in the feeding log.
+argument-hint: "<message text> [--vault <path>] [--dry-run]"
 ---
 
 # grow-feed-log — grow-tent feed/watering log entry point

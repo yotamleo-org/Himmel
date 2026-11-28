@@ -24,7 +24,7 @@ install refuses destructive commands with no extra step. To opt out:
 ```
 
 (or `claude plugin disable himmel-guard@himmel --scope user`). A later
-`/himmel-update` with `HIMMEL_RECONCILE_PLUGINS=1` rewrites the template map
+`/himmel-ops:himmel-update` with `HIMMEL_RECONCILE_PLUGINS=1` rewrites the template map
 verbatim and turns it back on, so to keep it off permanently also record
 `"himmel-guard@himmel": false` under `enabledPlugins` in
 `~/.claude/settings.local.json`. Claude Code does not read that file at

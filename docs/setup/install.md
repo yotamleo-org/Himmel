@@ -408,7 +408,7 @@ A machine with the raw user-level wire, not the wrapped form, still guards every
 | See what drifted | `node ~/himmel/scripts/himmelctl/bin.js status` |
 | Fix what drifted | `node ~/himmel/scripts/himmelctl/bin.js ensure` |
 | Change scope after the fact | `node ~/himmel/scripts/himmelctl/bin.js scope set <project\|user>` |
-| Update the harness | `/himmel-update` (Claude Code's own `autoUpdate` does **not** deliver himmel) |
+| Update the harness | `bash scripts/himmel-update.sh`, or `/himmel-ops:himmel-update` once `himmel-ops` is installed (Claude Code's own `autoUpdate` does **not** deliver himmel) |
 | Diagnose a sick install | `/himmel-doctor` (`--fix` repairs the node wiring) |
 | Preview an offboard | `node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run` (or `-n`) |
 | Offboard | `node ~/himmel/scripts/himmelctl/bin.js uninstall` (add `--yes` when there is no terminal to confirm) |

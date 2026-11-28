@@ -5,7 +5,7 @@
 # install-plugins installs the template's `true`-flagged plugins but never
 # writes the `false` ones, so nothing is ever subtractive. Once a plugin is
 # enabled (a manual /plugin toggle, an older template, himmelctl full-set, a
-# "turn it back on" doc step) it stays enabled forever, and /himmel-update
+# "turn it back on" doc step) it stays enabled forever, and /himmel-ops:himmel-update
 # re-syncs + reports but never reconciles the live enabled-set DOWN to the
 # template floor. Result: drift-back after every update (~44 plugins, ~10%
 # context spent at session start).

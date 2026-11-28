@@ -38,7 +38,7 @@ a CLI flag) over a cleverer command.
 - **`/worktree` refused the branch ("PR already MERGED")** → deliberate reuse
   bypasses with `REUSE_MERGED_BRANCH_OK=1` set in the LAUNCHING shell; prefer a
   fresh `type/slug` branch. Lingering merged-PR worktrees are flagged read-only
-  by `/himmel-doctor` C7 → run `/clean`.
+  by `/himmel-doctor` C7 → ask the operator to run `/clean`.
 - **Every Write/Edit under `/tmp` refused: "cannot determine branch for
   '/tmp'"** → a stray `.git` in an ANCESTOR of the edited path (not the file
   itself) makes `block-edit-on-main` treat that ancestor as a repo root.
