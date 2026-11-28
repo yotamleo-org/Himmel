@@ -1120,7 +1120,7 @@ function collectHookCommands(hooksArray) {
 }
 
 // The checkout's own project layer wires the whole trio (guardrail-mode=project).
-// A user-scope row with no user-layer markers is then correct, not a fault: wiring
+// A user-scope row with no or only some user-layer markers is then correct, not a fault: wiring
 // the user layer too runs each guard twice, which doctor C81 reports.
 function projectLayerOwnsTrio(item, ctx) {
   try {
@@ -1161,6 +1161,8 @@ function probeSettingsHooks(item, ctx) {
     return ownedByProject(`no markers in ${filePath}`) || { actual: 'absent', detail: `no himmel PreToolUse markers found in ${filePath}` };
   }
   const missing = PRETOOLUSE_MARKERS.filter((m) => found.indexOf(m) === -1);
+  const owned = ownedByProject(`${found.length}/${PRETOOLUSE_MARKERS.length} markers in ${filePath}`);
+  if (owned) return owned;
   return { actual: 'degraded', detail: `${found.length}/${PRETOOLUSE_MARKERS.length} himmel PreToolUse markers found in ${filePath} (missing: ${missing.join(', ')})` };
 }
 
