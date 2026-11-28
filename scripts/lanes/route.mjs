@@ -27,14 +27,18 @@ export function loadTable(path = TABLE_PATH) {
 
 const present = (v) => v !== undefined && v !== null && v !== '';
 
-export function classOfModel(table, model) {
-  const alias = String(model ?? '').toLowerCase().match(/haiku|sonnet|opus|fable/)?.[0];
-  if (!alias) return null;
-  return Object.entries(table.class_table.native).find(([, a]) => a === alias)?.[0] ?? null;
+export function aliasOfModel(table, model) {
+  const given = String(model ?? '').toLowerCase().replace(/\[[^\]]*\]$/, '');
+  for (const [alias, id] of Object.entries(table.alias)) {
+    if (given === alias || given === id || (given.includes(alias) && id.startsWith(`${given}-`))) return alias;
+  }
+  return null;
 }
 
-export function aliasOfModel(model) {
-  return String(model ?? '').toLowerCase().match(/haiku|sonnet|opus|fable/)?.[0] ?? null;
+export function classOfModel(table, model) {
+  const alias = aliasOfModel(table, model);
+  if (!alias) return null;
+  return Object.entries(table.class_table.native).find(([, a]) => a === alias)?.[0] ?? null;
 }
 
 const fieldOf = (row, f) => (row.pending?.[f] ? row.today?.[f] : row.proposed?.[f]);
@@ -49,6 +53,12 @@ export function estimateProblem(table, est) {
   if (typeof dod?.passed !== 'boolean') return 'record has no boolean dod.passed: invalid estimate record';
   if (dod.failed !== undefined && !Array.isArray(dod.failed)) return 'record dod.failed is not an array: invalid estimate record';
   if (!dod.passed) return `estimate DoD refused (${(dod.failed ?? []).join(', ') || 'unspecified'})`;
+  if (est.range !== undefined) {
+    const sizes = table.effort_rules.sizes;
+    const r = est.range;
+    const pair = Array.isArray(r) && r.length === 2 && r.every((s) => sizes.includes(s));
+    if (!pair || sizes.indexOf(r[0]) > sizes.indexOf(r[1])) return 'record range is not a [low, high] pair of sizes in order';
+  }
   const ceiling = table.effort_rules.plan_first_sigma_gte;
   if (est.sigma >= ceiling) return `sigma ${est.sigma} >= ${ceiling}: plan-first or split, no implementation worker`;
   return null;
@@ -145,9 +155,10 @@ function pickLane(table, snapshot, chainName, cls, ask) {
     const named = ask.named_lane;
     const L = snapshot.lanes[named];
     if (!chain.named_only?.includes(named)) return { refuse: `lane ${named} is not on the ${chainName} chain by name` };
+    if (!present(ask.caller_model)) return { refuse: `lane ${named} is used by name with the model the caller names; none was named` };
     if (!L?.up) return { refuse: `lane ${named} is down` };
     if (L.egress !== 'allow') return { refuse: `lane ${named} may not see this content` };
-    return { lane: named, alias: aliasOfModel(ask.caller_model), model: ask.caller_model ?? null, bank: L.bank ?? 'unknown' };
+    return { lane: named, alias: aliasOfModel(table, ask.caller_model), model: ask.caller_model, bank: L.bank ?? 'unknown' };
   }
   const cands = candidates(table, snapshot, chain, cls);
   const nativeCand = cands.find((c) => c.entry === 'native');
@@ -201,6 +212,9 @@ export function decide(table, snapshot, ask) {
 
   if (base.requires_authority) {
     if (!step?.authority) return refuse('no-authority', `kind ${ask.kind} needs an authority the router can open (${Object.keys(table.authority_kinds).join(', ')})`, base.id);
+    const needs = fieldOf(base, 'authority');
+    const allowed = needs === 'tier-line' ? ['tier-line'] : ['evidence', 'operator'];
+    if (needs && !allowed.includes(step.authority)) return refuse('no-authority', `row ${base.id} takes ${allowed.join(' or ')} as its authority, not ${step.authority}`, base.id);
     const op = openAuthority(table, snapshot, base, step);
     if (!op.ok) return refuse('no-authority', op.next, base.id, op.recorded ? { recorded: op.recorded } : {});
   }
@@ -274,6 +288,11 @@ export function decide(table, snapshot, ask) {
 const RETURN_NOTE = /^- \d\d:\d\d (BLOCKED|HALTED|FINDING)\b.*\breturn(ed)?\b/im;
 const CHECK_FAIL = /^(ERR\b|FAIL\b|not ok\b)/m;
 
+function hasToken(name, token) {
+  const escaped = String(token).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^A-Za-z0-9])${escaped}([^A-Za-z0-9]|$)`).test(name);
+}
+
 function openEvidence(ask, pointer) {
   if (!isAbsolute(pointer) || !existsSync(pointer)) return { open: false, why: 'the pointer is not a readable absolute path' };
   let text;
@@ -286,8 +305,8 @@ function openEvidence(ask, pointer) {
   }
   if (/^## Results\b/m.test(text)) {
     const name = basename(pointer);
-    if (!present(ask.ticket) || !name.includes(ask.ticket)) return { open: false, why: 'the leg document is not this ticket\'s' };
-    if (present(ask.leg) && name.includes(ask.leg)) return { open: false, why: 'the leg document is this leg, not the previous one' };
+    if (!present(ask.ticket) || !hasToken(name, ask.ticket)) return { open: false, why: 'the leg document is not this ticket\'s' };
+    if (present(ask.leg) && hasToken(name, ask.leg)) return { open: false, why: 'the leg document is this leg, not the previous one' };
     if (!RETURN_NOTE.test(text)) return { open: false, why: 'the leg document carries no return note' };
     return { open: true, evidence: 'leg-doc' };
   }
@@ -438,11 +457,11 @@ function parseBrief(path) {
   return brief;
 }
 
-function compare(route, ask, given) {
+function compare(table, route, ask, given) {
   const differences = [];
   const add = (field, wanted, got) => differences.push({ field, route: wanted, given: got });
   if (given.kind && given.kind !== ask.kind) add('kind', ask.kind, given.kind);
-  if (given.model && (aliasOfModel(given.model) ?? given.model) !== route.alias) add('model', route.alias, given.model);
+  if (given.model && (aliasOfModel(table, given.model) ?? given.model) !== route.alias) add('model', route.alias, given.model);
   if (given.effort && given.effort !== route.effort) add('effort', route.effort, given.effort);
   if (given.lane && route.lane !== null && given.lane !== route.lane) add('lane', route.lane, given.lane);
   return differences;
@@ -451,7 +470,7 @@ function compare(route, ask, given) {
 function outcome(table, snapshot, ask, given) {
   const route = decide(table, snapshot, ask);
   if (route.refusal) return { ok: false, route, differences: [{ field: 'refusal', route: route.refusal, given: route.next }] };
-  const differences = compare(route, ask, given);
+  const differences = compare(table, route, ask, given);
   return { ok: differences.length === 0, route, differences };
 }
 
@@ -460,7 +479,8 @@ const fail = (message) => process.stderr.write(`route: ${message}\n`);
 
 function verifyBrief(table, flags) {
   const brief = parseBrief(flags.brief);
-  const ask = askFromFlags({ ...flags, lane: undefined, files: undefined, estimate: undefined, step: undefined, authority: undefined, 'caller-model': flags.model, 'caller-effort': flags.effort });
+  const stepped = brief.step?.rung === '+1';
+  const ask = askFromFlags({ ...flags, lane: undefined, files: undefined, estimate: undefined, step: undefined, authority: undefined, 'caller-model': stepped ? undefined : flags.model, 'caller-effort': stepped ? undefined : flags.effort });
   if (brief.files.length) ask.files = brief.files;
   if (brief.estimate) ask.estimate = brief.estimate;
   if (brief.step) ask.step = brief.step;
@@ -472,6 +492,7 @@ function verifyHelper(table, flags) {
   const kind = parsed?.kind ?? (flags['agent-type'] ? table.agent_types?.[flags['agent-type']] : null);
   if (!kind) return null;
   const ask = { ...parsed, kind, caller_model: flags.model, caller_effort: flags.effort };
+  for (const key of ['ticket', 'leg', 'pr']) if (present(flags[key])) ask[key] = flags[key];
   if (flags['session-trust']) ask.session_trust = flags['session-trust'];
   if (flags.class) ask.class = flags.class;
   if (flags['agent-type']) ask.agent_type = flags['agent-type'];
@@ -561,14 +582,14 @@ function lintPins(table, agents) {
   const gaps = [];
   const snapshot = { trust: 'no', class: 'himmel-code', session_trust: 'no', lanes: null, openings: {} };
   for (const agent of agents) {
-    if (!agent.model || !agent.effort) continue;
+    if (!agent.model && !agent.effort) continue;
     const kind = table.agent_types?.[agent.name];
     if (kind === undefined) { gaps.push(`agent file ${agent.name} names no kind in the agent-type map`); continue; }
     if (kind === null) continue;
     const r = decide(table, snapshot, { kind, phase: 'first' });
     if (r.refusal) continue;
-    if (aliasOfModel(agent.model) !== r.alias) gaps.push(`agent file ${agent.name} pins model ${agent.model}; its row ${r.rule} says ${r.alias}`);
-    if (agent.effort !== r.effort) gaps.push(`agent file ${agent.name} pins effort ${agent.effort}; its row ${r.rule} says ${r.effort}`);
+    if (agent.model && aliasOfModel(table, agent.model) !== r.alias) gaps.push(`agent file ${agent.name} pins model ${agent.model}; its row ${r.rule} says ${r.alias}`);
+    if (agent.effort && agent.effort !== r.effort) gaps.push(`agent file ${agent.name} pins effort ${agent.effort}; its row ${r.rule} says ${r.effort}`);
   }
   return gaps;
 }

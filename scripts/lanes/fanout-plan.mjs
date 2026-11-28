@@ -71,7 +71,7 @@ export function buildFanoutPlan(items, liveLanes, table = loadTable()) {
     // worker (sigma too wide) and adds advisory fields; no record = no change.
     let rec = null;
     if (item?.estimate) {
-      rec = recommend(item.estimate);
+      rec = recommend(item.estimate, table);
       if (type === 'implementation' && rec.action === 'plan-first') {
         errors.push(`${id}: estimate says plan-first — ${describe(rec)}. Dispatch a plan-first or split worker, not implementation.`);
         continue;
@@ -116,6 +116,7 @@ export function buildFanoutPlan(items, liveLanes, table = loadTable()) {
     // `lane.label` — a prior draft emitted the label here, which the Agent
     // tool's model param would reject verbatim.
     const entry = { id, type, destructive, lane: laneId, model: laneId, label: lane.label, effort: item?.effort || route.effort || 'medium', why: item?.why || '', rule: route.rule };
+    if (laneId !== route.alias) entry.routed_lane = route.alias;
     if (rec) Object.assign(entry, { recommended_effort: rec.effort, review: rec.review, advisory: describe(rec) });
     plan.push(entry);
   }

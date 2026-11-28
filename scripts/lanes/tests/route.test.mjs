@@ -633,11 +633,12 @@ const INVARIANTS = {
       assert.ok(at >= 0, `${row.id} base ${base.class}:${base.effort} is not on the ladder`);
       const top = t.ladder.indexOf(base.top_rung);
       assert.ok(top >= at, `${row.id} top rung ${base.top_rung} is below its base`);
-      const stepAsk = { ...ask, step: { ...(ask.step ?? {}), rung: '+1', authority: 'evidence', pointer: '/p' } };
+      const via = row.requires_authority ? { authority: 'tier-line', pointer: 'design: the one hard call' } : { authority: 'evidence', pointer: '/p' };
+      const stepAsk = { ...ask, step: { rung: '+1', ...via } };
       const stepped = decide(t, snap0, stepAsk);
       if (at + 1 <= top) assert.equal(`${stepped.class}:${stepped.effort}`, t.ladder[at + 1], `${row.id} must step exactly one rung`);
       else assert.equal(stepped.refusal, 'no-authority', `${row.id} at its top rung must refuse a step`);
-      assert.equal(decide(t, { ...snap0, openings: {} }, stepAsk).refusal, 'no-authority', `${row.id} must refuse a step whose authority does not open`);
+      if (!row.requires_authority) assert.equal(decide(t, { ...snap0, openings: {} }, stepAsk).refusal, 'no-authority', `${row.id} must refuse a step whose authority does not open`);
     }
   },
   I5(t) {
@@ -767,7 +768,7 @@ test('table lint: every agent pin equals its row base value, and the real table 
   for (const a of pins) {
     const kind = REAL.agent_types[a.name];
     const r = route({ kind, phase: 'first' });
-    assert.deepEqual([aliasOf(a.model), a.effort], [r.alias, r.effort], `${a.name} pin differs from row ${r.rule}`);
+    assert.deepEqual([aliasOf(REAL, a.model), a.effort], [r.alias, r.effort], `${a.name} pin differs from row ${r.rule}`);
   }
 });
 
@@ -831,4 +832,76 @@ test('table --lint exits 0 on the real table and non-zero naming each gap on a b
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /W7/);
   assert.match(bad.stderr, /H3/);
+});
+
+test('verify --brief with a Route-step starts from the table default, not the launch model, so a W4 evidence step to Opus verifies', () => {
+  const dir = makeTmpDir('route-r1-step-');
+  const prev = legDoc(dir, 'PROJ-77-N1-first-2026-11-28.md', true);
+  const stepped = brief(dir, ['> **Writes:** scripts/hooks/guard-subagent-model.sh', `Route-step: +1 evidence:${prev}`]);
+  const r = verify(dir, stepped, ['--kind', 'build', '--ticket', 'PROJ-77', '--leg', 'N2', '--model', 'opus', '--effort', 'medium', '--lane', 'opus']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual([out(r).route.rule, out(r).route.alias, out(r).route.effort], ['F-W4', 'opus', 'medium']);
+});
+
+test('a hard call whose authority is pending takes a Tier line only; evidence opens it once the ruling lands', () => {
+  const evidence = { openings: OPEN_EVIDENCE };
+  const ask = { kind: 'hard-call', step: { authority: 'evidence', pointer: '/p' } };
+  assert.equal(decide(FIXTURE, snap(evidence), ask).refusal, 'no-authority');
+  assert.equal(decide(FIXTURE, snap(), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: the one hard call' } }).alias, 'fable');
+  const ruled = clone(FIXTURE);
+  rowOf(ruled, 'F-HARD').pending = {};
+  assert.equal(decide(ruled, snap(evidence), ask).alias, 'fable');
+  assert.equal(decide(ruled, snap(), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: the one hard call' } }).refusal, 'no-authority');
+});
+
+test('leg-document evidence matches the ticket and leg as whole tokens, never as substrings', () => {
+  const dir = makeTmpDir('route-r1-tokens-');
+  const opens = (name, ask) => {
+    const doc = legDoc(dir, name, true);
+    return collect({ kind: 'research', pr: 41, step: { rung: '+1', authority: 'evidence', pointer: doc }, ...ask }, { lanes: false }).openings[`evidence:${doc}`].open;
+  };
+  assert.equal(opens('PROJ-770-N1-x-2026-11-28.md', { ticket: 'PROJ-77', leg: 'N2' }), false, 'PROJ-770 is not PROJ-77');
+  assert.equal(opens('PROJ-77-N1-x-2026-11-28.md', { ticket: 'PROJ-77', leg: 'N2' }), true);
+  assert.equal(opens('PROJ-77-N10-x-2026-11-28.md', { ticket: 'PROJ-77', leg: 'N1' }), true, 'N10 is another leg, not N1');
+  assert.equal(opens('PROJ-77-N1-y-2026-11-28.md', { ticket: 'PROJ-77', leg: 'N1' }), false, 'N1 is this leg');
+});
+
+test('verify --helper carries the ticket, leg and PR so an evidence step can open', () => {
+  const dir = makeTmpDir('route-r1-helper-');
+  const prev = legDoc(dir, 'PROJ-77-N1-first-2026-11-28.md', true);
+  const base = ['verify', '--helper', '--route-line', `ROUTE: research +1 evidence:${prev}`, '--model', 'sonnet', '--effort', 'high'];
+  const ok = cli([...base, '--ticket', 'PROJ-77', '--leg', 'N2']);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.equal(cli(base).status, 1, 'with no ticket context the pointer does not open');
+});
+
+test('a named lane needs the model the caller names', () => {
+  const lanes = { ...snap().lanes, claudex: lane() };
+  assert.equal(decide(FIXTURE, snap({ lanes }), { kind: 'build', named_lane: 'claudex' }).refusal, 'no-lane');
+  const r = decide(FIXTURE, snap({ lanes }), { kind: 'build', named_lane: 'claudex', caller_model: 'gpt-6.2-sol' });
+  assert.deepEqual([r.lane, r.model], ['claudex', 'gpt-6.2-sol']);
+});
+
+test('a launch model verifies only as the table model or a prefix of its id; a lookalike or another version is a difference', () => {
+  const helper = (model) => cli(['verify', '--helper', '--route-line', 'ROUTE: research', '--model', model, '--effort', 'medium']);
+  for (const same of ['sonnet', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-sonnet-5-5[1m]', 'Sonnet']) assert.equal(helper(same).status, 0, same);
+  for (const other of ['sonnet-garbage', 'xsonnetx', 'claude-sonnet-4-5', 'claude-sonnet-5-6', 'claude-opus-5-5']) assert.equal(helper(other).status, 1, other);
+  assert.equal(aliasOf(REAL, 'claude-sonnet-5'), 'sonnet');
+  assert.equal(aliasOf(REAL, 'sonnet-garbage'), null);
+});
+
+test('an estimate range that is not a [low, high] pair of sizes, or runs backwards, is an unusable record', () => {
+  for (const range of ['XS', ['XS'], ['S', 'XS'], ['XS', 'XXL'], [1, 2], {}]) {
+    assert.equal(decide(REAL, rsnap(), { kind: 'build', estimate: est(range) }).refusal, 'plan-first', JSON.stringify(range));
+  }
+  assert.equal(decide(REAL, rsnap(), { kind: 'build', estimate: est(['S', 'S']) }).rule, 'W1');
+  const { range, ...noRange } = est(['XS', 'S']);
+  assert.equal(decide(REAL, rsnap(), { kind: 'build', estimate: noRange }).rule, 'W2');
+});
+
+test('table lint checks each pin that is present, so dropping one pin does not hide drift in the other', () => {
+  const only = (drop, change) => INPUTS.agents.map((a) => (a.name === 'brief-drafter' ? { ...a, [drop]: undefined, ...change } : a));
+  assert.match(lintTable(REAL, { ...INPUTS, agents: only('effort', { model: 'opus' }) })[0], /brief-drafter.*model/);
+  assert.match(lintTable(REAL, { ...INPUTS, agents: only('model', { effort: 'high' }) })[0], /brief-drafter.*effort/);
+  assert.deepEqual(lintTable(REAL, { ...INPUTS, agents: only('effort', {}) }), []);
 });

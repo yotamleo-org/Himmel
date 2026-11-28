@@ -155,3 +155,11 @@ test('mechanical never overrides a caller-named lane, and Haiku mechanical items
   assert.deepEqual(spawn.plan, []);
   assert.match(spawn.errors[0], /Haiku does NOT spawn/);
 });
+
+test('a caller-named implementation lane is recorded as an override of the routed lane', () => {
+  const named = buildFanoutPlan([{ id: 'hard', type: 'implementation', lane: 'opus' }], LIVE);
+  assert.deepEqual(named.errors, []);
+  assert.deepEqual([named.plan[0].lane, named.plan[0].routed_lane, named.plan[0].rule], ['opus', 'sonnet', 'W2']);
+  const plain = buildFanoutPlan([{ id: 'plain', type: 'implementation' }], LIVE);
+  assert.equal('routed_lane' in plain.plan[0], false);
+});

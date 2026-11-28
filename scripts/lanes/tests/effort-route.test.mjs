@@ -134,3 +134,19 @@ test('fanout: a plan-first estimate does not refuse non-implementation items, an
   assert.match(plan[0].advisory, /plan-first/);
   assert.equal(plan[0].recommended_effort, null);
 });
+
+test('recommend reads the table it is given, not only the default one', () => {
+  const table = JSON.parse(readFileSync(join(HERE, '..', 'routing-table.json'), 'utf8'));
+  table.rows.find((r) => r.id === 'W2').proposed.effort = 'medium';
+  assert.equal(recommend({ ...FIX.small_sure.record }, table).effort, 'medium');
+  assert.equal(recommend({ ...FIX.small_sure.record }).effort, 'high');
+});
+
+test('the removed --config option is refused, not silently ignored', () => {
+  const dir = makeTmpDir('effort-route-config-');
+  const record = join(dir, 'record.json');
+  writeFileSync(record, JSON.stringify(FIX.g1_guard.record));
+  const r = spawnSync(process.execPath, [join(HERE, '..', 'effort-route.mjs'), record, '--config', 'old.json'], { encoding: 'utf8' });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--config/);
+});
