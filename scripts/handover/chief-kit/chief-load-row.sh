@@ -33,7 +33,12 @@
 #                    holds it: in the result of a call that reads a `/tasks/<id>.output` file, or
 #                    in the <event> of a Monitor event turn. A line seen again from the same output
 #                    file counts once, however many turns later, and a line of a call that reads
-#                    several files counts once when any of them already gave it
+#                    several files counts once when any of them already gave it. Null when the
+#                    shift had waiter wakes and no WAKE line was seen in any (unknown, not zero)
+#   wakes_read       the waiter-notification turns after which a WAKE or DUTY line was read before
+#                    the next turn: the coverage of wakes_by_kind, go_owed_lines, ready_to_go_min
+#                    and go_to_merge_min, at most wakes_waiter (which also counts other
+#                    background tasks)
 #   boot_calls       calls from the session start to the first chief-wait.sh arm, the arm included;
 #                    null with no arm
 #   prev_tail_calls  calls in the predecessor's transcript after its own `chief.sh next` call. The
@@ -47,7 +52,8 @@
 #   go_to_merge_min  median minutes from that GO to a worker message starting `MERGED #<pr>` or a
 #                    `merged=<n> (#<pr>)` line of a waiter block seen as above; a PR with only one
 #                    end seen is left out; both are null when none pairs
-#   go_owed_lines    `DUTY go-owed` lines seen as the WAKE lines are, a repeat in a wake counting once
+#   go_owed_lines    `DUTY go-owed` lines seen as the WAKE lines are, a repeat in a wake counting once;
+#                    null as wakes_by_kind is
 #   milestone_msgs   worker messages whose text starts with LIVE, FINDING, RESOLVED, READY, BLOCKED,
 #                    HALTED, WRAPPED, PARKED-USAGE, RESUMED, CHECKPOINT, MAIN-RED, ORPHAN or CONSULT
 #   judge_prep_calls median calls between a worker JUDGE-REQUEST and the judge dispatch that
@@ -228,6 +234,7 @@ def measure(file, expect):
     m = dict(waiter=0, worker=0, subagent=0, other=0, operator=0, operator_turns=0,
              judge_requests=0, judge_dispatches=0, hook_timeouts=0, milestones=0, go_owed=0)
     kinds, seen, reads_output = collections.Counter(), set(), {}
+    read_episodes, waiter_episodes = set(), set()
     ready, go, merged = {}, {}, {}
     episode = 0
     trigger = None
@@ -240,6 +247,8 @@ def measure(file, expect):
         return True
 
     def scan(text, t, sources):
+        if WAKE_LINE.search(text) or DUTY_GO_OWED.search(text):
+            read_episodes.add(episode)
         for w in WAKE_LINE.finditer(text):
             if not first_sight("W", sources, w.group(1).strip()):
                 continue
@@ -291,6 +300,7 @@ def measure(file, expect):
             trigger = wake_kind(txt)
             m[trigger] += 1
             if trigger == "waiter":
+                waiter_episodes.add(episode)
                 for ev in re.findall(r"<event>(.*?)</event>", txt, re.S):
                     scan(ev, t, (("event", episode),))
             if trigger == "worker":
@@ -351,7 +361,10 @@ def measure(file, expect):
     m["ctx_start"] = ctx[arm] if arm is not None else None
     m["ctx_end"] = max(ctx.values()) if ctx else None
     m["judge_wait_min"] = median_or_none(waits)
-    m["wakes_by_kind"] = dict(kinds)
+    m["wakes_read"] = len(read_episodes & waiter_episodes)
+    unread = m["waiter"] > 0 and not read_episodes
+    m["wakes_by_kind"] = None if unread else dict(kinds)
+    m["go_owed"] = None if unread else m["go_owed"]
     m["boot_calls"] = index[arm] + 1 if arm is not None else None
     m["tail_calls"] = len(order) - 1 - index[next_mid] if next_mid is not None else None
     m["ready_to_go_min"] = median_or_none(minutes(ready, go))
@@ -483,6 +496,7 @@ row = {
     "reason": None if backfill else reason,
     "transcript": "read" if m else "unavailable",
     "wakes_by_kind": m.get("wakes_by_kind"),
+    "wakes_read": m.get("wakes_read"),
     "boot_calls": m.get("boot_calls"),
     "prev_tail_calls": prev_tail_calls,
     "ready_to_go_min": m.get("ready_to_go_min"),

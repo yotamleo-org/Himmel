@@ -198,6 +198,18 @@ NE="$tmp/bucket-e"; mkdir -p "$NE"
 CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$side" bash "$W" --bucket "$NE" --shift S-E1 --next-shift S-E2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
 check "a line a single-file read gave is not counted again by a later read of that file with another; the same id in two directories is two files; a name that only starts like an output file is none" "$(jq -c '.wakes_by_kind' "$NE/chief-load.jsonl")" '{"tick":2,"doctor":2}'
 
+check "wakes_read counts the waiter wakes whose output was read, against wakes_waiter" "$(jq -r '"\(.wakes_read) \(.wakes_waiter)"' "$nrec" | head -n 1)" "3 3"
+sidu=11754aaa-0000-4000-8000-000000000007; sid=$sidu
+{
+    printf '{"type":"custom-title","customTitle":"S-U1","sessionId":"%s"}\n' "$sid"
+    asst 00:00:00 u1 Bash '{"command":"bash /k/chief-wait.sh"}' tw1
+    nf 00:01:00 b1 tw1
+    nf 00:02:00 b2 tw1
+} > "$N/projects/p/$sidu.jsonl"
+NU="$tmp/bucket-u"; mkdir -p "$NU"
+CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidu" bash "$W" --bucket "$NU" --shift S-U1 --next-shift S-U2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
+check "waiter wakes with no WAKE line seen leave the floor fields null, not a measured zero, and wakes_read says none was read" "$(jq -c '[.wakes_waiter, .wakes_read, .wakes_by_kind, .go_owed_lines]' "$NU/chief-load.jsonl")" '[2,0,null,null]'
+
 NF="$tmp/bucket-bf"; mkdir -p "$NF"; bf="$NF/chief-load-backfill.jsonl"
 sid=$sidn; fx S-BF > "$tmp/old-chief.jsonl"
 rc=0; bash "$W" --bucket "$NF" --backfill --transcript "$tmp/old-chief.jsonl" >/dev/null 2>&1 || rc=$?
