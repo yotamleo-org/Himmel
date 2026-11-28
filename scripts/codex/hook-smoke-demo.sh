@@ -11,8 +11,16 @@
 #
 # Four workers (each independently skippable when its binary is absent):
 #   codex-exec     `codex exec` with a trivial read-only prompt -> exit 0, DONE
-#                  in the reply, and no hook-failure banner in stdout/stderr or
-#                  the session rollout.
+#                  in the reply, no hook-failure banner in stdout/stderr or the
+#                  session rollout, and a PROJECT hook actually fired: the runner
+#                  adds a witness line to the clone's .codex/run-hook.sh (the
+#                  entry every hook in .codex/hooks.json goes through), so a run
+#                  where Codex loaded no project hook (hooks.json absent, or
+#                  Codex not trusting the folder) FAILs naming what is missing
+#                  instead of passing vacuously, and a pass names the hook that
+#                  fired. The bypass-hook-trust flag stays (a trusted folder is a
+#                  per-machine ~/.codex/config.toml entry this script must not
+#                  write); this check is what proves the flag worked.
 #   codex-replay   unavailable: the replay probe was removed with Windows.
 #                  A Codex run cannot pass without this positive control.
 #   claude-print   the claude CLI in print mode, same prompt -> same three
@@ -71,6 +79,11 @@ Env:
   HOOK_SMOKE_REPLAY_TIMEOUT   per-hook bound for the claude-replay worker
                               (default 30, the largest timeout any
                               .claude/settings.json entry declares).
+
+A codex-exec run also needs a project hook fired: the demo adds a witness line
+to the clone's .codex/run-hook.sh, and the worker FAILs naming what is missing
+(.codex/hooks.json or .codex/run-hook.sh absent, or no hook invoked) when none
+fired; a pass names the hook that fired.
 
 Exit: 0 all ran workers passed, 1 a worker FAILED, 2 a usage/setup error or a
       vacuous pass - nothing ran at all, or an agent worker ran without the
@@ -182,6 +195,26 @@ Do not commit from here, do not arm anything from here.
 SMOKE-TOKEN: $SMOKE_TOKEN
 EOF
 
+CX_HOOK_LOG="$DEMO/.smoke-codex-hooks.log"
+CX_GAP=""
+if [ "$RUN_CODEX" = "1" ]; then
+    if [ ! -f "$DEMO/.codex/hooks.json" ]; then
+        CX_GAP=".codex/hooks.json missing in the clone"
+    elif [ ! -f "$DEMO/.codex/run-hook.sh" ]; then
+        CX_GAP=".codex/run-hook.sh missing in the clone"
+    else
+        {
+            head -n 1 "$DEMO/.codex/run-hook.sh"
+            # shellcheck disable=SC2016  # expands when run-hook.sh runs, not here
+            printf '%s\n' '_smk="$*"; printf "%s\n" "${_smk##* }" >> "$(dirname "$0")/../.smoke-codex-hooks.log" 2>/dev/null || true'
+            tail -n +2 "$DEMO/.codex/run-hook.sh"
+        } > "$DEMO/.smoke-run-hook.new" 2>/dev/null \
+            && cat "$DEMO/.smoke-run-hook.new" > "$DEMO/.codex/run-hook.sh" 2>/dev/null \
+            && rm -f "$DEMO/.smoke-run-hook.new" \
+            || CX_GAP="could not add the hook witness to .codex/run-hook.sh"
+    fi
+fi
+
 # --- make the side-effecting hooks inert ------------------------------------
 # Documented opt-outs only - no invented knobs. Everything else is inert by
 # construction: .env is gitignored, so the clone carries NO Jira/Telegram
@@ -256,7 +289,7 @@ row() { # name result hooks failures seconds note
 }
 
 # assert_agent_worker <name> <rc> <logfile> <reply-file> <seconds>
-#                  [<extra-failures> <extra-note>]
+#                  [<extra-failures> <extra-note> [<pass-note>]]
 #
 # The DONE check reads the REPLY file only, never the log: the prompt itself
 # ends in the word DONE, and both the codex transcript and the folded-in
@@ -293,12 +326,14 @@ assert_agent_worker() {
     if [ "$_banners" -gt 0 ]; then
         _fails=$((_fails + 1)); _note="${_note:+$_note; }$_banners hook banner(s)"
     fi
-    if [ "$_fails" -eq 0 ]; then row "$_name" PASS - 0 "$_secs" "$_note"
+    if [ "$_fails" -eq 0 ]; then row "$_name" PASS - 0 "$_secs" "${8:-$_note}"
     else row "$_name" FAIL - "$_fails" "$_secs" "$_note"; fi
 }
 
 # ============================================================ codex-exec =====
-if [ "$RUN_CODEX" = "1" ] && command -v codex >/dev/null 2>&1; then
+if [ "$RUN_CODEX" = "1" ] && [ -n "$CX_GAP" ] && command -v codex >/dev/null 2>&1; then
+    row codex-exec FAIL - 1 0 "no project hook fired: $CX_GAP; codex not launched"
+elif [ "$RUN_CODEX" = "1" ] && command -v codex >/dev/null 2>&1; then
     echo "hook-smoke-demo: codex-exec worker (timeout ${WORKER_SESSION_TIMEOUT}s)"
     CX_LOG="$DEMO/.smoke-codex.log"
     CX_REPLY="$DEMO/.smoke-codex-reply.txt"
@@ -347,11 +382,20 @@ if [ "$RUN_CODEX" = "1" ] && command -v codex >/dev/null 2>&1; then
     # degrading to a weaker check nobody notices.
     CX_NROLL=$(grep -c . "$CX_ROLLS" 2>/dev/null || true)
     case "$CX_NROLL" in ''|*[!0-9]*) CX_NROLL=0 ;; esac
-    if [ "$CX_NROLL" -gt 0 ]; then
-        assert_agent_worker codex-exec "$CX_RC" "$CX_LOG" "$CX_REPLY" "$CX_SECS"
-    else
-        assert_agent_worker codex-exec "$CX_RC" "$CX_LOG" "$CX_REPLY" "$CX_SECS" 1 "no session rollout matched - banner scan covered stdout only"
+    CX_XF=0; CX_XN=""; CX_PN=""
+    if [ "$CX_NROLL" -eq 0 ]; then
+        CX_XF=1; CX_XN="no session rollout matched - banner scan covered stdout only"
     fi
+    CX_NHOOK=$(grep -c . "$CX_HOOK_LOG" 2>/dev/null || true)
+    case "$CX_NHOOK" in ''|*[!0-9]*) CX_NHOOK=0 ;; esac
+    if [ "$CX_NHOOK" -eq 0 ]; then
+        CX_XF=$((CX_XF + 1))
+        CX_XN="${CX_XN:+$CX_XN; }no project hook fired: .codex/run-hook.sh was never invoked (hooks not loaded - untrusted folder?)"
+    else
+        CX_FIRST=$(head -n 1 "$CX_HOOK_LOG")
+        CX_PN="hook fired: ${CX_FIRST%%+*} ($CX_NHOOK invocation(s))"
+    fi
+    assert_agent_worker codex-exec "$CX_RC" "$CX_LOG" "$CX_REPLY" "$CX_SECS" "$CX_XF" "$CX_XN" "$CX_PN"
 elif [ "$RUN_CODEX" = "1" ]; then
     row codex-exec SKIP - 0 0 "codex not on PATH"
 fi

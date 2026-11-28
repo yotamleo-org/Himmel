@@ -61,7 +61,8 @@ cat > "$FIX/.claude/settings.json" <<'EOF'
   {"type":"command","command":"bash \"$CLAUDE_PROJECT_DIR/fixture-run-hook-with-bash.sh\""}
 ]}]}}
 EOF
-echo '{"hooks":{}}' > "$FIX/.codex/hooks.json"
+echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash .codex/run-hook.sh --sandbox fixture-guard.sh"}]}]}}' > "$FIX/.codex/hooks.json"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$FIX/.codex/run-hook.sh"
 git -C "$FIX" init -q
 git -C "$FIX" -c user.email=t@t -c user.name=t add -A
 git -C "$FIX" -c user.email=t@t -c user.name=t commit -qm "fixture"
@@ -83,6 +84,9 @@ done
 sha="$(git -C "$demo" rev-parse --short HEAD 2>/dev/null)"
 tok="$(sed -n 's/^SMOKE-TOKEN: //p' "$demo/DEMO-PROJECT.md" 2>/dev/null)"
 [ -n "$out" ] && printf 'DONE %s %s\n' "$sha" "$tok" > "$out"
+if [ "${SMOKE_STUB_MODE:-clean}" != "codex-nohook" ] && [ -f "$demo/.codex/hooks.json" ]; then
+  (cd "$demo" && bash .codex/run-hook.sh --sandbox fixture-guard.sh </dev/null) || true
+fi
 # Real `codex exec` writes a session rollout naming the cwd; the runner requires
 # to find ours, so the stub writes one too (except in codex-norollout).
 if [ "${SMOKE_STUB_MODE:-clean}" != "codex-norollout" ]; then
@@ -377,6 +381,31 @@ if grep -qE '^codex-exec +PASS' <<<"$OUT"; then
 else
     fail "relocated rollout was not found: $OUT"
 fi
+
+run codex-nohook --timeout 20
+if grep -qE '^codex-exec +FAIL.*no project hook fired' <<<"$OUT"
+then pass "a codex run where no hook fired is a FAIL naming the gap"; else fail "no-hook codex run not failed: $OUT"; fi
+if [ "$RC" -ne 0 ]; then pass "a codex run where no hook fired exits non-zero"; else fail "no-hook codex run exited 0: $OUT"; fi
+
+run clean --codex-only --timeout 20
+if grep -qE '^codex-exec +PASS.*hook fired: fixture-guard.sh' <<<"$OUT"
+then pass "a codex run where a hook fired is a PASS naming that hook"; else fail "fired hook not named: $OUT"; fi
+
+FIXNH="$TMP/fixture-nohooks"
+cp -r "$FIX" "$FIXNH"
+git -C "$FIXNH" rm -q .codex/hooks.json
+git -C "$FIXNH" -c user.email=t@t -c user.name=t commit -qm "no hooks file"
+set +e
+OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=clean bash "$SMOKE" --from "$FIXNH" --codex-only --timeout 20 2>&1)"; RC=$?
+set -e
+if grep -qE '^codex-exec +FAIL.*\.codex/hooks\.json' <<<"$OUT"
+then pass "a clone without .codex/hooks.json is a FAIL naming the file"; else fail "missing hooks.json not named: $OUT"; fi
+if [ "$RC" -ne 0 ]; then pass "a clone without .codex/hooks.json exits non-zero"; else fail "no-hooks-file clone exited 0: $OUT"; fi
+
+set +e
+OUT="$(bash "$SMOKE" --help 2>&1)"
+set -e
+case "$OUT" in *"project hook fired"*) pass "--help describes the hook-fired check" ;; *) fail "--help does not describe the hook-fired check" ;; esac
 
 # --- 7d: branch-controlled instruction files never reach the agent -----------
 # AGENTS.md / CLAUDE.md are auto-loaded by both harnesses; under --from they are
