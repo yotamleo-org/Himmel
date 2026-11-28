@@ -242,7 +242,7 @@ ver_cmp() {
         print 0 }'
 }
 ver_in_range() {
-    printf '%s' "$1" | grep -q -E '^[0-9]+(\.[0-9]+)*$' || return 1
+    grep -q -E '^[0-9]+(\.[0-9]+)*$' <<< "$1" || return 1
     [ "$(ver_cmp "$1" "$KNOWN_MIN")" -ge 0 ] && [ "$(ver_cmp "$1" "$KNOWN_MAX")" -le 0 ]
 }
 versions="$(jq -R -r 'fromjson? | objects | .version? // empty | strings' "$parent" | sort -u)"

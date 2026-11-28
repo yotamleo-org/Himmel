@@ -94,7 +94,7 @@ $(poison_dirs)
 EOF
 }
 
-is_version() { printf '%s' "$1" | grep -q -E '^[0-9]+\.[0-9]+\.[0-9]+$'; }
+is_version() { grep -q -E '^[0-9]+\.[0-9]+\.[0-9]+$' <<< "$1"; }
 
 start_of() {
     local stat rest
