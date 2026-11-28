@@ -106,7 +106,7 @@ cls "$I" bug-fix "a r r r r r" "a a a a a r"
 jq -c '.cost_usd = null' "$I/bug-fix/t2/claude-sonnet-5-5_high/runs.jsonl" >"$I/x" && mv "$I/x" "$I/bug-fix/t2/claude-sonnet-5-5_high/runs.jsonl"
 python3 "$VERDICT" "$I" >"$TMP/i.out" 2>&1
 check "a finished run with no recorded cost makes the class undecided and says so" '[ "$(verdict_of "$TMP/i.out" bug-fix)" = undecided ] && grep -q "no recorded cost" "$TMP/i.out"'
-check "and its policy prices are not printed from the incomplete data" '[ "$(col "$TMP/i.out" bug-fix 7)" = "–" ] && [ "$(col "$TMP/i.out" bug-fix 10)" = "–" ]'
+check "and its mean costs and policy prices are not printed from the incomplete data" '[ "$(col "$TMP/i.out" bug-fix 5)" = "–" ] && [ "$(col "$TMP/i.out" bug-fix 7)" = "–" ] && [ "$(col "$TMP/i.out" bug-fix 10)" = "–" ]'
 J="$TMP/j"
 cls "$J" bug-fix "a a a a a a" "a a a a a -"
 printf '{"event":"run","class":"bug-fix","task":"t6","cell":"claude-opus-5-5:high","rc":77,"status":"error","cost_usd":4,"accepted":false}\n' >"$J/stage.jsonl"

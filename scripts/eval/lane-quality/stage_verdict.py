@@ -160,7 +160,8 @@ def summarise(klass, runs):
     row["unknown_costs"] = unknown_costs(by_task, finished)
     if row["unknown_costs"]:
         verdicts, overall = ["undecided", "undecided"], "undecided"
-    row.update({"accepted": (acc_s, acc_o), "means": (cost_s, cost_o), "policy": None if row["unknown_costs"] else policy,
+    row.update({"accepted": (acc_s, acc_o), "means": (None, None) if row["unknown_costs"] else (cost_s, cost_o),
+                "policy": None if row["unknown_costs"] else policy,
                 "verdicts": verdicts + [overall]})
     return row
 
@@ -185,7 +186,7 @@ def stage_line(out):
 
 
 def money(value):
-    return "%.2f" % value
+    return DASH if value is None else "%.2f" % value
 
 
 def main(argv):
