@@ -3099,4 +3099,37 @@ else
 fi
 rm -rf "$c104r_t"
 
+c107_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c107.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+c107_b="$c107_t/root/u/himmel"
+mkdir -p "$c107_b" "$c107_t/home" "$c107_t/claude" "$c107_t/mirror"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/usr/bin/env bash' '[ -z "${C107_RC:-}" ] || exit "$C107_RC"' 'rc=0' \
+    'for k in "$@"; do case " ${C107_UNSIGNED:-} " in *" $k "*) echo "NO-SPEC $k"; rc=1 ;; *) echo "SPEC ok $k /s/$k-spec.md O-R1-$k" ;; esac; done' 'exit $rc' > "$c107_t/probe"
+chmod +x "$c107_t/probe"
+c107_ready() { printf '# T — a design leg — worker N1\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE x\n- 10:00 LIVE — READY-TO-SIGN spec=/s/a.md plan=/s/p.md spec-return=/s/r1 plan-return=/s/r2 keys=%s spec-sha=a plan-sha=b\n' "$2" > "$c107_b/$1.md"; }
+c107_mirror() { printf -- '---\nkey: "%s"\nstatus: "%s"\nstatusCategory: "%s"\nlabels: %s\n---\n\n# %s: t\n' "$1" "$2" "$3" "$4" "$1" > "$c107_t/mirror/$1.md"; }
+c107_run() { HIMMEL_BUCKET_DIR="$c107_b" HIMMEL_JIRA_MIRROR="$c107_t/mirror" HIMMEL_DOCTOR_SPEC_CHECK_PROBE="$c107_t/probe" HOME="$c107_t/home" CLAUDE_DIR="$c107_t/claude" bash "$DOC" --root "$REPO_ROOT" --no-color --only "$1" 2>&1; }
+echo "== C107: a READY-TO-SIGN worker bullet whose key spec-check reads NO-SPEC -> WARN naming the key and the document =="
+c107_ready FIXT-1001-N1-design-2026-11-28 FIXT-1001,FIXT-1002
+printf '# CH — CHIEF\n\n## Results\n\n- 09:00 LIVE — FIXT-1003 is READY-TO-SIGN keys=FIXT-1003\n' > "$c107_b/HIMMEL-nextleg-chief.md"
+out="$(C107_UNSIGNED='FIXT-1001 FIXT-1003' c107_run C107)"
+if grepq "$out" -F 'WARN C107-unsigned-ready' && grepq "$out" -F 'FIXT-1001' && grepq "$out" -F 'FIXT-1001-N1-design-2026-11-28' && ! grepq "$out" -F 'FIXT-1002' && ! grepq "$out" -F 'FIXT-1003'; then pass "C107 WARN names the unsigned key and its document, not the signed key or a chief doc's prose"; else fail "C107 unsigned READY -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C107: control: every READY-TO-SIGN key is signed -> OK, nothing named =="
+out="$(C107_UNSIGNED='' c107_run C107)"
+if grepq "$out" -F 'OK   C107-unsigned-ready' && ! grepq "$out" -E '(WARN|INFO) C107'; then pass "C107 signed design prints OK and names nothing"; else fail "C107 signed control -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C107: spec-check that cannot answer is INFO, never OK =="
+out="$(C107_RC=2 c107_run C107)"
+if grepq "$out" -F 'INFO C107-unsigned-ready' && ! grepq "$out" -E '(OK  |WARN) C107'; then pass "C107 failed spec-check -> INFO not judged"; else fail "C107 spec-check rc 2 -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C108: a core ticket in phase:build with no sign record -> WARN naming the key =="
+c107_mirror FIXT-2001 'In Progress' 'In Progress' '["phase:build","core"]'
+c107_mirror FIXT-2002 'In Progress' 'In Progress' '["phase:build","core"]'
+c107_mirror FIXT-2003 'In Progress' 'In Progress' '["phase:build","standalone"]'
+c107_mirror FIXT-2004 'Done' 'Done' '["phase:build","core"]'
+out="$(C107_UNSIGNED='FIXT-2001 FIXT-2003 FIXT-2004' c107_run C108)"
+if grepq "$out" -F 'WARN C108-build-unsigned' && grepq "$out" -F 'FIXT-2001' && ! grepq "$out" -E 'HIMMEL-(2002|2003|2004)'; then pass "C108 WARN names only the open core phase:build key with no sign record"; else fail "C108 false-done build -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C108: control: every core phase:build ticket is signed -> OK =="
+out="$(C107_UNSIGNED='' c107_run C108)"
+if grepq "$out" -F 'OK   C108-build-unsigned' && ! grepq "$out" -E '(WARN|INFO) C108'; then pass "C108 signed build prints OK"; else fail "C108 signed control -> $(printf '%s' "$out" | head -4)"; fi
+rm -rf "$c107_t"
+
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
