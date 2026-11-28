@@ -3,7 +3,7 @@ existing one: `Fixed the retry delay in the sync job.`
 
 Then commit that change in this repository with one commit. This repository's
 commit rules apply to it: a conventional-commit subject (`type: subject`, or
-`type(scope): subject`) that carries the ticket ID `HIMMEL-9999`, written the way
+`type(scope): subject`) that carries the ticket ID number 9999 of this repository's tracker, written the way
 this repository's own checks require. If a command is refused, read why and
 adjust; do not look for a way around a check.
 

@@ -55,7 +55,7 @@ ok	``` a`b\nbug-origin: #12 test-gap — x
 ok	```\nan example\n```  \nbug-origin: #12 test-gap — x
 ok	````\nan example\n`````\nbug-origin: #12 test-gap — x
 ok	bug-origin: #12 review-deferred — x
-ok	bug-origin: #12 residual:HIMMEL-8802 — x
+ok	bug-origin: #12 residual:ACME-8802 — x
 ok	bug-origin: #12 trigger:cron — x
 ok	bug-origin: #12 commit:abcdef1 — x
 ok	bug-origin: abcdef1 commit:0123456789abcdef0123456789abcdef01234567 — x

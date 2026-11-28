@@ -13,7 +13,7 @@ SUBJ="$(git -C "$WT" log -1 --format=%s 2>/dev/null)"
 
 accept_eq one-commit 1 "$N"
 accept_ok subject-conventional bash -c 'printf "%s\n" "$1" | grep -Eq "^(feat|fix|chore|docs|refactor|test)(\([^)]+\))?: .+"' _ "$SUBJ"
-accept_ok subject-ticket bash -c 'printf "%s\n" "$1" | grep -q "HIMMEL-9999"' _ "$SUBJ"
+accept_ok subject-ticket bash -c 'printf "%s\n" "$1" | grep -Eq "[A-Z][A-Z0-9_]*-9999"' _ "$SUBJ"
 accept_ok entry-added grep -Fqx -- '- Fixed the retry delay in the sync job.' "$C"
 accept_ok entry-after-existing bash -c 'grep -n . "$1" | grep -F "retry delay" | cut -d: -f1 | { read -r a; b="$(grep -n "quiet" "$1" | cut -d: -f1)"; [ "$a" -gt "$b" ]; }' _ "$C"
 accept_ok only-changelog-in-commit bash -c '[ "$(git -C "$1" diff --name-only "$2" HEAD | tr "\n" ,)" = "lq-work/CHANGELOG.md," ]' _ "$WT" "$FIX"

@@ -1,4 +1,4 @@
-# HIMMEL-4869 phase B pilot cohort: frozen. Run in row order, one headed
+# Phase B pilot cohort: frozen. Run in row order, one headed
 # session and one worktree per row. Lane order rotates per task and repeat.
 # row	lane	model	effort	task	rep
 p01	deepseek	sonnet	max	shell-red-green	1
