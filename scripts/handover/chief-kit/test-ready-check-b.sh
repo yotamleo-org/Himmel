@@ -623,7 +623,7 @@ l_verdict() {
         printf '%s\n' "${6:-R1-R4 read}"
     } > "$f"
     [ -z "${5:-}" ] || return 0
-    mac=$(HOME="$DISP_HOME" bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" "$L_SCOPE" "lane-pr$PR" "$1" < "$f") || mac=x
+    mac=$(HOME="$DISP_HOME" bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" "$L_SCOPE" "lane-pr$PR" "$1" < "$f") || mac=x # read-sink-ok: $f is the fixture this function just wrote under the suite's temp dir
     printf 'mac: %s\n' "$mac" >> "$f"
 }
 L_FAIL="[FAIL] 22. lane gate: Codex-built (lane=claudex in $L_LOG)"
