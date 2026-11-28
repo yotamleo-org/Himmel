@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,7 +21,27 @@ const current = (): boolean => {
   });
 };
 
-export default function setup(): void {
+const scratchRunDir = (): string => {
+  const lib = join(pkg, '..', 'lib', 'himmel-tmp.sh');
+  try {
+    return execFileSync('bash', ['-c', '. "$1" && himmel_tmp_mkdir run', '_', lib],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 }).trim();
+  } catch (e) {
+    throw new Error(`jira vitest: no usable disk temp root for the test scratch (${(e as Error).message})`);
+  }
+};
+
+export default function setup(): () => void {
+  const run = scratchRunDir();
+  if (!run) throw new Error('jira vitest: himmel_tmp_mkdir printed no run dir');
+  process.env.TMPDIR = run;
+  process.env.HIMMEL_TMP_ROOT = run;
+  const teardown = (): void => rmSync(run, { recursive: true, force: true });
+  buildDist();
+  return teardown;
+}
+
+function buildDist(): void {
   if (current()) return;
   try {
     execFileSync(process.execPath, [join(pkg, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', pkg, '--noEmitOnError'],

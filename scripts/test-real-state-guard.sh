@@ -121,9 +121,15 @@ if [ -n "$g14_mnt" ]; then
   eq "G14 a target on a tmpfs mount ($g14_mnt) is real" "$(check g14 "$g14_mnt/g14-probe/x")" 77
   eq "G14 the unknown-type seam cannot hide a tmpfs mount ($g14_mnt)" "$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 check g14 "$g14_mnt/g14-probe/x")" 77
 else
-  pass "G14 (no tmpfs mount besides /dev/shm on this host)"
+  echo "SKIP - G14 tmpfs-mount rows: no tmpfs mount besides /dev/shm on this host"
 fi
-eq "G14 a himmel_tmp run dir on /dev/shm is not scratch" "$(TMPDIR=/dev/shm/himmel_tmp/run.g14 check g14)" 77
+g14_run="/dev/shm/himmel_tmp/run.g14.$$"
+if mkdir -p "$g14_run" 2>/dev/null; then
+  eq "G14 an existing himmel_tmp run dir on tmpfs is not scratch" "$(TMPDIR="$g14_run" check g14)" 77
+  rmdir "$g14_run" /dev/shm/himmel_tmp 2>/dev/null
+else
+  echo "SKIP - G14 existing-tmpfs-run-dir row: cannot make $g14_run on this host"
+fi
 eq "G14 a target under /dev/shm is real" "$(check g14 /dev/shm/g14-probe/x)" 77
 eq "G15 a /tmp TMPDIR is refused, even for a scratch target" "$(TMPDIR=/tmp check g15 "$TMP/scratch/x")" 77
 has "G15 the refusal names the scratch rule" "$TMP/g.out" "runs its scratch outside"
@@ -200,6 +206,7 @@ eq "H1 a path under a symlinked passwd home is real" "$(PATH="$GE:$PATH" check h
 eq "H2 the resolved path under a symlinked passwd home is real" "$(PATH="$GE:$PATH" check h2 "$TMP/realhome-target/.himmel/x")" 77
 mkdir -p "$TMP/outhome/himmel_tmp/run.h5" "$TMP/realhome-target/fx/himmel_tmp/run.h6" "$TMP/homelink/himmel_tmp/run.h3"
 eq "H5 a TMPDIR that does not exist is not scratch" "$(TMPDIR="$TMP/outhome/himmel_tmp/run.missing" PATH="$GE:$PATH" check h5)" 77
+eq "H7 an unreadable filesystem type refuses even a disk scratch run dir" "$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 TMPDIR="$TMP/outhome/himmel_tmp/run.h5" PATH="$GE:$PATH" check h7 "$TMP/outhome/himmel_tmp/run.h5/f")" 77
 eq "H5 a disk himmel_tmp run dir outside the passwd home is scratch" "$(TMPDIR="$TMP/outhome/himmel_tmp/run.h5" PATH="$GE:$PATH" check h5 "$TMP/outhome/himmel_tmp/run.h5/f")" 0
 eq "H6 a himmel_tmp run dir elsewhere in the passwd home is not scratch" "$(TMPDIR="$TMP/realhome-target/fx/himmel_tmp/run.h6" PATH="$GE:$PATH" check h6 "$TMP/realhome-target/fx/himmel_tmp/run.h6/f")" 77
 eq "H3 negative control: a fixture home outside the symlinked passwd home is allowed" "$(TMPDIR="$TMP/homelink/himmel_tmp/run.h3" PATH="$GE:$PATH" check h3 "$TMP/scratch/x")" 0

@@ -13,10 +13,10 @@
 #                              known RAM temp dir (himmel_tmp_ram)
 #   himmel_tmp_ram <path>      0 when <path> is RAM-backed: under /dev/shm, or
 #                              on a tmpfs/ramfs filesystem (stat -f of its
-#                              nearest existing ancestor). When the type cannot
-#                              be read (no GNU stat -f, an error, or
+#                              nearest existing ancestor; on macOS the mount
+#                              table). A type that cannot be read (an error, or
 #                              HIMMEL_TMP_FSTYPE_UNKNOWN=1, a seam that only
-#                              refuses more), /tmp and /var/tmp count as RAM
+#                              refuses more) counts as RAM for any path
 #   himmel_tmp_mkdir <label>   make <root>/<label>.XXXXXX (mode 700, the root
 #                              made mode 700 when absent) and print it;
 #                              non-zero, printing nothing, when it cannot
@@ -53,16 +53,19 @@ himmel_tmp_root() {
 }
 
 himmel_tmp_ram() {
-    local probe="$1" t=""
+    local probe="$1" t="" mp
     case "$1" in /dev/shm|/dev/shm/*) return 0 ;; esac
     while [ ! -e "$probe" ]; do
         probe="${probe%/*}"
         [ -n "$probe" ] || probe=/
     done
     t="$(stat -f -c %T "$probe" 2>/dev/null)" || t=""
-    case "$t" in tmpfs|ramfs) return 0 ;; esac
-    [ -z "$t" ] || [ "${HIMMEL_TMP_FSTYPE_UNKNOWN:-}" = 1 ] || return 1
-    case "$1" in /tmp|/tmp/*|/private/tmp|/private/tmp/*|/var/tmp|/var/tmp/*|/private/var/tmp|/private/var/tmp/*) return 0 ;; esac
+    if [ -z "$t" ] && [ "$(uname -s 2>/dev/null)" = Darwin ]; then
+        mp="$(df -P "$probe" 2>/dev/null | awk 'NR == 2 { print $NF }')"
+        [ -z "$mp" ] || t="$(mount 2>/dev/null | awk -v m="$mp" '$3 == m { sub(/^\(/, "", $4); sub(/,$/, "", $4); print $4; exit }')"
+    fi
+    [ "${HIMMEL_TMP_FSTYPE_UNKNOWN:-}" != 1 ] || t=""
+    case "$t" in tmpfs|ramfs|'') return 0 ;; esac
     return 1
 }
 
