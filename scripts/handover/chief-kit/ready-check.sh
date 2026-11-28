@@ -3167,8 +3167,8 @@ c22_verdict() (
         # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
         [ "$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin | sed -nE 's/^\*\*GO\*\* for head `([0-9a-f]{40})`\.?$/\1/p')" = "$4" ] || continue
         hdr=$(printf '%s' "$GO_VERDICT_SNAP" | tr -d '\r' | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR >= n { if (!NF) exit; print }')
-        if printf '%s\n' "$hdr" | grep -q '^delta:'; then printf 'FAIL\tthe record is a no-op carry\n'; exit 0; fi
-        if ! printf '%s\n' "$hdr" | grep -qx 'lane-rubric: R1-R4'; then printf 'FAIL\tthe record has no lane-rubric line\n'; exit 0; fi
+        if grep -q '^delta:' <<< "$hdr"; then printf 'FAIL\tthe record is a no-op carry\n'; exit 0; fi
+        if ! grep -qx 'lane-rubric: R1-R4' <<< "$hdr"; then printf 'FAIL\tthe record has no lane-rubric line\n'; exit 0; fi
         m=$(printf '%s\n' "$hdr" | sed -n 's/^model: //p' | head -n 1)
         case "$m" in
             claude-*) ;;
