@@ -7,7 +7,9 @@
 # selector: names chokepoint-seam-guard.sh claude-sessions.sh orphan-loops.sh
 # shellcheck disable=SC2015  # `[ cond ] && pass || fail`: pass() cannot fail, so A && B || C is if-then-else here
 # shellcheck disable=SC2153  # REPO is exported by the sourced tick-test-fixture.sh
+# shellcheck disable=SC2059
 set -uo pipefail
+KP=HIMMEL
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
@@ -15,19 +17,19 @@ if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 
     exit 1
 fi
 iso_ago() { date -u -d "-$1 min" +%Y-%m-%dT%H:%M:%SZ; }
-u3290="HIMMEL-3380-N380-unverified-2026-09-22-RESUME"
+u3290="${KP}-3380-N380-unverified-2026-09-22-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' '- 12:30 WRAPPED — released' > "$W/handover/$u3290.md"
 contains 'an unattributable lock reads UNVERIFIED, not FREE/WRAPPED/UNKNOWN' "$(bash "$SUT" --workers "$W/handover/$u3290.md" 2>/dev/null)" 'workers=N380:UNVERIFIED '
 
-d5541="HIMMEL-5541-N390-stale-dead-2026-10-01-RESUME"
+d5541="${KP}-5541-N390-stale-dead-2026-10-01-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' > "$W/handover/$d5541.md"
 out5541="$(bash "$SUT" --workers "$W/handover/$d5541.md" 2>/dev/null)"
 contains 'a past-TTL dead-owner lock reads STALE-DEAD' "$out5541" 'workers=N390:STALE-DEAD '
 not_contains 'a STALE-DEAD lock is not folded into STALE' "$out5541" 'workers=N390:STALE '
 
-b3361="HIMMEL-3361-N361-board-2026-09-21-RESUME"
+b3361="${KP}-3361-N361-board-2026-09-21-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' > "$W/handover/$b3361.md"
-mkcmdline 361 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3361-N361-board work
+mkcmdline 361 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-3361-N361-board work
 mk_pgrep_x "$W/bin-3361" 361
 board3361="$W/handover/chief.board.json"
 rm -f "$board3361"
@@ -69,7 +71,7 @@ if command -v node >/dev/null 2>&1; then
     # shellcheck disable=SC2016  # backtick span, literal fixture text
     write_console3361 '`1023:abc`'
     contains 'a new last GO stales the board' "$(t3361)" ' board=STALE:'
-    write_console3361 none '' 'epics: HIMMEL-3332=5'
+    write_console3361 none '' 'epics: '"$KP"'-3332=5'
     contains 'a new epics: line stales the board' "$(t3361)" ' board=STALE:'
     write_console3361 none '' 'decisions: widen the fleet cap?'
     contains 'a new decisions: line stales the board' "$(t3361)" ' board=STALE:'
@@ -98,22 +100,22 @@ else
     printf 'SKIP - board round-trip (node not installed)\n'
 fi
 
-w3747a="HIMMEL-3747-N640-closable-2026-09-27-RESUME"
+w3747a="${KP}-3747-N640-closable-2026-09-27-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' '- 12:30 WRAPPED — released' > "$W/handover/$w3747a.md"
-mkcmdline 140 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3747-N640-closable-2026-09-27 work
+mkcmdline 140 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-3747-N640-closable-2026-09-27 work
 mk_pgrep_x "$W/bin-3747a" 140
 o3747a="$(PATH="$W/bin-3747a:$PATH" bash "$SUT" --workers "$W/handover/$w3747a.md")"
 contains 'a WRAPPED worker whose session process is still alive reads CLOSABLE' "$o3747a" 'workers=N640:CLOSABLE'
 
-w3747b="HIMMEL-3747-N641-gone-2026-09-27-RESUME"
+w3747b="${KP}-3747-N641-gone-2026-09-27-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' '- 12:30 WRAPPED — released' > "$W/handover/$w3747b.md"
 mk_pgrep_x "$W/bin-3747b"
 o3747b="$(PATH="$W/bin-3747b:$PATH" bash "$SUT" --workers "$W/handover/$w3747b.md")"
 contains 'a WRAPPED worker whose session process is gone stays WRAPPED, not CLOSABLE' "$o3747b" 'workers=N641:WRAPPED'
 
-w3747c="HIMMEL-3747-N642-unproven-2026-09-27-RESUME"
+w3747c="${KP}-3747-N642-unproven-2026-09-27-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' '- 12:30 WRAPPED — released' > "$W/handover/$w3747c.md"
-mkcmdline 141 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3747-N642-unproven-2026-09-27 work
+mkcmdline 141 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-3747-N642-unproven-2026-09-27 work
 mkdir -p "$W/bin-3747c"
 cat > "$W/bin-3747c/pgrep" <<'STUB'
 #!/usr/bin/env bash
@@ -123,9 +125,9 @@ chmod +x "$W/bin-3747c/pgrep"
 o3747c="$(PATH="$W/bin-3747c:$PATH" bash "$SUT" --workers "$W/handover/$w3747c.md")"
 contains 'a fatal census must not promote a live-looking worker to CLOSABLE' "$o3747c" 'workers=N642:WRAPPED'
 
-w5923a="HIMMEL-5923-N650-relaunch-2026-10-16-RESUME"
+w5923a="${KP}-5923-N650-relaunch-2026-10-16-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' '- 12:30 WRAPPED — released' > "$W/handover/$w5923a.md"
-mkcmdline 142 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-5923-N650-relaunch-2026-10-16-r1 work
+mkcmdline 142 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-5923-N650-relaunch-2026-10-16-r1 work
 mk_pgrep_x "$W/bin-5923a" 142
 touch -d '20 minutes ago' "$W/handover/$w5923a.md"
 o5923a="$(PATH="$W/bin-5923a:$PATH" bash "$SUT" --workers "$W/handover/$w5923a.md")"
@@ -138,21 +140,21 @@ case "$o5923b" in *' closable='*) fail 'a fresh CLOSABLE worker must not be coun
 o5923c="$(PATH="$W/bin-3747b:$PATH" bash "$SUT" --workers "$W/handover/$w3747b.md")"
 case "$o5923c" in *' closable='*) fail 'no CLOSABLE leg: closable= must be absent' ;; *) pass 'no CLOSABLE leg: closable= is absent' ;; esac
 
-w8949a="HIMMEL-8949-N660-handoff-2026-11-04"
-s8949="$W/handover/HIMMEL-8949-N660b-handoff-2026-11-04-RESUME.md"
+w8949a="${KP}-8949-N660-handoff-2026-11-04"
+s8949="$W/handover/${KP}-8949-N660b-handoff-2026-11-04-RESUME.md"
 printf '%s\n' '# successor' '' '## Results' '' '- 13:05 LIVE — resumed' > "$s8949"
 printf '%s\n' '# worker' '' '## Results' '' '- 12:00 LIVE — working' "- 13:00 BLOCKED — context 80 %, RESUME written: $s8949" > "$W/handover/$w8949a.md"
-mkcmdline 143 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-8949-N660-handoff-2026-11-04 work
+mkcmdline 143 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-8949-N660-handoff-2026-11-04 work
 mk_pgrep_x "$W/bin-8949" 143
 touch -d '20 minutes ago' "$W/handover/$w8949a.md"
 o8949a="$(PATH="$W/bin-8949:$PATH" bash "$SUT" --workers "$W/handover/$w8949a.md")"
 contains 'a BLOCKED hand-off naming its successor with its lock free reads CLOSABLE' "$o8949a" 'workers=N660:CLOSABLE'
 contains 'a BLOCKED hand-off naming its successor with its lock free is counted in closable=1' "$o8949a" ' closable=1'
-w8949b="HIMMEL-8949-N661-odd-name-2026-11-04"
-s8949b="$W/handover/HIMMEL-8949-N661b-odd-name-2026-11-04-RESUME.md"
+w8949b="${KP}-8949-N661-odd-name-2026-11-04"
+s8949b="$W/handover/${KP}-8949-N661b-odd-name-2026-11-04-RESUME.md"
 printf '%s\n' '# successor' '' '## Results' '' '- 13:05 LIVE — resumed' > "$s8949b"
 printf '%s\n' '# worker' '' '## Results' '' '- 12:00 LIVE — working' "- 13:00 BLOCKED — context 80 %, RESUME written: $s8949b" > "$W/handover/$w8949b.md"
-mkcmdline 144 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-8949-N661-odd-name-2026-11-04 work
+mkcmdline 144 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-8949-N661-odd-name-2026-11-04 work
 mk_pgrep_x "$W/bin-8949b" 144
 touch -d '20 minutes ago' "$W/handover/$w8949b.md"
 o8949b="$(PATH="$W/bin-8949b:$PATH" bash "$SUT" --workers "$W/handover/$w8949b.md")"
@@ -330,13 +332,13 @@ if command -v python3 >/dev/null 2>&1; then
     printf '%s\n' '{"main_sha_at_build":"abcdef123456"}' > "$t3933_plan/stage3/meta.json"
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements load_features load_misc load_audit load_total est_legs \
         v1.0.1 0.1 0 0 0 0 0.1 1 > "$t3933_plan/stage3/versions.tsv"
-    printf '%s\t%s\t%s\t%s\n' key version layer effort_mid HIMMEL-1 v1.0.1 bugs 1 > "$t3933_plan/stage3/placement.tsv"
+    printf '%s\t%s\t%s\t%s\n' key version layer effort_mid $KP-1 v1.0.1 bugs 1 > "$t3933_plan/stage3/placement.tsv"
     printf '%s\t%s\t%s\n' key close_flag close_evidence > "$t3933_plan/stage3/closures.tsv"
     printf '%s\t%s\n' key reason > "$t3933_plan/stage3/unplaced.tsv"
-    printf '%s\t%s\n' key theme HIMMEL-1 tooling > "$t3933_plan/stage1/C01.tsv"
+    printf '%s\t%s\n' key theme $KP-1 tooling > "$t3933_plan/stage1/C01.tsv"
     write_mirror3933() {
-        printf '%s\n' '---' 'key: "HIMMEL-1"' "updated: \"$1\"" "statusCategory: \"$2\"" 'fixVersions: ["v1.0.1"]' 'type: "Bug"' '---' '# HIMMEL-1: a planned bug' \
-            > "$t3933_mir/HIMMEL-1.md"
+        printf '%s\n' '---' 'key: "'"$KP"'-1"' "updated: \"$1\"" "statusCategory: \"$2\"" 'fixVersions: ["v1.0.1"]' 'type: "Bug"' '---' '# '"$KP"'-1: a planned bug' \
+            > "$t3933_mir/${KP}-1.md"
     }
     # shellcheck disable=SC2016  # backtick worker span, literal fixture text
     write_console3933() {
@@ -363,7 +365,7 @@ if command -v python3 >/dev/null 2>&1; then
     contains 'a mirror that moved past the render reads tracker=STALE:<age>' "$(t3933)" ' tracker=STALE:3h'
     t3933_render
     contains 're-rendering after the change reads tracker=ok again' "$(t3933)" ' tracker=ok'
-    printf '%s\t%s\t%s\t%s\n' HIMMEL-2 v1.0.1 bugs 1 >> "$t3933_plan/stage3/placement.tsv"
+    printf '%s\t%s\t%s\t%s\n' $KP-2 v1.0.1 bugs 1 >> "$t3933_plan/stage3/placement.tsv"
     contains 'a plan file change reads tracker=STALE' "$(t3933)" ' tracker=STALE:'
     head -n -1 "$t3933_plan/stage3/placement.tsv" > "$t3933_plan/stage3/placement.tmp" && mv "$t3933_plan/stage3/placement.tmp" "$t3933_plan/stage3/placement.tsv"
     t3933_render
@@ -411,11 +413,11 @@ fi
 if command -v python3 >/dev/null 2>&1; then
     p4051="$W/pi4051"; p4051_plan="$p4051/plan"; p4051_mir="$p4051/mirror"; p4051_out="$p4051/out"; p4051_calls="$p4051/qmd-calls"
     mkdir -p "$p4051_plan/stage1" "$p4051_plan/stage3" "$p4051_mir"
-    printf 'key\ttheme\tepic\tgoals\timpact\timpact_evidence\talignment\tdeps\tdup_of\tclose_flag\tclose_evidence\tnotes\nHIMMEL-111\tKnowledge substrate\tHIMMEL-100\tG7\t2\te\t0.5\t\t\tnone\t\tn\n' > "$p4051_plan/stage1/C01.tsv"
-    printf 'key\tuser_impact\tissue_plain\nHIMMEL-111\tinternal\tA plain sentence.\n' > "$p4051_plan/stage1/C01.explain.tsv"
-    printf 'key\troi\tconfidence\teffort_mid\trank\tversion\tcommit\tslice_effort\tlayer\treason\nHIMMEL-111\t1\t1\t1\t1\tv1.0.1\tcommitted\t\tbugs\twhy-one\n' > "$p4051_plan/stage3/placement.tsv"
+    printf 'key\ttheme\tepic\tgoals\timpact\timpact_evidence\talignment\tdeps\tdup_of\tclose_flag\tclose_evidence\tnotes\n'"$KP"'-111\tKnowledge substrate\t'"$KP"'-100\tG7\t2\te\t0.5\t\t\tnone\t\tn\n' > "$p4051_plan/stage1/C01.tsv"
+    printf 'key\tuser_impact\tissue_plain\n'"$KP"'-111\tinternal\tA plain sentence.\n' > "$p4051_plan/stage1/C01.explain.tsv"
+    printf 'key\troi\tconfidence\teffort_mid\trank\tversion\tcommit\tslice_effort\tlayer\treason\n'"$KP"'-111\t1\t1\t1\t1\tv1.0.1\tcommitted\t\tbugs\twhy-one\n' > "$p4051_plan/stage3/placement.tsv"
     printf '{"stage":3}\n' > "$p4051_plan/stage3/meta.json"
-    echo one > "$p4051_mir/HIMMEL-111.md"
+    echo one > "$p4051_mir/${KP}-111.md"
     cat > "$p4051/qmd" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$QMD_CALLS"
@@ -462,7 +464,7 @@ STUB
     t4051 >/dev/null
     [ "$(wc -l < "$p4051_calls")" -eq "$n4051" ] && pass 'an unchanged index never relaunches qmd' || fail 'ok tick called qmd'
 
-    echo two >> "$p4051_mir/HIMMEL-111.md"
+    echo two >> "$p4051_mir/${KP}-111.md"
     contains 'stale but inside the minimum interval reads plan-index=ok:pending' "$(t4051)" ' plan-index=ok:pending'
     [ "$(wc -l < "$p4051_calls")" -eq "$n4051" ] && pass 'ok:pending launches no refresh' || fail 'pending tick called qmd'
     rm -f "$p4051_out/.last-run"
@@ -470,7 +472,7 @@ STUB
     wait4051
     not_contains 'the due refresh made the index healthy again' "$(t4051)" ' plan-index='
 
-    echo three >> "$p4051_mir/HIMMEL-111.md"; bump4051 three
+    echo three >> "$p4051_mir/${KP}-111.md"; bump4051 three
     rm -f "$p4051_out/.last-run"
     TICK_PLAN_INDEX_MIN_SECS=0 QMD_FAIL=1 t4051 >/dev/null
     wait4051
@@ -479,7 +481,7 @@ STUB
     t4051 >/dev/null; sleep 0.3
     [ "$(wc -l < "$p4051_calls")" -eq "$n4051" ] && pass 'a recent failure is not relaunched' || fail 'failure relaunched inside the backoff'
 
-    echo four >> "$p4051_mir/HIMMEL-111.md"; bump4051 four
+    echo four >> "$p4051_mir/${KP}-111.md"; bump4051 four
     rm -f "$p4051_out/.last-fail" "$p4051_out/.last-run"
     s4051=$SECONDS
     o4051="$(TICK_PLAN_INDEX_MIN_SECS=0 QMD_SLEEP=4 t4051)"
@@ -489,7 +491,7 @@ STUB
     contains 'while the refresh holds the lock the tick reads REFRESHING' "$(t4051)" ' plan-index=REFRESHING'
     wait4051
 
-    echo five >> "$p4051_mir/HIMMEL-111.md"
+    echo five >> "$p4051_mir/${KP}-111.md"
     mkdir "$p4051_out/.launch"; echo 77 > "$p4051_out/.last-run"
     n4051="$(wc -l < "$p4051_calls")"
     contains 'a held launch lock reads plan-index=REFRESHING' "$(TICK_PLAN_INDEX_MIN_SECS=0 t4051)" ' plan-index=REFRESHING'
@@ -502,7 +504,7 @@ STUB
     [ "$(cat "$p4051_out/.last-run" 2>/dev/null)" = 5 ] && [ ! -d "$p4051_out/.launch" ] && pass 'the wrapper records rc and releases .launch' || fail 'wrapper did not record rc / release .launch'
     rm -f "$p4051_out/.last-run" "$p4051_out/.last-fail"
 
-    echo refused >> "$p4051_mir/HIMMEL-111.md"
+    echo refused >> "$p4051_mir/${KP}-111.md"
     # shellcheck disable=SC2016  # $1 expands in the child bash
     bash "$wrap4059" "$p4051_out" bash -c 'echo "$1"; exit 1' _ 'a real failure line'
     [ "$(cat "$p4051_out/.last-fail" 2>/dev/null)" = 'a real failure line' ] && pass 'exit 1 still writes .last-fail' || fail 'exit 1 wrote no .last-fail'
@@ -590,7 +592,7 @@ contains 'verbose labels spare' \
 rm -f "$W/repo/scripts/lib/usage-monitor.sh"
 spare_has 'a missing usage-monitor.sh leaves spare= absent and the tick intact' "$(bash "$SUT")"
 
-d4568="$W/handover/HIMMEL-4568-N568-stale-ready-2026-10-06.md"
+d4568="$W/handover/${KP}-4568-N568-stale-ready-2026-10-06.md"
 head4568=0123456789abcdef0123456789abcdef01234567
 printf '%s\n' '# worker' '- 10:00 LIVE — working' "- 10:40 READY 4568 $head4568 GREEN" > "$d4568"
 tail4568() { bash "$SUT" --workers "$d4568" 2>/dev/null | sed -E 's/.* tails=([^ ]*) .*/\1/'; }
@@ -607,7 +609,7 @@ touch -d '31 minutes ago' "$d4568"
 [ "$(tail4568)" = N568:LIVE ] && printf 'ok - an old LIVE tail is never marked stale\n' || { fails=$((fails+1)); printf 'FAIL - old LIVE went stale\n'; }
 
 same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')"; fi; }
-d6292="$W/handover/HIMMEL-6292-N6292-acts-2026-10-19.md"
+d6292="$W/handover/${KP}-6292-N6292-acts-2026-10-19.md"
 head6292=0123456789abcdef0123456789abcdef01234567
 acts6292() { bash "$SUT" --workers "$d6292" 2>/dev/null | sed -n -E 's/.* acts=([^ ]*).*/\1/p'; }
 printf '%s\n' '# worker' '- 10:00 LIVE — working' "- 10:40 READY 6292 $head6292 GREEN" > "$d6292"
@@ -622,18 +624,18 @@ printf '%s\n' '# worker' '- 10:00 LIVE — working' > "$d6292"
 same 'acts= is absent for a worker with no actionable bullet' "$(acts6292)" ''
 
 pk_rows="$W/pool-series.rows"
-printf 'SERIES\tLOCAL\tHIMMEL-801,HIMMEL-802\tHigh\tv1\tfiles=a.sh\n%s\n%s\n%s\n%s\n%s\n' \
-    'STACKABLE HIMMEL-803 scripts/lib/a.sh' \
-    '# disposition HIMMEL-801 listed SERIES HIMMEL-801' \
-    '# disposition HIMMEL-803 stackable on N9 (2/4)' \
-    '# disposition HIMMEL-804 collision a.sh held by series s1' \
-    'LOCAL	HIMMEL-805	High	v1	plain row' > "$pk_rows"
+printf 'SERIES\tLOCAL\t'"$KP"'-801,'"$KP"'-802\tHigh\tv1\tfiles=a.sh\n%s\n%s\n%s\n%s\n%s\n' \
+    'STACKABLE '"$KP"'-803 scripts/lib/a.sh' \
+    '# disposition '"$KP"'-801 listed SERIES '"$KP"'-801' \
+    '# disposition '"$KP"'-803 stackable on N9 (2/4)' \
+    '# disposition '"$KP"'-804 collision a.sh held by series s1' \
+    'LOCAL	'"$KP"'-805	High	v1	plain row' > "$pk_rows"
 pk_out="$(bash "$SUT" --pool-dispositions < "$pk_rows" 2>/dev/null)"
-not_contains '(8349) a stackable-on ticket is not pool-unresolved' "$pk_out" 'pool-unresolved stackable HIMMEL-803 '
-not_contains '(8349) a ticket held by a series is not pool-unresolved' "$pk_out" 'pool-unresolved collision HIMMEL-804 '
-contains '(8349) a SERIES row prints its keys' "$pk_out" '# pool-keys 1 SERIES HIMMEL-801,HIMMEL-802'
-contains '(8349) a STACKABLE row prints its key' "$pk_out" '# pool-keys 2 STACKABLE HIMMEL-803'
-contains '(8349) a held-by-series disposition prints its key' "$pk_out" '# pool-keys 5 # HIMMEL-804'
+not_contains '(8349) a stackable-on ticket is not pool-unresolved' "$pk_out" 'pool-unresolved stackable '"$KP"'-803 '
+not_contains '(8349) a ticket held by a series is not pool-unresolved' "$pk_out" 'pool-unresolved collision '"$KP"'-804 '
+contains '(8349) a SERIES row prints its keys' "$pk_out" '# pool-keys 1 SERIES '"$KP"'-801,'"$KP"'-802'
+contains '(8349) a STACKABLE row prints its key' "$pk_out" '# pool-keys 2 STACKABLE '"$KP"'-803'
+contains '(8349) a held-by-series disposition prints its key' "$pk_out" '# pool-keys 5 # '"$KP"'-804'
 same '(8349) a plain row and a listed disposition print no pool-keys line' "$(printf '%s\n' "$pk_out" | grep -c '^# pool-keys ')" '3'
 
 dc_rel1='specs/decisions/chief-direction-2026-11-07-p1.md'
@@ -672,47 +674,47 @@ uw_mirror() {
 uw_live() { printf '%s\n' '# UW — CHIEF' '' '## Live state' '' "$@" '' '## Results' > "$uw_doc"; }
 uw_tick() { NEXT_DISPATCH_MIRROR="$uw_m" TMPDIR="$W/uw-tmp" TOKEN='' bash "$SUT" "$@" --doc "$uw_doc" 2>/dev/null; }
 uw_chains() { uw_tick --verbose | sed -n 's/^chains: //p'; }
-uw_mirror HIMMEL-1 'In Progress' '[]'
-uw_mirror HIMMEL-2 'To Do' '[]'
-uw_live 'pool-disposition: HIMMEL-2 question after HIMMEL-1 merges'
+uw_mirror $KP-1 'In Progress' '[]'
+uw_mirror $KP-2 'To Do' '[]'
+uw_live 'pool-disposition: '"$KP"'-2 question after '"$KP"'-1 merges'
 contains '(9860) an after disposition with no blocked-by link in the mirror prints chains=UNWIRED:1' "$(uw_tick)" ' chains=UNWIRED:1'
 contains '(9860) the verbose tick names the same unwired count' "$(uw_tick --verbose)" 'chains: UNWIRED:1'
-uw_mirror HIMMEL-2 'To Do' '["HIMMEL-1"]'
-not_contains '(9860) the wired twin (HIMMEL-2 blocked by HIMMEL-1 in the mirror) prints no UNWIRED value' "$(uw_tick)" 'UNWIRED'
-uw_mirror HIMMEL-2 'To Do' '[]'
-uw_mirror HIMMEL-1 'In Progress' '[]' '["HIMMEL-2"]'
-not_contains '(9860) a link read from the blocking side (HIMMEL-1 blocks HIMMEL-2) is wired too' "$(uw_tick)" 'UNWIRED'
-uw_mirror HIMMEL-1 'Done' '[]'
+uw_mirror $KP-2 'To Do' '["'"$KP"'-1"]'
+not_contains '(9860) the wired twin ('"$KP"'-2 blocked by '"$KP"'-1 in the mirror) prints no UNWIRED value' "$(uw_tick)" 'UNWIRED'
+uw_mirror $KP-2 'To Do' '[]'
+uw_mirror $KP-1 'In Progress' '[]' '["'"$KP"'-2"]'
+not_contains '(9860) a link read from the blocking side ('"$KP"'-1 blocks '"$KP"'-2) is wired too' "$(uw_tick)" 'UNWIRED'
+uw_mirror $KP-1 'Done' '[]'
 not_contains '(9860) a closed key does not count' "$(uw_tick)" 'UNWIRED'
-uw_mirror HIMMEL-1 'In Progress' '[]'
-uw_live 'pool-disposition: HIMMEL-2 slice after HIMMEL-1 lands'
+uw_mirror $KP-1 'In Progress' '[]'
+uw_live 'pool-disposition: '"$KP"'-2 slice after '"$KP"'-1 lands'
 contains '(9860) a slice disposition counts like a question disposition' "$(uw_tick)" ' chains=UNWIRED:1'
 uw_mirror MY_APP-110 'In Progress' '[]'
 uw_mirror MY_APP-101 'To Do' '[]'
 uw_live 'pool-disposition: MY_APP-101 question after MY_APP-110 merges'
 contains '(10193) an underscore project key is read like any other key' "$(uw_tick)" ' chains=UNWIRED:1'
 rm -f "$uw_m/MY_APP-110.md" "$uw_m/MY_APP-101.md"
-uw_live 'pool-disposition: HIMMEL-2 question when HIMMEL-1 merges'
+uw_live 'pool-disposition: '"$KP"'-2 question when '"$KP"'-1 merges'
 not_contains '(9860) a disposition with no after clause counts nothing' "$(uw_tick)" 'UNWIRED'
-uw_live 'pool-disposition: HIMMEL-2 question after HIMMEL-1 merges'
-chmod 000 "$uw_m/HIMMEL-2.md"
-if [ -r "$uw_m/HIMMEL-2.md" ]; then
-    rm -f "$uw_m/HIMMEL-2.md"
+uw_live 'pool-disposition: '"$KP"'-2 question after '"$KP"'-1 merges'
+chmod 000 "$uw_m/${KP}-2.md"
+if [ -r "$uw_m/${KP}-2.md" ]; then
+    rm -f "$uw_m/${KP}-2.md"
 fi
 not_contains '(9860) an unreadable mirror file counts nothing' "$(uw_tick)" 'UNWIRED'
-rm -f "$uw_m/HIMMEL-2.md"; uw_mirror HIMMEL-2 'To Do' '[]'
+rm -f "$uw_m/${KP}-2.md"; uw_mirror $KP-2 'To Do' '[]'
 mkdir -p "$W/uw-tmp/himmel-chain-links-$UID"
-printf '%s\n' 'HIMMEL-1 blocks HIMMEL-2' > "$W/uw-tmp/himmel-chain-links-$UID/$(realpath -- "$uw_doc" | sha256sum | cut -d' ' -f1)"
+printf '%s\n' ''"$KP"'-1 blocks '"$KP"'-2' > "$W/uw-tmp/himmel-chain-links-$UID/$(realpath -- "$uw_doc" | sha256sum | cut -d' ' -f1)"
 not_contains '(9860) a pair live-state.sh recorded as final counts nothing' "$(uw_tick)" 'UNWIRED'
 rm -rf "$W/uw-tmp"
-uw_mirror HIMMEL-5 'Done' '[]'
-printf '%s\n' '[{"name":"c","steps":[{"key":"HIMMEL-1"},{"key":"HIMMEL-5"}]}]' > "$W/uw-dir/focus-chains.json"
+uw_mirror $KP-5 'Done' '[]'
+printf '%s\n' '[{"name":"c","steps":[{"key":"'"$KP"'-1"},{"key":"'"$KP"'-5"}]}]' > "$W/uw-dir/focus-chains.json"
 contains '(9860) a stale focus chain and an unwired pair print chains=STALE:<n>/<m>,UNWIRED:<k>' "$(uw_tick)" ' chains=STALE:1/2,UNWIRED:1'
-uw_mirror HIMMEL-2 'To Do' '["HIMMEL-1"]'
+uw_mirror $KP-2 'To Do' '["'"$KP"'-1"]'
 uw_stale="$(uw_chains)"
-printf '%s\n' '[{"name":"c","steps":[{"key":"HIMMEL-1"},{"key":"HIMMEL-2"}]}]' > "$W/uw-dir/focus-chains.json"
+printf '%s\n' '[{"name":"c","steps":[{"key":"'"$KP"'-1"},{"key":"'"$KP"'-2"}]}]' > "$W/uw-dir/focus-chains.json"
 uw_ok="$(uw_chains)"
-printf '%s\n' '[{"name":"c","steps":[{"key":"HIMMEL-1"},{"key":"HIMMEL-99"}]}]' > "$W/uw-dir/focus-chains.json"
+printf '%s\n' '[{"name":"c","steps":[{"key":"'"$KP"'-1"},{"key":"'"$KP"'-99"}]}]' > "$W/uw-dir/focus-chains.json"
 uw_skip="$(uw_chains)"
 [ "$uw_stale|$uw_ok|$uw_skip" = 'STALE:1/2|ok|skip' ] && pass '(9860) with only a wired pair the STALE, ok and skip values stay byte-identical' || fail "(9860) with only a wired pair chains read $uw_stale|$uw_ok|$uw_skip, not STALE:1/2|ok|skip"
 rm -rf "$W/uw-tmp" "$W/uw-mirror" "$W/uw-dir"
@@ -737,7 +739,7 @@ ow_out="$(ow_tick)"
 contains '(10006) a keyless ticket row past 4 hours prints ACTION owed-stale= naming its id' "$ow_out" 'ACTION owed-stale=1:o4: '
 contains '(10006) the action names the owe.sh close command' "$ow_out" 'close --bucket'
 contains '(10006) the oldest age follows the 5 hour row' "$ow_out" ' owed=4:5h '
-bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id o4 --key HIMMEL-99999 > /dev/null
+bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id o4 --key $KP-99999 > /dev/null
 ow_out="$(ow_tick)"
 not_contains '(10006) closing the stale ticket with a key stops the owed-stale action' "$ow_out" 'ACTION owed-stale'
 contains '(10006) the closed row leaves the count' "$ow_out" ' owed=3:5h '
@@ -746,13 +748,13 @@ contains '(10006) OWED_STALE_SECS moves the stale line for a still-open ticket r
 ow_out="$(OWED_STALE_SECS=0090 ow_tick)"
 contains '(10006) a zero-padded OWED_STALE_SECS reads as decimal, not octal' "$ow_out" 'ACTION owed-stale=1:o1: a ticket you owe has no key after 0h'
 bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id o1 --key 0123abc > /dev/null
-for ow_id in o2 o3; do OWE_JIRA_CLI="$HERE/fixtures/jira-comments-stub.sh" OWE_STUB_DIR="$W" bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id "$ow_id" --key 0123abc --proof-result PASS --proof-artifact doc:1 --ticket HIMMEL-1 > /dev/null; done
+for ow_id in o2 o3; do OWE_JIRA_CLI="$HERE/fixtures/jira-comments-stub.sh" OWE_STUB_DIR="$W" bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id "$ow_id" --key 0123abc --proof-result PASS --proof-artifact doc:1 --ticket $KP-1 > /dev/null; done
 not_contains '(10006) every row closed hides owed=' "$(ow_tick)" ' owed='
 ow_yesterday="$(date -u -d yesterday +%F)"
 ow_tomorrow="$(date -u -d tomorrow +%F)"
-bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind step --key HIMMEL-10210 --text "run the live proof by $ow_tomorrow" >/dev/null
+bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind step --key $KP-10210 --text "run the live proof by $ow_tomorrow" >/dev/null
 not_contains '(10210) a future keyed step has no due event' "$(ow_tick)" 'ACTION owed-notify='
-bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind step --key HIMMEL-10210 --text "sign the spec by $ow_yesterday" >/dev/null
+bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind step --key $KP-10210 --text "sign the spec by $ow_yesterday" >/dev/null
 ow_out="$(ow_tick)"
 contains '(10210) a past-due keyed step raises owed-stale' "$ow_out" 'ACTION owed-stale=1:o6:'
 contains '(10210) the accepted due action is a durable notification input' "$ow_out" 'ACTION owed-notify=o7'
@@ -765,7 +767,7 @@ case "$ow_stale" in
 esac
 bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id o7 --key wake-delivered >/dev/null
 not_contains '(10210) acknowledged due action does not notify on every tick' "$(ow_tick)" 'ACTION owed-notify='
-bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind step --key HIMMEL-10210 --text 'date evidence missing' >/dev/null
+bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind step --key $KP-10210 --text 'date evidence missing' >/dev/null
 contains '(10210) missing due evidence is explicit reconciliation' "$(ow_tick)" 'ACTION owed-invalid=o8'
 ow_t="$(OWE_NOW_EPOCH="$(( $(date +%s) - 18000 ))" bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind ticket --text 'file the second lost ticket')"
 ow_s="$(bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind step --key drain-proof --text "run the drain proof by $ow_yesterday")"
