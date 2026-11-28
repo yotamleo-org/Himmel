@@ -18,9 +18,7 @@
 #                  where Codex loaded no project hook (hooks.json absent, or
 #                  Codex not trusting the folder) FAILs naming what is missing
 #                  instead of passing vacuously, and a pass names the hook that
-#                  fired. The bypass-hook-trust flag stays (a trusted folder is a
-#                  per-machine ~/.codex/config.toml entry this script must not
-#                  write); this check is what proves the flag worked.
+#                  fired.
 #   codex-replay   unavailable: the replay probe was removed with Windows.
 #                  A Codex run cannot pass without this positive control.
 #   claude-print   the claude CLI in print mode, same prompt -> same three
