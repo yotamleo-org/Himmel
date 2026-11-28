@@ -16,8 +16,7 @@
 # directory. With no installed_plugins.json to edit, such an entry is reported STALE and
 # skipped (exit 0). A path counts as gone only when nothing exists there and its nearest
 # existing ancestor can be searched: an entry under a directory this user cannot enter
-# is kept. The file has no lock, so run --apply while no claude session installs or
-# updates a plugin.
+# is kept.
 #
 # Test seams: HIMMEL_CLAUDE_BIN (the claude executable) and HIMMEL_INSTALLED_PLUGINS_JSON
 # (default ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/installed_plugins.json). Needs jq.
@@ -31,7 +30,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --apply) APPLY=1 ;;
         --plugin) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --plugin needs an id" >&2; exit 2; }; PLUGIN="$2"; shift ;;
-        -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
         *) echo "dedupe-plugin-installs: unknown argument '$1'" >&2; exit 2 ;;
     esac
     shift
