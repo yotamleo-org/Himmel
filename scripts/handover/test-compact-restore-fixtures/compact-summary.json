@@ -2,19 +2,27 @@
  "cwd": "/work/fixture",
  "dataFlowOn": true,
  "entrypoint": "cli",
- "gitBranch": "main",
+ "gitBranch": "HEAD",
  "isCompactSummary": true,
  "isSidechain": false,
  "isVisibleInTranscriptOnly": true,
  "message": {
-  "content": "This session is being continued from a previous conversation. SUMMARY-FIXTURE",
+  "content": "This session is being continued from a previous conversation that ran out of context. SUMMARY-FIXTURE",
   "role": "user"
  },
- "parentUuid": "00000000-0000-4000-8000-0000000000aa",
+ "parentUuid": "00000000-0000-4000-8000-0000000000b4",
+ "promptId": "00000000-0000-4000-8000-0000000000b5",
+ "rowSource": "local",
  "sessionId": "00000000-0000-4000-8000-000000000001",
+ "session_id": "00000000-0000-4000-8000-000000000001",
+ "slug": "fixture",
  "timestamp": "2026-11-28T10:00:00.000Z",
+ "turnPosition": {
+  "promptIndex": 1,
+  "turnIndex": 3
+ },
  "type": "user",
  "userType": "external",
- "uuid": "00000000-0000-4000-8000-0000000000aa",
+ "uuid": "00000000-0000-4000-8000-0000000000b1",
  "version": "2.1.332"
 }
