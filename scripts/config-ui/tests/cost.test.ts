@@ -422,6 +422,14 @@ test("cost route: a day with no route rows is nodata", () => {
   expect(buildRouteSection([call({})], LEDGER, "2026-10-01")).toMatchObject({ state: "nodata", lines: [], launches: 0 });
 });
 
+test("cost route: a day with ledger steps but no launch rows still shows its steps, and a row whose time is not text is ignored", () => {
+  const odd = { ...lrow({}), time: 1764000000 } as unknown as LedgerRow;
+  const s = buildRouteSection([], [...LEDGER, odd], DAY);
+  expect(s).toMatchObject({ state: "ok", day: DAY, launches: 0, lines: [] });
+  expect(s.steps).toEqual([{ authority: "evidence", steps: 2, chiefs: 2 }, { authority: "tier-line", steps: 1, chiefs: 1 }]);
+  expect(buildRouteSection([], [odd], DAY)).toMatchObject({ state: "nodata" });
+});
+
 test("cost route: readCost carries the route table read from records.jsonl and the ledger beside it", () => {
   const dir = mkdtempSync(join(tmpdir(), "cost-route-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));

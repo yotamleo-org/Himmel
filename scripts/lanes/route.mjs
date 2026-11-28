@@ -544,7 +544,7 @@ export function appendLedger(path, rows) {
 }
 
 export function pointerUsed(rows, authority, pointer, key) {
-  return rows.some((r) => r.event === 'step' && r.authority === authority && r.pointer === pointer && (r.key ?? '') !== key);
+  return rows.some((r) => r.event === 'step' && r.authority === authority && r.pointer === short(pointer) && (r.key ?? '') !== key);
 }
 
 const ASKED_FIELDS = [['kind', 'kind'], ['ticket', 'ticket'], ['leg', 'leg'], ['repo', 'repo'], ['phase', 'phase'], ['delta_class', 'delta_class'], ['head', 'head'], ['caller_model', 'model'], ['caller_effort', 'effort'], ['named_lane', 'lane'], ['agent_type', 'agent_type']];

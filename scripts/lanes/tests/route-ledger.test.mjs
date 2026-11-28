@@ -132,6 +132,17 @@ test('the same step verified twice under one tool_use_id is one row and allowed 
   assert.equal(ofEvent(ledger, 'refusal').at(-1).refusal, 'no-authority');
 });
 
+test('a pointer longer than the ledger keeps is still recognised as used under a new id', () => {
+  const ledger = fresh();
+  const prev = legDoc(`PROJ-77-N1-${'long'.repeat(40)}-2026-11-28.md`);
+  assert.ok(prev.length > 200, 'the pointer is longer than the ledger keeps');
+  assert.equal(helper(ledger, stepLine(prev), ['--tool-use-id', 'toolu_a', '--session', 's1']).status, 0);
+  assert.equal(ofEvent(ledger, 'step')[0].pointer.length, 200);
+  const reused = helper(ledger, stepLine(prev), ['--tool-use-id', 'toolu_b', '--session', 's1']);
+  assert.equal(reused.status, 1, reused.stdout + reused.stderr);
+  assert.equal(ofEvent(ledger, 'step').length, 1);
+});
+
 test('a forged row opens nothing', () => {
   const ledger = fresh();
   const missing = join(dir, 'never-written.md');

@@ -463,8 +463,8 @@ last_eff() {
 ROUTE_ROWS_JQ='
 def lc: ascii_downcase;
 def drift($am; $ae; $em; $ee):
-  if $am == null and $ae == null then "unasked"
-  elif $em == "unknown" or ($ae != null and $ee == "unknown") then "unknown"
+  if $em == "unknown" or ($ae != null and $ee == "unknown") then "unknown"
+  elif $am == null and $ae == null then "unasked"
   else (($am != null) and (($em | lc | contains($am | lc)) | not)) as $md
     | (($ae != null) and ($ee != $ae)) as $ed
     | if $md and $ed then "both" elif $md then "model" elif $ed then "effort" else "none" end end;
@@ -478,8 +478,9 @@ def mk($day; $tu; $call; $at; $src; $rid; $rule; $am; $ae; $eff):
     + { effective_model: $em, effective_effort: $ee, drift: drift($am; $ae; $em; $ee) };
 ( $launch[$session] ) as $l
 | ( if $l == null or $l.model == null or $l.model == "default" then null else $l.model end ) as $lm
-| mk(($top.ts // "")[0:10]; ""; "session"; null; (if $l then "launch" else "none" end); ($l.route_id // "none");
-     (if $l != null and $l.route_id != "none" then $led.by_route[$l.route_id].rule else null end); $lm; ($l.asked_effort // null); $top),
+| ( if $l != null and $l.route_id != "none" then $led.by_route[$l.route_id] else null end ) as $lr
+| ( if $lr != null then mk(($top.ts // "")[0:10]; ""; "session"; null; "ledger"; $l.route_id; $lr.rule; $lr.model; $lr.effort; $top)
+    else mk(($top.ts // "")[0:10]; ""; "session"; null; (if $l then "launch" else "none" end); ($l.route_id // "none"); null; $lm; ($l.asked_effort // null); $top) end ),
   ( $calls[] as $c
     | ( $led.by_tool[$c.id // ""] ) as $r
     | ( $pins[($c.st // $c.meta_type // "")] ) as $pin

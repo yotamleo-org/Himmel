@@ -293,14 +293,16 @@ const seen = (values: string[]) => {
 };
 
 export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], day?: string): RouteSection {
-  const days = [...new Set(calls.map((r) => r.day))].sort().reverse();
+  const dayOf = (l: LedgerRow) => (typeof l.time === "string" ? l.time.slice(0, 10) : "");
+  const ledgerDays = ledger.map(dayOf).filter((d) => DAY_RE.test(d));
+  const days = [...new Set([...calls.map((r) => r.day), ...ledgerDays])].sort().reverse();
   const picked = day ?? days[0] ?? null;
   const mine = picked ? calls.filter((r) => r.day === picked) : [];
-  if (!picked || !mine.length) return { state: "nodata", day: picked, ...ROUTE_EMPTY };
+  if (!picked || !days.includes(picked)) return { state: "nodata", day: picked, ...ROUTE_EMPTY };
 
   const ruleOf = new Map<string, string>();
   for (const l of ledger) if ((l.event === "ask" || l.event === "step") && l.route_id && l.rule) ruleOf.set(l.route_id, l.rule);
-  const firstDay = ledger.map((l) => (l.time ?? "").slice(0, 10)).filter((d) => DAY_RE.test(d)).sort()[0] ?? null;
+  const firstDay = [...ledgerDays].sort()[0] ?? null;
   type Group = { line: RouteLine; asked: string[]; effective: string[] };
   const groups = new Map<string, Group>();
   let noRoute = 0;
@@ -322,7 +324,7 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
   const lines = [...groups.values()].map((g) => ({ ...g.line, asked: seen(g.asked) || "not asked", effective: seen(g.effective) }))
     .sort((a, b) => b.launches - a.launches || a.id.localeCompare(b.id));
 
-  const stepRows = ledger.filter((l) => l.event === "step" && (l.time ?? "").slice(0, 10) === picked && l.authority);
+  const stepRows = ledger.filter((l) => l.event === "step" && dayOf(l) === picked && l.authority);
   const byAuthority = new Map<string, { steps: number; chiefs: Set<string> }>();
   for (const l of stepRows) {
     const a = byAuthority.get(l.authority!) ?? { steps: 0, chiefs: new Set<string>() };
@@ -331,7 +333,7 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
     byAuthority.set(l.authority!, a);
   }
   const steps = [...byAuthority].map(([authority, a]) => ({ authority, steps: a.steps, chiefs: a.chiefs.size })).sort((a, b) => b.steps - a.steps || a.authority.localeCompare(b.authority));
-  const buildsNoEstimate = ledger.filter((l) => l.event === "ask" && (l.time ?? "").slice(0, 10) === picked && l.asked?.kind === "build" && !l.asked.estimate).length;
+  const buildsNoEstimate = ledger.filter((l) => l.event === "ask" && dayOf(l) === picked && l.asked?.kind === "build" && !l.asked.estimate).length;
   return {
     state: "ok", day: picked, launches: mine.length, noRoute, drift: lines.reduce((a, l) => a + l.drift, 0), unknown: lines.reduce((a, l) => a + l.unknown, 0),
     lines, steps, buildsNoEstimate, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS,

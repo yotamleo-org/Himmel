@@ -1081,7 +1081,11 @@ rjshow() {
     | "\(.call)/\(.ask_source)/\(.route_id)/\(.rule // "-")/\(.asked_model // "-")/\(.asked_effort // "-")/\(.effective_model)/\(.effective_effort)/\(.drift)"'
 }
 rjrun --store "$RJSTORE" >/dev/null 2>&1 || true
-check "route-call: one row per session and per helper call (5)" "5" "$(rjrows | wc -l | tr -d ' ')"
+check "route-call: one row per session and per helper call (7)" "7" "$(rjrows | wc -l | tr -d ' ')"
+check "route-call: a helper with no ask, no pin and no join is unknown, never unasked or no drift" \
+  "helper/none/none/-/-/-/unknown/unknown/unknown" "$(rjshow $RJW toolu_rj4)"
+check "route-call: a launch whose route id the ledger knows is asked what the ledger says, not what the launch line says" \
+  "session/ledger/aaaaaaaaaaaa/F-J1/claude-opus-5-5/high/claude-opus-5-5/high/none" "$(rjshow 88888888-8888-4888-8888-888888888888 '')"
 check "route-call: a session with no launch route is unasked, never no drift" "session/none/none/-/-/-/claude-opus-5-5/high/unasked" "$(rjshow $RJW '')"
 check "route-call: a helper with no ledger row and no pinned call shows its agent definition's pin against what ran (both drift)" \
   "helper/pin/none/-/sonnet/medium/claude-opus-5-5/high/both" "$(rjshow $RJW toolu_rj1)"
@@ -1094,9 +1098,10 @@ check "route-call: a console's launch record gives route id and asked effort; th
 check "route-call: the agent type is kept on a helper row" "brief-drafter" "$(rjrows | jq -r 'select(.tool_use_id == "toolu_rj1") | .agent_type')"
 check "route-call: no prompt text in the store" "0" "$(grep -c 'RJPROMPTSENTINEL' "$RJSTORE/records.jsonl" || true)"
 rj_h="$(cksum < "$RJSTORE/records.jsonl")"
-rjrun --store "$RJSTORE" >/dev/null 2>&1 || true
+rj_rc=0; rjrun --store "$RJSTORE" >/dev/null 2>&1 || rj_rc=$?
+check "route-call: a second run succeeds" "0" "$rj_rc"
 check "route-call: a second run adds nothing (store byte-identical)" "$rj_h" "$(cksum < "$RJSTORE/records.jsonl")"
-check "route-call: --print shows the rows and writes no store" "5/no" \
+check "route-call: --print shows the rows and writes no store" "7/no" \
   "$(rjrun --print 2>/dev/null | jq -c 'select(.kind == "route-call")' | wc -l | tr -d ' ')/$([ -e "$RJH/.himmel" ] && echo yes || echo no)"
 check "route-call: usage-read still returns only ticket records" "0" "$(bash "$READ" --store "$RJSTORE" | jq -s '[.[] | select(.kind == "route-call")] | length')"
 
