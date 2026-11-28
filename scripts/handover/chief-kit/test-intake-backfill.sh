@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # test-intake-backfill.sh: intake-backfill.sh proposes a version for every open ticket with no fixVersion, from its
 # labels, priority, status and sector, and files nothing. Fixture: a small mirror and its versions file.
 #
@@ -54,9 +55,9 @@ has "a plain ticket in a quiet sector is proposed to the backlog" "$out" "$(prin
 has "a scope label for a released version does not place the ticket there" "$out" "$(printf '%s\tv1.0.1\toperator-directed' "$KP-713")"
 has "a scope label for an archived version does not place the ticket there" "$out" "$(printf '%s\tbacklog\tno-signal' "$KP-714")"
 has "a proposed label is not proof that an INTAKE was queued" "$out" "$(printf '%s\tv1.0.1\tproposed-label' "$KP-709")"
-lacks "a Done ticket is skipped" "$out" "HIMMEL-710"
-lacks "a Sub-task is skipped" "$out" "HIMMEL-711"
-lacks "a ticket already in a version is skipped" "$(printf '%s\n' "$out" | grep -v '^#')" "HIMMEL-712"
+lacks "a Done ticket is skipped" "$out" "$KP-710"
+lacks "a Sub-task is skipped" "$out" "$KP-711"
+lacks "a ticket already in a version is skipped" "$(printf '%s\n' "$out" | grep -v '^#')" "$KP-712"
 has "the total and the skipped proposals are counted" "$out" "# counts total=11 already-proposed-skipped=0 current=v1.0.1"
 has "the counts by proposed version" "$out" "# counts by proposed: backlog=4 v1.0.1=6 v1.2.0=1"
 has "the counts by basis" "$out" "# counts by basis: high-bug=1 in-progress=1 low-label=1 no-signal=3 operator-directed=2 proposed-label=1 scope-label=1 sector-active=1"
@@ -67,9 +68,9 @@ rc=0; cmds="$(bash "$SUT" --mirror "$M" --commands --release R-fixture 2>&1)" ||
 check "--commands exits 0" "0" "$rc"
 has "commands warn that ruled BACKLOG keys can reappear" "$cmds" 'already-ruled BACKLOG key can reappear'
 has "commands require history review before execution" "$cmds" 'review release request/ruling history before running'
-has "--commands prints the label command" "$cmds" "jira edit HIMMEL-701 --add-labels proposed-v1.0.1"
-has "--commands prints the INTAKE request for the proposed version" "$cmds" 'jira release request R-fixture --verb INTAKE --key HIMMEL-703 --to v1.2.0 --why "backfill: scope-label"'
-has "--commands prints a backlog proposal too" "$cmds" "jira edit HIMMEL-708 --add-labels proposed-backlog"
+has "--commands prints the label command" "$cmds" "jira edit $KP-701 --add-labels proposed-v1.0.1"
+has "--commands prints the INTAKE request for the proposed version" "$cmds" 'jira release request R-fixture --verb INTAKE --key '"$KP"'-703 --to v1.2.0 --why "backfill: scope-label"'
+has "--commands prints a backlog proposal too" "$cmds" "jira edit $KP-708 --add-labels proposed-backlog"
 
 H="$WORK/home"; C="$WORK/conf"; K="$WORK/cache"
 mkdir -p "$C" "$K" "$H/.himmel/state/jira-mirror"; : > "$K/.env"
@@ -99,17 +100,17 @@ mk 801 Task "To Do" Medium '["operator-directed"]' '[]' "Ship loop"
 M="$M_SAVE"
 printf 'v1.2 beta\tfalse\t\tfalse\n' > "$WORK/sp/HIMMEL.versions.tsv"
 spc="$(bash "$SUT" --mirror "$sp" --commands --release R-fixture 2>&1)"
-has "a version name with a space is quoted in the label command" "$spc" "jira edit HIMMEL-801 --add-labels 'proposed-v1.2 beta'"
-has "a version name with a space is quoted in the INTAKE request" "$spc" "jira release request R-fixture --verb INTAKE --key HIMMEL-801 --to 'v1.2 beta'"
+has "a version name with a space is quoted in the label command" "$spc" "jira edit $KP-801 --add-labels 'proposed-v1.2 beta'"
+has "a version name with a space is quoted in the INTAKE request" "$spc" "jira release request R-fixture --verb INTAKE --key $KP-801 --to 'v1.2 beta'"
 
 ur="$WORK/ur/HIMMEL"; mkdir -p "$ur"; cp "$sp"/*.md "$ur"/; cp "$WORK/sp/HIMMEL.versions.tsv" "$WORK/ur/HIMMEL.versions.tsv"
-ln -s "$WORK/ur/gone" "$ur/HIMMEL-802.md"
+ln -s "$WORK/ur/gone" "$ur/$KP-802.md"
 rc=0; urout="$(bash "$SUT" --mirror "$ur" 2>&1)" || rc=$?
 check "an unreadable ticket file exits 1 rather than yielding a short plan" "1" "$rc"
 has "and names the file" "$urout" "intake-backfill: cannot read"
 
-printf -- '---\nkey: "HIMMEL-803"\ntype: "Task"\nstatusCategory: "To Do"\nlabels: [broken\nfixVersions: []\n---\n' > "$ur/HIMMEL-803.md"
-rm -f "$ur/HIMMEL-802.md"
+printf -- '---\nkey: "'"$KP"'-803"\ntype: "Task"\nstatusCategory: "To Do"\nlabels: [broken\nfixVersions: []\n---\n' > "$ur/$KP-803.md"
+rm -f "$ur/$KP-802.md"
 rc=0; bash "$SUT" --mirror "$ur" >/dev/null 2>&1 || rc=$?
 check "a ticket with unparseable labels exits 1 rather than dropping out of the plan" "1" "$rc"
 
@@ -147,8 +148,8 @@ b1="$(bash "$SUT" --mirror "$bulk" --commands --release R-fixture --batch 1)"
 b6="$(bash "$SUT" --mirror "$bulk" --commands --release R-fixture --batch 6)"
 check "first batch prints only 20 requests" "20" "$(printf '%s\n' "$b1" | grep -c '^jira release request ')"
 check "last batch prints the remaining two" "2" "$(printf '%s\n' "$b6" | grep -c '^jira release request ')"
-has "proposed-only key gets a reasoned request" "$b1" 'HIMMEL-901 --to v1.0.1 --why "backfill: proposed-label"'
-has "residual gets a reasoned backlog request" "$b6" 'HIMMEL-1002 --to backlog --why "backfill: low-label"'
+has "proposed-only key gets a reasoned request" "$b1" ''"$KP"'-901 --to v1.0.1 --why "backfill: proposed-label"'
+has "residual gets a reasoned backlog request" "$b6" ''"$KP"'-1002 --to backlog --why "backfill: low-label"'
 lacks "batches never bypass RM admission" "$b1$b6" '--chief-override'
 
 U="$WORK/un/HIMMEL"; mkdir -p "$U"

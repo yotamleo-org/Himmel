@@ -13,6 +13,7 @@ import tempfile
 import unittest
 
 SUT = sys.argv.pop()
+KP = 'HIMMEL'
 
 
 class PushCheck(unittest.TestCase):
@@ -48,7 +49,7 @@ class PushCheck(unittest.TestCase):
                              'if len(args) > 1 and args[1] in data.get("hang", []): time.sleep(120)\n'
                              'if args[:2] == ["pr", "view"] and "headRefOid" in args: print(data["pr-heads"][args[2]]); sys.exit(0)\n'
                              'if args[:2] == ["pr", "list"]: print("42"); sys.exit(0)\n'
-                             'if args[:2] == ["pr", "view"]: print("feat(handover): [HIMMEL-7711] fixture"); sys.exit(0)\n'
+                             'if args[:2] == ["pr", "view"]: print("feat(handover): [' + KP + '-7711] fixture"); sys.exit(0)\n'
                              'if args[:2] == ["pr", "edit"]: sys.exit(0)\n'
                              'if args[:2] == ["repo", "view"]:\n'
                              '    with Path(__file__).with_name("repo-lookups").open("a") as log: log.write("lookup\\n")\n'
@@ -251,7 +252,7 @@ class PushCheck(unittest.TestCase):
         self.git('branch', '--set-upstream-to=origin/feat/himmel-7711-local')
         self.responses([self.pr(10, self.conflict, 'conflict')])
         title, body = self.root / 'title', self.root / 'body'
-        title.write_text('feat(handover): [HIMMEL-7711] fixture\n')
+        title.write_text('feat(handover): [' + KP + '-7711] fixture\n')
         body.write_text('Fixture body\n')
         env = dict(self.env, FORGE='github', CR_APP='0', WORKER_SESSION_JIRA_STATUS='0',
                    JIRA_PROJECT_KEY='HIMMEL')

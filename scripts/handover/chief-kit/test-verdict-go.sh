@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-append-results.sh
 # scripts/handover/chief-kit/test-verdict-go.sh - suite for verdict-go.sh
 # the one call from a judge verdict to the persisted verdict,
@@ -17,6 +18,7 @@
 #   VG. --doc reaches go.sh; a SENT GO prints `delivered`, anything else the worker message
 #
 # Hermetic: temp dir only. Platform guard: POSIX bash 3.2+.
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -145,9 +147,9 @@ run q6c NO-GO "$HEAD40" --pr 77 --evidence-file "$EV" --prior
 check "6c: --prior with no value rc 2" "$rc" 2
 check "6c: --prior with no value ran nothing" "$(cat "$LOG")" ""
 
-run q6d NO-GO "$HEAD40" --pr 77 --evidence-file "$EV" --residual-of HIMMEL-77
+run q6d NO-GO "$HEAD40" --pr 77 --evidence-file "$EV" --residual-of $KP-77
 check "6d: rc 0" "$rc" 0
-contains "6d: write-verdict gets --residual-of" "$log" "[--evidence-file] [$EV] [--residual-of] [HIMMEL-77]"
+contains "6d: write-verdict gets --residual-of" "$log" "[--evidence-file] [$EV] [--residual-of] [$KP-77]"
 run q6d NO-GO "$HEAD40" --pr 77 --evidence-file "$EV"
 lacks "6d: without --residual-of the flag is absent" "$log" "--residual-of"
 run q6d NO-GO "$HEAD40" --pr 77 --evidence-file "$EV" --residual-of bogus
@@ -178,7 +180,7 @@ printf 'Evidence read.\n\nresidual: x\n' > "$EVR"
 run q8b NO-GO "$HEAD40" --pr 77 --evidence-file "$EVR"
 check "8b: an unkeyed residual: line on a NO-GO rc 2" "$rc" 2
 check "8b: nothing ran" "$(cat "$LOG")" ""  # read-sink-ok: the test's own sandbox log
-printf '## Follow-ups\n\n- keyed HIMMEL-123 item\n- other item, no-ticket: operator accepted\n' > "$EVR"
+printf '## Follow-ups\n\n- keyed '"$KP"'-123 item\n- other item, no-ticket: operator accepted\n' > "$EVR"
 run q8c GO "$HEAD40" --pr 77 --evidence-file "$EVR"
 check "8c: keyed and no-ticket residuals rc 0" "$rc" 0
 contains "8c: write-verdict ran" "$log" "write-verdict"

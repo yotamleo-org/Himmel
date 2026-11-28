@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-append-results.sh
 # shellcheck disable=SC2012  # ls over fixture dirs whose names the suite chose
 # shellcheck disable=SC2030,SC2031  # verdict_rc's subshell is deliberate: its export must not leak
@@ -269,7 +270,7 @@ ${HASH}# Verdict
 
 **GO** for head \`$SHA_A\`.
 EOF"
-abs_call="bash $REPO/scripts/handover/chief-kit/write-verdict.sh j1979-never-denies NO-GO $SHA_A --pr 501 --evidence-file /tmp/claude-1000/j1979/evidence.md --judge HIMMEL-4689-judge-j1979"
+abs_call="bash $REPO/scripts/handover/chief-kit/write-verdict.sh j1979-never-denies NO-GO $SHA_A --pr 501 --evidence-file /tmp/claude-1000/j1979/evidence.md --judge $KP-4689-judge-j1979"
 for h in block-chokepoint-env-prefix guard-pr-check-literal block-edit-live-settings block-write-into-main-checkout guard-relay-writes; do
     if [ "$h" != guard-pr-check-literal ]; then
         rc=0; guard_rc "$h" "$call" || rc=$?
@@ -633,7 +634,7 @@ rc=0; wv q21p NO-GO "$SHA_A" --evidence-file "$evd/plain-ng.md" >/dev/null 2>&1 
 check "21: no --prior writes no prior or flipped line" "$(grep -c '^\(prior\|flipped\):' "$scope_dir/q21p/judge.md")" 0
 
 before_ls=$(ls "$scope_dir" | tr '\n' ' ')
-printf 'Evidence read.\n\n## Non-blocking\n\n- the parser misses a tab\n- HIMMEL-123 covers the rest\n' > "$evd/r-go-bad.md"
+printf 'Evidence read.\n\n## Non-blocking\n\n- the parser misses a tab\n- '"$KP"'-123 covers the rest\n' > "$evd/r-go-bad.md"
 rej "a GO with an unkeyed Non-blocking bullet" q22a GO "$evd/r-go-bad.md"
 printf 'class: option-parsing\n\nFollow-ups:\n1. tighten the regex\n' > "$evd/r-ng-bad.md"
 rej "a NO-GO with an unkeyed Follow-ups line" q22b NO-GO "$evd/r-ng-bad.md"
@@ -651,10 +652,10 @@ printf '## Non-blocking\n\n- thing; no-ticket:\n' > "$evd/r-empty-reason.md"
 rej "an empty no-ticket reason" q22f GO "$evd/r-empty-reason.md"
 printf '## Non-blocking\n\n- thing; no-ticket:   \r\n' > "$evd/r-empty-reason-crlf.md"
 rej "a whitespace-only CRLF no-ticket reason" q22g GO "$evd/r-empty-reason-crlf.md"
-printf '## Non-blocking\n\n- keyed HIMMEL-123 item\n- other item, no-ticket: operator accepted\n' > "$evd/r-ok.md"
+printf '## Non-blocking\n\n- keyed '"$KP"'-123 item\n- other item, no-ticket: operator accepted\n' > "$evd/r-ok.md"
 rc=0; wv q22h GO "$SHA_A" --evidence-file "$evd/r-ok.md" >/dev/null 2>&1 || rc=$?
 check "22: keyed and no-ticket residuals are written rc 0" "$rc" 0
-printf 'class: option-parsing\n\n**Follow-ups:**\n- HIMMEL-77 later\n' > "$evd/r-ng-ok.md"
+printf 'class: option-parsing\n\n**Follow-ups:**\n- '"$KP"'-77 later\n' > "$evd/r-ng-ok.md"
 rc=0; wv q22i NO-GO "$SHA_A" --evidence-file "$evd/r-ng-ok.md" >/dev/null 2>&1 || rc=$?
 check "22: a keyed NO-GO residual is written rc 0" "$rc" 0
 printf '## Evidence\n\n- a follow-up is mentioned in prose here\n- residual risk is low\n' > "$evd/r-other-heading.md"
@@ -668,20 +669,20 @@ printf 'Evidence read.\r\n\r\nresidual: x\r\n' > "$evd/r-line-crlf-bad.md"
 rej "a CRLF residual: line with no key" q22o GO "$evd/r-line-crlf-bad.md"
 printf 'residual: x -- no-ticket:\n' > "$evd/r-line-empty.md"
 rej "a residual: line with an empty no-ticket reason" q22p GO "$evd/r-line-empty.md"
-printf 'residual: x — ticket: HIMMEL-1.\n' > "$evd/r-line-ok1.md"
+printf 'residual: x — ticket: '"$KP"'-1.\n' > "$evd/r-line-ok1.md"
 rc=0; wv q22q GO "$SHA_A" --evidence-file "$evd/r-line-ok1.md" >/dev/null 2>&1 || rc=$?
 check "22: a keyed residual: line is written rc 0" "$rc" 0
 printf 'residual: x -- no-ticket: y\n' > "$evd/r-line-ok2.md"
 rc=0; wv q22r GO "$SHA_A" --evidence-file "$evd/r-line-ok2.md" >/dev/null 2>&1 || rc=$?
 check "22: a no-ticket residual: line is written rc 0" "$rc" 0
-printf '## Residuals:\n\nresidual: keyed HIMMEL-2\n' > "$evd/r-line-heading-ok.md"
+printf '## Residuals:\n\nresidual: keyed '"$KP"'-2\n' > "$evd/r-line-heading-ok.md"
 rc=0; wv q22s GO "$SHA_A" --evidence-file "$evd/r-line-heading-ok.md" >/dev/null 2>&1 || rc=$?
 check "22: a keyed residual: line under a Residuals heading is written rc 0" "$rc" 0
 printf '## Residuals:\n\nresidual: unkeyed under heading\n' > "$evd/r-line-heading-bad.md"
 rej "an unkeyed residual: line under a Residuals heading" q22t GO "$evd/r-line-heading-bad.md"
-printf '## Non-blocking\n\n- HIMMEL-9 filed\n\n- loose item with no key\n' > "$evd/r-loose-bad.md"
+printf '## Non-blocking\n\n- '"$KP"'-9 filed\n\n- loose item with no key\n' > "$evd/r-loose-bad.md"
 rej "an unkeyed bullet after a blank line in a loose list" q22l GO "$evd/r-loose-bad.md"
-printf '## Non-blocking\n\n- HIMMEL-9 filed\n\nThe next paragraph is plain prose.\n- stray bullet after a blank-terminated block\n' > "$evd/r-block-end.md"
+printf '## Non-blocking\n\n- '"$KP"'-9 filed\n\nThe next paragraph is plain prose.\n- stray bullet after a blank-terminated block\n' > "$evd/r-block-end.md"
 rc=0; wv q22k GO "$SHA_A" --evidence-file "$evd/r-block-end.md" >/dev/null 2>&1 || rc=$?
 check "22: a bullet after the residual block ended is not refused" "$rc" 0
 
@@ -689,9 +690,9 @@ rdlog="$tmp/rd-jira.log"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' "$rdlog" > "$tmp/rd-jira"
 chmod +x "$tmp/rd-jira"
 rdwv() { WV_JIRA_CMD="$tmp/rd-jira" wv "$@"; }
-printf 'Evidence read.\n\n## Non-blocking\n\n- HIMMEL-901 tighten the regex\n- other thing, no-ticket: operator accepted\n' > "$evd/rd-ev1.md"
+printf 'Evidence read.\n\n## Non-blocking\n\n- '"$KP"'-901 tighten the regex\n- other thing, no-ticket: operator accepted\n' > "$evd/rd-ev1.md"
 : > "$rdlog"
-rc=0; rdwv q23a GO "$SHA_A" --evidence-file "$evd/rd-ev1.md" --residual-of HIMMEL-900 >/dev/null 2>&1 || rc=$?
+rc=0; rdwv q23a GO "$SHA_A" --evidence-file "$evd/rd-ev1.md" --residual-of $KP-900 >/dev/null 2>&1 || rc=$?
 check "23: --residual-of is accepted rc 0" "$rc" 0
 check "23: a keyed residual is stamped through the verb" "$(grep -c "^edit $KP-901 --residual-of $KP-900\$" "$rdlog")" 1
 check "23: the verb call is the only call, one per keyed residual" "$(wc -l < "$rdlog" | tr -d ' ')" 1
@@ -702,21 +703,21 @@ check "23: without --residual-of nothing is stamped" "$(wc -l < "$rdlog" | tr -d
 rc=0; rdwv q23e GO "$SHA_A" --evidence-file "$evd/rd-ev1.md" --residual-of bogus >/dev/null 2>&1 || rc=$?
 check "23: a --residual-of that is not a ticket key is refused rc 2" "$rc" 2
 check "23: a refused --residual-of makes no verb call" "$(wc -l < "$rdlog" | tr -d ' ')" 0
-printf 'Evidence read.\n\n## Non-blocking\n\n- HIMMEL-901 follow-up to HIMMEL-900\n- HIMMEL-910 again\n' > "$evd/rd-ev3.md"
+printf 'Evidence read.\n\n## Non-blocking\n\n- '"$KP"'-901 follow-up to '"$KP"'-900\n- '"$KP"'-910 again\n' > "$evd/rd-ev3.md"
 : > "$rdlog"
-rc=0; rdwv q23g GO "$SHA_A" --evidence-file "$evd/rd-ev3.md" --residual-of HIMMEL-900 >/dev/null 2>&1 || rc=$?
+rc=0; rdwv q23g GO "$SHA_A" --evidence-file "$evd/rd-ev3.md" --residual-of $KP-900 >/dev/null 2>&1 || rc=$?
 check "23: only the first key on a residual line is stamped" "$(grep -c "^edit $KP-901 --residual-of" "$rdlog")" 1
 check "23: a contextual parent key on a residual line is not stamped" "$(grep -c "^edit $KP-900 " "$rdlog")" 0
 check "23: the second residual line is stamped too" "$(grep -c "^edit $KP-910 --residual-of $KP-900\$" "$rdlog")" 1
-printf 'Evidence read.\n\n## Non-blocking\n\n- HIMMEL-900 the parent itself\n' > "$evd/rd-ev4.md"
+printf 'Evidence read.\n\n## Non-blocking\n\n- '"$KP"'-900 the parent itself\n' > "$evd/rd-ev4.md"
 : > "$rdlog"
-rc=0; rdwv q23h GO "$SHA_A" --evidence-file "$evd/rd-ev4.md" --residual-of HIMMEL-900 >/dev/null 2>&1 || rc=$?
+rc=0; rdwv q23h GO "$SHA_A" --evidence-file "$evd/rd-ev4.md" --residual-of $KP-900 >/dev/null 2>&1 || rc=$?
 check "23: the --residual-of parent is never relabelled" "$(wc -l < "$rdlog" | tr -d ' ')" 0
 printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/rd-jira-fail"
 chmod +x "$tmp/rd-jira-fail"
-rc=0; out=$(WV_JIRA_CMD="$tmp/rd-jira-fail" wv q23f GO "$SHA_A" --evidence-file "$evd/rd-ev1.md" --residual-of HIMMEL-900 2>&1) || rc=$?
+rc=0; out=$(WV_JIRA_CMD="$tmp/rd-jira-fail" wv q23f GO "$SHA_A" --evidence-file "$evd/rd-ev1.md" --residual-of $KP-900 2>&1) || rc=$?
 check "23: a failing verb still writes the verdict rc 0" "$rc" 0
-contains "23: a failing verb warns to stamp by hand" "$out" "could not stamp HIMMEL-901"
+contains "23: a failing verb warns to stamp by hand" "$out" "could not stamp $KP-901"
 check "23: the writer holds no depth arithmetic or mirror read" "$(grep -c 'residual-depth\|WV_MIRROR\|jira-mirror' "$SCRIPT")" 0
 
 strict_bad=0 strict_n=0
@@ -913,10 +914,10 @@ printf '# more\n' >> "$cx/a.sh"
 cx_git commit -qam change
 H28=$(cx_git rev-parse HEAD)
 ceil_secret="the a.sh helper never handles CRLF"
-printf 'id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote\nC-0001\ta.sh\tdo_a\t%s\ta CRLF report\tHIMMEL-1\topen\t2026-11-08\t\t\n' "$ceil_secret" > "$tmp/ceilings28.tsv"
+printf 'id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote\nC-0001\ta.sh\tdo_a\t%s\ta CRLF report\t'"$KP"'-1\topen\t2026-11-08\t\t\n' "$ceil_secret" > "$tmp/ceilings28.tsv"
 printf 'Checked a.sh.\n' > "$evd/ev28.md"
 printf 'class: other\nclass-reason: fixture\nChecked a.sh.\n' > "$evd/ev28n.md"
-ids28=$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')
+ids28=$(printf 'C-0001\ta.sh\tdo_a\t'"$KP"'-1')
 above28() { awk '/^Checked a\.sh\.$/ { exit } { print }' "$1"; }
 for ans in GO NO-GO; do
     evf="$evd/ev28.md"; [ "$ans" = NO-GO ] && evf="$evd/ev28n.md"

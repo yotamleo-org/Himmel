@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
+KP=HIMMEL
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
@@ -78,7 +79,7 @@ spec() {
     python3 -I -c '
 import json, sys
 f, qid, pr, head, dc = sys.argv[1:6]
-s = {"qid": qid, "ticket": "HIMMEL-11268", "question": "Does the change hold?", "reason": "shadow", "prior": "no prior desk judge on this PR",
+s = {"qid": qid, "ticket": "'"$KP"'-11268", "question": "Does the change hold?", "reason": "shadow", "prior": "no prior desk judge on this PR",
      "tier": {"category": "design", "reason": "fixture"}, "pr": int(pr), "head": head, "evidence": [{"item": "diff", "for": "the change"}]}
 if dc:
     s["delta_class"] = dc

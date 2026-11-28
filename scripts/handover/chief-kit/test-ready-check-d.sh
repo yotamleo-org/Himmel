@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2034,SC2153,SC2154
+KP=HIMMEL
 set -uo pipefail
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
@@ -370,7 +371,7 @@ reset_stubs
 
 DEP_BRANCH="dependabot/pip/marketplace/plugins/obsidian-triage/tools/numpy-2.5.4"
 DEP_FILES="marketplace/plugins/obsidian-triage/tools/requirements-whisper.txt"
-DEP_COMMITS='[{"messageHeadline":"chore(deps): [HIMMEL-7588] Bump numpy in /marketplace/plugins/obsidian-triage/tools","messageBody":"Bumps [numpy](https://github.com/numpy/numpy) from 2.5.3 to 2.5.4.\n- [Release notes](https://github.com/numpy/numpy/releases)\n\nSigned-off-by: dependabot[bot] <support@github.com>"}]'
+DEP_COMMITS='[{"messageHeadline":"chore(deps): ['"$KP"'-7588] Bump numpy in /marketplace/plugins/obsidian-triage/tools","messageBody":"Bumps [numpy](https://github.com/numpy/numpy) from 2.5.3 to 2.5.4.\n- [Release notes](https://github.com/numpy/numpy/releases)\n\nSigned-off-by: dependabot[bot] <support@github.com>"}]'
 # shellcheck disable=SC2016  # the backticks are Dependabot's literal body text
 DEP_BODY='Bumps [numpy](https://github.com/numpy/numpy) from 2.5.3 to 2.5.4.\n\nDependabot will resolve any conflicts with this PR as long as you dont alter it yourself. You can also trigger a rebase manually by commenting `@dependabot rebase`.\n'
 seed_dependabot_go() {
@@ -437,7 +438,7 @@ dep_fixture; STUB_COMMITS='[{"messageHeadline":"chore(deps): Bump numpy in /mark
 rc=0; out="$(run)" || rc=$?
 contains "dependabot: a subject without a key still fails row 6" "$out" "[FAIL] 6."
 
-dep_fixture; STUB_BODY='## Ticket coverage\n- bump numpy: deferred -> HIMMEL-51\n'
+dep_fixture; STUB_BODY='## Ticket coverage\n- bump numpy: deferred -> '"$KP"'-51\n'
 rc=0; out="$(run)" || rc=$?
 contains "dependabot: an own coverage section is still validated" "$out" "[FAIL] 7."
 
@@ -476,13 +477,13 @@ rc=0; out="$(run)" || rc=$?
 contains "red-line: RED arrow GREEN on one line passes row 13" "$out" "[PASS] 13."
 
 reset_stubs; STUB_RED=; STUB_FILES="docs/handover/running-a-chief.md"
-STUB_COMMITS='[{"messageHeadline":"docs: [HIMMEL-1] note","messageBody":""}]'
+STUB_COMMITS='[{"messageHeadline":"docs: ['"$KP"'-1] note","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
 check "red-line: a doc-only PR with no RED line exits 0" "$rc" "0"
 contains "red-line: a doc-only PR is exempt from row 13" "$out" "[PASS] 13."
 
 reset_stubs; STUB_RED=; STUB_FILES="scripts/telegram/README.md"
-STUB_COMMITS='[{"messageHeadline":"docs: [HIMMEL-1] note","messageBody":""}]'
+STUB_COMMITS='[{"messageHeadline":"docs: ['"$KP"'-1] note","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
 contains "red-line: markdown under scripts/ is doc-only too" "$out" "[PASS] 13."
 
@@ -499,8 +500,8 @@ rc=0; out=$(cd "$REPO" && STUB_BODY="$GREEN_BODY" STUB_RED="" STUB_TRUST_LIST_FI
 notcontains "red-line: --only 7 does not run row 13" "$out" "13."
 
 jira_db_bug_rows
-BO_BUG='fix(x): [HIMMEL-900] thing'
-BO_TASK='fix(x): [HIMMEL-901] thing'
+BO_BUG='fix(x): ['"$KP"'-900] thing'
+BO_TASK='fix(x): ['"$KP"'-901] thing'
 BO_NONE="$BO_COV"
 BO_BAD="${BO_COV}bug-origin: #12 test-gap\n"
 BO_DUP="${BO_COV}bug-origin: #12 test-gap — x\nbug-origin: #13 design-gap — y\n"
@@ -550,13 +551,13 @@ for bo_m in run run7; do
     contains "bug-origin empty body warns none ($bo_m)" "$(STUB_BODY='' STUB_RED='' STUB_PR_TITLE="$BO_BUG" "$bo_m" || true)" '[WARN] 14. bug-origin: none'
     STUB_BODY="$BO_NONE" STUB_PR_TITLE="$BO_TASK" bo_row "bug-origin non-Bug passes" "$bo_m" "$BO_NOTBUG"
     STUB_BODY="$BO_NONE" STUB_PR_TITLE='chore: tidy with no key' bo_row "bug-origin no key in title" "$bo_m" "$BO_NOTBUG"
-    STUB_BODY="$BO_NONE" STUB_PR_TITLE='fix(x): [HIMMEL-901] [HIMMEL-900] thing' bo_row "bug-origin first key only" "$bo_m" "$BO_NOTBUG"
+    STUB_BODY="$BO_NONE" STUB_PR_TITLE='fix(x): ['"$KP"'-901] ['"$KP"'-900] thing' bo_row "bug-origin first key only" "$bo_m" "$BO_NOTBUG"
     STUB_BODY="$BO_NONE" STUB_PR_TITLE="$BO_TASK" STUB_PR_BRANCH='fix/himmel-900-thing' bo_row "bug-origin title key beats branch key" "$bo_m" "$BO_NOTBUG"
     STUB_BODY="$BO_NONE" STUB_PR_TITLE="$BO_BUG" STUB_PR_BRANCH='fix/himmel-901-thing' bo_row "bug-origin title key beats branch key, reversed" "$bo_m" '[WARN] 14. bug-origin: none'
     bo_marked="${BO_COV}READY-CHECK FAIL\nCOVERAGE-LINT FAIL\nbug-origin: #12 test-gap — READY-CHECK FAIL\n"
-    STUB_BODY="$bo_marked" STUB_PR_TITLE='fix(x): [HIMMEL-902] READY-CHECK FAIL COVERAGE-LINT FAIL' bo_row "bug-origin marker text in body is inert" "$bo_m" "$BO_PRESENT"
+    STUB_BODY="$bo_marked" STUB_PR_TITLE='fix(x): ['"$KP"'-902] READY-CHECK FAIL COVERAGE-LINT FAIL' bo_row "bug-origin marker text in body is inert" "$bo_m" "$BO_PRESENT"
     if [ -n "$BO_TIMEOUT_BIN" ]; then
-        STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_BUG" STUB_JIRA_SLEEP_KEY=HIMMEL-900 bo_row "bug-origin sleeping jira" "$bo_m" "$BO_NOTCHECKED"
+        STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_BUG" STUB_JIRA_SLEEP_KEY=$KP-900 bo_row "bug-origin sleeping jira" "$bo_m" "$BO_NOTCHECKED"
         check "bug-origin sleeping jira ($bo_m): bounded under 25 s" "$([ "$BO_ELAPSED" -lt 25 ] && echo yes || echo "no: $BO_ELAPSED s")" "yes"
     else
         echo "ok - bug-origin sleeping jira ($bo_m): SKIP no timeout binary"
@@ -575,9 +576,9 @@ contains "bug-origin null body warns none" "$(STUB_BODY="$BO_COV" STUB_BODY_NULL
 contains "bug-origin null body in full mode: not checked" "$(STUB_BODY="$BO_COV" STUB_BODY_NULL=1 STUB_PR_TITLE="$BO_BUG" run || true)" '[WARN] 14. bug-origin not checked: title'
 
 reset_stubs
-out="$(STUB_BODY="${BO_COV}READY-CHECK FAIL\n" STUB_PR_TITLE='fix(x): [HIMMEL-902] READY-CHECK FAIL' run7)" || true
+out="$(STUB_BODY="${BO_COV}READY-CHECK FAIL\n" STUB_PR_TITLE='fix(x): ['"$KP"'-902] READY-CHECK FAIL' run7)" || true
 notcontains "bug-origin output quotes nothing: READY-CHECK" "$(line14 "$out")" "READY-CHECK"
-notcontains "bug-origin output quotes nothing: the key" "$(line14 "$out")" "HIMMEL-902"
+notcontains "bug-origin output quotes nothing: the key" "$(line14 "$out")" "$KP-902"
 check "bug-origin marker text: last line is the real marker" "$(last_line "$out")" "COVERAGE-LINT PASS"
 
 reset_stubs

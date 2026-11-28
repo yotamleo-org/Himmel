@@ -7,6 +7,7 @@
 #
 # PLATFORM GUARD: The chief kit is Linux-only.
 # shellcheck disable=SC2015,SC2016  # `[ cond ] && pass || fail`: pass() cannot fail; single-quoted stub bodies expand at run time
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -83,7 +84,7 @@ konsole() { printf '%s 1 %s konsole --separate --workdir /x -p tabtitle=%s -e en
 child() { printf '%s %s 3600 claude --model m -n %s\n' "$1" "$2" "$3"; }
 run() { bash "$SUT" --workers "$1" 2>/dev/null; }
 
-dead="HIMMEL-9801-N801-dead"
+dead="$KP-9801-N801-dead"
 d_free="$(mkleg 801-N801-dead '- 10:00 LIVE — x')"
 d_held="$(mkleg 810-N810-held)"
 d_rel="$(mkleg 811-N811-relaunched)"
@@ -100,13 +101,13 @@ out="$(run "$d_free")"
 check 'a worker konsole with a live child has no deadwin field' '' "$(field deadwin "$out")"
 check 'a live window is never signalled' '' "$(cat "$KILLLOG")"
 
-konsole 5004 "HIMMEL-9810-N810-held" > "$W/ps3.txt"
+konsole 5004 "$KP-9810-N810-held" > "$W/ps3.txt"
 export PS_FIXTURE="$W/ps3.txt"; : > "$KILLLOG"; rm -f "$TICK_STATE_DIR/tick-deadwin-closed"
 out="$(run "$d_held")"
 check 'a dead window whose lock is held and has no relaunch is reported held' 'N810:held' "$(field deadwin "$out")"
 check 'a held dead window is not signalled' '' "$(cat "$KILLLOG")"
 
-{ konsole 5005 "HIMMEL-9811-N811-relaunched"; konsole 5006 "HIMMEL-9811-N811-relaunched-r1"; child 5007 5006 "HIMMEL-9811-N811-relaunched-r1"; } > "$W/ps4.txt"
+{ konsole 5005 "$KP-9811-N811-relaunched"; konsole 5006 "$KP-9811-N811-relaunched-r1"; child 5007 5006 "$KP-9811-N811-relaunched-r1"; } > "$W/ps4.txt"
 export PS_FIXTURE="$W/ps4.txt"; : > "$KILLLOG"; rm -f "$TICK_STATE_DIR/tick-deadwin-closed"
 out="$(run "$d_rel")"
 check 'a dead window with a live -r<n> relaunch is closed even while the lock is held' 'N811:closed' "$(field deadwin "$out")"
@@ -135,7 +136,7 @@ export PS_FIXTURE="$W/ps-none.txt"
 check 'a closed window is re-reported on the next tick once it left ps' 'N801:closed' "$(field deadwin "$(run "$d_free")")"
 check 'the closed report expires after TICK_DEADWIN_KEEP' '' "$(field deadwin "$(TICK_DEADWIN_KEEP=0 run "$d_free")")"
 
-{ konsole 5011 "HIMMEL-9811-N811-relaunched-r1"; konsole 5012 "HIMMEL-9811-N811-relaunched-r2"; child 5013 5012 "HIMMEL-9811-N811-relaunched-r2"; } > "$W/ps8.txt"
+{ konsole 5011 "$KP-9811-N811-relaunched-r1"; konsole 5012 "$KP-9811-N811-relaunched-r2"; child 5013 5012 "$KP-9811-N811-relaunched-r2"; } > "$W/ps8.txt"
 export PS_FIXTURE="$W/ps8.txt"; : > "$KILLLOG"; rm -f "$TICK_STATE_DIR/tick-deadwin-closed"
 out="$(run "$d_rel")"
 check 'a dead -r1 window with a live -r2 window is closed' 'N811:closed' "$(field deadwin "$out")"

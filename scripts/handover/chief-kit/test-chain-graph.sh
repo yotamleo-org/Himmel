@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # test-chain-graph.sh — Hermetic tests for chain-graph.py. Local git fixtures in a temp repo;
 # gh and the jira CLI are stubs reading a fixture dir (CHAIN_GRAPH_GH / CHAIN_GRAPH_JIRA), so the suite
 # never touches the network, Jira or GitHub.
 #
 # PLATFORM GUARD: The chief kit is Linux-only; this suite exercises a kit script.
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -171,9 +173,9 @@ ttedge "$SUT" "$W/emptyroot" CG_REAL_GH="$W/bin/gh" GH_ENV_FILE="$W/envq" CHAIN_
 same 'S7 CHAIN_GRAPH_GH set: the gh child also runs with GH_READ_QUIET=1' "$(cat "$W/envq")" 1
 same 'S7 CHAIN_GRAPH_GH set: the helper is not used (no tok line logged)' "$(ttlog '^tok=')" 0
 
-printf '1\tBlocks\tinward=HIMMEL-909\toutward=HIMMEL-910\tHIMMEL-909 blocks HIMMEL-910\n' > "$F/links-HIMMEL-909.txt"
+printf '1\tBlocks\tinward='"$KP"'-909\toutward='"$KP"'-910\t'"$KP"'-909 blocks '"$KP"'-910\n' > "$F/links-$KP-909.txt"
 same 'H1: Jira Blocks link (D1) beats independent' "$(edge 9 10)" 'H1 D1 #9 #10'
-rm -f "$F/links-HIMMEL-909.txt"
+rm -f "$F/links-$KP-909.txt"
 
 same 'cache: same verdict on a repeat call' "$(edge 1 2)" 'S1 D4 #1 #2'
 
@@ -226,19 +228,19 @@ printf 'other.txt\tmodified\t\n' > "$F/files-1.tsv"
 same 'cache: the API list for PR 1 says independent' "$(edge 1 2)" 'independent  #1 #2'
 same 'a pinned head does not reuse the cached API list' "$(edge 1 2 --head "1=$(g rev-parse s1a)")" 'S1 D4 #1 #2'
 
-printf '1\tBlocks\tinward=HIMMEL-901\toutward=HIMMEL-902\tHIMMEL-901 blocks HIMMEL-902\n' > "$F/links-HIMMEL-901.txt"
-printf '1\tBlocks\tinward=HIMMEL-902\toutward=HIMMEL-901\tHIMMEL-902 blocks HIMMEL-901\n' > "$F/links-HIMMEL-902.txt"
+printf '1\tBlocks\tinward='"$KP"'-901\toutward='"$KP"'-902\t'"$KP"'-901 blocks '"$KP"'-902\n' > "$F/links-$KP-901.txt"
+printf '1\tBlocks\tinward='"$KP"'-902\toutward='"$KP"'-901\t'"$KP"'-902 blocks '"$KP"'-901\n' > "$F/links-$KP-902.txt"
 out="$(python3 "$SUT" --prs 1,2 --base main --repo-dir "$R" --cache-dir "$W/cache" 2>&1)"
 contains 'a mutual Jira Blocks link is named a cycle' "$out" 'cycle'
 cyc="$(python3 "$SUT" --prs 1,2 --base main --repo-dir "$R" --cache-dir "$W/cache" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["edges"][0]["cycle"])')"
 same 'the JSON edge carries cycle for a mutual Blocks link' "$cyc" 'True'
-rm -f "$F/links-HIMMEL-901.txt" "$F/links-HIMMEL-902.txt"
+rm -f "$F/links-$KP-901.txt" "$F/links-$KP-902.txt"
 
 g checkout -q -b merged11 main
-g merge -q --squash ra; g commit -q -m "[HIMMEL-911] ra (#11)"
+g merge -q --squash ra; g commit -q -m "[$KP-911] ra (#11)"
 M11="$(g rev-parse HEAD)"
 g checkout -q main
-printf '{"number":11,"title":"[HIMMEL-911] ra","headRefOid":"%s","headRefName":"ra","state":"MERGED","mergeCommit":{"oid":"%s"}}\n' "$(g rev-parse ra)" "$M11" > "$F/pr-11.json"
+printf '{"number":11,"title":"['"$KP"'-911] ra","headRefOid":"%s","headRefName":"ra","state":"MERGED","mergeCommit":{"oid":"%s"}}\n' "$(g rev-parse ra)" "$M11" > "$F/pr-11.json"
 pair() { python3 "$SUT" --pair "$@" --repo-dir "$R" --cache-dir "$W/cache" --json 2>"$W/err"; }
 rm -rf "$W/cache"; mkdir "$W/cache"
 pj="$(pair "11@$(g rev-parse ra)" 12)"

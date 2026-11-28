@@ -15,6 +15,7 @@ import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
+KP = 'HIMMEL'
 
 SCHEDULE_DRIVER = '''
 import importlib.util, os, sys, time
@@ -467,7 +468,7 @@ echo 'HANDLED close-wrapped'
             right.close()
 
     def test_silent_helper_result_for_a_keyed_worker_rides_a_wake_line(self):
-        worker = self.root / 'HIMMEL-1-N1-a.md'
+        worker = self.root / (KP + '-1-N1-a.md')
         worker.write_text('# worker\n## Results\n')
         old = time.time() - 3 * 3600
         os.utime(worker, (old, old))

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # test-versionless-done.sh — versionless-done.sh counts, lists and backfills
 # Done tickets with no fixVersion, against a stubbed jira CLI.
 # No live Jira call. PLATFORM GUARD: Linux-only kit.
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -34,26 +36,26 @@ export HIMMEL_JIRA_CLI="bash $W/jira" STUB_LOG="$W/log" STUB_ROWS="$W/rows"
 check "clean project prints 0" 0 "$(bash "$SUT")"
 check "clean project lists nothing" "" "$(bash "$SUT" --list)"
 
-printf 'HIMMEL-1\tTask\tDone\tone\nHIMMEL-2\tBug\tDone\ttwo\n' > "$W/rows"
+printf ''"$KP"'-1\tTask\tDone\tone\n'"$KP"'-2\tBug\tDone\ttwo\n' > "$W/rows"
 : > "$W/log"
 check "seeded project counts 2" 2 "$(bash "$SUT")"
-check "list names the seeded ticket" HIMMEL-2 "$(bash "$SUT" --list | cut -f1 | sed -n 2p)"
+check "list names the seeded ticket" $KP-2 "$(bash "$SUT" --list | cut -f1 | sed -n 2p)"
 check "JQL asks for versionless Done since the last release" 2 \
     "$(grep -c 'list --jql project = HIMMEL AND status = Done AND fixVersion is EMPTY AND issuetype != Epic AND resolved >= "2026-09-01"' "$W/log")"
 
 : > "$W/log"
 out="$(bash "$SUT" --backfill)"
-check "backfill without --apply names the earliest unreleased version" "would-set HIMMEL-1 v1.1.3
-would-set HIMMEL-2 v1.1.3" "$out"
+check "backfill without --apply names the earliest unreleased version" "would-set $KP-1 v1.1.3
+would-set $KP-2 v1.1.3" "$out"
 check "backfill without --apply writes nothing" 0 "$(grep -c '^edit ' "$W/log")"
 
 : > "$W/log"
 out="$(bash "$SUT" --backfill --apply)"
-check "backfill --apply sets each ticket" "set HIMMEL-1 v1.1.3
-set HIMMEL-2 v1.1.3" "$out"
+check "backfill --apply sets each ticket" "set $KP-1 v1.1.3
+set $KP-2 v1.1.3" "$out"
 check "backfill --apply adds, never replaces" 2 "$(grep -c '^edit HIMMEL-[12] --add-fix-version v1.1.3$' "$W/log")"
 
-STUB_EDIT_FAIL=HIMMEL-1 bash "$SUT" --backfill --apply >/dev/null; check "a failed write exits 1" 1 $?
+STUB_EDIT_FAIL=$KP-1 bash "$SUT" --backfill --apply >/dev/null; check "a failed write exits 1" 1 $?
 
 check "--apply alone is refused" 2 "$(bash "$SUT" --apply >/dev/null 2>&1; echo $?)"
 check "a failed versions read is unknown" unknown "$(STUB_VERSIONS_FAIL=1 bash "$SUT")"
@@ -61,7 +63,7 @@ check "a failed list read is unknown" unknown "$(STUB_LIST_FAIL=1 bash "$SUT")"
 
 STUB_LIST_FAIL=1 bash "$SUT" --backfill --apply >/dev/null; check "a failed read exits 1 in backfill mode" 1 $?
 
-printf 'HIMMEL-3011\tTask\tDone\tx\nHIMMEL-1528\tTask\tDone\ty\nHIMMEL-5\tTask\tDone\tz\n' > "$W/rows"
+printf ''"$KP"'-3011\tTask\tDone\tx\n'"$KP"'-1528\tTask\tDone\ty\n'"$KP"'-5\tTask\tDone\tz\n' > "$W/rows"
 check "the known no-PR closes are not counted" 1 "$(bash "$SUT")"
 check "VERSIONLESS_DONE_EXCEPTIONS empty counts them" 3 "$(VERSIONLESS_DONE_EXCEPTIONS='' bash "$SUT")"
 

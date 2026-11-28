@@ -6,10 +6,11 @@
 #
 # PLATFORM GUARD: The chief kit is Linux-only.
 # shellcheck disable=SC2015,SC2016  # `[ cond ] && pass || fail`: pass() cannot fail; single-quoted stub bodies expand at run time
+KP=HIMMEL
 set -uo pipefail
 
 if [ "$(uname -s)" = Darwin ]; then
-  echo "SKIP - tick.sh is Linux-only by design (tick.sh:11-12); HIMMEL-7641"
+  echo "SKIP - tick.sh is Linux-only by design (tick.sh:11-12); $KP-7641"
   exit 0
 fi
 

@@ -21,6 +21,7 @@
 #
 # Platform guard: POSIX bash 3.2+, same as headed-arm.sh
 # itself (konsole is Linux/KDE-only).
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -1217,7 +1218,7 @@ if (a[0] === 'release' && a[1] === 'core-check') process.stdout.write(fs.readFil
 else if (a[0] === 'release' && a[1] === 'bucket-check') for (const k of a.slice(a.indexOf('--mirror') + 2)) console.log('IN ' + k + ' current=v1.1.3 via=mirror');
 else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
 NNEOF
-fx_brief '# HIMMEL-9640 — a bypass fixture' > "$tmp/needs-doc.md"
+fx_brief '# '"$KP"'-9640 — a bypass fixture' > "$tmp/needs-doc.md"
 rc=0; needs_out="$(NEEDS_GOLDEN="$HERE/../../jira/src/release/fixtures/bypass-needs-spec.line" BRIEF_LINT_JIRA_CLI="$tmp/needs-jira/index.js" door_run "$tmp/needs-doc.md")" || rc=$?
 check "9564-a a BYPASS-NEEDS-SPEC brief is refused at launch (exit 2)" "$rc" "2"
 contains "9564-b ... the refusal is relayed as 'refusing launch:'" "$needs_out" "refusing launch:"

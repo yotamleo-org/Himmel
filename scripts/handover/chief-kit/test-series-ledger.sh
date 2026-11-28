@@ -58,11 +58,11 @@ rc=0; sl create --ledger "$tmp/bad.json" --sid "" --completes-ticket no --writer
 check "1: an empty sid refuses rc 2" "$rc" 2
 check "1: refused creates write nothing" "$([ -e "$tmp/bad.json" ] && echo yes || echo no)" no
 
-rc=0; sl add-item --ledger "$L" --key HIMMEL-1 --branch series/s1/HIMMEL-1 --writes a.js,b.js >/dev/null 2>&1 || rc=$?
+rc=0; sl add-item --ledger "$L" --key $KP-1 --branch series/s1/$KP-1 --writes a.js,b.js >/dev/null 2>&1 || rc=$?
 check "2: add-item rc 0" "$rc" 0
 check "2: item state defaults to planned" "$(jget "$L" 'd["items"][0]["state"]')" planned
 check "2: item writes is a list" "$(jget "$L" 'd["items"][0]["writes"]')" "['a.js', 'b.js']"
-check "2: item branch" "$(jget "$L" 'd["items"][0]["branch"]')" series/s1/HIMMEL-1
+check "2: item branch" "$(jget "$L" 'd["items"][0]["branch"]')" series/s1/$KP-1
 before="$(cat "$L")"
 rc=0; out="$(sl add-item --ledger "$L" --key "$KP"-1 2>&1)" || rc=$?
 check "2: duplicate key refuses rc 4" "$rc" 4
@@ -98,7 +98,7 @@ for f in scope do_not commit_text; do
 done
 check "2b: the set refusals leave the file byte-identical" "$(cat "$S")" "$before"
 
-rc=0; sl set --ledger "$L" --key HIMMEL-1 state=authoring worktree=/wt/1 wip=abc123 writes=x.js,y.js >/dev/null 2>&1 || rc=$?
+rc=0; sl set --ledger "$L" --key $KP-1 state=authoring worktree=/wt/1 wip=abc123 writes=x.js,y.js >/dev/null 2>&1 || rc=$?
 check "3: set item rc 0" "$rc" 0
 check "3: set item state" "$(jget "$L" 'd["items"][0]["state"]')" authoring
 check "3: set item worktree" "$(jget "$L" 'd["items"][0]["worktree"]')" /wt/1
@@ -111,7 +111,7 @@ before="$(cat "$L")"
 rc=0; out="$(sl set --ledger "$L" --key "$KP"-1 colour=red 2>&1)" || rc=$?
 check "3: unknown item field refuses rc 2" "$rc" 2
 contains "3: unknown field is named" "$out" colour
-rc=0; sl set --ledger "$L" --key HIMMEL-1 state=bogus >/dev/null 2>&1 || rc=$?
+rc=0; sl set --ledger "$L" --key $KP-1 state=bogus >/dev/null 2>&1 || rc=$?
 check "3: unknown state refuses rc 2" "$rc" 2
 rc=0; sl set --ledger "$L" colour=red >/dev/null 2>&1 || rc=$?
 check "3: unknown top-level field refuses rc 2" "$rc" 2
@@ -119,7 +119,7 @@ rc=0; sl set --ledger "$L" writer=/docs/evil.md >/dev/null 2>&1 || rc=$?
 check "3: set writer refuses (only pass moves it) rc 2" "$rc" 2
 rc=0; sl set --ledger "$L" passes=x >/dev/null 2>&1 || rc=$?
 check "3: set passes refuses rc 2" "$rc" 2
-rc=0; sl set --ledger "$L" --key HIMMEL-1 key=OTHER >/dev/null 2>&1 || rc=$?
+rc=0; sl set --ledger "$L" --key $KP-1 key=OTHER >/dev/null 2>&1 || rc=$?
 check "3: set item key refuses rc 2" "$rc" 2
 rc=0; sl set --ledger "$L" completes_ticket=maybe >/dev/null 2>&1 || rc=$?
 check "3: bad completes_ticket refuses rc 2" "$rc" 2
@@ -147,8 +147,8 @@ case "$(jget "$L" 'd["passes"][0]["at"]')" in
     [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*Z) echo "ok - 4: pass row at is a UTC timestamp" ;;
     *) echo "FAIL - 4: pass row at is not a UTC timestamp"; fails=$((fails+1)) ;;
 esac
-sl set --ledger "$L" --key HIMMEL-1 state=committed >/dev/null 2>&1
-sl add-item --ledger "$L" --key HIMMEL-9 >/dev/null 2>&1
+sl set --ledger "$L" --key $KP-1 state=committed >/dev/null 2>&1
+sl add-item --ledger "$L" --key $KP-9 >/dev/null 2>&1
 check "4: set and add-item leave writer unchanged" "$(jget "$L" 'd["writer"]')" /docs/b.md
 rc=0; sl pass --ledger "$L" --from /docs/a.md --to /docs/c.md >/dev/null 2>&1 || rc=$?
 check "4: the old writer can no longer pass rc 4" "$rc" 4
@@ -225,7 +225,7 @@ check "7: unknown verb rc 2" "$rc" 2
 
 BK="$tmp/bk"; mkdir -p "$BK/series" "$tmp/realdocs"
 ln -s "$BK" "$tmp/bk-link"; ln -s "$tmp/realdocs" "$tmp/linkdocs"
-DA="$tmp/realdocs/HIMMEL-1-N8-a.md"; DB="$tmp/realdocs/HIMMEL-1-N9-b.md"; DX="$tmp/realdocs/HIMMEL-2-N1-x.md"
+DA="$tmp/realdocs/$KP-1-N8-a.md"; DB="$tmp/realdocs/$KP-1-N9-b.md"; DX="$tmp/realdocs/$KP-2-N1-x.md"
 M="$BK/chief.fleet.json"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N8"},{"doc":"%s","label":"N9"}]}\n' "$DA" "$DB" > "$M"
 sl create --ledger "$BK/series/s8.json" --sid s8 --completes-ticket no --writer "$DA" >/dev/null 2>&1
@@ -241,7 +241,7 @@ rc=0; out="$(sl find --bucket "$tmp/bk-link" --doc "$tmp/linkdocs/$KP-1-N9-b.md"
 check "8: a symlinked bucket and a symlinked doc path still match" "$out" "s8 $BK/series/s8.json writer N9"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N8"}]}\n' "$DA" > "$tmp/m-zero.json"
 check "8: a writer doc in no manifest entry has the dash label" "$(sl find --bucket "$BK" --doc "$DB" --manifest "$tmp/m-zero.json" 2>&1)" "s8 $BK/series/s8.json writer -"
-printf '{"schema":1,"workers":[{"doc":"%s","label":"N9"},{"doc":"%s","label":"N9b"}]}\n' "$DB" "$tmp/linkdocs/HIMMEL-1-N9-b.md" > "$tmp/m-two.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N9"},{"doc":"%s","label":"N9b"}]}\n' "$DB" "$tmp/linkdocs/$KP-1-N9-b.md" > "$tmp/m-two.json"
 check "8: a writer doc in two manifest entries has the dash label" "$(sl find --bucket "$BK" --doc "$DB" --manifest "$tmp/m-two.json" 2>&1)" "s8 $BK/series/s8.json writer -"
 printf '{"schema":1,"legs":[{"doc":"%s","label":"N9"}]}\n' "$DB" > "$tmp/m-legs.json"
 check "8: a manifest still on the pre-rename legs array is read" "$(sl find --bucket "$BK" --doc "$DB" --manifest "$tmp/m-legs.json" 2>&1)" "s8 $BK/series/s8.json writer N9"

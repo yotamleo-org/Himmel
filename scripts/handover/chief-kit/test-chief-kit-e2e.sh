@@ -23,6 +23,7 @@
 #
 # PLATFORM GUARD: The chief kit is Linux-only (tick.sh
 # reads pgrep, atq, /proc); this suite exits 0 elsewhere.
+KP=HIMMEL
 set -uo pipefail
 
 if [ "$(uname -s)" != Linux ]; then
@@ -103,17 +104,17 @@ gone() {
 alive() { [ -d "/proc/$1" ] && [ "$(sed -n 's/^State:[[:space:]]*\(.\).*/\1/p' "/proc/$1/status" 2>/dev/null)" != Z ]; }
 
 C="$B/HIMMEL-nextleg-2026-10-11DC-e2e-chief.md"
-L1="$B/HIMMEL-9001-N1-alpha$$-2026-10-11.md"
-L2="$B/HIMMEL-9002-N2-beta$$-2026-10-11.md"
-L3="$B/HIMMEL-9003-N3-gamma$$-2026-10-11.md"
-L4="$B/HIMMEL-9004-N4-delta$$-2026-10-11.md"
-L5="$B/HIMMEL-9005-N5-eps$$-2026-10-11.md"
+L1="$B/$KP-9001-N1-alpha$$-2026-10-11.md"
+L2="$B/$KP-9002-N2-beta$$-2026-10-11.md"
+L3="$B/$KP-9003-N3-gamma$$-2026-10-11.md"
+L4="$B/$KP-9004-N4-delta$$-2026-10-11.md"
+L5="$B/$KP-9005-N5-eps$$-2026-10-11.md"
 for d in "$L1" "$L2" "$L3" "$L4" "$L5"; do printf '# worker\n\n## Results\n\n' > "$d"; done
 for d in "$L1" "$L2" "$L3" "$C"; do bash "$QL" acquire "$d" >/dev/null 2>&1 || fail "queue-lock acquire $d"; done
 
-spawn_worker HIMMEL-9001-N1-alpha$$-2026-10-11; P1="$SPAWNED"
-spawn_worker HIMMEL-9002-N2-beta$$-2026-10-11; P2="$SPAWNED"
-spawn_worker HIMMEL-9003-N3-gamma$$-2026-10-11; P3="$SPAWNED"
+spawn_worker $KP-9001-N1-alpha$$-2026-10-11; P1="$SPAWNED"
+spawn_worker $KP-9002-N2-beta$$-2026-10-11; P2="$SPAWNED"
+spawn_worker $KP-9003-N3-gamma$$-2026-10-11; P3="$SPAWNED"
 SID=11111111-2222-3333-4444-555555555555
 printf '%s\n' '{"type":"user","timestamp":"2026-10-11T10:00:00Z"}' > "$W/projects/proj/$SID.jsonl"
 printf '{"sessionId":"%s"}\n' "$SID" > "$W/sessions/$P1.json"
@@ -186,7 +187,7 @@ check "close: its housekeeping record is queued in the suite's sweep state, neve
 if gone "$P1"; then pass "close: the wrapped worker's session is gone"; else fail "close: pid $P1 still running"; fi
 if alive "$P2" && alive "$P3"; then pass "close: other workers' sessions untouched"; else fail "close: a sibling session died"; fi
 
-spawn_worker HIMMEL-9005-N5-eps$$-2026-10-11 with-child; P5="$SPAWNED"
+spawn_worker $KP-9005-N5-eps$$-2026-10-11 with-child; P5="$SPAWNED"
 printf '{"sessionId":"%s"}\n' "$SID" > "$W/sessions/$P5.json"
 sleep 0.5
 K5="$(pgrep -P "$P5" -x sleep | head -n 1)"
@@ -197,7 +198,7 @@ contains "close: the subtree check says WITHHELD" "$out" "WITHHELD"
 if alive "$P5"; then pass "close: the session with a live child was not killed"; else fail "close: pid $P5 was killed"; fi
 if [ -n "$K5" ] && alive "$K5"; then pass "close: the live child was not killed either"; else fail "close: child [$K5] of pid $P5 is gone"; fi
 
-spawn_worker HIMMEL-9004-N4-delta$$-2026-10-11; P4="$SPAWNED"
+spawn_worker $KP-9004-N4-delta$$-2026-10-11; P4="$SPAWNED"
 printf '{"sessionId":"%s"}\n' "$SID" > "$W/sessions/$P4.json"
 printf '%s\n' "- 10:00 WRAPPED — done" "- 10:05 LIVE — CHECKPOINT abc pushed" >> "$L4"
 out="$(bash "$CK/close-wrapped-worker.sh" "$L4" 2>&1)"; rc=$?

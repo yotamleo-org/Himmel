@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # test-chain-render.sh — Hermetic tests for chain-render.py.
 # The graph is a fixture file in chain-graph.py --json shape and the Jira mirror is a temp dir, so the suite
 # never touches the network, Jira or GitHub. The registry is the only source (there is no flag and no --chain).
 #
 # PLATFORM GUARD: The chief kit is Linux-only; this suite exercises a kit script.
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -41,22 +43,23 @@ mirror 9005 "In Progress" "In Progress" null
 cat > "$W/graph.json" <<'JSON'
 {"base": "origin/main", "base_sha": "0", "jira_links": "ok",
  "nodes": [
-  {"id": "HIMMEL-9001", "pr": null, "key": "HIMMEL-9001", "head": "", "title": "", "trust_files": [], "gates": {}, "files": 0},
-  {"id": "#2", "pr": 2, "key": "HIMMEL-9002", "head": "a", "title": "t", "trust_files": [], "gates": {}, "files": 1},
-  {"id": "#3", "pr": 3, "key": "HIMMEL-9003", "head": "b", "title": "t", "trust_files": [], "gates": {}, "files": 1},
-  {"id": "#4", "pr": 4, "key": "HIMMEL-9004", "head": "c", "title": "t", "trust_files": [], "gates": {}, "files": 1},
-  {"id": "#5", "pr": 5, "key": "HIMMEL-9005", "head": "d", "title": "t", "trust_files": [], "gates": {}, "files": 1}],
+  {"id": "@@KP@@-9001", "pr": null, "key": "@@KP@@-9001", "head": "", "title": "", "trust_files": [], "gates": {}, "files": 0},
+  {"id": "#2", "pr": 2, "key": "@@KP@@-9002", "head": "a", "title": "t", "trust_files": [], "gates": {}, "files": 1},
+  {"id": "#3", "pr": 3, "key": "@@KP@@-9003", "head": "b", "title": "t", "trust_files": [], "gates": {}, "files": 1},
+  {"id": "#4", "pr": 4, "key": "@@KP@@-9004", "head": "c", "title": "t", "trust_files": [], "gates": {}, "files": 1},
+  {"id": "#5", "pr": 5, "key": "@@KP@@-9005", "head": "d", "title": "t", "trust_files": [], "gates": {}, "files": 1}],
  "edges": [
-  {"from": "HIMMEL-9001", "to": "#2", "kind": "H1", "det": "D1", "evidence": "Jira Blocks", "files": [], "source": "declared", "cycle": false},
+  {"from": "@@KP@@-9001", "to": "#2", "kind": "H1", "det": "D1", "evidence": "Jira Blocks", "files": [], "source": "declared", "cycle": false},
   {"from": "#2", "to": "#3", "kind": "H1", "det": "D1", "evidence": "Jira Blocks", "files": [], "source": "declared", "cycle": false},
   {"from": "#3", "to": "#4", "kind": "S1", "det": "D4", "evidence": "clean", "files": ["x"], "source": "derived", "cycle": false},
   {"from": "#4", "to": "#5", "kind": "independent", "det": "", "evidence": "no shared file", "files": [], "source": "derived", "cycle": false}],
  "summary": {}}
 JSON
+sed -i.kpbak "s/@@KP@@/$KP/g" "$W/graph.json"; rm -f "$W/graph.json".kpbak  # prim-ok: test fixture placeholder fill
 REG="$W/reg.json"
-mkreg "$REG" rename-chain 'Rename the chain' HIMMEL-9001 HIMMEL-9002 HIMMEL-9003 HIMMEL-9004 HIMMEL-9005
+mkreg "$REG" rename-chain 'Rename the chain' $KP-9001 $KP-9002 $KP-9003 $KP-9004 $KP-9005
 
-printf '[{"name":"Rename chain","steps":[{"key":"HIMMEL-9001","state":"next"},{"key":"HIMMEL-9002"}]}]\n' > "$W/out.json"
+printf '[{"name":"Rename chain","steps":[{"key":"'"$KP"'-9001","state":"next"},{"key":"'"$KP"'-9002"}]}]\n' > "$W/out.json"
 cp "$W/out.json" "$W/stale.json"
 
 run() { python3 -I "$SUT" --graph "$W/graph.json" --mirror "$MIR" --registry "$REG" --out "$W/out.json"; }
@@ -68,7 +71,7 @@ run >/dev/null 2>&1; rc=$?
 same 'a run with no flag set exits 0' "$rc" 0
 same 'a run with no flag set rewrites the hand file' "$(cmp -s "$W/out.json" "$W/stale.json" || echo changed)" changed
 cp "$W/stale.json" "$W/out.json"
-python3 -I "$SUT" --graph "$W/graph.json" --mirror "$MIR" --chain 'Rename chain=HIMMEL-9002' --out "$W/out.json" >/dev/null 2>&1; rc=$?
+python3 -I "$SUT" --graph "$W/graph.json" --mirror "$MIR" --chain 'Rename chain='"$KP"'-9002' --out "$W/out.json" >/dev/null 2>&1; rc=$?
 same '--chain is not an option any more (exit 2)' "$rc" 2
 python3 -I "$SUT" --graph "$W/graph.json" --mirror "$MIR" --out "$W/out.json" >/dev/null 2>&1; rc=$?
 same 'no --registry exits 2' "$rc" 2
@@ -104,14 +107,15 @@ mir2 9016 "To Do" "To Do" null
 cat > "$W/graph2.json" <<'JSON'
 {"base": "origin/main", "base_sha": "0", "jira_links": "ok",
  "nodes": [
-  {"id": "HIMMEL-9014", "pr": null, "key": "HIMMEL-9014", "head": "", "title": "", "trust_files": [], "gates": {}, "files": 0},
-  {"id": "#16", "pr": 16, "key": "HIMMEL-9016", "head": "a", "title": "t", "trust_files": [], "gates": {}, "files": 1}],
+  {"id": "@@KP@@-9014", "pr": null, "key": "@@KP@@-9014", "head": "", "title": "", "trust_files": [], "gates": {}, "files": 0},
+  {"id": "#16", "pr": 16, "key": "@@KP@@-9016", "head": "a", "title": "t", "trust_files": [], "gates": {}, "files": 1}],
  "edges": [
-  {"from": "HIMMEL-9014", "to": "#16", "kind": "H1", "det": "D1", "evidence": "Jira Blocks", "files": [], "source": "declared", "cycle": false}],
+  {"from": "@@KP@@-9014", "to": "#16", "kind": "H1", "det": "D1", "evidence": "Jira Blocks", "files": [], "source": "declared", "cycle": false}],
  "summary": {}}
 JSON
+sed -i.kpbak "s/@@KP@@/$KP/g" "$W/graph2.json"; rm -f "$W/graph2.json".kpbak  # prim-ok: test fixture placeholder fill
 REG2="$W/reg2.json"
-mkreg "$REG2" closed-chain 'The closed chain' HIMMEL-9011 HIMMEL-9012 HIMMEL-9013 HIMMEL-9014 HIMMEL-9015 HIMMEL-9016
+mkreg "$REG2" closed-chain 'The closed chain' $KP-9011 $KP-9012 $KP-9013 $KP-9014 $KP-9015 $KP-9016
 python3 -I "$SUT" --graph "$W/graph2.json" --mirror "$M2" --registry "$REG2" --out "$W/out2.json" >/dev/null 2>&1
 same 'a Done ticket with resolution "", null or no key, a Done/Fixed one and a Won'"'"'t Do one are no steps; the Won'"'"'t Do one holds no successor' "$(keys "$W/out2.json")" 'The closed chain:9016[0]'
 
@@ -171,14 +175,14 @@ python3 -I "$SUT" --graph "$W/graph.json" --mirror "$W/no-such-mirror" --registr
 same 'a missing mirror dir exits 2' "$rc" 2
 same 'a missing mirror dir leaves the file alone' "$(cmp -s "$W/out.json" "$W/stale.json" && echo same)" same
 if [ "$(id -u)" -ne 0 ]; then
-    chmod 000 "$MIR/HIMMEL-9001.md"
+    chmod 000 "$MIR/$KP-9001.md"
     python3 -I "$SUT" --graph "$W/graph.json" --mirror "$MIR" --registry "$REG" --out "$W/out.json" >/dev/null 2>&1; rc=$?
-    chmod 644 "$MIR/HIMMEL-9001.md"
+    chmod 644 "$MIR/$KP-9001.md"
     same 'an unreadable mirror file exits 2' "$rc" 2
     same 'an unreadable mirror file leaves the file alone' "$(cmp -s "$W/out.json" "$W/stale.json" && echo same)" same
 fi
 
-mkreg "$W/extra-reg.json" extra-unmirrored 'Extra unmirrored key' HIMMEL-9099
+mkreg "$W/extra-reg.json" extra-unmirrored 'Extra unmirrored key' $KP-9099
 python3 -I "$SUT" --graph "$W/graph.json" --mirror "$MIR" --registry "$W/extra-reg.json" --out "$W/extra.json" >/dev/null 2>&1
 same 'an unmirrored key stays a step' "$(keys "$W/extra.json")" 'Extra unmirrored key:9099[0]'
 
@@ -204,22 +208,22 @@ mir3 9027 "To Do" "To Do" '[]' '["v1.1.4"]'
 mir3 9028 Done Done '[]' '["v1.1.3"]'
 python3 -I -c 'import json, sys
 json.dump({"schema": "himmel.chain-registry/1", "chains": [
-    {"id": "first-chain", "goal": "The first shared chain", "members": ["HIMMEL-9021", "HIMMEL-9022", "HIMMEL-9023"]},
-    {"id": "second-chain", "goal": "The second shared chain", "members": ["HIMMEL-9023"]}]}, open(sys.argv[1], "w"))' "$W/reg3.json"
-printf '# disposition HIMMEL-9022 listed LOCAL\n# disposition HIMMEL-9023 blocker HIMMEL-9022\n# disposition HIMMEL-9024 collision scripts/x.sh held by open PR 5\n# disposition HIMMEL-9025 collision scripts/y.sh held by open PR 6\n# disposition HIMMEL-9026 in-flight owned by N1\n# disposition HIMMEL-9027 collision scripts/z.sh held by open PR 7\n' > "$W/dispo.txt"
+    {"id": "first-chain", "goal": "The first shared chain", "members": ["'"$KP"'-9021", "'"$KP"'-9022", "'"$KP"'-9023"]},
+    {"id": "second-chain", "goal": "The second shared chain", "members": ["'"$KP"'-9023"]}]}, open(sys.argv[1], "w"))' "$W/reg3.json"
+printf '# disposition '"$KP"'-9022 listed LOCAL\n# disposition '"$KP"'-9023 blocker '"$KP"'-9022\n# disposition '"$KP"'-9024 collision scripts/x.sh held by open PR 5\n# disposition '"$KP"'-9025 collision scripts/y.sh held by open PR 6\n# disposition '"$KP"'-9026 in-flight owned by N1\n# disposition '"$KP"'-9027 collision scripts/z.sh held by open PR 7\n' > "$W/dispo.txt"
 drain_of() { python3 -I -c 'import json, sys
 print(" ".join(c["drain"] for c in json.load(open(sys.argv[1])) if "drain" in c))' "$1"; }
 python3 -I "$SUT" --graph "$W/graph.json" --mirror "$M3" --registry "$W/reg3.json" --version v1.1.3 --drain --out "$W/drain-bare.json" >/dev/null 2>&1; rc=$?
 same 'a render with --drain exits 0' "$rc" 0
 same 'the drain counts a shared member once and open = in-chain + standalone + unchained' "$(drain_of "$W/drain-bare.json")" \
-    'v1.1.3 drain: open 5 · in-chain 2 · standalone 1 · unchained 2 HIMMEL-9025 HIMMEL-9026'
+    'v1.1.3 drain: open 5 · in-chain 2 · standalone 1 · unchained 2 '"$KP"'-9025 '"$KP"'-9026'
 python3 -I "$SUT" --graph "$W/graph.json" --mirror "$M3" --registry "$W/reg3.json" --version v1.1.3 --drain --dispositions "$W/dispo.txt" --out "$W/drain-full.json" >/dev/null 2>&1
 same 'a dispositions file adds the dispatchable count and the drops by reason' "$(drain_of "$W/drain-full.json")" \
-    'v1.1.3 drain: open 5 · in-chain 2 · standalone 1 · unchained 2 HIMMEL-9025 HIMMEL-9026 · dispatchable 1 · dropped {blocker 1, collision 2, in-flight 1}'
+    'v1.1.3 drain: open 5 · in-chain 2 · standalone 1 · unchained 2 '"$KP"'-9025 '"$KP"'-9026 · dispatchable 1 · dropped {blocker 1, collision 2, in-flight 1}'
 same 'the chains stay first in the file and the drain is the last row' "$(python3 -I -c 'import json, sys
 r = json.load(open(sys.argv[1])); print(len(r), "drain" in r[-1], all("steps" in c for c in r[:-1]))' "$W/drain-full.json")" '3 True True'
 cp -r "$M3" "$W/mirror4"
-printf -- '---\nkey: "HIMMEL-9029"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"\n---\n' > "$W/mirror4/HIMMEL-9029.md"
+printf -- '---\nkey: "'"$KP"'-9029"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"\n---\n' > "$W/mirror4/$KP-9029.md"
 python3 -I "$SUT" --graph "$W/graph.json" --mirror "$W/mirror4" --registry "$W/reg3.json" --version v1.1.3 --drain --out "$W/drain-bad.json" >/dev/null 2>&1; rc=$?
 same 'malformed mirror metadata fails the drain render (exit 2)' "$rc" 2
 same 'a render with no --drain writes no drain row' "$(drain_of "$W/planted.json")" ''

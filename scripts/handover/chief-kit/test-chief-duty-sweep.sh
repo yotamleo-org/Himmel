@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # test-chief-duty-sweep.sh — chief-duty-sweep.sh prints one DUTY line per owed chief
 # action and nothing for a clean fleet: a fixture row per class, a control per class,
 # and the two auto-run acts (the masked-CI rerun, the finding-delta judge spec).
@@ -7,6 +8,7 @@
 #
 # CHIEF_DUTY_SWEEP overrides the script under test.
 # Run: bash scripts/handover/chief-kit/test-chief-duty-sweep.sh
+KP=HIMMEL
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SWEEP="${CHIEF_DUTY_SWEEP:-$HERE/chief-duty-sweep.sh}"
@@ -58,14 +60,14 @@ world() {
     B="$WORK/w/bucket"
     CHIEF="$B/2026-11-25XX-chief.md"
     printf '# chief\n' > "$CHIEF"
-    DOC1="$B/HIMMEL-9100-N1-thing-2026-11-25.md"
+    DOC1="$B/$KP-9100-N1-thing-2026-11-25.md"
     set_tail "- 10:00 LIVE — working"
     set_lane t3
     printf '[{"number":101,"headRefName":"feat/himmel-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
     printf '[{"id":11,"name":"CI","event":"pull_request","status":"completed","conclusion":"success","created_at":"2026-11-25T09:00:00Z","head_sha":"%s","run_attempt":1}]\n' "$H1" > "$WORK/w/runs.json"
     printf '# source mirror_age_min=1\n' > "$WORK/w/dispositions.txt"
 }
-set_tail() { printf '# HIMMEL-9100 — worker N1\n\n## Results (newest at the bottom)\n%s\n' "$1" > "$DOC1"; }
+set_tail() { printf '# '"$KP"'-9100 — worker N1\n\n## Results (newest at the bottom)\n%s\n' "$1" > "$DOC1"; }
 set_lane() { printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"%s"}]}\n' "$DOC1" "$1" > "$WORK/w/fleet.json"; }
 
 sweep_env() {
@@ -226,7 +228,7 @@ world; : > "$WORK/w/prs.json"
 sweep
 has "a zero-byte PR list is named" "DUTY? prs unread" "$OUT"
 world
-printf '# HIMMEL-9100 — worker N1\n\n## Notes\n- BLOCKED — an example quoted from the brief\n\n## Results (newest at the bottom)\n- 10:00 LIVE — working\n' > "$DOC1"
+printf '# '"$KP"'-9100 — worker N1\n\n## Notes\n- BLOCKED — an example quoted from the brief\n\n## Results (newest at the bottom)\n- 10:00 LIVE — working\n' > "$DOC1"
 sweep
 hasnt "a marker above the Results section is not read" "answer-owed" "$OUT"
 world; mkdir -p "$B/a b"; DOC1="$B/a b/doc.md"; set_tail "- 10:05 READY 101 $H1 GREEN"; set_lane t3
@@ -299,37 +301,37 @@ ticket() {
     printf -- '---\nkey: "%s"\nstatus: "%s"\nlabels: %s\nfixVersions: ["v1.1.3"]\n---\n# %s\n' "$1" "$3" "$2" "$1" > "$WORK/w/mirror/$1.md"
 }
 world
-ticket HIMMEL-9201 '["operator-directed","phase:sliced"]' "To Do"
-ticket HIMMEL-9202 '["operator-directed"]' "To Do"
-ticket HIMMEL-9203 '["phase:sliced"]' "To Do"
-ticket HIMMEL-9204 '["operator-directed"]' "In Progress"
-printf '# disposition HIMMEL-9201 listed LOCAL tier 2\n# disposition HIMMEL-9202 owned by N3\n# disposition HIMMEL-9203 listed LOCAL tier 3\n# disposition HIMMEL-9204 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
+ticket $KP-9201 '["operator-directed","phase:sliced"]' "To Do"
+ticket $KP-9202 '["operator-directed"]' "To Do"
+ticket $KP-9203 '["phase:sliced"]' "To Do"
+ticket $KP-9204 '["operator-directed"]' "In Progress"
+printf '# disposition '"$KP"'-9201 listed LOCAL tier 2\n# disposition '"$KP"'-9202 owned by N3\n# disposition '"$KP"'-9203 listed LOCAL tier 3\n# disposition '"$KP"'-9204 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
 sweep
-has "dispatch-owed: operator-directed To Do, listed" "DUTY dispatch-owed HIMMEL-9201 :: " "$OUT"
-hasnt "dispatch-owed: an owned ticket is not owed" "HIMMEL-9202" "$OUT"
-hasnt "dispatch-owed: no operator-directed label" "HIMMEL-9203" "$OUT"
-hasnt "dispatch-owed: not To Do" "HIMMEL-9204" "$OUT"
+has "dispatch-owed: operator-directed To Do, listed" "DUTY dispatch-owed $KP-9201 :: " "$OUT"
+hasnt "dispatch-owed: an owned ticket is not owed" "$KP-9202" "$OUT"
+hasnt "dispatch-owed: no operator-directed label" "$KP-9203" "$OUT"
+hasnt "dispatch-owed: not To Do" "$KP-9204" "$OUT"
 hasnt "dispatch-owed: a healthy read prints no pool-unread line" "pool unread" "$OUT"
-printf '# open PRs unknown (the PR list failed)\n# disposition HIMMEL-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
+printf '# open PRs unknown (the PR list failed)\n# disposition '"$KP"'-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
 sweep
 has "dispatch-owed: open PRs unknown reads as pool unread" "DUTY? pool unread" "$OUT"
 hasnt "dispatch-owed: open PRs unknown lists no ticket" "dispatch-owed" "$OUT"
-printf '# core-check failed: the classifier could not run\n# disposition HIMMEL-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
+printf '# core-check failed: the classifier could not run\n# disposition '"$KP"'-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
 sweep
 has "dispatch-owed: core-check failed reads as pool unread" "DUTY? pool unread" "$OUT"
 hasnt "dispatch-owed: core-check failed lists no ticket" "dispatch-owed" "$OUT"
-printf '# disposition HIMMEL-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
+printf '# disposition '"$KP"'-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
 touch -d '31 minutes ago' "$WORK/w/dispositions.txt"
 sweep
 has "dispatch-owed: a copy older than 1800 s reads as pool unread" "DUTY? pool unread" "$OUT"
 hasnt "dispatch-owed: a stale copy lists no ticket" "dispatch-owed" "$OUT"
 touch -d '29 minutes ago' "$WORK/w/dispositions.txt"
 sweep
-has "dispatch-owed: a copy under 1800 s is judged" "DUTY dispatch-owed HIMMEL-9201 :: " "$OUT"
+has "dispatch-owed: a copy under 1800 s is judged" "DUTY dispatch-owed $KP-9201 :: " "$OUT"
 
 world
-id_old=$(OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "quote the live wake" --key HIMMEL-9100)
-id_new=$(OWE_NOW_EPOCH=$((NOW - 600)) bash "$OWE" add --bucket "$B" --chief c --kind ticket --text "file the follow-up" --key HIMMEL-9100)
+id_old=$(OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "quote the live wake" --key $KP-9100)
+id_new=$(OWE_NOW_EPOCH=$((NOW - 600)) bash "$OWE" add --bucket "$B" --chief c --kind ticket --text "file the follow-up" --key $KP-9100)
 check "owed-stale: setup made the old row" "o1" "$id_old"
 check "owed-stale: setup made the fresh row" "o2" "$id_new"
 sweep
@@ -410,19 +412,19 @@ hasnt "a manifest with neither adds no ownerless PR" "dead-wake" "$OUT"
 world; CHIEF="$FIX/chief-dead-wake.md"
 sweep
 has "dead-wake: a hold with wake=done:KEY where KEY has no owner is listed" "DUTY dead-wake #5929 :: " "$OUT"
-has "dead-wake: names the key" "done:HIMMEL-11114" "$OUT"
+has "dead-wake: names the key" "done:$KP-11114" "$OUT"
 has "dead-wake: says to re-rule" "re-rule" "$OUT"
 world; CHIEF="$FIX/chief-dead-wake.md"; rm -rf "$WORK/w/mirror"
 sweep
 has "dead-wake: a missing mirror is named" "DUTY? mirror unread" "$OUT"
 hasnt "dead-wake: a missing mirror lists no hold as dead" "dead-wake #5929" "$OUT"
 world; CHIEF="$FIX/chief-dead-wake.md"
-printf -- '---\nkey: "HIMMEL-11114"\nstatus: "Done"\nstatusCategory: "Done"\n---\n' > "$WORK/w/mirror/HIMMEL-11114.md"
+printf -- '---\nkey: "'"$KP"'-11114"\nstatus: "Done"\nstatusCategory: "Done"\n---\n' > "$WORK/w/mirror/$KP-11114.md"
 sweep
 hasnt "dead-wake: a Done key's wake fires, so it is not dead" "dead-wake #5929" "$OUT"
-chmod 000 "$WORK/w/mirror/HIMMEL-11114.md"
+chmod 000 "$WORK/w/mirror/$KP-11114.md"
 sweep
-chmod 644 "$WORK/w/mirror/HIMMEL-11114.md"
+chmod 644 "$WORK/w/mirror/$KP-11114.md"
 if [ "$(id -u)" = 0 ]; then pass "dead-wake: an unreadable mirror record is not called dead (skipped as root)"; else hasnt "dead-wake: an unreadable mirror record is not called dead" "dead-wake #5929" "$OUT"; fi
 world; printf '{"schema":1,"workers":[{"doc":{"path":"x"},"label":"N1","lane":"t3"}]}\n' > "$WORK/w/fleet.json"
 stall_pair 61
@@ -432,7 +434,7 @@ world; CHIEF="$FIX/chief-live-wake.md"
 sweep
 hasnt "dead-wake: a key with a live worker is not dead" "dead-wake" "$OUT"
 world; CHIEF="$FIX/chief-dispatchable-wake.md"
-printf '# disposition HIMMEL-9300 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
+printf '# disposition '"$KP"'-9300 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
 sweep
 hasnt "dead-wake: a key with a dispatchable row is not dead" "dead-wake" "$OUT"
 world; CHIEF="$FIX/chief-live-wake.md"; set_tail "- 10:50 WRAPPED — done"

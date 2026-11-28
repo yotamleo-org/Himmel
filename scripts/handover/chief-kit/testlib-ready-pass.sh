@@ -11,6 +11,7 @@
 # green for head $READY_STUB_HEAD (export it before go.sh runs), and hands every
 # other call to the next gh on PATH, so a suite's own gh stub keeps working.
 # Prepend <dir> to PATH for the go.sh call only.
+KP=HIMMEL
 ready_pass_bin() {
     export GH_PR_SNAPSHOT_CACHE_DIR="$1/snapshot-cache"
     mkdir -p "$1" "$1/envroot" "$1/quota" || return 1
@@ -37,7 +38,7 @@ case "$*" in
     *"--json statusCheckRollup"*) printf '%s' '[{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"}]'; exit 0 ;;
     *"--json commits"*)
         [ -z "${READY_STUB_COMMITS:-}" ] || { printf '%s' "$READY_STUB_COMMITS" | jq -c '[.[] | {messageHeadline, messageBody}]'; exit 0; }
-        printf '%s' '[{"messageHeadline":"fix(x): [HIMMEL-1] t (#1)","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"}]'
+        printf '%s' '[{"messageHeadline":"fix(x): [@@KP@@-1] t (#1)","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"}]'
         exit 0 ;;
     *"--json body"*) printf '%b' "${READY_STUB_BODY-$DEFAULT_BODY}"; exit 0 ;;
     # owner-review reads (ready-check's owner-review line): the base read, the required-set reads and the gate script,
@@ -59,7 +60,7 @@ case "$*" in
             ($args | capture("p(?<n>[0-9]+):pullRequest").n) as $n |
             {data:{repository:{("p"+$n):{number:($n|tonumber),headRefOid:$h,headRefName:$b,title:$t,mergeStateStatus:"CLEAN",reviewDecision:null,isCrossRepository:false,author:{__typename:"User",login:"yotamleo",id:"U_stub"},
                 body:$body,
-                commits:{nodes:[{commit:{oid:$h,messageHeadline:"fix(x): [HIMMEL-1] t (#1)",messageBody:"Platforms tested: linux\nSecurity reviewed: manual",parents:{totalCount:1}}}],pageInfo:{hasNextPage:false,endCursor:null}},
+                commits:{nodes:[{commit:{oid:$h,messageHeadline:"fix(x): [@@KP@@-1] t (#1)",messageBody:"Platforms tested: linux\nSecurity reviewed: manual",parents:{totalCount:1}}}],pageInfo:{hasNextPage:false,endCursor:null}},
                 reviewThreads:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}},
                 statusCheckRollup:{contexts:{nodes:[{__typename:"CheckRun",name:"build",status:"COMPLETED",conclusion:"SUCCESS"}],pageInfo:{hasNextPage:false,endCursor:null}}}
             }}}}' \
@@ -84,6 +85,7 @@ done
 echo "ready-pass gh: no gh after $self on PATH for: $*" >&2
 exit 1
 STUB
+sed -i.kpbak "s/@@KP@@/$KP/g" "$1/gh"; rm -f "$1/gh".kpbak  # prim-ok: test fixture placeholder fill
     chmod +x "$1/gh"
 }
 

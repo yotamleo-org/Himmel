@@ -54,6 +54,7 @@
 # timeout, so run-shell-tests.sh skips it off-Linux.
 #
 # Run: bash scripts/handover/chief-kit/test-chief-wait-r0.sh
+KP=HIMMEL
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
@@ -178,7 +179,7 @@ wait_exit() {
 fleet() {
     mkdir -p "$WORK/$1/consoles"; I="$WORK/$1/consoles/c.md"; : > "$I"
     D="$WORK/$1/chief.md"; printf '# chief\n' > "$D"
-    L="$WORK/$1/HIMMEL-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$L"
+    L="$WORK/$1/$KP-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$L"
     M="$WORK/$1/chief.fleet.json"
     printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$L" > "$M"
     export HB_FILE="$I.wait"
@@ -201,12 +202,12 @@ stop_waiter() {
 
 fleet2() {
     fleet "$1"
-    L2="$WORK/$1/HIMMEL-2-N2-b.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$L2"
+    L2="$WORK/$1/$KP-2-N2-b.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$L2"
     printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"},{"doc":"%s","label":"N2"}]}\n' "$L" "$L2" > "$M"
 }
 fleet3() {
     fleet2 "$1"
-    L3="$WORK/$1/HIMMEL-3-N3-c.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$L3"
+    L3="$WORK/$1/$KP-3-N3-c.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$L3"
     printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"},{"doc":"%s","label":"N2"},{"doc":"%s","label":"N3"}]}\n' "$L" "$L2" "$L3" > "$M"
     printf 'N1\t0\nN2\t0\nN3\t0\n' > "$I.wait.ready"
 }
@@ -459,7 +460,7 @@ fleet r0s5
 printf 'HANDLED auto-go N1\n' > "$STUB/le.out"; echo 0 > "$STUB/le.rc"
 HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r0s5.out" --doc "$D" --workers-from "$M"
 wait_hb "$I" || fail "(r0s5) no baseline heartbeat"
-L2="$WORK/r0s5/HIMMEL-2-N2-b.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$L2"
+L2="$WORK/r0s5/$KP-2-N2-b.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$L2"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"},{"doc":"%s","label":"N2"}]}\n' "$L" "$L2" > "$M.new" && mv "$M.new" "$M"
 printf -- '%s\n%s\n' "$READY_A" "$READY_B" >> "$L"
 n=0
@@ -648,7 +649,7 @@ check "(10901-r1k) N1's wrap is one of the first two calls" "1" "$(cat "$STUB/le
 stop_waiter
 
 reset_stub; fleet3 r1m
-L4="$WORK/r1m/HIMMEL-4-N4-d.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$L4"
+L4="$WORK/r1m/$KP-4-N4-d.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$L4"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"},{"doc":"%s","label":"N2"},{"doc":"%s","label":"N3"},{"doc":"%s","label":"N4"}]}\n' "$L" "$L2" "$L3" "$L4" > "$M"
 printf 'N1\t0\nN2\t0\nN3\t0\nN4\t0\n' > "$I.wait.ready"
 : > "$STUB/le.by-marker"

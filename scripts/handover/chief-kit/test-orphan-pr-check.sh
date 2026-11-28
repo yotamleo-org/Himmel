@@ -9,6 +9,7 @@
 # ORPHAN_PR_CHECK overrides the script under test (the RED control).
 #
 # Run: bash scripts/handover/chief-kit/test-orphan-pr-check.sh
+KP=HIMMEL
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OPC="${ORPHAN_PR_CHECK:-$HERE/orphan-pr-check.sh}"
@@ -59,24 +60,24 @@ run
 check "no record: exits 1" "1" "$rc"
 check "no record: names the PR and its branch" "UNMAPPED 103 fix/himmel-333-gamma" "$out"
 
-record HIMMEL-333 wrapped
+record $KP-333 wrapped
 run
 check "record state wrapped: unowned" "UNMAPPED 103 fix/himmel-333-gamma" "$out"
-record HIMMEL-333 none
+record $KP-333 none
 run
 check "record state none: unowned" "UNMAPPED 103 fix/himmel-333-gamma" "$out"
 for st in live idle IDLE-HELD parked unknown; do
-    record HIMMEL-333 "$st"
+    record $KP-333 "$st"
     run
     check "record state $st: owned, exits 0" "0" "$rc"
 done
 
-record HIMMEL-333 wrapped
+record $KP-333 wrapped
 run
 check "a wrapped record with a stale open flag is still unowned" "1" "$rc"
 
 prs "$(pr 104 fix/himmel-444-delta)"
-record HIMMEL-444 wrapped
+record $KP-444 wrapped
 run
 check "a PR of a wrapped ticket is unowned whether or not it is a draft" "UNMAPPED 104 fix/himmel-444-delta" "$out"
 
@@ -98,11 +99,11 @@ run
 check "a fork PR is not an orphan" "0" "$rc"
 
 RESUME_DOC=/h/N1-beta-RESUME.md
-write_doc "HIMMEL-222, hold wake=pr:4951 resume=$RESUME_DOC"
+write_doc "$KP-222, hold wake=pr:4951 resume=$RESUME_DOC"
 prs "$(pr 102 feat/himmel-222-beta)"
 run
 check "queue-held by ticket key: exits 0" "0" "$rc"
-write_doc "#102 held (adapter merge) wake=done:HIMMEL-9032 resume=$RESUME_DOC"
+write_doc "#102 held (adapter merge) wake=done:$KP-9032 resume=$RESUME_DOC"
 run
 check "queue-held by PR number: exits 0" "0" "$rc"
 write_doc "#102 HELD wake=file:/h/specs/decisions/d-1216.txt resume=$RESUME_DOC"
@@ -155,14 +156,14 @@ check "9599 a hold in a prior-queue segment after || does not hold the PR" "1:UN
 write_doc "none"
 run
 check "the same PR with the hold gone is unowned" "UNMAPPED 102 feat/himmel-222-beta" "$out"
-write_doc "#1020, HIMMEL-2222 HELD wake=pr:9032 resume=$RESUME_DOC"
+write_doc "#1020, $KP-2222 HELD wake=pr:9032 resume=$RESUME_DOC"
 run
 check "a longer number or key does not hold the PR" "1" "$rc"
 write_doc "none"
 
-record HIMMEL-111 live
+record $KP-111 live
 prs "$(pr 101 fix/himmel-111-alpha)" "$(pr 103 fix/himmel-333-gamma)" "$(pr 4439 dependabot/x app/dependabot)" "$(pr 105 chore/no-key)"
-record HIMMEL-333 wrapped
+record $KP-333 wrapped
 run
 check "mixed set: one line per orphan" "UNMAPPED 103 fix/himmel-333-gamma
 UNMAPPED 105 chore/no-key" "$out"
@@ -193,7 +194,7 @@ check "an unreadable chief doc: exits 3" "3" "$rc"
 check "an unreadable chief doc: prints no UNMAPPED line" "" "$out"
 
 prs "$(pr 106 fix/himmel-666-broken)"
-printf 'not json\n' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-666.json"
+printf 'not json\n' > "$TICKET_STATUS_STATE_DIR/workers/$KP-666.json"
 run
 check "an unparsable record is not an orphan" "0" "$rc"
 
@@ -262,7 +263,7 @@ mkey 901 Done; mkey 902 "To Do"; mkey 903 "In Progress"; mkey 910 "To Do"; mkey 
 PRSALL="$WORK/prs-all.json"
 printf '[{"number":4401,"state":"MERGED"},{"number":4402,"state":"OPEN"},{"number":4410,"state":"MERGED"},{"number":4411,"state":"MERGED"},{"number":4412,"state":"OPEN"},{"number":4420,"state":"CLOSED"}]\n' > "$PRSALL"
 LIVEQ='#4402 HELD by F2'
-LIVEP='pool-disposition: HIMMEL-902 hold PR 4410'
+LIVEP='pool-disposition: '"$KP"'-902 hold PR 4410'
 sdoc() {
     local q="$1" l; shift
     {
@@ -294,26 +295,26 @@ srun
 check "10777 Q2 a MERGED-under record whose #<n> are all merged is flagged; shas are ignored" "0:$(dq 'MERGED under AV: #4410 329422b3f, #4411 1234567 ')
 dead-queue=1
 done-pool=0" "$rc:$(body)"
-sdoc "MERGED under AW: #4412 | MERGED under AX: 1234567 | MERGED under AY: #4410 HIMMEL-903 | MERGED under AZ: #4410, hold #4412"
+sdoc "MERGED under AW: #4412 | MERGED under AX: 1234567 | MERGED under AY: #4410 $KP-903 | MERGED under AZ: #4410, hold #4412"
 srun
 check "10777 Q2.neg an OPEN PR, no #<n>, an open key, and a later open hold each keep their record" "0:$D0" "$rc:$(body)"
-sdoc "MERGED under AV: #4410, PR 4412 still open | MERGED under AV: #4410 (HIMMEL-901-F901a follow-up) | MERGED under AV: #4410 329422b3f"
+sdoc "MERGED under AV: #4410, PR 4412 still open | MERGED under AV: #4410 ($KP-901-F901a follow-up) | MERGED under AV: #4410 329422b3f"
 srun
 check "10777 Q2.amb a bare number or a glued key in a merged record keeps it; the sha record still goes" "0:$(dq ' MERGED under AV: #4410 329422b3f')
 dead-queue=1
 done-pool=0" "$rc:$(body)"
 
-PL1='pool-disposition: HIMMEL-901 hold HIMMEL-900'
+PL1='pool-disposition: '"$KP"'-901 hold '"$KP"'-900'
 sdoc "$LIVEQ" "$PL1" "$LIVEP"
 srun
-check "10777 Q3 a pool line whose own subject is Done is flagged; the open-subject line is not" "0:$(printf 'DONE-POOL\tHIMMEL-901\t%s' "$PL1")
+check "10777 Q3 a pool line whose own subject is Done is flagged; the open-subject line is not" "0:$(printf 'DONE-POOL\t'"$KP"'-901\t%s' "$PL1")
 dead-queue=0
-done-pool=1:HIMMEL-901" "$rc:$(body)"
+done-pool=1:$KP-901" "$rc:$(body)"
 sdoc "$LIVEQ" "$PL1" "$PL1" "$LIVEP"
 srun
-check "10777 Q3.dup a second identical Done pool line is flagged too" "0:$(printf 'DONE-POOL\tHIMMEL-901\t%s\nDONE-POOL\tHIMMEL-901\t%s' "$PL1" "$PL1")
+check "10777 Q3.dup a second identical Done pool line is flagged too" "0:$(printf 'DONE-POOL\t'"$KP"'-901\t%s\nDONE-POOL\t'"$KP"'-901\t%s' "$PL1" "$PL1")
 dead-queue=0
-done-pool=2:HIMMEL-901,HIMMEL-901" "$rc:$(body)"
+done-pool=2:$KP-901,$KP-901" "$rc:$(body)"
 sdoc "$LIVEQ" "$LIVEP"
 srun
 check "10777 Q3.neg an open subject whose hold target merged is released, never flagged" "0:$D0" "$rc:$(body)"
@@ -336,9 +337,9 @@ nsrun() {
     out="$(env -u ORPHAN_PR_CHECK_PRS -u ORPHAN_PR_CHECK_PRS_ALL PATH="$d:$PATH" OPC_GH_LOG="$WORK/gh.log" HIMMEL_QUOTA_DIR="$WORK/q-ok" "$@" \
         bash "$OPC" --stale-report --doc "$DOC" --mirror "$MIRROR" --repo "$WORK" 2>"$WORK/err")"; rc=$?
 }
-sdoc "HIMMEL-901 HELD by x | HIMMEL-903 HELD by y"
+sdoc "$KP-901 HELD by x | $KP-903 HELD by y"
 nsrun "$WORK/ghall" env
-check "10777 Q4.nogh a head naming no #<n> makes no PR read and still judges keys" "0:0:$(dq 'HIMMEL-901 HELD by x ')
+check "10777 Q4.nogh a head naming no #<n> makes no PR read and still judges keys" "0:0:$(dq ''"$KP"'-901 HELD by x ')
 dead-queue=1
 done-pool=0" "$rc:$(wc -l < "$WORK/gh.log" | tr -d ' '):$(body)"
 check "10777 Q4.doc an unreadable doc: exit 3, no flag line" "3:" "$(bash "$OPC" --stale-report --doc "$WORK/no-such-doc.md" --mirror "$MIRROR" 2>/dev/null; printf '%s:' "$?")"
@@ -350,26 +351,26 @@ t0=$SECONDS
 nsrun "$WORK/ghslow" env ORPHAN_PR_CHECK_TIMEOUT=2
 check "10777 Q4.slow a PR read that outlasts its bound: exit 3 within 10 s, no flag line" "3::fast" "$rc:$out:$([ $((SECONDS - t0)) -lt 10 ] && echo fast || echo slow)"
 
-sdoc "#4401 HIMMEL-901 HELD by x | $LIVEQ" "$LIVEP"
+sdoc "#4401 $KP-901 HELD by x | $LIVEQ" "$LIVEP"
 srun
-check "10777 Q5 a merged PR and a Done key before the hold word flag the segment" "0:$(dq '#4401 HIMMEL-901 HELD by x ')
+check "10777 Q5 a merged PR and a Done key before the hold word flag the segment" "0:$(dq '#4401 '"$KP"'-901 HELD by x ')
 dead-queue=1
 done-pool=0" "$rc:$(body)"
-sdoc "#4401 HIMMEL-903 HELD by x | $LIVEQ"
+sdoc "#4401 $KP-903 HELD by x | $LIVEQ"
 srun
 check "10777 Q5.neg an In Progress key before the hold word keeps the segment" "0:$D0" "$rc:$(body)"
-sdoc "#4401 HELD until HIMMEL-903 lands | $LIVEQ"
+sdoc "#4401 HELD until $KP-903 lands | $LIVEQ"
 srun
-check "10777 Q5.after a key written after the hold word is not a subject (A16): the segment is flagged" "0:$(dq '#4401 HELD until HIMMEL-903 lands ')
+check "10777 Q5.after a key written after the hold word is not a subject (A16): the segment is flagged" "0:$(dq '#4401 HELD until '"$KP"'-903 lands ')
 dead-queue=1
 done-pool=0" "$rc:$(body)"
 sdoc "#4499 HELD by x | $LIVEQ"
 srun
 check "10777 Q6 a #<n> absent from the PR list is unknown and keeps the segment" "0:$D0" "$rc:$(body)"
-sdoc "#4401 HIMMEL-950 HELD by x | $LIVEQ"
+sdoc "#4401 $KP-950 HELD by x | $LIVEQ"
 srun
 check "10777 Q7 a key with no mirror file keeps the segment" "0:$D0" "$rc:$(body)"
-sdoc "MERGED under AV: #4410 | HIMMEL-901 HELD by x" "$PL1"
+sdoc "MERGED under AV: #4410 | $KP-901 HELD by x" "$PL1"
 srun --mirror "$WORK/no-such-mirror"
 check "10777 Q7.dir no mirror dir: done-pool=?, keys unknown, a merged-only record is still flagged" "0:$(dq 'MERGED under AV: #4410 ')
 dead-queue=1
@@ -406,9 +407,9 @@ r10="$(cd "$R10/scratch" && ORPHAN_PR_CHECK_PRS_ALL="$R10/prs.json" bash "$OPC" 
 sum2="$(find "$R10" -type f -exec sha256sum {} + | sort)"
 check "10777 Q10 a run that flags writes no file anywhere in the fixture tree" "0:$sum1" "$r10:$sum2"
 
-sdoc "$LIVEQ" "priority: 901 902 903" "pool-disposition: HIMMEL-901 hold HIMMEL-900" "pool-disposition: HIMMEL-902 hold HIMMEL-900" "pool-disposition: HIMMEL-903 hold HIMMEL-900"
+sdoc "$LIVEQ" "priority: 901 902 903" "pool-disposition: $KP-901 hold $KP-900" "pool-disposition: $KP-902 hold $KP-900" "pool-disposition: $KP-903 hold $KP-900"
 srun
-check "10777 Q11 --stale-report and priority-prune.sh --count give one verdict for 901, 902 and 903" "done-pool=1:HIMMEL-901:1/3" "$(printf '%s' "$out" | grep '^done-pool='):$(bash "$HERE/priority-prune.sh" --doc "$DOC" --mirror "$MIRROR" --count 2>/dev/null)"
+check "10777 Q11 --stale-report and priority-prune.sh --count give one verdict for 901, 902 and 903" "done-pool=1:$KP-901:1/3" "$(printf '%s' "$out" | grep '^done-pool='):$(bash "$HERE/priority-prune.sh" --doc "$DOC" --mirror "$MIRROR" --count 2>/dev/null)"
 
 W12="$WORK/q12"; mkdir -p "$W12/state" "$W12/mirror" "$W12/norel"
 cp "$MIRROR"/*.md "$W12/mirror/"
@@ -433,19 +434,19 @@ exec bash "$Q12_TICK" "$@"
 EOF
 chmod +x "$W12/gh" "$W12/tick-chain.sh"
 sdoc "$LIVEQ" \
-    'pool-disposition: HIMMEL-910 close PR 5001 merged' \
-    'pool-disposition: HIMMEL-911 slice PR 5001 merged' \
-    'pool-disposition: HIMMEL-912 question waits on PR 5001' \
-    'pool-disposition: HIMMEL-913 ignore PR 5001' \
+    'pool-disposition: '"$KP"'-910 close PR 5001 merged' \
+    'pool-disposition: '"$KP"'-911 slice PR 5001 merged' \
+    'pool-disposition: '"$KP"'-912 question waits on PR 5001' \
+    'pool-disposition: '"$KP"'-913 ignore PR 5001' \
     'pool-disposition: himmel-914 close PR 5001'
 srun
 q12_dp="$(printf '%s\n' "$out" | grep -c '^DONE-POOL')"
 q12_tick="$(JIRA_PROJECT_KEY=HIMMEL NEXT_DISPATCH_MIRROR="$W12/mirror" TICK_GH_CMD="$W12/gh" HIMMEL_QUOTA_DIR="$WORK/q-ok" TICK_STATE_DIR="$W12/state" \
     HIMMEL_RELEASE_STATE_DIR="$W12/norel" Q12_TICK="$HERE/tick.sh" TICK_POOL_MAX_MERGES=100000 TOKEN='' \
     bash "$W12/tick-chain.sh" --pool-stale --doc "$DOC" 2>/dev/null | grep '^STALE-DISPOSITION' | cut -d' ' -f2 | tr '\n' ',')"
-check "10777 Q12 three well formed released lines: pool_stale reports each, --stale-report none; the two malformed lines are named by neither" "rc0:0:HIMMEL-910,HIMMEL-911,HIMMEL-912," "rc$rc:$q12_dp:$q12_tick"
+check "10777 Q12 three well formed released lines: pool_stale reports each, --stale-report none; the two malformed lines are named by neither" "rc0:0:$KP-910,$KP-911,$KP-912," "rc$rc:$q12_dp:$q12_tick"
 
-sdoc "10397/10402 HELD by x | #4401 5599 HELD by x | HIMMEL-901-F901a HELD by x | HIMMEL-901 (see a | b) #4401 HELD | (context | #4401 HELD | more context)"
+sdoc "10397/10402 HELD by x | #4401 5599 HELD by x | $KP-901-F901a HELD by x | $KP-901 (see a | b) #4401 HELD | (context | #4401 HELD | more context)"
 srun
 check "10777 Q13 a bare number, a glued key, a split pair and a three-piece split are all kept" "0:$D0" "$rc:$(body)"
 sdoc "#4401 sweeps HELD by F1 (judge owed) | $LIVEQ"
@@ -464,7 +465,7 @@ done-pool=0" "$rc:$(grep -c '^pr list --state all' "$WORK/gh.log"):$(body)"
 
 sdoc "$LIVEQ" "$LIVEP"; srun
 in0="$(printf '%s\n' "$out" | sed -n '$p')"
-sdoc "$LIVEQ" 'pool-disposition: HIMMEL-902 hold PR 4411'; srun
+sdoc "$LIVEQ" 'pool-disposition: '"$KP"'-902 hold PR 4411'; srun
 in1="$(printf '%s\n' "$out" | sed -n '$p')"
 sdoc '#4402 HELD by F3' "$LIVEP"; srun
 in2="$(printf '%s\n' "$out" | sed -n '$p')"

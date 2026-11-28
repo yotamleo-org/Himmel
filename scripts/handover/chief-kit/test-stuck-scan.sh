@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # test-stuck-scan.sh — Exercises stuck-scan.sh against a fixture Jira mirror and
 # PATH-injected stub gh / pgrep / jira CLI. Clock pinned by STUCK_SCAN_NOW.
 # bash 3.2-safe.
@@ -48,19 +49,19 @@ mk() {
 }
 
 OLD="2026-10-19T15:00:00.000+0000"
-mk HIMMEL-9001 "In Progress" "$OLD" v1.1.3                 # orphan
-mk HIMMEL-9002 "In Progress" "$OLD" v1.1.3                 # owned by a worker
-mk HIMMEL-9003 "In Review"   "$OLD" v1.1.3                 # owned by an open PR
-mk HIMMEL-9004 "IN CI"       "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY 3206'          # blocker PR open
-mk HIMMEL-9005 "IN CI"       "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY PR 3207'       # blocker PR merged
-mk HIMMEL-9006 "In Progress" "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY HIMMEL-9010'  # blocker ticket open
-mk HIMMEL-9007 "In Progress" "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY HIMMEL-9011'  # blocker ticket Done
-mk HIMMEL-9008 "In Progress" "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY 3206' 'plain follow-up'  # latest comment has no disposition
-mk HIMMEL-9009 "In Progress" "2026-10-19T19:50:00.000+0000" v1.1.3   # 10 min old: under threshold
-mk HIMMEL-9010 "In Progress" "2026-10-19T19:55:00.000+0000" v1.1.3
-mk HIMMEL-9011 "Done"        "$OLD" v1.1.3
-mk HIMMEL-9012 "To Do"       "$OLD" v1.1.3
-mk HIMMEL-9013 "In Progress" "2026-10-17T20:00:00.000+0000" v1.1.4   # orphan, other version, 2d old
+mk $KP-9001 "In Progress" "$OLD" v1.1.3                 # orphan
+mk $KP-9002 "In Progress" "$OLD" v1.1.3                 # owned by a worker
+mk $KP-9003 "In Review"   "$OLD" v1.1.3                 # owned by an open PR
+mk $KP-9004 "IN CI"       "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY 3206'          # blocker PR open
+mk $KP-9005 "IN CI"       "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY PR 3207'       # blocker PR merged
+mk $KP-9006 "In Progress" "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY '"$KP"'-9010'  # blocker ticket open
+mk $KP-9007 "In Progress" "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY '"$KP"'-9011'  # blocker ticket Done
+mk $KP-9008 "In Progress" "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY 3206' 'plain follow-up'  # latest comment has no disposition
+mk $KP-9009 "In Progress" "2026-10-19T19:50:00.000+0000" v1.1.3   # 10 min old: under threshold
+mk $KP-9010 "In Progress" "2026-10-19T19:55:00.000+0000" v1.1.3
+mk $KP-9011 "Done"        "$OLD" v1.1.3
+mk $KP-9012 "To Do"       "$OLD" v1.1.3
+mk $KP-9013 "In Progress" "2026-10-17T20:00:00.000+0000" v1.1.4   # orphan, other version, 2d old
 
 cat > "$WORK/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -85,11 +86,12 @@ chmod +x "$WORK/bin/gh" "$WORK/bin/pgrep" "$WORK/jira-stub"
 
 cat > "$WORK/prs.json" <<'JSON'
 [
- {"number":3300,"title":"fix(x): [HIMMEL-9003] a fix","headRefName":"fix/himmel-9003-a","body":""},
- {"number":3206,"title":"feat(y): [HIMMEL-6000] other","headRefName":"feat/himmel-6000-b","body":"mentions HIMMEL-9001 only in passing"}
+ {"number":3300,"title":"fix(x): [@@KP@@-9003] a fix","headRefName":"fix/himmel-9003-a","body":""},
+ {"number":3206,"title":"feat(y): [@@KP@@-6000] other","headRefName":"feat/himmel-6000-b","body":"mentions @@KP@@-9001 only in passing"}
 ]
 JSON
-printf '1234 claude --session x -n HIMMEL-9002-N2900-thing-2026-10-19\n1235 claude -n HIMMEL-nextleg-2026-10-19AA-roadmap-chief\n' > "$WORK/pgrep.txt"
+sed -i.kpbak "s/@@KP@@/$KP/g" "$WORK/prs.json"; rm -f "$WORK/prs.json".kpbak  # prim-ok: test fixture placeholder fill
+printf '1234 claude --session x -n '"$KP"'-9002-N2900-thing-2026-10-19\n1235 claude -n HIMMEL-nextleg-2026-10-19AA-roadmap-chief\n' > "$WORK/pgrep.txt"
 
 export PATH="$WORK/bin:$PATH"
 export STUCK_SCAN_NOW="$NOW" STUCK_SCAN_MIRROR="$M" STUB_PRS="$WORK/prs.json" STUB_PGREP="$WORK/pgrep.txt"
@@ -105,18 +107,18 @@ unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
 out="$(bash "$SS" 2>&1)"; rc=$?
 base_out="$out"
 check "scan exits 0" 0 "$rc"
-has   "orphan In Progress is STUCK with its age" '^STUCK HIMMEL-9001 In Progress 5h$' "$out"
-hasnt "ticket owned by a live worker is quiet" 'HIMMEL-9002' "$out"
-hasnt "ticket owned by an open PR (title/branch) is quiet" 'HIMMEL-9003' "$out"
-has   "BLOCKED-BY an open PR prints BLOCKED-BY" '^BLOCKED-BY HIMMEL-9004 3206$' "$out"
-has   "BLOCKED-BY a merged PR is re-flagged STUCK" '^STUCK HIMMEL-9005 IN CI 5h$' "$out"
-has   "BLOCKED-BY an open ticket prints BLOCKED-BY" '^BLOCKED-BY HIMMEL-9006 HIMMEL-9010$' "$out"
-has   "BLOCKED-BY a Done ticket is re-flagged STUCK" '^STUCK HIMMEL-9007 In Progress 5h$' "$out"
-has   "only the latest comment carries the disposition" '^STUCK HIMMEL-9008 In Progress 5h$' "$out"
-hasnt "a ticket under the threshold is quiet" 'HIMMEL-9009' "$out"
-hasnt "a Done ticket is quiet" 'HIMMEL-9011' "$out"
-hasnt "a To Do ticket is quiet" 'HIMMEL-9012' "$out"
-has   "age in days past 48h" '^STUCK HIMMEL-9013 In Progress 2d$' "$out"
+has   "orphan In Progress is STUCK with its age" '^STUCK '"$KP"'-9001 In Progress 5h$' "$out"
+hasnt "ticket owned by a live worker is quiet" ''"$KP"'-9002' "$out"
+hasnt "ticket owned by an open PR (title/branch) is quiet" ''"$KP"'-9003' "$out"
+has   "BLOCKED-BY an open PR prints BLOCKED-BY" '^BLOCKED-BY '"$KP"'-9004 3206$' "$out"
+has   "BLOCKED-BY a merged PR is re-flagged STUCK" '^STUCK '"$KP"'-9005 IN CI 5h$' "$out"
+has   "BLOCKED-BY an open ticket prints BLOCKED-BY" '^BLOCKED-BY '"$KP"'-9006 '"$KP"'-9010$' "$out"
+has   "BLOCKED-BY a Done ticket is re-flagged STUCK" '^STUCK '"$KP"'-9007 In Progress 5h$' "$out"
+has   "only the latest comment carries the disposition" '^STUCK '"$KP"'-9008 In Progress 5h$' "$out"
+hasnt "a ticket under the threshold is quiet" ''"$KP"'-9009' "$out"
+hasnt "a Done ticket is quiet" ''"$KP"'-9011' "$out"
+hasnt "a To Do ticket is quiet" ''"$KP"'-9012' "$out"
+has   "age in days past 48h" '^STUCK '"$KP"'-9013 In Progress 2d$' "$out"
 
 H="$WORK/home"; K="$WORK/cache"; JM="$H/.himmel/state/jira-mirror"
 mkdir -p "$JM" "$K"; : > "$K/.env"
@@ -134,10 +136,10 @@ check "STUCK_SCAN_MIRROR still wins over the resolver default" "STUCK-UNKNOWN mi
 rm -rf "$JM"
 
 out="$(bash "$SS" --version v1.1.4 2>&1)"
-check "--version keeps only that fixVersion" "STUCK HIMMEL-9013 In Progress 2d" "$out"
+check "--version keeps only that fixVersion" "STUCK $KP-9013 In Progress 2d" "$out"
 
 out="$(bash "$SS" --min 600 2>&1)"
-hasnt "--min raises the threshold" 'HIMMEL-900[1-8]' "$out"
+hasnt "--min raises the threshold" ''"$KP"'-900[1-8]' "$out"
 
 out="$(STUB_GH_FAIL=1 bash "$SS" 2>&1)"; rc=$?
 check "gh failure exits 3" 3 "$rc"
@@ -151,24 +153,24 @@ has   "a possibly truncated PR list prints STUCK-UNKNOWN" '^STUCK-UNKNOWN open P
 out="$(bash "$SS" dispose "$KP"-9001 BLOCKED-BY 3206 2>&1)"; rc=$?
 check "dispose BLOCKED-BY exits 0" 0 "$rc"
 log="$(cat "$WORK/jira.log")"
-has "dispose calls jira comment on the key with a comment file" '^comment HIMMEL-9001 --comment-file ' "$log"
+has "dispose calls jira comment on the key with a comment file" '^comment '"$KP"'-9001 --comment-file ' "$log"
 has "dispose body carries the DISPOSITION line" '^DISPOSITION \([^)]*\): BLOCKED-BY 3206$' "$log"
 
 : > "$WORK/jira.log"
-bash "$SS" dispose HIMMEL-9001 OPERATOR "pick a lane for the retry" >/dev/null 2>&1
+bash "$SS" dispose $KP-9001 OPERATOR "pick a lane for the retry" >/dev/null 2>&1
 has "dispose OPERATOR keeps the whole ask" 'OPERATOR pick a lane for the retry$' "$(cat "$WORK/jira.log")"
 
 for v in RESUME PARKED; do
     : > "$WORK/jira.log"
-    bash "$SS" dispose HIMMEL-9001 "$v" some-arg >/dev/null 2>&1; rc=$?
+    bash "$SS" dispose $KP-9001 "$v" some-arg >/dev/null 2>&1; rc=$?
     check "dispose $v exits 0" 0 "$rc"
     has "dispose $v is recorded" "$v some-arg\$" "$(cat "$WORK/jira.log")"
 done
 
 : > "$WORK/jira.log"
-bash "$SS" dispose HIMMEL-9001 NONSENSE x >/dev/null 2>&1; rc=$?
+bash "$SS" dispose $KP-9001 NONSENSE x >/dev/null 2>&1; rc=$?
 check "dispose with an unknown verb exits 2" 2 "$rc"
-bash "$SS" dispose HIMMEL-9001 BLOCKED-BY >/dev/null 2>&1; rc=$?
+bash "$SS" dispose $KP-9001 BLOCKED-BY >/dev/null 2>&1; rc=$?
 check "dispose without an argument exits 2" 2 "$rc"
 bash "$SS" dispose not-a-key RESUME x >/dev/null 2>&1; rc=$?
 check "dispose with a malformed key exits 2" 2 "$rc"

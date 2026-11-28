@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2034,SC2153,SC2154
+KP=HIMMEL
 set -uo pipefail
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
@@ -106,12 +107,12 @@ GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 [PASS] 12. trust path: none
 [PASS] 13. the PR body names a RED-then-GREEN line
 [WARN] 14. bug-origin not checked: type
-[WARN] 17. partial-merge remainder not checked: no --contract given for HIMMEL-100 (a GO writer names it)
+[WARN] 17. partial-merge remainder not checked: no --contract given for $KP-100 (a GO writer names it)
 [PASS] 18. no blocking or undecided finding at the head the merge gates on (read as the merge reads it, with and without the GO)
        note: the recorded impacted list is not used (no impacted row); reading it live
 [PASS] 19. suite evidence: 0 impacted, nothing to prove
 [PASS] 20. conflicts resolved: no hand-resolved merge conflict in origin/main..${SHA:0:7}
-[WARN] 21. ticket comments of HIMMEL-100 not checked: no worker handover doc named HIMMEL-100-N*.md under $tmp/no-handovers
+[WARN] 21. ticket comments of $KP-100 not checked: no worker handover doc named $KP-100-N*.md under $tmp/no-handovers
 ---
 The three-dot diff read (git diff origin/main...HEAD) stays the chief's own judgement — this script does not read it.
 owner-review: not-required (rule-a: yotamleo has admin permission; check at head: none)
@@ -128,7 +129,7 @@ reset_stubs
 out="$(STUB_AUTHOR=app/github-actions run; echo "rc=$?")"
 check "T1.3b a same-repo Bot PR's output is byte-identical to base" "$out" "$GOLD_MEMBER"
 reset_stubs
-out="$(STUB_AUTHOR=app/github-actions STUB_COMMITS='[{"messageHeadline":"feat(x): [HIMMEL-1] add thing","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"messageHeadline":"chore: unkeyed","messageBody":""}]' run; echo "rc=$?")"
+out="$(STUB_AUTHOR=app/github-actions STUB_COMMITS='[{"messageHeadline":"feat(x): ['"$KP"'-1] add thing","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"messageHeadline":"chore: unkeyed","messageBody":""}]' run; echo "rc=$?")"
 check "T1.3b a same-repo Bot PR's item 6 FAIL is byte-identical to base" "$out" "$GOLD_BOT6"
 
 reset_stubs
@@ -298,7 +299,7 @@ check "T1.28 the same records then a new head: exit 1" "$rc" "1"
 contains "T1.28 a new head invalidates the full round" "$out" "[FAIL] 16b. no full review round at 1111111"
 contains "T1.28 a new head invalidates the impacted row" "$out" "[FAIL] 16f."
 out_reset; seed_ledger_ok
-rc=0; out="$(STUB_BODY="## Ticket coverage\n- ask: done\nfull review done at $SHA\n" STUB_PR_TITLE="feat(x): [HIMMEL-100] full-review thing" run_out)" || rc=$?
+rc=0; out="$(STUB_BODY="## Ticket coverage\n- ask: done\nfull review done at $SHA\n" STUB_PR_TITLE="feat(x): [$KP-100] full-review thing" run_out)" || rc=$?
 check "T1.29 a body line and a title token change nothing: exit 1" "$rc" "1"
 contains "T1.29 a body line and a title token change nothing: 16b" "$out" "[FAIL] 16b."
 rc=0; out="$(PATH="$(path_without node)" run_out)" || rc=$?
@@ -395,14 +396,14 @@ RUN_FLAGS="--contract no --require-contract"
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='chore: no ticket key in this title' run)" || R17_RC=$?
 check "17d a title with no key is not a partial merge: exit 0" "$R17_RC" "0"
 contains "17d: item 17 passes as not applicable" "$R17_OUT" "[PASS] 17."
-R17_RC=0; R17_OUT="$(STUB_PR_TITLE='feat(x): HIMMEL-100 thing without brackets' run)" || R17_RC=$?
+R17_RC=0; R17_OUT="$(STUB_PR_TITLE='feat(x): '"$KP"'-100 thing without brackets' run)" || R17_RC=$?
 check "17e an unbracketed key is no key to the merge, so no remainder is read: exit 0" "$R17_RC" "0"
-R17_HANDED='## Ticket coverage\n- ask one: done\n- ask two: deferred \xe2\x86\x92 HIMMEL-2\n'
+R17_HANDED='## Ticket coverage\n- ask one: done\n- ask two: deferred \xe2\x86\x92 '"$KP"'-2\n'
 R17_RC=0; R17_OUT="$(STUB_BODY="$R17_HANDED" run)" || R17_RC=$?
 check "17j contract no with a wholly handed-off remainder: exit 1" "$R17_RC" "1"
 contains "17j: item 17 fails" "$R17_OUT" "[FAIL] 17."
 R17_LINE="$(printf '%s\n' "$R17_OUT" | grep '\] 17\.' || true)"
-contains "17j: item 17's own line names the other key" "$R17_LINE" "HIMMEL-2"
+contains "17j: item 17's own line names the other key" "$R17_LINE" "$KP-2"
 contains "17j: item 17's own line names the brief line" "$R17_LINE" "Completes ticket: no"
 contains "17j: item 17's own line names the contract to re-issue the GO with" "$R17_LINE" "--contract yes"
 contains "17j: item 17's own line names the Remaining: line" "$R17_LINE" "Remaining:"

@@ -96,11 +96,12 @@ bash "$SUT" --mirror "$M" >/dev/null 2>&1; same "no --doc is a usage error" "$?"
 
 cat > "$WORK/reg.json" <<'JSON'
 {"schema":"himmel.chain-registry/1","chains":[
- {"id":"c1","goal":"A then B in one chain","members":["HIMMEL-9002","HIMMEL-9001"]},
- {"id":"c2","goal":"A shared with a second chain","members":["HIMMEL-9003","HIMMEL-9001","HIMMEL-9004"]},
- {"id":"c3","goal":"Two tickets in the same layer","members":["HIMMEL-9006","HIMMEL-9005"]},
- {"id":"c4","goal":"Every member is already Done","members":["HIMMEL-9007"]}]}
+ {"id":"c1","goal":"A then B in one chain","members":["@@KP@@-9002","@@KP@@-9001"]},
+ {"id":"c2","goal":"A shared with a second chain","members":["@@KP@@-9003","@@KP@@-9001","@@KP@@-9004"]},
+ {"id":"c3","goal":"Two tickets in the same layer","members":["@@KP@@-9006","@@KP@@-9005"]},
+ {"id":"c4","goal":"Every member is already Done","members":["@@KP@@-9007"]}]}
 JSON
+sed -i.kpbak "s/@@KP@@/$KP/g" "$WORK/reg.json"; rm -f "$WORK/reg.json".kpbak  # prim-ok: test fixture placeholder fill
 cat > "$WORK/cs.json" <<JSON
 {"schema":"himmel.chains/1","registry":{"path":"$WORK/reg.json"},
  "chains":[{"id":"c1"},{"id":"c2"},{"id":"c3"},{"id":"c4"}],
@@ -158,9 +159,9 @@ same "--stale: every key closed is 0 open of 4, low" "$(run --doc "$WORK/s4.md" 
 mkv 7004 "To Do" '["v1.1.3"]'
 mkv 7007 "To Do" '["New Version 1"]'
 printf '%s\n' '## Live state' 'priority: 7001 7002 7003 7007 7004' 'focus-version: v1.1.3' > "$WORK/s9.md"
-same "--stale: a fixVersion name with spaces stays one token" "$(run --doc "$WORK/s9.md" --stale)" "2/5 HIMMEL-7007@New_Version_1"
+same "--stale: a fixVersion name with spaces stays one token" "$(run --doc "$WORK/s9.md" --stale)" "2/5 $KP-7007@New_Version_1"
 printf '%s\n' '## Live state' 'priority: 7001 7002 7003 7005 7004 7003' 'focus-version: v1.1.3' > "$WORK/s5.md"
-same "--stale: an open v1.1.5 key under focus-version v1.1.3 is named" "$(run --doc "$WORK/s5.md" --stale)" "2/5 HIMMEL-7005@v1.1.5"
+same "--stale: an open v1.1.5 key under focus-version v1.1.3 is named" "$(run --doc "$WORK/s5.md" --stale)" "2/5 $KP-7005@v1.1.5"
 printf '%s\n' '## Live state' 'priority: 7001 7002 7003 7005 7004 7003' 'focus-version: auto' > "$WORK/s6.md"
 same "--stale: focus-version: auto names no off-version key" "$(run --doc "$WORK/s6.md" --stale)" "2/5"
 big="priority:"; for n in $(seq 7101 7180); do mkv "$n" Done '["v1.1.3"]'; big="$big $n"; done
