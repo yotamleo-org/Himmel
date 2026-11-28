@@ -1016,7 +1016,7 @@ def send_notice(broker, config, token, rec, nonce, mode, cls, digest=None, bodie
     `built` is a (text, cut) another kind made instead of facts()."""
     rid = rec["id"]
     text, cut = built or facts(rec, nonce, mode, cls, digest, bodies, stdin_text)
-    op = int(config["operator_id"])
+    op = notice_chat(config)
     ok = True
     if cut:
         doc = os.path.join(FILES, rid, "request.json")
@@ -1108,7 +1108,43 @@ def send_result(config, rid, res, secs):
                 err = ""
             text += "".join("\n" + elem(line, LINE_KEEP, LINE_KEEP)[0]
                             for line in [x for x in redact(err).split("\n") if x.strip()][-3:])
-    tg_send(config, token, "sendMessage", [("chat_id", int(config["operator_id"])), ("parse_mode", "HTML"), ("text", text)])
+    tg_send(config, token, "sendMessage", [("chat_id", notice_chat(config)), ("parse_mode", "HTML"), ("text", text)])
+
+
+def notice_chat(config):
+    v = config.get("notice_chat_id")
+    return v if isinstance(v, int) and not isinstance(v, bool) and v < 0 else int(config["operator_id"])
+
+
+def notice_chat_members(config):
+    """`notice-chat-members`: how many members the sudo chat has, read by the notice bot as root, so the doctor
+    can tell that nobody but the operator and the sudo bot can read a nonce there. Prints the count only."""
+    chat = notice_chat(config)
+    if chat > 0:
+        print("result=unset")
+        return 0
+    token = notice_token()
+    if not token:
+        print("result=no-notice-bot")
+        return 5
+    curl = curl_path()
+    if not curl:
+        print("result=count-failed reason=no-curl")
+        return 5
+    cfg = f"url = {curl_q(api_base(config) + '/bot' + token + '/getChatMemberCount')}\ndata-urlencode = {curl_q('chat_id=' + str(chat))}\n"
+    try:
+        p = subprocess.run([curl, "-q", "-sS", "-m", "10", "-K", "-"], input=cfg, capture_output=True, text=True,
+                           env={"PATH": FIXED_PATH, "LANG": "C.UTF-8"}, cwd="/", timeout=30)
+        reply = json.loads(p.stdout or "{}")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        print("result=count-failed reason=bad-response")
+        return 5
+    n = reply.get("result") if isinstance(reply, dict) and reply.get("ok") is True else None
+    if not isinstance(n, int) or isinstance(n, bool):
+        print("result=count-failed reason=api-not-ok")
+        return 5
+    print(f"result=members chat={chat} count={n}")
+    return 0
 
 
 def blocked_by(v):
@@ -1780,6 +1816,7 @@ def main(argv):
     g.add_argument("id")
     g.add_argument("--stream", choices=("stdout", "stderr"))
     sub.add_parser("mode").add_argument("cmd", nargs=argparse.REMAINDER)
+    sub.add_parser("notice-chat-members")
     args = p.parse_args(argv)
 
     # These kinds execute by descriptor (O_PATH, /proc/self/fd, setpriv), which macOS lacks; refuse them
@@ -1804,6 +1841,8 @@ def main(argv):
                   f"grant_enabled={str(grant_enabled(config)).lower()}"
                   + (f" admits={str(mode_of(config) == 'all' or bool(match_class(config, cmd))).lower()}" if cmd else ""))
             return 0
+        if args.verb == "notice-chat-members":
+            return notice_chat_members(config)
         if args.verb == "lockdown":
             return lockdown(config, args)
         # status and run-status only read an outcome, so they still answer on a station that was locked down.
@@ -1830,7 +1869,8 @@ def main(argv):
                       f"stderr_bytes={res['stderr_bytes']} duration_ms={res['duration_ms']}")
             return 0
         broker = ab.Broker(STATE, LEDGER, SEED, config["operator_id"], config.get("window_s", 120), OWNER, now,
-                           max_per_hour=cfg_int(config, "max_per_hour", ab.MAX_PER_HOUR, 1, 30))
+                           max_per_hour=cfg_int(config, "max_per_hour", ab.MAX_PER_HOUR, 1, 30),
+                           notice_chat=config.get("notice_chat_id"))
         if args.verb == "request":
             cmd = args.cmd[1:] if args.cmd[:1] == ["--"] else args.cmd
             meta = {"session": clean(args.session), "ticket": clean(args.ticket), "cwd": clean(args.cwd, 500)}

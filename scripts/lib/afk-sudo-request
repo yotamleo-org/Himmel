@@ -51,26 +51,27 @@ bridge_send() {
             --data-urlencode "text=${text}" "$@"
 }
 
-truncate_first_line() {
-    local s c
-    s=$(printf '%s' "$1" | head -n 1 | perl -CSD -pe 's/[\p{Cc}\p{Cf}\x{2028}\x{2029}]//g' 2>/dev/null)
-    if [ "${#s}" -le "$2" ]; then printf '%s' "$s"; return; fi
-    c=${s:0:$2}
-    case "$c" in *" "*) c=${c% *} ;; esac
-    c=$(printf '%s' "$c" | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)
-    c=${c%"${c##*[![:space:]]}"}
-    printf '%s…' "$c"
+first_line() {
+    printf '%s' "$1" | head -n 1 | perl -CSD -pe 's/[\p{Cc}\p{Cf}\x{2028}\x{2029}]//g' 2>/dev/null
+}
+
+needs_you_chat() {
+    local id
+    id=$(jq -r '.telegram.chats["needs-you"] // empty | select(.state == "reply") | .id | tostring' "${HIMMEL_CONFIG_DIR:-$HOME/.himmel}/config.json" 2>/dev/null)
+    [[ $id =~ ^-[1-9][0-9]{0,15}$ ]] || return 1
+    [ "$(jq -r --arg g "$id" '.groups[$g].mode // empty' "${TELEGRAM_ACCESS_PATH:-$HOME/.claude/channels/telegram/access.json}" 2>/dev/null)" = reply ] || return 1
+    printf '%s' "$id"
 }
 
 send_card() {
-    local kind=$1 id=$2 op=$3 who chief text d c
+    local kind=$1 id=$2 op=$3 who chief text d c to
     local markup=()
     who=$(label "$session")
     chief=$(label "${HIMMEL_CONSOLE_NAME:-}")
     if [ "$kind" = grant ]; then
         text="AFK grant $id: approve $id <nonce> <code> → run once · deny $id <nonce> → refuse"
-        d=$(truncate_first_line "${card_desc:-}" 80)
-        c=$(truncate_first_line "${card_cmd:-}" 100)
+        d=$(first_line "${card_desc:-}")
+        c=$(first_line "${card_cmd:-}")
         [ -n "$d" ] && text+=$'\n'"The agent says: $d"
         [ -n "$c" ] && text+=$'\n'"Command (unverified): \$ $c"
         who=${who:-unknown}; chief=${chief:-none}
@@ -81,6 +82,7 @@ send_card() {
     if [[ $id =~ ^[a-z2-7]{8}$ ]]; then
         markup=(--data-urlencode "reply_markup={\"inline_keyboard\":[[{\"text\":\"✅ Approve\",\"callback_data\":\"afk:approve:${id}\"},{\"text\":\"❌ Deny\",\"callback_data\":\"afk:deny:${id}\"}]]}")
     fi
+    to=$(needs_you_chat) && bridge_send "$to" "$text" ${markup[@]+"${markup[@]}"} && return 0
     bridge_send "$op" "$text" ${markup[@]+"${markup[@]}"}
 }
 
@@ -103,7 +105,7 @@ while [ $# -gt 0 ]; do
 done
 if [ -n "$notify" ]; then
     [[ $operator =~ ^-?[0-9]{1,20}$ ]] && [ $# -eq 0 ] || usage
-    bridge_send "$operator" "$(printf '%s' "$notify" | tr -d '\000-\037' | cut -c1-400)" || exit 5
+    bridge_send "$operator" "$(printf '%s' "$notify" | tr -d '\000-\037')" || exit 5
     exit 0
 fi
 if [ -n "$watch" ]; then

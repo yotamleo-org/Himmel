@@ -244,7 +244,8 @@ fail = os.path.exists(failf) and open(failf).read().strip() in rec["url"]
 n = len(os.listdir(d))
 json.dump(rec, open(os.path.join(d, "%03d.json" % n), "w"))
 # A failure answers as the Bot API does (its documented error body); the reason a notice failed is read from it.
-print(json.dumps({"ok": False, "error_code": 401, "description": "Unauthorized"} if fail else {"ok": True, "result": {"message_id": 100 + n}}))
+members = rec["url"].endswith("/getChatMemberCount") and int(open(failf + "-members").read() if os.path.exists(failf + "-members") else "2")
+print(json.dumps({"ok": False, "error_code": 401, "description": "Unauthorized"} if fail else {"ok": True, "result": members if members else {"message_id": 100 + n}}))
 FAKETG
 chmod +x "$tmp/fakecurl/curl"
 export AFK_SUDO_CURL="$tmp/fakecurl/curl"
@@ -328,6 +329,39 @@ assert_contains "the ledger holds the request row" '"event": "request"' "$(ledge
 assert_contains "the ledger holds the code-check row" '"result": "approved"' "$(ledger)"
 assert_contains "the ledger holds the exit status" '"exit": 7' "$(ledger)"
 assert_absent "the ledger never holds the code" "$c" "$(ledger)"
+
+echo "== notice_chat_id: the facts card goes to the sudo chat, which takes the operator's approval =="
+SUDO_CHAT=-5333001590
+approve_in() { printf '%s %s\n' "$(state_nonce "$2")" "$3" | AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) python3 -I "$HELPER" approve "$2" --from "$4" --chat "$5" 2>&1; }
+new_root sudo-chat
+python3 -I -c 'import json, sys; p = sys.argv[1]; c = json.load(open(p)); c["notice_chat_id"] = int(sys.argv[2]); json.dump(c, open(p, "w"))' "$R/etc/himmel/afk-sudo.json" "$SUDO_CHAT"
+out=$(req 0); id=$(rid "$out")
+assert_eq "with notice_chat_id set, the facts card goes to the sudo chat" "$SUDO_CHAT" "$(tg notice sendMessage chat_id)"
+assert_contains "the facts card there carries the nonce" "nonce <b>$(state_nonce "$id")</b>" "$(tg notice sendMessage text)"
+out=$(approve_in 3 "$id" "$(code 3)" 999 "$SUDO_CHAT")
+assert_contains "another sender in the sudo chat is refused" "result=not-operator" "$out"
+assert_eq "and nothing ran" "0" "$(runs)"
+out=$(approve_in 33 "$id" "$(code 33)" "$OP" "$SUDO_CHAT")
+assert_contains "the operator's approval from the sudo chat runs the command" "result=ran" "$out"
+assert_eq "the command ran once" "1" "$(runs)"
+out=$(approve_in 63 "$id" "$(code 63)" "$OP" -1009)
+assert_absent "a third chat is never the sudo chat" "result=ran" "$out"
+new_root sudo-chat-unset
+out=$(req 0); id=$(rid "$out")
+assert_eq "with notice_chat_id unset, the facts card goes to operator_id" "$OP" "$(tg notice sendMessage chat_id)"
+out=$(approve_in 3 "$id" "$(code 3)" "$OP" "$SUDO_CHAT")
+assert_contains "with it unset, an approval from that chat is refused" "result=not-operator" "$out"
+assert_eq "and nothing ran" "0" "$(runs)"
+out=$(approve_in 33 "$id" "$(code 33)" "$OP" "$OP")
+assert_contains "the operator's own chat still approves" "result=ran" "$out"
+assert_eq "notice-chat-members with no sudo chat says unset" "result=unset" "$(h 40 notice-chat-members)"
+new_root sudo-chat-count
+python3 -I -c 'import json, sys; p = sys.argv[1]; c = json.load(open(p)); c["notice_chat_id"] = int(sys.argv[2]); json.dump(c, open(p, "w"))' "$R/etc/himmel/afk-sudo.json" "$SUDO_CHAT"
+assert_eq "notice-chat-members reads the sudo chat's count as root" "result=members chat=$SUDO_CHAT count=2" "$(h 0 notice-chat-members)"
+assert_eq "and asks the Bot API for that chat" "$SUDO_CHAT" "$(tg notice getChatMemberCount chat_id)"
+printf 3 > "$tmp/tg-fail-members"
+assert_eq "a third member shows in the count" "result=members chat=$SUDO_CHAT count=3" "$(h 0 notice-chat-members)"
+rm -f "$tmp/tg-fail-members"
 assert_contains "status reports the run" "result=ran:7" "$(h 4 status "$id")"
 out=$(approve 4 "$id" "$c")
 assert_contains "approving the same id again finds nothing" "result=no-pending" "$out"
@@ -524,6 +558,7 @@ echo "== a grant ask gets its Approve card in the chief's bridge chat =="
 : > "$tmp/curl.args"
 card() {
     PATH="$FAKE:$PATH" TELEGRAM_ENV="${CARD_ENV:-$tmp/bridge.env}" CURL_ARGS="$tmp/curl.args" CURL_STDIN="$tmp/curl.stdin" \
+        HIMMEL_CONFIG_DIR="${CARD_CONF:-$tmp/no-conf}" TELEGRAM_ACCESS_PATH="${CARD_ACCESS:-$tmp/no-access.json}" \
         HIMMEL_CONSOLE_NAME="${CARD_CHIEF-AO-roadmap-chief}" bash "$REPO_ROOT/scripts/lib/afk-sudo-request" "$@" 2>&1
 }
 card_out=$(card --card abcdefgh --operator 4242 --session S1); card_rc=$?
@@ -544,6 +579,20 @@ card_out=$(CARD_ENV="$tmp/no-such.env" card --card abcdefgh --operator 4242 --se
 assert_eq "no bridge token: --card exits 5" 5 "$card_rc"
 assert_contains "no bridge token: --card says the card was not sent" "card for abcdefgh not sent" "$card_out"
 
+echo "== the Approve card goes to the needs-you reply group, the DM when that is not a listed reply group =="
+NY=-5412364578
+mkdir -p "$tmp/ny-conf"
+printf '{"telegram": {"chats": {"needs-you": {"id": %s, "state": "reply"}}}}\n' "$NY" > "$tmp/ny-conf/config.json"
+printf '{"allowFrom": ["4242"], "groups": {"%s": {"mode": "reply"}}}\n' "$NY" > "$tmp/ny-access.json"
+: > "$tmp/curl.args"
+card_out=$(CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/ny-access.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
+assert_eq "--card exits 0 once the card is in needs-you" 0 "$card_rc"
+assert_contains "with needs-you set, the card goes there" "chat_id=$NY" "$(cat "$tmp/curl.args")"
+printf '{"allowFrom": ["4242"]}\n' > "$tmp/ny-unlisted.json"
+: > "$tmp/curl.args"
+card_out=$(CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/ny-unlisted.json" card --card abcdefgh --operator 4242 --session S1)
+assert_contains "needs-you not listed as a reply group: the card goes to the DM" "chat_id=4242" "$(cat "$tmp/curl.args")"
+
 echo "== HIMMEL-10735: the grant card says in plain words what it grants =="
 card_text() { awk '/^text=/{f=1; sub(/^text=/, "")} /^--data-urlencode$/{f=0} f' "$tmp/curl.args"; }
 LONGCMD='node /srv/app/scripts/jira/dist/index.js record-decision --keys 6395,6396,6397,6398 --move-out v1.1.3 --reason batch'
@@ -557,9 +606,7 @@ assert_eq "RED HIMMEL-10735: card line 1 carries the reply shape" "AFK grant abc
 assert_eq "RED HIMMEL-10735: card line 2 is the agent's claim, shown literally" 'The agent says: Moves 72 tickets out of v1.1.3 $(whoami) `id` <b>x</b> & more' "$(printf '%s\n' "$text" | sed -n 2p)"
 cmdline=$(printf '%s\n' "$text" | sed -n 3p)
 assert_contains "RED HIMMEL-10735: card line 3 marks the command unverified" "Command (unverified): \$ node /srv/app" "$cmdline"
-shown=${cmdline#'Command (unverified): $ '}; shown=${shown%…}
-if [ "$shown" != "$cmdline" ] && [ "${cmdline%…}" != "$cmdline" ] && [[ $LONGCMD == "$shown "* ]]; then pass "RED HIMMEL-10735: a cut command ends at a word boundary"; else fail "RED HIMMEL-10735: a cut command ends at a word boundary" "$cmdline"; fi
-if [ "${#text}" -le 420 ]; then pass "RED HIMMEL-10735: the card is at most 420 characters (${#text})"; else fail "RED HIMMEL-10735: the card is at most 420 characters" "${#text}"; fi
+assert_eq "the card shows the whole command, never cut" "Command (unverified): \$ $LONGCMD" "$cmdline"
 : > "$tmp/curl.args"
 card_out=$(card --card abcdefgh --operator 4242 --session S1 --desc $'first line\nsecond line SECONDLINE' --cmd $'echo one\necho TWOLINE'); card_rc=$?
 text=$(card_text)

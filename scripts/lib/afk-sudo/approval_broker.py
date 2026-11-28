@@ -104,10 +104,11 @@ def append_row(path, row, owner):
 
 class Broker:
     def __init__(self, state_dir, ledger, seed_path, operator_id, window_s=120, owner=0, now=time.time,
-                 max_per_hour=MAX_PER_HOUR):
+                 max_per_hour=MAX_PER_HOUR, notice_chat=None):
         self.state_dir, self.ledger, self.seed_path = state_dir, ledger, seed_path
         self.operator_id, self.window_s, self.owner, self.now = int(operator_id), int(window_s), owner, now
         self.max_per_hour = int(max_per_hour)
+        self.notice_chat = notice_chat if isinstance(notice_chat, int) and not isinstance(notice_chat, bool) and notice_chat < 0 else None
         self.retain = None  # called under the lock with the ids still live, after a request opens
         self.state_path = os.path.join(state_dir, "state.json")
         for d in (state_dir, os.path.dirname(ledger), os.path.dirname(seed_path)):
@@ -322,7 +323,7 @@ class Broker:
         return {"via": via, "approver": str(approver) if approver else str(int(sender))}
 
     def _sender_ok(self, rid, sender, chat, meta, who):
-        if int(sender) != self.operator_id or int(chat) != self.operator_id:
+        if int(sender) != self.operator_id or int(chat) not in (self.operator_id, self.notice_chat):
             self._refuse("code-check", "not-operator", meta, id=rid, sender=int(sender), chat=int(chat), **who)
 
     def approve(self, rid, code, sender, chat, executor, nonce="", via="telegram", approver=None):

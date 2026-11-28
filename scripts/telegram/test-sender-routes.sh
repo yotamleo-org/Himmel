@@ -33,7 +33,6 @@ CHAT_READERS = {
     "scripts/observability/provisioning/alerting/contact-points.yaml",
 }
 CHAT_READER_DIRS = ("scripts/setup/",)
-CUT_PENDING = {"scripts/lib/afk-sudo-request": "the afk-sudo card moves with the sudo-asks change"}
 CHAT = re.compile(r"(?<![A-Za-z0-9_])TELEGRAM_(?:GROUP_)?CHAT_ID(?![A-Za-z0-9_])")
 SEND = re.compile(r"""chief-route\.ts["']?\s+(?:reply|receipt)\b|(?<![A-Za-z0-9_])_mba_send\s|(?<![A-Za-z0-9_])critic_loud_alert\s|session-status\.ts""")
 MSG = r"_?(?:[A-Za-z0-9]+_)*(?:msg|message|text|notify|body|summary|title)"
@@ -79,7 +78,7 @@ for rel in sorted(rels):
             if CHAT.search(l):
                 errs.append("LINT chat-ids: %s:%d reads a chat id to send: %s" % (rel, n, l.strip()[:120]))
     shell = rel.endswith((".sh", ".bash")) or ("." not in base and text.startswith("#!") and "sh" in text.split("\n", 1)[0])
-    if only in ("", "cutters") and shell and rel not in CUT_PENDING and any(SEND.search(l) for _, l in code):
+    if only in ("", "cutters") and shell and any(SEND.search(l) for _, l in code):
         for n, l in code:
             for rx in CUTS:
                 if rx.search(l):

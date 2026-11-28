@@ -6510,6 +6510,46 @@ check_c106_untracked_agent_files() {
         "git -C $root_q ls-files --others -- .agents/skills .agents/rules .agents/workflows .codex/agents .codex/skills lists them all; read each, delete only the ones that are stale copies or point at a missing script, and keep one you wrote on purpose by tracking it in a PR (the doctor never edits them)"
 }
 
+check_c117_telegram_old_keys() {
+    local confdir key set="" envfile
+    confdir="$(_himmel_config_dir)"
+    envfile="${HIMMEL_DOCTOR_BRIDGE_ENV:-$HOME/.claude/channels/telegram/.env}"
+    for key in TELEGRAM_GROUP_CHAT_ID TELEGRAM_ALERTS_CHAT_ID TELEGRAM_STATUS_CHAT_ID; do
+        if grep -qsE "^[[:space:]]*(export[[:space:]]+)?${key}[[:space:]]*=[[:space:]]*[^[:space:]#]" "$confdir/himmel.conf.local" "$(_himmel_profile_conf)" "$confdir/himmel.conf" "$envfile"; then
+            set="${set:+$set, }$key"
+        fi
+    done
+    if [ -n "$set" ]; then
+        emit WARN C117-telegram-old-keys "old Telegram chat keys are still set: $set; the telegram section of ~/.himmel/config.json now picks every chat" \
+            "run bun scripts/telegram/routes.ts show, move each chat into telegram.chats in ~/.himmel/config.json, then remove the old keys (TELEGRAM_ALERTS_CHAT_ID fills errors and TELEGRAM_STATUS_CHAT_ID fills needs-you only until then)"
+    else
+        emit OK C117-telegram-old-keys "no old Telegram chat key is set"
+    fi
+}
+
+check_c118_sudo_chat() {
+    local cfg="${HIMMEL_DOCTOR_AFK_CONFIG:-/etc/himmel/afk-sudo.json}" helper="${HIMMEL_DOCTOR_AFK_HELPER:-/usr/local/libexec/himmel/afk-sudo}" chat out n
+    chat=$(jq -r '.notice_chat_id // 0 | tostring' "$cfg" 2>/dev/null) || chat=0
+    case "$chat" in
+        -[1-9]*) ;;
+        *) emit INFO C118-sudo-chat "no sudo chat is set (notice_chat_id in $cfg): the sudo facts card goes to your private chat"; return 0 ;;
+    esac
+    if [ ! -x "$helper" ]; then
+        emit WARN C118-sudo-chat "the sudo chat is set but the afk-sudo helper is not installed, so its members cannot be counted" "re-install afk-sudo as root: sudo bash scripts/lib/afk-sudo/install.sh $(id -un)"
+        return 0
+    fi
+    if [ -n "${HIMMEL_DOCTOR_AFK_HELPER:-}" ]; then out=$("$helper" notice-chat-members 2>/dev/null)
+    else out=$(sudo -n "$helper" notice-chat-members 2>/dev/null); fi
+    n=$(printf '%s\n' "$out" | sed -n 's/^result=members .*count=\([0-9][0-9]*\)$/\1/p' | head -n 1)
+    if [ -z "$n" ]; then
+        emit WARN C118-sudo-chat "the sudo chat's member count could not be read (${out:-no answer from the helper})" "re-install afk-sudo as root so the helper has notice-chat-members: sudo bash scripts/lib/afk-sudo/install.sh $(id -un)"
+    elif [ "$n" -gt 2 ]; then
+        emit FAIL C118-sudo-chat "the sudo chat $chat has $n members: anyone there but you and the sudo bot can read a nonce" "remove every other member from the sudo asks group, the luna bot included"
+    else
+        emit OK C118-sudo-chat "the sudo chat has $n members (you and the sudo bot)"
+    fi
+}
+
 # --- check dispatch: --only selector + bounded parallel heavy checks ---
 # Profile (OVERLORD8, 2026-10-14, full cold run 189 s): C42 67 s, C23 60 s, C40 27 s,
 # C7 19 s; the other ~60 checks 8 s together. C42/C23 delegate to scripts that fork
@@ -6685,6 +6725,8 @@ run_check C103 check_c103_bypass_launcher
 run_check C104 check_c104_agy_profiles
 run_check C105 check_c105_memory_truth
 run_check C106 check_c106_untracked_agent_files
+run_check C117 check_c117_telegram_old_keys
+run_check C118 check_c118_sudo_chat
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
