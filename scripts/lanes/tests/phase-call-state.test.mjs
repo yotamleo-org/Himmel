@@ -40,7 +40,7 @@ const only = (st) => Object.entries(st.agg);
 
 test('a fresh chunk writes a schema 2 state: agg by day and last-tool phase, the saved offset, the class words', () => {
   const r = run([
-    { type: 'custom-title', customTitle: 'HIMMEL-9001-N1-thing' },
+    { type: 'custom-title', customTitle: 'ACME-9001-N1-thing' },
     call('m1', '2026-11-04T10:00:00.000Z', 20),
     call('m1', '2026-11-04T10:00:01.000Z', 20, { tool: 'bash scripts/cr/pr-check-context.sh' }),
     call('m2', '2026-11-04T10:00:05.000Z', 30),

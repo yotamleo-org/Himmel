@@ -1,8 +1,5 @@
 import { execFileSync } from 'node:child_process';
 
-// GREEN: the scrub keys are visible in the call's own argument list as REAL
-// code, not just a comment mentioning them — a comment alone must never
-// satisfy this check.
 export function status(repoRoot, fullEnv) {
   return execFileSync('git', ['-C', repoRoot, 'status'], {
     encoding: 'utf8',

@@ -78,16 +78,12 @@ import judge_accuracy  # noqa: E402
 
 EVAL_ID = "bug-origin"
 SOURCE = "scripts/eval/bug-origin/bug-origin-report.py"
-# What the report counts: a many-layer review-miss counts under review-miss:multi, a payload class under its prefix.
 CLASSES = ("test-gap", "design-gap", "review-miss:cr", "review-miss:judge", "review-miss:panel", "review-miss:multi",
            "review-deferred", "residual", "trigger", "commit", "unknown")
 LAYERS = ("cr", "panel", "judge")
 CLEAN_PASS = " (a clean pass leaves no row)"
 REPORT_FIELDS = ("number", "title", "body", "mergedAt", "headRefName", "headRefOid", "mergeCommit")
 
-# The ERE of ready-check.sh's bug_origin_state; line-table.tsv runs through both. Classes: test-gap, design-gap,
-# review-deferred, unknown, review-miss:<layers> (cr, judge, panel, comma-separated), residual:<token>, trigger:<token>
-# and commit:<hex sha>. The payload forms are the chief's reading of the operator's R3 list, which gives no payloads.
 LINE = re.compile(r"^bug-origin:[ \t]+(?:(#[0-9]+|[0-9a-f]{7,40})[ \t]+(" + judge_accuracy.CLASS_PATTERN + r")"
                   r"|(unknown)[ \t]+(unknown))[ \t]+(?:—|-)[ \t]+([^ \t].*)$")
 JIRA_TIMEOUT = 60
@@ -404,7 +400,6 @@ def write_once(path, text):
     """Create the row if no file is there and say whether this call did. The temp file is linked into place, so the row appears
     whole or not at all and a link onto an existing row fails: two ingests racing for one PR leave the first row byte for byte."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    # Created at 0666 and exclusively, so the umask and the directory's default ACL decide the mode, as for any file written here.
     tmp = "%s.tmp-%d-%s" % (path, os.getpid(), os.urandom(8).hex())
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
     try:
@@ -528,7 +523,7 @@ def cmd_sync(a):
             with open(file, encoding="utf-8") as fh:
                 text = fh.read()
             marked = text.replace("\nsynced: false\n", "\nsynced: true\n", 1)
-            if marked == text:  # a row with no synced line: add one before the closing delimiter
+            if marked == text:
                 end = text.find("\n---\n", 3)
                 marked = text[:end] + "\nsynced: true" + text[end:]
             write_file(file, marked)

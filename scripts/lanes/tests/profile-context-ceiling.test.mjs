@@ -18,7 +18,6 @@ const registry = () => ({
     design: { enable: [], contextBudget: 50000, contextMode: '1m', autocompact: 400000 },
   },
 });
-// the arming gate lints every brief (description + Prior art line).
 const BRIEF_HEAD = '---\ndescription: hermetic fixture\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n';
 function fixture(t, reg = registry()) {
   const dir = mkdtempSync(join(tmpdir(), 'profile-ceiling-'));
@@ -31,12 +30,11 @@ function fixture(t, reg = registry()) {
     PLUGIN_PROFILES_REGISTRY: join(dir, 'registry.json'), HANDOVER_DIR: join(dir, 'handovers'),
     WORKER_SESSION_REPO: dir, HEADED_ARM_REPO: dir, HIMMELCTL_CACHE_DIR: join(dir, 'cache'),
     HIMMEL_DENIAL_ACK_DIR: join(dir, 'acks'), XDG_RUNTIME_DIR: dir,
-    // The fixture dir is no git work tree; the launch guard would refuse it.
     UNGUARDED_LAUNCH_OK: '1' } };
 }
 function launch(f, profile, extra = {}) {
   return spawnSync(BASH_BIN, [join(ROOT, 'scripts/handover/chief-kit/headed-arm-worker.sh'),
-    '--dry-run', '--profile', profile, 'HIMMEL-4021-fixture', join(f.dir, 'brief.md'),
+    '--dry-run', '--profile', profile, 'ACME-4021-fixture', join(f.dir, 'brief.md'),
     join(f.dir, 'signal'), '99999999999', join(f.dir, 'launch.log'), 'claude-sonnet-5-5'],
   { cwd: f.dir, env: { ...f.env, ...extra }, encoding: 'utf8', timeout: 20000 });
 }
@@ -48,7 +46,6 @@ test('context resolver keeps legacy defaults without widening settings JSON', ()
   assert.equal(typeof PP.contextForProfile, 'function');
   assert.deepEqual(PP.contextForProfile(r, 'worker-impl'), { contextMode: 'standard', autocompact: 200000 });
   assert.deepEqual(PP.contextForProfile(r, 'operator'), { contextMode: 'standard', autocompact: 200000 });
-  // No context field leaks into the settings; the only addition is the default Artifact deny.
   assert.deepEqual(PP.resolveProfile(r, 'worker-impl'), { enabledPlugins: { 'qmd@himmel': true }, permissions: { deny: ['Artifact'] } });
 });
 test('composed profile ceiling takes the explicitly declared 1m member', () => {
@@ -165,12 +162,11 @@ for (const extra of [
 ]) {
   test(`direct console ignores ambient profile inputs ${JSON.stringify(extra)}`, (t) => {
     const f = fixture(t);
-    // Dry-run validates these binaries but never executes them.
     f.env.KONSOLE_CMD = BASH_BIN;
     f.env.PGREP_CMD = BASH_BIN;
     const launchConsole = (env) => spawnSync(BASH_BIN,
       [join(ROOT, 'scripts/handover/headed-arm.sh'), '--dry-run',
-        'HIMMEL-4094-chief-fixture', join(f.dir, 'brief.md'), join(f.dir, 'signal'),
+        'ACME-4094-chief-fixture', join(f.dir, 'brief.md'), join(f.dir, 'signal'),
         '99999999999', join(f.dir, 'launch.log'), 'claude-sonnet-5-5'],
       { cwd: f.dir, env, encoding: 'utf8', timeout: 20000 });
     const baseline = launchConsole(f.env);
@@ -188,7 +184,7 @@ test('headed console launcher validates the profile before rendering argv', (t) 
   const r = registry(); r.profiles.chief.autocompact = '200000';
   const f = fixture(t, r);
   const result = spawnSync(BASH_BIN, [join(ROOT, 'scripts/handover/headed-arm.sh'), '--dry-run',
-    'HIMMEL-4021-chief-fixture', join(f.dir, 'brief.md'), join(f.dir, 'signal'),
+    'ACME-4021-chief-fixture', join(f.dir, 'brief.md'), join(f.dir, 'signal'),
     '99999999999', join(f.dir, 'launch.log')], { cwd: f.dir, env: f.env, encoding: 'utf8' });
   assert.equal(result.status, 2, result.stdout + result.stderr);
   assert.match(result.stderr, /autocompact/);

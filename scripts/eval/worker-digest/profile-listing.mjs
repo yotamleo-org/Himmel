@@ -11,7 +11,6 @@ export const LISTING_TOOL = 'Skill';
 const TTL_MS = 10 * 60 * 1000;
 const memo = new Map();
 
-// plugin@marketplace -> estimated listing tokens. Several cached versions of one plugin count once per skill: the largest wins.
 function tokensByPlugin(configDir) {
   const largest = new Map();
   for (const e of scanSkillCosts({ configDir, cwd: configDir }).entries) {
@@ -36,12 +35,12 @@ export function estimateProfileListing({ configDir = join(homedir(), '.claude'),
     const perPlugin = tokensByPlugin(configDir);
     for (const name of Object.keys(registry.profiles ?? {})) {
       const resolved = resolveProfile(registry, name);
-      if (!resolved) continue; // operator injects nothing, so it has no profile-specific listing
+      if (!resolved) continue;
       const tokens = Object.entries(resolved.enabledPlugins).filter(([, on]) => on).reduce((n, [id]) => n + (perPlugin.get(id) ?? 0), 0);
       if (tokens > 0) listing[name] = { [LISTING_TOOL]: tokens };
     }
     for (const [alias, name] of Object.entries(PROFILE_ALIASES)) if (listing[name]) listing[alias] = listing[name];
-  } catch { /* registry or plugin cache unreadable: no estimate, the page reads "not measured" */ }
+  } catch {}
   memo.set(configDir, { at: now, listing });
   return listing;
 }

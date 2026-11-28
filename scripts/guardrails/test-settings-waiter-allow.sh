@@ -26,7 +26,6 @@ command -v node >/dev/null 2>&1 || { echo "FAIL: node not installed, cannot matc
 ok() { echo "PASS: $1"; }
 bad() { echo "FAIL: $1"; fail=1; }
 
-# A Bash(...) allow rule applies to a command: prints the matching rules.
 # shellcheck disable=SC2016 # the node program is a literal, not shell
 matching_rules() {
   jq -c '[.permissions.allow[] | select(startswith("Bash("))]' "$SETTINGS" |
@@ -49,8 +48,6 @@ matching_rules() {
       }' "$1"
 }
 
-# 1. Every allow entry loads: Tool or Tool(content); a `*` is only allowed in the
-# tool position after a literal mcp__<server>__ prefix.
 bad_entries=$(jq -r '.permissions.allow[] | select(
     (test("^[A-Za-z_][A-Za-z0-9_-]*(\\(.*\\))?$") | not)
     or (sub("\\(.*$"; "") | test("\\*") and (test("^mcp__[A-Za-z0-9_-]+__") | not)))' "$SETTINGS")
@@ -60,7 +57,6 @@ else
   bad "allow entries that would not load: $bad_entries"
 fi
 
-# 2. The exact step-10 command, rendered from the template line a chief prints.
 # shellcheck disable=SC2016 # literal backticks in the doc line
 line=$(grep -m1 'bash scripts/handover/chief-kit/chief-wait.sh' "$TEMPLATE" | sed -e 's/^[^`]*`//' -e 's/`[^`]*$//')
 if [ -z "$line" ]; then
@@ -94,8 +90,6 @@ case "$cmd$cmd_succ" in
   *) ok "the step-10 command has no \$ expansion" ;;
 esac
 
-# 3. The rule widens to no other script or path. Every command is checked
-# against ALL Bash allow rules.
 # shellcheck disable=SC2016 # $HIMMEL_REPO is the literal spelling under test
 for c in \
   "bash scripts/handover/chief-kit/worker-event.sh --fleet" \
@@ -116,8 +110,6 @@ for c in \
   fi
 done
 
-# The waiter has one tracked rule and it carries no $ expansion (a dead rule
-# would look allowed but never match).
 n=$(jq '[.permissions.allow[] | select(test("chief-wait\\.sh"))] | length' "$SETTINGS")
 if [ "$n" = 1 ]; then
   ok "allow list carries exactly one chief-wait rule"

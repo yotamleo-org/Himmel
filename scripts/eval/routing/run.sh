@@ -75,7 +75,6 @@ listing_args=(--json)
 node "$HERE/listing.mjs" "${SOURCES[@]}" "${listing_args[@]}" >"$scratch/listing.json" || die "listing.mjs failed"
 python3 "$HERE/score.py" lint --cases "$CASES" --listing "$scratch/listing.json" >/dev/null || die "the cases do not lint; run score.py lint"
 
-# One line per selected case: id <TAB> split <TAB> request <TAB> context (tabs and newlines folded).
 python3 -c 'import json,os,sys
 d, split, only = sys.argv[1], sys.argv[2], [x for x in sys.argv[3].split(",") if x]
 seen = []
@@ -118,16 +117,13 @@ for line in open(sys.argv[4], encoding="utf-8"):
     exit 0
 fi
 
-# billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "makes real, billed model calls; set HIMMEL_BILLED_OK=1 (on-demand only)"
 [ -n "$out" ] || die "--out <dir> is required"
 mkdir -p "$out" || exit 2
 out="$(cd "$out" && pwd)"
-# One run per <out>: two would bill the same case and each miss the other's spend.
 # prim-ok: a try-lock held for the whole run that refuses a second one; with_lock waits and wraps one command
 mkdir "$out/.lock" 2>/dev/null || { echo "run.sh: another run holds $out (remove $out/.lock if none does)" >&2; exit 3; }
 trap 'rm -rf "$scratch" "$out/.lock"' EXIT
-# A resume must ask the same question: same model, effort, listing, prompt and cases.
 cset="$(cat "$CASES/open.jsonl" "$CASES/sealed.jsonl" | sha16)" || die "cannot hash the case set"
 python3 -c 'import json,os,sys
 path = sys.argv[1]
@@ -143,7 +139,6 @@ case $? in
 esac
 cp "$scratch/listing.json" "$out/listing.json"
 
-# Spent = every kept envelope plus every errored call that reported a cost (errored-spend.log).
 spent() { python3 -c 'import json,sys,glob,os
 s = 0.0
 for p in glob.glob(os.path.join(sys.argv[1], "*.json")):
@@ -171,7 +166,6 @@ while IFS=$'\t' read -r cid half req ctx; do
         exit 3
     fi
     prompt="Context: ${ctx:-(none)}"$'\n\n'"Request: $req"
-    # routing case, bank-preflighted per case, explicit permission mode, budget-capped
     # launch-profile-ok: the eval measures the bare listing text, so the child gets no profile and no tools
     (cd "$scratch/cwd" && timeout "$tmo" "$CLAUDE_BIN" -p "$prompt" --model "$model" ${effort_args[@]+"${effort_args[@]}"} \
         --system-prompt "$sys_prompt" --tools "" --setting-sources project --strict-mcp-config \
@@ -187,7 +181,6 @@ ok = not env.get("is_error") and env.get("subtype") in (None, "success")
 print(("ok " if ok else "err ") + ("" if cost is None else str(cost)))' "$out/$cid.tmp")"
     case "$verdict" in
         "ok "?*) mv "$out/$cid.tmp" "$out/$cid.json"; rm -f "$out/$cid.stderr"
-                 # a sealed pick stays out of the log: the tuner reads only the aggregate
                  if [ "$half" = open ]; then
                      echo "run.sh: $cid $half -> $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("result","").strip()[:80])' "$out/$cid.json")"
                  else
@@ -196,7 +189,6 @@ print(("ok " if ok else "err ") + ("" if cost is None else str(cost)))' "$out/$c
         "err "?*) printf '%s\n' "${verdict#err }" >>"$out/errored-spend.log"; rm -f "$out/$cid.tmp"
                   errored=$((errored + 1)); echo "run.sh: $cid errored, retried on the next run" >&2 ;;
         *) rm -f "$out/$cid.tmp"
-           # The call may have billed: charge it at the cap so a re-run's ceiling still counts it.
            printf '%s\n' "$max_usd" >>"$out/errored-spend.log"
            echo "run.sh: $cid reported no cost to sum against the ceiling - stopped (see $out/$cid.stderr)" >&2
            exit 3 ;;

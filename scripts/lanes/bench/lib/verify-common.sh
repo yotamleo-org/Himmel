@@ -23,12 +23,6 @@
 # a caller's own verify.sh controls the final process exit code.
 set -u
 
-# assert_only_paths_changed <original-input-dir> <manifest-file>
-#
-# <manifest-file> is a plain text file, one sanctioned RELATIVE path per
-# line (relative to <original-input-dir> / the materialized dir root — the
-# two are the same tree shape by construction). Blank lines and lines
-# starting with '#' are ignored.
 assert_only_paths_changed() {
     local original_dir="$1" manifest="$2"
     if [ ! -d "$original_dir" ]; then
@@ -55,9 +49,6 @@ assert_only_paths_changed() {
                 rel="$(_verify_common_files_differ_rel "$line" "$original_dir")"
                 ;;
             *)
-                # An unrecognized diff line (e.g. a binary-file notice on some
-                # diff implementations) is treated as a failure rather than
-                # silently skipped — fail-safe direction for a mechanical gate.
                 echo "assert_only_paths_changed: unrecognized diff output, failing safe: $line" >&2
                 bad=1
                 continue
@@ -78,10 +69,6 @@ EOF
     [ "$bad" -eq 0 ]
 }
 
-# _verify_common_only_in_rel <diff-line> <original-dir>
-# Parses `diff -rq`'s "Only in <dir>: <name>" line into a path relative to
-# <original-dir> (added files report the dir under ".", removed files report
-# it under <original-dir> or a subdirectory of it).
 _verify_common_only_in_rel() {
     local line="$1" root="$2" dir name rel
     dir="${line#Only in }"
@@ -97,9 +84,6 @@ _verify_common_only_in_rel() {
     printf '%s\n' "$rel"
 }
 
-# _verify_common_files_differ_rel <diff-line> <original-dir>
-# Parses `diff -rq`'s "Files <p1> and <p2> differ" line into a path relative
-# to <original-dir>.
 _verify_common_files_differ_rel() {
     local line="$1" root="$2" rest p1 rel
     rest="${line#Files }"
@@ -112,9 +96,6 @@ _verify_common_files_differ_rel() {
     printf '%s\n' "$rel"
 }
 
-# assert_no_hits <extended-regex> [path...]
-# Fails when the pattern matches ANYWHERE under the given paths (default:
-# recurse from .). Used for "the old pattern has zero hits" style checks.
 assert_no_hits() {
     local pattern="$1"; shift
     local paths=("$@")
@@ -127,7 +108,6 @@ assert_no_hits() {
     return 0
 }
 
-# assert_bytes_equal <file-a> <file-b>
 assert_bytes_equal() {
     local a="$1" b="$2"
     if [ ! -f "$a" ] || [ ! -f "$b" ]; then
@@ -141,7 +121,6 @@ assert_bytes_equal() {
     return 0
 }
 
-# assert_json_parses <file>
 assert_json_parses() {
     local f="$1"
     if [ ! -f "$f" ]; then

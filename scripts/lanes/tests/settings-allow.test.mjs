@@ -22,7 +22,6 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..'
 const SETTINGS = JSON.parse(readFileSync(join(REPO_ROOT, '.claude', 'settings.json'), 'utf8'));
 const REG = JSON.parse(readFileSync(join(REPO_ROOT, 'scripts', 'lanes', 'plugin-profiles.json'), 'utf8'));
 const ALLOW = SETTINGS.permissions.allow.filter((r) => r.startsWith('Bash('));
-// What a worker-profile session sees: the project list plus the profile's gateAllow.
 const WORKER_SESSION_ALLOW = [...ALLOW, ...REG.gateAllow];
 
 const STEP0 = [
@@ -30,49 +29,21 @@ const STEP0 = [
   'bash scripts/cr/pr-check-env.sh CR_CLAUDE_AGENTS',
 ];
 
-// Exact (no wildcard-tail) per-script literals beyond STEP0 —
-// each is a genuinely fixed invocation (no worker-supplied variable argument),
-// so the LITERAL_FILE wildcard-tail shape below does not apply to them.
-// scripts/cr/cr-scores.sh is deliberately NOT here — its
-// gateAllow grant is a `:*`-tail rule (args vary by call site), modeled the
-// same as the pre-existing ledger-append.sh/clear-review-marker.sh `:*` grants,
-// so it is excluded from the RIDERS check below for the same reason (see
-// that check's comment) rather than asserted exact.
 const EXACT_LITERALS = [
   'bash scripts/cr/doc-freshness-advisory.sh',
   'bash scripts/cr/known-findings.sh --diff',
 ];
 
-// The PROJECT and worker-profile relative merge-on-green rules
-// were retired — only the anchored spelling (ANCHOR_LITERALS below) is
-// pre-approved by those registries now. A user-scope settings rule (outside
-// this repo, per-station) may still admit the relative spelling; this test
-// asserts against the project/profile registries only.
 const RETIRED_LITERALS = [
   'bash scripts/handover/merge-on-green.sh',
   'bash scripts/handover/merge-on-green.sh --jira-transition',
 ];
 
-// The merge-gate ENTRY runs from the $HIMMEL_REPO anchor, not
-// branch-controlled bytes. This is a `:*`-tail rule (unlike the two exact
-// literals above), so it covers both the bare and --jira-transition spellings.
 const ANCHOR_LITERALS = [
   'bash "$HIMMEL_REPO/scripts/handover/merge-on-green.sh"',
   'bash "$HIMMEL_REPO/scripts/handover/merge-on-green.sh" --jira-transition',
 ];
 
-// A model of the documented rule forms, not the harness matcher: `X:*` = X or
-// X plus a space-separated tail; a body with `*` is a glob whose `*` matches
-// any characters (slashes and spaces included), and a trailing ` *` also
-// matches the bare prefix; anything else is exact. It can UNDER-match the
-// real harness — a command that differs only by a run of extra whitespace
-// (a double space the harness may still treat as a separator), or one that
-// reaches a guarded literal through an indirection the harness's own matcher
-// may still resolve (e.g. `xargs bash scripts/cr/x.sh`), can read here as "no
-// rule matches" even though the real matcher would catch it. That is the
-// UNSAFE direction for a "matches nothing" RED assertion: a false negative
-// hides a gap instead of manufacturing one. Treat a RED row that passes here
-// as a lower bound on what the harness refuses, not proof of it.
 function ruleMatches(rule, command) {
   const body = /^Bash\(([\s\S]*)\)$/.exec(rule)?.[1];
   if (body === undefined) return false;
@@ -95,16 +66,7 @@ test('the matcher model itself: prefix, glob and exact forms', () => {
   assert.ok(!ruleMatches('Bash(bash scripts/a.sh)', 'bash scripts/a.sh --x'));
 });
 
-// RED rows: every one of these reaches a trust-root script (or runs an
-// arbitrary second command) and must match NO rule a session auto-allows.
 const TRUST_SPELLINGS = [
-  // scripts/cr/impacted-suites.sh:*, orphan-check.sh:* and
-  // review-round.sh:* are granted via plugin-profiles.json's gateAllow (safety rationale
-  // in the PR body), never in .claude/settings.json itself (TRUST_DIR forbids
-  // a wildcard-tail trust-root rule there) — so a bare/space-tailed
-  // invocation of any of the three is sanctioned for a WORKER session only, see
-  // WORKER_SESSION_SANCTIONED below. These two prove the wildcard tail cannot be ridden
-  // past the granted script's own filename into a trust-root escape.
   'bash scripts/cr/impacted-suites.sh/../clear-review-marker.sh',
   'bash scripts/cr/review-round.sh/../clear-review-marker.sh',
   'bash scripts//cr/clear-review-marker.sh',
@@ -132,33 +94,12 @@ for (const command of TRUST_SPELLINGS) {
   });
 }
 
-// The gateAllow scripts/cr/ writers are literal `:*` rules, so only a
-// spelling that is not their literal prefix must stay unmatched for a worker.
 for (const command of TRUST_SPELLINGS.filter((c) => !/^bash scripts\/cr\/(clear-cr-marker|write-verdicts|ledger-append|panel-first-pass|docs-audit-panel)\.sh( |$)/.test(c))) {
   test(`no worker-profile allow rule matches: ${command}`, () => {
     assert.deepEqual(matching(WORKER_SESSION_ALLOW, command), []);
   });
 }
 
-// An exact scripts/cr literal with a second command riding
-// behind it must match no rule either - the literal grants that one command,
-// never a compound. (The `:*` gateAllow rules, including ledger-append.sh,
-// clear-review-marker.sh and cr-scores.sh, are left out: this text
-// model lets a `:*` tail absorb anything after a space, including a
-// `; rider`, while the harness matches each subcommand. All three scripts
-// are TARGETS of guard-pr-check-literal.sh, which
-// denies any command naming them that is not one simple command - no
-// `;`/`&`/`|`/backtick/`()`/redirect/embedded newline - BEFORE gateAllow is
-// ever consulted, IN A HIMMEL-PROJECT SESSION (the hook is registered only
-// in this repo's own hook chain, not at user scope - a worker launched against
-// a non-himmel target repo does not load it) - so
-// within a himmel-project session a rider can never actually reach these
-// scripts' wildcard tail. This is a MODEL claim, not proof:
-// gate-allow-hook-survival.test.mjs spawns the real hook binary with real
-// rider payloads and asserts its actual exit code. The full audit is in
-// plugin-profiles.json's _comment_gateAllow,
-// including the gate-evidence-forgery caveat this rider-only
-// check does not cover.)
 const RIDERS = ['; evil', ' && evil', ' || evil', ' | sh', ' $(evil)', ' `evil`', '\nevil', ' & evil'];
 for (const literal of [...STEP0, ...EXACT_LITERALS].filter((c) => c.startsWith('bash scripts/cr/'))) {
   for (const rider of RIDERS) {
@@ -169,8 +110,6 @@ for (const literal of [...STEP0, ...EXACT_LITERALS].filter((c) => c.startsWith('
   }
 }
 
-// Controls: the sanctioned literals and the common non-trust families a worker
-// and a chief run every session still auto-allow.
 const SANCTIONED = [
   ...STEP0,
   ...EXACT_LITERALS,
@@ -180,7 +119,7 @@ const SANCTIONED = [
   'bash scripts/handover/queue-lock.sh acquire /abs/doc.md',
   'bash scripts/handover/wrap-subtree-check.sh',
   'bash scripts/handover/chief-kit/go.sh 1090 abc',
-  'bash scripts/lanes/worker-burn.sh HIMMEL-1-N1-x',
+  'bash scripts/lanes/worker-burn.sh ACME-1-N1-x',
   'bash scripts/lanes/worker-pr-open.sh /t/title /t/body',
   'bash scripts/lib/usage-preflight.sh',
   'bash scripts/git/restore-to-head.sh scripts/x.sh',
@@ -201,17 +140,10 @@ for (const command of RETIRED_LITERALS) {
   });
 }
 
-// These six are wildcard-tail trust-root grants that live ONLY in
-// plugin-profiles.json's gateAllow (TRUST_DIR forbids them in the project
-// .claude/settings.json), so a worker sees them via WORKER_SESSION_ALLOW but a bare
-// chief/user session does not.
 const WORKER_SESSION_SANCTIONED = [
   'bash scripts/cr/docs-audit-panel.sh --head abc1234 --branch fix/x',
   'bash scripts/cr/panel-first-pass.sh --head abc1234 --branch fix/x',
   'bash scripts/cr/write-verdicts.sh prior-blocking --branch fix/x',
-  // Granted via gateAllow: impacted-suites.sh full-file read,
-  // orphan-check.sh read-only basis, review-round.sh full-file read (safety
-  // rationale in the PR body).
   'bash scripts/cr/impacted-suites.sh abc1234..def5678',
   'bash scripts/cr/orphan-check.sh --head abc1234',
   'bash scripts/cr/review-round.sh start --branch fix/x',
@@ -223,19 +155,10 @@ for (const command of WORKER_SESSION_SANCTIONED) {
   });
 }
 
-// Structural: enumerate every rule that names a repo path and fail on any
-// shape that can reach a trust root by prefix.
 const TRUST_DIR = /(^|\s)(\S*\/)?scripts\/(cr|guardrails|hooks)\//;
 const QUIET_SUITE = /^(SUITE_LOCK_WAIT=60 )?bash scripts\/quiet-run\.sh suite -- bash (scripts|templates\/luna-second-brain\/scripts)(\/[a-z-]+)*\/test-\*\.sh$/;
 const LITERAL_FILE = /^(bash|bun|nohup bun) [A-Za-z0-9_./-]+\.(sh|ts|mjs|js):\*$/;
 
-// The pre-existing PROJECT-level rule in .claude/settings.json,
-// `Bash(bash scripts/cr/cr-scores.sh)` — a genuine exact literal (no `:*`
-// tail), distinct from the wider gateAllow `:*`-tail grant for the same
-// script (deliberately left out of EXACT_LITERALS above; see the RIDERS
-// comment). This list is ONLY for the structural check below, which scans
-// project-level ALLOW, not the worker-profile gateAllow the RIDERS check scans.
-// The vm-runner chief control, five exact literals (no `:*`).
 const PROJECT_EXACT_LITERALS = [
   'bash scripts/cr/cr-scores.sh',
   'bash scripts/handover/chief-kit/vm-runner.sh on',
@@ -274,13 +197,6 @@ test('the project list carries every gateAllow quiet-run suite rule, so a consol
   }
 });
 
-// Printed form (I2, part 1): a chief types a printed GO, ready-check or ready-go command
-// as-is, so the printed form must be the relative `bash scripts/...` shape a project
-// allow rule matches: no cd, timeout, VAR= prefix or absolute path (those fall to the
-// auto-mode classifier, which refuses a merge-path GO). The hit set is mechanical:
-// a backticked span starting `bash ` that names one of the three scripts in any text
-// file under docs/, marketplace/ or scripts/, a `NEXT:` or `GO ` printf under scripts/,
-// and the NEXT lines of a real ready-go run.
 const CHIEF_KIT_SCRIPT = /chief-kit\/(go|ready-check|ready-go)\.sh/;
 const NOT_PRINTED_FORM = /^(cd|timeout|nohup|env|[A-Za-z_][A-Za-z0-9_]*=)\b|^bash\s+["'`]?[/~$<]/;
 function printedFormProblems(command) {
@@ -291,14 +207,9 @@ function printedFormProblems(command) {
   return problems;
 }
 const gitLines = (args) => execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
-// A hit is excluded only by an entry here: { file, text (a substring of the span), reason }.
-// None today: every backticked bash span naming the three scripts in docs/, marketplace/
-// and scripts/ is a printed command.
 const SPAN_EXCLUDES = [];
 const SCAN_ROOTS = ['docs', 'marketplace', 'scripts'];
 const SPAN_RE = /`((?:(?:cd \S+ && |timeout \d+ |[A-Za-z_]\w*=\S+ ))*bash [^`]+)`/g;
-// the backticked spans of one text that start with `bash ` (after an optional cd, timeout or VAR= prefix)
-// and name one of the three scripts, each with its line number
 function spansIn(text, scriptRe = CHIEF_KIT_SCRIPT) {
   const out = [];
   for (const m of text.matchAll(SPAN_RE)) {
@@ -309,7 +220,6 @@ function spansIn(text, scriptRe = CHIEF_KIT_SCRIPT) {
 }
 const docSpans = (scriptRe = CHIEF_KIT_SCRIPT, roots = SCAN_ROOTS, excludes = SPAN_EXCLUDES) => {
   const out = [];
-  // every tracked text file under the roots that names one of the scripts
   for (const f of gitLines(['grep', '-I', '-l', '-E', scriptRe.source, '--', ...roots])) {
     for (const { line, command } of spansIn(readFileSync(join(REPO_ROOT, f), 'utf8'), scriptRe)) {
       if (excludes.some((x) => x.file === f && command.includes(x.text))) continue;
@@ -318,8 +228,6 @@ const docSpans = (scriptRe = CHIEF_KIT_SCRIPT, roots = SCAN_ROOTS, excludes = SP
   }
   return out;
 };
-// the NEXT:/GO printf formats under scripts/: %q becomes a word, %s a separate argument
-// a plain directory listing filtered here: no wildcard pathspec, so the result does not depend on the git version or pathspec env
 const printingShellFiles = () => {
   const files = gitLines(['ls-files', '--', 'scripts']).filter((f) => f.endsWith('.sh') && !/\/test-[^/]*\.sh$/.test(f) && !f.includes('/tests/'));
   assert.ok(files.includes('scripts/handover/chief-kit/ready-go.sh'), `anti-vacuity: ready-go.sh missing from ${files.length} listed scripts`);
@@ -336,7 +244,6 @@ const printfNextCommands = () => {
   }
   return out;
 };
-// a real ready-go.sh run over stubs (ready-check, gh, jira, trust list): its NEXT lines
 function readyGoNextCommands() {
   const dir = mkdtempSync(join(tmpdir(), 'ready-go-allow-'));
   try {
@@ -349,7 +256,7 @@ function readyGoNextCommands() {
     copyFileSync(join(REPO_ROOT, 'scripts/lib/gate-repo-resolver.sh'), join(lib, 'gate-repo-resolver.sh'));
     writeFileSync(join(kit, 'ready-check.sh'), 'echo "[PASS] 7. coverage"\necho "READY-CHECK PASS"\n');
     writeFileSync(join(lib, 'go-gate.sh'), 'trust_path_check() { printf "%s\\n" "${STUB_TRUST:-none}"; }\n');
-    writeFileSync(join(dir, 'gh'), '#!/usr/bin/env bash\ncase "$*" in\n*nameWithOwner*) echo o/r;;\n*defaultBranchRef*) echo main;;\n*title*) echo "fix(x): [HIMMEL-1] t";;\nesac\n', { mode: 0o755 });
+    writeFileSync(join(dir, 'gh'), '#!/usr/bin/env bash\ncase "$*" in\n*nameWithOwner*) echo o/r;;\n*defaultBranchRef*) echo main;;\n*title*) echo "fix(x): [ACME-1] t";;\nesac\n', { mode: 0o755 });
     writeFileSync(join(dir, 'jira'), '#!/usr/bin/env bash\nprintf "%s\\tTask\\tIn Review\\tsummary\\n" "$2"\n', { mode: 0o755 });
     const out = [];
     for (const trust of ['none', 'hit scripts/ci/x.sh']) {
@@ -391,15 +298,13 @@ test('the printed-form check refuses a leading cd, timeout, VAR= or absolute pat
     'bash /abs/scripts/handover/chief-kit/go.sh 1 a',
     'bash <anchor>/scripts/handover/chief-kit/go.sh 1 a',
   ]) assert.notDeepEqual(printedFormProblems(command), [], command);
-  assert.deepEqual(printedFormProblems('bash scripts/handover/chief-kit/go.sh --contract no 1 a'), []);  // a prefixed span in any scanned file is a hit, whatever the file type
-  // (the fixture is assembled so this file carries no backticked span of its own)
+  assert.deepEqual(printedFormProblems('bash scripts/handover/chief-kit/go.sh --contract no 1 a'), []);
   const tick = String.fromCharCode(96);
   const hits = spansIn(['see ', tick, 'timeout 90 bash scripts/handover/chief-kit/go.sh 1 a', tick, ' and ', tick, 'cd /x && bash scripts/handover/chief-kit/ready-check.sh 1 a', tick].join(''));
   assert.equal(hits.length, 2);
   for (const { command } of hits) assert.notDeepEqual(printedFormProblems(command), [], command);
 });
 
-// Capability tags (I4): the registry owns every himmel-script rule, the project file mirrors it.
 const CAPABILITIES = ['go', 'merge', 'ship', 'fleet', 'release', 'infra', 'housekeeping'];
 test('every himmel-script rule in .claude/settings.json is a registry rule with a capability', () => {
   const rules = ALLOW.filter((r) => /\b(scripts|templates)\//.test(r));
@@ -408,19 +313,13 @@ test('every himmel-script rule in .claude/settings.json is a registry rule with 
   assert.deepEqual(untagged, [], `rules with no registry capability:\n${untagged.join('\n')}`);
 });
 
-// Printed merge form (I2, part 2): a merge-on-green or merge-fork-pr command is typed as printed, so
-// it must match one allow rule of the profile it is printed for: chief text the chief's rendered
-// chiefAllow (relative form, run from the checkout root), worker text the worker's rendered rules
-// (the anchor-absolute twin, with the doc placeholder replaced by a validated primary path).
 const MERGE_SCRIPT = /handover\/(merge-on-green|merge-fork-pr)\.sh/;
 const MERGE_SCAN_ROOTS = ['docs', 'marketplace'];
-// A span is excluded only by an entry here: the span names a shape on purpose, as a counter-example.
 const MERGE_SPAN_EXCLUDES = [
   { file: 'docs/internals/enforcement.md', text: 'VAR=x bash scripts/handover/merge-on-green.sh', reason: 'counter-example: a VAR= prefix can never match an allow rule' },
   { file: 'docs/internals/hermes-guardrail-parity.md', text: 'ARMAUTOMERGE=1 bash', reason: 'names the env-prefix shape a guard refuses' },
   { file: 'docs/handover/afk-mode.md', text: 'bash scripts/handover/merge-on-green.sh', reason: 'names the retired relative rule as retired' },
 ];
-// Docs a worker reads and types from; every other scanned doc is chief-facing.
 const WORKER_FACING_DOCS = ['docs/handover/worker-brief-template.md', 'docs/handover/worker-preface.md', 'docs/handover/afk-mode.md'];
 const MERGE_ANCHOR = '/home/u/himmel';
 const CHIEF_RENDERED_ALLOW = resolveProfile(REG, 'chief', { installed: [] }).permissions?.allow ?? [];

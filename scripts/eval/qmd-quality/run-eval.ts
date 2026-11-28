@@ -57,7 +57,6 @@ const forkDir = process.env.QMD_FORK_DIR || join(homedir(), ".himmel", "qmd-fork
 const sdk = await import(join(forkDir, "dist", "index.js"));
 const store = await sdk.createStore({ dbPath: indexPath });
 
-// A result's identity as the golden set spells it: <collection>/<path>.
 function docKey(r: any): string {
   const f: string = r.file ?? r.filepath ?? "";
   if (f.startsWith("qmd://")) return f.slice("qmd://".length).split("?")[0]!;
@@ -77,8 +76,6 @@ for (const mode of modes) {
     const s = performance.now();
     let results: any[] = [];
     let error: string | undefined;
-    // A query qmd refuses (e.g. a `-term` inside a vec sub-query) is what an
-    // agent sending it would get: record it as a miss with its error.
     try {
     switch (mode) {
       case "lex":

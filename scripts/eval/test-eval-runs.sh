@@ -9,7 +9,6 @@ LIB="$HERE/lib/eval_runs.py"
 CMP="$HERE/eval-compare"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/eval-runs-test.XXXXXX")" || { echo "test-eval-runs: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
-# Never the live ledger, whatever a case forgets to pass.
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/never.jsonl"
 
 PASS=0; FAIL=0
@@ -25,7 +24,6 @@ v=r
 for k in sys.argv[3].split("."): v=v[k] if isinstance(v,dict) else None
 print(json.dumps(v) if isinstance(v,(dict,list,bool)) or v is None else v)' "$@"; }
 
-# --- writer: one valid row with the registry envelope -----------------------------
 L="$TMP/w.jsonl"
 out=$(python3 "$LIB" append --ledger "$L" --eval demo --source scripts/eval/test-eval-runs.sh \
   --config-json '{"b":2,"a":1}' --metrics-json '{"score":0.5,"gap":null}' --n 4 --model m1 --lane native \
@@ -46,7 +44,6 @@ if [ "$(field "$L" 2 confighash)" != "$h1" ]; then pass "append: confighash chan
 out=$(python3 "$LIB" validate "$L" 2>&1); rc=$?
 eq "validate: the written rows are valid" "$rc" "0"
 
-# --- writer: every row records the CLI version and effort of the session that wrote it ------------
 mkdir -p "$TMP/cli/versions" "$TMP/cli/bin"
 printf '#!/bin/sh\nexit 0\n' >"$TMP/cli/versions/9.8.7"; chmod +x "$TMP/cli/versions/9.8.7"
 ln -s "$TMP/cli/versions/9.8.7" "$TMP/cli/bin/claude"
@@ -60,7 +57,6 @@ PATH="$TMP/cli/bin:$PATH" CLAUDE_CODE_EFFORT_LEVEL=high python3 "$LIB" append --
 eq "append: a caller's own effort wins" "$(field "$LE" 1 meta.effort)" "max"
 eq "append: a caller's own CLI version wins" "$(field "$LE" 1 meta.cli_version)" "1.0.0"
 
-# --- writer: refusals append nothing ------------------------------------------
 L2="$TMP/bad.jsonl"
 python3 "$LIB" append --ledger "$L2" --eval demo --source s --config-json '{}' --metrics-json '{"score":"high"}' >/dev/null 2>&1; rc=$?
 if [ "$rc" -ne 0 ]; then pass "append: a non-numeric metric is refused"; else fail "append: a non-numeric metric was accepted"; fi
@@ -79,12 +75,9 @@ echo '{"v":1,"kind":"eval-run"}' >"$TMP/broken.jsonl"
 python3 "$LIB" validate "$TMP/broken.jsonl" >/dev/null 2>&1; rc=$?
 eq "validate: a row missing fields fails" "$rc" "1"
 
-# --- writer: the env var names the default ledger -----------------------------
 HIMMEL_EVAL_RUNS_LEDGER="$TMP/env.jsonl" python3 "$LIB" append --eval demo --source s --config-json '{}' --metrics-json '{"s":1}' >/dev/null 2>&1
 eq "append: HIMMEL_EVAL_RUNS_LEDGER is the default path" "$(grep -c . "$TMP/env.jsonl" 2>/dev/null)" "1"
 
-# --- eval-compare fixtures ----------------------------------------------------
-# row <ledger> <eval> <run-id> <config-json> <metrics-json> [ci-json] [status]
 row() { python3 "$LIB" append --ledger "$1" --eval "$2" --run-id "$3" --source s --config-json "$4" --metrics-json "$5" \
   ${6:+--ci-json "$6"} ${7:+--status "$7"} >/dev/null 2>&1 || fail "fixture row $3 not written"; }
 TH="$TMP/thresholds.json"
@@ -133,20 +126,17 @@ out=$(python3 "$CMP" qmd-quality --ledger "$Q" --thresholds "$TH" 2>&1); rc=$?
 eq "compare: a lower-is-better metric rising past its relative band exits 1" "$rc" "1"
 has "compare: latency named as the regression" "$out" "hybrid.median_ms"
 
-# Another config is not a baseline by default.
 row "$Q" qmd-quality r6 '{"modes":"lex"}' '{"lex.mrr":0.1}'
 out=$(python3 "$CMP" qmd-quality --ledger "$Q" --thresholds "$TH" 2>&1); rc=$?
 eq "compare: no run of the same config is exit 3 (no baseline)" "$rc" "3"
 has "compare: says there is no baseline" "$out" "no baseline"
 
-# A partial run is never a baseline.
 P="$TMP/p.jsonl"
 row "$P" qmd-quality p1 "$C" '{"hybrid.mrr":0.99}' "" partial
 row "$P" qmd-quality p2 "$C" '{"hybrid.mrr":0.70}'
 out=$(python3 "$CMP" qmd-quality --ledger "$P" --thresholds "$TH" 2>&1); rc=$?
 eq "compare: a partial run is skipped as a baseline" "$rc" "3"
 
-# A malformed line after the candidate may be this eval's newest run: refuse.
 G="$TMP/garbage.jsonl"
 row "$G" civ g1 '{}' '{"acc":0.80}'
 echo '{"eval":"civ","torn' >>"$G"
@@ -161,7 +151,6 @@ out=$(python3 "$CMP" qmd-quality --ledger "$P" --thresholds "$TH" --baseline p1 
 eq "compare: a named partial baseline is refused" "$rc" "3"
 has "compare: says the named baseline is not ok" "$out" "partial"
 
-# CI bounds beat the per-eval band.
 V="$TMP/ci.jsonl"
 row "$V" civ c1 '{}' '{"acc":0.80}' '{"acc":{"lo":0.75,"hi":0.85}}'
 row "$V" civ c2 '{}' '{"acc":0.70}'
@@ -171,8 +160,6 @@ row "$V" civ c3 '{}' '{"acc":0.78}'
 out=$(python3 "$CMP" civ --ledger "$V" --thresholds "$TH" --baseline c1 2>&1); rc=$?
 eq "compare: inside the baseline's CI exits 0" "$rc" "0"
 
-# Paired per-case comparison with a stated detection floor. The run-level band
-# (1.0) never fires, so only the paired test can.
 cat >"$TMP/paired-th.json" <<'EOF'
 {"pv": {"acc": {"higher_is_better": true, "band": 1.0}, "_cases": {"hit": {"higher_is_better": true}}},
  "hr": {"acc": {"higher_is_better": true, "band": 0.1}, "cost_usd": {"higher_is_better": false, "band_rel": 0.5},
@@ -195,7 +182,6 @@ prow "$PV" pv4 6
 out=$(python3 "$CMP" pv --ledger "$PV" --thresholds "$TMP/paired-th.json" --baseline pv2 2>&1); rc=$?
 eq "paired: 6 of 12 cases lost is a regression the run-level band misses (exit 1)" "$rc" "1"
 has "paired: the paired regression is named" "$out" "REGRESSION"
-# Zero spread: every shared case moved the same way. An exact sign test needs 6 such cases for 5 %.
 casesn() { python3 -c 'import json,sys; print(json.dumps({"c%02d" % i: {"hit": int(sys.argv[2])} for i in range(int(sys.argv[1]))}))' "$1" "$2"; }
 zrow() { python3 "$LIB" append --ledger "$1" --eval pv --run-id "$2" --source s --config-json '{}' --metrics-json '{"acc":0.9}' \
   --cases-json "$(casesn "$3" "$4")" >/dev/null 2>&1 || fail "fixture row $2 not written"; }
@@ -225,7 +211,6 @@ out=$(python3 "$CMP" pc --ledger "$C" --thresholds "$TMP/paired-cost.json" 2>&1)
 has "paired: a continuous metric with no spread states its floor is unestimated" "$out" "detection floor unestimated"
 eq "paired: an unchanged continuous metric exits 0" "$rc" "0"
 
-# pass@k at a different k is another quantity: "same" names the metric both rows must share.
 cat >"$TMP/same-th.json" <<'EOF'
 {"sk": {"pass_at_k": {"higher_is_better": true, "band": 0.15, "same": "pass_k"}, "acc": {"higher_is_better": true, "band": 0.1},
         "_cases": {"pass_pow_k": {"higher_is_better": true, "same": "pass_k"}}}}
@@ -254,7 +239,6 @@ out=$(python3 "$CMP" sk --ledger "$NK" --thresholds "$TMP/same-th.json" 2>&1); r
 eq "same: rows that both lack pass_k are not compared (exit 0)" "$rc" "0"
 has "same: a missing k says so" "$out" "pass_k missing vs missing: not comparable"
 
-# Headroom: a baseline at or above the ceiling says quality cannot show a gain.
 HR="$TMP/hr.jsonl"
 row "$HR" hr h1 '{}' '{"acc":0.97,"cost_usd":2}'
 row "$HR" hr h2 '{}' '{"acc":0.97,"cost_usd":2}'
@@ -266,7 +250,6 @@ row "$HR" hr h4 '{}' '{"acc":0.80,"cost_usd":2}'
 out=$(python3 "$CMP" hr --ledger "$HR" --thresholds "$TMP/paired-th.json" 2>&1)
 case "$out" in *HEADROOM*) fail "headroom: a 0.80 baseline printed HEADROOM";; *) pass "headroom: a 0.80 baseline has room, no HEADROOM line";; esac
 
-# A metric with no direction is reported, never gated.
 W="$TMP/wi.jsonl"
 row "$W" civ w1 '{}' '{"acc":0.80,"x":1}'
 row "$W" civ w2 '{}' '{"acc":0.80,"x":0}'
@@ -274,7 +257,6 @@ out=$(python3 "$CMP" civ --ledger "$W" --thresholds "$TH" 2>&1); rc=$?
 eq "compare: an ungated metric does not fail" "$rc" "0"
 has "compare: an ungated metric is marked info" "$out" "info"
 
-# Nothing gated was compared: not a pass.
 U="$TMP/u.jsonl"
 row "$U" other u1 '{}' '{"x":1}'
 row "$U" other u2 '{}' '{"x":0}'
@@ -286,7 +268,6 @@ row "$N" civ n2 '{}' '{"acc":null,"x":1}'
 out=$(python3 "$CMP" civ --ledger "$N" --thresholds "$TH" 2>&1); rc=$?
 eq "compare: a gated metric missing from the candidate is exit 3" "$rc" "3"
 
-# An unusable candidate is not compared.
 row "$W" civ w3 '{}' '{"acc":0.80}' "" partial
 out=$(python3 "$CMP" civ --ledger "$W" --thresholds "$TH" 2>&1); rc=$?
 eq "compare: a partial candidate is exit 3" "$rc" "3"
@@ -297,7 +278,6 @@ eq "compare: no run of the eval at all is exit 3" "$rc" "3"
 out=$(python3 "$CMP" --ledger "$U" 2>&1); rc=$?
 eq "compare: no eval named is a usage error" "$rc" "2"
 
-# --- eval-compare: observational rows get a series, never a verdict ---
 O="$TMP/obs.jsonl"
 cat >"$TMP/obs-th.json" <<'EOF'
 {"leg-trajectory": {"fail_denied": {"higher_is_better": false, "band": 0}}}
@@ -324,8 +304,6 @@ orow s1 '{"fail_denied":7}'
 out=$(python3 "$CMP" leg-trajectory --ledger "$O" --thresholds "$TMP/obs-th.json" 2>&1)
 eq "compare: a superseding row for an older run_id becomes the latest" "$(printf '%s\n' "$out" | awk '$1 == "fail_denied" {print $4}')" "7"
 
-# The cohort is the newest row's configuration. A newest row of another
-# configuration that is not ok leaves an empty series, never the older cohort's.
 O2="$TMP/obs2.jsonl"
 orow2() { python3 "$LIB" append --ledger "$O2" --eval leg-trajectory --run-id "$1" --source s --config-json "$2" \
   --metrics-json "$3" --meta-json '{"observational":true,"leg":"N1"}' ${4:+--status "$4"} >/dev/null 2>&1 || fail "fixture row $1 not written"; }
@@ -341,12 +319,10 @@ out=$(python3 "$CMP" leg-trajectory --ledger "$O2" --thresholds "$TMP/obs-th.jso
 eq "compare: a newest ok row of the new configuration is exit 3" "$rc" "3"
 has "compare: lists only the newest row's cohort" "$out" "1 runs"
 
-# The shipped thresholds table parses and names every wired eval.
 for e in lane-quality qmd-quality guard-corpus scrape-bench; do
   if python3 -c 'import json,sys; sys.exit(0 if sys.argv[2] in json.load(open(sys.argv[1])) else 1)' "$HERE/eval-compare.json" "$e"; then pass "thresholds: $e has an entry"; else fail "thresholds: $e has no entry"; fi
 done
 
-# --- adapter: qmd-quality outputs to one row (also the backfill path) ---------
 QO="$TMP/qo"; mkdir -p "$QO"
 printf 'mode\tcollection\tn\thit@1\thit@5\tmrr\tmissing\nlex\tALL\t38\t0.711\t0.895\t0.781\t0\nlex\thimmel\t14\t0.714\t0.929\t0.810\t0\nhybrid\tALL\t38\t0.500\t0.700\t0.575\t1\n' >"$QO/scores.tsv"
 printf 'mode\tn\tmedian_ms\tp90_ms\nlex\t38\t22\t160\nhybrid\t38\t7203.5\t8857\n' >"$QO/latency.tsv"
@@ -362,7 +338,6 @@ if python3 "$LIB" validate "$QL" >/dev/null 2>&1; then pass "qmd adapter: the ro
 python3 "$LIB" qmd-quality "$TMP/empty-dir" --ledger "$QL" --golden "$TMP/golden.jsonl" --modes lex >/dev/null 2>&1; rc=$?
 if [ "$rc" -ne 0 ]; then pass "qmd adapter: a dir with no scores.tsv is refused"; else fail "qmd adapter: accepted a dir with no scores.tsv"; fi
 
-# The retrieval-corpus identity (the index content hash) is in the hashed config.
 printf 'corpus-one' >"$TMP/idx1.sqlite"; printf 'corpus-two' >"$TMP/idx2.sqlite"; cp "$TMP/idx1.sqlite" "$TMP/idx1-copy.sqlite"
 QI="$TMP/qidx.jsonl"
 for ix in idx1 idx2 idx1-copy; do

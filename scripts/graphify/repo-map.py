@@ -18,7 +18,6 @@ import json
 import re
 import sys
 
-# The map rides a system prompt: no graph text may carry terminal or control bytes into it.
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 DAMPING = 0.85
 ITERATIONS = 50
@@ -64,7 +63,6 @@ def build(graph, excludes):
         refs.append((fs, t, w))
     files = sorted(set(file_of.values()))
     rank = pagerank(files, edges) if files else {}
-    # A symbol is worth the rank its referencing files hand it, as in Aider.
     sym = {}
     for fs, t, w in refs:
         sym[t] = sym.get(t, 0.0) + rank[fs] * w
@@ -78,7 +76,6 @@ def line_for(path, symbols):
     top = []
     for _, label in sorted(symbols, key=lambda x: (-x[0], x[1])):
         label = " ".join(CONTROL.sub(" ", label).split())
-        # graphify's node for the file itself repeats the path the line already shows.
         if path.endswith(label):
             continue
         if len(label) > LABEL_MAX:

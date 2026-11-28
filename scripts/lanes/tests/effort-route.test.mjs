@@ -108,7 +108,7 @@ test('dod.passed false with a non-array dod.failed does not throw', () => {
 });
 
 test('every threshold in effort-routing.json is read by recommend()', () => {
-  const rec = FIX.small_sure.record; // mean 0.995, sigma 0.45: medium under CFG
+  const rec = FIX.small_sure.record;
   const probes = [
     ['medium.mean_max', { ...CFG, medium: { ...CFG.medium, mean_max: 0.5 } }, rec],
     ['medium.sigma_max', { ...CFG, medium: { ...CFG.medium, sigma_max: 0.1 } }, rec],

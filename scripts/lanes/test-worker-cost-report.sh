@@ -12,23 +12,22 @@ fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
 
 L="$W/ledger.jsonl"
-row() { # row <date> <class> <model> <ticket> <cost>
+row() {
     printf '{"date":"%s","leg":"N1","ticket":"%s","pr":null,"model":"%s","profile":"p","class":"%s","calls":1,"out":1,"cache_read":1,"cache_create":1,"input":1,"cost_eq":%s,"compactions":0,"session":"s"}\n' "$1" "$4" "$3" "$2" "$5"
 }
 {
-    row 2026-10-03 shepherd sonnet HIMMEL-1 100
-    row 2026-10-03 shepherd sonnet HIMMEL-2 200
-    row 2026-10-03 shepherd sonnet HIMMEL-3 300
-    row 2026-10-03 shepherd sonnet HIMMEL-4 400
-    row 2026-10-03 shepherd sonnet HIMMEL-5 500
-    row 2026-10-03 impl opus HIMMEL-6 1000
-    row 2026-10-03 impl opus HIMMEL-6 3000
-    row 2026-09-01 shepherd sonnet HIMMEL-7 9999
+    row 2026-10-03 shepherd sonnet ACME-1 100
+    row 2026-10-03 shepherd sonnet ACME-2 200
+    row 2026-10-03 shepherd sonnet ACME-3 300
+    row 2026-10-03 shepherd sonnet ACME-4 400
+    row 2026-10-03 shepherd sonnet ACME-5 500
+    row 2026-10-03 impl opus ACME-6 1000
+    row 2026-10-03 impl opus ACME-6 3000
+    row 2026-09-01 shepherd sonnet ACME-7 9999
     printf 'not json at all\n'
 } > "$L"
 
 run() { WORKER_SESSION_COST_LEDGER="$L" bash "$SUT" "$@" 2>&1; }
-# cells <group> - the tab-separated cells of that group's line, after its name
 cell_line() { printf '%s\n' "$1" | grep -F -e "$2	" | cut -f2- | tr '\t' ' '; }
 
 out=$(run --by class)
@@ -39,7 +38,7 @@ check "since: the old row is excluded" "$(cell_line "$out" shepherd)" "5 300 400
 out=$(run --since 2026-10-01 --by model)
 check "by model: opus group" "$(cell_line "$out" opus)" "2 2000 3000 3000 4000"
 out=$(run --since 2026-10-01 --by ticket)
-KP=HIMMEL  # ticket-key prefix of the fixture rows above
+KP=ACME
 check "by ticket: the ticket-6 group holds its two workers" "$(cell_line "$out" "${KP}-6")" "2 2000 3000 3000 4000"
 out=$(run --since 2026-10-01)
 check "default grouping is class" "$(cell_line "$out" impl)" "2 2000 3000 3000 4000"

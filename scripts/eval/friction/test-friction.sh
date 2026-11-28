@@ -21,7 +21,6 @@ python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 \
   --projects "$FIX/proj" --docs "$FIX/docs" --json "$OUT" --md "$TMP/out.md" >/dev/null 2>"$TMP/err"
 eq "runs clean" "$?" "0"
 
-# field <python expr over the loaded json d>
 field() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$OUT" "$1"; }
 
 eq "window: tx rows (old row excluded)" "$(field 'd["meta"]["tx_rows"]')" "3"
@@ -67,7 +66,6 @@ eq "every refusal in a retry chain gets a recovery time" \
 python3 -I "$FRICTION" --repo "$REPO" --now notatime --projects "$FIX/proj2" --docs "$FIX/docs" >/dev/null 2>&1
 eq "an invalid --now is rejected" "$?" "2"
 
-# One fixture refusal per sampled sub-class lands in its named class and verdict.
 OUT3="$TMP/out3.json"
 python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 \
   --projects "$FIX/proj3" --docs "$FIX/docs" --json "$OUT3" --md "$TMP/out3.md" >/dev/null 2>&1

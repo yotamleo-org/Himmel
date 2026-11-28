@@ -102,9 +102,9 @@ s = 0.0
 for f in glob.glob(sys.argv[1] + "/raw/*.json"):
     try:
         c = json.load(open(f)).get("total_cost_usd")
-        s += float(c) if c is not None else float(sys.argv[2])  # no cost reported: assume the per-run cap
+        s += float(c) if c is not None else float(sys.argv[2])
     except (ValueError, OSError, AttributeError, TypeError):
-        s += float(sys.argv[2])  # unparseable output of a billed run: assume the full per-run cap
+        s += float(sys.argv[2])
 print("%.4f" % s)
 ' "$OUT" "$PER_RUN_USD"
 }
@@ -121,7 +121,6 @@ for rep in $(seq 1 "$REPS"); do
         stopped="bank-preflight refused before $t/$arm/rep$rep"
         break 3
       fi
-      # per-run cap = min(PER_RUN_USD, what is left of MAX_USD): the sweep can never overshoot
       run_cap="$(python3 -I -c 'import sys; print("%.4f" % min(float(sys.argv[3]), float(sys.argv[2]) - float(sys.argv[1])))' "$(spent)" "$MAX_USD" "$PER_RUN_USD")"
       if python3 -I -c 'import sys; sys.exit(0 if float(sys.argv[1]) > 0 else 1)' "$run_cap"; then :; else
         stopped="max-usd $MAX_USD reached before $t/$arm/rep$rep"
@@ -132,7 +131,6 @@ for rep in $(seq 1 "$REPS"); do
       if [ "$arm" = A ]; then sys_text="$ARM_A_TEXT"; deny=""; else sys_text="$ARM_B_TEXT"; deny='Bash(graphify:*),Bash(bash scripts/graphify/worker-graph.sh:*)'; fi
       prompt="$(task_prompt "$t")"
       start="$(date +%s)"
-      # graphify A/B agent run, bank-preflighted per run, explicit permission mode, budget-capped
       # launch-profile-ok: eval arm pins its own --tools/--allowedTools and --strict-mcp-config; a worker profile would change the measured condition
       ( cd "$CHECKOUT" && "$TIMEOUT_BIN" "$TIMEOUT" "$CLAUDE_BIN" -p "$prompt" --model "$MODEL" \
           --permission-mode dontAsk --output-format json --max-budget-usd "$run_cap" \

@@ -28,7 +28,6 @@ case "$out" in *mixed.sh:2*) ok "guard_scan_flags_mixed_print_line" ;; *) bad "g
 case "$out" in *py.py:2*) ok "guard_scan_reads_py" ;; *) bad "guard_scan_reads_py: $out" ;; esac
 case "$out" in *marked.sh*) bad "guard_scan_honours_markers: $out" ;; *) ok "guard_scan_honours_markers" ;; esac
 
-# profile mode: unchanged by the flag (no .py, no guard markers, -p still reported)
 act="$(node "$SCAN" "$T" | sort)"
 want='scripts/filemarked.sh:3: claude --model x "a"
 scripts/filemarked.sh:4: claude --model y "b"

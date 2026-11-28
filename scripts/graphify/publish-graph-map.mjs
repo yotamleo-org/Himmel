@@ -22,9 +22,6 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-// ── pure parse ──────────────────────────────────────────────────────────────
-// Split a GRAPH_REPORT.md into the sections we curate. Returns raw section
-// bodies (trimmed) keyed by a stable name; missing sections → "".
 export function parseReport(text) {
   const lines = text.split(/\r?\n/);
   const sections = {};
@@ -40,14 +37,13 @@ export function parseReport(text) {
       else if (h.startsWith("god nodes")) curKey = "godNodes";
       else if (h.startsWith("surprising")) curKey = "surprising";
       else if (h.startsWith("communities")) curKey = "communities";
-      else curKey = null; // skip Corpus Check / Graph Freshness / Community Hubs / Import Cycles
+      else curKey = null;
       continue;
     }
     if (curKey !== null) buf.push(line);
   }
   flush();
 
-  // Communities: parse each `### Community N - "name"` block into {name, nodeCount, sample}.
   const communities = [];
   if (sections.communities) {
     const cl = sections.communities.split(/\r?\n/);
@@ -61,7 +57,6 @@ export function parseReport(text) {
     }
     if (cur) communities.push(cur);
   }
-  // Largest first — the biggest communities are the most map-worthy.
   communities.sort((a, b) => b.nodeCount - a.nodeCount);
 
   return {
@@ -72,24 +67,16 @@ export function parseReport(text) {
   };
 }
 
-// A parse with NO recognizable section at all means the report is malformed /
-// wrong-format / truncated — publishing would silently clobber the last-good
-// tracked MOC with an empty placeholder on the unattended cadence. Callers must
-// refuse to publish when this is true. (parseReport stays resilient to any
-// SINGLE missing section — this is the all-empty floor only.)
 export function isEmptyParse(parsed) {
   return !parsed.summary && !parsed.godNodes && !parsed.surprising && parsed.communities.length === 0;
 }
 
-// Extract "N nodes · M edges · K communities" from the Summary bullet for frontmatter.
 export function statsFromSummary(summary) {
   const m = /(\d[\d,]*)\s*nodes\s*·\s*(\d[\d,]*)\s*edges\s*·\s*(\d[\d,]*)\s*communities/i.exec(summary);
   const n = (s) => (s ? parseInt(s.replace(/,/g, ""), 10) : 0);
   return m ? { nodes: n(m[1]), edges: n(m[2]), communities: n(m[3]) } : { nodes: 0, edges: 0, communities: 0 };
 }
 
-// Keep only the first N bullet entries of the Surprising section (each entry is a
-// `- …` line optionally followed by an indented provenance line we drop for brevity).
 function topSurprising(surprising, n) {
   const out = [];
   for (const line of surprising.split(/\r?\n/)) {
@@ -98,7 +85,6 @@ function topSurprising(surprising, n) {
   return out.join("\n");
 }
 
-// ── pure render ─────────────────────────────────────────────────────────────
 export function renderMoc(parsed, meta) {
   const stats = statsFromSummary(parsed.summary);
   const topN = meta.topCommunities ?? 40;
@@ -157,7 +143,6 @@ export function renderMoc(parsed, meta) {
   return body.replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
 }
 
-// ── IO shell ────────────────────────────────────────────────────────────────
 function parseArgs(argv) {
   const a = {};
   for (let i = 0; i < argv.length; i++) {
@@ -171,7 +156,7 @@ function parseArgs(argv) {
     else if (k === "--top-communities") a.topCommunities = parseInt(take(), 10);
     else if (k === "--top-surprising") a.topSurprising = parseInt(take(), 10);
     else if (k === "--source-graph") a.sourceGraph = take();
-    else if (k === "--date") a.date = take(); // test hook (Date.now unavailable in some sandboxes)
+    else if (k === "--date") a.date = take();
     else throw new Error(`unknown flag: ${k}`);
   }
   for (const req of ["report", "out", "title", "slug"]) {
@@ -197,7 +182,6 @@ function main() {
   process.stderr.write(`publish-graph-map: wrote ${a.out} (${parsed.communities.length} communities parsed, ${moc.length} bytes)\n`);
 }
 
-// Run main() only as a CLI, not when imported by the test.
 import { isMain } from "../lib/is-main.mjs";
 if (isMain(import.meta.url)) {
   try { main(); } catch (e) { process.stderr.write(`publish-graph-map: ERROR ${e.message}\n`); process.exit(1); }

@@ -10,7 +10,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 FIX="$HERE/fixtures"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/qmd-quality-test.XXXXXX")" || { echo "test-qmd-quality: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
-# The fixtures below are 3 rows; the size-check rows name their own minimum.
 QMD_QUALITY_MIN_QUERIES=1; export QMD_QUALITY_MIN_QUERIES
 
 PASS=0; FAIL=0
@@ -24,41 +23,33 @@ if ! command -v bun >/dev/null 2>&1; then
   exit 0
 fi
 
-# --- score.ts: hit@1, hit@5, MRR per mode and collection ----------------------
 out=$(bun "$HERE/score.ts" --golden "$FIX/golden.jsonl" --runs "$FIX/runs.jsonl" 2>&1); rc=$?
 eq "score: exit code" "$rc" "0"
 row() { printf '%s\n' "$out" | awk -F'\t' -v m="$1" -v c="$2" '$1==m && $2==c {print $3" "$4" "$5" "$6" "$7}'; }
-# columns: n hit@1 hit@5 mrr missing
 eq "lex ALL"  "$(row lex ALL)" "3 0.333 0.667 0.444 0"
 eq "lex a"    "$(row lex a)"   "2 0.500 1.000 0.667 0"
 eq "lex b"    "$(row lex b)"   "1 0.000 0.000 0.000 0"
-# rank 6 is past hit@5 but still counts for MRR; paths compare case-blind.
 eq "vec ALL"  "$(row vec ALL)" "3 0.333 0.667 0.556 0"
-# a golden query with no run row for a mode is a miss, and is counted.
 eq "hybrid ALL (missing row)" "$(row hybrid ALL)" "3 0.667 0.667 0.667 1"
 has "score: header row" "$out" "mode	collection	n	hit@1	hit@5	mrr	missing"
 
-# --- score.ts: bad input is refused, not scored as zero -----------------------
 printf '{"id":"g1","query":"q","collections":["a"],"expect":[]}\n' >"$TMP/empty-expect.jsonl"
 bun "$HERE/score.ts" --golden "$TMP/empty-expect.jsonl" --runs "$FIX/runs.jsonl" >/dev/null 2>&1; rc=$?
 eq "score: a golden row with no expect doc is refused" "$rc" "2"
 cat "$FIX/golden.jsonl" "$FIX/golden.jsonl" >"$TMP/dup.jsonl"
 bun "$HERE/score.ts" --golden "$TMP/dup.jsonl" --runs "$FIX/runs.jsonl" >/dev/null 2>&1; rc=$?
 eq "score: a duplicate golden id is refused" "$rc" "2"
-# A mode whose every query errored is a broken run, not a quality of zero.
 { cat "$FIX/runs.jsonl"
   printf '{"id":"g%s","mode":"auto","ranked":[],"ms":1,"error":"model load failed"}\n' 1 2 3; } >"$TMP/all-err.jsonl"
 out=$(bun "$HERE/score.ts" --golden "$FIX/golden.jsonl" --runs "$TMP/all-err.jsonl" 2>&1); rc=$?
 eq "score: a mode where every query errored is refused" "$rc" "2"
 has "score: the refusal names the mode" "$out" "auto"
-# Empty inputs measure nothing; a header-only report must not read as success.
 : >"$TMP/empty.jsonl"
 bun "$HERE/score.ts" --golden "$FIX/golden.jsonl" --runs "$TMP/empty.jsonl" >/dev/null 2>&1; rc=$?
 eq "score: an empty runs file is refused" "$rc" "2"
 bun "$HERE/score.ts" --golden "$TMP/empty.jsonl" --runs "$FIX/runs.jsonl" >/dev/null 2>&1; rc=$?
 eq "score: an empty golden set is refused" "$rc" "2"
 
-# --- latency.ts: median and p90 per mode, input order irrelevant --------------
 out=$(bun "$HERE/latency.ts" --runs "$FIX/latency-runs.jsonl" 2>&1); rc=$?
 eq "latency: exit code" "$rc" "0"
 has "latency: lex n=4 median=25 (mean of the middle two) p90=40" "$out" "$(printf 'lex\t4\t25\t40')"
@@ -66,7 +57,6 @@ has "latency: vec single row" "$out" "$(printf 'vec\t1\t5\t5')"
 bun "$HERE/latency.ts" >/dev/null 2>&1; rc=$?
 eq "latency: missing --runs is a usage error" "$rc" "2"
 
-# --- qmd-quality.sh: refusals before any qmd/model load -----------------------
 out=$(bash "$HERE/qmd-quality.sh" --out "$TMP/o1" 2>&1); rc=$?
 eq "wrapper: no --index is a usage error" "$rc" "64"
 has "wrapper: no --index names the flag" "$out" "--index"
@@ -101,7 +91,6 @@ for bad in 0 -5 abc; do
   out=$(XDG_CACHE_HOME="$TMP/xdg" bash "$HERE/qmd-quality.sh" --golden "$FIX/golden.jsonl" --index "$TMP/idx.sqlite" --out "$TMP/o7" --candidate-limit "$bad" 2>&1); rc=$?
   eq "wrapper: --candidate-limit $bad is a usage error" "$rc" "64"
 done
-# A set naming private docs lives outside the repo, so there is no default path.
 out=$(env -u QMD_QUALITY_GOLDEN XDG_CACHE_HOME="$TMP/xdg" bash "$HERE/qmd-quality.sh" --index "$TMP/idx.sqlite" --out "$TMP/o8" 2>&1); rc=$?
 eq "wrapper: no golden set named is a usage error" "$rc" "64"
 has "wrapper: the refusal names --golden" "$out" "--golden"
@@ -109,9 +98,6 @@ has "wrapper: the refusal names QMD_QUALITY_GOLDEN" "$out" "QMD_QUALITY_GOLDEN"
 out=$(QMD_QUALITY_GOLDEN="$FIX/golden.jsonl" XDG_CACHE_HOME="$TMP/xdg" bash "$HERE/qmd-quality.sh" --index "$TMP/idx.sqlite" --out "$TMP/o9" 2>&1); rc=$?
 eq "wrapper: QMD_QUALITY_GOLDEN names the golden set (reaches the model check)" "$rc" "3"
 
-# --- a golden set under the minimum size is refused -------------------------------
-# The rows above use the 3-row fixture, so the suite lowers the minimum; the rows
-# below name it (or unset it) themselves.
 out=$(env -u QMD_QUALITY_MIN_QUERIES XDG_CACHE_HOME="$TMP/xdg" bash "$HERE/qmd-quality.sh" --golden "$FIX/golden.jsonl" --index "$TMP/idx.sqlite" --out "$TMP/s1" 2>&1); rc=$?
 eq "size: the 3-query fixture is refused under the default minimum" "$rc" "64"
 has "size: the refusal names the count" "$out" "3 queries"
@@ -133,7 +119,6 @@ eq "size: a non-numeric minimum is a usage error" "$rc" "64"
 out=$(QMD_QUALITY_MIN_QUERIES=9223372036854775808 XDG_CACHE_HOME="$TMP/xdg" bash "$HERE/qmd-quality.sh" --golden "$FIX/golden.jsonl" --index "$TMP/idx.sqlite" --out "$TMP/s6b" 2>&1); rc=$?
 eq "size: a minimum past the shell's integer range is a usage error" "$rc" "64"
 
-# --- the shipped himmel golden set is large enough and every label is a real file -
 REPO="$(cd "$HERE/../../.." && pwd)"
 SHIPPED="$HERE/golden/himmel.jsonl"
 out=$(env -u QMD_QUALITY_MIN_QUERIES XDG_CACHE_HOME="$TMP/xdg" bash "$HERE/qmd-quality.sh" --golden "$SHIPPED" --index "$TMP/idx.sqlite" --out "$TMP/s7" 2>&1); rc=$?
@@ -147,22 +132,18 @@ for p in $(sed -n 's/.*"expect":\[\(.*\)\].*/\1/p' "$SHIPPED" | tr ',' '\n' | tr
 done
 eq "shipped: every expected doc exists in the repo" "$missing" ""
 
-# --- the eval uses the index's embed model, or names the mismatch -
 QWEN='hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf'
 GEMMA='hf:ggml-org/embeddinggemma-300M-GGUF/embeddinggemma-300M-Q8_0.gguf'
 if command -v sqlite3 >/dev/null 2>&1; then
   sqlite3 "$TMP/qwen.sqlite" "CREATE TABLE content_vectors(hash TEXT, seq INT, pos INT, model TEXT); INSERT INTO content_vectors VALUES('h',0,0,'$QWEN');"
   echo x >"$TMP/xdg/qmd/models/hf_ggml-org_embeddinggemma-300M-Q8_0.gguf"
-  # Explicit model that differs from the index: refused up front, both models named.
   out=$(QMD_EMBED_MODEL="$GEMMA" XDG_CACHE_HOME="$TMP/xdg" bash "$HERE/qmd-quality.sh" --golden "$FIX/golden.jsonl" --index "$TMP/qwen.sqlite" --modes vec --out "$TMP/m1" 2>&1); rc=$?
   eq "model: QMD_EMBED_MODEL differing from the index is refused" "$rc" "2"
   has "model: the refusal names the index's model" "$out" "Qwen3-Embedding-0.6B"
   has "model: the refusal names the configured model" "$out" "embeddinggemma-300M"
-  # Unset: the index's model is used (not the gemma default), so it is Qwen that must be cached.
   out=$(env -u QMD_EMBED_MODEL XDG_CACHE_HOME="$TMP/xdg" bash "$HERE/qmd-quality.sh" --golden "$FIX/golden.jsonl" --index "$TMP/qwen.sqlite" --modes vec --out "$TMP/m2" 2>&1); rc=$?
   eq "model: unset QMD_EMBED_MODEL adopts the index's model (uncached = exit 3)" "$rc" "3"
   has "model: the missing model named is the index's" "$out" "Qwen3-Embedding-0.6B-Q8_0.gguf"
-  # An index mixing two models cannot be evaluated by one model.
   sqlite3 "$TMP/qwen.sqlite" "INSERT INTO content_vectors VALUES('h2',0,0,'$GEMMA');"
   out=$(env -u QMD_EMBED_MODEL XDG_CACHE_HOME="$TMP/xdg" bash "$HERE/qmd-quality.sh" --golden "$FIX/golden.jsonl" --index "$TMP/qwen.sqlite" --modes vec --out "$TMP/m3" 2>&1); rc=$?
   eq "model: a mixed-model index is refused" "$rc" "2"
@@ -170,8 +151,6 @@ else
   echo "SKIP model: sqlite3 not on PATH"
 fi
 
-# --- eval-runs ledger: a finished run appends one valid row ------
-# A stub bun stands in for run-eval/score/latency, so no qmd and no model loads.
 mkdir -p "$TMP/stub"
 cat >"$TMP/stub/bun" <<'STUB'
 #!/usr/bin/env bash
@@ -194,8 +173,6 @@ eq "ledger: row carries the run's metrics" \
 python3 "$HERE/../lib/eval_runs.py" validate "$LEDGER" >/dev/null 2>&1; rc=$?
 eq "ledger: row passes validate" "$rc" "0"
 
-# --- bootstrap CIs, paired compare, config-stamped ledger row -----
-# Fixture: 8 queries; run A misses all; run B hits all at rank 1; run C hits 4 of 8.
 : >"$TMP/g8.jsonl"; : >"$TMP/ra.jsonl"; : >"$TMP/rb.jsonl"; : >"$TMP/rc.jsonl"
 for i in 1 2 3 4 5 6 7 8; do
   printf '{"id":"q%s","query":"q","collections":["a"],"expect":["a/q%s.md"]}\n' "$i" "$i" >>"$TMP/g8.jsonl"
@@ -223,7 +200,6 @@ eq "ci: cases hold the per-query reciprocal rank" \
 
 out=$(bun "$HERE/compare.ts" --golden "$TMP/g8.jsonl" --a "$TMP/ra.jsonl" --b "$TMP/rb.jsonl" 2>&1); rc=$?
 eq "compare: exit code" "$rc" "0"
-# 8 tied diffs: tie-corrected variance 51 - 504/48 = 40.5, z = 17.5/sqrt(40.5), p = 0.0060.
 has "compare: 8 up 0 down, sign p = 2 * 0.5^8, tie-corrected wilcoxon p" "$out" "$(printf 'hybrid\t8\t0.000\t1.000\t+1.000\t8\t0\t0.0078\t0.0060')"
 eq "compare: every flipped query is listed" "$(printf '%s\n' "$out" | grep -c '^flip')" "8"
 has "compare: a flip names the ranks" "$out" "$(printf 'flip\thybrid\tq1\trank_a=-\trank_b=1')"
@@ -243,7 +219,6 @@ cat "$TMP/rb.jsonl" "$TMP/rerr.jsonl" | sed 's/"mode":"hybrid","ranked":\[\],"er
 bun "$HERE/compare.ts" --golden "$TMP/g8.jsonl" --a "$TMP/ra.jsonl" --b "$TMP/rmix.jsonl" --mode hybrid >/dev/null 2>&1; rc=$?
 eq "compare: an all-error mode other than --mode does not block it" "$rc" "0"
 
-# ledger-row.py: CI, cases, and the config stamp land in the row.
 mkdir -p "$TMP/lr"
 printf 'mode\tcollection\tn\thit@1\thit@5\tmrr\tmissing\nhybrid-rerank\tALL\t8\t0.500\t0.500\t0.500\t0\n' >"$TMP/lr/scores.tsv"
 cp "$TMP/ci-c1.json" "$TMP/lr/ci.json"
@@ -266,12 +241,10 @@ eq "ledger-row: ci, level, method and cases are filled" \
 eq "ledger-row: embed model, the DEFAULT rerank model and the index sha are stamped" \
   "$(python3 -c 'import json,sys,hashlib; r=json.loads(open(sys.argv[1]).readline()); print(r["config"]["embed_model"], "qwen3-reranker" in r["config"]["rerank_model"], r["meta"]["index_sha256"]==hashlib.sha256(b"idx\n").hexdigest(), r["meta"]["index_bytes"])' "$LL")" \
   "E1 True True 4"
-# eval-compare gates on the CI the row now carries (a delta inside the interval is not a regression).
 printf '%s\n' "$(python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); r["run_id"]="r2"; r["metrics"]["hybrid-rerank.hit1"]=0.45; print(json.dumps(r))' "$LL")" >>"$LL"
 HIMMEL_EVAL_RUNS_LEDGER="$LL" python3 "$HERE/../eval-compare" qmd-quality >/dev/null 2>&1; rc=$?
 eq "eval-compare: a drop inside the bootstrap CI is not a regression" "$rc" "0"
 
-# backfill-ledger.sh: a stored out dir becomes a baseline row; stale scores are refused.
 mkdir -p "$TMP/bf"
 cp "$TMP/ra.jsonl" "$TMP/bf/runs.jsonl"
 bun "$HERE/score.ts" --golden "$TMP/g8.jsonl" --runs "$TMP/bf/runs.jsonl" >"$TMP/bf/scores.tsv"
@@ -286,9 +259,6 @@ bash "$HERE/backfill-ledger.sh" "$TMP/bf" --golden "$TMP/g8.jsonl" --modes hybri
 eq "backfill: scores.tsv that disagrees with the golden set is refused" "$rc" "2"
 eq "backfill: a refused run writes no row" "$([ -s "$TMP/bf-ledger2.jsonl" ] && echo row || echo none)" "none"
 
-# --- remote roles: the egress gate runs before the eval ---------------------
-# A salus-active index plus an OpenRouter role must be refused (the HARD
-# salus x openrouter cells), whatever --index points at.
 if command -v sqlite3 >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
   mkdir -p "$TMP/rg/cfg"
   printf 'collections:\n  salus:\n    path: %s/salus-vault\n' "$TMP" >"$TMP/rg/cfg/index.yml"

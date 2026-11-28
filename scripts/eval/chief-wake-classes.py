@@ -152,8 +152,8 @@ def main(argv=None):
         print("chief-wake-classes: no consoles for %s in %s" % (a.date, d), file=sys.stderr)
         return 2
 
-    tot = collections.defaultdict(lambda: [0, 0, 0.0])            # class -> wakes, reqs, eq
-    kinds = collections.defaultdict(lambda: [0, 0, 0.0, 0, 0.0])  # kind -> wakes, reqs, eq, escalate, relay eq
+    tot = collections.defaultdict(lambda: [0, 0, 0.0])
+    kinds = collections.defaultdict(lambda: [0, 0, 0.0, 0, 0.0])
     mech = collections.Counter()
     for _, eps in rows:
         for e in eps:

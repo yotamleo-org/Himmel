@@ -114,7 +114,7 @@ models:
   openai_base_url: http://127.0.0.1:18080/v1
 EOF
   sed -e "s#@HIMMEL@#$W/work/himmel#" -e "s#@LUNA@#$W/work/luna#" "$FX/eval.yml.in" > "$W/eval-cfg/eval.yml"
-  qrun() { # <config-dir> <index> <cache> <qmd args...> -- the pinned qmd in the stub namespace
+  qrun() {
     ( cd "$W" && bash "$NETNS" "$W" env -i HOME="$W" PATH="/usr/bin:/bin:$(dirname "$QMD")" QMD_CONFIG_DIR="$1" INDEX_PATH="$2" XDG_CACHE_HOME="$3" "$QMD" --index eval "${@:4}" )
   }
   qrun "$W/station-cfg" "$W/live.sqlite" "$W/cache" update >"$W/live.log" 2>&1
@@ -176,7 +176,7 @@ EOF
   eq "keys: two different dummy keys leave corpus and config identity equal" "$D $D same" "$(python3 -I "$PINS" digest "$W/q1.sqlite") $(python3 -I "$PINS" digest "$W/q2.sqlite") $([ "$(sqlite3 "$W/q1.sqlite" "select value from store_config where key='config_hash'")" = "$(sqlite3 "$W/q2.sqlite" "select value from store_config where key='config_hash'")" ] && echo same || echo differ)"
   eq "hybrid: the sealed master itself is untouched" 0 "$(rc_of python3 -I "$PINS" verify "$W/master.sqlite" --seal "$W/master.seal.json")"
 
-  mut() { # <label> <expect: same|differ> <sql>
+  mut() {
     python3 -I "$PINS" disposable "$W/master.sqlite" "$W/m.sqlite" --seal "$W/master.seal.json" >/dev/null 2>&1
     python3 -I - "$W/m.sqlite" "$VEC0" "$3" <<'EOF'
 import sqlite3, sys

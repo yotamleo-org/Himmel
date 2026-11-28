@@ -15,7 +15,6 @@ export function loadConfig(path = DEFAULT_CONFIG) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-// recommend(record, cfg) -> { action, effort, review, suggest_tier_design, reason }. Pure.
 export function recommend(record, cfg) {
   const out = (action, effort, review, reason) =>
     ({ action, effort, review, suggest_tier_design: action === 'plan-first', reason });
@@ -33,7 +32,6 @@ export function recommend(record, cfg) {
   return out('implement', 'high', false, 'mid-size or uncertain: high effort');
 }
 
-// one-line human form, shared by fanout and the arm-worker advisory
 export function describe(r) {
   if (r.action === 'plan-first') return `plan-first or split, no implementation worker (${r.reason}); a design slice may justify a Tier line, never written here`;
   return `WORKER_SESSION_EFFORT=${r.effort}${r.review ? ' + independent review before GO' : ''} (${r.reason})`;

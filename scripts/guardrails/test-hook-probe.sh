@@ -5,10 +5,8 @@
 # redirected, and that a settings fixture lacking the guard flips deny to allow.
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-# A worker may run with a bypass exported; the probe must see the guards un-bypassed.
 unset EDIT_ON_MAIN_OK EDIT_LIVE_SETTINGS_OK
 
-# grepq <text> [grep-args...] — here-string grep, no pipeline.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
@@ -108,9 +106,7 @@ else
     fail "expected rc=1 PROBE DENY with stopReason; rc=$rc out=$out"
 fi
 
-echo "== a hook that exits without reading a LARGE stdin still classifies by its output (HIMMEL-8879) =="
-# 300 KB exceeds the 64 KB pipe buffer, so the parent's stdin write MUST hit EPIPE once the
-# hook (which never reads stdin) has exited: spawnSync sets result.error=EPIPE beside a real status.
+echo "== a hook that exits without reading a LARGE stdin still classifies by its output =="
 node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({tool_name:"Bash",tool_input:{command:"a".repeat(300000)}}))' "$TMP/big-payload.json"
 out=$(probe --settings "$TMP/settings-continue-false.json" --payload "$TMP/big-payload.json"); rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" '^PROBE DENY' && grepq "$out" 'halted by fixture' && ! grepq "$out" 'EPIPE'; then
@@ -137,9 +133,6 @@ else
     fail "expected [\"error\",\"error\",\"error\",\"deny\"]; got $out"
 fi
 
-# The probe must fail CLOSED exactly where runChain in run-hook-with-bash.js does
-# a chain it cannot fully evaluate is a DENY, never ALLOW.
-# chain_settings <file> <member>... writes a one-entry Bash chain settings fixture.
 chain_settings() {
     local file="$1" members="" m; shift
     for m in "$@"; do members="$members \\\"$m\\\""; done
@@ -166,7 +159,7 @@ else
     fail "expected rc=1 PROBE DENY for a duplicate member; rc=$rc out=$out"
 fi
 
-echo "== a must-run member that exits non-zero is a DENY (HIMMEL-3601) =="
+echo "== a must-run member that exits non-zero is a DENY =="
 mkdir -p "$TMP/crash" "$TMP/sig" "$TMP/slow" "$TMP/adv"
 printf '#!/usr/bin/env bash\ncat >/dev/null\necho boom >&2\nexit 1\n' > "$TMP/crash/block-git-stash.sh"
 chain_settings "$TMP/settings-crash.json" "$TMP/crash/block-git-stash.sh"
@@ -187,7 +180,7 @@ else
     fail "expected rc=1 PROBE DENY from a signalled must-run member; rc=$rc out=$out"
 fi
 
-echo "== a must-run member that outruns its window is a DENY (HIMMEL-2060) =="
+echo "== a must-run member that outruns its window is a DENY =="
 printf '#!/usr/bin/env bash\nsleep 4\n' > "$TMP/slow/block-read-secrets.sh"
 chain_settings "$TMP/settings-slow.json" "$TMP/slow/block-read-secrets.sh"
 out=$(RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS=700 probe --settings "$TMP/settings-slow.json" --tool Bash --command 'git status'); rc=$?
@@ -218,7 +211,6 @@ else
 fi
 
 echo "== integrity: not checked without a session record, DENY on a pin mismatch with one =="
-# A real in-repo member pinned to a wrong blob sha in a fixture record.
 mkdir -p "$TMP/integ"
 printf '{"pins":{"scripts/hooks/block-git-stash.sh":"0000000000000000000000000000000000000000"}}\n' > "$TMP/integ/probe-fixture.json"
 chain_settings "$TMP/settings-integ.json" "$REPO_ROOT/scripts/hooks/block-git-stash.sh"
@@ -256,7 +248,6 @@ fi
 echo "== --chain-file is not a --chain entry =="
 printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","timeout":10,"command":"printf ran > %s/chainfile-ran # --chain-file %s/list.txt"}]}]}}\n' "$TMP" "$TMP" > "$TMP/settings-chainfile.json"
 out=$(probe --settings "$TMP/settings-chainfile.json" --tool Bash --command 'git status'); rc=$?
-# Positive evidence: the entry ran as one whole command (the sentinel exists), rc 0, no chain rows.
 if [ "$rc" -eq 0 ] && [ -f "$TMP/chainfile-ran" ] && grepq "$out" '^PROBE ALLOW' && ! grepq "$out" "^-file " && ! grepq "$out" "list.txt"; then
     pass "--chain-file ran as one command, no chain member rows"
 else

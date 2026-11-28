@@ -66,7 +66,6 @@ check "jira list at the 500-row cap exits 1" "$rc" 1
 check "jira list at the cap reads unknown" "$(sed -n 7p "$td/s.tsv" | cut -f9)" unknown
 [ ! -d "$td/s.tsv.lock" ] && ok "no lock left behind" || bad "no lock left behind"
 
-# cron starts in $HOME, not a repo: the jira CLI finds its .env through git from its cwd, so the script must run it from the primary checkout.
 printf '%s\n' '#!/usr/bin/env bash' 'git rev-parse --git-common-dir >/dev/null 2>&1 || exit 7' 'echo "HIMMEL-9 z"' >"$td/jgit.sh"
 mkdir "$td/nogit"
 (cd "$td/nogit" && SCORECARD_JIRA_CMD="bash $td/jgit.sh" SCORECARD_TSV="$td/cwd.tsv" bash "$tool" run --date 2026-10-25 >/dev/null 2>&1); rc=$?
@@ -77,7 +76,6 @@ SCORECARD_MAIN_KEYS_CMD="bash $td/fail.sh" bash "$tool" run --date 2026-10-26 >/
 check "failed git source exits 1" "$rc" 1
 check "failed git source reads unknown shipped, never 0" "$(sed -n 8p "$td/s.tsv" | cut -f12,13)" "$(printf 'unknown\tunknown')"
 
-# a TSV written before the shipped columns existed is migrated in place, old rows padded with n/a
 legacy="$(sed -n 1p "$td/s.tsv" | cut -f1-11,14)"
 printf '%s\n%s\n' "$legacy" "$(printf '2026-10-01\tt\t1\t2\t3\t4\t5\tn/a\t6\t7\t8\told')" >"$td/legacy.tsv"
 SCORECARD_TSV="$td/legacy.tsv" bash "$tool" run --date 2026-10-27 >/dev/null 2>&1; rc=$?
@@ -86,7 +84,6 @@ check "migrated header carries the shipped columns" "$(sed -n 1p "$td/legacy.tsv
 check "migrated old row is padded with n/a" "$(sed -n 2p "$td/legacy.tsv" | cut -f11-14)" "$(printf '8\tn/a\tn/a\told')"
 check "migrated file gains the new row" "$(sed -n 3p "$td/legacy.tsv" | cut -f1,12)" "$(printf '2026-10-27\t2')"
 
-# deferred escapes split per class-<id> label (unclassified when absent) and per priority, in the note cell
 cat >"$td/jesc.sh" <<'E'
 #!/usr/bin/env bash
 case "$*" in

@@ -12,8 +12,6 @@ import { trailingPasses, laneStates, remedyFor, REMEDY_HINTS } from '../lane-rea
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '../lane-readiness.mjs');
 
-// Build one verify-return end-row as verify-return.mjs writes it; only the
-// fields the probe reads are load-bearing.
 function row(note, extra = {}) {
   return JSON.stringify({
     v: 1, ev: 'end', flow: 'verify-return',
@@ -24,8 +22,8 @@ function row(note, extra = {}) {
   });
 }
 
-const pass = (branch) => row(`PASS HIMMEL-1 ${branch}`);
-const failed = (branch) => row(`FAILED HIMMEL-1 ${branch} no-pr`);
+const pass = (branch) => row(`PASS ACME-1 ${branch}`);
+const failed = (branch) => row(`FAILED ACME-1 ${branch} no-pr`);
 
 function gated(id, passesRequired) {
   return { id, readiness: { passesRequired } };
@@ -39,8 +37,8 @@ test('trailing consecutive passes count from the tail, FAILED resets', () => {
 test('rows of other lanes and other flows never count', () => {
   const ledger = [
     pass('claudex/a'),
-    row('PASS HIMMEL-1 glm/x', { flow: 'other-flow' }),
-    row('PASS HIMMEL-1 glm/y', { ev: 'start' }),
+    row('PASS ACME-1 glm/x', { flow: 'other-flow' }),
+    row('PASS ACME-1 glm/y', { ev: 'start' }),
     pass('glm/z'),
   ].join('\n');
   assert.equal(trailingPasses(ledger, 'glm'), 1);
@@ -104,8 +102,6 @@ test('a registry without a lanes array yields no states', () => {
   assert.deepEqual(laneStates({}, ''), []);
   assert.deepEqual(laneStates(null, ''), []);
 });
-
-// --- remedy hints --------------------------------------------
 
 test('remedyFor names the claudex-on-Linux fix verbatim', () => {
   assert.equal(remedyFor('claudex'), 'bash scripts/setup/cli-proxy-lane.sh --status');

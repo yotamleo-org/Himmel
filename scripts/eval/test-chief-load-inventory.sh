@@ -29,7 +29,7 @@ P="$TMP/proj"; mkdir -p "$P"
     echo '{"type":"assistant","message":{"id":"m2","usage":{"input_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5},"content":[{"type":"text","text":"done"}]}}'
 } > "$P/console.jsonl"
 {
-    echo '{"type":"custom-title","customTitle":"HIMMEL-1-N1-worker-2026-10-14"}'
+    echo '{"type":"custom-title","customTitle":"ACME-1-N1-worker-2026-10-14"}'
     echo '{"type":"assistant","message":{"id":"z1","usage":{"input_tokens":9},"content":[{"type":"text","text":"x"}]}}'
 } > "$P/worker.jsonl"
 

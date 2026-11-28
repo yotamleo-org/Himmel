@@ -49,8 +49,6 @@ if [ -z "$STATE_DIR" ]; then
     STATE_DIR="$common/cr-review-rounds"
 fi
 
-# GNU `date -d` first; BSD/macOS `date -j -f` fallback (same convention as
-# merged-count.sh's to_epoch()).
 to_epoch() {
     date -d "$1" +%s 2>/dev/null && return 0  # gnu-ok: BSD/macOS fallback on the next line
     date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$(printf '%s' "$1" | sed 's/\.[0-9]*Z$/Z/')" +%s 2>/dev/null
@@ -65,10 +63,8 @@ RUN=$(tmpdir) || { echo "review-rounds: mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$RUN"' EXIT
 
 SINCE_DAY=$(date -u -d "@$SINCE_EPOCH" +%F 2>/dev/null || date -u -r "$SINCE_EPOCH" +%F)  # gnu-ok: BSD/macOS fallback
-# gh resolves the repo from this checkout's own remote
 (cd "$HERE" && "$GH" pr list --state merged --limit 1000 --search "merged:>=$SINCE_DAY" --json number,headRefName,mergedAt) > "$RUN/prs.json" 2>/dev/null \
     || { echo "review-rounds: gh pr list failed" >&2; exit 1; }
-# a full page means PRs inside the window may be cut off: refuse rather than print a partial distribution
 if [ "$(jq 'length' "$RUN/prs.json" 2>/dev/null)" = "1000" ]; then
     echo "review-rounds: gh returned the 1000-PR limit for merged:>=$SINCE_DAY - narrow --since" >&2
     exit 1
@@ -104,7 +100,6 @@ awk -F'\t' '
 $4 == "-" { days[$1] = 1; um[$1]++; next }
 {
     days[$1] = 1; k = ++n[$1]
-    # insertion sort by rounds, then PR number, ascending
     i = k
     while (i > 1 && (r[$1, i-1] + 0 > $4 + 0 || (r[$1, i-1] + 0 == $4 + 0 && p[$1, i-1] + 0 > $2 + 0))) {
         r[$1, i] = r[$1, i-1]; p[$1, i] = p[$1, i-1]; i--

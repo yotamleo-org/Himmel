@@ -12,7 +12,6 @@ FRICTION="$HERE/friction/friction.py"
 FRV="$HERE/worker-digest/failure_review.py"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/eval-feedback-test.XXXXXX")" || { echo "test-eval-feedback: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
-# Never the live files, whatever a case forgets to pass.
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/never-runs.jsonl"
 export HIMMEL_EVAL_CHANGES_LEDGER="$TMP/never-changes.jsonl"
 export HIMMEL_FAILURE_INBOX="$TMP/never-inbox.md"
@@ -22,12 +21,10 @@ pass() { PASS=$((PASS + 1)); echo "PASS $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "FAIL $1"; }
 eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: expected '$3', got '$2'"; fi; }
 has() { case "$2" in *"$3"*) pass "$1";; *) fail "$1: '$3' not in '$2'";; esac; }
-# ok <label> <cmd>...: run a setup command quietly and assert it exited 0
 ok() { local l="$1"; shift; "$@" >/dev/null 2>&1; eq "$l: exit 0" "$?" "0"; }
 
 command -v python3 >/dev/null 2>&1 || { echo "SKIP test-eval-feedback: python3 not on PATH"; exit 0; }
 
-# field <ledger> <row index> <dotted key>; a key segment may hold ':' and '/', never '.'
 field() { python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1]) if l.strip()][int(sys.argv[2])]
 v=r
 for k in sys.argv[3].split("."): v=v.get(k) if isinstance(v,dict) else None
@@ -41,7 +38,6 @@ cat >"$RULES" <<'EOF'
   "change": "learning", "target": "shell-and-gate-traps.md"}]}
 EOF
 
-# --- friction --record: the friction eval writes one eval-runs row ---------------------------------
 L="$TMP/runs.jsonl"
 python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$HERE/friction/fixtures/proj" \
   --docs "$HERE/friction/fixtures/docs" --record --eval-ledger "$L" --md "$TMP/f.md" >/dev/null 2>"$TMP/f.err"
@@ -55,7 +51,6 @@ python3 -I "$RUNS" validate "$L" >/dev/null 2>&1
 eq "friction row: a valid eval-runs row" "$?" "0"
 RUN1="$(field "$L" 0 run_id)"
 
-# --- an unreadable transcript makes the scan partial: the row is never a baseline --------------------
 P2="$TMP/proj"; cp -R "$HERE/friction/fixtures/proj" "$P2"; mkdir -p "$P2/sess-x/unreadable.jsonl"
 L2="$TMP/runs-partial.jsonl"
 ok "partial scan" python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$P2" \
@@ -63,7 +58,6 @@ ok "partial scan" python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:0
 eq "partial scan: the row says partial" "$(field "$L2" 0 status)" "partial"
 eq "partial scan: names the unreadable count" "$(field "$L2" 0 meta.unreadable)" "1"
 
-# --- run 1: a result past the threshold produces one change record ---------------------------------
 C="$TMP/changes.jsonl"
 IN="$TMP/inbox.md"
 out=$(python3 -I "$FB" run --ledger "$L" --changes "$C" --rules "$RULES" --inbox "$IN" 2>&1); rc=$?
@@ -79,12 +73,10 @@ has "run 1: prints the change" "$out" "change"
 eq "learning change: one memory-inbox line" "$(rows "$IN")" "1"
 has "inbox line names the metric and topic" "$(cat "$IN" 2>/dev/null)" "eval/friction $CLS value=1 threshold=0 topic=shell-and-gate-traps.md"
 
-# --- the same run again changes nothing --------------------------------------------------------------
 ok "rerun" python3 -I "$FB" run --ledger "$L" --changes "$C" --rules "$RULES" --inbox "$IN"
 eq "rerun on the same eval run: no second record" "$(rows "$C")" "2"
 eq "rerun: no second inbox line" "$(rows "$IN")" "1"
 
-# --- run 2: the next run of the same series re-measures the change ----------------------------------
 ok "run 2 row" python3 -I "$RUNS" append --ledger "$L" --eval friction --source scripts/eval/friction/friction.py \
   --config-json "{\"friction_v\":1,\"days\":7,\"projects\":[\"$HERE/friction/fixtures/proj\"]}" \
   --metrics-json '{"refusals":2,"over_deny":0,"over_deny_share":0}'
@@ -101,7 +93,6 @@ has "run 2: prints the before and after" "$out" "before=1 after=0 delta=-1 impro
 ok "rerun after measure" python3 -I "$FB" run --ledger "$L" --changes "$C" --rules "$RULES" --inbox "$IN"
 eq "a measured change is not measured again" "$(rows "$C")" "3"
 
-# --- a run of another config is another series: it neither measures nor is measured ------------------
 L3="$TMP/runs3.jsonl"; C3="$TMP/changes3.jsonl"
 ok "days-7 row" python3 -I "$RUNS" append --ledger "$L3" --eval friction --source s \
   --config-json '{"friction_v":1,"days":7}' --metrics-json "{\"over_deny\":5,\"$CLS\":5}"
@@ -113,14 +104,12 @@ eq "another config: the open change stays unmeasured" "$(field "$C3" 1 status)" 
 eq "another config: its own change opens on the same metric" "$(rows "$C3")" "2"
 eq "another config: the new change is that config's" "$(field "$C3" 1 value)" "3"
 
-# --- under the threshold: no change ------------------------------------------------------------------
 L4="$TMP/runs4.jsonl"; C4="$TMP/changes4.jsonl"
 ok "threshold row" python3 -I "$RUNS" append --ledger "$L4" --eval friction --source s \
   --config-json '{"friction_v":1,"days":7}' --metrics-json "{\"over_deny\":0,\"$CLS\":0}"
 ok "threshold feedback" python3 -I "$FB" run --ledger "$L4" --changes "$C4" --rules "$RULES"
 eq "a result at the threshold makes no change record" "$(rows "$C4")" "0"
 
-# --- an inbox write that fails after the ledger write is marked, then retried once on the next run ------
 L5="$TMP/runs5.jsonl"; C5="$TMP/changes5.jsonl"; IN5="$TMP/inbox5.md"
 ok "inbox-fail row" python3 -I "$RUNS" append --ledger "$L5" --eval friction --source s \
   --config-json '{"friction_v":1,"days":7}' --metrics-json "{\"over_deny\":2,\"$CLS\":2}"
@@ -134,7 +123,6 @@ eq "inbox retry: the change is marked written" "$(field "$C5" 2 inbox_written)" 
 ok "after retry" python3 -I "$FB" run --ledger "$L5" --changes "$C5" --rules "$RULES" --inbox "$IN5"
 eq "a written change is not retried" "$(rows "$IN5")" "1"
 
-# --- the daily failure review runs the feedback step and shows it ------------------------------------
 D="$TMP/review"; mkdir -p "$D"
 : >"$D/ledger.jsonl"
 ok "review row" python3 -I "$RUNS" append --ledger "$D/runs.jsonl" --eval friction --source s \
@@ -157,7 +145,6 @@ for i in 1 2; do
 done
 has "the delivered line names the metric and topic" "$(cat "$D/inbox.md" 2>/dev/null)" "eval/friction $CLS value=0.5 threshold=0.1 topic=shell-and-gate-traps.md"
 
-# --- only a --live review writes the inbox line, once per opened change ---------------------------------
 E="$TMP/review-live"; mkdir -p "$E"
 : >"$E/ledger.jsonl"
 ok "live review row" python3 -I "$RUNS" append --ledger "$E/runs.jsonl" --eval friction --source s \
@@ -171,7 +158,6 @@ for i in 1 2; do
 done
 has "live review: the line names the metric and topic" "$(cat "$E/inbox.md" 2>/dev/null)" "eval/friction $CLS value=0.5 threshold=0.1 topic=shell-and-gate-traps.md"
 
-# --- the shipped rules: a critic class below its threshold yields one improvement record per critic -----
 G="$TMP/critics"; mkdir -p "$G"
 ok "panel row" python3 -I "$RUNS" append --ledger "$G/runs.jsonl" --eval review-panel --source s \
   --config-json '{"review_panel_v":1}' --metrics-json '{"codex.class.logic.recall":1,"codex.class.quoting.recall":0,
@@ -196,9 +182,7 @@ eq "judges rerun: a measured record and a new change" "$(rows "$G/changes.jsonl"
 eq "judges rerun: re-measured" "$(field "$G/changes.jsonl" 3 verdict)" "improved"
 eq "judges rerun: ci-selection escapes come first" "$(field "$G/changes.jsonl" 4 change)" "impacted-suites"
 
-# --- a rule with `per` judges a rate, so a count that rises only with session volume fires nothing ------
 V="$TMP/per"; mkdir -p "$V"
-# vol <ledger> <tool calls> <over-denials>: refusal count stays fixed to isolate the call denominator.
 vol() { python3 -I "$RUNS" append --ledger "$1" --eval friction --source s --config-json '{"friction_v":1,"days":7}' \
   --metrics-json "{\"refusals\":1000,\"tool_calls\":$2,\"$CLS\":$3}" >/dev/null 2>&1; }
 ok "volume row" vol "$V/runs.jsonl" 1000000 300
@@ -213,14 +197,11 @@ ok "volume-up row" vol "$V/runs.jsonl" 1000000 300
 ok "volume-up measure" python3 -I "$FB" run --eval friction --ledger "$V/runs.jsonl" --changes "$V/c.jsonl" --rules "$HERE/feedback-rules.json"
 eq "per: the re-measure reads the rate too" "$(field "$V/c.jsonl" 1 after)" "0.0003"
 
-# --- a sealed split: rules tune on the open half only, and never read the sealed half ---------------
-# A split row carries open.<metric> and sealed.<metric> beside the whole-set metric (score.py).
 S="$TMP/sealed"; mkdir -p "$S"
 cat >"$S/rules.json" <<'EOF'
 {"v": 1, "rules": [{"eval": "review-panel", "metric": "codex.class.*.recall", "threshold": 0.5, "better": "higher",
   "absent": null, "change": "prompt", "target": "scripts/cr/critic-first-pass.sh", "critic": "codex", "min_gain": 0.25}]}
 EOF
-# split <ledger> <whole> <open> <sealed>: one review-panel row for the quoting class
 split() { python3 -I "$RUNS" append --ledger "$1" --eval "${SPLIT_EVAL:-review-panel}" --source s --config-json '{"review_panel_v":2}' \
   --metrics-json "{\"codex.class.quoting.recall\":$2,\"open.codex.class.quoting.recall\":$3,\"sealed.codex.class.quoting.recall\":$4}" >/dev/null 2>&1; }
 ok "sealed-bad row" split "$S/a.jsonl" 0.5 1 0
@@ -231,13 +212,11 @@ ok "open-bad feedback" python3 -I "$FB" run --ledger "$S/b.jsonl" --changes "$S/
 eq "sealed: a bad open half opens one change" "$(rows "$S/b-changes.jsonl")" "1"
 eq "sealed: the change names the open-half metric, unprefixed" "$(field "$S/b-changes.jsonl" 0 metric)" "codex.class.quoting.recall"
 eq "sealed: its value is the open half's" "$(field "$S/b-changes.jsonl" 0 value)" "0"
-# A sweep of sealed cases only (--only) has sealed. metrics and no open. half.
 ok "sealed-only row" python3 -I "$RUNS" append --ledger "$S/c.jsonl" --eval review-panel --source s --config-json '{"review_panel_v":2}' \
   --metrics-json '{"codex.class.quoting.recall":0,"sealed.codex.class.quoting.recall":0}'
 ok "sealed-only feedback" python3 -I "$FB" run --ledger "$S/c.jsonl" --changes "$S/c-changes.jsonl" --rules "$S/rules.json"
 eq "sealed: a row with no open half opens no change from its sealed or whole-set metrics" "$(rows "$S/c-changes.jsonl")" "0"
 
-# --- train/test keep rule: keep only when train AND test both gain more than min_gain, over noise --------
 T="$TMP/keep"; mkdir -p "$T"
 SPLIT_EVAL=split-eval
 sed 's/"eval": "review-panel"/"eval": "split-eval"/' "$S/rules.json" >"$T/rules.json"
@@ -268,7 +247,6 @@ ok "one-run open" python3 -I "$FB" run --ledger "$T/one.jsonl" --changes "$T/one
 ok "one-run row" split "$T/one.jsonl" 1 1 1
 ok "one-run measure" python3 -I "$FB" run --ledger "$T/one.jsonl" --changes "$T/one-c.jsonl" --rules "$T/rules.json"
 eq "keep rule: one run before the change leaves the noise unmeasured: not kept" "$(field "$T/one-c.jsonl" 1 verdict)" "revert"
-# A rule with absent=0 must not stand in for a sealed half the row never measured.
 cat >"$T/absent-rules.json" <<'EOF'
 {"v": 1, "rules": [{"eval": "split-eval", "metric": "codex.fp_rate", "threshold": 0.2, "better": "lower",
   "absent": 0, "change": "prompt", "target": "scripts/cr/critic-first-pass.sh", "critic": "codex", "min_gain": 0.1}]}
@@ -287,7 +265,6 @@ ok "absent-open open" python3 -I "$FB" run --ledger "$T/absent2.jsonl" --changes
 ok "absent-open row" fp "$T/absent2.jsonl" '{"open.codex.clean_scored":0,"sealed.codex.fp_rate":0}'
 ok "absent-open measure" python3 -I "$FB" run --ledger "$T/absent2.jsonl" --changes "$T/absent2-c.jsonl" --rules "$T/absent-rules.json"
 eq "a split row's open half with no value is unmeasured, not the rule's absent: nothing measured" "$(rows "$T/absent2-c.jsonl")" "1"
-# Noise under the record's rounding is still noise: min_gain 0 keeps only a change over zero noise.
 sed 's/"min_gain": 0.25/"min_gain": 0/' "$T/rules.json" >"$T/zero-rules.json"
 ok "tiny-noise base 1" split "$T/tiny.jsonl" 0 0.4 0
 ok "tiny-noise base 2" split "$T/tiny.jsonl" 0 0.4000004 0
@@ -295,7 +272,6 @@ ok "tiny-noise open" python3 -I "$FB" run --ledger "$T/tiny.jsonl" --changes "$T
 ok "tiny-noise row" split "$T/tiny.jsonl" 1 1 1
 ok "tiny-noise measure" python3 -I "$FB" run --ledger "$T/tiny.jsonl" --changes "$T/tiny-c.jsonl" --rules "$T/zero-rules.json"
 eq "keep rule: noise that rounds to 0 is still not below a min_gain of 0" "$(field "$T/tiny-c.jsonl" 1 reason)" "noise not below min gain"
-# Two finite train values can still differ by more than a float holds: that noise is unmeasured, never Infinity.
 ok "overflow base 1" fp "$T/inf.jsonl" '{"open.codex.fp_rate":-1e308,"sealed.codex.fp_rate":0.5}'
 ok "overflow base 2" fp "$T/inf.jsonl" '{"open.codex.fp_rate":1e308,"sealed.codex.fp_rate":0.5}'
 ok "overflow open" python3 -I "$FB" run --ledger "$T/inf.jsonl" --changes "$T/inf-c.jsonl" --rules "$T/absent-rules.json"

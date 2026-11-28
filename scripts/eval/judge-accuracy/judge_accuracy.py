@@ -185,17 +185,12 @@ def load_bugs(mirror):
     return bugs
 
 
-# The bug-origin ledger: one markdown file per fix PR, <handover root>/<user>/<project bucket>/bug-origin/<pr>.md,
-# front matter of one JSON value per key and one plain body line a search can find. It is written by
-# bug-origin-report.py; the readers are here because escapes.py and that report already import this module.
 LEDGER_SUBDIR = "bug-origin"
 LEDGER_ROW = re.compile(r"[0-9]+\.md\Z")
-# The grammar of the bug-origin line, which bug-origin-report.py's LINE is built from and a ledger row is checked against.
 CLASS_PATTERN = (r"test-gap|design-gap|review-deferred|unknown|review-miss:(?:cr|judge|panel)(?:,(?:cr|judge|panel))*"
                  r"|(?:residual|trigger):[A-Za-z0-9][A-Za-z0-9._/#-]*|commit:[0-9a-f]{7,40}")
 ORIGIN_PATTERN = r"#[0-9]+|[0-9a-f]{7,40}|unknown"
 REASON_PATTERN = r"[^ \t\r\n](?:[^\r\n]*\S)?"
-# What --class accepts: a class the report counts, a family, or a payload class with or without its token.
 WANT_PATTERN = (r"test-gap|design-gap|review-deferred|unknown"
                 r"|review-miss(?::multi|:(?:cr|judge|panel)(?:,(?:cr|judge|panel))*)?"
                 r"|(?:residual|trigger|commit)(?::[A-Za-z0-9][A-Za-z0-9._/#-]*)?")
@@ -280,8 +275,6 @@ def ledger_dir(repo=".", env=None):
     (its user and bucket_name), else USER_SLUG and the checkout's own name, so no project name is hard-coded."""
     env = os.environ if env is None else env
     top = primary_checkout(repo)
-    # the anchor is the himmel checkout this script lives in (merge-on-green exports HIMMEL_REPO), which is not the repo
-    # the merge runs in when a project other than himmel is merged
     root = handover_root(top, env, primary_checkout(env.get("HIMMEL_REPO") or os.path.dirname(os.path.abspath(__file__))))
     if not os.path.isdir(root):
         return None
@@ -475,7 +468,7 @@ def join(recs, prs, runs, bugs, since, until):
         gos[n] = [g for g in gos[n] if g["head"] == p.get("headRefOid") and g["at"] <= when(p["mergedAt"])]
     merged = {n: p for n, p in shipped.items() if gos[n]}
     m["coverage.merged_past_go"] = len(shipped) - len(merged)
-    signals = {n: [] for n in merged}  # pr -> [(level S|P|pending, cause)]
+    signals = {n: [] for n in merged}
     bugs = [b for b in bugs if b["created"] and b["created"] < until]
     for b in bugs:
         if b["caused_by"] and b["caused_by"].isdigit() and int(b["caused_by"]) in signals:
@@ -606,10 +599,8 @@ def cmd_run(a):
     if a.cls is not None and not a.ledger and not a.no_ledger:
         raise ValueError("--class needs --ledger P or --no-ledger: a filtered run is not a row of the real ledger's series")
     ledger = class_filter(a.cls, a.bug_origin_dir)
-    # a class filter reads the ledger, so a project with no Jira mirror still works; the unfiltered numbers need the mirror
     bugs = ledger_bugs(ledger) if ledger is not None and (a.mirror is None or not os.path.isdir(a.mirror)) else load_bugs(a.mirror)
     if ledger is not None:
-        # a bug counts when its fix row has the class; a failed main run has no fix row, so no class
         classes = ledger_classes(ledger)
         bugs = [b for b in bugs if class_match(a.cls, classes["key"].get(b["key"]))]
         runs = []
@@ -630,7 +621,7 @@ def cmd_run(a):
     status = "inconclusive" if not metrics["go_merged"] else "partial" if pending else "ok"
     config = {"judge_accuracy_v": 1, "days": a.days}
     if a.cls is not None:
-        config["class"] = a.cls  # a filtered run is its own series, never a row of the unfiltered one
+        config["class"] = a.cls
     row = eval_runs.make_row(EVAL_ID, SOURCE, config, metrics,
                              n=metrics["go_merged"], status=status, ci=ci, ci_level=0.95 if ci else None,
                              ci_method="wilson" if ci else None, repo=os.path.join(HERE, "..", "..", ".."),

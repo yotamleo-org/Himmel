@@ -54,7 +54,6 @@ import {
 } from '../hooks/bench-hook-stack.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-// The fail-closed policy lives in the launcher; read it from there, never copy it.
 const {
   resolveBash,
   MUST_RUN_CHAIN_MEMBERS,
@@ -64,11 +63,8 @@ const {
   verifyProjectHookIntegrity,
 } = createRequire(import.meta.url)(join(HERE, '..', 'hooks', 'run-hook-with-bash.js'));
 
-// The launcher's own member output ceiling (MEMBER_MAX_BUFFER there, not exported).
 const MEMBER_MAX_BUFFER = 16 * 1024 * 1024;
 
-// A session id nobody supplied: it names no integrity record, so it is never
-// used to claim the pin check ran.
 const DEFAULT_SESSION = 'hook-probe';
 
 const USAGE = 'usage: hook-probe.mjs (--tool NAME --command CMD | --payload FILE [--tool NAME]) [--session ID] [--json] [--settings PATH]';
@@ -97,7 +93,6 @@ export function parseArgs(argv) {
   return opts;
 }
 
-// Build the one PreToolUse payload every hook will see.
 export function buildPayload(opts, cwd) {
   const base = {
     session_id: opts.session || DEFAULT_SESSION,
@@ -122,11 +117,6 @@ export function buildPayload(opts, cwd) {
 
 const firstLine = (text) => String(text || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
 
-// Reduce one hook's rc/stdout/stderr to a decision. Claude Code reads exit 2 as
-// block, exit 0 + a JSON envelope as the envelope's decision, any other exit as
-// a non-blocking ERROR (not a deny — it is shown, and the call goes ahead).
-// A recoverable EPIPE (the hook exited with a numeric status before draining its
-// stdin) is not an error: the hook's own output is the verdict, as in runChain.
 export function classify(result) {
   if (!result || (result.error && !isRecoverableEpipe(result)) || result.signal) {
     const why = result && (result.error ? result.error.message : `signal ${result.signal}`);
@@ -141,7 +131,6 @@ export function classify(result) {
   } catch {
     out = null;
   }
-  // continue=false stops execution whatever permission verdict rides beside it.
   if (out && out.continue === false) return { decision: 'deny', rc, reason: firstLine(out.stopReason) || 'continue=false' };
   const specific = out && out.hookSpecificOutput;
   const verdict = specific && specific.permissionDecision;
@@ -152,17 +141,12 @@ export function classify(result) {
   return { decision: 'passthrough', rc, reason: '' };
 }
 
-// A non-chain entry is wrapped in the launcher's `if …; then …; else …; fi`, so
-// name the script it runs, not the launcher or run-node shim around it.
 const LAUNCHERS = new Set(['run-hook-with-bash.js', 'run-node.sh']);
 function singleLabel(command) {
   const names = String(command).match(/[A-Za-z0-9_.-]+\.(?:sh|mjs|js|ts)/g) || [];
   return names.find((n) => !LAUNCHERS.has(n)) || labelFor(command);
 }
 
-// Mirror of runChain's member verdict (run-hook-with-bash.js). Only a MUST_RUN
-// member fails closed on a crash, a timeout or a buffer overflow
-// an advisory member's failure is a non-blocking error row.
 export function classifyMember(result, mustRun) {
   if (result && result.error && !isRecoverableEpipe(result)) {
     const code = result.error.code;
@@ -174,8 +158,6 @@ export function classifyMember(result, mustRun) {
     return { decision: 'deny', rc: null, reason: `failed to start: ${result.error.message}` };
   }
   const status = result ? result.status : null;
-  // runChain maps a non-number status (killed by a signal) to 2 for EVERY
-  // member, advisory included, so it denies there too.
   if (status === null) {
     return { decision: 'deny', rc: null, reason: `guard did not decide (signal ${result && result.signal}); failing closed` };
   }
@@ -186,8 +168,6 @@ export function classifyMember(result, mustRun) {
   return classify(result);
 }
 
-// runChain validates the WHOLE chain before running any member: a duplicate or a
-// member that is not a regular file denies outright. Returns deny rows, or [].
 function validateChain(members) {
   const rows = [];
   const seen = new Set();
@@ -210,10 +190,6 @@ function validateChain(members) {
   return rows;
 }
 
-// One row per probed unit: each --chain member on its own (so the deny names the
-// member), a non-chain entry as its whole command string.
-// `payload.session_id` names the integrity record to check chain members against;
-// the default id has none, so the pin check is skipped (see integrityChecked).
 export function integrityChecked(payload) {
   return typeof payload.session_id === 'string' && payload.session_id !== DEFAULT_SESSION;
 }
@@ -248,8 +224,6 @@ export function probe({ settings, settingsPath, payload, cwd, bash, scratch }) {
           continue;
         }
       }
-      // A chain member gets the launcher's window (grows with the payload),
-      // capped by the entry's own; a non-chain command runs on the entry's alone.
       const window = member
         ? Math.max(MIN_MEMBER_TIMEOUT_MS, Math.min(memberTimeoutMs(Buffer.byteLength(input)), entryMs))
         : entryMs;

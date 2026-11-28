@@ -154,7 +154,7 @@ rec="$TMP/rec"
 mkdir -p "$rec/scripts/ci"
 RHEAD="$(g "$rec" rev-parse B)"
 cat > "$TMP/snap.json" <<JSON
-{"number":31,"title":"feat(x): [HIMMEL-9] t","body":"## Summary\nx\n\n## Conflicts resolved\n- f.sh vs #12: kept the main side\n- g.txt vs #3: undetected\n\n## Other\n- z\n","mergedAt":"2026-11-08T10:00:00Z","mergeCommit":{"oid":"abc123"},"headRefOid":"$RHEAD","isCrossRepository":false}
+{"number":31,"title":"feat(x): [ACME-9] t","body":"## Summary\nx\n\n## Conflicts resolved\n- f.sh vs #12: kept the main side\n- g.txt vs #3: undetected\n\n## Other\n- z\n","mergedAt":"2026-11-08T10:00:00Z","mergeCommit":{"oid":"abc123"},"headRefOid":"$RHEAD","isCrossRepository":false}
 JSON
 L="$TMP/L"
 out="$(python3 -I "$CONF" record --snapshot "$TMP/snap.json" --repo-dir "$rec" --base-ref main --ledger-dir "$L" 2>&1)"
@@ -174,7 +174,7 @@ print("g", g["file"], g["other_prs"], g["resolution"], g["detected"], g["reporte
 PY
 )"
 has "row fields exact" "$rows" "keys True"
-has "detected + reported row" "$rows" "f 1 31 HIMMEL-9 True abc123 2026-11-08T10:00:00Z True f.sh [12] merged True True kept the main side False merge-on-green"
+has "detected + reported row" "$rows" "f 1 31 ACME-9 True abc123 2026-11-08T10:00:00Z True f.sh [12] merged True True kept the main side False merge-on-green"
 has "reported-only row" "$rows" "g g.txt [3] reported False True undetected True ''"
 b4="$(sha "$F")"
 out="$(python3 -I "$CONF" record --snapshot "$TMP/snap.json" --repo-dir "$rec" --base-ref main --ledger-dir "$L" 2>&1)"
@@ -192,7 +192,7 @@ eq "trust_path from the base ref list" "$trust" "[('f.sh', True), ('g.txt', Fals
 build rec-clean clean
 CH="$(g "$TMP/rec-clean" rev-parse B)"
 cat > "$TMP/snap-none.json" <<JSON
-{"number":33,"title":"feat(x): [HIMMEL-9] t","body":"## Summary\nnothing\n","mergedAt":"","mergeCommit":null,"headRefOid":"$CH","isCrossRepository":false}
+{"number":33,"title":"feat(x): [ACME-9] t","body":"## Summary\nnothing\n","mergedAt":"","mergeCommit":null,"headRefOid":"$CH","isCrossRepository":false}
 JSON
 out="$(python3 -I "$CONF" record --snapshot "$TMP/snap-none.json" --repo-dir "$TMP/rec-clean" --base-ref main --ledger-dir "$L" 2>&1)"
 eq "nothing to record prints none" "$out" "none"
@@ -203,15 +203,15 @@ has "default ledger dir wrote" "$out" "wrote:2"
 if [ -f "$TMP/ho/u/rec/conflicts/34.jsonl" ]; then pass "default ledger dir is the bucket's conflicts dir"; else fail "default ledger dir is the bucket's conflicts dir: $(find "$TMP/ho" -type f)"; fi
 
 cat > "$TMP/snap-unk.json" <<JSON
-{"number":35,"title":"feat(x): [HIMMEL-9] t","body":"## Conflicts resolved\n- f.sh vs #12: x\n","mergedAt":"","mergeCommit":null,"headRefOid":"$(g "$r" rev-parse B)","isCrossRepository":false}
+{"number":35,"title":"feat(x): [ACME-9] t","body":"## Conflicts resolved\n- f.sh vs #12: x\n","mergedAt":"","mergeCommit":null,"headRefOid":"$(g "$r" rev-parse B)","isCrossRepository":false}
 JSON
 out="$(python3 -I "$CONF" record --snapshot "$TMP/snap-unk.json" --repo-dir "$r" --base-ref main --ledger-dir "$L" 2>&1)"
 eq "unknown detection prints unknown" "$out" "unknown"
 if [ ! -e "$L/conflicts/35.jsonl" ]; then pass "unknown writes no file"; else fail "unknown writes no file"; fi
 
 cat > "$TMP/gh-list.json" <<JSON
-[{"number":41,"title":"feat(x): [HIMMEL-9] a","body":"## Conflicts resolved\n- f.sh vs #12: a\n","mergedAt":"2026-11-03T10:00:00Z","mergeCommit":{"oid":"c41"},"headRefOid":"$RHEAD","isCrossRepository":false},
- {"number":42,"title":"feat(x): [HIMMEL-9] b","body":"## Conflicts resolved\n- f.sh vs #12: b\n","mergedAt":"2026-11-04T10:00:00Z","mergeCommit":{"oid":"c42"},"headRefOid":"$RHEAD","isCrossRepository":false}]
+[{"number":41,"title":"feat(x): [ACME-9] a","body":"## Conflicts resolved\n- f.sh vs #12: a\n","mergedAt":"2026-11-03T10:00:00Z","mergeCommit":{"oid":"c41"},"headRefOid":"$RHEAD","isCrossRepository":false},
+ {"number":42,"title":"feat(x): [ACME-9] b","body":"## Conflicts resolved\n- f.sh vs #12: b\n","mergedAt":"2026-11-04T10:00:00Z","mergeCommit":{"oid":"c42"},"headRefOid":"$RHEAD","isCrossRepository":false}]
 JSON
 BL="$TMP/BL"
 : > "$TMP_GH_LOG"

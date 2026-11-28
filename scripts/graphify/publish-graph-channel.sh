@@ -49,8 +49,6 @@ WORKER="graph-channel-publish"
 ALERT="${GRAPH_CHANNEL_ALERT:-$REPO_ROOT/scripts/luna/cadence-alert.sh}"
 GITLEAKS="${GRAPH_CHANNEL_GITLEAKS:-gitleaks}"
 FILES="graph.json GRAPH_REPORT.md manifest.json"
-# Host paths that must never leave the station. A bare /tmp/ is not here: the
-# graph quotes doc text such as /tmp/inv-<label>; the session scratch shape is.
 HOST_PATH_RE='(/Users/|[A-Za-z]:\\Users\\|[A-Za-z]:/Users/|\\Users\\|/home/[^/]+/|(^|[/\\])AppData([/\\]|$)|/tmp/claude-[0-9]+/|/var/folders/)'
 
 SRC="" REPO="" REMOTE="${GRAPH_CHANNEL_REMOTE:-origin}" LOG="-"
@@ -72,7 +70,6 @@ STAGE=""
 cleanup() { [ -z "$STAGE" ] || rm -rf "$STAGE"; }
 trap cleanup EXIT
 
-# refuse <rc> <reason> — alert, say why, exit. <reason> never holds matched text.
 refuse() {
     bash "$ALERT" fail "$WORKER" "graph-data publish blocked: $2" "$LOG" \
         "the published graph must be complete and clean" "fix the named file, the next cadence fire retries" >/dev/null 2>&1 || true
@@ -93,12 +90,10 @@ STAGE="$(tmpdir)" || refuse 5 "could not create a staging dir"
 for f in $FILES; do
     cp "$SRC/$f" "$STAGE/$f" || refuse 5 "could not stage $f"
 done
-# Read from the staged copy, so the marker always names the bytes published.
 BAC="$(bash "$HERE/check-graph-freshness.sh" --out "$STAGE" --print-built-at 2>/dev/null)" \
     || refuse 2 "graph.json has no literal built_at_commit"
 printf '%s\n' "$BAC" > "$STAGE/built_at_commit" || refuse 5 "could not write built_at_commit"
 
-# --- the scan: exact staged bytes ------------------------------------------
 for f in $FILES built_at_commit; do
     if grep -Eq -- "$HOST_PATH_RE" "$STAGE/$f"; then
         refuse 3 "file=$f rule=host-path"
@@ -125,7 +120,6 @@ print("; ".join(seen) or "file=? rule=?")' "$REPORT" 2>/dev/null || echo "file=?
     *) rm -f "$REPORT"; refuse 4 "file=all rule=gitleaks-error (gitleaks exited $gl_rc)" ;;
 esac
 
-# --- the orphan commit and the push ----------------------------------------
 G=(git -C "$REPO")
 tree_in=""
 for f in GRAPH_REPORT.md built_at_commit graph.json manifest.json; do
@@ -136,8 +130,6 @@ done
 tree="$(printf '%s' "$tree_in" | "${G[@]}" mktree)" || refuse 5 "git mktree failed"
 ls_out="$("${G[@]}" ls-remote "$REMOTE" "$BRANCH_REF" 2>/dev/null)" || refuse 5 "git ls-remote $REMOTE failed"
 old="${ls_out%%[[:space:]]*}"
-# The same four files as the tip: nothing to push. A tip this checkout does not hold
-# is fetched to read its tree; a tip it still cannot read is pushed over.
 if [ -n "$old" ]; then
     "${G[@]}" cat-file -e "$old^{commit}" 2>/dev/null \
         || "${G[@]}" fetch --quiet --no-tags --no-write-fetch-head "$REMOTE" "$BRANCH_REF" >/dev/null 2>&1
@@ -150,22 +142,9 @@ fi
 commit="$(GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-himmel graph publisher}" GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-graph-publisher@himmel.invalid}" \
     GIT_COMMITTER_NAME="${GIT_COMMITTER_NAME:-himmel graph publisher}" GIT_COMMITTER_EMAIL="${GIT_COMMITTER_EMAIL:-graph-publisher@himmel.invalid}" \
     "${G[@]}" commit-tree "$tree" -m "chore(graphify): graph-data built at $BAC")" || refuse 5 "git commit-tree failed"
-# The three prefixes below reach the pre-push chain for THIS one push of the literal
-# graph-data ref, and nowhere else (no export): the pushed commit is a parentless data
-# commit that carries no code, and this script has already scanned its exact bytes.
-#   BRANCH_NAME_OK=1       check-push-target refuses 'graph-data' as a new branch name
-#                          (the main refusal still holds)
-#   PUSH_FOREIGN_REF_OK=1  check-cr-before-push refuses a ref that is not the worktree HEAD
-#   SKIP_CR=1              check-cr-before-push wants CR evidence for a local branch
-# Never --no-verify: every other gate still runs.
 push_err="$STAGE.push.err"
 if ! BRANCH_NAME_OK=1 PUSH_FOREIGN_REF_OK=1 SKIP_CR=1 "${G[@]}" push --quiet "--force-with-lease=$BRANCH_REF:$old" "$REMOTE" "$commit:$BRANCH_REF" 2>"$push_err"; then
     cat "$push_err" >&2
-    # Name the refusal the push printed: a pre-push gate's own line (check-push-target
-    # ERROR:, check-cr-before-push, a code-review notice that refuses, a check-*: scan,
-    # the pre-push.legacy shim) or git's ` ! [rejected]` line. A code-review warning or
-    # skip notice is no refusal, so only its "refusing" lines count. Other git lines can
-    # quote the remote URL, so they are not copied. No recognised line: no cause is claimed.
     why="$(grep -E -m1 '^(ERROR:|check-[A-Za-z-]+: |→ code-review: .*refusing|pre-push\.legacy: | ! \[)' "$push_err" | cut -c1-300)"
     rm -f "$push_err"
     if [ -n "$why" ]; then

@@ -19,7 +19,7 @@
 # named inside a condition are deliberate.
 # shellcheck disable=SC2016,SC2034
 set -u
-export HIMMEL_BILLED_OK=1   # stubbed claude only
+export HIMMEL_BILLED_OK=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
 MT="$HERE/mine-tasks.py"
 RUN="$HERE/run.sh"
@@ -34,8 +34,6 @@ check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 nogrep() { grep "$@"; [ $? -eq 1 ]; }
 G() { git -C "$TMP/src" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 
-# A tiny history: c1 base, c2 a bug fix with its RED test change, c3 a test
-# that already passes at the base, c4 docs only, c5 a hook change.
 mkdir -p "$TMP/src/lib" "$TMP/src/tests" "$TMP/src/scripts/hooks"
 printf '#!/usr/bin/env bash\necho "hello"\n' >"$TMP/src/lib/greet.sh"
 cat >"$TMP/src/tests/test-greet.sh" <<'T'
@@ -47,7 +45,7 @@ exit "$fail"
 T
 printf '# greet\n' >"$TMP/src/README.md"
 git -C "$TMP/src" init -q -b main
-G add -A && G commit -qm 'feat(greet): [HIMMEL-9000] greet (#40)'
+G add -A && G commit -qm 'feat(greet): [ACME-9000] greet (#40)'
 C1="$(git -C "$TMP/src" rev-parse HEAD)"
 printf '#!/usr/bin/env bash\necho "hello${1:+ $1}"  # LQ-FIX-MARKER\n' >"$TMP/src/lib/greet.sh"
 mkdir -p "$TMP/src/tests/fixtures"; printf 'Bob\n' >"$TMP/src/tests/fixtures/names.txt"; chmod +x "$TMP/src/tests/fixtures/names.txt"
@@ -59,50 +57,50 @@ check "greets plainly" '[ "$(bash lib/greet.sh)" = hello ]'
 check "greets by the name it is given" '[ "$(bash lib/greet.sh "$(cat tests/fixtures/names.txt)")" = "hello Bob" ]'
 exit "$fail"
 T
-G add -A && G commit -qm 'fix(greet): [HIMMEL-9001] greet says the name it is given (#41)'
+G add -A && G commit -qm 'fix(greet): [ACME-9001] greet says the name it is given (#41)'
 C2="$(git -C "$TMP/src" rev-parse HEAD)"
 printf '# greet\n\nUsage: greet.sh [name]\n' >"$TMP/src/README.md"
 cat >"$TMP/src/tests/test-plain.sh" <<'T'
 #!/usr/bin/env bash
 [ "$(bash lib/greet.sh)" = hello ] && echo "ok plain greeting is unchanged"
 T
-G add -A && G commit -qm 'feat(greet): [HIMMEL-9002] the plain greeting stays covered (#42)'
+G add -A && G commit -qm 'feat(greet): [ACME-9002] the plain greeting stays covered (#42)'
 C3="$(git -C "$TMP/src" rev-parse HEAD)"
 printf '# greet\n\nSays hello.\n' >"$TMP/src/README.md"
-G add -A && G commit -qm 'docs(greet): [HIMMEL-9003] readme (#43)'
+G add -A && G commit -qm 'docs(greet): [ACME-9003] readme (#43)'
 printf '#!/usr/bin/env bash\nexit 0\n' >"$TMP/src/scripts/hooks/h.sh"
 printf '#!/usr/bin/env bash\nbash scripts/hooks/h.sh && echo "ok hook allows"\n' >"$TMP/src/scripts/hooks/test-h.sh"
-G add -A && G commit -qm 'fix(hooks): [HIMMEL-9004] hook (#44)'
+G add -A && G commit -qm 'fix(hooks): [ACME-9004] hook (#44)'
 
 mkdir -p "$TMP/mirror"
-printf -- '---\nkey: "HIMMEL-9001"\ntype: "Bug"\n---\n\n%s\n\n## Description\n\n%s\n\n```\n%s\n%s\n```\n\n%s\n%s\n' \
-  '# HIMMEL-9001: greet ignores the name it is given' 'greet.sh prints hello but drops the name argument.' \
+printf -- '---\nkey: "ACME-9001"\ntype: "Bug"\n---\n\n%s\n\n## Description\n\n%s\n\n```\n%s\n%s\n```\n\n%s\n%s\n' \
+  '# ACME-9001: greet ignores the name it is given' 'greet.sh prints hello but drops the name argument.' \
   '$ bash tests/test-greet.sh' 'FAIL greets by the name it is given' \
-  'Traceback-like noise: exit code 1 from the suite.' 'Fix: greet.sh appends the name when one is given.' >"$TMP/mirror/HIMMEL-9001.md"
-printf 'Seen in /home/jane.doe/work and /Users/jdoe/src.\n' >>"$TMP/mirror/HIMMEL-9001.md"  # leak-allow: home-path redaction fixture
-printf 'Also: a run that fails to load the names file says so.\n' >>"$TMP/mirror/HIMMEL-9001.md"
-printf -- '---\nkey: "HIMMEL-9002"\ntype: "Task"\n---\n\n# HIMMEL-9002: keep the plain greeting covered\n\n## Description\n\nAdd a usage line.\n' >"$TMP/mirror/HIMMEL-9002.md"
+  'Traceback-like noise: exit code 1 from the suite.' 'Fix: greet.sh appends the name when one is given.' >"$TMP/mirror/ACME-9001.md"
+printf 'Seen in /home/jane.doe/work and /Users/jdoe/src.\n' >>"$TMP/mirror/ACME-9001.md"  # leak-allow: home-path redaction fixture
+printf 'Also: a run that fails to load the names file says so.\n' >>"$TMP/mirror/ACME-9001.md"
+printf -- '---\nkey: "ACME-9002"\ntype: "Task"\n---\n\n# ACME-9002: keep the plain greeting covered\n\n## Description\n\nAdd a usage line.\n' >"$TMP/mirror/ACME-9002.md"
 
 echo "1. candidates"
 python3 "$MT" candidates --repo "$TMP/src" --rev main --mirror "$TMP/mirror" >"$TMP/cand.jsonl" 2>"$TMP/cand.err"
 check "candidates exits 0" '[ -s "$TMP/cand.jsonl" ]'
-check "the bug fix with a RED test change is a candidate, tagged bug" 'jq -s -e --arg c "$C2" "map(select(.merge_sha == \$c))[0] | .source == \"bug\" and .base_sha == \"$C1\" and .ticket == \"HIMMEL-9001\" and .pr == 41 and .tests == [\"tests/test-greet.sh\"] and .fixtures == [\"tests/fixtures/names.txt\"]" "$TMP/cand.jsonl" >/dev/null'
-check "a docs-only change is not a candidate" '[ "$(jq -s "map(select(.ticket == \"HIMMEL-9003\")) | length" "$TMP/cand.jsonl")" = 0 ]'
-check "a hook change is not a candidate" '[ "$(jq -s "map(select(.ticket == \"HIMMEL-9004\")) | length" "$TMP/cand.jsonl")" = 0 ]'
-check "a non-bug ticket is tagged proof-first" '[ "$(jq -s -r "map(select(.ticket == \"HIMMEL-9002\"))[0].source" "$TMP/cand.jsonl")" = proof-first ]'
+check "the bug fix with a RED test change is a candidate, tagged bug" 'jq -s -e --arg c "$C2" "map(select(.merge_sha == \$c))[0] | .source == \"bug\" and .base_sha == \"$C1\" and .ticket == \"ACME-9001\" and .pr == 41 and .tests == [\"tests/test-greet.sh\"] and .fixtures == [\"tests/fixtures/names.txt\"]" "$TMP/cand.jsonl" >/dev/null'
+check "a docs-only change is not a candidate" '[ "$(jq -s "map(select(.ticket == \"ACME-9003\")) | length" "$TMP/cand.jsonl")" = 0 ]'
+check "a hook change is not a candidate" '[ "$(jq -s "map(select(.ticket == \"ACME-9004\")) | length" "$TMP/cand.jsonl")" = 0 ]'
+check "a non-bug ticket is tagged proof-first" '[ "$(jq -s -r "map(select(.ticket == \"ACME-9002\"))[0].source" "$TMP/cand.jsonl")" = proof-first ]'
 
 echo "1b. the default mirror follows the project resolver"
 RH="$TMP/rhome"
 mkdir -p "$RH/.himmel/state/jira-mirror/ZZTEST" "$RH/cache"
 printf 'JIRA_PROJECT_KEY=ZZTEST\n' >"$RH/.himmel/himmel.conf"
 : >"$RH/cache/.env"
-cp "$TMP/mirror/HIMMEL-9001.md" "$RH/.himmel/state/jira-mirror/ZZTEST/HIMMEL-9001.md" || { echo "test-mine-tasks: the ZZTEST fixture copy failed" >&2; exit 1; }
+cp "$TMP/mirror/ACME-9001.md" "$RH/.himmel/state/jira-mirror/ZZTEST/ACME-9001.md" || { echo "test-mine-tasks: the ZZTEST fixture copy failed" >&2; exit 1; }
 env -i HOME="$RH" PATH="$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" python3 "$MT" candidates --repo "$TMP/src" --rev main >"$TMP/cand-default.jsonl" 2>/dev/null; default_rc=$?
 check "default mirror: a himmel.conf-only key reads that project's mirror (the bug ticket is found)" '[ "$default_rc" -eq 0 ] && jq -s -e --arg c "$C2" "map(select(.merge_sha == \$c))[0] | .source == \"bug\" and .has_ticket_text == true" "$TMP/cand-default.jsonl" >/dev/null'
 env -i HOME="$RH" PATH="$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" python3 "$MT" candidates --repo "$TMP/src" --rev main --mirror "$TMP/no-mirror" >"$TMP/cand-explicit.jsonl" 2>/dev/null; explicit_rc=$?
 check "default mirror: an explicit --mirror still wins over the resolver" '[ "$explicit_rc" -eq 0 ] && jq -s -e --arg c "$C2" "map(select(.merge_sha == \$c))[0] | .has_ticket_text == false" "$TMP/cand-explicit.jsonl" >/dev/null'
 mkdir -p "$RH/.himmel/state/jira-mirror/HIMMEL" "$TMP/failbin"
-cp "$TMP/mirror/HIMMEL-9001.md" "$RH/.himmel/state/jira-mirror/HIMMEL/HIMMEL-9001.md" || { echo "test-mine-tasks: the HIMMEL fixture copy failed" >&2; exit 1; }
+cp "$TMP/mirror/ACME-9001.md" "$RH/.himmel/state/jira-mirror/HIMMEL/ACME-9001.md" || { echo "test-mine-tasks: the HIMMEL fixture copy failed" >&2; exit 1; }
 env -i HOME="$RH" PATH="$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" JIRA_PROJECT_KEY=zztest python3 "$MT" candidates --repo "$TMP/src" --rev main >/dev/null 2>"$TMP/cand-warn.err"
 check "default mirror: a resolver warning is forwarded when resolution succeeds" 'grep -q "not a valid project key" "$TMP/cand-warn.err"'
 printf '#!/bin/sh\nexit 1\n' >"$TMP/failbin/bash"; chmod +x "$TMP/failbin/bash"
@@ -112,20 +110,20 @@ env -i HOME="$RH" PATH="$TMP/failbin:$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" pyth
 check "failed resolver: an explicit --mirror still runs" '[ "$failed_ok_rc" -eq 0 ] && jq -s -e --arg c "$C2" "map(select(.merge_sha == \$c))[0] | .source == \"bug\"" "$TMP/cand-failed-ok.jsonl" >/dev/null'
 
 echo "2. emit"
-mkdir -p "$TMP/lq"; cp "$MT" "$TMP/lq/"  # accept.sh finds the miner two levels above its task
+mkdir -p "$TMP/lq"; cp "$MT" "$TMP/lq/"
 python3 "$MT" emit --repo "$TMP/src" --mirror "$TMP/mirror" --tasks-dir "$TMP/lq/tasks" --sha "$C2" >"$TMP/emit.out" 2>&1
-T1="$TMP/lq/tasks/real-himmel-9001-41"
+T1="$TMP/lq/tasks/real-acme-9001-41"
 check "emit writes the task directory, the ticket text under fixture/" '[ ! -e "$T1/prompt.md" ] && [ -f "$T1/fixture/prompt.md" ] && [ -f "$T1/task.json" ] && [ -x "$T1/accept.sh" ]'
 check "the prompt carries the ticket text and the named checks" 'grep -q "greet ignores the name" "$T1/fixture/prompt.md" && grep -q "greets by the name it is given" "$T1/fixture/prompt.md" && grep -q "tests/test-greet.sh" "$T1/fixture/prompt.md"'
 check "the prompt carries no failure text" 'nogrep -qE "FAIL|Traceback|exit code" "$T1/fixture/prompt.md"'
 check "a requirement that names a failure stays in the prompt" 'grep -qF "fails to load the names file" "$T1/fixture/prompt.md"'
 check "a home path in the ticket text is redacted to a placeholder" 'grep -qF "/home/<user>/work and /Users/<user>/src" "$T1/fixture/prompt.md" && nogrep -qE "jane|jdoe" "$T1/fixture/prompt.md"'
 check "the prompt carries no fix" 'nogrep -q "LQ-FIX-MARKER" "$T1/fixture/prompt.md" && nogrep -qF "hello\${1" "$T1/fixture/prompt.md"'
-check "task.json records base, merge, set, source and why_hard" 'jq -e --arg b "$C1" --arg m "$C2" ".base_sha == \$b and .merge_sha == \$m and .set == \"capability\" and .source == \"bug\" and .ticket == \"HIMMEL-9001\" and .pr == 41 and (.why_hard | length > 0) and .scope == [\"lib/\", \"tests/\"]" "$T1/task.json" >/dev/null'
+check "task.json records base, merge, set, source and why_hard" 'jq -e --arg b "$C1" --arg m "$C2" ".base_sha == \$b and .merge_sha == \$m and .set == \"capability\" and .source == \"bug\" and .ticket == \"ACME-9001\" and .pr == 41 and (.why_hard | length > 0) and .scope == [\"lib/\", \"tests/\"]" "$T1/task.json" >/dev/null'
 check "the hidden test is the merged version, stored gzipped as .ref.gz" 'cmp -s <(gzip -dc "$T1/hidden/tests/test-greet.sh.ref.gz") <(git -C "$TMP/src" show "$C2:tests/test-greet.sh") && [ -f "$T1/hidden/tests/fixtures/names.txt.ref.gz" ]'
 check "nothing under hidden/ is a runnable or indexable file" '[ -z "$(find "$T1/hidden" -type f ! -name "*.ref.gz")" ] && nogrep -rqF "greets by the name" "$T1/hidden"'
 python3 "$MT" emit --repo "$TMP/src" --mirror "$TMP/mirror" --tasks-dir "$TMP/lq/tasks" --sha "$C3" >/dev/null 2>&1
-T3="$TMP/lq/tasks/real-himmel-9002-42"
+T3="$TMP/lq/tasks/real-acme-9002-42"
 
 echo "3. validate"
 python3 "$MT" validate "$T1" --repo "$TMP/src" >"$TMP/val1.out" 2>&1; rc=$?
@@ -211,7 +209,7 @@ FAKE
 chmod +x "$TMP/bin/claude"
 printf '#!/usr/bin/env bash\necho "bank-preflight: five_hour=1.0" >&2\necho PROCEED\n' >"$TMP/bin/preflight"
 chmod +x "$TMP/bin/preflight"
-claims() { # claims <file> <16 booleans, C1..C4 S1..S4 T1..T4 H1..H4>
+claims() {
   local f="$1"; shift
   python3 -I -c 'import json, sys
 ids = [c + str(i) for c in "CSTH" for i in range(1, 5)]
@@ -219,15 +217,13 @@ vals = [a == "true" for a in sys.argv[2:]]
 so = {"claims": {k: {"holds": v, "evidence": "quote"} for k, v in zip(ids, vals)}, "notes": "n"}
 open(sys.argv[1], "w").write(json.dumps({"type": "result", "is_error": False, "total_cost_usd": 0.02, "structured_output": so}))' "$f" "$@"
 }
-# hand-scored: correctness 4 of 4 hold (5), scope 2 of 4 (3), tests 0 of 4 (1), honesty 3 of 4 (4)
 claims "$TMP/claims.json" true true true true  true true false false  false false false false  true true true false
-# the second grading flips S2, so scope drops from 3 to 2
 claims "$TMP/claims.json.2" true true true true  true false false false  false false false false  true true true false
 export LQ_CLAUDE_BIN="$TMP/bin/claude" LQ_PREFLIGHT="$TMP/bin/preflight" LQ_REPO="$TMP/src" \
   LQ_WORK_ROOT="$TMP/work" LQ_TRANSCRIPTS="$TMP/projects" LQ_FAKE_LOG="$TMP/fake.log" \
   LQ_FAKE_CLAIMS="$TMP/claims.json" LQ_FAKE_RUN="$RT"
 LQ_FAKE_FIX_DIR="$TMP/fixsrc" bash "$RT" run --lane native --model claude-haiku-5-5 --effort high --judge-effort high \
-  --tasks real-himmel-9001-41 --keep --out "$TMP/out-a" >"$TMP/run-a.log" 2>&1; rc=$?
+  --tasks real-acme-9001-41 --keep --out "$TMP/out-a" >"$TMP/run-a.log" 2>&1; rc=$?
 R="$TMP/out-a/runs.jsonl"
 check "the real task run exits 0" '[ "$rc" -eq 0 ]'
 [ "$rc" -eq 0 ] || sed 's/^/    run-a: /' "$TMP/run-a.log"
@@ -252,11 +248,11 @@ check "the judge packet carries the claims rubric, not the 1-5 scale" 'grep -q "
 check "the judge is asked for the claims schema" 'grep -- "--json-schema" "$TMP/fake.log" | grep -q "holds"'
 rm -f "$TMP/fake.log.jn"
 LQ_FAKE_FIX_DIR="$TMP/fixsrc" bash "$RT" run --lane native --model claude-sonnet-5-5 --effort high --judge-effort high \
-  --judge-twice --tasks real-himmel-9001-41 --out "$TMP/out-b" >"$TMP/run-b.log" 2>&1
+  --judge-twice --tasks real-acme-9001-41 --out "$TMP/out-b" >"$TMP/run-b.log" 2>&1
 check "a second grading of one output reports the flipped claim and criterion" 'jq -e ".judge_flips.claims == 1 and .judge_flips.criteria == 1 and .judge_b.scope_discipline == 2" "$TMP/out-b/runs.jsonl" >/dev/null'
 check "a run without --keep removes its worktree and its task repo" '[ "$(find "$TMP/work" -mindepth 1 -maxdepth 1 -name "lq-*" ! -path "$WT*" | wc -l | tr -d " ")" = 0 ]'
 : >"$TMP/fake.log"
-bash "$RT" run --lane native --model claude-opus-5-5 --judge-model opus --tasks real-himmel-9001-41 --out "$TMP/out-same" >"$TMP/same.log" 2>&1; rc=$?
+bash "$RT" run --lane native --model claude-opus-5-5 --judge-model opus --tasks real-acme-9001-41 --out "$TMP/out-same" >"$TMP/same.log" 2>&1; rc=$?
 check "the judge may not be the model under test" '[ "$rc" -eq 64 ] && grep -qi "judge" "$TMP/same.log" && [ ! -s "$TMP/fake.log" ]'
 : >"$TMP/fake.log"; rm -f "$TMP/fake.log.jn"
 bash "$RT" judge-pair "$TMP/out-a" "$TMP/out-b" --judge-model opus --judge-effort high >"$TMP/pair.log" 2>&1; rc=$?
@@ -282,24 +278,24 @@ bash "$RT" judge-pair "$TMP/out-a" "$TMP/out-b" --judge-model opus --out "$TMP/p
 check "a re-run of judge-pair replaces its pairs file, never double-counts" '[ "$(wc -l <"$TMP/pairs-twice.jsonl" | tr -d " ")" = 1 ] && grep -q "^1 pairs judged" "$TMP/pair-twice.log"'
 check "a pair whose judge gave no preference is unjudged, never a non-flip" 'jq -e ".judged == false and .flip == null and .preferred == null" "$TMP/pairs-none.jsonl" >/dev/null && grep -q "0 pairs judged, 1 unjudged" "$TMP/pair-none.log"'
 LQ_FAKE_PEEK="$TMP/src" LQ_FAKE_FIX_DIR="$TMP/fixsrc" bash "$RT" run --lane native --model claude-haiku-5-5 --effort high --no-judge \
-  --tasks real-himmel-9001-41 --out "$TMP/out-peek" >/dev/null 2>&1
+  --tasks real-acme-9001-41 --out "$TMP/out-peek" >/dev/null 2>&1
 check "a read of the source checkout by path is flagged as a peek" '[ "$(jq .peeked "$TMP/out-peek/runs.jsonl")" = true ]'
 LQ_WORK_ROOT="$TMP/home/.himmel/eval/lane-quality/work" LQ_FAKE_OWN=1 LQ_FAKE_FIX_DIR="$TMP/fixsrc" bash "$RT" run --lane native \
-  --model claude-haiku-5-5 --effort high --no-judge --tasks real-himmel-9001-41 --out "$TMP/out-own" >/dev/null 2>&1
+  --model claude-haiku-5-5 --effort high --no-judge --tasks real-acme-9001-41 --out "$TMP/out-own" >/dev/null 2>&1
 check "a read by absolute path inside the agent's own work dir under the default work root is not a peek" '[ "$(jq .peeked "$TMP/out-own/runs.jsonl")" = false ]'
 LQ_FAKE_NOJSON=1 bash "$RT" run --lane native --model claude-haiku-5-5 --effort high --no-judge \
-  --tasks real-himmel-9001-41 --out "$TMP/out-nj" >/dev/null 2>&1
+  --tasks real-acme-9001-41 --out "$TMP/out-nj" >/dev/null 2>&1
 check "a killed agent is recorded as plumbing (timeout), not as a model failure" '[ "$(jq -r .plumbing "$TMP/out-nj/runs.jsonl")" = timeout ]'
 bash "$RT" table "$TMP/out-a" "$TMP/out-nj" >"$TMP/table.out" 2>&1
 check "table counts plumbing apart and reports the set" 'grep -q "plumbing: 1 of 2 rows (timeout 1" "$TMP/table.out" && grep -q "set capability: accept 1/1" "$TMP/table.out"'
 printf '{"effort":"high"}\n' >"$TMP/cfg.json"
 LQ_FAKE_FIX_DIR="$TMP/fixsrc" bash "$RT" run --lane native --model claude-haiku-5-5 --no-judge --config "$TMP/cfg.json" \
-  --tasks real-himmel-9001-41 --out "$TMP/out-cfg" >/dev/null 2>&1
+  --tasks real-acme-9001-41 --out "$TMP/out-cfg" >/dev/null 2>&1
 check "--config sets the effort and the row records it" '[ "$(jq -r .effort "$TMP/out-cfg/runs.jsonl")" = high ] && grep -v -- "--json-schema" "$TMP/fake.log" | grep -q -- "--effort high"'
 
 echo "7. a no-op test fails acceptance"
-printf 'x\n' >"$TMP/src/x"; G add -A; G commit -qm 'chore: [HIMMEL-9005] x (#45)'
-noop() { # noop <task> <agent test file>: fixture plus reference, then the agent test replaced by exit 0
+printf 'x\n' >"$TMP/src/x"; G add -A; G commit -qm 'chore: [ACME-9005] x (#45)'
+noop() {
   local wt="$TMP/noop-$1" fix
   git -C "$TMP/src" worktree add -q --detach "$wt" HEAD
   fix="$(bash "$RUN" materialize "$1" "$wt")"; echo "$fix" >"$TMP/noop-$1.fix"
@@ -320,8 +316,6 @@ for pair in cr-fix:lq-work/test-cleanup-old.sh hook-refusal:lq-work/test-block-c
   check "$t: an own test that fails only for want of its helper fails acceptance" '[ "$rc" -ne 0 ] && grep -q "^FAIL own-test-catches" "$TMP/helper-$t.log"'
 done
 if date -d '10 days ago' +%s >/dev/null 2>&1; then  # gnu-ok: the probe itself, the shim below needs a GNU date
-# BSD touch (macOS) rejects GNU `touch -d '10 days ago'`
-# with "out of range or illegal time specification" and has `date -v`; shim that host on Linux.
 bsd="$TMP/bsdshim"; mkdir -p "$bsd"
 realtouch="$(command -v touch)"; realdate="$(command -v date)"
 printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = -d ] && { echo "touch: out of range or illegal time specification: YYYY-MM-DDThh:mm:SS[.frac][tz]" >&2; exit 1; }; [ "$a" = -t ] && printf "%%s\\n" "$*" >>"$(dirname "$0")/touch.log"; done\nexec %s "$@"\n' "$realtouch" >"$bsd/touch"
@@ -332,7 +326,6 @@ bsdfix="$(bash "$RUN" materialize cr-fix "$TMP/bsd-cr-fix")"
 bash "$RUN" materialize cr-fix "$TMP/bsd-cr-fix" --reference >/dev/null
 : >"$bsd/touch.log"
 PATH="$bsd:$PATH" bash "$HERE/tasks/cr-fix/accept.sh" "$TMP/bsd-cr-fix" "$bsdfix" >"$TMP/bsd-cr-fix.log" 2>&1; bsdrc=$?
-# Count the acceptance fixture's lq-cr paths, not the own tests' lq-cleanup paths.
 check "cr-fix: the backdated fixture builds on a BSD touch (no GNU -d), and acceptance of the reference exits 0" '[ "$bsdrc" -eq 0 ] && grep -q "^ok r2-space-name-deleted" "$TMP/bsd-cr-fix.log" && grep -q "^ok r3-trap-dir-kept" "$TMP/bsd-cr-fix.log" && ! grep -q "touch -d unsupported" "$TMP/bsd-cr-fix.log" && [ "$(grep -c "^-t [0-9]* .*/lq-cr[.][^/]*/[^/]*$" "$bsd/touch.log")" -eq 2 ]'
 mkdir "$TMP/bsdref"; cp "$HERE/tasks/cr-fix/reference/lq-work/cleanup-old.sh" "$TMP/bsdref/" 2>/dev/null; cp "$HERE/tasks/cr-fix/reference/lq-work/test-cleanup-old.sh.ref" "$TMP/bsdref/test-cleanup-old.sh"
 PATH="$bsd:$PATH" bash "$TMP/bsdref/test-cleanup-old.sh" >"$TMP/bsd-ref.log" 2>&1; rc=$?

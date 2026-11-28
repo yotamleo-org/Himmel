@@ -102,7 +102,6 @@ if [ -n "$case_repo" ]; then
     exit 0
 fi
 
-# billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "run.sh: draws codex bank per fixture; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
 
 if [ -n "$paired" ]; then
@@ -167,9 +166,6 @@ if ! python3 "$HERE/score.py" lint --fixtures "$fixtures" --key "$key" ${src:+--
     exit 2
 fi
 
-# The registry: the swept tree's critics.json (A27; CRITICS_BASE_JSON is the test seam) with the
-# operator's critics.local.json merged over it by scripts/lib/critics-config.sh, the resolver
-# critic-panel.sh and review-merge-gate.sh read, so an overlay drop reaches the eval too (decision 1085).
 registry="$(mktemp -t review-panel-registry.XXXXXX)" || exit 2
 trap 'rm -f "$registry"' EXIT
 # shellcheck source=../../lib/critics-config.sh
@@ -187,7 +183,6 @@ print(",".join(r["slug"] for r in json.load(open(sys.argv[1]))["panel"] if r.get
         "$registry" "$tiers")" || critics=""
 fi
 
-# The key marks delta cases; a sweep feeds each as its fix delta, whether or not --delta is given.
 deltas="$(python3 -c 'import json,sys
 print(",".join(sorted(c for c, v in json.load(open(sys.argv[1]))["cases"].items() if v.get("delta") is True)))' "$key")" || exit 2
 if [ "$delta_only" = 1 ]; then
@@ -216,15 +211,11 @@ if [ -z "$scratch" ]; then
     scratch="$(tmpdir)" || exit 2
 fi
 mkdir -p "$scratch" || exit 2
-# The critic must see the diff and nothing else: a scratch inside a checkout
-# would hand it the repo (and its CR ledger).
 if git -C "$scratch" rev-parse --git-dir >/dev/null 2>&1; then
     echo "run.sh: scratch $scratch is inside a git checkout - refusing" >&2
     exit 2
 fi
 
-# The roster the panel runs: the merged registry above cut to the --critics slugs, so a slug the
-# overlay drops never runs. A claude-api critic left in it needs --allow-claude-api (decision 525).
 roster="$out/critics.run.json"
 python3 -c 'import json,sys
 src,dst,critics,tiers,allow,base=sys.argv[1:7]
@@ -262,18 +253,12 @@ for patch in "$fixtures"/case-*.patch "$fixtures"/real-*.patch "$fixtures"/delta
     ctx_args=()
     case ",$deltas," in
         *",$cid,"*)
-            # A delta case: the critic reviews the fix delta, with the round-1 diff then the delta as context.
             cp "$fixtures/$cid.delta.patch" "$dir/diff.patch" || exit 2
             cat "$patch" "$fixtures/$cid.delta.patch" > "$dir/context.patch" || exit 2
             ctx_args=(--context-file context.patch) ;;
         *) cp "$patch" "$dir/diff.patch" || exit 2 ;;
     esac
     echo "run.sh: $cid" >&2
-    # The panel reads its tier set from CRITIC_PANEL_TIERS only when CR_PROFILE
-    # is unset; the triviality gate would skip the paid tier on a small diff,
-    # and known-findings would inject himmel's own dispositions into the prompt.
-    # CRITICS_JSON pins the roster to the swept tree's critics.json cut to --critics (A27): the panel
-    # run from a scratch dir would otherwise read a local overlay, and the whole tier.
     (cd "$dir" && env -u CR_PROFILE -u CRITIC_FIRST_PASS -u CRITIC_INVOKE CRITIC_PANEL_TIERS="$tiers" CR_TRIVIALITY_OVERRIDE=full \
         CRITIC_KNOWN_FINDINGS=0 CRITICS_JSON="$roster" \
         bash "$PANEL" ${ctx_args[@]+"${ctx_args[@]}"} < diff.patch > "$out/$cid.md" 2> "$out/$cid.err")

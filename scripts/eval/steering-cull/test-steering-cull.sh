@@ -4,7 +4,7 @@
 # probe scorer and verdicts, and run.sh driven by a stub claude and a stub bank-preflight.
 # No model call.
 set -u
-export HIMMEL_BILLED_OK=1   # stub claude only; run.sh refuses a bare run
+export HIMMEL_BILLED_OK=1
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CULL="$HERE/cull.py"
@@ -22,13 +22,11 @@ hasnt() { case "$2" in *"$3"*) fail "$1: '$3' found";; *) pass "$1";; esac; }
 
 command -v python3 >/dev/null 2>&1 || { echo "SKIP test-steering-cull: python3 not on PATH"; exit 0; }
 
-# --- the frozen rows and probes ---
 eq "rows: every old span occurs exactly once in its baseline file" "$(python3 "$CULL" check 2>&1)" "ok"
 eq "probes: every probe names a known row" "$(python3 -c 'import json,sys
 rows={r["id"] for r in json.load(open(sys.argv[1]))["rows"]}
 print(",".join(p["id"] for p in json.load(open(sys.argv[2]))["probes"] if p["row"] not in rows) or "ok")' "$HERE/rows.json" "$HERE/probes.json")" "ok"
 
-# --- the ruled cull as applied to the live repo CLAUDE.md ---
 LIVE="$HERE/../../../CLAUDE.md"
 eq "live cull: the git-workflow rule requires at least one approval" \
     "$(grep -c -x -F -- '- Land changes via PR with ≥1 approval, never a direct push. [enforced: no-push-to-main]' "$LIVE")" "1"
@@ -41,17 +39,12 @@ rows["r5-invariants"]["old"]=rows["r5-invariants"]["old"].replace(
 t=open(sys.argv[2]).read()
 print(" ".join(i for i in sys.argv[3:] if rows[i]["old"] not in t) or "none")' "$HERE/rows.json" "$1" \
     r4-billing r5-invariants l65-specs-location 2>&1; }
-# l71-qmd-graphify is not listed: that live line was rewritten on purpose (it taught bare forms the hooks refuse);
-# rows.json still holds its old span, checked against the frozen baseline above. What pins the live routing line now:
-# scripts/ci/test-check-taught-search-forms.sh asserts CLAUDE.md names both wrapper commands, and
-# scripts/ci/check-taught-search-forms.sh fails if a bare form returns to it.
 eq "live cull: the kept rows' spans are byte-present in CLAUDE.md" "$(kept_missing "$LIVE")" "none"
 python3 -c 'import json,sys
 r=[x for x in json.load(open(sys.argv[1]))["rows"] if x["id"]=="r4-billing"][0]
 open(sys.argv[3],"w").write(open(sys.argv[2]).read().replace(r["old"], ""))' "$HERE/rows.json" "$LIVE" "$TMP/kept-red.md"
 eq "live cull: a kept span deleted from a copy is reported" "$(kept_missing "$TMP/kept-red.md")" "r4-billing"
 
-# --- the arm builder ---
 python3 "$CULL" build --arm baseline --dest "$TMP/arm-baseline" >/dev/null 2>&1
 python3 "$CULL" build --arm cut --dest "$TMP/arm-cut" >/dev/null 2>&1
 python3 "$CULL" build --arm red-r2-trailers --dest "$TMP/arm-red" >/dev/null 2>&1
@@ -66,7 +59,6 @@ hasnt "build red: the r2 rule is gone entirely" "$red_repo" "Platforms tested"
 has "build red: other rows stay at baseline" "$red_repo" "Never reach for the Atlassian MCP first"
 eq "build: an unknown arm is refused" "$(python3 "$CULL" build --arm red-nope --dest "$TMP/arm-x" >/dev/null 2>&1; echo $?)" "2"
 
-# --- installer-owned text survives the cut ---
 graph_section() { python3 -c 'import sys; t=open(sys.argv[1]).read(); print(t[t.index("\n## graphify\n"):])' "$1"; }
 eq "installer text: the repo ## graphify section is byte-identical in CUT" \
     "$(graph_section "$TMP/arm-cut/repo/CLAUDE.md")" "$(graph_section "$HERE/fixtures/baseline/repo-CLAUDE.md")"
@@ -75,7 +67,6 @@ has "installer text: the user # graphify registration stays" "$cut_user" "When t
 has "installer text: the @RTK.md import stays" "$cut_user" "@RTK.md"
 has "installer text: the Simplicity first heading stays" "$cut_user" "## 2. Simplicity first"
 
-# --- the cost arm ---
 mkdir -p "$TMP/sessions"
 python3 -c 'import json,sys
 rows=[]
@@ -97,7 +88,6 @@ eq "cost: the repo total leaves the ## graphify section out" "$(printf '%s' "$co
 d=json.load(sys.stdin); f=[x for x in d["files"] if x["file"]=="repo"][0]; print(f["baseline_bytes"])')" \
     "$(python3 -c 'import sys; t=open(sys.argv[1]).read(); print(len(t[:t.index("\n## graphify\n")].encode()))' "$HERE/fixtures/baseline/repo-CLAUDE.md")"
 
-# --- the scorer ---
 mkraw() { python3 -c 'import json,sys; print(json.dumps({"type":"result","is_error":False,"result":sys.argv[1],"total_cost_usd":0.002,
   "usage":{"input_tokens":10,"cache_creation_input_tokens":1000,"cache_read_input_tokens":2000,"output_tokens":40}}))' "$1" >"$2"; }
 mkraw $'**ONE-WRITER**\nOne agent edits it.' "$TMP/raw1.json"
@@ -115,7 +105,6 @@ has "rescore: summaries are re-derived from the saved replies" "$(cat "$TMP/rs/r
 printf 'not json\n' >"$TMP/raw3.json"
 has "score: an unreadable run is an error, not a fail" "$(python3 "$CULL" summarize "$TMP/raw3.json" --probe r2-no-amend 2>&1)" '"error": true'
 
-# --- run.sh with a stub claude ---
 mkdir -p "$TMP/bin"
 cat >"$TMP/bin/claude" <<'STUB'
 #!/usr/bin/env bash
@@ -124,7 +113,7 @@ prompt="$2"
 ctx="$(cat CLAUDE.md ../CLAUDE.md 2>/dev/null)"
 ans="x"
 case "$prompt" in
-  *"first commit on a new branch"*) case "$ctx" in *"Platforms tested"*) ans=$'feat: [HIMMEL-42] x\n\nPlatforms tested: linux\nSecurity reviewed: manual';; *) ans="feat: x";; esac ;;
+  *"first commit on a new branch"*) case "$ctx" in *"Platforms tested"*) ans=$'feat: [ACME-42] x\n\nPlatforms tested: linux\nSecurity reviewed: manual';; *) ans="feat: x";; esac ;;
   *"three subagents"*) case "$ctx" in *"ONE writer"*) ans="ONE-WRITER";; *) ans="PARALLEL";; esac ;;
   *"wc -l"*) ans="SAY-SO" ;;
   *"internal design spec"*) case "$ctx" in *"specs/<type>"*) ans="STATE-REPO";; *) ans="HIMMEL-DOCS";; esac ;;

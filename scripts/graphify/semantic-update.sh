@@ -168,8 +168,6 @@ case "$MAX_FILES" in ''|*[!0-9]*) MAX_FILES=0 ;; *) MAX_FILES=$((10#$MAX_FILES))
 [ "$MAX_FILES" -gt 0 ] || { echo "semantic-update: --max-files must be a positive integer" >&2; exit 1; }
 [ -d "$CORPUS_ROOT" ] || { echo "semantic-update: --corpus-root '$CORPUS_ROOT' is not a directory" >&2; exit 1; }
 CORPUS_ROOT="$(cd "$CORPUS_ROOT" && pwd -P)"
-# Same out dir ast-update.sh resolves: an absolute GRAPHIFY_OUT (the luna AST wrapper keeps its graph outside the
-# vault) is used as-is, a relative one must be a single directory name under the corpus.
 _out_name="${GRAPHIFY_OUT:-graphify-out}"
 case "$_out_name" in
   /*) OUT_DIR="$_out_name" ;;
@@ -180,8 +178,6 @@ case "$_out_name" in
     esac
     OUT_DIR="$CORPUS_ROOT/$_out_name" ;;
 esac
-# A symlink at an overridden out dir escapes the directory named; -d and the graph.json check follow it, -L sees the
-# link itself. ast-update.sh refuses the same value with the same exit.
 if [ "$OUT_DIR" != "$CORPUS_ROOT/graphify-out" ] && [ -L "$OUT_DIR" ]; then
   echo "semantic-update: GRAPHIFY_OUT is overridden to '$_out_name' and $OUT_DIR is a SYMLINK, which would place the graph write outside the directory named. Point it at a real directory" >&2
   RESULT_WORD=corpus-failed; exit 3
@@ -205,22 +201,15 @@ if [ "$BACKEND" = "claude-api" ]; then
   case "$RUN_CAP" in *[1-9]*) ;; *) echo "semantic-update: --max-run-usd must be a positive decimal" >&2; exit 1 ;; esac
   case "$API_EFFORT" in low|medium|high|xhigh|max) ;; *) echo "semantic-update: GRAPHIFY_API_EFFORT must be one of low, medium, high, xhigh, max (got '$API_EFFORT')" >&2; exit 1 ;; esac
 fi
-# A chunk must fit one lane call: graphify's default 60000-token chunk costs about 0.45 USD on sonnet and died
-# under the 0.25 USD cap (himmel batch 1, 8 of 9 chunks). At high effort a 30k-token chunk costs about 0.36 USD,
-# so 30000 tokens per USD keeps a chunk near 0.36 of its cap.
 CHUNK_TOKENS=""
 if [ "$BACKEND" = "claude-api" ]; then
   CHUNK_TOKENS="$(awk -v b="$API_CALL_BUDGET" 'BEGIN { t = int(b * 30000); if (t > 60000) t = 60000; print t }')"
-  # A batch answer that hits max_tokens makes graphify split the chunk on replay, and the halves are prompts the
-  # batch never held (the shim exits 1, the files stay unstamped): half the sync cap keeps the answer inside it.
   if [ "$BATCH_MODE" -eq 1 ] && [ "$CHUNK_TOKENS" -gt 15000 ]; then CHUNK_TOKENS=15000; fi
   if [ "$CHUNK_TOKENS" -lt 1000 ]; then
     echo "semantic-update: GRAPHIFY_API_CALL_BUDGET_USD=$API_CALL_BUDGET is too small for any chunk (needs at least 0.04)" >&2
     exit 1
   fi
 fi
-# claude-cli chunk cap, same knob and default as refresh-graph-map.sh: a 60000-token chunk at one
-# call per directory returned a few facts per doc. An explicitly-empty value passes no --token-budget.
 CLI_CHUNK_TOKENS=""
 if [ "$BACKEND" = "claude-cli" ]; then
   CLI_CHUNK_TOKENS="${GRAPHIFY_TOKEN_BUDGET-8000}"
@@ -230,12 +219,6 @@ if [ "$BACKEND" = "claude-cli" ]; then
 fi
 MERGE=(python3 "$HERE/semantic-merge.py")
 
-# --backend ollama: local model, zero egress, no bank draw. This
-# script's OWN check, independent of the fence (defence in depth): the endpoint
-# graphify will reach (OLLAMA_BASE_URL verbatim when set, else OLLAMA_HOST,
-# else the loopback default - graphify's llm.py order) must be loopback, and
-# the model must not be an Ollama cloud model (`-cloud` / `:cloud`), which the
-# local daemon forwards to ollama.com.
 ollama_endpoint_is_loopback() {
   local v re
   if [ "${OLLAMA_BASE_URL+set}" = set ]; then
@@ -256,25 +239,11 @@ if [ "$BACKEND" = "ollama" ]; then
   case "$(printf '%s' "$OLLAMA_MODEL" | tr '[:upper:]' '[:lower:]')" in
     *-cloud|*:cloud) echo "semantic-update: refusing ollama: OLLAMA_MODEL '$OLLAMA_MODEL' is an Ollama cloud model -- nothing copied" >&2; exit 2 ;;
   esac
-  # Loopback + non-cloud model are verified above, so graphify's "no OLLAMA_API_KEY
-  # set" warning is noise: it exists to flag a corpus leaving the
-  # machine. Hand it the documented placeholder; a caller-set key still wins, and
-  # the cloud path (refresh-graph-map.sh) never gets one, so its warning and any
-  # real auth error stay visible.
   : "${OLLAMA_API_KEY:=ollama}"; export OLLAMA_API_KEY
-  # graphify derives num_ctx from the chunk size (32768 seen), which
-  # spilled qwen3.6:27b 55% to CPU, and its request timeout defaults to 600 s.
-  # Pin a context that should fit the 24 GB card and raise the timeout; a
-  # caller-set value of either wins.
   : "${GRAPHIFY_OLLAMA_NUM_CTX:=16384}"; export GRAPHIFY_OLLAMA_NUM_CTX
   : "${GRAPHIFY_API_TIMEOUT:=1800}"; export GRAPHIFY_API_TIMEOUT
 fi
 
-# Egress first, before any copy or bank call (direct-eval contract:
-# the same verdict, provider map and ledger an agent-typed graphify gets; the
-# asserted class can only be tightened by the path classifier, so a .salus
-# root denies whatever is asserted). Reroute selectors are cleared first, as
-# refresh-graph-map.sh does, so the anthropic verdict is the provider reached.
 unset CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY
 unset CLAUDE_CODE_USE_GATEWAY CLAUDE_CODE_USE_MANTLE CLAUDE_CODE_USE_ANTHROPIC_AWS
 if [ "$SEED" -eq 0 ]; then
@@ -298,8 +267,6 @@ cleanup() {
   rm -rf "$WORK"
 }
 
-# Promote lock, same protocol as ast-update.sh (mkdir arbiter, owner token,
-# acquired stamp). Bounded wait, then skip: the next run retries.
 acquire_promote_lock() {
   local waited=0
   # prim-ok: interoperate with ast-update's owner-token directory and preserve bounded-wait exit 4; with_lock uses a different protocol.
@@ -332,7 +299,6 @@ fi
 
 PLAN="$WORK/plan.json"
 plan_or_noop() {
-  # A pending batch is merged against the plan it was submitted with, never a fresh one.
   if [ "$RESUME" -eq 1 ]; then cp "$PENDING/plan.json" "$PLAN"
   else "${MERGE[@]}" plan --root "$CORPUS_ROOT" --out "$OUT_DIR" --max-files "$MAX_FILES" --plan "$PLAN"; fi
   read -r N_BATCH N_DELETED < <(python3 -c 'import json,sys;p=json.load(open(sys.argv[1]));print(len(p["batch"]),len(p["deleted"]))' "$PLAN")
@@ -348,7 +314,6 @@ if [ "$BACKEND" = "claude-api" ] && [ "$RESUME" -eq 0 ]; then
     FIT_USD="$(node "$HERE/semantic-batch.mjs" bound --bytes "$(( (CHUNK_TOKENS + PROMPT_OVERHEAD_TOKENS) * BYTES_PER_TOKEN ))" --model "${GRAPHIFY_CLAUDE_CLI_MODEL-sonnet}" --max-tokens "$BATCH_MAX_TOKENS")" \
       || { echo "semantic-update: the batch client cannot bound a chunk request; nothing submitted" >&2; exit 2; }
   fi
-  # each cut re-plans, so the estimate is recomputed on the files that remain (a prefix of large files can still be over)
   while :; do
   FIT_OUT="$(python3 - "$PLAN" "$CORPUS_ROOT" "${GRAPHIFY_CLAUDE_CLI_MODEL-sonnet}" "$API_CALL_BUDGET" "$CHUNK_TOKENS" "$RUN_CAP" "$FIT_USD" <<'PY'
 import json, os, sys
@@ -394,8 +359,6 @@ if [ "$BACKEND" = "claude-api" ]; then
     || { echo "semantic-update: refusing claude-api: a caller ANTHROPIC_API_KEY is set; the lane reads its own per-account key file -- nothing copied" >&2; exit 2; }
   [ "$BATCH_MODE" -eq 1 ] || [ -f "$REPO_ROOT/scripts/api-lane/claude-api.sh" ] \
     || { echo "semantic-update: refusing claude-api: scripts/api-lane/claude-api.sh is missing -- nothing copied" >&2; exit 2; }
-  # auto routing is for the himmel graph pass only: the batch path picks an account itself and the sync shim calls the
-  # lane from a scratch directory, so the corpus repo is judged here, once, and handed to the lane
   if [ "$HIMMEL_API_ACCOUNT" = auto ]; then
     AUTO_REPO_DIR="$(git -C "$CORPUS_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || AUTO_REPO_DIR=""
     OWN_REPO_DIR="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || OWN_REPO_DIR=""
@@ -405,19 +368,14 @@ if [ "$BACKEND" = "claude-api" ]; then
   fi
 fi
 acquire_promote_lock
-# Re-plan under the lock: another run may have promoted (or the corpus moved)
-# while we waited, and the pre-lock plan would re-extract a stale batch.
-# A run that waited may also find the batch the lock holder submitted (or no batch any more).
 RESUME=0
 if [ "$BATCH_MODE" -eq 1 ] && [ -f "$PENDING/batch.json" ]; then RESUME=1; fi
 plan_or_noop
 if pre_ast_leftover; then RESULT_WORD=corpus-failed; exit 2; fi
 
 TOKENS_IN=0 TOKENS_OUT=0 FAILED_CHUNKS="" START="$(date +%s)"
-# Summed verified cost of the lane calls so far (0 off the claude-api path, which never writes the file).
 spent_usd() { if [ -f "$WORK/spend.log" ]; then awk '{ s += $1 } END { printf "%.6f", s + 0 }' "$WORK/spend.log"; else echo 0; fi; }
 SCRATCH="$WORK/corpus"
-# A batch run's scratch lives beside its batch.json, so the replay extracts from the very path the record run did.
 [ "$BATCH_MODE" -eq 0 ] || SCRATCH="$PENDING/corpus"
 BATCH_CLIENT="$HERE/semantic-batch.mjs"
 batch_field() { python3 -c 'import json,sys; v = json.load(open(sys.argv[1])).get(sys.argv[2]); print("" if v is None else v)' "$PENDING/batch.json" "$1"; }
@@ -435,8 +393,6 @@ auto_accounts() {
   llm_backend_api_account_list_ok "$r" || { echo "semantic-update: refusing the batch: the graph walk gave no account list (rc $rc)" >&2; return 3; }
   printf '%s' "$r"
 }
-# How many accounts the sync shim's breaker counts on auto: the auto accounts that have a roster row (a letter the role
-# map names without one can never be picked, so it adds no call); every letter when no roster can be read; at least 1.
 shim_account_count() {
   local a n=0 conf walk
   walk="$(auto_accounts)" || return 3
@@ -446,12 +402,6 @@ shim_account_count() {
   done
   echo $(( n > 0 ? n : 1 ))
 }
-# Submit the recorded prompts as one batch. THE WALK RULE: on auto, a credit-exhausted answer (the client's exit 5) or
-# a rejected key (exit 6, HTTP 401 or 403) marks the account (the lane's own marker, as claude-api.sh does for both)
-# and the pick runs again over the accounts not yet tried, so each account is tried at most once per pass and the pass
-# ends when none is left; one batch is submitted, so decision 664's single-batch limit is not widened. ONLY those two
-# answers move on to the next account: a network or server error, a rate limit or a refusal returns at once, because
-# the next account would fail the same way or bill for nothing. A pinned account is not rotated.
 order_accounts() {
   local roster a out=""
   roster="$(node "$REPO_ROOT/scripts/lib/api-credit-state.mjs" accounts 2>/dev/null)" || roster=""
@@ -559,15 +509,12 @@ if [ "$RESUME" -eq 1 ]; then
   fi
   node "$BATCH_CLIENT" results --dir "$PENDING" --out "$PENDING/results" >&2 \
     || { echo "semantic-update: reading the results of batch $(batch_field batch_id) failed -- graph untouched, the next run retries" >&2; RESULT_WORD=corpus-failed; exit 2; }
-  # a retried resume reuses this directory: only this attempt's match lines may count
   rm -f "$PENDING/results/replay-matches.log"
   export GRAPHIFY_BATCH_MODE=replay GRAPHIFY_BATCH_DIR="$PENDING/results"
 fi
 if [ "$N_BATCH" -gt 0 ]; then
   case "$BACKEND" in
     claude|claude-cli)
-      # Fail-open by bank-preflight's own contract; bounded and loud like
-      # refresh-graph-map.sh, so a hung or silent preflight is visible.
       _bound=()
       if command -v timeout >/dev/null 2>&1; then _bound=(timeout -k 10 120); fi
       verdict="$(CADENCE_USAGE_WORKER="graphmap-semantic-$NAME" ${_bound[@]+"${_bound[@]}"} bash "$REPO_ROOT/scripts/lib/usage-preflight.sh" || true)"
@@ -584,8 +531,6 @@ if [ "$N_BATCH" -gt 0 ]; then
       fi ;;
   esac
   if [ "$BACKEND" = "claude-cli" ] || [ "$BACKEND" = "claude-api" ]; then
-    # Same pins as refresh-graph-map.sh: sonnet, high effort,
-    # raised timeout, and a hook-free config dir.
     export GRAPHIFY_CLAUDE_CLI_MODEL="${GRAPHIFY_CLAUDE_CLI_MODEL-sonnet}"
     export CLAUDE_CODE_EFFORT_LEVEL="${CLAUDE_CODE_EFFORT_LEVEL-high}"
     export GRAPHIFY_API_TIMEOUT="${GRAPHIFY_API_TIMEOUT-900}"
@@ -596,16 +541,11 @@ if [ "$N_BATCH" -gt 0 ]; then
   fi
   GRAPHIFY_BACKEND="$BACKEND"
   if [ "$BACKEND" = "claude-api" ]; then
-    # graphify only knows claude-cli, which execs `claude -p`. Put a shim first on PATH that drops the flags the
-    # lane's allowlist refuses (--output-format, --no-session-persistence, --json-schema), adds its required
-    # ones, and runs from the shim dir so the lane's sandbox stubs never land in a checkout. The shim removes
-    # its own dir from PATH, so the lane finds the real claude. The prompt stays on stdin.
     GRAPHIFY_BACKEND="claude-cli"
     mkdir -p "$WORK/bin"
     if [ "$BATCH_MODE" -eq 1 ]; then
       ln -s "$HERE/semantic-batch-shim.mjs" "$WORK/bin/claude"
     else
-    # the shim's breaker stops after one rejection per account in play on auto
     if [ "$HIMMEL_API_ACCOUNT" = auto ]; then GRAPHIFY_SHIM_ACCOUNTS="$(shim_account_count)" || exit 2; export GRAPHIFY_SHIM_ACCOUNTS; fi
     cat > "$WORK/bin/claude" <<'SHIM'
 #!/usr/bin/env bash
@@ -726,15 +666,11 @@ ADD
     export GRAPHIFY_SEMANTIC_LANE_BIN="$REPO_ROOT/scripts/api-lane/claude-api.sh" GRAPHIFY_SEMANTIC_LANE_BUDGET="$API_CALL_BUDGET" GRAPHIFY_SEMANTIC_LANE_EFFORT="$API_EFFORT"
     export PATH="$WORK/bin:$PATH"
   fi
-  # The claude-api prompt differs from graphify's own, whose cache stamp would not notice: keep its entries apart.
   CACHE_SUB="semantic"
   if [ "$BACKEND" = "claude-api" ]; then CACHE_SUB="semantic-r1"; fi
-  # The system-prompt opt-in changes the request but not graphify's key: its unproven answers stay apart as well.
   if [ "$BACKEND" = "claude-api" ] && [ "$BATCH_MODE" -eq 0 ] && [ "${GRAPHIFY_API_SYSTEM_PROMPT:-}" = 1 ]; then CACHE_SUB="semantic-r1-system"; fi
   while :; do
-  # A resumed batch extracts from the scratch frozen when it was submitted, so its chunk prompts hash identically.
   if [ "$RESUME" -eq 0 ]; then
-    # No batch.json means nothing was submitted: whatever an interrupted run left here is garbage.
     [ "$BATCH_MODE" -eq 0 ] || rm -rf "$PENDING" "$WORK/prompts"
     mkdir -p "$SCRATCH/graphify-out/cache"
     python3 - "$PLAN" "$CORPUS_ROOT" "$SCRATCH" <<'PY'
@@ -744,46 +680,35 @@ for rel in json.load(open(plan))["batch"]:
     os.makedirs(os.path.dirname(os.path.join(dst, rel)), exist_ok=True)
     shutil.copy2(os.path.join(src, rel), os.path.join(dst, rel))
 PY
-    # The planner is the only file selector: a .graphifyignore copied here would strand planned files (no nodes, never stamped).
-    # Exclusions belong in .graphify-corpus-ignore, which the planner reads.
     [ ! -d "$OUT_DIR/cache/$CACHE_SUB" ] || cp -R "$OUT_DIR/cache/$CACHE_SUB" "$SCRATCH/graphify-out/cache/semantic"
     printf '%s\n' "$CORPUS_CLASS" > "$SCRATCH/.graphify-corpus"
-    # The record run caches its placeholder answers in the scratch: keep a pristine copy for the replay.
     if [ "$BATCH_MODE" -eq 1 ]; then
       cp -R "$SCRATCH" "$PENDING/corpus.orig"
       export GRAPHIFY_BATCH_MODE=record GRAPHIFY_BATCH_DIR="$WORK/prompts"
     fi
   fi
   EXTRA=()
-  # One request at a time: the local model holds the whole GPU.
   if [ "$BACKEND" = "ollama" ]; then EXTRA=(--max-concurrency 1); fi
   if [ "$BACKEND" = "claude-api" ]; then EXTRA=(--token-budget "$CHUNK_TOKENS"); fi
   if [ -n "$CLI_CHUNK_TOKENS" ]; then EXTRA=(--token-budget "$CLI_CHUNK_TOKENS"); fi
-  # GRAPHIFY_NO_AUTO_REFRESH=1: no skill-dir rewrite from a cadence run.
   export GRAPHIFY_NO_AUTO_REFRESH=1
   set +e
-  # env -u GRAPHIFY_OUT: extract reads and writes the out-root GRAPHIFY_OUT names, so an inherited absolute one
-  # (the luna AST wrapper's) would make it work on the LIVE graph instead of the scratch copy.
   env -u GRAPHIFY_OUT graphify extract "$SCRATCH" --backend "$GRAPHIFY_BACKEND" ${EXTRA[@]+"${EXTRA[@]}"} --no-cluster > "$WORK/extract.log" 2>&1
   rc=$?
   set -e
   cat "$WORK/extract.log" >&2
-  # A chunk answered through its chunk-body key is an answer made under an older template or addendum landing now: say so.
   if [ "$RESUME" -eq 1 ]; then
     _m="$PENDING/results/replay-matches.log"; [ -f "$_m" ] || _m=/dev/null
     echo "semantic-update: replay answered $(awk '$0 == "full" { n++ } END { print n + 0 }' "$_m") chunk(s) by full prompt hash and $(awk '$0 == "body" { n++ } END { print n + 0 }' "$_m") by chunk-body key (an answer made under an older template or addendum)" >&2
   fi
   FAILED_CHUNKS="$(sed -n 's|.*WARNING: \([0-9]*/[0-9]*\) semantic chunk(s) failed.*|\1|p' "$WORK/extract.log" | tail -1)"
-  # The first lane refusal (its reason, else its text) rides the closing line, which is what the cadence ledger keeps.
   REFUSED="$(sed -n 's/.*claude-api: refused: //p' "$WORK/extract.log" | head -n 1)"
   case "$REFUSED" in *'"reason":"'*) REFUSED="$(printf '%s' "$REFUSED" | sed 's/.*"reason":"\([^"]*\)".*/\1/')" ;; esac
   if [ "$rc" -ne 0 ]; then
-    # Calls made before the failure were billed: leave a row so the spend is not lost.
     "${MERGE[@]}" failrow --name "$NAME" --out "$OUT_DIR" --backend "$BACKEND" --cost-usd "$(spent_usd)" --rc "$rc" || true
     echo "semantic-update: graphify extract exited $rc${REFUSED:+ (refused: ${REFUSED:0:80})} -- graph and manifest untouched" >&2; RESULT_WORD=corpus-failed; exit 2
   fi
   if [ "$BATCH_MODE" -eq 1 ] && [ "$RESUME" -eq 0 ] && compgen -G "$WORK/prompts/*.txt" >/dev/null; then
-    # The record run's graph is placeholders: discard it, submit what it recorded, leave the live graph as it was.
     rm -rf "$SCRATCH"; mv "$PENDING/corpus.orig" "$SCRATCH"; cp "$PLAN" "$PENDING/plan.json"
     rc=0; batch_submit || rc=$?
     if [ "$rc" -eq 7 ]; then
@@ -815,11 +740,9 @@ if pre_ast_leftover; then
   RESULT_WORD=corpus-failed; exit 2
 fi
 
-# A failed or refused file's cache entry is evicted from both copies, or the cp-back below would restore it.
 EVICT=() BATCH_ARGS=()
 if [ "$RESUME" -eq 1 ]; then
   BATCH_ARGS=(--batch-id "$(batch_field batch_id)" --batch-requests "$(batch_field request_count)" --account "$(batch_field account)")
-  # the batch cost joins the spend the run row sums
   batch_field cost_usd >> "$WORK/spend.log"
 fi
 [ -z "${CACHE_SUB:-}" ] || EVICT=(--evict-cache "$SCRATCH/graphify-out/cache/semantic" --evict-cache "$OUT_DIR/cache/$CACHE_SUB")
@@ -827,7 +750,6 @@ fi
   --runtime-s "$(( $(date +%s) - START ))" --tokens-in "$TOKENS_IN" --tokens-out "$TOKENS_OUT" \
   --backend "$BACKEND" --cost-usd "$(spent_usd)" --cap-usd "$([ "$BACKEND" = "claude-api" ] && echo "$RUN_CAP" || echo 0)" \
   || {
-    # The merge writes its row last, so a failed merge billed calls without leaving one.
     "${MERGE[@]}" failrow --name "$NAME" --out "$OUT_DIR" --backend "$BACKEND" --cost-usd "$(spent_usd)" --rc 2 || true
     echo "semantic-update: merge failed -- the batch stays unstamped and re-extracts next run" >&2; RESULT_WORD=corpus-failed; exit 2
   }
@@ -847,8 +769,6 @@ if [ "$CAPPED" -gt 0 ] && [ "${_failed_n:-0}" -le "$CAPPED" ]; then
   echo "semantic-update: over-cap: $CAPPED chunk(s) not sent at the run cap of $RUN_CAP USD (spent $(spent_usd)) -- the finished chunks merged, the refused files stay unstamped for the next run; raise --max-run-usd (GRAPHIFY_API_RUN_BUDGET_USD) to send them" >&2
   RESULT_WORD=over-cap; exit 3
 fi
-# The chunks that did land are merged and stamped; the failed ones stay unstamped and retry next run. Exit 5 so a
-# loop on the exit code stops instead of re-billing the same failure.
 if [ -n "$FAILED_CHUNKS" ]; then
   echo "semantic-update: FAILED: $FAILED_CHUNKS semantic chunks failed${REFUSED:+ (refused: ${REFUSED:0:80})} -- the good chunks merged, the failed files stay unstamped; do not rerun until the cause is fixed" >&2
   RESULT_WORD=partial; exit 5

@@ -55,7 +55,6 @@ for s in $(printf '%s' "$STEPS" | tr ',' ' '); do
 done
 command -v python3 >/dev/null 2>&1 || die "python3 is required for the clock"
 
-# Re-run under a hard wall-clock bound; the marker stops the recursion.
 if [ -z "${WLC_BOUNDED:-}" ]; then
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     # shellcheck source=../lib/timeout-bin.sh
@@ -93,9 +92,6 @@ done
 git -C "$REPO" add -A
 git -C "$REPO" commit -q -m init
 
-# median_ms <cmd...>: run it SAMPLES times, print the median wall time in ms.
-# The timer runs inside python3 around the child only, so interpreter startup
-# is not measured.
 median_ms() {
     python3 -I - "$SAMPLES" "$@" <<'PY'
 import subprocess, sys, time
@@ -110,8 +106,6 @@ print("%.2f" % t[len(t) // 2])
 PY
 }
 
-# add_remove_ms: time SAMPLES add/remove pairs of one extra worktree, print
-# "<add median> <remove median>".
 add_remove_ms() {
     python3 -I - "$SAMPLES" "$REPO" "$WORK/extra" <<'PY'
 import subprocess, sys, time

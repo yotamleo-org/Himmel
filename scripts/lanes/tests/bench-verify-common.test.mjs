@@ -44,7 +44,7 @@ function makeFixture() {
 
 test('assert_only_paths_changed PASSES when only a sanctioned file changed', () => {
   const { original, working, manifest } = makeFixture();
-  writeFileSync(join(working, 'a.txt'), 'A-edited\n'); // a.txt IS in the manifest
+  writeFileSync(join(working, 'a.txt'), 'A-edited\n');
   const script = `. "${LIB.replace(/\\/g, '/')}" && assert_only_paths_changed "${original.replace(/\\/g, '/')}" "${manifest.replace(/\\/g, '/')}"`;
   const result = runBash(script, working);
   assert.equal(result.rc, 0, result.stderr);
@@ -52,8 +52,8 @@ test('assert_only_paths_changed PASSES when only a sanctioned file changed', () 
 
 test('assert_only_paths_changed FAILS when an out-of-scope file changed', () => {
   const { original, working, manifest } = makeFixture();
-  writeFileSync(join(working, 'a.txt'), 'A-edited\n');       // sanctioned
-  writeFileSync(join(working, 'sub', 'b.txt'), 'B-edited\n'); // NOT sanctioned
+  writeFileSync(join(working, 'a.txt'), 'A-edited\n');
+  writeFileSync(join(working, 'sub', 'b.txt'), 'B-edited\n');
   const script = `. "${LIB.replace(/\\/g, '/')}" && assert_only_paths_changed "${original.replace(/\\/g, '/')}" "${manifest.replace(/\\/g, '/')}"`;
   const result = runBash(script, working);
   assert.notEqual(result.rc, 0);

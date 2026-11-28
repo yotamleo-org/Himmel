@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from env_alias import legacy_names_on
 
 ROLES = ["console", "worker", "subagent", "bridge", "other"]
-HISTORY_KEEP = 24 * 30  # hourly runs, 30 days
+HISTORY_KEEP = 24 * 30
 
 
 def ts(s):
@@ -103,7 +103,7 @@ def parse_session(path):
                 turns.append((ts(d.get("timestamp", "")), u.get("input_tokens", 0) or 0,
                               u.get("cache_read_input_tokens", 0) or 0, c5, c1))
     except FileNotFoundError:
-        return None  # pruned between the glob and the read
+        return None
     return title, classify(path, title, first), turns, comps
 
 
@@ -135,11 +135,11 @@ def compute(root, now, recent_h, baseline_d, offender_min, top_n):
                     if os.path.getmtime(p) >= b0:
                         files.append(p)
                 except FileNotFoundError:
-                    pass  # pruned between the walk and the stat
-    rec = defaultdict(list)    # role -> turn tuples in the recent window
-    base = defaultdict(list)   # role -> turn tuples in the baseline window
+                    pass
+    rec = defaultdict(list)
+    base = defaultdict(list)
     sess_n = defaultdict(set)
-    comp = defaultdict(lambda: defaultdict(int))  # role -> session -> count (recent)
+    comp = defaultdict(lambda: defaultdict(int))
     offenders = []
     for p in files:
         parsed = parse_session(p)
@@ -205,7 +205,7 @@ def evaluate(metrics, offenders, a):
         if role not in alert_roles:
             continue
         if d is None or r["tokens"] < a.role_min_tokens or r["baseline_tokens"] < a.role_min_tokens:
-            holding["role-drop:" + role] = True  # too little data to judge: keep an active alert, raise none
+            holding["role-drop:" + role] = True
             continue
         if d < -a.drop_pts:
             cross["role-drop:" + role] = "%s hit rate %.1f%% is %.1f pts below its %.1f%% baseline" % (
@@ -263,10 +263,9 @@ def cmd_check(a, metrics, offenders):
             print("cache-health: another check holds the lock, skipping", file=sys.stderr)
             return 0
     st_path = os.path.join(sd, "alert-state.json")
-    active = {legacy_key(k): v for k, v in load_json(st_path, {}).get("active", {}).items()}  # key -> text at crossing
+    active = {legacy_key(k): v for k, v in load_json(st_path, {}).get("active", {}).items()}
     cross, holding = evaluate(metrics, offenders, a)
     new = {k: v for k, v in cross.items() if k not in active}
-    # An active key stays active while crossed or inside the clear margin.
     gone = [k for k in active if k not in cross and k not in holding]
     recovered = [k for k in gone if not k.startswith("session-low:")]
     cmd = shlex_split(a.notify_cmd)
@@ -284,7 +283,7 @@ def cmd_check(a, metrics, offenders):
         msg = "cache-health RECOVERED: " + ", ".join(k.split(":", 1)[0] + " " + k.split(":", 1)[1] for k in recovered)
         if not notify(cmd, msg, a.dry_run):
             send_failed = True
-            for k in recovered:  # retry the recovery message next run
+            for k in recovered:
                 next_active[k] = active[k]
     metrics["alerts"] = dict(active=sorted(next_active), new=sorted(new), recovered=sorted(recovered))
     if a.dry_run:
@@ -302,7 +301,7 @@ def cmd_check(a, metrics, offenders):
     hist.append(json.dumps(dict(ts=metrics["generated_at"], overall=metrics["overall"]["hit_pct"],
                                 roles={r: metrics["roles"][r]["hit_pct"] for r in ROLES})))
     write_atomic(hp, "\n".join(hist[-HISTORY_KEEP:]) + "\n")
-    return 3 if send_failed else 0  # state is saved above, so the next run retries
+    return 3 if send_failed else 0
 
 
 def shlex_split(s):
@@ -342,16 +341,16 @@ def main():
     p.add_argument("--session-min-tokens", type=float, default=1e6)
     p.add_argument("--session-hit", type=float, default=90.0)
     p.add_argument("--compactions-max", type=float, default=4.0)
-    p.add_argument("--alert-roles", default="console,worker")  # subagent/other/bridge hit rates swing with cold starts: metrics only
+    p.add_argument("--alert-roles", default="console,worker")
     p.add_argument("--top", type=int, default=10)
     a = p.parse_args()
     now = a.now if a.now is not None else time.time()
-    if not os.path.isdir(a.root):  # an absent input is not "no data": never clear alerts on it
+    if not os.path.isdir(a.root):
         print("cache-health: transcript root not found: %s" % a.root, file=sys.stderr)
         return 2
     try:
         metrics, offenders = compute(a.root, now, a.recent_hours, a.baseline_days, a.session_min_tokens, a.top)
-    except OSError as e:  # unreadable input is incomplete data: fail rather than clear alerts on it
+    except OSError as e:
         print("cache-health: cannot read transcripts: %s" % e, file=sys.stderr)
         return 2
     return cmd_check(a, metrics, offenders) if a.cmd == "check" else cmd_report(metrics)

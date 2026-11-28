@@ -12,7 +12,6 @@ export const LANES = ['native', 'claudex', 'openrouter', 'cloud', 'unknown'];
 const num = (n) => Number.isSafeInteger(n) && n >= 0;
 const rate = (n, d) => d !== null && d > 0 ? n / d : null;
 const dayOf = (t) => Number.isFinite(t) && Math.abs(t) <= 8640000000000000 ? new Date(t).toISOString().slice(0, 10) : null;
-// A denial recorded before per-tool cohorts names no tool: it sits in this explicit bucket, never guessed as Bash.
 export const UNKNOWN_TOOL = '(unknown)';
 const inferredTool = (cls) => cls.startsWith('error/') ? cls.slice(6).split(':')[0] : cls.startsWith('suite/') ? 'Bash' : cls.startsWith('denied/') ? UNKNOWN_TOOL : null;
 function readRows(path) {
@@ -20,8 +19,6 @@ function readRows(path) {
   catch { return []; }
 }
 const strOrNull = (v) => v === null || typeof v === 'string';
-// launch-refusals.jsonl: v1 rows are refusals only (legacy); v2 rows are attempts, an attempt-started row and one
-// terminal row sharing an attempt_id (headed-arm-worker.sh's EXIT trap).
 export const LAUNCH_OUTCOMES = ['attempt-started', 'refused', 'launched', 'already-running', 'indeterminate', 'postlaunch-error'];
 const LAUNCH_PHASES = ['brief-validation', 'usage-preflight', 'bus-registration', 'handoff', 'manifest', 'unknown'];
 const validLaunch = (r) => r && typeof r === 'object' && !Array.isArray(r) && typeof r.ts === 'string' && Number.isFinite(Date.parse(r.ts))
@@ -45,8 +42,6 @@ function rollupLaunches(launches, firstDay, lastDay) {
   if (!launches) return { state: 'not-read' };
   if (!launches.exists) return { state: 'absent', total: 0, by_cause: [], recent: [], skipped: 0 };
   const inWindow = launches.rows.filter((r) => { const d = dayOf(Date.parse(r.ts)); return d !== null && d >= firstDay && d <= lastDay; });
-  // One attempt per attempt_id: its last terminal row decides, a replayed row counts once, and an attempt with only
-  // attempt-started (a killed launcher) is unknown. The refusals below are v1 rows plus refused attempts.
   const attempts = new Map();
   for (const r of inWindow.filter((x) => x.v === 2)) {
     const a = attempts.get(r.attempt_id) ?? { terminal: null };
@@ -67,16 +62,10 @@ function rollupLaunches(launches, firstDay, lastDay) {
     .map(({ r }) => ({ ts: r.ts, name: r.name, cause: CAUSE_RE.test(r.cause) ? r.cause : 'other', rc: r.rc, line: r.line }));
   return { state: 'ok', total: refusals.length, attempts: { total: attempts.size, by_outcome: byOutcome }, legacy_rows: legacy.length, by_cause: [...causes.values()].sort((a, b) => b.count - a.count || a.cause.localeCompare(b.cause)), recent, skipped: launches.skipped };
 }
-// Test override for the listing cost, {profile: {tool: tokens}}; absent or unreadable = none.
 function readListing(path) {
   try { const j = JSON.parse(readFileSync(path, 'utf8')); return j && typeof j === 'object' && !Array.isArray(j) ? j : {}; }
   catch { return {}; }
 }
-// estimateListing: price each profile's Skill listing from the installed plugins (unbilled scan, cached in memory);
-// callers that only want failure rates (the chief board) leave it off and skip the scan.
-// rtk: (ids) => {state, byId: Map<id, {path: 'rtk'|'bash', deny}>, duplicates}, the rtk history.db join; absent = not read.
-// eligible: {hook name without .sh: [PreToolUse matchers]}, the tools each guard is wired to check; absent = unknown.
-// chain: the hook-chain logs as chain-incidents.mjs reads them ({skip, run}); absent = not read, and the chain section says so.
 export function readToolHealth(env = process.env, query = new URLSearchParams(), now = Date.now(), { estimateListing = false, rtk, eligible, chain } = {}) {
   const home = env.HOME || homedir();
   const listing = env.HIMMEL_PROFILE_LISTING ? readListing(env.HIMMEL_PROFILE_LISTING)
@@ -85,8 +74,6 @@ export function readToolHealth(env = process.env, query = new URLSearchParams(),
     readRows(env.HIMMEL_WORKER_SESSION_FAILURES_LEDGER || join(home, '.himmel', 'leg-failures.jsonl')), query, now, listing, { rtk, eligible, chain, launches: readLaunchRows(join(home, '.himmel', 'launch-refusals.jsonl')) });
 }
 
-// Option B (spec 0.3 B1): a guard's denominator is the calls to the tools it is wired to check, not Bash alone.
-// A matcher is an anchored pattern over tool names ('*' or '' = every tool); a wired tool nobody called reads 0 calls.
 const matcherTool = (tool) => /^(?:Skill|Agent):/.test(tool) ? tool.slice(0, tool.indexOf(':')) : tool;
 function eligibleCalls(eligible, name, rows, complete) {
   if (!eligible || typeof eligible !== 'object' || !Object.hasOwn(eligible, name) || !Array.isArray(eligible[name]) || !complete) return null;
@@ -102,21 +89,15 @@ function eligibleCalls(eligible, name, rows, complete) {
   }
   return { by, calls: Object.values(by).reduce((n, v) => n + v, 0) };
 }
-// A short id of the wiring, so a changed wiring starts a new series rather than splicing two denominators.
 const eligibleFingerprint = (eligible) => eligible && typeof eligible === 'object'
   ? createHash('sha256').update(JSON.stringify(Object.keys(eligible).sort().map((k) => [k, [...eligible[k]].sort()]))).digest('hex').slice(0, 12) : null;
 
-// Launch profile → v9 role (spec 0.4 a). An unmapped or absent profile is "other", never guessed.
 const ROLE_OF = { chief: 'chief', 'chief-relay': 'chief-relay', 'worker-impl': 'worker', 'worker-bus': 'worker', 'worker-vm': 'worker',
   'worker-e2e': 'worker', design: 'worker', 'lane-impl': 'worker', code: 'worker', 'code-ui': 'worker', 'lane-content': 'worker',
   'console-judge': 'judge', 'release-manager': 'release-manager', 'lane-review': 'critic', user: 'interactive',
-  // the launcher's own names: a chief's launch line carries its role, and rows written before the rename carry the old ids
   console: 'chief', 'console-relay': 'chief-relay', 'leg-impl': 'worker', 'leg-bus': 'worker', 'worker-docs': 'worker', 'worker-eval': 'worker' };
 export const TEAMS = ['chief', 'chief-relay', 'worker', 'judge', 'release-manager', 'critic', 'interactive', 'other'];
 export const teamOf = (profile) => Object.hasOwn(ROLE_OF, profile) ? ROLE_OF[profile] : /^design-[a-z0-9-]+$/.test(profile) ? 'worker' : 'other';
-// Time to result (RESULT time minus START time, includes waiting and hooks): kept per call by the digest. A call without a time is
-// missing, and a digest written before the times were kept leaves its calls unknown, never fast. The headline is the calls that
-// were alone in their API message; batched calls wait on each other and are kept apart.
 function addTiming(raw, row) {
   const t = row.timing;
   if (!t || !Array.isArray(t.single) || !Array.isArray(t.batched) || !num(t.missing)) { raw.unknown_calls += num(row.calls) ? row.calls : 0; return; }
@@ -127,28 +108,22 @@ const nearest = (xs, p) => xs.length ? xs.slice().sort((a, b) => a - b)[Math.cei
 const timingOf = (raw) => ({ n: raw.single.length, p50_ms: nearest(raw.single, 0.5), p95_ms: nearest(raw.single, 0.95), batched_n: raw.batched.length, batched_p50_ms: nearest(raw.batched, 0.5),
   missing: raw.missing, unknown_calls: raw.unknown_calls, capped: raw.capped });
 const CAUSES = ['command', 'rtk_hook', 'guard', 'classifier', 'other'];
-// The digest's per-call outcome partition (digest_v 3). A row without one, or whose counts do not sum to its calls, is
-// legacy for comparison: its tool and the totals report outcomes as null, never as zeros.
 export const OUTCOMES = ['ok', 'ok_blocked', 'error', 'denied', 'no_verdict', 'interrupted', 'unknown'];
 const zeroOutcomes = () => Object.fromEntries(OUTCOMES.map((k) => [k, 0]));
 const validOutcomes = (o, calls) => !!o && typeof o === 'object' && !Array.isArray(o) && OUTCOMES.every((k) => num(o[k]))
   && num(calls) && OUTCOMES.reduce((n, k) => n + o[k], 0) === calls;
 
 const PROFILE = /^[a-z0-9][a-z0-9-]{0,40}$/;
-// A row recorded before the rename carries the old profile id; it rolls up under the renamed one.
 const profileOf = (...candidates) => {
   const c = candidates.find((x) => typeof x === 'string' && PROFILE.test(x));
   return c ? canonicalProfileName(c) : 'unknown';
 };
 
-// listing: {profile: {tool: listing tokens}} from profile-listing.mjs; absent = no drop candidates.
 export function rollupToolHealth(evals, failures, query = new URLSearchParams(), now = Date.now(), listing = {}, { rtk, eligible, chain, launches } = {}) {
   const days = query.get('days') === '30' ? 30 : 7;
   const since = query.get('since');
   const lastDay = dayOf(now), firstDay = since ? dayOf(Date.parse(since)) : dayOf(Date.parse(lastDay) - (days - 1) * 86400000);
-  // Effective window: since..today when given (inclusive, like the days switch), else the days switch itself.
   const windowDays = firstDay && firstDay <= lastDay ? (Date.parse(lastDay) - Date.parse(firstDay)) / 86400000 + 1 : days;
-  // The per-day trend never spans more than a year, so an old since cannot size the arrays.
   const trendDays = Math.min(windowDays, 366), trendFirst = windowDays > trendDays ? dayOf(Date.parse(lastDay) - (trendDays - 1) * 86400000) : firstDay;
   const team = query.get('team') || '';
   const selected = { model: query.get('model') || '', lane: query.get('lane') || '', role: query.get('role') || '', profile: query.get('profile') || '', team: TEAMS.includes(team) ? team : '', days };
@@ -186,8 +161,6 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
       if (slot) slot.tools.set(h.tool, { ...h, failures: h.failures - blocked, blocked });
     }
   }
-  // The paired snapshot: a selected eval row's meta.tool_failures is its session's failure set (an empty list means
-  // none), so the failures shown always belong to the row counted; the ledger is the fallback for a row without it.
   const paired = new Map([...sessions].filter(([, r]) => Array.isArray(r.meta?.tool_failures)).map(([id, r]) => [id, r.meta.tool_failures]));
   const failureRows = [...failures.filter((r) => !(r && paired.has(r.session))),
     ...[...paired].flatMap(([session, list]) => list.filter((f) => f && typeof f === 'object').map((f) => ({ ...f, session })))];
@@ -198,7 +171,6 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     if (seenFailures.has(identity)) continue;
     seenFailures.add(identity);
     let candidates = byAgent.get(`${r.session}\0${r.agent.id}`) || [];
-    // Legacy subagent failures still show with unknown denominators.
     if (!candidates.length) {
       const main = byAgent.get(`${r.session}\0main`)?.[0];
       if (main && !main.known) {
@@ -220,8 +192,6 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     }
   }
   const blank = () => ({ calls: 0, failures: 0, errors: 0, denials: 0, blocked: 0, recovered: 0, known: 0, outcomes: zeroOutcomes(), outcome_gaps: 0, sessions: new Set(), classes: new Map(), ids: new Set() });
-  // retry_known / retry_changed_or_stopped: refused calls whose next step is known, and those where the caller changed the
-  // call or stopped (the router's old `recovered` field, kept for compatibility); not proof the task was completed.
   const finish = ({ outcome_gaps, ...r }) => ({ ...r, outcomes: outcome_gaps ? null : r.outcomes, rate: rate(r.failures, r.calls), error_rate: rate(r.errors, r.calls), recovery_rate: rate(r.recovered, r.known), retry_known: r.known, retry_changed_or_stopped: r.recovered, sessions: [...r.sessions], classes: [...r.classes].sort((a, b) => b[1] - a[1]).map(([className, count]) => ({ class: className, count })), tool_call_ids: [...r.ids].slice(0, 20) });
   const sumCalls = (a, b) => a === null || b === null ? null : a + b;
   function aggregate(list) {
@@ -261,7 +231,6 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
           for (const id of f.tool_call_ids || []) if (typeof id === 'string') target.ids.add(id);
           if (typeof f.recovered === 'boolean') { target.known += f.count; if (f.recovered) target.recovered += f.count; }
         }
-        // The counted refusals themselves, so the chain can say which have a reason row; stripped before the result leaves.
         const dc = [...s.tools.values()].filter((t) => Array.isArray(t.denied_calls));
         const ids = dc.length ? [...new Set(dc.flatMap((t) => t.denied_calls.filter((c) => Array.isArray(c) && typeof c[0] === 'string' && c[1] === f.class).map((c) => c[0])))]
           : Array.isArray(f.tool_call_ids) ? f.tool_call_ids : [];
@@ -275,8 +244,6 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     }
     const unknownGroups = new Set(list.filter((s) => !s.known || s.incomplete).map((s) => `${s.day}\0${s.model}\0${s.lane}\0${s.role}`));
     for (const d of daily.values()) if (unknownGroups.has(`${d.day}\0${d.model}\0${d.lane}\0${d.role}`)) d.calls = null;
-    // Per guard: refusals by the tool that was refused (by_tool), what no tool row accounts for (unattributed), and the option-B
-    // rate over the calls to the tools the guard is wired to check. A refusal outside that set voids the rate (outside_eligible).
     const withEligible = (h, rows, complete) => {
       const by = {};
       for (const t of rows) { const n = t.classes.get(h.class); if (n) by[t.tool] = n; }
@@ -289,8 +256,6 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
       hooks: [...hooks.values()].map((h) => finish(withEligible({ ...h, calls: bashCalls }, [...tools.values()], allKnown))),
       daily_hooks: [...dailyHooks.values()].map(({ group, ...h }) => finish(withEligible({ ...h, calls: bashByGroup.get(group) }, [...daily.values()].filter((d) => `${d.day}\0${d.model}\0${d.lane}\0${d.role}` === group), !unknownGroups.has(group)))), totalCalls };
   }
-  // A session with no tool_health gives no denominator. While other sessions have one it is left out of every roll-up and counted
-  // (coverage), so one missing session no longer turns the whole window into a dash. A window where none has data keeps its old view.
   const everySlot = [...slots.values()];
   const usable = everySlot.some((s) => s.known) ? everySlot.filter((s) => s.known) : everySlot;
   const all = usable.filter((s) => matches(s, false));
@@ -329,10 +294,6 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     const n = related.reduce((n, r) => n + (r.classes.find((x) => x.class === c.class)?.count || 0), 0);
     class_rates.set(c.class, rate(n, calls));
   }
-  // Per profile: the same tool roll-up over that profile's sessions, joined to its listing cost. A listed tool no
-  // session called reads 0 calls, but null when any session of the profile (also one left out of the roll-up for having
-  // no tool_health) has unknown denominators: it may have called the tool. Cost over 0 and 0 calls is a drop-from-default
-  // candidate. Proposal only, nothing here changes a profile.
   const byProfile = [...new Set(filtered.map((s) => s.profile))].sort().map((profile) => {
     const list = filtered.filter((s) => s.profile === profile), a = aggregate(list), costs = listing[profile] || {};
     const unknown = list.some((s) => !s.known || s.incomplete) || everySlot.some((s) => !s.known && s.profile === profile && matches(s)), seen = new Set(a.tools.map((t) => t.tool));
@@ -347,22 +308,17 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
   });
   const drop_candidates = byProfile.flatMap((p) => p.tools.filter((t) => t.verdict === 'drop-candidate')
     .map((t) => ({ profile: p.profile, tool: t.tool, listing_tokens: t.listing_tokens, calls: t.calls, window_days: windowDays, sessions: p.sessions })));
-  // Per role, over every other filter but the role itself, so the role totals add up to that fleet.
   const teamSlots = usable.filter((s) => matches(s, true, false));
   const teams = TEAMS.filter((t) => teamSlots.some((s) => s.team === t)).map((t) => {
     const list = teamSlots.filter((s) => s.team === t), a = aggregate(list);
     return { team: t, sessions: new Set(list.map((s) => s.session)).size, calls: a.totalCalls, failures: a.tools.reduce((n, x) => n + x.failures, 0) };
   });
-  // Role x lane x profile over every filter, one cell per combination that has a session. A cell's calls are null when any of
-  // its sessions has unknown denominators.
   const cellKey = (s) => `${s.team}\0${s.lane}\0${s.profile}`;
   const cross_tab = [...new Set(filtered.map(cellKey))].sort().map((key) => {
     const list = filtered.filter((s) => cellKey(s) === key), a = aggregate(list);
     return { team: list[0].team, lane: list[0].lane, profile: list[0].profile, sessions: new Set(list.map((s) => s.session)).size,
       calls: a.totalCalls, failures: a.tools.reduce((n, x) => n + x.failures, 0), denials: a.tools.reduce((n, x) => n + x.denials, 0) };
   });
-  // What the launch record leaves unnamed: the share of calls whose lane (or profile) reads unknown, and that remainder by
-  // the kind of session it was. A session recorded before the kind was kept reads "not-restamped", never a guess.
   const callsOf = (list) => list.reduce((n, s) => n + [...s.tools.values()].reduce((m, h) => m + (num(h.calls) ? h.calls : 0), 0), 0);
   const totalCalls = callsOf(filtered), noLane = filtered.filter((s) => s.lane === 'unknown'), noProfile = filtered.filter((s) => s.profile === 'unknown');
   const remainder = [...new Set(noLane.map((s) => s.gap || 'not-restamped'))].sort().map((kind) => {
@@ -376,8 +332,6 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
   const chainOut = rollupChain(chain, { firstDay, lastDay, refused });
   result.hooks = result.hooks.map(({ refusals, ...h }) => ({ ...h, reason_gap: chainOut.gaps?.[memberOfGuardClass(h.class)] ?? null }));
   const { gaps, ...chainShown } = chainOut ?? {};
-  // The partition over the filtered window, and which digest meaning versions produced it: a window mixing versions, or
-  // holding a session with no partition, is not a certified comparison.
   const withPartition = new Set(), withoutPartition = new Set(), digestV = {};
   for (const s of filtered) {
     const ok = [...s.tools.values()].every((h) => validOutcomes(h.outcomes, h.calls));
@@ -392,12 +346,8 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
   return { state: slots.size ? 'ok' : 'absent', ...result, outcomes: outcomesTotal, outcome_coverage, definitions: { digest_v: digestV }, eligible_fingerprint: eligibleFingerprint(eligible), window_days: windowDays, first_day: firstDay, last_day: lastDay, profiles: byProfile, drop_candidates, class_rates: Object.fromEntries(class_rates), class_counts, comparison: [...comparison.values()], teams, cross_tab, attribution, bash: bashRollup(filtered, usable, rtk), coverage: coverageOf(everySlot.filter((s) => matches(s)), new Set(sessions.keys()), rtk, firstDay, lastDay), chain: chainOut.state === 'not-read' ? chainOut : chainShown, launches_refused: rollupLaunches(launches, firstDay, lastDay), filters: { models: [...models].sort(), lanes: LANES, roles: [...roles].sort(), profiles: [...profiles].sort(), teams: TEAMS.filter((t) => everySlot.some((s) => s.team === t)) }, selected };
 }
 
-// What the roll-up does not see: digested sessions that carry no tool_health (left out of the rates), and the sessions and
-// Bash calls rtk's history.db saw in the window that have no digest at all. rtk.coverage(first, last) -> {state, sessions: Map<id, calls>}.
 function coverageOf(window, digested, rtk, firstDay, lastDay) {
   const ids = (known) => new Set(window.filter((s) => s.known === known).map((s) => s.session));
-  // What is measured: Claude Code journals the digest ingested. Native Codex and T3 sessions are not integrated, so their
-  // counts are null (never zero), and the `native` lane is not native Codex coverage.
   const rows = window.flatMap((s) => [...s.tools.values()]);
   const sum = (k) => rows.reduce((n, h) => n + (num(h[k]) ? h[k] : 0), 0);
   const newest = window.reduce((t, s) => (Number.isFinite(s.ts) && (t === null || s.ts > t) ? s.ts : t), null);
@@ -415,8 +365,6 @@ function coverageOf(window, digested, rtk, firstDay, lastDay) {
   return cov;
 }
 
-// Bash by command head and cause (spec 0.4 d) from the digest's bash_calls, joined to rtk's history.db by call id.
-// "fleet" (rtk vs bash) is computed over every window slot, unfiltered: v9 labels it "whole fleet".
 function bashRollup(filtered, every, rtk) {
   const callsOf = (list) => list.flatMap((s) => { const b = s.tools.get('Bash'); return b && Array.isArray(b.bash_calls) ? b.bash_calls.filter((c) => Array.isArray(c) && typeof c[0] === 'string' && typeof c[1] === 'string') : []; });
   const bashTotal = (list) => list.reduce((n, s) => { const b = s.tools.get('Bash'); return n === null || !s.known || s.incomplete ? null : n + (b && num(b.calls) ? b.calls : 0); }, 0);
@@ -429,7 +377,6 @@ function bashRollup(filtered, every, rtk) {
   const pathOf = (id) => ok ? join.byId.get(id)?.path ?? null : null;
   const causeOf = (c) => {
     const cause = CAUSES.includes(c[2]) ? c[2] : c[2] === null ? null : 'other';
-    // An rtk hook refusal reaches the journal as a denied call; history.db says it was rtk's.
     return (cause === 'guard' || cause === 'other') && ok && join.byId.get(c[0])?.deny ? 'rtk_hook' : cause;
   };
   const commands = new Map(), exits = new Map();
@@ -439,7 +386,6 @@ function bashRollup(filtered, every, rtk) {
     const cause = causeOf(c);
     if (cause) {
       r.failures++; r.cause[cause]++;
-      // The exit code the command reported (the digest keeps it for command failures only), so a failure is more than "error".
       if (num(c[3])) { r.exit[c[3]] = (r.exit[c[3]] || 0) + 1; exits.set(c[3], (exits.get(c[3]) || 0) + 1); }
     }
     if (ok && pathOf(c[0]) === 'rtk') r.rtk++;

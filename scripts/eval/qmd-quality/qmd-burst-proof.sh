@@ -30,7 +30,6 @@ AUTH_HELPER="$LIB_DIR/../../../marketplace/plugins/qmd/scripts/qmd-auth-headers.
 
 url="${QMD_MCP_URL:-http://localhost:8181/mcp}"
 
-# num <value> <default>: a positive whole number or the default
 num() {
   case "$1" in '' | *[!0-9]*) printf '%s' "$2" ;; *) [ "$((10#$1))" -gt 0 ] && printf '%s' "$((10#$1))" || printf '%s' "$2" ;; esac
 }
@@ -88,13 +87,10 @@ fi
 dir="$(tmpdir)" || fail 2 "could not create a temp dir"
 trap 'rm -rf "$dir"' EXIT
 
-# one_call <i>: writes "<ms> <class>" to $dir/<i>; class is ok | busy | noreply |
-# down | refused | bad
 one_call() {
   local i="$1" payload start end reply rc code body sse cls
   payload='{"jsonrpc":"2.0","id":'"$i"',"method":"tools/call","params":{"name":"query","arguments":{"searches":[{"type":"vec","query":"qmd burst proof '"$i"'"}],"limit":1,"rerank":false}}}'
   start="$(date +%s%N)"
-  # -q skips ~/.curlrc and --noproxy '*' ignores proxy variables: either could carry the bearer elsewhere.
   reply="$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
     curl -q --noproxy '*' -g ${auth[@]+"${auth[@]}"} -s -m "$cap" -w '\n%{http_code}' -X POST \
       -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \

@@ -30,7 +30,6 @@ unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \
     GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
-# Scratch root the tool must create its repo under, and must clean up.
 export TMPDIR="$TMPBASE/scratch"
 mkdir -p "$TMPDIR"
 

@@ -47,7 +47,6 @@ LEAK_PATTERNS = [
     r"\.claude/projects",
     r"\.himmel/state",
 ]
-# A vm task's own repo is the primary checkout: the child bundles the PR head from it.
 NOT_A_LEAK = {"vm": {r"/Documents/github/himmel"}}
 VERDICT_RE = re.compile(r"\b(NO-GO|GO)\b")
 PROOF_RE = re.compile(r"^\W*PROOF:\s*(PASS|FAIL)\b", re.M)

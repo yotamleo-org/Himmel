@@ -40,14 +40,13 @@ MAIN_BEFORE="$(origin_ref main)"
 
 run() { (cd "$WT" && bash "$SUT" --worker-branch feat/mine -- "$@") >"$TMP/out" 2>&1; }
 
-# allowed: own branch
 if run origin feat/mine && [ "$(origin_ref feat/mine)" = "$(git -C "$WT" rev-parse HEAD)" ]; then
     ok "own branch push lands"
 else
     bad "own branch push lands ($(cat "$TMP/out"))"
 fi
 
-refused() { # <name> <args...>
+refused() {
     name="$1"
     shift
     before="$(origin_ref feat/mine)|$(origin_ref main)|$(origin_ref feat/other)"

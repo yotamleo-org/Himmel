@@ -115,7 +115,7 @@ python3 -I "$ML" run --bank "$W/fx/bank.jsonl" --mode S --ctx "$W/ctx-S.json" --
 eq "lists: S mode refuses without the billed opt-in" 2 "$?"
 has "lists: the refusal names the opt-in" "HIMMEL_BILLED_OK" "$(cat "$W/srefuse.out")"
 eq "lists: the refused S mode ran no query" "$n0" "$(wc -l < "$W/fakebin/calls.log" | tr -d ' ')"
-slib() { # <out> <allow> -- S mode through the library with the fixture booking adapter (no opt-in set)
+slib() {
   python3 -I - "$ML" "$W/fx/bank.jsonl" "$W/ctx-S.json" "$1" "$2" <<'EOF'
 import importlib.machinery, importlib.util, json, sys
 ml_path, bank, ctx, out, allow = sys.argv[1:6]
@@ -146,7 +146,7 @@ python3 -I "$ML" run --bank "$W/fx/bank.jsonl" --mode Q --ctx "$W/ctx-Q.json" --
 rm -f "$W/fakebin/skip.txt"
 eq "incomplete: a skipped fixed query is labelled and the list is incomplete" '"skip" ["expansion_failed"]' "$(python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])][4]; print(json.dumps(r["status"]), json.dumps(r["skip_reasons"]))' "$W/q-skip.jsonl")"
 
-tamper() { # <label> <python on rows `r`>
+tamper() {
   python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])]; exec(sys.argv[3]); open(sys.argv[2],"w").write("".join(json.dumps(x)+"\n" for x in r))' "$W/q.jsonl" "$W/q-t.jsonl" "$2"
   python3 -I "$ML" compare --s "$W/s.jsonl" --q "$W/q-t.jsonl" --expect 40 >/dev/null 2>&1
   eq "compare: $1 refuses" 3 "$?"

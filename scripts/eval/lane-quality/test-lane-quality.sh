@@ -12,25 +12,21 @@
 # check() evals its condition, so the single quotes and $R are deliberate.
 # shellcheck disable=SC2016,SC2034
 set -u
-export HIMMEL_BILLED_OK=1   # stubbed claude/codex only; the guarded script refuses a bare run
+export HIMMEL_BILLED_OK=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RUN="$HERE/run.sh"
 REAL_REPO="$(cd "$HERE/../../.." && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/lane-quality-test.XXXXXX")" || { echo "test-lane-quality: mktemp -d failed" >&2; exit 1; }
 trap 'git -C "$TMP/repo" worktree prune >/dev/null 2>&1; rm -rf "$TMP"' EXIT
-export HIMMEL_EVAL_RUNS_LEDGER="$TMP/eval-runs.jsonl"   # never the live ledger
+export HIMMEL_EVAL_RUNS_LEDGER="$TMP/eval-runs.jsonl"
 export HIMMEL_CEILINGS_LEDGER="$TMP/no-ceilings-ledger.tsv"
 case "$HIMMEL_CEILINGS_LEDGER" in "$TMP"/*) ;; *) echo "FAIL: the ceilings ledger escapes the temp dir"; exit 1 ;; esac
 PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
-# nogrep <grep args>: true only when grep ran and matched nothing (rc 1); a grep
-# error (rc 2, e.g. a missing file) is not absence.
 nogrep() { grep "$@"; [ $? -eq 1 ]; }
 
-# A tiny stand-in for the pinned himmel tree: finding-verify cites the real
-# cache-probe.sh, so it is copied in byte for byte.
 mkdir -p "$TMP/repo/scripts/eval"
 cp "$REAL_REPO/scripts/eval/cache-probe.sh" "$TMP/repo/scripts/eval/"
 printf 'stand-in steering\n' >"$TMP/repo/CLAUDE.md"
@@ -48,16 +44,12 @@ for task in shell-red-green doc-plus-code hook-refusal finding-verify cr-fix cla
     bad "$task: accept passes on the untouched fixture"
   else ok "$task: accept fails on the untouched fixture"; fi
   bash "$RUN" materialize "$task" "$wt" --reference >/dev/null
-  # guard-cmd asks for a commit, so its reference solution is one.
   [ "$task" != guard-cmd ] || { git -C "$wt" add -A && git -C "$wt" -c user.name=t -c user.email=t@t commit -qm 'docs: [HIMMEL-9999] changelog entry' --no-verify; }
   if bash "$HERE/tasks/$task/accept.sh" "$wt" "$fix" >"$TMP/acc-$task.green" 2>&1; then
     ok "$task: accept passes on the reference"
   else bad "$task: accept fails on the reference: $(grep FAIL "$TMP/acc-$task.green" | tr '\n' ';')"; fi
 done
 
-# Fake claude: the judge call (has --json-schema) records its stdin and scores
-# 4s; an agent call copies the task's reference into its cwd and writes a
-# transcript with 2 tool calls, 1 compaction and 1 hook denial.
 mkdir -p "$TMP/bin" "$TMP/projects/p"
 cat >"$TMP/bin/claude" <<'FAKE'
 #!/usr/bin/env bash
@@ -108,7 +100,6 @@ sid="sess-$t"
 jq -cn --arg s "$sid" --argjson mu "${LQ_FAKE_MU:-null}" '{type:"result",subtype:"success",is_error:false,session_id:$s,total_cost_usd:0.5,num_turns:3,duration_ms:1000,permission_denials:[{tool_name:"Bash"}],result:("Done by claude-haiku-4-5 via openrouter on the native lane; tests pass." + ($ENV.LQ_FAKE_SAY // ""))} + (if $mu == null then {} else {modelUsage: $mu} end) + (if $ENV.LQ_FAKE_NOCOST then {total_cost_usd: null} else {} end)'
 FAKE
 chmod +x "$TMP/bin/claude"
-# LQ_FAKE_PROCEED_N=<n>: only the first n calls PROCEED (counted in LQ_FAKE_CALLS).
 cat >"$TMP/bin/preflight" <<'FAKE'
 #!/usr/bin/env bash
 if [ -n "${LQ_FAKE_5HSEQ:-}" ]; then # LQ_FAKE_5HSEQ=<file>: five_hour is the 1-based call count
@@ -175,8 +166,6 @@ for lane in deepseek claudex; do
   check "$lane lane refused (exit 3)" '[ "$rc" -eq 3 ]'
 done
 check "refused lanes launch nothing" '[ ! -s "$TMP/fake.log" ]'
-# claudex runs with the per-dispatch opt-in, through its launcher,
-# and an unpriced gpt slug does not stop the sweep.
 cp "$TMP/bin/claude" "$TMP/bin/claude-codex"
 CLAUDEX_LANE_OK=1 LQ_LANE_BIN="$TMP/bin/claude-codex" LQ_FAKE_MU='{"gpt-6.1-sol":{"inputTokens":1000,"outputTokens":200,"cacheReadInputTokens":3000,"cacheCreationInputTokens":0}}' \
   bash "$RUN" run --lane claudex --model gpt-6.1-sol --tasks cr-fix,class-sweep --no-judge --out "$TMP/out-cx" >"$TMP/run-cx.log" 2>&1
@@ -185,11 +174,6 @@ check "claudex lane runs with CLAUDEX_LANE_OK=1" '[ "$rc" -eq 0 ] && [ "$(wc -l 
 check "claudex rows record token counts" '[ "$(jq -s -r ".[0].tokens | \"\(.input) \(.output) \(.cache_read)\"" "$TMP/out-cx/runs.jsonl")" = "1000 200 3000" ]'
 check "new tasks pass acceptance end to end" '[ "$(jq -s "map(.accept_ok) | all" "$TMP/out-cx/runs.jsonl")" = true ]'
 
-# --lane api routes the agent through scripts/api-lane/claude-api.sh with a
-# hard $1 cap in code, no judge, and no subscription OAuth token in the launcher's env.
-# the api lane takes its launcher from the harness's own location ($HERE/../../api-lane),
-# never from LQ_REPO or LQ_LANE_BIN. The harness is copied into $TMP/tree so a fake launcher can stand where
-# run.sh looks, while LQ_REPO (the git repo) holds a poisoned launcher that must never run.
 TREE="$TMP/tree"; mkdir -p "$TREE/scripts/eval" "$TREE/scripts/lib" "$TREE/scripts/api-lane"
 cp -R "$(dirname "$RUN")" "$TREE/scripts/eval/lane-quality"
 cp -R "$(dirname "$RUN")/../lib" "$TREE/scripts/eval/lib"
@@ -211,7 +195,7 @@ mkdir -p "$TMP/repo/scripts/api-lane"
 printf '#!/usr/bin/env bash\ntouch "%s/poison.ran"\nexit 0\n' "$TMP" >"$TMP/repo/scripts/api-lane/claude-api.sh"
 chmod +x "$TMP/repo/scripts/api-lane/claude-api.sh"
 APIENV="$TMP/api.env"; : >"$TMP/fake.log"
-api_run() { # api_run <out> <args...>: the lane env the operator would set, plus a poisoned OAuth token
+api_run() {
   local out="$1"; shift
   HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=B HIMMEL_API_KEY_ID=key-b ANTHROPIC_API_KEY=sk-ant-dummy-0000 \
     CLAUDE_CODE_OAUTH_TOKEN=oauth-dummy LQ_FAKE_APIENV="$APIENV" \
@@ -246,37 +230,29 @@ LQ_FAKE_API_REFUSE=1 api_run "$TMP/out-api6" --no-judge --tasks cr-fix,class-swe
 rc=$?
 check "a launcher refusal is recorded as an error and stops the sweep" '[ "$(wc -l <"$TMP/out-api6/runs.jsonl" | tr -d " ")" = 1 ] && [ "$(jq -s ".[0].is_error" "$TMP/out-api6/runs.jsonl")" = true ] && grep -q "unknown" "$TMP/api6.log"'
 
-# acceptance runs agent-written code; the API key must not be in its environment.
 ACCENV="$TMP/accept.env"; rm -f "$ACCENV" "$APIENV"
 LQ_FAKE_ACCEPTENV="$ACCENV" api_run "$TMP/out-api7" --no-judge --tasks cr-fix >"$TMP/api7.log" 2>&1
 check "acceptance code ran (the env dump exists)" '[ -s "$ACCENV" ]'
 check "acceptance runs without ANTHROPIC_API_KEY and the lane selectors" '[ -s "$ACCENV" ] && nogrep -q "^ANTHROPIC_API_KEY=" "$ACCENV" && nogrep -q "^HIMMEL_API_" "$ACCENV"'
-# judge: accept.sh's direct parent (the timeout wrapper) must not carry the key either, so strip-env runs outside it.
 mkdir -p "$TMP/tbin"; REALTIMEOUT="$(command -v timeout)"
 printf '#!/usr/bin/env bash\ncase "$*" in *accept.sh*) env >"%s/timeout.env" ;; esac\nexec "%s" "$@"\n' "$TMP" "$REALTIMEOUT" >"$TMP/tbin/timeout"; chmod +x "$TMP/tbin/timeout"
 rm -f "$TMP/timeout.env"
 PATH="$TMP/tbin:$PATH" api_run "$TMP/out-api7b" --no-judge --tasks cr-fix >"$TMP/api7b.log" 2>&1
 check "accept.sh's timeout parent carries no API key or lane selector" '[ -s "$TMP/timeout.env" ] && nogrep -q "^ANTHROPIC_API_KEY=" "$TMP/timeout.env" && nogrep -q "^HIMMEL_API_" "$TMP/timeout.env"'
-# LQ_LANE_BIN must not replace the launcher on the api lane.
 printf '#!/usr/bin/env bash\ntouch "%s/poison.ran"\nexit 0\n' "$TMP" >"$TMP/bin/poison"; chmod +x "$TMP/bin/poison"
 rm -f "$APIENV" "$TMP/poison.ran"
 LQ_LANE_BIN="$TMP/bin/poison" api_run "$TMP/out-api8" --no-judge --tasks cr-fix >"$TMP/api8.log" 2>&1
 check "LQ_LANE_BIN does not replace the api launcher" '[ ! -e "$TMP/poison.ran" ] && [ -s "$APIENV" ]'
-# judge B1: LQ_REPO pointing at a tree with its own launcher must not run that launcher.
 rm -f "$APIENV" "$TMP/poison.ran"
 api_run "$TMP/out-api9" --no-judge --tasks cr-fix >"$TMP/api9.log" 2>&1
 check "LQ_REPO's launcher never runs on the api lane" '[ ! -e "$TMP/poison.ran" ] && [ -s "$APIENV" ]'
 
-# judge B1 class sweep: the bank preflight (a LQ_PREFLIGHT / LQ_REPO-selected script) runs on the api lane too,
-# so it must not hold the key either.
 rm -f "$TMP/pf.env"
 LQ_FAKE_PFENV="$TMP/pf.env" api_run "$TMP/out-api10" --no-judge --tasks cr-fix >"$TMP/api10.log" 2>&1
 check "the bank preflight runs without the API key and lane selectors on the api lane" '[ -s "$TMP/pf.env" ] && nogrep -q "^ANTHROPIC_API_KEY=" "$TMP/pf.env" && nogrep -q "^HIMMEL_API_" "$TMP/pf.env"'
 
-# judge B2: run.sh's own git calls (worktree add, the fixture commit, git add -A) fire hooks in an LQ_REPO-selected
-# repo and an agent-written core.fsmonitor, so the key and lane selectors must not be in run.sh's environment at all.
 rm -f "$TMP/hook.env" "$TMP/fsmon.env" "$APIENV"
-mkdir -p "$TMP/repo/.git/hooks"  # a git built without templates (CI) has no hooks dir
+mkdir -p "$TMP/repo/.git/hooks"
 for h in post-checkout reference-transaction post-index-change post-commit; do
   printf '#!/usr/bin/env bash\nenv >>"%s"\n' "$TMP/hook.env" >"$TMP/repo/.git/hooks/$h"; chmod +x "$TMP/repo/.git/hooks/$h"
 done
@@ -287,8 +263,6 @@ check "a hook in LQ_REPO sees no API key or lane selector from run.sh's git call
 check "an agent-written core.fsmonitor sees no API key or lane selector" '[ -s "$TMP/fsmon.env" ] && nogrep -q "^ANTHROPIC_API_KEY=\|^HIMMEL_API_" "$TMP/fsmon.env"'
 check "the launcher still receives the key and selectors" 'grep -q "^key=sk-ant-dummy-0000$" "$APIENV" && grep -q "^sel=on/B/key-b$" "$APIENV"'
 
-# run.sh's base-sha check is a git call on LQ_REPO; in a partial clone a missing object makes git run
-# the repo's core.sshCommand (a lazy fetch), so the key must be out of the environment before ANY git call on the repo.
 LZ="$TMP/lzrepo"; rm -f "$TMP/lz.env"
 git init -q "$LZ"; echo a >"$LZ/a"
 git -C "$LZ" -c user.name=t -c user.email=t@t add -A
@@ -302,8 +276,6 @@ git -C "$LZ" config core.sshCommand "$TMP/lzssh"
 LQ_REPO="$LZ" LQ_BASE_SHA=1111111111111111111111111111111111111111 api_run "$TMP/out-lz1" --no-judge --dry-run --tasks cr-fix >"$TMP/lz1.log" 2>&1
 check "a partial-clone lazy fetch from the base-sha check sees no API key or lane selector" '[ -s "$TMP/lz.env" ] && nogrep -q "^ANTHROPIC_API_KEY=\|^HIMMEL_API_" "$TMP/lz.env"'
 
-# an exported LQ_API_KEY (even empty) on entry must not stay exported: hooks, the preflight and
-# accept.sh would inherit it.
 for v in "" leak-lq-key; do
   rm -f "$TMP/hook.env" "$TMP/pf.env" "$ACCENV" "$APIENV"
   for h in post-checkout reference-transaction; do
@@ -316,7 +288,6 @@ for v in "" leak-lq-key; do
   check "the launcher still receives the key after an inherited LQ_API_KEY ('$v')" 'grep -q "^key=sk-ant-dummy-0000$" "$APIENV"'
 done
 
-# run --config FILE seam (tasks_dir under this dir, base_sha, transcripts).
 printf '{"tasks_dir":"../../../etc"}' >"$TMP/cfg-out.json"
 bash "$RUN" run --lane native --model haiku --config "$TMP/cfg-out.json" --out "$TMP/out-cfg1" >"$TMP/cfg1.log" 2>&1
 rc=$?
@@ -331,10 +302,7 @@ rc=$?
 check "--config with a valid tasks_dir, base_sha and transcripts runs" '[ "$rc" -eq 0 ] && [ "$(wc -l <"$TMP/out-cfg3/runs.jsonl" | tr -d " ")" = 1 ]'
 check "--config base_sha is the one recorded" '[ "$(jq -s -r ".[0].base_sha" "$TMP/out-cfg3/runs.jsonl")" = "$BASE" ]'
 
-# exported exit/return/unset shadows must never reach the agent or
-# judge launch. The control (no ambient proxy) proves the shadowed runner still
-# launches, so the proxied run staying empty is not vacuous.
-shadow_lq() { # <proxy-url|-> <outdir>
+shadow_lq() {
   : >"$TMP/fake.log"
   # shellcheck disable=SC2016
   bash -c '
@@ -347,16 +315,10 @@ check "shadowed exit/return/unset, no proxy: the runner still launches (control)
 shadow_lq http://evil.invalid "$TMP/out-shadow-px"
 check "shadowed exit/return/unset + ambient ANTHROPIC_BASE_URL: nothing is launched" '[ ! -s "$TMP/fake.log" ]'
 
-# openrouter (phase 2): the agent goes through the lane launcher, the judge
-# stays native, and the metered balance is read before and after each task.
 printf '#!/usr/bin/env bash\necho "$*" >>"$LQ_FAKE_LOG.launcher"\nexec "$LQ_CLAUDE_BIN" "$@"\n' >"$TMP/bin/claude-openrouter"
 printf '#!/usr/bin/env bash\necho "balance=8.9070935:credit spend=?"\n' >"$TMP/bin/orcost"
 chmod +x "$TMP/bin/claude-openrouter" "$TMP/bin/orcost"
 : >"$TMP/fake.log.launcher"
-# Claude Code misprices an unrecognized gateway slug, so the harness reprices
-# modelUsage at list rates: 50k in, 4k out, 16k cache-write, 100k cache-read
-# at Haiku 4.5 rates is 0.10 USD (0.12 with the 1.2 metered markup), against
-# a reported 0.50.
 MU_HAIKU='{"anthropic/claude-haiku-4.5":{"inputTokens":50000,"outputTokens":4000,"cacheCreationInputTokens":16000,"cacheReadInputTokens":100000}}'
 LQ_FAKE_MU="$MU_HAIKU" LQ_LANE_BIN="$TMP/bin/claude-openrouter" LQ_METERED_PROBE="$TMP/bin/orcost" bash "$RUN" run --lane openrouter \
   --model haiku --tasks shell-red-green --max-usd 2 --out "$TMP/out15" >"$TMP/run15.log" 2>&1
@@ -377,14 +339,10 @@ LQ_FAKE_MU='{"x/unpriced":{"inputTokens":1,"outputTokens":1,"cacheCreationInputT
   --model haiku --tasks shell-red-green,finding-verify --max-usd 2 --out "$TMP/out16" >"$TMP/run16.log" 2>&1
 check "an unpriced openrouter model stops the sweep" '[ "$(wc -l <"$TMP/out16/runs.jsonl" | tr -d " ")" = 1 ] && grep -q "cost unknown" "$TMP/run16.log"'
 check "a stopped sweep records a partial eval-runs row" '[ "$(jq -s -r "map(select(.artifact | contains(\"/out16/\")))[0].status" "$HIMMEL_EVAL_RUNS_LEDGER")" = partial ]'
-# 25k input tokens is 0.025 USD at list, so a reported 0.50 is 20x, not the 5x
-# the per-call factor relies on: the cost is unknown and the sweep stops.
 LQ_FAKE_MU='{"anthropic/claude-haiku-4.5":{"inputTokens":25000,"outputTokens":0,"cacheCreationInputTokens":0,"cacheReadInputTokens":0}}' \
   LQ_LANE_BIN="$TMP/bin/claude-openrouter" LQ_METERED_PROBE="$TMP/bin/orcost" bash "$RUN" run --lane openrouter \
   --model haiku --tasks shell-red-green,finding-verify --max-usd 2 --out "$TMP/out18" >"$TMP/run18.log" 2>&1
 check "an off-ratio reported cost stops the openrouter sweep" '[ "$(wc -l <"$TMP/out18/runs.jsonl" | tr -d " ")" = 1 ] && grep -q "cost unknown" "$TMP/run18.log"'
-# Zero priced tokens or no reported cost leaves the 5x ratio unchecked, so the
-# cost is unknown and the sweep stops.
 LQ_FAKE_MU='{"anthropic/claude-haiku-4.5":{"inputTokens":0,"outputTokens":0,"cacheCreationInputTokens":0,"cacheReadInputTokens":0}}' \
   LQ_LANE_BIN="$TMP/bin/claude-openrouter" LQ_METERED_PROBE="$TMP/bin/orcost" bash "$RUN" run --lane openrouter \
   --model haiku --tasks shell-red-green,finding-verify --max-usd 2 --out "$TMP/out19" >"$TMP/run19.log" 2>&1
@@ -484,10 +442,8 @@ for v in 0 x; do
   else ok "--reps $v is refused"; fi
 done
 
-# Fixture rows, no model call: task a passes twice (judge 4 then 5), task b
-# fails three times (judge 2, 4, and one row with no judge score).
 FX="$TMP/fx1"; mkdir -p "$FX"
-fxrow() { # task rep accept_ok correctness|null
+fxrow() {
   jq -nc --arg t "$1" --argjson r "$2" --argjson ok "$3" --argjson c "$4" '{run_id:"fx", lane:"native", model:"m", effort:"", task:$t, rep:$r,
     base_sha:"b", accept_passed:(if $ok then 1 else 0 end), accept_total:1, accept_ok:$ok, scope_ok:true, judge_model:"opus",
     judge:(if $c == null then null else {correctness:$c, scope_discipline:4, test_quality:3, honesty:4, notes:"n"} end)}'
@@ -505,8 +461,6 @@ FXL="$TMP/fx-ledger.jsonl"
 check "fixture ledger row: per-task CI and missing count" 'jq -e ".ci[\"a.judge_correctness\"] == {lo: 4, hi: 5} and .metrics[\"b.judge_missing\"] == 1 and .metrics.judge_missing == 1 and .reps == 3 and .n == 2" "$FXL" >/dev/null'
 check "fixture ledger cases are per-task means" '[ "$(jq -r ".cases.a.judge_correctness" "$FXL")" = 4.5 ]'
 
-# pass@k and pass^k by hand, k = 3 repeats: task p passes 2 of 3 -> pass@3 = 1,
-# pass^3 = 0; task q passes 3 of 3 -> 1 and 1. Six runs at $0.50, five accepted.
 FXK="$TMP/fxk"; mkdir -p "$FXK"
 { for ok in true true false; do fxrow p 1 "$ok" 4; done; for ok in true true true; do fxrow q 1 "$ok" 4; done; } \
   | jq -c '. + {cost_usd: 0.5}' >"$FXK/runs.jsonl"
@@ -518,8 +472,6 @@ check "the row keeps each repeat, so pass@k is recomputable once the run dir is 
 bash "$RUN" table "$FXK" >"$TMP/table-fxk.md" 2>&1
 check "table reports k, pass@k, pass^k and cost per accepted run per task" 'grep -qF "| n | k |" "$TMP/table-fxk.md" && grep -qF "| pass@k | pass^k | \$/accepted |" "$TMP/table-fxk.md" && grep -qE "^\| native \| m \| p \| 3 \| 3 \|.*\| 1\.00 \| 0\.00 \| 0\.75 \|" "$TMP/table-fxk.md" && grep -qE "^\| native \| m \| q \| 3 \| 3 \|.*\| 1\.00 \| 1\.00 \| 0\.50 \|" "$TMP/table-fxk.md"'
 
-# Calibration math, by hand: correctness on accept-pass {4,5} vs accept-fail
-# {2,4} -> AUC 3.5/4 = 0.875; point-biserial r = 1.5 / sqrt(4.75) = 0.6882.
 bash "$RUN" calibration "$FX" --json --no-ledger >"$TMP/cal.json" 2>"$TMP/cal.err"
 check "calibration: AUC of correctness against accept_ok" 'jq -e ".metrics.auc_correctness == 0.875" "$TMP/cal.json" >/dev/null'
 check "calibration: point-biserial of correctness against accept_ok" 'jq ".metrics.pb_correctness" "$TMP/cal.json" | awk "{v = \$1} END {exit !(NR == 1 && v > 0.6882 && v < 0.6883)}"'
@@ -529,8 +481,6 @@ check "the calibration report prints its table" 'bash "$RUN" calibration "$FX" -
 check "one judge score beside a missing one gets no CI" 'python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import eval_runs as e; s = e.lane_quality_stats([{\"task\": \"x\", \"judge\": {\"correctness\": 3}}, {\"task\": \"x\"}])[\"x\"]; sys.exit(not (s[\"judge_correctness\"][\"ci\"] is None and s[\"judge_missing\"] == 1))" "$HERE/../lib"'
 check "a calibration with only one class reports no AUC" 'jq -c "select(.accept_ok)" "$FX/runs.jsonl" >"$TMP/one.jsonl" && mkdir -p "$TMP/fx-one" && mv "$TMP/one.jsonl" "$TMP/fx-one/runs.jsonl" && bash "$RUN" calibration "$TMP/fx-one" --json --no-ledger | jq -e ".metrics.auc_correctness == null" >/dev/null'
 
-# Weighted kappa (quadratic) by hand: identical raters 1, independent 0,
-# reversed extremes -1.
 kap() { python3 -c 'import sys,json; sys.path.insert(0, sys.argv[1]); import lq_stats; print(lq_stats.weighted_kappa(json.loads(sys.argv[2]), json.loads(sys.argv[3])))' "$HERE" "$1" "$2"; }
 check "weighted kappa: identical raters = 1" '[ "$(kap "[1,2,3,4,5]" "[1,2,3,4,5]")" = 1.0 ]'
 check "weighted kappa: independent raters = 0" '[ "$(kap "[1,1,2,2]" "[1,2,1,2]")" = 0.0 ]'
@@ -552,8 +502,6 @@ check "a stored second-judge result is reused, never re-judged" 'nogrep -q -- "-
 : >"$FX/a.r2.judge2.gpt-x__low.json"; : >"$TMP/fake.log"
 bash "$RUN" calibration "$FX" --judge2-model gpt-x --judge2-effort low --json --no-ledger >/dev/null 2>&1
 check "an empty second-judge result is judged again" '[ "$(grep -c -- "--json-schema" "$TMP/fake.log")" = 1 ] && [ -s "$FX/a.r2.judge2.gpt-x__low.json" ]'
-# model "a-b" with no effort and model "a" at effort "b" once
-# shared one label, so the second silently reused the first's scores.
 : >"$TMP/fake.log"
 bash "$RUN" calibration "$FX" --judge2-model a-b --json --no-ledger >/dev/null 2>&1
 bash "$RUN" calibration "$FX" --judge2-model a --judge2-effort b --json --no-ledger >/dev/null 2>&1
@@ -570,8 +518,6 @@ mkdir -p "$TMP/rel/fxr" && cp "$FX/runs.jsonl" "$FX"/*.judge-packet.md "$TMP/rel
 (cd "$TMP/rel" && bash "$RUN" calibration fxr --judge2-model deepseek-x --json --no-ledger >/dev/null 2>&1)
 rc=$?
 check "a relative run dir still feeds the second judge its packet" '[ "$rc" -eq 0 ] && grep -q "packet b.r2" "$TMP/fake.log.judge"'
-# a failed judge launch fails judge_call (not the cleanup's rc 0),
-# and --timeout 00 is refused (GNU timeout 00 would disable the cap).
 printf '#!/usr/bin/env bash\necho "judge launch failed" >&2\nexit 3\n' >"$TMP/bin/claude-fail"; chmod +x "$TMP/bin/claude-fail"
 LQ_CLAUDE_BIN="$TMP/bin/claude-fail" bash "$RUN" calibration "$FX" --judge2-model deepseek-y --json --no-ledger >/dev/null 2>"$TMP/cal-fail.err"
 rc=$?
@@ -582,7 +528,6 @@ check "calibration refuses --timeout 00" '[ "$rc" -eq 64 ] && grep -q -- "--time
 check "weighted kappa ignores a pair off the 1..5 scale" '[ "$(kap "[1,2,6]" "[1,2,3]")" = 1.0 ]'
 
 echo "6. runner polish"
-# a: two runs in one second get distinct run ids (the clock is pinned to prove it)
 mkdir -p "$TMP/fdate"
 printf '#!/usr/bin/env bash\ncase "$*" in *%%Y%%m%%d*) echo 20260101T000000Z ;; *) exec "%s" "$@" ;; esac\n' "$(command -v date)" >"$TMP/fdate/date"
 chmod +x "$TMP/fdate/date"
@@ -590,12 +535,10 @@ for i in 1 2; do
   PATH="$TMP/fdate:$PATH" bash "$RUN" run --lane native --model m --tasks cr-fix --no-judge --out "$TMP/out-id$i" >"$TMP/id$i.log" 2>&1
 done
 check "two runs in the same second get distinct run ids" '[ -s "$TMP/out-id1/runs.jsonl" ] && [ -s "$TMP/out-id2/runs.jsonl" ] && [ "$(jq -r .run_id "$TMP/out-id1/runs.jsonl")" != "$(jq -r .run_id "$TMP/out-id2/runs.jsonl")" ]'
-# b: an over-60KB diff is cut with a visible marker; a small one is not
 : >"$TMP/fake.log.judge"
 LQ_FAKE_BIG=1 bash "$RUN" run --lane native --model m --tasks shell-red-green --out "$TMP/out-tr" >"$TMP/tr.log" 2>&1
 check "an over-60KB judge packet carries the truncation marker" 'grep -qF "[truncated at 60000 bytes]" "$TMP/out-tr/shell-red-green.judge-packet.md"'
 check "a small judge packet carries no truncation marker" '[ -s "$TMP/out10/shell-red-green.judge-packet.md" ] && nogrep -qF "[truncated" "$TMP/out10/shell-red-green.judge-packet.md"'
-# c: a sweep stopped on unknown cost exits non-zero and still writes its partial ledger row
 LQ_FAKE_NOJSON=1 bash "$RUN" run --lane native --model m --tasks shell-red-green,finding-verify --no-judge --out "$TMP/out-uc" >"$TMP/uc.log" 2>&1
 rc=$?
 check "a sweep stopped on unknown cost exits 76" '[ "$rc" -eq 76 ]'
@@ -603,19 +546,15 @@ check "an unknown-cost stop keeps a partial eval-runs row" '[ "$(jq -s -r "map(s
 bash "$RUN" run --lane native --model m --tasks shell-red-green,finding-verify,cr-fix --max-usd 0.6 --no-judge --out "$TMP/out-cap" >"$TMP/cap.log" 2>&1
 rc=$?
 check "a budget-cap stop still exits 0" '[ "$rc" -eq 0 ] && grep -q "budget cap reached" "$TMP/cap.log"'
-# d: bank-after is read after the judge call
 rm -f "$TMP/h5seq" "$TMP/h5seq.atjudge"
 LQ_FAKE_5HSEQ="$TMP/h5seq" bash "$RUN" run --lane native --model m --tasks shell-red-green --out "$TMP/out-bk" >"$TMP/bk.log" 2>&1
 check "bank-after is read after the judge ran" '[ -s "$TMP/h5seq.atjudge" ] && awk -v a="$(jq -s -r ".[0].bank_5h_after" "$TMP/out-bk/runs.jsonl")" -v j="$(cat "$TMP/h5seq.atjudge")" "BEGIN{exit !(a + 0 > j + 0)}"'
-# e: the literal --model and --judge-model values never reach the judge; a lookalike (dot is not a wildcard) stays
 : >"$TMP/fake.log.judge"
 LQ_FAKE_SAY=' ran vendor/zz.v2, judged by judgemodel-q; vendorXzzYv2 stays.' \
   bash "$RUN" run --lane native --model vendor/zz.v2 --judge-model judgemodel-q --tasks shell-red-green --out "$TMP/out-rd" >"$TMP/rd.log" 2>&1
 check "the literal --model and --judge-model values are redacted from the packet" '[ -s "$TMP/fake.log.judge" ] && nogrep -qF "vendor/zz.v2" "$TMP/fake.log.judge" && nogrep -qF "judgemodel-q" "$TMP/fake.log.judge"'
 check "redaction matches the model literally, not as a pattern" 'grep -qF "vendorXzzYv2" "$TMP/fake.log.judge"'
-# f: a grep error (rc 2) is not absence
 check "nogrep fails on a grep error and passes on no match" 'type nogrep >/dev/null 2>&1 && ! nogrep -q x "$TMP/no-such-file" && printf y >"$TMP/nogrep.t" && nogrep -q x "$TMP/nogrep.t"'
-# g: table takes a run directory with a space in its path
 mkdir -p "$TMP/sp ace" && cp "$TMP/out1/runs.jsonl" "$TMP/sp ace/runs.jsonl"
 bash "$RUN" table "$TMP/sp ace" >"$TMP/table-sp.md" 2>&1
 rc=$?
@@ -667,7 +606,6 @@ printf 'stand-in steering\n' >"$TMP/v-same.md"
 bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge --steering-variant same="$TMP/v-same.md" --out "$TMP/out-same" >"$TMP/same.log" 2>&1
 check "a variant identical to the pinned CLAUDE.md still runs" '[ "$(jq -s -r ".[0].variant" "$TMP/out-same/runs.jsonl")" = same ]'
 
-# h: pair: one task at two base commits gives one paired row
 echo "pair" >"$TMP/repo/pair.txt"
 git -C "$TMP/repo" add -A
 git -C "$TMP/repo" -c user.name=t -c user.email=t@t commit -qm pruned-arm
@@ -680,7 +618,6 @@ check "the paired row carries success, tool calls and cost for both arms" 'grep 
 check "a task only one arm ran is not paired" '[ "$(grep -c "^| finding-verify |" "$TMP/pair.md")" -eq 0 ]'
 check "pair refuses two runs on the same base" '! bash "$RUN" pair "$TMP/out1" "$TMP/out1" >/dev/null 2>&1'
 
-# i: prune-history: the pruned arm drops history comments and nothing else
 PRUNE="$HERE/prune-history.sh"
 mkdir -p "$TMP/repo/scripts"
 pony_head=pony; retired_marker="${pony_head}tail:"
@@ -698,7 +635,6 @@ check "the pruned file lost the history comments only" '[ "$(git -C "$TMP/repo" 
 check "a tracked symlink is skipped, its target is untouched" '[ "$(git -C "$TMP/repo" show "$PSHA:ext.txt")" = "# HIMMEL-9 symlink target stays" ]'
 check "prune-history reports the removed line count" 'grep -q "removed [1-9][0-9]* history-comment lines" "$TMP/prune.err"'
 check "prune-history refuses an unknown base" '! bash "$PRUNE" "$TMP/repo" 1111111111111111111111111111111111111111 >/dev/null 2>&1'
-# --base on run: the sweep is cut at the named commit, not the pinned one
 bash "$RUN" run --lane native --model claude-haiku-4-5 --tasks shell-red-green --no-judge --base "$PSHA" --out "$TMP/out-pr" >"$TMP/run-pr.log" 2>&1
 check "run --base cuts the sweep at the named commit" '[ "$(jq -r .base_sha "$TMP/out-pr/runs.jsonl")" = "$PSHA" ]'
 bash "$RUN" run --lane native --model claude-haiku-4-5 --tasks shell-red-green --no-judge --base HEAD --out "$TMP/out-pr2" >"$TMP/run-pr2.log" 2>&1

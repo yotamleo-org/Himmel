@@ -99,41 +99,12 @@ if [ -z "$CORPUS_ROOT" ]; then
   exit 1
 fi
 
-# A typoed/nonexistent CORPUS_ROOT would be silently
-# accepted here -- `mkdir -p "$OUT_DIR"` below happily creates the whole path
-# tree, so `graphify update` then runs (successfully, exit 0) against a
-# directory containing nothing, forever, while the real corpus's graph goes
-# stale unalerted. That is the exact false-benign "silently not-done" class
-# exit 3/4/5 exist to eliminate. Fail LOUDLY before creating anything: the
-# corpus root must already exist (OUT_DIR underneath it need not -- that's
-# what mkdir -p is for).
 if [ ! -d "$CORPUS_ROOT" ]; then
   echo "ast-update: FAILED -- CORPUS_ROOT=$CORPUS_ROOT does not exist (or is not a directory) -- this is a real filesystem failure, NOT a lock-held skip; exiting 3, not 4" >&2
   exit 3
 fi
 
-# Resolve the SAME out dir graphify itself will write to (see GRAPHIFY_OUT
-# note above): a relative GRAPHIFY_OUT joins under corpus-root (default:
-# "graphify-out" -> "$CORPUS_ROOT/graphify-out"); an absolute path (POSIX
-# "/..." or a Windows drive letter "C:/..."/"C:\...") is used as-is.
-# `${VAR-default}`, NOT `${VAR:-default}` (CR r5): upstream's
-# `os.environ.get("GRAPHIFY_OUT", "graphify-out")` defaults only on ABSENT and
-# preserves an exported empty string, which pathlib joins away so graphify
-# writes the corpus root itself. `:-` would substitute "graphify-out" and lock a
-# directory nobody is writing. Preserving the empty value makes OUT_DIR
-# "$CORPUS_ROOT/", i.e. the corpus root -- the same place graphify picks.
 _graphify_out_name="${GRAPHIFY_OUT-graphify-out}"
-# An EMPTY GRAPHIFY_OUT is refused here too (CR r9). Upstream would resolve it
-# to the corpus root itself -- pathlib joins an empty segment away -- so
-# honouring it means running graphify against a corpus whose "out dir" IS the
-# corpus, scattering graph.json/manifest.json/cache into the source tree and
-# taking the promote lock at <corpus>/.promote.lock. An earlier revision kept
-# it on the grounds that matching upstream is what keeps the two workers on one
-# directory. That reasoning was wrong: what the two workers must agree on is the
-# directory they operate on, and BOTH refusing is agreement. The semantic side
-# already refuses an empty value via its name check, so refusing here keeps
-# them consistent AND stops the write. An empty value is a misconfiguration,
-# not a mode.
 if [ -z "$_graphify_out_name" ]; then
   echo "ast-update: FAILED -- GRAPHIFY_OUT is set but EMPTY, which would resolve the out dir to the corpus root itself and write graph artifacts into the source tree. Unset it, or set a directory name. Exiting 3, not 4" >&2
   exit 3
@@ -141,14 +112,6 @@ fi
 case "$_graphify_out_name" in
   /*|[A-Za-z]:[/\\]*) OUT_DIR="$_graphify_out_name" ;;
   *)
-    # A RELATIVE override must be a single directory NAME, matching what
-    # refresh-graph-map.sh accepts (CR r12). Without this the workers disagreed
-    # again: `GRAPHIFY_OUT=foo/bar` was refused by the semantic worker's name
-    # check while this one kept updating, so semantic refreshes would fail
-    # forever with the structural worker looking healthy. `../out` was worse than
-    # a disagreement -- it resolves OUTSIDE the corpus root, so the lock and
-    # the write would land somewhere the operator never named. The absolute
-    # form stays supported: this worker runs graphify in place and can honour it.
     case "$_graphify_out_name" in
       [!A-Za-z0-9]*|*[!A-Za-z0-9._-]*)
         echo "ast-update: FAILED -- a relative GRAPHIFY_OUT must be a single directory name matching [A-Za-z0-9][A-Za-z0-9._-]* (got '$_graphify_out_name'); refresh-graph-map.sh applies the same rule, and a multi-segment or dot-dot value would put the two cadence workers on different directories. Exiting 3, not 4" >&2
@@ -156,43 +119,16 @@ case "$_graphify_out_name" in
     esac
     OUT_DIR="$CORPUS_ROOT/$_graphify_out_name" ;;
 esac
-# Refuse to write into somebody's SOURCE directory (CR r10). The semantic worker
-# gained this guard first; without the mirror, GRAPHIFY_OUT=docs made the two
-# workers DISAGREE -- the semantic side refusing while this one happily ran
-# `graphify update` and scattered graph.json/manifest.json into <corpus>/docs.
-# The whole point of resolving GRAPHIFY_OUT identically is that both workers act on
-# one directory, so they have to refuse the same ones too.
-#
-# Same shape as refresh-graph-map.sh's: only an override is checked (the
-# conventional <corpus>/graphify-out is the out dir by definition), and the dir
-# may be absent, empty, or carry graphify's own namespaced control files -- a
-# `graphify update` writes `.graphify_root` (watch.py) on every path that
-# produces a graph, so a real out dir always has one. Unmatched globs expand
-# literally and fail `-e`.
-# A SYMLINK at an overridden out dir escapes the corpus, exactly as on the
-# semantic worker (CR r14) -- `-d` follows the link, so the write would land
-# wherever it points. `-L` sees the link itself.
 if [ "$OUT_DIR" != "$CORPUS_ROOT/graphify-out" ] && [ -L "$OUT_DIR" ]; then
   echo "ast-update: FAILED -- GRAPHIFY_OUT is overridden to '$GRAPHIFY_OUT' and $OUT_DIR is a SYMLINK, which would place the graph write outside the directory named. Point it at a real directory. Exiting 3, not 4" >&2
   exit 3
 fi
 if [ "$OUT_DIR" != "$CORPUS_ROOT/graphify-out" ] && [ -d "$OUT_DIR" ]; then
   _out_is_graphify=0
-  # `.graphify_*` with the UNDERSCORE, not `.graphify*` (CR r11). Every out-dir
-  # control file graphify writes is underscored -- .graphify_root,
-  # .graphify_build.json, .graphify_semantic_marker, .graphify_analysis.json,
-  # .graphify_labels.json, .graphify_promoted_version -- while the CORPUS-side
-  # file this repo puts at a source root, `.graphify-corpus-ignore`
-  # is hyphenated. A looser glob would accept that as proof of
-  # ownership, so a source tree carrying one could be adopted and have its
-  # cache and manifest destroyed: the guard defeated by a file this very repo
-  # tells operators to create.
   for _marker in "$OUT_DIR"/.graphify_* "$OUT_DIR"/.promote* \
                  "$OUT_DIR"/.cache.previous.*; do
     if [ -e "$_marker" ]; then _out_is_graphify=1; break; fi
   done
-  # Fail closed when the directory cannot be listed (CR r14) -- an unreadable
-  # dir must not read as empty, i.e. as safe to write into.
   if ! _out_listing=$(ls -A "$OUT_DIR" 2>/dev/null); then
     echo "ast-update: FAILED -- $OUT_DIR exists but could not be listed (permissions?), so its contents cannot be checked before writing graph artifacts into it. Exiting 3, not 4" >&2
     exit 3
@@ -207,10 +143,6 @@ PROMOTE_LOCK="$OUT_DIR/.promote.lock"
 PROMOTE_LOCK_HELD=0
 PROMOTE_LOCK_TOKEN=""
 
-# _promote_lock_release -- owner-tokened, identical rationale to refresh-
-# graph-map.sh's _promote_lock_release: never rm -rf a lock we don't
-# currently own (e.g. taken over by the semantic side's own crashed-holder
-# reclaim while we were paused/killed).
 # shellcheck disable=SC2329,SC2317  # invoked indirectly via `trap ... EXIT` below; shellcheck's reachability check misses it (whole function + its body) once an early exit precedes the script's end
 _promote_lock_release() {
   local cur=""
@@ -228,12 +160,6 @@ _promote_lock_release() {
 }
 trap '_promote_lock_release' EXIT
 
-# A swallowed `mkdir -p` failure here would fall
-# through into the lock mkdir below, whose failure (parent missing) was then
-# misread as "lock held" -> exit 4 forever, hiding a real, permanent,
-# operator-actionable path/permission failure behind the benign-skip code.
-# Check it explicitly and fail LOUDLY with a DISTINCT code (see header).
-# A test on the station never rewrites the real graph; only exit 77 refuses.
 _door_rc=0
 bash "$(dirname "${BASH_SOURCE[0]}")/../lib/test-run-guard" check ast-update "$OUT_DIR" || _door_rc=$?
 [ "$_door_rc" -ne 77 ] || exit 77
@@ -242,32 +168,6 @@ if ! _out_err=$(mkdir -p "$OUT_DIR" 2>&1 1>/dev/null); then
   exit 3
 fi
 
-# SKIP-not-wait (see header): a single mkdir attempt, retried ONCE on
-# failure before classifying. mkdir is the same atomic acquire arbiter
-# refresh-graph-map.sh uses. Same masking risk as above: mkdir failing does
-# NOT always mean "the lock dir already exists" -- it can also mean
-# permissions/read-only/etc on $OUT_DIR itself. Distinguish by checking
-# whether the lock dir actually exists after the failure.
-#
-# TOCTOU: mkdir can fail
-# because the lock is genuinely held, and the holder can then RELEASE it
-# before the -d test runs -- the -d test then sees no lock dir and this
-# misreads a benign contention event as exit 3 (real filesystem failure),
-# inverting the header's documented contract on an hourly cadence.
-#
-# The fix is to make `-d false` mean RETRY rather than "filesystem failure".
-# The two outcomes are distinguishable by what the NEXT mkdir does: if the
-# holder really did release, the retry acquires; if the path is genuinely
-# broken (permissions, read-only mount, vanished parent), every attempt
-# fails with the dir still absent. So loop while `-d` is false, and classify
-# only on the two states that are self-consistent:
-#   mkdir failed AND -d true  -> genuinely held      -> exit 4 (benign skip)
-#   mkdir failed AND -d false, 3x in a row -> real fs failure -> exit 3
-# Each extra iteration would need a fresh holder to acquire AND release
-# inside the window, so three attempts closes the race in practice without
-# turning skip-not-wait into a wait. On success we hold the lock ourselves
-# and fall through to the normal path below (owner token, mandatory
-# "acquired" stamp -- neither is skipped).
 _lock_acquired=0
 for _lock_try in 1 2 3; do
   # prim-ok: shared owner-token directory protocol with semantic refresh; with_lock would neither interoperate nor preserve skip-not-wait.
@@ -275,19 +175,9 @@ for _lock_try in 1 2 3; do
     _lock_acquired=1
     break
   fi
-  # Genuinely held -- no retry can help, and waiting is not this script's
-  # contract. Stop and let the classification below report the skip.
   if [ -d "$PROMOTE_LOCK" ]; then break; fi
 done
 if [ "$_lock_acquired" -eq 0 ]; then
-  # SYMLINK FIRST (CR r4). Both sides of this protocol acquire by `mkdir`, so
-  # the lock path is always a REAL directory when it is ours -- a symlink there
-  # is foreign and permanent, and it defeats both classifiers below in opposite
-  # ways: one pointing AT a directory satisfies `-d` and reads as "held by a
-  # semantic refresh", while a DANGLING one fails `-e` (which follows the link)
-  # and then passes the sibling writability probe as "contention". Either way an
-  # hourly worker would skip forever under the benign code. `-L` is the only test
-  # that sees the link itself.
   if [ -L "$PROMOTE_LOCK" ]; then
     echo "ast-update: FAILED -- $PROMOTE_LOCK is a SYMLINK, but this lock is only ever acquired as a real directory (mkdir), so it can never be acquired here; this is a permanent conflict, NOT a lock-held skip. Remove it. Exiting 3, not 4" >&2
     exit 3
@@ -296,36 +186,10 @@ if [ "$_lock_acquired" -eq 0 ]; then
     echo "ast-update: structural refresh SKIPPED -- promote lock $PROMOTE_LOCK held by a semantic refresh (skip-not-wait; retried on this corpus's next scheduled structural run)" >&2
     exit 4
   fi
-  # The lock dir is absent yet mkdir kept failing. Retrying only NARROWS that
-  # race (CR r2) -- `-d` is simply the wrong oracle, because it asks about the
-  # lock (which another process owns and can change under us) when the question
-  # is about the FILESYSTEM (which nobody else is mutating). Ask the real
-  # question directly: can OUT_DIR accept a directory at all? A success means
-  # the path is healthy, so every failed acquire above was contention, and
-  # reporting a filesystem failure would be a false alarm on an hourly cadence.
-  # Only a probe that ALSO fails justifies exit 3. This closes the TOCTOU rather
-  # than shrinking it: exit 3 no longer depends on winning any race.
-  # A non-directory sitting on the lock path (a stray regular file, a symlink)
-  # makes mkdir fail EEXIST forever while `-d` stays false and OUT_DIR remains
-  # perfectly writable -- so the probe below would call it contention and this
-  # worker would skip every hour, permanently, reporting the benign code (CR r3
-  # codex-2). That is the exact false-benign class exit 3 exists for, and it is
-  # name-specific, so no probe of a SIBLING path can see it. Check the lock path
-  # itself first.
-  # Re-test `! -d` rather than trusting the earlier check (CR r11): another
-  # process can create the legitimate lock DIRECTORY in the window between
-  # them, and reporting that as a permanent non-directory conflict would turn
-  # ordinary contention into a loud failure. If it became a directory, fall
-  # through to the probe, which classifies it as contention (exit 4).
   if [ -e "$PROMOTE_LOCK" ] && [ ! -d "$PROMOTE_LOCK" ]; then
     echo "ast-update: FAILED -- $PROMOTE_LOCK exists but is NOT a directory, so the lock can never be acquired; this is a permanent filesystem conflict, NOT a lock-held skip. Remove it. Exiting 3, not 4" >&2
     exit 3
   fi
-  # $$-$RANDOM, not $$ alone (CR r7): a probe dir left behind by a failed
-  # cleanup would collide on PID reuse, and mkdir failing on that stale
-  # directory would report a filesystem failure on a perfectly healthy path --
-  # the same false verdict this probe exists to prevent, inverted. Same idiom
-  # as the owner token below.
   _lock_probe="$PROMOTE_LOCK.probe.$$-$RANDOM"
   # prim-ok: this probes directory writability, not lock ownership; with_lock cannot distinguish the filesystem failure.
   if mkdir "$_lock_probe" 2>/dev/null; then
@@ -343,10 +207,6 @@ if ! printf '%s\n' "$PROMOTE_LOCK_TOKEN" > "$PROMOTE_LOCK/owner" 2>/dev/null; th
   echo "ast-update: promote lock acquired but its owner token could not be written ($PROMOTE_LOCK/owner) -- released again, nothing run" >&2
   exit 2
 fi
-# Mandatory (not optional): without this stamp, refresh-graph-map.sh's
-# crashed-holder grace window (~5 polls with no readable "acquired" stamp)
-# treats our lock as a crashed holder and takes it over mid-write. A failed
-# write must not leave a stampless lock behind -- release it and fail loudly.
 if ! _stamp_err=$( { date -u +%s > "$PROMOTE_LOCK/acquired"; } 2>&1 1>/dev/null ); then
   rm -rf "$PROMOTE_LOCK" 2>/dev/null || true
   echo "ast-update: FAILED to write acquired stamp ($PROMOTE_LOCK/acquired) -- $_stamp_err -- this is a real filesystem failure, NOT a lock-held skip; exiting 3, not 4" >&2
@@ -354,12 +214,6 @@ if ! _stamp_err=$( { date -u +%s > "$PROMOTE_LOCK/acquired"; } 2>&1 1>/dev/null 
 fi
 PROMOTE_LOCK_HELD=1
 
-# Heartbeat. A forced full run can hold the lock ~18 min, past refresh-graph-map.sh's 600s stale floor, so without a sign of
-# life a refresh would judge the lock stale and take it over mid-run. A
-# background loop rewrites <lock>/heartbeat every N seconds; refresh-graph-map.sh
-# judges staleness from the newer of `acquired` and `heartbeat`. The loop ends
-# when this script dies (kill -0 on its pid) or the lock stops being ours, so a
-# dead holder's heartbeat stops and it is still taken over after the floor.
 _hb_secs="${GRAPHIFY_PROMOTE_LOCK_HEARTBEAT_SECONDS:-60}"
 case "$_hb_secs" in ''|*[!0-9]*) _hb_secs=60 ;; esac
 [ "$((10#$_hb_secs))" -gt 0 ] || _hb_secs=60
@@ -368,22 +222,11 @@ _hb_parent=$$
   while kill -0 "$_hb_parent" 2>/dev/null; do
     sleep "$_hb_secs"
     [ "$(cat "$PROMOTE_LOCK/owner" 2>/dev/null)" = "$PROMOTE_LOCK_TOKEN" ] || exit 0
-    # Temp file then rename: a plain `>` truncates first, and a refresh reading
-    # the empty file would fall back to the old stamp and take a live lock.
     { date -u +%s > "$PROMOTE_LOCK/heartbeat.tmp" && mv -f "$PROMOTE_LOCK/heartbeat.tmp" "$PROMOTE_LOCK/heartbeat"; } 2>/dev/null || true
   done
 ) >/dev/null 2>&1 &
 PROMOTE_HEARTBEAT_PID=$!
 
-# Capture graphify's own exit status instead of propagating it unchanged
-# (set -e would otherwise make this script's own exit code just BE whatever
-# `graphify update` exits with) -- graphify can itself exit 4 for reasons of
-# its own, which would then misread as this script's reserved benign
-# lock-skip. Remap any non-zero graphify exit to the fixed sentinel 5 (see
-# header); the real code is logged, never reused as our own exit status.
-# GRAPHIFY_NO_AUTO_REFRESH=1: an unattended graphify run otherwise
-# rewrites the user's ~/.claude / ~/.codex / ~/.hermes skill dirs on a version
-# mismatch; skill refresh stays an explicit himmel-update step.
 export GRAPHIFY_NO_AUTO_REFRESH=1
 _caller_executable() {
   local path
@@ -403,11 +246,6 @@ if ! _nice_bin=$(_caller_executable nice); then
   exit 5
 fi
 
-# Shrink guard: `graphify update` re-extracts code files and
-# replaces their nodes, dropping the `_origin: semantic` nodes attached to them
-# (245 nodes lost at the 2026-10-16 09:15 tick). Snapshot the live graph, and
-# after a successful update put back every semantic item the rebuild lost
-# (semantic-merge.py restore).
 _pre_ast="$OUT_DIR/.graph.pre-ast.json"
 if [ -f "$_pre_ast" ] \
    && ! python3 "$(dirname "${BASH_SOURCE[0]}")/semantic-merge.py" restore --out "$OUT_DIR" --before "$_pre_ast" --root "$CORPUS_ROOT"; then
@@ -454,8 +292,6 @@ set +e
 _graphify_rc=$?
 set -e
 if [ -f "$_pre_ast" ]; then
-  # A snapshot the script could not use is the only copy of the semantic data:
-  # keep it under a name the next run does not delete.
   _kept="$OUT_DIR/graph.pre-ast.kept.json"
   if [ "$_graphify_rc" -eq 0 ] && [ -f "$OUT_DIR/graph.json" ] \
      && ! python3 "$(dirname "${BASH_SOURCE[0]}")/semantic-merge.py" restore --out "$OUT_DIR" --before "$_pre_ast" --root "$CORPUS_ROOT" --rebuilt; then
@@ -474,12 +310,6 @@ if [ -f "$_pre_ast" ]; then
     rm -f "$_pre_ast"
   fi
 fi
-# The rebuild rewrites graph.json in place, which drops the harden's shell
-# sources/calls edges, so re-apply the harden while the promote
-# lock is still held. Fail-soft like semantic-update.sh: harden-graph.py writes
-# graph.json atomically, so a failure leaves the rebuilt graph standing and the
-# tick still succeeds; the next refresh re-hardens it. A graphify that left no
-# graph.json (this suite's older stubs) has nothing to harden.
 if [ "$_graphify_rc" -eq 0 ] && [ -f "$OUT_DIR/graph.json" ]; then
   python3 "$(dirname "${BASH_SOURCE[0]}")/harden-graph.py" --out "$OUT_DIR" --root "$CORPUS_ROOT" >&2 \
     || echo "ast-update: WARN harden-graph.py failed; the rebuilt graph stands, the next refresh re-hardens it" >&2

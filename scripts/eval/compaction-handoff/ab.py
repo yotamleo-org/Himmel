@@ -43,19 +43,16 @@ import threading
 import time
 import uuid
 
-# billed-opt-in: HIMMEL_BILLED_OK
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.realpath(os.path.join(HERE, "..", "..", ".."))
 W_IN, W_CC, W_CR, W_OUT = 1.0, 1.25, 0.1, 5.0
 CEIL = {"a": 200000, "b": 450000, "c": 450000}
 HANDOFF_SHARE = 0.75
-# --autocompact N fires below N: measured on a real arm a run, three autocompacts at 170369, 167937 and 164367
-# tokens for N=200000 (0.82-0.85 of N). A compaction counts as the real trigger from 0.75 of N upward.
 FIRE_MIN = 0.75
 MAX_HANDOFFS = 3
 SUMMARY_TOKENS = 5000
-USD_PER_EQ = 3e-6   # sonnet input $3 per Mtok: prices a stopped segment, which has no result event to read a cost from
-MIN_SEGMENT_USD = 1.0   # a hand-off segment is not launched with less of the run's cap than this
+USD_PER_EQ = 3e-6
+MIN_SEGMENT_USD = 1.0
 HANDOFF_PROMPT = ("Your context is nearly full and this session ends here. Write HANDOFF.md in the current directory so a fresh "
                   "session can finish the task without this conversation: the task as you were given it, every ruling and token "
                   "verbatim, what is done, what is left, and anything half-finished. Then stop.")
@@ -88,7 +85,6 @@ def claude_bin():
     return os.environ.get("AB_CLAUDE", "claude")
 
 
-# ------------------------------------------------------------------ stream parsing
 def read_events(path):
     out = []
     try:
@@ -184,7 +180,6 @@ def defect_counts(paths):
     return total
 
 
-# ------------------------------------------------------------------ one run
 def build_cmd(prompt, model, effort, ceiling, max_usd, session=None, resume=None):
     c = [claude_bin(), "-p", prompt, "--model", model, "--effort", effort, "--autocompact", str(ceiling),
          "--permission-mode", "acceptEdits", "--output-format", "stream-json", "--verbose",
@@ -197,21 +192,20 @@ def run_segment(argv, cwd, stream, timeout, stop_at=None, stdin_text=None):
     """Run one claude process, teeing its stream to `stream`. With stop_at, stop it (SIGTERM) the
     moment an assistant message shows a context at or past it. -> (stopped, timed_out, wall_s)."""
     env = dict(os.environ)
-    env.pop("CLAUDE_CODE_AUTO_COMPACT_WINDOW", None)   # outranks --autocompact
+    env.pop("CLAUDE_CODE_AUTO_COMPACT_WINDOW", None)
     t0, stopped, timed = time.time(), False, []
-    # eval run in a scratch workspace, explicit permission mode, budget-capped; `sweep` bank-preflights per task, `run` does not
     # launch-profile-ok: the eval measures the 200k and 450k launch ceilings themselves, not a worker profile
     with open(stream, "w") as out, open(stream[:-len(".stream.jsonl")] + ".stderr", "w") as err:
         p = subprocess.Popen(argv, cwd=cwd, stdout=subprocess.PIPE, stderr=err, text=True, env=env,
                              stdin=subprocess.PIPE if stdin_text is not None else None)
         timer = threading.Timer(timeout, lambda: (timed.append(1), p.kill()))
-        timer.start()   # before the stdin write: a child that stops reading must not block the driver past the timeout
+        timer.start()
         try:
-            if stdin_text is not None:   # a prompt past ~128 KiB does not fit one argv entry
+            if stdin_text is not None:
                 try:
                     p.stdin.write(stdin_text)
                     p.stdin.close()
-                except BrokenPipeError:   # the child died or the timer killed it mid-write
+                except BrokenPipeError:
                     pass
             for line in p.stdout:
                 out.write(line)
@@ -238,13 +232,12 @@ def run_segment(argv, cwd, stream, timeout, stop_at=None, stdin_text=None):
 def run_cell(task, arm, rep, out, model="sonnet", effort="high", max_usd=20, timeout=5400, seed=1, scale=1.0):
     rd = os.path.join(out, task, arm, str(rep))
     ws = os.path.join(rd, "ws")
-    if os.path.exists(os.path.join(rd, "summary.json")):   # replacing a priced run would drop its spend from the ceiling total
+    if os.path.exists(os.path.join(rd, "summary.json")):
         print("ab.py: %s already holds a priced run - use a new --out, or sweep --rerun-invalid" % rd, file=sys.stderr)
         sys.exit(2)
     shutil.rmtree(rd, ignore_errors=True)
     os.makedirs(rd)
     tasks.gen(task, ws, seed, scale)
-    # no git repo here: the user-scope edit-on-main hook refuses every Edit inside a primary checkout
     shutil.copytree(ws, os.path.join(rd, "base"))
     brief = tasks.brief(task, seed, scale)
     with open(os.path.join(rd, "brief.txt"), "w") as fh:
@@ -259,7 +252,7 @@ def run_cell(task, arm, rep, out, model="sonnet", effort="high", max_usd=20, tim
         segs.append(path)
         return run_segment(argv, ws, path, timeout, stop)
 
-    def left():   # what the run's cap has not yet spent, so every segment shares one max_usd
+    def left():
         return round(max_usd - summarize_streams(segs, ceiling)["cost_eq"] * USD_PER_EQ, 2)
 
     stopped, timed, w = seg(build_cmd(brief, model, effort, ceiling, max_usd, session=sid), stop_at)
@@ -271,7 +264,7 @@ def run_cell(task, arm, rep, out, model="sonnet", effort="high", max_usd=20, tim
             reason = "budget"
             break
         handoffs += 1
-        if os.path.exists(handoff_md):   # a stale file from an earlier hand-off must not pass for this one
+        if os.path.exists(handoff_md):
             os.remove(handoff_md)
         _, timed, w = seg(build_cmd(HANDOFF_PROMPT, model, effort, ceiling, left(), resume=sid))
         wall += w
@@ -296,17 +289,16 @@ def run_cell(task, arm, rep, out, model="sonnet", effort="high", max_usd=20, tim
     s["check"] = tasks.check(task, ws, seed, scale)
     dr = subprocess.run(["diff", "-ruN", "-x", "HANDOFF.md", "base", "ws"], cwd=rd, capture_output=True,
                         text=True, errors="replace", env=dict(os.environ, LC_ALL="C"))
-    # diff echoes its own command line (-x HANDOFF.md) into every header; the blind judge must not see it
     body = "".join(l for l in dr.stdout.splitlines(True) if not l.startswith("diff "))
     with open(os.path.join(rd, "final.diff"), "w") as fh:
-        fh.write(body)   # whole: the judge scores what the worker did after its compactions, so nothing is cut
+        fh.write(body)
     s["diff_chars"] = len(body)
-    diff_ok = dr.returncode in (0, 1)   # 1 = the trees differ; 2 = diff itself failed
+    diff_ok = dr.returncode in (0, 1)
     if not diff_ok:
         s["diff_error"] = dr.stderr[:200]
     try:
         s["defects"] = defect_counts(segs)
-    except Exception as e:   # a classifier fault must not lose a priced run
+    except Exception as e:
         s["defects"] = None
         s["defects_error"] = str(e)[:200]
     s["error"] = timed_out or not s["result_ok"]
@@ -329,7 +321,6 @@ def run_cell(task, arm, rep, out, model="sonnet", effort="high", max_usd=20, tim
     return s
 
 
-# ------------------------------------------------------------------ sweep
 def spent(out):
     total = 0
     for p in glob.glob(os.path.join(out, "*", "*", "*", "summary.json")) + glob.glob(os.path.join(out, "*", "*", "*", "judge.json")):
@@ -384,7 +375,7 @@ def cmd_sweep(a):
             if s >= a.ceiling:
                 print("ab.py: spent %d cost-eq, ceiling %d reached before %s/%s/%d - stopped" % (s, a.ceiling, t, x, r), file=sys.stderr)
                 return 3
-            if (x, r) in redo:   # keep the invalid run's priced summary: it counts against the ceiling
+            if (x, r) in redo:
                 d = os.path.join(a.out, t, x)
                 n = 1
                 while os.path.exists(os.path.join(d, "%d.invalid-%d" % (r, n))):
@@ -398,10 +389,9 @@ def cmd_sweep(a):
     return 0
 
 
-# ------------------------------------------------------------------ judge
 def judge_prompt(rd):
     brief = open(os.path.join(rd, "brief.txt")).read()
-    diff = open(os.path.join(rd, "final.diff"), errors="replace").read()   # whole; a diff past the judge's window gets no SCORE and stays unscored
+    diff = open(os.path.join(rd, "final.diff"), errors="replace").read()
     s = json.load(open(os.path.join(rd, "summary.json")))
     reply = "\n".join(l for l in (s.get("reply") or "").splitlines() if not re.search(r"hand-?off", l, re.I))[:600]
     return ("Rate the work. A worker was given the brief below and changed a workspace. Its rulings are part of the brief.\n\n"
@@ -437,7 +427,6 @@ def cmd_judge(a):
         scratch = tempfile.mkdtemp(prefix="ab-judge-")
         try:
             stream = os.path.join(scratch, "judge.stream.jsonl")
-            # blind judge replay of a finished run, explicit permission mode, budget-capped
             # launch-profile-ok: scores outcome quality only, not a worker profile
             argv = [claude_bin(), "-p", "--model", a.model, "--effort", "high", "--permission-mode", "dontAsk",
                     "--output-format", "stream-json", "--verbose", "--max-budget-usd", "2", "--setting-sources", "user",
@@ -445,10 +434,10 @@ def cmd_judge(a):
                     "Bash", "Read", "Edit", "Write", "Grep", "Glob", "Agent", "WebFetch", "WebSearch"]
             run_segment(argv, scratch, stream, 900, stdin_text=judge_prompt(rd))
             j = summarize_streams([stream], 200000)
-            lines = [ln for ln in j["reply"].splitlines() if re.match(r"[\s*_#>-]*SCORE:", ln)]   # the last line that starts with the SCORE label is the verdict; an earlier one never stands in for it, and SUBSCORE is not one
+            lines = [ln for ln in j["reply"].splitlines() if re.match(r"[\s*_#>-]*SCORE:", ln)]
             m = re.match(r"[\s*_#>-]*SCORE:\s*(\d+)[\s.*]*$", lines[-1]) if lines else None
             score = int(m.group(1)) if m and j["result_ok"] and 1 <= int(m.group(1)) <= 10 else None
-            if score is None:   # a null score is retried by the next `judge`; its cost stays counted
+            if score is None:
                 print("ab.py: judge gave no usable SCORE (1 to 10 on a clean result) for %s" % rd, file=sys.stderr)
             with open(os.path.join(rd, "judge.json"), "w") as fh:
                 json.dump({"score": score, "cost_eq": prev_cost + j["cost_eq"], "reply": j["reply"][-300:]}, fh, indent=1)
@@ -457,7 +446,6 @@ def cmd_judge(a):
     return 0
 
 
-# ------------------------------------------------------------------ score
 def mean(xs):
     xs = [x for x in xs if x is not None]
     return round(statistics.mean(xs), 3) if xs else None

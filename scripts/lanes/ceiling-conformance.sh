@@ -43,15 +43,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 sessions_out="$(claude_sessions)"
 sessions_rc=$?
-# claude_sessions() rc>1 means the underlying pgrep scan itself failed (bad
-# invocation, permission, OOM), not "no processes matched" (rc<=1, a
-# legitimate empty table, still ceiling=ok). Reporting ceiling=ok on top of a
-# failed scan would silently mask exactly the drift this script exists to
-# catch. rc=3 is ambiguous by itself:
-# pgrep's own documented fatal-error rc is ALSO 3, forwarded verbatim and
-# printing nothing first, whereas a genuine degraded scan (an unreadable
-# cmdline) always echoes at least one row/comment before returning 3 -- so
-# empty output at rc=3 means pgrep itself failed, not a degraded census.
 if [ "$sessions_rc" -gt 1 ] && { [ "$sessions_rc" -ne 3 ] || [ -z "$sessions_out" ]; }; then
     echo "ceiling=?"
     exit 0

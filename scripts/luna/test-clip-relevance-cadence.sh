@@ -305,7 +305,7 @@ cat >"$good" <<'EOF'
 - Search: git grep -n x returned nothing.
 
 ### 2. Another [already-tracked]
-- Search: Jira text ~ "y" returned HIMMEL-1.
+- Search: Jira text ~ "y" returned ACME-1.
 
 ## Telegram message
 One line.

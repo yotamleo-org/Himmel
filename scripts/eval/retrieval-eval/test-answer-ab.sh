@@ -5,7 +5,7 @@
 #
 # Platform guard: Linux/macOS bash; the eval is operator-run on a station.
 set -uo pipefail
-export HIMMEL_BILLED_OK=1   # stubbed claude/codex only; the guarded script refuses a bare run
+export HIMMEL_BILLED_OK=1
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 W="$(mktemp -d "${TMPDIR:-/tmp}/answer-ab-test.XXXXXX")" || exit 1
@@ -30,7 +30,6 @@ cat > "$Q" <<'EOF'
 {"id":"a3","kind":"what","q":"what is the zeta rule","gold":["docs/zeta.md"],"reason":[]}
 EOF
 
-# graphify names a wrong file for every question; qmd finds nothing.
 cat > "$W/graph" <<'EOF'
 #!/usr/bin/env bash
 printf 'NODE nothing [src=docs/other.md loc=L1 community=x]\n'
@@ -41,8 +40,6 @@ cat >> "$STUB_DIR/qmd.log"
 printf '\n' >> "$STUB_DIR/qmd.log"
 printf '[]\n'
 EOF
-# The answerer stub. Closed book (no RETRIEVED CONTEXT section) it can name only docs/zeta.md;
-# with context it names the first repo path in the context. Usage tracks the prompt size.
 cat > "$W/claude" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_DIR/argv.log"
@@ -69,9 +66,6 @@ else
 fi
 printf '{"result":"I think so.\\nANSWER: [\\"%s\\"]","usage":{"input_tokens":%d,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":10},"total_cost_usd":%s}\n' "$f" "$n" "${STUB_COST:-0.01}"
 EOF
-# The realistic-session stub: reads the --mcp-config it was given, speaks MCP stdio to the route server in it
-# (initialize, tools/list, tools/call), names the first path in the tool result, and reports a fixed usage split
-# (vanilla: no tool, 3 turns; routed: one tool call, 4 turns). total_cost_usd is a flat trap figure.
 cat > "$W/session.py" <<'EOF'
 import json, os, re, subprocess, sys
 d = os.environ["STUB_DIR"]
@@ -158,7 +152,6 @@ chmod +x "$W/graph" "$W/qmd" "$W/claude" "$W/pf-ok" "$W/pf-no"
 export RETRIEVAL_EVAL_GRAPH_CMD="$W/graph" RETRIEVAL_EVAL_QMD_CMD="$W/qmd" CLAUDE_BIN="$W/claude" STUB_DIR="$W"
 export BANK_PREFLIGHT="$W/pf-ok"
 export HIMMEL_EVAL_RUNS_LEDGER="$W/ledger.jsonl"
-# A stub rtk on PATH: `rtk rewrite "<cmd>"` answers `rtk <cmd>`, `rtk grep ...` runs grep; every call is logged.
 mkdir -p "$W/bin"
 cat > "$W/bin/rtk" <<'STUB'
 #!/usr/bin/env bash
@@ -171,26 +164,22 @@ STUB
 chmod +x "$W/bin/rtk"
 export RTK_LOG="$W/rtk.log" PATH="$W/bin:$PATH"
 
-# 1. the screen keeps only the questions the closed-book answerer fails.
 python3 -I "$AB" run --repo "$R" --questions "$Q" --out "$W/out" > "$W/run.txt" 2>&1
 eq "run exits 0" "0" "$?"
 eq "screen keeps the closed-book failures, drops the one it answers" "a1 a2" "$(tr '\n' ' ' < "$W/out/screened.txt" | sed 's/ $//')"
 
 t() { awk -F'\t' -v a="$1" -v c="$2" 'NR==1{for(i=1;i<=NF;i++)h[$i]=i;next} $1==a{print $h[c]}' "$W/out/table.tsv"; }
 
-# 2. no ceiling: the no-retrieval baseline is below n/n, and a retrieval arm is told apart from it.
 eq "baseline arm n" "2" "$(t none n)"
 eq "baseline arm scores below n/n" "0" "$(t none file_hit)"
 eq "grep arm answers both" "2" "$(t grep file_hit)"
 eq "graphify (wrong file) arm answers none" "0" "$(t graphify file_hit)"
 eq "an arm with no file hit has no tokens_per_file_hit" "-" "$(t graphify tokens_per_file_hit)"
 
-# 3. tokens per file hit: total session tokens of the arm over its file hits.
 tot="$(t grep tokens_total)"
 eq "grep tokens_per_file_hit is tokens_total over file_hit" "$((tot / 2))" "$(t grep tokens_per_file_hit | cut -d. -f1)"
 if [ "$(t grep tokens_total)" -gt "$(t none tokens_total)" ]; then pass "retrieval context adds session tokens over the baseline"; else fail "retrieval context adds session tokens over the baseline"; fi
 
-# 4. the six arms are all in the table.
 eq "table lists every arm" "fused graphify grep grep-rtk none pathident" "$(awk -F'\t' 'NR>1{print $1}' "$W/out/table.tsv" | sort | tr '\n' ' ' | sed 's/ $//')"
 eq "grep-rtk arm answers both" "2" "$(t grep-rtk file_hit)"
 eq "grep-rtk retrieval went through rtk" "yes" "$(grep -q '^rewrite grep ' "$RTK_LOG" && grep -q '^grep -n -I -H -i -F' "$RTK_LOG" && echo yes || echo no)"
@@ -199,35 +188,29 @@ for tool in git bash sh grep python3 env; do ln -sf "$(command -v "$tool")" "$W/
 PATH="$W/nortk" python3 -I "$AB" run --repo "$R" --questions "$Q" --out "$W/out-nortk" --arms grep,grep-rtk > "$W/nortk.txt" 2>&1
 eq "without rtk the grep-rtk arm is skipped with its reason" "1 grep" "$(grep -c 'skipping grep-rtk: rtk is not on PATH' "$W/nortk.txt") $(awk -F'\t' 'NR>1{print $1}' "$W/out-nortk/table.tsv" | tr '\n' ' ' | sed 's/ $//')"
 
-# 5. billing rules: explicit permission mode, json output, never bypassPermissions, no tools.
 if grep -q -- '--permission-mode dontAsk' "$W/argv.log" && grep -q -- '--output-format json' "$W/argv.log"; then pass "claude runs with dontAsk and json output"; else fail "claude runs with dontAsk and json output"; fi
 if grep -q bypassPermissions "$W/argv.log"; then fail "no bypassPermissions"; else pass "no bypassPermissions"; fi
 if grep -q -- '--model claude-haiku' "$W/argv.log"; then pass "the answerer is haiku"; else fail "the answerer is haiku"; fi
 
-# 6. a bank-preflight refusal stops the sweep and says so.
 BANK_PREFLIGHT="$W/pf-no" python3 -I "$AB" run --repo "$R" --questions "$Q" --out "$W/out-bank" > "$W/bank.txt" 2>&1
 rc=$?
 if [ "$rc" -ne 0 ] && [ -f "$W/out-bank/STOPPED" ]; then pass "bank refusal stops the run (rc $rc)"; else fail "bank refusal stops the run (rc $rc)"; fi
 
-# 7. the dollar cap stops a sweep before it overshoots.
 STUB_COST=0.5 python3 -I "$AB" run --repo "$R" --questions "$Q" --out "$W/out-cap" --max-usd 0.6 > "$W/cap.txt" 2>&1
 rc=$?
 if [ "$rc" -ne 0 ] && grep -q 'max-usd' "$W/out-cap/STOPPED" 2>/dev/null; then pass "max-usd stops the run (rc $rc)"; else fail "max-usd stops the run (rc $rc)"; fi
 
-# 8. an unparseable claude reply is a missed, errored row, never a crash.
 STUB_MODE=garbage python3 -I "$AB" run --repo "$R" --questions "$Q" --out "$W/out-garbage" > "$W/garbage.txt" 2>&1
 rc=$?
 if grep -q 'Traceback' "$W/garbage.txt"; then fail "garbage reply does not crash"; else pass "garbage reply does not crash"; fi
 if [ "$rc" -ne 0 ]; then pass "garbage reply exits nonzero (rc $rc)"; else fail "garbage reply exits nonzero (rc $rc)"; fi
 eq "garbage replies are errored, missed rows" "0" "$(python3 -I -c 'import json,sys; print(sum(1 for l in open(sys.argv[1]) if not json.loads(l)["error"] or json.loads(l)["file_hit"]))' "$W/out-garbage/results.jsonl")"
 
-# 9. an empty --arms is a usage error before any call is billed; a rerun clears the old STOPPED.
 python3 -I "$AB" run --repo "$R" --questions "$Q" --out "$W/out-empty" --arms "" > "$W/empty.txt" 2>&1
 eq "empty --arms is a usage error (rc 64)" "64" "$?"
 python3 -I "$AB" run --repo "$R" --questions "$Q" --out "$W/out-bank" > "$W/rerun.txt" 2>&1
 if [ ! -f "$W/out-bank/STOPPED" ]; then pass "a clean rerun clears the stale STOPPED marker"; else fail "a clean rerun clears the stale STOPPED marker"; fi
 
-# 10. the four realistic arms. A sonnet session; the stub reports a fixed usage split per session.
 Q2="$W/q2.jsonl"
 cat > "$Q2" <<'EOF'
 {"id":"a1","kind":"where","q":"where is the queue lock described","gold":["docs/lock.md"],"reason":[],"split":"insample"}
@@ -254,7 +237,6 @@ print(all(r.get("route_calls") == (0 if r["arm"] == "vanilla" else 1)
 eq "one-turn rows keep no route calls" "True" "$(python3 -I -c 'import json,sys
 print(all(r.get("route_calls") == 0 and r.get("tool_trace") == [] for r in map(json.loads, open(sys.argv[1]))))' "$W/out/results.jsonl")"
 
-# 11. cost is priced per call from the usage split by the price table, never the flat total_cost_usd.
 read -r p_in p_out p_cr p_cw <<< "$(awk -F'\t' '$1=="claude-sonnet-5-5"{print $2, $3, $4, $5}' "$HERE/../../lanes/lib/model-prices.tsv")"
 want_v="$(python3 -I -c 'import sys; i,o,r,w=map(float,sys.argv[1:5]); print("%.4f" % (3*(100*i+50*o+9000*r+1000*w)/1e6))' "$p_in" "$p_out" "$p_cr" "$p_cw")"
 want_f="$(python3 -I -c 'import sys; i,o,r,w=map(float,sys.argv[1:5]); print("%.4f" % (3*(120*i+60*o+9000*r+2000*w)/1e6))' "$p_in" "$p_out" "$p_cr" "$p_cw")"
@@ -262,14 +244,12 @@ eq "vanilla priced_usd is the price-table figure for its usage" "$want_v" "$(rt 
 eq "fused-cached priced_usd is the price-table figure for its usage" "$want_f" "$(rt fused-cached priced_usd)"
 eq "the cost is not the flat total_cost_usd (9.99 a call)" "$want_v" "$(rt vanilla cost_usd)"
 
-# 12. the cache read and cache creation split shows in the token mix and in cached_share.
 eq "vanilla token mix" "300 150 27000 3000" "$(rt vanilla input) $(rt vanilla output) $(rt vanilla cache_read) $(rt vanilla cache_creation)"
 eq "fused-cached token mix" "360 180 27000 6000" "$(rt fused-cached input) $(rt fused-cached output) $(rt fused-cached cache_read) $(rt fused-cached cache_creation)"
 eq "vanilla cached_share is cache_read over input + cache_read + cache_creation" "0.891" "$(rt vanilla cached_share)"
 eq "fused-cached cached_share" "0.809" "$(rt fused-cached cached_share)"
 eq "turns_mean from num_turns" "3.0 4.0" "$(rt vanilla turns_mean) $(rt fused-cached turns_mean)"
 
-# 13. the route output is a tool result inside the session, never in the prompt; the prefix is identical across arms.
 if grep -q 'RETRIEVED CONTEXT' "$W/sess-prompt.log"; then fail "no route output pasted into the prompt"; else pass "no route output pasted into the prompt"; fi
 if grep -q 'docs/lock.md' "$W/route.log" && ! grep -q 'docs/lock.md' "$W/sess-prompt.log"; then pass "the fused route text reaches the session as a tool result, not in the prompt"; else fail "the fused route text reaches the session as a tool result, not in the prompt"; fi
 eq "each routed arm is offered exactly one route tool" "1" "$(sort -u "$W/sess-tools.log" | wc -l | tr -d ' ')"
@@ -280,13 +260,11 @@ va="$(sort -u "$W/sess-argv-vanilla.log")"; ra="$(sort -u "$W/sess-argv-routed.l
 eq "the session flags (system prompt, tools, model, permission mode) are byte-identical in vanilla and routed arms" "$va" "$ra"
 if grep -q -- '--permission-mode dontAsk' "$W/sess-argv-vanilla.log" && grep -q -- '--output-format json' "$W/sess-argv-vanilla.log" && ! grep -q bypassPermissions "$W/sess-argv-vanilla.log"; then pass "sessions run with dontAsk and json output, never bypassPermissions"; else fail "sessions run with dontAsk and json output, never bypassPermissions"; fi
 if grep -q -- '--append-system-prompt-file .*worker-preface.md' "$W/sess-argv-vanilla.log"; then pass "the session carries the himmel worker preface"; else fail "the session carries the himmel worker preface"; fi
-# the rerank arms: lex only + rerank, vec only + rerank (a qmd request each)
 lexonly="$(grep -E '"type": "lex"' "$W/qmd.log" | grep -v '"type": "vec"' | grep -c '"rerank": true')"
 veconly="$(grep -E '"type": "vec"' "$W/qmd.log" | grep -v '"type": "lex"' | grep -c '"rerank": true')"
 if [ "$lexonly" -gt 0 ]; then pass "bm25-rerank sends a lex-only search with rerank true"; else fail "bm25-rerank sends a lex-only search with rerank true"; fi
 if [ "$veconly" -gt 0 ]; then pass "vec-rerank sends a vec-only search with rerank true"; else fail "vec-rerank sends a vec-only search with rerank true"; fi
 
-# 14. one eval-runs row, eval answer-ab, in the temp ledger; the real ledger is untouched.
 eq "exactly one ledger row was written" "1" "$(wc -l < "$W/ledger.jsonl" | tr -d ' ')"
 lg() { python3 -I -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(eval(sys.argv[2]))' "$W/ledger.jsonl" "$1"; }
 eq "the row is the answer-ab eval" "answer-ab" "$(lg 'r["eval"]')"
@@ -309,7 +287,6 @@ eq "--no-ledger writes no further row" "1" "$(wc -l < "$W/ledger.jsonl" | tr -d 
 (unset HIMMEL_EVAL_RUNS_LEDGER; HOME="$HOMEX" python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-home" --arms vanilla --model claude-sonnet-5-5 --pool 3 --n 3 > "$W/home.txt" 2>&1)
 eq "without the override the row lands under HOME, not the real home" "1" "$(wc -l < "$HOMEX/.himmel/eval-runs.jsonl" 2>/dev/null | tr -d ' ')"
 
-# 15. the billing stops hold for the realistic arms: max-usd and bank refusal stop before another call.
 rm -f "$W"/sess-argv-*.log
 python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-rcap" --arms "$REAL" --model claude-sonnet-5-5 --pool 3 --n 3 --max-usd 0.001 > "$W/rcap.txt" 2>&1
 rc=$?
@@ -320,7 +297,6 @@ BANK_PREFLIGHT="$W/pf-no" python3 -I "$AB" run --repo "$R" --questions "$Q2" --o
 rc=$?
 if [ "$rc" -ne 0 ] && [ -f "$W/out-rbank/STOPPED" ] && ! ls "$W"/sess-argv-*.log > /dev/null 2>&1; then pass "a bank refusal bills no realistic session (rc $rc)"; else fail "a bank refusal bills no realistic session (rc $rc)"; fi
 
-# 16. an errored session is not a priced cost: the cap it books for the spend guard stays out of the arm's cost.
 rm -f "$W/ledger.jsonl"
 STUB_FAIL_Q="relay_batch" python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-err" --arms vanilla --model claude-sonnet-5-5 --pool 3 --n 3 > "$W/err.txt" 2>&1
 rc=$?
@@ -331,14 +307,12 @@ eq "the arm cost is the two good calls (the errored call books no cost)" "$want_
 eq "the arm cost per file hit follows" "$want_two" "$(lg '"%.4f" % r["metrics"]["vanilla.cost_per_file_hit"]')"
 eq "the errored question has no cost in the cases" "None" "$(lg 'r["cases"]["a2"]["vanilla.cost_usd"]')"
 
-# 17. a model with no price row is reported unpriced: no arm cost, never a guess.
 rm -f "$W/ledger.jsonl"
 STUB_SESS_MODEL="unpriced-model-x" python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-unp" --arms vanilla --model claude-sonnet-5-5 --pool 3 --n 3 > "$W/unp.txt" 2>&1
 eq "an unpriced model leaves the arm cost empty" "None" "$(lg 'r["metrics"]["vanilla.cost_usd"]')"
 eq "the unpriced calls are counted" "3" "$(lg 'r["metrics"]["vanilla.unpriced"]')"
 eq "the table says unpriced" "unpriced" "$(awk -F'\t' 'NR>1{print $10}' "$W/out-unp/table.tsv")"
 
-# 18. a call on two models is priced per model at its own row, the aggregate 5m / 1h write split shared out by size.
 rm -f "$W/ledger.jsonl"
 STUB_MULTI=1 python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-multi" --arms vanilla --model claude-sonnet-5-5 --pool 3 --n 3 > "$W/multi.txt" 2>&1
 want_multi="$(python3 -I - "$HERE/../../lanes/lib/model-prices.tsv" <<'PYEOF'
@@ -353,7 +327,6 @@ PYEOF
 )"
 eq "a two-model call is priced per model with the cache-write split kept" "$want_multi" "$(lg '"%.4f" % r["metrics"]["vanilla.cost_usd"]')"
 
-# 19. the route output is trimmed: the top 5 files, at most 400 characters of excerpt each.
 cat > "$W/qmdbig" <<'EOF'
 #!/usr/bin/env bash
 cat > /dev/null
@@ -368,7 +341,6 @@ files_listed="$(grep -c '^- ' "$W/route.log")"
 if [ "$files_listed" -gt 0 ] && [ "$files_listed" -le 10 ]; then pass "each route call lists at most 5 files ($files_listed over two calls)"; else fail "each route call lists at most 5 files ($files_listed over two calls)"; fi
 eq "each route call is a few KB at most, not the raw dumps" "yes" "$(python3 -I -c 'import sys; print("yes" if all(len(b) < 3500 for b in open(sys.argv[1]).read().split("=====\n")) else "no")' "$W/route.log")"
 
-# 20. --prime: one throwaway call per arm before the measured questions; cost reported with and without it.
 rm -f "$W"/sess-*.log "$W/route.log" "$W/ledger.jsonl"
 HOME="$HOMEX" python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-prime" --arms "$REAL" --model claude-sonnet-5-5 --pool 3 --n 3 --prime > "$W/prime.txt" 2>&1
 eq "a primed run completes" "0" "$?"
@@ -383,7 +355,6 @@ eq "cost per file hit with the cold call is reported" "yes" "$(lg "\"yes\" if ab
 eq "the prime calls add no question to the row" "3" "$(lg 'r["n"]')"
 eq "the spend guard counts the prime calls" "True" "$(lg 'r["meta"]["spent_usd"] > 4 * r["metrics"]["vanilla.prime_cost_usd"]')"
 
-# 21. --warm-session K: K questions in ONE session per arm (first call --session-id, later calls --resume).
 rm -rf "$W/cc"; rm -f "$W"/sess-*.log "$W/route.log" "$W/ledger.jsonl"
 CLAUDE_CONFIG_DIR="$W/cc" HOME="$HOMEX" python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-warm" --arms vanilla,fused-cached --model claude-sonnet-5-5 --pool 3 --n 3 --warm-session 2 > "$W/warm.txt" 2>&1
 eq "a warm-session run completes" "0" "$?"
@@ -402,7 +373,6 @@ eq "warm.tsv has a row per arm and position group" "fused-cached 1|fused-cached 
 eq "the row config records the warm-session size" "2" "$(lg 'r["config"]["warm_session"]')"
 eq "the persisted session transcripts are removed after the run" "0" "$(find "$W/cc/projects/p" -type f 2>/dev/null | wc -l | tr -d ' ')"
 
-# 22. a failed first call leaves no session to resume: the next question opens a fresh one.
 rm -f "$W"/sess-*.log "$W/ledger.jsonl"
 if STUB_FAIL_Q="queue lock" CLAUDE_CONFIG_DIR="$W/cc" python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-warmerr" --arms vanilla --model claude-sonnet-5-5 --pool 3 --n 3 --warm-session 2 --no-ledger > "$W/warmerr.txt" 2>&1; then fail "an errored warm call makes the run exit nonzero"; else pass "an errored warm call makes the run exit nonzero"; fi
 eq "after a failed first call the next question opens a new session, not --resume" "--session-id --session-id --session-id" "$(wsess vanilla | awk '{print $1}' | tr '\n' ' ' | sed 's/ $//')"
@@ -450,7 +420,6 @@ print(len(rows) == 2 and all(r.get("route_calls") == 2 and len(r.get("tool_trace
       and r["tool_trace"][1]["failure"] == "qmd failed (rc 3)"
       for r in rows))' "$W/out-trace/results.jsonl")"
 
-# 23. a realistic session cannot Read, Grep or Glob the question bank (it holds the gold files).
 rm -f "$W"/sess-*.log
 RR="$(cd "$R" && pwd -P)"
 bankrow='{"id":"a1","kind":"where","q":"where is the queue lock described","gold":["docs/lock.md"],"reason":[],"note":"BANKSECRET"}'

@@ -12,7 +12,6 @@ fails=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 
-# grep exits 0 on a match, 1 on none and >1 on an error: only 1 proves absence
 has() { if grep -qE -- "$2" "$1" 2>/dev/null; then ok "$3"; else bad "$3"; fi; }
 hasnt() {
     local rc=0

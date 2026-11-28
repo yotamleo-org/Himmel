@@ -38,28 +38,21 @@ TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-qmd-embed-model.XXXXXX")" || { echo 
 STUBS="$TMP_ROOT/stubs"
 mkdir -p "$STUBS"
 
-# pgrep stub: matches its pattern against $FAKE_PROC (FAKE_DAEMON=1 is a
-# running `qmd mcp`).
 cat >"$STUBS/pgrep" <<'EOF'
 #!/usr/bin/env bash
 proc="${FAKE_PROC:-}"
 if [ "${FAKE_DAEMON:-0}" = 1 ]; then proc="node /x/qmd.js mcp"; fi
 [ -n "$proc" ] && grep -qE -- <<<"$proc" "${!#}"
 EOF
-# nvidia-smi stub: prints $FAKE_VRAM MiB, or fails when it is empty.
 cat >"$STUBS/fake-smi" <<'EOF'
 #!/usr/bin/env bash
 [ -n "${FAKE_VRAM:-}" ] || exit 9
 echo "$FAKE_VRAM"
 EOF
-# uname stub: the capability rows model a Linux host, so an Apple-silicon runner
-# does not short-circuit to "build" before the nvidia-smi and meminfo seams.
 cat >"$STUBS/uname" <<'EOF'
 #!/usr/bin/env bash
 case "${1:-}" in -m) echo x86_64 ;; *) echo Linux ;; esac
 EOF
-# Fake qmd: `embed --force` rewrites every vector's model to the one the config
-# names, and records what it saw; a plain `embed` prints the all-clear.
 cat >"$STUBS/qmd" <<'EOF'
 #!/usr/bin/env bash
 printf 'INDEX_PATH=%s QMD_CONFIG_DIR=%s ARGS=%s\n' "$INDEX_PATH" "$QMD_CONFIG_DIR" "$*" >>"$FAKE_QMD_LOG"
@@ -73,7 +66,6 @@ echo "✓ All content hashes already have embeddings."
 EOF
 chmod +x "$STUBS"/*
 
-# make_index <path> <dims> <model>...
 make_index() {
     local p="$1" dims="$2"; shift 2
     mkdir -p "$(dirname "$p")"
@@ -84,7 +76,6 @@ CREATE TABLE vectors_vec(hash_seq TEXT, embedding BLOB /* float[$dims] distance_
     sqlite3 "$p" "$sql"
 }
 
-# Each case gets a fresh HOME. Run the script with the stubs first on PATH.
 new_home() {
     H="$TMP_ROOT/home$1"
     mkdir -p "$H/.config/qmd" "$H/.cache/qmd"
@@ -201,8 +192,6 @@ cfg="$(cat "$(CFG)")"
 assert_contains "set rewrites embed under a commented models: line" "embed: $GEMMA" "$cfg"
 assert_rc "set leaves one models block" 1 "$(grep -c '^models:' "$(CFG)")"
 
-# An inline-scalar models: line must be replaced, not shadowed by an appended second block.
-# YAML parse uses python3 yaml when importable; otherwise the strict ^models: count stands alone.
 yaml_loads() {
     if ! command -v python3 >/dev/null 2>&1 || ! python3 -c 'import yaml' >/dev/null 2>&1; then return 0; fi
     python3 -c 'import sys, yaml; yaml.safe_load(open(sys.argv[1]))' "$1"
@@ -232,7 +221,6 @@ assert_contains "an indented models: null is left alone" "    models: null" "$cf
 assert_rc "an indented models: null still gets one top-level block appended" 1 "$(grep -c '^models:' "$(CFG)")"
 
 echo "== reembed"
-# retired collection filtering must fail before creating a copy.
 rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --collections luna --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
 assert_rc "reembed rejects retired --collections" 1 "$rc"
 assert_contains "retired filtering is an unknown option" "reembed: unknown arg '--collections'" "$out"
@@ -252,12 +240,10 @@ assert_not_contains "qmd never used the live config dir" "QMD_CONFIG_DIR=$H/.con
 assert_contains "embed ran forced with no session cap" "ARGS=embed --force --timeout 0" "$log"
 assert_contains "embed batches 4096 docs so a remote embedder commits per batch" "--max-docs-per-batch 4096" "$log"
 if [ ! -e "$copy.partial" ]; then pass "a finished run removes the resume marker"; else fail "a finished run removes the resume marker"; fi
-# A finished copy is a snapshot of an older live index: never reused.
 sqlite3 "$copy" "CREATE TABLE resume_marker(x INT);"
 rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
 assert_rc "reembed refuses a finished copy" 2 "$rc"
 assert_contains "the refusal names the finished copy" "finished copy of an older live index" "$out"
-# A copy that still carries the marker is a partial run: resume it.
 : >"$copy.partial"
 : >"$H/qmd.log"
 rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
@@ -267,7 +253,6 @@ assert_contains "the resume kept the copy (no new backup)" "resume_marker" "$(sq
 log="$(cat "$H/qmd.log")"
 assert_contains "the resume embeds without --force" "ARGS=embed --timeout 0 --max-docs-per-batch 4096" "$log"
 assert_not_contains "the resume never forces" "embed --force" "$log"
-# An interrupted first pass leaves the marker on a copy that still holds the old model: restart it forced, keep the copy.
 sqlite3 "$copy" "UPDATE content_vectors SET model='$GEMMA';"
 : >"$copy.partial"
 : >"$H/qmd.log"
@@ -275,13 +260,11 @@ rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1)
 assert_rc "reembed restarts an interrupted copy that still holds the old model" 0 "$rc"
 assert_contains "the restart kept the copy (no new backup)" "resume_marker" "$(sqlite3 "$copy" .tables)"
 assert_contains "the restart embeds forced" "ARGS=embed --force --timeout 0 --max-docs-per-batch 4096" "$(cat "$H/qmd.log")"
-# A copy still holding another model is not resumable.
 sqlite3 "$copy" "UPDATE content_vectors SET model='$GEMMA';"
 rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
 assert_rc "reembed refuses a copy holding another model" 2 "$rc"
 assert_contains "the refusal says to remove the copy" "remove it or pick another --copy" "$out"
 sqlite3 "$copy" "UPDATE content_vectors SET model='$QWEN'; DROP TABLE resume_marker;"
-# A link to the live index is the live index: never resumed.
 ln -s "$(IDX)" "$H/.cache/qmd/link.sqlite"
 rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --copy "$H/.cache/qmd/link.sqlite" --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
 assert_rc "reembed refuses a symlink to the live index as --copy" 2 "$rc"
@@ -290,7 +273,6 @@ rm -f "$H/.cache/qmd/link.sqlite"
 rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --copy "$(IDX)" --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
 assert_rc "reembed refuses the live index as --copy" 2 "$rc"
 
-# A pre-existing marker path (here a link to the live index) is never truncated.
 rm -f "$copy" "$copy.partial"
 ln -s "$(IDX)" "$copy.partial"
 live_sum="$(cksum <"$(IDX)")"
@@ -329,16 +311,11 @@ assert_rc "check passes after the swap" 0 "$rc"
 if [ ! -e "$H/.cache/qmd/embed-swap.lock" ]; then pass "the swap lock is released after the commit"; else fail "the swap lock is released after the commit"; fi
 
 echo "== swap lock"
-# A relaunched daemon mid-swap served the old model's query embeddings against
-# the new vectors. The swap holds <cache>/qmd/embed-swap.lock from its liveness
-# check to its commit or rollback; a daemon start path must see it.
 new_home 12
 make_index "$(IDX)" 768 "$GEMMA"
 printf 'models:\n  embed: %s\n' "$GEMMA" >"$(CFG)"
 make_index "$H/.cache/qmd/index.reembed-qwen.sqlite" 1024 "$QWEN"
 LOCK="$H/.cache/qmd/embed-swap.lock"
-# the hook stands in for the relauncher: it runs between the rename and the
-# config flip and records whether the lock is held and by which pid.
 rc=0; out=$(run env QMD_EMBED_SWAP_MID_HOOK="cat '$LOCK/pid' >'$H/mid-pid'; cat '$LOCK/role' >'$H/mid-role'; ls -d '$LOCK' >'$H/mid-lock'" \
     bash "$SCRIPT" swap --copy "$H/.cache/qmd/index.reembed-qwen.sqlite" 2>&1) || rc=$?
 assert_rc "swap with a mid-swap hook succeeds" 0 "$rc"
@@ -347,7 +324,6 @@ if [ -s "$H/mid-pid" ]; then pass "the lock records its holder pid"; else fail "
 if [ "$(cat "$H/mid-role" 2>/dev/null)" = swap ]; then pass "the lock records the swap role"; else fail "the lock records the swap role"; fi
 if [ ! -e "$LOCK" ]; then pass "the lock is released after a committed swap"; else fail "the lock is released after a committed swap"; fi
 
-# a failed swap still releases the lock (rollback path: the post-swap check fails)
 new_home 13
 make_index "$(IDX)" 768 "$GEMMA"
 make_index "$H/.cache/qmd/index.reembed-qwen.sqlite" 1024 "$QWEN"
@@ -356,7 +332,6 @@ rc=0; out=$(run env FAKE_DAEMON=1 bash "$SCRIPT" swap --copy "$H/.cache/qmd/inde
 assert_rc "swap refused for a running daemon" 2 "$rc"
 if [ ! -e "$LOCK" ]; then pass "a refused swap releases the lock"; else fail "a refused swap releases the lock"; fi
 
-# a second swap while the first is live is refused; the first's lock survives
 mkdir -p "$LOCK"
 sleep 30 &
 HOLDER=$!
@@ -366,11 +341,8 @@ assert_rc "swap refuses while another swap holds the lock" 2 "$rc"
 assert_contains "the refusal names the holder" "$HOLDER" "$out"
 if [ -d "$LOCK" ]; then pass "a live holder's lock is left alone"; else fail "a live holder's lock is left alone"; fi
 
-# a dead holder's lock is stale: the swap clears it and proceeds
 kill "$HOLDER" 2>/dev/null || true
 wait "$HOLDER" 2>/dev/null || true
-# another contender is mid-reclaim (its guard is fresh): do not clear under it,
-# or both could win the lock
 mkdir "$LOCK.reclaim"
 rc=0; out=$(run bash "$SCRIPT" swap --copy "$H/.cache/qmd/index.reembed-qwen.sqlite" 2>&1) || rc=$?
 assert_rc "swap yields to a reclaim already in flight" 2 "$rc"
@@ -396,8 +368,6 @@ rc=0; out=$(run env FAKE_VRAM=24564 bash "$SCRIPT" set qwen --force 2>&1) || rc=
 assert_rc "set writes a Jina index with no salus collection" 0 "$rc"
 assert_contains "the new model is written" "embed: $QWEN" "$(cat "$(CFG)")"
 
-# the index database counts: an active salus document refuses a remote model
-# even when the config lists no salus; swap refuses BEFORE the rename
 new_home 8
 make_index "$(IDX)" 768 "$GEMMA"
 make_index "$H/.cache/qmd/index.reembed-qwen.sqlite" 1024 "$QWEN"
@@ -410,8 +380,6 @@ if [ -f "$H/.cache/qmd/index.reembed-qwen.sqlite" ]; then pass "the refused swap
 assert_contains "the live index still holds gemma" "$GEMMA" "$(sqlite3 "$(IDX)" 'select distinct model from content_vectors')"
 if [ "$(cat "$(CFG)")" = "$before" ]; then pass "the refused swap leaves the config untouched"; else fail "the refused swap leaves the config untouched"; fi
 
-# staging the live config for the gate must not fail silently: a failed copy
-# would let the gate judge an incomplete config
 new_home 14
 make_index "$(IDX)" 768 "$GEMMA"
 make_index "$H/.cache/qmd/index.reembed-qwen.sqlite" 1024 "$QWEN"
@@ -425,10 +393,8 @@ assert_rc "swap aborts when the config cannot be staged for the gate" 5 "$rc"
 assert_contains "the abort names the staging failure" "could not stage the config" "$out"
 assert_contains "the live index still holds gemma after the abort" "$GEMMA" "$(sqlite3 "$(IDX)" 'select distinct model from content_vectors')"
 
-# swap_lock_stale is duplicated in the qmd plugin's ensure-qmd-daemon.sh (a
-# plugin copy cannot source this repo); both copies must classify a lock dir alike.
 PLUGIN_DAEMON="${QMD_DAEMON_SCRIPT:-$SCRIPT_DIR/../../marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh}"
-stale_verdicts() { # <script> <sed range of the function>: stale/live verdict per lock-dir shape
+stale_verdicts() {
     bash -c '
         eval "$(sed -n "$2" "$1")"
         d=$(mktemp -d) || exit 1; trap "rm -rf \"\$d\"" EXIT
@@ -462,7 +428,6 @@ rc=0; out=$(run bash "$SCRIPT" set remote 2>&1) || rc=$?
 assert_rc "set remote on a config holding salus is refused by the egress gate" 2 "$rc"
 
 echo "== env-named remote model runs the gate"
-# A recording node shim stands in for the gate: it logs its argv and exits $FAKE_GATE_RC.
 GSTUBS="$TMP_ROOT/gstubs"
 mkdir -p "$GSTUBS"
 cat >"$GSTUBS/node" <<'EOF'
@@ -496,7 +461,6 @@ if [ ! -s "$H/gate.log" ]; then pass "the gate shim was never called"; else fail
 new_home 52
 make_index "$(IDX)" 768 "$GEMMA"
 printf '%s\n' "$LOCAL_CFG" >"$(CFG)"
-# A failing cp shim, not chmod: file modes do not stop root from reading the config.
 printf '#!/usr/bin/env bash\nexit 1\n' >"$GSTUBS/cp"
 chmod +x "$GSTUBS/cp"
 rc=0; out=$(grun bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?

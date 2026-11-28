@@ -13,24 +13,6 @@ pass() { echo "  ok: $1"; }
 fail() { echo "  FAIL: $1"; FAILS=$((FAILS+1)); }
 
 WS="$(mktemp -d)"; trap 'rm -rf "$WS"' EXIT
-# The fixture avoids --backend deepseek: refresh-graph-map.sh's egress
-# preflight has no provider mapping for it, so every invocation would
-# fail-closed before the lock logic under test was ever reached. There is no
-# kimi backend either (kimi/moonshot is retired). --backend claude (deliberately NOT claude-cli,
-# the sibling test-refresh-graph-map.sh suite's default) resolves
-# EFFECTIVE_PROVIDER to "anthropic" and is the closest remaining equivalent:
-# this suite asserts sub-second lock-wait/timeout precision, and claude-cli's
-# seed-claude-config.sh (a real ~0.5s+ lock/seed cost, see that script's
-# seed_with_lock) is enough to blow out T2/T4/T5's tight hold-vs-timeout
-# margins -- `claude` skips it (seed-claude-config only runs for claude-cli,
-# see refresh-graph-map.sh's own `[ "$BACKEND" = "claude-cli" ]` guard). The
-# bank-preflight guard still runs for `claude` (it guards claude|claude-cli
-# both), but measured ~70ms fail-open (BANK-STALE, no usage cache in this
-# hermetic $HOME) — small next to this suite's multi-second hold windows.
-# graphify itself is fully stubbed below (GRAPHIFY_MAP_BIN) so no real
-# network call happens regardless of backend, and the node shim below stubs
-# egress-matrix-eval.mjs to an instant "allow" so the egress verdict itself
-# adds no latency and does not depend on which provider `claude` resolves to.
 export GRAPHIFY_LEDGER="$WS/graphify-egress.jsonl"
 unset ANTHROPIC_BASE_URL
 HERMETIC_HOME="$WS/hermetic-home"; mkdir -p "$HERMETIC_HOME/.claude"
@@ -44,32 +26,18 @@ unset "${!ANTHROPIC_@}" "${!anthropic_@}" "${!CLAUDE_CODE_USE_@}" "${!claude_cod
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >> "%s"\n' "$WS/alert-sent.log" > "$WS/alert-send"; chmod +x "$WS/alert-send"
 export CADENCE_ALERT_SEND_CMD="$WS/alert-send" CADENCE_ALERT_FILE="$WS/cadence-alerts.log" \
   CADENCE_ALERT_DEDUPE_DIR="$WS/alert-dedupe" CADENCE_ALERT_SEND_FAILED_MARK="$WS/alert-send-failed"
-# This suite asserts sub-second lock-wait/timeout precision (e.g. a 1s bounded
-# GRAPHIFY_PROMOTE_LOCK_TIMEOUT_SECONDS raced against a 4s test-only hold), so
-# the ~1 real node-runtime startup refresh-graph-map.sh's egress-preflight
-# spends on `node egress-matrix-eval.mjs` before ever reaching the lock code
-# is enough, under load, to eat the whole margin between a challenger's
-# arrival and the holder's release. Stub just that one lookup (ticket's
-# explicit alternative to picking a real backend) with a thin `node` shim
-# ahead of the real one on PATH: it answers instantly for
-# egress-matrix-eval.mjs and execs the real node for everything else
-# (publish-graph-map.mjs still runs for real, so published-artifact
-# assertions are unaffected).
 REAL_NODE="$(command -v node)"
 SHIMBIN="$WS/shimbin"; mkdir -p "$SHIMBIN"
 cat > "$SHIMBIN/node" <<NODESTUB
 #!/usr/bin/env bash
 case "\$1" in
-  *egress-matrix-eval.mjs) printf 'allow\tstubbed for HIMMEL-2050 lock-timing test\n'; exit 0 ;;
+  *egress-matrix-eval.mjs) printf 'allow\tstubbed for ACME-2050 lock-timing test\n'; exit 0 ;;
 esac
 exec "$REAL_NODE" "\$@"
 NODESTUB
 chmod +x "$SHIMBIN/node"
 export PATH="$SHIMBIN:$PATH"
 
-# report_for_gen <gen> -- a valid, publish-parseable GRAPH_REPORT.md carrying
-# a generation tag in the community title, so a completed run's report is
-# distinguishable from another generation's.
 report_for_gen() {
   gen="$1"
   cat <<EOF
@@ -92,9 +60,6 @@ Nodes (20): a, b (+18 more)
 EOF
 }
 
-# make_stub <bindir> <gen> -- a graphify stub that writes graph.json tagged
-# "gen":"<gen>" and a report tagged GEN_<gen>, so a completed refresh's
-# out-dir artifacts can be attributed to exactly one racer.
 make_stub() {
   local dir="$1" gen="$2" content
   mkdir -p "$dir"
@@ -113,10 +78,6 @@ STUB
   chmod +x "$dir/graphify"
 }
 
-# --- T1: overlapping refreshes of the SAME out dir serialize -- the second
-# process genuinely WAITS for the first (mutual exclusion), and the final
-# artifacts (graph.json + GRAPH_REPORT.md + manifest.json) are a single
-# self-consistent generation -- never a splice of the two racers. ---
 echo "T1: overlapping refreshes serialize (mutual exclusion + no clobber)"
 CORPUS1="$WS/c1"; mkdir -p "$CORPUS1/notes"
 MAPS1="$WS/m1"; mkdir -p "$MAPS1"
@@ -126,15 +87,12 @@ printf '# a\ncontent a\n' > "$CORPUS1/notes/a.md"
 ABIN="$WS/abin"; make_stub "$ABIN" "A"
 BBIN="$WS/bbin"; make_stub "$BBIN" "B"
 
-# Process A: acquires the promote lock, then holds it for 4s (test-only hook)
-# before doing any actual promote work -- a wide, deterministic overlap window.
 GRAPHIFY_MAP_BIN="$ABIN/graphify" PATH="$ABIN:$PATH" GRAPHIFY_PROMOTE_TEST_HOLD_SECONDS=4 \
   bash "$SCRIPT" --name lock1 --corpus-root "$CORPUS1" --backend claude \
   --maps-dir "$MAPS1" --title "Lock Map" --slug lock-map --corpus-tag lock \
   > "$WS/a.out" 2> "$WS/a.err" &
 APID=$!
 
-# Wait (bounded) for A to actually be holding the lock before proceeding.
 i=0
 while [ ! -d "$OUT1/.promote.lock" ] && [ "$i" -lt 200 ]; do
   sleep 0.05
@@ -146,8 +104,6 @@ else
   fail "T1 process A never acquired the promote lock (setup failed)"
 fi
 
-# Mutate the corpus AFTER A is holding (A's scratch snapshot was already
-# taken before the hold, so this file must NOT appear in A's own manifest).
 printf '# b\ncontent b\n' > "$CORPUS1/notes/b.md"
 
 START=$(date -u +%s)
@@ -174,8 +130,6 @@ else
   fail "T1 final manifest.json does not match B's own corpus scan -- mixed artifacts"
 fi
 
-# --- T2: a bounded second process (short lock timeout) FAILS LOUDLY instead
-# of silently clobbering while the first still holds the lock. ---
 echo "T2: a bounded second process fails loudly rather than silently clobbering"
 CORPUS2="$WS/c2"; mkdir -p "$CORPUS2/notes"
 MAPS2="$WS/m2"; mkdir -p "$MAPS2"
@@ -198,11 +152,6 @@ while [ ! -d "$OUT2/.promote.lock" ] && [ "$i" -lt 200 ]; do
 done
 [ -d "$OUT2/.promote.lock" ] || fail "T2 setup: process C did not acquire the promote lock in time"
 
-# C's extraction lock (acquired before pull/extraction, held
-# through the whole run) gates D BEFORE it can ever reach the promote
-# lock C is holding -- so D's bound must be on the extraction lock too, or
-# it just waits out C's hold at the (wider-default) extraction gate instead
-# of refusing fast. Both bounds set short, matching this test's intent.
 out_d=$( GRAPHIFY_MAP_BIN="$DBIN/graphify" PATH="$DBIN:$PATH" \
   GRAPHIFY_PROMOTE_LOCK_TIMEOUT_SECONDS=1 GRAPHIFY_EXTRACTION_LOCK_TIMEOUT_SECONDS=1 \
   bash "$SCRIPT" --name lock2 --corpus-root "$CORPUS2" --backend claude \
@@ -221,8 +170,6 @@ wait "$CPID"; rc_c=$?
 grep -q '"gen":"C"' "$OUT2/graph.json" 2>/dev/null && pass "T2 out dir ends up fully C's (the only writer) after C completes" \
   || fail "T2 out dir does not reflect C's own promote"
 
-# --- T3: a stale lock (crashed holder, no heartbeat) is taken over
-# automatically, with a loud trail on stderr. ---
 echo "T3: a stale lock is taken over with a loud trail"
 CORPUS3="$WS/c3"; mkdir -p "$CORPUS3/notes"
 MAPS3="$WS/m3"; mkdir -p "$MAPS3"
@@ -248,9 +195,6 @@ grep -q '"gen":"E"' "$OUT3/graph.json" 2>/dev/null && pass "T3 the refresh compl
 [ -d "$OUT3/.promote.lock" ] && fail "T3 lock dir left behind after takeover run (takeover -> acquire -> release did not compose)" \
   || pass "T3 lock dir gone after the takeover run (takeover -> acquire -> eager release composed)"
 
-# --- T3b: a lock held longer than the stale floor by a LIVE
-# holder (its heartbeat is fresh) is NOT taken over; a dead holder (heartbeat
-# as old as the stamp) still is. Touched stamps, no real clock wait. ---
 echo "T3b: a live holder's lock older than the stale floor is not taken over"
 CORPUS3B="$WS/c3b"; mkdir -p "$CORPUS3B/notes"
 MAPS3B="$WS/m3b"; mkdir -p "$MAPS3B"
@@ -280,19 +224,15 @@ out_g=$( GRAPHIFY_MAP_BIN="$FBIN/graphify" PATH="$FBIN:$PATH" GRAPHIFY_PROMOTE_L
 [ "$rc_g" -eq 0 ] && pass "T3b-control refresh takes over a dead holder's lock" || fail "T3b-control should exit 0 (got $rc_g): $out_g"
 grep -qi "taking over" <<<"$out_g" && pass "T3b-control takeover trail present" || fail "T3b-control should log the takeover: $out_g"
 
-# --- T3d: a stale-aged promote lock whose owner token names a
-# LIVE pid (an ast-update still running) is never taken over: refresh waits,
-# proceeds once the holder releases, and gives up rc 2 at the live-wait
-# ceiling. A dead pid is taken over as before. ---
 echo "T3d: a stale-aged lock with a live holder is waited on, never taken over"
-t3d_case() { # <name> <owner-token>; leaves a stale-aged promote lock in a fresh corpus
+t3d_case() {
   T3B_CORPUS="$WS/$1"; mkdir -p "$T3B_CORPUS/notes" "$WS/$1-maps"
   printf '# f\ncontent f\n' > "$T3B_CORPUS/notes/f.md"
   mkdir -p "$T3B_CORPUS/graphify-out/.promote.lock"
   printf '%s\n' "$(( $(date -u +%s) - 100 ))" > "$T3B_CORPUS/graphify-out/.promote.lock/acquired"
   printf '%s\n' "$2" > "$T3B_CORPUS/graphify-out/.promote.lock/owner"
 }
-t3d_run() { # <name> <live-wait>
+t3d_run() {
   GRAPHIFY_MAP_BIN="$EBIN/graphify" PATH="$EBIN:$PATH" GRAPHIFY_PROMOTE_LOCK_STALE_SECONDS=10 \
     GRAPHIFY_PROMOTE_LOCK_TIMEOUT_SECONDS=1 GRAPHIFY_PROMOTE_LOCK_LIVE_WAIT_SECONDS="$2" \
     bash "$SCRIPT" --name "$1" --corpus-root "$T3B_CORPUS" --backend claude \
@@ -318,10 +258,6 @@ out_x=$(t3d_run t3d-dead 60); rc_x=$?
   && pass "T3d dead holder: the stale lock is taken over as before" \
   || fail "T3d dead holder should be taken over (got $rc_x): $out_x"
 
-# --- T3c: a capped run keeps its finished chunks even when a live holder
-# (the hourly ast-update) keeps a FRESH promote lock past the plain promote
-# timeout: the keep waits up to the live-wait ceiling instead of exiting 2 and
-# discarding the run's paid chunks. ---
 echo "T3c: a capped run waits out a fresh lock past the promote timeout and keeps its chunks"
 CBIN="$WS/cbin"; mkdir -p "$CBIN"
 cat > "$CBIN/graphify" <<'STUB'
@@ -343,7 +279,7 @@ sleep 600 & T3C_PID=$!
 date -u +%s > "$T3C/graphify-out/.promote.lock/acquired"
 printf '%s\n' "$T3C_PID-321" > "$T3C/graphify-out/.promote.lock/owner"
 export T3C_CAPPED="$WS/t3c-capped"
-t3c_release_helper() { # <capped-file> <lock-dir> <max-tries>; non-zero when the file never appears
+t3c_release_helper() {
   local tries=0
   until [ -e "$1" ]; do
     tries=$((tries + 1))
@@ -405,9 +341,6 @@ out_j=$( env -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_MAP_BIN="$T3J/bin/graphify" PA
   && pass "T3j the preflight child saw no effort level and every graphify spawn got high" \
   || fail "T3j preflight saw '$(sort -u "$T3J/preflight.log" 2>/dev/null)', graphify saw '$(sort -u "$T3J/graphify.log" 2>/dev/null)' (rc $rc_j): $out_j"
 
-# --- T3e: the T3c helper is bounded. Against a stub that never writes the
-# capped file, the helper must give up on its own (non-zero) once its tries are
-# spent -- never run forever and hang the suite. ---
 echo "T3e: the T3c helper gives up when the capped file never appears"
 t3c_release_helper "$WS/t3e-never-written" "$WS/t3e-lock" 5 & T3E_PID=$!
 i=0
@@ -421,11 +354,7 @@ else
     || fail "T3e the helper exited 0 although the capped file never appeared"
 fi
 
-# --- T3f: GRAPHIFY_PROMOTE_LOCK_LIVE_WAIT_SECONDS=abc is not a number: the
-# script warns and uses the 2700 default instead of feeding it to the wait
-# arithmetic. The live holder releases as soon as the waiting message shows
-# (polled, at most 60 s), so the 2700 s wait is not paid. ---
-t3f_live_wait() { # <name> <live-wait value>; sets out_f3 / rc_f3. Releases the holder once the wait message shows (bounded poll, no fixed timer).
+t3f_live_wait() {
   local name="$1" value="$2" holder poller i=0
   sleep 600 & holder=$!
   t3d_case "$name" "$holder-654"
@@ -443,9 +372,6 @@ t3f_live_wait t3f abc
   && pass "T3f live-wait 'abc' warns and the wait ceiling is the 2700 default" \
   || fail "T3f live-wait 'abc' should warn and wait up to 2700s (got rc $rc_f3): $out_f3"
 
-# --- T3g: a digit-only value too large for the shell's integer range passes a
-# digits-only check but makes every [ -ge ] error, so the wait would never end:
-# it must take the 2700 default with a warning too. ---
 echo "T3g: an oversized live-wait value falls back to 2700 with a warning"
 t3f_live_wait t3g 99999999999999999999
 { [ "$rc_f3" -eq 0 ] && grep -q "waiting up to 2700s" <<<"$out_f3" \
@@ -453,9 +379,8 @@ t3f_live_wait t3g 99999999999999999999
   && pass "T3g live-wait 99999999999999999999 warns and the wait ceiling is the 2700 default" \
   || fail "T3g oversized live-wait should warn and wait up to 2700s (got rc $rc_f3): $out_f3"
 
-# --- T3h: the timeout and stale values are validated the same way. ---
 echo "T3h: a non-integer promote-lock timeout / stale value warns and takes its default"
-t3h_run() { # <name> <ENV_VAR> <value>; runs a plain refresh with ENV_VAR=value
+t3h_run() {
   mkdir -p "$WS/$1/notes" "$WS/$1-maps"
   printf '# h\ncontent h\n' > "$WS/$1/notes/h.md"
   env "$2=$3" GRAPHIFY_MAP_BIN="$EBIN/graphify" PATH="$EBIN:$PATH" \
@@ -470,29 +395,11 @@ out_h2=$(t3h_run t3h-stale GRAPHIFY_PROMOTE_LOCK_STALE_SECONDS abc); rc_h2=$?
 { [ "$rc_h2" -eq 0 ] && grep -q "WARN GRAPHIFY_PROMOTE_LOCK_STALE_SECONDS='abc'.*default 600" <<<"$out_h2"; } \
   && pass "T3h stale 'abc' warns and takes the 600 default" \
   || fail "T3h stale 'abc' should warn and use 600 (got rc $rc_h2): $out_h2"
-# A value set but EMPTY is an override that is not a number too: it warns (an unset one stays silent).
 out_h3=$(t3h_run t3h-empty GRAPHIFY_PROMOTE_LOCK_TIMEOUT_SECONDS ''); rc_h3=$?
 { [ "$rc_h3" -eq 0 ] && grep -q "WARN GRAPHIFY_PROMOTE_LOCK_TIMEOUT_SECONDS=''.*default 120" <<<"$out_h3"; } \
   && pass "T3h an explicitly empty timeout warns and takes the 120 default" \
   || fail "T3h an explicitly empty timeout should warn and use 120 (got rc $rc_h3): $out_h3"
 
-# --- T4: two SIMULTANEOUS
-# contenders against one stale lock -- the takeover must be single-winner.
-# A naive rm-then-continue takeover would let both contenders judge the same
-# stale stamp, then the second's rm -rf destroy the first's freshly-won lock --
-# both inside the guarded block at once. Asserts: exactly ONE takeover
-# trail, the two holds are fully serialized, and the final triple is one
-# self-consistent generation.
-#
-# This test targets .extraction.lock, not .promote.lock. The
-# extraction lock is acquired BEFORE the promote lock and held through
-# it, so two independent invocations can no longer be simultaneous
-# contenders for .promote.lock at all -- they serialize at the wider
-# extraction gate first (proven directly by T10). This test's single-winner-
-# takeover shape is still exactly the property that matters for the lock
-# that IS reachable by two live invocations, so it now targets
-# .extraction.lock instead -- same takeover algorithm (mkdir + owner-token +
-# atomic-rename single-winner), same assertions. ---
 echo "T4: two simultaneous contenders against one stale lock -- single-winner takeover"
 CORPUS4="$WS/c4"; mkdir -p "$CORPUS4/notes"
 MAPS4="$WS/m4"; mkdir -p "$MAPS4"
@@ -505,11 +412,6 @@ printf '%s\n' "$STALE_AT4" > "$OUT4/.extraction.lock/acquired"
 GBIN4="$WS/g4bin"; make_stub "$GBIN4" "G"
 HBIN4="$WS/h4bin"; make_stub "$HBIN4" "H"
 
-# The interleaving is FORCED, not left to load. The test-only
-# takeover gate parks the FIRST contender to judge the lock stale just before
-# its sideline mv; the other contender then runs its whole takeover+acquire
-# and is holding a LIVE lock when the parked one is released -- whose mv then
-# lands on that live lock (the "got 2" takeovers / overlapping holds failure).
 GATE4="$WS/gate4"; mkdir -p "$GATE4"
 START4=$(date -u +%s)
 GRAPHIFY_MAP_BIN="$GBIN4/graphify" PATH="$GBIN4:$PATH" \
@@ -526,9 +428,6 @@ GRAPHIFY_MAP_BIN="$HBIN4/graphify" PATH="$HBIN4:$PATH" \
   --maps-dir "$MAPS4" --title "Lock Map 4" --slug lock-map-4 --corpus-tag lock4 \
   > "$WS/h4.out" 2> "$WS/h4.err" &
 HPID=$!
-# Release the parked contender only once the other one holds a live lock:
-# an owner file appears (the stale fixture has none) AND a fresh stamp is
-# readable (>= START4; the fixture's own stamp is far older).
 i=0
 while [ "$i" -lt 1500 ]; do
   live4=$(cat "$OUT4/.extraction.lock/acquired" 2>/dev/null) || live4=0
@@ -561,21 +460,6 @@ else
   fail "T4 final artifacts are spliced across generations (graph=$GEN_GRAPH4 report=$GEN_REPORT4)"
 fi
 
-# --- T5: owner-blind release. A
-# stale-but-ALIVE former holder (machine-sleep mid-run) that was taken over
-# must NOT, on wake, delete the SUCCESSOR's lock -- release only removes the
-# lock dir when its owner token is still ours; on mismatch it WARNs loudly
-# and leaves the successor's lock alone.
-#
-# This test targets .extraction.lock, not .promote.lock, for the
-# same reason as T4 --the extraction lock is acquired before (and held
-# through) the promote lock, so a successor can no longer reach
-# .promote.lock while a former owner is still inside its own run at all; it
-# would just wait at the wider extraction gate. The owner-blind-release
-# property this test guards is still exactly as important for the lock that
-# IS now reachable by two live invocations, so it targets .extraction.lock
-# instead -- same release algorithm (owner-token compare, refuse on
-# mismatch), same assertions. ---
 echo "T5: taken-over former owner's release leaves the successor's lock alone"
 CORPUS5="$WS/c5"; mkdir -p "$CORPUS5/notes"
 MAPS5="$WS/m5"; mkdir -p "$MAPS5"
@@ -585,8 +469,6 @@ printf '# f\ncontent f\n' > "$CORPUS5/notes/f.md"
 FBIN5="$WS/f5bin"; make_stub "$FBIN5" "F"
 SBIN5="$WS/s5bin"; make_stub "$SBIN5" "S"
 
-# Former owner F: acquires, then holds 6s (simulates a machine-sleep pause
-# mid-run -- alive, but paused past the stale threshold).
 GRAPHIFY_MAP_BIN="$FBIN5/graphify" PATH="$FBIN5:$PATH" GRAPHIFY_EXTRACTION_TEST_HOLD_SECONDS=6 \
   bash "$SCRIPT" --name lock5 --corpus-root "$CORPUS5" --backend claude \
   --maps-dir "$MAPS5" --title "Lock Map 5" --slug lock-map-5 --corpus-tag lock5 \
@@ -598,19 +480,15 @@ while { [ ! -d "$OUT5/.extraction.lock" ] || [ ! -f "$OUT5/.extraction.lock/acqu
   i=$((i + 1))
 done
 [ -f "$OUT5/.extraction.lock/acquired" ] || fail "T5 setup: former owner F never acquired the extraction lock"
-# Backdate F's stamp so a successor judges the lock stale while F is alive.
 BACKDATE5=$(( $(date -u +%s) - 100000 ))
 printf '%s\n' "$BACKDATE5" > "$OUT5/.extraction.lock/acquired"
 
-# Successor S: takes over the (apparently) stale lock, then holds 8s so it
-# is still the lock holder when F wakes and releases.
 GRAPHIFY_MAP_BIN="$SBIN5/graphify" PATH="$SBIN5:$PATH" \
   GRAPHIFY_EXTRACTION_LOCK_STALE_SECONDS=10 GRAPHIFY_EXTRACTION_TEST_HOLD_SECONDS=8 \
   bash "$SCRIPT" --name lock5 --corpus-root "$CORPUS5" --backend claude \
   --maps-dir "$MAPS5" --title "Lock Map 5" --slug lock-map-5 --corpus-tag lock5 \
   > "$WS/s5.out" 2> "$WS/s5.err" &
 SPID=$!
-# Wait (bounded) until S's takeover replaced the backdated stamp.
 i=0
 while [ "$(cat "$OUT5/.extraction.lock/acquired" 2>/dev/null)" = "$BACKDATE5" ] && [ "$i" -lt 200 ]; do
   sleep 0.05
@@ -628,13 +506,6 @@ grep -q "not releasing" "$WS/f5.err" 2>/dev/null && pass "T5 former owner WARNs 
 
 wait "$SPID"; rc_s=$?
 [ "$rc_s" -eq 0 ] && pass "T5 successor S completes successfully" || fail "T5 S should exit 0 (got $rc_s): $(cat "$WS/s5.err" 2>/dev/null)"
-# F's and S's REAL (stubbed) pull/extraction/promote work can both fall
-# inside the same wall-clock window (the extraction-lock hold sits earlier,
-# ahead of that work, instead of wrapping it) -- so which of F/S's promote
-# lands LAST is no longer deterministically S. What must still hold, and is
-# still promote-lock's job to guarantee regardless of extraction-lock
-# takeover: whichever one lands last is a single self-consistent generation
-# (graph.json and GRAPH_REPORT.md agree), never a splice of both.
 GEN_GRAPH5=$(grep -o '"gen":"[FS]"' "$OUT5/graph.json" 2>/dev/null | head -1 | tr -dc 'FS')
 GEN_REPORT5=$(grep -o 'GEN_[FS]' "$OUT5/GRAPH_REPORT.md" 2>/dev/null | head -1)
 G5="$GEN_GRAPH5"; R5="${GEN_REPORT5#GEN_}"
@@ -646,14 +517,6 @@ fi
 [ -d "$OUT5/.extraction.lock" ] && fail "T5 successor's own release left the lock behind" \
   || pass "T5 successor's own release removed its lock normally"
 
-# --- T6 (CR r1, code-reviewer): a STAMP-LESS lock (holder hard-crashed
-# between mkdir and the acquired-stamp write) must be reclaimed after a short
-# grace window -- with rm-then-continue removed, a missing/corrupt stamp
-# skipped the staleness branch entirely, bricking the out dir forever (every
-# future run waits the full timeout, exits 2). Two variants share one code
-# path: acquired MISSING, and acquired non-numeric garbage (the case
-# sanitizer). Timeout is overridden low so the pre-fix behavior (wait
-# forever, exit 2) fails FAST instead of stalling the suite. ---
 echo "T6: a stamp-less/garbage-stamped lock is reclaimed after a grace window"
 CORPUS6="$WS/c6"; mkdir -p "$CORPUS6/notes"
 MAPS6="$WS/m6"; mkdir -p "$MAPS6"
@@ -662,7 +525,6 @@ printf '# j\ncontent j\n' > "$CORPUS6/notes/j.md"
 JBIN6="$WS/j6bin"; make_stub "$JBIN6" "J"
 KBIN6="$WS/k6bin"; make_stub "$KBIN6" "K"
 
-# variant 1: acquired file MISSING entirely.
 mkdir -p "$OUT6/.promote.lock"
 out_j=$( GRAPHIFY_MAP_BIN="$JBIN6/graphify" PATH="$JBIN6:$PATH" GRAPHIFY_PROMOTE_LOCK_TIMEOUT_SECONDS=20 \
   bash "$SCRIPT" --name lock6 --corpus-root "$CORPUS6" --backend claude \
@@ -679,7 +541,6 @@ grep -q '"gen":"J"' "$OUT6/graph.json" 2>/dev/null && pass "T6 promote completed
 [ -d "$OUT6/.promote.lock" ] && fail "T6 lock dir left behind after the stamp-less takeover run" \
   || pass "T6 lock dir gone after the stamp-less takeover run"
 
-# variant 2: acquired file present but non-numeric garbage (case-sanitizer path).
 mkdir -p "$OUT6/.promote.lock"
 printf 'not-a-number\n' > "$OUT6/.promote.lock/acquired"
 out_k=$( GRAPHIFY_MAP_BIN="$KBIN6/graphify" PATH="$KBIN6:$PATH" GRAPHIFY_PROMOTE_LOCK_TIMEOUT_SECONDS=20 \
@@ -690,26 +551,13 @@ out_k=$( GRAPHIFY_MAP_BIN="$KBIN6/graphify" PATH="$KBIN6:$PATH" GRAPHIFY_PROMOTE
 grep -q '"gen":"K"' "$OUT6/graph.json" 2>/dev/null && pass "T6 promote completed normally after the garbage-stamp takeover" \
   || fail "T6 promote did not complete after the garbage-stamp takeover"
 
-# --- T7: the EXIT trap must release the lock on a
-# POST-acquire promote failure. The manifest is built inside a per-run
-# RANDOMIZED PROMOTE_STAGE dir (.promote-stage.$$.$RANDOM), so a pre-planted
-# fixed-name $OUT/.manifest.tmp DIRECTORY blocker intercepts nothing and the
-# run quietly succeeds (rc=0). Target the fixed-name write instead: a
-# pre-planted $OUT/manifest.json DIRECTORY makes the post-stage
-# stamp-invalidation `rm -f "$OUT_DIR/manifest.json"` fail (rm refuses to
-# remove a directory) under the script's `set -euo pipefail`, aborting
-# mid-promote -- well after lock acquire and the stage build, same
-# "post-acquire failure" shape the test exists to cover. The run must fail
-# non-zero, leave NO lock behind, and an immediate re-run (blocker removed)
-# must succeed with no stale/takeover warning. ---
 echo "T7: EXIT trap releases the lock on a post-acquire promote failure"
 CORPUS7="$WS/c7"; mkdir -p "$CORPUS7/notes"
 MAPS7="$WS/m7"; mkdir -p "$MAPS7"
 OUT7="$CORPUS7/graphify-out"
 printf '# l\ncontent l\n' > "$CORPUS7/notes/l.md"
 LBIN7="$WS/l7bin"; make_stub "$LBIN7" "L"
-mkdir -p "$OUT7/manifest.json"   # a DIRECTORY at the final manifest.json path -> the
-                                 # stamp-invalidation rm -f fails post-acquire
+mkdir -p "$OUT7/manifest.json"
 out_l=$( GRAPHIFY_MAP_BIN="$LBIN7/graphify" PATH="$LBIN7:$PATH" \
   bash "$SCRIPT" --name lock7 --corpus-root "$CORPUS7" --backend claude \
   --maps-dir "$MAPS7" --title "Lock Map 7" --slug lock-map-7 --corpus-tag lock7 2>&1 ); rc_l=$?
@@ -731,14 +579,6 @@ fi
 grep -q '"gen":"L"' "$OUT7/graph.json" 2>/dev/null && pass "T7 re-run promoted normally" \
   || fail "T7 re-run did not promote"
 
-# --- T8 (CR r2, codex-adv-r2): the lock must be held THROUGH the publish
-# step -- releasing right after the promote let a second refresh overwrite
-# the shared GRAPH_REPORT.md (non-atomic cp) while the first run's publish
-# was mid-read. First run pauses at the post-promote/pre-publish seam
-# (GRAPHIFY_PUBLISH_TEST_HOLD_SECONDS): during that window the lock must
-# still be held and the MOC must not yet exist; the first run's published
-# MOC must then carry its OWN generation, and the second (also seam-paused)
-# publishes its own generation after. ---
 echo "T8: lock held through publish -- promote-vs-publish overlap"
 CORPUS8="$WS/c8"; mkdir -p "$CORPUS8/notes"
 MAPS8="$WS/m8"; mkdir -p "$MAPS8"
@@ -753,21 +593,17 @@ GRAPHIFY_MAP_BIN="$MBIN8/graphify" PATH="$MBIN8:$PATH" GRAPHIFY_PUBLISH_TEST_HOL
   --maps-dir "$MAPS8" --title "Lock Map 8" --slug lock-map-8 --corpus-tag lock8 \
   > "$WS/m8.out" 2> "$WS/m8.err" &
 MPID=$!
-# Wait until the first run's PROMOTE has landed (graph.json is gen M).
 i=0
 while ! grep -q '"gen":"M"' "$OUT8/graph.json" 2>/dev/null && [ "$i" -lt 300 ]; do
   sleep 0.05
   i=$((i + 1))
 done
 grep -q '"gen":"M"' "$OUT8/graph.json" 2>/dev/null || fail "T8 setup: first run never promoted"
-# Inside the promote->publish window now (first run is seam-paused): the
-# lock must STILL be held and the MOC must not have been published yet.
 sleep 1
 [ -d "$OUT8/.promote.lock" ] && pass "T8 lock still held between promote and publish" \
   || fail "T8 lock released before publish -- the report read is unprotected"
 [ -f "$MOC8" ] && fail "T8 MOC already published inside the seam window (seam missing?)" \
   || pass "T8 publish has not run yet inside the seam window"
-# Second refresh meanwhile: must WAIT for the first's publish to finish.
 GRAPHIFY_MAP_BIN="$NBIN8/graphify" PATH="$NBIN8:$PATH" GRAPHIFY_PUBLISH_TEST_HOLD_SECONDS=5 \
   bash "$SCRIPT" --name lock8 --corpus-root "$CORPUS8" --backend claude \
   --maps-dir "$MAPS8" --title "Lock Map 8" --slug lock-map-8 --corpus-tag lock8 \
@@ -775,9 +611,6 @@ GRAPHIFY_MAP_BIN="$NBIN8/graphify" PATH="$NBIN8:$PATH" GRAPHIFY_PUBLISH_TEST_HOL
 NPID=$!
 wait "$MPID"; rc_m=$?
 [ "$rc_m" -eq 0 ] && pass "T8 first run completes successfully" || fail "T8 first run should exit 0 (got $rc_m): $(cat "$WS/m8.err" 2>/dev/null)"
-# Immediately after the first run exits, its published MOC must be its OWN
-# generation -- never a mixed/truncated read of the second run's report
-# (the second is still seam-paused pre-publish, so this read is stable).
 grep -q 'GEN_M' "$MOC8" 2>/dev/null && pass "T8 first run's published MOC matches its own generation (unmixed read)" \
   || fail "T8 first run's MOC is not its own generation -- report was overwritten mid-publish"
 wait "$NPID"; rc_n=$?
@@ -785,12 +618,6 @@ wait "$NPID"; rc_n=$?
 grep -q 'GEN_N' "$MOC8" 2>/dev/null && pass "T8 second run's MOC is its own generation" \
   || fail "T8 second run's final MOC is not its own generation"
 
-# --- T9 (CR r2): the --no-update path READS the same shared report with no
-# extraction -- it must take the same lock so a reader never publishes from
-# a report a concurrent writer is mid-overwriting. While a full refresh
-# holds the lock, a bounded --no-update reader (1s timeout) must fail
-# loudly (rc=2) and publish NOTHING; after the writer finishes, a default
-# reader waits its turn and publishes the writer's generation. ---
 echo "T9: --no-update reader serializes against a concurrent writer"
 CORPUS9="$WS/c9"; mkdir -p "$CORPUS9/notes"
 MAPS9="$WS/m9"; mkdir -p "$MAPS9"
@@ -799,13 +626,11 @@ MOC9="$MAPS9/lock-map-9.md"
 printf '# p\ncontent p\n' > "$CORPUS9/notes/p.md"
 PBIN9="$WS/p9bin"; make_stub "$PBIN9" "P"
 QBIN9="$WS/q9bin"; make_stub "$QBIN9" "Q"
-# Seed a published-from state (gen P), then clear the MOC.
 out_seed=$( GRAPHIFY_MAP_BIN="$PBIN9/graphify" PATH="$PBIN9:$PATH" \
   bash "$SCRIPT" --name lock9 --corpus-root "$CORPUS9" --backend claude \
   --maps-dir "$MAPS9" --title "Lock Map 9" --slug lock-map-9 --corpus-tag lock9 2>&1 ); rc_seed=$?
 [ "$rc_seed" -eq 0 ] || fail "T9 setup: seed refresh failed (rc=$rc_seed): $out_seed"
 rm -f "$MOC9"
-# Writer: full refresh (gen Q) holding the lock pre-promote for 4s.
 GRAPHIFY_MAP_BIN="$QBIN9/graphify" PATH="$QBIN9:$PATH" GRAPHIFY_PROMOTE_TEST_HOLD_SECONDS=4 \
   bash "$SCRIPT" --name lock9 --corpus-root "$CORPUS9" --backend claude \
   --maps-dir "$MAPS9" --title "Lock Map 9" --slug lock-map-9 --corpus-tag lock9 \
@@ -817,7 +642,6 @@ while [ ! -d "$OUT9/.promote.lock" ] && [ "$i" -lt 200 ]; do
   i=$((i + 1))
 done
 [ -d "$OUT9/.promote.lock" ] || fail "T9 setup: writer never acquired the lock"
-# Bounded reader while the writer holds: must refuse loudly, publish nothing.
 out_r1=$( GRAPHIFY_PROMOTE_LOCK_TIMEOUT_SECONDS=1 \
   bash "$SCRIPT" --name lock9 --corpus-root "$CORPUS9" --maps-dir "$MAPS9" \
   --title "Lock Map 9" --slug lock-map-9 --no-update 2>&1 ); rc_r1=$?
@@ -829,7 +653,6 @@ grep -q "giving up" <<<"$out_r1" && pass "T9 bounded reader refusal is loud" \
   || pass "T9 bounded reader published nothing"
 wait "$QPID"; rc_q=$?
 [ "$rc_q" -eq 0 ] && pass "T9 writer completes successfully" || fail "T9 writer should exit 0 (got $rc_q): $(cat "$WS/q9.err" 2>/dev/null)"
-# Default reader after the writer released: publishes the writer's generation.
 out_r2=$( bash "$SCRIPT" --name lock9 --corpus-root "$CORPUS9" --maps-dir "$MAPS9" \
   --title "Lock Map 9" --slug lock-map-9 --no-update 2>&1 ); rc_r2=$?
 [ "$rc_r2" -eq 0 ] && pass "T9 default reader publishes once the lock is free" \
@@ -839,15 +662,6 @@ grep -q 'GEN_Q' "$MOC9" 2>/dev/null && pass "T9 reader's MOC is the writer's pro
 [ -d "$OUT9/.promote.lock" ] && fail "T9 reader left the lock behind" \
   || pass "T9 reader released the lock after publishing"
 
-# --- T10: the extraction-wide lock refuses a concurrent
-# SECOND invocation from ever entering extraction while a FIRST is still
-# extracting -- the gap the promote lock alone left open (it deliberately
-# does not guard pull/copy/extraction, only the short promote block). Proof
-# shape mirrors T2/T9 (bounded second process fails loudly rather than
-# silently double-extracting), but asserts the EXTRACTION lock specifically:
-# process E holds it (test-hold hook, no promote-lock hold needed -- the
-# extraction lock alone must be enough), and a bounded process F must refuse
-# BEFORE ever touching the promote lock. ---
 echo "T10: extraction-wide lock refuses a concurrent second extraction"
 CORPUS10="$WS/c10"; mkdir -p "$CORPUS10/notes"
 MAPS10="$WS/m10"; mkdir -p "$MAPS10"
@@ -892,17 +706,6 @@ wait "$EPID"; rc_e=$?
 [ -d "$OUT10/.extraction.lock" ] && fail "T10 process E left the extraction lock behind" \
   || pass "T10 process E released the extraction lock on exit"
 
-# --- T11: mkdir -> owner acquisition race, a regression test
-# against the shipped exclusive-owner-publication protocol.
-#
-# Source the marker-delimited shipped extraction protocol, then pause contender
-# A after its successful mkdir but before its owner write. B reclaims the
-# ownerless directory and enters using the replacement. When A resumes, its
-# noclobber owner write can no longer overwrite B's -- it hits EEXIST (or
-# ENOENT if B has already released and reaped the directory) and A loops back
-# to the wait loop instead of entering. The explicit re-read below verifies
-# that ruling directly: whichever contender's _extraction_lock_acquire returns
-# 0 must see its own token in "owner", never a token it did not write itself.
 echo "T11: paused mkdir winner must not overlap its successor"
 PROTOCOL11="$WS/extraction-lock-protocol.sh"
 if ! python3 - "$SCRIPT" "$PROTOCOL11" <<'PY'
@@ -1049,10 +852,6 @@ wait_pid11 "$APID11"; rc_a11=$?
 wait_pid11 "$BPID11"; rc_b11=$?
 echo "  diagnostic: T11 contender statuses A=$rc_a11 B=$rc_b11"
 [ "$rc_a11" -ne 124 ] && [ "$rc_b11" -ne 124 ] || fail "T11 worker exceeded its bounded wait (A=$rc_a11 B=$rc_b11)"
-# A must actually complete (retry-after-LOST, then win once B releases) --
-# without this, a regression that makes A give up early (exit 2/3/4) would
-# leave B's log alone, still balanced and non-overlapping, and this test
-# would pass without ever exercising the retry it exists to prove.
 [ "$rc_a11" -eq 0 ] || fail "T11 contender A failed to complete after its retry (rc=$rc_a11)"
 
 depth11=0
@@ -1085,12 +884,8 @@ done < "$LOG11"
 [ "$overlap11" -eq 0 ] && pass "T11 critical-section log has no overlapping enter/leave interval" \
   || fail "T11 RED: mutual exclusion violated: $(tr '\n' ';' < "$LOG11")"
 
-# --- T12: identity-checked takeover + verify-after-stamp, driven
-# against the same shipped, marker-sliced protocol T11 uses. Each case runs in
-# its own bash so the shell overrides (date) cannot leak. ---
 echo "T12: takeover verifies what it grabbed; acquire verifies its own stamp"
 run12() {
-  # run12 <name> <body> -- body sees the protocol sourced with a fresh lock dir
   local name="$1" body="$2"
   LOCK12="$WS/t12-$name/.extraction.lock" PROTOCOL11="$PROTOCOL11" bash -c '
     set -u
@@ -1105,8 +900,6 @@ run12() {
     '"$body" > "$WS/t12-$name.out" 2> "$WS/t12-$name.err"
 }
 
-# (a) takeover of a directory whose owner is NOT the judged one -> restored,
-# reported as not taken over, no takeover trail.
 run12 mismatch '
   mkdir "$EXTRACTION_LOCK"; printf "tokB\n" > "$EXTRACTION_LOCK/owner"; date -u +%s > "$EXTRACTION_LOCK/acquired"
   if _extraction_lock_takeover "is stale" "tokA"; then echo TOOK; else echo REFUSED; fi
@@ -1120,8 +913,6 @@ else
   fail "T12a mismatched-owner takeover must refuse + restore: out=$(tr '\n' ';' < "$WS/t12-mismatch.out") err=$(cat "$WS/t12-mismatch.err")"
 fi
 
-# (b) the judged owner matches -> takeover proceeds and the lock is gone;
-# an ownerless (crashed-before-publish) directory judged "" also proceeds.
 run12 match '
   mkdir "$EXTRACTION_LOCK"; printf "tokA\n" > "$EXTRACTION_LOCK/owner"
   if _extraction_lock_takeover "is stale" "tokA"; then echo TOOK; else echo REFUSED; fi
@@ -1134,8 +925,6 @@ run12 match '
   && pass "T12b a matching judged owner (and an ownerless dir judged \"\") is taken over and reaped" \
   || fail "T12b matching-owner takeover: out=$(tr '\n' ';' < "$WS/t12-match.out") err=$(cat "$WS/t12-match.err")"
 
-# (c) a stamp write that FAILS is not swallowed: acquire fails closed and does
-# not leave (or claim) a lock.
 run12 stampfail '
   date() { return 1; }
   if _extraction_lock_acquire; then echo ACQUIRED; else echo REFUSED; fi
@@ -1148,12 +937,9 @@ else
   fail "T12c failed stamp must not count as holding: out=$(tr '\n' ';' < "$WS/t12-stampfail.out") err=$(cat "$WS/t12-stampfail.err")"
 fi
 
-# (d) our directory is sidelined and replaced by a live rival between the owner
-# write and the stamp verify -> we did NOT acquire, and the rival is untouched.
 run12 replaced '
   date() {
     [ -e "$EXTRACTION_LOCK.gone" ] && { command date "$@"; return; }
-    # the stamp redirect is already open on OUR directory; now a rival replaces it
     command mv "$EXTRACTION_LOCK" "$EXTRACTION_LOCK.gone"
     command mkdir "$EXTRACTION_LOCK"
     printf "rival\n" > "$EXTRACTION_LOCK/owner"

@@ -41,20 +41,16 @@ json.dump({"directed": False, "multigraph": False, "graph": {}, "nodes": nodes, 
 PY
 seeds() { python3 -I "$SEM" seeds "$G" "$1" | tr '\n' ' '; }
 
-# S1: a plain-language question resolves to the file about it, not to one-word code labels.
 got="$(seeds "how does a chief hand work to a worker")"
 case "$got" in glossary\ *) pass "S1 chief and worker question leads with the glossary" ;; *) fail "S1 got='$got'" ;; esac
 
-# S2: a path-word match beats a test copy of it unless the question names tests.
 got="$(seeds "how long does the prompt cache keep a prefix warm")"
 case "$got" in pc\ *) pass "S2 prompt cache question leads with the doc, not the test file" ;; *) fail "S2 got='$got'" ;; esac
 
-# S3: a question sharing no word with the graph, and an unreadable graph, seed nothing.
 got="$(seeds "what colour are the planets") $(python3 -I "$SEM" seeds "$T/missing.json" "how does a chief hand work to a worker" 2>/dev/null | tr '\n' ' ')"
 if [ "$got" = " " ]; then pass "S3 no match or unreadable graph seeds nothing"
 else fail "S3 got='$got'"; fi
 
-# S3b: plural and singular forms tokenize alike ("chiefs" matches the Chief label).
 got="$(seeds "how do chiefs and workers relate")"
 case "$got" in glossary\ *) pass "S3b plural question matches singular labels" ;; *) fail "S3b got='$got'" ;; esac
 
@@ -76,7 +72,6 @@ STUB
 chmod +x "$T/bin/graphify"
 run() { rm -f "$T/calls"; (cd "$P" && PATH="$T/bin:$PATH" bash "$SCRIPT" "$@" 2>"$T/err"); }
 
-# S4: with no anchor, worker-graph.sh runs a given-seed query from the semantic file plus the keyword query.
 out="$(run query "how does a chief hand work to a worker")"; rc=$?
 calls="$(cat "$T/calls")"
 if [ "$rc" = 0 ] && [ "$(wc -l < "$T/calls")" -eq 2 ] \
@@ -87,26 +82,21 @@ else fail "S4 rc=$rc calls='$calls'"; fi
 if grep -m1 '^NODE ' <<<"$out" | grep -q '^NODE glossary.md ' && grep -q '^NODE Need ' <<<"$out"; then pass "S4b merged answer leads with the glossary, keeps the keyword node"
 else fail "S4b out='$out'"; fi
 
-# S5: an anchor stays first: go.sh precedes the semantic seeds.
 run query "how does go.sh relate a chief and a worker" >/dev/null
 first="$(grep -m1 -o -- '--seed [a-z_]*' "$T/calls" | head -1)"
 if [ "$first" = "--seed go_sh" ]; then pass "S5 anchor seed precedes semantic seeds"
 else fail "S5 first='$first' calls='$(cat "$T/calls")'"; fi
 
-# S6: a caller's own --seed is left alone.
 run query "how does a chief hand work to a worker" --seed need >/dev/null; rc=$?
 calls="$(cat "$T/calls")"
 if [ "$rc" = 0 ] && [ "$calls" = "query how does a chief hand work to a worker --rationale --seed need --budget 8000" ]; then pass "S6 explicit --seed runs unchanged"
 else fail "S6 calls='$calls'"; fi
 
-# S7: a question matching nothing runs as before: one call.
 run query "what colour are the planets" >/dev/null; rc=$?
 calls="$(cat "$T/calls")"
 if [ "$rc" = 0 ] && [ "$calls" = "query what colour are the planets --rationale --budget 8000" ]; then pass "S7 no match, one unchanged call"
 else fail "S7 calls='$calls'"; fi
 
-# W: a small corpus for the weak-seed and eval-corpus rows. effort.ts and check-best-effort.sh are the
-# only files sharing a word with the weak question; the eval directory holds the best match for the strong one.
 python3 -I - "$T/weak.json" <<'PY'
 import json, sys
 def node(i, label, src, ft="code", **kw):
@@ -130,7 +120,6 @@ PY
 STRONGQ="how does the queue lock hold a handover document"
 WEAKQ="what does the effort setting change for a session"
 
-# S8: files under the retrieval-eval directory never seed, even when they match best.
 got="$(python3 -I "$SEM" seeds "$T/weak.json" "$STRONGQ" | tr '\n' ' ')"
 case " $got" in
   *" ev "*) fail "S8 eval directory seeded: '$got'" ;;
@@ -138,7 +127,6 @@ case " $got" in
   *) fail "S8 got='$got'" ;;
 esac
 
-# S9: no retrieval-eval question appears verbatim anywhere under scripts/graphify.
 python3 -I - "$HERE/../eval/retrieval-eval/questions.jsonl" >"$T/questions.txt" <<'PY'
 import json, sys
 for line in open(sys.argv[1], encoding="utf-8"):
@@ -160,7 +148,6 @@ done <"$T/questions.txt"
 if [ -s "$T/questions.txt" ] && [ -z "$hits" ] && [ -z "$grepbad" ]; then pass "S9 no eval question text under scripts/graphify"
 else fail "S9 eval question text found in:$hits (git grep errors:$grepbad)"; fi
 
-# S10: a weak seed (one shared word, a low score for this corpus) gets 2000 tokens, not 8000, and a header naming the seed.
 out="$(run query "$WEAKQ" --graph "$T/weak.json")"; rc=$?
 calls="$(cat "$T/calls")"
 if [ "$rc" = 0 ] && grep -q '^worker-graph: LOW CONFIDENCE seed plugins/hud/src/effort.ts' <<<"$out" \
@@ -168,29 +155,24 @@ if [ "$rc" = 0 ] && grep -q '^worker-graph: LOW CONFIDENCE seed plugins/hud/src/
   pass "S10 weak seed: low-confidence header, 2000-token budget split in halves"
 else fail "S10 rc=$rc calls='$calls' out='$out'"; fi
 
-# S11: a strong seed is unchanged: full budget, no header.
 out="$(run query "$STRONGQ" --graph "$T/weak.json")"; rc=$?
 calls="$(cat "$T/calls")"
 if [ "$rc" = 0 ] && ! grep -q 'LOW CONFIDENCE' <<<"$out" && [ "$(grep -c -- '--budget 4000$' <<<"$calls")" = 2 ]; then
   pass "S11 strong seed keeps the full budget and no header"
 else fail "S11 rc=$rc calls='$calls' out='$out'"; fi
 
-# S12: a caller's own --budget is honoured even for a weak seed.
 out="$(run query "$WEAKQ" --graph "$T/weak.json" --budget 6000)"; rc=$?
 calls="$(cat "$T/calls")"
 if [ "$rc" = 0 ] && ! grep -q 'LOW CONFIDENCE' <<<"$out" && [ "$(grep -c -- '--budget 3000$' <<<"$calls")" = 2 ]; then
   pass "S12 explicit --budget on a weak seed is not scaled"
 else fail "S12 rc=$rc calls='$calls' out='$out'"; fi
 
-# S13: a named file anchors the query, so a weak semantic match does not shrink it.
 out="$(run query "does lib.sh care about the effort setting for a session" --graph "$T/weak.json")"; rc=$?
 calls="$(cat "$T/calls")"
 if [ "$rc" = 0 ] && ! grep -q 'LOW CONFIDENCE' <<<"$out" && grep -q -- '--seed lib' <<<"$calls" && [ "$(grep -c -- '--budget 4000$' <<<"$calls")" = 2 ]; then
   pass "S13 an anchored query keeps the full budget"
 else fail "S13 rc=$rc calls='$calls' out='$out'"; fi
 
-# A: a fleet corpus written in the old vocabulary (leg, console) beside lane-worker files whose
-# names already say worker in another sense; the registry marks those other-sense.
 python3 -I - "$T/alias.json" <<'PY'
 import json, sys
 def node(i, label, src, ft="code", **kw):
@@ -214,22 +196,17 @@ json.dump({"nodes": nodes, "links": []}, open(sys.argv[1], "w"))
 PY
 aseeds() { python3 -I "$SEM" seeds "$T/alias.json" "$1" | tr '\n' ' '; }
 
-# S14: a new-vocabulary question seeds the file written in the old one, not a lane-worker file.
 got="$(aseeds "how does the chief start a worker")"
 case "$got" in arm_leg\ *) pass "S14 chief/worker question leads with headed-arm-leg.sh" ;; *) fail "S14 got='$got'" ;; esac
 got="$(aseeds "how does the chief arm a worker")"
 case "$got" in arm_leg\ *) pass "S14b the arm phrasing leads with headed-arm-leg.sh" ;; *) fail "S14b got='$got'" ;; esac
 
-# S15: the same for a doc: the worker preface answers how a worker reports to the chief.
 got="$(aseeds "how does a worker report a blocker to the chief")"
 case "$got" in preface\ *) pass "S15 worker/chief question leads with the worker preface" ;; *) fail "S15 got='$got'" ;; esac
 
-# S16: a question about the lane worker itself still leads with it.
 got="$(aseeds "how does stop-worker.sh stop a lane worker")"
 case "$got" in stop_w\ *) pass "S16 a lane-worker question keeps stop-worker.sh first" ;; *) fail "S16 got='$got'" ;; esac
 
-# S17: registry words alone never bring a file in: an old-term question asked in the new
-# vocabulary seeds no file whose only match is "worker" in another sense.
 got="$(aseeds "what is a wave of legs")"
 case "$got" in *_w\ *) fail "S17 got='$got'" ;; *) pass "S17 swapped-in words alone seed no worker-sense file" ;; esac
 

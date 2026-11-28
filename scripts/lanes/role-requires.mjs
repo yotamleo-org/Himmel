@@ -4,8 +4,6 @@
 // them) and profile-context-probe.mjs (the live init event actually exposes
 // their skills/commands/agents). A profile with no row here is untested.
 export const ROLE_REQUIRES = {
-  // pstack@himmel is enabled by `user` too but cannot be listed here: all of its skills are
-  // disable-model-invocation, so none reaches the post-cap skill listing the probe checks.
   user: ['lean-skills@himmel'],
   design: ['plannotator-effective-html@himmel', 'frontend-design@claude-plugins-official',
     'ui-ux-pro-max@himmel', 'impeccable@himmel', 'taste-skill-core@himmel', 'shadcn-mcp@himmel', 'builder-visual@himmel',
@@ -20,9 +18,6 @@ export const ROLE_REQUIRES = {
   'design-reference': ['taste-skill-core@himmel', 'design-dna@himmel', 'anydesign@himmel',
     'anthropic-design-skills@himmel', 'popular-web-designs@himmel', 'design-md@himmel', 'hermes-artifact-design@himmel'],
   'design-trial': ['hallmark@himmel'],
-  // typescript-lsp and pyright-lsp are enabled by `code` too but cannot be listed here: an LSP
-  // plugin exposes no skill, command, agent or MCP server, so the coverage check could never see
-  // it. The probe's plugins[] source diff still fails the profile if either does not load.
   code: ['code-simplifier@claude-plugins-official'],
   'code-ui': ['playwright@claude-plugins-official'],
   'lane-impl': ['lean-skills@himmel'],

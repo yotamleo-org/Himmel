@@ -11,7 +11,6 @@ pass() { echo "  ok: $1"; }
 fail() { echo "  FAIL: $1"; FAILS=$((FAILS+1)); }
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/worker-graph-test.XXXXXX")" || exit 1
-# the script under test prints physical paths; macOS's /tmp is a symlink to /private/tmp
 T="$(cd "$T" && pwd -P)" || exit 1
 trap 'rm -rf "$T"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
@@ -38,13 +37,11 @@ git -C "$KIT" commit -q --allow-empty -m kit
 SCRIPT="$KIT/scripts/graphify/worker-graph.sh"
 run() { (cd "$T/wt" && HOME="$T/home" HIMMEL_CONFIG_DIR="$T/home/.himmel" XDG_DATA_HOME="$T/xdg" PATH="$T/bin:$PATH" bash "$SCRIPT" "$@" 2>"$T/err"); }
 
-# T1: query from the worktree resolves to the primary's graphify-out.
 out="$(run query "what is X")"; rc=$?
 if [ "$rc" = 0 ] && [ "$out" = "STUB GRAPHIFY_OUT=$P/graphify-out ARGS=query what is X --rationale --budget 8000" ]; then
   pass "T1 query from a worktree targets the primary graph"
 else fail "T1 rc=$rc out='$out'"; fi
 
-# T1b: a graphify whose help lacks --rationale gets the question unchanged (no flag it would misread).
 # shellcheck disable=SC2016  # the stub's own $-expansions must stay literal
 printf '#!/bin/sh\n[ "$1" = --help ] && { echo "usage: graphify query"; exit 0; }\necho "STUB ARGS=$*"\n' > "$T/bin/graphify.old"
 cp "$T/bin/graphify" "$T/bin/graphify.new"; cp "$T/bin/graphify.old" "$T/bin/graphify"
@@ -53,7 +50,6 @@ if [ "$out" = "STUB ARGS=query what is X --budget 8000" ]; then pass "T1b no --r
 else fail "T1b out='$out'"; fi
 cp "$T/bin/graphify.new" "$T/bin/graphify"
 
-# T1c-T1e: a hung graphify must not hang the wrapper. An outer timeout makes a missing bound fail the row, not the suite.
 # shellcheck source=../lib/timeout-bin.sh
 . "$HERE/../lib/timeout-bin.sh" 2>/dev/null
 if [ -n "${_TIMEOUT_BIN:-}" ]; then
@@ -75,33 +71,26 @@ else
 fi
 cp "$T/bin/graphify.new" "$T/bin/graphify"
 
-# T2: graph at the worktree's HEAD → no staleness note.
 if ! grep -q behind "$T/err"; then pass "T2 current graph prints no staleness note"
 else fail "T2 unexpected note: $(cat "$T/err")"; fi
 
-# T3: worktree two commits ahead of the graph → note names the count.
 git -C "$T/wt" commit -q --allow-empty -m a
 git -C "$T/wt" commit -q --allow-empty -m b
 run explain "Y" >/dev/null
 if grep -q '2 commits behind' "$T/err"; then pass "T3 stale graph says how far behind"
 else fail "T3 no staleness note: $(cat "$T/err")"; fi
 
-# T4: `path` on a cross-file pair reaches graphify against the primary graph
-# (harden-graph.py merges one entity across files into one node).
 out="$(run path "docs/a.md" "check.sh")"; rc=$?
 if [ "$rc" = 0 ] && [ "$out" = "STUB GRAPHIFY_OUT=$P/graphify-out ARGS=path docs/a.md check.sh --budget 8000" ]; then
   pass "T4 path on a cross-file pair runs against the primary graph"
 else fail "T4 rc=$rc out='$out'"; fi
 
-# T5: missing graph → exit 2, says so, never silent.
 mv "$P/graphify-out/graph.json" "$P/graphify-out/graph.json.x"
 run query q >/dev/null; rc=$?
 if [ "$rc" = 2 ] && grep -q 'no graph' "$T/err"; then pass "T5 missing graph is loud"
 else fail "T5 rc=$rc err=$(cat "$T/err")"; fi
-# T5b: the message says the graph covers code and points a notes search at qmd, not at a vault graph.
 if grep -q 'covers code repos' "$T/err" && grep -q 'qmd-bounded.sh query' "$T/err"; then pass "T5b missing-graph message points notes at qmd"
 else fail "T5b err=$(cat "$T/err")"; fi
-# T5c: the qmd wrapper path in that message exists from a cwd outside the repo (a reader standing in a vault).
 qpath="$(grep -o 'bash [^ ]*qmd-bounded.sh' "$T/err" | head -1 | sed 's/^bash //')"
 if [ -n "$qpath" ] && [[ $qpath == /* ]] && (cd / && [ -f "$qpath" ]); then pass "T5c the printed qmd path exists from outside the repo"
 else fail "T5c qpath='$qpath'"; fi
@@ -109,7 +98,6 @@ gpath="$(grep -o 'bash [^ ]*worker-graph.sh' "$T/err" | head -1 | sed 's/^bash /
 if [ -n "$gpath" ] && [[ $gpath == /* ]] && (cd / && [ -f "$gpath" ]); then pass "T5d the printed graph path exists from outside the repo"
 else fail "T5d gpath='$gpath'"; fi
 
-# T6: a larger default --budget is passed; an explicit --budget wins.
 mv "$P/graphify-out/graph.json.x" "$P/graphify-out/graph.json"
 out="$(run query "q")"
 if grep -q -- '--budget [0-9]\{4,\}' <<<"$out"; then pass "T6 default budget is raised"
@@ -122,7 +110,6 @@ out="$(run query "q" --budget=123)"
 if grep -q -- '--budget=123$' <<<"$out" && ! grep -q -- '--budget 8000' <<<"$out"; then pass "T6c --budget=N is respected"
 else fail "T6c out='$out'"; fi
 
-# T7: a truncated answer gets an explicit re-run line naming the wrapper.
 # shellcheck disable=SC2016  # the stub's own $-expansions must stay literal
 printf '#!/bin/sh\n[ "$1" = --help ] && { echo "  --rationale"; exit 0; }\necho "[!] TRUNCATED: showing 60 of 223 nodes (~2000-token budget). raise the token budget to 7523 to get all 223 (CLI: --budget 7523)"\necho "NODE a"\n' > "$T/bin/graphify"
 out="$(run query "two words")"; rc=$?
@@ -135,7 +122,6 @@ out="$(run query 'a$(x)b')"
 if grep -qF "query 'a\$(x)b' --budget 7523" "$T/err"; then pass "T7b re-run line single-quotes shell metacharacters"
 else fail "T7b err=$(cat "$T/err")"; fi
 
-# T8: missing graph names the wrapper.
 mv "$P/graphify-out/graph.json" "$P/graphify-out/graph.json.x"
 run query q >/dev/null
 if grep -q 'worker-graph.sh' "$T/err"; then pass "T8 missing-graph message names worker-graph.sh"

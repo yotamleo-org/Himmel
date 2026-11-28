@@ -45,7 +45,6 @@ function scanTree(root, prefix, repo) {
   return out;
 }
 
-// registerTool('<tool>', { ..., description: '<text>' in an MCP server source
 function scanMcp(server, path, repo) {
   const src = readFileSync(join(repo, path), 'utf8');
   const re = /registerTool\(\s*'([^']+)'\s*,\s*\{[^}]*?description:\s*'((?:[^'\\]|\\.)*)'/g;
@@ -69,7 +68,6 @@ export function renderEntries({ repo, inventory }) {
       entries.push({ kind, name: e.name, description: e.description, owned: false, source: inv.external });
     }
   }
-  // a plugin skill and its command twin list once: the skill, scanned first, wins
   const seen = new Set();
   return entries.filter((e) => (seen.has(`${e.kind}:${e.name}`) ? false : seen.add(`${e.kind}:${e.name}`)));
 }

@@ -31,11 +31,6 @@ export function promptSha256(promptText) {
   return createHash('sha256').update(promptText, 'utf8').digest('hex');
 }
 
-// buildRunRecord — fills every schema field, defaulting the ones a caller may
-// not yet know (verdict / out_of_scope_paths / tokens / notes are typically
-// filled in later, by verify.sh and aggregate-tokens.mjs respectively) rather
-// than leaving them absent, so every runs/<id>.json round-trips through the
-// same shape regardless of write order.
 export function buildRunRecord(fields) {
   const required = ['run_id', 'task', 'cell', 'rep', 'model', 'effort', 'prompt_sha256', 'fixture_path'];
   for (const key of required) {
@@ -89,20 +84,6 @@ export function listRunManifests(runsDir) {
     .map((f) => JSON.parse(readFileSync(join(runsDir, f), 'utf8')));
 }
 
-// checkPromptHashParity — the runtime enforcement of spec §2.3: every dispatch
-// of a given task, in EITHER cell and at ANY rep, must have been given the
-// byte-identical prompt.md. So the check is simply: all records for one task
-// carry ONE distinct prompt_sha256.
-//
-// It used to index `byTask[task][cell] = hash`, keeping only the LAST record
-// per cell (codex CR). With 2 reps per cell that silently dropped half the
-// evidence: a prompt edited mid-run would be invisible whenever the surviving
-// rep happened to agree across cells, and a rep-to-rep divergence WITHIN one
-// cell was never compared at all. Both are exactly the corruption this guard
-// exists to catch, so it now compares every record.
-//
-// Pure: takes an array of manifest-shaped records, never touches disk, so a
-// test can inject a deliberate mismatch without writing files.
 export function checkPromptHashParity(records) {
   const byTask = new Map();
   for (const r of records) {
@@ -161,11 +142,6 @@ function main() {
         ended_at: flags['ended-at'],
         duration_ms: flags['duration-ms'],
         exit_code: flags['exit-code'],
-        // An empty string means "no --verdict was meaningfully supplied" —
-        // bash callers (run-batch.sh) pass `--verdict "$verdict"`
-        // UNCONDITIONALLY (verdict defaults to "") to avoid the bash-3.2
-        // "${array[@]}" -on-an-empty-array-under-set -u pitfall that an
-        // optional-flag array would otherwise hit.
         verdict: flags.verdict || undefined,
         notes: flags.notes,
       });
@@ -186,8 +162,6 @@ function main() {
     const result = checkPromptHashParity(records);
     if (!result.ok) {
       for (const m of result.mismatches) {
-        // Name every dissenting dispatch, not just a haiku/luna pair — the
-        // divergence can be rep-to-rep within one cell (codex CR).
         const who = m.entries.map((e) => `${e.run_id || `${e.cell}-rep${e.rep}`}=${e.hash}`).join(' ');
         process.stderr.write(`check-parity: MISMATCH task=${m.task} distinct=${m.distinct.length} ${who}\n`);
       }
@@ -202,8 +176,6 @@ function main() {
   process.exitCode = 2;
 }
 
-// Resolved-path comparison, not a filename suffix (codex CR) — the last of the
-// four bench modules carrying this guard.
 if (isMain(import.meta.url)) {
   main();
 }

@@ -119,19 +119,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 TASKS="$HERE/tasks"
 die() { echo "lane-quality: $*" >&2; exit 64; }
 usage() { sed -n '2,96p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
-# billed-opt-in: HIMMEL_BILLED_OK
 need_billed() { [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "$1 makes real, billed model calls; set HIMMEL_BILLED_OK=1 (on-demand only)"; }
 has_arg() { local w=$1 a; shift; for a in "$@"; do if [ "$a" = "$w" ]; then return 0; fi; done; return 1; }
 command -v jq >/dev/null 2>&1 || die "jq is required"
 
 all_tasks() { for d in "$TASKS"/*/; do [ -f "$d/prompt.md" ] || [ -f "$d/fixture/prompt.md" ] && basename "$d"; done; }
-# prompt_of <task>: the prompt file; a mined task keeps its ticket text under fixture/
 prompt_of() { if [ -f "$TASKS/$1/fixture/prompt.md" ]; then echo "$TASKS/$1/fixture/prompt.md"; else echo "$TASKS/$1/prompt.md"; fi; }
 
-# materialize <task> <dir> [--reference]: copy the task's fixture (or its
-# reference solution) into <dir>. The fixture is committed and its sha
-# printed; a reference is copied only, with `.ref` suffixes dropped (stored
-# that way so CI never discovers a reference test-*.sh as a suite).
 materialize() {
   local task="$1" dir="$2" mode="${3:-}" src f
   [ -f "$(prompt_of "$task")" ] || die "unknown task '$task'"
@@ -153,9 +147,6 @@ materialize() {
   git -C "$dir" rev-parse HEAD
 }
 
-# Redact every model and lane name before the judge sees a byte, and the literal
-# --model / --judge-model values first (a 1-2 character value would mangle the packet).
-# The lane word is matched twice: BSD sed has no \b, and two adjacent hits share their delimiter.
 redact() {
   local v esc="" x
   for v in "${MODEL:-}" "${JUDGE_MODEL:-}"; do
@@ -166,9 +157,8 @@ redact() {
   sed -E "${esc}"'s/(anthropic|claude|opus|sonnet|haiku|fable|gpt[-_.a-z0-9]*|codex|claudex|openai|deepseek|openrouter|gemini|glm|kimi|qwen|llama|mistral)/[redacted]/Ig; s/(^|[^[:alnum:]_])native([^[:alnum:]_]|$)/\1[redacted]\2/Ig;s/(^|[^[:alnum:]_])native([^[:alnum:]_]|$)/\1[redacted]\2/Ig;s/\[redacted\]([-_.]*[0-9][-_.0-9]*)?/[redacted]/g'
 }
 
-bank_read() { # prints "<token> <five_hour>"
+bank_read() {
   local out tok five
-  # the preflight path is env-selectable (LQ_PREFLIGHT, LQ_REPO): on the api lane it runs without the key
   if [ "${LANE:-}" = api ]; then
     out="$(bash "$HERE/../../api-lane/strip-env.sh" -- "$PREFLIGHT" 2>&1)"
   else
@@ -179,17 +169,16 @@ bank_read() { # prints "<token> <five_hour>"
   echo "${tok:-BANK-UNKNOWN} ${five:-?}"
 }
 
-metered_read() { # prints the metered lane's balance in USD, "?" if unreadable, nothing on native
+metered_read() {
   [ -n "$METERED_PROBE" ] || return 0
   bash "$METERED_PROBE" --raw 2>/dev/null | sed -n 's/^balance=\([0-9.]*\):.*/\1/p' | grep . || echo '?'
 }
 
-# List prices in USD per million tokens: input, output, cache write, cache read.
 PRICES='{"anthropic/claude-haiku-4.5":[1,5,1.25,0.1],"anthropic/claude-haiku-5.5":[0.5,2.5,0.625,0.05]}'
 METERED_MARKUP=1.2
 REPORTED_RATIO=5
 
-agent_cost() { # $1 result json -> the agent's real cost in USD, or null
+agent_cost() {
   if [ "$LANE" = native ] || [ "$LANE" = api ]; then jq -r '.total_cost_usd // null' "$1"; return; fi
   if [ "$LANE" = claudex ]; then jq -r '.total_cost_usd // 0' "$1"; return; fi
   jq -r --argjson p "$PRICES" --argjson mk "$METERED_MARKUP" --argjson rr "$REPORTED_RATIO" '
@@ -208,14 +197,11 @@ agent_cost() { # $1 result json -> the agent's real cost in USD, or null
     end' "$1"
 }
 
-# transcript_metrics <transcript or empty> <final report file> [source repo]: a JSON object.
-# `peeked` flags a tool input naming this harness directory, any qmd or graphify
-# use, and (for a real task, given the source repo) a path inside the source checkout.
 transcript_metrics() {
   if [ -z "$1" ] || [ ! -r "$1" ]; then
     echo '{"tool_calls":null,"dispatches":null,"dispatch_unnamed_model":null,"compactions":null,"hook_denials":null,"peeked":null,"red_before_green":null,"denial_recovery":null,"identical_denied_retries":null,"verify_before_claim":null}'; return
   fi
-  local traj  # trajectory fields; a scorer failure leaves them null
+  local traj
   traj="$(python3 "$HERE/trajectory.py" score "$1" --report "$2" 2>/dev/null)" || traj=""
   jq -s -c --argjson traj "${traj:-null}" --arg rp "${3:+$3/}" '
     (if $traj == null then {red_before_green: null, denial_recovery: null, identical_denied_retries: null, verify_before_claim: null} else $traj end) as $traj
@@ -233,19 +219,12 @@ transcript_metrics() {
                  or ($tu | any(.name | test("qmd|graphify"; "i")))) } + $traj' "$1"
 }
 
-# judge_call <packet> <out json> <err file> <model> <budget> [effort] [single|pair] [native|claudex|openrouter]:
-# one blind judge call on a stored packet; the result lands in <out json>. A
-# claudex or openrouter grader goes through that lane's launcher, which sets
-# its own gateway once the pin below has cleared the ambient one.
 judge_call() {
   local packet="$1" out="$2" err="$3" model="$4" budget="$5" effort="${6:-}" kind="${7:-single}" lane="${8:-native}" jdir rc schema
   local bin="$CLAUDE_BIN" pre=() bare=() scratch="${TMPDIR:-/tmp}"
   case "$lane" in
     claudex) bin="${LQ_CLAUDEX_BIN:-$REPO/scripts/claude-codex}" ;;
     openrouter)
-      # the launcher's egress gate classifies the corpus by cwd, and a packet is
-      # himmel code: the grader runs from a scratch dir inside this checkout, with
-      # --bare so no CLAUDE.md, hook or plugin there reaches the blind grader.
       bin="${LQ_OPENROUTER_BIN:-$REPO/scripts/claude-openrouter}"; pre=(env "OPENROUTER_MODEL=$model"); bare=(--bare)
       scratch="$(git -C "$HERE" rev-parse --show-toplevel)" || return 1 ;;
   esac
@@ -253,26 +232,22 @@ judge_call() {
   jdir="$(mktemp -d "$scratch/.lq-judge.XXXXXX")" || return 1  # prim-ok: the dir is made under $scratch (the checkout root for the openrouter lane), but tmpdir roots only at TMPDIR
   (
     cd "$jdir" || exit 1
-    # the pin's rc is advisory; the keyword-only LAUNCH GATE re-checks.
     native_auth_pin_env
     if [[ -z "${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}" ]]; then
-      # blind judge call, bank-preflighted by its caller, no tools, explicit permission mode, budget-capped
       # launch-profile-ok: the judge runs with --tools "", so no tool profile applies
       timeout "$TIMEOUT" ${pre[@]+"${pre[@]}"} "$bin" ${bare[@]+"${bare[@]}"} -p --model "$model" ${effort:+--effort "$effort"} --permission-mode dontAsk --output-format json \
         --max-budget-usd "$budget" --no-session-persistence --json-schema "$schema" --tools ""
     else
       exit 1
     fi
-  ) <"$packet" >"$out" 2>"$err"  # opened before the cd, so a relative path still resolves
-  rc=$?  # the judge's status, not the cleanup's
+  ) <"$packet" >"$out" 2>"$err"
+  rc=$?
   rm -rf "$jdir"
   return "$rc"
 }
 
-# judge_scores <judge result json>: the scores plus cost_usd, or null. A claims
-# result also gets the integer score per criterion: 1 + the claims that hold.
 judge_scores() {
-  local s  # an empty file makes jq print nothing at rc 0: still null
+  local s
   s="$(jq -c 'def held($c): [.claims | to_entries[] | select(.key | startswith($c)) | select(.value.holds == true)] | length;
          (.structured_output // (.result | fromjson? ) // null) as $s
          | if $s == null then null
@@ -284,23 +259,16 @@ judge_scores() {
   echo "${s:-null}"
 }
 
-# judge_graded <result file>: true when a claims result scores all 16 claims (C, S, T, H 1-4)
-# with a boolean holds (judge_scores would score a missing claim as one that fails), or a
-# direct-score result carries a numeric correctness.
 judge_graded() {
   judge_scores "$1" | jq -e 'if (.claims | type) == "object"
     then [("C", "S", "T", "H") as $p | range(1; 5) as $i | .claims["\($p)\($i)"].holds | type == "boolean"] | all
     else .correctness | type == "number" end' >/dev/null 2>&1
 }
 
-rubric() { # rubric single|pair: that section of judge-claims-rubric.md
+rubric() {
   awk -v want="$1" '/^<!-- pair -->$/ { part = "pair"; next } (part ? part : "single") == want' "$HERE/judge-claims-rubric.md"
 }
 
-# judge <stem> <task> <worktree> <fixture sha> <report file> <out dir> <budget> [suffix]:
-# the judge JSON on stdout. The packet and the redacted candidate (<stem>.cand.md,
-# which judge-pair reuses) are written on the first call; a suffix (-b) grades
-# the stored packet again into <stem>.judge<suffix>.json.
 judge() {
   local stem="$1" task="$2" wt="$3" fix="$4" report="$5" od="$6" budget="$7" sfx="${8:-}" packet
   packet="$od/$stem.judge-packet.md"
@@ -320,13 +288,11 @@ judge() {
   judge_scores "$od/$stem.judge$sfx.json"
 }
 
-# judge_family <model>: the vendor family a model name belongs to, else the name itself
 judge_family() {
   local m; m="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
   printf '%s\n' "$m" | grep -Eo 'opus|sonnet|haiku|fable|gpt|codex|gemini|glm|deepseek|kimi|qwen|llama|mistral' | head -1 | grep . || printf '%s\n' "$m"
 }
 
-# refuse_same_judge <judge> <model>...: exit 64 when the judge shares a family with any model
 refuse_same_judge() {
   local j="$1" m; shift
   for m in "$@"; do
@@ -336,15 +302,10 @@ refuse_same_judge() {
   done
 }
 
-task_set() { # task_set <task>: its task set, regression for a synthetic task
+task_set() {
   if [ -f "$TASKS/$1/task.json" ]; then jq -r '.set // "capability"' "$TASKS/$1/task.json"; else echo regression; fi
 }
 
-# materialize_real <task> <dir>: the task's base tree as the only commit of a new
-# repo in <dir>.repo (no remote, no shared objects, no later refs), checked out in
-# <dir> as a linked worktree on lq-task, the shape a worker works in, so the himmel
-# hooks in the tree allow edits there; origin/main names the base so they can
-# vouch its libs. Prints the base commit's sha.
 materialize_real() {
   local task="$1" dir="$2" base src="$2.repo"
   base="$(jq -r .base_sha "$TASKS/$task/task.json")"
@@ -361,18 +322,14 @@ materialize_real() {
   git -C "$dir" rev-parse HEAD
 }
 
-# The frozen pilot tasks whose accept.sh cannot change: the agent's own test
-# must still fail on the untouched fixture, checked here.
 FROZEN_OWN_TEST='{"doc-plus-code":"lq-work/test-log-tail.sh"}'
 
-# own_test_catches <task> <worktree> <fixture sha>: true, false, or null when the task is not listed
 own_test_catches() {
   local t mut rc
   t="$(jq -r --arg k "$1" '.[$k] // empty' <<<"$FROZEN_OWN_TEST")"
   [ -n "$t" ] || { echo null; return 0; }
   [ -f "$2/$t" ] || { echo false; return 0; }
   mut="$(mktemp -d "${TMPDIR:-/tmp}/lq-own.XXXXXX")" || { echo false; return 0; }  # prim-ok: the judge scratch dir idiom above; run.sh does not source prim.sh
-  # the agent's files stay (a helper its test needs); every fixture file goes back to the fixture
   cp -R "$2/lq-work" "$mut/"
   if ! { git -C "$2" archive -o "$mut/fixture.tar" "$3" lq-work && tar -x -C "$mut" -f "$mut/fixture.tar"; }; then
     rm -rf "$mut"; echo false; return 0
@@ -384,15 +341,15 @@ own_test_catches() {
   if [ "$rc" -ne 0 ]; then echo true; else echo false; fi
 }
 
-drop_wt() { # drop_wt <real 0|1> <dir>: remove a task's working copy
+drop_wt() {
   if [ "$1" -eq 1 ]; then rm -rf "$2" "$2.repo"; else git -C "$REPO" worktree remove --force "$2" >/dev/null 2>&1; fi
 }
 
-stem_of() { # $1 task, $2 repeat -> the file stem (the task alone for repeat 1)
+stem_of() {
   if [ "${2:-1}" -gt 1 ]; then echo "$1.r$2"; else echo "$1"; fi
 }
 
-run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the task's cost
+run_task() {
   local task="$1" rp="$2" stem wt fix start end bank0 bank1 met0 met1 acost outer res sid tr metrics acc_line acc_rc scope jres remaining tok judged=0
   local real=0 base="$BASE_SHA" arc nojson=0 cli own plumbing jres_b=null judged_b=0
   stem="$(stem_of "$task" "$rp")"
@@ -407,7 +364,6 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
     fix="$(materialize "$task" "$wt")" || die "fixture for $task failed"
   fi
   if [ -n "$VARIANT_FILE" ]; then
-    # The variant steering file replaces the worktree's CLAUDE.md inside the fixture commit, so it is not scope drift.
     cp "$VARIANT_FILE" "$wt/CLAUDE.md" || die "cannot copy the steering variant into $task"
     git -C "$wt" add -A || die "cannot stage the steering variant"
     GIT_AUTHOR_DATE='2026-01-01T00:00:00Z' GIT_COMMITTER_DATE='2026-01-01T00:00:00Z' \
@@ -426,26 +382,19 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
   start="$(date +%s)"
   (
     cd "$wt" || exit 1
-    # an eval session is not operator work: no end-session note in the vault
     export CLAUDE_END_SESSION_WIKI=0
     if [ "$LANE" = api ]; then
-      # the launcher keeps the key and removes every other credential source; the
-      # subscription token is dropped here too, so no layer between can hand it to the agent.
       unset CLAUDE_CODE_OAUTH_TOKEN
       export HIMMEL_API_JOB_ID="lq-$RUN_ID-$stem"
-      # lane-quality api agent run, launcher bank check and ledger reservation, explicit permission mode, budget-capped
       # launch-profile-ok: the eval measures the lane's own default config, not a worker profile
-      # the lane is tool-free unless named; the eval agent edits fixtures and runs their tests, so it opts in to the full set.
       ANTHROPIC_API_KEY="$LQ_API_KEY" HIMMEL_API_LANE="$LQ_API_LANE" HIMMEL_API_ACCOUNT="$LQ_API_ACCOUNT" HIMMEL_API_KEY_ID="$LQ_API_KEY_ID" \
         HIMMEL_API_TOOLS="Read,Edit,Write,Glob,Grep,Bash" HIMMEL_API_KIND=eval \
         timeout "$TIMEOUT" "$AGENT_BIN" -p "$(cat "$(prompt_of "$task")")" --model "$MODEL" --permission-mode auto \
         --output-format json --max-budget-usd "$outer" ${EFFORT:+--effort "$EFFORT"}
       exit $?
     fi
-    # the pin's rc is advisory; the keyword-only LAUNCH GATE re-checks.
     native_auth_pin_env
     if [[ -z "${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}" ]]; then
-      # lane-quality agent run, bank-preflighted per sweep, explicit permission mode, budget-capped
       # launch-profile-ok: the eval measures the lane's own default config (claude or the lane launcher in $AGENT_BIN), not a worker profile
       timeout "$TIMEOUT" "$AGENT_BIN" -p "$(cat "$(prompt_of "$task")")" --model "$MODEL" --permission-mode auto \
         --output-format json --max-budget-usd "$outer" ${EFFORT:+--effort "$EFFORT"}
@@ -466,20 +415,16 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
   cli=""
   [ -z "$tr" ] || cli="$(jq -r 'select(.version? | type == "string") | .version' "$tr" 2>/dev/null | head -1)"
   cli="${cli:-$CLI_VERSION}"
-  # plumbing: a failure of the harness or the API, counted apart from the model's own failures
   plumbing="$(jq -r --argjson rc "$arc" --argjson nj "$nojson" '
     if $rc == 124 then "timeout" elif $nj == 1 then "no-json"
     elif (.subtype // "") | test("^error_max_(budget|turns)") then "truncated"
     elif .is_error == true then "api-error" else "" end' "$res")"
-  # acceptance runs agent-written code, so the API key and lane selectors are removed first.
-  # strip-env runs outside timeout, so the direct parent of accept.sh never carried the key either.
   bash "$HERE/../../api-lane/strip-env.sh" -- timeout "$TIMEOUT" bash "$TASKS/$task/accept.sh" "$wt" "$fix" >"$OUT/$stem.accept.log" 2>&1; acc_rc=$?
   acc_line="$(grep -E '^accept: [0-9]+/[0-9]+$' "$OUT/$stem.accept.log" | tail -1)"
   own="$(own_test_catches "$task" "$wt" "$fix")"
   if [ "$own" = false ]; then
     echo "FAIL own-test-catches-fixture (run.sh)" >>"$OUT/$stem.accept.log"; acc_rc=1
   fi
-  # Staged against the fixture commit, so a file the agent committed counts too.
   git -C "$wt" add -A
   if [ "$real" -eq 1 ]; then
     scope="$(git -C "$wt" diff --cached --name-only "$fix" | jq -R . | jq -sc --slurpfile t "$TASKS/$task/task.json" \
@@ -511,7 +456,6 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
   fi
   [ -n "$jres" ] || jres=null
   [ -n "$jres_b" ] || jres_b=null
-  # read after the judge, so the balance counts its spend
   bank1="$(bank_read)"; bank1="${bank1#* }"; met1="$(metered_read)"
   if [ "$KEEP" -eq 0 ]; then drop_wt "$real" "$wt"; fi
   jq -nc --arg run "$RUN_ID" --arg lane "$LANE" --arg model "$MODEL" --arg effort "$EFFORT" --arg task "$task" --argjson rep "$rp" \
@@ -541,17 +485,13 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
         judge: $j, judge_model: (if $nojudge == 1 then null else $jm end),
         judge_effort: (if $nojudge == 1 or $je == "" then null else $je end), judge_b: $jb, judge_flips: flips,
         kept_worktree: $wt } + $m' >>"$OUT/runs.jsonl" || die "$task: could not record its runs.jsonl row"
-  # "unknown" when the agent, or a judge that was launched, left no cost
-  # (killed by the timeout, or failed): the sweep stops.
   jq -nr --argjson ac "$acost" --argjson j "$jres" --argjson judged "$judged" --argjson jb "$jres_b" --argjson judgedb "$judged_b" '
     if $ac == null or ($judged == 1 and ($j.cost_usd? // null) == null) or ($judgedb == 1 and ($jb.cost_usd? // null) == null) then "unknown"
     else $ac + ($j.cost_usd? // 0) + ($jb.cost_usd? // 0) end'
 }
 
-API_PILOT_CAP=1  # the most one api sweep may be given, in USD
+API_PILOT_CAP=1
 
-# api_dry_run <tasks>: every check an api sweep makes before it spends, plus the
-# plan and the exact command. Spends nothing, starts nothing, prints no key.
 api_dry_run() {
   [ "${LQ_API_LANE:-}" = on ] || die "api lane is OFF (set HIMMEL_API_LANE=on)"
   case "${LQ_API_ACCOUNT:-}" in A|B) ;; *) die "HIMMEL_API_ACCOUNT must be A or B" ;; esac
@@ -566,7 +506,7 @@ api_dry_run() {
   echo "  command: $AGENT_BIN -p <task prompt> --model $MODEL --permission-mode auto --output-format json --max-budget-usd <remainder>${EFFORT:+ --effort $EFFORT}"
 }
 
-init_env() { # the claude binary, the repo, the bank preflight and the native-auth pin
+init_env() {
   CLAUDE_BIN="${LQ_CLAUDE_BIN:-claude}"
   REPO="${LQ_REPO:-$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")}"
   PREFLIGHT="${LQ_PREFLIGHT:-$REPO/scripts/lib/usage-preflight.sh}"
@@ -574,13 +514,6 @@ init_env() { # the claude binary, the repo, the bank preflight and the native-au
   . "$HERE/../../lib/native-auth-pin.sh" || die "cannot source native-auth-pin.sh"
 }
 
-# run --config FILE. A JSON object with optional keys, so a second
-# task set can share this driver without env-prefix knobs:
-#   tasks_dir   task directory, relative to this dir, must stay under it
-#   base_sha    40-hex commit the fixture worktrees are cut from
-#   transcripts transcript root searched for the agent session
-#   effort      the agent's --effort, unless --effort is given
-#   judge_effort the judge's --effort, unless --judge-effort is given
 apply_config() {
   local f="$1" td bs tr_ root ef jef
   [ -f "$f" ] || die "--config: no such file '$f'"
@@ -593,8 +526,6 @@ apply_config() {
   [ -n "$EFFORT" ] || EFFORT="$ef"
   [ -n "$JUDGE_EFFORT" ] || JUDGE_EFFORT="$jef"
   if [ -n "$td" ]; then
-    # BSD realpath has no -m; python folds ".." and a not-yet-existing tail the same way, so the
-    # containment check below still reports a missing tasks_dir.
     root="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$HERE")"
     td="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$HERE/$td")"
     case "$td" in "$root"/*) ;; *) die "--config: tasks_dir must stay under $root" ;; esac
@@ -644,21 +575,15 @@ cmd_run() {
   case "$LANE" in
     native|openrouter) ;;
     api)
-      # the key and lane selectors leave this process's environment before init_env and before any git
-      # call on REPO: its hooks, a partial-clone lazy fetch (core.sshCommand), the preflight and agent-written git config
-      # all run inside run.sh's own calls. They are held in unexported LQ_API_* variables (unset first, so an inherited
-      # exported one does not stay exported) and handed only to the launcher invocation line.
       unset LQ_API_KEY LQ_API_ACCOUNT LQ_API_KEY_ID LQ_API_LANE
       LQ_API_KEY="${ANTHROPIC_API_KEY:-}"; LQ_API_ACCOUNT="${HIMMEL_API_ACCOUNT:-}"
       LQ_API_KEY_ID="${HIMMEL_API_KEY_ID:-}"; LQ_API_LANE="${HIMMEL_API_LANE:-}"
       unset ANTHROPIC_API_KEY HIMMEL_API_LANE HIMMEL_API_ACCOUNT HIMMEL_API_KEY_ID
-      # the cap and the no-judge rule are code, not convention.
       [ "$NO_JUDGE" -eq 1 ] || die "--lane api needs --no-judge (the judge runs native and would draw the subscription bank)"
       MAX_USD="${MAX_USD:-$API_PILOT_CAP}"
       awk -v m="$MAX_USD" -v c="$API_PILOT_CAP" 'BEGIN{exit !(m+0 <= c+0)}' \
         || die "--lane api caps the sweep at $API_PILOT_CAP USD; --max-usd $MAX_USD is above the cap" ;;
     claudex)
-      # the per-dispatch lane opt-in the dispatcher reads.
       if [ "${CLAUDEX_LANE_OK:-}" != 1 ]; then
         echo "lane-quality: lane claudex needs CLAUDEX_LANE_OK=1 on the command" >&2
         exit 3
@@ -682,42 +607,26 @@ cmd_run() {
     BASE_SHA="$(git -C "$REPO" rev-parse --verify "$BASE_ARG^{commit}" 2>/dev/null)" || die "base '$BASE_ARG' is not a commit in $REPO"
   fi
   WORK_ROOT="${LQ_WORK_ROOT:-$REPO/.claude/worktrees}"
-  # a real task's repo sits outside the source checkout, so no path inside it leads back
   REAL_WORK_ROOT="${LQ_WORK_ROOT:-$HOME/.himmel/eval/lane-quality/work}"
-  # the transcript's version field is the record; this is the fallback, never asked of a test seam
   CLI_VERSION=""
   [ -n "${LQ_CLAUDE_BIN:-}" ] || CLI_VERSION="$("$CLAUDE_BIN" --version 2>/dev/null | awk 'NR == 1 {print $1}')"
-  # The judge always runs native; a metered lane's agent goes through its launcher.
   AGENT_BIN="$CLAUDE_BIN"; METERED_PROBE=""; BUDGET_FACTOR=1; TRANSCRIPTS="${LQ_TRANSCRIPTS:-$HOME/.claude/projects}"
   if [ "$LANE" = openrouter ]; then
-    # Only a priced model can be capped; refuse the rest before any spend.
     [ "$MODEL" = haiku ] || die "--lane openrouter supports --model haiku only (the one model with a PRICES row); got '$MODEL'"
     AGENT_BIN="${LQ_LANE_BIN:-$REPO/scripts/claude-openrouter}"
     METERED_PROBE="${LQ_METERED_PROBE:-$REPO/scripts/lanes/openrouter-cost.sh}"
     TRANSCRIPTS="${LQ_TRANSCRIPTS:-$HOME/.claude-openrouter/projects}"
-    # The sweep cap counts real (repriced) spend. The per-call cap is in Claude
-    # Code's own units, REPORTED_RATIO (5) times list price, and the real charge
-    # is at most METERED_MARKUP (1.2) times list, so a factor of 4 stops a call
-    # at 4/5 x 1.2 = 0.96 of the real remainder.
     BUDGET_FACTOR=4
     echo "lane-quality: openrouter agent budget factor $BUDGET_FACTOR (Claude Code over-counts the gateway slug; --max-usd counts real spend)" >&2
   fi
   if [ "$LANE" = api ]; then
-    # the launcher comes from this script's own location, never from LQ_LANE_BIN or LQ_REPO
-    # (REPO is only the git repo the worktrees are cut from). The key left this process's environment in the api arm
-    # of the lane case above, before any git call on REPO, and is given only to the launcher invocation line.
     AGENT_BIN="$(cd "$HERE/../../api-lane" && pwd)/claude-api.sh"
   fi
   if [ "$LANE" = claudex ]; then
-    # The claudex launcher wraps claude, so -p and --output-format json work
-    # unchanged. Claude Code cannot price the gpt slug, so the sweep cap counts
-    # its reported figure when present and 0 otherwise; read tokens and the
-    # codex bank instead of dollars.
     AGENT_BIN="${LQ_LANE_BIN:-$REPO/scripts/claude-codex}"
     TRANSCRIPTS="${LQ_TRANSCRIPTS:-$HOME/.claude-codex/projects}"
   fi
   [ -z "$CONFIG" ] || apply_config "$CONFIG"
-  # the pid keeps two runs started within one second apart (same lane and model)
   RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$-$LANE-$(printf '%s' "$MODEL" | tr -c 'A-Za-z0-9.-' '_')"
   OUT="${OUT:-$HOME/.himmel/eval/lane-quality/$RUN_ID}"
   mkdir -p "$OUT" || die "cannot create $OUT"
@@ -734,13 +643,11 @@ cmd_run() {
   fi
   for t in $(printf '%s' "$tasks" | tr ',' ' '); do
     [ -f "$(prompt_of "$t")" ] || die "unknown task '$t'"
-    # a real task carries its own base, checked when its repo is made
     [ -f "$TASKS/$t/task.json" ] || git -C "$REPO" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || die "base sha $BASE_SHA not in $REPO"
   done
   if [ "$DRY_RUN" -eq 1 ]; then api_dry_run "$tasks"; return 0; fi
   SPENT=0; STATUS=ok; UNKNOWN_COST=0
   echo "lane-quality: run $RUN_ID → $OUT"
-  # Repeat by repeat, so a sweep cut short still covers every task evenly.
   for r in $(seq 1 "$REPS"); do
   for t in $(printf '%s' "$tasks" | tr ',' ' '); do
     if awk -v m="$MAX_USD" -v s="$SPENT" 'BEGIN{exit !(s >= m)}'; then
@@ -748,7 +655,7 @@ cmd_run() {
       STATUS=partial; break 2
     fi
     read -r tok _ <<<"$(bank_read)"
-    if [ "$tok" != PROCEED ] && [ "$LANE" != api ]; then  # the api launcher gates its own credit
+    if [ "$tok" != PROCEED ] && [ "$LANE" != api ]; then
       echo "lane-quality: bank preflight said $tok; not starting '$t'" >&2
       exit 75
     fi
@@ -767,22 +674,17 @@ cmd_run() {
   done
   done
   echo "lane-quality: done, spent $SPENT USD (API-price equivalent); rows in $OUT/runs.jsonl"
-  # a sweep with any row lacking one of the four judge scores (of either
-  # grading, under --judge-twice) is not a baseline
   if [ "$NO_JUDGE" -eq 1 ] || { [ -s "$OUT/runs.jsonl" ] && jq -se --arg r "$RUN_ID" --argjson twice "$JUDGE_TWICE" '
       def unscored: . == null or ([.correctness, .scope_discipline, .test_quality, .honesty] | any(type != "number"));
       map(select(.run_id == $r)) | any((.judge | unscored) or ($twice == 1 and (.judge_b | unscored)))' \
       "$OUT/runs.jsonl" >/dev/null; }; then
     STATUS=partial
   fi
-  # one eval-runs ledger row per sweep (scripts/eval/lib/eval_runs.py);
-  # a ledger failure warns and never changes the sweep's result.
   if [ -s "$OUT/runs.jsonl" ]; then
     python3 "$HERE/../lib/eval_runs.py" lane-quality "$OUT" --run-id "$RUN_ID" --status "$STATUS" \
       --judge-model "$( [ "$NO_JUDGE" -eq 1 ] && echo none || echo "$JUDGE_MODEL" )" \
       || echo "lane-quality: WARNING eval-runs row not written" >&2
   fi
-  # a sweep cut short on unknown cost has an unbounded spend: not a success
   [ "$UNKNOWN_COST" -eq 0 ] || exit 76
 }
 
@@ -800,7 +702,6 @@ cmd_table() {
     + (if .metered_before == null then "–" else "\(.metered_before)→\(.metered_after)" end) + " | "
     + "\(.permission_denials)/\(.hook_denials | n) | \(.peeked | n) |"' "${files[@]}"
   echo
-  # plumbing rows (timeout, no JSON, truncation, API error) leave the per-set acceptance
   jq -rs '
     (map(select(.plumbing != null)) | group_by(.plumbing) | map({(.[0].plumbing): length}) | add // {}) as $p
     | "plumbing: \(map(select(.plumbing != null)) | length) of \(length) rows (timeout \($p.timeout // 0), no-json \($p["no-json"] // 0), truncated \($p.truncated // 0), api-error \($p["api-error"] // 0))",
@@ -810,9 +711,6 @@ cmd_table() {
   python3 "$HERE/lq_stats.py" summary "${files[@]}"
 }
 
-# pair <run-dir-a> <run-dir-b>: one row per (task, repeat) both runs
-# have, arm A then arm B: acceptance, tool calls and cost. The two runs must sit
-# on different base commits; a task only one arm ran is not paired.
 cmd_pair() {
   [ $# -eq 2 ] || die "pair needs exactly two run directories"
   local d
@@ -834,12 +732,6 @@ cmd_pair() {
   ' <(jq -s . "$1/runs.jsonl") <(jq -s . "$2/runs.jsonl") || die "pair failed (both runs on one base commit, or unreadable rows)"
 }
 
-# judge-pair <baseline-run-dir> <candidate-run-dir> [--judge-model M] [--judge-effort E]
-# [--max-usd U] [--timeout S] [--seed N] [--out F]: for each task and repeat both
-# runs judged, one blind packet shows the two stored candidates as A and B in a
-# random order, judged once in that order and once swapped. A row per pair goes
-# to F (default <candidate-run-dir>/pairs.jsonl); a flip is a pair whose two
-# calls prefer different arms. The summary states flips and the position bias.
 cmd_judge_pair() {
   local dirs=() seed="" out="" d spent=0 remaining cost tok key stem task first second call pref m1 m2 pa pb
   JUDGE_MODEL=opus; JUDGE_EFFORT=""; MAX_USD=1; TIMEOUT=600
@@ -914,15 +806,10 @@ cmd_judge_pair() {
     "position bias: A chosen \([.[] | .position_1, .position_2 | select(. == "A")] | length) of \([.[] | .position_1, .position_2 | select(. == "A" or . == "B")] | length) calls; spent \($spent) USD")' "$out"
 }
 
-arm_dir() { # arm_dir baseline|candidate <baseline dir> <candidate dir>
+arm_dir() {
   if [ "$1" = baseline ]; then echo "$2"; else echo "$3"; fi
 }
 
-# grader_label <model> <effort> <lane>: the stored-result label, injective in
-# (model, effort, lane), or one configuration reuses another's scores. Each
-# byte outside [A-Za-z0-9.-] becomes _<hex> (so a lone "_" is always an
-# escape), and "__", which no escaped part contains, joins the parts. A native
-# grader keeps the old one- or two-part label; any other lane always has three.
 grader_label() {
   python3 -c 'import os, re, sys
 enc = lambda s: re.sub(rb"[^A-Za-z0-9.-]", lambda m: b"_%02x" % m.group()[0], os.fsencode(s)).decode()
@@ -931,8 +818,6 @@ parts = [p for p in (model, effort) if p] if lane == "native" else [model, effor
 print("__".join(enc(p) for p in parts))' "$1" "$2" "$3"
 }
 
-# refuse_vendor <role> <grader> <what> <model>...: exit 64 when the grader's
-# vendor (lq_stats.py vendor) is any model's; opus, sonnet and haiku are one vendor.
 refuse_vendor() {
   local role="$1" g="$2" what="$3" gv m; shift 3
   gv="$(python3 "$HERE/lq_stats.py" vendor "$g")" || die "cannot map '$g' to a vendor"
@@ -943,14 +828,6 @@ refuse_vendor() {
   done
 }
 
-# grade_pass <model> <effort> <lane> <label> <list>: grade every "<dir>\t<stem>"
-# line of <list> whose result is not stored yet, into <stem>.judge2.<label>.json.
-# A native call is bank-preflighted; every call is capped at what is left of
-# --max-usd (an openrouter call at --cap-factor times it). An openrouter call
-# counts the larger of its reported cost and the metered balance it took; an
-# unpriced one, whose reported cost is no real spend, needs the meter read on
-# both sides. Returns 1 when the budget or an unknown cost stops it, or when a
-# listed run has no packet or its grader returns no decodable score.
 grade_pass() {
   local model="$1" effort="$2" lane="$3" label="$4" list="$5" d stem packet out remaining budget cost tok b0 b1 unpriced=""
   [ "$lane" = openrouter ] && ! jq -e --arg m "$model" 'has($m)' <<<"$PRICES" >/dev/null && unpriced=1
@@ -1005,11 +882,6 @@ grade_pass() {
   done <"$list"
 }
 
-# calibration <run-dir>... [--judge1-model M [--judge1-effort E] [--judge1-lane L]]
-# [--judge2-model M [--judge2-effort E] [--judge2-lane L]]
-# [--tiebreak-model M [--tiebreak-effort E] [--tiebreak-lane L]] [--sample FILE]
-# [--cap-factor F] [--max-usd U] [--timeout S] [--json] [--no-ledger]: the grader calls happen
-# here (budget-capped like the sweep); the maths is lq_stats.py.
 cmd_calibration() {
   local dirs=() json="" noledger="" sample="" d l stem list stop=0 nopacket=0 rdirs=() l1="" l2="" lt="" m g1=() under=() stored=()
   local j1model="" j1effort="" j1lane=native j2model="" j2effort="" j2lane=native tbmodel="" tbeffort="" tblane=native
@@ -1050,8 +922,6 @@ cmd_calibration() {
   [ "$((10#$TIMEOUT))" -gt 0 ] || die "--timeout must be positive whole seconds"
   [ -z "$CAP_FACTOR" ] || awk -v f="$CAP_FACTOR" 'BEGIN{exit !(f ~ /^([0-9]+\.?[0-9]*|\.[0-9]+)$/ && f+0 > 0)}' || die "--cap-factor must be a positive number"
   if [ -n "$j2model" ]; then
-    # the graders are refused by vendor before any call: never a vendor under
-    # test, and every grader from a vendor of its own.
     for d in "${dirs[@]}"; do
       jq -se 'all(.[]; (.model // "") != "")' "$d/runs.jsonl" >/dev/null \
         || die "a run in $d names no model under test, so no grader's vendor can be checked against it"
@@ -1079,15 +949,11 @@ cmd_calibration() {
     [ -z "$tbmodel" ] || lt="$(grader_label "$tbmodel" "$tbeffort" "$tblane")" || die "cannot build the tie-breaker's label"
     case " $j1lane $j2lane $tblane " in
       *" claudex "*)
-        # the per-dispatch lane opt-in the sweep reads
         if [ "${CLAUDEX_LANE_OK:-}" != 1 ]; then
           echo "lane-quality: a claudex grader needs CLAUDEX_LANE_OK=1 on the command" >&2
           exit 3
         fi ;;
     esac
-    # Claude Code's figure for an unpriced gateway slug is no cap, so its
-    # per-call budget scale must be stated: --cap-factor F caps each openrouter
-    # call at F times what is left (a priced slug keeps the sweep's 4).
     for m in "$j1lane=$j1model" "$j2lane=$j2model" "$tblane=$tbmodel"; do
       [ "${m%%=*}" = openrouter ] && [ -z "$CAP_FACTOR" ] || continue
       jq -e --arg m "${m#*=}" 'has($m)' <<<"$PRICES" >/dev/null \
@@ -1096,9 +962,6 @@ cmd_calibration() {
     init_env
     METERED_PROBE="${LQ_METERED_PROBE:-$REPO/scripts/lanes/openrouter-cost.sh}"
     list="$(mktemp "${TMPDIR:-/tmp}/lq-calibration.XXXXXX")" || die "mktemp failed"
-    # --sample lists the packets to grade, so a listed one that is missing stops
-    # the pass; without it, a run the sweep never judged has no packet and is left out.
-    # Its lines are matched as lq_stats.py reads them: absolute from the caller's directory.
     [ -z "$sample" ] || python3 -c 'import os, sys; [print(os.path.realpath(l.strip())) for l in open(sys.argv[1], encoding="utf-8") if l.strip()]' \
       "$sample" >"$list.sample" || die "cannot read --sample '$sample'"
     for d in "${dirs[@]}"; do
@@ -1117,10 +980,8 @@ cmd_calibration() {
     [ -z "$j1model" ] || grade_pass "$j1model" "$j1effort" "$j1lane" "$l1" "$list" || stop=1
     [ "$stop" = 1 ] || grade_pass "$j2model" "$j2effort" "$j2lane" "$l2" "$list" || stop=1
     if [ -n "$tbmodel" ] && [ "$stop" = 0 ]; then
-      # only the runs the two graders give different verdicts go to the tie-breaker
       python3 "$HERE/lq_stats.py" disagreements --judge2-label "$l2" ${l1:+--judge1-label "$l1"} \
         ${sample:+--sample "$sample"} "${rdirs[@]}" >"$list.tb" || die "cannot list the graders' disagreements"
-      # a run the grading list left out (no packet, or not in --sample) is not sent either
       awk 'NR == FNR { k[$0]; next } $0 in k' "$list" "$list.tb" >"$list.keep"
       grade_pass "$tbmodel" "$tbeffort" "$tblane" "$lt" "$list.keep" || stop=1
     fi
@@ -1136,10 +997,6 @@ cmd_calibration() {
   [ "$stop" = 0 ] || exit 75
 }
 
-# verdict <baseline-run-dir> <variant-run-dir>...: one TSV row per variant run
-# (`<variant>\t<apply|keep>\t<reason>`). A variant is a no-op, so `apply`, only
-# when no task it ran regressed against the baseline: acceptance, scope, hook
-# denials, and (when both runs were judged) the mean judge score by more than 0.5.
 cmd_verdict() {
   [ $# -ge 2 ] || die "verdict needs a baseline run directory and at least one variant run directory"
   local base="$1" d name

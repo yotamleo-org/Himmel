@@ -8,20 +8,17 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../lib/fixture-tempdir.sh" || exit 1
 TMP=$(fixture_mktemp_dir) || exit 1
 trap 'rm -rf "$TMP"' EXIT
-check() { # name actual expected
+check() {
   if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2' want '$3'"; fi
 }
 
 ROWS="yotamleo-org/caveman yotamleo-org/claude-hud yotamleo-org/claude-obsidian yotamleo-org/claude-squad yotamleo-org/claude-statusline yotamleo-org/claude-video yotamleo-org/codex yotamleo-org/codex-plugin-cc yotamleo-org/core yotamleo-org/effective-html yotamleo-org/graphify yotamleo-org/hermes-agent yotamleo-org/himmel-voice yotamleo-org/home-assistant.io yotamleo-org/obsidian-second-brain yotamleo-org/obsidian-skills yotamleo-org/qmd yotamleo-org/twitter-cli"
 MERGE_TRUE="yotamleo-org/graphify yotamleo-org/himmel-voice yotamleo-org/obsidian-skills yotamleo-org/qmd"
 CORE_ROWS="yotamleo-org/graphify yotamleo-org/qmd"
-# the recorded output of `gh repo list yotamleo-org --fork --json name` (2026-10-19)
 FORK_LIST="$HERE/fixtures/himmel-adapters/yotamleo-org-forks.json"
-# the recorded output of `gh repo list yotamleo-org --source --json name,isFork` for the
-# first-party adapter repos (2026-10-26)
 FIRST_PARTY_LIST="$HERE/fixtures/himmel-adapters/yotamleo-org-first-party.json"
 
-registry_checks() { # registry file
+registry_checks() {
   local REG=$1 ADOPTED=$2 UP=${3:-$HERE/../upstreams.json}
 check "registry parses as a JSON array" "$(jq -r 'type' "$REG" 2>/dev/null)" "array"
 check "every fork row is yotamleo-org/<a fork in the recorded gh repo list>" "$(jq -n -r --slurpfile reg "$REG" --slurpfile forks "$FORK_LIST" '[$reg[0][] | select(.upstream != null) | .nwo | select((split("/")[0] != "yotamleo-org") or ((split("/")[1]) as $n | any($forks[0][]; .name == $n) | not))] | length' 2>/dev/null)" "0"
@@ -38,7 +35,6 @@ check "merge_allowed is a boolean and himmel_branch a non-empty string" "$(jq -r
 check "every upstream is an owner/name, or null for a first-party repo" "$(jq -r '[.[] | select(.upstream != null) | select((.upstream | type) != "string" or (.upstream | test("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$") | not))] | length' "$REG" 2>/dev/null)" "0"
 check "pin_site is null or a non-empty string" "$(jq -r '[.[] | select(.pin_site != null and ((.pin_site | type) != "string" or .pin_site == ""))] | length' "$REG" 2>/dev/null)" "0"
 check "merge_allowed true only for the repos we merge into" "$(jq -r '[.[] | select(.merge_allowed) | .nwo] | sort | join(" ")' "$REG" 2>/dev/null)" "$MERGE_TRUE"
-# a fork block in upstreams.json drives /fork-resync and the drift check's fork-behind probe
 check "every upstreams.json fork block names its registry row's himmel_branch" "$(jq -n -r --slurpfile reg "$REG" --slurpfile up "$UP" '[$up[0].entries[] | select(.fork) | .name as $n | (.fork.fork_repo | sub("\\.git$"; "") | split("/") | last) as $r | ([$reg[0][] | select((.nwo | split("/")[1]) == $r) | .himmel_branch] | first) as $b | select($b == null or $b != .fork.branch) | "\($n):\(.fork.branch)"] | if length == 0 then "none" else join(" ") end' 2>/dev/null)" "none"
 check "every pin_branch row has a fork block in upstreams.json" "$(jq -n -r --slurpfile reg "$REG" --slurpfile up "$UP" '[$reg[0][] | select(has("pin_branch")) | (.nwo | split("/")[1]) as $r | select(any($up[0].entries[]; .fork and ((.fork.fork_repo | sub("\\.git$"; "") | split("/") | last) == $r)) | not) | .nwo] | if length == 0 then "none" else join(" ") end' 2>/dev/null)" "none"
 check "every pin_branch is himmel-main-upstream-<synced_base> of its fork block" "$(jq -n -r --slurpfile reg "$REG" --slurpfile up "$UP" '[$reg[0][] | select(has("pin_branch")) | .pin_branch as $p | (.nwo | split("/")[1]) as $r | ([$up[0].entries[] | select(.fork and ((.fork.fork_repo | sub("\\.git$"; "") | split("/") | last) == $r))] | first) as $e | select($e != null) | (if ($e.synced_base | type) == "string" and $e.synced_base != "" then "himmel-main-upstream-" + $e.synced_base else null end) as $want | select(($p | type) != "string" or $p != $want) | .nwo] | if length == 0 then "none" else join(" ") end' 2>/dev/null)" "none"

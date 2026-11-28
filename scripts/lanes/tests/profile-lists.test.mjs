@@ -50,13 +50,13 @@ test('gateAllow permissions are the de-duplicated union', () => {
 });
 
 for (const bad of ['operator,design', 'design,bare', 'design,console', 'design,chief-relay', 'console-judge,design']) {
-  test(`HIMMEL-4014: refuses a role/non-additive profile in a list (${bad})`, () => {
+  test(`refuses a role/non-additive profile in a list (${bad})`, () => {
     assert.throws(() => resolveProfile(REG, bad), /cannot be composed/);
   });
 }
 
 for (const bad of ['design,', ',design', 'design,,design-motion', 'design,design', 'design, design-motion']) {
-  test(`HIMMEL-4014: refuses a malformed list (${JSON.stringify(bad)})`, () => {
+  test(`refuses a malformed list (${JSON.stringify(bad)})`, () => {
     assert.throws(() => resolveProfile(REG, bad), /profile list/);
   });
 }
@@ -65,18 +65,16 @@ test('an unknown member fails closed with the unknown-profile error', () => {
   assert.throws(() => resolveProfile(REG, 'design,nope'), /unknown profile "nope"/);
 });
 
-test('HIMMEL-4014/4401: composed mcpServers refuses differing allowlists, keeps identical or the one declared', () => {
+test('composed mcpServers refuses differing allowlists, keeps identical or the one declared', () => {
   const reg = structuredClone(REG);
   reg.profiles.__m1 = { enable: [], mcpServers: ['qmd'] };
   reg.profiles.__m2 = { enable: [], mcpServers: ['qmd', 'context7'] };
   reg.profiles.__m3 = { enable: [] };
   assert.throws(() => mcpServersForProfile(reg, '__m1,__m2'), /different mcpServers allowlists.*__m1.*__m2/s);
-  // a member with no allowlist never widens another member's list to "all servers"
   assert.deepEqual(mcpServersForProfile(reg, '__m1,__m3'), ['qmd']);
   assert.deepEqual(mcpServersForProfile(reg, '__m3,__m1'), ['qmd']);
   reg.profiles.__m4 = { enable: [] };
   assert.equal(mcpServersForProfile(reg, '__m3,__m4'), undefined);
-  // an explicit [] is a declared strip-everything allowlist: differing from ['qmd'] refuses
   reg.profiles.__m5 = { enable: [], mcpServers: [] };
   assert.throws(() => mcpServersForProfile(reg, '__m1,__m5'), /different mcpServers allowlists/);
 });
@@ -86,7 +84,7 @@ test('the --mcp-servers list path refuses duplicate members like resolveProfile'
 });
 
 for (const bad of ['operator', 'bare', 'console', 'chief-relay', 'console-judge']) {
-  test(`HIMMEL-4014: the --mcp-servers list path refuses a non-additive member (${bad})`, () => {
+  test(`the --mcp-servers list path refuses a non-additive member (${bad})`, () => {
     assert.throws(() => mcpServersForProfile(REG, `design,${bad}`), /cannot be composed/);
   });
 }

@@ -129,8 +129,6 @@ def load(path):
             text = turn_text(msg)
             cost = (u.get("input_tokens", 0) * W_IN + u.get("cache_read_input_tokens", 0) * cache_read_weight(msg.get("model"))
                     + u.get("cache_creation_input_tokens", 0) * W_CC + u.get("output_tokens", 0) * W_OUT)
-            # one message id spans several records (one per content block): keep the first ts, the
-            # last usage, and every flag any block raised
             called = any(isinstance(b, dict) and b.get("type") == "tool_use"
                          and MARKER_RE.search(json.dumps(b.get("input", {}))) for b in msg.get("content") or [])
             prev = turns.get(msg["id"], (ts, 0, False, False, False, False))
@@ -205,9 +203,6 @@ def main(argv=None):
             continue
         (chiefs if name_re.search(s["name"]) else workers).append(s)
     chiefs = sorted([c for c in chiefs if not a.since or c["first"] >= a.since], key=lambda c: c["first"])
-    # Workers run in their own worktrees, whose sessions live in sibling project dirs
-    # (<dir>--claude-worktrees-*). A session file last written before the first chief began cannot
-    # hold a relay from any chief, so those are skipped unread.
     if chiefs:
         floor = chiefs[0]["first"].timestamp()
         for path in sorted(glob.glob(os.path.join(os.path.abspath(d) + "--claude-worktrees-*", "*.jsonl"))):

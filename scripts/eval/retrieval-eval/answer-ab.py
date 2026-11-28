@@ -98,7 +98,6 @@ Seams: CLAUDE_BIN, BANK_PREFLIGHT, HIMMEL_EVAL_RUNS_LEDGER, and retrieval-eval's
 RETRIEVAL_EVAL_QMD_CMD and RETRIEVAL_EVAL_GRAPH_CMD.
 Stdlib only (node for the price table).
 """
-# billed-opt-in: HIMMEL_BILLED_OK
 import argparse
 import atexit
 import hashlib
@@ -132,8 +131,8 @@ SPLITS = ("insample", "heldout")
 PER_RUN_USD = 1.0
 MAX_NAMED = 3
 ROUTE_USE_MIN = 0.8
-ROUTE_FILES = 5      # a route call lists this many files
-ROUTE_EXCERPT = 400   # and at most this many characters of excerpt each
+ROUTE_FILES = 5
+ROUTE_EXCERPT = 400
 PRIME_Q = "which file describes how a handover queue lock is held"
 SYSTEM = ("You answer questions about a software repository. Reply briefly. "
           "Finish with exactly one line: ANSWER: [\"path1\", ...] -- a JSON array of at most 3 "
@@ -202,7 +201,7 @@ def export_without_bank(repo, questions, dest, rev="HEAD"):
         with tarfile.open(fileobj=p.stdout, mode="r|") as tf:
             try:
                 tf.extractall(dest, filter="data")
-            except TypeError:  # python before the extraction filters
+            except TypeError:
                 tf.extractall(dest)
     except (tarfile.TarError, OSError) as e:
         p.kill()
@@ -295,7 +294,6 @@ def price_usage(d, model):
     in modelUsage (a hook's helper call) are priced each at its own row."""
     mu = d.get("modelUsage")
     if isinstance(mu, dict) and len(mu) > 1:
-        # modelUsage has no 5m / 1h write split: share the aggregate's split out by each model's write size
         split = (d.get("usage") or {}).get("cache_creation") or {}
         w5, w1 = split.get("ephemeral_5m_input_tokens") or 0, split.get("ephemeral_1h_input_tokens") or 0
         share1h = w1 / (w5 + w1) if w5 + w1 > 0 else None
@@ -428,7 +426,6 @@ class Sweep:
                    index_state=self.a.index_state or None)
         t0 = time.time()
         try:
-            # eval answerer: bank-preflighted above, explicit permission mode (never bypassPermissions)
             # launch-profile-ok: the A/B pins its own --tools and system prompt; a worker profile would change the measured condition
             r = subprocess.run(argv, input=prompt, capture_output=True, text=True,
                                cwd=cwd, timeout=self.a.timeout)
@@ -441,7 +438,7 @@ class Sweep:
                        cost_usd=float(d.get("total_cost_usd") or 0.0), turns=int(d.get("num_turns") or 1),
                        priced=priced, priced_usd=usd if priced else 0.0)
             row.update(zip(("input", "output", "cache_read", "cache_creation"), usage_split(u)))
-            if real:  # priced from the usage split, never the flat total_cost_usd; unpriced assumes the full cap
+            if real:
                 row["cost_usd"] = usd if priced else cap
             row["file_hit"] = self.ev.is_hit(row["named"], q["gold"])
             row["result"] = (d.get("result") or "")[:4000]
@@ -449,11 +446,11 @@ class Sweep:
                 sess["n"] += 1
         except (ValueError, OSError, subprocess.TimeoutExpired, TypeError) as e:
             row["error"] = str(e)[:120]
-            row["cost_usd"] = cap  # a billed call we cannot read: the spend guard assumes the full cap; the arm cost leaves it out
+            row["cost_usd"] = cap
             self.errors += 1
             if sess is not None and not sess["n"]:
                 sess.setdefault("old", []).append(sess["id"])
-                sess["id"] = str(uuid.uuid4())  # the failed call may have taken the id: nothing to resume
+                sess["id"] = str(uuid.uuid4())
         if trace:
             calls = read_complete_calls(trace)
             row["tool_trace"] = calls
@@ -462,7 +459,7 @@ class Sweep:
         row["ms"] = int((time.time() - t0) * 1000)
         self.spent += row["cost_usd"]
         self.rows.append(row)
-        if self.sink:  # a paid run killed halfway keeps every row it already paid for
+        if self.sink:
             self.sink.write(json.dumps(row) + "\n")
             self.sink.flush()
         return row
@@ -487,7 +484,7 @@ def qmd_search(ev, q, types, rerank, timeout, k, collection):
     else:
         try:
             rows = ev.qmd_server(args, timeout)
-        except Exception as e:  # a dead server is a failed route call, not a crash
+        except Exception as e:
             return [], "", "qmd error: %s" % str(e)[:100]
     files, text = [], []
     for r in rows:
@@ -568,7 +565,7 @@ def cmd_route_server(a):
         except ValueError:
             continue
         if not isinstance(msg, dict) or msg.get("id") is None or not msg.get("method"):
-            continue  # a notification or a response: nothing to answer
+            continue
         mid, method, params = msg["id"], msg["method"], msg.get("params") or {}
         if method == "initialize":
             reply(mid, {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
@@ -584,7 +581,7 @@ def cmd_route_server(a):
             is_error = False
             try:
                 text, files, failure, outcomes = route_text(ev, a, kind, repo, query)
-            except Exception as e:  # a route failure is the tool's error result, the session carries on
+            except Exception as e:
                 failure, files, is_error = str(e)[:200], [], True
                 text, outcomes = "route failed: %s" % failure, [("route", failure)]
             if sink:
@@ -733,11 +730,11 @@ def ledger_row(ev, a, sw, arms, repo, pair_cfg):
             used, n = route_use(rs)
             metrics[arm + ".route_use"] = used / n if n else None
             metrics[arm + ".not_tested"] = int(used / n < ROUTE_USE_MIN) if n else None
-        if a.prime:  # the cold priming call, reported apart: the headline cost_usd leaves it out
+        if a.prime:
             pm = with_prime(rs, [r for r in sw.rows if r["arm"] == arm and r["prime"]])
             metrics.update(zip(("%s.prime_cost_usd" % arm, "%s.cost_usd_with_prime" % arm,
                                 "%s.cost_per_file_hit_with_prime" % arm), pm))
-        if a.warm_session:  # question 1 of a session against questions 2..k
+        if a.warm_session:
             for _, key, pick in POS_GROUPS:
                 ps = pos_stats([r for r in rs if pick(r["pos"])]) or {}
                 metrics.update({"%s.%s.%s" % (arm, key, m): ps.get(m) for m in
@@ -865,15 +862,15 @@ def cmd_run(a):
         if sw.stopped:
             break
         ctx = retrieve(ev, a, q, repo, need) if need else {}
-        order = old[i % len(old):] + old[:i % len(old)]  # rotate: load drift is not an arm effect
+        order = old[i % len(old):] + old[:i % len(old)]
         for arm in order:
             if sw.ask(q, arm, ctx.get(arm, "")) is None:
                 break
         print("%s %s" % (q["id"], " ".join("%s.file_hit=%d" % (r["arm"], r["file_hit"]) for r in sw.rows if r["id"] == q["id"] and r["arm"] in old)),
               file=sys.stderr)
 
-    if real:  # the realistic arms take the question sample whole: no closed-book screen
-        if a.prime:  # one throwaway call per arm writes its prefix cold, so no measured call pays for it
+    if real:
+        if a.prime:
             for arm in real:
                 if sw.ask({"id": "prime", "q": PRIME_Q, "gold": [], "split": "prime"}, arm, "", prime=True) is None:
                     break

@@ -20,7 +20,7 @@ assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "wanted '$2', g
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-graph-lag-report.XXXXXX")" || exit 2
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
-T0=1793491200   # 2026-11-01T00:00:00Z
+T0=1793491200
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
 
 plant_repo() {

@@ -425,9 +425,9 @@ def start_broker_bound_to_runner(argv):
     def die_with_parent():
         import ctypes, signal
         libc = ctypes.CDLL(None, use_errno=True)
-        if libc.prctl(1, signal.SIGKILL, 0, 0, 0):  # PR_SET_PDEATHSIG
+        if libc.prctl(1, signal.SIGKILL, 0, 0, 0):
             raise OSError(ctypes.get_errno(), "prctl PR_SET_PDEATHSIG failed")
-        if os.getppid() != runner:  # the runner died before the signal was armed
+        if os.getppid() != runner:
             os._exit(1)
     return subprocess.Popen(argv, preexec_fn=die_with_parent)
 

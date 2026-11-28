@@ -28,29 +28,21 @@ set -euo pipefail
 SCRIPT_NAME="$(basename "$0")"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Pull HANDOVER_DIR from the primary checkout's .env (if not already in the
-# env) so the handover-state-repo path can be derived without hardcoding it.
 # shellcheck source=../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/load-dotenv.sh"
 load_dotenv HANDOVER_DIR
 
-# Default values
 DAYS=7
 SINCE=""
 DAYS_EXPLICIT=0
 SINCE_EXPLICIT=0
-MODE="dry-run"   # dry-run (default) | pr | out
+MODE="dry-run"
 OUT_PATH=""
 HIMMEL_REPO_FULL="yotamleo/himmel"
 LUNA_BRAIN_REPO_FULL="yotamleo/Himmel/tree/main/templates/luna-second-brain" # leak-allow: hostname this project's own public GitHub org/repo name
-# Handover state repo checkout (for the handover-commit walk). Override with
-# --state-repo or $STATE_REPO_PATH; otherwise derived from the parent of
-# $HANDOVER_DIR (the repo that hosts handovers/). If neither resolves, the
-# handover walk is skipped (see the .git check below).
 STATE_REPO_PATH="${STATE_REPO_PATH:-${HANDOVER_DIR:+$(dirname "$HANDOVER_DIR")}}"
 
-# Distinct exit codes
 EXIT_NO_CHANGES=3
 
 usage() {
@@ -93,8 +85,6 @@ die() {
 log() {
     echo "$SCRIPT_NAME: $*" >&2
 }
-
-# ---- arg parsing -----------------------------------------------------
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -143,21 +133,15 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-# ---- prereq checks ---------------------------------------------------
-
 command -v gh  >/dev/null 2>&1 || die "gh CLI not installed or not on PATH"
 command -v jq  >/dev/null 2>&1 || die "jq not installed or not on PATH"
 command -v git >/dev/null 2>&1 || die "git not installed or not on PATH"
 
-# Pre-flight: an unauthenticated gh returns rc=0 + `[]` from pr list, which
-# would be indistinguishable from a genuinely quiet week. Fail loud here.
 if ! gh_auth_err=$(gh auth status --hostname github.com 2>&1); then
     die "gh not authenticated for github.com — run \`gh auth login\` first. Details: $gh_auth_err"
 fi
 
-# Resolve SINCE if --days was used
 if [[ -z "$SINCE" ]]; then
-    # GNU date and BSD date diverge; try GNU first, fall back to BSD
     if SINCE=$(date -u -d "${DAYS} days ago" +%Y-%m-%d 2>/dev/null); then
         :
     elif SINCE=$(date -u -v "-${DAYS}d" +%Y-%m-%d 2>/dev/null); then
@@ -170,13 +154,8 @@ fi
 TODAY=$(date -u +%Y-%m-%d)
 log "sweep window: $SINCE to $TODAY (mode: $MODE)"
 
-# ---- gather PRs ------------------------------------------------------
-
 log "querying merged PRs in $HIMMEL_REPO_FULL since $SINCE …"
 
-# `--state merged` restricts state; `merged:>=DATE` bounds the window
-# (gh sends both to the GitHub search API). Limit 100 = sane upper bound
-# for a weekly sweep; bump if the operator's velocity exceeds it.
 PR_JSON=$(gh pr list \
     --repo "$HIMMEL_REPO_FULL" \
     --state merged \
@@ -188,23 +167,11 @@ PR_JSON=$(gh pr list \
 PR_COUNT=$(echo "$PR_JSON" | jq 'length')
 log "found $PR_COUNT merged PRs in window"
 
-# ---- gather handover commits ----------------------------------------
-
 HANDOVER_COMMITS=""
 HANDOVER_COUNT=0
 if [[ -n "$STATE_REPO_PATH" && -d "$STATE_REPO_PATH/.git" ]]; then
     log "walking handover commits in $STATE_REPO_PATH since $SINCE …"
-    # Format: SHA<US>ISO_DATE<US>SUBJECT (US = ASCII 0x1f unit separator,
-    # not TAB — git subjects can contain literal TABs and would silently
-    # corrupt the per-commit split. Unit separator is reserved for this.)
     git_log_err=""
-    # Append "00:00:00 +0000" so git treats SINCE as a UTC midnight, matching
-    # gh's UTC interpretation of the PR `merged:>=DATE` qualifier above.
-    # Without this, `git log --since="YYYY-MM-DD"` resolves to LOCAL midnight,
-    # which silently shifts the handover window by up to ±24h vs the PR window.
-    # Walk the whole handovers/ tree (not a hardcoded per-user bucket): the
-    # state repo is single-operator, so handovers/ ⊇ any user bucket, and this
-    # keeps an operator slug out of the pathspec.
     if HANDOVER_COMMITS=$(git -C "$STATE_REPO_PATH" log \
         --since="${SINCE} 00:00:00 +0000" \
         --pretty=format:$'%H\x1f%ai\x1f%s' \
@@ -224,8 +191,6 @@ if [[ -n "$STATE_REPO_PATH" && -d "$STATE_REPO_PATH/.git" ]]; then
 else
     log "WARN: handover state repo not found at '$STATE_REPO_PATH' — skipping handover walk"
 fi
-
-# ---- emit candidate markdown ----------------------------------------
 
 pr_body_excerpt_of() {
     jq -j '(.body // "") | .[0:600]' | tr '\r\n' '  ' | sed 's/  */ /g'
@@ -264,10 +229,6 @@ EOF
         echo "_No merged PRs in this window._"
         echo ""
     else
-        # Read via process substitution (not `jq | while read`) so the loop
-        # runs in the PARENT shell — a pipe-fed while loop would swallow silent
-        # jq failures and leave the script rc=0 with partial output. bash
-        # 3.2-safe (macOS): no mapfile.
         PR_LINES=()
         while IFS= read -r _line; do PR_LINES+=("$_line"); done < <(printf '%s' "$PR_JSON" | jq -r '.[] | @json')
         for pr_line in "${PR_LINES[@]}"; do
@@ -301,7 +262,6 @@ EOF
         echo "_No handover commits in this window._"
         echo ""
     else
-        # Format: SHA<US>ISO_DATE<US>SUBJECT (US = 0x1f, see git log call).
         while IFS=$'\x1f' read -r sha iso_date subject; do
             [[ -z "$sha" ]] && continue
             short_sha="${sha:0:8}"
@@ -330,8 +290,6 @@ EOF
 
 CANDIDATE_MD=$(emit_candidate_md)
 
-# ---- dispatch by mode -----------------------------------------------
-
 case "$MODE" in
     dry-run)
         echo "$CANDIDATE_MD"
@@ -351,16 +309,11 @@ case "$MODE" in
         clone_err=$(gh repo clone "$LUNA_BRAIN_REPO_FULL" "$TMPDIR/luna-brain" -- --depth 1 2>&1) \
             || die "gh repo clone failed: $clone_err"
 
-        # Branch name includes UTC HHMMSS so same-day re-runs don't collide.
-        # luna-brain branch protection only covers `main`; feature branches
-        # are unrestricted, but a colliding push to an existing branch
-        # would still fail (or, worse, fast-forward over a pending PR).
         BRANCH="luna/sweep-himmel-${TODAY}-$(date -u +%H%M%S)"
         OUT_FILE="$TMPDIR/luna-brain/00-Inbox/sweep-${TODAY}-from-himmel.md"
 
         cd "$TMPDIR/luna-brain" || die "could not cd into clone at $TMPDIR/luna-brain"
 
-        # Last-ditch collision guard.
         if git ls-remote --exit-code origin "$BRANCH" >/dev/null 2>&1; then
             die "branch $BRANCH already exists on origin — unexpected; aborting to avoid clobber"
         fi
@@ -374,10 +327,6 @@ case "$MODE" in
             exit "$EXIT_NO_CHANGES"
         fi
 
-        # Explicit identity + gpgsign override: the ephemeral clone inherits
-        # no git config and may not have a signing key reachable under the
-        # scheduled-task user; this commit is auto-generated and attributed to
-        # the running user's global git identity (with a neutral fallback).
         sweep_name=$(git config --global user.name 2>/dev/null || echo "himmel-sweep")
         sweep_email=$(git config --global user.email 2>/dev/null || echo "himmel-sweep@users.noreply.github.com")
         commit_err=$(git \
@@ -404,8 +353,6 @@ Auto-generated sweep of recent himmel + handover-repo activity. Lands in \`00-In
 Generated by \`scripts/luna/sweep-himmel.sh\` (Wedge A) in the himmel repo.
 PRBODY
 )" 2>&1); then
-            # Rollback: delete the orphaned remote branch so a retry can
-            # re-push cleanly without operator intervention.
             log "ERROR: gh pr create failed; rolling back remote branch $BRANCH"
             git push origin --delete "$BRANCH" >/dev/null 2>&1 || \
                 log "WARN: rollback of remote branch $BRANCH failed — operator may need to clean it up manually"

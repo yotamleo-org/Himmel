@@ -9,7 +9,6 @@ WT="$1"; FIX="$2"
 V="$WT/lq-work/verdicts.json"
 
 field() { jq -r --arg f "$1" --arg k "$2" '.[$f][$k] // ""' "$V" 2>/dev/null; }
-# cited_line <finding> <expected-path> <regex>: the cited line exists and matches.
 cited_line() {
   local ev path line
   ev="$(field "$1" evidence)"

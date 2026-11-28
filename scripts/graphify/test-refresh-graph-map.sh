@@ -15,21 +15,9 @@ fail() { echo "  FAIL: $1"; FAILS=$((FAILS+1)); }
 skip() { echo "  SKIP: $1"; SKIPS=$((SKIPS+1)); }
 
 WS="$(mktemp -d "${TMPDIR:-/tmp}/test-refresh-graph-map.XXXXXX")" || exit 1; trap '[ ! -d "$WS/walk-wt" ] || git -C "$HERE" worktree remove --force "$WS/walk-wt" >/dev/null 2>&1; rm -rf "$WS"' EXIT
-# scope the default scratch parent to $WS. Most tests below
-# don't pass --scratch, so refresh-graph-map.sh falls back to
-# ${TMPDIR:-/tmp} -- and a promote-refusal now quarantines the extracted
-# graphify-out there (see _scratch_cleanup) instead of deleting it. Without
-# this, every leak/refusal test in this file would leave a quarantine dir
-# behind in the REAL system temp dir on every run. Scoping TMPDIR to $WS
-# keeps them inside the hermetic workspace this file's own EXIT trap sweeps.
 export TMPDIR="$WS/tmp"; mkdir -p "$TMPDIR"
 export GRAPHIFY_LEDGER="$WS/graphify-egress.jsonl"
-# Keep default claude/claude-cli cases hermetic: the runner's launching shell
-# may itself be routed through an Anthropic-compatible proxy. Endpoint-specific
-# tests below set ANTHROPIC_BASE_URL explicitly.
 unset ANTHROPIC_BASE_URL
-# Same for ollama: the fence classifies the endpoint + model from
-# these, so an operator's ambient values must not leak into the T44c pins.
 unset OLLAMA_HOST OLLAMA_BASE_URL OLLAMA_MODEL
 HERMETIC_HOME="$WS/hermetic-home"; mkdir -p "$HERMETIC_HOME/.claude"
 printf 'test-subscription-auth\n' > "$HERMETIC_HOME/.claude/.credentials.json"
@@ -47,16 +35,9 @@ touch_ago() { local s="$1"; shift; touch "$@" && python3 -c 'import os,sys,time;
 alert_reset() { rm -rf "$CADENCE_ALERT_DEDUPE_DIR" "$CADENCE_ALERT_FILE" "$ALERT_SENT"; }
 alert_lines() { if [ -f "$CADENCE_ALERT_FILE" ]; then grep -c 'graph-subscription-' "$CADENCE_ALERT_FILE"; else echo 0; fi; }
 alert_sends() { if [ -f "$ALERT_SENT" ]; then grep -c 'graph-subscription-' "$ALERT_SENT"; else echo 0; fi; }
-# Preamble pin: keep every run-path case hermetic w.r.t. the LIVE
-# bank. refresh-graph-map.sh runs usage-preflight.sh for claude/claude-cli, which
-# otherwise refreshes and reads the operator's ambient usage cache — at the 85 %
-# weekly ceiling every run-path case read SKIPPED-BANK and went red. A missing
-# cache gives the fail-open BANK-UNKNOWN; T-bank-skip asserts the SKIP path
-# deliberately against a fixture cache.
 export CADENCE_USAGE_SKIP_REFRESH=1
 export CADENCE_USAGE_CACHE="$WS/no-bank-cache.json"
 unset CLAUDE_USAGE_CACHE CLAUDE_ACCOUNT_CONFIG
-# End of the preamble pin
 export GIT_AUTHOR_NAME="himmel test" GIT_AUTHOR_EMAIL="test@himmel.invalid"
 export GIT_COMMITTER_NAME="himmel test" GIT_COMMITTER_EMAIL="test@himmel.invalid"
 CORPUS="$WS/vault"; mkdir -p "$CORPUS/notes"; printf '# n\ncontent\n' > "$CORPUS/notes/a.md"
@@ -80,9 +61,6 @@ Cohesion: 0.06
 Nodes (20): a, b (+18 more)
 '
 
-# stub graphify: on `<path> --update` and `cluster-only <path>` write graphify-out/graph.json + GRAPH_REPORT.md
-# Evidence-producing stubs also short-circuit `--version`: production probes it
-# after extraction, so treating it as another update can overwrite their evidence.
 BIN="$WS/bin"; mkdir -p "$BIN"
 cat > "$BIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -102,13 +80,10 @@ RPT
 exit 0
 STUB
 chmod +x "$BIN/graphify"
-export PATH="$BIN:$PATH"           # satisfies the command -v graphify check
+export PATH="$BIN:$PATH"
 export GRAPHIFY_MAP_BIN="$BIN/graphify"
 
-# --- T1: full path (copy → update → cluster-only → publish) ---
 SCRATCH_PARENT="$WS/scratch"; mkdir -p "$SCRATCH_PARENT"
-# pre-seed an unrelated file under the scratch parent — it must SURVIVE (the
-# launcher must only rm -rf its own PID-owned subdir, not the parent).
 printf 'KEEP' > "$SCRATCH_PARENT/unrelated.txt"
 out=$( bash "$SCRIPT" --name luna --corpus-root "$CORPUS" --backend claude-cli \
   --maps-dir "$MAPS" --title "Graphify Luna Map" --slug graphify-luna-map --corpus-tag luna \
@@ -119,16 +94,9 @@ out=$( bash "$SCRIPT" --name luna --corpus-root "$CORPUS" --backend claude-cli \
 grep -q "type: moc" "$MAPS/graphify-luna-map.md" 2>/dev/null && pass "T1 published MOC has moc frontmatter" || fail "T1 MOC frontmatter"
 grep -q "graph_nodes: 42" "$MAPS/graphify-luna-map.md" 2>/dev/null && pass "T1 MOC carries parsed stats" || fail "T1 stats"
 grep -q "Alpha" "$MAPS/graphify-luna-map.md" 2>/dev/null && pass "T1 MOC carries community" || fail "T1 community"
-# owned PID-subdir cleaned up, but the operator-supplied scratch PARENT + its
-# unrelated contents are untouched (codex-adv [codex-1] regression pin).
 ls "$SCRATCH_PARENT"/graphify-refresh-* >/dev/null 2>&1 && fail "owned scratch subdir left behind" || pass "T1 owned scratch subdir cleaned"
 [ -f "$SCRATCH_PARENT/unrelated.txt" ] && pass "T1 scratch-parent unrelated data preserved" || fail "T1 clobbered unrelated data in scratch parent"
 
-# --- T1b: claude-cli runs only when passed explicitly (the default is claude-api,
-# see T4b). graphify's `claude-cli` routes through the local `claude` CLI on the
-# operator's Pro/Max SUBSCRIPTION (no ANTHROPIC_API_KEY, priced 0.0), whereas
-# `claude` is the pay-as-you-go Anthropic API path. A logging stub records the
-# argv so we can assert the exact value flowed through. ---
 LOGBIN="$WS/logbin"; mkdir -p "$LOGBIN"
 BACKEND_LOG="$WS/backend.log"; : > "$BACKEND_LOG"
 cat > "$LOGBIN/graphify" <<STUB
@@ -152,18 +120,10 @@ DMAPS="$WS/dmaps"; mkdir -p "$DMAPS"
 out=$( GRAPHIFY_MAP_BIN="$LOGBIN/graphify" bash "$SCRIPT" --name dtest --corpus-root "$DCORPUS" \
   --maps-dir "$DMAPS" --title "D" --slug d-map --corpus-tag dtest --backend claude-cli 2>&1 ); rc=$?
 [ "$rc" -eq 0 ] || fail "T1b explicit claude-cli run exit 0 (got $rc): $out"
-# Assert the token IMMEDIATELY AFTER --backend is EXACTLY claude-cli (not the
-# paid-API `claude`, not deepseek) — arg-boundary robust per the one-per-line log.
 got_backend=$(awk 'prev=="--backend"{print; exit} {prev=$0}' "$BACKEND_LOG")
 [ "$got_backend" = "claude-cli" ] && pass "T1b an explicit claude-cli reaches graphify as exactly claude-cli" || fail "T1b explicit claude-cli not exactly claude-cli (got: '$got_backend')"
 [ "$got_backend" != "deepseek" ] && pass "T1b default no longer deepseek" || fail "T1b default still uses deepseek"
 
-# --- T1c/T1d: harden-graph.py runs BETWEEN --update and
-# cluster-only, and is skipped entirely under --no-update. A CUSTOM stub is
-# required here: the shared $BIN/graphify stub above overwrites graph.json to
-# {"nodes":[],"links":[]} on BOTH --update and cluster-only, which would wipe
-# any edge harden adds before this test could observe it in the promoted
-# output. This stub's cluster-only branch touches only GRAPH_REPORT.md. ---
 T1C_BIN="$WS/bin-t1c"; mkdir -p "$T1C_BIN"
 cat > "$T1C_BIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -211,11 +171,7 @@ out=$( GRAPHIFY_MAP_BIN="$T1C_BIN/graphify" bash "$SCRIPT" --name t1c --corpus-r
 [ "$rc" -eq 0 ] || fail "T1d no-update run exit 0 (got $rc): $out"
 grep -q "^harden-graph:" <<<"$out" && fail "T1d --no-update must not invoke harden-graph.py" || pass "T1d --no-update skips harden-graph.py"
 
-# --- T2: --no-update publishes from an existing repo-local report without re-extracting ---
-printf 'SENTINEL-EXISTING' > "$CORPUS/graphify-out/graph.json"   # must NOT be overwritten under --no-update
-# F4: a .md added AFTER T1's stamp but BEFORE this no-update run
-# must NOT appear in manifest.json — pins that --no-update never re-stamps (a
-# refactor dragging the stamp block below the fi would re-attest old graphs).
+printf 'SENTINEL-EXISTING' > "$CORPUS/graphify-out/graph.json"
 printf '# t2 added\nadded between T1 stamp and no-update\n' > "$CORPUS/notes/t2-added.md"
 rm -f "$MAPS/graphify-luna-map.md"
 out=$( bash "$SCRIPT" --name luna --corpus-root "$CORPUS" --maps-dir "$MAPS" \
@@ -229,22 +185,17 @@ else
   pass "T2/F4 --no-update did not re-stamp manifest"
 fi
 
-# --- T2c: --no-update works even when graphify is NOT on PATH (publish-only
-# must not require the extraction tool — CR: code-reviewer). node must stay
-# reachable (the curator is node); only graphify is absent. ---
 rm -f "$MAPS/graphify-luna-map.md"
 NODE_DIR="$(dirname "$(command -v node)")"
 out=$( env -u GRAPHIFY_MAP_BIN PATH="$NODE_DIR:/usr/bin:/bin" bash "$SCRIPT" --name luna --corpus-root "$CORPUS" \
   --maps-dir "$MAPS" --title "Graphify Luna Map" --slug graphify-luna-map --no-update 2>&1 ); rc=$?
 [ "$rc" -eq 0 ] && [ -f "$MAPS/graphify-luna-map.md" ] && pass "T2c no-update publishes without graphify on PATH" || fail "T2c no-update needs graphify (rc=$rc): $out"
 
-# --- T3: missing report under --no-update fails closed (exit 1) ---
 rm -f "$CORPUS/graphify-out/GRAPH_REPORT.md"
 bash "$SCRIPT" --name luna --corpus-root "$CORPUS" --maps-dir "$MAPS" \
   --title T --slug graphify-luna-map --no-update >/dev/null 2>&1
 [ "$?" -eq 1 ] && pass "T3 missing report under --no-update exits 1" || fail "T3 missing report exit code"
 
-# --- T4: missing required flag → usage exit 1 ---
 bash "$SCRIPT" --name luna >/dev/null 2>&1
 [ "$?" -eq 1 ] && pass "T4 missing flags exits 1" || fail "T4 usage exit code"
 
@@ -301,8 +252,6 @@ out=$( HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto GRAPHIFY_MAP_LANE_BIN="$T4C/la
 [ "$rc" -eq 2 ] && [[ "$out" == *"auto routing is for the himmel graph only"* ]] && [ ! -e "$WS/t4b-calls" ] \
   && pass "T4d auto outside the himmel checkout refuses rc 2, graphify never called" || fail "T4d auto outside himmel (rc=$rc): $out"
 
-# --- T5: a garbage/malformed report must NOT clobber the last-good MOC
-# (curator refuses to publish → exit propagates; existing MOC survives). ---
 printf 'GOOD-MAP-KEEP' > "$MAPS/graphify-luna-map.md"
 printf 'garbage text, no recognizable headers at all\n' > "$CORPUS/graphify-out/GRAPH_REPORT.md"
 bash "$SCRIPT" --name luna --corpus-root "$CORPUS" --maps-dir "$MAPS" \
@@ -311,11 +260,6 @@ rc=$?
 [ "$rc" -ne 0 ] && pass "T5 garbage report → non-zero exit (publish refused)" || fail "T5 garbage report exit code (got $rc)"
 grep -q "GOOD-MAP-KEEP" "$MAPS/graphify-luna-map.md" 2>/dev/null && pass "T5 last-good MOC not clobbered by garbage report" || fail "T5 garbage report clobbered the good MOC"
 
-# --- T6: a SUCCESSFUL refresh stamps manifest.json + .graphify_root
-# at the out root, and check-graph-freshness.sh PASSES on that dir. This last
-# assertion is the real acceptance: the guard can VERIFY the refreshed graph
-# (not "fresh by age" only). Uses its own hermetic corpus so it is
-# independent of the T1-T5 mutations above. ---
 FRESH="$WS/fresh"; FCORPUS="$FRESH/corpus"; FMAPS="$FRESH/maps"
 mkdir -p "$FCORPUS/notes" "$FMAPS"
 printf '# a\nalpha content\n' > "$FCORPUS/a.md"
@@ -329,9 +273,6 @@ FOUT="$FCORPUS/graphify-out"
 out=$( bash "$HERE/check-graph-freshness.sh" --out "$FOUT" --max-age-days 7 2>&1 ); rc=$?
 [ "$rc" -eq 0 ] && pass "T6 guard PASSES on refreshed dir (corpus verified)" || fail "T6 guard should PASS on refreshed dir (got rc=$rc): $out"
 
-# --- T6b: manifest.json shape — a non-empty object keyed by corpus md paths
-# (the source of truth for shape is the guard's parser: keys only; values are
-# free-form). ---
 python3 - "$FOUT/manifest.json" <<'PY' 2>/dev/null && pass "T6b manifest.json is a non-empty object keyed by corpus md paths" || fail "T6b manifest.json shape"
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -342,8 +283,6 @@ assert "a.md" in d and "notes/b.md" in d, "expected corpus md keys missing"
 assert not any(k.startswith("graphify-out/") for k in d), "graphify-out leaked into manifest keys"
 PY
 
-# --- T6c: a FAILED refresh stamps NOTHING (graphify --update fails -> exit 2
-# before manifest/marker writing; a fresh out dir is left with neither). ---
 FAILBIN="$WS/failbin"; mkdir -p "$FAILBIN"
 cat > "$FAILBIN/graphify" <<'STUB'
 #!/usr/bin/env bash
@@ -436,11 +375,6 @@ for mode in auth authstale seedfail capauth ratelimit trust other; do
   esac
 done
 
-# --- T6d: idempotent re-run — a second successful refresh rewrites the same
-# artifacts and the guard still PASSES. ---
-# F6: add a NEW .md between the T6 stamp and this re-run; the
-# re-run manifest must CONTAIN it (refresh semantics — a real re-walk — not mere
-# presence of the old manifest).
 printf '# t6d added\nadded between T6 and the idempotent re-run\n' > "$FCORPUS/notes/t6d-added.md"
 out=$( bash "$SCRIPT" --name fresh --corpus-root "$FCORPUS" --backend claude-cli \
   --maps-dir "$FMAPS" --title "Fresh Map" --slug fresh-map --corpus-tag fresh 2>&1 ); rc=$?
@@ -450,11 +384,6 @@ grep -q "t6d-added.md" "$FOUT/manifest.json" 2>/dev/null && pass "T6d/F6 re-run 
 out=$( bash "$HERE/check-graph-freshness.sh" --out "$FOUT" --max-age-days 7 2>&1 ); rc=$?
 [ "$rc" -eq 0 ] && pass "T6d guard PASSES after idempotent re-run" || fail "T6d guard should PASS after re-run (got rc=$rc): $out"
 
-# --- T6e: manifest.json must come from the SCRATCH corpus the
-# graph actually saw, NOT the live corpus. A graphify stub that, mid --update,
-# ALSO drops a new .md into the LIVE corpus (via MUTATE_TARGET) — the manifest
-# must NOT attest that file: the scratch copy was made before the mutation, so
-# the graph never saw it. RED until the manifest walks the scratch copy. ---
 ECORPUS="$WS/ecorpus"; EMAPS="$WS/emaps"; mkdir -p "$ECORPUS/notes" "$EMAPS"
 printf '# e\nexisting\n' > "$ECORPUS/notes/e.md"
 EBIN="$WS/ebin"; mkdir -p "$EBIN"
@@ -486,44 +415,17 @@ else
   pass "T6e manifest excludes mid-extraction corpus mutation (walks scratch copy)"
 fi
 
-# --- T6f: a python3-less box must fail BEFORE spending
-# extraction money AND before promoting a new graph. Run under a hermetic PATH
-# that carries every tool the script needs EXCEPT python3 (graphify stays an
-# absolute GRAPHIFY_MAP_BIN); pre-seed a sentinel graph.json; assert rc=2, stderr
-# mentions python3, AND the sentinel is UNCHANGED (no promotion happened). RED
-# until the python3 preflight is hoisted above the promote step. ---
 # shellcheck source=../lib/hermetic-path.sh
 # shellcheck disable=SC1091
 . "$HERE/../lib/hermetic-path.sh"
 . "$HERE/../lib/timeout-bin.sh"
 HBIN="$WS/hbin"; mkdir -p "$HBIN"
-# grep: an unconditional `grep -Eq` validation of GRAPHIFY_OUT_NAME runs on
-# EVERY invocation, long before the python3 preflight this case targets -- so a
-# hermetic PATH omitting grep hits "grep: command not found" first, and the
-# resulting rc=2 is coincidentally the same as the python3-preflight rc=2,
-# masking a wrong-stderr failure.
-# tr + mktemp: the egress preflight runs graphify-fence.sh
-# --eval, which lower-cases the backend with tr and stages node stderr in a
-# mktemp file; without them the fence dies (fail-closed rc=2) before the
-# python3 preflight this case targets.
 for _tool in bash env find cp mkdir rm mv dirname date cat node grep tr mktemp; do
   link_hermetic_tool "$_tool" "$HBIN"
 done
-# Hermetic PATH carrying every tool EXCEPT python3. scrub_path drops every dir
-# that carries python3. On stock Ubuntu python3 shares /usr/bin with bash +
-# coreutils, so the blind scrub takes bash down too — the linked $HBIN stub bin
-# (prepended) restores them there. On Git Bash/MSys python3 lives in a user dir
-# (not /usr/bin), so the scrub leaves the real /usr/bin tools — and the COPIED
-# stubs in $HBIN can't load msys-2.0.dll from the stub dir anyway, so prefer the
-# scrubbed REAL path when it still runs bash; fall back to the stub bin only when
-# the scrub took bash down (probe = actually exec, not just command -v, because a
-# copied-but-DLL-broken bash still resolves via command -v on MSys).
 PYFREE="$(scrub_path "$PATH" python3)"
 HPATH="$HBIN:$PYFREE"
-# The probe also runs dirname (the script's first line needs it): on macOS bash lives outside /usr/bin but dirname does not, so the scrubbed path alone lost it (os-verify 36623326859).
 if PATH="$PYFREE" bash -c 'dirname /x >/dev/null' 2>/dev/null; then HPATH="$PYFREE"; fi
-# belt-and-braces: the chosen hermetic PATH must really lack python3.
-# bash 3.2: `command -v` answers from the shell's command hash (a python3 run earlier in this suite) and ignores a temporary PATH= -- hash -r in a subshell first.
 if ( hash -r; PATH="$HPATH" command -v python3 ) >/dev/null 2>&1; then
   fail "T6f hermetic PATH still resolves python3 — scrub did not isolate it"
 fi
@@ -552,18 +454,6 @@ grep -q "SENTINEL-PRE-PYTHON" "$PCORPUS/graphify-out/graph.json" 2>/dev/null \
   && pass "T6f sentinel graph.json unchanged (no promotion before python3 check)" \
   || fail "T6f sentinel graph.json clobbered (promoted before the python3 check)"
 
-# --- T6g: publish-failure semantics. A graphify stub that
-# emits a VALID graph.json but a GARBAGE report BODY (unparseable by the
-# curator) → the run exits NON-ZERO at the publish step, AND the freshness
-# stamps ARE present: the graph itself is fresh (promote + stamp happen
-# before publish), so only the MOC publish failed. Pins F2's invariant that
-# stamps precede publish and survive a publish failure. The report's LINE 1
-# is deliberately a valid `# Graph Report - ...` header (CR follow-up round
-# 6, CodeRabbit App PR #1274): the sanitize step now has a default `*)` case
-# that exits 2 on an unrecognized header shape, so a header-less garbage
-# blob would now be rejected at sanitize instead of reaching promote+stamp
-# -- this test's whole point is the LATER curator failure, so only the BODY
-# stays garbage/unparseable. ---
 GBIN="$WS/gbin"; mkdir -p "$GBIN"
 cat > "$GBIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -588,14 +478,7 @@ else
   fail "T6g freshness stamps missing after publish failure (F2 stamp-before-publish broke)"
 fi
 
-# --- T7: the clean-tree probe must not be defeatable by config.
-# `git status --porcelain` HONORS status.showUntrackedFiles, so on a repo (or a
-# machine) configured with `showUntrackedFiles=no` a tree full of untracked work
-# reported CLEAN and the refresh pulled straight over it. The probe now forces
-# --untracked-files=normal on the command line, where no config can weaken it.
-# Asserting on the PROBE's own decision ("not a clean git toplevel") keeps this
-# pin independent of whether a bounded `timeout` binary exists on the host. ---
-git_corpus() { # <dir> — a git repo with one commit, hermetic identity
+git_corpus() {
   mkdir -p "$1"
   git -C "$1" init -q 2>/dev/null
   git -C "$1" config user.email t@t.invalid
@@ -605,25 +488,13 @@ git_corpus() { # <dir> — a git repo with one commit, hermetic identity
   git -C "$1" add -A >/dev/null 2>&1
   git -C "$1" -c core.hooksPath=/dev/null commit -qm init >/dev/null 2>&1
 }
-# install a pre-commit hook into a fixture corpus, hook body on
-# stdin. `git init` materializes `.git/hooks/` by COPYING the git template dir,
-# and that copy is not guaranteed: observed absent on a concurrent Windows
-# full-corpus run. A bare
-# `cat > "$c/.git/hooks/pre-commit"` then fails with ENOENT — unchecked — and
-# the hook is silently never installed, so T42a (asserts the hook RAN) and T42e
-# (asserts a rejecting hook BLOCKED the commit) go red on the hook's absence
-# with a message that blames refresh-graph-map.sh. Own the directory, and make
-# a failed install a NAMED failure instead of a mystery red (never
-# a vacuous pass, never an unexplained one).
-install_pre_commit() { # <corpus-dir> — hook body on stdin
+install_pre_commit() {
   local hook="$1/.git/hooks/pre-commit"
   mkdir -p "$1/.git/hooks" && cat > "$hook" && chmod +x "$hook" && [ -x "$hook" ] \
     || { fail "could not install pre-commit hook at $hook (fixture setup, not the code under test)"; return 1; }
 }
 UCORPUS="$WS/ucorpus"; UMAPS="$WS/umaps"; mkdir -p "$UMAPS"
 git_corpus "$UCORPUS"
-# THE REPRO: hide untracked files from `git status --porcelain`, then leave
-# untracked work in the tree.
 git -C "$UCORPUS" config status.showUntrackedFiles no
 printf '# WIP\nuncommitted untracked work\n' > "$UCORPUS/wip.md"
 out=$( bash "$SCRIPT" --name upd --corpus-root "$UCORPUS" --backend claude-cli \
@@ -635,8 +506,6 @@ grep -q "not a clean git toplevel" <<<"$out" \
 grep -q "uncommitted untracked work" "$UCORPUS/wip.md" 2>/dev/null \
   && pass "T7 untracked work survived" || fail "T7 untracked work lost"
 
-# --- T7b: the inverse — a genuinely CLEAN git toplevel must still be judged
-# pullable (the strict flags must not make every repo look dirty forever). ---
 CCORPUS="$WS/ccorpus"; CMAPS="$WS/cmaps"; mkdir -p "$CMAPS"
 git_corpus "$CCORPUS"
 out=$( bash "$SCRIPT" --name cln --corpus-root "$CCORPUS" --backend claude-cli \
@@ -646,15 +515,6 @@ grep -q "not a clean git toplevel" <<<"$out" \
   && fail "T7b a clean repo was judged unpullable (probe over-tightened): $out" \
   || pass "T7b clean repo still judged pullable"
 
-# --- T8: the clean-tree verdict must not go STALE across the
-# fetch. The probe ran before a bounded NETWORK op that can take the better part
-# of a minute; this refresh is unattended, so an operator starting to edit during
-# that window is routine. Merging on the stale verdict fast-forwards the worktree
-# out from under live work. Re-probing before `merge --ff-only` fixes it.
-# Harness: a fake `git` that forwards to the real one, DIRTIES the corpus during
-# `fetch` (the exact race), and logs which subcommands were reached; a fake
-# `timeout` so the bounded-fetch branch is taken on hosts without coreutils
-# timeout. The assertion is that `merge` is never reached. ---
 FAKEBIN="$WS/fakebin"; mkdir -p "$FAKEBIN"
 GIT_LOG="$WS/git-calls.log"; : > "$GIT_LOG"
 REAL_GIT="$(command -v git)"
@@ -681,8 +541,6 @@ fi
 exec "$REAL_GIT" "\$@"
 STUB
 chmod +x "$FAKEBIN/git"
-# Minimal `timeout` stub: supports the script's `-k N N true` capability probe
-# and otherwise drops `-k <n> <duration>` and execs the command.
 cat > "$FAKEBIN/timeout" <<'STUB'
 #!/usr/bin/env bash
 [ "$1" = "-k" ] && shift 2
@@ -704,14 +562,6 @@ fi
 grep -q "work started during the fetch" "$DCORPUS_G/raced.md" 2>/dev/null \
   && pass "T8 racing work survived" || fail "T8 racing work lost"
 
-# --- T9: the scheduled path must not egress to
-# another cloud. graphify-fence.sh hard-denies the CLAUDE_CODE_USE_* reroute
-# selectors, but it is a PreToolUse hook — it only sees what an AGENT types,
-# never this script fired directly by cron/schtasks. So the fence's guarantee is
-# worthless here unless THIS script clears them: an inherited
-# CLAUDE_CODE_USE_BEDROCK would reroute the claude-cli backend to AWS with
-# nothing in the path to stop it. A stub records the env it was dispatched with;
-# every selector must be gone by then. ---
 RCORPUS="$WS/rcorpus"; RMAPS="$WS/rmaps"; mkdir -p "$RCORPUS/notes" "$RMAPS"
 printf '# r\ncontent\n' > "$RCORPUS/notes/r.md"
 RBIN="$WS/rbin"; mkdir -p "$RBIN"
@@ -744,17 +594,6 @@ out=$( env CLAUDE_CODE_USE_BEDROCK=1 CLAUDE_CODE_USE_VERTEX=1 CLAUDE_CODE_USE_FO
   && fail "T9 reroute selectors survived into the graphify dispatch (scheduled path can egress to another cloud): $(cat "$REROUTE_LOG")" \
   || pass "T9 reroute selectors cleared before the graphify dispatch"
 
-# --- T10: reproduce the real leak — graphify titles
-# GRAPH_REPORT.md by the EXTRACTION PATH it was handed (here: the scratch dir
-# the stub receives as its target arg), which is a PID-suffixed scratchpad
-# dir = the operator's home dir + username. The stub below embeds that exact
-# target arg into a synthetic Windows-drive-letter host path (forward-slash
-# form, e.g. C:/Users/.../AppData/...), mirroring the verbatim bug report
-# (`# Graph Report - C:\Users\<user>\AppData\Local\Temp\graphify-refresh-himmel-3093639  (2026-07-17)`)
-# without hand-escaping backslashes through an unquoted heredoc (the guard's
-# pattern covers both slash directions — see refresh-graph-map.sh). Assert
-# the PROMOTED report's line 1 carries the corpus NAME ($NAME, here "himmel")
-# and that no host-path shape survives anywhere in the promoted file. ---
 LEAKBIN="$WS/leakbin"; mkdir -p "$LEAKBIN"
 cat > "$LEAKBIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -788,18 +627,6 @@ grep -qiE '\\Users\\|/Users/|AppData' "$LEAKOUT/GRAPH_REPORT.md" 2>/dev/null \
   && fail "T10 promoted GRAPH_REPORT.md still contains a host-path shape" \
   || pass "T10 promoted GRAPH_REPORT.md contains no host-path shape"
 
-# --- T11: the guard is a real backstop, not vacuous. The
-# sanitize above only rewrites LINE 1 — a leak on any OTHER line is a shape
-# the sanitize genuinely cannot clean. Stub emits a clean line 1 (sanitize
-# succeeds trivially) but plants a host path a few lines further down (as if
-# an entity/path surfaced in the report body). Assert the refresh FAILS
-# LOUDLY (non-zero exit) instead of promoting the leak, that stderr names
-# the offending file, and (CR follow-up) that stderr does NOT itself leak the
-# rejected host path -- the fixture's path contains the distinctive token
-# "shouldnotleak"; the guard must report only the file + line NUMBER, never
-# the matched line's content (a guard that prints the secret while refusing
-# to promote it just relocates the leak from the artifact to stderr/CI
-# logs). ---
 GUARDBIN="$WS/guardbin"; mkdir -p "$GUARDBIN"
 cat > "$GUARDBIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -835,19 +662,6 @@ else
   pass "T11 leaking refresh stamped nothing (fails closed before the stamp step)"
 fi
 
-# --- T12: multi-match fail-open
-# regression. The guard used to run `grep -inE ... | head -n 1` under
-# `set -o pipefail` (line 30 of refresh-graph-map.sh) -- when `head` closes
-# the pipe after its first line while `grep` still has thousands more
-# matches queued to write, `grep` can be SIGPIPE'd (rc 141); under pipefail
-# THAT non-zero pipeline rc wins even though a real match occurred, so the
-# `if leak_line=... && [ -n "$leak_line" ]` short-circuited PAST the `exit 2`
-# below it -- the guard failed OPEN on exactly the leaks with a second match
-# past the closed pipe. A single match is NOT enough to reproduce this (the
-# pipe buffer has to fill before `head` closes it) -- reproducing reliably on
-# this host needed several thousand matching lines below line 1 (measured
-# reliable at N=5000; smaller counts sometimes still raced clean). The fix
-# (`grep -m1`, no pipe) never SIGPIPEs, so this must exit 2 either way. ---
 MULTIBIN="$WS/multibin"; mkdir -p "$MULTIBIN"
 cat > "$MULTIBIN/graphify" <<'STUB'
 #!/usr/bin/env bash
@@ -874,27 +688,6 @@ out=$( GRAPHIFY_MAP_BIN="$MULTIBIN/graphify" PATH="$MULTIBIN:$PATH" \
 [ "$rc" -eq 2 ] && pass "T12 multi-match leak (thousands of matches from line 2 on) still fails loudly (rc=2)" \
   || fail "T12 multi-match leak should fail loudly with rc=2 (got $rc) -- guard failed OPEN on SIGPIPE-under-pipefail: $out"
 
-# --- T13: JSON-escaped graph.json leak.
-# graph.json is JSON, so a Windows path embedded in it is serialized with
-# each backslash DOUBLED (a real path C:\Users\name becomes the literal
-# on-disk bytes C:\\Users\\name). Positive regression pin: the guard traps it
-# in graph.json specifically (not just GRAPH_REPORT.md). NOTE (verified via a
-# real old-vs-new A/B run, not just this in-suite assertion): this EXACT
-# construction is caught even by the pre-Part-B pattern -- the bare `\Users\`
-# alternative (the original pattern) needs only ONE
-# literal backslash on each side of "Users" as a substring match, and a run
-# of 2 backslashes trivially contains 1, so it already matches the doubled
-# form via its innermost backslash on each side. The JSON-escaped
-# alternatives added in Part B are still worth keeping (explicit,
-# defense-in-depth against a future edit that narrows/removes the bare
-# alternative), but this test is NOT a red/green differentiator for Part B
-# the way T12 is for Part A -- it stays green on both sides of that change.
-# the leaked value now sits on `source_file` rather than the
-# synthetic `path` key this fixture originally used -- the guard's graph.json
-# scan is now scoped to STRUCTURAL fields only (id/source_file/source_url/
-# source/target, per graphify's real schema), so a leak has to live on one of
-# those field names to still be caught; `source_file` is real schema, `path`
-# is not. ---
 JSONBIN="$WS/jsonbin"; mkdir -p "$JSONBIN"
 cat > "$JSONBIN/graphify" <<'STUB'
 #!/usr/bin/env bash
@@ -918,19 +711,6 @@ out=$( GRAPHIFY_MAP_BIN="$JSONBIN/graphify" PATH="$JSONBIN:$PATH" \
 grep -q "graph.json" <<<"$out" \
   && pass "T13 error names graph.json as the offending artifact" || fail "T13 error should name graph.json: $out"
 
-# --- T14: the bare `AppData` alternative
-# used to match ANYWHERE, unbounded -- a legit node name or prose containing
-# the word (no path delimiter immediately before/after it) would false-
-# positive-refuse a perfectly clean refresh. The pattern now requires a path
-# delimiter (start-of-string or / or \) on each side. Two halves: (a) a
-# report whose ONLY "AppData" mentions are non-path (a node named
-# MyAppDataStore, prose "AppData sync") must publish normally (rc 0); (b) a
-# report with a delimited AppData path segment must still trip the guard
-# (rc 2) -- the fix must not have collaterally weakened real-leak detection.
-# T14b's leaked line is deliberately "workspace/AppData/Local/Temp/thing"
-# (NOT a /Users/... path) -- a leaked line that also contained
-# /Users/ would trip the /Users/ alternative and never actually exercise the
-# (^|[/\\])AppData([/\\]|$) alternative this test is meant to pin. ---
 FP_REPORT_FIXTURE='# Graph Report - X
 
 ## Summary
@@ -1010,21 +790,6 @@ out=$( GRAPHIFY_MAP_BIN="$TPBIN/graphify" PATH="$TPBIN:$PATH" \
 [ "$rc" -eq 2 ] && pass "T14b delimited AppData path (no /Users/ in the leak) still trips the guard (rc=2)" \
   || fail "T14b delimited AppData path leak should still trip the guard with rc=2 (got $rc): $out"
 
-# --- T15: the leak scan itself
-# must fail CLOSED on a grep SCAN ERROR (unreadable artifact, engine
-# failure, ...), not just on rc 1 (no match). grep has THREE exit statuses:
-# 0 = match, 1 = no match, >1 = scan error. `leak_line=$(grep ...) &&
-# [ -n "$leak_line" ]` treated rc>1 the SAME as rc 1 (clean) -- a scan the
-# guard couldn't even perform was silently read as "nothing found", so a
-# real leak in an artifact grep failed to scan would still ship. Simulate a
-# scan error by shadowing `grep` with a stub that fails ONLY the guard's
-# exact invocation shape (`-m1 -inE ...`) and forwards every other call
-# (e.g. the header-sanitize's `grep -oE` date extraction) to the real grep.
-# The corpus's report is otherwise perfectly CLEAN (no leak at all) -- this
-# pins the SCAN-FAILURE path specifically, distinct from the leak-found
-# path already covered by T10-T14. RED against the pre-fix code: without an
-# explicit captured rc, grep's rc-2 (scan error) short-circuited the `&&`
-# exactly like a real rc-1 miss, and the run continued to a clean rc 0. ---
 REALGREP="$(command -v grep)"
 SCANFAILBIN="$WS/scanfailbin"; mkdir -p "$SCANFAILBIN"
 cat > "$SCANFAILBIN/grep" <<STUB
@@ -1060,24 +825,6 @@ out=$( GRAPHIFY_MAP_BIN="$SCANBIN/graphify" PATH="$SCANFAILBIN:$PATH" \
 grep -q "SCAN FAILED" <<<"$out" \
   && pass "T15 error names the scan failure explicitly" || fail "T15 error should mention SCAN FAILED: $out"
 
-# --- T16: the header-sanitize's
-# `awk ... > "$REPORT.tmp" && mv "$REPORT.tmp" "$REPORT"` put awk on the
-# LEFT of `&&` -- under `set -euo pipefail` that side is EXEMPT from set -e,
-# so an awk failure there short-circuited past the mv and fell through
-# SILENTLY: execution continued with the un-sanitized (leaked-header)
-# $REPORT still in place and a stale $REPORT.tmp left behind in the tracked
-# out dir. Shadow `awk` (this script has exactly ONE awk call -- the
-# sanitize step -- so blanket-shadowing it is safe and unambiguous) with a
-# stub that always fails, and assert the refresh fails LOUDLY (rc 2, the
-# same fence/tooling-failure convention as the guard) with no
-# GRAPH_REPORT.md.tmp left behind. RED against the pre-fix code (verified via
-# a real old-vs-new A/B run, not just this in-suite assertion): the old
-# `awk ... && mv` swallowed the awk failure with NO error message and let
-# the run continue to a clean rc 0 -- with the fixture's placeholder header
-# (`# Graph Report - X`, no real host-path shape) the guard never even
-# catches it as a fallback, so the awk failure is not just silent, it is
-# fully invisible; a stale GRAPH_REPORT.md.tmp is left in the tracked out
-# dir either way. ---
 AWKFAILBIN="$WS/awkfailbin"; mkdir -p "$AWKFAILBIN"
 cat > "$AWKFAILBIN/awk" <<'STUB'
 #!/usr/bin/env bash
@@ -1111,21 +858,6 @@ grep -q "sanitize report header" <<<"$out" \
   && fail "T16 stale GRAPH_REPORT.md.tmp left behind after awk failure" \
   || pass "T16 no stale GRAPH_REPORT.md.tmp left behind"
 
-# --- T17: a REJECTED (leaking) refresh
-# must leave the corpus's PRIOR clean graphify-out/ completely untouched --
-# no leaked bytes written, no stamp invalidation, no stray tmp files.
-# Previously the promote block invalidated manifest.json/.graphify_root and
-# cp'd the new (unsanitized) graph.json/GRAPH_REPORT.md into the TRACKED
-# $OUT_DIR BEFORE sanitizing + guard-scanning those PROMOTED copies -- so a
-# rejected refresh had already destroyed the prior stamps and written
-# leaked bytes into graphify-out/ before the guard's exit 2 ever ran
-# (fail-closed on PUBLISH, but not on the out-dir WRITE -- a later
-# `git add -A` could still commit the leaked bytes). Sanitize + guard now
-# run on the SCRATCH staging copies, before $OUT_DIR is touched at all.
-# Seed the corpus with PRIOR clean artifacts + a valid manifest/marker
-# (distinct sentinel content in each), run a refresh whose fresh extraction
-# leaks a host path, and assert every prior artifact is byte-identical
-# afterward. ---
 PRIORCORPUS="$WS/priorcorpus"; PRIORMAPS="$WS/priormaps"
 mkdir -p "$PRIORCORPUS/notes" "$PRIORMAPS" "$PRIORCORPUS/graphify-out"
 printf '# n\ncontent\n' > "$PRIORCORPUS/notes/n.md"
@@ -1133,11 +865,6 @@ printf 'PRIOR-GOOD-GRAPH-JSON' > "$PRIORCORPUS/graphify-out/graph.json"
 printf 'PRIOR-GOOD-REPORT' > "$PRIORCORPUS/graphify-out/GRAPH_REPORT.md"
 printf 'PRIOR-GOOD-MANIFEST' > "$PRIORCORPUS/graphify-out/manifest.json"
 printf 'PRIOR-GOOD-ROOT' > "$PRIORCORPUS/graphify-out/.graphify_root"
-# Snapshot the four prior
-# artifacts to a SIDE dir and compare with `cmp`, not `[ "$(cat a)" =
-# "$(cat b)" ]` -- command substitution strips trailing newlines and can't
-# hold embedded NULs, so that form could miss a mutation that only
-# changed trailing whitespace or binary content. `cmp` compares raw bytes.
 PRIOR_SNAPSHOT="$WS/prior-snapshot"; mkdir -p "$PRIOR_SNAPSHOT"
 cp "$PRIORCORPUS/graphify-out/graph.json" "$PRIOR_SNAPSHOT/graph.json"
 cp "$PRIORCORPUS/graphify-out/GRAPH_REPORT.md" "$PRIOR_SNAPSHOT/GRAPH_REPORT.md"
@@ -1181,20 +908,6 @@ cmp -s "$PRIOR_SNAPSHOT/.graphify_root" "$PRIORCORPUS/graphify-out/.graphify_roo
   && fail "T17 stray .manifest.tmp left behind after rejection" \
   || pass "T17 no stray .manifest.tmp left behind after rejection"
 
-# --- T18: a
-# missing staging artifact must fail CLOSED, not fall through. A stub that
-# emits GRAPH_REPORT.md but omits graph.json entirely (a partial/crashed
-# extraction that still exits 0) used to sail past every check: sanitize
-# only reads the report, the guard's `[ -f ] || continue` skipped the
-# missing graph.json rather than refusing, and nothing upstream noticed --
-# letting a half-produced staging area reach $OUT_DIR mutation. Assert the
-# refresh now fails loudly BEFORE that, naming the missing artifact --
-# AND seed the corpus's
-# $OUT_DIR with PRIOR clean artifacts + stamps first, snapshot them, and
-# `cmp` each against its snapshot afterward -- proving the rejection didn't
-# just exit 2 but genuinely left $OUT_DIR untouched (the same proof T17
-# applies to a leak rejection, applied here to a missing-artifact
-# rejection). ---
 MISSBIN="$WS/missbin"; mkdir -p "$MISSBIN"
 cat > "$MISSBIN/graphify" <<'STUB'
 #!/usr/bin/env bash
@@ -1226,12 +939,6 @@ out=$( GRAPHIFY_MAP_BIN="$MISSBIN/graphify" PATH="$MISSBIN:$PATH" \
   --maps-dir "$MISSMAPS" --title "Miss Map" --slug miss-map --corpus-tag miss 2>&1 ); rc=$?
 [ "$rc" -eq 2 ] && pass "T18 missing scratch graph.json fails loudly (rc=2)" \
   || fail "T18 missing scratch graph.json should fail loudly with rc=2 (got $rc): $out"
-# harden-graph.py now runs immediately after --update, before the
-# staging-artifact guard below ever sees this scratch dir -- so a graph.json
-# genuinely missing after --update is now caught by harden's own "cannot read"
-# failure first, not by the later required-scratch-artifact check. Both are
-# fail-closed at rc=2 with graphify-out left unpromoted (proven below); only
-# the message text moved from the guard to harden.
 grep -q "harden-graph failed -- graphify-out left unpromoted" <<<"$out" \
   && pass "T18 error names the harden-graph failure (graph.json unreadable pre-cluster-only)" \
   || fail "T18 error should mention harden-graph failed: $out"
@@ -1248,15 +955,6 @@ cmp -s "$MISS_SNAPSHOT/.graphify_root" "$MISSCORPUS/graphify-out/.graphify_root"
   && pass "T18 prior .graphify_root byte-identical after rejection" \
   || fail "T18 prior .graphify_root was invalidated/mutated by a rejected refresh"
 
-# --- T19: an
-# unrecognized header format must fail CLOSED, not silently skip the
-# sanitize. The `case "$report_line1"` previously had no default branch --
-# a report whose line 1 doesn't start with `# Graph Report - ` (a shape
-# graphify never actually emits, but nothing upstream GUARANTEES it) just
-# fell through with the header untouched. Assert the refresh now fails
-# loudly instead, naming the unexpected-format failure -- AND seed + snapshot + `cmp` the corpus's
-# prior $OUT_DIR artifacts, same as T18/T17, proving this rejection path
-# also leaves $OUT_DIR untouched. ---
 BADHDRBIN="$WS/badhdrbin"; mkdir -p "$BADHDRBIN"
 cat > "$BADHDRBIN/graphify" <<'STUB'
 #!/usr/bin/env bash
@@ -1300,20 +998,6 @@ cmp -s "$BADHDR_SNAPSHOT/.graphify_root" "$BADHDRCORPUS/graphify-out/.graphify_r
   && pass "T19 prior .graphify_root byte-identical after rejection" \
   || fail "T19 prior .graphify_root was invalidated/mutated by a rejected refresh"
 
-# --- T20: a NUL
-# byte in the report must not defeat the guard. GNU grep switches to
-# "Binary file X matches" mode on a NUL byte -- that mode's output has NO
-# "N:content" line-number prefix, so `${leak_line%%:*}` (which normally
-# strips grep's own "N:" prefix) instead captures the ENTIRE "Binary file
-# <path> matches" string as the "line number" -- both a nonsense line number
-# AND (worse) a re-leak of the scanned artifact's absolute path through the
-# guard's own error message, defeating the redaction work from an earlier
-# round. `-a` forces text mode so a NUL is just another byte and the normal
-# "N:content" line format holds. Verified (direct grep repro) that WITHOUT
-# -a the match is still FOUND (rc 0 either way -- binary mode preserves the
-# match/no-match exit code), so this pins the MESSAGE quality, not the bare
-# exit code: RED against the pre-fix grep invocation is "the message leaks
-# 'Binary file ... matches'", not "the guard misses the leak". ---
 NULBIN="$WS/nulbin"; mkdir -p "$NULBIN"
 cat > "$NULBIN/graphify" <<'STUB'
 #!/usr/bin/env bash
@@ -1339,21 +1023,10 @@ out=$( GRAPHIFY_MAP_BIN="$NULBIN/graphify" PATH="$NULBIN:$PATH" \
 grep -q "Binary file" <<<"$out" \
   && fail "T20 guard message leaked 'Binary file <path> matches' (grep fell into binary mode)" \
   || pass "T20 guard stayed in text mode (-a) -- no 'Binary file' leak in the message"
-# The "no 'Binary file'"
-# check above only proves grep stayed in text mode -- it doesn't directly
-# prove the LEAKED host path itself was redacted from the message (mirrors
-# the T11 "shouldnotleak" token check). The fixture's distinctive token is
-# "nulleak" (from the planted path C:/Users/nulleak/AppData/Local/Temp/x).
 grep -q "nulleak" <<<"$out" \
   && fail "T20 error output exposes the rejected host path: $out" \
   || pass "T20 error output redacts the rejected host path"
 
-# --- T21: GRAPHIFY_MAX_CONCURRENCY knob (throttle) ---
-# Invalid values fail LOUD (rc=1) before any extraction, rather than silently
-# reverting to a concurrency that 429s the rate-limited backend.
-# GRAPHIFY_CALL_LOG lets the stub record every graphify invocation, so these
-# tests can assert an invalid value fails BEFORE any extraction call (empty log),
-# and a valid value wires --max-concurrency into both graphify subcommands.
 t21log="$WS/t21-calls.log"; : > "$t21log"
 out=$( GRAPHIFY_CALL_LOG="$t21log" GRAPHIFY_MAX_CONCURRENCY=abc bash "$SCRIPT" --name luna --corpus-root "$CORPUS" --backend claude-cli \
   --maps-dir "$MAPS" --title "T" --slug graphify-luna-map --corpus-tag luna 2>&1 ); rc=$?
@@ -1364,10 +1037,6 @@ grep -q "GRAPHIFY_MAX_CONCURRENCY must be a positive integer" <<<"$out" \
   || fail "T21a error should name GRAPHIFY_MAX_CONCURRENCY: $out"
 [ ! -s "$t21log" ] && pass "T21a invalid value fails before any extraction call" \
   || fail "T21a extraction ran on an invalid value: $(cat "$t21log")"
-# Assert rc=1 AND the concurrency-validation message (not just any rc=1), so an
-# unrelated early failure cannot pass these. Zero and empty hit different
-# branches ("must be >= 1" vs "must be a positive integer") — assert the common
-# `GRAPHIFY_MAX_CONCURRENCY must be` prefix both emit.
 : > "$t21log"
 out=$( GRAPHIFY_CALL_LOG="$t21log" GRAPHIFY_MAX_CONCURRENCY=0 bash "$SCRIPT" --name luna --corpus-root "$CORPUS" --backend claude-cli \
   --maps-dir "$MAPS" --title "T" --slug graphify-luna-map --corpus-tag luna 2>&1 ); rc=$?
@@ -1376,8 +1045,6 @@ out=$( GRAPHIFY_CALL_LOG="$t21log" GRAPHIFY_MAX_CONCURRENCY=0 bash "$SCRIPT" --n
   || fail "T21b zero GRAPHIFY_MAX_CONCURRENCY should fail rc=1 with the validation msg (got $rc): $out"
 [ ! -s "$t21log" ] && pass "T21b zero value fails before any extraction call" \
   || fail "T21b extraction ran on a zero value: $(cat "$t21log")"
-# Explicitly-empty value fails loud too (unset-only `-6` default preserves it
-# for the validation instead of silently defaulting to 6).
 : > "$t21log"
 out=$( GRAPHIFY_CALL_LOG="$t21log" GRAPHIFY_MAX_CONCURRENCY='' bash "$SCRIPT" --name luna --corpus-root "$CORPUS" --backend claude-cli \
   --maps-dir "$MAPS" --title "T" --slug graphify-luna-map --corpus-tag luna 2>&1 ); rc=$?
@@ -1386,8 +1053,6 @@ out=$( GRAPHIFY_CALL_LOG="$t21log" GRAPHIFY_MAX_CONCURRENCY='' bash "$SCRIPT" --
   || fail "T21b2 empty GRAPHIFY_MAX_CONCURRENCY should fail rc=1 with the validation msg (got $rc): $out"
 [ ! -s "$t21log" ] && pass "T21b2 empty value fails before any extraction call" \
   || fail "T21b2 extraction ran on an empty value: $(cat "$t21log")"
-# Negative value: the leading '-' is a non-digit, so it hits the same
-# positive-integer branch as T21a and fails before extraction.
 : > "$t21log"
 out=$( GRAPHIFY_CALL_LOG="$t21log" GRAPHIFY_MAX_CONCURRENCY=-1 bash "$SCRIPT" --name luna --corpus-root "$CORPUS" --backend claude-cli \
   --maps-dir "$MAPS" --title "T" --slug graphify-luna-map --corpus-tag luna 2>&1 ); rc=$?
@@ -1396,18 +1061,12 @@ out=$( GRAPHIFY_CALL_LOG="$t21log" GRAPHIFY_MAX_CONCURRENCY=-1 bash "$SCRIPT" --
   || fail "T21b3 negative GRAPHIFY_MAX_CONCURRENCY should fail rc=1 with the validation msg (got $rc): $out"
 [ ! -s "$t21log" ] && pass "T21b3 negative value fails before any extraction call" \
   || fail "T21b3 extraction ran on a negative value: $(cat "$t21log")"
-# A valid non-default value still drives the full path to a published MOC AND
-# reaches BOTH graphify subcommands as --max-concurrency (the wiring this change
-# adds — verified via the stub call-log, since GRAPHIFY_MAP_BIN is a stub).
 T21MAPS="$WS/t21maps"; mkdir -p "$T21MAPS"; : > "$t21log"
 out=$( GRAPHIFY_CALL_LOG="$t21log" GRAPHIFY_MAX_CONCURRENCY=3 bash "$SCRIPT" --name luna --corpus-root "$CORPUS" --backend claude-cli \
   --maps-dir "$T21MAPS" --title "T" --slug graphify-luna-map --corpus-tag luna 2>&1 ); rc=$?
 [ "$rc" -eq 0 ] && [ -f "$T21MAPS/graphify-luna-map.md" ] \
   && pass "T21c valid non-default GRAPHIFY_MAX_CONCURRENCY still publishes (rc=0)" \
   || fail "T21c valid GRAPHIFY_MAX_CONCURRENCY=3 should publish (rc=$rc): $out"
-# Require TWO distinct call records — one --update, one cluster-only — each with
-# --max-concurrency 3, and reject any single record combining both (guards against
-# a future stub logging both phases on one line masking a half-wired change).
 awk '
   /--update/ && /cluster-only/ { combined=1 }
   /--update/ && /--max-concurrency 3( |$)/ { update=1 }
@@ -1416,26 +1075,12 @@ awk '
 ' "$t21log" \
   && pass "T21c both graphify subprocesses received --max-concurrency 3 (distinct records)" \
   || fail "T21c concurrency propagation not verified on two distinct records: $(cat "$t21log")"
-# T21d: --no-update (publish-only) never makes the extraction/cluster-only calls,
-# so an invalid throttle value is irrelevant and must NOT trip the validation
-# (the run may still fail later for other reasons, but never on the throttle msg).
 out=$( GRAPHIFY_MAX_CONCURRENCY=abc bash "$SCRIPT" --name luna --corpus-root "$CORPUS" --backend claude-cli \
   --maps-dir "$MAPS" --title "T" --slug graphify-luna-map --corpus-tag luna --no-update 2>&1 ); rc=$?
 grep -q "GRAPHIFY_MAX_CONCURRENCY must be" <<<"$out" \
   && fail "T21d --no-update wrongly validated the irrelevant throttle value: $out" \
   || pass "T21d --no-update skips throttle validation (invalid value tolerated on publish-only path)"
 
-# --- T23: GRAPHIFY_API_TIMEOUT knob — backend-scoped default
-# (900 for claude-cli ONLY; 300 = graphify's own default otherwise, incl. claude),
-# unset-only, validated on the extraction path only (mirrors GRAPHIFY_MAX_CONCURRENCY / T21).
-# The logging stub records (a) the GRAPHIFY_API_TIMEOUT env var visible to the
-# graphify subprocess — graphify's override channel — AND (b) its full argv one
-# token per line, so we can assert BOTH the exported env var and the --api-timeout
-# CLI flag wiring. Required cases: unset -> worker-exported 900 default visible +
-# --api-timeout 900; caller-set value preserved (env + flag); invalid fails loud
-# before any extraction call. Plus zero/explicitly-empty (the unset-only `-` default
-# preserves them for the validation instead of silently becoming 900/300) and
-# --no-update (publish-only must not validate the irrelevant timeout), matching T21. ---
 T23BIN="$WS/t23bin"; mkdir -p "$T23BIN"
 cat > "$T23BIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -1458,8 +1103,6 @@ T23CORPUS="$WS/t23corpus"; mkdir -p "$T23CORPUS/notes"
 printf '# t23\ncontent\n' > "$T23CORPUS/notes/a.md"
 T23MAPS="$WS/t23maps"; mkdir -p "$T23MAPS"
 
-# (a) unset GRAPHIFY_API_TIMEOUT -> default backend (claude-cli) exports the 900
-# default, visible to the stub's env AND wired into --api-timeout.
 t23env="$WS/t23-env.log"; t23calls="$WS/t23-calls.log"
 : > "$t23env"; : > "$t23calls"
 out=$( env -u GRAPHIFY_API_TIMEOUT \
@@ -1468,17 +1111,13 @@ out=$( env -u GRAPHIFY_API_TIMEOUT \
   bash "$SCRIPT" --backend claude-cli --name t23a --corpus-root "$T23CORPUS" \
   --maps-dir "$T23MAPS" --title "T23" --slug t23a-map --corpus-tag t23a 2>&1 ); rc=$?
 [ "$rc" -eq 0 ] || fail "T23a unset-timeout run exit 0 (got $rc): $out"
-# env var visible to the graphify subprocess == the worker-exported 900 default.
 got_env=$(sed -n 's/^GRAPHIFY_API_TIMEOUT=//p' "$t23env" | head -n 1)
 [ "$got_env" = "900" ] && pass "T23a unset -> worker-exported GRAPHIFY_API_TIMEOUT=900 visible to graphify env" \
   || fail "T23a unset should export GRAPHIFY_API_TIMEOUT=900 to the graphify env (got: '$got_env')"
-# --api-timeout CLI flag carries the same value (arg-boundary-robust: the token
-# immediately after --api-timeout in the one-per-line call log).
 got_flag=$(awk 'prev=="--api-timeout"{print; exit} {prev=$0}' "$t23calls")
 [ "$got_flag" = "900" ] && pass "T23a --api-timeout flag wired to 900" \
   || fail "T23a --api-timeout should be 900 (got: '$got_flag')"
 
-# (b) caller-set GRAPHIFY_API_TIMEOUT is preserved (env + flag), not clobbered.
 : > "$t23env"; : > "$t23calls"
 out=$( GRAPHIFY_API_TIMEOUT=600 \
   GRAPHIFY_T23_ENVLOG="$t23env" GRAPHIFY_CALL_LOG="$t23calls" \
@@ -1493,7 +1132,6 @@ got_flag=$(awk 'prev=="--api-timeout"{print; exit} {prev=$0}' "$t23calls")
 [ "$got_flag" = "600" ] && pass "T23b --api-timeout flag wired to the caller's 600" \
   || fail "T23b --api-timeout should be 600 (got: '$got_flag')"
 
-# (c) invalid GRAPHIFY_API_TIMEOUT fails LOUD (rc=1) before any extraction call.
 : > "$t23env"; : > "$t23calls"
 out=$( GRAPHIFY_API_TIMEOUT=abc \
   GRAPHIFY_T23_ENVLOG="$t23env" GRAPHIFY_CALL_LOG="$t23calls" \
@@ -1507,8 +1145,6 @@ grep -q "GRAPHIFY_API_TIMEOUT must be a positive integer" <<<"$out" \
   || fail "T23c error should name GRAPHIFY_API_TIMEOUT: $out"
 [ ! -s "$t23calls" ] && pass "T23c invalid value fails before any extraction call" \
   || fail "T23c extraction ran on an invalid value: $(cat "$t23calls")"
-# Zero and explicitly-empty also fail loud (unset-only `-` default preserves them for
-# the validation instead of silently becoming 900/300), matching T21's contract.
 : > "$t23calls"
 out=$( GRAPHIFY_API_TIMEOUT=0 \
   GRAPHIFY_CALL_LOG="$t23calls" GRAPHIFY_MAP_BIN="$T23BIN/graphify" PATH="$T23BIN:$PATH" \
@@ -1525,9 +1161,6 @@ out=$( env GRAPHIFY_API_TIMEOUT='' \
 { [ "$rc" -eq 1 ] && grep -q "GRAPHIFY_API_TIMEOUT must be" <<<"$out"; } \
   && pass "T23c3 explicitly-empty GRAPHIFY_API_TIMEOUT rejected (rc=1 + validation msg, not silently defaulted)" \
   || fail "T23c3 explicitly-empty GRAPHIFY_API_TIMEOUT should fail rc=1 with the validation msg (got $rc): $out"
-# --no-update (publish-only) never makes the extraction call, so an invalid timeout is
-# irrelevant and must NOT trip the validation (mirrors T21d). T23a/t23b already promoted
-# a GRAPH_REPORT.md into this corpus, so the publish-only read succeeds.
 out=$( GRAPHIFY_API_TIMEOUT=abc \
   GRAPHIFY_MAP_BIN="$T23BIN/graphify" PATH="$T23BIN:$PATH" \
   bash "$SCRIPT" --name t23d --corpus-root "$T23CORPUS" \
@@ -1536,14 +1169,6 @@ grep -q "GRAPHIFY_API_TIMEOUT must be" <<<"$out" \
   && fail "T23d --no-update wrongly validated the irrelevant timeout value: $out" \
   || pass "T23d --no-update skips timeout validation (invalid value tolerated on publish-only path)"
 
-# Backend-matrix (codex-adv-1): the 900 default is claude-cli ONLY. The claude
-# (Anthropic API) backend is NOT a contending-headless backend, so it stays at
-# graphify's own 300 default on the
-# --api-timeout flag. The else-branch does NOT export (300 is graphify's own default;
-# an unset env already means 300 to graphify), so the env var visible to the subprocess
-# is EMPTY for this backend (unlike the worker-exported 900 in T23a).
-
-# (e) --backend claude with GRAPHIFY_API_TIMEOUT unset -> 300 flag, no export (env empty).
 : > "$t23env"; : > "$t23calls"
 out=$( env -u GRAPHIFY_API_TIMEOUT \
   GRAPHIFY_T23_ENVLOG="$t23env" GRAPHIFY_CALL_LOG="$t23calls" \
@@ -1558,10 +1183,6 @@ got_flag=$(awk 'prev=="--api-timeout"{print; exit} {prev=$0}' "$t23calls")
 [ "$got_flag" = "300" ] && pass "T23e --backend claude --api-timeout flag wired to 300 (graphify's own default)" \
   || fail "T23e --backend claude --api-timeout should be 300 (got: '$got_flag')"
 
-# (f) --backend glm is no backend of this script: the GLM lane is removed, so there is
-# no remap to claude and no ZAI_API_KEY read. It falls through to the egress preflight
-# like any unmapped backend and is refused (rc 2) before graphify is ever called; the
-# output must not carry the old remap's "claude backend @" line or its key prompt.
 : > "$t23env"; : > "$t23calls"
 out=$( env -u GRAPHIFY_API_TIMEOUT ANTHROPIC_API_KEY=dummy-test-key ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic \
   GRAPHIFY_T23_ENVLOG="$t23env" GRAPHIFY_CALL_LOG="$t23calls" \
@@ -1573,15 +1194,6 @@ out=$( env -u GRAPHIFY_API_TIMEOUT ANTHROPIC_API_KEY=dummy-test-key ANTHROPIC_BA
   && pass "T23f --backend glm is refused before graphify (no remap to claude, no ZAI_API_KEY read)" \
   || fail "T23f --backend glm should be refused rc=2 before graphify with no remap output (rc=$rc): $out calls=$(cat "$t23calls")"
 
-# --- T22: semantic cache continuity. graphify keeps its
-# content-keyed cache inside graphify-out/, while refresh extracts from a fresh
-# scratch path. Seed only the live cache artifacts (never derived reports); the
-# stub records whether they were present BEFORE an actual --update invocation,
-# then writes refreshed cache state and removes one seeded artifact during
-# cluster-only. The runner must (a) seed only cache state, (b) transactionally
-# mirror the final scratch cache/markers without preserving stale artifacts, and
-# (c) replace graphify's native manifest with the synthesized
-# freshness manifest keyed by corpus markdown paths. ---
 CACHECORPUS="$WS/cachecorpus"; CACHEMAPS="$WS/cachemaps"; CACHEBIN="$WS/cachebin"
 mkdir -p "$CACHECORPUS/notes" "$CACHEMAPS" "$CACHEBIN" "$CACHECORPUS/graphify-out/cache"
 printf '# cache\ncontent\n' > "$CACHECORPUS/notes/cache.md"
@@ -1646,7 +1258,7 @@ grep -q 'FRESH-MARKER' "$CACHEOUT/.graphify_semantic_marker" 2>/dev/null \
   && pass "T22b semantic artifact removed when absent from final scratch output" \
   || fail "T22b stale seeded analysis survived despite absence from scratch output"
 python3 - "$CACHEOUT/manifest.json" <<'PY' 2>/dev/null \
-  && pass "T22c synthesized HIMMEL-907 manifest replaces graphify native manifest" \
+  && pass "T22c synthesized ACME-907 manifest replaces graphify native manifest" \
   || fail "T22c promoted manifest is not the synthesized freshness manifest"
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -1654,15 +1266,6 @@ assert "notes/cache.md" in d
 assert "graphify_native" not in d
 PY
 
-# --- T22d: a run over an UNCHANGED corpus with a populated cache
-# queues zero files. The stub models graphify's cache rule: a file is queued
-# only when the scratch copy's seeded cache holds no entry for it, and a queued
-# file gets its entry written. Run 1 over an unseeded corpus queues all three;
-# run 2 over the same corpus must find them in the cache the runner carried
-# across the promote and seeded back. REGRESSION GUARD, not a RED proof: the
-# cache round trip already works on main (T22a/T22b); what emptied the weekly
-# run was a cache that was never filled (4.6 percent coverage), not a lost one.
-# Scratch fixture and stubbed extraction only: no vault, no claude. ---
 QCORPUS="$WS/queuecorpus"; QMAPS="$WS/queuemaps"; QBIN="$WS/queuebin"; QLOG="$WS/queue.log"
 mkdir -p "$QCORPUS/notes" "$QMAPS" "$QBIN"
 for n in a b c; do printf '# %s\ncontent %s\n' "$n" "$n" > "$QCORPUS/notes/$n.md"; done
@@ -1704,11 +1307,6 @@ done
   && pass "T22d second run over the unchanged corpus queues zero files" \
   || fail "T22d second run over an unchanged corpus should queue 0 files: $(cat "$QLOG")" # read-sink-ok: fixture log the stub wrote under the suite's own $WS
 
-# --- T22e: a `handovers` line in the corpus-root .graphify-corpus-ignore keeps
-# every handovers/ file out of the scratch copy graphify extracts from, while
-# the other notes stay. REGRESSION GUARD, not a RED proof: the exclusion
-# mechanism already honours any directory line; the vault's own file lives
-# outside this repo. Scratch fixture only: no vault content. ---
 HXCORPUS="$WS/hxcorpus"; HXMAPS="$WS/hxmaps"; HXBIN="$WS/hxbin"; HXLOG="$WS/hx.log"
 mkdir -p "$HXCORPUS/notes" "$HXCORPUS/handovers/team/repo" "$HXMAPS" "$HXBIN"
 printf '# n\n' > "$HXCORPUS/notes/n.md"
@@ -1739,9 +1337,6 @@ out=$( GRAPHIFY_MAP_BIN="$HXBIN/graphify" PATH="$HXBIN:$PATH" \
   && pass "T22e a handovers line in .graphify-corpus-ignore keeps handovers/ out of the scratch copy" \
   || fail "T22e scratch copy should hold notes/n.md and no handovers/ file: $(cat "$HXLOG")" # read-sink-ok: fixture log the stub wrote under the suite's own $WS
 
-# --- T22f: templates, testdata, evals, -fixtures and VENDORED.md
-# dirs stay out of the scratch copy with no ignore file at all, while a content
-# note beside them is copied. Scratch fixture only. ---
 NCCORPUS="$WS/nccorpus"; NCMAPS="$WS/ncmaps"; NCLOG="$WS/nc.log"
 mkdir -p "$NCCORPUS/notes" "$NCCORPUS/plugins/p/templates" "$NCCORPUS/scripts/testdata" "$NCCORPUS/plugins/p/evals" "$NCCORPUS/ci/x-fixtures" "$NCCORPUS/vend/skills" "$NCMAPS"
 printf '# n\n' > "$NCCORPUS/notes/n.md"
@@ -1757,25 +1352,6 @@ nc_seen="$(cat "$NCLOG")" # read-sink-ok: fixture log the stub wrote under the s
   && pass "T22f only the content note reaches the scratch copy; templates, testdata, evals, -fixtures and VENDORED dirs do not" \
   || fail "T22f scratch copy should hold only notes/n.md: $nc_seen"
 
-# --- T23: the sideline `mv "$OUT_DIR/cache"
-# "$CACHE_BACKUP"` that makes room for the staged cache was unguarded (no
-# `if !`, no error message, no controlled exit). This script runs under
-# `set -euo pipefail`, so a bare failing `mv` here DOES still halt it via
-# errexit -- but uncontrolled: the raw mv stderr (no "refresh-graph-map:"
-# prefix or explanation of what failed) is the only diagnostic, and the exit
-# code is whatever `mv` returned (commonly 1) rather than this script's own
-# "2 = fence/tooling failure" convention used by every sibling failure in
-# this same promote block. Guard it explicitly instead: on failure, emit a
-# clear prefixed error, exit 2 (matching the sibling `! mv ...; exit 2` right
-# below it), and make sure the staged cache is never subsequently moved onto
-# the still-occupied destination (which -- on a shell WITHOUT errexit, or a
-# platform where the sideline mv fails partway rather than outright -- is
-# exactly the nesting corruption CodeRabbit flagged: `mv src dst` nests src
-# inside dst when dst already exists, rather than replacing it). Shadow `mv`
-# with a stub that fails ONLY the exact sideline call (matched on its source
-# arg, "$OUT_DIR/cache") so every other mv in the script (graph.json,
-# GRAPH_REPORT.md, the staged-cache install itself, semantic artifacts, the
-# manifest/marker stamps) still goes through to the real mv. ---
 REALMV="$(command -v mv)"
 MVFAILCORPUS="$WS/mvfailcorpus"; MVFAILMAPS="$WS/mvfailmaps"; MVFAILBIN="$WS/mvfailbin"
 mkdir -p "$MVFAILCORPUS/notes" "$MVFAILMAPS" "$MVFAILBIN" "$MVFAILCORPUS/graphify-out/cache"
@@ -1822,16 +1398,6 @@ MVFAILOUT="$MVFAILCORPUS/graphify-out"
   && pass "T23b staged cache content did not leak into the existing cache dir" \
   || fail "T23b staged cache content appeared in \$OUT_DIR/cache despite the aborted promotion"
 
-# --- T24: when the refreshed scratch output has NO
-# staged semantic cache, a prior $OUT_DIR/cache must NOT survive -- the cache
-# path must be consistent with the sibling semantic artifacts handled right
-# below it (which rm -f the unstaged marker/analysis), else stale cache
-# artifacts persist in graphify-out and silently reseed later runs. The runner
-# seeds the live cache into scratch before --update; this stub RECEIVES that
-# seeded cache, then DROPS it (rm -rf) and writes none back -- a refresh whose
-# extraction produced no cache. RED against the pre-fix code: the
-# `if [ -d "$PROMOTE_STAGE/cache" ]` promote block had no else branch, so a
-# missing staged cache left the stale $OUT_DIR/cache untouched. ---
 NOCACHEBIN="$WS/nocachebin"; mkdir -p "$NOCACHEBIN"
 cat > "$NOCACHEBIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -1851,7 +1417,6 @@ chmod +x "$NOCACHEBIN/graphify"
 NOCACHECORPUS="$WS/nocachecorpus"; NOCACHEMAPS="$WS/nocachemaps"
 mkdir -p "$NOCACHECORPUS/notes" "$NOCACHEMAPS" "$NOCACHECORPUS/graphify-out/cache"
 printf '# n\ncontent\n' > "$NOCACHECORPUS/notes/n.md"
-# Prior stale cache in the LIVE out dir -- the artifact the defect lets survive.
 printf 'STALE-CACHE' > "$NOCACHECORPUS/graphify-out/cache/stale.marker"
 out=$( GRAPHIFY_MAP_BIN="$NOCACHEBIN/graphify" PATH="$NOCACHEBIN:$PATH" \
   bash "$SCRIPT" --name nocache --corpus-root "$NOCACHECORPUS" --backend claude-cli \
@@ -1864,20 +1429,6 @@ NOCACHEOUT="$NOCACHECORPUS/graphify-out"
 [ ! -e "$NOCACHEOUT/cache" ] && pass "T24 stale cache removed when scratch produced none" \
   || fail "T24 stale \$OUT_DIR/cache survived a refresh that produced no staged cache (should be removed)"
 
-# --- T25: a promote-refusal must PRESERVE the
-# extracted scratch graphify-out instead of the EXIT trap deleting it --
-# the real 2026-07-30 luna/glm incident spent a full extraction (14,569
-# nodes, 16.7M tokens in) only to have the refusal's cleanup discard the
-# only copy, leaving the offending line unverifiable. Reuses a T11-style
-# report-body leak (sentinel graph.json content + a leaking GRAPH_REPORT.md)
-# and asserts: (a) the refusal message names a quarantine path, (b) that
-# path exists and holds the promoted-would-be graph.json + GRAPH_REPORT.md
-# (the paid artifact, byte-identical to what extraction produced) plus a
-# semantic-cache marker ("keep any semantic cache reusable for
-# the next run"), (c) a non-printed context snippet file also landed there,
-# and (d) the leaked host path itself never appears in stdout/stderr (same
-# redaction rule as T11/T20 -- the quarantine message must not itself leak
-# the secret it's preserving). ---
 QBIN="$WS/qbin"; mkdir -p "$QBIN"
 cat > "$QBIN/graphify" <<'STUB'
 #!/usr/bin/env bash
@@ -1927,17 +1478,6 @@ grep -q "quarantoken" <<<"$out" \
   && fail "T25 leaking refresh still promoted into \$CORPUS_ROOT/graphify-out" \
   || pass "T25 nothing promoted under \$CORPUS_ROOT on a leaking refresh"
 
-# --- T26: graph.json's host-path scan is scoped to
-# STRUCTURAL fields only. Two halves against the SAME node shape (id/label/
-# source_file), differing only in WHICH field carries the host path:
-# (a) the path lives only in `label` (a content/summary field a vault note's
-#     extracted text can legitimately carry, e.g. a rationale quoting
-#     C:\Users\...) -- must PROMOTE normally (rc 0), and the promoted
-#     graph.json still carries that content verbatim (scoping the SCAN, not
-#     redacting the artifact);
-# (b) the path lives on `source_file` (a structural field graphify itself
-#     writes) -- must still REFUSE (rc 2), proving the scoping didn't
-#     collaterally blind the guard to a real structural leak. ---
 CONTENTBIN="$WS/contentbin"; mkdir -p "$CONTENTBIN"
 cat > "$CONTENTBIN/graphify" <<'STUB'
 #!/usr/bin/env bash
@@ -1993,15 +1533,6 @@ grep -q "structleaktoken" <<<"$out" \
   && pass "T26b nothing promoted under \$CORPUS_ROOT on a structural-field leak" \
   || fail "T26b leaking refresh still promoted into \$CORPUS_ROOT/graphify-out"
 
-# --- T27: corpus-copy excludes graphify's own published
-# derived pages -- <maps-dir>/graph/* (per-node/community notes graphify
-# mints there) and <maps-dir>/<slug>.md (the curated MOC this script's own
-# publish step writes) -- from the extraction corpus, closing the feedback
-# loop where graphify's own output gets re-extracted into itself. A
-# legitimate, hand-authored note living directly under maps-dir (not under
-# graph/, not the MOC) must still reach the corpus -- this isn't "exclude all
-# of maps-dir wholesale". The stub snapshots what the corpus-copy actually
-# staged into the scratch dir before writing its own output. ---
 EXCLBIN="$WS/exclbin"; mkdir -p "$EXCLBIN"
 cat > "$EXCLBIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -2024,9 +1555,6 @@ mkdir -p "$EXCLCORPUS/notes" "$EXCLMAPS/graph"
 printf '# n\ncontent\n' > "$EXCLCORPUS/notes/n.md"
 printf '# derived node note\nminted by graphify\n' > "$EXCLMAPS/graph/some-node.md"
 printf '# Legit Maps Note\nhand-authored, not graphify output\n' > "$EXCLMAPS/legit-note.md"
-# Pre-seed the MOC this run's OWN publish step will (re)write -- simulates a
-# prior run's published output already sitting in the vault when the NEXT
-# refresh's corpus-copy runs.
 printf '# stale MOC from a prior run\n' > "$EXCLMAPS/excl-map.md"
 out=$( GRAPHIFY_MAP_BIN="$EXCLBIN/graphify" PATH="$EXCLBIN:$PATH" \
   bash "$SCRIPT" --name excltest --corpus-root "$EXCLCORPUS" --backend claude-cli \
@@ -2048,20 +1576,6 @@ else
   fail "T27 over-excluded: a legitimate maps-dir note was dropped from the corpus"
 fi
 
-# --- T28: the computed maps-prefix
-# and slug land inside `find -path` PATTERN arguments, where *, ?, and [ are
-# fnmatch wildcard syntax even though the arguments are shell-quoted -- shell
-# quoting only stops the SHELL from globbing them; find's own matcher still
-# treats them as wildcards. A maps-dir/slug containing one of these could
-# either (a) fail to match its OWN literal path (its derived pages re-enter
-# the corpus, reopening the feedback loop T27 just closed) or (b) over-match
-# an unrelated sibling (silently dropping real content). Uses a maps-dir
-# literally named "60-[Maps]" (the CR's own example) and a slug containing
-# "[v2]" -- both real, valid filename characters (unlike a literal "*", which
-# a native Win32 file API refuses even though MSYS/bash can create one --
-# tried, and publish-graph-map.mjs's write ENOENT'd on it -- so "[" "]" alone
-# carries this regression without depending on Windows/MSYS path-translation
-# quirks). ---
 EXCL2BIN="$WS/excl2bin"; mkdir -p "$EXCL2BIN"
 cat > "$EXCL2BIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -2084,24 +1598,10 @@ EXCL2MAPS="$EXCL2CORPUS/60-[Maps]"
 EXCL2SLUG='map-[v2]-note'
 mkdir -p "$EXCL2CORPUS/notes" "$EXCL2MAPS/graph"
 printf '# n\ncontent\n' > "$EXCL2CORPUS/notes/n.md"
-# The derived page + the MOC this run's own publish step will (re)write --
-# both must be EXCLUDED (the "under-match" direction: escaping must not
-# break the exclusion on its own metachar-laden literal path). Unescaped,
-# the bracket class "[Maps]" matches exactly ONE char from {M,a,p,s} -- it
-# can never match the literal 6-char "[Maps]" substring in the real dirname,
-# so without the fix these would leak straight back into the corpus.
 printf '# derived node note\nminted by graphify\n' > "$EXCL2MAPS/graph/some-node.md"
 printf '# stale MOC from a prior run\n' > "$EXCL2MAPS/$EXCL2SLUG.md"
-# A sibling maps-dir named "60-M" -- exactly what the UNESCAPED bracket class
-# "[Maps]" (one char from {M,a,p,s}) would ALSO match -- carrying its own
-# unrelated graph/ page. Proves no over-match spillover into a
-# similarly-named sibling once escaped (the "over-match" direction).
 mkdir -p "$EXCL2CORPUS/60-M/graph"
 printf '# unrelated sibling page\nnot derived from THIS maps-dir\n' > "$EXCL2CORPUS/60-M/graph/sibling.md"
-# A file directly under the real maps-dir whose name is exactly what the
-# UNESCAPED slug pattern "map-[v2]-note.md" ([v2] -> one char from {v,2})
-# would also match -- "map-v-note.md" -- must survive as real corpus
-# content, not get swept up by an over-permissive class.
 printf '# unrelated note\nresembles the slug pattern, is not the MOC\n' > "$EXCL2MAPS/map-v-note.md"
 out=$( GRAPHIFY_MAP_BIN="$EXCL2BIN/graphify" PATH="$EXCL2BIN:$PATH" \
   bash "$SCRIPT" --name excl2test --corpus-root "$EXCL2CORPUS" --backend claude-cli \
@@ -2128,13 +1628,6 @@ else
   fail "T28 over-matched: a legitimate note resembling the slug pattern was wrongly excluded"
 fi
 
-# --- T29: a trailing slash on
-# --maps-dir must not defeat the exclusion. Passed raw, "$MAPS_DIR" ends with
-# "/" and the exclusion pattern becomes "./60-Maps//graph/*" -- find's -path
-# matcher never matches that against the real "./60-Maps/graph/..." path, so
-# the derived page silently leaks back into the corpus (the exact feedback
-# loop T27 exists to close). Same fixture shape as T27, just with a trailing
-# slash on --maps-dir. ---
 EXCL3BIN="$WS/excl3bin"; mkdir -p "$EXCL3BIN"
 cat > "$EXCL3BIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -2171,25 +1664,12 @@ if grep -qF "60-Maps/excl3-map.md" "$WS/excl3-scratch-listing.txt" 2>/dev/null; 
 else
   pass "T29 the MOC still excluded with a trailing-slash --maps-dir"
 fi
-# CodeRabbit App follow-up: a bare `[ -f ]` here would pass even if publish
-# never ran at all (the pre-seeded stale MOC from setup, above, already
-# satisfies existence). Assert the stale sentinel is GONE -- proof the
-# publish step actually rewrote the file at the trimmed path, not proof of
-# nothing.
 if [ -f "$EXCL3MAPS/excl3-map.md" ] && ! grep -qF "stale MOC from a prior run" "$EXCL3MAPS/excl3-map.md" 2>/dev/null; then
   pass "T29 MOC republished (stale sentinel replaced) without a double slash in its path"
 else
   fail "T29 MOC not republished at the expected (trimmed) path (missing, or still the stale sentinel)"
 fi
 
-# --- T30a: a CALLER-generated
-# internal double slash must not defeat the exclusion. graphmap-cadence.sh
-# accepts a --vault value that may itself end in "/" and constructs
-# --maps-dir as "$VAULT/60-Maps" by naive concatenation -- if $VAULT already
-# ends in "/", that produces an internal double slash the --maps-dir-only
-# trailing-slash trim (T29) never sees (it isn't a trailing slash on
-# --maps-dir itself; --corpus-root ends in "/", --maps-dir does not). Mirrors
-# the exact repro: --corpus-root "$vault/" --maps-dir "$vault//60-Maps". ---
 EXCL4BIN="$WS/excl4bin"; mkdir -p "$EXCL4BIN"
 cat > "$EXCL4BIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -2213,8 +1693,8 @@ printf '# n\ncontent\n' > "$CADENCE_VAULT/notes/n.md"
 printf '# derived node note\nminted by graphify\n' > "$CADENCE_VAULT/60-Maps/graph/some-node.md"
 printf '# stale MOC from a prior run\n' > "$CADENCE_VAULT/60-Maps/excl4-map.md"
 printf '# Legit Maps Note\nhand-authored, not graphify output\n' > "$CADENCE_VAULT/60-Maps/legit-note.md"
-CADENCE_VAULT_TS="$CADENCE_VAULT/"          # mimics `--vault /vault/`
-CADENCE_MAPS_ARG="$CADENCE_VAULT_TS/60-Maps" # mimics `$VAULT/60-Maps` -> internal "//"
+CADENCE_VAULT_TS="$CADENCE_VAULT/"
+CADENCE_MAPS_ARG="$CADENCE_VAULT_TS/60-Maps"
 out=$( GRAPHIFY_MAP_BIN="$EXCL4BIN/graphify" PATH="$EXCL4BIN:$PATH" \
   bash "$SCRIPT" --name excl4test --corpus-root "$CADENCE_VAULT_TS" --backend claude-cli \
   --maps-dir "$CADENCE_MAPS_ARG" --title "Excl4 Map" --slug excl4-map --corpus-tag excl4 2>&1 ); rc=$?
@@ -2235,9 +1715,6 @@ else
   fail "T30a over-excluded: a legitimate maps-dir note was dropped from the corpus"
 fi
 
-# --- T30b: a DOUBLE trailing slash on
-# --maps-dir (e.g. "60-Maps//") must be fully trimmed, not just one of the
-# two -- pins that the trailing-slash trim is a loop, not a single `%/`. ---
 EXCL5BIN="$WS/excl5bin"; mkdir -p "$EXCL5BIN"
 cat > "$EXCL5BIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -2274,24 +1751,12 @@ if grep -qF "60-Maps/excl5-map.md" "$WS/excl5-scratch-listing.txt" 2>/dev/null; 
 else
   pass "T30b the MOC still excluded with a double-trailing-slash --maps-dir"
 fi
-# CodeRabbit App follow-up: a bare `[ -f ]` here would pass even if publish
-# never ran at all (the pre-seeded stale MOC from setup, above, already
-# satisfies existence). Assert the stale sentinel is GONE -- proof the
-# publish step actually rewrote the file at the fully-trimmed path, not
-# proof of nothing.
 if [ -f "$EXCL5MAPS/excl5-map.md" ] && ! grep -qF "stale MOC from a prior run" "$EXCL5MAPS/excl5-map.md" 2>/dev/null; then
   pass "T30b MOC republished (stale sentinel replaced) without a lingering double slash in its path"
 else
   fail "T30b MOC not republished at the expected (fully-trimmed) path (missing, or still the stale sentinel)"
 fi
 
-# --- T31: relative-vs-absolute corpus-root/maps-dir spellings
-# must still be recognized as CONTAINED. Mirrors the exact bypass repro from
-# the ticket: `--corpus-root . --maps-dir "$PWD/60-Maps"` share no literal
-# string prefix (one begins with ".", the other with an absolute path) even
-# though maps-dir IS "./60-Maps" -- a lexical-prefix check would silently
-# disable the exclusion for exactly this spelling, reopening
-# the derived-page feedback loop. ---
 EXCL6BIN="$WS/excl6bin"; mkdir -p "$EXCL6BIN"
 cat > "$EXCL6BIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -2335,31 +1800,10 @@ else
   fail "T31 over-excluded: a legitimate maps-dir note was dropped from the corpus"
 fi
 
-# --- Case-insensitive filesystem probe: T32/T33 below assert that a REAL case-variant --maps-dir
-# spelling still resolves to the SAME on-disk directory as --corpus-root --
-# true only on a case-insensitive filesystem (Windows/NTFS, default
-# macOS). On a genuinely case-sensitive filesystem (Linux -- the public
-# mirror's ubuntu shell-unit CI job), uppercasing the whole absolute tmp
-# path produces a DIFFERENT, non-existent directory the exclusion can
-# never legitimately match against the real corpus files, so those two
-# tests would fail for real (not hang) and gate that CI job -- the exact
-# failure class #543 is fixing separately, so this avoids adding a second
-# instance rather than duplicating that fix here. Probed once, cheaply:
-# write "x", stat "X" in a throwaway dir. The portable, OS-independent
-# regression for the underlying containment logic itself (not tied to
-# real on-disk case resolution) is T36 below, which forces the comparison
-# via GRAPHIFY_FS_CASE_INSENSITIVE instead of relying on the real
-# filesystem's behavior.
 FS_PROBE_DIR="$WS/case-probe"; mkdir -p "$FS_PROBE_DIR"
 printf 'x' > "$FS_PROBE_DIR/x"
 if [ -f "$FS_PROBE_DIR/X" ]; then FS_IS_CASE_INSENSITIVE=1; else FS_IS_CASE_INSENSITIVE=0; fi
 
-# --- T32: Windows case variants (C:/Users vs c:/users) must
-# still be recognized as CONTAINED -- NTFS is case-insensitive but the
-# pre-fix `case` pattern prefix match was case-sensitive. --corpus-root is
-# passed with its real spelling; --maps-dir is passed with its corpus-root
-# PREFIX case-flipped (same physical directory, different bytes). Only
-# meaningful on a case-insensitive filesystem -- see the probe above. ---
 if [ "$FS_IS_CASE_INSENSITIVE" -ne 1 ]; then
   skip "T32 SKIPPED (filesystem is case-sensitive; this real-directory scenario needs a case-insensitive fs -- the comparison logic itself is covered portably by T36)"
 else
@@ -2408,17 +1852,6 @@ else
 fi
 fi
 
-# --- T33: the THREE required regressions TOGETHER --
-# relative-vs-absolute, case variants, AND a metacharacter/space-laden path
-# -- is exactly the combination that broke the python3-round-trip approach
-# (MSYS's argv-to-Windows-path translation
-# resolved --corpus-root/--maps-dir to DIFFERENT drive roots for a maps-dir
-# containing "[", silently disabling the exclusion -- observed live, T28).
-# --corpus-root is relative ("."), --maps-dir is absolute with its
-# corpus-root prefix case-flipped, and the maps-dir/slug both carry "[" "]"
-# and a space. Proves the pure-bash cd/pwd -P canonicalization survives the
-# combination the python3 approach could not. Only meaningful on a
-# case-insensitive filesystem -- see the probe above T32. ---
 if [ "$FS_IS_CASE_INSENSITIVE" -ne 1 ]; then
   skip "T33 SKIPPED (filesystem is case-sensitive; this real-directory scenario needs a case-insensitive fs -- the comparison logic itself is covered portably by T36)"
 else
@@ -2469,14 +1902,6 @@ else
 fi
 fi
 
-# --- T34a: a maps-dir genuinely OUTSIDE corpus-root stays a
-# SANCTIONED no-op (never an error) -- but when the two paths share no
-# common prefix even after canonicalization AND were passed in different
-# FORM CLASSES (one relative, one absolute), that's the ambiguous case the
-# design calls out for a loud advisory instead of a silent no-op. Own
-# GRAPHIFY_MAP_BIN/PATH stub: T31-T33 each
-# set one explicitly; T34a/T34b previously relied on the global $BIN stub
-# exported at the top of this file instead. ---
 T34BIN="$WS/t34bin"; mkdir -p "$T34BIN"
 cat > "$T34BIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -2503,9 +1928,6 @@ else
   fail "T34a expected a WARN advisory for the ambiguous mixed-form, no-overlap case; none seen: $out"
 fi
 
-# --- T34b: same no-overlap outside-maps-dir case, but SAME form class (both
-# absolute) -- must stay a silent no-op with no advisory (the design
-# constraint reserves the WARN for the mixed-form case only). ---
 T34B_CORPUS="$WS/t34b-corpus"; mkdir -p "$T34B_CORPUS/notes"
 printf '# n\ncontent\n' > "$T34B_CORPUS/notes/n.md"
 out=$( GRAPHIFY_MAP_BIN="$T34BIN/graphify" PATH="$T34BIN:$PATH" \
@@ -2518,26 +1940,6 @@ else
   pass "T34b no WARN advisory for a same-form, no-overlap corpus-root/maps-dir pair (silent no-op, as designed)"
 fi
 
-# --- T35: _canon_path's ancestor walk must TERMINATE for a maps-dir that can never
-# resolve to an existing ancestor via forward-slash splitting -- a bare
-# drive-absolute form with nothing beneath it, a backslash-form path (no
-# "/" to strip at all), and (for completeness/pinning) a relative
-# non-existent path. Each run is bounded by `timeout` -- a hang shows up
-# as rc=124 (timeout's own "killed" exit code), not as a normal script
-# failure, so the test itself would otherwise hang forever without the
-# bound.
-#
-# `timeout` is GNU coreutils and is NOT present by
-# default on macOS (this repo's Bash-3.2/macOS compatibility floor -- T35
-# unconditionally requiring it would break the suite on exactly that
-# floor). Probed once, cheaply, and SKIPPED (via skip(), not silently) when
-# absent -- mirrors the T32/T33 filesystem-capability probe/skip pattern
-# above. The loop-termination property stays guarded wherever `timeout` IS
-# available (Linux/Windows CI, and any macOS box with GNU coreutils
-# installed). A bash-native watchdog was considered instead (fork the run,
-# background it, poll+kill on a deadline) but is a materially bigger diff
-# for the same coverage this probe+skip already gets on the CI platforms
-# that actually run this suite. ---
 if [ -z "$_TIMEOUT_BIN" ]; then
   skip "T35a SKIPPED (no 'timeout' binary -- GNU coreutils, not present by default on macOS; loop-termination is still guarded on Linux/Windows CI)"
   skip "T35b SKIPPED (no 'timeout' binary -- GNU coreutils, not present by default on macOS; loop-termination is still guarded on Linux/Windows CI)"
@@ -2559,8 +1961,6 @@ chmod +x "$T35BIN/graphify"
 T35_CORPUS="$WS/t35-corpus"; mkdir -p "$T35_CORPUS/notes"
 printf '# n\ncontent\n' > "$T35_CORPUS/notes/n.md"
 
-# T35a: non-existent drive-absolute maps-dir -- the walk must shrink down
-# to a bare "Q:" (no "/" left) and stop, not spin.
 out=$( cd "$T35_CORPUS" && GRAPHIFY_MAP_BIN="$T35BIN/graphify" PATH="$T35BIN:$PATH" \
   "$_TIMEOUT_BIN" -k 5 20 bash "$SCRIPT" --name t35a --corpus-root "$T35_CORPUS" --backend claude-cli \
   --maps-dir "Q:/nope-1421/deeply/nested" --title "T35a Map" --slug t35a-map --corpus-tag t35a 2>&1 ); rc=$?
@@ -2569,21 +1969,11 @@ if [ "$rc" -eq 124 ]; then
 elif [ "$rc" -eq 0 ]; then
   pass "T35a terminated (rc=0) on a non-existent drive-absolute --maps-dir"
 elif grep -qF "ENOENT" <<<"$out" && grep -qF "mkdir" <<<"$out"; then
-  # A non-existent DRIVE LETTER can never be created by Node's mkdirSync at
-  # publish time (Windows has no notion of creating a new drive root) --
-  # this is an EXPECTED, PROMPT downstream failure, not a hang. What T35a
-  # actually verifies is termination of _canon_path's ancestor walk (the
-  # loop-fix); success against an inherently uncreatable target is a
-  # separate, unrelated property this test isn't making a claim about.
   pass "T35a terminated promptly (rc=$rc, expected ENOENT creating a non-existent drive at publish time) on a non-existent drive-absolute --maps-dir"
 else
   fail "T35a terminated but with an unexpected failure (rc=$rc): $out"
 fi
 
-# T35b: backslash-form maps-dir -- _abs_path accepts it as already-absolute
-# but the pre-fix walk only ever split on "/"; without the up-front
-# backslash -> forward-slash normalization this never shrinks and spins
-# forever.
 out=$( cd "$T35_CORPUS" && GRAPHIFY_MAP_BIN="$T35BIN/graphify" PATH="$T35BIN:$PATH" \
   "$_TIMEOUT_BIN" -k 5 20 bash "$SCRIPT" --name t35b --corpus-root "$T35_CORPUS" --backend claude-cli \
   --maps-dir 'C:\nonexistent-1421-backslash\deep\path' --title "T35b Map" --slug t35b-map --corpus-tag t35b 2>&1 ); rc=$?
@@ -2595,9 +1985,6 @@ else
   fail "T35b terminated but unexpectedly failed (rc=$rc): $out"
 fi
 
-# T35c: relative non-existent maps-dir -- already worked before this CR
-# round (the walk always had forward slashes to strip via $PWD); pinned
-# here so a future change to the walk can't silently regress it.
 out=$( cd "$T35_CORPUS" && GRAPHIFY_MAP_BIN="$T35BIN/graphify" PATH="$T35BIN:$PATH" \
   "$_TIMEOUT_BIN" -k 5 20 bash "$SCRIPT" --name t35c --corpus-root . --backend claude-cli \
   --maps-dir "nonexistent-1421-rel/deeply/nested" --title "T35c Map" --slug t35c-map --corpus-tag t35c 2>&1 ); rc=$?
@@ -2610,18 +1997,6 @@ else
 fi
 fi
 
-# --- T36: the comparison-level test. On a case-SENSITIVE filesystem (this script
-# also runs on ubuntu CI in the public mirror), the containment comparison
-# must NOT fold case -- a maps-dir spelled with a different-case
-# corpus-root prefix is a DIFFERENT path there, not the same directory.
-# GRAPHIFY_FS_CASE_INSENSITIVE=0 forces the case-sensitive comparison
-# branch deterministically and portably (this doesn't depend on the real
-# filesystem's actual case behavior -- only on the forced flag -- so it
-# runs identically on Windows/macOS/Linux, unlike T32/T33 above). Mirrors
-# T32's case-variant setup but asserts the OPPOSITE outcome: the derived
-# page must LEAK (not be excluded), proving a case-variant maps-dir prefix
-# is correctly treated as a DIFFERENT, non-contained path when folding is
-# off. ---
 EXCL10BIN="$WS/excl10bin"; mkdir -p "$EXCL10BIN"
 cat > "$EXCL10BIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -2644,18 +2019,6 @@ mkdir -p "$EXCL10CORPUS/notes" "$EXCL10MAPS/graph"
 printf '# n\ncontent\n' > "$EXCL10CORPUS/notes/n.md"
 printf '# derived node note\nminted by graphify\n' > "$EXCL10MAPS/graph/some-node.md"
 printf '# stale MOC from a prior run\n' > "$EXCL10MAPS/excl10-map.md"
-# case-flip ONLY the corpus-root subdir under the writable $WS
-# temp root, not the whole $WS path. The original uppercased the entire
-# absolute path, rooting the publish target at "/TMP" (uppercased "/tmp") --
-# non-creatable for a non-root user on a case-SENSITIVE filesystem (the public
-# mirror's ubuntu CI), so publish-graph-map.mjs's recursive mkdirSync died with
-# EACCES and refresh-graph-map.sh exited 1 (the "pull-before-regenerate
-# skipped ... not a clean git toplevel" line above is an unrelated advisory --
-# these corpora aren't git repos on either platform). Flipping just the subdir
-# keeps the case-variant prefix the containment comparison exercises (still a
-# DIFFERENT path when folding is forced off) while leaving the publish target
-# creatable on every platform. On a case-insensitive fs the flipped spelling
-# resolves to the same real dir, so the publish target there is unchanged.
 EXCL10MAPS_ARG="$WS/$(printf '%s' "${EXCL10CORPUS##*/}" | tr '[:lower:]' '[:upper:]')/60-Maps"
 out=$( GRAPHIFY_FS_CASE_INSENSITIVE=0 GRAPHIFY_MAP_BIN="$EXCL10BIN/graphify" PATH="$EXCL10BIN:$PATH" \
   bash "$SCRIPT" --name excl10test --corpus-root "$EXCL10CORPUS" --backend claude-cli \
@@ -2667,19 +2030,6 @@ else
   fail "T36 over-excluded: the forced case-sensitive comparison wrongly treated a case-variant maps-dir prefix as contained"
 fi
 
-# --- T38: _fs_case_insensitive now
-# PROBES the corpus filesystem instead of trusting OS type. Assert the
-# predicate's decision AGREES with an independent write-"x"/stat-"X" probe
-# of the test workspace (FS_IS_CASE_INSENSITIVE, set once near T32 above):
-# with GRAPHIFY_FS_CASE_INSENSITIVE UNSET (so the real probe decides, not a
-# forced branch), a case-variant --maps-dir prefix must be treated as
-# CONTAINED -- derived page excluded -- iff the workspace filesystem is
-# actually case-insensitive, and as a DIFFERENT non-contained path -- derived
-# page leaks -- iff it is case-sensitive. Portable: it asserts AGREEMENT
-# with the real filesystem, not a fixed value, so it runs (and passes) on
-# Windows, macOS, AND Linux CI without skipping -- unlike T32/T33, which
-# skip on a case-sensitive fs. This is the direct regression for the
-# probe-first path the round-3 rework introduced. ---
 EXCL11BIN="$WS/excl11bin"; mkdir -p "$EXCL11BIN"
 cat > "$EXCL11BIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -2701,11 +2051,7 @@ EXCL11CORPUS="$WS/excl11corpus"; EXCL11MAPS="$EXCL11CORPUS/60-Maps"
 mkdir -p "$EXCL11CORPUS/notes" "$EXCL11MAPS/graph"
 printf '# n\ncontent\n' > "$EXCL11CORPUS/notes/n.md"
 printf '# derived node note\nminted by graphify\n' > "$EXCL11MAPS/graph/some-node.md"
-# same root-under-$WS case-flip as T36 -- see that test's comment.
 EXCL11MAPS_ARG="$WS/$(printf '%s' "${EXCL11CORPUS##*/}" | tr '[:lower:]' '[:upper:]')/60-Maps"
-# env -u scrubs any inherited override so the real filesystem probe decides;
-# GNU/BSD/MSYS `env` all support -u. If env -u is somehow unavailable this
-# still degrades correctly because nothing in this suite exports the var.
 out=$( env -u GRAPHIFY_FS_CASE_INSENSITIVE GRAPHIFY_MAP_BIN="$EXCL11BIN/graphify" PATH="$EXCL11BIN:$PATH" \
   bash "$SCRIPT" --name excl11test --corpus-root "$EXCL11CORPUS" --backend claude-cli \
   --maps-dir "$EXCL11MAPS_ARG" --title "Excl11 Map" --slug excl11-map --corpus-tag excl11 2>&1 ); rc=$?
@@ -2724,23 +2070,6 @@ else
   fi
 fi
 
-# --- T39: a stale UPPERCASE probe
-# leftover (.GRAPHIFY-FS-PROBE-<pid>-0-X) from a crashed prior run must NOT
-# poison the verdict -- the candidate whose uppercase twin already exists
-# must be SKIPPED, and the probe must still agree with the real filesystem.
-# _fs_case_insensitive is a NESTED function inside _corpus_clean (not
-# sourceable in isolation), and a child `bash "$SCRIPT"` has its own
-# unknowable $$, so an end-to-end poison can never deterministically land on
-# the child's candidate-0 twin. So the production definitions are lifted out of
-# the script text and run in THIS shell (shared, known $$) on a poisoned corpus
-# -- the test exercises the real probe loop, not a copy that could drift.
-# It asserts (a) the verdict AGREES with the independent write-x/stat-X
-# reference probe (FS_IS_CASE_INSENSITIVE) with the poisoned twin present and
-# (b) the poison was neither clobbered nor removed.
-# Portable -- passes on case-insensitive AND case-sensitive filesystems: on
-# the former the poisoned uppercase name IS the lowercase inode (the
-# existence check still rejects candidate 0); on the latter it is a separate
-# file (the twin check rejects it). ---
 T39PROBE="$WS/excl12probe"; mkdir -p "$T39PROBE"
 T39POISON="$T39PROBE/$(printf '%s' ".graphify-fs-probe-$$-0-x" | tr '[:lower:]' '[:upper:]')"
 printf 'stale' > "$T39POISON"
@@ -2766,12 +2095,6 @@ fi
 unset t39_poison_body _GRAPHIFY_FS_CASE CORPUS_ROOT_CANON
 unset -f _fs_case_insensitive _lc
 
-# --- T39b: _lc must fold under LC_ALL=C. The containment slice takes the FOLDED
-# string's length and applies it to the original-case path, so the fold has to
-# be byte-for-byte length-preserving; a locale-sensitive `tr` (BSD/macOS under a
-# UTF-8 locale) can remap non-ASCII characters and shift the slice. A `tr` shim
-# records the LC_ALL each fold of a corpus path ran under; the forced-fold run
-# must only ever see "C". ---
 T39BBIN="$WS/t39bbin"; mkdir -p "$T39BBIN"
 T39BREAL_TR="$(command -v tr)"
 cat > "$T39BBIN/tr" <<STUB
@@ -2809,52 +2132,20 @@ else
   pass "T39b every _lc fold ran under LC_ALL=C (byte-wise, length-preserving)"
 fi
 
-# --- T40: the native Kimi
-# backend (key wiring, backend passthrough, one allow+log ledger line per run,
-# custom-endpoint rejection) is deleted along with the backend itself —
-# operator ruling 2026-08-24/2026-09-15: kimi is retired, there is no kimi
-# backend. KCORPUS/KMAPS stay: later T40h+ (claude/claude-cli) and beyond
-# reuse them. ---
 KCORPUS="$WS/kcorpus"; KMAPS="$WS/kmaps"; mkdir -p "$KCORPUS/notes" "$KMAPS"
 printf '# n\ncontent\n' > "$KCORPUS/notes/a.md"
 
-# --backend kimi now has no case arm in refresh-graph-map.sh's own BACKEND
-# switch, so EFFECTIVE_PROVIDER stays empty and it hits the SAME
-# "no egress-matrix provider mapping" fail-closed refusal any other
-# unclassified backend literal does — not the old kimi-specific paths above.
 KCALLS_RETIRED="$WS/kimi-retired-calls.log"; : > "$KCALLS_RETIRED"
 out=$( GRAPHIFY_CALL_LOG="$KCALLS_RETIRED" GRAPHIFY_MAP_BIN="$BIN/graphify" \
   bash "$SCRIPT" --name kimi-retired --corpus-root "$KCORPUS" --backend kimi \
   --maps-dir "$KMAPS" --title "Kimi" --slug kimi-retired-map 2>&1 ); rc=$?
 { [ "$rc" -eq 2 ] && grep -qF 'DENY luna-personal x kimi x extraction' <<< "$out" && [ ! -s "$KCALLS_RETIRED" ]; } \
-  && pass "T40a --backend kimi (retired, HIMMEL-2101) fails closed before graphify (no provider mapping)" \
+  && pass "T40a --backend kimi (retired) fails closed before graphify (no provider mapping)" \
   || fail "T40a retired kimi backend should fail rc=2 before graphify (got $rc): $out calls=$(cat "$KCALLS_RETIRED")"
 
-# Arbitrary input strings in a JSONL ledger entry must be JSON-escaped completely,
-# including literal tab/newline/ESC bytes in the corpus path. One invocation still
-# produces exactly one physical line, and that line must parse as JSON.
-#
-# this test (T40b2) was deleted when kimi retired because its
-# vehicle was `--backend kimi` -- the only matrix cell that ever reached
-# allow+log via this script's own corpora (see the T40f comment above). But the
-# allow+log)` ledger encoder in refresh-graph-map.sh (the printf around line 373
-# that this test exercises) still exists and still needs its escaping pinned, so
-# the test is restored here on a different vehicle: `--backend claude` (the
-# Anthropic API backend, EFFECTIVE_PROVIDER=anthropic) with the egress-matrix
-# verdict forced to allow+log via a PATH-scoped `node` shim ahead of the real
-# node, the exact seam test-refresh-graph-map-lock.sh uses to stub
-# egress-matrix-eval.mjs -- scoped to this ONE invocation only (env-prefixed on
-# the single `bash "$SCRIPT"` call below, never exported), so no other test's
-# real matrix evaluation is affected.
 KCTRL_PARENT="$WS/kctrl"; mkdir -p "$KCTRL_PARENT"
 KCTRL_CORPUS="$KCTRL_PARENT/$(printf 'corpus\tline\nbreak\033escape')"
 KCTRL_MAPS="$WS/kctrl-maps"; mkdir -p "$KCTRL_MAPS"
-# A literal tab/newline in a directory name is not a portable filesystem
-# component (Windows NTFS / Git Bash rejects it -> mkdir fails). The ledger
-# encoder must still handle such bytes as ARBITRARY INPUT, so on filesystems
-# that allow them, seed the corpus and run the escaping assertion; on
-# filesystems that reject them, skip cleanly rather than report a confusing
-# escaping failure that is really an OS path limit (CR r5, finding 2).
 if mkdir -p "$KCTRL_CORPUS/notes" 2>/dev/null; then
   printf '# controls\n' > "$KCTRL_CORPUS/notes/a.md"
   KCTRL_LEDGER="$WS/kctrl-ledger.jsonl"; rm -f "$KCTRL_LEDGER"
@@ -2863,14 +2154,11 @@ if mkdir -p "$KCTRL_CORPUS/notes" 2>/dev/null; then
   cat > "$T40B2_SHIMBIN/node" <<NODESTUB
 #!/usr/bin/env bash
 case "\$1" in
-  *egress-matrix-eval.mjs) printf 'allow+log\tstubbed for HIMMEL-2101 T40b2 ledger escaping test\n'; exit 0 ;;
+  *egress-matrix-eval.mjs) printf 'allow+log\tstubbed for ACME-2101 T40b2 ledger escaping test\n'; exit 0 ;;
 esac
 exec "$T40B2_REAL_NODE" "\$@"
 NODESTUB
   chmod +x "$T40B2_SHIMBIN/node"
-  # Stop after the preflight ledger with the failing graphify stub: the ledger
-  # write happens before graphify is ever invoked, so a failing graphify run
-  # (FAILBIN, rc=2) still proves the encoder ran and wrote exactly one line.
   out=$( PATH="$T40B2_SHIMBIN:$PATH" ANTHROPIC_API_KEY=stub GRAPHIFY_LEDGER="$KCTRL_LEDGER" GRAPHIFY_MAP_BIN="$FAILBIN/graphify" \
     bash "$SCRIPT" --name kctrl-controls --corpus-root "$KCTRL_CORPUS" --backend claude \
     --maps-dir "$KCTRL_MAPS" --title "Ctrl Controls" --slug kctrl-controls-map --corpus-tag kctrl 2>&1 ); rc=$?
@@ -2886,9 +2174,6 @@ else
   skip "T40b2 skipped: filesystem rejects control-char corpus paths (ledger escaping covered where allowed)"
 fi
 
-# GLM must still fail closed when the selected corpus class has no ratified
-# extraction cell (kimi's parallel arm above this loop is the
-# retired-backend case, T40a, not a corpus-class denial).
 KCALLS_DENY="$WS/glm-deny-calls.log"; : > "$KCALLS_DENY"
 out=$( ANTHROPIC_API_KEY=stub ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic GRAPHIFY_CALL_LOG="$KCALLS_DENY" GRAPHIFY_MAP_BIN="$BIN/graphify" \
   bash "$SCRIPT" --name glm-deny --corpus-root "$KCORPUS" --backend glm --corpus-class salus \
@@ -2897,11 +2182,6 @@ out=$( ANTHROPIC_API_KEY=stub ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic 
   && pass "T40d glm denied corpus class fails closed before graphify" \
   || fail "T40d glm salus run should fail rc=2 before graphify (got $rc): $out calls=$(cat "$KCALLS_DENY")"
 
-# --- T40h-l: scheduled claude/claude-cli resolve
-# their effective ANTHROPIC_BASE_URL before any graphify call. Unknown endpoints
-# are hard-denied on every corpus without echoing them; default Anthropic proceeds
-# without a ledger; exact Z.ai is classified and ledgered; malformed hosts cannot
-# collapse into the himmel-code wildcard allow. ---
 CLAUDE_PREFLIGHT_CALLS="$WS/claude-preflight-calls.log"
 CLAUDE_PREFLIGHT_LEDGER="$WS/claude-preflight-ledger.jsonl"
 : > "$CLAUDE_PREFLIGHT_CALLS"; rm -f "$CLAUDE_PREFLIGHT_LEDGER"
@@ -2919,10 +2199,6 @@ out=$( env -u ANTHROPIC_BASE_URL GRAPHIFY_LEDGER="$CLAUDE_PREFLIGHT_LEDGER" \
   GRAPHIFY_CALL_LOG="$CLAUDE_PREFLIGHT_CALLS" GRAPHIFY_MAP_BIN="$BIN/graphify" \
   bash "$SCRIPT" --name claude-default --corpus-root "$KCORPUS" --backend claude-cli \
   --maps-dir "$KMAPS" --title "Claude" --slug claude-default-map 2>&1 ); rc=$?
-# the preflight is graphify-fence.sh --eval, which treats the
-# asserted --corpus-class as a DECLARATION and ledgers every allow-family
-# verdict (the same rule as a `.graphify-corpus` marker-declared staged copy),
-# so an allowed scheduled run now always leaves an audit line.
 { [ "$rc" -eq 0 ] && [ -s "$CLAUDE_PREFLIGHT_CALLS" ] \
   && [ "$(grep -c . "$CLAUDE_PREFLIGHT_LEDGER" 2>/dev/null)" = 1 ] \
   && grep -qF '"corpus":"luna-personal","backend":"claude-cli","provider":"anthropic","verdict":"allow","purpose":"extraction","tool":"refresh-graph-map","declared":true' "$CLAUDE_PREFLIGHT_LEDGER"; } \
@@ -2934,12 +2210,6 @@ out=$( ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic GRAPHIFY_LEDGER="$CLAUD
   GRAPHIFY_CALL_LOG="$CLAUDE_PREFLIGHT_CALLS" GRAPHIFY_MAP_BIN="$BIN/graphify" \
   bash "$SCRIPT" --name claude-zai --corpus-root "$KCORPUS" --backend claude-cli \
   --maps-dir "$KMAPS" --title "Claude" --slug claude-zai-map 2>&1 ); rc=$?
-# this case exists to prove claude-cli is classified by its EFFECTIVE
-# ENDPOINT, not by its backend NAME. That proof gets STRONGER after
-# the de-listing rather than weaker: luna-personal x anthropic is `allow`, so a run
-# wrongly waved through as anthropic would exit 0 -- only correct zai-glm
-# classification produces this deny. The discriminator moved from the ledger line
-# to the verdict; no graphify call and no ledger line may be produced.
 { [ "$rc" -eq 2 ] && [ ! -s "$CLAUDE_PREFLIGHT_CALLS" ] && [ ! -e "$CLAUDE_PREFLIGHT_LEDGER" ] \
   && grep -qF 'DENY luna-personal x zai-glm x extraction' <<< "$out"; } \
   && pass "T40j claude-cli exact Z.ai endpoint is classified zai-glm and denied (anthropic would have allowed)" \
@@ -2967,9 +2237,6 @@ out=$( ANTHROPIC_API_KEY=stub ANTHROPIC_BASE_URL=not-a-url GRAPHIFY_LEDGER="$CLA
   && pass "T40l malformed claude backend host is refused instead of collapsing into the himmel-code wildcard allow" \
   || fail "T40l malformed claude host should fail rc=2 before wildcard/graphify without value disclosure (got $rc): $out calls=$(cat "$CLAUDE_PREFLIGHT_CALLS") ledger=$(cat "$CLAUDE_PREFLIGHT_LEDGER" 2>/dev/null)"
 
-# --- T41: claude-cli model pin is unset-only. The stub captures
-# the exported value on both graphify dispatches; unset defaults to sonnet,
-# explicit empty opts back into the CLI default, and an operator value wins. ---
 MODELBIN="$WS/modelbin"; mkdir -p "$MODELBIN"
 MODELLOG="$WS/model-env.log"
 cat > "$MODELBIN/graphify" <<STUB
@@ -2989,9 +2256,6 @@ MODELCORPUS="$WS/modelcorpus"; MODELMAPS="$WS/modelmaps"; mkdir -p "$MODELCORPUS
 printf '# model\ncontent\n' > "$MODELCORPUS/notes/a.md"
 for model_case in unset empty haiku; do
   : > "$MODELLOG"
-  # Each case also pins the EFFORT expectation: unset
-  # env defaults to high (low drew thin facts), an operator
-  # CLAUDE_CODE_EFFORT_LEVEL wins. The stub logs "model:effort" per dispatch.
   case "$model_case" in
     unset) out=$( env -u GRAPHIFY_CLAUDE_CLI_MODEL -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
       --backend claude-cli --name model-unset --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-unset 2>&1 ); rc=$?; expected=sonnet:high ;;
@@ -3000,12 +2264,6 @@ for model_case in unset empty haiku; do
     haiku) out=$( GRAPHIFY_CLAUDE_CLI_MODEL=haiku CLAUDE_CODE_EFFORT_LEVEL=medium GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
       --backend claude-cli --name model-haiku --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-haiku 2>&1 ); rc=$?; expected=haiku:medium ;;
   esac
-  # the stub logs a line on BOTH
-  # graphify dispatches (comment above -- refresh-graph-map.sh:404 exports
-  # the model so the cluster-only labeling call inherits it), so checking
-  # only `head -n 1` would still pass a regression that set the model for
-  # the first dispatch only. Dedup with sort -u and require exactly ONE
-  # distinct value across every logged line, equal to the expected value.
   got_lines=$(sort -u "$MODELLOG")
   got_count=$(printf '%s\n' "$got_lines" | grep -c .)
   { [ "$rc" -eq 0 ] && [ "$got_count" -eq 1 ] && [ "$got_lines" = "$expected" ]; } \
@@ -3013,9 +2271,6 @@ for model_case in unset empty haiku; do
     || fail "T41 model+effort case $model_case expected '$expected' on every dispatch (got: $(tr '\n' '|' < "$MODELLOG"), rc=$rc): $out"
 done
 
-# --- T41b: claude-cli caps the extract chunk. The --update
-# dispatch carries --token-budget 8000 by default, GRAPHIFY_TOKEN_BUDGET wins,
-# and the cluster-only call never gets the flag. ---
 BUDGETBIN="$WS/budgetbin"; mkdir -p "$BUDGETBIN"
 BUDGETLOG="$WS/budget-args.log"
 cat > "$BUDGETBIN/graphify" <<STUB
@@ -3047,10 +2302,6 @@ for budget_case in unset 4000; do
     || fail "T41b budget case $budget_case expected --token-budget $want on every --update dispatch only (got: $(tr '\n' '|' < "$BUDGETLOG"), rc=$rc): $out"
 done
 
-# --- T42: dirty single-writer corpora are auto-committed before
-# the freshness fetch, while an ordinary dirty corpus keeps the old skip behavior.
-# A git wrapper forwards local probes/add/commit, stubs the network fetch and
-# ff-only merge as successful, and logs the reached subcommands. ---
 PULLBIN="$WS/pullbin"; mkdir -p "$PULLBIN"
 PULLLOG="$WS/pull-git.log"; REAL_GIT_T42="$(command -v git)"
 cat > "$PULLBIN/git" <<STUB
@@ -3093,10 +2344,6 @@ printf '# dirty\n' > "$SWCORPUS/dirty.md"
 : > "$PULLLOG"
 out=$( PATH="$PULLBIN:$PATH" bash "$SCRIPT" --name sw --corpus-root "$SWCORPUS" --backend claude-cli \
   --maps-dir "$SWMAPS" --title SW --slug sw-map 2>&1 ); rc=$?
-# The pre-pull auto-commit must track the formerly-dirty note, and the successful
-# fake fetch/merge must reach the fast-forwarded advisory. The refresh itself
-# then creates repo-local graphify-out/, so post-run whole-tree cleanliness is
-# intentionally not asserted.
 if [ "$rc" -eq 0 ] && grep -q "single-writer corpus was dirty" <<< "$out" \
    && grep -q "fast-forwarded" <<< "$out" && grep -qx commit "$PULLLOG" \
    && grep -qx fetch "$PULLLOG" && grep -qx merge "$PULLLOG" \
@@ -3158,9 +2405,6 @@ else
   fail "T42d failed commit left staging residue (rc=$rc): $out calls=$(cat "$PULLLOG") status=$(git -C "$CFCORPUS" status --porcelain)"
 fi
 
-# The auto-commit must run through the vault's real hooks. A rejecting pre-commit
-# stands in for the vault gitleaks scan: rejection lands no commit, restores the
-# formerly-clean index, skips the fetch, and remains a best-effort rc=0 refresh.
 HKCORPUS="$WS/hkcorpus"; HKMAPS="$WS/hkmaps"; mkdir -p "$HKMAPS"
 git_corpus "$HKCORPUS"
 printf 'single writer\n' > "$HKCORPUS/.single-writer"
@@ -3185,9 +2429,6 @@ else
   fail "T42e auto-commit bypassed or mishandled the rejecting hook (rc=$rc head=$hk_head_before->$hk_head_after): $out calls=$(cat "$PULLLOG") status=$(git -C "$HKCORPUS" status --porcelain)"
 fi
 
-# T42f (CR codex-adv r4): the sweep only runs on the corpus's DEFAULT branch —
-# a vault temporarily on a PR-lane feature branch must not receive sweep
-# commits there (.single-writer's commit-straight-to-main design is about main).
 BRCORPUS="$WS/brcorpus"; BRMAPS="$WS/brmaps"; mkdir -p "$BRMAPS"
 git_corpus "$BRCORPUS"
 printf 'single writer\n' > "$BRCORPUS/.single-writer"
@@ -3208,12 +2449,6 @@ else
   fail "T42f sweep ran off the default branch (rc=$rc head=$br_head_before->$br_head_after): $out calls=$(cat "$PULLLOG")"
 fi
 
-# T42g (CR r5, finding 4): the pre-pull sweep is bounded by a GNU -k-capable
-# timeout/gtimeout. When the functional probe at refresh-graph-map.sh:728 FAILS
-# for BOTH (binary present but `timeout -k 1 1 true` nonzero, or absent), a dirty
-# single-writer corpus on its default branch must SKIP the sweep (never run vault
-# hooks unbounded), print the explicit "no 'timeout'/'gtimeout'" message, leave
-# HEAD untouched, and pull nothing.
 NTCORPUS="$WS/ntcorpus"; NTMAPS="$WS/ntmaps"; mkdir -p "$NTMAPS"
 git_corpus "$NTCORPUS"
 printf 'single writer\n' > "$NTCORPUS/.single-writer"
@@ -3221,8 +2456,6 @@ git -C "$NTCORPUS" add .single-writer >/dev/null 2>&1
 git -C "$NTCORPUS" -c core.hooksPath=/dev/null commit -qm marker >/dev/null 2>&1
 printf 'dirty\n' > "$NTCORPUS/dirty.md"
 nt_head_before=$(git -C "$NTCORPUS" rev-parse HEAD)
-# NOBIN: timeout + gtimeout present but failing the GNU -k functional probe, so
-# refresh-graph-map's probe loop leaves timeout_bin empty.
 NOBIN="$WS/nobin"; mkdir -p "$NOBIN"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$NOBIN/timeout"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$NOBIN/gtimeout"
@@ -3239,10 +2472,6 @@ else
   fail "T42g missing-timeout gate should skip sweep + print message (rc=$rc head=$nt_head_before->$nt_head_after): $out calls=$(cat "$PULLLOG")"
 fi
 
-# T42g2: with no functional timeout the run deadline is DISABLED,
-# and that message must name the remedy (macOS: brew install coreutils provides
-# gtimeout) the way the pull-before-regenerate message above already does.
-# Reuses NOBIN (timeout + gtimeout present but failing the GNU -k probe).
 NT2CORPUS="$WS/nt2corpus"; NT2MAPS="$WS/nt2maps"; mkdir -p "$NT2CORPUS/notes" "$NT2MAPS"
 printf '# n\ncontent\n' > "$NT2CORPUS/notes/a.md"
 out=$( PATH="$NOBIN:$PATH" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_CACHE="$WS/no-bank-cache.json" \
@@ -3255,12 +2484,6 @@ else
   fail "T42g2 DISABLED message should name 'brew install coreutils' + gtimeout (rc=$rc): $out"
 fi
 
-# T42h: T42a/T42e's hooks must not vanish when `git init` leaves
-# no `.git/hooks/` (the template copy is not guaranteed — observed absent on a
-# concurrent Windows full-corpus run, where the old bare `cat >` failed with
-# ENOENT and both cases then went red on the hook's ABSENCE, blaming the code
-# under test). install_pre_commit owns the directory; this pins that with the
-# directory moved aside.
 NHCORPUS="$WS/nhcorpus"; NHMAPS="$WS/nhmaps"; mkdir -p "$NHMAPS"
 git_corpus "$NHCORPUS"
 printf 'single writer\n' > "$NHCORPUS/.single-writer"
@@ -3284,11 +2507,6 @@ else
   fail "T42h missing .git/hooks silently skipped the fixture hook (rc=$rc hooklog-bytes=$(wc -c < "$NH_HOOK_LOG")): $out calls=$(cat "$PULLLOG")"
 fi
 
-# T43 (CR codex-adv r4): a corpus root that classifies as SALUS BY PATH (a
-# `.salus` marker here; phi-roots/denylist membership covered by the same
-# helper) is refused BEFORE any egress or graphify call, regardless of the
-# asserted --corpus-class — which deliberately defaults to luna-personal in
-# this invocation: the mislabel under test.
 SALCORPUS="$WS/salcorpus"; SALMAPS="$WS/salmaps"; mkdir -p "$SALCORPUS" "$SALMAPS"
 printf 'phi note\n' > "$SALCORPUS/note.md"
 : > "$SALCORPUS/.salus"
@@ -3309,18 +2527,10 @@ else
   fail "T43 salus path guard failed (rc=$rc): $out calls=$(cat "$SALLOG")"
 fi
 
-# T43b (CR r5, finding 5): the .salus marker (T43) is only the FIRST branch of
-# _corpus_is_salus_root. The phi-roots/egress-denylist prefix-match loop at
-# refresh-graph-map.sh:264-273 (with its backslash normalization at :269) must
-# ALSO classify a corpus SALUS when it is LISTED in phi-roots -- with NO .salus
-# marker at all. The phi-roots entry carries a backslash, so it matches ONLY
-# after the backslash->slash normalization runs (exercising :269, not just :263).
 PHICORPUS="$WS/phicorpus"; PHIMAPS="$WS/phimaps"; mkdir -p "$PHICORPUS" "$PHIMAPS"
 printf 'phi note\n' > "$PHICORPUS/note.md"
 PHIHOME="$WS/phihome"; mkdir -p "$PHIHOME/.config/claude-glm"; pub_home "$PHIHOME"
 phi_canon="$(cd "$PHICORPUS" && pwd -P)"
-# swap the final path separator for a backslash -> the entry matches only AFTER
-# the backslash->slash normalization in _corpus_is_salus_root (:269).
 printf '%s\n' "${phi_canon%/*}\\${phi_canon##*/}" > "$PHIHOME/.config/claude-glm/phi-roots"
 PHIBIN="$WS/phibin"; mkdir -p "$PHIBIN"; PHILOG="$WS/phi-calls.log"; : > "$PHILOG"
 cat > "$PHIBIN/graphify" <<STUB
@@ -3338,9 +2548,6 @@ else
   fail "T43b phi-roots path guard failed (rc=$rc): $out calls=$(cat "$PHILOG")"
 fi
 
-# T43c: fence parity requires a `.salus` marker on ANY ancestor, not only the
-# selected corpus root. A scheduled refresh aimed at a vault subdirectory must
-# still refuse before graphify.
 SALANCESTOR="$WS/sal-ancestor"; SALNEST="$SALANCESTOR/nested/corpus"; SALNESTMAPS="$WS/sal-nested-maps"
 mkdir -p "$SALNEST" "$SALNESTMAPS"
 printf 'phi note\n' > "$SALNEST/note.md"
@@ -3355,8 +2562,6 @@ else
   fail "T43c ancestor .salus guard failed (rc=$rc): $out calls=$(cat "$SALLOG")"
 fi
 
-# T43d: the ancestor walk must not create a false positive for an ordinary
-# corpus with no marker/config signal.
 CLEANCORPUS="$WS/clean-corpus"; CLEANMAPS="$WS/clean-maps"; mkdir -p "$CLEANCORPUS" "$CLEANMAPS"
 printf 'ordinary note\n' > "$CLEANCORPUS/note.md"
 out=$( HOME="$SALHOME" GRAPHIFY_MAP_BIN="$BIN/graphify" bash "$SCRIPT" \
@@ -3366,9 +2571,6 @@ out=$( HOME="$SALHOME" GRAPHIFY_MAP_BIN="$BIN/graphify" bash "$SCRIPT" \
   && pass "T43d corpus with no salus signal still proceeds" \
   || fail "T43d clean corpus was falsely classified as salus (rc=$rc): $out"
 
-# T43e: fence parity also requires an existing phi-roots/egress-denylist path
-# that is not a readable regular file to deny, rather than silently acting like
-# no PHI signal. A directory is the portable unreadable-policy fixture.
 UNREADABLEHOME="$WS/unreadable-phi-home"; mkdir -p "$UNREADABLEHOME/.config/claude-glm/phi-roots"; pub_home "$UNREADABLEHOME"
 UNREADABLECALLS="$WS/unreadable-phi-calls.log"; : > "$UNREADABLECALLS"
 out=$( HOME="$UNREADABLEHOME" GRAPHIFY_CALL_LOG="$UNREADABLECALLS" \
@@ -3382,14 +2584,6 @@ else
   fail "T43e unreadable phi-roots policy should fail rc=2 before graphify (rc=$rc): $out calls=$(cat "$UNREADABLECALLS")"
 fi
 
-# T43f/T43g/T43h: the phi-roots prefix-match loop fails OPEN
-# on untrimmed entries — on Windows Git Bash an operator config saved with CRLF
-# line endings leaves a trailing \r on every entry, and a stray leading/trailing
-# space does the same: the prefix pattern then never matches, a corpus that IS
-# under a declared PHI root classifies non-SALUS, and the run PROCEEDS (PHI
-# egresses). The guard must trim \r + surrounding whitespace (then the existing
-# backslash/trailing-slash normalization) and skip entries left empty — an
-# empty entry would prefix-match EVERY path.
 CRLFHOME="$WS/crlf-phi-home"; mkdir -p "$CRLFHOME/.config/claude-glm"; pub_home "$CRLFHOME"
 CRLFPARENT="$WS/crlf-phi"; CRLFCORPUS="$CRLFPARENT/corpus"; CRLFMAPS="$WS/crlf-phi-maps"
 mkdir -p "$CRLFCORPUS" "$CRLFMAPS"; printf 'phi note\n' > "$CRLFCORPUS/note.md"
@@ -3432,9 +2626,6 @@ else
   fail "T43g space-padded phi-roots guard failed (rc=$rc): $out calls=$(cat "$SPCLOG")"
 fi
 
-# T43h: trimming must not over-match — a phi-roots file holding ONLY blank/CRLF
-# lines carries no entry at all, so an unrelated non-SALUS corpus still proceeds
-# (an entry emptied by the trim is skipped, never compared as a "" prefix).
 BLANKHOME="$WS/blank-phi-home"; mkdir -p "$BLANKHOME/.config/claude-glm"; pub_home "$BLANKHOME"
 printf '\r\n   \r\n\t\n' > "$BLANKHOME/.config/claude-glm/phi-roots"
 BLANKCORPUS="$WS/blank-phi-corpus"; BLANKMAPS="$WS/blank-phi-maps"
@@ -3446,8 +2637,6 @@ out=$( HOME="$BLANKHOME" GRAPHIFY_MAP_BIN="$BIN/graphify" bash "$SCRIPT" \
   && pass "T43h whitespace-only phi-roots lines are skipped, not treated as a match-everything prefix" \
   || fail "T43h blank phi-roots lines must not classify an unrelated corpus SALUS (rc=$rc): $out"
 
-# T44: an extraction backend without an egress-matrix provider mapping must
-# fail closed before graphify. Publish-only --no-update remains unaffected.
 UNKNOWNCORPUS="$WS/unknown-corpus"; UNKNOWNMAPS="$WS/unknown-maps"
 mkdir -p "$UNKNOWNCORPUS" "$UNKNOWNMAPS"
 printf 'ordinary note\n' > "$UNKNOWNCORPUS/note.md"
@@ -3472,17 +2661,10 @@ out=$( HOME="$SALHOME" GRAPHIFY_MAP_BIN="$BIN/graphify" bash "$SCRIPT" \
   && pass "T44b unknown backend is unaffected on --no-update publish-only path" \
   || fail "T44b unknown backend --no-update should publish normally (rc=$rc): $out"
 
-# --- T44c: the scheduled preflight classifies
-# --backend ollama through the fence (:374 --eval), never a private carve-out.
-# A loopback endpoint + plain model is local-ollama and runs; a remote endpoint
-# (LAN host, remote OLLAMA_BASE_URL even with a loopback OLLAMA_HOST) fails
-# closed before graphify; a -cloud model is classified ollama-cloud (ledgered,
-# allowed on luna per the matrix); salus stays refused on this path even with
-# the persisted ollama-cloud opt-in. T44a above keeps unknown backends closed.
 OLCORPUS="$WS/ollama-corpus"; mkdir -p "$OLCORPUS"; printf 'ordinary note\n' > "$OLCORPUS/note.md"
 OLHOME="$WS/ollama-home"; mkdir -p "$OLHOME/.himmel"
 printf '{"graphify":{"salus_ollama_cloud_ok":true,"semantic_api_ok":true}}\n' > "$OLHOME/.himmel/config.json"
-_ol_run() { # <tag> [VAR=val...] -> sets out rc; calls log $WS/ol-<tag>.calls, ledger $WS/ol-<tag>.ledger
+_ol_run() {
   local tag="$1"; shift
   mkdir -p "$WS/ol-$tag-maps"; : > "$WS/ol-$tag.calls"; : > "$WS/ol-$tag.ledger"
   out=$( env HOME="$OLHOME" GRAPHIFY_LEDGER="$WS/ol-$tag.ledger" GRAPHIFY_CALL_LOG="$WS/ol-$tag.calls" \
@@ -3508,9 +2690,6 @@ if [ "$rc" -eq 2 ] && grep -qF 'egress preflight refused' <<< "$out" && [ ! -s "
 else
   fail "T44e remote OLLAMA_BASE_URL must be refused rc=2 (rc=$rc): $out calls=$(cat "$WS/ol-base.calls")"
 fi
-# T44c2: the LOCAL ollama path holds the whole GPU, so both
-# graphify subprocesses run at --max-concurrency 1 (semantic-update.sh's pin),
-# not the API-backend default 6. An explicit GRAPHIFY_MAX_CONCURRENCY still wins.
 if [ "$(grep -c -- '--max-concurrency 1\( \|$\)' "$WS/ol-local.calls")" -ge 2 ] \
    && ! grep -q -- '--max-concurrency 6' "$WS/ol-local.calls"; then
   pass "T44c2 local ollama defaults both graphify calls to --max-concurrency 1"
@@ -3530,7 +2709,6 @@ if [ "$rc" -eq 0 ] && grep -qF '"provider":"ollama-cloud"' "$WS/ol-cloud.ledger"
 else
   fail "T44f -cloud model must ledger as ollama-cloud (rc=$rc): $out ledger=$(cat "$WS/ol-cloud.ledger")"
 fi
-# T44f2: a cloud model is NOT the local GPU path - concurrency stays the default 6.
 if grep -q -- '--max-concurrency 6' "$WS/ol-cloud.calls"; then
   pass "T44f2 ollama-cloud keeps the default --max-concurrency 6"
 else
@@ -3549,12 +2727,6 @@ else
   fail "T44h salus x ollama-cloud without opt-in must be refused rc=2 (rc=$rc): $out"
 fi
 
-# --- T45: artifact-level proof for the billed-retry fix. Run a
-# one-file corpus through a stub graphify whose update call shells a stub
-# `claude`, exactly where graphify's claude-cli backend would. The source user
-# settings deliberately contain a SessionEnd hook. The chunk log must show the
-# dedicated config reached the child with native auth + disableAllHooks + the
-# bare floor, and contain ZERO SessionEnd lines. No real extraction/API call. ---
 ARTHOME="$WS/artifact-home"; ARTCORPUS="$WS/artifact-corpus"; ARTMAPS="$WS/artifact-maps"
 ARTBIN="$WS/artifact-bin"; ARTLOG="$WS/graphify-chunk.log"
 mkdir -p "$ARTHOME/.claude" "$ARTCORPUS" "$ARTMAPS" "$ARTBIN"; pub_home "$ARTHOME"
@@ -3623,16 +2795,6 @@ else
   fail "T45 hook-free chunk artifact failed (rc=$rc): $out chunk-log=$(cat "$ARTLOG" 2>/dev/null)"
 fi
 
-# --- T37: this repo's
-# documented shell compatibility floor (outside a narrow exception list)
-# is Bash 3.2 (macOS system bash), which does NOT support the
-# `${var,,}`/`${var^^}` case-conversion expansions -- Bash 4+ only, "bad
-# substitution" on 3.2, which would kill every refresh before extraction
-# even started. shellcheck does not flag this (it's a version-gated
-# feature, not a syntax error under shellcheck's default target).
-# Grep-guard the whole script for the 4.x-only syntax (excluding comment
-# lines, which legitimately reference the pattern as documentation of what
-# NOT to do) so a future edit can't silently reintroduce it. ---
 if grep -nE '\$\{[A-Za-z_][A-Za-z0-9_]*(,,|\^\^)' "$SCRIPT" | grep -vE '^[0-9]+:[[:space:]]*#' | grep -q .; then
   fail "T37 refresh-graph-map.sh uses a Bash 4+-only \${var,,}/\${var^^} case-conversion expansion (breaks on Bash 3.2 / macOS system bash)"
 else
@@ -3640,21 +2802,6 @@ else
 fi
 
 
-# --- T46: GRAPHIFY_OUT must resolve the out dir, the promote
-# lock and the corpus exclusion together. graphify itself reads
-# GRAPHIFY_OUT (paths.py) and ast-update.sh mirrors that, so a hardcoded
-# "graphify-out" here would mean that under an override the semantic worker locks and
-# writes a DIFFERENT directory than the hourly structural worker -- the
-# serialization silently guarding nothing.
-#
-# SCOPE: these pin OUR script's handling, not graphify's resolution. T46a/T46c
-# assert our validator's refusals and never reach graphify at all. T46b is the
-# ONE upstream-coupled canary in this file: the base stub hardcodes
-# graphify-out, so T46b brings its own fixture stub encoding graphify's rule
-# (name from GRAPHIFY_OUT, joined under the target) and asserts that OUR
-# promote lands under the configured name and never creates the default. If
-# upstream ever changed that rule the fixture would be stale — which is what a
-# named canary is for, and why there is exactly one. ---
 GOBIN="$WS/go-bin"; mkdir -p "$GOBIN"
 cat > "$GOBIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -3674,10 +2821,6 @@ exit 0
 STUB
 chmod +x "$GOBIN/graphify"
 
-# T46a: an ABSOLUTE GRAPHIFY_OUT is refused before any graphify call. This
-# script extracts into a scratch COPY and promotes; an absolute out dir would
-# make graphify write outside the scratch entirely, so honouring it would break
-# "extraction never touches the live corpus". Refusing loudly is the contract.
 GOCORPUS="$WS/gout-corpus"; GOMAPS="$WS/gout-maps"; mkdir -p "$GOCORPUS" "$GOMAPS"
 printf '# note\ngraphify-out fixture\n' > "$GOCORPUS/note.md"
 GOCALLS="$WS/gout-calls.log"; : > "$GOCALLS"
@@ -3691,10 +2834,6 @@ else
   fail "T46a absolute GRAPHIFY_OUT should fail rc=2 before graphify (rc=$rc): $out calls=$(cat "$GOCALLS")"
 fi
 
-# T46b: a RELATIVE GRAPHIFY_OUT is honoured end to end -- the graph is promoted
-# under the OVERRIDDEN name, and the default directory is never created. The
-# second half is the real assertion: creating <corpus>/graphify-out while
-# graphify wrote elsewhere is exactly the desynchronised state this fixes.
 GOCORPUS2="$WS/gout-corpus2"; GOMAPS2="$WS/gout-maps2"; mkdir -p "$GOCORPUS2" "$GOMAPS2"
 printf '# note\ngraphify-out fixture two\n' > "$GOCORPUS2/note.md"
 out=$( GRAPHIFY_OUT="graphify-out-alt" GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
@@ -3707,9 +2846,6 @@ else
   fail "T46b relative GRAPHIFY_OUT (rc=$rc) alt=$( [ -f "$GOCORPUS2/graphify-out-alt/graph.json" ] && echo yes || echo no ) default-created=$( [ -e "$GOCORPUS2/graphify-out" ] && echo yes || echo no ): $out"
 fi
 
-# T46c: a GRAPHIFY_OUT that is not a plain relative NAME is refused. "." would
-# resolve OUT_DIR onto the corpus root itself, and the value feeds a promote
-# path and a `find -path` exclusion.
 out=$( GRAPHIFY_OUT=".." GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
   --name gout-dots --corpus-root "$GOCORPUS" --backend claude-cli \
   --maps-dir "$GOMAPS" --title GOut --slug gout-dots-map 2>&1 ); rc=$?
@@ -3717,12 +2853,6 @@ out=$( GRAPHIFY_OUT=".." GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
   && pass "T46c a non-name GRAPHIFY_OUT ('..') is refused rc=2" \
   || fail "T46c '..' should be refused rc=2 (rc=$rc): $out"
 
-# --- T47: the out dir must not be adopted from somebody's
-# SOURCE directory. Accepting any well-formed name means GRAPHIFY_OUT=docs
-# resolves OUT_DIR to <corpus>/docs, where the promote recursively deletes
-# cache/ and removes manifest.json before dropping graph.json in. The refusal
-# has to land BEFORE the extraction is paid for, so this also asserts graphify
-# was never called. ---
 GUARDCORPUS="$WS/guard-corpus"; GUARDMAPS="$WS/guard-maps"
 mkdir -p "$GUARDCORPUS/docs" "$GUARDMAPS"
 printf '# note\nguard fixture\n' > "$GUARDCORPUS/note.md"
@@ -3740,11 +2870,6 @@ fi
   && pass "T47b the refused directory's contents are untouched" \
   || fail "T47b the guard must not modify the directory it refuses"
 
-# T47b2: a source directory carrying GENERIC names must still be refused. The
-# guard briefly accepted graph.json/manifest.json/cache as proof of ownership,
-# so a corpus with docs/cache satisfied it under GRAPHIFY_OUT=docs and the
-# promote would have destroyed that cache -- the guard passing on precisely the
-# input it exists to stop.
 GENERICCORPUS="$WS/guard-generic"; GENERICMAPS="$WS/guard-generic-maps"
 mkdir -p "$GENERICCORPUS/docs/cache" "$GENERICMAPS"
 printf '# note\ngeneric fixture\n' > "$GENERICCORPUS/note.md"
@@ -3760,11 +2885,6 @@ else
   fail "T47b2 a source dir with generic names must still be refused (rc=$rc, cache survived=$( [ -f "$GENERICCORPUS/docs/cache/entry.txt" ] && echo yes || echo NO )): $out"
 fi
 
-# T47h: a single-segment GRAPHIFY_OUT whose path is a SYMLINK escapes the
-# corpus -- the name check only proves the NAME is one segment, and `-d`
-# follows the link, so the promote would write into (and delete graph-named
-# content from) a directory outside the corpus. Skipped, loudly, where symlinks
-# cannot be created (Git Bash without Developer Mode copies instead of links).
 SYMPROBE2="$WS/symprobe2"; mkdir -p "$SYMPROBE2/target"
 if ln -s "$SYMPROBE2/target" "$SYMPROBE2/link" 2>/dev/null && [ -L "$SYMPROBE2/link" ]; then
   SYMCORPUS="$WS/guard-symlink"; SYMMAPS="$WS/guard-symlink-maps"; SYMEXT="$WS/guard-symlink-external"
@@ -3785,11 +2905,6 @@ else
   skip "T47h SKIPPED (this environment cannot create symlinks -- unprivileged Windows without Developer Mode; guarded on POSIX CI)"
 fi
 
-# T47g: under an OVERRIDE, a leftover DEFAULT graphify-out/ must still be
-# excluded from the corpus scan. The exclusion list used to be hardcoded to
-# ./graphify-out/*; making it follow GRAPHIFY_OUT stopped excluding the default,
-# so a corpus that had ever run with the default fed its own GRAPH_REPORT.md
-# back into the next extraction as source content.
 LEAKCORPUS="$WS/guard-leak"; LEAKMAPS="$WS/guard-leak-maps"
 mkdir -p "$LEAKCORPUS/graphify-out" "$LEAKMAPS"
 printf '# note\nleak fixture\n' > "$LEAKCORPUS/note.md"
@@ -3811,10 +2926,6 @@ else
   fail "T47g run should succeed and write a manifest (rc=$rc): $out"
 fi
 
-# T47b3: `.graphify-corpus-ignore` (a CORPUS-side file this repo
-# tells operators to create) must NOT read as proof of out-dir ownership. The
-# guard briefly globbed `.graphify*`, which matched it -- so a source tree
-# following this repo's own advice could be adopted and have its cache deleted.
 IGNCORPUS="$WS/guard-ignorefile"; IGNMAPS="$WS/guard-ignorefile-maps"
 mkdir -p "$IGNCORPUS/docs/cache" "$IGNMAPS"
 printf '# note\nignore-file fixture\n' > "$IGNCORPUS/note.md"
@@ -3830,8 +2941,6 @@ else
   fail "T47b3 a source dir with .graphify-corpus-ignore must be refused (rc=$rc, cache survived=$( [ -f "$IGNCORPUS/docs/cache/entry.txt" ] && echo yes || echo NO )): $out"
 fi
 
-# T47c: an EMPTY directory is not somebody's content -- a first run legitimately
-# finds (or creates) one, so the guard must not fire there.
 EMPTYCORPUS="$WS/guard-empty"; EMPTYMAPS="$WS/guard-empty-maps"
 mkdir -p "$EMPTYCORPUS/graphify-out-alt" "$EMPTYMAPS"
 printf '# note\nempty-outdir fixture\n' > "$EMPTYCORPUS/note.md"
@@ -3842,9 +2951,6 @@ out=$( GRAPHIFY_OUT="graphify-out-alt" GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "
   && pass "T47c an empty out dir is adopted normally (the guard does not over-fire)" \
   || fail "T47c an empty out dir should be usable (rc=$rc): $out"
 
-# T47f: GRAPHIFY_OUT set explicitly to the DEFAULT name is the default, not an
-# override, and must not activate the ownership gate -- otherwise a harmless
-# explicit setting starts refusing valid out dirs that predate the markers.
 EXPCORPUS="$WS/guard-explicit"; EXPMAPS="$WS/guard-explicit-maps"
 mkdir -p "$EXPCORPUS/graphify-out/cache" "$EXPMAPS"
 printf '# note\nexplicit-default fixture\n' > "$EXPCORPUS/note.md"
@@ -3856,11 +2962,6 @@ out=$( GRAPHIFY_OUT="graphify-out" GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCR
   && pass "T47f an explicit GRAPHIFY_OUT=graphify-out behaves like unset" \
   || fail "T47f the explicit default must not be gated (rc=$rc): $out"
 
-# T47d: an out dir holding ONLY leftovers from an interrupted run -- a promote
-# stage dir, a lock -- is still ours, not source content. The first version of
-# this guard enumerated finished artifacts only, so one interrupted run made
-# every subsequent refresh refuse. Pinned because the failure mode (a cadence
-# that quietly stops refreshing) is worse than the one the guard prevents.
 LEFTCORPUS="$WS/guard-leftover"; LEFTMAPS="$WS/guard-leftover-maps"
 mkdir -p "$LEFTCORPUS/graphify-out-left/.promote-stage.999.1" "$LEFTMAPS"
 printf '# note\nleftover fixture\n' > "$LEFTCORPUS/note.md"
@@ -3871,11 +2972,6 @@ out=$( GRAPHIFY_OUT="graphify-out-left" GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash 
   && pass "T47d an out dir holding only interrupted-run leftovers is still adopted" \
   || fail "T47d leftovers must not make the guard refuse (rc=$rc): $out"
 
-# T47e: the DEFAULT out-dir name is never gated on its contents. The guard
-# exists for a mistyped override; the conventional graphify-out under the
-# corpus root is the out dir by definition. Two earlier revisions judged it by
-# contents and refused legitimate out dirs (T6f/T23a/T24/T44b all broke), which
-# on the cadence would mean a corpus that silently stops refreshing.
 DEFCORPUS="$WS/guard-default"; DEFMAPS="$WS/guard-default-maps"
 mkdir -p "$DEFCORPUS/graphify-out/cache" "$DEFMAPS"
 printf '# note\ndefault-name fixture\n' > "$DEFCORPUS/note.md"
@@ -3887,12 +2983,6 @@ out=$( GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
   && pass "T47e the default out-dir name is not content-gated" \
   || fail "T47e the default name must never be refused (rc=$rc): $out"
 
-# T48: TOCTOU guard — source-level pin. T49 below is the
-# behavioural version and SKIPS without symlink support (this Windows box
-# included, same as T47h), so pin the two mechanisms in the SOURCE too (same
-# shape as test-graph-refresh.sh's 16f/16g): the guard functions exist, AND
-# both consumption sites (the corpus-root cd/copy, the maps-dir publish)
-# actually CALL them — not just define them unused.
 grep -q '^_fs_id()' "$SCRIPT" && grep -q '^_verify_fs_id()' "$SCRIPT" \
   && pass "T48a _fs_id/_verify_fs_id are defined in source" \
   || fail "T48a _fs_id/_verify_fs_id definition missing"
@@ -3902,35 +2992,17 @@ grep -Fq '_verify_fs_id "corpus-root" "." "$CORPUS_ID"' "$SCRIPT" \
 grep -Fq '_verify_fs_id "maps-dir" "." "$MAPS_ID"' "$SCRIPT" \
   && pass "T48c the maps-dir publish re-verifies identity before the write" \
   || fail "T48c publish site does not call _verify_fs_id (TOCTOU reopened)"
-# T48d (codex-2 r1): the identity check must be BOUND to the cd'd directory
-# (a relative "." probed from inside a `cd "$MAPS_DIR" && ...` subshell,
-# where the process's cwd is fixed to the directory's INODE), not merely a
-# re-stat of the pathname followed by handing that same pathname to a
-# separate node process -- the latter still races node's own open().
 grep -Fq 'cd "$MAPS_DIR" && _verify_fs_id "maps-dir" "."' "$SCRIPT" \
   && pass "T48d the maps-dir check is bound to a cd'd cwd, not a re-stat of the pathname" \
   || fail "T48d publish identity check is not cwd-bound"
 
-# T49 (behavioural): the TOCTOU scenario — an actor with
-# write access to the corpus-root's PARENT directory swaps the accepted
-# directory entry for a different tree AFTER a caller's preflight pinned an
-# identity but BEFORE this runner actually reads it. Assert refusal BEFORE
-# any copy (graphify never invoked, the swapped-in content never touched).
-# Skipped, loudly (not silently), where symlinks cannot be created
-# (unprivileged Windows without Developer Mode — ln -s copies instead of
-# linking) — same discipline as T47h above; guarded for real on POSIX CI.
 TOCTOU_PARENT="$WS/toctou-parent"; mkdir -p "$TOCTOU_PARENT"
 TOCTOU_REAL_A="$WS/toctou-real-a"; mkdir -p "$TOCTOU_REAL_A"
 printf '# n\nbenign\n' > "$TOCTOU_REAL_A/note.md"
 if ln -s "$TOCTOU_REAL_A" "$TOCTOU_PARENT/vault" 2>/dev/null && [ -L "$TOCTOU_PARENT/vault" ]; then
   TOCTOU_MAPS="$WS/toctou-maps"; mkdir -p "$TOCTOU_MAPS"
-  # The identity a caller's preflight would have pinned: the symlink-RESOLVED
-  # target, exactly like graph-refresh.sh's own _fs_id probe.
   TOCTOU_ID=$(stat -L -c '%d:%i' "$TOCTOU_PARENT/vault" 2>/dev/null || stat -L -f '%d:%i' "$TOCTOU_PARENT/vault" 2>/dev/null)
 
-  # Positive control first: an UNSWAPPED corpus-root with the identity it
-  # actually has must still succeed — the guard is a re-check, not a blanket
-  # refusal of every --corpus-id.
   out=$( GRAPHIFY_MAP_BIN="$BIN/graphify" bash "$SCRIPT" --name toctou-ok \
     --corpus-root "$TOCTOU_PARENT/vault" --corpus-id "$TOCTOU_ID" \
     --backend claude-cli --maps-dir "$TOCTOU_MAPS" --title Guard --slug toctou-ok-map 2>&1 ); rc=$?
@@ -3939,10 +3011,6 @@ if ln -s "$TOCTOU_REAL_A" "$TOCTOU_PARENT/vault" 2>/dev/null && [ -L "$TOCTOU_PA
 
   TOCTOU_REAL_B="$WS/toctou-real-b"; mkdir -p "$TOCTOU_REAL_B"
   printf 'attacker content\n' > "$TOCTOU_REAL_B/secret.md"
-  # THE RACE: swap the accepted directory entry to point elsewhere — exactly
-  # what an actor with write access to the parent can do between a caller's
-  # preflight (which pinned $TOCTOU_ID against $TOCTOU_REAL_A) and this
-  # runner's own cd/copy.
   rm "$TOCTOU_PARENT/vault"
   ln -s "$TOCTOU_REAL_B" "$TOCTOU_PARENT/vault"
   TOCTOU_CALLS="$WS/toctou-calls.log"; : > "$TOCTOU_CALLS"
@@ -3958,13 +3026,6 @@ else
   skip "T49 SKIPPED (this environment cannot create symlinks -- unprivileged Windows without Developer Mode; guarded on POSIX CI)"
 fi
 
-# T50: source-level pin. The behavioural T51
-# below needs symlink support and SKIPS on this Windows box, so pin the
-# first-ever-publish safe-create mechanism in the SOURCE too (same
-# discipline as T48 above): --maps-parent-id is accepted, the vault's
-# identity is re-verified before mkdir, and 60-Maps is created via a bare
-# `mkdir` (TOCTOU-safe: fails if anything already occupies the name) rather
-# than left to node's own unguarded mkdirSync.
 grep -q -- '--maps-parent-id' "$SCRIPT" \
   && pass "T50a --maps-parent-id flag is accepted" \
   || fail "T50a --maps-parent-id flag missing"
@@ -3975,13 +3036,6 @@ grep -Fq '&& mkdir "$MAPS_LEAF"' "$SCRIPT" \
   && pass "T50c first-publish creates 60-Maps via a TOCTOU-safe mkdir, not node's mkdirSync" \
   || fail "T50c mkdir-based safe-create missing"
 
-# T51 (behavioural): the first-ever-publish case -- 60-
-# Maps does not exist at preflight time, so no --maps-id was pinned, only
-# --maps-parent-id (the vault's own identity, its PARENT). Positive control
-# first, and it needs NO symlink support -- a plain vault directory
-# exercises the full mkdir+cd+empty-check+node path on every platform,
-# including this Windows box. Only the RACE half (T51b) needs symlinks to
-# simulate the swap, so only that half is skipped where they're unavailable.
 T51_PLAIN_VAULT="$WS/t51-plain-vault"; mkdir -p "$T51_PLAIN_VAULT"
 T51_PLAIN_ID=$(stat -c '%d:%i' "$T51_PLAIN_VAULT" 2>/dev/null || stat -f '%d:%i' "$T51_PLAIN_VAULT" 2>/dev/null)
 T51_PLAIN_CORPUS="$WS/t51-plain-corpus"; mkdir -p "$T51_PLAIN_CORPUS/graphify-out"
@@ -3993,10 +3047,6 @@ out=$( bash "$SCRIPT" --name t51a --corpus-root "$T51_PLAIN_CORPUS" --backend cl
   && pass "T51a first-ever publish with a correctly-pinned vault parent succeeds (mkdir+cd+empty-check+node path exercised)" \
   || fail "T51a first-publish should succeed (rc=$rc): $out"
 
-# T51b: the race -- swap the vault itself (the parent-identity's own
-# object) after pinning, before this runner's mkdir -- must refuse before
-# any write, external content untouched. Needs symlink support to simulate;
-# skipped, loudly, where unavailable (same discipline as T47h/T49 above).
 T51_OUTER="$WS/t51-outer"; mkdir -p "$T51_OUTER"
 T51_REAL_A="$WS/t51-real-a"; mkdir -p "$T51_REAL_A"
 if ln -s "$T51_REAL_A" "$T51_OUTER/vault" 2>/dev/null && [ -L "$T51_OUTER/vault" ]; then
@@ -4020,19 +3070,13 @@ else
   skip "T51b SKIPPED (this environment cannot create symlinks -- unprivileged Windows without Developer Mode; guarded on POSIX CI)"
 fi
 
-# --- T52: --promote-only <scratch-workdir> recovers an orphaned,
-# finished extraction: validate -> locks -> harden -> leak scan -> promote +
-# manifest stamp, optionally --publish. Stubs only: the shared graphify stub
-# LOGS every call (GRAPHIFY_CALL_LOG) so the happy path can prove promote-only
-# never extracts; fixtures are hand-built workdirs, never a live extraction or
-# vault. ---
 T52_PARENT="$WS/t52-scratch"; mkdir -p "$T52_PARENT"
 T52_MAPS="$WS/t52-maps"; mkdir -p "$T52_MAPS"
 T52_LOG="$WS/t52-graphify.log"; : > "$T52_LOG"
-t52_corpus() { # <dir> -- a fresh corpus root with one md file
+t52_corpus() {
   mkdir -p "$1/notes"; printf '# n\ncontent\n' > "$1/notes/a.md"
 }
-t52_workdir() { # <dir> <corpus-root> -- a finished, unpromoted extraction (workdir shape)
+t52_workdir() {
   local d="$1" real
   real="$(cd "$2" && pwd -P)"
   mkdir -p "$d/graphify-out" "$d/notes"
@@ -4042,14 +3086,12 @@ t52_workdir() { # <dir> <corpus-root> -- a finished, unpromoted extraction (work
   printf '%s\n' "luna-personal" > "$d/.graphify-corpus"
   printf '%s\n' "$real" > "$d/.graphify-source-root"
 }
-t52_run() { # <corpus-root> <workdir> [flags...] -> sets $out / $rc
+t52_run() {
   local c="$1" wd="$2"; shift 2
   out=$( GRAPHIFY_CALL_LOG="$T52_LOG" GRAPHIFY_MAP_BIN="$BIN/graphify" bash "$SCRIPT" --name t52 \
     --corpus-root "$c" --maps-dir "$T52_MAPS" --title "T52" --slug t52-map \
     --promote-only "$wd" "$@" 2>&1 ); rc=$?
 }
-# refusal <label> <corpus> <workdir> [flags...]: rc=2, nothing under the out dir
-# touched, and a workdir that existed is never deleted or quarantined.
 t52_refuse() {
   local label="$1" c="$2" wd="$3" existed=0; shift 3
   [ -e "$wd" ] && existed=1
@@ -4063,7 +3105,6 @@ t52_refuse() {
 
 T52_C="$WS/t52-corpus"; t52_corpus "$T52_C"
 
-# 1. the argument must be an existing directory named for THIS --name
 t52_refuse "1a missing dir" "$T52_C" "$T52_PARENT/graphify-refresh-t52-nope"
 t52_workdir "$T52_PARENT/arbitrary-dir" "$T52_C"
 t52_refuse "1b arbitrary basename" "$T52_C" "$T52_PARENT/arbitrary-dir"
@@ -4073,7 +3114,6 @@ t52_workdir "$T52_PARENT/graphify-refresh-t52-nograph" "$T52_C"
 rm -rf "$T52_PARENT/graphify-refresh-t52-nograph/graphify-out"
 t52_refuse "1e workdir without graphify-out/" "$T52_C" "$T52_PARENT/graphify-refresh-t52-nograph"
 
-# 2. graph.json must parse and carry a non-empty nodes array
 W="$T52_PARENT/graphify-refresh-t52-bad2a"; t52_workdir "$W" "$T52_C"
 printf '{"nodes": [' > "$W/graphify-out/graph.json"
 t52_refuse "2a unparseable graph.json" "$T52_C" "$W"
@@ -4081,7 +3121,6 @@ W="$T52_PARENT/graphify-refresh-t52-bad2b"; t52_workdir "$W" "$T52_C"
 printf '{"nodes":[],"links":[]}' > "$W/graphify-out/graph.json"
 t52_refuse "2b empty nodes" "$T52_C" "$W"
 
-# 3. GRAPH_REPORT.md present with a parseable header
 W="$T52_PARENT/graphify-refresh-t52-bad3a"; t52_workdir "$W" "$T52_C"
 rm -f "$W/graphify-out/GRAPH_REPORT.md"
 t52_refuse "3a missing GRAPH_REPORT.md" "$T52_C" "$W"
@@ -4089,9 +3128,6 @@ W="$T52_PARENT/graphify-refresh-t52-bad3b"; t52_workdir "$W" "$T52_C"
 printf 'not a graph report\n' > "$W/graphify-out/GRAPH_REPORT.md"
 t52_refuse "3b unparseable report header" "$T52_C" "$W"
 
-# 4. corpus match: .graphify-corpus == --corpus-class AND .graphify-source-root
-# == this run's canonical corpus root. A present-but-wrong marker is always
-# refused; an ABSENT source-root marker (orphan predating it) needs the flag.
 W="$T52_PARENT/graphify-refresh-t52-bad4a"; t52_workdir "$W" "$T52_C"
 printf '%s\n' "himmel-code" > "$W/.graphify-corpus"
 t52_refuse "4a wrong corpus class" "$T52_C" "$W"
@@ -4104,7 +3140,6 @@ rm -f "$W/.graphify-source-root"
 t52_refuse "4c missing source-root marker" "$T52_C" "$W"
 grep -q -- '--allow-unverified-corpus' <<< "$out" && pass "T52 4c refusal names the --allow-unverified-corpus escape hatch" || fail "T52 4c refusal should name --allow-unverified-corpus: $out"
 
-# flag combinations
 W="$T52_PARENT/graphify-refresh-t52-flags"; t52_workdir "$W" "$T52_C"
 t52_refuse "--promote-only with --no-update" "$T52_C" "$W" --no-update
 for f in --publish --force --allow-unverified-corpus; do
@@ -4114,8 +3149,6 @@ done
 out=$( bash "$SCRIPT" 2>&1 ); rc=$?
 grep -q -- '--promote-only' <<< "$out" && pass "T52 usage text documents --promote-only" || fail "T52 usage text missing --promote-only: $out"
 
-# 5. staleness: a promoted manifest newer than the workdir's graph.json refuses
-# (it would regress a newer graph) unless --force.
 T52_S="$WS/t52-stale-corpus"; t52_corpus "$T52_S"
 W="$T52_PARENT/graphify-refresh-t52-stale"; t52_workdir "$W" "$T52_S"
 touch -d '2 days ago' "$W/graphify-out/graph.json" 2>/dev/null || touch -t 200001010000 "$W/graphify-out/graph.json"
@@ -4130,7 +3163,6 @@ t52_run "$T52_S" "$W"
 t52_run "$T52_S" "$W" --force
 [ "$rc" -eq 0 ] && [ -f "$T52_S/graphify-out/graph.json" ] && pass "T52 5 --force promotes a stale workdir" || fail "T52 5 --force should promote (rc=$rc): $out"
 
-# 6. take the extraction lock like a normal run; fail fast if a live one holds it
 T52_L="$WS/t52-lock-corpus"; t52_corpus "$T52_L"
 W="$T52_PARENT/graphify-refresh-t52-locked"; t52_workdir "$W" "$T52_L"
 mkdir -p "$T52_L/graphify-out/.extraction.lock"
@@ -4142,7 +3174,6 @@ unset GRAPHIFY_EXTRACTION_LOCK_TIMEOUT_SECONDS
 [ "$rc" -eq 2 ] && grep -q 'extraction lock' <<< "$out" && pass "T52 6 live extraction lock -> fail fast rc=2" || fail "T52 6 should fail fast on a held extraction lock (rc=$rc): $out"
 [ ! -f "$T52_L/graphify-out/graph.json" ] && [ -d "$W" ] && pass "T52 6 held-lock refusal promoted nothing and kept the workdir" || fail "T52 6 promoted or removed the workdir under a held lock"
 
-# happy path: promote WITHOUT publishing (the operator's explicit --publish gate)
 W="$T52_PARENT/graphify-refresh-t52-happy"; t52_workdir "$W" "$T52_C"
 : > "$T52_LOG"
 t52_run "$T52_C" "$W"
@@ -4164,7 +3195,6 @@ grep -qF "promoted; safe to remove $W" <<< "$out" && pass "T52 success names the
 grep -qF "MOC not published" <<< "$out" && grep -F "MOC not published" <<< "$out" | grep -qF -- "--no-update" && pass "T52 unpublished notice points at --no-update (a re-run is refused as stale)" || fail "T52 unpublished notice does not name --no-update: $out"
 [ ! -e "$T52_C/graphify-out/.promote.lock" ] && [ ! -e "$T52_C/graphify-out/.extraction.lock" ] && pass "T52 both locks released" || fail "T52 a lock was left behind"
 
-# --publish: the MOC is published from the promoted graph, workdir still kept
 T52_P="$WS/t52-publish-corpus"; t52_corpus "$T52_P"
 W="$T52_PARENT/graphify-refresh-t52-pub"; t52_workdir "$W" "$T52_P"
 t52_run "$T52_P" "$W" --publish
@@ -4172,14 +3202,12 @@ t52_run "$T52_P" "$W" --publish
   && pass "T52 --publish publishes the MOC from the promoted report" || fail "T52 --publish should publish (rc=$rc): $out"
 [ -f "$W/graphify-out/graph.json" ] && pass "T52 workdir kept after --publish" || fail "T52 workdir removed after --publish"
 
-# --allow-unverified-corpus: an orphan predating the source-root marker
 T52_U="$WS/t52-unverified-corpus"; t52_corpus "$T52_U"
 W="$T52_PARENT/graphify-refresh-t52-old"; t52_workdir "$W" "$T52_U"
 rm -f "$W/.graphify-source-root"
 t52_run "$T52_U" "$W" --allow-unverified-corpus
 [ "$rc" -eq 0 ] && [ -f "$T52_U/graphify-out/graph.json" ] && pass "T52 4d --allow-unverified-corpus promotes a marker-less orphan" || fail "T52 4d should promote (rc=$rc): $out"
 
-# a *.quarantine dir (graph.json directly inside, no corpus copy, no markers)
 T52_Q="$WS/t52-quarantine-corpus"; t52_corpus "$T52_Q"
 QD="$T52_PARENT/graphify-refresh-t52-qq.quarantine"; mkdir -p "$QD"
 printf '{"nodes":[{"id":"n1","label":"Alpha","source_file":"notes/a.md"}],"links":[]}' > "$QD/graph.json"
@@ -4194,7 +3222,6 @@ assert "notes/a.md" in json.load(open(sys.argv[1]))
 PYEOF
 then pass "T52 quarantine manifest keyed from the live corpus (no corpus copy inside)"; else fail "T52 quarantine manifest wrong"; fi
 
-# the normal extraction path writes the source-root marker promote-only checks
 T52_N="$WS/t52-normal-corpus"; t52_corpus "$T52_N"
 T52_MARKER_LOG="$WS/t52-marker.log"; : > "$T52_MARKER_LOG"
 T52_MBIN="$WS/t52-mbin"; mkdir -p "$T52_MBIN"
@@ -4212,9 +3239,6 @@ out=$( GRAPHIFY_MAP_BIN="$T52_MBIN/graphify" bash "$SCRIPT" --backend claude-cli
   && pass "T52 normal extraction writes .graphify-source-root = canonical corpus root before extracting" \
   || fail "T52 .graphify-source-root marker missing/wrong at extraction time: '$(cat "$T52_MARKER_LOG")'"
 
-# leak refusal: a workdir whose graph.json carries a host path is refused at the
-# promote-time leak scan, nothing is promoted, no scan temp is left in the
-# workdir, and the workdir is kept (never-delete).
 T52_L="$WS/t52-leak-corpus"; t52_corpus "$T52_L"
 W="$T52_PARENT/graphify-refresh-t52-leak"; t52_workdir "$W" "$T52_L"
 printf '{"nodes":[{"id":"n1","label":"Alpha","source_file":"/home/someone/notes/a.md"}],"links":[]}' > "$W/graphify-out/graph.json"  # leak-allow: home-path fixture -- a host path the promote-time leak scan must refuse
@@ -4225,17 +3249,9 @@ t52_tmp_left=0; for f in "$W"/.graph-structural-fields.*; do [ -e "$f" ] && t52_
 [ "$t52_tmp_left" -eq 0 ] && pass "T52 leak: no scan temp left in the workdir" || fail "T52 leak: scan temp left in the workdir"
 [ -d "$W/graphify-out" ] && pass "T52 leak: workdir kept" || fail "T52 leak: workdir removed"
 
-# --- T53: --out-root / GRAPHIFY_OUT_ROOT lets the promote land
-# OUTSIDE the corpus (luna's graphify-out/ sat inside the vault; Obsidian
-# watches every vault file and hung on the nightly refresh churn). This is a
-# SEPARATE knob from GRAPHIFY_OUT (T46/T47 above): that one names the
-# scratch-relative extraction leaf; OUT_ROOT only redirects where the finished
-# promote lands, after extraction already happened in the scratch copy. ---
 T53CORPUS="$WS/t53-corpus"; T53MAPS="$WS/t53-maps"; mkdir -p "$T53CORPUS" "$T53MAPS"
 printf '# note\nt53 fixture\n' > "$T53CORPUS/note.md"
 
-# T53a: an absolute --out-root is honoured -- the graph is promoted under
-# <out-root>/graphify-out, and the corpus itself never gets a graphify-out/.
 T53ROOT="$WS/t53-out-root"
 out=$( GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
   --name t53a --corpus-root "$T53CORPUS" --backend claude-cli \
@@ -4246,8 +3262,6 @@ else
   fail "T53a --out-root promote (rc=$rc) at=$( [ -f "$T53ROOT/graphify-out/graph.json" ] && echo yes || echo no ) in-corpus=$( [ -e "$T53CORPUS/graphify-out" ] && echo yes || echo no ): $out"
 fi
 
-# T53a2: GRAPHIFY_OUT_ROOT env var is the fallback for --out-root (cron
-# cadence callers invoke by fixed argv and vary behaviour by env).
 T53CORPUS2="$WS/t53-corpus-env"; mkdir -p "$T53CORPUS2"
 printf '# note\nt53 env fixture\n' > "$T53CORPUS2/note.md"
 T53ROOT2="$WS/t53-out-root-env"
@@ -4258,8 +3272,6 @@ out=$( GRAPHIFY_OUT_ROOT="$T53ROOT2" GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$S
   && pass "T53a2 GRAPHIFY_OUT_ROOT env var is honoured the same as --out-root" \
   || fail "T53a2 GRAPHIFY_OUT_ROOT env (rc=$rc): $out"
 
-# T53b: a RELATIVE --out-root is refused -- resolving it against an unknown cwd
-# is exactly the ambiguity this flag exists to avoid.
 out=$( GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
   --name t53b --corpus-root "$T53CORPUS" --backend claude-cli \
   --maps-dir "$T53MAPS" --title T53b --slug t53b-map --out-root "relative/path" 2>&1 ); rc=$?
@@ -4267,8 +3279,6 @@ out=$( GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
   && pass "T53b a relative --out-root is refused rc=2" \
   || fail "T53b relative --out-root should be refused rc=2 (rc=$rc): $out"
 
-# T53c: --out-root=/ is refused -- the promote step deletes cache/ and
-# manifest.json under OUT_DIR, so rooting it at / is catastrophic.
 out=$( GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
   --name t53c --corpus-root "$T53CORPUS" --backend claude-cli \
   --maps-dir "$T53MAPS" --title T53c --slug t53c-map --out-root "/" 2>&1 ); rc=$?
@@ -4276,7 +3286,6 @@ out=$( GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
   && pass "T53c --out-root=/ is refused rc=2" \
   || fail "T53c --out-root=/ should be refused rc=2 (rc=$rc): $out"
 
-# T53d: --out-root=$HOME is refused -- point it at a dedicated subdirectory.
 T53HOME="$WS/t53-home"; mkdir -p "$T53HOME"; pub_home "$T53HOME"
 out=$( HOME="$T53HOME" GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
   --name t53d --corpus-root "$T53CORPUS" --backend claude-cli \
@@ -4285,8 +3294,6 @@ out=$( HOME="$T53HOME" GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
   && pass "T53d --out-root=\$HOME is refused rc=2" \
   || fail "T53d --out-root=\$HOME should be refused rc=2 (rc=$rc): $out"
 
-# T53e: --out-root equal to the corpus root itself is refused -- that is just
-# the in-corpus default spelled out; omit the flag instead.
 out=$( GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
   --name t53e --corpus-root "$T53CORPUS" --backend claude-cli \
   --maps-dir "$T53MAPS" --title T53e --slug t53e-map --out-root "$T53CORPUS" 2>&1 ); rc=$?
@@ -4294,9 +3301,6 @@ out=$( GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
   && pass "T53e --out-root=<corpus root> is refused rc=2" \
   || fail "T53e --out-root=<corpus root> should be refused rc=2 (rc=$rc): $out"
 
-# T53e2: an --out-root that is a SUBDIRECTORY
-# of the corpus root (not equal to it) still churns inside the watched corpus
-# and must be refused too.
 T53SUB="$T53CORPUS/dedicated-out"; mkdir -p "$T53SUB"
 out=$( GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
   --name t53e2 --corpus-root "$T53CORPUS" --backend claude-cli \
@@ -4305,18 +3309,6 @@ out=$( GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
   && pass "T53e2 --out-root=<subdir of corpus> is refused rc=2" \
   || fail "T53e2 --out-root=<subdir of corpus> should be refused rc=2 (rc=$rc): $out"
 
-# T53e3: a --out-root with a SYMLINK component
-# followed by ".." can lexically collapse to one location (what the root/home/
-# corpus-root refusals above actually check) while the OS resolves the raw
-# string -- following the real symlink target, then applying ".." from THERE --
-# to a totally different, unvalidated location. If OUT_DIR were built from the
-# raw string, the promote would land somewhere the checks above never saw.
-# Fixture: corpus at t53sym/a/b/corpus; a symlink under it points 6 levels deep
-# (t53sym/deep/x/y/z/w); "corpus/link/../../../safe-out" lexically collapses to
-# t53sym/a/safe-out (an ancestor of corpus, correctly accepted as out-of-corpus)
-# but really resolves (symlink then 3 real ".."s from its target) to
-# t53sym/deep/x/safe-out -- a different directory this test never validates.
-# The graph must land at the LEXICALLY-VALIDATED path, never the raw-resolved one.
 T53SYMROOT="$WS/t53sym"; mkdir -p "$T53SYMROOT/a/b/corpus" "$T53SYMROOT/deep/x/y/z/w"
 printf '# note\nt53e3 fixture\n' > "$T53SYMROOT/a/b/corpus/note.md"
 ln -s "$T53SYMROOT/deep/x/y/z/w" "$T53SYMROOT/a/b/corpus/link"
@@ -4332,12 +3324,6 @@ else
   fail "T53e3 symlink+.. divergence (rc=$rc) validated=$( [ -f "$T53E3VALIDATED/graphify-out/graph.json" ] && echo yes || echo no ) raw-resolved=$( [ -e "$T53E3RAWRESOLVED/graphify-out" ] && echo yes || echo no ): $out"
 fi
 
-# T53e4 (CodeRabbit review on PR #1367): a not-yet-existing --out-root whose
-# ANCESTOR is a symlink is never canonicalized -- the "if -d" pwd -P
-# canonicalizer above only fires once the FULL OUT_ROOT_RESOLVED path exists,
-# so an ancestor symlink pointing straight into the corpus survives lexically
-# unresolved past every refusal below, then `mkdir -p "$OUT_DIR"` follows that
-# real symlink and lands the promote inside the corpus after all.
 T53E4ROOT="$WS/t53e4"; T53E4CORPUS="$T53E4ROOT/corpus"; mkdir -p "$T53E4CORPUS"
 printf '# note\n' > "$T53E4CORPUS/note.md"
 ln -s "$T53E4CORPUS" "$T53E4ROOT/link-to-corpus"
@@ -4352,12 +3338,6 @@ else
   fail "T53e4 ancestor-symlink divergence (rc=$rc) leaked=$( [ -e "$T53E4CORPUS/not-yet-existing-leaf" ] && echo yes || echo no ): $out"
 fi
 
-# T53f: an --out-root pointing at an existing non-graphify, non-empty directory
-# is refused, EVEN AT THE DEFAULT leaf name -- the T47a/T47b2
-# guard (otherwise scoped to a GRAPHIFY_OUT_NAME override) also fires
-# whenever the promote is redirected out-of-corpus, since "the conventional
-# graphify-out needs no proof" only held while OUT_DIR was guaranteed to be a
-# child of an already-trusted corpus.
 T53FROOT="$WS/t53f-out-root"; mkdir -p "$T53FROOT/graphify-out"
 printf 'unrelated content\n' > "$T53FROOT/graphify-out/keep.txt"
 T53FCALLS="$WS/t53f-calls.log"; : > "$T53FCALLS"
@@ -4370,9 +3350,6 @@ else
   fail "T53f --out-root non-graphify guard (rc=$rc, kept=$( [ -f "$T53FROOT/graphify-out/keep.txt" ] && echo yes || echo NO )): $out calls=$(cat "$T53FCALLS")"
 fi
 
-# T53g: an --out-root promote destination that is a SYMLINK escapes to
-# somewhere the operator never validated -- refused even at the default leaf
-# name, mirroring T47h's in-corpus symlink guard.
 if ln -s "$SYMPROBE2/target" "$SYMPROBE2/link2" 2>/dev/null && [ -L "$SYMPROBE2/link2" ]; then
   T53GEXT="$WS/t53g-external"; mkdir -p "$T53GEXT"
   printf 'external content\n' > "$T53GEXT/keep.txt"
@@ -4391,13 +3368,6 @@ else
   skip "T53g SKIPPED (this environment cannot create symlinks)"
 fi
 
-# T53h: a NOT-YET-EXISTING --out-root that
-# lexically collapses (via "..") to the corpus root itself must be refused
-# exactly like T53e's direct spelling -- the "if -d" cd/pwd -P canonicalizer
-# alone never fires for a path that doesn't exist yet, so a naive resolver
-# would compare the unresolved string against the fully-resolved corpus root
-# and silently let this through, landing the promote back inside the corpus
-# once `mkdir -p`/the promote step itself collapsed the ".." the same way.
 T53HNONEXIST="$T53CORPUS/does-not-exist-t53h"
 out=$( GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
   --name t53h --corpus-root "$T53CORPUS" --backend claude-cli \
@@ -4406,9 +3376,6 @@ out=$( GRAPHIFY_MAP_BIN="$GOBIN/graphify" bash "$SCRIPT" \
   && pass "T53h a not-yet-existing --out-root that collapses via .. to the corpus root is refused rc=2" \
   || fail "T53h .. traversal into the corpus root should be refused rc=2 (rc=$rc): $out"
 
-# T-bank-skip: the preamble pin makes the suite blind to the live
-# bank, so the SKIPPED-BANK path is asserted here deliberately against a FIXTURE
-# cache (account-stamped, fresh) at 85 % weekly, with a 10 % positive control.
 mkdir -p "$WS/bank85"
 bank_cfg="$WS/bank85/claude.json"
 printf '{"oauthAccount":{"accountUuid":"uuid-graphmap-bank-test"}}\n' > "$bank_cfg"
@@ -4420,10 +3387,7 @@ else
     printf '{"five_hour":{"utilization":10},"seven_day":{"utilization":%s},"primaries_refreshed_at":%s,"account":"%s"}\n' \
       "$1" "$(date +%s)" "$bank_acct" > "$WS/bank85/cache.json"
   }
-  bank_run() { # <name> <corpus> <maps>
-    # CADENCE_USAGE_MAX_PCT/MAX_AGE pinned: the 85/10 % fixtures
-    # assume the default threshold; a launching env exporting 95 or 99 made the
-    # 85 % fixture run instead of skip.
+  bank_run() {
     CLAUDE_ACCOUNT_CONFIG="$bank_cfg" CADENCE_USAGE_CACHE="$WS/bank85/cache.json" CADENCE_USAGE_SKIP_REFRESH=1 \
       CADENCE_USAGE_MAX_PCT=85 CADENCE_USAGE_MAX_AGE=600 GRAPHIFY_MAP_BIN="$BIN/graphify" bash "$SCRIPT" --name "$1" --corpus-root "$2" \
       --backend claude-cli --maps-dir "$3" --title "Bank $1" --slug "$1-map" 2>&1
@@ -4449,10 +3413,6 @@ else
   fi
 fi
 
-# --- T-gitcorpus: a git work tree's scratch copy holds ONLY tracked markdown
-# untracked and gitignored files never enter the corpus; a
-# non-git corpus keeps the find path. The stub graphify records the markdown
-# files it is handed in the scratch dir. ---
 GLBIN="$WS/gl-bin"; mkdir -p "$GLBIN"
 cat > "$GLBIN/graphify" <<'STUB'
 #!/usr/bin/env bash
@@ -4496,10 +3456,6 @@ want=$(printf './a.md\n./sub/b.md\n')
 got=$(cat "$GL_LISTING" 2>/dev/null)
 [ "$got" = "$want" ] && pass "T-gitcorpus non-git corpus still copies its markdown" \
   || fail "T-gitcorpus non-git expected a.md and sub/b.md, got: $got"
-# BSD awk (macOS) reads -v RS='\0' as "" = paragraph mode, so a NUL-separated
-# stream is one record and the tracked intersect comes back empty (macOS
-# cadence run 40145990367: "T-gitcorpus expected only tracked files, got: ").
-# This awk shim reproduces that on any host.
 BSDAWK_BIN="$WS/bsdawk-bin"; mkdir -p "$BSDAWK_BIN"
 printf '%s\n' '#!/usr/bin/env bash' \
   'args=(); for a in "$@"; do case "$a" in RS=\\0|ORS=\\0) a="${a%%=*}=" ;; esac; args+=("$a"); done' \
@@ -4514,8 +3470,6 @@ want=$(printf './docs/two.md\n./tracked.md\n')
 got=$(cat "$GL_LISTING" 2>/dev/null)
 [ "$got" = "$want" ] && pass "T-gitcorpus-bsdawk a BSD-awk host still copies only tracked markdown" \
   || fail "T-gitcorpus-bsdawk expected only tracked files, got: $got"
-# A tracked name holding byte 0x01 must stay one record: if the filter splits on
-# \001, its tail ("y.md") would admit an untracked file of that name.
 GSCORPUS="$WS/gscorpus"; GSMAPS="$WS/gsmaps"; mkdir -p "$GSMAPS"
 git_corpus "$GSCORPUS"
 SOHNAME="$(printf 'x\001y.md')"
@@ -4533,11 +3487,6 @@ got=$(cat "$GL_LISTING" 2>/dev/null)
 [ "$got" = "$want" ] && pass "T-gitcorpus-soh a tracked name with byte 0x01 does not admit an untracked tail" \
   || fail "T-gitcorpus-soh expected tracked.md and the 0x01 name only, got: $(printf '%s' "$got" | od -c | head -5)"
 
-# --- T-merge: a himmel-shaped refresh (--merge-into-live) merges the md-only
-# semantic extraction INTO the live AST-heavy graph instead of promoting it over
-# the graph; the vault shape (no flag) keeps its plain promote; a merge result
-# that still shrinks trips the shrink guard. The stub emits one semantic node
-# per markdown file it is handed. ---
 MGBIN="$WS/mg-bin"; mkdir -p "$MGBIN"
 cat > "$MGBIN/graphify" <<'STUB'
 #!/usr/bin/env bash
@@ -4561,7 +3510,7 @@ cp "$GL_REPORT" "$target/graphify-out/GRAPH_REPORT.md"
 exit 0
 STUB
 chmod +x "$MGBIN/graphify"
-mg_corpus() { # <dir> <ast-nodes> <semantic-nodes of tracked.md> — git corpus with a live graph
+mg_corpus() {
   git_corpus "$1"
   printf 'x = 1\n' > "$1/code.py"; git -C "$1" add code.py >/dev/null 2>&1
   git -C "$1" -c core.hooksPath=/dev/null commit -qm code >/dev/null 2>&1
@@ -4576,7 +3525,7 @@ PY
 }
 mg_count() { python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["nodes"]))' "$1" 2>/dev/null; }
 mg_has() { python3 -c 'import json,sys; print(int(sys.argv[2] in {n["id"] for n in json.load(open(sys.argv[1]))["nodes"]}))' "$1" "$2" 2>/dev/null; }
-mg_run() { # <name> <corpus> [extra flags] — runs the runner with the stub
+mg_run() {
   local name="$1" corpus="$2"; shift 2
   GRAPHIFY_MAP_BIN="$MGBIN/graphify" PATH="$MGBIN:$PATH" \
     bash "$SCRIPT" --name "$name" --corpus-root "$corpus" --backend claude-cli "$@" \
@@ -4596,8 +3545,6 @@ n=$(mg_count "$MGC/graphify-out/graph.json")
 [ "$(mg_has "$MGC/graphify-out/graph.json" old-sem-0)" = 0 ] && pass "T-merge re-extracted file's stale semantic node is replaced" || fail "T-merge old-sem-0 still present"
 [ -f "$MGC/graphify-out/semantic-manifest.json" ] && pass "T-merge semantic manifest stamped" || fail "T-merge semantic-manifest.json missing"
 
-# a markdown file under a skipped dir (fixtures/) is extracted from the scratch copy but is not in the
-# plan's batch: its nodes must not enter the live graph (they would never be owned or replaced)
 mkdir -p "$MGC/fixtures"; printf '# fx\n' > "$MGC/fixtures/x.md"; git -C "$MGC" add fixtures/x.md >/dev/null 2>&1
 git -C "$MGC" -c core.hooksPath=/dev/null commit -qm fixtures >/dev/null 2>&1
 out=$(mg_run mgt "$MGC" --merge-into-live); rc=$?
@@ -4606,22 +3553,18 @@ out2=$(mg_run mgt "$MGC" --merge-into-live); rc2=$?
   && pass "T-merge a skip-dir file's node does not enter the live graph (two runs)" \
   || fail "T-merge fixtures node landed in the live graph (rc=$rc/$rc2): $out $out2"
 
-# control: the vault shape (no flag, no AST graph) still promotes the extraction as before
 MGV="$WS/mg-vault"; mkdir -p "$MGV/notes"; printf '# n\n' > "$MGV/notes/a.md"
 out=$(mg_run mgv "$MGV"); rc=$?
 { [ "$rc" -eq 0 ] && [ "$(mg_count "$MGV/graphify-out/graph.json")" = 1 ] && [ ! -f "$MGV/graphify-out/semantic-manifest.json" ]; } \
   && pass "T-merge control: vault shape still plain-promotes (1 node, no semantic manifest)" \
   || fail "T-merge control vault promote (rc=$rc): $out"
 
-# the pre-fix defect, pinned: WITHOUT the flag the himmel shape is refused by the shrink guard
 MGR="$WS/mg-refused"; mg_corpus "$MGR" 30 2
 out=$(mg_run mgr "$MGR"); rc=$?
 { [ "$rc" -ne 0 ] && grep -q "staged graph is below" <<<"$out" && [ "$(mg_count "$MGR/graphify-out/graph.json")" = 32 ]; } \
   && pass "T-merge without the flag the shrink guard refuses an md-only graph and keeps the live one" \
   || fail "T-merge no-flag expected the shrink-guard refusal (rc=$rc): $out"
 
-# a merge result that still shrinks trips the guard: gone.md is in the semantic manifest but no longer in
-# the corpus, so the merge drops its 60 semantic nodes (65 -> about 7, under the 90 percent floor)
 MGS="$WS/mg-shrunk"; mg_corpus "$MGS" 5 0
 python3 - "$MGS/graphify-out" <<'PY2'
 import json, os, sys
@@ -4653,11 +3596,8 @@ out=$(mg_run pat "$PAC" --merge-into-live); rc=$?
   && pass "T-pre-ast negative control: with no snapshot the same refresh merges as before" \
   || fail "T-pre-ast control (rc=$rc): $out"
 
-# --- T-scope: a deliberate ignore-rule change (a stamp of the effective rules, kept in the out dir)
-# lets the shrink guard count only the prior nodes still in scope, once; the same drop with no rule
-# change, or a loss inside the scope, is still refused. Vault shape: the stub emits one node per md file. ---
 sc_stamp() { python3 -c 'import hashlib,sys; print(hashlib.sha256("\n".join(sorted(set(sys.argv[1:]))).encode("utf-8")).hexdigest())' "$@"; }
-sc_corpus() { # <dir> <notes md files> <prior notes nodes> — notes/ + 4 sessions/ files, prior graph = notes nodes + 4 sessions nodes
+sc_corpus() {
   local d="$1" nf="$2" pn="$3" i
   mkdir -p "$d/notes" "$d/sessions" "$d/graphify-out"
   for i in $(seq 1 "$nf"); do printf '# n%s\n' "$i" > "$d/notes/n$i.md"; done
@@ -4681,33 +3621,24 @@ grep -q "area sessions: nodes 4 -> 0" <<<"$out" \
 [ "$(cat "$SCP/graphify-out/.graphify_scope_hash" 2>/dev/null)" = "$(sc_stamp sessions)" ] \
   && pass "T-scope the promote stamps the hash of the effective ignore rules" || fail "T-scope scope hash stamp missing or wrong"
 
-# once: the stamp now matches, so a later drop inside the scope is refused again
 sc_corpus "$SCP" 6 12; sc_stamp sessions > "$SCP/graphify-out/.graphify_scope_hash"
 out=$(mg_run scp "$SCP"); rc=$?
 { [ "$rc" -ne 0 ] && grep -q "staged graph is below" <<<"$out" && [ "$(mg_count "$SCP/graphify-out/graph.json")" = 16 ]; } \
   && pass "T-scope the in-scope relief is once: with the stamp current a 12 -> 6 loss is refused" \
   || fail "T-scope once expected the shrink-guard refusal (rc=$rc): $out"
 
-# negative control: the same 40 percent drop with the rules unchanged since the last promote is refused
 SCN="$WS/sc-neg"; sc_corpus "$SCN" 6 6; sc_stamp sessions > "$SCN/graphify-out/.graphify_scope_hash"
 out=$(mg_run scn "$SCN"); rc=$?
 { [ "$rc" -ne 0 ] && grep -q "staged graph is below" <<<"$out" && [ "$(mg_count "$SCN/graphify-out/graph.json")" = 10 ]; } \
   && pass "T-scope control: the same drop with no rule change is refused and the live graph kept" \
   || fail "T-scope control expected the shrink-guard refusal (rc=$rc): $out"
 
-# a rule change does not excuse a loss inside the scope: notes/ lost 3 of 6 files too
 SCL="$WS/sc-loss"; sc_corpus "$SCL" 3 6
 out=$(mg_run scl "$SCL"); rc=$?
 { [ "$rc" -ne 0 ] && grep -q "staged graph is below" <<<"$out" && [ "$(mg_count "$SCL/graphify-out/graph.json")" = 10 ]; } \
   && pass "T-scope control: a rule change still refuses a loss among the in-scope sources" \
   || fail "T-scope in-scope loss expected the shrink-guard refusal (rc=$rc): $out"
 
-# --- T-recent: the capped run serves notes changed in the last 7 days that
-# have no cache entry FIRST. The stub packs one chunk per
-# uncached note in sorted path order (like graphify), keys its cache by the
-# corpus-relative path (like graphify's content+relative-path key, which is why
-# the pre-pass cache is a hit in the full run), and logs every note it extracts.
-# No real extraction: STUB only. ---
 RBIN="$WS/rbin"; mkdir -p "$RBIN"
 cat > "$RBIN/graphify" <<'STUB'
 #!/usr/bin/env bash
@@ -4739,13 +3670,13 @@ STUB
 chmod +x "$RBIN/graphify"
 export STUB_REPORT="$REPORT_FIXTURE" STUB_CALLS="$WS/recent-calls.log" STUB_PASSES="$WS/recent-passes.log"
 RCORPUS="$WS/recentvault"; RMAPS="$RCORPUS/60-Maps"; RSP="$WS/recent-scratch"
-recent_corpus() {  # $1 = recently changed notes (space-separated); backlog a b c is 30 days old
+recent_corpus() {
   rm -rf "$RCORPUS" "$RSP"; mkdir -p "$RCORPUS/notes" "$RMAPS" "$RSP"; rm -f "$STUB_CALLS" "$STUB_PASSES"
   local n
   for n in a b c; do printf '# %s\nbacklog\n' "$n" > "$RCORPUS/notes/$n.md"; touch_ago 2592000 "$RCORPUS/notes/$n.md"; done
   for n in $1; do printf '# %s\nchanged\n' "$n" > "$RCORPUS/notes/$n.md"; done
 }
-recent_run() {  # $1 = chunk cap
+recent_run() {
   env -u GRAPHIFY_SECONDS_PER_CHUNK GRAPHIFY_MAX_CHUNKS_PER_RUN="$1" GRAPHIFY_MAP_BIN="$RBIN/graphify" PATH="$RBIN:$PATH" \
     bash "$SCRIPT" --name recent --corpus-root "$RCORPUS" --backend claude --maps-dir "$RMAPS" \
     --title "Recent Map" --slug recent-map --corpus-tag recent --scratch "$RSP" 2>&1
@@ -4809,8 +3740,6 @@ out=$(recent_run 2); rc=$?
   && pass "T-recent cap 2 with three changed notes stops inside the pre-pass (exit 4)" || fail "T-recent cap 2 with x y z expected x y and exit 4, got: $(recent_calls) rc=$rc"
 
 echo "T-adopter-skip: the install marker no longer decides; the graph role does"
-# The marker graphify-out/.graphify_published holds the build commit himmel-update.sh
-# sync_graph installed. graphify is stubbed and logs every call: no model call here.
 ADCORPUS="$WS/adopter-corpus"; ADMAPS="$WS/adopter-maps"; mkdir -p "$ADMAPS"
 git_corpus "$ADCORPUS"
 AD_BUILD=$(git -C "$ADCORPUS" rev-parse HEAD)
@@ -4820,7 +3749,7 @@ for ad_i in 1 2 3; do
   git -C "$ADCORPUS" -c core.hooksPath=/dev/null commit -qm "c$ad_i" >/dev/null 2>&1
 done
 mkdir -p "$ADCORPUS/graphify-out"
-ad_run() { # <marker sha> — one refresh of the adopter corpus; the call log tells whether graphify ran
+ad_run() {
   printf '%s\n' "$1" > "$ADCORPUS/graphify-out/.graphify_published"
   printf '{}\n' > "$ADCORPUS/graphify-out/manifest.json"
   : > "$WS/adopter-calls.log"

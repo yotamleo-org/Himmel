@@ -50,8 +50,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from eval_runs import bootstrap_ci  # noqa: E402
 
 SEP = "\x1f"
-# The taxonomy for disproved findings. The coding rule for each class is in
-# docs/evals/review-panel.md; a coded sample naming any other class is refused.
 CLASSES = (
     "no-rationale",
     "re-raise",
@@ -119,7 +117,6 @@ def load(path, until):
             if not isinstance(r, dict):
                 malformed += 1
                 continue
-            # A row whose ts does not parse is kept, as an empty ts always was.
             ts = parse_ts(r.get("ts", "")) if cut else None
             if ts is not None and ts > cut:
                 continue
@@ -262,7 +259,6 @@ def report(findings, malformed, until):
         "overall": split(findings),
         "critics": {c: split(fs) for c, fs in by.items()},
         "severity": {s: split(fs) for s, fs in sev.items()},
-        # A re-pin can shift the severity mix, so compare critics within a severity.
         "critic_severity": {c: {s: split([f for f in fs if f["severity"] == s])
                                 for s in sorted({f["severity"] for f in fs})}
                             for c, fs in by.items()},

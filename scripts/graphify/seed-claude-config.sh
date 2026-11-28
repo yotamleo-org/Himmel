@@ -26,7 +26,7 @@ CREDENTIALS_TMP=""
 SETTINGS_TMP=""
 CONFIG_DIR_VALIDATED=0
 
-seed_fail() { # $1 = failing-operation detail
+seed_fail() {
   [ -n "$PROFILE_TMP" ] && rm -f "$PROFILE_TMP" 2>/dev/null
   [ -n "$CREDENTIALS_TMP" ] && rm -f "$CREDENTIALS_TMP" 2>/dev/null
   [ -n "$SETTINGS_TMP" ] && rm -f "$SETTINGS_TMP" 2>/dev/null
@@ -35,7 +35,7 @@ seed_fail() { # $1 = failing-operation detail
   exit 4
 }
 
-resolve_seed_path() { # $1 = path; resolves symlinks in the nearest existing prefix
+resolve_seed_path() {
   node -e '
 const fs = require("fs");
 const path = require("path");
@@ -62,7 +62,7 @@ for (;;) {
 ' "$1"
 }
 
-sanitize_settings() { # $1 source settings, $2 bare profile, $3 destination
+sanitize_settings() {
   node -e '
 const fs = require("fs");
 const source = process.argv[1];
@@ -81,11 +81,11 @@ fs.writeFileSync(process.argv[3], JSON.stringify(settings, null, 2) + "\n");
 ' "$1" "$2" "$3"
 }
 
-keychain_available() { # rc=0 on macOS with the security CLI
+keychain_available() {
   [ "$(uname -s 2>/dev/null)" = "Darwin" ] && command -v security >/dev/null 2>&1
 }
 
-keychain_credentials() { # prints the login-Keychain subscription credentials; rc!=0 when absent
+keychain_credentials() {
   keychain_available || return 1
   security find-generic-password -s "Claude Code-credentials" -a "${USER:-$(id -un)}" -w 2>/dev/null
 }
@@ -109,8 +109,6 @@ seed_config_dir() {
   esac
   CONFIG_DIR_VALIDATED=1
 
-  # Transactional sentinel: clear it first and write it only after credentials,
-  # hook policy, and the bare plugin profile have all landed successfully.
   rm -f "$CONFIG_DIR/.seeded" || seed_fail "clear the stale .seeded sentinel"
   mkdir -p "$CONFIG_DIR/plugins" || seed_fail "create $CONFIG_DIR/plugins"
   if [ ! -f "$SOURCE_DIR/.credentials.json" ] && ! keychain_credentials > /dev/null; then
@@ -160,9 +158,6 @@ seed_config_dir() {
       || seed_fail "clear the source settings.json presence marker"
   fi
 
-  # Hooks can also be installed as a config-dir subtree. The settings-level
-  # disableAllHooks=true suppresses settings and plugin hooks at runtime; this
-  # deletion prevents a stale dedicated-profile hook tree from lingering too.
   rm -rf "${CONFIG_DIR:?}/hooks" || seed_fail "clear stale hooks"
 
   for manifest in installed_plugins.json known_marketplaces.json; do
@@ -185,7 +180,7 @@ seed_config_dir() {
     || seed_fail "write the .seeded sentinel"
 }
 
-config_seed_stale() { # rc=0 when the dedicated profile must be rebuilt
+config_seed_stale() {
   [ "$(cat "$CONFIG_DIR/.seeded" 2>/dev/null)" = "$SEED_VERSION" ] || return 0
   [ -f "$CONFIG_DIR/.credentials.json" ] || return 0
   [ -f "$CONFIG_DIR/settings.json" ] || return 0
@@ -232,12 +227,8 @@ seed_lock_is_stale() {
   [ "$(( now - lock_mtime ))" -ge "$SEED_LOCK_STALE" ]
 }
 
-seed_lock_release() { # $1 = 1 to warn when our owned lock cannot be removed
+seed_lock_release() {
   local warn="$1" claimed owner
-  # Claim ONLY the owner file, by atomic rename to a path this call alone uses,
-  # then read the token from it. The lock dir stays in place throughout, so a
-  # contender can never mkdir into a gap, and a steal needs a stale mtime that
-  # the rename just refreshed. A claimed foreign (replacement) token goes back.
   claimed="$LOCK.rel.$$.$RANDOM"
   mv "$LOCK/owner" "$claimed" 2>/dev/null || return 0
   owner="$(cat "$claimed" 2>/dev/null)"

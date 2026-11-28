@@ -55,30 +55,16 @@
 #        nothing.
 set -euo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$SCRIPT_DIR/pipeline-cadence.sh"
-# resolve_user_home/default_vault live in a shared lib that
-# pipeline-cadence.sh sources — extract them from there.
 HOME_LIB="$SCRIPT_DIR/../lib/resolve-user-home.sh"
 
 PASS=0
 FAIL=0
 TMP_ROOT=""
 
-# cleanup() reaps the temp tree. Every fixture — including the hook-readability
-# sandboxes — lives under $TMP_ROOT, so a SIGKILL / host
-# crash can only ever leave temp litter, never a tracked hook file missing:
-# these tests no longer rename a real scripts/hooks/*.sh, so there is nothing
-# to restore.
 # shellcheck disable=SC2329 # cleanup runs only via the EXIT trap
 cleanup() {
     if [ -n "$TMP_ROOT" ] && [ -d "$TMP_ROOT" ]; then
@@ -109,13 +95,6 @@ summary() {
     [ "$FAIL" -gt 0 ] && exit 1 || exit 0
 }
 
-# build_hook_sandbox <sandbox-root> — materialize a throwaway copy of just the
-# script tree a cadence `arm` resolves hooks from: pipeline-cadence.sh (whose
-# BASH_SOURCE-derived HIMMEL_ROOT pins where it looks), the lib file it sources
-# at load, and the three hooks whose readability arm warns about. Everything
-# lands under <sandbox-root> (a temp dir), so hiding one hook for a readability
-# mutation never renames a TRACKED file — a crash mid-test can only damage the
-# sandbox, never the live checkout. Echoes the sandboxed script path on stdout.
 build_hook_sandbox() {
     local sb="$1" real_hooks real_lib
     real_hooks="$(cd "$SCRIPT_DIR/../hooks" && pwd)"
@@ -124,12 +103,8 @@ build_hook_sandbox() {
     cp "$SCRIPT" "$sb/scripts/luna/pipeline-cadence.sh"
     cp "$HOME_LIB" "$sb/scripts/lib/resolve-user-home.sh"
     cp "$real_lib/cadence-format.sh" "$sb/scripts/lib/cadence-format.sh"
-    # Sourced at load too (for FLOW_RUN_ATTEMPT_MARKER), and it
-    # sources its own path resolver — the sandboxed script cannot load without
-    # both.
     cp "$real_lib/flow-run-ledger.sh" "$sb/scripts/lib/flow-run-ledger.sh"
     cp "$real_lib/flow-run-ledger-path.sh" "$sb/scripts/lib/flow-run-ledger-path.sh"
-    # Also sourced at load, so the sandbox needs it too.
     cp "$real_lib/macos-fda-warning.sh" "$sb/scripts/lib/macos-fda-warning.sh"
     cp "$real_hooks/auto-approve-safe-bash.sh" "$sb/scripts/hooks/"
     cp "$real_hooks/cadence-deny-background.sh" "$sb/scripts/hooks/"
@@ -140,30 +115,16 @@ build_hook_sandbox() {
 
 TMP_ROOT=$(mktemp -d)
 if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
-# Arms record a provenance row; never into the operator's ledger.
 export HIMMEL_PROVENANCE_DIR="$TMP_ROOT/provenance"
-# The generated claude runners shell usage-preflight.sh before
-# launching, and the fire tests below EXECUTE those runners. Left alone, every
-# fire would do a live usage-API fetch through usage-cache-producer.sh — slow,
-# networked, and dependent on the arming machine's real bank state, which is
-# the opposite of hermetic. The helper's own seams neutralise it: no refresh,
-# a cache path that does not exist -> BANK-UNKNOWN, which is a FAIL-OPEN
-# verdict, so the worker proceeds exactly as it did before the guard existed.
-# The ledger is redirected into the temp tree so no test writes ~/.himmel.
 export CADENCE_USAGE_SKIP_REFRESH=1
 export CADENCE_USAGE_CACHE="$TMP_ROOT/no-such-usage-cache.json"
 export CADENCE_USAGE_LEDGER="$TMP_ROOT/cadence-ledger.jsonl"
 
-# Shared fixtures ------------------------------------------------------------
-
-# Fake claude on PATH (arm resolves it via `command -v claude`).
 mkdir -p "$TMP_ROOT/bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP_ROOT/bin/claude"
 chmod +x "$TMP_ROOT/bin/claude"
 export PATH="$TMP_ROOT/bin:$PATH"
 
-# Hermetic shared WSH preflight: both policy values are absent and the fake
-# windowless host accepts the zero-exit smoke .vbs.
 FAKE_WSCRIPT="$TMP_ROOT/wscript-fake.exe"
 printf '#!/bin/sh\nexit 0\n' > "$FAKE_WSCRIPT"
 chmod +x "$FAKE_WSCRIPT"
@@ -173,15 +134,8 @@ chmod +x "$FAKE_WSH_POWERSHELL"
 export CADENCE_WSCRIPT_BIN="$FAKE_WSCRIPT"
 export CADENCE_WSH_POWERSHELL="$FAKE_WSH_POWERSHELL"
 
-# Redirect the workspace-trust pre-seed (cmd_arm pre-trusts the
-# vault) at a throwaway config so non-dry-run arm tests never
-# mutate the operator's real ~/.claude.json.
 export WORKSPACE_TRUST_CONFIG="$TMP_ROOT/claude-trust.json"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP_ROOT/flow-runs.jsonl"
-# A failing fired runner appends to the cadence alert file and
-# sends one deduped Telegram DM through cadence-alert.sh. Every seam points into
-# the temp tree, and the sender is a recorder, so no fire here ever writes
-# ~/.himmel/state or reaches the real bridge.
 export CADENCE_ALERT_FILE="$TMP_ROOT/cadence-alerts.log"
 export CADENCE_ALERT_DEDUPE_DIR="$TMP_ROOT/cadence-alert-sent"
 export CADENCE_ALERT_SEND_FAILED_MARK="$TMP_ROOT/send-failed-mark"
@@ -193,27 +147,12 @@ export CADENCE_ALERT_SEND_CMD="$TMP_ROOT/alert-send-rec"
 VAULT="$TMP_ROOT/vault"
 mkdir -p "$VAULT"
 
-# Word-bounded headless claude invocation (`-p` / `--print` / `--bg`).
 HEADLESS_RE='(^|[^A-Za-z0-9_-])claude[[:space:]]+(-p|--print|--bg)($|[^A-Za-z0-9_-])'
 
-# ============================================================================
-# default_vault unit — cross-platform default --vault resolution.
-# Pure (reads only env + cygpath), so it runs on EVERY platform: extract the
-# function from the script and call it under controlled env. Pins: (1)
-# LUNA_VAULT_PATH wins; (2) POSIX shape (USERPROFILE unset) is $HOME-based,
-# unchanged; (3) on Windows Git-Bash the Windows profile (USERPROFILE via
-# cygpath) wins over the MSYS $HOME — the exact failure the bare $HOME default
-# hit (vault resolved to /home/<user>/Documents/luna, not the real profile).
-# ============================================================================
 echo "TEST: default_vault resolves the cross-platform default vault"
-# default_vault delegates the home part to resolve_user_home, so
-# extract BOTH functions for the standalone call.
 DV_SRC="$(sed -n '/^resolve_user_home()/,/^}/p' "$HOME_LIB"; sed -n '/^default_vault()/,/^}/p' "$HOME_LIB")"
 run_dv() { env "$@" bash -c "$DV_SRC"$'\n'"default_vault"; }
 
-# USERPROFILE set too, so this proves LUNA_VAULT_PATH wins even when the
-# Windows branch would otherwise fire — platform-independently (on POSIX
-# USERPROFILE would otherwise be unset and only the $HOME branch tested).
 dv_a=$(run_dv LUNA_VAULT_PATH="/some/explicit/vault" USERPROFILE='C:\Users\x')
 assert_contains "default_vault honors LUNA_VAULT_PATH" "/some/explicit/vault" "$dv_a"
 assert_not_contains "LUNA_VAULT_PATH used verbatim (no Documents/luna append)" "Documents/luna" "$dv_a"
@@ -221,9 +160,6 @@ assert_not_contains "LUNA_VAULT_PATH used verbatim (no Documents/luna append)" "
 dv_b=$(run_dv -u LUNA_VAULT_PATH -u USERPROFILE HOME="/posix/home")
 assert_contains "default_vault POSIX shape is \$HOME/Documents/luna" "/posix/home/Documents/luna" "$dv_b"
 
-# Last-resort fallback: HOME + USERPROFILE both unset -> /tmp (the documented
-# floor). Locks the ${HOME:-${USERPROFILE:-/tmp}} chain against an accidental
-# drop of the /tmp guard.
 dv_d=$(run_dv -u LUNA_VAULT_PATH -u USERPROFILE -u HOME)
 assert_contains "default_vault falls back to /tmp when HOME+USERPROFILE unset" "/tmp/Documents/luna" "$dv_d"
 
@@ -235,13 +171,6 @@ else
     echo "  SKIP: default_vault Windows-profile case (cygpath absent — POSIX host)"
 fi
 
-# ============================================================================
-# resolve_user_home unit — the shared home resolver that ALSO
-# backs the BAT_DIR default ($(resolve_user_home)/.claude/pipeline-cadence).
-# Pins the same cross-platform contract directly on the helper so a BAT_DIR
-# regression (runners landing under the MSYS home on Windows) is caught even
-# though BAT_DIR itself is computed at script load.
-# ============================================================================
 echo "TEST: resolve_user_home resolves the cross-platform user home"
 RUH_SRC="$(sed -n '/^resolve_user_home()/,/^}/p' "$HOME_LIB")"
 run_ruh() { env "$@" bash -c "$RUH_SRC"$'\n'"resolve_user_home"; }
@@ -261,18 +190,9 @@ else
     echo "  SKIP: resolve_user_home Windows-profile case (cygpath absent — POSIX host)"
 fi
 
-# ============================================================================
-# POSIX (cron) suite. Runs on EVERY platform: the cron code
-# path is forced via an OSTYPE override + the PIPELINE_CRONTAB seam.
-# ============================================================================
-
 CSTATE="$TMP_ROOT/cron-state"
 mkdir -p "$CSTATE"
 
-# Fake crontab: persists the installed tab at $CSTATE/crontab. Mimics
-# real crontab signatures: -l with no tab installed prints "no crontab
-# for <user>" to stderr + rc=1; `crontab -` installs from stdin.
-# Failure-injection seams via marker files (see each test).
 FAKE_CRONTAB="$TMP_ROOT/crontab-fake.sh"
 cat >"$FAKE_CRONTAB" <<FAKE
 #!/usr/bin/env bash
@@ -322,15 +242,11 @@ run_cron() {
         PIPELINE_BAT_DIR="$CRON_DIR" bash "$SCRIPT" "$@"
 }
 
-# Test C0: usage errors (subcommand parsing precedes the platform case) --------
-
 echo "TEST: missing / unknown subcommand rejected"
 rc=0; out=$(run_cron 2>&1) || rc=$?
 assert_rc "no subcommand -> rc 1" 1 "$rc"
 rc=0; out=$(run_cron frobnicate 2>&1) || rc=$?
 assert_rc "unknown subcommand -> rc 1" 1 "$rc"
-
-# Test C1: status with no crontab installed ----------------------------------
 
 echo "TEST: cron status with no crontab installed"
 out=$(run_cron status)
@@ -339,8 +255,6 @@ assert_contains "cron harvest not armed"    "not armed  HIMMEL-Pipeline-Harvest"
 assert_contains "cron harvest not-armed summary names the full daily chain" "-> /harvest-clips + /triage-clips + /ig-media-enrich" "$out"
 assert_contains "cron synthesize not armed" "not armed  HIMMEL-Pipeline-Synthesize" "$out"
 assert_contains "cron health not armed"     "not armed  HIMMEL-Pipeline-Health"     "$out"
-
-# Test C12: shared validation wired into the cron path -----------------------
 
 echo "TEST: cron arm rejects invalid input (shared validation)"
 rc=0; out=$(run_cron arm --vault "$VAULT" --fetch-health-time 24:61 2>&1) || rc=$?
@@ -352,17 +266,9 @@ assert_rc "cron bad --synth-time -> rc 1" 1 "$rc"
 rc=0; out=$(run_cron arm --vault "$VAULT" --ig-limit abc 2>&1) || rc=$?
 assert_rc "cron bad --ig-limit (abc) -> rc 1" 1 "$rc"
 assert_contains "cron bad --ig-limit message names flag" "--ig-limit must be a non-negative integer" "$out"
-# --synth-day removed (synthesize is daily). Model pins must be
-# non-empty.
 rc=0; out=$(run_cron arm --vault "$VAULT" --synth-day mon 2>&1) || rc=$?
 assert_rc "cron removed --synth-day -> rc 1" 1 "$rc"
 assert_contains "cron --synth-day message points at daily" "daily now" "$out"
-# --health-day defaults to weekly (cadence audit 2026-08-23): four days of vault-lint moving
-# 363 -> 369 findings did not justify a daily health worker, so it is weekly again.
-# A lowercase spelling is accepted and canonicalised;
-# a non-DOW value is still rejected outright rather than silently ignored.
-# --dry-run on the valid case so the rejection block leaves nothing armed --
-# an actually-armed cron here would trip the dedup guard in the next test.
 rc=0; out=$(run_cron arm --vault "$VAULT" --health-day sun --dry-run 2>&1) || rc=$?
 assert_rc "cron --health-day sun accepted" 0 "$rc"
 assert_contains "cron --health-day sun -> weekly Sunday entry" "00 04 * * 0" "$out"
@@ -377,21 +283,16 @@ assert_rc "cron empty --health-model -> rc 1" 1 "$rc"
 rc=0; out=$(run_cron arm --vault "$VAULT" --harvest-model "" 2>&1) || rc=$?
 assert_rc "cron empty --harvest-model -> rc 1" 1 "$rc"
 assert_contains "cron empty --harvest-model message names the flag + grammar" "--harvest-model must match [A-Za-z0-9][A-Za-z0-9._:-]*" "$out"
-# A model value carrying " and & must be rejected by the grammar gate; the
-# message names the offending flag, the grammar and the value.
 rc=0; out=$(run_cron arm --vault "$VAULT" --harvest-model 'a"&b' 2>&1) || rc=$?
 assert_rc "cron hostile --harvest-model (\" and &) -> rc 1" 1 "$rc"
 assert_contains "cron hostile model message names the flag" "--harvest-model" "$out"
 assert_contains "cron hostile model message names the grammar" "[A-Za-z0-9][A-Za-z0-9._:-]*" "$out"
 assert_contains "cron hostile model message echoes the offending value" "a\"&b" "$out"
-# Whitespace-only slips a bare [ -z ] check; the grammar rejects it.
 rc=0; out=$(run_cron arm --vault "$VAULT" --harvest-model " " 2>&1) || rc=$?
 assert_rc "cron whitespace-only --harvest-model -> rc 1" 1 "$rc"
 assert_contains "cron whitespace model message names the flag" "--harvest-model" "$out"
 rc=0; out=$(run_cron arm --vault "$TMP_ROOT/does-not-exist" 2>&1) || rc=$?
 assert_rc "cron missing vault dir -> rc 1" 1 "$rc"
-
-# Test C2: arm --dry-run touches nothing --------------------------------------
 
 echo "TEST: cron arm --dry-run prints plan, installs nothing"
 out=$(run_cron arm --vault "$VAULT" --dry-run)
@@ -416,13 +317,10 @@ else
     fail "dry-run wrote runners" "$(ls "$CRON_DIR")"
 fi
 
-# Test C3: arm installs marker-tagged entries, preserves unrelated lines ------
-
 echo "TEST: cron arm installs entries with defaults, preserves unrelated lines"
 printf '5 5 * * * /usr/bin/true # keep-me\n' > "$CSTATE/crontab"
 out=$(run_cron arm --vault "$VAULT")
 assert_contains "cron arm banner" "PIPELINE CADENCE ARMED" "$out"
-# The real (non-dry-run) arm pre-trusts the vault in the (temp) config.
 if command -v node >/dev/null 2>&1; then
     trust=$(WT_F="$WORKSPACE_TRUST_CONFIG" WT_K="$VAULT" node -e 'try{const j=JSON.parse(require("fs").readFileSync(process.env.WT_F,"utf8"));process.stdout.write(String(j.projects&&j.projects[process.env.WT_K]&&j.projects[process.env.WT_K].hasTrustDialogAccepted))}catch(e){process.stdout.write("ERR")}')
     assert_contains "cron arm pre-trusts vault in config" "true" "$trust"
@@ -444,7 +342,6 @@ assert_contains "weekly health entry SUN 04:00"   "00 04 * * 0" "$tab"
 assert_contains "harvest entry marker-tagged" "# HIMMEL-Pipeline-Harvest"     "$tab"
 assert_contains "synth entry marker-tagged"  "# HIMMEL-Pipeline-Synthesize" "$tab"
 assert_contains "health entry marker-tagged" "# HIMMEL-Pipeline-Health"     "$tab"
-# Every armed entry is recorded as a `job register` row.
 jobs=$( . "$SCRIPT_DIR/../lib/provenance.sh" && . "$SCRIPT_DIR/../lib/provenance-read.sh" && prov_read_load >/dev/null && prov_read_units --kind job | jq -r '"\(.unit) ours=\(.ours) scheduler=\(.fields.scheduler)"' | LC_ALL=C sort )
 assert_contains "arm recorded all four pipeline jobs (ours, cron)" \
     "HIMMEL-Pipeline-FetchHealth ours=true scheduler=cron
@@ -461,17 +358,11 @@ else
     fail "runner .sh files missing or not executable" "$(ls -l "$CRON_DIR" 2>/dev/null || true)"
 fi
 
-# Test C4: runner .sh is interactive-claude shaped -----------------------------
-
 echo "TEST: runner .sh is bounded interactive claude (no headless flags)"
 fetch_health_sh=$(cat "$CRON_DIR/pipeline-fetch-health.sh" 2>/dev/null || echo MISSING)
 harvest_sh=$(cat "$CRON_DIR/pipeline-harvest.sh" 2>/dev/null || echo MISSING)
 synth_sh=$(cat "$CRON_DIR/pipeline-synthesize.sh" 2>/dev/null || echo MISSING)
 health_sh=$(cat "$CRON_DIR/pipeline-health.sh" 2>/dev/null || echo MISSING)
-# The expected version is SOURCED, never retyped: this suite
-# bounced on a hardcoded 14 the moment the constant moved to 15, which is a
-# test maintenance cost with no coverage value -- the assertion that matters is
-# "the runner stamps the CURRENT format", not "the runner stamps 14".
 # shellcheck source=../lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$(dirname "$0")/../lib/cadence-format.sh"
@@ -482,30 +373,14 @@ assert_not_contains "fetch-health runner invokes no claude" "claude --model" "$f
 assert_contains "fetch-health runner restores arming PATH" '; export PATH' "$fetch_health_sh"
 assert_contains "fetch-health runner guards the repo .env source" '] && . ' "$fetch_health_sh"
 assert_contains "fetch-health runner .env source targets the repo env file" '/.env' "$fetch_health_sh"
-# The worker writes the same flow-run ledger rows as the claude workers,
-# so a FetchHealth run that stops firing is detectable as a MISSING row rather
-# than being indistinguishable from a cadence that was never armed.
 assert_contains "fetch-health runner opens a flow-run ledger row" '--append-start pipeline-fetch-health' "$fetch_health_sh"
 assert_contains "fetch-health runner closes the flow-run ledger row" '--append-end pipeline-fetch-health' "$fetch_health_sh"
 assert_contains "fetch-health runner names the worker's task in the start row" 'HIMMEL-Pipeline-FetchHealth' "$fetch_health_sh"
 # shellcheck disable=SC2016  # the runner's own $_rc, asserted as literal emitted text
 assert_contains "fetch-health runner derives the outcome from the probe rc" '_flow_outcome=complete; [ "$_rc" = 0 ] || _flow_outcome=error' "$fetch_health_sh"
 
-# Test C4d: fetch-health runner PATH export restores binary resolution under
-# cron's empty environment. The real failure mode: cron runs
-# with PATH=/usr/bin:/bin and no user env, so the probes' shelled-out CLIs
-# (gallery-dl, twitter, gh) vanish and every night is a false exit 1. The
-# emitted runner bakes the arming shell's PATH in, so a binary present at arm
-# time stays resolvable when the ambient PATH is stripped. Host-gated (needs
-# `env -i` + /bin/sh); the emission asserts above run on every host.
 echo "TEST: fetch-health runner PATH export resolves a probe binary under env -i"
 if command -v env >/dev/null 2>&1 && [ -x /bin/sh ]; then
-    # Clean POSIX stub dir + a probe-shaped binary on it. cygpath -u (when
-    # available) keeps the dir POSIX-form: a C:/ mixed-form PATH entry splits on
-    # the drive colon under plain /bin/sh and silently never resolves (the same
-    # trap the C15 claude-stub arm avoids). The stub dir leads a clean PATH baked
-    # with the emitter's own printf %q pattern, so the fixture exercises the real
-    # emit form independent of the host's ambient PATH.
     stub_dir="$TMP_ROOT/c4d-stubbin"
     mkdir -p "$stub_dir"
     if command -v cygpath >/dev/null 2>&1; then stub_dir=$(cygpath -u "$stub_dir"); fi
@@ -522,8 +397,6 @@ if command -v env >/dev/null 2>&1 && [ -x /bin/sh ]; then
     } > "$with_export"
     printf '#!/bin/sh\ncommand -v fetch-health-probe-stub >/dev/null 2>&1\n' > "$without_export"
     chmod +x "$with_export" "$without_export"
-    # Pass ONLY if the export makes the stub resolve AND, without it, it can't —
-    # proving resolution rides on the emitted PATH line, not ambient PATH.
     if env -i /bin/sh "$with_export" >/dev/null 2>&1 && ! env -i /bin/sh "$without_export" >/dev/null 2>&1; then
         pass "fetch-health runner PATH export restores binary resolution under env -i"
     else
@@ -535,19 +408,10 @@ fi
 assert_contains "harvest runner stamps the format version" "# himmel-cadence-runner-format: $FMT" "$harvest_sh"
 assert_contains "synth runner stamps the format version"   "# himmel-cadence-runner-format: $FMT" "$synth_sh"
 assert_contains "health runner stamps the format version"  "# himmel-cadence-runner-format: $FMT" "$health_sh"
-# Same PATH-snapshot shape assertion as fetch-health above, but against the
-# REAL emit_runner output (not a reconstructed shape):
-# the old node-dir-only line was `export PATH=<node_dir>:$PATH` (no leading
-# semicolon), so this distinguishes the fix's `PATH=<snapshot>; export PATH`
-# shape from a regression back to the old prepend-only line.
 assert_contains "harvest runner restores arm-time PATH snapshot" '; export PATH' "$harvest_sh"
 assert_contains "synth runner restores arm-time PATH snapshot"   '; export PATH' "$synth_sh"
 assert_contains "health runner restores arm-time PATH snapshot"  '; export PATH' "$health_sh"
 
-# SCRUM-4: on macOS the interactive login sits in the Keychain, which cron
-# cannot read, so every scheduled claude run said "Not logged in". Each claude
-# runner loads CLAUDE_CODE_OAUTH_TOKEN from an operator-owned token file when
-# the variable is unset; the fetch-health runner never launches claude.
 echo "TEST: claude runners load the OAuth token from a file, fetch-health does not (SCRUM-4)"
 if [ "$FMT" -ge 24 ]; then pass "runner format is at least v24 (token-file load)"; else fail "runner format is $FMT, want >= 24"; fi
 for _w in harvest synth health; do
@@ -558,8 +422,6 @@ for _w in harvest synth health; do
     assert_contains "$_w runner honours HIMMEL_CLAUDE_TOKEN_FILE" 'HIMMEL_CLAUDE_TOKEN_FILE' "$_rsh"
 done
 assert_not_contains "fetch-health runner has no token-file load" 'CLAUDE_CODE_OAUTH_TOKEN' "$fetch_health_sh"
-# Run ONLY the generated snippet, pulled out of the real harvest runner, under
-# /bin/sh with a minimal env. The probe prints what a child process inherits.
 tok_snippet="$TMP_ROOT/token-snippet.sh"
 awk '/^if \[ -z "\$\{CLAUDE_CODE_OAUTH_TOKEN/{p=1} p{print} p&&/^fi$/{exit}' "$CRON_DIR/pipeline-harvest.sh" > "$tok_snippet"
 tok_probe="$TMP_ROOT/token-probe.sh"
@@ -577,8 +439,6 @@ assert_rc "variable already set -> not overwritten" "<already-set>" "$(run_token
 assert_contains "harvest runner cds into vault" "cd $VAULT || {" "$harvest_sh"
 assert_contains "harvest runner runs /harvest-clips" "/harvest-clips" "$harvest_sh"
 assert_contains "harvest runner chains /triage-clips" "/triage-clips" "$harvest_sh"
-# The sh runner embeds the prompt via printf %q, which backslash-escapes
-# spaces - strip the escapes before multi-word prompt assertions.
 harvest_sh_plain=${harvest_sh//\\/}
 assert_contains "harvest runner chains /ig-media-enrich default limit" "/ig-media-enrich --limit 10" "$harvest_sh_plain"
 assert_contains "harvest runner passes --include-evidence to /ig-media-enrich" "/ig-media-enrich --limit 10 --include-evidence" "$harvest_sh_plain"
@@ -610,8 +470,6 @@ if command -v jq >/dev/null 2>&1; then
 else
     echo "  SKIP: cadence hook grant rows (jq absent)"
 fi
-# A backlog left for later nights is not a failure. The 04:47 run
-# withheld the marker over the X backlog and 3 slides-pending-digest IG clips.
 assert_contains "harvest DONE: a remaining backlog still completes" "A backlog left for later runs is not unfinished work" "$harvest_sh_plain"
 assert_contains "harvest DONE: backlog is reported, not withheld" "report the remaining counts and still print the marker" "$harvest_sh_plain"
 assert_contains "harvest DONE: a real step failure withholds it" "Withhold the marker only when a step itself failed or aborted" "$harvest_sh_plain"
@@ -648,8 +506,6 @@ for what in harvest synth health; do
     # shellcheck disable=SC2016  # the runner's own $_flow_outcome/$_rc, asserted as literal emitted text
     assert_contains "$what runner raises a no-op worker (rc 0, not complete) to exit 3" 'if [ "$_rc" = 0 ] && [ "$_flow_outcome" != complete ]; then exit 3; fi' "$body"
 done
-# Every CLAUDE worker (not just harvest) carries the bounded
-# retry/resume wrapper — same emitter, so all three or none.
 # shellcheck disable=SC2016  # literal $_attempt/$_rc needles — the runner expands them at fire time
 for what in harvest synth health; do
     body=$(eval "printf '%s' \"\$${what}_sh\"")
@@ -669,13 +525,6 @@ for what in harvest synth health; do
     fi
 done
 
-# Test C4e: runner_path_snapshot unit — the shared helper both
-# emitters call. Pure (string-only), so extract it the way
-# default_vault is tested above and call it standalone. Pins: (1) a node_dir
-# NOT already in the snapshot gets prepended (keeps #317's guarantee: nvm-
-# managed node found under cron's minimal PATH); (2) a node_dir ALREADY in the
-# snapshot is not prepended again (no duplicate PATH entry).
-# ============================================================================
 echo "TEST: runner_path_snapshot prepends node_dir only when missing"
 RPS_SRC="$(sed -n '/^runner_path_snapshot()/,/^}/p' "$SCRIPT")"
 run_rps() { bash -c "$RPS_SRC"$'\n'"runner_path_snapshot \"\$1\" \"\$2\"" _ "$1" "$2"; }
@@ -698,14 +547,6 @@ fi
 rps_no_node=$(run_rps "/usr/bin:/bin" "")
 assert_contains "runner_path_snapshot with no node_dir echoes the snapshot as-is" "/usr/bin:/bin" "$rps_no_node"
 
-# Test C4f: emitted runner PATH line resolves a stub tool that lives ONLY in
-# a fixture ~/.local/bin-shaped dir under env -i. RED control:
-# the OLD emit_runner line (`export PATH=<node_dir>:$PATH`, prepending only
-# node's directory) must FAIL this — it never puts the fixture dir on PATH at
-# all — proving the regression this ticket fixes stays caught. The fixture
-# dir is synthetic (never this station's real PATH); node_dir is a synthetic
-# path too, so the RED control needs no real node install.
-# ============================================================================
 echo "TEST: emitted runner PATH line resolves an arm-time-only ~/.local/bin stub under env -i (RED control)"
 if command -v env >/dev/null 2>&1 && [ -x /bin/sh ]; then
     localbin_dir="$TMP_ROOT/c4f-localbin"
@@ -717,10 +558,6 @@ if command -v env >/dev/null 2>&1 && [ -x /bin/sh ]; then
     fake_node_dir="$TMP_ROOT/c4f-fake-node-bin"
     mkdir -p "$fake_node_dir"
 
-    # Snapshot PATH exactly as cmd_arm computes it: the fixture ~/.local/bin
-    # dir is on the arming PATH (as it would be for a real `uv tool install`),
-    # node's dir is not — so the fix must fold node_dir in via
-    # runner_path_snapshot while STILL carrying the fixture dir through.
     arm_time_path="$localbin_dir:/usr/bin:/bin"
     q_new_path=$(run_rps "$arm_time_path" "$fake_node_dir")
     new_shape="$TMP_ROOT/c4f-new-shape.sh"
@@ -731,8 +568,6 @@ if command -v env >/dev/null 2>&1 && [ -x /bin/sh ]; then
     } > "$new_shape"
     chmod +x "$new_shape"
 
-    # OLD shape (pre-fix emit_runner): node-dir-only prepend, never touches the
-    # fixture dir — this is the exact line the snapshot replaces.
     q_old_node_dir=$(printf '%q' "$fake_node_dir")
     old_shape="$TMP_ROOT/c4f-old-shape.sh"
     {
@@ -757,9 +592,6 @@ else
     pass "emitted runner PATH-snapshot env -i execution skipped (host lacks env -i / /bin/sh)"
 fi
 
-# Test C4c: per-worker --model pins — every runner carries an
-# explicit --model right after the binary so the cadence never inherits the
-# operator's saved default tier. Defaults: harvest/synth=claude-sonnet-5-5, health=haiku.
 echo "TEST: cron runners carry the per-worker --model pin"
 assert_contains "harvest runner pins --model claude-sonnet-5-5" "--model claude-sonnet-5-5" "$harvest_sh"
 assert_contains "synth runner pins --model claude-sonnet-5-5"   "--model claude-sonnet-5-5" "$synth_sh"
@@ -769,11 +601,6 @@ echo "TEST: cron runners omit the print-only bg-wait ceiling override"
 assert_not_contains "harvest runner omits bg-wait ceiling override" "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS" "$harvest_sh"
 assert_not_contains "synth runner omits bg-wait ceiling override"   "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS" "$synth_sh"
 assert_not_contains "health runner omits bg-wait ceiling override"  "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS" "$health_sh"
-
-# Test C4a2: every claude worker gates before it spends ------
-# The audit finding this closes: `grep -c bank-preflight pipeline-cadence.sh`
-# was 0 while three claude workers fired nightly. These assertions are the reason
-# a future refactor cannot quietly drop the guard again.
 
 echo "TEST: cron claude runners preflight the bank, attribute the worker, pin the mode"
 for _worker in harvest:pipeline-harvest synth:pipeline-synthesize health:pipeline-health; do
@@ -785,16 +612,12 @@ for _worker in harvest:pipeline-harvest synth:pipeline-synthesize health:pipelin
     assert_contains "$_name runner pins --permission-mode" "--permission-mode" "$_body"
     assert_not_contains "$_name runner never bypasses permissions" "bypassPermissions" "$_body"
 done
-# Only the synthesize worker is input-gated: harvest drains an inbox that fills
-# every day, and health lints the whole vault regardless of clip flow.
 assert_contains "synth runner runs the input gate" "synth-input-check.sh" "$synth_sh"
 assert_contains "synth runner skips on NONE" "NONE" "$synth_sh"
 assert_contains "synth runner logs the skip marker" "PIPELINE-WORKER-SKIPPED" "$synth_sh"
 assert_contains "synth runner stamps a completed worker" "--stamp" "$synth_sh"
 assert_not_contains "harvest runner is not input-gated" "synth-input-check.sh" "$harvest_sh"
 assert_not_contains "health runner is not input-gated" "synth-input-check.sh" "$health_sh"
-
-# Test C4b: --settings injection wires the auto-approve hook -------
 
 echo "TEST: cron runners inject --settings + fragment wires auto-approve hook"
 assert_contains "harvest runner injects --settings" "--settings" "$harvest_sh"
@@ -814,11 +637,6 @@ if command -v jq >/dev/null 2>&1; then
     else
         fail "fragment JSON does not wire a PreToolUse Bash hook" "$frag_body"
     fi
-    # Two cadence-scoped controls are wired AHEAD of
-    # auto-approve, so auto-approve is no longer hooks[0]. Take the LAST entry
-    # (its documented slot) for the path assertions below, and assert the whole
-    # ORDER separately — deny-background must precede the allow, and
-    # auto-approve stays last.
     hookcmd=$(printf '%s' "$frag_body" | jq -r '.hooks.PreToolUse[0].hooks[-1].command' 2>/dev/null || echo "")
     hookorder=$(printf '%s' "$frag_body" | jq -r '[.hooks.PreToolUse[0].hooks[].command | gsub("\"";"") | sub("^.*/"; "")] | join(",")' 2>/dev/null || echo "")
     if [ "$hookorder" = "cadence-deny-background.sh,cadence-approve-engines.sh,auto-approve-safe-bash.sh" ]; then
@@ -826,9 +644,6 @@ if command -v jq >/dev/null 2>&1; then
     else
         fail "fragment PreToolUse hook order is wrong" "$hookorder"
     fi
-    # Every hook above matches Bash only, so the PowerShell tool is
-    # an unguarded second shell in a cadence session — the health worker emitted the
-    # vault-lint engine through it and parked. A second matcher block denies it.
     pwshorder=$(printf '%s' "$frag_body" | jq -r '[.hooks.PreToolUse[] | select(.matcher == "PowerShell") | .hooks[].command | gsub("\"";"") | sub("^.*/"; "")] | join(",")' 2>/dev/null || echo "")
     if [ "$pwshorder" = "cadence-deny-powershell.sh" ]; then
         pass "fragment wires a PowerShell matcher denying the PowerShell tool"
@@ -839,10 +654,6 @@ else
     hookcmd="$frag_body"
 fi
 assert_contains "fragment command references auto-approve-safe-bash" "auto-approve-safe-bash.sh" "$hookcmd"
-# Every command must invoke an ABSOLUTE, quoted interpreter — a
-# bare `bash` resolves to the System32 WSL stub under raw CreateProcess order
-# and cannot read a C:/... path. Assert over the whole fragment body so a new
-# command added later cannot reintroduce the bare form unnoticed.
 case "$frag_body" in
     *'"command": "bash '*) fail "fragment emits a bare 'bash ' interpreter token" "$frag_body" ;;
     *)                     pass "fragment emits no bare 'bash ' interpreter token" ;;
@@ -851,15 +662,11 @@ case "$frag_body" in
     *[Ss]ystem32*) fail "fragment resolved the interpreter to the System32 WSL stub" "$frag_body" ;;
     *)             pass "fragment interpreter is not the System32 WSL stub" ;;
 esac
-# The referenced hook must be an ABSOLUTE path that actually exists on disk.
-# Both the interpreter and the hook arg are quoted, so strip the leading
-# quoted interpreter AND the quotes around the arg to isolate the path.
 hookpath=$(printf '%s' "$hookcmd" | sed -n 's/^"[^"]*" "\(.*\)"$/\1/p')
 case "$hookpath" in
     /*|?:/*) pass "fragment references the hook by absolute path" ;;
     *)       fail "fragment hook path is not absolute" "$hookpath" ;;
 esac
-# Resolve to a checkable path (mixed C:/ form maps back through cygpath on Win).
 hookpath_check="$hookpath"
 if command -v cygpath >/dev/null 2>&1; then hookpath_check=$(cygpath -u "$hookpath" 2>/dev/null || printf '%s' "$hookpath"); fi
 if [ -f "$hookpath_check" ]; then
@@ -868,8 +675,6 @@ else
     fail "fragment hook path does not resolve to a file" "$hookpath_check"
 fi
 
-# The fragment force-enables obsidian-triage@himmel so the nightly
-# cadence stays live even when the operator disables the plugin interactively.
 if command -v jq >/dev/null 2>&1; then
     if printf '%s' "$frag_body" | jq -e '.enabledPlugins["obsidian-triage@himmel"] == true' >/dev/null 2>&1; then
         pass "fragment force-enables obsidian-triage@himmel"
@@ -880,10 +685,6 @@ else
     assert_contains "fragment force-enables obsidian-triage" "obsidian-triage@himmel" "$frag_body"
 fi
 
-# The 2026-10-03 harvest's Skill call came back
-# toolDenialKind=user-rejected. A headless cadence session has nobody to answer
-# a permission ask, so every obsidian-triage command a worker prompt names needs an
-# explicit allow, plus Read of the plugin's command files as the fallback.
 for _allow in \
     'Skill(obsidian-triage:harvest-clips)' 'Skill(obsidian-triage:triage-clips)' \
     'Skill(obsidian-triage:ig-media-enrich)' 'Skill(obsidian-triage:x-media-enrich)' \
@@ -902,28 +703,9 @@ do
     fi
 done
 
-# Test C4d: readability warnings for the two S2a/S2b cadence-scoped hooks ----
-# AUTO_APPROVE_HOOK gets a `[ -r ] || echo WARN` in cmd_arm, and the two hooks
-# emit_settings_fragment wires beside it (cadence-deny-background.sh,
-# cadence-approve-engines.sh) need the same check. A missing hook file at
-# fire time makes that hook process fail to start; Claude Code treats a
-# non-2 exit as NON-BLOCKING, so the cadence session runs with that hook's
-# protection silently absent — exactly the permission surface these hooks
-# guard.
-#
-# Arm derives the hooks dir from pipeline-cadence.sh's OWN
-# location (HIMMEL_ROOT -> AUTO_APPROVE_HOOK's sibling dir), so the mutation
-# runs against a SANDBOX COPY of the script tree (build_hook_sandbox) and the
-# SANDBOX hook is hidden — never the tracked file. Moving the
-# real hook and leaning on `trap cleanup EXIT` to restore it would fail, since SIGKILL / a
-# host crash defeats the trap and leaves live cadence protections missing from
-# the working tree. (The shell-suite runner waits for each suite — sequential,
-# not concurrent — against one shared tree with no per-suite isolation, so a
-# crash-mid-mutation is exposed to every later step, not just this suite.) A
-# crash here can damage only the throwaway sandbox under $TMP_ROOT.
 SB_CRON="$TMP_ROOT/hook-sb-cron"
 SB_CRON_SCRIPT="$(build_hook_sandbox "$SB_CRON")"
-SB_CRON_HOOKS="$(cd "$SB_CRON/scripts/hooks" && pwd)"   # POSIX form, as arm emits it
+SB_CRON_HOOKS="$(cd "$SB_CRON/scripts/hooks" && pwd)"
 sb_cron() {
     env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" \
         PIPELINE_BAT_DIR="$CRON_DIR" bash "$SB_CRON_SCRIPT" "$@"
@@ -946,8 +728,6 @@ out=$(sb_cron arm --vault "$VAULT" --force --dry-run 2>&1)
 assert_not_contains "cron arm silent on deny-background hook when present" "deny-background hook not readable" "$out"
 assert_not_contains "cron arm silent on approve-engines hook when present" "approve-engines hook not readable" "$out"
 
-# Test C5: status after arm ----------------------------------------------------
-
 echo "TEST: cron status reflects armed entries"
 out=$(run_cron status)
 assert_contains "cron fetch-health armed" "ARMED      HIMMEL-Pipeline-FetchHealth" "$out"
@@ -957,10 +737,6 @@ assert_contains "cron synthesize armed" "ARMED      HIMMEL-Pipeline-Synthesize" 
 assert_contains "cron health armed"     "ARMED      HIMMEL-Pipeline-Health"     "$out"
 assert_contains "cron status daily row mentions ig-media-enrich" "/ig-media-enrich" "$out"
 assert_contains "cron status surfaces run log state" "run log" "$out"
-# Status parses the --model pin back out of each runner so an
-# armed-but-wrong-model cadence is visible. Scope each pin to its OWN status
-# line — harvest and synth are both [model: sonnet], so a whole-output check
-# would pass even if one worker's pin were wrong or missing.
 harvest_line=$(printf '%s\n' "$out" | grep 'HIMMEL-Pipeline-Harvest')
 synth_line=$(printf '%s\n' "$out"   | grep 'HIMMEL-Pipeline-Synthesize')
 health_line=$(printf '%s\n' "$out"  | grep 'HIMMEL-Pipeline-Health')
@@ -969,32 +745,17 @@ assert_contains "cron harvest status shows model pin" "[model: claude-sonnet-5-5
 assert_contains "cron synth status shows model pin"   "[model: claude-sonnet-5-5]" "$synth_line"
 assert_contains "cron health status shows model pin"  "[model: haiku]"  "$health_line"
 
-# Test C5b: status_log rotated-log message (#299) ------------------------------
-# When .log is absent but .log.prev is present (post-rotation window before
-# a fresh fire creates the new .log), the message must reflect rotation —
-# NOT "absent — task has not fired yet" which is actively misleading.
-
 echo "TEST: status_log shows 'rotated' when .log absent but .log.prev present"
 printf 'prev run output\n' > "$CRON_DIR/pipeline-synthesize.log.prev"
 rm -f "$CRON_DIR/pipeline-synthesize.log"
 out=$(run_cron status)
 assert_contains "cron rotated-log message says rotated" "rotated" "$out"
-# The synth log line must say "rotated", not "absent — task has not fired yet".
-# (The health log legitimately says "absent" since neither .log nor .log.prev
-# exist for it — we only check the synth log line here.)
 if grepq "$(printf '%s\n' "$out" | grep -F "pipeline-synthesize.log ")" -F "absent — task has not fired yet"; then
     fail "cron synth rotated-log must not say 'absent'" "$(printf '%s\n' "$out" | grep -F 'pipeline-synthesize.log ')"
 else
     pass "cron synth rotated-log does not say 'absent'"
 fi
 rm -f "$CRON_DIR/pipeline-synthesize.log.prev"
-
-# Test C5c: a deleted runner file surfaces as [runner missing], NOT plain
-# ARMED. A scheduler entry whose generated runner file is
-# gone fires-and-fails every time — status must distinguish that from the
-# intentional pre-pin case (which exists on disk and is silent).
-# model_suffix backs cmd_status, so this covers the fix on every
-# supported platform.
 
 echo "TEST: cron armed task with runner file deleted shows [runner missing]"
 cp "$CRON_DIR/pipeline-synthesize.sh" "$CRON_DIR/pipeline-synthesize.sh.bak"
@@ -1004,13 +765,9 @@ assert_rc "cron runner-missing status does not error" 0 "$rc"
 synth_line=$(printf '%s\n' "$out" | grep 'HIMMEL-Pipeline-Synthesize')
 assert_contains "cron synth runner-missing shows [runner missing]" "[runner missing]" "$synth_line"
 assert_not_contains "cron synth runner-missing has no [model:] suffix" "[model:" "$synth_line"
-# Other workers untouched — harvest still shows its pin, proving the pinned /
-# runner-missing states are distinguished in one status output.
 harvest_line=$(printf '%s\n' "$out" | grep 'HIMMEL-Pipeline-Harvest')
 assert_contains "cron harvest still pinned while synth runner missing" "[model: claude-sonnet-5-5]" "$harvest_line"
 mv "$CRON_DIR/pipeline-synthesize.sh.bak" "$CRON_DIR/pipeline-synthesize.sh"
-
-# Test C6: re-arm without --force -> dedup block -------------------------------
 
 echo "TEST: cron re-arm without --force blocked (rc 3)"
 rc=0; out=$(run_cron arm --vault "$VAULT" 2>&1) || rc=$?
@@ -1022,8 +779,6 @@ else
     fail "entry count changed on blocked re-arm" "$(cat "$CSTATE/crontab")"
 fi
 
-# Test C7: re-arm --force with overrides ----------------------------------------
-
 echo "TEST: cron re-arm --force applies flag overrides"
 out=$(run_cron arm --vault "$VAULT" --force \
     --fetch-health-time 00:45 --harvest-time 01:15 --ig-limit 25 --synth-time 02:30 --health-time 05:00 --harvest-model opus 2>&1)
@@ -1031,7 +786,6 @@ tab=$(cat "$CSTATE/crontab" 2>/dev/null || echo MISSING)
 harvest_sh=$(cat "$CRON_DIR/pipeline-harvest.sh" 2>/dev/null || echo MISSING)
 assert_contains "cron daily fetch-health override"             "45 00 * * *" "$tab"
 assert_contains "cron daily harvest override"                  "15 01 * * *" "$tab"
-# %q-escaped prompt: strip backslashes for the multi-word assert.
 assert_contains "cron --ig-limit override reaches harvest runner" "/ig-media-enrich --limit 25" "${harvest_sh//\\/}"
 assert_contains "cron --harvest-model override reaches runner" "--model opus" "${harvest_sh//\\/}"
 assert_contains "cron daily synth override (time only, daily)" "30 02 * * *" "$tab"
@@ -1047,8 +801,6 @@ out=$(run_cron arm --vault "$VAULT" --force --ig-limit 0 --harvest-model opus 2>
 harvest_sh=$(cat "$CRON_DIR/pipeline-harvest.sh" 2>/dev/null || echo MISSING)
 assert_contains "cron --ig-limit 0 reaches harvest runner" "/ig-media-enrich --limit 0" "${harvest_sh//\\/}"
 
-# Test C14: dry-run disarm with armed entries prints DRY tail, touches nothing --
-
 echo "TEST: cron dry-run disarm prints DRY tail, touches nothing"
 out=$(run_cron disarm --dry-run)
 assert_contains "cron dry disarm lists removals" "would remove crontab entry" "$out"
@@ -1063,8 +815,6 @@ if [ -f "$CRON_DIR/pipeline-fetch-health.sh" ] && [ -f "$CRON_DIR/pipeline-harve
 else
     fail "dry-run disarm deleted runner .sh files"
 fi
-
-# Test C8: disarm + idempotent second disarm ------------------------------------
 
 echo "TEST: cron disarm removes entries + runners, keeps unrelated lines"
 out=$(run_cron disarm)
@@ -1085,8 +835,6 @@ fi
 rc=0; out=$(run_cron disarm) || rc=$?
 assert_rc "cron second disarm rc 0" 0 "$rc"
 assert_contains "cron second disarm is a no-op" "no-op" "$out"
-
-# Test C9: failing crontab -l is fail-CLOSED -------------------------------------
 
 echo "TEST: cron arm/status/disarm with failing crontab -l exit 2"
 touch "$CSTATE/fail-list"
@@ -1110,8 +858,6 @@ fi
 rm -f "$CSTATE/fail-list"
 run_cron disarm >/dev/null
 
-# Test C9b: crashed crontab -l (rc=255, EMPTY stderr) is NOT trusted-empty -------
-
 echo "TEST: cron disarm with crashed crontab -l (rc=255, empty stderr) exits 2"
 out=$(run_cron arm --vault "$VAULT")
 touch "$CSTATE/fail-list-255"
@@ -1125,8 +871,6 @@ else
 fi
 rm -f "$CSTATE/fail-list-255"
 run_cron disarm >/dev/null
-
-# Test C10: crontab install failure -> rc 4 ---------------------------------------
 
 echo "TEST: cron arm with failing crontab install exits 4"
 touch "$CSTATE/fail-write"
@@ -1148,8 +892,6 @@ if ! compgen -G "$CRON_DIR/*.tmp.*" >/dev/null; then
 else
     fail "staged .tmp runner litter left" "$(ls "$CRON_DIR")"
 fi
-# The settings fragment is staged + promoted on the SAME gate, so a
-# failed fresh arm must leave NO orphan cadence-settings.json (and no .tmp).
 if [ ! -f "$CRON_DIR/cadence-settings.json" ]; then
     pass "no orphan settings fragment on write failure"
 else
@@ -1157,11 +899,6 @@ else
 fi
 rm -f "$CSTATE/fail-write"
 run_cron disarm >/dev/null
-
-# Test C10b: --force re-arm with failing install leaves NO half-state ------------
-# Pins the stage-then-promote fix: cmd_arm must NOT overwrite the live
-# runners before cron_install succeeds — otherwise a failed install
-# leaves the OLD crontab live pointing at NEW-config runners, silently.
 
 echo "TEST: cron --force re-arm with failing install keeps old runners + entries"
 out=$(run_cron arm --vault "$VAULT")
@@ -1186,11 +923,6 @@ fi
 rm -f "$CSTATE/fail-write"
 run_cron disarm >/dev/null
 
-# Test C10c: disarm with failing install keeps entries + runners -----------------
-# Pins the ordering invariant: cron_install must succeed (exit 4
-# otherwise) BEFORE the `rm -f` of the runner files — the entries stay
-# live in the old crontab and must keep pointing at existing runners.
-
 echo "TEST: cron disarm with failing crontab install exits 4, keeps entries + runners"
 out=$(run_cron arm --vault "$VAULT")
 touch "$CSTATE/fail-write"
@@ -1210,8 +942,6 @@ fi
 rm -f "$CSTATE/fail-write"
 run_cron disarm >/dev/null
 
-# Test C11: hostile-but-legal vault dirname + runner dir can't inject -------------
-
 echo "TEST: cron entries + runner escape hostile vault/runner paths"
 EVIL_VAULT="$TMP_ROOT/va&ult \$X y"
 EVIL_DIR="$TMP_ROOT/cr%on rnr"
@@ -1229,11 +959,6 @@ assert_contains "space %q-escaped in entry" 'cr\%on\ rnr' "$tab"
 env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" \
     PIPELINE_BAT_DIR="$EVIL_DIR" bash "$SCRIPT" disarm >/dev/null
 
-# Test C11b: cron_escape rejects control characters (#311) ----------------------
-# bash's printf %q emits ANSI-C $'...' quoting for control chars, which
-# dash/sh can't parse at cron fire time. Arm with a BAT_DIR containing a
-# tab char — cron_escape must reject it with rc=2.
-
 echo "TEST: arm with control char in runner dir is rejected (rc 2)"
 CTRL_DIR="$TMP_ROOT/cron-ctrl-$(printf 'a\tb')"
 mkdir -p "$CTRL_DIR"
@@ -1242,23 +967,10 @@ rc=0; out=$(env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" \
 assert_rc "cron_escape rejects control char in runner path (rc 2)" 2 "$rc"
 assert_contains "cron_escape error mentions control characters" "control characters" "$out"
 
-# Test C15: the emitted runner .sh actually EXECUTES ------------------------------
-# Everything above asserts runner TEXT; this arms with a recording
-# `claude` stub first on PATH (so its absolute path gets baked into the
-# runner) and fires the runner with plain `sh`, locking the fire-time
-# behaviour: log creation + [fired] stamp, the whole prompt as ONE argv,
-# cwd resolved to the vault, .log -> .log.prev rotation on the second
-# fire. Hostile dirnames (& $ space) lock the %q escaping guarantee
-# through a real /bin/sh re-parse, not just through grep.
-
 echo "TEST: armed runner .sh executes end-to-end (recording claude stub)"
 FIRE_VAULT="$TMP_ROOT/fire va&ult \$Z dir"
 FIRE_DIR="$TMP_ROOT/fire rnr"
 mkdir -p "$FIRE_VAULT"
-# The synthesize runner asks synth-input-check.sh whether anything
-# has been triaged since the last completed worker, and an EMPTY vault correctly
-# answers NONE — it would skip before reaching the claude stub these fire tests
-# exist to record. One triaged clip is the fixture that keeps the gate open.
 seed_triaged_clip() {
     mkdir -p "$1/Clippings"
     printf -- '---
@@ -1267,18 +979,6 @@ processed: true
 ---
 fixture
 ' > "$1/Clippings/fixture.md"
-    # Dated far forward on purpose. The runner STAMPS the vault after a worker
-    # that completes, and these blocks fire the same runner several times to
-    # exercise retry/parked/classifier paths — a normally-dated fixture would
-    # fall behind the first fire's stamp and every later fire would correctly
-    # skip, testing nothing. A clip that is always newer than the stamp keeps
-    # the gate open for the whole block without weakening the gate itself.
-    #
-    # POSIX `-t [[CC]YY]MMDDhhmm`, not GNU `-d`: BSD/macOS touch accepts only a
-    # full ISO-8601 string for -d, so `-d 2099-01-01` fails there. And the
-    # failure is FATAL here, never swallowed: a silently un-dated fixture makes
-    # every later fire skip the claude stub, which turns this whole block into
-    # a confusing cascade of missing-output failures instead of one clear line.
     touch -t 209901010000 "$1/Clippings/fixture.md" || {
         fail "seed_triaged_clip: touch -t failed for $1/Clippings/fixture.md — the fire tests need a fixture newer than the runner's completion stamp"
         return 1
@@ -1303,28 +1003,17 @@ echo "claude-stub-ran"
 echo "PIPELINE-WORKER-DONE"
 STUB
 chmod +x "$TMP_ROOT/bin-rec/claude"
-# A python3 stub for the no-LLM FetchHealth task: arm resolves
-# `python3` first, so this is what gets baked into that runner — the fire below
-# can then never reach the real fetch-health.py, which makes live network
-# probes. Same fail-fast guard as the claude stub before it is executed.
 cat >"$TMP_ROOT/bin-rec/python3" <<'STUB'
 #!/usr/bin/env bash
 echo "fetch-health-stub-ran"
 exit "${FETCH_HEALTH_STUB_RC:-0}"
 STUB
 chmod +x "$TMP_ROOT/bin-rec/python3"
-# PATH entries must be POSIX-form: TMP_ROOT is cygpath -m'd (C:/...) on
-# Windows, and the drive colon would split the PATH entry — the stub dir
-# would silently never resolve and arm would bake the REAL claude binary
-# into the runner (live-hang observed: executing it launched a real
-# interactive claude session).
 BIN_REC_POSIX="$TMP_ROOT/bin-rec"
 if command -v cygpath >/dev/null 2>&1; then BIN_REC_POSIX=$(cygpath -u "$BIN_REC_POSIX"); fi
 env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" \
     PIPELINE_BAT_DIR="$FIRE_DIR" PATH="$BIN_REC_POSIX:$PATH" \
     bash "$SCRIPT" arm --vault "$FIRE_VAULT" >/dev/null
-# Fail-fast guard: NEVER execute the runner if it baked anything but the
-# stub — a wrong resolution here means running the real claude binary.
 if ! grep -q "bin-rec" "$FIRE_DIR/pipeline-synthesize.sh"; then
     fail "runner must reference the claude STUB (refusing to execute real claude)" \
         "baked: $(grep -m1 'claude' "$FIRE_DIR/pipeline-synthesize.sh")"
@@ -1336,9 +1025,6 @@ assert_rc "runner fires cleanly under plain sh" 0 "$rc"
 log=$(cat "$FIRE_DIR/pipeline-synthesize.log" 2>/dev/null || echo MISSING)
 assert_contains "fire log captures claude output" "claude-stub-ran" "$log"
 assert_contains "fire log carries the [fired stamp" "[fired" "$log"
-# The same runner with a claude that exits 0 WITHOUT the bare
-# PIPELINE-WORKER-DONE line (blocked on a prompt, parked, bailed) must exit 3 --
-# a parked worker may never read as a clean pass to the scheduler.
 cat >"$TMP_ROOT/bin-rec/claude" <<'STUB'
 #!/usr/bin/env bash
 echo "claude-stub-ran"
@@ -1351,10 +1037,6 @@ if grep -q "bin-rec" "$FIRE_DIR/pipeline-synthesize.sh"; then
     log=$(cat "$FIRE_DIR/pipeline-synthesize.log" 2>/dev/null || echo MISSING)
     assert_contains "parked fire log still captures claude output" "claude-stub-ran" "$log"
 fi
-# With the classifier itself UNAVAILABLE
-# (ledger lib path broken), a zero-rc run has no proof of completion -> the
-# runner must fail closed (exit 3), never default to complete. Same runner,
-# completing stub restored, ledger lib path redirected to a missing file.
 cat >"$TMP_ROOT/bin-rec/claude" <<'STUB'
 #!/usr/bin/env bash
 echo "claude-stub-ran"
@@ -1367,9 +1049,6 @@ if grep -q "bin-rec" "$FIRE_DIR/pipeline-synthesize.sh"; then
     assert_rc "runner with an unavailable classifier fails closed (exit 3, not complete)" 3 "$rc"
 fi
 recdata=$(cat "$REC" 2>/dev/null || echo MISSING)
-# The runner injects `--model <pin>` then `--settings
-# <fragment>` before the prompt, so claude sees five argv: --model, the
-# pinned model, --settings, the fragment path, the prompt.
 assert_contains "claude invoked with --model + --permission-mode + --settings injection" "argc=7" "$recdata"
 assert_contains "model flag passed to claude" "arg=--model" "$recdata"
 assert_contains "model value (claude-sonnet-5-5) passed to claude" "arg=claude-sonnet-5-5" "$recdata"
@@ -1386,11 +1065,6 @@ cur=$(cat "$FIRE_DIR/pipeline-synthesize.log" 2>/dev/null || echo MISSING)
 assert_contains "second fire rotated first log to .log.prev" "RUN1-SENTINEL" "$prev"
 assert_not_contains "fresh log after rotation" "RUN1-SENTINEL" "$cur"
 assert_contains "fresh log captured the second fire" "claude-stub-ran" "$cur"
-# Test C15c: the FetchHealth worker actually LANDS ledger rows -------
-# The text assertions above prove the runner CONTAINS the append calls; this
-# fires it and reads the ledger, which is the only thing that proves the worker is
-# now visible to stall / never-started detection (a worker that writes no row is
-# indistinguishable from one that was never armed — the bug this fixes).
 echo "TEST: armed fetch-health runner writes flow-run ledger start+end rows"
 : > "$HIMMEL_FLOW_RUNS_LEDGER"
 if ! grep -q "bin-rec" "$FIRE_DIR/pipeline-fetch-health.sh"; then
@@ -1404,9 +1078,6 @@ else
     assert_contains "fire wrote a fetch-health END row" '"ev":"end","flow":"pipeline-fetch-health"' "$fh_ledger"
     assert_contains "fetch-health start row carries the worker's task name" '"task_name":"HIMMEL-Pipeline-FetchHealth"' "$fh_ledger"
     assert_contains "a clean probe run closes as outcome=complete" '"outcome":"complete"' "$fh_ledger"
-    # The other branch of the rc->outcome mapping: a failing probe must close
-    # the row as `error`, never complete (a row that always says complete is
-    # the same blindness in a new place).
     : > "$HIMMEL_FLOW_RUNS_LEDGER"
     rc=0; FETCH_HEALTH_STUB_RC=3 sh "$FIRE_DIR/pipeline-fetch-health.sh" || rc=$?
     assert_rc "fetch-health runner propagates the probe's non-zero rc" 3 "$rc"
@@ -1415,11 +1086,6 @@ else
     assert_contains "the failing end row carries the true exit code" '"exit_code":3' "$fh_ledger"
 fi
 
-# Test C15e: a failed worker is never silent ----------------------
-# Each pipeline family, forced to fail through stubs, must land exactly one
-# `<iso-ts> <worker> <reason> <log>` line in the alert file and exactly one send
-# through the recorder; a repeat of the same failure appends again but does not
-# re-send; a completed worker clears the dedupe so the next failure sends again.
 echo "TEST: failed cadence workers alert once, through seams"
 reset_alerts() { rm -rf "$CADENCE_ALERT_DEDUPE_DIR"; : > "$CADENCE_ALERT_FILE"; : > "$ALERT_SENDS"; }
 count_lines() { grep -c . "$1" 2>/dev/null || true; }
@@ -1466,7 +1132,6 @@ for _worker in harvest synthesize health; do
     assert_rc "$_worker: exactly one Telegram send" 1 "$(count_lines "$ALERT_SENDS")"
     assert_contains "$_worker: the send names worker and reason" "pipeline-$_worker: no-completion-marker." "$(cat "$ALERT_SENDS")"
 done
-# Dedupe and clear, on the harvest runner.
 reset_alerts
 use_claude parked
 sh "$FIRE_DIR/pipeline-harvest.sh" || true
@@ -1493,7 +1158,6 @@ assert_rc "a done x-media line raises no new alert" 1 "$(count_lines "$CADENCE_A
 use_claude ok-nox
 sh "$FIRE_DIR/pipeline-harvest.sh" || true
 assert_rc "after a done night the next unfinished x-media step sends again" 2 "$(count_lines "$ALERT_SENDS")"
-# A non-zero rc (no transient signature, so no retry).
 reset_alerts
 use_claude rc5
 rc=0; sh "$FIRE_DIR/pipeline-harvest.sh" || rc=$?
@@ -1501,8 +1165,6 @@ assert_rc "a non-zero worker keeps its rc" 5 "$rc"
 assert_contains "non-zero rc is logged as FAILED" "[PIPELINE-WORKER-FAILED rc=5]" "$(cat "$FIRE_DIR/pipeline-harvest.log")"
 assert_contains "non-zero rc alerts with reason rc-5" "pipeline-harvest rc-5 " "$(cat "$CADENCE_ALERT_FILE")"
 assert_rc "non-zero rc sends once" 1 "$(count_lines "$ALERT_SENDS")"
-# The truncated outcome: rc 0 plus the background-task truncation
-# signature classifies `truncated`, which is neither complete nor an rc failure.
 cat >"$TMP_ROOT/bin-rec/claude-truncated" <<'STUB'
 #!/usr/bin/env bash
 echo "claude-stub-ran"
@@ -1516,8 +1178,6 @@ assert_rc "a truncated worker (rc 0) exits 3" 3 "$rc"
 assert_contains "a truncated worker is logged as FAILED" "[PIPELINE-WORKER-FAILED no-completion-marker]" "$(cat "$FIRE_DIR/pipeline-harvest.log")"
 assert_contains "a truncated worker alerts with reason no-completion-marker" "pipeline-harvest no-completion-marker " "$(cat "$CADENCE_ALERT_FILE")"
 assert_rc "a truncated worker sends once" 1 "$(count_lines "$ALERT_SENDS")"
-# A runner that dies at its cd into the vault alerts too, not only one that
-# reaches the claude launch.
 sed "s#^    cd [^ ]* #    cd $TMP_ROOT/no-such-vault #" "$FIRE_DIR/pipeline-harvest.sh" > "$FIRE_DIR/pipeline-harvest-novault.sh"
 reset_alerts
 use_claude ok
@@ -1526,8 +1186,6 @@ assert_rc "a runner that cannot cd into the vault exits 1" 1 "$rc"
 assert_contains "a vault cd failure is logged as FAILED" "[PIPELINE-WORKER-FAILED cd-vault]" "$(cat "$FIRE_DIR/pipeline-harvest.log")"
 assert_contains "a vault cd failure alerts with reason cd-vault" "pipeline-harvest cd-vault " "$(cat "$CADENCE_ALERT_FILE")"
 assert_rc "a vault cd failure sends once" 1 "$(count_lines "$ALERT_SENDS")"
-# A bank skip alerts only on the SECOND night running: the runner rotates the
-# previous night's log to .log.prev, and that is where the first skip lives.
 printf '#!/bin/sh\necho SKIPPED-BANK\n' > "$TMP_ROOT/bank-skip-stub.sh"
 chmod +x "$TMP_ROOT/bank-skip-stub.sh"
 sed "s#[^ ]*usage-preflight\\.sh#$TMP_ROOT/bank-skip-stub.sh#" "$FIRE_DIR/pipeline-harvest.sh" > "$FIRE_DIR/pipeline-harvest-bankskip.sh"
@@ -1541,7 +1199,6 @@ sh "$FIRE_DIR/pipeline-harvest-bankskip.sh" || true
 assert_rc "two bank skips running alert once" 1 "$(count_lines "$CADENCE_ALERT_FILE")"
 assert_contains "the bank alert names its reason" "pipeline-harvest bank-skip-2-nights " "$(cat "$CADENCE_ALERT_FILE")"
 assert_rc "two bank skips running send once" 1 "$(count_lines "$ALERT_SENDS")"
-# The fetch-health probe going bad.
 reset_alerts
 rc=0; FETCH_HEALTH_STUB_RC=3 sh "$FIRE_DIR/pipeline-fetch-health.sh" || rc=$?
 assert_rc "fetch-health still propagates its rc" 3 "$rc"
@@ -1553,9 +1210,6 @@ FETCH_HEALTH_STUB_RC=3 sh "$FIRE_DIR/pipeline-fetch-health.sh" || true
 assert_rc "a clean probe clears the dedupe, so the next bad probe sends" 2 "$(count_lines "$ALERT_SENDS")"
 use_claude ok
 
-# Harvest and synthesize refresh the day note's timeline after the
-# worker, must-not-abort. `node` is stubbed AFTER arm (the runner's PATH snapshot
-# already carries bin-rec), so no fire here touches a real vault note.
 echo "TEST: runners run daily-timeline.mjs, must-not-abort"
 REAL_NODE=$(command -v node || true)
 TL_REC="$TMP_ROOT/timeline-record"
@@ -1574,7 +1228,6 @@ for _worker in harvest synthesize; do
     rc=0; sh "$_runner" || rc=$?
     assert_rc "$_worker: a completed worker with a good timeline exits 0" 0 "$rc"
     assert_contains "$_worker: timeline gets --vault and today's --date" "--vault $FIRE_VAULT --date $(date +%Y-%m-%d)" "$(cat "$TL_REC")"
-    # A failing timeline changes nothing about rc, outcome or alerts.
     reset_alerts; : > "$TL_REC"
     rc=0; TIMELINE_STUB_RC=1 sh "$_runner" || rc=$?
     assert_rc "$_worker: a failing timeline leaves rc 0" 0 "$rc"
@@ -1596,9 +1249,6 @@ assert_not_contains "health runner has no timeline call" "daily-timeline.mjs" "$
 rm -f "$TMP_ROOT/bin-rec/node"
 use_claude ok
 
-# The helper itself: an unwritable dedupe dir must not swallow the send, and
-# the dedupe sentinel is written only after a delivered send, so a send that
-# fails or is interrupted leaves nothing behind to suppress the next alert.
 reset_alerts
 : > "$TMP_ROOT/not-a-dir"
 CADENCE_ALERT_DEDUPE_DIR="$TMP_ROOT/not-a-dir/sent" bash "$SCRIPT_DIR/cadence-alert.sh" fail pipeline-harvest rc-1 /x.log
@@ -1612,28 +1262,18 @@ reset_alerts
 CADENCE_ALERT_SEND_CMD=false bash "$SCRIPT_DIR/cadence-alert.sh" fail pipeline-harvest rc-1 /x.log
 bash "$SCRIPT_DIR/cadence-alert.sh" fail pipeline-harvest rc-1 /x.log
 assert_rc "a failed send leaves no sentinel, so the next failure retries" 1 "$(count_lines "$ALERT_SENDS")"
-# a failed send leaves a marker the doctor turns into a WARN; a delivered send clears it.
 reset_alerts
 rm -f "$CADENCE_ALERT_SEND_FAILED_MARK"
 CADENCE_ALERT_SEND_CMD=false bash "$SCRIPT_DIR/cadence-alert.sh" fail pipeline-harvest rc-1 /x.log 2>/dev/null
 assert_contains "a failed send writes the doctor marker naming worker and reason" "pipeline-harvest rc-1" "$(cat "$CADENCE_ALERT_SEND_FAILED_MARK" 2>/dev/null)"
 bash "$SCRIPT_DIR/cadence-alert.sh" fail pipeline-harvest rc-1 /x.log
 assert_rc "a delivered send clears the doctor marker" 0 "$([ -e "$CADENCE_ALERT_SEND_FAILED_MARK" ] && echo 1 || echo 0)"
-# Clearing worker `a` must not re-arm worker `a.b`: `.` is the worker/reason delimiter.
 reset_alerts
 bash "$SCRIPT_DIR/cadence-alert.sh" fail a.b rc-1 /x.log
 bash "$SCRIPT_DIR/cadence-alert.sh" clear a
 bash "$SCRIPT_DIR/cadence-alert.sh" fail a.b rc-1 /x.log
 assert_rc "clearing one worker leaves a dotted sibling's dedupe intact" 1 "$(count_lines "$ALERT_SENDS")"
 
-# Test C15d: bounded retry/resume for a transient upstream API error
-# The 2026-07-17 harvest died 48 minutes in on `API Error: Server error
-# mid-response.` with 7 clips already recorded, and nothing retried it. Text
-# assertions above prove the runner CONTAINS the loop; these fire it against a
-# counting claude stub, which is the only thing that proves a transient death
-# is retried, a real failure is NOT, and every attempt is visible in the one
-# flow-run ledger. The backoff is neutralized through the runner's sleep seam,
-# so three attempts cost no wall-clock.
 echo "TEST: transient upstream API error is retried, other failures are not"
 RETRY_COUNT="$TMP_ROOT/retry-attempts"
 cat >"$TMP_ROOT/bin-rec/claude" <<STUB
@@ -1669,7 +1309,6 @@ if ! grep -q "bin-rec" "$FIRE_DIR/pipeline-synthesize.sh"; then
     fail "retry fixture: runner must reference the claude STUB (refusing to execute real claude)" \
         "baked: $(grep -m1 'claude' "$FIRE_DIR/pipeline-synthesize.sh")"
 else
-    # 1. Transient once -> retried, second attempt completes, worker exits clean.
     : > "$RETRY_COUNT"; : > "$HIMMEL_FLOW_RUNS_LEDGER"
     rc=0
     env RETRY_STUB_MODE=transient-once PIPELINE_CADENCE_SLEEP_CMD=: \
@@ -1686,7 +1325,6 @@ else
     assert_contains "the failed attempt is recorded as an error" '"outcome":"error"' "$ledger"
     assert_contains "the recovering attempt is recorded as complete" '"outcome":"complete"' "$ledger"
 
-    # 2. A non-transient failure is NOT retried — exactly one attempt.
     : > "$RETRY_COUNT"; : > "$HIMMEL_FLOW_RUNS_LEDGER"
     rc=0
     env RETRY_STUB_MODE=real-failure PIPELINE_CADENCE_SLEEP_CMD=: \
@@ -1699,7 +1337,6 @@ else
     assert_not_contains "a non-transient failure logs no retry" "[retry" "$log"
     assert_not_contains "a non-transient failure lands no second attempt row" '"note":"attempt=2/3"' "$ledger"
 
-    # 3. Transient every time -> the bound holds at 3 attempts, then it fails.
     : > "$RETRY_COUNT"; : > "$HIMMEL_FLOW_RUNS_LEDGER"
     rc=0
     env RETRY_STUB_MODE=transient-always PIPELINE_CADENCE_SLEEP_CMD=: \
@@ -1970,13 +1607,6 @@ rm -f "$TMP_ROOT/bin-rec/node"
 env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" PIPELINE_BAT_DIR="$NT_DIR" bash "$SCRIPT" disarm >/dev/null 2>&1
 use_claude ok
 
-# Test C15b: rotation regression — fire with .log ABSENT must not clobber .log.prev
-# Pins the rotation fix: the old brace-group `{ [ -f "$log" ] && mv; } >> "$log"` form
-# opened (created) $log via the redirect BEFORE the [ -f ] test ran, making the
-# test always true and clobbering .log.prev with an empty file on the first fire
-# of a session whose .log was absent. The fix moves the existence test before any
-# redirect that could create $log.
-
 echo "TEST: fire with .log absent does not clobber .log.prev (PR430 CR regression)"
 REGR_DIR="$TMP_ROOT/regr-rotation"
 mkdir -p "$FIRE_VAULT"
@@ -1984,10 +1614,6 @@ seed_triaged_clip "$FIRE_VAULT"
 env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" \
     PIPELINE_BAT_DIR="$REGR_DIR" PATH="$BIN_REC_POSIX:$PATH" \
     bash "$SCRIPT" arm --vault "$FIRE_VAULT" >/dev/null
-# Seed .log.prev with sentinel content; leave .log absent — this is the
-# exact state that triggered the bug (e.g. a task that has run at least
-# once, then the scheduler fired after a manual rm of the current .log or
-# on a machine where .log was never created in the current session).
 printf 'SENTINEL-PREV-CONTENT\n' > "$REGR_DIR/pipeline-synthesize.log.prev"
 rm -f "$REGR_DIR/pipeline-synthesize.log"
 sh "$REGR_DIR/pipeline-synthesize.sh" >/dev/null 2>&1 || true
@@ -2000,30 +1626,17 @@ fi
 env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" \
     PIPELINE_BAT_DIR="$REGR_DIR" bash "$SCRIPT" disarm >/dev/null
 
-# Test C13: unknown platform exits 2 ----------------------------------------------
-
 echo "TEST: unknown platform (OSTYPE=beos) exits 2"
 rc=0; out=$(env OSTYPE=beos bash "$SCRIPT" status 2>&1) || rc=$?
 assert_rc "unknown platform rc 2" 2 "$rc"
 assert_contains "unknown platform message" "unsupported platform" "$out"
 
-# Windows is dropped: an msys/cygwin OSTYPE is an unsupported platform.
 for ostype in msys cygwin; do
     echo "TEST: Windows platform (OSTYPE=$ostype) exits 2"
     rc=0; out=$(env OSTYPE="$ostype" bash "$SCRIPT" status 2>&1) || rc=$?
     assert_rc "$ostype rc 2" 2 "$rc"
     assert_contains "$ostype unsupported platform message" "unsupported platform" "$out"
 done
-
-# ============================================================================
-# Darwin Full Disk Access arm-time warning, POSIX/
-# cron path. cmd_arm is IDENTICAL on macos and linux (both take the crontab
-# branch of the platform case) except for this warning, so OSTYPE + HOME are
-# the only two hermetic seams needed to exercise the real Darwin branch
-# without a macOS machine -- this is a real control, not a stand-in for one
-# (the ticket's own caveat: TCC's actual grant behavior stays unvalidated
-# here regardless; this proves only that the branch fires on the right input).
-# ============================================================================
 
 CSTATE_FDA="$TMP_ROOT/cron-state-darwin"
 mkdir -p "$CSTATE_FDA"

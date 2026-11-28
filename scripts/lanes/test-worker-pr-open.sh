@@ -37,9 +37,6 @@ not_contains() {
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/worker-pr-open-test.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 
-# The PR claim writes rows under ~/.himmel/state/holds and judges holders through queue-lock.sh: HOME, the handover root
-# and the lock runtime dirs are pinned to the temp dir, and a worker's own hold variables are dropped, so no row of this
-# run lands in the real register (a row at the end proves it) and a worker running this suite does not feed its key in.
 REAL_HOME="$HOME"
 export HOME="$TMP_ROOT/home" HANDOVER_DIR="$TMP_ROOT/h" XDG_RUNTIME_DIR="$TMP_ROOT/xdg" HIMMELCTL_CACHE_DIR="$TMP_ROOT/cache" HIMMEL_CONFIG_DIR="$TMP_ROOT/cfg"
 mkdir -p "$HOME" "$HANDOVER_DIR/u/r" "$XDG_RUNTIME_DIR" "$HIMMELCTL_CACHE_DIR" "$HIMMEL_CONFIG_DIR" "$TMP_ROOT/bin"
@@ -47,7 +44,6 @@ chmod 700 "$XDG_RUNTIME_DIR"
 : > "$HIMMELCTL_CACHE_DIR/.env"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_DOC HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC HIMMEL_HOLD_LABEL WRITE_HOLD_OK HOLDS_QUEUE_LOCK HOLDS_GH QUEUE_LOCK_TTL_SECONDS
 
-# ── fixture: a real bare "origin" + a pushed feature branch (no network) ────
 BARE="$TMP_ROOT/origin.git"
 git init -q --bare "$BARE"
 REPO="$TMP_ROOT/repo"
@@ -57,13 +53,11 @@ git -C "$REPO" config user.name test
 git -C "$REPO" remote add origin "$BARE"
 echo base > "$REPO/f"; git -C "$REPO" add f; git -C "$REPO" commit -qm base
 git -C "$REPO" push -q origin main
-git -C "$REPO" checkout -q -b feat/himmel-3031-x
+git -C "$REPO" checkout -q -b feat/acme-3031-x
 echo change > "$REPO/f"; git -C "$REPO" add f; git -C "$REPO" commit -qm change
-git -C "$REPO" push -q -u origin feat/himmel-3031-x
+git -C "$REPO" push -q -u origin feat/acme-3031-x
 HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
 
-# The SUT re-derives the title's ticket status through the status funnel; a
-# stub funnel keeps every run here off the real tracker and records its calls.
 JIRA_LOG="$TMP_ROOT/jira.log"
 FUNNEL_STUB="$TMP_ROOT/funnel-stub.sh"
 cat >"$FUNNEL_STUB" <<'STUB'
@@ -75,13 +69,11 @@ export JIRA_LOG TICKET_STATUS_FUNNEL="$FUNNEL_STUB"
 
 TITLE_FILE="$TMP_ROOT/title.txt"
 BODY_FILE="$TMP_ROOT/body.txt"
-printf 'feat(lanes): [HIMMEL-3031] worker-pr-open.sh publishes a PR from files\n' > "$TITLE_FILE"
+printf 'feat(lanes): [ACME-3031] worker-pr-open.sh publishes a PR from files\n' > "$TITLE_FILE"
 BODY_MARKER="body-text-marker-$$-never-on-the-bash-argv-claude-typed"
 printf '## Summary\n\n%s\n\n## diff --stat\n f | 1 +\n\nleg-burn: calls=5 avg-ctx=1.0k\n' \
     "$BODY_MARKER" > "$BODY_FILE"
 
-# GH_CMD stub: records every argv line it is called with, then answers just
-# enough to drive pr_find_open / pr_create / pr_edit / repo_view.
 ARGV_LOG="$TMP_ROOT/argv.log"
 GH_STUB="$TMP_ROOT/gh-stub.sh"
 cat >"$GH_STUB" <<'STUB'
@@ -112,7 +104,7 @@ case "$* " in
         # — reproduce that here, not just the bare URL.
         echo "posted @coderabbitai review on PR #9 (owner/repo) for head $HEAD_SHA_STUB"
         ;;
-    *"pr view"*)   printf '%s\n' "${STUB_PR_TITLE:-feat(lanes): [HIMMEL-3031] existing title}" ;;
+    *"pr view"*)   printf '%s\n' "${STUB_PR_TITLE:-feat(lanes): [ACME-3031] existing title}" ;;
     *"pr edit"*)   exit 0 ;;
     *"repo view"*) echo "owner/repo" ;;
     *) echo "stub: unhandled gh args: $*" >&2; exit 99 ;;
@@ -120,48 +112,40 @@ esac
 STUB
 chmod +x "$GH_STUB"
 
-# The SUT opens a PR only for a head /pr-check reviewed: an `avail ... ok` row
-# at that head in <git-common-dir>/cr-critic-scores.jsonl. stamp_review writes
-# that row; run_sut stamps the current head unless REVIEW_ROW=0.
 LEDGER="$REPO/.git/cr-critic-scores.jsonl"
 LEDGER_ROWS=""
 reset_ledger() { LEDGER_ROWS=""; printf '' > "$LEDGER"; }
-stamp_review() {  # <head> [status]
-    LEDGER_ROWS="${LEDGER_ROWS}$(printf '{"kind":"avail","ts":"2026-10-25T00:00:00Z","branch":"feat/himmel-3031-x","head":"%s","model":"codex","status":"%s","artifact":"diff","perspective":"off"}' \
+stamp_review() {
+    LEDGER_ROWS="${LEDGER_ROWS}$(printf '{"kind":"avail","ts":"2026-10-25T00:00:00Z","branch":"feat/acme-3031-x","head":"%s","model":"codex","status":"%s","artifact":"diff","perspective":"off"}' \
         "$1" "${2:-ok}")"$'\n'
     printf '%s' "$LEDGER_ROWS" > "$LEDGER"
 }
 
-run_sut() {  # args passed straight through to the SUT
+run_sut() {
     if [ "${REVIEW_ROW:-1}" != 0 ]; then stamp_review "$(git -C "$REPO" rev-parse HEAD)"; fi
     (
         cd "$REPO" || exit 99
-        # JIRA_PROJECT_KEY drives check-commit-msg.sh's ticket
-        # pattern (HIMMEL-N) via the new title gate — the fixture title below
-        # carries a HIMMEL-style ticket, so this must be set for every run,
-        # not just the title-gate-specific cases.
         FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" \
-            HEAD_SHA_STUB="$HEAD_SHA" JIRA_PROJECT_KEY=HIMMEL \
+            HEAD_SHA_STUB="$HEAD_SHA" JIRA_PROJECT_KEY=ACME \
             bash "$SUT" "$@"
     )
 }
 
-# A candidate may change prose, never facts; refusal still publishes the original.
 # shellcheck disable=SC2016 # Backticks in Markdown fixtures are literal data.
 humanizer_rows() {
     local original="$TMP_ROOT/original.md" candidate="$TMP_ROOT/candidate.md" output rc body_text
-    printf '## Summary\nHIMMEL-3031 checks 42 rows in scripts/check.sh with `bash scripts/check.sh`.\n' > "$original"
-    printf '## Summary\nWith `bash scripts/check.sh`, HIMMEL-3031 checks 42 rows in scripts/check.sh.\n' > "$candidate"
+    printf '## Summary\nACME-3031 checks 42 rows in scripts/check.sh with `bash scripts/check.sh`.\n' > "$original"
+    printf '## Summary\nWith `bash scripts/check.sh`, ACME-3031 checks 42 rows in scripts/check.sh.\n' > "$candidate"
     output=$(run_sut "$TITLE_FILE" "$original" --humanized-body "$candidate" 2>"$TMP_ROOT/humanizer.err"); rc=$?
     assert_eq "faithful PR rewrite publishes" 0 "$rc"
     body_text=$(cat "${ARGV_LOG}.body" 2>/dev/null)
     contains "published body uses faithful rewrite" "$body_text" 'With `bash scripts/check.sh`'
-    for pair in 'HIMMEL-3031 HIMMEL-3032' '42 43' 'scripts/check.sh scripts/other.sh'; do
+    for pair in 'ACME-3031 ACME-3032' '42 43' 'scripts/check.sh scripts/other.sh'; do
         sed "s|${pair% *}|${pair#* }|g" "$original" > "$candidate"
         output=$(run_sut "$TITLE_FILE" "$original" --humanized-body "$candidate" 2>"$TMP_ROOT/humanizer.err"); rc=$?
         assert_eq "changed ${pair% *} falls back without blocking PR" 0 "$rc"
         body_text=$(cat "${ARGV_LOG}.body" 2>/dev/null)
-        contains "fallback publishes original ${pair% *}" "$body_text" 'HIMMEL-3031 checks 42 rows in scripts/check.sh'
+        contains "fallback publishes original ${pair% *}" "$body_text" 'ACME-3031 checks 42 rows in scripts/check.sh'
     done
     output=$(run_sut "$TITLE_FILE" "$original" --humanized-body "$TMP_ROOT/missing.md" 2>"$TMP_ROOT/humanizer.err"); rc=$?
     assert_eq "missing PR candidate never blocks" 0 "$rc"
@@ -177,7 +161,6 @@ if [ "${1:-}" = --humanizer-only ]; then
     [ "$FAIL" -eq 0 ]; exit $?
 fi
 
-# ── (a) create path: no open PR -> pr create, never pr edit ─────────────────
 echo "TEST: create path (no existing PR)"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -188,18 +171,15 @@ assert_eq "create path prints exactly the success line" \
 argv_a=$(cat "$ARGV_LOG")
 contains "argv contains pr create" "$argv_a" "pr create"
 contains "argv contains --base main" "$argv_a" "--base main"
-contains "argv contains --title with the title text" "$argv_a" "--title feat(lanes): [HIMMEL-3031]"
+contains "argv contains --title with the title text" "$argv_a" "--title feat(lanes): [ACME-3031]"
 contains "the body text reaches gh as the --body value" "$argv_a" "$BODY_MARKER"
 not_contains "no pr edit is called on the create path" "$argv_a" "pr edit"
 
-# The utility's OWN invocation (what a worker's Bash tool call actually contains)
-# is exactly two file paths — never the body text.
 inv_args=("$TITLE_FILE" "$BODY_FILE")
 assert_eq "the utility invocation is exactly two args" "2" "${#inv_args[@]}"
 invocation_line="bash $SUT $TITLE_FILE $BODY_FILE"
 not_contains "the utility invocation line carries no body text" "$invocation_line" "$BODY_MARKER"
 
-# ── (b) update path: an open PR exists -> pr edit, never pr create ──────────
 echo "TEST: update path (existing open PR)"
 : > "$ARGV_LOG"
 out_b=$(STUB_OPEN_PR=42 run_sut "$TITLE_FILE" "$BODY_FILE"); rc_b=$?
@@ -211,24 +191,21 @@ contains "argv contains pr edit 42" "$argv_b" "pr edit 42"
 contains "the body text reaches gh as the --body value on update too" "$argv_b" "$BODY_MARKER"
 not_contains "no pr create is called on the update path" "$argv_b" "pr create"
 
-# ── (c) refuses on main ──────────────────────────────────────────────────────
 echo "TEST: refuses on main"
 git -C "$REPO" checkout -q main
 err_c=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_c=$?
 if [ "$rc_c" -ne 0 ]; then pass "refuses on main (rc!=0)"; else fail "refuses on main (rc!=0)" "got rc=$rc_c"; fi
 contains "refusal on main names main" "$err_c" "main"
-git -C "$REPO" checkout -q feat/himmel-3031-x
+git -C "$REPO" checkout -q feat/acme-3031-x
 
-# ── (d) refuses when the branch has no upstream ─────────────────────────────
 echo "TEST: refuses when the branch has no upstream"
-git -C "$REPO" checkout -q -b feat/himmel-3031-no-upstream
+git -C "$REPO" checkout -q -b feat/acme-3031-no-upstream
 err_d=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_d=$?
 if [ "$rc_d" -ne 0 ]; then pass "refuses with no upstream (rc!=0)"; else fail "refuses with no upstream (rc!=0)" "got rc=$rc_d"; fi
 contains "refusal names upstream" "$err_d" "has no upstream"
-git -C "$REPO" checkout -q feat/himmel-3031-x
-git -C "$REPO" branch -q -D feat/himmel-3031-no-upstream
+git -C "$REPO" checkout -q feat/acme-3031-x
+git -C "$REPO" branch -q -D feat/acme-3031-no-upstream
 
-# ── (e) refuses an empty body file ───────────────────────────────────────────
 echo "TEST: refuses an empty body file"
 EMPTY_BODY="$TMP_ROOT/empty-body.txt"
 : > "$EMPTY_BODY"
@@ -236,7 +213,6 @@ err_e=$(run_sut "$TITLE_FILE" "$EMPTY_BODY" 2>&1 >/dev/null); rc_e=$?
 if [ "$rc_e" -ne 0 ]; then pass "refuses an empty body file (rc!=0)"; else fail "refuses an empty body file (rc!=0)" "got rc=$rc_e"; fi
 contains "refusal names the empty body" "$err_e" "empty"
 
-# ── (f) create path survives a stderr warning racing the stdout URL (codex-1) ──
 echo "TEST: create path survives a stderr warning during create"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -247,15 +223,13 @@ assert_eq "stderr-warning create path exits 0" "0" "$rc_f"
 assert_eq "stderr-warning create path prints exactly the success line" \
     "PR 9 https://github.com/owner/repo/pull/9 $HEAD_SHA" "$out_f"
 
-# ── (g) refuses when local HEAD has not been pushed to upstream (codex-2) ───
 echo "TEST: refuses when local HEAD is unpushed relative to upstream"
 echo change2 > "$REPO/f"; git -C "$REPO" add f; git -C "$REPO" commit -qm change2
 err_g=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_g=$?
 if [ "$rc_g" -ne 0 ]; then pass "refuses when HEAD unpushed (rc!=0)"; else fail "refuses when HEAD unpushed (rc!=0)" "got rc=$rc_g"; fi
 contains "refusal names push" "$err_g" "push"
-git -C "$REPO" push -q origin feat/himmel-3031-x
+git -C "$REPO" push -q origin feat/acme-3031-x
 
-# ── (h) find-open lookup survives a stderr warning on a CLEAN success ──
 echo "TEST: find-open lookup survives a stderr warning on success (no open PR)"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -263,8 +237,6 @@ export STUB_FIND_OPEN_STDERR="warn: rate limit at 4999/5000"
 out_h=$(run_sut "$TITLE_FILE" "$BODY_FILE"); rc_h=$?
 unset STUB_FIND_OPEN_STDERR
 assert_eq "find-open-stderr path exits 0" "0" "$rc_h"
-# HEAD_SHA was captured before test (g) advanced the branch with a further
-# commit — re-derive the CURRENT head rather than reuse the stale constant.
 head_sha_h=$(git -C "$REPO" rev-parse HEAD)
 assert_eq "find-open-stderr path prints exactly the success line (creates, not a bogus update)" \
     "PR 9 https://github.com/owner/repo/pull/9 $head_sha_h" "$out_h"
@@ -272,10 +244,6 @@ argv_h=$(cat "$ARGV_LOG")
 contains "find-open-stderr path still creates (stderr warning did not fake an existing PR)" "$argv_h" "pr create"
 not_contains "find-open-stderr path never edits" "$argv_h" "pr edit"
 
-# ── (i) worker-pr-open computes worker-burn itself, body gets the line
-# even when the caller supplied none. A worker typing `worker-burn.sh` by hand was
-# denied [Session Transcript Tampering] — the line must come from inside this
-# script (a script, not a worker-typed ad-hoc command), never a separate step.
 echo "TEST: PR body gets a worker-burn: line even when the caller supplied none"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -285,15 +253,13 @@ printf '## Summary\n\n%s\n' "$BODY_MARKER" > "$NO_BURN_BODY"
     cd "$REPO" || exit 99
     unset CLAUDE_CODE_SESSION_ID CLAUDE_PID
     FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" \
-        HEAD_SHA_STUB="$HEAD_SHA" JIRA_PROJECT_KEY=HIMMEL \
+        HEAD_SHA_STUB="$HEAD_SHA" JIRA_PROJECT_KEY=ACME \
         bash "$SUT" "$TITLE_FILE" "$NO_BURN_BODY"
 ) >/dev/null; rc_i=$?
 assert_eq "worker-burn-insertion path exits 0" "0" "$rc_i"
 argv_i=$(cat "$ARGV_LOG")
 contains "gh receives a worker-burn: line though the body file had none" "$argv_i" "worker-burn:"
 
-# ── (j) an unresolvable session never fails the PR open — WARN
-# plus a `worker-burn: unavailable (<reason>)` line takes its place.
 echo "TEST: an unresolvable worker-burn session falls back to 'unavailable', never fails the open"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -301,17 +267,13 @@ unset STUB_OPEN_PR 2>/dev/null || true
     cd "$REPO" || exit 99
     unset CLAUDE_CODE_SESSION_ID CLAUDE_PID
     FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" \
-        HEAD_SHA_STUB="$HEAD_SHA" JIRA_PROJECT_KEY=HIMMEL \
+        HEAD_SHA_STUB="$HEAD_SHA" JIRA_PROJECT_KEY=ACME \
         bash "$SUT" "$TITLE_FILE" "$NO_BURN_BODY"
 ) >/dev/null; rc_j=$?
 assert_eq "unavailable-fallback path still exits 0" "0" "$rc_j"
 argv_j=$(cat "$ARGV_LOG")
 contains "gh receives the unavailable-fallback worker-burn line" "$argv_j" "worker-burn: unavailable ("
 
-# ── (k) when a transcript RESOLVES but worker-burn.sh
-# itself fails on it, the PR body's fallback line must never carry the local
-# transcript path (home dir + username + session ID, a leak
-# class) — only a generic reason. The full path stays in the WARN on stderr.
 echo "TEST: a resolvable-but-broken transcript falls back to a generic reason, never the local path"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -324,7 +286,7 @@ printf 'not valid jsonl\n' > "$FAKE_CLAUDE_HOME/projects/-fake-project/$FAKE_SID
     unset CLAUDE_PID
     CLAUDE_CODE_SESSION_ID="$FAKE_SID" CLAUDE_CONFIG_DIR="$FAKE_CLAUDE_HOME" \
         FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" \
-        HEAD_SHA_STUB="$HEAD_SHA" JIRA_PROJECT_KEY=HIMMEL \
+        HEAD_SHA_STUB="$HEAD_SHA" JIRA_PROJECT_KEY=ACME \
         bash "$SUT" "$TITLE_FILE" "$NO_BURN_BODY"
 ) >/dev/null; rc_k=$?
 assert_eq "resolvable-but-broken-transcript path still exits 0" "0" "$rc_k"
@@ -333,30 +295,27 @@ contains "gh receives a generic unavailable reason" "$argv_k" "worker-burn: unav
 not_contains "gh never receives the fake claude home path" "$argv_k" "$FAKE_CLAUDE_HOME"
 not_contains "gh never receives the session ID as a path fragment" "$argv_k" "$FAKE_SID.jsonl"
 
-# ── (l) refuses a type-less title before ever calling gh ──────
 echo "TEST: refuses a title with no conventional-commit type prefix"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
 BAD_TITLE_FILE="$TMP_ROOT/bad-title.txt"
-printf '[HIMMEL-1] foo\n' > "$BAD_TITLE_FILE"
-err_l=$(JIRA_PROJECT_KEY=HIMMEL run_sut "$BAD_TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_l=$?
+printf '[ACME-1] foo\n' > "$BAD_TITLE_FILE"
+err_l=$(JIRA_PROJECT_KEY=ACME run_sut "$BAD_TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_l=$?
 if [ "$rc_l" -ne 0 ]; then pass "type-less title refused (rc!=0)"; else fail "type-less title refused (rc!=0)" "got rc=$rc_l"; fi
 contains "refusal names the expected shape" "$err_l" "type(scope)"
 argv_l=$(cat "$ARGV_LOG")
 assert_eq "gh is never invoked when the title gate refuses" "" "$argv_l"
 
-# ── (m) a conventional title with a ticket still opens the PR ──
 echo "TEST: a conventional title with a ticket still opens the PR"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
 GOOD_TITLE_FILE="$TMP_ROOT/good-title.txt"
-printf 'fix(x): [HIMMEL-3031] foo\n' > "$GOOD_TITLE_FILE"
-out_m=$(JIRA_PROJECT_KEY=HIMMEL run_sut "$GOOD_TITLE_FILE" "$BODY_FILE"); rc_m=$?
+printf 'fix(x): [ACME-3031] foo\n' > "$GOOD_TITLE_FILE"
+out_m=$(JIRA_PROJECT_KEY=ACME run_sut "$GOOD_TITLE_FILE" "$BODY_FILE"); rc_m=$?
 assert_eq "conventional title still opens the PR (rc=0)" "0" "$rc_m" || echo "  (out=$out_m)" >&2
 argv_m=$(cat "$ARGV_LOG")
-contains "gh receives the conventional title" "$argv_m" "--title fix(x): [HIMMEL-3031] foo"
+contains "gh receives the conventional title" "$argv_m" "--title fix(x): [ACME-3031] foo"
 
-# Exercise the real burn computation against a known transcript.
 cp "$HERE/tests/fixtures/leg-burn-sample.jsonl" "$FAKE_CLAUDE_HOME/projects/-fake-project/$FAKE_SID.jsonl"
 for supplied_profile in worker-impl design,design-motion '' 'bad profile' 'bad/profile'; do
     : > "$ARGV_LOG"
@@ -365,7 +324,7 @@ for supplied_profile in worker-impl design,design-motion '' 'bad profile' 'bad/p
         unset CLAUDE_PID HIMMEL_WORKER_SESSION_PROFILE
         HIMMEL_WORKER_SESSION_PROFILE="$supplied_profile" CLAUDE_CODE_SESSION_ID="$FAKE_SID" CLAUDE_CONFIG_DIR="$FAKE_CLAUDE_HOME" \
             FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" \
-            HEAD_SHA_STUB="$HEAD_SHA" JIRA_PROJECT_KEY=HIMMEL \
+            HEAD_SHA_STUB="$HEAD_SHA" JIRA_PROJECT_KEY=ACME \
             bash "$SUT" "$TITLE_FILE" "$NO_BURN_BODY"
     ) >/dev/null; profile_rc=$?
     assert_eq "profile '$supplied_profile' does not block PR publication" "0" "$profile_rc"
@@ -380,7 +339,6 @@ for supplied_profile in worker-impl design,design-motion '' 'bad profile' 'bad/p
 done
 not_contains "unavailable fallback remains profile-less" "$argv_k" "profile="
 
-# A KNOWN-model transcript: calls= must be the call count, not the unknown-model-calls= tail of the raw line.
 printf '%s\n' \
     '{"type":"assistant","message":{"id":"k1","model":"claude-opus-5-5-20261001","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":1,"cache_read_input_tokens":1000,"cache_creation_input_tokens":0,"output_tokens":1}}}' \
     '{"type":"assistant","message":{"id":"k2","model":"claude-opus-5-5-20261001","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":1,"cache_read_input_tokens":1000,"cache_creation_input_tokens":0,"output_tokens":1}}}' \
@@ -391,43 +349,40 @@ printf '%s\n' \
     unset CLAUDE_PID HIMMEL_WORKER_SESSION_PROFILE
     CLAUDE_CODE_SESSION_ID="$FAKE_SID" CLAUDE_CONFIG_DIR="$FAKE_CLAUDE_HOME" \
         FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" \
-        HEAD_SHA_STUB="$HEAD_SHA" JIRA_PROJECT_KEY=HIMMEL \
+        HEAD_SHA_STUB="$HEAD_SHA" JIRA_PROJECT_KEY=ACME \
         bash "$SUT" "$TITLE_FILE" "$NO_BURN_BODY"
 ) >/dev/null
 known_line=$(grep '^worker-burn:' "${ARGV_LOG}.body")
 contains "known-model transcript: calls= is the call count" "$known_line" "worker-burn: calls=2 "
 not_contains "known-model transcript: no unknown-model note" "$known_line" "unknown-model-calls="
 
-# ── the ticket in the title must match the branch (and the PR it edits)
 echo "TEST: refuses a title whose ticket is not in the branch name"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
 MISMATCH_TITLE="$TMP_ROOT/mismatch-title.txt"
-printf 'fix(x): [HIMMEL-1] foo\n' > "$MISMATCH_TITLE"
+printf 'fix(x): [ACME-1] foo\n' > "$MISMATCH_TITLE"
 git -C "$REPO" checkout -q -b fix/himmel-2-other
 git -C "$REPO" push -q -u origin fix/himmel-2-other
 err_p=$(run_sut "$MISMATCH_TITLE" "$BODY_FILE" 2>&1 >/dev/null); rc_p=$?
 assert_eq "title/branch ticket mismatch refused (rc=1)" "1" "$rc_p"
 contains "refusal is an ERR worker-pr-open line" "$err_p" "ERR worker-pr-open:"
-contains "refusal names the title key" "$err_p" "HIMMEL-1"
+contains "refusal names the title key" "$err_p" "ACME-1"
 contains "refusal names the branch" "$err_p" "fix/himmel-2-other"
 assert_eq "gh is never invoked on a branch mismatch" "" "$(cat "$ARGV_LOG")"
-# same prefix, different ticket: key 1 must not match himmel-10
 git -C "$REPO" checkout -q -b fix/himmel-10-other
 git -C "$REPO" push -q -u origin fix/himmel-10-other
 run_sut "$MISMATCH_TITLE" "$BODY_FILE" >/dev/null 2>&1; rc_p2=$?
-assert_eq "HIMMEL-1 title on a himmel-10 branch refused (rc=1)" "1" "$rc_p2"
-git -C "$REPO" checkout -q feat/himmel-3031-x
+assert_eq "title on a himmel-10 branch refused (rc=1)" "1" "$rc_p2"
+git -C "$REPO" checkout -q feat/acme-3031-x
 
 echo "TEST: refuses to edit an open PR whose title cites another ticket"
 : > "$ARGV_LOG"
-err_q=$(STUB_OPEN_PR=42 STUB_PR_TITLE='fix(y): [HIMMEL-7] someone else' run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_q=$?
+err_q=$(STUB_OPEN_PR=42 STUB_PR_TITLE='fix(y): [ACME-7] someone else' run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_q=$?
 assert_eq "PR-title ticket mismatch refused (rc=1)" "1" "$rc_q"
 contains "refusal names the PR number" "$err_q" "42"
-contains "refusal names the PR's key" "$err_q" "HIMMEL-7"
+contains "refusal names the PR's key" "$err_q" "ACME-7"
 not_contains "the PR is never edited" "$(cat "$ARGV_LOG")" "pr edit"
 
-# ── opening the PR re-derives the ticket's status ──────────────
 unset STUB_OPEN_PR 2>/dev/null || true
 : > "$JIRA_LOG"
 out_n=$(run_sut "$TITLE_FILE" "$BODY_FILE"); rc_n=$?
@@ -435,12 +390,11 @@ assert_eq "jira-wired open still exits 0" "0" "$rc_n"
 assert_eq "jira-wired open keeps the one-line success contract" \
     "PR 9 https://github.com/owner/repo/pull/9 $(git -C "$REPO" rev-parse HEAD)" "$out_n"
 assert_eq "PR open fires a pr-open event for the title's ticket" \
-    "HIMMEL-3031 --event pr-open --pr 9 --head $(git -C "$REPO" rev-parse HEAD)" "$(cat "$JIRA_LOG")"
+    "ACME-3031 --event pr-open --pr 9 --head $(git -C "$REPO" rev-parse HEAD)" "$(cat "$JIRA_LOG")"
 : > "$JIRA_LOG"
 WORKER_SESSION_JIRA_STATUS=0 run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null
 assert_eq "WORKER_SESSION_JIRA_STATUS=0 makes no Jira call" "0" "$(wc -c < "$JIRA_LOG" | tr -d ' ')"
 
-# ── a PR opens only for a head /pr-check reviewed ──────────────
 echo "TEST: refuses to open a PR for a head with no pr-check record"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -470,7 +424,7 @@ contains "reviewed head reaches pr create" "$(cat "$ARGV_LOG")" "pr create"
 
 echo "TEST: a pending cr-pending marker holds the open even with a record at the head"
 : > "$ARGV_LOG"
-MARKER="$REPO/.git/cr-pending/feat/himmel-3031-x"
+MARKER="$REPO/.git/cr-pending/feat/acme-3031-x"
 mkdir -p "$(dirname "$MARKER")"
 echo "2026-10-25T00:00:00Z | $head_r" > "$MARKER"
 err_m=$(REVIEW_ROW=0 run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_m=$?
@@ -519,8 +473,6 @@ git -C "$REPO" remote set-url origin "$orig_url"
 not_contains "no PR is created for a refused open" "$(cat "$ARGV_LOG")" "pr create"
 
 echo "TEST: a sync PR on a registered fork is refused in-script (the Bash hook never sees the seam's gh call)"
-# The fork check calls `gh api` from PATH: 100 commits in the PR, ITS_OURS of
-# them ours (ahead of upstream v8 at the head, none at the merge-base mb0).
 mkdir -p "$TMP_ROOT/hookbin"
 cat > "$TMP_ROOT/hookbin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -550,7 +502,7 @@ NOTE_STUB="$TMP_ROOT/size-note-stub.sh"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$NOTE_LOG"\n' > "$NOTE_STUB"
 chmod +x "$NOTE_STUB"
 export NOTE_LOG SIZE_NOTE_SH="$NOTE_STUB"
-size_branch() {  # <name> <file-count> <lines-per-file>: a pushed branch cut from origin/main
+size_branch() {
     git -C "$REPO" checkout -q -b "$1" origin/main
     local d="$REPO/sz-$1" i
     mkdir -p "$d"
@@ -572,7 +524,7 @@ note_calls() { grep -c . "$NOTE_LOG" 2>/dev/null || true; }
 
 echo "TEST: a branch of 301 changed files opens, with a coderabbit-band real row for the chief"
 reset_ledger
-size_branch feat/himmel-3031-files301 301 1
+size_branch feat/acme-3031-files301 301 1
 : > "$ARGV_LOG"; : > "$NOTE_LOG"
 err_s1=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_s1=$?
 assert_eq "301 files: opens (rc=0)" "0" "$rc_s1"
@@ -581,10 +533,10 @@ contains "301 files: SIZE-WARN names the count" "$err_s1" "SIZE-WARN lines=301 f
 contains "301 files: pr create ran" "$(cat "$ARGV_LOG")" "pr create"
 contains "301 files: the body carries the real count" "$(body_sent)" "pr-size: files=301 lines=301"
 assert_eq "301 files: one real row" "1" "$(note_calls)"
-contains "301 files: the row is a real note, band coderabbit, for this branch, trust unknown" "$(cat "$NOTE_LOG")" "note real HIMMEL-3031 nolabel --files 301 --trust unknown --band coderabbit --ref feat/himmel-3031-files301 --detail"
+contains "301 files: the row is a real note, band coderabbit, for this branch, trust unknown" "$(cat "$NOTE_LOG")" "note real ACME-3031 nolabel --files 301 --trust unknown --band coderabbit --ref feat/acme-3031-files301 --detail"
 
 echo "TEST: 300 files opens with a hard-band real row"
-size_branch feat/himmel-3031-files300 300 1
+size_branch feat/acme-3031-files300 300 1
 : > "$ARGV_LOG"; : > "$NOTE_LOG"
 err_s2=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_s2=$?
 assert_eq "300 files: opens (rc=0)" "0" "$rc_s2"
@@ -593,20 +545,20 @@ contains "300 files: warns on the file count" "$err_s2" "SIZE-WARN lines=300 fil
 contains "300 files: pr create ran" "$(cat "$ARGV_LOG")" "pr create"
 contains "300 files: the body carries the real count" "$(body_sent)" "pr-size: files=300 lines=300"
 assert_eq "300 files: one real row" "1" "$(note_calls)"
-contains "300 files: the row names band hard" "$(cat "$NOTE_LOG")" "--files 300 --trust unknown --band hard --ref feat/himmel-3031-files300"
+contains "300 files: the row names band hard" "$(cat "$NOTE_LOG")" "--files 300 --trust unknown --band hard --ref feat/acme-3031-files300"
 
 echo "TEST: a PR of 45 real files whose brief projected fewer opens with a hard-band real row"
-size_branch feat/himmel-3031-files45 45 1
+size_branch feat/acme-3031-files45 45 1
 : > "$ARGV_LOG"; : > "$NOTE_LOG"
 err_s7=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_s7=$?
 assert_eq "45 files: opens (rc=0)" "0" "$rc_s7"
 contains "45 files: SIZE-WARN" "$err_s7" "SIZE-WARN lines=45 files=45"
 contains "45 files: the body carries the real count" "$(body_sent)" "pr-size: files=45 lines=45"
 assert_eq "45 files: one real row" "1" "$(note_calls)"
-contains "45 files: the row names band hard" "$(cat "$NOTE_LOG")" "--files 45 --trust unknown --band hard --ref feat/himmel-3031-files45"
+contains "45 files: the row names band hard" "$(cat "$NOTE_LOG")" "--files 45 --trust unknown --band hard --ref feat/acme-3031-files45"
 
 echo "TEST: a PR between the soft and hard bands warns and writes no row"
-size_branch feat/himmel-3031-files25 25 1
+size_branch feat/acme-3031-files25 25 1
 : > "$ARGV_LOG"; : > "$NOTE_LOG"
 err_s8=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_s8=$?
 assert_eq "25 files: opens (rc=0)" "0" "$rc_s8"
@@ -615,7 +567,7 @@ contains "25 files: the body carries the real count" "$(body_sent)" "pr-size: fi
 assert_eq "25 files: no real row" "0" "$(note_calls)"
 
 echo "TEST: a PR within the bands opens with its count and nothing else (the control)"
-size_branch feat/himmel-3031-files10 10 1
+size_branch feat/acme-3031-files10 10 1
 : > "$ARGV_LOG"; : > "$NOTE_LOG"
 err_s9=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_s9=$?
 assert_eq "10 files: opens (rc=0)" "0" "$rc_s9"
@@ -624,7 +576,7 @@ contains "10 files: the body carries the real count" "$(body_sent)" "pr-size: fi
 assert_eq "10 files: no real row" "0" "$(note_calls)"
 
 echo "TEST: a 900-line branch warns and still opens"
-size_branch feat/himmel-3031-lines900 1 900
+size_branch feat/acme-3031-lines900 1 900
 : > "$ARGV_LOG"; : > "$NOTE_LOG"
 out_s3=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>"$TMP_ROOT/size.err"); rc_s3=$?
 assert_eq "900 lines: opens (rc=0)" "0" "$rc_s3"
@@ -634,14 +586,14 @@ contains "900 lines: pr create ran" "$(cat "$ARGV_LOG")" "pr create"
 assert_eq "900 lines: no real row (the hard band is 1500 lines)" "0" "$(note_calls)"
 
 echo "TEST: a branch inside the target band prints no size line"
-size_branch feat/himmel-3031-lines800 1 800
+size_branch feat/acme-3031-lines800 1 800
 : > "$ARGV_LOG"
 err_s4=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_s4=$?
 assert_eq "800 lines: opens (rc=0)" "0" "$rc_s4"
 not_contains "800 lines: no SIZE- line" "$err_s4" "SIZE-"
 
 echo "TEST: a PR create that fails leaves no real row"
-git -C "$REPO" checkout -q feat/himmel-3031-files45
+git -C "$REPO" checkout -q feat/acme-3031-files45
 : > "$ARGV_LOG"; : > "$NOTE_LOG"
 STUB_CREATE_FAIL=1 run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1; rc_s13=$?
 assert_eq "failed create: the open fails (rc=1)" "1" "$rc_s13"
@@ -649,7 +601,7 @@ assert_eq "failed create: no real row was written" "0" "$(note_calls)"
 
 echo "TEST: a real-row write that fails warns and never fails the open"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$TMP_ROOT/size-note-fail.sh"; chmod +x "$TMP_ROOT/size-note-fail.sh"
-git -C "$REPO" checkout -q feat/himmel-3031-files45
+git -C "$REPO" checkout -q feat/acme-3031-files45
 : > "$ARGV_LOG"
 err_s10=$(SIZE_NOTE_SH="$TMP_ROOT/size-note-fail.sh" run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_s10=$?
 assert_eq "failed row write: opens (rc=0)" "0" "$rc_s10"
@@ -657,12 +609,12 @@ contains "failed row write: one warning" "$err_s10" "WARN worker-pr-open: could 
 contains "failed row write: pr create ran" "$(cat "$ARGV_LOG")" "pr create"
 
 echo "TEST: the update path measures too: a PR that grew is re-measured and its pr-size line is replaced in place"
-size_branch feat/himmel-3031-grow 10 1
+size_branch feat/acme-3031-grow 10 1
 : > "$ARGV_LOG"; : > "$NOTE_LOG"
 run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1
 contains "grow: the open writes files=10" "$(body_sent)" "pr-size: files=10 lines=10"
 size_grow 35 1
-git -C "$REPO" checkout -q feat/himmel-3031-grow
+git -C "$REPO" checkout -q feat/acme-3031-grow
 : > "$ARGV_LOG"; : > "$NOTE_LOG"
 err_s11=$(STUB_OPEN_PR=9 run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_s11=$?
 assert_eq "grown to 45 files: the update succeeds (rc=0)" "0" "$rc_s11"
@@ -672,7 +624,7 @@ contains "grown to 45 files: the body's pr-size line now says files=45" "$(body_
 not_contains "grown to 45 files: no stale files=10 line" "$(body_sent)" "files=10"
 assert_eq "grown to 45 files: exactly one pr-size line" "1" "$(body_sent | grep -c '^pr-size:')"
 assert_eq "grown to 45 files: one real row, band hard" "1" "$(note_calls)"
-contains "grown to 45 files: the row names band hard for this branch" "$(cat "$NOTE_LOG")" "--files 45 --trust unknown --band hard --ref feat/himmel-3031-grow"
+contains "grown to 45 files: the row names band hard for this branch" "$(cat "$NOTE_LOG")" "--files 45 --trust unknown --band hard --ref feat/acme-3031-grow"
 
 echo "TEST: the update path with the base not fetched writes pr-size: unmeasured and refuses nothing"
 : > "$ARGV_LOG"; : > "$NOTE_LOG"
@@ -683,12 +635,12 @@ assert_eq "update, base not fetched: no real row" "0" "$(note_calls)"
 not_contains "update, base not fetched: no refusal" "$err_s12" "ERR worker-pr-open: could not measure"
 
 echo "TEST: a diff that cannot be measured is refused on the open, never read as zero files"
-git -C "$REPO" checkout -q --orphan feat/himmel-3031-nomergebase
+git -C "$REPO" checkout -q --orphan feat/acme-3031-nomergebase
 git -C "$REPO" rm -rfq --cached . >/dev/null
 echo orphan > "$REPO/orphan-file"
 git -C "$REPO" add orphan-file
 git -C "$REPO" commit -qm "no merge base with origin/main"
-git -C "$REPO" push -q -u origin feat/himmel-3031-nomergebase
+git -C "$REPO" push -q -u origin feat/acme-3031-nomergebase
 : > "$ARGV_LOG"; : > "$NOTE_LOG"
 err_s5=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_s5=$?
 assert_eq "no merge base: refused (rc=1)" "1" "$rc_s5"
@@ -703,8 +655,6 @@ assert_eq "unfetched base: refused (rc=1)" "1" "$rc_s6"
 contains "unfetched base: says the size could not be measured" "$err_s6" "could not measure"
 not_contains "unfetched base: no pr create call" "$(cat "$ARGV_LOG")" "pr create"
 
-# ── a PR claims its files and names those outside Writes (holds.py narrow) ───────────────────────────────────────
-# A separate fixture repo, HOME pinned above. Locks are real queue-lock.sh locks under the temp handover root; gh is a stub.
 HOLDS_PY="$HERE/../handover/chief-kit/holds.py"
 QL="$HERE/../handover/queue-lock.sh"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$TMP_ROOT/bin/gh-fail"
@@ -734,19 +684,19 @@ hrow() { cat "$(hfile "$1")" 2>/dev/null; }
 trow() { printf '%s\t%s\t%s\t%s\t%s' "$@"; }
 hreset() { rm -rf "$H_REG"; : > "$ARGV_LOG"; }
 age_file() { python3 -I -c 'import os, sys, time; t = time.time() - 7200; os.utime(sys.argv[1], (t, t))' "$1"; }
-put_hrow() {  # <path> <key> <label> <doc> <source> <pr>: a row written by hand, aged past the arm grace
+put_hrow() {
     local f
     f=$(hfile "$1")
     mkdir -p "$(dirname "$f")"
     printf '%s\t%s\t%s\t%s\t%s\n' "$2" "$3" "$4" "$5" "$6" > "$f"
     age_file "$f"
 }
-hdoc() {  # <name> <writes text> [extra line]: a worker doc under the temp handover bucket; prints its path
+hdoc() {
     local f="$HANDOVER_DIR/u/r/$1"
     { printf '# worker doc\n\n> **Writes:** %s\n' "$2"; [ -z "${3:-}" ] || printf '\n%s\n' "$3"; } > "$f"
     printf '%s' "$f"
 }
-hbranch() {  # <branch> <file>...: a pushed branch cut from origin/main that changes each file; left checked out in H_REPO
+hbranch() {
     local br="$1" f
     shift
     git -C "$H_REPO" checkout -q -b "$br" origin/main
@@ -755,33 +705,33 @@ hbranch() {  # <branch> <file>...: a pushed branch cut from origin/main that cha
     git -C "$H_REPO" commit -qm "fixture $br"
     git -C "$H_REPO" push -q -u origin "$br"
 }
-run_h() {  # the SUT from H_DIR at its current head; the body is H_BODY or the shared one
+run_h() {
     local head
     head=$(git -C "$H_DIR" rev-parse HEAD)
     printf '{"kind":"avail","ts":"2026-10-25T00:00:00Z","branch":"b","head":"%s","model":"codex","status":"ok","artifact":"diff","perspective":"off"}\n' "$head" >> "$H_LEDGER"
     (
         cd "$H_DIR" || exit 99
-        FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" HEAD_SHA_STUB="$head" JIRA_PROJECT_KEY=HIMMEL \
+        FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" HEAD_SHA_STUB="$head" JIRA_PROJECT_KEY=ACME \
             HOLDS_GH="$TMP_ROOT/bin/gh-fail" bash "$SUT" "$TITLE_FILE" "${H_BODY:-$BODY_FILE}"
     )
 }
 ow_line() { grep '^outside-writes:' "${ARGV_LOG}.body" || true; }
 
-H_KEY=HIMMEL-8801
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh")
+H_KEY=ACME-8801
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh")
 export HIMMEL_HOLD_KEY="$H_KEY" HIMMEL_HOLD_DOC="$D1" HIMMEL_HOLD_LABEL=N1
-DR=$(hdoc HIMMEL-9999-r.md "scripts/a.sh")
+DR=$(hdoc ACME-9999-r.md "scripts/a.sh")
 bash "$QL" acquire "$DR" sess-rival >/dev/null 2>&1
-H_RIVAL=HIMMEL-9999
-put_rival() {  # <path>: a live rival's row (aged past the grace, its lock held)
+H_RIVAL=ACME-9999
+put_rival() {
     put_hrow "$1" "$H_RIVAL" rival "$DR" brief ""
 }
 
 echo "TEST: PR claim — a claim outside Writes is named and stays claim (I6); a PR file with no row gets one"
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh")
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh")
 put_hrow scripts/b.sh "$H_KEY" N1 "$D1" claim ""
-hbranch feat/himmel-3031-h1 scripts/a.sh scripts/b.sh
+hbranch feat/acme-3031-h1 scripts/a.sh scripts/b.sh
 out_h1=$(run_h 2>"$TMP_ROOT/h.err"); rc_h1=$?
 assert_eq "claim: the open exits 0" "0" "$rc_h1"
 assert_eq "claim: stdout stays the one PR line" "PR 9 https://github.com/owner/repo/pull/9 $(git -C "$H_REPO" rev-parse HEAD)" "$out_h1"
@@ -791,18 +741,18 @@ assert_eq "claim: a file with no earlier row gets a pr row with the doc and labe
 
 echo "TEST: PR claim — a file inside a tree in Writes is not on the line"
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/dir/ scripts/a.sh")
-hbranch feat/himmel-3031-h2 scripts/dir/new.sh scripts/a.sh
+D1=$(hdoc ACME-8801-w.md "scripts/dir/ scripts/a.sh")
+hbranch feat/acme-3031-h2 scripts/dir/new.sh scripts/a.sh
 run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h2=$?
 assert_eq "tree: the open exits 0" "0" "$rc_h2"
 assert_eq "tree: nothing is outside Writes" "outside-writes: none" "$(ow_line)"
 
 echo "TEST: PR claim — a seeded file unchanged in the PR is freed (I12: the new row carries its doc)"
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh")
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh scripts/c.sh")
 put_hrow scripts/a.sh "$H_KEY" N1 "$D1" brief ""
 put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
-hbranch feat/himmel-3031-h3 scripts/a.sh
+hbranch feat/acme-3031-h3 scripts/a.sh
 run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h3=$?
 assert_eq "freed: the open exits 0" "0" "$rc_h3"
 assert_eq "freed: the unchanged seeded file has no row" "" "$(hrow scripts/c.sh)"
@@ -811,9 +761,9 @@ bash "$QL" acquire "$D1" sess-self >/dev/null 2>&1
 age_file "$(hfile scripts/a.sh)"
 alive_h3=$(HOLDS_GH="$TMP_ROOT/bin/gh-fail" python3 -I "$HOLDS_PY" alive --repo "$H_PRIMARY" scripts/a.sh 2>/dev/null)
 assert_eq "I12: the row aged past the grace, its holder's lock held, reads alive" "alive" "$alive_h3"
-D2=$(hdoc HIMMEL-8802-w.md "scripts/c.sh")
-hbranch feat/himmel-3031-h3b scripts/c.sh
-HIMMEL_HOLD_KEY=HIMMEL-8802 HIMMEL_HOLD_DOC="$D2" run_h >/dev/null 2>"$TMP_ROOT/h.err"
+D2=$(hdoc ACME-8802-w.md "scripts/c.sh")
+hbranch feat/acme-3031-h3b scripts/c.sh
+HIMMEL_HOLD_KEY=ACME-8802 HIMMEL_HOLD_DOC="$D2" run_h >/dev/null 2>"$TMP_ROOT/h.err"
 age_file "$(hfile scripts/c.sh)"
 alive_h3b=$(HOLDS_GH="$TMP_ROOT/bin/gh-fail" python3 -I "$HOLDS_PY" alive --repo "$H_PRIMARY" scripts/c.sh 2>/dev/null)
 if [ "$alive_h3b" = alive ]; then fail "I12: a row whose holder's lock is not held does not read alive" "got $alive_h3b"; else pass "I12: a row whose holder's lock is not held does not read alive"; fi
@@ -830,22 +780,22 @@ assert_eq "closed PR: control: the same row with a failing gh reads alive" "aliv
 
 echo "TEST: PR claim — a rival row that cannot be read or judged prints unavailable, never 'none'"
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh")
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh")
 mkdir -p "$(dirname "$(hfile scripts/a.sh)")"
 printf 'garbage\n' > "$(hfile scripts/a.sh)"
-hbranch feat/himmel-3031-h5u scripts/a.sh
+hbranch feat/acme-3031-h5u scripts/a.sh
 run_h >/dev/null 2>"$TMP_ROOT/h.err"
 contains "unparseable rival row: the line is unavailable" "$(ow_line)" "outside-writes: unavailable ("
 hreset
-DRN=$(hdoc HIMMEL-9998-r.md "scripts/a.sh")
-put_hrow scripts/a.sh HIMMEL-9998 rival2 "$DRN" pr 55
-hbranch feat/himmel-3031-h5v scripts/a.sh
+DRN=$(hdoc ACME-9998-r.md "scripts/a.sh")
+put_hrow scripts/a.sh ACME-9998 rival2 "$DRN" pr 55
+hbranch feat/acme-3031-h5v scripts/a.sh
 run_h >/dev/null 2>"$TMP_ROOT/h.err"
 contains "unproven holder liveness (gh failing, no lock held): the line is unavailable" "$(ow_line)" "outside-writes: unavailable ("
 
 echo "TEST: PR claim — no hold doc opens the PR with 'unavailable (no hold key)' and publishes no row"
 hreset
-hbranch feat/himmel-3031-h5 scripts/a.sh
+hbranch feat/acme-3031-h5 scripts/a.sh
 HIMMEL_HOLD_DOC='' run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h5=$?
 assert_eq "no doc: the open exits 0" "0" "$rc_h5"
 assert_eq "no doc: the body says why" "outside-writes: unavailable (no hold key)" "$(ow_line)"
@@ -853,12 +803,12 @@ assert_eq "no doc: no row is published" "" "$(hrow scripts/a.sh)"
 
 echo "TEST: PR claim — a PR file a live rival holds refuses the open and names it; a grant opens it"
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh")
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh")
 put_rival scripts/a.sh
-hbranch feat/himmel-3031-h6 scripts/a.sh
+hbranch feat/acme-3031-h6 scripts/a.sh
 err_h6=$(run_h 2>&1 >/dev/null); rc_h6=$?
 assert_eq "rival: the open is refused (rc=1)" "1" "$rc_h6"
-contains "rival: stderr is a holds: line naming the holder" "$err_h6" "holds: scripts/a.sh is held by HIMMEL-9999"
+contains "rival: stderr is a holds: line naming the holder" "$err_h6" "holds: scripts/a.sh is held by ACME-9999"
 not_contains "rival: no PR is created" "$(cat "$ARGV_LOG")" "pr create"
 assert_eq "rival: the rival's row is untouched" "$(trow "$H_RIVAL" rival "$DR" brief '')" "$(hrow scripts/a.sh)"
 printf 'granted\t2026-11-06T00:00:00Z\tchief\tsess\n' > "$(hfile scripts/a.sh).grant.$H_KEY"
@@ -868,13 +818,13 @@ contains "rival: a granted open reaches pr create" "$(cat "$ARGV_LOG")" "pr crea
 
 echo "TEST: PR claim — a doc with no Writes line still refuses a rival's file and claims the PR's files (F2)"
 hreset
-D1="$HANDOVER_DIR/u/r/HIMMEL-8801-w.md"  # the doc HIMMEL_HOLD_DOC names, rewritten without its Writes line
+D1="$HANDOVER_DIR/u/r/ACME-8801-w.md"
 printf '# worker doc, no Writes line\n' > "$D1"
 put_rival scripts/a.sh
-hbranch feat/himmel-3031-h6w scripts/a.sh scripts/b.sh
+hbranch feat/acme-3031-h6w scripts/a.sh scripts/b.sh
 err_h6w=$(run_h 2>&1 >/dev/null); rc_h6w=$?
 assert_eq "no Writes, rival: the open is refused (rc=1)" "1" "$rc_h6w"
-contains "no Writes, rival: stderr names the holder" "$err_h6w" "holds: scripts/a.sh is held by HIMMEL-9999"
+contains "no Writes, rival: stderr names the holder" "$err_h6w" "holds: scripts/a.sh is held by ACME-9999"
 printf 'granted\t2026-11-06T00:00:00Z\tchief\tsess\n' > "$(hfile scripts/a.sh).grant.$H_KEY"
 run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h6x=$?
 assert_eq "no Writes, granted: the open exits 0" "0" "$rc_h6x"
@@ -883,13 +833,13 @@ assert_eq "no Writes: the PR's unheld file gets a pr row" "$(trow "$H_KEY" N1 "$
 
 echo "TEST: PR claim — a PR past CodeRabbit's 300 files is not refused for size"
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh")
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh scripts/c.sh")
 put_hrow scripts/a.sh "$H_KEY" N1 "$D1" brief ""
 put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
 many=()
 for ((i = 1; i <= 301; i++)); do many+=("scripts/many/f$i"); done
 many+=(scripts/a.sh)
-hbranch feat/himmel-3031-h7 "${many[@]}"
+hbranch feat/acme-3031-h7 "${many[@]}"
 err_h7=$(run_h 2>&1 >/dev/null); rc_h7=$?
 assert_eq "size: opens (rc=0)" "0" "$rc_h7"
 not_contains "size: no SIZE-REFUSE" "$err_h7" "SIZE-REFUSE"
@@ -897,20 +847,20 @@ contains "size: the PR body carries the real count" "$(cat "${ARGV_LOG}.body")" 
 
 echo "TEST: PR claim — a merge-forward with a third party's file in main's delta claims nothing"
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/own.sh")
-git -C "$H_REPO" checkout -q -b feat/himmel-3031-h8 origin/main
+D1=$(hdoc ACME-8801-w.md "scripts/own.sh")
+git -C "$H_REPO" checkout -q -b feat/acme-3031-h8 origin/main
 echo own > "$H_REPO/scripts/own.sh"
 git -C "$H_REPO" add -A
 git -C "$H_REPO" commit -qm "own file"
-git -C "$H_REPO" push -q -u origin feat/himmel-3031-h8
+git -C "$H_REPO" push -q -u origin feat/acme-3031-h8
 git -C "$H_REPO" checkout -q main
 echo third > "$H_REPO/scripts/third.sh"
 git -C "$H_REPO" add -A
 git -C "$H_REPO" commit -qm "third party"
 git -C "$H_REPO" push -q origin main
-git -C "$H_REPO" checkout -q feat/himmel-3031-h8
+git -C "$H_REPO" checkout -q feat/acme-3031-h8
 git -C "$H_REPO" merge -q --no-edit main >/dev/null 2>&1
-git -C "$H_REPO" push -q origin feat/himmel-3031-h8
+git -C "$H_REPO" push -q origin feat/acme-3031-h8
 run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h8=$?
 assert_eq "merge-forward: the open exits 0" "0" "$rc_h8"
 assert_eq "merge-forward: only the worker's file is claimed" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/own.sh)"
@@ -919,10 +869,10 @@ assert_eq "merge-forward: the line does not name it" "outside-writes: none" "$(o
 
 echo "TEST: PR claim — an update of an open PR prints the line once, and a rival's later row refuses nothing"
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh")
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh")
 OW_BODY="$TMP_ROOT/ow-body.txt"
 { cat "$BODY_FILE"; echo "outside-writes: stale"; } > "$OW_BODY"
-hbranch feat/himmel-3031-h9 scripts/a.sh scripts/b.sh
+hbranch feat/acme-3031-h9 scripts/a.sh scripts/b.sh
 put_rival scripts/b.sh
 for _ in 1 2; do
     : > "$ARGV_LOG"
@@ -937,10 +887,10 @@ assert_eq "update: the worker's row takes the PR number" "$(trow "$H_KEY" N1 "$D
 
 echo "TEST: PR claim — a second PR on one key keeps the first PR's rows"
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh")
-hbranch feat/himmel-3031-h10a scripts/a.sh
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh scripts/c.sh")
+hbranch feat/acme-3031-h10a scripts/a.sh
 run_h >/dev/null 2>"$TMP_ROOT/h.err"
-hbranch feat/himmel-3031-h10b scripts/c.sh
+hbranch feat/acme-3031-h10b scripts/c.sh
 STUB_OPEN_PR=10 run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h10=$?
 assert_eq "second PR: exits 0" "0" "$rc_h10"
 assert_eq "second PR: the first PR's row stays" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/a.sh)"
@@ -948,10 +898,10 @@ assert_eq "second PR: its own file is its row" "$(trow "$H_KEY" N1 "$D1" pr 10)"
 
 echo "TEST: PR claim — a PR file that cannot be registered leaves the unchanged rows in place"
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh")
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh scripts/c.sh")
 put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
 long_name="scripts/$(printf '%0250d' 0).sh"
-hbranch feat/himmel-3031-h16 scripts/a.sh "$long_name"
+hbranch feat/acme-3031-h16 scripts/a.sh "$long_name"
 run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h16=$?
 assert_eq "unregistrable file: the open exits 0" "0" "$rc_h16"
 assert_eq "unregistrable file: the registrable file is the PR's row" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/a.sh)"
@@ -960,10 +910,10 @@ contains "unregistrable file: the line still names it" "$(ow_line)" "$long_name"
 
 echo "TEST: PR claim — a doc with a Series line frees nothing"
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "> **Series:** s1 $TMP_ROOT/ledger.md - read it")
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh scripts/c.sh" "> **Series:** s1 $TMP_ROOT/ledger.md - read it")
 put_hrow scripts/a.sh "$H_KEY" N1 "$D1" brief ""
 put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
-hbranch feat/himmel-3031-h11 scripts/a.sh
+hbranch feat/acme-3031-h11 scripts/a.sh
 run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h11=$?
 assert_eq "series: exits 0" "0" "$rc_h11"
 assert_eq "series: the unchanged seeded file keeps its row" "$(trow "$H_KEY" N1 "$D1" brief '')" "$(hrow scripts/c.sh)"
@@ -971,14 +921,14 @@ assert_eq "series: the changed file is still claimed for the PR" "$(trow "$H_KEY
 
 echo "TEST: PR claim — from a linked worktree the diff is the worker's, and the rows are the primary's"
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh")
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh scripts/c.sh")
 put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
 git -C "$H_REPO" checkout -q main
-git -C "$H_REPO" worktree add -q -b feat/himmel-3031-h12 "$TMP_ROOT/h-wt" origin/main
+git -C "$H_REPO" worktree add -q -b feat/acme-3031-h12 "$TMP_ROOT/h-wt" origin/main
 echo wt >> "$TMP_ROOT/h-wt/scripts/a.sh"
 git -C "$TMP_ROOT/h-wt" add -A
 git -C "$TMP_ROOT/h-wt" commit -qm "worktree change"
-git -C "$TMP_ROOT/h-wt" push -q -u origin feat/himmel-3031-h12
+git -C "$TMP_ROOT/h-wt" push -q -u origin feat/acme-3031-h12
 H_DIR="$TMP_ROOT/h-wt" run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h12=$?
 assert_eq "worktree: exits 0" "0" "$rc_h12"
 assert_eq "worktree: the worker's file is the PR's row" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/a.sh)"
@@ -987,10 +937,10 @@ assert_eq "worktree: nothing outside Writes" "outside-writes: none" "$(ow_line)"
 
 echo "TEST: PR claim — an empty diff frees nothing and prints unavailable"
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/c.sh")
+D1=$(hdoc ACME-8801-w.md "scripts/c.sh")
 put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
-git -C "$H_REPO" checkout -q -b feat/himmel-3031-h13 origin/main
-git -C "$H_REPO" push -q -u origin feat/himmel-3031-h13
+git -C "$H_REPO" checkout -q -b feat/acme-3031-h13 origin/main
+git -C "$H_REPO" push -q -u origin feat/acme-3031-h13
 run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h13=$?
 assert_eq "empty diff: exits 0" "0" "$rc_h13"
 contains "empty diff: the line is unavailable" "$(ow_line)" "outside-writes: unavailable ("
@@ -998,9 +948,9 @@ assert_eq "empty diff: the seeded row stays" "$(trow "$H_KEY" N1 "$D1" brief '')
 
 echo "TEST: PR claim — OFF, WRITE_HOLD_OK=1 and the marker each open the PR with a rival's file; the line is still printed"
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/c.sh")
+D1=$(hdoc ACME-8801-w.md "scripts/c.sh")
 put_rival scripts/a.sh
-hbranch feat/himmel-3031-h14 scripts/a.sh scripts/c.sh
+hbranch feat/acme-3031-h14 scripts/a.sh scripts/c.sh
 run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h14=$?
 assert_eq "bypass control: without a bypass the rival refuses (rc=1)" "1" "$rc_h14"
 mkdir -p "$H_REG"
@@ -1018,8 +968,8 @@ assert_eq "the .single-writer marker: opens (rc=0)" "0" "$rc_h14c"
 
 echo "TEST: PR claim — an unreadable register still opens the PR, unavailable"
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh")
-hbranch feat/himmel-3031-h15 scripts/a.sh
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh")
+hbranch feat/acme-3031-h15 scripts/a.sh
 mkdir -p "$HOME/.himmel/state"
 rm -rf "$H_REG"
 : > "$H_REG"

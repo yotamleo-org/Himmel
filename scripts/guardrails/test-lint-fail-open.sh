@@ -44,14 +44,11 @@ fail() {
 OUT="$(mktemp)" || exit 1
 trap 'rm -f "$OUT"' EXIT
 
-# run_lint <args...> — invoke the lint, capture combined output + rc.
 run_lint() {
     bash "$LINT" "$@" > "$OUT" 2>&1
     LINT_RC=$?
 }
 
-# expect_fires <label> <fixture> <rule-tag> — the lint must exit 1 AND name
-# the rule, on the PRE-FIX reconstruction.
 expect_fires() {
     local label="$1" fixture="$2" tag="$3"
     run_lint "$FIX/$fixture"
@@ -66,7 +63,6 @@ expect_fires() {
     pass "$label fires fail-open($tag) on the pre-fix reconstruction"
 }
 
-# expect_clean <label> <fixture> — the lint must exit 0 with zero findings.
 expect_clean() {
     local label="$1" fixture="$2"
     run_lint "$FIX/$fixture"
@@ -81,7 +77,7 @@ expect_clean() {
     pass "$label"
 }
 
-printf 'lint-fail-open suite (HIMMEL-1776)\n\n'
+printf 'lint-fail-open suite\n\n'
 
 printf 'Case 1: detectors proven red against pre-fix reconstructions\n'
 expect_fires  'instance 1 (unreadable phi-roots denylist)' 'instance1-unreadable-denylist.sh.fxt' 'unreadable-config'
@@ -113,7 +109,7 @@ if [ "$LINT_RC" -eq 2 ]; then pass "extensionless file exits 2"; else fail "exte
 run_lint --no-such-flag
 if [ "$LINT_RC" -eq 2 ]; then pass "unknown flag exits 2"; else fail "unknown flag: expected exit 2, got $LINT_RC" "$(cat "$OUT")"; fi
 
-printf '\nCase 4b: a slash-free name=value path is scanned, not read as an awk assignment (HIMMEL-4132)\n'
+printf '\nCase 4b: a slash-free name=value path is scanned, not read as an awk assignment\n'
 NV_DIR="$(mktemp -d "${TMPDIR:-/tmp}/lint-nv.XXXXXX")" || exit 1
 cp "$FIX/instance1-unreadable-denylist.sh.fxt" "$NV_DIR/x=1.sh.fxt"
 LINT_RC=$(cd "$NV_DIR" && bash "$LINT" "x=1.sh.fxt" > "$OUT" 2>&1 </dev/null; echo "$?")
@@ -123,7 +119,6 @@ else
     fail "name=value path: expected exit 1 naming unreadable-config, got $LINT_RC" "$(cat "$OUT")"
 fi
 
-# an `ident=` directory makes `a=b/x.sh` an awk assignment too.
 mkdir -p "$NV_DIR/a=b"
 cp "$FIX/instance1-unreadable-denylist.sh.fxt" "$NV_DIR/a=b/x.sh.fxt"
 LINT_RC=$(cd "$NV_DIR" && bash "$LINT" "a=b/x.sh.fxt" > "$OUT" 2>&1 </dev/null; echo "$?")
@@ -147,13 +142,6 @@ else
 fi
 
 printf '\nCase 6: the pre-commit gate wiring — every protected path triggers it (codex-adv-1)\n'
-# A lint no gate runs enforces nothing, and private Actions are OFF by
-# design, so pre-commit is the only private-path surface that runs this
-# lint at all. Prove the WIRING, not the intent: the hook must be
-# registered, and the files: scope fed to pre-commit must match every
-# scanned surface plus the lint, its fixtures, its test, the gate's own
-# script and the yaml itself (an edit that unwires the gate must run the
-# gate), while leaving unscanned surfaces alone.
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 CONFIG="$ROOT/.pre-commit-config.yaml"
 GATE_REL=scripts/hooks/check-fail-open-lint.sh
@@ -214,9 +202,7 @@ else
     fi
 fi
 
-printf '\nCase 7: the dropped GLM launcher is not a mandatory guard surface (HIMMEL-7909)\n'
-# A tree without scripts/claude-glm must scan clean, not exit 2 on "expected
-# guard-surface file missing" -- the launcher is deleted one PR later.
+printf '\nCase 7: the dropped GLM launcher is not a mandatory guard surface\n'
 NG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/lint-noglm.XXXXXX")" || exit 1
 mkdir -p "$NG_DIR/scripts/guardrails" "$NG_DIR/scripts/hooks" "$NG_DIR/scripts/lanes" "$NG_DIR/scripts/graphify"
 if ! { cp "$SCRIPT_DIR/../graphify/refresh-graph-map.sh" "$NG_DIR/scripts/graphify/" \

@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from env_alias import legacy_names_on
 from burn_weights import cache_read_weight
 
-W_CR = cache_read_weight(None)  # the unknown-model default, for importers (compaction-defects.py)
+W_CR = cache_read_weight(None)
 W_CC = float(os.environ.get("WORKER_SESSION_BURN_W_CACHE_CREATE", "1.25"))
 W_IN = float(os.environ.get("WORKER_SESSION_BURN_W_INPUT", "1"))
 W_OUT = float(os.environ.get("WORKER_SESSION_BURN_W_OUTPUT", "5"))
@@ -112,9 +112,6 @@ def parse_transcripts(paths):
                 stamps.append(t)
             if row.get("type") == "system" and row.get("subtype") == "compact_boundary":
                 meta = row.get("compactMetadata") or {}
-                # a resumed transcript carries its parent's history: the same
-                # boundary (uuid, else timestamp + level) is one compaction
-                # no uuid and no timestamp: nothing identifies it, count it
                 bkey = row.get("uuid") or (
                     (row.get("timestamp"), meta.get("preTokens")) if row.get("timestamp") else None)
                 if bkey is not None:
@@ -197,7 +194,6 @@ def resume_siblings(doc):
         return []
     lead = "%s-%s" % (m.group(1), m.group(2))
     pat = os.path.join(os.path.dirname(doc), "%s*RESUME*.md" % lead)
-    # the glob has no boundary after the label (N902 also matches N9020)
     return [r for r in glob.glob(pat)
             if not os.path.basename(r)[len(lead):len(lead) + 1].isdigit()]
 
@@ -232,7 +228,6 @@ def chain_rows(members, projects, claimed):
     for doc in docs:
         label, base, names = identity(doc)
         info[doc] = (label, base, names)
-    # parent first (label == base), then successors by their letters
     order = sorted(docs, key=lambda p: (info[p][0] != info[p][1], info[p][0], p))
     parsed = [(p, read_doc(p)) for p in order]
     parsed = [(p, d) for p, d in parsed if d is not None]
@@ -243,15 +238,8 @@ def chain_rows(members, projects, claimed):
     stem = stem[:-3] if stem.endswith(".md") else stem
     markers = [m for _, d in parsed for m in d["markers"]]
     last = parsed[-1][1]["markers"]
-    # the manifest arm is the launcher's record; the brief line alone is not
-    # evidence (a 200000 launch can carry it), so it is never a fallback. A
-    # successor folds into its parent only on an equal manifest arm; a chain
-    # whose listed docs disagree (or lack the record) is arm-unproven.
-    # (a doc carried with two different arms is a contradiction, not a record)
     arms = set()
     for p, _ in parsed:
-        # a chain doc nobody listed (found only by the RESUME glob) carries no
-        # launch record: it makes the chain unproven, never inherits an arm
         arms |= (members[p] or {None}) if p in members else {None}
     if len(arms) == 1:
         arm = next(iter(arms)) or "unlabelled"
@@ -269,7 +257,6 @@ def chain_rows(members, projects, claimed):
            "wrapped": bool(last) and last[-1][0] == "WRAPPED",
            "handoffs": len(parsed) - 1}
     row.update(pr_outcome(markers))
-    # a session titled for two workers belongs to the first row that claims it
     paths = [p for p in find_transcripts(projects, names) if p not in claimed]
     claimed.update(paths)
     row["transcripts"] = len(paths)
@@ -289,8 +276,6 @@ def summary(rows):
     out = []
     for arm in ("200k", "400k"):
         every = [r for r in rows if r["arm"] == arm]
-        # a worker with no transcript is unmeasured, not zero: left out of the means
-        # (a transcript with no usable assistant usage row counts as no transcript)
         rs = [r for r in every if r["transcripts"] > 0 and r["calls"] > 0]
         if not every:
             continue
@@ -323,7 +308,6 @@ def main():
     for mf in a.manifest:
         try:
             mdata = json.load(open(mf))
-            # the worker array is `workers`; the pre-rename `legs` is read only while legacy names are on
             mworkers = mdata.get("workers")
             if mworkers is None and "legs" in mdata and not legacy_names_on():
                 raise ValueError("manifest carries the pre-rename legs array and the legacy-names switch is off")
@@ -339,7 +323,6 @@ def main():
         print("usage: autocompact-ab.py [--manifest <fleet.json>]... [--doc <worker doc>]...", file=sys.stderr)
         return 2
 
-    # one row per TICKET-N<k>: a listed RESUME successor folds into its parent
     groups, order = {}, []
     for doc, arm in workers:
         if not doc:
@@ -363,7 +346,6 @@ def main():
         elif r["wrapped"] or a.all:
             rows.append(r)
 
-    # open workers (--all) are listed for inspection, never averaged into the arms
     summ = summary([r for r in rows if r["wrapped"]])
     if a.json:
         print(json.dumps({"workers": rows, "summary": summ}, indent=2))

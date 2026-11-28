@@ -16,14 +16,12 @@ ctl="$FX/docs/HIMMEL-9001-N901-ctl-2026-10-11.md"
 trt="$FX/docs/HIMMEL-9002-N902-trt-2026-10-11.md"
 opn="$FX/docs/HIMMEL-9003-N903-open-2026-10-11.md"
 res="$FX/docs/HIMMEL-9002-N902b-trt-RESUME.md"
-# the RESUME successor N902b is listed beside its parent (parent BLOCKED, successor WRAPPED)
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N901","arm":"200k"},{"doc":"%s","label":"N902","arm":"400k"},{"doc":"%s","label":"N902b","arm":"400k"},{"doc":"%s","label":"N903","arm":"400k"}]}\n' "$ctl" "$trt" "$res" "$opn" > "$tmp/m.json"
 
 out="$tmp/out.json"
 python3 -I "$SUT" --manifest "$tmp/m.json" --projects "$FX/projects" --json > "$out" 2>"$tmp/err"; rc=$?
 check "exit 0" 0 "$rc"
 check "unwrapped worker is left out (2 workers)" 2 "$(jq '.workers | length' "$out")"
-# the manifest array is `workers` first; the pre-rename `legs` array still reads while legacy names are on
 sed 's/"workers"/"legs"/' "$tmp/m.json" > "$tmp/ml.json"
 python3 -I "$SUT" --manifest "$tmp/ml.json" --projects "$FX/projects" --json > "$tmp/outw.json" 2>"$tmp/errw"; rcw=$?
 check "a legs-array manifest exits 0" 0 "$rcw"
@@ -54,19 +52,16 @@ check "chain row is the parent worker" HIMMEL-9002-N902-trt-2026-10-11 "$(jq -r 
 check "chain wrapped by its last doc (parent BLOCKED)" 1 "$(jq '[.workers[] | select(.worker | startswith("HIMMEL-9002"))] | length' "$out")"
 check "summary counts the chain as one 400k worker" "1 0" "$(jq -r '.summary[] | select(.arm=="400k") | "\(.workers) \(.unmeasured)"' "$out")"
 check "both transcripts counted once (listed + globbed)" 2 "$(jq "$t | .transcripts" "$out")"
-# a listed successor whose manifest arm differs from its parent's: arm-unproven, not in the summary
 printf '{"schema":1,"workers":[{"doc":"%s","arm":"200k"},{"doc":"%s","arm":"400k"},{"doc":"%s","arm":"200k"}]}\n' "$ctl" "$trt" "$res" > "$tmp/mm.json"
 python3 -I "$SUT" --manifest "$tmp/mm.json" --projects "$FX/projects" --json > "$tmp/mm.out" 2>/dev/null
 check "arm-mismatched successor: one row" 1 "$(jq "[$t] | length" "$tmp/mm.out")"
 check "arm-mismatched successor: arm unproven" unproven "$(jq -r "$t | .arm" "$tmp/mm.out")"
 check "arm-mismatched successor: out of the summary" "200k" "$(jq -r '[.summary[].arm] | join(",")' "$tmp/mm.out")"
-# the SAME doc carried with contradictory arms (two manifests) is arm-unproven
 printf '{"schema":1,"workers":[{"doc":"%s","arm":"400k"}]}\n' "$trt" > "$tmp/c1.json"
 printf '{"schema":1,"workers":[{"doc":"%s","arm":"200k"}]}\n' "$trt" > "$tmp/c2.json"
 python3 -I "$SUT" --manifest "$tmp/c1.json" --manifest "$tmp/c2.json" --projects "$FX/projects" --json > "$tmp/cc.out" 2>/dev/null
 check "contradictory arms for one doc: unproven" unproven "$(jq -r '.workers[0].arm' "$tmp/cc.out")"
 check "contradictory arms for one doc: out of the summary" 0 "$(jq '.summary | length' "$tmp/cc.out")"
-# a session titled for two workers is counted in the first row only
 mkdir -p "$tmp/proj/p"; cp "$FX/projects/p/s-ctl.jsonl" "$tmp/proj/p/s-ctl.jsonl"
 printf '{"type":"custom-title","customTitle":"HIMMEL-9003-N903-open-2026-10-11"}\n' >> "$tmp/proj/p/s-ctl.jsonl"
 python3 -I "$SUT" --manifest "$tmp/m.json" --projects "$tmp/proj" --all --json > "$tmp/sh.json" 2>/dev/null
@@ -92,12 +87,10 @@ check "summary has both arms" 2 "$(jq '.summary | length' "$out")"
 check "summary 200k mean compactions" 1.0 "$(jq '.summary[] | select(.arm=="200k") | .compactions' "$out")"
 check "summary 400k mean compactions" 0.0 "$(jq '.summary[] | select(.arm=="400k") | .compactions' "$out")"
 
-# no arm in the manifest and no brief line: unlabelled, not in the summary
 python3 -I "$SUT" --doc "$ctl" --projects "$FX/projects" --json > "$tmp/u.json" 2>/dev/null
 check "unlabelled worker is reported as unlabelled" unlabelled "$(jq -r '.workers[0].arm' "$tmp/u.json")"
 check "unlabelled worker is not in the summary" 0 "$(jq '.summary | length' "$tmp/u.json")"
 
-# --all includes the unwrapped worker
 python3 -I "$SUT" --manifest "$tmp/m.json" --projects "$FX/projects" --all --json > "$tmp/a.json" 2>/dev/null
 check "--all includes the unwrapped worker" 3 "$(jq '.workers | length' "$tmp/a.json")"
 check "--all: an open worker is listed but not in the means" "1 0" "$(jq -r '.summary[] | select(.arm=="400k") | "\(.workers) \(.unmeasured)"' "$tmp/a.json")"
@@ -105,7 +98,6 @@ python3 -I "$SUT" --manifest "$tmp/m.json" --projects "$FX/projects" --all > "$t
 check "--all text table marks the open worker" 1 "$(grep -c "${_TK}9003.* open " "$tmp/at.txt")"
 check "--all text table marks a wrapped worker" 1 "$(grep -c "${_TK}9001.* wrapped " "$tmp/at.txt")"
 
-# a chain doc nobody listed (found only by the RESUME glob) has no arm record: unproven
 printf '{"schema":1,"workers":[{"doc":"%s","arm":"400k"}]}\n' "$trt" > "$tmp/g.json"
 python3 -I "$SUT" --manifest "$tmp/g.json" --projects "$FX/projects" --json > "$tmp/g.out" 2>/dev/null
 check "glob-only successor: chain is unproven" unproven "$(jq -r "$t | .arm" "$tmp/g.out")"
@@ -113,13 +105,10 @@ mkdir -p "$tmp/pr"; cp "$trt" "$tmp/pr/HIMMEL-9002-N902-trt-RESUME.md"; cp "$res
 printf '{"schema":1,"workers":[{"doc":"%s","arm":"400k"}]}\n' "$tmp/pr/HIMMEL-9002-N902b-trt-RESUME.md" > "$tmp/pm.json"
 python3 -I "$SUT" --manifest "$tmp/pm.json" --projects "$FX/projects" --json > "$tmp/pm.out" 2>/dev/null
 check "unlisted -RESUME parent: chain is unproven" unproven "$(jq -r '.workers[0].arm' "$tmp/pm.out")"
-# a doc name worker-identity cannot place warns instead of silently grouping by stem
 printf -- '- 10:00 WRAPPED — done\n' > "$tmp/notes-random.md"
 python3 -I "$SUT" --doc "$tmp/notes-random.md" --projects "$FX/projects" --json 2> "$tmp/w.err" > /dev/null
 check "identity fallback warns on stderr" 1 "$(grep -c 'worker-identity' "$tmp/w.err")"
 
-# Only the RESUME successor is listed; its parent (not named -RESUME)
-# is found through worker-identity, so handoffs and transcripts are still counted
 printf '{"schema":1,"workers":[{"doc":"%s","arm":"400k"}]}\n' "$res" > "$tmp/so.json"
 python3 -I "$SUT" --manifest "$tmp/so.json" --projects "$FX/projects" --all --json > "$tmp/so.out" 2>/dev/null
 check "successor-only: one row, the parent worker" HIMMEL-9002-N902-trt-2026-10-11 "$(jq -r '.workers[0].worker' "$tmp/so.out")"
@@ -127,7 +116,6 @@ check "successor-only: parent doc is in the chain" 2 "$(jq '.workers[0].chain | 
 check "successor-only: handoff counted" 1 "$(jq '.workers[0].handoffs' "$tmp/so.out")"
 check "successor-only: both transcripts counted" 2 "$(jq '.workers[0].transcripts' "$tmp/so.out")"
 check "successor-only: unlisted parent keeps the chain unproven" unproven "$(jq -r '.workers[0].arm' "$tmp/so.out")"
-# A compact boundary copied into a resumed transcript counts once
 mkdir -p "$tmp/dd/p"; cp "$FX/projects/p/s-trt.jsonl" "$FX/projects/p/s-trt-resume.jsonl" "$tmp/dd/p/"
 b1='{"type":"system","subtype":"compact_boundary","uuid":"bnd-1","timestamp":"2026-10-11T09:30:00Z","compactMetadata":{"trigger":"auto","preTokens":150000}}'
 b2='{"type":"system","subtype":"compact_boundary","uuid":"bnd-2","timestamp":"2026-10-11T09:55:00Z","compactMetadata":{"trigger":"auto","preTokens":160000}}'
@@ -135,21 +123,17 @@ printf '%s\n' "$b1" >> "$tmp/dd/p/s-trt.jsonl"
 printf '%s\n%s\n' "$b1" "$b2" >> "$tmp/dd/p/s-trt-resume.jsonl"
 python3 -I "$SUT" --manifest "$tmp/m.json" --projects "$tmp/dd" --json > "$tmp/dd.out" 2>/dev/null
 check "copied-history boundary counts once (bnd-1 + bnd-2)" 2 "$(jq "$t | .compactions | length" "$tmp/dd.out")"
-# boundaries with no uuid and no timestamp are not identifiable: never collapsed
 mkdir -p "$tmp/nu/p"; cp "$FX/projects/p/s-trt.jsonl" "$FX/projects/p/s-trt-resume.jsonl" "$tmp/nu/p/"
 bn='{"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"auto","preTokens":150000}}'
 printf '%s\n%s\n' "$bn" "$bn" >> "$tmp/nu/p/s-trt.jsonl"
 python3 -I "$SUT" --manifest "$tmp/m.json" --projects "$tmp/nu" --json > "$tmp/nu.out" 2>/dev/null
 check "unidentifiable boundaries are each counted" 2 "$(jq "$t | .compactions | length" "$tmp/nu.out")"
 
-# text mode prints the arm summary table; no input is a usage error
 python3 -I "$SUT" --manifest "$tmp/m.json" --projects "$FX/projects" > "$tmp/t.txt" 2>/dev/null
 check "text report carries the arm summary" 1 "$(grep -c '^arm summary' "$tmp/t.txt")"
 python3 -I "$SUT" >/dev/null 2>&1; rc=$?
 check "no workers is a usage error (rc 2)" 2 "$rc"
 
-# compaction-handoff/compaction-defects.py: defects in the turns after a
-# compaction, over one fixture worker with one planted case per class
 CD="$HERE/compaction-handoff/compaction-defects.py"
 CFX="$HERE/compaction-handoff/fixtures/projects"
 python3 -I "$CD" --projects "$CFX" --since-days 0 --json > "$tmp/cd.json" 2>"$tmp/cd.err"
@@ -169,9 +153,6 @@ python3 -I "$CD" --projects "$CFX" --since-days 0 --simulate 100000 --json > "$t
 check "compaction-defects: replay at 100k hands off once" 1 "$(jq '.simulate[0].workers[0].b.events' "$tmp/cd3.json")"
 check "compaction-defects: the split row's last usage is the message's (out 900, not 1)" 7841 "$(jq '.compactions[0].cost.post_turn' "$tmp/cd.json")"
 check "compaction-defects: paired rates are per 100 turns" "50.0 0.0 2 2" "$(jq -r '.summary.all | "\(.paired_post_per100.reread) \(.paired_control_per100.reread) \(.paired_post_turns) \(.paired_control_turns)"' "$tmp/cd2.json")"
-# a resumed transcript repeats its parent's turns and boundary: the replay walks
-# the whole transcript, so the boundary lands on the turn it follows, and charges
-# only the new turns
 mkdir -p "$tmp/rs/p"; cp "$HERE/compaction-handoff/fixtures/projects-resume/p/"*.jsonl "$tmp/rs/p/"
 touch -d '2026-10-20 11:05' "$tmp/rs/p/s-parent.jsonl"; touch -d '2026-10-20 12:06' "$tmp/rs/p/s-resume.jsonl"
 python3 -I "$CD" --projects "$tmp/rs" --since-days 0 --simulate 100000 --json > "$tmp/rs.json" 2>/dev/null
@@ -180,8 +161,6 @@ check "compaction-defects: parent hands off at its boundary, resume does not re-
 check "compaction-defects: resume charges only its own turns" "3 5" "$(jq -r '[.simulate[0].workers[].turns] | join(" ")' "$tmp/rs.json")"
 check "compaction-defects: the boundary is scored on the copy that runs furthest past it" "6 s-resume.jsonl" "$(jq -r '.compactions[0] | "\(.post_turns) \(.transcript)"' "$tmp/rs.json")"
 check "compaction-defects: the model is read from the JSON, spaced or not" claude-fx-1 "$(jq -r '.compactions[0].model' "$tmp/rs.json")"
-# a cache-miss turn that also crosses the ceiling: the restart pays to create
-# its context once (2651 + 2751 + 2851 + 50001.25 hand-off + 3251)
 python3 -I "$CD" --projects "$HERE/compaction-handoff/fixtures/projects-miss" --since-days 0 --simulate 100000 --json > "$tmp/ms.json" 2>/dev/null
 check "compaction-defects: a restart on a cache-miss turn is not charged twice" "61505 1" "$(jq -r '.simulate[0].workers[0].b | "\(.cost_eq) \(.events)"' "$tmp/ms.json")"
 python3 -I "$CD" --projects "$CFX" --since-days 0 > "$tmp/cd.txt" 2>/dev/null

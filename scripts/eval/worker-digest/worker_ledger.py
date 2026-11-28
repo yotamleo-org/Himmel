@@ -126,7 +126,6 @@ LIVE_MINUTES = 30
 DIGEST_ERRORS = ("timeout", "crash", "no-journal", "bad-json", "too-big")
 UTC_TS = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 DIGEST_ID = re.compile(r"^[0-9a-f]{32}$")
-# Test seam only: stop a refresh after its eval or failures write, to replay the crash fixtures.
 REFRESH_STOP_ENV = "HIMMEL_LEDGER_REFRESH_STOP_AFTER"
 
 
@@ -259,7 +258,6 @@ def _append(path, rows):
         try:
             for r in rows:
                 line = _dump(r)
-                # One O_APPEND write per row, so concurrent writers never interleave a line.
                 if os.write(fd, line) != len(line):
                     raise OSError("short write to %s; the last row may be torn" % path)
         finally:
@@ -356,7 +354,6 @@ def launch_lane(digest, who):
 PROFILE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 LAUNCH_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
 LAUNCH_LINE = re.compile(r"^headed-arm-(?:worker|leg): profile=(\S+) ")
-# a chief's launch line carries a role, no profile: the role is the profile
 CHIEF_LINE = re.compile(r"^headed-arm: role=(chief|console) ")
 LINE_LANE = re.compile(r"\blane=(native|claudex|codex|openrouter|cloud)\b")
 
@@ -418,7 +415,6 @@ def _launch_lines(who):
         paths += [os.path.join(d, stem + ".log") for stem in dict.fromkeys((name, re.sub(r"-RESUME$", "", name)))]
 
     def by_sid():
-        # Scans every launch log once per process, so it runs only when the named paths found nothing.
         sid = _sid_log(who["session"]) if who.get("session") else None
         return [sid] if sid else []
 
@@ -441,7 +437,6 @@ def launch_profile(who):
     Never the recorder's own env: that describes the recorder, not the digested session.
     Launch lines that disagree (a refused duplicate of a live name) leave the session unattributed."""
     seen = (_launch_lines(who) or (set(), set()))[0]
-    # the launcher writes profile=none when no profile was set: that is no attribution
     return next(iter(seen)) if len(seen) == 1 and PROFILE.match(next(iter(seen))) and next(iter(seen)) != "none" else None
 
 
@@ -487,15 +482,12 @@ def build_rows(digest, who):
         meta["backfill"] = True
     if who.get("digest_error"):
         meta["digest_error"] = who["digest_error"]
-    # Launch metadata is authoritative; model names never determine the lane.
     who = dict(who, session=session)
     lane = launch_lane(digest, who)
     config["lane"] = lane
-    # The launch record is authoritative for the profile, as it is for the lane.
     profile = who.get("profile") or launch_profile(who)
     if profile:
         meta["profile"] = profile
-    # A session no launch record or doc names stays unknown, and says what kind of session it was.
     gap = None if profile or lane != "unknown" else who.get("kind") or "no-launch-record"
     if gap:
         meta["launch_gap"] = gap
@@ -628,8 +620,6 @@ def record(digest, who, failures_ledger, eval_ledger):
         except (OSError, ValueError, AttributeError):
             prev = None
         if prev == "ok" and status == "ok" and _launch_gained(eval_ledger, erow):
-            # The launch record arrived after the first record: the same digest, now with its lane and profile.
-            # The restamped row keeps the original record time, so it never moves the session in time.
             erow["ts"] = _original_ok_ts(eval_ledger, session) or erow["ts"]
             eval_runs.append_row(erow, eval_ledger)
             _write_marker(marker, digest, erow)
@@ -637,8 +627,6 @@ def record(digest, who, failures_ledger, eval_ledger):
         if prev == "ok" or (prev is not None and status != "ok"):
             return 0, 0
         if status == "ok" and prev is not None:
-            # A non-ok digest left rows the ok one may no longer have, or with other counts:
-            # replace the session's rows so readers see only the final digest.
             add = frows
             _replace_session(failures_ledger, session, add)
         else:
@@ -728,10 +716,7 @@ def refresh(digest, who, failures_ledger, eval_ledger, index=None):
         if not (isinstance(anchor, str) and UTC_TS.match(anchor)):
             print("refresh: %s refused: no original ok eval row to keep its time" % session, file=sys.stderr)
             return "refused"
-        # Only the session's CURRENT row counts (the newest ok one, as Tool health selects it): a generation that came
-        # back after another (A, B, A) must be appended again, or the selected row would stay B.
         same = [current] if (current.get("meta") or {}).get("digest_id") == did else []
-        # A replay after a crash reuses the generation's own refresh time, so the rows it rewrites come out identical.
         was = (same[-1].get("meta") or {}).get("refreshed_at") if same else None
         now = was if isinstance(was, str) and UTC_TS.match(was) else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         erow["ts"] = anchor
@@ -754,8 +739,6 @@ def refresh(digest, who, failures_ledger, eval_ledger, index=None):
         _write_marker(marker, digest, erow)
         return "refreshed"
 
-
-# --- backfill ------------------------------------------------------------------
 
 PHI_LIST_PATHS_MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "guardrails", "phi_list_paths.py")
 
@@ -838,7 +821,6 @@ def run_digest(journal, session, denials):
     if denials:
         cmd += ["--denials-ledger", denials]
     try:
-        # Backfill's launcher is not the historical worker's launcher.
         r = subprocess.run(cmd, capture_output=True, timeout=DIGEST_TIMEOUT, check=False,
                            env=dict(os.environ, WORKER_SESSION_LANE="unknown"))
         if r.returncode == 0:
@@ -882,7 +864,6 @@ def backfill(a):
         if salus_rooted(cwd, roots):
             salus += 1
             continue
-        # A chief, judge or interactive session has no worker title but its tool calls count too.
         if m:
             workers += 1
         else:
@@ -894,7 +875,6 @@ def backfill(a):
         except (OSError, ValueError):
             pass
         done_ok = isinstance(saved, dict) and saved.get("status") == "ok"
-        # A session recorded ok with its lane or profile unknown is asked again: its launch record may exist now.
         health = saved.get("tool_health") if done_ok else None
         no_profile = isinstance(health, list) and bool(health) and not any(isinstance(r, dict) and r.get("profile") not in (None, "unknown") for r in health)
         if done_ok and getattr(a, "refresh", False):
