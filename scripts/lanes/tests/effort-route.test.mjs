@@ -161,5 +161,5 @@ test('a record that cannot be read reports the plan-first rule id of the table i
 test('a record that cannot be read goes through the build decision, not the first plan-first row of any kind', () => {
   const table = JSON.parse(readFileSync(join(HERE, '..', 'routing-table.json'), 'utf8'));
   table.rows.unshift({ id: 'PX', kinds: ['audit'], family: 'helper', when: { refused: true }, refusal: 'plan-first', why: 'x', today: {}, proposed: {}, pending: {}, ruling: {} });
-  for (const bad of [null, 'text', 7, []]) assert.equal(recommend(bad, table).rule, 'P1', JSON.stringify(bad));
+  for (const bad of [null, 'text', 7, [], false, 0, '']) assert.equal(recommend(bad, table).rule, 'P1', JSON.stringify(bad));
 });

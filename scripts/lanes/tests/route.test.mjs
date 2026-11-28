@@ -937,15 +937,15 @@ test('a hard-call row that names an authority policy the router does not know re
   assert.equal(decide(typo, snap(), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: x' } }).refusal, 'no-authority');
 });
 
-const originSlug = () => execFileSync('git', ['-C', REPO, 'config', '--get', 'remote.origin.url'], { encoding: 'utf8' }).trim().replace(/\.git$/, '').split(/[/:]/).slice(-2).join('/');
 
 test('a verdict with no repo header is this checkout, so it opens for no other repository', () => {
   const dir = makeTmpDir('route-r3-repo-');
   const real = verdictFile(dir, 'q-61', 'NO-GO', 41);
-  const opens = (repo) => collect({ kind: 'research', pr: 41, ...(repo ? { repo } : {}), step: { rung: '+1', authority: 'evidence', pointer: real } }, { lanes: false }).openings[`evidence:${real}`].open;
+  const opens = (repo, repoSlug = 'yotamleo-org/Himmel') => collect({ kind: 'research', pr: 41, ...(repo ? { repo } : {}), step: { rung: '+1', authority: 'evidence', pointer: real } }, { lanes: false, deps: { repoSlug } }).openings[`evidence:${real}`].open;
   assert.equal(opens(), true);
-  assert.equal(opens(originSlug()), true);
+  assert.equal(opens('yotamleo-org/Himmel'), true);
   assert.equal(opens('other/repo'), false);
+  assert.equal(opens(undefined, null), false, 'a checkout whose repository cannot be told opens no headerless verdict');
 });
 
 test('verify --helper passes the repository into the evidence check', () => {
@@ -968,4 +968,17 @@ test('a name that is an inherited property is never read as a table entry', () =
   row.pending = {};
   row.proposed.authority = 'constructor';
   assert.equal(decide(odd, snap(), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: x' } }).refusal, 'no-authority');
+});
+
+test('verify --helper reads the agent-type map by own property only', () => {
+  const r = cli(['verify', '--helper', '--route-line', 'no route here', '--agent-type', 'constructor', '--model', 'sonnet', '--effort', 'medium']);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+});
+
+test('an estimate that is false, zero or empty is an unusable record, never no estimate', () => {
+  for (const estimate of [false, 0, '']) {
+    assert.equal(decide(REAL, rsnap(), { kind: 'build', estimate }).refusal, 'plan-first', JSON.stringify(estimate));
+  }
+  assert.equal(decide(REAL, rsnap(), { kind: 'build' }).rule, 'W2');
+  assert.equal(decide(REAL, rsnap(), { kind: 'build', estimate: null }).rule, 'W2');
 });

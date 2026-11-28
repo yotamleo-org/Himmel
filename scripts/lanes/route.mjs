@@ -67,8 +67,8 @@ export function estimateProblem(table, est) {
 }
 
 function computeFacts(table, snapshot, ask) {
-  const est = ask.estimate ?? null;
-  const problem = est ? estimateProblem(table, est) : null;
+  const est = ask.estimate === undefined || ask.estimate === null ? null : ask.estimate;
+  const problem = est !== null ? estimateProblem(table, est) : null;
   const guard = est?.g1 === 'yes';
   const top = sizeIndex(table, est?.range?.[1]);
   const trust = snapshot?.trust === 'yes' ? 'yes' : 'no';
@@ -311,14 +311,17 @@ function hasToken(name, token) {
   return new RegExp(`(^|[^A-Za-z0-9])${escaped}([^A-Za-z0-9]|$)`).test(name);
 }
 
-function openEvidence(ask, pointer) {
+function openEvidence(ask, pointer, deps) {
   if (!isAbsolute(pointer) || !existsSync(pointer)) return { open: false, why: 'the pointer is not a readable absolute path' };
   let text;
   try { text = readFileSync(pointer, 'utf8'); } catch { return { open: false, why: 'the pointer cannot be read' }; }
   if (/^# VERDICT /m.test(text)) {
     if (!/^\*\*NO-GO\*\* for head /m.test(text)) return { open: false, why: 'the verdict does not refuse' };
-    const repo = text.match(/^repo: (\S+)$/m)?.[1] ?? thisRepo();
-    if (repo !== (ask.repo ?? thisRepo())) return { open: false, why: `the verdict is for repository ${repo}` };
+    const here = deps.repoSlug === undefined ? thisRepo() : deps.repoSlug;
+    const repo = text.match(/^repo: (\S+)$/m)?.[1] ?? here;
+    const wanted = ask.repo ?? here;
+    if (!repo || !wanted) return { open: false, why: 'the repository of this checkout cannot be told' };
+    if (repo !== wanted) return { open: false, why: `the verdict is for repository ${repo}` };
     const pr = text.match(/^pr: (\d+)$/m)?.[1];
     if (!present(ask.pr) || pr !== String(ask.pr)) return { open: false, why: `the verdict is for PR ${pr ?? 'none'}, not this ticket's PR` };
     return { open: true, evidence: 'verdict' };
@@ -347,7 +350,7 @@ function findRuling(id, bucket, deps) {
 
 function openPointer(ask, deps) {
   const { authority, pointer } = ask.step;
-  if (authority === 'evidence') return openEvidence(ask, pointer);
+  if (authority === 'evidence') return openEvidence(ask, pointer, deps);
   if (authority === 'chief-ruling') return { open: false, recorded: findRuling(pointer, ask.ruling_bucket, deps) };
   return { open: false };
 }
@@ -510,7 +513,7 @@ function verifyBrief(table, flags) {
 
 function verifyHelper(table, flags) {
   const parsed = parseRouteLine(flags['route-line']);
-  const kind = parsed?.kind ?? (flags['agent-type'] ? table.agent_types?.[flags['agent-type']] : null);
+  const kind = parsed?.kind ?? (flags['agent-type'] ? own(table.agent_types, flags['agent-type']) : null);
   if (!kind) return null;
   const ask = { ...parsed, kind, caller_model: flags.model, caller_effort: flags.effort };
   for (const key of ['ticket', 'leg', 'pr', 'repo']) if (present(flags[key])) ask[key] = flags[key];
