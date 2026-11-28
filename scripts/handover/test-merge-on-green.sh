@@ -18,6 +18,7 @@ KP=HIMMEL
 # retained; this is the startup defense-in-depth + the CR_MERGE_GATE_OK scrub
 # for the day a sourced lib reads it.)
 unset ARMAUTOMERGE CR_MERGE_GATE_OK
+unset STUB_LAND_FROM STUB_LAND_TO MOG_NOGO MOG_NOGO_LATE nogo_scope
 # A chief-spawned worker's shell carries HIMMEL_CONSOLE_LEG=1, which
 # arms the chief-GO gate — ambient, it would refuse every merge case below.
 # Its own line: RC-2 below mutates the line above by exact match.
@@ -3748,6 +3749,9 @@ MOG_NOGO_LATE=1 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-d
 assert_audit_has "11770-d: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
 assert_audit_lacks "11770-d: no MERGING intent recorded" "MERGING"
 no_merge_call "11770-d: no merge call"
+nogo_scope=u/inherited HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 0 "11770-e: an inherited nogo_scope does not reach an operator merge with no GO"
+assert_audit_has "11770-e: MERGED recorded" "MERGED repo="
 
 # 7165-a — a valid GO file exists but the worker's merge line carries no --go:
 # refused before any merge call, so a merge command always shows its evidence.

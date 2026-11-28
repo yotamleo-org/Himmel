@@ -1133,6 +1133,7 @@ fi
 # already callable") before sourcing, so only the file's own definitions can
 # satisfy the declare -F checks that follow.
 is_worker=1
+nogo_scope=""
 if [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ -n "$GO_FLAG" ]; then
     unset -f go_gate _go_gate_verify chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
     # From the anchor, never this script's own worktree sibling —
@@ -2114,7 +2115,7 @@ if [ -n "${nogo_scope:-}" ]; then
         nogo_why=$(go_head_nogo "$go_root/$nogo_scope/verdicts" "$pr_num" "$nogo_git" "$sha" "$nogo_scope") || nogo_rc=$?
     fi
     if [ "$nogo_rc" -ne 0 ]; then
-        echo "merge-on-green: PR #$pr_num at $sha: $nogo_why — a judge NO-GO landed after the chief-GO gate; send READY to your chief for a new judge round." >&2
+        echo "merge-on-green: PR #$pr_num at $sha: $nogo_why — checked again just before the merge; send READY to your chief for a new judge round." >&2
         audit "REFUSED reason=policy-refused phase=chief-go-nogo-late repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
         exit 17
     fi
