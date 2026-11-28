@@ -570,7 +570,7 @@ notes_path="${CHIEF_DUTY_SWEEP_RESUME_NOTES:-}"
 if [ -z "$notes_path" ]; then
     notes_path="$state/chief-duty-sweep-notes-$(printf '%s\n' "$bucket" | cksum | cut -d' ' -f1).txt"
     if [ ! -s "$notes_path" ] || [ $(( $(date +%s) - $(stat -c %Y "$notes_path" 2>/dev/null || echo 0) )) -gt 600 ]; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, so it is refreshed
-        if mkdir "$notes_path.lock" 2>/dev/null; then  # prim-ok: Linux-only kit; one background refresh at a time, a dead one is dropped after 10 min below
+        if mkdir "$notes_path.lock" 2>/dev/null; then  # prim-ok: Linux-only kit
             ( timeout -k 5 120 bash "$HERE/open-resume-notes.sh" --bucket "$bucket" > "$notes_path.tmp" 2>/dev/null && mv "$notes_path.tmp" "$notes_path"; rmdir "$notes_path.lock" 2>/dev/null ) </dev/null >/dev/null 2>&1 &  # gnu-ok: Linux-only kit, GNU timeout
             disown 2>/dev/null || true
         else
