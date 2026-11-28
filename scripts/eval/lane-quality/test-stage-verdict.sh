@@ -106,6 +106,17 @@ cls "$I" bug-fix "a r r r r r" "a a a a a r"
 jq -c '.cost_usd = null' "$I/bug-fix/t2/claude-sonnet-5-5_high/runs.jsonl" >"$I/x" && mv "$I/x" "$I/bug-fix/t2/claude-sonnet-5-5_high/runs.jsonl"
 python3 "$VERDICT" "$I" >"$TMP/i.out" 2>&1
 check "a finished run with no recorded cost makes the class undecided and says so" '[ "$(verdict_of "$TMP/i.out" bug-fix)" = undecided ] && grep -q "no recorded cost" "$TMP/i.out"'
+check "and its policy prices are not printed from the incomplete data" '[ "$(col "$TMP/i.out" bug-fix 7)" = "–" ] && [ "$(col "$TMP/i.out" bug-fix 10)" = "–" ]'
+J="$TMP/j"
+cls "$J" bug-fix "a a a a a a" "a a a a a -"
+printf '{"event":"run","class":"bug-fix","task":"t6","cell":"claude-opus-5-5:high","rc":77,"status":"error","cost_usd":4,"accepted":false}\n' >"$J/stage.jsonl"
+python3 "$VERDICT" "$J" >"$TMP/j.out" 2>&1
+check "a call the grant refused before launch (exit 77) is not an outcome: the task stays unfinished" '[ "$(col "$TMP/j.out" bug-fix 2)" = 5 ] && grep -qi "unfinished" "$TMP/j.out"'
+K="$TMP/k"
+cls "$K" bug-fix "a a a a a a" "a a a a a a"
+printf '{"event":"run","class":"bug-fix","task":"t1","cell":"claude-opus-5-5:medium","rc":1,"status":"error","cost_usd":4,"accepted":false}\n' >"$K/stage.jsonl"
+python3 "$VERDICT" "$K" >"$TMP/k.out" 2>&1; rc=$?
+check "a recorded error for a second cell of an arm that already has a result is refused with exit 2" '[ "$rc" -eq 2 ] && grep -q "two opus cells" "$TMP/k.out"'
 
 python3 "$VERDICT" "$TMP/none" >"$TMP/n.out" 2>&1; rc=$?
 check "a folder with no stage output is refused with exit 2" '[ "$rc" -eq 2 ]'

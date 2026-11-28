@@ -26,6 +26,7 @@ from fractions import Fraction
 CLASSES = ("many-file", "spec-backed", "bug-fix", "ordinary")
 JUDGE_PRICES = (1.16, 8.23)
 MIN_FINISHED = 4
+REFUSED = (64, 75, 77)
 THIRD = Fraction(1, 3)
 TWO_THIRDS = Fraction(2, 3)
 DASH = "–"
@@ -72,7 +73,7 @@ def recorded_errors(out):
                 ev = json.loads(line)
             except ValueError:
                 continue
-            if ev.get("event") == "run" and ev.get("status") == "error" and ev.get("class") in CLASSES:
+            if ev.get("event") == "run" and ev.get("status") == "error" and ev.get("class") in CLASSES and ev.get("rc") not in REFUSED:
                 errors.append(ev)
     return errors
 
@@ -100,7 +101,11 @@ def load_runs(out):
     for ev in recorded_errors(out):
         arm = arm_of((ev.get("cell") or "").split(":")[0])
         key = (ev["class"], ev.get("task"), arm)
-        if arm is None or key in seen:
+        if arm is None:
+            continue
+        if key in seen:
+            if seen[key] != ev["cell"]:
+                raise StageError("%s/%s has two %s cells (%s and %s); a task takes one Sonnet and one Opus cell" % (key[0], key[1], arm, seen[key], ev["cell"]))
             continue
         seen[key] = ev["cell"]
         cost = ev.get("cost_usd")
@@ -155,7 +160,8 @@ def summarise(klass, runs):
     row["unknown_costs"] = unknown_costs(by_task, finished)
     if row["unknown_costs"]:
         verdicts, overall = ["undecided", "undecided"], "undecided"
-    row.update({"accepted": (acc_s, acc_o), "means": (cost_s, cost_o), "policy": policy, "verdicts": verdicts + [overall]})
+    row.update({"accepted": (acc_s, acc_o), "means": (cost_s, cost_o), "policy": None if row["unknown_costs"] else policy,
+                "verdicts": verdicts + [overall]})
     return row
 
 

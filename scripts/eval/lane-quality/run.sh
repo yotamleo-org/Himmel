@@ -438,7 +438,7 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
   remaining="$(awk -v m="$MAX_USD" -v s="$SPENT" 'BEGIN{printf "%.2f", m - s}')"
   outer="$(awk -v r="$remaining" -v f="$BUDGET_FACTOR" 'BEGIN{printf "%.2f", r * f}')"
   call_id="lq-$RUN_ID-$stem"
-  if [ -n "$GRANT_FILE" ] && { ! grant_in_force || ! with_lock "$SPEND_FILE.lock" grant_reserve "$call_id" "$outer"; }; then
+  if [ -n "$GRANT_FILE" ] && ! with_lock "$SPEND_FILE.lock" grant_reserve "$call_id" "$outer"; then
     drop_wt "$real" "$wt"
     echo "grant-refused"; return 0
   fi
@@ -586,8 +586,8 @@ spent_sum() {
 
 grant_in_force() {
   local found
-  found="$(bash "${LQ_RULINGS_BIN:-$HERE/../../handover/chief-kit/rulings-in-force.sh}" find --bucket "$GRANT_BUCKET" "$(jq -r .decision "$GRANT_FILE")" 2>/dev/null)" || return 1
-  printf '%s\n' "$found" | awk -v d="$(jq -r .decision "$GRANT_FILE")" '$1 == d && $3 == "in-force" {f = 1} END {exit !f}'
+  found="$(bash "${LQ_RULINGS_BIN:-$HERE/../../handover/chief-kit/rulings-in-force.sh}" find --bucket "$GRANT_BUCKET" "$GRANT_DECISION" 2>/dev/null)" || return 1
+  printf '%s\n' "$found" | awk -v d="$GRANT_DECISION" '$1 == d && $3 == "in-force" {f = 1} END {exit !f}'
 }
 
 grant_open() {
@@ -598,6 +598,7 @@ grant_open() {
   decision="$(jq -r .decision "$GRANT_FILE")"; GRANT_USD="$(jq -r .usd "$GRANT_FILE")"
   GRANT_BUCKET="${GRANT_BUCKET:-${LQ_GRANT_BUCKET:-}}"
   { [ -n "$GRANT_BUCKET" ] && [ -d "$GRANT_BUCKET" ]; } || die "--grant-bucket <dir>, the bucket holding the decision, is required with --grant-file"
+  GRANT_DECISION="$decision"
   grant_in_force || die "decision $decision is not in force in the rulings ledger of $GRANT_BUCKET"
   SPEND_FILE="$GRANT_FILE.spent.jsonl"
   # shellcheck source=../../lib/prim.sh
@@ -607,6 +608,7 @@ grant_open() {
 
 grant_reserve() {
   local spent
+  grant_in_force || return 1
   spent="$(spent_sum)" || return 2
   awk -v s="$spent" -v c="$2" -v u="$GRANT_USD" 'BEGIN{exit !(s + c <= u + 0.000001)}' || return 1
   jq -nc --arg id "$1" --argjson usd "$2" '{id: $id, state: "reserved", usd: $usd}' >>"$SPEND_FILE"
@@ -680,7 +682,7 @@ apply_config() {
 cmd_run() {
   LANE=""; MODEL=""; TASK_LIST=""; EFFORT=""; MAX_USD=""; TIMEOUT=1800; JUDGE_MODEL=opus
   NO_JUDGE=0; KEEP=0; OUT=""; REPS=1; CONFIG=""; DRY_RUN=0; BASE_ARG=""; VARIANT=""; VARIANT_FILE=""
-  SET=regression; JUDGE_EFFORT=""; JUDGE_TWICE=0; ON_TIMEOUT=stop; GRANT_FILE=""; GRANT_BUCKET=""; GRANT_USD=""; SPEND_FILE=""
+  SET=regression; JUDGE_EFFORT=""; JUDGE_TWICE=0; ON_TIMEOUT=stop; GRANT_FILE=""; GRANT_BUCKET=""; GRANT_USD=""; SPEND_FILE=""; GRANT_DECISION=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --lane|--model|--tasks|--effort|--max-usd|--timeout|--judge-model|--out|--reps|--config|--base|--steering-variant|--set|--judge-effort|--on-timeout|--grant-file|--grant-bucket)
