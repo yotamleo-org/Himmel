@@ -3652,7 +3652,7 @@ check "9846 the read-all-companions duty stays with the unnumbered ruling" "$(pr
 run91 noledger9846
 check "9846 with no ledger the block is carried as today" "$(sed -n '/^## Current direction$/,/^## [^C]/p' "$root/tester/noledger9846/DEMO-nextleg-${today}C-chief.md" | grep -cxF -e 'OPERATOR 11-11 ZA (BINDING, decision 902): bravo, the full text of 902.' -e 'OPERATOR 11-10 YZ (BINDING, decision 904): charlie, the full text of 904.')" "2"
 
-mk91 rep8b"(46) other ruling" "-" "$dir9846"
+mk91 rep8b "(46) other ruling" "-" "$dir9846"
 mkdir -p "$root/tester/rep8b/specs/decisions"
 printf 'OPERATOR words of 901.\n' > "$root/tester/rep8b/specs/decisions/verbatim-decision-901-x.txt"
 printf 'OPERATOR words of 950, filed and never recorded.\n' > "$root/tester/rep8b/specs/decisions/verbatim-decision-950-x.txt"

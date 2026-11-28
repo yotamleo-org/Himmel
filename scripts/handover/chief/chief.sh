@@ -2218,23 +2218,23 @@ rulings_report_paragraph() {
     printf '%s\n' "$rep" | sed '$d' | sed -n '1,10p'
 }
 
-# The Current direction block, shortened to an index of one reading line per ruling, with the full text of every
-# ruling kept byte for byte in companion files that the line of the result beginning "Full original text" names
-# (the successor must read them in its first turn; the index alone is not the rulings). Each index line keeps its
-# who, date, decision numbers (every one the header names, ranges expanded, and every one the reading names as
-# "decision N" or as a bare "NNN:" item) and a one-line reading; the operator quote of a ruling whose verbatim file
-# exists under <dir>/specs/decisions is left to that file. A line not marked BINDING says so (carry, standing, not
-# marked binding). The reading is cut at a sentence or word so the index fits CHIEF_DIRECTION_BUDGET_BYTES (default
-# 12000): the newest 40 lines get twice the share of the older ones, at least 40 bytes (80 for the newest). A line
-# of another shape keeps its start, at least 100 bytes. A line directly under an OPERATOR or CHIEF line (no blank
-# line between) belongs to that ruling: it joins the ruling's reading, its decision numbers are listed with the
-# ruling's, and the companions keep it directly under its head. A line an earlier run already shortened stays as it
-# is but counts against the budget; its full text is carried forward from the companion files the earlier note
-# names. An earlier rulings index paragraph, from a line beginning `Rulings in force (` to the next blank line, is
-# never cut: each of its lines but an OPERATOR or CHIEF line stays as it is, counts against the budget and joins no
-# ruling. The companions are specs/decisions/chief-direction-<date>[-N]-pK.md, each under
-# CHIEF_DIRECTION_PART_BYTES (default 48000, so one Read takes it whole). Returns 1 and prints nothing when no line
-# was shortened, 2 when a companion could not be written.
+# The Current direction block, shortened to an index of one reading line per ruling, with the
+# full text of every ruling kept byte for byte in companion files that the line of the
+# result beginning "Full original text" names (the successor must read them in its first turn;
+# the index alone is not the rulings). Each index line keeps its who, date, decision numbers
+# (every one the header names, ranges expanded, and every one the reading names as "decision N"
+# or as a bare "NNN:" item) and a one-line reading; the operator quote of a ruling whose
+# verbatim file exists under <dir>/specs/decisions is left to that file. A line not marked
+# BINDING says so (carry, standing, not marked binding). The reading is cut at a sentence or word so
+# the index fits CHIEF_DIRECTION_BUDGET_BYTES (default 12000): the newest 40 lines get
+# twice the share of the older ones, at least 40 bytes (80 for the newest). A line of another
+# shape keeps its start, at least 100 bytes. A line directly under an OPERATOR or CHIEF line (no
+# blank line between) belongs to that ruling: it joins the ruling's reading, its decision numbers
+# are listed with the ruling's, and the companions keep it directly under its head. A line an earlier run already shortened stays as
+# it is but counts against the budget; its full text is carried forward from the companion
+# files the earlier note names. The companions are specs/decisions/chief-direction-<date>[-N]-pK.md,
+# each under CHIEF_DIRECTION_PART_BYTES (default 48000, so one Read takes it whole). Returns 1
+# and prints nothing when no line was shortened, 2 when a companion could not be written.
 # Args: block (stdin), dir, date.
 compress_direction() {
     python3 -I -c '

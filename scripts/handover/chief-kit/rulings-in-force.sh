@@ -178,7 +178,6 @@
 # outside part passes the reserve the cap is not recomputed against those bytes: that would
 # move every reading with each line written outside the index. Over the budget, or with the
 # paragraph past the budget less the reserve, the render still prints and warns on stderr.
-# Other rows are cut to keep every index row at most 100 bytes (the head line is longer).
 #
 # The rest of the block is kept, less each ruling line whose OWN decision numbers all have a
 # ledger row, with the lines directly under it (superseded and done rulings leave the block;
