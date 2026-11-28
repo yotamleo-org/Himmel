@@ -764,7 +764,7 @@
 - docs(handover): add judge brief/verdict templates and the console-judge agent (#799)
 - refactor(handover): rename --role judge to --role console (#798)
 - docs(tool-adoption): pilot the unslop prose-editing skill (#784)
-- docs(cross-project): document the ponytail: honesty-marker convention (#785)
+- docs(cross-project): document the ceiling honesty-marker convention (#785)
 - chore: bump graphify 0.9.61, cli-proxy-api 7.3.3, effective-html 2ac1dfe (fork-drift #736) (#762)
 - chore(deps): Bump the minor-and-patch group across 4 directories with 2 updates (#758)
 

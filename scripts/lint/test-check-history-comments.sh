@@ -75,7 +75,7 @@ mkdiff() {
 run() { OUT="$(bash "$GATE" --diff "$T/d.diff" 2>&1)"; RC=$?; }
 has() { case "$OUT" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
 
-H='HIMMEL'; LU='LUNA'; SA='SALUS'; TAB="$(printf '\t')"
+H='HIMMEL'; LU='LUNA'; SA='SALUS'; HL='himmel'; TAB="$(printf '\t')"
 expect_block() {
     mkdiff "$2" '+echo ok' "$3"
     run
@@ -97,6 +97,12 @@ expect_block "judge qid"          scripts/a.sh "+# verdict j0042a said keep"
 
 echo "== 6. a ceiling marker is no exemption =="
 expect_block "marker line with ticket" scripts/a.sh "+# ${PT} prefix match only, upgrade tracked in ${H}-77"
+
+echo "== 6b. the lowercase key is refused, a version is not =="
+expect_block "lowercase key in a doc" docs/x.md "+git switch fix/${HL}-9101-thing"
+expect_block "lowercase key in a code comment" scripts/a.sh "+# ${HL}-42 added this"
+expect_allow "version in a doc" docs/x.md "+tarball ${HL}-1.2.3.tar.gz"
+expect_allow "name with no number" docs/x.md "+gpt-6-luna and ${HL}-linux"
 
 echo "== 7. unchanged old line =="
 expect_allow "context line" scripts/a.sh "=# ${H}-1234 old history" '+echo new'

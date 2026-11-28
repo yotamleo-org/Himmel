@@ -10,7 +10,7 @@
 # Kind: K6 data value a program reads. A test file key that is not a comment or a citation is test data
 # and needs no row.
 # CI judges a pull request with the BASE copy of this list, so a new row lands in its own change first.
-key	-	(^|[^A-Za-z0-9])(HIMMEL|LUNA|SALUS)-[0-9]+([^0-9]|$)	the ticket key pattern, with word boundaries written out
+key	-	(^|[^A-Za-z0-9])([Hh][Ii][Mm][Mm][Ee][Ll]|[Ll][Uu][Nn][Aa]|[Ss][Aa][Ll][Uu][Ss])-[0-9]+([^0-9.]|[.][^0-9]|[.]$|$)	the ticket key pattern in any letter case, with word boundaries written out; a dot and a digit after the number is a version, not a key
 test	(^|/)(tests?|__tests__|[^/]*-cases)/|(^|/)(test[-_]|testlib-)[^/]*$|\.(test|spec)\.[^/]*$		a test file: a tests/, __tests__/ or *-cases/ path, a test-, test_ or testlib- name, a .test. or .spec. name
 vendor	^marketplace/plugins/claude-hud/		the vendored claude-hud fork, upstream comments kept as upstream wrote them
 vendor	^marketplace/plugins/lean-skills/		skill directories copied verbatim from obra/superpowers and mattpocock/skills

@@ -85,8 +85,35 @@ rm "$R/docs/a.md"; stage; want "deleting a file passes" 0
 
 echo "== 5. strings that are not keys pass =="
 mkrepo
-printf 'XHIM%sMEL-123 and HIM%sMEL- and him%smel-123 and %s\n' "" "" "" "ABC-123" >> "$R/docs/a.md"
+printf 'XHIM%sMEL-123 and HIM%sMEL- and xhim%smel-123 and %s\n' "" "" "" "ABC-123" >> "$R/docs/a.md"
 stage; want "near misses pass" 0
+
+echo "== 5b. the lowercase form is a key, a version is not =="
+LK="him""mel-9101"
+mkrepo
+printf 'a slug %s-thing\n' "$LK" >> "$R/docs/a.md"; stage; want "lowercase slug refused" 1
+mkrepo
+printf 'git switch fix/%s\n' "$LK" >> "$R/docs/a.md"; stage; want "lowercase branch refused" 1
+mkrepo
+printf 'see %s.\n' "$LK" >> "$R/docs/a.md"; stage; want "lowercase key at a sentence end refused" 1
+mkrepo
+printf '%s\n' "$LK" >> "$R/docs/a.md"; stage; want "lowercase key alone on a line refused" 1
+mkrepo
+printf 'a Hi%smmel-42 b\n' "" >> "$R/docs/a.md"; stage; want "mixed case refused" 1
+mkrepo
+printf 'a lu%sna-12 b\n' "" >> "$R/docs/a.md"; stage; want "lowercase second prefix refused" 1
+mkrepo
+printf 'a sa%slus-3 b\n' "" >> "$R/docs/a.md"; stage; want "lowercase third prefix refused" 1
+mkrepo
+printf 'tarball him%smel-1.2.3.tar.gz and him%smel-9.9.9-linux\n' "" "" >> "$R/docs/a.md"; stage; want "a version passes" 0
+mkrepo
+printf 'the unhim%smel-5 and gpt-6-luna and T1-lu%sna\n' "" "" >> "$R/docs/a.md"; stage; want "a word that contains the name, or no number, passes" 0
+mkrepo
+printf 'plain\n' > "$R/docs/$LK-notes.md"; stage
+if [ "$RC" -eq 1 ] && has "ticket id in the file name"; then pass "lowercase file name refused"; else fail "lowercase file name -> rc=$RC: $OUT"; fi
+mkrepo
+git -C "$R" mv docs/a.md "docs/a-$LK.md"; git -C "$R" commit -q -m "lower name"
+git -C "$R" mv "docs/a-$LK.md" "docs/b-$(printf '%s' "$LK" | tr '[:lower:]' '[:upper:]').md"; stage; want "the same key in another case in a renamed name passes" 0
 
 echo "== 6. a key in an added file name is refused =="
 mkrepo

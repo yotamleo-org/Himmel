@@ -3,6 +3,8 @@
 #
 # check-new-ticket-ids.sh — refuse a change that ADDS a tracker ticket key to a tracked file.
 #
+# A key is refused in any letter case, in a branch name or slug too, but a number followed by
+# a dot and a digit is a version and passes.
 # There is no allow list: a test file, a fixture, a changelog, a data file and a file name
 # are judged like any other text. Only ADDED lines (and an added or renamed-to file name
 # that carries a key the old name did not) are judged, so the keys already in the tree never
@@ -20,7 +22,7 @@
 set -uo pipefail
 export LC_ALL=C
 
-KEY_RE='(^|[^A-Za-z0-9])(HIMMEL|LUNA|SALUS)-[0-9]+([^0-9]|$)'
+KEY_RE='(^|[^A-Za-z0-9])([Hh][Ii][Mm][Mm][Ee][Ll]|[Ll][Uu][Nn][Aa]|[Ss][Aa][Ll][Uu][Ss])-[0-9]+([^0-9.]|[.][^0-9]|[.]$|$)'
 
 usage() { echo "usage: check-new-ticket-ids.sh --staged | --range <base> [--tip <ref>]" >&2; exit 2; }
 die() { echo "check-new-ticket-ids: $1, cannot evaluate" >&2; exit 2; }
@@ -85,8 +87,8 @@ awk -F'\t' -v keyre="$KEY_RE" '
         r = s
         while (match(r, keyre)) {
             m = substr(r, RSTART, RLENGTH)
-            sub(/^[^A-Za-z0-9]/, "", m); sub(/[^0-9]$/, "", m)
-            set[m] = 1
+            sub(/^[^A-Za-z0-9]/, "", m); sub(/[^0-9]+$/, "", m)
+            set[tolower(m)] = 1
             r = substr(r, RSTART + RLENGTH - 1)
         }
     }
