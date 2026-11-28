@@ -1,6 +1,7 @@
 ---
 name: luna-ingest
 description: Use when saving GitHub repos or issues, or bitbucket.org repos, issues or PRs, as structured luna notes.
+argument-hint: "<github-url> [--vault <path>] [--dest <category>] [--limit <N>] [--deep] [--research] [--skill-scan] [--dry-run]"
 ---
 
 # luna-ingest — chain-following triage

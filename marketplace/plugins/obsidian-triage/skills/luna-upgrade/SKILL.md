@@ -1,6 +1,7 @@
 ---
 name: luna-upgrade
 description: Use when checking or upgrading one luna-second-brain vault to the current himmel template.
+argument-hint: "[--check] [--vault <path>] [--template-dir <path>]"
 ---
 
 # luna-upgrade — content-preserving vault/template upgrade
