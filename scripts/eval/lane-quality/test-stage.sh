@@ -179,6 +179,10 @@ LQ_STAGE_RUN="$TMP/fake-run.sh" LQ_STAGE_TASKS="$TMP/tasks" FAKE_LOG="$LOG" bash
   --grant-file "$GRANT" --grant-bucket "$TMP/bucket" --out "$OUT" --timeout many-file=300 --timeout spec-backed=600 --timeout bug-fix=900 --timeout ordinary=00 >"$TMP/s7e.out" 2>&1; rc=$?
 check "a timeout of zero written as 00 is refused with exit 64 and no call" '[ "$rc" -eq 64 ] && grep -q "above zero" "$TMP/s7e.out" && [ ! -s "$LOG" ]'
 new_stage 1000
+printf '{"decision": 1700, "usd": 1000} {bad' >"$GRANT"
+FAKE_COST_SONNET=1 FAKE_COST_OPUS=1 stage 1 1 100 >"$TMP/s7h.out" 2>&1; rc=$?
+check "a grant file with a valid object followed by malformed JSON is refused with exit 64 and no call" '[ "$rc" -eq 64 ] && grep -q "positive usd" "$TMP/s7h.out" && [ ! -s "$LOG" ]'
+new_stage 1000
 LQ_STAGE_RUN="$TMP/fake-run.sh" LQ_STAGE_TASKS="$TMP/tasks" FAKE_LOG="$LOG" bash "$STAGE" run --cells "m_a:b,m:a_b" --quote "m_a:b=1" --quote "m:a_b=1" --cap 100 \
   --grant-file "$GRANT" --grant-bucket "$TMP/bucket" --out "$OUT" --timeout many-file=300 --timeout spec-backed=600 --timeout bug-fix=900 --timeout ordinary=1200 >"$TMP/s7f.out" 2>&1; rc=$?
 check "two cells that share a folder name are refused with exit 64 and no call" '[ "$rc" -eq 64 ] && grep -q "folder name" "$TMP/s7f.out" && [ ! -s "$LOG" ]'

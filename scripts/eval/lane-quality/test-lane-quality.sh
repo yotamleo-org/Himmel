@@ -282,6 +282,9 @@ check "a grant whose decision the ledger does not show refuses the run before an
 inforce
 LQ_GRANT_BUCKET='' api_run "$TMP/out-g1c" --grant-file "$GF" --no-judge --tasks cr-fix >"$TMP/g1c.log" 2>&1; rc=$?
 check "a grant with no bucket to read the decision from refuses the run" '[ "$rc" -eq 64 ] && grep -q "grant-bucket" "$TMP/g1c.log" && [ ! -e "$APIENV" ]'
+printf '{"decision": 1700, "usd": 2} {bad' >"$TMP/grant-bad.json"
+api_run "$TMP/out-g1e" --grant-file "$TMP/grant-bad.json" --grant-bucket "$GB" --no-judge --tasks cr-fix >"$TMP/g1e.log" 2>&1; rc=$?
+check "a grant file with a valid object followed by malformed JSON is refused before any call" '[ "$rc" -eq 64 ] && grep -q "must be JSON" "$TMP/g1e.log" && [ ! -e "$APIENV" ]'
 LQ_STUB_RC=1 grant_run "$TMP/out-g1d" --tasks cr-fix >"$TMP/g1d.log" 2>&1; rc=$?
 check "a rulings lookup that fails refuses the run even when it printed a matching row" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1d.log" && [ ! -e "$APIENV" ]'
 grant_run "$TMP/out-g2" --max-usd 3 --tasks cr-fix >"$TMP/g2.log" 2>&1; rc=$?

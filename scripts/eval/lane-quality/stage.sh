@@ -53,7 +53,7 @@ done
 isnum "$CAP" || die "--cap must be a positive number"
 [ -r "$GRANT" ] || die "grant file '$GRANT' is missing or unreadable"
 [ -n "$BUCKET" ] || die "--grant-bucket is required"
-GRANT_USD="$(jq -r 'if (.usd | type == "number" and . > 0) then .usd else empty end' "$GRANT" 2>/dev/null)"
+GRANT_USD="$(jq -rs 'if length == 1 and (.[0].usd | type == "number" and . > 0) then .[0].usd else empty end' "$GRANT" 2>/dev/null)" || GRANT_USD=""
 [ -n "$GRANT_USD" ] || die "grant file '$GRANT' must be JSON with a positive usd"
 SPEND="$GRANT.spent.jsonl"
 

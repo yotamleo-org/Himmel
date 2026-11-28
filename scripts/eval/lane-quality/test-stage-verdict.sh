@@ -116,7 +116,7 @@ L="$TMP/l"
 cls "$L" bug-fix "a a a" "a a a"
 jq -c '.cost_usd = null' "$L/bug-fix/t1/claude-opus-5-5_high/runs.jsonl" >"$L/x" && mv "$L/x" "$L/bug-fix/t1/claude-opus-5-5_high/runs.jsonl"
 python3 "$VERDICT" "$L" >"$TMP/l.out" 2>&1
-check "a class that is not tested still prints no mean cost when a finished run is unpriced" '[ "$(verdict_of "$TMP/l.out" bug-fix)" = "not tested" ] && [ "$(col "$TMP/l.out" bug-fix 5)" = "–" ]'
+check "a class that is not tested still prints no mean cost when a finished run is unpriced" '[ "$(verdict_of "$TMP/l.out" bug-fix)" = "not tested" ] && [ "$(col "$TMP/l.out" bug-fix 5)" = "–" ] && [ "$(col "$TMP/l.out" bug-fix 6)" = "–" ] && grep -q "bug-fix: 1 finished runs have no recorded cost, so the class shows no mean cost" "$TMP/l.out"'
 M="$TMP/m"
 mkdir -p "$M"
 printf '{"event":"run","class":"bug-fix","task":"t1","cell":"claude-sonnet-5-5:high","rc":77,"status":"error","cost_usd":4,"accepted":false}\n{"event":"end","result":"partial","reason":"the grant refused the first call"}\n' >"$M/stage.jsonl"

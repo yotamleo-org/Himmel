@@ -231,7 +231,8 @@ def main(argv):
     if unpriced:
         print()
         for r in unpriced:
-            print("%s: %d finished runs have no recorded cost, so the class reads undecided." % (r["class"], r["unknown_costs"]))
+            outcome = "reads undecided" if r["finished"] >= MIN_FINISHED else "shows no mean cost"
+            print("%s: %d finished runs have no recorded cost, so the class %s." % (r["class"], r["unknown_costs"], outcome))
     unfinished = []
     for klass in CLASSES:
         arms = {}
