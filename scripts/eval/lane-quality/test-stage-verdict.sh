@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# scripts/eval/lane-quality/test-stage-verdict.sh - hermetic suite for stage_verdict.py. Stage output folders
+# are built here from a table (the layout stage.sh writes: <out>/<class>/<task>/<cell>/runs.jsonl and
+# <out>/stage.jsonl), so no model is called. Sonnet costs 6 USD a run and Opus 10 in every folder.
+#  1. a class reads Opus first, Sonnet first or undecided from the shares of finished tasks;
+#  2. a difference of exactly one third counts, and a difference of one third that cost does not support does not;
+#  3. the two judge prices (1.16 and 8.23 USD) that disagree make the class undecided;
+#  4. a timeout is an outcome and counts as not accepted; a task with one cell run is not finished;
+#  5. a class with fewer than four finished tasks reads not tested;
+#  6. the stage line says partial unless the stage recorded its own end as complete; the notes carry the bank
+#     decision and the guard-work rule.
+#
+# check() evals its condition, so the single quotes and the variables only named inside a condition are deliberate.
+# shellcheck disable=SC2016,SC2034
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+VERDICT="$HERE/stage_verdict.py"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/stage-verdict-test.XXXXXX")" || { echo "test-stage-verdict: mktemp -d failed" >&2; exit 1; }
+trap 'rm -rf "$TMP"' EXIT
+PASS=0; FAIL=0
+ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }
+bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
+check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+nogrep() { grep "$@"; [ $? -eq 1 ]; }
+
+mkrun() {
+  local out="$1" class="$2" task="$3" arm="$4" code="$5" model cost accepted status plumbing d
+  case "$arm" in sonnet) model=claude-sonnet-5-5; cost=6 ;; *) model=claude-opus-5-5; cost=10 ;; esac
+  accepted=false; status=null; plumbing=null
+  case "$code" in a) accepted=true ;; t) status='"timeout"'; plumbing='"timeout"' ;; e) plumbing='"api-error"' ;; esac
+  d="$out/$class/$task/${model}_high"
+  mkdir -p "$d"
+  jq -nc --arg task "$task" --arg model "$model" --argjson cost "$cost" --argjson acc "$accepted" --argjson status "$status" --argjson pl "$plumbing" \
+    '{task: $task, model: $model, effort: "high", cost_usd: $cost, accept_ok: $acc, status: $status, plumbing: $pl}' >"$d/runs.jsonl"
+}
+cls() {
+  local out="$1" class="$2" son="$3" opu="$4" i=0 c
+  for c in $son; do i=$((i + 1)); [ "$c" = - ] || mkrun "$out" "$class" "t$i" sonnet "$c"; done
+  i=0
+  for c in $opu; do i=$((i + 1)); [ "$c" = - ] || mkrun "$out" "$class" "t$i" opus "$c"; done
+}
+verdict_of() { grep "^| $2 |" "$1" | awk -F'|' '{gsub(/^ +| +$/, "", $NF); n = NF - 1; gsub(/^ +| +$/, "", $n); print $n}'; }
+col() { grep "^| $2 |" "$1" | awk -F'|' -v n="$3" '{gsub(/^ +| +$/, "", $(n + 1)); print $(n + 1)}'; }
+
+A="$TMP/a"
+cls "$A" bug-fix "a r r r r r" "a a a a a r"
+cls "$A" ordinary "a a a a a r" "a a a a a r"
+cls "$A" spec-backed "a a a r r r" "a a a a r r"
+cls "$A" many-file "a a r r r r" "a a a a r r"
+python3 "$VERDICT" "$A" >"$TMP/a.out" 2>&1; rc=$?
+check "the verdict script prints a table and exits 0" '[ "$rc" -eq 0 ] && grep -q "^| class |" "$TMP/a.out"'
+check "Opus accepted on four more tasks of six, Sonnet on one: Opus first" '[ "$(verdict_of "$TMP/a.out" bug-fix)" = "Opus first" ]'
+check "Opus no better than Sonnet: Sonnet first" '[ "$(verdict_of "$TMP/a.out" ordinary)" = "Sonnet first" ]'
+check "a difference of one sixth with Sonnet at half: undecided" '[ "$(verdict_of "$TMP/a.out" spec-backed)" = undecided ]'
+check "a difference of exactly one third with Sonnet at one third: Opus first" '[ "$(verdict_of "$TMP/a.out" many-file)" = "Opus first" ]'
+check "the row carries the tasks finished and the accepted count of each cell" '[ "$(col "$TMP/a.out" bug-fix 2)" = 6 ] && [ "$(col "$TMP/a.out" bug-fix 3)" = 1 ] && [ "$(col "$TMP/a.out" bug-fix 4)" = 5 ]'
+check "the row carries the mean cost of each cell" '[ "$(col "$TMP/a.out" bug-fix 5)" = 6.00 ] && [ "$(col "$TMP/a.out" bug-fix 6)" = 10.00 ]'
+check "at the 1.16 judge price Sonnet first costs 6 + (5/6)(1.16 + 10) = 15.30 and Opus first 10 + (1/6)(1.16 + 10) = 11.86" '[ "$(col "$TMP/a.out" bug-fix 7)" = 15.30 ] && [ "$(col "$TMP/a.out" bug-fix 8)" = 11.86 ]'
+check "at the 8.23 judge price Sonnet first costs 21.19 and Opus first 13.04" '[ "$(col "$TMP/a.out" bug-fix 9)" = 21.19 ] && [ "$(col "$TMP/a.out" bug-fix 10)" = 13.04 ]'
+
+B="$TMP/b"
+cls "$B" many-file "a a a r r r" "a a a a a r"
+python3 "$VERDICT" "$B" >"$TMP/b.out" 2>&1
+check "a difference of one third that Sonnet-first cost does not support is undecided under the low price" 'grep "^| many-file |" "$TMP/b.out" | grep -q "undecided"'
+check "two judge prices that disagree make the class undecided, and both verdicts are shown" '[ "$(verdict_of "$TMP/b.out" many-file)" = undecided ] && grep "^| many-file |" "$TMP/b.out" | grep -q "Opus first" && grep "^| many-file |" "$TMP/b.out" | grep -q "undecided"'
+
+C="$TMP/c"
+cls "$C" bug-fix "a a a a a a" "a a a a a t"
+python3 "$VERDICT" "$C" >"$TMP/c.out" 2>&1
+check "a timeout counts as finished and as not accepted: Opus accepted 5 of 6" '[ "$(col "$TMP/c.out" bug-fix 2)" = 6 ] && [ "$(col "$TMP/c.out" bug-fix 4)" = 5 ]'
+check "the runs list names the timeout as its outcome" 'grep "^| bug-fix/t6 " "$TMP/c.out" | grep -q "timeout"'
+D="$TMP/d"
+cls "$D" bug-fix "a a a a a a" "a a a a a e"
+python3 "$VERDICT" "$D" >"$TMP/d.out" 2>&1
+check "a launcher error counts as finished and as not accepted" '[ "$(col "$TMP/d.out" bug-fix 2)" = 6 ] && [ "$(col "$TMP/d.out" bug-fix 4)" = 5 ] && grep "^| bug-fix/t6 " "$TMP/d.out" | grep -q "api-error"'
+E="$TMP/e"
+cls "$E" ordinary "a a a a a a" "a a a a a -"
+python3 "$VERDICT" "$E" >"$TMP/e.out" 2>&1
+check "a task with only one cell run is not finished" '[ "$(col "$TMP/e.out" ordinary 2)" = 5 ]'
+check "and is listed as unfinished" 'grep -qi "unfinished" "$TMP/e.out" && grep -q "ordinary.*t6" "$TMP/e.out"'
+
+F="$TMP/f"
+cls "$F" many-file "a a r r" "a a a a"
+cls "$F" bug-fix "a a a a a" "a a a a a"
+cls "$F" ordinary "a a r" "a a a"
+cls "$F" spec-backed "a a a a a r" "a a a a a r"
+python3 "$VERDICT" "$F" >"$TMP/f.out" 2>&1
+check "four finished tasks are tested" '[ "$(verdict_of "$TMP/f.out" many-file)" = "Opus first" ]'
+check "five finished tasks are tested" '[ "$(verdict_of "$TMP/f.out" bug-fix)" = "Sonnet first" ]'
+check "three finished tasks read not tested" '[ "$(verdict_of "$TMP/f.out" ordinary)" = "not tested" ]'
+check "a class that is not tested shows no policy cost" 'grep "^| ordinary |" "$TMP/f.out" | grep -q "not tested" && nogrep -q "11\.\|15\." <(grep "^| ordinary |" "$TMP/f.out")'
+
+echo "{\"event\":\"end\",\"result\":\"complete\",\"reason\":null}" >"$F/stage.jsonl"
+python3 "$VERDICT" "$F" >"$TMP/f2.out" 2>&1
+check "a stage that recorded its end as complete is reported complete" 'grep -qx "stage: complete" "$TMP/f2.out"'
+echo "{\"event\":\"end\",\"result\":\"partial\",\"reason\":\"budget: 1.00 USD left\"}" >"$F/stage.jsonl"
+python3 "$VERDICT" "$F" >"$TMP/f3.out" 2>&1
+check "a stage that stopped is reported partial with its reason, never complete" 'grep -qx "stage: partial budget: 1.00 USD left" "$TMP/f3.out" && nogrep -qx "stage: complete" "$TMP/f3.out"'
+check "a stage with no end event is reported partial" 'rm -f "$F/stage.jsonl"; python3 "$VERDICT" "$F" >"$TMP/f4.out" 2>&1; grep -q "^stage: partial" "$TMP/f4.out" && nogrep -qx "stage: complete" "$TMP/f4.out"'
+check "the notes cite decision 1137 for the bank" 'grep -q "1137" "$TMP/f4.out"'
+check "the notes say guard work off the trust list keeps rule W3 and that a class row keeps W3's review" 'grep -q "W3" "$TMP/f4.out" && grep -qi "review" "$TMP/f4.out"'
+check "the notes state the thresholds as shares of finished tasks" 'grep -qi "share" "$TMP/f4.out"'
+
+python3 "$VERDICT" "$TMP/none" >"$TMP/n.out" 2>&1; rc=$?
+check "a folder with no stage output is refused with exit 2" '[ "$rc" -eq 2 ]'
+mkdir -p "$TMP/empty"; python3 "$VERDICT" "$TMP/empty" >"$TMP/n2.out" 2>&1; rc=$?
+check "an empty stage folder is refused with exit 2" '[ "$rc" -eq 2 ]'
+
+echo "test-stage-verdict: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]
