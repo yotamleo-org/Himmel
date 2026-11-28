@@ -7,8 +7,15 @@ full compat matrix.
 
 ## Files
 - **`hooks.json`** — the project hook config (Codex recognises a project
-  `.codex/hooks.json` layer). Every tracked entry uses `command` to invoke
-  `run-hook.sh --sandbox <script.sh>`.
+  `.codex/hooks.json` layer). Every tracked entry runs
+  `run-hook.sh --sandbox <script.sh>` found from the git root of the session's
+  folder (`sh -c` around `git rev-parse --show-toplevel`, so any shell Codex
+  picks can run it), because Codex runs a hook command in the folder the
+  session started in, which can be a subfolder or a linked worktree. When git
+  finds no checkout with the launcher (not a checkout, git missing, a
+  `safe.directory` refusal, or `GIT_DIR` set in a subfolder), a PreToolUse entry
+  blocks the tool call, a PostToolUse entry hands the reason back to the model,
+  and a SessionStart, Stop or SessionEnd entry reports a hook failure.
   Kept to the strict schema (only a top-level `hooks` key — Codex's parser uses
   `deny_unknown_fields`, so an extra key like `description`/`_comment` would make
   it skip the hooks).
@@ -31,9 +38,10 @@ full compat matrix.
   `CLAUDE_PLUGIN_ROOT`), so the wrapper derives the repo root from its **own**
   location (`.codex/..`) and exports `CLAUDE_PROJECT_DIR` for the guardrail
   scripts. It owns the `--lifecycle` contract and delegates to
-  `codex-hook-adapter.sh` (below), because Codex blocks a tool call only on a
-  JSON `permissionDecision:"deny"` on stdout and ignores the exit 2 himmel
-  guardrails block with.
+  `codex-hook-adapter.sh` (below), because Codex blocks a tool call on a JSON
+  decision on stdout (`permissionDecision:"deny"`, or the older
+  `{"decision":"block"}` the entries' own fallback uses), and codex-cli 0.141.0
+  ignored the exit 2 himmel guardrails block with.
 - **`codex-hook-adapter.sh`** — the exit-code→JSON-decision bridge. Runs the
   named guardrail with the hook JSON on **stdin** (inherited untouched) and, when
   it exits 2 (block), re-emits the block as Codex's JSON
@@ -52,6 +60,9 @@ full compat matrix.
   SessionStart hooks are wired through the wrapper, the
   strict schema holds, and `inject-initiative` fires end-to-end through the
   adapter as `additionalContext` JSON (gate ON) / no-op (gate OFF).
+- `scripts/hooks/test-codex-hook-root-resolution.sh` — asserts every command in
+  `hooks.json` finds its launcher from the git root (a nested folder, a linked
+  worktree) under each installed shell, and fails closed when it cannot.
 
 ## Setup modes
 - **Sandboxed project hooks (recommended):** use the tracked `.codex/hooks.json`
