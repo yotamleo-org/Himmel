@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hidden acceptance test for pilot task bench-t4 (HIMMEL-4869): the frozen
+# Hidden acceptance test for pilot task bench-t4: the frozen
 # scripts/lanes/bench/fixtures/T4 whitespace cleanup, run inside lq-work/.
 # Usage: accept.sh <worktree> <fixture-sha>
 set -u

@@ -14,7 +14,7 @@ e800c7a55e51bf10d5cf191c52080d257ea160f8a5f41c49322d07b35b7dc577  judge-rubric.m
 c6aabf70cf2a70e75f13cefa4f7c416496d3858f030416b97761bddd1e9e1806  judge-schema.json
 eb8fcb72d9cf62eeaa888bbaaffb838e90d4cf30f9563cfd66a3508af8afab1b  pilot-4869/cohort.tsv
 e0c160f9515771ca285e788ccea85e7ead2511a5d140d27d1cf9843e964cc1d4  pilot-4869/tasks/bench-t4/prompt.md
-5a5781639ccecf45ce1efa3d1929ec4fbca4a6bf3b89a8da7bc2f70d87010a04  pilot-4869/tasks/bench-t4/accept.sh
+ee8a0dce2a56922574089a0fa6d9f652b66eeff117f38ed8fb8f7915bc8f0e3f  pilot-4869/tasks/bench-t4/accept.sh
 86418e98ada00b1adecd3d64dc0729c24d02e7bdc72a9bb9e320b2b1a4f1494c  ../../lanes/bench/fixtures/T4/manifest.txt
 ef63d23434080da6223abc32c7ed1bfe7718b6ec0f9e523d962c7c6a31f5223b  ../../lanes/bench/fixtures/T4/input/architecture.md
 4fd5a1a246c6afffeb35fa61c0931e8817a24582b9cc8caf76153310c1861e80  ../../lanes/bench/fixtures/T4/input/build.sh
