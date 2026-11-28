@@ -72,7 +72,7 @@ build_bar() {
     printf "${bar_color}${fs}${dim}${es}${reset}"
 }
 
-eval "$(sed -n '/^# ── Cache metrics functions/,/^# ── End cache metrics functions/p' "$STATUSLINE")"
+eval "$(sed -n '/^_HUD_DEDUP_JQ=/,/^build_cache_lines "/{/^build_cache_lines "/!p;}' "$STATUSLINE")"
 if ! declare -f format_tokens >/dev/null 2>&1; then
     echo "ERROR: failed to source cache functions from $STATUSLINE" >&2; exit 1
 fi
@@ -780,7 +780,7 @@ assert_eq "reset-on-success: sums reflect the NEW post-recovery content (40, not
 rm -rf "$TMPDIR_RESET"
 
 CACHE_FUNCS_FILE=$(mktemp)
-sed -n '/^# ── Cache metrics functions/,/^# ── End cache metrics functions/p' "$STATUSLINE" > "$CACHE_FUNCS_FILE"
+sed -n '/^_HUD_DEDUP_JQ=/,/^build_cache_lines "/{/^build_cache_lines "/!p;}' "$STATUSLINE" > "$CACHE_FUNCS_FILE"
 
 TMPDIR_CKPT=$(mktemp -d)
 CKPT_PROJ="$TMPDIR_CKPT/.claude/projects"; mkdir -p "$CKPT_PROJ"

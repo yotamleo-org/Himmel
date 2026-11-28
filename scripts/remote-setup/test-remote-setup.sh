@@ -1796,7 +1796,7 @@ case_peer_inputs_are_only_the_g2_set() {
     check "exactly one prompt in the whole run" eq "$(grep -c 'Paste the bridge bot token' "$T/out")" 1
     check "no enter prompt on the simple path" eq "$(grep -c 'Press Enter' "$T/out")" 0
     check "one digit prompt: the confirmation of the sole bot" eq "$(grep -c 'Type the number' "$T/out")" 1
-    sec=$(sed -n '/^# ── part 4:/,/^# ── status:/p' "$HERE/remote-setup.sh")
+    sec=$(sed -n '/^PEER_UNIT=himmel-peer-bridge.service$/,/^rs_part_table() {$/p' "$HERE/remote-setup.sh")
     check "part 4 has a body to read" test -n "$sec"
     check "part 4 reads input only through the lib's rs_secret, rs_enter and rs_pick" eq "$(printf '%s\n' "$sec" | grep -cE '(^|[[:space:];|&(])read -')" 0
     check "the token prompt is one call" eq "$(printf '%s\n' "$sec" | grep -c 'rs_secret ')" 1
