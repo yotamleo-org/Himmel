@@ -1,6 +1,7 @@
 ---
 allowed-tools: Bash, Read
 description: SYNTHESIZE stub mode — compound the evidence pool into early stub subject pages; ledgered, --revert undoes it.
+disable-model-invocation: true
 argument-hint: "[vault-path] [--dry-run | --apply [--limit N] | --revert <ledger.jsonl>]"
 ---
 

@@ -65,7 +65,7 @@ for a in "$@"; do
 done
 
 rs_later() {
-    rs_fix "$1 is not part of this himmel version yet: it arrives in a later update, so run /himmel-update now and then, and see docs/setup/remote-setup.md"
+    rs_fix "$1 is not part of this himmel version yet: it arrives in a later update, so run /himmel-ops:himmel-update now and then, and see docs/setup/remote-setup.md"
 }
 
 cmd_away() { rs_later "part 2 (away launches)"; }
@@ -741,7 +741,7 @@ peer_unit_ensure() {
     local tpl dest content cur changed=0 redo uid
     uid=$(id -u)
     if [ "$(uname)" = Darwin ]; then tpl="$RS_ROOT/scripts/peer-bridge/units/$PEER_LABEL.plist"; else tpl="$RS_ROOT/scripts/peer-bridge/units/$PEER_UNIT"; fi
-    [ -f "$tpl" ] || rs_fix "the poller unit template is missing from your himmel folder: run /himmel-update, then run the same command again"
+    [ -f "$tpl" ] || rs_fix "the poller unit template is missing from your himmel folder: run /himmel-ops:himmel-update, then run the same command again"
     if [ "$(uname)" != Darwin ]; then
         case "$RS_ROOT" in *[[:space:]]*) rs_fix "the poller cannot run from a folder with a space in its path ($RS_ROOT): move your himmel folder to a path without spaces, then run the same command again" ;; esac
     fi

@@ -730,6 +730,185 @@ OUTY10="$(ylint "$YD/blanks/SKILL.md")"; ECY10=$?
 if [ "$ECY10" -eq 1 ]; then pass "Y10: blank lines in a plain scalar do not hide a trailing ' #' cut"; else fail "Y10: expected exit 1, got $ECY10" "$OUTY10"; fi
 assert_contains "Y10: the cut is [desc-truncated]" "[desc-truncated]" "$OUTY10"
 
+printf '\nRows R1-R3: [redirect-only]\n'
+
+RD="$TMP_ROOT/redirect/commands"
+mkdir -p "$RD"
+cat > "$RD/r1-wrap.md" <<'EOF'
+---
+description: Use foo:bar.
+---
+
+Some text.
+EOF
+cat > "$RD/r2-twin.md" <<'EOF'
+---
+description: A command that only dispatches to its own skill.
+---
+
+Skill { skill: "p:r2-twin" }
+EOF
+cat > "$RD/r2-invoke.md" <<'EOF'
+---
+description: A command that only invokes its own skill.
+---
+
+Invoke the `p:r2-invoke` skill and follow its runbook for: $ARGUMENTS
+EOF
+cat > "$RD/r3-step.md" <<'EOF'
+---
+description: Update the harness, then the vault, in one run.
+---
+
+1. Run `bash scripts/himmel-update.sh`.
+2. Then upgrade the vault:
+
+```
+Skill { skill: "obsidian-triage:luna-upgrade", args: "$ARGUMENTS" }
+```
+
+3. Report both results.
+EOF
+
+OUTR1="$(ylint "$RD/r1-wrap.md")"; ECR1=$?
+if [ "$ECR1" -eq 1 ]; then pass "R1: a pointer-only description exits 1"; else fail "R1: expected exit 1, got $ECR1" "$OUTR1"; fi
+assert_contains "R1: [redirect-only] names the target" "[redirect-only] r1-wrap only points at foo:bar" "$OUTR1"
+OUTR2="$(ylint "$RD/r2-twin.md")"; ECR2=$?
+if [ "$ECR2" -eq 1 ]; then pass "R2: a same-name Skill dispatch exits 1"; else fail "R2: expected exit 1, got $ECR2" "$OUTR2"; fi
+assert_contains "R2: [redirect-only] names the same-name skill" "[redirect-only] r2-twin only points at p:r2-twin" "$OUTR2"
+OUTR2B="$(ylint "$RD/r2-invoke.md")"
+assert_contains "R2: an 'Invoke the' same-name skill is [redirect-only]" "[redirect-only] r2-invoke only points at p:r2-invoke" "$OUTR2B"
+OUTR3="$(ylint "$RD/r3-step.md")"; ECR3=$?
+if [ "$ECR3" -eq 0 ]; then pass "R3 control: a command invoking a different skill among real steps passes"; else fail "R3 control: expected exit 0, got $ECR3" "$OUTR3"; fi
+
+printf '\nRows M1-M4: manual-only commands\n'
+
+M_MANUAL=".claude/commands/afk-shift.md .claude/commands/clean.md .claude/commands/clip-relevance-weekly.md .claude/commands/context-hop.md .claude/commands/cr-learnings-refresh.md .claude/commands/cr-tune.md .claude/commands/end-session-wiki-setup.md .claude/commands/graph-publish.md .claude/commands/graph-refresh.md .claude/commands/handover-arm-resume.md .claude/commands/handover-commit.md .claude/commands/handover-pr-merge.md .claude/commands/handover-pr-open.md .claude/commands/handover-resume.md .claude/commands/luna-backfill.md .claude/commands/morning-report.md .claude/commands/pipeline-cadence.md .claude/commands/plugin-eval.md .claude/commands/profile.md .claude/commands/stop.md .claude/commands/upstream-file.md marketplace/plugins/handover/commands/handover-setup.md marketplace/plugins/himmel-ops/commands/cloud-route.md marketplace/plugins/himmel-ops/commands/fanout.md marketplace/plugins/himmel-ops/commands/himmel-report.md marketplace/plugins/himmel-ops/commands/himmel-update-all.md marketplace/plugins/himmel-ops/commands/himmel-update.md marketplace/plugins/obsidian-triage/commands/deepen-subject.md marketplace/plugins/obsidian-triage/commands/migrate-clip-lifecycle.md marketplace/plugins/obsidian-triage/commands/synthesize-stubs.md"
+M_MODEL=".claude/commands/backlog-reconcile.md .claude/commands/check-ci.md .claude/commands/chief.md .claude/commands/claude-md-audit.md .claude/commands/clean_garden.md .claude/commands/cr-scores.md .claude/commands/drift-fix.md .claude/commands/fork-resync.md .claude/commands/handover-flush.md .claude/commands/handover-link.md .claude/commands/handover-resume-armed.md .claude/commands/lanes.md .claude/commands/pr-check.md .claude/commands/prose-audit.md .claude/commands/quiet-run.md .claude/commands/retitle.md .claude/commands/shell-lint.md .claude/commands/skill-find.md .claude/commands/worktree.md marketplace/plugins/himmel-ops/commands/chief.md marketplace/plugins/himmel-ops/commands/himmel-doctor.md marketplace/plugins/obsidian-triage/commands/archive-clips.md marketplace/plugins/obsidian-triage/commands/harvest-clips.md marketplace/plugins/obsidian-triage/commands/ig-media-enrich.md marketplace/plugins/obsidian-triage/commands/read-link.md marketplace/plugins/obsidian-triage/commands/synthesize-clips.md marketplace/plugins/obsidian-triage/commands/triage-clips.md marketplace/plugins/obsidian-triage/commands/watch-youtube.md marketplace/plugins/obsidian-triage/commands/x-media-enrich.md marketplace/plugins/claude-hud/commands/configure.md marketplace/plugins/claude-hud/commands/setup.md"
+
+m_manual() {
+    awk 'NR==1 && /^---[[:space:]]*$/ { f=1; next }
+         f && /^---[[:space:]]*$/ { exit }
+         f && /^disable-model-invocation:[[:space:]]*["'"'"']?true["'"'"']?[[:space:]]*$/ { hit=1; exit }
+         END { exit !hit }' "$1"
+}
+
+M1_BAD=""
+for _m in $M_MANUAL; do
+    m_manual "$REPO_ROOT/$_m" || M1_BAD="$M1_BAD $_m"
+done
+if [ -z "$M1_BAD" ]; then pass "M1: every manual-class command carries disable-model-invocation: true"; else fail "M1: manual-class commands without the field:" "$M1_BAD"; fi
+
+M2_BAD=""
+for _m in $M_MODEL; do
+    [ -f "$REPO_ROOT/$_m" ] || { M2_BAD="$M2_BAD $_m(missing)"; continue; }
+    m_manual "$REPO_ROOT/$_m" && M2_BAD="$M2_BAD $_m"
+done
+if [ -z "$M2_BAD" ]; then pass "M2 control: no model-class or vendored command carries the field"; else fail "M2 control: model-class commands with the field:" "$M2_BAD"; fi
+
+if m_manual "$REPO_ROOT/.claude/commands/pr-check.md"; then fail "M3 control: pr-check.md carries the field (the initiative prcheck step runs it)"; else pass "M3 control: pr-check.md stays model-invocable"; fi
+
+M4_MEMBERS=""
+for _f in "$REPO_ROOT"/.claude/commands/*.md "$REPO_ROOT"/marketplace/plugins/*/commands/*.md; do
+    [ -f "$_f" ] || continue
+    m_manual "$_f" && M4_MEMBERS="$M4_MEMBERS $(basename "$_f" .md)"
+done
+
+m4_scan() {
+    awk -v members="$M4_MEMBERS" -v ls="$2" -v fname="$1" '
+        BEGIN { n = split(members, M, " ") }
+        function tokhit(w,   rest, i, c) {
+            sub(/^[^a-z0-9_.\/-]+/, "", w)
+            if (substr(w, 1, 1) != "/") return 0
+            rest = substr(w, 2)
+            if (rest ~ /^(himmel-ops|handover|obsidian-triage):/) sub(/^[^:]*:/, "", rest)
+            for (i = 1; i <= n; i++) {
+                if (substr(rest, 1, length(M[i])) != M[i]) continue
+                c = substr(rest, length(M[i]) + 1, 1)
+                if (c == "" || c !~ /[a-z0-9_-]/) return 1
+            }
+            return 0
+        }
+        function within6(s,   A, m, j, c) {
+            sub(/^[[:space:]]+/, "", s)
+            m = split(s, A, /[[:space:]]+/)
+            c = 0
+            for (j = 1; j <= m && c < 6; j++) {
+                if (A[j] == "") continue
+                c++
+                if (tokhit(A[j])) return 1
+            }
+            return 0
+        }
+        {
+            line = tolower($0)
+            sub(/^[[:space:]]+/, "", line)
+            hit = 0
+            nf = split(line, F, /[[:space:]]+/)
+            if (ls == 1 && tokhit(F[1])) hit = 1
+            tail = ""
+            for (k = nf; k >= 1 && !hit; k--) {
+                w = F[k]; sub(/^[^a-z0-9]+/, "", w)
+                if (w ~ /^[0-9]+[.)]$/ && within6(tail)) hit = 1
+                tail = F[k] " " tail
+            }
+            rest = line; pre = ""
+            while (!hit && match(rest, /run/)) {
+                b = (RSTART == 1) ? pre : substr(rest, RSTART - 1, 1)
+                a = substr(rest, RSTART + 3, 1)
+                if ((b == "" || b !~ /[a-z0-9_-]/) && (a == "" || a !~ /[a-z0-9_]/) && within6(substr(rest, RSTART + 3))) hit = 1
+                pre = "n"
+                rest = substr(rest, RSTART + 3)
+            }
+            if (hit) print fname ":" NR ": " $0
+        }' "$1"
+}
+
+M4_ALL="scripts/luna/pipeline-cadence.sh scripts/upstreams/drift-fix-cadence.sh scripts/hooks/auto-arm-on-cap.sh scripts/hooks/auto-arm-on-subagent-cap.sh scripts/hooks/stop-chief-idle-guard.sh scripts/hooks/block-merged-pr-commit.sh scripts/hooks/inject-worktree-nudge.sh scripts/guardrails/guard-gh.sh .claude/commands/afk-shift.md docs/handover/afk-mode.md docs/handover/chief-template.md docs/handover/running-a-chief.md"
+M4_LINESTART=" docs/handover/chief-template.md docs/handover/running-a-chief.md scripts/hooks/auto-arm-on-cap.sh scripts/hooks/auto-arm-on-subagent-cap.sh scripts/hooks/stop-chief-idle-guard.sh scripts/hooks/block-merged-pr-commit.sh scripts/hooks/inject-worktree-nudge.sh scripts/guardrails/guard-gh.sh "
+
+M4_HITS=""
+M4_MISSING=""
+for _m in $M4_ALL; do
+    _ls=0
+    case "$M4_LINESTART" in *" $_m "*) _ls=1 ;; esac
+    { [ -f "$REPO_ROOT/$_m" ] && [ -r "$REPO_ROOT/$_m" ]; } || { M4_MISSING="$M4_MISSING $_m"; continue; }
+    _m4out="$(m4_scan "$REPO_ROOT/$_m" "$_ls")" || { M4_MISSING="$M4_MISSING $_m(scan-failed)"; continue; }
+    M4_HITS="$M4_HITS$_m4out"
+done
+if [ -n "$M4_MISSING" ]; then fail "M4 control: a listed file is missing or unreadable:" "$M4_MISSING"; fi
+if [ -n "$M4_HITS" ]; then fail "M4 control: a run step names a manual-only command:" "$M4_HITS"
+elif [ -z "$M4_MISSING" ]; then pass "M4 control: no run step in the unattended and chief files names one of the $(printf '%s' "$M4_MEMBERS" | wc -w | tr -d ' ') manual-only commands"; fi
+
+M4F="$TMP_ROOT/m4"
+mkdir -p "$M4F"
+# shellcheck disable=SC2016
+printf '%s\n' \
+    '3. **Impl:** Stop-check: before EACH dispatch, run `bash scripts/afk/stop-marker.sh check` (silent; rc=0 = stop marker present, rc=1 = clear). Operator-triggered via `/stop` (soft).' \
+    '   - `Edit filter` — re-run `/stop` with different flags.' \
+    'Recovery reads /stop-marker state; run `/handover-resume-armed`.' > "$M4F/green.md"
+# shellcheck disable=SC2016
+printf '%s\n' 'Then run `/stop --hard` now.' 'PROMPT="Run /stop to completion."' > "$M4F/run.md"
+# shellcheck disable=SC2016
+printf '%s\n' '2. Ask the operator for `/himmel-ops:stop`.' '  echo "4. Context if you need it: /stop surfaces it"' > "$M4F/list.md"
+# shellcheck disable=SC2016
+printf '%s\n' '  `/stop` halts the shift.' > "$M4F/start.md"
+_m4_saved="$M4_MEMBERS"
+M4_MEMBERS="stop handover-resume"
+OUTM4G="$(m4_scan "$M4F/green.md" 1)"
+if [ -z "$OUTM4G" ]; then pass "M4: /stop far after run (afk-mode.md:147 shape), re-run and /handover-resume-armed are not hits"; else fail "M4: unexpected hit" "$OUTM4G"; fi
+OUTM4R="$(m4_scan "$M4F/run.md" 0)"
+assert_contains "M4: run within six words is a hit" "run.md:1" "$OUTM4R"
+assert_contains "M4: a quoted prompt opening with Run is a hit (drift-fix-cadence.sh shape)" "run.md:2" "$OUTM4R"
+OUTM4L="$(m4_scan "$M4F/list.md" 0)"
+assert_contains "M4: a list number then a prefixed token is a hit" "list.md:1" "$OUTM4L"
+assert_contains "M4: a list number inside an echo string is a hit (auto-arm-on-cap.sh:534 shape)" "list.md:2" "$OUTM4L"
+OUTM4S0="$(m4_scan "$M4F/start.md" 0)"
+OUTM4S1="$(m4_scan "$M4F/start.md" 1)"
+if [ -z "$OUTM4S0" ]; then pass "M4: the line-start form is off outside its files"; else fail "M4: line-start hit outside its files" "$OUTM4S0"; fi
+assert_contains "M4: the line-start form is a hit in its files" "start.md:1" "$OUTM4S1"
+M4_MEMBERS="$_m4_saved"
+
 # ---------------------------------------------------------------------------
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

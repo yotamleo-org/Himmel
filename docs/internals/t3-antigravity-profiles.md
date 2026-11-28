@@ -240,8 +240,8 @@ nothing; it says nothing about T3 registration (that is `--smoke`'s `instance` l
 | `--check` result | Row |
 |---|---|
 | rc 0 | OK: `antigravity_<p>: profile home current` |
-| rc 1, first reason `home missing` | INFO: not set up on this station; fix: `/himmel-update` with the flag on, if you use Gemini design threads |
-| rc 1, any other first reason | WARN with the line; fix: `--apply --profile <p>` (operator) or `/himmel-update` |
+| rc 1, first reason `home missing` | INFO: not set up on this station; fix: `/himmel-ops:himmel-update` with the flag on, if you use Gemini design threads |
+| rc 1, any other first reason | WARN with the line; fix: `--apply --profile <p>` (operator) or `/himmel-ops:himmel-update` |
 | any other rc, or `--list` fails | WARN naming the rc and the first stderr line |
 
 Row C1 of the suite pins the `home missing` wording the INFO case reads.

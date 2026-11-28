@@ -1,6 +1,7 @@
 ---
 name: telegram-clip
 description: Save Telegram text, links or forwards as general luna clips; use grow-feed-log for feeding records.
+argument-hint: "<message text or URL> [--vault <path>] [--dry-run]"
 ---
 
 # telegram-clip — Telegram → Clippings/ ingestion entry point

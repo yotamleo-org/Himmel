@@ -1,5 +1,6 @@
 ---
 description: Rebuild the luna or himmel graphify graph.
+disable-model-invocation: true
 argument-hint: [luna|himmel|both] [--vault <path>] [--dry-run]
 ---
 
@@ -30,7 +31,7 @@ Run:
 bash scripts/graphify/graph-refresh.sh $ARGUMENTS
 ```
 
-`$ARGUMENTS` stays UNQUOTED by design — this is the established repo convention: every `bash scripts/*.sh $ARGUMENTS` invocation in `.claude/commands/` is unquoted, and `handover-commit.md` records the identical rationale ("forwarded UNQUOTED so trailing flags are parsed as flags, not appended"). Claude Code's slash-command PREPROCESSOR substitutes `$ARGUMENTS` with the literal text the operator typed (it is a preprocessor placeholder, not a shell variable — per `luna-upgrade.md`), so the operator's own quotes (`--vault "C:/my path"`) pass through verbatim and are honored by bash; the argument string therefore reaches graph-refresh.sh byte-intact, split into exactly the tokens the operator delimited. Quoting it (`"$ARGUMENTS"`) would instead collapse the whole list into ONE token and break flag parsing for the common `/graph-refresh both --dry-run` form (the wrapper would receive the single positional arg `both --dry-run` and reject it). Forward the operator arguments exactly as typed.
+`$ARGUMENTS` stays UNQUOTED by design — this is the established repo convention: every `bash scripts/*.sh $ARGUMENTS` invocation in `.claude/commands/` is unquoted, and `handover-commit.md` records the identical rationale ("forwarded UNQUOTED so trailing flags are parsed as flags, not appended"). Claude Code's slash-command PREPROCESSOR substitutes `$ARGUMENTS` with the literal text the operator typed (it is a preprocessor placeholder, not a shell variable — per the `obsidian-triage:luna-upgrade` skill), so the operator's own quotes (`--vault "C:/my path"`) pass through verbatim and are honored by bash; the argument string therefore reaches graph-refresh.sh byte-intact, split into exactly the tokens the operator delimited. Quoting it (`"$ARGUMENTS"`) would instead collapse the whole list into ONE token and break flag parsing for the common `/graph-refresh both --dry-run` form (the wrapper would receive the single positional arg `both --dry-run` and reject it). Forward the operator arguments exactly as typed.
 
 Common invocations:
 - `/graph-refresh` — refresh BOTH graphs (luna then himmel).

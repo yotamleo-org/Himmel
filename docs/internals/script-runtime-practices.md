@@ -111,11 +111,11 @@ Restated as a lookup table because a defork touches exactly this boundary:
 ### Chain budgets (`scripts/hooks/run-hook-with-bash.js`)
 
 Nesting, largest to smallest: **entry 60s > chain 50s > member 15s > floor
-500ms.** Must-run members fail **closed** on starvation rather than being
-silently skipped. These are static numbers again post-defork —
-Load-aware sizing was closed as superseded, since the
-post-defork sweep's N=16 P95 (7.4s) is >6× inside the 50s chain budget.
-Reopen trigger: any entry appearing in `hook-chain-skips.jsonl`.
+500ms**, for a chain that declares no entry ceiling. Must-run members fail
+**closed** on starvation rather than being silently skipped. A chain that
+declares its ceiling (`--entry-timeout-s=<n>`) stretches a must-run window 4×
+on a slow host, capped inside that ceiling. Every deny path stays. Detail:
+[enforcement.md](enforcement.md), "A chain can declare its entry ceiling".
 
 ## 4. Measurement discipline
 

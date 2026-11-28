@@ -190,10 +190,17 @@ trust-reviewed GO.
 **Judge beside CI.** A worker sends `JUDGE-REQUEST <pr> <head>` when its head
 enters the final CI run, after the local `/pr-check` round is clean. Dispatch
 the trust or docs judge on that head then, in parallel with CI, rather than at
-`READY`; `READY <pr> <head> GREEN` follows CI green. Any push after the judge
+`READY`; `READY <pr> <head> GREEN` follows CI green. For a Codex-lane worker
+(`--lane claudex`, or a `codex/*` branch) also dispatch the lane judge: a Claude
+validating session that reviews the head with the lane rubric R1-R4
+(`docs/internals/validation-gates.md` §2) and records it with
+`write-verdict.sh lane-pr<n> GO|NO-GO <head> --lane --pr <n> …`, apart from the
+trust verdict (a lane GO is never merge trust). Ready-check item 22 holds the GO
+until that verdict exists at the exact head. Any push after the judge
 needs a fresh judge and a fresh GO: the trust-reviewed GO is still checked at
 the exact head, so nothing is weakened. A READY whose head has no judge
-dispatched (no request came, or it was lost): dispatch the judge now, before any GO.
+dispatched (no request came, or it was lost): dispatch the judge now, before any GO;
+a `FAIL 22` at READY means dispatch the lane judge now.
 
 **Anchor behind `origin`.** A trust-path PR needs the anchor checkout to hold
 `origin`'s HEAD, so the gate it runs is current. `merge-on-green.sh` now

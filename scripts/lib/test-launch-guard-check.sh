@@ -192,15 +192,16 @@ const fs=require("fs");const [f,...names]=process.argv.slice(1);const s=JSON.par
 const P="$CLAUDE_PROJECT_DIR/scripts/hooks/";
 const R="\"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\"";
 const wired=(n)=>`if [ -f "$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh" ]; then command -p sh "$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh" ${R} "${P}${n}"; else node ${R} "${P}${n}"; fi`;
-const chain=s.hooks.PreToolUse.flatMap((g)=>g.hooks).find((h)=>String(h.command).includes("--chain \""));
+const CH=/--chain (--entry-timeout-s=[1-9][0-9]* )?"/g;
+const chain=s.hooks.PreToolUse.flatMap((g)=>g.hooks).find((h)=>/--chain (--entry-timeout-s=[1-9][0-9]* )?"/.test(String(h.command)));
 for (const n of names) {
-  chain.command=chain.command.split("--chain \"").join(`--chain "${P}${n}" "`);
+  chain.command=chain.command.replace(CH,(m,o)=>`--chain ${o||""}"${P}${n}" "`);
   s.hooks.PreToolUse.push({matcher:"Bash",hooks:[{type:"command",command:wired(n)}]});
 }
 fs.writeFileSync(f,JSON.stringify(s,null,2)+"\n");' "$f" "$@"
 }
 addhook_wt() {
-  git -C "$tmp/hm" worktree add -q "$tmp/$1" -b "$1" >/dev/null 2>&1 \
+  git -C "${2:-$tmp/hm}" worktree add -q "$tmp/$1" -b "$1" >/dev/null 2>&1 \
     && printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/$1/scripts/hooks/new-guard.sh" \
     && chmod 755 "$tmp/$1/scripts/hooks/new-guard.sh" \
     && wire_hooks "$tmp/$1/.claude/settings.json" new-guard.sh \
@@ -230,7 +231,7 @@ scaffold_token() {
   local worktree="$1" after_words="$2"
   "$NODE" -e '
 const fs=require("fs");const [f,at]=process.argv.slice(1);const s=JSON.parse(fs.readFileSync(f,"utf8"));
-const chain=s.hooks.PreToolUse.flatMap((g)=>g.hooks).find((h)=>String(h.command).includes("--chain \""));
+const chain=s.hooks.PreToolUse.flatMap((g)=>g.hooks).find((h)=>/--chain (--entry-timeout-s=[1-9][0-9]* )?"/.test(String(h.command)));
 chain.command=chain.command.replace(`${at} `,`${at} "$CLAUDE_PROJECT_DIR/scripts/hooks/new-guard.sh" `);
 fs.writeFileSync(f,JSON.stringify(s,null,2)+"\n");' "$worktree/.claude/settings.json" "$after_words" \
     && git -C "$worktree" commit -q -am "added hook in the chain scaffold" \
@@ -247,6 +248,24 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/add-owned-hook/scripts/hooks/bloc
   && git -C "$tmp/add-owned-hook" add -A && git -C "$tmp/add-owned-hook" commit -q -m "add a hook main also owns" \
   || fail "fixture: add-owned-hook"
 run "$tmp/add-owned-hook" HIMMEL_REPO="$tmp/hm"; expect "branch_adds_anchor_owned_hook_passes" 0 "guarded: project $tmp/add-owned-hook"
+set_ceiling() {
+  "$NODE" -e '
+const fs=require("fs");const [f,sec,t]=process.argv.slice(1);const s=JSON.parse(fs.readFileSync(f,"utf8"));
+const h=s.hooks.PreToolUse.flatMap((g)=>g.hooks).find((x)=>/--chain (--entry-timeout-s=[1-9][0-9]* )?"/.test(String(x.command)));
+h.command=h.command.replace(/--chain (--entry-timeout-s=[1-9][0-9]* )?"/g,`--chain --entry-timeout-s=${sec} "`);h.timeout=Number(t);
+fs.writeFileSync(f,JSON.stringify(s,null,2)+"\n");' "$@"
+}
+mkanchor "$tmp/hmo" "$REAL_CHECKER"
+cp "$GOOD" "$tmp/hmo/.claude/settings.json" && set_ceiling "$tmp/hmo/.claude/settings.json" 180 180 \
+  && git -C "$tmp/hmo" commit -q -am declared-ceiling \
+  && git -C "$tmp/hmo" update-ref refs/remotes/origin/main "$(git -C "$tmp/hmo" rev-parse main)" \
+  || fail "fixture: declared-ceiling anchor"
+addhook_wt add-hook-ceiling "$tmp/hmo"
+run "$tmp/add-hook-ceiling" HIMMEL_REPO="$tmp/hmo"; expect "declared_ceiling_chain_adds_hook_passes" 0 "guarded: project $tmp/add-hook-ceiling"
+addhook_wt add-hook-ceiling-60 "$tmp/hmo"
+set_ceiling "$tmp/add-hook-ceiling-60/.claude/settings.json" 180 60 \
+  && git -C "$tmp/add-hook-ceiling-60" commit -q -am "ceiling above its timeout" || fail "fixture: add-hook-ceiling-60"
+run "$tmp/add-hook-ceiling-60" HIMMEL_REPO="$tmp/hmo"; expect "declared_ceiling_above_timeout_refused" 1 "$CHAIN_DIFF"
 # no origin/main ref and no main: nothing to match against -> refused (strict check only)
 mkanchor "$tmp/hm-norefs" "$REAL_CHECKER"; git -C "$tmp/hm-norefs" branch -m trunk
 run "$tmp/hm-norefs" HIMMEL_REPO="$tmp/hm-norefs"; expect "no_main_ref_refused" 1 "$CHAIN_DIFF"

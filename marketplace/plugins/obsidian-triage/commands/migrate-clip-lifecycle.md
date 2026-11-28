@@ -1,6 +1,7 @@
 ---
 allowed-tools: Bash, Read
 description: One-time reversible backfill — move historical processed clips into Clippings/_evidence/ and rewrite wikilinks.
+disable-model-invocation: true
 argument-hint: "[vault-path] [--dry-run | --apply [--month YYYY-MM] | --rollback <manifest.json>]"
 ---
 
