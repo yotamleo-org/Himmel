@@ -12,7 +12,7 @@
 #              [--reps <n>] [--base <sha>] [--max-usd <usd>] [--timeout <sec>] [--judge-model <model>]
 #              [--no-judge] [--keep] [--out <dir>] [--config <file>] [--dry-run]
 #              [--set regression|capability|all] [--judge-effort <level>] [--judge-twice]
-#              [--on-timeout stop|record] [--grant-file <path> --grant-bucket <dir>]
+#              [--on-timeout stop|record] [--grant-file <path>]
 #   run.sh judge-pair <baseline-run-dir> <candidate-run-dir> [--judge-model <model>]
 #              [--judge-effort <level>] [--max-usd <usd>] [--timeout <sec>] [--seed <n>] [--out <file>]
 #   run.sh table <run-dir>...
@@ -102,8 +102,12 @@
 #  R2 --max-budget-usd is checked between turns, so one call can overshoot by up to one turn.
 #  R5 a model name containing [ is refused by the launcher (fails closed); use the plain id.
 # --grant-file <path> (api lane only) replaces the $1 ceiling with a granted amount. The file is JSON,
-# {"decision": <id>, "usd": <amount>}, written by the chief when it records the operator's grant, and
-# --grant-bucket <dir> names the bucket whose rulings ledger must show that decision in force. Beside it
+# {"decision": <id>, "usd": <amount>}, written by the chief when it records the operator's grant. The gate
+# reads the fixed state bucket (the handover root, the user slug and himmel) and passes the decision only
+# when it is in force as a disposition naming one of the eval's two tickets and its ledger line states a USD
+# cap ("cap of 500 USD", "up to 500 USD") at or above the file's usd; a ruling that grants no spend, or
+# names another ticket, grants nothing. --grant-bucket, LQ_GRANT_BUCKET and LQ_RULINGS_BIN are for
+# test fixtures: with HIMMEL_TEST_FIXTURE=1 they are read, without it a run that sets one is refused. Beside it
 # <path>.spent.jsonl keeps one line per state of each call: {"id", "state", "usd"}; the newest line of an
 # id is its figure. A call writes "reserved" (the cap it asks) before it runs and "settled" (its real cost),
 # or "timeout" / "unknown" (the reserved budget, the most it can have spent) after, each under a lock on
@@ -584,10 +588,18 @@ spent_sum() {
          then (reduce .[] as $r ({}; .[$r.id] = $r.usd) | add // 0) else error("a spend row has no id or no usd of zero or more") end' "$SPEND_FILE"
 }
 
-grant_in_force() {
-  local found
-  found="$(bash "${LQ_RULINGS_BIN:-$HERE/../../handover/chief-kit/rulings-in-force.sh}" find --bucket "$GRANT_BUCKET" "$GRANT_DECISION" 2>/dev/null)" || return 1
-  printf '%s\n' "$found" | awk -v d="$GRANT_DECISION" '$1 == d && $3 == "in-force" {f = 1} END {exit !f}'
+grant_authorised() {
+  local key out row cap
+  for key in HIMMEL-11710 HIMMEL-11791; do
+    out="$(bash "$GRANT_RULINGS" find --bucket "$GRANT_BUCKET" --ticket "$key" 2>/dev/null)" || continue
+    row="$(printf '%s\n' "$out" | awk -v d="$GRANT_DECISION" '$1 == d && $3 == "in-force" {print; exit}')"
+    [ -n "$row" ] || continue
+    cap="$(printf '%s\n' "$row" | awk '{ if (match($0, /([Cc]ap|[Uu]p to)[^0-9]*[0-9]+(\.[0-9]+)?[ ]?USD/)) { s = substr($0, RSTART, RLENGTH); gsub(/[^0-9.]/, "", s); print s } }')"
+    [ -n "$cap" ] || return 1
+    awk -v u="$GRANT_USD" -v c="$cap" 'BEGIN{exit !(u + 0 <= c + 0 + 0.000001)}'
+    return $?
+  done
+  return 1
 }
 
 grant_open() {
@@ -596,10 +608,23 @@ grant_open() {
   fields="$(jq -rs 'if length == 1 and (.[0].decision | type == "number" and . > 0 and floor == .) and (.[0].usd | type == "number" and . > 0) then "\(.[0].decision) \(.[0].usd)" else empty end' "$GRANT_FILE" 2>/dev/null)" || fields=""
   [ -n "$fields" ] || die "grant file '$GRANT_FILE' must be JSON {\"decision\": <id>, \"usd\": <amount>}"
   decision="${fields%% *}"; GRANT_USD="${fields#* }"
-  GRANT_BUCKET="${GRANT_BUCKET:-${LQ_GRANT_BUCKET:-}}"
-  { [ -n "$GRANT_BUCKET" ] && [ -d "$GRANT_BUCKET" ]; } || die "--grant-bucket <dir>, the bucket holding the decision, is required with --grant-file"
+  GRANT_RULINGS="$HERE/../../handover/chief-kit/rulings-in-force.sh"
+  if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ]; then
+    GRANT_RULINGS="${LQ_RULINGS_BIN:-$GRANT_RULINGS}"
+    GRANT_BUCKET="${GRANT_BUCKET:-${LQ_GRANT_BUCKET:-}}"
+  else
+    [ -z "$GRANT_BUCKET${LQ_GRANT_BUCKET:-}${LQ_RULINGS_BIN:-}" ] || die "--grant-bucket, LQ_GRANT_BUCKET and LQ_RULINGS_BIN are for test fixtures (HIMMEL_TEST_FIXTURE=1); the grant bucket is the fixed state bucket"
+  fi
+  if [ -z "$GRANT_BUCKET" ]; then
+    # shellcheck source=../../lib/handover-path.sh
+    . "$HERE/../../lib/handover-path.sh" || die "cannot source handover-path.sh"
+    # shellcheck source=../../lib/user-slug.sh
+    . "$HERE/../../lib/user-slug.sh" || die "cannot source user-slug.sh"
+    GRANT_BUCKET="$(handover_root)/$(user_slug)/himmel" || die "cannot resolve the fixed state bucket"
+  fi
+  [ -d "$GRANT_BUCKET" ] || die "the state bucket '$GRANT_BUCKET' is not a directory"
   GRANT_DECISION="$decision"
-  grant_in_force || die "decision $decision is not in force in the rulings ledger of $GRANT_BUCKET"
+  grant_authorised || die "decision $decision is not in force as a disposition naming one of the eval's two tickets with a USD cap of at least $GRANT_USD in $GRANT_BUCKET"
   SPEND_FILE="$GRANT_FILE.spent.jsonl"
   # shellcheck source=../../lib/prim.sh
   . "$HERE/../../lib/prim.sh" || die "cannot source prim.sh"
@@ -608,7 +633,7 @@ grant_open() {
 
 grant_reserve() {
   local spent
-  grant_in_force || return 1
+  grant_authorised || return 1
   spent="$(spent_sum)" || return 2
   awk -v s="$spent" -v c="$2" -v u="$GRANT_USD" 'BEGIN{exit !(s + c <= u + 0.000001)}' || return 1
   jq -nc --arg id "$1" --argjson usd "$2" '{id: $id, state: "reserved", usd: $usd}' >>"$SPEND_FILE"
@@ -682,7 +707,7 @@ apply_config() {
 cmd_run() {
   LANE=""; MODEL=""; TASK_LIST=""; EFFORT=""; MAX_USD=""; TIMEOUT=1800; JUDGE_MODEL=opus
   NO_JUDGE=0; KEEP=0; OUT=""; REPS=1; CONFIG=""; DRY_RUN=0; BASE_ARG=""; VARIANT=""; VARIANT_FILE=""
-  SET=regression; JUDGE_EFFORT=""; JUDGE_TWICE=0; ON_TIMEOUT=stop; GRANT_FILE=""; GRANT_BUCKET=""; GRANT_USD=""; SPEND_FILE=""; GRANT_DECISION=""
+  SET=regression; JUDGE_EFFORT=""; JUDGE_TWICE=0; ON_TIMEOUT=stop; GRANT_FILE=""; GRANT_BUCKET=""; GRANT_USD=""; SPEND_FILE=""; GRANT_DECISION=""; GRANT_RULINGS=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --lane|--model|--tasks|--effort|--max-usd|--timeout|--judge-model|--out|--reps|--config|--base|--steering-variant|--set|--judge-effort|--on-timeout|--grant-file|--grant-bucket)

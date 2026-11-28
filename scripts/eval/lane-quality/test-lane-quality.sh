@@ -14,6 +14,7 @@
 set -u
 LQ_FAKE_REVOKE=''; LQ_STUB_RC=''; LQ_FAKE_BUMP=''; LQ_FAKE_HOLD=''; LQ_FAKE_KILLPID=''; LQ_FAKE_SEEN=''
 export HIMMEL_BILLED_OK=1   # stubbed claude/codex only; the guarded script refuses a bare run
+export HIMMEL_TEST_FIXTURE=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RUN="$HERE/run.sh"
 . "$HERE/../../lib/timeout-bin.sh"
@@ -259,8 +260,10 @@ check "a launcher refusal is recorded as an error and stops the sweep" '[ "$(wc 
 echo "api grant: the granted amount bounds everything run under it"
 GF="$TMP/grant.json"; GB="$TMP/bucket"; SF="$GF.spent.jsonl"; mkdir -p "$GB"
 printf '{"decision": 1700, "usd": 2}\n' >"$GF"
-printf '#!/usr/bin/env bash\ncat "%s"\nexit "${LQ_STUB_RC:-0}"\n' "$TMP/rulings.out" >"$TMP/rulings-stub.sh"; chmod +x "$TMP/rulings-stub.sh"
-inforce() { printf '1700 2026-11-28 in-force the operator grants a stage (verbatim specs/decisions/x.txt)\n' >"$TMP/rulings.out"; }
+R10="$TMP/rulings.HIMMEL-11710.out"
+printf '#!/usr/bin/env bash\nkey=any\nwhile [ $# -gt 0 ]; do [ "$1" = --ticket ] && key="$2"; shift; done\ncat "%s/rulings.$key.out" 2>/dev/null\nexit "${LQ_STUB_RC:-0}"\n' "$TMP" >"$TMP/rulings-stub.sh"; chmod +x "$TMP/rulings-stub.sh"
+ruling() { local line="$1" k; shift; rm -f "$TMP"/rulings.*.out; printf '%s\n' "$line" >"$TMP/rulings.any.out"; for k in "$@"; do printf '%s\n' "$line" >"$TMP/rulings.$k.out"; done; }
+inforce() { ruling '1700 2026-11-28 in-force the operator grants a stage, a cap of 5 USD (verbatim specs/decisions/x.txt)' HIMMEL-11710; }
 fresh() { rm -f "$SF" "$SF.lock" "$SF.bumped" "$APIENV"; }
 grant_run() { local out="$1"; shift; LQ_RULINGS_BIN="$TMP/rulings-stub.sh" api_run "$out" --grant-file "$GF" --grant-bucket "$GB" --no-judge "$@"; }
 api_run_pid() {
@@ -273,15 +276,28 @@ api_run_pid() {
 inforce; fresh
 api_run "$TMP/out-g0" --grant-file "$TMP/no-such-grant.json" --grant-bucket "$GB" --no-judge --tasks cr-fix >"$TMP/g0.log" 2>&1; rc=$?
 check "a missing grant file refuses the run before any call" '[ "$rc" -eq 64 ] && grep -q "grant file" "$TMP/g0.log" && [ ! -e "$APIENV" ]'
-printf '1700 2026-11-28 superseded-by 1701 the grant was replaced\n' >"$TMP/rulings.out"
+ruling '1700 2026-11-28 superseded-by 1701 the grant was replaced' HIMMEL-11710
 grant_run "$TMP/out-g1" --tasks cr-fix >"$TMP/g1.log" 2>&1; rc=$?
 check "a grant whose decision is no longer in force refuses the run before any call" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1.log" && [ ! -e "$APIENV" ]'
-: >"$TMP/rulings.out"
+rm -f "$TMP"/rulings.*.out
 grant_run "$TMP/out-g1b" --tasks cr-fix >"$TMP/g1b.log" 2>&1; rc=$?
 check "a grant whose decision the ledger does not show refuses the run before any call" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1b.log" && [ ! -e "$APIENV" ]'
 inforce
-LQ_GRANT_BUCKET='' api_run "$TMP/out-g1c" --grant-file "$GF" --no-judge --tasks cr-fix >"$TMP/g1c.log" 2>&1; rc=$?
-check "a grant with no bucket to read the decision from refuses the run" '[ "$rc" -eq 64 ] && grep -q "grant-bucket" "$TMP/g1c.log" && [ ! -e "$APIENV" ]'
+ruling '1700 2026-11-28 in-force the operator grants a stage (verbatim specs/decisions/x.txt)' HIMMEL-11710
+grant_run "$TMP/out-g1c" --tasks cr-fix >"$TMP/g1c.log" 2>&1; rc=$?
+check "an in-force ruling that states no USD cap grants no spend and refuses the run" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1c.log" && [ ! -e "$APIENV" ]'
+ruling '1700 2026-11-28 in-force the operator grants a stage, a cap of 5 USD (verbatim specs/decisions/x.txt)' HIMMEL-9999
+grant_run "$TMP/out-g1f" --tasks cr-fix >"$TMP/g1f.log" 2>&1; rc=$?
+check "a disposition that names another ticket refuses the run" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1f.log" && [ ! -e "$APIENV" ]'
+ruling '1700 2026-11-28 in-force the operator grants a stage, a cap of 1 USD (verbatim specs/decisions/x.txt)' HIMMEL-11710
+grant_run "$TMP/out-g1g" --tasks cr-fix >"$TMP/g1g.log" 2>&1; rc=$?
+check "a grant file whose usd is above the ruling's USD cap refuses the run" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1g.log" && [ ! -e "$APIENV" ]'
+inforce
+HIMMEL_TEST_FIXTURE='' grant_run "$TMP/out-g1h" --tasks cr-fix >"$TMP/g1h.log" 2>&1; rc=$?
+check "a bucket override outside the fixture marker refuses the run" '[ "$rc" -eq 64 ] && grep -q "fixed state bucket" "$TMP/g1h.log" && [ ! -e "$APIENV" ]'
+HIMMEL_TEST_FIXTURE='' LQ_RULINGS_BIN="$TMP/rulings-stub.sh" api_run "$TMP/out-g1i" --grant-file "$GF" --no-judge --tasks cr-fix >"$TMP/g1i.log" 2>&1; rc=$?
+check "LQ_RULINGS_BIN outside the fixture marker refuses the run" '[ "$rc" -eq 64 ] && grep -q "fixed state bucket" "$TMP/g1i.log" && [ ! -e "$APIENV" ]'
+inforce
 printf '{"decision": 1700, "usd": 2} {bad' >"$TMP/grant-bad.json"
 api_run "$TMP/out-g1e" --grant-file "$TMP/grant-bad.json" --grant-bucket "$GB" --no-judge --tasks cr-fix >"$TMP/g1e.log" 2>&1; rc=$?
 check "a grant file with a valid object followed by malformed JSON is refused before any call" '[ "$rc" -eq 64 ] && grep -q "must be JSON" "$TMP/g1e.log" && [ ! -e "$APIENV" ]'
@@ -327,7 +343,7 @@ fresh
 LQ_FAKE_SPENT="$SF" LQ_FAKE_BUMP=1.5 grant_run "$TMP/out-g8" --max-usd 1 --tasks cr-fix,class-sweep >"$TMP/g8.log" 2>&1; rc=$?
 check "a call whose reservation no longer fits is refused at the call, the sweep stops with exit 77 and one row" '[ "$rc" -eq 77 ] && [ "$(wc -l <"$TMP/out-g8/runs.jsonl" | tr -d " ")" = 1 ] && grep -q "grant refused" "$TMP/g8.log"'
 fresh
-LQ_FAKE_REVOKE="$TMP/rulings.out" grant_run "$TMP/out-g8b" --max-usd 1 --tasks cr-fix,class-sweep >"$TMP/g8b.log" 2>&1; rc=$?
+LQ_FAKE_REVOKE="$R10" grant_run "$TMP/out-g8b" --max-usd 1 --tasks cr-fix,class-sweep >"$TMP/g8b.log" 2>&1; rc=$?
 check "a decision superseded while the sweep runs refuses the next call: exit 77 and one row" '[ "$rc" -eq 77 ] && [ "$(wc -l <"$TMP/out-g8b/runs.jsonl" | tr -d " ")" = 1 ] && grep -q "grant refused" "$TMP/g8b.log"'
 inforce
 bash "$RUN" run --lane native --model claude-sonnet-5-5 --no-judge --grant-file "$GF" --tasks cr-fix --out "$TMP/out-g9b" >"$TMP/g9b.log" 2>&1; rc=$?
