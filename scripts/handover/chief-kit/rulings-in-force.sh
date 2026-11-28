@@ -532,14 +532,15 @@ if verb == "dispose" and word == "new":
         die("--words-file is empty")
     day = today()
     os.makedirs(decisions, exist_ok=True)
-    k = 1
-    while True:
+    for k in range(1, 1000):
         r = "%s-%s-%s" % (dkey, day, dlabel) + ("-%d" % k if k > 1 else "")
         try:
             fd = os.open(os.path.join(bucket, dfile(r)), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
             break
         except FileExistsError:
-            k += 1
+            continue
+    else:
+        die("%s has 999 dispositions under label %s today; use another label" % (dkey, dlabel))
     with os.fdopen(fd, "wb") as f:
         f.write(("Disposition %s: operator, %s, on %s.\n\nVerbatim:\n" % (r, day, dkey)).encode())
         f.write(data)
