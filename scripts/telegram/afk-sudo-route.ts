@@ -42,12 +42,14 @@ export type AfkSudoDeps = {
   runHelper: HelperRun;
   reply: (chat_id: number, text: string, markup?: object) => Promise<void>;
   log: (line: string) => void;
+  sudoChat?: () => number | null;
 };
 export type AfkSudoCallbackDeps = AfkSudoDeps & {
   operatorId: () => number | null;
   // Sends a ForceReply prompt; the sent message id, or null when it failed.
   prompt: (chat_id: number, text: string) => Promise<number | null>;
   answer: (callback_id: string, text: string) => Promise<void>;
+  replyChat?: (chat_id: number) => boolean;
 };
 
 // prompt message -> request id. An entry outlives its window as a tombstone so a
@@ -89,10 +91,11 @@ export function parseAfkSudo(text: string): AfkSudoLine | null {
   return { verb: m[1].toLowerCase() as "approve" | "deny", id: m[2].toLowerCase(), code: m[3].replace(/\s+/g, "") };
 }
 
-function eligible(access: Access, msg: AfkSudoMsg): boolean {
+function eligible(deps: AfkSudoDeps, msg: AfkSudoMsg, inSudoChat = true): boolean {
+  const sudoChat = inSudoChat ? (deps.sudoChat ?? noticeChatFromConfig)() : null;
   return msg.forwarded === false && msg.caption === false
-    && String(msg.from) !== String(GROUP_ANONYMOUS_BOT_ID)
-    && msg.chat_id === msg.from && isAllowed(access, msg.from);
+    && String(msg.from) !== String(GROUP_ANONYMOUS_BOT_ID) && msg.sender_chat === undefined
+    && (msg.chat_id === msg.from || (sudoChat !== null && msg.chat_id === sudoChat)) && isAllowed(deps.access(), msg.from);
 }
 
 // One helper call, fired not awaited; the nonce and code go on stdin only. A ran
@@ -123,7 +126,7 @@ const LOCKDOWN = /^\s*\/afk-lockdown(?:@\w+)?(?=\s|$)(.*)$/is;
 const LOCKDOWN_NONCE = /^[0-9A-Za-z]{8}$/;
 
 function lockdown(deps: AfkSudoDeps, msg: AfkSudoMsg, rest: string): true {
-  if (!eligible(deps.access(), msg)) {
+  if (!eligible(deps, msg, false)) {
     deps.log("[afk-sudo] lockdown refused: not a typed message in the operator's private chat");
     return true;
   }
@@ -166,7 +169,7 @@ export function parseOp(rest: string): { name: string; args: string[]; code?: st
 }
 
 function opRequest(deps: AfkSudoDeps, msg: AfkSudoMsg, rest: string): true {
-  if (!eligible(deps.access(), msg)) {
+  if (!eligible(deps, msg, false)) {
     deps.log("[afk-sudo] op refused: not a typed message in the operator's private chat");
     return true;
   }
@@ -226,7 +229,7 @@ const pairCode = (text: string): boolean => CODE_REPLY.test(fold(text).replace(/
 // A reply to a prompt this bridge issued. Always consumed, so a code (or a
 // mistyped one) never lands in a session inbox or a run prompt.
 function codeReply(deps: AfkSudoDeps, prompts: AfkSudoPrompts, msg: AfkSudoMsg, p: AfkSudoPrompt): true {
-  if (!eligible(deps.access(), msg)) {
+  if (!eligible(deps, msg)) {
     deps.log(`[afk-sudo] code reply for ${p.id} refused: not a typed message in the operator's private chat`);
     return true;
   }
@@ -268,6 +271,10 @@ function codeReply(deps: AfkSudoDeps, prompts: AfkSudoPrompts, msg: AfkSudoMsg, 
 
 const isOutsidePrApprove = (text: string): boolean => classify(text).kind === "approve";
 
+const CODE_WORD = /(?<![\p{L}\p{N}_-])\d{3}[\s-]?\d{3}(?![\p{L}\p{N}_-])/u;
+export const holdsSudoCode = (text: string): boolean =>
+  parseAfkSudo(text) !== null || LOCKDOWN.test(text) || OPCMD.test(text) || MALFORMED.test(text) || CODE_WORD.test(fold(text)) || PAIR_IN_TEXT.test(fold(text));
+
 // The gate poller.ts calls first in handleInbound: true = consumed.
 export function makeAfkSudoGate(deps: AfkSudoDeps, prompts?: AfkSudoPrompts): (msg: AfkSudoMsg) => boolean {
   return (msg) => {
@@ -283,16 +290,16 @@ export function makeAfkSudoGate(deps: AfkSudoDeps, prompts?: AfkSudoPrompts): (m
       if (isOutsidePrApprove(msg.text)) return false;
       if (MALFORMED.test(msg.text)) {
         deps.log("[afk-sudo] approve with a malformed id consumed");
-        if (eligible(deps.access(), msg)) {
+        if (eligible(deps, msg)) {
           void deps.reply(msg.chat_id, "⚠️ afk-sudo: the id is not 8 letters, nothing ran").catch(() => {});
         }
         return true;
       }
-      if (forgottenPromptReply(msg) && eligible(deps.access(), msg)) {
+      if (forgottenPromptReply(msg) && eligible(deps, msg)) {
         void deps.reply(msg.chat_id, "⚠️ afk-sudo: that code prompt expired or is not known, nothing ran. If the request is still pending, tap Approve on it again or send: approve <request id> <nonce> <code>; if it already ran or ended, nothing more is needed.").catch(() => {});
         return true;
       }
-      if (CODE_RUN.test(fold(msg.text)) && eligible(deps.access(), msg)) {
+      if (CODE_RUN.test(fold(msg.text)) && eligible(deps, msg)) {
         const waiting = prompts?.live(msg.chat_id) ?? [];
         if (waiting.length > 0 && holdWhilePromptWaits(msg)) {
           void deps.reply(msg.chat_id, `⚠️ afk-sudo: a code sent as a plain message is not taken, nothing ran. Reply to the "Approve ${waiting.join('" or "Approve ')}" prompt, or send: approve ${waiting.length === 1 ? waiting[0] : "<request id>"} <nonce> <code>`).catch(() => {});
@@ -312,7 +319,7 @@ export function makeAfkSudoGate(deps: AfkSudoDeps, prompts?: AfkSudoPrompts): (m
       }
       return false;
     }
-    if (!eligible(deps.access(), msg)) {
+    if (!eligible(deps, msg)) {
       deps.log(`[afk-sudo] ${line.verb} ${line.id} refused: not a typed message in the operator's private chat`);
       return true;
     }
@@ -353,8 +360,9 @@ export function makeAfkSudoCallback(deps: AfkSudoCallbackDeps, prompts: AfkSudoP
     const verb = m[1] as "approve" | "deny";
     const id = m[2];
     const op = deps.operatorId();
-    if (tap.chat_id !== tap.from || !isAllowed(deps.access(), tap.from) || op === null || op !== tap.from) {
-      deps.log(`[afk-sudo] ${verb} ${id} button refused: not the operator in their private chat`);
+    const where = tap.chat_id === tap.from || tap.chat_id === (deps.sudoChat ?? noticeChatFromConfig)() || deps.replyChat?.(tap.chat_id) === true;
+    if (!where || !isAllowed(deps.access(), tap.from) || op === null || op !== tap.from) {
+      deps.log(`[afk-sudo] ${verb} ${id} button refused: not the operator in their private chat, a reply group or the sudo chat`);
       answer(tap.callback_id, "Not authorized.");
       return true;
     }
@@ -362,9 +370,9 @@ export function makeAfkSudoCallback(deps: AfkSudoCallbackDeps, prompts: AfkSudoP
       ? `Deny ${id}: reply to this message with the ${NONCE_HINT}. A wrong nonce leaves the request pending.`
       : `Approve ${id}: reply to this message with the ${NONCE_HINT}, then the 6-digit code (<nonce> <code>), not the request id. A wrong code with the right nonce ends the request; a wrong nonce leaves it pending until three wrong nonces have been sent; after that it ends the request.`;
     const want = verb === "deny" ? "the nonce" : "the code";
-    void deps.prompt(tap.chat_id, text)
+    void deps.prompt(tap.from, text)
       .then((mid) => {
-        if (mid != null) prompts.add(tap.chat_id, mid, id, verb);
+        if (mid != null) prompts.add(tap.from, mid, id, verb);
         answer(tap.callback_id, mid != null ? `Reply with ${want}` : `Could not ask for ${want}`);
       })
       .catch((e) => { deps.log(`[afk-sudo] ${verb} ${id} prompt failed: ${e}`); answer(tap.callback_id, `Could not ask for ${want}`); });
@@ -385,6 +393,12 @@ export function dispatchAfkCallbacks(updates: any[], tap: (t: AfkSudoTap) => boo
 }
 
 export const AFK_SUDO_CONFIG ="/etc/himmel/afk-sudo.json";
+export function noticeChatFromConfig(path = AFK_SUDO_CONFIG): number | null {
+  try {
+    const n = Number(JSON.parse(readFileSync(path, "utf8")).notice_chat_id);
+    return Number.isSafeInteger(n) && n < 0 ? n : null;
+  } catch { return null; }
+}
 // The helper's operator id, from its world-readable config; null when unreadable.
 export function operatorIdFromConfig(path = AFK_SUDO_CONFIG): number | null {
   try {

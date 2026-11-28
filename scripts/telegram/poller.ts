@@ -6,7 +6,8 @@ import { homedir, tmpdir } from "node:os";
 import { currentNs, hostNsFile } from "../jira/src/release/fence-ancestry";
 import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, ensureSession, readMeta, writeMeta, sessionDir, readNewLines, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
 import { classify, isTicketKey, type Route } from "./router";
-import { routeToConsole, routeFleetCommand, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberConsoleReply, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, kindChat, copyToAlerts, readRoutes, loadClassTable, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
+import { routeToConsole, routeFleetCommand, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, kindChat, copyToAlerts, readRoutes, loadClassTable, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
+import { dispatchReplyChat, replyGroupOf, type ReplyChatDeps } from "./reply-chat";
 import { dispatchAutoAction, describeEnabledOps, KNOWN_OPS, CONFIRM_OPS, BREAK_GLASS_OPS, appendAuditLine, type RunScriptFn, type AuditFields } from "./auto-action";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { getUpdates, getMe, sendMessage, sendDocument, sendChatAction, answerCallbackQuery, getFile, downloadFile, redactChatId } from "./telegram-api";
@@ -502,6 +503,13 @@ export type NotifyChatFn = (chatId: number, text: string) => Promise<void>;
 // A plain RunFn is still assignable (fewer parameters), so every existing caller
 // and test stub is unaffected.
 export type InboundRunFn = (session: string, modelOverride?: ModelOverride, explicit?: boolean) => Promise<void>;
+
+export type ChatRoutes = { reply: (msg: DeliveredMsg) => Promise<boolean>; noModel?: (msg: DeliveredMsg) => Promise<boolean> };
+export async function routeInbound(msg: DeliveredMsg, chatRoutes: ChatRoutes, inbound: (msg: DeliveredMsg) => Promise<void>): Promise<void> {
+  if (await chatRoutes.reply(msg)) return;
+  if (await chatRoutes.noModel?.(msg)) return;
+  await inbound(msg);
+}
 
 // requireMention: does THIS chat's access.json group entry opt into
 // @mention-only mode (gate.ts GroupPolicy.requireMention)? Defaults to "no
@@ -1113,7 +1121,7 @@ async function sendOwedPart(root: string, chat: number, out: OwedOut, retryPath:
         try {
           const id = await send(chat, out.text, out.reply_to_message_id, out.markup, out.format === true);
           if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
-            await rememberConsoleReply(root, chat, id, out.console, out.request_id, out.request_hash);
+            await rememberSent(root, chat, id, { console: out.console, kind: "chief-reply", text: out.text, requestId: out.request_id, requestHash: out.request_hash });
             received = id;
           }
         } catch (e) { logRedacted("[poller] owed send pending " + out.request_id + ": " + e); }
@@ -1168,7 +1176,7 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
         const bytes = Buffer.byteLength(ln + "\n", "utf8");
         const rowStart = pos;
         if (ln.trim()) {
-          let out: { text?: string; console?: string; request_id?: string; request_hash?: string; reply_to_message_id?: number; markup?: object; format?: boolean; document_path?: string; caption?: string; via?: unknown; sha256?: unknown; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown } | null = null;
+          let out: { text?: string; kind?: unknown; console?: string; request_id?: string; request_hash?: string; reply_to_message_id?: number; markup?: object; format?: boolean; document_path?: string; caption?: string; via?: unknown; sha256?: unknown; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown } | null = null;
           try { out = JSON.parse(ln); } catch {}
           if (out && (out.request_id !== undefined || out.request_hash !== undefined)) {
             if (!(typeof out.console === "string" && consoleInboxPath(root, out.console) && typeof out.request_id === "string" && /^[a-f0-9]{64}-[0-9]+$/.test(out.request_id)
@@ -1208,7 +1216,7 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
             }
           } else if (out) {
             const messageId = await send(meta.chat_id, out.text ?? "", out.reply_to_message_id, out.markup, out.format === true); // send BEFORE committing
-            if (out.console && typeof messageId === "number") await rememberConsoleReply(root, meta.chat_id, messageId, out.console);
+            if (typeof messageId === "number") await rememberSent(root, meta.chat_id, messageId, { console: out.console, kind: typeof out.kind === "string" ? out.kind : undefined, text: out.text ?? "" });
             await queueGroupFallback(root, out, messageId);
           }
           if (blocked) await atomicWrite(sentPath, sentHash);
@@ -2342,8 +2350,8 @@ async function sessionsList(root: string): Promise<string[]> {
 }
 
 export type NoticeFallback = { chat: number; group: string; console?: string };
-export async function replyViaOutbox(root: string, chat_id: number, text: string, consoleName?: string, replyToMessageId?: number, markup?: object, requestId?: string, requestHash?: string, format?: boolean, fallback?: NoticeFallback): Promise<void> {
-  await appendOutboxLine(root, chat_id, { text, ...(format ? { format: true } : {}),...(consoleName ? { console: consoleName } : {}), ...(requestId ? { request_id: requestId, request_hash: requestHash } : {}), ...(Number.isSafeInteger(replyToMessageId) && replyToMessageId! > 0 ? { reply_to_message_id: replyToMessageId } : {}), ...(markup ? { markup } : {}), ...(fallback ? { fallback_chat: fallback.chat, fallback_group: fallback.group, ...(fallback.console ? { fallback_console: fallback.console } : {}) } : {}) });
+export async function replyViaOutbox(root: string, chat_id: number, text: string, consoleName?: string, replyToMessageId?: number, markup?: object, requestId?: string, requestHash?: string, format?: boolean, fallback?: NoticeFallback, kind?: string): Promise<void> {
+  await appendOutboxLine(root, chat_id, { text, ...(kind ? { kind } : {}), ...(format ? { format: true } : {}),...(consoleName ? { console: consoleName } : {}), ...(requestId ? { request_id: requestId, request_hash: requestHash } : {}), ...(Number.isSafeInteger(replyToMessageId) && replyToMessageId! > 0 ? { reply_to_message_id: replyToMessageId } : {}), ...(markup ? { markup } : {}), ...(fallback ? { fallback_chat: fallback.chat, fallback_group: fallback.group, ...(fallback.console ? { fallback_console: fallback.console } : {}) } : {}) });
 }
 
 type NoticeDeps = Awaited<ReturnType<typeof noticeDeps>>;
@@ -2745,6 +2753,7 @@ export async function main(): Promise<void> {
       return ok ? mid : null;
     },
     answer: (id, text) => answerCallbackQuery(token, id, text),
+    replyChat: (chat) => chat < 0 && replyGroupOf(chat, access, readRoutes()) !== null,
   }, afkPrompts);
   const configRestore = makeConfigRestoreGate({ access: () => access, enrolled: configRestoreEnrolled, run: spawnConfigRestore, reply: (chat: number, text: string) => replyViaOutbox(root, chat, text), log: logRedacted });
   const peerReply = makeLegacyPeerReply({ root, operatorChat: () => operatorChatId(access), reply: (chat, text) => replyViaOutbox(root, chat, text) });
@@ -2753,6 +2762,15 @@ export async function main(): Promise<void> {
   // allowFrom sender AND an allowed chat, so the gate is unchanged; the ack rides
   // the per-chat outbox like every other bridge reply.
   const consoleGate: ConsoleRouteGate = { authorize: autoGate.authorize, reply: (chat, text, name, replyTo) => replyViaOutbox(root, chat, text, name, replyTo) };
+  const replyDeps: ReplyChatDeps = { root, access: () => access, routes: readRoutes, gate: consoleGate, locked: () => lockdownEnabled(root), log: logRedacted };
+  const chatRoutes: ChatRoutes = {
+    reply: async (msg) => {
+      const group = msg.chat_id < 0 ? replyGroupOf(msg.chat_id, access, readRoutes()) : null;
+      if (!group) return false;
+      await dispatchReplyChat(replyDeps, msg, group);
+      return true;
+    },
+  };
   // "Send to chief" / "Choose chief" buttons: same authorize as a typed /chief.
   const chiefTap = makeChiefTap({
     root,
@@ -2875,7 +2893,7 @@ export async function main(): Promise<void> {
     // the rest of the already-consumed batch with it.
     await ingestBatch(
       root,
-      (i) => handleInbound(root, inboundToDelivered(i), coalesce, autoGate, undefined, (from, chat_id, sender_chat) => isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate),
+      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, undefined, (from, chat_id, sender_chat) => isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate)),
       // sendMessage, NOT replyViaOutbox: the outbox is
       // written INTO the same session directory whose failure caused the drop,
       // so on an unwritable session it fails too, and the bridge would then eat

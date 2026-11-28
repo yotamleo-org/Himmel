@@ -947,7 +947,7 @@ test("R1.9 a monitor kind whose text names salus lands in the operator outbox an
 test("R1.10 --chief X --kind Y and --kind Y --satellite Z both parse; operator resolves through the fixture access.json; no operator exits 1", async () => {
   const a = await route(["--chief", NAME, "--kind", "merge-blocked", "operator", "Merge refused. Blocks: x. Do: y"]);
   expect(a.code).toBe(0);
-  expect(operatorOutbox(a.r)).toEqual([{ text: "Merge refused. Blocks: x. Do: y", console: NAME, format: true }]);
+  expect(operatorOutbox(a.r)).toEqual([{ text: "Merge refused. Blocks: x. Do: y", kind: "merge-blocked", console: NAME, format: true }]);
   const b = await route(["--kind", "merge-blocked", "--satellite", "assist_satellite.kitchen", "operator", "Merge refused. Blocks: x. Do: y"], { env: { HA_URL: "", HA_TOKEN: "" } });
   expect(b.err).not.toContain("usage:");
   expect(b.err).toContain("could not speak");
@@ -6979,6 +6979,7 @@ const x3Verdict = (text: string, keep: readonly string[]) => ({
 });
 const X3_ROUTE_KEEP = [
   "const APPROVALS_FILE = \"outside-pr-approvals.jsonl\";",
+  "export const sentLedgerPath = (root: string): string => join(root, \"sent-ledger.jsonl\");",
   "const manifestFile = (specs: string) => join(ledgerDirOf(specs), \"manifest.json\");",
   "  await appendFile(join(root, \"monitor\", \"outbox.jsonl\"), `${JSON.stringify({ text, kind, at: new Date().toISOString() })}\\n`, { mode: 0o600 });",
   "      const file = join(root, \"sessions\", chat < 0 ? `group_${chat}` : \"__chat__\", \"outbox.jsonl\");",
@@ -9487,10 +9488,10 @@ test("kind groups K8: owed sends, the ask record and send-file stay in the DM", 
   expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
 }));
 
-test("kind groups K9: a re-routed row carries no chief binding; the DM row keeps it", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+test("kind groups K9: a re-routed row keeps its chief binding and kind, so a reply in the group knows its chief", () => kindGroups({ conf: KG_BOTH }, async (r) => {
   await kgSend(r, "recover-failed"); await kgSend(r, "chief-reply");
   const [alert] = chatRows(r, `group_${KG_ALERTS}`);
-  expect(alert).not.toHaveProperty("console");
+  expect(alert).toMatchObject({ console: NAME, kind: "recover-failed" });
   expect(alert).toMatchObject({ fallback_chat: KG_DM, fallback_group: "errors", fallback_console: NAME });
   expect(chatRows(r, "__chat__")[0].console).toBe(NAME);
 }));

@@ -294,7 +294,7 @@ async function livePr(pr: number, timeoutMs: number): Promise<{ state: string; h
   } catch { return null; }
 }
 
-export async function routeApprove(msg: ApproveMsg, route: ApproveRoute, gate: ConsoleRouteGate, opts: { ghTimeoutMs?: number } = {}): Promise<void> {
+export async function routeApprove(msg: ApproveMsg, route: ApproveRoute, gate: ConsoleRouteGate, opts: { ghTimeoutMs?: number; replyChat?: boolean } = {}): Promise<void> {
   if (!gate.authorize(msg.from, msg.chat_id)) return;
   if (msg.forwarded === true || msg.caption !== false) return;
   const say = async (text: string) => {
@@ -302,7 +302,7 @@ export async function routeApprove(msg: ApproveMsg, route: ApproveRoute, gate: C
     catch (e) { console.error(`[chief-route] approve reply could not be delivered for chat ${msg.chat_id}: ${e}`); }
   };
   const refuse = (why: string) => say(`⚠️ approve: ${why} — nothing stored.`);
-  if (msg.chat_id !== operatorChatId(await loadAccess())) return refuse("it works only in the operator's own chat");
+  if (!opts.replyChat && msg.chat_id !== operatorChatId(await loadAccess())) return refuse("it works only in the operator's own chat or a reply group");
   const asked = typeof msg.reply_to_text === "string" ? APPROVE_REQUEST.exec(msg.reply_to_text.split("\n", 1)[0]) : null;
   if (msg.reply_to_message_id == null || msg.reply_to_bot !== true || !asked) return refuse("reply to the outside-approve-request message from the bot");
   const [, askedPr, sha] = asked;
@@ -443,6 +443,54 @@ export async function rememberConsoleReply(root: string, chat: number, message: 
     await mkdir(index, { recursive: true });
     await atomicWrite(join(index, `${chat}_${requestId}.json`), JSON.stringify({ name, message, request_id: requestId, request_hash: requestHash }));
   }
+}
+
+export const SENT_LEDGER_MAX_RECORDS = 5000;
+export const SENT_LEDGER_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
+const SENT_TEXT_BYTES = 1024;
+const SENT_PRUNE_EVERY = 200;
+let sentSincePrune = -1;
+export type SentRecord = { at: string; message_id: number; chat: number; kind: string | null; console: string | null; ticket: string | null; pr: number | null; text: string };
+export const sentLedgerPath = (root: string): string => join(root, "sent-ledger.jsonl");
+function firstBytes(text: string, n: number): string {
+  const b = Buffer.from(text, "utf8");
+  return b.length <= n ? text : b.subarray(0, n).toString("utf8").replace(/�+$/, "");
+}
+export async function pruneSentLedger(root: string, now = Date.now()): Promise<void> {
+  let raw = "";
+  try { raw = await readFile(sentLedgerPath(root), "utf8"); } catch { return; }
+  const keep = raw.split("\n").filter((l) => {
+    if (!l.trim()) return false;
+    try { return now - Date.parse(JSON.parse(l).at) <= SENT_LEDGER_MAX_AGE_MS; } catch { return false; }
+  }).slice(-SENT_LEDGER_MAX_RECORDS);
+  await atomicWrite(sentLedgerPath(root), keep.length ? keep.join("\n") + "\n" : "");
+}
+export async function rememberSent(root: string, chat: number, message: number, o: { console?: string; kind?: string; text: string; requestId?: string; requestHash?: string }, now = Date.now()): Promise<void> {
+  if (o.console) await rememberConsoleReply(root, chat, message, o.console, o.requestId, o.requestHash);
+  if (!Number.isSafeInteger(chat) || chat === 0 || !Number.isSafeInteger(message) || message <= 0) return;
+  const pr = /\bPR #?([0-9]{1,7})\b/.exec(o.text)?.[1];
+  const rec: SentRecord = {
+    at: new Date(now).toISOString(), message_id: message, chat,
+    kind: o.kind && KIND_RE.test(o.kind) ? o.kind : null,
+    console: o.console && consoleInboxPath(root, o.console) ? o.console : null,
+    ticket: /\b[A-Z][A-Z0-9]{1,15}-[0-9]{1,7}\b/.exec(o.text)?.[0] ?? null,
+    pr: pr ? Number(pr) : null,
+    text: firstBytes(o.text, SENT_TEXT_BYTES),
+  };
+  await mkdir(root, { recursive: true });
+  await appendFile(sentLedgerPath(root), JSON.stringify(rec) + "\n", { mode: 0o600 });
+  sentSincePrune++;
+  if (sentSincePrune === 0 || sentSincePrune >= SENT_PRUNE_EVERY) { sentSincePrune = 1; await pruneSentLedger(root, now); }
+}
+export async function sentRecord(root: string, chat: number, message: number): Promise<SentRecord | null> {
+  let raw = "";
+  try { raw = await readFile(sentLedgerPath(root), "utf8"); } catch { return null; }
+  const lines = raw.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].trim()) continue;
+    try { const r = JSON.parse(lines[i]); if (r.chat === chat && r.message_id === message) return r; } catch {}
+  }
+  return null;
 }
 
 export async function consoleReplyTarget(root: string, chat: number, message: number): Promise<string | null> {
@@ -2552,7 +2600,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
       if (to.group) groupDest = `group:${to.group}`;
       else if (to.state === "invalid") groupDest = `operator-fallback:${resolveKind(table, kind)?.group}`;
       const fallback = to.group ? { chat: chatId, group: to.group, console: o.consoleName } : undefined;
-      for (const part of parts) await replyViaOutbox(root, to.chat, part, to.group ? undefined : o.consoleName, undefined, undefined, undefined, undefined, true, fallback);
+      for (const part of parts) await replyViaOutbox(root, to.chat, part, o.consoleName, undefined, undefined, undefined, undefined, true, fallback, kind);
       if (access) await copyToAlerts(root, kind, chatId, sent, { table, access }, `${text}\n${sent}`);
     }
     queued = parts.length;
