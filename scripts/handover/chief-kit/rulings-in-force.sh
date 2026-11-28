@@ -299,7 +299,7 @@ def moves():
             continue
         try:
             r = json.loads(raw)
-            ok = (type(r["from"]) is int and type(r["to"]) is int and type(r["file"]) is str
+            ok = (type(r["from"]) is int and type(r["to"]) is int and r["to"] > 0 and r["to"] != r["from"] and type(r["file"]) is str
                   and re.fullmatch(r"verbatim-decision-%d-[^/]+\.txt" % r["from"], r["file"])
                   and re.fullmatch(r"[0-9a-f]{64}", r["sha256"]) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", r["date"]))
         except (ValueError, KeyError, TypeError):
@@ -314,7 +314,7 @@ def moved_off(n):
 
 def names_ticket(full, key):
     text = open(full, encoding="utf-8", errors="replace").read()
-    return bool(re.search(r"(?<![A-Za-z0-9._-])(?:%s|%s)(?![A-Za-z0-9_]|[.-][A-Za-z0-9])" % (re.escape(key), key.rsplit("-", 1)[1]), text))
+    return bool(re.search(r"(?<![A-Za-z0-9._-])(?:%s|%s)(?![A-Za-z0-9_]|[.-][A-Za-z0-9_])" % (re.escape(key), key.rsplit("-", 1)[1]), text))
 
 def classify(prev, full):
     k = kind or prev.get("kind", "")
@@ -418,10 +418,10 @@ if verb == "record":
     if not path or os.path.isabs(path) or not full.startswith(top) or not os.path.isfile(full) or os.path.getsize(full) == 0:
         die("--path must name the ruling verbatim file, non-empty, under specs/decisions/ in the bucket (got %r)" % path)
     k, ts = classify(prev, full)
+    gone = moved_off(int(rid))
+    if os.path.normpath(path) in gone:
+        die("%s was renumbered to decision %d; record it there" % (path, gone[os.path.normpath(path)]))
     if not held:
-        gone = moved_off(int(rid))
-        if os.path.normpath(path) in gone:
-            die("%s was renumbered to decision %d; record it there" % (path, gone[os.path.normpath(path)]))
         for other in verbatim_files(int(rid)):
             if other not in gone and not same_ruling(other, path):
                 die("decision %s is already in use: %s exists, and --path names %s" % (rid, other, path))

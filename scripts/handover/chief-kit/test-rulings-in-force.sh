@@ -522,7 +522,7 @@ printf 'Decision 1430: a fresh ruling dated in its name.\n' > "$KD/verbatim-deci
 printf 'Decision 1431: an old chief ruling dated in its name, its file touched today.\n' > "$KD/verbatim-decision-1431-chief-11-10-ZZ.txt"
 printf 'Decision 1432: a fresh ruling with no date in its name.\n' > "$KD/verbatim-decision-1432-x.txt"
 printf 'Decision 1433: an old ruling with no date in its name.\n' > "$KD/verbatim-decision-1433-x.txt"
-printf 'Decision 1440: 9355 signed at r10, and HIMMEL-11506 placed, 4200days on, row_4201, 4202-row.\n' > "$KD/verbatim-decision-1440-x.txt"
+printf 'Decision 1440: 9355 signed at r10, and HIMMEL-11506 placed, 4200days on, row_4201, 4202-row, 4203-_row.\n' > "$KD/verbatim-decision-1440-x.txt"
 touch -t 202611260310 "$KD/$TH" "$KD/$DE"
 touch -t 202611010000 "$KD/verbatim-decision-1420-x.txt" "$KD/verbatim-decision-1433-x.txt" "$KD/verbatim-decision-1440-x.txt"
 touch -t 202611270900 "$KD/verbatim-decision-1432-x.txt" "$KD/verbatim-decision-1431-chief-11-10-ZZ.txt"
@@ -544,7 +544,7 @@ same "report: a clean bucket prints nothing" "$(kr report --bucket "$KC"; echo "
 krec() { kr record --bucket "$K" --id 1440 --status "${1:-in-force}" --date 2026-11-27 --line 'two signings' --path specs/decisions/verbatim-decision-1440-x.txt "${@:2}" >/dev/null 2>&1; echo $?; }
 same "record: --kind disposition with no --tickets is refused" "$(krec in-force --kind disposition)" "1"
 same "record: a ticket the verbatim file does not name is refused" "$(krec in-force --kind disposition --tickets "${kk}-9355,${kk}-1")" "1"
-same "record: a number the file names only inside a longer word is refused" "$(krec in-force --kind disposition --tickets "${kk}-4200")/$(krec in-force --kind disposition --tickets "${kk}-4201")/$(krec in-force --kind disposition --tickets "${kk}-4202")" "1/1/1"
+same "record: a number the file names only inside a longer word is refused" "$(krec in-force --kind disposition --tickets "${kk}-4200")/$(krec in-force --kind disposition --tickets "${kk}-4201")/$(krec in-force --kind disposition --tickets "${kk}-4202")/$(krec in-force --kind disposition --tickets "${kk}-4203")" "1/1/1/1"
 same "record: a --tickets entry that is not a key is refused" "$(krec in-force --kind disposition --tickets 9355)" "1"
 same "record: an unknown --kind is refused" "$(krec in-force --kind approval --tickets "${kk}-9355")" "1"
 same "record: nothing was written for 1440 by those refusals" "$(grep -c '"id": 1440' "$KD/rulings-in-force.jsonl")" "0"
@@ -593,8 +593,15 @@ same "find: a renumber ledger that is not UTF-8 exits 3" "$(kr find --bucket "$K
 printf '{"from": 77, "file": "verbatim-decision-77-b.txt", "to": 78}\n' > "$KUD/renumbered.jsonl"
 same "find: a renumber row without its sha256 and date exits 3" "$(kr find --bucket "$KU" 77 >/dev/null 2>&1; echo $?)" "3"
 mv "$W/renumbered.keep" "$KUD/renumbered.jsonl"
-same "record: the renumbered file is refused under its old number" "$(kr record --bucket "$KU" --id 77 --status in-force --date 2026-11-27 --line 'ruling b' --path specs/decisions/verbatim-decision-77-b.txt >/dev/null 2>&1; echo $?)" "1"
+same "record: the renumbered file is refused under its old number" "$(kr record --bucket "$KU" --id 77 --status in-force --date 2026-11-27 --line 'ruling b' --path specs/decisions/verbatim-decision-77-b.txt 2>&1 >/dev/null; echo "rc=$?")" "rulings-in-force: specs/decisions/verbatim-decision-77-b.txt was renumbered to decision 78; record it there
+rc=1"
 same "record: the file left on a number after renumber records under it" "$(kr record --bucket "$KU" --id 77 --status in-force --date 2026-11-27 --line 'ruling a' --path specs/decisions/verbatim-decision-77-a.txt 2>&1)" "recorded: 77 in-force"
+for badmove in '"to": 0' '"to": 77'; do
+    printf '{"from": 77, "file": "verbatim-decision-77-b.txt", "sha256": "%064d", %s, "date": "2026-11-28"}\n' 0 "$badmove" > "$W/badmove.jsonl"
+    cp "$KUD/renumbered.jsonl" "$W/renumbered.keep"; cp "$W/badmove.jsonl" "$KUD/renumbered.jsonl"
+    same "record: a renumber row with $badmove is unreadable, and a row for a held id is not written" "$(kr record --bucket "$KU" --id 77 --status "done" >/dev/null 2>&1; echo $?)/$(grep -c '"status": "done"' "$KUD/rulings-in-force.jsonl")" "3/0"
+    mv "$W/renumbered.keep" "$KUD/renumbered.jsonl"
+done
 for bad in '"kind": "approval"' '"kind": "disposition"' '"kind": "rule", "tickets": null' '"kind": null' '"kind": "rule", "tickets": "HIMMEL-1"' '"kind": "rule", "tickets": []' '"kind": "rule", "tickets": ["x-1"]'; do
     KB="$W/kindbad"; rm -rf "$KB"; mkdir -p "$KB/specs/decisions"
     printf '{"id": 1, "date": "2026-11-26", "line": "x", "status": "in-force", "path": "specs/decisions/v.txt", %s}\n' "$bad" > "$KB/specs/decisions/rulings-in-force.jsonl"
