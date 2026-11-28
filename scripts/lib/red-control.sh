@@ -60,36 +60,13 @@ RED_CONTROL_RC_WRONG_MUTATION=3
 RED_CONTROL_RC_NOT_RED=4
 RED_CONTROL_RC_BROKEN=5
 
-# red_control_run [--cwd DIR] [--env K=V]... [--stderr FILE] -- CMD [ARG...]
-#
-# Run the mutant, recording BOTH its stdout and its exit status for the assert
-# that follows. Always returns 0: the run is evidence-gathering, not the
-# assertion -- a mutant that crashes is a control FAILURE, reported with its
-# own message by red_control_assert, not a silent early return here.
-#
-# Sets: RED_CONTROL_OUT (stdout, trailing newlines stripped)
-#       RED_CONTROL_RC  (the mutant's exit status)
-#       RED_CONTROL_ERRFILE (path to its captured stderr, shown on `crashed`)
 red_control_run() {
     local cwd="" errfile=""
     local envs=()
-    # Invalidate any previously recorded run FIRST, before a single thing here
-    # can fail. Every early return below is a setup
-    # failure, and a caller that does not check this function's own exit status
-    # would otherwise go on to assert against the PREVIOUS run's stdout with
-    # RED_CONTROL_RAN still 1 — a stale-evidence pass, which is precisely the
-    # class this library exists to refuse. Clearing here means a failed setup
-    # degrades to `broken`, never to a silent re-read.
     RED_CONTROL_RAN=0
     RED_CONTROL_OUT=""
     RED_CONTROL_RC=""
     while [ $# -gt 0 ]; do
-        # Arity guard before the dispatch: with the
-        # value missing, `shift 2` on a single remaining argument FAILS and
-        # leaves "$@" untouched, so the loop spins forever on the same token —
-        # an unbounded hang in a test suite, not the `broken` return the
-        # contract promises. Verified: `red_control_run --cwd` hung until
-        # killed at 3s before this guard.
         case "$1" in
             --cwd|--env|--stderr)
                 if [ $# -lt 2 ]; then
@@ -122,43 +99,20 @@ red_control_run() {
         return "$RED_CONTROL_RC_BROKEN"
     fi
     RED_CONTROL_ERRFILE="$errfile"
-    # `cd` inside the substitution, never in the caller's shell: a control must
-    # not move the suite's cwd. A failed cd surfaces as a nonzero rc, i.e. the
-    # `crashed` mode, with the cd error itself in the stderr capture.
     RED_CONTROL_OUT="$(cd "$cwd" && env ${envs[@]+"${envs[@]}"} "$@" 2>"$errfile")"
     RED_CONTROL_RC=$?
     RED_CONTROL_RAN=1
     return 0
 }
 
-# red_control_assert --label L --observed V --expect-wrong W
-#                    [--correct C] [--expect-rc N] [--note TEXT]
-#
-# Enforce the four-point contract against the run recorded by the immediately
-# preceding red_control_run. Prints "<label> RED confirmed: ..." and returns 0
-# only when all four hold; otherwise prints one FAIL line naming the mode and
-# returns that mode's status.
-#
-# --correct is optional but strongly recommended: without it, a mutant that
-# reproduced the CORRECT value is reported as `wrong-mutation` rather than the
-# more precise `genuinely-not-red`.
 red_control_assert() {
     local label="" observed="" wrong="" correct="" note=""
     local expect_rc=0 have_observed=0 have_wrong=0 have_correct=0
 
-    # Consume the recorded run FIRST — before option parsing, so that "every
-    # path" is literally every path the unknown-option
-    # arm used to return while the run was still consumable, leaving a caller
-    # error able to hand its run to the NEXT assert). A second assert without
-    # a fresh red_control_run is a broken control, not a re-reading of the old
-    # one; that is the shape that lets a copy-pasted control silently assert
-    # against the previous mutant's output.
     local ran="${RED_CONTROL_RAN:-0}"
     RED_CONTROL_RAN=0
 
     while [ $# -gt 0 ]; do
-        # Arity guard — same reason as red_control_run's above: a missing
-        # value makes `shift 2` fail and the loop spin forever.
         case "$1" in
             --label|--observed|--expect-wrong|--correct|--expect-rc|--note)
                 if [ $# -lt 2 ]; then
@@ -200,14 +154,12 @@ red_control_assert() {
         return "$RED_CONTROL_RC_BROKEN"
     fi
 
-    # (a) the mutant RAN.
     if [ "$RED_CONTROL_RC" != "$expect_rc" ]; then
         printf 'FAIL: %s RED-control crashed: the mutant exited %s, expected %s - a mutant that died before reaching the mutated line proves nothing%s\n' \
             "$label" "$RED_CONTROL_RC" "$expect_rc" "$(_red_control_stderr_tail)" >&2
         return "$RED_CONTROL_RC_CRASHED"
     fi
 
-    # (b) it PRODUCED a value.
     if [ -z "$RED_CONTROL_OUT" ]; then
         printf 'FAIL: %s RED-control empty: the mutant exited %s but produced NO output; an empty value differs from every correct value, so this control would pass vacuously\n' \
             "$label" "$RED_CONTROL_RC" >&2
@@ -219,7 +171,6 @@ red_control_assert() {
         return "$RED_CONTROL_RC_EMPTY"
     fi
 
-    # (c) it is the SPECIFIC wrong value predicted.
     if [ "$have_correct" -eq 1 ] && [ "$observed" = "$correct" ]; then
         printf 'FAIL: %s RED-control genuinely-not-red: the mutant produced the CORRECT value (%s) - the assertion this control claims to protect cannot tell the mutant from the real script, so it is vacuous\n' \
             "$label" "$correct" >&2
@@ -238,10 +189,6 @@ red_control_assert() {
     return "$RED_CONTROL_RC_PASS"
 }
 
-# _red_control_stderr_tail -- the last few stderr lines of the run, inlined
-# into the `crashed` message. A crashed mutant's cause is almost always there
-# (fail-closed exit 2, missing anchor, cd failure), and the whole point of a
-# distinct `crashed` mode is that the reader can act on it immediately.
 _red_control_stderr_tail() {
     local f="${RED_CONTROL_ERRFILE:-}"
     [ -n "$f" ] && [ -s "$f" ] || return 0

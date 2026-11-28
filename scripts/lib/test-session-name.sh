@@ -20,8 +20,6 @@ trap 'rm -rf "$WORK"' EXIT
 export SESSION_NAME_REGISTRY_FILE="$WORK/no-such-registry.json"
 export SESSION_NAME_PROC_STAT_FILE="$WORK/no-such-stat"
 
-# fake_cmdline <arg> <arg> ... — writes a NUL-delimited argv fixture and
-# points SESSION_NAME_CMDLINE_FILE + CLAUDE_PID at it.
 fake_cmdline() {
     local f="$WORK/cmdline"
     printf '%s\0' "$@" > "$f"
@@ -29,16 +27,14 @@ fake_cmdline() {
     export CLAUDE_PID="12345"
 }
 
-# --- Case 1: happy path -------------------------------------------------
-fake_cmdline claude --model claude-sonnet-5 -n HIMMEL-2788-legN54 load doc.md
+fake_cmdline claude --model claude-sonnet-5 -n ACME-2788-legN54 load doc.md
 out="$(current_session_name)"; rc=$?
-if [ "$rc" -eq 0 ] && [ "$out" = "HIMMEL-2788-legN54" ]; then
+if [ "$rc" -eq 0 ] && [ "$out" = "ACME-2788-legN54" ]; then
     pass "resolves -n value from argv"
 else
     fail "resolves -n value from argv (rc=$rc out='$out')"
 fi
 
-# --- Case 2: no -n flag --------------------------------------------------
 fake_cmdline claude --model claude-sonnet-5 load doc.md
 out="$(current_session_name)"; rc=$?
 if [ "$rc" -ne 0 ] && [ -z "$out" ]; then
@@ -47,7 +43,6 @@ else
     fail "no -n flag: unresolvable (rc=$rc out='$out')"
 fi
 
-# --- Case 3: no CLAUDE_PID -------------------------------------------------
 unset CLAUDE_PID
 export SESSION_NAME_CMDLINE_FILE="$WORK/cmdline"
 out="$(current_session_name)"; rc=$?
@@ -57,7 +52,6 @@ else
     fail "no CLAUDE_PID: unresolvable (rc=$rc out='$out')"
 fi
 
-# --- Case 4: traversal refused -------------------------------------------
 fake_cmdline claude -n "../../etc/passwd" load doc.md
 out="$(current_session_name)"; rc=$?
 if [ "$rc" -ne 0 ] && [ -z "$out" ]; then
@@ -74,7 +68,6 @@ else
     fail "slash in name refused (rc=$rc out='$out')"
 fi
 
-# --- Case 5: whitespace refused -------------------------------------------
 fake_cmdline claude -n "foo bar" load doc.md
 out="$(current_session_name)"; rc=$?
 if [ "$rc" -ne 0 ] && [ -z "$out" ]; then
@@ -83,10 +76,6 @@ else
     fail "whitespace in name refused (rc=$rc out='$out')"
 fi
 
-# --- Case 5b: glob metacharacters refused (find -name treats them as
-# wildcards, not literal characters, so an unsanitized name can cross-match
-# another session's chief doc under resolve_chief_doc's find -name
-# "${name}.md") -----------------------------------
 fake_cmdline claude -n "*-chief" load doc.md
 out="$(current_session_name)"; rc=$?
 if [ "$rc" -ne 0 ] && [ -z "$out" ]; then
@@ -111,7 +100,6 @@ else
     fail "glob bracket in name refused (rc=$rc out='$out')"
 fi
 
-# --- Case 6: missing cmdline file -----------------------------------------
 export CLAUDE_PID="12345"
 export SESSION_NAME_CMDLINE_FILE="$WORK/does-not-exist"
 out="$(current_session_name)"; rc=$?

@@ -54,11 +54,6 @@ fleet_launch_release() {
     python3 -I "$_FLEET_LAUNCH_LIB/fleet_runtime.py" release --attempt-id "$FLEET_LAUNCH_ATTEMPT" --pid "$$" >/dev/null
 }
 
-# fleet_launch_runtime_line <runtime path> <doc> <name> <manifest> <launch text>
-# prints the shell text a scheduled body runs to hand <launch text> to the fleet
-# runtime. The runtime supervises the launch from its commit to its terminal
-# outcome, so it runs as long as the session does: the line carries no time bound
-# (the python armor's bound would end every managed session).
 fleet_launch_runtime_line() {
     printf 'python3 -I %s run --doc %s --name %s --manifest %s -- bash -c %s' \
         "$(fleet_launch_sh_quote "$1")" "$(fleet_launch_sh_quote "$2")" "$(fleet_launch_sh_quote "$3")" \
@@ -72,11 +67,6 @@ fleet_launch_fire_check_open() {
     printf '%s\n' "if _arm_fire_scope=\$(python3 -I $q_runtime resolve --doc $q_doc) && printf '%s\\n' \"\$_arm_fire_scope\" | jq -e '.managed == false' >/dev/null 2>&1; then"
 }
 
-# fleet_launch_sh_quote <text>
-# prints <text> as one shell word that a plain POSIX sh reads back byte for byte. printf %q
-# is used while it stays in the backslash form; for text with a newline or another control
-# byte it writes the ANSI-C form ($'...'), which a POSIX sh without that form (dash before
-# 0.5.13) reads as a literal dollar and a single-quoted string, so that text is single-quoted.
 fleet_launch_sh_quote() {
     local q sq="'" esc="'\\''"
     q=$(printf '%q' "$1")

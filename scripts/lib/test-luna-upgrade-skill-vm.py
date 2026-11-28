@@ -12,18 +12,12 @@ import json
 import unittest
 from pathlib import Path
 
-# test-luna-upgrade-skill-vm.py lives in scripts/ (parent of lib/).
-# The filename contains hyphens so we must use importlib, not bare import.
 _SCRIPTS = Path(__file__).resolve().parent.parent
 _DRIVER = _SCRIPTS / "test-luna-upgrade-skill-vm.py"
 _spec = importlib.util.spec_from_file_location("test_luna_upgrade_skill_vm", _DRIVER)
 mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mod)
 
-
-# ---------------------------------------------------------------------------
-# S2 — upgrade-complete count
-# ---------------------------------------------------------------------------
 
 class TestS2UpgradeComplete(unittest.TestCase):
     def test_zero_occurrences_fails(self):
@@ -46,10 +40,6 @@ class TestS2UpgradeComplete(unittest.TestCase):
     def test_empty_string_fails(self):
         self.assertFalse(mod.assert_s2_upgrade_complete(""))
 
-
-# ---------------------------------------------------------------------------
-# S3 — owned files restored (sha compare)
-# ---------------------------------------------------------------------------
 
 class TestS3OwnedFilesRestored(unittest.TestCase):
     _SETUP_SHA = "aabbcc"
@@ -107,10 +97,6 @@ class TestS3OwnedFilesRestored(unittest.TestCase):
         self.assertFalse(app_ok)
 
 
-# ---------------------------------------------------------------------------
-# S4 — user content sha compare
-# ---------------------------------------------------------------------------
-
 class TestS4UserContent(unittest.TestCase):
     _USER_SHA = "112233"
 
@@ -138,10 +124,6 @@ class TestS4UserContent(unittest.TestCase):
             mod.assert_s4_user_content(self._run_missing, "~/luna-test-vault", self._USER_SHA)
         )
 
-
-# ---------------------------------------------------------------------------
-# S5 — stamp version == nested marketplace.json metadata.version
-# ---------------------------------------------------------------------------
 
 class TestS5Stamp(unittest.TestCase):
     _VER = "0.2.0"
@@ -203,8 +185,6 @@ class TestS5Stamp(unittest.TestCase):
             any(self._NESTED_TARGET in c for c in mp_cats),
             f"expected nested marketplace.json path in cat commands; got: {mp_cats}",
         )
-        # Confirm it does NOT read the repo-root marketplace.json (which lacks
-        # metadata.version)
         self.assertFalse(
             any(
                 "marketplace/.claude-plugin/marketplace.json" in c
@@ -214,10 +194,6 @@ class TestS5Stamp(unittest.TestCase):
             "S5 must not read the repo-root marketplace.json"
         )
 
-
-# ---------------------------------------------------------------------------
-# Auth-blocker decision (_is_auth_blocker)
-# ---------------------------------------------------------------------------
 
 class TestAuthBlocker(unittest.TestCase):
     def test_auth_signature_nonzero_fires(self):
@@ -275,25 +251,16 @@ class TestAuthBlocker(unittest.TestCase):
         )
 
 
-# ---------------------------------------------------------------------------
-# Crash classification — rc-3 branch fires on signal-kill or crash keywords
-# ---------------------------------------------------------------------------
-
 class TestCrashClassification(unittest.TestCase):
     """Test that the driver classifies a claude crash as environment (rc 3)."""
 
     def _make_driver_run(self, rc, out):
         """Return a fake run() that returns fixed (rc, out) for all calls."""
         def fake_run(cmd, **kw):
-            # Scaffold and probe commands must succeed for the driver to reach
-            # the rc-3 check.  Triage: return success for everything except the
-            # drive command itself (detected by "timeout" in the command string).
             if "timeout" in cmd:
                 return (rc, out)
-            # Support bash -lc 'command -v claude' probe → success
             if "command -v claude" in cmd:
                 return (0, "/home/u/.local/bin/claude\n")
-            # cp, mkdir, printf, sha256sum, rm for scaffold → success
             return (0, "placeholder\n")
         return fake_run
 
@@ -314,7 +281,6 @@ class TestCrashClassification(unittest.TestCase):
             def run(self, cmd, **kw):
                 if "command -v claude" in cmd:
                     return (0, "/home/u/.local/bin/claude\n")
-                # scaffold + probe calls → success with placeholder sha output
                 return (0, "abc123  /some/file\n")
             def sync_repo(self, *a, **kw):
                 pass
@@ -324,13 +290,11 @@ class TestCrashClassification(unittest.TestCase):
                 return (drive_rc, drive_out)
 
         with _mock.patch.dict(_sys.modules, {}):
-            # Patch vmsdk.VM inside the driver's lazy import context
             import importlib
             import vmsdk as _vmsdk_mod
             original_vm = _vmsdk_mod.VM
             _vmsdk_mod.VM = _FakeVM
             try:
-                # The operator's own vm.mode must not decide these cases.
                 with self.assertRaises(SystemExit) as cm, \
                         _mock.patch.object(mod, "vm_mode_skip_reason", return_value=None):
                     mod.main()
@@ -377,8 +341,6 @@ class TestCrashClassification(unittest.TestCase):
             drive_rc=1,
             drive_out="boom: core dumped while writing\n",
         )
-        # rc<128 + no auth signature + non-empty output → falls through to the
-        # assertions; S2 fails (no 'Upgrade complete') → exit 1, NOT env rc 3.
         self.assertNotEqual(code, 3,
                             msg=f"crash keyword at rc<128 must not mask as env; got {code}")
 
@@ -396,18 +358,13 @@ class TestScaffoldIdempotency(unittest.TestCase):
             return (0, "")
 
         result = mod.scaffold_vault(fake_run)
-        self.assertEqual(len(result), 3)  # (user_sha, tmpl_setup_sha, tmpl_app_sha)
+        self.assertEqual(len(result), 3)
 
         rm_idx = next(i for i, c in enumerate(calls) if c.startswith("rm -rf"))
         cp_idx = next(i for i, c in enumerate(calls) if c.startswith("cp -r"))
         self.assertLess(rm_idx, cp_idx,
                         msg="rm -rf must precede cp -r for idempotent re-runs")
 
-
-# ---------------------------------------------------------------------------
-# vm.mode guard — the driver reads vm.mode, never hardcodes the
-# local VM; a temp HOME carries the config, nothing reaches a VM.
-# ---------------------------------------------------------------------------
 
 class TestVmModeGuard(unittest.TestCase):
     def _reason(self, cfg):
@@ -438,8 +395,6 @@ class TestVmModeGuard(unittest.TestCase):
         self.assertIsNotNone(r)
         self.assertIn("SKIP: vm.mode=remote", r)
 
-    # A resolver error is a loud config error, never a
-    # SKIP that reads as "no VM by choice".
     def test_config_error_is_not_a_skip(self):
         for cfg in ('{"vm":{"mode":"Local"}}', '{"vm":', '{"vm":{"mode":"remote"}}'):
             r = self._reason(cfg)

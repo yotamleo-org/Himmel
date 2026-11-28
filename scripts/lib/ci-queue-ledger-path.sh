@@ -15,10 +15,6 @@ ci_queue_ledger_path() {
         return 0
     fi
     local home="${HOME:-}"
-    # Fail closed when HOME is unset/empty rather than emit a filesystem-root
-    # path ("/.himmel/ci-queue.jsonl"). The TS twin falls back to the OS home
-    # dir here; bash cannot resolve it portably, so it errors. Real hook callers
-    # always have HOME set — the byte-identical contract holds for any HOME-set env.
     if [ -z "$home" ]; then
         echo "ci-queue ledger: cannot resolve path — HOME is unset/empty" >&2
         return 1
@@ -26,7 +22,6 @@ ci_queue_ledger_path() {
     printf '%s/.himmel/ci-queue.jsonl\n' "$home"
 }
 
-# CLI entry — only when EXECUTED (not sourced): print the resolved path.
 if [ "${BASH_SOURCE[0]:-}" = "${0:-}" ]; then
     ci_queue_ledger_path
 fi

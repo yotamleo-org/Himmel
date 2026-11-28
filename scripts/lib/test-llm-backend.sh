@@ -39,7 +39,6 @@ check "graph not ready: no account" "1" "$(ready_graph on "")"
 check "graph ready: account D" "0" "$(ready_graph on D)"
 check "graph not ready: account E" "1" "$(ready_graph on E)"
 
-# the bash account set equals the real ACCOUNTS of scripts/lib/api-credit-state.mjs
 mjs_accounts="$(node -e "import('$REPO/scripts/lib/api-credit-state.mjs').then((m) => console.log([...m.ACCOUNTS].sort().join(',')))" 2>/dev/null)"
 bash_accounts=""
 for a in A B C D E auto a "" ; do

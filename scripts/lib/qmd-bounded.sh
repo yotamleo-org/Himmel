@@ -58,33 +58,22 @@ qmd_bounded() {
     "$@"
     return $?
   fi
-  # No watchdog is possible without these (a hermetic test PATH); a sleep that
-  # fails at once would fire the deadline immediately. Run unbounded instead.
   if ! command -v sleep >/dev/null 2>&1 || ! command -v mktemp >/dev/null 2>&1; then
     echo "qmd_bounded: sleep/mktemp not on PATH - running unbounded" >&2
     "$@"
     return $?
   fi
   (
-    # Sourced by errexit callers: a non-zero `wait` must not abort this
-    # subshell before the rc is mapped and the watchdog is cancelled.
     set +e
     grace="${QMD_KILL_GRACE_SECS:-5}"
-    # The watchdog creates the marker; it never exists before, so a failed
-    # cleanup (no rm on a hermetic PATH) cannot read as a fired deadline.
     # prim-ok: this sourced lib runs under a hermetic PATH and errexit callers and sources nothing; the qmd-bounded. prefix names the leak
     fdir="$(mktemp -d "${TMPDIR:-/tmp}/qmd-bounded.XXXXXX")" || exit 2
     fired="$fdir/fired"
-    # bash hands a background job /dev/null for stdin; keep the caller's on fd
-    # 3 so a piped input still reaches the command. A CLOSED stdin becomes
-    # /dev/null: a closed fd 0 lets the command's own pipes land on it.
     { exec 3<&0; } 2>/dev/null || exec 3</dev/null
     set -m
     "$@" <&3 3<&- &
     pid=$!
     exec 3<&-
-    # Output to /dev/null: a watchdog left holding the caller's stdout would
-    # keep a `$(qmd_bounded …)` capture open until the deadline.
     (
       sleep "$secs"
       : >"$fired"
@@ -98,28 +87,19 @@ qmd_bounded() {
       kill -KILL -- "-$pid" 2>/dev/null
     ) >/dev/null 2>&1 &
     wd=$!
-    # Both groups exist now; job control off again silences bash's "[1] Exit"
-    # job notices on the caller's stderr.
     set +m
     trap 'kill -TERM -- "-$pid" 2>/dev/null' TERM INT HUP
     wait "$pid"
     rc=$?
-    # A trapped signal interrupts wait with rc > 128; wait again for the real rc.
     while kill -0 "$pid" 2>/dev/null; do
       wait "$pid"
       rc=$?
     done
     if [ -e "$fired" ]; then
-      # The direct child is gone; the watchdog is still reaping the rest of
-      # the group (bun, in the qmd case). Return only once it has.
       wait "$wd"
       rm -rf "$fdir"
       exit 124
     fi
-    # The direct child is gone before the deadline - it exited, was killed by
-    # someone else, or took a forwarded caller signal - but a TERM-ignoring
-    # descendant (bun) may not be. Escalate as the watchdog would before
-    # cancelling it; an empty group costs one kill -0.
     if kill -0 -- "-$pid" 2>/dev/null; then
       kill -TERM -- "-$pid" 2>/dev/null
       n=0
@@ -135,8 +115,6 @@ qmd_bounded() {
   )
 }
 
-# Executed rather than sourced: run qmd bounded. The guard stops the re-source
-# from qmd-bin.sh (which sources this file) from re-entering this block.
 if [ "${BASH_SOURCE[0]}" = "$0" ] && [ -z "${_QMD_BOUNDED_MAIN:-}" ]; then
   _QMD_BOUNDED_MAIN=1
   if [ "$#" -eq 0 ]; then
@@ -144,7 +122,6 @@ if [ "${BASH_SOURCE[0]}" = "$0" ] && [ -z "${_QMD_BOUNDED_MAIN:-}" ]; then
     exit 2
   fi
   export QMD_TIMEOUT_SECS="${QMD_TIMEOUT_SECS:-300}"
-  # no python3, or no output from it, runs the argv as given
   case "$1" in
     query | search)
       if [ "${QMD_VOCAB_EXPAND:-1}" != 0 ] && command -v python3 >/dev/null 2>&1; then

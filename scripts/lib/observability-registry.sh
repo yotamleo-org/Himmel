@@ -16,13 +16,6 @@ _observability_registry_warn() {
     printf 'WARN observability-registry: %s\n' "$1" >&2
 }
 
-# mkdir-based mutex around the read-modify-write below (codex-2
-# CR): two concurrent arms (e.g. qmd + graphmap racing at boot)
-# without this could both read the same generation and one's merge would
-# clobber the other's. mkdir is atomic; ~2s of retries then gives up and
-# proceeds UNLOCKED rather than blocking an otherwise-good arm/disarm
-# forever -- registration stays best-effort by contract, a lost race here
-# just means a retry (the next arm/disarm) merges cleanly.
 _observability_registry_lock() {
     local lockdir="$1.lock" tries=0
     # prim-ok: bounded ~2 s try-lock that proceeds UNLOCKED on timeout (best-effort registration); with_lock blocks without a deadline.
@@ -38,25 +31,12 @@ _observability_registry_unlock() {
     rmdir "$1.lock" 2>/dev/null || true
 }
 
-# _observability_registry_update_body <action> <flow> <cadence> <task>
-# <registry> <registry_dir> -- does the actual read-merge-write. Split out
-# from _observability_registry_update: a
-# bash RETURN trap is NOT scoped to one call -- it stays installed after this
-# function returns and fires on every LATER function return anywhere in the
-# process, referencing a $registry local that no longer exists (observed:
-# "registry: unbound variable" on the very next call). A single call site
-# with ONE unlock right after it, instead of a trap or per-branch
-# annotations, sidesteps that trap-lifetime foot-gun entirely.
 _observability_registry_update_body() {
     local action="$1" flow="$2" cadence="$3" task="$4" registry="$5" registry_dir="$6" stall="${7:-}"
     local input tmp
 
     input="$registry"
     if [ ! -f "$input" ]; then
-        # codex-2: `|| input=""` keeps a failing mktemp from
-        # tripping a caller's `set -e` -- without it the whole assignment
-        # statement's nonzero exit would abort the caller's shell instead of
-        # reaching this warn-and-return-0 path.
         input=$(mktemp "$registry_dir/.observability-empty.XXXXXX") || input=""
         if [ -z "$input" ]; then
             _observability_registry_warn "could not create initial registry input"
@@ -143,7 +123,6 @@ _observability_registry_update() {
     return "$rc"
 }
 
-# observability_register_cadence <flow> <cadence_seconds> <task> [stall_deadline_seconds]
 observability_register_cadence() {
     _observability_registry_update register "$1" "$2" "$3" "${4:-}"
 }

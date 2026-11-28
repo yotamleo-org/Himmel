@@ -73,8 +73,6 @@ fleet_control_show() (
         if [ "$ref" != "$anchor" ]; then state=mismatch
         elif [ ! -e "$anchor" ] && [ ! -L "$anchor" ]; then state=missing
         elif [ ! -f "$anchor" ] || [ -L "$anchor" ]; then state=invalid
-        # Read and validate one immutable snapshot, so an intervening rename
-        # cannot combine an old family with new mode/generation/target.
         else
             if ! ref=$(cat -- "$anchor"); then state=invalid
             elif ! printf '%s\n' "$ref" | jq -e -s "$FLEET_CONTROL_VALID" >/dev/null 2>&1; then state=invalid

@@ -25,8 +25,6 @@ fleet_reservation_key() {
   case "$1" in
     */*|.*) fleet_hash_key "$1"; return 0 ;;
   esac
-  # Bytes, not characters: NAME_MAX is a byte limit, and a multibyte name is
-  # shorter in ${#1} than on disk. wc -c under LC_ALL=C counts bytes.
   if [ "$(printf '%s' "$1" | LC_ALL=C wc -c | tr -d ' ')" -gt 255 ]; then
     fleet_hash_key "$1"
   else

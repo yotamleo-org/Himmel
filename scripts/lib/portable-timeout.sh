@@ -16,7 +16,6 @@ _portable_timeout_src="${BASH_SOURCE[0]}"
 case "$_portable_timeout_src" in */*) ;; *) _portable_timeout_src="./$_portable_timeout_src" ;; esac
 _portable_timeout_dir="$(cd "${_portable_timeout_src%/*}" && pwd)/shims"
 _portable_timeout_have=0
-# only a bare `timeout` counts: the suites call it bare, so a gtimeout-only host still needs the shim
 if command -v timeout >/dev/null 2>&1 && timeout --version >/dev/null 2>&1; then
     _portable_timeout_have=1
 fi

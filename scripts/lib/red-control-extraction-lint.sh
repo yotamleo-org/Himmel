@@ -57,15 +57,6 @@ else
     roots=("$DEFAULT_ROOT")
 fi
 
-# A 7-40 hex literal OR a `*_SHA`-suffixed shell variable, immediately before
-# `:<path>` -- narrower than a bare "show ... :" scan (which false-positives
-# repo-wide on refs/checkpoints/..., HEAD:file, bare :file index refs, and
-# branch refs -- all legitimate, and none of them a historical-blob
-# extraction). Real offending code shares one quoted string across the
-# var/sha and the path (e.g. "$PRE_RC4_SHA:scripts/...", "$SHA":file with the
-# closing quote AFTER the colon is a different, rarer shape and still caught
-# by the SHA-variable branch since the quote is optional here).
-#
 PATTERN='git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?show[[:space:]]+"?(\$\{?[A-Za-z_][A-Za-z0-9_]*_SHA\}?|[0-9a-fA-F]{7,40})"?:[^[:space:]]+'
 
 files=()

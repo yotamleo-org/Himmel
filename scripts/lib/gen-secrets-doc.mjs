@@ -25,19 +25,8 @@ export const END_MARKER = '# === GENERATED: secrets manifest -- END ===';
 
 const REQUIRED_FIELDS = ['name', 'storage', 'obtain', 'probe', 'required', 'feature'];
 
-// The closed set of feature areas a secret can be scoped by --
-// mirrors scripts/himmelctl/lib/adopter-profile.js's own FEATURE_IDS
-// constant (kept as a literal copy, not a cross-import: that module is CJS,
-// this one is ESM, and the set is small and closed enough that duplicating
-// it is simpler than bridging module systems for one array). Also drives
-// this file's own per-feature section grouping/labels below.
 export const FEATURE_IDS = ['core', 'vault', 'cadence', 'bridge', 'whisper', 'lane:codex', 'lane:hermes'];
 
-// Manifest shape validation (design §7 V8 test 1's non-probe half — every
-// entry has all mandated fields, and names are unique). The probe-id-
-// resolves half needs probes.js's PROBES map and lives in the test file
-// instead, so `check`/`write` never need to load probes.js just to render
-// docs.
 export function validateManifestShape(secrets) {
   const problems = [];
   const seen = new Set();
@@ -62,12 +51,6 @@ export function validateManifestShape(secrets) {
   return problems;
 }
 
-// The TRACKED .env.example block stays selection-independent
-// (every adopter sees the full union of keys — see the module header on why
-// scoping applies only to the per-machine wizard walk / status nags, never
-// here) but is reorganized into these labeled per-feature sections, in this
-// fixed order, so an adopter can tell at a glance which block applies to
-// them without reading every entry's prose.
 const FEATURE_SECTION_LABELS = {
   core: 'core -- always applies, every profile',
   vault: 'luna vault sources (asked when vault!=none; skip if you answered vault=none)',
@@ -78,12 +61,6 @@ const FEATURE_SECTION_LABELS = {
   'lane:hermes': 'hermes lane (opt-in; skip unless you selected hermes)',
 };
 
-// Deterministic render: grouped by feature (in FEATURE_IDS order), then
-// alphabetical by name within a group, so re-running `write` on an
-// unchanged manifest is a byte-for-byte no-op. A secret whose `feature`
-// doesn't resolve to a known section (shouldn't happen once
-// validateManifestShape has run, but render stays defensive/pure) still
-// renders, under a catch-all trailing section, rather than silently vanishing.
 export function renderSecretsBlock(secrets) {
   const lines = [BEGIN_MARKER];
   const byName = (a, b) => a.name.localeCompare(b.name);
@@ -104,11 +81,6 @@ export function renderSecretsBlock(secrets) {
   return lines.join('\n');
 }
 
-// Pure core: locate the BEGIN/END region in envExampleText and either report
-// drift (`check`) or return the regenerated text (`write`). No filesystem I/O.
-// Missing/misordered markers is a hard error, not a violation — that means
-// the generated region itself was hand-edited away, and `write` cannot know
-// where to put the block back.
 export function regenerateEnvExample(envExampleText, secrets, mode) {
   const lines = envExampleText.split(/\r?\n/);
   const beginIdx = lines.indexOf(BEGIN_MARKER);
@@ -126,16 +98,6 @@ export function regenerateEnvExample(envExampleText, secrets, mode) {
   return { text: out.join('\n'), changed, violations: [] };
 }
 
-// Manifest malformation gate: a missing or null `secrets` key used to be silently
-// coerced to [] at the call site, so a malformed manifest produced an EMPTY
-// generated block instead of failing -- the drift gate this generator exists
-// to run happily accepted it. Same fail-open-silently class this repo lints
-// for and rules against: the generator's entire
-// purpose is that documentation cannot silently drift, so it must not trust
-// the one input (the manifest) it exists to validate. `check`, `write`, and
-// `check --staged` all route through this one function (main(), below), so
-// all three now fail loudly -- naming the file and the problem -- instead of
-// emitting or accepting an empty secrets block.
 export function loadManifestSecrets(manifestText, manifestLabel) {
   const parsed = JSON.parse(manifestText);
   const secrets = parsed && parsed.secrets;
@@ -145,11 +107,6 @@ export function loadManifestSecrets(manifestText, manifestLabel) {
   return secrets;
 }
 
-// Read-only extraction of scripts/himmelctl/lib/probes.js's `PROBES = { ... }`
-// dispatch-map keys, by TEXT (never `require`d — probes.js is sibling-owned
-// in this ticket and this generator must never execute a single probe just
-// to render docs, several of which shell out or hit the network). Exported
-// so the test suite can assert every manifest probe id actually resolves.
 export function loadProbeIds(probesJsText) {
   const body = probesJsText.match(/const PROBES = \{([\s\S]*?)\n\};/);
   if (!body) throw new Error('gen-secrets-doc: could not locate the PROBES dispatch map in probes.js');
@@ -162,10 +119,6 @@ export function loadProbeIds(probesJsText) {
   return ids;
 }
 
-// `overrides` (root/manifestPath/envExamplePath) exists only so the test
-// suite can drive `check`/`write`/`check --staged` end-to-end against a
-// throwaway fixture instead of the real repo's own manifest -- the CLI
-// invocation below never passes it, so real usage is unaffected.
 export function main(mode, staged, overrides = {}) {
   const root = overrides.root || resolve(join(fileURLToPath(import.meta.url), '..', '..', '..'));
   const manifestPath = overrides.manifestPath || join(root, 'scripts/himmelctl/lib/secrets-manifest.json');

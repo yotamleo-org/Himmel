@@ -59,7 +59,6 @@ const FNS = {
   env: (o) => projectModeEnv(o),
 };
 
-// The resolver's answer in the fixture's encoding (EXIT2, <empty>, \t).
 function resolve(fn, o) {
   let out;
   try {

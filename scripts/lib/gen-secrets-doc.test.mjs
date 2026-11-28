@@ -33,13 +33,6 @@ function loadRealSecrets() {
   return JSON.parse(readFileSync(MANIFEST_PATH, 'utf8')).secrets;
 }
 
-// (codex-3, retask stage1-build-6d2e): a manifest entry naming probe
-// "luna-sources" only actually gets validated if fetch-health.py's registry
-// carries a matching source AND scripts/install/manifest.json's own
-// luna-sources item lists that source in ITS `sources` array — the id-only
-// check above (loadProbeIds) is blind to that second link. Mapping is
-// hand-verified against scripts/luna/fetch-health.py's build_probe_registry()
-// (the file that actually implements every source below).
 const SECRET_TO_LUNA_SOURCE = {
   BITBUCKET_API_TOKEN: 'bitbucket',
   BITBUCKET_EMAIL: 'bitbucket',
@@ -47,15 +40,9 @@ const SECRET_TO_LUNA_SOURCE = {
   FIRECRAWL_BASE_URL: 'firecrawl',
 };
 
-// mktemp-style templated temp dir per CLAUDE.md's own known-findings rule:
-// a bare mktemp/mkdtemp failure must never leave cleanup pointed at the
-// filesystem root. mkdtempSync throws on failure (never returns ''), so the
-// finally-block rmSync target is always a real, freshly created subdir.
 function makeTempDir(prefix) {
   return makeTmpDir(`${prefix}.`);
 }
-
-// ── 1. Manifest validation ──────────────────────────────────────────────
 
 test('real secrets-manifest.json: every entry has all mandated fields, unique names', () => {
   const secrets = loadRealSecrets();
@@ -67,7 +54,7 @@ test('real secrets-manifest.json: every entry has all mandated fields, unique na
 });
 
 test('validateManifestShape: flags a missing field loudly (not silently)', () => {
-  const problems = validateManifestShape([{ name: 'X', storage: 's', obtain: 'o', probe: 'p', feature: 'core' /* required missing */ }]);
+  const problems = validateManifestShape([{ name: 'X', storage: 's', obtain: 'o', probe: 'p', feature: 'core' }]);
   assert.equal(problems.length, 1);
   assert.match(problems[0], /X.*required/);
 });
@@ -84,10 +71,8 @@ test('validateManifestShape: flags a duplicate name', () => {
   assert.deepEqual(problems, ['duplicate secret name: X']);
 });
 
-// ── 1c. the `feature` field — closed enum, required ──────────
-
 test('validateManifestShape: flags a missing "feature" field loudly (not silently)', () => {
-  const problems = validateManifestShape([{ name: 'X', storage: 's', obtain: 'o', probe: 'p', required: 'optional' /* feature missing */ }]);
+  const problems = validateManifestShape([{ name: 'X', storage: 's', obtain: 'o', probe: 'p', required: 'optional' }]);
   assert.equal(problems.length, 1);
   assert.match(problems[0], /X.*feature/);
 });
@@ -115,8 +100,6 @@ test('real secrets-manifest.json: every entry\'s feature is one of FEATURE_IDS',
 test('loadProbeIds: extracts the real PROBES dispatch map keys from probes.js, including the bare-identifier "dep" key', () => {
   const probesJsText = readFileSync(PROBES_JS_PATH, 'utf8');
   const ids = loadProbeIds(probesJsText);
-  // Spot-check a quoted key and the one bare-identifier key (`dep: probeDep,`)
-  // to prove the extraction regex handles BOTH shapes probes.js actually uses.
   assert.ok(ids.has('file-exists'));
   assert.ok(ids.has('dep'));
   assert.ok(ids.has('cmd:telegram_getme'));
@@ -139,13 +122,6 @@ test('an unknown probe id fails LOUDLY, not silently (the whole point of carryin
   assert.equal(bad[0].probe, 'cmd:does_not_exist');
 });
 
-// (codex-3, retask stage1-build-6d2e): the "probe id resolves in
-// PROBES" check above is satisfied by every luna-sources secret regardless
-// of whether that secret's own fetch-health.py source is actually in the
-// luna-sources item's `sources` list -- BITBUCKET_EMAIL/BITBUCKET_API_TOKEN
-// named probe "luna-sources" while their
-// sources (bitbucket) were absent from that list, so the
-// manifest promised validation that never ran. Assert the second link too.
 test('every luna-sources secret\'s fetch-health.py source is actually in install-manifest.json\'s luna-sources.sources list', () => {
   const secrets = loadRealSecrets();
   const installManifest = JSON.parse(readFileSync(INSTALL_MANIFEST_PATH, 'utf8'));
@@ -159,14 +135,6 @@ test('every luna-sources secret\'s fetch-health.py source is actually in install
     assert.ok(sources.has(expectedSource), `secret ${s.name} names probe "luna-sources" but its source "${expectedSource}" is missing from scripts/install/manifest.json's luna-sources.sources -- the probe never actually validates this secret`);
   }
 });
-
-// ── 1b. Manifest malformation gate ──
-// A missing/null/non-array/empty `secrets` key used to be silently coerced
-// to [] -- the drift gate happily accepted a malformed manifest and
-// generated an EMPTY secrets block, defeating the generator's entire
-// purpose. RED before the fix: every case below returned `[]` instead of
-// throwing, and `check`/`write`/`check --staged` all exited 0 having
-// emitted/accepted an empty block.
 
 test('loadManifestSecrets: throws, naming the file, when "secrets" is missing entirely', () => {
   assert.throws(
@@ -201,9 +169,6 @@ test('loadManifestSecrets: a well-formed non-empty array passes through unchange
   assert.deepEqual(loadManifestSecrets(JSON.stringify({ secrets }), '/fake/manifest.json'), secrets);
 });
 
-// `check`, `write`, and `check --staged` all route through loadManifestSecrets
-// via main() -- prove each verb actually fails loudly end-to-end on a
-// malformed manifest, not just that the shared helper throws in isolation.
 function withCapturedError(fn) {
   const errors = [];
   const orig = console.error;
@@ -266,8 +231,6 @@ test('main(): "check --staged" fails loudly on a malformed STAGED manifest (empt
   }
 });
 
-// ── 2. Completeness: every manifest name appears in the generated block ──
-
 test('every manifest-entry name appears in the generated .env.example block', () => {
   const secrets = loadRealSecrets();
   const block = renderSecretsBlock(secrets);
@@ -276,10 +239,6 @@ test('every manifest-entry name appears in the generated .env.example block', ()
   }
 });
 
-// The tracked block stays selection-independent (full union,
-// every adopter sees every key) but is reorganized into labeled per-feature
-// sections — a scoping-out only ever applies to the per-machine wizard walk/
-// status nags, never here (see gen-secrets-doc.mjs's own header).
 test('renderSecretsBlock: groups entries into labeled per-feature sections, in FEATURE_IDS order', () => {
   const secrets = [
     { name: 'BBB_BRIDGE', storage: 's', obtain: 'o', probe: 'p', required: 'optional', feature: 'bridge' },
@@ -291,9 +250,7 @@ test('renderSecretsBlock: groups entries into labeled per-feature sections, in F
   const zzzVaultIdx = block.indexOf('ZZZ_VAULT');
   const bridgeIdx = block.indexOf('BBB_BRIDGE');
   assert.ok(vaultIdx !== -1 && zzzVaultIdx !== -1 && bridgeIdx !== -1, 'every secret should appear in the block');
-  // vault comes before bridge in FEATURE_IDS order, regardless of input order.
   assert.ok(vaultIdx < bridgeIdx, 'the vault section should render before the bridge section (FEATURE_IDS order)');
-  // within a section, alphabetical by name (AAA before ZZZ).
   assert.ok(vaultIdx < zzzVaultIdx, 'within one feature section, entries should sort alphabetically by name');
   assert.match(block, /# -- luna vault sources/);
   assert.match(block, /# -- telegram bridge/);
@@ -316,16 +273,11 @@ test('the COMMITTED .env.example actually contains the current generated block (
   }
 });
 
-// ── 3. Red-then-green on the CI check itself ──────────────────────────────
-
 test('check: RED when a secret\'s block is missing from .env.example, GREEN once regenerated (FIRECRAWL_API_KEY)', () => {
   const secrets = loadRealSecrets();
   const goodText = renderSecretsBlock(secrets);
   const goodBlock = goodText.split('\n');
 
-  // Build a minimal .env.example fixture: the two markers, wrapping the full
-  // GOOD block, then delete just FIRECRAWL_API_KEY's 3 lines from it -- the
-  // exact "gap this closes" scenario named in the brief.
   const fixtureGood = [
     '# unrelated preamble',
     ...goodBlock,
@@ -341,18 +293,11 @@ test('check: RED when a secret\'s block is missing from .env.example, GREEN once
     '# unrelated tail',
   ].join('\n');
 
-  // RED: FIRECRAWL_API_KEY's own entry heading is gone -> check must fail and
-  // say so. (Other entries' `obtain`/`storage` prose legitimately MENTIONS
-  // "FIRECRAWL_API_KEY" as a cross-reference -- e.g. FIRECRAWL_BASE_URL's own
-  // text -- so the assertion targets the specific entry HEADING line, not a
-  // bare substring match that those cross-references would false-negative.)
   const redResult = regenerateEnvExample(fixtureBroken, secrets, 'check');
   assert.equal(redResult.violations.length, 1);
   assert.ok(!redResult.violations[0].have.includes('# FIRECRAWL_API_KEY ('));
   assert.ok(redResult.violations[0].want.includes('# FIRECRAWL_API_KEY ('));
 
-  // GREEN: regenerate (write) from the broken fixture -> FIRECRAWL_API_KEY is
-  // back, and a subsequent check is clean.
   const writeResult = regenerateEnvExample(fixtureBroken, secrets, 'write');
   assert.ok(writeResult.text.includes('FIRECRAWL_API_KEY'));
   const greenResult = regenerateEnvExample(writeResult.text, secrets, 'check');
@@ -371,8 +316,6 @@ test('check --staged path: reads the STAGED .env.example blob via a real git rep
     const goodText = renderSecretsBlock(secrets);
     writeFileSync(join(dir, '.env.example'), goodText);
     execFileSync('git', ['add', '.env.example'], { cwd: dir });
-    // Dirty the working tree AFTER staging with a BROKEN block -- --staged
-    // must see the STAGED (good) blob, not this unstaged corruption.
     writeFileSync(join(dir, '.env.example'), `${END_MARKER}\n`);
 
     const staged = execFileSync('git', ['show', ':.env.example'], { cwd: dir, encoding: 'utf8' });

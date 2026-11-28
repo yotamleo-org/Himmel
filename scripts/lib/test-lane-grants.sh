@@ -191,7 +191,7 @@ for f in -q --quiet; do
 done
 accept 'net open default: arbitrary host, no host key' net-read "curl -q -g 'https://some-other.host.example:8443/p?q=1#f'"
 
-echo "== fetch host lists (HIMMEL-11410) =="
+echo "== fetch host lists =="
 hosts_cfg() { write_cfg "{\"lane_grants\":{\"codex\":[\"net-read\"]},\"lane_grants_hosts\":{\"codex\":$1}}"; }
 h_refuse() { refuse "$1 $2" "curl -q -g 'https://$2/a'"; }
 h_accept() { accept "$1 $2" net-read "curl -q -g 'https://$2/a'"; }

@@ -40,12 +40,6 @@ assert_eq() {
     fi
 }
 
-# ─── channel-seam fixtures ─────────────────────────────────────
-# Same shape as make_repo_behind (each caller's own — not shared here), but
-# the caller drives commits/tags itself via channel_commit/channel_tag_here —
-# channel resolution is tag-based, not a fixed N-commits-behind count. Shares
-# _repo_counter with any caller-local make_repo_behind so directory names
-# never collide.
 _repo_counter=0
 make_repo_channel() {
     _repo_counter=$((_repo_counter + 1))
@@ -65,8 +59,6 @@ make_repo_channel() {
     git -C "$clone" push --quiet -u origin HEAD:main 2>/dev/null
 
     mkdir -p "$clone/scripts/guardrails" "$clone/scripts/lib"
-    # SCRIPT is a contract input set by the sourcing suite (see file header),
-    # not a misspelling of $script.
     # shellcheck disable=SC2153
     cp "$SCRIPT" "$clone/scripts/himmel-update.sh"
     local src_scripts; src_scripts="$(dirname "$SCRIPT")"
@@ -77,22 +69,9 @@ make_repo_channel() {
     cp "$src_scripts/lib/resolve-bun.sh"        "$clone/scripts/lib/resolve-bun.sh"
     cp "$src_scripts/lib/claude-version.sh"     "$clone/scripts/lib/claude-version.sh"
     cp "$src_scripts/lib/update-channel.sh"     "$clone/scripts/lib/update-channel.sh"
-    # Overlaid, not committed — excluded from git status so is_dirty() (which
-    # channel apply-mode's dirty-tree refusal relies on) never sees the test
-    # harness's own script drop as a local edit.
-    # run-shell-tests.sh pins init.templateDir to an empty
-    # directory (scripts/lib/git-test-env.sh, perf) — under that pin this
-    # box's git (2.55.0) does not create .git/info/ at all, only under an
-    # unpinned/default template. mkdir -p makes the append hermetic to that
-    # pin either way (verified: 8/8 bare `git init` under the pin lack
-    # .git/info; solo quiet-run never applies the pin, which is why this only
-    # ever showed up under run-shell-tests.sh's batch runner).
     mkdir -p "$clone/.git/info"
     printf 'scripts/\n' >> "$clone/.git/info/exclude"
     CHECKOUT_DIR="$clone"
-    # Git init's local default branch name depends on
-    # the machine's init.defaultBranch config, not a fixed literal — capture
-    # the real name so callers assert against it instead of a hardcoded guess.
     # shellcheck disable=SC2034 # used by scripts/test-himmel-update-check.sh, not this file
     CHECKOUT_ORIG_BRANCH="$(git -C "$clone" symbolic-ref --short HEAD)"
 }
@@ -102,9 +81,6 @@ channel_tag_here() {
     git -C "$CHECKOUT_DIR" push --quiet origin "$1" 2>/dev/null
 }
 
-# An ANNOTATED tag — its ref points at a tag OBJECT,
-# not the commit directly, which is what exposed the peeled-`^{}` gap a
-# lightweight channel_tag_here() tag can never exercise.
 channel_annotated_tag_here() {
     git -C "$CHECKOUT_DIR" tag -a "$1" -m "$1"
     git -C "$CHECKOUT_DIR" push --quiet origin "$1" 2>/dev/null
@@ -117,7 +93,7 @@ channel_commit() {
     git -C "$CHECKOUT_DIR" push --quiet origin HEAD:main 2>/dev/null
 }
 
-run_channel_lib() {   # eval'd bash snippet, sourced with the lib seam
+run_channel_lib() {
     (
         set -euo pipefail
         cd "$CHECKOUT_DIR"

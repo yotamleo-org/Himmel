@@ -47,14 +47,6 @@ set -uo pipefail
 CACHE_ROOT="$HOME/.claude/plugins/cache"
 DRY_RUN=0
 
-# _fixqmdstub_prov_record <stub> <pre-content-file> -- records a `file
-# replace` provenance row for a stub this run just patched, so a ledger-mode uninstall knows himmel wrote it -- it is never
-# reverted (that would restore the broken vendor stub), but the ledger row
-# lets uninstall print an honest kept line instead of staying silent.
-# Best-effort, mirrors cadence_prov_record
-# (scripts/lib/cadence-format.sh): this script runs standalone (`bash
-# fix-qmd-stub.sh`, never sourced), so it sources provenance.sh itself,
-# lazily, in a subshell.
 _fixqmdstub_prov_record() {
   local stub="$1" pre="$2" lib
   lib="$(dirname "${BASH_SOURCE[0]}")/provenance.sh"
@@ -94,12 +86,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# Patched stub body. POSIX sh, self-contained (it lives outside the repo, so
-# it cannot source qmd-bin.sh). Resolution order mirrors qmd-bin.sh; the
-# `himmel-qmd-stub-patch` marker is the idempotency key checked below.
-# Written atomically: heredoc into a sibling temp file, chmod, then mv -f —
-# a truncated write can never leave a half-written live stub whose marker
-# (line 2) would read as "already patched" forever.
 write_patched_stub() {
   local tmp="$1.tmp.$$"
   if ! cat > "$tmp" <<'STUB'
@@ -200,11 +186,6 @@ stubs=("$CACHE_ROOT"/qmd/qmd/*/bin/qmd)
 shopt -u nullglob
 
 if [ ${#stubs[@]} -eq 0 ]; then
-  # Distinguish "cache root absent" (clean no-op) from "present but
-  # unreadable/untraversable" (the glob silently expands empty either way)
-  # — the latter must not masquerade as success. Check each intermediate
-  # level too: a readable root with an unreadable qmd/ or qmd/qmd/ below it
-  # empties the glob exactly the same way.
   for lvl in "$CACHE_ROOT" "$CACHE_ROOT/qmd" "$CACHE_ROOT/qmd/qmd"; do
     if [ -e "$lvl" ] && { [ ! -r "$lvl" ] || [ ! -x "$lvl" ]; }; then
       echo "ERR fix-qmd-stub: cache path exists but is not readable/traversable: $lvl" >&2
@@ -219,9 +200,6 @@ patched=0 healthy=0 already=0 failed=0
 for stub in "${stubs[@]}"; do
   verdir="$(cd "$(dirname "$stub")/.." && pwd)"
   corrupt=0
-  # Distinguish rc=2 (unreadable stub) from rc=1 (no marker): an unreadable
-  # stub must not silently flow into the patch path and fail later with a
-  # misleading "backup failed" error.
   _grep_rc=0
   grep -q 'himmel-qmd-stub-patch' "$stub" 2>/dev/null || _grep_rc=$?
   if [ "$_grep_rc" -eq 2 ]; then
@@ -229,9 +207,6 @@ for stub in "${stubs[@]}"; do
     failed=$((failed+1)); continue
   fi
   if [ "$_grep_rc" -eq 0 ]; then
-    # Marker alone isn't proof of a whole patch (it sits on line 2): also
-    # require the trailing `exit 127` sentinel. Marker without sentinel =
-    # truncated/corrupted patch — re-patch instead of trusting it forever.
     if grep -q '^exit 127$' "$stub"; then
       echo "  already patched: $stub"
       already=$((already+1)); continue
@@ -247,7 +222,6 @@ for stub in "${stubs[@]}"; do
     echo "  DRY would patch: $stub"
     patched=$((patched+1)); continue
   fi
-  # Backup only marker-less stubs (a corrupted patch is not an original).
   if [ "$corrupt" -eq 0 ]; then
     if [ ! -f "$stub.orig" ]; then
       if ! cp -- "$stub" "$stub.orig"; then
@@ -258,10 +232,6 @@ for stub in "${stubs[@]}"; do
       echo "  note: $stub differs from existing $stub.orig (upstream rewrote the stub in this version dir?); keeping the existing backup — the current stub content is NOT preserved"
     fi
   fi
-  # Snapshot the content this write is about to replace (the pre-patch
-  # original in the common case, or the corrupted half-patch when
-  # re-patching) so the provenance row's --pre-file reflects what THIS write
-  # actually changed, not stale .orig content from an earlier install.
   _prov_pre="$(mktemp 2>/dev/null)" || _prov_pre=""
   if [ -n "$_prov_pre" ] && ! cp -- "$stub" "$_prov_pre" 2>/dev/null; then
     rm -f -- "$_prov_pre"

@@ -20,7 +20,6 @@ _hf_trim() {
     printf '%s' "${v%"${v##*[![:space:]]}"}"
 }
 
-# _hf_conf_value <KEY> — the first non-empty value of KEY in himmel.conf.local, then himmel.conf
 _hf_conf_value() {
     local dir="${HIMMEL_CONFIG_DIR:-$HOME/.himmel}" f line k v
     for f in "$dir/himmel.conf.local" "$dir/himmel.conf"; do

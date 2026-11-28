@@ -16,7 +16,6 @@ FAIL=0
 ok()  { PASS=$((PASS + 1)); printf 'ok - %s\n' "$1"; }
 bad() { FAIL=$((FAIL + 1)); printf 'not ok - %s\n' "$1"; }
 
-# expect <stem> <label> <names-csv>
 expect() {
     local got want
     got="$(worker_identity "$1")"
@@ -28,53 +27,40 @@ expect() {
     fi
 }
 
-# Canonical: doc == session (+ -RESUME, + -date).
 expect 'ACME-3269-N191-scorecard-discovery-2026-09-20-RESUME.md' \
     'N191' 'ACME-3269-N191-scorecard-discovery-2026-09-20,ACME-3269-N191-scorecard-discovery'
 expect 'ACME-3277-N194-tick-worker-identity' \
     'N194' 'ACME-3277-N194-tick-worker-identity'
 expect '/abs/path/ACME-2-N7-x-2026-09-20-RESUME.md' \
     'N7' 'ACME-2-N7-x-2026-09-20,ACME-2-N7-x'
-# Legacy family: the same label, plus the session the chief derives for it.
 expect 'ACME-3273-stop-queue-race-leg192-2026-09-20-RESUME.md' \
     'N192' 'ACME-3273-stop-queue-race-leg192-2026-09-20,ACME-3273-stop-queue-race-leg192,ACME-3273-N192-stop-queue-race'
 expect 'ACME-3277-tick-worker-identity-legN194-2026-09-20-RESUME.md' \
     'N194' 'ACME-3277-tick-worker-identity-legN194-2026-09-20,ACME-3277-tick-worker-identity-legN194,ACME-3277-N194-tick-worker-identity'
 expect 'ACME-9-leg3-2026-09-20-RESUME.md' \
     'N3' 'ACME-9-leg3-2026-09-20,ACME-9-leg3,ACME-9-N3'
-# Legacy with the slug AFTER the worker token: it survives into the derived session.
 expect 'ACME-9-legN3-worker-2026-09-20-RESUME.md' \
     'N3' 'ACME-9-legN3-worker-2026-09-20,ACME-9-legN3-worker,ACME-9-N3-worker'
-# Anything else: the whole stem is its own label and joins to no session.
 expect 'ACME-9-odd-name-2026-09-20-RESUME.md' \
     'ACME-9-odd-name-2026-09-20-RESUME' 'ACME-9-odd-name-2026-09-20,ACME-9-odd-name'
 expect 'weird stem!' 'weird_stem_' 'weird stem!'
 
-# A successor (`b`, `c`, ...) is a DIFFERENT session from its base worker,
-# so the letters stay in the label -- N38b is not N38. Every row below is a name
-# the live handover bucket carries.
 expect 'ACME-2733-lean-profile-v2-legN38b-2026-09-07-RESUME.md' \
     'N38b' 'ACME-2733-lean-profile-v2-legN38b-2026-09-07,ACME-2733-lean-profile-v2-legN38b,ACME-2733-N38b-lean-profile-v2'
 expect 'ACME-2743-oem-parity-projection-legN52b-claudex-2026-09-07-RESUME.md' \
     'N52b' 'ACME-2743-oem-parity-projection-legN52b-claudex-2026-09-07,ACME-2743-oem-parity-projection-legN52b-claudex,ACME-2743-N52b-oem-parity-projection-claudex'
 expect 'ACME-1899-public-ci-shell-reds-legN3c-2026-09-06.md' \
     'N3c' 'ACME-1899-public-ci-shell-reds-legN3c-2026-09-06,ACME-1899-public-ci-shell-reds-legN3c,ACME-1899-N3c-public-ci-shell-reds'
-# The canonical successor a chief's own brief mandates ("hand off to an N196b").
 expect 'ACME-3278-N196b-worker-relaunch-2026-09-20-RESUME.md' \
     'N196b' 'ACME-3278-N196b-worker-relaunch-2026-09-20,ACME-3278-N196b-worker-relaunch'
-# A ticket key that is not <KEY>-<digits>: the worker token still parses.
 expect 'HIMMEL-drift-graphify-0955-legN5-2026-09-06.md' \
     'N5' 'HIMMEL-drift-graphify-0955-legN5-2026-09-06,HIMMEL-drift-graphify-0955-legN5,HIMMEL-N5-drift-graphify-0955'
 expect 'HIMMEL-gh627-luna-upgrade-bash32-legN189-2026-09-12-RESUME.md' \
     'N189' 'HIMMEL-gh627-luna-upgrade-bash32-legN189-2026-09-12,HIMMEL-gh627-luna-upgrade-bash32-legN189,HIMMEL-N189-gh627-luna-upgrade-bash32'
-# ...but only an UPPERCASE project key is trusted without digits: prose that merely
-# contains "-worker<digits>" is not a worker doc, and neither is a chief/mission doc.
 expect 'next-session-leg5-2026-09-06.md' \
     'next-session-leg5-2026-09-06' 'next-session-leg5-2026-09-06,next-session-leg5'
 expect 'HIMMEL-nextleg-2026-09-20N-chief.md' \
     'HIMMEL-nextleg-2026-09-20N-chief' 'HIMMEL-nextleg-2026-09-20N-chief'
-# A bare-key doc is a worker only when it says legN<k>: `-leg1` in a fleet/cadence
-# series is a different numbering that would collide with the real N1.
 expect 'HIMMEL-linux-fleet-2026-09-04-leg1.md' \
     'HIMMEL-linux-fleet-2026-09-04-leg1' 'HIMMEL-linux-fleet-2026-09-04-leg1'
 expect 'HIMMEL-v1-installer-cadence-2026-09-05-leg2-evidence.md' \
@@ -82,8 +68,6 @@ expect 'HIMMEL-v1-installer-cadence-2026-09-05-leg2-evidence.md' \
 expect 'ACME-1899-public-propagation-legG10-2026-09-05.md' \
     'ACME-1899-public-propagation-legG10-2026-09-05' 'ACME-1899-public-propagation-legG10-2026-09-05,ACME-1899-public-propagation-legG10'
 
-# worker_base: the worker a successor continues. The label keeps N38 and N38b apart;
-# the base is what a metric that counts relaunches of ONE worker groups by.
 check_base() {
     local got
     got="$(worker_base "$1")"
@@ -94,7 +78,6 @@ check_base 'ACME-2733-lean-profile-v2-legN38-2026-09-07-RESUME.md' 'N38'
 check_base 'ACME-3278-N196b-worker-relaunch-2026-09-20-RESUME.md' 'N196'
 check_base 'ACME-3278-N196-worker-relaunch-2026-09-20-RESUME.md' 'N196'
 check_base 'ACME-9-odd-name-2026-09-20-RESUME.md' 'ACME-9-odd-name-2026-09-20-RESUME'
-# The property that matters: distinct labels, one base.
 l38="$(worker_label 'ACME-2733-x-legN38-2026-09-07-RESUME.md')"
 l38b="$(worker_label 'ACME-2733-x-legN38b-2026-09-07-RESUME.md')"
 if [ "$l38" != "$l38b" ] && [ "$(worker_base 'ACME-2733-x-legN38-2026-09-07-RESUME.md')" = "$(worker_base 'ACME-2733-x-legN38b-2026-09-07-RESUME.md')" ]; then
@@ -103,14 +86,12 @@ else
     bad "N38 and N38b: labels [$l38] [$l38b] must differ, bases must match"
 fi
 
-# worker_label is exactly the label column.
 if [ "$(worker_label 'ACME-3269-N191-scorecard-discovery-2026-09-20-RESUME.md')" = 'N191' ]; then
     ok 'worker_label prints the label alone'
 else
     bad 'worker_label prints the label alone'
 fi
 
-# Every label the lib emits is accepted by the class tick.sh builds its parser from.
 for stem in 'ACME-3269-N191-scorecard-discovery-2026-09-20-RESUME.md' \
             'ACME-9-odd-name-2026-09-20-RESUME.md' 'weird stem!'; do
     lbl="$(worker_label "$stem")"
@@ -121,16 +102,11 @@ for stem in 'ACME-3269-N191-scorecard-discovery-2026-09-20-RESUME.md' \
     fi
 done
 
-# worker_description_field reads the doc's `description:` front-matter
-# line; worker_description falls back to the H1 scope, then the stem, never empty;
-# worker_doc_has_run tells a launched doc (a Results bullet) from a fresh brief.
-# worker_description reads the tracker and forge seams: pin both off so a row never
-# reaches the real Jira or GitHub; the rows below set their own fixtures.
 export TRACKER=none FORGE=none
 dtmp="$(mktemp -d "${TMPDIR:-/tmp}/worker-identity.XXXXXX")" || exit 1
 trap 'rm -rf "$dtmp"' EXIT
 mkdoc() { local f="$dtmp/$1"; shift; printf '%s\n' "$@" > "$f"; printf '%s' "$f"; }
-check_eq() { # label got want
+check_eq() {
     if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: got [$2] want [$3]"; fi
 }
 d_fm="$(mkdoc ACME-1-N1-a-2026-10-07.md '---' 'resume_cwd: /x' 'description: Add a description line to every worker brief' 'template_version: 3' '---' '' '# ACME-1 — other scope — worker N1 (opus, native), 2026-10-07')"
@@ -173,19 +149,14 @@ check_eq 'resolve: a missing doc falls back to the stem' "$(worker_description "
 if worker_doc_has_run "$d_run"; then ok 'has_run: a Results bullet means the worker has run'; else bad 'has_run: a Results bullet means the worker has run'; fi
 if worker_doc_has_run "$d_fresh"; then bad 'has_run: an empty Results (body list items aside) is a fresh brief'; else ok 'has_run: an empty Results (body list items aside) is a fresh brief'; fi
 if worker_doc_has_run "$dtmp/absent.md"; then bad 'has_run: a missing doc has not run'; else ok 'has_run: a missing doc has not run'; fi
-# Only the terminal worker suffix is stripped from a ticket H1, never a `Worker N` in the subject.
 d_subj="$(mkdoc ACME-1-N13-a-2026-10-07.md '# ACME-1 — Investigate Worker N12 failure')"
 check_eq 'resolve: a ticket H1 subject naming a worker is kept whole' "$(worker_description "$d_subj")" 'Investigate Worker N12 failure'
 d_subjsfx="$(mkdoc ACME-1-N14-a-2026-10-07.md '# ACME-1 — Investigate Worker N12 failure — worker N14 (opus, native), 2026-10-07')"
 check_eq 'resolve: the terminal worker suffix is stripped after a subject naming a worker' "$(worker_description "$d_subjsfx")" 'Investigate Worker N12 failure'
-# A relative path shaped like an awk assignment (k=v.md) is still read as a file.
 mkdoc 'k=v.md' '---' 'description: Assign-shaped name' '---' '## Results' '- 10:00 LIVE — started' >/dev/null
 check_eq 'field: an assignment-shaped relative path is read as a file' "$(cd "$dtmp" && worker_description_field 'k=v.md' </dev/null)" 'Assign-shaped name'
 if (cd "$dtmp" && worker_doc_has_run 'k=v.md' </dev/null); then ok 'has_run: an assignment-shaped relative path is read as a file'; else bad 'has_run: an assignment-shaped relative path is read as a file'; fi
 
-# No field -> the ticket title (tracker seam), then the PR title (forge
-# seam, goalOf's strip), then the H1, then the stem. Fixtures: a local tracker store
-# and a GH_CMD stub; each is a subshell so the seams never leak into later rows.
 fx_store="$dtmp/tracker-store"; mkdir -p "$fx_store"
 fx_id="$( . "$HERE/tracker.sh"; TRACKER=local TRACKER_STORE="$fx_store" tracker_id_new Task 'Ticket title from the tracker' )"
 fx_gh="$dtmp/gh-stub.sh"
@@ -206,7 +177,6 @@ check_eq 'resolve: the field still wins over the ticket title' "$(resolve_fx "$d
 check_eq 'resolve: no ticket, no PR -> the H1 scope' "$(resolve_fx "$d_body")" 'body scope'
 check_eq 'resolve: trailing spaces on the H1 do not defeat the suffix strip' "$(worker_description "$d_tsp")" 'trailing scope'
 check_eq 'resolve: an older "leg N57 (lane)" H1 suffix strips' "$(worker_description "$d_old")" 'older scope'
-# The real archived H1 shapes (luna archive/2026-09, handovers/2026-10) the shape above never was.
 d_real1="$(mkdoc ACME-2786-codex-exec-stdin-legN57-claudex-2026-09-07.md '---' 'resume_cwd: /x' '---' $'# ACME-2786 \xe2\x80\x94 dispatch-codex-exec.sh: default the child\'s stdin to /dev/null \xe2\x80\x94 leg N57 on the CLAUDEX lane, 2026-09-07')"
 d_real2="$(mkdoc ACME-2197-N1667-headless-stale-reap-model-2026-10-09.md '---' 'resume_cwd: /x' '---' $'# ACME-2197 + ACME-2198 \xe2\x80\x94 claude-headless dispatch registry reaps SIGKILLed rows, and requires an explicit model \xe2\x80\x94 leg N1667 (claude-sonnet-5-5, native), 2026-10-09')"
 d_real3="$(mkdoc ACME-2756-trust-on-refusal-text-legN77c-2026-09-08-RESUME.md '---' 'resume_cwd: /x' '---' $'# ACME-2756 \xe2\x80\x94 trust on refusal text \xe2\x80\x94 leg N77c (Sonnet, native) \xe2\x80\x94 CERTIFY + SHIP the claudex-built branch, 2026-09-08')"

@@ -14,7 +14,7 @@ check() { if [ "$2" = "$3" ]; then PASS=$((PASS+1)); echo "ok - $1";
 # shellcheck disable=SC1091
 . "$LIB"
 
-resolve() { # <lane|__unset__> -> prints "rc|cmd words"
+resolve() {
   local out rc
   if [ "$1" = __unset__ ]; then
     out="$( (unset HIMMEL_CLAUDE_LANE; claude_lane_resolve "$REPO" && echo "${CLAUDE_LANE_CMD[*]}") 2>/dev/null )"; rc=$?
@@ -36,15 +36,13 @@ err="$( (HIMMEL_CLAUDE_LANE=bogus; export HIMMEL_CLAUDE_LANE; claude_lane_resolv
 case "$err" in *bogus*native*openrouter*claudex*) r=ok;; *) r="got: $err";; esac
 check "unknown refusal names value + valid lanes" "ok" "$r"
 
-# claude_lane_egress classifies the REVIEWED repo (not the cwd) and
-# refuses a non-native lane when the matrix forbids that backend for its corpus.
 W="$(mktemp -d "${TMPDIR:-/tmp}/test-claude-lane.XXXXXX")" || { echo "FAIL - mktemp"; exit 1; }
 trap 'rm -rf "$W"' EXIT
 # shellcheck disable=SC1091
 { . "$REPO/scripts/lib/testlib-config-isolation.sh" && isolate_himmel_config "$W"; } || { echo "FAIL - config isolation unavailable" >&2; exit 1; }
 mkdir -p "$W/phi" "$W/hand/sub" "$W/plain" "$W/vault/.obsidian/x" "$W/cfg"
 : > "$W/phi/.salus"
-egress() { # <lane|__unset__> <dir> -> prints "rc|CLAUDE_OPENROUTER_CWD|stderr-first-line"
+egress() {
   # shellcheck disable=SC2015,SC2030,SC2031 # unset cannot fail, so the || arm only runs for a real lane
   ( [ "$1" = __unset__ ] && unset HIMMEL_CLAUDE_LANE || export HIMMEL_CLAUDE_LANE="$1"
     unset CLAUDE_OPENROUTER_CWD
@@ -79,11 +77,9 @@ rm -f "$W/cfg/phi-roots"
 r="$( ( export HANDOVER_DIR="$W/gone"; export HIMMEL_CLAUDE_LANE=claudex CLAUDE_GLM_CONFIG_DIR="$W/cfg"; claude_lane_egress "$W/plain" 2>&1 >/dev/null ) )"
 case "$r" in *handover*fail\ closed*) r=ok;; esac
 check "configured but unresolvable handover root refused" ok "$r"
-# A HANDOVER_DIR that only a .env supplies (quoted value, or a stale path) is still
-# "set": a private copy of the lib reads <copy>/.env, never the real checkout's.
 mkdir -p "$W/tree/scripts/lib"
 cp "$REPO/scripts/lib/claude-lane.sh" "$REPO/scripts/lib/load-dotenv.sh" "$REPO/scripts/lib/handover-path.sh" "$W/tree/scripts/lib/"
-envonly() { # <.env line> -> prints "rc|stderr-first-line" for claudex reviewing the handover fixture
+envonly() {
   printf '%s\n' "$1" > "$W/tree/.env"
   # shellcheck disable=SC2031 # the vars are set in a subshell on purpose
   # shellcheck disable=SC2030
@@ -101,10 +97,8 @@ rm -f "$W/tree/.env"
 r="$(egress openrouter "$W/nope")";  case "$r" in 3\|*) r=ok;; esac
 check "unresolvable reviewed repo refused (fail closed)" ok "$r"
 
-# a LUNA_VAULT / LUNA_VAULT_PATH that is set but does not resolve refuses
-# (the himmel repo itself is otherwise allowed, so only the vault var can cause the rc 3).
 # shellcheck disable=SC2030,SC2031 # the vars are set in a subshell on purpose
-vaultegress() { # <lane> <LUNA_VAULT|-> <LUNA_VAULT_PATH|-> -> prints "rc|stderr-first-line"
+vaultegress() {
   ( export HIMMEL_CLAUDE_LANE="$1" HANDOVER_DIR="$W/hand" CLAUDE_GLM_CONFIG_DIR="$W/cfg"
     unset LUNA_VAULT LUNA_VAULT_PATH
     [ "$2" = - ] || export LUNA_VAULT="$2"
@@ -120,15 +114,13 @@ r="$(vaultegress claudex "$W/plain" "$W/gone")"; case "$r" in 3\|*vault*fail\ cl
 check "resolvable LUNA_VAULT does not mask an unresolvable LUNA_VAULT_PATH" ok "$r"
 r="$(vaultegress claudex "$W/plain" "$W/plain")"; check "resolvable vault vars elsewhere: himmel repo still allowed" "0|" "$r"
 
-# himmel-code means the reviewed repo shares THIS checkout's git common dir.
-# A hermetic checkout (lib copy + real guardrails) holds a nested foreign repo and a worktree.
 G="$W/gt"; mkdir -p "$G/scripts/lib" "$G/.claude/worktrees" "$G/foreign" "$G/plain-sub"
 cp "$REPO/scripts/lib/claude-lane.sh" "$REPO/scripts/lib/load-dotenv.sh" "$REPO/scripts/lib/handover-path.sh" "$REPO/scripts/lib/git-clean.sh" "$G/scripts/lib/"
 ln -s "$REPO/scripts/guardrails" "$G/scripts/guardrails"
 gitq() { git -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 gitq -C "$G" init -q && : > "$G/f" && gitq -C "$G" add f scripts/lib && gitq -C "$G" commit -q -m init && gitq -C "$G" worktree add -q "$G/.claude/worktrees/wt" -b wt
 gitq -C "$G/foreign" init -q
-gtegress() { # <lane> <dir> -> prints "rc|stderr-first-line"
+gtegress() {
   # shellcheck disable=SC2031
   ( export HIMMEL_CLAUDE_LANE="$1" HANDOVER_DIR="$W/hand" CLAUDE_GLM_CONFIG_DIR="$W/cfg"
     unset LUNA_VAULT LUNA_VAULT_PATH
@@ -144,9 +136,6 @@ for lane in openrouter claudex; do
   r="$(gtegress "$lane" "$G/foreign")";              case "$r" in 3\|*"no known corpus"*) r=ok;; esac
   check "$lane + nested foreign git repo refused" ok "$r"
 done
-
-# Spawn-site coverage with stubbed launchers: scripts/lib/test-claude-headless.sh case 17
-# and scripts/cr/test-hermes-critic.sh case 8c.
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

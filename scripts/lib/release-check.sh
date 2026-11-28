@@ -36,12 +36,6 @@ HIMMEL_RELEASES_API="https://api.github.com/repos/yotamleo/Himmel/releases/lates
 # shellcheck disable=SC2034  # read by the callers that source this file
 HIMMEL_RELEASES_PAGE="https://github.com/yotamleo/Himmel/releases"
 
-# release_tag_parts <tag-or-version> — echoes "<maj> <min> <pat> <pre>" (pre is
-# NONE for a stable release); rc 1 if it is not vX.Y.Z / X.Y.Z[-pre.N]. The same
-# shape as himmel-update.sh's release-channel seam (_channel_tag_parts), but each
-# number is capped at 9 digits: release_is_older compares with `[ -lt ]`, which
-# errors past the integer range and would read as "not older" — a false
-# "up to date". An over-long number is therefore an invalid tag (a failed check).
 release_tag_parts() {
     local v="${1#v}"
     if [[ "$v" =~ ^([0-9]{1,9})\.([0-9]{1,9})\.([0-9]{1,9})(-pre\.([0-9]{1,9}))?$ ]]; then
@@ -51,8 +45,6 @@ release_tag_parts() {
     return 1
 }
 
-# release_is_older <a> <b> — rc 0 iff version a is strictly older than b. A
-# stable release outranks any -pre.N of the same X.Y.Z; -pre.N compare numerically.
 release_is_older() {
     local pa pb a_maj a_min a_pat a_pre b_maj b_min b_pat b_pre
     pa=$(release_tag_parts "$1") || return 1
@@ -68,8 +60,6 @@ release_is_older() {
     [ "$a_pre" -lt "$b_pre" ]
 }
 
-# release_installed_version <root> — echoes the install's VERSION (first line,
-# whitespace and a leading v stripped); rc 1 if absent, unreadable, or malformed.
 release_installed_version() {
     local raw v
     [ -r "$1/VERSION" ] || return 1
@@ -80,17 +70,10 @@ release_installed_version() {
     printf '%s\n' "$v"
 }
 
-# release_fetch_latest — one bounded lookup. Sets RELEASE_LATEST_TAG on rc 0 and
-# RELEASE_FAIL_REASON otherwise (a fixed vocabulary — no-curl | network |
-# bad-response | http-<3 digits> — safe to print back). Call it directly, not in
-# $(...): the globals are the result. Synchronous, so a session-start caller
-# must run it detached.
 release_fetch_latest() {
     local out code body tag
     RELEASE_LATEST_TAG=""; RELEASE_FAIL_REASON=""
     if ! command -v curl >/dev/null 2>&1; then RELEASE_FAIL_REASON="no-curl"; return 1; fi
-    # -q must be curl's FIRST option: it stops ~/.curlrc from adding URLs or
-    # output files to a lookup whose whole contract is one fixed endpoint.
     if ! out=$(curl -q -sS --proto '=https' --proto-redir '=https' -L --max-redirs 3 --max-time 10 \
         -H 'Accept: application/vnd.github+json' \
         -w '\n%{http_code}' "$HIMMEL_RELEASES_API" 2>/dev/null); then
@@ -104,11 +87,6 @@ release_fetch_latest() {
         [0-9][0-9][0-9]) RELEASE_FAIL_REASON="http-$code"; return 1 ;;
         *) RELEASE_FAIL_REASON="bad-response"; return 1 ;;
     esac
-    # with jq, read the reply's OWN top-level tag_name (a string; a
-    # null draft/odd reply yields nothing). The sed below matches the first/last
-    # line-local look-alike, so a nested object carrying its own tag_name wins over
-    # the real one. jq is optional — a fresh packaged install may not have it, and
-    # this path must still work there — so its absence degrades to sed, never fails.
     if command -v jq >/dev/null 2>&1; then
         tag=$(printf '%s\n' "$body" | jq -r 'if (.tag_name | type) == "string" then .tag_name else empty end' 2>/dev/null) || tag=""
     else
@@ -119,10 +97,6 @@ release_fetch_latest() {
     return 0
 }
 
-# --refresh <cache-file>: one lookup, then update the cache.
-#   definite answer (tag, or "none" for a 404) → cache written atomically, .fail removed
-#   no definite answer                         → cache LEFT ALONE (an old answer beats
-#                                                 a blank one), reason written to .fail
 release_refresh() {
     local cache="$1" rc=0 answer
     [ -n "$cache" ] || return 2
@@ -142,13 +116,6 @@ release_refresh() {
     return 1
 }
 
-# _release_put <line> <dest>: write <dest> atomically WITHOUT following a link
-# already sitting at that path. The state dir defaults to a shared /tmp path, so
-# a redirect straight onto "$cache" / "$cache.fail" would write through a planted
-# symlink; mktemp creates a fresh O_EXCL file and mv replaces the destination
-# entry instead of writing through it. mv itself would treat a destination that
-# is a directory — or a link to one — as "move INTO it", so a link there is
-# removed first and a real directory is refused outright.
 _release_put() {
     local tmp
     if [ -L "$2" ]; then rm -f "$2" 2>/dev/null || return 1

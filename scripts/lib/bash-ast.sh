@@ -378,7 +378,6 @@ def calls:
   | unique_by(tojson)
   | map({argv: (.cmd | if .k? == "call" then .argv else [] end), redirs});
 BASH_AST_JQ_EOF
-# <<< END bash-ast <<<
 
 IFS= read -r -d '' _BASH_AST_POS_JQ <<'BASH_AST_POS_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end
 # ---- command positions --------------------------------------------------
@@ -606,7 +605,7 @@ def positions($home; $s0; $tags; $scope; $p0):
   | _w($s0; $tags; $env) | .pos;
 BASH_AST_POS_EOF
 
-_bash_ast_timed_out() { # _bash_ast_timed_out CMD SECS: say so and log the command, owner-only
+_bash_ast_timed_out() {
     local log="${XDG_STATE_HOME:-${HOME:-}/.local/state}/himmel/bash-ast-timeouts.log"
     echo "bash-ast: the command model timed out after ${2}s, so the guard fails closed." >&2
     case $log in /*) (umask 077 && mkdir -p "${log%/*}" && printf '%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(printf '%s' "${1:0:4096}" | tr '\n\t' '  ')" >>"$log") 2>/dev/null ;; esac
@@ -626,7 +625,6 @@ bash_ast_positions() {
         echo "bash-ast: shfmt could not parse the command." >&2
         return 3
     }
-    # The top call picks the bound once; the nested calls below it read these (bash scopes a local to its callees)
     if [ "$depth" -eq 0 ]; then
         local _ba_tmo="" _ba_deadline
         local -a _ba_flags=()
@@ -635,7 +633,6 @@ bash_ast_positions() {
         # shellcheck source=timeout-bin.sh
         if [ -r "$tb" ]; then _ba_tmo=$(. "$tb" 2>/dev/null && printf '%s' "$_TIMEOUT_BIN")
         else _ba_tmo=$(command -v timeout || command -v gtimeout) || _ba_tmo=""; fi
-        # --foreground keeps jq in the caller's process group, so the hook runner's group kill reaches it; a timeout without it is still a bound
         if [ -z "$_ba_tmo" ]; then :
         elif "$_ba_tmo" --foreground -k 2 1 true >/dev/null 2>&1; then _ba_flags=(--foreground -k 2)
         elif "$_ba_tmo" -k 2 1 true >/dev/null 2>&1; then _ba_flags=(-k 2)
@@ -644,13 +641,10 @@ bash_ast_positions() {
         [ "$over" -gt 0 ] || over=0
         [ "$over" -lt 30 ] || over=30
         case ${BASH_AST_TIMEOUT_S:-} in [1-9] | [1-5][0-9] | 60) secs=$BASH_AST_TIMEOUT_S ;; *) secs=$((10 + over)) ;; esac
-        # a pin stays inside the 15 s member window less the 2 s kill grace
         [ -z "${BASH_AST_TIMEOUT_S:-}" ] || [ "$secs" -le 13 ] || secs=13
-        # a standalone hook, whose entry timeout is 15 s, caps the bound with BASH_AST_MAX_S
         case ${BASH_AST_MAX_S:-} in [1-9] | [1-5][0-9]) [ "$secs" -le "$BASH_AST_MAX_S" ] || secs=$BASH_AST_MAX_S ;; esac
         _ba_deadline=$(($(date +%s) + secs))
     else
-        # whole seconds on both clocks: one less than the time left cannot outrun it
         [ -z "$_ba_tmo" ] || secs=$((_ba_deadline - $(date +%s) - 1))
     fi
     if [ -n "$_ba_tmo" ] && [ "$secs" -lt 1 ]; then

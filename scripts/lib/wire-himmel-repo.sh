@@ -17,17 +17,11 @@
 # Requires jq. Invoked via bash, never sourced.
 set -euo pipefail
 
-# record the settings write in the install-provenance ledger
-# (docs/internals/install-provenance.md). Runs after the mv with the PRE-write
-# JSON in $2: a new key is `create`, the same value is `noop`, a different one
-# is `replace` with the prior value backed up. A wire that had to create `.env`
-# also records `/env`, so uninstall may drop the emptied parent.
 # shellcheck source=scripts/lib/provenance.sh
 . "$(dirname "${BASH_SOURCE[0]}")/provenance.sh"
 # shellcheck source=scripts/lib/claude-config-dir.sh
 . "$(dirname "${BASH_SOURCE[0]}")/claude-config-dir.sh"
 
-# user when the settings file sits in the Claude config dir, else project.
 _wire_himmel_repo_scope() {
   local d c
   d="$(cd "$(dirname "$1")" && pwd -P)"
@@ -37,14 +31,11 @@ _wire_himmel_repo_scope() {
   echo project
 }
 
-# _wire_himmel_repo_record <settings> <pre-write settings JSON> <env key> <value>
 _wire_himmel_repo_record() {
   local settings="$1" base="$2" key="$3" val="$4" scope new old op env_pre
   local -a pre
   scope="$(_wire_himmel_repo_scope "$settings")" || return 1
   new="$(jq -nc --arg v "$val" '$v')"
-  # `.env` absent -> create; an explicit `"env": null` -> replace with the null
-  # kept as the pre-state; an existing object -> no /env row.
   env_pre="$(printf '%s' "$base" | jq -c 'select(type == "object" and has("env")) | .env')"
   old="$(printf '%s' "$base" | jq -c --arg k "$key" 'select((.env | type == "object") and (.env | has($k))) | .env[$k]')"
   if [ -z "$old" ]; then op=create; pre=(--pre-absent)
@@ -67,16 +58,12 @@ wire_himmel_repo() {
   local settings="$1" himmel="$2"
   command -v jq >/dev/null 2>&1 || { echo "wire-himmel-repo: jq required" >&2; return 1; }
 
-  # Forward-slash the himmel path so the stored value is a valid Git-Bash path
-  # even when a caller passes a Windows backslash path.
   local himmel_fwd="${himmel//\\//}"
 
   mkdir -p "$(dirname "$settings")"
   local base="{}"
   if [ -s "$settings" ]; then
     base=$(cat "$settings")
-    # An empty / whitespace-only file -> treat as {} (jq would choke on it).
-    # A non-empty but INVALID file -> refuse, rather than clobber data.
     if [ -z "$(printf '%s' "$base" | tr -d '[:space:]')" ]; then
       base="{}"
     elif ! printf '%s' "$base" | jq -e . >/dev/null 2>&1; then
@@ -91,13 +78,11 @@ wire_himmel_repo() {
     _wire_himmel_repo_record "$settings" "$base" HIMMEL_REPO "$himmel_fwd" \
       || echo "wire-himmel-repo: warning: provenance record failed (env.HIMMEL_REPO is wired; uninstall will keep it)" >&2
   else
-    return 1   # the write failed: never echo success (matches the pre-record `&&` under set -e)
+    return 1
   fi
   echo "  set env.HIMMEL_REPO -> $settings"
 }
 
-# Allow both `source wire-himmel-repo.sh` (to call wire_himmel_repo directly) and
-# direct invocation `bash wire-himmel-repo.sh <settings> <himmel>`.
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   if [ "$#" -ne 2 ]; then
     echo "usage: wire-himmel-repo.sh <settings-json-path> <himmel-path>" >&2

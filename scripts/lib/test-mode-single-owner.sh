@@ -29,15 +29,12 @@ SHELL_KEY_TEST='-[nz] +"?\$\{?JIRA_PROJECT_KEY'
 JS_KEY_READ='env\.JIRA_PROJECT_KEY'
 HOST_LITERAL='github\.com|bitbucket\.org'
 
-# scan <file> — print `<line>: <text>` for every non-comment line that decides
-# the mode itself. Comment lines (`#` in shell, `//` or `*` in JS) are skipped.
 scan() {
     local f="$1" pat comment
     case "$f" in
         *.js|*.mjs) pat="$JS_KEY_READ|$HOST_LITERAL"; comment='[[:space:]]*(//|\*|/\*)' ;;
         *)          pat="$SHELL_KEY_TEST|$HOST_LITERAL"; comment='[[:space:]]*#' ;;
     esac
-    # grep exits 1 on no match; 2 is a read error, which must not pass as clean.
     local out rc=0
     out=$(grep -nE -- "$pat" "$f") || rc=$?
     [ "$rc" -le 1 ] || return 2

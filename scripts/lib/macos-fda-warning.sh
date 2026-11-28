@@ -38,11 +38,6 @@ macos_fda_protected_path() {
     return 1
 }
 
-# Prints the FDA warning, naming every protected path among "$@". Call with
-# NO arguments when the caller has no fixed target to check (e.g. qmd-cadence
-# reindexes whatever collections qmd itself is configured with, a path this
-# script never sees) — that prints the same warning without a Targets: list
-# rather than guessing at a path. No-op unless PLATFORM=macos.
 macos_fda_warn_if_needed() {
     [ "${PLATFORM:-}" = "macos" ] || return 0
     local targets=""

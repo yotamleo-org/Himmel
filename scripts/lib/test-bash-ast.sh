@@ -17,7 +17,6 @@ pass=0 fail=0
 ok() { echo "PASS $1"; pass=$((pass + 1)); }
 bad() { echo "FAIL $1"; fail=$((fail + 1)); }
 
-# the inlined copy between the markers is the canonical model, byte for byte
 inl=$(awk '/^BASH_AST_JQ_EOF$/ {on = 0} on {print} /^IFS= read -r -d .. _BASH_AST_JQ <</ {on = 1}' "$LIB")
 if [ -n "$inl" ] && [ "$inl" = "$(cat "$CANON")" ]; then ok "inlined model matches hooks/lib/bash-ast.jq"
 else bad "inlined model matches hooks/lib/bash-ast.jq (re-copy the file between the bash-ast markers)"; fi
@@ -29,7 +28,6 @@ FIX=$(mktemp -d "${TMPDIR:-/tmp}/bash-ast.XXXXXX") || { echo "FATAL: mktemp -d f
 trap 'rm -rf "$FIX"' EXIT
 export XDG_STATE_HOME="$FIX/state"
 
-# a PATH holding every tool but shfmt
 nosh="$FIX/no-shfmt-bin"; mkdir -p "$nosh"
 oifs=$IFS; IFS=:
 for d in $PATH; do
@@ -43,7 +41,6 @@ if [ "$rc" = 2 ] && [[ $err == *"shfmt not on PATH"* ]]; then ok "no shfmt: rc 2
 else bad "no shfmt: rc 2 and the message names shfmt — rc=$rc err=$err"; fi
 
 if ! command -v shfmt >/dev/null 2>&1; then
-    # CI sets HIMMEL_REQUIRE_SHFMT=1 after installing shfmt, so a runner that lost it fails here instead of skipping
     if [ "${HIMMEL_REQUIRE_SHFMT:-}" = 1 ]; then bad "HIMMEL_REQUIRE_SHFMT=1 but shfmt is not on PATH — the model rows did not run"
     else echo "SKIP: shfmt not on PATH — the model rows did not run"; fi
     printf '\n%d passed, %d failed\n' "$pass" "$fail"
@@ -51,7 +48,6 @@ if ! command -v shfmt >/dev/null 2>&1; then
     exit
 fi
 
-# row LABEL CMD JQ-EXPR: the positions of CMD satisfy JQ-EXPR
 row() {
     local out
     out=$(bash_ast_positions "$2" 2>&1) || { bad "$1 — rc=$? $out"; return; }
@@ -192,8 +188,6 @@ row "two bash -c bodies get different pipeline ids" \
     "bash -c 'a | b'; bash -c 'c | d'" \
     '(.[] | select(.prog == "a") | .pipe.id) != (.[] | select(.prog == "c") | .pipe.id)'
 
-# jq 1.7 rejects a bare binary expression as an object value (jq -n '{a: [1] + [2]}'; jq 1.8 accepts it).
-# CI carries one jq, so these rows run where HIMMEL_JQ_171 names a real jq 1.7.1 binary.
 if [ -n "${HIMMEL_JQ_171:-}" ] && [ -x "$HIMMEL_JQ_171" ] && [ "$("$HIMMEL_JQ_171" --version 2>/dev/null)" = "jq-1.7.1" ]; then
     mkdir -p "$FIX/jq171" && ln -s "$HIMMEL_JQ_171" "$FIX/jq171/jq"
     out=$(PATH="$FIX/jq171:$PATH" bash_ast_positions 'for ((i = 0; i < 2; i++)); do cat x; done' 2>/dev/null); rc=$?
@@ -210,7 +204,6 @@ row "brace groups expand left to right, in bash order" \
     'echo a{b,c}{d,e} x{1..2}' \
     '(.[0].argv | map(.v)) == ["echo", "abd", "abe", "acd", "ace", "x1", "x2"]'
 
-# shfmt leaves Value out of an empty SglQuoted node
 row "an empty single-quote pair inside a word joins it: git sta''sh drop" \
     "git sta''sh drop" \
     '.[0].prog == "git" and (.[0].argv | map(.v)) == ["git", "stash", "drop"]'
@@ -239,7 +232,6 @@ ms_now() {
     case $n in *N | '') python3 -c 'import time; print(int(time.time() * 1000))' ;; *) echo $((n / 1000000)) ;; esac
 }
 tmo=$(command -v timeout || command -v gtimeout)
-# timed LABEL CMD-FILE JQ-EXPR: the model reads CMD-FILE in under five seconds and its positions satisfy JQ-EXPR
 timed() {
     local t0 out rc el
     t0=$(ms_now)
@@ -258,7 +250,6 @@ if [ -n "$tmo" ]; then
     timed "a heredoc of many brace groups (the 2026-10-25 hang) reads in under five seconds" \
         "$SCRIPT_DIR/fixtures/bash-ast/heredoc-brace-groups.cmd" 'any(.[]; .prog == "python3")'
 
-    # a model run that never returns fails closed within the bound and logs the command
     mkdir -p "$FIX/stuck-jq"
     printf '#!/usr/bin/env bash\ncase "$*" in *"def positions("*) exec sleep 60 ;; esac\nexec %s "$@"\n' "$(command -v jq)" >"$FIX/stuck-jq/jq"
     chmod +x "$FIX/stuck-jq/jq"
@@ -272,9 +263,7 @@ if [ -n "$tmo" ]; then
     if grep -q 'stuck-model-row' "$log" 2>/dev/null && [ -n "$(find "$log" -perm 600 2>/dev/null)" ]; then ok "a stuck model run logs its command, owner-only"
     else bad "a stuck model run logs its command, owner-only — $(head -c 200 "$log" 2>&1)"; fi
 
-    # the bound keeps jq in the caller's process group and grows 1 s per KiB past 4 KiB
     mkdir -p "$FIX/argv-timeout"
-    # answers --version and the probe run like GNU timeout, and logs the bound it is given around jq
     printf '#!/bin/sh\ncase "$1" in --version) exit 0 ;; esac\ncase "$5" in jq) echo "$1 $2 $3 $4 $5" >>"$TMO_ARGV"; exit 124 ;; esac\nexit 0\n' >"$FIX/argv-timeout/timeout"
     chmod +x "$FIX/argv-timeout/timeout"
     big="echo $(head -c 10240 /dev/zero | tr '\0' x)"
@@ -285,7 +274,6 @@ if [ -n "$tmo" ]; then
     if [ "$argv" = "--foreground -k 2 10 jq;--foreground -k 2 16 jq;--foreground -k 2 3 jq;" ]; then ok "the model bound is --foreground, scales with the command and takes BASH_AST_TIMEOUT_S"
     else bad "the model bound is --foreground, scales with the command and takes BASH_AST_TIMEOUT_S — $argv"; fi
 
-    # the scaled bound stops at 40 s
     huge="echo $(head -c 60000 /dev/zero | tr '\0' x)"
     rm -f "$FIX/timeout-argv"
     TMO_ARGV="$FIX/timeout-argv" XDG_STATE_HOME="$FIX/state" PATH="$FIX/argv-timeout:$PATH" bash -c \
@@ -295,7 +283,6 @@ if [ -n "$tmo" ]; then
     if [ "$argv" = "--foreground -k 2 40 jq;" ]; then ok "the scaled model bound stops at 40 s"
     else bad "the scaled model bound stops at 40 s — $argv"; fi
 
-    # a pin above the 15 s member window less the 2 s kill grace is capped, and a cut-off at the cap is rc 5 with a log line
     rm -f "$FIX/timeout-argv" "$FIX/state/himmel/bash-ast-timeouts.log"
     err=$(BASH_AST_TIMEOUT_S=60 TMO_ARGV="$FIX/timeout-argv" XDG_STATE_HOME="$FIX/state" PATH="$FIX/argv-timeout:$PATH" bash -c \
         '. "$1"; bash_ast_positions "echo pinned-row"' _ "$LIB" 2>&1 >/dev/null); rc=$?
@@ -304,7 +291,6 @@ if [ -n "$tmo" ]; then
     if [ "$rc" = 5 ] && [ "$argv" = "--foreground -k 2 13 jq;" ] && [[ $err == *"timed out after 13s"* ]] && grep -q 'pinned-row' "$log" 2>/dev/null; then ok "a pin of 60 s is capped at 13 s, and its cut-off is rc 5 with a log line"
     else bad "a pin of 60 s is capped at 13 s, and its cut-off is rc 5 with a log line — rc=$rc argv=$argv err=$err"; fi
 
-    # one absolute deadline runs through the nested shell bodies: each body used to get a fresh bound
     mkdir -p "$FIX/slow-jq"
     printf '#!/usr/bin/env bash\ncase "$*" in *"def positions("*) sleep 2 ;; esac\nexec %s "$@"\n' "$(command -v jq)" >"$FIX/slow-jq/jq"
     chmod +x "$FIX/slow-jq/jq"
@@ -316,7 +302,6 @@ if [ -n "$tmo" ]; then
     if [ "$rc" = 5 ] && [[ $err == *"timed out"* ]] && grep -q 'echo [ab]' "$log" 2>/dev/null; then ok "nested shell bodies share one deadline: rc 5 with a log line (${el}ms)"
     else bad "nested shell bodies share one deadline: rc 5 with a log line — rc=$rc ${el}ms err=$err"; fi
 
-    # a timeout that fails --version, ahead of a working one on PATH, is skipped
     mkdir -p "$FIX/bad-tmo" "$FIX/good-tmo"
     printf '#!/bin/sh\necho "$*" >>"$BAD_LOG"\nexit 1\n' >"$FIX/bad-tmo/timeout"
     printf '#!/bin/sh\ncase "$1" in --version) exit 0 ;; esac\necho "$*" >>"$GOOD_LOG"\n[ "$1" = --foreground ] && shift\n[ "$1" = -k ] && shift 2\nshift\nexec "$@"\n' >"$FIX/good-tmo/gtimeout"
@@ -328,7 +313,6 @@ if [ -n "$tmo" ]; then
     if [ "$rc" = 0 ] && [ "$badcalls" = "--version" ] && grep -q -e '^--foreground -k 2 10 jq ' "$FIX/good-log" 2>/dev/null; then ok "a timeout that fails --version, ahead of a working one, is skipped"
     else bad "a timeout that fails --version, ahead of a working one, is skipped — rc=$rc bad=$badcalls out=$(printf '%s' "$out" | head -c 200)"; fi
 
-    # a timeout without --foreground still bounds the model run, instead of failing every call to rc 4
     mkdir -p "$FIX/nofg-tmo"
     printf '#!/bin/sh\ncase "$1" in --version) exit 0 ;; --foreground) echo "timeout: unrecognized option" >&2; exit 125 ;; esac\n[ "$1" = -k ] && shift 2\nshift\nexec "$@"\n' >"$FIX/nofg-tmo/timeout"
     chmod +x "$FIX/nofg-tmo/timeout"
@@ -342,12 +326,10 @@ fi
 out=$(bash_ast_positions 'if then' 2>/dev/null); rc=$?
 if [ "$rc" = 3 ]; then ok "a parse error is rc 3"; else bad "a parse error is rc 3 — rc=$rc"; fi
 
-# The stub execs the real jq unless an argument equals the program in $FIX/fail-prog.
 stub="$FIX/fail-jq"; mkdir -p "$stub"
 real_jq=$(command -v jq)
 printf '#!/bin/sh\nfp=$(cat "%s/fail-prog" 2>/dev/null)\nfor a in "$@"; do [ "$a" = "$fp" ] && exit 5; done\nexec "%s" "$@"\n' "$FIX" "$real_jq" >"$stub/jq"
 chmod +x "$stub/jq"
-# rc_row LABEL WANT-RC FAIL-PROG CMD
 rc_row() {
     local rc
     printf '%s' "$3" >"$FIX/fail-prog"

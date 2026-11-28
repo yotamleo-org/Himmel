@@ -122,8 +122,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# Same 3-fractional-digit form the jq compare uses, so the two bounds order
-# correctly here too ("...:05Z" vs "...:05.500Z").
 norm_bound() {
   local t="${1%Z}" frac="000"
   case "$t" in *.*) frac="${t#*.}000"; t="${t%%.*}" ;; esac
@@ -141,7 +139,6 @@ trap 'rm -rf "$WORKDIR"' EXIT
 SUMMARIES="$WORKDIR/summaries.ndjson"
 : > "$SUMMARIES"
 
-# --- pass 1a: one summary object per top-level session file, streamed ----
 # shellcheck disable=SC2016  # jq's own $vars, expanded by jq via --arg, not bash
 PASS1_MAIN_PROGRAM='
 def content_text($row):
@@ -161,14 +158,6 @@ def classify($s):
   elif ($s | startswith("<task-notification>")) or ($s | startswith("[SYSTEM NOTIFICATION")) or ($s | startswith("[Cross-session idle notice]")) then "mon"
   else null end;
 
-# A skill/slash-command body carrying the CLI own
-# `<command-name>`/`<command-message>` wrapper. A genuine operator-typed slash
-# command (e.g. /plugin, /exit) produces this exact text prefix with isMeta
-# ABSENT and entrypoint:cli -- only an injected command/skill body carries
-# isMeta:true on the same prefix (verified against real transcripts).
-# The caller therefore gates this on isMeta:true as well, so a
-# bare prefix with isMeta absent falls through to the real-wake op branch
-# instead of being swallowed.
 def is_command_body($s):
   ($s | startswith("<command-name>")) or ($s | startswith("<command-message>"));
 
@@ -177,17 +166,9 @@ def has_skill_tool_use($row):
   | ($c | type) == "array"
   and ($c | any(.type == "tool_use" and .name == "Skill"));
 
-# A monitor/task wake delivered as an `attachment` row (real shape:
-# `type:"attachment"`, `attachment.type:"queued_command"` -- confirmed
-# against the Claude Code binary), not as `type:"user"` text.
 def is_queued_command($row):
   ($row.attachment.type // "") == "queued_command";
 
-# Normalizes a UTC timestamp to a fixed 3-fractional-digit form (padding a
-# shorter fraction, truncating a longer one) so lexicographic comparison is
-# correct even when --since and a transcript row carry different fractional
-# precision ("...:05Z" vs "...:05.500Z" compared
-# wrong before this normalization -- the trailing "Z" sorts before ".500").
 def norm_ts(s):
   if s == null or s == "" then null
   else
@@ -259,7 +240,6 @@ reduce inputs as $row (
    sub_cache_create: .sub.cache_create, sub_output: .sub.output}
 '
 
-# --- pass 1b: one summary object per subagent file, streamed -------------
 # shellcheck disable=SC2016  # jq's own $vars, expanded by jq via --arg, not bash
 PASS1_SUB_PROGRAM='
 def norm_ts(s):
@@ -311,10 +291,6 @@ for slug_dir in "$PROJECTS_ROOT"/*/; do
       SKIPPED=$((SKIPPED + 1))
     fi
   done
-  # Subagent directories are discovered independently of the top-level
-  # session file: a session whose own
-  # <sid>.jsonl was pruned/rotated but whose <sid>/subagents/ tree survives
-  # would otherwise have its subagent tokens silently omitted.
   for sub_dir in "$slug_dir"*/subagents; do
     [ -d "$sub_dir" ] || continue
     sid="$(basename "$(dirname "$sub_dir")")"
@@ -329,7 +305,6 @@ for slug_dir in "$PROJECTS_ROOT"/*/; do
   done
 done
 
-# --- pass 2: group by session, aggregate, render --------------------------
 # shellcheck disable=SC2016  # jq's own $vars, expanded by jq via --arg, not bash
 PASS2_PROGRAM='
 def md_safe(s): (s | gsub("\\|"; "\\|") | gsub("\r\n|\n|\r"; " "));

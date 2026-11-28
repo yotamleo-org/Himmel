@@ -8,18 +8,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ACCOUNTS, configPathFor, configuredLetters } from './api-credit-state.mjs';
 
-// The only kinds with an auto caller. probe and other are never roles (a probe names its account; other
-// is the unlabelled default). Plan P2 adds a kind in the same change as its caller.
 export const ROLES = ['graphify', 'judge', 'critic'];
 
 export const rolesPathFor = (env = process.env) => join(dirname(configPathFor(env)), 'roles.json');
 
 const object = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-// An error names the value it refused. String() throws for an object such as {"toString":null}, and one bad letter
-// must never discard the valid entries beside it, so any non-string is named by its JSON text.
 const show = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
 
-// Lenient read. state: absent | valid | partial | invalid.
 export function roleMap(env = process.env) {
   const roles = Object.create(null);
   const invalid = (reason) => ({ state: 'invalid', roles: Object.create(null), errors: [`invalid-role-map:${reason}`] });
@@ -47,12 +42,10 @@ export function roleMap(env = process.env) {
   return { state: errors.length ? 'partial' : 'valid', roles, errors };
 }
 
-// The live accounts for one kind. A kind outside ROLES (constructor, __proto__, probe) never matches.
 export function accountsFor(map, kind) {
   return ROLES.includes(kind) && Object.hasOwn(map.roles, kind) ? map.roles[kind] : [];
 }
 
-// Strict check for a save: the full doc {"version":1,"roles":{...}}. Names errors, never coerces.
 export function validateStrict(doc) {
   if (!object(doc)) return ['invalid-doc'];
   const errors = [];
@@ -69,8 +62,6 @@ export function validateStrict(doc) {
   return errors;
 }
 
-// Validate, then write {"version":1,"roles":...} atomically with mode 600; an empty roles object removes the
-// file. Only version and roles are ever written, so no other key (and no secret) reaches the file.
 export function writeRoles(env, doc) {
   const errors = validateStrict(doc);
   if (errors.length) return { ok: false, errors };
@@ -88,13 +79,12 @@ export function writeRoles(env, doc) {
     try { writeFileSync(fd, `${JSON.stringify({ version: 1, roles }, null, 2)}\n`); fsyncSync(fd); } finally { closeSync(fd); }
     renameSync(temporary, path);
   } catch (e) {
-    try { unlinkSync(temporary); } catch { /* nothing to clean */ }
+    try { unlinkSync(temporary); } catch {}
     throw e;
   }
   return { ok: true, errors: [] };
 }
 
-// The one stderr line for the caller's own kind, or ''.
 function noteFor(map, kind) {
   if (map.state === 'invalid') return ROLES.includes(kind) ? `claude-api: role map invalid (${map.errors[0]}); the map is ignored, so auto routing stays limited to the graph pass. Fix or remove roles.json` : '';
   if (!ROLES.includes(kind)) return '';
@@ -126,19 +116,17 @@ function main() {
     return;
   }
   if (command === 'accounts') {
-    // always exits 0: a failed read is "no map", which is decision 525
     try {
       const map = roleMap(process.env);
       const note = noteFor(map, args[0]);
       if (note) console.error(note);
       const live = accountsFor(map, args[0]);
       if (live.length) console.log(live.join(','));
-    } catch { /* decision 525 */ }
+    } catch {}
     return;
   }
   if (command === 'check') {
     const map = roleMap(process.env);
-    // a live entry none of whose letters has a roster row routes nothing; an unreadable roster gives no warnings
     let accounts = 'ok', warnings = [];
     try {
       const configured = configuredLetters(process.env);

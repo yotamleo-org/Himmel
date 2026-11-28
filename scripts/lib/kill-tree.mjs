@@ -40,47 +40,14 @@
 // deadline, and codex-bank-probe additionally reaps on SIGINT/SIGTERM/exit.
 export const SPAWN_OWN_GROUP = { detached: true };
 
-// killTree(pid, kill, opts) -- kill the process and everything under it.
-//   pid   the direct child's pid
-//   kill  signal the direct child (e.g. (s) => child.kill(s)); injected so the
-//         caller's own process handle is used, which no-ops safely once the
-//         child has been reaped instead of signalling a recycled pid
-//   opts.exited  accepted from callers, no longer read: the group signal is
-//                aimed the same whether or not the direct child has exited
-//
-// Returns { ok, detail } rather than swallowing everything: a tree kill that
-// silently failed is indistinguishable from one that worked, which is the
-// third hole this helper closes. Callers that verify the outcome another way
-// (awaiting p.exited) may ignore it; callers that cannot should log detail
-// when ok is false.
 export function killTree(pid, kill, opts = {}) {
   const problems = [];
-  // Signal the GROUP. This stays correct after the direct child has exited,
-  // which is what closes the second hole -- a child that died on
-  // its own while its descendants are still up is exactly when reaping
-  // matters. The kernel keeps a pgid reserved while the group still has
-  // members, so as long as there is anything here to reap, this pid still
-  // names OUR group and nothing else.
-  //
-  // The boundary (panel codex-1), stated precisely rather than glossed: once
-  // the group is EMPTY the pid is released, and a pid that is later recycled
-  // BY A NEW GROUP LEADER would receive this signal. That requires the pid
-  // space to wrap between the child's exit and this call, so the invariant
-  // callers owe is simply not to sit on a stale pid: signal within your own
-  // teardown (codex-bank-probe reaps in its finally / signal / exit
-  // handlers), and cancel a deadline timer the moment the child is reaped
-  // (runSession's clearTimeout-in-finally, whose comment already names this
-  // recycled-pid hazard for the direct signal below -- the group signal
-  // widens that same blast radius, it does not introduce it).
   try {
     process.kill(-pid, "SIGKILL");
   } catch (e) {
     if (e?.code !== "ESRCH") problems.push(`group kill failed: ${e?.code ?? String(e)}`);
   }
-  // The direct child last, and through the caller's own handle: it covers a
-  // child spawned without SPAWN_OWN_GROUP (no group to signal) and is a no-op
-  // once that handle has been reaped.
-  try { kill("SIGKILL"); } catch { /* already gone */ }
+  try { kill("SIGKILL"); } catch {}
   if (problems.length) return { ok: false, detail: problems.join("; ") };
   return { ok: true };
 }

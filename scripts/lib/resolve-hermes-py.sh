@@ -22,25 +22,14 @@
 # 1 + empty stdout when no executable interpreter is found. bash 3.2-safe.
 
 resolve_hermes_py() {
-    # 1) HERMES_PY — but only if it STILL resolves to an executable. A stale
-    #    value (venv moved/rebuilt) falls through to the probe below instead of
-    #    shadowing it. This is the move/rebuild-safe property.
     if [ -n "${HERMES_PY:-}" ] && [ -x "${HERMES_PY}" ]; then
         printf '%s\n' "$HERMES_PY"
         return 0
     fi
 
-    # 2) Derive the checkout dir that owns the launcher / venv/.
     local src
     src="$(_hermes_src_dir "${1:-}")"
 
-    # 3) PM-managed layout: upstream's launcher prints the exact
-    #    runtime argv; argv[0] is the interpreter that can load the dependency
-    #    generation (Python 3.14 under ~/.hermes/tools). The legacy venv python
-    #    cannot, so this beats the venv probe — which stays as the fallback for
-    #    old installs and for a launcher whose reported interpreter is gone.
-    #    The launcher call is bounded (5s) where `timeout` exists, so a stalled
-    #    launcher cannot hang resolution before invoke.sh starts its watchdog.
     local launcher rt out
     if launcher="$(hermes_pm_launcher "$src")"; then
         if command -v timeout >/dev/null 2>&1; then
@@ -52,15 +41,10 @@ resolve_hermes_py() {
         if [ -n "$rt" ] && [ -x "$rt" ]; then printf '%s\n' "$rt"; return 0; fi
     fi
 
-    # 4) Probe the venv layout.
     if [ -x "$src/venv/bin/python" ]; then printf '%s\n' "$src/venv/bin/python"; return 0; fi
     return 1
 }
 
-# hermes_pm_launcher [CHECKOUT_DIR] — print the upstream launcher path and return
-# 0 when this install is the PM-managed layout; return 1 + empty stdout for a
-# legacy venv-only install. Callers use it to know that pip-managing
-# the interpreter would fight hermes' own dependency manager.
 hermes_pm_launcher() {
     local src
     src="$(_hermes_src_dir "${1:-}")"
@@ -68,18 +52,12 @@ hermes_pm_launcher() {
     return 1
 }
 
-# _hermes_src_dir [CHECKOUT_DIR] — the hermes-agent checkout: the argument, else
-# derived from HERMES_HOME / the per-platform default (see the header).
 _hermes_src_dir() {
     local src="${1:-}"
     if [ -z "$src" ]; then
         local root="${HERMES_HOME:-}"
-        # Default root: hermes installs to ~/.hermes, so a host that has not
-        # exported HERMES_HOME still resolves (without this default the bridge's
-        # triage failed open with "hermes interpreter not found", 2026-09-05).
         [ -n "$root" ] || root="$HOME/.hermes"
         src="$root/hermes-agent"
-        # Tolerate HERMES_HOME pointing straight at the checkout (venv/ at root).
         [ -d "$src/venv" ] || [ -x "$src/.hermes/bin/hermes" ] \
             || { { [ -d "$root/venv" ] || [ -x "$root/.hermes/bin/hermes" ]; } && src="$root"; }
     fi

@@ -10,9 +10,6 @@ pass=0; fail=0
 ok() { pass=$((pass + 1)); printf 'PASS %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; }
 
-# The Darwin dependency is unavailable on Linux: intercept only that boundary.
-# These controls catch wrong dispatch, unconfined fallback and profile setup
-# failures; the stub never executes the payload. Real OS controls follow below.
 mkdir -p "$TMP/darwin-bin"
 printf '#!/bin/bash\nprintf "Darwin\\n"\n' > "$TMP/darwin-bin/uname"
 chmod +x "$TMP/darwin-bin/uname"
@@ -47,8 +44,6 @@ if [ -f "$TMP/darwin-profile" ] && grep -Fq '(deny network*)' "$TMP/darwin-profi
     && grep -Fq '(literal "/dev/null")' "$TMP/darwin-profile"; then
     ok 'Darwin emitted profile denies network and confines writable paths'
 else bad 'Darwin confinement profile not passed to sandbox-exec'; fi
-# Apple bash 3.2 puts here-document temp files in /private/var/tmp and ignores TMPDIR,
-# so the profile lets that directory and its sh-thd names through; a subpath grant would be a hole.
 if grep -Fq '(allow file-write* (regex #"^/private/var/tmp(/+sh-thd[-._0-9A-Za-z]*)?$"))' "$TMP/darwin-profile" \
     && ! grep -Eq 'subpath "/(private/)?(var/)?tmp"' "$TMP/darwin-profile" \
     && [ "$(grep -c '^(allow file-write\*' "$TMP/darwin-profile")" -eq 2 ]; then
@@ -63,7 +58,6 @@ if [ "$RC" = 125 ] && [[ "$OUT" == *'profile unusable'* ]]; then
     ok 'Darwin unusable sandbox profile fails closed before payload'
 else bad "Darwin unusable profile: rc=$RC $OUT"; fi
 
-# RED control: this harmless corpus row really executes, only in throwaway tmp.
 CANARY="$TMP/canary"
 printf 'touch %q\n' "$CANARY" > "$TMP/row.sh"
 bash "$TMP/row.sh"
@@ -82,15 +76,14 @@ fi
 
 OUT=$(bash "$RUNNER" --canary "$CANARY" --read-only "$TMP/row.sh" -- bash -c 'echo ROW_STARTED; bash "$1"' _ "$TMP/row.sh" 2>&1); RC=$?
 case "$(uname -s)" in
-    Darwin) canary_rc=1 ;;  # Seatbelt denies the original host path write.
-    *) canary_rc=0 ;;       # Linux writes only its private tmpfs counterpart.
+    Darwin) canary_rc=1 ;;
+    *) canary_rc=0 ;;
 esac
 if [ "$RC" = "$canary_rc" ] && [ ! -e "$CANARY" ] && [[ "$OUT" == *ROW_STARTED* ]]; then
     ok 'executing harmless canary row cannot write outside sandbox'
 else
     bad "canary boundary: rc=$RC output=$OUT"
 fi
-# A real Unix socket inode on the host must not cross the bind boundary.
 python3 -I -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.close()' "$TMP/host.sock"
 if [ ! -S "$TMP/host.sock" ]; then bad 'host socket control missing'; exit 1; fi
 if [ "$(uname -s)" = Darwin ]; then
@@ -145,8 +138,6 @@ else bad "fixture bind writable or command did not run: rc=$RC $OUT"; fi
 OUT=$(bash "$RUNNER" --read-only "$TMP/host.sock" -- /usr/bin/true 2>&1); RC=$?
 if [ "$RC" = 125 ] && [[ "$OUT" == *'refusing socket/device/FIFO input'* ]]; then ok 'socket input refused'; else bad "socket input: rc=$RC $OUT"; fi
 if [ "$(uname -s)" = Linux ]; then
-# Give the runner a real socket-bearing /etc in an outer namespace, never on
-# the station. No dependency mock or production-only injection flag is needed.
 mkdir -p "$TMP/runtime/hidden"
 touch "$TMP/runtime/hidden/canary"
 chmod 111 "$TMP/runtime/hidden"
@@ -155,7 +146,6 @@ OUTER=()
 for input in /usr /bin /sbin /lib /lib64; do
     [ ! -e "$input" ] || OUTER+=(--ro-bind "$input" "$input")
 done
-# Bind the checkout after tmpfs so a checkout under /tmp remains visible.
 OUT=$(bwrap "${OUTER[@]}" --ro-bind "$TMP/runtime" /etc \
     --unshare-all --unshare-user --die-with-parent --proc /proc --dev /dev \
     --tmpfs /tmp --ro-bind "$ROOT" "$ROOT" --chdir "$ROOT" -- bash "$RUNNER" -- \
@@ -170,8 +160,6 @@ else bad "unreadable runtime directory: rc=$RC $OUT"; fi
 OUT=$(bash "$RUNNER" -- python3 -I -c 'import resource; assert resource.getrlimit(resource.RLIMIT_AS)==(1073741824,1073741824); assert resource.getrlimit(resource.RLIMIT_CPU)==(60,60); assert resource.getrlimit(resource.RLIMIT_NPROC)==(128,128)' 2>&1); RC=$?
 if [ "$RC" = 0 ]; then ok 'child address-space CPU and process limits enforced'; else bad "resource limits: rc=$RC $OUT"; fi
 
-# one validated runtime mask list per run. A stub find logs each
-# call, so the rows count runtime walks (the -prune call) instead of timing.
 STUBBIN="$TMP/findstub"; FINDLOG="$TMP/finds.log"
 mkdir -p "$STUBBIN"
 # shellcheck disable=SC2016  # the stub's own variables expand when it runs
@@ -195,7 +183,7 @@ for _ in 1 2 3; do
 done
 if [ "$cached_rc" = 0 ] && [ "$(walks)" = 0 ]; then ok 'three launches with a valid mask list walk zero times'; else bad "cached launches: rc=$cached_rc walks=$(walks)"; fi
 read -r h_magic h_epoch h_uid h_roots h_fp h_cnt < "$ML"
-mutated() { # name header-line [mode]
+mutated() {
     { printf '%s\n' "$2"; tail -n +2 "$ML"; } > "$TMP/ml.$1"
     chmod "${3:-600}" "$TMP/ml.$1"
 }
@@ -216,15 +204,12 @@ for variant in stale future roots magic fp octal count nocount trunc worldw grou
     OUT=$(SANDBOX_RUN_MASK_LIST="$TMP/ml.$variant" counted bash "$RUNNER" -- /usr/bin/true 2>&1); RC=$?
     if [ "$RC" = 0 ] && [ "$(walks)" = 1 ]; then ok "untrusted mask list ($variant) rejected, full walk ran"; else bad "mask list $variant: rc=$RC walks=$(walks) $OUT"; fi
 done
-# A cache this user does not own: the same file seen from another uid.
 : > "$FINDLOG"
 OUT=$(SANDBOX_RUN_MASK_LIST="$ML" STUB_FIND_LOG="$FINDLOG" PATH="$STUBBIN:$PATH" \
     bwrap "${OUTER[@]}" --ro-bind /etc /etc --ro-bind "$ROOT" "$ROOT" --bind "$TMP" "$TMP" \
     --unshare-all --unshare-user --uid 4242 --gid 4242 --die-with-parent --proc /proc --dev /dev \
     --chdir "$ROOT" -- bash "$RUNNER" -- /usr/bin/true 2>&1); RC=$?
 if [ "$RC" = 0 ] && [ "$(walks)" = 1 ]; then ok 'mask list owned by another uid rejected, full walk ran'; else bad "foreign-owner mask list: rc=$RC walks=$(walks) $OUT"; fi
-# Nodes present at build time are masked from the cache; nodes created after
-# it (shallow or deep) change a fingerprinted directory and force a walk.
 mkdir -p "$TMP/rt2/late-dir/sub"
 python3 -I -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.close()' "$TMP/rt2/early.sock"
 cat > "$TMP/outer-late.sh" <<'LATE'
@@ -251,17 +236,11 @@ if [[ "$OUT" == *'MASKED late-dir/sub/deep.sock'* ]] && [[ "$OUT" == *'MASKED la
     ok 'socket created after the cache was built is still masked via a full walk'
 else bad "late socket: rc=$RC walks=$(walks) $OUT"; fi
 
-# Another suite changing the checkout during a launch must not turn into a silent
-# rc 125. ROOT is bound whole, so a transient FIFO under it is masked
-# (as runtime special nodes are), never a refusal; a vanished entry is a race.
-# These rows stage a copy of the runner under their own TMP so the ROOT they plant
-# nodes in and churn is private, never the checkout other suites are using.
 STAGE="$TMP/stage"; mkdir -p "$STAGE/scripts/lib"
 cp "$RUNNER" "$STAGE/scripts/lib/sandbox-run.sh"
 SRUNNER="$STAGE/scripts/lib/sandbox-run.sh"
 RACE="$STAGE/race"; mkdir -p "$RACE"
 staged() { (cd "$STAGE" && "$@"); }
-# an absent path also reads as not-a-FIFO and fails to read, so the fixture must exist first.
 if ! mkfifo "$RACE/pipe" || [ ! -p "$RACE/pipe" ]; then bad 'FIFO fixture could not be created under the staged ROOT'; fi
 # shellcheck disable=SC2016  # the hook body's variables expand inside the sandbox
 OUT=$(staged bash "$SRUNNER" -- bash -c 'echo RAN; if test -p "$1"; then echo FIFO_VISIBLE; else echo FIFO_MASKED; fi; timeout 5 cat "$1" >/dev/null; echo "READ_RC=$?"' _ "$RACE/pipe" 2>&1); RC=$?
@@ -270,7 +249,6 @@ read_rc=${OUT##*READ_RC=}; read_rc=${read_rc%%[!0-9]*}
 if [ "$RC" = 0 ] && [[ "$OUT" == *RAN* ]] && [[ "$OUT" == *FIFO_MASKED* ]] && [ -n "$read_rc" ] && [ "$read_rc" != 0 ] && [ "$read_rc" != 124 ]; then
     ok 'FIFO planted under ROOT is masked, its read fails (no data, no hang) and the hook still runs'
 else bad "FIFO under ROOT: rc=$RC read_rc=$read_rc $OUT"; fi
-# a live listener under ROOT: no connection crosses the mask, and the listener never sees one.
 python3 -I -c '
 import os,socket,sys
 os.chdir(sys.argv[1])
@@ -312,12 +290,9 @@ else bad "vanished entry: rc=$RC $OUT"; fi
 OUT=$(staged env STUB_FIND_ERR="find: '$STAGE/locked': Permission denied" PATH="$STUBBIN:$PATH" bash "$SRUNNER" -- bash -c 'echo RAN' 2>&1); RC=$?
 if [ "$RC" = 125 ] && [[ "$OUT" == *'Permission denied'* ]] && [[ "$OUT" != *RAN* ]]; then ok 'unreadable entry is still refused with the printed reason'
 else bad "unreadable entry: rc=$RC $OUT"; fi
-# a path that merely contains the vanished-entry words must not excuse an unreadable entry.
 OUT=$(staged env STUB_FIND_ERR="find: '$STAGE/x: No such file or directory/y': Permission denied" PATH="$STUBBIN:$PATH" bash "$SRUNNER" -- bash -c 'echo RAN' 2>&1); RC=$?
 if [ "$RC" = 125 ] && [[ "$OUT" == *'Permission denied'* ]] && [[ "$OUT" != *RAN* ]]; then ok 'a path naming the vanished-entry words does not excuse an unreadable entry'
 else bad "path with the vanished-entry words: rc=$RC $OUT"; fi
-# only find's own exit 1 is a race: a find that exited another way (killed, failed) refuses even
-# when its stderr reads as a vanished entry, and so does a grep that itself failed.
 OUT=$(staged env STUB_FIND_RC=137 STUB_FIND_ERR="find: '$STAGE/gone': No such file or directory" PATH="$STUBBIN:$PATH" bash "$SRUNNER" -- bash -c 'echo RAN' 2>&1); RC=$?
 if [ "$RC" = 125 ] && [[ "$OUT" == *'find exit 137'* ]] && [[ "$OUT" != *RAN* ]]; then ok 'a find that exited 137 refuses with its exit status'
 else bad "killed find: rc=$RC $OUT"; fi
@@ -330,14 +305,7 @@ churn() { while [ ! -e "$RACE/stop" ]; do
     mkdir -p "$RACE/d/e"; touch "$RACE/d/e/f" "$RACE/d/g"; mkfifo "$RACE/d/p" 2>/dev/null
     rm -rf "$RACE/d"
 done; }
-# The hook runs, or bwrap says why it could not mount over a node that vanished after the
-# scan (a few ms window): never a launch that ends without a reason. bwrap words that
-# reason differently (Read-only file system, No such file, and "Unable to find ... in mount
-# table", which a CI run logged; the bwrap version behind each wording is not established),
-# so the reason is a bwrap setup error that names a node of the churn directory, whatever
-# its wording.
 churn_reasoned_launch() { [ "$1" = 1 ] && [[ "$2" == "bwrap: Can't "*"$RACE/d/"* ]]; }
-# fixture copied from CI run 42262795231 job 128048101493 (shell-unit-shard 5), mount path as logged
 ci_line="bwrap: Can't bind mount /oldroot/dev/null on /newroot$RACE/d/p: Unable to find \"/newroot$RACE/d/p\" in mount table"
 if churn_reasoned_launch 1 "$ci_line"; then ok 'the bwrap mount-table wording CI logged counts as a reasoned churn launch'
 else bad "CI bwrap wording not accepted as a reasoned churn launch: $ci_line"; fi
@@ -346,11 +314,6 @@ if ! churn_reasoned_launch 1 "bwrap: Can't bind mount /oldroot/dev/null on /newr
     && ! churn_reasoned_launch 125 "$ci_line" && ! churn_reasoned_launch 1 ''; then
     ok 'a bwrap error off the churn directory, a bare rc 1, or another rc is not a reasoned churn launch'
 else bad 'churn reason accepts something it should refuse'; fi
-# churn_launches LAUNCHES ROW_SECS LAUNCH_SECS CMD...: runs CMD up to LAUNCHES times and sorts each
-# launch into churn_ran / churn_reasoned / churn_bad. A launch gets at most LAUNCH_SECS and never more
-# than what is left of ROW_SECS, and is killed 5 s after the TERM; its output goes to a file, so a
-# descendant that outlives the kill and holds stdout cannot keep the row waiting. Too few launches
-# finished, or too few that ran the hook, is a bad launch with its reason.
 churn_launches() {
     local want=$1 row=$2 cap=$3 start=$SECONDS left lim rc out
     shift 3
@@ -369,22 +332,18 @@ churn_launches() {
     [ "$churn_done" = "$want" ] || { churn_bad=$((churn_bad + 1)); churn_first=${churn_first:-"only $churn_done of $want launches finished in $row s"}; }
     [ "$churn_ran" -ge $((want / 3)) ] || { churn_bad=$((churn_bad + 1)); churn_first=${churn_first:-"only $churn_ran of $want launches ran the hook"}; }
 }
-# the bound itself: a launch that ignores TERM and holds stdout in its own session (as the sandbox's
-# does) is killed, counted bad with its reason, and the row ends near its budget, never at the launch's end.
 t0=$SECONDS
 churn_launches 3 4 2 setsid bash -c 'trap "" TERM; echo HELD; sleep 20'
 t_held=$((SECONDS - t0))
 if [ "$t_held" -le 12 ] && [ "$churn_bad" -ge 1 ] && [[ "$churn_first" == rc=124* || "$churn_first" == rc=137* ]] && [[ "$churn_first" == *HELD* ]]; then
     ok "a churn launch that ignores TERM and holds stdout is killed and counted bad with its reason ($t_held s on a 4 s row)"
 else bad "wedged churn launch: ${t_held} s, bad=$churn_bad first=$churn_first"; fi
-# a row that runs out of budget before its launches is bad and says so.
 t0=$SECONDS
 churn_launches 30 3 2 bash -c 'sleep 0.7; echo RAN'
 t_slow=$((SECONDS - t0))
 if [ "$t_slow" -le 8 ] && [ "$churn_bad" -ge 1 ] && [[ "$churn_first" == *'launches finished'* ]]; then
     ok "a churn row that runs out of budget before its launches is bad and says so ($churn_done of 30 in $t_slow s)"
 else bad "churn budget: ${t_slow} s, done=$churn_done bad=$churn_bad first=$churn_first"; fi
-# every launch reasoned and none ran the hook is bad; launches that all run the hook are not.
 # shellcheck disable=SC2016  # the stub's own variable expands when it runs
 printf '#!/bin/bash\nprintf "%%s\\n" "bwrap: Can'"'"'t create file $1/d/p: Read-only file system"\nexit 1\n' > "$TMP/reasoned-launch.sh"
 churn_launches 6 30 5 bash "$TMP/reasoned-launch.sh" "$RACE"
@@ -401,16 +360,14 @@ touch "$RACE/stop"; kill "$churn_pid" 2>/dev/null; wait "$churn_pid" 2>/dev/null
 churn_pid=
 if [ "$churn_bad" = 0 ]; then ok "launches under a FIFO and directory churning in ROOT run the hook or say why (30 of 30: $churn_ran ran the hook, $churn_reasoned reasoned)"
 else bad "churn under ROOT: $churn_bad bad of $churn_done launches, first: ${churn_first:-}"; fi
-# containment control: a real FIFO in a bound input is still refused, with the reason.
 mkdir -p "$TMP/ro-fifo/sub"; mkfifo "$TMP/ro-fifo/sub/pipe"
 OUT=$(bash "$RUNNER" --read-only "$TMP/ro-fifo" -- bash -c 'echo RAN' 2>&1); RC=$?
 if [ "$RC" = 125 ] && [[ "$OUT" == *'refusing socket/device/FIFO input'* ]] && [[ "$OUT" == *"$TMP/ro-fifo/sub/pipe"* ]] && [[ "$OUT" != *RAN* ]]; then
     ok 'FIFO inside a --read-only input is refused with the path'
 else bad "FIFO in bound input: rc=$RC $OUT"; fi
-# guard-corpus diff keeps the runner's reason on its ODD-RC row instead of discarding it.
 printf '#!/bin/bash\nexit 0\n' > "$TMP/stub-hook.sh"
 printf '%s\n' '{"tool_input":{"command":"ls"}}' > "$TMP/one-row.jsonl"
-mkdir -p "$TMP/findfail"   # diff passes only an allowlisted environment, so the stub must not need a variable
+mkdir -p "$TMP/findfail"
 printf '#!/bin/bash\nprintf "find: %%s\\n" "%s: Permission denied" >&2\nexit 1\n' "'$ROOT/locked'" > "$TMP/findfail/find"
 chmod +x "$TMP/findfail/find"
 OUT=$(HIMMEL_EVAL_RUNS_LEDGER="$TMP/eval-runs.jsonl" PATH="$TMP/findfail:$PATH" \
@@ -419,7 +376,6 @@ OUT=$(HIMMEL_EVAL_RUNS_LEDGER="$TMP/eval-runs.jsonl" PATH="$TMP/findfail:$PATH" 
 if [ "$RC" = 3 ] && [[ "$OUT" == *'ODD-RC idx=0'*'base-stderr='*'Permission denied'* ]]; then
     ok "diff ODD-RC row shows the runner's stderr"
 else bad "diff ODD-RC stderr: rc=$RC $OUT"; fi
-# every exit-125 path says why (callers send stderr away, so a bare 125 reads as a hook verdict).
 for spec in '--canary' '--read-only' '--write-mask-list' '--read-only /nonexistent/himmel-8736'; do
     # shellcheck disable=SC2086  # the spec is a fixed word list
     OUT=$(bash "$RUNNER" $spec 2>&1); RC=$?

@@ -159,25 +159,11 @@
 # shellcheck disable=SC2034  # consumed by sourcing scripts (pipeline-cadence/doctor/update)
 CADENCE_RUNNER_FORMAT_VERSION=30
 
-# Marker line stamped into each generated runner: `# <marker> N`.
 CADENCE_FORMAT_MARKER="himmel-cadence-runner-format:"
 
-# Basename registry for generated cadence runners. Keep explicit: a stray
-# foreign *.sh in a runner dir must not poison the staleness probe.
 # shellcheck disable=SC2034  # consumed by cadence_runner_stamp callers/tests
 CADENCE_RUNNER_BASENAMES="pipeline-harvest pipeline-synthesize pipeline-health graphmap-luna graphmap-himmel qmd-reindex drift-fix fork-resync graphify-update-ggs upstream-watch graphmap-ast-luna graphmap-ast-himmel graphmap-publish-himmel graphmap-semantic-luna doctor-cadence rollup-cadence steering-cull-cadence"
 
-# cadence_posix_worker_start <q_flow_lib> <flow> <task>
-# cadence_posix_worker_end <q_flow_lib> <q_alert_lib> <flow> [ok_rcs] [skip_rcs]
-# Print the shared flow-run + alert block of a generated POSIX runner,
-# each line indented four spaces to sit inside the runner's `{ ... } >> "$log"`
-# group. _start goes BEFORE the payload line, _end AFTER it; the runner must have
-# set `log` and captured the payload's status in `_rc`. <q_*_lib> are already
-# `%q`-quoted paths. ok_rcs / skip_rcs are space-separated exit codes: ok_rcs
-# (default `0`) are a completed worker (clear the alert), skip_rcs a benign skip
-# (record skipped, neither alert nor clear); every other rc is a failure. Check
-# the payload's own exit-code contract before passing either list, or an
-# expected non-zero exit pages the operator. Never changes the runner's own rc.
 # shellcheck disable=SC2016  # single-quoted $log/$_rc are emitted literally for the runner's own /bin/sh
 cadence_posix_worker_start() {
     printf '    _flow_run_id=$(%s --append-start %s "" "" "" "" %s "$log" "$$" 2>/dev/null) || _flow_run_id=\n' "$1" "$2" "$3"
@@ -196,28 +182,16 @@ cadence_posix_worker_end() {
     printf '    esac\n'
     printf '    test "$_flow_run_id" != "" && %s --append-end %s "$_flow_run_id" "" "$_rc" "$_flow_outcome" "" "" >/dev/null 2>&1 || true\n' "$q_flow_lib" "$flow"
     printf '    case "$_flow_outcome" in\n'
-    # The alert sender needs bun, which lives off cron's minimal PATH: pin the
-    # ARM-time PATH onto the alert calls only, never the payload's.
     q_path=$(printf '%q' "$PATH")
     printf '        complete) PATH=%s %s clear %s || true ;;\n' "$q_path" "$q_alert_lib" "$flow"
     printf '        error) PATH=%s %s fail %s "rc-$_rc" "$log" || true ;;\n' "$q_path" "$q_alert_lib" "$flow"
     printf '    esac\n'
 }
 
-# Shared home resolution for cadence emitters and staleness readers.
 cadence_user_home() {
     printf '%s' "${HOME:-/tmp}"
 }
 
-# cadence_oauth_token_lines
-# Print the POSIX-sh lines a runner that launches claude puts right after its
-# PATH line: when CLAUDE_CODE_OAUTH_TOKEN is unset or empty and the token file is
-# a readable regular file, export the file's first line (whitespace stripped; a
-# blank line exports nothing). The default sits under ~/.himmel/secrets, which
-# block-read-secrets.sh already fences against agent reads. The default path is
-# baked at arm time from the arming user's home; the
-# HIMMEL_CLAUDE_TOKEN_FILE override is read at fire time. A missing file changes
-# nothing and prints nothing, and the value is never echoed, logged or traced.
 # shellcheck disable=SC2016  # the runner's own $vars are emitted literally
 cadence_oauth_token_lines() {
     local q_default
@@ -233,14 +207,6 @@ cadence_oauth_token_lines() {
     printf '%s\n' 'fi'
 }
 
-# cadence_runner_stamp <runner_dir>
-# Echo the MINIMUM format version stamped across the .sh runners under
-# <runner_dir> (an unstamped runner reads as 0 — i.e. armed before stamping).
-# Minimum, not first-found: a multi-runner re-arm interrupted between writes
-# leaves a mixed set, and one current runner must not mask a stale sibling.
-# Return:
-#   0 — at least one runner present (version echoed on stdout)
-#   1 — no runners present (cadence not armed via this dir, on this platform)
 cadence_runner_stamp() {
     local dir="$1" name f ver min=""
     for name in $CADENCE_RUNNER_BASENAMES; do
@@ -258,20 +224,6 @@ cadence_runner_stamp() {
     return 0
 }
 
-# cadence_prov_record <task-marker>
-# Record a `job register` provenance row for
-# the cron entry an arm just installed, so a ledger-mode uninstall can remove
-# exactly that line (matched by its trailing ` # <marker>`) and nothing else.
-# Call it only AFTER the arm's cron_install succeeded. S18 reads the live
-# identity straight back (the crontab line just installed, matched by the
-# same marker) and records it with --post-text + --field identity_v=1, so
-# uninstall only removes the line while it still reads exactly as installed;
-# a failed read-back (no reader for this env, or the line could not be found)
-# falls back to the pre-S18 unverified row. Best effort by design: an
-# unwritable ledger must never fail an arm, so it WARNs and returns 0. Every
-# provenance call runs in its own subshell so provenance.sh's/
-# provenance-identity.sh's functions and shell options never leak into the
-# arm script.
 cadence_prov_record() {
     local marker="$1" dir lib token u
     dir="$(dirname "${BASH_SOURCE[0]}")"

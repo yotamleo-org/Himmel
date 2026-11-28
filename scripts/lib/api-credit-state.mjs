@@ -11,27 +11,15 @@ import { fileURLToPath } from 'node:url';
 
 const SCALE = 1000000n;
 const MAX_AGE = 600;
-// Operator decision 185: both grants reset on one date, whatever expiry a snapshot row carries.
-// A config account may override it with reset_at for the next cycle.
 export const GRANT_RESET_AT = { A: '2026-11-01T00:00:00Z', B: '2026-11-01T00:00:00Z' };
-// C and D rank like A and B; their config rows carry their own reset_at (no default date).
 export const ACCOUNTS = ['A', 'B', 'C', 'D'];
 export const ACCOUNTS_TEXT = `${ACCOUNTS.slice(0, -1).join(', ')} or ${ACCOUNTS[ACCOUNTS.length - 1]}`;
-// Auto routing prefers a snapshot younger than this: the ledger cannot see spend billed outside it.
-// An older operator snapshot still routes (flagged snapshot_stale) while its estimate has headroom.
 const ROUTE_MAX_AGE = 86400;
-// An account whose last call came back credit-exhausted is skipped by auto routing this long (a newer
-// snapshot reading clears it sooner); it still serves when no other account has room.
 const EXHAUSTED_TTL = 3600;
-// A ledger-only row has no grant date: it sorts after every account with a real expiry.
 const NO_EXPIRY = 4102444800;
-// Reasons a snapshot gives no usable reading; with HIMMEL_API_SNAPSHOT_OPTIONAL=1 (auto routing) the ledger and
-// the account cap decide instead. Identity mismatch and the discrepancy flag stay refusals.
 const SNAPSHOT_UNUSABLE = new Set(['missing-snapshot', 'invalid-snapshot', 'unreconciled-amounts', 'invalid-timestamp',
   'invalid-grant-interval', 'stale-snapshot', 'invalid-money']);
-// A call past this has died or been killed: its reservation is released, never held for good.
 const CALL_TIMEOUT = 3600;
-// The launcher stops a call at its timeout and kills what ignored TERM this many seconds later.
 const KILL_GRACE = 5;
 const SOURCES = ['operator-console-snapshot', 'automatic-snapshot'];
 const LOCK_WAIT_MS = 5000;
@@ -46,7 +34,7 @@ const running = (pid) => {
 };
 function lockFacts(lock) {
   let age = null, entries = null;
-  try { age = Math.floor((Date.now() - statSync(lock).mtimeMs) / 1000); entries = readdirSync(lock).length; } catch { /* gone or unreadable */ }
+  try { age = Math.floor((Date.now() - statSync(lock).mtimeMs) / 1000); entries = readdirSync(lock).length; } catch {}
   const pid = holderPid(lock);
   return { age, entries, pid, alive: pid !== null && running(pid) };
 }
@@ -93,7 +81,6 @@ function reclaim(lock, env) {
   } catch { return false; } finally { if (held) removeGuards([held.guard]); }
 }
 function takeLock(lock, env) {
-  // An empty value is unset (Number('') is 0, which would disable the retry).
   const raw = env.HIMMEL_API_LOCK_WAIT_MS;
   const wait = raw !== undefined && raw !== '' && Number.isSafeInteger(Number(raw)) && Number(raw) >= 0
     ? Number(raw) : LOCK_WAIT_MS;
@@ -115,8 +102,8 @@ function takeLock(lock, env) {
   }
 }
 function releaseLock(lock) {
-  try { unlinkSync(join(lock, 'ledger.json')); } catch { /* no temporary file */ }
-  try { if (holderPid(lock) === process.pid) unlinkSync(`${lock}.pid`); } catch { /* not ours */ }
+  try { unlinkSync(join(lock, 'ledger.json')); } catch {}
+  try { if (holderPid(lock) === process.pid) unlinkSync(`${lock}.pid`); } catch {}
   try { rmdirSync(lock); } catch { }
 }
 function callTimeout(env) {
@@ -125,7 +112,6 @@ function callTimeout(env) {
 }
 function instant(text) {
   const t = Date.parse(text);
-  // Date.parse rolls 2026-02-30 over to March: only a timestamp that round-trips is real.
   if (typeof text !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(text)
     || !Number.isFinite(t) || new Date(t).toISOString().replace('.000Z', 'Z') !== text) refuse('invalid-config');
   return Math.floor(t / 1000);
@@ -168,7 +154,7 @@ function configs(config) {
     if (!object(c)) refuse('invalid-account-config');
     id(c.organization_id); id(c.cycle_id); money(c.cap_usd);
     if (own(c, 'reset_at')) instant(c.reset_at);
-    if (own(c, 'key_id')) id(c.key_id);  // non-secret provider key identifier, never the key
+    if (own(c, 'key_id')) id(c.key_id);
     if (orgs.has(c.organization_id)) refuse('duplicate-organization');
     orgs.add(c.organization_id);
   }
@@ -222,17 +208,11 @@ function snapshotRow(config, snapshot, a, account, now) {
     if (!Number.isSafeInteger(t) || t < 0) refuse('invalid-timestamp');
   }
   if (s.starts_at >= s.expires_at || s.starts_at > now || s.observed_at < s.starts_at) refuse('invalid-grant-interval');
-  // A grant that began before the reset date ends there; one that begins on or after it is the next cycle.
   const reset = resetAt(config, account);
   const expires = reset !== null && s.starts_at < reset ? Math.min(s.expires_at, reset) : s.expires_at;
   if (expires <= now) refuse('expired-grant', 'SKIPPED-BANK');
   const age = now - s.observed_at;
-  // an operator reading never goes stale; the remaining credit is derived
-  // from it minus the ledger below, and the cap plus reserve accounting stay the hard
-  // stop. Only an automatically pulled snapshot carries a freshness window.
   if (age < 0 || (s.source === 'automatic-snapshot' && age > MAX_AGE)) refuse('stale-snapshot', 'BANK-STALE');
-  // Snapshot includes provider-observed spend. Subtract only local completions
-  // after the explicit reconciliation watermark, plus every outstanding maximum.
   const consumed = grant - remaining + spent - watermark;
   const available = (cap < grant ? cap : grant) - consumed - reserved;
   return {
@@ -244,8 +224,6 @@ function snapshotRow(config, snapshot, a, account, now) {
     observed_at: s.observed_at, exhausted_at: a?.exhausted_at ?? null,
   };
 }
-// No usable credit reading: what the local ledger and the account cap still allow. Anthropic's own limits
-// decide the rest (a credit-exhausted answer marks the account, see 'exhausted').
 function ledgerRow(config, a, account, strict = true) {
   const cap = money(config.cap_usd);
   const { spent, reserved } = totals(a);
@@ -260,8 +238,6 @@ function ledgerRow(config, a, account, strict = true) {
     observed_at: null, exhausted_at: a?.exhausted_at ?? null,
   };
 }
-// A reading the operator or collector marked unverified or discrepant is a refusal, never merely unusable:
-// it stays one even when another field of the same row is malformed.
 function snapshotFlagged(snapshot, account) {
   const s = object(snapshot) && object(snapshot.accounts) ? snapshot.accounts[account] : null;
   return object(s) && !(s.exclusive_org === true && s.discrepancy === false && SOURCES.includes(s.source));
@@ -269,7 +245,6 @@ function snapshotFlagged(snapshot, account) {
 function row(config, snapshot, a, account, now, optional = false, need = 0n) {
   try {
     const r = snapshotRow(config, snapshot, a, account, now);
-    // an old reading with too little left is a guess, not a fact: under optional routing the cap decides
     if (optional && r.snapshot_stale && money(r.available_est_usd) < (need > 0n ? need : 1n)) return ledgerRow(config, a, account);
     return r;
   } catch (e) {
@@ -277,8 +252,6 @@ function row(config, snapshot, a, account, now, optional = false, need = 0n) {
     throw e;
   }
 }
-// Release every reservation past the call timeout (or without a timestamp, from before it was
-// recorded): the call is dead, so it settles at zero rather than holding credit for good.
 function sweep(a, now, timeout) {
   let released = false;
   for (const j of Object.values(a?.jobs ?? {})) {
@@ -298,10 +271,6 @@ function syncDirectory(path) {
   try { fsyncSync(fd); } finally { closeSync(fd); }
 }
 function save(statePath, state, lock, sentinels) {
-  // Sentinels precede the first write: missing/corrupt ledger after a crash must
-  // never look like an unused grant. Keep them through every cycle/settlement.
-  // Two independent files (beside the ledger and beside the config) so deleting
-  // the ledger and one sentinel still refuses.
   for (const sentinel of sentinels) {
     if (!existsSync(sentinel)) {
       durableFile(sentinel, 'api-credit-ledger-v1\n');
@@ -317,7 +286,6 @@ function save(statePath, state, lock, sentinels) {
 const stateRoot = () => join(userInfo().homedir, '.himmel/state/api-credit');
 export const configPathFor = (env) => resolve(env.HIMMEL_API_CREDIT_CONFIG || join(stateRoot(), 'config.json'));
 
-// the secret-free roster entry for HIMMEL_API_ACCOUNT, or a refusal.
 export function configuredAccount(env = process.env) {
   try {
     const account = env.HIMMEL_API_ACCOUNT;
@@ -332,7 +300,6 @@ export function configuredAccount(env = process.env) {
 }
 
 export function creditState(command, options = {}, env = process.env) {
-  // Account home, not $HOME: a changed HOME must not select a different config.
   const root = stateRoot();
   let lock, held = false;
   try {
@@ -345,7 +312,6 @@ export function creditState(command, options = {}, env = process.env) {
     configs(config);
     if (!own(config.accounts, account)) refuse('account-not-configured');
     const c = config.accounts[account];
-    // The config pins the one ledger; an env override may only restate it.
     let statePath = resolve(config.ledger_path);
     mkdirSync(dirname(statePath), { recursive: true, mode: 0o700 });
     const canonical = (p) => join(realpathSync(dirname(p)), basename(p));
@@ -354,13 +320,9 @@ export function creditState(command, options = {}, env = process.env) {
       mkdirSync(dirname(requested), { recursive: true, mode: 0o700 });
       if (canonical(requested) !== canonical(statePath)) refuse('ledger-path-mismatch');
     }
-    // Canonicalise the parent so aliases through symlinked directories share
-    // the same transaction lock. The operator must use one ledger for the fleet.
     statePath = canonical(statePath);
     lock = `${statePath}.lock`;
     takeLock(lock, env); held = true;
-    // A file symlink/hardlink alias has another basename and therefore another
-    // mutex. Reject it rather than read shared spend under an unrelated lock.
     try {
       const stat = lstatSync(statePath);
       if (!stat.isFile() || stat.nlink !== 1) refuse('aliased-or-invalid-ledger');
@@ -372,8 +334,6 @@ export function creditState(command, options = {}, env = process.env) {
     if (!existsSync(statePath) && sentinels.some((sentinel) => existsSync(sentinel))) refuse('missing-initialized-ledger');
     const state = existsSync(statePath) ? read(statePath) : { version: 1, accounts: {} };
     ledgerCheck(state);
-    // Changing a configured identity cannot hide a previous cycle's obligations.
-    // Rollover is explicit operator reconciliation, never a calendar reset.
     for (const [name, a] of Object.entries(state.accounts)) {
       if (!own(config.accounts, name)) refuse('unconfigured-ledger-account');
       identity(a, config.accounts[name]);
@@ -387,8 +347,6 @@ export function creditState(command, options = {}, env = process.env) {
       try { snapshot = read(env.HIMMEL_API_CREDIT_SNAPSHOT || join(root, 'snapshot.json')); } catch (e) { if (enforce && !optional) throw e; }
       const need = options.usd ? money(options.usd) : 0n;
       const result = enforce ? row(c, snapshot, a, account, now, optional, need) : freeRow(c, snapshot, a, account, now, need);
-      // under optional routing an old or absent reading with no room in our own estimate still proceeds
-      // (the pick marks it over_estimate); a fresh reading with nothing left, or a discrepancy, still refuses
       if (command === 'status') {
         const keyMark = Number.isInteger(a?.key_rejected_at) ? { key_rejected_at: a.key_rejected_at } : {};
         const marks = { ...keyMark, marked_exhausted: markedExhausted(result, now) };
@@ -410,7 +368,6 @@ export function creditState(command, options = {}, env = process.env) {
       }
       a.jobs[options.id] = { status: 'reserved', maximum_usd: usd(maximum), reserved_at: now, timeout_s: callTimeout(env) };
       save(statePath, state, lock, sentinels);
-      // Report the committed admission, not a second clock-dependent verdict.
       return { ...result, verdict: 'PROCEED', job_id: options.id,
         ...(overEstimate ? { over_estimate: true } : {}),
         reserved_usd: usd(money(result.reserved_usd) + maximum),
@@ -468,21 +425,9 @@ export function creditState(command, options = {}, env = process.env) {
   }
 }
 
-// routing for HIMMEL_API_ACCOUNT=auto. Of the configured accounts whose row has room for the whole
-// budget (each under its own cap), spend the grant that expires first; a tie goes to A. An absent, stale
-// or unusable snapshot never refuses a route: the ledger estimate only orders the accounts, each call is
-// bounded by its own budget, and Anthropic's credit answer decides the rest (the pick carries snapshot_stale / snapshot_unknown). A reading
-// fresher than 24 h wins over an older one. An account marked exhausted within the last hour is skipped
-// unless a newer reading exists; when every account with room is marked, the one marked longest ago
-// serves, so a pick is never refused for that. An account with an old or no reading whose own estimate has no
-// room still serves (over_estimate): the estimate never refuses a start, only the API's credit answer does.
-// A fresh reading with too little left still refuses.
-// A credit-exhausted marker still in force: within the TTL and no newer reading.
 const markedExhausted = (r, now) => Number.isInteger(r.exhausted_at) && now - r.exhausted_at < EXHAUSTED_TTL
   && !(Number.isInteger(r.observed_at) && r.observed_at > r.exhausted_at);
 
-// `only` narrows the candidates to a role's accounts; ranking inside the list is unchanged. `withRows` (the ordered
-// walk only) adds each candidate's own verdict to a refusal, so a ledger fault reads apart from a lack of room.
 export function pickAccount(budget, env = process.env, only, withRows = false) {
   let rowsOf = () => [];
   const refusal = (r) => (withRows ? { ...r, rows: rowsOf() } : r);
@@ -524,15 +469,12 @@ export function pickAccount(budget, env = process.env, only, withRows = false) {
   }
 }
 
-// The letters with a roster row; throws through refuse on an unreadable or invalid config.
 export function configuredLetters(env = process.env) {
   const config = read(configPathFor(env));
   configs(config);
   return Object.keys(config.accounts);
 }
 
-// An account's key as `...<last 4 characters>`, read from <state dir>/key-<letter>.env; 'none' when there is no
-// readable key. Only the tail leaves this function.
 export function keyTail(stateDir, account) {
   let text;
   try { text = readFileSync(join(stateDir, `key-${account}.env`), 'utf8'); } catch { return 'none'; }
@@ -541,9 +483,6 @@ export function keyTail(stateDir, account) {
   return key ? `...${key.slice(-4)}` : 'none';
 }
 
-// One row per account letter for the config UI: configured, cap, a bank tag (spec 5) and the key's last 4
-// characters. Secret-free: no organization, cycle or key id leaves this function. An unreadable roster is one
-// object, not rows.
 export function accountTags(env = process.env) {
   let config;
   try { config = read(configPathFor(env)); configs(config); } catch (e) {
@@ -554,7 +493,7 @@ export function accountTags(env = process.env) {
 }
 function accountRows(env, config) {
   let snapshot = null;
-  try { snapshot = read(env.HIMMEL_API_CREDIT_SNAPSHOT || join(stateRoot(), 'snapshot.json')); } catch { /* no reading */ }
+  try { snapshot = read(env.HIMMEL_API_CREDIT_SNAPSHOT || join(stateRoot(), 'snapshot.json')); } catch {}
   const now = Math.floor(Date.now() / 1000);
   return ACCOUNTS.map((account) => {
     if (!own(config.accounts, account)) return { account, configured: false, cap_usd: null, tag: 'not configured' };
@@ -579,8 +518,6 @@ export function refreshSnapshot(env, account, { remaining, grant, starts, expire
     configs(config);
     if (!own(config.accounts, account)) refuse('account-not-configured');
     const c = config.accounts[account];
-    // The ledger's own transaction lock, held across both reads and the write: no
-    // reservation, settlement or second refresh changes either file underneath it.
     const ledgerPath = resolve(config.ledger_path);
     const held = `${join(realpathSync(dirname(ledgerPath)), basename(ledgerPath))}.lock`;
     takeLock(held, env); lock = held;
@@ -589,27 +526,19 @@ export function refreshSnapshot(env, account, { remaining, grant, starts, expire
     if (!object(snapshot) || snapshot.version !== 1 || !object(snapshot.accounts)) refuse('invalid-snapshot');
     const prior = snapshot.accounts[account];
     const s = { ...(prior ?? {}) };
-    // A pull computed its figure from one grant row before awaiting HTTP; if a grant
-    // replacement landed meanwhile that figure belongs to the old grant.
-    // It also pins the reading itself, so a pull cannot overwrite an operator reading or a
-    // watermark that landed while the HTTP call was in flight.
     if (expect && (!object(prior) || Object.keys(expect).some((k) => prior[k] !== expect[k]))) refuse('grant-changed');
     if (grant !== undefined) {
       const day = (d) => {
         const t = Date.parse(`${d}T00:00:00Z`);
-        // Date.parse rolls 2026-02-30 over to March: only a date that round-trips is real.
         if (!/^\d{4}-\d{2}-\d{2}$/.test(d ?? '') || !Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== d) refuse('invalid-date');
         return Math.floor(t / 1000);
       };
-      // A new grant row: exclusive use of the org is the operator's attestation.
       Object.assign(s, { grant_usd: usd(money(grant)), starts_at: day(starts), expires_at: day(expires),
         exclusive_org: true, discrepancy: false });
     } else if (!own(snapshot.accounts, account)) refuse('missing-snapshot');
     Object.assign(s, { organization_id: c.organization_id, cycle_id: c.cycle_id });
     let left = money(remaining);
     const granted = money(s.grant_usd);
-    // Within one grant the remaining credit can only fall: a pulled figure above the row's
-    // own (a lagging or partial report) keeps the smaller, so a pull never admits more.
     if (pulled && object(prior)) { const was = money(prior.remaining_usd); if (left > was) left = was; }
     if (left > granted) refuse('unreconciled-amounts');
     const ledger = existsSync(ledgerPath) ? read(ledgerPath) : { version: 1, accounts: {} };
@@ -638,12 +567,6 @@ export function refreshSnapshot(env, account, { remaining, grant, starts, expire
   }
 }
 
-// automatic snapshot. Remaining = the row's grant minus the Admin API cost
-// report's spend since the grant start (GET /v1/organizations/cost_report, x-api-key,
-// amounts in cents as decimal strings, daily buckets, paged). The report carries no
-// promotional-vs-card field, so spend past the grant reads as zero remaining, never as
-// credit; the write goes through refreshSnapshot so the watermark and lock are shared.
-// The key is read here only (env, then a dotenv file), never printed or put on argv.
 const COST_REPORT = 'https://api.anthropic.com/v1/organizations/cost_report';
 export function adminKey(env, account) {
   const name = `ANTHROPIC_ORG_${account}_KEY`;
@@ -656,7 +579,7 @@ export function adminKey(env, account) {
       const common = execFileSync('git', ['-C', root, 'rev-parse', '--path-format=absolute', '--git-common-dir'],
         { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
       files.push(join(dirname(common), '.env'));
-    } catch { /* not a checkout: the worktree-local file only */ }
+    } catch {}
   }
   for (const file of files) {
     let text;
@@ -673,7 +596,6 @@ export function centsToMicro(amount) {
   if (typeof amount !== 'string' || !/^[0-9]{1,15}(\.[0-9]{1,12})?$/.test(amount)) refuse('invalid-cost-report');
   const [whole, fraction = ''] = amount.split('.');
   const padded = fraction.padEnd(4, '0');
-  // One cent is 10000 micro-dollars; a finer remainder rounds up (spend is never understated).
   return BigInt(whole) * 10000n + BigInt(padded.slice(0, 4)) + (/[1-9]/.test(padded.slice(4)) ? 1n : 0n);
 }
 export async function pullSnapshot(env, account, { fetchImpl = globalThis.fetch } = {}) {
@@ -724,8 +646,6 @@ export async function pullSnapshot(env, account, { fetchImpl = globalThis.fetch 
       else refuse('invalid-cost-report');
     }
     if (!complete) refuse('cost-report-too-long');
-    // The row keeps its source: a pull never turns an operator reading into one that goes
-    // stale in 600 s and refuses every launch with nothing scheduled to pull again.
     return refreshSnapshot(env, account, { remaining: usd(spent >= grant ? 0n : grant - spent), source: row.source, pulled: true,
       expect: { grant_usd: row.grant_usd, starts_at: row.starts_at, expires_at: row.expires_at, cycle_id: row.cycle_id,
         remaining_usd: row.remaining_usd, observed_at: row.observed_at, reconciled_spent_usd: row.reconciled_spent_usd } });

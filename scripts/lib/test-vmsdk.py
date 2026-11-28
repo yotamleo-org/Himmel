@@ -21,7 +21,6 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import vmsdk
 
-# --- stub keyring: every row that reaches himmel-secrets runs over this ---
 import atexit
 import tempfile
 
@@ -67,7 +66,6 @@ os.environ.update({"PATH": _KSTUB_DIR + os.pathsep + os.environ["PATH"],
                    "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + _KSTUB_DIR + "/stub-bus"})
 os.environ.pop("CREDENTIALS_DIRECTORY", None)
 os.environ.pop("HIMMEL_SECRETS_KEYRING", None)
-# Suite guard: abort unless the stubs are what resolve, so no row reaches a real keyring.
 for _n in ("secret-tool", "busctl"):
     if not (shutil.which(_n) or "").startswith(_KSTUB_DIR):
         sys.exit(f"test-vmsdk: {_n} does not resolve to the stub keyring; aborting")
@@ -80,6 +78,8 @@ _LTV_STUB.write_text(
     "if (process.env.LTV_LOG) fs.appendFileSync(process.env.LTV_LOG, process.argv.slice(2).join(' ') + '\\n');\n"
     "if (process.env.LTV_RC) process.exit(Number(process.env.LTV_RC));\n"
     f"process.stdout.write(fs.readFileSync(process.env.LTV_FILE || {json.dumps(str(_LT_FIXTURES / 'live-test-ok.json'))}, 'utf8'));\n")
+_LT_MARKED = Path(_KSTUB_DIR) / "live-test-marked.json"
+_LT_MARKED.write_text(json.dumps({"context": True, "own_keys": ["ACME-9577"], "test_project": "HTEST", "problem": None, "jira_configured": True}))
 os.environ["HIMMEL_VMSDK_JIRA_CLI"] = str(_LTV_STUB)
 os.environ.pop("HIMMEL_JIRA_LIVE_TEST", None)
 
@@ -133,11 +133,6 @@ class TestConstruction(unittest.TestCase):
         self.assertEqual(vm.os, "ubuntu")
         self.assertEqual(vm.port, 2222)
         self.assertEqual(vm.host, "127.0.0.1")
-        # ubuntu_new's registry entry carries a literal "user": "himmel"
-        # — the real guest login, which now wins over
-        # user_env's "osboxes" (see test_literal_user_wins_over_stale_env_var
-        # below for the isolated, registry-independent proof of that
-        # precedence rule).
         self.assertEqual(vm.user, "himmel")
         self.assertEqual(vm.password, "pw")
 
@@ -195,12 +190,6 @@ class TestConstruction(unittest.TestCase):
         self.assertIn("ubuntu_new", str(cm.exception))
 
     def test_missing_env_names_key(self):
-        # ubuntu_new's literal "user": "himmel" short-circuits
-        # the user_env lookup entirely, so with everything unset the FIRST
-        # env key still required is pass_env (ubuntu_vm_pass), not
-        # user_env (ubuntu_vm_user) — see the no-literal-user fixture in
-        # TestStation.test_vm_entry_back_compat_unchanged for the user_env
-        # path still raising on that key when there is no literal to bypass it.
         with mock.patch.dict(os.environ, {}, clear=True):
             with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
                 with self.assertRaises(vmsdk.VMError) as cm:
@@ -274,7 +263,6 @@ class TestLifecycleExec(unittest.TestCase):
                 calls.append(kw)
                 if "password" in kw:
                     raise paramiko.AuthenticationException("password rejected")
-                # key path: succeed
             def close(self):
                 pass
 
@@ -299,7 +287,7 @@ class TestLifecycleExec(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertTrue(rec["pty"])
         self.assertIn("sudo -S", rec["cmd"])
-        self.assertIn("pw", rec["cmd"])  # password interpolated into the wrapper
+        self.assertIn("pw", rec["cmd"])
 
 
 class TestSnapshots(unittest.TestCase):
@@ -354,9 +342,6 @@ class TestSnapshots(unittest.TestCase):
 
 class TestClone(unittest.TestCase):
     def setUp(self):
-        # Keep env live for the whole method: clone_himmel reads the PAT at call
-        # time, mirroring production where _load_dotenv_into_env() persists .env
-        # into os.environ. (A transient with-block patch would expire too early.)
         envp = mock.patch.dict(os.environ,
             {"ubuntu_vm_user": "u", "ubuntu_vm_pass": "p",
              "windows_vm_user": "u", "windows_vm_pass": "p",
@@ -471,7 +456,7 @@ class TestClone(unittest.TestCase):
         def fake_run(cmd, **kw):
             if "rev-parse" in cmd:
                 return (128, "fatal: not a git repository")
-            return (0, "")                  # dest exists, everything else would succeed
+            return (0, "")
         with mock.patch.object(vm, "run", side_effect=fake_run):
             with self.assertRaises(vmsdk.VMError) as cm:
                 vm.clone_himmel()
@@ -606,8 +591,6 @@ class TestCloneToken(unittest.TestCase):
 class TestAfterReportClones(unittest.TestCase):
     """himmel-ar-<n> resolve from the registered VM's NAT rule; user/pass come from ubuntu_new."""
 
-    # Taken from `VBoxManage showvminfo himmel-ar-2 --machinereadable` on the station:
-    # the name and Forwarding lines only.
     SHOWVMINFO_AR2 = 'name="himmel-ar-2"\nForwarding(0)="ssh,tcp,127.0.0.1,2233,,22"\n'
 
     def setUp(self):
@@ -766,17 +749,10 @@ class TestProvisionE2E(unittest.TestCase):
         self.assertEqual(rc, 0)
         argv = sr.call_args[0][0]
         self.assertIn("test-install-symmetry-vm.sh", " ".join(argv))
-        # ubuntu_new's registry entry now carries a literal "user": "himmel"
-        # — the real guest login, which wins over user_env's
-        # "osboxes" (see TestConstruction.test_literal_user_wins_over_stale_env_var).
-        self.assertIn("himmel@localhost", argv)   # NOT bare "localhost"
+        self.assertIn("himmel@localhost", argv)
         self.assertIn("2222", [str(a) for a in argv])
-        # Bash (Git Bash on Windows) mangles backslash paths — every arg PASSED TO
-        # bash (argv[1:], not the interpreter argv[0]) must be backslash-free
-        # (relative posix script path + forward-slash ident).
         for a in argv[1:]:
             self.assertNotIn("\\", str(a))
-        # cwd is THIS checkout's root (so the colocated script tests this tree).
         self.assertEqual(sr.call_args.kwargs.get("cwd"),
                          str(Path(vmsdk.__file__).resolve().parents[2]))
 
@@ -786,7 +762,6 @@ class TestProvisionE2E(unittest.TestCase):
             vm.run_e2e()
 
 
-# Real VBoxManage output captured on this station 2026-10-14.
 _SHOWVMINFO_SNAP = 'name="ubuntu_new"\nVMState="poweroff"\nCurrentSnapshotName="suite-ready-v4"\nCurrentSnapshotUUID="92a7e71a-6dbd-48a9-bda3-fc1ef1dadfc7"\n'
 _RUNNINGVMS_EMPTY = ""
 _RUNNINGVMS_UP = '"ubuntu_new" {1482f800-d810-43b9-80c9-29baa40b8c52}\n'
@@ -863,7 +838,6 @@ class TestReadback(unittest.TestCase):
                 vm.up()
 
     def test_down_runningvms_rc_nonzero_fails_loud(self):
-        # an unreadable runningvms must never read as "not running"
         vm = self._vm()
         with mock.patch.object(vmsdk.vbox, "power_off"), self._run_rc(1):
             with self.assertRaises(vmsdk.VMError):
@@ -939,7 +913,7 @@ class TestResolveSecrets(unittest.TestCase):
         self.assertEqual(os.environ.get("himmel_github_token_vm"), "dummy-pat-s0")
         log = Path(_KSTUB_LOG).read_text()
         self.assertIn("secret-tool lookup", log)
-        self.assertNotIn("dummy-pat-s0", log)  # a lookup argv carries no value
+        self.assertNotIn("dummy-pat-s0", log)
 
     def test_s0_r2_keyring_wins_over_dotenv(self):
         _kput("himmel_github_token_vm", "dummy-from-keyring")
@@ -987,7 +961,7 @@ class TestResolveSecrets(unittest.TestCase):
         boom = vmsdk.subprocess.TimeoutExpired(cmd="bash", timeout=10)
         with mock.patch.object(vmsdk.subprocess, "run", side_effect=boom) as run:
             self._assert_falls_back_to_dotenv()
-        self.assertEqual(run.call_args.kwargs.get("timeout"), 10)  # the lookup is bounded
+        self.assertEqual(run.call_args.kwargs.get("timeout"), 10)
 
     def test_a_helper_oserror_returns_nothing_and_dotenv_serves(self):
         with mock.patch.object(vmsdk.subprocess, "run", side_effect=OSError("exec failed")):
@@ -1088,11 +1062,9 @@ class TestCLI(unittest.TestCase):
                     order.attach_mock(c, "clone")
                     rc = vmsdk.main(["ubuntu_new", "clone", "main"])
         self.assertEqual(rc, 0)
-        # the proof comes first: a clone before it would put the PAT on an unproven guest
         self.assertEqual(order.mock_calls, [mock.call.proof(), mock.call.clone(ref="main")])
 
     def test_clone_refuses_a_vm_that_is_not_a_running_test_vm(self):
-        # not in `list runningvms`: the clone must stop at the proof, before any guest access
         with mock.patch.dict(os.environ,
                              {"ubuntu_vm_user": "u", "ubuntu_vm_pass": "p"}, clear=False):
             with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
@@ -1173,9 +1145,6 @@ class TestSyncRepo(unittest.TestCase):
         """Forward-slash conversion must cover both key and local_root."""
         vm = self._vm()
         argv = self._captured_argv(vm, r"C:\Users\x\himmel")
-        # The interpreter argv[0] may contain backslashes (path to bash.exe);
-        # every argument passed INSIDE bash -c must be backslash-free.
-        # The pipe string is always the last element when using bash -c form.
         pipe_str = str(argv[-1])
         self.assertNotIn("\\", pipe_str,
                          msg=f"backslash found in pipe string: {pipe_str!r}")
@@ -1390,7 +1359,7 @@ class TestSecretBoundary(unittest.TestCase):
         """A custom excludes tuple used to REPLACE the defaults, so the secrets
         crossed the boundary before the post-copy scan could refuse them."""
         pipe = self._sync_pipe(self._vm(), excludes=(".git",))
-        import shlex  # tokens, not text: shlex.quote leaves a bare --exclude=.env unquoted
+        import shlex
         toks = shlex.split(pipe)
         for g in (".env", ".env.*", "*.local.json", ".git"):
             self.assertIn("--exclude=" + g, toks)
@@ -1679,16 +1648,12 @@ class TestSecretBoundary(unittest.TestCase):
                 vm.assert_guest_clean("~", "env")
         self.assertIn("REFUSING", str(cm.exception))
 
-    # a spaced guest root is quoted, not refused; everything that could
-    # end the word or start a find option still is.
     _UNSAFE_ROOTS = ("", "a b;rm -rf x", "a b'c", "a b$x", "a b`x`", "a b\nc", "a\tb",
                      " lead", "-a b", "-quit", "~user a b", "a b|c", "a b&c", "a b(c")
 
     def test_scan_root_with_a_space_is_quoted(self):
         self.assertTrue(vmsdk.secret_scan_cmd("/tmp/a b", "env").endswith("; _s '/tmp/a b'"))
-        # the ~ stays outside the quotes so the guest shell still expands it
         self.assertTrue(vmsdk.secret_scan_cmd("~/my dir/x", "full").endswith("; _s ~/'my dir/x'"))
-        # an unspaced root stays byte-for-byte what it was
         self.assertTrue(vmsdk.secret_scan_cmd("~/x", "env").endswith("; _s ~/x"))
 
     def test_spaced_scan_root_still_refuses_unsafe_text(self):
@@ -1709,7 +1674,7 @@ class TestSecretBoundary(unittest.TestCase):
         self.assertIn("guest-path characters", str(cm.exception))
 
     def test_sync_repo_quotes_a_spaced_dest_for_the_guest_shell(self):
-        import shlex  # tokens, not text
+        import shlex
         pipe = self._sync_pipe(self._vm(), dest="~/my repo")
         remote = shlex.split(pipe)[-1]
         self.assertEqual(remote, "mkdir -p ~/'my repo' && tar xzf - -C ~/'my repo'")
@@ -1964,31 +1929,22 @@ class TestDriveClaude(unittest.TestCase):
         trust_idx  = next(i for i, c in enumerate(calls) if "ensure-workspace-trust.sh" in c)
         drive_idx  = next(i for i, c in enumerate(calls) if "timeout" in c)
 
-        # (a) trust preseed recorded BEFORE the drive command
         self.assertLess(trust_idx, drive_idx,
                         msg="trust-preseed must run before the timeout/claude drive")
 
         drive_cmd = calls[drive_idx]
 
-        # (b) billing guard: no -p or --print in the drive command
         self.assertNotIn(" -p ", drive_cmd)
         self.assertNotIn("--print", drive_cmd)
 
-        # (c) quoting: raw unescaped prompt NOT present; the drive command is a
-        # single bash -lc token whose inner string contains shlex.quote(prompt).
-        # Because the inner string is itself shlex.quote'd for the outer command,
-        # we recover the inner by splitting the outer and checking the -lc argument.
         self.assertNotIn(prompt, drive_cmd,
                          msg="raw prompt must not appear unquoted in drive command")
-        # The outer command has the form: timeout … bash -lc <single-token>
-        # shlex.split recovers the inner (unescaped) string from that token.
         outer_parts = shlex.split(drive_cmd)
         lc_idx = outer_parts.index("-lc")
-        inner_str = outer_parts[lc_idx + 1]   # the unquoted inner bash string
+        inner_str = outer_parts[lc_idx + 1]
         self.assertIn(shlex.quote(prompt), inner_str,
                       msg="shlex.quote(prompt) must appear in the -lc inner string")
 
-        # (d) absolute cwd (not the ~ form) appears in both trust and inner cd
         trust_cmd = calls[trust_idx]
         self.assertIn(abscwd, trust_cmd,
                       msg="absolute cwd must appear in trust command")
@@ -2099,12 +2055,10 @@ class TestPushFile(unittest.TestCase):
             result = vm.push_file(str(self.local), "~/handover-inbox/h.md")
         self.assertEqual(result, "/home/u/handover-inbox/h.md")
         self.assertIn("mkdir -p ~/handover-inbox", cmds[0])
-        # Uploaded bytes match the local file, but land at a TEMP name first...
         self.assertEqual(len(sftp.putfo_calls), 1)
         uploaded_bytes, tmp_remote = sftp.putfo_calls[0]
         self.assertEqual(uploaded_bytes, self.local.read_bytes())
         self.assertNotEqual(tmp_remote, "/home/u/handover-inbox/h.md")
-        # ...then posix_rename'd into place: rename target = final path.
         self.assertEqual(len(sftp.rename_calls), 1)
         rename_src, rename_dst = sftp.rename_calls[0]
         self.assertEqual(rename_src, tmp_remote)
@@ -2133,7 +2087,7 @@ class TestPushFile(unittest.TestCase):
         def fake_run(cmd, **kw):
             run_calls.append(cmd)
             if cmd.startswith("test -f"):
-                return (0, "")   # exists
+                return (0, "")
             return (0, "/home/u/handover-inbox\n")
         with mock.patch.object(vm, "run", side_effect=fake_run), \
              mock.patch.object(vm, "ssh", return_value=self._fake_client(sftp)):
@@ -2149,7 +2103,7 @@ class TestPushFile(unittest.TestCase):
         sftp = self._FakeSFTP()
         def fake_run(cmd, **kw):
             if cmd.startswith("test -f"):
-                return (1, "")   # absent
+                return (1, "")
             return (0, "/home/u/handover-inbox\n")
         with mock.patch.object(vm, "run", side_effect=fake_run), \
              mock.patch.object(vm, "ssh", return_value=self._fake_client(sftp)):
@@ -2187,7 +2141,7 @@ class TestPushFile(unittest.TestCase):
             with mock.patch.object(vm, "run") as r:
                 with self.assertRaises(vmsdk.VMError):
                     vm.push_file(str(self.local), evil)
-                r.assert_not_called()  # refused BEFORE any guest command runs
+                r.assert_not_called()
 
 
 class TestTriggerClaude(unittest.TestCase):
@@ -2233,7 +2187,7 @@ class TestTriggerClaude(unittest.TestCase):
         vm = self._vm()
         other_dir = Path(self.tmp) / "other-bucket"
         other_dir.mkdir()
-        other = other_dir / self.local.name   # SAME basename, different source
+        other = other_dir / self.local.name
         other.write_text("# other handover\n")
         remotes = []
         def fake_push(local, remote, **kw):
@@ -2260,11 +2214,11 @@ class TestTriggerClaude(unittest.TestCase):
         with mock.patch.object(vm, "push_file", side_effect=fake_push), \
              mock.patch.object(vm, "run", return_value=(0, "armed")):
             vm.trigger_claude(str(self.local), when="22:30")
-            vm.trigger_claude(str(self.local), when="22:30")   # same content
+            vm.trigger_claude(str(self.local), when="22:30")
             self.local.write_text("# handover EDITED\n")
-            vm.trigger_claude(str(self.local), when="23:30")   # edited content
-        self.assertEqual(remotes[0], remotes[1])       # idempotent retry
-        self.assertNotEqual(remotes[0], remotes[2])    # edit -> new path
+            vm.trigger_claude(str(self.local), when="23:30")
+        self.assertEqual(remotes[0], remotes[1])
+        self.assertNotEqual(remotes[0], remotes[2])
 
     def test_scheduled_edited_source_keeps_same_source_key(self):
         """An edited source gets a new guest path, but the
@@ -2292,7 +2246,7 @@ class TestTriggerClaude(unittest.TestCase):
         with mock.patch.object(vm, "push_file", return_value="/h/x.md"), \
              mock.patch.object(vm, "drive_claude", return_value=(124, "Killed")) as dc:
             rc, out = vm.trigger_claude(str(self.local), cwd="~/himmel", timeout=42)
-        self.assertEqual(rc, 124)  # timeout kill passes through, not raised
+        self.assertEqual(rc, 124)
         self.assertEqual(dc.call_args.kwargs.get("timeout"), 42)
         self.assertEqual(dc.call_args.kwargs.get("cwd"), "~/himmel")
 
@@ -2308,11 +2262,9 @@ class TestTriggerClaude(unittest.TestCase):
             rc, out = vm.trigger_claude(str(self.local), when="22:30")
         self.assertEqual(rc, 0)
         joined = "\n".join(cmds)
-        self.assertIn("arm-resume.sh", joined)          # never a hand-rolled scheduler
+        self.assertIn("arm-resume.sh", joined)
         self.assertIn("--time 22:30", joined)
         self.assertIn("--handover /home/u/handover-inbox/next-session-1.md", joined)
-        # codex-adv CR: no --force — arm-resume's dedup/collision checks must
-        # stay live so a re-trigger cannot silently replace a pending job.
         self.assertNotIn("--force", joined)
 
     def test_scheduled_long_gap_forwards_flag(self):
@@ -2340,7 +2292,7 @@ class TestTriggerClaude(unittest.TestCase):
         with mock.patch.object(vm, "push_file") as pf:
             with self.assertRaises(vmsdk.VMError) as cm:
                 vm.trigger_claude(str(self.local), long_gap=True)
-            pf.assert_not_called()  # rejected before the handover is pushed
+            pf.assert_not_called()
         self.assertIn("long_gap", str(cm.exception))
 
     def test_scheduled_without_cwd_omits_cwd_flag(self):
@@ -2417,7 +2369,7 @@ class TestTriggerClaude(unittest.TestCase):
                  mock.patch.object(vm, "run") as r:
                 with self.assertRaises(vmsdk.VMError):
                     vm.trigger_claude(str(self.local), cwd=evil)
-                pf.assert_not_called()  # refused before the handover is pushed
+                pf.assert_not_called()
                 r.assert_not_called()
 
 
@@ -2509,11 +2461,7 @@ class TestStation(unittest.TestCase):
         reg_path = self._write_registry({"teststation": spec})
         return vmsdk.VM("teststation", registry_path=reg_path)
 
-    # --- construction ---
     def test_station_resolves_fields_no_env_needed(self):
-        # Clear every env var EXCEPT the HOME var expanduser() itself relies
-        # on — the point of this test is that a station needs no VM creds
-        # (ubuntu_vm_user etc.), not that expanduser() stops working.
         keep = {"HOME": os.environ["HOME"]} if "HOME" in os.environ else {}
         with mock.patch.dict(os.environ, keep, clear=True):
             vm = self._vm()
@@ -2523,8 +2471,6 @@ class TestStation(unittest.TestCase):
         self.assertIsNone(vm.port)
         self.assertIsNone(vm.password)
         self.assertEqual(vm.user, "testuser")
-        # repo_path is expanduser'd at construction so a tilde form (the
-        # portable shape a registry entry should use) resolves usably.
         self.assertEqual(vm.repo_path, os.path.expanduser("~/repo/himmel"))
 
     def test_station_missing_host_raises(self):
@@ -2556,7 +2502,6 @@ class TestStation(unittest.TestCase):
         self.assertEqual(vm.password, "pw")
         self.assertIsNone(vm.repo_path)
 
-    # --- ssh() alias resolution / key auth ---
     def test_ssh_resolves_alias_via_ssh_config_key_auth(self):
         vm = self._vm()
         ssh_config_text = (
@@ -2608,7 +2553,7 @@ class TestStation(unittest.TestCase):
              mock.patch.object(paramiko, "SSHClient", return_value=fake):
             vm.ssh()
         self.assertEqual(fake.kw["hostname"], "teststation")
-        self.assertEqual(fake.kw["username"], "testuser")   # registry user, no ssh_config override
+        self.assertEqual(fake.kw["username"], "testuser")
         self.assertEqual(fake.kw["port"], 22)
         self.assertNotIn("password", fake.kw)
 
@@ -2636,7 +2581,6 @@ class TestStation(unittest.TestCase):
         self.assertIn("vms.json", msg)
         self.assertIn("~/.ssh/config", msg)
 
-    # --- run() command construction: alias-reached, no password env ---
     def test_run_uses_station_ssh_no_password(self):
         vm = self._vm()
         fake = _FakeClient(rc=0, out="hi\n", err="")
@@ -2644,9 +2588,8 @@ class TestStation(unittest.TestCase):
             rc, out = vm.run("echo hi")
         self.assertEqual(rc, 0)
         self.assertIn("hi", out)
-        self.assertIsNone(vm.password)   # never set for a station
+        self.assertIsNone(vm.password)
 
-    # --- sync_repo: alias branch, no port/-i/loopback ---
     def test_sync_repo_station_uses_alias_no_port_no_key_flag(self):
         vm = self._vm()
         calls = []
@@ -2658,8 +2601,8 @@ class TestStation(unittest.TestCase):
             vm.sync_repo(r"C:\Users\x\himmel")
         pipe = " ".join(str(a) for a in calls[0])
         self.assertIn("teststation", pipe)
-        self.assertNotIn("ssh -p", pipe)     # no port flag on the ssh invocation
-        self.assertNotIn("-i ", pipe)        # no explicit identity flag
+        self.assertNotIn("ssh -p", pipe)
+        self.assertNotIn("-i ", pipe)
         self.assertNotIn("@127.0.0.1", pipe)
         self.assertIn("BatchMode=yes", pipe)
 
@@ -2693,7 +2636,6 @@ class TestStation(unittest.TestCase):
         self.assertNotIn("@teststation", pipe)
         self.assertIn("teststation", pipe)
 
-    # --- lifecycle ops are VM-only: stations raise the typed error ---
     def test_lifecycle_ops_raise_station_lifecycle_error(self):
         vm = self._vm()
         ops = [
@@ -2754,7 +2696,6 @@ class TestGuestExec(unittest.TestCase):
         return f'name="ubuntu_new"\n{fixture_line}\n'
 
     def _real_forward(self):
-        # the NAT rule line of a real `showvminfo --machinereadable`, kept in the fixture
         return _GE_FIXTURE.read_text().splitlines()[1]
 
     def test_runs_in_a_running_vm_with_a_matching_loopback_forward(self):
@@ -2799,7 +2740,7 @@ class TestGuestExec(unittest.TestCase):
         r.assert_not_called()
 
     def test_port_that_is_not_the_vms_nat_forward_refused(self):
-        vm = self._vm(port=2222)   # registry says 2222, VirtualBox forwards 2235
+        vm = self._vm(port=2222)
         with mock.patch.object(vmsdk, "_running_vms", return_value=["ubuntu_new"]), \
              mock.patch.object(vmsdk.vbox, "_info", return_value=self._showvminfo(self._real_forward())), \
              mock.patch.object(vm, "run") as r:
@@ -2926,8 +2867,8 @@ class TestLiveTestMarker(unittest.TestCase):
         return rec["cmd"], err.getvalue()
 
     def test_a_marked_host_exports_the_marker_before_the_guest_command(self):
-        sent, _ = self._sent(self._vm(), LTV_FILE=str(_LT_FIXTURES / "live-test-marked.json"))
-        self.assertEqual(sent, "export HIMMEL_JIRA_LIVE_TEST=HIMMEL-9577; ls")
+        sent, _ = self._sent(self._vm(), LTV_FILE=str(_LT_MARKED))
+        self.assertEqual(sent, "export HIMMEL_JIRA_LIVE_TEST=ACME-9577; ls")
 
     def test_no_own_keys_export_none(self):
         sent, _ = self._sent(self._vm(), LTV_FILE=str(_LT_FIXTURES / "live-test-marked-none.json"))
@@ -2939,13 +2880,13 @@ class TestLiveTestMarker(unittest.TestCase):
         self.assertEqual(err, "")
 
     def test_a_sudo_command_carries_the_marker_inside_the_sudo_shell(self):
-        sent, _ = self._sent(self._vm(), "apt-get update", sudo=True, LTV_FILE=str(_LT_FIXTURES / "live-test-marked.json"))
+        sent, _ = self._sent(self._vm(), "apt-get update", sudo=True, LTV_FILE=str(_LT_MARKED))
         self.assertIn("sudo -S bash -c", sent)
-        self.assertIn("export HIMMEL_JIRA_LIVE_TEST=HIMMEL-9577; apt-get update", sent)
+        self.assertIn("export HIMMEL_JIRA_LIVE_TEST=ACME-9577; apt-get update", sent)
 
     def test_the_verb_failing_forwards_the_own_env_marker_and_notes_it_on_stderr(self):
-        sent, err = self._sent(self._vm(), LTV_RC="1", HIMMEL_JIRA_LIVE_TEST="HIMMEL-1")
-        self.assertEqual(sent, "export HIMMEL_JIRA_LIVE_TEST=HIMMEL-1; ls")
+        sent, err = self._sent(self._vm(), LTV_RC="1", HIMMEL_JIRA_LIVE_TEST="ACME-1")
+        self.assertEqual(sent, "export HIMMEL_JIRA_LIVE_TEST=ACME-1; ls")
         self.assertIn("live-test", err)
 
     def test_the_verb_failing_with_no_own_env_marker_sends_unchanged_and_notes_it(self):
@@ -2959,13 +2900,13 @@ class TestLiveTestMarker(unittest.TestCase):
 
     def test_the_verb_is_asked_once_per_process(self):
         vm = self._vm()
-        self._sent(vm, LTV_FILE=str(_LT_FIXTURES / "live-test-marked.json"))
-        sent, _ = self._sent(vm, "pwd", LTV_FILE=str(_LT_FIXTURES / "live-test-marked.json"))
-        self.assertEqual(sent, "export HIMMEL_JIRA_LIVE_TEST=HIMMEL-9577; pwd")
+        self._sent(vm, LTV_FILE=str(_LT_MARKED))
+        sent, _ = self._sent(vm, "pwd", LTV_FILE=str(_LT_MARKED))
+        self.assertEqual(sent, "export HIMMEL_JIRA_LIVE_TEST=ACME-9577; pwd")
         self.assertEqual(self.verb_log.read_text().splitlines(), ["live-test --json"])
 
     def test_a_windows_guest_command_is_sent_unchanged(self):
-        sent, _ = self._sent(self._vm("win11_base_himmel"), "whoami", LTV_FILE=str(_LT_FIXTURES / "live-test-marked.json"))
+        sent, _ = self._sent(self._vm("win11_base_himmel"), "whoami", LTV_FILE=str(_LT_MARKED))
         self.assertEqual(sent, "whoami")
 
     def test_guest_exec_sends_the_marked_command_and_logs_it_as_sent(self):
@@ -2978,13 +2919,13 @@ class TestLiveTestMarker(unittest.TestCase):
                 rec["cmd"] = c
                 return (None, _FakeStream("", 0), _FakeStream(""))
 
-        with mock.patch.dict(os.environ, {"LTV_FILE": str(_LT_FIXTURES / "live-test-marked.json")}, clear=False), \
+        with mock.patch.dict(os.environ, {"LTV_FILE": str(_LT_MARKED)}, clear=False), \
              mock.patch.object(vmsdk, "_running_vms", return_value=["ubuntu_new"]), \
              mock.patch.object(vmsdk.vbox, "_info", return_value='name="ubuntu_new"\n' + _GE_FIXTURE.read_text().splitlines()[1] + "\n"), \
              mock.patch.object(vm, "ssh", return_value=_FakeC()):
             vm.guest_exec("ls")
-        self.assertEqual(rec["cmd"], "export HIMMEL_JIRA_LIVE_TEST=HIMMEL-9577; ls")
-        self.assertEqual(json.loads(self.log.read_text().splitlines()[0])["cmd"], "export HIMMEL_JIRA_LIVE_TEST=HIMMEL-9577; ls")
+        self.assertEqual(rec["cmd"], "export HIMMEL_JIRA_LIVE_TEST=ACME-9577; ls")
+        self.assertEqual(json.loads(self.log.read_text().splitlines()[0])["cmd"], "export HIMMEL_JIRA_LIVE_TEST=ACME-9577; ls")
 
 
 class TestGuestUsage(unittest.TestCase):
@@ -3067,7 +3008,7 @@ class TestGuestUsage(unittest.TestCase):
             with mock.patch("builtins.print") as p:
                 rc = vmsdk.main(["ubuntu_new", "usage"])
         self.assertEqual(rc, 0)
-        p.assert_called_with("unknown")   # the reason goes to stderr first; the answer is the last print
+        p.assert_called_with("unknown")
 
 
 def _ubuntu_up():
@@ -3095,17 +3036,15 @@ class TestLiveUbuntu(unittest.TestCase):
         snap = "vmsdk_test_tmp"
         vm = vmsdk.VM("ubuntu_new")
         vm.up()
-        # Re-run tolerant: drop a leaked snapshot from a prior failed run first.
         if snap in vm.snapshots():
             _vbox._run("snapshot", "ubuntu_new", "delete", snap)
         vm.snapshot(snap)
         try:
-            result = vm.baseline(snap)  # snapshot exists -> restore path
+            result = vm.baseline(snap)
             self.assertEqual(result, "restored")
         finally:
             rc, out = _vbox._run("snapshot", "ubuntu_new", "delete", snap)
             vm.close()
-            # Surface a cleanup failure instead of leaking the snapshot silently.
             self.assertEqual(rc, 0, f"snapshot cleanup failed: {out[-200:]}")
 
 

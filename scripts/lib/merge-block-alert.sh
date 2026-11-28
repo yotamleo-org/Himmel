@@ -51,8 +51,6 @@ _mba_operator_chat() {
 _mba_send() {
     local chat="$1" text="$2" kind="${3:-}"
     _MBA_REFUSED=0
-    # One 30 s bound for the seam and the bun send alike; no GNU
-    # timeout (stock macOS) runs both unbounded.
     local tmo=""
     command -v timeout >/dev/null 2>&1 && tmo="timeout -k 5 ${MERGE_BLOCK_ALERT_TIMEOUT_SECS:-30}"
     if [ -n "${MERGE_BLOCK_ALERT_CMD:-}" ]; then
@@ -65,8 +63,6 @@ _mba_send() {
         return 0
     fi
     command -v bun >/dev/null 2>&1 || return 1
-    # A test on the station never pages the operator. Only exit 77 stops the send: a missing or
-    # crashing guard must never cost a real alert.
     local guard_rc=0
     bash "$_MBA_LIB_DIR/test-run-guard" check --quiet --tool bun merge-block-alert || guard_rc=$?
     [ "$guard_rc" != 77 ] || { _MBA_REFUSED=1; return 0; }
@@ -102,7 +98,6 @@ merge_block_alert() {
     mkdir -p "$(_mba_sentinel_dir)" 2>/dev/null || return 0
     local sentinel
     sentinel=$(_mba_sentinel_path "$repo" "$pr" "$head") || return 0
-    # Atomic create: the loser of a race sees the file and stays silent.
     ( set -o noclobber; : > "$sentinel" ) 2>/dev/null || return 0
 
     local chat
@@ -133,38 +128,6 @@ merge_block_alert() {
     esac
 }
 
-# merge_watch_alert — the alert for a MID-WORK check-ci red (this
-# worker's own CI watch, not an actual merge attempt). merge_block_alert above is
-# unchanged and still called directly by merge-on-green.sh/pr-merge.sh for a
-# genuinely refused merge, so those always DM the operator regardless of
-# chief context.
-#
-# --red marks a red check-ci saw (a required check ran and FAILED). A pre-GO --red call whose head is an ancestor of this
-# checkout's HEAD is the author's own watch: it prints the MERGE-BLOCKED line with "(your own PR's watch: not sent)",
-# records <key>.author once (lane=leg|unmarked cwd= at=) and sends nothing. A chief-spawned worker's other pre-GO --red
-# stops the same way, unsent; its pre-GO call without --red falls through to merge_block_alert. The chief route below
-# applies ONLY post-GO (MERGE_WATCH_POST_GO=1, set by merge-on-green.sh around its check-ci call).
-#
-# When this worker is chief-spawned (chief_worker(), from go-gate.sh) AND its
-# chief's session name is known (HIMMEL_CONSOLE_NAME — exported into every
-# worker by the launcher since the launcher gained that export), the alert is appended to that
-# chief's own bridge inbox instead: the chief is already watching the PR,
-# so an operator page mid-work is a false alarm. No chief name, or the
-# chief's inbox was never armed (routeToConsole's own rule in
-# scripts/telegram/chief-route.ts: append only to a file that already
-# exists, never create one) -> falls through to merge_block_alert, i.e.
-# today's behaviour, one operator DM.
-#
-#   merge_watch_alert [--red] <owner/repo> <pr-number> <head-sha> <rule text...>
-#
-# Always returns 0. Dedupe: a SEPARATE sentinel per (repo, PR, head) from
-# merge_block_alert's own (suffixed .watch), so a chief-routed watch alert
-# never suppresses a later real merge-refusal operator DM for the same head,
-# and vice versa.
-#
-# Seam: MERGE_WATCH_ALERT_BRIDGE_ROOT overrides BRIDGE_ROOT for the chief
-# inbox path only (hermetic suites; a caller who can set this can already set
-# PATH).
 _mba_chief_inbox_path() {
     local root="$1" name="$2"
     [ -n "$name" ] || return 1
@@ -175,18 +138,6 @@ _mba_chief_inbox_path() {
     printf '%s/consoles/%s.md' "$root" "$name"
 }
 
-# Append $2 (no trailing newline) to file $1 ONLY if it already
-# exists — an O_WRONLY|O_APPEND open with NO O_CREAT, so a route attempt
-# against an inbox deleted moments earlier can never recreate it (a separate
-# `[ -f ]` check followed by `>>` has a TOCTOU window: `>>` implies O_CREAT,
-# so a deletion between the two silently recreates the file and reports
-# delivery). Bash has no redirection operator that opens
-# append-only-without-create (`>>` and `<>` both imply O_CREAT), so this
-# shells out to node. No node found is treated the same as ENOENT: "not
-# delivered". Mirrors bus.ts's appendIfExists(file, line): the newline is
-# added HERE, not by the caller — a `line=$(printf ...)` capture already
-# strips any trailing newline the caller embedded, so a caller-supplied
-# newline can never survive the shell round-trip.
 _mba_append_if_exists() {
     local file="$1" line="$2" node
     # shellcheck source=./resolve-node.sh
@@ -214,10 +165,6 @@ _mba_append_if_exists() {
     ' 2>/dev/null
 }
 
-# Mirrors scripts/telegram/chief-route.ts's consoleInboxPath + routeToConsole
-# (bash-native: this lib is sourced by plain-bash callers, not bun). The open
-# itself is the existence check (see _mba_append_if_exists above) — there is
-# no separate check-then-act step left to race.
 _mba_route_chief() {
     local repo="$1" pr="$2" name="$3" text="$4"
     local root file
@@ -225,10 +172,9 @@ _mba_route_chief() {
         return 0
     fi
     root="${MERGE_WATCH_ALERT_BRIDGE_ROOT:-${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}}"
-    # A test on the station never writes a real bridge inbox; only exit 77 stops the route.
     local guard_rc=0
     bash "$_MBA_LIB_DIR/test-run-guard" check --quiet merge-watch-route "$root" || guard_rc=$?
-    [ "$guard_rc" != 77 ] || return 1   # refused, not delivered: merge_watch_alert drops its sentinel and falls through
+    [ "$guard_rc" != 77 ] || return 1
     file=$(_mba_chief_inbox_path "$root" "$name") || return 1
     local folded
     folded=$(printf '%s' "$text" | tr '\n' ' ')
@@ -278,15 +224,9 @@ merge_watch_alert() {
                 fi
                 rm -f "$key" 2>/dev/null
             elif [ -e "$key" ]; then
-                # Sentinel already exists: already alerted for this
-                # (repo, pr, head) — dedup, stay silent (no fallback).
                 echo "MERGE-BLOCKED ${repo}#${pr} @${short:-unknown-head}: ${rule}" >&2
                 return 0
             fi
-            # Sentinel create failed for a reason OTHER than already
-            # existing (unwritable dir, disk full, ...): unknown alert
-            # state, so fall through to merge_block_alert below rather
-            # than silently dropping the alert.
         fi
     fi
 

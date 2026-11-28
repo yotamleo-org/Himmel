@@ -23,8 +23,6 @@ function refuse(message) {
   return err;
 }
 
-// Strips only the trailing newline, as the shell twin's $(git config --get …)
-// does: a padded value (" local ") must reach the validation untrimmed.
 function git(args, { cwd, env }) {
   try {
     return execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\n+$/, '');
@@ -37,7 +35,6 @@ function opts(o = {}) {
   return { cwd: o.cwd || process.cwd(), env: o.env || process.env };
 }
 
-// Same rules as forge.sh _forge_origin_host and project-mode.sh.
 export function originHost(url) {
   const u = String(url || '').toLowerCase();
   let authority = '';

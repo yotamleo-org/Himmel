@@ -324,7 +324,6 @@ printf '%s\n' '. gh-quota.sh; ghq_scan_gate main graphql x' > "$W/i1-bad.sh"
 check "I1 control: a gate that names ghq_scan_gate is caught" "ghq_scan_gate " "$(names_i1 "$W/i1-bad.sh")"
 printf '%s\n' 'cat "$HIMMEL_QUOTA_DIR/quota.tsv"' > "$W/i1-bad2.sh"
 check "I1 control: a gate that names quota.tsv is caught" "quota.tsv " "$(names_i1 "$W/i1-bad2.sh")"
-# the words are built from halves so this suite's own text is not a bash-4 form
 K_MAP="map""file"; K_READ="read""array"; K_LOCK="f""lock"; K_ASSOC="declare"" -A"; K_DATE="date"" -d"
 lint32() {
     grep -vE '^[[:space:]]*#' "$1" | grep -oE "(^|[^[:alnum:]_])($K_MAP|$K_READ|$K_LOCK)([^[:alnum:]_]|\$)|$K_ASSOC|$K_DATE" \

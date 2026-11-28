@@ -24,20 +24,6 @@
 #   KEPT_COMMANDS       — filtered command list (may be empty)
 
 render_session_note() {
-    # Summary: distil the last assistant turn into its first 4 substantive lines.
-    # The opening lines are often throwaway preamble — a reaction to an injected
-    # system reminder ("I'll ignore the TaskCreate reminder…") or a bare
-    # acknowledgment ("Sure.", "Got it.") — not a distillation.
-    # Drop those LEADING meta lines, then take the first few substantive lines.
-    # The reminder match requires `reminder` to CO-OCCUR with the injected
-    # `TaskCreate` marker (or the literal `system-reminder` tag), so it drops a
-    # reaction line ("I'll ignore the TaskCreate reminder…") but NOT a substantive
-    # line that merely names one token (e.g. "TaskCreate was wired into the queue"
-    # or "Reminder banner implemented"). Case-insensitive + trailing-whitespace-
-    # tolerant.
-    # Crystallization (when claude is available) is the real quality path; this
-    # only sharpens the mechanical fallback, and never drops content once a
-    # substantive line begins.
     local summary=""
     if [ -n "${LAST_ASSISTANT:-}" ]; then
         summary="$(printf '%s\n' "$LAST_ASSISTANT" | awk '
@@ -48,10 +34,6 @@ render_session_note() {
         ' | head -n 4)"
     fi
     if [ -z "$summary" ]; then
-        # A thinking/tool-only session (no final prose turn) still did real work —
-        # surface the command activity instead of claiming the transcript was
-        # unavailable. Only fall back to "unavailable" when there is
-        # genuinely nothing.
         if [ -n "${KEPT_COMMANDS:-}" ]; then
             local _ncmd
             _ncmd="$(printf '%s\n' "$KEPT_COMMANDS" | awk 'NF' | wc -l | tr -d ' ')"
@@ -64,7 +46,6 @@ render_session_note() {
     local preamble
     preamble="Auto-captured Claude Code session in repo [[${REPO_NAME}]] on branch \`${BRANCH}\`. Filed by the end-session-wiki hook (epic #7 / task #26)."
 
-    # Files section
     local files_section=""
     if [ "${FILES_COUNT:-0}" -eq 0 ]; then
         files_section="_None._"
@@ -81,7 +62,6 @@ render_session_note() {
         fi
     fi
 
-    # Commands fenced block
     local cmds_section
     cmds_section='```bash'
     if [ -n "${KEPT_COMMANDS:-}" ]; then
@@ -91,7 +71,6 @@ ${KEPT_COMMANDS}"
     cmds_section="${cmds_section}
 \`\`\`"
 
-    # Raw conversation callout
     local raw_section=""
     if [ "${TRANSCRIPT_READABLE:-0}" -eq 1 ] && [ -n "${LAST_ASSISTANT:-}" ]; then
         local raw_body

@@ -21,7 +21,6 @@ export function makeTmpDir(prefix) {
         try {
           rmSync(d, { recursive: true, force: true });
         } catch {
-          /* best-effort cleanup */
         }
       }
     });

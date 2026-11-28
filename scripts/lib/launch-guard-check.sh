@@ -55,7 +55,6 @@ is_state_repo() {
   return 1
 }
 
-# Trust anchor (A20): HIMMEL_REPO, else the primary checkout of this script's tree.
 anchor="${HIMMEL_REPO:-}"
 if [ -z "$anchor" ]; then
   common="$(git -C "$HERE" rev-parse --git-common-dir 2>/dev/null)" || common=""
@@ -82,9 +81,6 @@ fi
 
 top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || top=""
 
-# settings_on_main_history <file>: is the file byte-equal to a .claude/settings.json blob on
-# the anchor's origin/main (else main) at or after the folder's merge-base with it? Git
-# plumbing against the ANCHOR repo only; the candidate file is hashed, never run or parsed.
 settings_on_main_history() {
   local f="$1" ref="" r mb head want
   for r in refs/remotes/origin/main refs/heads/main; do
@@ -100,7 +96,7 @@ settings_on_main_history() {
     git -C "$anchor" rev-parse --verify -q "$mb:.claude/settings.json" 2>/dev/null
     git -C "$anchor" log --format= --raw --no-abbrev "$mb..$ref" -- .claude/settings.json 2>/dev/null \
       | awk '/^:/ { print $4 }'
-  } | grep -xF "$want" >/dev/null  # no -q: an early-exiting grep would SIGPIPE the writers under pipefail
+  } | grep -xF "$want" >/dev/null
 }
 
 hooks_added_by_branch() {
@@ -121,11 +117,6 @@ hooks_added_by_branch() {
       done
 }
 
-# Layer P: a himmel tree must pass P, with no fallback to U. The file judged is the one the
-# session loads, <dir>/.claude/settings.json (a subdirectory without one is refused). P passes
-# when the anchor's own checker finds nothing to rewrite once the branch's added hooks are set
-# aside, or when the file is byte-equal to a
-# blob main carried since the folder's merge-base (a worktree cut before main added hooks).
 if [ -n "$top" ] && [ -f "$top/scripts/hooks/wire-hook-bash.mjs" ]; then
   settings="$dir/.claude/settings.json"
   if [ "$dir" != "$top" ] && [ ! -f "$settings" ]; then
@@ -142,7 +133,6 @@ if [ -n "$top" ] && [ -f "$top/scripts/hooks/wire-hook-bash.mjs" ]; then
   refuse "himmel hook chain differs from main (rebase onto main, or launch with UNGUARDED_LAUNCH_OK=1)"
 fi
 
-# Layer U.
 [ -n "$top" ] || refuse "not a git work tree"
 primary="$(primary_checkout_root "$dir" 2>/dev/null)" || primary=""
 [ -n "$primary" ] || refuse "not a git work tree"

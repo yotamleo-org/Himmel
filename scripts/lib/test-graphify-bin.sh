@@ -39,9 +39,6 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/hermetic-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/hermetic-path.sh"
-# The stub uv below reads UV_TOOL_BIN_DIR as "this is the scoped staging
-# install", and the platform seam picks the update strategy --
-# neither may leak in from the operator's shell.
 unset UV_TOOL_BIN_DIR GRAPHIFY_PLATFORM_OVERRIDE GRAPHIFY_MCP_HOLDER_DETAILS
 
 pass=0
@@ -57,49 +54,22 @@ assert() {
   fi
 }
 
-# link_hermetic_tool() calls the sourcing suite's `fail`. Distinct from the
-# `fail` COUNTER above (bash keeps functions and variables in separate
-# namespaces): a missing prerequisite is not an assertion failure to be tallied,
-# it means the hermetic PATH cannot be built at all, so it aborts loudly.
 fail() { echo "  FATAL: $*" >&2; exit 1; }
 
 tmpdir="$(mktemp -d -t graphify-bin.XXXXXX)"
-# The claude skill lands in the marketplace plugin dir; never let a case that
-# forgets its own GRAPHIFY_PLUGIN_DIR write into the real checkout.
 unset CLAUDE_CONFIG_DIR
 export GRAPHIFY_PLUGIN_DIR="$tmpdir/default-gplug"
-# holder_pid: the ONE live process the holder test spawns. Reaped
-# by its exact pid on any exit, never by pattern.
 holder_pid=""
 trap '[ -n "$holder_pid" ] && kill "$holder_pid" 2>/dev/null; rm -rf "$tmpdir"' EXIT
 
-# ── Hermetic tool floor ───────────────────────────────────────
-# scrub_path drops every PATH dir carrying a scrubbed tool WHOLESALE. Where a
-# distro packages the scrubbed tool into /usr/bin (Arch ships uv, node and
-# python3 there; graphify installs to ~/.local/bin), that takes bash and the
-# coreutils down with it and the scrubbed PATH resolves NOTHING -- not even the
-# interpreter, so every hermetic `bash -c` dies at rc 127 before running a line
-# of the target. hermetic-path.sh's header states the contract this suite was
-# breaking: link bash + every tool the target needs into a stub dir BEFORE the
-# scrub, then prepend that dir on every hermetic invocation. Same class as
-# the node and bun stubs.
-#
-# UTILS is the measured floor, not a guess: a logging-shim dir over the whole
-# suite recorded which binaries each scrub site actually reaches for. Re-derive
-# it the same way after adding cases that shell out -- shim every candidate to
-# `printf <name> >>log; exec <real> "$@"`, point the scrub sites at the shim
-# dir, and read the log.
 HERMETIC_UTILS="bash env cat chmod cp dirname grep head mkdir mktemp mv rm sed uname"
 
-# Engines are linked only where the site does not deliberately scrub them, and
-# only if the host actually has them -- a box without `python` is a legitimate
-# machine state, not a missing suite prerequisite.
-link_engine_if_present() { # $1 = engine, $2 = dest dir
+link_engine_if_present() {
   command -v "$1" >/dev/null 2>&1 && link_hermetic_tool "$1" "$2"
   return 0
 }
 
-build_hermetic_bin() { # $1 = dest dir, $2.. = engines to admit beyond UTILS
+build_hermetic_bin() {
   local _dir="$1"; shift
   local _t
   mkdir -p "$_dir"
@@ -107,26 +77,14 @@ build_hermetic_bin() { # $1 = dest dir, $2.. = engines to admit beyond UTILS
   for _t in "$@"; do link_engine_if_present "$_t" "$_dir"; done
 }
 
-# Base PATH carrying neither a real `uv` nor a real `graphify`. Everything else
-# the machine has stays reachable -- including the node/python engines, which
-# this site does NOT scrub.
 base_path="$(scrub_path "$PATH" uv graphify)"
 
-# Two floors, because some cases need `uv` absent:
-#   $stub_dir/bin — floor + the stub `uv` written further down. Prepended by
-#                   every case that wants a working (stubbed) uv.
-#   $utils_bin    — floor only. Prepended by the cases whose whole point is that
-#                   NO uv resolves (no-uv WARN path, the mcp-probe cases).
 stub_dir="$tmpdir/stub"
 build_hermetic_bin "$stub_dir/bin" node python3 python
 utils_bin="$tmpdir/utils-bin"
 build_hermetic_bin "$utils_bin" node python3 python
 
-# The pinned version the committed resolver installs (env override cleared so we
-# read the committed default). Tests derive from this so a pin bump never breaks
-# them: "our" install uses this version; foreign installs use a guaranteed-different one.
 pinned_ver="$(env -u GRAPHIFY_VERSION bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_version')"
-# The stub uv reports this version for an install from the fork git ref.
 export STUB_UV_GIT_VERSION="$pinned_ver"
 
 echo "[test-graphify-bin] graphify_install_hint (yotamleo-org/graphify fork pinned by commit sha)"
@@ -148,24 +106,13 @@ assert "hint binds the patched mcp floor, single-quoted (the extras do not pull 
   grep -qF -- "--with 'mcp>=1.30.0,<3' '" <<<"$hint"
 
 echo "[test-graphify-bin] pin policy: the configured version IS a semver, not a movable ref"
-# `latest`/a branch/a bare tag would be non-reproducible; a published PyPI version
-# is immutable. This pins the POLICY so a future 'bump the pin' change that swaps
-# in `latest` or a non-version string fails here.
 # shellcheck disable=SC2016
-# Single quotes intentional -- $1 expands inside the spawned bash -c subshell.
 assert "default GRAPHIFY_VERSION is a semver (X.Y.Z...)" \
   bash -c 'printf "%s" "$1" | grep -qE "^[0-9]+\.[0-9]+\.[0-9]+"' _ "$pinned_ver"
 # shellcheck disable=SC2016
 assert "default pin is a fork build stamp (X.Y.Z+himmel.N)" \
   bash -c 'printf "%s" "$1" | grep -qE "^[0-9]+\.[0-9]+\.[0-9]+\+himmel\.[0-9]+$"' _ "$pinned_ver"
 
-# The 0.9.94+himmel.2 fork build is the first whose pyproject extras and uv.lock
-# carry the patched floors; 0.9.94+himmel.4 is the first whose uv.lock also has no
-# Critical or High advisory (pillow 13, cryptography 50, pypdf 6.19+, soupsieve
-# 2.8.4+). What a `uv tool install` of the default spec binds:
-# anyio and certifi through the [ollama] extra, and mcp through the `--with`
-# requirement. pillow, pyjwt, urllib3 and fsspec are floored only in the fork's
-# uv.lock and its other extras, which this install path does not request.
 # shellcheck disable=SC2016
 assert "default pin is at or past the advisory-free lock fork build 0.9.94+himmel.4" \
   bash -c '. "$1/graphify-bin.sh"; ! _graphify_version_lt "$2" "0.9.94+himmel.4"' _ "$SCRIPT_DIR" "$pinned_ver"
@@ -180,37 +127,10 @@ assert "hint honors GRAPHIFY_FORK_REF override" grep -q 'yotamleo-org/graphify@a
 
 echo "[test-graphify-bin] has_graphify is presence-only"
 noreal_home="$tmpdir/noreal"; mkdir -p "$noreal_home"
-# $utils_bin gives a working interpreter with no graphify (and no uv), and the
-# HG sentinel PROVES has_graphify ran and returned false rather than inferring
-# it from an exit code. This control was VACUOUS on both counts:
-# bash itself was unresolvable, so the subshell died at rc 127 and the old
-# `rc -ne 0` assertion passed without has_graphify ever executing. Asserting on
-# rc cannot tell "has_graphify said no" from "the subshell never reached it";
-# proving execution needs no enumeration of the failure modes that skip it.
 noreal_out=$(PATH="$utils_bin:$base_path" HOME="$noreal_home" GRAPHIFY_PLUGIN_DIR="$noreal_home/gplug" \
   bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; if has_graphify; then echo "HG=yes"; else echo "HG=no"; fi' 2>&1)
 assert "has_graphify=false with no graphify on PATH" grep -q '^HG=no$' <<<"$noreal_out"
 
-# ── Stub uv: logs every call to UV_LOG; `tool list` echoes UV_LIST_FILE;
-#    `tool dir` echoes UV_TOOL_DIR; `tool install ... graphifyy==<ver>` records
-#    "graphifyy v<ver>" in UV_LIST_FILE (the provenance signal the resolver
-#    reads after the de-fork; it REPLACES an earlier graphifyy line, as real uv
-#    does), writes a PyPI-shaped receipt plus a fake venv python, and drops a
-#    working `graphify` shim into UV_BIN_DIR unless STUB_UV_INSTALL_RC != 0.
-#    Additions:
-#    - a SCOPED install (UV_TOOL_BIN_DIR set: the staging install) puts its
-#      venv under the scoped UV_TOOL_DIR and its shim in UV_TOOL_BIN_DIR, and
-#      never touches UV_LIST_FILE (the live install's provenance);
-#    - `--force` removes the old venv dir first, like real uv (the holder test
-#      needs the live dir genuinely replaced under a live process);
-#    - STUB_UV_STAGE_RC fails only scoped installs, STUB_UV_FORCE_RC only
-#      `--force` ones (before anything is removed); STUB_UV_NO_OPENAI=1 builds
-#      a venv whose python cannot `import openai`, which otherwise imports only
-#      when the spec carries [ollama];
-#    - the shim answers --version with `graphify <ver>` and logs the
-#      GRAPHIFY_NO_AUTO_REFRESH it saw to GRAPHIFY_ENV_LOG (when set).
-# $stub_dir/bin already exists and carries the hermetic tool floor (built above);
-# this adds the stub `uv` alongside it.
 cat > "$stub_dir/bin/uv" <<'STUB'
 #!/usr/bin/env bash
 echo "UV $*" >> "${UV_LOG:?}"
@@ -312,11 +232,6 @@ assert "idempotent re-run: reports adopted himmel-pin" grep -q 'source=himmel-pi
 assert "idempotent re-run: still exactly one install call total" test "$(grep -c 'UV tool install' "$fresh_log")" -eq 1
 
 echo "[test-graphify-bin] foreign uv-list entry (different version), binary NOT resolvable -> WARN + nonzero, no install (CR-r2)"
-# uv metadata says graphifyy is installed but at a DIFFERENT version than we pin
-# (a foreign/operator install), and NO graphify resolves on PATH (stale receipt /
-# missing shim / uv bin dir off PATH). Adopting that silently would report success
-# for a broken install; the adopted path must require has_graphify and answer WARN
-# + honest nonzero -- and still never auto-reinstall over the foreign uv metadata.
 funiv_home="$tmpdir/foreignuv"; mkdir -p "$funiv_home"
 funiv_tools="$tmpdir/foreignuv-tools"; mkdir -p "$funiv_tools/graphifyy"
 printf 'requirements = [{ name = "graphifyy" }]\n' > "$funiv_tools/graphifyy/uv-receipt.toml"
@@ -331,12 +246,10 @@ assert "foreign(uv-list, unresolvable): rc nonzero" grep -qv '^RC=0$' <<<"$out"
 assert "foreign(uv-list, unresolvable): WARNs 'not resolvable on PATH'" grep -qi 'not resolvable on PATH' <<<"$out"
 assert "foreign(uv-list, unresolvable): names source=foreign" grep -q 'source=foreign' <<<"$out"
 # shellcheck disable=SC2016
-# Single quotes intentional -- $1 expands inside the spawned bash -c subshell.
 assert "foreign(uv-list, unresolvable): no install call (never reinstall over uv metadata)" \
   bash -c '! grep -q "tool install" "$1"' _ "$funiv_log"
 
 echo "[test-graphify-bin] foreign uv-list entry (different version), binary resolvable -> adopted rc 0, no install"
-# Same foreign uv metadata, but a working graphify IS on PATH -> clean adopt.
 funivok_bin="$tmpdir/foreignuv-okbin"; mkdir -p "$funivok_bin"
 cat > "$funivok_bin/graphify" <<'EOF'
 #!/usr/bin/env bash
@@ -350,7 +263,6 @@ out=$(HOME="$funiv_home" GRAPHIFY_PLUGIN_DIR="$funiv_home/gplug" PATH="$funivok_
 assert "foreign(uv-list, resolvable): rc 0" grep -q '^RC=0$' <<<"$out"
 assert "foreign(uv-list, resolvable): reports source=foreign adopt" grep -q 'source=foreign' <<<"$out"
 # shellcheck disable=SC2016
-# Single quotes intentional -- $1 expands inside the spawned bash -c subshell.
 assert "foreign(uv-list, resolvable): no install call" bash -c '! grep -q "tool install" "$1"' _ "$funiv_log"
 
 echo "[test-graphify-bin] foreign install via bare PATH graphify (no uv package) -> adopted, no install"
@@ -371,7 +283,6 @@ out=$(HOME="$funpath_home" GRAPHIFY_PLUGIN_DIR="$funpath_home/gplug" PATH="$funp
 assert "foreign(PATH): rc 0" grep -q '^RC=0$' <<<"$out"
 assert "foreign(PATH): reports source=foreign" grep -q 'source=foreign' <<<"$out"
 # shellcheck disable=SC2016
-# Single quotes intentional -- $1 expands inside the spawned bash -c subshell.
 assert "foreign(PATH): no install call" bash -c '! grep -q "tool install" "$1"' _ "$funpath_log"
 assert "foreign(PATH): has_graphify true (adopted binary resolvable)" \
   env PATH="$funpath_path" HOME="$funpath_home" GRAPHIFY_PLUGIN_DIR="$funpath_home/gplug" bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; has_graphify'
@@ -385,8 +296,6 @@ src=$(UV_TOOL_DIR="$pin_tools" UV_LIST_FILE="$pin_list" UV_LOG="$tmpdir/pindirec
       PATH="$stub_dir/bin:$base_path" HOME="$pin_home" GRAPHIFY_PLUGIN_DIR="$pin_home/gplug" \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_source')
 assert "uv graphifyy at the pinned version -> himmel-pin" test "$src" = "himmel-pin"
-# CR-r2: the SAME himmel-pin metadata with no resolvable binary must not report
-# success either -- WARN + nonzero, zero install calls.
 pin_log="$tmpdir/pindirect-uvlog"; : > "$pin_log"
 out=$(HOME="$pin_home" GRAPHIFY_PLUGIN_DIR="$pin_home/gplug" PATH="$stub_dir/bin:$base_path" UV_TOOL_DIR="$pin_tools" UV_LIST_FILE="$pin_list" \
       UV_BIN_DIR="$tmpdir/pindirect-bin" UV_LOG="$pin_log" \
@@ -394,12 +303,9 @@ out=$(HOME="$pin_home" GRAPHIFY_PLUGIN_DIR="$pin_home/gplug" PATH="$stub_dir/bin
 assert "himmel-pin metadata, unresolvable: rc nonzero" grep -qv '^RC=0$' <<<"$out"
 assert "himmel-pin metadata, unresolvable: WARNs 'not resolvable on PATH'" grep -qi 'not resolvable on PATH' <<<"$out"
 # shellcheck disable=SC2016
-# Single quotes intentional -- $1 expands inside the spawned bash -c subshell.
 assert "himmel-pin metadata, unresolvable: no install call" bash -c '! grep -q "tool install" "$1"' _ "$pin_log"
 
 echo "[test-graphify-bin] uv graphifyy whose version can't be read -> foreign (present but unprovable)"
-# uv lists the package but the version token is unparseable (odd `uv tool list`
-# output shape). Provenance can't confirm it's ours -> foreign, never 'not installed'.
 badver_home="$tmpdir/badver"; mkdir -p "$badver_home"
 badver_tools="$tmpdir/badver-tools"; mkdir -p "$badver_tools/graphifyy"
 badver_list="$tmpdir/badver-list"; printf 'graphifyy vunknown\n' > "$badver_list"
@@ -411,12 +317,6 @@ assert "unreadable version -> foreign (present but unprovable, never 'not instal
 echo "[test-graphify-bin] no uv on PATH -> WARN + nonzero rc"
 nouv_home="$tmpdir/nouv"; mkdir -p "$nouv_home"
 out=$(HOME="$nouv_home" GRAPHIFY_PLUGIN_DIR="$nouv_home/gplug" PATH="$utils_bin:$base_path" bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_install; echo "RC=$?"' 2>&1)
-# Assert the POSITIVE -- that a nonzero RC was actually printed. Two weaker
-# forms were vacuous here: `grep -qv '^RC=0$'` inverted per LINE, so the
-# WARNING line alone satisfied it even when RC=0 was present; and negating the
-# whole match (`! grep -q '^RC=0$'`) still passed when the subshell died before
-# printing any RC= marker at all, proving only that RC=0 was absent. Matching
-# RC=<nonzero> proves the run reached the echo AND reported a failure.
 assert "no-uv: rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "no-uv: WARNs" grep -qi 'uv not found' <<<"$out"
 
@@ -432,10 +332,6 @@ assert "install-fail: rc nonzero" grep -qv '^RC=0$' <<<"$out"
 assert "install-fail: ERROR reported" grep -qi 'graphify install failed' <<<"$out"
 
 echo "[test-graphify-bin] install succeeds but shim NOT on PATH -> WARN + honest nonzero rc (CR-4)"
-# The stub drops the shim into UV_BIN_DIR as usual, but UV_BIN_DIR is NOT part
-# of the invocation PATH -- the post-install has_graphify probe must fail, and
-# graphify_install must say so honestly (WARNING + nonzero) instead of
-# reporting a resolvable install.
 nopath_home="$tmpdir/nopath"; mkdir -p "$nopath_home"
 nopath_tools="$tmpdir/nopath-tools"; mkdir -p "$nopath_tools"
 nopath_list="$tmpdir/nopath-list"; : > "$nopath_list"
@@ -468,21 +364,13 @@ assert "update at-pin: reports up to date" grep -qi 'up to date' <<<"$out"
 # shellcheck disable=SC2016
 assert "update at-pin: no install call" bash -c '! grep -q "tool install" "$1"' _ "$gup_log"
 
-# Shared fixture for the direct-copy skill refresh:
-# a fake uv tool venv shaped like the POSIX install. Its python stub
-# resolves the package path and importlib metadata but deliberately has NO
-# graphify.__version__ response (the real 0.9.40 package has no such attribute).
-# The metadata answer uses CRLF to exercise command-substitution normalization.
-make_fake_graphify_venv() { # <tooldir> <version> -> echoes the fake package dir
+make_fake_graphify_venv() {
   local tooldir="$1" ver="$2" pkg
   pkg="$tooldir/graphifyy/fake-site/graphify"
   mkdir -p "$tooldir/graphifyy/bin" "$pkg/skills/claude/references" "$pkg/skills/windows/references" \
     "$pkg/skills/codex/references" "$pkg/skills/claw/references"
   printf 'FAKE POSIX SKILL BODY v%s\n' "$ver" > "$pkg/skill.md"
   printf 'FAKE WINDOWS SKILL BODY v%s\n' "$ver" > "$pkg/skill-windows.md"
-  # Distinct per-platform bundles: codex and hermes package their
-  # own skill body, never claude's -- a fixture that reused claude's content
-  # here would let a cross-platform mixup pass silently (it did, before the fix).
   printf 'FAKE CODEX SKILL BODY v%s\n' "$ver" > "$pkg/skill-codex.md"
   printf 'FAKE CLAW SKILL BODY v%s\n' "$ver" > "$pkg/skill-claw.md"
   printf 'posix ref content v%s\n' "$ver" > "$pkg/skills/claude/references/quickstart.md"
@@ -549,7 +437,6 @@ srr_tools="$tmpdir/sr-redir-tools"
 srr_pkg=$(make_fake_graphify_venv "$srr_tools" "$pinned_ver")
 expected_skill="$srr_pkg/skill.md"
 expected_refs="$srr_pkg/skills/claude/references/quickstart.md"
-# codex/hermes package their OWN bundle (never claude's).
 expected_codex_skill="$srr_pkg/skill-codex.md"
 expected_codex_refs="$srr_pkg/skills/codex/references/quickstart.md"
 expected_hermes_skill="$srr_pkg/skill-claw.md"
@@ -559,7 +446,6 @@ out=$(HOME="$srr_home" GRAPHIFY_PLUGIN_DIR="$srr_home/gplug" CLAUDE_CONFIG_DIR="
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_skill_refresh; echo "RC=$?"' 2>&1)
 assert "skill-refresh redirect current: rc 0" grep -q '^RC=0$' <<<"$out"
 # shellcheck disable=SC2016
-# Single quotes intentional -- $1 expands inside the spawned bash -c subshell.
 assert "skill-refresh redirect current: no refresh performed" bash -c '! grep -qi "skill refreshed" <<<"$1"' _ "$out"
 assert "skill-refresh redirect current: existing SKILL.md unchanged" test "$(cat "$srr_home/gplug/skills/graphify/SKILL.md")" = "existing current skill"
 assert "skill-refresh redirect current: the routed legacy copy is still retired" test ! -e "$srr_cfg/skills/graphify"
@@ -696,22 +582,12 @@ assert "unsafe staging targets: SKILL.md remains a directory" test -d "$sru_home
 assert "unsafe staging targets: staged directory cleaned" test ! -e "$sru_home/gplug/skills/graphify/SKILL.md.tmp"
 
 echo "[test-graphify-bin] _graphify_skill_refresh: PRESENT codex skill dir is refreshed; ABSENT hermes dir is left untouched and NOT created"
-# This once pinned "other platforms are NEVER touched" back when the refresh
-# only knew about Claude. The refresh now widens to every platform
-# ALREADY installed on this station -- codex and hermes drift on every pin
-# bump the same way Claude used to. The invariant that must survive unchanged:
-# a platform with no existing skill dir is still never created (the widening
-# is about which ALREADY-PRESENT dirs get refreshed, never about discovering
-# or inventing new ones). A still-untouched platform (agents) stays alongside
-# codex/hermes to prove the widening is scoped, not a blanket "refresh
-# anything under ~/.*/skills/graphify".
 srm_home="$tmpdir/sr-markers"; mkdir -p "$srm_home/gplug/skills/graphify" "$srm_home/.codex/skills/graphify" "$srm_home/.agents/skills/graphify"
 printf '0.0.1' > "$srm_home/gplug/skills/graphify/.graphify_version"
 printf '0.0.1' > "$srm_home/.codex/skills/graphify/.graphify_version"
 printf 'stale codex skill body' > "$srm_home/.codex/skills/graphify/SKILL.md"
 printf '0.0.2' > "$srm_home/.agents/skills/graphify/.graphify_version"
 printf 'stale agents skill body' > "$srm_home/.agents/skills/graphify/SKILL.md"
-# .hermes is deliberately never created at all -- the absent-platform case.
 out=$(HOME="$srm_home" GRAPHIFY_PLUGIN_DIR="$srm_home/gplug" PATH="$stub_dir/bin:$base_path" \
       UV_TOOL_DIR="$srr_tools" UV_LIST_FILE="$tmpdir/sr-markers-list" UV_LOG="$tmpdir/sr-markers-uvlog" \
       bash -c 'unset CLAUDE_CONFIG_DIR CODEXHOME HERMESHOME; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_skill_refresh; echo "RC=$?"' 2>&1)
@@ -727,10 +603,6 @@ assert "still-untouched platform: agents marker untouched" test "$(cat "$srm_hom
 assert "still-untouched platform: agents skill content untouched" test "$(cat "$srm_home/.agents/skills/graphify/SKILL.md")" = "stale agents skill body"
 
 echo "[test-graphify-bin] _graphify_skill_refresh: (c) codex CURRENT marker with missing content is repaired"
-# Mirrors the existing Claude-only case above (line ~503): a marker that
-# already matches the installed version must NOT short-circuit the refresh
-# when the content it claims to describe is gone -- same rule, now proven for
-# a widened platform too.
 src2_home="$tmpdir/sr-platform-repair"; mkdir -p "$src2_home/gplug/skills/graphify" "$src2_home/.codex/skills/graphify"
 printf '%s' "$pinned_ver" > "$src2_home/.codex/skills/graphify/.graphify_version"
 out=$(HOME="$src2_home" GRAPHIFY_PLUGIN_DIR="$src2_home/gplug" PATH="$stub_dir/bin:$base_path" \
@@ -752,10 +624,6 @@ assert "CODEXHOME override: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "CODEXHOME override: the ROUTED codex dir was refreshed" cmp -s "$srov_codex/skills/graphify/SKILL.md" "$expected_codex_skill"
 assert "CODEXHOME override: the default ~/.codex was NOT created" test ! -d "$srov_home/.codex"
 
-# HERMESHOME mirrors CODEXHOME above (CodeRabbit #792 finding): a regression
-# that always used the default $HOME/.hermes would pass the CODEXHOME case
-# above while leaving a configured Hermes install stale -- this proves the
-# same override plumbing for the OTHER platform.
 srov_hermes="$tmpdir/sr-override-hermes"; mkdir -p "$srov_hermes/skills/graphify"
 printf '0.0.1' > "$srov_hermes/skills/graphify/.graphify_version"
 out=$(HOME="$srov_home" GRAPHIFY_PLUGIN_DIR="$srov_home/gplug" HERMESHOME="$srov_hermes" PATH="$stub_dir/bin:$base_path" \
@@ -763,10 +631,6 @@ out=$(HOME="$srov_home" GRAPHIFY_PLUGIN_DIR="$srov_home/gplug" HERMESHOME="$srov
       bash -c 'unset CLAUDE_CONFIG_DIR CODEXHOME; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_skill_refresh; echo "RC=$?"' 2>&1)
 assert "HERMESHOME override: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "HERMESHOME override: the ROUTED hermes dir was refreshed" cmp -s "$srov_hermes/skills/graphify/SKILL.md" "$expected_hermes_skill"
-# CodeRabbit PR #792 finding (PRRT_kwDOS8WKNM6jZ-8L): the SKILL.md assertion
-# above does not prove the claw REFERENCES were copied -- a regression in
-# reference selection/copying (e.g. reusing codex's or claude's references
-# dir) would still pass it.
 assert "HERMESHOME override: the ROUTED hermes references were refreshed" cmp -s "$srov_hermes/skills/graphify/references/quickstart.md" "$expected_hermes_refs"
 assert "HERMESHOME override: the default ~/.hermes was NOT created" test ! -d "$srov_home/.hermes"
 
@@ -779,18 +643,12 @@ out=$(HOME="$srn_home" GRAPHIFY_PLUGIN_DIR="$srn_home/gplug" PATH="$stub_dir/bin
       bash -c 'unset CLAUDE_CONFIG_DIR; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_skill_refresh; echo "RC=$?"' 2>&1)
 assert "no-venv: rc 0" grep -q '^RC=0$' <<<"$out"
 # shellcheck disable=SC2016
-# Single quotes intentional -- $1 expands inside the spawned bash -c subshell.
 assert "no-venv: silent no-op" bash -c '! grep -qiE "skill refreshed|WARNING" <<<"$1"' _ "$out"
 assert "no-venv: marker unchanged" test "$(cat "$srn_home/gplug/skills/graphify/.graphify_version")" = "0.0.1"
 
 echo "[test-graphify-bin] graphify_update: FRESH install also refreshes the skill"
-# graphify absent -> update delegates to graphify_install (uv stub drops a
-# working shim) -> the skill refresh must run in the SAME update, not wait for
-# a second one (CR codex-adv finding: first himmelctl update left the skill absent).
 gfr_home="$tmpdir/gfr"; mkdir -p "$gfr_home"
 gfr_tools="$tmpdir/gfr-tools"; mkdir -p "$gfr_tools"
-# The redesigned refresh reads the venv python (not the installer) — give the
-# fixture's tool dir a fake venv so the post-install refresh has a source.
 make_fake_graphify_venv "$gfr_tools" "$pinned_ver" > /dev/null
 gfr_list="$tmpdir/gfr-list"; : > "$gfr_list"
 gfr_bin="$tmpdir/gfr-bin"; mkdir -p "$gfr_bin"
@@ -806,7 +664,7 @@ echo "[test-graphify-bin] graphify_update: uv graphifyy at DIFFERENT version + [
 gud_home="$tmpdir/gup-diff"; mkdir -p "$gud_home"
 gud_tools="$tmpdir/gup-diff-tools"; mkdir -p "$gud_tools/graphifyy"
 printf 'requirements = [{ name = "graphifyy", extras = ["all"] }]\n' > "$gud_tools/graphifyy/uv-receipt.toml"
-gud_list="$tmpdir/gup-diff-list"; printf 'graphifyy v0.0.1\n' > "$gud_list"   # != pin
+gud_list="$tmpdir/gup-diff-list"; printf 'graphifyy v0.0.1\n' > "$gud_list"
 gud_bin="$tmpdir/gup-diff-bin"; mkdir -p "$gud_bin"
 cat > "$gud_bin/graphify" <<'EOF'
 #!/usr/bin/env bash
@@ -814,11 +672,6 @@ echo x
 EOF
 chmod +x "$gud_bin/graphify"
 gud_log="$tmpdir/gup-diff-log"; : > "$gud_log"
-# GRAPHIFY_MCP_HOLDERS=0: pin the holder probe to "clear". Without
-# it this test is NOT hermetic — the real probe finds the DEVELOPER'S own live
-# graphify-mcp servers (every Claude Code session spawns one) and the new
-# pre-flight guard correctly skips the reinstall, so the assertion below goes
-# red on a busy workstation and green on CI. Observed exactly that.
 out=$(HOME="$gud_home" GRAPHIFY_PLUGIN_DIR="$gud_home/gplug" PATH="$gud_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$gud_tools" UV_LIST_FILE="$gud_list" \
       UV_BIN_DIR="$gud_bin" UV_LOG="$gud_log" GRAPHIFY_MCP_HOLDERS=0 \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
@@ -844,8 +697,6 @@ assert "update upstream-base: reinstalls from the fork git ref" \
 assert "update upstream-base: the uv list now shows the fork build" grep -qx "graphifyy v$pinned_ver" "$gub_list"
 
 echo "[test-graphify-bin] _graphify_installed_extras: a recorded [kimi]-only extra is dropped"
-# Existing machines installed with the old [kimi]-by-default spec have "kimi"
-# recorded in their uv receipt; an upgrade must not carry it forward forever.
 kex_home="$tmpdir/kimi-extras-only"; mkdir -p "$kex_home"
 kex_tools="$tmpdir/kimi-extras-only-tools"; mkdir -p "$kex_tools/graphifyy"
 printf 'requirements = [{ name = "graphifyy", extras = ["kimi"] }]\n' > "$kex_tools/graphifyy/uv-receipt.toml"
@@ -872,34 +723,24 @@ out=$(HOME="$knone_home" GRAPHIFY_PLUGIN_DIR="$knone_home/gplug" PATH="$stub_dir
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; printf "EXTRAS=[%s]\n" "$(_graphify_installed_extras)"' 2>&1)
 assert "non-kimi recorded extras pass through unchanged" grep -q '^EXTRAS=\[\[all\]\]$' <<<"$out"
 
-# --- the pre-flight holder guard + verify-after ----------------
-# These pin GRAPHIFY_PLATFORM_OVERRIDE to a Git Bash uname, so they cover the
-# Windows wording and the no-staging path; the POSIX SKIPs and POSIX staging are covered further down.
 echo "[test-graphify-bin] graphify_update: live graphify-mcp holders -> SKIP the reinstall, leave the install alone"
 gh_home="$tmpdir/gup-held"; mkdir -p "$gh_home"
 gh_tools="$tmpdir/gup-held-tools"; mkdir -p "$gh_tools/graphifyy"
 printf 'requirements = [{ name = "graphifyy", extras = ["all"] }]\n' > "$gh_tools/graphifyy/uv-receipt.toml"
-gh_list="$tmpdir/gup-held-list"; printf 'graphifyy v0.0.1\n' > "$gh_list"   # behind the pin
+gh_list="$tmpdir/gup-held-list"; printf 'graphifyy v0.0.1\n' > "$gh_list"
 gh_bin="$tmpdir/gup-held-bin"; mkdir -p "$gh_bin"
 printf '#!/usr/bin/env bash\necho x\n' > "$gh_bin/graphify"; chmod +x "$gh_bin/graphify"
 gh_log="$tmpdir/gup-held-log"; : > "$gh_log"
 out=$(HOME="$gh_home" GRAPHIFY_PLUGIN_DIR="$gh_home/gplug" PATH="$gh_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$gh_tools" UV_LIST_FILE="$gh_list" \
       UV_BIN_DIR="$gh_bin" UV_LOG="$gh_log" GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=3 \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
-# rc 0: a deliberate, healthy skip — nothing failed and nothing is broken.
 assert "held: rc 0 (a skip is not a failure)" grep -q '^RC=0$' <<<"$out"
 assert "held: says SKIP with the holder count" grep -q 'SKIP: 3 graphify-mcp process' <<<"$out"
 assert "held: states graphify KEEPS WORKING" grep -q 'KEEPS WORKING' <<<"$out"
 assert "held: says the pin did NOT advance" grep -q 'has NOT advanced' <<<"$out"
 assert "held: gives the manual repair command" grep -q "uv tool install --force --with 'mcp>=1\.30\.0,<3' 'graphifyy" <<<"$out"
-# The repair line is a COPY-PASTE instruction, and this fixture records extras
-# ["all"], so the spec reads graphifyy[all]==<pin>. Unquoted, zsh — the macOS
-# default shell — globs the brackets and the paste dies with "no matches found"
-# instead of installing (public-PR CR). Assert the WHOLE spec is single-quoted:
-# matching only the opening quote would still pass if the closing one were lost.
 assert "held: the repair command single-quotes the [all] spec (zsh globs it otherwise)" \
   grep -qE "uv tool install --force --with 'mcp>=1\.30\.0,<3' 'graphifyy\[all,ollama\] @ git\+[^']*'" <<<"$out"
-# THE POINT: no uv install was attempted, so the entry points were never removed.
 # shellcheck disable=SC2016
 assert "held: NO uv install attempted (this is what keeps graphify working)" \
   bash -c '! grep -q "tool install" "$1"' _ "$gh_log"
@@ -908,15 +749,10 @@ assert "held: does NOT use the misleading 'non-fatal' wording" \
   bash -c '! grep -q "non-fatal" <<<"$1"' _ "$out"
 
 echo "[test-graphify-bin] graphify_update: holder-SKIP repair recipe names each PRESENT platform, not just the 4 shared hints (CodeRabbit #792 finding)"
-# The "held" case above only has a Claude dir, so its 4-shared-hint count
-# alone would still pass even if _graphify_present_platforms or the recipe
-# loop silently dropped codex/hermes. Prove the per-platform line by name,
-# with codex+hermes PRESENT and a platform that's never present (agents)
-# absent from the printed recipe.
 ghp_home="$tmpdir/gup-held-platforms"; mkdir -p "$ghp_home/.codex/skills/graphify" "$ghp_home/.hermes/skills/graphify"
 ghp_tools="$tmpdir/gup-held-platforms-tools"; mkdir -p "$ghp_tools/graphifyy"
 printf 'requirements = [{ name = "graphifyy", extras = [] }]\n' > "$ghp_tools/graphifyy/uv-receipt.toml"
-ghp_list="$tmpdir/gup-held-platforms-list"; printf 'graphifyy v0.0.1\n' > "$ghp_list"   # behind the pin
+ghp_list="$tmpdir/gup-held-platforms-list"; printf 'graphifyy v0.0.1\n' > "$ghp_list"
 ghp_bin="$tmpdir/gup-held-platforms-bin"; mkdir -p "$ghp_bin"
 printf '#!/usr/bin/env bash\necho x\n' > "$ghp_bin/graphify"; chmod +x "$ghp_bin/graphify"
 ghp_log="$tmpdir/gup-held-platforms-log"; : > "$ghp_log"
@@ -927,31 +763,20 @@ assert "held platforms: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "held platforms: names codex's own repair command" grep -q 'graphify install --platform codex' <<<"$out"
 assert "held platforms: names hermes's own repair command" grep -q 'graphify install --platform hermes' <<<"$out"
 # shellcheck disable=SC2016
-# Single quotes intentional -- $1 expands inside the spawned bash -c subshell.
 assert "held platforms: does NOT name a platform that was never present" \
   bash -c '! grep -q "graphify install --platform agents" <<<"$1"' _ "$out"
 
-# The reinstall-guard SKIP is a routine outcome on any busy
-# workstation and can persist forever -- it must (a) still refresh the SKILL
-# (a separate, non-locked target the package-reinstall refusal has no
-# business blocking) and (b) escalate with a persisted, printed consecutive-
-# skip counter instead of one advisory line indistinguishable run to run.
 echo "[test-graphify-bin] graphify_update: holders>0 SKIP still refreshes the skill + tracks consecutive skips"
 psc_home="$tmpdir/gup-skiptrack"; mkdir -p "$psc_home"
 psc_tools="$tmpdir/gup-skiptrack-tools"; mkdir -p "$psc_tools/graphifyy"
 printf 'requirements = [{ name = "graphifyy", extras = [] }]\n' > "$psc_tools/graphifyy/uv-receipt.toml"
 make_fake_graphify_venv "$psc_tools" "$pinned_ver" > /dev/null
-psc_list="$tmpdir/gup-skiptrack-list"; printf 'graphifyy v0.0.1\n' > "$psc_list"   # behind the pin
+psc_list="$tmpdir/gup-skiptrack-list"; printf 'graphifyy v0.0.1\n' > "$psc_list"
 psc_bin="$tmpdir/gup-skiptrack-bin"; mkdir -p "$psc_bin"
 printf '#!/usr/bin/env bash\necho x\n' > "$psc_bin/graphify"; chmod +x "$psc_bin/graphify"
 psc_log="$tmpdir/gup-skiptrack-log"; : > "$psc_log"
 psc_marker="$psc_home/gplug/skills/graphify/.graphify_pin_skip_count"
 
-# First SKIP: skill copied, counter created at 1.
-# unset CLAUDE_CONFIG_DIR (codex-1 CR finding): _graphify_skill_refresh and
-# the skip-marker helper both prioritize it over HOME, so an operator
-# environment that exports it (a routed profile, per the tests above) would
-# otherwise make this sandboxed test read/write REAL machine state.
 out=$(HOME="$psc_home" GRAPHIFY_PLUGIN_DIR="$psc_home/gplug" PATH="$psc_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$psc_tools" UV_LIST_FILE="$psc_list" \
       UV_BIN_DIR="$psc_bin" UV_LOG="$psc_log" GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=2 \
       bash -c 'unset CLAUDE_CONFIG_DIR; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
@@ -962,7 +787,6 @@ assert "skip-track 1st: escalated as a STANDING OPERATOR ACTION" grep -q 'STANDI
 assert "skip-track 1st: counter reads 1 consecutive" grep -q 'SKIPPED 1 consecutive' <<<"$out"
 assert "skip-track 1st: counter file persisted at 1" test "$(cat "$psc_marker" 2>/dev/null)" = "1"
 
-# Second SKIP (same HOME): counter advances to 2, still visible without logs.
 out2=$(HOME="$psc_home" GRAPHIFY_PLUGIN_DIR="$psc_home/gplug" PATH="$psc_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$psc_tools" UV_LIST_FILE="$psc_list" \
       UV_BIN_DIR="$psc_bin" UV_LOG="$psc_log" GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=2 \
       bash -c 'unset CLAUDE_CONFIG_DIR; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
@@ -976,7 +800,6 @@ sum=$(HOME="$psc_home" GRAPHIFY_PLUGIN_DIR="$psc_home/gplug" PATH="$psc_bin:$stu
       bash -c 'unset CLAUDE_CONFIG_DIR; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_pin_skip_summary' 2>&1)
 assert "skip-summary: reports the 2 consecutive skips + versions" grep -q "2 consecutive skip.*installed v0.0.1.*pinned v$pinned_ver" <<<"$sum"
 
-# A non-skip outcome (already at pin) resets the counter.
 psc_list_at_pin="$tmpdir/gup-skiptrack-list-atpin"; printf 'graphifyy v%s\n' "$pinned_ver" > "$psc_list_at_pin"
 out3=$(HOME="$psc_home" GRAPHIFY_PLUGIN_DIR="$psc_home/gplug" PATH="$psc_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$psc_tools" UV_LIST_FILE="$psc_list_at_pin" \
       UV_BIN_DIR="$psc_bin" UV_LOG="$psc_log" GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=2 \
@@ -988,45 +811,26 @@ sum=$(HOME="$psc_home" GRAPHIFY_PLUGIN_DIR="$psc_home/gplug" PATH="$psc_bin:$stu
       bash -c 'unset CLAUDE_CONFIG_DIR; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_pin_skip_summary' 2>&1)
 assert "skip-summary after reset: empty" test -z "$sum"
 
-# The next SKIP after a reset starts back at 1, not 3.
 out4=$(HOME="$psc_home" GRAPHIFY_PLUGIN_DIR="$psc_home/gplug" PATH="$psc_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$psc_tools" UV_LIST_FILE="$psc_list" \
       UV_BIN_DIR="$psc_bin" UV_LOG="$psc_log" GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=2 \
       bash -c 'unset CLAUDE_CONFIG_DIR; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
 assert "skip-track after reset: counter restarts at 1" grep -q 'SKIPPED 1 consecutive' <<<"$out4"
 
-# A BROKEN probe must read as UNAVAILABLE, never as "0 holders".
-# Both critics caught that the first attempt at this was itself fail-open:
-# `pgrep … | grep -c .` always emits a digit, so the numeric validator could
-# never fire and a broken pgrep reported a clear machine — letting the guarded
-# reinstall proceed on exactly the platform the guard protects.
 echo "[test-graphify-bin] _graphify_mcp_holders: a broken probe is UNAVAILABLE, not 0"
 probe_dir="$tmpdir/broken-probe"; mkdir -p "$probe_dir"
-# A fake `uname` is REQUIRED, not decoration: _graphify_mcp_holders branches on
-# uname -s, and on Git Bash (MINGW*) it takes the WINDOWS branch and never
-# reaches pgrep at all. Without this the assertions below pass for the wrong
-# reason — the Windows branch returning 1 because no pwsh is on the stripped
-# PATH — which is a false green that proves nothing about the pgrep path.
 printf '#!/bin/sh
 echo Linux
 ' > "$probe_dir/uname"; chmod +x "$probe_dir/uname"
 printf '#!/bin/sh
 exit 2
 ' > "$probe_dir/pgrep"; chmod +x "$probe_dir/pgrep"   # usage error
-# Single level, absolute interpreter, PATH set INSIDE the child, SCRIPT_DIR
-# passed POSITIONALLY — the shape established for the pattern assert below, and
-# the reason is the same for all three of these: the earlier nested form spliced
-# SCRIPT_DIR into the inner `bash -c` string (a repo path containing a quote
-# breaks it) and looked its inner `bash` up under the REWRITTEN PATH.
 # shellcheck disable=SC2016
 assert "broken pgrep (rc 2) -> probe returns nonzero, emits no count"   "$(command -v bash)" -c 'PATH="$1:/usr/bin:/bin"; export PATH; . "$2/graphify-bin.sh"; ! _graphify_mcp_holders >/dev/null 2>&1' _ "$probe_dir" "$SCRIPT_DIR"
-# And the honest zero still works: a pgrep that RAN and matched nothing (rc 1)
-# is a real 0, not a failure — otherwise the guard would block every update.
 printf '#!/bin/sh
 exit 1
 ' > "$probe_dir/pgrep"; chmod +x "$probe_dir/pgrep"
 # shellcheck disable=SC2016
 assert "pgrep rc 1 (ran, no matches) -> a real 0"   "$(command -v bash)" -c 'PATH="$1:/usr/bin:/bin"; export PATH; . "$2/graphify-bin.sh"; out=$(_graphify_mcp_holders) && [ "$out" = "0" ]' _ "$probe_dir" "$SCRIPT_DIR"
-# A pgrep that MATCHED must count the lines it printed.
 printf '#!/bin/sh
 printf "111\n222\n333\n"
 exit 0
@@ -1034,27 +838,17 @@ exit 0
 # shellcheck disable=SC2016
 assert "pgrep rc 0 with 3 matches -> 3"   "$(command -v bash)" -c 'PATH="$1:/usr/bin:/bin"; export PATH; GRAPHIFY_PROC_ROOT="$3"; export GRAPHIFY_PROC_ROOT; . "$2/graphify-bin.sh"; out=$(_graphify_mcp_holders) && [ "$out" = "3" ]' _ "$probe_dir" "$SCRIPT_DIR" "$tmpdir/no-proc"
 
-# Pgrep -f matches the WHOLE command line, so a process that only
-# MENTIONS graphify-mcp (the shell running the update) was counted as a holder
-# and skipped a safe upgrade. Real /proc, a fake pgrep that reports exactly the
-# pids under test via HOLDER_PIDS.
 echo "[test-graphify-bin] _graphify_mcp_holders: only REAL graphify-mcp processes are holders"
 if [ -d /proc/self ]; then
   # shellcheck disable=SC2016
   printf '#!/bin/sh\nfor p in $HOLDER_PIDS; do echo "$p"; done\nexit 0\n' > "$probe_dir/pgrep"; chmod +x "$probe_dir/pgrep"
   h5_pypi="$(bash -c '. "$1/graphify-bin.sh"; _graphify_pypi_name' _ "$SCRIPT_DIR")"
   h5_stub="$tmpdir/h5/bin"; mkdir -p "$h5_stub" "$tmpdir/h5/uv/tools/$h5_pypi/bin"
-  # no `exec`: the shell must stay the process so its argv keeps the script path
   printf '#!/bin/sh\nsleep 60\ntrue\n' > "$h5_stub/graphify-mcp"; chmod +x "$h5_stub/graphify-mcp"
-  # argv mention only: bash -c "<text naming graphify-mcp and the tool dir>"
   bash -c ': graphify-mcp /x/uv/tools/'"$h5_pypi"'; sleep 60' & h5_mention=$!
-  # a real entry point run through an interpreter
   bash "$h5_stub/graphify-mcp" & h5_real=$!
-  # argv[0] under the tool dir (a venv python)
   ( exec -a "/home/u/.local/share/uv/tools/$h5_pypi/bin/python" sleep 60 ) & h5_venv=$!
-  # an interpreter option VALUE before the script (not the first non-dash arg)
   bash --rcfile /dev/null "$h5_stub/graphify-mcp" & h5_optval=$!
-  # a pid that has gone since pgrep ran
   true & h5_gone=$!; wait "$h5_gone" 2>/dev/null
   sleep 0.3
   h5_count() {
@@ -1067,18 +861,14 @@ if [ -d /proc/self ]; then
   assert "mention + real + venv -> 2, mention dropped"     test "$(h5_count "$h5_mention $h5_real $h5_venv")" = "2"
   assert "option value before the script path -> 1"        test "$(h5_count "$h5_optval")" = "1"
   assert "a pid gone since pgrep ran -> not a holder (0)"  test "$(h5_count "$h5_gone")" = "0"
-  # a pid whose /proc entry EXISTS but whose cmdline cannot be read is not
-  # "gone": it is kept (fail closed), only an absent entry is dropped
   h5_fp="$tmpdir/h5/fakeproc"; mkdir -p "$h5_fp/self" "$h5_fp/4242"
   # shellcheck disable=SC2016
   assert "present pid dir, unreadable cmdline -> counted (1)" \
     test "$(HOLDER_PIDS=4242 GRAPHIFY_PROC_ROOT="$h5_fp" "$(command -v bash)" -c 'PATH="$1:/usr/bin:/bin"; export PATH; . "$2/graphify-bin.sh"; _graphify_mcp_holders' _ "$probe_dir" "$SCRIPT_DIR" 2>/dev/null)" = "1"
-  # the update's OWN chain is never a holder even if its argv is the entry point
   h5_self="$h5_stub/graphify-mcp-self"
   printf '#!/bin/bash\nHOLDER_PIDS=$$ PATH="%s:/usr/bin:/bin"; export HOLDER_PIDS PATH\n. "%s/graphify-bin.sh"; _graphify_mcp_holders\n' "$probe_dir" "$SCRIPT_DIR" > "$h5_self"
   mkdir -p "$tmpdir/h5/self"; cp "$h5_self" "$tmpdir/h5/self/graphify-mcp"
   assert "own pid, argv is graphify-mcp -> excluded (0)"   test "$(bash "$tmpdir/h5/self/graphify-mcp" 2>/dev/null)" = "0"
-  # details name only the real holder
   # shellcheck disable=SC2016
   assert "details name the real holder, not the mention" \
     "$(command -v bash)" -c 'PATH="$1:/usr/bin:/bin"; export PATH; HOLDER_PIDS="$3 $4"; export HOLDER_PIDS; . "$2/graphify-bin.sh"; out=$(_graphify_mcp_holder_details) || exit 1; case "$out" in *"pid $4"*) ;; *) exit 1;; esac; case "$out" in *"pid $3"*) exit 1;; esac' _ "$probe_dir" "$SCRIPT_DIR" "$h5_mention" "$h5_real"
@@ -1086,13 +876,6 @@ if [ -d /proc/self ]; then
   wait "$h5_mention" "$h5_real" "$h5_venv" "$h5_optval" 2>/dev/null
 fi
 
-# Needle PARITY with the Windows branch (public-PR CR). Two needles are
-# documented above _graphify_mcp_holders — the entrypoint name AND the uv tool
-# dir — and Windows matches both, but the Unix branches searched only the
-# entrypoint. A uv-installed holder whose argv names the tool dir without the
-# literal entrypoint string was therefore counted CLEAR on Unix and HELD on
-# Windows: the same machine, two answers. Asserted on the PATTERN the probe
-# hands its matcher, which is where the omission lived.
 echo "[test-graphify-bin] _graphify_mcp_holders: Unix branches search BOTH needles"
 pat_log="$tmpdir/probe-pattern.txt"
 cat > "$probe_dir/pgrep" <<'FAKEPGREP'
@@ -1101,34 +884,11 @@ printf '%s\n' "$2" > "$PGREP_PAT_LOG"
 exit 1
 FAKEPGREP
 chmod +x "$probe_dir/pgrep"
-# The fake pgrep SHADOWS any host one (probe_dir is first on PATH), so this
-# case genuinely exercises the pgrep branch on every host — unlike the ps
-# fallback below, which needs pgrep absent outright.
-#
-# Single level, absolute interpreter, PATH set INSIDE the child and SCRIPT_DIR
-# passed POSITIONALLY — the same shape as the two ps-fallback asserts below
-# The earlier nested form interpolated SCRIPT_DIR into the
-# inner `bash -c` string, so a repo path containing a quote would have broken
-# the command; and its inner `bash` was looked up under the REWRITTEN PATH,
-# which is the 127 trap this suite hit twice already. PGREP_PAT_LOG rides in as
-# a prefix on the pinned interpreter, so the fake pgrep still inherits it.
 # shellcheck disable=SC2016
 PGREP_PAT_LOG="$pat_log" "$(command -v bash)" -c 'PATH="$1:/usr/bin:/bin"; export PATH; . "$2/graphify-bin.sh"; _graphify_mcp_holders' _ "$probe_dir" "$SCRIPT_DIR" >/dev/null 2>&1 || true
 assert "pgrep pattern carries the entrypoint needle" grep -q 'graphify-mcp' "$pat_log"
 assert "pgrep pattern carries the uv tool-dir needle too" grep -q 'uv\[' "$pat_log"
 
-# Same parity on the `ps` FALLBACK — which needs pgrep to be genuinely absent,
-# not merely missing from the fixture dir. The first draft
-# used PATH="$probe_dir:/usr/bin:/bin", which still exposes the HOST's pgrep:
-# _graphify_mcp_holders would then take the pgrep branch, run the real pgrep
-# against the real process table, and never reach the fake ps at all. It passed
-# here only because Git Bash ships no pgrep — on a Linux CI runner, which has
-# one, these assertions would have gone red. A test whose branch depends on the
-# host is not testing the branch it names.
-#
-# So: an ISOLATED PATH containing only fakes plus a thin exec-wrapper for the
-# one real tool the fallback needs (grep). Wrapper, not a copy — an MSYS binary
-# copied out of /usr/bin loses its DLL neighbours and will not load.
 iso_dir="$tmpdir/iso-nopgrep"; mkdir -p "$iso_dir"
 printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v grep)" > "$iso_dir/grep"
 printf '#!/bin/sh\necho Linux\n' > "$iso_dir/uname"
@@ -1140,10 +900,6 @@ cat > "$iso_dir/ps" <<FAKEPS
 printf '%s\n' "/home/u/.local/share/uv/tools/$gfy_pypi/bin/python -m server"
 FAKEPS
 chmod +x "$iso_dir/ps"
-# The interpreter is pinned ABSOLUTELY and PATH is set INSIDE the child — the
-# same trap this suite's sibling hit: `PATH=… bash -c` makes the parent look up
-# `bash` under the new PATH, so an isolated dir with no bash yields 127 and the
-# assertion never runs the code it claims to.
 # shellcheck disable=SC2016
 assert "ps fallback counts a tool-dir-only holder (was missed pre-fix)" \
   "$(command -v bash)" -c 'PATH="$1"; export PATH; out=$(. "$2/graphify-bin.sh"; _graphify_mcp_holders) && [ "$out" = "1" ]' _ "$iso_dir" "$SCRIPT_DIR"
@@ -1151,11 +907,6 @@ assert "ps fallback counts a tool-dir-only holder (was missed pre-fix)" \
 assert "the isolated fixture really has no pgrep (guards the guard)" \
   bash -c '! PATH="$1" command -v pgrep >/dev/null 2>&1' _ "$iso_dir"
 
-# A CONFIGURED uv tool dir must be covered too (codex-adv round). `uv tool dir`
-# honours UV_TOOL_DIR, and this file already derives real paths from
-# _graphify_uv_tool_dir elsewhere, so a custom root is a supported shape — but
-# the needle was the hardcoded DEFAULT layout, so a holder under /custom/root
-# matched nothing and the probe reported CLEAR on a held venv.
 echo "[test-graphify-bin] _graphify_mcp_holders: a CUSTOM uv tool dir is covered"
 custom_root="$tmpdir/custom-uv-root"
 cat > "$iso_dir/uv" <<UVFAKE
@@ -1169,19 +920,11 @@ cat > "$iso_dir/ps" <<FAKEPS2
 printf '%s\n' "$custom_root/$gfy_pypi/bin/python -m server"
 FAKEPS2
 chmod +x "$iso_dir/ps"
-# Same isolated PATH + absolute interpreter as above.
 # shellcheck disable=SC2016
 assert "ps fallback counts a holder under a CUSTOM uv tool dir" \
   "$(command -v bash)" -c 'PATH="$1"; export PATH; out=$(. "$2/graphify-bin.sh"; _graphify_mcp_holders) && [ "$out" = "1" ]' _ "$iso_dir" "$SCRIPT_DIR"
 rm -f "$iso_dir/ps" "$iso_dir/uv"
 
-# The probe asks for `ps -ww` first so a long tool-dir path is not truncated out
-# of the command line, then falls back to plain `ps`. Both fake `ps` stubs above
-# ignore their arguments, so they exercise the -ww branch and say NOTHING about
-# the fallback — and the fallback is the one that matters on Git Bash, whose
-# MSYS `ps` rejects -ww outright. Without this case a regression that dropped the
-# fallback would leave every such host unable to probe at all, with a green
-# suite. So: a stub that FAILS on -ww and succeeds without it.
 cat > "$iso_dir/ps" <<FAKEPS3
 #!/bin/sh
 case "\$1" in -ww) echo "ps: unknown option -- ww" >&2; exit 1 ;; esac
@@ -1193,9 +936,6 @@ assert "ps fallback survives a ps that rejects -ww (the Git Bash shape)" \
   "$(command -v bash)" -c 'PATH="$1"; export PATH; out=$(. "$2/graphify-bin.sh"; _graphify_mcp_holders) && [ "$out" = "1" ]' _ "$iso_dir" "$SCRIPT_DIR"
 rm -f "$iso_dir/ps"
 
-# The path->pattern helper must survive regex metacharacters in a real path: an
-# unbalanced paren is an ERE SYNTAX error, which would make the probe rc 2 —
-# "unavailable" — on a machine that is merely oddly named.
 echo "[test-graphify-bin] _graphify_pat_from_path escapes metacharacters"
 # shellcheck disable=SC2016
 assert "a path with parens and a dot still matches itself" \
@@ -1211,14 +951,6 @@ printf 'requirements = [{ name = "graphifyy" }]\n' > "$gb_tools/graphifyy/uv-rec
 gb_list="$tmpdir/gup-broken-list"; printf 'graphifyy v0.0.1\n' > "$gb_list"
 gb_bin="$tmpdir/gup-broken-bin"; mkdir -p "$gb_bin"
 gb_log="$tmpdir/gup-broken-log"; : > "$gb_log"
-# Model the REAL sequence, not just the end state: graphify works BEFORE the
-# reinstall and throws AFTER it. A stub that is broken from the start is a
-# different scenario entirely — graphify_source cannot identify the install, so
-# the update path is never even reached. The stub flips once the uv log shows
-# an install ran, which is exactly what uv does when it removes the old entry
-# points and then fails to replace the locked directory. Keyed on the LIVE
-# `--force` install: the staging install before it never touches
-# the live entry points.
 cat > "$gb_bin/graphify" <<'EOF'
 #!/usr/bin/env bash
 if grep -q "tool install --force" "${UV_LOG:-/nonexistent}" 2>/dev/null; then
@@ -1228,10 +960,6 @@ fi
 echo x
 EOF
 chmod +x "$gb_bin/graphify"
-# UV_BIN_DIR must NOT be gb_bin: the uv stub drops a WORKING graphify shim into
-# UV_BIN_DIR on a successful install, which would overwrite the flipping stub
-# above and make the binary look healthy — testing the opposite of the point.
-# Keep it off PATH so `command -v graphify` keeps resolving the flipping stub.
 gb_uvbin="$tmpdir/gup-broken-uvbin"; mkdir -p "$gb_uvbin"
 out=$(HOME="$gb_home" GRAPHIFY_PLUGIN_DIR="$gb_home/gplug" PATH="$gb_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$gb_tools" UV_LIST_FILE="$gb_list" \
       UV_BIN_DIR="$gb_uvbin" UV_LOG="$gb_log" GRAPHIFY_MCP_HOLDERS=0 \
@@ -1241,34 +969,15 @@ assert "empty recorded extras: upgrade spec is just [ollama] (no [kimi] extra)" 
   grep -qE 'tool install --force --with mcp>=1\.30\.0,<3 graphifyy\[ollama\] @ git\+' "$gb_log"
 assert "broken-after-install: names it BROKEN" grep -q 'BROKEN' <<<"$out"
 assert "broken-after-install: gives the repair command" grep -q "uv tool install --force --with 'mcp>=1\.30\.0,<3' 'graphifyy" <<<"$out"
-# Assert BOTH quotes, like the held scenario above. Matching
-# only the opening quote + package prefix leaves this site able to lose its
-# CLOSING quote and still pass — an asymmetry between two assertions that exist
-# for one reason.
-#
-# Deliberately NOT the held scenario's `\[all,ollama\]` pattern: this fixture's
-# uv-receipt records no extras, so the spec carries only the always-added
-# [ollama] (no [kimi] default). The two
-# scenarios pin quoting for both the operator-preserved and the default shape.
 assert "broken-after-install: the repair command single-quotes the whole spec" \
   grep -qE "uv tool install --force --with 'mcp>=1\.30\.0,<3' 'graphifyy\[ollama\] @ git\+[^']*'" <<<"$out"
 
-# The fourth corner of the state matrix (public-PR CR): install FAILED but the
-# binary SURVIVED. The other three are covered above and below; without this one
-# the two arms of the post-failure branch are never told apart, and the arm that
-# reports a survivable state could rot into the alarming one unnoticed. The
-# distinction is the whole point of that branch — "failed" alone was the blanket
-# answer it was written to replace.
 echo "[test-graphify-bin] graphify_update: install fails but the binary still RUNS -> WARNING, not BROKEN"
 gs_home="$tmpdir/gup-survive"; mkdir -p "$gs_home"
 gs_tools="$tmpdir/gup-survive-tools"; mkdir -p "$gs_tools/graphifyy"
 printf 'requirements = [{ name = "graphifyy" }]\n' > "$gs_tools/graphifyy/uv-receipt.toml"
 gs_list="$tmpdir/gup-survive-list"; printf 'graphifyy v0.0.1\n' > "$gs_list"
 gs_bin="$tmpdir/gup-survive-bin"; mkdir -p "$gs_bin"
-# Unlike the broken-after-install stub above, this one NEVER flips: the install
-# fails and leaves the working entry point untouched. STUB_UV_FORCE_RC fails
-# only the LIVE swap: the staging install before it succeeds, so
-# this still reaches the post-swap-failure branch it exists to pin.
 printf '#!/usr/bin/env bash\necho x\n' > "$gs_bin/graphify"; chmod +x "$gs_bin/graphify"
 gs_log="$tmpdir/gup-survive-log"; : > "$gs_log"
 gs_uvbin="$tmpdir/gup-survive-uvbin"; mkdir -p "$gs_uvbin"
@@ -1278,17 +987,10 @@ out=$(HOME="$gs_home" GRAPHIFY_PLUGIN_DIR="$gs_home/gplug" PATH="$gs_bin:$stub_d
 assert "install-failed-binary-survives: rc 1 (the pin did not advance)" grep -q '^RC=1$' <<<"$out"
 assert "install-failed-binary-survives: says the install still RUNS" grep -q 'still RUNS' <<<"$out"
 assert "install-failed-binary-survives: says the pin was not advanced" grep -q 'pin not advanced' <<<"$out"
-gs_broken=$(grep -c 'BROKEN' <<<"$out" || true)   # counted, not negated in a subshell — no nested `bash -c`
+gs_broken=$(grep -c 'BROKEN' <<<"$out" || true)
 assert "install-failed-binary-survives: does NOT cry BROKEN" [ "$gs_broken" = 0 ]
 assert "install-failed-binary-survives: the install was actually attempted" grep -qE 'tool install --force --with mcp>=1\.30\.0,<3 graphifyy' "$gs_log"
 
-# --- an UNPROBEABLE host must fail CLOSED ----------------------
-# The probe returns rc 1 for "this platform offers no probe" — NOT for "the
-# machine is clear". Historically the caller conflated the two and ran
-# `uv tool install --force` anyway, which is the destructive step: uv removes
-# the old entry points before replacing the tool dir, so an unprobeable host
-# with a live holder went from working graphify to broken graphify. The
-# post-install verify only reports that state; it cannot undo it.
 echo "[test-graphify-bin] graphify_update: unprobeable platform -> SKIP (fail closed), no install attempted"
 gp_home="$tmpdir/gup-probe"; mkdir -p "$gp_home"
 gp_tools="$tmpdir/gup-probe-tools"; mkdir -p "$gp_tools/graphifyy"
@@ -1300,33 +1002,18 @@ gp_log="$tmpdir/gup-probe-log"; : > "$gp_log"
 out=$(HOME="$gp_home" GRAPHIFY_PLUGIN_DIR="$gp_home/gplug" PATH="$gp_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$gp_tools" UV_LIST_FILE="$gp_list" \
       UV_BIN_DIR="$gp_bin" UV_LOG="$gp_log" GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=unavailable \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
-# rc 0 for the same reason as the holders>0 skip: a deliberate, healthy decline
-# on a still-working install, not a failure worth himmel-update's generic warning.
 assert "unprobeable: rc 0 (a deliberate skip is not a failure)" grep -q '^RC=0$' <<<"$out"
 assert "unprobeable: says it cannot probe" grep -q 'cannot probe for graphify-mcp holders' <<<"$out"
 assert "unprobeable: announces a SKIP" grep -q 'SKIP: cannot probe' <<<"$out"
 assert "unprobeable: states graphify KEEPS WORKING" grep -q 'KEEPS WORKING' <<<"$out"
 assert "unprobeable: says the pin did NOT advance" grep -q 'has NOT advanced' <<<"$out"
-# THE POINT: no uv install ran, so the entry points were never removed.
 # shellcheck disable=SC2016
 assert "unprobeable: NO uv install attempted (this is the whole fix)" \
   bash -c '! grep -q "tool install" "$1"' _ "$gp_log"
-# Both remedies must be printed — fail-closed is only acceptable because the
-# operator is told exactly how to get unstuck. A silent decline would recreate
-# the permanent-staleness failure of the Windows self-match bug.
 assert "unprobeable: gives the manual install command" \
   grep -qE "uv tool install --force --with 'mcp>=1\.30\.0,<3' 'graphifyy\[ollama\] @ git\+[^']*'" <<<"$out"
 assert "unprobeable: names the GRAPHIFY_UNPROBED_OK override" grep -q 'GRAPHIFY_UNPROBED_OK=1' <<<"$out"
 
-# CodeRabbit PR #792 finding (PRRT_kwDOS8WKNM6jZ-8T): the unprobeable branch
-# above has its OWN `for _plat in $(_graphify_present_platforms)` loop over the
-# manual repair recipe, separate from the holders>0 branch's loop -- the
-# "held platforms" fixture proves the holders>0 loop names each present
-# platform, but that says nothing about THIS loop, since GRAPHIFY_MCP_HOLDERS=1
-# never reaches this branch. A fresh HOME with no codex/hermes present-platform
-# dirs (the fixture above) also cannot tell the two apart: with nothing
-# present, an unconditionally-dropped platform-specific line and a correctly
-# empty one look identical. Codex+hermes must be PRESENT here.
 echo "[test-graphify-bin] graphify_update: unprobeable-SKIP repair recipe ALSO names each PRESENT platform (separate loop from the holders>0 branch)"
 gpp_home="$tmpdir/gup-probe-platforms"; mkdir -p "$gpp_home/.codex/skills/graphify" "$gpp_home/.hermes/skills/graphify"
 gpp_tools="$tmpdir/gup-probe-platforms-tools"; mkdir -p "$gpp_tools/graphifyy"
@@ -1342,7 +1029,6 @@ assert "unprobeable platforms: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "unprobeable platforms: names codex's own repair command" grep -q 'graphify install --platform codex' <<<"$out"
 assert "unprobeable platforms: names hermes's own repair command" grep -q 'graphify install --platform hermes' <<<"$out"
 # shellcheck disable=SC2016
-# Single quotes intentional -- $1 expands inside the spawned bash -c subshell.
 assert "unprobeable platforms: does NOT name a platform that was never present" \
   bash -c '! grep -q "graphify install --platform agents" <<<"$1"' _ "$out"
 
@@ -1359,13 +1045,9 @@ out=$(HOME="$gpo_home" GRAPHIFY_PLUGIN_DIR="$gpo_home/gplug" PATH="$gpo_bin:$stu
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
 assert "unprobeable+override: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "unprobeable+override: performs the install" grep -qE 'tool install --force --with mcp>=1\.30\.0,<3 graphifyy' "$gpo_log"
-# The override must not be silent — the operator opted into a real risk.
 assert "unprobeable+override: still warns the install can leave graphify BROKEN" \
   grep -q 'can leave graphify BROKEN' <<<"$out"
 
-# A live holder still wins over the override: the override says "I cannot
-# probe", not "ignore a probe that came back positive". Anything else would let
-# one env var disable the guard outright.
 echo "[test-graphify-bin] graphify_update: holders>0 + GRAPHIFY_UNPROBED_OK=1 -> still SKIPs"
 gpv_home="$tmpdir/gup-probe-veto"; mkdir -p "$gpv_home"
 gpv_tools="$tmpdir/gup-probe-veto-tools"; mkdir -p "$gpv_tools/graphifyy"
@@ -1382,20 +1064,6 @@ assert "holders+override: still reports the holder SKIP" grep -q 'SKIP: 2 graphi
 assert "holders+override: NO uv install attempted" \
   bash -c '! grep -q "tool install" "$1"' _ "$gpv_log"
 
-# --- POSIX skips under live holders, stages + swaps when clear --
-# On Linux/macOS `uv tool install --force` over a held venv does not half-fail
-# the way it does on Windows, but it is still unsafe: a live
-# graphify-mcp has only its already-imported modules in memory and serve.py
-# lazy-imports the rest inside its tool handlers, so a live swap mixes versions
-# inside every holder. So POSIX SKIPs with holders > 0 too, naming them. With
-# none, the remaining risk is the install failing for an unrelated reason
-# (network, resolution) after uv has already removed the old entry points -- so
-# the upgrade is first STAGED into a scratch tool dir and verified there, and
-# the live install is touched only once the staged one is proven.
-#
-# lf_setup <slug> <installed-ver>: a uv graphifyy at <installed-ver> whose live
-# shim answers --version. lf_run [VAR=val...]: graphify_update in that fixture,
-# with HOME, every skill root and TMPDIR inside it.
 lf_setup() {
   lf_home="$tmpdir/lf-$1"; mkdir -p "$lf_home"
   lf_tools="$tmpdir/lf-$1-tools"; mkdir -p "$lf_tools/graphifyy/bin"
@@ -1443,12 +1111,6 @@ case "$(uname -s 2>/dev/null || echo)" in Linux*|Darwin*) lf_posix=1 ;; *) lf_po
 if [ "$lf_posix" -eq 1 ]; then
   echo "[test-graphify-bin] graphify_update (POSIX): a REAL live process holds the venv dir -> SKIP, names it, venv untouched"
   lf_setup held-real 0.0.1
-  # The holder: a live process whose argv names graphify-mcp under the venv and
-  # whose cwd is INSIDE the venv dir that `--force` would delete and recreate.
-  # GRAPHIFY_MCP_HOLDERS and GRAPHIFY_MCP_HOLDER_DETAILS are deliberately left
-  # UNSET -- the real probe must find it -- so pgrep/ps (scrubbed with /usr/bin
-  # on hosts that ship uv there) are linked in for this case. The real probe can
-  # also count the developer's own graphify-mcp servers; that only raises N.
   probe_bin="$tmpdir/probe-bin"; mkdir -p "$probe_bin"
   link_engine_if_present pgrep "$probe_bin"
   link_engine_if_present ps "$probe_bin"
@@ -1495,8 +1157,6 @@ if [ "$lf_posix" -eq 1 ]; then
 
   echo "[test-graphify-bin] graphify_update (POSIX): holder details unavailable -> the count still prints"
   lf_setup held-nodetail 0.0.1
-  # A pgrep that fails (rc 2) makes the details helper unavailable; the count
-  # comes from the GRAPHIFY_MCP_HOLDERS seam, so the SKIP itself is unaffected.
   nd_bin="$tmpdir/lf-held-nodetail-pgrep"; mkdir -p "$nd_bin"
   printf '#!/bin/sh\nexit 2\n' > "$nd_bin/pgrep"; chmod +x "$nd_bin/pgrep"
   lf_extra_path="$nd_bin"
@@ -1538,9 +1198,6 @@ if [ "$lf_posix" -eq 1 ]; then
 
   echo "[test-graphify-bin] graphify_update (POSIX): a holder appears DURING staging -> re-probe SKIPs before the swap"
   lf_setup held-late 0.0.1
-  # A fake pgrep on a call counter: the first probe (before staging) matches
-  # nothing (rc 1, a real zero), every later one reports 3 holders. Both holder
-  # seams stay unset so the real probe -- and the re-probe -- read it.
   late_bin="$tmpdir/lf-held-late-pgrep"; mkdir -p "$late_bin"
   late_count="$tmpdir/lf-held-late-count"; : > "$late_count"
   # shellcheck disable=SC2016
@@ -1548,8 +1205,6 @@ if [ "$lf_posix" -eq 1 ]; then
     "$late_count" "$late_count" > "$late_bin/pgrep"
   chmod +x "$late_bin/pgrep"
   lf_extra_path="$late_bin"
-  # The fake pids must look live to the real-holder filter: a pid
-  # absent from /proc is dropped as vanished, and 101-103 need not exist here.
   late_proc="$tmpdir/lf-held-late-proc"; mkdir -p "$late_proc/self"
   for late_pid in 101 102 103; do
     mkdir -p "$late_proc/$late_pid"
@@ -1647,10 +1302,7 @@ echo "[test-graphify-bin] graphify_update: uv graphifyy AHEAD of pin -> left as-
 gua_home="$tmpdir/gup-ahead"; mkdir -p "$gua_home"
 gua_tools="$tmpdir/gup-ahead-tools"; mkdir -p "$gua_tools/graphifyy"
 printf 'requirements = [{ name = "graphifyy" }]\n' > "$gua_tools/graphifyy/uv-receipt.toml"
-# Fake venv matching the ahead version so the skill refresh (which keys on the
-# venv-reported version, never the pin) has a source to copy from.
 make_fake_graphify_venv "$gua_tools" "99.0.0" > /dev/null
-# 99.0.0 is guaranteed ahead of any real pin -> update must NOT touch it.
 gua_list="$tmpdir/gup-ahead-list"; printf 'graphifyy v99.0.0\n' > "$gua_list"
 gua_bin="$tmpdir/gup-ahead-bin"; mkdir -p "$gua_bin"
 cat > "$gua_bin/graphify" <<'EOF'
@@ -1666,14 +1318,9 @@ assert "update ahead-of-pin: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "update ahead-of-pin: reports not behind / leaving as-is" grep -qiE 'not behind|leaving as-is' <<<"$out"
 # shellcheck disable=SC2016
 assert "update ahead-of-pin: no install call (never downgrade)" bash -c '! grep -q "tool install" "$1"' _ "$gua_log"
-# The ahead-of-pin branch must still refresh a
-# STALE skill to the INSTALLED version (package left untouched) — this is the
-# motivating package-ahead/skill-stale case.
 assert "update ahead-of-pin: stale skill refreshed to installed version" grep -qi 'skill refreshed' <<<"$out"
 
 echo "[test-graphify-bin] _graphify_version_lt fails safe on empty/unparseable input"
-# Empty or non-numeric version must return 1 (NOT lower), never 0 — else
-# graphify_update force-reinstalls an unreadable-version install (clobber).
 # shellcheck disable=SC2016
 assert "version_lt: empty installed -> NOT lower (rc 1)" \
   bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; ! _graphify_version_lt "" "0.9.22"'
@@ -1710,7 +1357,7 @@ echo "[test-graphify-bin] graphify_update: uv graphifyy with UNPARSEABLE version
 guu_home="$tmpdir/gup-unparse"; mkdir -p "$guu_home"
 guu_tools="$tmpdir/gup-unparse-tools"; mkdir -p "$guu_tools/graphifyy"
 printf 'requirements = [{ name = "graphifyy" }]\n' > "$guu_tools/graphifyy/uv-receipt.toml"
-guu_list="$tmpdir/gup-unparse-list"; printf 'graphifyy vunknown\n' > "$guu_list"   # version unreadable
+guu_list="$tmpdir/gup-unparse-list"; printf 'graphifyy vunknown\n' > "$guu_list"
 guu_bin="$tmpdir/gup-unparse-bin"; mkdir -p "$guu_bin"
 cat > "$guu_bin/graphify" <<'EOF'
 #!/usr/bin/env bash
@@ -1745,7 +1392,7 @@ cat > "$guf_bin/graphify" <<'EOF'
 echo x
 EOF
 chmod +x "$guf_bin/graphify"
-guf_list="$tmpdir/gup-foreign-list"; : > "$guf_list"   # empty: NO uv graphifyy package
+guf_list="$tmpdir/gup-foreign-list"; : > "$guf_list"
 guf_log="$tmpdir/gup-foreign-log"; : > "$guf_log"
 out=$(HOME="$guf_home" GRAPHIFY_PLUGIN_DIR="$guf_home/gplug" PATH="$guf_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$tmpdir/gup-foreign-tools" UV_LIST_FILE="$guf_list" \
       UV_BIN_DIR="$tmpdir/gup-foreign-bin2" UV_LOG="$guf_log" \
@@ -1765,9 +1412,6 @@ mcp_path=$(PATH="$stub_dir/bin:$base_path" UV_TOOL_DIR="$posix_mcp" UV_LOG="$tmp
 assert "entrypoint uses graphify-mcp, not the retired executable-suffix shim" test "$mcp_path" = "$posix_mcp/graphify-mcp"
 
 echo "[test-graphify-bin] _graphify_mcp_import_ok probes the ENTRYPOINT's interpreter"
-# A chief script's shebang python is the most-specific env (covers pip/
-# pipx foreign installs, not just the uv venv). Fake pythons: exit 0 = mcp
-# importable, exit 1 = the missing-dep defect. rc 2 = nothing resolvable.
 probe_dir="$tmpdir/mcp-probe"; mkdir -p "$probe_dir"
 cat > "$probe_dir/py-ok" <<'EOF'
 #!/usr/bin/env bash
@@ -1778,8 +1422,6 @@ cat > "$probe_dir/py-fail" <<'EOF'
 exit 1
 EOF
 chmod +x "$probe_dir/py-ok" "$probe_dir/py-fail"
-# HOME redirected: the venv-fallback probe path derives a default under
-# $HOME when uv is absent -- the real operator HOME must never leak in.
 probe_home="$tmpdir/probe-home"; mkdir -p "$probe_home"
 printf '#!%s/py-ok python\n' "$probe_dir" > "$probe_dir/graphify-mcp"
 chmod +x "$probe_dir/graphify-mcp"
@@ -1797,9 +1439,6 @@ rc=0
 HOME="$probe_home" GRAPHIFY_PLUGIN_DIR="$probe_home/gplug" PATH="$probe_dir:$utils_bin:$base_path" \
   bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_mcp_import_ok' || rc=$?
 assert "probe rc 2 (unvalidated) when no interpreter is resolvable" test "$rc" -eq 2
-# An mcp.py in the caller's cwd (adopt runs inside the adopted
-# repo) must not stand in for the installed package. A real, mcp-less venv
-# python probes from a dir holding a planted mcp.py.
 probe_py3="$(command -v python3 2>/dev/null || true)"
 if [ -n "$probe_py3" ] && "$probe_py3" -m venv --without-pip "$probe_dir/venv" >/dev/null 2>&1; then
   mkdir -p "$probe_dir/planted"
@@ -1825,14 +1464,8 @@ assert "adopt.sh calls graphify_install" grep -q 'graphify_install' "$repo_root/
 
 assert "graphify-bin.sh defines graphify_register_mcp" grep -q 'graphify_register_mcp()' "$SCRIPT_DIR/graphify-bin.sh"
 assert "graphify-bin.sh CLI exposes register-mcp" grep -q 'register-mcp) graphify_register_mcp' "$SCRIPT_DIR/graphify-bin.sh"
-# Project scope must NOT embed a machine-specific absolute path in the committed
-# .mcp.json — the helper branches to the bare name for project scope (CR C14).
 assert "graphify_register_mcp uses bare name for project scope" grep -q 'mcp_arg="graphify-mcp"' "$SCRIPT_DIR/graphify-bin.sh"
 
-# set -e regression: a nonzero `claude mcp add` — the
-# COMMON "already exists" idempotent case (rc=1) — must NOT abort a set -e caller
-# (adopt.sh is `set -euo pipefail`). Hermetic: a stub claude returns exists/rc1;
-# project scope avoids any uv/graphify-mcp dependency (bare name).
 se_stub="$(mktemp -d -t graphify-bin-sete.XXXXXX)"
 cat > "$se_stub/claude" <<'STUB'
 #!/usr/bin/env bash
@@ -1843,7 +1476,6 @@ exit 0
 STUB
 chmod +x "$se_stub/claude"
 se_out="$(PATH="$se_stub:$PATH" bash -c 'set -euo pipefail; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_register_mcp project; echo SE-REACHED-END' 2>&1 || true)"
-# $1 is the INNER bash's positional (the passed "$se_out"), intentionally literal.
 # shellcheck disable=SC2016
 assert "set -e caller: nonzero mcp add (already-exists) does not abort" \
   bash -c 'printf "%s" "$1" | grep -q SE-REACHED-END' _ "$se_out"
@@ -1852,9 +1484,6 @@ assert "already-exists rc!=0 handled as idempotent skip" \
   bash -c 'printf "%s" "$1" | grep -qi "already registered at project scope"' _ "$se_out"
 rm -rf "$se_stub"
 
-# On-demand registration: a user-scope install writes the graph profile's server
-# into the on-demand registry and never calls `claude mcp add` (which would make
-# every session load the 10 graphify tool schemas).
 od_dir="$(mktemp -d -t graphify-bin-od.XXXXXX)" || exit 1
 mkdir -p "$od_dir/stub" "$od_dir/uvbin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$od_dir/uvbin/graphify-mcp"
@@ -1907,10 +1536,6 @@ assert "adopt.sh user scope registers graphify on demand, once, with no claude m
 assert "adopt.sh local scope registers graphify on demand, once, with no claude mcp scope" \
   test "$(graphify_registrations local)" = "registered: on-demand"
 
-# ─── graphify_price_hooks ──────────────────────────────────────
-# node checker: reads a fixture's .claude/settings.json + .codex/hooks.json
-# and prints KEY=VALUE facts, so the shell assertions below stay plain grep/
-# test comparisons instead of embedding JSON logic in bash.
 price_checker="$tmpdir/price-check.js"
 cat > "$price_checker" <<'PRICECHECK'
 const fs = require('fs');
@@ -1964,18 +1589,11 @@ if (x.exists) {
 }
 PRICECHECK
 
-price_field() { # $1 = checker output, $2 = KEY -> prints VALUE (last match)
+price_field() {
   printf '%s\n' "$1" | sed -n "s/^$2=//p" | tail -1
 }
 
-# price_verdict — separator-agnostic match on a "graphify hook pricing -- "
-# line. node's path.join emits BACKSLASH-separated paths on native Windows
-# node even when the root argv arrived forward-slash (MSYS auto-converts the
-# argv to a real Windows path first), while $pos_fixture etc. stay forward-
-# slash on the bash side -- so a plain full-path grep never matches on
-# Windows. Match the verdict text plus the path SUFFIX, accepting either
-# separator, instead of the unstable full path.
-price_verdict() { # $1=output text, $2=already-regex-escaped verdict, $3=path suffix (forward-slash form)
+price_verdict() {
   local ppat
   ppat="$(printf '%s' "$3" | sed 's/\./\\./g; s#/#[/\\\\]#g')"
   grep -qE "graphify hook pricing -- ${2}: .*${ppat}\$" <<< "$1"
@@ -1984,10 +1602,6 @@ price_verdict() { # $1=output text, $2=already-regex-escaped verdict, $3=path su
 expected_priced_command='command -v graphify >/dev/null 2>&1 && exec graphify hook-guard search; exit 0'
 
 echo "[test-graphify-bin] graphify_price_hooks: POSITIVE CONTROL — reprices the stock upstream shape"
-# Shaped exactly like a fresh `graphify install --platform claude` writes it
-# (install.py::_claude_pretooluse_hooks): matchers Bash|Grep and Read|Glob, no
-# timeout, absolute exe path -- flanked by unrelated entries that must survive
-# in place. Plus the matching stock Codex hook-check entry.
 pos_fixture="$tmpdir/price-positive"
 mkdir -p "$pos_fixture/.claude" "$pos_fixture/.codex"
 cat > "$pos_fixture/.claude/settings.json" <<'EOF'
@@ -2064,13 +1678,6 @@ assert "positive control: total PreToolUse entries is unrelated(2) + priced(1)" 
 assert "positive control: codex has ZERO graphify entries" test "$(price_field "$check1" CODEX_GRAPHIFY_COUNT)" = "0"
 assert "positive control: codex's unrelated entry survives" test "$(price_field "$check1" CODEX_TOTAL)" = "1"
 
-# Finding 2 (atomic write): the write-then-rename path leaves the target file
-# intact and valid JSON (asserted above via CLAUDE_PARSE_OK/CODEX_PARSE_OK)
-# and cleans up its temp file on the normal, successful path -- no stray
-# "settings.json.<pid>.tmp" left behind. A real atomicity test would need to
-# inject a crash/interrupt mid-write, which is out of scope here (no fixture
-# harness for that exists in this suite); this is the best plain-behavior
-# check available without one.
 # shellcheck disable=SC2016
 assert "positive control: no leftover atomic-write temp file in .claude" \
   bash -c 'out=$(ls "$1" 2>/dev/null | grep "\.tmp$"); [ -z "$out" ]' _ "$pos_fixture/.claude"
@@ -2126,10 +1733,7 @@ assert "survive: exactly one guard entry left (the priced one)" test "$(price_fi
 assert "survive: total is advisory(1) + priced(1)" test "$(price_field "$check2" CLAUDE_TOTAL)" = "2"
 
 echo "[test-graphify-bin] graphify_price_hooks: HOOK-level filtering — a mixed entry keeps its unrelated hook, a pure-guard entry is dropped entirely (CR finding 1)"
-# One matcher can legitimately bundle SEVERAL hooks. "Grep" bundles a graphify
-# guard with an unrelated hook (must survive); "Read|Glob" holds ONLY a guard
-# hook (its entry must be removed entirely once emptied, not left as {}).
-write_mixed_hook_fixture() { # $1 = target dir
+write_mixed_hook_fixture() {
   local dir="$1"
   mkdir -p "$dir/.claude"
   cat > "$dir/.claude/settings.json" <<'EOF'
@@ -2178,13 +1782,6 @@ assert "mixed: the unrelated hook survived" grep -qF "my-other-hook.sh" <<<"$(pr
 assert "mixed: 'hook-guard' now appears in exactly ONE surviving hook command (the priced one)" \
   test "$(grep -o 'hook-guard' <<<"$(price_field "$check_mixed" CLAUDE_ALL_HOOK_COMMANDS)" | wc -l)" -eq 1
 
-# Mutation check (per task instructions, run by hand and reported separately):
-# the OLD entry-level filter (`pre.filter(e => !isGuard(e))`, isGuard on the
-# WHOLE entry) deletes the entire mixed "Grep" entry -- including
-# my-other-hook.sh -- because the entry AS A WHOLE matches /graphify/ +
-# /hook-guard/. The "unrelated hook survived" assertion above is the one that
-# fails under that old behavior.
-
 echo "[test-graphify-bin] graphify_price_hooks: fail-safe — no settings/hooks files at all"
 absent_fixture="$tmpdir/price-absent"; mkdir -p "$absent_fixture"
 out=$(bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$absent_fixture" 2>&1)
@@ -2219,16 +1816,9 @@ assert "adopt.sh calls graphify_price_hooks" grep -q 'graphify_price_hooks' "$re
 assert "himmel-update.sh calls graphify_price_hooks" grep -q 'graphify_price_hooks' "$repo_root/scripts/himmel-update.sh"
 
 echo "[test-graphify-bin] graphify_price_hooks: operator hints are copy-pasteable (CR finding 3)"
-# ' -- then ' in a pasted shell line ends option parsing for `graphify install`
-# and turns "then re-price the hooks: ..." into junk positional argv -- the
-# re-price command never runs. None of the four skill-refresh hints (and the
-# CLAUDE.md-budget hint) may contain that sequence any more.
 # shellcheck disable=SC2016
 assert "graphify-bin.sh: no ' -- then ' copy-paste trap in any hint" \
   bash -c '! grep -q -- " -- then " "$1"' _ "$SCRIPT_DIR/graphify-bin.sh"
-# The four hints now read "--platform $label" (per-platform,
-# shared across claude/codex/hermes call sites) instead of a hardcoded
-# "--platform claude" literal.
 # shellcheck disable=SC2016
 assert "graphify-bin.sh: still has 4 'Run by hand'/'run by hand' install hints" \
   test "$(grep -ic 'run by hand: \$recipe' "$SCRIPT_DIR/graphify-bin.sh")" = "4"
@@ -2238,16 +1828,7 @@ assert "graphify-bin.sh: each install hint is followed by its own re-price echo"
 assert "check-claude-md-budget.sh: no ' -- then ' copy-paste trap" \
   bash -c '! grep -q -- " -- then " "$1"' _ "$repo_root/scripts/ci/check-claude-md-budget.sh"
 
-# ─── graphify_price_hooks: node vs python engine parity ──
-# Shared fixture writer -- same stock-upstream shape as pos_fixture above
-# (unrelated entry, hook-guard search, hook-guard read, unrelated entry; plus
-# a .codex/hooks.json unrelated entry + hook-check), but the first unrelated
-# entry's command carries a LITERAL non-ASCII character (an em-dash). That is
-# the regression guard for the python engine's ensure_ascii divergence:
-# json.dumps defaults to ensure_ascii=True and \uXXXX-escapes non-ASCII, while
-# the node engine's JSON.stringify writes it raw -- without ensure_ascii=False
-# on the python side these two fixture trees would NOT come out byte-identical.
-write_price_identity_fixture() { # $1 = target dir
+write_price_identity_fixture() {
   local dir="$1"
   mkdir -p "$dir/.claude" "$dir/.codex"
   cat > "$dir/.claude/settings.json" <<'EOF'
@@ -2304,16 +1885,8 @@ EOF
 EOF
 }
 
-# Forcing the python engine hermetically: scrub node off PATH AND neutralize
-# resolve_node's own probes via its documented test seams (resolve-node.sh
-# header) -- otherwise a real nvm-windows / other-well-known-location install
-# on the test machine would still resolve node and this would silently run
-# the node engine twice, proving nothing (the exact failure mode a positive
-# control below guards against). $novm/$nofnm are nonexistent dirs, not "".
 novm="$tmpdir/no-such-nvm-root"
 nofnm="$tmpdir/no-such-fnm-root"
-# Prepend a tool floor that admits the python engines but NOT node,
-# so scrubbing node cannot also take bash/coreutils out with /usr/bin.
 nonode_bin="$tmpdir/nonode-bin"
 build_hermetic_bin "$nonode_bin" python3 python
 node_scrubbed_path="$nonode_bin:$(scrub_path "$PATH" node)"
@@ -2390,8 +1963,6 @@ write_price_identity_fixture "$no_engine_fixture"
 cp "$no_engine_fixture/.claude/settings.json" "$tmpdir/no-engine-settings-before.json"
 cp "$no_engine_fixture/.codex/hooks.json" "$tmpdir/no-engine-codex-before.json"
 
-# Tool floor only -- no engine is admitted here, which is the point
-# of the case, but bash and the coreutils must still resolve.
 noengine_bin="$tmpdir/noengine-bin"
 build_hermetic_bin "$noengine_bin"
 no_engine_path="$noengine_bin:$(scrub_path "$PATH" node python3 python)"
@@ -2404,15 +1975,8 @@ assert "no engine: message names price-hooks" grep -q 'price-hooks' <<<"$no_engi
 assert "no engine: settings.json left byte-identical" cmp -s "$tmpdir/no-engine-settings-before.json" "$no_engine_fixture/.claude/settings.json"
 assert "no engine: hooks.json left byte-identical" cmp -s "$tmpdir/no-engine-codex-before.json" "$no_engine_fixture/.codex/hooks.json"
 
-# ─── graphify_price_hooks: Finding B (guard detection matches command only) ──
 echo "[test-graphify-bin] graphify_price_hooks: Finding B — a hook whose OTHER fields mention graphify/hook-guard, but whose command does not, must SURVIVE (follow-up)"
-# Old behavior (JSON.stringify(hook) / json.dumps(hook)) matched the WHOLE
-# hook object, so an unrelated hook's metadata field mentioning "graphify"
-# and "hook-guard" was enough to get it deleted even though its actual
-# `command` has nothing to do with graphify. Mutation-checked by hand (see
-# verification report): reverting isGuard/is_guard to the old whole-object
-# match makes this fixture's unrelated hook disappear.
-write_unrelated_fields_fixture() { # $1 = target dir
+write_unrelated_fields_fixture() {
   local dir="$1"
   mkdir -p "$dir/.claude"
   cat > "$dir/.claude/settings.json" <<'EOF'
@@ -2448,7 +2012,6 @@ assert "unrelated fields: total is unrelated(1) + priced(1) = 2" test "$(price_f
 unrelated_py_fixture="$tmpdir/price-unrelated-fields-python"
 write_unrelated_fields_fixture "$unrelated_py_fixture"
 # shellcheck disable=SC2016
-# Single quotes intentional -- $1 expands inside the spawned bash -c subshell.
 unrelated_py_out=$(env "${force_python_env[@]}" bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$unrelated_py_fixture" 2>&1)
 assert "unrelated fields (python): rc 0" grep -q '^RC=0$' <<<"$unrelated_py_out"
 assert "unrelated fields (python): settings reported repriced" price_verdict "$unrelated_py_out" "repriced" ".claude/settings.json"
@@ -2456,7 +2019,7 @@ assert "unrelated fields (python): the unrelated hook's command survives verbati
 assert "unrelated fields (python): output is byte-identical to the node engine's" cmp -s "$unrelated_fixture/.claude/settings.json" "$unrelated_py_fixture/.claude/settings.json"
 
 echo "[test-graphify-bin] graphify_price_hooks: Finding B regression guard — command-field matching still detects all three positive shapes plus survives the freshness advisory (follow-up)"
-write_guard_shapes_fixture() { # $1 = target dir
+write_guard_shapes_fixture() {
   local dir="$1"
   mkdir -p "$dir/.claude"
   cat > "$dir/.claude/settings.json" <<'EOF'
@@ -2506,29 +2069,13 @@ assert "shapes: total is freshness(1) + priced(1) = 2" test "$(price_field "$che
 shapes_py_fixture="$tmpdir/price-guard-shapes-python"
 write_guard_shapes_fixture "$shapes_py_fixture"
 # shellcheck disable=SC2016
-# Single quotes intentional -- $1 expands inside the spawned bash -c subshell.
 shapes_py_out=$(env "${force_python_env[@]}" bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$shapes_py_fixture" 2>&1)
 assert "shapes (python): rc 0" grep -q '^RC=0$' <<<"$shapes_py_out"
 assert "shapes (python): settings reported repriced" price_verdict "$shapes_py_out" "repriced" ".claude/settings.json"
 assert "shapes (python): output is byte-identical to the node engine's" cmp -s "$shapes_fixture/.claude/settings.json" "$shapes_py_fixture/.claude/settings.json"
 
-# ─── graphify_price_hooks: Finding 1 (anchored guard matcher) ────────────────
 echo "[test-graphify-bin] graphify_price_hooks: Finding 1 -- anchored guard matcher, all 23 shapes, both engines (CR round 3, third and final narrowing)"
-# Table-driven regression guard that ends the narrowing sequence (whole-entry
-# -> whole-hook-object -> command field -> anchored-token, this round). Each
-# row gets its OWN single-hook fixture rather than packing them all into one
-# entry: case 5 IS our own priced command, so after repricing its substrings
-# would also appear (again) inside the newly-inserted priced entry, making a
-# shared-fixture post-hoc substring grep ambiguous about which occurrence is
-# which. One command per fixture keeps the assertion unambiguous instead:
-#   - a POSITIVE command is the fixture's ONLY hook, so recognizing it as a
-#     guard empties that entry, which then gets replaced in place -> exactly
-#     ONE surviving PreToolUse entry (the priced one).
-#   - a NEGATIVE command's entry is never touched -- but graphify_price_hooks
-#     unconditionally ensures the priced entry exists (see the "unrelated
-#     fields" case above), so it still gets APPENDED -> exactly TWO entries,
-#     with the original hook's command surviving verbatim.
-run_finding1_case() {  # $1=slug $2=hook-json-fragment $3=guard|survive $4=engine("" | python)
+run_finding1_case() {
   local slug="$1" hook_json="$2" expect="$3" engine="${4:-}"
   local dir="$tmpdir/f1-$slug"
   mkdir -p "$dir/.claude"
@@ -2564,71 +2111,26 @@ EOF
   fi
 }
 
-# The 5 MUST-match shapes from the ticket.
 run_finding1_case pos1-bare '{ "type": "command", "command": "graphify hook-guard search" }' guard
 run_finding1_case pos2-abspath '{ "type": "command", "command": "C:/Users/x/.local/bin/graphify.EXE hook-guard search" }' guard
 run_finding1_case pos3-quoted '{ "type": "command", "command": "\"C:/Program Files/x/graphify.exe\" hook-guard read" }' guard
 run_finding1_case pos4-hookcheck '{ "type": "command", "command": "graphify.EXE hook-check" }' guard
 run_finding1_case pos5-ourown '{ "type": "command", "command": "command -v graphify >/dev/null 2>&1 && exec graphify hook-guard search; exit 0" }' guard
-# The 3 MUST-NOT-match shapes.
 run_finding1_case neg1-advisory '{ "type": "command", "command": "bash scripts/hooks/graphify-freshness-advisory.sh" }' survive
 run_finding1_case neg2-shim '{ "type": "command", "command": "bash scripts/hooks/my-graphify-hook-guard-shim.sh" }' survive
 run_finding1_case neg3-nocommand '{ "type": "command" }' survive
-# The trailing boundary must also reject a LONGER hyphenated
-# subcommand. Under the shipped \b these two NEGATIVES matched ("-" is a
-# non-word char, so \b sits right after "hook-guard"), and an operator hook
-# for an unrelated subcommand was silently deleted on reprice. The bare
-# end-of-string positive pins the other side of (?![\w-]).
 run_finding1_case neg4-wrapper '{ "type": "command", "command": "graphify hook-guard-wrapper search" }' survive
 run_finding1_case neg5-checkfoo '{ "type": "command", "command": "graphify hook-check-foo" }' survive
 run_finding1_case pos6-eos '{ "type": "command", "command": "graphify hook-guard" }' guard
-# #2125 CR rounds 1-2: `hook-guard<non-ascii>` is ONE shell argument naming a
-# different subcommand, so it must SURVIVE -- and must do so in BOTH engines.
-# It did neither before: with [\w-] node matched (JS \w is ASCII-only) while
-# python did not (its \w is Unicode-aware), so one engine deleted a hook the
-# other kept. \u00e9 is JSON-escaped so this file stays pure ASCII.
 run_finding1_case neg6-nonascii '{ "type": "command", "command": "graphify hook-guard\u00e9" }' survive
-# a command ending in a newline is a real shape, and the
-# newline IS a token boundary -- so this one stays a guard, in both engines.
 run_finding1_case pos8-trailing-nl '{ "type": "command", "command": "graphify hook-guard\n" }' guard
-# the row that pins the boundary SPELLING. A tidy-up to the
-# shorter (?!\S) or (?=\s|$) passes every other row and breaks HERE: both read
-# \s, and JS \s matches U+FEFF while Python's does not (the mirror cases are
-# U+0085 and U+001C, where Python matches and JS does not). Under either
-# spelling node deletes this hook and python keeps it. U+FEFF is not a shell
-# separator, so the correct answer is SURVIVE in both.
 run_finding1_case neg7-bom '{ "type": "command", "command": "graphify hook-guard\ufeff" }' survive
-# the LEADING boundary has the identical
-# \s cross-engine split as the trailing one above, just mirrored -- JS \s
-# matches U+FEFF where Python's does not, and Python's \s matches U+0085
-# (NEL) and U+001C (FS) where JS's does not. A leading \s would let one
-# engine treat a stray BOM/NEL/FS glued onto the front of an unrelated
-# command as a token boundary and start a match there, wrongly recognizing
-# it as a guard in one engine and not the other. None of the three are real
-# shell token separators, so the correct answer is SURVIVE in both engines
-# for all three.
 run_finding1_case neg8-lead-bom '{ "type": "command", "command": "\ufeffgraphify hook-guard search" }' survive
 run_finding1_case neg9-lead-nel '{ "type": "command", "command": "\u0085graphify hook-guard search" }' survive
 run_finding1_case neg10-lead-fs '{ "type": "command", "command": "\u001cgraphify hook-guard search" }' survive
-# the SEPARATOR between the
-# executable and the subcommand had the identical \s cross-engine split --
-# JS \s matches U+FEFF, Python's matches U+0085 (NEL) / U+001C (FS) -- so
-# `graphify<U+FEFF>hook-guard` (ONE unrelated argv token, not two words) was
-# a guard in node and not python. None of the three are real shell token
-# separators, so the correct answer is SURVIVE in both engines for all
-# three, same as the leading-boundary rows above.
 run_finding1_case neg11-mid-bom '{ "type": "command", "command": "graphify\ufeffhook-guard search" }' survive
 run_finding1_case neg12-mid-nel '{ "type": "command", "command": "graphify\u0085hook-guard search" }' survive
 run_finding1_case neg13-mid-fs '{ "type": "command", "command": "graphify\u001chook-guard search" }' survive
-# a raw CARRIAGE RETURN is
-# NOT a shell token separator -- unlike the BOM/NEL/FS rows above, a bare CR
-# is not even whitespace the shell treats as an argument separator; the shell
-# passes `<CR>graphify`, `graphify<CR>hook-guard` and `hook-guard<CR>-wrapper`
-# each as ONE argv token. Treating \r as a boundary character (as all three
-# classes did before this fix) is the "too-wide" direction the comments above
-# explicitly warn against -- it would wrongly recognize these as guards (and
-# on the trailing side, wrongly reject a legitimate longer subcommand). The
-# correct answer is SURVIVE in both engines for all three.
 run_finding1_case neg14-lead-cr '{ "type": "command", "command": "\rgraphify hook-guard search" }' survive
 run_finding1_case neg15-mid-cr '{ "type": "command", "command": "graphify\rhook-guard search" }' survive
 run_finding1_case neg16-trail-cr '{ "type": "command", "command": "graphify hook-guard\r-wrapper" }' survive
@@ -2642,74 +2144,28 @@ run_finding1_case py-pos5-ourown '{ "type": "command", "command": "command -v gr
 run_finding1_case py-neg1-advisory '{ "type": "command", "command": "bash scripts/hooks/graphify-freshness-advisory.sh" }' survive python
 run_finding1_case py-neg2-shim '{ "type": "command", "command": "bash scripts/hooks/my-graphify-hook-guard-shim.sh" }' survive python
 run_finding1_case py-neg3-nocommand '{ "type": "command" }' survive python
-# The trailing boundary must also reject a LONGER hyphenated
-# subcommand. Under the shipped \b these two NEGATIVES matched ("-" is a
-# non-word char, so \b sits right after "hook-guard"), and an operator hook
-# for an unrelated subcommand was silently deleted on reprice. The bare
-# end-of-string positive pins the other side of (?![\w-]).
 run_finding1_case py-neg4-wrapper '{ "type": "command", "command": "graphify hook-guard-wrapper search" }' survive python
 run_finding1_case py-neg5-checkfoo '{ "type": "command", "command": "graphify hook-check-foo" }' survive python
 run_finding1_case py-pos6-eos '{ "type": "command", "command": "graphify hook-guard" }' guard python
-# #2125 CR rounds 1-2: `hook-guard<non-ascii>` is ONE shell argument naming a
-# different subcommand, so it must SURVIVE -- and must do so in BOTH engines.
-# It did neither before: with [\w-] node matched (JS \w is ASCII-only) while
-# python did not (its \w is Unicode-aware), so one engine deleted a hook the
-# other kept. \u00e9 is JSON-escaped so this file stays pure ASCII.
 run_finding1_case py-neg6-nonascii '{ "type": "command", "command": "graphify hook-guard\u00e9" }' survive python
-# a command ending in a newline is a real shape, and the
-# newline IS a token boundary -- so this one stays a guard, in both engines.
 run_finding1_case py-pos8-trailing-nl '{ "type": "command", "command": "graphify hook-guard\n" }' guard python
-# the row that pins the boundary SPELLING. A tidy-up to the
-# shorter (?!\S) or (?=\s|$) passes every other row and breaks HERE: both read
-# \s, and JS \s matches U+FEFF while Python's does not (the mirror cases are
-# U+0085 and U+001C, where Python matches and JS does not). Under either
-# spelling node deletes this hook and python keeps it. U+FEFF is not a shell
-# separator, so the correct answer is SURVIVE in both.
 run_finding1_case py-neg7-bom '{ "type": "command", "command": "graphify hook-guard\ufeff" }' survive python
-# the LEADING boundary has the identical
-# \s cross-engine split as the trailing one above, just mirrored -- JS \s
-# matches U+FEFF where Python's does not, and Python's \s matches U+0085
-# (NEL) and U+001C (FS) where JS's does not. A leading \s would let one
-# engine treat a stray BOM/NEL/FS glued onto the front of an unrelated
-# command as a token boundary and start a match there, wrongly recognizing
-# it as a guard in one engine and not the other. None of the three are real
-# shell token separators, so the correct answer is SURVIVE in both engines
-# for all three.
 run_finding1_case py-neg8-lead-bom '{ "type": "command", "command": "\ufeffgraphify hook-guard search" }' survive python
 run_finding1_case py-neg9-lead-nel '{ "type": "command", "command": "\u0085graphify hook-guard search" }' survive python
 run_finding1_case py-neg10-lead-fs '{ "type": "command", "command": "\u001cgraphify hook-guard search" }' survive python
-# the SEPARATOR between the
-# executable and the subcommand had the identical \s cross-engine split --
-# JS \s matches U+FEFF, Python's matches U+0085 (NEL) / U+001C (FS) -- so
-# `graphify<U+FEFF>hook-guard` (ONE unrelated argv token, not two words) was
-# a guard in node and not python. None of the three are real shell token
-# separators, so the correct answer is SURVIVE in both engines for all
-# three, same as the leading-boundary rows above.
 run_finding1_case py-neg11-mid-bom '{ "type": "command", "command": "graphify\ufeffhook-guard search" }' survive python
 run_finding1_case py-neg12-mid-nel '{ "type": "command", "command": "graphify\u0085hook-guard search" }' survive python
 run_finding1_case py-neg13-mid-fs '{ "type": "command", "command": "graphify\u001chook-guard search" }' survive python
-# same CR rows as the node
-# block above, run under the forced-python engine -- a raw CR is one argv
-# token in the shell, not a separator, so all three must SURVIVE in python
-# too.
 run_finding1_case py-neg14-lead-cr '{ "type": "command", "command": "\rgraphify hook-guard search" }' survive python
 run_finding1_case py-neg15-mid-cr '{ "type": "command", "command": "graphify\rhook-guard search" }' survive python
 run_finding1_case py-neg16-trail-cr '{ "type": "command", "command": "graphify hook-guard\r-wrapper" }' survive python
 
-# ─── graphify_price_hooks: Finding 2 (symlinked config survives repricing) ───
 echo "[test-graphify-bin] graphify_price_hooks: Finding 2 -- atomic write follows a symlinked settings.json (CR round 3)"
-# Probe symlink support by actually attempting one, not by platform-sniffing
-# (same pattern as scripts/test-propagate-public.sh's C6 case): Windows
-# needs Developer Mode or admin for a REAL symlink, and this repo's git-bash
-# has been observed to make `ln -s` report rc=0 while silently falling back
-# to a plain COPY (bash's own `[ -L ]` then correctly reports false) --
-# `&& [ -L ... ]` catches that fallback and skips cleanly instead of
-# "passing" against a file that was never actually a symlink.
 f2_probe_dir="$tmpdir/f2-symlink-probe"; mkdir -p "$f2_probe_dir"
 if ln -s "$f2_probe_dir" "$f2_probe_dir/probe-link" 2>/dev/null && [ -L "$f2_probe_dir/probe-link" ]; then
   rm -f "$f2_probe_dir/probe-link"
 
-  run_finding2_case() {  # $1=slug $2=engine("" | python)
+  run_finding2_case() {
     local slug="$1" engine="${2:-}"
     local dir="$tmpdir/f2-$slug"
     mkdir -p "$dir/.claude" "$dir/f2-real-$slug"
@@ -2739,7 +2195,6 @@ EOF
     assert "symlink ($slug): rc 0" grep -q '^RC=0$' <<<"$out"
     assert "symlink ($slug): settings.json is STILL a symlink after repricing" test -L "$dir/.claude/settings.json"
     # shellcheck disable=SC2016
-    # Single quotes intentional -- $1/$2 expand inside the spawned bash -c subshell.
     assert "symlink ($slug): the link target still resolves to the real file" \
       bash -c 'test "$(readlink "$1")" = "$2"' _ "$dir/.claude/settings.json" "$real"
     assert "symlink ($slug): the REAL file (link target) now carries the priced entry" \
@@ -2752,18 +2207,14 @@ else
   echo "[test-graphify-bin] SKIP: Finding 2 symlink test needs real symlink support (\`ln -s\` creating an ACTUAL symlink, verified via [ -L ]) -- not available on this box (Windows without Developer Mode/admin, most likely)."
 fi
 
-# ─── graphify_price_hooks: Finding 3 (mode preservation) ─────────────────────
 echo "[test-graphify-bin] graphify_price_hooks: Finding 3 -- repricing preserves an existing 0600 mode (CR round 3)"
-# POSIX only: Windows has no POSIX permission bits for chmod/stat to round-trip
-# through, so this is moot there (the finding itself says so) -- gate on uname
-# rather than skip silently on a failed chmod assertion.
 case "$(uname -s 2>/dev/null || echo)" in
   Linux*|Darwin*) _mode_platform_ok=1 ;;
   *) _mode_platform_ok=0 ;;
 esac
 
 if [ "$_mode_platform_ok" = 1 ]; then
-  run_finding3_case() {  # $1=slug $2=engine("" | python)
+  run_finding3_case() {
     local slug="$1" engine="${2:-}"
     local dir="$tmpdir/f3-$slug"; mkdir -p "$dir/.claude"
     cat > "$dir/.claude/settings.json" <<'EOF'

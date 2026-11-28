@@ -9,7 +9,6 @@ resolve_bun() {
     fi
 }
 
-# Keep child processes and bare Bun calls on the same runtime as resolve_bun.
 prefer_bun_on_path() {
     if [ -x "$HOME/.bun/bin/bun" ]; then
         PATH="$HOME/.bun/bin:$PATH"

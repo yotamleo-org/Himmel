@@ -244,29 +244,19 @@ unchecked_mktemp_scan() {
     [ -f "$path" ] || return 1
     awk '
     BEGIN {
-        sq = sprintf("%c", 39)  # a literal single-quote char, built this way
-                                 # so none of this program text has to embed
-                                 # one (the whole script is single-quoted by
-                                 # its caller).
+        sq = sprintf("%c", 39)
     }
     {
-        # Strip a trailing CR once, here, so every later
-        # check (heredoc terminator match, boundary match, variable match)
-        # sees the same text a plain LF file would produce.
         l = $0
         sub(/\r$/, "", l)
         line[NR] = l
     }
-    # heredoc_word(s) -- if s opens a heredoc (and the opener is not itself
-    # inside a "#" comment), return its terminator word and set HEREDOC_DASH
-    # and HEREDOC_QUOTED (1 iff the delimiter was quoted -- a single- or double-quoted WORD
-    # -- rather than bare); otherwise return "".
     function heredoc_word(s,    p, rest, c, word, hashpos) {
         p = index(s, "<<")
         if (p == 0) return ""
-        if (substr(s, p + 2, 1) == "<") return ""   # here-string "<<<", skip
+        if (substr(s, p + 2, 1) == "<") return ""
         hashpos = index(s, "#")
-        if (hashpos > 0 && hashpos < p) return ""   # opener is commentary
+        if (hashpos > 0 && hashpos < p) return ""
         rest = substr(s, p + 2)
         HEREDOC_DASH = 0
         if (substr(rest, 1, 1) == "-") { HEREDOC_DASH = 1; rest = substr(rest, 2) }
@@ -285,11 +275,6 @@ unchecked_mktemp_scan() {
         }
         return word
     }
-    # remainder_after_capture(s) -- the text of s AFTER the closing paren of
-    # its first `$(...)`, tracking nested parens so a template like
-    # `$(mktemp -d "$(pwd)/x")` still resolves to the true outer close.
-    # Returns "" if unbalanced (never seen in practice; fails safe to "no
-    # remainder to scan" rather than guessing).
     function remainder_after_capture(s,    p, depth, i, n, c) {
         p = index(s, "$(")
         if (p == 0) return ""
@@ -305,22 +290,6 @@ unchecked_mktemp_scan() {
         if (depth != 0) return ""
         return substr(s, i)
     }
-    # strip_comment(s) -- return s with a trailing
-    # `#...` shell comment removed. A `#` starts a comment only when it is
-    # OUTSIDE any quote and is not the parameter-expansion sigil of `$#`
-    # (positional-parameter count) or `${#name}` (length-of-parameter) --
-    # both are left alone, as ordinary code, never a comment start. A `#`
-    # inside single or double quotes is also left alone. A
-    # backslash-escaped `\"` (or a backslash-escaped single quote) inside
-    # a double-quoted string does
-    # NOT close it -- the backslash escapes the next character, same as
-    # real shell lexing -- and outside any quote, a backslash-escaped
-    # quote is a literal character, never a string opener.
-    # `)` ends a word only when it closes a subshell or
-    # group -- the `)` of a `$(...)` command substitution does not, since
-    # `$(...)#tag` is ONE shell word. A string of 1/0 flags (1 = the open
-    # paren was `$(`) tracks which kind each unquoted `)` closes; a string,
-    # not an array, keeps this portable to every awk.
     function strip_comment(s,    i, n, c, prev, prev2, insq, indq, stk, cmdsub_close) {
         n = length(s)
         stk = ""
@@ -332,22 +301,10 @@ unchecked_mktemp_scan() {
                 continue
             }
             if (indq) {
-                # inside double quotes, a backslash escapes
-                # the next character -- an escaped `"` does not close it.
                 if (c == "\\" && i < n) { i++; continue }
                 if (c == "\"") indq = 0
                 continue
             }
-            # outside any quote, a backslash escapes the next
-            # character unconditionally -- special-casing only a following quote char left a
-            # DOUBLE backslash (`\\"`) mis-scanned: the first backslash went
-            # unconsumed, so the second backslash was then read fresh and
-            # wrongly swallowed the real, unescaped `"` that follows as if
-            # IT were escaped, so the string never opened and a later `#`
-            # inside it was misread as a comment start, truncating a real
-            # trailing guard. Consuming the pair unconditionally (matching
-            # the indq branch above) makes `\\` an escaped backslash and
-            # leaves the next `"` to be evaluated fresh, as real shell does.
             if (c == "\\" && i < n) { i++; continue }
             if (c == sq) { insq = 1; continue }
             if (c == "\"") { indq = 1; continue }
@@ -363,43 +320,20 @@ unchecked_mktemp_scan() {
             if (c == "#") {
                 prev = (i > 1) ? substr(s, i - 1, 1) : ""
                 prev2 = (i > 2) ? substr(s, i - 2, 1) : ""
-                if (prev == "$") continue                    # $# -- positional count
-                if (prev == "{" && prev2 == "$") continue     # ${#name} -- length
-                # a `#` is only
-                # a comment START at the beginning of a shell word -- i.e.
-                # at the start of the line, right after whitespace, or right
-                # after a shell operator that ends the previous word (`;`,
-                # `&`, `|`, `(`, `)` -- these END a word rather than
-                # extending it, so `T=$(mktemp);# || exit 1` is a genuine
-                # commented-out guard, unlike a `#` glued to ordinary text
-                # such as a mktemp template argument (`mktemp
-                # /tmp/name#XXXXXX`), which is not a comment start.
+                if (prev == "$") continue
+                if (prev == "{" && prev2 == "$") continue
                 if (prev != "" && prev !~ /[ \t;&|()]/) continue
-                if (prev == ")" && cmdsub_close) continue    # $(...)# is one word
+                if (prev == ")" && cmdsub_close) continue
                 return substr(s, 1, i - 1)
             }
         }
         return s
     }
-    # Blank every quoted string that is not EXACTLY one reference, so the
-    # rule (c) pattern sees a reference only where it is a whole operand:
-    # a single-quoted string is a literal (no reference at all), and a
-    # double-quoted string survives only when its whole content matches
-    # ref (e.g. "$T" or "${T:-}"). "prefix $T suffix" becomes "".
-    # inside double quotes, a backslash escapes the next
-    # character, so an escaped `"` does not close the string; outside any
-    # quote, a backslash-escaped quote is a literal character, never a
-    # string opener (single quotes have no escaping at all in real shell
-    # lexing, so that side is unchanged).
     function mask_quoted(s, ref,    i, j, k, n, c, ck, out, body, closed) {
         n = length(s)
         out = ""
         for (i = 1; i <= n; i++) {
             c = substr(s, i, 1)
-            # outside any quote, a backslash escapes the next
-            # character unconditionally (codex-1, same bug class as
-            # strip_comment above) -- a double backslash (`\\"`) must not
-            # leave the following `"` treated as if IT were escaped.
             if (c == "\\" && i < n) {
                 out = out c substr(s, i + 1, 1)
                 i++
@@ -433,14 +367,6 @@ unchecked_mktemp_scan() {
         return out
     }
     END {
-        # Pass 1: mark every line inside a heredoc body (skip[i]=1) so the
-        # scan below never treats fixture content as executable code. Two
-        # conditions gate the skip, both required (round-4 fix, closing a
-        # fail-open hole): the delimiter must be QUOTED (an unquoted heredoc
-        # expands and executes, so a capture inside one is real code), and a
-        # matching terminator must actually exist LATER in the file -- an
-        # opener with no terminator (e.g. a quoted-delimiter opener echoed inside a log string)
-        # is ordinary code, not a heredoc, and nothing is skipped for it.
         for (i = 1; i <= NR; i++) skip[i] = 0
         i = 1
         while (i <= NR) {
@@ -466,22 +392,6 @@ unchecked_mktemp_scan() {
             if (skip[i]) continue
             s = line[i]
 
-            # N333 item 2: a split declaration -- a bare `local T;` (or
-            # export/typeset/readonly/declare, with or without an option)
-            # followed by a plain assignment statement on the SAME line --
-            # is invisible to the anchored candidate regex below, because
-            # the assignment does not start the line. Strip that bare
-            # declaration prefix before matching so the assignment statement
-            # after the `;` is scanned like ordinary code. It carries no
-            # declaration builtin of its OWN, so is_decl below correctly
-            # comes out false for it: its exit status is that of the mktemp
-            # command substitution, unmasked.
-            # one-or-more space-separated names
-            # (`local T U;`), a bare `--` end-of-options token as well as
-            # `-x`-style options (`local -- T;`), `&&` as an alternative to
-            # `;` (`local T && T=...`), and a LOOP so a chain of
-            # declarations (`local T; local U; T=...`) is fully peeled --
-            # not just the first one -- before the assignment is scanned.
             strip_re = "^[ \t]*(local|export|typeset|readonly|declare)([ \t]+(-[a-zA-Z]+|--))*[ \t]+[A-Za-z_][A-Za-z0-9_]*([ \t]+[A-Za-z_][A-Za-z0-9_]*)*[ \t]*(;|&&)[ \t;]*"
             scan_s = s
             while (scan_s ~ strip_re) {
@@ -491,82 +401,17 @@ unchecked_mktemp_scan() {
                 scan_s = tmp
             }
 
-            # An assignment capturing mktemp through command substitution.
-            # N333 item 3: a token boundary is required right after
-            # "mktemp", so a command that merely starts with those letters
-            # (mktemp_metadata, mktemp_wrapper) is not mistaken for the real
-            # command. A
-            # non-identifier boundary is not enough -- "-" and "." are
-            # non-identifier but still valid command-name characters, so
-            # `mktemp-wrapper` / `mktemp.sh` slipped past it too. The
-            # boundary is now an actual shell word terminator: whitespace,
-            # a closing paren (bare `$(mktemp)`), a double quote, a
-            # backtick, or a command separator -- never a character a
-            # command name can itself contain.
-            # rather than keep growing that allow-list
-            # (`-`/`.` handling already had to be added), the
-            # boundary is the COMPLEMENT of the characters a command
-            # name can itself contain (`[A-Za-z0-9_./-]`) or end-of-string --
-            # which covers `<`/`>` (redirects), a line-continuing `\`, and
-            # (via the global CR strip above) a trailing `\r`, with nothing
-            # to enumerate by hand.
-            # A bare quote character is deliberately kept OUT of the negated
-            # boundary class (added back to the allowed set alongside
-            # `-./`): shell word concatenation means mktemp immediately
-            # followed by a quoted -d, with no separating whitespace, lexes
-            # as the single word mktemp-d, a distinct command name, not
-            # mktemp plus a -d argument, so it must not match here. mktemp
-            # followed by whitespace then a quoted -d (a real, separate
-            # argument) is unaffected -- the whitespace character itself is
-            # already outside the allowed set and matches first.
-            # the same holds for a double quote and a
-            # backslash escape, so both are kept out of the boundary class
-            # too -- except a backslash at END of line, which is a line
-            # continuation (the next line starts a new word) and so is a
-            # boundary. Zero or more EMPTY quote pairs may sit between
-            # mktemp and the boundary: they add nothing to the word.
-            # (No literal quote character appears in this comment or the
-            # regex below by accident -- this whole awk program is itself
-            # single-quoted by its caller, so the one quote the regex needs
-            # is spelled with the close/escaped-quote/reopen idiom instead.)
-            # the `/` in this negated class is escaped as `\/`.
-            # macOS /usr/bin/awk (one-true-awk) does not track bracket
-            # nesting while scanning for a regex literal closing `/` --
-            # a bare `/` inside `[...]` ends the literal early, so the class
-            # is (from that parser point of view) never closed with a `]`,
-            # and it fails "nonterminated character class" on every staged
-            # .sh. Escaping the delimiter is a no-op for the byte matched:
-            # under POSIX a bracket expression gives `\` no special escaping
-            # role, so `\/` literally adds both `\` and `/` to the class --
-            # but `/` was already in the class before this fix, and `\` is
-            # already there via the `\\` before `-]`, so the byte set
-            # matched is unchanged either way.
             if (scan_s !~ /^[ \t]*((local|export|typeset|readonly|declare)[ \t]+((-[a-zA-Z]+|--)[ \t]+)*)?[A-Za-z_][A-Za-z0-9_]*="?\$\([ \t]*mktemp(""|'\'''\'')*([^A-Za-z0-9_.\/'\''"\\-]|\\$|$)/)
                 continue
 
-            # A declaration builtin (local/export/declare/typeset/readonly)
-            # masks the command substitution exit status with its own -- a
-            # same-line `||` never sees a mktemp failure on these lines, so
-            # rule (a) never applies to them. (Rules (c)/(d) are NOT gated by
-            # this -- see below -- because they read the actual value of the variable,
-            # not the exit status of the builtin.)
             is_decl = (scan_s ~ /^[ \t]*(local|export|typeset|declare|readonly)([ \t]+(-[a-zA-Z]+|--))*[ \t]+/)
 
-            # rules (a)/(c)/(d) must not see a guard
-            # written into a trailing comment. Rule (b) is exempt -- its
-            # escape lives in a comment on purpose -- so it keeps scanning
-            # the raw scan_s below, unstripped.
             code_line = strip_comment(scan_s)
 
-            # Rule (a): a `||` ANYWHERE on the line guards it, full stop --
-            # no judgement about what the right-hand side does.
             if (!is_decl && code_line ~ /\|\|/) continue
 
-            # Rule (b): the escape comment.
             if (index(scan_s, "mktemp-unchecked-ok:") > 0) continue
 
-            # Recover the variable name: the token immediately before the `=`
-            # that opens the command substitution.
             head = scan_s
             sub(/="?\$\([ \t]*mktemp.*$/, "", head)
             var = head
@@ -575,61 +420,15 @@ unchecked_mktemp_scan() {
 
             guarded = 0
 
-            # The rule (c) pattern: a test construct in which the var is a
-            # WHOLE operand. The reference must be its own
-            # shell word -- preceded by whitespace or `(`, and either
-            # wrapped in a matching pair of double quotes or bare, then
-            # followed by whitespace, a command separator, `)` or
-            # end-of-line. `[ "$out" = "$T-suffix" ]`, `[ "$out" =
-            # "prefix$T" ]`, `[ "$out" = "a ${T}" ]` and (via mask_quoted)
-            # `[ "$out" = "a $T b" ]` all mention $T only
-            # as a FRAGMENT of the operand actually compared ($out is the
-            # thing under test), so none of them match. The braced form
-            # keeps both alternatives: an immediate close, or a
-            # modifier (`${T:-}`) that starts with a non-identifier char
-            # (so `${T_other}` is not `${T}`) and ends at a real `}`.
             ref_re = "(\\$\\{" var "(\\}|[^A-Za-z0-9_][^{}]*\\})|\\$" var ")"
             test_re = "(\\[\\[?|test)[ \t](.*[ \t(])?(\"" ref_re "\"|" ref_re ")([ \t;&|)]|$)"
 
-            # Rules (c)/(d) on the REMAINDER of the assignment line itself
-            # (e.g. `T=$(mktemp -d); : "${T:?x}"`) -- these are VALUE guards
-            # (a test of the actual value of the variable, or `${VAR:?...}`), which
-            # read the variable correctly regardless of a declaration
-            # builtin masked exit status, so -- unlike rule (a) -- this
-            # window applies to every assignment, declaration-prefixed or not
-            # (round-4 fix).
             rem = remainder_after_capture(code_line)
             if (rem != "") {
-                # `\}?` was
-                # independently optional, so for a braced mention like
-                # `${tmp}/bin/node` the engine could skip matching the
-                # literal `}` and let the following negated boundary class
-                # (which does not exclude `}`) match `}` itself -- treating
-                # a mere mention as a real guard. Two full alternatives --
-                # braced-and-closed, or unbraced -- removes that mismatch.
-                # The braced alternative allows an interior parameter-
-                # expansion modifier (`[^{}]*`, e.g. `${T:-}`, a common
-                # set-u-safe spelling of a real `[ -z ... ]` test) as long
-                # as it is followed by an ACTUAL closing brace -- `[^{}]*`
-                # cannot itself consume `{`/`}`, so the brace can no longer
-                # be skipped the way the old optional form allowed.
-                # `[^{}]*` alone
-                # let identifier characters immediately continue the var
-                # name with no boundary, so `${tmp_other}` counted as a
-                # guard for `tmp`. A real modifier never starts with an
-                # identifier character, so requiring either an immediate
-                # close or a non-identifier char right after the var name
-                # closes this without narrowing back to exact-`${VAR}`-only.
                 if (mask_quoted(rem, ref_re) ~ test_re) guarded = 1
                 if (!guarded && rem ~ ("\\$\\{" var ":\\?")) guarded = 1
             }
 
-            # Rules (c) and (d): within the next 3 non-blank, non-comment,
-            # non-heredoc-body lines -- this applies to every assignment,
-            # declaration-prefixed or not. N333 item 1: a comment-only line
-            # is ignored exactly like a blank one -- it is not a guard and
-            # does not consume the window budget, so a real guard one line
-            # further down is still found.
             if (!guarded) {
                 seen = 0
                 for (j = i + 1; j <= NR && seen < 3; j++) {
@@ -638,14 +437,8 @@ unchecked_mktemp_scan() {
                     if (t ~ /^[ \t]*$/) continue
                     if (t ~ /^[ \t]*#/) continue
                     seen++
-                    # a real code line can still carry a
-                    # trailing comment that only LOOKS like a guard --
-                    # strip it before matching, same as the same-line
-                    # remainder above.
                     t_code = strip_comment(t)
-                    # (c) a test construct referencing the variable.
                     if (mask_quoted(t_code, ref_re) ~ test_re) { guarded = 1; break }
-                    # (d) `${VAR:?...}` -- colon form only (not `${VAR?...}`).
                     if (t_code ~ ("\\$\\{" var ":\\?")) { guarded = 1; break }
                 }
             }

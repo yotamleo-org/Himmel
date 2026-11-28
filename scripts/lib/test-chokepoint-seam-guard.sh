@@ -37,14 +37,12 @@ TMP=$(cd "$TMP" && pwd -P)
 A="$TMP/anchor"; mkdir -p "$A/.claude" "$TMP/other" "$TMP/home/.claude"
 ln -s "$A" "$TMP/anchor-link"
 
-# mkenv <file> <k=v>... - a NUL-separated environ file.
 mkenv() {
     local f="$1" kv
     shift
     : > "$f"
     for kv in "$@"; do printf '%s\0' "$kv" >> "$f"; done
 }
-# v <verdict args...> - "rc|mismatched,names" from _csg_verdict.
 v() {
     local out rc
     out=$(_csg_verdict "$@")
@@ -56,7 +54,6 @@ unset CSGT_A CSGT_B CSGT_C CSGT_N
 E="$TMP/env"
 mkenv "$E" PATH=/bin HOME=/h CSGT_A=1 "CSGT_N=x"$'\n'
 
-# --- Verdict --------------------------------------------------------------
 assert_eq "V1 set in the call, unset at launch -> DENY" "1|CSGT_B" "$(CSGT_B=1 v "$E" "$A" "$A" "CSGT_B")"
 assert_eq "V2 set at launch, unset in the call (a per-call clear) -> DENY" "1|CSGT_A" "$(v "$E" "$A" "$A" "CSGT_A")"
 assert_eq "V3 value differs -> DENY" "1|CSGT_A" "$(CSGT_A=2 v "$E" "$A" "$A" "CSGT_A")"
@@ -73,12 +70,10 @@ assert_eq "V11 empty launch environ -> rc 2" "2|" "$(CSGT_A=1 v "$TMP/empty-env"
 assert_eq "V12 unreadable launch environ -> rc 2" "2|" "$(CSGT_A=1 v "$TMP/no-such-env" "$A" "$A" "CSGT_A")"
 assert_eq "V13 opt-out absent at launch, set in the call -> DENY" "1|UNGUARDED_LAUNCH_OK" "$(UNGUARDED_LAUNCH_OK=1 v "$E" "$A" "$A" "UNGUARDED_LAUNCH_OK")"
 
-# --- Anchor scope ----------------------------------------------------------
 assert_eq "A1 non-anchor copy with a mismatch -> ALLOW" "0|" "$(CSGT_B=1 v "$E" "$A" "$TMP/other" "CSGT_B")"
 assert_eq "A2 no anchor -> ALLOW" "0|" "$(CSGT_B=1 v "$E" "" "$A" "CSGT_B")"
 assert_eq "A3 anchor reached through a symlink is still the anchor -> DENY" "1|CSGT_B" "$(CSGT_B=1 v "$E" "$TMP/anchor-link" "$A" "CSGT_B")"
 
-# --- Settings overlay ------------------------------------------------------
 U="$TMP/home/.claude/settings.json"
 printf '%s\n' '{"env":{"CSGT_B":"from-user","CSGT_A":"user-loses","CSGT_C":5}}' > "$U"
 P="$A/.claude/settings.json"; L="$A/.claude/settings.local.json"
@@ -94,7 +89,6 @@ assert_eq "S4 a non-string settings value compares as its JSON text" "0|" "$(CSG
 printf '%s\n' '{not json' > "$TMP/bad.json"
 assert_eq "S5 a missing or malformed settings file reads as unset" "1|CSGT_B" "$(CSGT_B=x v "$E" "$A" "$A" "CSGT_B" "$TMP/nope.json" "$TMP/bad.json")"
 
-# Overlay file list: which levels are read at all.
 EH="$TMP/env-home"; mkenv "$EH" PATH=/bin "HOME=$TMP/home"
 EC="$TMP/env-cfg"; mkenv "$EC" PATH=/bin "HOME=$TMP/home" "CLAUDE_CONFIG_DIR=$TMP/cfg"
 assert_eq "O1 cwd is the anchor -> local, project, user" \
@@ -104,7 +98,6 @@ assert_eq "O2 cwd is not the anchor -> user only" "$TMP/home/.claude/settings.js
     "$(_csg_overlay_files "$TMP/other" "$A" "$EH" | tr '\n' ',')"
 assert_eq "O3 CLAUDE_CONFIG_DIR at launch -> the user file is not read" "$A/.claude/settings.local.json,$A/.claude/settings.json," \
     "$(_csg_overlay_files "$A" "$A" "$EC" | tr '\n' ',')"
-# The per-worker --settings file is session-writable: a seam only it sets DENIES.
 WORKER="$TMP/leg-settings.json"
 printf '%s\n' '{"env":{"CSGT_B":"from-worker"}}' > "$WORKER"
 got=$(_csg_overlay_files "$A" "$A" "$EH")
@@ -117,7 +110,6 @@ set +f
 assert_eq "O4b a seam matching only the --settings file -> DENY" "1|CSGT_B" "$(CSGT_B=from-worker v "$E" "$A" "$A" "CSGT_B" "$@")"
 set --
 
-# --- Registry --------------------------------------------------------------
 assert_eq "R1 quiet-run enforces every seam but the internal HELD" \
     "HIMMEL_SUITE_SLOTS HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOT_TTL HIMMEL_LEGACY_NAMES" \
     "$(_csg_registry_seams "$REGISTRY" scripts/quiet-run.sh)"
@@ -148,8 +140,6 @@ assert_eq "R4 an unregistered key fails (the gate then refuses)" "fail" "$([ "$r
 _csg_registry_seams "$TMP/no-registry.json" scripts/quiet-run.sh >/dev/null; rc=$?
 assert_eq "R5 an unreadable registry fails (the gate then refuses)" "fail" "$([ "$rc" -ne 0 ] && echo fail || echo ok)"
 
-# --- Ancestry on a fake /proc ----------------------------------------------
-# mkproc <root> <pid> <ppid> <comm> <exe|-> <argv...>
 mkproc() {
     local root="$1" pid="$2" ppid="$3" comm="$4" exe="$5" a
     shift 5
@@ -224,22 +214,15 @@ else
     echo "SKIP P10 no /proc on this host"
 fi
 
-# --- The gate on a non-anchor copy -----------------------------------------
-# This file's tree is never the anchor under a suite (a worktree, a CI checkout
-# or a fixture), so a mismatching seam is allowed here whatever the ancestry.
 out=$(HIMMEL_SUITE_SLOTS=csgt-mismatch chokepoint_seam_guard scripts/quiet-run.sh 2>&1); rc=$?
 assert_eq "G1 the gate allows a non-anchor copy" "0|" "$rc|$out"
 
-# --- The whole gate on a fake /proc with a fixture anchor --------------------
-# The anchor is a fixture tree holding a copy of the lib and the registry, so
-# BASH_SOURCE puts the gate's root there; the fake claude's environ names it.
 GA="$TMP/ganchor"; GH="$TMP/ghome"
 mkdir -p "$GA/scripts/lib" "$GH/.claude"
 cp "$LIB" "$GA/scripts/lib/chokepoint-seam-guard.sh"
 cp "$REGISTRY" "$GA/scripts/chokepoints.json"
 git -c init.defaultBranch=main init -q "$GA"
 printf '%s\n' '{"env":{"ARMAUTOMERGE":"1"}}' > "$GH/.claude/settings.json"
-# mkclaude <proc-root> <cwd|-> <environ k=v...> - pid 1 <- 10 claude <- 20 bash.
 mkclaude() {
     local root="$1" cwd="$2"
     shift 2
@@ -250,8 +233,6 @@ mkclaude() {
     [ "$cwd" = - ] || ln -s "$cwd" "$root/10/cwd"
     mkenv "$root/10/environ" "$@"
 }
-# gate <proc-root> <key> [VAR=val...] - "rc" of the fixture gate, run with
-# every go.sh / merge-on-green seam cleared first, then the given ones set.
 gate() {
     local proc="$1" key="$2"
     shift 2
@@ -289,14 +270,10 @@ assert_eq "G10 the claude environ is unreadable -> 96" "96" "$(gate "$Q5" "$GO")
 Q6="$TMP/gproc6"; mkclaude "$Q6" "$GA" PATH=/bin "HIMMEL_REPO=$GA"; rm -rf "$Q6/1"
 assert_eq "G11 a walk error past the claude match -> 96" "96" "$(gate "$Q6" "$GO" "HIMMEL_REPO=$GA")"
 Q7="$TMP/gproc7"; mkclaude "$Q7" "$GA" PATH=/bin "HIMMEL_REPO=$GA"; rm -rf "$Q7/self"
-# a Linux host with no readable /proc (unshare -rm + a tmpfs over
-# /proc) is not a real platform - deny. A genuine non-Linux host stays hook-only.
 # shellcheck disable=SC2016 # $1..$3 expand in the child bash, by design
 assert_eq "G12 no /proc, Linux injected -> 96 (fails closed, host-independent)" "96" "$(HIMMEL_CONSOLE_LEG=1 bash -c '. "$1" && _csg_gate "$2" 20 "$3" Linux' _ "$GA/scripts/lib/chokepoint-seam-guard.sh" "$Q7" "$GO" 2>/dev/null; printf %s "$?")"
 # shellcheck disable=SC2016 # $1..$3 expand in the child bash, by design
 assert_eq "G12b no /proc, genuine non-Linux (Darwin) -> ALLOW" "0" "$(env -u HIMMEL_CONSOLE_LEG bash -c '. "$1" && _csg_gate "$2" 20 "$3" Darwin' _ "$GA/scripts/lib/chokepoint-seam-guard.sh" "$Q7" "$GO" 2>/dev/null; printf %s "$?")"
-# judge I2: a populated fake /proc (tmpfs with written stat files)
-# passes the readable check but is not a procfs mount.
 # shellcheck disable=SC2016 # $1/$2 expand in the child bash, by design
 assert_eq "G12c populated fake /proc (plain dir, not procfs) -> not a procfs" "1" "$(bash -c '. "$1" && _csg_procfs "$2"' _ "$GA/scripts/lib/chokepoint-seam-guard.sh" "$Q7" >/dev/null 2>&1; printf %s "$?")"
 if [ "$(uname -s)" = Linux ]; then
@@ -307,22 +284,14 @@ Q8="$TMP/gproc8"; mkdir -p "$Q8/self"; : > "$Q8/self/stat"
 mkproc "$Q8" 1 0 systemd - /sbin/init
 mkproc "$Q8" 20 1 bash /usr/bin/bash bash
 assert_eq "G13 no claude ancestor (CI, a plain terminal) -> ALLOW" "0" "$(gate "$Q8" "$GO" HIMMEL_CONSOLE_LEG=1)"
-# A PATH-shadowed jq/readlink/git would forge an empty seam list or a foreign
-# anchor; the gate resolves its tools from fixed system dirs instead.
 EVIL="$TMP/evil-bin"; mkdir -p "$EVIL"
 for t in jq readlink git env; do
     printf '#!/bin/sh\nexit 0\n' > "$EVIL/$t"; chmod +x "$EVIL/$t"
 done
 assert_eq "G14 a PATH-shadowed jq/readlink/git cannot forge an allow -> 96" "96" "$(gate "$Q1" "$GO" "HIMMEL_REPO=$GA" "PATH=$EVIL:$PATH")"
-# A curated PATH holding only bash (test-bank-preflight's no-timeout case)
-# must not break the gate: equal seams still ALLOW.
 BARE="$TMP/bare-bin"; mkdir -p "$BARE"; ln -s "$(command -v bash)" "$BARE/bash"
 assert_eq "G15 a curated PATH without jq/readlink/git still resolves -> ALLOW" "0" "$(gate "$Q1" "$GO" "HIMMEL_REPO=$GA" HIMMEL_CONSOLE_LEG=1 "PATH=$BARE")"
-# The tree root comes from a fixed readlink, not the cd/pwd builtins an
-# exported function can shadow into a foreign (non-anchor) root.
 assert_eq "G16 an exported pwd function cannot move the root off the anchor -> 96" "96" "$(gate "$Q1" "$GO" "HIMMEL_REPO=$GA" "BASH_FUNC_pwd%%=() { printf '%s' $TMP/other; }")"
-# Headless (--bg): the outermost claude is the daemon, launched from a cwd
-# outside any repo, with no HIMMEL_REPO. It must refuse, never fail open.
 NOGIT="$TMP/nogit"; mkdir -p "$NOGIT"
 Q9="$TMP/gproc9"; mkdir -p "$Q9/self"; : > "$Q9/self/stat"
 mkproc "$Q9" 1 0 systemd - /sbin/init
@@ -338,8 +307,6 @@ case "$(cat "$TMP/gate.err")" in
 esac
 assert_eq "G17b the headless refusal says so and names the remedy" "headless" "$said"
 assert_eq "G17c headless: no seam passed -> ALLOW" "0" "$(gate "$Q9" "$GO")"
-# The daemon's cwd is wherever its spawner ran - another repo must not become
-# the anchor and fail the headless refusal open.
 OTHERGIT="$TMP/othergit"; git -c init.defaultBranch=main init -q "$OTHERGIT"
 Q11="$TMP/gproc11"; mkdir -p "$Q11/self"; : > "$Q11/self/stat"
 mkproc "$Q11" 1 0 systemd - /sbin/init
@@ -348,16 +315,11 @@ mkproc "$Q11" 20 10 bash /usr/bin/bash bash
 ln -s "$OTHERGIT" "$Q11/10/cwd"
 mkenv "$Q11/10/environ" PATH=/bin "HOME=$GH"
 assert_eq "G17d headless: a daemon started in another repo still refuses a seam -> 96" "96" "$(gate "$Q11" "$GO" HIMMEL_CONSOLE_LEG=1)"
-# An operator session whose cwd is outside the anchor (luna, salus) with
-# HIMMEL_REPO only in the guarded user settings file.
 GH2="$TMP/ghome2"; mkdir -p "$GH2/.claude"
 printf '{"env":{"HIMMEL_REPO":"%s"}}\n' "$GA" > "$GH2/.claude/settings.json"
 Q10="$TMP/gproc10"; mkclaude "$Q10" "$NOGIT" PATH=/bin "HOME=$GH2"
 assert_eq "G18 HIMMEL_REPO from the user settings overlay makes the anchor -> 96" "96" "$(gate "$Q10" "$GO" HIMMEL_CONSOLE_LEG=1)"
 assert_eq "G18b ... and equal seams still ALLOW" "0" "$(gate "$Q10" "$GO" "HIMMEL_REPO=$GA")"
-# No claude ancestor, but this process's own exec-time environ says it came
-# from a Claude Code session (a setsid'd call, or a daemon not recognised).
-# mkorphan <proc-root> <environ k=v...> - pid 1 <- 20 bash, no claude.
 mkorphan() {
     local root="$1"
     shift
@@ -391,7 +353,6 @@ Q15="$TMP/gproc15"; mkorphan "$Q15" PATH=/bin CLAUDECODE=1 CLAUDE_CODE_ENTRYPOIN
 assert_eq "G20f an at-style job carrying a usage override beside Claude markers -> 96" "96" "$(gate "$Q15" "$UP" FLEET_ADMIT_TEST_HOOK=csgt-probe)"
 assert_eq "G20g an at-style job with markers and no override -> ALLOW" "0" "$(gate "$Q15" "$UP")"
 
-# --- Wiring: every chokepoint sources the lib and calls the gate first -------
 KEYS=$(jq -r 'keys[]' "$REGISTRY")
 for key in $KEYS; do
     f="$REPO/$key"
@@ -410,10 +371,6 @@ for key in $KEYS; do
     assert_eq "W5 $key: nothing before the gate, the hand-off source line included, runs a PATH-resolved dirname" "0" "$pre"
 done
 
-# --- Fail closed: a chokepoint whose lib is missing refuses with 96 ---------
-# Each copy runs by absolute path (anchor-handoff is then a no-op) in a scrubbed
-# env with a fixture HOME and cwd, so nothing past the source step can reach a
-# real repo, forge or ledger.
 FC="$TMP/failclosed"
 mkdir -p "$FC/home" "$FC/scripts/cr"
 cp "$REPO/scripts/cr/anchor-handoff.sh" "$FC/scripts/cr/anchor-handoff.sh"
@@ -425,11 +382,6 @@ for key in $KEYS; do
     assert_eq "F1 $key without its lib -> rc 96, names the lib" "96|named" "$rc|$said"
 done
 
-# --- A PATH-shadowed dirname cannot pick what is sourced before the gate -----
-# The fake dirname points every relative lib path at an evil tree whose lib
-# no-ops the gate and leaves a sentinel. The copy (still without its real lib)
-# must refuse with 96 (the hand-off source line no longer calls dirname)
-# and never source the evil lib.
 EV="$TMP/evil"; SENT="$TMP/evil-sourced"
 mkdir -p "$EV/fakebin" "$EV/a/b/c/lib" "$EV/a/b/lib" "$EV/a/lib"
 printf '#!/bin/sh\necho %s/a/b/c\n' "$EV" > "$EV/fakebin/dirname"

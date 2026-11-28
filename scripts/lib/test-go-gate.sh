@@ -34,10 +34,6 @@ BLOCK_CR_MERGE_SRC="${BLOCK_CR_MERGE_SRC:-$HERE/../hooks/block-unresolved-cr-mer
 FAIL=0
 fail() { echo "FAIL: $1" >&2; FAIL=1; }
 
-# --- 1. Table-driven: chief_worker() directly ------------------------------
-# One spellings list, each row (value, expected rc). Falsy: empty, 0, false,
-# off, no -- case-insensitive, whitespace-stripped, same five every call site
-# used before go-gate.sh. Everything else is truthy.
 SPELLINGS='
 ""|0
 "0"|0
@@ -89,41 +85,26 @@ else
     IFS="$old_ifs"
 fi
 
-# --- 1b. Structural: the shared predicate must match exactly the five
-# documented falsy spellings, no more, no fewer -- guards against a NEW
-# spelling being added to the one shared site (forbidden, see the ticket's
-# do-not list), which the plain value table above would otherwise miss if the
-# new spelling isn't also added there.
 CASE_LINE=$(grep -E "return 1 ;;" "$GO_GATE_SRC" 2>/dev/null | head -1)
 CASE_PATTERN=$(printf '%s' "$CASE_LINE" | sed -E 's/^[[:space:]]*//; s/\).*$//')
 if [ "$CASE_PATTERN" != "''|0|false|off|no" ]; then
     fail "$GO_GATE_SRC's chief_worker falsy branch no longer matches exactly the five spellings (empty/0/false/off/no) -- got: $CASE_LINE"
 fi
 
-# --- 2. Structural: no call site still hand-rolls the case statement -----
 for site in "$MERGE_ON_GREEN_SRC" "$BLOCK_CR_MERGE_SRC" "$GO_SCRIPT"; do
     if grep -qE "HIMMEL_CONSOLE_LEG.*tr -d '\[:space:\]'.*\bin\$|case .*HIMMEL_CONSOLE_LEG" "$site"; then
         fail "$site still hand-rolls a HIMMEL_CONSOLE_LEG case statement instead of calling chief_worker"
     fi
-    # Executable call only: strip full-line comments and the two references
-    # to the name that are not invocations (declare -F probe, unset -f drop).
     if ! grep -vE '^[[:space:]]*#' "$site" | grep -vE 'declare -F chief_worker|unset -f' | grep -q 'chief_worker'; then
-        fail "$site never calls chief_worker -- HIMMEL-3149 predicate not wired in"
+        fail "$site never calls chief_worker -- predicate not wired in"
     fi
 done
 
-# --- 3. Live end-to-end: full table against go.sh (cheapest call site) ---
 ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-go-gate.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$ROOT"' EXIT
 ROOT="$(cd "$ROOT" && pwd)"
-# go.sh mints its GO key under $HOME/.config/himmel — a scratch
-# HOME keeps every run below off the operator's real key.
 export HOME="$ROOT/home"
 mkdir -p "$HOME"
-# go.sh now resolves this repo's nwo via `gh repo view` to bind
-# the GO mac. A gh stub on PATH keeps every go.sh call below hermetic (no
-# real gh/network dependency) and lets tests fix the nwo it returns via
-# STUB_NWO.
 mkdir -p "$ROOT/bin"
 cat > "$ROOT/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -146,14 +127,10 @@ STUB
 chmod +x "$ROOT/bin/gh"
 export PATH="$ROOT/bin:$PATH"
 export STUB_NWO="o/r"
-# go.sh refuses unless ready-check.sh passes, so it runs from a
-# repo whose CR ledger has an ok row for $SHA, under a gh answering ready-check
-# green (every other call falls through to the stub above).
 # shellcheck source=../handover/chief-kit/testlib-ready-pass.sh
 . "$HERE/../handover/chief-kit/testlib-ready-pass.sh"
 ready_pass_bin "$ROOT/ready-bin"
 git init -q "$ROOT/ready-repo"
-# check 19 fetches origin/main and reads origin/main..<head>: a real head
 SHA=$(ready_pass_repo "$ROOT/ready-repo") || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 export PATH="$ROOT/ready-bin:$PATH" READY_STUB_HEAD="$SHA"
 [ "$(ready_pass_owner_review)" = "$READY_PASS_OWNER_LINE" ] || fail "ready-check's owner-review line over the ready-pass fixture"
@@ -161,10 +138,6 @@ ready_pass_ledger "$ROOT/ready-repo" "$SHA"
 cd "$ROOT/ready-repo" || { echo "FAIL: cd into the ready repo" >&2; exit 1; }
 export HIMMEL_REPO="$ROOT/ready-repo"
 
-# HIMMEL_CONSOLE_LEG is a Claude Code marker (any value): run from an anchor
-# checkout with no claude ancestor (CI) and HANDOVER_DIR set, go.sh refuses 96
-# A chief always runs under its claude session, so run
-# under a fake one.
 _as_claude() { (exec -a claude bash -c '"$@"; exit $?' _ "$@"); }
 
 old_ifs="$IFS"
@@ -192,29 +165,23 @@ for row in $SPELLINGS; do
 done
 IFS="$old_ifs"
 
-# --- 4. a GO is authenticated, not merely present -----------
-# A worker that can write the handover root must not be able to forge its own
-# GO. go.sh signs pr|sha with a key only it mints; go_gate verifies the mac.
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY 2>/dev/null || true
 GROOT="$ROOT/g4"
 mkdir -p "$GROOT/.locks/go"
-gate() {  # <pr> <sha> [nwo] -> rc of go_gate in a clean shell, reason on stdout
+gate() {
     bash -c 'unset -f go_gate 2>/dev/null || true; . "$1"; go_gate "$2" "$3" "$4" "$5"' _ "$GO_GATE_SRC" "$1" "$2" "$GROOT" "${3:-o/r}"
 }
 
-# 4a. A worker-planted GO — the plain lines go.sh used to write — is refused.
 printf 'pr=%s\nhead=%s\nby=worker\nat=2026-09-24T00:00:00Z\n' 91 "$SHA" > "$GROOT/.locks/go/91.$SHA"
 rc=0; out=$(gate 91 "$SHA") || rc=$?
-[ "$rc" -eq 2 ] || fail "4a: a worker-planted GO (no mac) was accepted by go_gate (rc=$rc) -- HIMMEL-3543"
+[ "$rc" -eq 2 ] || fail "4a: a worker-planted GO (no mac) was accepted by go_gate (rc=$rc)"
 case "$out" in *mac*) ;; *) fail "4a: refusal does not name the mac as the cause: $out" ;; esac
 
-# 4b. A real chief GO written by go.sh passes.
 rc=0; HANDOVER_DIR="$GROOT" bash "$GO_SCRIPT" 92 "$SHA" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 0 ] || fail "4b: go.sh could not write a GO (rc=$rc)"
 rc=0; out=$(gate 92 "$SHA") || rc=$?
 [ "$rc" -eq 0 ] || fail "4b: a real chief GO was refused (rc=$rc): $out"
 
-# 4c. The key go.sh minted is 0600 and 64 hex chars.
 KEY="$HOME/.config/himmel/go-hmac.key"
 if [ ! -f "$KEY" ]; then
     fail "4c: go.sh minted no key at $KEY"
@@ -224,14 +191,10 @@ else
     grep -qxE '[0-9a-f]{64}' "$KEY" || fail "4c: key is not 64 lowercase hex chars"
 fi
 
-# 4d. A real GO copied onto another PR's path, pr= line rewritten, is refused:
-# the mac binds pr as well as sha.
 sed 's/^pr=92$/pr=93/' "$GROOT/.locks/go/92.$SHA" > "$GROOT/.locks/go/93.$SHA"
 rc=0; gate 93 "$SHA" >/dev/null || rc=$?
 [ "$rc" -eq 2 ] || fail "4d: a GO re-bound to another PR was accepted (rc=$rc)"
 
-# 4e. The mac is a real HMAC-SHA256 over himmel-go-v2|<nwo>|<pr>|<sha>
-# (bound to the repo, resolved above via the gh stub as o/r).
 if [ -f "$KEY" ]; then
     want=$(printf 'himmel-go-v2|o/r|92|%s' "$SHA" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$(cat "$KEY")" | awk '{print $NF}')
     got=$(sed -n 's/^mac=//p' "$GROOT/.locks/go/92.$SHA")
@@ -240,83 +203,57 @@ if [ -f "$KEY" ]; then
     fi
 fi
 
-# 4f. No key at the verifier (a different HOME) fails closed.
 rc=0; HOME="$ROOT/nokey" gate 92 "$SHA" >/dev/null || rc=$?
 [ "$rc" -eq 2 ] || fail "4f: go_gate accepted a GO with no key to verify against (rc=$rc)"
 [ ! -e "$ROOT/nokey/.config/himmel/go-hmac.key" ] || fail "4f: the verifier minted a key (only go.sh may)"
 
-# --- 5. _go_in_harness must not trust an inherited GIT_* env ---
-# An exported GIT_DIR pointing at a DIFFERENT repo would, without a scrub,
-# override `-C` and steer `git rev-parse` to answer about that other repo
-# instead of the path _go_in_harness was actually asked about.
 REAL_A="$ROOT/harness-a"; mkdir -p "$REAL_A" && git -C "$REAL_A" init -q
 REAL_B="$ROOT/harness-b"; mkdir -p "$REAL_B" && git -C "$REAL_B" init -q
 DECOY="$ROOT/decoy"; mkdir -p "$DECOY" && git -C "$DECOY" init -q
 DECOY_GIT_DIR="$(git -C "$DECOY" rev-parse --path-format=absolute --git-dir)"
 
-# Baseline (no env poisoning): A is not B.
 rc=0; bash -c 'unset -f _go_in_harness 2>/dev/null || true; . "$1"; _go_in_harness "$2" "$3"' \
     _ "$GO_GATE_SRC" "$REAL_A" "$REAL_B" || rc=$?
 [ "$rc" -ne 0 ] || fail "5a: baseline expected _go_in_harness(A, B) to be false (rc!=0), got rc=0"
 
-# Poisoned: an exported GIT_DIR naming the decoy repo must not change the
-# answer -- the scrub inside _go_in_harness's own subshells must win.
 rc=0; GIT_DIR="$DECOY_GIT_DIR" bash -c 'unset -f _go_in_harness 2>/dev/null || true; . "$1"; _go_in_harness "$2" "$3"' \
     _ "$GO_GATE_SRC" "$REAL_A" "$REAL_B" || rc=$?
-[ "$rc" -ne 0 ] || fail "5b: an exported GIT_DIR (decoy repo) flipped _go_in_harness(A, B) to true (rc=0) -- HIMMEL-3570"
+[ "$rc" -ne 0 ] || fail "5b: an exported GIT_DIR (decoy repo) flipped _go_in_harness(A, B) to true (rc=0)"
 
-# 5c. GIT_CEILING_DIRECTORIES joins the scrub too. A
-# nested "split-root" shape (e.g. a handovers/ dir under the anchor, no .git
-# of its own) resolves via upward .git discovery from the nested path -- an
-# exported GIT_CEILING_DIRECTORIES naming the anchor's own top blocks that
-# discovery, flipping the same-repo answer from true (rc=0) to false (rc!=0),
-# unless the scrub wins.
 REAL_A_SUB="$REAL_A/handovers"; mkdir -p "$REAL_A_SUB"
 
-# Baseline (no env poisoning): the nested path is inside REAL_A.
 rc=0; bash -c 'unset -f _go_in_harness 2>/dev/null || true; . "$1"; _go_in_harness "$2" "$3"' \
     _ "$GO_GATE_SRC" "$REAL_A_SUB" "$REAL_A" || rc=$?
 [ "$rc" -eq 0 ] || fail "5c-baseline: expected _go_in_harness(REAL_A/handovers, REAL_A) to be true (rc=0), got rc=$rc"
 
-# Poisoned: an exported GIT_CEILING_DIRECTORIES naming REAL_A must not change
-# the answer -- the scrub inside _go_in_harness's own subshells must win.
 rc=0; GIT_CEILING_DIRECTORIES="$REAL_A" bash -c 'unset -f _go_in_harness 2>/dev/null || true; . "$1"; _go_in_harness "$2" "$3"' \
     _ "$GO_GATE_SRC" "$REAL_A_SUB" "$REAL_A" || rc=$?
-[ "$rc" -eq 0 ] || fail "5c: an exported GIT_CEILING_DIRECTORIES (anchor top) flipped _go_in_harness(REAL_A/handovers, REAL_A) to false (rc=$rc) -- HIMMEL-3572 round 2"
+[ "$rc" -eq 0 ] || fail "5c: an exported GIT_CEILING_DIRECTORIES (anchor top) flipped _go_in_harness(REAL_A/handovers, REAL_A) to false (rc=$rc)"
 
-# --- 6. go_msg_mac signs verdict records; go_mac is unchanged ---
 PINHOME="$ROOT/pinhome"; mkdir -p "$PINHOME/.config/himmel"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$PINHOME/.config/himmel/go-hmac.key"
 PINSHA=$(printf '1%.0s' $(seq 1 40))
 pin_mac() { HOME="$PINHOME" bash -c 'unset -f go_mac go_msg_mac 2>/dev/null || true; . "$1"; shift; "$@"' _ "$GO_GATE_SRC" "$@"; }
-# 6a. Pin: go_mac output is byte-identical to the pre-refactor values.
 [ "$(pin_mac go_mac 92 "$PINSHA" o/r)" = b00594fd457b1bbf8c73c1a82079acc0fb894ae7d6d756833912b89961184a07 ] \
     || fail "6a: go_mac (plain) no longer matches its pinned value"
 [ "$(pin_mac go_mac 92 "$PINSHA" o/r rev-1)" = 08e2b5dd55947a3a812d5dd7c624cac40cab1d881daf4c8fdf9cd55e63a83833 ] \
     || fail "6a: go_mac (trust-reviewed) no longer matches its pinned value"
-# 6b. go_msg_mac is a real HMAC-SHA256 over "<domain>|<msg>" with the GO key.
 want=$(printf 'himmel-verdict-v1|a|b' | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$(cat "$PINHOME/.config/himmel/go-hmac.key")" | awk '{print $NF}')
 [ "$(pin_mac go_msg_mac himmel-verdict-v1 'a|b')" = "$want" ] || fail "6b: go_msg_mac is not HMAC-SHA256 over <domain>|<msg>"
-# 6c. Domains are separate: a verdict mac never equals a GO mac, whatever the message.
 v=$(pin_mac go_msg_mac himmel-verdict-v1 "o/r|92|$PINSHA")
 if ! { [ -n "$v" ] && [ "$v" != "$(pin_mac go_mac 92 "$PINSHA" o/r)" ]; }; then fail "6c: a verdict mac equals a GO mac"; fi
 g=$(pin_mac go_msg_mac himmel-go-v2 "o/r|92|$PINSHA")
 if ! { [ "$g" = "$(pin_mac go_mac 92 "$PINSHA" o/r)" ] && [ "$g" != "$v" ]; }; then fail "6c: the GO domain via go_msg_mac does not stay distinct from the verdict domain"; fi
-# 6d. Only the verdict domain is accepted for a verdict mac; empty domain or msg refuses; no key fails closed.
 rc=0; pin_mac go_msg_mac '' x >/dev/null 2>&1 || rc=$?; [ "$rc" -ne 0 ] || fail "6d: an empty domain was signed"
 rc=0; pin_mac go_msg_mac himmel-verdict-v1 '' >/dev/null 2>&1 || rc=$?; [ "$rc" -ne 0 ] || fail "6d: an empty message was signed"
 rc=0; HOME="$ROOT/nokey" bash -c '. "$1"; go_msg_mac himmel-verdict-v1 x' _ "$GO_GATE_SRC" >/dev/null 2>&1 || rc=$?
 [ "$rc" -ne 0 ] || fail "6d: go_msg_mac signed with no key"
-# 6e. One snapshot of the bytes: the file check and the snapshot check agree, and
-# an edited byte in the snapshot fails the mac.
 SREC="$ROOT/snap-record.md"
 printf '# VERDICT q - n\n\nbody line\n' > "$SREC"
 printf 'mac: %s\n' "$(HOME="$PINHOME" bash -c '. "$1"; go_verdict_mac s q n < "$2"' _ "$GO_GATE_SRC" "$SREC")" >> "$SREC"
 snap_ok() { HOME="$PINHOME" bash -c '. "$1"; go_verdict_snapshot "$2" || exit 3; case "$4" in edit) GO_VERDICT_SNAP=${GO_VERDICT_SNAP/body/BODY} ;; esac; go_verdict_mac_ok_text "$GO_VERDICT_SNAP" s q n' _ "$GO_GATE_SRC" "$SREC" x "${1:-}"; }
 rc=0; snap_ok >/dev/null 2>&1 || rc=$?; [ "$rc" -eq 0 ] || fail "6e: a signed record's snapshot did not verify (rc=$rc)"
 rc=0; snap_ok edit >/dev/null 2>&1 || rc=$?; [ "$rc" -ne 0 ] || fail "6e: an edited snapshot verified"
-# 6f. A NUL byte would drop out of the shell variable and leave the mac valid over
-# different bytes, so a signed record with one inserted is refused.
 NREC="$ROOT/snap-record-nul.md"
 { head -n 2 "$SREC"; printf 'body\0 line\n'; tail -n +4 "$SREC"; } > "$NREC"
 rc=0; HOME="$PINHOME" bash -c '. "$1"; go_verdict_mac_ok "$2" s q n' _ "$GO_GATE_SRC" "$NREC" >/dev/null 2>&1 || rc=$?
@@ -324,19 +261,15 @@ rc=0; HOME="$PINHOME" bash -c '. "$1"; go_verdict_mac_ok "$2" s q n' _ "$GO_GATE
 rc=0; HOME="$PINHOME" bash -c '. "$1"; go_verdict_mac_ok "$2" s q n' _ "$GO_GATE_SRC" "$SREC" >/dev/null 2>&1 || rc=$?; [ "$rc" -eq 0 ] || fail "6f: the clean record stopped verifying"
 rc=0; HOME="$PINHOME" bash -c '. "$1"; go_verdict_mac_ok "$2" s q n' _ "$GO_GATE_SRC" "$SREC" >/dev/null 2>&1 || rc=$?; [ "$rc" -eq 0 ] || fail "6e: go_verdict_mac_ok disagrees with the snapshot check"
 
-# --- 7. go_fixred_gate - the chief-written fix-GO for the red-main gate
-# A fix-GO names ONE red run: file fix-main-red.<pr>.<sha>.<run>, signed over
-# himmel-go-fixred-v1|<nwo>|<pr>|<sha>|<run>, so it never verifies as an ordinary
-# GO, a trust GO or a verdict, and binds the repo, PR, head and run id.
 FXROOT="$ROOT/fx"; mkdir -p "$FXROOT/.locks/go"
 FXRUN=37964772913
-fx_write() {  # <pr> <sha> <run> <nwo> [<mac-run>] - write a fix-GO as go.sh would
+fx_write() {
     local pr=$1 sha=$2 run=$3 nwo=$4 mrun=${5:-$3} mac
     mac=$(HOME="$PINHOME" bash -c '. "$1"; go_msg_mac himmel-go-fixred-v1 "$2"' _ "$GO_GATE_SRC" "$nwo|$pr|$sha|$mrun")
     printf 'pr=%s\nhead=%s\nfix-main-red-run=%s\nby=t\nat=x\nmac=%s\n' "$pr" "$sha" "$run" "$mac" \
         > "$FXROOT/.locks/go/fix-main-red.$pr.$sha.$run"
 }
-fx_gate() {  # <pr> <sha> <nwo> <run> -> go_fixred_gate's rc
+fx_gate() {
     HOME="$PINHOME" bash -c '. "$1"; go_fixred_gate "$2" "$3" "$4" "$5" "$6"' _ "$GO_GATE_SRC" "$1" "$2" "$FXROOT" "$3" "$4"
 }
 fx_write 92 "$PINSHA" "$FXRUN" o/r
@@ -354,31 +287,24 @@ rc=0; fx_gate 94 "$PINSHA" o/r "$FXRUN" >/dev/null 2>&1 || rc=$?
 printf 'pr=95\nhead=%s\nfix-main-red-run=%s\nby=t\nat=x\n' "$PINSHA" "$FXRUN" > "$FXROOT/.locks/go/fix-main-red.95.$PINSHA.$FXRUN"
 rc=0; fx_gate 95 "$PINSHA" o/r "$FXRUN" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "7f: an unsigned fix-GO passed"
-# an ordinary GO mac copied into a fix-GO file must not verify (domain separation)
 gmac=$(pin_mac go_mac 96 "$PINSHA" o/r)
 printf 'pr=96\nhead=%s\nfix-main-red-run=%s\nmac=%s\n' "$PINSHA" "$FXRUN" "$gmac" > "$FXROOT/.locks/go/fix-main-red.96.$PINSHA.$FXRUN"
 rc=0; fx_gate 96 "$PINSHA" o/r "$FXRUN" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "7g: an ordinary GO mac verified as a fix-GO"
 rc=0; fx_gate 92 "$PINSHA" o/r 'x;1' >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "7h: a non-numeric run id was accepted"
-# 7i. a fix-GO body sitting at the ordinary GO path never passes go_gate
 fx_write 97 "$PINSHA" "$FXRUN" o/r
 cp "$FXROOT/.locks/go/fix-main-red.97.$PINSHA.$FXRUN" "$FXROOT/.locks/go/97.$PINSHA"
 rc=0; HOME="$PINHOME" bash -c '. "$1"; go_gate "$2" "$3" "$4" "$5"' _ "$GO_GATE_SRC" 97 "$PINSHA" "$FXROOT" o/r >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "7i: a fix-GO body at the ordinary GO path passed go_gate (rc=$rc)"
-# 7j. head moved: a fix-GO for one head does not pass for another head
 OTHERSHA=$(printf '%s' "$PINSHA" | tr '0-9a-f' '1-9a-f0')
 rc=0; fx_gate 92 "$OTHERSHA" o/r "$FXRUN" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "7j: a fix-GO for head $PINSHA passed for a moved head (rc=$rc)"
 
-# --- 8. go_verdict_scope user slug sources --------------------
-# USER_SLUG absent from env: the slug comes from the PRIMARY's .env when the
-# anchor is a linked worktree (which has no .env), and the forge/git fallback
-# runs with the ANCHOR as cwd, never the caller's.
 SCHOME="$ROOT/scopehome"; mkdir -p "$SCHOME"
 sc_git() { HOME="$SCHOME" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git "$@"; }
 # shellcheck disable=SC2016  # $1/$2 expand in the inner bash, not here
-sc_scope() {  # <anchor> <caller-cwd> -> go_verdict_scope's stdout
+sc_scope() {
     ( cd "$2" && env -i HOME="$SCHOME" PATH="$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
         bash -c '. "$1"; go_verdict_scope "$2"' _ "$GO_GATE_SRC" "$1" 2>/dev/null )
 }
@@ -394,20 +320,17 @@ got=$(sc_scope "$SCW" "$SCC")
 got=$(sc_scope "$SCN" "$SCC")
 [ "$got" = "anchor-name/scopenoenv" ] || fail "8b: the user-slug fallback ran in the caller's cwd, not the anchor's (got '$got')"
 
-# --- 9. change ids, the br-* mac domain, local-git trust paths --
 G9="$ROOT/g9"; mkdir -p "$G9/.locks/go"
-g9_gate() {  # <fn> <id> <sha> <nwo> -> rc of go_gate/go_trust_gate under PINHOME, reason on stdout
+g9_gate() {
     HOME="$PINHOME" bash -c 'unset -f go_gate go_trust_gate _go_gate_verify go_mac 2>/dev/null || true; . "$1"; "$2" "$3" "$4" "$5" "$6"' _ "$GO_GATE_SRC" "$1" "$2" "$3" "$G9" "$4"
 }
-g9_go() {  # <id> <sha> <nwo> [<mac-id>] - write a GO file for <id>, signed for <mac-id>
+g9_go() {
     printf 'head=%s\nmac=%s\n' "$2" "$(pin_mac go_mac "${4:-$1}" "$2" "$3")" > "$G9/.locks/go/$1.$2"
 }
-# 9a. A br-* id signs under its own domain: HMAC over himmel-go-br-v1|<nwo>|<id>|<sha>.
 want=$(printf 'himmel-go-br-v1|local:/r/.git|br-x|%s' "$PINSHA" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$(cat "$PINHOME/.config/himmel/go-hmac.key")" | awk '{print $NF}')
 [ "$(pin_mac go_mac br-x "$PINSHA" local:/r/.git)" = "$want" ] || fail "9a: go_mac br-x is not HMAC over himmel-go-br-v1|<nwo>|<id>|<sha>"
 want=$(printf 'himmel-go-br-trust-v1|o/r|br-x|%s|rev-1' "$PINSHA" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$(cat "$PINHOME/.config/himmel/go-hmac.key")" | awk '{print $NF}')
 [ "$(pin_mac go_mac br-x "$PINSHA" o/r rev-1)" = "$want" ] || fail "9a: trust go_mac br-x is not HMAC over himmel-go-br-trust-v1|..."
-# 9b. A GO for br-x does not satisfy PR 7, nor the reverse; each passes for itself.
 g9_go 7 "$PINSHA" o/r br-x
 rc=0; g9_gate go_gate 7 "$PINSHA" o/r >/dev/null || rc=$?
 [ "$rc" -eq 2 ] || fail "9b: a GO signed for br-x satisfied PR 7 (rc=$rc)"
@@ -419,21 +342,18 @@ rc=0; g9_gate go_gate 7 "$PINSHA" o/r >/dev/null || rc=$?
 [ "$rc" -eq 0 ] || fail "9b: PR 7's own GO was refused (rc=$rc)"
 rc=0; out=$(g9_gate go_gate br-x "$PINSHA" local:/r/.git) || rc=$?
 [ "$rc" -eq 0 ] || fail "9b: br-x's own GO was refused (rc=$rc): $out"
-# 9c. Ids outside ^([0-9]+|br-[a-z0-9._-]+)$ refuse before any file is read.
 for bad in "" "br-" "br-X" "../7" "7x" "br-a/b" "-7"; do
     rc=0; out=$(g9_gate go_gate "$bad" "$PINSHA" o/r) || rc=$?
     case "$rc:$out" in "2:change id '$bad' is neither"*) ;; *) fail "9c: id '$bad' was not refused as an id (rc=$rc): $out" ;; esac
 done
-# 9d. A numeric refusal is byte-identical to the pre-forge-mode behaviour.
 rc=0; out=$(g9_gate go_gate 8 "$PINSHA" o/r) || rc=$?
 [ "$rc:$out" = "2:PR #8 at $PINSHA has no chief GO ($G9/.locks/go/8.$PINSHA) — this is a chief-spawned worker; send READY to your chief and wait for GO; a GO for an older head is stale, never reuse it." ] \
     || fail "9d: the numeric no-GO refusal changed: $out"
 rc=0; out=$(g9_gate go_gate br-y "$PINSHA" o/r) || rc=$?
 case "$rc:$out" in "2:change br-y at $PINSHA has no chief GO"*) ;; *) fail "9d: br-y's refusal does not name the change (rc=$rc): $out" ;; esac
 
-# 9e. trust_path_check for a local-git change reads the list and files from git.
 lg() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -c user.name=t -c user.email=t@t "$@"; }
-tpc() {  # <repo-id> <id> <sha> <anchor> -> trust_path_check's rc:stdout
+tpc() {
     local o r=0
     o=$(bash -c '. "$1"; shift; trust_path_check "$@"' _ "$GO_GATE_SRC" "$1" "$2" "$3" main "$4") || r=$?
     printf '%s:%s' "$r" "$o"
@@ -464,8 +384,6 @@ got=$(tpc o/r br-feat-hit "$HIT" "$LR")
 case "$got" in "2:list "*) ;; *) fail "9e: a br id with a non-local repo id was not refused: $got" ;; esac
 got=$(tpc "$LRID" br-feat-hit "$(printf '%040d' 9)" "$LR")
 case "$got" in "2:files "*) ;; *) fail "9e: a head that is not a commit in the repo was not refused: $got" ;; esac
-# A path with a newline in it must not split into lines that each miss an
-# end-anchored pattern: it refuses instead.
 LN="$ROOT/lgnl"; mkdir -p "$LN/scripts/ci"
 lg -C "$LN" init -q -b main
 printf '^scripts/ci/.*[.]sh$\n' > "$LN/scripts/ci/ci-trust-paths.txt"
@@ -478,19 +396,16 @@ NL=$(lg -C "$LN" rev-parse HEAD)
 lg -C "$LN" checkout -q main
 got=$(tpc "$LNID" br-feat-nl "$NL" "$LN")
 case "$got" in "2:files "*) ;; *) fail "9e: a changed path holding a newline was not refused: $got" ;; esac
-# 9f. A hit needs the anchor to hold main's tip: an older anchor refuses.
 lg -C "$LR" worktree add -q --detach "$ROOT/lgold" "$(lg -C "$LR" rev-parse main)"
 printf 'z\n' > "$LR/z"; lg -C "$LR" add -A && lg -C "$LR" commit -q -m moved
 got=$(tpc "$LRID" br-feat-hit "$HIT" "$ROOT/lgold")
 case "$got" in "2:anchor "*) ;; *) fail "9f: a hit with an anchor behind main was not refused: $got" ;; esac
-# 9g. A hit refuses without a judge GO: go_trust_gate wants a trust-reviewed br GO.
 g9_go br-feat-hit "$HIT" "$LRID"
 rc=0; out=$(g9_gate go_trust_gate br-feat-hit "$HIT" "$LRID") || rc=$?
 case "$rc:$out" in "2:change br-feat-hit at $HIT touches a CI trust path"*) ;; *) fail "9g: an ordinary GO passed the trust gate for br-feat-hit (rc=$rc): $out" ;; esac
 printf 'head=%s\ntrust-reviewed=judge-1\nmac=%s\n' "$HIT" "$(pin_mac go_mac br-feat-hit "$HIT" "$LRID" judge-1)" > "$G9/.locks/go/br-feat-hit.$HIT"
 rc=0; out=$(g9_gate go_trust_gate br-feat-hit "$HIT" "$LRID") || rc=$?
 [ "$rc:$out" = "0:judge-1" ] || fail "9g: a trust-reviewed br GO was refused (rc=$rc): $out"
-# 9h. A missing list: not-adopted in a repo other than the anchor's, refused in the anchor's own.
 LM="$ROOT/lgmissing"; mkdir -p "$LM"; lg -C "$LM" init -q -b main
 printf 'a\n' > "$LM/a"; lg -C "$LM" add -A && lg -C "$LM" commit -q -m a
 lg -C "$LM" checkout -q -b feat/m; printf 'b\n' > "$LM/b"; lg -C "$LM" add -A && lg -C "$LM" commit -q -m b
@@ -499,7 +414,6 @@ got=$(tpc "$LMID" br-feat-m "$MH" "$LR")
 [ "$got" = "0:not-adopted" ] || fail "9h: a missing list in another repo is not not-adopted: $got"
 got=$(tpc "$LMID" br-feat-m "$MH" "$LM")
 case "$got" in "2:list "*) ;; *) fail "9h: a missing list in the anchor's own repo was not refused: $got" ;; esac
-# 9i. github, unchanged: a 404 list is not-adopted only when the anchor's origin names another repo.
 printf '#!/usr/bin/env bash\necho "gh: Not Found (HTTP 404)" >&2\nexit 1\n' > "$ROOT/gh404"; chmod +x "$ROOT/gh404"
 GA="$ROOT/ghanchor"; mkdir -p "$GA"; lg -C "$GA" init -q
 lg -C "$GA" remote add origin https://github.com/other/repo.git
@@ -510,10 +424,6 @@ got=$(GH="$ROOT/gh404" tpc o/r 7 "$PINSHA" "$GA")
 [ "$got" = "2:list scripts/ci/ci-trust-paths.txt is missing on o/r@main, and the harness anchor's origin does not prove it is another repo" ] \
     || fail "9i: github 404 with this repo's anchor was not refused as before: $got"
 
-# 9k. An adopted repo (its default branch's .claude/settings.json sets
-# env.HIMMEL_REPO) is judged by the anchor's core list too: a deleted list or a
-# list missing a core line refuses. The anchor is a himmel stand-in carrying the
-# core file; a stub gh serves acme/widget from a local repo.
 CA="$ROOT/coreanchor"; mkdir -p "$CA/scripts/ci"; lg -C "$CA" init -q
 lg -C "$CA" remote add origin https://github.com/yotamleo-org/Himmel.git
 cp "$HERE/../ci/ci-trust-paths-core.txt" "$CA/scripts/ci/ci-trust-paths-core.txt"
@@ -532,24 +442,22 @@ case "\$2" in
 esac
 STUB
 chmod +x "$ROOT/ghaw"
-aw_main() {  # <settings json or ''> <trust list or '-' for none>: rewrite main's tip
+aw_main() {
     lg -C "$AW" checkout -q main
     if [ -n "$1" ]; then printf '%s\n' "$1" > "$AW/.claude/settings.json"; else rm -f "$AW/.claude/settings.json"; fi
     if [ "$2" = - ]; then rm -f "$AW/scripts/ci/ci-trust-paths.txt"; else printf '%s\n' "$2" > "$AW/scripts/ci/ci-trust-paths.txt"; fi
     lg -C "$AW" add -A && lg -C "$AW" commit -q --allow-empty -m main
 }
-aw_pr() {  # <file>: a PR branch off main touching <file>
+aw_pr() {
     lg -C "$AW" checkout -q -B pr main; mkdir -p "$AW/$(dirname "$1")"
     printf 'pr\n' >> "$AW/$1"; lg -C "$AW" add -A && lg -C "$AW" commit -q -m pr
     lg -C "$AW" checkout -q main; lg -C "$AW" rev-parse pr
 }
 ADOPTED='{"env":{"HIMMEL_REPO":"/opt/himmel"}}'
 CORE_NO_SETTINGS=$(grep -Ev '^(#|$)' "$CA/scripts/ci/ci-trust-paths-core.txt" | grep -vxF '^[.]claude/settings[.]json$')
-# R1: adopted, list deleted on main, PR touches .claude/settings.json.
 aw_main "$ADOPTED" -
 got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr .claude/settings.json)" "$CA")
 case "$got" in "2:list scripts/ci/ci-trust-paths.txt is missing on acme/widget@main"*adopted*) ;; *) fail "9k R1: an adopted repo with no list was not refused: $got" ;; esac
-# A repo with no himmel provenance and no list stays not-adopted.
 aw_main '{"env":{}}' -
 got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr .claude/settings.json)" "$CA")
 [ "$got" = "0:not-adopted" ] || fail "9k: a repo without env.HIMMEL_REPO and no list is not not-adopted: $got"
@@ -565,22 +473,17 @@ printf 'not json\n' > "$CA/scripts/guardrails/himmel-adopted.json"
 got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr .claude/settings.json)" "$CA")
 [ "$got" = "2:list cannot parse scripts/guardrails/himmel-adopted.json in $CA" ] || fail "9k: a malformed himmel-adopted.json was not refused: $got"
 rm -rf "$CA/scripts/guardrails"
-# A blank settings.json is unparseable, never read as not adopted.
 aw_main ' ' -
 got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr .claude/settings.json)" "$CA")
 [ "$got" = "2:list cannot parse .claude/settings.json on main" ] || fail "9k: a blank settings.json did not refuse: $got"
-# R2: adopted, list lacks the core line for .claude/settings.json, same PR.
 aw_main "$ADOPTED" "$CORE_NO_SETTINGS"
 got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr .claude/settings.json)" "$CA")
 [ "$got" = '2:list core-missing ^[.]claude/settings[.]json$' ] || fail "9k R2: a list missing a core line was not refused core-missing: $got"
-# R5 (control): the same trimmed list, PR touches only README.md.
 got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr README.md)" "$CA")
 [ "$got" = "0:none" ] || fail "9k R5: an undeclared README.md is not none: $got"
-# A repo that is not adopted keeps its own list, core lines or not.
 aw_main '' '^deploy/'
 got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr .claude/settings.json)" "$CA")
 [ "$got" = "0:none" ] || fail "9k: a non-adopted repo's list was judged against the core: $got"
-# local-git: the same two refusals read from git.
 LA="$ROOT/lgadopted"; mkdir -p "$LA/.claude" "$LA/scripts/ci"; lg -C "$LA" init -q -b main
 printf '%s\n' "$ADOPTED" > "$LA/.claude/settings.json"; lg -C "$LA" add -A && lg -C "$LA" commit -q -m adopted
 lg -C "$LA" checkout -q -b feat/s; printf 'x\n' >> "$LA/.claude/settings.json"; lg -C "$LA" add -A && lg -C "$LA" commit -q -m s
@@ -591,8 +494,6 @@ printf '%s\n' "$CORE_NO_SETTINGS" > "$LA/scripts/ci/ci-trust-paths.txt"; lg -C "
 got=$(tpc "$LAID" br-feat-s "$LAH" "$CA")
 [ "$got" = '2:list core-missing ^[.]claude/settings[.]json$' ] || fail "9k: a local-git list missing a core line was not refused core-missing: $got"
 
-# 9l. GitHub lists a file whose type changes (a file turned into a symlink) as two rows with
-# one filename, so the files listing is counted by unique filename against changed_files.
 cat > "$ROOT/ghsl" <<STUB
 #!/usr/bin/env bash
 case "\$2" in
@@ -607,7 +508,7 @@ STUB
 chmod +x "$ROOT/ghsl"
 aw_main '' '^deploy/'
 SLSHA=$(printf '%040d' 7)
-sl() {  # <changed_files> <rows as printf format>: trust_path_check's rc:stdout for a stubbed listing
+sl() {
     printf '%s|%s\n' "$SLSHA" "$1" > "$ROOT/sl.meta"; printf '%b' "$2" > "$ROOT/sl.files"
     GH="$ROOT/ghsl" tpc acme/widget 7 "$SLSHA" "$ROOT/lgold"
 }
@@ -626,7 +527,6 @@ awk 'BEGIN { for (i = 0; i < 3000; i++) printf "f%d\t\n", i % 2 }' > "$ROOT/sl.f
 got=$(GH="$ROOT/ghsl" tpc acme/widget 7 "$SLSHA" "$ROOT/lgold")
 case "$got" in "2:files PR #7's files listing reached its 3000-row cap"*) ;; *) fail "9l: 3000 raw rows with a unique count equal to changed_files were not refused: $got" ;; esac
 
-# 9j. scripts/lib/fixtures/ready-lines.tsv: parse_ready_line and fleet.mjs agree with the fixture.
 TSV="$HERE/fixtures/ready-lines.tsv"
 want=$(grep -v '^#' "$TSV" | grep -v '^$' | cut -f2-4)
 shell_out=$(grep -v '^#' "$TSV" | grep -v '^$' | cut -f1 | while IFS= read -r l; do
@@ -640,9 +540,6 @@ else
     fail "9j: node is missing, so fleet.mjs's parser cannot be checked"
 fi
 
-# 10. The fork gate: go_adapter_entry reads the harness repo from the
-# anchor's origin remote (never gh's default-repo answer), go_fork_ready needs a
-# registered, settled check, and the case mapping is pinned to the C locale.
 FG="$ROOT/fg"; mkdir -p "$FG/bin"
 cat > "$FG/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -657,7 +554,7 @@ esac
 STUB
 chmod +x "$FG/bin/gh"
 export FG_ORIGIN="owner/Himmel" FG_PRVIEW="$FG/prview.json"
-fg_anchor() {  # <name> <origin url or ''> -> a git checkout whose origin is that url
+fg_anchor() {
     git init -q "$FG/$1" && { [ -z "$2" ] || git -C "$FG/$1" remote add origin "$2"; }
 }
 fg_anchor https  https://github.com/owner/Himmel.git
@@ -702,17 +599,12 @@ fg_entry '[{"nwo":"yotamleo-org/qmd","himmel_branch":"himmel/pin","merge_allowed
 [ "$rc" = 2 ] || fail "10c2g: merge_allowed false with pin_branch must refuse (rc=$rc, out=[$got])"
 fg_entry '[{"nwo":"yotamleo-org/qmd","himmel_branch":"himmel/pin\n","merge_allowed":true}]'
 [ "$rc" = 2 ] || fail "10c2h: a himmel_branch with a trailing newline must refuse (rc=$rc, out=[$got])"
-# 10d. the case mapping holds under a non-C locale (the Turkish dotless-i trap needs tr_TR, which is
-# not installed here; the structural row below pins every call site, this one proves a real
-# non-C locale still compares equal).
 if locale -a 2>/dev/null | grep -qi '^de_DE\.utf-\?8$'; then
     rc=0; LC_ALL=de_DE.utf8 GH="$FG/bin/gh" bash -c '. "$1"; go_adapter_entry "$2" OWNER/HIMMEL' _ "$GO_GATE_SRC" "$FG/https" >/dev/null || rc=$?
     [ "$rc" = 2 ] || fail "10d: an uppercase nwo must compare equal to the lowercase origin under de_DE (rc=$rc)"
 fi
-# 10e. structural: no tr case mapping or lowercase-bucket sed in go-gate.sh runs without the C-locale prefix.
 unpinned=$(grep -nE "(^|[^_A-Za-z=])tr '\[:(upper|lower):\]'" "$GO_GATE_SRC" | grep -v 'LC_ALL=C tr' || true)
 [ -z "$unpinned" ] || fail "10e: tr case mapping without LC_ALL=C: $unpinned"
-# 10f. go_fork_ready: a registered, settled check is required on top of CLEAN.
 fr() { printf '{"mergeStateStatus":"CLEAN","statusCheckRollup":%s}\n' "$1" > "$FG_PRVIEW"; GH="$FG/bin/gh" bash -c '. "$1"; go_fork_ready o/r 5' _ "$GO_GATE_SRC"; }
 rc=0; out=$(fr '[{"status":"COMPLETED","conclusion":"SUCCESS"}]') || rc=$?
 [ "$rc" = 0 ] || fail "10f: a completed passing check must be ready (rc=$rc, out=[$out])"
@@ -726,14 +618,12 @@ printf '{"mergeStateStatus":"CLEAN"}\n' > "$FG_PRVIEW"
 rc=0; out=$(GH="$FG/bin/gh" bash -c '. "$1"; go_fork_ready o/r 5' _ "$GO_GATE_SRC") || rc=$?
 [ "$rc" = 2 ] || fail "10f: an answer with no statusCheckRollup field must refuse (rc=$rc)"
 
-# 11. The real scripts/ci/ci-trust-paths.txt flags a path under each audited guard line and the two hooks.json files and the two plugin launcher twins, and passes an unlisted file and two plugin-directory near misses.
 TL="$ROOT/tprepo"; mkdir -p "$TL/scripts/ci"
 lg -C "$TL" init -q -b main
 cp "$HERE/../ci/ci-trust-paths.txt" "$TL/scripts/ci/ci-trust-paths.txt"
 lg -C "$TL" add -A && lg -C "$TL" commit -q -m list
 TLID="local:$(cd "$TL/.git" && pwd -P)"
 n=0
-# A twin rename must re-list the new name in ci-trust-paths.txt and keep this literal (the existence check goes RED otherwise).
 for tp in scripts/hooks/block-x.sh scripts/hooks/read-clamp.sh scripts/hooks/check-cr-x.sh \
     scripts/handover/chief-kit/verdict-go.sh scripts/handover/chief-kit/go.sh scripts/cr/write-verdicts.sh \
     .codex/hooks.json marketplace/plugins/p/hooks/hooks.json \
@@ -762,8 +652,6 @@ for mp in marketplace/plugins/himmel-ops/hooks/inject-minerva-critic.sh marketpl
     [ "$got" = "0:none" ] || fail "11: $mp is not none: $got"
 done
 
-# --- 12. the one no-op carry rule (go_pr_qids, go_noop_chain, go_nogo_after, go_noop_carry)
-# P - A - B on one branch, S a sibling of A off P.
 NG="$ROOT/ng12"; lg init -q "$NG"
 lg -C "$NG" commit -q --allow-empty -m p; P12=$(lg -C "$NG" rev-parse HEAD)
 lg -C "$NG" commit -q --allow-empty -m a; A12=$(lg -C "$NG" rev-parse HEAD)
@@ -771,11 +659,11 @@ lg -C "$NG" commit -q --allow-empty -m b; B12=$(lg -C "$NG" rev-parse HEAD)
 lg -C "$NG" checkout -q -b s12 "$P12"
 lg -C "$NG" commit -q --allow-empty -m s; S12=$(lg -C "$NG" rev-parse HEAD)
 DEAD12=dead00000000000000000000000000000000beef
-rec12() {  # <verdicts-dir> <qid> <name> <verdict line> <pr> [<extra lines>] - an unsigned verdict record
+rec12() {
     mkdir -p "$1/$2"
     printf '# VERDICT %s - judge\n\n## Verdict\n\n%s\n\npr: %s\n%s\n## Evidence checked\n\ne\n' "$2" "$4" "$5" "${6:-}" > "$1/$2/$3.md"
 }
-gg12() {  # <fn> <args...> - "<rc>|<stdout>" of a go-gate.sh function in a clean shell
+gg12() {
     local o r=0
     o=$(bash -c '. "$1"; shift; "$@"' _ "$GO_GATE_SRC" "$@") || r=$?
     printf '%s|%s' "$r" "$o"
@@ -808,7 +696,7 @@ done
 got=$(gg12 go_noop_chain "$C12" L 0000000000000000000000000000000000000000)
 [ "${got%%|*}" = 2 ] || fail "12 chain: 9 hops is rc 2: $got"
 
-nogo12() {  # <label> <NO-GO head> <asked head> <want rc> - one NO-GO of K in a fresh directory
+nogo12() {
     local d="$ROOT/n12-$1/verdicts"
     rec12 "$d" K judge "**NO-GO** for head \`$2\`." 93
     got=$(gg12 go_nogo_after "$d" 93 "$NG" "$3")
@@ -837,7 +725,6 @@ rec12 "$W12" J "delta-noop-$B12" "**GO** for head \`$B12\`." 93 "delta: no-op"$'
 awk '{ printf "%s\r\n", $0 }' "$W12/J/delta-noop-$B12.md" > "$W12/J/delta-noop-$B12.md.crlf" && mv -f "$W12/J/delta-noop-$B12.md.crlf" "$W12/J/delta-noop-$B12.md"
 got=$(gg12 go_noop_chain "$W12" J "$B12")
 [ "$got" = "0|$B12 $A12"$'\n'"$A12 -" ] || fail "12 CRLF: a CRLF no-op record still chains to its judged head: $got"
-# an unreadable record (a directory) is rc 2 whatever sed does with a directory: GNU sed fails, BSD sed reads it as empty
 UR12="$ROOT/ur12"; mkdir -p "$UR12/J/delta-noop-$B12.md" "$UR12/bin"
 printf '#!/bin/sh\nexit 0\n' > "$UR12/bin/sed"; chmod +x "$UR12/bin/sed"
 got=$(gg12 go_noop_chain "$UR12" J "$B12")
@@ -871,16 +758,15 @@ printf '# VERDICT K - judge\n\n**NO-GO** for head `%s`.\n\npr: 93\n' "$A12" > "$
 got=$(gg12 go_nogo_after "$D12" 93 "$NG" "$B12")
 [ "${got%%|*}" = 2 ] || fail "12 drift: a NO-GO with no Verdict heading is rc 2, never skipped: $got"
 
-# --- 12g. 9845: the newest verdict at the judged head wins (go_real_go_time, go_nogo_after's cutoff)
-rec12t() {  # <verdicts-dir> <qid> <name> <verdict line> <pr> <written-at> [<extra lines>] - a stamped unsigned record
+rec12t() {
     mkdir -p "$1/$2"
     printf '# VERDICT %s - judge\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n%s\n\npr: %s\n%s\n## Evidence checked\n\ne\n' "$2" "$6" "$4" "$5" "${7:-}" > "$1/$2/$3.md"
 }
 T1=2026-11-01T00:00:00Z T2=2026-11-02T00:00:00Z T3=2026-11-03T00:00:00Z
-sign12() {  # <verdicts-dir> <qid> <name> - append write-verdict.sh's mac line, scope s
+sign12() {
     printf 'mac: %s\n' "$(HOME="$PINHOME" bash -c '. "$1"; go_verdict_mac s "$2" "$3" < "$4"' _ "$GO_GATE_SRC" "$2" "$3" "$1/$2/$3.md")" >> "$1/$2/$3.md"
 }
-gt12() {  # <qid-dir> <head> - go_real_go_time under scope s with the pinned key
+gt12() {
     HOME="$PINHOME" gg12 go_real_go_time "$1" "$2" s
 }
 N12="$ROOT/n12g/verdicts"
@@ -901,7 +787,7 @@ got=$(gt12 "$N12/J" "$A12")
 rec12t "$N12" K unstamped "**GO** for head \`$A12\`." 93 "x"; sign12 "$N12" K unstamped
 got=$(gt12 "$N12/K" "$A12")
 [ "$got" = "0|" ] || fail "12g: a real GO with no valid written-at stamp gives no cutoff: $got"
-cut12() {  # <label> <NO-GO head> <NO-GO written-at, or - for none> <cutoff> <asked head> <want rc>
+cut12() {
     local d="$ROOT/c12g-$1/verdicts"
     if [ "$3" = - ]; then rec12 "$d" K judge "**NO-GO** for head \`$2\`." 93
     else rec12t "$d" K judge "**NO-GO** for head \`$2\`." 93 "$3"; fi
@@ -915,7 +801,6 @@ cut12 unstamped "$A12" - "$T2" "$A12" 1
 cut12 descendant "$B12" "$T1" "$T2" "$A12" 1
 cut12 nocutoff "$A12" "$T1" "" "$A12" 1
 
-# --- 12f. Structure: the carry rule is never re-inlined in go.sh or auto-go.sh
 AUTO_GO_SRC="${AUTO_GO_SRC:-$HERE/../handover/chief-kit/auto-go.sh}"
 for site in "$GO_SCRIPT" "$AUTO_GO_SRC"; do
     inl=$(grep -vE '^[[:space:]]*#' "$site" | grep -E '(^|[[:space:]])(nogo_after|judged_root)\(\)|delta-judged:')

@@ -38,7 +38,6 @@ _USER_SLUG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 . "$_USER_SLUG_DIR/forge.sh"
 
-# Slugify: lowercase, non-alnum -> dash, trim ends, 30-char cap.
 _user_slug_slugify() {
     printf '%s' "$1" \
         | tr '[:upper:]' '[:lower:]' \
@@ -52,11 +51,6 @@ user_slug() {
         printf '%s' "$USER_SLUG"
         return 0
     fi
-    # Forge username — the operator's identity (the slug
-    # is the forge user id generalizes it to GitHub OR Bitbucket).
-    # One network call, gated behind USER_SLUG so anyone who sets it skips this;
-    # fails through to git config when the forge is undetermined (no origin) or
-    # the forge CLI is absent / unauthenticated.
     local forgelogin gslug
     if forgelogin=$(forge_user_slug 2>/dev/null); then
         if [ -n "$forgelogin" ] && [ "$forgelogin" != "null" ]; then
@@ -67,7 +61,6 @@ user_slug() {
             fi
         fi
     fi
-    # Offline fallback: git config user.name slugified.
     local gname slug
     if gname=$(git config user.name 2>/dev/null); then
         if [ -n "$gname" ]; then
@@ -81,13 +74,6 @@ user_slug() {
     return 2
 }
 
-# user_slug_verify [severity]
-#
-# `severity` labels the unresolved-case diagnostic and defaults to ERR, so
-# every pre-existing caller is unchanged. Pass WARN when the caller CONTINUES
-# on an unresolved slug (himmel's setup.sh step [0.5/9] does) —
-# a block that opens with "ERR" above a run that then completes normally
-# teaches the reader the wrong thing about what just happened.
 user_slug_verify() {
     local _sev="${1:-ERR}"
     local slug

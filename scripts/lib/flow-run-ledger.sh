@@ -18,34 +18,16 @@ _fr_self_dir=$(cd "$(dirname "$_fr_src")" 2>/dev/null && pwd) || _fr_self_dir="$
 
 FLOW_RUN_ROTATE_BYTES=10485760
 
-# Keep the truncation signatures in this shared lib and mirror them in the TS
-# twin. The classifier scans only the run-log tail.
 FLOW_RUN_TRUNCATION_SIGNATURE_RE='Background tasks still running.*terminating'
 
-# The ONE retryable-upstream signature list. A cadence worker that
-# dies on a transient Anthropic API failure — the 2026-07-17 harvest run died
-# on the literal line `API Error: Server error mid-response. The response above
-# may be incomplete.` after harvesting 7 clips — is worth re-invoking: every
-# pipeline stage is idempotent through its own markers (harvested_at:,
-# processed:, the _done/ move), so a re-invoke RESUMES instead of redoing.
-# Deliberately NARROW: the claude CLI's `API Error:` prefix must be on the
-# line, so ordinary log prose mentioning "overloaded" or a 500 cannot arm a
-# retry, and every other failure is treated as real and never retried. Runner
-# only — no TS consumer, so the twin does not mirror it.
 FLOW_RUN_TRANSIENT_SIGNATURE_RE='API Error:.*([Ss]erver error|[Oo]verloaded|mid-response|5[0-9][0-9])'
 
-# Cadence runners stamp this word into their log immediately before each
-# attempt, so the scan below reads ONLY the current attempt's output. Without
-# it, attempt 2's own (non-transient) failure would be judged against
-# attempt 1's leftover error line and burn the whole retry budget.
 FLOW_RUN_ATTEMPT_MARKER='cadence-attempt'
 
 _fr_now_utc() {
     date -u +%Y-%m-%dT%H:%M:%SZ
 }
 
-# Minimal JSON string escape (matches TS jsonStr): backslash, dquote,
-# CR/LF/TAB. bash 3.2-safe parameter expansion.
 _fr_json_str() {
     local s="$1"
     s=${s//\\/\\\\}
@@ -71,8 +53,6 @@ _fr_json_int() {
     esac
 }
 
-# Compact an ISO timestamp to MINUTES precision (YYYYMMDDTHHMM) — the run_id
-# grain the design pins (seconds + zone offset dropped; pid disambiguates).
 _fr_compact_ts() {
     local ts="$1" compact
     compact="${ts:0:16}"
@@ -106,12 +86,6 @@ flow_run_row_end() {
         "$(_fr_json_null_str "$note")"
 }
 
-# flow_run_classify <exit_code> [log_path] [extra_marker_re] [required_marker]
-# required_marker: when the worker's prompt asks the agent to print
-# a bare terminal marker ONLY on genuine completion (PIPELINE-WORKER-DONE), a
-# zero exit with no such line in the log tail is a worker that parked, was
-# blocked on a prompt, or bailed early -- classify it `parked`, never
-# `complete`. A missing log counts as no marker. Truncation still wins.
 flow_run_classify() {
     local exit_code="${1:-}" log_path="${2:-}" extra_marker_re="${3:-}" required_marker="${4:-}"
     if [ "${exit_code:-0}" != "0" ]; then
@@ -138,18 +112,10 @@ flow_run_classify() {
     printf 'complete\n'
 }
 
-# flow_run_is_transient <exit_code> [log_path]
-# rc 0 -> the run FAILED and the current attempt's log carries the transient
-# upstream signature: the caller may retry it. rc 1 -> everything else,
-# including a zero exit, a missing/unreadable log, and a failure with no
-# signature. Fail-closed on purpose: no evidence is not a retry.
 flow_run_is_transient() {
     local exit_code="${1:-}" log_path="${2:-}"
     [ "${exit_code:-0}" != "0" ] || return 1
     [ -n "$log_path" ] && [ -f "$log_path" ] || return 1
-    # Reset the buffer at every attempt marker, so what reaches grep is the
-    # text written after the LAST one (the whole log when a caller stamps no
-    # marker at all).
     awk -v m="$FLOW_RUN_ATTEMPT_MARKER" '
         index($0, m) { buf = ""; next }
         { buf = buf $0 "\n" }
@@ -157,14 +123,9 @@ flow_run_is_transient() {
     ' "$log_path" 2>/dev/null | grep -Eq "$FLOW_RUN_TRANSIENT_SIGNATURE_RE"
 }
 
-# _fr_resolve <path> -- physical path of <path> (its nearest existing ancestor
-# resolved with cd -P, the rest appended), so a symlink or a /tmpfoo lookalike
-# cannot pass the prefix test. A '..' component fails (never trusted).
 _fr_resolve() {
     local d="${1:-}" rest="" hops=0 t
     case "$d" in */../*|*/..) return 1 ;; esac
-    # An existing ledger that is itself a symlink: follow it, or a link under
-    # /tmp could carry the append out to a production ledger.
     while [ -L "$d" ]; do
         hops=$((hops + 1))
         [ "$hops" -le 8 ] || return 1
@@ -184,11 +145,6 @@ _fr_resolve() {
     printf '%s%s\n' "${d%/}" "$rest"
 }
 
-# _fr_under_tmp_root <path> -- 0 when <path> sits inside one of the two roots a
-# suite may legitimately point a ledger at: ${TMPDIR:-/tmp} (its own temp root)
-# and literal /tmp (run-shell-tests anchors the suite temp there, and a fixture
-# may narrow TMPDIR below it). The prefix match needs "<root>/", so /tmpfoo is
-# outside. The HOME default is never under either unless HOME is scratch.
 _fr_under_tmp_root() {
     local res root r
     res=$(_fr_resolve "${1:-}") || return 1
@@ -199,9 +155,6 @@ _fr_under_tmp_root() {
     return 1
 }
 
-# _fr_argv <pid> -- fill _fr_av with that process's argv: NUL-split from
-# /proc/<pid>/cmdline where it exists (exact, never cut to a column width),
-# else the whitespace-split of ps -ww output.
 _fr_argv() {
     local w a
     _fr_av=()
@@ -213,9 +166,6 @@ _fr_argv() {
     fi
 }
 
-# _fr_script_operand -- 0 when _fr_av is a shell running a script file whose
-# basename is test-*.sh. Only that operand counts: a word elsewhere in argv (a
-# prompt, a -c body, a path argument) names a suite without running one.
 _fr_script_operand() {
     local i=1 w=""
     case "${_fr_av[0]:-}" in
@@ -236,8 +186,6 @@ _fr_script_operand() {
     return 1
 }
 
-# _fr_suite_ancestor -- 0 when a shell running a test-*.sh script is among this
-# process's ancestors, i.e. a suite run directly (no HIMMEL_SUITE_LOCK_HELD) is
 _fr_suite_ancestor() {
     local pid="$$" depth=0 ppid
     local -a _fr_av
@@ -254,15 +202,6 @@ _fr_suite_ancestor() {
 flow_run_append() {
     local line="${1:-}" path dir size signal="" target
     path=$(flow_run_ledger_path)
-    # A MISSED test redirect must fail LOUD, never silently pollute production
-    # telemetry. A suite is running when run-shell-tests.sh exported
-    # HIMMEL_SUITE_LOCK_HELD, or (a suite run directly leaves the marker unset)
-    # when a test-*.sh script is an ancestor of this process. A suite's row may
-    # only land inside its own temp root: a SET override that points elsewhere
-    # (an exported operator ledger) and the HOME default are both rows for runs
-    # that never happened, so quarantine them in the temp root and say so on
-    # stderr. A genuine flow outside any suite is untouched, and a fixture that
-    # redirected inside the temp root never reaches this branch.
     if ! _fr_under_tmp_root "$path"; then
         if [ -n "${HIMMEL_SUITE_LOCK_HELD:-}" ]; then
             signal="HIMMEL_SUITE_LOCK_HELD set"
@@ -272,8 +211,6 @@ flow_run_append() {
         if [ -n "$signal" ]; then
             target="${TMPDIR:-/tmp}/flow-runs-unredirected.jsonl"
             printf '[flow-run-ledger] WARN: shell suite running (%s) and the ledger %s is outside the suite temp root; row quarantined in %s instead of the production ledger. Export HIMMEL_FLOW_RUNS_LEDGER to a scratch path under TMPDIR in the fixture that spawned this wrapper.\n' "$signal" "$path" "$target" >&2
-            # A quarantine file that is itself a link out of the roots would
-            # carry the row to the ledger it exists to protect: drop it.
             _fr_under_tmp_root "$target" || return 0
             path="$target"
         fi
@@ -294,10 +231,6 @@ _fr_emit_append_start() {
     local flow="${1:-}" fired_at="${2:-}" host="${3:-}" lane="${4:-}" model="${5:-}" task_name="${6:-}" log_path="${7:-}" pid="${8:-}" run_id row
     [ -n "$fired_at" ] || fired_at=$(_fr_now_utc)
     [ -n "$pid" ] || pid="$$"
-    # Default the host HERE so runner emitters can pass "" instead of baking a
-    # fire-time hostname subshell into generated runner text (a literal
-    # `uname -n` in a runner trips blanket ` -n ` assertions in the arm-resume
-    # suite, and every emitter would repeat the same fallback chain).
     [ -n "$host" ] || host=$(hostname 2>/dev/null || uname -n 2>/dev/null)
     [ -n "$host" ] || host=unknown
     run_id=$(flow_run_id "$flow" "$fired_at" "$pid")
@@ -328,8 +261,6 @@ if [ "$_fr_is_main" = "1" ]; then
             shift
             flow_run_classify "$@"
             ;;
-        # This verb answers through the exit code rather than stdout, so it
-        # must not fall through to the unconditional `exit 0` below.
         --is-transient)
             shift
             flow_run_is_transient "$@" && exit 0

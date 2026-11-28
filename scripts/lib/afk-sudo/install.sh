@@ -35,9 +35,6 @@ LEDGER=/var/log/himmel/afk-sudo.jsonl
 NOTICE_ENV=/etc/himmel/afk-sudo/notice-bot.env
 PYTHON=python3
 
-# --- hints for the operator's next step ---
-# Bash builtins plus uname only, so a test can source this file under a stubbed
-# PATH and AFK_OS_RELEASE.
 os_family() {
     local id="" like="" k v osr=${AFK_OS_RELEASE:-/etc/os-release}
     if [ "$(uname -s 2>/dev/null)" = Darwin ]; then echo mac; return; fi
@@ -53,7 +50,6 @@ os_family() {
         *) echo unknown ;;
     esac
 }
-# gid 0's group is named root on Linux and wheel on macOS.
 root_group() { if [ "$(os_family)" = mac ]; then echo wheel; else echo root; fi; }
 ROOT_GROUP=$(root_group)
 pkg_hint() {
@@ -64,8 +60,6 @@ pkg_hint() {
         *) echo "install with your package manager: $*" ;;
     esac
 }
-# The sudoedit command that works here: sudoedit needs an editor, and a minimal
-# station has no vi.
 enable_cmd() {
     local e f=${1:-$CONFIG}
     if [ -n "${SUDO_EDITOR:-}${VISUAL:-}${EDITOR:-}" ] || command -v vi >/dev/null 2>&1; then
@@ -76,11 +70,6 @@ enable_cmd() {
     done
     echo "SUDO_EDITOR=nano sudoedit $f   (no editor found; install one first: $(pkg_hint nano))"
 }
-# The config and the notice bot's env file come from the templates beside this script, only when
-# absent; a station's own files are never rewritten wholesale.
-# install_config <srcdir> <config>: write the config from afk-sudo.json.template, or, when it exists,
-# add the template's keys it lacks (nested ones too) and change no existing value. The file keeps its
-# mode and owner; only key names are printed, never a value.
 install_config() {
     local src=$1 cfg=$2 added
     if [ ! -e "$cfg" ] && [ ! -L "$cfg" ]; then
@@ -91,13 +80,11 @@ install_config() {
     added=$("$PYTHON" -I -c '
 import json, os, stat, sys, tempfile
 tpl_path, cfg_path = sys.argv[1:3]
-# The owner the helper requires is root; a test seam names another uid, honoured only when this is not root.
 owner = int(os.environ.get("AFK_OWNER_UID", "0")) if os.geteuid() != 0 else 0
 def refuse(why):
     sys.exit("install.sh: refusing " + cfg_path + ": " + why + " (the helper refuses it too); fix it first")
 with open(tpl_path, encoding="utf-8") as f:
     tpl = json.load(f)
-# The checks the helper makes before it reads the config (approval_broker.check_safe): lstat, so a link is refused.
 st = os.lstat(cfg_path)
 if not stat.S_ISREG(st.st_mode):
     refuse("not a regular file (a link or a directory)")
@@ -132,7 +119,6 @@ if added:
             f.write("\n")
             f.flush()
             os.fsync(f.fileno())
-        # Replace only a config that is still the one we read (a lockdown or an edit in between is not overwritten).
         st2 = os.lstat(cfg_path)
         with open(cfg_path, "rb") as f:
             again = f.read()
@@ -154,7 +140,6 @@ print(" ".join(added))
         echo "Added the new keys to $cfg (existing values untouched): $added"
     fi
 }
-# install_notice_env <srcdir> <file>: write the TELEGRAM_BOT_TOKEN= placeholder (no token, root only) when absent.
 install_notice_env() {
     local src=$1 f=$2
     [ -e "$f" ] && return 0
@@ -206,7 +191,6 @@ install_helper() {
     rm -f "$t"
     return $rc
 }
-# create_ledger <path>: an empty root-owned 0644 file. BSD install refuses /dev/null as a source.
 create_ledger() {
     local e rc
     e=$(mktemp "${TMPDIR:-/tmp}/afk-ledger.XXXXXX") || return 1
@@ -215,8 +199,6 @@ create_ledger() {
     rm -f "$e"
     return $rc
 }
-# sudoers_includes_dropin [file]: true when sudoers has an active #includedir (or @includedir) line for the
-# drop-in directory; macOS spells it /private/etc/sudoers.d. A "# includedir" with a space is a comment.
 sudoers_includes_dropin() {
     grep -Eq '^[#@]includedir[[:space:]]+(/private)?/etc/sudoers\.d[[:space:]]*$' "${1:-/etc/sudoers}" 2>/dev/null
 }
@@ -241,7 +223,6 @@ stale_files() {
         [ -e "$opsrc/$(basename "$f")" ] || echo "$f"
     done
 }
-# Sourced by the test: stop before the root check and the install.
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
 usage(){ echo "usage: sudo bash install.sh --user <login> | --uninstall" >&2; exit 2; }
@@ -261,8 +242,6 @@ esac
 id -u "$user" >/dev/null 2>&1 || { echo "install.sh: no such user: $user" >&2; exit 2; }
 case "$user" in *[!A-Za-z0-9._-]*) echo "install.sh: unexpected characters in user name" >&2; exit 2 ;; esac
 
-# macOS preflight, before anything is written: a python3 to name in the helper's shebang (sudo's PATH has no
-# Homebrew, and /usr/bin/python3 is the Xcode shim; a Homebrew python is operator-writable, so it is refused), and a sudoers file that reads the drop-in directory.
 HELPER_PY=""
 if [ "$(os_family)" = mac ]; then
     HELPER_PY=$(pick_python 0 / /usr/bin/python3 /opt/homebrew/bin/python3 /usr/local/bin/python3) || die "no Python 3.9 or newer whose whole path is root-owned and not group- or world-writable (root would run an interpreter the operator can replace); run xcode-select --install for /usr/bin/python3, or install a root-owned python, and run again"
@@ -272,13 +251,10 @@ fi
 
 install -d -o root -g "$ROOT_GROUP" -m 0755 "$LIBEXEC" /etc/himmel /var/log/himmel /var/lib/himmel || die "cannot create the directories"
 install -d -o root -g "$ROOT_GROUP" -m 0700 /etc/himmel/afk-sudo /var/lib/himmel/afk-sudo || die "cannot create the private directories"
-# The grant kind's hash-only markers: readable by the PreToolUse check, written by root alone.
 install -d -o root -g "$ROOT_GROUP" -m 0755 /var/lib/himmel/afk-grants || die "cannot create the grant marker directory"
 install -o root -g "$ROOT_GROUP" -m 0644 "$src/approval_broker.py" "$LIBEXEC/approval_broker.py" || die "cannot install approval_broker.py"
 install -o root -g "$ROOT_GROUP" -m 0644 "$src/never_remote.py" "$LIBEXEC/never_remote.py" || die "cannot install never_remote.py"
 install_helper "$src/afk_sudo.py" "$LIBEXEC/afk-sudo" "$HELPER_PY" || die "cannot install the helper"
-# The station ops: root-owned copies of scripts/station-ops/<op>.sh + <op>.json and a manifest of their
-# version and sha256. The helper runs only an installed copy that still hashes to the manifest, never the repo file.
 opsrc=$(cd "$src/../../station-ops" 2>/dev/null && pwd) || die "cannot find scripts/station-ops"
 rm -rf "$LIBEXEC/ops" || die "cannot clear $LIBEXEC/ops"
 install -d -o root -g "$ROOT_GROUP" -m 0755 "$LIBEXEC/ops" || die "cannot create $LIBEXEC/ops"

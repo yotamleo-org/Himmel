@@ -28,7 +28,6 @@ eq()   { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2', got '$3')
 command -v node >/dev/null 2>&1 || { echo "SKIP: node not installed"; exit 0; }
 
 REAL_STATE="${HOME:-/nonexistent}/.himmel/state/config-audit"
-# Only the backup id list and the audit row count: a live bridge rewrites watch.json, so mtimes would flake.
 real_marks() { ls "$REAL_STATE/backups" 2>&1; wc -l < "$REAL_STATE/audit.jsonl" 2>/dev/null; }
 real_before=$(real_marks)
 
@@ -44,7 +43,6 @@ unset HIMMEL_CONFIG_AUDIT_DIR BRIDGE_ROOT HIMMEL_CONFIG_BACKUPS_KEEP CLAUDECODE
 STATE="$HIMMEL_CONFIG_DIR/state/config-audit"
 mkdir -p "$HIMMEL_CONFIG_DIR" "$TMP/clone" "$HOME/.claude"
 
-# Alert sink stub: one line per alert.
 ALERTS="$TMP/alerts.log"; : > "$ALERTS"
 # shellcheck disable=SC2016 # $1 belongs to the generated stub
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >> "%s"\n' "$ALERTS" > "$TMP/alert-cmd"
@@ -56,7 +54,6 @@ printf '{"version":1,"policy":{"HIMMEL_FLEET_CAP":"40","CR_REQUIRE_CROSS_MODEL":
 printf 'HANDOVER_DIR=%s\nHIMMEL_INITIATIVE=execute\n' "$TMP/handovers-$CANARY" > "$HIMMEL_CONFIG_DIR/himmel.conf"
 printf 'JIRA_API_TOKEN=%s\n' "$CANARY" > "$TMP/clone/.env"
 
-# --- 1. audited write: a row with key names, a backup of the whole set ---
 id=$(bash "$CA" pre "$HIMMEL_CONFIG_DIR/config.json" --script test)
 case "$id" in [0-9]*T[0-9]*Z-*) pass "1 pre prints a backup id" ;; *) fail "1 pre printed '$id'" ;; esac
 for f in .env himmel.conf config.json manifest.json; do
@@ -77,7 +74,6 @@ id2=$(bash "$CA" pre "$HIMMEL_CONFIG_DIR/config.json" --script test)
 id3=$(bash "$CA" pre "$HIMMEL_CONFIG_DIR/config.json" --script test)
 eq "1 an unchanged set reuses its newest backup" "$id2" "$id3"
 
-# --- 2. KEEP prunes per file ---
 for i in 1 2 3 4 5; do
     b=$(HIMMEL_CONFIG_BACKUPS_KEEP=3 bash "$CA" pre "$HIMMEL_CONFIG_DIR/config.json" --script test)
     printf '{"version":1,"policy":{"HIMMEL_FLEET_CAP":"%s"}}\n' "$i" > "$HIMMEL_CONFIG_DIR/config.json"
@@ -85,7 +81,6 @@ for i in 1 2 3 4 5; do
 done
 eq "2 KEEP=3 keeps three backups" 3 "$(find "$STATE/backups" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')"
 
-# --- 3. the watcher: quiet on a healthy set, one alert on a loss ---
 bash "$CA" watch 2>/dev/null
 bash "$CA" watch 2>/dev/null
 eq "3 RED control: an unchanged set raises no alert" 0 "$(wc -l < "$ALERTS" | tr -d ' ')"
@@ -105,7 +100,6 @@ sed -i.bak '/^HIMMEL_INITIATIVE=/d' "$HIMMEL_CONFIG_DIR/himmel.conf" && rm -f "$
 bash "$CA" watch 2>/dev/null
 has "3 a lost himmel.conf key alerts" "lost keys: HIMMEL_INITIATIVE" "$(tail -n 1 "$ALERTS")"
 
-# --- 4. list and restore ---
 good=$(bash "$CA" check | awk -F'\t' '$1 == "LOSS" && $2 == "config.json" { print $5 }')
 lst=$(bash "$CA" list)
 has "4 list names the good backup" "$good" "$lst"
@@ -120,7 +114,6 @@ eq "4 an unknown id is refused" 1 "$rc"
 bash "$CA" accept >/dev/null
 out=$(bash "$CA" check); rc=$?
 eq "4 accept clears the loss" 0 "$rc"
-# A corrupt member is found before any file is written, not after the first.
 cid=$(bash "$CA" pre "$HIMMEL_CONFIG_DIR/config.json" --script test)
 conf_before=$(cat "$HIMMEL_CONFIG_DIR/himmel.conf")
 printf 'HIMMEL_INITIATIVE=changed\n' >> "$HIMMEL_CONFIG_DIR/himmel.conf"
@@ -132,7 +125,6 @@ eq "4 a corrupt backup is refused" 1 "$rc"
 has "4 the refusal names the corrupt file" "result=corrupt id=$cid file=config.json" "$out"
 eq "4 a refused restore writes no file" "$conf_live" "$(cat "$HIMMEL_CONFIG_DIR/himmel.conf")"
 [ "$conf_before" != "$conf_live" ] || fail "4 RED control: himmel.conf differs from its backup"
-# A restore whose undo backup cannot be written writes nothing (root ignores the mode).
 if [ "$(id -u)" != 0 ]; then
     printf 'HIMMEL_INITIATIVE=changed-again\n' >> "$HIMMEL_CONFIG_DIR/himmel.conf"
     cfg_live=$(cat "$HIMMEL_CONFIG_DIR/config.json")
@@ -143,7 +135,6 @@ if [ "$(id -u)" != 0 ]; then
     has "4 the refusal says why" "result=no-undo-backup" "$out"
     eq "4 a restore with no undo backup writes no file" "$cfg_live" "$(cat "$HIMMEL_CONFIG_DIR/config.json")"
 fi
-# Two backups in one second: the later one is newest, whatever its suffix.
 for sfx in ffff 0000; do
     mkdir -p "$STATE/backups/20991231T000000Z-$sfx"
     printf '{"ts":"2099-12-31T00:00:00Z","script":"order-%s","ms":%s,"target":"%s","files":{}}\n' \
@@ -151,19 +142,16 @@ for sfx in ffff 0000; do
 done
 eq "4 the later backup of one second lists first" "20991231T000000Z-0000" "$(bash "$CA" list | head -n 1 | cut -d' ' -f1)" # tail-pipe-ok: list output, not a gate
 rm -rf "$STATE/backups/20991231T000000Z-ffff" "$STATE/backups/20991231T000000Z-0000"
-# A file that was empty and stays empty is healthy, not truncated.
 saved_env=$(cat "$TMP/clone/.env")
 : > "$TMP/clone/.env"
 bash "$CA" accept >/dev/null
 out=$(bash "$CA" check); rc=$?
 eq "4 an unchanged empty .env is healthy" 0 "$rc"
-# A deleted empty file has no lost key: its row prints - so a tab read keeps the fields.
 rm -f "$TMP/clone/.env"
 out=$(bash "$CA" check)
 eq "4 an empty lost-key list prints -" "-" "$(printf '%s\n' "$out" | awk -F'\t' '$1 == "LOSS" && $2 == ".env" { print $4 }')"
 printf '%s\n' "$saved_env" > "$TMP/clone/.env"
 bash "$CA" accept >/dev/null
-# A restored legacy .env key that the live himmel.conf also sets is named as a conflict.
 conf_saved=$(cat "$HIMMEL_CONFIG_DIR/himmel.conf")
 printf 'HANDOVER_DIR=%s\nHIMMEL_INITIATIVE=execute\n' "$TMP/h" > "$HIMMEL_CONFIG_DIR/himmel.conf"
 printf '%s\nHIMMEL_INITIATIVE=off\n' "$saved_env" > "$TMP/clone/.env"
@@ -175,7 +163,6 @@ lacks "4 a conflicting key is not said to still work" "they still work" "$out"
 printf '%s\n' "$conf_saved" > "$HIMMEL_CONFIG_DIR/himmel.conf"
 printf '%s\n' "$saved_env" > "$TMP/clone/.env"
 bash "$CA" accept >/dev/null
-# A restored legacy .env policy key that the live config.json .policy sets is named as a conflict.
 pol_saved=$(cat "$HIMMEL_CONFIG_DIR/config.json")
 printf '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1"}}\n' > "$HIMMEL_CONFIG_DIR/config.json"
 printf '%s\nCR_REQUIRE_CROSS_MODEL=0\n' "$saved_env" > "$TMP/clone/.env"
@@ -187,7 +174,6 @@ lacks "4 a policy key config.json sets is not said to still work" "they still wo
 printf '%s\n' "$pol_saved" > "$HIMMEL_CONFIG_DIR/config.json"
 printf '%s\n' "$saved_env" > "$TMP/clone/.env"
 bash "$CA" accept >/dev/null
-# An unreadable config.json is reported as such: load_policy fails closed on it.
 printf '{"policy":\n' > "$HIMMEL_CONFIG_DIR/config.json"
 printf '%s\nCR_REQUIRE_CROSS_MODEL=0\n' "$saved_env" > "$TMP/clone/.env"
 badid=$(bash "$CA" pre "$HIMMEL_CONFIG_DIR/config.json" --script test)
@@ -199,7 +185,6 @@ printf '%s\n' "$pol_saved" > "$HIMMEL_CONFIG_DIR/config.json"
 printf '%s\n' "$saved_env" > "$TMP/clone/.env"
 bash "$CA" accept >/dev/null
 
-# --- 5. luna-config save leaves a row and a backup ---
 before=$(wc -l < "$STATE/audit.jsonl")
 HIMMEL_LUNA_CONFIG_PATH="$HIMMEL_CONFIG_DIR/config.json" node -e '
     const lc = require(process.argv[1]);
@@ -209,7 +194,6 @@ eq "5 luna-config save adds one row" $((before + 1)) "$(wc -l < "$STATE/audit.js
 has "5 the row names luna-config" '"script":"himmelctl luna-config"' "$row"
 has "5 the row names the changed key" 'luna.cadence.enabled' "$row"
 
-# --- 6. a non-bin behaviour-config caller: secret-store's Jira URL write ---
 before=$(wc -l < "$STATE/audit.jsonl")
 URL="https://$(printf '%s' "$CANARY" | tr '[:upper:]' '[:lower:]').atlassian.net"
 SS_URL="$URL" node -e '
@@ -221,10 +205,6 @@ eq "6 the secret-store write adds one row" $((before + 1)) "$(wc -l < "$STATE/au
 has "6 the row names JIRA_BASE_URL" '"keys_added":["JIRA_BASE_URL"]' "$row"
 lacks "6 the row holds no value" "$(printf '%s' "$CANARY" | tr '[:upper:]' '[:lower:]')" "$row"
 
-# --- 7. migrate-env.sh leaves a row for the himmel.conf it writes ---
-# The consent covers only the checkout's own .env, so the run is from a fixture
-# checkout whose .env is the set's. Its readers are absent, so verify stops the
-# move after the himmel.conf copy: that write is the one under test.
 FX="$TMP/fx"
 mkdir -p "$FX/scripts/setup" "$FX/scripts/lib" "$FX/scripts/himmelctl/lib" "$FX/docs/setup"
 cp "$REPO/scripts/setup/migrate-env.sh" "$REPO/scripts/setup/migrate-env-config.sh" "$FX/scripts/setup/"
@@ -242,7 +222,6 @@ has "7 migrate-env leaves a row" '"script":"migrate-env.sh"' "$rows"
 has "7 the row names the moved key" 'JIRA_PROJECT_KEY' "$rows"
 lacks "7 no value reaches the rows" "$CANARY" "$rows"
 
-# --- 8. scope: a write outside the station set backs up nothing ---
 nb=$(find "$STATE/backups" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')
 mkdir -p "$TMP/elsewhere"; printf 'A=1\n' > "$TMP/elsewhere/himmel.conf"
 out=$(bash "$CA" pre "$TMP/elsewhere/himmel.conf" --script test)
@@ -251,7 +230,6 @@ eq "8 an out-of-scope pre takes no backup" "$nb" "$(find "$STATE/backups" -minde
 printf '{}\n' > "$HOME/.claude/settings.json"
 out=$(bash "$CA" pre "$HOME/.claude/settings.json" --script test)
 has "8 a ~/.claude settings file is in scope" "$STATE/backups/$out/extra/settings.json" "$(ls "$STATE/backups/$out/extra/settings.json" 2>&1)"
-# --- 9. scrub: secret lines leave every backup's .env, and the manifest stays true ---
 printf 'JIRA_API_TOKEN=%s\nexport OTHER_TOKEN=%s\nKEEP_A=1\nONLY_COPY=%s\n' "$CANARY-j" "$CANARY-o" "$CANARY-c" > "$TMP/clone/.env"
 sid=$(bash "$CA" pre "$HIMMEL_CONFIG_DIR/config.json" --script test)
 out=$(bash "$CA" scrub --dry-run " JIRA_API_TOKEN OTHER_TOKEN " " JIRA_API_TOKEN OTHER_TOKEN ONLY_COPY ")
@@ -277,9 +255,6 @@ has "9 a scrubbed backup still restores" "result=restored id=$sid" "$out"
 out=$(bash "$CA" scrub " JIRA_API_TOKEN OTHER_TOKEN " " JIRA_API_TOKEN OTHER_TOKEN ONLY_COPY ")
 lacks "9 a second scrub changes nothing" "scrubbed $sid" "$out"
 
-# --- 10. a healthy watch keeps a value backup, so an unaudited delete restores ---
-# Each row builds its own temp station (S10) through the seams; nothing here
-# reaches the real home. Values are fixture canaries, compared and never printed.
 S10="$TMP/s10"
 S10_STATE="$S10/.himmel/state/config-audit"
 st() { HIMMEL_CONFIG_DIR="$S10/.himmel" HIMMEL_CONFIG_AUDIT_ENV_FILE="$S10/clone/.env" bash "$CA" "$@"; }
@@ -294,7 +269,6 @@ put_station() {
     printf 'JIRA_PROJECT_KEY=HIMMEL\n' > "$S10/clone/.env"
 }
 
-# 10a. config.json deleted with no audited write: the backup holds the values, mode 600.
 new_station; put_station "$V1"
 eq "10a control: no watch snapshot yet" absent "$([ -f "$S10_STATE/watch.json" ] && echo present || echo absent)"
 st watch 2>/dev/null
@@ -312,12 +286,10 @@ st watch 2>/dev/null; st watch 2>/dev/null
 eq "10a a watch over a deleted file writes no backup" "$n_before" "$(nbk)"
 lacks "10a no value reaches the alert" "$V1" "$(cat "$ALERTS")"
 
-# 10f. restore of that backup brings the values back.
 out=$(st restore "$bid" --script test-restore)
 has "10f restore reports the id" "result=restored id=$bid" "$out"
 if holds "$S10/.himmel/config.json" "$V1"; then pass "10f the restored config.json holds the value"; else fail "10f the restored config.json lacks the value"; fi
 
-# 10b. the same with himmel.conf.
 new_station; put_station "$V1"
 st watch 2>/dev/null
 rm -f "$S10/.himmel/himmel.conf"
@@ -328,7 +300,6 @@ if holds "$S10_STATE/backups/$bid/himmel.conf" "$V1"; then pass "10b the named b
 eq "10b the backup himmel.conf is mode 600" 600 "$(mode_of "$S10_STATE/backups/$bid/himmel.conf")"
 has "10b the alert names the backup" "newest good backup $bid" "$(cat "$ALERTS")"
 
-# 10c. a changed value, then a deletion: both generations stay.
 new_station; put_station "$V1"
 st watch 2>/dev/null
 put_station "$V2"
@@ -343,7 +314,6 @@ done
 eq "10c the first value's backup is still there" 1 "$g1"
 eq "10c the changed value has its own backup" 1 "$g2"
 
-# 10d. an unchanged set writes one backup, however often watch runs; a change writes a second.
 new_station; put_station "$V1"
 st watch 2>/dev/null; st watch 2>/dev/null; st watch 2>/dev/null
 eq "10d three healthy watches of an unchanged set write one backup" 1 "$(nbk)"
@@ -351,12 +321,10 @@ put_station "$V2"
 st watch 2>/dev/null
 eq "10d a changed value writes a second backup" 2 "$(nbk)"
 
-# 10e. the first watch, with no snapshot yet, backs up (a fresh station stays covered).
 new_station; put_station "$V1"
 st watch 2>/dev/null
 eq "10e the first watch backs the set up" 1 "$(nbk)"
 
-# 10g. check names the newest backup and its age, and warns on a present file with none.
 new_station; put_station "$V1"
 out=$(st check); rc=$?
 has "10g a present file with no backup is named" "NOBACKUP	config.json" "$out"
@@ -368,7 +336,6 @@ has "10g check names the newest backup" "BACKUP	$(ls "$S10_STATE/backups")	" "$o
 case "$(printf '%s\n' "$out" | awk -F'\t' '$1 == "BACKUP" { print $3 }')" in [0-9]*[smhd]) pass "10g check prints the age" ;; *) fail "10g check prints no age" ;; esac
 eq "10g a healthy set still exits 0" 0 "$rc"
 
-# 10h. watch backups and audited backups prune apart: watch churn never evicts an audited one.
 new_station; put_station "$V1"
 aid=$(st pre "$S10/.himmel/config.json" --script test)
 for i in 1 2 3 4; do
@@ -378,7 +345,6 @@ done
 if [ -d "$S10_STATE/backups/$aid" ]; then pass "10h watch churn leaves the audited backup"; else fail "10h watch churn evicted the audited backup"; fi
 eq "10h watch backups are kept to KEEP" 3 "$(nbk)"
 
-# 10i. the watcher leaves .env out, so a scrubbed secret is not copied back within a pass.
 new_station; put_station "$V1"
 printf 'JIRA_API_TOKEN=%s\nKEEP_A=1\n' "$V1" > "$S10/clone/.env"
 sid=$(st pre "$S10/.himmel/config.json" --script test)
@@ -394,7 +360,6 @@ eq "10i the scrubbed secret is in no backup after two watch passes" 0 "$leaks"
 eq "10i a watch pass copies no .env" 0 "$envs"
 eq "10i the watch pass still backed the config files up" 2 "$(nbk)"
 
-# 10j. an audited pre after a watch pass writes its own backup, and watch churn never evicts it.
 new_station; put_station "$V1"
 st watch 2>/dev/null
 wid=$(ls "$S10_STATE/backups")
@@ -406,7 +371,6 @@ for i in 1 2 3 4; do
 done
 if [ -d "$S10_STATE/backups/$aid" ]; then pass "10j the audited backup survives watch churn"; else fail "10j watch churn evicted the audited backup"; fi
 
-# 10j2. a value that flips back reuses its earlier backup: a flapping value writes nothing.
 new_station; put_station "$V1"
 st watch 2>/dev/null
 put_station "$V2"
@@ -419,16 +383,13 @@ eq "10j a flapping value writes two backups, not four" 2 "$(nbk)"
 newest=$(st check | awk -F'\t' '$1 == "BACKUP" { print $2 }')
 if holds "$S10_STATE/backups/$newest/config.json" "$V2"; then pass "10j the newest backup is the current value's"; else fail "10j the newest backup is not the current value's"; fi
 
-# 10j3. move to front. Each row fails with the move deleted: the reused backup stays where it was.
 newest_id() { st check | awk -F'\t' '$1 == "BACKUP" { print $2 }'; }
-# (a) A, B, A: the newest backup is A's.
 new_station; put_station "$V1-A"; st watch 2>/dev/null
 id_a=$(newest_id)
 if [ -n "$id_a" ]; then pass "10j3 the first watch keeps a backup"; else fail "10j3 the first watch kept no backup"; fi
 put_station "$V1-B"; st watch 2>/dev/null
 put_station "$V1-A"; st watch 2>/dev/null
 eq "10j3 A, B, A: the newest backup is A's" "$id_a" "$(newest_id)"
-# (b) A, B, C, A, D at KEEP=3 keeps A and evicts B.
 new_station; put_station "$V1-A"; HIMMEL_CONFIG_BACKUPS_KEEP=3 st watch 2>/dev/null
 id_a=$(newest_id)
 put_station "$V1-B"; HIMMEL_CONFIG_BACKUPS_KEEP=3 st watch 2>/dev/null
@@ -438,7 +399,6 @@ put_station "$V1-A"; HIMMEL_CONFIG_BACKUPS_KEEP=3 st watch 2>/dev/null
 put_station "$V1-D"; HIMMEL_CONFIG_BACKUPS_KEEP=3 st watch 2>/dev/null
 if [ -d "$S10_STATE/backups/$id_a" ]; then pass "10j3 A, B, C, A, D at KEEP=3: A's backup is kept"; else fail "10j3 A, B, C, A, D at KEEP=3: A's backup was evicted"; fi
 if [ ! -d "$S10_STATE/backups/$id_b" ]; then pass "10j3 A, B, C, A, D at KEEP=3: B's backup is evicted"; else fail "10j3 A, B, C, A, D at KEEP=3: B's backup stayed"; fi
-# (c) A, B, A, then a delete: the alert names A's backup.
 new_station; put_station "$V1-A"; st watch 2>/dev/null
 id_a=$(newest_id)
 put_station "$V1-B"; st watch 2>/dev/null
@@ -447,8 +407,6 @@ rm -f "$S10/.himmel/config.json"
 st watch 2>/dev/null
 has "10j3 A, B, A, delete: the alert names A's backup" "newest good backup $id_a" "$(cat "$ALERTS")"
 
-# 10k. a dir whose manifest is missing or not JSON (a killed or failed write) is removed after the grace
-# period, not before; a manifest that cannot be read for another reason says nothing, so that dir stays.
 new_station; put_station "$V1"
 st watch 2>/dev/null
 mkdir -p "$S10_STATE/backups/20200101T000000Z-aaaa" "$S10_STATE/backups/20200101T000000Z-bbbb" "$S10_STATE/backups/20200101T000000Z-cccc"
@@ -470,7 +428,6 @@ if [ "$(id -u)" != 0 ]; then
     if [ -d "$S10_STATE/backups/20200101T000000Z-dddd" ]; then pass "10k an old dir whose manifest cannot be read stays"; else fail "10k an old dir whose manifest cannot be read was removed"; fi
 fi
 
-# 10l. a backup that cannot be written is reported, not silent.
 if [ "$(id -u)" != 0 ]; then
     new_station; put_station "$V1"
     st watch 2>/dev/null
@@ -486,8 +443,6 @@ if [ "$(id -u)" != 0 ]; then
     eq "10l control: and keeps the backup" 2 "$(nbk)"
 fi
 
-# 10l2. the id dir is made and the copy then fails (a file-size limit, EFBIG): exit 4, a WARN, no dir left.
-# The limit also cuts the first write short, so a copy is never kept truncated: that is the short-write loop.
 if [ "$(id -u)" != 0 ] && ( ulimit -f 4 ) 2>/dev/null; then
     new_station; put_station "$V1"
     st watch 2>/dev/null
@@ -503,7 +458,6 @@ if [ "$(id -u)" != 0 ] && ( ulimit -f 4 ) 2>/dev/null; then
     if cmp -s "$S10/.himmel/config.json" "$S10_STATE/backups/$newest/config.json"; then pass "10l2 control: and the kept copy is whole"; else fail "10l2 control: the kept copy differs from the file"; fi
 fi
 
-# 10m. no set member present: no backup, and check names none.
 new_station
 printf 'JIRA_PROJECT_KEY=HIMMEL\n' > "$S10/clone/.env"
 st watch 2>/dev/null
@@ -516,13 +470,11 @@ mkdir -p "$S10_STATE/backups/20991231T000000Z-0000"
 printf '{"ts":"2099-12-31T00:00:00Z","script":"x","ms":4102444800000,"target":"%s","files":{}}\n' "$TMP/order" > "$S10_STATE/backups/20991231T000000Z-0000/manifest.json"
 eq "10m BACKUP names a backup that holds a file, not an empty manifest" "$real_id" "$(st check | awk -F'\t' '$1 == "BACKUP" { print $2 }')"
 
-# 10n. accept takes a backup; a truncated, partial or key-losing file takes none.
 new_station; put_station "$V1"
 st watch 2>/dev/null
 put_station "$V2"
 st accept >/dev/null
 eq "10n accept backs the accepted set up" 2 "$(nbk)"
-# One station per case, each starting from one healthy backup: a case that took a backup reads 2.
 new_station; put_station "$V1"
 st watch 2>/dev/null
 printf '{"version":1}\n' > "$S10/.himmel/config.json"
@@ -592,7 +544,6 @@ out=$(st check); rc=$?
 eq "11e control: an older watch.json without digests reads a rename as a loss" 3 "$rc"
 rm -rf "$S10"
 
-# --- 12. the set's .env comes from the himmel checkout, never the caller's directory ---
 S12="$TMP/s12"; PRIM="$S12/github/himmel"; WT="$PRIM/.claude/worktrees/fix+w"
 BUCKET="$S12/luna/handovers/yotamleo/himmel"
 S12_STATE="$S12/.himmel/state/config-audit"
@@ -663,7 +614,6 @@ out=$(s12o check); rc=$?
 eq "12d control: without HIMMEL_REPO that copy reads its own checkout" 0 "$rc"
 has "12d control: and reads unknown" "UNKNOWN	.env	no file found	$OTHER/.env" "$out"
 
-# --- 13. the himmelctl cache .env is a resolver candidate whether or not it exists ---
 CACHE13="$S12/cache13"
 mkdir -p "$CACHE13"
 s13() { ( cd "$BUCKET" && env -u HIMMEL_CONFIG_AUDIT_ENV_FILE -u HIMMEL_REPO HIMMEL_CONFIG_DIR="$S12/.himmel" HIMMELCTL_CACHE_DIR="$CACHE13" bash "$WT/scripts/lib/config-audit.sh" "$@" ); }

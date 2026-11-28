@@ -43,22 +43,19 @@ _cmg_canon_nwo() {
     local v="${1:-}" host="github.com"
     _CMG_CANON=""
     case "$v" in
-        ''|*[!A-Za-z0-9._/-]*) return 1 ;;      # empty or malformed charset
-        */*/*/*) return 1 ;;                    # too many segments to be a repo spec
-        */*/*) host=${v%%/*}; v=${v#*/} ;;      # HOST/OWNER/REPO -> host + OWNER/REPO
+        ''|*[!A-Za-z0-9._/-]*) return 1 ;;
+        */*/*/*) return 1 ;;
+        */*/*) host=${v%%/*}; v=${v#*/} ;;
     esac
     case "$v" in
-        /*|*/) return 1 ;;                      # leading/trailing slash
-        */*) ;;                                 # OWNER/NAME — the only accepted shape
+        /*|*/) return 1 ;;
+        */*) ;;
         *) return 1 ;;
     esac
     _CMG_CANON="$host/$v"
     return 0
 }
 
-# _cmg_nwo_eq <a> <b> — rc 0 iff both name the same repo, case-insensitively
-# (GitHub owner/name is case-insensitive). nocasematch is saved and restored: a
-# sourced lib must not leave shell options changed under its caller.
 _cmg_nwo_eq() {
     local rc=0 had=0
     shopt -q nocasematch && had=1
@@ -68,13 +65,7 @@ _cmg_nwo_eq() {
     return "$rc"
 }
 
-# _cmg_local_nwo — this clone's own <host>/<owner>/<name>, from origin. Empty
-# when there is no origin or it is unparseable. Handles both URL shapes:
 #   https://github.com/OWNER/NAME(.git)   git@github.com:OWNER/NAME(.git)
-# The HOST is kept (coderabbit-11): _cmg_canon_nwo compares host + owner/name, so
-# stripping it here would let a GHE origin be mistaken for its github.com
-# namesake. The output feeds straight back into _cmg_canon_nwo (a HOST/OWNER/NAME
-# is its 3-segment case), so both sides are canonicalized the same way.
 _cmg_local_nwo() {
     local url
     url=$(git config --get remote.origin.url 2>/dev/null) || return 1
@@ -86,30 +77,14 @@ _cmg_url_nwo() {
     [ -n "$url" ] || return 1
     rest=${url%.git}
     case "$url" in
-        # Strip userinfo in BOTH shapes (coderabbit-15): an `ssh://git@github.com/
-        # o/r` origin otherwise yields `git@github.com/...`, whose `@` fails the
-        # canon charset check, so the LOCAL clone becomes unidentifiable and every
-        # `--repo` on it is waved through as foreign — a bypass on any ssh origin.
-        *://*) host_nwo=${rest#*://}; host_nwo=${host_nwo#*@} ;; # scheme://[user@]host/owner/name
-        *:*)   rest=${rest#*@};       host_nwo=${rest/://} ;;   # scp: [user@]host:owner/name -> host/owner/name
+        *://*) host_nwo=${rest#*://}; host_nwo=${host_nwo#*@} ;;
+        *:*)   rest=${rest#*@};       host_nwo=${rest/://} ;;
         *) return 1 ;;
     esac
-    # Strip an optional :PORT off the HOST segment (CodeRabbit port-normalization
-    # finding, PR #1470): a scheme-style origin with an explicit port —
-    # `ssh://git@ghe.example.com:2222/o/r` or an https origin on a custom port —
-    # leaves ":2222" glued onto host_nwo's host segment, and _cmg_canon_nwo's
-    # charset check rejects ':'. That makes the LOCAL clone unidentifiable, so a
-    # matching `--repo ghe.example.com/o/r` reads as foreign and the gate is
-    # silently skipped. Applied AFTER the case above, on the already-split
-    # host_nwo, so it is safe for BOTH branches: the scp branch's host_nwo can
-    # never contain ':' here (an scp URL's one colon is the host/path separator,
-    # already consumed by the `${rest/://}` substitution above), so this is a
-    # no-op for it — only the scheme-style branch can carry a port.
     host=${host_nwo%%/*}
     path=${host_nwo#*/}
     host=${host%%:*}
     host_nwo="$host/$path"
-    # host/owner/name (exactly three segments); reject anything else.
     case "$host_nwo" in
         */*/*/*|/*|*/) return 1 ;;
         */*/*) printf '%s\n' "$host_nwo" ;;

@@ -16,8 +16,8 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 LIBF="$SCRIPT_DIR/sha256-bin.sh"
-BASH_BIN="$(command -v bash)"   # absolute: the stub PATHs below hold no bash
-KNOWN_HEX="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"  # sha256("abc")
+BASH_BIN="$(command -v bash)"
+KNOWN_HEX="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); echo "  ok: $1"; }
@@ -26,8 +26,6 @@ eq()  { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got [$2] want [$3])"; fi
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/test-sha256-bin.XXXXXX")" || exit 1; trap 'rm -rf "$W"' EXIT
 
-# stub_dir <name> [tool ...] — a dir holding symlinks to just <tool>s (found on
-# the REAL path, resolved before PATH is replaced).
 stub_dir() {
     local d="$W/$1" t p; shift
     mkdir -p "$d"
@@ -37,7 +35,6 @@ stub_dir() {
     printf '%s' "$d"
 }
 
-# resolve <PATH> — print "<_SHA256_CMD>|<stderr>" from a fresh shell on that PATH.
 resolve() {
     local p="$1" err
     err="$W/err.$$"

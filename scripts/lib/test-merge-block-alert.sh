@@ -29,14 +29,12 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/mba-test.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$TMP/bin"
-# Sender stub: logs "<chat>|<text>"; fails when SENDER_FAIL is set.
 cat > "$TMP/bin/sender" <<'EOF'
 #!/usr/bin/env bash
 printf '%s|%s\n' "$1" "$2" >> "$ALERT_LOG"
 [ -z "${SENDER_FAIL:-}" ]
 EOF
 chmod +x "$TMP/bin/sender"
-# A `bun` that records any call: the default sender must never reach it here.
 cat > "$TMP/bin/bun" <<'EOF'
 #!/usr/bin/env bash
 echo "bun $*" >> "$BUN_LOG"
@@ -46,13 +44,11 @@ chmod +x "$TMP/bin/bun"
 ACCESS="$TMP/access.json"
 printf '{"allowFrom":["-100777","555","666"]}\n' > "$ACCESS"
 
-# alert <case> [env...] -- <repo> <pr> <head> <rule...>; prints stderr to $TMP/err
 new_case() {
     CASE="$TMP/$1"; mkdir -p "$CASE"
     : > "$CASE/alerts.log"; : > "$CASE/bun.log"
 }
 run_alert() {
-    # $1 = case dir; remaining = merge_block_alert args. Env comes from the caller.
     local c="$1"; shift
     (
         # shellcheck disable=SC1090
@@ -67,7 +63,6 @@ count() { grep -c . "$1" 2>/dev/null || true; }
 
 sender_env
 
-# --- 1. stderr line + DM to the first POSITIVE allowFrom entry ---------------
 new_case c1
 run_alert "$CASE" octo/demo 42 0123456789abcdef0123 "required check(s) FAILED: tests"
 rc=$?
@@ -77,14 +72,12 @@ eq "1: DM goes to the first positive allowFrom (skips the negative group id)" \
     "555|MERGE-BLOCKED octo/demo#42 @0123456789ab: required check(s) FAILED: tests" "$(cat "$CASE/alerts.log")"
 if grep -q 'MERGE-BLOCKED octo/demo#42 @0123456789ab: required check(s) FAILED: tests' "$CASE/err"; then pass; else fail "1: stderr carries the MERGE-BLOCKED line"; fi
 
-# --- 2. RED control: a fresh sentinel dir DOES send again --------------------
 new_case c2a
 run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "rule"
 new_case c2b
 run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "rule"
 eq "2: control — a fresh sentinel dir sends its own DM" 1 "$(count "$CASE/alerts.log")"
 
-# --- 3. dedupe: same (repo, PR, head) sends once; a new head or PR sends again
 new_case c3
 run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "rule"
 run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "rule again"
@@ -95,7 +88,6 @@ run_alert "$CASE" octo/demo 43 bbbbbbbbbbbb "rule"
 eq "3: a different PR alerts again" 3 "$(count "$CASE/alerts.log")"
 if [ "$(grep -c 'MERGE-BLOCKED octo/demo#42 @aaaaaaaaaaaa: rule again' "$CASE/err")" = "1" ]; then pass; else fail "3: the stderr line is printed on EVERY call (only the DM is deduped)"; fi
 
-# --- 4. a failed send returns 0, says so, and frees the slot for a retry -----
 new_case c4
 SENDER_FAIL=1 run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "rule"
 rc=$?
@@ -104,7 +96,6 @@ if grep -q 'DM delivery failed' "$CASE/err"; then pass; else fail "4: says the d
 run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "rule"
 eq "4: the slot was released, a later run delivers (2 sends total)" 2 "$(count "$CASE/alerts.log")"
 
-# --- 5. no readable operator id: stderr only, returns 0, no sentinel kept ----
 new_case c5
 ACCESS_OVERRIDE="$TMP/missing.json" run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "rule"
 rc=$?
@@ -115,7 +106,6 @@ printf '{"allowFrom":["-100777"]}\n' > "$TMP/groups-only.json"
 ACCESS_OVERRIDE="$TMP/groups-only.json" run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "rule"
 eq "5: an access.json with only negative (group) ids sends nothing" 0 "$(count "$CASE/alerts.log")"
 
-# --- 6. hostile components never reach the DM path ---------------------------
 new_case c6
 run_alert "$CASE" 'octo/demo;rm' 42 aaaaaaaaaaaa "rule"
 rc=$?
@@ -123,7 +113,6 @@ eq "6: returns 0" 0 "$rc"
 eq "6: a component outside [A-Za-z0-9._/-] sends no DM" 0 "$(count "$CASE/alerts.log")"
 if grep -q 'MERGE-BLOCKED' "$CASE/err"; then pass; else fail "6: the stderr line is still printed"; fi
 
-# --- 7. default sender under HIMMEL_TEST_FIXTURE=1 never calls bun -----------
 new_case c7
 (
     unset MERGE_BLOCK_ALERT_CMD
@@ -135,7 +124,7 @@ new_case c7
 )
 eq "7: HIMMEL_TEST_FIXTURE=1 without BRIDGE_ROOT never runs bun" 0 "$(count "$CASE/bun.log")"
 eq "7: that refusal leaves no dedupe sentinel" 0 "$(find "$CASE/sentinels" -type f 2>/dev/null | wc -l | tr -d ' ')"
-_mba_refused_after() ( # <fixture 0|1>: the flag after a send refused by the fixture, then one through the seam
+_mba_refused_after() (
     # shellcheck disable=SC1090
     . "$LIB"
     unset MERGE_BLOCK_ALERT_CMD
@@ -156,9 +145,6 @@ new_case c7b
 )
 if grep -q 'chief-route.ts reply --kind merge-blocked 555 MERGE-BLOCKED octo/demo#42 @aaaaaaaaaaaa' "$CASE/bun.log"; then pass; else fail "7: control — with a sandbox BRIDGE_ROOT the default sender runs bun chief-route.ts reply --kind merge-blocked <chat> (got: $(cat "$CASE/bun.log"))"; fi
 
-# --- 7c. a hung MERGE_BLOCK_ALERT_CMD is bounded ---------------
-# The seam runs under the same bound as the bun send, so a sender that never
-# returns cannot hang the runner that called the alert. Needs a GNU timeout.
 if command -v timeout >/dev/null 2>&1; then
     # shellcheck disable=SC2016  # $HANG_MARK expands in the stub, not here
     printf '#!/usr/bin/env bash\ntouch "$HANG_MARK"\nsleep 30\n' > "$TMP/bin/hang-sender"
@@ -179,7 +165,6 @@ if command -v timeout >/dev/null 2>&1; then
     else fail "7c: a hung sender was not bounded (took ${_el}s)"; fi
 fi
 
-# alert_watch <case> [env...] -- <repo> <pr> <head> <rule...>; merge_watch_alert
 run_watch_alert() {
     local c="$1"; shift
     (
@@ -198,8 +183,6 @@ mk_author_repo() {
     printf '%s %s\n' "$(git -C "$1" rev-parse HEAD~1)" "$(git -C "$1" rev-parse HEAD)"
 }
 
-# --- 8. post-GO chief-worker red (MERGE_WATCH_POST_GO=1, set by
-#        merge-on-green) -> NO operator DM, one chief-inbox line (row a) ----
 new_case c8
 chief_case "$CASE" opsdesk
 MERGE_WATCH_POST_GO=1 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "required check(s) FAILED: tests"
@@ -209,15 +192,10 @@ eq "8: no operator DM" 0 "$(count "$CASE/alerts.log")"
 eq "8: exactly one chief-inbox line" 1 "$(count "$CASE/bridge/consoles/opsdesk.md")"
 if grep -q '\[merge-watch octo/demo#42\] MERGE-BLOCKED octo/demo#42 @aaaaaaaaaaaa: required check(s) FAILED: tests' "$CASE/bridge/consoles/opsdesk.md"; then pass; else fail "8: chief line carries the merge-watch tag and text (got: $(cat "$CASE/bridge/consoles/opsdesk.md" 2>/dev/null))"; fi
 
-# --- 9. merge_block_alert (a refused merge) still DMs the operator even in a
-#        chief-worker context -- merge-on-green.sh/pr-merge.sh call this
-#        directly, unchanged, so a genuine merge refusal always pages (row b)
 new_case c9
 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "gh pr merge refused"
 eq "9: merge_block_alert ignores chief context, DMs the operator" 1 "$(count "$CASE/alerts.log")"
 
-# --- 10. no chief resolvable -> check-ci red still DMs the operator (row c,
-#          today's behaviour) -----------------------------------------------
 new_case c10
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_NAME
 run_watch_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "required check(s) FAILED: tests"
@@ -231,26 +209,15 @@ MERGE_WATCH_POST_GO=1 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=ghost run_watch_a
 eq "10c: chief name set but its inbox was never armed -> operator DM" 1 "$(count "$CASE/alerts.log")"
 eq "10c: the never-armed inbox is NOT created" "absent" "$([ -e "$CASE/bridge/consoles/ghost.md" ] && echo present || echo absent)"
 
-# --- 11. dedupe holds for the watch channel, independent of the operator
-#          channel (row d) ---------------------------------------------------
 new_case c11
 chief_case "$CASE" opsdesk
 MERGE_WATCH_POST_GO=1 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "rule"
 MERGE_WATCH_POST_GO=1 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "rule again"
 eq "11: repeated watch alerts for the same (repo,PR,head) -> ONE chief line" 1 "$(count "$CASE/bridge/consoles/opsdesk.md")"
 eq "11: still no operator DM" 0 "$(count "$CASE/alerts.log")"
-# a prior watch alert must not suppress a later genuine merge-refusal DM for
-# the SAME (repo, PR, head) -- separate sentinel domains.
 run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "gh pr merge refused"
 eq "11: a later merge_block_alert for the same head still DMs (separate sentinel from .watch)" 1 "$(count "$CASE/alerts.log")"
 
-# --- 12. .watch sentinel create fails for a reason OTHER than already-
-#          existing, while the plain (non-.watch) sentinel merge_block_alert's
-#          own fallback writes still fits -- must fall back to the operator
-#          DM, not be swallowed as if already delivered. Forced via a head long enough that "<key>.watch" trips
-#          this filesystem's 255-byte NAME_MAX while the plain "<key>"
-#          (6 bytes shorter) still fits -- a real, not simulated, create
-#          failure that is not "already exists" ------------------------------
 new_case c12
 chief_case "$CASE" opsdesk
 LONGHEAD=$(printf '%235s' '' | tr ' ' 'a')
@@ -258,11 +225,6 @@ MERGE_WATCH_POST_GO=1 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch
 eq "12: watch-sentinel name-too-long falls back to operator DM" 1 "$(count "$CASE/alerts.log")"
 eq "12: no chief-inbox line" 0 "$(count "$CASE/bridge/consoles/opsdesk.md")"
 
-# --- 13. _mba_append_if_exists: O_CREAT-free append -- appends
-#          to a file that already exists, and never creates one that doesn't
-#          (the primitive behind _mba_route_chief; the previous separate
-#          `[ -f ]` check followed by `>>` had a TOCTOU window where a file
-#          deleted between the two was silently recreated by the append) -----
 new_case c13
 f="$CASE/opsdesk.md"; : > "$f"
 (
@@ -292,9 +254,6 @@ rc2=$?
 eq "13: a missing file returns nonzero" 1 "$rc2"
 eq "13: a missing file is NOT created" "absent" "$([ -e "$f2" ] && echo present || echo absent)"
 
-# --- 14. HIMMEL_TEST_FIXTURE=1 with no bridge root named -> the chief route
-#         refuses the DEFAULT $HOME inbox (test-check-ci.sh once wrote
-#         fixture lines into the live chief inbox). Case 8 is the control.
 new_case c14
 mkdir -p "$CASE/home/.claude/handover/bridge/consoles"
 : > "$CASE/home/.claude/handover/bridge/consoles/opsdesk.md"
@@ -311,9 +270,6 @@ eq "14: returns 0" 0 "$rc"
 eq "14: the default-path chief inbox gains no line" 0 "$(count "$CASE/home/.claude/handover/bridge/consoles/opsdesk.md")"
 eq "14: no operator DM" 0 "$(count "$CASE/alerts.log")"
 
-# --- 15. a PRE-GO chief-worker red (no MERGE_WATCH_POST_GO) never
-#         reaches the chief inbox or the operator: the worker owns it, it has
-#         the exit code. Case 8 is the control (same call, post-GO).
 new_case c15
 chief_case "$CASE" opsdesk
 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch_alert "$CASE" --red octo/demo 42 aaaaaaaaaaaa "required check(s) FAILED: tests"

@@ -53,9 +53,7 @@
 _graphify_version() { printf '%s\n' "${GRAPHIFY_VERSION:-0.9.106+himmel.1}"; }
 _graphify_fork_ref() { printf '%s\n' "${GRAPHIFY_FORK_REF:-f12bad6b63e6f719025f6906e52a585ce98563c1}"; }
 _graphify_pypi_name() { printf '%s\n' "graphifyy"; }
-# _graphify_spec <extras> -- the requirement spec for the pin, e.g.
 # `graphifyy[ollama] @ git+https://github.com/yotamleo-org/graphify@<sha>`. With
-# GRAPHIFY_VERSION set it is the PyPI form `graphifyy[ollama]==<version>`.
 _graphify_spec() {
   if [ -n "${GRAPHIFY_VERSION:-}" ]; then
     printf '%s%s==%s\n' "$(_graphify_pypi_name)" "$1" "$GRAPHIFY_VERSION"
@@ -63,43 +61,18 @@ _graphify_spec() {
     printf '%s%s @ git+https://github.com/yotamleo-org/graphify@%s\n' "$(_graphify_pypi_name)" "$1" "$(_graphify_fork_ref)"  # env-literal-ok: the carried graphify fork
   fi
 }
-# The one default extra is `[ollama]`:
-# graph-cadence's semantic step runs `--backend ollama`, and graphify's ollama
-# backend needs the `openai` client that only this extra installs. No `[kimi]`
-# himmel has no Kimi backend. graphify_update preserves any
-# other recorded extras and adds ollama to them.
 _graphify_pinned_source() { _graphify_spec '[ollama]'; }
-# The mcp requirement every install passes as `--with`. The floor is the patched
-# mcp release (the fork's lock and extras carry the same bound); `--with` is what
-# binds it on an install, because [ollama] does not pull mcp in.
 _graphify_mcp_req() { printf '%s\n' 'mcp>=1.30.0,<3'; }
 _graphify_bin_name() { printf '%s\n' "graphify"; }
 
-# Prints the manual install recipe (best-effort documentation text embedded
-# in WARN messages -- NOT eval'd elsewhere; graphify_install() below runs the
-# equivalent command directly).
-# `--with mcp>=...`: upstream's pyproject declares `mcp` only as an OPTIONAL
-# extra ([project.optional-dependencies]), but the graphify-mcp entrypoint imports
-# it at startup -- without this the CLI works and the MCP server crashes on every
-# fresh install (hit on all 3 stations in the parity audit; re-confirmed
-# still optional upstream at v0.9.22). Drop the flag if upstream
-# promotes mcp to a core dependency. The spec is single-quoted because zsh
-# globs its brackets.
 graphify_install_hint() {
   printf '%s\n' "uv tool install --with '$(_graphify_mcp_req)' '$(_graphify_pinned_source)'"
 }
 
-# Presence check ONLY -- does not invoke the binary, so a real runtime error
-# reaches the caller instead of being masked as "graphify not installed".
 has_graphify() {
   command -v "$(_graphify_bin_name)" >/dev/null 2>&1
 }
 
-# Resolve the uv tool directory (where per-tool venvs + receipts live).
-# Falls back to uv's documented default when `uv tool dir` itself is
-# unavailable (uv missing, or the subcommand errors) -- best-effort only,
-# used solely to look up an existing receipt for provenance, never to
-# decide whether uv itself is usable.
 _graphify_uv_tool_dir() {
   local d
   if command -v uv >/dev/null 2>&1; then
@@ -108,16 +81,11 @@ _graphify_uv_tool_dir() {
   printf '%s\n' "$HOME/.local/share/uv/tools"
 }
 
-# True if `uv tool list` shows the graphifyy package installed.
 _graphify_uv_has_package() {
   command -v uv >/dev/null 2>&1 || return 1
   uv tool list 2>/dev/null | grep -qE "^$(_graphify_pypi_name)([[:space:]]|\$)"
 }
 
-# Prints the resolved version of the uv-managed graphifyy install (e.g. 0.9.22),
-# read from `uv tool list` (which prints "graphifyy vX.Y.Z"). Empty if uv is
-# absent or the package line can't be parsed. Does NOT invoke the graphify binary
-# -- a real runtime error must reach the caller, not be masked as a version miss.
 _graphify_installed_version() {
   command -v uv >/dev/null 2>&1 || return 0
   uv tool list 2>/dev/null \
@@ -126,18 +94,6 @@ _graphify_installed_version() {
     | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*' | head -1
 }
 
-# Reports the provenance of an existing graphify install:
-#   "himmel-pin"  -- installed via uv as graphifyy AT the version we pin
-#   "foreign"     -- installed some other way (uv graphifyy at a DIFFERENT
-#                    version, pip, pipx, homebrew, manual build, ...)
-#   ""            -- not installed at all (rc 1)
-# himmel-pin requires the uv-resolved version (from `uv tool list`) to equal the
-# pinned _graphify_version(); anything else present classifies as foreign so the
-# adopt path never clobbers an operator's own install. A uv graphifyy install whose
-# version can't be read is treated as foreign (the package IS present, we just can't
-# prove it's ours), never as "not installed". The PyPI-install receipt records only
-# the requirement spec (e.g. `graphifyy[all]`, no `==`), so the resolved version --
-# not the receipt -- is the reliable provenance signal after the de-fork.
 graphify_source() {
   local installed
   if _graphify_uv_has_package; then
@@ -157,18 +113,9 @@ graphify_source() {
   return 1
 }
 
-# Install graphify from PyPI via `uv tool install`, UNLESS an install is already
-# present (adopt it instead -- see graphify_source() above). Returns an honest rc:
-# 0 when graphify ends up resolvable one way or another (adopted or freshly
-# installed), nonzero on a genuine failure. WARN-not-fail by contract -- callers
-# (setup.sh/adopt.sh) decide whether a graphify failure aborts;
-# this function only reports.
 graphify_install() {
   local src
 
-  # graphify_source returns rc 1 on "not installed" -- harmless here (empty
-  # src falls through to the install path), but guard it so a caller running
-  # under `set -e` without an || context can never abort on the probe (CR-6).
   src="$(graphify_source)" || true
   case "$src" in
     himmel-pin|foreign)
@@ -178,9 +125,6 @@ graphify_install() {
         else
           echo "  graphify already installed (source=foreign) -- adopting the existing install, not installing over it."
         fi
-        # Adopt is non-invasive by contract -- WARN (never reinstall) when the
-        # adopted install carries the missing-mcp-dep defect, and
-        # say so honestly when the layout cannot be validated at all.
         case "$(_graphify_mcp_import_ok; echo $?)" in
           1)
             echo "  WARNING: the adopted graphify install cannot import the 'mcp' package -- graphify-mcp will crash at startup." >&2
@@ -192,11 +136,6 @@ graphify_install() {
         esac
         return 0
       fi
-      # CR-r2: install metadata exists but the binary does not resolve
-      # (stale receipt, missing shim, uv tool bin dir off PATH). Do NOT
-      # auto-reinstall over existing uv metadata -- that could clobber a
-      # foreign install's state. WARN with the remediation + honest nonzero;
-      # callers are WARN-and-continue by contract.
       echo "  WARNING: graphify install metadata found (source=$src) but '$(_graphify_bin_name)' is not resolvable on PATH." >&2
       echo "  uv drops its shims in the uv tool bin dir -- check it is on PATH (uv tool update-shell)." >&2
       echo "  Not reinstalling over the existing uv install -- fix PATH, or reinstall manually: $(graphify_install_hint)" >&2
@@ -233,15 +172,6 @@ graphify_install() {
   return 1
 }
 
-# Probes whether the environment behind the graphify-mcp ENTRYPOINT can
-# import the `mcp` package (its startup dependency).
-# Interpreter resolution, most-specific first (CR: a PATH-based foreign
-# install -- pip/pipx/brew -- must probe ITS interpreter, not the uv venv):
-#   1. the resolved graphify-mcp chief script's shebang python;
-#   2. the uv tool venv's bin/python.
-# rc 0 = import OK; rc 1 = import FAILS (the known missing-dep defect);
-# rc 2 = no interpreter resolvable -- UNVALIDATED, callers must say so
-# rather than treat it as success.
 _graphify_mcp_import_ok() {
   local py="" mcp_bin shebang tool_venv
   mcp_bin="$(command -v graphify-mcp 2>/dev/null)"
@@ -263,16 +193,10 @@ _graphify_mcp_import_ok() {
     [ -f "$tool_venv/bin/python" ] && py="$tool_venv/bin/python"
   fi
   [ -n "$py" ] || return 2
-  # -I: an mcp.py in the caller's cwd must not answer for the install.
   "$py" -I -c 'import mcp' >/dev/null 2>&1 || return 1
   return 0
 }
 
-# _graphify_mcp_entrypoint -- print the absolute graphify-mcp path (uv's tool bin
-# dir, then PATH), or nothing. `|| true`: a plain `bin_dir=$(...)` assignment
-# propagates the substitution's exit status, so under a caller's `set -e`
-# (adopt.sh is `set -euo pipefail`) a missing/failing uv would ABORT the adopt
-# instead of warn-not-failing.
 _graphify_mcp_entrypoint() {
   local bin_dir
   bin_dir="$(uv tool dir --bin 2>/dev/null || true)"
@@ -283,13 +207,6 @@ _graphify_mcp_entrypoint() {
   fi
 }
 
-# graphify_register_mcp_on_demand -- add the graphify MCP server to the on-demand
-# registry (~/.config/himmel/mcp-on-demand.json, override HIMMEL_MCP_ONDEMAND_FILE)
-# that scripts/mcp/build-mcp-profiles.mjs reads for the `graph` profile. Unlike
-# graphify_register_mcp it never touches ~/.claude.json, so no default session
-# loads the 10 graphify tool schemas; the CLI is the supported default path.
-# Idempotent (refreshes the command, keeps any args/env already set) and
-# WARN-not-fail.
 graphify_register_mcp_on_demand() {
   local file="${HIMMEL_MCP_ONDEMAND_FILE:-$HOME/.config/himmel/mcp-on-demand.json}" mcp_arg
   mcp_arg="$(_graphify_mcp_entrypoint)"
@@ -320,26 +237,8 @@ graphify_register_mcp_on_demand() {
   fi
 }
 
-# graphify_register_mcp <scope> -- register the graphify MCP server (the
-# mcp__graphify__* tools) with Claude Code at <scope> (local|user|project;
-# default user), so an install actually delivers the MCP tools and not just the
-# CLI. ONE implementation consumed by setup.sh + adopt.sh.
-# SCOPE-DEPENDENT entrypoint:
-#   - user/local (a PERSONAL config) -> the ABSOLUTE path (robust in the MCP
-#     launch context; matches /himmel-doctor's absolute-not-bare convention).
-#     uv places the shim in `uv tool dir --bin`, with a PATH lookup as fallback.
-#   - project (a COMMITTED .mcp.json) -> the BARE name, PATH-resolved per
-#     machine: a machine-specific absolute path would break for teammates on
-#     other machines.
-# Idempotent PER SCOPE (skips only when graphify already exists AT THE TARGET
-# scope, so a personal user entry never suppresses a project registration) and
-# WARN-not-fail by contract: a missing claude/entrypoint or an add hiccup prints
-# the manual command and returns 0, never aborting the caller.
 graphify_register_mcp() {
   local scope="${1:-user}" mcp_arg="" hint
-  # Scope-appropriate manual hint: project = the portable bare name; user/local =
-  # the absolute path. Used by every "register later / manually" message below so
-  # a project adopter is never told to commit a machine-specific path.
   if [ "$scope" = "project" ]; then
     hint="claude mcp add -s $scope graphify -- graphify-mcp"
   else
@@ -351,8 +250,6 @@ graphify_register_mcp() {
     return 0
   fi
   if [ "$scope" = "project" ]; then
-    # Committed .mcp.json must stay portable across machines -> bare name,
-    # resolved from PATH per machine (setup/adopt put uv's bin dir on PATH).
     mcp_arg="graphify-mcp"
   else
     mcp_arg="$(_graphify_mcp_entrypoint)"
@@ -362,15 +259,7 @@ graphify_register_mcp() {
       return 0
     fi
   fi
-  # Attempt the add AT THE TARGET SCOPE. `claude mcp get` has no scope flag, so an
-  # unscoped pre-check would let a user entry suppress a project add; instead add
-  # directly and treat "already exists in <scope> config" (rc!=0) as an idempotent
-  # skip. Any other failure is WARN-not-fail.
   local add_out add_rc
-  # `if var=$(...)`: the assignment sits in a condition, where set -e is EXEMPT.
-  # A bare `add_out=$(...)` would propagate a nonzero `claude mcp add` — notably
-  # the COMMON "already exists" idempotent case (rc=1) — and abort a `set -e`
-  # caller (adopt.sh) before the handling below ever runs.
   if add_out="$(claude mcp add -s "$scope" graphify -- "$mcp_arg" 2>&1)"; then
     add_rc=0
   else
@@ -386,18 +275,6 @@ graphify_register_mcp() {
   fi
 }
 
-# Reads the extras recorded in the uv receipt for the graphifyy install (e.g.
-# "[all]"), or "" when there are none / the receipt is unreadable / python3 is
-# absent. Used ONLY by graphify_update() to preserve the operator's chosen extras
-# when himmel-update reinstalls at a bumped pin (dropping [all] on an update would
-# be a silent regression). Best-effort — a miss just means "no extras", never an error.
-#
-# `kimi` is DROPPED unconditionally: himmel has no Kimi backend --
-# we use Claude -- so a `[kimi]` extra recorded on disk from before this fix
-# (installed via the old `[kimi]`-by-default spec) must not be carried forward
-# by an upgrade. A receipt recording ONLY kimi reads back as no extras; kimi
-# alongside others (e.g. `[kimi,pdf]`) reads back with kimi removed (`[pdf]`);
-# non-kimi extras are unaffected.
 _graphify_installed_extras() {
   local receipt
   receipt="$(_graphify_uv_tool_dir)/$(_graphify_pypi_name)/uv-receipt.toml"
@@ -419,17 +296,7 @@ if items:
 PY
 }
 
-# Returns 0 (true) when version $1 is STRICTLY LOWER than version $2 (semver-ish
-# major.minor.patch compare via python3). Any parse failure / missing python3 ->
-# return 1 (NOT lower), so graphify_update fails SAFE: when we cannot prove the
-# install is behind the pin, we do NOT reinstall (never clobber on uncertainty).
 _graphify_version_lt() {
-  # Fail SAFE on an empty/absent version string: the python
-  # key() below defaults every unparseable component to 0, so an EMPTY $1 would
-  # compare as (0,0,0) < pin -> "lower" -> trigger an unwanted force-reinstall of
-  # a uv graphifyy whose version could not be read (the "foreign, unprovable"
-  # case). Guard it here so an unreadable version is treated as NOT-behind
-  # (leave as-is), honoring this function's own never-clobber-on-uncertainty contract.
   [ -n "$1" ] && [ -n "$2" ] || return 1
   command -v python3 >/dev/null 2>&1 || return 1
   python3 - "$1" "$2" <<'PY' 2>/dev/null
@@ -449,60 +316,6 @@ sys.exit(0 if key(sys.argv[1]) < key(sys.argv[2]) else 1)
 PY
 }
 
-# graphify_update -- bring graphify to the PINNED version (himmel-update entry).
-# Distinct from graphify_install (install-if-missing +
-# adopt-don't-clobber, for setup/adopt): this one PROPAGATES a pin bump to an
-# existing uv install so `himmelctl update` actually rolls machines forward after
-# the de-fork pin moves.
-#   - not installed              -> graphify_install (fresh install at the pin).
-#   - uv graphifyy == pin         -> up to date, no-op.
-#   - uv graphifyy BEHIND pin     -> upgrade (force-reinstall at the pin),
-#                                    PRESERVING the recorded extras (e.g. [all]) + the --with mcp floor.
-#   - uv graphifyy ahead/equal/unparseable -> left as-is (never downgrade).
-#   - foreign NON-uv install (pip/pipx/brew) -> left untouched.
-#
-# DESIGN NOTE (CR codex-1, adjudicated): graphify_source classifies ANY uv
-# graphifyy whose version != pin as "foreign", and codex flagged that
-# graphify_update upgrading such an install is "clobbering a foreign install".
-# That is INTENTIONAL here and is the operator's explicit directive ("make sure
-# himmelctl updates graphify", 2026-07-21): post-de-fork graphify is a
-# himmel-version-managed tool, and `himmelctl update` is the opt-in "bring my
-# tools current" operation — so rolling a BEHIND uv install forward to the pin is
-# the desired behavior, NOT a bug. The safety envelope that keeps this from being
-# a true clobber: it ONLY ever upgrades (never downgrades — an ahead install is
-# left alone), it PRESERVES the operator's chosen extras, it NEVER touches a
-# non-uv install (pip/pipx/brew), and it logs the transition. The adopt-don't-
-# clobber contract still governs graphify_install (fresh setup), where disturbing
-# an existing install WOULD be wrong; update is a deliberately different verb.
-# _graphify_mcp_holders
-# Count processes holding the uv tool dir open — i.e. live graphify-mcp servers.
-# Echoes a COUNT on stdout; rc 1 when this platform offers no probe (the caller
-# must not read the count then).
-#
-# Match on the COMMAND LINE, not the process name: a graphify-mcp server can
-# run under its Python interpreter's process name.
-#
-# Two needles: the entrypoint name, and the uv tool dir itself — a process
-# executing anything out of that directory holds it just as effectively.
-# Test seam: GRAPHIFY_MCP_HOLDERS forces the count (and "unavailable" for a
-# platform with no probe). Without it a suite running on a real workstation is
-# not hermetic — the probe finds the developer's OWN live graphify-mcp servers
-# and every reinstall test skips. That is not hypothetical: it is how this seam
-# came to exist (the pre-existing extras-preserved test went red on a machine
-# with 4 live sessions).
-# _graphify_pat_from_path <path> — turn a REAL filesystem path into an ERE
-# for `pgrep -f` and `grep -E`.
-#
-# Two jobs. Escape the regex metacharacters a real path can contain — a `.` in
-# `~/.local` otherwise matches any character, and an unbalanced `(` in a path
-# like `/opt/tools (v2)/…` is a SYNTAX error that makes the whole probe rc 2,
-# i.e. "unavailable" on a machine that is merely oddly named. Both separator
-# spellings are recognized conservatively by the holder detector.
-#
-# Done character-by-character rather than with sed: the separator class has to
-# survive the metacharacter pass without being re-escaped, and every sed
-# spelling of that needs `/` inside a bracket expression (which closes the
-# s/// early) or a delimiter that then collides with `|`. Bash 3.2-safe.
 _graphify_pat_from_path() {
   local s="$1" out="" ch i=0 n=${#1}
   while [ "$i" -lt "$n" ]; do
@@ -517,47 +330,13 @@ _graphify_pat_from_path() {
   printf '%s\n' "$out"
 }
 
-# _graphify_mcp_holder_pats -- the two holder needles, one per line: the
-# entrypoint name, then the tool-dir ERE. The ONE definition both the count
-# (_graphify_mcp_holders) and the naming (_graphify_mcp_holder_details) read,
-# so the pids a SKIP names can never drift from the pids it counted.
 _graphify_mcp_holder_pats() {
   local tool_name pat_root
   tool_name="$(_graphify_pypi_name)"
-  # Two tool-dir needles, OR'd (codex-adv round): the RESOLVED dir plus the
-  # default layout as a fallback.
-  #
-  # The default-shape literal alone failed OPEN on a configured UV_TOOL_DIR —
-  # `uv tool dir` honours it, and this file already derives real paths from
-  # _graphify_uv_tool_dir twice (the venv probe and the receipt read), so a
-  # custom root is a SUPPORTED shape, not a hypothetical. A holder living in
-  # /custom/root/graphifyy matched neither needle, so the probe said "clear"
-  # and graphify_update walked into `uv tool install --force` against a held
-  # venv — the corruption this guard exists to stop.
-  #
-  # Keeping the default-shape branch too is deliberate: if `uv` is absent or
-  # `uv tool dir` fails, the resolved value falls back to the default anyway,
-  # and an extra alternative can only make the probe match MORE. This guard
-  # must fail CLOSED, so a redundant needle is the right kind of wrong.
   pat_root="$(_graphify_pat_from_path "$(_graphify_uv_tool_dir)/${tool_name}")"
   printf 'graphify-mcp\n%s\n' "${pat_root}|uv[/\\\\]tools[/\\\\]${tool_name}"
 }
 
-# _graphify_mcp_real_holders -- filter the pids `pgrep -f` matched
-# (one per line on stdin) down to the ones that really ARE a graphify-mcp
-# server. `pgrep -f` matches the whole command line, so a process whose argv
-# merely MENTIONS the needle (the shell running this very update) was counted
-# as a holder and skipped a safe upgrade.
-#
-# A holder is a pid whose executable, argv[0] or first non-option argument
-# (argv[1], the script an interpreter runs) is the graphify-mcp entry point, or
-# lives under the tool dir. The tool-dir test is anchored to the start of the
-# word, so a `bash -c "... uv/tools/graphifyy ..."` string never matches. The
-# update's own ancestor chain is never a holder.
-#
-# Fails CLOSED: with no /proc (macOS) or an unreadable command line the
-# pid is still counted, as before. Only a pid that vanished since pgrep ran
-# (its entry gone while /proc itself is mounted) is dropped.
 _graphify_mcp_real_holders() {
   local root="${GRAPHIFY_PROC_ROOT:-/proc}" pat_entry pat_dir re_dir
   local anc=" $$ ${PPID:-} " p pp pid exe a0 a1 a n hit
@@ -575,9 +354,6 @@ EOF
     [ -n "$pid" ] || continue
     case "$anc" in *" $pid "*) continue ;; esac
     if [ ! -r "$root/$pid/cmdline" ]; then
-      # gone since pgrep ran (entry absent while /proc is mounted) -> not a
-      # holder; an entry that exists but cannot be read, or no /proc at all,
-      # cannot be told apart from a live holder -> keep (fail closed)
       if [ -d "$root/$pid" ] || [ ! -d "$root/self" ]; then printf '%s\n' "$pid"; fi
       continue
     fi
@@ -588,8 +364,6 @@ EOF
       else
         case "$a" in -*) continue ;; esac
         [ -n "$a1" ] || a1="$a"
-        # an option value can precede the script (`python -W ignore <path>`), so
-        # a path-qualified entry point counts wherever it sits in argv
         case "$a" in
           */*|*\\*) case "${a##*[/\\]}" in graphify-mcp|graphify-mcp.*) hit=1 ;; esac ;;
         esac
@@ -598,7 +372,7 @@ EOF
 $(tr '\0' '\n' < "$root/$pid/cmdline" 2>/dev/null)
 EOF
     exe="$(readlink "$root/$pid/exe" 2>/dev/null || true)"
-    if [ -z "$a0$a1$exe" ]; then printf '%s\n' "$pid"; continue; fi   # unreadable: fail closed
+    if [ -z "$a0$a1$exe" ]; then printf '%s\n' "$pid"; continue; fi
     for a in "$exe" "$a0" "$a1"; do
       [ -n "$a" ] || continue
       case "${a##*[/\\]}" in graphify-mcp|graphify-mcp.*) hit=1 ;; esac
@@ -620,15 +394,6 @@ _graphify_mcp_holders() {
 $(_graphify_mcp_holder_pats)
 EOF
   if command -v pgrep >/dev/null 2>&1; then
-    # NOT `pgrep -c`: the count flag is a GNU/procps extension and macOS
-    # BSD pgrep has no equivalent, so `-fc` there is a usage error.
-    #
-    # Check pgrep's OWN exit code before counting: a broken probe piped into
-    # `grep -c .` would otherwise report a misleading zero and fail open.
-    #   0 = matched, 1 = ran fine and matched NOTHING (a real zero),
-    #   2/3 = usage error / fatal -> the probe is UNAVAILABLE, not clear.
-    # Match BOTH entrypoint-name AND tool-dir: a uv-installed server can
-    # name the tool dir without the literal entrypoint string.
     _out="$(pgrep -f "$pat_entry|$pat_dir" 2>/dev/null)"
     case "$?" in
       0) _out="$(printf '%s\n' "$_out" | _graphify_mcp_real_holders | grep -c . || true)" ;;
@@ -639,14 +404,8 @@ EOF
     printf '%s\n' "$_out"
   elif command -v ps >/dev/null 2>&1; then
     # shellcheck disable=SC2009
-    # Capture and status-check ps FIRST: a failed ps piped into grep -c
-    # yields "0", which would read as a clear machine. Prefer -ww because
-    # terminal-width truncation can hide the long absolute tool-dir needle.
     _out="$(ps -ww -eo args 2>/dev/null)" || _out="$(ps -eo args 2>/dev/null)" || return 1
     [ -n "$_out" ] || return 1
-    # Both needles match the pgrep branch. The PRE-CAPTURED snapshot, not
-    # the brackets, prevents grep from matching itself: pat_dir still carries
-    # the plain tool name. Never turn this into a live ps-to-grep pipeline.
     _out="$(printf '%s\n' "$_out" | grep -cE -- "[g]raphify-mcp|$pat_dir" || true)"
     case "$_out" in ''|*[!0-9]*) return 1 ;; esac
     printf '%s\n' "$_out"
@@ -655,12 +414,6 @@ EOF
   fi
 }
 
-# _graphify_mcp_holder_details -- one line per holder for the
-# SKIP message: `pid <pid>` plus, best-effort, its parent session (ppid, its
-# comm, and its cwd when /proc exposes it). rc 1 when no details can be had;
-# the caller then prints the count alone, so this can never fail an update.
-# POSIX only, via pgrep on the same needles _graphify_mcp_holders counts.
-# Test seam: GRAPHIFY_MCP_HOLDER_DETAILS (literal text printed as-is).
 _graphify_mcp_holder_details() {
   local pat_entry pat_dir pids p pp comm cwd line
   if [ -n "${GRAPHIFY_MCP_HOLDER_DETAILS:-}" ]; then
@@ -687,24 +440,11 @@ EOF
   done
 }
 
-# _graphify_binary_ok — does the installed graphify actually RUN?
-# `uv tool install` removes the old distribution's entry points BEFORE it fails
-# on a locked directory, so "the install returned nonzero" and "the binary still
-# works" are INDEPENDENT facts. Presence is not the question: the broken state
-# leaves the PATH shim in place and it throws a runpy traceback when invoked.
-# GRAPHIFY_NO_AUTO_REFRESH=1: any graphify run otherwise
-# rewrites the user's skill dirs to ITS version; the skill is refreshed by
-# _graphify_skill_refresh alone, from the venv, after the package settles.
 _graphify_binary_ok() {
   command -v graphify >/dev/null 2>&1 || return 1
   GRAPHIFY_NO_AUTO_REFRESH=1 graphify --version >/dev/null 2>&1
 }
 
-# _graphify_update_platform -- "posix" (Linux/macOS) or "other".
-# Picks the SKIP wording (file lock vs mixed versions),
-# whether the update stages before the swap (posix only), and whether holder
-# details are probed. Test seam: GRAPHIFY_PLATFORM_OVERRIDE (a `uname -s`
-# value).
 _graphify_update_platform() {
   case "${GRAPHIFY_PLATFORM_OVERRIDE:-$(uname -s 2>/dev/null || echo)}" in
     Linux*|Darwin*) printf 'posix\n' ;;
@@ -712,8 +452,6 @@ _graphify_update_platform() {
   esac
 }
 
-# _graphify_extras_with_ollama "[a,b]" -> "[a,b,ollama]" ("" -> "[ollama]");
-# an extras list already naming ollama is returned unchanged.
 _graphify_extras_with_ollama() {
   local inner="$1"
   inner="${inner#\[}"; inner="${inner%\]}"
@@ -724,9 +462,6 @@ _graphify_extras_with_ollama() {
   printf '[%s]\n' "$inner"
 }
 
-# _graphify_ollama_extra_ok -- can the uv graphifyy venv `import openai` (the
-# dependency the [ollama] extra adds)? rc 0 yes; rc 1 no; rc 2 no venv python
-# found (unknown: callers leave the install alone).
 _graphify_ollama_extra_ok() {
   local py
   py="$(_graphify_uv_tool_dir)/$(_graphify_pypi_name)/bin/python"
@@ -735,13 +470,6 @@ _graphify_ollama_extra_ok() {
   return 1
 }
 
-# _graphify_stage_install <spec> <pin> -- install <spec> into a
-# SCRATCH tool dir and prove it there: `graphify --version` reports <pin> and
-# the venv imports mcp + openai. uv entry points carry absolute shebangs, so
-# the staged venv cannot be moved into place; its job is to prove the install
-# resolves BEFORE the live `--force` removes anything (and to warm uv's shared
-# cache for it). Never touches the live install; removes the scratch dir on
-# every path. rc 0 proven; rc 1 with the reason on stdout.
 _graphify_stage_install() {
   local spec="$1" pin="$2" s got reason=""
   # prim-ok: this lib is sourced by installers and hooks that may not have prim.sh beside it, and the graphify-stage. prefix names the leak; the dir is removed on every path below
@@ -764,52 +492,10 @@ _graphify_stage_install() {
   return 1
 }
 
-# _graphify_skill_refresh -- keep the Claude skill in step with
-# the installed package by copying the skill files DIRECTLY from the package,
-# never via `graphify install`. Five CR rounds established that the broad
-# installer is not a safe primitive to wrap: it writes the DEFAULT profile's
-# CLAUDE.md even under CLAUDE_CONFIG_DIR, and it rewrites .graphify_version
-# for every OTHER installed platform (including nested roots like
-# ~/.config/opencode and LOCALAPPDATA/hermes, and it creates markers where
-# none existed) without refreshing their content — falsifying exactly the
-# staleness warnings this helper exists to serve (upstream issue drafted via
-# this ticket). The direct copy has NO side effects outside the target skill
-# dir; it works for ROUTED profiles (writes ${CLAUDE_CONFIG_DIR:-$HOME/.claude});
-# and it derives version, package path, and content from the SAME venv
-# interpreter, so the validated version and the copied files cannot come from
-# different installs (a PATH-shadowing pipx/brew graphify never gets involved).
-# Copy fidelity is proven: the real installer's claude output is byte-identical
-# to pkg/skill.md + pkg/skills/claude/references (verified 0.9.40, 2026-08-12).
-# The CLAUDE.md always-on registration is deliberately NOT touched — skills
-# are directory-discovered; the registration is a one-time nudge the full
-# installer performs on fresh setups. Best-effort by contract (WARN-not-fail);
-# _graphify_pin_skip_track / _graphify_pin_skip_reset
-#
-# The reinstall-guard SKIP (holders>0, or an unprobeable platform without
-# GRAPHIFY_UNPROBED_OK) is the ROUTINE outcome on any workstation with a live
-# Claude Code session -- every session spawns a graphify-mcp holding the uv
-# tool dir, so "no holders" is a precondition that is almost never true while
-# himmel-update itself typically runs FROM inside such a session. Left as a
-# single routine-looking advisory line, a skip that can never clear itself is
-# indistinguishable in the logs from a step that is always up to date (the
-# same silent-no-op class as any unreported cadence-run skip).
-#
-# Minimum acceptable fix (per the ticket, not the deeper reap/stage-swap/
-# scheduled-slot options): escalate the skip so it cannot be mistaken for
-# success, and make "skipped N runs in a row" visible WITHOUT reading logs --
-# a persisted counter (survives across separate himmel-update invocations,
-# co-located with the skill marker so it needs no new top-level state dir)
-# that increments on every skip and resets on any non-skip outcome, printed
-# loudly on every skip. This does not touch the `uv tool install --force`
-# path at all -- the fail-closed refusal is untouched.
 _graphify_pin_skip_marker() {
   printf '%s\n' "$(_graphify_claude_skill_dir)/.graphify_pin_skip_count"
 }
 
-# _graphify_plugin_dir -- the graphify plugin the himmel marketplace serves
-# (marketplace/plugins/graphify). Its plugin.json is tracked; the skills/ tree is
-# generated here from the pinned package (version-coupled, so it cannot be vendored)
-# and gitignored. GRAPHIFY_PLUGIN_DIR overrides it (test seam).
 _graphify_plugin_dir() {
   if [ -n "${GRAPHIFY_PLUGIN_DIR:-}" ]; then
     printf '%s\n' "$GRAPHIFY_PLUGIN_DIR"
@@ -818,15 +504,10 @@ _graphify_plugin_dir() {
   printf '%s/marketplace/plugins/graphify\n' "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)"
 }
 
-# _graphify_claude_skill_dir -- where the Claude skill lives: inside the plugin,
-# so enabledPlugins (the profile) decides whether a session loads it. The old
-# user-scope ~/.claude/skills/graphify ignored enabledPlugins.
 _graphify_claude_skill_dir() {
   printf '%s/skills/graphify\n' "$(_graphify_plugin_dir)"
 }
 
-# _graphify_retire_mirror <src-dir> <dst-dir> -- remove from dst each file src
-# also carries, then each dst subdirectory that is left empty; nothing else in dst.
 _graphify_retire_mirror() {
   local e name
   [ -L "$2" ] && return 0
@@ -844,10 +525,6 @@ _graphify_retire_mirror() {
   return 0
 }
 
-# _graphify_retire_user_scope_skill -- remove the user-scope copy an older
-# himmel wrote. Only a dir carrying graphify's own .graphify_version marker is
-# touched, and only graphify's own files in it are removed; anything else under
-# that path is not ours and is left alone.
 _graphify_retire_user_scope_skill() {
   local legacy="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/graphify"
   [ -d "$legacy" ] || return 0
@@ -856,14 +533,10 @@ _graphify_retire_user_scope_skill() {
     return 0
   fi
   if [ -L "$legacy" ]; then
-    # A symlinked dir (stow, dotfiles) points at files that are not ours: drop the link only.
     rm -f "$legacy" 2>/dev/null
     echo "  graphify user-scope skill link removed ($legacy); its target is untouched; the skill now ships as the graphify@himmel plugin."
     return 0
   fi
-  # Remove only what graphify installed: the marker, SKILL.md (+ its .bak) and the
-  # references files the plugin copy also carries. Then remove empty dirs bottom-up, so a
-  # user's own file at any level keeps its directory.
   rm -f "$legacy/SKILL.md" "$legacy/SKILL.md.bak" "$legacy/.graphify_version" 2>/dev/null
   _graphify_retire_mirror "$(_graphify_claude_skill_dir)/references" "$legacy/references"
   rm -d "$legacy/references" "$legacy" 2>/dev/null
@@ -875,9 +548,6 @@ _graphify_retire_user_scope_skill() {
   return 0
 }
 
-# graphify_pin_skip_summary -- one line for the himmel-update status row: the
-# persisted consecutive-skip count plus installed vs pinned version. Empty when
-# the last pin-sync run did not skip (the marker is removed on any non-skip).
 graphify_pin_skip_summary() {
   local n
   n=$(cat "$(_graphify_pin_skip_marker)" 2>/dev/null)
@@ -885,28 +555,12 @@ graphify_pin_skip_summary() {
   printf '%s consecutive skip(s): installed v%s, pinned v%s\n' "$n" "$(_graphify_installed_version)" "$(_graphify_version)"
 }
 
-_graphify_pin_skip_track() {  # $1 = short reason (e.g. "N holders" / "unprobeable")
+_graphify_pin_skip_track() {
   local marker n write_rc=0
   marker="$(_graphify_pin_skip_marker)"
   mkdir -p "$(dirname "$marker")" 2>/dev/null || true
   n=$(cat "$marker" 2>/dev/null); case "$n" in ''|*[!0-9]*) n=0 ;; esac
-  # 10# forces base 10 (CR follow-up, codex-2 @ paid panel): a digit-only
-  # value like "08" passes the case-pattern validation above (all chars are
-  # 0-9) but bash arithmetic reads a leading zero as an octal prefix, and
-  # "08" is not valid octal -- `$((n + 1))` would itself error. Same fix
-  # class critic-panel.sh already applies to its own timeout env var.
   n=$((10#$n + 1))
-  # Write via mktemp + mv, NOT a predictable "$marker.tmp.$$" name:
-  # a plain redirect FOLLOWS a
-  # symlink, and a $$-based name is guessable/racy -- another local process
-  # could pre-create a symlink AT that exact predictable path before this
-  # write runs, and the write would still follow it and truncate an
-  # arbitrary file, defeating the mv-based protection below entirely.
-  # mktemp's O_EXCL creation is itself symlink-safe (fails rather than
-  # following a pre-existing entry, planted or not), and its name is
-  # unpredictable. `mv` then replaces the destination directory entry
-  # itself (never dereferences an existing symlink there), closing the
-  # ORIGINAL $marker-write concern regardless of what currently occupies it.
   local marker_tmp
   marker_tmp="$(mktemp "$marker.XXXXXX" 2>/dev/null)" || marker_tmp=""
   # prim-ok: already the same-directory mktemp then mv -f that atomic_write does; this sourced lib keeps its write_rc contract and the symlink-safety note above
@@ -931,9 +585,6 @@ _graphify_pin_skip_reset() {
   rm -f "$(_graphify_pin_skip_marker)" 2>/dev/null || true
 }
 
-# _graphify_platform_root -- $1 = claude|codex|hermes -> that platform's
-# config root, honouring the same override each platform's own tooling reads
-# (CLAUDE_CONFIG_DIR / CODEXHOME / HERMESHOME).
 _graphify_platform_root() {
   case "$1" in
     claude) printf '%s\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" ;;
@@ -942,13 +593,6 @@ _graphify_platform_root() {
   esac
 }
 
-# _graphify_platform_skill_bundle -- $1 = codex|hermes -> "skill_file:refs_bundle"
-# for the packaged content graphify's own installer maps that platform to
-# (graphify's install.py _PLATFORM_CONFIG: codex -> skill-codex.md / codex
-# references; hermes reuses claw's bundle -- skill-claw.md / claw
-# references). Codex and hermes do NOT ship claude's skill.md content; the
-# direct-copy refresh must resolve each platform's own bundle rather than
-# reusing claude's, or it would overwrite their skill with the wrong body.
 _graphify_platform_skill_bundle() {
   case "$1" in
     codex)  printf '%s\n' "skill-codex.md:codex" ;;
@@ -956,11 +600,6 @@ _graphify_platform_skill_bundle() {
   esac
 }
 
-# _graphify_present_platforms -- one platform name per line, for every
-# non-Claude platform whose skill dir ALREADY exists, naming which
-# `graphify install --platform <p>` lines the manual repair recipe should print.
-# Claude is excluded: its skill is the plugin, and `graphify install` would
-# re-create the user-scope copy.
 _graphify_present_platforms() {
   local plat root
   for plat in codex hermes; do
@@ -970,11 +609,6 @@ _graphify_present_platforms() {
   return 0
 }
 
-# _graphify_skill_refresh_one -- copy the resolved skill/references into ONE
-# platform's dst dir. $1=dst $2=label(for messages/recipes) $3=inst version
-# $4=skill_src $5=refs_src $6=require_existing (1 = never create dst; skip
-# silently if it is not already there -- the never-invent-a-
-# platform invariant, now scoped per platform instead of "just Claude").
 _graphify_skill_refresh_one() {
   local dst="$1" label="$2" inst="$3" skill_src="$4" refs_src="$5" require_existing="$6"
   local marker skill_ver stage backup had_skill=0 had_refs=0 recipe
@@ -997,8 +631,6 @@ _graphify_skill_refresh_one() {
     echo "  WARNING: graphify skill refresh ($label) failed (cannot create $dst); skill stays at ${skill_ver:-absent} (package $inst)." >&2
     return 0
   fi
-  # Clear staging names used by older himmel releases, then fail closed if
-  # they survived or SKILL.md is a directory (mv would nest a staged file).
   rm -rf "$dst/references.tmp" "$dst/SKILL.md.tmp" 2>/dev/null
   if [ -e "$dst/references.tmp" ] || [ -L "$dst/references.tmp" ] \
      || [ -e "$dst/SKILL.md.tmp" ] || [ -L "$dst/SKILL.md.tmp" ] \
@@ -1017,8 +649,6 @@ _graphify_skill_refresh_one() {
     echo "  WARNING: graphify skill refresh ($label) failed (cannot create unique staging paths); skill stays at ${skill_ver:-absent} (package $inst)." >&2
     return 0
   fi
-  # Stage both artifacts before touching live content. Unique sibling paths keep
-  # concurrent refreshes from deleting or overwriting each other's copies.
   if ! cp "$skill_src" "$stage/SKILL.md" 2>/dev/null \
      || ! cp -R "$refs_src" "$stage/references" 2>/dev/null; then
     rm -rf "$stage" "$backup" 2>/dev/null
@@ -1026,9 +656,6 @@ _graphify_skill_refresh_one() {
     echo "  Then re-price the hooks: bash scripts/lib/graphify-bin.sh price-hooks" >&2
     return 0
   fi
-  # Move the old pair aside before landing either replacement. If any move or
-  # marker write fails, remove the new pair and restore the old pair so a failed
-  # refresh cannot leave mixed-version content behind.
   if [ -e "$dst/SKILL.md" ] || [ -L "$dst/SKILL.md" ]; then
     if ! mv "$dst/SKILL.md" "$backup/SKILL.md"; then
       rm -rf "$stage" "$backup" 2>/dev/null
@@ -1063,19 +690,12 @@ _graphify_skill_refresh_one() {
   return 0
 }
 
-# the common already-current case costs one file read after the version probe.
-# Refreshes the Claude skill unconditionally (pre-existing
-# behaviour, unchanged: Claude's dir is created if absent) plus every OTHER
-# platform (codex, hermes) whose skill dir is ALREADY on disk
-# widens the refresh without ever inventing a platform that wasn't there.
 _graphify_skill_refresh() {
   local py pkg inst dst tool_dir skill_src refs_src plat plat_root
   local bundle plat_skill_file plat_refs_bundle
   dst="$(_graphify_claude_skill_dir)"
   tool_dir="$(_graphify_uv_tool_dir)"
   py="$tool_dir/graphifyy/bin/python"
-  # No uv-managed venv -> nothing to refresh (foreign installs stay untouched,
-  # matching the file-wide adopt-don't-clobber contract).
   [ -x "$py" ] || return 0
   pkg="$("$py" -c 'import graphify, os; print(os.path.dirname(os.path.abspath(graphify.__file__)))' 2>/dev/null)" || pkg=""
   if [ -z "$pkg" ]; then
@@ -1092,7 +712,6 @@ _graphify_skill_refresh() {
   refs_src="$pkg/skills/claude/references"
 
   _graphify_skill_refresh_one "$dst" "claude" "$inst" "$skill_src" "$refs_src" 0
-  # Retire the old user-scope copy only once the plugin copy is current.
   if [ "$(cat "$dst/.graphify_version" 2>/dev/null)" = "$inst" ] && [ -f "$dst/SKILL.md" ] && [ -d "$dst/references" ]; then
     _graphify_retire_user_scope_skill
   fi
@@ -1108,11 +727,6 @@ _graphify_skill_refresh() {
   return 0
 }
 
-# _graphify_holder_gate <installed> <pin> <spec> <platform> --
-# the pre-flight holder decision, run before staging AND again after it.
-# rc 0: clear (or unprobeable with GRAPHIFY_UNPROBED_OK=1), proceed. rc 1:
-# SKIPPED and fully handled (message, skill refresh, skip
-# tracking), so graphify_update returns 0 -- see the PRE-FLIGHT comment there.
 _graphify_holder_gate() {
   local installed="$1" pin="$2" spec="$3" platform="$4" holders holder_details
   if holders="$(_graphify_mcp_holders)"; then
@@ -1142,50 +756,11 @@ _graphify_holder_gate() {
           echo "            graphify install --platform $_plat"
         done
       } >&2
-      # The PACKAGE reinstall is refused (correctly -- see
-      # above), but the SKILL is a completely separate,
-      # non-locked target (~/.claude/skills/graphify, refreshed FROM the
-      # currently-installed package, never touches the held uv tool dir) --
-      # refresh it here too, closing the skill-vs-package drift this skip
-      # used to leave open (the skill only advanced on the OTHER, non-skip
-      # return paths above). Then escalate: this skip is routine on a busy
-      # workstation and can persist indefinitely -- count and
-      # loudly report consecutive occurrences instead of one advisory line
-      # that looks identical whether this is the 1st skip or the 400th.
       _graphify_skill_refresh
       _graphify_pin_skip_track "$holders holders"
-      # rc 1 = "skipped", which graphify_update turns into ITS rc 0: nothing
-      # failed and nothing is broken — this is a deliberate, healthy skip. A nonzero here would print himmel-update's generic
-      # "failed (non-fatal)" warning on top, which is the misleading wording
-      # this ticket exists to remove.
       return 1
     fi
   else
-    # FAIL CLOSED when the probe cannot run. "Could not tell"
-    # is not "clear", and this arm gates a DESTRUCTIVE step: `uv tool install
-    # --force` removes the old entry points BEFORE replacing the tool dir, so
-    # if a holder is in fact live the host goes from "graphify works" to
-    # "graphify broken". The old wording called the post-install verify a
-    # "safety net", but _graphify_binary_ok only DETECTS that state — it does
-    # not repair it, and by then the entry points are already gone.
-    #
-    # The asymmetry decides it. Proceeding wrongly costs a broken install that
-    # needs every Claude Code session closed plus a manual reinstall; declining
-    # wrongly costs an unadvanced pin on an install that KEEPS WORKING, with
-    # both remedies printed right here. This is also the contract the rest of
-    # this file already keeps: _graphify_version_lt returns "not lower" on any
-    # parse failure ("never clobber on uncertainty"), and _graphify_mcp_holders
-    # documents itself as a guard that "must fail CLOSED". This caller was the
-    # one place that read its rc 1 as permission to proceed.
-    #
-    # Retrying the install on verify failure — the other candidate fix — does
-    # not address this case: the reason the install failed is a holder that is
-    # still live on the retry, so attempt two fails identically, after the
-    # entry points are already gone.
-    #
-    # GRAPHIFY_UNPROBED_OK=1 is the escape hatch for a host that legitimately
-    # cannot probe (neither pgrep nor ps on a slim POSIX image). The default
-    # stays safe and the operator keeps an explicit, one-line way out.
     if [ "${GRAPHIFY_UNPROBED_OK:-}" = "1" ]; then
       echo "  note: cannot probe for graphify-mcp holders on this platform — proceeding anyway (GRAPHIFY_UNPROBED_OK=1). If a graphify-mcp is live this reinstall can leave graphify BROKEN; the post-install verify reports that but cannot repair it." >&2
     else
@@ -1204,31 +779,18 @@ _graphify_holder_gate() {
         echo "        or, on a host that genuinely cannot probe, re-run with the override:"
         echo "            GRAPHIFY_UNPROBED_OK=1 <this command>"
       } >&2
-      # Same two follow-ups as the holders>0 skip above -- the
-      # skill is a separate, non-locked target so refresh it regardless of
-      # whether the package reinstall could run, and escalate the skip with
-      # a persisted consecutive-run counter instead of one advisory line.
       _graphify_skill_refresh
       _graphify_pin_skip_track "unprobeable platform"
-      # rc 1 -> update rc 0, for the same reason as that skip — nothing failed and nothing is
-      # broken. A nonzero would draw himmel-update's generic "failed
-      # (non-fatal)" warning on top of a deliberate, healthy decline.
       return 1
     fi
   fi
   return 0
 }
 
-# Idempotent + WARN-not-fail by contract (a best-effort himmel-update step).
 graphify_update() {
   local src installed pin extras spec platform stage_err add_ollama=0
   src="$(graphify_source)" || true
   if [ -z "$src" ]; then
-    # Fresh install: graphify_install installs only the PACKAGE — without the
-    # refresh call the first `himmelctl update` on a new machine would leave
-    # the Claude skill absent until a SECOND update reaches the already-at-pin
-    # path above. Refresh only on success; the
-    # install's own rc is preserved either way.
     local install_rc=0
     graphify_install || install_rc=$?
     [ "$install_rc" -eq 0 ] && _graphify_skill_refresh
@@ -1237,9 +799,6 @@ graphify_update() {
   pin="$(_graphify_version)"
   installed="$(_graphify_installed_version)"
   if [ -n "$installed" ] && [ "$installed" = "$pin" ]; then
-    # At the pin, the one remaining reason to reinstall is a venv PROVABLY
-    # missing the [ollama] extra (installs predating it). An
-    # unknown answer (no venv python found) leaves the install alone.
     local ollama_rc=0
     _graphify_ollama_extra_ok || ollama_rc=$?
     if [ "$ollama_rc" -ne 1 ]; then
@@ -1259,48 +818,15 @@ graphify_update() {
     echo "  uv not found -- cannot update graphify." >&2
     return 1
   fi
-  # Only ever UPGRADE a strictly-behind install to the pin -- never downgrade or
-  # touch an install that is equal/ahead/unparseable (CR codex-1: a uv graphifyy
-  # at a different version is 'foreign' to graphify_source, so bringing it current
-  # must stay a fail-safe upgrade, not an unconditional clobber). The ==pin case
-  # already returned above; here installed != pin, so this splits behind (upgrade)
-  # from ahead/unknown (leave). Extras are still preserved on the upgrade path.
-  # (add_ollama=1 is the at-pin reinstall above, which is not "behind".)
   if [ "$add_ollama" -eq 0 ] && ! _graphify_version_lt "$installed" "$pin"; then
     echo "  graphify installed v${installed:-?} is not behind the pin $pin (equal / ahead / unparseable) -- leaving as-is (himmel-update never downgrades or clobbers a non-behind install)."
-    # The PACKAGE is left alone, but the SKILL must still track the installed
-    # version: the motivating case — operator
-    # manually upgraded ahead of the pin — lands exactly here, and skipping the
-    # refresh kept the stale skill emitting per-run version warnings. The
-    # refresh keys on the INSTALLED version, so it never downgrades anything.
     _graphify_skill_refresh
     _graphify_pin_skip_reset
     return 0
   fi
-  # Recorded extras are preserved, and [ollama] is added to them.
   extras="$(_graphify_extras_with_ollama "$(_graphify_installed_extras)")"
   spec="$(_graphify_spec "$extras")"
-  # Every place this spec is PRINTED as a copy-paste repair command single-quotes
-  # it (public-PR CR). It reads `graphifyy[ollama]==0.9.31`, and
-  # zsh — the macOS default — globs the brackets: pasting the unquoted form dies
-  # with "no matches found" instead of installing. The quotes are for the reader's
-  # shell only; the `uv tool install` this script runs itself passes "$spec" as
-  # one argv word already.
 
-  # PRE-FLIGHT. `uv tool install --force` removes the old
-  # distribution's entry points, THEN replaces the tool dir. The swap succeeds --
-  # the holder runs on in the unlinked inodes -- but a holder has only its
-  # already-imported modules in memory, and graphify's serve.py lazy-imports
-  # graphify.prs, graphify.analyze, mcp.server.stdio and starlette inside its
-  # tool handlers. A live swap therefore mixes two versions inside every live
-  # session. So holders > 0 SKIPs on every platform, naming the holders.
-  #
-  # This is the NORMAL case on a busy workstation, not an edge case: every live
-  # Claude Code session spawns a graphify-mcp, and /himmel-update is routinely
-  # run from inside one. Only with no holders (or GRAPHIFY_UNPROBED_OK=1) does
-  # the swap run, and on POSIX the same spec is first staged and proven in a
-  # scratch tool dir, so a network/resolution failure returns before `--force`
-  # removes anything.
   platform="$(_graphify_update_platform)"
   _graphify_holder_gate "$installed" "$pin" "$spec" "$platform" || return 0
   if [ "$platform" = "posix" ] && ! stage_err="$(_graphify_stage_install "$spec" "$pin")"; then
@@ -1312,17 +838,12 @@ graphify_update() {
     } >&2
     return 1
   fi
-  # RE-PROBE (pr-check codex-1): staging can take a while (network), and a
-  # graphify-mcp started meanwhile would otherwise get its venv swapped. A
-  # residual window between this probe and `--force` is inherent to the
-  # in-place swap; versioned tool dirs would close it properly.
   if [ "$platform" = "posix" ]; then
     _graphify_holder_gate "$installed" "$pin" "$spec" "$platform" || return 0
   fi
 
   echo "  graphify ${installed:-?} -> $pin (uv reinstall at pin, extras='${extras:-none}')..."
   if uv tool install --force --with "$(_graphify_mcp_req)" "$spec"; then
-    # VERIFY AFTER: a zero exit is not proof the binary resolves.
     if ! _graphify_binary_ok; then
       {
         echo "  ERROR: uv reported success but 'graphify --version' does not run — the install is BROKEN."
@@ -1337,17 +858,7 @@ graphify_update() {
     return 0
   fi
 
-  # The install FAILED. This is a DIFFERENT event class than a SKIP (a
-  # skip means "refused to even attempt"; this means "attempted, and uv
-  # itself failed") -- reset the consecutive-skip streak regardless of this
-  # outcome (CR follow-up, codex-1): the specific "holders/unprobeable"
-  # obstacle the streak tracks was NOT what blocked this run, so counting a
-  # later skip as a continuation of the same streak across an intervening
-  # attempt would overstate it.
   _graphify_pin_skip_reset
-  # Whether that failure was harmless depends entirely on whether the
-  # binary survived — report the state instead of a blanket "non-fatal",
-  # which was actively wrong in the reported case.
   if _graphify_binary_ok; then
     echo "  WARNING: graphify update to $pin failed; the existing install still RUNS (v${installed:-?}) — pin not advanced." >&2
   else
@@ -1362,65 +873,6 @@ graphify_update() {
   return 1
 }
 
-# graphify_price_hooks [<project-dir>] -- keep the graphify PreToolUse hook-guard
-# PRICED in this repo's harness configs. Idempotent; safe to re-run.
-#
-# WHY. Upstream `graphify install` writes two Claude PreToolUse entries
-# (install.py::_claude_pretooluse_hooks -- matchers "Bash|Grep" and "Read|Glob",
-# NO timeout, absolute exe path) plus one Codex entry (matcher "Bash",
-# `graphify hook-check`), and exposes no matcher/timeout knob (only
-# GRAPHIFY_HOOK_STRICT). Nothing in himmel runs that installer -- graphify_install
-# above is a plain `uv tool install`, and _graphify_skill_refresh copies the skill
-# DIRECTLY out of the installed package precisely to avoid it -- but
-# the operator IS told to run it by hand in several places (the skill-refresh
-# WARNs above, docs/token-economy.md, scripts/ci/check-claude-md-budget.sh), and
-# every such run re-adds the stock entries. This is the re-apply step that follows.
-#
-# Measured cost of the stock entries (graphify 0.9.53, 2026-09-03): ~170 ms idle
-# per call, fired on Bash, Grep, Read AND Glob -- the four highest-frequency
-# tools. himmel already spawns ~25 processes per Bash call, so on Bash the guard
-# is noise; on Read/Glob it is the ONLY extra spawn, and with 7 concurrent
-# sessions those extra processes can trip the 15 s hook budget. The nudge is a
-# feature, so it is PRICED, not dropped:
-#   - Claude: ONE entry, matcher "Grep|Glob", timeout 3, PATH-resolved command
-#     that exits 0 when graphify is absent -- advisory by construction, so its
-#     absence can never block a tool call.
-#   - Codex: DROPPED. `graphify hook-check` is an intentional upstream NO-OP
-#     (cli.py: bare `sys.exit(0)`, because Codex Desktop rejects
-#     hookSpecificOutput.additionalContext on PreToolUse) -- it spawned a python
-#     per Codex Bash call to do literally nothing.
-#
-# Best-effort by contract: a missing file or unparseable JSON WARNs and returns
-# 0 -- this never aborts setup / adopt / himmel-update.
-#
-# node resolution: use resolve-node.sh's `resolve_node`, the same runtime
-# resolver run-node.sh uses for hook commands. When no node resolves at all,
-# fall back to python3: already a hard dep of two other
-# helpers in this file (_graphify_installed_extras, _graphify_version_lt), so
-# it is reuse, not a third implementation of the same rewrite (jq would be
-# that). The two engines are kept behaviorally identical -- same PRICED entry,
-# same isGuard predicate, same first-match-in-place replacement, same 2-space
-# indent + trailing newline, same verdict strings, and the python engine's
-# json.dumps is called with ensure_ascii=False so it writes non-ASCII raw
-# like JS JSON.stringify instead of \uXXXX-escaping it -- and proven byte-
-# identical by scripts/lib/test-graphify-bin.sh's node-vs-python identity
-# assertions (stock-shape fixture plus a non-ASCII value, both engines'
-# output diffed with cmp -s) and its forced-python idempotence check. If
-# NEITHER resolves, this is a loud WARNING (not the old soft NOTE), so an
-# operator can never mistake a skip for a completed reprice.
-# _graphify_price_hooks_warn_disagreement <engine_stdout> <settings_seen>
-# <hooks_seen> <root> <native_root> -- bash-side guard for the path-
-# translation silent-no-op class (see the banner
-# comment above graphify_price_hooks). <settings_seen>/<hooks_seen> are
-# bash's OWN `[ -f ]` view of the two files, recorded BEFORE the engine ran --
-# bash's path view is the one the operator actually typed, so it is the
-# authority on whether a file exists. If bash saw a file but the engine's own
-# verdict line for that same file says "absent", that is a path-translation
-# (or permission) failure, NOT an absent file: WARN loudly so the operator
-# never mistakes it for a quiet, correct "nothing to price". <engine_stdout>
-# is always exactly two lines, settings then codex (graphify_price_hooks
-# calls reprice() in that fixed order), so line 1 / line 2 map 1:1 to the two
-# seen-flags.
 _graphify_price_hooks_warn_disagreement() {
   local out="$1" settings_seen="$2" hooks_seen="$3" root="$4" native_root="$5"
   local line1 line2
@@ -1440,10 +892,6 @@ graphify_price_hooks() {
     root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)" || return 0
   fi
 
-  # Defensive source: a caller (setup.sh/adopt.sh) may already have sourced
-  # resolve-node.sh, so resolve_node can already be defined -- re-sourcing is
-  # harmless. A missing resolve-node.sh here must not break this best-effort
-  # function; it just falls through to the python3 fallback below.
   if ! command -v resolve_node >/dev/null 2>&1; then
     local _pgh_dir=""
     _pgh_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)" || _pgh_dir=""
@@ -1458,17 +906,12 @@ graphify_price_hooks() {
     _node="$(resolve_node)" || _node=""
   fi
 
-  # BASH -- not the engine -- is the authority on whether these files exist:
-  # see _graphify_price_hooks_warn_disagreement above for why. Recorded
-  # before either engine runs.
   local _pgh_settings_seen=0 _pgh_hooks_seen=0
   [ -f "$root/.claude/settings.json" ] && _pgh_settings_seen=1
   [ -f "$root/.codex/hooks.json" ] && _pgh_hooks_seen=1
 
   if [ -n "$_node" ]; then
     local _pgh_out _pgh_rc=0
-    # Script body read into a variable, NOT a heredoc inside $(...): bash 3.2
-    # (stock macOS) fails "bad substitution: no closing )" on that shape.
     local _pgh_js
     IFS= read -r -d '' _pgh_js <<'PRICE_JS' || true
 const fs = require('fs');
@@ -1676,14 +1119,6 @@ for (const line of [
 PRICE_JS
     _pgh_out="$(printf '%s\n' "$_pgh_js" | "$_node" - "$root")" || _pgh_rc=$?
     printf '%s\n' "$_pgh_out"
-    # A non-zero exit here (e.g. atomicWrite rethrowing on EACCES/ENOSPC, an
-    # unremovable rename) must NOT reach the caller: this function is
-    # best-effort by contract (see its header) and `local _pgh_out; _pgh_out=$(...)`
-    # on separate lines -- unlike `local x=$(...)` -- propagates the command
-    # substitution's exit status, which would abort adopt.sh/setup.sh under
-    # their `set -euo pipefail`. WARN loudly instead of swallowing silently
-    # (three prior silent-no-op bugs in this function already taught that
-    # lesson) and still return 0.
     if [ "$_pgh_rc" -ne 0 ]; then
       echo "  WARNING: graphify hook pricing (node engine) exited $_pgh_rc for root '$root' -- pricing may be incomplete or unapplied; see output above for detail." >&2
     fi
@@ -1691,9 +1126,6 @@ PRICE_JS
     return 0
   fi
 
-  # No node resolvable anywhere -- fall back to python3 (behaviorally
-  # identical port of the JS above; see the function-level comment for why
-  # python3 and not jq).
   if command -v python3 >/dev/null 2>&1; then
     local _pgh_out _pgh_rc=0
     local _pgh_py
@@ -1909,9 +1341,6 @@ for line in (
 PRICE_PY
     _pgh_out="$(printf '%s\n' "$_pgh_py" | python3 - "$root")" || _pgh_rc=$?
     printf '%s\n' "$_pgh_out"
-    # See the node engine's matching comment above: a non-zero exit here must
-    # not propagate through this `set -e`-sensitive assignment shape and abort
-    # a caller under `set -euo pipefail`. WARN loudly, still return 0.
     if [ "$_pgh_rc" -ne 0 ]; then
       echo "  WARNING: graphify hook pricing (python3 engine) exited $_pgh_rc for root '$root' -- pricing may be incomplete or unapplied; see output above for detail." >&2
     fi
@@ -1924,10 +1353,6 @@ PRICE_PY
   return 0
 }
 
-# CLI entry -- only when EXECUTED (not sourced). Lets a caller run this ONE
-# implementation as a subprocess (`bash scripts/lib/graphify-bin.sh install`)
-# instead of duplicating the detect/install recipe (mirrors qmd-bin.sh's CLI
-# entry).
 if [ "${BASH_SOURCE[0]:-}" = "${0:-}" ]; then
   case "${1:-}" in
     install) graphify_install ;;

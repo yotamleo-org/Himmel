@@ -16,12 +16,9 @@ done
 command -v jq >/dev/null 2>&1 || exit 1
 dir="${GH_PR_SNAPSHOT_CACHE_DIR:-${HOME:-/tmp}/.himmel/state/pr-snapshot}"
 (umask 077; mkdir -p "$dir") || exit 1
-# Include the API host: an enterprise namesake must never read github.com's cache.
 repository="${GH_HOST:-github.com}/$nwo"
 key=$(printf '%s' "$repository" | cksum | awk '{print $1}')
 lock="$dir/$key.lock"
-# Fail closed under contention rather than fetching outside the lock. Do not
-# steal by age: a slow live fetch must not lose its lock to another writer.
 lock_wait="${GH_PR_SNAPSHOT_LOCK_WAIT:-30}"
 case "$lock_wait" in ''|*[!0-9]*|????*) lock_wait=30 ;; esac
 lock_wait=$((10#$lock_wait))
@@ -60,7 +57,6 @@ validation='def valid:
     (.author == null or (.author | type == "string")) and (.authorId == null or (.authorId | type == "string")) and
     (.statusCheckRollup == null or ((.statusCheckRollup | type == "array") and
         all(.statusCheckRollup[]; .__typename == "CheckRun" or .__typename == "StatusContext")));'
-# The API read, not the caller's expected sha, is authoritative for freshness.
 for pr in "$@"; do
     head=$(head_now "$pr") || exit 1
     valid_head "$head" || exit 1
@@ -96,8 +92,6 @@ if [ -n "$misses" ]; then
             (.statusCheckRollup == null or ((.statusCheckRollup.contexts.nodes | type == "array") and
                 all(.statusCheckRollup.contexts.nodes[]; .__typename == "CheckRun" or .__typename == "StatusContext")))
         ' "$work/$pr.raw" >/dev/null 2>&1 || exit 1
-        # Each connection owns its cursor. Follow it independently, with the same
-        # head binding and cycle/limit guards as the old ready-check thread read.
         for field in commits reviewThreads statusCheckRollup; do
             case "$field" in
                 commits) path='.commits'; selection='nodes{commit{oid messageHeadline messageBody parents{totalCount}}}'; connection='commits' ;;
@@ -131,7 +125,6 @@ if [ -n "$misses" ]; then
         jq -e "$validation valid" "$work/$pr.json" >/dev/null 2>&1 || exit 1
     done
 fi
-# Never publish or cache a reply across a push, including multi-PR batches.
 for pr in "$@"; do
     head=$(cat "$work/$pr.head")
     head_after=$(head_now "$pr") || exit 1
@@ -142,7 +135,6 @@ for pr in $misses; do
     jq -n --arg repository "$repository" --arg head "$head" --argjson at "$now" --slurpfile v "$work/$pr.json" '{repository:$repository,head:$head,at:$at,value:$v[0]}' > "$work/cache" || exit 1
     mv "$work/cache" "$dir/$key-$pr.json" || exit 1
 done
-# Emit only after every member has passed: no partial-success stdout.
 set -- "$@"
 files=()
 for pr in "$@"; do files[${#files[@]}]="$work/$pr.json"; done
