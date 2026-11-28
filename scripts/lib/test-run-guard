@@ -15,9 +15,8 @@
 # worktree and outside the test scratch; a RAM-backed path (/dev/shm, a tmpfs or ramfs mount, or
 # /tmp and /var/tmp when the filesystem type cannot be read: himmel_tmp_ram in himmel-tmp.sh);
 # --real (no path, e.g. the live notifier); or --tool NAME resolving to a system dir or under the
-# home. Test scratch is run.* and session.* under <passwd home>/himmel_tmp, or, outside the passwd
-# home, under any */himmel_tmp/run.* or */himmel_tmp/session.* that is not RAM-backed (a CI sandbox
-# home). A TMPDIR outside that scratch (unset is /tmp) refuses as well.
+# home. Test scratch is only run.* and session.* under <passwd home>/himmel_tmp that is not
+# RAM-backed. A TMPDIR outside that scratch (unset is /tmp) refuses as well.
 # A tool found anywhere else is a stub. A tool found nowhere has nothing to reach.
 # A test signal: HIMMEL_TEST_FIXTURE=1, NODE_ENV=test, a test runner among this process's ancestors,
 # or --temp-source DIR under a temp root (a real target fed from a temp dir is a test, even detached).
@@ -97,8 +96,6 @@ scratch_path() {
     [ -n "$home" ] || return 1
     himmel_tmp_ram "$1" && return 1
     case "$1" in "$home"/himmel_tmp/run.[!/]*|"$home"/himmel_tmp/session.[!/]*) return 0 ;; esac
-    under "$1" "$home" && return 1
-    case "$1" in */himmel_tmp/run.[!/]*|*/himmel_tmp/session.[!/]*) return 0 ;; esac
     return 1
 }
 

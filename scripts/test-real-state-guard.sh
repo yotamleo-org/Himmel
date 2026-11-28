@@ -204,10 +204,12 @@ EOF
 chmod +x "$GE/getent"
 eq "H1 a path under a symlinked passwd home is real" "$(PATH="$GE:$PATH" check h1 "$TMP/homelink/.himmel/x")" 77
 eq "H2 the resolved path under a symlinked passwd home is real" "$(PATH="$GE:$PATH" check h2 "$TMP/realhome-target/.himmel/x")" 77
-mkdir -p "$TMP/outhome/himmel_tmp/run.h5" "$TMP/realhome-target/fx/himmel_tmp/run.h6" "$TMP/homelink/himmel_tmp/run.h3"
+mkdir -p "$TMP/outhome/himmel_tmp/run.h5" "$TMP/realhome-target/fx/himmel_tmp/run.h6" "$TMP/homelink/himmel_tmp/run.h3" "$TMP/realhome-target/himmel_tmp/run.h7"
 eq "H5 a TMPDIR that does not exist is not scratch" "$(TMPDIR="$TMP/outhome/himmel_tmp/run.missing" PATH="$GE:$PATH" check h5)" 77
-eq "H7 an unreadable filesystem type refuses even a disk scratch run dir" "$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 TMPDIR="$TMP/outhome/himmel_tmp/run.h5" PATH="$GE:$PATH" check h7 "$TMP/outhome/himmel_tmp/run.h5/f")" 77
-eq "H5 a disk himmel_tmp run dir outside the passwd home is scratch" "$(TMPDIR="$TMP/outhome/himmel_tmp/run.h5" PATH="$GE:$PATH" check h5 "$TMP/outhome/himmel_tmp/run.h5/f")" 0
+eq "H7 an unreadable filesystem type refuses even the passwd-home scratch" "$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 TMPDIR="$TMP/realhome-target/himmel_tmp/run.h7" PATH="$GE:$PATH" check h7 "$TMP/realhome-target/himmel_tmp/run.h7/f")" 77
+eq "H7 control: the same passwd-home scratch passes with a readable type" "$(TMPDIR="$TMP/realhome-target/himmel_tmp/run.h7" PATH="$GE:$PATH" check h7 "$TMP/realhome-target/himmel_tmp/run.h7/f")" 0
+eq "H5 a disk himmel_tmp run dir outside the passwd home is not scratch (decision 1672)" "$(TMPDIR="$TMP/outhome/himmel_tmp/run.h5" PATH="$GE:$PATH" check h5 "$TMP/outhome/himmel_tmp/run.h5/f")" 77
+eq "H5 nor is a /var/tmp himmel_tmp run dir" "$(TMPDIR=/var/tmp/himmel_tmp/run.h5 check h5)" 77
 eq "H6 a himmel_tmp run dir elsewhere in the passwd home is not scratch" "$(TMPDIR="$TMP/realhome-target/fx/himmel_tmp/run.h6" PATH="$GE:$PATH" check h6 "$TMP/realhome-target/fx/himmel_tmp/run.h6/f")" 77
 eq "H3 negative control: a fixture home outside the symlinked passwd home is allowed" "$(TMPDIR="$TMP/homelink/himmel_tmp/run.h3" PATH="$GE:$PATH" check h3 "$TMP/scratch/x")" 0
 # A runner the list did not name: the process name or argv is the only fact the guard reads.

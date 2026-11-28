@@ -2,7 +2,8 @@
 # himmel-tmp.sh - the disk-backed temp root that test runs and launched
 # sessions use instead of /tmp, which is RAM-backed (tmpfs) on a station.
 #
-#   HIMMEL_TMP_ROOT    the root; default $HOME/himmel_tmp
+#   HIMMEL_TMP_ROOT    the root; default <passwd home>/himmel_tmp ($HOME when the
+#                      passwd entry cannot be read), so a fixture HOME never moves it
 #
 # Functions:
 #   himmel_tmp_root            print the root; non-zero when it is not an
@@ -24,10 +25,12 @@
 # Platform guard: bash 3.2+, mkdir and mktemp. Sourceable; no set -e.
 
 himmel_tmp_root() {
-    local root="${HIMMEL_TMP_ROOT:-}" probe rest="" real
+    local root="${HIMMEL_TMP_ROOT:-}" probe rest="" real home=""
     if [ -z "$root" ]; then
-        [ -n "${HOME:-}" ] || return 1
-        root="$HOME/himmel_tmp"
+        home="$(getent passwd "$(id -u 2>/dev/null)" 2>/dev/null | cut -d: -f6)" || home=""
+        [ -n "$home" ] || home="${HOME:-}"
+        [ -n "$home" ] || return 1
+        root="$home/himmel_tmp"
     fi
     case "$root" in
         /*) ;;

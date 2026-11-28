@@ -685,4 +685,8 @@ else
   fail "P20: mktemp failed"
 fi
 
+echo "== P21: every lane and sentinel root is a run dir under the disk temp root, never /tmp =="
+p21_hits=$(grep -nE 'mktemp[^|]*"/tmp/' "$(cd "$(dirname "$0")" && pwd)/run-shell-tests.sh")
+if [ -z "$p21_hits" ]; then pass "P21: run-shell-tests.sh makes no temp root under literal /tmp"; else fail "P21: literal /tmp roots remain: $p21_hits"; fi
+
 rst_tally

@@ -31,7 +31,16 @@ const scratchRunDir = (): string => {
   }
 };
 
+const inheritedScratch = (): string | undefined => {
+  const t = process.env.TMPDIR;
+  return t && /\/himmel_tmp\/(run|session)\.[^/]+/.test(t) && existsSync(t) ? t : undefined;
+};
+
 export default function setup(): () => void {
+  if (inheritedScratch()) {
+    buildDist();
+    return () => {};
+  }
   const run = scratchRunDir();
   if (!run) throw new Error('jira vitest: himmel_tmp_mkdir printed no run dir');
   process.env.TMPDIR = run;

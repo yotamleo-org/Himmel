@@ -4591,9 +4591,8 @@ if [ "$suite_jobs" -gt 1 ] && [ "$list_only" -eq 0 ]; then
   lane_root[0]="$live_root"
   _lane_main_root="$live_root"
   for (( _li = 1; _li < suite_jobs; _li++ )); do
-    # prim-ok: anchored at literal /tmp like live_root above; swallow-ok: an empty root aborts the run below
-    live_root=$(mktemp -d "/tmp/himmel-live-sentinel.XXXXXX" 2>/dev/null) || live_root=""
-    [ -z "$live_root" ] || live_lane_roots="$live_lane_roots $live_root"
+    live_root=""
+    if live_root=$(himmel_tmp_mkdir run); then live_lane_roots="$live_lane_roots $live_root"; fi
     if [ -z "$live_root" ] || ! _live_reset; then
       live_root="$_lane_main_root"
       echo "run-shell-tests.sh: could not create the live-state sentinels for a parallel lane — refusing to run suites against the caller's live state" >&2
@@ -4992,8 +4991,7 @@ _lane_worker_stop() {
 # a sourced file there.
 _lane_launch() {
   local _i="$1"
-  # prim-ok: anchored at literal /tmp like the suite temp roots
-  lane_out[_i]=$(mktemp -d "/tmp/himmel-lane.XXXXXX") || { echo "run-shell-tests.sh: mktemp failed for a parallel lane" >&2; _lanes_stop; exit 2; }
+  lane_out[_i]=$(himmel_tmp_mkdir run) || { echo "run-shell-tests.sh: no run dir under the disk temp root for a parallel lane" >&2; _lanes_stop; exit 2; }
   # A group id the lane inherited is not its own to signal: clear both first.
   ( suite_pid='' watch_pid=''
     trap '_lane_worker_stop; exit 143' TERM
