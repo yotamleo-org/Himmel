@@ -1005,6 +1005,8 @@ kn 8006 'Decision 8006: every audit fix-now item is critical.'
 kn 8007 "Decision 8007: ${kk}-9007 placed in v1.1.3."
 kn 8008 'Decision 8008: a rule already classified.'
 kn 8009 'Decision 8009: 9356 is signed at r10; the comments plan follows.'
+kn 8011 "Decision 8011: ${kk}-9011 placed in v1.1.3."
+kn 8013 "Decision 8013: ${kk}-9014 moves to v1.1.4."
 knr() { bash "$SUT" record --bucket "$KN" --id "$1" --status in-force --date 2026-11-28 --line "$2" --path "specs/decisions/verbatim-decision-$1-x.txt" "${@:3}" >/dev/null 2>&1; }
 knr 8001 "${kk}-9001 signed by the chief on round 5" --topic signing
 knr 8002 "${kk}-9002 moves to v1.1.4 with its epic"
@@ -1015,10 +1017,12 @@ knr 8006 'Operator 11-28: every audit fix-now item is critical and launched now,
 knr 8007 "${kk}-9007 placed in v1.1.3"
 knr 8008 'a rule already classified' --kind rule
 knr 8009 "9356 signed at r10; epic ${kk}-9426 holds the general comments plan: plan, critic, then signature"
+knr 8011 "${kk}-9011 placed in v1.1.3"
+knr 8013 "${kk}-9013 moves to v1.1.4 with ${kk}-9014"
 printf '%s\n' '# Standing rules: sources and doc check' '' '## Per rule' '' '| Rule | Draft | Decisions | Dates | Tickets named |' '|---|---|---|---|---|' \
-    "| 1 | 1 | 8007, 963 | 2026-11-10 to 2026-11-20 | ${kk}-9007 |" > "$KN/specs/standing-rules.sources.md"
+    "| 1 | 1 | 8007, 963 | 2026-11-10 to 2026-11-20 | ${kk}-9007 |" '' 'Decisions 8010 to 8012 were folded by readers into the research paper.' > "$KN/specs/standing-rules.sources.md"
 kprop="$(bash "$SUT" kinds --bucket "$KN" --propose)"; rc=$?
-same "kinds --propose: disposition for a signing row, a line opening with a key, a bare number its file names as a key or bare (706), a copy of 1499; rule for no key, a copy of 1605 and a sources-cited id" \
+same "kinds --propose: disposition for a signing row, a line opening with a key, a bare number its file names as a key or bare (706), a copy of 1499; rule for no key, a copy of 1605, a sources-cited id, an id inside a cited range, and a first key the file does not name" \
     "$rc/$(printf '%s\n' "$kprop" | grep -v '^#' | cut -f 1-3 | tr '\t' ' ')" "0/8001 disposition ${kk}-9001
 8002 disposition ${kk}-9002
 8003 disposition ${kk}-9355
@@ -1026,9 +1030,11 @@ same "kinds --propose: disposition for a signing row, a line opening with a key,
 8005 rule -
 8006 rule -
 8007 rule -
-8009 disposition ${kk}-9356"
+8009 disposition ${kk}-9356
+8011 rule -
+8013 rule -"
 same "kinds --propose: every row carries a reason and its whole ledger line" \
-    "$(printf '%s\n' "$kprop" | grep -v '^#' | awk -F '\t' 'NF == 5 && $4 != ""' | wc -l | tr -d ' ')/$(printf '%s\n' "$kprop" | awk -F '\t' -v l='Operator 11-28: every audit fix-now item is critical and launched now, the rest folds into v1.1.3; one-ticket approvals live on the ticket; no new cost audit until audit items 1 to 5 merge' '$1 == "8006" && $5 == l' | wc -l | tr -d ' ')" "8/1"
+    "$(printf '%s\n' "$kprop" | grep -v '^#' | awk -F '\t' 'NF == 5 && $4 != ""' | wc -l | tr -d ' ')/$(printf '%s\n' "$kprop" | awk -F '\t' -v l='Operator 11-28: every audit fix-now item is critical and launched now, the rest folds into v1.1.3; one-ticket approvals live on the ticket; no new cost audit until audit items 1 to 5 merge' '$1 == "8006" && $5 == l' | wc -l | tr -d ' ')" "10/1"
 printf '%s\n' "$kprop" > "$W/kinds.tsv"
 { printf '# confirmed-by: HIMMEL-nextleg-2026-11-28FZ-test-chief\n'; cat "$W/kinds.tsv"; } > "$W/kinds-ok.tsv"
 sed 's/every chief restates the rulings it acts on/every chief restates the rulings/' "$W/kinds-ok.tsv" > "$W/kinds-stale.tsv"
@@ -1039,13 +1045,20 @@ kl0="$(cksum < "$KND/rulings-in-force.jsonl")"
 same "kinds --apply: refuses a table without # confirmed-by, a stale line, a disposition for a sources-cited id and a ticket the file does not name; writes nothing" \
     "$(kap "$W/kinds.tsv" | tail -n 1)/$(kap "$W/kinds-stale.tsv" | grep -c 'no longer matches')/$(kap "$W/kinds-cited.tsv" | grep -c 'standing-rules.sources.md')/$(kap "$W/kinds-unnamed.tsv" | grep -c "names neither the key nor the number of ${kk}-9999")/$(cksum < "$KND/rulings-in-force.jsonl")" "rc=1/1/1/1/$kl0"
 same "kinds --apply: prints the count of each kind, then appends one row per id" \
-    "$(kap "$W/kinds-ok.tsv")/$(( $(wc -l < "$KND/rulings-in-force.jsonl") ))" "kinds: 3 rule, 5 disposition
-kinds: appended 8 rows (confirmed by HIMMEL-nextleg-2026-11-28FZ-test-chief)
-rc=0/17"
+    "$(kap "$W/kinds-ok.tsv")/$(( $(wc -l < "$KND/rulings-in-force.jsonl") ))" "kinds: 5 rule, 5 disposition
+kinds: appended 10 rows (confirmed by HIMMEL-nextleg-2026-11-28FZ-test-chief)
+rc=0/21"
+kl1="$(cksum < "$KND/rulings-in-force.jsonl")"
+same "kinds --apply: the same table again is refused, every row already of a kind, and writes nothing" \
+    "$(kap "$W/kinds-ok.tsv" | grep -c 'already of kind')/$([ "$kl1" = "$(cksum < "$KND/rulings-in-force.jsonl")" ] && echo unchanged)" "10/unchanged"
 same "kinds --apply: the rows keep their ids and lines and carry their kind; a proposal lists none left" \
     "$(bash "$SUT" find --bucket "$KN" --ticket "${kk}-9355" | cut -d ' ' -f 1,3)/$(bash "$SUT" find --bucket "$KN" 8006 | cut -d ' ' -f 1-3)/$(bash "$SUT" kinds --bucket "$KN" --propose | grep -vc '^#')" "8003 in-force/8006 2026-11-28 in-force/0"
-same "record: --kind disposition for an id the sources file cites is refused" \
-    "$(bash "$SUT" record --bucket "$KN" --id 8007 --status in-force --kind disposition --tickets "${kk}-9007" 2>&1 >/dev/null | grep -c 'standing-rules.sources.md')" "1"
+kl2="$(cksum < "$KND/rulings-in-force.jsonl")"
+same "record: --kind disposition for an id the sources file cites is refused, exit 1, nothing written" \
+    "$(bash "$SUT" record --bucket "$KN" --id 8007 --status in-force --kind disposition --tickets "${kk}-9007" 2>&1 >/dev/null | grep -c 'standing-rules.sources.md')/$(bash "$SUT" record --bucket "$KN" --id 8007 --status in-force --kind disposition --tickets "${kk}-9007" >/dev/null 2>&1; echo $?)/$([ "$kl2" = "$(cksum < "$KND/rulings-in-force.jsonl")" ] && echo unchanged)" "1/1/unchanged"
+KU2="$W/kinds-unreadable"; mkdir -p "$KU2/specs/standing-rules.sources.md"; cp -R "$KND" "$KU2/specs/"
+same "kinds and record: a sources path that exists and cannot be read exits 3" \
+    "$(bash "$SUT" kinds --bucket "$KU2" --propose >/dev/null 2>&1; echo $?)/$(bash "$SUT" record --bucket "$KU2" --id 8011 --status in-force --kind disposition --tickets "${kk}-9011" >/dev/null 2>&1; echo $?)" "3/3"
 
 printf 'not json\n' >> "$L"
 out="$(render "$blk")"; rc=$?

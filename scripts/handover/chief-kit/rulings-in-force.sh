@@ -30,10 +30,12 @@
 # placed or bypass; a first token that is a bare number counts as the key its verbatim file
 # names with that number, or, when the file names only the bare number, as that number in the
 # project of the line's other keys or of JIRA_PROJECT_KEY. Otherwise, and for an id specs/standing-rules.sources.md cites (its
-# Decisions column or a `decision N` phrase), it proposes rule.
+# Decisions column or a `decision N` phrase, a range counting every number in it), it proposes
+# rule. A sources file that exists and cannot be read exits 3.
 # kinds --apply: the chief edits any kind or tickets and puts `# confirmed-by: <chief session>`
 # first. Refused (exit 1, nothing written): no such first line, a line not of the five fields,
 # an id with no ledger row or listed twice, a ledger line that no longer matches the table's,
+# a ruling no longer in force or given a kind since the proposal,
 # a bad kind or key, disposition with no tickets or for an id the sources file cites, and a
 # ticket the row's verbatim file names neither as its key nor as its bare number. Else it prints
 # `kinds: <r> rule, <d> disposition`, then appends, under the ledger lock, one row per id: its
@@ -425,11 +427,24 @@ def names_ticket(full, key):
 
 SOURCES = "specs/standing-rules.sources.md"
 
+def spans(s):
+    toks, out, i = re.findall(r"[0-9]+|to|-|–", s), set(), 0
+    while i < len(toks):
+        if toks[i].isdigit() and i + 2 < len(toks) and toks[i + 1] in ("to", "-", "–") and toks[i + 2].isdigit():
+            a, b = sorted((int(toks[i]), int(toks[i + 2])))
+            out |= set(range(a, b + 1)); i += 3; continue
+        if toks[i].isdigit():
+            out.add(int(toks[i]))
+        i += 1
+    return out
+
 def cited():
     try:
         text = open(os.path.join(bucket, SOURCES), encoding="utf-8", errors="replace").read()
-    except OSError:
+    except FileNotFoundError:
         return set()
+    except OSError as e:
+        die("%s cannot be read (%s); repair it" % (SOURCES, e), 3)
     out, col = set(), None
     for l in text.split("\n"):
         cells = [c.strip() for c in l.strip().strip("|").split("|")] if l.lstrip().startswith("|") else None
@@ -438,9 +453,9 @@ def cited():
         elif "Decisions" in cells:
             col = cells.index("Decisions")
         elif col is not None and col < len(cells):
-            out |= {int(x) for x in re.findall(r"[0-9]+", cells[col])}
+            out |= spans(cells[col])
     for m in re.finditer(r"\bdecisions?\s+([0-9]+(?:\s*(?:,\s*and|,|and|to|-|–)\s*[0-9]+)*)", text, re.I):
-        out |= {int(x) for x in re.findall(r"[0-9]+", m.group(1))}
+        out |= spans(m.group(1))
     return out
 
 def classify(prev, full, n=None):
@@ -795,7 +810,7 @@ def kind_of(n, r, cites):
         return "disposition", named, "topic " + t
     if bare:
         return "disposition", named, "opens with %s, read as %s" % (first, bare)
-    if re.fullmatch(KEY, first):
+    if re.fullmatch(KEY, first) and first in named:
         return "disposition", named, "opens with a ticket key"
     a = APPROVAL.match(l)
     if a:
@@ -817,6 +832,8 @@ if verb == "kinds" and propose:
 if verb == "kinds":
     lock = take_lock()
     raw = load()[0] or {}
+    now = load()[0] or {}
+    retire(now)
     cites = cited()
     text = open(kapply, encoding="utf-8", errors="replace").read().split("\n")
     who = re.fullmatch(r"# confirmed-by: ([A-Za-z0-9._-]+)", text[0].strip())
@@ -837,6 +854,8 @@ if verb == "kinds":
         seen.add(n)
         if f[4] != r["line"]:
             errs.append("line %d: the line of %d no longer matches its ledger row; propose again" % (k, n)); continue
+        if now[n]["status"] != "in-force" or "kind" in r:
+            errs.append("line %d: %d is %s since the proposal; propose again" % (k, n, "already of kind " + r["kind"] if "kind" in r else now[n]["status"])); continue
         ts = [] if f[2].strip() in ("", "-") else [t.strip() for t in f[2].split(",")]
         if f[1] not in KINDS or any(not re.fullmatch(KEY, t) for t in ts):
             errs.append("line %d: %d needs kind rule or disposition and tickets as KEY-<n> keys" % (k, n)); continue
