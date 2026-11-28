@@ -225,6 +225,26 @@ check "(ws1) the exit reason is logged" "yes" "$(grep -q 'exit=wake-worker-silen
 check "(ws1) the acting helper ran once for the worker, with its signal and silent minutes" "1" "$(grep -cE -- "--doc $WD --fleet $WM --bucket $WORK/ws1 --chief chief --signal capped-waker N1 1[12][0-9]$" "$STUB/silent-act.log" 2>/dev/null || true)"
 check "(ws1) its result line follows the wake line" "SILENT-ACT N1 stub-ran" "$(sed -n 2p "$WORK/ws1.out")"
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
+KIT="$(cd "$(dirname "$WAIT")" && pwd)"
+ws_fleet ws1n "2 hours ago"
+ws_tick "N1:capped"
+printf 'SILENT-ACT N1 live-silent owed=o7 last="the hook data file is stale; run bash fix.sh"\n' > "$STUB/silent-act.next"
+CHIEF_WAIT_WORKER_SILENT_MIN=30 start "$I" "$WORK/ws1n.out" --doc "$WD" --workers-from "$WM"
+wait_exit "$WPID"
+if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
+ws1n_wake="$(head -n1 "$WORK/ws1n.out")"
+check "(ws1n) the wake line still names the worker and the signal first" "WAKE worker-silent N1 signal=capped-waker" "$(printf '%s\n' "$ws1n_wake" | cut -d' ' -f1-4)"
+check "(ws1n) the wake line quotes the worker's last words" "1" "$(printf '%s\n' "$ws1n_wake" | grep -cF 'last="the hook data file is stale; run bash fix.sh"')"
+check "(ws1n) the wake line names the next command: the worker's doc and the chief doc bullet that records the act" "1" "$(printf '%s\n' "$ws1n_wake" | grep -cF -e " next: read $WL, do its blocked step, then bash $KIT/append-results.sh $WD \"SILENT-ACTED N1 unblocked|relaunched|closed: <what you did>\"")"
+check "(ws1n) the SILENT-ACT result line still follows the wake line" "1" "$(sed -n 2p "$WORK/ws1n.out" | grep -c '^SILENT-ACT N1 live-silent')"
+ws_fleet ws1m "2 hours ago"
+ws_tick "N1:capped"
+printf 'SILENT-ACT N1 nudged\n' > "$STUB/silent-act.next"
+CHIEF_WAIT_WORKER_SILENT_MIN=30 start "$I" "$WORK/ws1m.out" --doc "$WD" --workers-from "$WM"
+wait_exit "$WPID"
+if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
+check "(ws1m) a nudged worker's wake line carries no next command" "0" "$(head -n1 "$WORK/ws1m.out" | grep -c ' next: ')"
+check "(ws1m) nor last words" "0" "$(head -n1 "$WORK/ws1m.out" | grep -c ' last=')"
 # the state is unchanged: a re-arm repeats neither the wake, the page nor the bullet
 CHIEF_WAIT_WORKER_SILENT_MIN=30 timeout -k 5 3 bash "$WAIT" "$I" --doc "$WD" --workers-from "$WM" > "$WORK/ws2.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
 check "(ws2) a re-arm on an unchanged silent worker keeps waiting" "124" "$rc"

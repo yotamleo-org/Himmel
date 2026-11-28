@@ -4094,6 +4094,21 @@ check "10006 an unreadable ledger does not refuse next" "$rc91" "0"
 check "10006 an unreadable ledger is said on stderr" "$(printf '%s\n' "$out91" | grep -c 'owed ledger .* is unreadable')" "1"
 check "10006 an unreadable ledger is said in the HANDOFF" "$(grep -c 'owed.jsonl could not be read' "$(ow_handoff own10006f)")" "1"
 
+sx_live='- 10:10 SILENT-ACT N1 live-silent (pid 4, never ended) owed=o3 last="the hook table is stale; run bash fix.sh" silent=95m signal=capped-waker'
+sx_doc() { printf '%s' "$root/tester/$1/DEMO-nextleg-${today}B-chief.md"; }
+mkq own11528a "$q_new"; printf '%s\n' "$sx_live" >> "$(sx_doc own11528a)"; run91 own11528a
+check "11528 a live-silent worker with no act recorded refuses next (exit 12)" "$rc91" "12"
+check "11528 the refusal names the worker and its last words" "$(printf '%s\n' "$out91" | grep -c 'silent-owed N1 .*the hook table is stale; run bash fix.sh')" "1"
+check "11528 the refusal names the bullet that records the act" "$(printf '%s\n' "$out91" | grep -cF 'SILENT-ACTED N1 unblocked|relaunched|closed')" "1"
+check "11528 the refusal writes no HANDOFF" "$([ -f "$(ow_handoff own11528a)" ] && echo yes || echo no)" "no"
+printf '%s\n' '- 10:30 SILENT-ACTED N1 unblocked: ran fix.sh from the chief session' >> "$(sx_doc own11528a)"; run91 own11528a
+check "11528 a SILENT-ACTED bullet for the worker lets next through" "$rc91" "0"
+mkq own11528b "$q_new"
+printf '%s\n' '- 10:10 SILENT-ACT N1 nudged silent=50m signal=capped-waker' '- 10:11 SILENT-ACT N1 relaunched silent=95m signal=capped-waker' >> "$(sx_doc own11528b)"; run91 own11528b
+check "11528 a nudge or a relaunch is not a live-silent worker: next is not refused" "$rc91" "0"
+mkq own11528c "$q_new"; printf '%s\n' "$sx_live" '- 10:30 SILENT-ACTED N2 unblocked: another worker' >> "$(sx_doc own11528c)"; run91 own11528c
+check "11528 another worker's act leaves the refusal in place (exit 12)" "$rc91" "12"
+
 sr_template="$fixture_repo/docs/handover/standing-rules-template.md"
 sr_file="$root/tester/seedrules/specs/standing-rules.md"
 sr_docA="$root/tester/seedrules/DEMO-nextleg-${today}A-chief.md"

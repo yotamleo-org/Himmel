@@ -744,10 +744,22 @@ recorded included. An ask on settings or `.github/`
     - `relaunched`: the worker was relaunched from its RESUME doc and the launch was confirmed. Nothing to do; confirm its first bullet.
     - `relaunch=failed`: no manifest doc, no RESUME doc, no launch record naming profile, lane and model, or an unconfirmed launch; an owed row names why. Write the RESUME doc or fix the cause. For an unconfirmed launch, first check with `ListAgents` and `queue-lock.sh status <worker doc>` that no worker started; then relaunch it yourself (`worker-resume-brief.sh <worker doc>`, `headed-arm-worker.sh --fleet <your manifest>`, `launch-confirm.sh --since <epoch> <session> <log>` with a Bash tool timeout of at least 250000 ms, since its window is 240 s).
     - `live-window`: the `<stem>-RESUME` window already runs. Nothing to relaunch; read its newest bullet.
-    - `live-silent`: the old window is still live past bound two after the nudge. It is neither ended nor relaunched, and an owed row names it. First confirm it is not working (`queue-lock.sh status <worker doc>`, `ListAgents`, its newest Results bullet); only then end its stale session (one pid per call), release its lock with the worker's token, then relaunch from the RESUME doc, or take over its blocked step.
+    - `live-silent`: the old window is still live past bound two after the nudge. It is neither ended nor relaunched, and an owed row names it. The line carries `last="<the worker's last words>"`, read from its own transcript: read them first, since a worker that cannot write to its doc says there what it is stuck on and what to run. Then do its blocked step from your session (an owed row is not the act). First confirm it is not working (`queue-lock.sh status <worker doc>`, `ListAgents`, its newest Results bullet); only then end its stale session (one pid per call), release its lock with the worker's token, then relaunch from the RESUME doc, or take over its blocked step. See "A live-silent worker blocks handover" below.
     - `census=unknown`: the process census failed, so a live window cannot be ruled out and nothing was relaunched; an owed row follows. Check `ListAgents` and `queue-lock.sh status <worker doc>`, then relaunch or take over.
     - `owed=<id>[,<id>]`: rows the helper opened for a failed step (`FAILED` in place of an id means the ledger took none). Work each one as owed to you, and `owe.sh close` it when done.
     - `helper-failed rc=<n>`: `silent-worker-act.sh` itself exited non-zero. Nothing was done: recover the worker yourself as below. It is named once per doc write time.
+
+    **A live-silent worker blocks handover.** When the helper's line says `live-silent`, the
+    `WAKE worker-silent` line itself ends `last="<its last words>" next: read <worker doc>, do its
+    blocked step, then bash <kit>/append-results.sh <your doc> "SILENT-ACTED <worker>
+    unblocked|relaunched|closed: <what you did>"`: it names the worker, quotes its last words (left off when
+    none were read) and gives the command that records your act. No other act (a nudge, a relaunch, a failure) adds
+    that text. Until a `SILENT-ACTED <worker> unblocked|relaunched|closed` bullet follows the
+    `SILENT-ACT <worker> live-silent` bullet in your doc, the sweep lists
+    `DUTY silent-owed <worker>` (with the last words) and `chief.sh next` refuses (exit 12, nothing written),
+    naming the worker and that bullet. Closing the owed row does not clear it. A second `live-silent`
+    bullet for the same worker after the act opens it again. `chief-duty-sweep.sh --silent-only --doc
+    <your doc>` prints only these rows, reading nothing but your doc.
 
     A repeat sight of the same write time wakes again only when the helper has something
     new to say; `done`, `none`, `fresh` and `busy` stay silent. To recover by hand, first confirm the worker is not working (`queue-lock.sh status
@@ -787,6 +799,7 @@ recorded included. An ask on settings or `.github/`
 - `judge-owed`: a standing READY at a head with no verdict, on a PR that has a verdict at another head, where `delta-class.sh` prints `trust` or `finding` (`none` lists nothing). `judge-running` while the spec's `.dispatched` receipt is under 60 min old.
 - `dispatch-owed`: an operator-directed To Do ticket the dispatcher lists `LOCAL`, `CLOUD`, `DESIGN` or `SERIES`.
 - `owed-stale`: an `owed.jsonl` row open for `OWED_STALE_SECS` (default 14400) or more.
+- `silent-owed`: a `SILENT-ACT <worker> live-silent` bullet in the chief doc with no `SILENT-ACTED <worker> unblocked|relaunched|closed` bullet after it. The row quotes the worker's last words and the bullet that clears it; `chief.sh next` refuses while one is listed.
 - `guard-refusal`: a new (guard, rule, instance) class in the `guard-refusals` ledger. The line names those three fields only and is printed once, so act on it when you see it; a row of that class dated inside 24 h of the wake folds into it, and a later one wakes again. The doctor's `C101-guard-refusals` keeps warning while no open ticket names the guard and rule.
 
 An input the sweep cannot read prints `DUTY? <source> unread` and the kinds that depend on it are left out; an unread input never adds an item.

@@ -685,6 +685,61 @@ has "project: a chief document with no project line leaves this checkout in char
 check "project: and its list is read from this checkout" "$(cd "$HERE/../../.." && pwd)" "$(cat "$STUB/pr-cwds")"
 check "project: and its rerun names this checkout's remote" "run rerun 12 --failed -R $want_slug" "$(sed -n 1p "$STUB/gh-calls")"
 
+sx_chief() { printf '# chief\n\n## Results (newest at the bottom)\n%s\n' "$1" > "$CHIEF"; }
+SX_LIVE='- 10:10 SILENT-ACT N1 live-silent (pid 4, never ended) owed=o3 last="the hook table is stale; run bash fix.sh" silent=95m signal=capped-waker'
+world; sx_chief "$SX_LIVE"
+sweep
+has "silent-owed: a live-silent worker with no act recorded is listed" "DUTY silent-owed N1 :: " "$OUT"
+has "silent-owed: the row quotes its last words" "the hook table is stale; run bash fix.sh" "$OUT"
+has "silent-owed: the row names the bullet that records the act" "SILENT-ACTED N1 unblocked|relaunched|closed" "$OUT"
+has "silent-owed: and carries a next command" " :: next: " "$OUT"
+check "silent-owed: the row is one line" "1" "$(printf '%s\n' "$OUT" | grep -c '^DUTY silent-owed')"
+sx_chief "$SX_LIVE
+- 10:30 SILENT-ACTED N1 unblocked: ran fix.sh from the chief session"
+sweep
+hasnt "silent-owed: a SILENT-ACTED bullet after it clears the row" "silent-owed" "$OUT"
+sx_chief "$SX_LIVE
+- 10:30 SILENT-ACTED N1 relaunched: from the RESUME doc"
+sweep
+hasnt "silent-owed: relaunched clears the row" "silent-owed" "$OUT"
+sx_chief "$SX_LIVE
+- 10:30 SILENT-ACTED N1 closed: it recovered on its own"
+sweep
+hasnt "silent-owed: closed clears the row" "silent-owed" "$OUT"
+sx_chief "$SX_LIVE
+- 10:30 SILENT-ACTED N1 thought-about-it"
+sweep
+has "silent-owed: an act word that is not unblocked, relaunched or closed leaves it listed" "DUTY silent-owed N1 :: " "$OUT"
+sx_chief "$SX_LIVE
+- 10:30 SILENT-ACTED N2 unblocked: another worker"
+sweep
+has "silent-owed: another worker's act leaves it listed" "DUTY silent-owed N1 :: " "$OUT"
+sx_chief "- 10:30 SILENT-ACTED N1 unblocked: an act before the sighting
+$SX_LIVE"
+sweep
+has "silent-owed: an act recorded BEFORE the live-silent sighting does not clear it" "DUTY silent-owed N1 :: " "$OUT"
+sx_chief "$SX_LIVE
+- 10:30 SILENT-ACTED N1 unblocked: first time
+- 11:40 SILENT-ACT N1 live-silent (pid 4, never ended) owed=o4 last=\"stuck again\" silent=95m signal=capped-waker"
+sweep
+has "silent-owed: a second live-silent sighting after the act lists it again" "stuck again" "$OUT"
+sx_chief "- 10:10 SILENT-ACT N1 nudged owed=o3 silent=50m signal=capped-waker
+- 10:11 SILENT-ACT N1 relaunched silent=95m signal=capped-waker
+- 10:12 SILENT-ACT N1 relaunch=failed owed=o5 silent=95m signal=capped-waker"
+sweep
+hasnt "silent-owed: a nudge, a relaunch or a failed relaunch is not a live-silent duty" "silent-owed" "$OUT"
+sx_chief "$SX_LIVE"
+SX_OUT="$(bash "$SWEEP" --silent-only --doc "$CHIEF" 2>&1)"; SX_RC=$?
+check "silent-owed: --silent-only exits 0 with only a chief doc" 0 "$SX_RC"
+check "silent-owed: --silent-only prints the row and nothing else" "1/1" "$(printf '%s\n' "$SX_OUT" | grep -c '^DUTY silent-owed N1 :: ')/$(printf '%s\n' "$SX_OUT" | grep -c .)"
+check "silent-owed: --silent-only makes no gh call" "" "$(cat "$STUB/path-gh-calls")"
+sx_chief "$SX_LIVE
+- 10:30 SILENT-ACTED N1 closed: done"
+SX_OUT="$(bash "$SWEEP" --silent-only --doc "$CHIEF" 2>&1)"; SX_RC=$?
+check "silent-owed: --silent-only prints nothing once the act is recorded" "0/" "$SX_RC/$SX_OUT"
+SX_OUT="$(bash "$SWEEP" --silent-only --doc "$WORK/w/no-such-chief.md" 2>&1)"; SX_RC=$?
+check "silent-owed: --silent-only on an unreadable doc says unread and exits 0" "0/DUTY? chief-doc unread" "$SX_RC/$SX_OUT"
+
 check "no gh call outside the seam" "" "$(cat "$STUB/path-gh-calls")"
 
 bash "$SWEEP" >/dev/null 2>&1; check "usage: no args exits 2" 2 "$?"
