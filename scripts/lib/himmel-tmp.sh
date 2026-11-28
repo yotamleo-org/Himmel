@@ -28,7 +28,9 @@ himmel_tmp_root() {
     case "$root" in
         *[!A-Za-z0-9._/+-]*) return 1 ;;
     esac
-    printf '%s\n' "${root%/}"
+    root="${root%/}"
+    [ -n "$root" ] || return 1
+    printf '%s\n' "$root"
 }
 
 himmel_tmp_mkdir() {

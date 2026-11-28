@@ -269,7 +269,8 @@ if [ "$rc" -eq 0 ]; then pass "disk temp root accepted rc=0"; else fail "disk te
 if [ ! -e "$root_h/disk/run.old1" ]; then pass "an aged run.* root under the disk temp root swept"; else fail "aged run.old1 survived"; fi
 if [ -e "$root_h/disk/run.new2" ]; then pass "a young run.* root kept"; else fail "young run.new2 swept"; fi
 if [ -e "$root_h/disk/session.old3" ]; then pass "a session.* dir is never swept here (tmp-reap.sh owns it)"; else fail "session.old3 swept"; fi
-out=$(HIMMEL_TMP_ROOT="$root_h/disk" bash "$SWEEP" --root "$root_h" --older-than 6 --apply 2>&1)
+out=$(HIMMEL_TMP_ROOT="$root_h/disk" bash "$SWEEP" --root "$root_h" --older-than 6 --apply 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then pass "outside-root sweep rc=0"; else fail "outside-root sweep rc=$rc: $out"; fi
 if [ -e "$root_h/run.old4" ]; then pass "run.* outside the disk temp root is not ours"; else fail "run.old4 outside the disk root swept"; fi
 rm -rf "$root_h"
 

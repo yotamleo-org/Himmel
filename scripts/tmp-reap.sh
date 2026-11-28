@@ -324,13 +324,13 @@ set -f
 for fam in $FAMILIES; do
     list=""; n=0
     # shellcheck disable=SC2044  # mktemp family names carry no whitespace (see ponytail above)
-    for d in $(find "$TMP_ROOT" -maxdepth 1 \( -type d -o -type f \) -name "$fam" -user "$(id -un)" -mmin +$((FIXTURE_AGE / 60)) 2>/dev/null); do
+    for d in $(find "$TMP_ROOT" -maxdepth 1 -type d -name "$fam" -user "$(id -un)" -mmin +$((FIXTURE_AGE / 60)) 2>/dev/null); do
         in_use "$d" && continue
         list="$list$d
 "
         n=$((n+1))
     done
-    all="$(find "$TMP_ROOT" -maxdepth 1 \( -type d -o -type f \) -name "$fam" -user "$(id -un)" 2>/dev/null | wc -l | tr -d ' ')"
+    all="$(find "$TMP_ROOT" -maxdepth 1 -type d -name "$fam" -user "$(id -un)" 2>/dev/null | wc -l | tr -d ' ')"
     kept=$((all - n))
     if [ "$n" -eq 0 ]; then
         [ "$kept" -eq 0 ] || printf 'KEEP fixture  %s: %d kept (young or in use)\n' "$fam" "$kept"
@@ -359,12 +359,20 @@ SORTED="$(printf '%s\n' "$CANDS" | grep -v '^$' | sort -k1,1n -k2,2nr)"
 [ "$APPLY" = 1 ] && census
 total=$fix_total; reaped=$fix_reaped; failed=$fix_failed
 
-young() { [ -n "$(find "$1" -mmin -"$2" -print -quit 2>/dev/null)" ]; }
+young() {
+    local o
+    o="$(find "$1" -mmin -"$2" -print -quit 2>/dev/null)" || return 0
+    [ -n "$o" ]
+}
 DISK_REFS=""; DISK_REFS_UNKNOWN=0; DISK_REFS_READ=0
 disk_refs_read() {
-    local cr="${TMP_REAP_CRONTAB:-crontab}" aq="${TMP_REAP_ATQ:-atq}" at="${TMP_REAP_AT:-at}" jobs j
+    local cr="${TMP_REAP_CRONTAB:-crontab}" aq="${TMP_REAP_ATQ:-atq}" at="${TMP_REAP_AT:-at}" jobs j out
     DISK_REFS_READ=1
-    if command -v "$cr" >/dev/null 2>&1; then DISK_REFS="$("$cr" -l 2>/dev/null)"; fi
+    if command -v "$cr" >/dev/null 2>&1; then
+        if out="$("$cr" -l 2>&1)"; then DISK_REFS="$out"
+        else case "$out" in *"no crontab"*) ;; *) DISK_REFS_UNKNOWN=1 ;; esac
+        fi
+    fi
     command -v "$aq" >/dev/null 2>&1 || return 0
     jobs="$("$aq" 2>/dev/null)" || { DISK_REFS_UNKNOWN=1; return 0; }
     for j in $(printf '%s\n' "$jobs" | awk '{print $1}'); do
@@ -389,25 +397,24 @@ disk_entry() {
     disk_reap "$1" "unused ${DISK_AGE_MIN} min"
 }
 if [ "$SCOPED" = 0 ] && [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ]; then
-    entries="$(find "$DISK_ROOT" -mindepth 1 -maxdepth 1 -user "$(id -un)" 2>/dev/null)"
-    while IFS= read -r e; do
-        [ -n "$e" ] || continue
+    me_uid="$(id -u)"
+    for e in "$DISK_ROOT"/run.* "$DISK_ROOT"/quiet-run-*.log "$DISK_ROOT"/session.*; do
+        [ -e "$e" ] || [ -L "$e" ] || continue
+        [ "$(owner "$e")" = "$me_uid" ] || continue
         case "${e##*/}" in
             session.*)
                 [ -d "$e" ] && [ ! -L "$e" ] || continue
                 if ! young "$e" "$DISK_SESSION_IDLE_MIN" && ! in_use "$e" && ! disk_named "$e"; then
                     disk_reap "$e" "idle ${DISK_SESSION_IDLE_MIN} min"; continue
                 fi
-                kids="$(find "$e" -mindepth 1 -maxdepth 1 2>/dev/null)"
-                while IFS= read -r k; do [ -z "$k" ] || disk_entry "$k"; done <<KIDS
-$kids
-KIDS
+                for k in "$e"/* "$e"/.[!.]* "$e"/..?*; do
+                    [ -e "$k" ] || [ -L "$k" ] || continue
+                    disk_entry "$k"
+                done
                 ;;
-            run.*|quiet-run-*.log) disk_entry "$e" ;;
+            *) disk_entry "$e" ;;
         esac
-    done <<ENTRIES
-$entries
-ENTRIES
+    done
 fi
 
 while read -r tier kb kind id path; do

@@ -35,7 +35,7 @@ SCRIPT="$HERE/tmp-reap.sh"
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/tmp-reap-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 HOLD_PID=""
-cleanup() { [ -n "$HOLD_PID" ] && kill "$HOLD_PID" 2>/dev/null; for p in $D_PIDS; do kill "$p" 2>/dev/null; done; rm -rf "$T"; }
+cleanup() { [ -n "$HOLD_PID" ] && kill "$HOLD_PID" 2>/dev/null; for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; rm -rf "$T"; }
 trap cleanup EXIT
 T="$(cd "$T" && pwd)"
 export HIMMEL_TMP_ROOT="$T/disk"
@@ -494,7 +494,16 @@ mv "$DBIN/atq.ok" "$DBIN/atq"
 contains "16. ... while a readable queue lists the unnamed one (control)" "$(dreap)" "REAP temp-root $DK/session.free ("
 out="$(TMP_REAP_CRONTAB="$DBIN/crontab" TMP_REAP_ATQ="$DBIN/atq" TMP_REAP_AT="$DBIN/at" TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID=99998 bash "$SCRIPT" --session "$LIVE" 2>&1)"
 check "16. a scoped run never touches the disk root" "$(printf '%s\n' "$out" | grep -c 'temp-root')" 0
-for p in $D_PIDS; do kill "$p" 2>/dev/null; done; D_PIDS=""
+printf '#!/bin/sh\necho "crontab: cannot read the spool" >&2\nexit 1\n' > "$DBIN/crontab"
+check "16. an unreadable crontab lists no idle session dir whole" "$(dreap | grep -c "^REAP temp-root $DK/session\.[a-z]* (")" 0
+printf '#!/bin/sh\necho "no crontab for me" >&2\nexit 1\n' > "$DBIN/crontab"
+contains "16. ... while no crontab at all is no reference (control)" "$(dreap)" "REAP temp-root $DK/session.free ("
+mkdir -p "$DK/session.free/locked"; old "$DK/session.free/locked" "$DK/session.free"; chmod 000 "$DK/session.free/locked"
+if [ -r "$DK/session.free/locked" ]; then echo "ok - 16. (unreadable dir still readable, e.g. root: walk-failure case skipped)"; else
+    contains "16. a session dir whose age walk fails is kept, never reaped whole" "$(dreap)" "KEEP temp-root $DK/session.free/locked"
+fi
+chmod 755 "$DK/session.free/locked"
+for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_PIDS=""
 
 echo
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILURE(S)"; exit 1; }
