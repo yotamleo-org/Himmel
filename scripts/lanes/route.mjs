@@ -385,7 +385,7 @@ export function collect(ask, { lanes = true, deps = {} } = {}) {
   const statuses = runBankStatus(REPO_ROOT, process.env, registry, deps.bankExec);
   snapshot.lanes = {
     parent: { up: true, bank: 'open', egress: 'allow' },
-    api: { up: deps.apiUp ?? existsSync(join(REPO_ROOT, 'scripts', 'api-lane', 'claude-api.sh')), bank: 'unknown', egress: 'allow' },
+    api: { up: deps.apiUp ?? existsSync(join(REPO_ROOT, 'scripts', 'api-lane')), bank: 'unknown', egress: 'allow' },
   };
   for (const l of registry.lanes ?? []) {
     const dormant = l.dormant && !ctx.env?.[l.dormant.optInEnv];
