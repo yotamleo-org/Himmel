@@ -1120,7 +1120,7 @@ function collectHookCommands(hooksArray) {
 }
 
 // The checkout's own project layer wires the whole trio (guardrail-mode=project).
-// A user-scope row with no or only some user-layer markers is then correct, not a fault: wiring
+// A user-scope row with no user-layer markers is then correct, not a fault: wiring
 // the user layer too runs each guard twice, which doctor C81 reports.
 function projectLayerOwnsTrio(item, ctx) {
   try {

@@ -1395,8 +1395,7 @@ echo "ok: settings-hooks (wiring-pretooluse) present/degraded/absent"
 
 # User scope, no user-layer markers, the project layer (the checkout's
 # .claude/settings.json) wires the whole trio -> present (not red), and the detail says
-# wiring the user layer too runs each guard twice (doctor C81). A partial user layer reads
-# present the same way; partial / empty project layers keep their old verdicts.
+# wiring the user layer too runs each guard twice (doctor C81).
 sh_uhome="$work/sh-uhome"; mkdir -p "$sh_uhome/.claude"
 printf '{}' > "$sh_uhome/.claude/settings.json"
 sh_user_probe() { # <repoRoot dir> <user HOME dir>
