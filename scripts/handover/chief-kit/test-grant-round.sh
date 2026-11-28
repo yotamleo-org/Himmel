@@ -59,14 +59,12 @@ fails=0
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)) ;; esac; }
 
-# The repo whose common dir holds the review-round state.
 prim="$tmp/prim"
 git init -q "$prim" || exit 1
 common="$(git -C "$prim" rev-parse --path-format=absolute --git-common-dir)"
 state="$common/cr-review-rounds"
 mkdir -p "$state" || exit 1
 
-# gh stub: prints the JSON in $GH_JSON.
 cat > "$tmp/gh" <<'EOF'
 #!/usr/bin/env bash
 n=0
@@ -77,8 +75,6 @@ if [ -n "${GH_STEAL_OWNER:-}" ] && [ "$n" -ge 2 ]; then printf '{"pid":1,"lane":
 if [ -n "${GH_JSON2:-}" ] && [ "$n" -ge 2 ]; then cat "$GH_JSON2"; else cat "$GH_JSON"; fi
 EOF
 chmod +x "$tmp/gh"
-# A lock-library wrapper that drops owner.json after a real acquire-wait of the
-# lock named in $OWNERLESS_FLAG, as when the owner.json write failed.
 cat > "$tmp/locklib" <<'EOF'
 #!/usr/bin/env bash
 bash "$REAL_LOCK" "$@"; rc=$?
@@ -90,13 +86,13 @@ exit "$rc"
 EOF
 chmod +x "$tmp/locklib"
 export REAL_LOCK="$REPO/scripts/lib/shared-branch-lock.sh"
-gh_json() { # <head> [cross] [state]
+gh_json() {
     printf '{"headRefName":"%s","headRefOid":"%s","isCrossRepository":%s,"state":"%s"}\n' \
         "$BRANCH" "$1" "${2:-false}" "${3:-OPEN}" > "$tmp/pr.json"
 }
 export GH_JSON="$tmp/pr.json"
 
-# Run the grant with the given extra env words, args in GR_ARGS.
+unset HIMMEL_CONSOLE_JUDGE_NOVERDICT
 run() { env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY \
     HANDOVER_DIR="$root" CLAUDE_CODE_SESSION_ID=sess-5058 \
     GRANT_ROUND_GH="$tmp/gh" GRANT_ROUND_PRIMARY="$prim" "$@" bash "$SCRIPT" "${GR_ARGS[@]}"; }
@@ -114,7 +110,7 @@ scope=$(
 ) || { echo "FAIL: cannot resolve the verdict scope"; exit 1; }
 vdir="$root/$scope/verdicts"
 
-reset_state() { # <round>
+reset_state() {
     mkdir -p "$state/feat"
     rm -f "$state"/feat/* "$state/grant-round.audit"
     printf '%s\n' "$1" > "$state/$BRANCH.round"
@@ -130,10 +126,8 @@ snap_state() {
 
 gh_json "$SHA_A"
 reset_state 3
-# state files live at $state/feat/x-grant.* (branch has a slash)
 before="$(snap_state)"
 
-# --- 1. refusals on the record ---------------------------------------------
 GR_ARGS=(501 "$SHA_A" qnone)
 rc=0; out=$(run 2>&1) || rc=$?
 check "no record refuses" "$rc" 4
@@ -163,19 +157,22 @@ rc=0; out=$(run 2>&1) || rc=$?
 check "record naming another branch refuses" "$rc" 4
 check "bad records change nothing" "$(snap_state)" "$before"
 
-# --- valid records for the rest ---------------------------------------------
 wv qgood NO-GO "$SHA_A" --pr 501 --branch "$BRANCH" --evidence-file "$evd/ev.md" >/dev/null 2>&1 || { echo "FAIL: cannot write qgood"; fails=$((fails+1)); }
 GR_ARGS=(501 "$SHA_A" qgood)
 
-# --- 2. worker / relay callers --------------------------------------------------
 rc=0; out=$(run HIMMEL_CONSOLE_LEG=1 2>&1) || rc=$?
 check "worker caller refuses" "$rc" 3
 contains "worker refusal says why" "$out" "worker"
+rc=0; out=$(run HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 2>&1) || rc=$?
+check "desk caller (LEG unset, marker set) refuses" "$rc" 3
+contains "desk caller refusal says worker" "$out" "worker"
+rc=0; out=$(run HIMMEL_CONSOLE_JUDGE=1 2>&1) || rc=$?
+check "judge caller (LEG and marker unset, JUDGE=1) refuses" "$rc" 3
+contains "judge caller refusal says worker" "$out" "worker"
 rc=0; out=$(run HIMMEL_CONSOLE_RELAY=1 2>&1) || rc=$?
 check "relay caller refuses" "$rc" 3
 check "worker/relay change nothing" "$(snap_state)" "$before"
 
-# --- 3. PR shape --------------------------------------------------------------
 gh_json "$SHA_B"
 rc=0; out=$(run 2>&1) || rc=$?
 check "PR head not NEW_HEAD refuses" "$rc" 15
@@ -188,7 +185,6 @@ check "closed PR refuses" "$rc" 12
 check "PR-shape refusals change nothing" "$(snap_state)" "$before"
 gh_json "$SHA_A"
 
-# --- 4. counter state ---------------------------------------------------------
 reset_state 2
 b2="$(snap_state)"
 rc=0; out=$(run 2>&1) || rc=$?
@@ -200,7 +196,6 @@ rc=0; out=$(run 2>&1) || rc=$?
 check "missing .head refuses" "$rc" 12
 reset_state 3
 
-# --- 4b. a race and two failures inside the grant ---------------------------
 b3="$(snap_state)"
 printf '{"headRefName":"%s","headRefOid":"%s","isCrossRepository":false,"state":"OPEN"}\n' "$BRANCH" "$SHA_B" > "$tmp/pr2.json"
 rm -f "$tmp/ghc"
@@ -222,8 +217,6 @@ for which in _grant-round-qid-scan "$BRANCH"; do
     check "owner-less $which refusal changes nothing" "$(snap_state)" "$b3"
 done
 rm -f "$tmp/ownerless.flag"
-# A lock reclaimed by a waiter while the in-lock gh read stalled: the grant must
-# notice before its renames, refuse 5 and change nothing.
 for which in feat-x-grant _grant-round-qid-scan; do
     reset_state 3
     rm -f "$tmp/ghc"
@@ -234,7 +227,6 @@ for which in feat-x-grant _grant-round-qid-scan; do
     check "lost $which lock changes nothing" "$(snap_state)" "$b3"
     check "lost $which lock leaves the counter at 3" "$(cat "$state/$BRANCH.round")" 3
     check "lost $which lock consumes no qid" "$([ -e "$state/$BRANCH.verdicts" ] && echo present || echo absent)" absent
-    # the thief's lock is not ours to release; clear it so the next row starts free
     rm -f "$ldir/owner.json"; rmdir "$ldir" 2>/dev/null
     for l in "$common"/himmel-cr-review-round/*.lock; do
         [ -d "$l" ] || continue
@@ -243,7 +235,6 @@ for which in feat-x-grant _grant-round-qid-scan; do
 done
 reset_state 3
 
-# --- 5. a valid record grants exactly one round ------------------------------
 rc=0; out=$(run 2>&1) || rc=$?
 check "valid record grants rc 0" "$rc" 0
 check "round drops to 2 (one round left before the cap)" "$(cat "$state/$BRANCH.round")" 2
@@ -254,7 +245,6 @@ check "one audit line" "$(wc -l < "$state/grant-round.audit" | tr -d ' ')" 1
 contains "audit names pr, head and record" "$(cat "$state/grant-round.audit")" "pr=501"
 contains "audit names the record" "$(cat "$state/grant-round.audit")" "qgood/judge"
 
-# --- 6. one record buys one round --------------------------------------------
 after="$(snap_state)"
 printf '3\n' > "$state/$BRANCH.round"
 rc=0; out=$(run 2>&1) || rc=$?
@@ -284,16 +274,15 @@ checko "6b control, no read token: the grant exits 0" "$rc" 0
 check "6b control: both PR reads log tok=main" "$(ttn '^tok=main argv=pr view 501 --json headRefName,headRefOid,isCrossRepository,state$')" 2
 check "6b control: no call logs tok=read" "$(ttn '^tok=read ')" 0
 
-# --- 7. the round-4 policy ------------------------------------------------------
 scores_f="$common/cr-critic-scores.jsonl"
-frow() { # <head> <severity> <verdict> [model]
+frow() {
     printf '{"kind":"finding","branch":"%s","head":"%s","model":"%s","finding_id":"c-1","severity":"%s","verdict":"%s","artifact":"diff","perspective":"off"}\n' \
         "$BRANCH" "$1" "${4:-codex}" "$2" "$3" >> "$scores_f"
 }
-arow() { # the critic reviewed <head> and raised nothing
+arow() {
     printf '{"kind":"avail","branch":"%s","head":"%s","model":"codex","status":"ok"}\n' "$BRANCH" "$1" > "$scores_f"
 }
-policy() { # <label> <qid> <GO|NO-GO> <name> <expected rc>
+policy() {
     reset_state 3
     wv "$2" "$3" "$SHA_A" --pr 501 --branch "$BRANCH" --judge "$4" --evidence-file "$evd/ev.md" >/dev/null 2>&1 || { echo "FAIL: cannot write $2"; fails=$((fails+1)); }
     GR_ARGS=(501 "$SHA_A" "$2")
@@ -326,7 +315,6 @@ arow "$SHA_B"
 policy "operator record grants after a clean head" qpolop2 GO operator 0
 rm -f "$scores_f"
 
-# --- 8. an adopter PR's record lives in the adopter's bucket -----
 reset_state 3
 wv qadopt NO-GO "$SHA_A" --pr 501 --branch "$BRANCH" --repo o/other-repo --evidence-file "$evd/ev.md" >/dev/null 2>&1 || { echo "FAIL: cannot write qadopt"; fails=$((fails+1)); }
 GR_ARGS=(501 "$SHA_A" qadopt)
@@ -346,7 +334,6 @@ GR_ARGS=(501 "$SHA_A" qadoptbr --repo o/other-repo)
 rc=0; out=$(run 2>&1) || rc=$?
 check "adopter record naming another branch refuses" "$rc" 4
 check "the branch refusal changes nothing" "$(cat "$state/$BRANCH.round")" 3
-# the PR itself is read from the adopter repo, not the checkout the script runs in
 reset_state 3
 ghlog="$tmp/gh-args.log"; : > "$ghlog"
 GR_ARGS=(501 "$SHA_A" qadopt --repo o/other-repo)

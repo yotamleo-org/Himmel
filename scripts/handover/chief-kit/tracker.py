@@ -40,10 +40,7 @@ import subprocess
 import time
 from datetime import datetime, timedelta, timezone
 from html import escape as esc
-import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib'))
-from env_alias import legacy_names_on
 
 MIRROR = LUNA = HANDOVERS = ''
 LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib')
@@ -76,7 +73,6 @@ def default_handovers(luna):
     return os.path.join(luna, 'handovers', slug, 'himmel')
 LAYERS = ['bugs', 'enhancements', 'features', 'misc', 'audit']
 VER_RE = re.compile(r'^v1\.0\.(\d+)([a-z]?)$')
-# the train is every v1.N.x: v1.0.x, the v1.1.x line (ex v1.0.2b..h) and the milestone minors v1.2.0+.
 TRAIN_RE = re.compile(r'^v1\.\d+\.\d+[a-z]?$')
 SKIP_RE = re.compile(r'HIMMEL-3882|/dashboard|/artifacts|backlog|\.bak|/graphify-out/')
 KEY_RE = re.compile(r'HIMMEL-\d+')
@@ -108,8 +104,6 @@ def plan_globs():
              if os.path.exists(p)])
 
 
-# a ticket is in progress when a live worker works it. A worker doc is HIMMEL-<n>-N<k>-*.md in the
-# bucket; it is live while its queue lock is held and fresh and its newest marker is not WRAPPED / HALTED.
 WORKER_SESSION_RE = re.compile(r'^HIMMEL-(\d+)-(N\d+[a-z]?)-.*\.md$')
 MARK_RE = re.compile(r'^- (?:\d{1,2}:\d{2}\s+)?(?:\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-BANK|PARKED-USAGE|RESUMED)(?:[^A-Za-z0-9_].*)?$')
 PR_RE = re.compile(r'\b(?:PR|READY|GO)\s+#?(\d{3,5})\b')
@@ -137,13 +131,13 @@ def held_docs():
             age = now - datetime.strptime(o.get('heartbeat', ''), '%Y-%m-%dT%H:%M:%SZ').replace(
                 tzinfo=timezone.utc).timestamp()
         except (ValueError, TypeError):
-            age = 0  # an unparsable heartbeat is fresh, as queue-lock.sh status reads it
+            age = 0
         if age <= ttl and o.get('handover'):
             out.add(os.path.realpath(o['handover']))
     return out
 
 
-MARKER_MEMO = None  # a dict while --emit-fp runs: live_legs and actuals both ask for the same docs
+MARKER_MEMO = None
 
 
 def leg_marker(path):
@@ -183,10 +177,8 @@ def _leg_marker(path):
 def manifest_workers(m):
     """The manifest's worker array: `workers`, else the pre-rename `legs` while legacy names are on."""
     w = m.get('workers')
-    if w is None and 'legs' in m and not legacy_names_on():
-        raise ValueError('fleet manifest carries the pre-rename legs array and the legacy-names switch is off')
-    if w is None:
-        w = m.get('legs')
+    if w is None and 'legs' in m:
+        raise ValueError('fleet manifest carries the pre-rename legs array')
     return w or []
 
 
@@ -294,9 +286,6 @@ def actuals():
     return out
 
 
-# who filed what. A worker doc's Results bullet saying "filed HIMMEL-m" spawned m from the worker's ticket; a
-# chief doc's OPERATOR bullet (not a RULING, IS AWAKE or ITEMS line) saying "Filed HIMMEL-m" makes m operator-directed.
-# Only the ticket key is read, never the bullet's clock time.
 FILED_RE = re.compile(r'(?i)\bfiled\s+((?:HIMMEL-\d+(?:\s*(?:,|\+|&|and)\s*)?)+)')
 OPER_RE = re.compile(r'^- (?:\d{1,2}:\d{2}\s+)?\**OPERATOR\b(?!\**\s*(?:RULINGS?|IS AWAKE|ITEMS)\b)')
 
@@ -320,7 +309,7 @@ def filings():
         for l in text.partition('\n## Results')[2].split('\n## ')[0].splitlines():
             if l.startswith('- '):
                 for k in filed_keys(l):
-                    if k > n:  # an origin is always the older ticket
+                    if k > n:
                         worker.setdefault(k, n)
     for p in sorted({p for d in (HANDOVERS, os.path.join(HANDOVERS, 'logs')) for w in ('console', 'chief')
                      for p in glob.glob(os.path.join(d, '*%s*.md' % w))}):
@@ -334,7 +323,6 @@ def filings():
     return worker, op
 
 
-# A description or title naming the ticket this one came from. The first hit by position wins; it must be older.
 ORIGIN_RE = re.compile(r'(?i)\[(HIMMEL-\d+)\s+follow-?up\]|(HIMMEL-\d+)\s+follow-?up|'
                        r'\b(?:deferred|spun out|split out|carved out|spawned|follow-?up|followup)\b'
                        r'(?:\s+(?:from|of|to|for|on))?[^\n.]{0,60}?(HIMMEL-\d+)|\bfrom\s+(HIMMEL-\d+)')
@@ -427,8 +415,6 @@ def plan_rules(meta):
 
     def emv(k):
         return em[k] if isinstance(em.get(k), (int, float)) else None
-    # Effort model B words the caps "a version holds < N" / "total mean load within X" and carries
-    # the bank rate as effort_model.bank_per_seq; the older wording still parses.
     return dict(tickets=val(r'(?:ticket count|version holds)\s*<\s*(\d+)'), total=val(r'total (?:mean )?load within\s*([\d.]+)'),
                 per=emv('bank_per_seq') if emv('bank_per_seq') is not None else val(r'effort_mid\s*x\s*([\d.]+)'),
                 seq=[float(x) for x in sm.groups()] if sm else None,
@@ -575,7 +561,6 @@ def num(key):
     return int(key.split('-')[1])
 
 
-# The Jira-first view keeps shipped and closed-without-shipping separate; either terminal field closes a ticket.
 BUCKETS = {'to do': 'todo', 'backlog': 'todo', 'in progress': 'prog', 'in review': 'rev', 'ci': 'ci', 'in ci': 'ci',
            'done': 'done', 'resolved': 'done', 'closed': 'wont', 'in public': 'done',
            'wont do': 'wont', "won't do": 'wont', 'wont fix': 'wont', "won't fix": 'wont'}
@@ -688,7 +673,6 @@ def jira_parity(tk, vers, cur):
     diff = [k for k in sorted(set(pg) | set(jr)) if k not in pg or k not in jr or rank[pg[k][0]] != rank[jr[k][0]]]
     if not diff:
         return 'parity: %s ok %s%s' % (v, page, tail)
-    # a page status earlier in the workflow than Jira's is the mirror trailing a live move; anything else is a real mismatch
     lag = all(k not in pg or (k in jr and rank[pg[k][0]] < rank[jr[k][0]]) for k in diff)
     names = ', '.join('HIMMEL-%d page %s jira %s' % (k, pg[k][1] if k in pg else '(absent)', jr[k][1] if k in jr else '(absent)')
                       for k in diff[:8]) + (' (+%d more)' % (len(diff) - 8) if len(diff) > 8 else '')
@@ -727,7 +711,7 @@ def jira_view(mir, workers, vers, prows, vnames, target=None):
     def future_done(t):
         return t['b'] == 'done' and cur >= 0 and t['v'] > cur and not vers[t['v']]['rel']
     placed, kept = {t['k'] for t in tk if not future_done(t)}, []
-    for t in tk:  # a Done ticket already counted in another version keeps that one, never a second row in the current
+    for t in tk:
         if future_done(t):
             if t['k'] in placed:
                 continue
@@ -770,8 +754,6 @@ def priority_groups(path):
 
 
 _KEYS = r'(HIMMEL-\d+(?:\s*(?:,(?:\s*and)?|and|\+)\s*HIMMEL-\d+)*)'
-# a ticket's own dependency line: `Depends on` / `Blocked by` at line start (after a list bullet), or a `Links:` line
-# naming one. Prose about another ticket, a quoted command and a negated mention never start a line with the phrase.
 _DEP_RE = re.compile(r'^\s*(?:[-*]\s+)?[*_]*(?:links\s*:.*?)?(?:depends\s+on|blocked[\s-]*by)[*_]*\s*:?[*_]*\s*' + _KEYS,
                      re.I | re.M)
 _AFTER_RE = re.compile(r'\bafter\s+' + _KEYS, re.I)
@@ -1136,7 +1118,7 @@ def bench(mir, rows, n_plan, act, seqm, erange):
         for n in ns:
             m = mir.get('HIMMEL-%d' % n)
             if m and bucket(m) == 'wont':
-                s['n'] -= 1  # closed without shipping: out of every count
+                s['n'] -= 1
                 continue
             s['done' if m and m['st'] == 2 else 'open'] += 1
             a = act.get(n)
@@ -1152,8 +1134,6 @@ def bench(mir, rows, n_plan, act, seqm, erange):
 
     def row(key, title, size, est, own, b, members, done, rs=None):
         tw = (own['wall'] if own else 0) + b['wall']
-        # the workers the ratio divides: the operator bundle counts only its estimated members. An undated worker adds no
-        # wall, so a ratio over any undated worker would understate the actual: it is left blank.
         workers, dated, rw = (rs['workers'], rs['dated'], rs['wall']) if rs else \
             ((own['workers'] if own else 0) + b['workers'], (own['dated'] if own else 0) + b['dated'], tw)
         mps = round(rw / est, 1) if est and rw and done and workers == dated else None
@@ -1695,7 +1675,7 @@ def operator_owed(handover_dir, chief_doc, version, opn, mir):
             [r if isinstance(r, OwedRow) else OwedRow(r, 'chief') for r in chief_owes], holds_unread)
 
 
-POOL_HOLD_ACT = "record the operator's words (O- record) or a near wake=, or dispatch it"
+POOL_HOLD_ACT = "record the operator's words (O- record) or a live wake (pr:, done: with a live owner), or dispatch it"
 
 
 def pool_hold_items(chief_doc, opn):
@@ -1725,7 +1705,7 @@ def pool_hold_items(chief_doc, opn):
         elif cls == 'invalid':
             ctx, act = '%s: %s' % (verb, r.get('reason')), POOL_HOLD_ACT
         elif cls in ('no-authority', 'unchecked'):
-            ctx = '%s since %s chief generations, with no operator words and no wake' % (verb, r.get('age_gen') or 1)
+            ctx = '%s since %s chief generations, with no operator words and no live holder' % (verb, r.get('age_gen') or 1)
             ctx, act = (ctx if cls == 'no-authority' else '%s (unchecked: %s)' % (ctx, r.get('reason'))), POOL_HOLD_ACT
         elif cls == 'authority':
             ctx, act = '%s on the operator\'s words: "%s"' % (verb, r.get('words')), 'none, unless the words do not say this'
@@ -1822,7 +1802,7 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
     for k in sorted(opn, key=order.get):
         mcols.setdefault(jcol[k], []).append(k)
     par = column_parity(version, mcols)
-    chains = [ch for ch in chains if not WAITING_CHAIN_RE.search(ch['name'])]  # Waiting on you is derived below, never hand-kept
+    chains = [ch for ch in chains if not WAITING_CHAIN_RE.search(ch['name'])]
     chains = [ch for ch in chains if any(version in mir.get(st.get('key', ''), {}).get('fv', []) for st in ch['steps'])]
     merged = sum(1 for ch in chains for st in ch['steps'] if step_state(st) == 'merged')
     chains = [dict(ch, steps=[st for st in ch['steps'] if step_state(st) != 'merged']) for ch in chains]
@@ -2123,7 +2103,7 @@ def main():
         if not os.path.isdir(MIRROR):
             raise SystemExit('tracker: --mirror-dir %s is not a directory' % MIRROR)
         fp0 = ''
-        if a.plan_dir:  # the tick reads tracker= from this page's .fp, the same value --emit-fp derives
+        if a.plan_dir:
             ROOT, LUNA = os.path.abspath(a.plan_dir), os.path.abspath(a.luna_root)
             VERSIONS = os.path.abspath(a.versions_file) if a.versions_file else MIRROR + '.versions.tsv'
             HANDOVERS = os.path.abspath(a.handovers) if a.handovers else default_handovers(LUNA)
@@ -2136,7 +2116,6 @@ def main():
             chains_mtime = os.path.getmtime(a.chains_file) if a.chains_file else None
         except (OSError, ValueError):
             raise SystemExit('tracker: --chains-file %s is unreadable' % a.chains_file)
-        # the drain line is the file's trailing {"drain": "..."} row, not a chain
         drain = ' '.join(c['drain'] for c in chains if isinstance(c, dict) and isinstance(c.get('drain'), str) and 'steps' not in c)
         chains = [c for c in chains if not (isinstance(c, dict) and 'drain' in c and 'steps' not in c)]
         repo = a.repo or origin_repo()
@@ -2164,11 +2143,11 @@ def main():
     HANDOVERS = os.path.abspath(a.handovers) if a.handovers else default_handovers(LUNA)
     if a.emit_fp:
         global MARKER_MEMO
-        MARKER_MEMO = {}  # one short-lived process reads each worker doc's marker once
+        MARKER_MEMO = {}
         print(fingerprint())
         return
     t0 = time.time()
-    fp0 = fingerprint()  # taken before any input is read, so an edit mid-render leaves the page STALE, never falsely ok
+    fp0 = fingerprint()
     S =os.path.join(ROOT, 'stage3')
     meta = json.load(open(os.path.join(S, 'meta.json'), encoding='utf-8'))
     mir = read_mirror()
@@ -2188,9 +2167,7 @@ def main():
         for r in read_tsv(p)[1]:
             if (r.get('impact') or '').isdigit():
                 impact[r['key']] = int(r['impact'])
-    # a ticket's group is its Jira Sector, read from the mirror; no plan theme, overlay or label feeds it.
     theme = {k: m['sector'] or '(no sector)' for k, m in mir.items()}
-    # user-facing impact (stage1 explain), readiness + T-shirt range (stage2).
     for p in sorted(glob.glob(os.path.join(ROOT, 'stage1', 'C??.explain.tsv'))):
         for r in read_tsv(p)[1]:
             uimp[r['key']] = clip(r.get('user_impact') or '', 400)
@@ -2207,10 +2184,7 @@ def main():
     seqm = dict(zip(('XS', 'S', 'M', 'L', 'XL'), rules['seq'] or []))
 
     def fields(k, sl='', mid=0.0):
-        # P[14] issue_plain; P[15] the ticket's load in bank: effort_mid x per, or only its slice when planning comes first.
-        # Under an effort model the placer's effort_mid already is the slice's mean (overrun included), so it is used as is.
         ld = None if rules['per'] is None else round((seqm.get(sl, 0) if sl and not rules['model'] else mid) * rules['per'], 4)
-        # the ticket's own plain Impact block wins; the stage1 explain sidecar is the fallback.
         pi = clip((mir.get(k) or {}).get('impact', ''), 400)
         return [pi or uimp.get(k, ''), erange.get(k, ''), ready.get(k), impact.get(k), sl, plain.get(k, ''), ld]
     themes = sorted(set(theme.values()) | {'(no sector)'})
@@ -2237,7 +2211,7 @@ def main():
         if m and bucket(m) == 'wont':
             continue
         lay = r.get('layer') or 'misc'
-        fl = 1 if (m and m['fv'] and r['version'] not in m['fv']) else 0  # drift
+        fl = 1 if (m and m['fv'] and r['version'] not in m['fv']) else 0
         rows.append([num(k), clip(m['title'] if m else '(not in mirror)', 62),
                      m['st'] if m else 0, vidx[r['version']], LAYERS.index(lay) if lay in LAYERS else 3,
                      tidx[theme.get(k, '(no sector)')], round(float(r['effort_mid'] or 0), 1), fl,
@@ -2260,7 +2234,6 @@ def main():
             continue
         unpl.append([num(r['key']), clip(m['title'] if m else '', 60), m['st'] if m else 0,
                      clip(r['reason'], 60)])
-    # parked closures stay visible (evidence = the reason); other closure flags are not shown.
     for r in read_tsv(os.path.join(S, 'closures.tsv'))[1]:
         if r['close_flag'] != 'park-ns':
             continue
@@ -2271,7 +2244,7 @@ def main():
                      clip(r.get('close_evidence', ''), 70)])
 
     upd = max((m['upd'] for m in mir.values()), key=lambda u: utc_dt(u) or datetime.min.replace(tzinfo=timezone.utc), default='')
-    nothm = sum(1 for r in rows if r[5] == tidx['(no sector)'] and r[2] != 2)  # open only
+    nothm = sum(1 for r in rows if r[5] == tidx['(no sector)'] and r[2] != 2)
     seq = rules['seq']
     jv, ru = read_versions(VERSIONS, mir)
     split = bool(a.out_done or a.out_future or a.target_version)
@@ -2297,9 +2270,9 @@ def main():
     for p in pages:
         p['kb'] = kanban(p['JT'], jv, p['JC'], a.jira_base_url, p['JW'], p['JF'], mir)
     for t in jt:
-        del t['ln']  # the card line is static HTML above; keep it out of the page data
+        del t['ln']
     p90 = meta.get('version_p90_fw') if isinstance(meta.get('version_p90_fw'), dict) else {}
-    act = actuals()  # before ATS below: it sets ACT_NEWEST
+    act = actuals()
     bn, bop, bun = bench(mir, rows, n_plan, act, seqm, erange)
     write_bench(OUT + '.bench.tsv', bn, bop, bun)
     data = dict(gen=datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'), mir=utc_stamp(upd),
@@ -2317,16 +2290,16 @@ def main():
     for p in pages:
         d = dict(data, P=p['P'], N=p['N'], DR=p['DR'], U=p['U'], JT=p['JT'], JC=p['JC'], JN=p['JN'], JA=p['JA'], JW=p['JW'],
                  **{k: v for k, v in p['x'].items() if v is not None})
-        if p['kind'] in ('focus', 'future'):  # the accuracy tables are the Done page's
+        if p['kind'] in ('focus', 'future'):
             d.update(BN=[], BOP=None, BUN=None, ACT={})
         blob = json.dumps(d, separators=(',', ':'), ensure_ascii=False).replace('<', '\\u003c')
-        html = re.sub(r'__DATA__|__KANBAN__', lambda m: blob if m.group(0) == '__DATA__' else p['kb'], TEMPLATE)  # one pass: no re-scan of ticket text
+        html = re.sub(r'__DATA__|__KANBAN__', lambda m: blob if m.group(0) == '__DATA__' else p['kb'], TEMPLATE)
         os.makedirs(os.path.dirname(p['path']), exist_ok=True)
         open(p['path'], 'w', encoding='utf-8').write(html)
         if p['path'] == OUT:
             open(OUT + '.fp', 'w', encoding='utf-8').write(fp0 + '\n')
     outp = OUT
-    unp = sum(1 for r in rows if r[7] == 2 and r[2] != 2)  # open only
+    unp = sum(1 for r in rows if r[7] == 2 and r[2] != 2)
     drift = sum(1 for r in rows if r[7] == 1)
     dif = done_in_future(mir, read_versions(VERSIONS, mir, False)[0], ru)
     cov = sum(1 for r in rows[:n_plan] if r[8])

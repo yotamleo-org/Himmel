@@ -156,12 +156,12 @@ Decision 850: only `ciguard=OVER:concurrent-jobs` holds a dispatch (`monitors.md
    `bash {{REPO}}/scripts/lib/qmd-bounded.sh query -c luna "prior art"`.
 2. **Collision check:** queued workers' files must be disjoint (**single-writer**).
 3. **Name an explicit model**; raise *effort* before tier.
-4. Launch: `setsid nohup bash "{{KIT}}/headed-arm-worker.sh" --profile worker-impl --fleet "<this file's stem>.fleet.json"
+4. Launch: `since=$(date +%s)`, then `setsid nohup bash "{{KIT}}/headed-arm-worker.sh" --profile worker-impl --fleet "<this file's stem>.fleet.json"
    <session-name> "<brief>" <signal-file> <deadline-epoch> <log> <model>
-   >>"<log>.launcher.out" 2>&1 &`. Then touch `<signal-file>` and run
-   `bash "{{KIT}}/launch-confirm.sh" <session-name> <log>`. Never report the
-   worker as running until it prints `LAUNCH-CONFIRMED`. A refusal lands as a
-   `LAUNCH-REFUSED` line in `<log>` and in this inbox. `--no-profile` replaces `--profile` when the brief pastes the preface.
+   >>"<log>.launcher.out" 2>&1 &`. Touch `<signal-file>`, run
+   `bash "{{KIT}}/launch-confirm.sh" --since "$since" <session-name> <log>` (tool timeout 250000 ms).
+   Report it running only on `LAUNCH-CONFIRMED`. A refusal is a
+   `LAUNCH-REFUSED` line in `<log>` and this inbox. `--no-profile` replaces `--profile` when the brief pastes the preface.
 5. Record the launch log path.
 6. File every follow-up with `jira create --follow-up-of <KEY>`.
 
@@ -214,7 +214,7 @@ bare `clean.sh` sweep for a worker. long-running.txt: `run_in_background` (a sho
 
 - **Operator messages are additive**; pivot only on a halt or redirect. [prose]
 - **Before idling**, disposition every listed/dropped key: dispatch, slice, close or
-  question. In `## Live state`: `pool-disposition: <KEY> slice|close|question|hold|park <named target> [authority=|wake=]` (target: key, PR n, decision n). [prose]
+  question. In `## Live state`: `pool-disposition: <KEY> slice|close|question|hold|park <named target> [authority=|wake=pr:<n>|wake=done:<KEY>]` (target: key, PR n, decision n; a date holds nothing). [prose]
 - **A worker's BLOCKED, permission prompt, or question comes to the chief first** —
   say so in every brief. **One session = one worktree.** [prose]
 - **Impacted suites, not directory sweeps:** a brief names every suite

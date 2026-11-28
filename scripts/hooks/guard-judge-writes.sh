@@ -78,7 +78,6 @@ if [ "${HIMMEL_CONSOLE_JUDGE:-}" != "1" ]; then
 fi
 
 deny() {
-    # deny <rule> <fragment>
     local reason
     reason=$(printf '%s' "judge write-deny: $1 ($2) — a judge reports by SendMessage and writes only its verdict, its own doc and its cache scratch" | jq -Rs . 2>/dev/null) \
         || reason='"judge write-deny: denied"'
@@ -102,8 +101,6 @@ if ! tool=$(printf '%s' "$input" | jq -r '.tool_name | select(type == "string") 
 fi
 [ -n "$tool" ] || deny "unparseable-payload" "no tool_name"
 
-# has_word <word>... — true if any listed word is a whole word of $words,
-# bare or as the last component of a path (/usr/bin/git counts as git).
 has_word() {
     local w t
     for w in "$@"; do
@@ -115,15 +112,11 @@ has_word() {
     return 1
 }
 
-# resolve <abs-path> — physical path; a missing final component resolves
-# through its existing parent. Returns 1 when neither resolves.
 resolve() {
     local p="$1" parent leaf r
     # prim-ok: the plugin installs without scripts/lib, so prim.sh is absent; a missing-leaf fallback below needs the raw readlink exit status
     r=$(readlink -f -- "$p" 2>/dev/null) && [ -n "$r" ] && { printf '%s\n' "$r"; return 0; }
     case "$p" in */) return 1 ;; esac
-    # A symlink readlink could not resolve is dangling past a missing parent:
-    # its own path says nothing about where a write would land.
     [ -L "$p" ] && return 1
     leaf="${p##*/}"
     parent="${p%/*}"
@@ -135,11 +128,6 @@ resolve() {
     printf '%s\n' "$r/$leaf"
 }
 
-# first_off_list <prog> <pattern>... — prints the first word right after a
-# <prog> word that matches no <pattern>; a flag there passes only as -v,
-# --version, -h or --help, and the word after it is checked the same way, so
-# a global flag's value is never read as the subcommand. Prints nothing when
-# every <prog> word passes or ends the text.
 first_off_list() {
     local prog=$1 t a want=0 ok
     shift
@@ -190,7 +178,6 @@ case "$tool" in
         cmd=$(printf '%s' "$input" | jq -r '.tool_input.command' 2>/dev/null) \
             || deny "unparseable-payload" "cannot read command"
 
-        # Words: split on whitespace and shell separators, quotes dropped.
         words=$(printf '%s' "$cmd" | tr ';|&()<>`"'"'"'\n\t\r' '             ')
         if [ "$subagent_judge" = 1 ]; then
             package_fetch
@@ -261,8 +248,6 @@ case "$tool" in
         case "$resolved" in
             "$cache"/*) exit 0 ;;
         esac
-        # judge-dir.sh's /tmp/claude-<uid>/j<PR> scratch and the session
-        # scratchpad.
         tmpscratch=$(resolve "/tmp/claude-$(id -u 2>/dev/null)") || tmpscratch=""
         if [ -n "$tmpscratch" ]; then
             case "$resolved" in
@@ -271,9 +256,6 @@ case "$tool" in
         fi
         if [ -n "${HANDOVER_DIR:-}" ]; then
             root=$(resolve "$HANDOVER_DIR") || deny "write-outside" "handover root does not resolve"
-            # The launched judge's own doc and qid: headed-arm-worker.sh
-            # --judge exports both. A missing or malformed binding allows nothing
-            # under the handover root.
             own_doc=""
             case "${HIMMEL_CONSOLE_JUDGE_DOC:-}" in
                 /*) own_doc=$(resolve "$HIMMEL_CONSOLE_JUDGE_DOC") || own_doc="" ;;

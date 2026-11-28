@@ -13,7 +13,6 @@ ok()   { echo "  ok   - $1"; }
 bad()  { echo "  FAIL - $1" >&2; fails=$((fails+1)); }
 check(){ if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
-# --- fixture: a fresh "vault" with the overlay source + a base _CLAUDE.md ---
 VAULT="$(mktemp -d 2>/dev/null || mktemp -d -t salus)"
 trap 'rm -rf "$VAULT"' EXIT
 mkdir -p "$VAULT/_profiles"
@@ -38,26 +37,15 @@ check "posture names Antigravity/agy as a trusted interactive processor" "grep -
 check "posture keeps API-key Gemini denied" "grep -qi 'API-key Gemini' '$VAULT/_CLAUDE.md'"
 check "no repo-local .agents/hooks.json installed" "[ ! -e '$VAULT/.agents/hooks.json' ] && [ ! -d '$VAULT/.agents' ]"
 
-# skin archive ships schema-only (header + separator, ZERO data rows)
 _datarows="$(grep -cE '^\| 20[0-9][0-9]-' "$VAULT/_skin-photo-archive.md" 2>/dev/null || true)"
 check "skin archive has ZERO data rows" "[ \"\${_datarows:-0}\" -eq 0 ]"
 
-# PHI-free: the shipped overlay/template must contain NONE of the operator's
-# personal/PHI literals. The literal list lives OUTSIDE the repo (the leak
-# denylist, default ~/.claude/himmel-leak-denylist.txt) so no real PHI is
-# committed here — an old hardcoded canary list (a real name +
-# medications) once leaked into this very test. Skipped (with a note) when the
-# denylist is absent.
 _denylist="${HIMMEL_LEAK_DENYLIST:-$HOME/.claude/himmel-leak-denylist.txt}"
 if [ -f "$_denylist" ]; then
   _phi_hit=0
-  # `|| [ -n "$_t" ]`: process a final line with no trailing newline too, so the
-  # last denylist term is never silently skipped (this is a security canary).
   while IFS= read -r _t || [ -n "$_t" ]; do
-    _t="${_t%%$'\r'}"                       # strip CR (Windows-edited denylist)
+    _t="${_t%%$'\r'}"
     case "$_t" in ''|\#*) continue ;; esac
-    # Substring (not -w): a PHI canary should catch the token ANYWHERE; this also
-    # matches the PowerShell twin's -SimpleMatch semantics (twins in lockstep).
     if grep -rFiq -- "$_t" "$VAULT/.claude" "$VAULT/_skin-photo-archive.md" "$VAULT/.salus-profile" 2>/dev/null; then
       _phi_hit=1; break
     fi
@@ -68,7 +56,6 @@ else
 fi
 
 echo "== idempotency: re-apply must NOT overwrite operator content =="
-# operator adds a real data row + a second settings sentinel + a customized .salus
 printf '| 2026-01-02 | hands | active | x | **eczema** | note |\n' >> "$VAULT/_skin-photo-archive.md"
 printf '{"_sentinel":"do-not-clobber"}\n' > "$VAULT/.claude/settings.json"
 printf 'operator-customized\n' > "$VAULT/.salus"
@@ -95,8 +82,6 @@ check "a stray .agents/hooks.json is left untouched" "[ -f '$VAULT/.agents/hooks
 rm -rf "$VAULT/.agents"
 
 echo "== egress floor BEHAVIOR (the structural PHI floor must actually DENY, not just exist) =="
-# CR Critical: assert the installed hook's exit codes per tool, so a
-# regression that inverted a deny-arm would fail loudly instead of passing green.
 HOOK="$VAULT/.claude/hooks/block-cloud-egress.sh"
 egress_exit() { printf '%s' "$1" | bash "$HOOK" >/dev/null 2>&1; echo $?; }
 e_web="$(egress_exit '{"tool_name":"WebFetch"}')"
@@ -121,6 +106,25 @@ check "egress ALLOWS localhost obsidian (exit 0)" "[ '$e_obs' = 0 ]"
 check "egress ALLOWS benign Skill (exit 0)" "[ '$e_skillok' = 0 ]"
 check "egress ALLOWS benign bash (exit 0)" "[ '$e_benign' = 0 ]"
 check "egress DENIES the gemini-subagent tool (exit 2)" "[ '$e_gsub' = 2 ]"
+
+echo "== which floor loads for which harness =="
+check "O1 the floors addendum is appended once and names the agy floor" "[ \"\$(grep -c 'salus-posture-floors' '$VAULT/_CLAUDE.md')\" -eq 1 ] && grep -q 'block-agy-salus-egress.sh' '$VAULT/_CLAUDE.md'"
+FLV="$(mktemp -d 2>/dev/null || mktemp -d -t salusf)"
+[ -d "$FLV" ] || { bad "mktemp for the floors vault failed"; exit 1; }
+mkdir -p "$FLV/_profiles"; cp -R "$TEMPLATE_ROOT/_profiles/salus" "$FLV/_profiles/salus"
+printf '# base\n\n<!-- salus-posture-block -->\nold posture\n\n<!-- salus-posture-agy -->\nold agy update\n' > "$FLV/_CLAUDE.md"
+apply_salus_overlay "$FLV" || bad "apply on a vault holding the agy block returned non-zero"
+apply_salus_overlay "$FLV" || bad "re-apply on a vault holding the agy block returned non-zero"
+check "O2 a vault holding the agy block gets the floors addendum once, with its supersedes line" "[ \"\$(grep -c 'salus-posture-floors' '$FLV/_CLAUDE.md')\" -eq 1 ] && grep -q 'This supersedes' '$FLV/_CLAUDE.md'"
+rm -rf "$FLV"
+check "O3 the installed egress hook drops the Claude-only prose" "! grep -q 'ONLY processor' '$HOOK' && ! grep -q 'non-Anthropic' '$HOOK'"
+check "O3 the installed egress hook names the agy floor in its header" "sed -n '1,/^set /p' '$HOOK' | grep -q 'block-agy-salus-egress.sh'"
+e_ws="$(egress_exit '{"tool_name":"WebSearch"}')"
+e_curlx="$(egress_exit '{"tool_name":"Bash","tool_input":{"command":"curl x"}}')"
+check "O3 the egress hook still DENIES WebSearch and curl (exit 2)" "[ '$e_ws' = 2 ] && [ '$e_curlx' = 2 ]"
+check "O4 the medic skill points at the floors addendum, no non-Anthropic wording" "grep -q '_CLAUDE.salus-floors.md' '$VAULT/.claude/skills/medic/SKILL.md' && ! grep -q 'non-Anthropic' '$VAULT/.claude/skills/medic/SKILL.md'"
+check "O5 the overlay README lists the floors addendum" "grep -q '_CLAUDE.salus-floors.md' '$TEMPLATE_ROOT/_profiles/salus/README.md'"
+check "O6 the HARD-BLOCKS bullet says it is for Claude sessions" "grep 'HARD-BLOCKS' '$VAULT/_CLAUDE.md' | grep -q 'for Claude sessions'"
 
 echo "== error path: apply against a dir with no overlay must fail =="
 NOOV="$(mktemp -d 2>/dev/null || mktemp -d -t noov)"

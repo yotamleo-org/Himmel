@@ -56,8 +56,9 @@ file name for a tree-wide name scan to count:
 What the classifier keeps, because a line-based check can recognise it: the leading
 comment block of a file before its first code line (purpose, usage, exit codes); a
 license or copyright line; a lint suppression directive (`shellcheck`, `eslint`,
-`prettier-ignore`, `@ts-…`, `noqa`, `type: ignore`, `pylint`, and the `<name>-ok:`
-markers this repo's own lints read); a comment carrying an `http(s)` link; a `/** */`
+`oxlint`, `prettier-ignore`, `@ts-…`, `noqa`, `type: ignore`, `pylint`, the leak-gate
+markers `leak-allow`, `leak-pattern-allow` and `gitleaks:allow`, and the `<name>-ok:`,
+`old-term-ok`, `billed-exempt:` and `promoted-ok` markers this repo's own lints read); a comment carrying an `http(s)` link; a `/** */`
 doc block. There is no keep marker. A comment about behaviour forced by an external
 dependency, platform or protocol stays by carrying the link to that constraint.
 Detection is line-based: a heredoc body and a Python triple-quoted string are skipped;

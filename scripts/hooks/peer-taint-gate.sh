@@ -55,7 +55,7 @@
 
 S="${HOME:-}/.himmel/peer-bridge"
 C="${HOME:-}/.config/himmel/peer-bridge"
-if [ ! -e "$S" ] && [ ! -e "$C" ]; then exit 0; fi # guard:inert
+if [ ! -e "$S" ] && [ ! -e "$C" ]; then exit 0; fi
 
 LC_ALL=C
 export LC_ALL
@@ -72,7 +72,6 @@ canon_dir() {
 }
 
 under() {
-    # under PATH PREFIX: PATH is PREFIX or below it. An empty PREFIX matches nothing.
     [ -n "$2" ] || return 1
     case "$1" in "$2"|"$2"/*) return 0 ;; esac
     return 1
@@ -113,7 +112,6 @@ path_floor() {
 }
 
 himmel_root() {
-    # The primary checkout peers.json records; empty when absent or not a plain absolute path.
     local r
     r=$(jq -r '.himmelRoot | if type == "string" then . else empty end' "$C/peers.json" 2>/dev/null) || r="" # swallow-ok: no readable root means no shape matches, the deny side
     case "$r" in /*) ;; *) r="" ;; esac
@@ -126,7 +124,7 @@ shape() {
     local re_read='^[a-z0-9-]+( --thread [0-9]+)?( --ack [A-Za-z0-9]+)?$'
     local re_send="^[a-z0-9-]+ (--kind (status|info) |--kind answer --reply-to [0-9]+ )--text '[^']+'\$"
     [ -n "$root" ] || return 0
-    case "$cmd" in *[[:cntrl:]]*) return 0 ;; esac # guard:ctl
+    case "$cmd" in *[[:cntrl:]]*) return 0 ;; esac
     pre_r="bun $root/scripts/peer-bridge/read.ts "
     pre_s="bun $root/scripts/peer-bridge/send.ts "
     case "$cmd" in
@@ -163,7 +161,7 @@ main() {
 
     Sc=$(canon_dir "$S")
     Cc=$(canon_dir "$C")
-    path_floor # guard:floor
+    path_floor
 
     root=""
     if [ "$tool" = Bash ] || [ "$tool" = Monitor ]; then
@@ -185,7 +183,7 @@ main() {
             if [ -e "$f" ]; then restricted=1; fi
         done
     fi
-    if [ -n "${PEER_DESK:-}" ]; then restricted=1; fi # guard:desk
+    if [ -n "${PEER_DESK:-}" ]; then restricted=1; fi
 
     if [ -n "${PEER_DESK:-}" ] && [ "$tool" != Bash ]; then
         deny "a peer desk runs only Bash (read.ts and one-line send.ts); tool $tool is denied"

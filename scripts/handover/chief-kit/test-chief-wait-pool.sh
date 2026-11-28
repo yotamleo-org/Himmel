@@ -22,7 +22,7 @@ WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
-check() { # <name> <expected> <actual>
+check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
 
@@ -48,18 +48,14 @@ export STUB
 export HIMMEL_CORE_CHECK_BATCH=off
 export CHIEF_WAIT_TICK="$STUB/tick.sh" CHIEF_WAIT_USAGE="$STUB/bank.sh"
 export CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000
-# the re-probe cadence is seconds here; the default is 30 minutes
 export CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1 CHIEF_WAIT_PAUSED_REPROBE_SEC=0
-# a re-probe is cut after a second here; the default is two minutes
 export CHIEF_WAIT_REPOOL_TIMEOUT=1
 printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/off.sh"
 printf '#!/usr/bin/env bash\nexit 2\n' > "$STUB/budget-off.sh"
-# the underfilled orphan-pr check reads gh; a clean no-op keeps these cases off the real one
 export CHIEF_WAIT_PAGE_CMD="$STUB/off.sh" CHIEF_WAIT_BUDGET="$STUB/budget-off.sh" CHIEF_WAIT_ORPHAN="$STUB/off.sh"
 export WAIT_SWEEP_CMD="$STUB/off.sh" WAIT_FOCUS_CMD="$STUB/off.sh"
 export HIMMEL_DENIAL_ACK_DIR="$WORK/acks"
 export HIMMEL_RELEASE_STATE_DIR="$WORK/no-release-declared"
-# the core gate always asks the jira CLI (scripts/jira/dist is untracked, absent in CI): a fixture stand-in calls every key NOT-CORE
 mkdir -p "$WORK/stub-jira"
 cat > "$WORK/stub-jira/index.js" <<'STUBEOF'
 const a = process.argv.slice(2);
@@ -68,8 +64,6 @@ else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(
 STUBEOF
 export NEXT_DISPATCH_JIRA_CLI="$WORK/stub-jira/index.js"
 
-# The pool stub: each priority-pool call is counted; pool.rows is the pool, absent means
-# empty, pool.fail makes the call fail with no output.
 cat > "$STUB/dispatch.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s %s\n' "${NEXT_DISPATCH_DEADLINE:-unset}" "$*" >> "$STUB/deadlines"
@@ -93,7 +87,6 @@ calls() { if [ -f "$STUB/calls" ]; then wc -l < "$STUB/calls" | tr -d ' '; else 
 wakes() { grep -c '^WAKE underfilled' "$1" 2>/dev/null; }
 
 new_inbox() { mkdir -p "$WORK/$1/consoles"; : > "$WORK/$1/consoles/c.md"; printf '%s' "$WORK/$1/consoles/c.md"; }
-# arm <inbox> <outfile> <seconds>: one foreground arm that exits on a wake or after <seconds> (rc 124)
 arm() { timeout "$3" bash "$WAIT" "$1" --workers "N1.md" > "$2" 2>/dev/null; rc=$?; }  # gnu-ok: Linux-only kit; pipefail-ok: none set
 ticks() { if [ -f "$STUB/ticks" ]; then wc -l < "$STUB/ticks" | tr -d ' '; else echo 0; fi; }
 arm_quiet() {
@@ -127,9 +120,6 @@ wait "$tick_pid"
 check "(10977) a tick still running is not counted, a finished one is" "0:1" "$tick_mid:$(( $(ticks) - tick_t0 ))"
 rm -f "$STUB/stall" "$STUB/stalled"
 
-# --- (8197) digest and urgent worker changes -------------------------------------------
-# Removing the buffer splits three housekeeping events; putting BLOCKED in that
-# buffer delays a worker who needs a ruling. Keep setup isolated from pool rows.
 housekeeping_cases() (
     local digest_rc
     export HOUSEKEEPING_DIGEST_SECS=2 WAIT_SWEEP_SEC=1 CHIEF_WAIT_BOARD_STALE_MIN=0
@@ -273,8 +263,6 @@ EOF
     timeout 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/readrecover.out" 2> "$WORK/readrecover.err"; digest_rc=$?
     check '(8197) the next arm delivers the retained payload after reads recover' '0:1:1' "$digest_rc:$(grep -c '^WAKE housekeeping' "$WORK/readrecover.out"):$(grep -c '^tick .*retained-payload' "$WORK/readrecover.out")"
 
-    # A pool-unresolved or unowned-prs wake is housekeeping unless its value changed since the last
-    # digest: first sight and a changed set wake at once, an unchanged repeat joins the digest.
     sed 's/capacity=UNDERFILLED:7/capacity=ok/' "$STUB/tick.line" > "$STUB/okcap.line"
     cat > "$STUB/okcap-tick.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -312,8 +300,6 @@ EOF
     check '(8934) a PR joining the unowned set joins the digest, no wake' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/unhk3.out"):$(grep -c '^unowned-prs #2575:14m,#2600:15m' "$I.wait.housekeeping")"
     unset CHIEF_WAIT_UNOWNED_REWAKE_MIN
 
-    # The digest signature is the whole wake, not the unresolved lines alone: a capacity move to
-    # UNDERFILLED, or a new dispatchable key, wakes at once even while the unresolved set is unchanged.
     sed 's/capacity=UNDERFILLED:7/capacity=ok/' "$STUB/tick.line" > "$STUB/okcap.line"
     printf '# disposition HIMMEL-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
     I="$(new_inbox poolcap)"
@@ -353,7 +339,6 @@ if [ "${1:-}" = housekeeping ]; then
     exit "$?"
 fi
 
-# --- (rp) the pool grows from empty during one streak ------------------------------------
 I="$(new_inbox rp)"
 arm "$I" "$WORK/rp1.out" 6
 check "(rp) the streak's first sample wakes with the empty pool" "0" "$rc"
@@ -404,7 +389,6 @@ printf 'LOCAL\tHIMMEL-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
 arm "$I" "$WORK/rp9.out" 6
 check "(rp) and regrowing from that empty pool wakes again (rc 0)" "0" "$rc"
 
-# --- (rp-cad) the re-probe cadence: a young marker is not probed, a due probe restarts the clock ----
 I="$(new_inbox rpcad)"
 CHIEF_WAIT_UNDERFILL_REPOOL_SEC=3600 arm "$I" "$WORK/rpcad1.out" 6
 check "(rp-cad) the streak's first sample wakes at once (rc 0)" "0" "$rc"
@@ -425,17 +409,13 @@ check "(rp-cad) an unchanged pool never wakes (rc 124)" "124" "$rc"
 check "(rp-cad) a due probe with no change restarts the clock: probed at least once" "yes" "$([ "$n" -ge 1 ] && echo yes)"
 check "(rp-cad) and not on every tick of the next 9 s (at most 3 probes, got $n)" "yes" "$([ "$n" -le 3 ] && echo yes)"
 
-# --- (rp-ok) capacity back to ok ends the streak: the next streak wakes at once --------------
 sed 's/ capacity=[^ ]*/ capacity=ok/' "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"
 arm "$I" "$WORK/rpok1.out" 3
 sed 's/ capacity=[^ ]*/ capacity=UNDERFILLED:7/' "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"
 arm "$I" "$WORK/rpok2.out" 6
 check "(rp-ok) a new streak after capacity=ok wakes at once (rc 0)" "0" "$rc"
 
-# Replay 10-25: 52 To Do, 34 dropped (15 collision, 10 BLOCKED, 3 residual,
-# 2 blocker, 2 label, 1 platform, 1 type), plus four in-flight tickets.
-# A drop reason alone must not silence a ticket that needs the chief's decision.
-rm -f "$STUB/pool.rows"  # the replay pool lists no row: a row left by (rp-cad) would keep an underfilled wake awake (9181)
+rm -f "$STUB/pool.rows"
 : > "$STUB/dispositions"
 for n in $(seq 1 56); do
     case "$n" in
@@ -459,12 +439,10 @@ check '(replay) BLOCKED keys are named by class' 1 "$(grep -c "^# pool-unresolve
 check '(replay) listed but undispatched keys remain unresolved' 1 "$(grep -c "^# pool-unresolved listed $KP-35 " "$WORK/replay1.out")"
 arm "$I" "$WORK/replay2.out" 4
 check '(replay) an unchanged unresolved set joins the digest on the bounded cadence, no wake (8197)' 0:1 "$(grep -c '^WAKE ' "$WORK/replay2.out"):$(grep -c '^pool-unresolved ' "$I.wait.housekeeping")"
-# Capacity is no excuse for silently dropping the open pool.
 sed 's/ capacity=[^ ]*/ capacity=ok/' "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"
 I="$(new_inbox replayfull)"
 timeout 12 bash "$WAIT" "$I" --doc "$WORK/replay-chief.md" --workers N1.md > "$WORK/replayfull.out" 2>/dev/null; rc=$?
 check '(replay) a full fleet still wakes on an unresolved version pool' 1 "$(grep -c '^WAKE pool-unresolved' "$WORK/replayfull.out")"
-# Explicit chief decisions clear only keys they actually name.
 {
     printf '# chief\n\n## Live state\n'
     for n in $(seq 16 28) $(seq 31 52); do printf 'pool-disposition: HIMMEL-%s question operator decision 268\n' "$n"; done
@@ -477,7 +455,6 @@ I="$(new_inbox replaydoneunderfill)"
 timeout 4 bash "$WAIT" "$I" --doc "$WORK/replay-chief.md" --workers N1.md > "$WORK/replaydoneunderfill.out" 2>/dev/null; rc=$?
 check '(replay) a fully dispositioned pool also stays quiet when underfilled' 124 "$rc"
 
-# --- (tf) a failing tick never masks the pool: no sample, still a pool-unresolved wake ---
 : > "$STUB/tick.fail"
 printf '# chief\n\n## Live state\npool-disposition: HIMMEL-16 question operator decision 268\n\n## Results\n' > "$WORK/tf-chief.md"
 printf '# disposition HIMMEL-16 classification BLOCKED: needs slicing\n# disposition HIMMEL-77 listed LOCAL\n' > "$STUB/dispositions"
@@ -519,13 +496,12 @@ w2_record() {
     READINESS_NOW_EPOCH=1800000000 HIMMEL_RELEASE_STATE_DIR="$W1/rel" bash "$HERE/readiness.sh" append v1 HIMMEL-8001 c --evidence x --blocker HIMMEL-8102 --by fixture --mirror "$W1/mirror/HIMMEL" > /dev/null 2>&1
     READINESS_NOW_EPOCH=1800000000 HIMMEL_RELEASE_STATE_DIR="$W1/rel" bash "$HERE/readiness.sh" append v1 HIMMEL-8002 d --evidence x --by fixture --mirror "$W1/mirror/HIMMEL" > /dev/null 2>&1
 }
-w2_wait() { # <inbox name> <seconds> [doc]
+w2_wait() {
     NEXT_DISPATCH_MIRROR="$W1/mirror/HIMMEL" HIMMEL_RELEASE_STATE_DIR="$W1/rel" READINESS_NOW_EPOCH=1800007200 timeout "$2" bash "$WAIT" "$(new_inbox "$1")" --doc "${3:-$W1/chief.md}" --workers N1.md > "$WORK/$1.out" 2> /dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
 }
 printf '# chief\n\n## Live state\npool-disposition: HIMMEL-9001 question operator decision 268\n\n## Results\n' > "$W1/chief-u.md"
 w2_record
 printf 'LOCAL\tHIMMEL-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
-# the underfilled form: both ruled keys leave the unresolved set, the pool still lists a row
 printf '# dropped from v1: 3 of 3 To Do (listed 3)\n# disposition HIMMEL-8001 listed LOCAL\n# disposition HIMMEL-8002 listed LOCAL\n# disposition HIMMEL-9001 listed LOCAL\n' > "$STUB/dispositions"
 w2_wait w2-under 8 "$W1/chief-u.md"
 check '(W2) the underfilled wake carries the block heading' 1 "$(grep -c '^# readiness rows in v1' "$WORK/w2-under.out")"
@@ -550,9 +526,8 @@ w3_arm w3-norec 8
 check '(W3) without the record the same pool wakes once as well, with no held line' "0:1:0" "$rc:$(grep -c '^WAKE ' "$WORK/w3-norec.out"):$(grep -c '^# readiness' "$WORK/w3-norec.out")"
 rm -f "$STUB/dispositions" "$STUB/pool.rows"
 
-# --- (rp-real) the waiter's pool output is the hand run's, drop summary included -----------
 M="$WORK/mirror/HIMMEL"; mkdir -p "$M"
-mk() { # <key> <labels json> <title> <body>
+mk() {
     printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "x"\npriority: "Medium"\nlabels: %s\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# %s: %s\n\n## Description\n\n%s\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n' \
         "$1" "$2" "$1" "$3" "$4" > "$M/$1.md"
 }
@@ -563,7 +538,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$WORK/gh"
 # shellcheck disable=SC2016  # the stub body is literal text, expanded when the stub runs
 printf '#!/usr/bin/env bash\nfor k in "$@"; do printf "%%s\\tLOCAL-NATIVE\\tstub\\n" "$k"; done\n' > "$WORK/classify"
 chmod +x "$WORK/gh" "$WORK/classify"
-printf '{"schema":1,"legs":[]}\n' > "$WORK/fleet.json"
+printf '{"schema":1,"workers":[]}\n' > "$WORK/fleet.json"
 printf '# chief\n\n## Live state\n\n- priority: \n' > "$WORK/chief.md"
 export NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify"
 export TICKET_STATUS_STATE_DIR="$WORK/ts-none" HIMMEL_ADMISSIONS_LEDGER="$WORK/ledger-none.jsonl"
@@ -576,10 +551,9 @@ check "(rp-real) the pool in the wake block equals a hand run with the same flag
 check "(rp-real) the hand run lists the pool head" "1" "$(printf '%s\n' "$hand" | grep -c "$KP-1	")"
 check "(rp-real) the wake block carries the drop summary once (a declared release runs no second pass)" "1" "$(grep -c '^# dropped from v1.0.1: 0 of 2 To Do (none)' "$WORK/rpreal.out")"
 
-# --- (rp-workers) a live worker's ticket stays out of the pool: --workers-from reaches the dispatcher ---
 mk HIMMEL-3 '["ps3-blocker"]' "second pool head" "Edit scripts/lib/gamma.sh only."
 printf '# worker\n' > "$WORK/HIMMEL-1-held-worker.md"
-printf '{"schema":1,"legs":[{"label":"held","doc":"%s"}]}\n' "$WORK/HIMMEL-1-held-worker.md" > "$WORK/fleet-held.json"
+printf '{"schema":1,"workers":[{"label":"held","doc":"%s"}]}\n' "$WORK/HIMMEL-1-held-worker.md" > "$WORK/fleet-held.json"
 hand="$(bash "$HERE/next-dispatchable.sh" --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WORK/fleet-held.json" </dev/null 2>/dev/null)"
 I="$(new_inbox rplegs)"
 timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet-held.json" > "$WORK/rplegs.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
@@ -587,18 +561,16 @@ check "(rp-workers) the hand run keeps the held worker's ticket out of the pool"
 check "(rp-workers) and lists the other pool head" "1" "$(printf '%s\n' "$hand" | grep -c "$KP-3	")"
 check "(rp-workers) the pool in the wake block equals that hand run" "$hand" "$(sed '1,2d;/^# version backlog/,$d;/^# rows left in /,$d;/^# disposition /d;/^# pool-unresolved /d;/^# dispatchable in /d' "$WORK/rplegs.out")"
 
-# --- 9335 WP1, WP2: the waiter's two passes while a sibling manifest cannot be read ---
-# The fleet is readable (the stub tick succeeds and reads capacity=UNDERFILLED), one sibling manifest is not; a logging wrapper shows which passes ran.
 TAB="$(printf '\t')"; WPD="$WORK/wp9335"; WPLOG="$WPD/dispatch.log"; mkdir -p "$WPD"; : > "$WPLOG"
 cat > "$WPD/dispatch-log.sh" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >> "$WPLOG"
 exec bash "$HERE/next-dispatchable.sh" "\$@"
 EOF
-wp_rows() { printf '%s\n' "$1" | grep -cE "^(LOCAL|LOCAL\\?|CLOUD|DESIGN|SERIES|RESUME|NEXT-TIER|STACKABLE)${TAB}" || true; }  # rows of a kind that lists work
+wp_rows() { printf '%s\n' "$1" | grep -cE "^(LOCAL|LOCAL\\?|CLOUD|DESIGN|SERIES|RESUME|NEXT-TIER|STACKABLE)${TAB}" || true; }
 WPOWN="$WPD/HIMMEL-nextleg-2026-11-18A-wp.fleet.json"
 WPSIB="$WPD/HIMMEL-nextleg-2026-11-17A-wp.fleet.json"
-printf '{"schema":1,"legs":[{"label":"held","doc":"%s"}]}\n' "$WORK/HIMMEL-1-held-worker.md" > "$WPOWN"
+printf '{"schema":1,"workers":[{"label":"held","doc":"%s"}]}\n' "$WORK/HIMMEL-1-held-worker.md" > "$WPOWN"
 printf 'not json\n' > "$WPSIB"
 WP_LINE="# owner unknown: the chief on HIMMEL-nextleg-2026-11-17A-wp (manifest HIMMEL-nextleg-2026-11-17A-wp.fleet.json unreadable)"
 : > "$WPLOG"
@@ -613,7 +585,6 @@ check "9335 WP1.a: the wake block lists no ticket row" "0" "$(wp_rows "$(cat "$W
 check "9335 WP1.a: the dispatcher ran once" "1" "$(wc -l < "$WPD/wp1a.log" | tr -d ' ')"
 check "9335 WP1.a: and that call is the priority-pool pass" "1" "$(grep -c -- '--priority-pool-only' "$WPD/wp1a.log" || true)"
 check "9335 WP1.a: the pool in the wake block equals a hand run of pass 1's flags" "$hand" "$(sed '1,2d;/^# version backlog/,$d;/^# rows left in /,$d;/^# disposition /d;/^# pool-unresolved /d;/^# dispatchable in /d' "$WPD/wp1a.out")"
-# WP1.b, WP1.c: a named manifest that is missing or not JSON gives the same withheld lists in both passes (hand runs)
 for wp_kind in missing unreadable; do
     if [ "$wp_kind" = missing ]; then wp_man="$WPD/no-such-wp.fleet.json"; else wp_man="$WPD/bad-wp.fleet.json"; printf 'not json\n' > "$wp_man"; fi
     wp_id=WP1.b; [ "$wp_kind" = missing ] || wp_id=WP1.c
@@ -624,7 +595,6 @@ for wp_kind in missing unreadable; do
     check "9335 $wp_id: pass 1 holds one owner-unknown line naming the manifest as $wp_kind" "1" "$(printf '%s\n' "$wp_p1" | grep -cF -- "# owner unknown: the fleet (manifest $(basename "$wp_man") $wp_kind)" || true)"
     check "9335 $wp_id: pass 2 holds one owner-unknown line naming the manifest as $wp_kind" "1" "$(printf '%s\n' "$wp_p2" | grep -cF -- "# owner unknown: the fleet (manifest $(basename "$wp_man") $wp_kind)" || true)"
 done
-# WP2: pass 2 runs (a mirror whose version is released has no drop summary) and withholds the version backlog too
 mkdir -p "$WPD/mirror2" && cp -R "$M" "$WPD/mirror2/HIMMEL"
 printf 'v1.0.1\ttrue\t2026-01-01\n' > "$WPD/mirror2/HIMMEL.versions.tsv"
 : > "$WPLOG"
@@ -880,7 +850,6 @@ check "(stale-repool-real) inside the repool bound (${st_secs}s)" yes "$([ "$st_
 check "(stale-repool-real) the rows file holds the dispatcher's rows" yes "$(grep -q 'HIMMEL-.*stale-gh$' "$I.wait.ghpausedrows" 2>/dev/null && echo yes)"
 pkill -f "cw-files-$st_tag" 2>/dev/null
 
-# --- (lp) the plain current-version rows are pool rows: 2 labelled heads and 5 plain tickets fill 7 of 7 ----
 M="$WORK/mirror-lp/HIMMEL"; mkdir -p "$M"
 mk HIMMEL-1 '["ps3-blocker"]' "pool head one" "Edit scripts/lib/alpha.sh only."
 mk HIMMEL-3 '["ps3-blocker"]' "pool head two" "Edit scripts/lib/gamma.sh only."
@@ -895,15 +864,12 @@ check "(lp) every plain current-version To Do row is listed" "5" "$(grep -c "^LO
 check "(lp) a pool row is not listed twice" "1" "$(grep -c "^LOCAL.$KP-1	" "$WORK/lp.out")"
 check "(lp) a full pool runs no second pass, so the wake line carries no dispatchable count" "WAKE pool-unresolved capacity=UNDERFILLED:7 pool=7/0/0/7" "$(head -n1 "$WORK/lp.out")"
 
-# --- (8134) the plain current-version rows are pool rows: one heading names the version, no
-# dispatchable row is a disposition line, and no tier-4 drop line reaches the wake ----
 check "(8134) the current-version rows sit under one '# dispatchable in <version>' heading" "1" "$(grep -c '^# dispatchable in v1.0.1' "$WORK/lp.out")"
 check "(8134) the heading comes before the first ticket row" "yes" "$([ "$(grep -n '^# dispatchable in v1.0.1' "$WORK/lp.out" | head -n1 | cut -d: -f1)" -lt "$(grep -n '^LOCAL' "$WORK/lp.out" | head -n1 | cut -d: -f1)" ] && echo yes)"
 check "(8134) no listed row is printed as a disposition line" "0" "$(grep -c '^# disposition .* listed ' "$WORK/lp.out")"
 check "(8134) no ticket is dropped as outside the priority pool" "0" "$(grep -c 'outside the priority pool' "$WORK/lp.out")"
 check "(8134) a full pool prints no version backlog" "0" "$(grep -c '^# version backlog' "$WORK/lp.out")"
 
-# a labelled pool row of a later version comes after the current version's rows, under its own heading
 M="$WORK/mirror-lp2/HIMMEL"; mkdir -p "$M"
 for n in 10 11; do mk "HIMMEL-$n" '[]' "plain task $n" "Edit scripts/lib/plain$n.sh only."; done
 mk HIMMEL-20 '["ps3-blocker"]' "labelled later version" "Edit scripts/lib/later20.sh only."
@@ -915,8 +881,7 @@ timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.
 check "(8134) the current-version rows are listed before the later-version pool row" "HIMMEL-10,HIMMEL-11,HIMMEL-20" "$(grep '^LOCAL' "$WORK/lp2.out" | cut -f2 | paste -sd, -)"
 check "(8134) the later-version pool row has its own heading after the current one" "yes" "$([ "$(grep -n '^# dispatchable in v1.0.1' "$WORK/lp2.out" | head -n1 | cut -d: -f1)" -lt "$(grep -n '^# dispatchable in other versions' "$WORK/lp2.out" | head -n1 | cut -d: -f1)" ] && echo yes)"
 
-# --- (6604) a RESUME-HELD line is not a pool key: the pool signature ignores it ----------------
-export CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh"  # the sections above re-point it at the real dispatcher
+export CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh"
 rm -f "$STUB/dispositions"
 printf 'LOCAL\tHIMMEL-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
 I="$(new_inbox rh)"
@@ -929,13 +894,12 @@ check "(6604) the pool was re-probed with the RESUME-HELD line in it" "yes" "$([
 check "(6604) a RESUME-HELD line does not change the pool signature: no re-wake (rc 124)" "124" "$rc"
 rm -f "$STUB/pool.rows"
 
-# --- (6604) pool-stale= wakes once per newly stale disposition key ----------------------------
-stale_line() { # <pool-stale value>
+stale_line() {
     sed "s/capacity=UNDERFILLED:7/capacity=ok pool-stale=$1/" "$STUB/tick.line.orig" > "$STUB/tick.line"
 }
 cp "$STUB/tick.line" "$STUB/tick.line.orig"
-export CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh"  # the sections above re-point it at the real dispatcher
-rm -f "$STUB/pool.rows" "$STUB/dispositions" "$STUB/pool.fail" "$STUB/pool.slow" "$STUB/pool.partial"  # an empty, resolved pool: only pool-stale= can wake here
+export CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh"
+rm -f "$STUB/pool.rows" "$STUB/dispositions" "$STUB/pool.fail" "$STUB/pool.slow" "$STUB/pool.partial"
 I="$(new_inbox st)"
 stale_line '1:HIMMEL-7120'
 arm "$I" "$WORK/st1.out" 15
@@ -972,12 +936,11 @@ stale_line '1:HIMMEL-7120'
 arm "$I" "$WORK/st6.out" 15
 check "(6604) a key that left and rejoined wakes again" "WAKE pool-stale HIMMEL-7120" "$(head -n1 "$WORK/st6.out")"
 
-# a tick that omits the field (a timeout or a failed gh read) or says skip keeps the marker
 I="$(new_inbox st2)"
 stale_line '1:HIMMEL-7120'
 arm "$I" "$WORK/sm1.out" 15
 check "(6604) the first stale key wakes (rc 0)" "0" "$rc"
-sed 's/capacity=UNDERFILLED:7/capacity=ok/' "$STUB/tick.line.orig" > "$STUB/tick.line"  # no pool-stale field at all
+sed 's/capacity=UNDERFILLED:7/capacity=ok/' "$STUB/tick.line.orig" > "$STUB/tick.line"
 arm_quiet "$I" "$WORK/sm2.out" 4
 check "(6604) a tick without the field never wakes (rc 124)" "124" "$rc"
 check "(6604) a tick without the field keeps the marker" "yes" "$([ -e "$I.wait.stale" ] && echo yes)"
@@ -988,7 +951,6 @@ stale_line '1:HIMMEL-7120'
 arm_quiet "$I" "$WORK/sm4.out" 4
 check "(6604) the key reported before the gap does not re-wake after it (rc 124)" "124" "$rc"
 
-# a partial read (a key plus ?) merges into the marker and never shrinks it
 I="$(new_inbox st3)"
 stale_line '1:HIMMEL-7120,?'
 arm "$I" "$WORK/sp1.out" 15
@@ -1024,7 +986,7 @@ rf_wakes() { grep '^WAKE ' "$1" | paste -sd'|' -; }
 printf 'ABC-2\tR-1\tname the operator words for ABC-2\t1\nABC-5\tR-2\tthe ask needs decision 9\t1\nABC-6\tR-4\tother\t0\n' > "$rf_tsv"
 rf_line '3:ABC-2@R-1,ABC-5@R-2'
 I="$(new_inbox rf)"
-date -u +%Y-%m-%d > "$I.wait.refused.day"  # a digest already went out today: only the operator pairs wake here
+date -u +%Y-%m-%d > "$I.wait.refused.day"
 rf_arm "$I" "$WORK/rf1.out" 15
 check "(9853) one wake per new operator refused ask: one line per pair, naming key, ruling and fix" \
     "WAKE rm-refused ABC-2@R-1 — fix: name the operator words for ABC-2|WAKE rm-refused ABC-5@R-2 — fix: the ask needs decision 9" \
@@ -1078,8 +1040,6 @@ check "S1b: a tick line without chief-placed= or ask-apart= reads no tsv (rc 124
 unset TICK_STATE_DIR
 cp "$STUB/tick.line.orig" "$STUB/tick.line"
 
-# --- (8170) versionless operator work: the pool line reads INTAKE:<m>, and the wake names the
-# candidates and the one command that files their INTAKE requests ----
 export CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh"
 rm -f "$STUB/pool.fail" "$STUB/pool.slow" "$STUB/pool.partial" "$STUB/calls"
 printf 'LOCAL\tHIMMEL-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
@@ -1095,7 +1055,6 @@ I="$(new_inbox nointake)"
 arm "$I" "$WORK/nointake.out" 8
 check "(8170) a pool with no intake candidate prints no INTAKE command" "0" "$(grep -c '^# INTAKE: ' "$WORK/nointake.out")"
 
-# --- (8336) no open version: the intake line names the keys, and the wake prints no --to command ----
 for form in 'no-version-line:# intake 2: HIMMEL-901 HIMMEL-902' 'old-line:# intake 2 for no open version: HIMMEL-901 HIMMEL-902'; do
     printf 'LOCAL\tHIMMEL-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
     printf '%s\n' "${form#*:}" > "$STUB/pool.intake"
@@ -1104,7 +1063,6 @@ for form in 'no-version-line:# intake 2: HIMMEL-901 HIMMEL-902' 'old-line:# inta
     check "(8336) $form: the wake names the intake keys" "1" "$(grep -c "^# intake 2.*$KP-901 $KP-902" "$WORK/nov-${form%%:*}.out")"
     check "(8336) $form: the wake prints no INTAKE command and no --to value" "0" "$(grep -c -e '^# INTAKE: ' -e '--to ' "$WORK/nov-${form%%:*}.out")"
 done
-# a version name with a space still gets its INTAKE command
 printf 'LOCAL\tHIMMEL-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
 printf '%s\n' '# intake 2 for v1.2 beta: HIMMEL-901 HIMMEL-902' > "$STUB/pool.intake"
 I="$(new_inbox spacever)"
@@ -1112,10 +1070,6 @@ arm "$I" "$WORK/spacever.out" 8
 check "(8336) a version name with a space still gets the INTAKE command, shell-quoted as one --to argument" "1" "$(grep -c -F -e '--to v1.2\ beta ' "$WORK/spacever.out")"
 rm -f "$STUB/pool.intake" "$STUB/pool.rows"
 
-# --- (8349 P-A) stacked-series pool rows: a SERIES row names its tickets in field 3, tick.sh prints them as
-# `# pool-keys`, and the waiter reads that line for the pool signature, the pool view and the second pass.
-# RED control (pre-change waiter): the SERIES keys are missing from the signature (a changed series never re-wakes),
-# from dispatchable=, and no row is classed SERIES.
 export CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh"
 rm -f "$STUB/pool.fail" "$STUB/pool.slow" "$STUB/pool.partial" "$STUB/pool.intake" "$STUB/dispositions" "$STUB/pass2.rows"
 printf 'LOCAL\tHIMMEL-9001\tMedium\tv1\tfirst\tfiles=a.sh\nSERIES\tLOCAL\tHIMMEL-9101,HIMMEL-9102\tHigh\tv1\tfiles=s.sh\n' > "$STUB/pool.rows"
@@ -1130,7 +1084,6 @@ printf 'LOCAL\tHIMMEL-9001\tMedium\tv1\tfirst\tfiles=a.sh\nSERIES\tLOCAL\tHIMMEL
 arm "$I" "$WORK/series3.out" 15
 check "(8349) a series whose tickets changed wakes (rc 0)" "0" "$rc"
 
-# a SERIES row only in the second pass is counted and listed once; one the pool already holds is not listed twice
 printf 'LOCAL\tHIMMEL-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
 printf 'LOCAL\tHIMMEL-9001\tMedium\tv1\tfirst\tfiles=a.sh\nSERIES\tLOCAL\tHIMMEL-9201,HIMMEL-9202\tHigh\tv2\tfiles=t.sh\n' > "$STUB/pass2.rows"
 I="$(new_inbox seriespass2)"
@@ -1143,7 +1096,6 @@ I="$(new_inbox seriesboth)"
 arm "$I" "$WORK/seriesboth.out" 8
 check "(8349) a series row in both passes is not repeated in the version backlog" "0" "$(sed -n '/^# version backlog/,$p' "$WORK/seriesboth.out" | grep -c '^SERIES')"
 
-# (spec I2) a pool with no series row prints byte for byte what the pre-change waiter printed (golden captured at base)
 printf 'LOCAL\tHIMMEL-9001\tMedium\tv1\tfirst\tfiles=a.sh\nLOCAL\tHIMMEL-9002\tMedium\tv1\tsecond\tfiles=b.sh\n' > "$STUB/pool.rows"
 printf 'LOCAL\tHIMMEL-9001\tMedium\tv1\tfirst\tfiles=a.sh\nLOCAL\tHIMMEL-9005\tLow\tv2\tlater\tfiles=e.sh\n' > "$STUB/pass2.rows"
 I="$(new_inbox golden)"
@@ -1152,7 +1104,6 @@ check "(8349) a pool with no series row is byte-identical to the base golden" "s
 check "(9181) the underfilled wake line names the dispatchable keys its count is of" "WAKE underfilled capacity=UNDERFILLED:7 pool=? dispatchable=3 keys=HIMMEL-9001,HIMMEL-9002,HIMMEL-9005" "$(head -n1 "$WORK/golden.out")"
 rm -f "$STUB/pool.rows" "$STUB/pass2.rows"
 
-# --- (9181) keys= on every wake that lists work, a carried disposition never silences an underfilled fleet, a failed second pass is named
 rm -f "$STUB/pass2.fail"
 printf 'LOCAL\tHIMMEL-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
 printf '# disposition HIMMEL-9001 listed LOCAL\n# disposition HIMMEL-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
@@ -1415,6 +1366,76 @@ check '(10944 C5) the same value is queued once' 1 "$(grep -c '^close-candidate 
 hh_line FULL 'close-cand=HIMMEL-102,HIMMEL-103'
 arm_quiet "$I" "$WORK/hh-c5c.out" 8
 check '(10944 C5) a changed value is queued again, still without a wake' '124:2' "$rc:$(grep -c '^close-candidate ' "$I.wait.housekeeping" 2>/dev/null)"
+
+du="$WORK/du"; DUM="$du/mirror/HIMMEL"; mkdir -p "$du/rel/v1.1.3" "$du/state" "$du/quota" "$DUM"
+printf '{}\n' > "$du/rel/v1.1.3/release.json"
+printf 'v1.1.3\tfalse\t\n' > "$du/mirror/HIMMEL.versions.tsv"
+printf '{"lastSync":"2026-11-22T11:00:00Z"}\n' > "$DUM/.cursor.json"
+: > "$du/open.tsv"; printf '{"schema":1,"workers":[]}\n' > "$du/manifest.json"
+du_now=2026-11-22T12:00:00Z du_stem=HIMMEL-nextleg-2026-11-22DU-roadmap-chief
+du_doc="$du/$du_stem.md"; du_file="$du/state/pool-holds-$du_stem.json"
+du_mk() { printf '%s\n' '# chief' '' 'release: v1.1.3' '' '## Live state' "$@" '' '## Results' > "$du_doc"; }
+du_rows() { local k; for k in "$@"; do printf '# disposition HIMMEL-%s listed LOCAL\n' "$k"; done > "$STUB/dispositions"; }
+cat > "$du/gh" <<'EOF'
+#!/usr/bin/env bash
+[ "$(cat "$DU_GH/gh.mode")" = ok ] || exit 1
+printf '{"data":{"repository":{"p5002":{"__typename":"PullRequest","state":"%s"}}}}\n' "$(cat "$DU_GH/gh.state")"
+EOF
+chmod +x "$du/gh"; printf 'ok\n' > "$du/gh.mode"; printf 'OPEN\n' > "$du/gh.state"
+sed 's/capacity=UNDERFILLED:7/capacity=ok/' "$STUB/tick.line" > "$STUB/du.line"
+printf '#!/usr/bin/env bash\ncat "%s/du.line"\n' "$STUB" > "$STUB/du-tick.sh"
+du_env() { env TICK_NOW="$du_now" TICK_STATE_DIR="$du/state" HIMMEL_RELEASE_STATE_DIR="$du/rel" NEXT_DISPATCH_MIRROR="$DUM" \
+    TICK_GH_CMD="$du/gh" HIMMEL_QUOTA_DIR="$du/quota" JIRA_PROJECT_KEY="$KP" DU_GH="$du" "$@"; }
+du_holds() {
+    jq -n --arg t "$du_now" '{ts: $t, status: "OK", asks_operator_keys: [], words_records: []}' > "$du/state/release-state-$du_stem.json"
+    du_env bash "$HERE/tick.sh" --pool-holds --doc "$du_doc" --open-prs "$du/open.tsv" --workers-from "$du/manifest.json" > /dev/null 2>&1
+}
+du_arm() {
+    du_env CHIEF_WAIT_TICK="$STUB/du-tick.sh" HOUSEKEEPING_DIGEST_SECS=30 timeout "$2" bash "$WAIT" "$du_inbox" --doc "$du_doc" --workers N1.md > "$1" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit
+}
+du_wakes() { printf '%s:%s' "$rc" "$(grep -c '^WAKE ' "$1")"; }
+
+du_inbox="$(new_inbox du-arrive)"
+du_mk "pool-disposition: HIMMEL-301 hold x wake=pr:5002"; du_rows 301
+du_holds; du_arm "$WORK/du-a1.out" 6
+check '(10775 arrival) a line held by an open pr: wake gives no pool-unresolved wake' '124:0' "$(du_wakes "$WORK/du-a1.out")"
+printf 'MERGED\n' > "$du/gh.state"; du_holds; du_arm "$WORK/du-a2.out" 8
+check '(10775 arrival) the PR merging wakes once, naming the key' '0:1:1' "$(du_wakes "$WORK/du-a2.out"):$(grep -c 'HIMME[L]-301' "$WORK/du-a2.out")"
+du_holds; du_arm "$WORK/du-a3.out" 6
+check '(10775 arrival) the unchanged re-run does not wake' '124:0' "$(du_wakes "$WORK/du-a3.out")"
+
+du_inbox="$(new_inbox du-date)"
+du_mk "pool-disposition: HIMMEL-7006 hold HIMMEL-7006 wake=date:2026-11-24 (AY 11-22, v1.1.3 cut chain)" \
+    "pool-disposition: HIMMEL-9917 slice HIMMEL-9917 wake=date:2026-11-23 (AY 11-22 AU audit: audit the code rows)" \
+    "pool-disposition: HIMMEL-8620 slice decision 1210 wake=date:2026-11-23 - split follow-up HIMMEL-10713"
+du_rows 7006 9917 8620
+du_holds; du_arm "$WORK/du-d1.out" 8
+check '(10775 date-only) the D1 lines wake once, listing the no-authority keys and not the sliced key' '0:1:1:1:0' \
+    "$(du_wakes "$WORK/du-d1.out"):$(grep -c '^# pool-unresolved no-authority HIMME[L]-7006 ' "$WORK/du-d1.out"):$(grep -c '^# pool-unresolved no-authority HIMME[L]-9917 ' "$WORK/du-d1.out"):$(grep -c 'HIMME[L]-8620' "$WORK/du-d1.out")"
+du_holds; du_arm "$WORK/du-d2.out" 6
+check '(10775 date-only) the same tick re-run does not wake' '124:0' "$(du_wakes "$WORK/du-d2.out")"
+
+du_inbox="$(new_inbox du-flap)"
+du_mk "pool-disposition: HIMMEL-302 hold x wake=pr:5002"; du_rows 302; printf 'OPEN\n' > "$du/gh.state"
+du_fl=""
+for du_r in 1:fail 2:fail 3:ok 4:ok; do
+    printf '%s\n' "${du_r#*:}" > "$du/gh.mode"; du_holds; du_arm "$WORK/du-f${du_r%%:*}.out" 6
+    du_fl="${du_fl:+$du_fl }$(du_wakes "$WORK/du-f${du_r%%:*}.out")"
+    printf '%s\n' "$(DOC='' du_env bash "$HERE/tick.sh" --pool-dispositions --doc "$du_doc" < "$STUB/dispositions" 2>/dev/null | grep '^# pool-unresolved ')" > "$WORK/du-f${du_r%%:*}.blk"
+done
+check '(10775 flap) run 1: the unread PR reads unchecked' 1 "$(grep -c '^# pool-unresolved unchecked HIMME[L]-302 PR 5002 unread: ' "$WORK/du-f1.blk")"
+check '(10775 flap) run 2: the same block' "$(cat "$WORK/du-f1.blk")" "$(cat "$WORK/du-f2.blk")"
+check '(10775 flap) runs 3 and 4: the read recovers, the line is decided: an empty block' ':' "$(cat "$WORK/du-f3.blk"):$(cat "$WORK/du-f4.blk")"
+check '(10775 flap) fail, fail, ok, ok wakes once, on run 1' '0:1 124:0 124:0 124:0' "$du_fl"
+
+du_inbox="$(new_inbox du-aged)"
+du_mk "pool-disposition: HIMMEL-303 hold x wake=date:2026-11-25"; du_rows 303
+du_holds; touch -d '31 minutes ago' "$du_file"; du_arm "$WORK/du-h1.out" 8  # gnu-ok: Linux-only kit
+check '(10775 aged) a holds file 31 min old wakes once, its give-up line unchecked' '0:1:1' \
+    "$(du_wakes "$WORK/du-h1.out"):$(grep -c '^# pool-unresolved unchecked HIMME[L]-303 the holds file is older than 30 min: ' "$WORK/du-h1.out")"
+touch -d '35 minutes ago' "$du_file"; du_arm "$WORK/du-h2.out" 6  # gnu-ok: Linux-only kit
+check '(10775 aged) the same file at 35 min does not wake again (H5: a stable reason)' '124:0' "$(du_wakes "$WORK/du-h2.out")"
+rm -f "$STUB/dispositions"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

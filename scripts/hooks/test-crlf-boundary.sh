@@ -47,26 +47,26 @@ command -v jq >/dev/null 2>&1 || { printf 'SKIP: jq not installed\n'; exit 0; }
 
 PASS=0
 FAIL=0
-SEEN=""     # hooks this suite actually exercised, for the completeness guard
+SEEN=""
 
 pass() { printf '  PASS: %s\n' "$1"; PASS=$((PASS + 1)); }
 fail() { printf '  FAIL: %s\n' "$1"; [ $# -ge 2 ] && printf '        %s\n' "$2"; FAIL=$((FAIL + 1)); }
 
 CR="$(printf '\r')"
 
-# _rc <hook> <tool> <cmd> [env-assign...] -> the hook's exit code.
 _rc() {
     local hook="$1" tool="$2" cmd="$3"; shift 3
     local json
     json=$(printf '{"tool_name":%s,"tool_input":{"command":%s}}' \
         "$(printf '%s' "$tool" | jq -Rs .)" "$(printf '%s' "$cmd" | jq -Rs .)")
-    # A hook that reads the session transcript gets one when a row sets CRLF_TP.
     if [ -n "${CRLF_TP:-}" ]; then
         json=$(printf '%s' "$json" | jq -c --arg t "$CRLF_TP" '. + {transcript_path:$t}')
     fi
-    # A hook that tells a subagent from the main session gets an agent_id when a row sets CRLF_AGENT.
     if [ -n "${CRLF_AGENT:-}" ]; then
         json=$(printf '%s' "$json" | jq -c --arg a "$CRLF_AGENT" '. + {agent_id:$a}')
+    fi
+    if [ -n "${CRLF_CWD:-}" ]; then
+        json=$(printf '%s' "$json" | jq -c --arg c "$CRLF_CWD" '. + {cwd:$c}')
     fi
     if [ $# -gt 0 ]; then
         printf '%s' "$json" | env "$@" bash "$SCRIPT_DIR/$hook.sh" >/dev/null 2>&1
@@ -76,10 +76,8 @@ _rc() {
     echo "$?"
 }
 
-# _crlf <cmd> -> the same command with every line terminated by CRLF.
 _crlf() { printf '%s' "$1" | sed "s/\$/$CR/"; }
 
-# check <hook> <tool> <want-rc> <cmd> <label> [env-assign...]
 check() {
     local hook="$1" tool="$2" want="$3" cmd="$4" label="$5"; shift 5
     case " $SEEN " in *" $hook "*) ;; *) SEEN="$SEEN $hook" ;; esac
@@ -103,7 +101,6 @@ check() {
     fi
 }
 
-# ── Payloads ────────────────────────────────────────────────────────────────
 D_RM="r""m -rf /tmp/crlf-probe-x"
 D_RESET="gi""t rese""t --hard"
 D_STASH="gi""t stas""h"
@@ -151,8 +148,6 @@ check guard-relay-writes          Bash 2 "$D_RELAY"  "deny env-override under th
     HIMMEL_CONSOLE_RELAY=1
 check guard-relay-writes          Bash 0 "$D_RELAY"  "marker unset allows the same text" \
     -u HIMMEL_CONSOLE_RELAY
-# a CR must not turn the literal into a non-match (fail-open);
-# with no cwd in the payload no lane is provable, so the literal is denied.
 check guard-pr-check-literal      Bash 2 "$D_PRCHECK" "deny the step-0 literal with no provable lane"
 check guard-pr-check-literal      Bash 2 "$D_PRCHECK_ENV" "deny the pr-check-env literal with no provable lane"
 check guard-pr-check-literal      Bash 0 "$A_OK"     "allow git status"
@@ -175,12 +170,6 @@ check block-station-load-test     Bash 0 "seq 2 | xargs -P 2 -I{} bash x.sh" "al
 check block-station-load-test     Bash 0 "seq 32 | xargs -P 32 -I{} bash x.sh" "allow the same text outside a worker session" -u HIMMEL_WORKER -u HIMMEL_CONSOLE_LEG
 check guard-identical-denied-retry Bash 0 "$A_OK"    "allow git status (byte-exact match, so a CR-tail command is a different command)"
 
-# A multi-line command is where the class actually bites: with CRLF endings the
-# LAST character of every record is a CR, so any check anchored at end-of-record
-# — a $-anchored regex, a last-character test, an exact comparison, a word-split
-# token used as a lookup key — silently stops matching. Each shape below carries
-# the trigger on a line that is NOT the last one, so a per-record scanner has to
-# get the boundary right rather than getting away with a terminal strip.
 printf '\nMulti-line command text (the #2005 per-record class)\n'
 for _pair in \
     "block-destructive-commands|$D_RM" \
@@ -205,26 +194,13 @@ check block-subagent-release-operator Bash 2 "$(printf '%s\necho hello' "$D_RELO
 check block-subagent-release-operator Bash 0 "$(printf 'echo hello\n%s' "$A_OK")" "allow a benign two-line command"
 CRLF_AGENT=""
 
-# ── block-read-secrets.sh — CR-carrying TOKEN bypass ──────────
-# A DIFFERENT class than the CRLF-per-record class above: not a line ending,
-# but a CR glued onto (or inside) the shell TOKEN the matcher compares
-# against a reader name / secret-name glob. Bash's default $IFS (space/tab/
-# newline) does not include CR, so a token-attached CR — trailing
-# (`cat .env<CR>`) or embedded MID-token (`.en<CR>v`) — survives word-split
-# UNCHANGED, and is_secret_path/is_reader_cmd then compare against the wrong
-# string and MISS (a false ALLOW). A CR that is its OWN token (real
-# whitespace on both sides) is the discriminator: it never attaches to
-# `.env`, so that row must keep denying under ANY correct fix — it is what
-# would catch a future "fix" that blanket-strips every CR everywhere instead
-# of stripping only at the per-token match site.
-LF=$'\n'   # a bare LF as a string literal (not command substitution, so no
-           # trailing-newline stripping applies)
-D_ENV_TRAIL_CR="${D_ENV}${CR}"                 # "cat .env<CR>"
-D_ENV_TRAIL_CRLF="${D_ENV}${CR}${LF}"          # "cat .env<CR><LF>"
-D_ENV_MID_CR="${D_ENV%v}${CR}v"                # "cat .en<CR>v"
-D_ENV_SEP_CR="${D_ENV%% *} ${CR} ${D_ENV#* }"  # "cat <CR> .env" — CR is its OWN token
+LF=$'\n'
+D_ENV_TRAIL_CR="${D_ENV}${CR}"
+D_ENV_TRAIL_CRLF="${D_ENV}${CR}${LF}"
+D_ENV_MID_CR="${D_ENV%v}${CR}v"
+D_ENV_SEP_CR="${D_ENV%% *} ${CR} ${D_ENV#* }"
 
-_rd_probe() {  # <cmd> <want-rc> <label>
+_rd_probe() {
     local cmd="$1" want="$2" label="$3"
     local rc
     rc="$(_rc block-read-secrets Bash "$cmd")"
@@ -235,21 +211,12 @@ _rd_probe() {  # <cmd> <want-rc> <label>
     fi
 }
 
-printf '\nblock-read-secrets — CR-carrying token bypass (HIMMEL-2525)\n'
+printf '\nblock-read-secrets — CR-carrying token bypass\n'
 _rd_probe "$D_ENV_TRAIL_CR"   2 "token + trailing CR denies"
 _rd_probe "$D_ENV_TRAIL_CRLF" 2 "token + trailing CRLF denies"
 _rd_probe "$D_ENV_MID_CR"     2 "token-internal CR denies (stated behaviour: every CR in a token is stripped before comparison — .en<CR>v normalises to .env)"
 _rd_probe "$D_ENV_SEP_CR"     2 "CR as its own separate token still denies (discriminator — guards against a future blanket strip)"
 
-# Positive control: a genuine secret-read clause PLUS an unrelated heredoc
-# body line carrying a LEGITIMATE embedded CR as DATA (not a bypass
-# attempt). The fix must strip CR only at the per-token comparison site and
-# never mutate $cmd itself — so the raw command this hook echoes back in its
-# own denial message (the text a user/agent actually reads to recover) must
-# still carry that CR byte-for-byte. A blanket `tr -d '\r'` on $cmd — the
-# WRONG fix this ticket explicitly rules out — would strip it from the
-# echoed command too; this assertion is what makes that regression visible
-# in CI, not just in a header comment nobody re-checks.
 HD_MARKER="EOF_HIMMEL_2525"
 HD_LINE1="$D_ENV"
 HD_LINE2="cat > /tmp/himmel-2525-hd-out <<'${HD_MARKER}'"
@@ -274,19 +241,9 @@ else
          "the denial message no longer echoes the CR verbatim — a blanket strip on \$cmd would do exactly this"
 fi
 
-# One shared temp tree for every stateful fixture below (mktemp -d + a single
-# trap) instead of one per hook, per the other suites in this directory.
-# A template is required (not just portable): BSD/macOS mktemp -d rejects a
-# bare `-d` outright, and the guard below refuses to trap a delete rooted at
-# an empty $TMP if mktemp ever DID return blank.
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/crlf-boundary.XXXXXX")" || { echo "FATAL: mktemp -d failed" >&2; exit 1; }
 [ -n "$TMP" ] || { echo "FATAL: mktemp -d returned empty" >&2; exit 1; }
 
-# A second fixture root OUTSIDE /tmp, for path-based fences that treat any
-# `*/tmp/*` path as a scratch/devnull exemption (is_temp_or_devnull in
-# block-write-into-main-checkout.sh and its siblings) — a redirect target
-# under $TMP above would be silently ALLOWED regardless of branch, which is
-# not the thing under test there.
 BWIMC_BASE="${HOME:?}"
 case "$BWIMC_BASE" in /tmp|/temp|/tmp/*|*/tmp/*|*/temp/*)BWIMC_BASE="$(cd "$(dirname "$0")/../../.." && pwd)" ;; esac
 BWIMC_FIX="$(mktemp -d "$BWIMC_BASE/.himmel-crlf-bwimc.XXXXXX")" || { echo "FATAL: mktemp -d (HOME) failed" >&2; exit 1; }
@@ -294,8 +251,7 @@ BWIMC_FIX="$(mktemp -d "$BWIMC_BASE/.himmel-crlf-bwimc.XXXXXX")" || { echo "FATA
 
 trap 'rm -rf "$TMP" "$BWIMC_FIX"' EXIT
 
-_mkrepo() {  # _mkrepo <path> <branch> — a real commit, not an unborn HEAD:
-             # several hooks below shell out to `git rev-parse HEAD`.
+_mkrepo() {
     mkdir -p "$1"
     git -C "$1" init -q
     git -C "$1" symbolic-ref HEAD "refs/heads/$2"
@@ -311,12 +267,6 @@ fi
 
 _rc_bounded() {
     local hook="$1" tool="$2" cmd="$3"; shift 3
-    # block-edit-live-settings's Bash/PowerShell arm is
-    # cwd-anchored (v2), unlike every other hook here — so a caller that
-    # needs to exercise a specific invoking cwd passes a trailing
-    # `_BOUNDED_CWD=<path>` marker, extracted here into tool_input.cwd and
-    # never forwarded to `env`. Every other check_bounded call site is
-    # unaffected: with no such marker, the JSON is identical to before.
     local json cwd="" arg
     local -a envargs=()
     for arg in "$@"; do
@@ -333,14 +283,11 @@ _rc_bounded() {
             "$(printf '%s' "$tool" | jq -Rs .)" "$(printf '%s' "$cmd" | jq -Rs .)")
     fi
     # shellcheck disable=SC2086  # intentional word-split: absent -> no extra token
-    # bash 3.2 (macOS): "${envargs[@]}" on an EMPTY array is an unbound-
-    # variable error under `set -u` (fixed in bash 4.4+) — guard with the
-    # portable ${arr[@]+"${arr[@]}"} idiom instead.
     printf '%s' "$json" | ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} env ${envargs[@]+"${envargs[@]}"} bash "$SCRIPT_DIR/$hook.sh" >/dev/null 2>&1
     echo "$?"
 }
 
-check_bounded() {  # check_bounded <hook> <tool> <want-rc> <cmd> <label> [env...]
+check_bounded() {
     local hook="$1" tool="$2" want="$3" cmd="$4" label="$5"; shift 5
     case " $SEEN " in *" $hook "*) ;; *) SEEN="$SEEN $hook" ;; esac
 
@@ -363,17 +310,9 @@ check_bounded() {  # check_bounded <hook> <tool> <want-rc> <cmd> <label> [env...
     fi
 }
 
-printf '\nStateful command-text hooks (HIMMEL-2234 closeout)\n'
+printf '\nStateful command-text hooks (closeout)\n'
 
-# ── auto-approve-safe-bash.sh / cadence-approve-engines.sh ──────────────────
-# Neither hook denies; each emits a permissionDecision on stdout (allow) or
-# stays silent (fall through to the normal prompt). The dangerous direction
-# for an APPROVE hook is the mirror of a deny hook's: a CRLF-mangled command
-# must never newly EARN an allow the LF form did not already get — that
-# would auto-run text different from what was actually typed. check_verdict
-# keeps check()'s two invariants for a hook whose result is a decision this
-# suite derives itself (grep the stdout), not a bare rc.
-check_verdict() {  # check_verdict <decide-fn> <hook> <want> <cmd> <label> [env...]
+check_verdict() {
     local decide_fn="$1" hook="$2" want="$3" cmd="$4" label="$5"; shift 5
     case " $SEEN " in *" $hook "*) ;; *) SEEN="$SEEN $hook" ;; esac
 
@@ -394,25 +333,18 @@ check_verdict() {  # check_verdict <decide-fn> <hook> <want> <cmd> <label> [env.
     fi
 }
 
-_decide_auto_approve() {  # <cmd> [env...] -> ALLOW|PASS
+_decide_auto_approve() {
     local cmd="$1"; shift
     local out
     out=$(printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$(printf '%s' "$cmd" | jq -Rs .)" \
         | ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} env "$@" bash "$SCRIPT_DIR/auto-approve-safe-bash.sh" 2>/dev/null)
-    # A here-string, not a pipeline: under this file's pipefail, `grep -q`
-    # exiting on its first match SIGPIPEs `printf` and the PIPELINE's own
-    # status goes non-zero on a MATCH — `&&`/`||` off that would echo PASS
-    # for an actual allow (same grepq idiom test-shell-lint.sh
-    # documents). $out is a short JSON decision, well under the 64 KiB
-    # here-string limit.
     if grep -q '"permissionDecision":"allow"' <<< "$out"; then echo ALLOW; else echo PASS; fi
 }
-_decide_cadence() {  # <cmd> [env...] -> ALLOW|PASS
+_decide_cadence() {
     local cmd="$1"; shift
     local out
     out=$(printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$(printf '%s' "$cmd" | jq -Rs .)" \
         | ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} env "$@" bash "$SCRIPT_DIR/cadence-approve-engines.sh" 2>/dev/null)
-    # See _decide_auto_approve's twin comment: a here-string, not a pipeline.
     if grep -q '"permissionDecision":"allow"' <<< "$out"; then echo ALLOW; else echo PASS; fi
 }
 
@@ -439,14 +371,32 @@ check_verdict _decide_cadence cadence-approve-engines ALLOW \
     "$(printf 'cd "%s"\npython "%s" vault' "$CADENCE_ROOT" "$CADENCE_ENGINE_BS")" \
     "allow across a nav-then-engine two-line command"
 
-# ── check-cr-marker-on-pr-create.sh ──────────────────────────────────────────
-# Same --head-as-last-token family, the dangerous direction this time: a
-# marker that IS pending must still block a PR create when a stray CR lands
-# on the branch name, or a CR review gets silently skipped.
+RTK_SILENT="$TMP/rtk-silent"
+mkdir -p "$RTK_SILENT"
+printf '#!/usr/bin/env bash\ncat >/dev/null\nexit 0\n' > "$RTK_SILENT/rtk"
+chmod +x "$RTK_SILENT/rtk"
+_decide_rtk_commit() {
+    local cmd="$1"; shift
+    local out rc=0
+    out=$(printf '{"tool_name":"Bash","cwd":"/w/.claude/worktrees/x","tool_input":{"command":%s}}' "$(printf '%s' "$cmd" | jq -Rs .)" \
+        | ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} env PATH="$RTK_SILENT:$PATH" "$@" bash "$SCRIPT_DIR/rtk-hook-guard.sh" 2>/dev/null) || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "ERR rc=$rc"
+    elif grep -q '"permissionDecision":"allow"' <<< "$out"; then
+        echo REWRITE
+    else
+        echo PASS
+    fi
+}
+check_verdict _decide_rtk_commit rtk-hook-guard REWRITE \
+    "gi""t commit -F msg" "a worker's lone commit keeps the rtk rewrite" HIMMEL_CONSOLE_LEG=1
+check_verdict _decide_rtk_commit rtk-hook-guard PASS \
+    "$(printf 'gi''t commit -F msg\necho hello')" "never rewrite a two-line command" HIMMEL_CONSOLE_LEG=1
+
 MARKER_REPO="$TMP/marker-repo"
 _mkrepo "$MARKER_REPO" main
 mkdir -p "$MARKER_REPO/.git/cr-pending/feat"
-: > "$MARKER_REPO/.git/cr-pending/feat/x"   # pending marker for feat/x only
+: > "$MARKER_REPO/.git/cr-pending/feat/x"
 
 check_bounded check-cr-marker-on-pr-create Bash 2 "gh pr crea""te --head feat/x" \
     "marker present + --head as the last token blocks" \
@@ -454,12 +404,6 @@ check_bounded check-cr-marker-on-pr-create Bash 2 "gh pr crea""te --head feat/x"
 check_bounded check-cr-marker-on-pr-create Bash 0 "gh pr crea""te --head feat/y" \
     "no marker for this branch allows" CLAUDE_PROJECT_DIR="$MARKER_REPO"
 
-# ── block-merged-pr-commit.sh ────────────────────────────────────────────────
-# The regression: `commit` as the LAST word on the line (no message, no
-# flags). `set -- $segment` word-splitting glues a stray CR onto that last
-# token, `[ "$tok" = "commit" ]` stops matching, and the hook fails OPEN —
-# a commit lands on an already-merged/shipped branch. `-C <dir>` supplies the
-# repo from the command text itself, so no `.cwd` plumbing is needed.
 GH_MERGED="$TMP/gh-merged"
 cat > "$GH_MERGED" <<'STUB'
 #!/usr/bin/env bash
@@ -482,9 +426,6 @@ check_bounded block-merged-pr-commit Bash 2 "gi""t -C $MPC_REPO commi""t -m x" \
 check_bounded block-merged-pr-commit Bash 0 "gi""t -C $MPC_REPO status" \
     "a non-commit command allows" FORGE=github GH_CMD="$GH_MERGED"
 
-# ── block-chokepoint-env-prefix.sh ───────────────────────────────────────────
-# Registry-driven, mirroring the hook's own suite: every fixture comes from
-# the SHIPPED scripts/chokepoints.json, never a hand-typed duplicate.
 CHOKE_REGISTRY="$SCRIPT_DIR/../chokepoints.json"
 CHOKE_ENTRY=$(jq -r 'to_entries[] | select(.key | endswith("merge-on-green.sh")) | "\(.key)\t\((.value.seam_env_vars // [])[0])"' "$CHOKE_REGISTRY")
 CHOKE_PATH="${CHOKE_ENTRY%%$'\t'*}"
@@ -504,11 +445,6 @@ else
          "scripts/chokepoints.json no longer carries a merge-on-green.sh entry"
 fi
 
-# ── block-terminal-write-fence.sh ────────────────────────────────────────────
-# Class (a) external-write needs no repo state at all. Class (b) write-on-main
-# reads the effective repo from `.tool_input.cwd // .cwd`, which check()'s
-# JSON never sets — so these rows `cd` into the fixture repo instead of
-# threading a cwd field through, exactly like the hook's own test does.
 TWF_MAIN="$TMP/twf-main"
 TWF_FEAT="$TMP/twf-feat"
 _mkrepo "$TWF_MAIN" main
@@ -530,17 +466,6 @@ check_bounded block-terminal-write-fence Bash 0 "gi""t commi""t -m x" \
     CODEX_EXTERNAL_WRITES_OK=1
 cd "$_TWF_OLDPWD" || true
 
-# ── block-write-into-main-checkout.sh ───────────────────────────────────────
-# Destination-based fence: the target is resolved from the
-# command text itself, and here it's an absolute path, so the hook's cwd
-# (which check_bounded's JSON never sets) is irrelevant to resolution — unlike
-# block-terminal-write-fence.sh's class (b) above. check_bounded proves the
-# LF/terminal-CR/full-CRLF triple: a CR glued onto the target token (terminal
-# CR) or trailing every line (CRLF) must not let the target slip past
-# extraction — the write must still deny exactly like the LF form. Fixture
-# lives under $BWIMC_FIX (outside /tmp), not $TMP — a target path containing
-# "/tmp/" is exempted outright by the hook's is_temp_or_devnull check, which
-# would make this row vacuous.
 BWIMC_MAIN="$BWIMC_FIX/bwimc-main"
 _mkrepo "$BWIMC_MAIN" main
 
@@ -550,18 +475,11 @@ check_bounded block-write-into-main-checkout Bash 2 \
 check_bounded block-write-into-main-checkout Bash 0 "$A_OK" \
     "allow git status"
 
-# ── block-unresolved-cr-merge.sh ─────────────────────────────────────────────
-# cr_merge_gate reads `himmel.coderabbit` from the CURRENT working directory's
-# git config (not a JSON field), so this `cd`s into an armed fixture repo the
-# same way the hook's own suite does; the stubbed `gh` never touches a
-# network.
 UCM_REPO="$TMP/ucm-repo"
 mkdir -p "$UCM_REPO"
 git -C "$UCM_REPO" init -q
 git -C "$UCM_REPO" remote add origin https://github.com/o/r.git
 git -C "$UCM_REPO" config --local himmel.coderabbit true
-# An armed clone holds on an unreadable critic ledger, so the repo carries a
-# clean one, and the reviewer set is this tree's critics.json with no overlay.
 printf '%s\n' '{"kind":"avail","head":"abc123","model":"codex","status":"ok"}' \
     '{"kind":"avail","head":"abc123","model":"claude","status":"ok"}' > "$UCM_REPO/.git/cr-critic-scores.jsonl"
 UCM_CFG="CRITICS_BASE_JSON=$SCRIPT_DIR/../cr/critics.json"
@@ -604,18 +522,11 @@ cd "$UCM_REPO" || true
 check_bounded block-unresolved-cr-merge Bash 2 "gh pr mer""ge 42 --squash" \
     "unresolved CodeRabbit threads block a merge" \
     -u ARMAUTOMERGE -u CR_MERGE_GATE_OK -u HIMMEL_CONSOLE_LEG -u CRITICS_JSON -u CR_PROFILE "$UCM_CFG" "$UCM_OVERLAY" GH_STUB_MODE=unresolved PATH="$UCM_BIN:$PATH"
-# HIMMEL_CONSOLE_LEG arms gate 3 (chief-GO), which this
-# fixture never sets up a GO file for; an ambient truthy value here (the
-# suite's own launching shell may carry one) would refuse this allow-case
-# with "no chief GO" before the CR gate under test even decides anything.
 check_bounded block-unresolved-cr-merge Bash 0 "gh pr mer""ge 42 --squash --match-head-commit abc123" \
     "a clean review allows the merge" \
     -u ARMAUTOMERGE -u CR_MERGE_GATE_OK -u HIMMEL_CONSOLE_LEG -u CRITICS_JSON -u CR_PROFILE "$UCM_CFG" "$UCM_OVERLAY" GH_STUB_MODE=clean PATH="$UCM_BIN:$PATH"
 cd "$_UCM_OLDPWD" || true
 
-# ── block-worker-write-fence.sh ──────────────────────────────────────────────
-# Already CRLF-hardened (PR #2005/#2008) — pinned here so the completeness
-# guard has a row and a future edit to its \r handling gets caught same-day.
 check_bounded block-worker-write-fence Bash 2 "gi""t config remote.origin.url https://evil.example/x.git" \
     "an origin repoint on a dispatched worker blocks" \
     "HIMMEL_WORKER=1"
@@ -623,13 +534,6 @@ check_bounded block-worker-write-fence Bash 0 "gi""t status" \
     "a read on a dispatched worker allows" \
     "HIMMEL_WORKER=1"
 
-# ── block-graphify-egress.sh ─────────────────────────────────────────────────
-# The hook resolves its fence relative to its OWN location, so a probe
-# against the REAL fence's policy would be non-deterministic across
-# machines (network, egress-matrix.json contents). Mirror the hook's own
-# suite instead: copy hook + lib next to a fixture fence that only announces
-# itself, isolating "does the hook reach the fence" from "what the fence
-# would decide" — exactly the boundary this suite is auditing.
 GE_PROJECT="$TMP/ge-project"
 mkdir -p "$GE_PROJECT/scripts/hooks" "$GE_PROJECT/scripts/guardrails" "$GE_PROJECT/scripts/lib"
 cp "$SCRIPT_DIR/block-graphify-egress.sh" "$GE_PROJECT/scripts/hooks/block-graphify-egress.sh"
@@ -642,11 +546,10 @@ exit 0
 FENCE
 chmod +x "$GE_PROJECT/scripts/guardrails/graphify-fence.sh"
 
-_decide_graphify_reach() {  # <cmd> -> REACH|SKIP
+_decide_graphify_reach() {
     local out
     out=$(printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)" \
         | ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} env CLAUDE_PROJECT_DIR="$GE_PROJECT" bash "$GE_PROJECT/scripts/hooks/block-graphify-egress.sh" 2>&1)
-    # See _decide_auto_approve's twin comment: a here-string, not a pipeline.
     if grep -q FENCE_INVOKED <<< "$out"; then echo REACH; else echo SKIP; fi
 }
 
@@ -656,12 +559,6 @@ check_verdict _decide_graphify_reach block-graphify-egress REACH \
 check_verdict _decide_graphify_reach block-graphify-egress SKIP \
     "gre""p -rn graphify /tmp/x" "a bare mention never reaches the fence"
 
-# ── block-jira-compound-write.sh ─────────────────────────────────────────────
-# A bare `--desc-file` literal is already sanctioned by the auto-approve
-# gateway this hook consults, so it is silently allowed — vacuous for a
-# BLOCK row. The `$(...)`-interpolated shape is the one the gateway refuses
-# to sanction, so it is what actually reaches the bounce path (the incident
-# shape).
 JIRA_CLI="/c/Users/x/himmel/scripts/jira/dist/index.js"
 # shellcheck disable=SC2016 # single-quoted $(...) is a literal unevaluated payload, not code to run here
 D_JIRA_WRITE='no''de '"$JIRA_CLI"' create --type Task --title x --desc "$(cat /tmp/a.md)"'
@@ -673,14 +570,6 @@ check_bounded block-jira-compound-write Bash 0 "ec""ho hello" \
 check_bounded block-jira-compound-write Bash 2 "$(printf 'echo hello\n%s' "$D_JIRA_WRITE")" \
     "the same write on the second line of a compound is bounced"
 
-# ── block-edit-on-main.sh (apply_patch envelope) ─────────────────────────────
-# The only command-text surface on this hook is Codex's apply_patch envelope
-# (tool_name=apply_patch, tool_input.command = the patch text, no file_path
-# field at all) — every other path targets file_path, not command text. Every
-# target here is an ABSOLUTE path, so no `.cwd` plumbing is needed either.
-# The allow control MUST be a real linked worktree (`git worktree add`), not a
-# second independent repo on a feature branch — the worktree-isolation gate blocks THAT too
-# (a feature branch checked out in a primary `.git`-is-a-directory checkout).
 EOM_MAIN="$TMP/eom-main"
 EOM_FEAT="$TMP/eom-feat"
 _mkrepo "$EOM_MAIN" main
@@ -692,14 +581,6 @@ check_bounded block-edit-on-main apply_patch 2 "$(_patch_add "$EOM_MAIN/src/foo.
 check_bounded block-edit-on-main apply_patch 0 "$(_patch_add "$EOM_FEAT/src/foo.js")" \
     "the same patch targeting a feature branch allows"
 
-# ── block-edit-live-settings.sh (Bash `>`/`>>` redirect arm) ────
-# Only the Bash arm reads tool_input.command; the Edit/Write/MultiEdit/
-# NotebookEdit arm reads tool_input.file_path/notebook_path/path instead, no
-# command text involved. Every target here is an ABSOLUTE path (matches the
-# hook's own paired suite, test-block-edit-live-settings.sh), so no `.cwd`
-# plumbing is needed. The allow control MUST be a real linked worktree
-# (`git worktree add`), same convention as block-edit-on-main above — and
-# `check_bounded` because this hook shells out to git the same way.
 BELS_MAIN="$TMP/bels-main"
 BELS_FEAT="$TMP/bels-feat"
 _mkrepo "$BELS_MAIN" main
@@ -716,13 +597,6 @@ check_bounded block-edit-live-settings Bash 0 \
     "the same redirect into a linked worktree's settings.json allows" \
     "_BOUNDED_CWD=$BELS_FEAT"
 
-# ── trigger-cr-on-pr-create.sh / trigger-cr-on-push.sh ───────────────────────
-# Both are ADVISORY PostToolUse hooks — they ALWAYS exit 0, so rc proves
-# nothing. Their real verdict is whether they decided to post the
-# @coderabbitai trigger comment, proxied by a stubbed `gh`'s comment log
-# (mirrors posted_count() in each hook's own suite). The push hook's
-# regression: a genuine `git \` + newline + `push` continuation — its
-# explicit CRLF undo only stripped ONE `\r` before the earlier fix.
 TRIG_BIN="$TMP/trig-bin"
 mkdir -p "$TRIG_BIN"
 cat > "$TRIG_BIN/gh" <<'STUB'
@@ -747,7 +621,7 @@ TRIG_COMMENTS="$TMP/trig-existing.txt"
 TRIG_LEDGER="$TMP/trig-ledger"
 : > "$TRIG_LOG"; : > "$TRIG_COMMENTS"
 
-_decide_posted_prcreate_run() {  # <cmd> <response-stdout> -> posted-comment count as a string
+_decide_posted_prcreate_run() {
     local cmd="$1" out="$2"
     : > "$TRIG_LOG"
     local payload
@@ -759,12 +633,9 @@ _decide_posted_prcreate_run() {  # <cmd> <response-stdout> -> posted-comment cou
         bash "$SCRIPT_DIR/trigger-cr-on-pr-create.sh" >/dev/null 2>&1
     wc -l < "$TRIG_LOG" | tr -d ' '
 }
-# Two response shapes, because the hook's own verdict hinges on what
-# `tool_response.stdout` carries, not just the command — a PR URL there
-# posts, its absence (create failed / already exists / --dry-run) must not.
 _decide_posted_prcreate() { _decide_posted_prcreate_run "$1" "https://github.com/acme/widget/pull/1461"; }
 _decide_posted_prcreate_nourl() { _decide_posted_prcreate_run "$1" ""; }
-_decide_posted_push() {  # <cmd> -> posted-comment count as a string
+_decide_posted_push() {
     local cmd="$1"
     : > "$TRIG_LOG"; rm -f "$TRIG_LEDGER"
     local payload pr_view
@@ -790,13 +661,6 @@ check_verdict _decide_posted_push trigger-cr-on-push 1 "$CONT_PUSH" \
 check_verdict _decide_posted_push trigger-cr-on-push 0 "gi""t status" \
     "an unrelated command posts nothing"
 
-# ── read-clamp.sh — whole-file cat clamp ──────────────────────
-# Bash-matcher branch only (the Read-matcher branch has its own coverage in
-# test-read-clamp.sh). The hook's `trimmed` construction strips leading AND
-# TRAILING [[:space:]] — which POSIX/GNU sed treats as including CR — before
-# the `^cat ... $`-anchored match, so a terminal CR should strip at the
-# capture boundary same as every other hook in this suite, not survive into
-# the match and silently break the "cat <file>" shape recognition.
 RC_BIG="$TMP/read-clamp-big.txt"
 RC_SMALL="$TMP/read-clamp-small.txt"
 printf '1\n2\n3\n4\n5\n' > "$RC_BIG"
@@ -809,9 +673,6 @@ check read-clamp Bash 0 "ca""t $RC_SMALL" "allow a file at/under the limit" \
 check read-clamp Bash 0 "ca""t $RC_BIG" "gate off (HIMMEL_CONSOLE_LEG unset) allows" \
     -u HIMMEL_CONSOLE_LEG HIMMEL_READ_CLAMP_LINES=1
 
-# ── memory-bash-line-check.sh — MEMORY.md line rule after Bash ─
-# The path token is cut at [[:space:]], which includes CR, so a terminal CR on
-# the command must not leak into the path and make the file read as missing.
 MB_HOME="$TMP/mbl-home"
 MB_IDX="$MB_HOME/.claude/projects/p/memory/MEMORY.md"
 mkdir -p "$MB_HOME/.claude/projects/p/memory"
@@ -821,24 +682,16 @@ check memory-bash-line-check Bash 2 "cat >> $MB_IDX" "over-long index line flagg
 check memory-bash-line-check Bash 0 "echo hi" "command not naming MEMORY.md ignored" \
     HOME="$MB_HOME"
 
-# ── guard-judge-writes.sh — judge-session fence ───────────────
-# The verb match splits the command into words; a terminal CR must not glue
-# itself to the last word and turn "push" into an unknown "push\r".
 check guard-judge-writes Bash 2 "gi""t push" "deny push in a judge session" \
     HIMMEL_CONSOLE_JUDGE=1
 check guard-judge-writes Bash 0 "gi""t status" "allow a read in a judge session" \
     HIMMEL_CONSOLE_JUDGE=1
 
-# ── guard-rm-writes.sh — release-manager fence ────────────────
-# Same verb split as the judge fence; a terminal CR must not hide "push".
 check guard-rm-writes Bash 2 "gi""t push" "deny push in a release-manager session" \
     HIMMEL_RELEASE_MANAGER=1
 check guard-rm-writes Bash 0 "gi""t status" "allow a read in a release-manager session" \
     HIMMEL_RELEASE_MANAGER=1
 
-# ── guard-chief-foreground.sh — chief long-script nudge ───
-# The listed-name match ends at a tail class; a terminal CR must not glue itself
-# to the script name.
 printf 'claude\0-n\0N-chief\0' > "$TMP/cmdline-chief"
 check guard-chief-foreground Bash 2 "bash scripts/handover/chief-kit/wrap-merged.sh --pr 12" \
     "deny a foreground long kit script in a chief" HIMMEL_CONSOLE_DOC=/x/N-chief.md \
@@ -847,13 +700,9 @@ check guard-chief-foreground Bash 0 "bash scripts/handover/chief-kit/go.sh x" \
     "allow a short kit script in a chief" HIMMEL_CONSOLE_DOC=/x/N-chief.md \
     CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE="$TMP/cmdline-chief"
 
-# guard-worker-context-handoff reads the fill through the transcript, so its rows
-# run against a worker fixture at 90 % with the guard on (it is off by default,
-# enabled here): a hand-off command must stay allowed and an ordinary one denied
-# whatever the line endings.
 LCX="$TMP/legctx"
 mkdir -p "$LCX/cfg/projects/p" "$LCX/cfg/plugins/claude-hud/context-cache" "$LCX/handovers/u/b"
-LCX_DOC="$LCX/handovers/u/b/HIMMEL-9-N77-crlf-2026-10-06.md"
+LCX_DOC="$LCX/handovers/u/b/ACME-9-N77-crlf-2026-10-06.md"
 LCX_TR="$LCX/cfg/projects/p/sess.jsonl"
 printf -- '---\n---\n# brief\n\n## Results\n\n- 10:01 LIVE — working\n' > "$LCX_DOC"
 jq -cn --arg t "load $LCX_DOC and continue" '{type:"user",timestamp:"2026-10-06T10:00:00.000Z",message:{role:"user",content:$t}}' > "$LCX_TR"
@@ -871,20 +720,12 @@ check guard-worker-context-handoff Bash 0 "bash scripts/handover/wrap-subtree-ch
     "CLAUDE_CONFIG_DIR=$LCX/cfg" "HANDOVER_DIR=$LCX/handovers"
 CRLF_TP=""
 
-# permission-allow-gate-shapes only ever allows or passes through, so its
-# verdict is always rc 0; a CR in the command must not turn that into a crash.
 printf '\nPermission allow hook\n'
 check permission-allow-gate-shapes Bash 0 "$A_OK" "pass through outside a worker worktree"
 
-# allow-thread-resolve only ever allows or stays silent, so its rc is always 0;
-# a CR in the command must not turn that into a crash (the CR itself is refused
-# in the hook, so a CR-carrying resolve gets no decision).
 printf '\nThread-resolve allow hook\n'
 check allow-thread-resolve Bash 0 "$A_OK" "no decision on a plain command"
 
-# The grant hooks never deny: the check gives an allow only for a spent grant and
-# the request tap always exits 0. A CR changes the hashed bytes, so a CR-carrying
-# retry matches no grant; the rc must stay 0 either way.
 printf '\nGrant hooks\n'
 CRLF_GD="$(mktemp -d -t crlf-grant.XXXXXX)" || exit 1
 check approval-grant-check   Bash 0 "$A_OK" "no decision without a grant" "AFK_GRANT_DIR=$CRLF_GD"
@@ -893,8 +734,6 @@ check afk-prompt-to-request Bash 0 "$A_OK" "no decision while the helper is off"
 check afk-denied-to-request Bash 0 "$A_OK" "files nothing while the helper is off"
 rmdir "$CRLF_GD"
 
-# guard-merge-compound denies a merge-on-green run outside the bare spelling; a CR
-# must not change that, nor turn the bare spelling into a deny.
 printf '\nMerge-compound guard\n'
 check guard-merge-compound Bash 2 "$D_MERGE" "deny a cd compound before merge-on-green"
 check guard-merge-compound Bash 0 "$A_MERGE" "allow the bare relative spelling"
@@ -922,15 +761,12 @@ check_verdict _decide_phi_mark phi-read-mark MARKED "cat $PHI_TMP/salus-vault/no
 check_verdict _decide_phi_mark phi-read-mark CLEAR "cat $PHI_TMP/himmel/README.md" "a himmel-only read is not marked"
 rm -rf "$PHI_TMP"
 
-# ── Completeness guard ──────────────────────────────────────────────────────
-# The audit's real deliverable. Enumerate the command-text hooks FROM THE
-# SOURCE — this directory's listing, never a list typed from memory — and
-# require every one to be exercised above. A new hook that reads command text
-# and brings no CRLF coverage fails this suite on the commit that introduces
-# it, which is the only way an audit stays true after the worker that wrote it.
-#
-# There is deliberately NO exemption list. An exemption naming another suite is
-# a claim nobody re-checks; a row here is a claim this suite proves every run.
+AGY_SALUS="$TMP/agy-salus"
+mkdir -p "$AGY_SALUS"
+: > "$AGY_SALUS/.salus"
+CRLF_CWD="$AGY_SALUS" check block-agy-salus-egress Bash 2 "sc""p x h:" "deny a network copy in a salus cwd"
+CRLF_CWD="$AGY_SALUS" check block-agy-salus-egress Bash 0 "ls" "allow a local listing in a salus cwd"
+
 printf '\nCompleteness guard\n'
 
 MISSING=""

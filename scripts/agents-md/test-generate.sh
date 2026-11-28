@@ -34,7 +34,7 @@ SRC="$TMP/CLAUDE.md"; TGT="$TMP/AGENTS.md"
 cat > "$SRC" <<'EOF'
 # Fixture Rules
 
-Always prefer the Skill tool when you can. Use judgement on trivial tasks.
+A live URL → `WebFetch` directly. Use judgement on trivial tasks.
 EOF
 
 run 0 "write succeeds on small fixture" -- --write
@@ -49,7 +49,7 @@ if [ -n "$prec_pos" ] && [ -n "$body_pos" ] && [ "$prec_pos" -lt "$body_pos" ]; 
   ok "precedence ladder appears before CLAUDE.md body"
 else bad "precedence ladder appears before CLAUDE.md body (prec=$prec_pos body=$body_pos)"; fi
 if has_cr "$TGT"; then bad "output is LF-only (found CR)"; else ok "output is LF-only"; fi
-if grep -q "your skill-invocation mechanism" "$TGT" && ! grep -q "the Skill tool" "$TGT"; then
+if grep -q "your web-fetch tool" "$TGT" && ! grep -q "WebFetch" "$TGT"; then
   ok "debrand substitution applied"
 else bad "debrand substitution applied"; fi
 
@@ -78,7 +78,7 @@ run 2 "write hard-fails when assembled output > 32 KiB" -- --write
 SRC="$SAVED_SRC"; TGT="$SAVED_TGT"
 
 WARN="$TMP/warn.md"; TGTWARN="$TMP/AGENTS-warn.md"
-{ printf '# Warn Rules\n'; head -c 28000 /dev/zero | tr '\0' 'y'; printf '\n'; } > "$WARN"
+{ printf '# Warn Rules\n'; head -c 25000 /dev/zero | tr '\0' 'y'; printf '\n'; } > "$WARN"
 SAVED_SRC="$SRC"; SAVED_TGT="$TGT"; SRC="$WARN"; TGT="$TGTWARN"
 AGENTS_MD_SOURCE="$SRC" AGENTS_MD_TARGET="$TGT" AGENTS_MD_PREAMBLE="$PREAMBLE" \
   AGENTS_MD_DEBRAND="$DEBRAND" node "$GEN" --write >"$TMP/out" 2>"$TMP/err"
@@ -96,40 +96,14 @@ FAB="$TMP/fable.md"; TGTFAB="$TMP/AGENTS-fable.md"
 cat > "$FAB" <<'EOF'
 # Fixture Rules
 
-analysis); the **Fable main thread** orchestrates and owns final
-judgment + synthesis. **Every dispatch names an explicit model** — an
-unnamed dispatch inherits the Fable
-main loop and burns the time-limited Fable quota on work a cheaper
-tier handles.
-Raise *effort* before raising model tier — Fable-5 `low` ≈ prior-gen
-`xhigh`, and the same shift applies down-tier.
-| Fable 5 | judgment, taste — hardest calls; escalation target |
-compare per task vs Fable-low
-Fable stays CONSERVED (limited release)
+Escalate, not top-down: an Opus parent spawns a Fable child for the one hard
+call; work above your tier is returned.
 EOF
 SAVED_SRC="$SRC"; SAVED_TGT="$TGT"; SRC="$FAB"; TGT="$TGTFAB"
 run 0 "fable fixture write succeeds" -- --write
-if grep -q 'the \*\*main thread\*\* orchestrates' "$TGT" && ! grep -q 'Fable main thread' "$TGT"; then
-  ok "identity claim neutralized (main thread)"
-else bad "identity claim neutralized (main thread)"; fi
-if grep -q 'time-limited top-tier quota' "$TGT" && ! grep -q 'Fable quota' "$TGT"; then
-  ok "quota claim neutralized"
-else bad "quota claim neutralized"; fi
-if grep -q 'inherits the main$' "$TGT"; then
-  ok "wrap-spanning 'Fable main loop' entry matched across the newline"
-else bad "wrap-spanning 'Fable main loop' entry matched across the newline"; fi
-if grep -q 'on Claude, Fable-5' "$TGT"; then
-  ok "effort calibration attributed to Claude"
-else bad "effort calibration attributed to Claude"; fi
-if grep -qF '| top model | judgment, taste — hardest calls; escalation target |' "$TGT"; then
-  ok "top-model lane row neutralized"
-else bad "top-model lane row neutralized"; fi
-if grep -qF 'compare per task vs top-model-low' "$TGT"; then
-  ok "top-model-low comparison neutralized"
-else bad "top-model-low comparison neutralized"; fi
-if grep -qF 'The top model stays CONSERVED (limited release)' "$TGT"; then
-  ok "top-model conservation sentence neutralized"
-else bad "top-model conservation sentence neutralized"; fi
+if grep -qF 'a mid-tier parent spawns a top-model child' "$TGT" && ! grep -qE 'Fable|Opus' "$TGT"; then
+  ok "escalation dispatch neutralized"
+else bad "escalation dispatch neutralized"; fi
 SRC="$SAVED_SRC"; TGT="$SAVED_TGT"
 
 strip_html_comments() {
@@ -144,10 +118,10 @@ if [ -f "$REAL_SRC" ]; then
   if grep -q 'Subagent policy' "$stripped"; then
     ok "comment-strip preserves the body (leak check is non-vacuous)"
   else bad "comment-strip preserves the body (leak check is non-vacuous)"; fi
-  leaks="$(sed 's/on Claude, Fable-5//g' "$stripped" | grep -n 'Fable' || true)"
+  leaks="$(grep -n 'Fable' "$stripped" || true)"
   if [ -z "$leaks" ]; then
-    ok "no Fable text outside comments except attributed calibration (real CLAUDE.md)"
-  else bad "no Fable text outside comments except attributed calibration (real CLAUDE.md): $leaks"; fi
+    ok "no Fable text outside comments (real CLAUDE.md)"
+  else bad "no Fable text outside comments (real CLAUDE.md): $leaks"; fi
   SRC="$SAVED_SRC"; TGT="$SAVED_TGT"
 fi
 
@@ -155,14 +129,14 @@ BROKEN="$TMP/fable-rewrap.md"; TGTBROKEN="$TMP/AGENTS-broken.md"
 cat > "$BROKEN" <<'EOF'
 # Fixture Rules
 
-analysis); the **Fable
-main thread** orchestrates and owns final judgment.
+Escalate, not top-down: an Opus parent spawns a
+Fable child for the one hard call.
 EOF
 SAVED_SRC="$SRC"; SAVED_TGT="$TGT"; SRC="$BROKEN"; TGT="$TGTBROKEN"
 run 0 "rewrap red-path fixture write succeeds" -- --write
 broken_stripped="$TMP/broken-stripped.md"
 strip_html_comments "$TGTBROKEN" "$broken_stripped"
-if sed 's/on Claude, Fable-5//g' "$broken_stripped" | grep -q 'Fable'; then
+if grep -q 'Fable' "$broken_stripped"; then
   ok "leak check fires on a rewrap-broken entry (red path)"
 else bad "leak check fires on a rewrap-broken entry (red path)"; fi
 SRC="$SAVED_SRC"; TGT="$SAVED_TGT"
@@ -264,6 +238,41 @@ AGENTS_MD_SOURCE="$TMP/decimal-budget.md" AGENTS_MD_TARGET="$TMP/decimal-agents.
   node "$GEN" --write >"$TMP/out" 2>"$TMP/err"
 if grep -q '24000 budget' "$TMP/err"; then ok "24002-byte output warns at the 24000-byte budget"
 else bad "24002-byte output warns at the 24000-byte budget"; fi
+
+REAL_CLAUDE="$SCRIPT_DIR/../../CLAUDE.md"
+BODY12="$TMP/AGENTS-body12.md"
+AGENTS_MD_SOURCE="$REAL_CLAUDE" AGENTS_MD_TARGET="$BODY12" \
+  AGENTS_MD_PREAMBLE="$TMP/empty-preamble.md" AGENTS_MD_DEBRAND="$DEBRAND" \
+  node "$GEN" --write >"$TMP/out" 2>"$TMP/err"
+gen12=$?
+if [ "$gen12" -eq 0 ] && grep -q 'Subagent policy' "$BODY12"; then ok "term check reads a generated body (non-vacuous)"
+else bad "term check reads a generated body (rc=$gen12): $(cat "$TMP/err")"; fi
+for term in 'WebFetch' 'EDIT_ON_MAIN_OK=1 claude' 'CLAUDE_CODE_MAX_' 'haiku' 'Opus' \
+            'himmel-ops:' "\`/lanes\`" "\`/handover\`"; do
+  if grep -qF -- "$term" "$BODY12"; then bad "generated body holds the Claude-only term: $term"
+  else ok "generated body is free of the Claude-only term: $term"; fi
+done
+
+AGENTS12="$TMP/AGENTS-real12.md"
+AGENTS_MD_SOURCE="$REAL_CLAUDE" AGENTS_MD_TARGET="$AGENTS12" \
+  AGENTS_MD_PREAMBLE="$PREAMBLE" AGENTS_MD_DEBRAND="$DEBRAND" \
+  node "$GEN" --write >"$TMP/out" 2>"$TMP/err" || bad "real preamble over real CLAUDE.md generates: $(cat "$TMP/err")"
+rulefiles12="$(git -C "$SCRIPT_DIR/../.." ls-files | grep -E '(^|/)_?CLAUDE\.md$' | grep -v '^CLAUDE\.md$')" || rulefiles12=""
+table12="$(grep '^|' "$AGENTS12")"
+missing12=""
+while IFS= read -r rf; do
+  [ -n "$rf" ] || continue
+  grep -qF -- "$rf" <<< "$table12" || missing12="$missing12 $rf"
+done <<EOF
+$rulefiles12
+EOF
+if [ -n "$rulefiles12" ] && [ -z "$missing12" ]; then ok "folder table names every nested rule file"
+else bad "folder table names every nested rule file (tracked list: ${rulefiles12:-EMPTY}); missing:$missing12"; fi
+
+title12="$(grep -m1 '^# AGENTS.md' "$AGENTS12")"
+case "$title12" in *"Antigravity (Gemini)"*) ok "title names Antigravity (Gemini)";; *) bad "title names Antigravity (Gemini): $title12";; esac
+if grep -qE '(^|[^(])Gemini' <<< "$title12"; then bad "title names a bare Gemini: $title12"
+else ok "title never names Gemini CLI as a reader"; fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

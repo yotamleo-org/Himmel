@@ -7,23 +7,22 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# Fail closed: a missing or broken fixture must fail the suite, never run it with zero rows.
+HASH='#'
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
 fi
 same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')"; fi; }
-cpu9342() {  # cpu9342 <stdout-file> <cmd...>: the CPU ms of the children the command reaped
+cpu9342() {
     local out="$1" t; shift
     t="$( { TIMEFORMAT='%U %S'; time "$@" >"$out" 2>/dev/null; } 2>&1 )"
-    printf '%s\n' "$t" | tr , . | LC_ALL=C awk 'END { printf "%d", ($1 + $2) * 1000 }'  # a de_DE station prints 2,987
+    printf '%s\n' "$t" | tr , . | LC_ALL=C awk 'END { printf "%d", ($1 + $2) * 1000 }'
 }
 # shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
 spin9342='i=0; while [ $i -lt 2000000 ]; do i=$((i+1)); done'
 
-# --- orphans-wip=: In Progress / In Review tickets with no worker and no open PR.
 OW="$W/ow-mirror/HIMMEL"; mkdir -p "$OW"
-mk_ow() { # <num> <status> <type>
+mk_ow() {
     printf -- '---\nkey: "HIMMEL-%s"\ntype: "%s"\nstatus: "%s"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: []\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# HIMMEL-%s: t%s\n\n## Description\n\nbody\n' \
         "$1" "$3" "$2" "$1" "$1" > "$OW/HIMMEL-$1.md"
 }
@@ -34,8 +33,6 @@ cat > "$W/ow-gh" <<'STUB'
 exit 0
 STUB
 chmod +x "$W/ow-gh"
-# The dispatcher answers an IN CI ticket's "merged" from the main ref's commit subjects first: pin it to an empty repo, so a real
-# commit on this checkout's origin/main that names a fixture key cannot answer for it and hide the merged-PR read failure row.
 { git init -q -b main "$W/ow-main" && git -C "$W/ow-main" -c user.name=t -c user.email=t@e.x -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m init; } \
     || { fail "the ow-main fixture repo could not be created"; exit 1; }
 ow_tick() { NEXT_DISPATCH_MIRROR="$OW" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_GIT_DIR="$W/ow-main" NEXT_DISPATCH_MAIN_REF=main bash "$SUT" 2>/dev/null; }
@@ -58,7 +55,6 @@ owe="$(ow_of "$(ow_tick)")"
 [ "$owe" = "6" ] && pass 'orphans-wip= names no keys above five' || fail "orphans-wip= with six is '$owe'"
 contains '--verbose labels orphans-wip' "$(NEXT_DISPATCH_MIRROR="$OW" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_GIT_DIR="$W/ow-main" NEXT_DISPATCH_MAIN_REF=main bash "$SUT" --verbose 2>/dev/null)" 'orphans-wip: 6'
 
-# IN CI tickets count too: one a merged PR cites (merged-not-closed) and one with no PR at all.
 OW_SAVE="$OW"; OW="$W/ow-inci-mirror/HIMMEL"; mkdir -p "$OW"
 mk_ow 921 "IN CI" Task
 mk_ow 922 "IN CI" Task
@@ -72,13 +68,11 @@ owk="$(ow_of "$(OW_MERGED_FAIL=1 ow_tick)")"
 [ "$owk" = "?" ] && pass 'orphans-wip= is ? when the merged-PR read fails, not an all-clear' || fail "orphans-wip= on merged read failure is '$owk'"
 OW="$OW_SAVE"
 
-# --- orphans-wip= reads through a cache a detached refresh fills.
 cat > "$W/ow-gh-hung" <<'STUB'
 #!/usr/bin/env bash
 sleep 3
 STUB
 chmod +x "$W/ow-gh-hung"
-# A scan still running would write into the next row's fixture, so each row waits it out.
 owc_fresh() { for l in "$W"/owc/tick-resume-*.lock; do [ ! -e "$l" ] || flock "$l" true; done; rm -rf "$W/owc"; mkdir -p "$W/owc"; }
 owc_tick() { TICK_POOL_WAIT=0 TICK_STATE_DIR="$W/owc" NEXT_DISPATCH_MIRROR="$OW" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_GIT_DIR="$W/ow-main" NEXT_DISPATCH_MAIN_REF=main bash "$SUT" 2>/dev/null; }
 owc_age() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n 's/^orphans-wip-age=//p'; }
@@ -103,7 +97,6 @@ touch -d '5 minutes ago' "$owc_rows"  # gnu-ok: chief kit is Linux-only
 owg="$(TICK_ORPHANS_MIN_SECS=3600 OW_GH_FAIL=1 owc_tick)"
 same 'a tick inside the cadence serves the cached scan' "$(ow_of "$owg")" 6
 case "$(owc_age "$owg")" in 30[0-9]s) pass 'the cached scan reports its true age' ;; *) fail "cached orphans-wip-age is '$(owc_age "$owg")'" ;; esac
-# The first ticket in this row is the one the suite's FRESH worker N61 holds.
 printf '# tick-resume-scan ok\nRESUME\tHIMMEL-111\tMedium\t-\tt\nRESUME\tHIMMEL-901\tMedium\t-\tt\nRESUME\tHIMMEL-902\tMedium\t-\tt\n' > "$owc_rows"
 same 'cached rows name their keys, minus a ticket a worker took since the scan' "$(ow_of "$(TICK_ORPHANS_MIN_SECS=3600 owc_tick)")" '2:HIMMEL-901,HIMMEL-902'
 touch -d '2 hours ago' "$owc_rows"  # gnu-ok: chief kit is Linux-only
@@ -117,7 +110,6 @@ same 'a corrupt scan cache carries no age' "$(owc_age "$owm")" ''
 printf '# tick-resume-scan ok\n' > "$owc_rows"
 same 'a scan that found nothing reads 0' "$(ow_of "$(TICK_ORPHANS_MIN_SECS=86400 owc_tick)")" 0
 
-# The same read-only interpreter serves the tick field and the waiter's wake.
 pd_doc="$W/handover/pool-chief.md"
 printf '%s\n' '# chief' '' '## Live state' \
     'pool-disposition: HIMMEL-4 question operator decision 268' \
@@ -200,7 +192,6 @@ contains 'a blocked ticket is left out with its reason' "$dp_out" '# pool-left-o
 not_contains 'a held RESUME row is not dispatchable' "$dp_out" '# pool-dispatchable HIMMEL-35'
 not_contains 'a dispatchable row is not left out' "$dp_out" '# pool-left-out HIMMEL-31 '
 
-# the retired --legs / --legs-from flags are unknown options of the script's own parser
 for old_flag in --legs --legs-from; do
     old_rc=0
     old_out="$(bash "$SUT" "$old_flag" x 2>&1)" || old_rc=$?
@@ -220,8 +211,6 @@ pd_rows='4001\tfix: [HIMMEL-901] x\tfix/himmel-901-x\n'
 pd_tick="$(NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS="$pd_rows" TOKEN='' bash "$SUT" --doc "$pd_doc" 2>/dev/null)"
 contains 'a real tick uses the shared pool interpretation with PR ownership and chief decisions' "$pd_tick" ' pool=3/1/2/1 '
 
-# --- (8336) INTAKE=<n> and chains=STALE:<n>/<m>: versionless operator work the pool cannot show, and a
-# focus-chains.json that still lists Done steps. Each field is absent when there is nothing to say.
 PDI="$W/pdi-mirror/HIMMEL"; mkdir -p "$PDI" "$W/ic-dir"
 cp "$PD"/*.md "$PDI"/; cp "$W/pd-mirror/HIMMEL.versions.tsv" "$W/pdi-mirror/HIMMEL.versions.tsv"
 ic_doc="$W/ic-dir/HIMMEL-8336-chief.md"; cp "$pd_doc" "$ic_doc"
@@ -273,9 +262,6 @@ contains 'a chain step with no readable mirror file reads chains: skip, not ok' 
 printf '[{"name":"c","steps":[{"key":"HIMMEL-901"},{"key":"HIMMEL-904"}]}]\n' > "$W/ic-dir/focus-chains.json"
 contains 'a chain whose steps all read and none is Done reads chains: ok' "$(ic_tick --verbose)" 'chains: ok'
 
-# The pool snapshot classifies every version ticket (140 s on a 23-worker fleet),
-# so a slow one never holds the tick: it reads ? until the detached snapshot lands, then counts.
-# The kit is the real one, file by file, but its next-dispatchable.sh sleeps 8 s on the pool call.
 if [ -n "$_TIMEOUT_BIN" ]; then
     real_scripts="$(cd "$HERE/../.." && pwd)"
     sk="$W/slowrepo/scripts"
@@ -290,8 +276,6 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     contains 'the tick reads pool=? until the slow snapshot lands' "$pd_slow_out" ' pool=? '
     for _ in $(seq 1 40); do [ -z "$(find "$W/pd-slow-state" -name 'tick-pool-*.rows' 2>/dev/null)" ] || break; sleep 0.5; done
     contains 'the next tick counts from the finished snapshot' "$(pd_slow)" ' pool=3/1/2/1 '
-    # A snapshot that ends while the tick waits for it adds none of its CPU to the tick: the same
-    # wrapper spins about 2 s on the pool call, the control does not.
     # shellcheck disable=SC2016  # the wrapper's own $vars expand when it runs, not here
     printf '#!/usr/bin/env bash\ncase " $* " in *" --dispositions "*) [ -z "${SPIN:-}" ] || { %s; } ;; esac\nexec bash %q "$@"\n' "$spin9342" "$HERE/next-dispatchable.sh" > "$sk/handover/chief-kit/next-dispatchable.sh"
     pd_cpu9342() { rm -rf "$W/pd-cpu-state"; cpu9342 "$W/pd-cpu-line" env SPIN="$1" TOKEN= NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: [HIMMEL-901] x\tfix/himmel-901-x\n' TICK_POOL_WAIT=30 TICK_STATE_DIR="$W/pd-cpu-state" bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc"; }
@@ -304,7 +288,6 @@ else
     skip 'a slow pool snapshot never holds the tick: no timeout'
 fi
 
-# --- pool-closed=<closed>/<total>: Done or wont-do keys on the Live state priority: line.
 mk_ow 911 "Done" Task
 mk_ow 912 "wont do" Task
 for n in 911 912; do sed 's/^statusCategory: "x"$/statusCategory: "Done"/' "$OW/HIMMEL-$n.md" > "$OW/HIMMEL-$n.md.new" && mv "$OW/HIMMEL-$n.md.new" "$OW/HIMMEL-$n.md"; done
@@ -316,12 +299,11 @@ contains '--verbose labels pool-closed' "$(pc_tick --doc "$pc_doc" --verbose)" '
 printf '%s\n' '## Live state' 'priority: 904 901' > "$pc_doc"
 not_contains 'a priority line with no closed key hides pool-closed' "$(pc_tick --doc "$pc_doc")" 'pool-closed'
 not_contains 'no --doc hides pool-closed' "$(pc_tick)" 'pool-closed'
-# --- prio=<open>/<total> and prio-stale=WARN:<...>: the priority line gone dead or off-version.
-mk_prio() { # <num> <statusCategory> <fixVersions json>
+mk_prio() {
     printf -- '---\nkey: "HIMMEL-%s"\ntype: "Task"\nstatus: "x"\nstatusCategory: "%s"\npriority: "Medium"\nlabels: []\nfixVersions: %s\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# HIMMEL-%s: t\n' \
         "$1" "$2" "$3" "$1" > "$OW/HIMMEL-$1.md"
 }
-absent() { # <name> <needle> <tick args...>: the tick must print a TICK line, and that line lacks <needle>
+absent() {
     local n="$1" s="$2" o; shift 2; o="$(pc_tick "$@")"
     case "$o" in *"TICK "*) not_contains "$n" "$o" "$s" ;; *) fail "$n (the tick printed no TICK line)" ;; esac
 }
@@ -340,11 +322,9 @@ absent 'the off-version WARN is quiet when the key matches' 'HIMMEL-8191@' --doc
 printf '%s\n' '## Live state' 'priority: 8191 904' 'focus-version: v1.1.3' > "$pr_doc"
 contains 'a live line shows prio=<open>/<total>' "$(pc_tick --doc "$pr_doc")" ' prio=2/2 '
 absent 'a live on-version line has no prio-stale' 'prio-stale' --doc "$pr_doc"
-printf '%s\n' '## Live state' 'legs: none' > "$pr_doc"
+printf '%s\n' '## Live state' 'workers: none' > "$pr_doc"
 absent 'no priority: line hides prio' ' prio' --doc "$pr_doc"
 DOC='' absent 'no --doc and no exported DOC hides prio' ' prio='
-# pool-stale=<n>:<KEY>,...: a pool-disposition: line whose named blocker is Done. The
-# detailed rows live in test-tick-pool-stale.sh; this pins the tick line and --verbose.
 printf '%s\n' '# chief' '' '## Live state' 'pool-disposition: HIMMEL-7120 slice HIMMEL-911 then the rest' '' '## Results' > "$pc_doc"
 contains 'a disposition whose blocker is Done shows as pool-stale=<n>:<KEY>' "$(pc_tick --doc "$pc_doc")" ' pool-stale=1:HIMMEL-7120'
 contains '--verbose labels pool-stale' "$(pc_tick --doc "$pc_doc" --verbose)" 'pool-stale: 1:HIMMEL-7120'
@@ -356,15 +336,11 @@ contains 'no --doc falls back to the exported DOC and reads pool-stale=0' "$(DOC
 printf '%s\n' '## Live state' 'priority: 904 901' > "$pc_doc"
 pc_tick --doc "$pc_doc" >/dev/null && pass 'the tick exits 0 on a doc with no disposition line' || fail 'the tick exits 0 on a doc with no disposition line'
 contains 'a doc with no disposition line still reads pool-stale=0, so the waiter can clear a marker whose line was removed' "$(pc_tick --doc "$pc_doc")" ' pool-stale=0'
-# The waiter reads the compact tick line, so the all-clear it needs to clear its marker (an
-# explicit pool-stale=0 after a disposition was read) must be on that line. These rows feed the
-# REAL tick to the REAL waiter: no injected field.
 printf '%s\n' '## Live state' 'pool-disposition: HIMMEL-7120 slice HIMMEL-904 then the rest' > "$pc_doc"
 pc_tick --doc "$pc_doc" >/dev/null && pass 'the tick exits 0 on the waiter fixture doc' || fail 'the tick exits 0 on the waiter fixture doc'
 contains 'a read disposition with no stale blocker prints the all-clear pool-stale=0' "$(pc_tick --doc "$pc_doc")" ' pool-stale=0'
 wt_dir="$W/wt-stale"; mkdir -p "$wt_dir/consoles" "$wt_dir/stub"
 : > "$wt_dir/consoles/c.md"; wt_inbox="$wt_dir/consoles/c.md"
-# the stub logs one line per COMPLETED tick, so a quiet arm can prove it saw whole samples
 # shellcheck disable=SC2016  # $? must reach the generated stub literally, not expand here
 printf '#!/usr/bin/env bash\nenv NEXT_DISPATCH_MIRROR=%q NEXT_DISPATCH_GH_CMD=%q NEXT_DISPATCH_GIT_DIR=%q NEXT_DISPATCH_MAIN_REF=main TOKEN= bash %q --doc %q\nrc=$?\necho x >> %q\nexit $rc\n' "$OW" "$W/ow-gh" "$W/ow-main" "$SUT" "$pc_doc" "$wt_dir/ticks" > "$wt_dir/stub/tick.sh"
 printf '#!/usr/bin/env bash\nprintf "PROCEED\\n"\n' > "$wt_dir/stub/bank.sh"
@@ -372,7 +348,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$wt_dir/stub/off.sh"
 printf '#!/usr/bin/env bash\nexit 2\n' > "$wt_dir/stub/budget-off.sh"
 printf '#!/usr/bin/env bash\nprintf "# pool=0/7,LOW\\nPOOL-EMPTY\\n"\n' > "$wt_dir/stub/dispatch.sh"
 chmod +x "$wt_dir/stub/"*.sh
-wt_arm() { # <outfile> [seconds]: one foreground waiter arm over the real tick; wt_rc is 124 when nothing woke it
+wt_arm() {
     CHIEF_WAIT_TICK="$wt_dir/stub/tick.sh" CHIEF_WAIT_USAGE="$wt_dir/stub/bank.sh" CHIEF_WAIT_DISPATCH="$wt_dir/stub/dispatch.sh" \
     CHIEF_WAIT_PAGE_CMD="$wt_dir/stub/off.sh" CHIEF_WAIT_BUDGET="$wt_dir/stub/budget-off.sh" WAIT_SWEEP_CMD="$wt_dir/stub/off.sh" WAIT_FOCUS_CMD="$wt_dir/stub/off.sh" \
     CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000 HIMMEL_DENIAL_ACK_DIR="$wt_dir/acks" \
@@ -380,10 +356,6 @@ wt_arm() { # <outfile> [seconds]: one foreground waiter arm over the real tick; 
     wt_rc=$?
 }
 printf '%s\n' '## Live state' 'pool-disposition: HIMMEL-7120 slice HIMMEL-904 then the rest' > "$pc_doc"
-# The fixture's own state (underfilled, unwatched) wakes the waiter first. wt_quiet arms until a
-# sample wakes nobody (rc 124) AFTER at least two whole ticks completed in that arm (a timeout
-# mid-sample proves nothing; the first completed sample is processed before the second starts);
-# wt_stale arms until the pool-stale wake shows up. Both bound the loop.
 wt_ticks() { if [ -f "$wt_dir/ticks" ]; then wc -l < "$wt_dir/ticks" | tr -d ' '; else echo 0; fi; }
 wt_quiet() { local t0; wt_quiet_ok=no; : > "$1"; for _ in 1 2 3 4 5; do t0="$(wt_ticks)"; wt_arm "$1.arm" 12; cat "$1.arm" >> "$1"; if [ "$wt_rc" -eq 124 ] && [ "$(( $(wt_ticks) - t0 ))" -ge 2 ]; then wt_quiet_ok=yes; break; fi; done; }
 wt_stale() { : > "$1"; for _ in 1 2 3 4; do wt_arm "$1.arm" 20; cat "$1.arm" >> "$1"; grep -q '^WAKE pool-stale' "$1.arm" && break; done; }
@@ -401,9 +373,6 @@ wt_stale "$W/wt3.out"
 contains 'a key that went stale again after an all-clear wakes again' "$(cat "$W/wt3.out")" 'WAKE pool-stale HIMMEL-7120'
 rm -f "$pc_doc"
 
-# --- ready-mismatch=<flagged>/<ready>,nogo=<k>/<judged>[,ALERT] ---
-# A READY claim a judge or the diff contradicts. Fixtures only: the changed-file lists are
-# pre-recorded in the ready-files cache and the gh stub fails, so no live gh runs.
 RMD="$W/rm"
 mkdir -p "$RMD/verdicts" "$W/repo/scripts/ci" "$TICK_STATE_DIR/ready-files"
 printf '# trust paths\n^scripts/ci/\n^scripts/lib/\n' > "$W/repo/scripts/ci/ci-trust-paths.txt"
@@ -518,9 +487,6 @@ contains 'a window with no READY reports a zero count' "$rm_det" "COUNT	0	0	0	0	
 unset TICK_GH_CMD
 rm -rf "$RMD" "$W/rm-gh.calls" "$W/rm-gh.pwd"
 
-# The chief's own HANDOFF (<doc stem>-HANDOFF.md) over HANDOFF_BUDGET_BYTES, or
-# its decisions: line over DECISIONS_BUDGET_BYTES, prints an ACTION line.
-# The decisions: text and the HANDOFF note are copied from live chief docs.
 d6603="$W/handover/HIMMEL-6603-chief.md"
 printf '%s\n' '# console' '' '## Live state' 'decisions: OPERATOR 10-17 afternoon (BINDING, carry verbatim to every successor): (3) Residuals 6102-6108, 6110 deferred (out of v1.1.3). Windows/WSL support work is NEVER dispatched. (4) qmd fork: version with tags + main (bump main too, tag releases). (6) Use more fleet + Claude API + claudex budget; WORKER_SESSION_EFFORT high on claudex legs.' > "$d6603"
 printf '%s\n' '> HANDOFF over budget: 46253 bytes (limit 12000); Live state 41637 bytes, wrapped-PR list 198 bytes — tighten the Live state' > "$W/handover/HIMMEL-6603-chief-HANDOFF.md"
@@ -541,11 +507,6 @@ printf '%s\n' '# chief' '' 'decisions: a brief note above Live state, not the li
 contains 'only the Live state decisions: line is measured' "$(DECISIONS_BUDGET_BYTES=10 TOKEN='' bash "$SUT" --doc "$d6603" 2>/dev/null)" 'ACTION decisions-over-budget=21/10: '
 rm -f "$d6603" "$W/handover/HIMMEL-6603-chief-HANDOFF.md"
 
-# --- effort=MISMATCH:<worker> ----------------------------------------------------
-# The asked effort is the WORKER_SESSION_EFFORT line in the launch-<label>.sh the chief
-# wrote beside the worker doc; the live effort is the effort= token on the worker's
-# newest LIVE bullet. A worker asked for high that reports medium is the 09-23 to
-# 10-20 incident this field exists to show.
 fm="$W/handover/chief.fleet.json"
 ef_doc="$W/handover/HIMMEL-6588-N77-effort.md"
 ef_ok="$W/handover/HIMMEL-6588-N78-effort.md"
@@ -554,7 +515,7 @@ printf '%s\n' '# worker' '- 09:00 LIVE — started effort=medium model=claude-so
 printf '%s\n' '# worker' '- 09:00 LIVE — started effort=high model=claude-sonnet-5-5' > "$ef_ok"
 printf '%s\n' '# worker' '- 09:00 LIVE — started, no effort token' > "$ef_none"
 for ef_l in N77 N78 N79; do printf '%s\n' '#!/usr/bin/env bash' 'export WORKER_SESSION_EFFORT=high' > "$W/handover/launch-$ef_l.sh"; done
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N77","lockless":true},{"doc":"%s","label":"N78","lockless":true},{"doc":"%s","label":"N79","lockless":true}]}\n' "$ef_doc" "$ef_ok" "$ef_none" > "$fm"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N77","lockless":true},{"doc":"%s","label":"N78","lockless":true},{"doc":"%s","label":"N79","lockless":true}]}\n' "$ef_doc" "$ef_ok" "$ef_none" > "$fm"
 ef_out="$(WORKERS='' bash "$SUT" --workers-from "$fm")"; ef_rc=$?
 if [ "$ef_rc" -eq 0 ]; then pass 'the effort fixture tick exits 0'; else fail "the effort fixture tick exits 0 (rc=$ef_rc)"; fi
 contains 'a worker asked for high whose LIVE bullet says medium reads effort=MISMATCH:N77' "$ef_out" ' effort=MISMATCH:N77'
@@ -567,8 +528,6 @@ contains 'the re-run effort fixture tick prints its TICK line' "$ef_out2" 'TICK 
 not_contains 'only the newest LIVE bullet decides the effort' "$ef_out2" 'effort=MISMATCH'
 rm -f "$ef_doc" "$ef_ok" "$ef_none" "$W/handover/launch-N77.sh" "$W/handover/launch-N78.sh" "$W/handover/launch-N79.sh" "$fm"
 
-# --- tmp=<pct>[!] -----------------------------------------------------
-# A read-only df on TICK_TMP_DIR (default /tmp); stubbed through TICK_DF.
 cat > "$W/df-stub.sh" <<'STUB'
 #!/usr/bin/env bash
 [ "$1" = -P ] && [ "$2" = "$TICK_TMP_DIR" ] || exit 1
@@ -583,8 +542,6 @@ contains 'tmp= carries ! at 80' "$(tmp_run 80)" ' tmp=80!'
 contains 'tmp= carries ! above 80' "$(tmp_run 97)" ' tmp=97!'
 contains 'verbose labels tmp' "$(tmp_run 42 --verbose)" 'tmp: 42'
 not_contains 'tmp= is absent when the dir is unreadable' "$(bash "$SUT")" ' tmp='
-# The waiter's wake key is the key rows of the table that its loop selects. The loop line must be this
-# one exactly, so an edit anywhere in it (a condition inside the awk, a filter after it) leaves the list empty.
 IFS= read -r cw_loop <<'LOOP'
 for f in $(awk -F'\t' '$0 !~ /^#/ && $5 == "key" && $1 != "usage" { print $1 }' "$HERE/wake-rules.tsv"); do
 LOOP
@@ -598,7 +555,6 @@ if [ "$cw_have" = "$cw_loop" ]; then
 fi
 contains "chief-wait's wake key list was found" "$cw_keys" ' vmrun '
 not_contains "tmp= is not in chief-wait's wake key" "$cw_keys" ' tmp'
-# --- cired= (open ci-red issues): a count, unknown on failure, never a wake.
 cired_tick() { STUB_CIRED_OUT="$1" bash "$SUT" 2>/dev/null; }
 contains 'cired= prints the open ci-red issue count' "$(cired_tick 3)" ' cired=3 '
 contains 'a failed ci-red read prints cired=unknown' "$(STUB_CIRED_RC=1 bash "$SUT" 2>/dev/null)" ' cired=unknown '
@@ -606,16 +562,13 @@ contains 'a non-count ci-red read prints cired=unknown' "$(cired_tick 'oops')" '
 contains 'a ci-red count at the read cap prints cired=1000+' "$(cired_tick 1000)" ' cired=1000+ '
 not_contains "cired= is not in chief-wait's wake key" "$cw_keys" ' cired'
 
-# --- dispatch=: in-flight workflow_dispatch runs on worker branches, one runs
-# list per tick plus one jobs read per run; late (>= 80 % of the job timeout), idle (no job
-# changed state for 30 min) and orphan (its worker WRAPPED) raise ACTION dispatch-stall.
 mkdir -p "$W/repo/.github/workflows"
 printf '%s\n' 'jobs:' '  shell:' '    timeout-minutes: 120' '  summary:' '    timeout-minutes: 10' > "$W/repo/.github/workflows/macos-cadence.yml"
 printf '%s\n' '# worker' '- WRAPPED — done' > "$W/handover/HIMMEL-333-legN333.md"
 d_iso() { date -u -d "-$1 seconds" +%Y-%m-%dT%H:%M:%SZ; }
 d_wf='.github/workflows/macos-cadence.yml'
 d_log="$W/dispatch-calls.txt"
-d_tick() { # <runs> <jobs> [workers]
+d_tick() {
     WORKERS="${3:-HIMMEL-111-legN61 HIMMEL-333-legN333}" STUB_DISPATCH_RUNS="$1" STUB_DISPATCH_JOBS="$2" STUB_DISPATCH_LOG="$d_log" bash "$SUT" 2>/dev/null
 }
 d_head=1111111111111111111111111111111111111111
@@ -663,8 +616,6 @@ contains 'an unreadable runs list reads dispatch=?' "$d_down" 'dispatch=?'
 d_verbose="$(STUB_PR_ROWS="$d_pr_rows" WORKERS='HIMMEL-111-legN61' STUB_DISPATCH_RUNS="4002\\t$d_wf\\tfix/himmel-111-mac\\t$d_head\\t$(d_iso 1470)\\n" STUB_DISPATCH_JOBS="9\\t1\\t$(d_iso 120)\\n" bash "$SUT" --verbose 2>/dev/null)"
 contains 'verbose labels dispatch' "$d_verbose" 'dispatch: 4002:N61:24/120m:1/9@1111111'
 
-# focus= and sdrift= come from the focus-state file beside the chief doc. The gh and jira
-# stubs log any call made under focus-refresh.sh, so the two fields provably read no network.
 f_dir="$W/focus6829"
 f_calls="$W/focus6829-calls.txt"
 mkdir -p "$f_dir" "$W/bin-focus6829"
@@ -685,7 +636,6 @@ done
 f_doc() { printf '%s\n' '# chief' ${1:+"focus-version: $1"} '' '## Results (newest at the bottom)' > "$f_dir/chief.md"; }
 f_state() { printf 'status=%s\nstage=%s\ngen=3\ndirty=\nsha8=0a1b2c3d\nsdrift=%s\n%sts=1\n' "$1" "$2" "$3" "${4:+stale=$4$'\n'}" > "$f_dir/focus-state"; }
 f_tick() { PATH="$W/bin-focus6829:$PATH" bash "$SUT" --doc "$f_dir/chief.md" "$@" 2>/dev/null; }
-# positive control: a gh call under a script named focus-refresh.sh is logged
 : > "$f_calls"
 printf '#!/usr/bin/env bash\ngh probe\n' > "$W/bin-focus6829/focus-refresh.sh"
 PATH="$W/bin-focus6829:$PATH" bash "$W/bin-focus6829/focus-refresh.sh" >/dev/null 2>&1
@@ -802,9 +752,6 @@ if [ ! -r "/proc/$$/status" ]; then skip 'the focus fields make no gh or jira ca
 elif [ "$f_probe" != 'gh probe' ]; then fail "the call-log stub missed a gh call under focus-refresh.sh (got '$f_probe')"
 elif [ -s "$f_calls" ]; then fail "focus-refresh.sh called gh or jira from the tick: $(tr '\n' ';' < "$f_calls")"; else pass 'the focus fields make no gh or jira call'; fi
 
-# --- slotage=: shared suite slots held past the cap -------------
-# Reads each live slot's owner record under the semaphore dir; the holder's worker, range and
-# suite count come from the detail run-shell-tests.sh records. Advisory: never a wake key.
 sa_dir="$W/sem5788"
 sa_now="$(date +%s)"
 mkdir -p "$sa_dir/slot-1" "$sa_dir/slot-2" "$sa_dir/slot-3" "$sa_dir/slot-4" "$sa_dir/slot-5"
@@ -812,7 +759,7 @@ sa_dead="$(sh -c 'echo $$')"
 # shellcheck source=../../lib/proc-tree.sh
 . "$HERE/../../lib/proc-tree.sh"
 sa_id="$(proc_tree_process_identity "$$")"
-sa_owner() { # <slot> <pid> <age-seconds> [detail] [identity]
+sa_owner() {
     printf 'pid=%s\nidentity=%s\nlabel=run-shell-tests\nstarted=%s\n%s' "$2" "${5-$sa_id}" "$((sa_now - $3))" "${4:+detail=$4$'\n'}" > "$sa_dir/slot-$1/owner"
 }
 sa_owner 1 $$ 1500 'worker=N3912 range=aaa1111..bbb2222 suites=3'
@@ -857,11 +804,6 @@ not_contains 'HIMMEL_SUITE_SEMAPHORE_DIR set ignores the old TMPDIR-keyed dir' "
 rm -rf "$sd_default"
 rm -rf "$sa_dir"
 
-# --- cadence=<name>:<state>:<age>:<run id>[:RED|:SKIP|:MISSED],...: the last SCHEDULED
-# run of every workflow with a schedule: trigger, read through ci-cadence.sh at most once per
-# CI_CADENCE_INTERVAL_SEC and served from the cache between. cg9247 stands in for gh: it counts each
-# call and answers `run list --workflow <file>` from <dir>/<file>.row (status, conclusion, createdAt, id),
-# so no suite reaches GitHub. RED control (tick.sh before this change): the line never carries cadence=.
 cg9247="$W/cadence9247"
 mkdir -p "$cg9247"
 # shellcheck disable=SC2016  # the stub's own $-expressions must stay literal
@@ -871,7 +813,7 @@ printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$CG_DIR/calls"' '[ -n "$CG_FAIL" ] && e
     '"run view") printf "https://github.com/x/y/actions/runs/%s\tbuild / Run tests\n" "$3"; exit 0 ;;' \
     'esac' 'exit 0' > "$cg9247/gh"
 chmod +x "$cg9247/gh"
-cg_row() { # <workflow file> <status> <conclusion> <age> <id>
+cg_row() {
     printf '%s\t%s\t%s\t%s\n' "$2" "$3" "$(date -u -d "$4 ago" +%Y-%m-%dT%H:%M:%SZ)" "$5" > "$cg9247/$1.row"  # gnu-ok: Linux-only kit
 }
 cg_seed() {
@@ -894,25 +836,20 @@ done
 contains 'a failure run reads RED with its run id' "$cg_line" 'macos-cadence:failure:2d:106:RED'
 contains 'a green run carries no flag' "$cg_line" 'ci:success:3h:101,'
 contains 'verbose labels the field' "$(cg_tick --verbose)" 'ci cadence: ci:success'
-# (d) a second tick inside the interval makes no gh call
 cg_n="$(wc -l < "$cg9247/calls" | tr -d ' ')"
 cg_tick >/dev/null
 same 'a second tick inside the interval makes no gh call' "$(wc -l < "$cg9247/calls" | tr -d ' ')" "$cg_n"
 same 'the first read made one call per workflow' "$cg_n" '7'
-# a run older than the interval is read again
 CI_CADENCE_INTERVAL_SEC=0 CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" >/dev/null 2>&1
 same 'interval 0 reads again' "$(wc -l < "$cg9247/calls" | tr -d ' ')" '14'
-# (c) a skipped run is flagged; a run that gated itself on purpose concludes success and is not
 cg_seed; cg_row pages.yml completed skipped '4 hours' 204
 contains 'a skipped scheduled run reads SKIP' "$(cg_tick | cadence_of)" 'pages:skipped:4h:204:SKIP'
 cg_seed; cg_row snyk-weekly.yml completed success '3 days' 205
 not_contains 'a gated run that concluded success is not flagged' "$(cg_tick | cadence_of)" 'snyk-weekly:success:3d:205:'
-# no scheduled run inside 1.5 times the period reads MISSED; a running run flags nothing
 cg_seed; cg_row fork-drift.yml completed success '40 hours' 206
 contains 'a scheduled run older than 1.5 periods reads MISSED' "$(cg_tick | cadence_of)" 'fork-drift:success:40h:206:MISSED'
 cg_seed; cg_row ci.yml in_progress - '50 hours' 207
 not_contains 'a run still in progress is not flagged' "$(cg_tick | cadence_of)" '207:MISSED'
-# (e) gh unreadable: cadence=?, the tick still answers
 cg_seed
 cg_bad="$(CG_FAIL=1 cg_tick)"
 same 'an unreadable gh reads cadence=?' "$(printf '%s\n' "$cg_bad" | cadence_of)" '?'
@@ -923,10 +860,6 @@ rm -f "$cg9247/cache"
 not_contains 'a gh answer that is no run row leaves cadence= off the line' "$(CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh-junk" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" 2>/dev/null)" 'cadence='
 rm -rf "$cg9247"
 
-# --- the station row for ledger-drift: ci-cadence.sh arm / status / run / disarm on a stub
-# crontab, a stub ledger check and a stub alert sink, in a temp HOME. The crontab is written only through
-# crontab_locked_rmw: two cadences armed at once on a SLOW crontab (its read sleeps) both land. RED
-# control (before ci-cadence.sh has the verbs): the first arm prints a usage line and installs nothing.
 sr="$W/station9247"
 mkdir -p "$sr/home"
 # shellcheck disable=SC2016  # the stubs' own $-expressions must stay literal
@@ -957,7 +890,6 @@ contains 'a failed run reports through cadence-alert fail' "$(cat "$sr/alerts")"
 sr_cad disarm >/dev/null 2>&1
 same 'disarm removes the row' "$(sr_n HIMMEL-LedgerDrift)" '0'
 same 'disarm keeps the other cron line' "$(sr_n HIMMEL-Other)" '1'
-# two cadences armed at once on a slow crontab both land (the cadence lock)
 printf '#!/usr/bin/env bash\necho gen\n' > "$sr/gen.sh"
 mr_env() { HOME="$sr/home" HANDOVER_DIR="$sr/ho" HIMMEL_CRONTAB_LOCK="$sr/lock" SR_TAB="$sr/tab" SR_SLOW=1 MORNINGREPORT_CRONTAB="$sr/crontab" MORNINGREPORT_RUNNER_DIR="$sr/mr-runner" MORNINGREPORT_GENERATOR="$sr/gen.sh" "$@"; }
 mkdir -p "$sr/ho"
@@ -969,14 +901,11 @@ wait "$sr_p1" "$sr_p2"
 same 'two cadences armed at once on a slow crontab both land' "$(sr_n HIMMEL-LedgerDrift)$(sr_n HIMMEL-MorningReport)$(sr_n HIMMEL-Other)" '111'
 rm -rf "$sr"
 
-# --- review=<date>:<age>:<failures>:<new>:<new 5+>:<filed>[:STALE] (decision 593): the daily failure
-# review as one more scheduled row, a local read of the newest failure-review-<date>.md and its .json sidecar
-# in HIMMEL_FAILURE_REVIEW_DIR. RED control (tick.sh before this change): the line never carries review=.
 rv="$W/review593"
 mkdir -p "$rv"
 review_of() { sed -nE 's/.* review=([^ ]*).*/\1/p'; }
 rv_tick() { HIMMEL_FAILURE_REVIEW_DIR="$rv" bash "$SUT" "$@" 2>/dev/null; }
-rv_write() { # <date> <age as touch -d reads it> <sidecar json>
+rv_write() {
     printf '## Failure review\n' > "$rv/failure-review-$1.md"
     printf '%s\n' "$3" > "$rv/failure-review-$1.json"
     touch -d "$2 ago" "$rv/failure-review-$1.md"  # gnu-ok: Linux-only kit
@@ -1070,7 +999,7 @@ same 'R21 the open-target line stays disposed' "$(printf '%s\n' "$r20" | grep '^
 not_contains 'R21b an owned key with a stale line stays disposed' "$r20" '# pool-unresolved stale HIMMEL-144 '
 same 'R21b its stale line is still in the file' "$(grep -c '^STALE-DISPOSITION HIMMEL-144 ' "$(s2_file)")" 1
 same 'every saved file opens with its mirror and its own path' "$(head -n 2 "$(s2_file)")" "# mirror=$(realpath -m "$SM")
-# stale-file=$(s2_file)"
+${HASH} stale-file=$(s2_file)"
 
 S2ST="$S2/st-ctl"
 same 'no stale file counts as today' "$(s2_pd "$s2_a" | sed -n 's/^# pool-counts //p')" '4/1/4/0'
@@ -1269,12 +1198,17 @@ same 'decision-<n> resolves through words_records only: decision-9 names the key
 same 'decision-<n> resolves through words_records only: a decision file on disk does not help' "$(ph_class 52)" invalid
 contains 'and the invalid line is unresolved with its reason' "$ph_pdo" '# pool-unresolved invalid HIMMEL-52 authority=decision-268 names no record of the operator'"'"'s words for HIMMEL-52'
 same 'a legacy O- row is not authority' "$(ph_class 53)" invalid
-same 'a slice naming a key keeps today'"'"'s rule' "$(ph_unres "$ph_pdo" 54)" ''
+same 'a slice naming a key reads unchecked when the step had no mirror (mirror_fresh false)' \
+    "$(ph_unres "$ph_pdo" 54)" '# pool-unresolved unchecked HIMMEL-54 the Jira mirror is stale or incomplete: HIMMEL-54 slice HIMMEL-900'
 contains 'a free-text slice needs a form' "$ph_pdo" '# pool-unresolved no-authority HIMMEL-45 '
 contains 'an off-pool operator key is checked' "$ph_pdo" '# pool-unresolved no-authority HIMMEL-77 '
 contains 'an off-pool key the operator did not ask for stays invalid as today' "$ph_pdo" '# pool-unresolved invalid HIMMEL-78 malformed, duplicate or unknown'
 same 'chief-wait'"'"'s call reads the same file (same classes)' \
     "$(printf '%s\n' "$(cat "$PH/rows")" | ph_env env DOC='' bash "$SUT" --pool-dispositions --doc "$ph_doc" 2>/dev/null)" "$ph_pdo"
+mkdir -p "$PH/mirror"; printf '{"lastSync":"%s","total":1,"project":"HIMMEL"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$PH/mirror/.cursor.json"
+ph_env bash "$SUT" --pool-holds --doc "$ph_doc" --mirror "$PH/mirror" > /dev/null 2>&1
+same 'a slice naming a key keeps today'"'"'s rule when the step read a fresh mirror' "$(ph_unres "$(ph_pd)" 54)" ''
+ph_holds > /dev/null
 ph_series="HIMMEL-4,HIMMEL-41"
 contains 'the no-doc call still prints pool-keys' \
     "$(printf 'SERIES\tser-1\t%s\n' "$ph_series" | ph_env env DOC='' bash "$SUT" --pool-dispositions 2>/dev/null)" "# pool-keys 1 SERIES $ph_series"
@@ -1298,7 +1232,7 @@ contains 'a missing holds file reads every give-up line unchecked' "$ph_pdo" '# 
 contains 'and a bare one too, never an all-clear' "$ph_pdo" '# pool-unresolved unchecked HIMMEL-4 '
 same 'a slice naming a key is not a give-up line' "$(ph_unres "$ph_pdo" 54)" ''
 ph_holds > /dev/null; touch -d '31 minutes ago' "$ph_file"  # gnu-ok: chief kit is Linux-only
-contains 'an old holds file reads every give-up line unchecked' "$(ph_pd)" '# pool-unresolved unchecked HIMMEL-49 the holds file is 31 min old'
+contains 'an old holds file reads every give-up line unchecked' "$(ph_pd)" '# pool-unresolved unchecked HIMMEL-49 the holds file is older than 30 min'
 ph_holds > /dev/null
 ph_mk 'release: v1.1.3' 'pool-disposition: HIMMEL-49 question one more round authority=O-v1.1.3-0001' 'pool-disposition: HIMMEL-4 question operator decision 268 and more'
 contains 'a line changed since the holds run reads unchecked' "$(ph_pd)" '# pool-unresolved unchecked HIMMEL-4 the line changed since the holds run'
@@ -1341,6 +1275,10 @@ mk_ph 902 Done Done '[]'
 mk_ph 903 "To Do" "To Do" '["v1.1.3"]'
 mk_ph 904 "To Do" "To Do" '[]'
 printf 'v1.1.3\tfalse\t\n' > "$PH/mirror/HIMMEL.versions.tsv"
+printf '{"lastSync":"%s","total":4,"project":"HIMMEL"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$PHM/.cursor.json"
+mkdir -p "$PH/w"; ph_w="$PH/w/HIMMEL-901-N1-x-2026-11-15.md"
+printf '# w\n\n## Results\n- 10:00 LIVE — on it\n' > "$ph_w"
+printf '#!/usr/bin/env bash\necho "status: FRESH"\nexit 11\n' > "$PH/lock-held.sh"; chmod +x "$PH/lock-held.sh"
 printf '4999\tfeat/other\tfalse\tme\tfalse\n5001\tfeat/himmel-904-x\tfalse\tme\tfalse\n4761\tupstream/fix\tfalse\tbob\ttrue\n' > "$PH/open-prs.tsv"
 cat > "$PH/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -1373,24 +1311,23 @@ ph_mk 'release: v1.1.3' \
     "pool-disposition: HIMMEL-70 hold for a file wake=file:$PH/state/flag-not-yet" \
     'pool-disposition: HIMMEL-71 hold on the merge wake=pr-4999-merge' \
     'pool-disposition: HIMMEL-72 hold on the merge wake=pr:777' \
-    "pool-disposition: HIMMEL-46 close obsolete authority=O-v1.1.3-0001 wake=date:$(ph_day '+30 days')" \
+    'pool-disposition: HIMMEL-46 close obsolete authority=O-v1.1.3-0001 wake=date:2026-13-45' \
     "pool-disposition: HIMMEL-73 park for now authority=bogus wake=date:$(ph_day '+3 days')" \
     'pool-disposition: HIMMEL-74 hold waits on PR 4761 wake=pr:4761' \
     'pool-disposition: HIMMEL-75 park soon wake=sometime'
 : > "$PH/gh.log"
 ph_wake --open-prs "$PH/open-prs.tsv" > /dev/null
-same 'a valid unfired dated wake is handled' "$(ph_class 60)" wake
-same 'a fired wake does not hold' "$(ph_class 61)|$(ph_field 61 fired)" 'no-authority|true'
-same 'a wake more than 7 days out is a park' "$(ph_class 62)" invalid
-contains 'and says so' "$(ph_field 62 reason)" 'more than 7 days'
-same 'done: on a backlog To Do key with no PR and no worker is invalid' "$(ph_class 63)" invalid
+same 'a near date holds nothing (decisions 1281, 1282)' "$(ph_class 60)|$(ph_field 60 reason)" 'no-authority|wake=date holds nothing: no live holder (decisions 1281, 1282)'
+same 'a past date never fires and holds nothing' "$(ph_class 61)|$(ph_field 61 fired)" 'no-authority|false'
+same 'a date more than 7 days out is a timer like any date, not invalid' "$(ph_class 62)" no-authority
+same 'done: with no owner found and no fleet manifest read is unchecked, never no-authority' "$(ph_class 63)" unchecked
 same 'done: on a key an open PR'"'"'s head branch names is handled' "$(ph_class 64)" wake
 same 'done: on a Done key is fired, never invalid' "$(ph_class 65)|$(ph_field 65 fired)" 'no-authority|true'
-same 'done: on a key in the current version is handled' "$(ph_class 66)" wake
+same 'done: on a key only in the current version is no owner: unchecked with no manifest read' "$(ph_class 66)" unchecked
 same 'file: with a relative path is invalid' "$(ph_class 67)" invalid
 same 'file: outside the handover root and the state dir is invalid' "$(ph_class 68)" invalid
 same 'file: with a .. segment is invalid' "$(ph_class 69)" invalid
-same 'file: under the state dir that does not exist yet is handled' "$(ph_class 70)" wake
+same 'file: under the state dir holds nothing (ruling (a))' "$(ph_class 70)|$(ph_field 70 reason)" 'no-authority|wake=file holds nothing: no live holder (decisions 1281, 1282)'
 same 'wake=pr-<n>-merge on an open PR is handled' "$(ph_class 71)" wake
 same 'wake=pr:<n> GitHub cannot resolve on a successful read is invalid' "$(ph_class 72)|$(ph_field 72 reason)" 'invalid|PR 777 not found'
 same 'an invalid part wins: a valid authority beside an invalid wake' "$(ph_class 46)" invalid
@@ -1405,18 +1342,18 @@ same 'outside from the real read: a cross-repository PR with no watch row is out
 printf '{"schema":1,"workers":[],"watch":[{"pr":4761,"repo":""}]}\n' > "$PH/manifest.json"
 ph_wake --open-prs "$PH/open-prs.tsv" --workers-from "$PH/manifest.json" > /dev/null
 same 'outside from the real read: a watch row makes it a live wake' "$(ph_field 74 outside)" false
-ph_wake --open-prs "$PH/open-prs.tsv" --workers 'HIMMEL-901-N1-x-2026-11-15.md' > /dev/null
-same 'done: on a key a --workers worker holds is handled' "$(ph_class 63)" wake
-printf '{"schema":1,"workers":[{"doc":"HIMMEL-901-N1-x-2026-11-15.md"}]}\n' > "$PH/manifest.json"
-ph_wake --open-prs "$PH/open-prs.tsv" --workers-from "$PH/manifest.json" > /dev/null
-same 'done: on a key a worker holds is handled' "$(ph_class 63)" wake
+TICKET_STATUS_QUEUE_LOCK="$PH/lock-held.sh" ph_wake --open-prs "$PH/open-prs.tsv" --workers "$ph_w" > /dev/null
+same 'done: on a key a live --workers worker holds is handled' "$(ph_class 63)" wake
+jq -n --arg d "$ph_w" '{schema: 1, workers: [{doc: $d}]}' > "$PH/manifest.json"
+TICKET_STATUS_QUEUE_LOCK="$PH/lock-held.sh" ph_wake --open-prs "$PH/open-prs.tsv" --workers-from "$PH/manifest.json" > /dev/null
+same 'done: on a key a live manifest worker holds is handled' "$(ph_class 63)" wake
 ph_rc=0; PH_GH_FAIL=1 ph_wake --open-prs "$PH/open-prs.tsv" > /dev/null || ph_rc=$?
 same 'a failed PR read never fails the step' "$ph_rc" 0
 same 'a failed PR read is unchecked, neither invalid nor fired' "$(ph_class 71)|$(ph_field 71 fired)" 'unchecked|false'
 same 'and a not-found PR is unchecked too' "$(ph_class 72)" unchecked
 ph_wake > /dev/null
 same 'an unread open-PR list leaves done: worked test unchecked' "$(ph_class 63)" unchecked
-same 'but done: in the current version still holds' "$(ph_class 66)" wake
+same 'and done: in the current version reads unchecked too: a fixVersion holds nothing' "$(ph_class 66)" unchecked
 ph_mk 'release: v1.1.3' "pool-disposition: HIMMEL-60 park until then wake=date:$(ph_day '+3 days')" 'pool-disposition: HIMMEL-63 hold after it wake=done:HIMMEL-903'
 : > "$PH/gh.log"
 ph_wake --open-prs "$PH/open-prs.tsv" > /dev/null
@@ -1431,8 +1368,9 @@ contains 'and the tick still prints' "$ph_tick" 'TICK '
 same 'and the PR-dependent line reads unchecked' "$(ph_class 71)" unchecked
 mk_ph 90 "To Do" "To Do" '[]'
 ph_mk 'release: v1.1.3' 'pool-disposition: HIMMEL-76 hold after it wake=done:HIMMEL-90'
-ph_wake --open-prs "$PH/open-prs.tsv" > /dev/null
-same 'done: never matches a longer key in a head branch' "$(ph_class 76)" invalid
+printf '{"schema":1,"workers":[]}\n' > "$PH/manifest.json"
+ph_wake --open-prs "$PH/open-prs.tsv" --workers-from "$PH/manifest.json" > /dev/null
+same 'done: never matches a longer key in a head branch' "$(ph_class 76)|$(ph_field 76 reason)" 'no-authority|done:HIMMEL-90 has no live owner'
 ph_state "$ph_words" '[]'
 : > "$PH/state/flag-present"
 ph_mk 'release: v1.1.3' \
@@ -1446,7 +1384,7 @@ same 'a real O- record that does not name the key is not authority' "$(ph_class 
 same 'a real decision-<n> record that does not name the key is not authority' "$(ph_class 83)" invalid
 same 'a wake on a merged PR fired and holds nothing' "$(ph_class 56)|$(ph_field 56 fired)" 'no-authority|true'
 same 'a wake on a closed PR fired and holds nothing' "$(ph_class 57)|$(ph_field 57 fired)" 'no-authority|true'
-same 'a file: wake on a file that exists fired and holds nothing' "$(ph_class 58)|$(ph_field 58 fired)" 'no-authority|true'
+same 'a file: wake on a file that exists never fires and holds nothing' "$(ph_class 58)|$(ph_field 58 fired)" 'no-authority|false'
 rm -f "$PH/state/pool-lines.tsv"; mkdir "$PH/state/pool-lines.tsv"
 ph_rc=0
 ph_env env NEXT_DISPATCH_MIRROR="$PHM" TICK_GH_CMD="$PH/gh-fail" TOKEN='' bash "$SUT" --doc "$ph_doc" > /dev/null 2>&1 || ph_rc=$?

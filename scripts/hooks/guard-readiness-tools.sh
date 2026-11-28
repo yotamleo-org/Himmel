@@ -49,15 +49,14 @@
 # the launcher's checkout (headed-arm.sh changes into the checkout and opens the session there).
 set -uo pipefail
 
-# Generic context: the existing protocol, silent and effect-free.
 [ "${HIMMEL_READINESS-}" = 1 ] || exit 0
 trap '' PIPE
 
-LC_ALL=C # bytes, not characters, for the size bound below
+LC_ALL=C
 MAX_BYTES=262144
 GUARD_DONE=0
 
-deny() { # deny <code> <detail>: the one deny path (fixed reason text, stdout JSON, exit 2)
+deny() {
     GUARD_DONE=1
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readiness tool-deny: %s (%s) - the readiness role may call only mcp__readiness__inspect and mcp__readiness__act"}}\n' "$1" "$2" 2>/dev/null # swallow-ok: a closed stdout must not change the exit code
     exit 2
@@ -66,8 +65,6 @@ trap '[ "$GUARD_DONE" = 1 ] || deny guard-failure "the guard exited or was signa
 
 command -v jq >/dev/null 2>&1 || deny guard-failure "jq is not on PATH"
 
-# At most MAX_BYTES+1 bytes are read. read -d '' returns 0 only when it stopped on a NUL byte or on the byte limit
-# (anything else is EOF or a read error, rc 1), so a short read with rc 0 is a NUL and a full-length read is oversize.
 input=""
 IFS= read -r -d '' -n $((MAX_BYTES + 1)) input 2>/dev/null # swallow-ok: EOF and a read error both leave input short and are judged below
 read_rc=$?
@@ -77,7 +74,6 @@ elif [ "$read_rc" -eq 0 ]; then
     deny bad-envelope "stdin holds a NUL byte"
 fi
 
-# jq compares the name itself, so no shell step (command substitution strips trailing newlines) can change it.
 verdict=$(printf '%s' "$input" 2>/dev/null | jq -esj '
     if length == 1 and (.[0] | type) == "object" and (.[0].tool_name | type) == "string"
     then (if (.[0].tool_name | IN("mcp__readiness__inspect", "mcp__readiness__act")) then "allow" else "name" end)

@@ -45,14 +45,13 @@ set -uo pipefail
 KP=HIMMEL
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+HASH='#'
 SCRIPT="$HERE/write-verdict.sh"
 REPO="$(cd "$HERE/../../.." && pwd)"
 SHA_A=0123456789abcdef0123456789abcdef01234567
 SHA_B=89abcdef0123456789abcdef0123456789abcdef
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/write-verdict-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
-# The evidence must sit under the scratch root the writer accepts
-# and an "outside" file must sit somewhere it refuses.
 scratch="/tmp/claude-$(id -u)"
 [ -d "$scratch" ] || mkdir -m 700 "$scratch" || { echo "FAIL: cannot create $scratch" >&2; exit 1; }
 evd="$(mktemp -d "$scratch/write-verdict-test.XXXXXX")" || { echo "FAIL: mktemp -d in $scratch failed" >&2; rm -rf "$tmp"; exit 1; }
@@ -62,13 +61,10 @@ tmp="$(cd "$tmp" && pwd -P)"
 root="$tmp/root"
 mkdir -p "$root" || exit 1
 export USER_SLUG=tuser
-# every verdict records its judge; section 24 unsets these to test the refusal
 export HIMMEL_VERDICT_MODEL=test-model HIMMEL_VERDICT_EFFORT=high
 export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "$HIMMEL_CEILINGS_LEDGER" in "$tmp"/*) ;; *) echo "FAIL: the ceilings ledger escapes the temp dir"; exit 1 ;; esac
-unset HIMMEL_BUCKET_DIR
-# the writer signs with the GO key under $HOME/.config/himmel; a
-# scratch HOME with a fixed key keeps the run off the operator's real one.
+unset HIMMEL_BUCKET_DIR HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_JUDGE_QID
 KEYHOME="$tmp/home"
 mkdir -p "$KEYHOME/.config/himmel" || exit 1
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$KEYHOME/.config/himmel/go-hmac.key"
@@ -103,14 +99,12 @@ fails=0
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)) ;; esac; }
 
-# The writer under a judge call's environment: not a worker, a fixed root/user.
 # shellcheck disable=SC2086  # WV_NOPR is a deliberate argument list
 wv() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY \
         HANDOVER_DIR="$root" USER_SLUG=tuser CLAUDE_CODE_SESSION_ID=sess-4689 \
         bash "$SCRIPT" "$@" ${WV_NOPR:---pr 501}
 }
-# go_trust_verdict, sourced from the real lib in a subshell, read-only.
 verdict_rc() {
     (
         unset HIMMEL_CONSOLE_LEG
@@ -128,8 +122,6 @@ verdict_rc() {
 
 ev="$evd/evidence.md"
 printf 'class: option-parsing\n\n## Evidence checked\n\n- 1. read the parser\n- the hook never runs unset\n' > "$ev"
-# The <user>/<bucket> go.sh reads for this checkout (the bucket follows the
-# primary checkout's directory name, so it is derived, never hardcoded).
 scope=$(
     # shellcheck source=scripts/lib/go-gate.sh
     # shellcheck disable=SC1091
@@ -137,7 +129,6 @@ scope=$(
 ) || { echo "FAIL: cannot resolve the verdict scope"; exit 1; }
 scope_dir="$root/$scope/verdicts"
 
-# --- 1. GO accepted by go.sh's own parser ---------------------------------
 rc=0; out=$(wv q1 GO "$SHA_A" --evidence-file "$ev" 2>&1) || rc=$?
 check "1: GO write rc 0" "$rc" 0
 f1="$scope_dir/q1/judge.md"
@@ -149,19 +140,16 @@ rc=0; verdict_rc q1 "$SHA_B" || rc=$?
 check "1: go_trust_verdict refuses another head" "$rc" 2
 contains "1: evidence carried verbatim" "$(cat "$f1")" "- the hook never runs unset"
 
-# a new NO-GO without a class must not reach disk.
 printf 'the finding has no class\n' > "$evd/classless.md"
 rc=0; out=$(wv classless NO-GO "$SHA_A" --evidence-file "$evd/classless.md" 2>&1) || rc=$?
 check "nogo-without-class-refused" "$rc" 2
 check "classless NO-GO writes nothing" "$([ -e "$scope_dir/classless" ] && echo yes || echo no)" no
 
-# --- 2. NO-GO blocks ------------------------------------------------------
 rc=0; wv q2 NO-GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "2: NO-GO write rc 0" "$rc" 0
 rc=0; verdict_rc q2 "$SHA_A" || rc=$?
 check "2: go_trust_verdict refuses on the NO-GO" "$rc" 2
 
-# --- 3. validation refusals ----------------------------------------------
 for bad in '../q' '.q' 'a/b' '' '-q' 'q q'; do
     rc=0; wv "$bad" GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
     check "3: qid '$bad' refused rc 2" "$rc" 2
@@ -193,14 +181,12 @@ rc=0; wv q3 GO "$SHA_A" --evidence-file "$ev" --judge '../x' >/dev/null 2>&1 || 
 check "3: judge name with a path refused rc 2" "$rc" 2
 check "3: nothing written for q3" "$([ -e "$scope_dir/q3" ] && echo yes || echo no)" no
 
-# --- 4. conflicting re-write ---------------------------------------------
 rc=0; wv q1 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "4: the same answer again is accepted" "$rc" 0
 rc=0; wv q1 NO-GO "$SHA_B" --evidence-file "$ev" --judge round2 >/dev/null 2>&1 || rc=$?
 check "4: another head is accepted" "$rc" 0
 rc=0; verdict_rc q1 "$SHA_A" || rc=$?
 check "4: the head-A GO still stands" "$rc" 0
-# a veto always reaches disk, even under another judge's GO.
 before=$(cat "$f1")
 rc=0; wv q1 NO-GO "$SHA_A" --evidence-file "$ev" --judge other-judge >/dev/null 2>&1 || rc=$?
 check "4: a second judge's NO-GO over a GO is written rc 0" "$rc" 0
@@ -216,7 +202,6 @@ rc=0; wv q1 GO "$SHA_A" --evidence-file "$ev" --judge third >/dev/null 2>&1 || r
 check "4: a new judge's GO beside the NO-GO refused rc 4" "$rc" 4
 check "4: nothing written for the refused GO" "$([ -e "$scope_dir/q1/third.md" ] && echo yes || echo no)" no
 
-# --- 5. symlinks ----------------------------------------------------------
 mkdir -p "$tmp/elsewhere"
 ln -s "$tmp/elsewhere" "$scope_dir/q5"
 rc=0; wv q5 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
@@ -228,7 +213,6 @@ rc=0; wv q6 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "5: symlinked target file refused rc 4" "$rc" 4
 check "5: symlink target not created" "$([ -e "$tmp/elsewhere/target.md" ] && echo yes || echo no)" no
 
-# --- 6. unparsed verdict beside it ---------------------------------------
 mkdir -p "$scope_dir/q7"
 printf '## Verdict\n\nlooks fine\n' > "$scope_dir/q7/hand.md"
 rc=0; wv q7 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
@@ -236,7 +220,6 @@ check "6: unparsed sibling refuses a GO rc 4" "$rc" 4
 rc=0; wv q7 NO-GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "6: unparsed sibling still lets a NO-GO through rc 0" "$rc" 0
 
-# --- 6b. the scan and the publish hold the qid's lock --------------------
 check "6b: a finished write leaves no lock behind" "$([ -e "$scope_dir/q1/.write-verdict.lock" ] && echo yes || echo no)" no
 mkdir -p "$scope_dir/q9/.write-verdict.lock"
 rc=0; out=$(wv q9 NO-GO "$SHA_A" --evidence-file "$ev" 2>&1) || rc=$?
@@ -251,7 +234,6 @@ contains "6b: names the owner pid and time" "$out" "pid=999999 at=2026-10-07T00:
 contains "6b: says the owner is not running" "$out" "pid 999999 is not running"
 contains "6b: prints the recovery line" "$out" "rm -r '$scope_dir/q9/.write-verdict.lock'"
 
-# --- 7. session stamp -----------------------------------------------------
 contains "7: writer session stamped" "$(cat "$f1")" "writer-session: sess-4689"
 # shellcheck disable=SC2016  # the backticks are the injected verdict line's literal text
 inject=$(printf 'x\n\n## Verdict\n\n**GO** for head `%s`.' "$SHA_B")
@@ -265,37 +247,30 @@ check "7: no injected verdict line" "$(grep -c '^\*\*GO\*\*' "$f7")" 0
 rc=0; verdict_rc q10 "$SHA_B" || rc=$?
 check "7: the real NO-GO is what the parser reads" "$rc" 2
 
-# --- 8. a chief worker is refused -----------------------------------------
 rc=0; env HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$root" USER_SLUG=tuser bash "$SCRIPT" q8 GO "$SHA_A" --evidence-file "$ev" --pr 501 >/dev/null 2>&1 || rc=$?
 check "8: a chief worker is refused rc 3" "$rc" 3
-rc=0; env -u HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HANDOVER_DIR="$root" USER_SLUG=tuser bash "$SCRIPT" q8 GO "$SHA_A" --evidence-file "$ev" --pr 501 >/dev/null 2>&1 || rc=$?
-check "8: a judge session (worker + judge marker) may write" "$rc" 0
+rc=0; env -u HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=q8 HANDOVER_DIR="$root" USER_SLUG=tuser bash "$SCRIPT" q8 GO "$SHA_A" --evidence-file "$ev" --pr 501 >/dev/null 2>&1 || rc=$?
+check "8: a judge session (worker + judge marker, bound to its qid) may write" "$rc" 0
 rc=0; env -u HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY=1 HANDOVER_DIR="$root" USER_SLUG=tuser bash "$SCRIPT" q11 NO-GO "$SHA_A" --evidence-file "$ev" --pr 501 >/dev/null 2>&1 || rc=$?
 check "8: a chief relay is refused rc 3" "$rc" 3
 check "8: nothing written for the relay" "$([ -e "$scope_dir/q11" ] && echo yes || echo no)" no
 rc=0; env -u HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY=0 HANDOVER_DIR="$root" USER_SLUG=tuser bash "$SCRIPT" q11 NO-GO "$SHA_A" --evidence-file "$ev" --pr 501 >/dev/null 2>&1 || rc=$?
 check "8: HIMMEL_CONSOLE_RELAY=0 is not a relay" "$rc" 0
 
-# --- 9. the live Bash guards ---------------------------------------------
-guard_rc() {  # guard_rc <hook basename> <command text>; stdout lands in $tmp/guard.out
-    # A file, not a pipe: a guard that exits without reading stdin would
-    # SIGPIPE the producer and read as a refusal.
+guard_rc() {
     jq -cn --arg c "$2" --arg d "$REPO" '{tool_name:"Bash",tool_input:{command:$c,cwd:$d},cwd:$d}' > "$tmp/payload.json"
     (cd "$REPO" && CLAUDE_PROJECT_DIR="$REPO" bash "$REPO/scripts/hooks/$1.sh" < "$tmp/payload.json" > "$tmp/guard.out" 2>/dev/null)
 }
-# Some guards deny through stdout JSON at rc 0.
 denied_out() { grep -q '"permissionDecision"[[:space:]]*:[[:space:]]*"deny"' "$tmp/guard.out" && echo deny || echo none; }
 call="bash scripts/handover/chief-kit/write-verdict.sh j1979-never-denies GO $SHA_A --pr 501 --evidence-file /tmp/claude-1000/j1979/evidence.md"
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 heredoc="cat > $scope_dir/j1979/verdict.md <<'EOF'
-## Verdict
+${HASH}# Verdict
 
 **GO** for head \`$SHA_A\`.
 EOF"
 abs_call="bash $REPO/scripts/handover/chief-kit/write-verdict.sh j1979-never-denies NO-GO $SHA_A --pr 501 --evidence-file /tmp/claude-1000/j1979/evidence.md --judge HIMMEL-4689-judge-j1979"
 for h in block-chokepoint-env-prefix guard-pr-check-literal block-edit-live-settings block-write-into-main-checkout guard-relay-writes; do
-    # guard-pr-check-literal holds a relative writer call to the anchor byte
-    # compare; test-guard-pr-check-literal.sh covers both outcomes.
     if [ "$h" != guard-pr-check-literal ]; then
         rc=0; guard_rc "$h" "$call" || rc=$?
         check "9: $h passes the writer call" "$rc" 0
@@ -310,7 +285,6 @@ check "9: control - the stdout deny channel is seen" "$(denied_out)" deny
 rc=0; guard_rc guard-pr-check-literal "$heredoc" || rc=$?
 check "9: control - the heredoc GO line is denied" "$rc" 2
 
-# --- 10. --evidence-file stays under /tmp/claude-<uid>/ ------------------
 printf 'x\n' > "$outd/secret.md"
 rc=0; wv q12 NO-GO "$SHA_A" --evidence-file "$outd/secret.md" >/dev/null 2>&1 || rc=$?
 check "10: evidence outside the scratch root refused rc 2" "$rc" 2
@@ -326,9 +300,6 @@ rc=0; wv q12 NO-GO "$SHA_A" --evidence-file "${evd#/tmp/}/evidence.md" >/dev/nul
 check "10: a relative path refused rc 2" "$rc" 2
 check "10: nothing written for q12" "$([ -e "$scope_dir/q12" ] && echo yes || echo no)" no
 
-# --- 11. a scratch root other users can reach is refused -----------------
-# A stub `id` points the writer at a scratch root this test owns, so the real
-# /tmp/claude-<uid> is never chmod-ed.
 fake_uid="99$$"
 fake_scratch="/tmp/claude-$fake_uid"
 mkdir -p "$tmp/bin" && mkdir -m 700 "$fake_scratch" || { echo "FAIL: cannot create $fake_scratch" >&2; exit 1; }
@@ -344,7 +315,6 @@ check "11: a group-writable scratch root refused rc 2" "$rc" 2
 chmod 707 "$fake_scratch"
 rc=0; PATH="$tmp/bin:$PATH" wv q14 NO-GO "$SHA_A" --evidence-file "$fake_scratch/evidence.md" >/dev/null 2>&1 || rc=$?
 check "11: a world-writable scratch root refused rc 2" "$rc" 2
-# A root others can only traverse still exposes a writable descendant to them.
 chmod 755 "$fake_scratch"
 mkdir -m 777 "$fake_scratch/open"
 printf 'evidence\n' > "$fake_scratch/open/evidence.md"
@@ -352,9 +322,6 @@ rc=0; PATH="$tmp/bin:$PATH" wv q14 NO-GO "$SHA_A" --evidence-file "$fake_scratch
 check "11: a scratch root others can traverse refused rc 2" "$rc" 2
 check "11: nothing written for q14" "$([ -e "$scope_dir/q14" ] && echo yes || echo no)" no
 
-# --- 12. the mode is read portably --------------------------
-# macOS `ls -ld` appends `@` to a directory with extended attributes; a stub
-# ls prints that shape, and a stub stat answers only BSD's `-f %Lp`.
 chmod 700 "$fake_scratch"
 mkdir -p "$tmp/macbin" "$tmp/aclbin"
 cp "$tmp/bin/id" "$tmp/macbin/id" && cp "$tmp/bin/id" "$tmp/aclbin/id"
@@ -377,9 +344,6 @@ check "12: a 0750 root refused by the GNU stat read rc 2" "$rc" 2
 check "12: nothing written for q18" "$([ -e "$scope_dir/q18" ] && echo yes || echo no)" no
 chmod 700 "$fake_scratch"
 
-# --- 13. a NO-GO survives a same-judge ruling for another head
-# Order from the ticket: judge NO-GO on A, the same judge rules on B, then a
-# second judge's GO on A. Before the fix the B ruling replaced judge.md.
 for ans in GO NO-GO; do
     q="q15${ans}"
     wv "$q" NO-GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
@@ -396,18 +360,15 @@ for ans in GO NO-GO; do
 done
 rc=0; verdict_rc q15GO "$SHA_B" || rc=$?
 check "13: the head-B GO is honoured on head B" "$rc" 0
-# A GO already on A, then the same judge's NO-GO on A, then its ruling on B.
 wv q19 GO "$SHA_A" --evidence-file "$ev" --judge first >/dev/null 2>&1
 wv q19 NO-GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
 rc=0; wv q19 GO "$SHA_B" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "13: GO on B after the veto on A is written rc 0" "$rc" 0
 rc=0; verdict_rc q19 "$SHA_A" || rc=$?
 check "13: the earlier GO on A stays vetoed" "$rc" 2
-# The same judge's ruling for the head its NO-GO names still goes to judge.md.
 rc=0; wv q19 NO-GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "13: a repeat NO-GO on A rewrites judge.md rc 0" "$rc" 0
 check "13: q19 holds exactly first, judge and judge-<B>" "$(ls "$scope_dir/q19" | tr '\n' ' ')" "first.md judge-$SHA_B.md judge.md "
-# A judge itself named judge-<B> holds a veto for C: the redirect must not land on it.
 SHA_C=fedcba9876543210fedcba9876543210fedcba98
 wv q20 NO-GO "$SHA_C" --evidence-file "$ev" --judge "judge-$SHA_B" >/dev/null 2>&1
 wv q20 NO-GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
@@ -416,7 +377,6 @@ check "13: GO on B with judge-<B>.md vetoing C is written rc 0" "$rc" 0
 check "13: it lands at judge-<B>-<B>.md" "$out" "$scope_dir/q20/judge-$SHA_B-$SHA_B.md"
 check "13: the head-C NO-GO in judge-<B>.md is kept" "$(grep -c "^\*\*NO-GO\*\* for head \`$SHA_C\`" "$scope_dir/q20/judge-$SHA_B.md")" 1
 
-# The closed list rejects relabels outside it and empty comma members.
 for bad_class in unknown '' 'option-parsing,' ',other' 'other,,shell-parsing' 'other option-parsing'; do
     printf 'class: %s\n\nfinding\n' "$bad_class" > "$evd/classes.md"
     rc=0; wv badclass NO-GO "$SHA_A" --evidence-file "$evd/classes.md" >/dev/null 2>&1 || rc=$?
@@ -432,7 +392,6 @@ check "comma set from the full closed list accepted" "$rc" 0
 rc=0; wv classless GO "$SHA_A" --evidence-file "$evd/classless.md" >/dev/null 2>&1 || rc=$?
 check "GO needs no class" "$rc" 0
 
-# --- 14. the verdict names its PR ----------------------------
 rc=0; WV_NOPR="--judge nopr" wv q14a GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "14: a missing --pr is refused rc 2" "$rc" 2
 check "14: a missing --pr writes nothing" "$([ -e "$scope_dir/q14a" ] && echo yes || echo no)" no
@@ -449,11 +408,9 @@ check "14: --pr with --branch writes rc 0" "$rc" 0
 f14="$scope_dir/q14c/judge.md"
 check "14: the pr line sits two lines after the verdict line" "$(awk '/^## Verdict/ {p=1; next} p && NF && !n {n=NR+2; next} n && NR==n {print; exit}' "$f14")" "pr: 502"
 contains "14: the branch line is recorded" "$(cat "$f14")" "branch: fix/himmel-4928-x"
-# RED: the identical-head, two-PR case. The right PR passes, the other is refused.
 VPR=502; rc=0; verdict_rc q14c "$SHA_A" || rc=$?
 check "14: go_trust_verdict accepts the verdict's own PR" "$rc" 0
 
-# A GO for a branch with no PR yet: --branch alone, no pr: line.
 rc=0; WV_NOPR="--branch fix/himmel-6427-x" wv q14d GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "14: --branch without --pr writes a GO rc 0" "$rc" 0
 f14d="$scope_dir/q14d/judge.md"
@@ -467,13 +424,11 @@ check "14: the refused branch-only NO-GO writes nothing" "$([ -e "$scope_dir/q14
 VPR=503; rc=0; verdict_rc q14c "$SHA_A" || rc=$?
 check "14: go_trust_verdict refuses another PR on the same head" "$rc" 2
 VPR=
-# A verdict file with no pr: line (written before the field) fails closed.
 mkdir -p "$scope_dir/q14d"
 # shellcheck disable=SC2016  # the backticks are the verdict line literal text
 printf '# VERDICT q14d - judge\n\nwriter-session: s\nwritten-at: 2026-10-08T00:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\nold\n' "$SHA_A" > "$scope_dir/q14d/judge.md"
 VPR=502; rc=0; verdict_rc q14d "$SHA_A" || rc=$?
 check "14: a legacy verdict with no pr: line is refused" "$rc" 2
-# A pr: line in the evidence (not at the fixed place) does not count.
 mkdir -p "$scope_dir/q14e"
 # shellcheck disable=SC2016  # the backticks are the verdict line literal text
 printf '# VERDICT q14e - judge\n\nwriter-session: s\nwritten-at: 2026-10-08T00:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\nold\npr: 502\n' "$SHA_A" > "$scope_dir/q14e/judge.md"
@@ -481,9 +436,6 @@ rc=0; verdict_rc q14e "$SHA_A" || rc=$?
 check "14: a pr: line in the evidence body does not count" "$rc" 2
 VPR=
 
-# --- 15. the ACL probe fails closed --------------------------
-# A scratch root whose `ls -ld` fails or prints nothing cannot be shown free of
-# an ACL, so the writer refuses (before, the missing `+` let it through).
 mkdir -p "$tmp/failbin" "$tmp/emptybin"
 cp "$tmp/bin/id" "$tmp/failbin/id" && cp "$tmp/bin/id" "$tmp/emptybin/id"
 printf '#!/bin/sh\nexit 1\n' > "$tmp/failbin/ls"
@@ -497,7 +449,6 @@ check "15: nothing written for q21" "$([ -e "$scope_dir/q21" ] && echo yes || ec
 rc=0; PATH="$tmp/bin:$PATH" wv q21 NO-GO "$SHA_A" --evidence-file "$fake_scratch/evidence.md" >/dev/null 2>&1 || rc=$?
 check "15: control - the real ls -ld on a 0700 root is accepted" "$rc" 0
 
-# --- 16. a long --judge name never loses a NO-GO -------------
 long=$(printf 'j%.0s' $(seq 1 220))
 wv q22 NO-GO "$SHA_A" --evidence-file "$ev" --judge "$long" >/dev/null 2>&1
 rc=0; out=$(wv q22 NO-GO "$SHA_B" --evidence-file "$ev" --judge "$long" 2>&1) || rc=$?
@@ -516,10 +467,6 @@ rc=0; wv q22 NO-GO "$SHA_C" --evidence-file "$ev" --judge "$long" >/dev/null 2>&
 check "16: a third head's ruling is written rc 0 (the redirect repeats)" "$rc" 0
 check "16: still every filename under 255 bytes" "$(ls "$scope_dir/q22" | awk 'length($0) > 255' | wc -l | tr -d ' ')" 0
 
-# --- 17. the ACL probe matches a real mode line --------------
-# An `ls -ld` that exits 0 but prints no mode string (garbage, a space) cannot
-# show the root free of an ACL, so the writer refuses; real output with and
-# without `+` behaves as before.
 mkdir -p "$tmp/junkbin" "$tmp/spacebin"
 cp "$tmp/bin/id" "$tmp/junkbin/id" && cp "$tmp/bin/id" "$tmp/spacebin/id"
 printf '#!/bin/sh\necho garbage\n' > "$tmp/junkbin/ls"
@@ -533,11 +480,6 @@ check "17: nothing written for q23" "$([ -e "$scope_dir/q23" ] && echo yes || ec
 rc=0; PATH="$tmp/bin:$PATH" wv q23 NO-GO "$SHA_A" --evidence-file "$fake_scratch/evidence.md" >/dev/null 2>&1 || rc=$?
 check "17: control - the real ls -ld on a 0700 root is accepted" "$rc" 0
 
-# --- 18. --bind-reviewed binds a NO-GO to the reviewed head ----
-# A judge often rules on a head that follows the last reviewed one by a test-
-# or comment-only commit. The writer verifies that delta with review-round.sh's
-# own classifier (the `trivial-descendant` verb) and writes the NO-GO against
-# the judged head (it keeps its veto), annotating the reviewed head.
 fx="$tmp/fx"
 mkdir -p "$fx/src" "$fx/tests" || exit 1
 fxg() { git -C "$fx" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
@@ -590,7 +532,6 @@ rc=0; out=$(fxcd wv q33 NO-GO "$J_TEST" --evidence-file "$ev" --bind-reviewed ""
 check "18: an empty --bind-reviewed value is refused rc 2" "$rc" 2
 check "18: an empty --bind-reviewed value writes nothing" "$([ -e "$scope_dir/q33" ] && echo yes || echo no)" no
 
-# --- 19. a layer-decision line without its keyword is flagged ---
 printf 'class: option-parsing\nlayer-decision: this one has no keyword\n' > "$evd/ld-bad.md"
 printf 'class: option-parsing\nlayer-decision: classifier the reader already treats it as text\n' > "$evd/ld-ok.md"
 rc=0; out=$(wv q31 NO-GO "$SHA_A" --evidence-file "$evd/ld-bad.md" 2>&1) || rc=$?
@@ -603,8 +544,6 @@ printf 'class: option-parsing\nlayer-decision: classifier the reader rejects a C
 rc=0; out=$(wv q34 NO-GO "$SHA_A" --evidence-file "$evd/ld-crlf.md" 2>&1) || rc=$?
 contains "19: a CRLF layer-decision line warns like the gate's regex rejects it" "$out" "layer-decision line lacks a layer keyword"
 
-# --- 20. a verdict written from the PR's own judge dir releases that dir ---
-# --pr 7$$ so the dir j7$$ (the PR's own) and j7$$a are the only ones that may carry the marker.
 PR20="7$$"
 trap 'rm -rf "$tmp" "$evd" "$outd" "$scratch/j$PR20" "$scratch/j${PR20}a" "$scratch/j${PR20}ab" "$scratch/j${PR20}a.b" "$scratch/j${PR20}c" "$scratch/j${PR20}d" "$scratch/j8$$" "$fake_scratch"' EXIT
 mkjd() { mkdir -p "$scratch/$1" && printf 'ev\n' > "$scratch/$1/evidence.md"; }
@@ -640,8 +579,7 @@ check "20: a GO refused over a NO-GO for the same head is rc 4" "$rc" 4
 check "20: ... and no marker follows a failed verdict write" "$([ -e "$scratch/j${PR20}d/.verdict-written" ] && echo yes || echo no)" no
 rm -rf "$scratch/j$PR20" "$scratch/j${PR20}a" "$scratch/j${PR20}ab" "$scratch/j${PR20}a.b" "$scratch/j${PR20}c" "$scratch/j${PR20}d" "$scratch/j8$$"
 
-# --- 21. one canonical header, class other needs a reason, flipped is computed ---
-rej() { # rej <label> <qid> <answer> <evidence> [writer args...]: rc 2 and nothing written
+rej() {
     local lbl=$1 q=$2 a=$3 e=$4; shift 4
     rc=0; wv "$q" "$a" "$SHA_A" --evidence-file "$e" "$@" >/dev/null 2>&1 || rc=$?
     check "21: $lbl refused rc 2" "$rc" 2
@@ -694,7 +632,6 @@ check "21: go_trust_verdict still accepts a GO carrying prior and flipped" "$rc"
 rc=0; wv q21p NO-GO "$SHA_A" --evidence-file "$evd/plain-ng.md" >/dev/null 2>&1 || rc=$?
 check "21: no --prior writes no prior or flipped line" "$(grep -c '^\(prior\|flipped\):' "$scope_dir/q21p/judge.md")" 0
 
-# --- 22. residual lines must name a ticket or a no-ticket reason ----------
 before_ls=$(ls "$scope_dir" | tr '\n' ' ')
 printf 'Evidence read.\n\n## Non-blocking\n\n- the parser misses a tab\n- HIMMEL-123 covers the rest\n' > "$evd/r-go-bad.md"
 rej "a GO with an unkeyed Non-blocking bullet" q22a GO "$evd/r-go-bad.md"
@@ -748,9 +685,6 @@ printf '## Non-blocking\n\n- HIMMEL-9 filed\n\nThe next paragraph is plain prose
 rc=0; wv q22k GO "$SHA_A" --evidence-file "$evd/r-block-end.md" >/dev/null 2>&1 || rc=$?
 check "22: a bullet after the residual block ended is not refused" "$rc" 0
 
-# --- 23. --residual-of <KEY> hands each keyed residual to the jira edit --residual-of verb ---
-# The verb decides depth, affectsVersion and fixVersions (edit.test.ts covers depth 0, 1 and 2);
-# the writer only makes one verb call per cited key and holds no depth arithmetic of its own.
 rdlog="$tmp/rd-jira.log"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' "$rdlog" > "$tmp/rd-jira"
 chmod +x "$tmp/rd-jira"
@@ -785,7 +719,6 @@ check "23: a failing verb still writes the verdict rc 0" "$rc" 0
 contains "23: a failing verb warns to stamp by hand" "$out" "could not stamp HIMMEL-901"
 check "23: the writer holds no depth arithmetic or mirror read" "$(grep -c 'residual-depth\|WV_MIRROR\|jira-mirror' "$SCRIPT")" 0
 
-# strict parse of every file this suite wrote through the writer (hand-built fixtures excluded)
 strict_bad=0 strict_n=0
 for sf in "$scope_dir"/*/*.md; do
     [ -L "$sf" ] && continue
@@ -811,7 +744,6 @@ done
 check "21: every writer-made file strict-parses (one header, one verdict line, one trailing mac)" "$strict_bad" 0
 [ "$strict_n" -gt 20 ] && echo "ok - 21: strict parse covered $strict_n files" || { echo "FAIL - 21: strict parse covered only $strict_n files"; fails=$((fails+1)); }
 
-# a legacy file (no prior/flipped, no trailing period on the verdict line) stays accepted
 mkdir -p "$scope_dir/q21legacy"
 {
     printf '# VERDICT q21legacy - judge\n\nwriter-session: s\nwritten-at: 2026-10-08T00:00:00Z\n\n## Verdict\n\n'
@@ -827,8 +759,6 @@ legacy_mac=$(
 rc=0; verdict_rc q21legacy "$SHA_A" || rc=$?
 check "21: a legacy signed GO (no prior, no flipped, no trailing period) is still accepted" "$rc" 0
 
-# --- 24. model and effort are required and recorded -----------------------
-# no flags and no env: refused, nothing written
 wv_bare() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY \
         -u HIMMEL_VERDICT_MODEL -u HIMMEL_VERDICT_EFFORT -u CLAUDE_CODE_EFFORT_LEVEL \
@@ -845,7 +775,6 @@ rc=0; out=$(WV_ARGS=(q24c GO "$SHA_A" --evidence-file "$ev" --effort high); wv_b
 check "24: an effort without a model is refused" "$rc" 2
 rc=0; out=$(WV_ARGS=(q24d GO "$SHA_A" --evidence-file "$ev" --model 'bad model' --effort high); wv_bare 2>&1) || rc=$?
 check "24: a model that is not one token is refused" "$rc" 2
-# flags are recorded in the header, inside the signed body
 rc=0; out=$(WV_ARGS=(q24e GO "$SHA_A" --evidence-file "$ev" --model claude-opus-5-5 --effort xhigh); wv_bare 2>&1) || rc=$?
 check "24: flags accepted" "$rc" 0
 f24="$scope_dir/q24e/judge.md"
@@ -853,7 +782,6 @@ contains "24: model line recorded" "$(cat "$f24")" "model: claude-opus-5-5"
 contains "24: effort line recorded" "$(cat "$f24")" "effort: xhigh"
 rc=0; verdict_rc q24e "$SHA_A" || rc=$?
 check "24: go_trust_verdict still accepts a record carrying model and effort" "$rc" 0
-# the env is the fallback, and the flag wins over it
 rc=0; out=$(WV_ARGS=(q24f GO "$SHA_A" --evidence-file "$ev"); wv_bare HIMMEL_VERDICT_MODEL=env-m HIMMEL_VERDICT_EFFORT=low 2>&1) || rc=$?
 check "24: the HIMMEL_VERDICT_* env is the fallback" "$rc" 0
 contains "24: env model recorded" "$(cat "$scope_dir/q24f/judge.md")" "model: env-m"
@@ -862,15 +790,10 @@ contains "24: the flag wins over the env" "$(cat "$scope_dir/q24g/judge.md")" "m
 contains "24: effort falls back per field" "$(cat "$scope_dir/q24g/judge.md")" "effort: low"
 rc=0; out=$(WV_ARGS=(q24h GO "$SHA_A" --evidence-file "$ev" --model m-y); wv_bare CLAUDE_CODE_EFFORT_LEVEL=medium 2>&1) || rc=$?
 contains "24: effort falls back to CLAUDE_CODE_EFFORT_LEVEL" "$(cat "$scope_dir/q24h/judge.md")" "effort: medium"
-# a model/effort line typed in the evidence is refused (the writer emits them)
 printf 'class: option-parsing\nmodel: forged\n' > "$evd/forged.md"
 rc=0; out=$(wv q24i NO-GO "$SHA_A" --evidence-file "$evd/forged.md" 2>&1) || rc=$?
 check "24: evidence carrying a model: line is refused" "$rc" 2
 
-# --- 25. --repo writes an adopted repo's record ----------------------------
-# The record lands in that repo's bucket (<user>/<owner>--<name>, lowercased)
-# and names it in a signed repo: line after pr:, so go.sh --repo reads it and
-# the harness's own lookup does not.
 rc=0; out=$(wv q25 GO "$SHA_A" --evidence-file "$ev" --repo acme/Wid.get 2>&1) || rc=$?
 check "25: --repo write rc 0" "$rc" 0
 f25="$root/tuser/acme--wid.get/verdicts/q25/judge.md"
@@ -891,12 +814,6 @@ for bad_repo in a a/b/c /a a/ 'a b/c' ../x a/.. -a/b; do
 done
 check "25: refused --repo writes nothing" "$(find "$tmp" -path '*/q25b*' | wc -l | tr -d ' ')" 0
 
-# --- 26. --delta-noop records a no-op verdict for a later head ----------------
-# The fixture repo has the trust list on its origin/main and an empty CR ledger;
-# the judged head's verdict names one finding. A delta that classifies `none`
-# (delta-class.sh) is signed as a `delta: no-op` record under its own name; a
-# trust or finding delta, an unjudged head, a no-op as the judged head, a NO-GO
-# or evidence typing the delta lines are all refused with nothing written.
 fx="$tmp/fx26"
 git init -q "$fx" || exit 1
 fx_git() { git -C "$fx" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
@@ -960,9 +877,6 @@ check "26: evidence typing a delta: line is refused" "$rc" 2
 rc=0; wv q26e GO "$N26c" --evidence-file "$evd/typed26.md" >/dev/null 2>&1 || rc=$?
 check "26: evidence typing a delta: line is refused without the flag too" "$rc" 2
 
-# --- 27. the caller's cwd never picks the bucket; a HIMMEL_REPO of another repo is refused ---
-# RED control (write-verdict.sh before this change): from the adopter cwd it refused and
-# steered to `--repo acme/widget`, and a HIMMEL_REPO naming another repo was ignored.
 ax="$tmp/adopter-checkout"
 git init -q "$ax" && git -C "$ax" remote add origin https://github.com/acme/widget.git
 rc=0; out=$(cd "$ax" && wv q27c GO "$SHA_A" --evidence-file "$ev" 2>&1) || rc=$?
@@ -1047,7 +961,6 @@ contains "28: ...recording not read" "$(cat "$out" 2>/dev/null)" "CEILINGS: not 
 case "$(cat "$f26" 2>/dev/null)" in *CEILINGS:*) check "28: a --delta-noop record runs no lookup" looked none ;; *) check "28: a --delta-noop record runs no lookup" none none ;; esac
 contains "28: control, the --delta-noop record exists" "$(cat "$f26" 2>/dev/null)" "delta: no-op"
 
-# --- 29. --delta-noop refuses over an unresolved review thread ---
 th_open='{"isResolved":false,"path":"scripts/jira/src/policy.ts","line":88,"originalLine":88,"comments":{"nodes":[{"author":{"login":"coderabbitai"},"createdAt":"2026-11-09T05:07:51Z","url":"u1"}]}}'
 th_done='{"isResolved":true,"path":"README.md","line":1,"originalLine":1,"comments":{"nodes":[{"author":{"login":"coderabbitai"},"createdAt":"2026-11-09T04:58:00Z","url":"u0"}]}}'
 th_page() { printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[%s]}}}}}' "$1"; }
@@ -1080,7 +993,6 @@ printf 'open-threads-ok: typed\n' > "$evd/typed29.md"
 rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26t GO "$N29c" --evidence-file "$evd/typed29.md" >/dev/null 2>&1) || rc=$?
 check "29: evidence typing an open-threads-ok: line is refused" "$rc" 2
 
-# --- 30. --bind attaches a branch GO to its PR at the same head ---
 bindf() { printf '%s/q30/bind-pr9845-%s.md' "$scope_dir" "$SHA_A"; }
 rc=0; WV_NOPR="--branch fix/himmel-9845-x" wv q30 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "30: setup, the branch GO is written" "$rc" 0
@@ -1158,10 +1070,6 @@ src30 q30h 1 "reviewed-head: $SHA_B"
 check "30: a signed source carrying a reviewed-head line is refused rc 2" "$(bind30 q30h)" 2
 check "30: ...and nothing is written (reviewed-head source)" "$([ -e "$scope_dir/q30h/bind-pr9845-$SHA_A.md" ] && echo yes || echo no)" no
 
-# --- 31. the gated repo's reads run there, from any cwd ---
-# From a directory outside any repo: the --bind PR read names the gated repo's origin,
-# and --delta-noop classifies in HIMMEL_REPO. RED control (write-verdict.sh before this
-# change): the PR read carries no repo, and the delta read runs in the cwd and refuses.
 nowhere31="$tmp/nowhere31"; mkdir -p "$nowhere31" || { echo "FAIL: 31 setup" >&2; exit 1; }
 nwo31=$(git -C "$REPO" remote get-url origin 2>/dev/null | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##' | tr '[:upper:]' '[:lower:]')
 : > "$tmp/gh31.log"
@@ -1172,6 +1080,102 @@ rc=0; wv q31 GO "$J26" --evidence-file "$evd/j26.md" >/dev/null 2>&1 || rc=$?
 check "31: setup, the judged GO is written" "$rc" 0
 rc=0; out=$(cd "$nowhere31" && HIMMEL_REPO="$fx" wv q31 GO "$N26" --evidence-file "$evd/noop26.md" --delta-noop "$J26" 2>&1) || rc=$?
 check "31: --delta-noop from a non-repo cwd classifies in HIMMEL_REPO rc 0" "$rc" 0
+
+mk32="refusing - HIMMEL_CONSOLE_JUDGE_NOVERDICT is set (a judge desk writes no verdict); nothing written"
+wvm() {
+    env -u HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=jq1 \
+        HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 HANDOVER_DIR="$root" USER_SLUG=tuser CLAUDE_CODE_SESSION_ID=sess-4689 \
+        bash "$SCRIPT" "$@"
+}
+gone32() { [ -e "$scope_dir/$1" ] && echo written || echo none; }
+rc=0; out=$(wvm q32a GO "$SHA_A" --evidence-file "$ev" --pr 501 2>&1) || rc=$?
+check "32 row 1: a GO under the marker is refused rc 3" "$rc" 3
+contains "32 row 1: ...with the marker's text" "$out" "$mk32"
+check "32 row 1: ...and no verdicts/q32a/ exists" "$(gone32 q32a)" none
+printf '## Verdict\n\nnot a verdict\n' > "$evd/bad32.md"
+rc=0; out=$(wvm q32b GO "$SHA_A" --evidence-file "$evd/bad32.md" --pr 501 2>&1) || rc=$?
+check "32 row 2: a malformed evidence file under the marker is rc 3, not 2" "$rc" 3
+contains "32 row 2: ...with the marker's text" "$out" "$mk32"
+rc=0; out=$(wvm q32b GO "$SHA_A" --no-such-flag 2>&1) || rc=$?
+check "32 row 2: an unknown flag under the marker is rc 3, not 2" "$rc" 3
+contains "32 row 2: ...with the marker's text" "$out" "$mk32"
+check "32 row 2: ...and no verdicts/q32b/ exists" "$(gone32 q32b)" none
+refused32() {
+    rc=0; out=$(wvm q32c "$@" 2>&1) || rc=$?
+    check "32 row 3: refused rc 3 ($*)" "$rc" 3
+    contains "32 row 3: ...with the marker's text ($*)" "$out" "$mk32"
+}
+refused32 NO-GO "$SHA_A" --evidence-file "$ev" --pr 501
+refused32 GO "$SHA_A" --evidence-file "$ev" --pr 501 --delta-noop "$SHA_B"
+refused32 NO-GO "$SHA_A" --evidence-file "$ev" --pr 501 --bind-reviewed "$SHA_B"
+refused32 GO "$SHA_A" --bind --pr 501
+check "32 row 3: ...and no verdicts/q32c/ exists" "$(gone32 q32c)" none
+printf '#!/usr/bin/env bash\nbash %q q32d GO %s --evidence-file %q --pr 501\n' "$SCRIPT" "$SHA_A" "$ev" > "$tmp/gen32.sh"
+rc=0; out=$(env -u HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=jq1 \
+    HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 HANDOVER_DIR="$root" USER_SLUG=tuser bash "$tmp/gen32.sh" 2>&1) || rc=$?
+check "32 row 4: the writer run from a generated script under the marker is refused rc 3" "$rc" 3
+contains "32 row 4: ...with the marker's text" "$out" "$mk32"
+check "32 row 4: ...and no verdicts/q32d/ exists" "$(gone32 q32d)" none
+kit32="$tmp/kit32"
+mkdir -p "$kit32/scripts/handover/chief-kit" "$kit32/scripts/cr" || { echo "FAIL: 32 setup" >&2; exit 1; }
+cp "$HERE/write-verdict.sh" "$kit32/scripts/handover/chief-kit/"
+printf 'echo reached > %q\nexit 2\n' "$tmp/ah32.reached" > "$kit32/scripts/cr/anchor-handoff.sh"
+rc=0; out=$(env -u HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=jq1 \
+    HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 bash "$kit32/scripts/handover/chief-kit/write-verdict.sh" q32e GO "$SHA_A" 2>&1) || rc=$?
+check "32 row 5: a handoff stub that would exit 2 is never reached under the marker (rc 3)" "$rc" 3
+check "32 row 5: ...the stub did not run" "$([ -e "$tmp/ah32.reached" ] && echo ran || echo not-run)" not-run
+rc=0; out=$(env -i PATH="$PATH" HOME="$HOME" HANDOVER_DIR="$root" USER_SLUG=tuser HIMMEL_VERDICT_MODEL=m HIMMEL_VERDICT_EFFORT=high \
+    HIMMEL_CEILINGS_LEDGER="$HIMMEL_CEILINGS_LEDGER" bash "$SCRIPT" dsk6139a GO "$SHA_A" --evidence-file "$ev" --pr 501 2>&1) || rc=$?
+check "32 row 7: a dsk qid with no judge variables is refused rc 3" "$rc" 3
+contains "32 row 7: ...with the dsk text" "$out" "refusing - dsk qids are the judge desk's and are never written"
+check "32 row 7: ...and no verdicts/dsk6139a/ exists" "$(gone32 dsk6139a)" none
+mkdir -p "$root/$scope/judge-desk" || { echo "FAIL: 32 registry setup" >&2; exit 1; }
+printf 'sess-desk-32\n' > "$root/$scope/judge-desk/sessions"
+wvs() {
+    env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_JUDGE_QID -u HIMMEL_CONSOLE_RELAY \
+        HANDOVER_DIR="$root" USER_SLUG=tuser "$@"
+}
+rc=0; out=$(wvs CLAUDE_CODE_SESSION_ID=sess-desk-32 bash "$SCRIPT" q32h GO "$SHA_A" --evidence-file "$ev" --pr 501 2>&1) || rc=$?
+check "32 row 8: a listed desk session is refused rc 3" "$rc" 3
+contains "32 row 8: ...with the desk-session text" "$out" "refusing - this is a judge desk session; nothing written"
+check "32 row 8: ...and no verdicts/q32h/ exists" "$(gone32 q32h)" none
+rc=0; out=$(wvs CLAUDE_CODE_SESSION_ID=sess-desk-32 bash "$SCRIPT" q32r GO "$SHA_A" --evidence-file "$ev" --pr 501 --repo other/repo 2>&1) || rc=$?
+check "32 row 8: a listed desk session with --repo other/repo is still refused rc 3" "$rc" 3
+contains "32 row 8: ...with the desk-session text (--repo)" "$out" "refusing - this is a judge desk session; nothing written"
+check "32 row 8: ...nothing in the harness bucket" "$(gone32 q32r)" none
+check "32 row 8: ...nothing in the adopted bucket" "$([ -e "$root/tuser/other--repo/verdicts/q32r" ] && echo written || echo none)" none
+rc=0; out=$(wvs HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 CLAUDE_CODE_SESSION_ID=sess-4689 bash "$SCRIPT" q32n GO "$SHA_A" --evidence-file "$ev" --pr 501 2>&1) || rc=$?
+check "32 row 8: a judge session with no qid binding is refused rc 3" "$rc" 3
+contains "32 row 8: ...with the no-qid text" "$out" "refusing - a judge session with no qid binding writes no verdict; nothing written"
+check "32 row 8: ...and no verdicts/q32n/ exists" "$(gone32 q32n)" none
+rc=0; out=$(wvs HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=q32p CLAUDE_CODE_SESSION_ID=sess-4689 bash "$SCRIPT" q32p GO "$SHA_A" --evidence-file "$ev" --pr 501 2>&1) || rc=$?
+check "32 row 8: an unlisted session with a qid passes to the existing gates (rc 0)" "$rc" 0
+rc=0; out=$(wvs HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=q32k CLAUDE_CODE_SESSION_ID=sess-4689 bash "$SCRIPT" q32k GO "$SHA_A" --evidence-file "$ev" --pr 501 2>&1) || rc=$?
+check "32 row 14: a console judge with no marker writes its verdict rc 0" "$rc" 0
+check "32 row 14: ...the record exists" "$([ -f "$scope_dir/q32k/judge.md" ] && echo yes || echo no)" yes
+rc=0; verdict_rc q32k "$SHA_A" || rc=$?
+check "32 row 14: ...and go_trust_verdict accepts it" "$rc" 0
+rm -rf "$root/$scope/judge-desk"
+mkdir -p "$root/$scope/judge-desk/sessions" || { echo "FAIL: 32 unreadable-registry setup" >&2; exit 1; }
+rc=0; out=$(wvs HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=q32u CLAUDE_CODE_SESSION_ID=sess-4689 bash "$SCRIPT" q32u GO "$SHA_A" --evidence-file "$ev" --pr 501 2>&1) || rc=$?
+check "32 row 8: a registry that cannot be read refuses rc 3" "$rc" 3
+contains "32 row 8: ...naming the unreadable registry" "$out" "judge-desk/sessions cannot be read"
+check "32 row 8: ...and no verdicts/q32u/ exists" "$(gone32 q32u)" none
+rmdir "$root/$scope/judge-desk/sessions" "$root/$scope/judge-desk" || { echo "FAIL: 32 unreadable-registry teardown" >&2; exit 1; }
+reg32="$root/$scope/judge-desk/sessions"
+{ mkdir -p "$root/$scope/judge-desk" "$tmp/grep32" && printf 'sess-desk-32\n' > "$reg32" && [ -f "$reg32" ] && [ -r "$reg32" ]; } \
+    || { echo "FAIL: 32 grep-error setup" >&2; exit 1; }
+# shellcheck disable=SC2016  # the stub's own $@, $a and $reg expand when it runs
+printf '#!/usr/bin/env bash\nreg=%q\nfor a in "$@"; do [ "$a" != "$reg" ] || { : > %q; exit 2; }; done\nexec %q "$@"\n' \
+    "$reg32" "$tmp/grep32.ran" "$(command -v grep)" > "$tmp/grep32/grep" && chmod +x "$tmp/grep32/grep" \
+    || { echo "FAIL: 32 grep stub setup" >&2; exit 1; }
+rc=0; out=$(PATH="$tmp/grep32:$PATH" wvs HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=q32g CLAUDE_CODE_SESSION_ID=sess-4689 bash "$SCRIPT" q32g GO "$SHA_A" --evidence-file "$ev" --pr 501 2>&1) || rc=$?
+check "32 row 8: the registry lookup reached the failing grep" "$([ -e "$tmp/grep32.ran" ] && echo ran || echo not-run)" ran
+check "32 row 8: a registry lookup that errors on a readable file refuses rc 3" "$rc" 3
+contains "32 row 8: ...naming the unreadable registry (lookup error)" "$out" "judge-desk/sessions cannot be read"
+check "32 row 8: ...and no verdicts/q32g/ exists" "$(gone32 q32g)" none
+rm -f "$reg32" "$tmp/grep32/grep" "$tmp/grep32.ran"
+rmdir "$root/$scope/judge-desk" "$tmp/grep32"
 
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"

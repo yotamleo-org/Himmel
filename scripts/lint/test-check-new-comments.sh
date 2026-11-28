@@ -76,6 +76,12 @@ printf '%s https://example.invalid/issues/7 caps the page at 100\necho u\n' "$HA
 mkrepo
 printf '%s shellcheck disable=SC2086\necho x\n' "$HASH" >> "$R/src/a.sh"; stage; want "suppression directive" 0
 mkrepo
+printf 'tok=fixture %s leak-allow: a fixture value\n' "$HASH" >> "$R/src/a.sh"; stage; want "a leak-gate marker" 0
+mkrepo
+printf 'export const x = 1; // oxlint-disable-line no-unused-vars\n' > "$R/src/n.ts"; stage; want "an oxlint directive" 0
+mkrepo
+printf 'name=old %s old-term-ok\n' "$HASH" >> "$R/src/a.sh"; stage; want "an old-term marker without a colon" 0
+mkrepo
 printf 'export const id = setInterval(tick, 50); // t13b-ok: cleared by stop()\n' > "$R/src/n.ts"; stage; want "a lint marker whose name has a digit" 0
 mkrepo
 printf 'export const id = setInterval(tick, 50); // cleared by stop()\n' > "$R/src/n.ts"; stage; want "the same line without the marker is refused" 1

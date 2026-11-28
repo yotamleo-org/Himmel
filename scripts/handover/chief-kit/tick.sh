@@ -13,8 +13,6 @@
 # Bash 3.2-compatible; no associative arrays or mapfile.
 set -uo pipefail
 
-# Parameter expansion, not dirname: a PATH-shadowed dirname must not pick
-# what is sourced before the seam guard.
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
@@ -26,15 +24,9 @@ fi
 chokepoint_seam_guard scripts/handover/chief-kit/tick.sh || exit 96
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# tick's gh reads (the PR list, the READY file lists) ride the read-only token
-# through gh-read.sh; plain gh when the helper is absent.
 GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 
-# tick_bound <seconds>: a probe's cap, at most a quarter of what is left of TICK_DEADLINE_SEC (default 90,
-# from the tick's start). The waiter kills a tick at 120 s and discards its output, so a slow
-# tick must spend its last probes' caps, not lose the worker state. The floor is 1 s because
-# `timeout 0` means no timeout.
 tick_deadline="${TICK_DEADLINE_SEC:-90}"
 case "$tick_deadline" in '' | *[!0-9]*) tick_deadline=90 ;; esac
 tick_fast=0
@@ -47,19 +39,10 @@ tick_bound() {
     if [ "$1" -lt "$quarter" ]; then printf '%s\n' "$1"; else printf '%s\n' "$quarter"; fi
 }
 
-# tick_detach <cmd...>: start <cmd> with no input or output and print its pid. The tick reaps a
-# child that ends while the tick still runs, and a timed tick then counts that child's CPU; the
-# job is started by a subshell that exits at once, so init adopts it and the tick never reaps it.
 tick_detach() { ( nice -n 10 "$@" </dev/null >/dev/null 2>&1 & printf '%s\n' "$!" ); }
 
-# tick_now_s: the epoch seconds in $tick_now, from the shell's own clock (no fork) when it has one;
-# bash 3.2 (macOS /bin/bash) has no printf '%(%s)T', so it falls back to date.
 tick_now_s() { printf -v tick_now '%(%s)T' -1 2>/dev/null || tick_now="$(date +%s)"; }  # swallow-ok: a shell without the builtin clock uses date
 
-# tick_section_refresh <base> <min-secs> <script> <args...>: run <script> detached, so the
-# waiter's timeout kills the tick's process group and never the refresh, at most once per
-# <min-secs> whether it succeeded or not ($base.tried), one at a time per <base> ($base.lock).
-# It waits TICK_SECTION_WAIT seconds (default 3) so a fast refresh lands in this tick.
 tick_section_refresh() {
     local base="$1" gap="$2" tried wait_s pid end
     shift 2
@@ -69,30 +52,23 @@ tick_section_refresh() {
     touch "$base.tried"
     pid="$(tick_detach setsid -w flock -n -E 75 "$base.lock" bash -c "$@")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the cache; gnu-ok: chief kit is Linux-only
     wait_s="${TICK_SECTION_WAIT:-3}"; case "$wait_s" in '' | *[!0-9]*) wait_s=3 ;; esac
-    # The poll forks only its sleep, every 0.25 s: the tick's CPU must not grow with how long a
-    # refresh runs, and a loaded runner makes the refresh, and so the poll, run longer.
     tick_now_s
     end=$(( tick_now + wait_s ))
     while kill -0 "$pid" 2>/dev/null && [ "$tick_now" -lt "$end" ]; do sleep 0.25; tick_now_s; done
 }
 
-# tick_cache_age <file>: its age in seconds; nothing when it cannot be read.
 tick_cache_age() {
     local m
     m="$(stat -c %Y "$1" 2>/dev/null)" || return 0  # gnu-ok: chief kit is Linux-only; swallow-ok: no cache has no age
     printf '%s\n' "$(( $(date +%s) - m ))"
 }
-# handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
 # shellcheck disable=SC1091
 if . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR USER_SLUG 2>/dev/null || true; fi
 # shellcheck source=../../lib/handover-path.sh
 . "$HERE/../../lib/handover-path.sh"
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
-# the manifest worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
-# shellcheck source=../../lib/legacy-names.sh
-. "$HERE/../../lib/legacy-names.sh"
-if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
+JQ_W='def W: .workers;'
 # shellcheck source=../../lib/jira-project.sh
 . "$HERE/../../lib/jira-project.sh"
 tick_mirror_default="$(jira_mirror_dir)"
@@ -605,6 +581,12 @@ Parked rows stay listed: --pool-dispositions prints `# pool-parked <KEY>` for a 
 line (stale, changed, invalid, unowned and unknown-key lines park nothing), and `# pool-chief-owed <KEY>` when that line
 matches proof|signature|critic round|owed|go code. The tick carries pool-parked=<n> and chief-owed=<m> (hidden at 0); the
 `# pool-dispatchable <KEY>` lines and chief-wait.sh's dispatchable= are unchanged.
+After the `# pool-unresolved` lines --pool-dispositions prints pool-unheld=<n>[+?]:<KEY>,... (sorted): the keys it
+classes no-authority or unowned that carry a Live-state line, with +? when any such line reads unchecked; absent when
+there is none and nothing is unchecked. The tick carries it after pool-parked= (plain `pool-unheld:` line). It differs
+from pool-holds=<unhandled>/<total>, which counts holds rows, invalid and unchecked included. When the holds file it
+reads (within its 30 min bound and for the doc's release) carries "mirror_fresh": false, a slice line whose target
+names a project key is unchecked (`the Jira mirror is stale or incomplete`); a missing file or key is no verdict.
 held-hi=<KEY>,... names the keys the same snapshot holds on a `NEEDS-CHIEF-NOTE` line (no readable scope, or a merged
 PR with no remainder) that are High or above or operator-directed, in any version, or carry a fixVersion and were created
 TICK_HELD_OLD_DAYS (default 30) or more days ago; each has one `# held-hi <KEY> <class> prio=<p|?> age=<d>d ver=<v|->`
@@ -639,7 +621,8 @@ or its PR merged or closed the line is stale, `?` marks an unreadable target (ne
 the waiter wakes once per newly stale key. The PR states come from the prs map of the doc's holds file
 (pool-holds-<stem>.json, the --pool-holds step below; missing or over 30 min old: every PR target and every
 wake= line reads `?`); --pool-stale makes no gh call. A line whose holds row is unchanged is also stale when
-its wake fired (`wake=<event>=fired`) or it waits on an outside PR with no watch row (`outside-PR=unwatched`).
+its pr: or done: wake fired (`wake=<event>=fired`; a date never fires) or it waits on an outside PR with no watch
+row (`outside-PR=unwatched`). A holds file whose mirror_fresh is false makes every key target read `?`.
 An issue number or a number GitHub cannot resolve reads `?`. Another KEY-shaped token (a wave label such as ZA-1) is text. Before
 the field, --pool-stale prints one `STALE-DISPOSITION <KEY> line=<12 hex> <target>=<state>...` line per
 stale key: line= is the sha256 prefix of the line's text after `pool-disposition:`, and every
@@ -671,14 +654,19 @@ only when a line cites a PR. With GitHub out (scripts/lib/gh-quota.sh ghq_scan_g
 a quota.tsv reading under 170 s old) nothing is read and every PR-dependent wake reads unchecked. In a bucket that declares a release,
 a give-up line (question, close, hold, park, or a slice naming no key, PR or @sha) on a pool key or an
 asks_operator key counts as dispositioned only on `authority=O-<R>-<n>|decision-<n>` that a words
-record of release-state-<stem>.json names the key with, or on a valid `wake=` that has not fired: pr:<n>
-(or pr-<n>-merge) on an open PR, done:<KEY> on a key an open PR's head branch or a worker names or the
-current version lists, date:<YYYY-MM-DD[THH:MMZ]> at most 7 days out, file:<absolute path under the handover
-root or TICK_STATE_DIR>; a list fires when any event fires, and an invalid part wins. Otherwise it is
-unresolved as no-authority, invalid or unchecked (a failed PR read; no, an old or a not-OK state file; a doc
-with no release: line). outside is true for a cross-repository PR of the open-PR list with no manifest watch
-row, null with no manifest or no open-PR list. A missing holds
-file, or one over 30 min old, reads every give-up line unchecked. With no declared release the step
+record of release-state-<stem>.json names the key with, or on a live `wake=` that has not fired: pr:<n>
+(or pr-<n>-merge) on an open PR, or done:<KEY> with a live owner (an open PR whose head branch names KEY, or
+a live worker on it; a fixVersion holds nothing). done: also needs a fresh, complete Jira mirror: .cursor.json
+lastSync within TICK_POOL_MIRROR_MAX (default 21600 s) and no "complete": false, else it reads unchecked, as it
+does when a worker on KEY reads unknown or the open-PR list or the fleet manifest is unread. date:<YYYY-MM-DD[THH:MMZ]>
+and file:<absolute path under the handover root or TICK_STATE_DIR> hold nothing (decisions 1281, 1282): a line held
+only by them is no-authority, `wake=date holds nothing: no live holder (decisions 1281, 1282)`; a malformed
+date or path stays invalid, and the queue: line's wake=file: (relaunch=) is unchanged. A list fires when any
+event fires, and an invalid part wins. Otherwise it is unresolved as no-authority, invalid or unchecked (a failed
+PR read; no, an old or a not-OK state file; a doc with no release: line). outside is true for a cross-repository
+PR of the open-PR list with no manifest watch row, null with no manifest or no open-PR list. When the step runs
+with a release it writes mirror_fresh (true or false, the bound above). A missing holds file, or one over 30 min
+old (`the holds file is older than 30 min`), reads every give-up line unchecked. With no declared release the step
 prints pool-holds=off:no-ledger, which the tick shows, and the lines keep the rule above.
 
 INTAKE=<n> is the count of next-dispatchable.sh's `# intake` line in that same snapshot:
@@ -811,8 +799,6 @@ pool_stale_serialized() {
     [ -z "$holds" ] || printf '%s\n' "$holds"
 }
 
-# One interpretation for both the tick and waiter; stdin is a complete
-# next-dispatchable.sh --dispositions snapshot, never a chief's claimed counts.
 pool_dispositions() {
     local psf="" psm="" ledger="" holds=""
     if [ -n "$1" ]; then
@@ -863,19 +849,24 @@ decisions, invalid, unowned, held = {}, {}, {}, {}
 closing = set()
 holds_on = bool(sys.argv[1]) and sys.argv[4].startswith("on:")
 target_re = re.compile(sys.argv[6])
+def targets(rest):
+    return target_re.findall(re.sub(r"(?<!\S)(?:authority|wake)=\S+", "", rest))
 def gives_up(key, verb, rest):
-    rest = re.sub(r"(?<!\S)(?:authority|wake)=\S+", "", rest)
-    return verb != "slice" or not any(t for t in target_re.findall(rest) if t != key and (not re.fullmatch(r"[A-Z]+-\d+", t) or t.split("-")[0] == key.split("-")[0]))
-hrows, hwhy = {}, ""
+    return verb != "slice" or not any(t for t in targets(rest) if t != key and (not re.fullmatch(r"[A-Z]+-\d+", t) or t.split("-")[0] == key.split("-")[0]))
+def names_key(key, rest):
+    return any(t != key and re.fullmatch(r"[A-Z]+-\d+", t) and t.split("-")[0] == key.split("-")[0] for t in targets(rest))
+hrows, hwhy, mirror_stale = {}, "", False
 if holds_on:
     try:
         hage = time.time() - os.path.getmtime(sys.argv[5])
         hd = json.load(open(sys.argv[5]))
         hrows = {r["key"]: r for r in hd.get("rows") or []}
         if hage > 1800:
-            hrows, hwhy = {}, "the holds file is %d min old" % (hage // 60)
+            hrows, hwhy = {}, "the holds file is older than 30 min"
         elif (hd.get("release") or "") != sys.argv[4][3:]:
             hrows, hwhy = {}, "the holds file was written for release %s" % hd.get("release")
+        else:
+            mirror_stale = hd.get("mirror_fresh") is False
     except FileNotFoundError:
         hwhy = "no holds file"
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
@@ -914,6 +905,8 @@ if sys.argv[1]:
                 decisions[key] = value
             else:
                 held[key] = (str(hr.get("class")), "%s: %s" % (hr.get("reason"), value))
+        elif mirror_stale and names_key(key, m[3]):
+            held[key] = ("unchecked", "the Jira mirror is stale or incomplete: " + value)
         elif not has_owner(m[3], key):
             unowned[key] = value
         else:
@@ -1039,6 +1032,12 @@ for key, reason in sorted(invalid.items()):
 for key, (cls, reason) in sorted(held.items()):
     if key not in rows:
         print("# pool-unresolved %s %s %s" % (cls, key, reason))
+lined = set(decisions) | set(unowned) | set(held)
+listed = unresolved + [(c, k, r) for k, (c, r) in held.items() if k not in rows]
+unheld = sorted({k for c, k, _ in listed if c in ("no-authority", "unowned") and k in lined})
+unk = any(c == "unchecked" and k in lined for c, k, _ in listed)
+if unheld or unk:
+    print("pool-unheld=%d%s%s" % (len(unheld), "+?" if unk else "", ":" + ",".join(unheld) if unheld else ""))
 for key, reason in sorted(rows.items()):
     if key not in dispatchable:
         print("# pool-left-out %s %s" % (key, reason))
@@ -1052,9 +1051,9 @@ PY
 }
 
 pool_holds() {
-    python3 -I - "$@" "$POOL_TARGET_RE" <<'PY'
+    python3 -I - "$@" "$POOL_TARGET_RE" "$HERE/../../lib" <<'PY'
 import collections, datetime, fcntl, hashlib, json, os, re, subprocess, sys, tempfile
-doc, ledger, state_file, out, open_tsv, manifest, repo, gh, noread, hroot, mirror, seed, target_re = sys.argv[1:14]
+doc, ledger, state_file, out, open_tsv, manifest, repo, gh, noread, hroot, mirror, seed, target_re, lib = sys.argv[1:15]
 target_re = re.compile(target_re)
 state_dir = os.path.dirname(out)
 now = datetime.datetime.now(datetime.timezone.utc)
@@ -1215,15 +1214,39 @@ if open_tsv:
                 open_prs[int(f[0])] = (f[1], f[4] == "true")
     except OSError:
         open_prs = None
-watched, worker_docs = None, set()
+watched, worker_docs = None, []
 if manifest:
     try:
         mf = json.load(open(manifest))
         watched = {int(w["pr"]) for w in mf.get("watch") or [] if isinstance(w, dict) and str(w.get("pr", "")).isdigit()}
-        worker_docs = {os.path.basename(str(w.get("doc", ""))) for w in (mf.get("workers") or mf.get("legs") or []) if isinstance(w, dict)}
+        if any(mf.get(k) is not None and not isinstance(mf.get(k), list) for k in ("workers", "legs")):
+            raise TypeError("the roster is not a list")
+        legs = mf.get("workers") or mf.get("legs") or []
+        worker_docs = [str(w["doc"]) for w in legs if isinstance(w, dict) and w.get("doc")]
     except (OSError, ValueError, TypeError, AttributeError):
-        watched = None
-worker_docs |= {os.path.basename(w) for w in (os.environ.get("WORKERS") or "").split()}
+        watched, worker_docs = None, []
+worker_docs += (os.environ.get("WORKERS") or "").split()
+states = None
+def worker_state(path):
+    global states
+    if states is None:
+        try:
+            sys.path.insert(0, lib)
+            from fleet_runtime import WorkerStates
+            states = WorkerStates()
+        except ImportError:
+            states = lambda path: "unknown"
+    return states(path)
+
+def mirror_is_fresh():
+    try:
+        bound = int(os.environ.get("TICK_POOL_MIRROR_MAX") or 21600)
+        cur = json.load(open(os.path.join(mirror, ".cursor.json")))
+        synced = datetime.datetime.fromisoformat(str(cur["lastSync"]).replace("Z", "+00:00"))
+        return cur.get("complete") is not False and (now - synced).total_seconds() <= bound
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return False
+mirror_fresh = bool(mirror) and mirror_is_fresh()
 
 def front(key):
     if not mirror:
@@ -1233,20 +1256,6 @@ def front(key):
     except OSError:
         return None
     return {m[1]: m[2].strip() for m in (re.match(r"\s*([A-Za-z_]+):\s*(.*)$", l) for l in head.splitlines()) if m}
-
-def focus_version():
-    for line in text:
-        m = re.match(r"focus-version:\s*(v\d\S*)", line)
-        if m:
-            return m[1]
-    try:
-        for row in open(mirror.rstrip("/") + ".versions.tsv").read().splitlines():
-            c = row.split("\t")
-            if len(c) > 1 and c[1] == "false":
-                return c[0]
-    except OSError:
-        pass
-    return ""
 
 def under(path, base):
     base = os.path.normpath(base) if base else ""
@@ -1264,35 +1273,36 @@ def event(e):
         return Event("valid", "", s in ("MERGED", "CLOSED"))
     m = re.fullmatch(r"done:([A-Z]+-\d+)", e)
     if m:
+        if not mirror_fresh:
+            return Event("unchecked", "done:%s unchecked: the Jira mirror is stale or incomplete" % m[1], False)
         f = front(m[1])
         if f is None:
             return Event("unchecked", "%s is not in the Jira mirror" % m[1], False)
         if f.get("statusCategory", "").strip('"') == "Done":
             return Event("valid", "", True)
-        focus = focus_version()
-        if (focus and ('"%s"' % focus) in f.get("fixVersions", "")) or any(d == m[1] or d.startswith(m[1] + "-") for d in worker_docs) \
-                or (open_prs is not None and any(re.search(r"(?<![A-Za-z0-9])%s(?![0-9])" % re.escape(m[1]), b, re.I) for b, _ in open_prs.values())):
+        if open_prs is not None and any(re.search(r"(?<![A-Za-z0-9])%s(?![0-9])" % re.escape(m[1]), b, re.I) for b, _ in open_prs.values()):
             return Event("valid", "", False)
-        if open_prs is None:
-            return Event("unchecked", "%s is not in the current version and the open-PR read is missing" % m[1], False)
-        return Event("invalid", "%s is neither worked (no open PR, no worker) nor in the current version" % m[1], False)
+        found = [worker_state(d) for d in worker_docs if os.path.basename(d) == m[1] or os.path.basename(d).startswith(m[1] + "-")]
+        if any(w not in ("wrapped", "unknown") for w in found):
+            return Event("valid", "", False)
+        if "unknown" in found:
+            return Event("unchecked", "done:%s unchecked: a worker on it reads unknown" % m[1], False)
+        if open_prs is None or watched is None:
+            return Event("unchecked", "done:%s unchecked: the open-PR list or the fleet manifest is unread" % m[1], False)
+        return Event("no-owner", "done:%s has no live owner" % m[1], False)
     m = re.fullmatch(r"date:(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2})Z)?", e)
     if m:
         try:
-            t = datetime.datetime.fromisoformat("%sT%s:%s:00+00:00" % (m[1], m[2] or "00", m[3] or "00"))
+            datetime.datetime.fromisoformat("%sT%s:%s:00+00:00" % (m[1], m[2] or "00", m[3] or "00"))
         except ValueError:
             return Event("invalid", "wake=%s is not a date" % e, False)
-        if t <= now:
-            return Event("valid", "", True)
-        if (t - now).total_seconds() > 7 * 86400:
-            return Event("invalid", "wake=%s is more than 7 days out: a park needs the operator's words" % e, False)
-        return Event("valid", "", False)
+        return Event("timer-date", "", False)
     m = re.fullmatch(r"file:(.+)", e)
     if m:
         p = m[1]
         if not p.startswith("/") or ".." in p.split("/") or not (under(os.path.normpath(p), hroot) or under(os.path.normpath(p), state_dir)):
             return Event("invalid", "wake=%s is not an absolute path under the handover root or the state dir" % e, False)
-        return Event("valid", "", os.path.exists(p))
+        return Event("timer-file", "", False)
     return Event("invalid", "wake=%s is not pr:<n>, done:<KEY>, date:<date> or file:<path>" % e, False)
 
 release = ledger[3:] if ledger.startswith("on:") else None
@@ -1334,20 +1344,26 @@ for key, (verb, rest, value) in (lines.items() if ledger.startswith("on:") else 
                 parts.append(("invalid", "authority=%s names no record of the operator's words for %s" % (ref, key)))
     events = wake_events(rest)
     ev = [event(e) for e in events]
-    fired = any(x.fired for x in ev)
-    parts += [(x.state, x.reason) for x in ev if x.state != "valid"]
+    timers = list(dict.fromkeys(x.state[6:] for x in ev if x.state.startswith("timer-")))
+    held_by = [x for x in ev if x.state == "valid"]
+    fired = any(x.fired for x in held_by)
+    parts += [(x.state, x.reason) for x in ev if x.state in ("invalid", "unchecked")]
     kinds = [k for k, _ in parts]
     first = lambda k: next(r for c, r in parts if c == k)
     if "invalid" in kinds:
         cls, reason = "invalid", first("invalid")
     elif "authority" in kinds:
         cls, reason = "authority", "on the operator's words"
-    elif ev and not fired and "unchecked" not in kinds:
+    elif held_by and not fired and "unchecked" not in kinds:
         cls, reason = "wake", "on wake=" + ",".join(events)
     elif "unchecked" in kinds:
         cls, reason = "unchecked", first("unchecked")
     elif fired:
         cls, reason = "no-authority", "its wake=%s fired, and no operator words" % ",".join(events)
+    elif timers:
+        cls, reason = "no-authority", "wake=%s holds nothing: no live holder (decisions 1281, 1282)" % ",".join(timers)
+    elif any(x.state == "no-owner" for x in ev):
+        cls, reason = "no-authority", next(x.reason for x in ev if x.state == "no-owner")
     else:
         cls, reason = "no-authority", "no operator words and no wake"
     if not release and cls != "invalid":
@@ -1368,6 +1384,8 @@ for key, (verb, rest, value) in (lines.items() if ledger.startswith("on:") else 
 mode = "on" if ledger.startswith("on:") else "off:no-ledger"
 body = {"ts": iso(now), "doc": os.path.abspath(doc), "mode": mode, "release": release, "rows": rows,
         "prs": None if prstate is None else dict(sorted(prstate.items(), key=lambda kv: int(kv[0])))}
+if mode == "on":
+    body["mirror_fresh"] = mirror_fresh
 try:
     os.makedirs(os.path.dirname(out), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(out), prefix="." + os.path.basename(out) + ".")
@@ -1384,11 +1402,7 @@ print("pool-holds=" + (mode if mode != "on" else "%d/%d" % (unhandled, len(rows)
 PY
 }
 
-# chains=<ok|STALE:<n>/<m>>: <n> of the <m> steps in a focus-chains.json that the Jira mirror reads
-# Done; the file regenerates from the chain registry (focus-refresh.sh), so a Done step
-# means the order a HANDOFF quotes is out of date. skip on an unreadable file, or on a step with no
-# readable mirror file when no Done step was found (the scan is incomplete); no Jira call.
-chains_stale() { # <focus-chains.json> <mirror dir>
+chains_stale() {
     python3 -I - "$1" "$2" <<'PY'
 import json, re, sys
 try:
@@ -1441,14 +1455,6 @@ print(n)
 PY
 }
 
-# Two read-only re-checks on the Jira mirror, printed as `pool-stale=` and
-# `residual-unversioned=` lines. pool-stale re-reads every Live-state pool-disposition: line
-# whose target names a ticket key or `PR <n>`; a line is stale only when every named blocker
-# is Done or merged, and an unreadable blocker prints `?`, never stale. residual-unversioned lists
-# open residual tickets of an open focus-version ticket that carry no fixVersion, except a To Do ticket
-# below High ruled into the backlog by its latest release-ruling comment (a mirror copy of the ruling;
-# the release ledger is the record). It never
-# rewrites the doc.
 pool_stale() {
     python3 -I - "$@" <<'PY'
 import datetime, glob, hashlib, json, os, re, subprocess, sys, time
@@ -1524,18 +1530,19 @@ for line in prior_lines or []:
     if m:
         ccarry[m[2]] = (m[3], m[4], m[1])
 
-prstate, hold = None, {}
+prstate, hold, mirror_fresh = None, {}, None
 try:
     if time.time() - os.path.getmtime(holds) <= 1800:
         hd = json.load(open(holds))
         prstate = None if hd.get("prs") is None else {str(k): v for k, v in hd["prs"].items()}
         hold = {r["key"]: r for r in hd.get("rows") or [] if r.get("fired") or r.get("outside") is True}
+        mirror_fresh = hd.get("mirror_fresh")
 except (OSError, ValueError, TypeError, KeyError, AttributeError):
-    prstate, hold = None, {}
+    prstate, hold, mirror_fresh = None, {}, None
 
 def state(kind, ref):
     if kind == "key":
-        f = front(ref)
+        f = None if mirror_fresh is False else front(ref)
         if f is None:
             return "?"
         return "done" if f.get("statusCategory", "").strip('"') == "Done" else "open"
@@ -1777,8 +1784,6 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-# queue-lock.sh is a child process and must resolve the same external root when
-# --handover-dir (rather than an already-exported env var) supplied it.
 [ -z "${HANDOVER_DIR:-}" ] || export HANDOVER_DIR
 
 if [ -n "${HANDOVER_DIR:-}" ]; then
@@ -1869,25 +1874,15 @@ if [ "$quota_ready" -eq 1 ]; then
     done
 fi
 
-# the fleet manifest is re-read on every run. An unreadable one is
-# a failed tick (before the heartbeat or any other side effect), never an empty
-# fleet that reads as every worker gone.
 from_docs=""
 if [ -n "$WORKERS_FROM" ] && ! from_docs="$(bash "$HERE/fleet-manifest.sh" list "$WORKERS_FROM")"; then
     printf 'tick: cannot read fleet manifest: %s\n' "$WORKERS_FROM" >&2
     exit 1
 fi
 
-# uniq_join <sep> <comma list> -- sorted, de-duplicated, re-joined with <sep>.
 uniq_join() {
     printf '%s\n' "$2" | tr ',' '\n' | awk 'NF' | sort -u | tr '\n' "$1" | sed 's/.$//'
 }
-
-# a worker doc's label (N<k>) and the session names it may run under
-# come from ONE derivation, scripts/lib/worker-identity.sh (sourced above). The two
-# used to be separate local regexes -- worker_label() here, undated_stem() -- that
-# no test ever tried against a name the harness produced, so a doc filed per
-# worker-brief-template.md joined to neither a session nor a legs: label.
 
 csv_add() {
     if [ -n "$1" ]; then
@@ -1897,31 +1892,11 @@ csv_add() {
     fi
 }
 
-# worker_tail_status is shared with close-wrapped-worker.sh's WRAPPED
-# gate, so the two readers can never accept different marker-bullet shapes.
 # shellcheck source=../../lib/worker-tail-status.sh
 . "$HERE/../../lib/worker-tail-status.sh"
-# worker_handoff_tail is shared with close-wrapped-worker.sh, so the tick counts as closable
-# exactly the named hand-off the close accepts.
 # shellcheck source=../../lib/worker-successor.sh
 . "$HERE/../../lib/worker-successor.sh"
 
-# ready_mismatch_scan <bucket-dir> -- READY claims a judge or the diff contradicts
-# Prints TSV: one `M1a|M1b|M1c <pr> <head12> <model>` row per flag,
-# `COUNT <ready> <flagged> <judged> <nogo> <unchecked>`, one `MODEL <m> <judged> <nogo>`
-# row per model, and `ALERT <reason>` rows. rc 1 = nothing to read (no bucket, no list).
-#   M1a  the READY head is the head a judge record NO-GO'd: any <bucket>/verdicts/<qid>/*.md
-#        carrying a `pr: <n>` line and a `**NO-GO** for head` line at the full head;
-#        listed and counted in the nogo rate, not in <flagged>: a NO-GO is the review loop working
-# A scan past TICK_READY_BUDGET_SEC (default 30) stops reading gh, counts the rest
-# unchecked and prints a `PARTIAL` row.
-#   M1b  the READY says it touches no trust path, the PR's files hit ci-trust-paths.txt
-#   M1c  the PR's files hit ci-trust-paths.txt, the READY never mentions trust
-# M1b/M1c skip a PR that is already merged (one `gh pr view --json state` per candidate, a
-# MERGED answer cached as <pr>-<head>.merged); a failed state read leaves the row flagged.
-# Changed-file lists come from the ready-files cache under TICK_STATE_DIR (keyed
-# <pr>-<head>, so a re-pushed head is a fresh row); a miss costs one `gh pr view`,
-# at most 20 per scan, and past that the READY is counted unchecked, never clean.
 ready_mismatch_scan() {
     local dir="$1" tp="$REPO/scripts/ci/ci-trust-paths.txt" days="${TICK_READY_WINDOW_DAYS:-1}"
     local cache="${TICK_STATE_DIR:-$HOME/.himmel/state}/ready-files" ghcmd="${TICK_GH_CMD:-$GH_READ_BIN}"
@@ -1935,8 +1910,6 @@ ready_mismatch_scan() {
     case "$cap" in ''|*[!0-9]*) cap=30 ;; esac
     cap="$(tick_bound "$cap")"
     t0=$SECONDS
-    # verdict index, one `<pr> <head> GO|NO-GO` row per record: judges file by qid
-    # (verdicts/<qid>/<name>.md) and name the PR on a `pr:` line inside
     # shellcheck disable=SC2016  # the backticks are literal verdict text
     find "$dir/verdicts" -mindepth 2 -maxdepth 2 -name '*.md' -print0 2>/dev/null | xargs -0 -r awk '
         FNR == 1 { v = ""; h = ""; p = ""; emitted = 0 }
@@ -1963,15 +1936,14 @@ ready_mismatch_scan() {
             if [ -r "$cache/$pr-$head" ]; then
                 files="$(cat "$cache/$pr-$head")"
             elif [ -n "$(find "$cache" -maxdepth 1 -name "$pr-$head.fail" -mmin -15 2>/dev/null)" ]; then  # swallow-ok: an unreadable cache means no backoff, the budget still bounds the calls
-                :  # a lookup that failed in the last 15 minutes is not retried, so it cannot starve later READYs
+                :
             elif [ "$budget" -gt 0 ] && [ $((SECONDS - t0)) -ge "$cap" ]; then
-                partial=1  # the wall-clock budget is spent: this READY stays unchecked
+                partial=1
             elif [ "$budget" -gt 0 ]; then
                 budget=$((budget - 1))
                 left=$((cap - (SECONDS - t0)))
                 [ "$left" -gt 10 ] && left=10
                 [ "$left" -ge 1 ] || left=1
-                # the first line is the PR's current head: a list read after a later push is not this READY's diff
                 if files="$(cd "$REPO" && timeout -k 2 "$left" "$ghcmd" pr view "$pr" --json headRefOid,files -q '.headRefOid, .files[].path' 2>/dev/null)" && [ "${files%%$'\n'*}" = "$head" ]; then  # swallow-ok: a failed gh read leaves hit="?", counted unchecked, never clean
                     files="${files#*$'\n'}"
                     printf '%s\n' "$files" > "$cache/$pr-$head" 2>/dev/null
@@ -2042,16 +2014,7 @@ if [ -n "$console_doc" ] && [ -n "$TOKEN" ]; then
     fi
 fi
 
-# --workers accepts space- and/or comma-separated entries. `for worker
-# in $WORKERS` word-splits on IFS whitespace only, so a comma-joined value was
-# silently one iteration over one nonexistent path. Normalize commas to
-# spaces once so both loops below (this one and the --burn loop) split
-# identically regardless of which separator was used.
 WORKERS_SPLIT="${WORKERS//,/ }"
-# --workers-from adds the fleet manifest's docs (read above, before
-# any side effect). A doc named on both is judged once (first spelling wins),
-# compared by the path it resolves to, so a relative --workers entry matches its
-# absolute manifest entry.
 if [ -n "$WORKERS_FROM" ]; then
     legs_seen=" "
     legs_union=""
@@ -2064,17 +2027,9 @@ if [ -n "$WORKERS_FROM" ]; then
     WORKERS_SPLIT="$legs_union"
 fi
 
-# a worker that never went LIVE (a backgrounded or forked launch that
-# lost its preface, so it never took its lock or wrote a bullet) holds the same
-# FREE a lost lock does, forever, so the waiter's key never moved and nothing
-# woke the chief. NOLIVE is FREE plus a clock; FORKED is FREE plus a
-# transcript that ended in a continued-in record. Both are workers= labels only --
-# lock_status itself (procs=, closable, held_workers) is untouched.
 nolive_min="${TICK_NOLIVE_MIN:-10}"
 case "$nolive_min" in ''|*[!0-9]*) nolive_min=10 ;; esac
 nolive_min=$((10#$nolive_min))
-# the worker preface's GO-hold is 30 minutes; a READY older than that
-# with no GO file reads READY!stale in tails=.
 go_stale_min="${TICK_GO_STALE_MIN:-30}"
 case "$go_stale_min" in ''|*[!0-9]*) go_stale_min=30 ;; esac
 go_stale_min=$((10#$go_stale_min))
@@ -2085,7 +2040,6 @@ idle_min="${TICK_IDLE_MIN:-45}"
 case "$idle_min" in ''|*[!0-9]*|??????????*) idle_min=45 ;; esac
 idle_min=$((10#$idle_min))
 
-# launch_dir_default: the chief work dir the <name>.launch.log files live in.
 launch_dir_default() {
     if [ -n "${TICK_LAUNCH_DIR:-}" ]; then
         printf '%s\n' "$TICK_LAUNCH_DIR"
@@ -2096,9 +2050,6 @@ launch_dir_default() {
     fi
 }
 
-# leg_start_epoch <worker doc> <candidate names, comma list> -- when the worker was
-# dispatched: the fleet manifest's `added` time, else the newest launch-log
-# `armed:` line naming the doc or a candidate session, else the doc's mtime.
 leg_start_epoch() {
     local doc="$1" cands="$2" t="" ts line armed
     if [ -n "$WORKERS_FROM" ] && [ -r "$WORKERS_FROM" ]; then
@@ -2118,11 +2069,6 @@ leg_start_epoch() {
     printf '%s' "$t"
 }
 
-# tick_title_index: the transcripts in the fork window and the customTitle strings each names,
-# one `<file>:"customTitle":"<title>"` line apiece, built by ONE find|grep pass per tick and shared
-# by leg_forked and leg_cachettl (each used to rerun the pass per candidate name per
-# worker, 3 to 4 CPU-s of a tick). Same window and same exact-title test as before, read at the first
-# use in the tick; tick_tdirs is the roots it covers (leg_cachettl's list; leg_forked filters to its own).
 tick_title_idx_built=0
 tick_title_idx=""
 tick_tdirs=()
@@ -2143,8 +2089,6 @@ tick_title_index() {
     tick_title_idx="$(find "${live[@]}" -maxdepth 2 -name '*.jsonl' -mmin "-${TICK_FORK_WINDOW_MIN:-1440}" -exec grep -aHoE '"customTitle":"([^"\\]|\\.)*"' {} + 2>/dev/null | sort -u)" || true  # gnu-ok: Linux-only kit; swallow-ok: grep exits 1 on a batch with no title and find passes that on, but the lines it did print are kept; an unreadable root leaves the index empty, so no transcript is found
 }
 
-# tick_title_newest <candidate name> [root]: sets tick_title_hit to the newest indexed transcript
-# naming exactly that customTitle (under <root> when given); empty when none.
 tick_title_hit=""
 tick_title_newest() {
     local line f
@@ -2162,10 +2106,6 @@ companion_was_read() {
     awk -v rel="$2\"" '{ s = $0; while (match(s, /"name":"Read","input":\{[^}]*"file_path":"[^"]*"/)) { seg = substr(s, RSTART, RLENGTH); if (substr(seg, length(seg) - length(rel) + 1) == rel) f = 1; s = substr(s, RSTART + RLENGTH) } } END { exit !f }' "$1"
 }
 
-# leg_forked <candidate names, comma list> -- succeeds when the newest session
-# transcript whose custom-title IS one of the names ends in a continued-in
-# record. The title is the only link (the harness writes it from `claude -n`);
-# no transcript found = not forked, never a guess.
 leg_forked() {
     local dir="${TICK_PROJECTS_DIR:-$HOME/.claude/projects}" cand newest=""
     [ -d "$dir" ] || return 1
@@ -2175,16 +2115,9 @@ leg_forked() {
         if [ -z "$newest" ] || [ "$tick_title_hit" -nt "$newest" ]; then newest="$tick_title_hit"; fi
     done
     [ -n "$newest" ] || return 1
-    # the last record that is not a trailing cost-state: a resumed session appends
-    # assistant/user records after its continued-in, so only the final one counts.
     grep -av '"type":"cost-state"' "$newest" 2>/dev/null | tail -n 1 | grep -q '"type":"continued-in"'  # pipefail-ok: tail reads its input to EOF and grep -q sees one line, so no SIGPIPE upstream
 }
 
-# leg_cachettl <candidate names, comma list> [idle seconds]: only warn on a
-# old transcript with no running background wait. Leaves leg_idle_seconds and
-# leg_foreground_running for the held-lock warning to exempt foreground work.
-# Mirror guard-worker-cache-ttl.sh's task signal; factoring it out would change
-# the Stop hook as well as this read-only view.
 leg_cachettl() {
     local cand newest="" stamp epoch running
     for cand in ${1//,/ }; do
@@ -2197,7 +2130,6 @@ leg_cachettl() {
     if [ -n "$stamp" ]; then
         epoch="$(date -d "$stamp" +%s 2>/dev/null)" || return 1  # gnu-ok: Linux-only kit; swallow-ok: an invalid timestamp cannot establish idleness
     else
-        # Title/cost rows have no timestamp; their write time is still activity.
         epoch="$(stat -c %Y "$newest" 2>/dev/null)" || return 1  # gnu-ok: Linux-only kit; swallow-ok: missing write time cannot establish idleness
     fi
     leg_idle_seconds=$(( $(date +%s) - epoch ))
@@ -2229,7 +2161,6 @@ leg_cachettl() {
             for (k in s) if (!(k in e)) {
                 if (k ~ /^foreground:/) f++; else n++
             }
-            # Unknown rows suppress idleness, not the existing cache advisory.
             print n " " (bad ? 1 : f)
         }
     ')" || return 1
@@ -2237,10 +2168,6 @@ leg_cachettl() {
     [ "${running%% *}" = 0 ]
 }
 
-# leg_effort_mismatch <doc> <label>: succeeds only when the effort the
-# chief asked for (the WORKER_SESSION_EFFORT export in the launch-<label>.sh gen-briefs.py
-# writes beside the worker doc) differs from the effort= token on the worker's newest LIVE
-# bullet. A missing launcher, export or token leaves nothing to compare, so no flag.
 leg_effort_mismatch() {
     local doc="$1" label="$2" launch asked live
     launch="${doc%/*}/launch-$label.sh"
@@ -2261,22 +2188,13 @@ holds_summary=""
 effort_summary=""
 cachettl_summary=""
 leg_docmap=""
-# label<TAB>lock status<TAB>candidate session names, one line per worker (procs= below).
 leg_candmap=""
-# the census names the -n session the chief actually passed
-# to `claude`, which is the worker doc's stem minus a -RESUME suffix (the same
-# string the --burn loop below matches on) -- collect it here so procs=/
-# models= can count against what THIS chief dispatched instead of
-# guessing from a "-worker" spelling.
 leg_names=""
 for leg in $WORKERS_SPLIT; do
     leg_doc="$(resolve_doc "$leg")"
     ident="$(worker_identity "$leg")"
     label="${ident%%$'\t'*}"
     leg_cands="${ident#*$'\t'}"
-    # a worker relaunched from a -RESUME doc runs under <name>-RESUME, under the
-    # full doc stem, or under its original label (N4304 for an N4304b doc) with -RESUME kept:
-    # each is this worker's window, never an unwatched one.
     case "$leg" in
         *-RESUME|*-RESUME.md)
             resume_cands=""
@@ -2293,15 +2211,9 @@ for leg in $WORKERS_SPLIT; do
     for cand in ${leg_cands//,/ }; do
         leg_names="$(csv_add "$leg_names" "$cand")"
     done
-    # NOTFOUND (file does not resolve) is a distinct status from
-    # MISSING. MISSING means "the lock is gone" -- exactly the signal a
-    # chief reads as "reclaim this worker's lock" -- and must never be used for
-    # "I could not find the file", which is a warning, not a lock verdict.
     lock_status=NOTFOUND
     tail_status="?"
     if [ -f "$leg_doc" ]; then
-        # a lockless manifest row (an eval/pilot row that never takes a
-        # queue lock) reads NOLOCK, not FREE, and is judged by its tail marker alone.
         row_lockless=0
         if [ -n "$WORKERS_FROM" ] && [ -r "$WORKERS_FROM" ] \
             && jq -e --arg d "$leg_doc" "$JQ_W"'any(W[]; .doc == $d and .lockless == true)' "$WORKERS_FROM" >/dev/null 2>&1; then
@@ -2323,12 +2235,8 @@ for leg in $WORKERS_SPLIT; do
         fi
         tail_status="$(worker_tail_status "$leg_doc")"
         [ -n "$tail_status" ] || tail_status="?"
-        # the newest READY / BLOCKED / FINDING / MERGED bullet + a count: a later LIVE,
-        # RESOLVED or SUCCESSION bullet cannot bury it, and a repeat of the same marker moves it
         act_status="$(worker_actionable_status "$leg_doc")"
         [ -z "$act_status" ] || acts_summary="$(csv_add "$acts_summary" "$label:$act_status")"
-        # a BLOCKED tail, or a FINDING that awaits a ruling, in a doc nobody has written to
-        # for $hold_min minutes is a hold the chief may not know it owes.
         hold_age=""
         case "$tail_status" in
             BLOCKED) hold_age=1 ;;
@@ -2343,24 +2251,15 @@ for leg in $WORKERS_SPLIT; do
             esac
             [ -z "$hold_age" ] || holds_summary="$(csv_add "$holds_summary" "$label:${hold_age}m")"
         fi
-        # a LIVE bullet that says the worker is holding at READY (`holding at READY`, or
-        # `READY <pr> <full head>`) is a READY: a claudex worker cannot SendMessage, so
-        # this bullet is its only channel. Only LIVE is promoted; any other leading
-        # marker keeps its own word.
         if [ "$tail_status" = LIVE ]; then
             newest_bullet="$(sed -nE '/^- /p' "$leg_doc" 2>/dev/null | tail -n 1)" || newest_bullet=""  # pipefail-ok: sed reads the doc to EOF
             if printf '%s\n' "$newest_bullet" | grep -qE '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?LIVE([^A-Za-z0-9_]|$)' \
                 && printf '%s\n' "$newest_bullet" | grep -qE '[Hh]olding at READY|READY[^0-9a-f]*[0-9]+[[:space:]]+[0-9a-f]{40}'; then  # pipefail-ok: one extracted line
-                # a negation shortly before READY ("no longer holding at READY", "not currently
-                # holding at READY", "no longer READY <pr> <head>") is work again, not a READY
                 if ! printf '%s\n' "$newest_bullet" | grep -qiE "((^|[^[:alnum:]_])(no longer|not|never|without|cannot)([^[:alnum:]_]|$)|n't)[^;.]{0,30}READY"; then  # pipefail-ok: one extracted line
                     tail_status=READY
                 fi
             fi
         fi
-        # a READY whose GO file (<root>/.locks/go/<pr>.<head>) is still
-        # absent after $go_stale_min minutes reads READY!stale. tails= is in the
-        # chief-wait action key, so the entry moving once wakes the chief.
         if [ "$tail_status" = READY ]; then
             ready_line="$(grep -E '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?READY[^A-Za-z0-9_]' "$leg_doc" 2>/dev/null | tail -n 1)" || ready_line=""  # pipefail-ok: tail reads its input to EOF
             ready_pr="$(printf '%s\n' "$ready_line" | sed -nE 's/^.*READY[^0-9a-f]*([0-9]+)[[:space:]]+([0-9a-f]{40}).*$/\1/p')"
@@ -2374,13 +2273,6 @@ for leg in $WORKERS_SPLIT; do
                 esac
             fi
         fi
-        # FREE used to cover both "released cleanly at wrap" and "the
-        # lock vanished while the worker worked", and only the second is a reason to
-        # act. A released lock whose doc's LAST status bullet is WRAPPED is the
-        # clean wrap: it reads WRAPPED (tails= already says so); FREE is left to
-        # mean a lock that is gone with no wrap behind it (lost, or never acquired).
-        # A named hand-off is a clean wrap too: the lock is free and the worker's newest own
-        # marker bullet is the WRAPPED or BLOCKED hand-off naming its successor.
         if [ "$lock_status" = FREE ] && [ "$tail_status" = WRAPPED ]; then
             lock_status=WRAPPED
         elif [ "$lock_status" = FREE ] && [ "$tail_status" = BLOCKED ] && worker_handoff_tail "$leg_doc"; then
@@ -2394,9 +2286,6 @@ for leg in $WORKERS_SPLIT; do
             break
         done
     fi
-    # FREE with no marker bullet ever (tails ?) is a worker that never
-    # went LIVE; that, or a transcript that ended in continued-in, shows in workers=
-    # in place of FREE. A wrapped or marker-bearing worker is never relabelled.
     leg_label_state="$lock_status"
     if [ -f "$leg_doc" ] && [ "$lock_status" = FREE ] && [ "$tail_status" = "?" ]; then
         if leg_forked "$leg_cands"; then
@@ -2414,8 +2303,6 @@ for leg in $WORKERS_SPLIT; do
                 if [ "$leg_idle_seconds" -ge 3000 ]; then
                     cachettl_summary="$(csv_add "$cachettl_summary" "$label")"
                 fi
-                # Display only: the lock remains held for all ownership checks.
-                # A stable label lets chief-wait wake once, never on a growing age.
                 if [ "$lock_status" != NOLOCK ] && [ "$leg_idle_seconds" -ge "$(( idle_min * 60 ))" ] && [ "$leg_foreground_running" = 0 ]; then
                     leg_label_state=IDLE-HELD
                     ho_bullet="$(grep -E '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-BANK|PARKED-USAGE|RESUMED|MERGED)([^A-Za-z0-9_]|$)' "$leg_doc" 2>/dev/null | tail -n 1)" || ho_bullet=""  # pipefail-ok: tail reads grep to EOF; swallow-ok: an unreadable doc reads as no hold, which flags nothing
@@ -2431,29 +2318,16 @@ for leg in $WORKERS_SPLIT; do
     if [ -f "$leg_doc" ] && leg_effort_mismatch "$leg_doc" "$label"; then
         effort_summary="$(csv_add "$effort_summary" "MISMATCH:$label")"
     fi
-    # --verbose prints "<label>  <description>" (worker_description: the field,
-    # the ticket title, the PR title, the H1, the stem). Skipped unless verbose, so the
-    # compact line never pays the tracker/forge lookups.
     if [ "$verbose" -eq 1 ] && [ -f "$leg_doc" ]; then
         leg_desc="$(worker_description "$leg_doc" | tr -s '\t\n' '  ')"
         [ -z "$leg_desc" ] || descs_summary="${descs_summary:+$descs_summary | }$label  $leg_desc"
     fi
 done
 [ -n "$effort_summary" ] || effort_summary=ok
-# #1335: legs_summary's "none" default is resolved further down, once
-# the census (below) says whether it can back that up -- see the comment
-# there.
 [ -n "$tails_summary" ] || tails_summary=none
 [ -n "$acts_summary" ] || acts_summary=none
 
-# cross-reference the chief doc's own `## Live state`
-# `legs:` line against the ownership status just computed above (leg_candmap),
-# the same way ceiling_summary below cross-references argv against a
-# separate invariant. "skip" (no --doc given, same as hb=skip above) and
-# "unknown" (doc given but no `## Live state`/`legs:` line found -- e.g. a
-# an older doc) are both distinct from "ok": neither says the state
-# agrees, only that there was nothing to disagree about.
-list_has() {  # list_has <needle> <word> [word...]
+list_has() {
     local needle="$1" w
     shift
     for w in "$@"; do
@@ -2462,15 +2336,6 @@ list_has() {  # list_has <needle> <word> [word...]
     return 1
 }
 
-# legs_label_shaped <token> -- is this the first field of an attempted entry
-# rather than a prose token? A label is what worker-identity.sh derives: the
-# canonical N<k>[letters], or the stem of a worker doc (which the derivation
-# reduces to its N<k>, so its label differs from the stem). A token that
-# derivation leaves alone and that is not N<k> (`legs`, `procs`, `bank`) is prose.
-# A file name is a cite, never a label: worker_label strips `.md` from
-# a doc path, so `stuck-playbook.md` "reduces" to `stuck-playbook` and a
-# `stuck-playbook.md:408` cite read as a label-shaped span with a colon -- a
-# MALFORMED worker that never existed. A label worker_label emits never ends in `.md`.
 legs_label_shaped() {
     local re_canon='^N[0-9]+[a-z]*$'
     [[ $1 =~ $re_canon ]] && return 0
@@ -2478,15 +2343,6 @@ legs_label_shaped() {
     [ "$(worker_label "$1")" != "$1" ]
 }
 
-# legs_line_spans <entries|malformed> <legs: line> -- classify every backtick
-# span on the line. `entries` prints each well-formed
-# `<label>:<nonce>:<lock-token>:<pid>` span, one per line, backticks stripped
-# (exactly four non-empty fields, first one all WORKER_SESSION_LABEL_CLASS). `malformed`
-# prints the LABEL of each label-shaped span that has a colon but is not that
-# (a truncated or padded real entry) -- the label only, since the span carries a
-# nonce and a lock token. Everything else is prose and is ignored: a span with
-# whitespace, a first field outside the label class or not label-shaped, or no
-# colon at all (`N191` mentioned in a note).
 legs_line_spans() {
     local mode="$1" span f1 colons entry
     # shellcheck disable=SC2016  # backtick span pattern, not a shell expansion
@@ -2521,53 +2377,17 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
         f && /^## / { exit }
         f { print }
     ' "$console_doc")"
-    # The legs: BLOCK, not just the first `legs:` line: every
-    # `legs:` line plus the lines wrapped directly under it, up to the first blank
-    # line, the next `field:` line (`queue:`, `last GO:`, `acked:`) or a list-marker
-    # / `>` / `#` line (a wrapped continuation is never one, and a detail bullet
-    # written straight under `legs:` must not have its `x.md:408` cites read as
-    # entries). Reading the
-    # first line only made every span on a wrapped line invisible -- not MALFORMED,
-    # not FREE, just absent -- so a held worker read DRIFT and a stale one read ok.
-    # The worker line is `workers:`; the pre-rename `legs:` line is read only while legacy
-    # names are on, and `workers:` wins when a doc carries both.
     live_key=workers
-    if ! printf '%s\n' "$live_state_body" | awk '/^workers:/ { f = 1 } END { exit !f }' && legacy_names_on; then live_key=legs; fi
     legs_line="$(printf '%s\n' "$live_state_body" | awk -v k="$live_key" '
         index($0, k ":") == 1 { f = 1; print; next }
         f && (/^[[:space:]]*$/ || /^[A-Za-z][A-Za-z ]*:/ || /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/ || /^[[:space:]]*[>#]/) { f = 0 }
         f { print }
     ')"
     if [ -n "$legs_line" ]; then
-        # Each worker is one backtick span `<label>:<nonce>:<lock-token>:<pid>`
-        # (Delta 2's format) -- take the label, the text before the first
-        # colon inside the span. The label class is worker-identity.sh's own
-        # (WORKER_SESSION_LABEL_CLASS, which includes "-" and "."): a narrower class here
-        # rejected every hyphenated label, so a span naming a worker by anything
-        # but a bare N<k> never parsed and read as absent.
-        # Prose on the line is tolerated: a backticked token is
-        # an entry only if it is four non-empty fields under a label
-        # (legs_line_spans), so `legs:` in a note is not a worker. A span that
-        # LOOKS like an entry (label-shaped first field, a colon) but is not
-        # four fields is reported MALFORMED by label, never dropped: dropping
-        # it would read the worker as absent and DRIFT would then blame the
-        # chief for a worker that was written, just wrongly.
         live_spans="$(legs_line_spans entries "$legs_line")"
         live_legs="$(printf '%s\n' "$live_spans" | sed -E 's/:.*$//')"
         malformed_legs="$(legs_line_spans malformed "$legs_line")"
         held_legs="$(printf '%s' "$leg_candmap" | awk -F'\t' '$2 == "FRESH" || $2 == "STALE" { print $1 }')"
-        # the worker set this tick watches is the --workers arm, and Live
-        # state is the chief's own record; the two are supplied separately and
-        # can disagree. A worker Live state names that the arm does not is UNARMED --
-        # this tick has no lock for it, so it can say nothing about its health --
-        # and is reported under legset= as an input problem, never as DRIFT (which
-        # blamed a healthy worker for the chief's stale arm). DRIFT keeps the two
-        # cases the tick CAN judge: an armed worker whose lock is not held that Live
-        # state still names, and a held worker Live state omits.
-        # Why not derive the worker set from Live state alone (the ticket's preferred
-        # shape)? A span is `<label>:<nonce>:<lock-token>:<pid>` -- it names no doc,
-        # so a label cannot be joined to a lock or a tail without trusting the
-        # self-reported token or pid, and a wrong one would read as a lost lock.
         armed_legs="$(printf '%s' "$leg_candmap" | awk -F'\t' 'NF { print $1 }')"
         drift_csv=""
         unarmed_csv=""
@@ -2583,8 +2403,6 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
                 unarmed_csv="$(csv_add "$unarmed_csv" "$l")"
             fi
         done
-        # An armed worker that holds no lock and is not in Live state is a wrapped worker
-        # the chief already dropped: harmless, but the arm still names it.
         unlisted_csv=""
         for l in $armed_legs; do
             # shellcheck disable=SC2086  # word-split on purpose: list_has takes "$@"
@@ -2597,8 +2415,6 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
         fi
         if [ -n "$legset_summary" ]; then legset_summary="STALE:$legset_summary"; else legset_summary=ok; fi
         for l in $held_legs; do
-            # A malformed span still NAMES its worker (badly): it reads MALFORMED,
-            # not also "held but unnamed".
             # shellcheck disable=SC2086  # word-split on purpose: list_has takes "$@"
             list_has "$l" $live_legs $malformed_legs || drift_csv="$(csv_add "$drift_csv" "$l")"
         done
@@ -2610,18 +2426,6 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
             livestate_summary="${livestate_summary:+$livestate_summary;}DRIFT:${drift_csv}"
         fi
         [ -n "$livestate_summary" ] || livestate_summary=ok
-        # a HELD worker whose Live-state nonce (`<LETTER>-<worker>-<hex>`)
-        # still carries a previous chief's letter is NOT necessarily
-        # stranded: a relay may keep the worker's token (worker-preface.md "Chief
-        # succession"), so an unrotated nonce is the common, valid state. The
-        # worker's own handover doc says which it is -- the worker writes
-        # `- <time> SUCCESSION accepted: <chief> replaces <old>` under
-        # Results when it takes a chief over. That bullet naming THIS
-        # chief = RELAYED (informational); none = UNCONFIRMED (this
-        # chief cannot tell whether the worker was re-briefed). The letter is
-        # this chief doc's own (`<prefix>-nextleg-<date><LETTER>-<name>.md`)
-        # and the chief name in the bullet is that doc's stem; a wrapped worker
-        # (lock not held) has nothing to rotate.
         console_letter="$(printf '%s\n' "${console_doc##*/}" | sed -n -E 's/.*-nextleg-[0-9]{4}-[0-9]{2}-[0-9]{2}([A-Z]{1,2})-.*/\1/p')"
         console_stem="${console_doc##*/}"; console_stem="${console_stem%.md}"
         if [ -z "$console_letter" ]; then
@@ -2638,16 +2442,9 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
                 case "$span_nonce" in
                     "$console_letter"-*) continue ;;
                 esac
-                # one `label=path` per line, so a path with spaces stays whole
                 span_doc="$(printf '%s' "$leg_docmap" | awk -v k="$span_leg" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }')"
                 accepted=""
                 if [ -n "$span_doc" ] && [ -f "$span_doc" ]; then
-                    # The LATEST acceptance bullet's INCOMING session (the first
-                    # name after the colon, not the one after `replaces`) must
-                    # be exactly this chief. Only the `## Results` section
-                    # is read: an acceptance-shaped line quoted
-                    # above it, or under a later `## ` heading, confirms
-                    # nothing.
                     accepted="$(awk '/^## /{ r = ($0 ~ /^## Results([[:space:]]|$)/) } r' "$span_doc" 2>/dev/null | sed -n -E 's/^- .*SUCCESSION accepted:[^A-Za-z0-9]*([A-Za-z0-9_.-]+).*/\1/p' | tail -n 1)"
                 fi
                 if [ -n "$accepted" ] && [ "$accepted" = "$console_stem" ]; then
@@ -2671,42 +2468,15 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     fi
 fi
 
-# name/model come from claude_sessions() (real
-# /proc/<pid>/cmdline argv, NUL-delimited), never a flattened `pgrep -af`
-# line -- free-text argv (a -p/--append-system-prompt value containing the
-# literal substring "-n X") can no longer spoof procs=/models=.
-# #1335: resolved from $HERE (this script's own directory), not
-# $REPO -- $REPO names the repo THIS chief manages (a different checkout
-# for every chief but himmel's own), while claude-sessions.sh is a himmel
-# lane helper that always ships beside tick.sh. $REPO-relative sourcing
-# silently failed for any non-himmel $REPO (source: No such file or
-# directory), leaving claude_sessions undefined while the tick still printed
-# a confident line.
 # shellcheck source=../../lanes/lib/claude-sessions.sh
 . "$HERE/../../lanes/lib/claude-sessions.sh"
 sessions_out="$(claude_sessions)"
 sessions_rc=$?
-# rc=3 means the census itself succeeded but one or more live
-# sessions had an unreadable cmdline -- the readable rows above are still
-# trustworthy, so keep them (unlike a real scan failure, rc>1 and not 3,
-# where the whole table is suspect and gets discarded below). CAVEAT
-# (claude-sessions.sh, same ticket): pgrep's own fatal-error rc is ALSO 3,
-# forwarded with no output printed first -- ceiling-conformance.sh already
-# tells the two apart by whether sessions_out is empty at rc=3; mirror that
-# here so census_failed below is not blind to it.
 census_failed=0
 if [ "$sessions_rc" -gt 1 ] && { [ "$sessions_rc" -ne 3 ] || [ -z "$sessions_out" ]; }; then
     sessions_out=""
     census_failed=1
 fi
-# #1335: an empty --workers arm reads workers=none only when the census could
-# actually have told us otherwise. A working census (however lossy) that
-# simply finds nothing live is a genuine healthy empty fleet -- workers=none
-# stays accurate. A census that could not run at all (pgrep/ps themselves
-# broken, not merely lossy) leaves this tick with no way to back that claim
-# up, so workers=none would be a guess; workers=unsupported says so instead. A
-# non-empty --workers arm is unaffected: its legs_summary already comes from
-# queue-lock, not the census.
 if [ -z "$legs_summary" ]; then
     if [ "$census_failed" -eq 1 ]; then
         legs_summary=unsupported
@@ -2723,22 +2493,6 @@ if [ "$sessions_rc" -eq 3 ]; then
     unreadable_n="$(printf '%s\n' "$sessions_out" | grep -c '^# unreadable ')"
 fi
 
-# count sessions the chief actually dispatched (leg_names,
-# built from --workers above) against the census name, not a "-worker" spelling
-# guess -- a filter that silently matches nothing must never render as 0.
-#
-# that guard only asked whether the filter EXISTS. A well-formed
-# leg_names that cannot match anything (a doc named one way, a session named
-# another) still rendered a confident 0 beside two live, lock-holding workers. The
-# test is population-level, over the HELD workers (FRESH/STALE lock): a wrapped or
-# missing worker expects no process, so its absence is a real zero, not a suspicion.
-#   - no held worker matches any census row -> the derivation itself is suspect:
-#     procs=/models= read unknown, exactly like a failed census;
-#   - some do -> the derivation demonstrably works, so the rest are genuinely
-#     not running: count the live ones and name the rest as unmatched=<a>+<b>
-#     instead of blanking the whole field.
-# a relaunched worker runs as <name>-r<N>: list the base name too, so it
-# joins to its worker for procs=, unwatched= and CLOSABLE.
 census_names="$(printf '%s\n' "$sessions_out" | awk -F'\t' '$1 !~ /^#/ && NF >= 4 && $2 != "" { print $2; b = $2; if (sub(/-r[0-9]+$/, "", b)) print b }')"
 held_n=0
 matched_n=0
@@ -2764,12 +2518,6 @@ while IFS=$'\t' read -r m_label m_status m_cands; do
 done <<< "$leg_candmap"
 closable_n=0
 wrapped_open_csv=""
-# a WRAPPED worker (lock free, tail says WRAPPED) whose own
-# session process is STILL alive in this same census is CLOSABLE -- the
-# window sitting there finished but not yet closed is exactly what a chief
-# should wake up and act on. Never claimed when the census itself could not
-# be trusted (census_failed=1): fail closed to plain WRAPPED, same posture as
-# the matched_n/unmatched_csv derivation above.
 if [ "$census_failed" -eq 0 ]; then
     while IFS=$'\t' read -r w_label w_status w_cands; do
         [ -n "$w_label" ] || continue
@@ -2778,9 +2526,6 @@ if [ "$census_failed" -eq 0 ]; then
             if grep -Fxq -- "$w_cand" <<< "$census_names"; then
                 legs_summary="${legs_summary//$w_label:WRAPPED/$w_label:CLOSABLE}"
                 wrapped_open_csv="$(csv_add "$wrapped_open_csv" "$w_label")"
-                # closable=<n>: only a window that has sat finished for
-                # TICK_CLOSABLE_MIN minutes (the doc's mtime: a wrapped worker writes
-                # nothing more), so the close the chief is doing right now never wakes it.
                 w_doc="$(printf '%s' "$leg_docmap" | sed -n "s/^$w_label=//p" | head -n 1)"
                 w_mt=""
                 [ -z "$w_doc" ] || w_mt="$(stat -c %Y "$w_doc" 2>/dev/null)" || w_mt=""  # gnu-ok: Linux-only kit
@@ -2794,19 +2539,6 @@ if [ "$census_failed" -eq 0 ]; then
     done <<< "$leg_candmap"
 fi
 leg_names_wrapped=",${leg_names},"
-# procs= counts only the sessions THIS arm names, so a live worker the
-# arm does not name (dispatched after it, or another chief's) was dropped
-# without a word -- an unwatched worker is the state this instrument must never hide.
-# Every worker-shaped census row (a session whose name derives an N<k> label, which
-# excludes chiefs and other non-workers) that is not one of the arm's
-# candidate names is named here by label. orphans= cannot cover this: it lists
-# shell-tool wrappers older than TICK_ORPHAN_MIN minutes per owning session, so a
-# session with no aged wrapper never appears in it at all.
-# Another chief's workers are dropped: a worker's process environ carries
-# HIMMEL_CONSOLE_NAME (its launching chief), and the chief's name is its doc stem, so with
-# --doc a worker whose environ names a different, still-LIVE chief is not this chief's to
-# watch. A named chief that is no longer a live session (a succession) leaves the worker
-# listed: its owner is gone, so it is inherited.
 unwatched_csv=""
 re_unwatched_label='^N[0-9]+[a-z]*$'
 this_chief=""
@@ -2833,14 +2565,6 @@ elif [ "$held_n" -gt 0 ] && [ "$matched_n" -eq 0 ]; then
     filter_unusable=1
 fi
 if [ "$filter_unusable" -eq 1 ]; then
-    # A field that cannot be computed must say so (NOTFOUND-vs-
-    # MISSING, unreadable=): procs=0 and procs=unknown must be
-    # distinguishable, or a real scan failure reads as "no workers running".
-    # An empty --workers is the same case: there is no dispatch set to count
-    # against, so "0" would be a bare guess (and, worse, a matched-nothing
-    # filter would print it as a clean 0 -- ",,".index(",name,") is always
-    # 0), not a real count. procs= is only ever a count of the dispatched
-    # set; without one, it cannot be computed either.
     procs=unknown
     [ -z "$unwatched_plus" ] || procs="${procs},unwatched=${unwatched_plus}"
 else
@@ -2854,26 +2578,11 @@ NF < 4 { next }
     n++
 }
 END { print n+0 }')"
-    # a degraded scan (rc=3) still counted every readable row
-    # above -- append how many pids it could NOT read so the chief sees
-    # the table is incomplete rather than reading procs= as a clean, complete
-    # count.
     [ -z "$unmatched_csv" ] || procs="${procs},unmatched=${unmatched_csv}"
     [ -z "$unwatched_plus" ] || procs="${procs},unwatched=${unwatched_plus}"
     [ "$unreadable_n" -gt 0 ] && procs="${procs},unreadable=${unreadable_n}"
 fi
 
-# same session table and worker filter as procs= above, bucketed by
-# the tier its real --model argv names (opus/fable cost materially more per
-# turn than the sonnet default - CLAUDE.md "raise effort before tier"). Any
-# non-Claude id (e.g. a claudex gpt-* model) buckets under "other" rather than
-# one unbounded per-model list. A worker matched by the same filter but carrying
-# no --model token at all buckets under "unknown"
-# rather than falling out of every bucket while still counted in
-# procs=.
-# same dispatched-name filter as procs= above, same
-# unknown-vs-empty distinction on a real census failure or an empty
-# dispatch set (no --workers -- see procs= above).
 if [ "$filter_unusable" -eq 1 ]; then
     models_summary=unknown
 else
@@ -2902,17 +2611,9 @@ END {
     print out
 }')"
     [ -n "$models_summary" ] || models_summary=none
-    # /proc absent (macOS, git-bash) degrades claude_sessions()
-    # to the old flattened-line parse -- flag it inline (no space, so the
-    # tick line stays space-delimited) rather than silently reporting a scan
-    # that could again be spoofed by free-text argv.
     [ "$sessions_lossy" -eq 0 ] || models_summary="${models_summary}(lossy)"
 fi
 
-# the same ps table, scanned for --autocompact drift against the
-# worker invariant headed-arm.sh:391 refuses to launch without. The script's own
-# last line is already "ceiling=ok" / "ceiling=DRIFT:<name,...>" so it drops
-# into the tick line unprefixed.
 ceiling_summary="$(bash "$REPO/scripts/lanes/ceiling-conformance.sh" 2>/dev/null | tail -n 1)" || ceiling_summary=""
 [ -n "$ceiling_summary" ] || ceiling_summary="ceiling=?"
 
@@ -2933,9 +2634,6 @@ for lock_dir in "$suite_tmp"/himmel-shell-suite-*.lock; do
 done
 suites="${suite_alive}alive/${suite_dead}dead"
 
-# Open PRs are the project's, not himmel's: a chief always runs in himmel, and
-# chief.sh records the checkout it is FOR on the doc's project line (`none --
-# ...` for himmel itself). board.mjs reads the same line, so board-fp stays in step.
 pr_repo="$REPO"
 if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     # shellcheck disable=SC2016  # single-quoted sed pattern; no expansion wanted
@@ -2972,10 +2670,6 @@ if [ "$pr_list_rc" -eq 124 ] || [ "$pr_list_rc" -eq 137 ]; then
     tick_reads_off
 fi
 
-# unowned-prs= / ext-prs=: an open PR whose head branch names a ticket that
-# no worker this tick reads holds (a held or lockless lock), and no cloud session
-# covers, has no one working it. Fork PRs are listed apart, drafts and PRs younger than
-# the grace period never. Built from the one gh read above: no per-PR call.
 ticket_key() { printf '%s\n' "$1" | grep -oiE '[a-z][a-z0-9]*-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]'; }
 owner_keys=" "
 while IFS=$'\t' read -r o_label o_lock _; do
@@ -3034,7 +2728,6 @@ while IFS=$'\t' read -r pr pr_branch pr_draft pr_author pr_fork pr_updated pr_re
     pr_at="$(date -d "$pr_updated" +%s 2>/dev/null)" || continue  # gnu-ok: Linux-only kit
     pr_age=$(( ($(date +%s) - pr_at) / 60 ))
     [ "$pr_age" -ge "$unowned_grace_min" ] || continue
-    # a failed check on an orphan: red CI has no other owner, so the chief owes a resume worker
     pr_owed=""
     case "$pr_red" in ''|*[!0-9]*|0) ;; *) pr_owed=":dispatch-owed" ;; esac
     unowned_prs="$(csv_add "$unowned_prs" "#$pr:${pr_age}m$pr_owed")"
@@ -3047,7 +2740,6 @@ if [ -n "$dep_rows" ]; then
     dependabot="$(printf '%s' "$dep_rows" | sort -n | awk 'NR == 1 { o = $2; w = $2 } { if ($2 + 0 > o + 0) o = $2; if ($2 + 0 < w + 0) w = $2; l = l (l == "" ? "" : ",") "#" $1 } END { printf "%d:%dm:%dm:%s", NR, o, w, l }')"
 fi
 [ -z "$dep_bad" ] || dependabot='?'
-# A failed read is not an all-clear: `?` lets the waiter keep its marker instead of counting it as none.
 if [ -n "${pr_read_failed:-}" ]; then
     prs='?'; unowned_prs='?'; ext_prs='?'
     [ "$pr_repo" != "$REPO" ] || dependabot='?'
@@ -3077,8 +2769,6 @@ if [ -n "$held_tsv" ]; then
     if [ -n "$relaunch_unknown" ]; then relaunch="$(csv_add "$relaunch" '?')"; elif [ -z "$relaunch" ]; then relaunch=none; fi
 fi
 
-# hreg=<live workers with no rows>/<stale rows>/<pending trust-path asks>: the holds register's own
-# state, read from local files by holds.py summary (no gh, no Jira call; the open PRs are the prs= read above).
 hreg_summary=""
 if [ -r "$HERE/holds.py" ] && command -v python3 >/dev/null 2>&1; then
     hreg_docs=""
@@ -3091,15 +2781,6 @@ if [ -r "$HERE/holds.py" ] && command -v python3 >/dev/null 2>&1; then
     hreg_summary="$(printf '%s' "$hreg_docs" | timeout -k 2 10 python3 -I "$HERE/holds.py" summary --repo "$REPO" --live-docs - --open-prs "$prs" 2>/dev/null)" || hreg_summary='?'  # gnu-ok: Linux-only kit; swallow-ok: a failed read shows as hreg=?, never as an all-clear
 fi
 
-# dispatch=<run>:<worker>:<elapsed>/<timeout>m:<jobs done>/<jobs>@<head7>[:late][:idle][:orphan][:stale-head]:
-# an in-flight workflow_dispatch run on a worker's branch (a run a worker started by hand never shows on
-# the PR page). One runs list per tick, then one jobs read per run (at most TICK_DISPATCH_MAX,
-# default 5). The timeout is the largest job-level timeout-minutes in the run's workflow file
-# (360, GitHub's own default, when it has none). late = past 80 % of it; idle = no job started
-# or finished for TICK_DISPATCH_IDLE_MIN (30) min; orphan = every worker on its ticket is no longer
-# held (WRAPPED or FREE); stale-head = its head is not the open PR's head (report-only). late, idle
-# and orphan each raise one ACTION dispatch-stall line, and chief-wait.sh keys on them.
-# dispatch=? = the runs list is unreadable; a branch no worker or open PR owns is not listed.
 dispatch_summary=none
 dispatch_alerts=""
 # shellcheck source=../../lib/timeout-bin.sh
@@ -3107,7 +2788,6 @@ dispatch_alerts=""
 tick_deadline_off
 dispatch_runs="$(cd "$pr_repo" 2>/dev/null && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 20)"} "$GH_READ_BIN" api 'repos/{owner}/{repo}/actions/runs?event=workflow_dispatch&status=in_progress&per_page=100' --jq '.workflow_runs[] | [.id, .path, .head_branch, .head_sha, .run_started_at] | @tsv' 2>/dev/null)" || dispatch_summary='?'  # swallow-ok: an unreadable runs list renders as dispatch=?
 if [ "$dispatch_summary" = none ] && [ -n "$dispatch_runs" ]; then
-    # oldest first: under the cap the longest-running (likeliest hung) runs are read, not the newest
     dispatch_runs="$(printf '%s\n' "$dispatch_runs" | sort -t $'\t' -k5,5)"
     dispatch_max="${TICK_DISPATCH_MAX:-5}"; case "$dispatch_max" in ''|*[!0-9]*) dispatch_max=5 ;; esac
     dispatch_idle_min="${TICK_DISPATCH_IDLE_MIN:-30}"; case "$dispatch_idle_min" in ''|*[!0-9]*) dispatch_idle_min=30 ;; esac
@@ -3156,17 +2836,10 @@ if [ "$dispatch_summary" = none ] && [ -n "$dispatch_runs" ]; then
     [ -z "$dispatch_list" ] || dispatch_summary="$dispatch_list"
 fi
 
-# cadence=: the last scheduled run of every scheduled workflow, one helper call that
-# reads gh at most once per CI_CADENCE_INTERVAL_SEC and serves its cache between.
 cadence_summary="$(cd "$pr_repo" 2>/dev/null && CI_CADENCE_DIR="$pr_repo" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 40)"} bash "$HERE/ci-cadence.sh" field 2>/dev/null)" || cadence_summary='?'  # swallow-ok: an unreadable cadence renders as cadence=?
-# review=: the daily failure review as one more scheduled row (operator decision 593), a local file read.
 review_summary="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 10)"} bash "$HERE/ci-cadence.sh" review 2>/dev/null)" || review_summary='?'  # swallow-ok: an unreadable review renders as review=?
 [ -n "$review_summary" ] || review_summary='?'
 
-# the board fingerprint -- what the board file (<doc stem>.board.json) shows that the
-# chief authors or a tick already reads: worker locks, worker tails, open PRs, and
-# the queue:, last GO:, epics: and decisions: lines. Not the doc mtime (every
-# Results bullet bumps that). board.mjs embeds this exact value via --emit-fp.
 board_fp=""
 board_summary=skip
 if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
@@ -3194,11 +2867,6 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     fi
 fi
 
-# the roadmap tracker's freshness. tracker.py --emit-fp is the one
-# derivation (the mirror's newest updated + the plan files), the same value it
-# writes to <page>.fp when it renders; a tracker that moved past its render reads
-# STALE, aged by the page's mtime; a page newer than its `.published` stamp (touched by the
-# chief after each publish) reads REPUBLISH:<age>. skip = no (or `none`) `tracker:` Live state line.
 tracker_summary=skip
 if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     tracker_url="$(sed -n 's/^tracker:[[:space:]]*//p' "$console_doc" 2>/dev/null | head -n 1)"
@@ -3208,17 +2876,12 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
         [ -n "$tracker_plan" ] || tracker_plan="$tracker_dir/specs/plan/HIMMEL-3882"
         tracker_file="$tracker_dir/roadmap-tracker.html"
         tracker_class=''
-        # a focus-owned page (the same rule as wrap-merged.sh focus_owned) is written by focus-refresh.sh, which records
-        # its fingerprint as <page>.vfp and sha8 in focus-state and never writes the all-versions .fp: compare those
-        # two. No .vfp or no sha8 falls back to the .fp comparison.
         tracker_focus_sha=''
         tracker_fv="$(sed -n 's/^focus-version:[[:space:]]*//p' "$console_doc" | head -n 1)"
         tracker_rel="$(sed -n 's/^release:[[:space:]]*//p' "$console_doc" | head -n 1)"
         case "$tracker_fv" in none*) tracker_fv=skip ;; '') case "$tracker_rel" in ''|none*) tracker_fv=skip ;; esac ;; esac
         if [ "$tracker_fv" != skip ] && [ -f "$tracker_file.vfp" ] && [ -f "$tracker_dir/focus-state" ]; then
             tracker_focus_sha="$(sed -n 's/^sha8=//p' "$tracker_dir/focus-state" | head -n 1)"
-            # a pinned focus-version that differs from the version the page was rendered for is stale whatever the
-            # fingerprint says; auto and a state without ver= (rendered before it was recorded) have nothing to compare
             tracker_focus_ver="$(sed -n 's/^ver=//p' "$tracker_dir/focus-state" | head -n 1)"
             case "$tracker_fv" in auto*|'') ;; *) [ -z "$tracker_focus_ver" ] || [ "$tracker_focus_ver" = "$tracker_fv" ] || tracker_focus_sha='!' ;; esac
         fi
@@ -3226,12 +2889,10 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
         if [ ! -f "$tracker_file" ]; then
             tracker_summary=MISSING
         elif [ -z "$tracker_want" ]; then
-            tracker_summary=skip  # cannot derive the reference (no python3, bad plan dir): no verdict
+            tracker_summary=skip
         elif { [ -n "$tracker_focus_sha" ] && [ "$(cut -c1-8 "$tracker_file.vfp" | head -n 1)" = "$tracker_focus_sha" ]; } \
             || { [ -z "$tracker_focus_sha" ] && [ "$(cat "$tracker_file.fp" 2>/dev/null)" = "$tracker_want" ]; }; then
             tracker_summary=ok
-            # The chief touches <page>.published after each Artifact publish; a page newer than that stamp is
-            # rendered but not republished. No stamp file, no verdict.
             if [ -f "$tracker_file.published" ] && [ "$tracker_file" -nt "$tracker_file.published" ]; then tracker_class=REPUBLISH; fi
         else
             tracker_class=STALE
@@ -3249,9 +2910,6 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     esac
 fi
 
-# focus=<state>, sdrift=<n>:<sig8> and stale=<n>:<KEY>,... read the focus-state file beside the chief doc
-# (focus-refresh.sh writes it, --status reads it with no gh or Jira call). All are absent
-# with no state file or when --status reads focus=skip.
 focus_summary="" sdrift_summary="" stale_summary="" stale_all=""
 drift_stale() {
     timeout -k 2 "$(tick_bound 20)" node "$HERE/drift-summary.mjs" --json --drift "$1" --mirror-dir "${TICK_TRACKER_MIRROR_DIR:-$tick_mirror_default}" 2>/dev/null | python3 -I -c 'import json, re, sys
@@ -3318,25 +2976,12 @@ if [ -n "$console_doc" ] && [ -n "$stale_summary" ]; then
     esac
 fi
 
-# cloud=<ok|STALL:<ticket>[,...]|skip>. cloud-liveness.mjs owns the derivation
-# (cloud-sessions.tsv next to the chief doc against ONE `gh pr list --state all` and one
-# `git ls-remote`); a missing node or helper, a missing tsv, or an unreadable forge reads
-# skip, never a failed tick. The 60 s bound sits inside the waiter's tick timeout.
 cloud_summary=skip
 if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -f "${console_doc%/*}/cloud-sessions.tsv" ] && command -v node >/dev/null 2>&1; then
     cloud_summary="$(timeout -k 5 "$(tick_bound 60)" node "$HERE/cloud-liveness.mjs" --bucket "${console_doc%/*}" --repo "$pr_repo" 2>/dev/null)" || cloud_summary=skip  # gnu-ok: console kit is Linux-only
     case "$cloud_summary" in ok|skip|STALL:*) ;; *) cloud_summary=skip ;; esac
 fi
 
-# orphans-wip=<n[:KEY,...]|?|skip>: In Progress / In Review / IN CI tickets with no
-# worker, cloud session or open PR holding them (an IN CI one a merged PR cites counts too). next-dispatchable.sh --resume-only owns the
-# derivation from the Jira mirror (one `gh pr list`, no per-PR diff). Keys are named for
-# n <= 5. A failed PR read, or a scan the dispatcher paused on GitHub quota (`# quota-pause` or
-# `# gh-stall`), is `?` (not an all-clear); no mirror or helper reads skip.
-# The scan takes 35 s on a busy fleet, so a detached refresh fills a cache every
-# TICK_ORPHANS_MIN_SECS (default 300) and the tick reads it with orphans-wip-age=<n>s. A missing
-# or corrupt cache, or one past TICK_ORPHANS_TTL (default 1800), is `?`. A ticket a worker took
-# since the scan is dropped at read time, so a fresh dispatch never reads as an orphan.
 orphans_wip=skip
 orphans_wip_age=""
 nd_mirror="${NEXT_DISPATCH_MIRROR:-$tick_mirror_default}"
@@ -3368,9 +3013,6 @@ if [ -d "$nd_mirror" ] && command -v python3 >/dev/null 2>&1; then
     fi
 fi
 
-# versionless-done=<n|unknown|skip>: Done tickets with no fixVersion, from one
-# bounded versionless-done.sh read. skip = no Jira mirror on this
-# machine, so no Jira is called; unknown = the read failed. Not in chief-wait's wake key.
 vdone_summary=skip
 vdone_probe="${TICK_VERSIONLESS_DONE_PROBE:-$HERE/versionless-done.sh}"
 if [ "$tick_fast" != 1 ] && [ -f "$vdone_probe" ] && [ -d "${NEXT_DISPATCH_MIRROR:-$tick_mirror_default}" ]; then
@@ -3381,30 +3023,21 @@ if [ "$tick_fast" != 1 ] && [ -f "$vdone_probe" ] && [ -d "${NEXT_DISPATCH_MIRRO
     esac
 fi
 
-# vmismatch=<n|?|skip>: RESET rows of one bounded version-status-audit.sh read on
-# the Jira mirror, owners = this tick's live workers. ? = the audit printed no count, an
-# UNKNOWN row (a gh read failed) or a zero count from a scan that skipped files; skip = no
-# mirror on this machine. In chief-wait's wake key.
 vmismatch_summary=skip
 vm_probe="${TICK_VMISMATCH_PROBE:-$HERE/version-status-audit.sh}"
 if [ "$tick_fast" != 1 ] && [ -f "$vm_probe" ] && [ -d "$nd_mirror" ]; then
     vm_owners="${owner_keys# }"
-    [ -n "${vm_owners// }" ] || vm_owners=NONE-0  # the audit reads an empty owner list as ownership unknown
+    [ -n "${vm_owners// }" ] || vm_owners=NONE-0
     vm_rc=0
     vm_out="$(timeout -k 2 "$(tick_bound "${TICK_VMISMATCH_TIMEOUT:-30}")" bash "$vm_probe" --mirror "$nd_mirror" --owners "$vm_owners" 2>/dev/null)" || vm_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in vm_rc and read below
     if printf '%s\n' "$vm_out" | grep -q '^vmismatch=[0-9][0-9]*$' && ! printf '%s\n' "$vm_out" | grep -q "$(printf '\tUNKNOWN$')"; then
         vmismatch_summary="$(printf '%s\n' "$vm_out" | grep -c "$(printf '\tRESET$')")" || true  # swallow-ok: grep -c exits 1 and prints 0 on no match
-        # exit 1 = RESET rows; any other non-zero exit is a scan that skipped files, so a zero count is not proof
         [ "$vmismatch_summary" -gt 0 ] || [ "$vm_rc" -eq 0 ] || vmismatch_summary='?'
     else
         vmismatch_summary='?'
     fi
 fi
 
-# leaks=<n|?|skip>: LEAK lines of one `jira release leaks <active version>` read on the Jira
-# mirror (open tickets in a frozen version with no frozen-set membership and no admissions-ledger
-# row). skip = no mirror or versions file, no active version, or the active version is not frozen;
-# ? = the read failed or the built Jira CLI is missing. Read-only: the ACTION line names the --comment run, the tick never writes. Not in chief-wait's wake key.
 leaks_summary=skip
 leaks_version=""
 lk_vf="$nd_mirror.versions.tsv"
@@ -3412,7 +3045,6 @@ if [ "$tick_fast" != 1 ] && [ -d "$nd_mirror" ] && [ -f "$lk_vf" ]; then
     leaks_version="$(awk -F'\t' '$2 == "false" && $4 != "true" && $1 !~ /^zz-/ { print $1 }' "$lk_vf" | sort -V | head -n 1)" || leaks_version=""  # gnu-ok: console kit is Linux-only (sort -V); swallow-ok: no readable version reads skip
 fi
 if [ -n "$leaks_version" ]; then
-    # The CLI lives in the himmel primary checkout that holds this script, whatever --repo names.
     # shellcheck source=../../lib/git-clean.sh
     lk_anchor="$(cd "$HERE/../../.." && . "$HERE/../../lib/git-clean.sh" && git_env_scrub && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || lk_anchor=""  # swallow-ok: no anchor reads skip below
     lk_cli="${lk_anchor%/.git}/scripts/jira/dist/index.js"
@@ -3427,7 +3059,7 @@ if [ -n "$leaks_version" ]; then
         fi
     fi
     if [ "$lk_rc" -eq -1 ]; then
-        leaks_summary='?'  # lk_rc stays -1 so the count branch below never overwrites it
+        leaks_summary='?'
     elif [ "$lk_rc" -eq 0 ]; then
         leaks_summary="$(printf '%s\n' "$lk_out" | grep -c '^LEAK ')" || true  # swallow-ok: grep -c exits 1 and prints 0 on no match
     elif printf '%s\n' "$lk_out" | grep -q 'is not frozen'; then
@@ -3490,18 +3122,8 @@ print(fmt([(v, n) for v, n in opened.items() if v not in released]))
     esac
 fi
 
-# rm-queue=<n>,<oldest age>m[,run]: open placement requests of the chief doc's `release:` release,
-# from one `jira release state <R> --json` read; the age is the oldest open request's. When the oldest is
-# TICK_RMRUN_MIN minutes old (default 2), the lease is free and no run was launched inside TICK_RMRUN_MIN_SECS
-# (default 600), the tick launches ONE detached `jira release rm-run <R>` (it runs a model call, far past this
-# tick's budget; its lines go to $TICK_STATE_DIR/tick-rm-run.log) and appends `,run`. rm-run takes the lease itself,
-# so a run in flight blocks a second one. 0 = nothing open, off = unusable wiring/state,
-# skip = no declaration or explicit release: none, ? = the tick's deadline cut the state read (exit 124 or
-# 137): unknown, not off; the next tick reads it again.
-# Not in chief-wait's wake key.
 rm_queue=skip
 rm_rel=""
-# The CLI and default declaration bucket belong to this script's primary checkout, not --repo.
 # shellcheck source=../../lib/git-clean.sh
 rm_anchor="$(cd "$HERE/../../.." && . "$HERE/../../lib/git-clean.sh" && git_env_scrub && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || rm_anchor=""  # swallow-ok: no anchor leaves the default declaration root unavailable
 if [ -n "$console_doc" ] && [ -r "$console_doc" ] && [ -f "$console_doc" ]; then
@@ -3523,10 +3145,6 @@ if [ -n "$console_doc" ] && [ -r "$console_doc" ] && [ -f "$console_doc" ]; then
             ;;
     esac
 fi
-# rm_launch_run: the one launch gate an aged open request and an interrupted ruling share. With the lease free (or held by an owner the
-# state proves gone) and the state OK it
-# starts ONE detached rm-run, never inside TICK_RMRUN_MIN_SECS of the last launch (the stamp), so an unchanged request or ruling is
-# retried at the pace of the existing backoff and never on every tick. It appends ,run to rm_queue when it starts one.
 rm_launch_run() {
     { [ "$rm_lease" = free ] || [ "$rm_lease" = gone ]; } && [ "$rm_status" = OK ] || return 0
     local rm_gap rm_dir rm_stamp rm_stamp_age rm_stamp_m rm_have rm_w
@@ -3543,7 +3161,7 @@ rm_launch_run() {
     if [ "$rm_stamp_age" -ge "$rm_gap" ] && mkdir -p "$rm_dir" 2>/dev/null && touch "$rm_stamp" 2>/dev/null; then
         read -r -a rm_launcher <<<"${TICK_RMRUN_LAUNCHER:-setsid nohup}"
         rm_have=1; [ "${#rm_launcher[@]}" -gt 0 ] || rm_have=0
-        for rm_w in "${rm_launcher[@]}"; do command -v "$rm_w" >/dev/null 2>&1 || rm_have=0; done  # command -v with several operands passes if ANY exists
+        for rm_w in "${rm_launcher[@]}"; do command -v "$rm_w" >/dev/null 2>&1 || rm_have=0; done
         if [ "$rm_have" = 1 ]; then
             if [ -n "${TICK_RMRUN_PROBE:-}" ]; then
                 "${rm_launcher[@]}" bash "$TICK_RMRUN_PROBE" release rm-run "$rm_rel" </dev/null >>"$rm_dir/tick-rm-run.log" 2>&1 &
@@ -3567,7 +3185,6 @@ if [ "$tick_fast" != 1 ] && [[ "$rm_rel" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; the
         rm_rc=-1
     fi
     rm_n="" rm_age="" rm_lease="" rm_status="" rm_claimed="" rm_replay=""
-    # exit 3 is the CLI's not-OK status and still prints the state
     if [ "$rm_rc" -eq 0 ] || [ "$rm_rc" -eq 3 ]; then
         # shellcheck disable=SC2016  # the python program is single-quoted on purpose
         read -r rm_n rm_age rm_lease rm_status rm_claimed rm_replay < <(printf '%s' "$rm_json" | python3 -I -c '
@@ -3580,9 +3197,7 @@ if n and r.get("oldest_open"):
     t = datetime.datetime.fromisoformat(r["oldest_open"].replace("Z", "+00:00"))
     age = max(0, int((datetime.datetime.now(datetime.timezone.utc) - t).total_seconds() // 60))
 ls = d.get("lease")
-# an interrupted ruling a normal rm-run finishes (a blocked move is the chief repair, never a launch)
 replay = sum(1 for u in d.get("unfinished_rulings") or [] if isinstance(u, dict) and u.get("status") == "replay")
-# gone: the CLI proved the held lease owner process is absent on this host (owner_gone is literally true); the tick judges no pid itself
 lease = "free" if not ls or ls.get("released") else ("gone" if ls.get("owner_gone") is True else "held")
 print(n, age, lease, d.get("status") or "UNKNOWN", len(r.get("claimed", [])), replay)
 ' 2>/dev/null) || true  # swallow-ok: an unparseable state leaves the fields empty and the summary reads off
@@ -3613,9 +3228,6 @@ print(n, age, lease, d.get("status") or "UNKNOWN", len(r.get("claimed", [])), re
     esac
 fi
 
-# rm-blocked=<n>:<KEY>@<ruling>,...: the unfinished rulings with status blocked, a move only a person repairs (no rm-run does). Sorted, so an
-# unchanged set prints the same text on every tick; absent when none; ? when the tick cannot tell: the state read is not OK, the mirror input is
-# UNKNOWN (the engine then lists every ruling as replay) or unfinished_rulings is not a list of rows with a key and a ruling id. A key row of wake-rules.tsv.
 rm_blocked=""
 if [ "$tick_fast" != 1 ] && [ -n "$rm_rel" ]; then
     rm_blocked='?'
@@ -3648,7 +3260,6 @@ import datetime, json, os, re, sys, tempfile
 d = json.load(sys.stdin)
 out, stem = sys.argv[1], sys.argv[2]
 asks = [a for a in d.get("refused_asks") or [] if isinstance(a, dict)]
-# one line per field: tabs, newlines and every other control character flatten to a space
 clean = lambda s: " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", str(s)).split())
 if (d.get("inputs") or {}).get("mirror") == "UNKNOWN":
     try:
@@ -3663,7 +3274,6 @@ def put(name, text):
         f.write(text)
     os.replace(tmp, os.path.join(out, name))
 flag = lambda a: {True: "1", False: "0"}.get(a.get("asks_operator"), "?")
-# key, ruling, reason, asks_operator, then the ground and the exact remedy (bounded); chief-wait reads these six columns and the four of an older tsv
 put("rm-refused-%s.tsv" % stem, "".join("%s\t%s\t%s\t%s\t%s\t%s\n" % (clean(a.get("key")), clean(a.get("ruling")), clean(a.get("reason"))[:400], flag(a), clean(a.get("ground", ""))[:80], clean(a.get("remedy", ""))[:600]) for a in asks))
 ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 put("release-state-%s.json" % stem, json.dumps({"ts": ts, "status": d.get("status"), "release": d.get("release"), "words_records": d.get("words_records") or [], "asks_operator_keys": d.get("asks_operator_keys") or []}) + "\n")
@@ -3731,34 +3341,12 @@ print(u if tot else "-", ("%d:%s" % (sl, oldest) if oldest else "%d" % sl) if sl
     fi
 fi
 
-# held=<n>:<sig8> unfiled=<n> repair=off:<why>: the version repair's state, READ from release/<R>/repair-state.json, the one
-# record `jira release repair --apply` (and `release repair-state`) writes; the tick writes no repair file. held= and
-# unfiled= come from its held_keys (the held key count with the first 8 hex of held_signature) and unfiled, each elided
-# at zero. repair=off:<why> shows while the repair cannot run: the record's reason when its state is off (unreviewed,
-# mirror-unknown, bad-input, error), `lost` when its state is lost or a running record's owner is gone, else bad-input with
-# no origin slug. A missing or unreadable record is first asked of the CLI (`release repair-state`, which publishes it).
-# With the review marker (the record's reviewed_at), the OK state read above, no fence variable and no live owner, the tick
-# launches ONE detached `jira release repair <R> --apply --repo <slug>` (output to repair-run.log) when the run signature
-# (sha256 of the sorted leak set and the operator, requests, journal and mirror heads) differs from the record's signature,
-# and no sooner than TICK_RMRUN_MIN_SECS after the log was last written. The run records its own launch and signature; the
-# CLI clears the signature after an error or a capped run with progress. A run that died (state running, owner gone, or
-# state lost) relaunches even on an unchanged signature, on a doubling backoff from max(TICK_RMRUN_MIN_SECS, 60) capped at
-# 6 h, from the record's launched epoch and lost_count. Before each detached start the tick asks the CLI to record the attempt
-# (`release repair-state <R> --attempt`, the one prepare step; the CLI stamps the record, the tick stamps nothing): the record's
-# attempted epoch and attempts count time the next try on the same doubling backoff, so a launcher that never starts the CLI is
-# retried at the gap, then at twice the gap, and an old append-only log mtime never re-launches it every tick; the start is skipped
-# (repair=off:unavailable) when no attempt can be recorded, and repair=off:unread shows while no record can be read at all. The
-# owner of a running record is live only when its pid still shows the recorded process identity (proc_tree_process_identity; a pid
-# with no recorded identity, or one ps cannot read, is not live), checked before and apart from the review marker, so a first run
-# that died before any review reads off:lost (the record's operator_command names the review-needed first apply; no launch without
-# the marker). None of the fields is in chief-wait's key. Seams: TICK_REPAIR_PROBE (a script run in place of the CLI),
-# TICK_REPAIR_STATE_PROBE (the read and the attempt), TICK_RMRUN_LAUNCHER.
 held_summary="" unfiled_summary="" repair_summary=""
 . "$HERE/../../lib/proc-tree.sh"
 if [[ "$rm_rel" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [ -n "${rm_root:-}" ] && [ -d "$rm_root/$rm_rel" ]; then
     rp_dir="$rm_root/$rm_rel"
     rp_cli="${rm_anchor%/.git}/scripts/jira/dist/index.js"
-    rp_read() { # one TAB-separated line: state reason reviewed signature launched lost_count pid held sig8 unfiled attempted attempts identity ('-' for none); nothing when the record is unreadable
+    rp_read() {
         # shellcheck disable=SC2016  # the python program is single-quoted on purpose
         python3 -I -c '
 import json, re, sys
@@ -3809,10 +3397,8 @@ except Exception:
         '') rp_unread=1 ;;
     esac
     [ "$rp_unread" = 0 ] || rp_why=unread
-    # The owner and the lost-launch rule are reads of the record and the process table, so a fenced tick shows the field too, and they
-    # do not wait for the review marker: a first run that died before any review is a failure to show, not a quiet pre-review state.
     rp_busy=0 rp_lost=0 rp_k2=0 rp_wait=0 rp_now=0 rp_gap=600 rp_att_ok=1
-    rp_owner() { # <pid> <recorded identity>: live only when the pid still shows that identity; dead when absent or another process; else unknown
+    rp_owner() {
         local pid="$1" ident="$2" arc=0 cur=""
         proc_tree_process_alive "$pid" || arc=$?
         if [ "$arc" = 1 ]; then echo dead; return; fi
@@ -3829,7 +3415,6 @@ except Exception:
         rp_base=$rp_gap; [ "$rp_base" -ge 60 ] || rp_base=60
         rp_cap=21600; [ "$rp_cap" -ge "$rp_base" ] || rp_cap=$rp_base
         if [ "$rp_state" = running ]; then
-            # live(pid): the recorded process identity, and a launch since boot
             rp_live=0
             case "$rp_pid" in
                 '' | *[!0-9]*) ;;
@@ -3851,8 +3436,6 @@ except Exception:
             while [ "$rp_i" -lt "$rp_k2" ] && [ "$rp_wait" -lt "$rp_cap" ]; do rp_wait=$((rp_wait * 2)); rp_i=$((rp_i + 1)); done
             [ "$rp_wait" -le "$rp_cap" ] || rp_wait=$rp_cap
         fi
-        # The attempt clock: attempts the CLI recorded since a run began double the wait from the gap, capped as the lost backoff is; an
-        # attempt time in the future (a bad clock) never stalls.
         if [ "${rp_attn:-0}" -ge 1 ] && [[ "$rp_att" =~ ^[0-9]+$ ]] && [ "$rp_att" -le "$rp_now" ]; then
             rp_aw=$rp_base rp_i=1
             while [ "$rp_i" -lt "$rp_attn" ] && [ "$rp_aw" -lt "$rp_cap" ]; do rp_aw=$((rp_aw * 2)); rp_i=$((rp_i + 1)); done
@@ -3890,15 +3473,13 @@ print(hashlib.sha256("\n".join(rows).encode()).hexdigest())
                 && { [ "$rp_k2" = 0 ] || [ $((rp_now - rp_E)) -ge "$rp_wait" ]; }; then
                 read -r -a rp_launcher <<<"${TICK_RMRUN_LAUNCHER:-setsid nohup}"
                 rp_have=1; [ "${#rp_launcher[@]}" -gt 0 ] || rp_have=0
-                for rp_w in "${rp_launcher[@]}"; do command -v "$rp_w" >/dev/null 2>&1 || rp_have=0; done  # command -v with several operands passes if ANY exists
+                for rp_w in "${rp_launcher[@]}"; do command -v "$rp_w" >/dev/null 2>&1 || rp_have=0; done
                 rp_prep=0
                 if [ "$rp_have" = 1 ] && { [ -n "${TICK_REPAIR_PROBE:-}" ] || { [ -n "$rm_anchor" ] && [ -f "$rp_cli" ]; }; }; then
-                    # The CLI records the attempt (time and count) before the detached start, and the run writes its own launch stamp and
-                    # signature (repair-state.json); the tick writes no repair file. No recorded attempt, no start.
                     if [ -n "${TICK_REPAIR_STATE_PROBE:-}" ]; then
                         JIRA_PROJECT_KEY="$rm_pk" timeout -k 2 "$(tick_bound "${TICK_RMQ_TIMEOUT:-30}")" bash "$TICK_REPAIR_STATE_PROBE" release repair-state "$rm_rel" --attempt --repo "$rp_slug" --json >/dev/null 2>&1 && rp_prep=1
                     elif [ -n "${TICK_REPAIR_PROBE:-}" ]; then
-                        :  # a stand-in repair with no state probe has no CLI to record the attempt: nothing starts
+                        :
                     elif JIRA_PROJECT_KEY="$rm_pk" timeout -k 2 "$(tick_bound "${TICK_RMQ_TIMEOUT:-30}")" node "$rp_cli" release repair-state "$rm_rel" --attempt --repo "$rp_slug" --json >/dev/null 2>&1; then  # swallow-ok: a refused attempt starts nothing and reads unavailable
                         rp_prep=1
                     fi
@@ -3918,12 +3499,6 @@ print(hashlib.sha256("\n".join(rows).encode()).hexdigest())
     [ -z "$rp_why" ] || repair_summary="off:$rp_why"
 fi
 
-# dbot=<merged>/<skipped>[,err][,run]: with DEPENDABOT_AUTOLAND=on (default off) the
-# tick launches ONE detached `dependabot-go.sh --sweep` per TICK_DBOT_MIN_SECS (default 900),
-# under flock so sweeps never overlap; the sweep judges each green dependency-only Dependabot
-# PR and merges it at the judged head behind its guards. The counts are the previous sweep's,
-# read from its log; a sweep that failed after it shows err, its output kept in tick-dbot-*.err.
-# Off, the field is absent.
 dbot_summary=""
 if [ "${DEPENDABOT_AUTOLAND:-off}" = on ] && [ -f "$REPO/scripts/cr/dependabot-go.sh" ]; then
     dbot_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
@@ -3940,16 +3515,12 @@ if [ "${DEPENDABOT_AUTOLAND:-off}" = on ] && [ -f "$REPO/scripts/cr/dependabot-g
     fi
     if [ "$dbot_age" -ge "$dbot_gap" ] && mkdir -p "$dbot_dir" 2>/dev/null && touch "$dbot_base.stamp" 2>/dev/null; then
         dbot_tmp="$dbot_base.log.$$"
-        # a running sweep holds the lock (75), so this launch is a no-op that keeps the last log
-        # tick_detach, so the tick is never the sweep's parent and never reaps (or times) it
         # shellcheck disable=SC2016  # $1..$3 expand in the inner shell, not here
         tick_detach bash -c 'cd "$1" || exit 0; setsid nohup flock -n -E 75 "$2.lock" bash "$1/scripts/cr/dependabot-go.sh" --sweep >"$3" 2>&1; case $? in 0) mv -f "$3" "$2.log" ;; 75) rm -f "$3" ;; *) mv -f "$3" "$2.err" ;; esac' _ "$REPO" "$dbot_base" "$dbot_tmp" >/dev/null  # prim-ok: Linux-only nonblocking lock; a per-pid tmp log, and only the tick reads the log
         dbot_summary="$dbot_summary,run"
     fi
 fi
 
-# pool-stale=<n>:<KEY>,... and residual-unversioned=<n>:<KEY>,...: the Jira mirror
-# plus one batched gh read, only when a disposition names a PR. skip = no doc or mirror.
 pool_holds_f=""
 pool_stale=skip
 pool_changed=skip
@@ -4042,17 +3613,13 @@ for b in list(blocks)[:20]:
 PY
 )"
 
-# The pool snapshot classifies every version ticket: 140 s on a 23-worker fleet,
-# longer than the waiter's whole tick budget. It runs detached under flock, at most once per
-# TICK_POOL_MIN_SECS (default 600), and the tick waits TICK_POOL_WAIT seconds (default 10)
-# for it; the counts come from the newest snapshot younger than TICK_POOL_TTL (default 1800),
-# else ?. The chief's current pool-disposition lines are read on every tick.
 pool_summary=skip
 intake_summary=skip
 intake_age=""
 intake_age_first=0
 pool_parked_n=""
 pool_owed_n=""
+pool_unheld=""
 pool_blocked=""
 pool_chiefsign=""
 pool_rowsstale=""
@@ -4084,14 +3651,12 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
     if [ "$pd_age" -ge "$pd_gap" ] && mkdir -p "$pd_dir" 2>/dev/null; then
         pd_args=(--dispositions --top 1000 --doc "$console_doc" --owners "$leg_owner_keys")
         [ -z "$WORKERS_FROM" ] || pd_args+=(--workers-from "$WORKERS_FROM")
-        # setsid: the waiter's timeout kills the tick's process group, never the snapshot.
-        # A running snapshot holds the lock, so this launch exits at once.
         # shellcheck disable=SC2016  # the inner script expands its own positional arguments
         pd_script='cc="${2%.rows}.closecand"; if timeout -k 2 300 bash "$1" "${@:7}" >"$2.$$" 2>/dev/null && rm -f "$cc" && mv -f "$2.$$" "$2"; then printf "%s\n" "$3" >"${2%.rows}.fp"; timeout -k 2 60 python3 -I -c "$4" "$2" "$5" "$6" >"$cc.$$" 2>/dev/null && mv -f "$cc.$$" "$cc"; rm -f "$cc.$$"; fi; rm -f "$2.$$"'
         pd_pid="$(tick_detach setsid -w flock -n -E 75 "$pd_base.lock" bash -c "$pd_script" _ "$HERE/next-dispatchable.sh" "$pd_base.rows" "$pd_fp" "$close_cand_py" "$pr_repo" "$HERE/../../lib" "${pd_args[@]}")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the snapshot; gnu-ok: chief kit is Linux-only
         pd_wait="${TICK_POOL_WAIT:-10}"; case "$pd_wait" in '' | *[!0-9]*) pd_wait=10 ;; esac
         pd_wait="$(tick_bound "$pd_wait")"
-        tick_now_s  # the poll forks only its sleep
+        tick_now_s
         pd_end=$(( tick_now + pd_wait ))
         while kill -0 "$pd_pid" 2>/dev/null && [ "$tick_now" -lt "$pd_end" ]; do sleep 0.25; tick_now_s; done
         pd_m="$(stat -c %Y "$pd_base.rows" 2>/dev/null)" || pd_m=""  # gnu-ok: chief kit is Linux-only; swallow-ok: no snapshot reads old
@@ -4119,9 +3684,9 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
                 pool_free=$(( $(printf '%s\n' "$pd_summary" | grep -c '^# pool-dispatchable ' || true) - pool_parked_n ))  # swallow-ok: grep -c prints 0 and exits 1 on no match
                 [ "$pool_parked_n" -gt 0 ] || { pool_parked_n=""; pool_owed_n=""; }
                 [ -z "$pool_owed_n" ] || [ "$pool_owed_n" -gt 0 ] || pool_owed_n=""
+                pool_unheld="$(printf '%s\n' "$pd_summary" | sed -n 's/^pool-unheld=//p' | head -n 1)"
                 ;;
         esac
-        # INTAKE=<n>: versionless operator work the pool cannot list, from the snapshot's `# intake` line
         intake_summary="$(sed -n 's/^# intake \([0-9][0-9]*\)[ :].*/\1/p' "$pd_base.rows" | head -n 1)"  # swallow-ok: no line reads 0
         [ -n "$intake_summary" ] || intake_summary=0
         if [ "$intake_summary" -gt 0 ] && [ -n "$root" ]; then
@@ -4144,15 +3709,11 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
     fi
 fi
 
-# pool-closed=<closed>/<total>: closed keys on --doc's Live state `priority:` line, from
-# the Jira mirror on disk (no Jira call). skip = no doc, mirror or line. Not in chief-wait's wake key.
 pool_closed=skip
 if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
     pool_closed="$(timeout -k 2 "$(tick_bound 30)" bash "$HERE/priority-prune.sh" --doc "$console_doc" --mirror "$nd_mirror" --count 2>/dev/null)" || pool_closed=skip  # gnu-ok: console kit is Linux-only; swallow-ok: a failed read reads skip
 fi
 
-# prio=<open>/<total> and prio-stale=WARN:<low|KEY@VER>,...: the same line read by priority-prune.sh --stale
-# prio is skip without a doc, mirror or line; prio-stale is empty (absent) when the line is healthy.
 prio_summary=skip
 prio_stale=""
 if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
@@ -4166,7 +3727,6 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
     fi
 fi
 
-# chains=<ok|STALE:<n>/<m>|skip>: Done steps still listed in the focus-chains.json beside the chief doc.
 chains_summary=skip
 if [ -n "$console_doc" ] && [ -f "${console_doc%/*}/focus-chains.json" ] && [ -d "$nd_mirror" ]; then
     chains_summary="$(chains_stale "${console_doc%/*}/focus-chains.json" "$nd_mirror")" || chains_summary=skip  # swallow-ok: a failed read reads skip
@@ -4179,9 +3739,6 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
     esac
 fi
 
-# The tick already owns the worktree census: reuse the existing reclaiming
-# sweep once an hour, under a lock shared by all checkouts of this repository.
-# Stamp attempts before running so a failing sweep cannot storm on every tick.
 wto_cache="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-wt-orphans-$(printf '%s' "$REPO" | cksum | cut -d' ' -f1)"
 if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
     (
@@ -4204,9 +3761,6 @@ if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
     ) 2>/dev/null || true  # swallow-ok: an unavailable state directory or lock skips this attempt
 fi
 
-# wt-orphans=<n|unknown> and wt-ceiling=<live>/<cap>: leftover worktrees (no
-# open PR, nothing holding them) and the live worktree count once it reaches
-# HIMMEL_WORKTREE_ALARM, from one `worktree.sh prune --orphans` read. wt-ceiling is in the waiter's wake key.
 wto_summary=0
 wtc_summary=""
 wto_probe="${TICK_WORKTREE_ORPHANS_PROBE:-$REPO/scripts/worktree.sh}"
@@ -4268,8 +3822,6 @@ owed_stale_secs=$((10#$owed_stale_secs))
 owed_state="${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
 owed_spool="$owed_state/owe-spool.jsonl"
 
-# Both clocks use the existing owed identity/ack contract. A reminder grants no
-# hold and is independent of the pool's dispatchability calculation above.
 if [ -n "$console_doc" ] && { [ -s "${console_doc%/*}/owed.jsonl" ] || [ -s "$owed_spool" ] || [[ "${pd_summary:-}" == *'# readiness-clock '* ]]; }; then
     tick_now_s
     owed_root=$(handover_root 2>/dev/null) || owed_root=""  # swallow-ok: no handover root means no spool drain, the ledger still projects
@@ -4295,9 +3847,6 @@ if [ -n "$console_doc" ] && { [ -s "${console_doc%/*}/owed.jsonl" ] || [ -s "$ow
     fi
 fi
 
-# This chief's own HANDOFF (<doc stem>-HANDOFF.md, written by chief.sh next)
-# over HANDOFF_BUDGET_BYTES, and its decisions: line over DECISIONS_BUDGET_BYTES.
-# Shown only as ACTION lines after the TICK line; not in chief-wait's wake key.
 handoff_bytes=0
 decisions_bytes=0
 livestate_bytes=0
@@ -4307,8 +3856,6 @@ livestate_budget="${LIVESTATE_BUDGET_BYTES:-12000}"
 case "$handoff_budget" in ''|*[!0-9]*) handoff_budget=6000 ;; esac
 case "$decisions_budget" in ''|*[!0-9]*) decisions_budget=4000 ;; esac
 case "$livestate_budget" in ''|*[!0-9]*) livestate_budget=12000 ;; esac
-# the whole doc against the Read limit (25,000 tokens; a chief.sh next successor of 48,372 bytes
-# was read whole in one Read, so 48000 bytes is a conservative bound), not only the Live state
 doc_bytes=0
 dc_total=0
 dc_unread=""
@@ -4335,25 +3882,12 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
         fi
     fi
     decisions_bytes="$(printf '%s\n' "$live_state_body" | grep -m1 '^decisions:' | tr -d '\n' | wc -c | tr -d '[:space:]')"
-    # counted from the doc, heading and trailing blank lines included: $live_state_body came through a command substitution, which drops them
     livestate_bytes="$(LC_ALL=C awk '$0 == "## Live state" { f = 1; n = length($0) + 1; next } f && /^## / { exit } f { n += length($0) + 1 } END { print n + 0 }' "$console_doc")"
 fi
 
-# the luna vault's commit health. vault-status.sh owns the derivation
-# (and is fail-soft); a missing or failing helper reads unknown, never a failed tick.
 vault_summary="$(HANDOVER_DIR="${HANDOVER_DIR:-$root}" bash "$HERE/vault-status.sh" 2>/dev/null)" || vault_summary=unknown
 [ -n "$vault_summary" ] || vault_summary=unknown
 
-# keep the roadmap-plan qmd index fresh WITHOUT ever waiting
-# on it: the tick runs under the waiter's 120 s timeout and a refresh runs qmd embed. Only
-# `plan-index.sh --check` (a fingerprint) runs inline; stale + due launches --refresh
-# DETACHED (plan-index.sh's own lock keeps it to one). ok = fresh; ok:pending = stale but
-# inside the minimum interval since the last success (TICK_PLAN_INDEX_MIN_SECS, default
-# 900) so a busy mirror cannot cause back-to-back embeds; REFRESHING = launched or running;
-# FAIL:<why> = the last refresh failed (same interval backs off the relaunch); skip = no
-# plan dir. The chief doc dir is NOT watched: its bucket changes on every Results bullet.
-# The wrapper takes OUT/.launch first, so an overlapping tick's duplicate exits before it can
-# clobber the live refresh's .run.log/.last-fail/.last-run.
 plan_index_summary=skip
 if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     pi_dir="${console_doc%/*}"
@@ -4379,7 +3913,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
             rm -f "$pi_out/.last-run"
             read -r -a pi_launcher <<<"${TICK_PLAN_INDEX_LAUNCHER:-setsid nohup}"
             pi_have=1; [ "${#pi_launcher[@]}" -gt 0 ] || pi_have=0
-            for pi_w in "${pi_launcher[@]}"; do command -v "$pi_w" >/dev/null 2>&1 || pi_have=0; done  # command -v with several operands passes if ANY exists
+            for pi_w in "${pi_launcher[@]}"; do command -v "$pi_w" >/dev/null 2>&1 || pi_have=0; done
             if [ "$pi_have" = 1 ]; then
                 tick_detach "${pi_launcher[@]}" bash "$HERE/plan-index-launch.sh" "$pi_out" bash "$HERE/../../roadmap/plan-index.sh" --refresh "${pi_args[@]}" >/dev/null
                 plan_index_summary=REFRESHING
@@ -4403,7 +3937,6 @@ bank_status="$(bun "$REPO/scripts/lanes/usage-status.ts" 2>/dev/null | grep '^cl
 codex_fh="$(printf '%s\n' "$bank_status" | sed -n 's/.*5h used=\([0-9][0-9.]*\)%.*/\1/p')"
 codex_wk="$(printf '%s\n' "$bank_status" | sed -n 's/.*weekly used=\([0-9][0-9.]*\)%.*/\1/p')"
 if [ -n "$codex_fh" ] || [ -n "$codex_wk" ]; then
-    # a weekly-only row means the 5h window is absent, i.e. no limit
     if [ -z "$codex_fh" ] && [ -n "$codex_wk" ]; then codex_fh=none; fi
     [ -n "$codex_fh" ] || codex_fh='?'
     [ -n "$codex_wk" ] || codex_wk='?'
@@ -4419,16 +3952,8 @@ else
 fi
 bank="5h${fh}/wk${wk}/codex=${codex}"
 
-# vmspend=<account>:<usd>usd/<n>runs,... -- today's VM test spend per account, read from
-# the ledger through the code vm-cost.sh already sums with. A local file read, no network. Absent when
-# no ledger row is from today or the ledger cannot be read.
 vmspend="$(bash "$HERE/../../vm/vm-cost.sh" --today 2>/dev/null)" || vmspend=""
 
-# spare=<pct>@<h>h -- weekly quota the current burn leaves unspent
-# at the reset (usage-monitor.sh --spare). Shown only when the spare is >=
-# TICK_SPARE_MIN percent (default 10) and the reset is <= TICK_SPARE_HOURS hours
-# away (default 24); otherwise the field is absent. Advisory only: chief-wait's
-# action key is a field whitelist that does not name spare=, so it never wakes.
 spare_min="${TICK_SPARE_MIN:-10}"
 spare_hours="${TICK_SPARE_HOURS:-24}"
 case "$spare_min" in ''|*[!0-9]*) spare_min=10 ;; esac
@@ -4574,10 +4099,6 @@ print("%s %d vs %s/day over %dd: %s" % (ver, today, ms, len(prior), " ".join("%s
     esac
 fi
 
-# tmp=<pct>[!] -- how full the tmp filesystem is (read-only df on TICK_TMP_DIR,
-# default /tmp), with a trailing ! at TICK_TMP_WARN percent (default 80) or more.
-# Absent when df cannot be read. Advisory only: chief-wait's action key is a
-# field whitelist that does not name tmp=, so a change never wakes the waiter.
 tmp_warn="${TICK_TMP_WARN:-80}"
 case "$tmp_warn" in ''|*[!0-9]*) tmp_warn=80 ;; esac
 tmp_tail=""
@@ -4587,11 +4108,6 @@ if [ -n "$tmp_pct" ]; then
     [ "$tmp_pct" -lt "$tmp_warn" ] || tmp_tail="$tmp_tail!"
 fi
 
-# slotage=<worker>:<range>:<n>suites:<age>m[,...] -- shared suite slots (scripts/lib/suite-semaphore.sh)
-# held past HIMMEL_SUITE_SLOT_CAP seconds (default 1200) by a live owner, so a starving holder shows
-# without a worker reporting it. Worker, range and suite count come from the detail
-# run-shell-tests.sh records in the slot's owner file; a part it did not record reads ?. Absent when
-# no slot is past the cap. Advisory: chief-wait's action key does not name it, so it wakes nothing.
 slotage_tail=""
 slot_cap="${HIMMEL_SUITE_SLOT_CAP:-1200}"
 case "$slot_cap" in ''|*[!0-9]*) slot_cap=1200 ;; esac
@@ -4600,13 +4116,11 @@ slot_now="$(date +%s)"
 # shellcheck source=../../lib/suite-semaphore.sh
 . "$HERE/../../lib/suite-semaphore.sh"
 for slot_dir in "$(suite_sem_dir)"/slot-*; do
-    # one read of the owner record, so a slot released and retaken mid-parse cannot mix two holders
     slot_rec="$(cat "$slot_dir/owner" 2>/dev/null)" || continue  # swallow-ok: a slot released mid-read has no holder to report
     slot_pid="$(printf '%s\n' "$slot_rec" | sed -n 's/^pid=\([0-9][0-9]*\)$/\1/p' | head -n 1)"
     slot_started="$(printf '%s\n' "$slot_rec" | sed -n 's/^started=\([0-9][0-9]*\)$/\1/p' | head -n 1)"
     [ -n "$slot_pid" ] && [ -n "$slot_started" ] || continue
     slot_id="$(printf '%s\n' "$slot_rec" | sed -n 's/^identity=//p' | head -n 1)"
-    # the semaphore's own liveness: rc 1 is a gone pid or one now naming another process (pid reuse)
     if proc_tree_liveness_matches "$slot_pid" "$slot_id"; then :; else [ "$?" -ne 1 ] || continue; fi
     slot_age=$((slot_now - slot_started))
     [ "$slot_age" -gt "$((10#$slot_cap))" ] || continue
@@ -4618,17 +4132,6 @@ for slot_dir in "$(suite_sem_dir)"/slot-*; do
 done
 [ -z "$slotage_tail" ] || slotage_tail=" slotage=$slotage_tail"
 
-# fails=<n>/<workers>[@<top-class>*<k>][!<recur>][~<skipped>] -- this shift's
-# worker-failures ledger rows (ts >= the chief lock's `started`): <n> rows, <workers>
-# distinct workers, the class with the most distinct workers (then events, then name),
-# and !<recur> = distinct classes the failure router decided on this shift with a
-# decision other than skipped:* (its log, spec section 4.3; absent until P5 writes
-# one). fails=none with no row; fails=? when the lock start, the ledger or the
-# routes log is unreadable, or the latest leg-trajectory eval-runs row this shift
-# carries meta.digest_error (a failed read under pipefail reads ? too); skip with
-# no --doc. Whitespace in a class prints as _ so the TICK line stays one line. Advisory: chief-wait.sh's
-# action key does not name it, so it wakes nothing. Each path honours the env
-# seam its writer uses (worker_ledger.py, eval_runs.py).
 fails_summary=skip
 if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     fails_summary='?'
@@ -4636,7 +4139,6 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     fl_ledger="${HIMMEL_WORKER_SESSION_FAILURES_LEDGER:-$HOME/.himmel/leg-failures.jsonl}"
     fl_evals="${HIMMEL_EVAL_RUNS_LEDGER:-$HOME/.himmel/eval-runs.jsonl}"
     fl_routes="${HIMMEL_FAILURE_ROUTES_LOG:-$HOME/.himmel/state/failure-routes.log.jsonl}"
-    # Readable-or-absent: an absent file is an empty one, anything else unreadable is ?.
     fl_ok() { [ ! -e "$1" ] || { [ -f "$1" ] && [ -r "$1" ]; }; }
     fl_rows() { [ ! -e "$1" ] || jq -R -c --arg s "$fails_start" 'fromjson? | select(type == "object" and (.ts | type) == "string" and .ts >= $s)' "$1"; }
     if [ -n "$fails_start" ] && command -v jq >/dev/null 2>&1 \
@@ -4654,8 +4156,6 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
                    | sort_by(-.l, -.e, .c) | .[0]) as $top
                 | "\(length)/\($legs)@\($top.c | gsub("[[:space:][:cntrl:]]"; "_"))*\($top.l)"
               end' 2>/dev/null)" || fl_counts=""
-        # ~<k> = distinct docs whose wrap digest was skipped this
-        # shift (worker-digest-step.sh's skips.jsonl); unreadable reads ? too.
         fl_skips_log="${WORKER_SESSION_DIGEST_STATE_DIR:-$HOME/.himmel/state/leg-digest}/skips.jsonl"
         fl_skips=""
         fl_ok "$fl_skips_log" && { fl_skips="$(fl_rows "$fl_skips_log" | jq -s -r 'map(.doc) | unique | length' 2>/dev/null)" || fl_skips=""; }
@@ -4669,27 +4169,16 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     fi
 fi
 
-# flakes=<rows>/<suites>@<top-suite>*<k> -- this repo's suite-flake
-# ledger rows (run-shell-tests.sh) since the chief lock's `started`
-# (the same shift boundary as fails=), read by scripts/observability/suite-flake-summary.sh
-# (bounded tail, repo-id filtered). ABSENT unless a row is new this shift (or `?`
-# when the ledger is unreadable), so a quiet shift changes no line. Advisory:
-# chief-wait.sh's action key does not name it, so it wakes nothing. Env seams:
-# SUITE_FLAKE_LEDGER, SUITE_FLAKE_REPO_ID, SUITE_FLAKE_TAIL_ROWS (the writer's).
 flakes_tail=""
 if [ -n "$console_doc" ] && [ -n "${fails_start:-}" ] && command -v jq >/dev/null 2>&1; then
     fk_since="$(printf '%s' "$fails_start" | jq -R -r 'fromdateiso8601? // empty' 2>/dev/null)"
     case "$fk_since" in ''|*[!0-9]*) fk_since="" ;; esac
     if [ -n "$fk_since" ]; then
         fk_out="$(bash "$REPO/scripts/observability/suite-flake-summary.sh" --since "$fk_since" --format tick 2>/dev/null | head -n 1)" || fk_out=""
-        # printable-ASCII whitelist: Unicode whitespace in a suite name must not forge a field
         case "$fk_out" in ''|none) ;; *[!A-Za-z0-9._/+@*?-]*) ;; *) flakes_tail=" flakes=$fk_out" ;; esac
     fi
 fi
 
-# ready-mismatch=<flagged>/<ready>,nogo=<k>/<judged>[,ALERT]: READY claims a judge or
-# the diff contradicts (ready_mismatch_scan above). ABSENT unless something is flagged or
-# alerting, so a clean shift changes no line. Advisory: not in chief-wait's action key.
 ready_tail=""
 if [ -n "$console_doc" ]; then
     rm_out="$(ready_mismatch_scan "${console_doc%/*}" 2>/dev/null)" || rm_out=""  # swallow-ok: no readable data omits the advisory field
@@ -4705,11 +4194,6 @@ if [ -n "$console_doc" ]; then
     fi
 fi
 
-# parked=<worker>:<age>m,...: a headed worker whose newest trust-ledger row is a
-# permission prompt nobody answered for TICK_PARKED_MIN minutes (default 5), i.e. it
-# is sitting on the auto-mode confirmation dialog while its lock heartbeat stays
-# fresh. ABSENT unless a worker is parked, so a quiet fleet changes no line. Read-only;
-# parked-on-prompt.sh holds the rule and the seams (HIMMEL_TRUST_LEDGER_DIR).
 parked_tail=""
 parked_docs=()
 for leg in $WORKERS_SPLIT; do parked_docs+=("$(resolve_doc "$leg")"); done
@@ -4718,18 +4202,12 @@ if [ "${#parked_docs[@]}" -gt 0 ]; then
     case "$parked_out" in ''|parked=none|'parked=?') ;; *[!A-Za-z0-9._:,=+@-]*) ;; parked=*) parked_tail=" $parked_out" ;; esac
 fi
 
-# station=BEHIND:<component>,...: the last station-sync.sh run (after a merge) left a
-# component behind main. ABSENT when the station was current or no sync has run; it
-# clears on the next sync. A file read only, so a quiet fleet changes no line.
 station_tail=""
 station_state="${TICK_STATION_STATE:-$HOME/.himmel/state/station-sync.state}"
 if [ -r "$station_state" ]; then
     station_val="$(head -n 1 "$station_state" 2>/dev/null)" || station_val=""
     case "$station_val" in BEHIND:*[!A-Za-z0-9._,:-]*) ;; BEHIND:*) station_tail=" station=$station_val" ;; esac
 fi
-# alert-fail=<cadence>:<age>: cadence-alert.sh could not deliver a failure alert to
-# Telegram; the marker line is `<UTC iso-ts> <cadence> <reason>`. ABSENT when no marker
-# exists (the next delivered alert removes it). A file read only.
 mon_tail=""
 mon_state="${TICK_MONITOR_STATE:-${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/monitor/state}"
 if [ -e "$mon_state" ]; then
@@ -4757,12 +4235,6 @@ if [ -s "$alertfail_mark" ]; then
             alertfail_tail=" alert-fail=$af_leg:$af_age" ;;
     esac
 fi
-# stall=<pr>:<class>[,...]: open PRs pr-stall.sh calls stuck (conflict, no-ci,
-# ci-slow, idle). ABSENT when none is stuck. A failed probe or STALL-UNKNOWN reads as the last
-# cached value, else `?` (unknown, never "none"): the waiter keeps its saved set on `?`. The
-# folded value, a failure included, is cached for TICK_STALL_TTL_MIN minutes (default 5; 0 = no
-# cache) in TICK_STALL_CACHE, so an outage costs one probe run per window, not one per tick.
-# Himmel's own repo only: pr-stall.sh reads one.
 stall_tail=""
 stall_probe="${TICK_STALL_PROBE:-$HERE/pr-stall.sh}"
 stall_cache="${TICK_STALL_CACHE:-${HOME:-/tmp}/.himmel/state/tick-stall.cache}"
@@ -4786,11 +4258,6 @@ if [ "$prs" != none ] && { [ -n "${TICK_STALL_PROBE:-}" ] || [ "$pr_repo" = "$RE
     fi
     case "$stall_val" in ""|*[!0-9a-z:,?-]*) ;; *) stall_tail=" stall=$stall_val" ;; esac
 fi
-# doctor=<id>[,<id>...]: the WARN and FAIL check ids of himmel-doctor --json, sorted.
-# ABSENT when the doctor is clean, TICK_DOCTOR_TTL_MIN is 0, or the doctor script is missing. The run
-# is slow (about 10 s warm), so the id list is cached TICK_DOCTOR_TTL_MIN minutes (default 30) in
-# TICK_DOCTOR_CACHE, a failure too: a failed run reads the last cached ids, else `?` (unknown,
-# never "clean"): the waiter keeps its saved set on `?`.
 doctor_tail=""
 doctor_cmd="${TICK_DOCTOR_CMD:-$REPO/scripts/himmel-doctor.sh}"
 doctor_cache="${TICK_DOCTOR_CACHE:-${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-doctor.cache}"
@@ -4802,18 +4269,11 @@ if [ "$doctor_ttl" -gt 0 ] && [ -f "$doctor_cmd" ] && command -v jq >/dev/null 2
     doctor_fresh=""
     # swallow-ok: an unreadable cache reads as stale and the doctor runs
     [ -f "$doctor_cache" ] && [ -n "$(find "$doctor_cache" -mmin "-$doctor_ttl" 2>/dev/null)" ] && doctor_fresh=1
-    # The run is detached (a full cold run outlasts the 120 s the waiter gives a tick): it writes
-    # $doctor_cache.out, then .rc last. A tick folds a finished run into the cache and, when the cache
-    # is stale and no run is live, starts one and waits up to TICK_DOCTOR_WAIT_SEC for it.
-    # Two ticks share the cache, so a run is claimed by an atomic mkdir of $doctor_cache.run and a finished
-    # run by an atomic rename of its .rc: one tick starts it, one tick folds it in.
     doctor_harvest() {
         local doctor_claim="$doctor_cache.rc.$$"
         mv "$doctor_cache.rc" "$doctor_claim" 2>/dev/null || return 0  # swallow-ok: no finished run, or another tick claimed it
         doctor_rc="$(cat "$doctor_claim" 2>/dev/null)"  # swallow-ok: an unreadable rc reads as a failed run
         rm -f "$doctor_claim"
-        # The doctor exits 1 when a FAIL row exists; that run still answered. Any other code, or no rows, did not.
-        # --json still prints a banner and a Summary line around the one-object-per-line rows: keep the object lines only.
         doctor_rows="$(sed -n '/^{/p' "$doctor_cache.out" 2>/dev/null)"  # swallow-ok: a missing output reads as no rows
         case "$doctor_rc" in
             0|1) if [ -n "$doctor_rows" ] && doctor_ids="$(printf '%s\n' "$doctor_rows" | jq -r 'select(type == "object" and (.sev == "WARN" or .sev == "FAIL")) | .id' 2>/dev/null)"; then  # swallow-ok: unparsable rows keep the last cached value
@@ -4830,7 +4290,6 @@ if [ "$doctor_ttl" -gt 0 ] && [ -f "$doctor_cmd" ] && command -v jq >/dev/null 2
     fi
     if [ -z "$doctor_fresh" ]; then
         mkdir -p "${doctor_cache%/*}" 2>/dev/null  # swallow-ok: an unwritable state dir leaves the value unknown
-        # A run directory older than 15 min is a lost run (the run itself is capped at 10 min): clear it.
         [ -z "$(find "$doctor_cache.run" -maxdepth 0 -mmin +15 2>/dev/null)" ] || rmdir "$doctor_cache.run" 2>/dev/null  # swallow-ok: a run directory that cannot be cleared only keeps the old value
         if mkdir "$doctor_cache.run" 2>/dev/null; then  # swallow-ok: a taken run directory means a run is live
             rm -f "$doctor_cache.rc"
@@ -4848,13 +4307,6 @@ if [ "$doctor_ttl" -gt 0 ] && [ -f "$doctor_cmd" ] && command -v jq >/dev/null 2
     fi
     case "$doctor_val" in ""|*[!0-9A-Za-z_,?.-]*) ;; *) doctor_tail=" doctor=$doctor_val" ;; esac
 fi
-# crfirst=#<pr>:<reason>:<age>[,...]: non-fork heads whose `ci:go` the
-# reviewer gate has not released yet, with the reason it holds, and `#<pr>:manual-release`
-# for a head labelled by hand. This is event point 5 of the CI release: the tick calls
-# cr_first_release for every unreleased head from the ONE `gh pr list` above (no second
-# list). ABSENT when the CI_GO_GATE variable is off/unset, or every head is released; `?` when the sweep
-# outran its bound (TICK_DEADLINE_SEC's rest, never under TICK_CRFIRST_FLOOR_SEC, default 20 s); it
-# wakes nothing. Himmel's own repo only. A CR-FIRST ALERT becomes an ACTION line below.
 crfirst_tail=""
 crfirst_alerts=""
 if [ -n "$crfirst_rows" ] && [ -z "${pr_read_failed:-}" ] && [ "$pr_repo" = "$REPO" ] && [ -f "$HERE/../../lib/cr-first-release.sh" ]; then
@@ -4874,11 +4326,6 @@ if [ -n "$crfirst_rows" ] && [ -z "${pr_read_failed:-}" ] && [ "$pr_repo" = "$RE
     case "$cf_val" in "") ;; '?') crfirst_tail=" crfirst=?" ;; *[!0-9A-Za-z:,._#-]*) ;; *) crfirst_tail=" crfirst=$cf_val" ;; esac
     crfirst_alerts="$(printf '%s\n' "$cf_out" | sed -n 's/^ALERT //p')"
 fi
-# busedge=MISSING:<label>[,...]: a held worker (lock FRESH or STALE) none of whose
-# session names has a himmel-bus peer record naming this chief (the chief doc's stem),
-# so it has no bus edge to the live console: never registered, or never adopted it.
-# ABSENT when every held worker has a record, or when the bus has no peers dir (bus not in use).
-# chief-wait.sh's wake key does not name it, so it wakes nothing. Env seam: TICK_BUS_PEERS_DIR.
 busedge_tail=""
 bus_peers_dir="${TICK_BUS_PEERS_DIR:-${XDG_STATE_HOME:-${HOME:-/nonexistent}/.local/state}/himmel/bus/peers}"
 if [ -d "$bus_peers_dir" ]; then
@@ -4897,12 +4344,6 @@ if [ -d "$bus_peers_dir" ]; then
     done <<< "$leg_candmap"
     [ -z "$busedge_val" ] || busedge_tail=" busedge=MISSING:$busedge_val"
 fi
-# wakerstate=<label>:rc3|rc4|capped[,...]: a held worker whose bus-idle-waker ended on
-# rc=3 (konsole refuses sendText) or rc=4 (the session is not the named claude), so
-# its mail wakes nothing, or stopped re-waking at its rewake cap (`capped`: the same
-# unread mail was typed --max-wakes times and nobody read it).
-# bus-idle-waker.sh leaves the state file; ABSENT when none.
-# Env seam: TICK_BUS_WAKER_DIR.
 wakerstate_tail=""
 bus_waker_dir="${TICK_BUS_WAKER_DIR:-${XDG_STATE_HOME:-${HOME:-/nonexistent}/.local/state}/himmel/bus-waker}"
 if [ -d "$bus_waker_dir" ]; then
@@ -4918,19 +4359,11 @@ if [ -d "$bus_waker_dir" ]; then
     done <<< "$leg_candmap"
     [ -z "$wakerstate_val" ] || wakerstate_tail=" wakerstate=$wakerstate_val"
 fi
-# deadwin=<label>:closed|held[,...]: a worker konsole (tabtitle
-# HIMMEL-<n>-N<k>-...) with no child process -- its session was killed (OOM)
-# and the window sits on "program crashed". ONE ps read, no per-window probe.
-# It is TERMed (:closed) only when the worker's lock is free (FREE/WRAPPED) or a
-# newer <tabtitle>-r<n> window with a live child is up; else :held (report only).
-# A konsole younger than TICK_DEADWIN_GRACE seconds (default 30) has not spawned
-# its child yet. ABSENT when none.
 deadwin_tail=""; dw_closed=""
 dw_grace="${TICK_DEADWIN_GRACE:-30}"
 case "$dw_grace" in ""|*[!0-9]*) dw_grace=30 ;; esac
 dw_ps="$(ps -ww -eo pid=,ppid=,etimes=,args= 2>/dev/null || ps -eo pid=,ppid=,etimes=,args= 2>/dev/null)" || dw_ps=""  # swallow-ok: an unreadable table reports no dead window, never a false one
 if [ -n "$dw_ps" ]; then
-    # one awk pass: per konsole worker window "<pid> <etimes> <tabtitle> <haschild>"
     dw_rows="$(printf '%s\n' "$dw_ps" | awk '
         { ppid_seen[$2] = 1 }
         $4 ~ /(^|\/)konsole$/ {
@@ -4952,7 +4385,6 @@ if [ -n "$dw_ps" ]; then
             case "$dw_s" in FREE|WRAPPED) dw_free=1 ;; esac
         done <<< "$leg_candmap"
         if [ "$dw_free" -eq 0 ]; then
-            # a live relaunch: another worker window titled <tabtitle>-r<n> that has a child
             dw_base="$dw_tt"; dw_n=0
             if [[ "$dw_tt" =~ ^(.*)-r([0-9]+)$ ]]; then dw_base="${BASH_REMATCH[1]}"; dw_n="${BASH_REMATCH[2]}"; fi
             while read -r _ _ dw_rt dw_ra; do
@@ -4967,9 +4399,6 @@ if [ -n "$dw_ps" ]; then
         fi
     done <<< "$dw_rows"
 fi
-# A closed window leaves ps at once, so :closed is kept in a state file and
-# re-reported for TICK_DEADWIN_KEEP seconds (default 300): chief-wait needs two
-# consecutive samples off its saved key, and a one-tick report would be dropped.
 dw_state="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-deadwin-closed"
 dw_keep="${TICK_DEADWIN_KEEP:-300}"
 case "$dw_keep" in ""|*[!0-9]*) dw_keep=300 ;; esac
@@ -5035,8 +4464,6 @@ fi
 holdout_tail=""
 [ -z "$holdout_summary" ] || holdout_tail=" holdout=$holdout_summary"
 
-# closable=<n>: finished windows still open past TICK_CLOSABLE_MIN minutes.
-# ABSENT when 0; run `close-wrapped-worker.sh --sweep --fleet <manifest>`.
 closable_tail=""
 [ "$closable_n" -eq 0 ] || closable_tail=" closable=$closable_n"
 wrapped_open_tail=""
@@ -5053,8 +4480,6 @@ if [ -n "$root" ] && [ -d "$root/inbox" ]; then
         inbox_name="${inbox_name%.md}"
         inbox_size="$(wc -c < "$inbox_file" 2>/dev/null | tr -d '[:space:]')"
         case "$inbox_size" in ''|*[!0-9]*) continue ;; esac
-        # Hook delivery and native followers have different cursors. A wake
-        # follower must never hide rulings the hook has not delivered yet.
         if [ -f "$root/inbox/.cursor/$inbox_name" ]; then
             cursor="$(cat "$root/inbox/.cursor/$inbox_name" 2>/dev/null)" || cursor=0  # swallow-ok: a missing/unreadable cursor conservatively treats the inbox as unread
             case "$cursor" in ''|*[!0-9]*|????????????????*) cursor=0 ;; esac
@@ -5064,7 +4489,6 @@ if [ -n "$root" ] && [ -d "$root/inbox" ]; then
             [ "$cursor" -le "$inbox_size" ] || cursor=0
         fi
         [ "$inbox_size" -gt "$((10#$cursor))" ] || continue
-        # A partial final line is not deliverable by inbox-follow.sh yet.
         unread_lines="$(tail -c +$((10#$cursor + 1)) "$inbox_file" 2>/dev/null | tr -cd '\n' | wc -c | tr -d '[:space:]')"  # swallow-ok: unreadable inboxes are not proven unread and are omitted
         [ "${unread_lines:-0}" -gt 0 ] || continue
         inbox_label="$(worker_label "$inbox_name")"
@@ -5073,15 +4497,7 @@ if [ -n "$root" ] && [ -d "$root/inbox" ]; then
 fi
 [ -n "$inbox_summary" ] || inbox_summary=none
 
-# fleet=<live>/<cap> + capacity=. The census is usage-preflight.sh's
-# own -- it counts native + claudex + reserved against HIMMEL_FLEET_CAP inline,
-# in a script that exits, so its `FLEET ... total=<n>/<cap>` line is the seam
-# (a second count here would be the drift this field exists to end). Run as a
-# plain read: CADENCE_USAGE_LAUNCH stays empty so it can never refuse anything,
-# and the ledger goes to /dev/null so a tick writes no cadence-ledger row.
 fleet_out="$(CADENCE_USAGE_LAUNCH='' CADENCE_USAGE_LEDGER=/dev/null bash "$REPO/scripts/lib/usage-preflight.sh" 2>&1)" || fleet_out=""
-# usage= uses the selected lane's own preflight verdict. Keep
-# or= below informational; it never stands in for the bank admission gate.
 if [ "${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-native}}" = openrouter ]; then
     or_verdict="$(printf '%s\n' "$fleet_out" | grep -E '^(PROCEED|SKIPPED-BANK|BANK-UNKNOWN|SKIPPED-FLEET)$' | tail -n 1)"
     bank="openrouter:${or_verdict:-BANK-UNKNOWN}"
@@ -5130,11 +4546,6 @@ if [ -n "$fleet_total" ]; then
         fleet="$fleet_live/$((10#$fleet_target))(policy-cap=$((10#$fleet_cap)))"
         fleet_cap=$((10#$fleet_target))
     fi
-    # Last dispatch = newest <name>.launch.log under the chief work dir: the
-    # file's final write is the "konsole launched" line, so its mtime is the
-    # real window start (the sig- file is touched again at release, and lock
-    # dirs are re-stamped by every heartbeat). The dir is fleet-wide, like the
-    # census, so any chief's recent launch counts as capacity being filled.
     launch_dir="$(launch_dir_default)"
     recent_launch="$(find "$launch_dir" -maxdepth 2 -name '*.launch.log' -mmin "-$underfill_min" 2>/dev/null | head -n 1)"  # gnu-ok: console kit is Linux/KDE-only (headed-arm.sh); the launch logs it reads exist nowhere else
     if [ $((10#$fleet_live)) -ge $((10#$fleet_cap)) ] || [ -n "$recent_launch" ]; then
@@ -5151,9 +4562,6 @@ else
     capacity=unknown
 fi
 
-# reuse the fleet census, never read the metered account when
-# no OpenRouter worker is live. This informational field is deliberately absent
-# from chief-wait.sh's action key, so changing credit never wakes a waiter.
 openrouter='?'
 or_live="$(printf '%s\n' "$fleet_out" | sed -n 's/^bank-preflight: FLEET .*openrouter=\([0-9][0-9]*\) .*/\1/p' | tail -n 1)"
 case "$or_live" in
@@ -5171,16 +4579,10 @@ case "$or_live" in
         ;;
 esac
 
-# orphans=: shell-tool wrappers older than TICK_ORPHAN_MIN minutes,
-# joined to the owning session name -- a poll loop that outlives its wrapped
-# worker (TaskStop on an agent does not reap the shell it spawned) surfaces at the
-# next tick. Read-only; orphans=? when the process table cannot be read.
 orphans_line="$(REPO="$REPO" bash "$HERE/orphan-loops.sh" 2>/dev/null | tail -n 1)" || orphans_line=""
 orphans="${orphans_line#orphans=}"
 [ -n "$orphans" ] || orphans='?'
 
-# gql=<remaining>/<reset HH:MM>: the GitHub GraphQL budget, shared by
-# every worker on the box, so a chief sees exhaustion coming instead of hitting it.
 gql='?'
 rest_main_line=''
 rest_read_line=''
@@ -5200,26 +4602,10 @@ if [ "$quota_ready" -eq 1 ]; then
         if [ "$q_tok" = main ]; then rest_main_line="$q_line"; else rest_read_line="$q_line"; fi
     done
 fi
-rest_compact() { # <line> -> 4200/5000@14:05[!LOW]; nothing when the line is not a reading
+rest_compact() {
     case "$1" in [0-9]*) printf '%s' "$1" | sed -e 's/ reset /@/' -e 's/ LOW$/!LOW/' ;; esac
 }
 
-# denials=<worker>:<n>[:SHIP-STEP|REPEAT|PAUSE-RISK]: rows
-# scripts/hooks/log-classifier-denial.sh appended to the jsonl within the
-# trailing window, grouped by the hook's own session_title (the worktree
-# slug it captured) -- NOT reconciled against this tick's --workers labels.
-# SHIP-STEP fires immediately on a denied ship-step command; PAUSE-RISK on 3+
-# in the window or an all-time total approaching the auto-mode pause
-# threshold (20); REPEAT on 2+ in the window with neither of the above.
-# denials=skip when jq is missing or the log is unreadable; denials=none when
-# the window is empty or the log does not exist yet. Grouping: a worktree
-# row by its slug, any other row by <dir>#<session_id[0:8]> so a re-dispatched
-# slug never inherits an old session's count. HARD RULE: input_head and
-# reason_tag classify HERE, on this host, and are never printed into the tick
-# line (or any later page) -- test-tick.sh and the hook's test pin it. Stateless like every other field here (no persisted
-# cross-tick cursor), so "since the last tick" is approximated by a trailing
-# window rather than a real cursor -- chief-wait's own key-diffing is what
-# actually triggers a wake on a class change, not this field's count.
 denials_window_min="${TICK_DENIALS_WINDOW_MIN:-30}"
 case "$denials_window_min" in ''|*[!0-9]*) denials_window_min=30 ;; esac
 denials_log="${HIMMEL_CLASSIFIER_DENIALS_LOG:-$HOME/.himmel/state/classifier-denials.jsonl}"
@@ -5227,31 +4613,9 @@ denials_summary=skip
 if command -v jq >/dev/null 2>&1 && [ -f "$denials_log" ]; then
     denials_cutoff="$(date -u -d "-${denials_window_min} minutes" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"  # gnu-ok: Linux-only kit
     if [ -n "$denials_cutoff" ]; then
-        # Bound the read (TICK_DENIALS_TAIL_MAX lines) so a tick's cost stays
-        # flat regardless of how large the all-time jsonl has grown -- this
-        # is a stateless trailing-window field (no persisted cursor), so a
-        # tick is already an approximation; the tail cap just keeps that
-        # approximation cheap too. The all-time total below counts within
-        # this same bounded tail, not the true unbounded all-time count.
         denials_tail_max="${TICK_DENIALS_TAIL_MAX:-2000}"
         case "$denials_tail_max" in ''|*[!0-9]*) denials_tail_max=2000 ;; esac
-        # jq -s needs the WHOLE input to parse before it emits anything, so
-        # one malformed line anywhere in the tail would hide every valid
-        # denial in it. Pre-filter line-by-line in raw-input mode first
-        # (fromjson? never aborts the read, it just drops what doesn't
-        # parse; select(type == "object") also drops valid scalars/arrays,
-        # which would otherwise fail the field access below, and a row whose
-        # input_head is not a string would fail test()), then slurp
-        # only the lines that survived.
-        # The hook rotates the log to <log>.1 past its byte cap, so read the
-        # previous generation first: a window straddling a rotation must not
-        # under-count and hide a PAUSE-RISK. (A missing .1 must not fail the
-        # pipeline under pipefail, hence the -r guard, not a bare cat.)
         denials_summary="$( { [ -r "$denials_log.1" ] && cat "$denials_log.1"; cat "$denials_log"; } 2>/dev/null | tail -n "$denials_tail_max" | jq -R -c 'fromjson? | select(type == "object" and (.input_head | type) == "string")' 2>/dev/null | jq -s -r --arg cutoff "$denials_cutoff" '
-            # A worktree row is labelled by its slug (the worker identity). Any
-            # other cwd is a bare directory name a re-dispatched worker would
-            # share with its predecessor, so it is labelled <name>#<sid8>
-            # instead: one session, one count.
             def leg:
                 (.session_title // "unknown") as $t
                 | ((.session_id // "") | tostring | .[0:8]) as $sid
@@ -5283,23 +4647,9 @@ if command -v jq >/dev/null 2>&1 && [ -f "$denials_log" ]; then
         [ -n "$denials_summary" ] || denials_summary=skip
     fi
 elif command -v jq >/dev/null 2>&1 && [ ! -e "$denials_log" ]; then
-    # No log yet = the hook never fired = no denials. "skip" would read as a
-    # broken monitor and flap the chief-wait key against "none".
     denials_summary=none
 fi
 
-# ciq=<in_progress>/<cap>,mac=<n>/<cap>,q=<queued>,wait=<m>m[,SATURATED]
-# one scripts/ci/queue-latency.sh probe per tick. SATURATED = queued jobs or
-# oldest wait above zero on two consecutive known probes; the cap is report-only.
-# The previous waiting/idle state lives in $TICK_STATE_DIR/tick-ciq-last (default
-# ~/.himmel/state). The probe samples at most 32 live runs: sampled=true marks
-# lower bounds, on a separate line when waiting is observed. A partial no-wait
-# sample stays inline-labelled and reads ciq=unknown during a storm, as do API
-# errors, a missing probe, timeout or malformed output; unknown neither sets nor
-# clears state. TICK_CIQ_TIMEOUT bounds the probe (default 45 s); the probe also
-# bounds API waiting to 30 s and returns unknown without a timeout binary.
-# chief-wait.sh's wake key deliberately does not carry ciq: a changing queue
-# count must not wake the chief.
 ciq_summary=unknown
 ciq_probe="$REPO/scripts/ci/queue-latency.sh"
 if [ "$tick_fast" != 1 ] && [ -f "$ciq_probe" ]; then
@@ -5325,16 +4675,6 @@ if [ "$tick_fast" != 1 ] && [ -f "$ciq_probe" ]; then
     fi
 fi
 
-# ciguard=ok|OVER:<metric>[,<metric>]|unknown: the last ci-guardrail.sh read, from a cache a
-# detached refresh fills every TICK_CIGUARD_MIN_SECS (default 600), with ciguard-age=<n>s. A full
-# read takes over 60 s, past any bound a tick can afford, and needs a slice limit wider than the
-# guardrail's own 25 s default. The script keeps the once-per-crossing memory
-# ($TICK_STATE_DIR/tick-ciguard-state), so each "ALERT ..." line it prints is a NEW crossing: the
-# refresh queues it in tick-ciguard-last.alerts and the next tick to print claims the file, so it
-# becomes one ACTION line below; ciguard=OVER alone repeats for as long as the metric stays over.
-# Only a read that exits 0 with a status line replaces the cache. A missing or corrupt cache, or
-# one past TICK_CIGUARD_TTL (default 1800), is unknown. chief-wait.sh's wake key does not carry
-# ciguard, and the waiter keeps only the TICK line: ciguard=OVER there is what a wake shows.
 ciguard_summary=unknown
 ciguard_age=""
 ciguard_alerts=""
@@ -5358,11 +4698,6 @@ if [ -f "$ciguard_probe" ]; then
     fi
 fi
 
-# cired=<n>|unknown: the open issues labelled ci-red, one bounded
-# `gh issue list` read per tick on the read token, run from the PR repo checkout. A failed
-# or timed-out read, or output that is not a count, reads unknown. Bounded by
-# TICK_CIRED_TIMEOUT (default 15 s, so the three sequential probes stay inside the
-# waiter's 120 s). chief-wait.sh's wake key does not carry cired, so a count change wakes nothing.
 cired_summary=unknown
 # shellcheck source=../../lib/timeout-bin.sh
 . "$HERE/../../lib/timeout-bin.sh" 2>/dev/null
@@ -5379,17 +4714,6 @@ if [ "$tick_fast" != 1 ] && [ -f "$redmain_probe" ]; then
     redmain_lines="$(RED_MAIN_GH="${TICK_GH_CMD:-$GH_READ_BIN}" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 20)"} bash "$redmain_probe" --repo "$pr_repo" 2>/dev/null | grep '^red-main run ')" || true  # swallow-ok: a probe killed at its bound keeps the lines it printed
 fi
 
-# vmrun=off|ok:<up>/<want>,busy=<n>|DISAGREE:<up>/<want>,online=<n>|DEAD|STUCK|
-# FAILING: the himmel-vm self-hosted runner, one bounded `vm-runner.sh status
-# --tick` call. DEAD = the repo variable is on but no unit is up; STUCK = a job
-# past JOB_MAX+600 s; FAILING = a unit is up but its newest ci-runner journal
-# line is an error, its journal is unreadable, or GitHub's runner count is
-# unreadable; DISAGREE = more units have had a registered, unfinished runner for
-# over CACHE_TTL+60 s than GitHub reports himmel-vm runners online (a fresher
-# registration is still connecting and reads ok). Fewer online than units, with
-# every runner idle or finished, is normal and reads ok.
-# chief-wait.sh wakes only on a move to DEAD or STUCK; FAILING and DISAGREE
-# are shown in the tick line but do not wake it. unknown = the probe is missing, failed or timed out.
 vmrun_summary=unknown
 vmrun_probe="${HIMMEL_VMRUN_PROBE:-$HERE/vm-runner.sh}"
 if [ -f "$vmrun_probe" ]; then
@@ -5401,19 +4725,8 @@ if [ -f "$vmrun_probe" ]; then
     esac
 fi
 
-# tick=ARMED|MISSING|UNKNOWN: whether the periodic Monitor
-# call that is SUPPOSED to invoke this script every 60 min (the chief
-# template's `## Monitors` tick row, armed in ACTION ZERO step 10) is
-# actually armed. F never armed it and its absence was invisible to F, to
-# this script, and to the handover -- the whole point of this field is to
-# stop that.
 tick_status=UNKNOWN
 
-# --burn: what each worker is actually paying per API call. The
-# session name is the worker doc's stem without the -RESUME suffix - the same
-# string headed-arm-worker.sh passes to `claude -n`, which is what worker-burn.sh
-# matches on. A worker with no transcript yet (armed, not started) reports "?"
-# rather than failing the tick.
 burn_summary=""
 if [ "$burn" -eq 1 ]; then
     for leg in $WORKERS_SPLIT; do
@@ -5421,9 +4734,6 @@ if [ "$burn" -eq 1 ]; then
         burn_label="$(worker_label "$leg")"
         burn_line="$(bash "$REPO/scripts/lanes/worker-burn.sh" "$stem" 2>/dev/null)" || burn_line=""
         if [ -z "$burn_line" ]; then
-            # the session name has no -YYYY-MM-DD suffix, and a
-            # legacy-spelled doc's session is the derived <TICKET>-N<k> name; try
-            # every candidate worker_identity names until one has a transcript.
             burn_ident="$(worker_identity "$leg")"
             burn_cands="${burn_ident#*$'\t'}"
             for burn_cand in ${burn_cands//,/ }; do
@@ -5435,8 +4745,6 @@ if [ "$burn" -eq 1 ]; then
         if [ -n "$burn_line" ]; then
             burn_ft="$(printf '%s\n' "$burn_line" | sed -n 's/.*first-turn=\([^ ]*\).*/\1/p')"
             burn_avg="$(printf '%s\n' "$burn_line" | sed -n 's/.*avg-ctx=\([^ ]*\).*/\1/p')"
-            # !SOFT / !HARD when the worker's cost-eq passed its budget (worker-budget.sh);
-            # a line it cannot measure (rc 2) stays unmarked
             burn_mark=""
             bash "$HERE/worker-budget.sh" --from-line "$burn_line" >/dev/null 2>&1; burn_rc=$?  # swallow-ok: rc is the verdict; an unmeasurable line stays unmarked
             case "$burn_rc" in 4) burn_mark="!SOFT" ;; 3) burn_mark="!HARD" ;; esac
@@ -5448,15 +4756,11 @@ if [ "$burn" -eq 1 ]; then
     [ -n "$burn_summary" ] || burn_summary=none
 fi
 
-# Claimed by rename right before printing, so two ticks can never both print one crossing, and
-# under the refresh's lock, so a refresh still appending keeps the queue for the next tick.
 if [ -n "$ciguard_base" ] && flock -n "$ciguard_base.lock" mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" 2>/dev/null; then  # prim-ok: nonblocking, a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only; swallow-ok: nothing queued is the normal quiet tick
     ciguard_alerts="$(grep '^ALERT [a-z0-9-]*=' "$ciguard_base.alerts.$$" || true)"  # swallow-ok: an empty queue prints nothing
     rm -f "$ciguard_base.alerts.$$"
 fi
 
-# deadline-over=<n>s: this tick passed TICK_DEADLINE_SEC by <n> s, so a probe that read unknown,
-# ? or skip may only have run out of time. Absent on a tick inside the deadline.
 deadline_over=""
 [ "$SECONDS" -lt "$tick_deadline" ] || deadline_over="$((SECONDS - tick_deadline))s"
 
@@ -5499,9 +4803,6 @@ if [ "$verbose" -eq 1 ]; then
     case "$hreg_summary" in ''|0/0/0) ;; *) printf 'holds register (live-no-rows/stale/asks): %s\n' "$hreg_summary" ;; esac
     printf 'inbox size/cursor: %s\n' "$inbox_summary"
     printf 'tick monitor: %s\n' "$tick_status"
-    # Printed only under --burn, so a plain --verbose tick is unchanged. An if,
-    # not a `[ ] &&` one-liner: this is the last statement of the branch, so a
-    # false test would become the script's exit status.
     if [ "$burn" -eq 1 ]; then
         printf 'worker-session burn (first-turn/avg-ctx): %s\n' "$burn_summary"
     fi
@@ -5571,6 +4872,7 @@ if [ "$verbose" -eq 1 ]; then
     printf 'cloud: %s\n' "$cloud_summary"
     printf 'orphans-wip: %s%s\n' "$orphans_wip" "${orphans_wip_age:+ (read $orphans_wip_age ago)}"
     printf 'pool: %s\n' "$pool_summary"
+    [ -z "$pool_unheld" ] || printf 'pool-unheld: %s\n' "$pool_unheld"
     printf 'pool-closed: %s\n' "$pool_closed"
     printf 'prio: %s\n' "$prio_summary"
     [ -z "$prio_stale" ] || printf 'prio-stale: %s\n' "$prio_stale"
@@ -5593,15 +4895,12 @@ if [ "$verbose" -eq 1 ]; then
     [ -z "$spare_tail" ] || printf 'spare: %s\n' "${spare_tail# spare=}"
     [ -z "$drift_tail" ] || printf 'drift: %s\n' "${drift_tail# drift=}"
 else
-    # Keep reader inputs even at their defaults: chief-wait.sh rejects
-    # missing required fields, and capacity/unowned-prs/tracker clear streaks.
-    # Only unconsumed healthy/default values are elided; unknowns stay visible.
     compact_field() {
         case "$1=$2" in
             *=|hb=ok|hb=skip|effort=ok|procs=0|models=none|ceiling=ok|atq=0|suites=0alive/0dead|\
             ext-prs=none|dispatch=none|review=none|acts=none|inbox=none|tick=UNKNOWN|burn=none|orphans=none|nonces=ok|nonces=skip|\
             plan-index=ok|plan-index=skip|or=skip|fails=none|fails=skip|\
-            versionless-done=0|versionless-done=skip|vmismatch=skip|leaks=0|leaks=skip|rm-queue=0|rm-queue=skip|wt-orphans=0|pool-closed=skip|pool-closed=0/*|prio=skip|pool-stale=skip|pool-changed=skip|pool-changed=0|INTAKE=0|INTAKE=skip|chains=ok|chains=skip|residual-unversioned=skip|residual-unversioned=0|\
+            versionless-done=0|versionless-done=skip|vmismatch=skip|leaks=0|leaks=skip|rm-queue=0|rm-queue=skip|wt-orphans=0|pool-closed=skip|pool-closed=0/*|prio=skip|pool-stale=skip|pool-changed=skip|pool-changed=0|pool-unheld=0|pool-unheld=skip|INTAKE=0|INTAKE=skip|chains=ok|chains=skip|residual-unversioned=skip|residual-unversioned=0|\
             focus=ok|sdrift=0:*|stale=0:*|hreg=0/0/0) return ;;
         esac
         printf ' %s=%s' "$1" "$2"
@@ -5663,6 +4962,7 @@ else
     compact_field pool-holds "$pool_holds_f"
     compact_field pool-changed "$pool_changed"
     compact_field pool-parked "$pool_parked_n"
+    compact_field pool-unheld "$pool_unheld"
     compact_field chief-owed "$pool_owed_n"
     compact_field blocked "$pool_blocked"
     compact_field chief-sign "$pool_chiefsign"

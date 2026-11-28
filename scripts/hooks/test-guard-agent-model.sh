@@ -25,8 +25,6 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
-# agent <subagent_type> <model> <prompt> — build an Agent payload via jq so the
-# prompt's newlines are real JSON escapes; an empty type/model is left out.
 agent() {
     jq -cn --arg t "$1" --arg m "$2" --arg p "$3" \
         '{tool_name:"Agent",tool_input:({description:"d",prompt:$p}
@@ -34,7 +32,6 @@ agent() {
           + (if $m != "" then {model:$m} else {} end))}'
 }
 
-# check <label> <block|allow> <json>
 check() {
     local label="$1" expect="$2" json="$3" rc got
     printf '%s' "$json" | bash "$HOOK" >/dev/null 2>&1
@@ -43,7 +40,6 @@ check() {
     if [ "$got" = "$expect" ]; then ok "$label"; else bad "$label - expected $expect got $got"; fi
 }
 
-# silent <label> <json> — the allow path must exit 0 and add zero stdout AND stderr.
 silent() {
     local out rc
     out="$(printf '%s' "$2" | bash "$HOOK" 2>&1)"; rc=$?
@@ -88,7 +84,6 @@ silent "model sonnet -> no output" "$(agent general-purpose sonnet 'x')"
 silent "no model -> no output" "$(agent general-purpose '' 'x')"
 
 echo "== Opus dispatch of any non-judge agent with no TIER line -> warn only (exit 0 + additionalContext) =="
-# warn <label> <json>: exit 0, additionalContext names the TIER line, and NO permissionDecision.
 warn() {
     local o rc ctx pd
     o="$(printf '%s' "$2" | bash "$HOOK" 2>/dev/null)"; rc=$?
@@ -133,10 +128,7 @@ silent "general-purpose + opusfake -> no output" "$(agent general-purpose opusfa
 check "general-purpose + fable, no marker -> still denied" block "$(agent general-purpose fable 'x')"
 
 echo "== effort high or above with no EFFORT line -> warn only (exit 0 + additionalContext) =="
-# agent_e <subagent_type> <model> <effort> <prompt> — agent() plus an effort key.
 agent_e() { agent "$1" "$2" "$4" | jq -c --arg e "$3" '.tool_input.effort = $e'; }
-# ewarn <label> <json> [extra-needle]: exit 0, no permissionDecision,
-# additionalContext names the EFFORT line (and the extra needle when given).
 ewarn() {
     local o rc ctx pd
     o="$(printf '%s' "$2" | bash "$HOOK" 2>/dev/null)"; rc=$?
@@ -177,10 +169,6 @@ check "judge + sonnet + effort high, no marker -> still denied" block "$(agent_e
 check "fable + effort high + ESCALATION -> allow (the reason is stated)" allow "$(agent_e general-purpose fable high "$MARK")"
 
 echo "== the helper tier table agrees with the agent frontmatter (model + effort) =="
-# table_check <doc> <agents_dir>: the `| Helper kind | Agent | Model | Effort |`
-# table in <doc> names a model and a valid effort per row; every agent it names
-# has <agents_dir>/<name>.md whose frontmatter model/effort match, and only the
-# fable row may name general-purpose; every agent definition in <agents_dir> has a row.
 table_check() {
     awk -v dir="$2" '
         function trim(s) { gsub(/[` \t]/, "", s); return s }
@@ -299,9 +287,7 @@ check "x-judge-ro + sonnet -> allow (not a judge agent)" allow "$(agent x-judge-
 check "judgement + sonnet -> allow (not a judge agent)" allow "$(agent judgement sonnet 'x')"
 check "other agent + sonnet -> allow" allow "$(agent Explore sonnet 'x')"
 
-echo "== a declared delta judge may run on Sonnet (HIMMEL-7637) =="
-# The marker is one prompt line `DELTA-JUDGE: <head sha>`; only a judge dispatch
-# on sonnet is rescued by it. The guard sees a declaration, not the delta class.
+echo "== a declared delta judge may run on Sonnet =="
 DM=$'re-judge the later push\nDELTA-JUDGE: 0123abcd'
 DM40=$'re-judge the later push\nDELTA-JUDGE: 2f3d9f2eaac380825975e21b932e576bf9d32c7b'
 check "judge + sonnet + delta marker -> allow" allow "$(agent judge sonnet "$DM")"
@@ -335,7 +321,7 @@ case "$daud" in
 esac
 silent "delta marker with nothing to override (opus, judge) -> no output" "$(agent judge opus "$DM"$'\n'"$JBL")"
 
-echo "== a refusal names the dispatch that passes (HIMMEL-9929) =="
+echo "== a refusal names the dispatch that passes =="
 deny_text() { printf '%s' "$1" | bash "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null; }
 described() { printf '%s' "$2" | jq -c --arg d "$1" '.tool_input.description = $d'; }
 needs() {
@@ -374,13 +360,77 @@ case "$ftxt" in
     *"general-purpose"*) bad "a full judge refusal must not steer to a critic dispatch - got: $ftxt" ;;
     *) ok "full judge refusal does not mention a critic dispatch" ;;
 esac
+
+echo "== a critic round or closure check never runs on a judge agent, on any model =="
+check "spec critic on judge + opus -> deny" block "$(described 'Spec critic round 2 PROJ-1' "$(agent judge opus "x"$'\n'"$JBL")")"
+check "plan critic on judge-ro + opus -> deny" block "$(described 'Plan critic r1 PROJ-1' "$(agent judge-ro opus "x"$'\n'"$JBL")")"
+check "spec closure check on judge + opus -> deny" block "$(described 'Spec closure check round 6' "$(agent judge opus 'x')")"
+check "final spec closure r6 on judge-ro + opus -> deny" block "$(described 'Final spec closure r6 PROJ-1' "$(agent judge-ro opus 'x')")"
+check "round-2 spec critic on judge + claude-opus-5-5 -> deny" block "$(described 'Round-2 spec critic PROJ-1' "$(agent judge claude-opus-5-5 'x')")"
+check "critic: 3 plan r2 on judge + opus -> deny" block "$(described 'Critic: 3 plan r2' "$(agent judge opus 'x')")"
+check "critic round 1 on the spec, judge + opus -> deny" block "$(described 'Critic round 1 on the spec' "$(agent judge opus 'x')")"
+check "spec critic on judge + haiku -> deny" block "$(described 'Spec critic r1' "$(agent judge haiku 'x')")"
+check "spec critic on judge with no model -> deny" block "$(described 'Spec critic r1' "$(agent judge '' 'x')")"
+check "spec critic on judge + sonnet + DELTA-JUDGE -> deny (a critic is no delta judge)" block \
+    "$(described 'Spec critic r1' "$(agent judge sonnet "$DM")")"
+check "spec critic on general-purpose + sonnet -> allow" allow "$(described 'Spec critic round 2 PROJ-1' "$(agent general-purpose sonnet 'x')")"
+check "spec closure check on general-purpose + haiku -> allow" allow "$(described 'Spec closure check round 6' "$(agent general-purpose haiku 'x')")"
+ctxt="$(deny_text "$(described 'Spec critic round 2 PROJ-1' "$(agent judge opus 'x')")")"
+needs "a critic on judge + opus -> text names general-purpose, sonnet, high effort and the bypass" "$ctxt" \
+    "subagent_type: general-purpose" "model: sonnet" "high effort" "EFFORT: <reason>" "ESCALATION: <reason>" "minerva"
+case "$ctxt" in
+    *"Fable is retired"*) bad "a critic refusal must not carry the Fable judge preamble - got: $ctxt" ;;
+    *) ok "a critic refusal carries no Fable judge preamble" ;;
+esac
+check "spec critic on judge + opus + ESCALATION reason -> allow (the bypass)" allow \
+    "$(described 'Spec critic r1' "$(agent judge opus "$MARK")")"
+caud="$(described 'Spec critic r1' "$(agent judge opus "$MARK")" | bash "$HOOK" 2>&1 >/dev/null)"
+case "$caud" in
+    "agent-model-escalation: "*critic*"one hard call"*) ok "a bypassed critic echoes its ESCALATION reason on stderr" ;;
+    *) bad "no audit line for a bypassed critic - got: $caud" ;;
+esac
+check "spec critic on judge + opus + placeholder ESCALATION -> deny" block \
+    "$(described 'Spec critic r1' "$(agent judge opus $'x\nESCALATION: n/a')")"
+silent "generator judge 'Judge <qid> on <KEY>' on opus -> unchanged, no output" \
+    "$(described 'Judge abj1a on PROJ-1' "$(agent judge opus "x"$'\n'"$JBL")")"
+silent "a judge whose description merely names plan-critic changes -> unchanged, no output" \
+    "$(described 'Judge plan-critic changes' "$(agent judge opus "x"$'\n'"$JBL")")"
+silent "trust judge PR 6100 on judge-ro + opus -> unchanged, no output" \
+    "$(described 'Trust judge PR 6100' "$(agent judge-ro opus "x"$'\n'"$JBL")")"
+silent "judge KEY closure spiral (a judge, not a closure check) -> unchanged, no output" \
+    "$(described 'Judge PROJ-1 closure spiral' "$(agent judge opus "x"$'\n'"$JBL")")"
+check "a judge whose prompt only says closure check -> unchanged allow" allow \
+    "$(agent judge opus $'judge the PR that changes the closure check\nand report findings')"
+CHARTER_S=$'Red-team this design spec. You are adversarial: find problems, do not\nrubber-stamp.'
+CHARTER_P=$'Red-team this implementation plan. You are adversarial. Check ONLY these'
+PACK=$'CLOSURE-CHECK PROJ-1 spec r5 0123456789ab\n\n## open blocking findings'
+check "a critic labelled 'Judge spec critic round 2' with the spec charter in its prompt -> deny" block \
+    "$(described 'Judge spec critic round 2' "$(agent judge opus "$CHARTER_S")")"
+check "a critic labelled 'Review plan round 2' with the plan charter in its prompt -> deny" block \
+    "$(described 'Review plan round 2' "$(agent judge opus "$CHARTER_P")")"
+check "a closure pack's CLOSURE-CHECK line on judge-ro, any description -> deny" block \
+    "$(described 'Review spec round 6' "$(agent judge-ro opus "x"$'\n'"$PACK")")"
+silent "a judge on the critical finding (critical is not critic) -> unchanged, no output" \
+    "$(described 'Rule on the critical finding' "$(agent judge-ro opus "x"$'\n'"$JBL")")"
+silent "a closure checklist audit (not a closure check) -> unchanged, no output" \
+    "$(described 'Closure checklist audit' "$(agent judge opus "x"$'\n'"$JBL")")"
+silent "a judge whose prompt quotes a charter diff line (+Red-team ...) -> unchanged, no output" \
+    "$(described 'Judge PR 6300' "$(agent judge opus "$JBL"$'\n'"+Red-team this design spec. You are adversarial")")"
+silent "a judge whose prompt mentions the charter mid-line -> unchanged, no output" \
+    "$(described 'Judge PR 6300' "$(agent judge opus "$JBL"$'\n'"the charter opens: Red-team this design spec.")")"
+silent "a judge whose prompt has a diff context line ( Red-team ...) -> unchanged, no output" \
+    "$(described 'Judge PR 6300' "$(agent judge opus "$JBL"$'\n'" Red-team this design spec. You are adversarial")")"
+check "a closure pack line with a CRLF ending on judge -> deny" block \
+    "$(described 'Review spec round 6' "$(agent judge opus $'x\nCLOSURE-CHECK PROJ-1 spec r5 0123456789ab\r\n\n## open blocking findings')")"
+check "a plural 'Closure checks' description on judge -> deny" block \
+    "$(described 'Closure checks for PROJ-1' "$(agent judge opus 'x')")"
 btxt="$(deny_text "$(agent general-purpose fable 'do the review')")"
 needs "fable with no ESCALATION line -> text names the line and the dispatch that keeps fable" "$btxt" \
     "keep model: fable" "ESCALATION: <reason>" "line of its own"
 
 echo "== the deny remedy passes BOTH model guards =="
 SUBGUARD="$HOOKS/guard-subagent-model.sh"
-both() { # <label> <allow|block> <json>: the verdict of the two guards in a row
+both() {
     local rc1 rc2 got
     printf '%s' "$3" | bash "$HOOK" >/dev/null 2>&1; rc1=$?
     printf '%s' "$3" | env -u SUBAGENT_MODEL_OK bash "$SUBGUARD" >/dev/null 2>&1; rc2=$?
@@ -430,7 +480,6 @@ case "$jdoc" in *"Never leave the model out of a judge call"*) ok "judge.md says
 
 echo "== JUDGE-BRIEF declared provenance: warn-only on a judge dispatch without it =="
 JB=$'rule on it\nJUDGE-BRIEF: 0123456789abcdef'
-# jbwarn <label> <json>: exit 0, NO permissionDecision, additionalContext names JUDGE-BRIEF.
 jbwarn() {
     local o rc ctx pd
     o="$(printf '%s' "$2" | bash "$HOOK" 2>/dev/null)"; rc=$?
@@ -494,8 +543,6 @@ if jq -e '(.blocked_model_patterns | type == "array" and length > 0) and (.min_r
 else
     bad "shipped policy missing, unparseable or malformed: $POLICY"
 fi
-# The hook finds its policy relative to itself, so a sandboxed copy with its own
-# policy exercises the data-driven path without a test-only env seam.
 SB="$(mktemp -d -t guard-agent-model-sb.XXXXXX)" || { echo "failed to create temporary directory" >&2; exit 1; }
 trap 'rm -rf "$TC" "$TC.chief-gp.md" "$SB"' EXIT
 mkdir -p "$SB/hooks" "$SB/guardrails"

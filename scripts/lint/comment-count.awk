@@ -62,7 +62,7 @@ function kept(c,   l) {
     l = tolower(c)
     if (l ~ /https?:\/\//) return 1
     if (l ~ /copyright|spdx-license-identifier|licensed under|license:/) return 1
-    if (l ~ /shellcheck (disable|source|shell|enable)=|eslint-(disable|enable)|prettier-ignore|biome-ignore|@ts-(ignore|expect-error|nocheck)|noqa|type: ignore|pylint: (disable|enable)|pragma: no cover/) return 1
+    if (l ~ /shellcheck (disable|source|shell|enable)=|eslint-(disable|enable)|oxlint-(disable|enable)|leak-allow|leak-pattern-allow|gitleaks:allow|old-term-ok|billed-exempt|promoted-ok|prettier-ignore|biome-ignore|@ts-(ignore|expect-error|nocheck)|noqa|type: ignore|pylint: (disable|enable)|pragma: no cover/) return 1
     if (l ~ /(^|[^a-z0-9-])(swallow|prim|gnu|fail-open|read-sink|git-env|tail-pipe|old-term|env-literal|install-scripts|launch-guard|launch-profile|headless-gemini|t13b|vacuous-path|mktemp-unchecked|cr-best-effort|gh-main|pipefail|jq-alt|non-ascii|octal|kill-after|hf)-ok:/) return 1
     return 0
 }

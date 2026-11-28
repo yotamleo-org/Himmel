@@ -13,126 +13,9 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 
-// Local copy of the launcher's path normaliser (one line, and importing it back
-// from the launcher would make the two modules mutually recursive).
 function normalize(candidate) {
   return String(candidate || '').replace(/\\/g, '/').replace(/\/+$/, '');
 }
-
-// ------------------------------------------------------------ hook integrity
-//
-// An earlier change closed the DELETE vector for a $CLAUDE_PROJECT_DIR-
-// relative guard (--fail-closed-when): a MISSING script now fails closed on the
-// GLM lane. The REWRITE vector stayed open — a dispatched worker's envelope
-// grants Edit(<worktree>) and Bash(node *)/Bash(bash *), both of which reach
-// every project-local hook script this launcher runs, so a worker could
-// overwrite a guard's CONTENT (e.g. to `exit 0`) and every later invocation of
-// this launcher would run the tampered file and trust its verdict.
-//
-// Chosen direction: content-hash verification, not a dispatcher-owned execution
-// path (the alternative considered). Project-local hooks stay
-// project-local and versionable; the cost is a pin file per session instead of
-// moving the scripts out of the worktree entirely.
-//
-// record-hook-integrity.sh (a SessionStart hook, so it runs before ANY tool
-// call — benign or malicious — can execute in the session) pins every
-// scripts/hooks/*.sh and scripts/guardrails/*.sh file to its git-committed blob
-// hash at HEAD, keyed by session_id, in $HIMMEL_HOOK_INTEGRITY_DIR (default
-// ~/.claude/himmel/hook-integrity — outside every worktree, so outside every
-// worker's Edit(<worktree>) grant). This launcher recomputes the ON-DISK blob
-// hash of a project-local script before running it and compares it to that
-// pin. A worker that rewrites the guard's on-disk content changes its blob
-// hash; the NEXT invocation of that guard (which routes through here first)
-// then mismatches and is denied — before the tampered content ever runs. The
-// worker never gets to use whatever the rewritten guard would have allowed,
-// because the launcher never reaches the point of running it.
-//
-// Scope: EVERY $CLAUDE_PROJECT_DIR-relative hook this launcher resolves (single
-// or chained), not just the GLM lane — the exposure was never GLM-specific
-// Safe to roll out broadly because it fails OPEN whenever it
-// cannot form an opinion: no session id on the payload, no pin file for this
-// session because record-hook-integrity.sh never ran (or predates this
-// checkout), or no pin entry for this particular script. It fails CLOSED on an
-// actual pinned mismatch — the one signal that is unambiguous — and
-// also on a record that is gone after the recorder ran (see
-// recorderState). That also means the fix
-// only takes effect from the NEXT session start onward (the operator ruling
-// this ticket shipped under): an already-running session has no pin file yet,
-// so every check in it fails open exactly as before.
-//
-// HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1, set in the LAUNCHING shell (this repo's
-// standard bypass model — see scripts/hooks/CLAUDE.md), is the documented
-// escape hatch for a legitimate mid-session hook edit (an operator actively
-// developing a hook). It is honoured only inside a linked
-// worktree, only for hook scripts that resolve inside that worktree, and every
-// use is audited (see the block above verifyProjectHookIntegrity).
-//
-// HONEST RESIDUALS:
-// (a) the pin file itself lives in an ordinary user-writable directory; a
-// worker with unrestricted Bash runs as the SAME OS user record-hook-
-// integrity.sh does. The class of attack this used to warn
-// was fully open: block-worker-write-fence.sh's pin-dir write-fence now
-// denies a Bash/PowerShell command that references this directory for EVERY
-// dispatched worker lane (keyed on the general HIMMEL_WORKER marker, not just
-// GLM) — see that hook's header for the mechanism and its own residual (a
-// command-TEXT fence, not a filesystem permission boundary; an OS-user-level
-// attacker with chmod is still out of scope). (b) verify-then-spawn below is a
-// classic TOCTOU: this reads and hashes the script, then a SEPARATE spawnSync
-// re-opens the same path to execute it, with a window between the two where
-// a concurrently racing process could swap the file. Same adjudication shape
-// as this repo's other deferred TOCTOU residuals:
-// real, narrow, defense-in-depth, not a same-night fix.
-//
-// The pin above is a SNAPSHOT of the session's checkout, and that snapshot goes
-// stale for an entirely legitimate reason: a worktree cut before a hook change
-// landed on the main line, then brought up to date (a pull, a rebase onto a
-// merged main, a `git checkout` of a sibling branch) now holds hook bytes the
-// session-start pin never saw. Previously that was indistinguishable
-// from tampering, so it denied — every hook call, for the rest of the session,
-// on a checkout that is MORE current than the pin. The code now teaches the
-// mismatch path to tell the two populations apart and to ADVANCE the pin when
-// (and only when) the new bytes are provably the project's own history.
-//
-// The record grew three fields for it (schema v2 — record-hook-integrity.sh
-// writes them):
-//   anchor_ref  the origin-tracking default-branch ref the session was pinned
-//               against, e.g. "refs/remotes/origin/main"
-//   anchor      the commit that ref pointed at when the record was written
-//   git_dir     the ABSOLUTE git dir of the pinned checkout
-// A record missing any of the three is LEGACY (every record written before this
-// ticket) and keeps the old behaviour: a mismatch denies.
-//
-// On a mismatch against a v2 record, under the record lock, with EVERY git call
-// pinned to `--git-dir=<record.git_dir>` and GIT_NO_REPLACE_OBJECTS=1:
-//   (a) the on-disk blob must BE the blob at the anchor ref's current tip T for
-//       this path — the new bytes are not "plausible", they are the project's
-//       published bytes;
-//   (b) the recorded anchor must be an ancestor of T — the anchor line only
-//       ever moves forward, so a rewound or replaced origin ref denies;
-//   (c) the PINNED blob must appear somewhere in T's history for this path.
-// (c) is what separates the two pin populations with no stored flag, and it is
-// the load-bearing one. A pin that is BEHIND (a worktree cut before the hook
-// change merged) holds an older main-line blob for that path, so it is found in
-// T's history → allow, and re-pin. A pin that is AHEAD (an unmerged hook change
-// on this branch, or a tampered blob that was never committed anywhere) is not
-// in T's history → deny, with no re-pin: today's behaviour, kept, as the
-// intended degrade, until the change actually lands on the main line, after
-// which the next mismatch finds it and heals. Two near-miss attacks fall out of
-// the same three checks: restoring an OLDER blob over an ahead pin fails (c)
-// (the ahead pin is not in history), and a descendant commit that changes other
-// files while keeping the old blob fails (a) (the tip's blob for this path is
-// not what is on disk).
-//
-// The re-pin is written SYNCHRONOUSLY before this returns ok, under an
-// mkdir-based lock on the record path, and is re-read back before the allow is
-// granted — a launcher that says "ok, advanced" while the advancement is still
-// only in memory would re-do the whole verification (and re-pay its git cost)
-// on every subsequent hook call in the session, and would silently allow on a
-// pin directory that has become unwritable.
-//
-// The FAST PATH — everything up to and including `blob(disk) === pin` — is
-// unchanged and strictly git-free: not one child process is spawned on it. That
-// matters because this code runs on every hook call in every session.
 
 function gitBlobSha1(buffer) {
   const header = Buffer.from(`blob ${buffer.length}\0`, 'utf8');
@@ -144,12 +27,6 @@ function hookIntegrityDir() {
     || path.join(os.homedir(), '.claude', 'himmel', 'hook-integrity');
 }
 
-// session_id comes off the hook payload's JSON with no shape guarantee and is
-// used to build a filesystem path below. record-hook-integrity.sh enforces the
-// same restriction on the write side (its own header comment carries the
-// reasoning) — a `/`, `..`, or a leading `-` in an otherwise-untrusted string
-// must never reach path.join unfiltered, defense-in-depth even though a real
-// Claude Code session_id is not agent-controlled input.
 const SAFE_SESSION_ID = /^[A-Za-z0-9_-]+$/;
 
 function integrityRecordPath(sessionId) {
@@ -164,7 +41,7 @@ function loadIntegrityRecord(sessionId) {
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
   } catch (_e) {
-    return null; // no pin file, unreadable, or malformed — see recorderState
+    return null;
   }
 }
 
@@ -178,8 +55,6 @@ function nonEmptyString(value) {
   return typeof value === 'string' && value.length > 0;
 }
 
-// Schema v2 = all three v2 record fields present. Anything else is LEGACY and
-// keeps the pre-2528 deny-on-mismatch behaviour.
 function isV2Record(record) {
   return Boolean(record)
     && nonEmptyString(record.anchor_ref)
@@ -187,31 +62,9 @@ function isV2Record(record) {
     && nonEmptyString(record.git_dir);
 }
 
-// ------------------------------------------------------------------ git calls
-//
-// GIT_NO_REPLACE_OBJECTS=1 on every call, at zero cost: refs/replace and
-// info/grafts are history-rewriting mechanisms that live INSIDE the repository
-// a tampering worker can already write to, so without it a `git replace <tip>
-// <forged>` would make checks (a)/(c) below read a history the project never
-// published.
-//
-// Every call is also TIME-BOUNDED, because the mismatch path runs git while
-// HOLDING the record lock: a git that never returns (a `.git` on a dead NFS
-// mount, a stalled network filesystem, a repository another process has wedged)
-// would pin the lock open for every other launcher in the session — the very
-// failure the lock's own 200 ms bounded wait exists to prevent. 5 s is roughly
-// 300x the measured worst case: three of the four calls are single object reads
-// (O(ms)), and the only history walk — `log --find-object`, which scans the
-// whole path-limited history when the blob is NOT there — takes 17 ms over
-// himmel's ~1950 commits. Four calls therefore bound a wedged lock at ~20 s
-// instead of forever. A timeout is a VERIFICATION FAILURE, never a pass.
 const GIT_TIMEOUT_DEFAULT_MS = 5000;
 const GIT_TIMEOUT_CODE = 'HIMMEL_HOOK_INTEGRITY_GIT_TIMEOUT';
 
-// The override exists so the suite can drive the timeout in milliseconds rather
-// than seconds. It is not an attack surface worth fencing: shrinking the budget
-// only makes verification DENY sooner (fail-closed), and enlarging it cannot
-// turn a deny into an allow — it can only make this launcher wait longer.
 function gitTimeoutMs() {
   const raw = Number(process.env.HIMMEL_HOOK_INTEGRITY_GIT_TIMEOUT_MS);
   return Number.isInteger(raw) && raw > 0 ? raw : GIT_TIMEOUT_DEFAULT_MS;
@@ -226,29 +79,15 @@ function runGit(args, cwd) {
     timeout: budget,
     windowsHide: true,
   });
-  // A timed-out git is SIGTERM'd and would otherwise land in the same branch as
-  // "git is absent" below, where an empty result reads as "the ref does not
-  // exist" — a wrong, and quietly misleading, deny reason. Throw a tagged error
-  // instead so the one caller that can name it does, and so no check can ever
-  // interpret a hung git as a satisfied condition.
   if (result.error && result.error.code === 'ETIMEDOUT') {
     const err = new Error(`git exceeded the ${budget} ms verification budget`);
     err.himmelCode = GIT_TIMEOUT_CODE;
     throw err;
   }
-  // spawn failure (git absent) and a signal-killed git both land here.
   if (result.error || typeof result.status !== 'number') return null;
   return { status: result.status, stdout: String(result.stdout || '') };
 }
 
-// Every verification call goes through the git dir the RECORD names — never
-// `-C <projectDir>` and never a bare `git` in the project. A worktree's `.git`
-// is a one-line pointer FILE that the same Edit grant which motivates this
-// whole check can rewrite; `-C <projectDir>` would then follow it into a decoy
-// repository that happily contains the tampered blob on its "origin" tip.
-// cwd is deliberately os.tmpdir() and the pathspec below carries `:(top)`, so
-// neither the caller's cwd nor a work tree inferred from it can shift how the
-// pathspec resolves.
 function gitInRecordedRepo(gitDir, args) {
   return runGit([`--git-dir=${gitDir}`, ...args], os.tmpdir());
 }
@@ -257,27 +96,13 @@ function gitStdout(result) {
   return result && result.status === 0 ? result.stdout.trim() : '';
 }
 
-// ------------------------------------------------------------- record locking
-//
-// Two launchers can hit the same mismatch on the same tool call (a --chain
-// entry and a sibling entry, or two chains), and both would advance the same
-// record. The lock is an atomic mkdir of "<recordPath>.lock" holding an `owner`
-// file; scripts/hooks/hook-integrity-lock.sh implements the identical protocol
-// for the bash side, and the two must stay in step.
 const LOCK_MAX_WAIT_MS = 200;
 const LOCK_POLL_MS = 10;
 
-// Both writers use the POSIX pid namespace. Unknown namespaces in existing
-// owner files are still never reclaimed, only waited out.
 function lockNamespace() {
   return 'posix';
 }
 
-// Field 22 of /proc/<pid>/stat (starttime). Everything up to and including the
-// last ") " is skipped because comm can itself contain spaces and parens, after
-// which field 3 is at index 0 — so field 22 is index 19. Empty string wherever
-// this is unavailable (non-Linux, hidepid, a vanished pid); an empty token
-// simply removes the pid-reuse discrimination below, it never widens reclaim.
 function processStartToken(pid) {
   try {
     return fs.readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /, '').split(/\s+/)[19] || '';
@@ -295,7 +120,7 @@ function parseLockOwner(lockDir) {
   try {
     raw = fs.readFileSync(path.join(lockDir, 'owner'), 'utf8');
   } catch (_e) {
-    return null; // unreadable owner — refuse to reclaim
+    return null;
   }
   const fields = {};
   for (const line of raw.split('\n')) {
@@ -309,106 +134,42 @@ function parseLockOwner(lockDir) {
   return { pid, namespace: fields.pid_namespace, startTime: fields.start_time };
 }
 
-// Reclaim ONLY when the owner is provably dead. Never by age: an over-age lock
-// whose owner is merely paused (a stopped process, a swapped-out box, a
-// debugger) would resume inside its critical section and publish a record built
-// from the state it read BEFORE we stole the lock — silently overwriting a
-// newer publication. "Old" is not "dead"; only the pid says that.
 function reclaimIfDead(lockDir) {
   const owner = parseLockOwner(lockDir);
-  if (!owner) return false;                                // malformed → refuse
-  if (owner.namespace !== lockNamespace()) return false;    // foreign pids are not ours to read
+  if (!owner) return false;
+  if (owner.namespace !== lockNamespace()) return false;
   let alive = true;
   try {
     process.kill(owner.pid, 0);
   } catch (e) {
-    // ESRCH: no such process. EPERM: the process EXISTS under another user —
-    // that is a live owner, not a dead one.
     if (e && e.code === 'ESRCH') alive = false;
   }
-  // pid reuse: the pid resolves, but to a process that started at a different
-  // time than the one that took the lock, so the original owner is gone.
   if (alive && owner.startTime) {
     const live = processStartToken(owner.pid);
     if (live && live !== owner.startTime) alive = false;
   }
   if (alive) return false;
-  // The owner is provably dead — but "provably dead" is a conclusion TWO
-  // contenders can reach from the same owner file at the same time, so the
-  // steal itself has to pick a winner. Removing the directory in place does
-  // not: both would remove it, and the loser's removal would land AFTER the
-  // winner had re-created the lock and started its critical section, deleting a
-  // live lock and leaving two launchers publishing from stale reads.
-  //
-  // Renaming is at least atomic — but a rename cannot be CONDITIONED on which
-  // directory is at the path, and that is the hole this used to paper over. It
-  // is only true that "the loser's rename fails ENOENT" while the winner has
-  // not yet recreated the path. Once the winner has stolen the dead lock AND
-  // re-taken it under its own live pid, the loser's rename SUCCEEDS — against
-  // the winner's LIVE lock, which it then carts off and deletes.
-  //
-  // So the identity check happens after the move and is undone when it was the
-  // wrong one: the directory we just renamed aside must still carry the owner
-  // we inspected. A recreated lock cannot, by construction — a holder only ever
-  // writes its OWN pid into the owner file, and we only got here by proving the
-  // recorded pid is dead, so a recreated lock always names a different, live
-  // pid. An owner file that is not there at all (mkdir done, stamp not yet
-  // written) is the same verdict: not the incarnation we judged. Put it back
-  // and refuse.
-  //
-  // RESIDUAL, small but real: the restore is itself two syscalls, so a third
-  // party can occupy the freed path in between. The rename back then fails and
-  // we leave the graveyard where it is rather than delete a lock we could not
-  // return — inert litter beats an unjustified deletion.
-  //
-  // That failed restore leaves the ONE state this protocol cannot resolve, and
-  // it is worth naming exactly rather than glossing: the holder whose live lock
-  // we carted off still believes it holds the path, while the third party
-  // genuinely does — two writers, both inside their critical section.
-  // releaseRecordLock's ownership check below stops the first from deleting the
-  // second's lock on the way out, which bounds the damage to that overlap
-  // instead of letting the protocol collapse into unlocked publishing for
-  // everyone afterwards. It does not close the overlap, and nothing built from
-  // mkdir + rename can: the identity of a lock directory can only be SAMPLED
-  // after the fact, never made a precondition of the operation (there is no
-  // conditional rmdir, and rename cannot be predicated on what sits at the
-  // source). Closing it needs a primitive the kernel keeps valid for the whole
-  // critical section — an fcntl/flock on a held fd, which would also dissolve
-  // the liveness probing and the graveyard entirely — i.e. a different lock,
-  // not one more check on this one. Reaching the state at all needs all three
-  // of: a provably dead owner, a contender that wins the steal and re-takes the
-  // path, and a third occupant arriving inside that two-syscall restore.
-  //
-  // The graveyard name carries our pid and a random suffix so two reclaimers
-  // can never collide on the destination either. hil_lock_reclaim in
-  // scripts/hooks/hook-integrity-lock.sh implements this same protocol for
-  // bash and the two must not diverge; the post-rename identity check is the
-  // one part not mirrored there yet.
   const graveyard = `${lockDir}.dead.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
   try {
     fs.renameSync(lockDir, graveyard);
   } catch (_e) {
-    return false; // someone else won the steal; nothing of ours to clean up
+    return false;
   }
   const moved = parseLockOwner(graveyard);
   if (!moved || moved.pid !== owner.pid || moved.namespace !== owner.namespace
       || moved.startTime !== owner.startTime) {
     try {
       fs.renameSync(graveyard, lockDir);
-    } catch (_e) { /* the path is occupied again — leave the graveyard inert */ }
+    } catch (_e) { }
     return false;
   }
   try {
     fs.rmSync(graveyard, { recursive: true, force: true });
   } catch (_e) {
-    // The lock path is already free, which is all the caller needs; a graveyard
-    // we could not remove is inert (nothing ever looks at it again).
   }
   return true;
 }
 
-// Returns the lock dir on success, null when the bounded wait expired or the
-// lock could not be created at all (an unwritable pin directory lands here).
 function acquireRecordLock(recordPath) {
   const lockDir = `${recordPath}.lock`;
   const deadline = Date.now() + LOCK_MAX_WAIT_MS;
@@ -421,15 +182,6 @@ function acquireRecordLock(recordPath) {
       if (!e || e.code !== 'EEXIST') return null;
     }
     if (created) {
-      // The mkdir and the owner file are two operations, and the second can
-      // fail on its own (a full disk, a directory that turned unwritable
-      // between them). An owner-less lock directory is the worst possible
-      // residue: reclaimIfDead refuses it FOREVER (parseLockOwner returns null
-      // for a missing owner file, and "refuse" is the deliberate answer to an
-      // owner we cannot read), so it would wedge the re-pin path for every
-      // future session on this record — a permanent deny, from a transient
-      // error. Take the directory back down and report failure instead; this
-      // call then simply denies, and the next launcher starts clean.
       try {
         fs.writeFileSync(
           path.join(lockDir, 'owner'),
@@ -439,7 +191,7 @@ function acquireRecordLock(recordPath) {
       } catch (_e) {
         try {
           fs.rmSync(lockDir, { recursive: true, force: true });
-        } catch (_e2) { /* best effort — nothing better is available here */ }
+        } catch (_e2) { }
         return null;
       }
     }
@@ -448,37 +200,15 @@ function acquireRecordLock(recordPath) {
   }
 }
 
-// Remove the lock ONLY when its owner file still names THIS process — the
-// semantics hil_lock_release has carried all along in
-// scripts/hooks/hook-integrity-lock.sh, and the divergence that turned
-// reclaimIfDead's steal window into a deleted successor. A former holder whose
-// lock was carted off there keeps a path STRING that a successor now owns, and
-// an unconditional rmSync on the way out deletes that successor's live lock,
-// leaving two publishers running with no lock between them.
-//
-// pid + namespace, exactly like the bash twin — deliberately NOT start_time.
-// The comparison is against our OWN live pid, which cannot be a reused number
-// while we are the process holding it, so start_time has nothing to
-// discriminate here; all it could do is refuse a legitimate release when /proc
-// was unreadable at acquire time and readable now, leaking the lock until the
-// next reclaim. Matching the twin beats a check with no discriminating power.
-//
-// Necessary, not sufficient: see reclaimIfDead's RESIDUAL for what this bounds
-// and what it cannot close.
 function releaseRecordLock(lockDir) {
   try {
     const owner = parseLockOwner(lockDir);
     if (!owner || owner.pid !== process.pid || owner.namespace !== lockNamespace()) return;
     fs.rmSync(lockDir, { recursive: true, force: true });
   } catch (_e) {
-    // A lock we cannot remove is waited out (and then reclaimed) by the next
-    // launcher; never let cleanup change a decision that is already made.
   }
 }
 
-// Atomic publish: temp file BESIDE the destination (a mkdtemp temp dir can
-// land on another filesystem, where rename() is EXDEV), rename over it,
-// restore 0400.
 function persistIntegrityRecord(recordPath, record) {
   const tmp = `${recordPath}.tmp-${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
   fs.writeFileSync(tmp, `${JSON.stringify(record)}\n`, { mode: 0o600 });
@@ -486,65 +216,25 @@ function persistIntegrityRecord(recordPath, record) {
     try {
       fs.chmodSync(recordPath, 0o600);
     } catch (_e) {
-      // Destination may not exist yet, or chmod may be a no-op on this host.
     }
     fs.renameSync(tmp, recordPath);
   } catch (e) {
     try {
       fs.unlinkSync(tmp);
-    } catch (_e) { /* best effort */ }
+    } catch (_e) { }
     throw e;
   }
   try {
     fs.chmodSync(recordPath, 0o400);
-  } catch (_e) { /* best effort — the pin still exists and still verifies */ }
+  } catch (_e) { }
 }
 
-// ------------------------------------------- reading across a publish window
-//
-// Legacy non-atomic publishers could leave NO record between two renames.
-// Keep handling their debris: readers take the fast path without the lock and
-// treat an absent record as "no opinion" → allow, so ignoring that interrupted
-// publication would silently disable verification for the rest of the session.
-//
-// TWO markers together say "a publication is in flight", and neither alone
-// does:
-//   * the record LOCK — persistIntegrityRecord only ever runs while holding it;
-//   * an `<record>.old-…` ASIDE — left by the retired publish fallback.
-// The lock alone would be wrong: record-hook-integrity.sh holds this same lock
-// while it builds the session's FIRST record, and there is legitimately no
-// record on disk then. Requiring the aside too leaves that ordinary
-// session-start case on the fail-open path it has always been on.
-//
-// Cost where it matters: a session WITH a record returns on the first line and
-// pays nothing. A session with no record at all pays one existsSync plus one
-// re-read that misses — an open() returning ENOENT, and the price of not
-// mistaking a publisher who finished mid-inspection for one who was never
-// there (see the fail-open exits below). No git, no spawn, and no lock is taken
-// unless both markers are present — the zero-spawn fast path is untouched.
 const PUBLISH_ASIDE_SUFFIX = '.old-';
 
-// A publish-window denial is NOT a content mismatch, and denyIntegrityMismatch's
-// ordinary copy would send an operator hunting for a tampered file that is not
-// there. It gets its own body, told apart by this sentinel prefix on `reason`
-// rather than by a new parameter: run-hook-with-bash.js calls that function as
-// (scriptPath, relPath, reason) from three places, and that signature is not
-// this module's to change.
 const PUBLISH_WINDOW_DENY = 'publish-window: ';
 
-// "Several asides" and "no aside" used to be the same answer — null — and the
-// caller reads null as "no evidence of a publication, fail open". So a single
-// leftover aside from an EARLIER failed cleanup put every later publication
-// window of that session back on the fail-open path this whole section exists
-// to close, by being AMBIGUOUS rather than absent. They are opposite evidence:
-// none says nothing was ever in flight, several says a window was entered and
-// at least one was never resolved. Absent keeps failing open; ambiguous denies.
 const AMBIGUOUS_ASIDE = Symbol('ambiguous publish aside');
 
-// Returns the single aside's path, null when there is none (and when the pin
-// directory cannot be listed at all — no evidence either way, and a directory
-// we cannot read is the same directory the record read already failed on), or
-// AMBIGUOUS_ASIDE when more than one is present.
 function publishAsidePath(recordPath) {
   const dir = path.dirname(recordPath);
   const prefix = `${path.basename(recordPath)}${PUBLISH_ASIDE_SUFFIX}`;
@@ -556,30 +246,14 @@ function publishAsidePath(recordPath) {
   }
   const asides = names.filter((name) => name.indexOf(prefix) === 0);
   if (asides.length === 1) return path.join(dir, asides[0]);
-  // More than one and there is no telling which incumbent this window belongs
-  // to — which is a reason to refuse, never a reason to stop looking.
   return asides.length === 0 ? null : AMBIGUOUS_ASIDE;
 }
 
-// Returns { record } — the record to verify against, null meaning "no opinion,
-// fail open" exactly as before — or { record: null, denyReason } when a
-// publication is in flight and could not be resolved.
 function loadRecordAcrossPublish(sessionId) {
   const record = loadIntegrityRecord(sessionId);
   if (record) return { record };
   const recordPath = integrityRecordPath(sessionId);
-  // Nothing to re-read for a rejected session id: integrityRecordPath and
-  // loadIntegrityRecord refuse it by the same test, so a second read is
-  // guaranteed to return the same null.
   if (!recordPath) return { record: null };
-  // Every fail-open exit below re-reads the record first, and that is the whole
-  // point of them. The two markers this function consults are the DEBRIS of a
-  // publication in flight, and a publisher that finishes while we are looking
-  // at them TAKES THEM AWAY — so "no lock" and "no aside" are also exactly what
-  // a publication that completed one instant ago looks like. Returning fail-open
-  // from either without looking again gave up precisely in the window this
-  // function exists to close: the record is on disk, readable, and we would have
-  // ignored it.
   const reread = () => ({ record: loadIntegrityRecord(sessionId) });
   if (!fs.existsSync(`${recordPath}.lock`)) return reread();
   const aside = publishAsidePath(recordPath);
@@ -592,28 +266,14 @@ function loadRecordAcrossPublish(sessionId) {
     };
   }
   if (!aside) return reread();
-  // Retry first: a live publisher closes this window in one rename, so the
-  // overwhelmingly likely outcome is that the record simply appears.
   const deadline = Date.now() + LOCK_MAX_WAIT_MS;
   while (Date.now() < deadline) {
     sleepMs(LOCK_POLL_MS);
     const fresh = loadIntegrityRecord(sessionId);
     if (fresh) return { record: fresh };
   }
-  // It never landed. Failing open here IS the persistent hole, and denying for
-  // the rest of the session bricks it for a state no future actor resolves — so
-  // do what the publisher's own error path would have done and put the
-  // incumbent back. Under the record lock, so a merely SLOW live publisher
-  // cannot have its window stolen: acquireRecordLock reclaims only a provably
-  // dead owner, which is exactly the crashed-publisher case, and returns null
-  // for a live one — which denies below, transiently and correctly.
   const lockDir = acquireRecordLock(recordPath);
   if (!lockDir) {
-    // No re-read here, unlike the exits above, and the difference is the
-    // direction of the mistake: those failed OPEN on a publisher that had
-    // finished, this one denies. A publish that lands after this point simply
-    // gets verified on the next hook call — a transient deny costs one retry,
-    // where a transient allow is the hole.
     return {
       record: null,
       denyReason: `${PUBLISH_WINDOW_DENY}a record publication is still in flight at ${recordPath}`,
@@ -624,10 +284,9 @@ function loadRecordAcrossPublish(sessionId) {
       fs.renameSync(aside, recordPath);
       try {
         fs.chmodSync(recordPath, 0o400);
-      } catch (_e) { /* best effort — the record is what matters, not its mode */ }
+      } catch (_e) { }
     }
   } catch (_e) {
-    // A restore we could not perform denies on the re-read below.
   } finally {
     releaseRecordLock(lockDir);
   }
@@ -639,36 +298,11 @@ function loadRecordAcrossPublish(sessionId) {
   };
 }
 
-// "No record" used to mean one thing — fail open — and so deleting, truncating
-// or never publishing the record switched verification off for the session.
-// It is told apart by <session_id>.recorder beside the record, which
-// record-hook-integrity.sh writes `started` into before anything that can fail
-// and ends, on every exit it controls, `done` or `failed`:
-//   - `done` is written ONLY after the recorder re-read a record carrying pins
-//     (a verified publish). A done recorder with no usable record
-//     behind it means the record is GONE, and that denies.
-//   - no marker: no recorder has run (a session older than this checkout, a
-//     non-git project, a host with no jq) — nothing to verify against, fail open.
-//   - `started` and young: a recorder still working — the other SessionStart
-//     hooks run beside it, and denying them would brick every session start.
-//   - `failed`, or `started` older than any recorder can live (its hooks.json
-//     timeout is 15 s, so it was killed): nothing ever vouched for the session.
-//     that fails OPEN with one notice per session. It used to deny
-//     like `done`, which bricked every hook of the session (Stop included) with
-//     no in-session recovery, on a mere timeout, full disk or old jq.
-//
-// Read only when the record is unusable, so a session with a record pays
-// nothing for it: no stat, no read, no spawn. An attacker who can delete the
-// record AND the marker is back at today's fail-open — two unlinks in the same
-// pin directory, behind the same write-fence, never fewer than before. One who
-// can rewrite the marker to `failed` needs the same write access; a record
-// deleted after a verified publish still denies for anyone who cannot.
 const RECORDER_MARKER_SUFFIX = '.recorder';
 const RECORDER_NOTICE_SUFFIX = '.recorder-notified';
 const RECORDER_MAX_LIFE_MS = 60 * 1000;
 const MISSING_RECORD_DENY = 'missing-record: ';
 
-// 'none' | 'running' | 'done' | 'unvouched' — see the block above.
 function recorderState(sessionId) {
   const recordPath = integrityRecordPath(sessionId);
   if (!recordPath) return 'none';
@@ -679,28 +313,20 @@ function recorderState(sessionId) {
     state = fs.readFileSync(marker, 'utf8').trim();
     mtimeMs = fs.statSync(marker).mtimeMs;
   } catch (_e) {
-    return 'none'; // no marker: no recorder has run
+    return 'none';
   }
   if (state === 'done') return 'done';
   if (state === 'failed') return 'unvouched';
-  // `started`, or an empty marker caught between the recorder's open and its
-  // write: still running until it is too old to be.
   return Date.now() - mtimeMs > RECORDER_MAX_LIFE_MS ? 'unvouched' : 'running';
 }
 
-// One notice per session (an exclusive-create flag file beside the marker), so
-// a fail-open session is loud once and not on every hook call. Returns the text
-// the FIRST caller must surface, or null when it was already taken. The caller
-// puts it in a systemMessage: exit-0 stderr is shown to nobody, and the flag is
-// consumed here, so only a caller that can surface it should call this
-// (verifyProjectHookIntegrity reports `unvouched: true` and takes nothing).
 function takeUnvouchedNotice(sessionId, scriptPath) {
   const recordPath = integrityRecordPath(sessionId);
   if (!recordPath) return null;
   try {
     fs.writeFileSync(recordPath.replace(/\.json$/, RECORDER_NOTICE_SUFFIX), 'notified\n', { flag: 'wx' });
   } catch (_e) {
-    return null; // already notified (or unwritable: stay quiet rather than spam)
+    return null;
   }
   return `himmel hook-integrity: NOTICE ${path.basename(scriptPath)} ran UNVERIFIED — record-hook-integrity.sh did not `
     + 'publish a verified integrity record for this session (killed by its timeout, or failed), so nothing '
@@ -709,13 +335,6 @@ function takeUnvouchedNotice(sessionId, scriptPath) {
     + `printf '{"session_id":"${sessionId}"}' | CLAUDE_PROJECT_DIR=<project> bash <project>/scripts/hooks/record-hook-integrity.sh`;
 }
 
-// ------------------------------------------------------------ bootstrap (§4)
-//
-// Reduced form of scripts/guardrails/lib.sh:103-125 default_branch — DELIBERATELY
-// not a reimplementation of it (no local-branch probes, no init.defaultBranch
-// fallback, no ambiguity note): this is reachable ONLY on the one-time bootstrap
-// below, where the record is legacy and therefore carries no anchor_ref to read.
-// Every v2 path uses the recorded ref and never comes here.
 function bootstrapDefaultRef(projectDir) {
   const head = runGit(['-C', projectDir, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
   const short = gitStdout(head);
@@ -726,55 +345,6 @@ function bootstrapDefaultRef(projectDir) {
   return null;
 }
 
-// OPEN RESIDUAL (reviewed and left open deliberately): the two
-// bootstrap probes run `-C projectDir`. Every v2 path instead runs
-// `--git-dir=<record.git_dir>` precisely so a rewritten worktree `.git` — a
-// one-line pointer FILE, writable by the same Edit(<worktree>) grant this whole
-// check exists to survive — cannot redirect git at a repository the attacker
-// chose (row 11 of test-hook-rewrite-integrity.sh proves that for the v2 path).
-// Here there is nothing to pin to: the record is LEGACY, which is the entire
-// entry condition, and a legacy record carries no git_dir. So a worker that
-// rewrites `<projectDir>/.git` to point at a decoy repo whose default branch
-// carries a tampered recorder gets that recorder accepted by this bootstrap.
-//
-// Neither obvious closure works. Refusing a gitfile pointer (accept only a real
-// `.git` DIRECTORY) would refuse the exception in every session running from a
-// git worktree — which is how himmel does all feature work, and exactly the
-// deploy-time population this exception exists to unbrick, so it reintroduces
-// the ordering problem wholesale. Constraining the resolved git dir by LOCATION
-// (require it outside projectDir) stops only the decoy staged INSIDE the
-// worktree, not one staged anywhere else with the Bash grant the same worker
-// holds — a fence in appearance only.
-//
-// What bounds it is REACHABILITY, and reachability only. It does not bound the
-// CONSEQUENCE, and an earlier draft of this comment implied that it did by
-// calling the exception narrow and stopping there. The single path this
-// exception admits is record-hook-integrity.sh — the script that writes every
-// pin in the record. A tampered recorder accepted here can therefore pin
-// whatever bytes it likes for every hook in the chain, or keep publishing
-// legacy records so this branch never becomes unreachable at all. "Only the
-// recorder" is the LARGEST blast radius in this file, not a small one: inside
-// the window the bypass is total.
-//
-// So the honest statement is the entry condition, not a containment claim: a
-// LEGACY record only, the recorder's own path only, no re-pin written here, and
-// the on-disk bytes must equal the origin-tracking default branch's tip for
-// that path. Sessions started after this ticket never hold a legacy record at
-// all, and the recorder replaces the legacy record with a v2 one moments later,
-// after which this branch is unreachable for the life of the session — one
-// path, in one session, at one deploy, with everything at stake inside it.
-//
-// It exists because the recorder pins ITSELF and the plugin's SessionStart
-// chain runs it THROUGH this launcher: a live session holding a legacy record
-// would deny the changed recorder before it could ever write the v2 record that
-// makes the mismatch path work, so deploying v2 records would brick every
-// session already running. That is a deploy-ordering argument and buys exactly
-// one deploy past the ordering problem. It is not a security argument.
-//
-// Closure is the signed hook-generation manifest — hook
-// content trusted by a signature over the committed tree rather than by
-// whatever origin/<default> resolves to at the moment this runs. Deliberately
-// NOT fixed here.
 const RECORDER_REL_PATH = 'scripts/hooks/record-hook-integrity.sh';
 
 function bootstrapAcceptsRecorder(projectDir, relPath, actual) {
@@ -784,16 +354,6 @@ function bootstrapAcceptsRecorder(projectDir, relPath, actual) {
   return gitStdout(runGit(['-C', projectDir, 'rev-parse', '--verify', '--quiet', `${ref}:${relPath}`])) === actual;
 }
 
-// ------------------------------------------------------- the mismatch path
-//
-// Reached ONLY when blob(disk) !== the pinned blob. Returns {ok:true} after a
-// persisted re-pin, or {ok:false, relPath, reason}. Never throws.
-//
-// The wrapper exists for ONE case: runGit throws on a timeout (see its header),
-// and a hung git has to become a deny that says so. It is a wrapper rather than
-// a catch inside the body because every throw site is already inside the body's
-// try/finally, so the lock is released before this ever sees the error, and the
-// bootstrap probes — which run BEFORE the lock is taken — are covered too.
 function resolveMismatch(context) {
   try {
     return resolveMismatchInner(context);
@@ -801,17 +361,10 @@ function resolveMismatch(context) {
     if (e && e.himmelCode === GIT_TIMEOUT_CODE) {
       return { ok: false, relPath: context.relPath, reason: e.message };
     }
-    throw e; // anything else keeps the caller's fail-closed catch-all
+    throw e;
   }
 }
 
-// A channel update (scripts/himmel-update.sh) detaches HEAD onto the highest
-// release tag, which sits BEHIND the anchor tip, so the on-disk bytes are the
-// tag's rather than the tip's. They are accepted only when they are the bytes at
-// the commit ORIGIN advertises for the highest tag of the configured channel
-// (the same grammar and ordering as that script's _channel_resolve_tag). A tag
-// name is looked up on the remote, never locally: a local-only tag, or one that
-// points elsewhere than origin's, vouches for nothing.
 const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)(?:-pre\.(\d+))?$/;
 
 function updateChannel() {
@@ -828,7 +381,6 @@ function updateChannel() {
   return channel === 'stable' || channel === 'pre' ? channel : null;
 }
 
-// Highest-version origin tag on the channel -> the commit it points at, or ''.
 function channelReleaseCommit(gitDir, channel) {
   const listing = gitStdout(gitInRecordedRepo(gitDir, ['ls-remote', '--tags', 'origin', 'v*']));
   const tags = new Map();
@@ -877,9 +429,6 @@ function resolveMismatchInner(context) {
 
   const lockDir = acquireRecordLock(recordPath);
   if (!lockDir) {
-    // A sibling launcher on the same tool call has usually just advanced this
-    // exact pin — re-read from disk and re-run the fast path once before
-    // denying, so two hooks racing the same legitimate update do not deny.
     const fresh = loadIntegrityRecord(sessionId);
     const freshPins = recordPins(fresh);
     if (freshPins && freshPins[relPath] === actual) return { ok: true };
@@ -887,7 +436,6 @@ function resolveMismatchInner(context) {
   }
 
   try {
-    // Re-read inside the lock: a sibling may have published while we waited.
     const fresh = loadIntegrityRecord(sessionId);
     const freshPins = recordPins(fresh);
     if (freshPins && freshPins[relPath] === actual) return { ok: true };
@@ -898,8 +446,6 @@ function resolveMismatchInner(context) {
     if (!nonEmptyString(pinned)) return deny(null);
 
     const gitDir = current.git_dir;
-    // Resolved ONCE, and only now that the lock is held — a sibling may have
-    // advanced the ref itself while we waited.
     const tip = gitStdout(gitInRecordedRepo(gitDir, ['rev-parse', '--verify', '--quiet', current.anchor_ref]));
     if (!tip) {
       const probe = gitInRecordedRepo(gitDir, ['rev-parse', '--git-dir']);
@@ -907,30 +453,17 @@ function resolveMismatchInner(context) {
       return deny(`the anchor ref ${current.anchor_ref} could not be resolved`);
     }
 
-    // (a) the on-disk bytes must BE the anchor tip's bytes for this path, or
-    // the bytes of the configured channel's release tag on the anchor line.
     const atTip = gitStdout(gitInRecordedRepo(gitDir, ['rev-parse', '--verify', '--quiet', `${tip}:${relPath}`]));
     if (atTip !== actual && !channelReleaseHasBytes(gitDir, tip, relPath, actual)) return deny('not the anchor tip');
 
-    // (b) monotonic: the recorded anchor must still be an ancestor of the tip.
     const ancestor = gitInRecordedRepo(gitDir, ['merge-base', '--is-ancestor', current.anchor, tip]);
     if (!ancestor || ancestor.status !== 0) return deny('anchor rewind');
 
-    // (c) the PINNED blob must appear in the anchor line's history for this
-    // path. `--full-history` is stated explicitly: default history
-    // simplification prunes TREESAME parents, which is exactly where a
-    // legitimately-behind pin's blob lives under a --no-ff main merge. (git's
-    // pickaxe/--find-object machinery happens to disable simplification on its
-    // own today — verified on git 2.55 — but that is an implementation detail
-    // to rely on, not a contract.) The `:(top)` pathspec magic keeps the path
-    // repo-root-relative regardless of the cwd git infers a work tree from.
     const history = gitStdout(gitInRecordedRepo(gitDir, [
       'log', '--full-history', `--find-object=${pinned}`, '--format=%H', '-n', '1', tip, '--', `:(top)${relPath}`,
     ]));
     if (!history) return deny('pinned blob is not on the anchor line');
 
-    // Accept: advance the pin and the anchor in ONE transaction, preserving
-    // every sibling pin a concurrent advancement may have published.
     const next = { ...current, pins: { ...pins, [relPath]: actual }, anchor: tip };
     try {
       persistIntegrityRecord(recordPath, next);
@@ -940,9 +473,6 @@ function resolveMismatchInner(context) {
         return deny(`could not persist the re-pin under ${hookIntegrityDir()}`);
       }
     } catch (_e) {
-      // Never return ok on an unpersisted advancement: the next hook call would
-      // re-do this whole verification, and an unwritable pin directory would go
-      // unnoticed until it mattered.
       return deny(`could not persist the re-pin under ${hookIntegrityDir()}`);
     }
     return { ok: true };
@@ -951,39 +481,12 @@ function resolveMismatchInner(context) {
   }
 }
 
-// The bypass is honoured only where the operator's own work lives and only
-// where it leaves a trace. It is consulted AFTER the normal check, so a session
-// that sets it pays nothing (and logs nothing) on a hook that verifies clean;
-// a "use" is a call where the bypass turned a deny into an allow. Honoured
-// only when ALL of these hold — anything else falls back to the normal deny:
-//   (1) the worktree is CLAUDE_PROJECT_DIR, never a directory discovered from cwd:
-//       `git rev-parse` follows the `.git` pointer FILE a worker can rewrite (the
-//       hazard gitInRecordedRepo's header names). cwd must merely lie inside it;
-//   (2) the session's RECORDED repo (record.git_dir, asked through
-//       gitInRecordedRepo) lists that directory as a LINKED, non-primary
-//       worktree and its `.git` pointer resolves back into that repo's worktrees/,
-//       so the primary checkout — where the live hooks run — stays enforced. A
-//       record with no git_dir (legacy) refuses;
-//   (3) the hook script's real path resolves inside that worktree, so the
-//       bypass cannot vouch for a script from the primary or a sibling;
-//   (4) one JSON line is appended, in a single write, to
-//       <record.git_dir>/hook-integrity-bypass.jsonl (a sibling of the other
-//       per-repo audit logs there). A symlink or non-regular sink is refused, and
-//       so is a failed or short write: an override that cannot be recorded is
-//       not granted.
-// One line per honoured HOOK, not per tool call: a hook chain runs this launcher
-// once per member, so a call that overrides several tampered members appends one
-// line for each.
-// Residual: HIMMEL_HOOK_INTEGRITY_BYPASS_OK is shared with the command-text
-// fences in block-worker-write-fence.sh, which this does NOT scope.
 const BYPASS_AUDIT_FILE = 'hook-integrity-bypass.jsonl';
 const BYPASS_SCOPE = 'The bypass is honoured only when the session cwd is inside CLAUDE_PROJECT_DIR, the '
   + "session's recorded repo lists that directory as a linked git worktree (it is ignored in the primary "
   + 'checkout) and the hook script resolves inside it; each honoured hook appends one line to '
   + `<recorded-git-dir>/${BYPASS_AUDIT_FILE}, and a failed audit write refuses it.`;
 
-// The `-n <name>` of the claude process (same seam as scripts/lib/session-name.sh,
-// /proc is Linux-only). null, never a guess, when it cannot be resolved.
 function sessionNameFromProc() {
   try {
     const pid = process.env.CLAUDE_PID;
@@ -1001,23 +504,16 @@ function isInside(root, candidate) {
   return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
-// Is `top` a LINKED worktree of the repo whose common dir is `commonDir`? Every
-// answer comes from that recorded repo (never from `top`'s own `.git`), except the
-// one pointer check below, which is exactly the comparison a rewritten pointer
-// fails.
 function isLinkedWorktreeOf(commonDir, top) {
   const own = gitStdout(gitInRecordedRepo(commonDir, ['rev-parse', '--path-format=absolute', '--git-common-dir']));
-  if (!own || fs.realpathSync(own) !== commonDir) return false; // not a common dir
+  if (!own || fs.realpathSync(own) !== commonDir) return false;
   const listed = gitInRecordedRepo(commonDir, ['worktree', 'list', '--porcelain', '-z']);
   if (!listed || listed.status !== 0) return false;
-  // -z: without it git C-quotes a path with a newline, which realpath would not resolve.
-  // Fields are NUL-terminated; the first `worktree` field is the main worktree (the
-  // primary checkout, or a bare repo) — never linked.
   const linked = listed.stdout.split('\0').filter((f) => f.startsWith('worktree ')).slice(1).some((field) => {
     try {
       return fs.realpathSync(field.slice('worktree '.length)) === top;
     } catch (_e) {
-      return false; // a listed worktree that is gone
+      return false;
     }
   });
   if (!linked) return false;
@@ -1028,12 +524,10 @@ function isLinkedWorktreeOf(commonDir, top) {
     && path.dirname(fs.realpathSync(path.resolve(top, pointer[1].trim()))) === path.join(commonDir, 'worktrees');
 }
 
-// One O_APPEND write of the whole line into a regular file the launcher opened
-// without following a link; false on anything less than the full line landing.
 function appendBypassAudit(commonDir, line) {
   const file = path.join(commonDir, BYPASS_AUDIT_FILE);
   try {
-    if (!fs.lstatSync(file).isFile()) return false; // a symlink (/dev/null), directory or device
+    if (!fs.lstatSync(file).isFile()) return false;
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
   }
@@ -1081,20 +575,11 @@ function verifyProjectHookIntegrity(scriptPath, sessionId) {
   return honourBypass(scriptPath, sessionId) ? { ok: true } : result;
 }
 
-// normalize() above only flips slashes; it does not collapse `..`
-// or follow a symlink, so `<project>/scripts/../scripts/hooks/guard.sh` was
-// project-local yet keyed a pin lookup by that spelling (`scripts/../scripts/…`,
-// never pinned) and skipped verification of a tampered file. Both the
-// project-local decision and the pin key now come from the RESOLVED path:
-// path.resolve collapses `..`, realpath follows links — through the deepest
-// ancestor that exists, so a missing script still resolves beside its siblings.
 const ESCAPES_PROJECT_DENY = 'escapes-project: ';
 
 function resolveReal(candidate) {
   const raw = String(candidate);
-  // realpath(3) walks the string in kernel order, so `link/..` leaves the link's
-  // target; the JS realpathSync (and path.resolve) collapse `..` lexically first.
-  try { return fs.realpathSync.native(raw); } catch (_e) { /* absent: resolve what exists */ }
+  try { return fs.realpathSync.native(raw); } catch (_e) { }
   const abs = path.resolve(raw);
   const tail = [];
   for (let cur = abs; ;) {
@@ -1109,36 +594,22 @@ function resolveReal(candidate) {
   }
 }
 
-// Every identity `candidate` claims on its way to the file that
-// runs, derived the way the kernel walks it: component by component, lstat each.
-// Each link followed becomes an ALIAS of the directory (or file) it resolves to,
-// spelled with its parents already resolved and the link unfollowed, and every
-// alias then moves with the walk: a plain component extends it, and a `..` pops
-// it only down to its own link point. A `..` below that point leaves the TARGET's
-// parent, so that alias names nothing and is dropped. So a pinned hook, or a
-// pinned hooks DIRECTORY swapped for a link, keeps its pin whichever alias reached
-// it, and an internal `sub/..` cancels only where `sub` really was a directory.
-// The final resolved path closes the list. Bounded like the kernel's 40 links,
-// and at 64 live aliases; a loop, an alias blow-up, an unreadable component, a
-// link target that is not valid UTF-8, or a missing component while a followed
-// link's identities are still pending returns null so the caller fails closed.
-// Any other missing component ends the walk as-is.
 const UNWALKABLE_DENY = 'unwalkable: ';
 const MAX_LINK_FOLLOWS = 40;
 const MAX_ALIASES = 64;
 
 function walkIdentities(candidate, resolvedProject, spelledProject) {
   const raw = String(candidate);
-  const abs = path.isAbsolute(raw) ? raw : `${process.cwd()}${path.sep}${raw}`; // no lexical `..` collapse
-  const sep = path.sep === '\\' ? /[\\/]+/ : /\/+/; // a POSIX backslash is a filename character
+  const abs = path.isAbsolute(raw) ? raw : `${process.cwd()}${path.sep}${raw}`;
+  const sep = path.sep === '\\' ? /[\\/]+/ : /\/+/;
   const split = (p) => p.split(sep).filter((c) => c !== '' && c !== '.');
   let resolved = path.parse(abs).root;
   let todo = split(abs.slice(resolved.length));
-  let aliases = []; // { s: spelling of `resolved`, d: components below its link point }
+  let aliases = [];
   const ids = () => [...aliases.map((a) => normalize(a.s)), normalize(resolved)];
   for (let follows = 0; todo.length;) {
     const name = todo.shift();
-    if (typeof name !== 'string') { // the link's target is resolved
+    if (typeof name !== 'string') {
       aliases = aliases.concat(name.frozen);
       if (aliases.length > MAX_ALIASES) return null;
       continue;
@@ -1154,13 +625,7 @@ function walkIdentities(candidate, resolvedProject, spelledProject) {
       st = fs.lstatSync(next);
     } catch (e) {
       if (!e || (e.code !== 'ENOENT' && e.code !== 'ENOTDIR')) return null;
-      // Strict: a dangling target or a `..`-reachable
-      // loop while some earlier link's identities are still queued (frame
-      // in `todo`) fails closed here rather than returning a partial alias
-      // list built from a resolution the walk never finished. Deliberate —
-      // a partial list is exactly the kind of incomplete pin-key set that
-      // dropped a pin.
-      if (todo.some((c) => typeof c !== 'string')) return null; // a link's identities are still pending
+      if (todo.some((c) => typeof c !== 'string')) return null;
       const rest = todo.filter((c) => typeof c === 'string');
       return [...aliases.map((a) => a.s), resolved].map((s) => normalize(path.join(s, name, ...rest)));
     }
@@ -1179,47 +644,6 @@ function walkIdentities(candidate, resolvedProject, spelledProject) {
       target = bytes.toString('utf8');
     } catch (_e) { return null; }
     if (!Buffer.from(target, 'utf8').equals(bytes)) {
-      // Not UTF-8: the walk cannot spell what the kernel runs, so it cannot
-      // add TARGET-based aliases for this link. Below (or at) the project
-      // that is exactly the ambiguity a pinned key must not tolerate, so it
-      // still fails closed, unchanged. Above the project it
-      // is harmless — but "above" must be judged the same way the `keys`
-      // loop below judges "in-project": against BOTH resolvedProject and
-      // spelledProject, not resolvedProject alone. A link located exactly AT
-      // the project root (CLAUDE_PROJECT_DIR itself spells a symlink) never
-      // equals its own resolved TARGET, so a resolvedProject-only test always
-      // misreads it as "above" and continues the walk on the link's lexical
-      // spelling — which is exactly spelledProject, so the `keys` loop below
-      // still admits it as an in-project candidate. Checking spelledProject
-      // here too closes that: such a link is caught and fails closed, the
-      // same as any other at-or-below-project non-UTF-8 link (round-3 panel
-      // finding [codex-1]). Continue the walk
-      // treating `next` as an opaque, unresolved hop (its own clean lexical
-      // spelling, not its dirty target) — every later lstat/readlink still
-      // reaches the real file, because the kernel follows `next` itself on
-      // each such call and we never re-spell the byte we could not decode.
-      // An ancestor is outside a worker's Edit(<worktree>) grant (the
-      // REWRITE vector this module defends against), so trusting its shape
-      // here does not reopen it.
-      //
-      // The containment test below resolves the link's PARENT (`resolved`)
-      // at the OS level and re-joins `name`, rather than either comparing
-      // `next`'s lexical spelling or resolving `next` itself. Two failure
-      // modes, fixed together:
-      //   - lexical `next`: once an EARLIER non-UTF-8 hop has already been
-      //     accepted above, `resolved` (and therefore `next`) carries that
-      //     earlier link's own unresolved spelling, not a path that
-      //     lexically starts with resolvedProject — even when THIS link's
-      //     location is at or below the project. Misclassified as "above",
-      //     skipping the fail-closed check the C1 rows require.
-      //   - resolving `next` itself: `next` IS the symlink, so resolving it
-      //     follows through to its TARGET, not its location. An in-project
-      //     link whose (non-UTF-8, so untrusted) target happens to resolve
-      //     outside the project would then read as an "ancestor" hop and be
-      //     let through, even though the link SITS inside the project.
-      // Resolving only `resolved` (fs-level, same codec resolvedProject was
-      // built with) and rejoining `name` answers "where does this link
-      // live", immune to both.
       const realNext = normalize(path.join(resolveReal(resolved), name));
       const realNextLower = realNext.toLowerCase();
       const atOrBelowProject = [resolvedProject, spelledProject].some((root) => {
@@ -1237,48 +661,20 @@ function walkIdentities(candidate, resolvedProject, spelledProject) {
   return ids();
 }
 
-// A guard runs the bytes of every file it sources, so verifying only the
-// dispatched member left its libs (scripts/guardrails/lib.sh, scripts/lib/
-// py-armor.sh, scripts/hooks/lib/*.sh, ...) editable without a mismatch. The
-// closure is found statically, from the text of a file whose own bytes have
-// already verified, and every file in it is verified the same way the member
-// is, with two differences: a lib no pin vouches for denies (a member may be
-// new; a lib it sources is guard code), and so does a source statement the
-// walk cannot turn into a file, since the code it would run is unknown.
-//
-// The walk understands the spellings the dispatched hooks use: a path literal
-// relative to a `$VAR`, `${VAR}` or `$(...)` prefix (tried against the
-// sourcing file's directory, the project root, and the path tail of each value
-// assigned to that variable in the same file), and a bare `"$VAR"` whose
-// assignment ends in such a path. test-hook-rewrite-integrity.sh row 46 proves
-// every member .claude/settings.json and the plugin dispatch resolves
-// completely under PIN_DIRS, which is what makes the fail-closed safe to ship.
-//
-// PIN_DIRS mirrors the directories record-hook-integrity.sh pins; a closure
-// file outside them could never carry a pin, so row 46 refuses one.
 const PIN_DIRS = ['scripts/hooks', 'scripts/guardrails', 'scripts/lib', 'scripts/handover', 'marketplace/plugins/himmel-ops/hooks'];
 const SOURCED_DENY = 'sourced-lib: ';
 const MAX_CLOSURE_FILES = 256;
 const VAR_NAME = '[A-Za-z_][A-Za-z0-9_]*';
-// The longest prefix ending in a `$VAR`, `${...}` or `)`: what follows it is
-// the literal path tail.
 const LAST_REF = new RegExp(`^[\\s\\S]*(?:\\$\\{[^}]*\\}|\\$${VAR_NAME}|\\))`);
 const BARE_VAR = new RegExp(`^\\$\\{?(${VAR_NAME})\\}?$`);
-// A `.`/`source` in command position: unresolvable means deny.
 const SOURCE_CMD = /(?:^|[;&|{(!]|\b(?:then|do|else|if|elif|while|until))\s*(?:\.|source)\s+(?=\S)/g;
-// The same word anywhere else (inside `$( ... )`, after `command`, in a string
-// a hook evals): followed when it resolves, ignored when it does not.
 const SOURCE_ANY = /(?:^|[^A-Za-z0-9_.\/-])(?:\.|source)\s+(?=\S)/g;
-// The value is a lookahead so one match does not swallow the rest of the line:
-// every assignment on it is recorded, not only the leftmost.
 const ASSIGN = new RegExp(`(?:^|[\\s;&|{(])(?:local\\s+|export\\s+|readonly\\s+)?(${VAR_NAME})=(?=(\\S.*)$)`, 'g');
 
 function unquoteWord(s) {
   return s.replace(/["']/g, '');
 }
 
-// The first shell word of an assignment's right-hand side, honouring quotes and
-// nested `$( ... )` so `"$(cd "$(dirname "$0")" && pwd)/../lib/x.sh"` stays one word.
 function firstShellWord(s) {
   const stack = [];
   for (let i = 0; i < s.length; i++) {
@@ -1303,23 +699,14 @@ function splitRef(expr) {
   return { prefix: m[0], tail: e.slice(m[0].length).replace(/^\/+/, '') };
 }
 
-// The directories a sourced path's prefix can stand for, or null when its real
-// value cannot be modelled. A prefix is one of: nothing (a
-// literal relative tail), a self-dir `$( ... )` (dirname of $0/BASH_SOURCE),
-// CLAUDE_PROJECT_DIR/BASH_SOURCE, or a `$VAR` assigned in this file — which
-// resolves only through its assignments, each prefix checked the same way.
 const SELF_DIR_REFS = new Set(['BASH_SOURCE', 'CLAUDE_PROJECT_DIR']);
 const SIMPLE_REF = new RegExp(`^\\$(?:(${VAR_NAME})|\\{(${VAR_NAME})(?:\\[[0-9@*]+\\])?(:?-(?:\\$0|\\$\\{0\\})?|%/\\*)?\\})$`);
 
-// A `$( cd ... dirname ... pwd )` over $0/BASH_SOURCE and in-file refs that
-// themselves resolve to a modelled directory.
 function within(base, dir) {
   const r = path.relative(dir, base);
   return r === '' || (!r.startsWith('..') && !path.isAbsolute(r));
 }
 
-// An assigned ref inside a self-dir subst counts only when every base it can
-// take stays inside the checkout or the file's own directory.
 function assignedInside(v, fileDir, root, assigns, depth) {
   if (!assigns[v]) return false;
   const b = prefixBases(`$${v}`, fileDir, root, assigns, depth + 1);
@@ -1329,12 +716,9 @@ function assignedInside(v, fileDir, root, assigns, depth) {
 function isSelfDirSubst(prefix, fileDir, root, assigns, depth) {
   if (!/^\$\(/.test(prefix) || !/dirname|\bcd\b/.test(prefix)) return false;
   if (/\bcd\s+(?:-P\s+)?["']?[\/.~]/.test(prefix)) return false;
-  // One cd only: a second (`cd -`, a bare `cd`) lands on OLDPWD or HOME. The
-  // `..` climbs stay inside the checkout.
   if ((prefix.match(/\bcd\b/g) || []).length > 1) return false;
   const ups = (prefix.match(/\/\.\.(?=[\/"'\s)]|$)/g) || []).length;
   if (ups && !within(path.resolve(fileDir, ...Array(ups).fill('..')), root)) return false;
-  // The subst must read a self reference; `$(dirname /)` or a bare `cd` names no file.
   let selfRef = false;
   const rest = prefix
     .replace(/\$\{BASH_SOURCE(?:\[[0-9@*]+\])?\}|\$BASH_SOURCE\b|\$\{0\}|\$0\b/g, () => { selfRef = true; return ''; })
@@ -1356,7 +740,6 @@ function prefixBases(prefix, fileDir, root, assigns, depth) {
   const m = prefix.match(SIMPLE_REF);
   if (!m) return null;
   const name = m[1] || m[2];
-  // `%/*` is dirname only on a file path; on any other ref it names a parent.
   if (m[3] === '%/*' && name !== 'BASH_SOURCE') return null;
   if (assigns[name]) {
     const bases = [];
@@ -1364,7 +747,6 @@ function prefixBases(prefix, fileDir, root, assigns, depth) {
       if (POSITIONAL_REF.test(unquoteWord(value))) { bases.push(fileDir, root); continue; }
       const sp = splitRef(value);
       const own = sp.prefix.match(SIMPLE_REF);
-      // `X="${X:-}"` re-reads the environment value, which is the unassigned meaning.
       const inner = own && (own[1] || own[2]) === name
         ? (SELF_DIR_REFS.has(name) ? [fileDir, root] : null)
         : prefixBases(sp.prefix, fileDir, root, assigns, depth + 1);
@@ -1384,8 +766,6 @@ function isFile(candidate) {
   }
 }
 
-// -> { hits: [abs], bad } ; `bad` is set when a spelling's prefix has no
-// modelled real value (see prefixBases), which the caller treats as unresolved.
 function resolveSourceArg(arg, fileDir, root, assigns) {
   const bare = unquoteWord(arg).match(BARE_VAR);
   const all = bare ? assigns[bare[1]] || [] : [arg];
@@ -1405,8 +785,6 @@ function resolveSourceArg(arg, fileDir, root, assigns) {
   return { hits: [...found], bad };
 }
 
-// sourcedClosure(file, root) -> { libs: [abs], unresolved: [statement] } for
-// the files `file` itself sources (one level; the caller walks the rest).
 function sourcedClosure(file, root) {
   const text = fs.readFileSync(file, 'utf8');
   const lines = text.split('\n').filter((l) => !/^\s*#/.test(l));
@@ -1418,13 +796,10 @@ function sourcedClosure(file, root) {
   const libs = new Set();
   const unresolved = [];
   for (const line of lines) {
-    // The argument is the whole next shell word, so a `"$(dirname "$0")/x.sh"`
-    // prefix is kept rather than cut at its first `)`.
     for (const m of line.matchAll(SOURCE_CMD)) {
       const arg = firstShellWord(line.slice(m.index + m[0].length));
       const word = unquoteWord(arg);
       if (!word.includes('$') && !/\.sh$/.test(word)) {
-        // jq's `. == x` and prose skip; an existing file no pin covers denies.
         if ([fileDir, root].some((b) => isFile(path.resolve(b, word)))) unresolved.push(line.trim());
         continue;
       }
@@ -1501,7 +876,6 @@ function verifyIntegrityUnbypassed(scriptPath, sessionId) {
     try {
       closure = sourcedClosure(file, root);
     } catch (e) {
-      // A missing hook runs nothing, as verifyOneFile already allows for the member.
       if (file === scriptPath && e && e.code === 'ENOENT') return { ok: true };
       return { ok: false, relPath: path.relative(root, file), reason: `${SOURCED_DENY}could not read it to find what it sources` };
     }
@@ -1534,11 +908,7 @@ function pathLocality(scriptPath, projectDir) {
   return normalize(scriptPath).toLowerCase().startsWith(`${normalize(projectDir).toLowerCase()}/`) ? 'escapes' : 'foreign';
 }
 
-// One file's check. `walk` on the result says a pin record exists and the file
-// is project-local, i.e. there is something to verify its closure against.
-// `strict` (a sourced lib): no pin for any of its identities denies.
 function verifyOneFile(scriptPath, sessionId, strict) {
-  // ---- FAST PATH: strictly git-free, no child process, on every hook call ----
   const projectDir = process.env.CLAUDE_PROJECT_DIR;
   if (!projectDir) return { ok: true };
   const resolvedScript = normalize(resolveReal(scriptPath));
@@ -1565,21 +935,15 @@ function verifyOneFile(scriptPath, sessionId, strict) {
     const rstate = recorderState(sessionId);
     if (rstate === 'unvouched') return { ok: true, unvouched: true };
     if (rstate !== 'done') return { ok: true };
-    // The recorder publishes before it marks itself done, so a record that
-    // landed between our first read and the marker read is here now.
     record = loadIntegrityRecord(sessionId);
     pins = recordPins(record);
     if (!pins) return { ok: false, relPath, reason: `${MISSING_RECORD_DENY}${integrityRecordPath(sessionId)}` };
   }
-  // Every identity the path claims is checked: the resolved target's, the lexical
-  // spelling's, and each one the kernel-order walk passes through a link
-  // (walkIdentities), relative to the
-  // resolved project or, for a link at the project root itself, its spelling.
   const spelledProject = normalize(path.resolve(projectDir));
   const walked = walkIdentities(scriptPath, resolvedProject, spelledProject);
   if (!walked) return { ok: false, relPath, reason: `${UNWALKABLE_DENY}a symlink loop, an unreadable or non-UTF-8 link, or a dangling link` };
   const keys = [relPath];
-  for (const abs of [normalize(path.resolve(scriptPath)), ...walked]) { // the lexical spelling too: an over-claim only denies
+  for (const abs of [normalize(path.resolve(scriptPath)), ...walked]) {
     for (const root of [resolvedProject, spelledProject]) {
       if (!abs.toLowerCase().startsWith(`${root.toLowerCase()}/`)) continue;
       const rel = abs.slice(root.length + 1);
@@ -1590,25 +954,21 @@ function verifyOneFile(scriptPath, sessionId, strict) {
   let pinned = false;
   for (const key of keys) {
     const expected = pins[key];
-    if (typeof expected !== 'string' || !expected) continue; // unpinned script
+    if (typeof expected !== 'string' || !expected) continue;
     pinned = true;
     if (actual === undefined) {
       try {
         actual = gitBlobSha1(fs.readFileSync(scriptPath));
       } catch (_e) {
         if (strict) return { ok: false, relPath: key, reason: `${SOURCED_DENY}a sourced lib could not be read` };
-        return { ok: true }; // unreadable/missing — the DELETE vector, already covered by --fail-closed-when
+        return { ok: true };
       }
     }
     if (actual === expected) continue;
-    // -------------------------------- MISMATCH: re-pin or deny ---
     try {
       const verdict = resolveMismatch({ projectDir, relPath: key, actual, record, sessionId });
       if (!verdict.ok) return verdict;
     } catch (_e) {
-      // Any unforeseen failure on the mismatch path denies, exactly as before
-      // this ticket — a crash here must never become an allow, and must never
-      // spill a stack trace into the session transcript.
       return { ok: false, relPath: key, reason: null };
     }
   }
@@ -1622,16 +982,6 @@ function verifyOneFile(scriptPath, sessionId, strict) {
   return { ok: true, walk: true };
 }
 
-// A sourced lib with no pin: a record written before its directory was pinned
-// (every live session at rollout), or a lib a legitimate update
-// added after SessionStart. Its bytes are accepted only when they are the
-// anchor tip's bytes for that path, or a blob some commit on the anchor line
-// gave that path — the trust root and the history check (c) the member re-pin
-// path uses. Judging by the tip alone denied every untouched lib in a worktree
-// main had since moved past (J1927 B1). On a v2 record the pin is then
-// persisted, so the git probe runs once per lib per session rather than on
-// every call. A legacy record has no anchor, so the default-branch ref the
-// recorder bootstrap uses stands in, unpersisted.
 function onAnchorLine(runIn, tip, relPath, actual) {
   const atTip = gitStdout(runIn(['rev-parse', '--verify', '--quiet', `${tip}:${relPath}`]));
   if (atTip === actual) return true;
@@ -1669,8 +1019,6 @@ function adoptUnpinnedLib(context) {
     const current = isV2Record(fresh) && recordPins(fresh) ? fresh : record;
     const pins = recordPins(current) || {};
     if (pins[relPath] === actual) return { ok: true, walk: true };
-    // A sibling pinned it meanwhile with different bytes: that is a mismatch,
-    // and the mismatch path (after this lock is released) owns it.
     if (nonEmptyString(pins[relPath])) return deny('a pin for it appeared with other bytes');
     const tip = gitStdout(gitInRecordedRepo(current.git_dir, ['rev-parse', '--verify', '--quiet', current.anchor_ref]));
     if (!tip) return deny(`the anchor ref ${current.anchor_ref} could not be resolved`);
@@ -1747,12 +1095,6 @@ function denyIntegrityMismatch(scriptPath, relPath, reason) {
   );
 }
 
-// auto-arm-on-cap.sh is a fail-open watchdog on a `*` PreToolUse
-// entry, so denying it on a pin drift locked the session out of every tool. The
-// single-hook launcher skips it instead (never runs it) when BOTH hold: the
-// member is exactly the watchdog, and the failure is a pin drift. Record- and
-// path-level failures keep their deny. Each sentinel prefix has exactly one
-// class here; the suite fails if a *_DENY constant is added without one.
 const WATCHDOG_REL = 'scripts/hooks/auto-arm-on-cap.sh';
 const WATCHDOG_NOTICE_SUFFIX = '.watchdog-skip-notified';
 const DENY_PREFIX_CLASS = {
@@ -1763,16 +1105,11 @@ const DENY_PREFIX_CLASS = {
   [SOURCED_DENY]: 'drift',
 };
 
-// True for content drift (a null or free-text reason, or `sourced-lib: `);
-// false when a 'deny'-class prefix opens the reason.
 function isPinDrift(reason) {
   if (typeof reason !== 'string') return true;
   return !Object.keys(DENY_PREFIX_CLASS).some((p) => DENY_PREFIX_CLASS[p] === 'deny' && reason.indexOf(p) === 0);
 }
 
-// Exact and case-sensitive, on both sides: the path as wired names the watchdog
-// (so a guard swapped for a link to the watchdog keeps its deny) AND the file it
-// resolves to is the watchdog (so the watchdog path linked elsewhere keeps it).
 function isProjectMember(scriptPath, rel) {
   const projectDir = process.env.CLAUDE_PROJECT_DIR;
   if (!projectDir || !scriptPath) return false;
@@ -1785,8 +1122,6 @@ function isWatchdogMember(scriptPath) {
   return isProjectMember(scriptPath, WATCHDOG_REL);
 }
 
-// Once per session, like takeUnvouchedNotice but with its own flag: `text` to
-// the first caller, null after (or when the flag cannot be written).
 function takeWatchdogSkipNotice(sessionId, text) {
   const recordPath = integrityRecordPath(sessionId);
   if (!recordPath) return null;
@@ -1798,12 +1133,6 @@ function takeWatchdogSkipNotice(sessionId, text) {
   return text;
 }
 
-// acquireRecordLock / reclaimIfDead / releaseRecordLock / persistIntegrityRecord
-// are exported for the suite only — the launcher uses none of them. They are the
-// three failure modes that cannot be provoked through verifyProjectHookIntegrity
-// from the outside (a lost reclaim race, an owner file that will not write, and
-// a failed record publish), and a race whose fix is not tested is a fix that
-// silently regresses.
 module.exports = {
   DENY_PREFIX_CLASS,
   LOCK_MAX_WAIT_MS,

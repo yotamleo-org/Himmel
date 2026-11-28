@@ -54,7 +54,8 @@
 # the decisions: line does not hold; 7 `next` refused: the outgoing doc has no
 # real `## Current direction` block; 10 `next` refused: a launch still writes to the
 # predecessor's fleet manifest after the CHIEF_NEXT_LAUNCH_WAIT wait, or that manifest
-# is unreadable; 18 `--project` refused: the project folder would not load the
+# is unreadable; 11 `next` or `wrap` refused: the HANDOFF cannot be read, or a numbered
+# item of it carries no owed-row id (o<N>) and no (closed) mark; 18 `--project` refused: the project folder would not load the
 # himmel guard hooks (UNGUARDED_LAUNCH_OK=1 in the launching shell starts it with one WARN).
 #
 # Platform guard: POSIX bash 3.2+; --arm launches through
@@ -64,28 +65,15 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/worker-tail-status.sh
 . "$HERE/../../lib/worker-tail-status.sh"
-# the manifest worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
 # shellcheck source=../../lib/prim.sh
 . "$HERE/../../lib/prim.sh"
-# shellcheck source=../../lib/legacy-names.sh
-. "$HERE/../../lib/legacy-names.sh"
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
-if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
+JQ_W='def W: .workers;'
 
-# The launch line below is PASTED by an operator, and the terminal
-# they paste it into was itself spawned from a claude session -- so
-# CLAUDE_CODE_CHILD_SESSION=1, CLAUDE_PID and CLAUDE_CODE_SESSION_ID are live in
-# that shell, and so are the CLAUDE_CODE_MESSAGING_SOCKET and _TOKEN of the
-# spawning session and, from a background session, its CLAUDE_JOB_DIR (a
-# session that carries it adopts every name written to that job, so one
-# /rename renames them all). A chief that adopts the first three writes no
-# transcript and cannot read its own context fill, which is the signal its
-# handover contract runs on.
-# headed-arm.sh scrubs these on the --arm path; the printed line
-# was missed, so an un-armed chief silently became a throwaway child session.
-# Keep this identical to headed-arm.sh's env prefix.
-CHIEF_LAUNCH_ENV="env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"
+# shellcheck source=../../lib/subagent-caps.sh
+. "$HERE/../../lib/subagent-caps.sh"
+CHIEF_LAUNCH_ENV="env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR ${SUBAGENT_CAPS_ENV[*]} CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"
 # shellcheck source=../../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/load-dotenv.sh"
@@ -101,9 +89,6 @@ CHIEF_LAUNCH_ENV="env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_
 # shellcheck source=../../lib/git-clean.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/git-clean.sh"
-# Pin to this script's OWN checkout, never the caller's CWD repo
-# (load_dotenv with no --root resolves via the process CWD's git repo — see
-# usage-preflight.sh for the failure mode).
 load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../..")" HANDOVER_DIR USER_SLUG JIRA_PROJECT_KEY
 
 ALPHABET="ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -123,7 +108,9 @@ usage: chief.sh new  [--name <slug>] [--arm] [--dry-run] [--model <m>]
 
 wrap (the predecessor's last step, run from its own session) writes the
 WRAPPED bullet and releases the lock, and refuses (exit 4, nothing written)
-while this session has a live in-process subagent.
+while this session has a live in-process subagent. next and wrap refuse
+(exit 11) while a numbered item of the chief's -HANDOFF.md carries neither an
+owed-row id (o<N>, printed by owe.sh add) nor the mark (closed).
 
 Supervisor sessions (consoles) default to 1m. --context overrides CHIEF_CONTEXT and the default;
 --context standard or CHIEF_CONTEXT=standard opts down to 200000.
@@ -158,17 +145,10 @@ USAGE
 
 err() { echo "console: $*" >&2; }
 
-# slugify <value> -- lowercase, non-alnum runs -> '-', trim leading/trailing
-# '-'. Mirrors user-slug.sh's _user_slug_slugify (bucket-name convention).
 slugify() {
     printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//'
 }
 
-# resolve_repo -- the primary checkout root (parent of the shared git-common
-# dir), which resolves correctly from a plain checkout OR a linked worktree.
-# Anchored on THIS script's own location ($HERE), never the cwd: the plugin
-# /chief runs it with the cwd in a FOREIGN repo, and the template, kit and
-# queue-lock.sh below must be himmel's, not that repo's.
 resolve_repo() {
     local common
     if common="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
@@ -178,10 +158,6 @@ resolve_repo() {
     (cd "$HERE/../../.." && pwd)
 }
 
-# next_letter <A-Z or AA-ZZ> -- bijective base-26 successor: A..Y -> next
-# letter, Z -> AA (same-day rollover past Z), AA..AY -> next
-# second letter, AZ -> BA, ..., YZ -> ZA. Fails (rc=1, no stdout) at ZZ, the
-# cap -- a third letter is out of scope.
 next_letter() {
     local cur="$1"
     [ "$cur" = "ZZ" ] && return 1
@@ -204,10 +180,6 @@ next_letter() {
     fi
 }
 
-# letter_value <A-Z or AA-ZZ> -- numeric rank (A=1 .. Z=26, AA=27 .. ZZ=702).
-# Lexical string comparison puts "AA" before "B" even though AA is the
-# LATER letter -- anywhere the code needs the "highest" letter, compare
-# this value, never the raw string.
 letter_value() {
     local s="$1" p
     if [ "${#s}" -eq 1 ]; then
@@ -220,8 +192,6 @@ letter_value() {
     pb="${ALPHABET%%"$b"*}"
     printf '%s' $(( 26 + ${#pa} * 26 + ${#pb} + 1 ))
 }
-# letter_key <date> <letters>: sets REPLY to the date+letter ranking key without a
-# subshell (the bare-next discovery calls it once per doc in the handover tree).
 letter_key() {
     local s="$2" p pa pb v
     if [ "${#s}" -eq 1 ]; then
@@ -233,20 +203,9 @@ letter_key() {
     printf -v REPLY '%s-%03d' "$1" "$v"
 }
 
-# render_template <template> <out> KEY VALUE [KEY VALUE ...] -- literal
-# {{KEY}} -> VALUE substitution over the whole file (bash parameter
-# expansion, not sed s///, so a VALUE containing '/' — every path here —
-# never needs escaping). Fails loudly, naming the placeholder, if any
-# {{...}} survives in the written output.
 render_template() {
     local template="$1" out="$2" leftover n=0
     shift 2
-    # One awk pass, literal index()/substr() replacement; the pairs travel in
-    # the environment so no value needs escaping ('/', '&', backslash). NOT
-    # bash ${var//pat/rep}: bash 3.2 (macOS /bin/bash) is quadratic on this
-    # 34 KB UTF-8 template (~60 s per render, 604 s across test-chief.sh),
-    # it keeps a quoted replacement's inner quotes literal, and bash 5.2+
-    # patsub treats '&' in the replacement as the match.
     while [ "$#" -gt 0 ]; do
         export "RT_K$n=$1" "RT_V$n=$2"
         n=$((n + 1))
@@ -275,8 +234,6 @@ render_template() {
     fi
 }
 
-# find_free_letter -- first free letter (bijective base-26: A..Z, AA..ZZ)
-# with no existing doc for today+name. Fails (rc=1) past ZZ, the cap.
 find_free_letter() {
     local l="A"
     while :; do
@@ -285,8 +242,6 @@ find_free_letter() {
     done
 }
 
-# chief_name -- the chief spelling of a chain name: console to chief,
-# <x>-console to <x>-chief; any other name unchanged.
 chief_name() {
     case "$1" in
         console) printf 'chief' ;;
@@ -295,8 +250,6 @@ chief_name() {
     esac
 }
 
-# console_name -- the pre-rename spelling of a chief chain name, which the
-# docs and inboxes of a chain armed before the rename still carry.
 console_name() {
     case "$1" in
         chief) printf 'console' ;;
@@ -305,20 +258,13 @@ console_name() {
     esac
 }
 
-# Discovery metadata for /chiefs. Best-effort; no Telegram message is sent
-# until the new or successor chief actually arms its waiter.
 console_metadata() {
     command -v bun >/dev/null 2>&1 || return 0
     bun "$repo/scripts/telegram/chief-route.ts" register "$1" "$bucket" "${project_dir:-$repo}" >/dev/null 2>&1 || true
 }
 
-# Set by cmd_next to the outgoing chief's session name; assigned
-# here so an ambient value can never name a predecessor.
 CHIEF_BUS_PREDECESSOR=""
 
-# console_bus_opted_in -- the chief profile lists himmel-bus in its MCP servers.
-# Returns 0 opted in, 1 not opted in, 2 the profile probe itself failed (its
-# output is left in bus_probe_out): a broken probe is not an opt-out.
 bus_probe_out=""
 console_bus_opted_in() {
     local bus_names
@@ -330,23 +276,16 @@ console_bus_opted_in() {
     return 1
 }
 
-# bus_warn <log> <text> -- a bus-chain problem goes to stderr AND the launch log,
-# which is the only place the operator looks after the chief has detached.
 bus_warn() {
     echo "chief.sh: WARN $2" >&2
     printf '%s WARN: %s\n' "$(date +%F_%T)" "$(printf '%s' "$2" | tr '\n' ' ')" >> "$1"
 }
 
-# bus_bounded <cli> <args...> -- run the bus CLI, output into bus_out, bounded by
-# BUS_EXEC_SECS (default 15) as chief-bus-exec.sh is: the bus takes its chain
-# lock with no wait limit, and a stuck lock must never hold the launch. Past the
-# limit: TERM, a second's grace, KILL, and 124.
 bus_bounded() {
     local cli="$1" secs="${BUS_EXEC_SECS:-15}" tmp pid ticks=0 rc=0
     shift
     case "$secs" in ''|*[!0-9]*) secs=15 ;; esac
     secs=$((10#$secs))
-    # bus_captured=0: the output was lost, so it cannot show a name is free.
     bus_captured=1
     tmp="$(mktemp "${TMPDIR:-/tmp}/chief-bus.XXXXXX")" || { tmp=/dev/null; bus_captured=0; }  # swallow-ok: the output only feeds the refusal text
     "$cli" "$@" >"$tmp" 2>&1 &
@@ -377,56 +316,24 @@ bus_bounded() {
     return "$rc"
 }
 
-# bus_note <log> <text> -- a bus-chain step that worked, in the launch log.
 bus_note() {
     printf '%s bus: %s\n' "$(date +%F_%T)" "$2" >> "$1"
 }
 
-# do_arm <session> <doc> <fill-signal> <log> -- launch (or foreground-run,
-# under CHIEF_ARM_FOREGROUND=1) the headed-arm target and print the armed
-# lines. deadline_epoch/model/workdir are read from the outer resolution
-# (constant for the whole invocation), not passed positionally.
 do_arm() {
     local session="$1" doc="$2" fill_signal="$3" log="$4" arm
-    # CONSOLE_ROLE is retired (its only working value was the
-    # implicit default; a relay is a worker, armed via headed-arm-worker.sh --relay,
-    # never through this chief path). A chief is what chief.sh arms, so
-    # nothing is forwarded to headed-arm.sh's --role; a stale CONSOLE_ROLE in
-    # the environment is ignored.
     mkdir -p "$(dirname "$log")"
     arm="${CHIEF_HEADED_ARM:-$HERE/../headed-arm.sh}"
-    # This process itself may BE a worker (chief.sh next --arm run
-    # from inside one) -- a worker's own profile/launcher env stays live in its
-    # shell for its whole session (see chief_context_worker_env_unset_names),
-    # and headed-arm.sh would otherwise resolve its ${HEADED_ARM_*:-default}
-    # fallbacks and worker-profile vars from that leaked env. Scrub the whole
-    # canonical set from THIS process's own environment before the launch
-    # lines below run, so a fresh chief always arms clean regardless of
-    # what launched the process running this script -- do_arm is always the
-    # last thing its caller does (end of cmd_new / cmd_next, script exits
-    # right after), so nothing downstream in this process needs them back.
     local -a leg_env_names=()
     local leg_env_name
     for leg_env_name in $(chief_context_worker_env_unset_names); do
         leg_env_names+=("$leg_env_name")
     done
     unset "${leg_env_names[@]}"
-    # The chief's bus identity is registered here,
-    # by its launcher, and bound by headed-arm.sh once it confirms the claude
-    # pid. Whatever HIMMEL_BUS_* this process carries (a predecessor chief's
-    # own HIMMEL_BUS_NAME is live in its shell) never reaches the successor, and
-    # the chief profile's opt-in decides whether anything is registered.
-    # A failed register refuses the launch, unless the bus is broken and the
-    # launching shell set HIMMEL_LAUNCH_UNBOUND_OK=1 (never inherited by the
-    # chief); a failed profile probe warns and the chief launches unbound.
     local bus_var bus_cli bus_args
     for bus_var in $(compgen -v HIMMEL_BUS_); do unset "$bus_var"; done
     unset HEADED_ARM_BUS HEADED_ARM_BUS_CLI HIMMEL_CHIEF_PREDECESSOR
-    # A worker's launch exports its worktree here, and headed-arm.sh takes it as
-    # the session's working directory; the chief always opens in this checkout.
     unset HEADED_ARM_REPO
-    # The successor's workers tab into the window of the chief it succeeds
-    # (headed-arm.sh tab_launch reads this); a fresh chain exports nothing.
     [ -z "$CHIEF_BUS_PREDECESSOR" ] || export HIMMEL_CHIEF_PREDECESSOR="$CHIEF_BUS_PREDECESSOR"
     bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}"
     local bus_opt=0 bus_stamp=""
@@ -438,8 +345,6 @@ do_arm() {
         [ -n "$CHIEF_BUS_PREDECESSOR" ] && bus_args+=(--predecessor "$CHIEF_BUS_PREDECESSOR")
         if bus_bounded "$bus_cli" "${bus_args[@]}"; then
             export HIMMEL_BUS_NAME="$session" HEADED_ARM_BUS=1 HEADED_ARM_BUS_CLI="$bus_cli"
-            # Still the outgoing chief here (identity is process ancestry):
-            # stamp the successor so each worker's adopt passes while this one is live.
             if [ -n "$CHIEF_BUS_PREDECESSOR" ]; then
                 if bus_out="$("$bus_cli" succeed "$session" 2>&1)"; then
                     bus_stamp=", stamped successor of $CHIEF_BUS_PREDECESSOR"
@@ -449,13 +354,8 @@ do_arm() {
             fi
             bus_note "$log" "registered $session as chief$bus_stamp"
         elif [ "${HIMMEL_LAUNCH_UNBOUND_OK:-}" = 1 ] && [ "$bus_captured" = 1 ] && [[ "$bus_out" != *"name already registered"* ]]; then
-            # Operator override for a broken bus, set in the launching shell.
-            # A held name is never overridden, nor is output that was lost.
             bus_warn "$log" "bus register failed for $session - launching unbound (HIMMEL_LAUNCH_UNBOUND_OK=1): $bus_out"
         else
-            # An unbound chief can neither hear nor reach its
-            # workers, so a failed register (a held name, whose error names the
-            # cause and the way out, or a broken bus) refuses the launch.
             if [ "$bus_captured" != 1 ]; then
                 bus_out="output lost (mktemp failed) - fix the temp dir and relaunch"
             elif [[ "$bus_out" != *"name already registered"* ]]; then
@@ -466,15 +366,6 @@ do_arm() {
         fi
     fi
     unset HIMMEL_LAUNCH_UNBOUND_OK
-    # plugin /chief from any repo: a
-    # foreign --project selects the bucket/prefix and is recorded in the
-    # doc as data (see project_doc_value below) -- the chief session
-    # itself ALWAYS opens in the himmel checkout, never HEADED_ARM_REPO'd
-    # into the project. Himmel's own project-scoped hooks (the GO-file merge
-    # gate, block-worker-askuserquestion) and the chief-kit's relative paths
-    # only load there. Workers for the project are dispatched into it
-    # explicitly with WORKER_SESSION_REPO=<project> (headed-arm-worker.sh), never by the
-    # chief inheriting a repo override.
     if [ "$CONTEXT_GIVEN" -eq 1 ]; then
         export CHIEF_CONTEXT="$CHIEF_CONTEXT_RESOLVED_MODE"
     fi
@@ -489,16 +380,6 @@ do_arm() {
     echo "arm-log: $log"
 }
 
-# The predecessor's wrap. A chief run inside its own session
-# ($CLAUDE_CODE_SESSION_ID) writes WRAPPED and releases its lock only when
-# live-subagents.sh proves it has no in-process subagent still running (a judge
-# call whose verdict would otherwise die with the session); a live child, or no
-# way to tell, refuses with exit 4 and writes nothing.
-#
-# Same for a non-harness process (a CI watcher, a suite run, a Monitor): the
-# session's own wrap-subtree-check.sh must find none, or wrap refuses with exit 5
-# naming each one. The chief's own chief-wait.sh waiter (and what it forked)
-# is the one exemption: it is stopped here, and only after nothing else blocks.
 wrap_subtree_gate() {
     local sub src=0 plan kills blocks pid subs sp cmd now
     sub=$(bash "${WRAP_SUBTREE_CHECK_BIN:-$HERE/../wrap-subtree-check.sh}" 2>&1) || src=$?
@@ -535,18 +416,10 @@ wrap_subtree_gate() {
         exit 5
     fi
     for pid in $kills; do
-        # a recycled pid must not be TERMed: only a live chief-wait.sh process is
         if { ps -ww -o args= -p "$pid" 2>/dev/null || ps -o args= -p "$pid" 2>/dev/null; } | grep -Eq '^([^ ]*/)?(bash|sh|zsh) ([^ ]*/)?chief-wait\.sh( |$)'; then
-            # its whole subtree first, deepest-first, each pid confirmed gone, so
-            # no descendant outlives it as an orphan the re-check below can no
-            # longer see
             while read -r _ sp cmd; do
-                # a gone pid is skipped; a live one whose argv no longer matches its
-                # snapshot row (reused pid, or an exec) is never signalled, and the
-                # wrap is refused with the waiter left running
                 now=$(ps -ww -o args= -p "$sp" 2>/dev/null || ps -o args= -p "$sp" 2>/dev/null) || now=""
                 [ -n "$now" ] || continue
-                # an empty snapshot cmd would match any live process at that pid
                 case "$now" in "$cmd"*) [ -n "$cmd" ] || { err "wrap refused: descendant $sp of the chief-wait waiter has no recorded command - waiter left running, re-run"; exit 5; } ;; *)
                     err "wrap refused: descendant $sp of the chief-wait waiter changed since the check (now: $now) - waiter left running, re-run"
                     exit 5 ;;
@@ -577,6 +450,40 @@ EOS
     exit 5
 }
 
+check_handoff_items_owed() {
+    local unowed known check_ids=1
+    [ -e "$1" ] || [ -L "$1" ] || return 0
+    [ -f "$1" ] && [ -r "$1" ] || { err "refusing to hand over: cannot read $1"; return 1; }
+    if known="$(bash "$HERE/../chief-kit/owe.sh" list --bucket "$2" --all)"; then
+        known="$(printf '%s\n' "$known" | cut -f1 | tr '\n' ' ')"
+    else
+        check_ids=0
+        err "warning: the owed ledger $2/owed.jsonl is unreadable: a HANDOFF item's o<N> is not checked against it"
+    fi
+    unowed="$(KNOWN=" $known " CHECK_IDS="$check_ids" awk '
+        function covered(s,   t, id) {
+            t = tolower(s)
+            if (t ~ /\(closed\)[ \t.]*$/) return 1
+            while (match(t, /(^|[^a-z0-9_])o[1-9][0-9]*([^a-z0-9_]|$)/)) {
+                id = substr(t, RSTART, RLENGTH); gsub(/[^o0-9]/, "", id)
+                if (ENVIRON["CHECK_IDS"] != 1 || index(ENVIRON["KNOWN"], " " id " ")) return 1
+                t = substr(t, RSTART + RLENGTH - 1)
+            }
+            return 0
+        }
+        function flush() { if (num != "" && !covered(item)) printf "  item %s: %s\n", num, substr(first, 1, 160); num = "" }
+        /^[ \t]*(\*\*)?[0-9]+[.):](\*\*)?[ \t]/ { flush(); match($0, /^[ \t]*/); ind = RLENGTH; first = $0; sub(/^[ \t]*(\*\*)?/, "", first); num = first; sub(/[^0-9].*/, "", num); sub(/^[0-9]+[.):](\*\*)?[ \t]+/, "", first); item = first; next }
+        /^[ \t]*$/ || /^#/ { flush(); next }
+        /^[ \t]*[-*+][ \t]/ { match($0, /^[ \t]*/); if (RLENGTH <= ind) { flush(); next } }
+        num != "" { item = item " " $0 }
+        END { flush() }' "$1")" || { err "refusing to hand over: cannot read $1"; return 1; }
+    [ -n "$unowed" ] || return 0
+    err "refusing to hand over: a numbered item of $1 carries no (closed) mark and no owed-row id (o<N>) that $2/owed.jsonl holds:"
+    printf '%s\n' "$unowed" >&2
+    err "  write a row for each, put the o<N> it prints in the item (or mark it (closed)), and retry: bash $HERE/../chief-kit/owe.sh add --bucket $2 --chief <letter> --kind ticket|proof|ruling|step --text \"<the item>\""
+    return 1
+}
+
 cmd_wrap() {
     if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
         echo "usage: chief.sh wrap <chief-doc> <release-token> [<text>]" >&2
@@ -593,17 +500,13 @@ cmd_wrap() {
         fi
         exit 4
     fi
-    # prove the token first (heartbeat refuses a wrong one and changes nothing),
-    # so neither a wrong token nor a failed append leaves a half-done wrap, and
-    # the gate below never stops the waiter for a wrap that will be refused
+    check_handoff_items_owed "${doc%.md}-HANDOFF.md" "$(dirname "$doc")" || exit 11
     bash "$HERE/../queue-lock.sh" heartbeat "$doc" "$token" >/dev/null || exit 1
     wrap_subtree_gate
     bash "$HERE/../chief-kit/append-results.sh" "$doc" "WRAPPED — $text" || exit 1
     bash "$HERE/../queue-lock.sh" release "$doc" "$token" || exit 1
 }
 
-# The HANDOFF's open-judge-calls fact: this session's running
-# subagents when `next` runs. Fails open to a note, like handoff-facts.sh.
 judge_calls_now() {
     local out rc=0
     out=$(bash "$HERE/../chief-kit/live-subagents.sh" 2>&1) || rc=$?
@@ -681,10 +584,7 @@ EOF
     { printf '%s\n' "$cur" > "$m.tmp" && mv -f "$m.tmp" "$m"; } || err "warning: could not rewrite $m"
 }
 
-# The HANDOFF's "Wrapped with open PR" section: every fleet-manifest worker
-# whose last marker is WRAPPED and whose doc still names a PR that is open, so
-# the successor cannot drop it when the carry-forward is hand-written prose.
-wrapped_open_prs_section() { # <predecessor doc>
+wrapped_open_prs_section() {
     local doc="$1" manifest="${1%.md}.fleet.json" facts="$HERE/../chief-kit/handoff-facts.sh"
     local open rows label ldoc n found=0 mtime lookup_failed=""
     printf '## Wrapped with open PR\n\n'
@@ -799,40 +699,16 @@ case "$DEADLINE_MIN" in
     ''|*[!0-9]*) err "--deadline-min must be a positive integer, got '$DEADLINE_MIN'"; exit 1 ;;
 esac
 
-# --- resolve root / slug / repo (moved ahead of the project-inheritance
-# block below): the cross-bucket auto-discovery block that
-# follows needs root/slug to search with, and nothing between here and the
-# old position depended on the previous ordering.
 if ! root="$(handover_root)"; then
     err "set HANDOVER_DIR or run /handover-setup."
     exit 2
 fi
-# #1410: resolve from this script's OWN checkout, like load_dotenv above --
-# user_slug's forge/git-config fallbacks read the cwd, and the plugin chief
-# runs from any directory, so a foreign cwd forked the chain into another slug.
-# The subshell also scrubs GIT_DIR & co (git-clean.sh): an inherited one would
-# void the cd, git answering about ITS repo instead.
 if ! slug="$(cd "$HERE/../../.." && git_env_scrub && user_slug)"; then
     err "cannot resolve USER_SLUG. Set USER_SLUG or configure your forge login / git user.name."
     exit 2
 fi
 repo="$(resolve_repo)"
 
-# A bare `next` with nothing pinning down where to search (no
-# --doc, no $CHIEF_DOC, no --bucket/$CHIEF_BUCKET/--prefix/--project)
-# cannot resolve state_dir before searching for a predecessor -- state_dir
-# derives from bucket, which derives from the project this block is trying
-# to discover in the first place. Widen the search across every bucket this
-# operator has ever used, rank candidates by the same date+letter key
-# resolve_predecessor's own cross-date branch uses below (never a raw name
-# sort -- AA sorts before B lexically despite being the later letter), and
-# hand the winner to DOC_ARG so the EXISTING --doc-given machinery (the
-# project-inheritance block right after this one, the --name-from-doc
-# inference further down, resolve_predecessor itself) does the rest
-# unmodified -- including refusing a poisoned recorded project exactly as
-# --project would. Any of --doc/$CHIEF_DOC/--bucket/
-# $CHIEF_BUCKET/--prefix/--project pins the search on its own and skips
-# this block entirely, so explicit flags always still win.
 if [ "$CMD" = next ] && [ -z "$PROJECT_ARG" ] && [ -z "$DOC_ARG" ] && [ -z "${CHIEF_DOC:-}" ] && [ -z "$BUCKET" ] && [ -z "${CHIEF_BUCKET:-}" ] && [ -z "$PREFIX" ]; then
     _auto_name="$(chief_name "$(slugify "$NAME")")"
     _auto_old="$(console_name "$_auto_name")"
@@ -857,9 +733,6 @@ if [ "$CMD" = next ] && [ -z "$PROJECT_ARG" ] && [ -z "$DOC_ARG" ] && [ -z "${CH
                 _auto_newest="$_auto_cand"
             fi
         done
-        # A newer nextleg doc of ANOTHER name (the live chain is roadmap-chief, the
-        # default name matches only a weeks-old bare -console doc) means the default
-        # name is the wrong chain: refuse and list, never take the old doc.
         if [ "$NAME_GIVEN" -ne 1 ]; then
             _auto_newer=""
             for _auto_cand in "$root/$slug/"*/*"-nextleg-"*.md; do
@@ -887,16 +760,6 @@ if [ "$CMD" = next ] && [ -z "$PROJECT_ARG" ] && [ -z "$DOC_ARG" ] && [ -z "${CH
     unset _auto_name _auto_old
 fi
 
-# A `next` with no explicit
-# --project must not silently record the successor as running "in the
-# himmel checkout itself" for a chain that is FOR a foreign project -- the
-# chief session always lives in $REPO by design, so the plugin /chief
-# wrapper never derives --project from cwd for `next` (only for `new`), and
-# without one this defaults PROJECT_ARG from the predecessor doc's own
-# recorded project line, feeding the SAME bucket/prefix/registry resolution
-# below as an explicit --project would. Possible either when the predecessor
-# doc is known up front (--doc / $CHIEF_DOC) or once the auto-discovery
-# block above has populated DOC_ARG; an explicit --project always still wins.
 if [ "$CMD" = next ] && [ -z "$PROJECT_ARG" ]; then
     _predecessor_doc_early="${DOC_ARG:-${CHIEF_DOC:-}}"
     if [ -n "$_predecessor_doc_early" ] && [ -f "$_predecessor_doc_early" ]; then
@@ -905,10 +768,6 @@ if [ "$CMD" = next ] && [ -z "$PROJECT_ARG" ]; then
         case "$_predecessor_project_early" in
             ''|none*) _predecessor_project_early="" ;;
         esac
-        # A recorded project that is not an absolute, existing directory is
-        # refused exactly as --project would refuse it: dropping it would silently turn a foreign chain into a himmel
-        # one. A relative value is refused too -- it would resolve against
-        # whatever cwd this run happens to have.
         if [ -n "$_predecessor_project_early" ]; then
             case "$_predecessor_project_early" in
                 /*) [ -d "$_predecessor_project_early" ] || _predecessor_project_bad=1 ;;
@@ -924,15 +783,6 @@ if [ "$CMD" = next ] && [ -z "$PROJECT_ARG" ]; then
     fi
     unset _predecessor_doc_early _predecessor_project_early
 fi
-# plugin /chief from any repo -- himmel's own JIRA_PROJECT_KEY and repo
-# aren't the project's. --project marks the session as being FOR a DIFFERENT
-# checkout than this one: when it resolves to somewhere other than $repo,
-# bucket/prefix below derive from the PROJECT instead of from himmel, and the
-# project is recorded as data in the chief doc (see project_doc_value) --
-# the chief session itself always stays in $repo (do_arm above never
-# retargets it). Canonicalized with `pwd -P`: a symlink to himmel, or two spellings of the SAME real repo (a
-# trailing slash, a relative path), still compare equal and count as "not
-# foreign".
 project_dir=""
 if [ -n "$PROJECT_ARG" ]; then
     [ -d "$PROJECT_ARG" ] || { err "--project must be an existing directory, got '$PROJECT_ARG'"; exit 1; }
@@ -941,10 +791,6 @@ if [ -n "$PROJECT_ARG" ]; then
         project_dir="$project_canon"
     fi
 fi
-# A foreign project folder that would not load the himmel guard hooks is refused (exit 18) before the
-# registry match, any chief doc or registry write, do_arm or terminal call: every worker this chief
-# launched there would be refused anyway. UNGUARDED_LAUNCH_OK=1 (launching shell) starts it with one WARN.
-# The chief has no session name yet, so the message names the project folder's basename.
 if [ -n "$project_dir" ]; then
     _lg_rc=0; _lg_reason="$(bash "$HERE/../../lib/launch-guard-check.sh" "$project_dir")" || _lg_rc=$?
     if [ "$_lg_rc" -ne 0 ]; then
@@ -966,14 +812,6 @@ fi
 project_doc_value="none — this console runs in the himmel checkout itself"
 [ -n "$project_dir" ] && project_doc_value="$project_dir"
 
-# registry_lookup_for_project <project_dir> -- prints "<key>\t<jira_project>" and returns 0 on a match: an exact
-# registered path, or the project's slugified basename against one of a
-# registry key's ALIASES (curated, so no path check needed). 1 on no match,
-# 2 on an unreadable registry. Refuses instead (exit 1, caller exits 1) when
-# the basename-derived slug merely equals an existing key's NAME but that
-# key's own path differs -- a bare name coincidence is not confirmation the
-# two are the same repo, and silently mixing two unrelated projects into one
-# bucket/prefix chain (P4) is worse than a loud refusal to disambiguate.
 registry_lookup_for_project() {
     local dir="$1" reg rr_canon bn_slug out rc
     reg="${HANDOVER_REGISTRY:-$HOME/.claude/handover/registry.json}"
@@ -1013,17 +851,9 @@ registry_lookup_for_project() {
     printf '%s' "$out"
     return "$rc"
 }
-# The lookup above runs inside a `$( )` command substitution, so an `exit`
-# there would only kill that subshell, not the script -- a collision (rc 3)
-# would silently fall through to the "not registered" warning below instead
-# of refusing. So all exit-bearing decisions on its result happen HERE, in
-# the real script scope.
 project_registry_key=""
 project_registry_jira=""
 if [ -n "$project_dir" ]; then
-    # `if x=$(...); then` is the errexit-safe form under `set -e` -- a plain
-    # `x=$(...); rc=$?` assignment would abort the script on a non-zero
-    # substitution (the collision/unreadable cases) before `rc=$?` ever runs.
     if _reg_match="$(registry_lookup_for_project "$project_dir")"; then
         _reg_rc=0
     else
@@ -1039,9 +869,6 @@ if [ -n "$project_dir" ]; then
             exit 2
             ;;
         3)
-            # An explicit --bucket already disambiguates the collision the
-            # message below is warning about -- refusing anyway would make
-            # the documented remedy unusable.
             if [ -z "$BUCKET" ]; then
                 err "resolved bucket '$(slugify "$(basename "$project_dir")")' for --project '$project_dir' collides with the registered project at '${_reg_match#*$'\t'}' — pass --bucket to disambiguate, or register this path: /handover register"
                 exit 1
@@ -1053,14 +880,6 @@ if [ -n "$project_dir" ]; then
     esac
 fi
 
-# bucket: --bucket, else $CHIEF_BUCKET, else the registry key for a
-# registered foreign --project, else basename of a foreign --project, else
-# derived from the repo basename — every branch already goes through
-# `slugify` uniformly, so no ONE source can bypass sanitization the others
-# get (the class of bug a --prefix flag branch alone would leave open). The only gap
-# slugify itself doesn't close is a source that slugifies to nothing (e.g.
-# CHIEF_BUCKET='###') — refused once, after precedence settles, same
-# principle as prefix below.
 if [ -n "$BUCKET" ]; then
     bucket="$(slugify "$BUCKET")"
 elif [ -n "${CHIEF_BUCKET:-}" ]; then
@@ -1076,16 +895,6 @@ if [ -z "$bucket" ]; then
     err "resolved --bucket is empty after slugifying — pass an explicit --bucket with at least one alphanumeric character"
     exit 1
 fi
-# prefix: --prefix, else the registry's jira_project for a registered foreign
-# --project, else $JIRA_PROJECT_KEY (only when NOT a foreign --project --
-# himmel's own key doesn't belong to another project), else derived from
-# bucket. Validated ONCE here, on the RESOLVED value, after precedence
-# settles — not per-branch — so no source (flag, env, or a future derivation
-# change) can bypass it. Validating only the --prefix flag branch would leave
-# JIRA_PROJECT_KEY reaching the same path construction unvalidated. Unlike --name/--bucket (slugified),
-# a malformed prefix is refused rather than silently rewritten: a Jira-style
-# project key is uppercase alphanumerics, and '../OTHER' copied verbatim
-# would escape the selected bucket entirely.
 if [ -n "$PREFIX" ]; then
     prefix="$PREFIX"
     prefix_source="--prefix"
@@ -1105,9 +914,6 @@ case "$prefix" in
         exit 1
         ;;
 esac
-# `next` without an explicit --name derives the chain name from --doc's own
-# basename (<PREFIX>-nextleg-<DATE><LETTER>-<NAME>.md) — a cross-bucket
-# --doc flow must not force the operator to also repeat --name.
 if [ "$CMD" = next ] && [ "$NAME_GIVEN" -ne 1 ]; then
     _doc_for_name="${DOC_ARG:-${CHIEF_DOC:-}}"
     if [ -n "$_doc_for_name" ]; then
@@ -1119,19 +925,11 @@ if [ "$CMD" = next ] && [ "$NAME_GIVEN" -ne 1 ]; then
     fi
 fi
 
-# slugify --name too: it lands in a file path and a session name, so a raw
-# '--name ../evil' or a name with spaces must not reach either verbatim.
 name="$(slugify "$NAME")"
 if [ -z "$name" ]; then
     err "--name resolved to an empty slug (got '$NAME')"
     exit 1
 fi
-# stop-chief-idle-guard (*-chief.lock), guard-chief-dispatch
-# (*-chief.md) and chief-compact-reinject (-n name) all key on the -chief
-# suffix, so a chief armed without it silently loses them. The bare default
-# `chief` already yields the `…A-chief` doc. A pre-rename console name maps
-# to its chief spelling; old_name keeps that spelling for the lookups that
-# must still find a live chief-named chain.
 name="$(chief_name "$name")"
 case "$name" in
     chief|*-chief) ;;
@@ -1141,18 +939,10 @@ case "$name" in
 esac
 old_name="$(console_name "$name")"
 date="$(date +%F)"
-# successor_date: the day used for `next`'s SUCCESSOR name only.
-# Defaults to today; --date overrides it so a 23:5x chief can pre-mint
-# TOMORROW's chief without waiting for midnight. Nothing else (predecessor
-# resolution, `new`) reads this — they keep using $date.
 successor_date="$date"
 if [ "$DATE_GIVEN" -eq 1 ]; then
     case "$DATE_ARG" in
         [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9])
-            # Shape alone isn't enough ('2026-99-99' matches it): round-trip
-            # through the platform date(1) and require the output to equal
-            # the input, so a shape-valid but nonexistent calendar date
-            # (also '2026-02-30') is rejected too.
             _date_round_trip="$(date -d "$DATE_ARG" +%F 2>/dev/null)" || _date_round_trip="$(date -j -f %Y-%m-%d "$DATE_ARG" +%F 2>/dev/null)" || _date_round_trip=""
             [ "$_date_round_trip" = "$DATE_ARG" ] || { err "--date must be a real calendar date, got '$DATE_ARG'"; usage >&2; exit 2; }
             successor_date="$DATE_ARG"
@@ -1161,12 +951,8 @@ if [ "$DATE_GIVEN" -eq 1 ]; then
     esac
 fi
 state_dir="$root/$slug/$bucket"
-# The chief parent defaults to Opus (default parent tier);
-# Fable is the escalation target, reached only via --model / CHIEF_MODEL.
 model="${MODEL:-${CHIEF_MODEL:-claude-opus-5-5}}"
 fill_percent="${CHIEF_FILL_PERCENT:-45}"
-# Resolve once for both printed and armed launches. An explicit
-# --context overrides the chief-only environment choice and 1m default.
 if [ "$CONTEXT_GIVEN" -eq 1 ]; then
     CHIEF_CONTEXT_RESOLVED_MODE="$CONTEXT"
 else
@@ -1178,39 +964,18 @@ if [ "$CHIEF_CONTEXT_RESOLVED_MODE" = 1m ] && ! chief_context_model_is_fable "$l
     && chief_context_model_takes_1m_suffix "$launch_model"; then
     launch_model="${launch_model}[1m]"
 fi
-# The launch line carries --autocompact and an Opus 5.5 id, which a
-# CLI below the floor rejects at parse time. An --arm run refuses here, before
-# any doc, lock or arm exists; a print-only or dry-run only warns.
 _floor_dry=1
 { [ "$ARM" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; } && _floor_dry=0
 claude_floor_gate chief.sh "$_floor_dry" "${HEADED_ARM_CLAUDE_CLI:-claude}" || exit 2
 
-# launch_cmd <session> <doc> -- the command line printed for an operator to
-# paste. No launcher runs for it, so the chief's durable launch
-# row is written by the command itself (record-launch.sh, then claude), never
-# when the line is merely printed -- a row for a chief nobody started would
-# be indistinguishable from a real one. The row carries the mode/source/
-# autocompact resolved above, the same values the claude flags below carry.
-# `;` not `&&`: a row that cannot be written must not stop the chief.
-# An --arm chief is launched by headed-arm.sh, which writes its own row; the
-# line printed beside it is informational and is not pasted.
-# The line opens with `cd <himmel checkout> && { ...; }` because the
-# plugin prints it to an operator sitting in a FOREIGN repo, and the
-# chief must start in himmel for its project hooks and GO gate. The group
-# keeps a failed cd from falling through to claude in the wrong directory.
 launch_cmd() {
-    # The printed chief line carries the `console` plugin profile
-    # (--settings), like the armed launch; fails closed (no profile, no line).
     local console_settings
-    console_settings=$(bash "$HERE/../../lanes/profile-settings.sh" console) \
+    console_settings=$(bash "$HERE/../../lanes/profile-settings.sh" chief) \
         || { err "the console plugin profile did not resolve; refusing to print a full-plugin-set console launch"; exit 2; }
-    # Only the profile's MCP servers (--strict-mcp-config), as the
-    # armed launch does; the flags sit between --model and --autocompact.
     local console_mcp mcp_flags=""
-    console_mcp=$(bash "$HERE/../../lanes/profile-settings.sh" console --mcp-config) \
+    console_mcp=$(bash "$HERE/../../lanes/profile-settings.sh" chief --mcp-config) \
         || { err "the console MCP allowlist did not resolve; refusing to print a console launch with every user-level MCP server"; exit 2; }
     [ -z "$console_mcp" ] || mcp_flags="$(printf -- '--mcp-config %q --strict-mcp-config ' "$console_mcp")"
-    # himmel's 1 KB chief brief replaces the dropped i-have-adhd plugin.
     local chief_brief
     chief_brief="$(cd "$HERE/../../.." && pwd)/docs/handover/chief-adhd-brief.md"
     [ -f "$chief_brief" ] || { err "the chief brief $chief_brief is missing; refusing to print a chief launch without it"; exit 2; }
@@ -1218,9 +983,6 @@ launch_cmd() {
     # launch-guard-ok: printed hint, not an exec
     claude_cmd="$(printf '%s claude --settings %q --model %q %s--append-system-prompt-file %q --autocompact %s -n %s "load %s and continue"' \
         "$CHIEF_LAUNCH_ENV" "$console_settings" "$launch_model" "$mcp_flags" "$chief_brief" "$console_autocompact" "$1" "$2")"
-    # No launcher binds a pasted chief on the bus, so the line runs claude
-    # through chief-bus-exec.sh, which registers and binds it first; a line
-    # pasted after that file is gone runs claude directly.
     local bus_opt=0
     console_bus_opted_in || bus_opt=$?
     [ "$bus_opt" -ne 2 ] || err "WARN the console bus profile probe failed ($bus_probe_out); the printed console line runs claude unbound"
@@ -1235,14 +997,6 @@ launch_cmd() {
         "$claude_cmd"
 }
 
-# _console_sha256_8 <string> -- first 8 hex chars of sha256(<string>). Small
-# per-script helper, matching the repo's own convention of duplicating this
-# rather than centralizing it (already inlined the same way in
-# queue-lock.sh's _ql_digest_of, artifact-sync.sh's sha256_of, and
-# arm-resume.sh). Fails closed (exit 2, alongside this script's other
-# unresolved-root/tooling cases) rather than silently falling back to an
-# unhashed or truncated root, which would reopen the exact collision this
-# digest exists to prevent.
 _console_sha256_8() {
     if command -v sha256sum >/dev/null 2>&1; then
         printf '%s' "$1" | sha256sum | cut -d' ' -f1 | cut -c1-8
@@ -1254,32 +1008,13 @@ _console_sha256_8() {
     fi
 }
 
-# Two chiefs under DIFFERENT $HANDOVER_DIR roots that happen
-# to agree on slug/bucket/prefix/date/letter/name would otherwise collide on
-# the same signal/log path — touching one chain's signal could arm the
-# other's successor. Folding a digest of the RESOLVED, CANONICALIZED root
-# into the chain dir name fixes that; canonicalizing first (via the same
-# _arm_realpath already used to normalize the root elsewhere) means two
-# spellings of one root (a symlink alias, a trailing slash) still digest
-# identically instead of splitting one chain's history in two.
 root_canon="$(_arm_realpath "$root")"
 root_digest="$(_console_sha256_8 "$root_canon")"
 
-# _console_group_or_world_writable <dir> -- true if <dir>'s own permission
-# bits allow group or other write. console_workdir_ensure only ever validates the CHILD it creates
-# ($XDG_RUNTIME_DIR/himmel-chief); it never checks the PARENT
-# ($XDG_RUNTIME_DIR itself). Unix permission semantics mean write access to
-# a directory controls its entries regardless of the entries' own
-# permissions (absent a sticky bit, which /tmp has but an arbitrary
-# XDG_RUNTIME_DIR is not guaranteed to), so a group- or world-writable
-# parent lets another local user swap the child out from under this
-# process even after the child passed its own validation. A separate
-# helper (rather than folding this into console_workdir_ensure) keeps that
-# already-tested function's exact error-message wording untouched.
 _console_group_or_world_writable() {
     local mode
     mode=$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null)  # gnu-ok: GNU stat -c is paired with the BSD stat -f fallback on this same line
-    [ -n "$mode" ] || return 0  # unreadable bits: fail closed, treat as writable so the caller falls back
+    [ -n "$mode" ] || return 0
     local oth="${mode: -1}" grp="${mode%?}"
     grp="${grp: -1}"
     case "$oth$grp" in
@@ -1288,75 +1023,29 @@ _console_group_or_world_writable() {
     esac
 }
 
-# The default work dir is a PREDICTABLE path
-# (${TMPDIR:-/tmp}/himmel-chief-<uid>) another local user could pre-create
-# — as a directory they own, or as a symlink elsewhere — before this
-# process's first run; `mkdir -p` silently accepts an existing directory
-# regardless of who made it or what it actually resolves to. Prefer
-# $XDG_RUNTIME_DIR/himmel-chief (already a per-user 0700 directory on
-# systemd hosts) when it is set AND already owned by this uid AND not
-# itself group- or world-writable; otherwise fall back to the uid-qualified
-# /tmp path. Modeled directly on headed-arm.sh's LOCKDIR hardening:
-# `-L` before `-d` before `-O` (plain test operators, no
-# stat/uid comparison needed), then a stat-based permission-bit check for
-# the GNU/BSD split. Exit 3 is a new, distinct code for this whole class of
-# refusal — never conflated with the exit-1 usage errors or the exit-2
-# unresolved-root/tooling errors above.
 if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] && [ -O "$XDG_RUNTIME_DIR" ] \
     && ! _console_group_or_world_writable "$XDG_RUNTIME_DIR"; then
     _console_default_workdir="$XDG_RUNTIME_DIR/himmel-chief"
 else
     _console_default_workdir="${TMPDIR:-/tmp}/himmel-chief-$(id -u)"
 fi
-# CHIEF_WORK_DIR is a durable test/operator seam, not an escape hatch from
-# this hardening: an override is exactly as reachable by another local user
-# guessing or being told the path as the default is, so it goes through the
-# SAME validation rather than being trusted outright.
 workdir="${CHIEF_WORK_DIR:-$_console_default_workdir}"
 
-# _console_dir_component_unsafe <dir> -- true if <dir> is group- or
-# world-writable AND (lacks the sticky bit OR the sticky bit is present but
-# <dir> is owned by neither root nor us). console_workdir_ensure (below) validates only $workdir
-# itself, in every one of its three origins -- the XDG_RUNTIME_DIR default,
-# a CHIEF_WORK_DIR override, or the TMPDIR fallback. The XDG_RUNTIME_DIR
-# case alone got a parent check (the `if` above deciding whether to prefer
-# it); the override and TMPDIR-fallback parents would be left
-# unchecked, so another local user with write access to either parent could
-# still swap the (already-validated) work dir out from under this process,
-# same as the XDG_RUNTIME_DIR case. A sticky bit changes that: it restores
-# per-entry protection inside an otherwise world-writable directory -- but
-# ONLY against users who are neither the entry's owner, the directory's
-# owner, nor root; the directory's OWNER can still rename/unlink entries
-# inside their own directory regardless of the sticky bit, so a sticky directory owned by an attacker is not
-# actually safe -- the exemption must also require the directory itself be
-# owned by root or by us. This is exactly what makes plain /tmp (mode 1777,
-# root-owned) a safe TMPDIR-fallback parent despite being world-writable,
-# and is why the plain group/world-writable check the XDG_RUNTIME_DIR
-# preference above uses needs no such exemption (XDG_RUNTIME_DIR is never
-# expected to need a sticky-bit exception: a systemd-provided one is 0700,
-# and an operator-provided one is a config choice, not a shared temp dir).
 _console_dir_component_unsafe() {
     local owner
     owner=$(stat -c %u "$1" 2>/dev/null || stat -f %u "$1" 2>/dev/null)  # gnu-ok: GNU stat -c is paired with the BSD stat -f fallback on this same line
-    [ -n "$owner" ] || return 0  # unreadable owner: fail closed, treat as unsafe
+    [ -n "$owner" ] || return 0
     if [ "$owner" != "0" ] && [ "$owner" != "$(id -u)" ]; then
-        # An attacker-owned
-        # directory is unsafe REGARDLESS of its current permission bits --
-        # its owner can chmod it to add write access (or already has owner
-        # write access even at e.g. mode 0755) at any point after this
-        # check runs, so ownership by neither root nor us is disqualifying
-        # on its own, before even looking at group/world-writable bits.
         return 0
     fi
     local mode
-    # #1413: BSD %Lp drops the sticky bit (/tmp -> 777); %Mp%Lp keeps it (1777), like GNU %a.
     mode=$(stat -c %a "$1" 2>/dev/null || stat -f %Mp%Lp "$1" 2>/dev/null)  # gnu-ok: GNU stat -c is paired with the BSD stat -f fallback on this same line
-    [ -n "$mode" ] || return 0  # unreadable bits: fail closed, treat as unsafe
+    [ -n "$mode" ] || return 0
     local oth="${mode: -1}" grp="${mode%?}"
     grp="${grp: -1}"
     case "$oth$grp" in
-        *2*|*3*|*6*|*7*) : ;;  # group/world-writable -- fall through to the sticky check
-        *) return 1 ;;  # trusted owner, not group/world-writable: safe
+        *2*|*3*|*6*|*7*) : ;;
+        *) return 1 ;;
     esac
     local sticky=0
     if [ "${#mode}" -ge 4 ]; then
@@ -1364,18 +1053,9 @@ _console_dir_component_unsafe() {
             1|3|5|7) sticky=1 ;;
         esac
     fi
-    [ "$sticky" -eq 1 ] && return 1  # trusted owner + sticky: non-owners can't rename/unlink our entry: safe
-    return 0  # trusted owner but group/world-writable without sticky: other non-owning local users could tamper
+    [ "$sticky" -eq 1 ] && return 1
+    return 0
 }
-# _console_ancestor_unsafe <dir> -- true if <dir> or any of its existing
-# ancestors is unsafe per _console_dir_component_unsafe. Checking only the immediate parent leaves the
-# REST of the ancestor chain unchecked -- a local user with write access to
-# a GRANDPARENT (or higher) can rename/replace that ancestor, substituting
-# the entire subtree beneath it (including an immediate parent that, in
-# isolation, looks perfectly safe), so every existing ancestor up to the
-# filesystem root must be checked, not just the nearest one. A non-existent
-# ancestor is skipped (mirroring the existing single-parent check): `mkdir -p`
-# will create it, and its own ancestors are still walked and checked.
 _console_ancestor_unsafe() {
     local d="$1" prev=""
     while [ "$d" != "$prev" ]; do
@@ -1387,51 +1067,18 @@ _console_ancestor_unsafe() {
     done
     return 1
 }
-# The ancestor walk is a
-# lexical `dirname` loop -- on a RELATIVE workdir (e.g. CHIEF_WORK_DIR=work)
-# `dirname` stops at "." after one step ("." is its own dirname), so only the
-# current working directory itself is ever checked, never anything above it.
-# Canonicalizing to an absolute path first (the same _arm_realpath already
-# used to normalize the handover root above) makes the walk always reach the
-# real filesystem root regardless of how workdir was spelled.
 _console_workdir_abs="$(_arm_realpath "$workdir")"
 _console_workdir_parent="$(dirname "$_console_workdir_abs")"
 if _console_ancestor_unsafe "$_console_workdir_parent"; then
     err "refusing to use work dir '$workdir' — its parent directory '$_console_workdir_parent' (or an ancestor of it) is group- or world-writable without adequate sticky-bit/ownership protection, so another local user could replace it out from under this process"
     exit 3
 fi
-# Ancestor validation above runs
-# against the CANONICALIZED path, so every use below this point (creation,
-# chain_dir) must use that path rather than the ORIGINAL $workdir spelling -- if a symlink
-# in one of workdir's own path components resolved to a safe tree at
-# validation time, an attacker could repoint that symlink before the actual
-# create/access below, and the two would silently diverge. Adopting the
-# already-validated canonical path for every subsequent use closes that
-# window: what was checked is exactly what gets used. This MUST run before
-# the reassignment below: `realpath -m` resolves a symlink at $workdir's own
-# last component away entirely, so console_workdir_ensure's own -L check
-# would never see it once $workdir has already been replaced by its
-# resolved form (case 27's pre-created-symlink-as-workdir regression).
 if [ -L "$workdir" ]; then
     err "refusing to use work dir '$workdir' — it is a SYMLINK, so this process does not control what it actually resolves to"
     exit 3
 fi
 workdir="$_console_workdir_abs"
 
-# _console_mkdir_chain_safe <dir> -- create <dir> and every missing ancestor
-# ONE COMPONENT AT A TIME (never a single `mkdir -p`), validating ownership
-# of each component the instant it exists -- whether because this call just
-# created it or because it was already there. `_console_ancestor_unsafe` above only walks EXISTING
-# ancestors -- a missing one is skipped on the assumption that `mkdir -p`
-# will create it safely -- but `mkdir -p` silently adopts any ancestor an
-# attacker races into existence between that walk and this create step, with
-# NO ownership check of its own, and that attacker-owned ancestor can later
-# be used to replace the whole subtree beneath it. Building the chain
-# top-down with plain `mkdir` (no -p) closes the window: each `mkdir` either
-# succeeds (so this process owns the new directory, created at mode 0700 --
-# unconditionally safe) or fails because the component already exists, in
-# which case it is validated exactly like a pre-existing ancestor before
-# anything is created beneath it.
 _console_mkdir_chain_safe() {
     local target="$1" prefix="$1" p
     local -a missing=()
@@ -1440,21 +1087,10 @@ _console_mkdir_chain_safe() {
         prefix="$(dirname "$prefix")"
         [ "$prefix" = "/" ] && break
     done
-    # The scan above just stops at the first EXISTING directory and hands it to
-    # the create loop below as a trusted base -- but "existing" only means
-    # existing NOW, at scan time, not at the time the OUTER ancestor-unsafe
-    # walk (which ran before this function was ever called) last looked. An
-    # attacker who races a brand-new ancestor into existence in that window
-    # becomes this scan's stopping point and would otherwise never be
-    # checked at all. Re-running the same ancestor walk against it here --
-    # right before it is trusted -- closes that window.
     if _console_ancestor_unsafe "$prefix"; then
         err "refusing to use work dir '$target' — its ancestor '$prefix' (or one above it) is unsafe, and appeared after the initial check ran"
         exit 3
     fi
-    # `${missing[@]+...}` -- `missing` is empty whenever the work
-    # dir already exists, and bash < 4.4 (macOS 3.2) aborts a bare
-    # "${missing[@]}" of an empty array under `set -u`.
     for p in ${missing[@]+"${missing[@]}"}; do
         # shellcheck disable=SC2174
         if ! mkdir -m 0700 "$p" 2>/dev/null; then
@@ -1465,18 +1101,6 @@ _console_mkdir_chain_safe() {
         fi
     done
 }
-# console_workdir_ensure <dir> -- create at 0700 if absent, then ALWAYS
-# validate what actually exists at $d afterward -- never return early on a
-# bare mkdir success. `mkdir -p` is a documented no-op on a path that already
-# exists (including one whose last component is a symlink resolving to a
-# directory), so a hostile dir/symlink planted in the TOCTOU window between
-# the existence check below and the mkdir call would otherwise be silently
-# trusted; falling through into the same checks a pre-existing directory gets
-# closes that race, since -L/-O/permission-bits are evaluated on whatever is
-# actually at $d now, not on what mkdir believes it created. This is also why
-# a passing directory is never chmod'd here: fixing up an existing hostile
-# dir's mode would let it pass while the attacker still owns it, laundering
-# exactly the thing this check exists to catch.
 console_workdir_ensure() {
     local d="$1"
     if [ ! -e "$d" ] && [ ! -L "$d" ]; then
@@ -1511,16 +1135,7 @@ console_workdir_ensure() {
 }
 console_workdir_ensure "$workdir"
 
-# Namespaced by chain identity (slug+bucket+root digest), NOT just session
-# name: the session name is keyed on <PREFIX>-nextleg-<date><letter>-<name>
-# only (the established, fleet-wide convention — out of scope to change), so
-# two chains that differ just by bucket, or just by handover root, but share
-# everything else would otherwise collide on the SAME signal/log path and
-# touching one chain's signal could arm the other's successor.
 chain_dir="$workdir/${slug}-${bucket}-${root_digest}"
-# 10# forces base-10: DEADLINE_MIN passed the digits-only check above, but a
-# leading zero (e.g. "08") is otherwise read as octal in arithmetic context,
-# and 8/9 are not valid octal digits.
 deadline_epoch=$(( $(date +%s) + 10#$DEADLINE_MIN * 60 ))
 template_dir="${CHIEF_TEMPLATE_DIR:-$repo/docs/handover}"
 console_template="$template_dir/chief-template.md"
@@ -1544,7 +1159,6 @@ seed_standing_rules() {
     rm -f "$tmp"
 }
 
-# --- new --------------------------------------------------------------
 cmd_new() {
     [ -f "$console_template" ] || { err "missing template $console_template"; exit 2; }
 
@@ -1572,14 +1186,6 @@ cmd_new() {
 
     mkdir -p "$state_dir"
     seed_standing_rules
-    # Claim a letter by ATOMIC EXCLUSIVE CREATE, never scan-then-create (the
-    # repo's own convention — see headed-arm.sh): two
-    # concurrent `new` runs racing a plain find_free_letter could both pick
-    # the same free letter, and the second would truncate the first's doc
-    # before either took its queue lock. `set -C` (noclobber) makes `: >`
-    # refuse an existing target instead of overwriting it; on a collision
-    # (either a real pre-existing doc or a losing race) this advances to the
-    # next letter rather than failing.
     local letter="A" doc create_error claimed=0
     set -C
     while :; do
@@ -1592,8 +1198,6 @@ cmd_new() {
             claimed=1
             break
         fi
-        # Only an existing document (or symlink reserved by another caller)
-        # is a collision. Other failures must keep their actual diagnostic.
         if [ ! -f "$doc" ] && [ ! -L "$doc" ]; then
             set +C
             err "could not create console doc $doc: $create_error"
@@ -1604,16 +1208,10 @@ cmd_new() {
     set +C
     [ "$claimed" -eq 1 ] || { err "all letters A-Z, AA-ZZ (past ZZ) are taken for today's '$name' console in $state_dir"; exit 1; }
     local session="${prefix}-nextleg-${date}${letter}-${name}"
-    # The Telegram inbox, resolved here (same default as
-    # arm-resume.sh / bus.ts) so step 10/11 print a literal, runnable path.
     local inbox="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/${session}.md"
     local fill_signal="$chain_dir/sig-$session"
     local log="$chain_dir/launch-$session.log"
 
-    # Resolve the launch line (and so the chief profile) BEFORE
-    # the lock and the render, as cmd_next does before clearing its cleanup
-    # trap: a profile refusal must leave neither a rendered doc nor a held lock.
-    # The doc claimed above is still the empty placeholder, so remove it.
     local launch_rc=0
     launch_line=$(launch_cmd "$session" "$doc") || launch_rc=$?
     if [ "$launch_rc" -ne 0 ]; then
@@ -1625,35 +1223,12 @@ cmd_new() {
     echo "session: $session"
     echo "kit: $kit"
 
-    # The lock is what makes a chief single-writer — starting one without
-    # it is exactly the failure the lock exists to prevent. Abort before the
-    # launch line and before any arm; the written doc is left in place
-    # (harmless — a later `new` bumps the letter, and the letter claim above
-    # already reserved it regardless of what happens here).
-    #
-    # Acquired BEFORE the render (not after, as earlier rounds had it): the
-    # token this prints is embedded into the document itself via
-    # {{RELEASE_TOKEN}}, so ACTION ZERO can adopt it from the doc it already
-    # loaded instead of depending on operator scrollback — and on --arm,
-    # nothing else could ever have delivered it to the launched chief at
-    # all (do_arm's own argv carries no token, and the per-session
-    # token file is keyed to THIS process, not the one `--arm` launches).
-    # Only stdout is captured (not stderr): queue-lock.sh's own diagnostics
-    # ("stderr says which" on a takeover) still stream live; only the
-    # release-token line needs to reach the render. Printed back out below,
-    # in the same position this contract has always used, so nothing is
-    # silently swallowed.
     local lock_out release_token
     if ! lock_out="$(HANDOVER_DIR="$root" QUEUE_LOCK_ON_BEHALF=1 bash "$repo/scripts/handover/queue-lock.sh" acquire "$doc")"; then
         err "WARNING queue-lock acquire failed for $doc — refusing to launch without the lock (doc left in place)"
         exit 1
     fi
     release_token="$(printf '%s\n' "$lock_out" | sed -n 's/^release-token: //p')"
-    # Acquire now prints the token backticked
-    # ("release-token: `<token>`"), so this extraction would otherwise embed
-    # the backticks into {{RELEASE_TOKEN}} too -- strip a matched pair.
-    # Tolerates the pre-2910 bare form too -- a no-op when there are no
-    # backticks to strip.
     release_token="${release_token#\`}"
     release_token="${release_token%\`}"
     if [ -z "$release_token" ]; then
@@ -1697,11 +1272,6 @@ $(declared_release_line)" \
     fi
 }
 
-# --- next -------------------------------------------------------------
-
-# resolve_predecessor -- print the predecessor doc path, per the precedence
-# in the header: --doc, CHIEF_DOC, today's highest letter, else the
-# newest <PREFIX>-nextleg-*-<NAME>.md by name sort.
 resolve_predecessor() {
     if [ -n "$DOC_ARG" ]; then
         printf '%s' "$DOC_ARG"
@@ -1711,9 +1281,6 @@ resolve_predecessor() {
         printf '%s' "$CHIEF_DOC"
         return 0
     fi
-    # Bijective base-26 letters ("AA" < "B" lexically, even though AA is the
-    # LATER letter) break a plain name sort: rank candidates by letter_value,
-    # never by string comparison.
     local cand best_cand="" best_val=0 base stem letter_part val
     for cand in "$state_dir/${prefix}-nextleg-${date}"*"-${name}.md" "$state_dir/${prefix}-nextleg-${date}"*"-${old_name}.md"; do
         [ -f "$cand" ] || continue
@@ -1734,16 +1301,6 @@ resolve_predecessor() {
         fi
     done
     [ -n "$best_cand" ] && { printf '%s' "$best_cand"; return 0; }
-    # Glob instead of `find -maxdepth` (GNU-only). Unlike the same-day scan
-    # above, this crosses dates, so a plain name sort would still be right
-    # for the date part (ISO sorts lexically) but wrong for the letter part
-    # for the same AA-vs-B reason — build a composite date+numeric-letter key
-    # and compare THAT, never the raw filename. An unmatched glob expands to
-    # the literal pattern (no nullglob here), so each candidate is
-    # existence-checked before it can win. The directory and name stay
-    # QUOTED and only the wildcard is bare: building the whole pattern into
-    # one variable and leaving `$pattern` unquoted word-splits on IFS (a
-    # space in the handover root, say) before globbing ever runs.
     local newest="" newest_key="" prefix_part cdate cletter key
     for cand in "$state_dir/${prefix}-nextleg-"*"-${name}.md" "$state_dir/${prefix}-nextleg-"*"-${old_name}.md"; do
         [ -f "$cand" ] || continue
@@ -1768,10 +1325,6 @@ resolve_predecessor() {
     printf '%s' "$newest"
 }
 
-# The text of every bucket decisions file a decisions: line names
-# (specs/decisions/chief-decisions-<date>.md, relative to the bucket), one
-# after another. Fails when the line names none, or one is not a readable file.
-# Args: line, bucket dir.
 decisions_files_text() {
     local line="$1" dir="$2" f n=0
     while IFS= read -r f; do
@@ -1782,20 +1335,9 @@ decisions_files_text() {
     [ "$n" -gt 0 ]
 }
 
-# A decisions: line keeps every operator ruling when it names a bucket
-# decisions file and every numbered "(N) " entry of the predecessor's line, and
-# of the decisions files that line names, is found verbatim in the outgoing line
-# or the files it names, as a whole entry: an entry runs to the next "(N) " or
-# the end of its line, so a heading in a decisions file is part of no entry and
-# a ruling with words appended is not the ruling. Fails closed: an
-# unreadable file or no numbered entry fails, and the first entry not found is
-# printed to stderr.
-# Args: predecessor line, outgoing line, bucket dir.
 decisions_kept_verbatim() {
     local prev="$1" out="$2" dir="$3" have need
     have="$(decisions_files_text "$out" "$dir")" || return 1
-    # A spilled line, numbered or not, is kept whole in a file the outgoing line
-    # names, or by the pointer to it carried unchanged.
     [ "$prev" != "$out" ] || return 0
     printf '%s\n' "$have" | sed -n 's/^decisions:[[:space:]]*//p' | grep -Fx -e "$prev" >/dev/null && return 0
     need="$prev"
@@ -1827,15 +1369,6 @@ decisions_kept_verbatim() {
         ' <(printf '%s\n%s\n' "$out" "$have") <(printf '%s\n' "$need")
 }
 
-# Refuse a handover whose <field>: Live-state line is missing or a
-# placeholder (for `decisions:`, also shorter or, once the predecessor's names
-# a decisions file, any length, unless decisions_kept_verbatim)
-# where the doc the outgoing chief itself succeeded (named on its first line)
-# had a real one, unless its Results carry a `<MARKER>: <reason>` bullet. No
-# predecessor, or one without a real line, passes. `priority:` shrinks as its
-# keys ship, so it is held to presence only, and a PRIORITY-PRUNE bullet
-# (priority-prune.sh --apply) also exempts it.
-# Args: field, drop marker, outgoing doc, outgoing Live state.
 check_live_line_kept() {
     local field="$1" marker="$2" outgoing="$3" live="$4" prev_name prev_doc prev_line out_line why="" prune=""
     [ "$field" != priority ] || prune="|PRIORITY-PRUNE"
@@ -1858,7 +1391,6 @@ check_live_line_kept() {
                why="$(decisions_kept_verbatim "$prev_line" "$out_line" "$(dirname "$outgoing")" 2>&1 >/dev/null)" && return 0
            fi ;;
     esac
-    # a here-string, not a pipe: `grep -q` quits at the first match, and under pipefail the writer's SIGPIPE would read as no match
     grep -Eq "^- .*($marker$prune):[[:space:]]*[^[:space:]<]" <<< "$(awk '$0 == "## Results" { f = 1; next } f && /^## / { f = 0 } f' "$outgoing")" && return 0
     err "refusing to hand over: the $field: line in $outgoing is missing, a placeholder, shorter than its predecessor's or drops one of its rulings ($prev_name):"
     err "  predecessor: $field: $prev_line"
@@ -1868,15 +1400,10 @@ check_live_line_kept() {
     return 1
 }
 
-# The body of a doc's `## Current direction` block, without its `>` guidance lines.
-# Args: doc.
 direction_block() {
     awk '$0 == "## Current direction" { f = 1; next } f && /^## / { exit } f && !/^>/' "$1"
 }
 
-# Refuse a handover whose outgoing doc has no real `## Current direction` block:
-# absent, empty, `none`, or only a `<...>` placeholder.
-# Args: outgoing doc.
 check_direction_real() {
     local body first
     body="$(direction_block "$1")"
@@ -1897,7 +1424,6 @@ check_direction_companions() {
     results="$(awk '$0 == "## Results" { f = 1; next } f && /^## / { f = 0 } f' "$doc")"
     ! grep -Eq "^- .*DIRECTION-COMPANION-LOST:[[:space:]]*[^[:space:]<]" <<< "$results" || return 0
     base="$(dirname "$doc")"
-    # a here-string, not a pipe: `grep -m 1` quits at the first match, and under pipefail the writer's SIGPIPE blanked the pointer
     pointer="$(grep -m 1 '^Full original text' <<< "$body")" || pointer=""
     if [ -z "$pointer" ]; then
         for f in "$base"/specs/decisions/chief-direction-*.md; do
@@ -1923,14 +1449,8 @@ check_direction_companions() {
     return 1
 }
 
-# Refuse a handover whose `workers:` line has no worker span while a non-lockless manifest worker holds a queue lock,
-# so the successor never gets `workers: none`; each is named with the live-state.sh command the chief fills it with
-# (this check fills no nonce; carry_live_workers seeds a live worker that has no span or a well-formed NONCE-UNKNOWN span).
-# A `<...>` placeholder, an absent line, an absent, unreadable or empty manifest, and rows with no held lock (not 11/12) pass.
-# Args: outgoing doc, outgoing Live state.
 check_workers_listed() {
     local doc="$1" live="$2" key=workers value rows label ldoc rc named="" cmd="" NL=$'\n'
-    if ! printf '%s\n' "$live" | awk '/^workers:/ { f = 1 } END { exit !f }' && legacy_names_on; then key=legs; fi
     printf '%s\n' "$live" | awk -v k="$key:" 'index($0, k) == 1 { f = 1 } END { exit !f }' || return 0
     value="$(seeded_live_field "$live" "$key")"
     case "$value" in "<"*) return 0 ;; esac
@@ -1957,11 +1477,6 @@ EOF
     return 1
 }
 
-# Refuse a handover while an open PR maps to no live worker record and to no hold
-# on the outgoing `queue:` line (orphan-pr-check.sh); every orphan is named. An
-# unreadable PR list (exit 3) or failed check never refuses (fail-open, no deadlock): it is
-# said on stderr and carried into the HANDOFF as orphan_gate_note; only exit 1 refuses.
-# Args: outgoing doc.
 orphan_gate_note=""
 check_no_orphan_pr() {
     local orphans rc=0
@@ -2002,16 +1517,11 @@ owed_section() {
     fi
     [ -n "$rows" ] || { printf 'Every row of %s/owed.jsonl is closed.\n' "$1"; return 0; }
     printf 'Open rows of %s/owed.jsonl; close each with a key, sha or decision id (chief-sections/owed.md):\n\n' "$1"
-    # the unit separator, not a tab: read collapses a run of whitespace separators, and the key column may be empty
     while IFS=$'\037' read -r id kind epoch key chief text; do
         printf -- '- %s %s, owed since %s by %s%s: %s\n' "$id" "$kind" "$(date -u -d "@$epoch" +%Y-%m-%dT%H:%MZ 2>/dev/null || printf '%s' "$epoch")" "$chief" "${key:+ (key $key)}" "$text"  # gnu-ok: the chief kit is Linux-only; swallow-ok: an epoch date cannot format prints the epoch itself
     done < <(printf '%s\n' "$rows" | awk -F'\t' -v OFS=$'\037' '{ $1 = $1; print }')
 }
 
-# The verbatim quote of every `OPERATOR ... (verbatim): "<quote>"` (or '<quote>')
-# Results bullet of a doc, one per line. A quote ends at the first matching
-# quote mark not followed by a letter or digit, so an apostrophe inside is kept.
-# Args: doc.
 verbatim_rulings() {
     awk '
         $0 == "## Results" { f = 1; next }
@@ -2026,10 +1536,6 @@ verbatim_rulings() {
         }' "$1"
 }
 
-# Refuse a handover when an operator ruling quoted verbatim in the outgoing
-# Results is on neither the outgoing `decisions:` line nor a decisions file
-# that line names; every missing ruling is named.
-# Args: outgoing doc, outgoing Live state.
 check_rulings_recorded() {
     local outgoing="$1" live="$2" line hay q absent=""
     line="$(printf '%s\n' "$live" | sed -n 's/^decisions:[[:space:]]*//p' | head -n 1)"
@@ -2045,9 +1551,6 @@ check_rulings_recorded() {
     return 1
 }
 
-# The chain order of <doc dir>/focus-chains.json as one line; nothing when the
-# file is absent or unreadable.
-# Args: dir.
 chain_order_line() {
     [ -f "$1/focus-chains.json" ] || return 0
     python3 -c '
@@ -2056,9 +1559,6 @@ names = [c.get("name", "") for c in json.load(open(sys.argv[1], encoding="utf-8"
 print("Chain order (focus-chains.json): " + "; ".join(n for n in names if n))' "$1/focus-chains.json" 2>/dev/null || true  # swallow-ok: an unreadable chains file leaves the block as the console wrote it
 }
 
-# Report the whole-span `<...>` placeholders still in a HANDOFF's facts header
-# and start section (the Operator line, the root-sweep locks).
-# Args: handoff file.
 cap_lines() {
     awk -v max="$1" -v w="$2" -v ptr="$3" '
         NF == 0 { next }
@@ -2075,12 +1575,6 @@ report_handoff_placeholders() {
     printf '%s\n' "$left" | sed 's/^/  /' >&2
 }
 
-# A decisions: line over CHIEF_DECISIONS_SPILL_BYTES (default 4096) is written
-# byte for byte to a fresh specs/decisions/chief-decisions-<date>[-N].md under
-# <dir>, and a one-line pointer naming it, and every decisions file the line
-# names, is printed instead, so the successor's handover still finds each ruling
-# verbatim (decisions_kept_verbatim). A failed write prints the line unchanged.
-# Args: decisions line, dir, predecessor name.
 spill_decisions() {
     local line="$1" dir="$2" from="$3" base rel n=1 bytes names
     bytes="$(printf '%s' "$line" | wc -c | tr -d ' ')"
@@ -2097,13 +1591,6 @@ spill_decisions() {
     fi
 }
 
-# One dated history file per `next` run: what the seeded doc leaves out of its
-# queue and tracker lines is appended here byte for byte under a title,
-# so the doc stays one Read (decision 645) and nothing is lost. The first call creates
-# <dir>/specs/decisions/chief-history-<date>[-N].md and names it in HIST_REL; call it
-# directly, never inside $(...), or HIST_REL is lost. A failed write returns 1 and the
-# caller seeds the line whole.
-# Args: dir, title, text.
 HIST_REL=""
 hist_file_append() {
     local dir="$1" title="$2" text="$3" base rel n=1
@@ -2117,9 +1604,6 @@ hist_file_append() {
     printf '## %s\n\n%s\n\n' "$title" "$text" >> "$dir/$HIST_REL" 2>/dev/null
 }
 
-# The newest segment of a `queue:` value: everything before the first ` || (<LETTERS>) `,
-# ` || (<LETTERS> <time>; ...)` or ` || prior <LETTERS> queue:`, the markers an earlier
-# chief's segment starts with. Prints the whole value when it has one segment. Arg: queue value.
 queue_newest_segment() {
     printf '%s\n' "$1" | awk '{ if (match($0, / \|\| (\([A-Z][A-Z]?[ )]|prior [A-Z][A-Z]? queue:)/)) print substr($0, 1, RSTART - 1); else print }'
 }
@@ -2143,9 +1627,6 @@ queue_segment_owed() {
     return 1
 }
 
-# The pinned head of a `tracker:` value: everything before the first ` — older:` or
-# ` — was:`, the history tails. The head, which holds the operator sentence of
-# decision 286, is returned byte for byte. Arg: tracker value.
 tracker_head() {
     printf '%s\n' "$1" | awk '{
         a = index($0, " — older:"); b = index($0, " — was:")
@@ -2154,24 +1635,6 @@ tracker_head() {
     }'
 }
 
-# The Current direction block, shortened to an index of one reading line per ruling, with the
-# full text of every ruling kept byte for byte in companion files that the line of the
-# result beginning "Full original text" names (the successor must read them in its first turn;
-# the index alone is not the rulings). Each index line keeps its who, date, decision numbers
-# (every one the header names, ranges expanded, and every one the reading names as "decision N"
-# or as a bare "NNN:" item) and a one-line reading; the operator quote of a ruling whose
-# verbatim file exists under <dir>/specs/decisions is left to that file. A line not marked
-# BINDING says so (carry, standing, not marked binding). The reading is cut at a sentence or word so
-# the index fits CHIEF_DIRECTION_BUDGET_BYTES (default 12000): the newest 40 lines get
-# twice the share of the older ones, at least 40 bytes (80 for the newest). A line of another
-# shape keeps its start, at least 100 bytes. A line directly under an OPERATOR or CHIEF line (no
-# blank line between) belongs to that ruling: it joins the ruling's reading, its decision numbers
-# are listed with the ruling's, and the companions keep it directly under its head. A line an earlier run already shortened stays as
-# it is but counts against the budget; its full text is carried forward from the companion
-# files the earlier note names. The companions are specs/decisions/chief-direction-<date>[-N]-pK.md,
-# each under CHIEF_DIRECTION_PART_BYTES (default 48000, so one Read takes it whole). Returns 1
-# and prints nothing when no line was shortened, 2 when a companion could not be written.
-# Args: block (stdin), dir, date.
 compress_direction() {
     python3 -I -c '
 import glob, os, re, sys
@@ -2306,8 +1769,6 @@ sys.stdout.write(note + "\n\n" + "\n".join(out))
 ' "$1" "${CHIEF_DIRECTION_BUDGET_BYTES:-12000}" "${CHIEF_DIRECTION_PART_BYTES:-48000}" "$2"
 }
 
-# Match the Jira CLI's declaration root, never the chief's arbitrary --bucket.
-# Ambiguous or invalid names stay unseeded; tick/doctor report the disabled wiring.
 declared_release_line() {
     [ -z "$project_dir" ] || return 0
     local release_root="${HIMMEL_RELEASE_STATE_DIR:-$root/$slug/${repo##*/}/release}" path name="" count=0
@@ -2321,10 +1782,6 @@ declared_release_line() {
     printf 'release: %s\n' "$name"
 }
 
-# The shift-spanning Live-state lines `next` copies verbatim into the
-# successor doc; `epics:` and `decisions:` fall back to `none`, and an
-# oversize `decisions:` line is spilled (spill_decisions).
-# Args: live state, successor doc dir, predecessor name.
 carried_live_state() {
     local live="$1" field line
     for field in epics decisions priority versions tracker-plan release rm focus-version focus-plan; do
@@ -2338,17 +1795,10 @@ carried_live_state() {
     done
 }
 
-# The predecessor doc's `residual-must <KEY>` rulings, each once, as bare lines
-# without the `- HH:MM` bullet prefix. next-dispatchable.sh reads them from the
-# chief doc, and the successor starts without the predecessor's Results.
-# Arg: predecessor doc.
 carried_residual_must() {
     sed -nE 's/^[[:space:]]*([-*][[:space:]]+)?([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(residual-must[[:space:]]+(HIMMEL-)?[0-9]{3,5}([^0-9].*)?)$/\3/p' "$1" | awk '!seen[$0]++'
 }
 
-# One per-shift Live-state field of the predecessor, without its `<field>:`
-# prefix: for `workers:`, the whole block tick.sh reads (the wrapped lines up to
-# a blank, `word:`, list-marker, `>` or `#` line). Absent field -> empty.
 seeded_live_field() {
     printf '%s\n' "$1" | awk -v k="$2:" -v block="$({ [ "$2" = legs ] || [ "$2" = workers ]; } && echo 1)" '
         !f && index($0, k) == 1 { f = 1; sub(/^[^:]*:[[:space:]]*/, ""); print; if (!block) exit; next }
@@ -2360,18 +1810,9 @@ seeded_live_field() {
 # shellcheck disable=SC2016  # the backticks in the span pattern are literal
 entry_re='^`[A-Za-z0-9_.-]+:[^`:[:space:]]+:[^`:[:space:]]+:[^`:[:space:]]+`$'
 
-# The `workers:` block `next` seeds: the worker spans whose label or doc stem the
-# successor's fleet manifest still lists (a wrapped worker is off it), plus each
-# `pool-disposition:` line, which the tick reads. The shift prose and the spans of
-# wrapped workers are left out. A span of an open worker is kept even when it is
-# malformed, so the tick reads MALFORMED rather than DRIFT. A manifest that is
-# absent, unreadable or holds a row with no label leaves the block whole: the open
-# set is then unknown.
-# Args: workers block (as seeded_live_field prints it), manifest.
 open_legs_block() {
     local block="$1" manifest="$2" names spans="" span label pools seen=0 NL=$'\n'
     [ -f "$manifest" ] || { printf '%s\n' "$block"; return 0; }
-    # a row with no label cannot be matched to its span: the open set is unknown, so the block stays whole
     names="$(jq -r "$JQ_W"'if any(W[]; (.label // "") == "") then error("row without a label") else W[] | .label, ((.doc // "") | split("/") | last | sub("\\.md$"; "")) end' "$manifest" 2>/dev/null)" \
         || { printf '%s\n' "$block"; return 0; }
     # shellcheck disable=SC2016
@@ -2381,16 +1822,12 @@ open_legs_block() {
         case "$NL$names$NL" in *"$NL$label$NL"*) spans="$spans$span "; seen=1 ;; esac
         if [[ "$span" =~ $entry_re ]]; then seen=1; fi
     done < <(printf '%s\n' "$block" | grep -oE '`[A-Za-z0-9_.-]+:[^`[:space:]]*`')
-    [ "$seen" -eq 1 ] || { printf '%s\n' "$block"; return 0; }  # no worker span (a placeholder or `none`): nothing to trim
+    [ "$seen" -eq 1 ] || { printf '%s\n' "$block"; return 0; }
     pools="$(printf '%s\n' "$block" | grep '^pool-disposition:')" || pools=""  # swallow-ok: no pool-disposition line is the common case
     printf '%s\n' "${spans:-none }" | sed 's/ $//'
     [ -z "$pools" ] || printf '%s\n' "$pools"
 }
 
-# The `last GO:` value without the chain of prior GOs: everything from the first
-# `prior <pr>`, `prior \`<pr>:<sha>\`` or `(prior ...` on, and everything from the
-# second `<pr>:<sha>` item on (items are joined by "; `").
-# Args: last GO value.
 latest_go_only() {
     local v
     v="$(printf '%s\n' "$1" | sed -E 's/(, | )?\(?prior [`0-9#].*$//')"
@@ -2475,9 +1912,6 @@ brief_seed_tokens() (
     echo '#end'
 )
 
-# The nonces are the chief's: never read from the manifest, or from the token record, whose values the chief's key
-# derives. A live worker with no span, or a well-formed NONCE-UNKNOWN span, gets @record when worker-token.sh gen reads
-# state=ok, else its brief's RETASK token, which the chief wrote, when its doc records no SUCCESSION accepted.
 record_usable() {
     local out
     out="$(HANDOVER_DIR="$root" bash "$HERE/../chief-kit/worker-token.sh" gen "$1" 2>/dev/null)" || return 1  # swallow-ok: any state but ok keeps today's NONCE-UNKNOWN or brief seed
@@ -2878,23 +2312,10 @@ superseded_direction_paras() {
         END { flush() }'
 }
 
-# seed_live_fields <doc> <predecessor live state> <predecessor stem> [<predecessor doc>]: replace each
-# `<field>: <...>` placeholder line in the doc's `## Live state` with the
-# predecessor's value, verbatim; a field the predecessor lacks keeps its
-# placeholder. Two exceptions: `workers:` seeds only the open workers
-# (open_legs_block) and `last GO:` only the last GO (latest_go_only). What they
-# leave out is appended byte for byte, under a header naming this run, to
-# <doc dir>/specs/history/chief-live-state-<stem>.md (the file the tick tells a chief
-# to move shift history to, so earlier content survives), named in LS_HISTORY_REF
-# for the HANDOFF; a failed write seeds both whole.
 LS_HISTORY_REF=""
 CHAIN_RENAMED=0
 seed_live_fields() {
     local doc="$1" live="$2" stem="$3" workers go new_legs new_go hdir hfile sep="" wkey=workers
-    # the predecessor's worker line is `workers:`; the pre-rename `legs:` is read only while legacy
-    # names are on, and `workers:` wins when it has both. The successor's own line keeps the
-    # name its template ships.
-    if ! printf '%s\n' "$live" | awk '/^workers:/ { f = 1 } END { exit !f }' && legacy_names_on; then wkey=legs; fi
     workers="$(seeded_live_field "$live" "$wkey")"
     go="$(seeded_live_field "$live" "last GO")"
     new_legs="$(open_legs_block "$workers" "${5:-${doc%.md}.fleet.json}")"
@@ -2916,8 +2337,6 @@ seed_live_fields() {
         LIVE_WORKER_ROWS="$(live_worker_rows "$4" "$(dirname "$4")")"
         new_legs="$(carry_live_workers "$new_legs" "$LIVE_WORKER_ROWS" "$workers" "${6:-}")"
     fi
-    # queue: only the newest segment (queue_newest_segment names the markers of an earlier chief's);
-    # the older ones are kept byte for byte in the dated history file and the line points at it.
     local queue newest seg moved kept
     queue="$(seeded_live_field "$live" queue)"
     newest="$(queue_newest_segment "$queue")"
@@ -2960,12 +2379,6 @@ seed_live_fields() {
     mv "$doc.seed" "$doc"
 }
 
-# ACTION ZERO steps 2-6 run here, so the successor verifies their results
-# instead of spending turns on them. Read-only: the successor acquires its own
-# lock (step 8, --lock-only). The DOC section is dropped, the doc carries its
-# own Live state, and so is C29: it must see the successor's own session,
-# which does not exist yet. A failing run, or one cut at ACTION_ZERO_SECS
-# (default 300), leaves an unavailable line, never stops next.
 precompute_action_zero() {
     local doc="$1" az="${ACTION_ZERO_SCRIPT:-$kit/action-zero.sh}" out arc=0 tb
     tb="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$HERE/../../lib/timeout-bin.sh" 2>/dev/null)" # swallow-ok: no timeout binary = an unbounded run
@@ -2994,16 +2407,12 @@ $(judges_owed_now)" awk '{ print } !d && /^## ACTION ZERO/ { print ""; print ENV
     mv "$doc.az" "$doc"
 }
 
-# The HANDOFF's "Start, plan and design in flight" section: one pointer line per
-# item, built from the listing alone, so no item is ever opened and the cost stays flat.
-# Nothing listed (or nothing readable) writes nothing, not even the heading.
-inflight_rows() { # <directory holding specs/> <days>: mtime TAB path; always runs in a pipeline, so the cd stays local
+inflight_rows() {
     cd "$1/specs" 2>/dev/null || return 0  # swallow-ok: an unreadable source lists nothing
-    # find exits 1 on an absent directory; whatever it did list still counts
     find designs design plans plan proposals proposal -maxdepth 1 -type f -name '*.md' ! -name '*.md.*' -mtime "-$2" 2>/dev/null |  # gnu-ok: BSD find has -maxdepth too
         while IFS= read -r path; do printf '%s\t%s\n' "$(date -r "$path" '+%Y-%m-%d %H:%M')" "$path"; done
 }
-inflight_section() { # <directory holding specs/>
+inflight_section() {
     local cap="${CHIEF_INFLIGHT_CAP:-10}" days="${CHIEF_INFLIGHT_DAYS:-2}" rows total stamp path kind key
     rows="$(inflight_rows "$1" "$days" | sort -r)"
     [ -n "$rows" ] || return 0
@@ -3030,22 +2439,10 @@ cmd_next() {
 
     local predecessor_doc predecessor_base predecessor_stem predecessor_letter predecessor_live_state predecessor_board predecessor_tracker
     predecessor_doc="$(resolve_predecessor)" || { err "no predecessor console doc found under $state_dir for '$name' — pass --doc <path>"; exit 1; }
-    # An explicit --doc / CHIEF_DOC is used as given, with no existence
-    # check inside resolve_predecessor (the auto-discovery branches already
-    # only ever return a path that exists) — a typo with a plausible
-    # basename must not be allowed to happily create a successor and a
-    # HANDOFF for a chief that was never there.
     if [ ! -f "$predecessor_doc" ]; then
         err "predecessor console doc does not exist: $predecessor_doc"
         exit 1
     fi
-    # The predecessor's `## Live state` (nonces, lock
-    # tokens, held queue, last GO) is seeded into the successor's own Live state
-    # below (open workers and the last GO only; the rest goes to the history
-    # file, see seed_live_fields), its one on-disk copy: the HANDOFF only points at it, so
-    # the successor never re-copies authority-bearing state by hand and
-    # `action-zero.sh --render-workers` finds every nonce it keeps. Absent section
-    # -> empty string -> each field falls back to its template placeholder.
     predecessor_live_state="$(awk '
         $0 == "## Live state" { f = 1; print; next }
         f && /^## / { exit }
@@ -3059,18 +2456,13 @@ cmd_next() {
     check_workers_listed "$predecessor_doc" "$predecessor_live_state" || exit 1
     check_no_orphan_pr "$predecessor_doc" || exit 8
     check_owed_ledger "$(dirname "$predecessor_doc")" || exit 9
-    # The outgoing direction rides into the successor doc and the HANDOFF; the
-    # successor's block starts as the predecessor's (a stale one is not detected).
+    check_handoff_items_owed "${predecessor_doc%.md}-HANDOFF.md" "$(dirname "$predecessor_doc")" || exit 11
     local predecessor_direction
     predecessor_direction="$(direction_block "$predecessor_doc" | sed '/./,$!d')"
-    # The chief board's local path rides on the `board:` line
-    # of that Live state; the successor's own Live state starts from it, so it
-    # re-renders the same file.
     predecessor_board="$(printf '%s\n' "$predecessor_live_state" | sed -n 's/^board:[[:space:]]*//p' | head -n 1)"
     case "$predecessor_board" in
         ""|"none yet"*) predecessor_board="none yet — render it locally at ACTION ZERO step 12" ;;
     esac
-    # The roadmap tracker's path rides on `tracker:` the same way.
     predecessor_tracker="$(printf '%s\n' "$predecessor_live_state" | sed -n 's/^tracker:[[:space:]]*//p' | head -n 1)"
     [ -n "$predecessor_tracker" ] || predecessor_tracker="none"
     predecessor_base="$(basename "$predecessor_doc")"
@@ -3083,12 +2475,6 @@ cmd_next() {
         err "cannot parse predecessor doc name '$predecessor_base' (expected <prefix>-nextleg-<date><letter>-<name>.md)"
         exit 1
     fi
-    # An explicit --date pre-mints a NEW day's chain (the whole point: a
-    # 23:5x chief at letter Z mints tomorrow's chief immediately) and
-    # starts that chain at "A". With no --date, the successor continues the
-    # predecessor's own bijective sequence (Z -> AA -> ... -> ZZ) regardless
-    # of whether the calendar day has actually rolled over since (case 15:
-    # a predecessor dated yesterday still continues to today's next letter).
     local successor_letter
     if [ -n "$DATE_ARG" ]; then
         successor_letter="A"
@@ -3098,30 +2484,12 @@ cmd_next() {
 
     local doc="$state_dir/${prefix}-nextleg-${successor_date}${successor_letter}-${name}.md"
     local session="${prefix}-nextleg-${successor_date}${successor_letter}-${name}"
-    # The Telegram inbox, resolved here (same default as
-    # arm-resume.sh / bus.ts) so step 10/11 print a literal, runnable path.
     local inbox="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/${session}.md"
-    # HANDOFF sits beside the predecessor's OWN doc, not in $state_dir — a
-    # --doc pointing outside $state_dir (a different bucket, a different
-    # root entirely) must still get its HANDOFF written next to it.
     local predecessor_dir predecessor_handoff predecessor_handoff_ref successor_doc_ref
     predecessor_dir="$(dirname "$predecessor_doc")"
-    # Canonicalise: a RELATIVE --doc outside $state_dir would otherwise
-    # leave predecessor_handoff_ref relative too, breaking the "absolute
-    # reference" promise below the moment the successor is launched from a
-    # different cwd. _arm_realpath (sourced via handover-path.sh) is the
-    # repo's own portable realpath — GNU `realpath -m`, else python
-    # pathlib, else unchanged — so this needs no GNU-only flag of its own.
-    # Canonicalising also makes the state_dir comparison below robust to a
-    # relative --doc that happens to point INSIDE state_dir.
     predecessor_dir="$(_arm_realpath "$predecessor_dir")"
     predecessor_handoff="$predecessor_dir/${predecessor_stem}-HANDOFF.md"
     local predecessor_digest="$predecessor_dir/${predecessor_stem}-DIGEST.md" predecessor_digest_ref
-    # The successor doc must be able to actually RESOLVE this reference: a
-    # bare basename only works when the HANDOFF sits in the successor's own
-    # state_dir (the common case); a cross-bucket --doc needs the absolute
-    # path, since the successor would otherwise look for it next to itself
-    # and never find it.
     if [ "$predecessor_dir" = "$state_dir" ]; then
         predecessor_handoff_ref="$(basename "$predecessor_handoff")"
         successor_doc_ref="$(basename "$doc")"
@@ -3153,20 +2521,10 @@ cmd_next() {
         return 0
     fi
 
-    # An opt-out disarms any marker an earlier attempt left, before the successor-doc check
-    # below can exit: a retry that stops there must not leave the old successor armed.
     local pred_inbox="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/${predecessor_stem}.md"
     [ "$RELAY_ON_LIVE" -eq 1 ] || rm -f "$pred_inbox.relay-on-live"
     wait_launches_settled "$predecessor_dir/${predecessor_stem}.fleet.json" || exit 10
 
-    # The successor doc is never re-rendered once it exists: unlike the
-    # HANDOFF just below (existence-guarded) and `new` (which bumps the
-    # letter), a second `next --doc <same predecessor>` would otherwise
-    # silently destroy whatever the successor already wrote. Claimed the
-    # same atomic-exclusive-create way `new` claims a letter (closes the
-    # same check-then-write race), but a collision here is an ERROR, not an
-    # advance — `next` computes exactly one successor letter, never a range
-    # to retry across.
     mkdir -p "$state_dir"
     seed_standing_rules
     local legacy_doc="$state_dir/${prefix}-nextleg-${successor_date}${successor_letter}-${old_name}.md"
@@ -3182,16 +2540,8 @@ cmd_next() {
     fi
     set +C
 
-    # This invocation owns the exclusively claimed stub. Any abort before
-    # both renders finish (including render_template's exit) must remove it
-    # so a repaired template or directory can be retried without hand cleanup.
     trap 'rm -f "$doc"' EXIT
 
-    # `next` never acquires a lock itself (the successor takes its own at
-    # ACTION ZERO) — so, unlike `new`, there is no real token to carry here.
-    # An honest, explicit placeholder rather than an empty string: the
-    # successor's own ACTION ZERO acquires and records it, exactly as the
-    # chief-template's own instructions already tell it to.
     local predecessor_manifest successor_manifest staged_manifest manifest_note carried_docs=""
     predecessor_manifest="$predecessor_dir/${predecessor_stem}.fleet.json"
     successor_manifest="${doc%.md}.fleet.json"
@@ -3222,10 +2572,6 @@ cmd_next() {
         repoint_resume_rows "$staged_manifest"
         manifest_note="carried from the predecessor, already in place: start the waiter with --workers-from on it"
     fi
-    # One Read: the tracker line keeps its pinned head (decision 286) and the Current
-    # direction an index of readings; the history tails go, byte for byte, to the dated history
-    # file the tracker line names, and the full text of every ruling to the companion files
-    # the direction names. A failed write seeds the line whole.
     local tracker_kept dir_short dir_rc
     tracker_kept="$(tracker_head "$predecessor_tracker")"
     if [ "$tracker_kept" != "$predecessor_tracker" ]; then
@@ -3247,8 +2593,6 @@ cmd_next() {
             cp "$predecessor_dir/$companion" "$state_dir/$companion" || { err "could not copy the direction companion $companion to $state_dir"; exit 1; }
         done
     fi
-    # With a rulings ledger the block is always shortened first, so the companions hold the
-    # full text of every line the in-force render then leaves out; a failed write renders nothing.
     local ledger="$state_dir/specs/decisions/rulings-in-force.jsonl" dir_in_force
     dir_rc=0
     if [ -f "$ledger" ] || [ "$(printf '%s' "$predecessor_direction" | wc -c | tr -d ' ')" -gt "${CHIEF_DIRECTION_SPILL_BYTES:-12000}" ]; then
@@ -3327,20 +2671,9 @@ cmd_next() {
     echo "doc: $doc"
     echo "session: $session"
 
-    # Same class as the successor-doc race: a
-    # plain `[ -f ]` check here is check-then-write, so two concurrent
-    # `next` runs targeting DIFFERENT successor buckets but the SAME
-    # predecessor (e.g. both via --doc) could both see "missing" and both
-    # render, the second clobbering the first's HANDOFF. Claimed the same
-    # exclusive-create way — but unlike the successor doc, losing the claim
-    # here is NOT an error: an existing HANDOFF is deliberately left
-    # unchanged and reported, exactly as before.
     set -C
     if : 2>/dev/null > "$predecessor_handoff"; then
         set +C
-        # Every mechanically derivable field is filled here so the
-        # outgoing chief writes only its judgement notes (one Edit), not
-        # ~18 turns of hand derivation. Each fact fails open to "unavailable".
         local facts="$HERE/../chief-kit/handoff-facts.sh"
         local hf_legs hf_prs hf_summary hf_total hf_note hf_budget="${HANDOFF_BUDGET_BYTES:-6000}"
         hf_legs="$(bash "$facts" workers "$predecessor_doc" --repo "$repo" --root "$root")"
@@ -3348,7 +2681,6 @@ cmd_next() {
         hf_summary="$(bash "$facts" summary "$predecessor_doc" --repo "$repo")"
         local hf_pass=1 hf_wrapped hf_wrapped_bytes hf_inflight hf_inflight_bytes hf_owed hf_owed_bytes hf_chain hf_direction hf_lastgo
         hf_chain="$(chain_order_line "$predecessor_dir")"
-        # The direction block is already carried into the successor doc; the HANDOFF points at it.
         hf_direction="${hf_chain:+$hf_chain
 
 }The outgoing direction is carried verbatim in \`$successor_doc_ref\` ## Current direction when it is short; over ${CHIEF_DIRECTION_SPILL_BYTES:-12000} bytes it is carried there as one reading line per ruling, and the full text of every ruling is in the companion files named by the line of that block beginning \`Full original text\`: read them in your first turn."
@@ -3392,8 +2724,6 @@ cmd_next() {
         [ -z "$hf_inflight" ] || printf '\n%s\n' "$hf_inflight" >> "$predecessor_handoff"
         [ -z "$hf_owed" ] || printf '\n%s\n' "$hf_owed" >> "$predecessor_handoff"
         [ -z "$orphan_gate_note" ] || printf '\n> %s\n' "$orphan_gate_note" >> "$predecessor_handoff"
-        # Still over budget after the pointer pass: the remainder is the rulings,
-        # the wrapped-PR list and the capped pointers, never trimmed — say so loudly.
         hf_total="$(wc -c < "$predecessor_handoff" | tr -d ' ')"
         if [ "$hf_total" -gt "$hf_budget" ]; then
             hf_note="HANDOFF over budget: $hf_total bytes (limit $hf_budget); wrapped-PR list $hf_wrapped_bytes bytes${hf_inflight:+, in-flight pointers $hf_inflight_bytes bytes}"
@@ -3404,14 +2734,6 @@ cmd_next() {
         echo "handoff: $predecessor_handoff"
     else
         set +C
-        # `: >` under noclobber fails for ANY reason, not just a genuine
-        # collision — including a non-writable predecessor directory. Only
-        # a REAL pre-existing file gets the "left unchanged" treatment; any
-        # other failure means the create never happened for a real reason,
-        # so this must abort (before the launch line and before any arm)
-        # rather than silently claim a HANDOFF exists when it does not —
-        # the successor would otherwise launch without its only required
-        # read.
         if [ -f "$predecessor_handoff" ]; then
             report_handoff_placeholders "$predecessor_handoff"
             echo "handoff: $predecessor_handoff (exists — left unchanged)"
@@ -3477,9 +2799,6 @@ cmd_next() {
         [ -f "$predecessor_digest" ] || { err "could not create the digest at $predecessor_digest — this is not a collision (the file does not exist); check permissions on $predecessor_dir"; exit 1; }
         echo "digest: $predecessor_digest (exists — left unchanged)"
     fi
-    # Resolved BEFORE the cleanup trap is cleared, so a profile
-    # refusal (exit 2) removes the claimed successor doc and a retry is not
-    # blocked by "successor doc already exists".
     launch_line=$(launch_cmd "$session" "$doc") || exit $?
     if [ -f "$staged_manifest" ]; then
         with_lock "$predecessor_manifest.next.lock" move_manifest_rows "$predecessor_manifest" "$staged_manifest" "$successor_manifest" "$carried_docs" || exit 1
@@ -3502,25 +2821,13 @@ cmd_next() {
     retire_manifest_rows "$successor_manifest" "$dead_rows"
     console_metadata "$inbox"
     echo "launch: $launch_line"
-    # Handover mode for the OUTGOING chief's waiter, set only now
-    # that the successor doc, HANDOFF and launch line all validated. The marker
-    # sits beside the predecessor's inbox (chief-wait.sh reads it): its waiter
-    # keeps delivering Telegram lines but stops tick/bank/page sampling, so an
-    # outgoing chief merely waiting for LIVE takes no tick wakes. Best-effort:
-    # a failed write leaves the waiter as it was.
     if mkdir -p "$(dirname "$pred_inbox")" 2>/dev/null && printf '%s\n' "$session" > "$pred_inbox.handover" 2>/dev/null; then
         echo "handover-mode: $pred_inbox.handover"
-        # --relay-on-live: the outgoing waiter wakes its chief once, when the successor
-        # holds its lock, with the relay lines (line 1 successor session, line 2 its doc).
-        # On by default (the workers' bus adopt needs the bus record relay-batch.sh sends,
-        # which a hand relay never does); --no-relay-on-live opts out.
-        # Written to a temp name then renamed, so the waiter never reads half a marker.
         if [ "$RELAY_ON_LIVE" -eq 1 ]; then
             if printf '%s\n%s\n' "$session" "$doc" > "$pred_inbox.relay-on-live.tmp" 2>/dev/null \
                 && mv -f "$pred_inbox.relay-on-live.tmp" "$pred_inbox.relay-on-live" 2>/dev/null; then
                 echo "relay-on-live: $pred_inbox.relay-on-live"
             else
-                # a failed write must not leave an earlier attempt's marker armed for the old successor
                 rm -f "$pred_inbox.relay-on-live"
             fi
         fi
@@ -3528,8 +2835,6 @@ cmd_next() {
 
     if [ "$ARM" -eq 1 ]; then
         do_arm "$session" "$doc" "$fill_signal" "$log"
-        # The whole tail of the outgoing chief, said once and last, and only for an armed
-        # successor: a refused arm exits above, and an unarmed one never reports LIVE.
         echo "after-next: relay (WAKE relay-on-live, else relay-batch.sh once), send RELAYED, re-arm the muted waiter once, read nothing and end your turn; on the successor's LIVE relay any worker it names as not relayed, then run chief.sh wrap and stop"
     fi
 }

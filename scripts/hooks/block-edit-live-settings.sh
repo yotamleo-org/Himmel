@@ -231,7 +231,6 @@ st_tokenize() {
                             fi
                         done
                         [ "$j" -lt "$n" ] || return 1
-                        # The shell runs the decoded word (`$'\x2dr'` is -r).
                         _st_ansic_e "$body" || return 1; body=$_ST_DEC
                         _st_q; w=$w$body; i=$((j + 1))
                         ;;
@@ -348,16 +347,12 @@ st_tokenize() {
     return 0
 }
 
-# The helpers below run in st_tokenize's dynamic scope and share its locals.
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
-_st_q() { # the next byte appended to the word is quoted or escaped
+_st_q() {
     [ "$wqpos" -ge 0 ] || wqpos=${#w}
     wq=1; win=1
 }
 
-# _st_ansic_e BODY — _ST_DEC is BODY decoded the way ${BODY@E} decodes it. False for a
-# control-letter escape followed by a backslash: bash 3.2, bash 5 and zsh read the pair
-# three ways, so no decoding of it is safe and the caller refuses the word.
 # shellcheck disable=SC1003 # literal \ bytes, not escaped quotes
 _st_ansic_e() {
     local r=$1
@@ -387,10 +382,6 @@ _st_emit() {
     _ST_DEC=$_ST_DEC$ch
 }
 
-# _st_ansic_walk BODY — _st_ansic_e for a bash without @E. A u or U escape
-# decodes to ASCII although bash 3.2 keeps it as written: zsh and bash 4.2+
-# decode it, so the guard reads the stricter word. Above ASCII it stays as
-# written, because the shell's own result there depends on the locale.
 # shellcheck disable=SC1003 # literal \ bytes
 _st_ansic_walk() {
     local b=$1 n=${#1} i=0 c k v d max
@@ -455,7 +446,7 @@ _st_ansic_walk() {
 }
 
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
-_st_word() { # flush the pending word, if one was started
+_st_word() {
     local k e re='^[A-Za-z_][A-Za-z0-9_]*='
     if [ "$win" = 1 ]; then
         k=$ST_N
@@ -478,7 +469,7 @@ _st_word() { # flush the pending word, if one was started
 }
 
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
-_st_seg() { # end the current segment with operator $1
+_st_seg() {
     _st_word
     [ -z "$rop" ] || bad=1
     ST_SEP[ST_NSEG]=$1
@@ -486,12 +477,12 @@ _st_seg() { # end the current segment with operator $1
 }
 
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
-_st_resume() { # back from a substitution: inside "…" the word goes on
+_st_resume() {
     case "$ctx" in *D) win=1; wq=1; [ "$wqpos" -ge 0 ] || wqpos=0 ;; esac
 }
 
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
-_st_heredocs() { # skip the bodies of every heredoc queued on the line just ended
+_st_heredocs() {
     local d line t
     while [ "$hd_i" -lt "$hd_n" ]; do
         d=${hd_d[hd_i]}
@@ -504,8 +495,6 @@ _st_heredocs() { # skip the bodies of every heredoc queued on the line just ende
             fi
             [ "$line" != "$d" ] || break
             if [ "${hd_q[hd_i]}" = 0 ]; then
-                # Any live $ expands: ${x@P} and an array subscript re-expand
-                # a $(...) held in a variable. Only a \$ is literal.
                 t=${line//\\\\/}
                 t=${t//\\\$/}
                 case "$t" in *'$'*|*'`'*) ST_SUBST=1 ;; esac
@@ -515,9 +504,6 @@ _st_heredocs() { # skip the bodies of every heredoc queued on the line just ende
     done
 }
 
-# st_lower STR — ST_LOWER is STR with A-Z folded to a-z (bytes, as `tr` does
-# in the C locale), without a fork: a fork per word is what made a padded
-# command outrun the runner's member timeout (J1242).
 # shellcheck disable=SC2034,SC2317,SC2329 # ST_LOWER is read by the caller; only block-edit calls it, the guard inlines the whole lib
 st_lower() {
     local s="$1" u=ABCDEFGHIJKLMNOPQRSTUVWXYZ l=abcdefghijklmnopqrstuvwxyz i=0
@@ -528,10 +514,6 @@ st_lower() {
     ST_LOWER=$s
 }
 
-# st_sed_inert SCRIPT — 0 when SCRIPT is one sed command that can neither
-# write a file nor run one: an optional line address, then `p`, `d`, or a
-# single `s` command whose flags are only g p i I m M and digits (no `w`, no
-# `e`). Anything else — a second command, `e`, `w`, `r`, a newline — is 1.
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
 st_sed_inert() {
     local LC_ALL=C s="$1" d n i c part=0 re='^([0-9]+(,([0-9]+|\$))?|\$)'
@@ -553,11 +535,6 @@ st_sed_inert() {
     return 0
 }
 
-# st_sed_args K INPLACE_OK — the words after a sed at word K, up to the end
-# of its segment. 0 when every script it runs is inert (st_sed_inert), each
-# one a plain word (no live `$`, no unquoted glob), no script comes from a
-# file (-f/--file), and -i/--in-place appears only when INPLACE_OK is 1.
-# Sets ST_SED_SCRIPTS to the script words' indexes, space-separated.
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
 st_sed_args() {
     local k=$1 inpl=$2 j sg a have=0 eo=0 scripts=''
@@ -600,7 +577,7 @@ st_sed_args() {
 }
 
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
-_st_sed_script() { # one sed script at word $1 with text $2, in st_sed_args's scope
+_st_sed_script() {
     [ "${ST_X[$1]}" = 0 ] && [ "${ST_G[$1]}" = 0 ] || return 1
     st_sed_inert "$2" || return 1
     have=1

@@ -19,7 +19,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="${AUTO_GO_UNDER_TEST:-$HERE/auto-go.sh}"
-unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY CHIEF_SESSION_NAME GH_CMD 2>/dev/null || true
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_RELAY CHIEF_SESSION_NAME GH_CMD 2>/dev/null || true
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/auto-go-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
@@ -45,11 +45,6 @@ lacks()    { printf '%s' "$2" | grep -qF -e "$3"; case $? in
 . "$HERE/testlib-ready-pass.sh"
 ready_pass_bin "$tmp/ready-bin"
 
-# A fixture anchor: a git repo whose origin is a local bare repo at the same commit,
-# carrying the real go-gate.sh and the two allowlists check 1 reads. The real go.sh,
-# write-verdict.sh and delta-class.sh (slice A1b) resolve their verdict scope from the
-# checkout this file lives in, so the fixture anchor takes that checkout's primary-checkout
-# basename: both then name the same <user>/<bucket>.
 VBUCKET="$(basename "$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")")"
 ANCHOR="$tmp/anchors/$VBUCKET"
 VBUCKET="$(printf '%s' "$VBUCKET" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
@@ -58,7 +53,6 @@ git init -q --bare "$tmp/origin.git"
 git init -q "$ANCHOR"
 mkdir -p "$ANCHOR/scripts/lib" "$ANCHOR/scripts/guardrails"
 cp "$HERE/../../lib/go-gate.sh" "$ANCHOR/scripts/lib/go-gate.sh"
-# ready-check's check 19 runs the anchor's impacted-suites.sh
 mkdir -p "$ANCHOR/scripts/cr"
 cp "$HERE/../../cr/impacted-suites.sh" "$HERE/../../cr/anchor-handoff.sh" "$ANCHOR/scripts/cr/"
 cp "$HERE/../../lib/review-default-base.sh" "$ANCHOR/scripts/lib/"
@@ -74,8 +68,6 @@ export READY_GO_ANCHOR="$ANCHOR" READY_CHECK_ANCHOR="$ANCHOR" AUTO_GO_ANCHOR="$A
 AUDIT="$HANDOVER_DIR/u/$VBUCKET/auto-go.jsonl"
 VDIR="$HANDOVER_DIR/u/$VBUCKET/verdicts"
 
-# gh in front of the ready-pass one: the queries auto-go.sh and ready-go.sh add. Everything
-# else falls through to the ready-pass stub, so ready-check still sees a green PR.
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -127,7 +119,6 @@ STUB
 chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$tmp/ready-bin:$PATH"
 
-# a jira stub: `get <key>` prints the CLI's first line, then the Labels: line when STUB_LABELS_<KEY> is set
 cat > "$tmp/jira" <<'STUB'
 #!/usr/bin/env bash
 [ "${STUB_JIRA_FAIL:-0}" = 1 ] && exit 1
@@ -140,7 +131,6 @@ STUB
 chmod +x "$tmp/jira"
 export JIRA_CMD="$tmp/jira"
 
-# chain-plan-core.sh --go-check reads its own seams: a jira stub (links/get), a push check, gh from PATH
 mkdir -p "$tmp/gc"
 cat > "$tmp/cpjira" <<'STUB'
 #!/usr/bin/env bash
@@ -152,8 +142,6 @@ STUB
 chmod +x "$tmp/cpjira"
 export STUB_GC="$tmp/gc" CHAIN_PLAN_JIRA_CMD="$tmp/cpjira"
 
-# slice A1b seams: the bus CLI and the process census. The bus stub keeps what it was sent; the census stub
-# prints one claude_sessions row named STUB_SESSION (default: the worker doc's stem).
 cat > "$tmp/bus" <<'STUB'
 #!/usr/bin/env bash
 [ "${STUB_BUS_FAIL:-0}" = 1 ] && { echo "bus: no such peer" >&2; exit 1; }
@@ -176,11 +164,9 @@ chmod +x "$tmp/bus" "$tmp/census"
 mkdir -p "$tmp/busdir"
 export AUTO_GO_BUS="$tmp/bus" AUTO_GO_CENSUS="$tmp/census" STUB_BUS_DIR="$tmp/busdir"
 
-# a judge's signed verdict, as test-go.sh builds one: the mac comes from go-gate.sh's go_verdict_mac under the GO key
 VSCOPE="u/$VBUCKET"
 mkdir -p "$HOME/.config/himmel"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
-# verdict <qid> <verdict line> [<pr, default 77>] [<file name>] [<signed 1|0>]
 verdict() {
     local vf="$VDIR/$1/${4:-judge-$1}.md" vmac
     mkdir -p "$VDIR/$1"
@@ -198,8 +184,6 @@ cd "$READY_REPO" || { echo "FAIL: cd $READY_REPO" >&2; exit 1; }
 export HIMMEL_REPO="$READY_REPO"
 LEDGER="$(git rev-parse --path-format=absolute --git-common-dir)/cr-critic-scores.jsonl"
 
-# Real commits for the carried-judge rows (delta-class.sh reads them): J is the judged head, a docs-only
-# push after it classifies none, a push that touches a trust path classifies trust.
 rgit() { git -C "$READY_REPO" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
 mkdir -p "$READY_REPO/scripts/ci" "$READY_REPO/docs"
 printf '^scripts/ci/\n' > "$READY_REPO/scripts/ci/ci-trust-paths.txt"
@@ -208,7 +192,6 @@ printf 'c\n' > "$READY_REPO/docs/c.md"
 rgit add -A && rgit commit -qm base
 JUDGED=$(rgit rev-parse HEAD)
 rgit update-ref refs/remotes/origin/main "$JUDGED"
-# check 19 fetches origin/main and reads origin/main..<head>: real heads on JUDGED
 ready_pass_origin "$READY_REPO" "$JUDGED"
 SHA=$(ready_pass_repo "$READY_REPO") || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 SHA2=$(ready_pass_repo "$READY_REPO" 2) || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
@@ -220,11 +203,9 @@ rgit checkout -q -b trust "$JUDGED"
 printf 'y\n' >> "$READY_REPO/scripts/ci/x.sh"; rgit add -A && rgit commit -qm trust
 NTRUST=$(rgit rev-parse HEAD)
 rgit checkout -q -
-# a second docs-only push after NDOC, on its own branch: NDOC is then an intermediate head between JUDGED and NDOC2
 rgit checkout -q -b docs2 "$NDOC"
 printf 'again\n' >> "$READY_REPO/docs/c.md"; rgit add -A && rgit commit -qm docs2
 NDOC2=$(rgit rev-parse HEAD)
-# a run of further docs-only pushes after NDOC2 (CH[0] is the third push): the heads of a chain of no-op records
 CH=()
 for chi in 3 4 5 6 7 8 9 10; do
     printf 'c%s\n' "$chi" >> "$READY_REPO/docs/c.md"; rgit add -A && rgit commit -qm "docs$chi"
@@ -232,11 +213,9 @@ for chi in 3 4 5 6 7 8 9 10; do
 done
 rgit checkout -q -
 RB=$(rgit symbolic-ref --short HEAD)
-# PSIB: a docs push on JUDGED beside NDOC, PX a docs push on it (a no-op chain hop off the line)
 rgit checkout -q -b psib "$JUDGED"
 printf 's\n' >> "$READY_REPO/docs/s.md"; rgit add -A && rgit commit -qm psib; PSIB=$(rgit rev-parse HEAD)
 printf 'x\n' >> "$READY_REPO/docs/s.md"; rgit add -A && rgit commit -qm px; PX=$(rgit rev-parse HEAD)
-# J3: a docs push after NDOC whose sha sorts after JUDGED's (so the carry meets JUDGED first), J3C a docs push on it
 j3n=0
 while :; do
     rgit checkout -q -B jh3 "$NDOC"
@@ -245,7 +224,6 @@ while :; do
     j3n=$((j3n + 1))
 done
 printf 'c\n' >> "$READY_REPO/docs/j3.md"; rgit add -A && rgit commit -qm j3c; J3C=$(rgit rev-parse HEAD)
-# HB: a docs push on JUDGED whose sha sorts BEFORE JUDGED's (so the carry meets a no-op record resting on JUDGED first), HBN a docs push on it
 hbn=0
 while :; do
     rgit checkout -q -B hbh "$JUDGED"
@@ -255,7 +233,6 @@ while :; do
 done
 printf 'c\n' >> "$READY_REPO/docs/hb.md"; rgit add -A && rgit commit -qm hbn; HBN=$(rgit rev-parse HEAD)
 rgit checkout -q "$RB"
-# ASIB (on NDOC) and ASIDE (on NDOC2): docs pushes only the anchor checkout holds, never the cwd
 SIDE="$tmp/side"
 git clone -q "$READY_REPO" "$SIDE"
 sgit() { git -C "$SIDE" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
@@ -271,16 +248,15 @@ cp "$LEDGER" "$tmp/ledger.base"
 CHIEF="$tmp/chief.md"
 WORKER="$tmp/HIMMEL-1-N1-feature-2026-10-31.md"
 FLEET="$tmp/chief.fleet.json"
-# write_fixtures <lane> [<merge-hold line under ## Live state>] [<extra worker doc line>]
 write_fixtures() {
     {
         # shellcheck disable=SC2016  # the backticks are the Live state entry's literal markers
-        printf '# chief\n\n## Live state\n\nlegs: `N1:CS-N1-tok1:lock:1`\n'
+        printf '# chief\n\n## Live state\n\nworkers: `N1:CS-N1-tok1:lock:1`\n'
         [ -z "${2:-}" ] || printf '%s\n' "$2"
         printf 'queue: none\n\n## Results\n'
     } > "$CHIEF"
     printf '# worker\n\n> **Completes ticket:** no\n%s\n' "${3:-}" > "$WORKER"
-    printf '{"schema":1,"legs":[{"doc":"%s","label":"N1","lane":"%s","added":"2026-10-31T00:00:00Z"}]}\n' "$WORKER" "${1:-native}" > "$FLEET"
+    printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"%s","added":"2026-10-31T00:00:00Z"}]}\n' "$WORKER" "${1:-native}" > "$FLEET"
 }
 reset() {
     unset STUB_NWO STUB_NWO_FAIL STUB_VIEW_FAIL STUB_PR_STATE STUB_PR_HEAD STUB_PR_BASE STUB_TITLE STUB_FILE STUB_COMMIT_MSG \
@@ -298,7 +274,6 @@ rawrun() { OUT=$(bash "$SCRIPT" "$@" 2>&1); RC=$?; }
 audit_rows() { if [ -f "$AUDIT" ]; then wc -l < "$AUDIT" | tr -d ' '; else echo 0; fi; }
 last_row()   { tail -n 1 "$AUDIT" 2>/dev/null; }
 nogo()       { check "$1: no GO file written" "$(find "$HANDOVER_DIR" -path '*/.locks*' -type f 2>/dev/null | wc -l | tr -d ' ')" "0"; }
-# esc <label> <check#> - exit 10, the ESCALATE line, an escalate audit row naming the check, no GO file
 esc() {
     check    "$1: exit 10" "$RC" "10"
     contains "$1: ESCALATE auto-go $2" "$OUT" "ESCALATE auto-go $2 "
@@ -308,7 +283,6 @@ esc() {
     nogo     "$1"
 }
 
-# --- 1. usage ------------------------------------------------------------------------
 for args in "" "--dry-run 77" "--dry-run x1 $SHA" "--dry-run 077 $SHA" "--dry-run 77 ${SHA%?}" "--dry-run 77 ${SHA}0" \
             "--dry-run 77 0123456789ABCDEF0123456789abcdef01234567" "--dry-run --repo o/r 77 $SHA" "--bogus --dry-run 77 $SHA"; do
     # shellcheck disable=SC2086  # word-splitting the args string IS the point
@@ -320,18 +294,23 @@ rawrun --doc "$CHIEF" --worker N1 --dry-run 77 "$SHA";    check "usage: no --fle
 rawrun --doc "$CHIEF" --fleet "$FLEET" --dry-run 77 "$SHA"; check "usage: no --worker -> exit 2" "$RC" "2"
 check    "usage errors write no audit row" "$(audit_rows)" "0"
 
-# --- 2. a worker or a relay never reaches the checks ---------------------------------------
 HIMMEL_CONSOLE_RELAY=1 run --dry-run 77 "$SHA"
 check "relay: exit 3" "$RC" "3"
-# no seam is set on this row: with no claude ancestor (CI) the seam guard denies a marker plus a seam with exit 96 before the worker check
-OUT=$(HIMMEL_CONSOLE_LEG=1 env -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD -u HIMMEL_LEGACY_NAMES bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 --dry-run 77 "$SHA" 2>&1); RC=$?
+OUT=$(HIMMEL_CONSOLE_LEG=1 env -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 --dry-run 77 "$SHA" 2>&1); RC=$?
 check "chief-spawned worker: exit 3" "$RC" "3"
 check "exit 3 writes no audit row" "$(audit_rows)" "0"
 nogo  "exit 3"
+OUT=$(env -u HIMMEL_CONSOLE_LEG -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD -u HIMMEL_LEGACY_NAMES HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
+check    "desk (LEG unset, marker set): exit 3" "$RC" "3"
+contains "desk (LEG unset, marker set): the chief-worker refusal" "$OUT" "chief-spawned worker"
+check    "desk (LEG unset, marker set): no audit row" "$(audit_rows)" "0"
+nogo     "desk (LEG unset, marker set)"
+OUT=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE_NOVERDICT -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD -u HIMMEL_LEGACY_NAMES HIMMEL_CONSOLE_JUDGE=1 bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
+check    "judge (LEG and marker unset, JUDGE=1): exit 3" "$RC" "3"
+contains "judge (LEG and marker unset, JUDGE=1): the chief-worker refusal" "$OUT" "chief-spawned worker"
+check    "judge (LEG and marker unset, JUDGE=1): no audit row" "$(audit_rows)" "0"
+nogo     "judge (LEG and marker unset, JUDGE=1)"
 
-# --- 2b. a shared library that cannot be loaded is exit 1, never a run without it ---------
-# a copy of auto-go.sh beside go-gate.sh and handover-path.sh but no git-clean.sh: the env
-# scrub is missing, and a run on without it would read the caller's GIT_DIR
 LIBTREE="$tmp/nolib"
 mkdir -p "$LIBTREE/scripts/handover/chief-kit" "$LIBTREE/scripts/lib"
 mkdir -p "$LIBTREE/scripts/cr"
@@ -344,7 +323,6 @@ contains "no git-clean.sh: names the library" "$OUT" "scripts/lib/git-clean.sh"
 lacks    "no git-clean.sh: no answer given" "$OUT" "WOULD-GO"
 check    "no git-clean.sh: writes no audit row" "$(audit_rows)" "0"
 
-# --- 3. a clean READY -------------------------------------------------------------------
 run --dry-run 77 "$SHA"
 check    "clean: exit 0" "$RC" "0"
 check    "clean: exactly WOULD-GO <pr> <head>" "$OUT" "WOULD-GO 77 $SHA"
@@ -359,9 +337,6 @@ nogo     "clean"
 run --dry-run 77 "$SHA"
 check    "a second run appends a second row" "$(audit_rows)" "2"
 
-# --- 3b. the completion contract: the brief's `Completes ticket:` line, read before any record or GO is written ---
-# A keyed PR under contract no with no recorded remainder is the merge's exit 26; ready-go refuses it at check 3,
-# so no delta no-op record and no GO file exist. The same PR with `Completes ticket: yes` passes.
 export READY_STUB_TITLE='fix(x): [HIMMEL-1] a partial change'
 run --dry-run 77 "$SHA"
 esc      "contract no, no remainder" 3
@@ -379,7 +354,6 @@ check    "contract yes, no remainder: WOULD-GO" "$OUT" "WOULD-GO 77 $SHA"
 unset READY_STUB_TITLE
 reset
 
-# --- 4/1. check 1: a lane the chief merges for -----------------------------------------
 write_fixtures claudex;  run --dry-run 77 "$SHA";  esc "check 1 claudex worker" 1
 write_fixtures unknown;  run --dry-run 77 "$SHA";  esc "check 1 lane unknown (never guessed native)" 1
 write_fixtures native;   rawrun --doc "$CHIEF" --fleet "$FLEET" --worker N9 --dry-run 77 "$SHA"
@@ -408,25 +382,20 @@ mkdir -p "$tmp/briefdir"
 reset; rawrun --doc "$CHIEF" --fleet "$tmp/briefdir" --worker N1 --dry-run 77 "$SHA";  esc "check 1 a fleet manifest that is a directory" 1
 reset
 
-# --- 4/1b. M1a: the manifest array is `workers`; the pre-rename `legs` array still reads ---
-# (write_fixtures still writes the old `legs` array: the first row is an old manifest resolving a worker)
-run --dry-run 77 "$SHA"
-check    "check 1 an old legs manifest still resolves the worker (exit 0)" "$RC" "0"
-contains "check 1 an old legs manifest: WOULD-GO" "$OUT" "WOULD-GO 77 $SHA"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"native","added":"2026-10-31T00:00:00Z"}]}\n' "$WORKER" > "$FLEET"
 run --dry-run 77 "$SHA"
 check    "check 1 a workers manifest resolves the worker (exit 0)" "$RC" "0"
 contains "check 1 a workers manifest: WOULD-GO" "$OUT" "WOULD-GO 77 $SHA"
 printf '# chief\n\n## Live state\n\nworkers: `N1:CS-N1-tok1:lock:1`\nqueue: none\n\n## Results\n' > "$CHIEF"
-HIMMEL_LEGACY_NAMES=0 run --dry-run 77 "$SHA"
-check    "check 1 a workers manifest with HIMMEL_LEGACY_NAMES=0 still resolves (exit 0)" "$RC" "0"
+run --dry-run 77 "$SHA"
+check    "check 1 a workers manifest still resolves (exit 0)" "$RC" "0"
 printf '{"schema":1,"legs":[{"doc":"%s","label":"N1","lane":"claudex","added":"2026-10-31T00:00:00Z"}],"workers":[{"doc":"%s","label":"N1","lane":"native","added":"2026-10-31T00:00:00Z"}]}\n' "$WORKER" "$WORKER" > "$FLEET"
 run --dry-run 77 "$SHA"
 check    "check 1 with both arrays the workers one wins (native passes, exit 0)" "$RC" "0"
-reset; HIMMEL_LEGACY_NAMES=0 run --dry-run 77 "$SHA";  esc "check 1 an old legs manifest with HIMMEL_LEGACY_NAMES=0 is refused" 1
+reset; printf '{"schema":1,"legs":[{"doc":"%s","label":"N1","lane":"native","added":"2026-10-31T00:00:00Z"}]}\n' "$WORKER" > "$FLEET"
+run --dry-run 77 "$SHA";  esc "check 1 an old legs manifest is refused" 1
 reset
 
-# --- 4/2. check 2: the live head ---------------------------------------------------------------
 STUB_PR_STATE=CLOSED run --dry-run 77 "$SHA";  esc "check 2 PR not open" 2
 reset; STUB_PR_HEAD=$SHA2 run --dry-run 77 "$SHA";  esc "check 2 head moved" 2
 reset; STUB_PR_BASE=feat/parent run --dry-run 77 "$SHA";  esc "check 2 base is not the default branch" 2
@@ -453,15 +422,12 @@ esc      "10828 a failed repo-name read" 1
 contains "10828 a failed repo-name read: the ESCALATE line carries gh's error" "$OUT" "(gh: failed to run git: fatal: not a git repository)"
 reset
 
-# --- 4/3. check 3: ready-check through ready-go ---------------------------------------------------
-# no CR-ledger row at the head: ready-check FAILs, so ready-go exits 4
 git -C "$READY_REPO" rev-parse --git-common-dir >/dev/null
 THIRD=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 STUB_PR_HEAD=$THIRD READY_STUB_HEAD=$THIRD run --dry-run 77 "$THIRD";  esc "check 3 ready-check FAIL (no CR-ledger row)" 3
 contains "check 3 names the failing line" "$OUT" "[FAIL] 4."
 reset
 
-# --- 4/4. check 4: holds ---------------------------------------------------------------------------
 STUB_LABELS_HIMMEL_1="ui, held" run --dry-run 77 "$SHA";  esc "check 4 held label" 4
 for lab in operator-gated operator-decision operator operator-present; do
     reset; STUB_LABELS_HIMMEL_1="$lab" run --dry-run 77 "$SHA";  esc "check 4 label $lab" 4
@@ -483,21 +449,17 @@ check "check 4 merge-hold: none passes" "$RC" "0"
 reset; printf 'merge-hold: all\n' >> "$CHIEF"; run --dry-run 77 "$SHA"
 check "check 4 a merge-hold line outside ## Live state is not read" "$RC" "0"
 reset; write_fixtures native "" '> **Merge:** chief'; run --dry-run 77 "$SHA";  esc "check 4 brief says Merge: chief" 4
-# a brief that is readable by test -r but that grep cannot read (a directory) is a read error, not "no hold"
 reset; mkdir -p "$tmp/briefdir"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"native","added":"2026-10-31T00:00:00Z"}]}\n' "$tmp/briefdir" > "$FLEET"
 run --dry-run 77 "$SHA";  esc "check 4 a brief that grep cannot read" 4
-# the chief doc is read by awk, and GNU awk skips a directory operand with rc 0: test -r alone read that as "no merge-hold"
 reset; rawrun --doc "$tmp/briefdir" --fleet "$FLEET" --worker N1 --dry-run 77 "$SHA";  esc "check 4 a chief doc that is a directory" 4
 reset; rawrun --doc "$tmp/no-such-chief.md" --fleet "$FLEET" --worker N1 --dry-run 77 "$SHA";  esc "check 4 a missing chief doc" 4
 reset
 
-# --- 4/5. check 5: a trust-path hit with no judge verdict at the head escalates ---------------------------
 STUB_FILE=scripts/ci/x.sh run --dry-run 77 "$SHA";  esc "check 5 trust-path hit with no judge verdict" 5
 contains "check 5 names the path" "$OUT" "scripts/ci/x.sh"
 reset
 
-# --- 4/6. check 6: residual dispositions ---------------------------------------------------------------
 LA="$HERE/../../cr/ledger-append.sh"
 FHEAD=1080d424a81d7cb754e1abd312fa3d87467863b7
 dout=$(CR_LEDGER="$LEDGER" bash "$LA" finding --branch b --head "$FHEAD" --model gpt-6.1-sol --id census-reset-1 \
@@ -508,17 +470,14 @@ dout=$(CR_LEDGER="$LEDGER" bash "$LA" finding --branch b --head "$FHEAD" --model
 run --dry-run 77 "$SHA";  esc "check 6 deferred Important with no disposition" 6
 reset
 
-# --- 4/8. check 8: not a fix-for-red, not a release cut ------------------------------------------------------
 STUB_FILE=VERSION run --dry-run 77 "$SHA";  esc "check 8 changes the root VERSION file" 8
 reset; STUB_FILE=plugins/x/VERSION run --dry-run 77 "$SHA"
 check "check 8 a nested VERSION file is not a release cut" "$RC" "0"
 reset; STUB_COMMIT_MSG=$'fix(x): [HIMMEL-1] t\n\nFixes-main-red: run=123' run --dry-run 77 "$SHA";  esc "check 8 declared fix for a red main" 8
 reset; STUB_COMMITS_FAIL=1 run --dry-run 77 "$SHA";  esc "check 8 unreadable commit list" 8
-# the first failing check is the refusal
 reset; STUB_FILE=VERSION STUB_LABELS_HIMMEL_1=held run --dry-run 77 "$SHA";  esc "order: held label and VERSION escalate at 4, not 8" 4
 reset
 
-# --- 5. check 7: the chain plan ---------------------------------------------------------------------------------
 NOW() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 graph_with()    { printf '{"generated_at":"%s","jira_links":"ok","nodes":[{"id":"#77","pr":77,"key":"HIMMEL-1","head":"%s"}],"edges":[]}\n' "$(NOW)" "$SHA" > "$tmp/graph.json"; }
 graph_without() { printf '{"generated_at":"%s","jira_links":"ok","nodes":[{"id":"#12","pr":12,"key":"HIMMEL-3","head":"x"}],"edges":[]}\n' "$(NOW)" > "$tmp/graph.json"; }
@@ -544,27 +503,23 @@ printf '{"generated_at":"%s","jira_links":"unreadable","nodes":[{"id":"#77","pr"
 run --graph "$tmp/graph.json" --dry-run 77 "$SHA";  esc "check 7 go-check REFUSE (jira_links unreadable)" 7
 reset
 
-# --- 6/7. nothing wrote a GO, and the script reads no flag ----------------------------------------------------------
 check "no run wrote anything under .locks" "$([ -e "$HANDOVER_DIR/.locks" ] && echo present || echo absent)" "absent"
 check "audit rows are JSON lines" "$(jq -e . "$AUDIT" >/dev/null 2>&1 && echo yes || echo no)" "yes"
 check "auto-go.sh reads no flag" "$(grep -cE 'himmel_flag|himmelFlag|HIMMEL_FLAG_|lib/flags' "$HERE/auto-go.sh" 2>/dev/null)" "0"
 grep -vE '^[[:space:]]*(#|$)' "$HERE/../../ci/ci-trust-paths.txt" > "$tmp/trust.re"
 check "auto-go.sh is a trust path" "$(printf 'scripts/handover/chief-kit/auto-go.sh\n' | grep -cEf "$tmp/trust.re")" "1"
 
-# --- 8. slice A1b: check 5 (the judge) and the GO act -------------------------------------------------------------
 GOF="$HANDOVER_DIR/.locks/go/77.$SHA"
 JLINE='This touches a guard/gate, so the chief runs an opus judge before GO.'
-# gofresh: fresh fixtures, no GO files, verdicts, audit rows or bus traffic
 gofresh() { rm -rf "$HANDOVER_DIR/.locks" "$VDIR"; rm -f "$AUDIT" "$tmp/busdir/to" "$tmp/busdir/body"; reset; }
 gofile() { [ -f "${1:-$GOF}" ] && echo yes || echo no; }
 bust()   { cat "$tmp/busdir/to" 2>/dev/null || echo none; }
 q() { last_row | jq -r "$1"; }
-dry_nothing() { # <label>: nothing was written, sent or recorded as a GO
+dry_nothing() {
     check "$1: no GO file" "$(gofile)" "no"
     check "$1: nothing sent on the bus" "$(bust)" "none"
 }
 
-# 8a. an ordinary PR (no trust hit, no judge brief, not docs): no verdict needed, the GO is written and sent
 gofresh; run 77 "$SHA"
 check    "A1b ordinary: exit 0" "$RC" "0"
 check    "A1b ordinary: GO-SENT <pr> <head> to <label> bus=<#n> qid=none" "$OUT" "GO-SENT 77 $SHA to N1 bus=#7 qid=none"
@@ -655,14 +610,12 @@ lacks    "C7 body yes over brief no: ready-go did not run" "$OUT" "[FAIL] 17"
 unset READY_STUB_TITLE
 gofresh
 
-# 8b. --dry-run still answers and still writes nothing
 gofresh; verdict q1 "**GO** for head \`$SHA\`."
 STUB_FILE=scripts/ci/x.sh run --dry-run 77 "$SHA"
 check    "A1b dry-run with a judge GO: WOULD-GO" "$OUT" "WOULD-GO 77 $SHA"
 check    "A1b dry-run: check 5 passes" "$(q '.checks[] | select(.n == 5) | .result')" "pass"
 dry_nothing "A1b dry-run"
 
-# 8c. a trust-path hit: one signed GO verdict at the head for this PR
 gofresh; verdict q1 "**GO** for head \`$SHA\`."
 STUB_FILE=scripts/ci/x.sh run 77 "$SHA"
 check    "A1b trust hit + judge GO: exit 0" "$RC" "0"
@@ -684,13 +637,11 @@ STUB_FILE=scripts/ci/x.sh run 77 "$SHA";  esc "A1b a GO beside an unparsed verdi
 gofresh; verdict q1 "**GO** for head \`$SHA2\`."
 STUB_FILE=scripts/ci/x.sh run 77 "$SHA";  esc "A1b a GO at another head that no delta carries" 5
 
-# 8d. a brief that asks for a judge (judge: true), though the diff hits no trust path
 gofresh; write_fixtures native "" "> $JLINE"; run 77 "$SHA";  esc "A1b judge brief with no verdict" 5
 gofresh; write_fixtures native "" "> $JLINE"; verdict q1 "**GO** for head \`$SHA\`."; run 77 "$SHA"
 check    "A1b judge brief + judge GO: exit 0" "$RC" "0"
 contains "A1b judge brief + judge GO: the GO is trust-reviewed" "$(cat "$GOF" 2>/dev/null)" "trust-reviewed=q1"
 
-# 8e. a docs PR (decision 286): the docs judge's GO at the head
 DOCS_NEED="every changed file is under docs/ or is a .md file"
 gofresh; STUB_FILE=docs/x.md run 77 "$SHA";  esc "A1b docs PR with no verdict" 5
 contains "A1b docs PR with no verdict: says what it needs" "$OUT" "$DOCS_NEED"
@@ -706,7 +657,6 @@ lacks    "A1b docs PR + docs judge GO: no decision number" "$C5WHY" "decision 28
 gofresh; run 77 "$SHA"
 check    "A1b a non-docs PR needs no verdict (ordinary GO)" "$RC" "0"
 
-# 8f. a GO at an earlier head carries when delta-class.sh says none (design 1.6)
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run --dry-run 77 "$NDOC"
 check    "A1b carried judge, dry-run: WOULD-GO" "$OUT" "WOULD-GO 77 $NDOC"
@@ -722,7 +672,6 @@ STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NTRUST READY_STUB_HEAD=$NTRUST run 77 "$
 check    "A1b a trust-path delta writes no no-op record" "$([ -e "$VDIR/qj/delta-noop-$NTRUST.md" ] && echo yes || echo no)" "no"
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; verdict qn "**NO-GO** for head \`$NDOC\`."
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run 77 "$NDOC";  esc "A1b a NO-GO at the head beats a carried GO" 5
-# a NO-GO by another qid at the judged head, or at a head between the judged head and this one, also refuses the carry
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; verdict qn "**NO-GO** for head \`$JUDGED\`."
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run 77 "$NDOC";  esc "A1b a NO-GO by another qid at the judged head refuses the carry" 5
 check    "A1b a NO-GO at the judged head: no no-op record" "$([ -e "$VDIR/qj/delta-noop-$NDOC.md" ] && echo yes || echo no)" "no"
@@ -730,25 +679,18 @@ gofresh; verdict qj "**GO** for head \`$JUDGED\`."; verdict qn "**NO-GO** for he
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC2 READY_STUB_HEAD=$NDOC2 run 77 "$NDOC2";  esc "A1b a NO-GO by another qid at an intermediate head refuses the carry" 5
 check    "A1b a NO-GO at an intermediate head: no no-op record" "$([ -e "$VDIR/qj/delta-noop-$NDOC2.md" ] && echo yes || echo no)" "no"
 
-# 8g. the act can fail after the checks: go.sh refuses, or the bus does not deliver
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; mkdir -p "$HANDOVER_DIR"; printf 'x\n' > "$HANDOVER_DIR/.locks"
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC2 READY_STUB_HEAD=$NDOC2 run 77 "$NDOC2"
 contains "A1b go.sh refuses after a carry: the answer names the no-op record it left" "$OUT" "delta no-op record for qj"
-# a carry that starts from a delta no-op record resolves it to the judged head it rests on (a NO-GO at that head still refuses)
-# the no-op record for NDOC beside the judge's own GO at JUDGED, then a NO-GO at JUDGED, then a later docs-only head NDOC2
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; mkdir -p "$HANDOVER_DIR"; printf 'x\n' > "$HANDOVER_DIR/.locks"
-STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run 77 "$NDOC"   # go.sh fails after the carry and leaves the no-op record for NDOC
+STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run 77 "$NDOC"
 rm -rf "$HANDOVER_DIR/.locks"; verdict qn "**NO-GO** for head \`$JUDGED\`."
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC2 READY_STUB_HEAD=$NDOC2 run 77 "$NDOC2";  esc "A1b a NO-GO at the judged head refuses a carry that can start from a no-op record" 5
 contains "A1b a carry that can start from a no-op record: the refusal names the NO-GO" "$OUT" "holds a NO-GO"
-# the same with only the no-op record left (the judge's own GO file gone): no hex-order luck decides the result
 rm -f "$VDIR/qj/judge-qj.md"; rm -f "$AUDIT"
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC2 READY_STUB_HEAD=$NDOC2 run 77 "$NDOC2";  esc "A1b a NO-GO at the judged head refuses a carry whose only record is the no-op" 5
 contains "A1b a carry whose only record is the no-op: the refusal names the NO-GO" "$OUT" "holds a NO-GO"
-# a chain of no-op records: a record's judged head may itself rest on a no-op record, and the NO-GO check follows the chain to the root
-# (write-verdict.sh refuses to chain by its own check: --delta-noop names a head that is itself a no-op record, rc 2. The rows
-# write signed records by hand, since go_trust_verdict itself would accept one.)
-noop() { # <head> <judged head>: a signed no-op record in write-verdict.sh's layout
+noop() {
     local nvf="$VDIR/qj/delta-noop-$1.md" nmac
     mkdir -p "$VDIR/qj"
     # shellcheck disable=SC2016  # the backticks are literal text in the verdict file
@@ -765,43 +707,32 @@ verdict qn "**NO-GO** for head \`$JUDGED\`."
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC2 READY_STUB_HEAD=$NDOC2 run 77 "$NDOC2";  esc "A1b a no-op chain of two: a NO-GO at the root refuses (head with the record)" 5
 contains "A1b a no-op chain of two (head with the record): the refusal names the NO-GO" "$OUT" "holds a NO-GO"
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=${CH[0]} READY_STUB_HEAD=${CH[0]} run 77 "${CH[0]}";  esc "A1b a no-op chain of two: a NO-GO at the root refuses (carry loop)" 5
-# a chain past the hop cap (8) refuses
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."
 noop "$NDOC" "$JUDGED"; noop "$NDOC2" "$NDOC"; noop "${CH[0]}" "$NDOC2"; noop "${CH[1]}" "${CH[0]}"; noop "${CH[2]}" "${CH[1]}"
 noop "${CH[3]}" "${CH[2]}"; noop "${CH[4]}" "${CH[3]}"; noop "${CH[5]}" "${CH[4]}"; noop "${CH[6]}" "${CH[5]}"
 check    "A1b chain: nine no-op records exist" "$(set -- "$VDIR"/qj/delta-noop-*; echo $#)" "9"
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=${CH[6]} READY_STUB_HEAD=${CH[6]} run 77 "${CH[6]}";  esc "A1b a no-op chain past the hop cap refuses" 5
 contains "A1b a no-op chain past the hop cap: the refusal says so" "$OUT" "hops"
-# an unreadable verdict file of another qid refuses (a directory named like a verdict stands in; it fails for root too)
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; verdict qn "**GO** for head \`$JUDGED\`."; mkdir -p "$VDIR/qn/bad.md"
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run 77 "$NDOC";  esc "A1b an unreadable verdict file refuses the carry" 5
-# a retry that finds the no-op record the failed attempt left still honours a NO-GO recorded since
 rm -rf "$HANDOVER_DIR/.locks"
 verdict qn "**NO-GO** for head \`$NDOC\`."
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC2 READY_STUB_HEAD=$NDOC2 run 77 "$NDOC2"
 contains "A1b retry over a left no-op record: ESCALATE auto-go 5" "$OUT" "ESCALATE auto-go 5 "
-# check 5: anchor-bound git, fail-closed reads and the no-op chain
-# hrun <head>: a trust-hit run at <head> (the judge requirement applies)
 hrun() { STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$1 READY_STUB_HEAD=$1 run 77 "$1"; }
-sent() { # <label> <head> <qid>
+sent() {
     check "$1: exit 0" "$RC" "0"
     check "$1: GO-SENT" "$OUT" "GO-SENT 77 $2 to N1 bus=#7 qid=$3"
 }
-# the dry run, for rows go.sh would refuse on grounds of its own (it reads a no-op's delta from the cwd, and
-# a chain of hand-written no-op records is not one write-verdict.sh produces): check 5 is what these rows prove
 drun() { STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$1 READY_STUB_HEAD=$1 run --dry-run 77 "$1"; }
-would() { # <label> <head>
+would() {
     check "$1: exit 0" "$RC" "0"
     check "$1: WOULD-GO" "$OUT" "WOULD-GO 77 $2"
 }
-# delta-class.sh and the NO-GO order check read the anchor checkout's git, not the cwd's.
-# Check 5 alone, with ready-go.sh stubbed (a symlinked tree copy whose ready-go.sh prints a pass):
-# the real ready-go's check 19 fetches the PR head into the cwd, so only here does the cwd never hold it.
 RGK="$tmp/rgk"; mkdir -p "$RGK/scripts/handover/chief-kit"
 for rgkd in "$HERE/../.."/*; do [ "$(basename "$rgkd")" = handover ] || ln -s "$rgkd" "$RGK/scripts/$(basename "$rgkd")"; done
 for rgkf in "$HERE/.."/*; do [ "$(basename "$rgkf")" = chief-kit ] || ln -s "$rgkf" "$RGK/scripts/handover/$(basename "$rgkf")"; done
 for rgkf in "$HERE"/*; do case "$(basename "$rgkf")" in ready-go.sh|delta-class.sh) ;; *) ln -s "$rgkf" "$RGK/scripts/handover/chief-kit/$(basename "$rgkf")" ;; esac; done
-# delta-class.sh resolves the verdict scope from its own tree: run the real one, from the real tree
 # shellcheck disable=SC2016  # the wrapper's own $@ stays literal
 printf '#!/usr/bin/env bash\nexec bash "%s/delta-class.sh" "$@"\n' "$HERE" > "$RGK/scripts/handover/chief-kit/delta-class.sh"
 printf '#!/usr/bin/env bash\nprintf "TRUST: hit scripts/ci/x.sh\\nREADY-GO PASS\\n"\n' > "$RGK/scripts/handover/chief-kit/ready-go.sh"
@@ -810,62 +741,47 @@ gofresh; verdict qj "**GO** for head \`$NDOC2\`."
 rgk_keep="$SCRIPT"; SCRIPT="$RGK/scripts/handover/chief-kit/auto-go.sh"
 drun "$ASIDE"; would "8478 check 5 alone classifies the delta in the anchor checkout (the cwd never holds the head)" "$ASIDE"
 SCRIPT="$rgk_keep"
-# the two rows below run the real ready-go: its check 19 fetches the head as GitHub serves it, refs/pull/77/head
 git -C "$SIDE" push -q "$READY_REPO/.git/ready-pass-origin.git" "$ASIDE:refs/pull/77/head"
 gofresh; verdict qj "**GO** for head \`$NDOC2\`."
 drun "$ASIDE"; would "8478 the delta is classified in the anchor checkout (a head only it holds)" "$ASIDE"
 gofresh; verdict qj "**GO** for head \`$NDOC2\`."; verdict qn "**NO-GO** for head \`$ASIB\`."
 drun "$ASIDE"; would "8478 the NO-GO order is read in the anchor checkout (a NO-GO beside the judged head)" "$ASIDE"
-# a git error ordering a NO-GO head refuses, naming the git exit
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; verdict qn "**NO-GO** for head \`dead00000000000000000000000000000000beef\`."
 hrun "$NDOC"; esc "8478 git rc 128 ordering a NO-GO head" 5
 contains "8478 git rc 128: the refusal names the git exit" "$OUT" "git exit 128"
-# a NO-GO at an ancestor of the judged head does not stop the carry
 gofresh; verdict qj "**GO** for head \`$NDOC\`."; verdict qn "**NO-GO** for head \`$JUDGED\`."
 hrun "$NDOC2"; sent "8478 a NO-GO at an ancestor of the judged head" "$NDOC2" qj
-# a retry that finds the no-op record at the head: audit delta none
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; noop "$NDOC" "$JUDGED"
 hrun "$NDOC"; sent "8478 a GO at the head resting on a no-op record" "$NDOC" qj
 check    "8478 a GO at the head resting on a no-op record: audit delta none" "$(q .delta)" "none"
-# a chain of exactly 8 hops passes
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."
 noop "$NDOC" "$JUDGED"; noop "$NDOC2" "$NDOC"; noop "${CH[0]}" "$NDOC2"; noop "${CH[1]}" "${CH[0]}"; noop "${CH[2]}" "${CH[1]}"
 noop "${CH[3]}" "${CH[2]}"; noop "${CH[4]}" "${CH[3]}"; noop "${CH[5]}" "${CH[4]}"
 drun "${CH[5]}"; would "8478 a no-op chain of exactly 8 hops" "${CH[5]}"
-# a cycle in the delta-judged: records refuses
 gofresh; noop "$NDOC" "$NDOC2"; noop "$NDOC2" "$NDOC"
 hrun "$NDOC2"; esc "8478 a cycle of no-op records" 5
 contains "8478 a cycle of no-op records: the refusal says so" "$OUT" "cycle"
-# an unreadable no-op record on the chain refuses, naming it (not the later NO-GO scan)
-# (the judge's file sorts before the record, so the GO line is read before sed meets the directory)
 gofresh; verdict qj "**GO** for head \`$JUDGED\`." 77 a-judge-qj; mkdir -p "$VDIR/qj/delta-noop-$JUDGED.md"
 hrun "$NDOC"; esc "8478 an unreadable no-op record" 5
 contains "8478 an unreadable no-op record: the refusal names it" "$OUT" "cannot read the delta no-op record"
-# a NO-GO for one judged head does not refuse a carry another judged head allows
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; verdict qj "**GO** for head \`$J3\`." 77 judge-qj-j3; verdict qn "**NO-GO** for head \`$NDOC\`."
 hrun "$J3C"; sent "8478 a NO-GO after one judged head, another judged head carries" "$J3C" qj
-# a NO-GO at or after any hop of the chain refuses, not only at the root
 gofresh; verdict qj "**GO** for head \`$NDOC\`."; noop "$PSIB" "$NDOC"; noop "$PX" "$PSIB"; verdict qn "**NO-GO** for head \`$PSIB\`."
 hrun "$PX"; esc "8478 a NO-GO at a middle hop of the chain" 5
 contains "8478 a NO-GO at a middle hop: the refusal names the NO-GO" "$OUT" "holds a NO-GO"
-# a real GO at the head is not vetoed through a stale no-op record
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; noop "$NDOC" "$JUDGED"; verdict qn "**NO-GO** for head \`$JUDGED\`."
 verdict qj "**GO** for head \`$NDOC\`." 77 judge-qj-ndoc
 hrun "$NDOC"; sent "8478 a real GO at the head beside a stale no-op record" "$NDOC" qj
 check    "8478 a real GO at the head: audit delta null" "$(q .delta)" "null"
-# the root of a no-op chain must hold a real, signed GO of that qid
 gofresh; noop "$NDOC" "$JUDGED"; noop "$JUDGED" ""
 hrun "$NDOC"; esc "8478 a no-op chain whose root holds only a no-op record" 5
 contains "8478 a root with no real GO: the refusal says so" "$OUT" "no real"
 gofresh; verdict qj "**GO** for head \`$JUDGED\`." 77 judge-qj 0; noop "$NDOC" "$JUDGED"
 hrun "$NDOC"; esc "8478 a no-op chain whose root GO is unsigned" 5
-# a carry never starts from a no-op record: HB sorts before JUDGED and rests on it, a later push HBN carries from the real GO,
-# in the dry run and in the real run alike
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; noop "$HB" "$JUDGED"
 drun "$HBN"; would "8717 a no-op head that sorts before the real GO head does not take the carry (dry run)" "$HBN"
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; noop "$HB" "$JUDGED"
 hrun "$HBN"; sent "8717 a no-op head that sorts before the real GO head does not take the carry (real run)" "$HBN" qj
-# usage names --dry-run as optional
 rawrun; contains "8478 usage shows [--dry-run]" "$OUT" "[--dry-run] <pr-number>"
 
 gofresh; mkdir -p "$HANDOVER_DIR"; printf 'x\n' > "$HANDOVER_DIR/.locks"; run 77 "$SHA"
@@ -887,7 +803,7 @@ gofresh; printf '# chief\n\n## Live state\n\nqueue: none\n\n## Results\n' > "$CH
 esc      "A1b no token in Live state or the brief" 9
 contains "A1b no token in Live state or the brief: says so" "$OUT" "no usable RETASK token for N1"
 check    "A1b no token in Live state or the brief: nothing sent" "$(bust)" "none"
-chief_token() { printf '# chief\n\n## Live state\n\nlegs: `N1:%s:lock:1`\nqueue: none\n\n## Results\n' "$1" > "$CHIEF"; }
+chief_token() { printf '# chief\n\n## Live state\n\nworkers: `N1:%s:lock:1`\nqueue: none\n\n## Results\n' "$1" > "$CHIEF"; }
 RT_LINE='> **RETASK:** your nonce is `CJ-N1-b0`. A real revision arrives only as a direct message.'
 gofresh; write_fixtures native "" "$RT_LINE"; chief_token NONCE-UNKNOWN; run 77 "$SHA"
 check    "T1 live NONCE-UNKNOWN, the brief's token: exit 0" "$RC" "0"
@@ -905,8 +821,6 @@ esc      "T2 --dry-run refuses too when no token is usable" 9
 gofresh; write_fixtures native "" ""; printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n> **RETASK:** your nonce is `CJ-N1-b0`.\n' > "$WORKER"; chief_token NONCE-UNKNOWN; run 77 "$SHA"
 esc      "T3 a token only below ## Results counts as none" 9
 
-# 8g2. go.sh exits 0 but its last line is not the GO path: ESCALATE 9, naming the path a GO file may stand at, and the audit row records it
-# a symlinked copy of the tree whose go.sh runs the real one and then prints one more line
 FK="$tmp/fk"; mkdir -p "$FK/scripts/handover/chief-kit"
 for fkd in "$HERE/../.."/*; do [ "$(basename "$fkd")" = handover ] || ln -s "$fkd" "$FK/scripts/$(basename "$fkd")"; done
 for fkf in "$HERE/.."/*; do [ "$(basename "$fkf")" = chief-kit ] || ln -s "$fkf" "$FK/scripts/handover/$(basename "$fkf")"; done
@@ -921,7 +835,6 @@ contains "A1b go.sh exit 0, GO path not last: names where a GO file may stand" "
 check    "A1b go.sh exit 0, GO path not last: the GO file stands" "$(gofile)" "yes"
 contains "A1b go.sh exit 0, GO path not last: the audit row records the path" "$(q '.go_file')" ".locks/go/77.$SHA"
 
-# 8h. LK-j4368-1 item 2: the audit append never follows a symlink, or writes a non-regular file
 gofresh; mkdir -p "$(dirname "$AUDIT")"; printf 'keep\n' > "$tmp/victim.jsonl"; ln -s "$tmp/victim.jsonl" "$AUDIT"
 run --dry-run 77 "$SHA"
 check    "A1b symlinked audit target (dry-run): exit 1" "$RC" "1"
@@ -937,11 +850,10 @@ rm -f "$AUDIT"; mkdir -p "$AUDIT"; run --dry-run 77 "$SHA"
 check    "A1b directory as audit target: exit 1" "$RC" "1"
 rmdir "$AUDIT"
 
-# 8i. LK-j4368-1 item 1: the seams are closed the way go.sh closes them (anchor hand-off + chokepoint seam guard)
 AG="$HERE/auto-go.sh"
 check    "A1b auto-go.sh calls the chokepoint seam guard with its registry key" "$(grep -cx 'chokepoint_seam_guard scripts/handover/chief-kit/auto-go.sh || exit 96' "$AG")" "1"
 check    "A1b auto-go.sh hands a relative entry off to the anchor" "$(grep -cE '^\. .*anchor-handoff\.sh' "$AG")" "1"
-check    "A1b the registry names every seam auto-go.sh reads" "$(jq -r '."scripts/handover/chief-kit/auto-go.sh".seam_env_vars // [] | sort | join(",")' "$HERE/../../chokepoints.json")" "AUTO_GO_ANCHOR,AUTO_GO_BUS,AUTO_GO_CENSUS,GH_CMD,HIMMEL_LEGACY_NAMES,JIRA_CMD"
+check    "A1b the registry names every seam auto-go.sh reads" "$(jq -r '."scripts/handover/chief-kit/auto-go.sh".seam_env_vars // [] | sort | join(",")' "$HERE/../../chokepoints.json")" "AUTO_GO_ANCHOR,AUTO_GO_BUS,AUTO_GO_CENSUS,GH_CMD,JIRA_CMD"
 
 reset
 TTREAD=ghp_READTOKEN0123456789
@@ -1146,7 +1058,7 @@ contains "11407 AG2 check 9 names the record" "$OUT" "the token record for N1 is
 check    "11407 AG2 nothing sent" "$(bust)" "none"
 recworker ag3; bash "$WT" mint "$WORKER" CJ-N1 >/dev/null 2>&1; REC3=$(recrows ag3)
 gofresh; write_fixtures native "" "$STALE_LINE"; chief_token NONCE-UNKNOWN
-OUT=$(HIMMEL_CONSOLE_LEG=1 env -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD -u HIMMEL_LEGACY_NAMES bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
+OUT=$(HIMMEL_CONSOLE_LEG=1 env -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
 check    "11407 AG3 HIMMEL_CONSOLE_LEG=1 with a record: exit 3 as today, the record untouched" "$RC $(recrows ag3)|$([ -n "$REC3" ] && echo minted)" "3 $REC3|minted"
 WORKER="$WORKER_KEEP"
 gofresh

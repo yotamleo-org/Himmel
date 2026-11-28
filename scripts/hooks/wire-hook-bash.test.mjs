@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { assertOnlyHookCommandsChanged, assertPermissionsUnchanged, EXPECTED_SCRIPT_ORDER } from './wire-hook-bash.mjs';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
 
-// The wirer subprocesses never read the operator's real home or config roots.
 const SANDBOX_HOME = makeTmpDir('wire-hook-bash-home-');
 Object.assign(process.env, { HOME: SANDBOX_HOME, XDG_CONFIG_HOME: join(SANDBOX_HOME, '.config'), HIMMEL_CONFIG_DIR: join(SANDBOX_HOME, '.himmel'), CLAUDE_CONFIG_DIR: join(SANDBOX_HOME, '.claude'), CLAUDE_USER_SETTINGS: join(SANDBOX_HOME, '.claude', 'settings.json'), GIT_CONFIG_GLOBAL: join(SANDBOX_HOME, '.gitconfig') });
 
@@ -16,70 +15,28 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const WIRER = join(HERE, 'wire-hook-bash.mjs');
 const SETTINGS = join(HERE, '..', '..', '.claude', 'settings.json');
 
-// Derived from the inventory itself, not hardcoded — a hardcoded
-// count would rebuild the same wall wire-hook-bash.mjs's own comment warns
-// about for the next capability that adds a hook.
 const SCRIPT_COUNT = EXPECTED_SCRIPT_ORDER.length;
 const REWROTE_RE = new RegExp(`rewrote ${SCRIPT_COUNT} hook command\\(s\\)`);
 const WOULD_REWRITE_RE = new RegExp(`would rewrite ${SCRIPT_COUNT} hook command\\(s\\).*wrote nothing`);
 
-// An independent restatement of wire-hook-bash.mjs's
-// own wired prefix, not imported from it — so this spec pins the expected
-// output rather than circularly re-running the generator it is meant to
-// check. The wired form RUNS run-node.sh (via `command -p sh`, not sourced via
-// `.` — dash drops `.`'s operands) when present, falling back to
-// bare `node` when it is absent (an old checkout predating this fix) — see
-// wrapWithFallback()'s own header comment for why, including why the launcher
-// is `command -p sh` rather than a bare `sh`.
 const WIRED_LAUNCHER = 'if [ -f "$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh" ]; then command -p sh "$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh" "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js"';
 
-// The two SUPERSEDED launcher tokens. A command in either shape must still be
-// recognised as OWNED (so it is not refused as foreign/impostor) and MIGRATED
-// to the current form on the next rewrite, exactly like the earlier
-// bare-`node` LEGACY_LAUNCHER already migrates.
-//
-//   `.`   dash drops its operands.
-//   `sh`  an intermediate shape, superseded: a
-//         bare `sh` is a PATH lookup the `.` builtin never needed, so a hook
-//         shell with a restricted PATH died at rc=127 before the chain ran.
 const LEGACY_LAUNCHER_TOKENS = ['.', 'sh'];
 function legacyLauncher(token) {
   return `if [ -f "$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh" ]; then ${token} "$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh" "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js"`;
 }
 
-// The FULL legacy command (both if/then and else/fi branches, exactly what the
-// production wrapWithFallback() built at that revision) for one script — the
-// shape wire-hook-bash.mjs's LEGACY_WIRED_RE actually matches. Building only
-// the launcher prefix (without the else/fi tail) does not match the fixed
-// if/then/else scaffold, so it would be classified 'foreign', not 'owned'.
 function legacyDotWiredCommand(script, token = '.') {
   const target = '$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js';
   const argsSuffix = ` "$CLAUDE_PROJECT_DIR/scripts/hooks/${script}"`;
   return `${legacyLauncher(token)}${argsSuffix}; else node "${target}"${argsSuffix}; fi`;
 }
 
-// Public/adopter clones lack .claude/settings.json (it is in PRIVATE_PATHS and
-// redacted on the public mirror), so the live file this suite exercises is
-// absent there. Every case below is a spec FOR that real file; none can run
-// without it, so skip them — naming the reason — rather than fail on the
-// missing private fixture. The one case that does not touch
-// settings.json (the permission-gate unit test) stays a plain baseTest.
 const SETTINGS_SKIP = existsSync(SETTINGS)
   ? undefined
   : '.claude/settings.json (PRIVATE_PATHS) is absent — public mirror / adopter checkout lacks the private fixture this suite is the spec for';
 const test = (name, fn) => baseTest(name, SETTINGS_SKIP ? { skip: SETTINGS_SKIP } : {}, fn);
 
-// The live settings.json is the fixture SOURCE (it carries the real inventory
-// the wirer asserts against, sized by EXPECTED_SCRIPT_ORDER), but the fixture
-// must not inherit its current wiring state: once the tree is wired, a fixture
-// copied verbatim makes every "rewrote N" expectation read "already wired" and
-// the suite fails on a correctly-wired repo. Normalize each hook command back
-// to the bare-bash form so the rewrite tests always start unwired, whatever
-// the tree looks like.
-// A `--chain` entry has no bare form, so "unwired" for it means
-// EXPANDED: one bare entry per member, in order. That keeps the fixture at one
-// unrouted entry per owned script — which is what makes `rewrote N` count
-// EXPECTED_SCRIPT_ORDER.length here, exactly as it did before chains existed.
 function unwire(text) {
   const settings = JSON.parse(text);
   for (const groups of Object.values(settings.hooks)) {
@@ -87,9 +44,6 @@ function unwire(text) {
       group.hooks = group.hooks.flatMap((hook) => {
         const command = String(hook.command || '');
         if (!command.startsWith(WIRED_LAUNCHER)) return [hook];
-        // The if/then/else form repeats its script argument(s) once per
-        // branch (the resolver call and the bare-node fallback) — dedupe so
-        // a --chain of N members still unwires to exactly N bare entries.
         const scripts = [...new Set(
           [...command.matchAll(/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)/g)].map((m) => m[1])
         )];
@@ -147,40 +101,23 @@ test('rewrites the known hook inventory through the Bash resolver', () => {
     assert.match(result.stdout, REWROTE_RE);
 
     const all = commands(after);
-    // The OWNED scripts (SCRIPT_COUNT of them) are routed through the Bash resolver.
     const wired = all.filter((c) => c.startsWith(WIRED_LAUNCHER));
     assert.equal(wired.length, SCRIPT_COUNT);
     for (const command of wired) {
       assert.ok(command.startsWith(`${WIRED_LAUNCHER} `));
     }
-    // Foreign commands (the trust ledger under the owned events + the Stop
-    // entries) coexist and are NOT touched by this tool — the point of
-    // the own-only invariant. They remain present, in their original form.
     const foreign = all.filter((c) => !c.startsWith(WIRED_LAUNCHER));
     assert.ok(foreign.length > 0, 'foreign hook commands coexist with the owned inventory');
     assert.deepEqual(after.permissions, before.permissions);
   });
 });
 
-// Every test above is a spec for the TOOL, and the tool's
-// own-only invariant deliberately ignores foreign events — so nothing asserted
-// the state of the FILE, and a hook under `Stop` sat on a bare `bash`
-// long after the owned inventory had been routed, keeping exactly the PATH
-// roulette this tool exists to remove (WSL stub / 0-byte Store alias / the
-// "Select an app to open 'bash'" modal). This case is the spec for the file:
-// a hook command that invokes `bash` as a bare token is the bug, whichever
-// event carries it. Mirrors the plugin inventory's identical assertion in
-// scripts/hooks/test-plugin-hook-bash-wiring.sh.
 test('no hook command in the live settings.json invokes bash by bare name', () => {
   const live = JSON.parse(readFileSync(SETTINGS, 'utf8'));
   const bare = commands(live).filter((command) => /(^|\s)bash(\s|$)/.test(command));
   assert.deepEqual(bare, [], 'every hook command must route through run-hook-with-bash.js');
 });
 
-// Migration: a command still wired by either SUPERSEDED launcher
-// token must be recognised as OWNED (not refused as impostor/foreign) and
-// rewritten to the current form on the next pass — mirroring how the
-// earlier bare-`node` LEGACY_LAUNCHER already migrates.
 for (const token of LEGACY_LAUNCHER_TOKENS) {
   test(`migrates a superseded \`${token}\`-wired command to the command -p sh form`, () => {
     withFixture((fixture) => {
@@ -203,15 +140,11 @@ for (const token of LEGACY_LAUNCHER_TOKENS) {
   });
 }
 
-// Sibling of the "no hook command invokes bash by bare name"
-// spec above — the live file must never carry either superseded launcher: the
-// dot form dash drops operands from, nor the bare `sh` form that dies at
-// rc=127 under a restricted PATH.
 test('no hook command in the live settings.json matches a superseded launcher shape', () => {
   const live = JSON.parse(readFileSync(SETTINGS, 'utf8'));
   for (const token of LEGACY_LAUNCHER_TOKENS) {
     const stale = commands(live).filter((c) => c.startsWith(`${legacyLauncher(token)} `));
-    assert.deepEqual(stale, [], `every run-node.sh launch must use \`command -p sh\`, not \`${token}\` (HIMMEL-2758)`);
+    assert.deepEqual(stale, [], `every run-node.sh launch must use \`command -p sh\`, not \`${token}\` (ACME-2758)`);
   }
 });
 
@@ -267,17 +200,7 @@ test('refuses a known hook script in the wrong inventory entry', () => {
 test('refuses a missing owned hook script without writing', () => {
   withFixture((fixture) => {
     const settings = JSON.parse(readFileSync(fixture, 'utf8'));
-    // Remove the OWNED hook specifically, not just the last array element:
-    // A foreign hook coexists in this same PostToolUse "Agent" group by
-    // appending its own foreign hook after auto-arm-on-subagent-cap.sh, so a
-    // blind .pop() would remove that coexisting foreign hook instead of
-    // simulating the missing-owned-script case this test is about.
     const hooks = settings.hooks.PostToolUse[0].hooks;
-    // Defensive read (h.command ?? '') so a malformed entry without a command
-    // field fails as the ownedIndex assertion below, not a TypeError. The guard
-    // stops findIndex's -1 from splice(-1, 1), which would drop the coexisting
-    // foreign hook (the array's last element) instead of the owned
-    // entry this test means to remove.
     const ownedIndex = hooks.findIndex((h) => (h.command ?? '').includes('/scripts/hooks/'));
     assert.ok(ownedIndex >= 0, 'expected an OWNED scripts/hooks/*.sh entry to splice out');
     hooks.splice(ownedIndex, 1);
@@ -286,36 +209,10 @@ test('refuses a missing owned hook script without writing', () => {
 
     const result = invoke(fixture);
     assert.equal(result.status, 1);
-    // Install-when-missing makes the wirer TOLERANT of a missing
-    // owned script (the size check alone no longer refuses this fixture — the
-    // shortfall is fully explained by the one script removed above). It is
-    // still refused, but via a DIFFERENT gate: auto-arm-on-subagent-cap.sh is
-    // a PostToolUse script, and install only knows how to insert into
-    // hooks.SessionStart, so there is no preceding SessionStart entry to
-    // anchor it after — installMissingEntries refuses rather than guessing a
-    // location. See the dedicated install tests below for the case this
-    // capability DOES handle (a missing SessionStart script with a present
-    // anchor).
     assert.match(result.stderr, /cannot install auto-arm-on-subagent-cap\.sh: no preceding EXPECTED_SCRIPT_ORDER script is present in hooks\.SessionStart to anchor after/);
     assert.equal(readFileSync(fixture, 'utf8'), before);
   });
 });
-
-// Install-when-missing. wire-hook-bash.mjs is REWRITE-ONLY
-// before this (plan-critic r1 F1, settled) — any owned script with zero
-// present entries was an unconditional refusal. These tests pin the
-// extended behaviour: a missing SessionStart script (one with a preceding
-// SessionStart anchor already present) is INSTALLED, not refused; an
-// unrelated foreign SessionStart hook survives untouched; and an impostor
-// present alongside a legitimately-missing script still refuses the whole
-// write (the security gate is widened ONLY for the scripts this tool itself
-// installs, nothing else). Uses 'qmd-staleness-notice.sh' — the current
-// inventory's own last SessionStart entry — as the "missing script" fixture,
-// so this suite does not depend on graphify-freshness-advisory.sh existing in
-// EXPECTED_SCRIPT_ORDER yet (that inventory bump is a separate commit; the
-// repo's own pre-commit gate requires every commit's node --test run green,
-// so the install CAPABILITY has to land, and be provable, before the
-// inventory grows to need it).
 
 function withoutScript(source, script) {
   const settings = JSON.parse(source);
@@ -342,25 +239,15 @@ test('installs a missing owned SessionStart entry back into place', () => {
     const after = JSON.parse(readFileSync(fixture, 'utf8'));
     assert.deepEqual(after.permissions, beforePermissions);
 
-    // Reinstalled, wired, and positioned immediately after its preceding
-    // inventory script (inject-initiative.sh) — i.e. right where it started.
     const sessionHooks = after.hooks.SessionStart[0].hooks;
     const idx = sessionHooks.findIndex((h) => (h.command ?? '').includes('qmd-staleness-notice.sh'));
     assert.ok(idx > 0, 'qmd-staleness-notice.sh entry was reinstalled');
     assert.ok(sessionHooks[idx].command.startsWith(`${WIRED_LAUNCHER} `));
     assert.match(sessionHooks[idx - 1].command, /inject-initiative\.sh/);
-    // An installer-produced SessionStart entry must
-    // carry a bounded timeout so a hung advisory can never block session startup
-    // for the 600s default. The installed entry is indistinguishable from its
-    // hand-wired siblings, which all carry an explicit timeout.
     assert.equal(sessionHooks[idx].timeout, 30, 'installed entry carries a bounded 30s timeout');
   });
 });
 
-// bus-deliver-hook.sh is a PostToolUse script, installed through
-// INSTALL_EVENT; its SessionStart twin takes the default path. The repo's own
-// settings.json carries neither line yet (a child ticket adds it), so this
-// fixture is exactly the "registered by the wirer, not by hand" case.
 test('installs the bus delivery hooks into PostToolUse and SessionStart, dark and idempotent', () => {
   withFixture((fixture) => {
     const strip = JSON.parse(readFileSync(fixture, 'utf8'));
@@ -396,9 +283,6 @@ test('installs the bus delivery hooks into PostToolUse and SessionStart, dark an
   });
 });
 
-// The Read lifecycle hooks install in their OWN "Read" matcher groups: the
-// recorder under PostToolUse after check-hook-file-parse's group, the failure
-// hook under PostToolUseFailure, which the wirer owns, after detect-token's group.
 test('installs the Read lifecycle hooks into their own Read groups, wired and idempotent', () => {
   withFixture((fixture) => {
     const strip = JSON.parse(readFileSync(fixture, 'utf8'));
@@ -449,8 +333,6 @@ test('owns PostToolUseFailure: an impostor scripts/hooks/*.sh script there is re
   });
 });
 
-// The PermissionRequest scripts are owned and install under
-// PermissionRequest (INSTALL_EVENT), after gate-shapes, never under SessionStart.
 test('installs the AFK prompt hook under PermissionRequest after gate-shapes, wired', () => {
   withFixture((fixture) => {
     const strip = JSON.parse(readFileSync(fixture, 'utf8'));
@@ -533,15 +415,12 @@ baseTest('assertOnlyHookCommandsChanged tolerates ONLY the declared inserted scr
   afterLegit.hooks.SessionStart[0].hooks.push({
     type: 'command', command: 'bash $CLAUDE_PROJECT_DIR/scripts/hooks/qmd-staleness-notice.sh',
   });
-  // Declaring exactly the one legitimately-inserted script is accepted.
   assert.doesNotThrow(() => assertOnlyHookCommandsChanged(before, afterLegit, ['qmd-staleness-notice.sh']));
 
   const afterExtra = structuredClone(afterLegit);
   afterExtra.hooks.SessionStart[0].hooks.push({
     type: 'command', command: 'bash $CLAUDE_PROJECT_DIR/scripts/hooks/check-update-available.sh',
   });
-  // A SECOND addition beyond the declared list must still refuse — the gate
-  // tolerates exactly the N declared entries, not "however many appeared".
   assert.throws(
     () => assertOnlyHookCommandsChanged(before, afterExtra, ['qmd-staleness-notice.sh']),
     /a parsed field outside hook commands changed; refusing to write/
@@ -570,16 +449,7 @@ test('--check reports the rewrite and writes nothing', () => {
   });
 });
 
-// The two settings.json writers must coexist. The trust ledger
-// adds foreign event keys (Stop, Notification, ...) and foreign entries inside
-// the owned events. These three tests pin the own-only contract: foreign shape
-// is accepted, an impostor is still refused, and document-order enumeration
-// keeps the rewrite on target when a foreign event precedes an owned one.
-
 test('accepts the live repo settings shape (foreign event keys + interleaved foreign entries)', () => {
-  // Precondition: the live file really carries foreign event keys AND foreign
-  // entries inside the owned events. If that drifts, the acceptance check below
-  // would still pass but stop exercising what its name claims — assert it first.
   const live = JSON.parse(unwire(readFileSync(SETTINGS, 'utf8')));
   const eventKeys = Object.keys(live.hooks);
   assert.ok(eventKeys.includes('Stop') && eventKeys.includes('Notification'),
@@ -596,8 +466,6 @@ test('accepts the live repo settings shape (foreign event keys + interleaved for
   });
 });
 
-// A Read call never reaches the write hook, and the hook runs last in its
-// chain, so an earlier deny leaves no row.
 const WRITE_HOLD = 'check-write-hold.sh';
 const chainMembers = (command) => [...command.matchAll(/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)/g)].map((m) => m[1]);
 
@@ -625,6 +493,43 @@ test('a chain that moves check-write-hold.sh off the last place is refused', () 
   });
 });
 
+const UNEXPANDED = 'block-unexpanded-file-path.sh';
+const FILE_CHAINS = ['Edit|Write|MultiEdit|NotebookEdit', 'Read|Grep'];
+
+test('block-unexpanded-file-path.sh is the first member of both file-tool chains, in both halves, exactly once', () => {
+  const groups = JSON.parse(readFileSync(SETTINGS, 'utf8')).hooks.PreToolUse
+    .filter((g) => g.hooks.some((h) => String(h.command).includes(UNEXPANDED)));
+  assert.deepEqual(groups.map((g) => g.matcher).sort(), [...FILE_CHAINS].sort());
+  for (const g of groups) {
+    const commands = g.hooks.filter((h) => String(h.command).includes(UNEXPANDED));
+    assert.equal(commands.length, 1, `${g.matcher}: one command names the guard`);
+    const halves = commands[0].command.split('; else ').map(chainMembers);
+    assert.equal(halves.length, 2, `${g.matcher}: the command has an if and an else half`);
+    for (const half of halves) {
+      assert.equal(half[0], UNEXPANDED, `${g.matcher}: the guard runs first`);
+      assert.equal(half.filter((s) => s === UNEXPANDED).length, 1, `${g.matcher}: the guard appears once per half`);
+    }
+  }
+});
+
+test('a chain that moves block-unexpanded-file-path.sh to second place is refused', () => {
+  withFixture((fixture) => {
+    const settings = JSON.parse(readFileSync(fixture, 'utf8'));
+    const group = settings.hooks.PreToolUse.find((g) => g.matcher === FILE_CHAINS[0]);
+    const hook = group.hooks.find((h) => String(h.command).includes(UNEXPANDED));
+    const second = chainMembers(hook.command.split('; else ')[0])[1];
+    assert.ok(second, 'the chain has a member after the guard');
+    hook.command = hook.command
+      .replaceAll(`scripts/hooks/${UNEXPANDED}`, '@@FIRST@@')
+      .replaceAll(`scripts/hooks/${second}`, `scripts/hooks/${UNEXPANDED}`)
+      .replaceAll('@@FIRST@@', `scripts/hooks/${second}`);
+    writeFileSync(fixture, `${JSON.stringify(settings, null, 2)}\n`);
+    const result = invoke('--check', fixture);
+    assert.notEqual(result.status, 0, 'the guard in second place must be refused');
+    assert.match(result.stderr, /script inventory mismatch: expected block-unexpanded-file-path\.sh, found /);
+  }, { wired: true });
+});
+
 test('still refuses an impostor scripts/hooks/*.sh script under an owned event', () => {
   withFixture((fixture) => {
     const settings = JSON.parse(readFileSync(fixture, 'utf8'));
@@ -635,9 +540,6 @@ test('still refuses an impostor scripts/hooks/*.sh script under an owned event',
 
     const result = invoke(fixture);
     assert.equal(result.status, 1);
-    // Foreign events/entries are ignored, but an unrecognised scripts/hooks/*.sh
-    // invocation under an OWNED event is an impostor this tool would otherwise
-    // route — so it is still refused, by name.
     assert.match(result.stderr, /invokes unrecognised hook script: totally-rogue\.sh/);
     assert.equal(readFileSync(fixture, 'utf8'), before);
   });
@@ -646,10 +548,6 @@ test('still refuses an impostor scripts/hooks/*.sh script under an owned event',
 test('rewrites the correct slots when a foreign event key precedes an owned one', () => {
   withFixture((fixture) => {
     const settings = JSON.parse(readFileSync(fixture, 'utf8'));
-    // Reorder so a FOREIGN event key (Stop) appears BEFORE the first owned event.
-    // A frozen-order textual walk would then mis-slot the first owned command
-    // into the foreign slot; document-order enumeration must keep the rewrite on
-    // target.
     const hooks = settings.hooks;
     const reordered = { Stop: hooks.Stop };
     for (const k of Object.keys(hooks)) if (k !== 'Stop') reordered[k] = hooks[k];
@@ -668,18 +566,9 @@ test('rewrites the correct slots when a foreign event key precedes an owned one'
       'the first OWNED command was rewritten to its resolver');
     const stopCommand = after.hooks.Stop[0].hooks[0].command;
     assert.match(stopCommand, /stop-chief-idle-guard\.sh/);
-    // BYTE-IDENTICAL is the actual invariant. Asserting the absence of the
-    // resolver was a proxy for it, and it stops meaning that once the Stop
-    // slot legitimately NAMES the resolver as an argument.
     assert.equal(stopCommand, stopBefore, 'the foreign Stop command was left untouched');
   });
 });
-
-// A KNOWN-inventory script under a FOREIGN event key is foreign
-// to this tool (hookEntries skips foreign events), so the textual rewrite must
-// leave it byte-identical — not refuse it. Previously the event-blind textual
-// walk classified the known command string as owned, disagreed with the
-// event-aware hookEntries, and refused a legitimate file.
 
 test('accepts a known hook script under a foreign event key (appended)', () => {
   withFixture((fixture) => {
@@ -696,12 +585,9 @@ test('accepts a known hook script under a foreign event key (appended)', () => {
     assert.match(result.stdout, REWROTE_RE);
 
     const after = JSON.parse(readFileSync(fixture, 'utf8'));
-    // The OWNED scripts (SCRIPT_COUNT of them) still route through the resolver.
     const wired = commands(after).filter((c) =>
       c.startsWith(WIRED_LAUNCHER));
     assert.equal(wired.length, SCRIPT_COUNT);
-    // The known script planted under the FOREIGN Stop key is left untouched —
-    // it is not this tool's hook, so neither its routing nor its text is owned.
     const stopCommands = after.hooks.Stop.flatMap((g) => g.hooks).map((h) => h.command);
     assert.ok(stopCommands.includes(planted),
       'the known script under the foreign Stop key was left byte-identical');
@@ -712,11 +598,6 @@ test('accepts a known hook script under a foreign event key ordered first', () =
   withFixture((fixture) => {
     const settings = JSON.parse(readFileSync(fixture, 'utf8'));
     const planted = 'bash "$CLAUDE_PROJECT_DIR/scripts/hooks/auto-approve-safe-bash.sh"';
-    // Order the FOREIGN event key BEFORE the owned ones AND put the planted
-    // known script first within it, so its command field is the first the
-    // textual walk visits. An event-blind walk would classify it owned and
-    // mis-slot it onto the first owned entry; the fix keeps the rewrite on
-    // target.
     const hooks = settings.hooks;
     const stopGroup = { hooks: [{ type: 'command', command: planted }] };
     const reordered = { Stop: hooks.Stop ? [stopGroup, ...hooks.Stop] : [stopGroup] };
@@ -729,12 +610,9 @@ test('accepts a known hook script under a foreign event key ordered first', () =
     assert.match(result.stdout, REWROTE_RE);
 
     const after = JSON.parse(readFileSync(fixture, 'utf8'));
-    // The first OWNED command (the real PreToolUse[0]) is still rewritten to its
-    // resolver — the foreign command before it did not consume its slot.
     const preCommands = after.hooks.PreToolUse.flatMap((g) => g.hooks).map((h) => h.command);
     assert.ok(preCommands[0].includes('/scripts/hooks/run-hook-with-bash.js'),
       'the first OWNED command was rewritten to its resolver');
-    // The known script planted under foreign Stop is untouched.
     const stopCommands = after.hooks.Stop.flatMap((g) => g.hooks).map((h) => h.command);
     assert.ok(stopCommands.includes(planted),
       'the known script under the foreign Stop key was left byte-identical');

@@ -118,7 +118,6 @@ st_tokenize() {
                             fi
                         done
                         [ "$j" -lt "$n" ] || return 1
-                        # The shell runs the decoded word (`$'\x2dr'` is -r).
                         _st_ansic_e "$body" || return 1; body=$_ST_DEC
                         _st_q; w=$w$body; i=$((j + 1))
                         ;;
@@ -235,16 +234,12 @@ st_tokenize() {
     return 0
 }
 
-# The helpers below run in st_tokenize's dynamic scope and share its locals.
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
-_st_q() { # the next byte appended to the word is quoted or escaped
+_st_q() {
     [ "$wqpos" -ge 0 ] || wqpos=${#w}
     wq=1; win=1
 }
 
-# _st_ansic_e BODY — _ST_DEC is BODY decoded the way ${BODY@E} decodes it. False for a
-# control-letter escape followed by a backslash: bash 3.2, bash 5 and zsh read the pair
-# three ways, so no decoding of it is safe and the caller refuses the word.
 # shellcheck disable=SC1003 # literal \ bytes, not escaped quotes
 _st_ansic_e() {
     local r=$1
@@ -274,10 +269,6 @@ _st_emit() {
     _ST_DEC=$_ST_DEC$ch
 }
 
-# _st_ansic_walk BODY — _st_ansic_e for a bash without @E. A u or U escape
-# decodes to ASCII although bash 3.2 keeps it as written: zsh and bash 4.2+
-# decode it, so the guard reads the stricter word. Above ASCII it stays as
-# written, because the shell's own result there depends on the locale.
 # shellcheck disable=SC1003 # literal \ bytes
 _st_ansic_walk() {
     local b=$1 n=${#1} i=0 c k v d max
@@ -342,7 +333,7 @@ _st_ansic_walk() {
 }
 
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
-_st_word() { # flush the pending word, if one was started
+_st_word() {
     local k e re='^[A-Za-z_][A-Za-z0-9_]*='
     if [ "$win" = 1 ]; then
         k=$ST_N
@@ -365,7 +356,7 @@ _st_word() { # flush the pending word, if one was started
 }
 
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
-_st_seg() { # end the current segment with operator $1
+_st_seg() {
     _st_word
     [ -z "$rop" ] || bad=1
     ST_SEP[ST_NSEG]=$1
@@ -373,12 +364,12 @@ _st_seg() { # end the current segment with operator $1
 }
 
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
-_st_resume() { # back from a substitution: inside "…" the word goes on
+_st_resume() {
     case "$ctx" in *D) win=1; wq=1; [ "$wqpos" -ge 0 ] || wqpos=0 ;; esac
 }
 
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
-_st_heredocs() { # skip the bodies of every heredoc queued on the line just ended
+_st_heredocs() {
     local d line t
     while [ "$hd_i" -lt "$hd_n" ]; do
         d=${hd_d[hd_i]}
@@ -391,8 +382,6 @@ _st_heredocs() { # skip the bodies of every heredoc queued on the line just ende
             fi
             [ "$line" != "$d" ] || break
             if [ "${hd_q[hd_i]}" = 0 ]; then
-                # Any live $ expands: ${x@P} and an array subscript re-expand
-                # a $(...) held in a variable. Only a \$ is literal.
                 t=${line//\\\\/}
                 t=${t//\\\$/}
                 case "$t" in *'$'*|*'`'*) ST_SUBST=1 ;; esac
@@ -402,9 +391,6 @@ _st_heredocs() { # skip the bodies of every heredoc queued on the line just ende
     done
 }
 
-# st_lower STR — ST_LOWER is STR with A-Z folded to a-z (bytes, as `tr` does
-# in the C locale), without a fork: a fork per word is what made a padded
-# command outrun the runner's member timeout (J1242).
 # shellcheck disable=SC2034,SC2317,SC2329 # ST_LOWER is read by the caller; only block-edit calls it, the guard inlines the whole lib
 st_lower() {
     local s="$1" u=ABCDEFGHIJKLMNOPQRSTUVWXYZ l=abcdefghijklmnopqrstuvwxyz i=0
@@ -415,10 +401,6 @@ st_lower() {
     ST_LOWER=$s
 }
 
-# st_sed_inert SCRIPT — 0 when SCRIPT is one sed command that can neither
-# write a file nor run one: an optional line address, then `p`, `d`, or a
-# single `s` command whose flags are only g p i I m M and digits (no `w`, no
-# `e`). Anything else — a second command, `e`, `w`, `r`, a newline — is 1.
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
 st_sed_inert() {
     local LC_ALL=C s="$1" d n i c part=0 re='^([0-9]+(,([0-9]+|\$))?|\$)'
@@ -440,11 +422,6 @@ st_sed_inert() {
     return 0
 }
 
-# st_sed_args K INPLACE_OK — the words after a sed at word K, up to the end
-# of its segment. 0 when every script it runs is inert (st_sed_inert), each
-# one a plain word (no live `$`, no unquoted glob), no script comes from a
-# file (-f/--file), and -i/--in-place appears only when INPLACE_OK is 1.
-# Sets ST_SED_SCRIPTS to the script words' indexes, space-separated.
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
 st_sed_args() {
     local k=$1 inpl=$2 j sg a have=0 eo=0 scripts=''
@@ -487,7 +464,7 @@ st_sed_args() {
 }
 
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
-_st_sed_script() { # one sed script at word $1 with text $2, in st_sed_args's scope
+_st_sed_script() {
     [ "${ST_X[$1]}" = 0 ] && [ "${ST_G[$1]}" = 0 ] || return 1
     st_sed_inert "$2" || return 1
     have=1
@@ -495,36 +472,6 @@ _st_sed_script() { # one sed script at word $1 with text $2, in st_sed_args's sc
 }
 # <<< END shell-tokenize <<<
 
-# --- st_expand: a parameter-expansion model --------------------
-# Kept OUTSIDE the BEGIN/END block on purpose: neither inlining hook calls it,
-# so their copies stay byte-identical and their behaviour cannot move. Its one
-# caller, block-tail-pipe-on-gates.sh, reaches it through guard-unwrap.sh,
-# which sources this file at runtime.
-#
-# st_expand MODE CMD — ST_EXP is CMD rewritten as ONE reading of the text the
-# shell would run once parameter expansion is done; returns 1 (ST_EXP empty)
-# over the 16 KB bound. The values of variables are unknown, so the model takes
-# one side of every alternation:
-#   text   every expansion with a TEXT part becomes that text: the WORD of
-#          :- := :+ - = + (zsh ::=), the replacement of / // /# /% (zsh :/),
-#          and the zsh (l::) (r::) pad strings and (j::) (s::) separators.
-#          Value-only expansions ($V, ${#V}, ${V#pat}, ${V:t}, ...) stay as
-#          written.
-#   empty  every expansion (bare $V and $V:t/$V[..] tails included) is ''.
-# Anything the allowlist does not classify (zsh :s/:gs/:& and unknown flags,
-# nested ${${..}}, a subscript that runs a command) stays VERBATIM in both
-# modes: the caller still scans its text, so an unknown form can only hide
-# what the plain text already hid. Spliced text is escaped so it stays a word:
-# outside quotes `;|&<>()` and `#` get a backslash and a newline becomes a
-# space. Also, in both modes: `$'...'` is decoded (bash >= 4.4) and re-quoted
-# with single quotes, `$"..."` reads as "...", `$(...)` and backtick bodies are
-# rewritten recursively, comments and single-quoted text are copied as is,
-# and every heredoc is cut from the text: operator and delimiter go, the body
-# goes through its terminator, and each `$(...)`/backtick of an UNQUOTED body
-# is lifted onto a line of its own, since the shell runs it.
-# Returns 1, ST_EXP empty, on text over 16 KB or constructs nested more than 32
-# deep (each level re-walks its text, so depth is the cost); callers fail closed.
-# bash 3.2-safe, no forks.
 # shellcheck disable=SC2034,SC2317,SC2329 # ST_EXP is read by the caller; reached only through guard-unwrap's source
 st_expand() {
     local LC_ALL=C _SX='' _SX_DQ=0 _SX_E=0 _SX_W='' _SX_Q=0 _SX_D=0 _SX_OVER=0
@@ -535,9 +482,6 @@ st_expand() {
     ST_EXP=$_SX
 }
 
-# _stx_walk MODE TEXT DQ WB — _SX is TEXT rewritten; _SX_DQ the quote state it
-# ends in. DQ=1 starts inside "...". WB=1: TEXT is a ${...} word being spliced
-# into the command, so unquoted syntax bytes are escaped and heredocs are text.
 # shellcheck disable=SC2317,SC2329
 _stx_walk() {
     local m=$1 s=$2 dq=$3 wb=$4 n=${#2} i=0 j o='' c c2 b e rest sq="'"
@@ -548,7 +492,6 @@ _stx_walk() {
         c=${s:i:1}
         case $c in
             '\')
-                # a backslash-newline is a line continuation: the shell drops it
                 if [ "${s:i+1:1}" = $'\n' ]; then i=$((i + 2)); continue; fi
                 o=$o${s:i:2}; i=$((i + 2)); continue ;;
             '"') o=$o'"'; dq=$((1 - dq)); i=$((i + 1)); continue ;;
@@ -590,7 +533,7 @@ _stx_walk() {
                         b=${rest%%[!A-Za-z0-9_]*}
                         j=$((i + 1 + ${#b}))
                         if [ "$m" = text ]; then o=$o'$'$b; i=$j; continue; fi
-                        while :; do # zsh subscripts and modifiers belong to it
+                        while :; do
                             if [ "${s:j:1}" = '[' ]; then
                                 rest=${s:j}; b=${rest%%]*}
                                 [ "$b" != "$rest" ] || break
@@ -649,10 +592,6 @@ _stx_walk() {
     _SX_DQ=$dq
 }
 
-# _stx_bodies — in _stx_walk's scope, right after the newline that ends a line
-# with heredocs queued: skip each body through its terminator. An unquoted body
-# joins backslash-newlines before the terminator test and lifts every `$(...)`
-# and backtick it holds onto a line of its own.
 # shellcheck disable=SC2317,SC2329
 _stx_bodies() {
     local k=0 p q l line lift='' rest
@@ -708,15 +647,11 @@ _stx_bodies() {
     o=$o$lift
 }
 
-# _stx_end TEXT START KIND [DQ] — _SX_E is the index just past the construct
-# opened before START: KIND P `$(`, C `${` (DQ=1: opened inside "...", where
-# `'` is plain text), B a backtick. Returns 1 when it never closes.
 # shellcheck disable=SC2317,SC2329
 _stx_end() {
     local s=$1 i=$2 st=$3 n=${#1} c t rest b
     [ "$st" != C ] || [ "${4:-0}" = 0 ] || st=E
     while [ "$i" -lt "$n" ]; do
-        # the same 32-deep bound as _stx_walk: each byte re-reads the stack
         [ "${#st}" -le 32 ] || { _SX_OVER=1; _SX_E=-1; return 1; }
         c=${s:i:1}; t=${st#"${st%?}"}
         case $t in
@@ -779,8 +714,6 @@ _stx_end() {
     return 1
 }
 
-# _stx_ansi TEXT START — the `$'...'` body starting at START: _SX_W decoded,
-# _SX_E past its `'`.
 # shellcheck disable=SC2317,SC2329
 _stx_ansi() {
     local s=$1 j=$2 n=${#1} c body=''
@@ -799,9 +732,6 @@ _stx_ansi() {
     _SX_W=$_ST_DEC
 }
 
-# _stx_hdword TEXT START — the heredoc delimiter word at START after quote
-# removal: _SX_W the word, _SX_Q=1 when any part was quoted (a quoted body is
-# not expanded), _SX_E the index past it.
 # shellcheck disable=SC2317,SC2329
 _stx_hdword() {
     local s=$1 j=$2 n=${#1} c w='' q=0 rest b
@@ -836,16 +766,12 @@ _stx_hdword() {
     _SX_W=$w; _SX_Q=$q; _SX_E=$j
 }
 
-# _stx_param MODE BODY DQ — classify the ${BODY} expansion. Returns 1 when the
-# allowlist does not know the form (the caller keeps it verbatim), else 0 with
-# _SX its replacement: '' in empty mode; in text mode its text parts, spliced
-# as words, or the expansion as written when it has none.
 # shellcheck disable=SC2317,SC2329
 _stx_param() {
     local m=$1 b=$2 dq=$3 r f d cl t k a np=0 pe=0 o='' re
     local -a tp
     r=$b
-    if [ "${r:0:1}" = '(' ]; then # zsh flags
+    if [ "${r:0:1}" = '(' ]; then
         r=${r:1}
         while :; do
             f=${r:0:1}; r=${r:1}
@@ -882,7 +808,7 @@ _stx_param() {
         done
     fi
     a=0
-    while [ "$a" -lt 2 ]; do # prefixes: length, indirection, zsh ^ = ~ +
+    while [ "$a" -lt 2 ]; do
         case ${r:0:1} in
             '#' | '!' | '^' | '=' | '~' | '+')
                 case ${r:1:1} in
@@ -936,8 +862,6 @@ _stx_param() {
     _SX=$o
 }
 
-# _stx_slash TEXT — _SX_E is the index of TEXT's first `/` outside quotes,
-# escapes and nested expansions (the pattern/replacement split); 1 when none.
 # shellcheck disable=SC2317,SC2329
 _stx_slash() {
     local s=$1 n=${#1} i=0 c rest b

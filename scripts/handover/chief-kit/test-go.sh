@@ -22,22 +22,15 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/go.sh"
-unset HIMMEL_CONSOLE_LEG CHIEF_SESSION_NAME 2>/dev/null || true
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT CHIEF_SESSION_NAME 2>/dev/null || true
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/go-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 tmp="$(cd "$tmp" && pwd)"
-# Sections 14-15 run after section 13 sources go-gate.sh, which assigns its
-# own `tmp`; name their dirs here so nothing below reads `$tmp` past that point.
 ROOT14="$tmp/root14"; ROOT15="$tmp/root15"; ROOT16="$tmp/root16"; ROOT18="$tmp/root18"
 NOWHERE32="$tmp/nowhere32"; DECOY32="$tmp/decoy32"; ROOT32="$tmp/root32"; D33="$tmp/d33"
-# go.sh mints its GO key under $HOME/.config/himmel — keep it off
-# the operator's real key.
 export HOME="$tmp/home"; mkdir -p "$HOME"
 
-# go.sh now resolves this repo's nwo via `gh repo view` to bind
-# the GO mac. A gh stub on PATH keeps every call below hermetic (no real
-# gh/network dependency); STUB_NWO controls what it returns.
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -62,9 +55,6 @@ chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH"
 export STUB_NWO="o/r"
 
-# go.sh runs ready-check.sh itself, so every write below runs from
-# a repo whose CR ledger has an ok row for the head, with a gh that answers
-# ready-check's queries green (testlib-ready-pass.sh). Section 14 breaks each.
 # shellcheck source=scripts/handover/chief-kit/testlib-ready-pass.sh
 # shellcheck disable=SC1091
 . "$HERE/testlib-ready-pass.sh"
@@ -72,7 +62,6 @@ ready_pass_bin "$tmp/ready-bin"
 export PATH="$tmp/ready-bin:$PATH"
 READY_REPO="$tmp/ready-repo"
 git init -q "$READY_REPO"
-# go.sh gates HIMMEL_REPO (else its own checkout), never the cwd: the fixture is the gated repo.
 export HIMMEL_REPO="$READY_REPO"
 cd "$READY_REPO" || { echo "FAIL: cd $READY_REPO" >&2; exit 1; }
 
@@ -81,18 +70,14 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 contains() { grepq "$2" -F -e "$3" && echo "ok - $1" || { echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); }; }
 
-# verdict <root> <qid> <verdict line> [<file name>] - a judge's verdict file,
-# as docs/handover/verdict-template.md lays it out.
 verdict() {
   local vf="$1/$VSCOPE/verdicts/$2/${4:-HIMMEL-1-judge-$2}.md" vmac
   mkdir -p "$1/$VSCOPE/verdicts/$2"
   printf '# VERDICT %s - judge\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\n\nreason\n\n## Evidence checked\n\ne\n%s' \
     "$2" "${VWRITTEN:+written-at: $VWRITTEN$'\n\n'}" "$3" "${VPR:-83}" "${VEXTRA:-}" > "$vf"
-  # a record counts only with write-verdict.sh's mac (VSIGN=0 models a hand-written one).
   [ "${VSIGN:-1}" = 1 ] || return 0
   vsign "$2" "$vf"
 }
-# vsign <qid> <file> - append write-verdict.sh's mac line to a hand-built record.
 vsign() {
   local vmac
   mkdir -p "$HOME/.config/himmel"
@@ -101,8 +86,6 @@ vsign() {
   printf 'mac: %s\n' "$vmac" >> "$2"
 }
 
-# a trust verdict counts only under <user>/<bucket>, the user slug
-# and the primary checkout's slugified basename (never a hardcoded bucket).
 export USER_SLUG=u
 VBUCKET="$(basename "$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
 VSCOPE="u/$VBUCKET"
@@ -114,7 +97,6 @@ ready_pass_ledger "$READY_REPO" "$SHA"
 ROOT="$tmp/root"; mkdir -p "$ROOT"
 GO="$ROOT/.locks/go/77.$SHA"
 
-# --- 1. usage --------------------------------------------------------------
 for args in "" "77" "77 $SHA extra" "x1 $SHA" "077 $SHA" "77 ${SHA%?}" "77 ${SHA}0" \
             "77 0123456789ABCDEF0123456789abcdef01234567" "77 g123456789abcdef0123456789abcdef01234567"; do
   rc=0
@@ -124,7 +106,6 @@ for args in "" "77" "77 $SHA extra" "x1 $SHA" "077 $SHA" "77 ${SHA%?}" "77 ${SHA
 done
 check "usage: nothing written" "$(ls -A "$ROOT")" ""
 
-# --- 2. write ----------------------------------------------------------------
 rc=0; out="$(HANDOVER_DIR="$ROOT" CHIEF_SESSION_NAME=chief-x bash "$SCRIPT" 77 "$SHA" 2>&1)" || rc=$?
 check "write: exit 0" "$rc" "0"
 check "write: prints the GO path last" "${out##*$'\n'}" "$GO"
@@ -135,7 +116,6 @@ contains "write: by= is the chief session name" "$body" "by=chief-x"
 grepq "$body" -Ex 'at=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' \
   && echo "ok - write: at= is ISO-8601 UTC" || { echo "FAIL - write: at= not ISO-8601 UTC: [$body]"; fails=$((fails+1)); }
 
-# --- 2a. CHIEF_SESSION_NAME is the by= name; the retired console session-name variable is ignored
 ROOT2A="$tmp/root2a"; mkdir -p "$ROOT2A"
 rc=0; HANDOVER_DIR="$ROOT2A" CHIEF_SESSION_NAME=chief-x CONSOLE_SESSION_NAME=console-y bash "$SCRIPT" 77 "$SHA" >/dev/null 2>&1 || rc=$? # old-term-ok
 check "write: CHIEF_SESSION_NAME set -> exit 0" "$rc" "0"
@@ -145,22 +125,17 @@ rc=0; HANDOVER_DIR="$ROOT2A2" CONSOLE_SESSION_NAME=console-y bash "$SCRIPT" 77 "
 check "write: the retired CONSOLE_SESSION_NAME alone -> exit 0" "$rc" "0" # old-term-ok
 check "write: the retired CONSOLE_SESSION_NAME is not the by= name" "$(grep -c 'console-y' "$ROOT2A2/.locks/go/77.$SHA" 2>/dev/null)" "0" # old-term-ok
 
-# --- 2b. the read token is optional ------------------------------
-# go.sh reads through gh-read.sh; with no read token anywhere (an empty .env root)
-# the reads fall back to the main token and a GO is still written, never refused.
 mkdir -p "$tmp/no-read-token"; : > "$tmp/no-read-token/.env"
 ROOT2B="$tmp/root2b"; mkdir -p "$ROOT2B"
 rc=0; out="$(GH_READ_ENV_ROOT="$tmp/no-read-token" HANDOVER_DIR="$ROOT2B" CHIEF_SESSION_NAME=chief-x bash "$SCRIPT" 77 "$SHA" 2>&1)" || rc=$?
 check "6837: read token unset -> go.sh still exits 0" "$rc" "0"
 check "6837: read token unset -> the GO is written" "$(test -f "$ROOT2B/.locks/go/77.$SHA" && echo yes)" "yes"
 
-# --- 3. by= fallback ---------------------------------------------------------
 rc=0; HANDOVER_DIR="$ROOT" bash "$SCRIPT" 78 "$SHA" >/dev/null 2>&1 || rc=$?
 check "fallback: exit 0" "$rc" "0"
 grepq "$(cat "$ROOT/.locks/go/78.$SHA" 2>/dev/null)" -Ex 'by=[^@]+@.+' \
   && echo "ok - fallback: by=<user>@<host>" || { echo "FAIL - fallback: by= not <user>@<host>"; fails=$((fails+1)); }
 
-# --- 4. idempotent rewrite ---------------------------------------------------
 rc=0; HANDOVER_DIR="$ROOT" CHIEF_SESSION_NAME=chief-y bash "$SCRIPT" 77 "$SHA" >/dev/null 2>&1 || rc=$?
 check "rewrite: exit 0" "$rc" "0"
 contains "rewrite: overwritten in place" "$(cat "$GO" 2>/dev/null)" "by=chief-y"
@@ -169,18 +144,12 @@ leftover=0
 for f in "$ROOT/.locks/go"/.go.*; do [ -e "$f" ] && leftover=$((leftover+1)); done
 check "rewrite: no temp file left behind" "$leftover" "0"
 
-# --- 5. a chief-spawned worker cannot write its own GO ------------------------
 LEGROOT="$tmp/legroot"; mkdir -p "$LEGROOT"
-# HIMMEL_CONSOLE_LEG is a Claude Code marker (any value): from an anchor checkout
-# with no claude ancestor (CI) and HANDOVER_DIR set, go.sh refuses 96
-# A worker always runs under its claude session, so these rows
-# run under a fake one.
 _as_claude() { (exec -a claude bash -c '"$@"; exit $?' _ "$@"); }
 rc=0; out="$(HANDOVER_DIR="$LEGROOT" HIMMEL_CONSOLE_LEG=1 _as_claude bash "$SCRIPT" 77 "$SHA" 2>&1)" || rc=$?
 check "worker marker: exit 3" "$rc" "3"
 contains "worker marker: names the reason" "$out" "chief-spawned worker"
 check "worker marker: nothing written" "$(ls -A "$LEGROOT")" ""
-# a worker must not mint (or even create) the GO key either.
 LEGHOME="$tmp/leghome"; mkdir -p "$LEGHOME"
 rc=0; HOME="$LEGHOME" HANDOVER_DIR="$LEGROOT" HIMMEL_CONSOLE_LEG=1 _as_claude bash "$SCRIPT" 77 "$SHA" >/dev/null 2>&1 || rc=$?
 check "worker marker: exit 3 with a fresh HOME" "$rc" "3"
@@ -188,7 +157,6 @@ check "worker marker: no GO key minted" "$(find "$LEGHOME" -type f | wc -l | tr 
 rc=0; HANDOVER_DIR="$LEGROOT" HIMMEL_CONSOLE_LEG=0 _as_claude bash "$SCRIPT" 77 "$SHA" >/dev/null 2>&1 || rc=$?
 check "worker marker: a falsy marker is no marker" "$rc" "0"
 
-# --- 6. HIMMEL_CONSOLE_RELAY refuses on its own, nothing written.
 ROOT6="$(mktemp -d)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 rc=0; out="$(env -u HIMMEL_CONSOLE_LEG HANDOVER_DIR="$ROOT6" HIMMEL_CONSOLE_RELAY=1 bash "$SCRIPT" 77 "$SHA" 2>&1)" || rc=$?
 check    "relay: exit 3" "$rc" "3"
@@ -196,11 +164,29 @@ contains "relay: names the relay" "$out" "chief relay"
 check    "relay: no GO file written" "$(find "$ROOT6" -type f | wc -l | tr -d ' ')" "0"
 rm -rf "$ROOT6"
 
-# --- 7. "the judge is a worker" - go.sh's own gate is the worker
-# marker (HIMMEL_CONSOLE_JUDGE, only feeds guard-judge-writes.sh),
-# so nothing anywhere in go.sh's output should still claim
-# "only the judge writes a GO" (stale pre-3133 wording: only the CHIEF does,
-# whether the caller is a plain worker, a --judge worker, or a relay).
+FXA10="$tmp/fxa10"; FXW10="$tmp/fxw10"; ROOT10="$tmp/root10"; mkdir -p "$ROOT10"
+for fx10 in "$FXA10" "$FXW10"; do
+  mkdir -p "$fx10/scripts/handover/chief-kit" "$fx10/scripts/cr"
+  git init -q "$fx10"
+  cp -R "$HERE/../../lib" "$fx10/scripts/lib"
+  cp "$HERE/../../cr/anchor-handoff.sh" "$fx10/scripts/cr/"
+  cp "$SCRIPT" "$fx10/scripts/handover/chief-kit/go.sh"
+done
+rc=0
+# shellcheck disable=SC2016  # $1/$2 expand in the inner bash
+out10="$(unset HIMMEL_CONSOLE_JUDGE; HIMMEL_REPO="$FXA10" HANDOVER_DIR="$ROOT10" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 \
+    bash -c 'cd "$1/scripts/handover/chief-kit" && env -u HIMMEL_CONSOLE_LEG bash ./go.sh 77 "$2"' _ "$FXW10" "$SHA" 2>&1)" || rc=$?
+check    "desk: LEG stripped, marker kept: exit 3" "$rc" "3"
+contains "desk: LEG stripped, marker kept: refuses as a chief worker" "$out10" "chief-spawned worker"
+check    "desk: LEG stripped, marker kept: nothing written" "$(find "$ROOT10" -type f | wc -l | tr -d ' ')" "0"
+rc=0
+# shellcheck disable=SC2016  # $1/$2 expand in the inner bash
+out10="$(HIMMEL_REPO="$FXA10" HANDOVER_DIR="$ROOT10" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 \
+    bash -c 'cd "$1/scripts/handover/chief-kit" && v=HIMMEL_CONSOLE_JUD; env -u HIMMEL_CONSOLE_LEG -u ${v}GE_NOVERDICT bash ./go.sh 77 "$2"' _ "$FXW10" "$SHA" 2>&1)" || rc=$?
+check    "desk: LEG and marker stripped, JUDGE kept: exit 3" "$rc" "3"
+contains "desk: LEG and marker stripped, JUDGE kept: refuses as a chief worker" "$out10" "chief-spawned worker"
+check    "desk: LEG and marker stripped, JUDGE kept: nothing written" "$(find "$ROOT10" -type f | wc -l | tr -d ' ')" "0"
+
 if grepq "$out" -F -e "the judge writes"; then
   echo "FAIL - relay refusal still claims a judge writes the GO (pre-3133 wording)"
   fails=$((fails+1))
@@ -209,23 +195,12 @@ else
 fi
 contains "relay: correctly names the chief as the GO writer" "$out" "only the chief writes a GO"
 
-# --- 8. unresolvable handover root -------------------------------------------
 rc=0; HANDOVER_DIR="$tmp/absent" bash "$SCRIPT" 77 "$SHA" >/dev/null 2>&1 || rc=$?
 check "no root: exit 1" "$rc" "1"
 
-# --- 9. relative entry hands off to the $HIMMEL_REPO anchor -----
-# The same mechanism scripts/cr/anchor-handoff.sh gives the scripts/cr/
-# writers, generalized to reach this depth-3 entry too
-# Fixture trees carry the REAL generalized anchor-handoff.sh
-# and must be real git repos (its root resolution is `git rev-parse
-# --show-toplevel`). A marker go.sh keeps everything up to and including the
-# real hand-off sourcing line verbatim, then `echo "RAN:<label>"` — a passing
-# case proves the ACTUAL shipped sourcing line triggers the hand-off, not a
-# hand-rolled substitute (all cases above invoke go.sh by ABSOLUTE path, so
-# none of them exercises the relative door — this is the first).
 # shellcheck disable=SC2016  # the literal line go.sh carries, not an expansion
 GO_ENTRY_SOURCE_LINE='. "$_ah_d/../../cr/anchor-handoff.sh" || exit 2'
-mk_go_entry_tree() {  # <root> <label>
+mk_go_entry_tree() {
   mkdir -p "$1/scripts/handover/chief-kit" "$1/scripts/cr"
   git init -q "$1"
   cp "$HERE/../../cr/anchor-handoff.sh" "$1/scripts/cr/anchor-handoff.sh"
@@ -250,12 +225,6 @@ check "3437: absolute entry runs local" "$out" "RAN:branch"
 rc=0; (cd "$G3437_WT" && env -u CR_ANCHOR_HANDED_OFF -u HIMMEL_REPO bash scripts/handover/chief-kit/go.sh >/dev/null 2>&1) || rc=$?
 check "3437: unset HIMMEL_REPO exits 2" "$rc" "2"
 
-# --- 10. go.sh writes where merge-on-green reads ---------
-# A chief whose env has no HANDOVER_DIR (or has the harness repo's own
-# handovers/ stub) used to get rc=0 and a GO under <repo>/handovers, while the
-# gate reads the root the repo's .env configures. Fixture: a git tree carrying
-# go.sh + scripts/lib + anchor-handoff.sh, a handovers/ stub, and a .env
-# naming a real root outside it. go.sh runs by ABSOLUTE path (no hand-off).
 S10="$tmp/s10"; S10_REAL="$tmp/s10-real"
 mkdir -p "$S10/scripts/handover/chief-kit" "$S10/scripts/cr" "$S10/scripts/ci" "$S10/handovers" "$S10_REAL"
 git init -q "$S10"
@@ -266,47 +235,37 @@ ready_pass_ledger "$S10" "$SHA"
 cp -R "$HERE/../../lib" "$S10/scripts/lib"
 cp "$HERE/../../ci/ticket-id-internal-authors.txt" "$S10/scripts/ci/ticket-id-internal-authors.txt"
 cp "$HERE/../../cr/anchor-handoff.sh" "$S10/scripts/cr/anchor-handoff.sh"
-# check 19: the copy reads READY_REPO's head through an alternate, from its own origin
 cp "$HERE/../../cr/impacted-suites.sh" "$S10/scripts/cr/impacted-suites.sh"
 printf '%s\n' "$READY_REPO/.git/objects" > "$S10/.git/objects/info/alternates"
 ready_pass_origin "$S10" "$(git -C "$READY_REPO" rev-parse refs/remotes/origin/main)"
 cp "$HERE/../../cr/ledger-amend-auth.js" "$S10/scripts/cr/ledger-amend-auth.js"
 cp "$HERE/../../cr/clear-review-marker.sh" "$S10/scripts/cr/clear-review-marker.sh"
-# item 18's marker check promotes through review-round.sh now that the head is a real commit
 cp "$HERE/../../cr/review-round.sh" "$S10/scripts/cr/review-round.sh"
 printf 'HANDOVER_DIR=%s\n' "$S10_REAL" > "$S10/.env"
 S10_GO=".locks/go/77.$SHA"
 
-# 10a. HANDOVER_DIR unset: the GO lands in the configured root, not the stub.
 rc=0; out=$(cd "$S10" && env -u HANDOVER_DIR -u HIMMEL_REPO bash "$S10/scripts/handover/chief-kit/go.sh" 77 "$SHA" 2>&1) || rc=$?
 check "3572: unset HANDOVER_DIR -> exit 0" "$rc" "0"
 check "3572: unset HANDOVER_DIR -> nothing under the repo stub" "$(find "$S10/handovers" -type f | wc -l | tr -d ' ')" "0"
 check "3572: unset HANDOVER_DIR -> GO in the .env-configured root" "$([ -f "$S10_REAL/$S10_GO" ] && echo yes)" "yes"
 rm -f "$S10_REAL/$S10_GO"
 
-# 10b. HANDOVER_DIR = the repo stub itself: same answer, the stub is skipped.
 rc=0; (cd "$S10" && env -u HIMMEL_REPO HANDOVER_DIR="$S10/handovers" bash "$S10/scripts/handover/chief-kit/go.sh" 77 "$SHA" >/dev/null 2>&1) || rc=$?
 check "3572: HANDOVER_DIR=stub -> exit 0" "$rc" "0"
 check "3572: HANDOVER_DIR=stub -> nothing under the repo stub" "$(find "$S10/handovers" -type f | wc -l | tr -d ' ')" "0"
 check "3572: HANDOVER_DIR=stub -> GO in the .env-configured root" "$([ -f "$S10_REAL/$S10_GO" ] && echo yes)" "yes"
 
-# 10c. The configured root is gone: refuse non-zero rather than fall back to
-# the stub the gate never reads.
 printf 'HANDOVER_DIR=%s\n' "$tmp/s10-missing" > "$S10/.env"
 rc=0; out=$(cd "$S10" && env -u HANDOVER_DIR -u HIMMEL_REPO bash "$S10/scripts/handover/chief-kit/go.sh" 77 "$SHA" 2>&1) || rc=$?
 [ "$rc" -ne 0 ] && echo "ok - 3572: configured root missing -> non-zero ($rc)" || { echo "FAIL - 3572: configured root missing -> rc=0 (GO written where the gate cannot see it)"; fails=$((fails+1)); }
 check "3572: configured root missing -> nothing under the repo stub" "$(find "$S10/handovers" -type f | wc -l | tr -d ' ')" "0"
 
-# --- 11. nwo unresolvable -> refuse, no GO written -------------
-# The mac binds the repo; a `gh repo view` failure must never fall back to
-# writing an unbound GO.
 ROOT11="$tmp/root11"; mkdir -p "$ROOT11"
 rc=0; out="$(STUB_GH_REPO_VIEW_FAIL=1 HANDOVER_DIR="$ROOT11" bash "$SCRIPT" 79 "$SHA" 2>&1)" || rc=$?
 check "3578: gh repo view fails -> exit 1" "$rc" "1"
 contains "3578: names the cause" "$out" "gh repo view"
 check "3578: nothing written" "$(find "$ROOT11" -type f | wc -l | tr -d ' ')" "0"
 
-# --- 12. the mac binds the resolved nwo ------------------------
 ROOT12="$tmp/root12"; mkdir -p "$ROOT12"
 rc=0; STUB_NWO="a/b" HANDOVER_DIR="$ROOT12" bash "$SCRIPT" 80 "$SHA" >/dev/null 2>&1 || rc=$?
 check "3578: write with nwo=a/b -> exit 0" "$rc" "0"
@@ -320,7 +279,6 @@ MAC_CD=$(sed -n 's/^mac=//p' "$ROOT12B/.locks/go/80.$SHA" 2>/dev/null)
   && echo "ok - 3578: different nwo -> different mac for the same pr/sha" \
   || { echo "FAIL - 3578: mac [$MAC_AB] does not vary with nwo (got [$MAC_CD] for c/d)"; fails=$((fails+1)); }
 
-# --- 13. --trust-reviewed signs the reviewer id -----------------
 ROOT13="$tmp/root13"; mkdir -p "$ROOT13"
 GO13="$ROOT13/.locks/go/81.$SHA"
 for bad in "" "a b" "x;y" "id|z" "$(printf '%0129d' 0)"; do
@@ -333,7 +291,6 @@ check "3895: nothing written on usage errors" "$(find "$ROOT13" -type f | wc -l 
 rc=0; HANDOVER_DIR="$ROOT13" bash "$SCRIPT" 81 "$SHA" >/dev/null 2>&1 || rc=$?
 MAC_PLAIN=$(sed -n 's/^mac=//p' "$GO13" 2>/dev/null)
 check "3895: an ordinary GO has no trust line" "$(grep -c '^trust-reviewed=' "$GO13" 2>/dev/null)" "0"
-# a trust-reviewed GO needs the judge's GO verdict for this head.
 VPR=81
 verdict "$ROOT13" judge-N9 "**GO** for head \`$SHA\`."
 verdict "$ROOT13" judge-N8 "**GO** for head \`$SHA\`."
@@ -346,7 +303,6 @@ MAC_T8=$(sed -n 's/^mac=//p' "$GO13" 2>/dev/null)
 [ -n "$MAC_T9" ] && [ "$MAC_T9" != "$MAC_PLAIN" ] && [ "$MAC_T9" != "$MAC_T8" ] \
   && echo "ok - 3895: the mac covers the trust id (differs from the ordinary mac and per id)" \
   || { echo "FAIL - 3895: trust mac [$MAC_T9] vs plain [$MAC_PLAIN] vs N8 [$MAC_T8]"; fails=$((fails+1)); }
-# The shared verifier accepts what the writer signed, and refuses an edited id.
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/go-gate.sh"
@@ -363,11 +319,6 @@ check "3895: go_trust_gate refuses an ordinary GO" "$rc" "2"
 contains "3895: and says how to grant one" "$out" "--trust-reviewed"
 rc=0; go_gate 81 "$SHA" "$ROOT13" o/r >/dev/null || rc=$?
 check "3895: go_gate still accepts the ordinary GO" "$rc" "0"
-# Read race (judge NO-GO on PR 1479): a copy of the ordinary GO with a forged
-# trust line keeps the ordinary mac. Swapped in after the verifier's first read
-# of the file, a verifier that re-reads it checks the mac against the genuine
-# copy and takes the trust id from the forged one. The sed hook swaps on its
-# first call, deterministically; the verifier must read the file once.
 cp "$GO13" "$GO13.forged"
 printf 'trust-reviewed=forged\n' >> "$GO13.forged"
 # shellcheck disable=SC2317,SC2329  # invoked indirectly, by the verifier under test
@@ -377,10 +328,6 @@ unset -f sed
 check "3895: a GO swapped between reads never yields a trust id" "$rc" "2"
 rm -f "$GO13.forged"
 
-# --- 14. no GO for a head ready-check does not pass ------------
-# The chief ran ready-check by convention only; go.sh signed any head. It
-# now runs ready-check itself (check 4 is the CR-ledger ok row at the head)
-# and refuses, exit 4 and nothing written, on anything but PASS.
 mkdir -p "$ROOT14"
 SHA14=$(ready_pass_repo "$READY_REPO" 14) || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 rc=0; out="$(READY_STUB_HEAD="$SHA14" HANDOVER_DIR="$ROOT14" bash "$SCRIPT" 82 "$SHA14" 2>&1)" || rc=$?
@@ -414,14 +361,8 @@ check    "9671: no trailer in any commit -> exit 4" "$rc" "4"
 contains "9671: no trailer anywhere -> check 5 is the refusal" "$out" "[FAIL] 5."
 check    "9671: no trailer anywhere -> nothing written" "$(find "$ROOT14N" -type f | wc -l | tr -d ' ')" "0"
 
-# --- 15. --trust-reviewed <qid> needs that judge's GO verdict ---
-# The verdict file is <root>/<user>/<bucket>/verdicts/<qid>/*.md; the first
-# non-blank line under `## Verdict` parses only as **GO**/**NO-GO** for head
-# `<sha>` (a trailing full stop allowed). An unparsed file, a NO-GO on this head,
-# or no GO on this head refuses, exit 5, nothing written; another head's verdict
-# (an earlier round) is ignored.
 mkdir -p "$ROOT15"
-t15() {  # <label> <qid> - expect a refusal, nothing written
+t15() {
   local rc=0
   out="$(HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --trust-reviewed "$2" 83 "$SHA" 2>&1)" || rc=$?
   check "3832: $1 -> exit 5" "$rc" "5"
@@ -446,10 +387,6 @@ mkdir -p "$ROOT15/$VSCOPE/verdicts/J8"
 t15 "an empty verdict dir" J8
 verdict "$ROOT15" "judge:J9" "**GO** for head \`$SHA\`."
 t15 "an id that is not a qid path segment" "judge:J9"
-# any judge's NO-GO for this PR at the head vetoes every trust GO
-# (section 29), and an unparsed record for this PR refuses it (it may be a drifted
-# NO-GO), so the NO-GO records of J2 and J6 and the unparsed ones of J4, J5 and J7
-# leave before the GO rows below.
 rm -f "$ROOT15/$VSCOPE/verdicts/J2/HIMMEL-1-judge-J2.md" "$ROOT15/$VSCOPE/verdicts/J6/second.md" \
   "$ROOT15/$VSCOPE/verdicts/J4/HIMMEL-1-judge-J4.md" "$ROOT15/$VSCOPE/verdicts/J5/HIMMEL-1-judge-J5.md" \
   "$ROOT15/$VSCOPE/verdicts/J7/second.md"
@@ -460,8 +397,6 @@ contains "3832: trust id signed in" "$(cat "$ROOT15/.locks/go/83.$SHA" 2>/dev/nu
 verdict "$ROOT15" J11 "**GO** for head \`$SHA\`"
 rc=0; HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --trust-reviewed J11 83 "$SHA" >/dev/null 2>&1 || rc=$?
 check    "3832: no trailing full stop -> exit 0" "$rc" "0"
-# the earlier round's head is a real commit the head descends from: a NO-GO at a
-# commit go.sh cannot place in the caller's checkout refuses
 git -C "$READY_REPO" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m round1
 R1_15=$(git -C "$READY_REPO" rev-parse HEAD)
 git -C "$READY_REPO" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m round2
@@ -471,7 +406,7 @@ verdict "$ROOT15" J12 "**NO-GO** for head \`$R1_15\`." round1
 verdict "$ROOT15" J12 "**GO** for head \`$R2_15\`." round2
 rc=0; READY_STUB_HEAD="$R2_15" HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --trust-reviewed J12 83 "$R2_15" >/dev/null 2>&1 || rc=$?
 check    "3832: an earlier round's NO-GO on another head is ignored -> exit 0" "$rc" "0"
-rm -f "$ROOT15/$VSCOPE/verdicts/J12/round1.md"  # a NO-GO at R1 cannot be placed against the fake $SHA below
+rm -f "$ROOT15/$VSCOPE/verdicts/J12/round1.md"
 mkdir -p "$ROOT15/$VSCOPE/verdicts/J13"
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 printf '# VERDICT J13 - judge\r\n\r\n## Verdict\r\n\r\n**GO** for head `%s`.\r\n\r\npr: 83\r\n\r\nreason\r\n' "$SHA" \
@@ -480,9 +415,7 @@ vsign J13 "$ROOT15/$VSCOPE/verdicts/J13/HIMMEL-1-judge-J13.md"
 rc=0; HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --trust-reviewed J13 83 "$SHA" >/dev/null 2>&1 || rc=$?
 check    "3832: a CRLF verdict file -> exit 0" "$rc" "0"
 
-# --- 16. only this repo's own <user>/<bucket> verdicts count -----
-# A judge can write verdicts/<qid>/ in any bucket; the lookup must not read them.
-t16() {  # <label> <qid> - expect a refusal, nothing written
+t16() {
   local rc=0
   out="$(HANDOVER_DIR="$ROOT16" bash "$SCRIPT" --trust-reviewed "$2" 84 "$SHA" 2>&1)" || rc=$?
   check "4589: $1 -> exit 5" "$rc" "5"
@@ -490,7 +423,7 @@ t16() {  # <label> <qid> - expect a refusal, nothing written
 }
 mkdir -p "$ROOT16"
 VPR=84
-other_verdict() {  # <scope> <qid> - a GO for $SHA written under another scope
+other_verdict() {
   mkdir -p "$ROOT16/$1/verdicts/$2"
   # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
   printf '# VERDICT %s - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 84\n' "$2" "$SHA" > "$ROOT16/$1/verdicts/$2/HIMMEL-1-judge-$2.md"
@@ -513,14 +446,9 @@ rc=0; out="$(USER_SLUG='../x' HANDOVER_DIR="$ROOT16" bash "$SCRIPT" --trust-revi
 check "4589: an unresolvable user slug fails closed -> exit 5" "$rc" "5"
 contains "4589: and says the scope cannot resolve" "$out" "cannot resolve this repo's <user>/<bucket> verdict scope"
 
-# --- 17. a trust verdict counts only for the PR it names -------
-# Two PRs can point at one head; the verdict's pr: line (two lines after the
-# verdict line) must equal go.sh's PR. A verdict with no pr: line fails closed:
-# it was written before the field existed and the judge rewrites it with
-# write-verdict.sh --pr.
 # shellcheck disable=SC2031  # tmp is assigned at the top; the subshell reads are not writes
 ROOT17="$tmp/root17"; mkdir -p "$ROOT17"
-t17() {  # <label> <qid> <pr> <stable text> - expect a refusal, nothing written
+t17() {
   local rc=0
   out="$(HANDOVER_DIR="$ROOT17" bash "$SCRIPT" --trust-reviewed "$2" "$3" "$SHA" 2>&1)" || rc=$?
   check "4928: $1 -> exit 5" "$rc" "5"
@@ -546,9 +474,8 @@ VPR=90; verdict "$ROOT17" L4 "**NO-GO** for head \`$SHA\`."
 t17 "a NO-GO naming another PR still vetoes" L4 91 "NO-GO for head"
 VPR=
 
-# --- 18. a record counts as merge trust only with its mac --------
 mkdir -p "$ROOT18"
-t18() {  # <label> <qid> - expect a refusal, nothing written
+t18() {
   local rc=0
   out="$(HANDOVER_DIR="$ROOT18" bash "$SCRIPT" --trust-reviewed "$2" 95 "$SHA" 2>&1)" || rc=$?
   check "4984: $1 -> exit 5" "$rc" "5"
@@ -568,11 +495,8 @@ rc=0; HANDOVER_DIR="$ROOT18" bash "$SCRIPT" --trust-reviewed M4 95 "$SHA" >/dev/
 check "4984: a signed GO still satisfies --trust-reviewed -> exit 0" "$rc" "0"
 VPR=
 
-# --- 19. a sibling record that cannot be read whole vetoes -------
-# A signed GO beside a sibling that is NUL-bearing, empty or mode 000 must not be
-# admitted: the sibling may be a NO-GO that main would honour (fail closed).
 ROOT19="$tmp/root19"; mkdir -p "$ROOT19"
-t19() {  # <label> <qid> - expect a refusal naming the unreadable record
+t19() {
   local rc=0
   out="$(HANDOVER_DIR="$ROOT19" bash "$SCRIPT" --trust-reviewed "$2" 96 "$SHA" 2>&1)" || rc=$?
   check "4984: $1 -> exit 5" "$rc" "5"
@@ -596,8 +520,6 @@ fi
 chmod 600 "$ROOT19/$VSCOPE/verdicts/N3/zz-locked.md"
 VPR=
 
-# --- 20. --fix-main-red <run-id> writes the fix-GO ----------------
-# A separate, signed file naming one red run; never an ordinary GO.
 ROOT20="$tmp/root20"; mkdir -p "$ROOT20"
 rc=0; out="$(HANDOVER_DIR="$ROOT20" bash "$SCRIPT" --fix-main-red 37964772913 97 "$SHA" 2>&1)" || rc=$?
 check "5134: --fix-main-red writes -> exit 0" "$rc" "0"
@@ -606,7 +528,6 @@ F20="$ROOT20/.locks/go/fix-main-red.97.$SHA.37964772913"
 contains "5134: names the red run" "$(cat "$F20" 2>/dev/null)" "fix-main-red-run=37964772913"
 contains "5134: carries head=" "$(cat "$F20" 2>/dev/null)" "head=$SHA"
 check "5134: no ordinary GO is written beside it" "$(compgen -G "$ROOT20/.locks/go/97.*" | wc -l | tr -d ' ')" "0"
-# the written file verifies under the shared gate for the SAME run only
 fx_rc() { bash -c '. "$1"; go_fixred_gate 97 "$2" "$3" o/r "$4"' _ "$HERE/../../lib/go-gate.sh" "$SHA" "$ROOT20" "$1" >/dev/null 2>&1; echo $?; }
 check "5134: the gate accepts it for the red run" "$(fx_rc 37964772913)" "0"
 check "5134: the gate refuses it for another run" "$(fx_rc 37964772914)" "2"
@@ -621,19 +542,12 @@ rc=0; HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$ROOT20B" _as_claude bash "$SCRIPT" --f
 check "5134: a chief-spawned worker cannot write a fix-GO -> exit 3" "$rc" "3"
 check "5134: nothing written by the refused worker" "$(find "$ROOT20B" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 
-# --- 21. a plain GO on a computed trust path is refused ------------
-# ready-check prints TRUST-PATH: yes from the PR diff and the default branch's list;
-# the worker's READY prose is never read. A plain GO then exits 8 with nothing written;
-# --trust-reviewed with the judge's GO verdict still writes it. A fixture anchor with
-# a local origin keeps trust_path_check's anchor-is-current test offline.
-# not $tmp: section 13 sourced go-gate.sh, which reassigns it
 ROOT21="${ROOT%/*}/root21"; mkdir -p "$ROOT21"
 TP21_ORIGIN="${ROOT%/*}/tp21-origin.git"; TP21_ANCHOR="${ROOT%/*}/tp21-anchor"
 git init -q --bare "$TP21_ORIGIN"
 git init -q "$TP21_ANCHOR"
 mkdir -p "$TP21_ANCHOR/scripts/lib"
 cp "$HERE/../../lib/go-gate.sh" "$TP21_ANCHOR/scripts/lib/go-gate.sh"
-# check 19 runs the anchor's impacted-suites.sh
 mkdir -p "$TP21_ANCHOR/scripts/cr"
 cp "$HERE/../../cr/impacted-suites.sh" "$HERE/../../cr/anchor-handoff.sh" "$TP21_ANCHOR/scripts/cr/"
 cp "$HERE/../../lib/review-default-base.sh" "$TP21_ANCHOR/scripts/lib/"
@@ -643,14 +557,14 @@ git -C "$TP21_ANCHOR" remote add origin "$TP21_ORIGIN"
 git -C "$TP21_ANCHOR" push -q origin HEAD:refs/heads/main 2>/dev/null
 git -C "$TP21_ORIGIN" symbolic-ref HEAD refs/heads/main
 export READY_CHECK_ANCHOR="$TP21_ANCHOR"
-for shape in scripts/lib/fixtures/anything.txt scripts/lib/env-alias.sh; do
+for shape in scripts/lib/fixtures/anything.txt scripts/lib/status-marker.sh; do
   rc=0; out="$(READY_STUB_TRUST_FILE="$shape" HANDOVER_DIR="$ROOT21" bash "$SCRIPT" 85 "$SHA" 2>&1)" || rc=$?
   check    "6033: plain GO on $shape -> exit 8" "$rc" "8"
   contains "6033: $shape refusal names the judge route" "$out" "go.sh --trust-reviewed <judge qid>"
   check    "6033: $shape refusal -> nothing written" "$(find "$ROOT21" -type f | wc -l | tr -d ' ')" "0"
 done
 VPR=85 verdict "$ROOT21" T1 "**GO** for head \`$SHA\`."
-rc=0; READY_STUB_TRUST_FILE=scripts/lib/env-alias.sh HANDOVER_DIR="$ROOT21" bash "$SCRIPT" --trust-reviewed T1 85 "$SHA" >/dev/null 2>&1 || rc=$?
+rc=0; READY_STUB_TRUST_FILE=scripts/lib/status-marker.sh HANDOVER_DIR="$ROOT21" bash "$SCRIPT" --trust-reviewed T1 85 "$SHA" >/dev/null 2>&1 || rc=$?
 check    "6033: --trust-reviewed GO on a trust path -> exit 0" "$rc" "0"
 contains "6033: --trust-reviewed GO is written and signed" "$(cat "$ROOT21/.locks/go/85.$SHA" 2>/dev/null)" "trust-reviewed=T1"
 rc=0; READY_STUB_TRUST_FILE=docs/a.md HANDOVER_DIR="$ROOT21" bash "$SCRIPT" 86 "$SHA" >/dev/null 2>&1 || rc=$?
@@ -660,9 +574,6 @@ check    "6033: unreadable trust list -> ready-check refuses, exit 4" "$rc" "4"
 check    "6033: unreadable trust list -> nothing written for 87" "$(compgen -G "$ROOT21/.locks/go/87.*" | wc -l | tr -d ' ')" "0"
 unset READY_CHECK_ANCHOR
 
-# --- 22. every merge GO is persisted as a verdict record ----------
-# a plain GO writes verdicts/go-pr-<n>/chief-go-<head>.md through write-verdict.sh,
-# beside no judge's file; the GO is never blocked by logging
 ROOT22="$tmp/root22"; mkdir -p "$ROOT22"
 REC22="$ROOT22/$VSCOPE/verdicts/go-pr-77/chief-go-$SHA.md"
 rc=0; out="$(HANDOVER_DIR="$ROOT22" CHIEF_SESSION_NAME=chief-x bash "$SCRIPT" --model claude-opus-5-5 --effort high 77 "$SHA" 2>&1)" || rc=$?
@@ -679,7 +590,6 @@ rc=0
 ( export HANDOVER_DIR="$ROOT22"; . "$HERE/../../lib/go-gate.sh"; go_trust_verdict "$ROOT22" go-pr-77 "$SHA" "$HERE/../../.." 77 >/dev/null ) || rc=$?
 check "22: the record is signed so go_trust_verdict accepts it" "$rc" "0"
 check "22: the printed path is still the GO file" "$(printf '%s\n' "$out" | tail -n 1)" "$ROOT22/.locks/go/77.$SHA"
-# model and effort fall back to the env, then to unknown: a GO is never refused for them
 ROOT22B="$tmp/root22b"; mkdir -p "$ROOT22B"
 rc=0; HANDOVER_DIR="$ROOT22B" HIMMEL_VERDICT_MODEL=env-model HIMMEL_VERDICT_EFFORT=low bash "$SCRIPT" 77 "$SHA" >/dev/null 2>&1 || rc=$?
 check "22: a GO with the env model exits 0" "$rc" "0"
@@ -691,39 +601,27 @@ check "22: that GO file is written" "$(test -f "$ROOT22C/.locks/go/77.$SHA" && e
 rec22c="$(cat "$ROOT22C/$VSCOPE/verdicts/go-pr-77/chief-go-$SHA.md" 2>/dev/null || true)"
 contains "22: model falls back to unknown" "$rec22c" "model: unknown"
 contains "22: effort falls back to unknown" "$rec22c" "effort: unknown"
-# a record that cannot be written warns and the GO still goes through
 ROOT22D="$tmp/root22d"; mkdir -p "$ROOT22D/$VSCOPE/verdicts" "$tmp/elsewhere22"
 ln -s "$tmp/elsewhere22" "$ROOT22D/$VSCOPE/verdicts/go-pr-77"
 rc=0; out="$(HANDOVER_DIR="$ROOT22D" bash "$SCRIPT" --model m --effort e 77 "$SHA" 2>&1)" || rc=$?
 check "22: an unwritable record does not block the GO" "$rc" "0"
 check "22: the GO file is written despite it" "$(test -f "$ROOT22D/.locks/go/77.$SHA" && echo yes)" "yes"
 contains "22: the failure is a warning" "$out" "verdict record was not persisted"
-# a fix-main-red GO is not a merge GO and persists no record
 ROOT22E="$tmp/root22e"; mkdir -p "$ROOT22E"
 rc=0; HANDOVER_DIR="$ROOT22E" bash "$SCRIPT" --fix-main-red 4242 77 "$SHA" >/dev/null 2>&1 || rc=$?
 check "22: a fix-main-red GO exits 0" "$rc" "0"
 check "22: a fix-main-red GO persists no verdict record" "$(test -e "$ROOT22E/$VSCOPE/verdicts/go-pr-77" && echo yes || echo no)" "no"
-# a repeated --model or --effort is a usage error, like every other option
 ROOT22F="$tmp/root22f"; mkdir -p "$ROOT22F"
 rc=0; HANDOVER_DIR="$ROOT22F" bash "$SCRIPT" --model m1 --model m2 78 "$SHA" >/dev/null 2>&1 || rc=$?
 check "22: a repeated --model -> exit 2" "$rc" "2"
 rc=0; HANDOVER_DIR="$ROOT22F" bash "$SCRIPT" --effort high --effort low 78 "$SHA" >/dev/null 2>&1 || rc=$?
 check "22: a repeated --effort -> exit 2" "$rc" "2"
 check "22: a repeated option writes no GO" "$(test -e "$ROOT22F/.locks/go/78.$SHA" && echo yes || echo no)" "no"
-# a persisted chief GO (qid go-pr-<n>) is not a judge: --trust-reviewed refuses that namespace
 rc=0; out="$(HANDOVER_DIR="$ROOT22F" bash "$SCRIPT" --trust-reviewed go-pr-78 78 "$SHA" 2>&1)" || rc=$?
 check "22: --trust-reviewed go-pr-78 -> exit 2" "$rc" "2"
 contains "22: the refusal names the reserved namespace" "$out" "go-pr-"
 check "22: the reserved qid writes no GO" "$(test -e "$ROOT22F/.locks/go/78.$SHA" && echo yes || echo no)" "no"
 
-# --- 23. an adopted repo gets a trust-reviewed GO for its own PRs ----------
-# R3: an operator-adopted repo (scripts/guardrails/himmel-adopted.json on the
-# harness's default branch, merge_allowed true) whose PR touches its declared
-# trust path ^deploy/ gets `go.sh --repo acme/widget --trust-reviewed <q>`: the
-# GO signs acme/widget, and go_trust_gate - merge-on-green's predicate on a
-# trust-path hit - accepts it. The judge record lives in acme/widget's own
-# bucket (u/acme--widget) and names the repo in a signed repo: line. R4: a plain GO
-# for that PR stays refused. The allowlist fails closed on every bad shape.
 ROOT23="$tmp/root23"; mkdir -p "$ROOT23"
 A23_BIN="$tmp/a23-bin"; mkdir -p "$A23_BIN"
 A23_ORIGIN=$(git -C "$HERE" remote get-url origin | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##')
@@ -752,7 +650,6 @@ esac
 STUB
 chmod +x "$A23_BIN/gh"
 a23() { PATH="$A23_BIN:$PATH" HANDOVER_DIR="$ROOT23" bash "$SCRIPT" "$@"; }
-# averdict <scope> <qid> <repo line or empty> - a signed GO record for PR 88 at $SHA.
 averdict() {
   local vf="$ROOT23/$1/verdicts/$2/judge.md" vmac
   mkdir -p "$ROOT23/$1/verdicts/$2"
@@ -774,8 +671,6 @@ rc=0; go_trust_gate 88 "$SHA" "$ROOT23" o/r >/dev/null || rc=$?
 check    "7392 R3: the GO signs acme/widget, not the harness repo" "$rc" "2"
 REC23="$ROOT23/u/acme--widget/verdicts/go-pr-88/chief-go-$SHA.md"
 contains "7392 R3: the persisted GO record names the repo" "$(cat "$REC23" 2>/dev/null)" "repo: acme/widget"
-# R4: the same PR on a plain GO stays refused - go.sh will not write one, and
-# a plain GO signed for acme/widget fails the trust gate.
 rm -f "$GO23"
 rc=0; a23 --repo acme/widget 88 "$SHA" >/dev/null 2>&1 || rc=$?
 check    "7392 R4: --repo without --trust-reviewed -> exit 2" "$rc" "2"
@@ -784,7 +679,6 @@ mkdir -p "$ROOT23/.locks/go"
 rc=0; out=$(go_trust_gate 88 "$SHA" "$ROOT23" acme/widget) || rc=$?
 check    "7392 R4: a plain GO for the adopted PR fails the trust gate" "$rc" "2"
 rm -f "$GO23"
-# t23 <label> <want rc> <args...> - a refusal that writes no GO
 t23() {
   local label="$1" want="$2" rc=0; shift 2
   a23 "$@" >/dev/null 2>&1 || rc=$?
@@ -810,7 +704,6 @@ A23_BASE=dev t23 "a PR not based on the default branch" 7 --repo acme/widget --t
 printf '[{"nwo":"acme/widget","merge_allowed":true,"pin_branch":"pin-x"}]\n' > "$A23_ADOPTED"
 A23_BASE=pin-x t23 "an adopted row's pin_branch is ignored" 7 --repo acme/widget --trust-reviewed W1 88 "$SHA"
 printf '[{"nwo":"acme/widget","merge_allowed":true}]\n' > "$A23_ADOPTED"
-# only acme/widget's own bucket counts, and its record must name acme/widget
 averdict "$VSCOPE" W2 ""
 t23 "a judge GO in the harness bucket" 5 --repo acme/widget --trust-reviewed W2 88 "$SHA"
 averdict u/acme--widget W3 ""
@@ -819,15 +712,10 @@ averdict u/acme--widget W4 "repo: other/widget"
 t23 "a record naming another repo" 5 --repo acme/widget --trust-reviewed W4 88 "$SHA"
 averdict u/widget W5 "repo: acme/widget"
 t23 "a record in a bucket another owner's widget shares" 5 --repo acme/widget --trust-reviewed W5 88 "$SHA"
-# the harness path refuses a record written for an adopted repo
 averdict "$VSCOPE" W5 "repo: acme/$VBUCKET"
 rc=0; go_trust_verdict "$ROOT23" W5 "$SHA" "$HERE/../../.." 88 >/dev/null || rc=$?
 check    "7392: the harness lookup refuses an adopted repo's record" "$rc" "2"
 
-# --- 23b. an adapter repo's trust GO reads the adapter's own bucket ---
-# write-verdict.sh --repo writes an adapter's verdict under u/<owner>--<name> with a
-# repo: header; go.sh must read that bucket for an adapter too, and a verdict in
-# the harness bucket must not count.
 printf '[{"nwo":"acme/gadget","merge_allowed":true,"himmel_branch":"main"}]\n' > "$A23_ADAPTERS"
 averdict u/acme--gadget G1 "repo: acme/gadget"
 rc=0; out="$(a23 --repo acme/gadget --trust-reviewed G1 88 "$SHA" 2>&1)" || rc=$?
@@ -857,11 +745,6 @@ printf '[{"nwo":"acme/gadget","merge_allowed":true,"himmel_branch":"main"}]\n' >
 A23_BASE=pin-x t23 "pin_branch present only off the default branch" 7 --repo acme/gadget --trust-reviewed G1 88 "$SHA"
 rm -f "$A23_ADAPTERS_OTHER"
 
-# --- 27. a trust GO never rests on a no-op verdict for a delta that needs a judge ---
-# write-verdict.sh --delta-noop signs `delta: no-op` / `delta-judged: <sha>` into a
-# record; go.sh --trust-reviewed re-runs delta-class.sh over judged..head and
-# refuses (exit 10) unless it prints none. The no-op records here are signed by
-# the verdict() helper, i.e. as a writer that skipped the classifier would sign them.
 ROOT27="$tmp/root27"; mkdir -p "$ROOT27"
 fx27="$tmp/fx27"
 git init -q "$fx27"
@@ -884,7 +767,7 @@ N27t=$(fx27_git rev-parse HEAD)
 ready_pass_ledger "$fx27" "$N27d" "$N27t"
 VPR=91
 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT27" q27 "**GO** for head \`$J27\`." HIMMEL-1-judge-q27
-go27() {  # <head> - go.sh --trust-reviewed q27 for PR 91 from the fixture repo
+go27() {
   ( cd "$fx27" && HIMMEL_REPO="$fx27" READY_STUB_HEAD="$1" HANDOVER_DIR="$ROOT27" bash "$SCRIPT" --trust-reviewed q27 91 "$1" >/dev/null 2>&1 )
 }
 VEXTRA=$'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\n' verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." "delta-noop-$N27t"
@@ -908,11 +791,7 @@ rc=0; go27 "$N27t" || rc=$?
 check "7637: an unsigned GO sibling beside a no-op over a trust delta is refused (exit 5)" "$rc" "5"
 VPR=
 
-# --- 28. an adopted repo's delta no-op is classified in the adopted bucket -----
-# Same fixture repo as section 27, but the real judge GO (head J27) and the no-op
-# record (head N27d) sit in acme/widget's own bucket and name acme/widget. The
-# classifier must read that bucket too, or it finds no prior verdict and refuses.
-a28rec() {  # <name> <head> <extra header lines> - a signed acme/widget GO record for PR 88
+a28rec() {
   local vf="$ROOT23/u/acme--widget/verdicts/W6/$1.md" vmac
   mkdir -p "$ROOT23/u/acme--widget/verdicts/W6"
   # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
@@ -927,19 +806,13 @@ rc=0; (cd "$fx27" && A23_HEAD="$N27d" PATH="$A23_BIN:$PATH" HANDOVER_DIR="$ROOT2
 check "adopter delta no-op over a none delta is accepted (exit 0)" "$rc" "0"
 check "...and its GO file is written" "$([ -e "$ROOT23/.locks/go/88.$N27d" ] && echo yes || echo no)" "yes"
 
-# --- 28b. --repo reads the NO-GO order in the repo's own checkout, not the cwd (9272) ---
-# Section 28's run starts in the fork fixture. The chief runs from the himmel
-# checkout (here an empty repo that holds none of the fork's commits): go.sh must
-# find the fork checkout itself (HIMMEL_FORK_ROOTS lists the dirs to search, default
-# the parent of the harness checkout; a checkout whose origin names the repo) or take
-# --checkout <dir>, and fail closed (exit 10, no GO) when neither yields a readable one.
 him28b="$tmp/him28b"; git init -q "$him28b"
 roots28b="$tmp/roots28b"; mkdir -p "$roots28b"
 git clone -q "$fx27" "$roots28b/widget-clone"
 git -C "$roots28b/widget-clone" remote set-url origin https://github.com/acme/widget.git
 git -C "$roots28b/widget-clone" update-ref refs/remotes/origin/main "$J27"
-cp "$fx27/.git/cr-critic-scores.jsonl" "$roots28b/widget-clone/.git/cr-critic-scores.jsonl"  # delta-class.sh reads the CR ledger from the checkout's git dir
-run28b() {  # <HIMMEL_FORK_ROOTS value> <go.sh args...> - from the himmel checkout, no GO left behind
+cp "$fx27/.git/cr-critic-scores.jsonl" "$roots28b/widget-clone/.git/cr-critic-scores.jsonl"
+run28b() {
   local roots=$1; shift
   rm -f "$ROOT23/.locks/go/88.$N27d"
   ( cd "$him28b" && env HIMMEL_FORK_ROOTS="$roots" A23_HEAD="$N27d" PATH="$A23_BIN:$PATH" HANDOVER_DIR="$ROOT23" bash "$SCRIPT" --repo acme/widget --trust-reviewed W6 "$@" 88 "$N27d" >/dev/null 2>&1 )
@@ -958,9 +831,6 @@ check "9272: ...and no GO file is written" "$([ -e "$ROOT23/.locks/go/88.$N27d" 
 rc=0; ( cd "$him28b" && A23_HEAD="$N27d" PATH="$A23_BIN:$PATH" HANDOVER_DIR="$ROOT23" bash "$SCRIPT" --checkout "$fx27" --trust-reviewed W6 88 "$N27d" >/dev/null 2>&1 ) || rc=$?
 check "9272: --checkout without --repo -> exit 2" "$rc" "2"
 
-# --- 29. a judge's NO-GO vetoes a trust GO, from any qid -----------
-# P - A - B on one branch, S a sibling of A off P. Judge J ruled GO at A (a
-# finding on src/a.txt:3-4); B only touches docs, so delta-class.sh says none.
 ROOT29="$tmp/root29"; mkdir -p "$ROOT29"
 fx29="$tmp/fx29"
 git init -q "$fx29"
@@ -984,7 +854,7 @@ S29=$(fx29_git rev-parse HEAD)
 C29=0123456789abcdef0123456789abcdef0123cccc
 ready_pass_ledger "$fx29" "$A29" "$B29"
 VPR=93
-go29() {  # <head> - go.sh --trust-reviewed J for PR 93 from the fixture repo; rc and whether a GO file stands
+go29() {
   local r=0
   ( cd "$fx29" && HIMMEL_REPO="$fx29" READY_STUB_HEAD="$1" HANDOVER_DIR="$ROOT29" bash "$SCRIPT" --trust-reviewed J 93 "$1" >/dev/null 2>&1 ) || r=$?
   printf '%s:%s' "$r" "$([ -e "$ROOT29/.locks/go/93.$1" ] && echo go || echo none)"
@@ -1024,8 +894,6 @@ VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A2
 VEXTRA=$'**GO** for head `'"$B29"$'`.\n' verdict "$ROOT29" J "**GO** for head \`$S29\`." HIMMEL-1-judge-J-s
 check "8732-h: a J record at another head whose body quotes the GO line for B leaves B a no-op, and K's NO-GO at A vetoes it (exit 10, no GO)" "$(go29 "$B29")" "10:none"
 rm -f "$V29/J/HIMMEL-1-judge-J-s.md" "$V29/K/HIMMEL-1-judge-K.md" "$V29/J/delta-noop-$B29.md"
-# 9845: at the chain's root the newest verdict wins. K's NO-GO at A older than J's newest real GO at A
-# no longer vetoes the no-op GO at B; a newer one, a tie, a NO-GO at a hop below the root still do.
 T1_29=2026-11-01T00:00:00Z T2_29=2026-11-02T00:00:00Z T3_29=2026-11-03T00:00:00Z
 VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 VWRITTEN=$T2_29 verdict "$ROOT29" J "**GO** for head \`$A29\`." HIMMEL-1-judge-J-t2
@@ -1038,7 +906,6 @@ check "9845-c: a NO-GO written at the same second as the real GO still vetoes (e
 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
 check "9845-d: a NO-GO with no written-at stamp still vetoes (exit 10, no GO)" "$(go29 "$B29")" "10:none"
 rm -f "$V29/K/HIMMEL-1-judge-K.md" "$V29/J/HIMMEL-1-judge-J-t2.md"
-# a bind carries no new judgement: its own (newer) stamp never outranks a NO-GO written after the branch GO it binds
 # shellcheck disable=SC2016  # the backticks are literal verdict-line text
 printf '# VERDICT J - judge\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head `%s`.\n\nbranch: fix/x\nmodel: claude-opus-5-5\neffort: high\n\nbody\n' "$T1_29" "$A29" > "$V29/J/branch-go.md"
 vsign J "$V29/J/branch-go.md"
@@ -1048,17 +915,14 @@ vsign J "$V29/J/bind-pr93-$A29.md"
 VWRITTEN=$T2_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
 check "9845-h: a bound record stamped after K's NO-GO does not outrank it (exit 10, no GO)" "$(go29 "$B29")" "10:none"
 rm -f "$V29/K/HIMMEL-1-judge-K.md" "$V29/J/branch-go.md" "$V29/J/bind-pr93-$A29.md"
-# the root is P: J's newest real GO there is stamped T2, K's NO-GO at the hop A (T1) is not at the root
 VEXTRA=$'delta: no-op\ndelta-judged: '"$P29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$A29\`." "delta-noop-$A29"
 VWRITTEN=$T2_29 verdict "$ROOT29" J "**GO** for head \`$P29\`." HIMMEL-1-judge-J-p
 VWRITTEN=$T1_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
 VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 check "9845-e: a NO-GO at a hop below the root is never outranked by the root's GO (exit 10, no GO)" "$(go29 "$B29")" "10:none"
 rm -f "$V29/K/HIMMEL-1-judge-K.md" "$V29/J/HIMMEL-1-judge-J-p.md" "$V29/J/delta-noop-$A29.md" "$V29/J/delta-noop-$B29.md"
-# 9845: a branch GO (branch: and no pr:) is no trust for a PR; write-verdict.sh --bind's record beside it
-# (pr: 93, same head) is, with no second judge. Both records are shaped as the writer emits them.
 mkdir -p "$V29/Q"
-go29q() {  # <head> - go.sh --trust-reviewed Q for PR 93, as go29 does for J
+go29q() {
   local r=0
   ( cd "$fx29" && HIMMEL_REPO="$fx29" READY_STUB_HEAD="$1" HANDOVER_DIR="$ROOT29" bash "$SCRIPT" --trust-reviewed Q 93 "$1" >/dev/null 2>&1 ) || r=$?
   printf '%s:%s' "$r" "$([ -e "$ROOT29/.locks/go/93.$1" ] && echo go || echo none)"
@@ -1073,7 +937,6 @@ printf '# VERDICT Q - bind-pr93-%s\n\nwriter-session: s\nwritten-at: %s\n\n## Ve
 vsign Q "$V29/Q/bind-pr93-$A29.md"
 check "9845-g: the bound record beside it makes go.sh accept PR 93 at that head with no second judge (exit 0, GO)" "$(go29q "$A29")" "0:go"
 rm -f "$V29/Q/judge.md" "$V29/Q/bind-pr93-$A29.md"
-# B - T adds a trust path, D removes it: the net A..D delta is none, A..T is trust.
 fx29_git checkout -q a29
 printf 't\n' > "$fx29/scripts/ci/t.sh"; fx29_git add -A && fx29_git commit -qm t
 T29=$(fx29_git rev-parse HEAD)
@@ -1085,14 +948,10 @@ VEXTRA=$'delta: no-op\ndelta-judged: '"$T29"$'\ndelta-class: none\n' verdict "$R
 check "8732-i: a two-hop no-op chain whose second hop (A to T) is a trust delta is refused (exit 10, no GO)" "$(go29 "$D29")" "10:none"
 VPR=
 
-# --- 30. no GO for a PR the merge will refuse (partial-merge remainder, ready-check item 17) ---
-# merge-on-green.sh refuses a contract-no merge whose PR body records no remainder (exit 26). go.sh takes
-# --contract yes|no and passes ready-check --require-contract, so a keyed PR with no contract named is refused too.
-# The READY_STUB_* stubs serve the PR title and body: the default title is unkeyed, the default body lists only `done`.
 cd "$READY_REPO" || { echo "FAIL: cd $READY_REPO" >&2; exit 1; }
 ROOT30="$tmp/root30"; mkdir -p "$ROOT30"
 KEYED30='fix(x): [HIMMEL-1] a partial change'
-go30() { # <stub title> <stub body or "-" for the default> <go.sh args...>
+go30() {
     local title="$1" body="$2"; shift 2
     if [ "$body" = "-" ]; then
         READY_STUB_HEAD="$SHA" READY_STUB_TITLE="$title" HANDOVER_DIR="$ROOT30" bash "$SCRIPT" "$@" 2>&1
@@ -1284,11 +1143,6 @@ wait "$sk_pid" 2>/dev/null
 sleep 11
 check    "9479: a SIGKILLed go.sh leaves no GO written by its orphaned child" "$(gofiles31)" "0"
 
-# --- 32. the caller's cwd never decides the gated repo ---
-# The same GO from a directory outside any repo and from another repo's checkout
-# (origin other/luna) as from the checkout: ready-check.sh and the NO-GO reads run in
-# HIMMEL_REPO. RED control (go.sh before this change): ready-check runs in the
-# cwd, finds no ledger there and go.sh writes no GO.
 mkdir -p "$NOWHERE32" || { echo "FAIL: nowhere32 setup" >&2; exit 1; }
 git init -q "$DECOY32" && git -C "$DECOY32" remote add origin https://github.com/other/luna.git \
   || { echo "FAIL: decoy32 setup" >&2; exit 1; }

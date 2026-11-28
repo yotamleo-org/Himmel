@@ -37,14 +37,12 @@ set -uo pipefail
 accept_table() {
     local t="	"
     local bt='`'
-    # `bus <verb>`, or a table cell opening with a verb only the bus has (adopt, status, send ... also name other tools' verbs)
     local cmd_bus="(((^|[^A-Za-z0-9_-])bus )(register|bind|rebind|adopt|succeed|status|peers|send|wait|unread|gc)|$bt(register|bind|rebind|succeed|unread))([^A-Za-z0-9_.-]|\$)"
-    # name | source | command ERE | accepted flags | accepted roles | refused flags
     printf '%s\n' "bus${t}marketplace/plugins/himmel-bus/bin/bus${t}${cmd_bus}${t}--role --chief --pair --predecessor --re --summary --doc --for --timeout --unacked${t}worker chief judge consult${t}--console"
     printf '%s\n' "tick.sh${t}scripts/handover/chief-kit/tick.sh${t}(^|[^A-Za-z0-9_-])tick\\.sh([^A-Za-z0-9_-]|\$)${t}--burn --doc --emit-fp --handover-dir --help --mirror --open-prs --pool-dispositions --pool-holds --pool-stale --prior --ready-dir --ready-mismatch --repo --seed-age --state-file --token --verbose --workers --workers-from${t}-${t}-"
     printf '%s\n' "board.mjs${t}scripts/handover/chief-kit/board.mjs${t}(^|[^A-Za-z0-9_-])board\\.mjs([^A-Za-z0-9_-]|\$)${t}--changed --doc --json --out --repo --view --workers${t}-${t}-"
     printf '%s\n' "chief.sh${t}scripts/handover/chief/chief.sh${t}(^|[^A-Za-z0-9_-])chief\\.sh([^A-Za-z0-9_-]|\$)${t}--arm --bucket --context --date --deadline-min --doc --dry-run --help --model --name --no-relay-on-live --prefix --project --reason --relay-on-live${t}-${t}-"
-    printf '%s\n' "headed-arm-worker.sh${t}scripts/handover/chief-kit/headed-arm-worker.sh${t}(^|[^A-Za-z0-9_-])headed-arm-worker\\.sh([^A-Za-z0-9_-]|\$)${t}--chief --consult --context-guard --dry-run --fleet --headless --ignore-denials --judge --lane --no-prior-art-check --no-profile --profile --relay --rewrite-chief --rm-release${t}-${t}--console" # old-term-ok: the launcher refuses this retired flag
+    printf '%s\n' "headed-arm-worker.sh${t}scripts/handover/chief-kit/headed-arm-worker.sh${t}(^|[^A-Za-z0-9_-])headed-arm-worker\\.sh([^A-Za-z0-9_-]|\$)${t}--chief --code-mode --consult --context-guard --dry-run --fleet --headless --ignore-denials --judge --lane --no-prior-art-check --no-profile --profile --relay --rewrite-chief --rm-release${t}-${t}--console" # old-term-ok: the launcher refuses this retired flag
     printf '%s\n' "gen-briefs${t}scripts/handover/chief-kit/gen-briefs.py${t}(^|[^A-Za-z0-9_-])gen-briefs(\\.py)?([^A-Za-z0-9_-]|\$)${t}--also-live --base --bucket --chief --date --deadline --handover-root --help --letter --manifest --no-worktree --repo --work-dir${t}-${t}-"
     printf '%s\n' "append-results.sh${t}scripts/handover/chief-kit/append-results.sh${t}(^|[^A-Za-z0-9_-])append-results\\.sh([^A-Za-z0-9_-]|\$)${t}-${t}-${t}-"
 }
@@ -66,8 +64,6 @@ git -C "$root" rev-parse --git-dir >/dev/null 2>&1 || { echo "check-doc-literals
 
 table="$(accept_table)"
 
-# awk prints one line per finding and always exits 0, so any non-zero status of the
-# pipeline (git, xargs, awk) is a broken scan; a finding is a non-empty output.
 # shellcheck disable=SC2016  # the awk program is single-quoted on purpose
 out=$(git -C "$root" -c core.quotePath=false ls-files -z -- 'docs/*.md' ':(glob)marketplace/**/SKILL.md' '.claude/commands/*.md' \
     | { while IFS= read -r -d '' f; do
@@ -76,7 +72,6 @@ out=$(git -C "$root" -c core.quotePath=false ls-files -z -- 'docs/*.md' ':(glob)
         done; } \
     | (cd "$root" && ACCEPT_TABLE="$table" xargs -0 awk '
 BEGIN {
-    # ENVIRON, not -v: -v would rewrite the backslashes in the command EREs
     n = split(ENVIRON["ACCEPT_TABLE"], rows, "\n")
     for (i = 1; i <= n; i++) {
         if (rows[i] == "") continue
@@ -89,8 +84,6 @@ BEGIN {
     }
     ncli = k
 }
-# A line ending in a backslash continues on the next: the pieces are checked as one
-# invocation and reported at the first line.
 function flushpend() { if (pend != "") { check(pendfile, pendln, pend); pend = "" } }
 FNR == 1 { flushpend() }
 {
@@ -108,10 +101,8 @@ function check(file, ln, text,   line, c, rest, after, seg) {
     gsub(/\\\|/, "\001", line)
     for (c = 1; c <= ncli; c++) {
         rest = line
-        # every occurrence of the command on the line starts its own invocation
         while (match(rest, cre[c])) {
             after = substr(rest, RSTART + RLENGTH)
-            # a separator the match consumed (a closing backtick, `;`, `|`, `&`) ends the invocation
             if (substr(rest, RSTART + RLENGTH - 1, 1) ~ /[`;|&]/) after = ""
             rest = after
             seg = after
