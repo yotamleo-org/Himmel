@@ -165,11 +165,11 @@ const board = {
   console: { name: "chief-A" },
   needs_you: [{ worker: "L1", verb: "go", action: "GO #12", detail: "", since: "2026-10-27T10:00:00Z" }, { worker: "L2", verb: "unblock", action: "answer the finding", since: "2026-10-27T09:00:00Z" }],
   workers: [
-    { worker: "L1", ticket: "HIMMEL-1", goal: "one", state: "ready-for-go", stage: "go", pr: { number: 12 } },
-    { worker: "L2", ticket: "HIMMEL-2", goal: "two", state: "blocked", stage: "live" },
-    { worker: "L3", ticket: "HIMMEL-3", goal: "three", state: "working", stage: "live", stages: { live: "2026-10-27T08:30:00Z" } },
-    { worker: "L4", ticket: "HIMMEL-4", goal: "four", state: "working", stage: "pr", stages: { live: "2026-10-27T08:00:00Z" }, pr: { number: 14 } },
-    { worker: "L5", ticket: "HIMMEL-5", goal: "five", state: "working", stage: "merged" },
+    { worker: "L1", ticket: `${PFX_H}-1`, goal: "one", state: "ready-for-go", stage: "go", pr: { number: 12 } },
+    { worker: "L2", ticket: `${PFX_H}-2`, goal: "two", state: "blocked", stage: "live" },
+    { worker: "L3", ticket: `${PFX_H}-3`, goal: "three", state: "working", stage: "live", stages: { live: "2026-10-27T08:30:00Z" } },
+    { worker: "L4", ticket: `${PFX_H}-4`, goal: "four", state: "working", stage: "pr", stages: { live: "2026-10-27T08:00:00Z" }, pr: { number: 14 } },
+    { worker: "L5", ticket: `${PFX_H}-5`, goal: "five", state: "working", stage: "merged" },
   ],
 };
 const open = { opened: T("2026-10-27T08:00+01:00"), lastHeld: T("2026-10-27T12:00+01:00"), buckets: ["himmel"], offsetMin: OFF };
@@ -580,7 +580,7 @@ test("a closed shift has no shift-open pill and no updated line", () => {
   expect(html).not.toContain("updated ");
 });
 
-const fileBoard = { console: { name: "stub-chief" }, workers: [{ worker: "L1", ticket: "HIMMEL-1", goal: "one live leg", state: "working", stage: "live", stages: { live: "2026-10-27T08:00:00Z" } }], needs_you: [] };
+const fileBoard = { console: { name: "stub-chief" }, workers: [{ worker: "L1", ticket: `${PFX_H}-1`, goal: "one live leg", state: "working", stage: "live", stages: { live: "2026-10-27T08:00:00Z" } }], needs_you: [] };
 
 test("GET /api/shift: a live chief with a board file shows the legs in it, not an empty Running list", async () => {
   const { s } = boot({ chief: true, board: fileBoard });
@@ -592,7 +592,7 @@ test("GET /api/shift: a live chief with a board file shows the legs in it, not a
 
 const chiefLocks = (name: string, at = Date.now()): Lock[] => [{ bucket: "himmel", role: "chief", doc: name, at }];
 const chiefSpan = (name: string): Span[] => [{ name, bucket: "himmel", start: 0, end: null, approx: false }];
-const liveLeg = { worker: "L1", ticket: "HIMMEL-1", goal: "one live leg", state: "working", stage: "live", stages: { live: "2026-10-27T08:00:00Z" } };
+const liveLeg = { worker: "L1", ticket: `${PFX_H}-1`, goal: "one live leg", state: "working", stage: "live", stages: { live: "2026-10-27T08:00:00Z" } };
 function chiefDocIn(root: string, name: string) {
   mkdirSync(join(root, "yotamleo", "himmel"), { recursive: true });
   writeFileSync(join(root, "yotamleo", "himmel", `${name}.md`), "x");

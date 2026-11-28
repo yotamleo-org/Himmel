@@ -143,7 +143,7 @@ test("worker -> Jira sync: flag a stuck worker with the reason, clear the flag o
     ["edit", "HIMMEL-1", "--add-labels", SYNC_LABEL],
     ["comment", "HIMMEL-1", "[worker-sync] N1466b BLOCKED: classifier permission hold"],
   ]);
-  expect(of(5).map((o) => o.argv)).toEqual([["edit", "HIMMEL-5", "--remove-labels", "worker-blocked"]]);
+  expect(of(5).map((o) => o.argv)).toEqual([["edit", `${PFX_H}-5`, "--remove-labels", "worker-blocked"]]);
   expect(of(7)).toEqual([]);
   expect(ops.some((o) => o.argv.includes("transition"))).toBe(false);
 });
@@ -158,7 +158,7 @@ test("worker -> Jira sync: a parked worker is stuck under either marker name", (
 test("worker -> Jira sync: a ticket whose only labels are sync labels is cleared with --remove-labels, never an empty --labels", () => {
   const tk = (labels: string[]) => ({ k: 1, labels, noted: "", worker: { label: "N1", marker: "LIVE", reason: "" } }) as any;
   const argv = legSync([tk(["worker-blocked"])]).map((o) => o.argv);
-  expect(argv).toEqual([["edit", "HIMMEL-1", "--remove-labels", "worker-blocked"]]);
+  expect(argv).toEqual([["edit", `${PFX_H}-1`, "--remove-labels", "worker-blocked"]]);
   expect(argv[0]).not.toContain("--labels");
 });
 

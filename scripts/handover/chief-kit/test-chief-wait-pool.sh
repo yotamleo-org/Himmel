@@ -553,7 +553,7 @@ check "(rp-real) the wake block carries the drop summary once (a declared releas
 
 mk HIMMEL-3 '["ps3-blocker"]' "second pool head" "Edit scripts/lib/gamma.sh only."
 printf '# worker\n' > "$WORK/HIMMEL-1-held-worker.md"
-printf '{"schema":1,"workers":[{"label":"held","doc":"%s"}]}\n' "$WORK/HIMMEL-1-held-worker.md" > "$WORK/fleet-held.json"
+printf '{"schema":1,"workers":[{"label":"held","doc":"%s"}]}\n' "$WORK/$KP-1-held-worker.md" > "$WORK/fleet-held.json"
 hand="$(bash "$HERE/next-dispatchable.sh" --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WORK/fleet-held.json" </dev/null 2>/dev/null)"
 I="$(new_inbox rplegs)"
 timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet-held.json" > "$WORK/rplegs.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
@@ -570,7 +570,7 @@ EOF
 wp_rows() { printf '%s\n' "$1" | grep -cE "^(LOCAL|LOCAL\\?|CLOUD|DESIGN|SERIES|RESUME|NEXT-TIER|STACKABLE)${TAB}" || true; }
 WPOWN="$WPD/HIMMEL-nextleg-2026-11-18A-wp.fleet.json"
 WPSIB="$WPD/HIMMEL-nextleg-2026-11-17A-wp.fleet.json"
-printf '{"schema":1,"workers":[{"label":"held","doc":"%s"}]}\n' "$WORK/HIMMEL-1-held-worker.md" > "$WPOWN"
+printf '{"schema":1,"workers":[{"label":"held","doc":"%s"}]}\n' "$WORK/$KP-1-held-worker.md" > "$WPOWN"
 printf 'not json\n' > "$WPSIB"
 WP_LINE="# owner unknown: the chief on HIMMEL-nextleg-2026-11-17A-wp (manifest HIMMEL-nextleg-2026-11-17A-wp.fleet.json unreadable)"
 : > "$WPLOG"
