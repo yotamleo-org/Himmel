@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059  # the key prefix is spliced into printf format strings on purpose
 # scripts/handover/chief-kit/test-ready-check.sh — suite for ready-check.sh
 # `gh` is a PATH stub (contract requirement — not GH_CMD, even
 # though the script also honors that override); `jq` and `git` are real.
@@ -8,6 +9,7 @@
 #
 # Platform guard: POSIX bash 3.2+.
 # shellcheck disable=SC2015,SC2034,SC2153,SC2154
+KP=HIMMEL
 set -uo pipefail
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
@@ -499,27 +501,27 @@ contains "docs-audit critic-unavailable: check 4 fails" "$out" "[FAIL] 4."
 seed_ledger_ok
 
 reset_stubs
-STUB_COMMITS='[{"messageHeadline":"feat(x): [HIMMEL-1] add thing","messageBody":"Security reviewed: manual"},{"messageHeadline":"fix(x): [HIMMEL-2] tweak","messageBody":""}]'
+STUB_COMMITS='[{"messageHeadline":"feat(x): ['"$KP"'-1] add thing","messageBody":"Security reviewed: manual"},{"messageHeadline":"fix(x): ['"$KP"'-2] tweak","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
 check "missing-platforms: exit 1" "$rc" "1"
 contains "missing-platforms: check 5 fails" "$out" "missing 'Platforms tested:'"
 
 reset_stubs
-STUB_COMMITS='[{"messageHeadline":"feat(x): [HIMMEL-1] add thing","messageBody":"Platforms tested: linux"},{"messageHeadline":"fix(x): [HIMMEL-2] tweak","messageBody":""}]'
+STUB_COMMITS='[{"messageHeadline":"feat(x): ['"$KP"'-1] add thing","messageBody":"Platforms tested: linux"},{"messageHeadline":"fix(x): ['"$KP"'-2] tweak","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
 check "missing-security: exit 1" "$rc" "1"
 contains "missing-security: check 5 fails" "$out" "missing 'Security reviewed:'"
 
 reset_stubs
 STUB_FILES="docs/handover/running-a-chief.md"
-STUB_COMMITS='[{"messageHeadline":"docs: [HIMMEL-1] note","messageBody":""}]'
+STUB_COMMITS='[{"messageHeadline":"docs: ['"$KP"'-1] note","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
 check "docs-only: exit 0" "$rc" "0"
 contains "docs-only: check 5 passes" "$out" "[PASS] 5."
 
 reset_stubs
 STUB_FILES="scripts/telegram/README.md"
-STUB_COMMITS='[{"messageHeadline":"docs: [HIMMEL-1] note","messageBody":""}]'
+STUB_COMMITS='[{"messageHeadline":"docs: ['"$KP"'-1] note","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
 check "scripts-readme-only: exit 0" "$rc" "0"
 contains "scripts-readme-only: check 5 passes" "$out" "[PASS] 5."
@@ -527,7 +529,7 @@ contains "scripts-readme-only: platforms not needed" "$out" "Platforms tested (n
 
 reset_stubs
 STUB_FILES="scripts/x/run.sh"
-STUB_COMMITS='[{"messageHeadline":"fix(x): [HIMMEL-1] tweak","messageBody":"Security reviewed: manual"}]'
+STUB_COMMITS='[{"messageHeadline":"fix(x): ['"$KP"'-1] tweak","messageBody":"Security reviewed: manual"}]'
 rc=0; out="$(run)" || rc=$?
 check "scripts-sh-only: exit 1" "$rc" "1"
 contains "scripts-sh-only: check 5 fails" "$out" "missing 'Platforms tested:'"
@@ -535,7 +537,7 @@ contains "scripts-sh-only: check 5 fails" "$out" "missing 'Platforms tested:'"
 reset_stubs
 STUB_FILES="scripts/telegram/README.md
 scripts/x/run.sh"
-STUB_COMMITS='[{"messageHeadline":"fix(x): [HIMMEL-1] tweak","messageBody":"Security reviewed: manual"}]'
+STUB_COMMITS='[{"messageHeadline":"fix(x): ['"$KP"'-1] tweak","messageBody":"Security reviewed: manual"}]'
 rc=0; out="$(run)" || rc=$?
 check "scripts-mixed: exit 1" "$rc" "1"
 contains "scripts-mixed: check 5 fails" "$out" "missing 'Platforms tested:'"
@@ -547,13 +549,13 @@ check "files-unreadable: exit 1" "$rc" "1"
 contains "files-unreadable: check 5 fails" "$out" "[FAIL] 5. cannot read PR files"
 
 reset_stubs
-STUB_COMMITS='[{"messageHeadline":"docs: [HIMMEL-1] note","messageBody":""},{"messageHeadline":"fix(x): [HIMMEL-2] code","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"}]'
+STUB_COMMITS='[{"messageHeadline":"docs: ['"$KP"'-1] note","messageBody":""},{"messageHeadline":"fix(x): ['"$KP"'-2] code","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"}]'
 rc=0; out="$(run)" || rc=$?
 check "later-commit-trailers: exit 0" "$rc" "0"
 contains "later-commit-trailers: check 5 passes" "$out" "[PASS] 5."
 
 reset_stubs
-STUB_COMMITS='[{"messageHeadline":"docs: [HIMMEL-1] note","messageBody":""},{"messageHeadline":"fix(x): [HIMMEL-2] code","messageBody":""}]'
+STUB_COMMITS='[{"messageHeadline":"docs: ['"$KP"'-1] note","messageBody":""},{"messageHeadline":"fix(x): ['"$KP"'-2] code","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
 check "no-trailer-anywhere: exit 1" "$rc" "1"
 contains "no-trailer-anywhere: check 5 fails" "$out" "[FAIL] 5."
@@ -564,26 +566,26 @@ reset_stubs
 M5=5555555555555555555555555555555555555555
 L5=6666666666666666666666666666666666666666
 STUB_MERGE_OIDS="$M5"
-STUB_COMMITS='[{"oid":"'"$M5"'","messageHeadline":"chore(x): [HIMMEL-1] merge main","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"oid":"'"$L5"'","messageHeadline":"fix(x): [HIMMEL-2] tweak","messageBody":""}]'
+STUB_COMMITS='[{"oid":"'"$M5"'","messageHeadline":"chore(x): ['"$KP"'-1] merge main","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"oid":"'"$L5"'","messageHeadline":"fix(x): ['"$KP"'-2] tweak","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
 check "merge-only-trailer: exit 1" "$rc" "1"
 contains "merge-only-trailer: check 5 fails" "$out" "[FAIL] 5."
 
 
 reset_stubs
-STUB_COMMITS='[{"messageHeadline":"docs: [HIMMEL-1] note","messageBody":"Platforms tested: Linux\nSecurity reviewed: Manual — x"},{"messageHeadline":"fix(x): [HIMMEL-2] code","messageBody":""}]'
+STUB_COMMITS='[{"messageHeadline":"docs: ['"$KP"'-1] note","messageBody":"Platforms tested: Linux\nSecurity reviewed: Manual — x"},{"messageHeadline":"fix(x): ['"$KP"'-2] code","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
 check "mixed-case-trailers: exit 0" "$rc" "0"
 contains "mixed-case-trailers: check 5 passes" "$out" "[PASS] 5."
 
 reset_stubs
-STUB_COMMITS='[{"messageHeadline":"feat(x): [HIMMEL-1] add thing","messageBody":"Platforms tested: linux\nSecurity reviewed: outbound write is one PR comment"},{"messageHeadline":"fix(x): [HIMMEL-2] tweak","messageBody":"Security reviewed: ad-hoc — reason"}]'
+STUB_COMMITS='[{"messageHeadline":"feat(x): ['"$KP"'-1] add thing","messageBody":"Platforms tested: linux\nSecurity reviewed: outbound write is one PR comment"},{"messageHeadline":"fix(x): ['"$KP"'-2] tweak","messageBody":"Security reviewed: ad-hoc — reason"}]'
 rc=0; out="$(run)" || rc=$?
 check "split-verdict-security: exit 0" "$rc" "0"
 contains "split-verdict-security: check 5 passes" "$out" "[PASS] 5."
 
 reset_stubs
-STUB_COMMITS='[{"messageHeadline":"feat(x): [HIMMEL-1] add thing","messageBody":"Platforms tested: yes\nSecurity reviewed: ad-hoc — reason"},{"messageHeadline":"fix(x): [HIMMEL-2] tweak","messageBody":"Platforms tested: linux"}]'
+STUB_COMMITS='[{"messageHeadline":"feat(x): ['"$KP"'-1] add thing","messageBody":"Platforms tested: yes\nSecurity reviewed: ad-hoc — reason"},{"messageHeadline":"fix(x): ['"$KP"'-2] tweak","messageBody":"Platforms tested: linux"}]'
 rc=0; out="$(run)" || rc=$?
 check "split-verdict-platforms: exit 0" "$rc" "0"
 contains "split-verdict-platforms: check 5 passes" "$out" "[PASS] 5."
@@ -593,20 +595,20 @@ I1=7777777777777777777777777777777777777777
 I2=8888888888888888888888888888888888888888
 I3=9999999999999999999999999999999999999999
 STUB_MERGE_OIDS="$I2"
-STUB_COMMITS='[{"oid":"'"$I1"'","messageHeadline":"feat(x): [HIMMEL-1] add thing","messageBody":"Platforms tested: linux\nSecurity reviewed: outbound write is one PR comment"},{"oid":"'"$I2"'","messageHeadline":"chore(x): [HIMMEL-1] merge main","messageBody":"Security reviewed: ad-hoc — reason"},{"oid":"'"$I3"'","messageHeadline":"fix(x): [HIMMEL-2] tweak","messageBody":""}]'
+STUB_COMMITS='[{"oid":"'"$I1"'","messageHeadline":"feat(x): ['"$KP"'-1] add thing","messageBody":"Platforms tested: linux\nSecurity reviewed: outbound write is one PR comment"},{"oid":"'"$I2"'","messageHeadline":"chore(x): ['"$KP"'-1] merge main","messageBody":"Security reviewed: ad-hoc — reason"},{"oid":"'"$I3"'","messageHeadline":"fix(x): ['"$KP"'-2] tweak","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
 check "incident-shape: exit 1" "$rc" "1"
 contains "incident-shape: check 5 names security" "$out" "missing 'Security reviewed:'"
 
 reset_stubs
-STUB_COMMITS='[{"messageHeadline":"feat(x): [HIMMEL-1] add thing","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"messageHeadline":"fix(x): tweak with no ticket","messageBody":""}]'
+STUB_COMMITS='[{"messageHeadline":"feat(x): ['"$KP"'-1] add thing","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"messageHeadline":"fix(x): tweak with no ticket","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
 check "missing-ticket: exit 1" "$rc" "1"
 contains "missing-ticket: check 6 fails" "$out" "[FAIL] 6."
 contains "missing-ticket: names the offending subject" "$out" "tweak with no ticket"
 
 reset_stubs
-STUB_COMMITS='[{"messageHeadline":"feat(x): add a long subject that runs past the seventy character mark…","messageBody":"… and ends with (HIMMEL-1)\n\nPlatforms tested: linux\nSecurity reviewed: manual"}]'
+STUB_COMMITS='[{"messageHeadline":"feat(x): add a long subject that runs past the seventy character mark…","messageBody":"… and ends with ('"$KP"'-1)\n\nPlatforms tested: linux\nSecurity reviewed: manual"}]'
 rc=0; out="$(run)" || rc=$?
 contains "truncated-subject: ticket in body remainder passes check 6" "$out" "[PASS] 6."
 
@@ -619,14 +621,14 @@ STUB_COMMITS='[{"messageHeadline":"feat(x): add a long subject that runs past th
 rc=0; out="$(run)" || rc=$?
 contains "truncated-subject: empty body still fails check 6, never a silent pass" "$out" "[FAIL] 6."
 
-STUB_COMMITS='[{"messageHeadline":"feat(x): a genuine subject that really ends in an ellipsis…","messageBody":"see (HIMMEL-1) in the body\n\nPlatforms tested: linux\nSecurity reviewed: manual"}]'
+STUB_COMMITS='[{"messageHeadline":"feat(x): a genuine subject that really ends in an ellipsis…","messageBody":"see ('"$KP"'-1) in the body\n\nPlatforms tested: linux\nSecurity reviewed: manual"}]'
 rc=0; out="$(run)" || rc=$?
 contains "truncated-subject: a body without the continuation marker is not joined" "$out" "[FAIL] 6."
 
 reset_stubs
 MERGE_OID=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
 STUB_FILES="docs/handover/running-a-chief.md"
-STUB_COMMITS='[{"oid":"'"$MERGE_OID"'","messageHeadline":"Merge remote-tracking branch '"'"'origin/main'"'"' into fix/x","messageBody":""},{"oid":"111111111111111111111111111111111111111a","messageHeadline":"fix(x): [HIMMEL-1] tweak","messageBody":""}]'
+STUB_COMMITS='[{"oid":"'"$MERGE_OID"'","messageHeadline":"Merge remote-tracking branch '"'"'origin/main'"'"' into fix/x","messageBody":""},{"oid":"111111111111111111111111111111111111111a","messageHeadline":"fix(x): ['"$KP"'-1] tweak","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
 check "merge-commit unexempt (no STUB_MERGE_OIDS): exit 1" "$rc" "1"
 contains "merge-commit unexempt: check 6 fails at base" "$out" "[FAIL] 6."
@@ -650,7 +652,7 @@ export TICKET_ID_INTERNAL_AUTHORS_FILE="$EXT_ALLOW"
 EXT_COMMITS='[{"oid":"111111111111111111111111111111111111111a","messageHeadline":"fix(hooks): [SCRUM-1] [#4078] one","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"oid":"222222222222222222222222222222222222222b","messageHeadline":"fix(hooks): [SCRUM-1] [#4078] two","messageBody":""},{"oid":"333333333333333333333333333333333333333c","messageHeadline":"test(hooks): [SCRUM-1] [#4079] three","messageBody":""}]'
 
 reset_stubs
-STUB_AUTHOR=Goomal STUB_PR_TITLE='fix(hooks): [HIMMEL-100] thing' STUB_COMMITS="$EXT_COMMITS"
+STUB_AUTHOR=Goomal STUB_PR_TITLE='fix(hooks): ['"$KP"'-100] thing' STUB_COMMITS="$EXT_COMMITS"
 rc=0; out="$(run)" || rc=$?
 contains "external-author keyed title: check 6 passes" "$out" "[PASS] 6."
 contains "external-author keyed title: exemption line is not silent" "$out" "external contributor and the PR title carries a ticket ID"
@@ -660,14 +662,14 @@ STUB_PR_TITLE='fix(hooks): a title with no ticket'
 rc=0; out="$(run)" || rc=$?
 contains "external-author unkeyed title: check 6 fails" "$out" "[FAIL] 6."
 
-STUB_AUTHOR=yotamleo STUB_PR_TITLE='fix(hooks): [HIMMEL-100] thing'
+STUB_AUTHOR=yotamleo STUB_PR_TITLE='fix(hooks): ['"$KP"'-100] thing'
 rc=0; out="$(run)" || rc=$?
 contains "internal-author keyed title: check 6 fails" "$out" "[FAIL] 6."
 contains "internal-author keyed title: names the subject" "$out" "[#4078] one"
 
 MERGE_OID=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
 STUB_AUTHOR=Goomal STUB_MERGE_OIDS="$MERGE_OID"
-STUB_COMMITS='[{"oid":"'"$MERGE_OID"'","messageHeadline":"Merge remote-tracking branch '"'"'origin/main'"'"' into fix/x","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"oid":"111111111111111111111111111111111111111a","messageHeadline":"fix(x): [HIMMEL-1] tweak","messageBody":""}]'
+STUB_COMMITS='[{"oid":"'"$MERGE_OID"'","messageHeadline":"Merge remote-tracking branch '"'"'origin/main'"'"' into fix/x","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"oid":"111111111111111111111111111111111111111a","messageHeadline":"fix(x): ['"$KP"'-1] tweak","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
 contains "external-author merge + keyed: check 6 passes" "$out" "[PASS] 6. every commit subject carries a ticket ID"
 
@@ -696,11 +698,11 @@ check "coverage missing section: exit 1" "$rc" "1"
 contains "coverage missing section: check 7 fails" "$out" "[FAIL] 7."
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-99999\n'
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-99999\n'
 rc=0; out="$(run)" || rc=$?
 check "coverage deferred to nonexistent key: exit 1" "$rc" "1"
 contains "coverage nonexistent key: check 7 fails" "$out" "[FAIL] 7."
-contains "coverage nonexistent key: names the key" "$out" "HIMMEL-99999"
+contains "coverage nonexistent key: names the key" "$out" "$KP-99999"
 
 for st in 51 52 53; do
     reset_stubs
@@ -713,64 +715,64 @@ for st in 51 52 53; do
 done
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred \xe2\x86\x92 HIMMEL-50\n'
-seed_deferral HIMMEL-50
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred \xe2\x86\x92 '"$KP"'-50\n'
+seed_deferral $KP-50
 rc=0; out="$(run)" || rc=$?
 check "coverage deferred to open key: exit 0" "$rc" "0"
 contains "coverage open key: check 7 passes" "$out" "[PASS] 7."
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-200\n'
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-200\n'
 rc=0; out="$(run)" || rc=$?
 check "coverage deferred to a raw-created newer ticket: exit 1" "$rc" "1"
 contains "coverage raw-created ticket: check 7 fails" "$out" "[FAIL] 7."
-contains "coverage raw-created ticket: names the key and the residual verb" "$out" "HIMMEL-200 was made by a raw jira create"
+contains "coverage raw-created ticket: names the key and the residual verb" "$out" "$KP-200 was made by a raw jira create"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-201\n'
-seed_deferral HIMMEL-201
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-201\n'
+seed_deferral $KP-201
 rc=0; out="$(run)" || rc=$?
 check "coverage deferred to a residual-labelled newer ticket: exit 0" "$rc" "0"
 contains "coverage residual-labelled ticket: check 7 passes" "$out" "[PASS] 7."
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-202\n'
-seed_deferral HIMMEL-202
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-202\n'
+seed_deferral $KP-202
 rc=0; out="$(run)" || rc=$?
 check "coverage deferred to a residual-depth-only label: exit 1" "$rc" "1"
-contains "coverage residual-depth-only label: names the raw-create refusal" "$out" "HIMMEL-202 was made by a raw jira create"
+contains "coverage residual-depth-only label: names the raw-create refusal" "$out" "$KP-202 was made by a raw jira create"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-200\n'
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-200\n'
 STUB_PR_BRANCH='feat/himmel-300-later-ticket'
-seed_deferral HIMMEL-200
+seed_deferral $KP-200
 rc=0; out="$(run)" || rc=$?
 check "coverage deferred to a ticket older than the PR's own: exit 0" "$rc" "0"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-200\n'
-STUB_PR_TITLE='feat(x): [HIMMEL-300] a title that names a newer key'
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-200\n'
+STUB_PR_TITLE='feat(x): ['"$KP"'-300] a title that names a newer key'
 rc=0; out="$(run)" || rc=$?
 check "coverage: a PR title naming a newer key does not make an older raw ticket pass: exit 1" "$rc" "1"
-contains "coverage title key ignored: names the raw-create refusal" "$out" "HIMMEL-200 was made by a raw jira create"
+contains "coverage title key ignored: names the raw-create refusal" "$out" "$KP-200 was made by a raw jira create"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-200\n'
-STUB_PR_TITLE='feat(x): [HIMMEL-300] a title that names a newer key'
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-200\n'
+STUB_PR_TITLE='feat(x): ['"$KP"'-300] a title that names a newer key'
 STUB_PR_BRANCH=''
-seed_deferral HIMMEL-200
+seed_deferral $KP-200
 rc=0; out="$(run)" || rc=$?
 check "coverage: an empty branch name leaves no own key, only the residual label passes: exit 1" "$rc" "1"
-contains "coverage empty branch: names the raw-create refusal" "$out" "HIMMEL-200 was made by a raw jira create"
+contains "coverage empty branch: names the raw-create refusal" "$out" "$KP-200 was made by a raw jira create"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-203\n'
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-203\n'
 rc=0; out="$(run)" || rc=$?
 check "coverage: a description line reading 'Labels: residual' is not the label: exit 1" "$rc" "1"
-contains "coverage fake label line: names the raw-create refusal" "$out" "HIMMEL-203 was made by a raw jira create"
+contains "coverage fake label line: names the raw-create refusal" "$out" "$KP-203 was made by a raw jira create"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-50\n'
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-50\n'
 STUB_JIRA_DOWN=1
 rc=0; out="$(run)" || rc=$?
 check "coverage jira unreachable: exit 1" "$rc" "1"
@@ -805,26 +807,26 @@ rc=0; out="$(run)" || rc=$?
 check "coverage 'done.' / bold done: exit 0" "$rc" "0"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-54\n'
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-54\n'
 rc=0; out="$(run)" || rc=$?
 check "coverage blank jira status: exit 1" "$rc" "1"
 contains "coverage blank jira status: reads UNKNOWN" "$out" "UNKNOWN"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50 pending verification\n'
-seed_deferral HIMMEL-50
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50 pending verification\n'
+seed_deferral $KP-50
 rc=0; out="$(run)" || rc=$?
 check "coverage deferral with trailing prose: exit 1" "$rc" "1"
 contains "coverage deferral with trailing prose: names the unmarked line" "$out" "unmarked line"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50.\n- ask two: deferred \xe2\x86\x92 **HIMMEL-50**\n'
-seed_deferral HIMMEL-50
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50.\n- ask two: deferred \xe2\x86\x92 **'"$KP"'-50**\n'
+seed_deferral $KP-50
 rc=0; out="$(run)" || rc=$?
 check "coverage deferral with trailing punctuation/bold: exit 0" "$rc" "0"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-55\n'
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-55\n'
 rc=0; out="$(run)" || rc=$?
 check "coverage malformed jira reply: exit 1" "$rc" "1"
 contains "coverage malformed jira reply: reads UNKNOWN" "$out" "UNKNOWN"
@@ -843,11 +845,11 @@ rc=0; out="$(run7)" || rc=$?
 check "only 7 ignores items 1-6: exit 0" "$rc" "0"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: done pending verification\n- ask three: deferred -> HIMMEL-50 (see thread)\n'
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: done pending verification\n- ask three: deferred -> '"$KP"'-50 (see thread)\n'
 rc=0; out="$(run7)" || rc=$?
 check "only 7 trailing text: exit 1" "$rc" "1"
 contains "only 7 trailing text: names the failing line" "$out" "ask two: done pending verification"
-contains "only 7 trailing text: names the second failing line" "$out" "ask three: deferred -> HIMMEL-50 (see thread)"
+contains "only 7 trailing text: names the second failing line" "$out" "ask three: deferred -> $KP-50 (see thread)"
 contains "only 7 trailing text: prints the done shape" "$out" "- <ask>: done"
 contains "only 7 trailing text: prints the deferred shape" "$out" "- <ask>: deferred → HIMMEL-<n>"
 contains "only 7 trailing text: says marker LAST" "$out" "marker LAST"
@@ -929,14 +931,14 @@ for o_pair in "owed $o_ar operator by $o_d|operator" "owed -> operator by $o_d|o
     "owed $o_ar\\toperator by $o_d|operator" "OWED $o_ar Operator By $o_d|operator" "Owed->chief by $o_d|chief"; do
     o_line=${o_pair%|*}; o_who=${o_pair##*|}
     o7 "9561 S4a 7c agree: item 7 accepts '$o_line'" 0 "x: $o_line"
-    o_ans=$(printf '%b' "$(o_body "$o_line")" | python3 -I "$O_READER" HIMMEL-100)
+    o_ans=$(printf '%b' "$(o_body "$o_line")" | python3 -I "$O_READER" $KP-100)
     case "$o_ans" in owed$'\t'"$o_who"$'\t'"$o_d"$'\t'*) o_said=ok ;; *) o_said="$o_ans" ;; esac
     check "9561 S4a 7c agree: the reader reads '$o_line' as owed<TAB>$o_who<TAB>$o_d" "$o_said" ok
 done
 for o_pair in "owed $o_ar bob by $o_d|remaining" "owed $o_ar chief by 2026-02-30|remaining" "owed chief by $o_d|none"; do
     o_line=${o_pair%|*}; o_kind=${o_pair##*|}
     o7 "9561 S4a 7c agree: item 7 refuses '$o_line'" 1 "x: $o_line"
-    o_ans=$(printf '%b' "$(o_body "$o_line")" | python3 -I "$O_READER" HIMMEL-100)
+    o_ans=$(printf '%b' "$(o_body "$o_line")" | python3 -I "$O_READER" $KP-100)
     case "$o_ans" in "$o_kind"|"$o_kind"$'\t'*) o_said=ok ;; *) o_said="$o_ans" ;; esac
     check "9561 S4a 7c agree: the reader reads '$o_line' as $o_kind, never owed" "$o_said" ok
 done
@@ -951,7 +953,7 @@ o7raw() {
 o7raw "9561 S4a 7c: an owed line in a second coverage section is window-checked (2099 fails)" 1 "## Ticket coverage\\n- ask one: done\\n## Notes\\nx\\n## Ticket coverage\\n- b: owed $o_ar chief by 2099-01-01\\n"
 o7raw "9561 S4a 7c: an owed line behind a form feed is window-checked (2099 fails)" 1 "## Ticket coverage\\n- ask one: done\\n## Notes\\n## x\\f## Ticket coverage\\f- b: owed $o_ar chief by 2099-01-01\\n"
 o7raw "9561 S4a 7c: a second coverage section's owed line inside the window passes" 0 "## Ticket coverage\\n- ask one: done\\n## Notes\\nx\\n## Ticket coverage\\n- b: owed $o_ar chief by $(o_day 2)\\n"
-o7raw "9561 S4a 7c: a second-section deferral to the branch's own key does not hide a 2000 owed line" 1 "## Ticket coverage\\n- ask one: owed $o_ar chief by $(o_day 2)\\n## Notes\\n## Ticket coverage\\n- y: deferred $o_ar HIMMEL-100\\n- z: owed $o_ar chief by 2000-01-01\\n"
+o7raw "9561 S4a 7c: a second-section deferral to the branch's own key does not hide a 2000 owed line" 1 "## Ticket coverage\\n- ask one: owed $o_ar chief by $(o_day 2)\\n## Notes\\n## Ticket coverage\\n- y: deferred $o_ar $KP-100\\n- z: owed $o_ar chief by 2000-01-01\\n"
 
 o_cnt() { printf '%s' "$out" | grep -oF -e "$1" | wc -l | tr -d ' '; }
 o_d2=$(o_day 2); o_d30=$(o_day 30); o_d31=$(o_day 31); o_past=$(o_day -3)
@@ -977,8 +979,8 @@ check "10656 R7: the long line is reported once" "$(o_cnt "owed date $o_d30 is o
 o7raw "10656 E1: a + done line passes" 0 "## Ticket coverage\\n- a: done\\n+ x: done\\n"
 o7raw "10656 E2: a + not done line fails as unmarked" 1 "## Ticket coverage\\n- a: done\\n+ x: not done\\n"
 contains "10656 E2: names the unmarked line" "$out" "unmarked line: + x: not done"
-o7raw "10656 E3: a + deferral to a Done key fails" 1 "## Ticket coverage\\n- a: done\\n+ x: deferred $o_ar HIMMEL-51\\n"
-contains "10656 E3: names the Done key" "$out" "HIMMEL-51 already Done"
+o7raw "10656 E3: a + deferral to a Done key fails" 1 "## Ticket coverage\\n- a: done\\n+ x: deferred $o_ar $KP-51\\n"
+contains "10656 E3: names the Done key" "$out" "$KP-51 already Done"
 o7raw "10656 F1a: a body whose only owed line is invalid fails on that line alone" 1 "## Ticket coverage\\n- a: done\\n- x: owed $o_ar bob by $o_d2\\n"
 contains "10656 F1a: says the owed line is not accepted" "$out" "owed line is not accepted"
 notcontains "10656 F1a: no whole-body read failure" "$out" "cannot read the body's owed line"
@@ -993,51 +995,51 @@ rc=0; out="$(cd "$REPO" && HIMMEL_REPO="$REPO" bash "$SCRIPT" --only 6 "$PR" 2>&
 check "only 6 refused: exit 2" "$rc" "2"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-200\n'
-seed_deferral HIMMEL-200
-printf 'HIMMEL-100\tHIMMEL-200\n' > "$tmp/links.db"; STUB_LINKS_DB="$tmp/links.db"
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-200\n'
+seed_deferral $KP-200
+printf ''"$KP"'-100\t'"$KP"'-200\n' > "$tmp/links.db"; STUB_LINKS_DB="$tmp/links.db"
 rc=0; out="$(run)" || rc=$?
 check "links: a linked, higher-numbered, unlabelled target passes: exit 0" "$rc" "0"
 contains "links: linked target: check 7 passes" "$out" "[PASS] 7."
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-200\n'
-seed_deferral HIMMEL-200
-printf 'HIMMEL-200\tHIMMEL-100\n' > "$tmp/links.db"; STUB_LINKS_DB="$tmp/links.db"
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-200\n'
+seed_deferral $KP-200
+printf ''"$KP"'-200\t'"$KP"'-100\n' > "$tmp/links.db"; STUB_LINKS_DB="$tmp/links.db"
 rc=0; out="$(run)" || rc=$?
 check "links: the link counts in the other direction: exit 0" "$rc" "0"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-200\n'
-seed_deferral HIMMEL-200
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-200\n'
+seed_deferral $KP-200
 rc=0; out="$(run)" || rc=$?
 check "links: an unlinked, higher-numbered, unlabelled target is still refused: exit 1" "$rc" "1"
-contains "links: unlinked target: names the raw-create refusal" "$out" "HIMMEL-200 was made by a raw jira create"
-contains "links: unlinked target: hint offers linking a plain ticket" "$out" "jira link HIMMEL-100 HIMMEL-200"
+contains "links: unlinked target: names the raw-create refusal" "$out" "$KP-200 was made by a raw jira create"
+contains "links: unlinked target: hint offers linking a plain ticket" "$out" "jira link $KP-100 $KP-200"
 contains "links: unlinked target: hint names only the filed classes" "$out" "--fu-class escape|hardening"
 notcontains "links: unlinked target: hint no longer offers --fu-class <c>" "$out" "--fu-class <c>"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-200\n'
-seed_deferral HIMMEL-200
-printf 'HIMMEL-300\tHIMMEL-200\n' > "$tmp/links.db"; STUB_LINKS_DB="$tmp/links.db"
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-200\n'
+seed_deferral $KP-200
+printf ''"$KP"'-300\t'"$KP"'-200\n' > "$tmp/links.db"; STUB_LINKS_DB="$tmp/links.db"
 rc=0; out="$(run)" || rc=$?
 check "links: a link from some other ticket does not count: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-200\n'
-seed_deferral HIMMEL-200
-printf 'HIMMEL-100\tHIMMEL-2000\n' > "$tmp/links.db"; STUB_LINKS_DB="$tmp/links.db"
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-200\n'
+seed_deferral $KP-200
+printf ''"$KP"'-100\t'"$KP"'-2000\n' > "$tmp/links.db"; STUB_LINKS_DB="$tmp/links.db"
 rc=0; out="$(run)" || rc=$?
 check "links: a link to a key sharing the target's prefix does not count: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-51\n'
-seed_deferral HIMMEL-51
-printf 'HIMMEL-100\tHIMMEL-51\n' > "$tmp/links.db"; STUB_LINKS_DB="$tmp/links.db"
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-51\n'
+seed_deferral $KP-51
+printf ''"$KP"'-100\t'"$KP"'-51\n' > "$tmp/links.db"; STUB_LINKS_DB="$tmp/links.db"
 rc=0; out="$(run)" || rc=$?
 check "links: a linked but Done target is still refused: exit 1" "$rc" "1"
-contains "links: linked Done target: names the status" "$out" "HIMMEL-51 already Done"
+contains "links: linked Done target: names the status" "$out" "$KP-51 already Done"
 
 s2() {
     reset_stubs
@@ -1048,40 +1050,40 @@ s2() {
     rc=0; out="$(run)" || rc=$?
     check "$1: exit $2" "$rc" "$2"
 }
-s2 "10657 G1: an open unlabelled key linked from the PR's ticket needs no ledger row" 0 '## Ticket coverage\n- a: done\n- b: deferred -> HIMMEL-200\n' 'HIMMEL-100\tHIMMEL-200\n' -
+s2 "10657 G1: an open unlabelled key linked from the PR's ticket needs no ledger row" 0 '## Ticket coverage\n- a: done\n- b: deferred -> '"$KP"'-200\n' ''"$KP"'-100\t'"$KP"'-200\n' -
 contains "10657 G1: check 7 passes" "$out" "[PASS] 7."
-s2 "10657 G2: an open residual key linked from the PR's ticket needs no ledger row" 0 '## Ticket coverage\n- a: done\n- b: deferred -> HIMMEL-201\n' 'HIMMEL-100\tHIMMEL-201\n' -
+s2 "10657 G2: an open residual key linked from the PR's ticket needs no ledger row" 0 '## Ticket coverage\n- a: done\n- b: deferred -> '"$KP"'-201\n' ''"$KP"'-100\t'"$KP"'-201\n' -
 contains "10657 G2: check 7 passes" "$out" "[PASS] 7."
-s2 "10657 G3: an open older key linked from the PR's ticket needs no ledger row" 0 '## Ticket coverage\n- a: done\n- b: deferred -> HIMMEL-50\n' 'HIMMEL-100\tHIMMEL-50\n' -
+s2 "10657 G3: an open older key linked from the PR's ticket needs no ledger row" 0 '## Ticket coverage\n- a: done\n- b: deferred -> '"$KP"'-50\n' ''"$KP"'-100\t'"$KP"'-50\n' -
 contains "10657 G3: check 7 passes" "$out" "[PASS] 7."
-s2 "10657 C1: a linked Done key fails" 1 '## Ticket coverage\n- a: done\n- b: deferred -> HIMMEL-51\n' 'HIMMEL-100\tHIMMEL-51\n' -
-contains "10657 C1: names the status" "$out" "HIMMEL-51 already Done"
+s2 "10657 C1: a linked Done key fails" 1 '## Ticket coverage\n- a: done\n- b: deferred -> '"$KP"'-51\n' ''"$KP"'-100\t'"$KP"'-51\n' -
+contains "10657 C1: names the status" "$out" "$KP-51 already Done"
 notcontains "10657 C1: no second message" "$out" "has no deferred_to row"
-s2 "10657 C2: an unlinked unlabelled newer key fails" 1 '## Ticket coverage\n- a: done\n- b: deferred -> HIMMEL-200\n' - -
-contains "10657 C2: names the raw-create refusal" "$out" "HIMMEL-200 was made by a raw jira create"
+s2 "10657 C2: an unlinked unlabelled newer key fails" 1 '## Ticket coverage\n- a: done\n- b: deferred -> '"$KP"'-200\n' - -
+contains "10657 C2: names the raw-create refusal" "$out" "$KP-200 was made by a raw jira create"
 notcontains "10657 C2: no second message" "$out" "has no deferred_to row"
-s2 "10657 C3: the PR's own key fails" 1 '## Ticket coverage\n- a: done\n- b: deferred -> HIMMEL-100\n' 'HIMMEL-100\tHIMMEL-100\n' -
-contains "10657 C3: names the own ticket" "$out" "HIMMEL-100 is the PR's own ticket"
+s2 "10657 C3: the PR's own key fails" 1 '## Ticket coverage\n- a: done\n- b: deferred -> '"$KP"'-100\n' ''"$KP"'-100\t'"$KP"'-100\n' -
+contains "10657 C3: names the own ticket" "$out" "$KP-100 is the PR's own ticket"
 notcontains "10657 C3: no second message" "$out" "has no deferred_to row"
-s2 "10657 C4: an unlinked older key with no ledger row fails" 1 '## Ticket coverage\n- a: done\n- b: deferred -> HIMMEL-50\n' - -
-contains "10657 C4: names the missing row" "$out" "HIMMEL-50 is deferred in the body but has no deferred_to row"
-s2 "10657 C5: a links failure for an older key with no ledger row fails closed" 1 '## Ticket coverage\n- a: done\n- b: deferred -> HIMMEL-50\n' - - 1
-contains "10657 C5: says UNKNOWN" "$out" "HIMMEL-50 UNKNOWN (jira links failed for HIMMEL-100"
-check "10657 C5: the UNKNOWN is printed once" "$(o_cnt "HIMMEL-50 UNKNOWN (jira links failed")" "1"
-notcontains "10657 C5: no missing-row message" "$out" "HIMMEL-50 is deferred in the body"
-s2 "10657 C6: a non-strict deferral to a linked key fails as unmarked" 1 '## Ticket coverage\n- a: done\n- b: deferred -> HIMMEL-200 (later)\n' 'HIMMEL-100\tHIMMEL-200\n' -
-contains "10657 C6: names the unmarked line" "$out" "unmarked line: - b: deferred -> HIMMEL-200 (later)"
-s2 "10657 C7: an unlinked residual key with no ledger row fails" 1 '## Ticket coverage\n- a: done\n- b: deferred -> HIMMEL-201\n' - -
-contains "10657 C7: names the missing row" "$out" "HIMMEL-201 is deferred in the body but has no deferred_to row"
-contains "10657 C7: names the link to make" "$out" "jira link HIMMEL-100 HIMMEL-201"
-s2 "10657 C8: a links failure for a newer key with no ledger row fails" 1 '## Ticket coverage\n- a: done\n- b: deferred -> HIMMEL-200\n' - - 1
-check "10657 C8: the UNKNOWN is printed once" "$(o_cnt "HIMMEL-200 UNKNOWN (jira links failed")" "1"
-s2_n=$(o_cnt "HIMMEL-200 is deferred in the body")
+s2 "10657 C4: an unlinked older key with no ledger row fails" 1 '## Ticket coverage\n- a: done\n- b: deferred -> '"$KP"'-50\n' - -
+contains "10657 C4: names the missing row" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
+s2 "10657 C5: a links failure for an older key with no ledger row fails closed" 1 '## Ticket coverage\n- a: done\n- b: deferred -> '"$KP"'-50\n' - - 1
+contains "10657 C5: says UNKNOWN" "$out" "$KP-50 UNKNOWN (jira links failed for $KP-100"
+check "10657 C5: the UNKNOWN is printed once" "$(o_cnt "$KP-50 UNKNOWN (jira links failed")" "1"
+notcontains "10657 C5: no missing-row message" "$out" "$KP-50 is deferred in the body"
+s2 "10657 C6: a non-strict deferral to a linked key fails as unmarked" 1 '## Ticket coverage\n- a: done\n- b: deferred -> '"$KP"'-200 (later)\n' ''"$KP"'-100\t'"$KP"'-200\n' -
+contains "10657 C6: names the unmarked line" "$out" "unmarked line: - b: deferred -> $KP-200 (later)"
+s2 "10657 C7: an unlinked residual key with no ledger row fails" 1 '## Ticket coverage\n- a: done\n- b: deferred -> '"$KP"'-201\n' - -
+contains "10657 C7: names the missing row" "$out" "$KP-201 is deferred in the body but has no deferred_to row"
+contains "10657 C7: names the link to make" "$out" "jira link $KP-100 $KP-201"
+s2 "10657 C8: a links failure for a newer key with no ledger row fails" 1 '## Ticket coverage\n- a: done\n- b: deferred -> '"$KP"'-200\n' - - 1
+check "10657 C8: the UNKNOWN is printed once" "$(o_cnt "$KP-200 UNKNOWN (jira links failed")" "1"
+s2_n=$(o_cnt "$KP-200 is deferred in the body")
 check "10657 C8: no missing-row message" "$s2_n" "0"
-s2 "10657 O1: a ledger-backed older key passes with links failing" 0 '## Ticket coverage\n- a: done\n- b: deferred -> HIMMEL-50\n' - HIMMEL-50 1
+s2 "10657 O1: a ledger-backed older key passes with links failing" 0 '## Ticket coverage\n- a: done\n- b: deferred -> '"$KP"'-50\n' - $KP-50 1
 contains "10657 O1: check 7 passes" "$out" "[PASS] 7."
-s2 "10657 O2: an older key on two lines with no ledger row fails" 1 '## Ticket coverage\n- a: deferred -> HIMMEL-50\n- b: deferred -> HIMMEL-50\n' - -
-s2_n=$(o_cnt "HIMMEL-50 is deferred in the body")
+s2 "10657 O2: an older key on two lines with no ledger row fails" 1 '## Ticket coverage\n- a: deferred -> '"$KP"'-50\n- b: deferred -> '"$KP"'-50\n' - -
+s2_n=$(o_cnt "$KP-50 is deferred in the body")
 check "10657 O2: the missing row is reported once" "$s2_n" "1"
 cat > "$tmp/jira-count" <<EOS
 #!/usr/bin/env bash
@@ -1090,41 +1092,41 @@ exec "$tmp/bin/jira-stub" "\$@"
 EOS
 chmod +x "$tmp/jira-count"
 : > "$tmp/jira-calls.log"
-RUN_JIRA_CMD="$tmp/jira-count" s2 "10657 L1: a linked newer key on two lines passes" 0 '## Ticket coverage\n- a: deferred -> HIMMEL-200\n- b: deferred -> HIMMEL-200\n' 'HIMMEL-100\tHIMMEL-200\n' -
+RUN_JIRA_CMD="$tmp/jira-count" s2 "10657 L1: a linked newer key on two lines passes" 0 '## Ticket coverage\n- a: deferred -> '"$KP"'-200\n- b: deferred -> '"$KP"'-200\n' ''"$KP"'-100\t'"$KP"'-200\n' -
 check "10657 L1: one links call per line and none more" "$(grep -c '^links ' "$tmp/jira-calls.log")" "2"
 : > "$tmp/jira-calls.log"
-RUN_JIRA_CMD="$tmp/jira-count" s2 "10657 L2: a linked older key on two lines passes" 0 '## Ticket coverage\n- a: deferred -> HIMMEL-50\n- b: deferred -> HIMMEL-50\n' 'HIMMEL-100\tHIMMEL-50\n' -
+RUN_JIRA_CMD="$tmp/jira-count" s2 "10657 L2: a linked older key on two lines passes" 0 '## Ticket coverage\n- a: deferred -> '"$KP"'-50\n- b: deferred -> '"$KP"'-50\n' ''"$KP"'-100\t'"$KP"'-50\n' -
 check "10657 L2: one links call for the key" "$(grep -c '^links ' "$tmp/jira-calls.log")" "1"
 
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: done\n'
-seed_deferral HIMMEL-50
+seed_deferral $KP-50
 rc=0; out="$(run)" || rc=$?
 check "ledger: a ledger deferral absent from the body: exit 1" "$rc" "1"
-contains "ledger: absent from body: names the key" "$out" "HIMMEL-50 is deferred in the CR ledger"
+contains "ledger: absent from body: names the key" "$out" "$KP-50 is deferred in the CR ledger"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-50\n'
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-50\n'
 rc=0; out="$(run)" || rc=$?
 check "ledger: a body deferral with no ledger row: exit 1" "$rc" "1"
-contains "ledger: no row: names the key" "$out" "HIMMEL-50 is deferred in the body but has no deferred_to row"
+contains "ledger: no row: names the key" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n- ask two: deferred -> HIMMEL-201\n- ask three: deferred -> HIMMEL-50\n- ask four: done\n'
-seed_deferral HIMMEL-201; seed_deferral HIMMEL-50
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n- ask two: deferred -> '"$KP"'-201\n- ask three: deferred -> '"$KP"'-50\n- ask four: done\n'
+seed_deferral $KP-201; seed_deferral $KP-50
 rc=0; out="$(run)" || rc=$?
 check "ledger: matching sets pass: exit 0" "$rc" "0"
 contains "ledger: matching sets: check 7 passes" "$out" "[PASS] 7."
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
 rc=0; out="$(run)" || rc=$?
 check "ledger: a deferral recorded at another head does not count: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "${SHA:0:12}"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "${SHA:0:12}"
 rc=0; out="$(run)" || rc=$?
 check "ledger: an abbreviated head spelling matches: exit 0" "$rc" "0"
 
@@ -1132,59 +1134,59 @@ REVHEAD=cafebabecafebabecafebabecafebabecafebabe
 SEED_BRANCH=feat/himmel-100-thing
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_descendant "$REVHEAD"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_descendant "$REVHEAD"
 rc=0; out="$(run)" || rc=$?
 check "descendant: a deferral at the reviewed head counts at a trivial-descendant PR head: exit 0" "$rc" "0"
 contains "descendant: reviewed-head deferral: check 7 passes" "$out" "[PASS] 7."
 
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: done\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_descendant "$REVHEAD"
+seed_deferral $KP-50 "$REVHEAD"; seed_descendant "$REVHEAD"
 rc=0; out="$(run)" || rc=$?
 check "descendant: a reviewed-head deferral absent from the body: exit 1" "$rc" "1"
-contains "descendant: absent from body: names the key" "$out" "HIMMEL-50 is deferred in the CR ledger"
+contains "descendant: absent from body: names the key" "$out" "$KP-50 is deferred in the CR ledger"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_descendant "$REVHEAD" other
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_descendant "$REVHEAD" other
 rc=0; out="$(run)" || rc=$?
 check "descendant: a descendant row of another branch does not reach the deferral: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-SEED_BRANCH=b seed_deferral HIMMEL-50 "$REVHEAD"; SEED_BRANCH=b seed_descendant "$REVHEAD"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+SEED_BRANCH=b seed_deferral $KP-50 "$REVHEAD"; SEED_BRANCH=b seed_descendant "$REVHEAD"
 rc=0; out="$(run)" || rc=$?
 check "descendant: a descendant row of a branch other than the PR's does not count, though the finding shares it: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-SEED_BRANCH=other seed_deferral HIMMEL-50 "$REVHEAD"; seed_descendant "$REVHEAD"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+SEED_BRANCH=other seed_deferral $KP-50 "$REVHEAD"; seed_descendant "$REVHEAD"
 rc=0; out="$(run)" || rc=$?
 check "descendant: a finding of another branch at the reviewed head does not count through the PR branch's row: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 deadbeefdeadbeefdeadbeefdeadbeefdeadbeef; seed_descendant "$REVHEAD"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 deadbeefdeadbeefdeadbeefdeadbeefdeadbeef; seed_descendant "$REVHEAD"
 rc=0; out="$(run)" || rc=$?
 check "descendant: a deferral at a head the descendant row does not name does not count: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"
 rc=0; out="$(run)" || rc=$?
 check "descendant: no trivial-descendant row, the reviewed-head deferral does not count: exit 1" "$rc" "1"
-contains "descendant: no row: names the key" "$out" "HIMMEL-50 is deferred in the body but has no deferred_to row"
+contains "descendant: no row: names the key" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-printf '{"kind":"finding","ts":"t","branch":"%s","head":"%s","model":"codex","finding_id":"codex-9","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n{"kind":"amend","ts":"t","branch":"%s","target_head":"%s","finding_id":"codex-9","artifact":"diff","perspective":"off","set":{"verdict":"deferred","deferred_to":"HIMMEL-50","fu_class":"polish"}}\n' "$SEED_BRANCH" "$REVHEAD" "$SEED_BRANCH" "$REVHEAD" >> "$LEDGER"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+printf '{"kind":"finding","ts":"t","branch":"%s","head":"%s","model":"codex","finding_id":"codex-9","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n{"kind":"amend","ts":"t","branch":"%s","target_head":"%s","finding_id":"codex-9","artifact":"diff","perspective":"off","set":{"verdict":"deferred","deferred_to":"'"$KP"'-50","fu_class":"polish"}}\n' "$SEED_BRANCH" "$REVHEAD" "$SEED_BRANCH" "$REVHEAD" >> "$LEDGER"
 seed_descendant "$REVHEAD"
 rc=0; out="$(run)" || rc=$?
 check "descendant: an amend-made deferral at the reviewed head counts: exit 0" "$rc" "0"
 
 TS_ROOT="$tmp/ts-handovers"; TS_CACHE="$tmp/ts-cache"
-TS_STEM="HIMMEL-100-N100-thing-2026-11-24"
+TS_STEM="$KP-100-N100-thing-2026-11-24"
 TS_DOC="$TS_ROOT/u/himmel/$TS_STEM.md"; TS_LOG="$TS_CACHE/launch-logs/$TS_STEM.log"
 mkdir -p "$TS_ROOT/u/himmel" "$TS_CACHE/launch-logs"
 ts_fixture() {
@@ -1194,12 +1196,13 @@ ts_fixture() {
 cat > "$tmp/bin/jira-comments-stub" <<'STUB'
 #!/usr/bin/env bash
 if [ "$1" = "comments" ] && [ "${3:-}" = "--json" ]; then
-    [ -z "${STUB_COMMENTS_FAIL:-}" ] || { echo "jira: comments HIMMEL-100 failed: HTTP 500" >&2; exit 1; }
+    [ -z "${STUB_COMMENTS_FAIL:-}" ] || { echo "jira: comments @@KP@@-100 failed: HTTP 500" >&2; exit 1; }
     printf '%s' "${STUB_COMMENTS:-[]}"
     exit 0
 fi
 exec "$STUB_JIRA_BASE" "$@"
 STUB
+sed "s/@@KP@@/$KP/g" "$tmp/bin/jira-comments-stub" > "$tmp/bin/jira-comments-stub.tmp" && mv "$tmp/bin/jira-comments-stub.tmp" "$tmp/bin/jira-comments-stub"
 chmod +x "$tmp/bin/jira-comments-stub"
 ts_run() {
     rc=0

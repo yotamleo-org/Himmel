@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015  # A && B || C is intentional in check(), as in test-worker-jira-status.sh
+# shellcheck disable=SC2015,SC2059  # A && B || C is intentional in check(), as in test-worker-jira-status.sh
 # scripts/handover/chief-kit/test-status-drift.sh - Hermetic tests for the
 # WORKER comment (2a) and the status sweep (2b). A stubbed Jira
 # CLI (WORKER_SESSION_JIRA_CLI), a stubbed gh on PATH and a stubbed queue lock
@@ -181,7 +181,7 @@ ln -s "$HERE/fixtures/gh-two-token-stub.sh" "$tmp/tt/gh"
 export GH_READ_ENV_ROOT="$tmp/emptyroot" HIMMEL_SECRETS_KEYRING=off
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
 
-K=HIMMEL-9001
+K=$KP-9001
 LOG="$TICKET_STATUS_STATE_DIR/status-events.jsonl"
 REQ='[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"shell-unit"}]}}]'
 rec_of() { printf '%s/workers/%s.json' "$TICKET_STATUS_STATE_DIR" "$1"; }
@@ -306,7 +306,7 @@ check "2b: the record flips the PR back to open" "$(rjq "$K" '.prs["7"].open')" 
 check "2b: the reopen clears the red latch" "$(rjq "$K" '.prs["7"].red_latch')" false
 
 reset "In Progress"
-K1=HIMMEL-9101 K2=HIMMEL-9102 K3=HIMMEL-9103
+K1=$KP-9101 K2=$KP-9102 K3=$KP-9103
 live='{"state":"live","lock_seen":true,"lock_gone_sweeps":0}'
 owned "$K1" LIVE "$live"; owned "$K2" LIVE "$live"; owned "$K3" LIVE "$live"
 pr 11 "[$K1] a" 1111111; checks 11 pending
@@ -511,13 +511,13 @@ check "3a: usage errors call no edit" "$(grep -c '^edit' "$STUB_LOG")" 0
 
 CLOG="$TICKET_STATUS_STATE_DIR/chain-log.jsonl"
 reset "To Do"
-hold "$K" --reason enforcement.md --owner chief --kind file-collision --on HIMMEL-8009; rc=$?
+hold "$K" --reason enforcement.md --owner chief --kind file-collision --on $KP-8009; rc=$?
 check "3a: a hold with a kind and the ticket it waits on exits 0" "$rc" 0
 contains "3a: the HOLD comment names the kind" "$(cat "$FX/comment-body.last")" "kind: file-collision"
-contains "3a: and what it waits on" "$(cat "$FX/comment-body.last")" "on: HIMMEL-8009"
-check "3a: the event row carries the kind and the key" "$(rowq 'select(.event == "hold") | .kind + " " + .on')" "file-collision HIMMEL-8009"
+contains "3a: and what it waits on" "$(cat "$FX/comment-body.last")" "on: $KP-8009"
+check "3a: the event row carries the kind and the key" "$(rowq 'select(.event == "hold") | .kind + " " + .on')" "file-collision $KP-8009"
 check "3a: and one chain-log row" "$(jq -r '[.change, .key, .kind, .on, .who, .reason] | join(" ")' "$CLOG")" \
-    "hold $K file-collision HIMMEL-8009 chief enforcement.md"
+    "hold $K file-collision $KP-8009 chief enforcement.md"
 hold "$K" --release --owner chief
 check "3a: a release appends one chain-log row" "$(jq -r 'select(.change == "release") | .key + " " + .who' "$CLOG")" "$K chief"
 reset "To Do"
@@ -537,7 +537,7 @@ hold "$K" --reason r --owner o --on not-a-key; rc=$?
 check "3a: --on a non-key is a usage error" "$rc" 2
 hold "$K" --reason r --owner o --on himmel-1; rc=$?
 check "3a: --on a lowercase key is a usage error" "$rc" 2
-hold "$K" --release --on HIMMEL-1; rc=$?
+hold "$K" --release --on $KP-1; rc=$?
 check "3a: a release takes no --on" "$rc" 2
 
 check "3a: and these call no edit" "$(grep -c '^edit' "$STUB_LOG")" 0
@@ -576,7 +576,7 @@ hold "$K" --release --cloud-session session_abc --reason r --owner chief --threa
 check "10378 H3: control: the form refuses --thread" "$rc" 2
 hold "$K" --release --cloud-session session_abc --reason r --owner chief --until 2026-12-01; rc=$?
 check "10378 H3: control: the form refuses --until" "$rc" 2
-hold "$K" --release --cloud-session session_abc --reason r --owner chief --on HIMMEL-1; rc=$?
+hold "$K" --release --cloud-session session_abc --reason r --owner chief --on $KP-1; rc=$?
 check "10378 H3: control: the form refuses --on" "$rc" 2
 hold "$K" --release --cloud-session '' --owner chief; rc=$?
 check "10378 H3: an empty --cloud-session value is a usage error, never a plain release" "$rc" 2
@@ -657,7 +657,7 @@ contains "3b: a Done ticket with an open PR is DONE-WITH-OPEN-PR" "$(drows DONE-
 contains "3b: the row names the PR" "$(drows DONE-WITH-OPEN-PR)" "#7"
 check "3b: and is not also a DERIVE-MISMATCH" "$(dcount DERIVE-MISMATCH)" 0
 
-reset "Done"; pr 7 "[HIMMEL-90019] feat" aaa111
+reset "Done"; pr 7 "[$KP-90019] feat" aaa111
 drift
 check "3b: a PR of another key (first [KEY] only) is not this ticket's" "$(drows DONE-WITH-OPEN-PR | grep -c "OPEN-PR $K ")" 0
 
@@ -674,7 +674,7 @@ check "3b: a contract-no merge row is not a MERGE-MISMATCH" "$(dcount MERGE-MISM
 reset "In Review"; logrow merge "$K" miss 7 yes
 printf '{"ts":"2026-10-21T10:00:05Z","event":"merge","key":"%s","result":"noop","rule":"D3","from":"In Review"}\n' "$K" >> "$LOG"
 drift
-contains "3b (HIMMEL-8522): a contract-less derive row under event merge does not hide the contract=yes row" "$(drows MERGE-MISMATCH)" "MERGE-MISMATCH $K"
+contains "3b: a contract-less derive row under event merge does not hide the contract=yes row" "$(drows MERGE-MISMATCH)" "MERGE-MISMATCH $K"
 
 cat > "$tmp/mrgh" <<'EOF'
 #!/usr/bin/env bash
@@ -688,101 +688,101 @@ prerow() {
 }
 reset "In Review"; prerow 8601 h1
 MERGE_ROWS_GH="$tmp/mrgh" drift
-check "3b (HIMMEL-8616): a pre-merge row whose PR is still open is not a MERGE-MISMATCH" "$(dcount MERGE-MISMATCH)" 0
+check "3b: a pre-merge row whose PR is still open is not a MERGE-MISMATCH" "$(dcount MERGE-MISMATCH)" 0
 reset "In Review"; prerow 8602 h2
 MERGE_ROWS_GH="$tmp/mrgh" drift
-contains "3b (HIMMEL-8616): a pre-merge row whose PR GitHub reports MERGED is a MERGE-MISMATCH" "$(drows MERGE-MISMATCH)" "MERGE-MISMATCH $K"
+contains "3b: a pre-merge row whose PR GitHub reports MERGED is a MERGE-MISMATCH" "$(drows MERGE-MISMATCH)" "MERGE-MISMATCH $K"
 reset "In Review"; prerow 8602 h2
 printf '{"ts":"2026-10-21T10:00:01Z","event":"merge","key":"%s","pr":"8602","head":"h2","result":"not-merged","stage":"merge-failed"}\n' "$K" >> "$LOG"
 MERGE_ROWS_GH="$tmp/mrgh" drift
-check "3b (HIMMEL-8616): a not-merged row after the pre-merge row retires it" "$(dcount MERGE-MISMATCH)" 0
+check "3b: a not-merged row after the pre-merge row retires it" "$(dcount MERGE-MISMATCH)" 0
 
 mergedpr() { printf '%s\n' "$1" > "$FX/pr-merged.json"; }
 reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] shipped by hand\"}]"
 drift
-contains "3b (HIMMEL-8834): a merged PR with no merge row and an open ticket is MERGED-NO-ROW" "$(drows MERGED-NO-ROW)" "MERGED-NO-ROW $K"
-contains "3b (HIMMEL-8834): the row names the PR" "$(drows MERGED-NO-ROW)" "PR #77"
-contains "3b (HIMMEL-8834): the row names the action" "$(drows MERGED-NO-ROW)" "close the ticket or record the remainder"
-check "3b (HIMMEL-8834): the class is report-only" "$(nwrites)" 0
+contains "3b: a merged PR with no merge row and an open ticket is MERGED-NO-ROW" "$(drows MERGED-NO-ROW)" "MERGED-NO-ROW $K"
+contains "3b: the row names the PR" "$(drows MERGED-NO-ROW)" "PR #77"
+contains "3b: the row names the action" "$(drows MERGED-NO-ROW)" "close the ticket or record the remainder"
+check "3b: the class is report-only" "$(nwrites)" 0
 reset "Done"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] shipped by hand\"}]"
 drift
-check "3b (HIMMEL-8834): a Done ticket is not MERGED-NO-ROW" "$(dcount MERGED-NO-ROW)" 0
+check "3b: a Done ticket is not MERGED-NO-ROW" "$(dcount MERGED-NO-ROW)" 0
 reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] shipped by hand\"}]"; logrow merge "$K" moved 77 no
 drift
-check "3b (HIMMEL-8834): a PR with a merge row is not MERGED-NO-ROW" "$(dcount MERGED-NO-ROW)" 0
-reset "To Do"; mergedpr "[{\"number\":78,\"title\":\"fix: [HIMMEL-90019] y follows [$K]\"},{\"number\":79,\"title\":\"chore: no key\"}]"
+check "3b: a PR with a merge row is not MERGED-NO-ROW" "$(dcount MERGED-NO-ROW)" 0
+reset "To Do"; mergedpr "[{\"number\":78,\"title\":\"fix: [$KP-90019] y follows [$K]\"},{\"number\":79,\"title\":\"chore: no key\"}]"
 drift
-check "3b (HIMMEL-8834): only the first [KEY] of a merged title counts (a later key gets no row)" "$(drows MERGED-NO-ROW | grep -c "MERGED-NO-ROW $K ")" 0
-check "3b (HIMMEL-8834): the first key gets its row, and a keyless title adds none" "$(dcount MERGED-NO-ROW)" 1
+check "3b: only the first [KEY] of a merged title counts (a later key gets no row)" "$(drows MERGED-NO-ROW | grep -c "MERGED-NO-ROW $K ")" 0
+check "3b: the first key gets its row, and a keyless title adds none" "$(dcount MERGED-NO-ROW)" 1
 reset "To Do"; touch "$FX/pr-merged.fail"
 drift
-check "3b (HIMMEL-8834): an unreadable merged-PR list is a HEALTH row, never MERGED-NO-ROW" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 0/1
+check "3b: an unreadable merged-PR list is a HEALTH row, never MERGED-NO-ROW" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 0/1
 dago() { date -u -d "$1 days ago" +%Y-%m-%d 2>/dev/null || date -u -v-"$1"d +%Y-%m-%d; }
 reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] shipped by hand\"}]"
 drift
-contains "3b (HIMMEL-8834): the older 7-day slice is a bounded date range from 14 to 8 days ago" "$(grep -- '--state merged' "$STUB_LOG")" "--search merged:$(dago 14)..$(dago 8)"
-contains "3b (HIMMEL-8834): the newer slice starts 7 days ago" "$(grep -- '--state merged' "$STUB_LOG")" "--search merged:>=$(dago 7)"
-contains "3b (HIMMEL-8834): and each slice reads up to 1000 PRs" "$(grep -- '--state merged' "$STUB_LOG")" "--limit 1000"
-check "3b (HIMMEL-8834): and makes exactly two merged-PR calls" "$(grep -c -- '--state merged' "$STUB_LOG" || true)" 2
-check "3b (HIMMEL-8834): slices under the limit raise no HEALTH row" "$(dcount HEALTH)" 0
-reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] shipped by hand\"}]"; printf '%s\n' '[{"number":60,"title":"fix: [HIMMEL-9002] older slice"}]' > "$FX/pr-merged.old.json"
+contains "3b: the older 7-day slice is a bounded date range from 14 to 8 days ago" "$(grep -- '--state merged' "$STUB_LOG")" "--search merged:$(dago 14)..$(dago 8)"
+contains "3b: the newer slice starts 7 days ago" "$(grep -- '--state merged' "$STUB_LOG")" "--search merged:>=$(dago 7)"
+contains "3b: and each slice reads up to 1000 PRs" "$(grep -- '--state merged' "$STUB_LOG")" "--limit 1000"
+check "3b: and makes exactly two merged-PR calls" "$(grep -c -- '--state merged' "$STUB_LOG" || true)" 2
+check "3b: slices under the limit raise no HEALTH row" "$(dcount HEALTH)" 0
+reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] shipped by hand\"}]"; printf '%s\n' '[{"number":60,"title":"fix: ['"$KP"'-9002] older slice"}]' > "$FX/pr-merged.old.json"
 drift
-contains "3b (HIMMEL-8834): a PR of the older slice is checked too" "$(drows MERGED-NO-ROW)" "MERGED-NO-ROW HIMMEL-9002 PR #60"
+contains "3b: a PR of the older slice is checked too" "$(drows MERGED-NO-ROW)" "MERGED-NO-ROW $KP-9002 PR #60"
 reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] a\"},{\"number\":78,\"title\":\"fix: [$K] b\"}]"
 TICKET_STATUS_DRIFT_MNR_LIMIT=2 drift
-contains "3b (HIMMEL-8834): a slice that reaches its limit is a HEALTH row, not a silent cut" "$(drows HEALTH)" "reached the 2-PR limit"
+contains "3b: a slice that reaches its limit is a HEALTH row, not a silent cut" "$(drows HEALTH)" "reached the 2-PR limit"
 reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] a\"},{\"number\":78,\"title\":\"fix: [$K] b\"}]"
 drift
-check "3b (HIMMEL-8834): two unrecorded PRs of one key give one row, naming the newest" "$(dcount MERGED-NO-ROW)/$(drows MERGED-NO-ROW | grep -c 'PR #78')" 1/1
+check "3b: two unrecorded PRs of one key give one row, naming the newest" "$(dcount MERGED-NO-ROW)/$(drows MERGED-NO-ROW | grep -c 'PR #78')" 1/1
 reset "To Do"; mergedpr "[{\"number\":80,\"title\":\"fix(guard): [SCRUM-15] upstream issue\"}]"; : > "$FX/get.404.SCRUM-15"
 drift
 check "11188 3: a merged PR keyed to a foreign Jira project raises no HEALTH and no MERGED-NO-ROW row" "$(dcount HEALTH)/$(dcount MERGED-NO-ROW)" 0/0
 check "11188 3: and no Jira read is spent on the foreign key" "$(grep -c '^get SCRUM-15' "$STUB_LOG" || true)" 0
-reset "To Do"; mergedpr "[{\"number\":81,\"title\":\"fix: [HIMMEL-90099] gone\"}]"; : > "$FX/get.404.HIMMEL-90099"
+reset "To Do"; mergedpr "[{\"number\":81,\"title\":\"fix: [$KP-90099] gone\"}]"; : > "$FX/get.404.$KP-90099"
 drift
-contains "11188 3: control: a key of this project that 404s still reads HEALTH" "$(drows HEALTH)" "HEALTH HIMMEL-90099 status unknown (stage=get)"
+contains "11188 3: control: a key of this project that 404s still reads HEALTH" "$(drows HEALTH)" "HEALTH $KP-90099 status unknown (stage=get)"
 reset "To Do"; mergedpr "[{\"number\":80,\"title\":\"fix(guard): [SCRUM-15] upstream\"},{\"number\":82,\"title\":\"fix: [$K] shipped by hand\"}]"
 drift
 check "11188 3: control: a foreign key does not hide this project's unrecorded merge" "$(dcount MERGED-NO-ROW)/$(drows MERGED-NO-ROW | grep -c "MERGED-NO-ROW $K ")" 1/1
 reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] a\"}]"; mkdir -p "$TICKET_STATUS_STATE_DIR"; mkdir "$LOG"
 drift
-check "3b (HIMMEL-8834): an unreadable merge log is a HEALTH row, never MERGED-NO-ROW for every merged PR" "$(dcount MERGED-NO-ROW)/$(drows HEALTH | grep -c 'merge rows are unreadable')" 0/1
+check "3b: an unreadable merge log is a HEALTH row, never MERGED-NO-ROW for every merged PR" "$(dcount MERGED-NO-ROW)/$(drows HEALTH | grep -c 'merge rows are unreadable')" 0/1
 if [ "$(id -u)" != 0 ]; then
-    reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] a\"}]"; logrow merge HIMMEL-1 moved 1 yes; chmod 000 "$LOG"
+    reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] a\"}]"; logrow merge $KP-1 moved 1 yes; chmod 000 "$LOG"
     drift
-    check "3b (HIMMEL-8834): a merge log the pass cannot read is the same HEALTH row" "$(dcount MERGED-NO-ROW)/$(drows HEALTH | grep -c 'merge rows are unreadable')" 0/1
+    check "3b: a merge log the pass cannot read is the same HEALTH row" "$(dcount MERGED-NO-ROW)/$(drows HEALTH | grep -c 'merge rows are unreadable')" 0/1
     chmod 600 "$LOG"
 fi
 reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] shipped by hand\"}]"; logrow merge "$K" moved 70 yes
 drift
-contains "3b (HIMMEL-8834): an older PR's merge row does not hide a later hand-merged PR" "$(drows MERGED-NO-ROW)" "MERGED-NO-ROW $K PR #77"
+contains "3b: an older PR's merge row does not hide a later hand-merged PR" "$(drows MERGED-NO-ROW)" "MERGED-NO-ROW $K PR #77"
 reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] shipped by hand\"},{\"number\":70,\"title\":\"fix: [$K] first\"}]"; logrow merge "$K" moved 70 yes
 drift
-check "3b (HIMMEL-8834): one row per ticket, naming the newest unrecorded PR" "$(dcount MERGED-NO-ROW)" 1
+check "3b: one row per ticket, naming the newest unrecorded PR" "$(dcount MERGED-NO-ROW)" 1
 reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] shipped by hand\"}]"; logrow merge "$K" moved "" yes
 drift
-check "3b (HIMMEL-8834): a merge row with no PR number covers every PR of its key" "$(dcount MERGED-NO-ROW)" 0
+check "3b: a merge row with no PR number covers every PR of its key" "$(dcount MERGED-NO-ROW)" 0
 manypr='[range(0; 42) | {number: (9100 + .), title: ("fix: [HIMMEL-" + ((9100 + .) | tostring) + "] x")}]'
 reset "Done"; mergedpr "$(jq -nc "$manypr")"
 drift
-check "3b (HIMMEL-8834): 42 Done tickets with unrecorded PRs are all read, none reported" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 0/0
+check "3b: 42 Done tickets with unrecorded PRs are all read, none reported" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 0/0
 reset "To Do"; mergedpr "$(jq -nc "$manypr")"
 TICKET_STATUS_DRIFT_MNR_BUDGET=0 drift
-check "3b (HIMMEL-8834): a spent read budget reads no more keys" "$(dcount MERGED-NO-ROW)" 0
-contains "3b (HIMMEL-8834): and the unread PRs are one HEALTH row" "$(drows HEALTH)" "42 merged PRs not checked"
-contains "3b (HIMMEL-8834): that says open tickets may be among them" "$(drows HEALTH)" "open tickets may be among them"
-contains "3b (HIMMEL-8834): and names the first keys" "$(drows HEALTH)" "first keys: HIMMEL-9141 HIMMEL-9140"
+check "3b: a spent read budget reads no more keys" "$(dcount MERGED-NO-ROW)" 0
+contains "3b: and the unread PRs are one HEALTH row" "$(drows HEALTH)" "42 merged PRs not checked"
+contains "3b: that says open tickets may be among them" "$(drows HEALTH)" "open tickets may be among them"
+contains "3b: and names the first keys" "$(drows HEALTH)" "first keys: $KP-9141 $KP-9140"
 reset "To Do"; mergedpr "$(jq -nc "$manypr")"
 TICKET_STATUS_DRIFT_BUDGET=20 drift
-check "3b (HIMMEL-8834): a pass with no time left reads no keys" "$(dcount MERGED-NO-ROW)" 0
-contains "3b (HIMMEL-8834): and says so in one HEALTH row" "$(drows HEALTH)" "42 merged PRs not checked"
-three='[{"number":9201,"title":"fix: [HIMMEL-9201] x"},{"number":9202,"title":"fix: [HIMMEL-9202] x"},{"number":9203,"title":"fix: [HIMMEL-9203] x"}]'
+check "3b: a pass with no time left reads no keys" "$(dcount MERGED-NO-ROW)" 0
+contains "3b: and says so in one HEALTH row" "$(drows HEALTH)" "42 merged PRs not checked"
+three='[{"number":9201,"title":"fix: ['"$KP"'-9201] x"},{"number":9202,"title":"fix: ['"$KP"'-9202] x"},{"number":9203,"title":"fix: ['"$KP"'-9203] x"}]'
 reset "To Do"; mergedpr "$three"; printf '1\n' > "$FX/get.sleep"
 drift
-check "3b (HIMMEL-8834): the default read budget covers three 1-second reads" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 3/0
+check "3b: the default read budget covers three 1-second reads" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 3/0
 reset "To Do"; mergedpr "$three"; printf '1\n' > "$FX/get.sleep"
 TICKET_STATUS_DRIFT_MNR_BUDGET=abc drift
-check "3b (HIMMEL-8834): an invalid read budget falls back to the default" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 3/0
+check "3b: an invalid read budget falls back to the default" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 3/0
 
 mirrorrow() {
     mkdir -p "$TICK_TRACKER_MIRROR_DIR"
@@ -792,30 +792,30 @@ mirrorall() {
     local i=0
     while [ "$i" -lt 42 ]; do mirrorrow "HIMMEL-$((9100 + i))" "$1" "${2:-Task}"; i=$((i + 1)); done
 }
-mgets() { grep -c '^get HIMMEL-91' "$STUB_LOG" || true; }
+mgets() { grep -c '^get '"$KP"'-91' "$STUB_LOG" || true; }
 reset "To Do"; mergedpr "$(jq -nc "$manypr")"; mirrorall "To Do"
 TICKET_STATUS_DRIFT_MNR_BUDGET=0 drift
-check "3b (HIMMEL-9003): with a mirror, a spent read budget still checks all 42 PRs and reports none" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 42/0
-check "3b (HIMMEL-9003): and no merged key is read live" "$(mgets)" 0
+check "3b: with a mirror, a spent read budget still checks all 42 PRs and reports none" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 42/0
+check "3b: and no merged key is read live" "$(mgets)" 0
 TICKET_STATUS_DRIFT_MNR_BUDGET=0 drift
-check "3b (HIMMEL-9003): a repeated run gives the same 42 rows and no HEALTH row" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 42/0
+check "3b: a repeated run gives the same 42 rows and no HEALTH row" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 42/0
 reset "To Do"; mergedpr "$(jq -nc "$manypr")"; mirrorall "Done"
 TICKET_STATUS_DRIFT_MNR_BUDGET=0 drift
-check "3b (HIMMEL-9003): the mirror's status wins: Done in the mirror is no row, whatever a live read says" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 0/0
+check "3b: the mirror's status wins: Done in the mirror is no row, whatever a live read says" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 0/0
 reset "To Do"; mergedpr "$(jq -nc "$manypr")"; mirrorall "To Do" Epic
 TICKET_STATUS_DRIFT_MNR_BUDGET=0 drift
-check "3b (HIMMEL-9003): an Epic in the mirror is no row" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 0/0
-reset "To Do"; mergedpr "$(jq -nc "$manypr")"; mirrorall "To Do"; rm -f "$TICK_TRACKER_MIRROR_DIR/HIMMEL-9100.md" "$TICK_TRACKER_MIRROR_DIR/HIMMEL-9101.md"
+check "3b: an Epic in the mirror is no row" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 0/0
+reset "To Do"; mergedpr "$(jq -nc "$manypr")"; mirrorall "To Do"; rm -f "$TICK_TRACKER_MIRROR_DIR/$KP-9100.md" "$TICK_TRACKER_MIRROR_DIR/$KP-9101.md"
 drift
-check "3b (HIMMEL-9003): a ticket missing from the mirror is read live within the budget" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)/$(mgets)" 42/0/2
-reset "To Do"; mergedpr "$(jq -nc "$manypr")"; mirrorall "To Do"; rm -f "$TICK_TRACKER_MIRROR_DIR/HIMMEL-9100.md" "$TICK_TRACKER_MIRROR_DIR/HIMMEL-9101.md"
+check "3b: a ticket missing from the mirror is read live within the budget" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)/$(mgets)" 42/0/2
+reset "To Do"; mergedpr "$(jq -nc "$manypr")"; mirrorall "To Do"; rm -f "$TICK_TRACKER_MIRROR_DIR/$KP-9100.md" "$TICK_TRACKER_MIRROR_DIR/$KP-9101.md"
 TICKET_STATUS_DRIFT_MNR_BUDGET=0 drift
-check "3b (HIMMEL-9003): and past the budget it is still one HEALTH row while PRs remain unchecked" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 40/1
-contains "3b (HIMMEL-9003): that row counts the two unread PRs and names their keys" "$(drows HEALTH)" "merged-no-row: 2 merged PRs not checked"
-contains "3b (HIMMEL-9003): and the keys" "$(drows HEALTH)" "first keys: HIMMEL-9101 HIMMEL-9100"
-reset "To Do"; mergedpr "$(jq -nc "$manypr")"; mirrorall "To Do"; printf 'garbage\n' > "$TICK_TRACKER_MIRROR_DIR/HIMMEL-9100.md"
+check "3b: and past the budget it is still one HEALTH row while PRs remain unchecked" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 40/1
+contains "3b: that row counts the two unread PRs and names their keys" "$(drows HEALTH)" "merged-no-row: 2 merged PRs not checked"
+contains "3b: and the keys" "$(drows HEALTH)" "first keys: $KP-9101 $KP-9100"
+reset "To Do"; mergedpr "$(jq -nc "$manypr")"; mirrorall "To Do"; printf 'garbage\n' > "$TICK_TRACKER_MIRROR_DIR/$KP-9100.md"
 drift
-check "3b (HIMMEL-9003): a mirror file without status or type is read live" "$(dcount MERGED-NO-ROW)/$(mgets)" 42/1
+check "3b: a mirror file without status or type is read live" "$(dcount MERGED-NO-ROW)/$(mgets)" 42/1
 rm -rf "$TICK_TRACKER_MIRROR_DIR"
 
 reset "Done"; i=0; while [ "$i" -lt 21 ]; do logrow merge "HIMMEL-$((7000 + i))" moved 7 yes; i=$((i + 1)); done
@@ -881,7 +881,7 @@ contains "3b: a parked second doc with a held lock is TWO-OWNERS" "$(drows TWO-O
 wipe_docs; mkdoc "$tmp/docs/$K-N2-other-2026-10-21.md" WRAPPED
 drift
 check "3b: a wrapped second doc is not an owner" "$(dcount TWO-OWNERS)" 0
-wipe_docs; mkdoc "$tmp/docs/HIMMEL-90019-N2-other-2026-10-21.md" LIVE
+wipe_docs; mkdoc "$tmp/docs/$KP-90019-N2-other-2026-10-21.md" LIVE
 drift
 check "3b: another key's doc is not an owner (exact key, not a prefix)" "$(dcount TWO-OWNERS)" 0
 FXR="$tmp/fxrepo"; CFG="$tmp/cfgroot"
@@ -903,34 +903,34 @@ contains "3b: started, no open PR and no owner is UNOWNED" "$(drows UNOWNED)" "U
 export TICKET_STATUS_NOW=1792584000
 reset "In Progress"; jl "$K" "In Progress"; logrow merge "$K" noop 4480 no
 drift
-contains "3b (HIMMEL-8673): the UNOWNED row of a partly merged ticket names its partial PR" "$(drows UNOWNED)" "partial merge PR #4480"
-contains "3b (HIMMEL-8673): and the action: dispatch the RESUME row or close it on HANDED-OFF" "$(drows UNOWNED)" "next-dispatchable.sh"
-contains "3b (HIMMEL-8673): and the third case: the key is held with ticket-hold.sh" "$(drows UNOWNED)" "ticket-hold.sh $K --owner <who> --until <date> --reason <why>"
-contains "3b (HIMMEL-8673): or closed by hand when nothing remains" "$(drows UNOWNED)" "close $K by hand when nothing remains"
-check "3b (HIMMEL-8673): and the fix no longer sends the chief to a merged PR's body" "$(drows UNOWNED | grep -c "partial PR's body")" 0
+contains "3b: the UNOWNED row of a partly merged ticket names its partial PR" "$(drows UNOWNED)" "partial merge PR #4480"
+contains "3b: and the action: dispatch the RESUME row or close it on HANDED-OFF" "$(drows UNOWNED)" "next-dispatchable.sh"
+contains "3b: and the third case: the key is held with ticket-hold.sh" "$(drows UNOWNED)" "ticket-hold.sh $K --owner <who> --until <date> --reason <why>"
+contains "3b: or closed by hand when nothing remains" "$(drows UNOWNED)" "close $K by hand when nothing remains"
+check "3b: and the fix no longer sends the chief to a merged PR's body" "$(drows UNOWNED | grep -c "partial PR's body")" 0
 reset "In Progress"; jl "$K" "In Progress"; logrow merge "$K" noop 4480 no; logrow merge "$K" moved 4481 yes
 drift
-check "3b (HIMMEL-8673): a completing merge after the partial one names no partial PR" "$(drows UNOWNED | grep -c 'partial merge PR')" 0
+check "3b: a completing merge after the partial one names no partial PR" "$(drows UNOWNED | grep -c 'partial merge PR')" 0
 reset "In Progress"; jl "$K" "In Progress"; logrow merge "$K" noop 4480 no
-for _ in $(seq 650); do printf '{"ts":"2026-10-21T10:00:00Z","event":"derive","key":"HIMMEL-90001","result":"noop","pr":"1"}\n' >> "$LOG"; done
+for _ in $(seq 650); do printf '{"ts":"2026-10-21T10:00:00Z","event":"derive","key":"'"$KP"'-90001","result":"noop","pr":"1"}\n' >> "$LOG"; done
 drift
-contains "3b (HIMMEL-8673): a partial merge older than the last 500 rows is still named" "$(drows UNOWNED)" "partial merge PR #4480"
+contains "3b: a partial merge older than the last 500 rows is still named" "$(drows UNOWNED)" "partial merge PR #4480"
 reset "In Progress"; jl "$K" "In Progress"; logrow merge "$K" noop 4480 no; logrow merge "$K" noop 4481 no; logrow merge "$K" noop 4480 no
 drift
-contains "3b (HIMMEL-8673): every partial PR is named, a repeated one once" "$(drows UNOWNED)" "partial merge PR #4480, #4481 |"
-reset "In Progress"; jl "$K" "In Progress"; logrow merge "HIMMEL-90001" noop 4490 no; logrow derive "$K" moved 4491 no
+contains "3b: every partial PR is named, a repeated one once" "$(drows UNOWNED)" "partial merge PR #4480, #4481 |"
+reset "In Progress"; jl "$K" "In Progress"; logrow merge "$KP-90001" noop 4490 no; logrow derive "$K" moved 4491 no
 drift
-check "3b (HIMMEL-8673): another key's partial merge and a derive row name no PR" "$(drows UNOWNED | grep -c 'partial merge PR')" 0
+check "3b: another key's partial merge and a derive row name no PR" "$(drows UNOWNED | grep -c 'partial merge PR')" 0
 reset "In Progress"; jl "$K" "In Progress"; logrow merge "$K" noop 4480 no
 printf '{"ts":"2026-10-21T10:00:01Z","event":"merge","key":"%s","result":"moved","pr":"4482"}\n' "$K" >> "$LOG"
 drift
-contains "3b (HIMMEL-8673): a contract-less merge row after the partial one leaves it named" "$(drows UNOWNED)" "partial merge PR #4480 |"
+contains "3b: a contract-less merge row after the partial one leaves it named" "$(drows UNOWNED)" "partial merge PR #4480 |"
 reset "In Progress"; jl "$K" "In Progress"; logrow merge "$K" noop 4480 no; logrow merge "$K" moved 4483
 drift
-contains "3b (HIMMEL-8673): a merge row with an empty contract after the partial one leaves it named" "$(drows UNOWNED)" "partial merge PR #4480 |"
+contains "3b: a merge row with an empty contract after the partial one leaves it named" "$(drows UNOWNED)" "partial merge PR #4480 |"
 reset "In Progress"; jl "$K" "In Progress"; logrow merge "$K" moved 4481 yes; logrow merge "$K" noop 4480 no
 drift
-contains "3b (HIMMEL-8673): a completing merge before the partial one is not named" "$(drows UNOWNED)" "partial merge PR #4480 |"
+contains "3b: a completing merge before the partial one is not named" "$(drows UNOWNED)" "partial merge PR #4480 |"
 unset TICKET_STATUS_NOW
 reset "In Progress"; owned "$K" LIVE '{"state":"live"}'; jl "$K" "In Progress"
 drift
@@ -1057,11 +1057,11 @@ reset "In Progress"; jl "$K" "In Progress"; owned "$K" PARKED-USAGE '{"state":"p
 drift
 check "9561 S1 8 control: a parked worker over a FRESH lock keeps its owner" "$(dcount UNOWNED)" 0
 
-reset "In Progress"; jl "$K" "In Progress"; jl HIMMEL-9002 "In Progress"
-owned "$K" LIVE '{"state":"live"}'; owned HIMMEL-9002 WRAPPED '{"state":"wrapped"}'; lockfx 11 FRESH
+reset "In Progress"; jl "$K" "In Progress"; jl $KP-9002 "In Progress"
+owned "$K" LIVE '{"state":"live"}'; owned $KP-9002 WRAPPED '{"state":"wrapped"}'; lockfx 11 FRESH
 drift
 DSUM_OUT=$(DRIFT_SUMMARY_KNOWN="$tmp/none.tsv" node "$HERE/drift-summary.mjs" --json --drift "$tmp/dout" --mirror-dir "$tmp/no-mirror" 2>&1)
-check "9686 S5: unowned is exactly the wrapped key" "$(printf '%s' "$DSUM_OUT" | jq -r '.unowned | join(",")' 2>&1)" "HIMMEL-9002"
+check "9686 S5: unowned is exactly the wrapped key" "$(printf '%s' "$DSUM_OUT" | jq -r '.unowned | join(",")' 2>&1)" "$KP-9002"
 check "9686 S5: and the key with a live worker is absent" "$(printf '%s' "$DSUM_OUT" | jq -r '.unowned | index("'"$K"'")' 2>&1)" null
 
 epoch_of() { date -u -d "$1" +%s 2>/dev/null || date -u -j -f %Y-%m-%dT%H:%M:%SZ "$1" +%s; }
@@ -1200,7 +1200,7 @@ hnow 0
 driftenv TICKET_STATUS_AWAIT_TTL_OPERATOR=2h
 contains "9561 S2 6: TTL_OPERATOR=2h makes an operator hold due in 2 h" "$(drows UNOWNED)" "due=$(iso_e $(($(epoch_of "$(hts)") + 7200))) "
 
-OB=HIMMEL-9002
+OB=$KP-9002
 onmirror() { mkdir -p "$tmp/mirror"; printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\n---\n' "$OB" "$1" > "$tmp/mirror/$OB.md"; }
 d6fx
 hold "$K" --reason "after $OB" --owner operator --until "$(tomorrow)" --on "$OB"
@@ -1247,7 +1247,7 @@ rm -rf "$tmp/mirror"
 
 d6fx
 hold "$K" --reason r --owner operator --until "$(tomorrow)"
-for _ in $(seq 600); do printf '{"ts":"2026-10-21T10:00:00Z","event":"derive","key":"HIMMEL-90001","result":"noop","pr":"1"}\n' >> "$LOG"; done
+for _ in $(seq 600); do printf '{"ts":"2026-10-21T10:00:00Z","event":"derive","key":"'"$KP"'-90001","result":"noop","pr":"1"}\n' >> "$LOG"; done
 hnow 0
 drift
 check "9561 S2 7: a hold with 600 rows after it still makes the key UNOWNED" "$(dcount AWAITING)/$(dcount UNOWNED)" 0/1
@@ -1466,7 +1466,7 @@ reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"
 drift
 contains "3b: a failed cross-repo read keeps the rows (never a silent green)" "$(drows UNOWNED)" "UNOWNED $K"
 check "3b: and the failed read still ends in a counted sdrift" "$(dlast | grep -cE '^sdrift=[1-9][0-9]*:[0-9a-f]{8}$')" 1
-reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"; xpr OPEN HIMMEL-1
+reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"; xpr OPEN $KP-1
 drift
 contains "3b: an open cross-repo PR titled for another ticket keeps UNOWNED" "$(drows UNOWNED)" "UNOWNED $K"
 contains "3b: an open cross-repo PR titled for another ticket keeps DERIVE-MISMATCH" "$(drows DERIVE-MISMATCH)" "DERIVE-MISMATCH $K"
@@ -1476,7 +1476,7 @@ drift
 contains "3b: an open cross-repo PR whose title names no ticket keeps UNOWNED" "$(drows UNOWNED)" "UNOWNED $K"
 XPR_KEEP=$XPR
 for XPR in https://github.com/YotamLeo-Org/Himmel/pull/13 https://github.com/yotamleo/himmel/pull/13; do
-    reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"; xpr OPEN HIMMEL-1
+    reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"; xpr OPEN $KP-1
     drift
     contains "3b: $XPR to another ticket's open PR keeps UNOWNED" "$(drows UNOWNED)" "UNOWNED $K"
     reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"; xpr OPEN
@@ -1552,14 +1552,14 @@ drift
 contains "3b: a disabled row is a HEALTH row, never clean" "$(drows HEALTH)" "disabled"
 
 reset "Done"
-for n in 1 2 3 4 5 6; do owned "HIMMEL-90$n"; jl "HIMMEL-90$n" Done; done
+for n in 1 2 3 4 5 6; do owned "$KP-90$n"; jl "$KP-90$n" Done; done
 drift; rc=$?
 check "3b: a batched pass exits 0" "$rc" 0
 check "3b: the statuses of all active keys are read in one search, no per-key get" "$(grep -c '^get ' "$STUB_LOG")" 0
 check "3b: and one extra search covers the key set" "$(grep -c '^list ' "$STUB_LOG")" 2
 contains "3b: a pass over Done tickets is clean" "$(dlast)" "sdrift=0:"
 reset "Done"
-owned "HIMMEL-901"; owned "HIMMEL-902"; jl "HIMMEL-901" Done
+owned "$KP-901"; owned "$KP-902"; jl "$KP-901" Done
 drift; rc=$?
 check "3b: a fallback pass exits 0" "$rc" 0
 check "3b: a key the search does not return is read by its own get" "$(grep -c "^get $KP-902" "$STUB_LOG")" 1
@@ -1588,17 +1588,17 @@ vd_versions() {
     printf 'v1.1.2\ttrue\t2026-10-10\tfalse\nv1.1.3\tfalse\t2026-10-20\tfalse\nv1.1.4\tfalse\t2026-10-27\tfalse\nv1.0.9\tfalse\t2026-09-01\ttrue\n' > "$FX/versions.tsv"
 }
 reset "To Do"; vd_versions
-printf 'HIMMEL-90021\tTask\tDone\tsummary\nHIMMEL-90022\tTask\tIn Progress\tsummary\n' > "$FX/list.fv.v1.1.4"
+printf ''"$KP"'-90021\tTask\tDone\tsummary\n'"$KP"'-90022\tTask\tIn Progress\tsummary\n' > "$FX/list.fv.v1.1.4"
 drift
-contains "3b: a Done ticket in a later unreleased version is VERSION-DRIFT" "$(drows VERSION-DRIFT)" "VERSION-DRIFT HIMMEL-90021 status=Done in=v1.1.4 current=v1.1.3"
-contains "3b: an In Progress ticket in a later version is VERSION-DRIFT" "$(drows VERSION-DRIFT)" "VERSION-DRIFT HIMMEL-90022 status=In Progress in=v1.1.4 current=v1.1.3"
-contains "3b: the row names the INTAKE that fixes it" "$(drows VERSION-DRIFT)" "release request v1.1.3 --verb INTAKE --key HIMMEL-90021 --from v1.1.4 --to v1.1.3"
+contains "3b: a Done ticket in a later unreleased version is VERSION-DRIFT" "$(drows VERSION-DRIFT)" "VERSION-DRIFT $KP-90021 status=Done in=v1.1.4 current=v1.1.3"
+contains "3b: an In Progress ticket in a later version is VERSION-DRIFT" "$(drows VERSION-DRIFT)" "VERSION-DRIFT $KP-90022 status=In Progress in=v1.1.4 current=v1.1.3"
+contains "3b: the row names the INTAKE that fixes it" "$(drows VERSION-DRIFT)" "release request v1.1.3 --verb INTAKE --key $KP-90021 --from v1.1.4 --to v1.1.3"
 check "3b: the later-version search skips tickets that also carry the current version" "$(grep -c 'fixVersion != "v1.1.3"' "$STUB_LOG")" 1
 check "3b: only the one later unreleased version is searched (not released, archived or current)" "$(grep -c 'fixVersion = ' "$STUB_LOG")" 1
 check "3b: the version drift check writes nothing" "$(nwrites)" 0
 reset "To Do"
 printf 'v1.1.3\tfalse\t2026-10-20\tfalse\nv1.2 beta\tfalse\t2026-11-01\tfalse\n' > "$FX/versions.tsv"
-printf 'HIMMEL-90023\tTask\tDone\tsummary\n' > "$FX/list.fv.v1.2 beta"
+printf ''"$KP"'-90023\tTask\tDone\tsummary\n' > "$FX/list.fv.v1.2 beta"
 drift
 contains "3b: a version name with a space is shell-quoted in the INTAKE command" "$(drows VERSION-DRIFT)" "--from v1.2\\ beta --to v1.1.3"
 reset "To Do"
@@ -1607,7 +1607,7 @@ drift
 contains "3b: a quote in a version name is escaped in the JQL" "$(cat "$STUB_LOG")" 'fixVersion = "v1.3\"x"'
 reset "To Do"
 printf 'v1.1.9\tfalse\t\tfalse\nv1.1.10\tfalse\t\tfalse\n' > "$FX/versions.tsv"
-printf 'HIMMEL-90024\tTask\tDone\tsummary\n' > "$FX/list.fv.v1.1.9"
+printf ''"$KP"'-90024\tTask\tDone\tsummary\n' > "$FX/list.fv.v1.1.9"
 drift
 check "3b: undated versions keep the project's version order (v1.1.9 is current, not later)" "$(dcount VERSION-DRIFT)" 0
 reset "To Do"; vd_versions
@@ -1631,87 +1631,87 @@ vruling() {
 }
 vd_held() {
     reset "To Do"; vd_versions; rm -rf "$HIMMEL_RELEASE_STATE_DIR" "$HIMMEL_ADMISSIONS_LEDGER"
-    printf 'HIMMEL-90031\tTask\tDone\tsummary\n' > "$FX/list.fv.v1.1.4"
-    vruling HIMMEL-90031 R-v1.1.3-0001 172800 INTAKE add ADMIT rm
-    vruling HIMMEL-90031 R-v1.1.3-0002 7200 INTAKE none BACKLOG rm
-    printf '%s  Op  status: In Progress → Done\n' "$(viso 86400)" > "$FX/history.HIMMEL-90031"
+    printf ''"$KP"'-90031\tTask\tDone\tsummary\n' > "$FX/list.fv.v1.1.4"
+    vruling $KP-90031 R-v1.1.3-0001 172800 INTAKE add ADMIT rm
+    vruling $KP-90031 R-v1.1.3-0002 7200 INTAKE none BACKLOG rm
+    printf '%s  Op  status: In Progress → Done\n' "$(viso 86400)" > "$FX/history.$KP-90031"
 }
 check "3e: the jira stub answers history only for --field status" "$(bash "$tmp/jira-stub.sh" history "$K" --field summary >/dev/null 2>&1; echo $?)" 2
 vd_held
 drift
 check "3e: a key whose latest ruling refused its INTAKE, with nothing newer, prints no VERSION-DRIFT row" "$(dcount VERSION-DRIFT)" 0
 check "3e: it prints exactly one wait row" "$(dcount AWAITING)" 1
-contains "3e: the wait row names the ruling and its owner" "$(drows AWAITING)" "AWAITING HIMMEL-90031 rm since=$(viso 7200) ruling=R-v1.1.3-0002"
+contains "3e: the wait row names the ruling and its owner" "$(drows AWAITING)" "AWAITING $KP-90031 rm since=$(viso 7200) ruling=R-v1.1.3-0002"
 contains "3e: the wait row ends in the owner's wait mark" "$(drows AWAITING)" " | wait=rm"
 check "3e: the wait row counts as a wait, not drift" "$(dlast | cut -d: -f1)" "sdrift=0"
 check "3e: the ruling read writes nothing" "$(nwrites)" 0
-vd_held; vruling HIMMEL-90031 R-v1.1.3-0003 3600 INTAKE none BACKLOG operator
+vd_held; vruling $KP-90031 R-v1.1.3-0003 3600 INTAKE none BACKLOG operator
 drift
-contains "3e: an operator ruling names the operator as the owner" "$(drows AWAITING)" "AWAITING HIMMEL-90031 operator since=$(viso 3600) ruling=R-v1.1.3-0003"
+contains "3e: an operator ruling names the operator as the owner" "$(drows AWAITING)" "AWAITING $KP-90031 operator since=$(viso 3600) ruling=R-v1.1.3-0003"
 vd_held
-printf '[{"number":701,"title":"fix(x): [HIMMEL-9] y [HIMMEL-90031]","mergedAt":"%s"}]\n' "$(viso 600 | sed 's/\.000//')" > "$FX/pr-merged.json"
+printf '[{"number":701,"title":"fix(x): ['"$KP"'-9] y ['"$KP"'-90031]","mergedAt":"%s"}]\n' "$(viso 600 | sed 's/\.000//')" > "$FX/pr-merged.json"
 drift
-contains "3e: a merged PR naming the key, newer than the ruling, still prints the INTAKE fix" "$(drows VERSION-DRIFT)" "release request v1.1.3 --verb INTAKE --key HIMMEL-90031"
+contains "3e: a merged PR naming the key, newer than the ruling, still prints the INTAKE fix" "$(drows VERSION-DRIFT)" "release request v1.1.3 --verb INTAKE --key $KP-90031"
 check "3e: and no wait row" "$(dcount AWAITING)" 0
 vd_held
-printf '[{"number":702,"title":"fix(x): [HIMMEL-90031] y","mergedAt":"%s"}]\n' "$(viso 9000 | sed 's/\.000//')" > "$FX/pr-merged.json"
+printf '[{"number":702,"title":"fix(x): ['"$KP"'-90031] y","mergedAt":"%s"}]\n' "$(viso 9000 | sed 's/\.000//')" > "$FX/pr-merged.json"
 drift
 check "RED control 3e: a merged PR older than the ruling keeps the wait row" "$(dcount AWAITING)" 1
 vd_held
-printf '%s  Op  status: Done → In Progress\n%s  Op  status: In Progress → Done\n' "$(viso 5000)" "$(viso 3000 | sed 's/Z$/+0000/')" >> "$FX/history.HIMMEL-90031"
+printf '%s  Op  status: Done → In Progress\n%s  Op  status: In Progress → Done\n' "$(viso 5000)" "$(viso 3000 | sed 's/Z$/+0000/')" >> "$FX/history.$KP-90031"
 drift
-contains "3e: a status change newer than the ruling still prints the INTAKE fix" "$(drows VERSION-DRIFT)" "--key HIMMEL-90031"
+contains "3e: a status change newer than the ruling still prints the INTAKE fix" "$(drows VERSION-DRIFT)" "--key $KP-90031"
 check "3e: and no wait row after the status change" "$(dcount AWAITING)" 0
 vd_held
-printf '{"ts":"%s","version":"v1.1.4","key":"HIMMEL-90031","kind":"override","actor":"x"}\n' "$(viso 60)" > "$HIMMEL_ADMISSIONS_LEDGER"
+printf '{"ts":"%s","version":"v1.1.4","key":"'"$KP"'-90031","kind":"override","actor":"x"}\n' "$(viso 60)" > "$HIMMEL_ADMISSIONS_LEDGER"
 drift
-contains "3e: an admissions-ledger row newer than the ruling still prints the INTAKE fix" "$(drows VERSION-DRIFT)" "--key HIMMEL-90031"
+contains "3e: an admissions-ledger row newer than the ruling still prints the INTAKE fix" "$(drows VERSION-DRIFT)" "--key $KP-90031"
 vd_held
-printf '{"ts":"%s","version":"v1.1.4","key":"HIMMEL-9","actor":"x"}\n\n' "$(viso 60)" > "$HIMMEL_ADMISSIONS_LEDGER"
+printf '{"ts":"%s","version":"v1.1.4","key":"'"$KP"'-9","actor":"x"}\n\n' "$(viso 60)" > "$HIMMEL_ADMISSIONS_LEDGER"
 drift
 check "RED control 3e: an admissions row of another key and a blank line keep the wait row" "$(dcount AWAITING)" 1
-vd_held; printf '{"ts":"%s","version":"v1.1.4","key":"HIMMEL-90031"\n' "$(viso 60)" > "$HIMMEL_ADMISSIONS_LEDGER"
+vd_held; printf '{"ts":"%s","version":"v1.1.4","key":"'"$KP"'-90031"\n' "$(viso 60)" > "$HIMMEL_ADMISSIONS_LEDGER"
 drift
-contains "3e: an admissions-ledger line that does not parse still prints the INTAKE fix" "$(drows VERSION-DRIFT)" "--key HIMMEL-90031"
-vd_held; printf '{"version":"v1.1.4","key":"HIMMEL-90031","actor":"x"}\n' > "$HIMMEL_ADMISSIONS_LEDGER"
+contains "3e: an admissions-ledger line that does not parse still prints the INTAKE fix" "$(drows VERSION-DRIFT)" "--key $KP-90031"
+vd_held; printf '{"version":"v1.1.4","key":"'"$KP"'-90031","actor":"x"}\n' > "$HIMMEL_ADMISSIONS_LEDGER"
 drift
-contains "3e: an admissions-ledger row of the key with no time still prints the INTAKE fix" "$(drows VERSION-DRIFT)" "--key HIMMEL-90031"
-vd_held; printf '{"ts":"invalid","version":"v1.1.4","key":"HIMMEL-90031","actor":"x"}\n' > "$HIMMEL_ADMISSIONS_LEDGER"
+contains "3e: an admissions-ledger row of the key with no time still prints the INTAKE fix" "$(drows VERSION-DRIFT)" "--key $KP-90031"
+vd_held; printf '{"ts":"invalid","version":"v1.1.4","key":"'"$KP"'-90031","actor":"x"}\n' > "$HIMMEL_ADMISSIONS_LEDGER"
 drift
-contains "3e: an admissions-ledger row of the key whose time does not parse still prints the INTAKE fix" "$(drows VERSION-DRIFT)" "--key HIMMEL-90031"
-vd_held; printf '[{"number":703,"title":"fix(x): [HIMMEL-90031] y","mergedAt":"invalid"}]\n' > "$FX/pr-merged.json"
+contains "3e: an admissions-ledger row of the key whose time does not parse still prints the INTAKE fix" "$(drows VERSION-DRIFT)" "--key $KP-90031"
+vd_held; printf '[{"number":703,"title":"fix(x): ['"$KP"'-90031] y","mergedAt":"invalid"}]\n' > "$FX/pr-merged.json"
 drift
-contains "3e: a merged PR naming the key whose merge time does not parse still prints the INTAKE fix" "$(drows VERSION-DRIFT)" "--key HIMMEL-90031"
-vd_held; printf '{"id":"R-v1.1.3-0005","ts":"invalid","verb":"INTAKE","key":"HIMMEL-90031","op":{"kind":"none"},"outcome":"BACKLOG","authority":{"kind":"rm"}}\n' >> "$HIMMEL_RELEASE_STATE_DIR/v1.1.3/rulings.jsonl"
+contains "3e: a merged PR naming the key whose merge time does not parse still prints the INTAKE fix" "$(drows VERSION-DRIFT)" "--key $KP-90031"
+vd_held; printf '{"id":"R-v1.1.3-0005","ts":"invalid","verb":"INTAKE","key":"'"$KP"'-90031","op":{"kind":"none"},"outcome":"BACKLOG","authority":{"kind":"rm"}}\n' >> "$HIMMEL_RELEASE_STATE_DIR/v1.1.3/rulings.jsonl"
 drift
 contains "3e: a latest ruling whose time does not parse is an unreadable store" "$(drows HEALTH)" "HEALTH - release: the rulings of v1.1.3 are unreadable"
-vd_held; vruling HIMMEL-90031 R-v1.1.3-0004 1800 INTAKE add ADMIT rm
+vd_held; vruling $KP-90031 R-v1.1.3-0004 1800 INTAKE add ADMIT rm
 drift
-contains "3e: a latest ruling that admits is no refusal: the INTAKE fix stays" "$(drows VERSION-DRIFT)" "--key HIMMEL-90031"
+contains "3e: a latest ruling that admits is no refusal: the INTAKE fix stays" "$(drows VERSION-DRIFT)" "--key $KP-90031"
 vd_held; rm -rf "$HIMMEL_RELEASE_STATE_DIR"
 drift
-contains "3e: a key with no ruling is unchanged" "$(drows VERSION-DRIFT)" "VERSION-DRIFT HIMMEL-90031 status=Done in=v1.1.4 current=v1.1.3"
+contains "3e: a key with no ruling is unchanged" "$(drows VERSION-DRIFT)" "VERSION-DRIFT $KP-90031 status=Done in=v1.1.4 current=v1.1.3"
 check "3e: no ruling, no wait row" "$(dcount AWAITING)" 0
 check "3e: no ruling, no HEALTH row" "$(dcount HEALTH)" 0
 vd_held; touch "$FX/history.fail"
 drift
-contains "3e: an unreadable status history cannot prove nothing is newer: the INTAKE fix stays" "$(drows VERSION-DRIFT)" "--key HIMMEL-90031"
+contains "3e: an unreadable status history cannot prove nothing is newer: the INTAKE fix stays" "$(drows VERSION-DRIFT)" "--key $KP-90031"
 vd_held; printf 'not json\n' >> "$HIMMEL_RELEASE_STATE_DIR/v1.1.3/rulings.jsonl"
 drift
 contains "3e: an unreadable ruling store is a HEALTH row" "$(drows HEALTH)" "HEALTH - release: the rulings of v1.1.3 are unreadable"
 check "3e: and the signature is unknown" "$(dlast)" "sdrift=unknown"
-contains "3e: and the drift row is not dropped" "$(drows VERSION-DRIFT)" "--key HIMMEL-90031"
+contains "3e: and the drift row is not dropped" "$(drows VERSION-DRIFT)" "--key $KP-90031"
 vd_held; rm -f "$HIMMEL_RELEASE_STATE_DIR/v1.1.3/rulings.jsonl"
-vruling HIMMEL-90031 R-v1.1.3-0006 1728000 INTAKE none BACKLOG rm
-printf '%s  Op  status: In Progress → Done\n' "$(viso 2592000)" > "$FX/history.HIMMEL-90031"
+vruling $KP-90031 R-v1.1.3-0006 1728000 INTAKE none BACKLOG rm
+printf '%s  Op  status: In Progress → Done\n' "$(viso 2592000)" > "$FX/history.$KP-90031"
 drift
-contains "3e: a ruling older than the 14-day merged window re-files the INTAKE (an older merge is unread)" "$(drows VERSION-DRIFT)" "--key HIMMEL-90031"
+contains "3e: a ruling older than the 14-day merged window re-files the INTAKE (an older merge is unread)" "$(drows VERSION-DRIFT)" "--key $KP-90031"
 check "3e: and no wait row for the old ruling" "$(dcount AWAITING)" 0
 vd_held; rm -rf "$CFG/fxslug"; mkdir -p "$CFG/fxslug/fxrepo/release"
 cp -R "$HIMMEL_RELEASE_STATE_DIR/v1.1.3" "$CFG/fxslug/fxrepo/release/"
 printf 'USER_SLUG=fxslug\n' > "$FXR/.env"
 (cd "$FXR" && env -u USER_SLUG -u HIMMEL_RELEASE_STATE_DIR HANDOVER_DIR="$CFG" HOME="$tmp/fxhome" bash "$FXR/scripts/handover/chief-kit/status-drift.sh" --repo acme/fork --docs-dir "$tmp/docs" >"$tmp/dout" 2>&1)
-contains "3e: with only HANDOVER_DIR in the environment, USER_SLUG comes from the repo's .env and the ruling is read" "$(drows AWAITING)" "AWAITING HIMMEL-90031 rm since=$(viso 7200) ruling=R-v1.1.3-0002"
+contains "3e: with only HANDOVER_DIR in the environment, USER_SLUG comes from the repo's .env and the ruling is read" "$(drows AWAITING)" "AWAITING $KP-90031 rm since=$(viso 7200) ruling=R-v1.1.3-0002"
 check "3e: and no HEALTH row with USER_SLUG from the .env" "$(dcount HEALTH)" 0
 rm -f "$FXR/.env"
 (cd "$FXR" && env -u USER_SLUG -u HIMMEL_RELEASE_STATE_DIR HANDOVER_DIR="$CFG" HOME="$tmp/fxhome" bash "$FXR/scripts/handover/chief-kit/status-drift.sh" --repo acme/fork --docs-dir "$tmp/docs" >"$tmp/dout" 2>&1)
@@ -1767,9 +1767,9 @@ case "$(cat "$FX/fr.fail" 2>/dev/null)" in
     drift-unknown) echo "sdrift=unknown"; exit 0 ;;
     drift-budget) echo "HEALTH - drift: the pass was cut off after 90s | writer=- | fix=x"; echo "sdrift=unknown"; exit 0 ;;
     drift-gh) echo "HEALTH - gh: the open-PR list is unreadable | writer=gh | fix=x"; echo "sdrift=unknown"; exit 0 ;;
-    drift-none) echo "UNOWNED HIMMEL-1 x | writer=- | fix=y"; exit 0 ;;
+    drift-none) echo "UNOWNED @@KP@@-1 x | writer=- | fix=y"; exit 0 ;;
 esac
-echo "UNOWNED HIMMEL-1 x | writer=- | fix=y"
+echo "UNOWNED @@KP@@-1 x | writer=- | fix=y"
 echo "sdrift=1:0a1b2c3d"
 EOS
 cat >"$tmp/frbin/ksync" <<'EOS'
@@ -1793,9 +1793,10 @@ cat >"$tmp/frbin/dsum" <<'EOS'
 echo "dsum $*" >> "$FX/dsum.log"
 prev=""
 for a in "$@"; do [ "$prev" = --drift ] && cp "$a" "$FX/dsum.drift"; prev="$a"; done
-if [ -e "$FX/dsum.out" ]; then cat "$FX/dsum.out"; else echo '{"unknown":false,"stale":false,"unowned":["HIMMEL-1"]}'; fi
+if [ -e "$FX/dsum.out" ]; then cat "$FX/dsum.out"; else echo '{"unknown":false,"stale":false,"unowned":["@@KP@@-1"]}'; fi
 exit "$(cat "$FX/dsum.rc" 2>/dev/null || echo 0)"
 EOS
+for f in drift dsum; do sed "s/@@KP@@/$KP/g" "$tmp/frbin/$f" > "$tmp/frbin/$f.tmp" && mv "$tmp/frbin/$f.tmp" "$tmp/frbin/$f"; done
 chmod +x "$tmp/frbin/jira" "$tmp/frbin/sweep" "$tmp/frbin/tracker" "$tmp/frbin/drift" "$tmp/frbin/ksync" "$tmp/frbin/dsum"
 export FR_JIRA="$tmp/frbin/jira" FR_SWEEP="$tmp/frbin/sweep" FR_TRACKER="$tmp/frbin/tracker" FR_DRIFT="$tmp/frbin/drift" FR_KNOWN_SYNC="$tmp/frbin/ksync" FR_DRIFT_SUMMARY="$tmp/frbin/dsum"
 export TICK_TRACKER_MIRROR_DIR="$FR/mir/HIMMEL"
@@ -1840,8 +1841,8 @@ contains "3c: the render names the version" "$trk" "--version v1.1.3"
 contains "3c: the render reads the worker records" "$trk" "--workers-dir $TICKET_STATUS_STATE_DIR/workers"
 contains "3c: the render reads the staged PR snapshot" "$trk" "--prs-file"
 contains "3c: the render reads the mirror it was given" "$trk" "--mirror-dir $FR/mir/HIMMEL"
-check "3c: the drift rows are kept beside the page" "$(sed -n 1p "$FR/doc/focus-drift.txt")" "UNOWNED HIMMEL-1 x | writer=- | fix=y"
-contains "3c: the known-bugs sync runs after the drift stage with the Jira CLI" "$(cat "$FX/ksync.log")" "--checker HIMMEL-7980 --log $FR/doc/known-bugs-sync.log jira=$tmp/frbin/jira"
+check "3c: the drift rows are kept beside the page" "$(sed -n 1p "$FR/doc/focus-drift.txt")" "UNOWNED $KP-1 x | writer=- | fix=y"
+contains "3c: the known-bugs sync runs after the drift stage with the Jira CLI" "$(cat "$FX/ksync.log")" "--checker $KP-7980 --log $FR/doc/known-bugs-sync.log jira=$tmp/frbin/jira"
 check "3c: and a successful sync leaves no sync warning" "$(grep -c 'known-bugs-sync' "$tmp/frerr")" 0
 fr
 check "3c: a second refresh is generation 2" "$(fst gen)" 2
@@ -1870,7 +1871,7 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     FOCUS_REFRESH_BUDGET=12 fr
     check "3c: a hung known-bugs sync cannot turn a published refresh into a timeout" "$(frout)" "focus=ok"
     check "3c: and the state records status ok" "$(fst status)" ok
-    check "3c: and the drift rows were published" "$(sed -n 1p "$FR/doc/focus-drift.txt")" "UNOWNED HIMMEL-1 x | writer=- | fix=y"
+    check "3c: and the drift rows were published" "$(sed -n 1p "$FR/doc/focus-drift.txt")" "UNOWNED $KP-1 x | writer=- | fix=y"
     check "3c: and the hung sync was started" "$(grep -c '^ksync' "$FX/fr.log")" 1
     contains "3c: and its cut-off is reported as a failed sync" "$(cat "$tmp/frerr")" "known-bugs-sync failed"
     rm -f "$FX/fr.fail"
@@ -1883,20 +1884,20 @@ fr
 trk=$(grep '^tracker ' "$FX/fr.log")
 contains "9686 S5: the render gets the staged stale file" "$trk" "--stale-file $FR/doc/.focus-stage."
 contains "9686 S5: and it is named stale.tsv" "$trk" "/stale.tsv"
-check "9686 S5: a clean pass stages state complete and the owner-less key" "$(cat "$FX/stale.seen")" "$(printf 'state\tcomplete\nHIMMEL-1')"
-check "9686 S5: focus-state carries stale=<n>:<keys>" "$(fst stale)" "1:HIMMEL-1"
+check "9686 S5: a clean pass stages state complete and the owner-less key" "$(cat "$FX/stale.seen")" "$(printf 'state\tcomplete\n'"$KP"'-1')"
+check "9686 S5: focus-state carries stale=<n>:<keys>" "$(fst stale)" "1:$KP-1"
 contains "9686 S5: the summary is handed the staged report" "$(cat "$FX/dsum.log")" "--drift $FR/doc/.focus-stage."
-check "9686 S5: which holds the pass's own rows" "$(sed -n 1p "$FX/dsum.drift")" "UNOWNED HIMMEL-1 x | writer=- | fix=y"
+check "9686 S5: which holds the pass's own rows" "$(sed -n 1p "$FX/dsum.drift")" "UNOWNED $KP-1 x | writer=- | fix=y"
 contains "9686 S5: and the mirror the render reads" "$(cat "$FX/dsum.log")" "--mirror-dir $FR/mir/HIMMEL"
 fr --mark-dirty
-check "9686 S5: a state read and written back (load_state, save_state) keeps stale=" "$(fst stale)" "1:HIMMEL-1"
+check "9686 S5: a state read and written back (load_state, save_state) keeps stale=" "$(fst stale)" "1:$KP-1"
 fr
-check "9686 S5: a second pass writes it again unchanged" "$(fst stale)" "1:HIMMEL-1"
+check "9686 S5: a second pass writes it again unchanged" "$(fst stale)" "1:$KP-1"
 fr_reset; echo drift > "$FX/fr.fail"
-printf 'UNOWNED HIMMEL-5 x | writer=- | fix=y\nsdrift=1:aaaaaaaa\n' > "$FR/doc/focus-drift.txt"
+printf 'UNOWNED '"$KP"'-5 x | writer=- | fix=y\nsdrift=1:aaaaaaaa\n' > "$FR/doc/focus-drift.txt"
 fr
 contains "9686 S5: a drift stage that exits non-zero still publishes the page (WARN)" "$(frout)" "drift rc1"
-check "9686 S5: and the summary is handed the published focus-drift.txt" "$(sed -n 1p "$FX/dsum.drift")" "UNOWNED HIMMEL-5 x | writer=- | fix=y"
+check "9686 S5: and the summary is handed the published focus-drift.txt" "$(sed -n 1p "$FX/dsum.drift")" "UNOWNED $KP-5 x | writer=- | fix=y"
 contains "9686 S5: by its path" "$(cat "$FX/dsum.log")" "--drift $FR/doc/focus-drift.txt"
 fr_reset; echo drift > "$FX/fr.fail"
 fr
@@ -1904,25 +1905,25 @@ check "9686 S5: no published file and a failing drift stages state unknown" "$(c
 check "9686 S5: and focus-state reads stale=unknown" "$(fst stale)" unknown
 check "9686 S5: and the summary is never asked" "$([ -e "$FX/dsum.log" ] && echo asked || echo none)" none
 check "9686 S5: and the page still publishes" "$([ -e "$PAGE" ] && echo set || echo none)" set
-fr_reset; printf '{"unknown":true,"stale":false,"unowned":["HIMMEL-2","HIMMEL-3"]}\n' > "$FX/dsum.out"
+fr_reset; printf '{"unknown":true,"stale":false,"unowned":["'"$KP"'-2","'"$KP"'-3"]}\n' > "$FX/dsum.out"
 fr
-check "9686 S5: an unknown summary stages state partial with its keys" "$(cat "$FX/stale.seen")" "$(printf 'state\tpartial\nHIMMEL-2\nHIMMEL-3')"
-check "9686 S5: and focus-state reads stale=partial:<n>:<keys>" "$(fst stale)" "partial:2:HIMMEL-2,HIMMEL-3"
-fr_reset; printf '{"unknown":false,"stale":true,"unowned":["HIMMEL-2"]}\n' > "$FX/dsum.out"
+check "9686 S5: an unknown summary stages state partial with its keys" "$(cat "$FX/stale.seen")" "$(printf 'state\tpartial\n'"$KP"'-2\n'"$KP"'-3')"
+check "9686 S5: and focus-state reads stale=partial:<n>:<keys>" "$(fst stale)" "partial:2:$KP-2,$KP-3"
+fr_reset; printf '{"unknown":false,"stale":true,"unowned":["'"$KP"'-2"]}\n' > "$FX/dsum.out"
 fr
-check "9686 S5: a stale summary stages state partial" "$(fst stale)" "partial:1:HIMMEL-2"
+check "9686 S5: a stale summary stages state partial" "$(fst stale)" "partial:1:$KP-2"
 fr_reset; echo drift > "$FX/fr.fail"
-printf 'UNOWNED HIMMEL-5 x | writer=- | fix=y\nsdrift=1:aaaaaaaa\n' > "$FR/doc/focus-drift.txt"; touch -d '1 hour ago' "$FR/doc/focus-drift.txt" # gnu-ok: Linux-only kit
+printf 'UNOWNED '"$KP"'-5 x | writer=- | fix=y\nsdrift=1:aaaaaaaa\n' > "$FR/doc/focus-drift.txt"; touch -d '1 hour ago' "$FR/doc/focus-drift.txt" # gnu-ok: Linux-only kit
 DRIFT_SUMMARY_KNOWN="$tmp/none.tsv" FR_DRIFT_SUMMARY="" fr
-check "9686 S5 control: a published drift file 1 h old (real summary) reads complete" "$(fst stale)" "1:HIMMEL-5"
+check "9686 S5 control: a published drift file 1 h old (real summary) reads complete" "$(fst stale)" "1:$KP-5"
 fr_reset; echo drift > "$FX/fr.fail"
-printf 'UNOWNED HIMMEL-5 x | writer=- | fix=y\nsdrift=1:aaaaaaaa\n' > "$FR/doc/focus-drift.txt"; touch -d '4 hours ago' "$FR/doc/focus-drift.txt" # gnu-ok: Linux-only kit
+printf 'UNOWNED '"$KP"'-5 x | writer=- | fix=y\nsdrift=1:aaaaaaaa\n' > "$FR/doc/focus-drift.txt"; touch -d '4 hours ago' "$FR/doc/focus-drift.txt" # gnu-ok: Linux-only kit
 DRIFT_SUMMARY_KNOWN="$tmp/none.tsv" FR_DRIFT_SUMMARY="" fr
-check "9686 S5: a published drift file 4 h old (drift failing) stages state partial" "$(cat "$FX/stale.seen")" "$(printf 'state\tpartial\nHIMMEL-5')"
-check "9686 S5: and focus-state reads stale=partial" "$(fst stale)" "partial:1:HIMMEL-5"
+check "9686 S5: a published drift file 4 h old (drift failing) stages state partial" "$(cat "$FX/stale.seen")" "$(printf 'state\tpartial\n'"$KP"'-5')"
+check "9686 S5: and focus-state reads stale=partial" "$(fst stale)" "partial:1:$KP-5"
 fr_reset; printf '{"unknown":false,"stale":false,"unowned":[%s]}\n' "$(printf '"HIMMEL-%s",' 1 2 3 4 5 6 7 8 9 10 11 | sed 's/,$//')" > "$FX/dsum.out"
 fr
-check "9686 S5: eleven keys read stale=11:<8 keys>,+3" "$(fst stale)" "11:HIMMEL-1,HIMMEL-2,HIMMEL-3,HIMMEL-4,HIMMEL-5,HIMMEL-6,HIMMEL-7,HIMMEL-8,+3"
+check "9686 S5: eleven keys read stale=11:<8 keys>,+3" "$(fst stale)" "11:$KP-1,$KP-2,$KP-3,$KP-4,$KP-5,$KP-6,$KP-7,$KP-8,+3"
 check "9686 S5: and stale.tsv still holds all eleven" "$(sed 1d "$FX/stale.seen" | wc -l | tr -d ' ')" 11
 fr_reset; printf '{"unknown":false,"stale":false,"unowned":[]}\n' > "$FX/dsum.out"
 fr
@@ -1937,7 +1938,7 @@ check "9686 S5: an unparseable summary reads state unknown" "$(fst stale)" unkno
 fr_reset; echo '{"unknown":false,"stale":false,"unowned":[123]}' > "$FX/dsum.out"
 fr
 check "9686 S5: a key that is not a ticket key reads state unknown, never a complete empty list" "$(fst stale)" unknown
-fr_reset; echo '{"unowned":["HIMMEL-2"]}' > "$FX/dsum.out"
+fr_reset; echo '{"unowned":["'"$KP"'-2"]}' > "$FX/dsum.out"
 fr
 check "9686 S5: a summary with no unknown and stale flags reads state unknown" "$(fst stale)" unknown
 check "9686 S5: and the refresh still ends ok" "$(frout)" "focus=ok"
@@ -2251,25 +2252,25 @@ mirror_card() {
 }
 other_merge() { local keep=$K; K=$1; lrow "$2" merge moved - '{"pr":"4481","contract":"no"}'; K=$keep; }
 codfx 73; cod_comment $((100 * 3600)) 'x'
-mirror_card "$K" null HIMMEL-9990; mirror_card HIMMEL-9990 null "" '"residual","standalone"'; other_merge HIMMEL-9990 3600
+mirror_card "$K" null $KP-9990; mirror_card $KP-9990 null "" '"residual","standalone"'; other_merge $KP-9990 3600
 drift; rc13=$?
 check "10189 COD 13: the drift run exits 0" "$rc13" 0
 check "10189 COD 13: a recent merge of a residual-labelled key the parent links to is an event, so no CLOSE-OR-DISPATCH row" "$(dcount CLOSE-OR-DISPATCH)" 0
 codfx 73; cod_comment $((100 * 3600)) 'x'
-mirror_card "$K" null HIMMEL-9990; mirror_card HIMMEL-9990 null "" '"standalone"'; other_merge HIMMEL-9990 3600
+mirror_card "$K" null $KP-9990; mirror_card $KP-9990 null "" '"standalone"'; other_merge $KP-9990 3600
 drift
 check "10189 COD 13: control: a recent merge of a linked key with no residual or follow-up label is no event, the row stays" "$(dcount CLOSE-OR-DISPATCH)" 1
 codfx 73; cod_comment $((100 * 3600)) 'x'
-mirror_card "$K" null; mirror_card HIMMEL-9991 "\"$K\""; other_merge HIMMEL-9991 3600
+mirror_card "$K" null; mirror_card $KP-9991 "\"$K\""; other_merge $KP-9991 3600
 drift; rc14=$?
 check "10189 COD 14: the drift run exits 0" "$rc14" 0
 check "10189 COD 14: a recent merge of a child key is an event, so no CLOSE-OR-DISPATCH row" "$(dcount CLOSE-OR-DISPATCH)" 0
 codfx 73; cod_comment $((100 * 3600)) 'x'
-mirror_card "$K" null HIMMEL-9990; mirror_card HIMMEL-9990 null "" '"residual"'; other_merge HIMMEL-9990 $((90 * 3600))
+mirror_card "$K" null $KP-9990; mirror_card $KP-9990 null "" '"residual"'; other_merge $KP-9990 $((90 * 3600))
 drift
 check "10189 COD 15: control: a linked key's merge row over 72 h old is no event, the row stays" "$(dcount CLOSE-OR-DISPATCH)" 1
 codfx 73; cod_comment $((100 * 3600)) 'x'
-mirror_card "$K" null; other_merge HIMMEL-9990 3600
+mirror_card "$K" null; other_merge $KP-9990 3600
 drift
 check "10189 COD 15: control: a merge of an unrelated key is no event, the row stays" "$(dcount CLOSE-OR-DISPATCH)" 1
 rm -rf "$TICK_TRACKER_MIRROR_DIR"
@@ -2312,16 +2313,16 @@ rca() {
     check "9561 COD RCA: $1 run at $4: CLOSE-OR-DISPATCH rows" "$(dcount CLOSE-OR-DISPATCH)" "$6"
     K=$keepk NOW=$keepnow; export TICKET_STATUS_NOW=$NOW
 }
-rca HIMMEL-9688 5155 2026-11-10T18:00:00Z 2026-11-13T18:01:00Z - 1
-rca HIMMEL-9688 5155 2026-11-10T18:00:00Z 2026-11-13T17:59:00Z - 0
-rca HIMMEL-9687 5203 2026-11-11T12:00:00Z 2026-11-14T12:01:00Z - 1
-rca HIMMEL-9687 5203 2026-11-11T12:00:00Z 2026-11-14T11:59:00Z - 0
-rca HIMMEL-9904 5303 2026-11-13T08:18:00Z 2026-11-16T08:19:00Z - 1
-rca HIMMEL-9904 5303 2026-11-13T08:18:00Z 2026-11-16T08:17:00Z - 0
-rca HIMMEL-9686 5330 2026-11-13T18:08:00Z 2026-11-16T18:09:00Z 2026-11-20 1
-rca HIMMEL-9686 5330 2026-11-13T18:08:00Z 2026-11-21T00:10:00Z 2026-11-20 1
-rca HIMMEL-9900 5365 2026-11-14T10:00:00Z 2026-11-17T10:01:00Z 2026-11-21 1
-rca HIMMEL-9900 5365 2026-11-14T10:00:00Z 2026-11-22T00:10:00Z 2026-11-21 1
+rca $KP-9688 5155 2026-11-10T18:00:00Z 2026-11-13T18:01:00Z - 1
+rca $KP-9688 5155 2026-11-10T18:00:00Z 2026-11-13T17:59:00Z - 0
+rca $KP-9687 5203 2026-11-11T12:00:00Z 2026-11-14T12:01:00Z - 1
+rca $KP-9687 5203 2026-11-11T12:00:00Z 2026-11-14T11:59:00Z - 0
+rca $KP-9904 5303 2026-11-13T08:18:00Z 2026-11-16T08:19:00Z - 1
+rca $KP-9904 5303 2026-11-13T08:18:00Z 2026-11-16T08:17:00Z - 0
+rca $KP-9686 5330 2026-11-13T18:08:00Z 2026-11-16T18:09:00Z 2026-11-20 1
+rca $KP-9686 5330 2026-11-13T18:08:00Z 2026-11-21T00:10:00Z 2026-11-20 1
+rca $KP-9900 5365 2026-11-14T10:00:00Z 2026-11-17T10:01:00Z 2026-11-21 1
+rca $KP-9900 5365 2026-11-14T10:00:00Z 2026-11-22T00:10:00Z 2026-11-21 1
 
 ttx() {
     local root="$1"; shift
@@ -2386,12 +2387,12 @@ XPR=https://github.com/yotamleo-org/himmel-voice/pull/13
 drift_fx() {
     wipe_docs
     reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"; xpr OPEN
-    mergedpr '[{"number":77,"title":"fix: [HIMMEL-9002] shipped by hand"}]'
+    mergedpr '[{"number":77,"title":"fix: ['"$KP"'-9002] shipped by hand"}]'
 }
 drift_fx
 ttx "$tmp/root" GH_STUB_MAINFAIL=rate bash "$DRIFT" --docs-dir "$tmp/docs" >"$tmp/dout" 2>&1
 check "8691 S6 drift: a spent main token is not sdrift=unknown" "$(dlast | cut -d: -f1)" "sdrift=1"
-contains "8691 S6 drift: the merged list read fills MERGED-NO-ROW" "$(drows MERGED-NO-ROW)" "MERGED-NO-ROW HIMMEL-9002 PR #77"
+contains "8691 S6 drift: the merged list read fills MERGED-NO-ROW" "$(drows MERGED-NO-ROW)" "MERGED-NO-ROW $KP-9002 PR #77"
 check "8691 S6 drift: no HEALTH row for an unreadable list" "$(dcount HEALTH)" 0
 check "8691 S6 drift: the open-PR list logs tok=read" "$(ttany '^tok=read argv=pr list --state open ')" yes
 check "8691 S6 drift: the per-URL view logs tok=read" "$(ttany "^tok=read argv=pr view $XPR ")" yes
@@ -2486,7 +2487,7 @@ d6fx; hold "$K" --reason "a T3 thread works it" --owner chief --thread "$TID"; t
 hnow 0
 drift
 check "11050 8: control: a live worker still owns the ticket whatever the thread says" "$(dcount UNOWNED)" 0
-OTHER=HIMMEL-9002
+OTHER=$KP-9002
 d6fx; hold "$K" --reason "waiting on legal" --owner chief; hold "$OTHER" --reason "a T3 thread works it" --owner chief --thread "$TID"; t3thread "$TID" waiting
 hnow 0
 drift
