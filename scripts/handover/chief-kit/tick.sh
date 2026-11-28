@@ -506,9 +506,9 @@ class, in the window or the total.
 
 denial-unavail=<leg>[,<leg>]@<epoch> follows denials= and is ABSENT unless a leg's
 every row in the read tail is a "Classifier unavailable" denial; <epoch> is the
-oldest row the tail reaches back to. Labels only, never a reason. chief-wait.sh
+ts of the first row the tail read. Labels only, never a reason. chief-wait.sh
 acks such a leg's page itself once its worker commits after it, provided the
-tail covers the page's window; it wakes nothing.
+tail starts before the page's TICK_DENIALS_WINDOW_MIN window; it wakes nothing.
 
 ready-mismatch=<flagged>/<ready>,nogo=<k>/<judged>[,ALERT] sits with
 flakes= and is ABSENT unless a READY (leg docs under the console doc's directory, touched
@@ -5322,7 +5322,7 @@ if command -v jq >/dev/null 2>&1 && [ -f "$denials_log" ]; then
                 | if (((.cwd // "") | tostring | test("/worktrees/")) or $sid == "") then $t
                   else "\($t)#\($sid)" end;
             def unavailable: ((.reason_tag // "") | tostring | startswith("Classifier unavailable"));
-            ((map(.ts // "" | tostring) | min // "") | try fromdateiso8601 catch null) as $reach
+            ((.[0].ts // "" | tostring) | try fromdateiso8601 catch null) as $reach
             | (group_by(leg) | map(select(all(.[]; unavailable)) | .[0] | leg) | join(",")) as $legs
             | (if $legs != "" and $reach != null then "\($legs)@\($reach)" else "" end) as $unav
             | map(select(unavailable | not)) as $all

@@ -729,7 +729,11 @@ check "(11765) an all-unavailable record with no commit at all is not acked" "" 
 DEN_UNAVAIL=1 DEN_REACH=600 DEN_COMMIT=600 den_case dn12r N9 none none 900
 check "(11765) a tail that starts inside the page's 30-minute window proves nothing: not acked" "" "$(den_acked_by dn12r N9)"
 DEN_UNAVAIL=1 DEN_LEFTOVER=1 den_case dn12g N9 none none 900
-check "(11765) a leftover worktree directory never borrows the enclosing repo's commit: not acked" "" "$(den_acked_by dn12g N9)"
+check "(11765) a leftover worktree directory never borrows the enclosing repo's commit: not acked" ":yes" "$(den_acked_by dn12g N9):$([ -n "$(git -C "$WORK/den-dn12g/wt" log -1 --format=%ct 2>/dev/null)" ] && echo yes)"
+DEN_UNAVAIL=1 DEN_REACH=2400 DEN_COMMIT=600 TICK_DENIALS_WINDOW_MIN=60 den_case dn12w N9 none none 900
+check "(11765) with a 60-minute denial window, a tail reaching back 40 minutes proves nothing: not acked" "" "$(den_acked_by dn12w N9)"
+DEN_UNAVAIL=1 DEN_REACH=2400 DEN_COMMIT=600 den_case dn12x N9 none none 900
+check "(11765) control: the same 40-minute reach covers the default 30-minute window: acked" "waiter-progress" "$(den_acked_by dn12x N9)"
 DEN_CHIEF_EMPTY=600 den_case dn1e N1 none none 3660
 check "(11765) an empty chief-wake marker written 10 minutes ago still holds the chief's window" "0" "$(pk_n)"
 den_case dn3 himmel#81843b5d none none 1860

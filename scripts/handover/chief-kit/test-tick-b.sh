@@ -337,6 +337,12 @@ o11765a="$(HIMMEL_CLASSIFIER_DENIALS_LOG="$d11765a" bash "$SUT" 2>/dev/null)"
 contains '(11765) three unavailable denials, a ship step among them, read none' "$o11765a" 'denials=none'
 contains '(11765) ... and name the leg on denial-unavail=, with the epoch the read tail reaches back to' "$o11765a" " denial-unavail=worker-u@$(date -u -d "$(head -n 1 "$d11765a" | jq -r .ts)" +%s) "
 not_contains '(11765) ... with no reason text on the line' "$o11765a" 'overloaded'
+d11765o="$W/denials-11765o.jsonl"
+: > "$d11765o"
+mkreason "$d11765o" 10 worker-o 'cat a' 'Classifier unavailable'
+mkreason "$d11765o" 50 worker-o 'cat b' 'Classifier unavailable'
+o11765o="$(HIMMEL_CLASSIFIER_DENIALS_LOG="$d11765o" bash "$SUT" 2>/dev/null)"
+contains '(11765) the reach is the first row the tail read, not an older row appended late' "$o11765o" " denial-unavail=worker-o@$(date -u -d "$(head -n 1 "$d11765o" | jq -r .ts)" +%s) "
 d11765b="$W/denials-11765b.jsonl"
 : > "$d11765b"
 mkreason "$d11765b" 6 worker-m 'cat a' 'Classifier unavailable'
@@ -715,7 +721,7 @@ cat > "$W/repo/scripts/lib/usage-monitor.sh" <<'STUB'
 printf '%s\n' "${STUB_SPARE-seven_day_reset_in=?  unspent_at_reset=?}"
 STUB
 spare_has() { case "$2" in *' spare='*) fail "$1 (out='$2')" ;; *) pass "$1" ;; esac; }
-spare_out="$(STUB_SPARE='seven_day_reset_in=6.4h unspent_at_reset=33.7' bash "$SUT")"
+spare_out="$(HIMMEL_SUITE_SEMAPHORE_DIR="$W/sem" STUB_SPARE='seven_day_reset_in=6.4h unspent_at_reset=33.7' bash "$SUT")"
 contains 'spare= shows when spare >= 10 and reset <= 24h' "$spare_out" ' fails=? vmrun=off spare=33@6h'
 spare_has 'spare= is absent below the spare threshold' "$(STUB_SPARE='seven_day_reset_in=6.4h unspent_at_reset=9.9' bash "$SUT")"
 spare_has 'spare= is absent when the reset is more than 24h out' "$(STUB_SPARE='seven_day_reset_in=24.5h unspent_at_reset=60.0' bash "$SUT")"
@@ -1030,7 +1036,7 @@ STUB
     git -C "$W/repo" remote add origin https://github.com/acme/repo.git
     printf '# chief\nrelease: R8843\n' > "$W/handover/cut-chief.md"
     cut_rows="$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\\n' 3101 feat/himmel-8843-x false me false "$(iso_ago 1)" 0 deadbeef01 '')"
-    cut_tick() { PATH="$W/cut-bin:$PATH" TICK_RMRUN_LAUNCHER=no-such-launcher-8843 NEXT_DISPATCH_MIRROR="$cut_m" HIMMEL_RELEASE_STATE_DIR="$W/cut/releases" STUB_PR_ROWS="$cut_rows" TICK_RMQ_PROBE="$W/cut/rmq-${CUT_RMQ:-ok}.sh" TOKEN='' bash "$SUT" --doc "$W/handover/cut-chief.md" "$@" 2>/dev/null; printf '%s\n' "$?" > "$W/cut/rc"; }
+    cut_tick() { PATH="$W/cut-bin:$PATH" HIMMEL_SUITE_SEMAPHORE_DIR="$W/sem" TICK_RMRUN_LAUNCHER=no-such-launcher-8843 NEXT_DISPATCH_MIRROR="$cut_m" HIMMEL_RELEASE_STATE_DIR="$W/cut/releases" STUB_PR_ROWS="$cut_rows" TICK_RMQ_PROBE="$W/cut/rmq-${CUT_RMQ:-ok}.sh" TOKEN='' bash "$SUT" --doc "$W/handover/cut-chief.md" "$@" 2>/dev/null; printf '%s\n' "$?" > "$W/cut/rc"; }
     cut_exit() { [ "$(cat "$W/cut/rc")" = 0 ] && pass "(8843) $1 exits 0" || fail "(8843) $1 exits $(cat "$W/cut/rc")"; }
     cut_healthy="$(cut_tick | sed 's/cheap-red:[0-9]*s/cheap-red:Ns/')"
     cut_exit 'a healthy tick'
