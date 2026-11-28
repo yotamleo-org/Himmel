@@ -23,7 +23,7 @@ usage() {
 }
 
 classify() {
-    local t words first lead
+    local t words first lead=no
     t="$(printf '%s' "$1" | sed "s/’/'/g" | tr '[:upper:]' '[:lower:]')"
     words="$(printf '%s' "$t" | tr -c "a-z0-9'" ' ')"
     first="$(printf '%s\n' "$words" | awk '{ print $1 }')"
@@ -34,24 +34,22 @@ classify() {
     esac
     case "$t" in *'?'*) return 0 ;; esac
     case " $words " in *' we said '*|*' only if '*) return 0 ;; esac
-    printf '%s\n' "$words" | awk '{ for (i = 2; i <= NF; i++) print $i }' | {
-        while read -r w; do
-            case "$w" in
-                should|shouldn\'t|shouldnt|instead|but|rather|however|though|although|except|unless|actually|wait)
-                    exit 0 ;;
-            esac
-            if [ "$lead" = yes ]; then
-                case "$w" in
-                    no|not|never|nor|*n\'t|dont|doesnt|didnt|isnt|wont|cant|wouldnt) exit 0 ;;
-                esac
-            else
-                case "$w" in
-                    yes|yeah|yep|yup|yea|ya|ok|okay|sure|correct) exit 0 ;;
-                esac
-            fi
-        done
-        exit 1
-    }
+    awk -v lead="$lead" '
+        BEGIN {
+            both = " should shouldn'\''t shouldnt instead but rather however though although except unless actually wait "
+            neg = " no not never nor dont doesnt didnt isnt wont cant wouldnt "
+            yes = " yes yeah yep yup yea ya ok okay sure correct "
+        }
+        {
+            for (i = (NR == 1 ? 2 : 1); i <= NF; i++) {
+                w = " " $i " "
+                if (index(both, w)) mixed = 1
+                if (lead == "yes" && (index(neg, w) || $i ~ /n'\''t$/)) mixed = 1
+                if (lead == "no" && index(yes, w)) mixed = 1
+            }
+        }
+        END { exit !mixed }
+    ' <<< "$words"
 }
 
 render() {

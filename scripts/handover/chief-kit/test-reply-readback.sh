@@ -26,12 +26,13 @@ check "control: '1 yes 2 no' is not mixed" 1 "$(classify_rc '1 yes 2 no')"
 check "control: 'recommended' is not mixed" 1 "$(classify_rc 'recommended')"
 check "control: a plain 'no' is not mixed" 1 "$(classify_rc 'No.')"
 check "a reply with no words is not mixed and prints no error" "1|" "$(bash "$RB" classify '?' 2>&1; echo "$?|")"
+mkdir -p "$WORK/inbox"
 P="$WORK/inbox/punct.md"; : > "$P"
-check "a punctuation-only reply scans clean: rc 0, no output, no mark" "0||0" \
-    "$(bash "$RB" scan "$P" 0 '- 10:00Z [telegram from=1 chat=2] ?!' 2>&1; echo "$?||$(cat "$P.readback" 2>/dev/null | wc -l | tr -d ' ')")"
+check "a punctuation-only reply scans clean: rc 0, no output, no mark file" "0|absent" \
+    "$(bash "$RB" scan "$P" 0 '- 10:00Z [telegram from=1 chat=2] ?!' 2>&1; echo "$?|$([ -e "$P.readback" ] && echo present || echo absent)")"
 
 I="$WORK/inbox/c.md"
-mkdir -p "$WORK/inbox"; : > "$I"
+: > "$I"
 line='- 19:21Z [telegram from=1 chat=2 reply_to=77 quote="Needs you: extend the rule?" answers=4] Yes we should verify as part of completion of the work'
 out="$(bash "$RB" scan "$I" 0 "$line")"
 check "scan renders READ-BACK-OWED with the ask key and the reply text" \
