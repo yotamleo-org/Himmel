@@ -1020,9 +1020,9 @@ knr 8009 "9356 signed at r10; epic ${kk}-9426 holds the general comments plan: p
 knr 8011 "${kk}-9011 placed in v1.1.3"
 knr 8013 "${kk}-9013 moves to v1.1.4 with ${kk}-9014"
 printf '%s\n' '# Standing rules: sources and doc check' '' '## Per rule' '' '| Rule | Draft | Decisions | Dates | Tickets named |' '|---|---|---|---|---|' \
-    "| 1 | 1 | 8007, 963 | 2026-11-10 to 2026-11-20 | ${kk}-9007 |" '' 'Decisions 8010 to 8012 were folded by readers into the research paper.' > "$KN/specs/standing-rules.sources.md"
+    "| 1 | 1 | 8007, 963 | 2026-11-10 to 2026-11-20 | ${kk}-9007 |" '' 'Decisions 8010 TO 8012 were folded by readers into the research paper; decisions 100 to 9000 were read once.' > "$KN/specs/standing-rules.sources.md"
 kprop="$(bash "$SUT" kinds --bucket "$KN" --propose)"; rc=$?
-same "kinds --propose: disposition for a signing row, a line opening with a key, a bare number its file names as a key or bare (706), a copy of 1499; rule for no key, a copy of 1605, a sources-cited id, an id inside a cited range, and a first key the file does not name" \
+same "kinds --propose: disposition for a signing row, a line opening with a key, a bare number its file names as a key or bare (706), a copy of 1499, and an id inside a cited range wider than 50; rule for no key, a copy of 1605, a sources-cited id, an id inside a cited range (TO), and a first key the file does not name" \
     "$rc/$(printf '%s\n' "$kprop" | grep -v '^#' | cut -f 1-3 | tr '\t' ' ')" "0/8001 disposition ${kk}-9001
 8002 disposition ${kk}-9002
 8003 disposition ${kk}-9355
@@ -1042,6 +1042,11 @@ awk -F '\t' -v k="${kk}-9007" 'BEGIN { OFS = "\t" } $1 == "8007" { $2 = "disposi
 awk -F '\t' -v k="${kk}-9999" 'BEGIN { OFS = "\t" } $1 == "8002" { $3 = k } { print }' "$W/kinds-ok.tsv" > "$W/kinds-unnamed.tsv"
 kap() { bash "$SUT" kinds --bucket "$KN" --apply "$1" 2>&1; echo "rc=$?"; }
 kl0="$(cksum < "$KND/rulings-in-force.jsonl")"
+KD3="$W/kinds-done"; cp -R "$KN" "$KD3"
+bash "$SUT" record --bucket "$KD3" --id 8005 --status "done" >/dev/null 2>&1
+kd3="$(cksum < "$KD3/specs/decisions/rulings-in-force.jsonl")"
+same "kinds --apply: a ruling done since the proposal is refused, and nothing is written" \
+    "$(bash "$SUT" kinds --bucket "$KD3" --apply "$W/kinds-ok.tsv" 2>&1 | grep -c '8005 is done since the proposal')/$([ "$kd3" = "$(cksum < "$KD3/specs/decisions/rulings-in-force.jsonl")" ] && echo unchanged)" "1/unchanged"
 same "kinds --apply: refuses a table without # confirmed-by, a stale line, a disposition for a sources-cited id and a ticket the file does not name; writes nothing" \
     "$(kap "$W/kinds.tsv" | tail -n 1)/$(kap "$W/kinds-stale.tsv" | grep -c 'no longer matches')/$(kap "$W/kinds-cited.tsv" | grep -c 'standing-rules.sources.md')/$(kap "$W/kinds-unnamed.tsv" | grep -c "names neither the key nor the number of ${kk}-9999")/$(cksum < "$KND/rulings-in-force.jsonl")" "rc=1/1/1/1/$kl0"
 same "kinds --apply: prints the count of each kind, then appends one row per id" \
@@ -1057,8 +1062,9 @@ kl2="$(cksum < "$KND/rulings-in-force.jsonl")"
 same "record: --kind disposition for an id the sources file cites is refused, exit 1, nothing written" \
     "$(bash "$SUT" record --bucket "$KN" --id 8007 --status in-force --kind disposition --tickets "${kk}-9007" 2>&1 >/dev/null | grep -c 'standing-rules.sources.md')/$(bash "$SUT" record --bucket "$KN" --id 8007 --status in-force --kind disposition --tickets "${kk}-9007" >/dev/null 2>&1; echo $?)/$([ "$kl2" = "$(cksum < "$KND/rulings-in-force.jsonl")" ] && echo unchanged)" "1/1/unchanged"
 KU2="$W/kinds-unreadable"; mkdir -p "$KU2/specs/standing-rules.sources.md"; cp -R "$KND" "$KU2/specs/"
-same "kinds and record: a sources path that exists and cannot be read exits 3" \
-    "$(bash "$SUT" kinds --bucket "$KU2" --propose >/dev/null 2>&1; echo $?)/$(bash "$SUT" record --bucket "$KU2" --id 8011 --status in-force --kind disposition --tickets "${kk}-9011" >/dev/null 2>&1; echo $?)" "3/3"
+KU3="$W/kinds-dangling"; mkdir -p "$KU3/specs"; cp -R "$KND" "$KU3/specs/"; ln -s "$W/no-such-sources.md" "$KU3/specs/standing-rules.sources.md"
+same "kinds and record: a sources path that exists and cannot be read exits 3, a dangling link too" \
+    "$(bash "$SUT" kinds --bucket "$KU2" --propose >/dev/null 2>&1; echo $?)/$(bash "$SUT" record --bucket "$KU2" --id 8011 --status in-force --kind disposition --tickets "${kk}-9011" >/dev/null 2>&1; echo $?)/$(bash "$SUT" kinds --bucket "$KU3" --propose >/dev/null 2>&1; echo $?)" "3/3/3"
 
 printf 'not json\n' >> "$L"
 out="$(render "$blk")"; rc=$?

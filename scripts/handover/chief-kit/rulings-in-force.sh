@@ -26,12 +26,13 @@
 # A leading `Operator`, `Operator <MM-DD>`, `Operator <shift>` or `Chief` and its colon are
 # stripped before matching. It proposes disposition, with the keys of the line its verbatim
 # file names, when the line names a key and its topic is signing, rounds or a ticket key, or
-# its first token is a key, or it opens with signed, round, past the cap, GO, yes, approved,
+# its first token is a key its verbatim file names, or it opens with signed, round, past the cap, GO, yes, approved,
 # placed or bypass; a first token that is a bare number counts as the key its verbatim file
 # names with that number, or, when the file names only the bare number, as that number in the
 # project of the line's other keys or of JIRA_PROJECT_KEY. Otherwise, and for an id specs/standing-rules.sources.md cites (its
-# Decisions column or a `decision N` phrase, a range counting every number in it), it proposes
-# rule. A sources file that exists and cannot be read exits 3.
+# Decisions column or a `decision N` phrase; a range of at most 50 counts every number in it, a
+# wider one its two ends), it proposes rule. A sources path that exists and cannot be read,
+# a dangling link included, exits 3.
 # kinds --apply: the chief edits any kind or tickets and puts `# confirmed-by: <chief session>`
 # first. Refused (exit 1, nothing written): no such first line, a line not of the five fields,
 # an id with no ledger row or listed twice, a ledger line that no longer matches the table's,
@@ -428,21 +429,18 @@ def names_ticket(full, key):
 SOURCES = "specs/standing-rules.sources.md"
 
 def spans(s):
-    toks, out, i = re.findall(r"[0-9]+|to|-|–", s), set(), 0
-    while i < len(toks):
-        if toks[i].isdigit() and i + 2 < len(toks) and toks[i + 1] in ("to", "-", "–") and toks[i + 2].isdigit():
-            a, b = sorted((int(toks[i]), int(toks[i + 2])))
-            out |= set(range(a, b + 1)); i += 3; continue
-        if toks[i].isdigit():
-            out.add(int(toks[i]))
-        i += 1
+    out = set()
+    for m in re.finditer(r"([0-9]+)(?:\s*(?:to|-|–)\s*([0-9]+))?", re.sub(KEY, " ", s), re.I):
+        a, b = sorted((int(m.group(1)), int(m.group(2) or m.group(1))))
+        out |= set(range(a, b + 1)) if b - a <= 50 else {a, b}
     return out
 
 def cited():
-    try:
-        text = open(os.path.join(bucket, SOURCES), encoding="utf-8", errors="replace").read()
-    except FileNotFoundError:
+    src = os.path.join(bucket, SOURCES)
+    if not os.path.lexists(src):
         return set()
+    try:
+        text = open(src, encoding="utf-8", errors="replace").read()
     except OSError as e:
         die("%s cannot be read (%s); repair it" % (SOURCES, e), 3)
     out, col = set(), None
