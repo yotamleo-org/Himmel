@@ -19,8 +19,8 @@
 # test allows); the class arrives from tick.sh's `denials=` field via
 # chief-wait.sh, which is the only writer of a page record.
 #
-# A worker is un-acked when its .page ts is newer than its .ack ts (or no .ack exists), no
-# .wack exists for that page ts, and the page class is SHIP-STEP or PAUSE-RISK. Every reader
+# A worker is un-acked when its .page ts is newer than its .ack ts (or no .ack exists), its
+# <key>.<ts>.wack is absent or stores another ts, and the page class is SHIP-STEP or PAUSE-RISK. Every reader
 # FAILS OPEN: a missing dir, a missing or garbled page record or a non-numeric page ts = not
 # un-acked; a missing or garbled ack record counts as no ack.
 #

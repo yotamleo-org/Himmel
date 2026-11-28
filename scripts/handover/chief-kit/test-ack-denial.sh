@@ -129,6 +129,9 @@ mkpage feat+worker-m 3 PAUSE-RISK 1795000000
 check "(m) an empty waiter-ack record is no ack" "PAUSE-RISK 3" "$(. "$HERE/denial-ack-lib.sh"; denial_unacked feat+worker-m)"
 rc="$(. "$HERE/denial-ack-lib.sh"; denial_waiter_ack feat+worker-m 1795000000; echo $?)"
 check "(m) and the waiter repairs it" "0:1795000000:waiter-progress" "$rc:$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-m.1795000000.wack" ts):$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-m.1795000000.wack" by)"
+mkpage feat+worker-n 3 PAUSE-RISK 1795000000
+printf 'leg=feat+worker-n\ncount=3\nclass=PAUSE-RISK\nts=1795000001\nby=waiter-progress\n' > "$HIMMEL_DENIAL_ACK_DIR/feat+worker-n.1795000000.wack"
+check "(n) a waiter-ack record whose stored ts names another page is no ack" "PAUSE-RISK 3" "$(. "$HERE/denial-ack-lib.sh"; denial_unacked feat+worker-n)"
 (. "$HERE/denial-ack-lib.sh"; denial_page_write feat+worker-l 3 PAUSE-RISK win=45)
 check "(l) a page record carries the denial window it was classed in" "45:PAUSE-RISK" "$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-l.page" win):$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-l.page" class)"
 
