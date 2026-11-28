@@ -376,7 +376,7 @@ def closed_keys():
     except OSError:
         return set()
 
-VERB = re.compile(r"\b(?:supersedes|replaces|overrides|reverses)\s+decisions?\s+([0-9]+(?:\s*(?:,|and)\s*(?:decisions?\s+)?[0-9]+)*)", re.I)
+VERB = re.compile(r"\b(?:supersedes|replaces|overrides|reverses)\s+decisions?\s+([0-9]+(?:\s*(?:,\s*and|,|and)\s*(?:decisions?\s+)?[0-9]+)*)", re.I)
 NEGATION = re.compile(r"\b(?:never|not|no longer|cannot)\b|n\x27t\b", re.I)
 
 def nominations(rs):
@@ -418,8 +418,8 @@ if verb == "closed-keys":
             text = open(os.path.join(mirror, key + ".md"), encoding="utf-8", errors="replace").read()
         except OSError:
             return False
-        head = text.split("\n---", 1)[0] if text.startswith("---\n") else ""
-        return bool(re.search(r"^statusCategory:\s*\"Done\"\s*$", head, re.M))
+        head = re.match(r"---\n(.*?\n)---(?:\n|$)", text, re.S)
+        return bool(head and re.search(r"^statusCategory:\s*\"Done\"\s*$", head.group(1), re.M))
     shut = [k for k in keys if done(k)]
     target = os.path.join(bucket, CLOSED)
     tmp = "%s.tmp.%d" % (target, os.getpid())
@@ -512,9 +512,9 @@ if verb == "record":
         for other in verbatim_files(int(rid)):
             if other not in gone and not same_ruling(other, path):
                 die("decision %s is already in use: %s exists, and --path names %s" % (rid, other, path))
-    if replaces and not re.fullmatch(r"[0-9]+(,[0-9]+)*", replaces.replace(" ", "")):
+    if replaces and not re.fullmatch(r" *[0-9]+ *(, *[0-9]+ *)*", replaces):
         die("--replaces must be decision numbers, comma-separated")
-    reps = sorted({int(x) for x in replaces.replace(" ", "").split(",")}) if replaces else prev.get("replaces", [])
+    reps = sorted({int(x) for x in replaces.split(",")}) if replaces else prev.get("replaces", [])
     if any(x >= int(rid) for x in reps):
         die("--replaces must name earlier decisions, each below %s" % rid)
     row = {"id": int(rid), "date": date, "line": line.strip(), "status": status, "path": path}

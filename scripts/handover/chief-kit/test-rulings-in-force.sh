@@ -406,7 +406,7 @@ same "fold: check reports an id folded under the wrong topic" "$(chk "$(printf '
 same "retire and fold: no verbatim file is changed or removed" "$(sums)" "$sum0"
 same "retire and fold: the ledger is not rewritten" "$(wc -l < "$RD/rulings-in-force.jsonl" | tr -d ' ')" "20"
 rrc() { bash "$SUT" record --bucket "$R" --id "$1" --status in-force "${@:2}" >/dev/null 2>&1; echo $?; }
-same "record: --replaces with its own id, a later id or a word is refused" "$(rrc 977 --replaces 977)/$(rrc 977 --replaces 980)/$(rrc 977 --replaces x)/$(wc -l < "$RD/rulings-in-force.jsonl" | tr -d ' ')" "1/1/1/20"
+same "record: --replaces with its own id, a later id, a word or two numbers with no comma is refused" "$(rrc 977 --replaces 977)/$(rrc 977 --replaces 980)/$(rrc 977 --replaces x)/$(rrc 977 --replaces '97 5')/$(wc -l < "$RD/rulings-in-force.jsonl" | tr -d ' ')" "1/1/1/1/20"
 same "record: a later row inherits replaces" "$(rrc 977; tail -n 1 "$RD/rulings-in-force.jsonl" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["replaces"])')" "0
 [975]"
 
@@ -470,6 +470,13 @@ same "closed-keys: the disposition whose tickets are all Done is done; the one w
 ck0="$(cksum < "$CKD/closed-keys.txt")"
 same "closed-keys: with no mirror the file is left as it was, with a warning, exit 0" \
     "$(bash "$SUT" closed-keys --bucket "$CK" --mirror "$W/no-mirror" >/dev/null 2>"$W/ck.err"; echo "rc=$?")/$(grep -c 'warning: no Jira mirror' "$W/ck.err")/$(cksum < "$CKD/closed-keys.txt")" "rc=0/1/$ck0"
+NM="$W/nominate"; NMD="$NM/specs/decisions"; TM="$W/mirror-cut"; mkdir -p "$NMD" "$TM"
+for n in 1 2 3 4; do printf 'Decision %s on %s-10780.\n' "$n" "$kk" > "$NMD/verbatim-decision-$n-x.txt"; done
+for n in 1 2 3; do bash "$SUT" record --bucket "$NM" --id "$n" --status in-force --date 2026-11-27 --line "rule $n" --path "specs/decisions/verbatim-decision-$n-x.txt" >/dev/null 2>&1; done
+bash "$SUT" record --bucket "$NM" --id 4 --status in-force --date 2026-11-27 --line 'this rule replaces decisions 1, 2, and 3' --path specs/decisions/verbatim-decision-4-x.txt --kind disposition --tickets "${kk}-10780" >/dev/null 2>&1
+same "report: a list with a serial comma nominates every number in it" "$(bash "$SUT" report --bucket "$NM" | grep '^NOMINATE' | tr '\n' ' ')" "NOMINATE 1 by 4 NOMINATE 2 by 4 NOMINATE 3 by 4 "
+sed '$d' "$CM/${kk}-10780.md" > "$TM/${kk}-10780.md"
+same "closed-keys: a mirror file whose front matter never closes is not Done" "$(bash "$SUT" closed-keys --bucket "$NM" --mirror "$TM" 2>&1)" "closed-keys: 0 of 1 disposition keys Done, written to specs/decisions/closed-keys.txt"
 
 V="$W/window"; VD="$V/specs/decisions"; mkdir -p "$VD"
 for n in 991 992 993 994 995 996 997; do printf 'OPERATOR words of ruling %s.\n' "$n" > "$VD/verbatim-decision-$n-x.txt"; done
