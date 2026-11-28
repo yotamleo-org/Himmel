@@ -62,14 +62,13 @@ wired_cmd() {
 # (CLAUDE_PROJECT_DIR UNSET — run-hook.sh must re-derive + export it). Extra args
 # are env overrides (e.g. HIMMEL_INITIATIVE=all). Feeds an empty SessionStart
 # payload on stdin. Prints the command's stdout.
-HOOK_ENV_CLEAN="-u CLAUDE_PROJECT_DIR"
+HOOK_ENV_CLEAN=(-u CLAUDE_PROJECT_DIR)
 run_codex_hook() {
   local hook="$1"; shift
   local cmd; cmd="$(wired_cmd "$hook")"
   if [ -z "$cmd" ]; then printf '__NOT_WIRED__'; return; fi
-  # shellcheck disable=SC2086
   ( cd "$REPO_ROOT" && printf '{"hook_event_name":"SessionStart"}' \
-      | env $HOOK_ENV_CLEAN "$@" env -u BASH_ENV bash -c "$cmd" 2>/dev/null )
+      | env "${HOOK_ENV_CLEAN[@]}" "$@" env -u BASH_ENV bash -c "$cmd" 2>/dev/null )
 }
 
 # ── 1) Static wiring: all advisory SessionStart hooks routed via run-hook.sh ──
@@ -128,8 +127,7 @@ case "$off_out" in
 esac
 off_cmd="$(wired_cmd inject-initiative.sh)"
 if [ -z "$off_cmd" ]; then off_rc=127; else
-# shellcheck disable=SC2086
-( cd "$REPO_ROOT" && printf '{"hook_event_name":"SessionStart"}' | env $HOOK_ENV_CLEAN HIMMEL_INITIATIVE=off env -u BASH_ENV bash -c "$off_cmd" >/dev/null 2>&1 ); off_rc=$?
+( cd "$REPO_ROOT" && printf '{"hook_event_name":"SessionStart"}' | env "${HOOK_ENV_CLEAN[@]}" HIMMEL_INITIATIVE=off env -u BASH_ENV bash -c "$off_cmd" >/dev/null 2>&1 ); off_rc=$?
 fi
 if [ "$off_rc" -eq 0 ]; then ok "inject-initiative: gate OFF → exit 0 (advisory, never blocks)"; else bad "inject-initiative: gate OFF → exit 0 (got rc=$off_rc)"; fi
 
@@ -140,8 +138,7 @@ if [ "$off_rc" -eq 0 ]; then ok "inject-initiative: gate OFF → exit 0 (advisor
 for h in inject-where-are-we.sh inject-doc-freshness.sh; do
   h_cmd="$(wired_cmd "$h")"
   if [ -z "$h_cmd" ]; then bad "$h: not wired (cannot run)"; continue; fi
-  # shellcheck disable=SC2086
-  ( cd "$REPO_ROOT" && printf '{"hook_event_name":"SessionStart"}' | env $HOOK_ENV_CLEAN env -u BASH_ENV bash -c "$h_cmd" >/dev/null 2>&1 ); rc=$?
+  ( cd "$REPO_ROOT" && printf '{"hook_event_name":"SessionStart"}' | env "${HOOK_ENV_CLEAN[@]}" env -u BASH_ENV bash -c "$h_cmd" >/dev/null 2>&1 ); rc=$?
   if [ "$rc" -eq 0 ]; then ok "$h: runs through run-hook.sh, exit 0 (advisory)"; else bad "$h: runs through run-hook.sh, exit 0 (got rc=$rc)"; fi
 done
 
