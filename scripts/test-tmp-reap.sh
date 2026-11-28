@@ -482,9 +482,10 @@ i=0; while [ "$i" -lt 50 ]; do case "$(tr '\0' '\n' < "/proc/$ALIAS_D/cmdline" 2
 aout="$(HIMMEL_TMP_ROOT="$T/disklink" TMP_REAP_CRONTAB="$DBIN/crontab.alias" TMP_REAP_ATQ="$DBIN/atq" TMP_REAP_AT="$DBIN/at" reap)"
 contains "16. a run dir a live process names through the root alias is kept" "$aout" "KEEP temp-root $DK/run.aliasarg (process"
 check "16. a session dir a crontab names through the root alias is not listed whole" "$(printf '%s\n' "$aout" | grep -c "^REAP temp-root $DK/session.aliascron (")" 0
+contains "16. ... while with no crontab line the same dir is listed whole (control)" "$(HIMMEL_TMP_ROOT="$T/disklink" TMP_REAP_CRONTAB="$DBIN/no-crontab" TMP_REAP_ATQ="$DBIN/no-atq" reap)" "REAP temp-root $DK/session.aliascron ("
 rm -rf "$DK/run.aliasarg" "$DK/session.aliascron"
-check "16. dry-run lists no held, argv-named, young or foreign entry" \
-    "$(printf '%s\n' "$out" | grep -E "^REAP temp-root ($DK/run\.(held|argv|new)|$DK/other-old|$DK/session\.(live|cron|at)) ")" ""
+bad="$(printf '%s\n' "$out" | grep -F -e "REAP temp-root $DK/run.held (" -e "REAP temp-root $DK/run.argv (" -e "REAP temp-root $DK/run.new (" -e "REAP temp-root $DK/other-old (" -e "REAP temp-root $DK/session.live (" -e "REAP temp-root $DK/session.cron (" -e "REAP temp-root $DK/session.at (")"; brc=$?
+check "16. dry-run lists no held, argv-named, young or foreign entry" "$brc:$bad" "1:"
 out="$(dreap --apply)"; rc=$?
 check "16. apply rc 0" "$rc" 0
 absent "16. unused old run dir reaped" "$DK/run.old"
