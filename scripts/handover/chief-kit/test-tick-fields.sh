@@ -9,6 +9,7 @@
 # exercises that platform-specific script.
 # shellcheck disable=SC2015  # `[ cond ] && pass || fail`: pass() cannot fail, so A && B || C is if-then-else here
 # shellcheck disable=SC2154  # fails is set by the sourced tick-test-fixture.sh
+# shellcheck disable=SC2059
 set -uo pipefail
 KP=HIMMEL
 
@@ -26,8 +27,8 @@ printf 'pid=%s\nidentity=%s\nlabel=run-shell-tests\nstarted=%s\ndetail=worker=Hi
 export HIMMEL_SUITE_SEMAPHORE_DIR="$hs_dir" HIMMEL_SUITE_SLOT_CAP=1200
 contains 'the canary held slot is one the tick reports' "$(bash "$SUT" 2>/dev/null)" ' slotage=Himmel:all:176suites:60m'
 export HIMMEL_SUITE_SEMAPHORE_DIR="$W/suite-sem"
-d4670="$W/handover/HIMMEL-4670-chief-fails.md"
-d4670_free="$W/handover/HIMMEL-4670-chief-nolock.md"
+d4670="$W/handover/${KP}-4670-chief-fails.md"
+d4670_free="$W/handover/${KP}-4670-chief-nolock.md"
 printf '%s\n' '# chief' > "$d4670"
 printf '%s\n' '# chief' > "$d4670_free"
 same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')"; fi; }
@@ -49,11 +50,11 @@ sed -e 's/^{"v":1,/{"v":1,"meta":{"digest_id":"0123456789abcdef0123456789abcdef"
 same 'fails= is unchanged when the rows are refreshed in place, a pre-shift session included' "$(fails_of "$d4670")" '3/2@denied/guard-a*2'
 mv "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER.pre" "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER"
 {
-    printf '%s\n' '{"ts":"2026-10-07T03:08:00Z","class":"denied/guard-a","legs":2,"decision":"filed","ticket":"HIMMEL-9001"}'
+    printf '%s\n' '{"ts":"2026-10-07T03:08:00Z","class":"denied/guard-a","legs":2,"decision":"filed","ticket":"'"$KP"'-9001"}'
     printf '%s\n' '{"ts":"2026-10-07T03:08:00Z","class":"suite/test-x.sh","legs":1,"decision":"skipped:signal","ticket":null}'
     printf '%s\n' '{"ts":"2026-10-07T03:09:00Z","class":"denied/classifier:ship","legs":2,"decision":"capped","ticket":null}'
-    printf '%s\n' '{"ts":"2026-10-07T03:09:30Z","class":"denied/guard-a","legs":2,"decision":"commented","ticket":"HIMMEL-9001"}'
-    printf '%s\n' '{"ts":"2026-10-07T02:00:00Z","class":"denied/guard-b","legs":3,"decision":"commented","ticket":"HIMMEL-9002"}'
+    printf '%s\n' '{"ts":"2026-10-07T03:09:30Z","class":"denied/guard-a","legs":2,"decision":"commented","ticket":"'"$KP"'-9001"}'
+    printf '%s\n' '{"ts":"2026-10-07T02:00:00Z","class":"denied/guard-b","legs":3,"decision":"commented","ticket":"'"$KP"'-9002"}'
 } > "$HIMMEL_FAILURE_ROUTES_LOG"
 same 'fails= !<recur> = distinct classes the router did not skip this shift' "$(fails_of "$d4670")" '3/2@denied/guard-a*2!2'
 printf '%s\n' '{"ts":"2026-10-07T03:20:00Z","eval":"leg-trajectory","status":"inconclusive","meta":{"digest_error":"timeout"}}' > "$HIMMEL_EVAL_RUNS_LEDGER"
@@ -218,15 +219,15 @@ printf 'v1.0.0\ttrue\t2026-01-01\tfalse\nv1.0.1\tfalse\t\tfalse\nv1.0.2\tfalse\t
 vm_mk() {
     printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "In Progress"\npriority: "Medium"\nlabels: []\nfixVersions: %s\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# %s: fixture\n' "$1" "$2" "$3" "$1" > "$vm_m/$1.md"
 }
-printf '#!/bin/sh\nprintf "9999\\tfeat: [HIMMEL-77] x\\tfeat/himmel-77-x\\n"\n' > "$W/vm-gh.sh"; chmod +x "$W/vm-gh.sh"
+printf '#!/bin/sh\nprintf "9999\\tfeat: ['"$KP"'-77] x\\tfeat/himmel-77-x\\n"\n' > "$W/vm-gh.sh"; chmod +x "$W/vm-gh.sh"
 vm_tick() { NEXT_DISPATCH_MIRROR="$vm_m" VSA_GH_CMD="$W/vm-gh.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null; }
-vm_mk HIMMEL-71 "In Progress" '["v1.0.1"]'
+vm_mk $KP-71 "In Progress" '["v1.0.1"]'
 vm_clean="$(vm_tick)"
 contains 'a clean mirror reads vmismatch=0' "$vm_clean" ' vmismatch=0'
-vm_mk HIMMEL-72 "In Progress" '["v1.0.2"]'
+vm_mk $KP-72 "In Progress" '["v1.0.2"]'
 vm_one="$(vm_tick)"
 contains 'one started later-version ticket reads vmismatch=1' "$vm_one" ' vmismatch=1'
-vm_mk HIMMEL-77 "In Progress" '["v1.0.2"]'
+vm_mk $KP-77 "In Progress" '["v1.0.2"]'
 vm_owned="$(vm_tick)"
 contains 'a later-version ticket held by an open PR is not counted' "$vm_owned" ' vmismatch=1'
 rm -f "$vm_dir/HIMMEL.versions.tsv"
@@ -247,7 +248,7 @@ fi
 printf '#!/bin/sh\necho "vmismatch=0"\nexit 3\n' > "$W/vm-partial0.sh"
 vm_partial0="$(TICK_VMISMATCH_PROBE="$W/vm-partial0.sh" vm_tick)"
 contains 'an incomplete audit with no RESET row reads vmismatch=?' "$vm_partial0" ' vmismatch=?'
-printf '#!/bin/sh\nprintf "LATER-VERSION\\tHIMMEL-72\\tIn Progress\\tv1.0.2\\tnone\\tRESET\\nvmismatch=1\\n"\nexit 3\n' > "$W/vm-partial1.sh"
+printf '#!/bin/sh\nprintf "LATER-VERSION\\t'"$KP"'-72\\tIn Progress\\tv1.0.2\\tnone\\tRESET\\nvmismatch=1\\n"\nexit 3\n' > "$W/vm-partial1.sh"
 vm_partial1="$(TICK_VMISMATCH_PROBE="$W/vm-partial1.sh" vm_tick)"
 contains 'an incomplete audit still reports the RESET rows it found' "$vm_partial1" ' vmismatch=1'
 lk_dir="$W/lk"; lk_m="$lk_dir/HIMMEL"; mkdir -p "$lk_m"
@@ -330,12 +331,12 @@ cp_mk "To Do" '["backlog"]' '["v1.1.3"]' 5
 cp_diff="$(cp_tick)"
 cp_is 'a Wont Fix residual does not move residual-cap=' "$(cp_f "$cp_diff" residual-cap)" ' residual-cap=v1.1.3:16,v1.1.5:17'
 cp_is "open= counts every open ticket per unreleased version, labels or not; Done, Closed, Wont Fix and Won't Fix excluded, a released version left out" "$(cp_f "$cp_diff" open)" ' open=v1.1.3:21,v1.1.4:19,v1.1.5:17'
-rm -f "$cp_m/HIMMEL-1.md"
+rm -f "$cp_m/${KP}-1.md"
 cp_fifteen="$(cp_tick)"
 cp_is 'the other over-run stays on the residual-cap field' "$(cp_rc "$cp_fifteen")" ' residual-cap=v1.1.5:17'
 not_contains 'a version dropping to exactly 15 open residuals leaves the residual-cap field' "$(cp_rc "$cp_fifteen")" 'v1.1.3:'
 cp_is 'the open count follows the same drop' "$(cp_f "$cp_fifteen" open)" ' open=v1.1.3:20,v1.1.4:19,v1.1.5:17'
-rm -f "$cp_m"/HIMMEL-6[1-9].md "$cp_m"/HIMMEL-7[0-7].md
+rm -f "$cp_m"/$KP-6[1-9].md "$cp_m"/$KP-7[0-7].md
 cp_none="$(cp_tick)"
 not_contains 'no version past 15 leaves residual-cap= off the line' "$cp_none" 'residual-cap='
 cp_is 'open= stays when no version is past the residual cap' "$(cp_f "$cp_none" open)" ' open=v1.1.3:20,v1.1.4:19'
@@ -483,9 +484,9 @@ fk_out="$(TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
 case "$fk_out" in *' flakes='*) fail "tick.sh guard let an NBSP-bearing reader line through (out='$fk_out')" ;; *) pass 'tick.sh drops a reader line carrying Unicode whitespace' ;; esac
 cp "$HERE/../../observability/suite-flake-summary.sh" "$W/repo/scripts/observability/suite-flake-summary.sh"
 
-b3361="HIMMEL-3361-N361-board-2026-09-21-RESUME"
+b3361="${KP}-3361-N361-board-2026-09-21-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' > "$W/handover/$b3361.md"
-mkcmdline 361 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3361-N361-board work
+mkcmdline 361 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-3361-N361-board work
 mk_pgrep_x "$W/bin-3361" 361
 t3361() { PATH="$W/bin-3361:$PATH" bash "$SUT" --workers "$W/handover/$b3361.md"; }
 v4911="$W/vault4911"
@@ -522,32 +523,32 @@ t5163() {
 cloud_of() { sed -nE 's/.* cloud=([^ ]*).*/\1/p'; }
 contains 'no cloud-sessions.tsv reads cloud=skip' "$(t5163)" ' cloud=skip'
 printf '%s\t%s\t%s\t%s\n' \
-    '2026-10-10T15:56:20' HIMMEL-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' \
-    '2026-10-10T15:56:32' HIMMEL-4655 session_01JJVL8oEQVV6M19v4kobvRV 'claude --teleport session_01JJVL8oEQVV6M19v4kobvRV' \
-    '2026-10-10T15:56:43' HIMMEL-4657 session_01BCqPMDHjUE9Z52yEy3J3Uf 'claude --teleport session_01BCqPMDHjUE9Z52yEy3J3Uf' \
-    '2026-10-10T15:56:54' HIMMEL-4686 session_0173H75dC4x9nZ7JdeLqYoMc 'claude --teleport session_0173H75dC4x9nZ7JdeLqYoMc' \
+    '2026-10-10T15:56:20' $KP-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' \
+    '2026-10-10T15:56:32' $KP-4655 session_01JJVL8oEQVV6M19v4kobvRV 'claude --teleport session_01JJVL8oEQVV6M19v4kobvRV' \
+    '2026-10-10T15:56:43' $KP-4657 session_01BCqPMDHjUE9Z52yEy3J3Uf 'claude --teleport session_01BCqPMDHjUE9Z52yEy3J3Uf' \
+    '2026-10-10T15:56:54' $KP-4686 session_0173H75dC4x9nZ7JdeLqYoMc 'claude --teleport session_0173H75dC4x9nZ7JdeLqYoMc' \
     > "$c5163/cloud-sessions.tsv"
-equals5163="STALL:HIMMEL-5077,HIMMEL-4655,HIMMEL-4686"
+equals5163="STALL:${KP}-5077,${KP}-4655,${KP}-4686"
 contains 'no-branch + CLOUD-DONE-without-shepherd sessions read cloud=STALL (merged 4657 is not a stall)' "$(t5163 | cloud_of)" "$equals5163"
-not_contains 'a merged cloud PR is never a stall' "$(t5163 | cloud_of)" 'HIMMEL-4657'
-printf '%s\n' '# HIMMEL-5077 shepherd' '- 16:00 LIVE — shepherding PR 2314' > "$c5163/HIMMEL-5077-N9-shepherd-2026-10-10.md"
-contains 'a live worker doc naming the PR clears the unshepherded stall' "$(t5163 | cloud_of)" 'STALL:HIMMEL-4655,HIMMEL-4686'
-printf '%s\n' '# HIMMEL-5077 shepherd' '- 16:00 LIVE — shepherding PR 2314' '- 16:20 WRAPPED — done' > "$c5163/HIMMEL-5077-N9-shepherd-2026-10-10.md"
+not_contains 'a merged cloud PR is never a stall' "$(t5163 | cloud_of)" ''"$KP"'-4657'
+printf '%s\n' '# '"$KP"'-5077 shepherd' '- 16:00 LIVE — shepherding PR 2314' > "$c5163/${KP}-5077-N9-shepherd-2026-10-10.md"
+contains 'a live worker doc naming the PR clears the unshepherded stall' "$(t5163 | cloud_of)" 'STALL:'"$KP"'-4655,'"$KP"'-4686'
+printf '%s\n' '# '"$KP"'-5077 shepherd' '- 16:00 LIVE — shepherding PR 2314' '- 16:20 WRAPPED — done' > "$c5163/${KP}-5077-N9-shepherd-2026-10-10.md"
 contains 'a WRAPPED worker doc is not a live shepherd' "$(t5163 | cloud_of)" "$equals5163"
 contains 'an unreadable forge reads cloud=skip, never a failed tick' "$(GHSTUB5163=gh-down t5163 | cloud_of)" 'skip'
 contains '--verbose labels the cloud field' "$(t5163 --verbose)" "cloud: $equals5163"
 printf '%s\n' \
     "const p = JSON.parse(require('fs').readFileSync('$HERE/fixtures/cloud-liveness-prs.json', 'utf8')).filter((x) => x.number === 2314);" \
     "p[0].comments = p[0].comments.filter((c) => !/^CLOUD-DONE/.test(c.body));" \
-    "p[0].body += '\ncloud-pilot: HIMMEL-5077 (chief c)';" \
+    "p[0].body += '\ncloud-pilot: ${KP}-5077 (chief c)';" \
     "process.stdout.write(JSON.stringify(p));" > "$c5163/silent.js"
 printf '%s\n' '#!/bin/sh' "node '$c5163/silent.js'" > "$c5163/gh-silent"
 chmod +x "$c5163/gh-silent"
-printf '%s\t%s\t%s\t%s\n' '2026-10-10T15:56:20' HIMMEL-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' > "$c5163/cloud-sessions.tsv"
+printf '%s\t%s\t%s\t%s\n' '2026-10-10T15:56:20' $KP-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' > "$c5163/cloud-sessions.tsv"
 GHSTUB5163=gh-silent
-contains 'an open PR with no CLOUD-DONE and no commit for an hour reads STALL' "$(t5163 | cloud_of)" 'STALL:HIMMEL-5077'
+contains 'an open PR with no CLOUD-DONE and no commit for an hour reads STALL' "$(t5163 | cloud_of)" 'STALL:'"$KP"'-5077'
 contains 'the same PR under a raised quiet threshold is working, not a stall' "$(CLOUD_LIVENESS_PR_MIN=9999 t5163 | cloud_of)" 'ok'
-printf '%s\t%s\t%s\t%s\n' '2026-10-10T18:20:00' HIMMEL-5077 session_relaunch 'claude --teleport session_relaunch' > "$c5163/cloud-sessions.tsv"
+printf '%s\t%s\t%s\t%s\n' '2026-10-10T18:20:00' $KP-5077 session_relaunch 'claude --teleport session_relaunch' > "$c5163/cloud-sessions.tsv"
 contains 'a PR from before the relaunch does not stall the new session' "$(t5163 | cloud_of)" 'ok'
 printf '%s\n' \
     "const a = [];" \
@@ -555,7 +556,7 @@ printf '%s\n' \
     "process.stdout.write(JSON.stringify(a));" > "$c5163/full.js"
 printf '%s\n' '#!/bin/sh' "node '$c5163/full.js'" > "$c5163/gh-full"
 chmod +x "$c5163/gh-full"
-printf '%s\t%s\t%s\t%s\n' '2026-10-10T15:56:20' HIMMEL-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' > "$c5163/cloud-sessions.tsv"
+printf '%s\t%s\t%s\t%s\n' '2026-10-10T15:56:20' $KP-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' > "$c5163/cloud-sessions.tsv"
 contains 'a full gh page newer than the session launch reads cloud=skip' "$(GHSTUB5163=gh-full t5163 | cloud_of)" 'skip'
 
 st6049="$W/stall6049"
@@ -736,45 +737,45 @@ else
     skip 'plan-index CPU row: no python3'
 fi
 
-tf9342="$W/handover/HIMMEL-777-legN81.md"
+tf9342="$W/handover/${KP}-777-legN81.md"
 printf '%s\n' '# worker' > "$tf9342"
 tfh9342="$W/home9342"
-tf_state9342() { ( unset TICK_PROJECTS_DIR; HOME="$tfh9342" bash "$SUT" --workers 'HIMMEL-777-legN81' 2>/dev/null | sed -nE 's/.* workers=([^ ]*).*/\1/p' ); }
+tf_state9342() { ( unset TICK_PROJECTS_DIR; HOME="$tfh9342" bash "$SUT" --workers ''"$KP"'-777-legN81' 2>/dev/null | sed -nE 's/.* workers=([^ ]*).*/\1/p' ); }
 tf_put9342() {
     mkdir -p "$tfh9342/$1/p"
     printf '{"type":"custom-title","customTitle":"%s"}\n%b{"type":"continued-in","sessionId":"s1"}\n' "$2" "${3:-}" > "$tfh9342/$1/p/s1.jsonl"
 }
-tf_put9342 .claude/projects HIMMEL-777-legN81
+tf_put9342 .claude/projects $KP-777-legN81
 same 'a continued-in transcript under the worker title reads FORKED' "$(tf_state9342)" 'N81:FORKED'
 rm -rf "$tfh9342"
 mkdir -p "$tfh9342/.claude/projects"
-tf_put9342 .claude-codex/projects HIMMEL-777-legN81
+tf_put9342 .claude-codex/projects $KP-777-legN81
 same 'a continued-in transcript outside the fork root is not FORKED' "$(tf_state9342)" 'N81:FREE'
 rm -rf "$tfh9342"
-tf_put9342 .claude/projects HIMMEL-777-legN81-extra
+tf_put9342 .claude/projects $KP-777-legN81-extra
 same 'a title that only starts with the worker name is not FORKED' "$(tf_state9342)" 'N81:FREE'
 rm -rf "$tfh9342"
-tf_put9342 .claude/projects xHIMMEL-777-legN81
+tf_put9342 .claude/projects x$KP-777-legN81
 same 'a title that only ends with the worker name is not FORKED' "$(tf_state9342)" 'N81:FREE'
 rm -rf "$tfh9342"
-tf_put9342 .claude/projects HIMMEL-777-legN81 '\0\n'
+tf_put9342 .claude/projects $KP-777-legN81 '\0\n'
 same 'a transcript with a NUL byte still links its title and reads FORKED' "$(tf_state9342)" 'N81:FORKED'
 rm -rf "$tfh9342"
 
 pk_sid=33333333-3333-4333-8333-333333333333
-printf -- '---\nsession_ids: %s\n---\n# worker\n- LIVE — working\n' "$pk_sid" > "$W/handover/HIMMEL-333-legN70.md"
-parked_of() { bash "$SUT" --workers 'HIMMEL-333-legN70' 2>/dev/null | sed -n -E 's/.* parked=([^ ]*).*/\1/p'; }
+printf -- '---\nsession_ids: %s\n---\n# worker\n- LIVE — working\n' "$pk_sid" > "$W/handover/${KP}-333-legN70.md"
+parked_of() { bash "$SUT" --workers ''"$KP"'-333-legN70' 2>/dev/null | sed -n -E 's/.* parked=([^ ]*).*/\1/p'; }
 mkdir -p "$HIMMEL_TRUST_LEDGER_DIR"
 pk_ts="$(date -u -d '-12 minutes' +%Y-%m-%dT%H:%M:%S.000Z)"
 printf '{"ts":"%s","kind":"permission_request","session_id":"%s"}\n' "$pk_ts" "$pk_sid" > "$HIMMEL_TRUST_LEDGER_DIR/ledger.jsonl"
-same 'parked= names a worker on an unanswered permission prompt' "$(parked_of)" 'HIMMEL-333-legN70:12m'
+same 'parked= names a worker on an unanswered permission prompt' "$(parked_of)" ''"$KP"'-333-legN70:12m'
 pk_out="$(bash "$SUT" --workers "$KP-333-legN70" 2>/dev/null)"
-case "$pk_out" in *' vmrun='*' parked=HIMMEL-333-legN70:12m') pass 'parked= follows vmrun= and is the last field without flakes=/spare=' ;; *) fail "parked= position (out='$pk_out')" ;; esac
+case "$pk_out" in *' vmrun='*' parked='"$KP"'-333-legN70:12m') pass 'parked= follows vmrun= and is the last field without flakes=/spare=' ;; *) fail "parked= position (out='$pk_out')" ;; esac
 contains 'verbose labels the parked worker' "$(bash "$SUT" --workers "$KP-333-legN70" --verbose 2>/dev/null)" "parked on prompt: $KP-333-legN70:12m"
 printf '{"ts":"%s","kind":"outcome","session_id":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$pk_sid" >> "$HIMMEL_TRUST_LEDGER_DIR/ledger.jsonl"
 same 'parked= is absent once the prompt is answered' "$(parked_of)" ''
 
-station_of() { bash "$SUT" --workers 'HIMMEL-333-legN70' 2>/dev/null | sed -n -E 's/.* station=([^ ]*).*/\1/p'; }
+station_of() { bash "$SUT" --workers ''"$KP"'-333-legN70' 2>/dev/null | sed -n -E 's/.* station=([^ ]*).*/\1/p'; }
 same 'station= is absent with no sync state' "$(station_of)" ''
 printf 'ok\n' > "$TICK_STATION_STATE"
 same 'station= is absent when the station is current' "$(station_of)" ''
@@ -783,7 +784,7 @@ same 'station= names the behind components' "$(station_of)" 'BEHIND:luna_templat
 contains 'verbose labels the behind station' "$(bash "$SUT" --workers "$KP-333-legN70" --verbose 2>/dev/null)" 'station: BEHIND:luna_template,codex'
 rm -f "$TICK_STATION_STATE"
 
-alertfail_of() { bash "$SUT" --workers 'HIMMEL-333-legN70' 2>/dev/null | sed -n -E 's/.* alert-fail=([^ ]*).*/\1/p'; }
+alertfail_of() { bash "$SUT" --workers ''"$KP"'-333-legN70' 2>/dev/null | sed -n -E 's/.* alert-fail=([^ ]*).*/\1/p'; }
 same 'alert-fail= is absent with no marker' "$(alertfail_of)" ''
 printf '%s focus-refresh exit-1\n' "$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)" > "$CADENCE_ALERT_SEND_FAILED_MARK"  # gnu-ok: chief kit is Linux-only
 same 'alert-fail= names the cadence and its age' "$(alertfail_of)" 'focus-refresh:3h'
@@ -822,7 +823,7 @@ q_hm="$(date -d "@$q_reset" +%H:%M)"  # gnu-ok: chief kit is Linux-only
 q_tick() {
     local d="$1"; shift
     env W_GH="$W/bin/gh" PATH="$W/qbin:$PATH" GH_READ_ENV_ROOT="$W/noenv" HIMMEL_QUOTA_DIR="$d" QSTUB_LOG="$W/qstub.log" "$@" \
-        timeout 100 bash "$SUT" --workers 'HIMMEL-333-legN70' 2>/dev/null  # gnu-ok: chief kit is Linux-only (PLATFORM GUARD)
+        timeout 100 bash "$SUT" --workers ''"$KP"'-333-legN70' 2>/dev/null  # gnu-ok: chief kit is Linux-only (PLATFORM GUARD)
 }
 q_gql_out="HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: $q_reset\r\n\r\n"
 : > "$W/qstub.log"
@@ -856,11 +857,11 @@ q_rt_reads="$(reads_of "$q_rt_default")"
 if grep -qE '^main:core0\+gql1,read:core[0-9]+\+gql[1-9][0-9]*$' <<< "$q_rt_reads"; then pass 'a read retried on main counts once on main in reads='; else fail "reads= with one retried read (got '$q_rt_reads')"; fi
 not_contains 'the default line names no retried read' "$q_rt_default" 'retried'
 q_rt_verbose="$(env W_GH="$W/bin/gh" PATH="$W/qbin:$PATH" GH_READ_ENV_ROOT="$W/qenv" HIMMEL_QUOTA_DIR="$W/q-rt" QSTUB_LOG="$W/qstub.log" QSTUB_MODE=pr-resolve-read QSTUB_READ_TOKEN=readfixture0123 \
-    timeout 100 bash "$SUT" --workers 'HIMMEL-333-legN70' --verbose 2>/dev/null)"  # gnu-ok: chief kit is Linux-only (PLATFORM GUARD)
+    timeout 100 bash "$SUT" --workers ''"$KP"'-333-legN70' --verbose 2>/dev/null)"  # gnu-ok: chief kit is Linux-only (PLATFORM GUARD)
 contains 'verbose prints each read retried on main with its reason and what it read' "$q_rt_verbose" 'reads retried on main: notfound pr list --limit 200'
 contains 'verbose prints the per-token read count' "$q_rt_verbose" 'reads: main:core0+gql1,read:core'
 q_ok_verbose="$(env W_GH="$W/bin/gh" PATH="$W/qbin:$PATH" GH_READ_ENV_ROOT="$W/qenv" HIMMEL_QUOTA_DIR="$W/q-rt" QSTUB_LOG="$W/qstub.log" \
-    timeout 100 bash "$SUT" --workers 'HIMMEL-333-legN70' --verbose 2>/dev/null)"  # gnu-ok: chief kit is Linux-only (PLATFORM GUARD)
+    timeout 100 bash "$SUT" --workers ''"$KP"'-333-legN70' --verbose 2>/dev/null)"  # gnu-ok: chief kit is Linux-only (PLATFORM GUARD)
 not_contains 'RED control: a tick with no retried read prints no retried line' "$q_ok_verbose" 'reads retried on main:'
 : > "$W/qstub.log"
 q_t0=$SECONDS
@@ -907,7 +908,7 @@ contains 'a bucket under the floor prints quota=main.graphql:200@<reset>' "$(q_t
 seed_floor "$W/q-edge" 500
 not_contains 'RED control: a bucket at the floor prints no quota=' "$(q_tick "$W/q-edge")" ' quota='
 PW="$W/pw-mirror/HIMMEL"; mkdir -p "$PW"
-printf -- '---\nkey: "HIMMEL-951"\ntype: "Task"\nstatus: "In Progress"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: []\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# HIMMEL-951: an orphan\n\n## Description\n\nEdit scripts/lib/pw-orphan.sh.\n' > "$PW/HIMMEL-951.md"
+printf -- '---\nkey: "'"$KP"'-951"\ntype: "Task"\nstatus: "In Progress"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: []\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# '"$KP"'-951: an orphan\n\n## Description\n\nEdit scripts/lib/pw-orphan.sh.\n' > "$PW/${KP}-951.md"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$W/pw-gh"; chmod +x "$W/pw-gh"
 { git init -q -b main "$W/pw-main" && git -C "$W/pw-main" -c user.name=t -c user.email=t@e.x -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m init; } \
     || fail "the pw-main fixture repo could not be created"
@@ -919,14 +920,14 @@ pw_tick() {
         timeout 100 bash "$SUT" 2>/dev/null | tr ' ' '\n' | sed -n 's/^orphans-wip=//p'  # gnu-ok: chief kit is Linux-only (PLATFORM GUARD)
 }
 same 'a resume scan the dispatcher paused on quota reads orphans-wip=?, not 0' "$(pw_tick 100)" '?'
-same 'RED control: a healthy resume scan still counts the orphan' "$(pw_tick 4000)" '1:HIMMEL-951'
+same 'RED control: a healthy resume scan still counts the orphan' "$(pw_tick 4000)" '1:'"$KP"'-951'
 pd_pause_out="$(printf '# quota-pause QUOTA-PAUSE github graphql token=main remaining=0 floor=500 reset=unknown caller=next-dispatchable nothing-was-judged\n' | bash "$SUT" --pool-dispositions 2>/dev/null)"
 same '--pool-dispositions reads a paused snapshot as pool unknown' "$(printf '%s\n' "$pd_pause_out" | grep '^# pool-counts')" '# pool-counts ?'
 pd_stall_out="$(printf '# gh-stall GH-STALL github read timed out after 400s token=main caller=next-dispatchable nothing-was-judged\n' | bash "$SUT" --pool-dispositions 2>/dev/null)"
 same '--pool-dispositions reads a stalled snapshot as pool unknown' "$(printf '%s\n' "$pd_stall_out" | grep '^# pool-counts')" '# pool-counts ?'
 
 PS_DOC="$W/ps-doc/HIMMEL-nextleg-2026-11-11A-chief.md"; mkdir -p "${PS_DOC%/*}"
-printf '# chief\n\n## Live state\n\npool-disposition: HIMMEL-952 slice blocked on PR 77\n\n## Results\n' > "$PS_DOC"
+printf '# chief\n\n## Live state\n\npool-disposition: '"$KP"'-952 slice blocked on PR 77\n\n## Results\n' > "$PS_DOC"
 cat > "$W/ps-gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$PS_GH_LOG"
@@ -945,7 +946,7 @@ ps_run() {
 ps_out="$(ps_run 100)"; ps_rc=$?
 same 'a paused GitHub skips the pool-holds PR read: exit 0 and pool-stale=?' "$ps_rc:$(printf '%s\n' "$ps_out" | sed -n 's/^pool-stale=//p')" '0:?'
 same 'a paused GitHub makes no pool-holds gh call' "$(wc -l < "$W/ps-gh.log" | tr -d ' ')" '0'
-same 'RED control: a healthy budget judges the merged PR stale' "$(ps_run 4000 | sed -n 's/^pool-stale=//p')" '1:HIMMEL-952'
+same 'RED control: a healthy budget judges the merged PR stale' "$(ps_run 4000 | sed -n 's/^pool-stale=//p')" '1:'"$KP"'-952'
 st_tick() {
     local d="$W/st-$1"
     rm -rf "$d"; seed_floor "$d" "$1"
@@ -965,12 +966,12 @@ ar_build() {
     local d="$1" n=0 day i p r o
     rm -rf "$d"; mkdir -p "$d/v9.9.9"; : > "$d/v9.9.9/events.jsonl"; : > "$d/v9.9.9/requests.jsonl"
     for day in 2026-11-19:2 2026-11-20:3 2026-11-21:2 2026-11-22:3 2026-11-23:2; do
-        for ((i = 0; i < ${day#*:}; i++)); do n=$((n + 1)); ar_ev "${day%:*}" "HIMMEL-9$n" "$n" >> "$d/v9.9.9/events.jsonl"; done
+        for ((i = 0; i < ${day#*:}; i++)); do n=$((n + 1)); ar_ev "${day%:*}" "${KP}-9$n" "$n" >> "$d/v9.9.9/events.jsonl"; done
     done
     IFS=: read -r p r o <<< "$2"
-    for ((i = 0; i < p; i++)); do n=$((n + 1)); ar_ev 2026-11-24 "HIMMEL-9$n" "$n" >> "$d/v9.9.9/events.jsonl"; ar_rq "HIMMEL-9$n" 'follow-up of HIMMEL-1 (To Do)' '{"follow_up_of":"HIMMEL-1"}' "$n" >> "$d/v9.9.9/requests.jsonl"; done
-    for ((i = 0; i < r; i++)); do n=$((n + 1)); ar_ev 2026-11-24 "HIMMEL-9$n" "$n" >> "$d/v9.9.9/events.jsonl"; ar_rq "HIMMEL-9$n" 'filed by the daily failure review' '{}' "$n" >> "$d/v9.9.9/requests.jsonl"; done
-    for ((i = 0; i < o; i++)); do n=$((n + 1)); ar_ev 2026-11-24 "HIMMEL-9$n" "$n" >> "$d/v9.9.9/events.jsonl"; ar_rq "HIMMEL-9$n" 'operator decision 1' '{"authority":"operator","ref":"O-1"}' "$n" >> "$d/v9.9.9/requests.jsonl"; done
+    for ((i = 0; i < p; i++)); do n=$((n + 1)); ar_ev 2026-11-24 "${KP}-9$n" "$n" >> "$d/v9.9.9/events.jsonl"; ar_rq "${KP}-9$n" 'follow-up of '"$KP"'-1 (To Do)' '{"follow_up_of":"'"$KP"'-1"}' "$n" >> "$d/v9.9.9/requests.jsonl"; done
+    for ((i = 0; i < r; i++)); do n=$((n + 1)); ar_ev 2026-11-24 "${KP}-9$n" "$n" >> "$d/v9.9.9/events.jsonl"; ar_rq "${KP}-9$n" 'filed by the daily failure review' '{}' "$n" >> "$d/v9.9.9/requests.jsonl"; done
+    for ((i = 0; i < o; i++)); do n=$((n + 1)); ar_ev 2026-11-24 "${KP}-9$n" "$n" >> "$d/v9.9.9/events.jsonl"; ar_rq "${KP}-9$n" 'operator decision 1' '{"authority":"operator","ref":"O-1"}' "$n" >> "$d/v9.9.9/requests.jsonl"; done
 }
 ar_tick() {
     TOKEN='' TICK_ARRIVALS_DIR="$1/v9.9.9" TICK_ARRIVALS_NOW=2026-11-24 TICK_STATE_DIR="$2" bash "$SUT" --doc "$AR_DOC" 2>/dev/null
@@ -989,15 +990,15 @@ not_contains 'steady days print no arrivals wake' "$ar_steady" 'WAKE arrivals-ju
 contains 'steady days print arrivals=<n>/<mean>' "$ar_steady" ' arrivals=3/2.4'
 not_contains 'steady days leave the arrivals= field unmarked' "$ar_steady" ' arrivals=3/2.4!'
 mkdir -p "$W/ar-new/v9.9.9"; : > "$W/ar-new/v9.9.9/events.jsonl"
-for ar_i in $(seq 1 10); do ar_ev 2026-11-24 "HIMMEL-8$ar_i" "$ar_i" >> "$W/ar-new/v9.9.9/events.jsonl"; done
+for ar_i in $(seq 1 10); do ar_ev 2026-11-24 "${KP}-8$ar_i" "$ar_i" >> "$W/ar-new/v9.9.9/events.jsonl"; done
 ar_new="$(ar_tick "$W/ar-new" "$W/ar-state-new")"
 not_contains 'a version with no earlier days has no baseline and wakes nothing' "$ar_new" 'WAKE arrivals-jump'
 contains 'a version with no earlier days reads arrivals=<n>/?' "$ar_new" ' arrivals=10/?'
 mkdir -p "$W/ar-big/v9.9.9"; : > "$W/ar-big/v9.9.9/events.jsonl"
-for ar_d in 2026-11-19 2026-11-20 2026-11-21 2026-11-22 2026-11-23; do for ar_i in $(seq 1 30); do ar_ev "$ar_d" "HIMMEL-5${ar_d#2026-11-}-$ar_i" "5$ar_i" >> "$W/ar-big/v9.9.9/events.jsonl"; done; done
-for ar_i in $(seq 1 40); do ar_ev 2026-11-24 "HIMMEL-4$ar_i" "4$ar_i" >> "$W/ar-big/v9.9.9/events.jsonl"; done
+for ar_d in 2026-11-19 2026-11-20 2026-11-21 2026-11-22 2026-11-23; do for ar_i in $(seq 1 30); do ar_ev "$ar_d" "${KP}-5${ar_d#2026-11-}-$ar_i" "5$ar_i" >> "$W/ar-big/v9.9.9/events.jsonl"; done; done
+for ar_i in $(seq 1 40); do ar_ev 2026-11-24 "${KP}-4$ar_i" "4$ar_i" >> "$W/ar-big/v9.9.9/events.jsonl"; done
 not_contains 'RED control: 40 against a version that files 30 a day is no jump (the bar is relative, not a count)' "$(ar_tick "$W/ar-big" "$W/ar-state-big")" 'WAKE arrivals-jump'
-for ar_i in $(seq 41 100); do ar_ev 2026-11-24 "HIMMEL-4$ar_i" "4$ar_i" >> "$W/ar-big/v9.9.9/events.jsonl"; done
+for ar_i in $(seq 41 100); do ar_ev 2026-11-24 "${KP}-4$ar_i" "4$ar_i" >> "$W/ar-big/v9.9.9/events.jsonl"; done
 contains 'the same version at 100 a day against 30 is a jump' "$(ar_tick "$W/ar-big" "$W/ar-state-big2")" 'WAKE arrivals-jump v9.9.9 100 vs 30/day over 5d'
 ar_before="$(cksum "$W/ar-jump/v9.9.9/"* | tr -d '\n')"
 ar_tick "$W/ar-jump" "$W/ar-state-jump2" > /dev/null
@@ -1094,24 +1095,24 @@ kill "$fr_live" 2>/dev/null
 un_dir="$W/un11376"
 mkdir -p "$un_dir"
 un_tick() { TOKEN='' bash "$SUT" --doc "$un_dir/chief.md" 2>/dev/null; }
-printf '# chief\n\nfocus-version: v9.9.9\nqueue: HIMMEL-9103 after the merge\n' > "$un_dir/chief.md"
-printf 'status=ok\ngen=1\ndirty=\nstale=4:HIMMEL-9101,HIMMEL-9102,HIMMEL-9103,HIMMEL-91040\n' > "$un_dir/focus-state"
-bash "$HERE/owe.sh" add --bucket "$un_dir" --chief chief --kind step --key HIMMEL-9101 --text 'sign the design' --metadata '{"due":"2099-01-01"}' > /dev/null
-bash "$HERE/owe.sh" add --bucket "$un_dir" --chief chief --kind ticket --text 'unrelated row naming HIMMEL-9104' > /dev/null
-contains '11376 a started ticket with no owed row and no queue entry is named in unowned=' "$(un_tick)" ' unowned=2:HIMMEL-9102,HIMMEL-91040'
-printf 'status=ok\ngen=1\ndirty=\nstale=2:HIMMEL-9101,HIMMEL-9103\n' > "$un_dir/focus-state"
+printf '# chief\n\nfocus-version: v9.9.9\nqueue: '"$KP"'-9103 after the merge\n' > "$un_dir/chief.md"
+printf 'status=ok\ngen=1\ndirty=\nstale=4:'"$KP"'-9101,'"$KP"'-9102,'"$KP"'-9103,'"$KP"'-91040\n' > "$un_dir/focus-state"
+bash "$HERE/owe.sh" add --bucket "$un_dir" --chief chief --kind step --key $KP-9101 --text 'sign the design' --metadata '{"due":"2099-01-01"}' > /dev/null
+bash "$HERE/owe.sh" add --bucket "$un_dir" --chief chief --kind ticket --text 'unrelated row naming '"$KP"'-9104' > /dev/null
+contains '11376 a started ticket with no owed row and no queue entry is named in unowned=' "$(un_tick)" ' unowned=2:'"$KP"'-9102,'"$KP"'-91040'
+printf 'status=ok\ngen=1\ndirty=\nstale=2:'"$KP"'-9101,'"$KP"'-9103\n' > "$un_dir/focus-state"
 not_contains '11376 control: every stale key queued: no unowned= field' "$(un_tick)" ' unowned='
 printf 'status=ok\ngen=1\ndirty=\nstale=unknown\n' > "$un_dir/focus-state"
 contains '11376 an unreadable stale feed reads unowned=?' "$(un_tick)" ' unowned=?'
-printf 'status=ok\ngen=1\ndirty=\nstale=1:HIMMEL-9102\n' > "$un_dir/focus-state"
+printf 'status=ok\ngen=1\ndirty=\nstale=1:'"$KP"'-9102\n' > "$un_dir/focus-state"
 printf 'not json\n' > "$un_dir/owed.jsonl"
 contains '11376 an unreadable owed ledger reads unowned=?, never a wake on a guess' "$(un_tick)" ' unowned=?'
 rm -f "$un_dir/owed.jsonl"
-printf 'status=ok\ngen=1\ndirty=\nstale=2:HIMMEL-9101\n' > "$un_dir/focus-state"
+printf 'status=ok\ngen=1\ndirty=\nstale=2:'"$KP"'-9101\n' > "$un_dir/focus-state"
 contains '11376 a stale line whose count disagrees with its keys reads unowned=?' "$(un_tick)" ' unowned=?'
-printf '# chief\n\nfocus-version: v9.9.9\nqueue: wake=done:HIMMEL-9102-S1 and HIMMEL-9101x\n' > "$un_dir/chief.md"
-printf 'status=ok\ngen=1\ndirty=\nstale=2:HIMMEL-9101,HIMMEL-9102\n' > "$un_dir/focus-state"
-contains '11376 a longer token that starts with the key does not queue it' "$(un_tick)" ' unowned=2:HIMMEL-9101,HIMMEL-9102'
+printf '# chief\n\nfocus-version: v9.9.9\nqueue: wake=done:'"$KP"'-9102-S1 and '"$KP"'-9101x\n' > "$un_dir/chief.md"
+printf 'status=ok\ngen=1\ndirty=\nstale=2:'"$KP"'-9101,'"$KP"'-9102\n' > "$un_dir/focus-state"
+contains '11376 a longer token that starts with the key does not queue it' "$(un_tick)" ' unowned=2:'"$KP"'-9101,'"$KP"'-9102'
 touch -d '-1 hour' "$un_dir/focus-state"
 printf 'sdrift=unknown\n' > "$un_dir/focus-drift.txt"
 un_partial="$(un_tick)"
@@ -1120,18 +1121,18 @@ contains '11376 a partial drift with no keys reads unowned=?, never a made-up ke
 not_contains '11376 and names no key from the summary itself' "$un_partial" 'unowned=1:'
 grep -q "^unowned	whole-retain-unknown	change	0	key	" "$HERE/wake-rules.tsv" && pass "11376 unowned is in the waiter's action key" || fail "11376 unowned is not in the waiter's action key"
 
-wo_doc="HIMMEL-10572-N5801-wrapped-open-2026-11-26-RESUME"
+wo_doc="${KP}-10572-N5801-wrapped-open-2026-11-26-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' '- 12:30 WRAPPED — released' > "$W/handover/$wo_doc.md"
-mkcmdline 5801 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-10572-N5801-wrapped-open-2026-11-26 work
+mkcmdline 5801 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-10572-N5801-wrapped-open-2026-11-26 work
 mk_pgrep_x "$W/bin-wo-live" 5801
 mk_pgrep_x "$W/bin-wo-gone"
 wo_live="$(PATH="$W/bin-wo-live:$PATH" bash "$SUT" --workers "$W/handover/$wo_doc.md")"
 contains 'a WRAPPED worker whose session is alive is named in wrapped-open=' "$wo_live" ' wrapped-open=N5801'
 wo_gone="$(PATH="$W/bin-wo-gone:$PATH" bash "$SUT" --workers "$W/handover/$wo_doc.md")"
 not_contains 'a WRAPPED worker whose session is gone leaves wrapped-open= absent' "$wo_gone" 'wrapped-open='
-wo_held="HIMMEL-10572-N61-held-2026-11-26-RESUME"
+wo_held="${KP}-10572-N61-held-2026-11-26-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' > "$W/handover/$wo_held.md"
-mkcmdline 5802 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-10572-N61-held-2026-11-26 work
+mkcmdline 5802 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-10572-N61-held-2026-11-26 work
 mk_pgrep_x "$W/bin-wo-held" 5802
 not_contains 'a live worker that has not wrapped leaves wrapped-open= absent' "$(PATH="$W/bin-wo-held:$PATH" bash "$SUT" --workers "$W/handover/$wo_held.md")" 'wrapped-open='
 

@@ -12,6 +12,8 @@ import time
 import unittest
 from unittest import mock
 
+KP = "HIMMEL"
+
 os.environ['HIMMEL_CORE_CHECK_BATCH'] = 'off'
 HERE = Path(__file__).resolve().parent
 spec =importlib.util.spec_from_file_location('records', HERE / 'test-proof-validate.py')
@@ -43,7 +45,7 @@ class ChiefDecision(unittest.TestCase):
 
     def setUp(self):
         records.ProofRecord.setUp(self)
-        stamp = self.module().requirements(self.mirror / 'HIMMEL-9848.md')
+        stamp = self.module().requirements(self.mirror / f'{KP}-9848.md')
         self.write(stamp=stamp)
         self.run_record()
         self.decision = self.b / 'decision.json'
@@ -54,7 +56,7 @@ class ChiefDecision(unittest.TestCase):
             'rationale': 'Chief reviewed each actual requirement and three empty reads.'}))
 
     def decide(self, mode='--check', status='Done', env=None, action_id='o1', decision_hash=None, **extra):
-        data = {'key': 'HIMMEL-9848', 'description': self.requirements + '\n', 'status': status,
+        data = {'key': f'{KP}-9848', 'description': self.requirements + '\n', 'status': status,
                 'category': 'done' if status == 'Done' else 'new', **extra}
         return subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), mode, action_id,
             '--decision', str(self.decision), '--current-stdin', *(['--decision-hash', decision_hash] if decision_hash else [])],
@@ -103,7 +105,7 @@ class ChiefDecision(unittest.TestCase):
     def test_dry_run_never_settles_an_action(self):
         result = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b),
             '--settle', 'o1', '--decision', str(self.decision), '--current-stdin', '--dry-run'],
-            input=json.dumps({'key': 'HIMMEL-9848', 'description': self.requirements + '\n', 'status': 'Done', 'category': 'done'}),
+            input=json.dumps({'key': f'{KP}-9848', 'description': self.requirements + '\n', 'status': 'Done', 'category': 'done'}),
             text=True, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(len(self.rows()), 1)
@@ -181,7 +183,7 @@ class ChiefDecision(unittest.TestCase):
         ledger.unlink()
         def step(text):
             return subprocess.check_output(['bash', str(HERE / 'owe.sh'), 'add', '--bucket', str(self.b),
-                '--chief', 'chief', '--kind', 'step', '--key', 'HIMMEL-9848', '--text', text,
+                '--chief', 'chief', '--kind', 'step', '--key', f'{KP}-9848', '--text', text,
                 '--metadata', '{"actor":"proof","action":"next-step"}'], text=True,
                 env={**os.environ, 'OWE_NOW_EPOCH': '1794860000'}).strip()
         before = step('proof already dispatched')
@@ -201,7 +203,7 @@ class ChiefDecision(unittest.TestCase):
             self.run_record()
             new = self.rows()[-1]
             self.change_decision(identity=new['identity'])
-            data = {'key': 'HIMMEL-9848', 'description': self.requirements + '\n', 'status': 'Done', 'category': 'done'}
+            data = {'key': f'{KP}-9848', 'description': self.requirements + '\n', 'status': 'Done', 'category': 'done'}
             response = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--settle', new['id'],
                 '--decision', str(self.decision), '--current-stdin'], input=json.dumps(data), capture_output=True, text=True)
             self.assertNotEqual(response.returncode, 0)
@@ -217,8 +219,8 @@ class ChiefDecision(unittest.TestCase):
         self.change_decision(identity=new['identity'])
         return new
 
-    def pending_artifacts(self, artifacts, keys='HIMMEL-9848'):
-        """Record one proof leg that declares every artifact ({file name: text}, in order; None declares a file that does not exist) and return the new HIMMEL-9848 row."""
+    def pending_artifacts(self, artifacts, keys=f'{KP}-9848'):
+        """Record one proof leg that declares every artifact ({file name: text}, in order; None declares a file that does not exist) and return the new row."""
         paths = [self.b / name for name in artifacts]
         for path, text in zip(paths, artifacts.values()):
             if text is None:
@@ -227,20 +229,20 @@ class ChiefDecision(unittest.TestCase):
                 path.write_text(text)
         self.evidence = paths[0]
         self.write(evidence=next(iter(artifacts.values())), keys=keys, tail=''.join(' evidence=' + str(path) for path in paths[1:]),
-                   stamp=self.module().requirements(self.mirror / 'HIMMEL-9848.md'))
+                   stamp=self.module().requirements(self.mirror / f'{KP}-9848.md'))
         self.run_record()
-        new = [r for r in self.rows() if r['op'] == 'add' and r.get('key') == 'HIMMEL-9848'][-1]
+        new = [r for r in self.rows() if r['op'] == 'add' and r.get('key') == f'{KP}-9848'][-1]
         self.change_decision(identity=new['identity'])
         return new
 
     def check(self, row):
-        data = {'key': 'HIMMEL-9848', 'description': self.requirements + '\n', 'status': 'Done', 'category': 'done'}
+        data = {'key': f'{KP}-9848', 'description': self.requirements + '\n', 'status': 'Done', 'category': 'done'}
         return subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--check', row['id'],
             '--decision', str(self.decision), '--current-stdin'], input=json.dumps(data), capture_output=True, text=True)
 
     def test_every_qualified_unmet_or_error_format_blocks_the_mechanical_close_check(self):
         good = self.evidence.read_text()
-        stamp = self.module().requirements(self.mirror / 'HIMMEL-9848.md')
+        stamp = self.module().requirements(self.mirror / f'{KP}-9848.md')
         self.write(stamp=stamp)
         for form in self.UNMET_FORMS:
             with self.subTest(form=form):
@@ -266,7 +268,7 @@ class ChiefDecision(unittest.TestCase):
 
     def test_a_failed_list_item_blocks_the_close_whatever_emphasis_or_code_marks_its_status_word(self):
         good = self.evidence.read_text()
-        self.write(stamp=self.module().requirements(self.mirror / 'HIMMEL-9848.md'))
+        self.write(stamp=self.module().requirements(self.mirror / f'{KP}-9848.md'))
         for item in self.EMPHASISED_FAILED_ITEMS:
             with self.subTest(item=item):
                 row = self.pending_with(good + item + '\n')
@@ -282,7 +284,7 @@ class ChiefDecision(unittest.TestCase):
 
     def test_an_unmet_word_first_after_the_last_colon_of_a_list_item_blocks_the_close(self):
         good = self.evidence.read_text()
-        self.write(stamp=self.module().requirements(self.mirror / 'HIMMEL-9848.md'))
+        self.write(stamp=self.module().requirements(self.mirror / f'{KP}-9848.md'))
         for item in self.LABELLED_UNMET_ITEMS:
             with self.subTest(item=item):
                 row = self.pending_with(good + item + '\n')
@@ -293,7 +295,7 @@ class ChiefDecision(unittest.TestCase):
 
     def test_a_met_word_or_a_colon_with_no_status_after_it_in_a_list_item_stays_closable(self):
         good = self.evidence.read_text()
-        self.write(stamp=self.module().requirements(self.mirror / 'HIMMEL-9848.md'))
+        self.write(stamp=self.module().requirements(self.mirror / f'{KP}-9848.md'))
         for item in ('- control two: MET', '- control two: *MET*', '- **Result:** MET', '- Result: `MET` (cited)', '1. Result: _MET_', '- Notes: all controls ran and none was skipped',
                      '- ran at 12:30: MET', '- see http://x/y: ok', '- path C:\\dir is fine', '- ERROR_CODE: documented', '- Result: ERROR_CODE documented', '- Result: OWED_ITEMS none'):
             with self.subTest(item=item):
@@ -305,7 +307,7 @@ class ChiefDecision(unittest.TestCase):
 
     def test_a_met_list_item_or_prose_beside_those_words_stays_closable_through_any_emphasis_or_code(self):
         good = self.evidence.read_text()
-        self.write(stamp=self.module().requirements(self.mirror / 'HIMMEL-9848.md'))
+        self.write(stamp=self.module().requirements(self.mirror / f'{KP}-9848.md'))
         for item in ('- MET control two', '- *MET* control two', '- _MET_ control two', '- `MET` control two', '- **MET** control two', '- __MET__ control two',
                      '1. `MET` control two', '- control two ran; *nothing* was skipped, no `errors`, nothing _failed_ and nothing OWED',
                      '- ERROR_CODE is documented', '- OWED_ITEMS: none'):
@@ -322,7 +324,7 @@ class ChiefDecision(unittest.TestCase):
 
     def test_a_list_item_that_starts_with_met_is_read_by_that_word_alone_through_the_real_check(self):
         good = self.evidence.read_text()
-        self.write(stamp=self.module().requirements(self.mirror / 'HIMMEL-9848.md'))
+        self.write(stamp=self.module().requirements(self.mirror / f'{KP}-9848.md'))
         for item in self.MET_ITEMS_WITH_DETAIL:
             with self.subTest(met=item):
                 row = self.pending_with(good + item + '\n')
@@ -343,7 +345,7 @@ class ChiefDecision(unittest.TestCase):
 
     def test_an_unmet_word_first_after_any_colon_of_a_list_item_blocks_the_close(self):
         good = self.evidence.read_text()
-        self.write(stamp=self.module().requirements(self.mirror / 'HIMMEL-9848.md'))
+        self.write(stamp=self.module().requirements(self.mirror / f'{KP}-9848.md'))
         for item in self.FURTHER_COLON_UNMET_ITEMS + ['- [ ] Result: NOT MET', '- ~~Result: NOT MET~~']:
             with self.subTest(item=item):
                 row = self.pending_with(good + item + '\n')
@@ -354,7 +356,7 @@ class ChiefDecision(unittest.TestCase):
 
     def test_a_status_that_is_not_the_first_thing_after_a_colon_stays_closable_through_the_real_check(self):
         good = self.evidence.read_text()
-        self.write(stamp=self.module().requirements(self.mirror / 'HIMMEL-9848.md'))
+        self.write(stamp=self.module().requirements(self.mirror / f'{KP}-9848.md'))
         for item in ('- Result: ok: then NOT MET later', '- Result: ok, then NOT MET: no RED', '- ran at 12:30 FAIL', '- 12:30 FAIL', '- time: 12:30 FAIL', '- see http://x/y NOT MET',
                      '- ran at 12:30: MET', '- see http://x/y: ok', '- path C:\\dir OWED', '- Result: MET (pending review)', '- Result: ERROR_CODE: documented'):
             with self.subTest(item=item):
@@ -366,7 +368,7 @@ class ChiefDecision(unittest.TestCase):
 
     def test_an_unmet_word_after_a_colon_is_read_whole_through_the_real_check(self):
         good = self.evidence.read_text()
-        self.write(stamp=self.module().requirements(self.mirror / 'HIMMEL-9848.md'))
+        self.write(stamp=self.module().requirements(self.mirror / f'{KP}-9848.md'))
         for item in ('- Result: failures 0', '- Note: failed-over to the standby', '- Result: skipping nothing', '- Result: FAILURES 0', '- Result: Failures: none',
                      '- Note: FAIL-CLOSED behaviour verified', '- Note: SKIP_CR is unset', '- Note: failover was tested'):
             with self.subTest(other_word=item):
@@ -386,7 +388,7 @@ class ChiefDecision(unittest.TestCase):
     def test_a_word_at_the_start_of_an_item_or_in_a_table_cell_is_still_read_by_its_beginning_through_the_real_check(self):
         sha = 'main=' + 'a'*40
         good = self.evidence.read_text()
-        self.write(stamp=self.module().requirements(self.mirror / 'HIMMEL-9848.md'))
+        self.write(stamp=self.module().requirements(self.mirror / f'{KP}-9848.md'))
         for item in ('- failures 3', '- skipping 2', '- FAILURES: 3', '- FAILURE x', '- failed-over to the standby'):
             with self.subTest(item=item):
                 row = self.pending_with(good + item + '\n')
@@ -409,7 +411,7 @@ class ChiefDecision(unittest.TestCase):
                                      ('a failed list item under a CLOSE verdict', good + '- **OWED** station check: needs the operator\n', 'unmet/skipped/error proof row'),
                                      ('an artifact that does not exist', None, 'No such file or directory')):
             with self.subTest(name):
-                row = self.pending_artifacts({'HIMMEL-9848-proof.md': good, 'station-control.md': other})
+                row = self.pending_artifacts({f'{KP}-9848-proof.md': good, 'station-control.md': other})
                 self.assertEqual(row['binding'], 'matched')
                 r = self.check(row)
                 self.assertNotEqual(r.returncode, 0, r.stdout)
@@ -418,7 +420,7 @@ class ChiefDecision(unittest.TestCase):
 
     def test_a_second_declared_artifact_that_passes_leaves_the_close_to_the_chief(self):
         good = self.evidence.read_text()
-        row = self.pending_artifacts({'HIMMEL-9848-proof.md': good, 'station-control.md': good.replace('| control |', '| station check |').replace('PASS yes', 'PASS station')})
+        row = self.pending_artifacts({f'{KP}-9848-proof.md': good, 'station-control.md': good.replace('| control |', '| station check |').replace('PASS yes', 'PASS station')})
         self.assertEqual(row['binding'], 'matched')
         self.assertNotIn('artifact-attribution-unvalidated', row['issues'])
         r = self.check(row)
@@ -426,14 +428,14 @@ class ChiefDecision(unittest.TestCase):
 
     def test_an_artifact_that_names_no_ticket_is_an_issue_that_refuses_when_several_tickets_are_declared(self):
         good = self.evidence.read_text()
-        tickets = 'HIMMEL-9848 HIMMEL-10220'
-        row = self.pending_artifacts({'HIMMEL-9848-proof.md': good, 'summary.md': good.replace('| control |', '| summary |')}, keys=tickets)
+        tickets = f'{KP}-9848 {KP}-10220'
+        row = self.pending_artifacts({f'{KP}-9848-proof.md': good, 'summary.md': good.replace('| control |', '| summary |')}, keys=tickets)
         self.assertEqual(row['binding'], 'matched')
         r = self.check(row)
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn('unbound/unresolved proof', r.stderr)
         self.assertIn('artifact-attribution-unvalidated', row['issues'])
-        row = self.pending_artifacts({'HIMMEL-9848-proof.md': good.replace('| control |', '| named control |'), 'HIMMEL-10220-proof.md': good}, keys=tickets)
+        row = self.pending_artifacts({f'{KP}-9848-proof.md': good.replace('| control |', '| named control |'), f'{KP}-10220-proof.md': good}, keys=tickets)
         self.assertNotIn('artifact-attribution-unvalidated', row['issues'])
         r = self.check(row)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -444,7 +446,7 @@ class ChiefDecision(unittest.TestCase):
     def test_an_unmet_word_in_emphasis_or_inline_code_blocks_the_close_in_a_table_with_no_status_column(self):
         sha = 'main=' + 'a'*40
         good = self.evidence.read_text()
-        self.write(stamp=self.module().requirements(self.mirror / 'HIMMEL-9848.md'))
+        self.write(stamp=self.module().requirements(self.mirror / f'{KP}-9848.md'))
         for shape, header in self.NO_STATUS_TABLES:
             for cell in self.MARKED_UNMET_CELLS:
                 with self.subTest(shape=shape, cell=cell):
@@ -457,7 +459,7 @@ class ChiefDecision(unittest.TestCase):
     def test_a_met_word_or_a_words_own_underscore_in_a_table_with_no_status_column_stays_closable_through_the_real_check(self):
         sha = 'main=' + 'a'*40
         good = self.evidence.read_text()
-        self.write(stamp=self.module().requirements(self.mirror / 'HIMMEL-9848.md'))
+        self.write(stamp=self.module().requirements(self.mirror / f'{KP}-9848.md'))
         for shape, header in self.NO_STATUS_TABLES:
             for cell in ('MET', '**MET**', '*MET*', '_MET_', '`MET`', '__MET__', 'ERROR_CODE', '_ERROR_CODE_', '`ERROR_CODE`', 'OWED_ITEMS'):
                 with self.subTest(shape=shape, cell=cell):
@@ -470,7 +472,7 @@ class ChiefDecision(unittest.TestCase):
     def test_a_table_with_a_status_column_is_judged_by_its_status_column_through_the_real_check(self):
         sha = 'main=' + 'a'*40
         good = self.evidence.read_text()
-        self.write(stamp=self.module().requirements(self.mirror / 'HIMMEL-9848.md'))
+        self.write(stamp=self.module().requirements(self.mirror / f'{KP}-9848.md'))
         for name, cell_status, cell_evidence, allowed in (('an emphasised unmet word in the status cell', '**NOT MET**', 'timed out', False),
                                                           ('a bare unmet word in the status cell', 'NOT MET', 'timed out', False),
                                                           ('an emphasised word in the evidence cell of a met row', 'MET', '**NOT MET** in the evidence text', True)):
@@ -536,7 +538,7 @@ class ChiefDecision(unittest.TestCase):
         r = self.decide('--check', description=self.changed() + '\n')
         self.assertNotEqual(r.returncode, 0)
         dry = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--settle', 'o1', '--decision', str(self.decision),
-                              '--current-stdin', '--dry-run'], input=json.dumps({'key': 'HIMMEL-9848', 'description': self.changed() + '\n', 'status': 'Done', 'category': 'done'}),
+                              '--current-stdin', '--dry-run'], input=json.dumps({'key': f'{KP}-9848', 'description': self.changed() + '\n', 'status': 'Done', 'category': 'done'}),
                              text=True, capture_output=True)
         self.assertNotEqual(dry.returncode, 0)
         self.assertEqual(self.reconciliations(), [])
@@ -558,7 +560,7 @@ class ChiefDecision(unittest.TestCase):
 
     def step(self, text, actor):
         return subprocess.check_output(['bash', str(HERE / 'owe.sh'), 'add', '--bucket', str(self.b),
-            '--chief', 'chief', '--kind', 'step', '--key', 'HIMMEL-9848', '--text', text,
+            '--chief', 'chief', '--kind', 'step', '--key', f'{KP}-9848', '--text', text,
             '--metadata', json.dumps({'actor': actor, 'action': 'next-step'})], text=True,
             env={**os.environ, 'OWE_NOW_EPOCH': '1794860000'}).strip()
 
@@ -620,13 +622,13 @@ class ChiefDecision(unittest.TestCase):
         self.assertEqual(self.closed_refs(), {code, 'o1'})
         self.assertEqual(len(self.rows()), 4)
 
-    def add_row(self, text, kind='step', actor='worker', key='HIMMEL-9848', action='next-step'):
+    def add_row(self, text, kind='step', actor='worker', key=f'{KP}-9848', action='next-step'):
         metadata = {'actor': actor, **({'action': action} if kind == 'step' else {})}
         return subprocess.check_output(['bash', str(HERE / 'owe.sh'), 'add', '--bucket', str(self.b),
             '--chief', 'chief', '--kind', kind, '--key', key, '--text', text, '--metadata', json.dumps(metadata)], text=True,
             env={**os.environ, 'OWE_NOW_EPOCH': '1794860000'}).strip()
 
-    def close_row(self, row_id, key='HIMMEL-9848'):
+    def close_row(self, row_id, key=f'{KP}-9848'):
         subprocess.check_call(['bash', str(HERE / 'owe.sh'), 'close', '--bucket', str(self.b), '--id', row_id, '--key', key])
 
     def open_ids(self):
@@ -658,7 +660,7 @@ class ChiefDecision(unittest.TestCase):
         self.assertIn(step, self.open_ids())
 
     def test_rows_that_are_not_an_open_remainder_of_this_ticket_do_not_block_a_close(self):
-        other_key = self.add_row('Implement an unrelated ticket', key='HIMMEL-10220')
+        other_key = self.add_row('Implement an unrelated ticket', key=f'{KP}-10220')
         done = self.add_row('Implement the finished slice')
         self.close_row(done)
         proof_step = self.add_row('Run the live proof', actor='proof')
@@ -731,7 +733,7 @@ class ChiefDecision(unittest.TestCase):
         return {'TICKET_STATUS_STATE_DIR': str(root / 'state'), 'NEXT_DISPATCH_GH_CMD': str(gh), 'MERGE_ROWS_GH': str(merged),
                 'GH_LOG': str(root / 'gh.log'), 'PR_BODY_DIR': str(root / 'bodies'), 'HOME': str(root / 'home')}
 
-    def merge(self, pr, contract='no', key='HIMMEL-9848', **extra):
+    def merge(self, pr, contract='no', key=f'{KP}-9848', **extra):
         row = {'ts': 't', 'event': 'merge', 'key': key, 'pr': str(pr), 'result': 'noop', **({'contract': contract} if contract else {}), **extra}
         with open(self.live / 'state' / 'status-events.jsonl', 'a') as log:
             log.write(json.dumps(row) + '\n')
@@ -881,7 +883,7 @@ class ChiefDecision(unittest.TestCase):
         steps = [row for row in self.rows() if row.get('capability') == 'remainder reconciliation']
         self.assertEqual(len(steps), 1)
         step = steps[0]
-        self.assertEqual((step['kind'], step['actor'], step['key'], step['source_id'], step['actual_status']), ('step', 'chief', 'HIMMEL-9848', 'o1', 'Done'))
+        self.assertEqual((step['kind'], step['actor'], step['key'], step['source_id'], step['actual_status']), ('step', 'chief', f'{KP}-9848', 'o1', 'Done'))
         self.assertEqual(body['reconciliation'], step['id'])
         self.assertIn('PR #77', step['text'])
         self.assertIn('implement X', step['text'])
@@ -923,9 +925,9 @@ class ChiefDecision(unittest.TestCase):
         mirror = nd / 'jira-mirror' / 'HIMMEL'
         mirror.mkdir(parents=True, exist_ok=True)
         (nd / 'jira-mirror' / 'HIMMEL.versions.tsv').write_text('v1.0.1\tfalse\t\n')
-        (mirror / 'HIMMEL-9848.md').write_text(
-            '---\nkey: "HIMMEL-9848"\ntype: "Task"\nstatus: "In Progress"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: []\n'
-            'parent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# HIMMEL-9848: parity fixture\n\n## Description\n\n'
+        (mirror / f'{KP}-9848.md').write_text(
+            f'---\nkey: "{KP}-9848"\ntype: "Task"\nstatus: "In Progress"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: []\n'
+            f'parent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# {KP}-9848: parity fixture\n\n## Description\n\n'
             'Edit scripts/lib/o1.sh.\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n')
         # git-env-ok: the fixture repository's git calls run with every GIT_* name dropped
         (nd / 'git').mkdir(exist_ok=True)
@@ -938,7 +940,7 @@ class ChiefDecision(unittest.TestCase):
         classify = nd / 'classify'
         classify.write_text('#!/usr/bin/env bash\nfor k in "$@"; do printf \'%s\\tLOCAL-NATIVE\\tstub\\n\' "$k"; done\n')
         classify.chmod(0o755)
-        leg = nd / 'HIMMEL-399-N1-live.md'
+        leg = nd / f'{KP}-399-N1-live.md'
         leg.write_text('> **Writes:** none named\n# live\n')
         (nd / 'fleet.json').write_text(json.dumps({'schema': 1, 'legs': [{'doc': str(leg), 'label': 'N1'}]}))
         (Path(env['TICKET_STATUS_STATE_DIR']) / 'workers').mkdir(exist_ok=True)
@@ -949,7 +951,7 @@ class ChiefDecision(unittest.TestCase):
         r = subprocess.run(['bash', str(HERE / 'next-dispatchable.sh'), '--workers-dir', str(Path(env['TICKET_STATUS_STATE_DIR']) / 'workers'),
                             '--workers-from', str(nd / 'fleet.json')], capture_output=True, text=True, env=run_env, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
-        rows = [line for line in r.stdout.splitlines() if 'HIMMEL-9848' in line and not line.startswith('#')]
+        rows = [line for line in r.stdout.splitlines() if f'{KP}-9848' in line and not line.startswith('#')]
         return rows, r.stdout
 
     def test_the_close_decision_and_the_dispatcher_agree_on_the_same_pull_requests(self):
@@ -965,7 +967,7 @@ class ChiefDecision(unittest.TestCase):
                     any(row.startswith('RESUME') and not row.endswith('\tproof') for row in rows)
                 self.assertEqual(close.returncode != 0, dispatcher_blocks, close.stderr + '\n' + out)
 
-    def close_command(self, step_id, key='HIMMEL-9848'):
+    def close_command(self, step_id, key=f'{KP}-9848'):
         return 'bash ' + str(HERE / 'owe.sh') + ' close --bucket ' + str(self.b) + ' --id ' + step_id + ' --key ' + key
 
     def test_the_refusal_names_each_open_step_with_its_actor_and_text_and_both_remedies(self):
@@ -1170,7 +1172,7 @@ class ChiefDecision(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_a_step_of_another_key_never_blocks_whatever_its_relation_to_this_one(self):
-        steps = [self.add_row('Implement an unrelated ticket', key=other) for other in ('HIMMEL-98', 'HIMMEL-98480', 'HIMMEL-9848X', 'HIMMEL-984', 'XHIMMEL-9848')]
+        steps = [self.add_row('Implement an unrelated ticket', key=other) for other in (f'{KP}-98', f'{KP}-98480', f'{KP}-9848X', f'{KP}-984', f'X{KP}-9848')]
         r = self.decide('--settle')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.open_ids(), set(steps))
@@ -1193,7 +1195,7 @@ class ChiefDecision(unittest.TestCase):
             self.assertFalse(body['closed'])
         steps = [row for row in self.rows() if row.get('capability') == 'remainder reconciliation']
         self.assertEqual(len(steps), 1)
-        self.assertEqual((steps[0]['kind'], steps[0]['actor'], steps[0]['key'], steps[0]['source_id']), ('step', 'chief', 'HIMMEL-9848', 'o1'))
+        self.assertEqual((steps[0]['kind'], steps[0]['actor'], steps[0]['key'], steps[0]['source_id']), ('step', 'chief', f'{KP}-9848', 'o1'))
         self.assertEqual(body['reconciliation'], steps[0]['id'])
         self.assertIn(step, steps[0]['text'])
         self.assertIn('Implement the missing accepted case', steps[0]['text'])
@@ -1271,13 +1273,13 @@ class ChiefDecision(unittest.TestCase):
         for number in ('', 'abc', None):
             with self.subTest(pr=number):
                 (self.live / 'state' / 'status-events.jsonl').write_text(
-                    json.dumps({'event': 'merge', 'key': 'HIMMEL-9848', 'contract': 'no', 'result': 'noop', **({} if number is None else {'pr': number})}) + '\n')
+                    json.dumps({'event': 'merge', 'key': f'{KP}-9848', 'contract': 'no', 'result': 'noop', **({} if number is None else {'pr': number})}) + '\n')
                 r = self.decide('--check', env=env)
                 self.assertNotEqual(r.returncode, 0, r.stdout)
                 self.assertIn('unreadable', r.stderr)
                 self.assertIn('no PR number', r.stderr)
         (self.live / 'state' / 'status-events.jsonl').write_text(
-            '{"event":"merge","key":"OTHER-1","contract":"no","result":"noop"}\n{"event":"merge","key":"HIMMEL-9848","contract":"yes","result":"noop"}\n')
+            f'{{"event":"merge","key":"OTHER-1","contract":"no","result":"noop"}}\n{{"event":"merge","key":"{KP}-9848","contract":"yes","result":"noop"}}\n')
         self.assertEqual(self.decide('--check', env=env).returncode, 0)
 
     def test_a_reconciliation_step_closed_with_the_remainder_open_is_replaced_by_a_new_open_one(self):
@@ -1326,7 +1328,7 @@ class ChiefDecision(unittest.TestCase):
         module = self.module()
         os.environ['TICKET_STATUS_STATE_DIR'] = env['TICKET_STATUS_STATE_DIR']
         with mock.patch.object(module.subprocess, 'run', side_effect=subprocess.TimeoutExpired('merge-rows-effective', 1)):
-            blocking, unreadable = module.live_remainder('HIMMEL-9848')
+            blocking, unreadable = module.live_remainder(f'{KP}-9848')
         self.assertEqual(blocking, [])
         self.assertIn('status log', unreadable[0])
         self.assertIn('unreadable', unreadable[0])
@@ -1390,12 +1392,12 @@ class ChiefDecision(unittest.TestCase):
         return env
 
     def routed_remainder(self, env):
-        r = subprocess.run(['python3', '-I', '-c', self.ROUTED_DRIVER, str(self.validator), 'HIMMEL-9848'], capture_output=True, text=True, timeout=30, env=env)
+        r = subprocess.run(['python3', '-I', '-c', self.ROUTED_DRIVER, str(self.validator), f'{KP}-9848'], capture_output=True, text=True, timeout=30, env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
 
     def routed_check(self, env):
-        data = {'key': 'HIMMEL-9848', 'description': self.requirements + '\n', 'status': 'Done', 'category': 'done'}
+        data = {'key': f'{KP}-9848', 'description': self.requirements + '\n', 'status': 'Done', 'category': 'done'}
         return subprocess.run(['python3', '-I', str(self.validator), '--bucket', str(self.b), '--check', 'o1', '--decision', str(self.decision), '--current-stdin'],
                               input=json.dumps(data), text=True, capture_output=True, timeout=30, env={**env, 'PROOF_OWE_BIN': str(HERE / 'owe.sh')})
 
@@ -1492,10 +1494,10 @@ class ChiefDecision(unittest.TestCase):
     def test_a_document_with_a_proof_table_and_a_ticket_status_table_is_read_table_by_table(self):
         sha = 'main=' + 'a'*40
         proof = '| row | Result | Sha | Evidence |\n|---|---|---|---|\n| one | MET | ' + sha + ' | PASS yes |\n| two | MET | ' + sha + ' | ok |\n'
-        tickets = '| ticket | Status |\n|---|---|\n| HIMMEL-1 | To Do |\n| HIMMEL-2 | In Progress |\n| HIMMEL-3 | Done |\n'
+        tickets = f'| ticket | Status |\n|---|---|\n| {KP}-1 | To Do |\n| {KP}-2 | In Progress |\n| {KP}-3 | Done |\n'
         self.assertFalse(self.unmet(proof + '\nThe tickets named above:\n\n' + tickets + 'VERDICT CLOSE\n'))
         self.assertTrue(self.unmet(proof.replace('| two | MET |', '| two | MET (cited) |') + '\n' + tickets))
-        self.assertTrue(self.unmet(proof + '\n' + tickets.replace('| HIMMEL-2 | In Progress |', '| HIMMEL-2 | MET |')))
+        self.assertTrue(self.unmet(proof + '\n' + tickets.replace(f'| {KP}-2 | In Progress |', f'| {KP}-2 | MET |')))
 
     def test_a_table_written_without_leading_pipes_is_read_as_a_table(self):
         sha = 'main=' + 'a'*40
@@ -1555,7 +1557,7 @@ class ChiefDecision(unittest.TestCase):
     def test_a_status_log_line_that_names_the_key_and_is_not_json_is_could_not_read(self):
         env = self.world()
         log = self.live / 'state' / 'status-events.jsonl'
-        log.write_text('{"event":"merge","key":"HIMMEL-9848","pr":"77","contract":"no","res')  # torn by a killed writer
+        log.write_text(f'{{"event":"merge","key":"{KP}-9848","pr":"77","contract":"no","res')  # torn by a killed writer
         self.body(77, self.CODE)
         r = self.decide('--check', env=env)
         self.assertNotEqual(r.returncode, 0, r.stdout)
@@ -1604,7 +1606,7 @@ class ChiefDecision(unittest.TestCase):
         flag = self.b / 'armed'
         writer = self.b / 'close-on-add.sh'
         writer.write_text('#!/bin/bash\nif [ "$1" = add ] && [ -e ' + str(flag) + ' ] && [ ! -e ' + str(flag) + '.done ]; then : > ' + str(flag) + '.done\n'
-                          '  bash ' + str(HERE / 'owe.sh') + ' close --bucket ' + str(self.b) + ' --id ' + first + ' --key HIMMEL-9848 >/dev/null\nfi\n'
+                          '  bash ' + str(HERE / 'owe.sh') + ' close --bucket ' + str(self.b) + ' --id ' + first + f' --key {KP}-9848 >/dev/null\nfi\n'
                           'exec bash ' + str(HERE / 'owe.sh') + ' "$@"\n')
         flag.write_text('')
         r = self.decide('--settle', env={**env, 'PROOF_OWE_BIN': str(writer)})
@@ -1613,7 +1615,7 @@ class ChiefDecision(unittest.TestCase):
         self.assertIn('PR #77', r.stderr)
 
     def owe_add_step(self, text, source_id):
-        return subprocess.check_output(['bash', str(HERE / 'owe.sh'), 'add', '--bucket', str(self.b), '--chief', 'chief', '--kind', 'step', '--key', 'HIMMEL-9848',
+        return subprocess.check_output(['bash', str(HERE / 'owe.sh'), 'add', '--bucket', str(self.b), '--chief', 'chief', '--kind', 'step', '--key', f'{KP}-9848',
             '--text', text, '--metadata', json.dumps({'actor': 'chief', 'action': 'next-step', 'capability': 'remainder reconciliation', 'source_id': source_id})],
             text=True, env={**os.environ, 'OWE_NOW_EPOCH': '1794860000'}).strip()
 
@@ -1674,7 +1676,7 @@ class ChiefDecision(unittest.TestCase):
         self.partial(77, self.OWED_PROOF)
         armed = self.live / 'armed'
         (self.live / 'gh').write_text('#!/usr/bin/env bash\n[ -e "' + str(armed) + '" ] && bash ' + str(HERE / 'owe.sh') + ' add --bucket ' + str(self.b) +
-                                      ' --chief chief --kind step --key HIMMEL-9848 --text "Implement the late accepted case" '
+                                      f' --chief chief --kind step --key {KP}-9848 --text "Implement the late accepted case" '
                                       '--metadata \'{"actor":"worker","action":"next-step"}\' >/dev/null\ncat "$PR_BODY_DIR/$3"\nexit 0\n')
         self.assertEqual(self.decide('--check', env=env).returncode, 0)
         armed.write_text('')
@@ -1729,7 +1731,7 @@ class ChiefDecision(unittest.TestCase):
 
     def replay(self, label):
         return subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--label', label, '--message-stdin', '--mirror', str(self.mirror)],
-                              input='- 10:00 WRAPPED — proof HIMMEL-9848 verdict=CLOSE evidence=' + str(self.evidence) + '\n', text=True, capture_output=True)
+                              input=f'- 10:00 WRAPPED — proof {KP}-9848 verdict=CLOSE evidence=' + str(self.evidence) + '\n', text=True, capture_output=True)
 
     def test_a_replay_with_the_brief_gone_returns_the_stored_validation(self):
         stored = self.rows()[0]
@@ -1740,7 +1742,7 @@ class ChiefDecision(unittest.TestCase):
                     self.doc.unlink()
                 r = self.replay(label)
                 self.assertEqual(r.returncode, 0, r.stderr)
-                self.assertEqual(r.stdout.strip(), 'PROOF-RECORDED HIMMEL-9848 ' + stored['id'])
+                self.assertEqual(r.stdout.strip(), f'PROOF-RECORDED {KP}-9848 ' + stored['id'])
                 self.assertEqual([row['id'] for row in self.rows() if row['op'] == 'add'], [stored['id']])
 
 

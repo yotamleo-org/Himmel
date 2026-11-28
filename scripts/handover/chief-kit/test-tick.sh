@@ -16,14 +16,16 @@
 # exercises that platform-specific script.
 # shellcheck disable=SC2015  # `[ cond ] && pass || fail`: pass() cannot fail, so A && B || C is if-then-else here
 # shellcheck disable=SC2153  # REPO is exported by the sourced tick-test-fixture.sh
+# shellcheck disable=SC2059
 set -uo pipefail
 KP=HIMMEL
+kpsub() { sed "s/@@KP@@/$KP/g" "$1" > "$1.kp" && cat "$1.kp" > "$1"; rm -f "$1.kp"; }
 
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 leak_home="$(mktemp -d "${TMPDIR:-/tmp}/tick-leak-home.XXXXXX")" || exit 1
 mkdir -p "$leak_home/.himmel/state/holds"
-printf '2026-01-01T00:00:00Z\tdeny\tseed\tHIMMEL-1\tHIMMEL-2\n' > "$leak_home/.himmel/state/holds/events.log"
+printf '2026-01-01T00:00:00Z\tdeny\tseed\t'"$KP"'-1\t'"$KP"'-2\n' > "$leak_home/.himmel/state/holds/events.log"
 cp "$leak_home/.himmel/state/holds/events.log" "$leak_home/events.before"
 export HOME="$leak_home"
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
@@ -42,12 +44,12 @@ fi
 rm -rf "$leak_home"
 idle_held_cases() (
     local stamp out fresh idle1 idle2 idle3 rc wakes
-    export WORKERS=HIMMEL-111-legN61
+    export WORKERS=$KP-111-legN61
     export STUB_FLEET_LINE='bank-preflight: FLEET native=1 claudex=0 openrouter=0 reserved=0 total=1/1'
     export HIMMEL_CLASSIFIER_DENIALS_LOG="$W/idle-denials.jsonl"
     mk_pgrep_x "$W/bin" 101
     stamp="$(date -u -d '1 minute ago' +%Y-%m-%dT%H:%M:%SZ)"
-    printf '{"type":"custom-title","customTitle":"HIMMEL-111-legN61"}\n{"type":"user","timestamp":"%s","message":{"content":[]}}\n' "$stamp" > "$TICK_PROJECTS_DIR/p/idle.jsonl"
+    printf '{"type":"custom-title","customTitle":"'"$KP"'-111-legN61"}\n{"type":"user","timestamp":"%s","message":{"content":[]}}\n' "$stamp" > "$TICK_PROJECTS_DIR/p/idle.jsonl"
     fresh="$(bash "$SUT")"
     contains 'recent activity keeps a held lock FRESH' "$fresh" 'workers=N61:FRESH'
     stamp="$(date -u -d '46 minutes ago' +%Y-%m-%dT%H:%M:%SZ)"
@@ -101,7 +103,7 @@ idle_held_cases() (
     out="$(bash "$SUT")"
     contains 'malformed middle activity evidence leaves a held lock FRESH' "$out" 'workers=N61:FRESH'
     contains 'malformed middle rows preserve the existing cachettl advisory' "$out" ' cachettl=N61'
-    printf '{"type":"custom-title","customTitle":"HIMMEL-111-legN61"}\n{"type":"assistant","timestamp":"%s","message":{"content":["text",null,7,{"type":"text","text":"done"}]}}\n{"type":"user","timestamp":"%s","message":{"content":["text",null,7]}}\n' "$stamp" "$stamp" > "$TICK_PROJECTS_DIR/p/idle.jsonl"
+    printf '{"type":"custom-title","customTitle":"'"$KP"'-111-legN61"}\n{"type":"assistant","timestamp":"%s","message":{"content":["text",null,7,{"type":"text","text":"done"}]}}\n{"type":"user","timestamp":"%s","message":{"content":["text",null,7]}}\n' "$stamp" "$stamp" > "$TICK_PROJECTS_DIR/p/idle.jsonl"
     out="$(bash "$SUT")"
     contains 'non-object content elements do not hide an idle held worker' "$out" 'workers=N61:IDLE-HELD'
     contains 'non-object content elements preserve the existing cachettl advisory' "$out" ' cachettl=N61'
@@ -153,7 +155,7 @@ fi
 cachettl_cases() (
     local stamp out verbose_out scans
     stamp="$(date -u -d '55 minutes ago' +%Y-%m-%dT%H:%M:%SZ)"
-    printf '{"type":"custom-title","customTitle":"HIMMEL-111-legN61"}\n{"type":"assistant","timestamp":"%s"}\n' "$stamp" > "$TICK_PROJECTS_DIR/p/cache.jsonl"
+    printf '{"type":"custom-title","customTitle":"'"$KP"'-111-legN61"}\n{"type":"assistant","timestamp":"%s"}\n' "$stamp" > "$TICK_PROJECTS_DIR/p/cache.jsonl"
     out="$(bash "$SUT")"
     contains 'an idle 55-minute worker is listed in cachettl' "$out" ' cachettl=N61'
     verbose_out="$(bash "$SUT" --verbose)"
@@ -179,8 +181,8 @@ cachettl_cases() (
     out="$(bash "$SUT")"
     not_contains 'a nonterminal notification leaves its wait armed' "$out" ' cachettl='
     printf '{"type":"user","timestamp":"%s","message":{"content":"<task-notification><task-id>wait-2</task-id><status>failed</status></task-notification>"}}\n' "$stamp" >> "$TICK_PROJECTS_DIR/p/cache.jsonl"
-    printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/HIMMEL-6532-N1-other.md"
-    printf '{"type":"custom-title","customTitle":"HIMMEL-6532-N1-other"}\n{"type":"assistant","timestamp":"%s"}\n' "$stamp" > "$TICK_PROJECTS_DIR/p/other.jsonl"
+    printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/${KP}-6532-N1-other.md"
+    printf '{"type":"custom-title","customTitle":"'"$KP"'-6532-N1-other"}\n{"type":"assistant","timestamp":"%s"}\n' "$stamp" > "$TICK_PROJECTS_DIR/p/other.jsonl"
     out="$(WORKERS="$KP-111-legN61 $KP-6532-N1-other" bash "$SUT")"
     contains 'multiple idle workers are comma joined after terminal notifications' "$out" ' cachettl=N61,N1'
     mkdir -p "$W/grepshim"
@@ -188,7 +190,7 @@ cachettl_cases() (
     printf '#!/bin/sh\ncase "$*" in *customTitle*) echo x >> "$GREP_COUNT_FILE" ;; esac\nexec "%s" "$@"\n' "$(command -v grep)" > "$W/grepshim/grep"
     chmod +x "$W/grepshim/grep"
     : > "$W/grepshim/count"
-    two_workers='HIMMEL-111-legN61 HIMMEL-6532-N1-other'
+    two_workers=''"$KP"'-111-legN61 '"$KP"'-6532-N1-other'
     out="$(WORKERS="$two_workers" PATH="$W/grepshim:$PATH" GREP_COUNT_FILE="$W/grepshim/count" bash "$SUT")"
     contains 'the shared transcript index still lists both idle workers' "$out" ' cachettl=N61,N1'
     scans="$(wc -l < "$W/grepshim/count" | tr -d ' ')"
@@ -196,7 +198,7 @@ cachettl_cases() (
     touch -d '25 hours ago' "$TICK_PROJECTS_DIR/p/cache.jsonl"
     out="$(bash "$SUT")"
     not_contains 'a matching transcript older than the search window is ignored' "$out" ' cachettl='
-    rm -f "$TICK_PROJECTS_DIR/p/cache.jsonl" "$TICK_PROJECTS_DIR/p/other.jsonl" "$W/handover/HIMMEL-6532-N1-other.md"
+    rm -f "$TICK_PROJECTS_DIR/p/cache.jsonl" "$TICK_PROJECTS_DIR/p/other.jsonl" "$W/handover/${KP}-6532-N1-other.md"
     out="$(bash "$SUT")"
     not_contains 'a missing transcript never invents an idle worker' "$out" ' cachettl='
     [ "$fails" -eq 0 ]
@@ -500,16 +502,16 @@ not_contains 'D9 a project chief with a failed read gets no dependabot=' "$dep_p
 
 mkdir -p "$W/cloudbucket"
 printf '%s\n' '# chief' > "$W/cloudbucket/chief.md"
-printf '%s\t%s\t%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" HIMMEL-999 session_x 'claude --teleport session_x' > "$W/cloudbucket/cloud-sessions.tsv"
+printf '%s\t%s\t%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" $KP-999 session_x 'claude --teleport session_x' > "$W/cloudbucket/cloud-sessions.tsv"
 cloud_own_out="$(STUB_PR_ROWS="$rows_5542" bash "$SUT" --doc "$W/cloudbucket/chief.md")"
 not_contains 'a PR whose ticket has a live cloud session is not unowned' "$cloud_own_out" '#3002:'
-printf '%s\t%s\t%s\t%s\n' "$(date -d '60 hours ago' +%Y-%m-%dT%H:%M:%S)" HIMMEL-999 session_x 'claude --teleport session_x' > "$W/cloudbucket/cloud-sessions.tsv"  # gnu-ok: Linux-only kit
+printf '%s\t%s\t%s\t%s\n' "$(date -d '60 hours ago' +%Y-%m-%dT%H:%M:%S)" $KP-999 session_x 'claude --teleport session_x' > "$W/cloudbucket/cloud-sessions.tsv"  # gnu-ok: Linux-only kit
 out="$(STUB_PR_ROWS="$rows_5542" bash "$SUT" --doc "$W/cloudbucket/chief.md")"
 not_contains '10378 T1: a cloud session 60 hours old still owns its PR' "$out" '#3002:'
-printf '%s\t%s\t%s\t%s\n' garbage HIMMEL-999 session_x 'claude --teleport session_x' > "$W/cloudbucket/cloud-sessions.tsv"
+printf '%s\t%s\t%s\t%s\n' garbage $KP-999 session_x 'claude --teleport session_x' > "$W/cloudbucket/cloud-sessions.tsv"
 out="$(STUB_PR_ROWS="$rows_5542" bash "$SUT" --doc "$W/cloudbucket/chief.md")"
 not_contains '10378 T2: a cloud row whose time does not parse still owns its PR' "$out" '#3002:'
-printf '%s\t%s\t%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" HIMMEL-999-probe session_x 'claude --teleport session_x' > "$W/cloudbucket/cloud-sessions.tsv"
+printf '%s\t%s\t%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" $KP-999-probe session_x 'claude --teleport session_x' > "$W/cloudbucket/cloud-sessions.tsv"
 out="$(STUB_PR_ROWS="$rows_5542" bash "$SUT" --doc "$W/cloudbucket/chief.md")"
 contains '10378 T3: control: a row whose key field is not a key owns nothing' "$out" 'unowned-prs=#3002:'
 
@@ -527,23 +529,23 @@ held_out="$(STUB_PR_ROWS="$rows_5542" held_tick)"
 contains '10716 a HELD entry with a trigger and no resume doc reads as unowned in tick.sh' "$held_out" 'unowned-prs=#3002:125m'
 held_doc "#3001 HELD waits on 3002 wake=pr:3002 resume=/h/r.md"
 contains '10716 a blocker PR named in an armed entry prose stays unowned in tick.sh' "$(STUB_PR_ROWS="$rows_5542" held_tick)" 'unowned-prs=#3002:125m'
-held_doc "#3002 HELD wake=pr:3001 resume=/h/HIMMEL-999-N1-RESUME.md"
+held_doc "#3002 HELD wake=pr:3001 resume=/h/${KP}-999-N1-RESUME.md"
 held_out="$(STUB_PR_ROWS="$rows_5542" held_tick)"
 not_contains '10716 a HELD entry with a trigger and a resume doc is not unowned' "$held_out" '#3002:125m'
 contains '10716 a trigger PR still open has not fired: relaunch=none' "$held_out" ' relaunch=none '
-held_doc "#3002 HELD wake=pr:2999 resume=/h/HIMMEL-999-N1-RESUME.md"
+held_doc "#3002 HELD wake=pr:2999 resume=/h/${KP}-999-N1-RESUME.md"
 held_out="$(STUB_PR_ROWS="$rows_5542" held_tick)"
-contains '10716 a trigger PR no longer open fires: relaunch names the PR and its resume doc' "$held_out" ' relaunch=#3002:/h/HIMMEL-999-N1-RESUME.md '
+contains '10716 a trigger PR no longer open fires: relaunch names the PR and its resume doc' "$held_out" ' relaunch=#3002:/h/'"$KP"'-999-N1-RESUME.md '
 not_contains '10716 a fired entry is still not unowned' "$held_out" '#3002:125m'
 contains '10716 a failed PR read is relaunch=?, never a fired trigger' "$(STUB_PR_FAIL=1 held_tick)" ' relaunch=? '
-held_doc "#3002 HELD wake=done:HIMMEL-50 resume=/h/r.md"
-printf -- '---\nstatusCategory: "In Progress"\n---\n' > "$W/held-mirror/HIMMEL-50.md"
+held_doc "#3002 HELD wake=done:${KP}-50 resume=/h/r.md"
+printf -- '---\nstatusCategory: "In Progress"\n---\n' > "$W/held-mirror/${KP}-50.md"
 contains '10716 a trigger ticket not Done has not fired' "$(STUB_PR_ROWS="$rows_5542" held_tick)" ' relaunch=none '
-printf -- '---\nstatusCategory: "Done"\n---\n' > "$W/held-mirror/HIMMEL-50.md"
+printf -- '---\nstatusCategory: "Done"\n---\n' > "$W/held-mirror/${KP}-50.md"
 contains '10716 a trigger ticket Done in the mirror fires' "$(STUB_PR_ROWS="$rows_5542" held_tick)" ' relaunch=#3002:/h/r.md '
-rm -f "$W/held-mirror/HIMMEL-50.md"
+rm -f "$W/held-mirror/${KP}-50.md"
 contains '10716 a trigger ticket the mirror cannot read is relaunch=?' "$(STUB_PR_ROWS="$rows_5542" held_tick)" ' relaunch=? '
-held_doc "#3002 HELD wake=pr:2999 resume=/h/r.md | #3006 HELD wake=done:HIMMEL-51 resume=/h/s.md"
+held_doc "#3002 HELD wake=pr:2999 resume=/h/r.md | #3006 HELD wake=done:${KP}-51 resume=/h/s.md"
 contains '10716 an unreadable trigger keeps the fired entries and adds ?' "$(STUB_PR_ROWS="$rows_5542" held_tick)" ' relaunch=#3002:/h/r.md,? '
 held_doc "#3002 HELD wake=file:$W/heldbucket/decision.txt resume=/h/r.md"
 contains '10716 a decision file not yet present has not fired' "$(STUB_PR_ROWS="$rows_5542" held_tick)" ' relaunch=none '
@@ -579,8 +581,8 @@ else
 fi
 
 fm="$W/handover/chief.fleet.json"
-fm_n61="$W/handover/HIMMEL-111-legN61.md"
-fm_n65="$W/handover/HIMMEL-222-legN65.md"
+fm_n61="$W/handover/${KP}-111-legN61.md"
+fm_n65="$W/handover/${KP}-222-legN65.md"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N61"},{"doc":"%s","label":"N65"}]}\n' "$fm_n61" "$fm_n65" > "$fm"
 from_out="$(WORKERS='' bash "$SUT" --workers-from "$fm")"; from_rc=$?
 argv_out="$(WORKERS='' bash "$SUT" --workers "$fm_n61 $fm_n65")"; argv_rc=$?
@@ -612,7 +614,7 @@ else
 fi
 rm -f "$fm"
 
-lk_doc="$W/handover/HIMMEL-4869-N90-pilot.md"
+lk_doc="$W/handover/${KP}-4869-N90-pilot.md"
 printf '%s\n' '# pilot row' '- LIVE — working' > "$lk_doc"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N61","lane":"native"},{"doc":"%s","label":"N90","lane":"deepseek","lockless":true}]}\n' "$fm_n61" "$lk_doc" > "$fm"
 lk_out="$(WORKERS='' bash "$SUT" --workers-from "$fm")"
@@ -626,11 +628,11 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N61"},{"doc":"%s","label":"N
 contains 'a row without the lockless key is still judged by its lock' "$(WORKERS='' bash "$SUT" --workers-from "$fm")" ' workers=N61:FRESH,N90:WRAPPED '
 rm -f "$fm" "$lk_doc"
 
-md_real="$W/handover/HIMMEL-10257-BL1a-pilot-2026-11-23.md"
+md_real="$W/handover/${KP}-10257-BL1a-pilot-2026-11-23.md"
 md_gone="${md_real%.md}-RESUME.md"
 md_lreal="${md_real##*/}"; md_lreal="${md_lreal%.md}"
 md_lgone="$md_lreal-RESUME"
-md_lclosed="HIMMEL-10258-BH4a-closed-2026-11-23"
+md_lclosed="${KP}-10258-BH4a-closed-2026-11-23"
 printf '%s\n' '# BL1a' '- READY 5793 GREEN' > "$md_real"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N61"},{"doc":"%s","label":"BL1a"}]}\n' "$fm_n61" "$md_gone" > "$fm"
 md_out="$(WORKERS='' bash "$SUT" --workers-from "$fm" 2>/dev/null)"
@@ -679,7 +681,7 @@ if [ "$rc" -eq 0 ]; then pass 'livestate=unknown run exits 0'; else fail "livest
 contains 'a doc with no Live state section reports unknown, not ok' "$no_section_out" 'livestate=unknown'
 
 kdoc="$W/handover/HIMMEL-nextleg-2026-09-20K-chief.md"
-n61doc="$W/handover/HIMMEL-111-legN61.md"
+n61doc="$W/handover/${KP}-111-legN61.md"
 # shellcheck disable=SC2016  # backtick worker span, literal fixture text
 printf '%s\n' '# K' '' '## Live state' '' \
     'workers: `N61:J-N61-0a1b2c:tok-61:111`' 'queue: none' 'last GO: none' 'acked: none' > "$kdoc"
@@ -779,13 +781,14 @@ cat > "$W/bin-lossy/ps" <<'STUB'
 case "$*" in
   "-ww -o pid=,args= -p "*)
     printf '%s\n' \
-      '101 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-111-legN61 work' \
-      '102 claude --model claude-opus-5 --autocompact 200000 -n LUNA-222-legN9 work' \
+      '101 claude --model claude-sonnet-5 --autocompact 200000 -n @@KP@@-111-legN61 work' \
+      '102 claude --model claude-opus-5 --autocompact 200000 -n @@KP@@-222-legN9 work' \
       '103 claude --model claude-sonnet-5 -n HIMMEL-next-chief work'
     ;;
   *) exit 1 ;;
 esac
 STUB
+kpsub "$W/bin-lossy/ps"
 chmod +x "$W/bin-lossy/ps"
 lossy_out="$(CLAUDE_SESSIONS_PROC="$W/no-such-proc" PATH="$W/bin-lossy:$PATH" bash "$SUT")"
 contains 'the /proc-absent fallback still counts the dispatched worker' "$lossy_out" 'procs=1'
@@ -822,23 +825,23 @@ esac
 healthy_empty_out="$(bash "$SUT" --workers '')"
 contains 'a healthy, census-confirmed empty fleet still reads workers=none' "$healthy_empty_out" 'workers=none'
 
-mkcmdline 104 claude -n HIMMEL-444-legN70 work
+mkcmdline 104 claude -n $KP-444-legN70 work
 mk_pgrep_x "$W/bin-nomodel" 101 104
 nomodel_out="$(PATH="$W/bin-nomodel:$PATH" bash "$SUT" --workers "$KP-111-legN61 $KP-444-legN70")"
 contains 'a worker with no --model token buckets as unknown, not dropped' "$nomodel_out" 'models=sonnet:1,unknown:1'
 
 mkcmdline 105 claude --settings /run/user/1000/himmel-chief/x/y.leg-settings.json \
     --append-system-prompt-file /run/user/1000/himmel-chief/x/worker-preface.md \
-    --model claude-sonnet-5 -n HIMMEL-333-foo-legN7-2026-01-01 work
+    --model claude-sonnet-5 -n $KP-333-foo-legN7-2026-01-01 work
 mk_pgrep_x "$W/bin-profile" 103 105
 profile_out="$(PATH="$W/bin-profile:$PATH" bash "$SUT" --workers "$KP-333-foo-legN7-2026-01-01")"
 contains 'a --profile worker is counted in procs=' "$profile_out" 'procs=1'
 contains 'a --profile worker is bucketed in models=' "$profile_out" 'models=sonnet:1'
 
-mkcmdline 106 claude --model claude-sonnet-5 --autocompact auto -n HIMMEL-111-legN61 work
+mkcmdline 106 claude --model claude-sonnet-5 --autocompact auto -n $KP-111-legN61 work
 mk_pgrep_x "$W/bin-drift" 106
 drift_out="$(PATH="$W/bin-drift:$PATH" bash "$SUT" --workers "$KP-111-legN61")"
-contains 'a drifted worker surfaces in ceiling=' "$drift_out" 'ceiling=DRIFT:HIMMEL-111-legN61'
+contains 'a drifted worker surfaces in ceiling=' "$drift_out" 'ceiling=DRIFT:'"$KP"'-111-legN61'
 
 mkcmdline 107 claude --model claude-sonnet-5 --autocompact auto \
     -n HIMMEL-nextleg-2026-09-13Z-chief \
@@ -859,7 +862,7 @@ esac
 if [ "$(id -u)" = "0" ]; then
     printf 'SKIP - unreadable-cmdline case cannot be simulated as root (chmod 000 is still readable to root)\n'
 else
-    mkcmdline 199 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-888-legN102 work
+    mkcmdline 199 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-888-legN102 work
     chmod 000 "$W/proc/199/cmdline"
     if [ -r "$W/proc/199/cmdline" ]; then
         printf 'SKIP - unreadable-cmdline case: chmod 000 did not remove read access here\n'
@@ -872,7 +875,7 @@ else
     fi
 fi
 
-rm -f "$W/handover/HIMMEL-222-legN65.md"
+rm -f "$W/handover/${KP}-222-legN65.md"
 out="$(FILL_STALE=1 bash "$SUT" --workers "$KP-111-legN61 $KP-333-legN66" 2>"$W/notfound-stderr.txt")"; rc=$?
 if [ "$rc" -eq 0 ]; then
     pass 'missing worker document is tolerated'
@@ -906,11 +909,11 @@ contains '--burn leaves a worker with no cost-eq unmarked' "$budget_out" 'N61:74
 case "$noburn_out" in *'!SOFT'*|*'!HARD'*) fail 'a budget mark appears without --burn' ;; *) pass 'no budget mark without --burn' ;; esac
 contains '--verbose --burn labels the burn line' "$(bash "$SUT" --verbose --burn --workers "$KP-111-legN61")" 'worker-session burn (first-turn/avg-ctx): N61:74.3k/128.1k'
 
-mkcmdline 110 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3144-N1-chief-idle-guard work
-mkcmdline 111 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3143-N2-merge-jira-optin work
+mkcmdline 110 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-3144-N1-chief-idle-guard work
+mkcmdline 111 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-3143-N2-merge-jira-optin work
 mk_pgrep_x "$W/bin-conv" 110 111
-printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/HIMMEL-3144-N1-chief-idle-guard.md"
-printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/HIMMEL-3143-N2-merge-jira-optin.md"
+printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/${KP}-3144-N1-chief-idle-guard.md"
+printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/${KP}-3143-N2-merge-jira-optin.md"
 # shellcheck disable=SC2016  # backtick worker span, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `N1:nonce1:tok1:110`, `N2:nonce2:tok2:111`' 'queue: none' 'last GO: none' 'acked: none' \
@@ -950,7 +953,7 @@ case "$no_workers_out" in
     *) pass 'no --workers must not render procs=0' ;;
 esac
 
-launch_log="$W/chief-work/chain/HIMMEL-9-N1-x.launch.log"
+launch_log="$W/chief-work/chain/${KP}-9-N1-x.launch.log"
 : > "$launch_log"; touch -d '2 hours ago' "$launch_log"
 old_out="$(bash "$SUT")"
 contains 'fleet=<live>/<cap> comes from the bank-preflight census' "$old_out" 'fleet=1/8'
@@ -985,7 +988,7 @@ rm -f "$launch_log"
 none_out="$(bash "$SUT")"
 contains 'no launch log at all counts as no recent dispatch' "$none_out" 'capacity=UNDERFILLED:7'
 mkdir -p "$W/xdg/himmel-chief/chain"
-: > "$W/xdg/himmel-chief/chain/HIMMEL-9-N1-x.launch.log"
+: > "$W/xdg/himmel-chief/chain/${KP}-9-N1-x.launch.log"
 xdg_out="$(env -u TICK_LAUNCH_DIR XDG_RUNTIME_DIR="$W/xdg" bash "$SUT")"
 contains 'the default launch dir is XDG_RUNTIME_DIR/himmel-chief' "$xdg_out" 'capacity=ok'
 verbose_cap="$(bash "$SUT" --verbose)"
@@ -997,8 +1000,8 @@ case "$burn_cap" in
     *) fail "fleet=/capacity= not appended last under --burn (out='$burn_cap')" ;;
 esac
 
-mkcmdline 108 claude --settings /run/user/1000/himmel-chief/x/HIMMEL-555-N41-thing.leg-settings.json \
-    --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-555-N41-thing work
+mkcmdline 108 claude --settings /run/user/1000/himmel-chief/x/$KP-555-N41-thing.leg-settings.json \
+    --model claude-sonnet-5 --autocompact 200000 -n $KP-555-N41-thing work
 mk_pgrep_x "$W/bin-dated" 108
 dated_out="$(PATH="$W/bin-dated:$PATH" bash "$SUT" --workers "$KP-555-N41-thing-2026-09-18")"
 contains 'a date-suffixed worker doc still counts its live session in procs=' "$dated_out" 'procs=1'
@@ -1073,26 +1076,27 @@ case "$rest_ok" in *LOW*) fail "healthy budgets must not be flagged LOW (out='$r
 
 cat > "$W/ps-orphan.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-legN61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n @@KP@@-111-legN61 work
   201   101    02:10:05 /usr/bin/zsh -c source /home/u/.claude/shell-snapshots/snapshot-zsh-1-a.sh 2>/dev/null || true && eval 'until false; do sleep 10; done'
 FIX
+kpsub "$W/ps-orphan.txt"
 orph_out="$(PS_FIXTURE="$W/ps-orphan.txt" bash "$SUT")"; orph_rc=$?
 orph_out="$(printf '%s\n' "$orph_out" | sed 's/ reads=[^ ]*//')"
 if [ "$orph_rc" -eq 0 ]; then
-    contains 'a stale wrapper under a live session surfaces as orphans=<name>:<n>/<m>m, last on the line' "$orph_out" " gql=4321/$gql_hm orphans=HIMMEL-111-legN61:1/130m"
+    contains 'a stale wrapper under a live session surfaces as orphans=<name>:<n>/<m>m, last on the line' "$orph_out" " gql=4321/$gql_hm orphans=${KP}-111-legN61:1/130m"
 else
     fail "an orphan inventory must not fail the tick (rc=$orph_rc)"
 fi
-contains '--verbose labels the orphan inventory' "$(PS_FIXTURE="$W/ps-orphan.txt" bash "$SUT" --verbose)" 'orphans: HIMMEL-111-legN61:1/130m'
+contains '--verbose labels the orphan inventory' "$(PS_FIXTURE="$W/ps-orphan.txt" bash "$SUT" --verbose)" 'orphans: '"$KP"'-111-legN61:1/130m'
 : > "$W/ps-empty.txt"
 contains 'an unreadable process table reads orphans=? and never fails the tick' "$(PS_FIXTURE="$W/ps-empty.txt" bash "$SUT")" ' orphans=?'
 
-l191='HIMMEL-3269-N191-scorecard-discovery-2026-09-20-RESUME'
-l192='HIMMEL-3273-stop-queue-race-leg192-2026-09-20-RESUME'
+l191=''"$KP"'-3269-N191-scorecard-discovery-2026-09-20-RESUME'
+l192=''"$KP"'-3273-stop-queue-race-leg192-2026-09-20-RESUME'
 printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/$l191.md"
 printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/$l192.md"
-mkcmdline 120 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3269-N191-scorecard-discovery work
-mkcmdline 121 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3273-N192-stop-queue-race work
+mkcmdline 120 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-3269-N191-scorecard-discovery work
+mkcmdline 121 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-3273-N192-stop-queue-race work
 mk_pgrep_x "$W/bin-3277" 120 121
 t3277() { PATH="$W/bin-3277:$PATH" bash "$SUT" --workers "$1"; }
 
@@ -1111,7 +1115,7 @@ case "$o3277" in
 esac
 contains 'each doc counts only its own session' "$(t3277 "$l192")" 'procs=1'
 
-printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/HIMMEL-9-odd-name-2026-09-20-RESUME.md"
+printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/${KP}-9-odd-name-2026-09-20-RESUME.md"
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `'"$KP"'-9-odd-name-2026-09-20-RESUME:n:t:1` (odd doc, see `'"$KP"'-9-odd-name`)' 'queue: none' 'last GO: none' 'acked: none' \
@@ -1128,7 +1132,7 @@ contains 'a Live-state worker the arm omits reads workerset=unarmed, not DRIFT' 
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `'"$KP"'-9-odd-name-2026-09-20-RESUME:n:t:1`, `'"$KP"'-8-gone-2026-09-20-RESUME:n:t:2`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
-printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/HIMMEL-8-gone-2026-09-20-RESUME.md"
+printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/${KP}-8-gone-2026-09-20-RESUME.md"
 contains 'a stale hyphenated label is still DRIFT, not silently dropped' "$(t3277 "$KP-9-odd-name-2026-09-20-RESUME $KP-8-gone-2026-09-20-RESUME")" "livestate=DRIFT:$KP-8-gone-2026-09-20-RESUME"
 
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
@@ -1138,7 +1142,7 @@ printf '%s\n' '# chief' '' '## Live state' '' \
 o3280="$(t3277 "$l191 $l192")"
 contains 'a backticked non-entry token on the legs: line is not a phantom worker' "$o3280" 'livestate=ok'
 case "$o3280" in
-    *DRIFT*|*MALFORMED*) fail "prose tokens on the legs: line must read neither DRIFT nor MALFORMED (HIMMEL-3280) ($o3280)" ;;
+    *DRIFT*|*MALFORMED*) fail "prose tokens on the legs: line must read neither DRIFT nor MALFORMED (${KP}-3280) ($o3280)" ;;
     *) pass 'prose tokens on the legs: line must read neither DRIFT nor MALFORMED' ;;
 esac
 
@@ -1149,7 +1153,7 @@ printf '%s\n' '# chief' '' '## Live state' '' \
 q3280="$(t3277 "$l191 $l192")"
 contains 'quoted tick fields on the legs: line are prose, not entries' "$q3280" 'livestate=ok'
 case "$q3280" in
-    *DRIFT*|*MALFORMED*) fail "a non-label colon span must read neither DRIFT nor MALFORMED (HIMMEL-3280) ($q3280)" ;;
+    *DRIFT*|*MALFORMED*) fail "a non-label colon span must read neither DRIFT nor MALFORMED (${KP}-3280) ($q3280)" ;;
     *) pass 'a non-label colon span must read neither DRIFT nor MALFORMED' ;;
 esac
 
@@ -1167,7 +1171,7 @@ printf '%s\n' '# chief' '' '## Live state' '' \
 m3280="$(t3277 "$l191 $l192")"
 contains 'a 3-field span reads MALFORMED naming its worker' "$m3280" 'livestate=MALFORMED:N191 '
 case "$m3280" in
-    *'livestate=ok'*|*DRIFT*) fail "a malformed span must read neither ok nor DRIFT (HIMMEL-3280) ($m3280)" ;;
+    *'livestate=ok'*|*DRIFT*) fail "a malformed span must read neither ok nor DRIFT (${KP}-3280) ($m3280)" ;;
     *) pass 'a malformed span must read neither ok nor DRIFT' ;;
 esac
 case "$m3280" in
@@ -1225,7 +1229,7 @@ wrap_case 'a span after the blank line is not an entry (detail bullets may quote
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a span on the next field: line is not an entry' 'livestate=DRIFT:N192 ' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`' \
-    'queue: HIMMEL-1 (`N192:J-N192-3d4e5f:tok-192:121`)' 'last GO: none' 'acked: none'
+    'queue: '"$KP"'-1 (`N192:J-N192-3d4e5f:tok-192:121`)' 'last GO: none' 'acked: none'
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'prose bullets directly under legs: (no blank line) are not entries or MALFORMED' 'livestate=ok ' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`' \
@@ -1292,14 +1296,14 @@ mk_pgrep_x "$W/bin-3277-half" 120
 half3277="$(PATH="$W/bin-3277-half:$PATH" bash "$SUT" --workers "$l191 $l192")"
 contains 'one live + one dead held worker reads a count plus the named unmatched worker' "$half3277" 'procs=1,unmatched=N192 '
 contains 'one live + one dead held worker still buckets the live model' "$half3277" 'models=sonnet:1 '
-l194='HIMMEL-3277-tick-worker-identity-legN194-2026-09-20-RESUME'
+l194=''"$KP"'-3277-tick-worker-identity-legN194-2026-09-20-RESUME'
 printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/$l194.md"
-mkcmdline 123 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3277-N194-tick-worker-identity work
+mkcmdline 123 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-3277-N194-tick-worker-identity work
 mk_pgrep_x "$W/bin-3277-194" 123
 o194="$(PATH="$W/bin-3277-194:$PATH" bash "$SUT" --workers "$l194")"
 contains 'a -legN<k>- doc with -worker- in its slug resolves to N<k> and its session is counted' "$o194" 'workers=N194:FRESH'
 contains 'a -legN<k>- doc is counted in procs= against the <TICKET>-N<k>-<slug> session' "$o194" 'procs=1 '
-mkcmdline 122 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3269-worker-of-scorecard work
+mkcmdline 122 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-3269-worker-of-scorecard work
 mk_pgrep_x "$W/bin-3277-odd" 122
 contains 'a live session under an underivable name reads procs=unknown' "$(PATH="$W/bin-3277-odd:$PATH" bash "$SUT" --workers "$l191")" 'procs=unknown'
 not_contains 'a wrapped (FREE) worker with no session omits the zero procs count' "$(PATH="$W/bin-3277-none:$PATH" bash "$SUT" --workers "$KP-7-N77-wrapped-2026-09-20-RESUME" 2>/dev/null)" 'procs='
@@ -1310,7 +1314,7 @@ contains 'the template Live state section was extracted' "$(cat "$W/handover/chi
 o3287="$(bash "$SUT" --workers '')"
 contains 'the chief template'"'"'s own legs: placeholder reads livestate=ok on a chief with no workers' "$o3287" 'livestate=ok '
 case "$o3287" in
-    *MALFORMED*|*DRIFT*) fail "the template placeholder must read neither MALFORMED nor DRIFT (HIMMEL-3287) ($o3287)" ;;
+    *MALFORMED*|*DRIFT*) fail "the template placeholder must read neither MALFORMED nor DRIFT (${KP}-3287) ($o3287)" ;;
     *) pass 'the template placeholder must read neither MALFORMED nor DRIFT' ;;
 esac
 tick3287="$(grep -F '| tick |' "$tpl3287")"
@@ -1331,7 +1335,7 @@ esac
 contains 'the --workers example uses absolute paths' "$tick3287" '--workers "{{STATE_DIR}}/<leg1>.md {{STATE_DIR}}/<leg2>.md"'
 contains 'the row says why bare worker doc names fail' "$tick3287" 'resolves against the handover ROOT'
 mkdir -p "$W/handover/bucket3287"
-l3287='HIMMEL-3287-N287-bucketed-2026-09-20-RESUME.md'
+l3287=''"$KP"'-3287-N287-bucketed-2026-09-20-RESUME.md'
 printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/bucket3287/$l3287"
 contains 'an absolute --workers path to a bucketed worker doc resolves, not NOTFOUND' "$(bash "$SUT" --workers "$W/handover/bucket3287/$l3287")" 'workers=N287:FREE'
 contains 'a bare --workers name of a bucketed worker doc reads NOTFOUND' "$(bash "$SUT" --workers "$l3287" 2>/dev/null)" 'workers=N287:NOTFOUND'
@@ -1342,13 +1346,13 @@ case "$next3287" in
     *) pass 'the /chief next line must not carry an unquoted --model {{MODEL}}' ;;
 esac
 
-w3293="HIMMEL-3300-N300-wrapped-2026-09-20-RESUME"
-a3293="HIMMEL-3301-N301-alpha-2026-09-20-RESUME"
+w3293="${KP}-3300-N300-wrapped-2026-09-20-RESUME"
+a3293="${KP}-3301-N301-alpha-2026-09-20-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' '- 12:30 WRAPPED — released' > "$W/handover/$w3293.md"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' > "$W/handover/$a3293.md"
-mkcmdline 130 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3301-N301-alpha work
-mkcmdline 131 claude --model claude-opus-5 --autocompact 200000 -n HIMMEL-3302-N302-beta work
-mkcmdline 132 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3303-N303-gamma work
+mkcmdline 130 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-3301-N301-alpha work
+mkcmdline 131 claude --model claude-opus-5 --autocompact 200000 -n $KP-3302-N302-beta work
+mkcmdline 132 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-3303-N303-gamma work
 mkcmdline 133 claude --model claude-opus-5 -n HIMMEL-nextleg-2026-09-20R-chief work
 mk_pgrep_x "$W/bin-3293" 130 131 132 133
 t3293() { PATH="$W/bin-3293:$PATH" bash "$SUT" --workers "$1"; }
@@ -1359,7 +1363,7 @@ printf '%s\n' '# chief' '' '## Live state' '' \
 o3293="$(t3293 "$W/handover/$w3293.md $W/handover/$a3293.md")"
 contains 'a worker dispatched after the arm is not livestate=DRIFT' "$o3293" 'livestate=ok '
 case "$o3293" in
-    *DRIFT*) fail "a stale arm must not read as worker DRIFT (HIMMEL-3293) ($o3293)" ;;
+    *DRIFT*) fail "a stale arm must not read as worker DRIFT (${KP}-3293) ($o3293)" ;;
     *) pass 'a stale arm must not read as worker DRIFT' ;;
 esac
 contains 'the disagreement is reported as an input problem, both directions' "$o3293" 'workerset=STALE:unarmed=N302+N303;unlisted=N300'
@@ -1367,7 +1371,7 @@ contains 'live workers outside the arm are surfaced in procs=, not dropped' "$o3
 contains 'a wrapped worker reads WRAPPED, distinct from a lost lock' "$o3293" 'workers=N300:WRAPPED,N301:FRESH '
 p3293="$(printf '%s\n' "$o3293" | sed -E 's/.* procs=([^ ]*) .*/\1/')"
 case "$p3293" in
-    *N301*|*N300*|*nextleg*|*chief*) fail "the armed worker and the chief must not read unwatched (HIMMEL-3293) ($p3293)" ;;
+    *N301*|*N300*|*nextleg*|*chief*) fail "the armed worker and the chief must not read unwatched (${KP}-3293) ($p3293)" ;;
     *) pass 'the armed worker and the chief session are not unwatched' ;;
 esac
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
@@ -1394,10 +1398,10 @@ contains 'an agreeing arm still surfaces the live workers outside it' "$(t3293 "
 printf '%s\n' '# chief' '' 'no Live state section in this doc at all' > "$W/handover/chief.md"
 contains 'a chief doc with no Live state section reads workerset=unknown' "$(t3293 "$W/handover/$a3293.md")" 'workerset=unknown'
 
-r8424="HIMMEL-8304-N4304b-resumed-2026-10-31-RESUME"
+r8424="${KP}-8304-N4304b-resumed-2026-10-31-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' > "$W/handover/$r8424.md"
 printf '%s\n' '# chief' '' 'no Live state section in this doc at all' > "$W/handover/chief.md"
-mkcmdline 140 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-8304-N4304-resumed-2026-10-31-RESUME work
+mkcmdline 140 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-8304-N4304-resumed-2026-10-31-RESUME work
 mk_pgrep_x "$W/bin-8424" 140
 o8424="$(PATH="$W/bin-8424:$PATH" bash "$SUT" --workers "$W/handover/$r8424.md")"
 contains '8424: a live <orig label>-RESUME session counts as the worker process (procs=1)' "$o8424" ' procs=1 '
@@ -1408,7 +1412,7 @@ mk_pgrep_x "$W/bin-8424" 141
 o8424="$(PATH="$W/bin-8424:$PATH" bash "$SUT" --workers "$W/handover/$r8424.md")"
 contains '8424: a live full-doc-stem session counts as the worker process (procs=1)' "$o8424" ' procs=1 '
 rm -rf "$W/proc/141"
-mkcmdline 142 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-8304-N4399-other-2026-10-31-RESUME work
+mkcmdline 142 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-8304-N4399-other-2026-10-31-RESUME work
 mk_pgrep_x "$W/bin-8424" 142
 o8424="$(PATH="$W/bin-8424:$PATH" bash "$SUT" --workers "$W/handover/$r8424.md")"
 contains '8424: an unrelated -RESUME session stays unwatched' "$o8424" 'unwatched=N4399'
@@ -1432,7 +1436,7 @@ rm -f "$W/proc/131/environ" "$W/proc/132/environ" "$W/proc/134/cmdline"
 o7811="$(PATH="$W/bin-3293:$PATH" bash "$SUT" --doc "$W/handover/chief.md" --workers "$W/handover/$a3293.md")"
 contains '(7811) a worker with no readable owner stays unwatched (fail open)' "$o7811" 'procs=1,unwatched=N302+N303 '
 
-d3305="$W/handover/HIMMEL-3305-N305-resolved-2026-09-20-RESUME.md"
+d3305="$W/handover/${KP}-3305-N305-resolved-2026-09-20-RESUME.md"
 tail3305() {
     printf '%s\n' '# worker' '- 19:40 LIVE — working' "$@" > "$d3305"
     bash "$SUT" --workers "$d3305" 2>/dev/null | sed -E 's/.* tails=([^ ]*) .*/\1/'
@@ -1459,7 +1463,7 @@ done
 # shellcheck disable=SC2016  # backtick-quoted markers, literal doc text
 contains 'worker-preface.md says SHIPPED and MERGED are not markers' "$(cat "$repo3305/docs/handover/worker-preface.md")" '`SHIPPED` and `MERGED` are deliberately not in the'
 
-d3393="$W/handover/HIMMEL-3393-N393-leading-token-2026-09-21-RESUME.md"
+d3393="$W/handover/${KP}-3393-N393-leading-token-2026-09-21-RESUME.md"
 tail3393() {
     printf '%s\n' '# worker' '- 23:00 LIVE — working' "$@" > "$d3393"
     bash "$SUT" --workers "$d3393" 2>/dev/null | sed -E 's/.* tails=([^ ]*) .*/\1/'
@@ -1542,25 +1546,25 @@ hh_one() {
     hh_scope "$2" > "$hh/$1.rows"
     hh_tick "$1" "$hh/$1.rows"
 }
-hh_issue HIMMEL-1 High '' '' 2
+hh_issue $KP-1 High '' '' 2
 out="$(hh_one t1 "$KP-1")"
-contains '(10944 T1) a held High no-scope key is on the tick line' "$out" ' held-hi=HIMMEL-1'
-contains '(10944 T1) and has its section line' "$out" '# held-hi HIMMEL-1 no-scope prio=High age=2d ver=-'
-hh_issue HIMMEL-2 Medium '' '' 10
+contains '(10944 T1) a held High no-scope key is on the tick line' "$out" ' held-hi='"$KP"'-1'
+contains '(10944 T1) and has its section line' "$out" '# held-hi '"$KP"'-1 no-scope prio=High age=2d ver=-'
+hh_issue $KP-2 Medium '' '' 10
 out="$(hh_one t2 "$KP-2")"
 not_contains '(10944 T2) a Medium versionless key 10 days old prints no held-hi' "$out" 'held-hi'
 contains '(10944 T2) control: the snapshot was read' "$out" ' pool='
-hh_issue HIMMEL-3 Medium '' '"v1"' 40
+hh_issue $KP-3 Medium '' '"v1"' 40
 out="$(hh_one t3 "$KP-3")"
-contains '(10944 T3) a Medium key with a fixVersion 40 days old is held' "$out" '# held-hi HIMMEL-3 no-scope prio=Medium age=40d ver=v1'
+contains '(10944 T3) a Medium key with a fixVersion 40 days old is held' "$out" '# held-hi '"$KP"'-3 no-scope prio=Medium age=40d ver=v1'
 out="$(TICK_HELD_OLD_DAYS=60 hh_one t3b "$KP-3")"
 not_contains '(10944 T3) TICK_HELD_OLD_DAYS raises the age bound' "$out" 'held-hi'
-hh_issue HIMMEL-4 Low '"operator-directed"' '' 1
+hh_issue $KP-4 Low '"operator-directed"' '' 1
 out="$(hh_one t4 "$KP-4")"
-contains '(10944 T4) an operator-directed versionless key is held' "$out" ' held-hi=HIMMEL-4'
+contains '(10944 T4) an operator-directed versionless key is held' "$out" ' held-hi='"$KP"'-4'
 out="$(hh_one t5 "$KP-5")"
-contains '(10944 T5) a key whose mirror file is missing is held with prio=?' "$out" '# held-hi HIMMEL-5 no-scope prio=? age=?d ver=-'
-hh_one t6 HIMMEL-1 > /dev/null
+contains '(10944 T5) a key whose mirror file is missing is held with prio=?' "$out" '# held-hi '"$KP"'-5 no-scope prio=? age=?d ver=-'
+hh_one t6 $KP-1 > /dev/null
 touch -d '2 hours ago' "$hh"/state-t6/tick-pool-*.rows
 out="$(TICK_POOL_MIN_SECS=999999 hh_tick t6 "$hh/t6.rows")"
 contains '(10944 T6) a stale snapshot prints held-hi=?' "$out" ' held-hi=?'
@@ -1571,14 +1575,14 @@ contains '(10944 T7) a quota-paused snapshot prints held-hi=?' "$out" ' held-hi=
 printf '# gh-stall GH-STALL x\n' > "$hh/t7b.rows"
 out="$(hh_tick t7b "$hh/t7b.rows")"
 contains '(10944 T7) a stalled snapshot prints held-hi=?' "$out" ' held-hi=?'
-printf 'NEEDS-CHIEF-NOTE HIMMEL-1: merged PR #7 has no Remaining: line and no deferred line under ## Ticket coverage, needs a chief note before it is dispatched\n' > "$hh/t9.rows"
+printf 'NEEDS-CHIEF-NOTE '"$KP"'-1: merged PR #7 has no Remaining: line and no deferred line under ## Ticket coverage, needs a chief note before it is dispatched\n' > "$hh/t9.rows"
 out="$(hh_tick t9 "$hh/t9.rows")"
-contains '(10944 T9) a merged PR with no remainder is class merged-no-remainder' "$out" '# held-hi HIMMEL-1 merged-no-remainder prio=High'
-hh_issue HIMMEL-6 Highest '' '' 1
-hh_issue HIMMEL-7 High '' '' 9
-{ hh_scope HIMMEL-1; hh_scope HIMMEL-7; hh_scope HIMMEL-6; } > "$hh/sort.rows"
+contains '(10944 T9) a merged PR with no remainder is class merged-no-remainder' "$out" '# held-hi '"$KP"'-1 merged-no-remainder prio=High'
+hh_issue $KP-6 Highest '' '' 1
+hh_issue $KP-7 High '' '' 9
+{ hh_scope $KP-1; hh_scope $KP-7; hh_scope $KP-6; } > "$hh/sort.rows"
 out="$(hh_tick sort "$hh/sort.rows")"
-contains '(10944) the set is sorted by priority, then oldest first' "$out" ' held-hi=HIMMEL-6,HIMMEL-7,HIMMEL-1'
+contains '(10944) the set is sorted by priority, then oldest first' "$out" ' held-hi='"$KP"'-6,'"$KP"'-7,'"$KP"'-1'
 hh_prio="$(python3 -I -c 'import ast,re,sys; print("\n".join("%s %d" % kv for kv in ast.literal_eval(re.search(r"^PRIO = (\{.*\})$", open(sys.argv[1]).read(), re.M)[1]).items()))' "$HERE/next-dispatchable.sh")"
 : > "$hh/t10.rows"; hh_n=100; hh_want=()
 while read -r hh_name hh_rank; do
@@ -1591,7 +1595,7 @@ out="$(hh_tick t10 "$hh/t10.rows")"
 hh_got="$(printf '%s\n' "$out" | tr ' ' '\n' | sed -n 's/^held-hi=//p' | tr ',' '\n' | LC_ALL=C sort | tr '\n' ' ')"
 hh_same "(10944 T10) the tick's priority set is the dispatcher's rank 1 or better" "$hh_got" "$(printf '%s\n' "${hh_want[@]}" | LC_ALL=C sort | tr '\n' ' ')"
 mkdir -p "$hh/t8-mirror/HIMMEL" "$hh/t8-workers"
-cp "$hh/mirror/HIMMEL/HIMMEL-1.md" "$hh/t8-mirror/HIMMEL/"
+cp "$hh/mirror/HIMMEL/${KP}-1.md" "$hh/t8-mirror/HIMMEL/"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$hh/gh-empty"; chmod +x "$hh/gh-empty"
 mkdir -p "$hh/t8-git" "$hh/t8-jira"
 git -C "$hh/t8-git" init -q -b main
@@ -1603,11 +1607,11 @@ else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(
 STUB
 NEXT_DISPATCH_JIRA_CLI="$hh/t8-jira/index.js" NEXT_DISPATCH_GIT_DIR="$hh/t8-git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_BODY_CACHE=off \
     NEXT_DISPATCH_MIRROR="$hh/t8-mirror/HIMMEL" NEXT_DISPATCH_GH_CMD="$hh/gh-empty" bash "$HERE/next-dispatchable.sh" --dispositions --top 1000 --workers-dir "$hh/t8-workers" --no-classify > "$hh/t8.rows" 2>/dev/null
-contains '(10944 T8) control: the real dispatcher holds the key' "$(cat "$hh/t8.rows")" 'NEEDS-CHIEF-NOTE HIMMEL-1: no readable scope'
+contains '(10944 T8) control: the real dispatcher holds the key' "$(cat "$hh/t8.rows")" 'NEEDS-CHIEF-NOTE '"$KP"'-1: no readable scope'
 out="$(hh_tick t8 "$hh/t8.rows")"
-contains '(10944 T8) the tick reads the real dispatcher line' "$out" ' held-hi=HIMMEL-1'
+contains '(10944 T8) the tick reads the real dispatcher line' "$out" ' held-hi='"$KP"'-1'
 git init -q -b main "$hh/repo"
-printf '# disposition HIMMEL-101 blocker HIMMEL-103 (In Progress, live), HIMMEL-102 (To Do, live)\n# disposition HIMMEL-104 blocker HIMMEL-102 (To Do); blocker-unknown HIMMEL-109\n# disposition HIMMEL-105 blocker HIMMEL-10 (To Do)\n' > "$hh/c.rows"
+printf '# disposition '"$KP"'-101 blocker '"$KP"'-103 (In Progress, live), '"$KP"'-102 (To Do, live)\n# disposition '"$KP"'-104 blocker '"$KP"'-102 (To Do); blocker-unknown '"$KP"'-109\n# disposition '"$KP"'-105 blocker '"$KP"'-10 (To Do)\n' > "$hh/c.rows"
 GIT_CONFIG_GLOBAL=/dev/null git -C "$hh/repo" -c user.name=t -c user.email=t@e.x commit -q --allow-empty -m "$(printf 'feat: x\n\n## Ticket coverage\n- %s-102 the thing: done\n- %s-103 the other: done\n- %s-100 not ten: done\n' "$KP" "$KP" "$KP")"
 hh_sha="$(git -C "$hh/repo" log -1 --format=%H | cut -c1-7)"
 out="$(hh_tick c3 "$hh/c.rows")"
@@ -1620,8 +1624,8 @@ chmod +x "$hh/shim/git"
 PATH="$hh/shim:$PATH" hh_tick c1 "$hh/c.rows" > /dev/null
 hh_calls="$(grep -c . "$hh/gitlog" 2>/dev/null)"
 out="$(PATH="$hh/shim:$PATH" TICK_POOL_MIN_SECS=999999 hh_tick c1 "$hh/c.rows")"
-contains '(10944 C1) a done-but-open blocker is listed with its dependants, by a tick that does not rebuild' "$out" "# close-candidate HIMMEL-102 blocks HIMMEL-101,HIMMEL-104 done-in $hh_sha"
-hh_same '(10944 C1) the tick line lists it; an In Progress blocker and a longer key are not' "$(printf '%s\n' "$out" | tr ' ' '\n' | grep '^close-cand=')" 'close-cand=HIMMEL-102'
+contains '(10944 C1) a done-but-open blocker is listed with its dependants, by a tick that does not rebuild' "$out" "# close-candidate ${KP}-102 blocks ${KP}-101,${KP}-104 done-in $hh_sha"
+hh_same '(10944 C1) the tick line lists it; an In Progress blocker and a longer key are not' "$(printf '%s\n' "$out" | tr ' ' '\n' | grep '^close-cand=')" 'close-cand='"$KP"'-102'
 hh_same '(10944 C1) exactly one candidate' "$(printf '%s\n' "$out" | grep -c '^# close-candidate ')" '1'
 hh_same '(10944 C4) the rebuild ran git log and the second tick ran none' "$([ "${hh_calls:-0}" -gt 0 ] && echo ran):$(grep -c . "$hh/gitlog" 2>/dev/null)" "ran:${hh_calls:-0}"
 mkdir -p "$hh/shim-order" "$hh/shim-dead"
