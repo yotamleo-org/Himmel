@@ -54,6 +54,10 @@ NOT_ROLES = {
         "a chief helper agent: it reviews one docs page for the chief; it holds no seat in a shift",
     ".claude/agents/edit-runner.md":
         "a chief helper agent: it applies an edit list for the chief; it holds no seat in a shift",
+    ".claude/agents/closure-writer.md":
+        "a chief helper agent: it applies one closure round's findings to a spec or plan in place; it holds no seat in a shift",
+    ".claude/agents/closure-critic.md":
+        "a chief helper agent: it red-teams one spec or plan for a closure round; it holds no seat in a shift",
     ".claude/agents/haiku-worker.md":
         "a tool agent: any session dispatches it for Haiku leaf work that cannot spawn; it holds no seat in a shift",
     "docs/handover/consult-preface.md":

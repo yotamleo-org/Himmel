@@ -54,6 +54,8 @@
     "haiku-worker": "extract",
     "judge": "judge",
     "judge-ro": "judge",
+    "closure-critic": "closure-round",
+    "closure-writer": "closure-round",
     "page-reviewer": "draft",
     "ticket-auditor": "draft",
     "himmel-ops:comment-review": "draft"

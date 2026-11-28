@@ -1,5 +1,6 @@
 ---
 description: AFK shift over Jira tickets.
+disable-model-invocation: true
 argument-hint: [--limit N] [--project KEY] [--status STATUS] [--priority ORDER]
 ---
 

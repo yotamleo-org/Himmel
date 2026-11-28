@@ -1,5 +1,6 @@
 ---
 description: Report a wrong himmel refusal or review point.
+disable-model-invocation: true
 ---
 
 Report the last refusal (a hook or classifier denial) or review point (a critic or CodeRabbit finding) you

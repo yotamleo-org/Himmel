@@ -283,7 +283,7 @@ update_hermes() {
             return 0
         fi
         if [ "$here" != "$there" ]; then
-            echo "    update available — run /himmel-update (no --check) to pull + reinstall."
+            echo "    update available — run /himmel-ops:himmel-update (no --check) to pull + reinstall."
             _ver_row hermes "${here:0:7}" "${there:0:7}" behind
         else
             echo "    hermes is current."
@@ -474,7 +474,7 @@ restart_hermes_gateways() {
 # Running the INSTALLER is a first-install action, so on its own the sanitize
 # would happen once — while a later codex plugin re-sync/update re-adds
 # `description`, silently unloading the hooks again with nothing to re-clean them.
-# Hence this step: it re-runs the installer on /himmel-update, so phase 3 (and
+# Hence this step: it re-runs the installer on /himmel-ops:himmel-update, so phase 3 (and
 # therefore the sanitize) runs on UPDATES TOO, not just at first install,
 # alongside the Claude marketplace
 # re-sync. install-himmel-codex.sh is non-destructive + idempotent (re-runs are
@@ -511,7 +511,7 @@ update_codex() {
         return 0
     fi
     if [ "$mode" = "check" ]; then
-        echo "    codex provisioned — /himmel-update (no --check) will re-sync plugins."
+        echo "    codex provisioned — /himmel-ops:himmel-update (no --check) will re-sync plugins."
         return 0
     fi
     # apply: idempotent re-provision (marketplace + plugin set only).
@@ -641,7 +641,7 @@ _sync_codex_cli() {
     echo "    codex $inst -> $latest available (installed via ${owner:-unknown}: $path)."
     if [ "$mode" = "check" ]; then
         _probe_tool_row codex skipped "$inst -> $latest update available — run without --check"
-        _ver_row codex "$inst" "$latest" behind "run /himmel-update to upgrade"
+        _ver_row codex "$inst" "$latest" behind "run /himmel-ops:himmel-update to upgrade"
         return 0
     fi
     local standalone_update=0 help_text=""
@@ -750,7 +750,7 @@ _sync_claude_cli() {
     fi
     if [ "$mode" = "check" ]; then
         _probe_tool_row claude skipped "$inst -> ${latest:-?} update available — run without --check"
-        _ver_row claude "$inst" "${latest:--}" behind "run /himmel-update to upgrade" # launch-profile-ok: version-table label, not a launch; launch-guard-ok: version-table label, not a launch
+        _ver_row claude "$inst" "${latest:--}" behind "run /himmel-ops:himmel-update to upgrade" # launch-profile-ok: version-table label, not a launch; launch-guard-ok: version-table label, not a launch
         return 0
     fi
     if [ "$owner" = "brew" ] || [ "$owner" = "pacman" ] || [ ! -O "$path" ] || [ ! -w "$path" ]; then
@@ -1297,7 +1297,7 @@ reconcile_plugins() {
         echo "    skip: jq not on PATH (cannot reconcile plugin set)."
         return 0
     fi
-    # Adopter-safe default: WARN-only. `/himmel-update` must never silently
+    # Adopter-safe default: WARN-only. `/himmel-ops:himmel-update` must never silently
     # disable a plugin an adopter intentionally enabled — it reports the drift
     # and stops. Enforcement (writing the floor) is OPT-IN via
     # HIMMEL_RECONCILE_PLUGINS (1/all/true) — set once per machine so the
@@ -1317,7 +1317,7 @@ reconcile_plugins() {
             || echo "    warn: plugin-set reconcile failed (non-fatal) — run bash scripts/machine-setup/reconcile-enabled-plugins.sh yourself." >&2
     fi
     if [ "$do_apply" -eq 0 ] && [ "$mode" = "apply" ]; then
-        echo "    (warn-only: set HIMMEL_RECONCILE_PLUGINS=1 to have /himmel-update enforce the lean floor;"
+        echo "    (warn-only: set HIMMEL_RECONCILE_PLUGINS=1 to have /himmel-ops:himmel-update enforce the lean floor;"
         echo "     or apply once now: bash scripts/machine-setup/reconcile-enabled-plugins.sh)"
     fi
     return 0
@@ -2665,7 +2665,7 @@ check_pull() {
         case "$ahead" in 0|"?") ;; *) ahead_note="ahead $ahead" ;; esac
         _ver_row himmel "$(_ver_describe)" "$(_ver_describe "$upstream")" current "$ahead_note"
     elif [ "$behind" != "?" ]; then
-        echo "status:   $behind commit(s) behind — run /himmel-update (or bash scripts/himmel-update.sh) to pull."
+        echo "status:   $behind commit(s) behind — run /himmel-ops:himmel-update (or bash scripts/himmel-update.sh) to pull."
         STATUS_pull="skipped"; DETAIL_pull="$behind commit(s) behind — run without --check to pull"
         _ver_row himmel "$(_ver_describe)" "$(_ver_describe "$upstream")" behind "$behind commit(s) behind $upstream"
     else
@@ -2731,7 +2731,7 @@ EOF
 # Registry tag_release/probe entries that declare an `upgrade` block (rtk)
 # name a binary installed on THIS machine. Only the nightly
 # drift-fix cadence used to upgrade them, so with that cadence unarmed an
-# operator's /himmel-update said "everything current" while the drift guard
+# operator's /himmel-ops:himmel-update said "everything current" while the drift guard
 # still read them BEHIND.
 #
 # The guard is the single source of "BEHIND + latest": it runs ONCE and its
@@ -2813,7 +2813,7 @@ PY
             _ver_row "$name" "$inst" "$latest" behind "operator-gated — run: $manual"
             continue
         fi
-        _ver_row "$name" "$inst" "$latest" behind "run /himmel-update to upgrade"
+        _ver_row "$name" "$inst" "$latest" behind "run /himmel-ops:himmel-update to upgrade"
         if [ "$mode" = "check" ]; then
             _probe_tool_row "$name" skipped "$inst -> $latest update available — run without --check to upgrade"
             continue
@@ -4014,7 +4014,7 @@ if [ ! -e "$ROOT/.git" ] && { [ "${1:-}" != "--plugins-check" ] && [ "${1:-}" !=
         0)
             echo "latest:   $RELEASE_LATEST_TAG"
             if release_is_older "$nongit_installed" "$RELEASE_LATEST_TAG"; then
-                echo "status:   $RELEASE_LATEST_TAG is available (installed $nongit_installed). /himmel-update cannot pull this install — $NONGIT_ROUTE."
+                echo "status:   $RELEASE_LATEST_TAG is available (installed $nongit_installed). /himmel-ops:himmel-update cannot pull this install — $NONGIT_ROUTE."
             else
                 echo "status:   up to date — nothing newer than $RELEASE_LATEST_TAG has been released."
             fi ;;

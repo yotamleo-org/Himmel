@@ -13,10 +13,10 @@ hooks and commands run out of your himmel checkout, so only a pull changes them
 ([why](#why-a-pull-is-required)).
 
 > This updates the himmel **harness**. A configured `LUNA_VAULT_PATH` is
-> already refreshed by `/himmel-update`'s own dependency chain (step 6 of
+> already refreshed by `/himmel-ops:himmel-update`'s own dependency chain (step 6 of
 > [the update chain](#the-update-chain)); reserve
 > [`/luna-upgrade`](../../marketplace/plugins/obsidian-triage/skills/luna-upgrade/SKILL.md)
-> for an **explicit**, Luna-only run, and `/himmel-update-all` for running
+> for an **explicit**, Luna-only run, and `/himmel-ops:himmel-update-all` for running
 > both the harness and the vault update together deliberately. To bring
 > **multiple** luna-family vaults up to the current template in one pass, use
 > [`/luna-upgrade-all`](../../marketplace/plugins/obsidian-triage/skills/luna-upgrade-all/SKILL.md)
@@ -103,7 +103,7 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run   # prin
 1. Run one of these; they are the same engine:
 
    ```bash
-   /himmel-update                              # inside Claude Code
+   /himmel-ops:himmel-update                              # inside Claude Code
    bash ~/himmel/scripts/himmel-update.sh      # from a shell
    node ~/himmel/scripts/himmelctl/bin.js update   # or himmelctl update / himmel update
    ```
@@ -629,7 +629,7 @@ names the situation, and it exits 4. The update shows that as `incomplete`, not
   (a station script, another tool), put its name in `~/.himmel/env-keep.txt`,
   one per line; `#` starts a comment. Names only, never values. Behaviour and
   gate-policy keys always move.
-- **Inside Claude Code** (`/himmel-update`), an agent may not write
+- **Inside Claude Code** (`/himmel-ops:himmel-update`), an agent may not write
   `~/.himmel/config.json`, so without the consent the step prints the plan and the
   command to run at your own prompt, writes nothing, and its status row reads
   `pending`. With the consent it moves what the consent covers.
@@ -935,10 +935,10 @@ by the reconciler itself, not by Claude Code's runtime settings precedence:
 get them; disable the ones you personally don't run (like `luna-correlate`)
 here, without editing the shared floor.)
 
-**`/himmel-update` is adopter-safe**: by default it only *warns* about drift.
+**`/himmel-ops:himmel-update` is adopter-safe**: by default it only *warns* about drift.
 To have it *enforce* the floor on every update (the operator's "prune stays
 pruned" switch), export the opt-in and persist it in your shell profile (once
-per machine) so it reaches `/himmel-update` and every new shell:
+per machine) so it reaches `/himmel-ops:himmel-update` and every new shell:
 
 ```bash
 echo 'export HIMMEL_RECONCILE_PLUGINS=1' >> ~/.bashrc   # or ~/.zshrc / your profile

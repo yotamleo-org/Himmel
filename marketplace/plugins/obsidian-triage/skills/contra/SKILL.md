@@ -1,6 +1,7 @@
 ---
 name: contra
 description: Use to contrast recent luna notes with past views, or explore analogies between technical and personal notes.
+argument-hint: "[--min-age <Nw|Nm>] [--bridge]"
 ---
 
 # /contra — ghost-self + bridge passes

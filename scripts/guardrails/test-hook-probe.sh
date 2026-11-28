@@ -80,6 +80,18 @@ else
     fail "expected rc=0 PROBE ALLOW without the hook; rc=$rc out=$out"
 fi
 
+echo "== a chain that declares its entry ceiling: the probe runs its real members =="
+cat > "$TMP/settings-declared.json" <<'EOF'
+{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","timeout":180,"command":"node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-git-stash.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\""}]}]}}
+EOF
+out=$(probe --settings "$TMP/settings-declared.json" --tool Bash --command 'rm -rf /'); rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" 'block-destructive-commands.sh deny' && grepq "$out" -E '^block-git-stash.sh (allow|passthrough) rc=0' \
+    && ! grepq "$out" 'entry-timeout-s'; then
+    pass "declared-ceiling chain probes its real members and no option member"
+else
+    fail "expected rc=1, both real members probed, no --entry-timeout-s member; rc=$rc out=$out"
+fi
+
 echo "== --json is machine-parseable =="
 out=$(probe --json --tool Bash --command 'rm -rf /'); rc=$?
 verdict=$(node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(j.verdict+":"+j.hooks.some(h=>h.hook==="block-destructive-commands.sh"&&h.decision==="deny"))' <<< "$out" 2>&1)

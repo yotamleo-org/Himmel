@@ -1,5 +1,6 @@
 ---
 description: Fan out work to lanes by type.
+disable-model-invocation: true
 argument-hint: [work items, one per line or a numbered list]
 ---
 

@@ -760,7 +760,8 @@ test('table lint: every agent pin equals its row base value, and the real table 
   for (const a of pins) {
     const kind = REAL.agent_types[a.name];
     const r = route({ kind, phase: 'first' });
-    assert.deepEqual([aliasOf(REAL, a.model), a.effort], [r.alias, r.effort], `${a.name} pin differs from row ${r.rule}`);
+    const pinned = [r.pending.class ? null : aliasOf(REAL, a.model), r.pending.effort ? null : a.effort];
+    assert.deepEqual(pinned, [r.pending.class ? null : r.alias, r.pending.effort ? null : r.effort], `${a.name} pin differs from row ${r.rule}`);
   }
 });
 
@@ -987,4 +988,15 @@ test('a repo header that is malformed still names a repository, so it never read
   assert.equal(opensWith('repo:'), false);
   assert.equal(opensWith('repo: two words'), false);
   assert.equal(opensWith('repo: yotamleo-org/Himmel  '), true);
+});
+
+test('table lint compares an agent pin only with a field that is not pending', () => {
+  const closure = INPUTS.agents.filter((a) => a.name.startsWith('closure-'));
+  assert.equal(closure.length >= 2, true, 'the closure agent files are in the tree');
+  assert.deepEqual(lintTable(REAL, INPUTS), []);
+  const ruled = clone(REAL);
+  rowOf(ruled, 'W7').pending = {};
+  const gaps = lintTable(ruled, INPUTS);
+  assert.ok(gaps.some((g) => /closure-critic.*model/.test(g)), gaps.join('\n'));
+  assert.ok(gaps.some((g) => /closure-critic.*effort|closure-writer.*effort/.test(g)), gaps.join('\n'));
 });

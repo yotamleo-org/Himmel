@@ -611,8 +611,8 @@ function lintPins(table, agents) {
     if (kind === null) continue;
     const r = decide(table, snapshot, { kind, phase: 'first' });
     if (r.refusal) continue;
-    if (agent.model && aliasOfModel(table, agent.model) !== r.alias) gaps.push(`agent file ${agent.name} pins model ${agent.model}; its row ${r.rule} says ${r.alias}`);
-    if (agent.effort && agent.effort !== r.effort) gaps.push(`agent file ${agent.name} pins effort ${agent.effort}; its row ${r.rule} says ${r.effort}`);
+    if (agent.model && !r.pending.class && aliasOfModel(table, agent.model) !== r.alias) gaps.push(`agent file ${agent.name} pins model ${agent.model}; its row ${r.rule} says ${r.alias}`);
+    if (agent.effort && !r.pending.effort && agent.effort !== r.effort) gaps.push(`agent file ${agent.name} pins effort ${agent.effort}; its row ${r.rule} says ${r.effort}`);
   }
   return gaps;
 }

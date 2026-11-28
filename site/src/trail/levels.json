@@ -21,7 +21,7 @@
       "components": [
         { "id": "himmelctl-install-and-status", "name": "himmelctl install and status", "status": "shipped", "detail": "<p>The installer previews every file, setting and plugin it would touch, asks before it writes, and records what it changed. <code>status</code> prints one row per item, worst first, then a count.</p>" },
         { "id": "one-install-manifest", "name": "One install manifest", "status": "shipped", "detail": "<p>Every part the installer can add is one item of <code>scripts/install/manifest.json</code>, with the profiles that include it; <code>status</code> and <code>uninstall</code> read the same list.</p>" },
-        { "id": "staying-current-himmel-update", "name": "Staying current: <code>/himmel-update</code>", "status": "shipped", "plugin": "himmel-ops@himmel", "detail": "<p>Pulls your himmel clone, refreshes the plugin marketplace and the tools the install built, and lists anything that needs you. <code>/himmel-update --check</code> only reports.</p>" }
+        { "id": "staying-current-himmel-update", "name": "Staying current: <code>/himmel-ops:himmel-update</code>", "status": "shipped", "plugin": "himmel-ops@himmel", "detail": "<p>Pulls your himmel clone, refreshes the plugin marketplace and the tools the install built, and lists anything that needs you. <code>/himmel-ops:himmel-update --check</code> only reports.</p>" }
       ],
       "example": {
         "title": "See what is installed",

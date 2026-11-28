@@ -1,5 +1,6 @@
 ---
 description: Publish the live graphify graph to graph-data.
+disable-model-invocation: true
 argument-hint: [--dry-run] [--base <branch>] [--no-fetch]
 ---
 
