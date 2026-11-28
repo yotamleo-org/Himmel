@@ -5406,9 +5406,10 @@ rm -f "$B107/batch.jsonl"
 b1n="$(run107 --scope-batch "$B107/n3.jsonl" --batch-size 3)"
 check "10774 B1: --batch-size 3 writes 3 rows" "3" "$(grep -c . "$B107/n3.jsonl" 2>/dev/null)"
 has "10774 B1: and says so" "$b1n" "# scope-batch 3 written to $B107/n3.jsonl"
-BASE_ND="$HERE/.nd-base-$$.sh"
-trap 'rm -rf "$WORK" "$BASE_ND"' EXIT
-if git -C "$HERE" show origin/main:scripts/handover/chief-kit/next-dispatchable.sh > "$BASE_ND" 2>/dev/null && [ -s "$BASE_ND" ]; then
+BASE_TREE="$WORK/nd-base"
+BASE_ND="$BASE_TREE/scripts/handover/chief-kit/next-dispatchable.sh"
+mkdir -p "$BASE_TREE"
+if git -C "$HERE/../../.." archive origin/main scripts/lib scripts/handover 2>/dev/null | tar -x -C "$BASE_TREE" 2>/dev/null && [ -s "$BASE_ND" ]; then
     ctl_new="$(run107 --why; echo "rc=$?")"
     ctl_base="$(NEXT_DISPATCH_MIRROR="$M107" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$BASE_ND" --top 60 --workers-dir "$WORK/s107/workers" --workers-from "$WORK/fleet5.json" --why 2>/dev/null; echo "rc=$?")"
     norm107() { sed -e 's/, or batch it: --scope-batch FILE (docs\/handover\/chief-sections\/scope-helper.md)//' -e 's/ (a unique file name or Writes: specs\/\.\.\. also count)//' -e's/^\(# source mirror_age_min=\).*/\1/' -e '/^# resume=[0-9]*$/d'; }
@@ -5416,7 +5417,7 @@ if git -C "$HERE" show origin/main:scripts/handover/chief-kit/next-dispatchable.
 else
     echo "SKIP: 10774 B1.ctl: no origin/main ref to read the base script from"
 fi
-rm -f "$BASE_ND"
+rm -rf "$BASE_TREE"
 find "$M107" "$WORK/s107" "$B107" | LC_ALL=C sort > "$B107.before"
 run107 --scope-batch "$B107/b6.jsonl" > /dev/null
 find "$M107" "$WORK/s107" "$B107" | LC_ALL=C sort > "$B107.after"

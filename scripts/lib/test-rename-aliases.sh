@@ -17,9 +17,7 @@ REG="${RENAME_ALIASES_FILE:-$HERE/rename-aliases.tsv}"
 
 # The R1 seed rows, '|' separated: old|new|kind|direction|slice|remove-at.
 # kind prose|env|env-prefix|marker|do-not-rename; direction warn|fail for prose,
-# restrict|permit|value|cap for env and env-prefix (the env-alias.sh function that
-# resolves OLD against NEW: env_alias_restrict, env_alias_permit, alias_env,
-# alias_env_cap),
+# restrict|permit|value|cap for env and env-prefix (the read-both mode),
 # old-to-new for a marker, keep for do-not-rename. A prefix ends in '_'.
 SEED='console|chief|prose|fail|V5|never
 leg|worker|prose|fail|V4a|never
@@ -62,6 +60,16 @@ check() {
   fi
 }
 
+retired() {
+    case "$1" in *'|X') ;; *) printf '%s' "$2"; return ;; esac
+    _r_old=${1%%|*}
+    _r_rest=${1#*|}; _r_rest=${_r_rest#*|}
+    _r_kind=${_r_rest%%|*}
+    _r_rest=${_r_rest#*|}; _r_rest=${_r_rest#*|}
+    _r_slice=${_r_rest%%|*}
+    case "$_r_slice|$_r_kind" in 'W|path'|'W|env') printf '%s' "$2"; return ;; esac
+    case "$_r_kind|$_r_old" in identifier\|*.sh|identifier\|*.ts|identifier\|*.mjs|identifier\|*.js|identifier\|*.py) printf '%s' "$2" ;; esac
+}
 # rows: the registry's data lines (no comment, blank line or header) with their line number.
 ROWS="$(awk -F'\t' '/^[[:space:]]*(#|$)/ || $1 == "old" { next } { print NR "\t" $0 }' "$REG")"
 
@@ -80,7 +88,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "seed row '$old'" "$tabbed" "$got"
+  check "seed row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $SEED
 EOF
@@ -101,7 +109,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V3 row '$old'" "$tabbed" "$got"
+  check "V3 row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V3_ROWS
 EOF
@@ -121,7 +129,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V1a row '$old'" "$tabbed" "$got"
+  check "V1a row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V1A_ROWS
 EOF
@@ -159,7 +167,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V1b row '$old'" "$tabbed" "$got"
+  check "V1b row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V1B_ROWS
 EOF
@@ -184,7 +192,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V1c row '$old'" "$tabbed" "$got"
+  check "V1c row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V1C_ROWS
 EOF
@@ -211,7 +219,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V2a row '$old'" "$tabbed" "$got"
+  check "V2a row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V2A_ROWS
 EOF
@@ -232,7 +240,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V2b row '$old'" "$tabbed" "$got"
+  check "V2b row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
   new="$(printf '%s' "$want" | cut -d'|' -f2)"
   check "scripts/lib/$new exists" "yes" "$([ -f "$ROOT/scripts/lib/$new" ] && echo yes || echo no)"
 done <<EOF
@@ -242,7 +250,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V2b row '$old'" "$tabbed" "$got"
+  check "V2b row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
   new="$(printf '%s' "$want" | cut -d'|' -f2)"
   check "scripts/lib/$new exists" "yes" "$([ -f "$ROOT/scripts/lib/$new" ] && echo yes || echo no)"
   check "scripts/lib/$old is gone" "no" "$([ -e "$ROOT/scripts/lib/$old" ] && echo yes || echo no)"
@@ -256,7 +264,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V2c row '$old'" "$tabbed" "$got"
+  check "V2c row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V2C_ROWS
 EOF
@@ -276,7 +284,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V5a row '$old'" "$tabbed" "$got"
+  check "V5a row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V5A_ROWS
 EOF
@@ -302,7 +310,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V4b row '$old'" "$tabbed" "$got"
+  check "V4b row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V4B_ROWS
 EOF
@@ -383,7 +391,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V5b-1 row '$old'" "$tabbed" "$got"
+  check "V5b-1 row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V5B1_ROWS
 EOF
@@ -404,7 +412,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V5b-2 row '$old'" "$tabbed" "$got"
+  check "V5b-2 row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V5B2_ROWS
 EOF
@@ -428,7 +436,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V4a-1 row '$old'" "$tabbed" "$got"
+  check "V4a-1 row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V4A1_ROWS
 EOF
@@ -538,7 +546,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V4a-2 row '$old'" "$tabbed" "$got"
+  check "V4a-2 row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V4A2_ROWS
 EOF
