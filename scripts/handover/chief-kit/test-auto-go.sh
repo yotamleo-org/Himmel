@@ -19,7 +19,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="${AUTO_GO_UNDER_TEST:-$HERE/auto-go.sh}"
-unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_RELAY CHIEF_SESSION_NAME GH_CMD 2>/dev/null || true
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_RELAY CHIEF_SESSION_NAME GH_CMD STUB_LAND_FROM STUB_LAND_TO 2>/dev/null || true
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/auto-go-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
@@ -112,6 +112,7 @@ case "$*" in
     *"contents/scripts/ci/ci-trust-paths.txt"*) printf '^scripts/ci/\n'; exit 0 ;;
     "api repos/"*"/pulls/"*"/commits"*)
         [ "${STUB_COMMITS_FAIL:-0}" = 1 ] && exit 1
+        [ -z "${STUB_LAND_FROM:-}" ] || { mkdir -p "$STUB_LAND_TO" && cp -R "$STUB_LAND_FROM"/. "$STUB_LAND_TO"/; } || exit 1
         printf '%s\n' "${STUB_COMMIT_MSG:-fix(x): [HIMMEL-1] t}"; exit 0 ;;
     "api repos/"*"/pulls/"*"/files --paginate"*) printf '%s\t\n' "${STUB_FILE:-scripts/x.sh}"; exit 0 ;;
     *"pulls/"*"changed_files"*) printf '%s|1\n' "$READY_STUB_HEAD"; exit 0 ;;
@@ -1103,6 +1104,14 @@ sent     "11022 a same-head re-judge: the later GO carries" "$NDOC" qb
 gofresh; vat qa "**NO-GO** for head \`$JUDGED\`." 2026-11-24T12:00:00Z; vat qb "**GO** for head \`$JUDGED\`." 2026-11-24T11:00:00Z
 orun "$NDOC"
 esc      "11022 a same-head re-judge: a NO-GO written after the GO refuses" 5
+gofresh
+
+verdict qlate "**NO-GO** for head \`$SHA\`."
+rm -rf "$tmp/late"; mv "$VDIR/qlate" "$tmp/late"
+STUB_LAND_FROM="$tmp/late" STUB_LAND_TO="$VDIR/qlate" run 77 "$SHA"
+esc      "11770 a NO-GO landing after check 5" 5
+contains "11770 a late NO-GO: the refusal names it" "$OUT" "verdict qlate ruled NO-GO"
+check    "11770 a late NO-GO: nothing sent on the bus" "$(bust)" "none"
 gofresh
 
 REALTREE="$(cd "$HERE/../../.." && pwd)"; AGT="$tmp/agtree"
