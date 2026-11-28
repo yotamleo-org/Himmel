@@ -1,8 +1,3 @@
-// scripts/lanes/route.mjs
-// The router: one pure decision function over one table (routing-table.json),
-// a collector for the live facts, and the ask / verify / record / explain /
-// table commands. It launches nothing, probes no lane itself and holds no budget.
-//
 //   node route.mjs ask --kind <k> [...]       one JSON answer (exit 3 on a refusal)
 //   node route.mjs verify --brief <path> ...  the decision again on a brief's own inputs
 //   node route.mjs verify --helper ...        the decision on one ROUTE line

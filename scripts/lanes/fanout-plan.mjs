@@ -9,13 +9,6 @@
 // plan entry for a bad route, so a command built on top of this cannot
 // silently dispatch one.
 //
-// Each item asks the router (route.mjs over routing-table.json) for its lane:
-// judgement -> hard-call (needs an authority), reasoning -> audit, research ->
-// research, bulk -> extract (Haiku, never spawns further), implementation ->
-// build, or edit-list when marked mechanical. Impl routes to native Claude
-// subagents only (operator ruling 2026-08-19). Tier selection is the table's,
-// never improvised per dispatch.
-//
 // A caller MAY still name an explicit `lane` for implementation work, but it
 // must be a claude-tier lane — impl-class lanes are never a valid /fanout
 // destination (impl routes to native Claude subagents only), so

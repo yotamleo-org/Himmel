@@ -1,8 +1,7 @@
 // scripts/lanes/effort-route.mjs
 // Turns an effort-assess record into an ADVISORY WORKER_SESSION_EFFORT recommendation.
-// A thin caller of the router (route.mjs, rows P1 and W1 to W4 of routing-table.json): the
-// thresholds live in the table. It never names a tier or model: raise effort before tier,
-// and Opus/Fable still pass headed-arm-worker.sh's Tier gate.
+// It never names a tier or model: raise effort before tier, and Opus/Fable still pass
+// headed-arm-worker.sh's Tier gate.
 //
 //   node effort-route.mjs record.json
 import { readFileSync } from 'node:fs';
