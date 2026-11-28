@@ -338,7 +338,9 @@ sweep
 has "owed-stale: an old row" "DUTY owed-stale o1 :: " "$OUT"
 hasnt "owed-stale: a fresh row is not stale" "owed-stale o2" "$OUT"
 
-FIX="$HERE/fixtures/chief-duty-sweep"
+. "$HERE/testlib-kp-fixtures.sh"
+FIX="$WORK/duty-fixtures"
+kp_materialize "$HERE/fixtures/chief-duty-sweep" "$FIX" "$KP"
 stall_pair() {
     SWEEP_AT=$((NOW - $1 * 60)) sweep
     SWEEP_AT="" sweep

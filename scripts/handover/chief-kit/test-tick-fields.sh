@@ -512,7 +512,9 @@ contains 'a corrupt vault reads vault=unknown and the tick still runs' "$(t4911 
 c5163="$W/cloud5163"
 mkdir -p "$c5163"
 cp "$W/handover/chief.md" "$c5163/chief.md" 2>/dev/null || printf '%s\n' '# chief' > "$c5163/chief.md"
-printf '%s\n' '#!/bin/sh' "cat '$HERE/fixtures/cloud-liveness-prs.json'" > "$c5163/gh"
+CLOUD_PRS="$c5163/cloud-liveness-prs.json"
+sed -e "s/@@KP@@/$KP/g" -e "s/@@kp@@/$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')/g" "$HERE/fixtures/cloud-liveness-prs.json" > "$CLOUD_PRS"
+printf '%s\n' '#!/bin/sh' "cat '$CLOUD_PRS'" > "$c5163/gh"
 printf '%s\n' '#!/bin/sh' "printf '%s\n' 'aaaa	refs/heads/main' 'bbbb	refs/heads/claude/agui-sse-hardening-fwa0t2'" > "$c5163/git"
 printf '%s\n' '#!/bin/sh' 'exit 1' > "$c5163/gh-down"
 chmod +x "$c5163/gh" "$c5163/git" "$c5163/gh-down"
@@ -538,7 +540,7 @@ contains 'a WRAPPED worker doc is not a live shepherd' "$(t5163 | cloud_of)" "$e
 contains 'an unreadable forge reads cloud=skip, never a failed tick' "$(GHSTUB5163=gh-down t5163 | cloud_of)" 'skip'
 contains '--verbose labels the cloud field' "$(t5163 --verbose)" "cloud: $equals5163"
 printf '%s\n' \
-    "const p = JSON.parse(require('fs').readFileSync('$HERE/fixtures/cloud-liveness-prs.json', 'utf8')).filter((x) => x.number === 2314);" \
+    "const p = JSON.parse(require('fs').readFileSync('$CLOUD_PRS', 'utf8')).filter((x) => x.number === 2314);" \
     "p[0].comments = p[0].comments.filter((c) => !/^CLOUD-DONE/.test(c.body));" \
     "p[0].body += '\ncloud-pilot: ${KP}-5077 (chief c)';" \
     "process.stdout.write(JSON.stringify(p));" > "$c5163/silent.js"

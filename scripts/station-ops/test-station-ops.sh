@@ -631,7 +631,7 @@ unset FAKE_NOW
 echo "== size-approval (R6): the Telegram line through the helper, then the reader =="
 new_root sa6
 SA_DIR="$R/var/lib/himmel/size-approvals"
-line=$(head -n 1 "$REPO_ROOT/scripts/handover/chief-kit/fixtures/size-approval-op-line.txt")
+line=$(head -n 1 "$REPO_ROOT/scripts/handover/chief-kit/fixtures/size-approval-op-line.txt" | sed "s/@@KP@@/$SZP/")
 read -ra words <<< "${line#/op }"
 SA6_S=$(printf '%s\n' "${words[@]}" | sed -n 's/^scope=//p')
 out=$(h 0 op-request --session telegram-op --ticket operator -- "${words[@]}"); id=$(rid "$out")

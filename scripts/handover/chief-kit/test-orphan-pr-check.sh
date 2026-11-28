@@ -10,6 +10,8 @@
 #
 # Run: bash scripts/handover/chief-kit/test-orphan-pr-check.sh
 KP=HIMMEL
+KPL="$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')"
+export KPL
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OPC="${ORPHAN_PR_CHECK:-$HERE/orphan-pr-check.sh}"
@@ -55,17 +57,17 @@ run() {
 }
 
 write_doc "none"
-prs "$(pr 103 fix/himmel-333-gamma)"
+prs "$(pr 103 "fix/${KPL}-333-gamma")"
 run
 check "no record: exits 1" "1" "$rc"
-check "no record: names the PR and its branch" "UNMAPPED 103 fix/himmel-333-gamma" "$out"
+check "no record: names the PR and its branch" "UNMAPPED 103 fix/${KPL}-333-gamma" "$out"
 
 record $KP-333 wrapped
 run
-check "record state wrapped: unowned" "UNMAPPED 103 fix/himmel-333-gamma" "$out"
+check "record state wrapped: unowned" "UNMAPPED 103 fix/${KPL}-333-gamma" "$out"
 record $KP-333 none
 run
-check "record state none: unowned" "UNMAPPED 103 fix/himmel-333-gamma" "$out"
+check "record state none: unowned" "UNMAPPED 103 fix/${KPL}-333-gamma" "$out"
 for st in live idle IDLE-HELD parked unknown; do
     record $KP-333 "$st"
     run
@@ -76,10 +78,10 @@ record $KP-333 wrapped
 run
 check "a wrapped record with a stale open flag is still unowned" "1" "$rc"
 
-prs "$(pr 104 fix/himmel-444-delta)"
+prs "$(pr 104 "fix/${KPL}-444-delta")"
 record $KP-444 wrapped
 run
-check "a PR of a wrapped ticket is unowned whether or not it is a draft" "UNMAPPED 104 fix/himmel-444-delta" "$out"
+check "a PR of a wrapped ticket is unowned whether or not it is a draft" "UNMAPPED 104 fix/${KPL}-444-delta" "$out"
 
 prs "$(pr 4439 dependabot/npm_and_yarn/foo-1.2 app/dependabot)"
 run
@@ -94,13 +96,13 @@ prs "$(pr 4442 chore/hand-bump yotamleo)"
 run
 check "a non-Dependabot PR with no ticket in its branch is an orphan" "UNMAPPED 4442 chore/hand-bump" "$out"
 
-prs "$(pr 4500 fix/himmel-555-fork contributor true)"
+prs "$(pr 4500 "fix/${KPL}-555-fork" contributor true)"
 run
 check "a fork PR is not an orphan" "0" "$rc"
 
 RESUME_DOC=/h/N1-beta-RESUME.md
 write_doc "$KP-222, hold wake=pr:4951 resume=$RESUME_DOC"
-prs "$(pr 102 feat/himmel-222-beta)"
+prs "$(pr 102 "feat/${KPL}-222-beta")"
 run
 check "queue-held by ticket key: exits 0" "0" "$rc"
 write_doc "#102 held (adapter merge) wake=done:$KP-9032 resume=$RESUME_DOC"
@@ -111,25 +113,25 @@ run
 check "10716 a HELD entry with a file trigger and a resume doc holds the PR" "0" "$rc"
 write_doc "#102 HELD waits on 4951"
 run
-check "10716 a HELD entry with no trigger reads as unowned" "1:UNMAPPED 102 feat/himmel-222-beta" "$rc:$out"
+check "10716 a HELD entry with no trigger reads as unowned" "1:UNMAPPED 102 feat/${KPL}-222-beta" "$rc:$out"
 write_doc "#102 HELD wake=pr:4951"
 run
-check "10716 a HELD entry with a trigger and no resume doc reads as unowned" "1:UNMAPPED 102 feat/himmel-222-beta" "$rc:$out"
+check "10716 a HELD entry with a trigger and no resume doc reads as unowned" "1:UNMAPPED 102 feat/${KPL}-222-beta" "$rc:$out"
 write_doc "#102 HELD resume=$RESUME_DOC"
 run
-check "10716 a HELD entry with a resume doc and no trigger reads as unowned" "1:UNMAPPED 102 feat/himmel-222-beta" "$rc:$out"
+check "10716 a HELD entry with a resume doc and no trigger reads as unowned" "1:UNMAPPED 102 feat/${KPL}-222-beta" "$rc:$out"
 write_doc "#102 HELD wake=pr:soon resume=relative/doc.md"
 run
-check "10716 a malformed trigger or a relative resume path reads as unowned" "1:UNMAPPED 102 feat/himmel-222-beta" "$rc:$out"
+check "10716 a malformed trigger or a relative resume path reads as unowned" "1:UNMAPPED 102 feat/${KPL}-222-beta" "$rc:$out"
 write_doc "#103 HELD wake=pr:102 resume=$RESUME_DOC"
 run
-check "10716 a PR named only as another entry's trigger is not held by it" "1:UNMAPPED 102 feat/himmel-222-beta" "$rc:$out"
+check "10716 a PR named only as another entry's trigger is not held by it" "1:UNMAPPED 102 feat/${KPL}-222-beta" "$rc:$out"
 write_doc "#103 HELD waits on 102 wake=pr:102 resume=$RESUME_DOC"
 run
-check "10716 a blocker PR named in an armed entry's prose stays unowned" "1:UNMAPPED 102 feat/himmel-222-beta" "$rc:$out"
+check "10716 a blocker PR named in an armed entry's prose stays unowned" "1:UNMAPPED 102 feat/${KPL}-222-beta" "$rc:$out"
 write_doc "#103 HELD-until 102 wake=pr:102 resume=$RESUME_DOC"
 run
-check "10716 a hyphen-joined hold word still ends the held names" "1:UNMAPPED 102 feat/himmel-222-beta" "$rc:$out"
+check "10716 a hyphen-joined hold word still ends the held names" "1:UNMAPPED 102 feat/${KPL}-222-beta" "$rc:$out"
 write_doc "#4400 HELD wake=pr:4951 resume=$RESUME_DOC | #102 HELD wake=pr:4951 resume=$RESUME_DOC | #4401 HELD waits"
 gone="$(ORPHAN_PR_CHECK_PRS="$PRS" bash "$OPC" --gone-held --doc "$DOC" 2>/dev/null)"
 check "10716 --gone-held names only the armed entry whose PR is no longer open" "1:1" "$(printf '%s\n' "$gone" | grep -c .):$(printf '%s\n' "$gone" | grep -c '^#4400 HELD')"
@@ -137,35 +139,35 @@ write_doc "#4400 #102 HELD wake=pr:4951 resume=$RESUME_DOC"
 check "10716 --gone-held keeps an entry that still names an open PR" "" "$(ORPHAN_PR_CHECK_PRS="$PRS" bash "$OPC" --gone-held --doc "$DOC" 2>/dev/null)"
 write_doc "#102 (adapter merge)"
 run
-check "9599 a PR named on the queue: line with no hold word is unowned" "1:UNMAPPED 102 feat/himmel-222-beta" "$rc:$out"
+check "9599 a PR named on the queue: line with no hold word is unowned" "1:UNMAPPED 102 feat/${KPL}-222-beta" "$rc:$out"
 write_doc "4951 merging | 102 222 N5162 handed off, relaunch after 4951 merges | 4660 8992 HELD until 9032"
 run
-check "9599 a narrative segment that names the PR and no hold is unowned" "1:UNMAPPED 102 feat/himmel-222-beta" "$rc:$out"
+check "9599 a narrative segment that names the PR and no hold is unowned" "1:UNMAPPED 102 feat/${KPL}-222-beta" "$rc:$out"
 write_doc "4951 merging | 102 222 HELD until 9032 Task 2 wake=pr:9032 resume=$RESUME_DOC | 4660 8992 relaunch"
 run
 check "9599 a HELD segment names the PR: exits 0" "0" "$rc"
 write_doc "102 222 threshold tuning, withheld relaunch wake=pr:9032 resume=$RESUME_DOC"
 run
-check "9599 hold inside another word does not hold the PR" "1:UNMAPPED 102 feat/himmel-222-beta" "$rc:$out"
+check "9599 hold inside another word does not hold the PR" "1:UNMAPPED 102 feat/${KPL}-222-beta" "$rc:$out"
 write_doc "102 222 hold2, held_x wake=pr:9032 resume=$RESUME_DOC"
 run
-check "9599 hold followed by a digit or an underscore does not hold the PR" "1:UNMAPPED 102 feat/himmel-222-beta" "$rc:$out"
+check "9599 hold followed by a digit or an underscore does not hold the PR" "1:UNMAPPED 102 feat/${KPL}-222-beta" "$rc:$out"
 write_doc "4951 merging || prior US queue: 102 222 HELD until 9032 wake=pr:9032 resume=$RESUME_DOC"
 run
-check "9599 a hold in a prior-queue segment after || does not hold the PR" "1:UNMAPPED 102 feat/himmel-222-beta" "$rc:$out"
+check "9599 a hold in a prior-queue segment after || does not hold the PR" "1:UNMAPPED 102 feat/${KPL}-222-beta" "$rc:$out"
 write_doc "none"
 run
-check "the same PR with the hold gone is unowned" "UNMAPPED 102 feat/himmel-222-beta" "$out"
+check "the same PR with the hold gone is unowned" "UNMAPPED 102 feat/${KPL}-222-beta" "$out"
 write_doc "#1020, $KP-2222 HELD wake=pr:9032 resume=$RESUME_DOC"
 run
 check "a longer number or key does not hold the PR" "1" "$rc"
 write_doc "none"
 
 record $KP-111 live
-prs "$(pr 101 fix/himmel-111-alpha)" "$(pr 103 fix/himmel-333-gamma)" "$(pr 4439 dependabot/x app/dependabot)" "$(pr 105 chore/no-key)"
+prs "$(pr 101 "fix/${KPL}-111-alpha")" "$(pr 103 "fix/${KPL}-333-gamma")" "$(pr 4439 dependabot/x app/dependabot)" "$(pr 105 chore/no-key)"
 record $KP-333 wrapped
 run
-check "mixed set: one line per orphan" "UNMAPPED 103 fix/himmel-333-gamma
+check "mixed set: one line per orphan" "UNMAPPED 103 fix/${KPL}-333-gamma
 UNMAPPED 105 chore/no-key" "$out"
 
 prs
@@ -184,16 +186,16 @@ run
 check "a PR entry with no number: exits 3, no fictitious orphan" "3" "$rc"
 check "a PR entry with no number: prints no UNMAPPED line" "" "$out"
 
-printf '[{"number":107,"headRefName":"fix/himmel-777-odd","author":"someone"}]\n' > "$PRS"
+printf '[{"number":107,"headRefName":"fix/%s-777-odd","author":"someone"}]\n' "$KPL" > "$PRS"
 run
-check "a PR whose author is not an object is still checked, never an all-clear" "UNMAPPED 107 fix/himmel-777-odd" "$out"
+check "a PR whose author is not an object is still checked, never an all-clear" "UNMAPPED 107 fix/${KPL}-777-odd" "$out"
 
-prs "$(pr 108 fix/himmel-888-held)"
+prs "$(pr 108 "fix/${KPL}-888-held")"
 out="$(ORPHAN_PR_CHECK_PRS="$PRS" bash "$OPC" --doc "$WORK/no-such-chief-doc.md" 2>/dev/null)"; rc=$?
 check "an unreadable chief doc: exits 3" "3" "$rc"
 check "an unreadable chief doc: prints no UNMAPPED line" "" "$out"
 
-prs "$(pr 106 fix/himmel-666-broken)"
+prs "$(pr 106 "fix/${KPL}-666-broken")"
 printf 'not json\n' > "$TICKET_STATUS_STATE_DIR/workers/$KP-666.json"
 run
 check "an unparsable record is not an orphan" "0" "$rc"
@@ -202,7 +204,7 @@ mkdir -p "$WORK/ghbin"
 cat > "$WORK/ghbin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$OPC_GH_LOG"
-[ "$1 $2" != "pr list" ] || printf '[{"number":109,"headRefName":"fix/himmel-999-quota"}]\n'
+[ "$1 $2" != "pr list" ] || printf '[{"number":109,"headRefName":"fix/'"$KPL"'-999-quota"}]\n'
 EOF
 chmod +x "$WORK/ghbin/gh"
 qplant() {
@@ -230,7 +232,7 @@ qrun -
 check "with no HIMMEL_QUOTA_DIR the state dir's readings pause it" "3:0" "$rc:$(wc -l < "$WORK/gh.log" | tr -d ' ')"
 qplant "$WORK/q-ok" 4000 ok
 qrun "$WORK/q-ok"
-check "RED control: a healthy budget reads the list and finds the orphan" "1:UNMAPPED 109 fix/himmel-999-quota" "$rc:$out"
+check "RED control: a healthy budget reads the list and finds the orphan" "1:UNMAPPED 109 fix/${KPL}-999-quota" "$rc:$out"
 check "RED control: a healthy budget prints no pause line" "0" "$(grep -c 'QUOTA-PAUSE\|GH-STALL' "$WORK/err")"
 
 ttrun() {
@@ -241,7 +243,7 @@ ttrun() {
     ttlog="$(cat "$WORK/tt.log")"
 }
 ttrun "$WORK/root" GH_STUB_MAINFAIL=rate
-check "two-token: a spent main token still gives a verdict, not unavailable" "1:UNMAPPED 109 fix/himmel-999-quota" "$rc:$out"
+check "two-token: a spent main token still gives a verdict, not unavailable" "1:UNMAPPED 109 fix/${KPL}-999-quota" "$rc:$out"
 check "two-token: the list read logs tok=read" "1" "$(printf '%s\n' "$ttlog" | grep -c '^tok=read argv=pr list ')"
 check "two-token: no list read logs tok=main" "0" "$(printf '%s\n' "$ttlog" | grep -c '^tok=main argv=pr list ')"
 check "two-token: the read token value never reaches the stub log or the scan's output" "0" "$(printf '%s\n' "$ttlog" "$out" "$(cat "$WORK/err")" | grep -c "$READTOK")"
@@ -251,10 +253,12 @@ check "no-fallback: says unavailable on stderr" "1" "$(grep -c 'orphan-pr-check:
 check "no-fallback: the stub log holds the read attempt" "1" "$(printf '%s\n' "$ttlog" | grep -c '^tok=read argv=pr list ')"
 check "no-fallback: the stub log holds no tok=main read" "0" "$(printf '%s\n' "$ttlog" | grep -c '^tok=main argv=pr list ')"
 ttrun "$WORK/emptyroot"
-check "two-token control: an empty root still gives the verdict" "1:UNMAPPED 109 fix/himmel-999-quota" "$rc:$out"
+check "two-token control: an empty root still gives the verdict" "1:UNMAPPED 109 fix/${KPL}-999-quota" "$rc:$out"
 check "two-token control: with no read token the list logs tok=main" "1" "$(printf '%s\n' "$ttlog" | grep -c '^tok=main argv=pr list ')"
 
-GOLD="$HERE/fixtures/orphan-pr-check-golden"
+. "$HERE/testlib-kp-fixtures.sh"
+GOLD="$WORK/orphan-golden"
+kp_materialize "$HERE/fixtures/orphan-pr-check-golden" "$GOLD" "$KP"
 MIRROR="$WORK/mirror"; mkdir -p "$MIRROR"
 mkey() {
     printf -- '---\nkey: "HIMMEL-%s"\ntype: "Task"\nstatus: "x"\nstatusCategory: "%s"\npriority: "Medium"\nlabels: []\nfixVersions: []\n---\n\n# HIMMEL-%s: t\n' "$1" "$2" "$1" > "$MIRROR/HIMMEL-$1.md"
@@ -380,7 +384,7 @@ srun
 check "10777 Q8 a dead segment after the first || is not judged" "0:$D0" "$rc:$(body)"
 
 mkdir -p "$WORK/state-golden/workers"
-printf '[{"number":102,"headRefName":"feat/himmel-222-beta","author":{"login":"yotamleo"},"isCrossRepository":false},{"number":4400,"headRefName":"fix/himmel-111-alpha","author":{"login":"yotamleo"},"isCrossRepository":false},{"number":4401,"headRefName":"chore/no-key","author":{"login":"yotamleo"},"isCrossRepository":false}]\n' > "$WORK/prs-golden.json"
+printf '[{"number":102,"headRefName":"feat/%s-222-beta","author":{"login":"yotamleo"},"isCrossRepository":false},{"number":4400,"headRefName":"fix/%s-111-alpha","author":{"login":"yotamleo"},"isCrossRepository":false},{"number":4401,"headRefName":"chore/no-key","author":{"login":"yotamleo"},"isCrossRepository":false}]\n' "$KPL" "$KPL" > "$WORK/prs-golden.json"
 golden_render() {
     local i=0 line o
     while IFS= read -r line; do
@@ -438,7 +442,7 @@ sdoc "$LIVEQ" \
     'pool-disposition: '"$KP"'-911 slice PR 5001 merged' \
     'pool-disposition: '"$KP"'-912 question waits on PR 5001' \
     'pool-disposition: '"$KP"'-913 ignore PR 5001' \
-    'pool-disposition: himmel-914 close PR 5001'
+    'pool-disposition: '"$KPL"'-914 close PR 5001'
 srun
 q12_dp="$(printf '%s\n' "$out" | grep -c '^DONE-POOL')"
 q12_tick="$(JIRA_PROJECT_KEY=HIMMEL NEXT_DISPATCH_MIRROR="$W12/mirror" TICK_GH_CMD="$W12/gh" HIMMEL_QUOTA_DIR="$WORK/q-ok" TICK_STATE_DIR="$W12/state" \
@@ -500,18 +504,18 @@ mkdir -p "$WORK/bridge/consoles"; INBOX="$WORK/bridge/consoles/c.md"; : > "$INBO
 write_doc "none"
 arm() { timeout "$2" bash "$WAIT" "$INBOX" --workers N1.md --doc "$DOC" > "$1" 2>/dev/null; wrc=$?; }  # gnu-ok: Linux-only kit
 
-printf 'UNMAPPED 4325 fix/himmel-8288-orphan\n' > "$STUB/orphans.out"
+printf 'UNMAPPED 4325 fix/%s-8288-orphan\n' "$KPL" > "$STUB/orphans.out"
 arm "$WORK/w1.out" 20
 check "waiter: the first underfilled wake exits 0" "0" "$wrc"
 check "waiter: the underfilled streak's first sample still wakes underfilled" "WAKE underfilled" "$(head -n1 "$WORK/w1.out" | cut -c1-16)"
 arm "$WORK/w2.out" 20
 check "waiter: the orphan wake exits 0" "0" "$wrc"
 check "waiter: the next underfilled sample wakes orphan-pr naming the PR" "WAKE orphan-pr 4325" "$(head -n1 "$WORK/w2.out")"
-check "waiter: the wake carries the UNMAPPED line" "1" "$(grep -c '^UNMAPPED 4325 fix/himmel-8288-orphan$' "$WORK/w2.out")"
+check "waiter: the wake carries the UNMAPPED line" "1" "$(grep -c "^UNMAPPED 4325 fix/${KPL}-8288-orphan\$" "$WORK/w2.out")"
 arm "$WORK/w3.out" 4
 check "waiter: the same orphan set does not re-wake inside the window" "" "$(cat "$WORK/w3.out")"
 check "waiter: the quiet arm was still running when its timeout fired" "124" "$wrc"
-printf 'UNMAPPED 4325 fix/himmel-8288-orphan\nUNMAPPED 4400 fix/himmel-9000-new\n' > "$STUB/orphans.out"
+printf 'UNMAPPED 4325 fix/%s-8288-orphan\nUNMAPPED 4400 fix/%s-9000-new\n' "$KPL" "$KPL" > "$STUB/orphans.out"
 arm "$WORK/w4.out" 20
 check "waiter: the joining-PR wake exits 0" "0" "$wrc"
 check "waiter: a PR joining the orphan set wakes at once" "WAKE orphan-pr 4325,4400" "$(head -n1 "$WORK/w4.out")"

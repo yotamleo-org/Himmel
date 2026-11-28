@@ -570,7 +570,7 @@ while IFS=$'\t' read -r want line; do
     esac
     { [ "$sl_rc" -eq "$erc" ] && { [ -z "$exp" ] || grep -Fq -- "$exp" <<< "$sl_err"; }; } \
         && ok "8t5.$n fixture line parses to its answer: $want" || bad "8t5.$n fixture [$line] want [$want] (rc=$sl_rc want $erc): $sl_err"
-done < "$HERE/fixtures/spec-check-lines.txt"
+done < <(sed "s/@@KP@@/$KP/g" "$HERE/fixtures/spec-check-lines.txt")
 [ "$n" -ge 11 ] && ok "8t5 every line of fixtures/spec-check-lines.txt parses to its expected answer, the spaced path included; a cut line is no answer ($n lines)" \
     || bad "8t5 the fixture held $n lines, want at least 11"
 rm -f "$SPECLINE/$KP-9477"

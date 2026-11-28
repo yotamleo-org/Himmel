@@ -32,6 +32,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/next-dispatch-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HOME="$WORK/home" HANDOVER_DIR="$WORK/h"
 mkdir -p "$HOME" "$HANDOVER_DIR"
+. "$HERE/testlib-kp-fixtures.sh"
 HOLDS_PY="$HERE/holds.py"
 SEEDED=0
 seed() {
@@ -828,7 +829,8 @@ rs7="$(NEXT_DISPATCH_MIRROR="$MS" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_
 has "story: a wrapped To Do Story with a resume brief is a RESUME row" "$rs7" "RESUME	$KP-66"
 lacks "story: a wrapped Epic is still never a RESUME row" "$rs7" "$KP-67	"
 
-RP="$HERE/fixtures/dispatcher-replay"
+RP="$WORK/replay-fx"
+kp_materialize "$HERE/fixtures/dispatcher-replay" "$RP" "$KP"
 eval_corpus_clean() {
     local root="$HERE/../../.." rc
     jq -er '.q' "$root/scripts/eval/retrieval-eval/questions.jsonl" > "$WORK/eval-questions.txt" || return 2
@@ -900,7 +902,7 @@ has "never-edit: a ticket inside a tree named only in a 'Touches <dir>, a trust-
 has "never-edit: a ticket on the worker's own named file stays held: listed, its shared file an overlap" "$f25" "# overlap $KP-753 "
 has "never-edit: a file a 'Touches <file> ... pattern' sentence really writes stays held: listed, its shared file an overlap" "$f25" "# overlap $KP-754 "
 
-FX="$WORK/held-fx"; cp -r "$HERE/fixtures/held-paths" "$FX"
+FX="$WORK/held-fx"; kp_materialize "$HERE/fixtures/held-paths" "$FX" "$KP"
 M26="$WORK/jira-mirror26/HIMMEL"; mkdir -p "$M26"
 M_SAVE="$M"; M="$M26"
 mk $KP-860 "To Do" Medium '[]' '["v1.0.1"]' '[]' "n3558 real file" "Edit docs/adoption-trail.html only."
@@ -1049,7 +1051,7 @@ printf '5001\tfix(x): ['"$KP"'-9101] one\tfix/himmel-9101-one\n5002\tfix(x): ['"
 printf 'scripts/lib/dd-pr1.sh\nscripts/lib/dd-ov/x.sh\nscripts/lib/dd-ov2/y.sh\n' > "$DD_DIR/files-5001"
 printf 'scripts/lib/dd-huge.sh\n' > "$DD_DIR/files-5002"
 printf 'scripts/lib/dd-pr3.sh\nscripts/lib/dd-new-name.sh\nscripts/lib/dd-old-name.sh\n' > "$DD_DIR/files-5003"
-cp -r "$DD" "$WORK/dd-fx"
+kp_materialize "$DD" "$WORK/dd-fx" "$KP"
 sed -e "s#@@FIXTURE@@#$WORK/dd-fx#" -e "s#@@KP@@#$KP#" "$DD/fleet.json" > "$WORK/dd-fleet.json"
 printf 'scripts/handover/chief-kit/dd-old.sh\nscripts/handover/chief-kit/dd-newn.sh\n' > "$WORK/dd-held.txt"
 seed $KP-7044 N3901 "$WORK/dd-fx/$KP-7044-N3901-mentions.md" scripts/dd-own.sh  # its list also names scripts/dd-in/: a tree, noted and not held
@@ -2148,7 +2150,7 @@ while IFS=$'\t' read -r want line; do
         *) exp="no such answer: $want" ;;
     esac
     has "fixture line $n parses to its answer: $want" "$o" "$exp"
-done < "$HERE/fixtures/spec-check-lines.txt"
+done < <(sed "s/@@KP@@/$KP/g" "$HERE/fixtures/spec-check-lines.txt")
 [ "$n" -ge 11 ] && pass "every line of fixtures/spec-check-lines.txt parses to its expected answer, the spaced path included; a cut line is no answer ($n lines)" \
     || fail "the fixture held $n lines, want at least 11"
 rm -f "$CGM/$KP-9477.md" "$CG/core/$KP-9477" "$CG/spec/$KP-9477"

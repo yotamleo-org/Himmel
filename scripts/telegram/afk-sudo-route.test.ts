@@ -881,7 +881,7 @@ test("a tap on the op request's Approve button still only prompts and never reac
 });
 
 test("the size-approval line gen-briefs prints reaches the helper as exactly its words; from anyone else, a group or a forward it reaches nothing", async () => {
-  const line = readFileSync(join(import.meta.dir, "../handover/chief-kit/fixtures/size-approval-op-line.txt"), "utf8").split("\n")[0];
+  const line = readFileSync(join(import.meta.dir, "../handover/chief-kit/fixtures/size-approval-op-line.txt"), "utf8").replaceAll("@@KP@@", "ACME").split("\n")[0];
   const { deps, calls } = fake();
   deps.runHelper = async (args, stdin) => { calls.push({ args, stdin }); return { code: 0, stdout: "result=pending id=abcdefgh expires=1 operator=4242\n" }; };
   expect(makeAfkSudoGate(deps)(dm(line))).toBe(true);

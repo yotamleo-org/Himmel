@@ -1,10 +1,10 @@
 [
  {
   "number": 2314,
-  "title": "fix: [HIMMEL-5077] claudex lane: client-side gpt classifier over-generalises the rm -rf deny rule and blocks test scripts and own-file rewrites",
-  "body": "## Summary\nHIMMEL-5077. In claudex, the auto-mode classifier runs client-side (`CLAUDE_CODE_AUTO_MODE_SERVER=0`). Its default model, Sonnet, isn't served by the codex-only CLIProxyAPI, so the classifier falls back to gpt-6.1-sol. That model over-reads the `Bash(rm -rf *)` user deny rule.\n\n- **Eval jail (claudex rows only):** `sandbox.sh` already filters the user settings for each row. For claudex ",
+  "title": "fix: [@@KP@@-5077] fixture change one",
+  "body": "## Summary\n@@KP@@-5077. Fixture pull request body, open.",
   "state": "OPEN",
-  "headRefName": "fix/himmel-5077-claudex-lane-client-side-gpt-classifier",
+  "headRefName": "fix/@@kp@@-5077-claudex-lane-client-side-gpt-classifier",
   "createdAt": "2026-10-10T14:52:12Z",
   "mergedAt": null,
   "closedAt": null,
@@ -43,8 +43,8 @@
  },
  {
   "number": 2306,
-  "title": "feat: [HIMMEL-4657] config-ui agui sse: open-then-verify the journal fd, bound readuntil's read",
-  "body": "## Summary\nTwo hardening follow-ups from the /pr-check round 1 panel on PR 1964 (HIMMEL-4480 PR2).\n\n- **Open-then-verify** (`sse.ts`): `journalStream` now opens each followed file through `openVerified`. It opens with `O_NOFOLLOW`, so a symlink in the final path component is refused everywhere. Where procfs exists, it also checks that `realpath(/proc/self/fd/<fd>)` still equals the validated realp",
+  "title": "feat: [@@KP@@-4657] fixture change two",
+  "body": "## Summary\nFixture pull request body, merged (@@KP@@-4480 PR2).",
   "state": "MERGED",
   "headRefName": "claude/agui-sse-hardening-fwa0t2",
   "createdAt": "2026-10-10T14:02:19Z",
@@ -82,10 +82,10 @@
  },
  {
   "number": 1982,
-  "title": "fix(pipeline): [HIMMEL-4677] Scrapling-first for YouTube and X media, cookies demoted to fallback",
-  "body": "## Summary\n\nPR-B of HIMMEL-4675. YouTube and X media now go through a cookieless Scrapling path first. The cookie paths are kept only as fallbacks.\n\n- **X media:** `tools/x-scrapling-media.py` reads the public status page with Scrapling's StealthyFetcher and **no cookie**. It takes the status's own `<article>` (a quoted post is excluded) and returns either a direct mp4 or the captured HLS master p",
+  "title": "fix(pipeline): [@@KP@@-4677] fixture change three",
+  "body": "## Summary\n\nPR-B of @@KP@@-4675. Fixture pull request body, merged.",
   "state": "MERGED",
-  "headRefName": "fix/himmel-4677-yt-x-scrapling-first",
+  "headRefName": "fix/@@kp@@-4677-yt-x-scrapling-first",
   "createdAt": "2026-10-06T22:49:15Z",
   "mergedAt": "2026-10-06T23:25:17Z",
   "closedAt": "2026-10-06T23:25:17Z",

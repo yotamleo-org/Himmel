@@ -2920,7 +2920,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     });
 
     it('printer shape: specCheck driven into each verb prints a line that matches the fixture\'s full line for that verb field for field, ids normalised, a voided key\'s line included; the fixture holds every verb of SPEC_CHECK_VERBS (I14)', () => {
-      const fixture = readFileSync(join(fileURLToPath(new URL('../../../../', import.meta.url)), 'scripts/handover/chief-kit/fixtures/spec-check-lines.txt'), 'utf8')
+      const fixture = readFileSync(join(fileURLToPath(new URL('../../../../', import.meta.url)), 'scripts/handover/chief-kit/fixtures/spec-check-lines.txt'), 'utf8').replaceAll('@@KP@@', 'HIMMEL')
         .split('\n').filter(Boolean).map((l) => l.split('\t'));
       const verbOf = (line: string) => [...SPEC_CHECK_VERBS].sort((x, y) => y.length - x.length).find((v) => line === v || line.startsWith(`${v} `));
       const shape = (line: string, path: string | null) => {
