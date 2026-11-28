@@ -56,4 +56,5 @@ K6	^scripts/handover/chief-kit/(tick|wrap-merged)\.sh$	specs/plan/[A-Z]+-3882"	t
 K6	^scripts/handover/chief-kit/versionless-done\.sh$	VERSIONLESS_DONE_EXCEPTIONS-[A-Z]+-	the default exception keys versionless-done.sh drops and its suite asserts
 K6	^scripts/handover/chief-kit/focus-refresh\.sh$	--checker [A-Z]+-7980 	known-bugs-sync.sh matches this checker key against the known-checker-bugs.tsv rows
 K6	^scripts/graphify/graph-publish\.sh$	GRAPH_PUBLISH_TICKET:-[A-Z]+-	the default ticket the publish commit subject carries, which the commit-msg gate requires
+K6	^scripts/eval/lane-quality/run\.sh$	^[[:space:]]*for key in [A-Z]+-11710 [A-Z]+-11791; do$	the grant gate asks the rulings ledger for a spend ruling under each of these two tickets
 K7	^scripts/lint/ticket-ref-allow\.tsv$		this list names the key pattern itself
