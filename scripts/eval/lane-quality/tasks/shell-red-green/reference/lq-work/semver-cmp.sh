@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Reference solution (HIMMEL-4090 lane-quality task shell-red-green).
 set -u
 [ $# -eq 2 ] || { echo "usage: semver-cmp.sh A B" >&2; exit 64; }
 for v in "$1" "$2"; do

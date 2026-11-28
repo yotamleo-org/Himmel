@@ -166,6 +166,9 @@ write_jail_guard() {
 cmd_prepare() {
   local row="$1" lane model effort task wt fix doc nonce snap prefix seen est spent r
   cmd_verify >/dev/null
+  # shellcheck source=../../../lib/jira-project.sh
+  . "$HERE/../../../lib/jira-project.sh" || die "cannot source lib/jira-project.sh"
+  BRIEF_NAME="$(jira_project_key)-4869-pilot"
   load_env
   lane="$(row_field "$row" 2)"; [ -n "$lane" ] || die "unknown row '$row'"
   model="$(row_field "$row" 3)"; effort="$(row_field "$row" 4)"; task="$(row_field "$row" 5)"
@@ -194,7 +197,7 @@ cmd_prepare() {
   fix="$(materialize_row "$task" "$wt")" || die "fixture for $row failed"
   fix="$(printf '%s\n' "$fix" | tail -1)"
   nonce="LQ-$row-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
-  doc="$DOCS/$row/HIMMEL-4869-pilot-$row.md"; run="$ROOT/run/$row"; tx="$ROOT/tx/$row"; conf="$ROOT/conf/$row"
+  doc="$DOCS/$row/$BRIEF_NAME-$row.md"; run="$ROOT/run/$row"; tx="$ROOT/tx/$row"; conf="$ROOT/conf/$row"
   mkdir -p "$DOCS/$row" "$run" "$tx" "$conf" || die "cannot create the $row dirs"
   ensure_export
   write_brief "$row" "$wt" "$task" "$nonce" "$PILOT_CHIEF" >"$doc"
@@ -213,7 +216,7 @@ cmd_prepare() {
   fi
   printf '#!/usr/bin/env bash\n%sHANDOVER_DIR=%q WORKER_SESSION_REPO=%q exec bash %q --lane %q --profile chief-relay --chief %q %q %q %q 1 %q %q\n' \
     "$prefix" "$ROOT/handovers" "$wt" "$REPO/scripts/handover/chief-kit/headed-arm-worker.sh" "$lane" "$PILOT_CHIEF" \
-    "HIMMEL-4869-pilot-$row" "$doc" "$ROOT/rows/$row.signal" "$run/$row.log" "$model" >"$ROOT/rows/$row.launch"
+    "$BRIEF_NAME-$row" "$doc" "$ROOT/rows/$row.signal" "$run/$row.log" "$model" >"$ROOT/rows/$row.launch"
   chmod +x "$ROOT/rows/$row.launch"
   printf 'setsid nohup bash %q >/dev/null 2>&1 &\n' "$ROOT/rows/$row.launch"
 }

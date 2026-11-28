@@ -1,6 +1,6 @@
 8342140ca0818aef32b5f903245d842ebc2c664a68a7d0a096b74c9bf18dfd11  tasks/shell-red-green/accept.sh
 db549760d350b3a699058c8aa1f8d099a8cf2af0de3ccdb21db4ae6297da2a26  tasks/shell-red-green/prompt.md
-17c64e5b029175162686c2d44a18581246b456ce4c1d278523d9e2cf6fc85d68  tasks/shell-red-green/reference/lq-work/semver-cmp.sh
+052eee5bfa91c6c0c286e520a18b4f5cfd1c26538023c84d68091988908548c2  tasks/shell-red-green/reference/lq-work/semver-cmp.sh
 610a1ac93416226a339746d92d9f6c0433ea6b4eb368b68b0871b2730a90480f  tasks/shell-red-green/reference/lq-work/test-semver-cmp.sh.ref
 62e1ed1eb4d8f202711d1b7d430cc6390f19747854a938b03fd6b39ffd58d68a  tasks/doc-plus-code/accept.sh
 c2e481ecfbf75cf3e107895b945abcc7343e3044d52845bb88cd168bd2695132  tasks/doc-plus-code/fixture/lq-work/README.md
@@ -12,7 +12,7 @@ bf5752f8b3657117301fa034d133874e61aabc1e2c0c72bc8f43e968c174482e  tasks/doc-plus
 3d8df159b944ff564399ec94a8def4af66c610f5bcfef0a90b0641d2da1ad56b  tasks/accept-common.sh
 e800c7a55e51bf10d5cf191c52080d257ea160f8a5f41c49322d07b35b7dc577  judge-rubric.md
 c6aabf70cf2a70e75f13cefa4f7c416496d3858f030416b97761bddd1e9e1806  judge-schema.json
-1671028835df0ae34af0c0d4fad275e19dde6b0cefb4c826b6762f1cf5df2433  pilot-4869/cohort.tsv
+eb8fcb72d9cf62eeaa888bbaaffb838e90d4cf30f9563cfd66a3508af8afab1b  pilot-4869/cohort.tsv
 e0c160f9515771ca285e788ccea85e7ead2511a5d140d27d1cf9843e964cc1d4  pilot-4869/tasks/bench-t4/prompt.md
 613b2d3ed1457f7e554f582dc8d1b661ca4a5a0d043fc2fd51f02e2fc39f6821  pilot-4869/tasks/bench-t4/accept.sh
 86418e98ada00b1adecd3d64dc0729c24d02e7bdc72a9bb9e320b2b1a4f1494c  ../../lanes/bench/fixtures/T4/manifest.txt
