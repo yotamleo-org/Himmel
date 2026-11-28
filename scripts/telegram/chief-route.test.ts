@@ -7321,7 +7321,7 @@ test("F3 v2 findings: a hidden indented heading, an unrated count, a duplicate i
 test("HIMMEL-11726 a recap or status bullet whose parenthetical opens on a disposition and names no severity is recap text; a severity in it still makes it a finding heading", async () => {
   const route = await c3Route(); const policy = route.v2Policy([cappedKey]);
   const recap = ["Round-4 dispositions checked:", "- **R4-F1** (ceiling, D7): holds for the ACP route, with a ceilings-ledger row and F6, and dimension 8 is met there.",
-    "- **R4-F2:** the three reach paths are in D2, I1, the Metric and D6. It holds.", "- **F53** (fixed; not reopened)", "- **F54** (fixed.)", "- **F55** (fixed. Not reopened)","  - **R3-F2** (deferred → HIMMEL-11000) owned there"].join("\n");
+    "- **R4-F2:** the three reach paths are in D2, I1, the Metric and D6. It holds.", "- **F53** (fixed; not reopened)", "- **F54** (fixed.)", "- **F55** (fixed. Not reopened)", "  - **R3-F2** (deferred → HIMMEL-11000) owned there"].join("\n");
   const f = await cappedFixture(); await c3Edit(f, "spec", text => text.replace("SPEC FINDINGS 1", `${recap}\nSPEC FINDINGS 1`));
   await c3Expect(f, "spec", await c3Kind(f, "spec", policy), 5, 0, [["F1", "minor"]]);
   await c3Expect(f, "spec", await c3Kind(f, "spec", route.v1Policy), 5, 0, [["F1", "minor"]]);
