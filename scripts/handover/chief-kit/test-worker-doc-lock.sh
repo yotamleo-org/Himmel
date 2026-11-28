@@ -117,7 +117,7 @@ wait_held() {
     check "5.$held_n the test holds the lock before the writer starts" "$([ -e "$tmp/held" ] && echo yes)" "yes"
 }
 d5="$tmp/HIMMEL-5-N5-x-chief.md"
-printf '# chief\n\n## Live state\nlegs: none\n\n## Results\n' > "$d5"
+printf '# chief\n\n## Live state\nworkers: none\n\n## Results\n' > "$d5"
 rm -f "$tmp/held" "$tmp/release"; hold "$d5"; hp=$!
 wait_held
 bash "$APPEND" "$d5" "MERGED held" >/dev/null 2>&1 & ap=$!
@@ -127,7 +127,7 @@ check "5a append-results.sh waits while the lock is held" "$(grep -c 'MERGED hel
 check "5b append-results.sh writes once it is released" "$(grep -c 'MERGED held' "$d5")" "1"
 # live-state.sh with an empty fleet manifest rewrites `workers: old` to `workers: none old`.
 printf '{"workers":[]}\n' > "${d5%.md}.fleet.json"
-printf '# chief\n\n## Live state\nlegs: old\n\n## Results\n' > "$d5"
+printf '# chief\n\n## Live state\nworkers: old\n\n## Results\n' > "$d5"
 rm -f "$tmp/held" "$tmp/release"; hold "$d5"; hp=$!
 wait_held
 bash "$HERE/live-state.sh" "$d5" >/dev/null 2>&1 & lp=$!

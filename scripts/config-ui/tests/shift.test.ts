@@ -165,13 +165,13 @@ test("a PR counts under the chief whose span holds its merge, a merge in a hand-
 // ---- the read: viewOf / rowsOf, and the page drawn from them ----
 const board = {
   console: { name: "chief-A" },
-  needs_you: [{ leg: "L1", verb: "go", action: "GO #12", detail: "", since: "2026-10-27T10:00:00Z" }, { leg: "L2", verb: "unblock", action: "answer the finding", since: "2026-10-27T09:00:00Z" }],
-  legs: [
-    { leg: "L1", ticket: "HIMMEL-1", goal: "one", state: "ready-for-go", stage: "go", pr: { number: 12 } },
-    { leg: "L2", ticket: "HIMMEL-2", goal: "two", state: "blocked", stage: "live" },
-    { leg: "L3", ticket: "HIMMEL-3", goal: "three", state: "working", stage: "live", stages: { live: "2026-10-27T08:30:00Z" } },
-    { leg: "L4", ticket: "HIMMEL-4", goal: "four", state: "working", stage: "pr", stages: { live: "2026-10-27T08:00:00Z" }, pr: { number: 14 } },
-    { leg: "L5", ticket: "HIMMEL-5", goal: "five", state: "working", stage: "merged" },
+  needs_you: [{ worker: "L1", verb: "go", action: "GO #12", detail: "", since: "2026-10-27T10:00:00Z" }, { worker: "L2", verb: "unblock", action: "answer the finding", since: "2026-10-27T09:00:00Z" }],
+  workers: [
+    { worker: "L1", ticket: "HIMMEL-1", goal: "one", state: "ready-for-go", stage: "go", pr: { number: 12 } },
+    { worker: "L2", ticket: "HIMMEL-2", goal: "two", state: "blocked", stage: "live" },
+    { worker: "L3", ticket: "HIMMEL-3", goal: "three", state: "working", stage: "live", stages: { live: "2026-10-27T08:30:00Z" } },
+    { worker: "L4", ticket: "HIMMEL-4", goal: "four", state: "working", stage: "pr", stages: { live: "2026-10-27T08:00:00Z" }, pr: { number: 14 } },
+    { worker: "L5", ticket: "HIMMEL-5", goal: "five", state: "working", stage: "merged" },
   ],
 };
 const open = { opened: T("2026-10-27T08:00+01:00"), lastHeld: T("2026-10-27T12:00+01:00"), buckets: ["himmel"], offsetMin: OFF };
@@ -185,9 +185,9 @@ test("rowsOf: Waiting is only what the data marks as the operator's, Running is 
 });
 
 test("rowsOf: a go, decide, unblock or act row addressed to the chief never lands in Waiting on you", () => {
-  const legs = [1, 2, 3, 4].map((n) => ({ leg: `L${n}`, ticket: `HIMMEL-${n}`, goal: "g", state: "working", stage: "live" }));
-  const needs_you = [{ leg: "L1", verb: "go", action: "judge and GO PR #12" }, { leg: "L2", verb: "decide", action: "rule on the FINDING" }, { leg: "L3", verb: "unblock", action: "clear the BLOCKED worker" }, { leg: "L4", verb: "act", action: "close the worker window" }];
-  const r = rowsOf([{ console: { name: "chief-A" }, legs, needs_you }]);
+  const workers = [1, 2, 3, 4].map((n) => ({ worker: `L${n}`, ticket: `HIMMEL-${n}`, goal: "g", state: "working", stage: "live" }));
+  const needs_you = [{ worker: "L1", verb: "go", action: "judge and GO PR #12" }, { worker: "L2", verb: "decide", action: "rule on the FINDING" }, { worker: "L3", verb: "unblock", action: "clear the BLOCKED worker" }, { worker: "L4", verb: "act", action: "close the worker window" }];
+  const r = rowsOf([{ console: { name: "chief-A" }, workers, needs_you }]);
   expect(r.waiting).toEqual([]);
   expect(r.running).toEqual([]); // a worker the chief owes a step is not Running either
 });
@@ -592,7 +592,7 @@ test("a closed shift has no shift-open pill and no updated line", () => {
 
 // ---- the Shift page reads the board through the Fleet route's reader: the chief's board file ----
 // a board file with one live leg, as board.mjs writes it beside the chief doc
-const fileBoard = { console: { name: "stub-chief" }, legs: [{ leg: "L1", ticket: "HIMMEL-1", goal: "one live leg", state: "working", stage: "live", stages: { live: "2026-10-27T08:00:00Z" } }], needs_you: [] };
+const fileBoard = { console: { name: "stub-chief" }, workers: [{ worker: "L1", ticket: "HIMMEL-1", goal: "one live leg", state: "working", stage: "live", stages: { live: "2026-10-27T08:00:00Z" } }], needs_you: [] };
 
 test("GET /api/shift: a live chief with a board file shows the legs in it, not an empty Running list", async () => {
   const { s } = boot({ chief: true, board: fileBoard });
@@ -604,7 +604,7 @@ test("GET /api/shift: a live chief with a board file shows the legs in it, not a
 
 const chiefLocks = (name: string, at = Date.now()): Lock[] => [{ bucket: "himmel", role: "chief", doc: name, at }];
 const chiefSpan = (name: string): Span[] => [{ name, bucket: "himmel", start: 0, end: null, approx: false }];
-const liveLeg = { leg: "L1", ticket: "HIMMEL-1", goal: "one live leg", state: "working", stage: "live", stages: { live: "2026-10-27T08:00:00Z" } };
+const liveLeg = { worker: "L1", ticket: "HIMMEL-1", goal: "one live leg", state: "working", stage: "live", stages: { live: "2026-10-27T08:00:00Z" } };
 function chiefDocIn(root: string, name: string) {
   mkdirSync(join(root, "yotamleo", "himmel"), { recursive: true });
   writeFileSync(join(root, "yotamleo", "himmel", `${name}.md`), "x");
@@ -613,7 +613,7 @@ function chiefDocIn(root: string, name: string) {
 test("liveBoards: the injected reader decides: a board gives rows, null gives boardMissing, an error gives boardError", async () => {
   const root = tmp(), name = "HIMMEL-nextleg-2026-10-27A-roadmap-chief";
   chiefDocIn(root, name);
-  const ok = await liveBoards(root, chiefLocks(name), chiefSpan(name), async () => ({ legs: [liveLeg] }));
+  const ok = await liveBoards(root, chiefLocks(name), chiefSpan(name), async () => ({ workers: [liveLeg] }));
   expect(rowsOf(ok.boards).running.length).toBe(1);
   expect([ok.missing, ok.error]).toEqual([[], []]);
   const none = await liveBoards(root, chiefLocks(name), chiefSpan(name), async () => null);
@@ -626,7 +626,7 @@ test("10947: a chief doc's Live-state decisions: line records rulings already ma
   const root = tmp(), name = "HIMMEL-nextleg-2026-10-27A-roadmap-chief";
   chiefDocIn(root, name);
   writeFileSync(join(root, "yotamleo", "himmel", `${name}.md`), "# c\n\n## Live state\n\nepics: HIMMEL-1=2\ndecisions: O-77 ruled 2026-11-24 (verbatim-decision-x.txt); HIMMEL-9 cut approved\n\n## Results\n- 09:00 LIVE\n");
-  const lv = await liveBoards(root, chiefLocks(name), chiefSpan(name), async () => ({ legs: [liveLeg] }));
+  const lv = await liveBoards(root, chiefLocks(name), chiefSpan(name), async () => ({ workers: [liveLeg] }));
   expect(rowsOf(lv.boards).waiting).toEqual([]);
   expect(rowsOf(lv.boards).running.length).toBe(1);
   expect(renderShift(viewOf({ now: NOW, rows: [], snap: snap(open), id: null, merged: [], boards: lv.boards }), {})).not.toContain("O-77 ruled");
@@ -635,9 +635,9 @@ test("10947: a chief doc's Live-state decisions: line records rulings already ma
 test("liveBoards: a chief whose lock heartbeat is past the queue-lock TTL is dead: its board is not shown, and it is not reported missing", async () => {
   const root = tmp(), name = "HIMMEL-nextleg-2026-10-27A-roadmap-chief";
   chiefDocIn(root, name);
-  const dead = await liveBoards(root, chiefLocks(name, Date.now() - 2 * 24 * 3_600_000), chiefSpan(name), async () => ({ legs: [liveLeg] }));
+  const dead = await liveBoards(root, chiefLocks(name, Date.now() - 2 * 24 * 3_600_000), chiefSpan(name), async () => ({ workers: [liveLeg] }));
   expect([dead.boards, dead.missing, dead.error]).toEqual([[], [], []]);
-  const alive = await liveBoards(root, chiefLocks(name), chiefSpan(name), async () => ({ legs: [liveLeg] }));
+  const alive = await liveBoards(root, chiefLocks(name), chiefSpan(name), async () => ({ workers: [liveLeg] }));
   expect(rowsOf(alive.boards).running.length).toBe(1);
 });
 
@@ -759,7 +759,7 @@ test("10947: Waiting is the board's operator list from the same readOwed call: o
   const root = tmp(), name = "HIMMEL-nextleg-2026-10-27A-roadmap-chief";
   chiefDocIn(root, name);
   writeFileSync(join(root, "yotamleo", "himmel", `${name}.md`), "# c\n\n## Live state\n\ndecisions: O-77 ruled 2026-11-24 (verbatim-decision-x.txt); HIMMEL-9 cut approved\n");
-  const lv = await liveBoards(root, chiefLocks(name), chiefSpan(name), async () => ({ legs: [liveLeg] }));
+  const lv = await liveBoards(root, chiefLocks(name), chiefSpan(name), async () => ({ workers: [liveLeg] }));
   const v = viewOf({ now: NOW, rows: [], snap: snap(open), id: null, merged: [], boards: lv.boards, owed: o });
   const html = renderShift(v, {});
   const boardWaiting = renderBoard(readRoadmap({ mirrorDir: o.mirror, workers: { state: "absent" } }), {}, { owed: o }).match(/<section id="rm-waiting"[\s\S]*?<\/section>/)?.[0] ?? "";

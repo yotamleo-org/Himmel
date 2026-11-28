@@ -79,7 +79,7 @@ for k in "$@"; do printf '%s\tLOCAL-NATIVE\tstub\n' "$k"; done
 EOF
 chmod +x "$WORK/gh" "$WORK/classify"
 LEG="$WORK/HIMMEL-399-N1-live.md"; printf '> **Writes:** none named\n# live\n' > "$LEG"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N1"}]}\n' "$LEG" > "$WORK/fleet.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$LEG" > "$WORK/fleet.json"
 STATE="$WORK/state"; mkdir -p "$STATE/workers"
 CACHE="$WORK/cache.json"
 DUE="2026-11-20"

@@ -26,8 +26,6 @@ Usage: cache-health-line.py [--state-dir D] [--now EPOCH]
 import argparse, json, math, os, statistics, sys, time
 from collections import defaultdict
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from env_alias import legacy_names_on
 
 STALE_S = 26 * 3600
 DAY = 86400
@@ -71,8 +69,6 @@ def series_values(r):
     roles = r.get("roles") if isinstance(r.get("roles"), dict) else {}
     for k in KINDS:
         v = roles.get(k)
-        if num(v) is None and k == "worker" and legacy_names_on():
-            v = roles.get("leg")  # history rows written before the rename
         if num(v) is not None:
             out[k] = v
     return out

@@ -29,8 +29,6 @@ import argparse, fcntl, json, os, re, subprocess, sys, time
 from collections import defaultdict
 from datetime import datetime
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from env_alias import legacy_names_on
 
 ROLES = ["console", "worker", "subagent", "bridge", "other"]
 HISTORY_KEEP = 24 * 30
@@ -185,21 +183,11 @@ def compute(root, now, recent_h, baseline_d, offender_min, top_n):
                 roles=roles, top_offenders=offenders[:top_n]), offenders
 
 
-def legacy_role(role):
-    """The pre-rename role name `leg` reads as `worker` while legacy names are on."""
-    return "worker" if role == "leg" and legacy_names_on() else role
-
-
-def legacy_key(key):
-    """An alert key persisted before the rename (`role-drop:leg`) reads as the worker key."""
-    return re.sub(r"^(role-drop|compactions):leg$", r"\1:worker", key) if legacy_names_on() else key
-
-
 def evaluate(metrics, offenders, a):
     """-> {key: (kind, text)} for every rule currently crossed (entering threshold)
     and {key: kind} for those still inside the clear margin."""
     cross, holding = {}, {}
-    alert_roles = [legacy_role(x) for x in a.alert_roles.split(",")]
+    alert_roles = a.alert_roles.split(",")
     for role, r in metrics["roles"].items():
         d = r["delta_pts"]
         if role not in alert_roles:
@@ -263,7 +251,7 @@ def cmd_check(a, metrics, offenders):
             print("cache-health: another check holds the lock, skipping", file=sys.stderr)
             return 0
     st_path = os.path.join(sd, "alert-state.json")
-    active = {legacy_key(k): v for k, v in load_json(st_path, {}).get("active", {}).items()}
+    active = dict(load_json(st_path, {}).get("active", {}))
     cross, holding = evaluate(metrics, offenders, a)
     new = {k: v for k, v in cross.items() if k not in active}
     gone = [k for k in active if k not in cross and k not in holding]

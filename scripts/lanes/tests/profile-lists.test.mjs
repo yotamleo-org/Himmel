@@ -49,7 +49,7 @@ test('gateAllow permissions are the de-duplicated union', () => {
   for (const rule of REG.gateAllow) assert.ok(s.permissions.allow.includes(rule), rule);
 });
 
-for (const bad of ['operator,design', 'design,bare', 'design,console', 'design,chief-relay', 'console-judge,design']) {
+for (const bad of ['operator,design', 'design,bare', 'design,chief', 'design,chief-relay', 'console-judge,design']) {
   test(`refuses a role/non-additive profile in a list (${bad})`, () => {
     assert.throws(() => resolveProfile(REG, bad), /cannot be composed/);
   });
@@ -83,7 +83,7 @@ test('the --mcp-servers list path refuses duplicate members like resolveProfile'
   assert.throws(() => mcpServersForProfile(REG, 'design,design'), /malformed profile list/);
 });
 
-for (const bad of ['operator', 'bare', 'console', 'chief-relay', 'console-judge']) {
+for (const bad of ['operator', 'bare', 'chief', 'chief-relay', 'console-judge']) {
   test(`the --mcp-servers list path refuses a non-additive member (${bad})`, () => {
     assert.throws(() => mcpServersForProfile(REG, `design,${bad}`), /cannot be composed/);
   });

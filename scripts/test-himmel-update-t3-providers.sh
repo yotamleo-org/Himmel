@@ -43,7 +43,6 @@ if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/lib/sha256-bin.sh"        "$CLONE/scripts/lib/sha256-bin.sh" \
     && cp "$src_scripts/lanes/plugin-profiles.json" "$CLONE/scripts/lanes/plugin-profiles.json" \
     && cp "$src_scripts/lanes/plugin-profiles.mjs" "$CLONE/scripts/lanes/plugin-profiles.mjs" \
-    && cp "$src_scripts/lib/env-alias.mjs"        "$CLONE/scripts/lib/env-alias.mjs" \
     && cp "$src_scripts/lib/is-main.mjs"          "$CLONE/scripts/lib/is-main.mjs" \
     && git init --quiet "$CLONE"; }; then
     echo "FAIL: mock clone setup" >&2

@@ -1233,10 +1233,10 @@ jcheck '--json: legend keys for stage, state, verb, ci, budget and failure' '["s
 jcheck '--json: one recommendation per report card' '["velocity","health","tools","roadmap"].every((k) => typeof M.cards[k].recommendation === "string" && M.cards[k].recommendation.length > 0)'
 jcheck '--json: milestones keep done/total and add open and residual per fixVersion' 'M.milestones.length === 2 && M.milestones[0].version === "v1.0.0" && M.milestones[0].done === 3 && M.milestones[0].total === 6 && M.milestones[1].done === 2 && M.milestones[1].total === 5 && M.milestones[0].open === 3 && M.milestones[0].residual === 0 && M.milestones[1].open === 3 && M.milestones[1].residual === 2'
 jcheck '--json: roadmap recommendation names the open blockers' 'M.cards.roadmap.recommendation.includes("HIMMEL" + "-9001")'
-jcheck '--json: every live worker is a row with a state and stage' 'M.legs.some((l) => l.leg === "N3" && l.state === "ready-for-go" && l.stage === "ready") && M.legs.every((l) => l.state && l.stage)'
-jcheck '--json: a READY worker is a go need' 'M.needs_you.some((n) => n.leg === "N3" && n.verb === "go")'
-jcheck '--json: the go need command carries the merge contract as one shell word, so a paste is refused by go.sh instead of parsed as a pipeline' 'M.needs_you.some((n) => n.leg === "N3" && n.command === "bash scripts/handover/chief-kit/go.sh --contract yes-or-no 2001 0123456789abcdef")'
-jcheck '--json: finished workers are counted, not listed' 'M.console.archive_legs >= 2 && !M.legs.some((l) => l.leg === "N4" || l.leg === "N5")'
+jcheck '--json: every live worker is a row with a state and stage' 'M.workers.some((l) => l.worker === "N3" && l.state === "ready-for-go" && l.stage === "ready") && M.workers.every((l) => l.state && l.stage)'
+jcheck '--json: a READY worker is a go need' 'M.needs_you.some((n) => n.worker === "N3" && n.verb === "go")'
+jcheck '--json: the go need command carries the merge contract as one shell word, so a paste is refused by go.sh instead of parsed as a pipeline' 'M.needs_you.some((n) => n.worker === "N3" && n.command === "bash scripts/handover/chief-kit/go.sh --contract yes-or-no 2001 0123456789abcdef")'
+jcheck '--json: finished workers are counted, not listed' 'M.console.archive_legs >= 2 && !M.workers.some((l) => l.worker === "N4" || l.worker === "N5")'
 for secret in aaaa1111 pid111111 pid777777 cafe1919 x8664; do
     lacks "--json: no nonce/lock-token text: $secret" "$jtxt" "$secret"
 done
@@ -1245,8 +1245,8 @@ done
 BOARD_SESSIONS="$W/bin/sessions-n5-alive.sh" BOARD_CLOSE_CHECK="$W/bin/no-such-close-check.sh" run --out "$W/n5-json-board.html" --json "$W/n5-board.json" >/dev/null; rc=$?
 same '--json: the worker-wording render exits 0' "rc=$rc" 'rc=0'
 jtxt="$(cat "$W/n5-board.json" 2>/dev/null)"
-jcheck '--json: a BLOCKED worker need reads clear the BLOCKED worker, under the leg: key' 'M.needs_you.some((n) => n.leg === "N7" && n.action === "clear the BLOCKED worker")'
-jcheck '--json: a still-open WRAPPED worker need reads close the worker window, under the leg: key' 'M.needs_you.some((n) => n.leg === "N5" && n.action === "close the worker window")'
+jcheck '--json: a BLOCKED worker need reads clear the BLOCKED worker' 'M.needs_you.some((n) => n.worker === "N7" && n.action === "clear the BLOCKED worker")'
+jcheck '--json: a still-open WRAPPED worker need reads close the worker window' 'M.needs_you.some((n) => n.worker === "N5" && n.action === "close the worker window")'
 jcheck '--json: the health line counts workers, never the pre-rename word' '/workers? need you/.test(M.cards.health.recommendation) && !/\bleg/.test(M.cards.health.recommendation)'
 
 # --- chief cost and the succession eval come from session transcripts: line 1 names
@@ -1682,7 +1682,7 @@ mgrun() {
 mgrun >/dev/null; rc=$?
 contains 'merged-today: rc 0' "rc=$rc" 'rc=0'
 jtxt="$(cat "$MG/board.json" 2>/dev/null)"
-jcheck 'merged-today: a worker with a merged PR and no MERGED bullet takes merged_at from the PR mergedAt' 'M.trends.leg_time.today.some((l) => l.leg === "N31" && l.merged_at !== null && Math.floor(Date.parse(l.merged_at) / 60000) === Math.floor(Date.parse("'"$mg_at"'") / 60000) && l.live_to_merged_min === Math.round((Date.parse(l.merged_at) - Date.parse(l.live_at)) / 60000))'
+jcheck 'merged-today: a worker with a merged PR and no MERGED bullet takes merged_at from the PR mergedAt' 'M.trends.worker_time.today.some((l) => l.worker === "N31" && l.merged_at !== null && Math.floor(Date.parse(l.merged_at) / 60000) === Math.floor(Date.parse("'"$mg_at"'") / 60000) && l.live_to_merged_min === Math.round((Date.parse(l.merged_at) - Date.parse(l.live_at)) / 60000))'
 jcheck 'merged-today: 62 merged PRs, one merged yesterday inside the last 24 hours, count 61 today (not the 60 cap, not 62)' 'M.headline.merged_today === 61'
 jcheck 'merged-today: the legend names the kinds trajectory, suite, blocked and other beside denial and error' '["denial","error","traj","suite","blocked","other"].every((k) => M.legend.failure[k] && M.legend.failure[k].color && M.legend.failure[k].label)'
 MG_GH_FAIL=1 mgrun >/dev/null; rc=$?

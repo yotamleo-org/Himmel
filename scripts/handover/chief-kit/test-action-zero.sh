@@ -198,7 +198,7 @@ fi
 # the rest).
 TDOC="$ROOT/token-chief.md"
 # shellcheck disable=SC2016 # literal backticks
-printf '# chief\n\n   ```text\n   none yet — acquire your own at ACTION ZERO and record it here\n   ```\n\n## Live state\nlegs: none\n' > "$TDOC"
+printf '# chief\n\n   ```text\n   none yet — acquire your own at ACTION ZERO and record it here\n   ```\n\n## Live state\nworkers: none\n' > "$TDOC"
 tout="$(bash "$AZ" --doc "$TDOC" --root "$ROOT" --acquire --lock-only 2>&1)"
 # shellcheck disable=SC2016 # literal backticks
 ttok="$(printf '%s\n' "$tout" | sed -n 's/^release-token: `\(.*\)`$/\1/p')"

@@ -119,7 +119,7 @@ check '8. the refused run leaves the doc untouched' "$before8" "$(cat "$con")"
 
 # 9. the `none` placeholder is not carried into a rendered line.
 con9="$HANDOVER_DIR/b/HIMMEL-nextleg-Z-chief.md"
-printf '# c\n\n## Live state\n\nlegs: none\nqueue: none\n' > "$con9"
+printf '# c\n\n## Live state\n\nworkers: none\nqueue: none\n' > "$con9"
 bash "$FM" add "${con9%.md}.fleet.json" --lane native "$d1" >/dev/null 2>&1
 bash "$SCRIPT" "$con9" --nonce N61=n9 --pid N61=9 >/dev/null 2>&1
 check '9. legs: none becomes the entries alone' 'workers: `N61:n9:tok-one:9`' "$(grep '^workers:' "$con9")"
@@ -130,7 +130,7 @@ check '9. an empty render is a stable single none' 'workers: none' "$(grep '^wor
 
 # 10. a backslash in the preserved prose survives the rewrite (not awk-interpreted).
 con10="$HANDOVER_DIR/b/HIMMEL-nextleg-W-chief.md"
-printf '# c\n\n## Live state\n\nlegs: `N61:n10:tok-one:10` note a\\nb \\t end\nqueue: none\n' > "$con10"
+printf '# c\n\n## Live state\n\nworkers: `N61:n10:tok-one:10` note a\\nb \\t end\nqueue: none\n' > "$con10"
 bash "$FM" add "${con10%.md}.fleet.json" --lane native "$d1" >/dev/null 2>&1
 bash "$SCRIPT" "$con10" >/dev/null 2>&1
 check '10. backslashes in prose are written verbatim' 'workers: `N61:n10:tok-one:10` note a\nb \t end' "$(grep '^workers:' "$con10")"
@@ -138,11 +138,10 @@ check '10. the doc keeps its line count' 6 "$(wc -l < "$con10" | tr -d ' ')"
 
 # 11. a lock status failure (not "free") refuses and leaves the doc untouched.
 con11="$HANDOVER_DIR/b/HIMMEL-nextleg-V-chief.md"
-printf '# c\n\n## Live state\n\nlegs: `N61:n11:tok-one:11`\n' > "$con11"
+printf '# c\n\n## Live state\n\nworkers: `N61:n11:tok-one:11`\n' > "$con11"
 bash "$FM" add "${con11%.md}.fleet.json" --lane native "$d1" >/dev/null 2>&1
 before11="$(cat "$con11")"
 cp -R "$HERE/.." "$tmp/kitcopy" 2>/dev/null
-mkdir -p "$tmp/lib" && cp "$HERE/../../lib/legacy-names.sh" "$tmp/lib/"   # live-state.sh sources ../../lib/legacy-names.sh
 printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/kitcopy/queue-lock.sh"
 bash "$tmp/kitcopy/chief-kit/live-state.sh" "$con11" >/dev/null 2>&1; rc=$?
 check '11. a lock status failure refuses' 1 "$rc"
@@ -167,7 +166,7 @@ done
 
 # 13. end to end: tick.sh reads the rendered doc as livestate=ok.
 e2e="$HANDOVER_DIR/b/HIMMEL-nextleg-T-chief.md"
-printf '# c\n\n## Live state\n\nlegs: none\nqueue: none\nlast GO: none\nacked: none\n' > "$e2e"
+printf '# c\n\n## Live state\n\nworkers: none\nqueue: none\nlast GO: none\nacked: none\n' > "$e2e"
 bash "$FM" add "${e2e%.md}.fleet.json" --lane native "$d1" >/dev/null 2>&1
 bash "$SCRIPT" "$e2e" --nonce N61=n13 --pid N61=13 >/dev/null 2>&1
 mkdir -p "$tmp/tickstate" "$TICKET_STATUS_STATE_DIR"
@@ -188,7 +187,7 @@ rm -f "$HANDOVER_DIR/b/owed.jsonl" "$TICKET_STATUS_STATE_DIR/owe-spool.jsonl"
 lk="$HANDOVER_DIR/b/HIMMEL-nextleg-L-chief.md"
 lkd="$HANDOVER_DIR/b/HIMMEL-4869-N90-pilot.md"
 : > "$lkd"
-printf '# c\n\n## Live state\n\nlegs: none\nlockless: stale (x) /old; \nqueue: none\n\n## Results\n' > "$lk"
+printf '# c\n\n## Live state\n\nworkers: none\nlockless: stale (x) /old; \nqueue: none\n\n## Results\n' > "$lk"
 bash "$FM" add "${lk%.md}.fleet.json" --lane native "$d1" >/dev/null 2>&1
 bash "$FM" add "${lk%.md}.fleet.json" --lane deepseek --lockless "$lkd" >/dev/null 2>&1
 lk_err="$(bash "$SCRIPT" "$lk" --nonce N61=n14 --pid N61=14 2>&1 >/dev/null)"
@@ -207,7 +206,7 @@ check '15. with no lockless row the line is dropped' 0 "$(grep -c '^lockless:' "
 lk2="$HANDOVER_DIR/b/HIMMEL-nextleg-M-chief.md"
 lk2d="$HANDOVER_DIR/b/HIMMEL-4869-N91-pilot.md"; lk2s="$HANDOVER_DIR/b/HIMMEL-4869-N92-str.md"
 : > "$lk2d"; : > "$lk2s"
-printf '# c\n\n## Live state\n\nlegs: none\nqueue: none\n\n## Results\n' > "$lk2"
+printf '# c\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$lk2"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N91","lane":"","lockless":true},{"doc":"%s","label":"N92","lane":"native","lockless":"true"}]}\n' "$lk2d" "$lk2s" > "${lk2%.md}.fleet.json"
 lk2_err="$(bash "$SCRIPT" "$lk2" 2>&1 >/dev/null)"
 check '16. an empty lane is listed as unknown' "lockless: N91 (unknown) $lk2d" "$(grep '^lockless:' "$lk2")"
@@ -272,17 +271,17 @@ check '19. digest cannot mix with render-only arguments' 2 "$rc"
 
 # 20. the tick flags a Live state over LIVESTATE_BUDGET_BYTES, like decisions:.
 budget_doc="$HANDOVER_DIR/b/HIMMEL-nextleg-BG-chief.md"
-printf '# c\n\n## Live state\n\nlegs: none %s\nqueue: none\nlast GO: none\nacked: none\n\n## Results\n' "$(printf 'x%.0s' $(seq 1 300))" > "$budget_doc"
+printf '# c\n\n## Live state\n\nworkers: none %s\nqueue: none\nlast GO: none\nacked: none\n\n## Results\n' "$(printf 'x%.0s' $(seq 1 300))" > "$budget_doc"
 budget_tick() { TICK_DOCTOR_TTL_MIN=0 TICK_WORKTREE_ORPHANS_PROBE="$tmp/no-wt-orphans-probe" TICK_STATE_DIR="$tmp/tickstate" TICK_TMPDIR="$tmp" TICK_LAUNCH_DIR="$tmp" bash "$HERE/tick.sh" --doc "$budget_doc" --token test-token --workers "$d1" 2>/dev/null; }
 case "$(LIVESTATE_BUDGET_BYTES=200 budget_tick)" in *'ACTION livestate-over-budget='*'/200:'*) r=flagged ;; *) r=silent ;; esac
 check '20. a Live state over LIVESTATE_BUDGET_BYTES is flagged by the tick' flagged "$r"
-{ printf '# c\n\n## Live state\n\nlegs: none\nqueue: none\nlast GO: none\nacked: none\n'; seq 1 300 | sed 's/.*//'; printf '## Results\n'; } > "$budget_doc"
+{ printf '# c\n\n## Live state\n\nworkers: none\nqueue: none\nlast GO: none\nacked: none\n'; seq 1 300 | sed 's/.*//'; printf '## Results\n'; } > "$budget_doc"
 case "$(LIVESTATE_BUDGET_BYTES=200 budget_tick)" in *'ACTION livestate-over-budget='*'/200:'*) r=flagged ;; *) r=silent ;; esac
 check '20. trailing blank lines of the Live state count toward the budget' flagged "$r"
 case "$(LIVESTATE_BUDGET_BYTES=100000 budget_tick)" in *'livestate-over-budget'*) r=flagged ;; *) r=silent ;; esac
 check '20. a Live state under the budget is not flagged' silent "$r"
 # 20b. the whole doc is measured against the Read limit, not only the Live state.
-printf '# c\n\n## Live state\n\nlegs: none\nqueue: none\nlast GO: none\nacked: none\n\n## Current direction\n\n%s\n\n## Results\n' "$(printf 'x%.0s' $(seq 1 600))" > "$budget_doc"
+printf '# c\n\n## Live state\n\nworkers: none\nqueue: none\nlast GO: none\nacked: none\n\n## Current direction\n\n%s\n\n## Results\n' "$(printf 'x%.0s' $(seq 1 600))" > "$budget_doc"
 case "$(DOC_READ_BUDGET_BYTES=500 budget_tick)" in *'ACTION doc-over-read-limit='*'/500:'*) r=flagged ;; *) r=silent ;; esac
 check '20b. a whole doc over DOC_READ_BUDGET_BYTES is flagged although its Live state is small' flagged "$r"
 case "$(LIVESTATE_BUDGET_BYTES=100000 DOC_READ_BUDGET_BYTES=100000 budget_tick)" in *'doc-over-read-limit'*) r=flagged ;; *) r=silent ;; esac
@@ -301,8 +300,7 @@ check '21. the render keeps the workers: line and leaves no legs: line' "$(cat "
 check '21. --digest reads the workers: line' 'workers: `N61:nonce-61:tok-one:111` note' "$(bash "$SCRIPT" "$wk" --digest 2>/dev/null | grep '^workers:')"
 printf '# c\n\n## Live state\n\nlegs: `N61:nonce-61:tok-one:111`\nqueue: none\n\n## Results\n' > "$wk"
 bash "$SCRIPT" "$wk" >/dev/null 2>&1; rc=$?
-check '21. an old legs: doc over a workers manifest renders' 0 "$rc"
-check '21. that render leaves exactly one worker line, a workers: one and no legs: one' '1 0' "$(grep -c '^workers:' "$wk") $(grep -c '^legs:' "$wk")"
+check '21. an old legs: doc over a workers manifest is refused' 1 "$rc"
 printf '# c\n\n## Live state\n\nlegs: `N99:old:old:1`\nworkers: `N61:nonce-61:tok-one:111`\nqueue: none\n\n## Results\n' > "$wk"
 out="$(bash "$SCRIPT" "$wk" --print 2>/dev/null)"
 case "$out" in 'workers: `N61:nonce-61:tok-one:111`'*) r=workers ;; *) r="[$out]" ;; esac
@@ -310,73 +308,11 @@ check '21. a doc with both lines renders from workers: (it wins)' workers "$r"
 check '21. a doc with both lines digests the workers: line' 'workers: `N61:nonce-61:tok-one:111`' "$(bash "$SCRIPT" "$wk" --digest 2>/dev/null | grep '^workers:')"
 printf '# c\n\n## Live state\n\nlegs: `N61:nonce-61:tok-one:111`\nqueue: none\n\n## Results\n' > "$wk"
 printf '{"schema":1,"legs":[{"doc":"%s","label":"N61","added":"x"}]}\n' "$d1" > "$wm"
-HIMMEL_LEGACY_NAMES=0 bash "$SCRIPT" "$wk" --print >/dev/null 2>&1; rc=$?
-check '21. with HIMMEL_LEGACY_NAMES=0 an old legs manifest is refused' 1 "$rc"
+bash "$SCRIPT" "$wk" --print >/dev/null 2>&1; rc=$?
+check '21. an old legs manifest is refused' 1 "$rc"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N61","added":"x"}]}\n' "$d1" > "$wm"
-HIMMEL_LEGACY_NAMES=0 bash "$SCRIPT" "$wk" --print >/dev/null 2>&1; rc=$?
-check '21. with HIMMEL_LEGACY_NAMES=0 an old legs: line is not read' 1 "$rc"
-
-# 22. M1b: the render writes ONE `workers:` line and REPLACES an old `legs:` block in place
-#     (wrapped continuation lines included), entries and prose unchanged, `lockless:` right after.
-printf '{"schema":1,"workers":[{"doc":"%s","label":"N61","added":"x"}]}\n' "$d1" > "$wm"
-printf '# c\n\n## Live state\n\nhead: abc\nlegs: `N61:nonce-61:tok-one:111` note a\n  wrapped prose b\nqueue: none\n\n## Results\n' > "$wk"
-bash "$SCRIPT" "$wk" >/dev/null 2>&1; rc=$?
-check '22. an old legs: block renders (rc 0)' 0 "$rc"
-check '22. no legs: line is left' 0 "$(grep -c '^legs:' "$wk")"
-check '22. exactly one workers: line' 1 "$(grep -c '^workers:' "$wk")"
-check '22. its entries and prose are unchanged, the wrapped lines joined' 'workers: `N61:nonce-61:tok-one:111` note a wrapped prose b' "$(grep '^workers:' "$wk")"
-check '22. it sits where the legs: block was, between head: and queue:' 'head: abc|workers: `N61:nonce-61:tok-one:111` note a wrapped prose b|queue: none' "$(sed -n '/^head:/,/^queue:/p' "$wk" | paste -sd'|')"
-out="$(bash "$SCRIPT" "$wk" --print 2>/dev/null)"
-check '22. --print on that doc says workers:' 'workers: `N61:nonce-61:tok-one:111` note a wrapped prose b' "$out"
-printf '# c\n\n## Live state\n\nlegs: none\nqueue: none\n\n## Results\n' > "$wk"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N61","added":"x"}]}\n' "$d1" > "$wm"
-bash "$SCRIPT" "$wk" --nonce N61=n22 --pid N61=22 >/dev/null 2>&1; rc=$?
-check '22. an old legs: doc over an old legs manifest renders (rc 0)' 0 "$rc"
-check '22. and writes workers:, not legs:' 'workers: `N61:n22:tok-one:22`|0' "$(grep '^workers:' "$wk")|$(grep -c '^legs:' "$wk")"
-
-# 23. A render that picked `legs:` before another render replaced it with `workers:` re-reads the
-#     key under the doc lock and still writes. The parent holds the doc lock, starts the render,
-#     waits until it is blocked in flock (a bounded poll, so its key was picked), then writes the
-#     first renderer's doc with a STALE token and a STALE lockless value: only the second render
-#     can correct them, so a render that does nothing fails the exact assertions below.
-# shellcheck source=scripts/handover/chief-kit/worker-doc-lock.sh
-. "$HERE/worker-doc-lock.sh"
-printf '{"schema":1,"workers":[{"doc":"%s","label":"N61","added":"x"},{"doc":"%s","label":"N70","lane":"eval","lockless":true,"added":"x"}]}\n' "$d1" "$d2" > "$wm"
-want_workers='workers: `N61:nonce-61:tok-one:111` first'
-want_lockless="lockless: N70 (eval) $d2"
-printf '# c\n\n## Live state\n\nlegs: `N61:nonce-61:stale-tok:111` first\nqueue: none\n\n## Results\n' > "$wk"
-lock_rc=0; doc_lock "$wk" test-live-state || lock_rc=$?
-check '23. setup: the test holds the doc lock' 0 "$lock_rc"
-bash "$SCRIPT" "$wk" 9>&- >/dev/null 2>&1 &
-race_pid=$!
-ready=no
-for _ in $(seq 1 100); do
-    if pgrep -P "$race_pid" -x flock >/dev/null 2>&1; then ready=yes; break; fi
-    kill -0 "$race_pid" 2>/dev/null || break
-    sleep 0.1
-done
-check '23. setup: the render is blocked on the doc lock before the doc changes' yes "$ready"
-printf '# c\n\n## Live state\n\nworkers: `N61:nonce-61:stale-tok:111` first\nlockless: N70 (eval) stale-doc\nqueue: none\n\n## Results\n' > "$wk"
-doc_unlock
-wait "$race_pid"; rc=$?
-check '23. the render that lost the legs: to workers: race exits 0' 0 "$rc"
-check '23. it corrects the stale token on the workers: line' "$want_workers" "$(grep '^workers:' "$wk")"
-check '23. it corrects the stale lockless: line' "$want_lockless" "$(grep '^lockless:' "$wk")"
-check '23. it leaves no legs: line' 0 "$(grep -c '^legs:' "$wk")"
-
-# 24. The key can also flip between the pick and the read of the block (a stub jq flips the doc on
-#     the manifest read, which runs between the two): the render restarts instead of refusing an
-#     empty block.
-mkdir -p "$tmp/flipbin"
-printf '# c\n\n## Live state\n\nworkers: `N61:nonce-61:stale-tok:111` first\nqueue: none\n\n## Results\n' > "$tmp/flip-src.md"
-printf '#!/usr/bin/env bash\nif [ -f %q ]; then cp %q %q; rm -f %q; fi\nexec %q "$@"\n' "$tmp/flip-src.md" "$tmp/flip-src.md" "$wk" "$tmp/flip-src.md" "$(command -v jq)" > "$tmp/flipbin/jq"
-chmod +x "$tmp/flipbin/jq"
-printf '# c\n\n## Live state\n\nlegs: `N61:nonce-61:stale-tok:111` first\nqueue: none\n\n## Results\n' > "$wk"
-PATH="$tmp/flipbin:$PATH" bash "$SCRIPT" "$wk" >/dev/null 2>"$tmp/flip-err"; rc=$?
-check '24. a key that flips before the block is read does not refuse (rc 0)' 0 "$rc"
-check '24. it renders the corrected workers: line' "$want_workers" "$(grep '^workers:' "$wk")"
-check '24. it renders the lockless: line' "$want_lockless" "$(grep '^lockless:' "$wk")"
-check '24. it leaves no legs: line and no refusal text' '0 0' "$(grep -c '^legs:' "$wk") $(grep -c 'no workers: line' "$tmp/flip-err")"
+bash "$SCRIPT" "$wk" --print >/dev/null 2>&1; rc=$?
+check '21. an old legs: line is not read' 1 "$rc"
 
 # 25. A hyphenated labelled Live state line directly under the workers: line stays its
 #     own line. The pool-disposition text is the chief template's real seed (the backtick span in its

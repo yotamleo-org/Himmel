@@ -208,19 +208,15 @@ describe('fix-version --add into a frozen version', () => {
     expect(rows()).toEqual([expect.objectContaining({ version: 'v1.1.3', key: 'HIM-9', kind: 'override', reason: 'operator ruled' })]);
   });
 
-  it('the old --console-override is an unknown option even with HIMMEL_LEGACY_NAMES=1', async () => {
+  it('the old --console-override is an unknown option', async () => {
     process.env.HIMMEL_CONSOLE = '1';
     const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-    const savedLegacy = process.env.HIMMEL_LEGACY_NAMES;
     try {
-      process.env.HIMMEL_LEGACY_NAMES = '1';
       await expect(run(['fix-version', 'HIM-9', '--add', 'v1.1.3', '--console-override', 'operator ruled'])).rejects.toThrow(/unknown option '--console-override'/);
       expect(existsSync(ledger)).toBe(false);
       expect(puts()).toHaveLength(0);
     } finally {
       err.mockRestore();
-      if (savedLegacy === undefined) delete process.env.HIMMEL_LEGACY_NAMES;
-      else process.env.HIMMEL_LEGACY_NAMES = savedLegacy;
     }
   });
 

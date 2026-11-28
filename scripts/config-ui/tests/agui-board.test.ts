@@ -77,19 +77,16 @@ test("board: a board file's text is masked with the keyring's secrets too", asyn
 
 test("brief: a worker doc, token-gated, read-only, redacted, names only", async () => {
   const { port } = boot();
-  expect((await get(port, `/api/agui/brief?leg=${WORKER}`, {})).status).toBe(401);
-  expect((await get(port, `/api/agui/brief?leg=${WORKER}`, { "X-Himmel-Token": TOKEN }, "POST")).status).toBe(405);
-  expect((await get(port, `/api/agui/brief?leg=..%2F..%2Fetc%2Fpasswd`)).status).toBe(400);
-  expect((await get(port, `/api/agui/brief?leg=HIMMEL-0-N1-none`)).status).toBe(404);
-  const r = await get(port, `/api/agui/brief?leg=${WORKER}`);
+  expect((await get(port, `/api/agui/brief?worker=${WORKER}`, {})).status).toBe(401);
+  expect((await get(port, `/api/agui/brief?worker=${WORKER}`, { "X-Himmel-Token": TOKEN }, "POST")).status).toBe(405);
+  expect((await get(port, `/api/agui/brief?worker=..%2F..%2Fetc%2Fpasswd`)).status).toBe(400);
+  expect((await get(port, `/api/agui/brief?worker=HIMMEL-0-N1-none`)).status).toBe(404);
+  const r = await get(port, `/api/agui/brief?worker=${WORKER}`);
   expect(r.status).toBe(200);
   const t = await r.text();
   expect(t).toContain("LIVE");
   expect(t).not.toContain(NONCE);
   expect(t).not.toContain(LOCK);
-  const w = await get(port, `/api/agui/brief?worker=${WORKER}`);
-  expect(w.status).toBe(200);
-  expect(await w.text()).toBe(t);
 });
 
 test("findDoc: a doc symlinked outside the handover root is null; one that resolves inside the root is found", async () => {

@@ -92,13 +92,6 @@ rm -f "$W/sent"
 run
 check "still-crossed run sends nothing" 0 "$(sends)"
 
-printf '{"active":{"role-drop:leg":"old text"}}\n' > "$STATE/alert-state.json"
-rm -f "$W/sent"
-HIMMEL_LEGACY_NAMES=1 run
-check "an old role-drop:leg key is not re-alerted or recovered" 0 "$(sends)"
-has "the old key is carried as the worker key" "role-drop:worker" "$STATE/alert-state.json"
-hasnt "the old key is gone from the state" "role-drop:leg" "$STATE/alert-state.json"
-
 python3 -I "$W/gen.py" "$R" "$NOW" 980000 20000
 run
 check "recovery sends exactly one message" 1 "$(sends)"
@@ -186,7 +179,6 @@ P="$W/primary"; mkdir -p "$P/scripts/eval" "$P/scripts/luna"
 git init -q "$P"
 cp "$DIR/cache-health-cadence.sh" "$DIR/cache-health.py" "$P/scripts/eval/"
 cp "$DIR/../luna/cadence-alert.sh" "$P/scripts/luna/"
-mkdir -p "$P/scripts/lib"; cp "$DIR/../lib/env_alias.py" "$P/scripts/lib/"
 git -C "$P" add -A; git -C "$P" -c user.name=t -c user.email=t@t commit -q -m fixture
 BR="$W/bridge"; mkdir -p "$BR/consoles"; : > "$BR/consoles/live-chief.md"
 printf '#!/bin/sh\nexit 0\n' > "$W/sweep.sh"; chmod +x "$W/sweep.sh"

@@ -63,7 +63,6 @@ usage() {
 }
 
 [ "$#" -ge 1 ] || { usage; exit 2; }
-orig_args=("$@")
 doc="$1"; shift
 print_only=0; digest=0
 nonces=""
@@ -92,13 +91,8 @@ if [ "$digest" -eq 1 ] && { [ "$print_only" -ne 0 ] || [ -n "$nonces$pids" ]; };
 # The Live state line is `workers:`; the pre-rename `legs:` line is read only while legacy names
 # are on, and `workers:` wins when a doc carries both. The block is read under the key the doc has
 # and written back as `workers:`.
-# shellcheck source=../../lib/legacy-names.sh
-. "$HERE/../../lib/legacy-names.sh"
-if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
-pick_live_key() {
-    if ! awk '$0 == "## Live state" { s = 1; next } s && /^## / { exit } s && /^workers:/ { f = 1 } END { exit !f }' "$doc" && legacy_names_on; then echo legs; else echo workers; fi
-}
-live_key="$(pick_live_key)"
+JQ_W='def W: .workers;'
+live_key=workers
 
 # Rendering and digest share tick.sh's section and wrapped-workers boundaries.
 block_awk='
@@ -151,7 +145,6 @@ rows="$(jq -r "$JQ_W"'W[] | [.label, .doc, ((.lane // "") | if . == "" then "unk
 old_block="$(awk -v k="$live_key" "$block_awk" "$doc")"
 if [ -z "$old_block" ]; then
     # Another render may have replaced pre-rename legs: with workers: since the key was picked: start over before refusing.
-    [ "$(pick_live_key)" = "$live_key" ] || exec bash "$HERE/live-state.sh" "${orig_args[@]}"
     echo "live-state: no workers: line under '## Live state' in $doc" >&2
     exit 1
 fi
@@ -220,10 +213,6 @@ fi
 . "$HERE/worker-doc-lock.sh"
 doc_lock "$doc" live-state || true
 # Another render may have replaced the pre-rename legs: block with workers: while this one waited: start over on the new key.
-if [ "$(pick_live_key)" != "$live_key" ]; then
-    doc_unlock
-    exec bash "$HERE/live-state.sh" "${orig_args[@]}"
-fi
 tmp="$(mktemp "$doc.XXXXXX")" || { echo "live-state: cannot create a temp file next to $doc" >&2; exit 1; }
 chmod --reference="$doc" "$tmp" 2>/dev/null  # gnu-ok: Linux-only kit; the rewrite keeps the doc mode
 if ! NL="$new_line" awk -v k="$live_key" '

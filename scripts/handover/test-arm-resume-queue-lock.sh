@@ -489,11 +489,10 @@ cp "$SCRIPT_DIR/arm-resume.sh" "$FAKE/handover/arm-resume.sh"
 # arm-resume resolves its plugin profile through ../lanes (fail-closed).
 cp -R "$SCRIPT_DIR/../lanes" "$FAKE/lanes"
 cp "$SCRIPT_DIR/../chokepoints.json" "$FAKE/chokepoints.json"
-for lib in chief-context py-armor handover-path telemetry macos-app-resolve chokepoint-seam-guard claude-version env-alias legacy-names prim fleet-launch; do
+for lib in chief-context py-armor handover-path telemetry macos-app-resolve chokepoint-seam-guard claude-version prim fleet-launch; do
     cp "$SCRIPT_DIR/../lib/$lib.sh" "$FAKE/lib/$lib.sh"
 done
-# lanes/plugin-profiles.mjs imports ../lib/env-alias.mjs (which imports is-main.mjs).
-cp "$SCRIPT_DIR/../lib/env-alias.mjs" "$SCRIPT_DIR/../lib/is-main.mjs" "$FAKE/lib/"
+cp "$SCRIPT_DIR/../lib/is-main.mjs" "$FAKE/lib/"
 # guard: a lib arm-resume.sh hard-sources (column-0 `. .../lib/X.sh`
 # with no `||` / `2>/dev/null` fail-open) must exist in the fake tree, else the
 # T13-T14 cases die at source time with an unrelated-looking rc=1. Name the

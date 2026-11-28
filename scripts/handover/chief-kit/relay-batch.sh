@@ -94,9 +94,7 @@ send="${INBOX_SEND:-$HERE/inbox-send.sh}"
 # shellcheck source=go-deliver.sh
 . "$HERE/go-deliver.sh" || { echo "relay-batch: cannot load go-deliver.sh" >&2; exit 1; }
 # the manifest worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
-# shellcheck source=../../lib/legacy-names.sh
-. "$HERE/../../lib/legacy-names.sh"
-if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
+JQ_W='def W: .workers;'
 # shellcheck source=../../lib/worker-tail-status.sh
 . "$HERE/../../lib/worker-tail-status.sh"
 # shellcheck source=../../lib/prim.sh
@@ -266,7 +264,6 @@ fi
 # The worker block of ## Live state: the `workers:` line plus the lines wrapped under it. The
 # pre-rename `legs:` line is read only while legacy names are on; `workers:` wins when both exist.
 live_key=workers
-if ! awk '$0 == "## Live state" { s = 1; next } s && /^## / { exit } s && /^workers:/ { f = 1 } END { exit !f }' "$doc" && legacy_names_on; then live_key=legs; fi
 # shellcheck disable=SC2016  # the backticks are literal markers in the Live state
 entries="$(awk -v k="$live_key" '
     $0 == "## Live state" { s = 1; next }

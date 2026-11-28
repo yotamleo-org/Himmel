@@ -55,7 +55,7 @@ test("the Shift page route names its next cut from the saved cut times, not the 
   const docDir = join(handover, "yotamleo", "himmel"), docPath = join(docDir, `${name}.md`);
   mkdirSync(docDir, { recursive: true });
   writeFileSync(docPath, `# X — CHIEF (x)\n\n## Results\n- ${p2(at.getHours())}:${p2(at.getMinutes())} LIVE — up\n`);
-  writeFileSync(join(docDir, `${name}.board.json`), JSON.stringify({ legs: [], needs_you: [] })); // the chief's board file: an empty board, so the page has no missing-board note
+  writeFileSync(join(docDir, `${name}.board.json`), JSON.stringify({ workers: [], needs_you: [] })); // the chief's board file: an empty board, so the page has no missing-board note
   const lock = join(handover, ".locks", "queue", `yotamleo__himmel__${name}.lock`);
   mkdirSync(lock, { recursive: true });
   writeFileSync(join(lock, "owner.json"), JSON.stringify({ session: "s", handover: docPath, heartbeat: new Date().toISOString() }));

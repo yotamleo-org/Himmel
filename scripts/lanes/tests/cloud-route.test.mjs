@@ -313,11 +313,11 @@ test('CLI: routes four tickets, writes one brief, one launch line, one JSONL rec
   assert.match(readFileSync(brief, 'utf8'), /cloud-pilot: ACME-9001 \(console AD\)/);
 });
 
-test('CLI: the old --console is refused even with HIMMEL_LEGACY_NAMES=1; only --chief names the chief', () => {
+test('CLI: the old --console is refused; only --chief names the chief', () => {
   const route = (flag) => {
     const { bucket, jira, gh } = setup();
     const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, flag, 'AD', 'ACME-9001'], {
-      encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh, HIMMEL_LEGACY_NAMES: '1' },
+      encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh },
     });
     return { r, brief: join(bucket, 'cloud-brief-ACME-9001.md') };
   };
@@ -329,7 +329,7 @@ test('CLI: the old --console is refused even with HIMMEL_LEGACY_NAMES=1; only --
   assert.ok(!existsSync(old.brief));
   const { bucket, jira, gh } = setup();
   const both = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', 'ACME-9001', '--console', 'AD'], {
-    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh, HIMMEL_LEGACY_NAMES: '1' },
+    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh },
   });
   assert.equal(both.status, 2);
   assert.match(both.stderr, /unknown option: --console/);

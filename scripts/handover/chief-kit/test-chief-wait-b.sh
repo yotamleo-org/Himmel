@@ -327,12 +327,12 @@ reset_stub
 I="$(new_inbox m1aoff)"
 M="$WORK/m1aoff/console.fleet.json"
 printf '{"schema":1,"legs":[{"doc":"%s/HIMMEL-1-N1-a.md","label":"N1"}]}\n' "$MX" > "$M"
-HIMMEL_LEGACY_NAMES=0 start "$I" "$WORK/m1aoff.out" --workers-from "$M"
+start "$I" "$WORK/m1aoff.out" --workers-from "$M"
 wait_hb "$I" || fail "(m1a) no baseline heartbeat with the switch off"
 tick_line "N1:FRESH,N2:FRESH" "ok"
 printf '{"schema":1,"legs":[{"doc":"%s/HIMMEL-1-N1-a.md","label":"N1"},{"doc":"%s/HIMMEL-2-N2-b.md","label":"N2"}]}\n' "$MX" "$MX" > "$M"
 wait_exit "$WPID"
-check "(m1a) with HIMMEL_LEGACY_NAMES=0 an old legs manifest is not read, so the dispatch wakes (rc 0)" "0" "$rc"
+check "(m1a) an old legs manifest is not read, so the dispatch wakes (rc 0)" "0" "$rc"
 stop_waiter "$WPID"
 
 # --- (l4568) a READY tail turning READY!stale (30 min, no GO file) is a wake

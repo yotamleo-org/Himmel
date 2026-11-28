@@ -277,10 +277,10 @@ cat > "$W/c.md" <<'EOF2'
 # chief
 
 ## Live state
-legs: `N2078:nonce1:tok:11`
+workers: `N2078:nonce1:tok:11`
 tick: x
 EOF2
-printf '{"legs":[]}\n' > "$W/c.fleet.json"
+printf '{"workers":[]}\n' > "$W/c.fleet.json"
 printf 'WRAPPED N2078\n' > "$W/msg"
 out="$(LE_LIVE='' bash "$SCRIPT" --doc "$W/c.md" --fleet "$W/c.fleet.json" "$W/msg" 2>/dev/null)"; rc=$?
 check "11 rc" "$rc" 0
@@ -723,7 +723,7 @@ BRIEF19="$D19/HIMMEL-9564-N5765f-resumed-2026-11-10-RESUME.md"
 printf '> **Completes ticket:** no\n' > "$BRIEF19"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N5765f","lane":"native"}]}\n' "$BRIEF19" > "$D19/fleet.json"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s\n' "$BRIEF19" > "$W/list19"; chmod +x "$W/list19"
-printf '# chief\n\n## Live state\nlegs: none\n\n## Results\n' > "$W/doc19"
+printf '# chief\n\n## Live state\nworkers: none\n\n## Results\n' > "$W/doc19"
 export HIMMEL_FLAGS_TSV="$W/flags.tsv" HIMMEL_CONFIG_DIR="$W/no-conf" HIMMEL_FLAG_AUTO_GO=1
 export HANDOVER_DIR="$W/root19" USER_SLUG=u AUTO_GO_ANCHOR="$AG" GH_CMD="$W/gh19" JIRA_CMD="$W/jira19" LE_HEAD19="$H40"
 for msg19 in "READY 2553 $H40 GREEN N5765f" "READY 2553 $H40 GREEN HIMMEL-9564-N5765f-resumed-2026-11-10-RESUME"; do

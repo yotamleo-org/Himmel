@@ -314,9 +314,9 @@ export async function readMerged(env: Record<string, string | undefined>, cwd: s
 }
 
 // ---- what the page reads ----
-type Leg = { leg: string; ticket?: string | null; goal?: string | null; description?: string | null; state?: string; stage?: string; stages?: Record<string, string | null>; pr?: { number?: number | null } | null };
-type Need = { leg: string; verb?: string; action?: string; detail?: string; since?: string | null };
-export type Board = { console?: { name?: string }; legs?: Leg[]; needs_you?: Need[] };
+type Leg = { worker: string; ticket?: string | null; goal?: string | null; description?: string | null; state?: string; stage?: string; stages?: Record<string, string | null>; pr?: { number?: number | null } | null };
+type Need = { worker: string; verb?: string; action?: string; detail?: string; since?: string | null };
+export type Board = { console?: { name?: string }; workers?: Leg[]; needs_you?: Need[] };
 export type Waiting = { kind: string; ticket: string | null; title: string; detail: string; since: string | null; pr: number | null; chief: string };
 export type Running = { ticket: string | null; title: string; stage: "building" | "in review"; since: string | null; pr: number | null };
 export type Carried = { ticket: string | null; title: string; stage: string; pr: number | null };
@@ -348,9 +348,9 @@ export function rowsOf(boards: Board[], owed: OwedItem[] = []): { waiting: Waiti
   }
   for (const b of boards) {
     const waits = new Set<string>();
-    for (const n of b.needs_you ?? []) waits.add(n.leg);
-    for (const l of b.legs ?? []) {
-      if (waits.has(l.leg) || l.state === "ready-for-go" || l.state === "blocked") continue;
+    for (const n of b.needs_you ?? []) waits.add(n.worker);
+    for (const l of b.workers ?? []) {
+      if (waits.has(l.worker) || l.state === "ready-for-go" || l.state === "blocked") continue;
       if (l.stage !== "live" && l.stage !== "pr") continue;
       running.push({ ticket: l.ticket ?? null, title: titleOf(l), stage: l.stage === "pr" ? "in review" : "building", since: l.stages?.live ?? null, pr: prOf(l) });
     }

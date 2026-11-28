@@ -51,7 +51,7 @@ rm -f "$board3361"
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 write_console3361() {  # write_console3361 <last GO value> [extra Results bullet]
     printf '%s\n' '# chief' '' '## Live state' '' \
-        'legs: `N361:J-N361-0a1b2c9d:cachyos-x8664-pid361:361`' 'queue: N361 (3361)' "last GO: $1" 'acked: none' ${3:+"$3"} '' \
+        'workers: `N361:J-N361-0a1b2c9d:cachyos-x8664-pid361:361`' 'queue: N361 (3361)' "last GO: $1" 'acked: none' ${3:+"$3"} '' \
         '## Results (newest at the bottom)' '- 12:00 DISPATCH N361' ${2:+"$2"} \
         > "$W/handover/chief.md"
 }
@@ -111,10 +111,10 @@ if command -v node >/dev/null 2>&1; then
     # given no worker docs, lists exactly its Live-state labels.
     # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
     printf '%s\n' '# chief' '' '## Live state' '' \
-        'legs: `N1:J-N1-0a1b2c9d:cachyos-x8664-pid1001:1001` a note `procs:2` `N2b:J-N2b-0a1b2c9d:cachyos-x8664-pid1002:1002`' \
+        'workers: `N1:J-N1-0a1b2c9d:cachyos-x8664-pid1001:1001` a note `procs:2` `N2b:J-N2b-0a1b2c9d:cachyos-x8664-pid1002:1002`' \
         '  `N3_x.y-z:J-N3-0a1b2c9d:cachyos-x8664-pid1003:1003` `N4:J-N4-0a1b2c9d:cachyos-x8664-pid1004` `N5::J-N5-0a1b2c9d:1005`' \
         '> quoted `N8:J-N8-0a1b2c9d:cachyos-x8664-pid1008:1008` after a > terminator' \
-        'legs: `N7:J-N7-0a1b2c9d:cachyos-x8664-pid1007:1007`' \
+        'workers: `N7:J-N7-0a1b2c9d:cachyos-x8664-pid1007:1007`' \
         '- detail `N6:J-N6-0a1b2c9d:cachyos-x8664-pid1006:1006` under the block' \
         'queue: none' 'last GO: none' 'acked: none' '' '## Results' '- 12:00 DISPATCH' \
         > "$W/handover/chief.md"
@@ -416,7 +416,7 @@ if command -v python3 >/dev/null 2>&1; then
     # shellcheck disable=SC2016  # backtick worker span, literal fixture text
     write_console3933() {  # write_console3933 [tracker: value, omitted = no line]
         printf '%s\n' '# chief' '' '## Live state' '' \
-            'legs: `N361:J-N361-0a1b2c9d:cachyos-x8664-pid361:361`' 'queue: N361 (3361)' 'last GO: none' 'acked: none' \
+            'workers: `N361:J-N361-0a1b2c9d:cachyos-x8664-pid361:361`' 'queue: N361 (3361)' 'last GO: none' 'acked: none' \
             ${1:+"tracker: $1"} "tracker-plan: $t3933_plan" '' \
             '## Results (newest at the bottom)' '- 12:00 DISPATCH N361' > "$W/handover/chief.md"
     }
@@ -518,7 +518,7 @@ STUB
     # shellcheck disable=SC2016  # backtick worker span, literal fixture text
     write_console4051() {  # write_console4051 [plan dir, omitted = no tracker-plan: line]
         printf '%s\n' '# chief' '' '## Live state' '' \
-            'legs: `N361:J-N361-0a1b2c9d:cachyos-x8664-pid361:361`' 'queue: N361 (3361)' 'last GO: none' 'acked: none' \
+            'workers: `N361:J-N361-0a1b2c9d:cachyos-x8664-pid361:361`' 'queue: N361 (3361)' 'last GO: none' 'acked: none' \
             ${1:+"tracker-plan: $1"} '' \
             '## Results (newest at the bottom)' '- 12:00 DISPATCH N361' > "$W/handover/chief.md"
     }

@@ -53,18 +53,13 @@ export VSA_MIRROR="$mirror" VSA_WORKERS_FROM="$workers_from" VSA_OWNERS="$owners
 exec python3 -I - <<'PY'
 import json, os, re, subprocess, sys
 
-sys.path.insert(0, os.environ['VSA_LIB'])
-from env_alias import legacy_names_on
-
 
 def manifest_workers(m):
     """The manifest's worker array: `workers`, else the pre-rename `legs` while legacy names are on.
     A legs-only manifest with legacy names off is unreadable (ValueError), never an empty fleet."""
     w = m.get('workers')
-    if w is None and 'legs' in m and not legacy_names_on():
-        raise ValueError('fleet manifest carries the pre-rename legs array and the legacy-names switch is off')
-    if w is None:
-        w = m.get('legs')
+    if w is None and 'legs' in m:
+        raise ValueError('fleet manifest carries the pre-rename legs array')
     return w or []
 
 

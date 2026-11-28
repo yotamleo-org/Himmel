@@ -274,7 +274,7 @@ printf '%s\n' "$out" | grep '^bash scripts/handover/chief-kit/fleet-manifest.sh 
 while IFS= read -r addline; do (cd "$REPO_ROOT" && eval "$addline" >/dev/null 2>&1); done < "$WORK/adds.txt"
 cp "$BUCKET/fleet.json" "$WORK/chief.fleet.json" 2>/dev/null
 # shellcheck disable=SC2016  # the backticks are literal markers in the Live state
-printf '## Live state\nlegs: `N901:tok1:lock:1` `N902:tok2:lock:2`\n' > "$WORK/chief.md"
+printf '## Live state\nworkers: `N901:tok1:lock:1` `N902:tok2:lock:2`\n' > "$WORK/chief.md"
 cat > "$WORK/census.sh" <<'EOC'
 #!/usr/bin/env bash
 printf '1\tHIMMEL-9001-N901-plain-fix-2026-10-08\tm\t0\n2\tHIMMEL-9002-N902-hook-fix-2026-10-08\tm\t0\n'
@@ -1608,7 +1608,7 @@ mkdir -p "$WORK/sr-nd/HIMMEL"
 printf 'v1.0.1\tfalse\t\n' > "$WORK/sr-nd/HIMMEL.versions.tsv"
 printf -- '---\nkey: "HIMMEL-9390"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "x"\npriority: "High"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# HIMMEL-9390: wants a series file\n\n## Description\n\nEdit scripts/sa/a.sh please.\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n' > "$WORK/sr-nd/HIMMEL/HIMMEL-9390.md"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$WORK/sr-gh"; chmod +x "$WORK/sr-gh"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N931"}]}\n' "$SRD" > "$SRB/fleet.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N931"}]}\n' "$SRD" > "$SRB/fleet.json"
 srnd="$(HIMMEL_FLAG_STACKED_SERIES=1 NEXT_DISPATCH_JIRA_CLI="$GEN_BRIEFS_JIRA_CLI" NEXT_DISPATCH_MIRROR="$WORK/sr-nd/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/sr-gh" bash "$HERE/next-dispatchable.sh" --workers-from "$SRB/fleet.json" --no-classify --why 2>"$WORK/srnd.err")"; rc=$?
 [ "$rc" = 0 ] && pass "S2a: next-dispatchable exits 0 on the written series (rc 0)" || fail "S2a: next-dispatchable rc=$rc: $srnd"
 has "S2a: next-dispatchable lists the series writer as the holder a colliding candidate stacks on" "$srnd" "STACKABLE HIMMEL-9390 $SRD"
@@ -2310,7 +2310,7 @@ has "S8b control: GEN_BRIEFS_GH_CMD set still wins and answers" "$s8o" "REM='S5 
 [ "$(cat "$WORK/s8quiet" 2>/dev/null)" = 1 ] && pass "S8b control: GEN_BRIEFS_GH_CMD set runs its gh child with GH_READ_QUIET=1" || fail "S8b control: GH_READ_QUIET not set: $(cat "$WORK/s8quiet" 2>/dev/null)"
 mkdir -p "$WORK/s8 sp/scripts/handover/chief-kit" "$WORK/s8 sp/scripts/lib"
 cp "$HERE/gen-briefs.py" "$HERE/salus_marked.py" "$HERE/holds.py" "$HERE/proof_staging.py" "$HERE/minerva_siblings.py" "$HERE/platform-dropped.re" "$WORK/s8 sp/scripts/handover/chief-kit/"
-cp "$HERE/../../lib/gh-read.sh" "$HERE/../../lib/timeout-bin.sh" "$HERE/../../lib/load-dotenv.sh" "$HERE/../../lib/env_alias.py" "$HERE/../../lib/pr_remainder.py" "$WORK/s8 sp/scripts/lib/"
+cp "$HERE/../../lib/gh-read.sh" "$HERE/../../lib/timeout-bin.sh" "$HERE/../../lib/load-dotenv.sh" "$HERE/../../lib/pr_remainder.py" "$WORK/s8 sp/scripts/lib/"
 : > "$S8LOG"
 s8o="$("${S8ENV[@]}" GH_STUB_MAINFAIL=rate python3 -I "$WORK/s8reads.py" "$WORK/s8 sp/scripts/handover/chief-kit" "$REPO" 2>&1)"
 has "S8b a checkout path with a space still runs the default helper" "$s8o" "REM='S5 stays open' OPEN=1"
@@ -2859,7 +2859,7 @@ g_run g2 "$WORK/rm.json" "$G/b2" "$G/x2.fleet.json"; rc=$?
 { [ "$rc" = 1 ] && g_none g2 "$G/b2" "$G/x2.fleet.json" && grep -q 'not in the bucket' "$G/g2.err"; } && pass "G2: a release-manager worker's manifest outside the bucket is refused (rc 1), nothing written" || fail "G2: rc=$rc: $(cat "$G/g2.err")"
 g_run g2c "$WORK/rm.json" "$G/b2c" "$G/b2c/x.fleet.json"; rc=$?
 { [ "$rc" = 0 ] && [ -f "$G/b2c/launch-N910.sh" ]; } && pass "G2c: a release-manager worker with its manifest in the bucket generates" || fail "G2c: rc=$rc: $(cat "$G/g2c.err")"
-mkdir -p "$G/b3" "$G/b3c"; printf '{"schema":1,"legs":[]}\n' > "$G/real3.fleet.json"
+mkdir -p "$G/b3" "$G/b3c"; printf '{"schema":1,"workers":[]}\n' > "$G/real3.fleet.json"
 ln -s "$G/real3.fleet.json" "$G/b3/x.fleet.json"; cp "$G/real3.fleet.json" "$G/b3c/x.fleet.json"
 g_run g3 "$WORK/gbr.json" "$G/b3" "$G/b3/x.fleet.json" --no-worktree; g3rc=$?
 { [ "$g3rc" = 1 ] && [ "$(find "$G/b3" -mindepth 1 -print)" = "$G/b3/x.fleet.json" ] && [ ! -e "$G/in-g3/workers.json.out" ]; } && pass "G3: a symlinked manifest in the bucket is refused (rc 1), the bucket holds only the symlink" || fail "G3: rc=$g3rc, bucket [$(find "$G/b3" -mindepth 1 -print | tr '\n' ' ')]: $(cat "$G/g3.err")"

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import {
   alignmentFromGoals,
   buildRoadmapFields,
@@ -108,7 +108,6 @@ describe('buildRoadmapFields', () => {
   it('shapes select, multiselect, checkbox, effort and derived alignment', () => {
     expect(
       buildRoadmapFields(IDS, {
-        theme: 'Guard safety',
         goals: 'G1,G6',
         effort: 'S',
         guard: true,
@@ -117,7 +116,6 @@ describe('buildRoadmapFields', () => {
         auditEvidence: 'https://example.com/a',
       }),
     ).toEqual({
-      customfield_10172: { value: 'Guard safety' },
       customfield_10173: [{ value: 'G1 Structural safety' }, { value: 'G6 Honest test signal' }],
       customfield_10175: 1,
       customfield_10016: 1.3,
@@ -149,16 +147,9 @@ describe('buildRoadmapFields', () => {
     expect(() => buildRoadmapFields(IDS, {})).toThrow(/nothing to set/);
   });
 
-  it('refuses the retired --theme when legacy names are off, and points at --sector', () => {
-    for (const off of ['0', 'false', 'no', 'OFF']) {
-      vi.stubEnv('HIMMEL_LEGACY_NAMES', off);
-      expect(() => buildRoadmapFields(IDS, { theme: 'Guard safety' })).toThrow(/--sector/);
-    }
-    vi.stubEnv('HIMMEL_LEGACY_NAMES', '0');
-    expect(buildRoadmapFields(IDS, { readiness: '3' })).toEqual({ customfield_10171: 3 }); // the other fields are untouched
-    vi.stubEnv('HIMMEL_LEGACY_NAMES', '1');
-    expect(buildRoadmapFields(IDS, { theme: 'Guard safety' })).toEqual({ customfield_10172: { value: 'Guard safety' } });
-    vi.unstubAllEnvs();
+  it('refuses the retired --theme and points at --sector', () => {
+    expect(() => buildRoadmapFields(IDS, { theme: 'Guard safety' })).toThrow(/--sector/);
+    expect(buildRoadmapFields(IDS, { readiness: '3' })).toEqual({ customfield_10171: 3 });
   });
 });
 

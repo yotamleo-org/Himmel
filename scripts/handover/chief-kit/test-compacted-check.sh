@@ -54,7 +54,8 @@ mk_doc() {
 }
 
 WORKERS='N1:nA:lA:111'
-GOOD="- COMPACTED 12:00 — legs: \`$WORKERS\`, queue: 12,13, last GO: 12:abc1234"
+GOOD="- COMPACTED 12:00 — workers: \`$WORKERS\`, queue: 12,13, last GO: 12:abc1234"
+OLDB="- COMPACTED 12:00 — legs: \`$WORKERS\`, queue: 12,13, last GO: 12:abc1234"
 
 # --- 1. matching bullet ------------------------------------------------------
 s1="$tmp/s1"; mk_snap "$s1" 1 "$WORKERS" "12,13" "12:abc1234"
@@ -138,14 +139,15 @@ d10c="$tmp/d10c.md"; mk_doc "$d10c" "- COMPACTED 12:00 — workers: \`$WORKERS\`
 rc=0; out="$(bash "$SCRIPT" "$d10c" "$s1" 2>&1)" || rc=$?
 check    "10b: a corrupted workers: bullet rc 1" "$rc" 1
 contains "10b: a corrupted workers: bullet names the queue loss" "$out" "G11 LOSS queue"
-d10d="$tmp/d10d.md"; printf '# chief\n\n## Results\n%s\n%s\n' "$GOOD" "$NEWB" > "$d10d"
+d10d="$tmp/d10d.md"; printf '# chief\n\n## Results\n%s\n%s\n' "$OLDB" "$NEWB" > "$d10d"
 rc=0; out="$(bash "$SCRIPT" "$d10d" "$s1" 2>&1)" || rc=$?
 check    "10b: a legs: bullet in history followed by a workers: one reads the newest (rc 0)" "$rc" 0
-rc=0; out="$(HIMMEL_LEGACY_NAMES=0 bash "$SCRIPT" "$d1" "$s1" 2>&1)" || rc=$?
-check    "10b: with HIMMEL_LEGACY_NAMES=0 a legs: bullet is not a COMPACTED bullet (rc 1)" "$rc" 1
+d10e="$tmp/d10e.md"; mk_doc "$d10e" "$OLDB"
+rc=0; out="$(bash "$SCRIPT" "$d10e" "$s1" 2>&1)" || rc=$?
+check    "10b: a legs: bullet is not a COMPACTED bullet (rc 1)" "$rc" 1
 contains "10b: the refused legs: bullet reads as no bullet" "$out" "G11 LOSS bullet"
-rc=0; out="$(HIMMEL_LEGACY_NAMES=0 bash "$SCRIPT" "$d10b" "$s1" 2>&1)" || rc=$?
-check    "10b: with HIMMEL_LEGACY_NAMES=0 a workers: bullet still reads (rc 0)" "$rc" 0
+rc=0; out="$(bash "$SCRIPT" "$d10b" "$s1" 2>&1)" || rc=$?
+check    "10b: a workers: bullet still reads (rc 0)" "$rc" 0
 
 # --- 11. usage ---------------------------------------------------------------
 rc=0; out="$(bash "$SCRIPT" 2>&1)" || rc=$?

@@ -5,7 +5,6 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { estimateProfileListing } from './profile-listing.mjs';
-import { canonicalProfileName } from '../../lanes/plugin-profiles.mjs';
 import { memberOfGuardClass, rollupChain } from './chain-incidents.mjs';
 
 export const LANES = ['native', 'claudex', 'openrouter', 'cloud', 'unknown'];
@@ -116,7 +115,7 @@ const validOutcomes = (o, calls) => !!o && typeof o === 'object' && !Array.isArr
 const PROFILE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const profileOf = (...candidates) => {
   const c = candidates.find((x) => typeof x === 'string' && PROFILE.test(x));
-  return c ? canonicalProfileName(c) : 'unknown';
+  return c ?? 'unknown';
 };
 
 export function rollupToolHealth(evals, failures, query = new URLSearchParams(), now = Date.now(), listing = {}, { rtk, eligible, chain, launches } = {}) {

@@ -624,16 +624,14 @@ gate_nwo() {
     (. "$REPO/scripts/lib/git-clean.sh" && git_env_scrub && git -C "$GATE_DIR" config --get remote.origin.url | sed -E 's#^.*github\.com[:/]##; s#\.git$##')
 }
 # the manifest worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
-# shellcheck source=../../lib/legacy-names.sh
-. "$REPO/scripts/lib/legacy-names.sh" || exit 2
 # shellcheck source=../../lib/gh-quota.sh
 . "$REPO/scripts/lib/gh-quota.sh" || exit 2
 # shellcheck source=../../lib/jira-project.sh
 . "$REPO/scripts/lib/jira-project.sh" || exit 2
 # shellcheck source=../../lib/chief-owed.sh
 . "$REPO/scripts/lib/chief-owed.sh" || exit 2
-if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
-if legacy_names_on; then JQ_WR='def W: [(.workers // .legs)[]? | select((.t3_kind // "") != "ask")];'; else JQ_WR='def W: [.workers[]? | select((.t3_kind // "") != "ask")];'; fi
+JQ_W='def W: .workers;'
+JQ_WR='def W: [.workers[]? | select((.t3_kind // "") != "ask")];'
 
 tick_count_mode=0
 if [ "${1:-}" = --tick-timeouts ]; then tick_count_mode=1; shift; fi

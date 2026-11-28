@@ -42,11 +42,9 @@ check "control: with no cutoff the old worker counts too (5 turns, 2 workers)" '
 check "with the cutoff the old worker is reported skipped" 'grep -q "workers_skipped_before_cutoff=1" "$TMP/a.out"'
 
 echo "3a. the old --legs-after is no longer accepted"
-HIMMEL_LEGACY_NAMES=1 hc --legs-after 2026-10-19T09:30:00Z >"$TMP/o.out" 2>"$TMP/o.err"; rc=$?
-check "legs-after is an unknown option even with compatibility enabled" '[ "$rc" = 2 ] && grep -q "unrecognized arguments: --legs-after" "$TMP/o.err"'
+hc --legs-after 2026-10-19T09:30:00Z >"$TMP/o.out" 2>"$TMP/o.err"; rc=$?
+check "legs-after is an unknown option" '[ "$rc" = 2 ] && grep -q "unrecognized arguments: --legs-after" "$TMP/o.err"'
 check "legs-after writes no rows and offers no forwarding" '[ ! -s "$TMP/o.out" ] && ! grep -q "is deprecated: use" "$TMP/o.err"'
-HIMMEL_LEGACY_NAMES=0 hc --legs-after 2026-10-19T09:30:00Z >"$TMP/p.out" 2>"$TMP/p.err"; rc=$?
-check "legs-after with HIMMEL_LEGACY_NAMES=0 is an unknown option (rc 2, no rows)" '[ "$rc" = 2 ] && grep -q "unrecognized arguments: --legs-after" "$TMP/p.err" && ! row "$TMP/p.out" | grep -q .'
 
 echo "3b. one message id over several records, and a delivery naming another chief"
 if ! { mkdir "$TMP/x" && cp "$FX"/*.jsonl "$TMP/x/"; }; then echo "test-handover-cost: fixture copy failed" >&2; exit 1; fi

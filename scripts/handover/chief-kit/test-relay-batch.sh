@@ -106,7 +106,7 @@ check "a stalled bus send does not fail the run" "0" "$rcs"
 # sends share one deadline, so the run ends well inside relay-on-live's 60 s kill.
 DOC9="$WORK/DEMO-nextleg-2026-10-08E-chief.md"
 # shellcheck disable=SC2016  # the backticks are literal Live state markers
-printf '# chief\n\n## Live state\n\nlegs: `N50:tok-a:l:1` `N51:tok-b:l:2` `N52:tok-c:l:3` `N53:tok-d:l:4`\nqueue: none\n\n## Results\n' > "$DOC9"
+printf '# chief\n\n## Live state\n\nworkers: `N50:tok-a:l:1` `N51:tok-b:l:2` `N52:tok-c:l:3` `N53:tok-d:l:4`\nqueue: none\n\n## Results\n' > "$DOC9"
 printf '{"schema":1,"workers":[' > "${DOC9%.md}.fleet.json"
 for n in 50 51 52 53; do
     : > "$WORK/DEMO-$n-N$n-four.md"
@@ -231,14 +231,14 @@ check "the refusal names the disagreement" "1" "$(printf '%s\n' "$out7" | grep -
 # a non-lockless worker on a lane with no relay path is UNRESOLVED-LANE, never relayed as native
 DOC6="$WORK/DEMO-nextleg-2026-10-09C-chief.md"
 # shellcheck disable=SC2016  # the backticks are literal Live state markers
-printf '# chief\n\n## Live state\n\nlegs: `N30:tok-thirty:lock30:1`\nqueue: none\n\n## Results\n' > "$DOC6"
+printf '# chief\n\n## Live state\n\nworkers: `N30:tok-thirty:lock30:1`\nqueue: none\n\n## Results\n' > "$DOC6"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N30","lane":"deepseek"}]}\n' "$LEGN" > "${DOC6%.md}.fleet.json"
 out9="$(bash "$RB" "$DOC6" --successor S6 2>&1)"
 check "an unsupported lane is UNRESOLVED-LANE" "1" "$(printf '%s\n' "$out9" | grep -c '^UNRESOLVED-LANE N30 (lane deepseek')"
 check "an unsupported lane is never printed as a SendMessage" "0" "$(printf '%s\n' "$out9" | grep -c '^SENDMESSAGE')"
 # a chief whose Live state lists no workers but whose manifest has a lockless row still reports it
 DOC5="$WORK/DEMO-nextleg-2026-10-09B-chief.md"
-printf '# chief\n\n## Live state\n\nlegs: none\nqueue: none\n\n## Results\n' > "$DOC5"
+printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$DOC5"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"P01","lane":"deepseek","lockless":true}]}\n' "$LEGP" > "${DOC5%.md}.fleet.json"
 out8="$(bash "$RB" "$DOC5" --successor S5 2>&1)"; rc8=$?
 check "lockless-only chief still lists the lockless row" "1" "$(printf '%s\n' "$out8" | grep -c '^LOCKLESS P01 lane=deepseek')"
@@ -248,7 +248,7 @@ check "lockless-only chief exits 0" "0" "$rc8"
 # a lockless row ahead of a locked worker with the same label never drops the worker silently
 DOC7="$WORK/DEMO-nextleg-2026-10-09D-chief.md"
 # shellcheck disable=SC2016  # the backticks are literal Live state markers
-printf '# chief\n\n## Live state\n\nlegs: `N21:tok-twentyone:lock21:2`\nqueue: none\n\n## Results\n' > "$DOC7"
+printf '# chief\n\n## Live state\n\nworkers: `N21:tok-twentyone:lock21:2`\nqueue: none\n\n## Results\n' > "$DOC7"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N21","lane":"deepseek","lockless":true},{"doc":"%s","label":"N21","lane":"native"}]}\n' "$LEGP" "$LEGN" > "${DOC7%.md}.fleet.json"
 census DEMO-9-N21-nat-2026-10-09
 out10="$(bash "$RB" "$DOC7" --successor S7 2>&1)"
@@ -281,7 +281,7 @@ printf '# worker\n\n## Results\n\n- 10:00 LIVE - x\n- 10:30 WRAPPED - done\n' > 
 printf '# worker\n\n## Results\n\n- 10:00 LIVE - x\n' > "$LEGL"
 printf '# worker\n\n## Results\n\n- 10:00 LIVE - x\n- 10:30 WRAPPED - done\n' > "$LEGX"
 # shellcheck disable=SC2016  # the backticks are literal Live state markers
-printf '# chief\n\n## Live state\n\nlegs: `N40:tok-forty:lock40:1` `N41:tok-fortyone:lock41:2`\nqueue: none\n\n## Results\n' > "$DOC8"
+printf '# chief\n\n## Live state\n\nworkers: `N40:tok-forty:lock40:1` `N41:tok-fortyone:lock41:2`\nqueue: none\n\n## Results\n' > "$DOC8"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N40","lane":"native"},{"doc":"%s","label":"N41","lane":"native"},{"doc":"%s","label":"N42","lane":"native"}]}\n' "$LEGW" "$LEGL" "$LEGX" > "${DOC8%.md}.fleet.json"
 census DEMO-12-N40-wrapped-2026-10-20 DEMO-13-N41-live-2026-10-20
 out15="$(bash "$RB" "$DOC8" --successor S8 2>&1)"; rc15=$?
@@ -300,7 +300,7 @@ DOC10="$WORK/DEMO-nextleg-2026-10-24A-chief.md"
 LEGA="$WORK/DEMO-15-N60-in-2026-10-24.md"; LEGB="$WORK/DEMO-16-N61-off-2026-10-24.md"; LEGG="$WORK/DEMO-17-N62-gone-2026-10-24.md"
 : > "$LEGA"; : > "$LEGB"; : > "$LEGG"
 # shellcheck disable=SC2016  # the backticks are literal Live state markers
-printf '# chief\n\n## Live state\n\nlegs: `N60:tok-sixty:lock60:1`\nqueue: none\n\n## Results\n' > "$DOC10"
+printf '# chief\n\n## Live state\n\nworkers: `N60:tok-sixty:lock60:1`\nqueue: none\n\n## Results\n' > "$DOC10"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N60","lane":"native"},{"doc":"%s","label":"N61","lane":"native"},{"doc":"%s","label":"N62","lane":"native"}]}\n' "$LEGA" "$LEGB" "$LEGG" > "${DOC10%.md}.fleet.json"
 census DEMO-15-N60-in-2026-10-24 DEMO-16-N61-off-2026-10-24
 printf '%s\n' "$LOGBUS" > "$BUS"
@@ -339,7 +339,7 @@ check "an off-Live-state claudex worker is sent no bus relay" "0" "$(grep -c 'DE
 check "an off-Live-state claudex worker is left for a hand relay" "1" "$(printf '%s\n' "$out20" | grep -c '^NOT-IN-LIVE-STATE N64 ')"
 # a Live state that lists no worker still relays the manifest's locked workers
 DOC11="$WORK/DEMO-nextleg-2026-10-24C-chief.md"
-printf '# chief\n\n## Live state\n\nlegs: none\nqueue: none\n\n## Results\n' > "$DOC11"
+printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$DOC11"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N61","lane":"native"}]}\n' "$LEGB" > "${DOC11%.md}.fleet.json"
 census DEMO-16-N61-off-2026-10-24
 : > "$WORK/bus.log"
@@ -500,7 +500,7 @@ chmod +x "$OBUS"
 LEGQ1="$WORK/DEMO-20-N70-cdxa-2026-10-27.md"; LEGQ2="$WORK/DEMO-21-N71-cdxb-2026-10-27.md"; : > "$LEGQ1"; : > "$LEGQ2"
 DOC12="$WORK/DEMO-nextleg-2026-10-27A-chief.md"
 # shellcheck disable=SC2016  # the backticks are literal Live state markers
-printf '# chief\n\n## Live state\n\nlegs: `N70:tok-a:l:1` `N71:tok-b:l:2`\nqueue: none\n\n## Results\n' > "$DOC12"
+printf '# chief\n\n## Live state\n\nworkers: `N70:tok-a:l:1` `N71:tok-b:l:2`\nqueue: none\n\n## Results\n' > "$DOC12"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N70","lane":"claudex"},{"doc":"%s","label":"N71","lane":"claudex"}]}\n' "$LEGQ1" "$LEGQ2" > "${DOC12%.md}.fleet.json"
 INBOX_SEND="$OSEND" RELAY_BATCH_BUS="$OBUS" HIMMEL_BUS_NAME=DEMO-nextleg-2026-10-27A-chief bash "$RB" "$DOC12" --successor S9 >/dev/null 2>&1
 check "a claudex bus record is sent right after its inbox relay, before the next worker" "inbox DEMO-20-N70-cdxa-2026-10-27 bus DEMO-20-N70-cdxa-2026-10-27 inbox DEMO-21-N71-cdxb-2026-10-27 bus DEMO-21-N71-cdxb-2026-10-27" "$(tr '\n' ' ' < "$ORDER" | sed 's/ $//')"
@@ -532,26 +532,21 @@ mk8204() { # <doc> <Live state line key> <manifest array key>
     printf '# chief\n\n## Live state\n\n%s: `N7:tok-seven:lock7:11` `N8:tok-eight:lock8:22`\nqueue: none\nlast GO: none\n\n## Results\n' "$2" > "$1"
     printf '{"schema":1,"%s":[{"doc":"%s","label":"N7","added":"x","lane":"native"},{"doc":"%s","label":"N8","added":"x","lane":"claudex"}]}\n' "$3" "$LEG1" "$LEG2" > "${1%.md}.fleet.json"
 }
-rb8204() { : > "$WORK/send.log"; : > "$WORK/bus.log"; : > "$WORK/bus.body"; HIMMEL_LEGACY_NAMES="$2" bash "$RB" "$1" --successor DEMO-nextleg-2026-10-08B-chief --claudex N8 2>&1 | sed -E 's/2026-10-08[NOPQR]-chief/2026-10-08X-chief/g'; }
+rb8204() { : > "$WORK/send.log"; : > "$WORK/bus.log"; : > "$WORK/bus.body"; bash "$RB" "$1" --successor DEMO-nextleg-2026-10-08B-chief --claudex N8 2>&1 | sed -E 's/2026-10-08[NOPQR]-chief/2026-10-08X-chief/g'; }
 D_NEW="$WORK/DEMO-nextleg-2026-10-08N-chief.md"; mk8204 "$D_NEW" workers workers
 D_OLD="$WORK/DEMO-nextleg-2026-10-08O-chief.md"; mk8204 "$D_OLD" legs legs
-D_MIX1="$WORK/DEMO-nextleg-2026-10-08P-chief.md"; mk8204 "$D_MIX1" legs workers
 D_MIX2="$WORK/DEMO-nextleg-2026-10-08Q-chief.md"; mk8204 "$D_MIX2" workers legs
-new8204="$(rb8204 "$D_NEW" 1)"
+new8204="$(rb8204 "$D_NEW")"
 check "a workers: doc over a workers manifest relays both workers" "1" "$(printf '%s\n' "$new8204" | grep -c '^RELAYED 2 of 2$')"
-check "an old legs: doc over a legs manifest prints the same as its workers twin" "$new8204" "$(rb8204 "$D_OLD" 1)"
-check "an old legs: doc over a workers manifest prints the same" "$new8204" "$(rb8204 "$D_MIX1" 1)"
-check "a workers: doc over an old legs manifest prints the same" "$new8204" "$(rb8204 "$D_MIX2" 1)"
 D_BOTH="$WORK/DEMO-nextleg-2026-10-08R-chief.md"; mk8204 "$D_BOTH" workers workers
 # shellcheck disable=SC2016
 printf '# chief\n\n## Live state\n\nlegs: `N99:tok-old:lock9:1`\nworkers: `N7:tok-seven:lock7:11` `N8:tok-eight:lock8:22`\n\n## Results\n' > "$D_BOTH"
-check "a doc with both lines relays the workers: ones (it wins)" "$new8204" "$(rb8204 "$D_BOTH" 1)"
-check "with HIMMEL_LEGACY_NAMES=0 a workers: doc over a workers manifest still relays" "$new8204" "$(rb8204 "$D_NEW" 0)"
-off_old="$(rb8204 "$D_OLD" 0)"
-check "with HIMMEL_LEGACY_NAMES=0 an old legs: doc names no workers" "1" "$(printf '%s\n' "$off_old" | grep -c 'no worker entries')"
-check "with HIMMEL_LEGACY_NAMES=0 an old legs: doc relays nobody" "0" "$(printf '%s\n' "$off_old" | grep -c '^SENDMESSAGE\|^SENT-INBOX\|^BUS-RELAY ')"
-off_mix2="$(rb8204 "$D_MIX2" 0)"
-check "with HIMMEL_LEGACY_NAMES=0 an old legs manifest sends nothing (the claudex set cannot be checked)" "1" "$(printf '%s\n' "$off_mix2" | grep -c "disagrees with the fleet manifest.*nothing sent")"
+check "a doc with both lines relays the workers: ones" "$new8204" "$(rb8204 "$D_BOTH")"
+off_old="$(rb8204 "$D_OLD")"
+check "an old legs: doc names no workers" "1" "$(printf '%s\n' "$off_old" | grep -c 'no worker entries')"
+check "an old legs: doc relays nobody" "0" "$(printf '%s\n' "$off_old" | grep -c '^SENDMESSAGE\|^SENT-INBOX\|^BUS-RELAY ')"
+off_mix2="$(rb8204 "$D_MIX2")"
+check "an old legs manifest sends nothing (the claudex set cannot be checked)" "1" "$(printf '%s\n' "$off_mix2" | grep -c "disagrees with the fleet manifest.*nothing sent")"
 
 # A predecessor with a successor receives neither inbox nor bus relays, even while BLOCKED.
 PDOC="$WORK/DEMO-nextleg-2026-10-28A-chief.md"

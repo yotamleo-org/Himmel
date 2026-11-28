@@ -578,7 +578,6 @@ scripts/lib/test-detach.sh	mktemp	1
 scripts/lib/test-detect-hook-dup.sh	mktemp	1
 scripts/lib/test-doc-guard-map.sh	mktemp	1
 scripts/lib/test-ensure-workspace-trust.sh	mktemp	1
-scripts/lib/test-env-alias.sh	errexit	1
 scripts/lib/test-env-append.sh	mktemp	1
 scripts/lib/test-fix-qmd-stub.sh	mktemp	1
 scripts/lib/test-fixture-trap-clean.sh	errexit	1

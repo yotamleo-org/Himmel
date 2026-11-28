@@ -6,7 +6,7 @@
 #
 #   gd_token_usable <token>                       dash-joined parts, never NONCE-UNKNOWN
 #   gd_live_token <chief doc> <label>             the token of the one `## Live state` workers: span
-#                                                 for <label> (legs: too while legacy names are on)
+#                                                 for <label>
 #   gd_brief_token <worker doc>                   the first backticked value of the last
 #                                                 `> **RETASK:**` line above `## Results`
 #   gd_worker_token <chief doc> <label> <worker doc> [<root>]  the record's under <root>, else (exit 1/3) the live one, else the brief's; rc 2 unreadable record
@@ -26,7 +26,7 @@
 #   gd_chief_doc <root> <scope>                   <root>/<scope>/$HIMMEL_BUS_NAME.md when readable
 #
 # The library reads no seam variable: each caller passes its own census script and bus CLI.
-# Loading fails (rc 1) when close-facts.sh or legacy-names.sh cannot be sourced.
+# Loading fails (rc 1) when close-facts.sh cannot be sourced.
 # Platform guard: bash 3.2+, jq.
 # shellcheck disable=SC2034  # GD_SESSION, GD_HITS, GD_CANDS, GD_REF and GD_ERR are read by the callers
 
@@ -34,9 +34,6 @@ _GD_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || return 1
 # shellcheck source=scripts/handover/chief-kit/close-facts.sh
 # shellcheck disable=SC1091
 . "$_GD_HERE/close-facts.sh" || return 1
-# shellcheck source=scripts/lib/legacy-names.sh
-# shellcheck disable=SC1091
-. "$_GD_HERE/../../lib/legacy-names.sh" || return 1
 _GD_TIMEOUT=""
 # shellcheck source=scripts/lib/timeout-bin.sh
 # shellcheck disable=SC1091
@@ -60,9 +57,6 @@ _gd_block_token() {
 gd_live_token() {
     local t
     t=$(_gd_block_token "$1" workers "$2") || t=""  # swallow-ok: no workers: span falls to the legs: block below
-    if ! gd_token_usable "$t" && legacy_names_on; then
-        t=$(_gd_block_token "$1" legs "$2") || t=""  # swallow-ok: no span is rc 1 below
-    fi
     [ -n "$t" ] || return 1
     printf '%s\n' "$t"
 }

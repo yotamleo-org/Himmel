@@ -3103,7 +3103,7 @@ test("cold runFn: a registry + validator change under a running poller still val
   const lanes = join(fixture, "lanes");
   mkdirSync(join(fixture, "lib")); mkdirSync(lanes);
   const src = join(import.meta.dir, "..", "lanes");
-  for (const f of ["plugin-profiles.mjs", "plugin-profiles.json", "skill-listing.mjs", "role-requires.mjs", "skill-cost.mjs", "../lib/env-alias.mjs", "../lib/is-main.mjs"]) {
+  for (const f of ["plugin-profiles.mjs", "plugin-profiles.json", "skill-listing.mjs", "role-requires.mjs", "skill-cost.mjs", "../lib/is-main.mjs"]) {
     await writeFile(join(lanes, f), await readFile(join(src, f), "utf8"));
   }
   const t0 = new Date(Date.now() - 60_000);

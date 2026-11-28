@@ -27,7 +27,6 @@ import http from 'node:http';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { legacyNamesOn } from '../../lib/env-alias.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const run = promisify(execFile);
@@ -183,7 +182,7 @@ const parseLive = (text) => {
     const entries = [];
     // The line is `workers:`; the pre-rename `legs:` line is read only while legacy names are on,
     // and `workers:` wins when a doc carries both.
-    const lineRe = live.some((l) => /^workers:/.test(l)) || !legacyNamesOn() ? /^workers:/ : /^legs:/;
+    const lineRe = /^workers:/;
     let inBlock = false;
     for (const l of live) {
         if (lineRe.test(l)) inBlock = true;

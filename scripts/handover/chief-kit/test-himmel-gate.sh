@@ -50,9 +50,8 @@ for f in scripts/cr/pr-check-context.sh scripts/cr/pr-check-env.sh scripts/hando
     cp "$ORIGIN/scripts/cr/orphan-check.sh" "$ORIGIN/$f"
 done
 GO_DEPS="scripts/lib/timeout-bin.sh scripts/handover/chief-kit/go-deliver.sh scripts/handover/chief-kit/close-facts.sh
-    scripts/lib/worker-identity.sh scripts/lib/legacy-names.sh scripts/lanes/lib/claude-sessions.sh
-    marketplace/plugins/himmel-bus/bin/bus marketplace/plugins/himmel-bus/lib/store.mjs scripts/telegram/bus.ts
-    scripts/lib/env-alias.mjs"
+    scripts/lib/worker-identity.sh scripts/lanes/lib/claude-sessions.sh
+    marketplace/plugins/himmel-bus/bin/bus marketplace/plugins/himmel-bus/lib/store.mjs scripts/telegram/bus.ts"
 mkdir -p "$ORIGIN/scripts/lanes/lib" "$ORIGIN/marketplace/plugins/himmel-bus/bin" "$ORIGIN/marketplace/plugins/himmel-bus/lib" "$ORIGIN/scripts/telegram"
 # shellcheck disable=SC2086 # GO_DEPS is a space-free path list
 for f in scripts/cr/sibling.sh scripts/guardrails/lib.sh scripts/lib/load-dotenv.sh scripts/lib/go-gate.sh scripts/lib/handover-path.sh $GO_DEPS; do

@@ -11,8 +11,6 @@ import type { LocalItem } from "./local-tracker";
 
 export const SYNC_LABEL = "worker-blocked";
 // read-only: tickets flagged and noted under the old names still count; writers emit only the new names
-const OLD_SYNC_LABEL = "leg-blocked";
-const OLD_SYNC_TAG = "[leg-sync]";
 const TRAIN_RE = /^v1\.\d+\.\d+[a-z]?$/;
 const TAIL_BYTES = 64 * 1024;
 const TREND_ROWS = 30;
@@ -348,13 +346,13 @@ export function legSync(tickets: Ticket[]): SyncOp[] {
     const { label, marker, reason } = t.worker, key = t.id ?? `HIMMEL-${t.k}`;
     const text = `${label} ${marker}${reason ? `: ${reason}` : ""}`;
     const line = `[worker-sync] ${text}`;
-    const noted = (t.noted ?? "").includes(line) || (t.noted ?? "").includes(`${OLD_SYNC_TAG} ${text}`);
-    const has = t.labels.includes(SYNC_LABEL) || t.labels.includes(OLD_SYNC_LABEL);
+    const noted = (t.noted ?? "").includes(line);
+    const has = t.labels.includes(SYNC_LABEL);
     if (STUCK.has(marker)) {
       if (!has) ops.push({ k: t.k, id: key, marker, argv: ["edit", key, "--add-labels", SYNC_LABEL], why: `worker ${label} is ${marker}: flag the ticket` });
       if (!noted) ops.push({ k: t.k, id: key, marker, argv: ["comment", key, line], why: `record why worker ${label} is ${marker}` });
     } else if (CLEARING.has(marker)) {
-      if (has) ops.push({ k: t.k, id: key, marker, argv: ["edit", key, "--remove-labels", `${SYNC_LABEL},${OLD_SYNC_LABEL}`], why: `worker ${label} is ${marker}: clear the flag` });
+      if (has) ops.push({ k: t.k, id: key, marker, argv: ["edit", key, "--remove-labels", SYNC_LABEL], why: `worker ${label} is ${marker}: clear the flag` });
       if (NOTED.has(marker) && !noted) ops.push({ k: t.k, id: key, marker, argv: ["comment", key, line], why: `note once that worker ${label} is ${marker}` });
     }
   }
