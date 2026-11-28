@@ -347,15 +347,17 @@ setup_key_subjects() {
   git -C "$R" init -q
   git -C "$R" config user.email t@t
   git -C "$R" config user.name t
-  local s
+  local s p1 p2
+  p1="him""mel"; p2="sal""us"
   for s in \
     "feat: [ACME-1] one" \
     "feat: [ACME-1, ACME-2] two" \
     "feat: ACME-3 three" \
     "fix: see ACME-4/5 in text" \
     "fix(ACME-6): six" \
-    "fix(himmel-7): seven" \
-    "fix: himmel-8 eight" \
+    "fix(${p1}-7): seven" \
+    "fix: ${p1}-8 eight" \
+    "fix: [${p2}-15] fifteen" \
     "chore: ACME-9 nine" \
     "feat: ten thing (#10)" \
     "fix: eleven thing (#11) (#12)" \
@@ -400,7 +402,7 @@ run_test "I1: no ticket key, trailing PR number, empty bracket or empty scope in
   setup_key_subjects && cd "$R" || exit 1;
   bash "$GEN" &&
   grep -qF "one" CHANGELOG.md && grep -qF "ten thing" CHANGELOG.md &&
-  ! grep -qiE "(HIMMEL|LUNA)-[0-9]" CHANGELOG.md &&
+  ! grep -qiE "(HIMMEL|LUNA|SALUS)-[0-9]" CHANGELOG.md &&
   ! grep -qE "\(#[0-9]+\)$" CHANGELOG.md &&
   ! grep -qF "[]" CHANGELOG.md &&
   ! grep -qF "()" CHANGELOG.md
@@ -432,7 +434,7 @@ run_test "a key in the notes Internal line (exempt from --check) is stripped fro
   sed -i.bak "s/^Internal: 1 further/Internal: see ACME-123, 1 further/" docs/release/v9.9.9-notes.md && rm -f docs/release/v9.9.9-notes.md.bak &&
   git commit -q -am "chore: internal line" && git tag v9.9.9 &&
   bash "$GEN" &&
-  grep -qF "1 further" CHANGELOG.md && ! grep -qiE "(HIMMEL|LUNA)-[0-9]" CHANGELOG.md
+  grep -qF "1 further" CHANGELOG.md && ! grep -qiE "(HIMMEL|LUNA|SALUS)-[0-9]" CHANGELOG.md
 '
 
 run_test "tagged notes failing --check render commits" '

@@ -14,8 +14,8 @@ cc_classify() {
 }
 
 # shellcheck disable=SC2034  # read by the scripts that source this file
-CC_KEY_RE='(HIMMEL|LUNA)-[0-9]+(/[0-9]+)*'
-CC_KEY_RE_SED='([Hh][Ii][Mm][Mm][Ee][Ll]|[Ll][Uu][Nn][Aa])-[0-9]+(/[0-9]+)*'
+CC_KEY_RE='(HIMMEL|LUNA|SALUS)-[0-9]+(/[0-9]+)*'
+CC_KEY_RE_SED='([Hh][Ii][Mm][Mm][Ee][Ll]|[Ll][Uu][Nn][Aa]|[Ss][Aa][Ll][Uu][Ss])-[0-9]+(/[0-9]+)*'
 
 cc_strip_keys() {
     local k="$CC_KEY_RE_SED"
