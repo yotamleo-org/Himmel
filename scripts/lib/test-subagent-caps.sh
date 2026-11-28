@@ -55,6 +55,9 @@ for r in // /./ /tmp/../ /x/. /tmp /tmp/himmel /dev/shm/x ; do
     got=$(HIMMEL_TMP_ROOT="$r" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
     check "helper: the temp root $r is unusable" "$got" "$DEPTH $CONC"
 done
+ln -s /tmp "$TMP/ramlink"
+got=$(HIMMEL_TMP_ROOT="$TMP/ramlink" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
+check "helper: a temp root that is a symlink into /tmp is unusable" "$got" "$DEPTH $CONC"
 got=$(env -u CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH -u CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS \
     bash -c '. "$1"; subagent_caps_export; printf "%s %s" "$CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH" "$CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"' _ "$LIB")
 check "helper: subagent_caps_export exports 2 and 20" "$got" "2 20"
