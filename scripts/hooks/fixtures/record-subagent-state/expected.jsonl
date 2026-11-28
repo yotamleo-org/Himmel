@@ -1,0 +1,30 @@
+{"v":1,"ev":"session","key":"","type":"","desc":"","src":"SessionStart:startup"}
+{"v":1,"ev":"open","key":"call:toolu_FIX1","type":"general-purpose","desc":"Scrubbed description","src":"PreToolUse"}
+{"v":1,"ev":"open","key":"agent:a0000000000000002","type":"general-purpose","desc":"","src":"SubagentStart"}
+{"v":1,"ev":"open","key":"agent:a0000000000000002","type":"general-purpose","desc":"Scrubbed description","src":"PostToolUse:async_launched"}
+{"v":1,"ev":"close","key":"call:toolu_FIX1","type":"general-purpose","desc":"Scrubbed description","src":"PostToolUse:async_launched","why":"backgrounded"}
+{"v":1,"ev":"open","key":"call:toolu_FIX3","type":"general-purpose","desc":"Scrubbed description","src":"PreToolUse"}
+{"v":1,"ev":"open","key":"agent:a0000000000000004","type":"general-purpose","desc":"","src":"SubagentStart"}
+{"v":1,"ev":"open","key":"agent:a0000000000000004","type":"general-purpose","desc":"Scrubbed description","src":"PostToolUse:async_launched"}
+{"v":1,"ev":"close","key":"call:toolu_FIX3","type":"general-purpose","desc":"Scrubbed description","src":"PostToolUse:async_launched","why":"backgrounded"}
+{"v":1,"ev":"close","key":"agent:a0000000000000004","type":"general-purpose","desc":"","src":"SubagentStop","why":"stopped"}
+{"v":1,"ev":"open","key":"call:toolu_FIX5","type":"general-purpose","desc":"Scrubbed description","src":"PreToolUse"}
+{"v":1,"ev":"open","key":"agent:a0000000000000006","type":"general-purpose","desc":"","src":"SubagentStart"}
+{"v":1,"ev":"open","key":"agent:a0000000000000006","type":"general-purpose","desc":"Scrubbed description","src":"PostToolUse:async_launched"}
+{"v":1,"ev":"close","key":"call:toolu_FIX5","type":"general-purpose","desc":"Scrubbed description","src":"PostToolUse:async_launched","why":"backgrounded"}
+{"v":1,"ev":"open","key":"call:toolu_FIX7","type":"general-purpose","desc":"Scrubbed description","src":"PreToolUse"}
+{"v":1,"ev":"open","key":"agent:a0000000000000008","type":"general-purpose","desc":"Scrubbed description","src":"PostToolUse:async_launched"}
+{"v":1,"ev":"close","key":"call:toolu_FIX7","type":"general-purpose","desc":"Scrubbed description","src":"PostToolUse:async_launched","why":"backgrounded"}
+{"v":1,"ev":"open","key":"agent:a0000000000000008","type":"general-purpose","desc":"","src":"SubagentStart"}
+{"v":1,"ev":"sweep","key":"call:*","type":"","desc":"","src":"Stop","why":"turn-ended","dead":[],"held":["subagent"]}
+{"v":1,"ev":"open","key":"call:toolu_FIX9","type":"general-purpose","desc":"Scrubbed description","src":"PreToolUse","in":"a0000000000000008"}
+{"v":1,"ev":"open","key":"agent:a0000000000000010","type":"general-purpose","desc":"","src":"SubagentStart"}
+{"v":1,"ev":"close","key":"agent:a0000000000000010","type":"general-purpose","desc":"","src":"SubagentStop","why":"stopped"}
+{"v":1,"ev":"close","key":"call:toolu_FIX9","type":"general-purpose","desc":"Scrubbed description","src":"PostToolUse:completed","why":"returned"}
+{"v":1,"ev":"close","key":"agent:a0000000000000008","type":"general-purpose","desc":"","src":"SubagentStop","why":"stopped"}
+{"v":1,"ev":"sweep","key":"call:*","type":"","desc":"","src":"Stop","why":"turn-ended","dead":[],"held":["subagent"]}
+{"v":1,"ev":"close","key":"agent:a0000000000000002","type":"general-purpose","desc":"","src":"SubagentStop","why":"stopped"}
+{"v":1,"ev":"open","key":"agent:a0000000000000002","type":"general-purpose","desc":"","src":"SubagentStart"}
+{"v":1,"ev":"close","key":"agent:a0000000000000002","type":"general-purpose","desc":"","src":"SubagentStop","why":"stopped"}
+{"v":1,"ev":"sweep","key":"*","type":"","desc":"","src":"Stop","why":"no-agent-task","dead":[]}
+{"v":1,"ev":"sweep","key":"*","type":"","desc":"","src":"Stop","why":"no-agent-task","dead":[]}

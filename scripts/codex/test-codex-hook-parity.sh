@@ -189,6 +189,7 @@ CLAUDE_END_ONLY=(
                              # attempt directory for it to act on. The Codex wrapper forwards
                              # only the script name (no verb operand such as `cleanup`) to the
                              # adapter, so a mirror would also need a wrapper change. Not ported.
+  record-subagent-state.sh
 )
 
 echo "== codex hook inventory parity =="

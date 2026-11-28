@@ -1,0 +1,1 @@
+captured live: Claude Code 2.1.332 on the ubuntu_new test VM, 2026-11-28 (the design plan's Task 1, run 3): a -p session with background children A and C (C stopped with TaskStop, no SubagentStop), B, D and D's nested child, and a SendMessage resume of A. Scrubbed: ids renumbered, session id, paths, prompt, message and description text fixed.

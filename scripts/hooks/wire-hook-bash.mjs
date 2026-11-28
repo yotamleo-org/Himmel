@@ -168,6 +168,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   // `ESCALATION: <reason>` line — the Opus judge default, made
   // structural. Sits beside the Agent-matcher observability hook, un-chained.
   'guard-agent-model.sh',
+  'record-subagent-state.sh',
   // PreToolUse `WebFetch` — its own matcher: denies WebFetch on a
   // login-walled host (x.com / instagram.com, scripts/web/walled-hosts.conf)
   // and names `bash scripts/web/fetch-url.sh '<url>'`. Fails open.
@@ -194,6 +195,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   // side-effecting, and chaining would make the push trigger reachable only
   // when the PR-create trigger does not deny first.
   'auto-arm-on-subagent-cap.sh',
+  'record-subagent-state.sh',
   'trigger-cr-on-pr-create.sh',
   'trigger-cr-on-push.sh',
   // PostToolUse `Bash` — third sibling: reports, promptly, when
@@ -248,6 +250,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   // Its own group, not the --chain above, because it fires only on
   // "compact", not on every SessionStart source.
   'chief-compact-reinject.sh',
+  'record-subagent-state.sh',
   // PostToolUseFailure `*`: the failure-side twin of the PostToolUse token
   // detector (it sat there hand-wired before this event was owned). The
   // trust ledger's own postfail entry ahead of it stays foreign.
@@ -255,6 +258,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   // PostToolUseFailure `Read`, a group of its own: drops read-clamp.sh's pending
   // record for a failed Read and names a smaller native Read on an oversize error.
   'read-clamp-failure.sh',
+  'record-subagent-state.sh',
   // PermissionRequest, one group after the trust ledger's own (its permreq entry is foreign).
   // gate-shapes allows an exact gate shape in a worker worktree; the AFK hook denies a
   // Bash prompt with the afk-run line only while the root helper reports the run kind on, and leaves

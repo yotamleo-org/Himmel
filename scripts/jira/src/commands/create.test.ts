@@ -2797,8 +2797,23 @@ describe('create — duplicate gate', () => {
   it('the open follow-up search counts a remainder sibling as well as a residual one, and neither label is a topic term', async () => {
     play();
     await file(...FU);
-    expect(searches.some((j) => /linkedIssues/.test(j) && /labels in \(residual, remainder\)/.test(j))).toBe(true);
+    expect(searches.some((j) => /linkedIssues/.test(j) && /labels in \("residual", "remainder"\)/.test(j))).toBe(true);
     expect([...topicTerms('a title', '', ['remainder', 'residual']).keys()].filter((k) => k.startsWith('label:'))).toEqual([]);
+  });
+
+  it('the open follow-up search quotes every label in its list, remainder being a reserved JQL word Jira answers 400 to bare', async () => {
+    play();
+    await file(...FU);
+    const sibling = searches.find((j) => j.includes('linkedIssues'))!;
+    const list = /labels in \(([^)]*)\)/.exec(sibling)![1]!;
+    expect(list.split(',').map((s) => s.trim()).every((s) => /^"[^"]+"$/.test(s))).toBe(true);
+    expect(list).toContain('"remainder"');
+  });
+
+  it('control: the quoted parent key in the same search is unchanged by the label quoting', async () => {
+    play();
+    await file(...FU);
+    expect(searches.some((j) => /issue in linkedIssues\("[A-Z]+-\d+"\)/.test(j))).toBe(true);
   });
 
   it('--new-reason files it past the open follow-up and says so on stderr', async () => {
