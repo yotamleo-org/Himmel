@@ -36,10 +36,11 @@
 #                    several files counts once when any of them already gave it. Null exactly when
 #                    wakes_waiter is above 0 and wakes_read is 0 (unknown, not zero), a line read
 #                    outside a waiter turn notwithstanding
-#   wakes_read       the waiter-notification turns after which a WAKE or DUTY line was read before
-#                    the next turn: the coverage of wakes_by_kind, go_owed_lines, ready_to_go_min
-#                    and go_to_merge_min, at most wakes_waiter (which also counts other
-#                    background tasks)
+#   wakes_read       the waiter-notification turns after which a WAKE or DUTY line was read from an
+#                    output not read before, before the next turn: the coverage of wakes_by_kind
+#                    and go_owed_lines, at most wakes_waiter (which also counts other background
+#                    tasks). ready_to_go_min and go_to_merge_min also use worker messages and the
+#                    chief's own go.sh calls and sends, which wakes_read does not count
 #   boot_calls       calls from the session start to the first chief-wait.sh arm, the arm included;
 #                    null with no arm
 #   prev_tail_calls  calls in the predecessor's transcript after its own `chief.sh next` call. The
@@ -235,7 +236,7 @@ def measure(file, expect):
     m = dict(waiter=0, worker=0, subagent=0, other=0, operator=0, operator_turns=0,
              judge_requests=0, judge_dispatches=0, hook_timeouts=0, milestones=0, go_owed=0)
     kinds, seen, reads_output = collections.Counter(), set(), {}
-    read_episodes, waiter_episodes = set(), set()
+    read_episodes, waiter_episodes, credited = set(), set(), set()
     ready, go, merged = {}, {}, {}
     episode = 0
     trigger = None
@@ -249,7 +250,9 @@ def measure(file, expect):
 
     def scan(text, t, sources):
         if WAKE_LINE.search(text) or DUTY_GO_OWED.search(text):
-            read_episodes.add(episode)
+            if any(s not in credited for s in sources):
+                read_episodes.add(episode)
+            credited.update(sources)
         for w in WAKE_LINE.finditer(text):
             if not first_sight("W", sources, w.group(1).strip()):
                 continue

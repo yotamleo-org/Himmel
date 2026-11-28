@@ -223,6 +223,21 @@ NV="$tmp/bucket-v"; mkdir -p "$NV"
 CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidv" bash "$W" --bucket "$NV" --shift S-V1 --next-shift S-V2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
 check "a WAKE line read outside a waiter turn, with the waiter wakes unread, leaves the floor fields null as wakes_read 0 says" "$(jq -c '[.wakes_waiter, .wakes_read, .wakes_by_kind, .go_owed_lines]' "$NV/chief-load.jsonl")" '[1,0,null,null]'
 
+sidx=11754aaa-0000-4000-8000-000000000009; sid=$sidx
+{
+    printf '{"type":"custom-title","customTitle":"S-X1","sessionId":"%s"}\n' "$sid"
+    asst 00:00:00 x1 Bash '{"command":"bash /k/chief-wait.sh"}' tw1
+    nf 00:01:00 b1 tw1
+    asst 00:01:10 x2 Bash '{"command":"cat /tmp/x/tasks/a.output"}' h1
+    res 00:01:11 h1 "WAKE tick changed=a"
+    nf 00:02:00 b2 tw1
+    asst 00:02:10 x3 Bash '{"command":"cat /tmp/x/tasks/a.output"}' h2
+    res 00:02:11 h2 "WAKE tick changed=a"
+} > "$N/projects/p/$sidx.jsonl"
+NX="$tmp/bucket-x"; mkdir -p "$NX"
+CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidx" bash "$W" --bucket "$NX" --shift S-X1 --next-shift S-X2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
+check "a reread of an older wake's output does not make the newer wake read" "$(jq -c '[.wakes_waiter, .wakes_read, .wakes_by_kind]' "$NX/chief-load.jsonl")" '[2,1,{"tick":1}]'
+
 NF="$tmp/bucket-bf"; mkdir -p "$NF"; bf="$NF/chief-load-backfill.jsonl"
 sid=$sidn; fx S-BF > "$tmp/old-chief.jsonl"
 rc=0; bash "$W" --bucket "$NF" --backfill --transcript "$tmp/old-chief.jsonl" >/dev/null 2>&1 || rc=$?
