@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
-import { decide, collect, loadTable, parseFrontmatter as frontmatter } from '../route.mjs';
+import { decide, collect, loadTable, lintInputs, lintTable, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -750,3 +750,85 @@ for (const name of Object.keys(INVARIANTS)) {
     assert.throws(() => INVARIANTS[name](broken));
   });
 }
+
+const INPUTS = lintInputs();
+const rowOf = (t, id) => t.rows.find((r) => r.id === id);
+const lintOf = (mutate, inputs = INPUTS) => {
+  const t = clone(REAL);
+  mutate(t);
+  return lintTable(t, inputs);
+};
+const fixtureAgent = (file) => ({ file, ...frontmatter(join(HERE, 'fixtures/route/lint', file)) });
+
+test('table lint: every agent pin equals its row base value, and the real table lints clean', () => {
+  assert.deepEqual(lintTable(REAL, INPUTS), []);
+  const pins = INPUTS.agents.filter((a) => a.model && a.effort);
+  assert.ok(pins.length >= 8);
+  for (const a of pins) {
+    const kind = REAL.agent_types[a.name];
+    const r = route({ kind, phase: 'first' });
+    assert.deepEqual([aliasOf(a.model), a.effort], [r.alias, r.effort], `${a.name} pin differs from row ${r.rule}`);
+  }
+});
+
+test('table lint: an agent pin that differs from its row is reported, naming the file', () => {
+  const agents = INPUTS.agents.map((a) => (a.name === 'brief-drafter' ? { ...a, effort: 'high' } : a));
+  const gaps = lintTable(REAL, { ...INPUTS, agents });
+  assert.equal(gaps.length, 1);
+  assert.match(gaps[0], /brief-drafter.*effort.*high.*medium/);
+  const model = INPUTS.agents.map((a) => (a.name === 'judge' ? { ...a, model: 'sonnet' } : a));
+  assert.match(lintTable(REAL, { ...INPUTS, agents: model })[0], /judge.*model/);
+});
+
+test('table lint: a kind named by the agent-type map with no row is reported', () => {
+  assert.match(lintOf((t) => { t.agent_types.Explore = 'no-such-kind'; })[0], /no-such-kind.*no row/);
+});
+
+test('table lint: a lane or model that lanes.json does not hold is reported', () => {
+  assert.match(lintOf((t) => { t.class_table.native.deep = 'opus-9'; })[0], /opus-9/);
+  assert.match(lintOf((t) => { t.class_table['antigravity-t3'].deep = ['gemini-9-carbon']; })[0], /gemini-9-carbon/);
+  assert.match(lintOf((t) => { t.chains.impl.lanes.push('no-such-lane'); })[0], /no-such-lane/);
+  assert.match(lintOf((t) => { t.chains.impl.named_only = ['no-such-lane']; })[0], /no-such-lane/);
+});
+
+test('table lint: a rung that is not on the ladder is reported', () => {
+  assert.match(lintOf((t) => { rowOf(t, 'H3').proposed.top_rung = 'standard:xhigh'; })[0], /H3.*standard:xhigh/);
+  assert.match(lintOf((t) => { rowOf(t, 'H3').proposed.effort = 'xhigh'; })[0], /H3.*standard:xhigh/);
+});
+
+test('table lint: a pending field naming no ask or ticket is reported', () => {
+  assert.match(lintOf((t) => { rowOf(t, 'W7').pending.class = 'soon'; })[0], /W7.*class.*waits on no ask or ticket/);
+});
+
+test('table lint: a changed field naming no ruling is reported', () => {
+  assert.match(lintOf((t) => { rowOf(t, 'H3').proposed.effort = 'high'; })[0], /H3.*effort.*no ruling/);
+  assert.match(lintOf((t) => { rowOf(t, 'H6').ruling.class = 'because I said so'; })[0], /H6.*class.*decision number/);
+});
+
+test('table lint: a leaf row whose agent file can spawn is reported; a file that disallows the Agent tool passes', () => {
+  const withAgent = (file) => lintOf((t) => { rowOf(t, 'H2').proposed.agent_type = 'fixture'; rowOf(t, 'H2').today.agent_type = 'fixture'; t.agent_types.fixture = 'edit-list'; }, { ...INPUTS, agents: [...INPUTS.agents, { ...fixtureAgent(file), name: 'fixture' }] });
+  assert.match(withAgent('no-tools.md')[0], /H2.*fixture.*spawn/);
+  assert.match(withAgent('tools-task.md')[0], /H2.*fixture.*spawn/);
+  assert.deepEqual(withAgent('disallowed-agent.md'), []);
+  assert.match(lintOf((t) => { rowOf(t, 'H2').proposed.agent_type = 'missing-file'; rowOf(t, 'H2').today.agent_type = 'missing-file'; })[0], /H2.*missing-file.*no agent file/);
+});
+
+test('table lint: the reason rules equal agent-model-policy.json', () => {
+  assert.match(lintOf((t) => { t.reason_rules.min_reason_chars = 3; })[0], /reason_rules.*min_reason_chars/);
+});
+
+test('table --lint exits 0 on the real table and non-zero naming each gap on a broken one', () => {
+  const real = spawnSync(process.execPath, [ROUTE, 'table', '--lint'], { encoding: 'utf8', cwd: REPO });
+  assert.equal(real.status, 0, real.stdout + real.stderr);
+  assert.match(real.stdout, /table lint: ok/);
+  const dir = makeTmpDir('route-lint-');
+  const broken = clone(REAL);
+  rowOf(broken, 'W7').pending.class = 'soon';
+  rowOf(broken, 'H3').proposed.effort = 'high';
+  const path = join(dir, 'table.json');
+  writeFileSync(path, JSON.stringify(broken));
+  const bad = spawnSync(process.execPath, [ROUTE, '--table', path, 'table', '--lint'], { encoding: 'utf8', cwd: REPO });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /W7/);
+  assert.match(bad.stderr, /H3/);
+});

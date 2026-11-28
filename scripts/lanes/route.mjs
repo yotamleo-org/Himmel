@@ -10,7 +10,7 @@
 //   node route.mjs table --lint
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCtx, loadRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
@@ -478,6 +478,116 @@ function verifyHelper(table, flags) {
   return outcome(table, collect(ask, { lanes: false }), ask, { model: flags.model, effort: flags.effort });
 }
 
+export function lintInputs() {
+  const dir = join(REPO_ROOT, '.claude', 'agents');
+  const agents = readdirSync(dir).filter((n) => n.endsWith('.md')).sort().map((file) => ({ file, ...parseFrontmatter(join(dir, file)) }));
+  return {
+    registry: JSON.parse(readFileSync(join(HERE, 'lanes.json'), 'utf8')),
+    agents,
+    policy: JSON.parse(readFileSync(join(REPO_ROOT, 'scripts', 'guardrails', 'agent-model-policy.json'), 'utf8')),
+  };
+}
+
+const SPAWN_TOOLS = ['Agent', 'Task'];
+
+function spawnFree(agent) {
+  const { tools, disallowedTools } = agent;
+  const callsSpawn = (t) => t === '*' || SPAWN_TOOLS.includes(t) || SPAWN_TOOLS.some((s) => t.startsWith(`${s}(`));
+  return (Array.isArray(tools) && !tools.some(callsSpawn)) || (Array.isArray(disallowedTools) && disallowedTools.some((t) => SPAWN_TOOLS.includes(t)));
+}
+
+const WAITS_ON = /(Ask \d|ticket \d+)/;
+const DECISION_NUMBER = /^\d{3,4}( item \d+)?$/;
+
+function lintLanes(table, registry) {
+  const gaps = [];
+  const lanes = registry.lanes ?? [];
+  const laneIds = new Set(lanes.map((l) => l.id));
+  for (const [cls, alias] of Object.entries(table.class_table.native)) {
+    if (!laneIds.has(alias)) gaps.push(`class ${cls} names lane ${alias}, which is not in lanes.json`);
+  }
+  for (const [group, byClass] of Object.entries(table.class_table)) {
+    if (group === 'native') continue;
+    const listed = new Set((lanes.find((l) => l.id === group)?.models ?? []).map((m) => m.id));
+    if (!laneIds.has(group)) gaps.push(`the class table names lane ${group}, which is not in lanes.json`);
+    for (const [cls, models] of Object.entries(byClass)) {
+      for (const m of models) if (!listed.has(m)) gaps.push(`class ${cls} names model ${m} on lane ${group}, which lanes.json does not list`);
+    }
+  }
+  for (const [name, chain] of Object.entries(table.chains)) {
+    for (const entry of chain.lanes) {
+      if (!['native', 'parent', 'api'].includes(entry) && !laneIds.has(entry)) gaps.push(`chain ${name} names lane ${entry}, which is not in lanes.json`);
+    }
+    for (const named of chain.named_only ?? []) if (!laneIds.has(named)) gaps.push(`chain ${name} names lane ${named} by name, which is not in lanes.json`);
+  }
+  return gaps;
+}
+
+function lintFields(row) {
+  const gaps = [];
+  const ladder = new Set(row.ladder);
+  for (const side of ['today', 'proposed']) {
+    const v = row[side];
+    if (v.top_rung && !ladder.has(v.top_rung)) gaps.push(`${row.id} ${side} top_rung ${v.top_rung} is not on the ladder`);
+    if (v.class && v.effort && !ladder.has(`${v.class}:${v.effort}`)) gaps.push(`${row.id} ${side} ${v.class}:${v.effort} is not on the ladder`);
+  }
+  for (const [field, waits] of Object.entries(row.pending ?? {})) {
+    if (!WAITS_ON.test(waits)) gaps.push(`${row.id} ${field} waits on no ask or ticket (${JSON.stringify(waits)})`);
+  }
+  for (const [field, ruling] of Object.entries(row.ruling ?? {})) {
+    if (!DECISION_NUMBER.test(ruling)) gaps.push(`${row.id} ${field} ruling ${JSON.stringify(ruling)} is not a decision number`);
+  }
+  for (const field of new Set([...Object.keys(row.today), ...Object.keys(row.proposed)])) {
+    const changed = JSON.stringify(row.today[field]) !== JSON.stringify(row.proposed[field]);
+    if (changed && !row.ruling?.[field] && !row.pending?.[field]) {
+      gaps.push(`${row.id} ${field} changes from ${JSON.stringify(row.today[field])} to ${JSON.stringify(row.proposed[field])} and names no ruling`);
+    }
+  }
+  return gaps;
+}
+
+function lintAgentTypes(row, byName) {
+  const gaps = [];
+  const leaf = row.today.class === 'leaf' || row.proposed.class === 'leaf';
+  for (const type of new Set([row.today.agent_type, row.proposed.agent_type].filter(Boolean))) {
+    const agent = byName.get(type);
+    if (!agent) gaps.push(`${row.id} names agent type ${type}, which has no agent file`);
+    else if (leaf && !spawnFree(agent)) gaps.push(`${row.id} is a leaf row but agent file ${type} can spawn: it needs a tools key naming no Agent, Task or *, or a disallowedTools key naming Agent or Task`);
+  }
+  return gaps;
+}
+
+function lintPins(table, agents) {
+  const gaps = [];
+  const snapshot = { trust: 'no', class: 'himmel-code', session_trust: 'no', lanes: null, openings: {} };
+  for (const agent of agents) {
+    if (!agent.model || !agent.effort) continue;
+    const kind = table.agent_types?.[agent.name];
+    if (kind === undefined) { gaps.push(`agent file ${agent.name} names no kind in the agent-type map`); continue; }
+    if (kind === null) continue;
+    const r = decide(table, snapshot, { kind, phase: 'first' });
+    if (r.refusal) continue;
+    if (aliasOfModel(agent.model) !== r.alias) gaps.push(`agent file ${agent.name} pins model ${agent.model}; its row ${r.rule} says ${r.alias}`);
+    if (agent.effort !== r.effort) gaps.push(`agent file ${agent.name} pins effort ${agent.effort}; its row ${r.rule} says ${r.effort}`);
+  }
+  return gaps;
+}
+
+export function lintTable(table, { registry, agents, policy }) {
+  const kinds = new Set(table.rows.flatMap((r) => r.kinds));
+  const byName = new Map(agents.map((a) => [a.name, a]));
+  const gaps = Object.entries(table.agent_types ?? {})
+    .filter(([, kind]) => kind && !kinds.has(kind))
+    .map(([type, kind]) => `agent type ${type} names kind ${kind}, which has no row`);
+  gaps.push(...lintLanes(table, registry));
+  for (const row of table.rows) gaps.push(...lintFields({ ...row, ladder: table.ladder }), ...lintAgentTypes(row, byName));
+  gaps.push(...lintPins(table, agents));
+  for (const [key, value] of Object.entries(table.reason_rules ?? {})) {
+    if (JSON.stringify(value) !== JSON.stringify(policy[key])) gaps.push(`reason_rules.${key} differs from scripts/guardrails/agent-model-policy.json`);
+  }
+  return gaps;
+}
+
 export function routeLines(table = loadTable()) {
   const snapshot = { trust: 'no', class: 'himmel-code', session_trust: 'no', lanes: null, openings: {} };
   const kinds = [...new Set(table.rows.flatMap((r) => r.kinds))];
@@ -511,6 +621,13 @@ export function main(argv) {
         print(result);
         for (const d of result.differences) fail(`${d.field}: the route says ${JSON.stringify(d.route)}, the launch has ${JSON.stringify(d.given)}`);
         return result.ok ? 0 : 1;
+      }
+      case 'table': {
+        if (!flags.lint) { fail('table needs --lint'); return 2; }
+        const gaps = lintTable(table, lintInputs());
+        for (const g of gaps) fail(g);
+        if (gaps.length === 0) process.stdout.write(`table lint: ok (${table.version})\n`);
+        return gaps.length === 0 ? 0 : 1;
       }
       case 'routes': {
         process.stdout.write(`Routes (scripts/lanes/route.mjs, table ${table.version}; a pending field returns today's value):\n${routeLines(table).join('\n')}\n`);
