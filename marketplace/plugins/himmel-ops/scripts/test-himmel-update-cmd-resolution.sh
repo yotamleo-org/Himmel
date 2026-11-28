@@ -66,9 +66,6 @@ bogus="$td/bogus"; mkdir -p "$bogus"   # no scripts/himmel-update.sh inside
 got="$( cd "$gitclone" && HIMMEL_REPO="$bogus" HOME="$empty_home" run_resolver )"
 check "(v) stale HIMMEL_REPO -> git-toplevel fallback" "$top" "$got"
 
-# Snippet parity: both plugin command copies must carry a byte-identical
-# resolver. Only himmel-update.md is exercised above; without this the other
-# could drift silently and ship a broken resolver.
 repo_root="$(git -C "$here" rev-parse --show-toplevel)"
 extract(){ awk '/^REPO="/{f=1} f{print} /cannot locate himmel checkout/{exit}' "$1"; }
 f="$repo_root/marketplace/plugins/himmel-ops/commands/himmel-update-all.md"

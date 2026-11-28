@@ -26,9 +26,6 @@
 #  15. tab in path     : a path containing a TAB is linted by its real path
 #  Y1-Y10 description parse check ([desc-truncated], [desc-yaml-error],
 #      [desc-yaml-unchecked]); every row runs with CI unset except Y6.
-#  R1-R3 [redirect-only] command files (R3 is the control).
-#  M1-M4 manual-only commands: M1/M2 carry the class lists as literals, M3
-#      keeps /pr-check model-invocable, M4 reads the field from the files.
 #
 # Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
