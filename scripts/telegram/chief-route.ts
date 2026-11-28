@@ -482,6 +482,15 @@ export async function rememberSent(root: string, chat: number, message: number, 
   sentSincePrune++;
   if (sentSincePrune === 0 || sentSincePrune >= SENT_PRUNE_EVERY) { sentSincePrune = 1; await pruneSentLedger(root, now); }
 }
+export async function sentSince(root: string, chat: number, sinceMs: number): Promise<SentRecord[]> {
+  let raw = "";
+  try { raw = await readFile(sentLedgerPath(root), "utf8"); } catch { return []; }
+  const out: SentRecord[] = [];
+  for (const l of raw.split("\n")) {
+    try { const r = JSON.parse(l); if (r.chat === chat && Date.parse(r.at) >= sinceMs) out.push(r); } catch {}
+  }
+  return out;
+}
 export async function sentRecord(root: string, chat: number, message: number): Promise<SentRecord | null> {
   let raw = "";
   try { raw = await readFile(sentLedgerPath(root), "utf8"); } catch { return null; }
