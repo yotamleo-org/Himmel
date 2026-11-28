@@ -44,8 +44,6 @@ printf 'PASS: double failure stays FAIL with no flake row\n'
 run_case 0
 [ "$rc" -eq 0 ] && [ "$(<"$tmp/count")" = 1 ] && [ ! -s "$tmp/ledger.jsonl" ] || exit 1
 printf 'PASS: first-pass success runs once without a flake row\n'
-# bun can exit 0 mid-run (a test calls process.exit(0)) with fail rows and no
-# `Ran N tests` line; an rc of 0 alone must never read as a pass.
 cat > "$tmp/exit-early.test.ts" <<'TS'
 import { test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";

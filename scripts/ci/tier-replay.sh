@@ -51,7 +51,6 @@ if ! (cd "$ROOT" && SUITE_TIER_MODE=pr SUITE_TIERS_TSV="$tiers" bash scripts/ci/
   tail -n 20 "$tmp/plan" >&2
   exit 2
 fi
-# `[RUN ] <suite>` and `[SKIP] <suite> — <reason>`, the suite spelled under the scan root.
 awk '/^\[RUN \] / {print $3} /^\[SKIP\] / {print $2}' "$tmp/plan" | sed 's#^\./##' | sort -u > "$tmp/all"
 awk -F'\t' '!/^#/ && $2 == "local" {print $1}' "$tiers" | sort -u > "$tmp/local"
 awk '/^\[RUN \] / {print $3} /^\[SKIP\] / && !/ — tier: / {print $2}' "$tmp/plan" | sed 's#^\./##' | sort -u \
@@ -68,7 +67,7 @@ fi
 sort -u "$tmp/catch" "$tmp/trust" > "$tmp/must"
 
 misses=0
-miss() { # <selection> <label>
+miss() {
   local s
   while IFS= read -r s; do
     if grep -qxF "$s" "$tmp/catch"; then

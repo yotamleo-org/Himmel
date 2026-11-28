@@ -85,7 +85,6 @@
 # `Bash(bash scripts/cr/write-verdicts.sh:*)` matches; no extra operator rule
 # is needed.
 set -uo pipefail
-# A relative-entry copy that is not the anchor's hands off to it.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 
@@ -98,11 +97,6 @@ esac
 branch=""
 from_file=""
 while [ $# -gt 0 ]; do case "$1" in
-  # Check $# BEFORE consuming "$2" — a trailing
-  # `--branch` with nothing after it must hit this rc=2 usage error, not a
-  # `set -u` crash on "$2" NOR (the ${2:-}-only fix's own bug) a `shift 2`
-  # that silently no-ops when only 1 positional arg remains, leaving "--branch"
-  # as $1 forever and infinite-looping the arg parser.
   --branch)
     [ $# -ge 2 ] || { echo "write-verdicts.sh: --branch requires a value" >&2; exit 2; }
     branch="$2"; shift 2 ;;
@@ -112,14 +106,6 @@ while [ $# -gt 0 ]; do case "$1" in
   *) echo "write-verdicts.sh: unknown arg $1" >&2; exit 2 ;;
 esac; done
 
-# --from-file fails closed before anything downstream
-# reads it — a symlinked, missing or unreadable path is refused. A genuinely
-# empty regular file is NOT refused: /pr-check's own runbook mandates an
-# empty --from-file for the "3.0/3.1 produced no candidates" case (it is the
-# ONLY sanctioned shape post-round-3-cut, so this is the sole way that valid
-# case can ever reach the script), and the read loop below already treats
-# zero lines as a no-op write — the same "no candidates" semantics the old
-# STDIN path had.
 if [ -n "$from_file" ]; then
   if [ -L "$from_file" ]; then
     echo "write-verdicts.sh: refusing to read through a symlink at $from_file" >&2; exit 2
@@ -133,22 +119,12 @@ if [ -n "$from_file" ]; then
   exec < "$from_file"
 fi
 
-# Derived EXACTLY like the runbook fences: $(git rev-parse --git-common-dir)
-# is the SHARED git dir across every worktree in the checkout.
 git_dir=$(git rev-parse --git-common-dir 2>/dev/null) || git_dir=""
 [ -n "$git_dir" ] || { echo "write-verdicts.sh: not a git repository (cannot resolve --git-common-dir) — refusing." >&2; exit 3; }
 
 [ -n "$branch" ] || branch=$(git branch --show-current 2>/dev/null || true)
 [ -n "$branch" ] || { echo "write-verdicts.sh: cannot resolve the branch (detached HEAD?) — pass --branch explicitly." >&2; exit 2; }
 
-# Path-escape refusal: $branch — whether typed
-# via --branch or read back from `git branch --show-current` — becomes a path
-# segment below with no further checks. An unvalidated `../../evil`, a
-# leading `/` or `\`, or a `C:`-style drive-absolute value escapes
-# <git-common-dir>/cr-prior-blocking/ entirely, turning the future standing
-# allow-rule (`Bash(bash scripts/cr/write-verdicts.sh:*)`) into an
-# arbitrary-file-truncate primitive an auto-approved caller could ride. Refuse
-# before $target is ever built.
 case "$branch" in
   /*|\\*) echo "write-verdicts.sh: --branch must not be an absolute path (got '$branch')" >&2; exit 2 ;;
   [A-Za-z]:*) echo "write-verdicts.sh: --branch must not be a drive-absolute path (got '$branch')" >&2; exit 2 ;;
@@ -167,33 +143,16 @@ case "$mode" in
 esac
 target="$git_dir/$subdir/$branch"
 
-# Exact grammar: VERDICT [<id>] = agreed|disproved|conflict|unaddressed.
-# `[^]]+` is a valid POSIX bracket expression (a leading ']' right after '^'
-# is a literal member, not a syntax error) matching "one or more non-']'".
 verdict_re='^VERDICT \[[^]]+\] = (agreed|disproved|conflict|unaddressed)$'
-# `deferred` is a 5th verdict, accepted ONLY with a trailing
-# ` -> <TICKET>` — a real finding dispositioned onto another ticket rather
-# than fixed on this branch. Ticket shape mirrors ledger-append.sh's
-# valid_ticket() exactly (scripts/cr/ledger-append.sh), so any line accepted
-# here is also a ticket ledger-append.sh's --deferred-to would accept. A line
-# with the bare word `deferred` and no ticket matches NEITHER regex and falls
-# through to the generic malformed-line refusal below.
 deferred_re='^VERDICT \[[^]]+\] = deferred -> [A-Z][A-Z0-9]*-[0-9]+$'
-# The sweep grammar. clear-review-marker.sh gate 4d parses the same
-# shape with a JS twin of this regex - keep the two in step.
 sweep_re='^SWEEP \[[^]@]+@[0-9a-f]{7,64}\] class=[^[:space:]].* :: (sites=[^,]*[^[:space:],][^,]*(,[^,]*[^[:space:],][^,]*)+|single-site search=[^[:space:]].*)$'
 
 lines=""
 nr=0
 while IFS= read -r line || [ -n "$line" ]; do
   nr=$((nr + 1))
-  # known-findings grep-q-pipe-under-pipefail: a
-  # `<producer> | grep -q` under `set -o pipefail` lets grep's early exit on
-  # first match SIGPIPE the producer, and pipefail then reports that SIGPIPE
-  # as the pipeline's failure — a here-string feeds grep directly with no
-  # producer process to SIGPIPE.
   trimmed="$line"
-  case "$trimmed" in *[![:space:]]*) ;; *) continue ;; esac   # blank line — skipped, not an error
+  case "$trimmed" in *[![:space:]]*) ;; *) continue ;; esac
   if [ "$mode" = sweep ]; then
     if ! grep -qE "$sweep_re" <<< "$line"; then
       echo "write-verdicts.sh: malformed sweep line at line $nr (want 'SWEEP [<id>@<head>] class=<text> :: sites=<site>, <site>[, ...]' or 'SWEEP [<id>@<head>] class=<text> :: single-site search=<command>') — refusing the whole write" >&2
@@ -206,19 +165,6 @@ while IFS= read -r line || [ -n "$line" ]; do
   lines="$lines$line"$'\n'
 done
 
-# Symlink-through truncate defense: an auto-approved writer following a pre-planted symlink at the
-# target OR at ANY path component under the git dir (a nested branch like
-# feat/x means cr-prior-blocking/feat is itself a walkable component) would
-# truncate/create whatever the link points to instead of the intended scratch
-# file. Walk every component from $git_dir/$subdir down to the target and
-# refuse on the first symlink — BEFORE mkdir -p, so a symlinked ancestor
-# component is never followed to create directories outside the intended
-# subtree in the first place (mkdir -p running first would let a
-# planted parent-component symlink get walked before this check ever ran).
-# `[ -L ]` on a not-yet-existing path is simply false, so the walk tolerates
-# components mkdir -p has not created yet. Lexical belt within the
-# local-write-access trust boundary, not a TOCTOU-proof boundary (bash cannot
-# open O_NOFOLLOW; a racing local writer already owns the hook stack).
 _walk="$git_dir/$subdir"
 _rel="$branch"
 while :; do
@@ -237,11 +183,6 @@ if [ -L "$target" ]; then
   exit 2
 fi
 
-# A sweep record is judged here by the gate's own check
-# (clear-review-marker.sh --check-sweeps), so one the gate would refuse is refused
-# now, not rounds later. Only the gate's refusal (rc 14) refuses; any other
-# result (no node, an adopter checkout, an older gate that lacks the flag) leaves
-# the shape check above as the write-time floor - gate 4d still decides at clear.
 case "${BASH_SOURCE[0]}" in */*) _sw_dir="${BASH_SOURCE[0]%/*}" ;; *) _sw_dir=. ;; esac
 _sw_dir=$(cd "$_sw_dir" 2>/dev/null && pwd) || _sw_dir=""
 if [ "$mode" = sweep ] && [ -n "$lines" ] && [ -n "$_sw_dir" ] && [ -f "$_sw_dir/clear-review-marker.sh" ]; then
@@ -289,9 +230,6 @@ if [ "$mode" = aggregate ] && [ -n "$lines" ]; then
   fi
 fi
 
-# Event point 2 of the ci:go release: a disposition just landed, so the reviewer
-# gate may now pass at the head. Best effort; the lib reads the CI_GO_GATE switch
-# first and prints nothing when it is off.
 if [ -n "${_sw_dir:-}" ] && [ -f "$_sw_dir/../lib/cr-first-release.sh" ]; then
   # shellcheck source=../lib/timeout-bin.sh
   . "$_sw_dir/../lib/timeout-bin.sh" 2>/dev/null

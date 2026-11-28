@@ -78,8 +78,6 @@ if ! repo=$("$_TIMEOUT_BIN" -k 5 20 "$gh_cmd" repo view --json owner,name,defaul
     die 2 "cannot resolve the repository and its default branch"
 fi
 IFS=$'\t' read -r owner name defbranch <<< "$r"
-# One audit per head at a time: everything from the audited-head check to the row runs under
-# with_lock, so a second run waits, then finds the first one's row and exits 8.
 (umask 077; mkdir -p "$gcd/outside-audits") || die 7 "cannot create $gcd/outside-audits"
 # shellcheck disable=SC2329  # with_lock runs it below
 audit_locked() {
@@ -92,8 +90,6 @@ audit_locked() {
         [ -z "$prior" ] || die 8 "PR #$PR at ${H:0:7} is already audited: $prior; a fail stays at this head and no verdict is re-rolled, so the way on is a new head"
     fi
 
-    # The CodeRabbit lib binds its pattern overrides when it is sourced, so it runs in a fresh child
-    # with all four unset.
     # shellcheck disable=SC2016  # the body expands in the child shell
     crs=$(env -u CR_OK_DESC_RE -u CR_SKIP_DESC_RE -u CR_BOT_USER_ID -u CR_STATUS_CONTEXT GH_CMD="$gh_cmd" \
         "$_TIMEOUT_BIN" -k 5 20 bash -c '. "$1" 2>/dev/null || exit 3; cr_signal_state "$2" "$3" "$4"' \
@@ -153,15 +149,11 @@ audit_locked() {
             | [.. | objects | select(has("resolved")) | .resolved
                | select(type != "string" or (startswith("https://registry.npmjs.org/") | not)) | tostring] | .[]' 2>/dev/null
     }
-    # Each record straight from the NUL-delimited listing, so no path character can split one.
     while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
         read -r omode nmode osha nsha st <<< "${meta#:}"
         [[ "$path" =~ $h2_re ]] && hit H2 "$st $path"
         case "$nmode" in 120000|160000) hit H5 "$path gains mode $nmode" ;; esac
         case "$omode" in 120000|160000) [ "$st" = D ] || hit H5 "$path changes from mode $omode" ;; esac
-        # npm runs node-gyp rebuild on install for a package holding a binding.gyp, with no scripts entry,
-        # and node-gyp runs the commands the file names; the letter case is open because a
-        # case-insensitive filesystem finds it either way.
         case "$st:${path##*/}" in [AM]:[Bb][Ii][Nn][Dd][Ii][Nn][Gg].[Gg][Yy][Pp]) hit H3 "$path is added or changed, so npm install runs node-gyp rebuild on it" ;; esac
         case "${path##*/}:$nmode:$omode" in
             package.json:120000:*|package.json:160000:*|package.json:*:120000|package.json:*:160000|package-lock.json:120000:*|package-lock.json:160000:*) continue ;;
@@ -183,7 +175,6 @@ audit_locked() {
     bun_reg='"(@[^"/]+/)?[^"@/]*@https://registry\.npmjs\.org/'
     uv_src='source = \{[^}]*(git|url|path|directory) = |editable = "([^.]|\.[^"])'
     while IFS=$'\t' read -r f l; do
-        # A header path git had to quote keeps its literal suffix once the quotes are off.
         f="${f#\"}"; f="${f%\"}"
         case "${f#b/}" in
             bun.lock|*/bun.lock)
@@ -220,7 +211,6 @@ audit_locked() {
         --slug outside-security --perspective-file "$persp" < "$work/diff" > "$work/critic.out" || crit_rc=$?
     case "$crit_rc" in 0|4) ;; *) die 7 "the critic gave no verdict (critic-first-pass.sh exit $crit_rc); stage 2 stays unpassed and may be re-run" ;; esac
 
-    # The counts come from the score row this call wrote, past the line count taken before it.
     counts=$(tail -n +"$((n0 + 1))" "$ledger" 2>/dev/null | jq -nRr --arg h "$H" '
         [inputs | fromjson? | select(type == "object" and .kind == "score" and .head == $h and .model == "outside-security")] | last
         | select(. != null) | [(.critical // 0), (.important // 0), (.dropped // 0)] | map(tostring) | join(" ")' 2>/dev/null)

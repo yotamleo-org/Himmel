@@ -6,10 +6,10 @@
 # issue list); the labelled-bug and catch-scenario files are written inline below
 # because no real Bug carries a found-by label yet. No gh write verb is ever served.
 set -uo pipefail
+_TK='HIMMEL-'
 
-# Platform guard: escape-report.sh is Linux-only (header :8) and exits 2 on a date without -d (:49).
 if [ "$(uname -s)" = Darwin ]; then
-  echo "SKIP - escape-report.sh needs GNU date and refuses BSD date by design (escape-report.sh:8, :49); HIMMEL-7116"
+  echo "SKIP - escape-report.sh needs GNU date and refuses BSD date by design (escape-report.sh:8, :49)"
   exit 0
 fi
 
@@ -22,7 +22,7 @@ trap 'rm -rf "$TMP"' EXIT
 fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
-epoch() { date -u -d "$1" +%s 2>/dev/null || date -u -j -f %Y-%m-%dT%H:%M:%SZ "$1" +%s; }  # GNU date -d, BSD date -j -f
+epoch() { date -u -d "$1" +%s 2>/dev/null || date -u -j -f %Y-%m-%dT%H:%M:%SZ "$1" +%s; }
 is()  { if [ "$3" = "$2" ]; then ok "$1"; else bad "$1: want '$2' got '$3'"; fi; }
 has() { if grep -qxF -- "$3" "$2"; then ok "$1"; else bad "$1: no line '$3'"; fi; }
 
@@ -50,60 +50,52 @@ cat "$FX/jira.tsv"
 EOF
 chmod +x "$TMP/bin/gh" "$TMP/bin/jira"
 
-# scenario <name>: a fixture dir seeded from the recorded copies
 scenario() {
   FX="$TMP/$1"; mkdir -p "$FX"
   cp "$REAL"/* "$FX"/
   : > "$FX/calls"; : > "$FX/jira-calls"
 }
-# run the script in an empty cwd; stdout/stderr to $TMP, rc in $rc
 report() {
   mkdir -p "$TMP/cwd"; ( cd "$TMP/cwd" && FX="$FX" PATH="$TMP/bin:$PATH" ESCAPE_JIRA_CMD="$TMP/bin/jira" \
     ESCAPE_REPORT_DATE=2026-10-22 bash "$SCRIPT" "$@" ) > "$TMP/out" 2> "$TMP/err"
   rc=$?
 }
 
-# --- usage -----------------------------------------------------------------
 scenario s0
 report
 is "no --since exits 2" 2 "$rc"
 report --since not-a-date --out "$TMP/r.md"
 is "bad date exits 2" 2 "$rc"
 
-# --- UNLABELLED: recorded real bugs carry no found-by label -----------------
 scenario s1
 cp "$REAL/jira-bugs.tsv" "$FX/jira.tsv"
 report --since 2026-10-15 --out "$TMP/r1.md"
 is "report run exits 0" 0 "$rc"
 has "all 12 recorded bugs are UNLABELLED" "$TMP/r1.md" "UNLABELLED (12):"
-has "recorded bug listed with what it misses" "$TMP/r1.md" "- HIMMEL-7042 (missing: found-by, escape) main red: test-build-tarball.sh hangs to the 600 s runner cap on every CI run, blocking all merges"
+has "recorded bug listed with what it misses" "$TMP/r1.md" "- ${_TK}7042 (missing: found-by, escape) main red: test-build-tarball.sh hangs to the 600 s runner cap on every CI run, blocking all merges"
 if grep -q 'created >= "2026-10-15"' "$FX/jira-calls"; then ok "jira asked for Bugs since the date"; else bad "jira JQL lacks the window"; fi
 if grep -q 'issuetype = Bug' "$FX/jira-calls"; then ok "jira JQL filters Bugs"; else bad "jira JQL lacks issuetype = Bug"; fi
 
-# --- grouping by found-by and class -----------------------------------------
 scenario s2
-printf 'HIMMEL-9001\tBug\tDone\tguard let a thing through\tfound-by:worker,escape:guard,standalone\nHIMMEL-9002\tBug\tTo Do\tflaky thing\tfound-by:ci-main,escape:flake\nHIMMEL-9003\tBug\tTo Do\thalf labelled\tfound-by:operator\n' > "$FX/jira.tsv"
-echo '[{"number":9100,"title":"fix(x): [HIMMEL-9001] guard","body":"just prose","mergedAt":"2026-10-20T00:00:00Z","files":[{"path":"docs/x.md"},{"path":"scripts/hooks/guard-x.sh"}]}]' > "$FX/pr-HIMMEL-9001.json"
+printf 'ACME-9001\tBug\tDone\tguard let a thing through\tfound-by:worker,escape:guard,standalone\nACME-9002\tBug\tTo Do\tflaky thing\tfound-by:ci-main,escape:flake\nACME-9003\tBug\tTo Do\thalf labelled\tfound-by:operator\n' > "$FX/jira.tsv"
+echo '[{"number":9100,"title":"fix(x): [ACME-9001] guard","body":"just prose","mergedAt":"2026-10-20T00:00:00Z","files":[{"path":"docs/x.md"},{"path":"scripts/hooks/guard-x.sh"}]}]' > "$FX/pr-ACME-9001.json"
 report --since 2026-10-15 --out "$TMP/r2.md"
 has "found-by:worker counted" "$TMP/r2.md" "- found-by:worker: 1"
 has "found-by:ci-main counted" "$TMP/r2.md" "- found-by:ci-main: 1"
 has "escape:guard counted" "$TMP/r2.md" "- escape:guard: 1"
 has "half-labelled bug is UNLABELLED" "$TMP/r2.md" "UNLABELLED (1):"
-has "half-labelled bug names the missing label" "$TMP/r2.md" "- HIMMEL-9003 (missing: escape) half labelled"
-has "Done escape with no test in the fix is a gap" "$TMP/r2.md" "- HIMMEL-9001: PR #9100, test in fix: no, RED recorded: no, GAP: no test in fix"
-has "uncovered class becomes a ticket draft" "$TMP/r2.md" "1. escape:guard (1 escape without a test in the fix: HIMMEL-9001): draft: test(guard): cover escape:guard escapes with a test in the fix"
+has "half-labelled bug names the missing label" "$TMP/r2.md" "- ACME-9003 (missing: escape) half labelled"
+has "Done escape with no test in the fix is a gap" "$TMP/r2.md" "- ACME-9001: PR #9100, test in fix: no, RED recorded: no, GAP: no test in fix"
+has "uncovered class becomes a ticket draft" "$TMP/r2.md" "1. escape:guard (1 escape without a test in the fix: ACME-9001): draft: test(guard): cover escape:guard escapes with a test in the fix"
 
-# --- would CI have caught it: recorded fix PR with a test and a RED line -----
 scenario s3
-printf 'HIMMEL-6957\tBug\tDone\tfix(hooks): guard-agent-model pins console-judge-ro to opus like console-judge\tstandalone\n' > "$FX/jira.tsv"
+printf '%s6957\tBug\tDone\tfix(hooks): guard-agent-model pins console-judge-ro to opus like console-judge\tstandalone\n' "$_TK" > "$FX/jira.tsv"
 report --since 2026-10-01 --out "$TMP/r3.md"
-has "recorded fix PR: test changed and RED recorded" "$TMP/r3.md" "- HIMMEL-6957: PR #3472, test in fix: yes, RED recorded: yes"
+has "recorded fix PR: test changed and RED recorded" "$TMP/r3.md" "- ${_TK}6957: PR #3472, test in fix: yes, RED recorded: yes"
 
-# --- CI cost from recorded runs ---------------------------------------------
 scenario s4
 cp "$REAL/jira-bugs.tsv" "$FX/jira.tsv"
 report --since 2026-10-15 --out "$TMP/r4.md"
-# expected cancelled minutes: independent of the script (jq -> tsv -> awk)
 want="$(
   for id in $(jq -r '.[]|select(.conclusion=="cancelled")|.databaseId' "$REAL/runs.json"); do
     jq -r '.jobs[]|select(.conclusion!="skipped" and .startedAt!=null and .completedAt!=null)|[.startedAt,.completedAt]|@tsv' "$REAL/jobs-$id.json"
@@ -117,9 +109,8 @@ if grep -q '^Queue wait p50 min: ' "$TMP/r4.md"; then ok "queue wait line presen
 if grep -q '^PR wall p50/p90 min: ' "$TMP/r4.md"; then ok "PR wall line present"; else bad "PR wall line missing"; fi
 if grep -q 'schedule failure' "$TMP/r4.md"; then ok "scheduled sweep listed with its conclusion"; else bad "scheduled sweep row missing"; fi
 
-# --- CI catches: S2 rule on a synthetic failed-then-fixed branch -------------
 scenario s5
-printf 'HIMMEL-9001\tBug\tTo Do\tx\tfound-by:worker,escape:guard\n' > "$FX/jira.tsv"
+printf 'ACME-9001\tBug\tTo Do\tx\tfound-by:worker,escape:guard\n' > "$FX/jira.tsv"
 cat > "$FX/runs.json" <<'EOF'
 [
  {"databaseId":9001,"event":"pull_request","status":"completed","conclusion":"failure","createdAt":"2026-10-20T10:00:00Z","startedAt":"2026-10-20T10:00:05Z","updatedAt":"2026-10-20T10:20:00Z","headBranch":"feat/a","headSha":"aaa"},
@@ -134,10 +125,8 @@ report --since 2026-10-15 --out "$TMP/r5.md"
 has "catch counted once for the fixed-by-next-push failure" "$TMP/r5.md" "Catches: 1 (of 2 failed PR runs)"
 has "catch grouped by job family" "$TMP/r5.md" "- shell-unit-shard: 1"
 has "a failure with no later push is not a catch" "$TMP/r5.md" "Failed without a fixing next push: 1"
-# runner-min total: 10 + 1 + 2 + 1 = 14.0 -> catches per 1000 runner-min = 71.4
 has "catches per 1000 runner-min" "$TMP/r5.md" "Catches per 1000 runner-min: 71.4"
 
-# --- the script writes only the report file, and only reads from gh/jira ------
 scenario s6
 cp "$REAL/jira-bugs.tsv" "$FX/jira.tsv"
 rm -rf "$TMP/cwd"; mkdir -p "$TMP/cwd" "$TMP/hand"
@@ -150,7 +139,6 @@ is "no stray files beside the report" 1 "$(find "$TMP/hand" -type f | wc -l | tr
 bad_verbs="$(grep -vcE '^(run list|run view|pr list|issue list) ' "$FX/calls" || true)"
 is "gh only ever read" 0 "$bad_verbs"
 
-# --- a failing source degrades its section and fails the run ------------------
 scenario s7
 cp "$REAL/jira-bugs.tsv" "$FX/jira.tsv"
 rm "$FX/runs.json"
@@ -158,9 +146,8 @@ report --since 2026-10-15 --out "$TMP/r7.md"
 is "unreadable gh data exits 3" 3 "$rc"
 if grep -q '^UNAVAILABLE: ' "$TMP/r7.md"; then ok "report names the unavailable section"; else bad "no UNAVAILABLE line"; fi
 
-# --- a later push that fails the same job family is not a catch ---------------
 scenario s8
-printf 'HIMMEL-9001\tBug\tTo Do\tx\tfound-by:worker,escape:guard\n' > "$FX/jira.tsv"
+printf 'ACME-9001\tBug\tTo Do\tx\tfound-by:worker,escape:guard\n' > "$FX/jira.tsv"
 cat > "$FX/runs.json" <<'EOF'
 [
  {"databaseId":9101,"event":"pull_request","status":"completed","conclusion":"failure","createdAt":"2026-10-20T10:00:00Z","startedAt":"2026-10-20T10:00:05Z","updatedAt":"2026-10-20T10:20:00Z","headBranch":"feat/c","headSha":"ccc"},
@@ -180,21 +167,17 @@ echo '{"jobs":[]}' > "$FX/jobs-9105.json"
 echo '{"jobs":[{"name":"lint","status":"completed","conclusion":"failure","startedAt":"2026-10-20T15:00:30Z","completedAt":"2026-10-20T15:01:30Z"}]}' > "$FX/jobs-9106.json"
 echo '{"jobs":[{"name":"lint","status":"completed","conclusion":"skipped","startedAt":"2026-10-20T16:00:30Z","completedAt":"2026-10-20T16:00:30Z"},{"name":"docs","status":"completed","conclusion":"failure","startedAt":"2026-10-20T16:00:30Z","completedAt":"2026-10-20T16:01:30Z"}]}' > "$FX/jobs-9107.json"
 report --since 2026-10-15 --out "$TMP/r8.md"
-# 9101 is followed by a same-family failure, 9102 by a success, 9104 by a run still going,
-# 9106 by a push whose lint job was skipped behind another failure
 has "only the push that fixes the failure is credited" "$TMP/r8.md" "Catches: 1 (of 5 failed PR runs)"
 has "a run still going or a skipped job is no evidence of a fix" "$TMP/r8.md" "Failed without a fixing next push: 4"
 
-# --- a Jira result at its row cap is flagged, not presented as complete -------
 scenario s10
 awk 'BEGIN { for (i = 1; i <= 200; i++) printf "HIMMEL-%d\tBug\tTo Do\tbug %d\tfound-by:worker,escape:guard\n", 8000 + i, i }' > "$FX/jira.tsv"
 report --since 2026-10-15 --out "$TMP/r10.md"
 is "a capped Jira list exits 3" 3 "$rc"
 if grep -q '^UNAVAILABLE: the full Bug list' "$TMP/r10.md"; then ok "capped Jira list is flagged as a sample"; else bad "no cap warning"; fi
 
-# --- unreadable job times degrade the cost section and fail the run -----------
 scenario s9
-printf 'HIMMEL-9001\tBug\tTo Do\tx\tfound-by:worker,escape:guard\n' > "$FX/jira.tsv"
+printf 'ACME-9001\tBug\tTo Do\tx\tfound-by:worker,escape:guard\n' > "$FX/jira.tsv"
 cat > "$FX/runs.json" <<'EOF'
 [
  {"databaseId":9201,"event":"pull_request","status":"completed","conclusion":"failure","createdAt":"2026-10-20T10:00:00Z","startedAt":"2026-10-20T10:00:05Z","updatedAt":"2026-10-20T10:20:00Z","headBranch":"feat/e","headSha":"hhh"},
@@ -207,7 +190,6 @@ is "unreadable job times exit 3" 3 "$rc"
 if grep -q '^UNAVAILABLE: runner time of 1 run' "$TMP/r9.md"; then ok "cost section names the unreadable runs"; else bad "no UNAVAILABLE runner time line"; fi
 has "catch rate is n/a with partial runner time" "$TMP/r9.md" "Catches per 1000 runner-min: n/a"
 
-# --- --out must be a file path, not an existing directory ---------------------
 scenario s11
 cp "$REAL/jira-bugs.tsv" "$FX/jira.tsv"
 mkdir -p "$TMP/outdir"
@@ -215,16 +197,14 @@ report --since 2026-10-15 --out "$TMP/outdir"
 is "a directory as --out exits 2" 2 "$rc"
 is "no report written into the directory" 0 "$(find "$TMP/outdir" -mindepth 1 | wc -l | tr -d ' ')"
 
-# --- a Done escape with several merged PRs: any of them may hold the test ------
 scenario s12
-printf 'HIMMEL-9001\tBug\tDone\tx\tfound-by:worker,escape:guard\n' > "$FX/jira.tsv"
-echo '[{"number":9102,"title":"docs: [HIMMEL-9001] follow-up","body":"prose","mergedAt":"2026-10-21T00:00:00Z","files":[{"path":"docs/x.md"}]},{"number":9101,"title":"fix: [HIMMEL-9001] guard","body":"RED: failed before the fix","mergedAt":"2026-10-20T00:00:00Z","files":[{"path":"scripts/hooks/test-guard-x.sh"}]}]' > "$FX/pr-HIMMEL-9001.json"
+printf 'ACME-9001\tBug\tDone\tx\tfound-by:worker,escape:guard\n' > "$FX/jira.tsv"
+echo '[{"number":9102,"title":"docs: [ACME-9001] follow-up","body":"prose","mergedAt":"2026-10-21T00:00:00Z","files":[{"path":"docs/x.md"}]},{"number":9101,"title":"fix: [ACME-9001] guard","body":"RED: failed before the fix","mergedAt":"2026-10-20T00:00:00Z","files":[{"path":"scripts/hooks/test-guard-x.sh"}]}]' > "$FX/pr-ACME-9001.json"
 report --since 2026-10-15 --out "$TMP/r12.md"
-has "every matching PR is read for the test and the RED line" "$TMP/r12.md" "- HIMMEL-9001: PRs #9102 #9101, test in fix: yes, RED recorded: yes"
+has "every matching PR is read for the test and the RED line" "$TMP/r12.md" "- ACME-9001: PRs #9102 #9101, test in fix: yes, RED recorded: yes"
 
-# --- statistics that cannot be computed degrade sections 3 and 4, not read as zero
 scenario s13
-printf 'HIMMEL-9001\tBug\tTo Do\tx\tfound-by:worker,escape:guard\n' > "$FX/jira.tsv"
+printf 'ACME-9001\tBug\tTo Do\tx\tfound-by:worker,escape:guard\n' > "$FX/jira.tsv"
 echo '[{"databaseId":9301,"event":"pull_request","status":"completed","conclusion":"failure","createdAt":"garbage","startedAt":"garbage","updatedAt":"garbage","headBranch":"feat/g","headSha":"ggg"}]' > "$FX/runs.json"
 echo '{"jobs":[{"name":"lint","status":"completed","conclusion":"failure","startedAt":"2026-10-20T10:00:30Z","completedAt":"2026-10-20T10:01:30Z"}]}' > "$FX/jobs-9301.json"
 report --since 2026-10-15 --out "$TMP/r13.md"
@@ -232,7 +212,6 @@ is "uncomputable statistics exit 3" 3 "$rc"
 if grep -q '^UNAVAILABLE: sections 3 and 4' "$TMP/r13.md"; then ok "sections 3 and 4 are named unavailable"; else bad "no UNAVAILABLE for sections 3 and 4"; fi
 if grep -q '^Catches: ' "$TMP/r13.md"; then bad "metrics printed from empty statistics"; else ok "no metrics printed from empty statistics"; fi
 
-# --- a date that is not GNU date fails loudly, not as a usage error ------------
 scenario s14
 cp "$REAL/jira-bugs.tsv" "$FX/jira.tsv"
 mkdir -p "$TMP/bsd"

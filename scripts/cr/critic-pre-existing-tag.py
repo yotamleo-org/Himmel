@@ -49,8 +49,6 @@ FULL_SHA = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 AMEND_REASON = "critic-pre-existing-tag.py: git blame places the cited line before the PR"
 
 
-# The variables that point git at another repository are dropped for every child
-# (git and ledger-append.sh), so the caller's environment cannot redirect them.
 # git-env-ok: CHILD_ENV drops the repository-redirecting GIT_* variables for every child process
 SCRUB = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
          "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",

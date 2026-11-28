@@ -27,16 +27,6 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 skip() { printf '  SKIP  %s\n' "$1"; skips=$((skips+1)); }
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
-# make_fixture <root> — sets HAS_LINK=1 when a real symlink could be created.
-#   himmel-old-a / capguard-old-b  listed prefix, aged 10h  -> sweepable
-#   himmel-new-c                   listed prefix, brand new -> protected by age
-#   notours-old-d                  unlisted prefix, aged    -> protected by list
-#   himmel-link-e                  symlink, aged            -> never touched
-#
-# The link points at notours-old-d, not at the young dir: where `touch -h` is
-# unsupported the age stamp follows the link to its target, and aging an
-# already-aged unlisted entry changes nothing. Aging himmel-new-c that way
-# would have silently destroyed the age-guard case.
 make_fixture() {
     local root="$1" stamp e
     HAS_LINK=0
@@ -48,7 +38,6 @@ make_fixture() {
     else
         rm -rf "$root/himmel-link-e"
     fi
-    # 10 hours ago. -d is GNU touch; BSD touch wants -v.
     stamp=$(date -d '10 hours ago' '+%Y%m%d%H%M' 2>/dev/null) \
       || stamp=$(date -v-10H '+%Y%m%d%H%M' 2>/dev/null)
     for e in himmel-old-a capguard-old-b notours-old-d himmel-link-e; do
@@ -57,14 +46,10 @@ make_fixture() {
     done
 }
 
-# tmp-sweep.sh reports its root as `pwd -P`, and Case F's rm stub matches on the
-# root's text: build the fixture roots from the physical spelling (macOS
-# TMPDIR=/var/folders/../T/ is /private/var/.. to the script).
 TMPROOT=$(canon_path "${TMPDIR:-/tmp}") || { echo "FAIL: cannot canonicalise ${TMPDIR:-/tmp}"; exit 1; }
 
 echo "test-tmp-sweep.sh"
 
-# Case A: dry-run reports the right matches and deletes nothing.
 echo "== Case A: dry-run =="
 root_a=$(mktemp -d "$TMPROOT/himmel-sweeptest.XXXXXX")
 make_fixture "$root_a"
@@ -83,11 +68,10 @@ done
 if [ -z "$missing" ]; then pass "dry-run left every fixture entry in place"; else fail "dry-run removed:$missing"; fi
 rm -rf "$root_a"
 
-# Case B: --apply removes only old + listed; young, unlisted and symlink survive.
 echo "== Case B: apply =="
 root_b=$(mktemp -d "$TMPROOT/himmel-sweeptest.XXXXXX")
 make_fixture "$root_b"
-expect_after=$(( 2 + HAS_LINK ))   # himmel-new-c + notours-old-d [+ the link]
+expect_after=$(( 2 + HAS_LINK ))
 out=$(bash "$SWEEP" --root "$root_b" --older-than 6 --apply 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "apply rc=0"; else fail "apply rc=$rc"; fi
 if [ ! -e "$root_b/himmel-old-a" ] && [ ! -e "$root_b/capguard-old-b" ]; then
@@ -109,33 +93,13 @@ else
 fi
 rm -rf "$root_b"
 
-# Case C: a root outside the machine's temp roots is refused, rc=2, nothing
-# listed and nothing deleted.
-#
-# The fixtures live under $HOME (they must be OUTSIDE any temp root — that is
-# the whole point) and are removed with rmdir, never rm -rf: a $HOME path plus
-# a recursive delete would destroy whatever the user happened to keep there.
-#
-# They are `mktemp -d` roots, like every other fixture in this
-# suite, NOT fixed paths guarded by "skip if it already exists". That guard
-# was a self-skipping shield: one interrupted run leaks the fixed directory
-# and every host that ever hit that leak silently drops these six assertions
-# from then on, while the suite still reports green. A unique root per run
-# cannot collide, so the case ALWAYS executes and needs no skip branch.
 echo "== Case C: non-temp root refused =="
 # shellcheck source=../hooks/lib-fixture-root.sh
 . "$(dirname "$0")/../hooks/lib-fixture-root.sh"
 _FROOT=$(fixture_root) || _FROOT=""
 root_c=$(mktemp -d "$_FROOT/.himmel-sweep-guard-fixture.XXXXXX") || root_c=""
-# Engage-control: prove the scenario was actually staged. Without this, a
-# fixture that failed to materialise would leave the assertions below passing
-# or failing for a reason that has nothing to do with the guard under test —
-# so a staging failure is a hard `fail`, not a report followed by running the
-# case anyway on a bogus (possibly empty) root.
 if [ -n "$root_c" ] && [ -d "$root_c" ]; then
     pass "guard case staged its fixture outside every temp root ($root_c)"
-    # --older-than is absurd on purpose throughout this case: if the guard ever
-    # regresses, the case must still be unable to delete anything.
     mkdir -p "$root_c/himmel-old-a"
     out=$(bash "$SWEEP" --root "$root_c" --older-than 999999 --apply 2>&1); rc=$?
     if [ "$rc" -eq 2 ]; then pass "root outside every temp root rc=2"; else fail "non-temp root rc=$rc (expected 2)"; fi
@@ -146,10 +110,6 @@ else
     fail "guard case could not stage its fixture at $root_c"
 fi
 
-# A root whose TEXT says "tmp" only because it traverses through a
-# temp-looking directory must still be refused — the guard reads the
-# resolved path, and $HOME is not a temp root (panel r1 codex-1, r2 codex-1).
-# The mktemp suffix keeps the "tmp" component in the path text.
 trav=$(mktemp -d "$_FROOT/.himmel-tmp-guard-fixture.XXXXXX") || trav=""
 if [ -n "$trav" ] && [ -d "$trav" ]; then
     pass "traversal case staged its temp-named fixture ($trav)"
@@ -161,7 +121,6 @@ else
     fail "traversal case could not stage its fixture at $trav"
 fi
 
-# Case D: usage errors, and --help which is NOT one.
 echo "== Case D: usage =="
 bash "$SWEEP" --older-than 0 >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 2 ]; then pass "--older-than 0 rc=2"; else fail "--older-than 0 rc=$rc"; fi
@@ -172,8 +131,6 @@ if [ "$rc" -eq 2 ]; then pass "unknown flag rc=2"; else fail "unknown flag rc=$r
 bash "$SWEEP" --help >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 0 ]; then pass "--help rc=0"; else fail "--help rc=$rc (help is not a usage error)"; fi
 
-# Case E: bare `tmp.XXXXXX` is coreutils mktemp's default template, so it is
-# NOT ours by default — only --include-bare-mktemp opts into it (panel r3).
 echo "== Case E: bare mktemp prefix is opt-in =="
 root_e=$(mktemp -d "$TMPROOT/himmel-sweeptest.XXXXXX")
 make_fixture "$root_e"
@@ -186,18 +143,6 @@ out=$(bash "$SWEEP" --root "$root_e" --older-than 6 --apply --include-bare-mktem
 if [ ! -e "$root_e/tmp.OTHERAP" ]; then pass "--include-bare-mktemp opts the bare tmp. entry in"; else fail "--include-bare-mktemp did not sweep the bare tmp. entry: $out"; fi
 rm -rf "$root_e"
 
-# Case F: --apply exits 3 when a matched entry survives the delete.
-# The exit status has to come from the filesystem: the delete discards rm's
-# errors on purpose, so only a re-match proves the sweep did what it printed.
-# A real deletion failure is not reproducible by a same-user test: `rm -rf`
-# makes a directory it owns writable before descending, so mode bits do not
-# block it, and neither Git-Bash nor POSIX refuses to unlink a file the test
-# still holds open (all five mechanisms were probed on the OVERLORD8 box; none
-# blocked). So the failure is injected instead of provoked: `find -exec rm`
-# resolves `rm` through PATH, and a stub that no-ops on the fixture root (and
-# delegates every other path to the real binary, so the sweep still cleans up
-# its own $WORK) leaves the matched entries in place. What is under test is
-# ours — the post-apply re-match and the exit code — not the OS's refusal.
 echo "== Case F: deletion shortfall exits 3 =="
 root_f=$(mktemp -d "$TMPROOT/himmel-sweeptest.XXXXXX")
 make_fixture "$root_f"
@@ -222,11 +167,6 @@ fi
 if grepq "$out" -E 'entries after: '; then pass "the report is still printed"; else fail "shortfall suppressed the report: $out"; fi
 rm -rf "$root_f" "$stub_f"
 
-# Case G: the prefix list is templates, not family stems.
-#   bench-run-batch-abort-runs-  a real mkdtempSync template     -> matched
-#   telegram-bus-                the renamed telegram bus template -> matched
-#   bench-marks-                 shares the OLD `bench-` stem     -> not ours
-#   lc-                          the deleted underivable stem     -> not ours
 echo "== Case G: narrowed prefixes =="
 root_g=$(mktemp -d "$TMPROOT/himmel-sweeptest.XXXXXX")
 mkdir -p "$root_g/bench-run-batch-abort-runs-AAAAAA" "$root_g/telegram-bus-AAAAAA" \

@@ -65,13 +65,11 @@ WORK="${E2E_WORKDIR:-$TREE/.himmel-scratch/gate-e2e}"
 BRANCH="test/e2e-$(date +%Y%m%d-%H%M%S)"
 FAILS=0
 step() { printf '\n== %s\n' "$*"; }
-expect() { # <label> <want-rc> <got-rc>
+expect() {
     if [ "$2" = "$3" ]; then echo "[OK]   $1 (rc=$3)"; else
         echo "[FAIL] $1: want rc=$2 got rc=$3"; printf '%s\n' "${READY_OUT:-}" | grep '^\[FAIL\]'; FAILS=$((FAILS + 1)); fi
 }
-# A fresh snapshot cache per ready-check: the shared one is head-keyed with a
-# 60s TTL, so a thread resolve would not show up on a re-run otherwise.
-ready() { # <pr> <head>
+ready() {
     local d; d=$(tmpdir) || return 99
     GH_PR_SNAPSHOT_CACHE_DIR="$d" bash "$READY" --observe "$@" >"$d/out" 2>&1
     local rc=$?; READY_OUT=$(cat "$d/out"); rm -rf "$d"; return $rc
@@ -113,7 +111,6 @@ printf 'Canned PR for the live review-gate e2e.\n\n## Ticket coverage\n- canned 
 pr_url=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" --title "test: [${_TK}5232] canned e2e PR" --body-file "$body")
 rm -f "$body"
 PR="${pr_url##*/}"
-# A failed run still closes its canned PR (the final close below is explicit).
 trap 'gh pr close "$PR" --repo "$REPO" --delete-branch >/dev/null 2>&1' EXIT
 HEAD_SHA=$(git rev-parse HEAD)
 echo "PR #$PR head $HEAD_SHA"
@@ -136,9 +133,6 @@ expect "ready-check with an open thread (check 3)" 1 $rc
 step "resolve the thread: ready-check must PASS"
 tid=$(gh api graphql -f query="query{repository(owner:\"${REPO%%/*}\",name:\"${REPO#*/}\"){pullRequest(number:$PR){reviewThreads(first:10){nodes{id}}}}}" --jq '.data.repository.pullRequest.reviewThreads.nodes[0].id')
 gh api graphql -f query="mutation{resolveReviewThread(input:{threadId:\"$tid\"}){thread{isResolved}}}" >/dev/null || { echo "resolve failed" >&2; exit 1; }
-# The repo's own status context (CodeRabbit) posts asynchronously and re-pends
-# after a review lands; ready-check check 1/2 needs it settled. Require three
-# consecutive CLEAN reads, 5s apart, within 3 minutes.
 n=0; clean=0
 while [ "$n" -lt 36 ] && [ "$clean" -lt 3 ]; do
     mss=$(gh pr view "$PR" --repo "$REPO" --json mergeStateStatus --jq .mergeStateStatus)
@@ -149,10 +143,6 @@ echo "mergeStateStatus=$mss, settled after $((n * 5))s"
 ready "$PR" "$HEAD_SHA"; expect "ready-check after resolve" 0 $?
 
 step "merge-on-green as a chief worker with no GO: must refuse and leave the PR open"
-# merge-on-green's MERGE-BLOCKED alert would DM the operator (a refusal on a
-# throwaway PR is the expected outcome, not an incident). MERGE_BLOCK_ALERT_CMD
-# replaces the sender: point it at a recorder so the alert is intercepted, never
-# sent, and the run can assert it was intercepted.
 sink=$(mktemp "${TMPDIR:-/tmp}/e2e-alert-sink.XXXXXX") || exit 1
 # shellcheck disable=SC2016 # the stub's $2 must stay literal
 printf '#!/bin/sh\nprintf "%%s\\n" "$2" >> "%s.log"\n' "$sink" > "$sink"

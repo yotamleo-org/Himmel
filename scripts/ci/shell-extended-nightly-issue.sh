@@ -61,10 +61,6 @@ run() {
 
 now() { date -u +'%Y-%m-%d %H:%M UTC' 2>/dev/null || echo "unknown-time"; }
 
-# Newest open issue carrying the marker label. Prints the number (empty when
-# there is none) on a successful lookup; returns nonzero when the lookup
-# itself fails, so callers can tell "no issue" apart from "don't know" — a
-# swallowed failure would let the red branch open a duplicate.
 find_open_issue() {
   if [ "${DRY_RUN:-0}" = "1" ]; then
     [ "${DRY_RUN_LOOKUP_FAIL:-0}" = "1" ] && return 1
@@ -78,8 +74,6 @@ find_open_issue() {
   printf '%s' "$out"
 }
 
-# Prints "inconclusive", "superseded" or nothing (a real red) for this run.
-# A lookup that fails prints nothing, so an unknown stays a reported red.
 classify_red() {
   command -v jq >/dev/null 2>&1 || return 0
   local jobs="" runs="" created=""
@@ -96,9 +90,6 @@ classify_red() {
   fi
   local failed cancelled id rj green
   if [ -n "$jobs" ]; then
-    # A shard killed by timeout-minutes reports conclusion "cancelled", so a
-    # cancelled shard that ran to its 60 min cap (3540 s with slack) is a
-    # failure, not an inconclusive cancel.
     failed="$(jq '[.jobs[]|select((.name|startswith("shell-unit-shard")) and .conclusion!=null and ((.conclusion|IN("success","skipped","cancelled")|not) or (.conclusion=="cancelled" and .started_at!=null and .completed_at!=null and ((.completed_at|fromdateiso8601)-(.started_at|fromdateiso8601))>=3540)))]|length' <<< "$jobs")"
     cancelled="$(jq '[.jobs[]|select((.name|startswith("shell-unit-shard")) and .conclusion=="cancelled")]|length' <<< "$jobs")"
     if [ "${failed:-1}" = 0 ] && [ "${cancelled:-0}" -gt 0 ] 2>/dev/null; then
@@ -107,9 +98,6 @@ classify_red() {
     fi
   fi
   if [ -n "$runs" ] && [ -n "$created" ]; then
-    # Only a newer green NIGHTLY supersedes: ci.yml's main-sweep schedule is
-    # fast-tier and never runs the extended suites. guard-corpus-full runs on
-    # the nightly cron alone, so its success marks a green nightly.
     for id in $(jq -r --arg c "$created" '.workflow_runs[]|select(.conclusion=="success" and .created_at>$c)|.id' <<< "$runs"); do
       if [ "${DRY_RUN:-0}" = "1" ]; then
         # read-sink-ok: DRY_RUN test seam, read only under DRY_RUN=1 from the test harness

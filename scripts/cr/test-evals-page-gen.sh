@@ -13,7 +13,6 @@ PAGE="$ROOT/docs/evals/README.md"
 DATA="$ROOT/docs/evals/evals-data.json"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/evals-page-test.XXXXXX")" || { echo "test-evals-page-gen: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
-# Never the live ledgers, whatever a case forgets to pass.
 export CR_LEDGER="$TMP/never.jsonl"
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/never-eval-runs.jsonl"
 
@@ -26,27 +25,19 @@ lacks() { case "$2" in *"$3"*) fail "$1: '$3' found";; *) pass "$1";; esac; }
 
 command -v python3 >/dev/null 2>&1 || { echo "SKIP test-evals-page-gen: python3 not on PATH"; exit 0; }
 
-# jget <json-file> <a/b/c> - one value from a JSON file.
 jget() { python3 -I -c 'import json,sys
 v=json.load(open(sys.argv[1]))
 for k in sys.argv[2].split("/"): v=v.get(k) if isinstance(v,dict) else None
 print(json.dumps(v) if isinstance(v,(dict,list,bool)) or v is None else v)' "$1" "$2"; }
 
-# bare_pct <file> - every line that holds a percentage but not "as of <date>, n = <n>".
 bare_pct() { grep -E '[0-9]%' "$1" | grep -Ev 'as of [0-9]{4}-[0-9]{2}-[0-9]{2}, n = [0-9,]+' || true; }
 
-# ── Fixture ledger ──────────────────────────────────────────────────────────
-# alpha: 12 findings on 2 PRs: 6 agreed + 2 fixed, 2 disproved, 1 deferred, 1 unadjudicated
-#        ruled 10, precision 8/10 = 80.0%, Wilson 49.0-94.3
-# beta:  50 findings on 5 PRs: 45 agreed, 5 disproved
-#        precision 45/50 = 90.0%, Wilson 78.6-95.7
-# pooled: 62 findings, ruled 60, precision 53/60 = 88.3%, Wilson 77.8-94.2
 L="$TMP/ledger.jsonl"
 : > "$L"
-finding() { # model branch id
+finding() {
   printf '{"kind":"finding","ts":"2026-10-01T10:00:00Z","branch":"%s","head":"h1","model":"%s","finding_id":"%s","severity":"imp","verdict":"","artifact":"diff","perspective":"off","text":"claim %s"}\n' "$2" "$1" "$3" "$3" >> "$L"
 }
-amend() { # branch id verdict
+amend() {
   printf '{"kind":"amend","ts":"2026-10-02T10:00:00Z","branch":"%s","target_head":"h1","finding_id":"%s","artifact":"diff","perspective":"off","set":{"verdict":"%s"},"reason":"r"}\n' "$1" "$2" "$3" >> "$L"
 }
 i=0
@@ -70,12 +61,8 @@ done
 C="$TMP/cache-probe.txt"
 printf 'cache-probe first-turn\nsession\tstart\tinput\tcache_read\tcache_create\nread-ratio: 97.4%% over 1200000 tokens\nverdict: warm-start warm=9 cold=1\n' > "$C"
 
-# ── Fixture eval-runs ledger ────────────────────────────────────────────────
-# pdd-share: an older row (2.5 %) and the newest row, 13 of 120 = 10.8 %, Wilson 6.4-17.7.
-# leg-trajectory: one version 1 row (never counted), two version 2 rows of which one has no verdict:
-#                 test-first n = 1, under the 30-session floor, so "not measured yet".
 E="$TMP/eval-runs.jsonl"
-mkrow() { # ts eval config-json metrics-json ci-json - one valid eval-runs row, built by the ledger's own writer
+mkrow() {
   python3 -I -c 'import json,sys
 sys.path.insert(0, sys.argv[1])
 import eval_runs
@@ -83,17 +70,15 @@ r = eval_runs.make_row(sys.argv[3], "fixture", json.loads(sys.argv[4]), json.loa
 r["ts"] = sys.argv[2]
 print(json.dumps(r))' "$ROOT/scripts/eval/lib" "$@"
 }
-pdd_row() { # ts k pct lo hi
+pdd_row() {
   mkrow "$1" pdd-share '{"pdd_v":1}' \
     "{\"pdd.pct\":$3,\"pdd.k\":$2,\"pdd.n\":120,\"ticket_first.pct\":0.1917,\"ticket_first.k\":23,\"ticket_first.n\":120,\"red_green.pct\":0.575,\"red_green.k\":69,\"red_green.n\":120}" \
     "{\"pdd.pct\":{\"lo\":$4,\"hi\":$5},\"ticket_first.pct\":{\"lo\":0.1313,\"hi\":0.2712},\"red_green.pct\":{\"lo\":0.4856,\"hi\":0.6598}}"
 }
-traj_row() { # ts trajectory_v red_before_green
+traj_row() {
   mkrow "$1" leg-trajectory "{\"trajectory_v\":$2}" "{\"red_before_green\":$3}" '{}'
 }
-# lane-quality-calibration: a row with no second grader (never shown), and per arm set the newest
-# model-graded row only: m-a's 2026-10-26 row (kappa 0.50, 14 of 17 agree) replaces its 2026-10-24 one.
-cal_row() { # ts config-json verdict_kappa n_verdict verdict_agree
+cal_row() {
   mkrow "$1" lane-quality-calibration "$2" \
     "{\"verdict_kappa\":$3,\"n_verdict\":$4,\"verdict_agree\":$5,\"n_twice\":$4,\"verdict_flips\":2,\"tiebreak_sent\":3,\"tiebreak_grader1\":2,\"tiebreak_grader2\":1,\"tiebreak_missing\":0}" '{}'
 }
@@ -114,8 +99,6 @@ CAL_B="[$(grader grader1 opus native anthropic),$(grader grader2 google/gemini-x
   cal_row 2026-10-26T11:00:00Z "{\"models\":[\"m-b\"],\"model_graded\":true,\"graders\":$CAL_B}" 0.3333 7 5
 } > "$E"
 
-# ── Fixture panel ───────────────────────────────────────────────────────────
-# alpha is in the ledger but not the panel, so it is history.
 K="$TMP/critics.json"
 printf '{"panel":[{"slug":"beta","mode":"hard","required":true},{"slug":"delta","model":"m9","mode":"hard","required":false},{"slug":"epsilon","model":"m7","mode":"advisory","required":false},{"slug":"coderabbit","provider":"github-app","mode":"best-effort"}]}\n' > "$K"
 
@@ -123,7 +106,6 @@ OUT="$TMP/data.json"
 python3 -I "$GEN" data --ledger "$L" --eval-runs "$E" --critics "$K" --cache-probe "$C" --as-of 2026-10-25 --out "$OUT" > "$TMP/data.out" 2> "$TMP/data.err"; rc=$?
 eq "data: exit 0" "$rc" "0"
 
-# RED row: precision and Wilson interval to one decimal.
 eq "pooled: precision to one decimal" "$(jget "$OUT" review/pooled/precision_pct)" "88.3"
 eq "pooled: Wilson low" "$(jget "$OUT" review/pooled/wilson/lo)" "77.8"
 eq "pooled: Wilson high" "$(jget "$OUT" review/pooled/wilson/hi)" "94.2"
@@ -143,7 +125,6 @@ b=json.load(open(sys.argv[1]))["review"]["pooled"]["bootstrap"]
 print(b is not None and 0 <= b["lo"] <= b["hi"] <= 100)' "$OUT")" "True"
 eq "meta: as-of date" "$(jget "$OUT" review/as_of)" "2026-10-25"
 
-# The counts are cr-scores.sh's counts: same ledger, same total and agreed share per model.
 CS="$(CR_LEDGER="$L" bash "$HERE/cr-scores.sh" 2>/dev/null)"; cs_rc=$?
 eq "parity: cr-scores.sh exits 0 on the fixture ledger" "$cs_rc" "0"
 a_row="$(printf '%s\n' "$CS" | awk '$1 == "alpha" { print $2, $3; exit }')"
@@ -155,12 +136,10 @@ eq "parity: generator alpha agreed share" "$(python3 -I -c 'import json,sys
 c=json.load(open(sys.argv[1]))["review"]["critics"]["alpha"]
 print(str(round(100*c["agreed"]/c["findings"]))+"%")' "$OUT")" "67%"
 
-# Cache figure from cache-probe output.
 eq "cache: read ratio" "$(jget "$OUT" cache/read_ratio_pct)" "97.4"
 eq "cache: tokens" "$(jget "$OUT" cache/tokens)" "1200000"
 eq "cache: sessions" "$(jget "$OUT" cache/sessions)" "10"
 
-# Proof-first share: the newest pdd-share row only, its own date.
 eq "pdd: the newest row's share" "$(jget "$OUT" proof_first/pdd/pct)" "10.8"
 eq "pdd: Wilson low" "$(jget "$OUT" proof_first/pdd/wilson/lo)" "6.4"
 eq "pdd: Wilson high" "$(jget "$OUT" proof_first/pdd/wilson/hi)" "17.7"
@@ -168,23 +147,18 @@ eq "pdd: n is the PRs read" "$(jget "$OUT" proof_first/pdd/n)" "120"
 eq "pdd: dated by its row" "$(jget "$OUT" proof_first/as_of)" "2026-10-24"
 eq "pdd: ticket-first half" "$(jget "$OUT" proof_first/ticket_first/pct)" "19.2"
 eq "pdd: red-green half" "$(jget "$OUT" proof_first/red_green/pct)" "57.5"
-# Test-first: trajectory version 2 rows with a verdict only, no share under the floor.
 eq "test-first: version 1 and verdict-less rows stay out of n" "$(jget "$OUT" test_first/n)" "1"
 eq "test-first: no share under the floor" "$(jget "$OUT" test_first/pct)" "null"
-# Planted bugs: the newest review-panel row, its own date.
 eq "planted: the panel's catch rate" "$(jget "$OUT" planted/pct)" "75.0"
 eq "planted: bugs caught" "$(jget "$OUT" planted/k)" "9"
 eq "planted: bugs planted" "$(jget "$OUT" planted/n)" "12"
 eq "planted: dated by its row" "$(jget "$OUT" planted/as_of)" "2026-10-24"
-# Judge calibration: the newest model-graded row per arm set, never a row without a second grader.
 eq "calibration: one entry per arm set, newest row each" "$(python3 -I -c 'import json,sys
 c=json.load(open(sys.argv[1]))["calibration"]
 print(" ".join("%s:%s:%s/%s" % (",".join(e["models"]), e["kappa"], e["agree"], e["n"]) for e in c))' "$OUT")" "m-a:0.5:14/17 m-b:0.3333:5/7"
-# The current panel comes from the critics file; a ledger reviewer outside it is history.
 eq "panel: a panel reviewer is current" "$(jget "$OUT" review/critics/beta/panel)" "beta"
 eq "panel: a ledger reviewer outside the panel is history" "$(jget "$OUT" review/critics/alpha/panel)" "null"
 
-# Render.
 R="$TMP/page.md"
 python3 -I "$GEN" render --data "$OUT" --out "$R" > "$TMP/render.out" 2> "$TMP/render.err"; rc=$?
 eq "render: exit 0" "$rc" "0"
@@ -223,7 +197,6 @@ has "render: the block defines model-graded kappa" "$(cat "$R")" "| **Model-grad
 has "render: pdd figure" "$(cat "$R")" "**10.8%** of merged PRs were proof-first"
 has "render: pdd interval and n" "$(cat "$R")" "| 6.4 to 17.7 | as of 2026-10-24, n = 120 merged PRs |"
 has "render: test-first not measured yet" "$(grep -F '| Test-first adherence:' "$R")" "| not measured yet; it needs 30 |"
-# Display names from the scripts/eval/README.md glossary; the data keys (proof_first, test_first) do not change.
 has "render: the proof-first row carries its display name" "$(cat "$R")" "| Proof-first share (self-reported): both halves below | **10.8%** |"
 has "render: the bottom line says self-reported" "$(cat "$R")" "of merged PRs were proof-first (self-reported)"
 has "render: the block defines proof-first share (self-reported)" "$(cat "$R")" "| **Proof-first share (self-reported)** |"
@@ -248,22 +221,18 @@ has "render: links the review panel method page" "$(cat "$R")" "(review-panel.md
 has "render: links the prompt cache method page" "$(cat "$R")" "(prompt-cache.md)"
 eq "render: no bare percentage" "$(bare_pct "$R")" ""
 
-# The checker itself must catch one.
 printf 'precision is 50%% overall\n' > "$TMP/bad.md"
 eq "checker: a bare percentage is reported" "$(bare_pct "$TMP/bad.md")" "precision is 50% overall"
 
-# Determinism: the same inputs give the same bytes.
 python3 -I "$GEN" data --ledger "$L" --eval-runs "$E" --critics "$K" --cache-probe "$C" --as-of 2026-10-25 --out "$TMP/data2.json" > /dev/null 2>&1
 eq "data: byte-stable across runs" "$(cmp -s "$OUT" "$TMP/data2.json" && echo same || echo differ)" "same"
 
-# --until cuts the eval-runs rows too, and the regenerate command carries the cut and the cache scope.
 python3 -I "$GEN" data --ledger "$L" --eval-runs "$E" --cache-probe "$C" --until 2026-10-24T00:00:00Z \
   --cache-scope "three days of sessions" --as-of 2026-10-25 --out "$TMP/cut.json" > /dev/null 2>&1
 eq "until: a pdd-share row after the cut is left out" "$(jget "$TMP/cut.json" proof_first/pdd/pct)" "2.5"
 has "until: the regenerate command names the cut" "$(jget "$TMP/cut.json" review/command)" "--until 2026-10-24T00:00:00Z"
 has "until: the regenerate command names the cache scope" "$(jget "$TMP/cut.json" review/command)" "--cache-scope 'three days of sessions'"
 
-# Test-first over the floor: 30 version 2 sessions, 20 ran a failing test first.
 E30="$TMP/eval-runs-30.jsonl"
 : > "$E30"
 i=0
@@ -280,7 +249,6 @@ eq "test-first: Wilson high" "$(jget "$TMP/q1.json" test_first/wilson/hi)" "80.8
 python3 -I "$GEN" render --data "$TMP/q1.json" --out "$TMP/q1.md" > /dev/null 2>&1
 has "test-first: rendered with its interval" "$(grep -F '| Test-first adherence:' "$TMP/q1.md")" "| **66.7%** | 48.8 to 80.8 |"
 
-# A bare slug beside the same slug with a model is labelled, never merged; a slug that never has a model stays bare.
 L2="$TMP/ledger-bare.jsonl"
 cp "$L" "$L2"
 i=0
@@ -290,7 +258,6 @@ while [ "$i" -lt 30 ]; do
 done
 printf '{"kind":"avail","ts":"2026-10-01T10:00:00Z","branch":"gm","head":"h1","model":"gamma","artifact":"diff","responding_model":"m1"}\n' >> "$L2"
 printf '{"kind":"finding","ts":"2026-10-01T10:00:00Z","branch":"gm","head":"h1","model":"gamma","finding_id":"gm-0","severity":"imp","verdict":"agreed","artifact":"diff","perspective":"off","text":"claim gm-0"}\n' >> "$L2"
-# A ledger tag of a panel reviewer that pins no model (CodeRabbit's findings outside the diff) is current, beside it.
 i=0
 while [ "$i" -lt 30 ]; do
   printf '{"kind":"finding","ts":"2026-10-01T10:00:00Z","branch":"o%s","head":"h1","model":"coderabbit-outside","finding_id":"o-%s","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off","text":"claim o-%s"}\n' "$((i % 3))" "$i" "$i" >> "$L2"
@@ -305,12 +272,9 @@ has "label: a slug that never names a model stays bare" "$(cat "$TMP/bare.md")" 
 has "panel: a tag of a reviewer that pins no model sits beside it" "$(cat "$TMP/bare.md")" "| \`coderabbit-outside\` | part of \`coderabbit\`: findings on lines outside the diff | **100.0%** |"
 has "panel: two retired reviewers under the floor are counted out" "$(cat "$TMP/bare.md")" "2 reviewers with fewer than 30 ruled findings are left out"
 
-# One finding counts once, the way review-page.py --panel counts it: the same claim on the same file and
-# line of the same PR, raised again in a later round or by another critic. dup raises claim A in two rounds (the later
-# round unruled) and claim B once; echo raises claim A again; claim A on another PR is a second finding.
 L3="$TMP/ledger-dup.jsonl"
 : > "$L3"
-dupf() { # ts model branch head id line text verdict
+dupf() {
   printf '{"kind":"finding","ts":"%s","branch":"%s","head":"%s","model":"%s","finding_id":"%s","severity":"imp","verdict":"%s","artifact":"diff","perspective":"off","file":"a.py","line":"%s","text":"%s"}\n' "$1" "$3" "$4" "$2" "$5" "$8" "$6" "$7" >> "$L3"
 }
 dupf 2026-10-01T10:00:00Z dup d0 h1 dup-1 10 "- [important]: Off by one in the loop [a.py:10]" agreed
@@ -327,8 +291,6 @@ eq "dedup: the later critic's row holds the finding too" "$(jget "$TMP/dup.json"
 eq "dedup: the merged finding takes the earliest ruled verdict" "$(jget "$TMP/dup.json" review/pooled/agreed)" "2"
 eq "dedup: the same claim on another PR stays a separate finding" "$(jget "$TMP/dup.json" review/pooled/prs)" "2"
 
-# The sample's PR count is over the same population as its n: gamma has 3 ruled findings on PR g0 and 5 unruled
-# findings on PRs g1..g5, so "3 ruled findings over 1 PR", never over the 6 PRs it raised findings on.
 L4="$TMP/ledger-prs.jsonl"
 : > "$L4"
 for j in 0 1 2; do dupf_line="$(printf '{"kind":"finding","ts":"2026-10-01T10:00:00Z","branch":"g0","head":"h1","model":"gamma","finding_id":"gamma-r%s","severity":"imp","verdict":"agreed","artifact":"diff","perspective":"off","file":"g.py","line":"%s","text":"ruled claim %s"}' "$j" "$j" "$j")"; printf '%s\n' "$dupf_line" >> "$L4"; done
@@ -339,7 +301,6 @@ eq "ruled_prs: n counts the ruled findings" "$(jget "$TMP/prs.json" review/criti
 eq "ruled_prs: the sample's PRs are the PRs of the ruled findings" "$(jget "$TMP/prs.json" review/critics/gamma/prs)" "1"
 eq "ruled_prs: the pool counts PRs the same way" "$(jget "$TMP/prs.json" review/pooled/prs)" "1"
 
-# write() replaces the output path, never writes through a symlink.
 printf 'keep\n' > "$TMP/target.md"
 ln -s "$TMP/target.md" "$TMP/link.md"
 python3 -I "$GEN" render --data "$OUT" --out "$TMP/link.md" > /dev/null 2>&1; rc=$?
@@ -349,7 +310,6 @@ if [ -L "$TMP/link.md" ]; then kind="symlink"; else kind="file"; fi
 eq "write: the symlink is replaced by a regular file" "$kind" "file"
 has "write: the replacement holds the page" "$(cat "$TMP/link.md")" "## How to read these numbers"
 
-# Refusals.
 python3 -I "$GEN" data --ledger "$TMP/missing.jsonl" --eval-runs "$E" --cache-probe "$C" --as-of 2026-10-25 --out "$TMP/x.json" > /dev/null 2>&1; rc=$?
 eq "data: a missing ledger is refused" "$rc" "2"
 python3 -I "$GEN" data --ledger "$L" --eval-runs "$TMP/missing-runs.jsonl" --cache-probe "$C" --as-of 2026-10-25 --out "$TMP/x.json" > /dev/null 2>&1; rc=$?
@@ -407,7 +367,6 @@ lacks "sources: a pooled figure is never called recorded dispositions" "$(cat "$
 has "sources: the pooled note says what is counted, in reader terms" "$(cat "$TMP/page-v3.md")" "These figures count every ruling, including ones inferred from review threads; the next data refresh counts only the PR author's own rulings."
 lacks "sources: the pooled page names no internal script" "$(cat "$TMP/page-v3.md")" "cr-thread-recorder"
 
-# ── The committed page ───────────────────────────────────────────────────────
 eq "page: committed README is the render of the committed data file" \
   "$(python3 -I "$GEN" render --data "$DATA" --out "$TMP/committed.md" > /dev/null 2>&1; cmp -s "$TMP/committed.md" "$PAGE" && echo same || echo differ)" "same"
 eq "page: no bare percentage" "$(bare_pct "$PAGE")" ""
@@ -464,7 +423,6 @@ eq "revision_not_prev_run: data exits 0" "$rc" "0"
 eq "revision_not_prev_run: the newest planted row is the newer execution, not the late rescore" "$(jget "$OUT2" planted/pct)" "50.0"
 eq "revision_not_prev_run: dated by the newer execution" "$(jget "$OUT2" planted/as_of)" "2026-10-25"
 
-# The page's headline figures live in the data file only, never in the generator.
 figs="$(grep -oE '\*\*[0-9][0-9.]*%\*\*' "$PAGE" | tr -d '*%' | sort -u)"
 has "no typed figure: the page has headline figures to check" "$figs" "."
 for lit in $figs; do

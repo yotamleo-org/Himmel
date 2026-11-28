@@ -21,7 +21,6 @@ RUNNER_SHA256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40
 
 md() { curl -fsS -H 'Metadata-Flavor: Google' "http://metadata.google.internal/computeMetadata/v1/instance/attributes/$1"; }
 
-# Whatever happens below, the VM must not idle on spot billing.
 trap 'poweroff' EXIT
 
 export DEBIAN_FRONTEND=noninteractive
@@ -39,8 +38,6 @@ sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 python3 -m pip install --break-system-packages --ignore-installed --disable-pip-version-check pre-commit==4.7.0 || exit 1
 
 id runner >/dev/null 2>&1 || useradd --create-home --shell /bin/bash runner
-# ci.yml runs oven-sh/setup-bun on every runner and it expects the binary here; bump
-# BUN_VERSION and BUN_SHA256 with .bun-version (the release's SHASUMS256.txt).
 BUN_VERSION=1.4.5
 BUN_SHA256=94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb
 bun_dir="$(mktemp -d -t bun.XXXXXX)" || exit 1  # prim-ok: the VM startup script runs at boot before any checkout exists, so scripts/lib/prim.sh is absent
@@ -69,7 +66,6 @@ chown root:root /usr/local/lib/himmel/job-started-hook.sh || exit 1
 chmod 755 /usr/local/lib/himmel/job-started-hook.sh || exit 1
 printf 'ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/lib/himmel/job-started-hook.sh\nHIMMEL_CI_RUNNER_REPO=%s\n%s\n' "$repo" "$proxy_env" > /opt/runner/.env || exit 1
 chown runner:runner /opt/runner/.env || exit 1
-# Everything is read from metadata: the runner uid may not reach it from here on.
 iptables -A OUTPUT -d 169.254.169.254 -m owner --uid-owner runner -j REJECT || exit 1
 export ACTIONS_RUNNER_INPUT_JITCONFIG="$jit" HOME=/home/runner USER=runner
 su runner -p -c "cd /opt/runner && exec ./run.sh"

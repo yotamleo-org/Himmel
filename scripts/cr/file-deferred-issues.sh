@@ -137,7 +137,6 @@ if [ "$FU_CLASS" = "hardening" ]; then
             exit 1
             ;;
     esac
-    # Decisions 746, 762: hardening is filed only with a named override.
     if ! [[ $FU_OVERRIDE =~ ^(decision-[0-9]+|[A-Z]{2}-j[0-9]+-[0-9]+)$ ]]; then
         echo "ERR file-deferred-issues: --fu-class hardening requires --fu-override <judge verdict id of the form XX-jNNNN-N|decision-N> (got: ${FU_OVERRIDE:-none}); the id is printed into the ticket and not verified; nothing filed" >&2
         exit 1
@@ -151,11 +150,6 @@ elif [ -n "$FU_OVERRIDE" ]; then
     exit 1
 fi
 
-# Resolve the tracker explicitly: jira | forge | none. The resolver owns the
-# Jira-vs-local answer (TRACKER, git config himmel.tracker, JIRA_PROJECT_KEY);
-# JIRA_PROJECT_KEY is read from the primary checkout's .env the way the Jira CLI
-# does. There is deliberately NO fallback from jira to forge: a Jira repo
-# files to Jira or fails.
 FDI_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
 # shellcheck source=scripts/lib/project-mode.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
@@ -168,9 +162,6 @@ if ! PM_TRACKER=$(project_mode_tracker); then
     echo "ERR file-deferred-issues: invalid tracker setting (see above); nothing filed." >&2
     exit 2
 fi
-# An EXPLICIT tracker choice (TRACKER env or git config himmel.tracker) of
-# none|local means "file nothing remote", even on a GitHub origin; forge issue
-# filing is only the fallback for a repo that never chose a tracker.
 tracker_explicit="${TRACKER:-$(git config --get himmel.tracker 2>/dev/null || true)}"
 if [ "$PM_TRACKER" = jira ]; then
     TRACKER_MODE=jira
@@ -188,9 +179,6 @@ else
 fi
 echo "tracker=${TRACKER_MODE}"
 
-# Forge path only: resolve the forge (github|bitbucket) through the seam.
-# forge_detect prints an actionable message + returns non-zero when no forge
-# can be determined; `if !` guards set -e.
 if [ "$TRACKER_MODE" = forge ]; then
     # shellcheck source=scripts/lib/forge.sh
     # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
@@ -201,10 +189,6 @@ if [ "$TRACKER_MODE" = forge ]; then
     fi
 fi
 
-# Tool detection. `git` is always needed; `gh` only on the GitHub path (the
-# Bitbucket path shells out to the himmel `bitbucket` CLI via the forge seam,
-# which runs under node — guaranteed present). sha1sum is present on Linux +
-# gitbash; macOS only ships `shasum`. Feature-detect rather than hard-require.
 req_tools="git"
 [ "$TRACKER_MODE" = forge ] && [ "$FORGE" = "github" ] && req_tools="git gh"
 for tool in $req_tools; do
@@ -222,8 +206,6 @@ else
     exit 2
 fi
 
-# Resolve input — '-' reads stdin eagerly into memory (don't use this
-# on multi-MB reviews); else must be a readable file.
 if [ "$INPUT" = "-" ]; then
     INPUT_CONTENT=$(cat)
 elif [ -f "$INPUT" ] && [ -r "$INPUT" ]; then
@@ -238,53 +220,20 @@ if [ -z "$INPUT_CONTENT" ]; then
     exit 1
 fi
 
-# Normalisation pass: the critic panel (scripts/cr/critic-panel.sh)
-# emits a different shape than the canonical `path:LINE: SEV: text` line the
-# extractor below parses — severity lives in the enclosing `## <section>`
-# HEADING, not on the finding line itself:
-#     ## Suggestions (3 found)
-#     - [glm-3]: some finding text. [path/to/file.py:74]
-# Rewrite that into `path:74: SUGGESTION: [glm-3] some finding text.` so the
-# existing extractor (hashing, dedupe, titles, forge routing — everything
-# below stays byte-identical) handles it exactly like a native finding.
-# `Important Issues` / `Critical Issues` map to IMPORTANT / CRITICAL, which
-# are deliberately absent from $SEVERITIES_REGEX above — those must keep
-# BLOCKING the PR through the existing /pr-check marker flow and must never
-# be auto-filed here.
-#
-# Lines already in the canonical shape (and any other line that isn't a panel
-# finding) pass through completely unchanged — this pass is additive, never
-# destructive to the existing input format. A line that looks like a panel
-# finding (`- [id]: ...` / `[id]: ...`) but can't be normalised — no bracketed
-# `[path]`/`[path:line]` suffix, or an unknown/absent section — is never
-# silently dropped: it's reported on stderr as
-# `skipped (unparsable) <id>: <first 100 chars of the line>` and counted, plus
-# a one-line per-section recognised/skipped summary. Implemented with bash's
-# own `[[ =~ ]]` (BASH_REMATCH) rather than awk capture groups (not POSIX,
-# and mawk/busybox awk on some platforms lack them) or associative arrays
-# (bash 3.2 on macOS has none) — stays portable git-bash/linux/macos.
 normalize_panel_input() {
     local section="" line id rest sev path lnum
     local suggestion_n=0 important_n=0 critical_n=0 skipped_n=0
 
     while IFS= read -r line; do
-        # Section heading: "## Suggestions (3 found)" -> section="Suggestions"
         if [[ "$line" =~ ^##[[:space:]]+(.+)[[:space:]]+\([0-9]+[[:space:]]+found\)[[:space:]]*$ ]]; then
             section="${BASH_REMATCH[1]}"
             continue
         fi
-        # Any OTHER "##" heading (a different producer's section, e.g. a
-        # /pr-review-toolkit:review-pr heading combined into the same input)
-        # clears section state instead of leaving it stale — without this a later `[id]: ... [path:line]` bullet under
-        # an unrelated heading would inherit the PRIOR panel section and be
-        # auto-filed (or blocked) as though it still belonged there.
         if [[ "$line" =~ ^##[[:space:]] ]]; then
             section=""
             continue
         fi
 
-        # Panel finding line: `- [id]: text [path:line]` — bullet optional
-        # (`-`/`*`), no-bullet tolerated too.
         if [[ "$line" =~ ^[[:space:]]*([-*][[:space:]]+)?\[([^]]+)\]:[[:space:]]*(.*)$ ]]; then
             id="${BASH_REMATCH[2]}"
             rest="${BASH_REMATCH[3]}"
@@ -327,19 +276,6 @@ NORMALIZED_CONTENT=$(normalize_panel_input "$INPUT_CONTENT")
 
 HEAD_SHA=$(git rev-parse --short HEAD)
 
-# Extract candidate lines. Primary pattern: `path[:line]: SEV: text`
-# — LINE is OPTIONAL (`(:[0-9]+)?`). File-only findings (typo in
-# README, missing doc section) are valid and would otherwise be
-# rejected. Use grep -E (egrep) —
-# portable across gitbash + linux + macos. Strip leading bullets and
-# backtick wrappers first so `- ... :NIT: ...` or `` `...:NIT:...` ``
-# still match.
-#
-# `set +e` lets us inspect the rc without exiting; with `pipefail` on,
-# the pipeline rc is the first non-zero in the chain — usually grep's
-# rc=1 (no match, fine) or rc=2 (real error, fail). PIPESTATUS does
-# not propagate out of a subshell ($()), so we use `$?` on the
-# pipeline itself.
 set +e
 # shellcheck disable=SC2016  # single-quoted sed expressions are intentional (literal regex)
 candidates=$(printf '%s\n' "$NORMALIZED_CONTENT" \
@@ -357,9 +293,6 @@ if [ -z "$candidates" ]; then
     exit 0
 fi
 
-# Batch identity for the jira/none paths: one hash over every candidate line,
-# so re-running on the same review output finds the same ticket. The marker is
-# a single alphanumeric word because Jira's text search tokenises punctuation.
 batch_repo=$(git config --get remote.origin.url 2>/dev/null || git rev-parse --show-toplevel 2>/dev/null || echo unknown-repo)
 batch_hash=$(printf '%s\n%s\n' "$batch_repo" "$candidates" | $HASH_CMD | awk '{print $1}')
 batch_short="${batch_hash:0:12}"
@@ -374,9 +307,6 @@ if [ "$TRACKER_MODE" = none ]; then
 fi
 
 if [ "$TRACKER_MODE" = jira ]; then
-    # The Jira CLI: JIRA_CMD (test seam, word-split on purpose) else the PRIMARY
-    # checkout's dist, which a worktree lacks. The resolver already refused
-    # TRACKER=jira without JIRA_PROJECT_KEY.
     jira_run() {
         local common
         if [ -n "${JIRA_CMD:-}" ]; then
@@ -384,8 +314,6 @@ if [ "$TRACKER_MODE" = jira ]; then
             $JIRA_CMD "$@"
             return $?
         fi
-        # Resolved from THIS script's checkout, not the cwd repo, so a non-himmel
-        # Jira repo still reaches the himmel CLI.
         common=$(git -C "$FDI_LIB_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
             echo "cannot locate the Jira CLI (set JIRA_CMD)" >&2
             return 1
@@ -433,9 +361,6 @@ lines.forEach((l, i) => {
         exit 0
     fi
 
-    # Dedupe — fail-closed. A lookup error must NOT file (a transient failure
-    # would otherwise duplicate the ticket) and must NOT fall back to GitHub.
-    # No status filter: a closed ticket counts, so a closed batch stays closed.
     jira_err_file=$(mktemp -t fdi-jira.err.XXXXXX) || exit 1
     if ! existing=$(jira_run list --project "$JIRA_PROJECT_KEY" --limit 1 \
             --jql "project = ${JIRA_PROJECT_KEY} AND labels = \"${LABEL}\" AND text ~ \"${batch_marker}\"" 2>"$jira_err_file"); then
@@ -459,7 +384,6 @@ lines.forEach((l, i) => {
         exit 0
     fi
 
-    # Residuals are filed only through the writer, which needs the parent ticket.
     if [ -z "$RESIDUAL_OF" ]; then
         shopt -s nocasematch
         if branch_name=$(git rev-parse --abbrev-ref HEAD) && [[ "$branch_name" =~ ${JIRA_PROJECT_KEY}-[0-9]+ ]]; then
@@ -472,10 +396,6 @@ lines.forEach((l, i) => {
         exit 1
     fi
 
-    # No --class: take the one real class the CR ledger holds for these files on
-    # this branch among findings whose latest verdict is deferred (an amend's
-    # last class= wins; unattributed is no class). Two
-    # classes, none or an unreadable ledger leave the placeholder.
     if [ -z "$CR_CLASS" ]; then
         fdi_ledger="${CR_LEDGER:-$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl}" # swallow-ok: an unresolvable git dir leaves a path the node read below treats as no ledger
         fdi_branch=$(git rev-parse --abbrev-ref HEAD) || fdi_branch=""
@@ -561,11 +481,6 @@ console.log(found.size === 1 ? [...found][0] : "");
     exit 0
 fi
 
-# Resolve repo identity via the forge seam — owner/repo on GitHub, workspace/repo
-# on Bitbucket. Used for the GitHub dedupe/label/create calls below; the
-# Bitbucket CLI derives its own ws/repo from the origin remote, so REPO is a
-# GitHub-path detail. Capture stdout (REPO) + stderr (error message) separately
-# so auth-expired vs no-remote vs network failures stay distinguishable.
 repo_err_file=$(mktemp -t fdi-repo.err.XXXXXX) || exit 1
 # shellcheck disable=SC2119  # forge_repo_nwo takes no positional args
 if ! REPO=$(forge_repo_nwo 2>"$repo_err_file"); then
@@ -576,11 +491,6 @@ if ! REPO=$(forge_repo_nwo 2>"$repo_err_file"); then
 fi
 rm -f "$repo_err_file"
 
-# Ensure the label exists. GitHub-only: Bitbucket issues carry only a `kind`,
-# not free-form labels, so the seam's label arg is a no-op there. gh emits
-# "already exists" stderr on a duplicate, which is expected — swallow that case
-# silently. For any OTHER failure (network down, auth expired) emit a single
-# up-front warning so the per-finding "label not found" errors aren't a mystery.
 if [ "$DRY_RUN" -eq 0 ] && [ "$FORGE" = "github" ]; then
     label_err=""
     if ! label_err=$(gh label create "$LABEL" \
@@ -589,7 +499,7 @@ if [ "$DRY_RUN" -eq 0 ] && [ "$FORGE" = "github" ]; then
             --color B0E0E6 \
             2>&1); then
         case "$label_err" in
-            *"already exists"*) ;;  # idempotent path
+            *"already exists"*) ;;
             *) echo "WARN file-deferred-issues: gh label create failed (per-finding creates may fail): ${label_err}" >&2 ;;
         esac
     fi
@@ -605,34 +515,13 @@ issues_disabled=0
 while IFS= read -r line; do
     [ -z "$line" ] && continue
 
-    # Hash key: stable across re-runs of the same finding. Includes
-    # the full raw line (file path + line number + severity + text)
-    # so editing the file (which shifts line numbers) creates a NEW
-    # issue — correct, since the finding moved.
     hash=$(printf '%s' "$line" | $HASH_CMD | awk '{print $1}')
     short_hash="${hash:0:12}"
     marker="cr-deferred-id:${short_hash}"
 
-    # Title: first 80 chars of the finding, prefixed with hash for
-    # grep'ability. Note: `cut -c1-80` counts bytes, so multi-byte
-    # UTF-8 chars at the boundary can split mid-codepoint. Cosmetic
-    # only — titles are decorative.
     title_text=$(printf '%s' "$line" | cut -c1-80)
     title="[CR ${short_hash}] ${title_text}"
 
-    # Dedupe — fail-closed, GitHub-only. The marker-in-body search is a `gh
-    # issue list` capability; Bitbucket has no equivalent, and on Bitbucket the
-    # tracker is disabled by default so the create below degrades before any
-    # duplicate could be produced (spec §5.2). If `gh issue list` errors
-    # (rate-limit, auth expired, network down) we MUST NOT file, otherwise
-    # transient gh failures produce duplicate issues.
-    #
-    # previously `2>&1` merged stderr into stdout. On rc=0
-    # with a non-empty stderr (deprecation banner, auth-refresh notice),
-    # `existing` then held the stderr text instead of the issue number,
-    # and the finding was silently skipped as a "duplicate". Now capture
-    # stdout (issue number) and stderr (error text) into separate
-    # streams.
     if [ "$FORGE" = "github" ]; then
         dedupe_err_file=$(mktemp -t fdi-dedupe.err.XXXXXX)
         if ! existing=$(gh issue list \
@@ -661,9 +550,6 @@ while IFS= read -r line; do
         continue
     fi
 
-    # Build body via printf — heredoc with unquoted EOF would expand
-    # `$(...)` and backticks in `$line` (attacker-controlled review
-    # text). Using printf with %s placeholders is injection-safe.
     body=$(printf '%s\n' \
         "Auto-filed deferred finding from CR review of PR #${PR_NUMBER}." \
         "" \
@@ -681,13 +567,6 @@ while IFS= read -r line; do
         "won't-fix; re-running the filer on the same review output will not" \
         "recreate this issue (dedupe by content hash; closed issues count too).")
 
-    # Create via the forge seam — echoes the issue URL on success (stdout).
-    # Stderr goes to a per-iteration tmp file so a failure isn't mistaken for
-    # the URL line. The seam returns rc 3 when the forge's issue tracker is
-    # disabled (Bitbucket default → verified 404, spec §5.2): degrade
-    # gracefully — stop filing, then warn naming all deferred findings, and
-    # exit 0 (never error the CR flow over a missing tracker). Any other
-    # non-zero rc is a real per-finding failure.
     create_err_file=$(mktemp -t fdi-create.err.XXXXXX)
     create_rc=0
     issue_url=$(forge_issue_create "$REPO" "$title" "$body" "$LABEL" 2>"$create_err_file") || create_rc=$?
@@ -705,18 +584,6 @@ while IFS= read -r line; do
     fi
 done <<< "$candidates"
 
-# Issues-disabled graceful degrade (spec §5.2): warn naming every deferred
-# finding so the operator can triage them manually, and exit 0 — a forge that
-# simply lacks an issue tracker must not fail the CR flow.
-#
-# Why a 404 here reliably means "tracker disabled" and not "bad repo / no
-# access": forge_repo_nwo above already did a repo-read (a GET that 404s on a
-# missing repo, 401s on bad auth) and exits 2 before this loop runs. So reaching
-# a 404 at issue-create time means the repo exists and is readable but its issue
-# tracker is off. (If a scope-limited token ever 404'd a readable tracker,
-# degrading is still the safe call — warn, don't block the CR.) The warning says
-# "appears disabled" + reports any already-filed count so a partial run is never
-# misrepresented as "nothing filed".
 if [ "$issues_disabled" -eq 1 ]; then
     echo "WARN file-deferred-issues: issue tracker appears disabled on this ${FORGE} repository (spec §5.2; ${filed} already filed before this point) — the following deferred CR finding(s) were NOT filed (non-blocking, triage manually):" >&2
     while IFS= read -r dline; do

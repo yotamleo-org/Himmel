@@ -20,8 +20,6 @@ is()  { if [ "$3" = "$2" ]; then ok "$1"; else bad "$1: want '$2' got '$3'"; fi;
 rc_is() { if [ "$3" -eq "$2" ]; then ok "$1"; else bad "$1: want exit $2 got $3"; fi; }
 rc_nz() { if [ "$2" -ne 0 ]; then ok "$1"; else bad "$1: exit was 0"; fi; }
 
-# The script under test runs from a throwaway repo whose origin is acme/widgets,
-# beside a stub cancel-superseded-runs.sh that only records its argv.
 REPO="$TMP/repo"
 mkdir -p "$REPO/scripts/ci" "$TMP/bin"
 git -C "$REPO" init -q
@@ -70,9 +68,7 @@ esac
 EOF
 chmod +x "$TMP/bin/gh"
 
-# run <id> <status> <conclusion> <branch> <sha> <attempt> -> one gh run list element
 r() { printf '{"attempt":%s,"conclusion":"%s","databaseId":%s,"event":"pull_request","headBranch":"%s","headSha":"%s","status":"%s","workflowName":"CI"}' "$6" "$3" "$1" "$4" "$5" "$2"; }
-# pr <number> <branch> <oid> -> one gh pr list element
 p() { printf '{"headRefName":"%s","headRefOid":"%s","isCrossRepository":false,"number":%s}' "$2" "$3" "$1"; }
 reset() { rm -rf "$TMP/fx"; mkdir -p "$TMP/fx"; echo '[]' > "$TMP/fx/prs.json"; echo '[]' > "$TMP/fx/runs.json"; : > "$TMP/fx/calls"; }
 run() { FX="$TMP/fx" PATH="$TMP/bin:$PATH" GH_REPO="${GH_REPO-acme/widgets}" bash "$SCRIPT" "$@" 2>&1; }
@@ -80,10 +76,6 @@ reruns() { if [ -s "$TMP/fx/reruns" ]; then awk '{print $1}' "$TMP/fx/reruns" | 
 
 if bash -n "$SRC"; then ok "syntax (bash -n)"; else bad "syntax"; fi
 
-# --- incident replay: records copied verbatim from the live repo -------------
-# Branch feat/himmel-6476-worker-api-lane-switch: head 7fca3b1a has a live (pending)
-# run; the older head f9caebf0 has a CANCELLED run. Rerunning the cancelled
-# stale run is what held 34 of 61 slots and cancelled the head runs.
 reset
 cat > "$TMP/fx/prs.json" <<'EOF'
 [{"headRefName":"feat/himmel-6476-worker-api-lane-switch","headRefOid":"7fca3b1a25e954a4d03f97a735247542f1fe3e61","isCrossRepository":false,"number":3213},
@@ -102,7 +94,6 @@ out="$(run 3213)"; rc=$?
 is "incident replay: PR with a live head run is a no-op" "none" "$(reruns)"
 rc_is "  exit 0" 0 "$rc"
 
-# --- <pr> mode ---------------------------------------------------------------
 H=aaaaaaaa11111111aaaaaaaa11111111aaaaaaaa; O=bbbbbbbb22222222bbbbbbbb22222222bbbbbbbb
 setpr() { reset; echo "[$(p 10 feat/a $H)]" > "$TMP/fx/prs.json"; echo "[$1]" > "$TMP/fx/runs.json"; }
 
@@ -148,7 +139,6 @@ rc_is "  exit 0" 0 "$rc"
 setpr "$(r 5 completed failure feat/a $H 1),$(r 9 completed failure feat/a $O 1)"
 run 10 >/dev/null
 is "stale failed run with a newer id is ignored; the head run is rerun" "5" "$(reruns)"
-# two open PRs whose heads sit at one commit: each is judged on its own branch's run
 reset
 echo "[$(p 10 feat/a $H),$(p 11 feat/b $H)]" > "$TMP/fx/prs.json"
 echo "[$(r 5 completed failure feat/a $H 1),$(r 6 in_progress '' feat/b $H 1)]" > "$TMP/fx/runs.json"
@@ -170,13 +160,11 @@ is "<pr> --dry-run: no rerun" "none" "$(reruns)"
 rc_is "  exit 0" 0 "$rc"
 case "$out" in *"would-rerun 5 "*) ok "  names the run it would rerun" ;; *) bad "  would-rerun line missing: $out" ;; esac
 
-# an unknown PR number
 setpr "$(r 5 completed failure feat/a $H 1)"
 out="$(run 99)"; rc=$?
 rc_nz "PR not among the open PRs: non-zero exit" "$rc"
 is "  nothing rerun" "none" "$(reruns)"
 
-# --- --run <id> --------------------------------------------------------------
 setpr "$(r 5 completed failure feat/a $H 1),$(r 6 completed failure feat/a $O 1)"
 out="$(run --run 6)"; rc=$?
 is "--run <stale id>: refused, nothing rerun" "none" "$(reruns)"
@@ -222,7 +210,6 @@ out="$(run --run 404)"; rc=$?
 rc_nz "--run <unknown id>: non-zero exit" "$rc"
 is "  nothing rerun" "none" "$(reruns)"
 
-# --- --fleet -----------------------------------------------------------------
 setfleet() {
   reset
   echo "[$(p 10 feat/a $H),$(p 11 feat/b $O),$(p 12 feat/c cccccccc33333333cccccccc33333333cccccccc),$(p 13 feat/d dddddddd44444444dddddddd44444444dddddddd)]" > "$TMP/fx/prs.json"
@@ -249,7 +236,6 @@ out="$(FAKE_CANCEL_FAIL=1 run --fleet)"; rc=$?
 is "--fleet, cancel-superseded fails: nothing rerun" "none" "$(reruns)"
 rc_nz "  non-zero exit" "$rc"
 
-# a read failing for ANY PR means no PR is rerun (reads before writes)
 for f in prs runs; do
   setfleet
   out="$(FAKE_GH_FAIL=$f run --fleet)"; rc=$?
@@ -262,20 +248,17 @@ out="$(run --fleet)"; rc=$?
 is "--fleet, malformed run list: nothing rerun" "none" "$(reruns)"
 rc_nz "  non-zero exit" "$rc"
 
-# a possibly truncated PR page hides heads: refuse
 setfleet
 jq -n '[range(0;200) | {number:., headRefName:("feat/p\(.)"), headRefOid:"H\(.)", isCrossRepository:false}]' > "$TMP/fx/prs.json"
 out="$(run --fleet)"; rc=$?
 is "--fleet, 200 open PRs (possible truncation): nothing rerun" "none" "$(reruns)"
 rc_nz "  non-zero exit" "$rc"
 
-# a push between two reruns of one fleet pass: only the PR that moved is skipped
 setfleet
 echo "[$(p 10 feat/a $H),$(p 11 feat/b $O),$(p 12 feat/c cccccccc33333333cccccccc33333333cccccccc),$(p 13 feat/d 9999999999999999999999999999999999999999)]" > "$TMP/fx/prs-after-3.json"
 out="$(run --fleet)"; rc=$?
 is "--fleet, PR 13 head moves after PR 10's rerun: only run 1 is rerun" "1" "$(reruns)"
 
-# a push between the reads and the writes: that PR's old head run is not rerun
 setfleet
 echo "[$(p 10 feat/a ffffffff66666666ffffffff66666666ffffffff),$(p 11 feat/b $O),$(p 12 feat/c cccccccc33333333cccccccc33333333cccccccc),$(p 13 feat/d dddddddd44444444dddddddd44444444dddddddd)]" > "$TMP/fx/prs-after.json"
 out="$(run --fleet)"; rc=$?
@@ -286,7 +269,6 @@ out="$(run 10)"; rc=$?
 is "<pr>, head moved after the reads: refused" "none" "$(reruns)"
 rc_nz "  non-zero exit" "$rc"
 
-# the head run changing between the plan and the write: a stale plan must not rerun it
 setpr "$(r 5 completed failure feat/a $H 1)"
 echo "[$(r 5 completed failure feat/a $H 1),$(r 9 in_progress '' feat/a $H 1)]" > "$TMP/fx/runs-after-2.json"
 out="$(run 10)"; rc=$?
@@ -314,13 +296,11 @@ out="$(run --fleet)"; rc=$?
 is "--fleet, run 1 rerun elsewhere after the plan: only run 4 is rerun" "4" "$(reruns)"
 rc_is "  fleet pass moves on, exit 0" 0 "$rc"
 
-# a failed rerun is reported, the rest still go, exit 1
 setfleet
 out="$(FAKE_GH_FAIL=rerun:1 run --fleet)"; rc=$?
 is "--fleet, rerun 1 fails: run 4 still rerun" "4" "$(reruns)"
 rc_nz "  non-zero exit" "$rc"
 
-# --- single-PR read failures ---------------------------------------------------
 for f in prs runs; do
   setpr "$(r 5 completed failure feat/a $H 1)"
   out="$(FAKE_GH_FAIL=$f run 10)"; rc=$?
@@ -332,7 +312,6 @@ out="$(FAKE_GH_FAIL=view run --run 5)"; rc=$?
 is "--run, gh view fails: nothing rerun" "none" "$(reruns)"
 rc_nz "  non-zero exit" "$rc"
 
-# --- repo resolution -----------------------------------------------------------
 setpr "$(r 5 completed failure feat/a $H 1)"
 out="$(GH_REPO='' run 10)"; rc=$?
 case " $(cat "$TMP/fx/calls") " in *" -R acme/widgets "*) ok "no GH_REPO: -R from the https origin" ;; *) bad "origin slug not used: $(cat "$TMP/fx/calls")" ;; esac
@@ -347,7 +326,6 @@ rc_nz "no GH_REPO and no origin: non-zero exit" "$rc"
 is "  nothing rerun" "none" "$(reruns)"
 git -C "$REPO" remote add origin https://github.com/acme/widgets.git
 
-# --- usage ---------------------------------------------------------------------
 for args in "" "--bogus" "10 11" "--fleet 10" "--run" "--run abc" "--fleet --run 5" "abc"; do
   reset
   out="$(run $args)"; rc=$?

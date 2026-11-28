@@ -49,8 +49,6 @@
 #      scripts/lib/claude-headless.sh (tests inject a fake claude there).
 set -uo pipefail
 
-# Parameter expansion, not dirname: a PATH-shadowed dirname must not pick
-# what is sourced or run.
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
@@ -82,8 +80,6 @@ done
 head=$(git rev-parse --verify "${head:-HEAD}^{commit}" 2>/dev/null) || die "cannot resolve --head"
 base=$(git rev-parse --verify "$base^{commit}" 2>/dev/null) || die "cannot resolve --base"
 [ "$base" != "$head" ] || die "--base equals --head: there is no diff to review"
-# Twin of clear-review-marker.sh floor_provenance_ok: the gate refuses an artifact
-# whose base is off the remote default branch (a partial range), so never spend one.
 # shellcheck source=scripts/lib/review-default-base.sh
 . "$REPO_ROOT/scripts/lib/review-default-base.sh" || die "cannot load scripts/lib/review-default-base.sh" 1
 default_ref=$(cr_default_base_ref) || die "not eligible: no remote default branch (origin/HEAD or origin/main) to bind --base to. Nothing spent." 3
@@ -93,12 +89,6 @@ git merge-base --is-ancestor "$base" "$default_ref" 2>/dev/null ||
 git_dir=$(git rev-parse --git-common-dir 2>/dev/null) || die "not in a git repository"
 ledger="${CR_LEDGER:-$git_dir/cr-critic-scores.jsonl}"
 
-# --- 1. eligibility: never spend a review the gate could not accept ---------
-# The operator opt-in first, read exactly as clear-review-marker.sh reads it
-# (load_policy: ~/.himmel/config.json .policy, then the legacy .env; the process
-# env is ignored): without BOTH knobs the gate never accepts a claude-floor row,
-# so the review would be spent for nothing. A lib without load_policy, or a
-# policy file that cannot be read, refuses.
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/load-dotenv.sh" || die "cannot load scripts/lib/load-dotenv.sh" 1
 if ! declare -F load_policy >/dev/null 2>&1 \
@@ -113,7 +103,6 @@ esac
 [ "$(norm "${CR_FLOOR_FALLBACK:-}")" = claude-only ] \
     || die "not eligible: CR_FLOOR_FALLBACK is not claude-only, so the gate would refuse a floor row. Nothing spent." 3
 
-# Twin of clear-review-marker.sh's isExhausted()/emptyPanel — keep the two in step.
 # shellcheck disable=SC2016  # JS inside single quotes
 unlocked=$(LEDGER="$ledger" FULL_SHA="$head" CRITICS="$SCRIPT_DIR/critics.json" node -e '
   const fs = require("fs"), e = process.env;
@@ -148,32 +137,22 @@ case "$unlocked" in
     OK\ *) unlocked="${unlocked#OK }" ;;
     *) echo "claude-floor-review: not eligible at ${head:0:8} — ${unlocked:-could not read the ledger at $ledger}. Nothing spent." >&2; exit 3 ;;
 esac
-# the gate accepts only a STAMPED artifact, so without a
-# provisioned signing key the review would be spent for nothing.
 key_err=$(node "$SCRIPT_DIR/claude-floor.mjs" key-check 2>&1) ||
     die "not eligible: ${key_err#claude-floor: } Nothing spent." 3
 
-# --- 2. the reviewer's inputs: a snapshot of the head + the diff, nothing else ---
 # shellcheck source=scripts/lib/prim.sh
 . "$SCRIPT_DIR/../lib/prim.sh" || die "cannot source scripts/lib/prim.sh" 1
 work=$(tmpdir) || die "tmpdir failed" 1
 trap 'rm -rf "$work"' EXIT
 snap="$work/snap"
 mkdir -p "$snap" || die "mkdir failed" 1
-# Every tracked file at the head, from its RAW blob: checkout-index
-# would apply smudge filters and eol conversion, and `git archive` would also
-# honour export-ignore — either way the reviewer would read bytes the diff
-# hash does not cover.
 node "$SCRIPT_DIR/claude-floor.mjs" snapshot "$head" "$snap" || die "snapshot of ${head:0:8} failed" 1
 git diff --no-color --no-ext-diff "$base...$head" > "$work/diff.patch" || die "git diff failed" 1
 [ -s "$work/diff.patch" ] || die "the diff $base...${head:0:8} is empty — nothing to review" 3
 diff_hash=$(git hash-object --stdin < "$work/diff.patch") || die "hashing the diff failed" 1
 out_json="$snap/.cr-floor-review.json"
-# A tracked file of that name must never stand in for the review.
 rm -f "$out_json" || die "cannot clear $out_json" 1
 
-# The plugin's own reviewer, verbatim (frontmatter stripped), plus the output
-# contract this script parses. Its model: line picks the model.
 awk 'NR==1 && $0=="---" {fm=1; next} fm && $0=="---" {fm=0; next} !fm' "$AGENT_MD" > "$work/system.md"
 model=$(awk 'NR==1 && $0!="---" {exit} NR>1 && $0=="---" {exit} /^model:/ {sub(/^model:[[:space:]]*/, ""); print; exit}' "$AGENT_MD")
 [ -n "$model" ] || die "the reviewer agent frontmatter names no model: — claude-headless.sh requires one" 1
@@ -197,7 +176,6 @@ EOF
 
 ticket=$(printf '%s' "$branch" | grep -oiE '[a-z][a-z0-9]*-[0-9]+' | head -1 | tr '[:lower:]' '[:upper:]')
 
-# record_failure <reason> <detail> — the review was attempted and failed.
 record_failure() {
     bash "$SCRIPT_DIR/ledger-append.sh" avail --branch "$branch" --head "$head" --model claude-floor \
         --status unavailable --reason "$1" --detail "$2" >/dev/null 2>&1 || true
@@ -205,17 +183,9 @@ record_failure() {
     exit 1
 }
 
-# --- 3. the headless review ---------------------------------------------------
-# claude-headless.sh runs claude from the snapshot, so classify the
-# reviewed repo (the cwd's checkout) before a non-native lane can launch.
 # shellcheck source=scripts/lib/claude-lane.sh
 . "$REPO_ROOT/scripts/lib/claude-lane.sh" || die "cannot load scripts/lib/claude-lane.sh" 1
 claude_lane_egress "$(git rev-parse --show-toplevel)" || die "not eligible: the ${HIMMEL_CLAUDE_LANE:-native} lane may not receive this repo. Nothing spent." 3
-# context-free CR floor reviewer — runs only when
-# every non-Claude critic is exhausted and the operator opted in via
-# CR_FLOOR_FALLBACK=claude-only; claude-headless.sh pins native auth (native-auth-pin.sh native_auth_pin_env), does the mandatory bank
-# preflight (refuses on a non-PROCEED verdict), the explicit acceptEdits
-# permission mode (never bypassPermissions) and the --output-format json parse.
 bash "$REPO_ROOT/scripts/lib/claude-headless.sh" --role cr-floor --ticket "${ticket:-UNKNOWN-0}" \
     --worktree "$snap" --cwd "$snap" --artifact "$out_json" --permission-mode acceptEdits \
     --prompt-file "$work/prompt.md" --system-prompt-file "$work/system.md" \
@@ -226,9 +196,6 @@ row=$(sed -n 's/^claude-headless\.sh: id=.* registry=//p' "$work/headless.err" |
 if [ -z "$row" ] || [ ! -r "$row" ]; then
     record_failure "dispatch-refused" "$(tr '\n' ' ' < "$work/headless.err" | cut -c1-180)"
 fi
-# is_error / session id come from the parsed --output-format json envelope.
-# Unit-separator delimited: tab is IFS whitespace, so an empty session id
-# would collapse and the dispatch id would shift into its place.
 IFS=$'\x1f' read -r h_status h_error session_id dispatch_id <<<"$(jq -r '[.status, (.outcome.is_error|tostring), (.outcome.session_id // ""), .id] | join("\u001f")' "$row" 2>/dev/null)"
 [ "$h_error" = "false" ] || record_failure "empty-response" "headless envelope is_error=$h_error (rc=$headless_rc)"
 if [ "$h_status" != "completed" ] || [ "$headless_rc" -ne 0 ]; then
@@ -236,7 +203,6 @@ if [ "$h_status" != "completed" ] || [ "$headless_rc" -ne 0 ]; then
 fi
 [ -n "$session_id" ] || record_failure "malformed-output" "headless envelope carries no session_id"
 
-# --- 4. validate the findings -------------------------------------------------
 # shellcheck disable=SC2016  # JS inside single quotes
 findings=$(OUT="$out_json" node -e '
   try {
@@ -249,9 +215,6 @@ findings=$(OUT="$out_json" node -e '
       console.log(JSON.stringify(f));
   } catch (_) { process.exit(1); }' 2>/dev/null) || record_failure "malformed-output" "the reviewer did not write a valid .cr-floor-review.json"
 
-# --- 5. ledger rows, then the provenance stamp (what the gate checks) ---------
-# The artifact is published LAST: if recording a repeat review fails, the
-# previous artifact stays paired with the findings the ledger actually holds.
 n=$(printf '%s' "$findings" | jq 'length')
 if [ "$n" -gt 0 ]; then
     printf '%s' "$findings" | jq -c --arg b "$branch" --arg h "$head" \

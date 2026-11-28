@@ -25,37 +25,28 @@ REQUIRED_FIXTURE="${REQUIRED_FIXTURE_RULES:-$ROOT/scripts/ci/check-run-timelines
 REQUIRED_CONTEXTS=$(jq -r '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]? | .context' "$REQUIRED_FIXTURE") || REQUIRED_CONTEXTS=""
 [ -n "$REQUIRED_CONTEXTS" ] || { echo "FAIL - cannot read the required contexts from $REQUIRED_FIXTURE" >&2; exit 1; }
 
-# strip_comments <file> -- drop full-line and trailing ` # ...` comments so a
-# comment can never satisfy (or trip) an assertion.
 strip_comments() { sed -e 's/^[[:space:]]*#.*$//' -e 's/[[:space:]][[:space:]]*#.*$//' "$1"; }
 
-# top_block <file> <key> -- the body of a column-0 `<key>:` block.
 top_block() {
   strip_comments "$1" | awk -v k="$2" '$0 == k ":" {f=1; next} f && /^[^ ]/ {f=0} f'
 }
 
-# trigger_keys <file> -- the event names under `on:`.
 trigger_keys() { top_block "$1" on | sed -n 's/^  \([a-z_]*\):.*$/\1/p'; }
 
-# input_block <file> <input> -- the body of one workflow_dispatch input.
 input_block() {
   top_block "$1" on | awk -v k="$2" '$0 == "      " k ":" {f=1; next} f && /^      [a-z_]+:/ {f=0} f'
 }
 
-# job_ids <file> -- the column-2 keys under `jobs:`.
 job_ids() { top_block "$1" jobs | sed -n 's/^  \([A-Za-z0-9_-]*\):$/\1/p'; }
 
-# job_block <file> <id> -- the body of one job.
 job_block() {
   top_block "$1" jobs | awk -v k="$2" '$0 == "  " k ":" {f=1; next} f && /^  [A-Za-z0-9_-]+:$/ {f=0} f'
 }
 
-# check_dispatch_only <file> -- rc 0 iff workflow_dispatch is the only trigger.
 check_dispatch_only() {
   [ "$(trigger_keys "$1")" = "workflow_dispatch" ]
 }
 
-# check_job_names <file> -- rc 0 iff every job declares a `os-verify / ` name.
 check_job_names() {
   local ids id n=0
   ids="$(job_ids "$1")"
@@ -67,19 +58,14 @@ check_job_names() {
   [ "$n" -gt 0 ]
 }
 
-# check_no_continue_on_error <file> -- rc 0 iff no job tolerates failure.
 check_no_continue_on_error() {
   ! grep -q 'continue-on-error' <<< "$(strip_comments "$1")"
 }
 
-# check_permissions_exact <file> -- rc 0 iff the top-level permissions block is
-# exactly `contents: read` (a dispatch can read the repo and nothing else).
 check_permissions_exact() {
   [ "$(top_block "$1" permissions | sed '/^[[:space:]]*$/d')" = "  contents: read" ]
 }
 
-# check_concurrency <file> -- rc 0 iff a group keyed on the ref AND the os input
-# exists and never cancels a running proof.
 check_concurrency() {
   local b
   b="$(top_block "$1" concurrency)"
@@ -88,7 +74,6 @@ check_concurrency() {
     && grep -q '^  cancel-in-progress: false$' <<< "$b"
 }
 
-# run_bodies <file> -- the text of every `run:` step (one-liners and | / > blocks).
 run_bodies() {
   strip_comments "$1" | awk '
     inrun { match($0, /^ */); if (RLENGTH > ind || $0 ~ /^[[:space:]]*$/) { print; next } inrun = 0 }
@@ -99,10 +84,6 @@ run_bodies() {
     }'
 }
 
-# check_no_inputs_in_run <file> -- rc 0 iff no run: body interpolates an input
-# (inputs reach the shell only through env:, never spliced into the script text).
-# A run: body that could not be extracted at all fails, so the check cannot pass
-# vacuously.
 check_no_inputs_in_run() {
   local b
   b="$(run_bodies "$1")"
@@ -113,11 +94,9 @@ check_no_inputs_in_run() {
 if [ -f "$WF" ]; then ok "os-verify.yml exists"
 else bad "os-verify.yml does not exist at $WF"; echo "$fails failed" >&2; exit 1; fi
 
-# --- 1. dispatch-only ------------------------------------------------------
 if check_dispatch_only "$WF"; then ok "the only trigger is workflow_dispatch"
 else bad "triggers are not workflow_dispatch alone: $(trigger_keys "$WF" | tr '\n' ' ')"; fi
 
-# --- 2. inputs -------------------------------------------------------------
 os_in="$(input_block "$WF" os)"
 suites_in="$(input_block "$WF" suites)"
 if grep -q 'type: choice' <<< "$os_in" && grep -q 'default: macos' <<< "$os_in" \
@@ -131,7 +110,6 @@ if grep -q 'type: choice' <<< "$suites_in" && grep -q 'default: impacted' <<< "$
   ok "input suites is a choice of impacted|all, default impacted"
 else bad "input suites is not a choice of impacted|all defaulting to impacted"; fi
 
-# --- 3. job-name prefix + no required-context collision ---------------------
 if grep -q '^name: os-verify$' "$WF"; then
   ok "workflow name is os-verify"
 else bad "workflow name is not exactly os-verify"; fi
@@ -163,7 +141,6 @@ if [ "$resolved" -gt 0 ] && [ "$collided" -eq 0 ]; then
   ok "no resolved job name ($resolved checked) equals a required context"
 elif [ "$resolved" -eq 0 ]; then bad "no job name could be resolved"; fi
 
-# --- 4. the run: impacted suites against origin/main's merge-base ------------
 body="$(strip_comments "$WF")"
 if grep -q 'git merge-base origin/main HEAD' <<< "$body"; then ok "range base is the merge-base with origin/main"
 else bad "no 'git merge-base origin/main HEAD' range base"; fi
@@ -172,19 +149,16 @@ else bad "does not run run-shell-tests.sh --impacted"; fi
 if grep -q 'fetch-depth: 0' <<< "$body"; then ok "full-depth checkout (the merge-base needs history)"
 else bad "checkout is shallow: git merge-base origin/main HEAD cannot resolve"; fi
 
-# --- 5. the shard count is spelled twice and must agree ----------------------
-nshards=$(wc -w <<< "$shards" | tr -d ' ')  # BSD wc pads its count with spaces
+nshards=$(wc -w <<< "$shards" | tr -d ' ')
 # shellcheck disable=SC2016  # a literal GitHub expression, not a shell expansion
 argn="$(grep -o -- '--shard \${{ matrix.shard }}/[0-9]*' <<< "$body" | sed 's|.*/||' | sort -u)"
 if [ "$nshards" -gt 0 ] && [ "$(wc -l <<< "$argn")" -eq 1 ] && [ "$argn" = "$nshards" ]; then
   ok "matrix shard list ($nshards) matches the --shard /N argument"
 else bad "matrix has $nshards shards but --shard args say '${argn:-none}'"; fi
 
-# --- 6. failures are real ----------------------------------------------------
 if check_no_continue_on_error "$WF"; then ok "no continue-on-error: a red suite fails the job"
 else bad "continue-on-error present: a red suite would not fail the job"; fi
 
-# --- 6b. least privilege, injection-safe, non-stacking ---------
 if check_permissions_exact "$WF"; then ok "permissions are exactly contents: read"
 else bad "permissions are not exactly contents: read"; fi
 if check_no_inputs_in_run "$WF"; then ok "no \${{ inputs.* }} inside a run: body (inputs reach the shell via env:)"
@@ -192,15 +166,11 @@ else bad "a run: body interpolates an input (or no run: body was found)"; fi
 if check_concurrency "$WF"; then ok "concurrency group keys on github.ref + inputs.os, cancel-in-progress false"
 else bad "concurrency must be a group keyed on github.ref and inputs.os with cancel-in-progress false"; fi
 
-# --- 6c. macOS runs ONLY the curated POC list --------------------------------
 POC_LIST="${OS_VERIFY_POC_LIST:-$ROOT/scripts/ci/macos-poc-suites.txt}"
 POC_REL=scripts/ci/macos-poc-suites.txt
 
-# poc_entries <file> -- the suite paths the list names (comments/blanks dropped).
 poc_entries() { sed -e 's/[[:space:]]*#.*$//' -e '/^[[:space:]]*$/d' "$1"; }
 
-# check_poc_list <file> -- rc 0 iff the list names at least one suite and every
-# entry is a tracked suite file under the repo (a stale path fails, not skips).
 check_poc_list() {
   local e n=0
   [ -f "$1" ] || return 1
@@ -212,9 +182,6 @@ check_poc_list() {
   [ "$n" -gt 0 ]
 }
 
-# check_reads_poc_list <file> -- rc 0 iff EVERY run-shell-tests.sh invocation
-# (impacted and all) passes --only-list <the list>, so no path to a suite
-# outside the list exists on macOS.
 check_reads_poc_list() {
   local runs n
   runs="$(strip_comments "$1" | grep 'run-shell-tests\.sh')" || return 1
@@ -227,10 +194,6 @@ if check_poc_list "$POC_LIST"; then ok "macos-poc-suites.txt exists, is non-empt
 else bad "macos-poc-suites.txt is missing, empty, or names a path that is not a test-*.sh file"; fi
 if check_reads_poc_list "$WF"; then ok "every run-shell-tests.sh call in os-verify.yml passes --only-list $POC_REL"
 else bad "a run-shell-tests.sh call in os-verify.yml does not pass --only-list $POC_REL"; fi
-# The 27 suites that FAILED on the macOS runner in os-verify run 38660360246
-# (eb4a3e64, read 2026-10-15 from the shard logs). A suite outside the list is
-# not selected on macOS, so none of these may be in it; remove a name here in
-# the same change that fixes it and adds it to the list (the macOS ratchet).
 MACOS_KNOWN_RED='scripts/ci/test-check-hooks-on-pr-range.sh
 scripts/ci/test-main-sweep-red-issue.sh
 scripts/ci/test-shard-manifest-verify.sh
@@ -258,14 +221,12 @@ scripts/lib/test-fixture-trap-clean.sh
 scripts/observability/test-suite-flake-summary.sh
 scripts/telegram/test-break-glass.sh
 scripts/test-quiet-run.sh'
-# check_poc_excludes_red <file> -- rc 0 iff no known-red suite is in the list.
 check_poc_excludes_red() {
   ! grep -qFxf <(poc_entries "$1") <<< "$MACOS_KNOWN_RED"
 }
 if check_poc_excludes_red "$POC_LIST"; then ok "no suite that failed on macOS (run 38660360246) is in the POC list"
 else bad "the POC list names a suite that failed on macOS: $(grep -Fxf <(poc_entries "$POC_LIST") <<< "$MACOS_KNOWN_RED" | tr '\n' ' ')"; fi
 
-# --- 7. mutation controls: each check above must be able to fail --------------
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/os-verify-test.XXXXXX")" || { bad "mktemp failed"; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 

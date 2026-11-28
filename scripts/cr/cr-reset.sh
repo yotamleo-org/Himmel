@@ -70,14 +70,11 @@ if ! (cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round SHARED_BRANC
     exit 5
 fi
 owner="$(cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round bash "$LOCK_LIB" status "." "$branch" 2>/dev/null)"
-# As review-round.sh: no readable holder record means the lock cannot be
-# released as ours, so nothing moves.
 case "$owner" in
     '{"pid":'*) ;;
     *) echo "ERR cr-reset: counter lock holder state for $branch is missing or unreadable; refusing" >&2; exit 5 ;;
 esac
 
-# The pid suffix keeps two resets in the same second from overwriting a backup.
 ts="$(date +%Y%m%dT%H%M%S)-$$"
 rc=0
 moved=""
@@ -92,7 +89,6 @@ for f in head round delta deferred-to free scope start.bak; do
     fi
 done
 if [ "$rc" -ne 0 ]; then
-    # All or nothing: put back what already moved so no half-reset is left.
     for f in $moved; do
         mv "$dir/$branch$f.bak-$ts" "$dir/$branch$f" || echo "ERR cr-reset: could not restore $branch$f" >&2
     done

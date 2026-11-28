@@ -21,7 +21,6 @@ fix="$1"; residual="$2"
 [[ "$fix" =~ $key_re && "$residual" =~ $key_re ]] || { echo "ERR mark-deferred-escape: keys must look like <PROJECT>-<number>" >&2; exit 64; }
 [ "$fix" != "$residual" ] || { echo "ERR mark-deferred-escape: the fix and the residual are the same ticket" >&2; exit 64; }
 
-# The jira CLI finds its .env through git from its cwd, so run it from the primary checkout.
 jira() {
     if [ -n "${MARK_ESCAPE_JIRA_CMD:-}" ]; then bash -c "$MARK_ESCAPE_JIRA_CMD \"\$@\"" _ "$@"; return; fi
     local common

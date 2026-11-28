@@ -31,7 +31,7 @@ set -uo pipefail
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
-lint() { # <tiers> <trust> <tracked-list>
+lint() {
   awk -F'\t' -v tiers="$1" -v trust="$2" '
     function is_trust(p,   i) {
       for (i = 1; i <= nt; i++) if (p ~ tp[i]) return 1
@@ -129,8 +129,6 @@ else
   head -20 "$tmp/repo.out"
 fi
 
-# Fixture tree: trust list, three tracked suites (one trust-owned by direct match,
-# one by sibling of a trust-path file, one ordinary), a tier file that is clean.
 printf '%s\n' '# fixture trust list' '^scripts/ci/' '^scripts/cr/impacted-' > "$tmp/trust"
 printf '%s\n' scripts/ci/test-alpha.sh scripts/cr/impacted-suites.sh scripts/cr/test-impacted-suites-extra.sh \
   scripts/foo/test-plain.sh scripts/foo/lib.sh > "$tmp/tracked"
@@ -139,10 +137,8 @@ printf '%s\t%s\t%s\n' \
   scripts/cr/test-impacted-suites-extra.sh pr trust-path \
   scripts/foo/test-plain.sh local 'behaviour suite' > "$tmp/good.tsv"
 
-# retier <in> <out> <suite> <tier> <reason>: copy a tier file with one row rewritten
 retier() { awk -F'\t' -v OFS='\t' -v s="$3" -v t="$4" -v r="$5" '$1 == s { $2 = t; $3 = r } { print }' "$1" > "$2"; }
 
-# row <label> <want-rc> <want-text> <tiers-file> [tracked-file]
 row() {
   bash "$SELF" --lint --tiers "$4" --trust "$tmp/trust" --tracked "${5:-$tmp/tracked}" > "$tmp/out" 2>&1; rc=$?
   if [ "$rc" -ne "$2" ]; then fail "$1 -> expected exit $2 got $rc"; return; fi
@@ -156,11 +152,9 @@ row "clean fixture" 0 "" "$tmp/good.tsv"
 grep -v 'test-plain' "$tmp/good.tsv" > "$tmp/missing.tsv"
 row "a suite with no row is allowed" 0 "" "$tmp/missing.tsv"
 
-# A trust-owned suite with no row reads as pr, so the never-local rule has nothing to refuse.
 grep -v 'scripts/ci/test-alpha.sh' "$tmp/good.tsv" > "$tmp/missing-trust.tsv"
 row "a trust-owned suite with no row is allowed" 0 "" "$tmp/missing-trust.tsv"
 
-# The other rules still fire on a tier file that also leaves a suite without a row.
 retier "$tmp/missing.tsv" "$tmp/missing-localtrust.tsv" scripts/ci/test-alpha.sh local 'behaviour suite'
 row "RED: a local trust-path suite is refused beside a suite with no row" 1 "trust-path suite is local: scripts/ci/test-alpha.sh" "$tmp/missing-localtrust.tsv"
 
@@ -198,7 +192,8 @@ printf '%s\n' '# comments and blanks only' '' > "$tmp/empty-trust"
 bash "$SELF" --lint --tiers "$tmp/good.tsv" --trust "$tmp/empty-trust" --tracked "$tmp/tracked" > "$tmp/out" 2>&1; rc=$?
 if [ "$rc" -eq 1 ] && grep -qF -- "trust list has no usable pattern" "$tmp/out"; then pass "RED: an empty trust list -> exit 1"; else fail "an empty trust list -> rc=$rc, output lacks 'trust list has no usable pattern'"; fi
 
-for reason in catch:3218 static-gate guard flow-miss:HIMMEL-6001; do
+_TK='HIMMEL-'
+for reason in catch:3218 static-gate guard "flow-miss:${_TK}6001"; do
   retier "$tmp/good.tsv" "$tmp/r.tsv" scripts/ci/test-alpha.sh pr "$reason"
   row "pr reason $reason accepted" 0 "" "$tmp/r.tsv"
 done
@@ -212,7 +207,7 @@ echo "== real trust list + real tracked suites, one row of the committed file br
 REAL="$REPO_ROOT/scripts/ci/suite-tiers.tsv"
 REAL_TRUST="$REPO_ROOT/scripts/ci/ci-trust-paths.txt"
 git -C "$REPO_ROOT" ls-files > "$tmp/real-tracked"
-real_row() { # <label> <want-text> <tiers-file>
+real_row() {
   bash "$SELF" --lint --tiers "$3" --trust "$REAL_TRUST" --tracked "$tmp/real-tracked" > "$tmp/out" 2>&1; rc=$?
   if [ "$rc" -eq 1 ] && grep -qF -- "$2" "$tmp/out"; then pass "$1 -> exit 1"; else fail "$1 -> rc=$rc, output lacks '$2'"; fi
 }

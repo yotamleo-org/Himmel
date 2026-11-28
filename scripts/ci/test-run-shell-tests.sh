@@ -74,14 +74,6 @@ set -uo pipefail
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
 
-# --------------------------------------------------------------------------
-# Each case builds its own minimal sandbox inline (only the suites that case
-# needs), so the fixtures stay local to the assertion that reads them.
-# --------------------------------------------------------------------------
-
-# --------------------------------------------------------------------------
-# Case 1 — only test-pass.sh → exit 0
-# --------------------------------------------------------------------------
 echo "== Case 1: all-pass sandbox =="
 sb1=$(mktemp -d "${TMPDIR:-/tmp}/rst-case1.XXXXXX") || { fail "1: mktemp failed"; sb1=""; }
 if [ -n "$sb1" ]; then
@@ -103,9 +95,6 @@ fi
 rm -rf "$sb1"
 fi
 
-# --------------------------------------------------------------------------
-# Case 2 — test-fail.sh present → exit 1
-# --------------------------------------------------------------------------
 echo "== Case 2: failing suite present =="
 sb2=$(mktemp -d "${TMPDIR:-/tmp}/rst-case2.XXXXXX") || { fail "2: mktemp failed"; sb2=""; }
 if [ -n "$sb2" ]; then
@@ -129,12 +118,7 @@ fi
 rm -rf "$sb2"
 fi
 
-# --------------------------------------------------------------------------
-# Case 3 — --skip-extra test-skipme.sh → [SKIP], sentinel absent, exit 0
-# --------------------------------------------------------------------------
 echo "== Case 3: --skip-extra suppresses skipme, exit 0 =="
-# A dedicated sandbox with only test-pass.sh + test-skipme.sh — no test-fail.sh,
-# so the only way to exit non-zero is if the skip is NOT honoured.
 sb3=$(mktemp -d "${TMPDIR:-/tmp}/rst-case3.XXXXXX") || { fail "3: mktemp failed"; sb3=""; }
 if [ -n "$sb3" ]; then
 cat > "$sb3/test-pass.sh" <<'SHEOF'
@@ -158,14 +142,12 @@ else
   fail "--skip-extra: expected exit 0 got $rc3; output: $out3"
 fi
 
-# Sentinel must NOT exist — proves test-skipme.sh was not executed
 if [ ! -f "$sentinel3" ]; then
   pass "--skip-extra: sentinel absent (skipme not executed)"
 else
   fail "--skip-extra: sentinel present — skipme ran despite being in skip list"
 fi
 
-# Output must mention [SKIP]
 if grepq "$out3" -F '[SKIP]'; then
   pass "--skip-extra: [SKIP] tag present in output"
 else
@@ -175,9 +157,6 @@ fi
 rm -rf "$sb3"
 fi
 
-# --------------------------------------------------------------------------
-# Case 4 — --list <sandbox> → list-only, no execution, exit 0
-# --------------------------------------------------------------------------
 echo "== Case 4: --list <sandbox> lists only, no execution =="
 sb4=$(mktemp -d "${TMPDIR:-/tmp}/rst-case4.XXXXXX") || { fail "4: mktemp failed"; sb4=""; }
 if [ -n "$sb4" ]; then
@@ -208,9 +187,6 @@ else
   fail "--list <sandbox>: sentinel present — suite executed during --list mode"
 fi
 
-# --------------------------------------------------------------------------
-# Case 5 — <sandbox> --list ≡ --list <sandbox> (position-independent grammar)
-# --------------------------------------------------------------------------
 echo "== Case 5: <sandbox> --list ≡ --list <sandbox> =="
 sentinel5="$sb4/list5.sentinel"
 
@@ -229,7 +205,6 @@ else
   fail "<sandbox> --list: sentinel present — suite executed"
 fi
 
-# Both forms must produce identical output
 if [ "$out4" = "$out5" ]; then
   pass "--list <sandbox> and <sandbox> --list produce identical output"
 else
@@ -241,11 +216,6 @@ fi
 rm -rf "$sb4"
 fi
 
-# --------------------------------------------------------------------------
-# Case 6 — trailing-slash scan-root: --skip-extra still matches (not un-skipped)
-# Regression for: run-shell-tests.sh scripts/ emitting scripts//test-foo.sh which
-# breaks the relpath strip, causing every SKIP entry to be missed.
-# --------------------------------------------------------------------------
 echo "== Case 6: trailing-slash scan-root does not un-skip --skip-extra entries =="
 sb6=$(mktemp -d "${TMPDIR:-/tmp}/rst-case6.XXXXXX") || { fail "6: mktemp failed"; sb6=""; }
 if [ -n "$sb6" ]; then
@@ -262,7 +232,6 @@ SHEOF
 chmod +x "$sb6/test-pass.sh" "$sb6/test-skipme.sh"
 sentinel6="$sb6/skipme6.sentinel"
 
-# Pass the scan-root WITH a trailing slash — this is the bug trigger.
 out6=$(bash "$RUNNER" "${sb6}/" --skip-extra test-skipme.sh 2>&1)
 rc6=$?
 
@@ -287,15 +256,8 @@ fi
 rm -rf "$sb6"
 fi
 
-# --------------------------------------------------------------------------
-# Case 7 — zero discovered suites must FAIL, not silently green.
-# A scan root that resolves to no runnable suite (a typo'd path, an empty dir)
-# used to print "OK: all 0 run suites passed" and exit 0 — a false green on a
-# process-integrity gate. The runner must exit non-zero when nothing ran.
-# --------------------------------------------------------------------------
 echo "== Case 7: zero discovered suites -> non-zero exit =="
 
-# 7a — non-existent scan root.
 out7a=$(bash "$RUNNER" no-such-directory-xyz 2>&1)
 rc7a=$?
 if [ "$rc7a" -ne 0 ]; then
@@ -304,7 +266,6 @@ else
   fail "non-existent scan root -> expected non-zero got 0; output: $out7a"
 fi
 
-# 7b — empty scan root (exists, but contains no test-*.sh).
 sb7=$(mktemp -d "${TMPDIR:-/tmp}/rst-case7.XXXXXX") || { fail "7: mktemp failed"; sb7=""; }
 if [ -n "$sb7" ]; then
 out7b=$(bash "$RUNNER" "$sb7" 2>&1)
@@ -316,9 +277,6 @@ else
 fi
 fi
 
-# 7c — --list of a zero-discovered root must ALSO fail (the discovered==0 guard
-# fires before the --list early exit); listing an empty plan and exiting 0 is
-# the same false-green footgun.
 out7c=$(bash "$RUNNER" --list no-such-directory-xyz 2>&1)
 rc7c=$?
 if [ "$rc7c" -ne 0 ]; then
@@ -338,18 +296,9 @@ fi
 rm -rf "$sb7"
 fi
 
-# --------------------------------------------------------------------------
-# Case 8 — discovery error masked by a partial result.
-# A `find` that emits at least one suite and THEN exits non-zero (unreadable
-# subtree, I/O error) used to slip past: the emitted suite ran, ran>0, and the
-# zero-suite guard passed → green on an incomplete scan. The runner must fail
-# when discovery itself errored, even though a suite ran.
-# --------------------------------------------------------------------------
 echo "== Case 8: find discovery error -> non-zero exit =="
 sb8=$(mktemp -d "${TMPDIR:-/tmp}/rst-case8.XXXXXX") || { fail "8: mktemp failed"; sb8=""; }
 fakebin=$(mktemp -d "${TMPDIR:-/tmp}/rst-case8-fakebin.XXXXXX") || { fail "8: mktemp failed (fake find fixture)"; fakebin=""; }
-# A lone successful allocation is cleaned up here rather than leaked when its
-# paired mktemp fails and the combined guard below skips the case body.
 [ -n "$sb8" ] && [ -z "$fakebin" ] && { rm -rf "$sb8"; sb8=""; }
 [ -z "$sb8" ] && [ -n "$fakebin" ] && { rm -rf "$fakebin"; fakebin=""; }
 if [ -n "$sb8" ] && [ -n "$fakebin" ]; then
@@ -358,7 +307,6 @@ cat > "$sb8/test-pass.sh" <<'SHEOF'
 exit 0
 SHEOF
 chmod +x "$sb8/test-pass.sh"
-# Fake `find` on PATH: prints one real suite path, then exits non-zero.
 cat > "$fakebin/find" <<SHEOF
 #!/usr/bin/env bash
 printf '%s\n' "$sb8/test-pass.sh"
@@ -376,11 +324,6 @@ fi
 rm -rf "$sb8" "$fakebin"
 fi
 
-# --------------------------------------------------------------------------
-# Case 9 — sort discovery-stage error masked by a partial result.
-# Mirror of Case 8 for the second discovery stage: a `sort` that
-# emits one suite and THEN exits non-zero must fail the runner, not green.
-# --------------------------------------------------------------------------
 echo "== Case 9: sort discovery error -> non-zero exit =="
 sb9=$(mktemp -d "${TMPDIR:-/tmp}/rst-case9.XXXXXX") || { fail "9: mktemp failed"; sb9=""; }
 fakebin9=$(mktemp -d "${TMPDIR:-/tmp}/rst-case9-fakebin.XXXXXX") || { fail "9: mktemp failed (fake sort fixture)"; fakebin9=""; }
@@ -392,7 +335,6 @@ cat > "$sb9/test-pass.sh" <<'SHEOF'
 exit 0
 SHEOF
 chmod +x "$sb9/test-pass.sh"
-# Fake `sort` on PATH: prints one real suite path, then exits non-zero.
 cat > "$fakebin9/sort" <<SHEOF
 #!/usr/bin/env bash
 printf '%s\n' "$sb9/test-pass.sh"
@@ -410,12 +352,6 @@ fi
 rm -rf "$sb9" "$fakebin9"
 fi
 
-# --------------------------------------------------------------------------
-# Case 10 — all-skipped EXECUTION root must fail (ran==0), but --list of the
-# same root must SUCCEED. Suites were discovered (discovered>0),
-# so this is distinct from the empty-root case: the execution path enforces
-# run>0, while --list legitimately prints the skip plan and exits 0.
-# --------------------------------------------------------------------------
 echo "== Case 10: all-skipped root -> execution fails, --list succeeds =="
 sb10=$(mktemp -d "${TMPDIR:-/tmp}/rst-case10.XXXXXX") || { fail "10: mktemp failed"; sb10=""; }
 if [ -n "$sb10" ]; then
@@ -443,19 +379,6 @@ fi
 rm -rf "$sb10"
 fi
 
-# --------------------------------------------------------------------------
-# Case 11 — known slow suites get path-specific budgets unless the operator
-# supplies an explicit global SUITE_TIMEOUT. A sleep stub records
-# the watchdog delay without waiting for it; the suite exits before the stub's
-# real sleep completes, so the runner cancels the watchdog normally.
-#
-# This sandbox's fixture path (scripts/handover/test-arm-resume-identity.sh)
-# happens to match a production SUITE_TIER_DEFAULT entry, and tier_lookup's
-# fix (r2 codex-1) now makes that match land on a subtree scan like this
-# one's. `env -u SUITE_TIER_MODE` throughout keeps that fixture from being
-# tier-skipped under an inherited SUITE_TIER_MODE=fast/extended, the same
-# inheritance hole Case 14a closes.
-# --------------------------------------------------------------------------
 echo "== Case 11: known slow suite budget and explicit override =="
 sb11=$(mktemp -d -t himmel-suite-budget.XXXXXX) || { fail "11: mktemp failed"; sb11=""; }
 if [ -n "$sb11" ]; then
@@ -472,7 +395,6 @@ command -p sleep 5
 SHEOF
 chmod +x "$sb11/scripts/handover/test-arm-resume-identity.sh" "$sb11/bin/sleep"
 
-# The runner doubles every Darwin cap that has no row of its own.
 want11=2350; [ "$(uname -s)" != "Darwin" ] || want11=4700
 SLEEP_LOG="$sb11/default-timeout.log" PATH="$sb11/bin:$PATH" \
   env -u SUITE_TIMEOUT -u SUITE_TIER_MODE bash "$RUNNER" "$sb11/scripts" >/dev/null 2>&1
@@ -491,10 +413,6 @@ if [ "$rc11b" -eq 0 ] && [ "$(cat "$sb11/explicit-timeout.log" 2>/dev/null)" = "
 else
   fail "explicit timeout override: rc=$rc11b recorded=$(cat "$sb11/explicit-timeout.log" 2>/dev/null) (want rc=0, 7)"
 fi
-# A MALFORMED SUITE_TIMEOUT must not count as an explicit global override.
-# Presence-only detection let an empty / zero /
-# non-numeric value pin every suite to the 180s fallback, which is precisely
-# the rc=124 failure the path-specific budgets exist to prevent.
 for bad in '' '0' 'abc'; do
   log11="$sb11/bad-${bad:-empty}.log"
   SLEEP_LOG="$log11" PATH="$sb11/bin:$PATH" SUITE_TIMEOUT="$bad" \
@@ -509,30 +427,10 @@ done
 rm -rf "$sb11"
 fi
 
-# --------------------------------------------------------------------------
-# Case 12 — conditional-suite filter.
-#   a. flag absent           -> conditional suite RUNS (filter inert)
-#   b. flag + matching change-> conditional suite RUNS
-#   c. flag + no match       -> conditional suite SKIPped with the reason
-#   d. bad ref               -> fail-open: NOTE printed, every suite runs
-# The changed-set the runner diffs against is the REAL repo (it cds to its own
-# REPO_ROOT), so b/c drive it through a fake `git` on PATH that emits a
-# controlled `diff --name-only` -- the same faking idiom cases 8/9/11 use for
-# find/sort/sleep. Only the runner's two changed-set calls hit it; the stub
-# suites call no git. The production SUITE_CONDITIONAL table is empty, so the
-# cases drive the filter through the SUITE_CONDITIONAL env override (the same
-# seam SUITE_TIER and SUITE_REQUIRE_TOOL expose) with scripts/test-cond.sh.
-# --------------------------------------------------------------------------
 echo "== Case 12: conditional-suite filter (--changed-since) =="
 COND12='scripts/test-cond.sh  ^scripts/cond-trigger\.sh$  # injected conditional entry'
 
-# The fixtures live under $1/scripts/ and the runner is pointed at that dir,
-# because the built-in table entries are repo-root-relative
-# ("scripts/test-cond.sh"). A flat sandbox would not match them and
-# the case would silently stop exercising the production table.
-# The nested namesake is the collision control: same basename, different
-# directory, so it must NOT inherit the conditional rule.
-mk_cond_sandbox() {  # $1 = sandbox dir; test-pass.sh + the prop stub + a namesake
+mk_cond_sandbox() {
   mkdir -p "$1/scripts/nested"
   cat > "$1/scripts/test-pass.sh" <<'SHEOF'
 #!/usr/bin/env bash
@@ -552,10 +450,6 @@ SHEOF
            "$1/scripts/nested/test-cond.sh"
 }
 
-# Fake `git`: emits a controlled `diff --name-only` (contents of $GIT_FAKE_DIFF)
-# and an empty untracked set, so the runner's changed_set is deterministic
-# regardless of the real worktree's dirty state. Exits 0 for both so the
-# runner's fail-open `&&` chain resolves to "filter active".
 fakebin12=$(mktemp -d "${TMPDIR:-/tmp}/rst-case12-fakebin.XXXXXX") || { fail "12: mktemp failed (fake git fixture)"; fakebin12=""; }
 if [ -n "$fakebin12" ]; then
 cat > "$fakebin12/git" <<'SHEOF'
@@ -585,7 +479,6 @@ exit 0
 SHEOF
 chmod +x "$fakebin12/git"
 
-# 12a — flag absent: conditional suite RUNS (filter is inert without the flag).
 sb12a=$(mktemp -d "${TMPDIR:-/tmp}/rst-case12a.XXXXXX") || { fail "12a: mktemp failed"; sb12a=""; }
 if [ -n "$sb12a" ]; then
 mk_cond_sandbox "$sb12a"
@@ -599,7 +492,6 @@ fi
 rm -rf "$sb12a"
 fi
 
-# 12b — flag + matching change (a propagation path): conditional suite RUNS.
 sb12b=$(mktemp -d "${TMPDIR:-/tmp}/rst-case12b.XXXXXX") || { fail "12b: mktemp failed"; sb12b=""; }
 if [ -n "$sb12b" ]; then
 mk_cond_sandbox "$sb12b"
@@ -614,8 +506,6 @@ fi
 rm -rf "$sb12b"
 fi
 
-# 12c — flag + NO matching change: conditional suite SKIPped with the reason.
-# A real path that does NOT match the propagation ERE.
 sb12c=$(mktemp -d "${TMPDIR:-/tmp}/rst-case12c.XXXXXX") || { fail "12c: mktemp failed"; sb12c=""; }
 if [ -n "$sb12c" ]; then
 mk_cond_sandbox "$sb12c"
@@ -627,11 +517,6 @@ if [ "$rc12c" -eq 0 ] && [ ! -f "$sentinel12c" ] && grepq "$out12c" "conditional
 else
   fail "12c: expected SKIP with reason; rc=$rc12c sentinel=$([ -f "$sentinel12c" ] && echo yes || echo no); out: $out12c"
 fi
-# Collision control: scripts/nested/test-cond.sh
-# shares its BASENAME with the SUITE_CONDITIONAL entry but is a different
-# suite, so it must RUN even while the injected entry is conditional-skipped. An
-# under-qualified entry would suffix-match it and silently withhold an
-# unrelated suite from the run.
 if [ -f "$sb12c/scripts/namesake-ran.sentinel" ]; then
   pass "12c: the nested same-basename suite still RAN — the conditional entry did not suffix-match it"
 else
@@ -640,7 +525,6 @@ fi
 rm -rf "$sb12c"
 fi
 
-# 12d — bad ref: fail-open (REAL git, no fake). NOTE printed, every suite runs.
 sb12d=$(mktemp -d "${TMPDIR:-/tmp}/rst-case12d.XXXXXX") || { fail "12d: mktemp failed"; sb12d=""; }
 if [ -n "$sb12d" ]; then
 mk_cond_sandbox "$sb12d"
@@ -654,16 +538,6 @@ fi
 rm -rf "$sb12d"
 fi
 
-# 12e — option-shaped value (--changed-since --exit-code): MUST fail-open, never
-# silently skip. A raw --changed-since value interpolated into `git diff` is
-# parsed by git as an OPTION, not a ref: `git diff --name-only --exit-code` on a
-# clean tree SUCCEEDS with EMPTY output, which (pre-fix) set
-# conditional_filter_active=1 over an empty changed_set and skipped every
-# conditional suite — a false green, the inverse of the fail-open contract.
-# The fake `git` makes that clean-tree condition deterministic: rev-parse fails
-# (an option is not a commit) so the FIXED runner fails-open, while `diff` with
-# no GIT_FAKE_DIFF returns empty+success, the exact state that fooled the
-# UNFIXED runner. No GIT_FAKE_DIFF is set on purpose.
 sb12e=$(mktemp -d "${TMPDIR:-/tmp}/rst-case12e.XXXXXX") || { fail "12e: mktemp failed"; sb12e=""; }
 if [ -n "$sb12e" ]; then
 mk_cond_sandbox "$sb12e"
@@ -680,17 +554,9 @@ fi
 rm -rf "$fakebin12"
 fi
 
-# --------------------------------------------------------------------------
-# Case 13 — capability-conditional suites / SUITE_REQUIRE_TOOL.
-#   a. env override with a guaranteed-absent tool: the skip branch asserted
-#      deterministically on EVERY host, including ones that have pwsh.
-#   b. --list reflects the same disposition in the plan.
-# --------------------------------------------------------------------------
 echo "== Case 13: capability-conditional suites (SUITE_REQUIRE_TOOL) =="
 
-# Same scripts/ layer as mk_cond_sandbox, and for the same reason: the built-in
-# SUITE_REQUIRE_TOOL entry is repo-root-relative.
-mk_cap_sandbox() {  # $1 = sandbox dir; test-pass.sh + the capability-suite stub
+mk_cap_sandbox() {
   mkdir -p "$1/scripts"
   cat > "$1/scripts/test-pass.sh" <<'SHEOF'
 #!/usr/bin/env bash
@@ -704,8 +570,6 @@ SHEOF
   chmod +x "$1/scripts/test-pass.sh" "$1/scripts/test-cap-tool.sh"
 }
 
-# 13b — deterministic skip branch: a tool that cannot exist, injected via the
-# env override the runner exposes for exactly this.
 sb13b=$(mktemp -d "${TMPDIR:-/tmp}/rst-case13b.XXXXXX") || { fail "13b: mktemp failed"; sb13b=""; }
 if [ -n "$sb13b" ]; then
 mk_cap_sandbox "$sb13b"
@@ -718,7 +582,6 @@ else
   fail "13b: expected loud capability skip; rc=$rc13b sentinel=$([ -f "$sentinel13b" ] && echo yes || echo no); out: $out13b"
 fi
 
-# 13c — --list shows the capability skip in the plan (inspection without run).
 out13c=$(SUITE_REQUIRE_TOOL="test-cap-tool.sh  himmel-no-such-tool-1792  # deterministic absent-tool stub" \
   bash "$RUNNER" --list "$sb13b/scripts" 2>&1); rc13c=$?
 if [ "$rc13c" -eq 0 ] && grepq "$out13c" "capability:"; then
@@ -729,7 +592,6 @@ fi
 rm -rf "$sb13b"
 fi
 
-# Darwin corpus coverage must not become a green capability skip.
 sb13d=$(mktemp -d "${TMPDIR:-/tmp}/rst-case13d.XXXXXX") || { fail "13d: mktemp failed"; sb13d=""; }
 if [ -n "$sb13d" ]; then
 mkdir -p "$sb13d/bin" "$sb13d/scripts/lib" "$sb13d/scripts/eval/guard-corpus" "$sb13d/scripts/hooks"
@@ -741,8 +603,6 @@ for suite in lib/test-sandbox-run.sh eval/guard-corpus/test-guard-corpus.sh hook
   chmod +x "$sb13d/scripts/$suite"
 done
 chmod +x "$sb13d/bin/uname" "$sb13d/bin/sandbox-exec"
-# Keep bwrap and host sandbox-exec absent from the PATH fixture. All ordinary
-# runner dependencies remain real; only uname and the OS capability are fake.
 for tool in awk basename bash cat chmod cp cut date dirname env find flock git grep \
     head hostname mkdir mktemp mv node npm perl pgrep ps python3 readlink realpath rm rmdir sed sh \
     sha256sum sha1sum md5sum cksum sleep sort stat tail timeout tr uname uniq wc xargs; do
@@ -762,16 +622,9 @@ else fail "13e: missing Darwin sandbox green-washed: rc=$rc13e out: $out13e"; fi
 rm -rf "$sb13d"
 fi
 
-# 13f — the two real-pre-commit integration suites are in the
-# built-in table: with pre-commit off PATH they are [SKIP]ped loudly by the
-# runner, not run and reported PASS after their own `exit 0` guard; with a
-# pre-commit on PATH they RUN. The sandbox PATH carries every runner
-# dependency but pre-commit, so the verdict cannot depend on this host.
 sb13f=$(mktemp -d "${TMPDIR:-/tmp}/rst-case13f.XXXXXX") || { fail "13f: mktemp failed"; sb13f=""; }
 if [ -n "$sb13f" ]; then
 mkdir -p "$sb13f/bin" "$sb13f/scripts/hooks"
-# An all-skipped scan root is refused as a false green, so one plain passing
-# suite keeps the run well-formed.
 printf '#!/usr/bin/env bash\nexit 0\n' > "$sb13f/scripts/test-pass.sh"
 chmod +x "$sb13f/scripts/test-pass.sh"
 for suite in test-check-cr-before-push-precommit.sh test-check-commit-msg-precommit.sh; do
@@ -805,11 +658,6 @@ fi
 rm -rf "$sb13f"
 fi
 
-# 13g — the sweep rows (gitleaks, flock, node, jq x6) are each
-# pinned behaviourally: with the row's tool off PATH the suite is
-# [SKIPped loudly with `capability: <tool> not on PATH` and never executed. One
-# sandbox per tool holds every suite that tool gates; the PATH carries every
-# runner dependency except that tool, so the verdict cannot depend on this host.
 sweep13g_rows="
 gitleaks scripts/guardrails/test-gitleaks-retired-org.sh
 flock scripts/handover/chief-kit/test-worker-doc-lock.sh
@@ -854,18 +702,9 @@ for tool13g in gitleaks flock node jq; do
   rm -rf "$sb13g"
 done
 
-# --------------------------------------------------------------------------
-# Case 14: tier suites / SUITE_TIER + SUITE_TIER_MODE.
-#   The production SUITE_TIER table now carries four extended entries (Task
-#   6), but every case here still drives the filter through the SUITE_TIER
-#   env override — the same seam SUITE_REQUIRE_TOOL already exposes for its
-#   own self-test — so the mechanism is exercised without touching production.
-#   Precedence under test: SKIP_LIST -> tier -> SUITE_CONDITIONAL ->
-#   SUITE_REQUIRE_TOOL (r2 F12).
-# --------------------------------------------------------------------------
 echo "== Case 14: tier suites (SUITE_TIER / SUITE_TIER_MODE) =="
 
-mk_tier_sandbox() {  # $1 = sandbox dir; an unlisted suite + one extended-tier suite
+mk_tier_sandbox() {
   mkdir -p "$1"
   cat > "$1/test-pass.sh" <<'SHEOF'
 #!/usr/bin/env bash
@@ -879,12 +718,8 @@ exit 0
 SHEOF
   chmod +x "$1/test-pass.sh" "$1/test-tier-extended.sh"
 }
-TIER_FIXTURE='test-tier-extended.sh  extended  # fixture: HIMMEL-2120 tier test'
+TIER_FIXTURE='test-tier-extended.sh  extended  # fixture: tier test'
 
-# 14a — mode unset: byte-identical to no filter, both suites run. `env -u`
-# (same idiom as Case 11's SUITE_TIMEOUT isolation) so a SUITE_TIER_MODE
-# inherited from the launching shell (e.g. a run under SUITE_TIER_MODE=fast)
-# can't masquerade as "unset" and break this case.
 sb14a=$(mktemp -d "${TMPDIR:-/tmp}/himmel-tier-14a.XXXXXX") || { fail "14a: mktemp failed"; sb14a=""; }
 if [ -n "$sb14a" ]; then
 mk_tier_sandbox "$sb14a"
@@ -897,7 +732,6 @@ fi
 rm -rf "$sb14a"
 fi
 
-# 14b — mode=all: same as unset, both run.
 sb14b=$(mktemp -d "${TMPDIR:-/tmp}/himmel-tier-14b.XXXXXX") || { fail "14b: mktemp failed"; sb14b=""; }
 if [ -n "$sb14b" ]; then
 mk_tier_sandbox "$sb14b"
@@ -910,8 +744,6 @@ fi
 rm -rf "$sb14b"
 fi
 
-# 14c — mode=fast: extended-listed suite SKIPped loudly; the unlisted suite
-# still runs (also covers "unlisted suite runs in fast" from the brief).
 sb14c=$(mktemp -d "${TMPDIR:-/tmp}/himmel-tier-14c.XXXXXX") || { fail "14c: mktemp failed"; sb14c=""; }
 if [ -n "$sb14c" ]; then
 mk_tier_sandbox "$sb14c"
@@ -925,8 +757,6 @@ fi
 rm -rf "$sb14c"
 fi
 
-# 14d — mode=extended: runs ONLY the extended-listed suite; the unlisted
-# suite is SKIPped.
 sb14d=$(mktemp -d "${TMPDIR:-/tmp}/himmel-tier-14d.XXXXXX") || { fail "14d: mktemp failed"; sb14d=""; }
 if [ -n "$sb14d" ]; then
 mk_tier_sandbox "$sb14d"
@@ -940,7 +770,6 @@ fi
 rm -rf "$sb14d"
 fi
 
-# 14e — invalid SUITE_TIER_MODE: loud error, exit 2.
 sb14e=$(mktemp -d "${TMPDIR:-/tmp}/himmel-tier-14e.XXXXXX") || { fail "14e: mktemp failed"; sb14e=""; }
 if [ -n "$sb14e" ]; then
 mk_tier_sandbox "$sb14e"
@@ -953,11 +782,6 @@ fi
 rm -rf "$sb14e"
 fi
 
-# 14f — composition (r2 F12): a suite both extended-listed AND SKIP_LISTed
-# never runs, even in mode=all where the tier table alone (with no mode
-# narrowing anything) would otherwise let it run — isolates that SKIP_LIST
-# wins independent of SUITE_TIER_MODE. The sandbox's unlisted test-pass.sh
-# still runs under mode=all, so ran>0 and rc stays 0.
 sb14f=$(mktemp -d "${TMPDIR:-/tmp}/himmel-tier-14f.XXXXXX") || { fail "14f: mktemp failed"; sb14f=""; }
 if [ -n "$sb14f" ]; then
 mk_tier_sandbox "$sb14f"
@@ -972,13 +796,6 @@ fi
 rm -rf "$sb14f"
 fi
 
-# 14g — composition (r2 F12): an extended-listed suite whose required tool is
-# absent still loud-skips ON THE TOOL in extended mode — proves tier is
-# checked BEFORE SUITE_REQUIRE_TOOL (the suite clears the tier gate, then
-# hits the capability gate), not that tier alone decided it. A second
-# extended-listed, tool-satisfied suite keeps ran>0 in mode=extended (where
-# the sandbox's unlisted test-pass.sh is itself tier-skipped), so a passing
-# run here is evidence of the composition, not an all-skipped sandbox.
 sb14g=$(mktemp -d "${TMPDIR:-/tmp}/himmel-tier-14g.XXXXXX") || { fail "14g: mktemp failed"; sb14g=""; }
 if [ -n "$sb14g" ]; then
 mk_tier_sandbox "$sb14g"
@@ -1002,19 +819,10 @@ fi
 rm -rf "$sb14g"
 fi
 
-# 14h — subtree scan (r2 codex-1): the production SUITE_TIER table lists
-# repo-root-relative paths ("scripts/handover/..."), but a subtree scan (e.g.
-# `run-shell-tests.sh scripts/handover`) strips the scan root, so tier_lookup
-# receives just the bare filename. An exact-only match would silently miss
-# every listed suite here (verified against production: SUITE_TIER_MODE=fast
-# on a plain full scan ran all three extended-listed suites instead of
-# skipping them) and fail OPEN to the fast tier. Reproduce that shape with a
-# fixture: the suite lives under a subdirectory, the table lists it with that
-# subdirectory prefix, and the scan root IS the subdirectory.
 sb14h=$(mktemp -d "${TMPDIR:-/tmp}/himmel-tier-14h.XXXXXX") || { fail "14h: mktemp failed"; sb14h=""; }
 if [ -n "$sb14h" ]; then
 mkdir -p "$sb14h/sub"; mk_tier_sandbox "$sb14h/sub"
-tier14h='sub/test-tier-extended.sh  extended  # fixture: HIMMEL-2120 subtree-scan tier test'
+tier14h='sub/test-tier-extended.sh  extended  # fixture: subtree-scan tier test'
 out14h=$(SUITE_TIER="$tier14h" SUITE_TIER_MODE=fast bash "$RUNNER" "$sb14h/sub" 2>&1); rc14h=$?
 if [ "$rc14h" -eq 0 ] && [ -f "$sb14h/sub/pass-ran.sentinel" ] && [ ! -f "$sb14h/sub/tier-ran.sentinel" ] \
    && grepq "$out14h" "tier: extended (SUITE_TIER_MODE=fast)"; then
@@ -1025,14 +833,10 @@ fi
 rm -rf "$sb14h"
 fi
 
-# 14i — shared tail: an UNLISTED suite whose path merely ends in
-# a listed entry ("b/a/test-tier-extended.sh" vs entry "a/test-tier-extended.sh")
-# must not inherit the listed suite's tier. Only the exact scan-root-relative
-# spelling matches; a suffix match would skip the namesake in fast mode.
 sb14i=$(mktemp -d "${TMPDIR:-/tmp}/himmel-tier-14i.XXXXXX") || { fail "14i: mktemp failed"; sb14i=""; }
 if [ -n "$sb14i" ]; then
 mkdir -p "$sb14i/a" "$sb14i/b/a"; mk_tier_sandbox "$sb14i/a"; mk_tier_sandbox "$sb14i/b/a"
-tier14i='a/test-tier-extended.sh  extended  # fixture: HIMMEL-2164 shared-tail tier test'
+tier14i='a/test-tier-extended.sh  extended  # fixture: shared-tail tier test'
 out14i=$(SUITE_TIER="$tier14i" SUITE_TIER_MODE=fast bash "$RUNNER" "$sb14i" 2>&1); rc14i=$?
 if [ "$rc14i" -eq 0 ] && [ ! -f "$sb14i/a/tier-ran.sentinel" ] && [ -f "$sb14i/b/a/tier-ran.sentinel" ]; then
   pass "14i: only the exactly-listed suite is extended-tier; a namesake sharing the path tail still runs in fast mode"
@@ -1042,9 +846,6 @@ fi
 rm -rf "$sb14i"
 fi
 
-# 14j — control: the production table still classifies its four
-# extended-listed suites, in a full scan and in a subtree scan, and a listed
-# basename elsewhere is not swept in.
 out14j=$(env -u SUITE_TIER SUITE_TIER_MODE=fast bash "$RUNNER" --list scripts 2>&1); rc14j=$?
 out14k=$(env -u SUITE_TIER SUITE_TIER_MODE=fast bash "$RUNNER" --list scripts/handover 2>&1); rc14k=$?
 n14j=$(printf '%s\n' "$out14j" | grep -c 'tier: extended (SUITE_TIER_MODE=fast)')
@@ -1055,22 +856,9 @@ else
   fail "14j: expected 4 full / 3 subtree tier skips; rc=$rc14j/$rc14k got $n14j/$n14k"
 fi
 
-# --------------------------------------------------------------------------
-# Case 15 — docs-only fast lane.
-#   a. docs-only diff (every changed path *.md or under docs/) -> every suite
-#      [SKIP]ped, ran=0 reported as a genuine pass (exit 0), not the
-#      false-green refusal.
-#   b. mixed diff (one non-docs path among several docs paths) -> the fast
-#      lane does NOT fire; suites run as normal (--changed-since alone does
-#      not skip anything here, since neither fixture suite is SUITE_CONDITIONAL
-#      or SUITE_TIER-listed).
-#   c. empty diff (changed_set has no paths at all) -> not treated as
-#      docs-only; suites run as normal.
-# Same fake-`git` idiom as Case 12: only the runner's changed-set calls hit it.
-# --------------------------------------------------------------------------
 echo "== Case 15: docs-only fast lane (--changed-since) =="
 
-mk_docs_sandbox() {  # $1 = sandbox dir; two plain suites, no tier/conditional listing
+mk_docs_sandbox() {
   mkdir -p "$1"
   cat > "$1/test-pass.sh" <<'SHEOF'
 #!/usr/bin/env bash
@@ -1109,7 +897,6 @@ exit 0
 SHEOF
 chmod +x "$fakebin15/git"
 
-# 15a — docs-only diff: BOTH suites [SKIP]ped, exit 0, ran=0 reported as a pass.
 sb15a=$(mktemp -d "${TMPDIR:-/tmp}/rst-case15a.XXXXXX") || { fail "15a: mktemp failed"; sb15a=""; }
 if [ -n "$sb15a" ]; then
 mk_docs_sandbox "$sb15a"
@@ -1125,8 +912,6 @@ fi
 rm -rf "$sb15a"
 fi
 
-# 15b — mixed diff: one non-docs path among docs paths -> fast lane inert,
-# both suites run normally.
 sb15b=$(mktemp -d "${TMPDIR:-/tmp}/rst-case15b.XXXXXX") || { fail "15b: mktemp failed"; sb15b=""; }
 if [ -n "$sb15b" ]; then
 mk_docs_sandbox "$sb15b"
@@ -1141,8 +926,6 @@ fi
 rm -rf "$sb15b"
 fi
 
-# 15c — empty diff (no tracked or untracked paths at all): NOT docs-only —
-# nothing to base that claim on — so both suites run as normal.
 sb15c=$(mktemp -d "${TMPDIR:-/tmp}/rst-case15c.XXXXXX") || { fail "15c: mktemp failed"; sb15c=""; }
 if [ -n "$sb15c" ]; then
 mk_docs_sandbox "$sb15c"
@@ -1161,28 +944,12 @@ rm -rf "$fakebin15"
 fi
 
 
-# --------------------------------------------------------------------------
-# Case 2267 — _suite_timeout_for's timeout-table arms
-# (scripts/ci/test-suite-concurrency.sh, and
-# until it was split, this file's own 1200s arm) were new/revised on that branch
-# and had no assertion. Each arm uses a dual "path|*/path" pattern because the
-# real caller passes a scan-root-prefixed path (see the comment above
-# tier_lookup): a pattern that fails to match doesn't error, it silently
-# falls through to the 600s default and the suite gets killed mid-run same
-# as before -- worth a regression test on both forms.
-#
-# No established harness in this file sources the runner's internals in
-# isolation (Case 11 exercises _suite_timeout_for only indirectly, through a
-# full sandboxed run), so this pulls the function body verbatim out of
-# run-shell-tests.sh and sources it in a subshell -- the pragmatic fallback,
-# and much cheaper than a real suite run per assertion.
-# --------------------------------------------------------------------------
 echo "== Case 2267: _suite_timeout_for path-specific timeouts =="
 fn2267=$(awk '/^_suite_timeout_for\(\) \{/{f=1} f{print} f && /^}/{exit}' "$RUNNER")
 if [ -z "$fn2267" ]; then
   fail "2267: could not extract _suite_timeout_for() from $RUNNER"
 else
-  check_timeout_2267() {  # $1=suite path as passed to _suite_timeout_for; $2=expected timeout; $3=SUITE_TIER_MODE (default all)
+  check_timeout_2267() {
     local got
     # shellcheck disable=SC2034,SC2329 # SUITE_* and the uname stub are used by the eval-defined _suite_timeout_for, invisible to static analysis
     got=$(eval "$fn2267"; uname() { printf 'Linux\n'; }; SUITE_TIMEOUT=600; SUITE_TIMEOUT_EXPLICIT=''; SUITE_TIER_MODE="${3:-all}"; GUARD_CORPUS_TIER="${4:-}"; _suite_timeout_for "$1")
@@ -1192,7 +959,6 @@ else
       fail "2267: _suite_timeout_for '$1' (tier ${3:-all}) expected ${2}s got '$got'"
     fi
   }
-  # Adoption must not fall back to the 600s cap it hit in CI.
   check_timeout_2267 "scripts/test-adopt.sh" "1200"
   check_timeout_2267 "/repo/scripts/test-adopt.sh" "1200"
   check_timeout_2267 "scripts/ci/test-suite-concurrency.sh" "1500"
@@ -1201,10 +967,6 @@ else
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-chief-wait-pool.sh" "1250"
   check_timeout_2267 "scripts/handover/chief-kit/test-auto-go.sh" "1200"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-auto-go.sh" "1200"
-  # PR 4300 shard 3: every assertion passing, killed at 603s against the 600s
-  # default (CAP EXCEEDED); 508s on the ledger. 603s is a truncation floor, so
-  # 1200s is that x2 (the loaded-budget rule).
-  # test-ready-check.sh: 802s alone, killed at 1206s under CI load against the 600s default (loaded figure x2).
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check.sh" "2700"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check.sh" "2700"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-b.sh" "2700"
@@ -1219,15 +981,10 @@ else
   check_timeout_2267 "/repo/scripts/test-uninstall-b.sh" "1200"
   check_timeout_2267 "scripts/test-uninstall-c.sh" "600"
 
-  # Per-hook namespace/runtime inspection measured 1407s alone
-  # and 1434s with another suite (full replay, ~6x on CI). PR CI runs the fast
-  # subset (117s local) under a 1200s cap; the nightly keeps the full cap.
   check_timeout_2267 "scripts/eval/guard-corpus/test-guard-corpus.sh" "1800" fast
   check_timeout_2267 "/repo/scripts/eval/guard-corpus/test-guard-corpus.sh" "1800" fast
   check_timeout_2267 "scripts/eval/guard-corpus/test-guard-corpus.sh" "10800" all
   check_timeout_2267 "/repo/scripts/eval/guard-corpus/test-guard-corpus.sh" "10800"
-  # The nightly shards run tier all with GUARD_CORPUS_TIER=fast (the full replay lives in
-  # the guard-corpus-full job), so the subset cap applies there too.
   check_timeout_2267 "scripts/eval/guard-corpus/test-guard-corpus.sh" "1800" all fast
   check_timeout_2267 "scripts/hooks/test-block-destructive-commands-a.sh" "1200"
   check_timeout_2267 "/repo/scripts/hooks/test-block-destructive-commands-a.sh" "1200"
@@ -1236,30 +993,14 @@ else
   check_timeout_2267 "scripts/hooks/test-block-destructive-commands-d.sh" "1200"
   check_timeout_2267 "/repo/scripts/hooks/test-block-destructive-commands-d.sh" "1200"
 
-  # Nightly #843: the 1879 suite previously had no dedicated arm,
-  # so the 600s default killed it on every OS (603s on ubuntu). Its tier comment
-  # records 843s idle.
   check_timeout_2267 "scripts/handover/test-arm-resume-1879.sh" "1700"
   check_timeout_2267 "/repo/scripts/handover/test-arm-resume-1879.sh" "1700"
   check_timeout_2267 "scripts/handover/test-arm-resume-1879-b.sh" "1700"
   check_timeout_2267 "/repo/scripts/handover/test-arm-resume-1879-b.sh" "1700"
 
-  # The write-fence suite hit the 600s default twice on
-  # ubuntu CI (603s, CAP EXCEEDED, assertions passing).
   check_timeout_2267 "scripts/hooks/test-block-write-into-main-checkout.sh" "1200"
   check_timeout_2267 "/repo/scripts/hooks/test-block-write-into-main-checkout.sh" "1200"
 
-  # The third arm was this file's own 1200s budget,
-  # sized to a 712s measurement of the pre-split 3086-line suite. The split
-  # left six suites whose slowest is 114s, so every one of them falls under
-  # the 600s default with ~5x headroom -- and the arm is GONE rather than
-  # replaced by six smaller ones, because every entry in this table RAISES a
-  # budget (the lowest is 650) and an arm BELOW the default would tighten the
-  # cap and manufacture the exact false CAP EXCEEDED the table exists to
-  # delete. Asserted rather than merely deleted so that re-adding one is a
-  # deliberate act with a measurement behind it.
-  # (test-run-shell-tests.sh itself has a Linux arm and a Darwin arm: its rows
-  # are with the other per-OS arms below, on a stubbed uname.)
   for p2267 in test-run-shell-tests-timing \
                test-run-shell-tests-discovery \
                test-run-shell-tests-rotation \
@@ -1269,28 +1010,12 @@ else
     check_timeout_2267 "/repo/scripts/ci/$p2267.sh" "600"
   done
 
-  # A path in no arm at all still gets the default -- the control that keeps
-  # the six assertions above from passing merely because the case fell
-  # through for the wrong reason.
   check_timeout_2267 "scripts/ci/test-not-in-any-arm-2895.sh" "600"
 
-  # Ticket-cited pristine standalone figure: 799s, rc=0, genuine
-  # PASS (measured on overlord8, Windows/Git-Bash).
-  # A fresh scratch-HOME re-measurement here (Linux
-  # CachyOS, 2026-09-26, via scripts/lib/clean-sandbox.sh) completed in ~27s,
-  # rc=0, PASS -- the ~30x gap is Windows/Git-Bash node-spawn overhead on this
-  # heavily node-spawning suite (winpath/hermetic-path.sh throughout), not a
-  # suite hang or regression. This table has one shared value per suite
-  # across every platform, so it is sized for the slower one, matching this
-  # table's established convention (test-suite-concurrency.sh). 799 * 1.5 = 1198.5, rounded up to 1200.
   check_timeout_2267 "scripts/himmelctl/test/test-wizard-probes.sh" "1200"
   check_timeout_2267 "/repo/scripts/himmelctl/test/test-wizard-probes.sh" "1200"
 
-  # macOS cadence runs passed these two suites with every assertion green but past
-  # the table's cap: tier-replay 495s then 874s (run 39986815551; default 600),
-  # pr-check-rounds 1700s (arm 1200). Linux measures far lower, so the raise is a Darwin-only arm;
-  # the Linux caps stay put. uname is stubbed so the rows hold on every runner OS.
-  check_os_timeout_2267() {  # $1=uname -s answer; $2=suite path; $3=expected timeout
+  check_os_timeout_2267() {
     local got os_2267=$1
     # shellcheck disable=SC2034,SC2329 # SUITE_* and the uname stub are used by the eval-defined _suite_timeout_for
     got=$(eval "$fn2267"; uname() { printf '%s\n' "$os_2267"; }; SUITE_TIMEOUT=600; SUITE_TIMEOUT_EXPLICIT=''; SUITE_TIER_MODE=all; GUARD_CORPUS_TIER=''; _suite_timeout_for "$2")
@@ -1312,26 +1037,14 @@ else
   check_os_timeout_2267 Linux "/repo/scripts/cr/test-pr-check-rounds-c.sh" "1200"
   check_os_timeout_2267 Darwin "scripts/cr/test-pr-check-rounds-b.sh" "3400"
   check_os_timeout_2267 Darwin "/repo/scripts/cr/test-pr-check-rounds-c.sh" "3400"
-  # The core file of the split family: every assertion green but killed at 603s
-  # on both attempts of macOS run 40408566333 (129s on the Linux ledger, so the
-  # last case was still pending). Its five siblings measured under the cap there
-  # or are unmeasured on macOS, so they keep the default.
-  # Linux CI killed it at 603s with 129s on the ledger (main run 40441105007, PR
-  # 4021 job 121981449917), a 4.7x loaded-runner factor; 1500s is the 603s x 2.5.
   check_os_timeout_2267 Linux "scripts/ci/test-run-shell-tests.sh" "1500"
   check_os_timeout_2267 Linux "/repo/scripts/ci/test-run-shell-tests.sh" "1500"
-  # A suite in no Darwin outlier row gets the Linux cap times the
-  # Darwin multiplier (2), so the per-suite Darwin rows no longer pile up.
   check_os_timeout_2267 Darwin "scripts/ci/test-run-shell-tests.sh" "3000"
   check_os_timeout_2267 Darwin "/repo/scripts/ci/test-run-shell-tests.sh" "3000"
   check_os_timeout_2267 Darwin "scripts/ci/test-run-shell-tests-timing.sh" "1200"
-  # macOS run 40664974972 killed it at 1803s against its own 1800s Darwin row, so
-  # it stays an outlier row (x2 of that cap); Linux keeps the default.
   check_os_timeout_2267 Linux "scripts/hooks/test-block-edit-live-settings.sh" "600"
   check_os_timeout_2267 Darwin "scripts/hooks/test-block-edit-live-settings.sh" "3600"
   check_os_timeout_2267 Darwin "/repo/scripts/hooks/test-block-edit-live-settings.sh" "3600"
-  # The macOS suites dispatch at the 2x cap killed it at 1203s of 1200s, so it is
-  # an outlier row too; Linux keeps the default.
   check_os_timeout_2267 Linux "scripts/hooks/test-block-write-into-main-checkout-evaldata.sh" "600"
   check_os_timeout_2267 Darwin "scripts/hooks/test-block-write-into-main-checkout-evaldata.sh" "3600"
   check_os_timeout_2267 Darwin "/repo/scripts/hooks/test-block-write-into-main-checkout-evaldata.sh" "3600"
@@ -1347,7 +1060,6 @@ else
   check_os_timeout_2267 Darwin "/repo/scripts/test-adopt-features.sh" "2400"
   check_os_timeout_2267 Darwin "scripts/test-adopt.sh" "2400"
   check_os_timeout_2267 Darwin "scripts/ci/test-not-in-any-arm-2895.sh" "1200"
-  # Every non-outlier suite on Darwin is exactly 2x its Linux cap.
   for p2267 in scripts/test-adopt.sh scripts/test-adopt-features.sh scripts/test-himmel-doctor.sh \
                scripts/hooks/test-block-bare-qmd-query.sh scripts/hooks/test-block-primary-git-writes.sh \
                scripts/hooks/test-block-unresolved-cr-merge.sh scripts/hooks/test-block-destructive-commands-d.sh; do
@@ -1361,8 +1073,6 @@ else
       fail "2267: Darwin cap '${dar2267}' for '$p2267' is not 2x its Linux cap '${lin2267}'"
     fi
   done
-  # Run 40664974972 killed these at the cap with the seconds used below (the
-  # figures are copied from its log); the Darwin cap now clears each.
   for k2267 in "scripts/test-himmel-doctor.sh 604" "scripts/test-adopt-features.sh 1203" \
                "scripts/hooks/test-block-write-into-main-checkout-evaldata.sh 603" \
                "scripts/hooks/test-block-unresolved-cr-merge.sh 604" "scripts/hooks/test-block-primary-git-writes.sh 603" \
@@ -1377,7 +1087,6 @@ else
       fail "2267: Darwin cap '${cap2267}' for '$s2267' does not clear its 40664974972 kill at ${d2267}s"
     fi
   done
-  # Headroom: the Darwin cap clears the measured macOS duration by the loaded x2 rule.
   for m2267 in "scripts/ci/test-tier-replay.sh 874" "scripts/cr/test-pr-check-rounds.sh 1700" "scripts/ci/test-run-shell-tests.sh 911" \
                "scripts/hooks/test-block-write-into-main-checkout-evaldata.sh 1203"; do
     s2267=${m2267% *}; d2267=${m2267#* }
@@ -1391,12 +1100,6 @@ else
   done
 fi
 
-# --------------------------------------------------------------------------
-# Case 19 — --pr <N> / SUITE_REPORT_PR: the runner posts its
-# own SUMMARY block as a PR comment via a GH_CMD-stubbed `gh`, opt-in only,
-# best-effort (a post failure never changes the run's own exit code), and
-# never fires under --list.
-# --------------------------------------------------------------------------
 echo "== Case 19: --pr / SUITE_REPORT_PR after-report posting =="
 sb19=$(mktemp -d "${TMPDIR:-/tmp}/rst-case19.XXXXXX") || { fail "19: mktemp failed"; sb19=""; }
 if [ -n "$sb19" ]; then
@@ -1406,7 +1109,7 @@ exit 0
 SHEOF
 chmod +x "$sb19/test-pass.sh"
 
-mk_gh19() {  # mk_gh19 <path> <exit-code>
+mk_gh19() {
   cat > "$1" <<GHEOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >> "$sb19/gh.log"
@@ -1415,9 +1118,6 @@ GHEOF
   chmod +x "$1"
 }
 
-# 19a: --pr 77 posts, the argv carries both the PR number and the literal
-# SUMMARY block (passed via --body, so it lands in the stub's "\$*" too),
-# and the run's own exit code (0, all-pass) is unaffected.
 gh19a="$sb19/gh-19a"
 mk_gh19 "$gh19a" 0
 rm -f "$sb19/gh.log"
@@ -1433,7 +1133,6 @@ else
   fail "19a: --pr 77 -> rc=$rc19a gh.log='$gh19a_log' output: $out19a"
 fi
 
-# 19b: no --pr, no env -> gh is never invoked (never default-on).
 gh19b="$sb19/gh-19b"
 mk_gh19 "$gh19b" 0
 rm -f "$sb19/gh.log"
@@ -1445,7 +1144,6 @@ else
   fail "19b: expected gh untouched; rc=$rc19b gh.log='$(cat "$sb19/gh.log" 2>/dev/null)' output: $out19b"
 fi
 
-# 19c: SUITE_REPORT_PR env alone (no --pr flag) also posts.
 gh19c="$sb19/gh-19c"
 mk_gh19 "$gh19c" 0
 rm -f "$sb19/gh.log"
@@ -1457,8 +1155,6 @@ else
   fail "19c: expected a post to PR 88; rc=$rc19c gh.log='$(cat "$sb19/gh.log" 2>/dev/null)' output: $out19c"
 fi
 
-# 19d: gh pr comment fails -> best-effort, run's own exit code (0) unaffected,
-# a WARN is printed.
 gh19d="$sb19/gh-19d"
 mk_gh19 "$gh19d" 1
 rm -f "$sb19/gh.log"
@@ -1470,7 +1166,6 @@ else
   fail "19d: gh post failure -> rc=$rc19d output: $out19d"
 fi
 
-# 19e: --list never posts, even with --pr set.
 gh19e="$sb19/gh-19e"
 mk_gh19 "$gh19e" 0
 rm -f "$sb19/gh.log"
@@ -1482,10 +1177,6 @@ else
   fail "19e: expected gh untouched under --list; rc=$rc19e gh.log='$(cat "$sb19/gh.log" 2>/dev/null)' output: $out19e"
 fi
 
-# 19f: --pr with an option-looking value refuses instead of consuming it
-# — `--pr --list` used to eat
-# "--list" as the PR number, silently dropping the flag and later handing
-# the literal string "--list" to `gh pr comment`.
 gh19f="$sb19/gh-19f"
 mk_gh19 "$gh19f" 0
 rm -f "$sb19/gh.log"
@@ -1497,10 +1188,6 @@ else
   fail "19f: --pr --list -> rc=$rc19f gh.log='$(cat "$sb19/gh.log" 2>/dev/null)' output: $out19f"
 fi
 
-# 19g: SUITE_REPORT_PR gets the SAME validation as --pr:
-# the --pr flag validates inline, but
-# SUITE_REPORT_PR sets report_pr's default before that loop runs and used
-# to bypass it entirely.
 gh19g="$sb19/gh-19g"
 mk_gh19 "$gh19g" 0
 rm -f "$sb19/gh.log"
@@ -1512,12 +1199,6 @@ else
   fail "19g: SUITE_REPORT_PR='not-a-number' -> rc=$rc19g gh.log='$(cat "$sb19/gh.log" 2>/dev/null)' output: $out19g"
 fi
 
-# 19h: --changed-since alongside
-# --pr posts a CHANGED-SINCE marker line — base-status.sh must not read a
-# conditionally-filtered run as full scope coverage. Real git (this test
-# runs inside the worktree, a real repo) resolves "HEAD" fine; the fixture
-# suite isn't a registered conditional suite so it still runs either way —
-# only the posted marker line is under test here.
 gh19h="$sb19/gh-19h"
 mk_gh19 "$gh19h" 0
 rm -f "$sb19/gh.log"
@@ -1534,25 +1215,9 @@ rm -rf "$sb19"
 fi
 
 
-# --------------------------------------------------------------------------
-# Case 22 — --shard <i>/<n> partitions the run list.
-#
-# The shard split is what lets CI's shell-unit job fan out across a runner
-# matrix, so the property that has to hold is EXACTNESS, not "roughly even":
-# the union of shards 1..n must equal the unsharded run list and the shards
-# must be pairwise disjoint. Anything weaker silently drops suites off the
-# gate — the false-green class, reached through the parallelism
-# instead of through discovery.
-#
-# The split is taken AFTER SKIP_LIST/--skip-extra/tier/conditional/capability
-# filtering (22g pins that), so a host that skips a suite does not leave a
-# hole in one shard's share; and a shard that ends up running NOTHING is a
-# refusal, not a pass (22e) — except under the docs-only fast lane, where zero
-# is the whole corpus's honest answer (22f).
-# --------------------------------------------------------------------------
-echo "== Case 22 (HIMMEL-2872): --shard partitions the run list =="
+echo "== Case 22: --shard partitions the run list =="
 
-mk_shard_sandbox() {  # $1 = dir, $2 = count — test-s1.sh .. test-s<count>.sh
+mk_shard_sandbox() {
   mkdir -p "$1"
   local _i
   for _i in $(seq 1 "$2"); do
@@ -1565,15 +1230,8 @@ SHEOF
   done
 }
 
-# run_lines <output> — just the [RUN ] suite paths, one per line.
 run_lines() { grep -F '[RUN ] ' <<< "$1" | sed 's/^\[RUN \] //'; }
 
-# 22a — the union of --list --shard i/3 equals plain --list, pairwise disjoint.
-#
-# An unchecked mktemp -d here leaves the sandbox variable empty, and every
-# fixture write below then resolves against that empty path — the filesystem
-# root — instead of an isolated sandbox; fail (not a silent skip) is used so
-# a failed allocation reddens the suite rather than passing quietly.
 sb22a=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22a.XXXXXX") || { fail "22a: mktemp failed"; sb22a=""; }
 if [ -n "$sb22a" ]; then
 mk_shard_sandbox "$sb22a" 7
@@ -1590,7 +1248,6 @@ else
   fail "22a: partition broken; full='$full22a' s1='$s122a' s2='$s222a' s3='$s322a' dupes='$dupes22a'"
 fi
 
-# 22b — deterministic: the same shard planned twice is byte-identical.
 again22b=$(run_lines "$(bash "$RUNNER" --list --shard 2/3 "$sb22a" 2>&1)")
 if [ "$s222a" = "$again22b" ]; then
   pass "22b: --list --shard 2/3 is deterministic across invocations"
@@ -1598,7 +1255,6 @@ else
   fail "22b: shard 2/3 differed between runs; first='$s222a' second='$again22b'"
 fi
 
-# 22c — --shard 1/1 is inert: the same plan as no --shard at all.
 one22c=$(run_lines "$(bash "$RUNNER" --list --shard 1/1 "$sb22a" 2>&1)")
 if [ "$one22c" = "$full22a" ]; then
   pass "22c: --shard 1/1 plans exactly the unsharded run list"
@@ -1608,14 +1264,6 @@ fi
 rm -rf "$sb22a"
 fi
 
-# 22d — malformed values are REFUSED at rc 2 (the runner's "bad configuration
-# value" code, the same one an invalid SUITE_TIER_MODE takes), never silently
-# ignored: a typo'd shard spec that fell through to a full run would multiply
-# the CI bill by n and hide the misconfiguration behind a green. The three
-# oversized specs at the end are the RED control for the digit-length bound:
-# bash arithmetic wraps silently on 64-bit overflow (rc=0, no diagnostic), so
-# without that bound '1/18446744073709551618' converts to a valid-looking
-# '1/2' and quietly runs a partition nobody asked for.
 sb22d=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22d.XXXXXX") || { fail "22d: mktemp failed"; sb22d=""; }
 if [ -n "$sb22d" ]; then
 mk_shard_sandbox "$sb22d" 3
@@ -1628,7 +1276,6 @@ for spec22d in '0/3' '4/3' 'abc' '1/0' '1/2/3' '/3' '1/' '-1/3' '1/-3' 'x/y' '' 
     fail "22d: --shard '$spec22d' -> expected rc 2 with a --shard message, got rc=$rc22d; out: $out22d"
   fi
 done
-# ...and a missing argument entirely.
 out22d2=$(bash "$RUNNER" --list "$sb22d" --shard 2>&1); rc22d2=$?
 if [ "$rc22d2" -eq 2 ] && grepq "$out22d2" -F -- '--shard'; then
   pass "22d: --shard with no argument -> refused rc 2"
@@ -1638,10 +1285,6 @@ fi
 rm -rf "$sb22d"
 fi
 
-# 22e — a shard that is assigned NOTHING (ZERO suites) is a pass, not a refusal:
-# os-verify splits a short impacted list across a fixed shard
-# count, and a matrix cell with no suites must not turn the run red. It says so
-# explicitly, so a green cell is never silent about running nothing.
 sb22e=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22e.XXXXXX") || { fail "22e: mktemp failed"; sb22e=""; }
 if [ -n "$sb22e" ]; then
 mk_shard_sandbox "$sb22e" 2
@@ -1651,7 +1294,6 @@ if [ "$rc22e" -eq 0 ] && grepq "$out22e" -F '0 suites in this shard' && ! grepq 
 else
   fail "22e: expected exit 0 with '0 suites in this shard' for shard 3/3; rc=$rc22e out: $out22e"
 fi
-# The control: the two shards that DO get a suite still pass.
 out22e1=$(bash "$RUNNER" --shard 1/3 "$sb22e" 2>&1); rc22e1=$?
 out22e2=$(bash "$RUNNER" --shard 2/3 "$sb22e" 2>&1); rc22e2=$?
 if [ "$rc22e1" -eq 0 ] && [ "$rc22e2" -eq 0 ]; then
@@ -1662,16 +1304,6 @@ fi
 rm -rf "$sb22e"
 fi
 
-# 22f — the docs-only fast lane still reports a genuine pass PER SHARD. Every
-# shard legitimately runs zero suites there, so 22e's refusal must not fire.
-#
-# This case builds its OWN fake `git` rather than reaching for Case 15's
-# $fakebin15: that fixture is torn down at the end of Case 15, so a borrowed
-# PATH entry here contributes NOTHING, `command -v git` resolves to the real
-# system git, and the runner diffs the ACTUAL worktree instead of
-# $GIT_FAKE_DIFF — a "docs-only" case that quietly stops being docs-only the
-# moment the checkout has an uncommitted change. Fixtures stay local to the
-# case that reads them, exactly as this file's header says.
 sb22f=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22f.XXXXXX") || { fail "22f: mktemp failed"; sb22f=""; }
 fakebin22f=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22f-fakebin.XXXXXX") || { fail "22f: mktemp failed (fake git fixture)"; fakebin22f=""; }
 if [ -n "$sb22f" ] && [ -n "$fakebin22f" ]; then
@@ -1711,11 +1343,6 @@ done
 rm -rf "$sb22f" "$fakebin22f"
 fi
 
-# 22g — the split is taken AFTER the skip filters, not over raw discovery.
-# Five run-eligible suites (s2..s6) across 2 shards must land 3/2. The
-# discriminator is deliberate: a PRE-filter split of s1..s6 gives shard 1
-# {s1,s3,s5} -> {s3,s5} once s1 is skipped away, while the POST-filter split
-# this ticket specifies gives shard 1 {s2,s4,s6}.
 sb22g=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22g.XXXXXX") || { fail "22g: mktemp failed"; sb22g=""; }
 if [ -n "$sb22g" ]; then
 mk_shard_sandbox "$sb22g" 6
@@ -1728,8 +1355,6 @@ if [ "$g122g" = "$want1_22g" ] && [ "$g222g" = "$want2_22g" ]; then
 else
   fail "22g: expected shard1={s2,s4,s6} shard2={s3,s5} (post-filter); got shard1='$g122g' shard2='$g222g'"
 fi
-# The skipped suite is still REPORTED by every shard — a shard's log must not
-# look like the suite does not exist.
 skip22g=$(bash "$RUNNER" --list --skip-extra test-s1.sh --shard 2/2 "$sb22g" 2>&1)
 if grepq "$skip22g" -F 'test-s1.sh' && grepq "$skip22g" -F '[SKIP]'; then
   pass "22g: a skipped suite is still reported on a shard that was not assigned it"
@@ -1739,8 +1364,6 @@ fi
 rm -rf "$sb22g"
 fi
 
-# 22h — EXECUTION, not just planning: a shard runs only its own suites, and a
-# failure inside one shard reddens that shard alone.
 sb22h=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22h.XXXXXX") || { fail "22h: mktemp failed"; sb22h=""; }
 if [ -n "$sb22h" ]; then
 mk_shard_sandbox "$sb22h" 4
@@ -1750,7 +1373,6 @@ touch "${0%.sh}.sentinel"
 exit 1
 SHEOF
 chmod +x "$sb22h/test-s2.sh"
-# Sorted run list is s1,s2,s3,s4 -> shard 1/2 = {s1,s3}, shard 2/2 = {s2,s4}.
 out22h1=$(bash "$RUNNER" --shard 1/2 "$sb22h" 2>&1); rc22h1=$?
 ran22h1=$([ -f "$sb22h/test-s2.sentinel" ] && echo yes || echo no)
 rm -f "$sb22h"/*.sentinel
@@ -1766,32 +1388,8 @@ fi
 
 
 
-# Case 22-dur — --shard assignment is a duration-aware bin-pack.
-#
-# Round-robin balances by construction only when every
-# suite costs about the same. It does not: run 34408076490 put the corpus's
-# two heaviest suites (389s + 330s) on the same shard by modulo luck, so the
-# slowest shard took 18m23s against a 6.5m floor. The assignment is now a
-# greedy longest-first bin-pack over a committed duration ledger.
-#
-# What must NOT change is 22a/22g's exactness: the union of the shards is
-# still the unsharded run list and the shards are still pairwise disjoint.
-# Balance is an optimisation; exactness is the gate. So the ledger is
-# advisory in every direction — missing, empty or malformed falls back to
-# round-robin with a notice (22k) rather than failing the run, and a suite
-# the ledger has never heard of is assigned a default, never dropped (22j).
-#
-# The ledger is keyed by the suite path exactly as the runner PRINTS it,
-# which is also exactly what the regeneration command harvests from a job
-# log — so the keys cannot drift from the spelling they are matched against.
-# $SUITE_DURATIONS overrides the committed ledger; these cases use it to
-# supply fixtures and to point at paths that do not exist.
-# --------------------------------------------------------------------------
-echo "== Case 22-dur (HIMMEL-2894): --shard assigns by a duration bin-pack =="
+echo "== Case 22-dur: --shard assigns by a duration bin-pack =="
 
-# 22i — the discriminator. s1 and s3 are the two heaviest suites and share a
-# parity, so `i % 2` puts BOTH on shard 1 — the exact 18-minute shape the
-# measured run took. A longest-first bin-pack must separate them.
 sb22i=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22i.XXXXXX") || { fail "22i: mktemp failed"; sb22i=""; }
 if [ -n "$sb22i" ]; then
 mk_shard_sandbox "$sb22i" 6
@@ -1805,7 +1403,6 @@ led22i="$sb22i/durations.tsv"
   printf '%s/test-s6.sh\t1\n'   "$sb22i"; } > "$led22i"
 a22i=$(run_lines "$(SUITE_DURATIONS="$led22i" bash "$RUNNER" --list --shard 1/2 "$sb22i" 2>&1)")
 b22i=$(run_lines "$(SUITE_DURATIONS="$led22i" bash "$RUNNER" --list --shard 2/2 "$sb22i" 2>&1)")
-# "Together" is the failure: whichever shard holds s1 must not also hold s3.
 same22i=0
 if grepq "$a22i" -Fx "$sb22i/test-s1.sh" && grepq "$a22i" -Fx "$sb22i/test-s3.sh"; then same22i=1; fi
 if grepq "$b22i" -Fx "$sb22i/test-s1.sh" && grepq "$b22i" -Fx "$sb22i/test-s3.sh"; then same22i=1; fi
@@ -1815,9 +1412,7 @@ else
   fail "22i: expected the heaviest two split across shards; shard1='$a22i' shard2='$b22i'"
 fi
 
-# ...and the balance that split buys, stated as the property that motivated it:
-# the slower shard's predicted seconds must beat round-robin's 191s (s1+s3+s5).
-sum22i() {  # $1 = newline-separated suite paths -> their summed ledger seconds
+sum22i() {
   local _t=0 _p _s
   while IFS= read -r _p; do
     [ -n "$_p" ] || continue
@@ -1867,10 +1462,6 @@ fi
 rm -rf "$sb22a"
 fi
 
-# 22j — a suite the ledger has never heard of is still assigned to EXACTLY one
-# shard. A lookup miss that dropped the suite would take it off the gate while
-# every shard reported green — the false-green class reached through
-# the ledger. This ledger covers s1..s3 only; s4..s6 are misses.
 sb22j=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22j.XXXXXX") || { fail "22j: mktemp failed"; sb22j=""; }
 if [ -n "$sb22j" ]; then
 mk_shard_sandbox "$sb22j" 6
@@ -1899,20 +1490,9 @@ fi
 rm -rf "$sb22j"
 fi
 
-# 22k — the ledger is ADVISORY. Missing, empty and malformed all land on the
-# round-robin partition — byte-identical to what the runner planned
-# before the ledger existed — by two different routes that must be indistinguishable
-# from the outside. A MISSING ledger is the runner's one fallback: shell
-# builtins decide it off a committed file, so every shard reaches the same
-# verdict and says so once on stderr. A ledger that is present but carries no
-# parseable row is not a fallback at all — it packs, every suite takes the
-# median of nothing (floored to 1s), and a pack with all durations equal
-# degenerates exactly to `i % n`, which is 22a/22h's property. Either way a
-# missing optimisation must never fail a run or silently change the corpus.
 sb22k=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22k.XXXXXX") || { fail "22k: mktemp failed"; sb22k=""; }
 if [ -n "$sb22k" ]; then
 mk_shard_sandbox "$sb22k" 6
-# The round-robin partition for 6 suites over 2 shards, spelled out.
 rr1_22k=$(printf '%s/test-s1.sh\n%s/test-s3.sh\n%s/test-s5.sh' "$sb22k" "$sb22k" "$sb22k")
 rr2_22k=$(printf '%s/test-s2.sh\n%s/test-s4.sh\n%s/test-s6.sh' "$sb22k" "$sb22k" "$sb22k")
 empty22k="$sb22k/empty.tsv";  : > "$empty22k"
@@ -1929,10 +1509,6 @@ for led22k in "$miss22k" "$empty22k" "$bad22k"; do
     fail "22k: unusable ledger ($(basename "$led22k")) diverged; rc=$rc1_22k shard1='$(run_lines "$o1_22k")' shard2='$(run_lines "$o2_22k")' out1: $o1_22k"
   fi
 done
-# Only the MISSING ledger is the fallback, and only it announces itself. A
-# present-but-junk ledger reaches the same partition through the packer, so it
-# has nothing to announce — asserting the absence keeps the two routes honest
-# about which one actually ran.
 o1miss_22k=$(SUITE_DURATIONS="$miss22k" bash "$RUNNER" --list --shard 1/2 "$sb22k" 2>&1)
 o1bad_22k=$(SUITE_DURATIONS="$bad22k" bash "$RUNNER" --list --shard 1/2 "$sb22k" 2>&1)
 if grepq "$o1miss_22k" -F 'falling back to round-robin' \
@@ -1941,9 +1517,6 @@ if grepq "$o1miss_22k" -F 'falling back to round-robin' \
 else
   fail "22k: fallback notice misplaced; miss: $o1miss_22k --- bad: $o1bad_22k"
 fi
-# ...but it does not pack SILENTLY either. A committed ledger that parses zero
-# rows still yields the right corpus, so nothing fails — which is exactly how a
-# broken one would go unnoticed. One notice keeps it visible in the shard log.
 o1empty_22k=$(SUITE_DURATIONS="$empty22k" bash "$RUNNER" --list --shard 1/2 "$sb22k" 2>&1)
 if grepq "$o1bad_22k" -F 'parsed 0 rows' \
    && grepq "$o1empty_22k" -F 'parsed 0 rows' \
@@ -1955,10 +1528,6 @@ fi
 rm -rf "$sb22k"
 fi
 
-# 22l — 22a/22b's exactness and determinism properties, RE-ASSERTED under the
-# bin-pack with a real ledger in play. 22a runs without one; this is the same
-# contract on the path CI actually takes. The 389/330 pair is the measured
-# corpus's own shape, scaled down to a 7-suite sandbox.
 sb22l=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22l.XXXXXX") || { fail "22l: mktemp failed"; sb22l=""; }
 if [ -n "$sb22l" ]; then
 mk_shard_sandbox "$sb22l" 7
@@ -1987,9 +1556,6 @@ if [ "$s222l" = "$again22l" ]; then
 else
   fail "22l: shard 2/3 differed between runs; first='$s222l' second='$again22l'"
 fi
-# The heaviest suite is the whole of its shard: 389 > 330 + 12 + 7 + 3 + the
-# two ledger misses, so longest-first can never add a second suite to it. That
-# is the ticket's floor, expressed as a property rather than a wall clock.
 own22l=""
 for sh22l in "$s122l" "$s222l" "$s322l"; do
   if grepq "$sh22l" -Fx "$sb22l/test-s1.sh"; then own22l="$sh22l"; fi
@@ -2003,29 +1569,8 @@ rm -rf "$sb22l"
 fi
 
 
-# 22m–22p — the ONE guard, from four directions. The runner asks two questions
-# (is the ledger there? did the pack come out right?), and everything a tool
-# can do to the pack — die outright, exit early, emit half its output — has to
-# surface at the second one. These four cases each kill exactly ONE tool in the
-# join|sort|pack|verify chain and assert the same thing: rc != 0, an empty
-# assignment, and the single refusal message. Never a silent re-partition,
-# which is the false-green class this guard exists for.
-#
-# Each stub is keyed on a token unique to its target's own argv, so every other
-# sort and awk in the runner still execs the real tool:
-#   22m  sort -k1,1r   the pack sort            22o  awk 'load['   the packer
-#   22n  awk '%012d'   the join (and median)    22p  awk -v me=    the verify
-#
-# The unusable-LEDGER fallback (22k) is the opposite case and stays a fallback:
-# it is decided off a committed file by shell builtins, so every shard reaches
-# the same verdict and the round-robin partition it falls back to is exact
-# across the whole matrix. A tool dying is local to one runner, and a shard
-# recovering alone would run a partition none of its siblings shares.
-#
-# The single quotes in both writers are the point: those lines are the STUB's
-# source, so its own "$@" and "$_a" must survive into the file unexpanded.
 # shellcheck disable=SC2016
-rst_tool_stub() {  # $1 = dir to create in, $2 = tool name, $3 = argv token, $4 = the real tool
+rst_tool_stub() {
   mkdir -p "$1"
   { printf '#!/usr/bin/env bash\n'
     printf 'for _a in "$@"; do\n'
@@ -2035,10 +1580,6 @@ rst_tool_stub() {  # $1 = dir to create in, $2 = tool name, $3 = argv token, $4 
   chmod +x "$1/$2"
 }
 
-# One sandbox for all four. s1 (100s) against s3 (90s) plus four 1s suites
-# means the bin-pack puts s1 ALONE on shard 1, where round-robin would give it
-# s1, s3 and s5 — so "the guard did not fire and we silently fell back" and
-# "the guard did not fire and we packed correctly" cannot be confused.
 sb22m=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22m.XXXXXX") || { fail "22m: mktemp failed"; sb22m=""; }
 real_sort_22m=$(command -v sort)
 real_awk_22m=$(command -v awk)
@@ -2072,10 +1613,6 @@ for case22m in "m:the pack sort" "n:the join and its median" "o:the packer" "p:t
   fi
 done
 
-# The non-vacuity control: the SAME sandbox and ledger, no stub on PATH. If
-# this ever stopped bin-packing, all four cases above would pass for the wrong
-# reason. s1 alone on shard 1 is the bin-pack answer; round-robin's would be
-# s1, s3, s5.
 o22mc=$(SUITE_DURATIONS="$led22m" bash "$RUNNER" --list --shard 1/2 "$sb22m" 2>&1); rc22mc=$?
 if [ "$rc22mc" -eq 0 ] && [ "$(run_lines "$o22mc")" = "$sb22m/test-s1.sh" ]; then
   pass "22m-p: control — the same ledger and sandbox bin-pack normally with every tool working"
@@ -2085,16 +1622,6 @@ fi
 rm -rf "$sb22m"
 fi
 
-# 22q-22r — the ONE guard's other two directions. 22m-p each
-# kill a tool outright, so the plan comes out short and check 2 (completeness)
-# already catches it. These two let the join finish and emit a COMPLETE plan —
-# every eligible suite placed exactly once — so check 2 alone would pass them
-# silently; only folding the pipeline's own exit status and the bytes it
-# actually consumed into the same guard catches them. Same s1(100)/s3(90)
-# sandbox as 22m-p: the bin-pack answer is s1 ALONE on its shard, so anything
-# that starves s3 of its real duration (giving it the median instead) still
-# looks complete but is a DIFFERENT partition from what every sibling shard
-# would reach off the whole ledger — codex-1's exact false-green shape.
 sb22q=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22q.XXXXXX") || { fail "22q: mktemp failed"; sb22q=""; }
 real_awk_22q=$(command -v awk)
 if [ -n "$sb22q" ] && [ -n "$real_awk_22q" ]; then
@@ -2108,12 +1635,6 @@ led22q="$sb22q/durations.tsv"
   printf '%s/test-s5.sh\t1\n'   "$sb22q"
   printf '%s/test-s6.sh\t1\n'   "$sb22q"; } > "$led22q"
 
-# Keyed on the join awk's own '%012d' format string (22n's token), so sort and
-# the packer/verify awks still exec the real tool. It hands the join a 2-line
-# PREFIX of the ledger instead of the whole file — an ordinary, non-crashing
-# clean short read, not a tool dying.
-# The single quotes here are the point, same as rst_tool_stub above: this is
-# the STUB's source, so its own "$@"/"$_ledger" must survive unexpanded.
 mkdir -p "$sb22q/stub-q"
 # shellcheck disable=SC2016
 { printf '#!/usr/bin/env bash\n'
@@ -2142,10 +1663,6 @@ fi
 rm -rf "$sb22q"
 fi
 
-# 22r — the same join finishes normally (real awk, real output) but the
-# STUB itself exits non-zero once its END block has already printed. pipefail
-# is what surfaces this; completeness never sees it because the plan the join
-# emitted was whole.
 sb22r=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22r.XXXXXX") || { fail "22r: mktemp failed"; sb22r=""; }
 real_awk_22r=$(command -v awk)
 if [ -n "$sb22r" ] && [ -n "$real_awk_22r" ]; then
@@ -2184,10 +1701,6 @@ fi
 rm -rf "$sb22r"
 fi
 
-# 22s — the two new checks above change NOTHING about the normal path: the
-# same ledger and sandbox as 22l, no stub, byte-identical plan for two fixed
-# shard indices across repeated invocations. 22l's determinism property,
-# re-asserted with the bytes/rc bookkeeping now in the loop.
 sb22s=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22s.XXXXXX") || { fail "22s: mktemp failed"; sb22s=""; }
 if [ -n "$sb22s" ]; then
 mk_shard_sandbox "$sb22s" 7
@@ -2211,18 +1724,6 @@ fi
 rm -rf "$sb22s"
 fi
 
-# 22t (codex-2) — a ledger row naming a suite that no longer exists is still
-# ignored for ASSIGNMENT (it matches no eligible suite) but its duration
-# still enters the median unknown suites inherit, exactly as
-# docs/internals/testing.md states. Eligible: s1 (ledger 100s), s2/s3
-# (unknown -> median). Ledger also carries a row for test-s4.sh, which this
-# sandbox never creates — the deleted suite. Parsed durations are {100, 1};
-# sorted [1,100], median = vals[int((2+1)/2)] = vals[1] = 1. s2/s3 each
-# therefore weigh 1s, so longest-first packs s1 ALONE on its shard. Had the
-# deleted row been filtered out of the median (codex-2's bug) only {100}
-# would parse, median would be 100, and s2 or s3 would weigh as much as s1 —
-# pairing s1 with one of them instead. The placement is the number's proxy:
-# there is no other way to read a median out of --list.
 sb22t=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22t.XXXXXX") || { fail "22t: mktemp failed"; sb22t=""; }
 if [ -n "$sb22t" ]; then
 mk_shard_sandbox "$sb22t" 3
@@ -2256,9 +1757,6 @@ fi
 rm -rf "$sb22t"
 fi
 
-# 22u (codex-2) — a ledger whose LAST line has no trailing newline is still a
-# complete, whole file; the join's own +1-per-record byte accounting must not
-# charge that missing byte to the record it never had and refuse a clean read.
 sb22u=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22u.XXXXXX") || { fail "22u: mktemp failed"; sb22u=""; }
 if [ -n "$sb22u" ]; then
 mk_shard_sandbox "$sb22u" 3
@@ -2282,9 +1780,6 @@ fi
 rm -rf "$sb22u"
 fi
 
-# 22v (codex-1) — BSD/macOS wc right-pads a single -c count with leading
-# spaces; GNU coreutils never does. A stub standing in for that padding must
-# not desync the bytes-consumed comparison from a whole, matching read.
 sb22v=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22v.XXXXXX") || { fail "22v: mktemp failed"; sb22v=""; }
 real_wc_22v=$(command -v wc)
 if [ -n "$sb22v" ] && [ -n "$real_wc_22v" ]; then
@@ -2318,12 +1813,7 @@ fi
 rm -rf "$sb22v"
 fi
 
-# --------------------------------------------------------------------------
-# Case 23 — scan root `.` covers scripts/ + templates/ +
-# marketplace/. The CI shards ran `scripts` only, so ~65 suites under the
-# other two trees never gated a PR.
-# --------------------------------------------------------------------------
-echo "== Case 23 (HIMMEL-3193): scan root '.' covers scripts/ templates/ marketplace/ =="
+echo "== Case 23: scan root '.' covers scripts/ templates/ marketplace/ =="
 repo23=$(cd "$RST_FIXTURE_DIR/../.." && pwd)
 o23=$(cd "$repo23" && bash "$RUNNER" --list . 2>&1); rc23=$?
 if [ "$rc23" -eq 0 ]; then
@@ -2339,8 +1829,6 @@ for tree23 in scripts templates marketplace packaging; do
   fi
 done
 
-# Drift guard: every top-level tree that holds a tracked test-*.sh must be
-# covered by the include list, so a new tree cannot silently stay ungated.
 trees23=$(cd "$repo23" && git ls-files | grep -E '/test-[^/]*\.sh$' \
   | grep -v '/node_modules/' | grep -v '^archive/' | cut -d/ -f1 | sort -u)
 missing23=""
@@ -2353,20 +1841,12 @@ else
   fail "23c: trees with tracked suites but absent from --list .:${missing23:- (git ls-files found none)}"
 fi
 
-# Paths are repo-root-relative with no "./" prefix: the duration ledger and the
-# SKIP_LIST tables are keyed "scripts/...", so a "./scripts/..." find path
-# misses the ledger (every suite then packs at the median) and the shards
-# balance on nothing.
 if grepq "$o23" -E '^\[(RUN |SKIP)\] \./'; then
   fail "23d: --list . emits \"./\"-prefixed paths (ledger keys would all miss): $(grep -m1 -E '^\[(RUN |SKIP)\] \./' <<< "$o23")"
 else
   pass "23d: --list . paths are repo-root-relative (ledger-keyable)"
 fi
 
-# 23e: every quarantined templates/marketplace suite is a visible [SKIP] whose
-# reason names a ticket — never a silent drop. Zero
-# quarantined suites is valid: the last ones were un-quarantined, so the
-# check must not assume one exists.
 q23_ok() { [ -z "$1" ] || ! grep -qvE 'HIMMEL-[0-9]+' <<< "$1"; }
 q23=$(grep -E '^\[SKIP\] (marketplace|templates)/' <<< "$o23")
 if q23_ok "$q23"; then
@@ -2374,27 +1854,23 @@ if q23_ok "$q23"; then
 else
   fail "23e: every marketplace/templates [SKIP] must name a HIMMEL-N; got: $q23"
 fi
-# 23e-control: the predicate can fail. A ticketless [SKIP] must be rejected, a
-# ticketed one and an empty set accepted.
 if ! q23_ok $'[SKIP] marketplace/plugins/x/test-a.sh  # no ticket named here'; then
   pass "23e-control: a marketplace [SKIP] with no ticket is rejected"
 else
   fail "23e-control: a ticketless marketplace [SKIP] was accepted"
 fi
-if ! q23_ok $'[SKIP] marketplace/plugins/x/test-a.sh  # HIMMEL-1: ok\n[SKIP] templates/y/test-b.sh  # missing'; then
+_TK='HIMMEL-'
+if ! q23_ok "[SKIP] marketplace/plugins/x/test-a.sh  # ${_TK}1: ok"$'\n''[SKIP] templates/y/test-b.sh  # missing'; then
   pass "23e-control: one ticketless line among ticketed ones is rejected"
 else
   fail "23e-control: a mixed set with one ticketless [SKIP] was accepted"
 fi
-if q23_ok $'[SKIP] marketplace/plugins/x/test-a.sh  # HIMMEL-1: ok' && q23_ok ""; then
+if q23_ok "[SKIP] marketplace/plugins/x/test-a.sh  # ${_TK}1: ok" && q23_ok ""; then
   pass "23e-control: a ticketed [SKIP] and an empty set are accepted"
 else
   fail "23e-control: a ticketed [SKIP] or the empty set was rejected"
 fi
 
-# 23f: the workflow wiring. The shards run with root `.`, and the
-# obsidian-triage dep install runs BEFORE them and cannot be swallowed: a
-# failed npm/network step must fail the job, not surface as a dozen suite reds.
 ci23="$repo23/.github/workflows/ci.yml"
 dep_ln=$(grep -n 'run: bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh' "$ci23" | cut -d: -f1)
 # shellcheck disable=SC2016 # the ${{ }} is literal workflow text, not a shell expansion
@@ -2410,21 +1886,10 @@ else
   fail "23f: the ensure-deps step is swallowed (|| true / continue-on-error near line ${dep_ln:-?})"
 fi
 
-# --------------------------------------------------------------------------
-# Case 24 — skipped=<n>. A suite that prints a SKIP line and
-# exits 0 is a PASS to the runner, so a skipped suite and a real pass were
-# indistinguishable in the CI summary. The runner now counts, per suite (not
-# per case), the PASSING suites whose output holds a SKIP line, and reports
-# skipped=<n> — in the Summary block and on the final OK line. A SKIP line is
-# a line that STARTS with optional whitespace then SKIP (then space, colon or
-# end of line): a suite that merely mentions the word mid-line does not count,
-# and neither does a nested runner's own ` SKIP: 0` count line.
-# --------------------------------------------------------------------------
 echo "== Case 24: skipped=<n> counts passing suites that print a SKIP line =="
 sb24=$(mktemp -d "${TMPDIR:-/tmp}/rst-case24.XXXXXX") || { fail "24: mktemp failed"; sb24=""; }
 if [ -n "$sb24" ]; then
 printf '#!/usr/bin/env bash\nexit 0\n' > "$sb24/test-pass.sh"
-# Mentions SKIP inside non-skip lines: must NOT count.
 cat > "$sb24/test-mention.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo "ok - the SKIP list is honoured"
@@ -2432,7 +1897,6 @@ echo "  assertion: no SKIP leaked into the plan"
 echo "not a SKIP: mid-line"
 exit 0
 SHEOF
-# A nested runner's own summary echoed by a suite: ` SKIP: 0` is a count, not a skip.
 cat > "$sb24/test-nested-summary.sh" <<'SHEOF'
 #!/usr/bin/env bash
 printf '== Summary ==\n PASS: 3\n SKIP: 0\n FAIL: 0\n'
@@ -2440,7 +1904,6 @@ exit 0
 SHEOF
 chmod +x "$sb24"/test-*.sh
 
-# 24a: nothing skips -> skipped=0 is still reported, summary fields unchanged.
 out24a=$(bash "$RUNNER" "$sb24" 2>&1)
 rc24a=$?
 if [ "$rc24a" -eq 0 ] && grepq "$out24a" -F ' PASS: 3' && grepq "$out24a" -F ' SKIP: 0' \
@@ -2451,8 +1914,6 @@ else
   fail "24a: expected rc=0, PASS: 3, SKIP: 0, FAIL: 0, skipped=0; rc=$rc24a output: $out24a"
 fi
 
-# 24b: two suites that print a SKIP line (both spellings) and exit 0 -> skipped=2;
-# a FAILING suite that prints SKIP is a FAIL, not a skip, so it is not counted.
 cat > "$sb24/test-skip-colon.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo "  SKIP: live path not available here"
@@ -2490,18 +1951,7 @@ fi
 rm -rf "$sb24"
 fi
 
-# --------------------------------------------------------------------------
-# Case 25 — SKIP_LIST vs SKIP_LIST_NON_LINUX. The real table entries are
-#   driven with sentinel-writing stubs at scripts/test-plugin-test.sh (SKIP_LIST,
-#   integration) and scripts/vm/test-vm-clone-lib.sh (SKIP_LIST_NON_LINUX);
-#   `uname` is stubbed on PATH so every host exercises the Linux / Darwin /
-#   MINGW branches deterministically.
-#     a. every uname -> test-plugin-test.sh [SKIP]ped with its SKIP_LIST reason, never run
-#     b. uname -s = Linux  -> test-vm-clone-lib.sh RUNS and passes, rc 0
-#     c. uname -s = Darwin / MINGW64_NT-10.0 -> test-vm-clone-lib.sh [SKIP]ped
-#        with its off-Linux reason, never run; nothing ran, so rc 1
-# --------------------------------------------------------------------------
-echo "== Case 25 (HIMMEL-7300): a SKIP_LIST entry skipped everywhere, off-Linux skips still Linux-only =="
+echo "== Case 25: a SKIP_LIST entry skipped everywhere, off-Linux skips still Linux-only =="
 sb25=$(mktemp -d "${TMPDIR:-/tmp}/rst-case25.XXXXXX") || { fail "25: mktemp failed"; sb25=""; }
 fakebin25=$(mktemp -d "${TMPDIR:-/tmp}/rst-case25-fakebin.XXXXXX") || { fail "25: fakebin mktemp failed"; fakebin25=""; }
 [ -n "$sb25" ] && [ -z "$fakebin25" ] && { rm -rf "$sb25"; sb25=""; }

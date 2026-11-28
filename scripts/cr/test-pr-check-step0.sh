@@ -12,7 +12,6 @@ SCRIPT="$DIR/pr-check-step0.sh"
 pass=0
 fail=0
 check() {
-    # $1 = got  $2 = want  $3 = label
     if [ "$1" = "$2" ]; then
         pass=$((pass + 1))
         echo "PASS: $3"
@@ -22,7 +21,6 @@ check() {
     fi
 }
 check_rc() {
-    # $1 = got  $2 = want  $3 = label
     if [ "$1" -eq "$2" ]; then
         pass=$((pass + 1))
         echo "PASS: $3"
@@ -45,28 +43,21 @@ EOF
 chmod +x "$fixture/scripts/cr/pr-check-context.sh"
 run="$fixture/scripts/cr/pr-check-step0.sh"
 
-# T1: HIMMEL_REPO unset -> fail closed, exit 2, remedy on stderr.
 out1="$(env -u HIMMEL_REPO bash "$run" 2>&1)"
 rc1=$?
 check "$out1" "pr-check: HIMMEL_REPO is unset or empty — cannot locate himmel from a trusted source outside the repo under review; adopt/setup wires it into settings.json env, or export it non-empty in your launching shell, then re-run" "T1 unset HIMMEL_REPO prints remedy"
 check_rc "$rc1" 2 "T1 unset HIMMEL_REPO exits 2"
 
-# T2: HIMMEL_REPO set but empty -> same fail-closed remedy as unset.
 out2="$(HIMMEL_REPO="" bash "$run" 2>&1)"
 rc2=$?
 check "$out2" "pr-check: HIMMEL_REPO is unset or empty — cannot locate himmel from a trusted source outside the repo under review; adopt/setup wires it into settings.json env, or export it non-empty in your launching shell, then re-run" "T2 empty HIMMEL_REPO prints remedy"
 check_rc "$rc2" 2 "T2 empty HIMMEL_REPO exits 2"
 
-# T3: HIMMEL_REPO set -> hands off to the anchor's pr-check-context.sh with
-# HIMMEL_REPO still in its environment.
 out3="$(HIMMEL_REPO="$fixture" bash "$run" 2>&1)"
 rc3=$?
 check "$out3" "stub-pr-check-context: HIMMEL_REPO=$fixture" "T3 set HIMMEL_REPO hands off to pr-check-context.sh"
 check_rc "$rc3" 0 "T3 set HIMMEL_REPO exits 0 (stub's own exit)"
 
-# T4-T6: the real pr-check-context.sh against a scratch ADOPTER repo
-# (a temp clone, never HOME, never a real repo). No CR marker exists there, and the
-# adopter lane must still be told to review against origin/<base> rather than stop.
 REPO_ROOT="$(cd "$DIR/../.." && pwd)"
 adopter="$tmp/adopter"
 setup_fail() { echo "FAIL: adopter fixture setup: $1"; exit 1; }
@@ -91,7 +82,6 @@ check "$a_ok" "yes" "T4 fixture resolves to the adopter lane"
 case "$out4" in *"pr-check-context: no_marker_review=yes"*) nm=yes ;; *) nm=no ;; esac
 check "$nm" "yes" "T5 adopter lane with no marker prints no_marker_review=yes"
 
-# T6: on the default branch step 0 still refuses (exit 4), no marker or not.
 git -C "$adopter" checkout -q main || setup_fail "main checkout"
 (cd "$adopter" && HIMMEL_REPO="$REPO_ROOT" bash "$SCRIPT" >/dev/null 2>&1)
 rc6=$?

@@ -10,17 +10,8 @@
 # Bash 3.2 safe.
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
-# Hermetic: the panel reads CR_PROFILE. Clear ambient values so the
-# default free-tier path is used.
 unset CR_PROFILE CRITIC_PANEL_TIERS CRITIC_LEDGER_APPEND CR_LEDGER \
     CRITIC_FIRST_PASS CRITICS_JSON CRITIC_PARALLEL CRITIC_TIMEOUT_SECS \
     CRITIC_PANEL_TOTAL_TIMEOUT_SECS CRITIC_PANEL_STARTED_AT \
@@ -38,15 +29,8 @@ LEDGER_NOOP="$tmp/ledger-noop.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$LEDGER_NOOP"
 chmod +x "$LEDGER_NOOP"
 export CRITIC_LEDGER_APPEND="$LEDGER_NOOP"
-# the panel's own ledger writes are stubbed above, but each real
-# critic-first-pass.sh member writes a `score` row + raw response beside the
-# ledger — the PRODUCTION one (git common dir) unless CR_LEDGER is explicit.
 export CR_LEDGER="$tmp/cr-ledger.jsonl"
 
-# case 11 deliberately does NOT stub CRITIC_FIRST_PASS, so the
-# real critic-first-pass.sh -> scripts/hermes/invoke.sh chain runs and appends
-# flow-run rows. CRITIC_LEDGER_APPEND above stubs the CR-findings ledger, a
-# different file. Redirect the flow-run ledger into this test's scratch dir.
 export HIMMEL_FLOW_RUNS_LEDGER="$tmp/flow-runs.jsonl"
 
 check() {
@@ -76,23 +60,17 @@ check_not_contains() {
     fi
 }
 
-# skip <label> -- a case that could not run in this environment. Must NEVER
-# be reported with the "ok - " pass token: a skip credited as a pass hides
-# the fact that nothing was asserted.
 skip() {
     echo "SKIP - $1"
     _skips=$((_skips + 1))
 }
 
-# --- Fixture: 1-row free panel, anchor with the OpenRouter fallback pinned. ---
 PRI="qwen3-coder-plus"
 FB="qwen/qwen3-next-80b-a3b-instruct:free"
 JSON="$tmp/critics-fb.json"
 printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_model":"%s","fallback_provider":"openrouter"}]}' \
     "$PRI" "$FB" > "$JSON"
 
-# --- Stub for CRITIC_FIRST_PASS. Records every invocation's model to
-# $FB_CAPTURE so the tests can prove "exactly one fallback attempt". ---
 STUB="$tmp/stub-cfp.sh"
 cat > "$STUB" <<EOS
 #!/usr/bin/env bash
@@ -172,10 +150,7 @@ index 0000000..1111111 100644
 +null check missing
 +x = 1'
 
-# Each case runs the panel ONCE, capturing stdout+stderr to files (not via
-# command substitution) so the per-case FB_CAPTURE invocation counts are exact.
 run_case() {
-    # $1=mode $2=json $3=out_file $4=err_file $5=capture_file [$6=fb_fail]
     _mode="$1"; _json="$2"; _outf="$3"; _errf="$4"; _cap="$5"; _fbf="${6:-0}"
     : > "$_cap"
     printf '%s' "$DIFF" | CRITICS_JSON="$_json" CRITIC_FIRST_PASS="$STUB" \
@@ -183,9 +158,6 @@ run_case() {
         bash "$PANEL" >"$_outf" 2>"$_errf"
 }
 
-# ===========================================================================
-# Case 0: primary success reports the actual responding model in availability.
-# ===========================================================================
 run_case ok "$JSON" "$tmp/out0" "$tmp/err0" "$tmp/cap0"
 stderr0="$(cat "$tmp/err0")"
 check_contains "0: primary ok availability carries responding model" "$stderr0" \
@@ -193,9 +165,6 @@ check_contains "0: primary ok availability carries responding model" "$stderr0" 
 check "0: fallback model NEVER invoked on primary success" \
     "$(grep -cF -- "$FB" "$tmp/cap0")" "0"
 
-# ===========================================================================
-# Case 1: quota-exhaustion on primary -> fall back ONCE to OpenRouter, succeed.
-# ===========================================================================
 run_case exhaust "$JSON" "$tmp/out1" "$tmp/err1" "$tmp/cap1"
 out1="$(cat "$tmp/out1")"
 stderr1="$(cat "$tmp/err1")"
@@ -213,10 +182,6 @@ check_contains "1: responded 1/1 (fallback counts)" "$out1" "(1/1 critics respon
 check "1: primary invoked exactly once" "$pri_calls1" "1"
 check "1: fallback invoked exactly once (no retry loop)" "$fb_calls1" "1"
 
-# ===========================================================================
-# Case 1b: exhaustion on primary AND fallback also fails -> fallback-failed,
-# still exactly ONE fallback attempt (no retry loop).
-# ===========================================================================
 run_case exhaust "$JSON" "$tmp/out1b" "$tmp/err1b" "$tmp/cap1b" 1
 stderr1b="$(cat "$tmp/err1b")"
 fb_calls1b=$(grep -cF -- "$FB" "$tmp/cap1b")
@@ -226,9 +191,6 @@ check_contains "1b: fallback-failed token with model + rc" "$stderr1b" \
     "panel-availability: qwen3coder fallback-failed($FB) (rc=1)"
 check "1b: fallback attempted exactly once even on its own failure" "$fb_calls1b" "1"
 
-# ===========================================================================
-# Case 2: non-exhaustion failure (rc=1, generic error) -> NO fallback.
-# ===========================================================================
 run_case generic "$JSON" "$tmp/out2" "$tmp/err2" "$tmp/cap2"
 stderr2="$(cat "$tmp/err2")"
 fb_calls2=$(grep -cF -- "$FB" "$tmp/cap2")
@@ -236,14 +198,9 @@ check_contains "2: plain unavailable (rc=1)" "$stderr2" "panel-availability: qwe
 check_not_contains "2: NO WARN line" "$stderr2" "WARN critic-panel"
 check_not_contains "2: NO fallback token" "$stderr2" "fallback("
 check "2: fallback model NEVER invoked" "$fb_calls2" "0"
-# reason= is APPENDED after the untouched (rc=1) — a generic
-# "connection refused" body matches no signature -> generic-rc-1.
 check_contains "2: reason=generic-rc-1 appended" "$stderr2" \
     "panel-availability: qwen3coder unavailable (rc=1) reason=generic-rc-1"
 
-# ===========================================================================
-# Case 3: timeout (rc=124) -> NO fallback (timeout is never exhaustion).
-# ===========================================================================
 run_case timeout "$JSON" "$tmp/out3" "$tmp/err3" "$tmp/cap3"
 stderr3="$(cat "$tmp/err3")"
 fb_calls3=$(grep -cF -- "$FB" "$tmp/cap3")
@@ -251,16 +208,8 @@ check_contains "3: timeout-unavailable line" "$stderr3" "panel-availability: qwe
 check_not_contains "3: NO WARN line" "$stderr3" "WARN critic-panel"
 check_not_contains "3: NO fallback token" "$stderr3" "fallback("
 check "3: fallback model NEVER invoked on timeout" "$fb_calls3" "0"
-# rc 124/137 always classifies timeout, appended after the
-# existing "(timeout Ns)" wording.
 check_contains "3: reason=timeout appended" "$stderr3" "reason=timeout"
 
-# ===========================================================================
-# Case 4: registry row WITHOUT fallback_model + exhaustion failure -> still no
-# fallback (an empty fallback_models array gates the retry; nothing else does).
-# Locks the contract that no configured fallback means plain unavailable even
-# under an exhaustion signature.
-# ===========================================================================
 JSON_NOFB="$tmp/critics-nofb.json"
 printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_models":[]}]}' "$PRI" > "$JSON_NOFB"
 run_case exhaust "$JSON_NOFB" "$tmp/out4" "$tmp/err4" "$tmp/cap4"
@@ -270,18 +219,9 @@ check_contains "4: no-fallback row -> plain unavailable on exhaustion" "$stderr4
 check_not_contains "4: NO WARN line" "$stderr4" "WARN critic-panel"
 check "4: fallback model NEVER invoked when row has empty fallback_models" \
     "$(grep -cF -- "$FB" "$tmp/cap4")" "0"
-# the primary's own exhaustion-signature text classifies quota-5h
-# even though no fallback ran (fallback_models empty gates only the retry).
 check_contains "4: reason=quota-5h appended" "$stderr4" \
     "panel-availability: qwen3coder unavailable (rc=1) reason=quota-5h"
 
-# ===========================================================================
-# Case 5: GENERIC AccessDenied (auth/permission, e.g. Alibaba
-# AccessDenied.Unpurchased = service not activated) -> NO fallback:
-# falling back would mask a dead primary lane
-# as a healthy critic. AccessDenied counts only when PAIRED with an
-# exhaustion/quota/arrearage phrase.
-# ===========================================================================
 run_case accessdenied "$JSON" "$tmp/out5" "$tmp/err5" "$tmp/cap5"
 stderr5="$(cat "$tmp/err5")"
 check_contains "5: generic AccessDenied -> plain unavailable" "$stderr5" \
@@ -290,17 +230,9 @@ check_not_contains "5: NO WARN line" "$stderr5" "WARN critic-panel"
 check_not_contains "5: NO fallback token" "$stderr5" "fallback("
 check "5: fallback model NEVER invoked on bare AccessDenied" \
     "$(grep -cF -- "$FB" "$tmp/cap5")" "0"
-# a bare (unpaired) AccessDenied classifies auth, never a quota
-# bucket — the same pairing rule that gates the fallback trigger.
 check_contains "5: reason=auth appended, NOT a quota class" "$stderr5" \
     "panel-availability: qwen3coder unavailable (rc=1) reason=auth"
 
-# ===========================================================================
-# Case 6: AccessDenied PAIRED with a quota phrase -> fallback DOES fire
-# (positive coverage for the paired-AccessDenied signature branches; the
-# message matches only the AccessDenied.*(quota|...) pair, none of the
-# standalone phrases).
-# ===========================================================================
 run_case accessdenied-paired "$JSON" "$tmp/out6" "$tmp/err6" "$tmp/cap6"
 stderr6="$(cat "$tmp/err6")"
 check_contains "6: paired AccessDenied+quota -> WARN + fallback" "$stderr6" \
@@ -308,13 +240,6 @@ check_contains "6: paired AccessDenied+quota -> WARN + fallback" "$stderr6" \
 check "6: fallback invoked exactly once on paired AccessDenied" \
     "$(grep -cF -- "$FB" "$tmp/cap6")" "1"
 
-# ===========================================================================
-# Case 7: Alibaba Stop-on-Exhaust 403 AllocationQuota.FreeTierOnly
-# — the documented free-tier-exhaustion code. Matches NO prior
-# branch (no "exceeded"/"exhaust" adjacency the old signature required in the
-# same clause, no AccessDenied) — must be recognised as exhaustion and fall
-# back ONCE to OpenRouter.
-# ===========================================================================
 run_case alloctier "$JSON" "$tmp/out7" "$tmp/err7" "$tmp/cap7"
 stderr7="$(cat "$tmp/err7")"
 check_contains "7: AllocationQuota.FreeTierOnly -> WARN + fallback" "$stderr7" \
@@ -322,20 +247,12 @@ check_contains "7: AllocationQuota.FreeTierOnly -> WARN + fallback" "$stderr7" \
 check "7: fallback invoked exactly once on FreeTierOnly" \
     "$(grep -cF -- "$FB" "$tmp/cap7")" "1"
 
-# ===========================================================================
-# fallback CHAIN (ordered fallback_models array). Cases 1-7 above
-# already exercise the LEGACY single-string fallback_model -> 1-element-chain
-# path (the $JSON fixture uses "fallback_model"), so legacy back-compat is
-# covered. Cases 8-10 below exercise a 2-element chain.
-# ===========================================================================
 FB1="qwen-plus"
 FB2="qwen/qwen3-next-80b-a3b-instruct:free"
 CHAIN_JSON="$tmp/critics-chain.json"
 printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_models":["%s","%s"]}]}' \
     "$PRI" "$FB1" "$FB2" > "$CHAIN_JSON"
 
-# Chain stub: primary always quota-exhausts; each fallback succeeds unless its
-# FBn_FAIL env is 1. Records every invoked model to FB_CAPTURE (one per line).
 CHAIN_STUB="$tmp/stub-chain.sh"
 cat > "$CHAIN_STUB" <<EOS
 #!/usr/bin/env bash
@@ -372,7 +289,6 @@ exit 1
 EOS
 chmod +x "$CHAIN_STUB"
 
-# --- Case 8: chain-of-2, first fallback succeeds -> second NEVER attempted. ---
 : > "$tmp/cap8"
 printf '%s' "$DIFF" | CRITICS_JSON="$CHAIN_JSON" CRITIC_FIRST_PASS="$CHAIN_STUB" \
     FB_CAPTURE="$tmp/cap8" bash "$PANEL" >"$tmp/out8" 2>"$tmp/err8"
@@ -383,15 +299,12 @@ check "8: FB1 invoked exactly once" "$(grep -cF -- "$FB1" "$tmp/cap8")" "1"
 check "8: FB2 NOT invoked (first success wins)" "$(grep -cF -- "$FB2" "$tmp/cap8")" "0"
 check_contains "8: responded 1/1" "$out8" "(1/1 critics responded)"
 
-# --- Case 9: chain-of-2, first fails, second succeeds. ---
 : > "$tmp/cap9"
 printf '%s' "$DIFF" | CRITICS_JSON="$CHAIN_JSON" CRITIC_FIRST_PASS="$CHAIN_STUB" \
     FB_CAPTURE="$tmp/cap9" FB1_FAIL=1 bash "$PANEL" >"$tmp/out9" 2>"$tmp/err9"
 stderr9="$(cat "$tmp/err9")"; out9="$(cat "$tmp/out9")"
 check_contains "9: first fallback fails -> fallback-failed($FB1)" "$stderr9" \
     "panel-availability: qwen3coder fallback-failed($FB1) (rc=1)"
-# CR round: the fallback-failed line carries a bounded head of the attempt's
-# stderr (rate-limit vs auth vs outage stay distinguishable after the temp rm).
 check_contains "9: fallback-failed line carries the attempt's stderr head" "$stderr9" \
     "fallback-failed($FB1) (rc=1): fb1 down"
 check_contains "9: second fallback succeeds -> fallback($FB2)" "$stderr9" \
@@ -400,7 +313,6 @@ check "9: FB1 invoked exactly once" "$(grep -cF -- "$FB1" "$tmp/cap9")" "1"
 check "9: FB2 invoked exactly once" "$(grep -cF -- "$FB2" "$tmp/cap9")" "1"
 check_contains "9: responded 1/1" "$out9" "(1/1 critics responded)"
 
-# --- Case 10: chain fully exhausted -> both fallback-failed + unavailable, exit 1. ---
 : > "$tmp/cap10"
 printf '%s' "$DIFF" | CRITICS_JSON="$CHAIN_JSON" CRITIC_FIRST_PASS="$CHAIN_STUB" \
     FB_CAPTURE="$tmp/cap10" FB1_FAIL=1 FB2_FAIL=1 bash "$PANEL" >"$tmp/out10" 2>"$tmp/err10"
@@ -415,20 +327,10 @@ check_contains "10: exhausted -> unavailable (primary rc preserved)" "$stderr10"
 check "10: each fallback invoked exactly once" \
     "$([ "$(grep -cF -- "$FB1" "$tmp/cap10")" = "1" ] && [ "$(grep -cF -- "$FB2" "$tmp/cap10")" = "1" ] && echo ok)" "ok"
 check "10: all-exhausted -> exit 1" "$rc10" "1"
-# an exhausted fallback chain keeps the PRIMARY's reason
-# (the primary always quota-exhausts in this stub -> quota-5h), never the
-# last fallback attempt's, plus a detail note that the chain was exhausted.
 check_contains "10: chain-exhausted keeps the PRIMARY's reason=quota-5h" "$stderr10" \
     "panel-availability: qwen3coder unavailable (rc=1) reason=quota-5h detail=fallback-chain exhausted"
 
-# ===========================================================================
-# Cases 9p/10p (CR round): the chain must behave identically under
-# CRITIC_PARALLEL=1 (process_member runs in the result loop, but the .fb file
-# threading is parallel-path wiring). Guarded on the timeout binary like the
-# panel suite's parallel tests, to bound CI if something hangs.
-# ===========================================================================
 if [ -n "$_TIMEOUT_BIN" ]; then
-    # 9p: first fails, second succeeds (parallel).
     : > "$tmp/cap9p"
     printf '%s' "$DIFF" | CRITICS_JSON="$CHAIN_JSON" CRITIC_FIRST_PASS="$CHAIN_STUB" \
         FB_CAPTURE="$tmp/cap9p" FB1_FAIL=1 CRITIC_PARALLEL=1 \
@@ -442,7 +344,6 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     check "9p: FB2 invoked exactly once" "$(grep -cF -- "$FB2" "$tmp/cap9p")" "1"
     check_contains "9p: responded 1/1" "$out9p" "(1/1 critics responded)"
 
-    # 10p: chain fully exhausted (parallel) -> exit 1.
     : > "$tmp/cap10p"
     printf '%s' "$DIFF" | CRITICS_JSON="$CHAIN_JSON" CRITIC_FIRST_PASS="$CHAIN_STUB" \
         FB_CAPTURE="$tmp/cap10p" FB1_FAIL=1 FB2_FAIL=1 CRITIC_PARALLEL=1 \
@@ -459,22 +360,9 @@ if [ -n "$_TIMEOUT_BIN" ]; then
         "$([ "$(grep -cF -- "$FB1" "$tmp/cap10p")" = "1" ] && [ "$(grep -cF -- "$FB2" "$tmp/cap10p")" = "1" ] && echo ok)" "ok"
     check "10p: parallel all-exhausted -> exit 1" "$rc10p" "1"
 else
-    # Never emit the "ok - " pass token here: a runner without GNU timeout
-    # would silently credit 10 passes for assertions that never ran. Route
-    # through skip() instead.
     for _i in 1 2 3 4 5 6 7 8 9 10; do skip "9p/10p case $_i: no timeout binary"; done
 fi
 
-# ===========================================================================
-# Case 11: quota text reaches the signature END TO
-# END through the REAL critic-first-pass.sh. The provider 403 arrives as the
-# member's "review" BODY (rc 0, malformed) - before the cfp raw-head stderr
-# fix the exhaustion text was buried in a temp file and the chain stayed dark.
-# Seam = HERMES_PY (the invoke.sh python shim, as in test-critic-first-pass.sh);
-# CRITIC_FIRST_PASS is NOT overridden, so the real cfp path runs. A counter
-# makes call 1 (primary) return the 403 body and call 2+ (fallback) a valid
-# contract-shaped review.
-# ===========================================================================
 INT_CNT="$tmp/int-counter"
 printf '0' > "$INT_CNT"
 INT_PY="$tmp/py-int.sh"
@@ -504,20 +392,6 @@ check_contains "11: fallback finding lands in merged stdout" "$out11" \
 check_contains "11: responded 1/1 through the real cfp path" "$out11" "(1/1 critics responded)"
 check "11: exactly 2 invoke calls (primary + one fallback)" "$(cat "$INT_CNT")" "2"
 
-# ===========================================================================
-# Case 11b: a codex-shaped 401/token_expired auth failure,
-# preceded by a >300-byte hermes gateway banner, must reach the ledger as
-# reason=auth end to end through the REAL critic-first-pass.sh -> invoke.sh
-# chain (seam = HERMES_PY, as in case 11) - not reduced to malformed-output.
-# Without the fix, this exact shape (a banner pushing the decisive "401"
-# line past critic-first-pass.sh's old 300-char HEAD excerpt) classified
-# malformed-output; the RED-control block right after this case proves that
-# on this same payload against the pre-fix file.
-# No fallback is configured (JSON_NOFB, from case 4) so the primary's own
-# unavailable/reason line is what gets asserted, mirroring case 5's
-# bare-auth shape but driven through the real cfp path instead of a canned
-# CRITIC_FIRST_PASS stub.
-# ===========================================================================
 AUTH_PY="$tmp/py-auth401.sh"
 cat > "$AUTH_PY" <<'SHEOF'
 #!/usr/bin/env bash
@@ -534,15 +408,6 @@ check_contains "11b: e2e real 401 payload (banner-padded past old 300c bound) ->
     "$stderr11b" "panel-availability: qwen3coder unavailable (rc=1) reason=auth"
 check_not_contains "11b: NOT reduced to malformed-output" "$stderr11b" "reason=malformed-output"
 
-# ===========================================================================
-# Case 11c: hermes returns rc=0 with a WHOLLY EMPTY body on all
-# 3 retry attempts. rc=0 must not be trusted as success, and an empty body
-# must not be misread as malformed-output either - failure-classify.sh's own
-# "invoke failed (rc=0)" marker (critic-first-pass.sh's fail-open text on
-# this path) classifies empty-response (see test-failure-classify.sh:95-97);
-# this case proves that classification actually lands on the ledger-facing
-# avail row end to end, not just at the classify_failure unit level.
-# ===========================================================================
 EMPTY_PY="$tmp/py-empty.sh"
 cat > "$EMPTY_PY" <<'SHEOF'
 #!/usr/bin/env bash
@@ -559,22 +424,6 @@ check_not_contains "11c: NOT reason=malformed-output" "$stderr11c" "reason=malfo
 check_not_contains "11c: NOT reported ok (rc=0 is not trusted as success)" "$stderr11c" \
     "panel-availability: qwen3coder ok"
 
-# ===========================================================================
-# Case 11d/11e: a sole-critic, no-fallback lane
-# whose HTTP 429 prose body reaches the ledger avail row. The primary-path
-# wiring (process_member's no-fallback branch classifying the
-# primary attempt's captured files) is correct for the single-line 429 body,
-# which classifies quota-5h. Two narrower residuals are
-# pinned here through the REAL critic-first-pass.sh -> invoke.sh chain
-# (seam = HERMES_PY, as in cases 11b/11c):
-#   11d - the decisive 429 line sits OUTSIDE critic-first-pass.sh's 2000-byte
-#         raw TAIL bound (a long body): classify_failure never saw it and
-#         recorded reason=malformed-output, so CR_FLOOR_FALLBACK
-#         (EXHAUSTION_REASONS = quota/quota-5h/quota-long/rate-limit) could
-#         not engage.
-#   11e - the 429 line is followed by prose: the ledger detail was the LAST
-#         stderr line (a support boilerplate line), not the provider error.
-# ===========================================================================
 LONGP_PY="$tmp/py-429-long.sh"
 cat > "$LONGP_PY" <<'SHEOF'
 #!/usr/bin/env bash
@@ -614,19 +463,10 @@ check_contains "11e: detail is the provider's 429 line" \
 check_not_contains "11e: detail is NOT the trailing support prose" \
     "$stderr11e" "reason=quota-5h: Contact support if this persists."
 
-# ===========================================================================
-# fallback_trigger="any" widens the retry condition to ANY
-# non-zero rc (incl. timeout), not just a quota-exhaustion signature match —
-# opt-in per row (e.g. the qwenor seat, whose whole chain is same-tier
-# OpenRouter free candidates: a plain rate-limit on one candidate is reason
-# enough to try the next). Reuses $STUB (already supports FB_STUB_MODE
-# generic/timeout for the primary model).
-# ===========================================================================
 JSON_ANY="$tmp/critics-any.json"
 printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_model":"%s","fallback_provider":"openrouter","fallback_trigger":"any"}]}' \
     "$PRI" "$FB" > "$JSON_ANY"
 
-# --- Case 12: generic non-exhaustion failure (rc=1) -> trigger=any DOES fall back. ---
 run_case generic "$JSON_ANY" "$tmp/out12" "$tmp/err12" "$tmp/cap12"
 stderr12="$(cat "$tmp/err12")"; out12="$(cat "$tmp/out12")"
 fb_calls12=$(grep -cF -- "$FB" "$tmp/cap12")
@@ -639,7 +479,6 @@ check_contains "12: panel-availability fallback(<model>) token" "$stderr12" \
 check "12: fallback invoked exactly once" "$fb_calls12" "1"
 check_contains "12: responded 1/1" "$out12" "(1/1 critics responded)"
 
-# --- Case 13: timeout (rc=124) -> trigger=any DOES fall back (unlike Case 3). ---
 run_case timeout "$JSON_ANY" "$tmp/out13" "$tmp/err13" "$tmp/cap13"
 stderr13="$(cat "$tmp/err13")"; out13="$(cat "$tmp/out13")"
 fb_calls13=$(grep -cF -- "$FB" "$tmp/cap13")
@@ -648,27 +487,18 @@ check_contains "13: timeout + trigger=any -> falls back" "$stderr13" \
 check "13: fallback invoked exactly once on a timed-out primary" "$fb_calls13" "1"
 check_contains "13: responded 1/1" "$out13" "(1/1 critics responded)"
 
-# --- Case 14: trigger=any + fallback ALSO fails -> unavailable, rc=1 wording
-# preserved for a generic primary failure (not "timeout"). ---
 run_case generic "$JSON_ANY" "$tmp/out14" "$tmp/err14" "$tmp/cap14" 1
 stderr14="$(cat "$tmp/err14")"
 check_contains "14: exhausted generic+any -> plain unavailable (rc=1)" "$stderr14" \
     "panel-availability: qwen3coder unavailable (rc=1)"
 check "14: fallback attempted exactly once" "$(grep -cF -- "$FB" "$tmp/cap14")" "1"
 
-# --- Case 15: trigger=any + TIMEOUT + fallback ALSO fails -> unavailable
-# keeps the "(timeout Ns)" wording (not "(rc=124)"), since the primary truly
-# timed out. ---
 run_case timeout "$JSON_ANY" "$tmp/out15" "$tmp/err15" "$tmp/cap15" 1
 stderr15="$(cat "$tmp/err15")"
 check_contains "15: exhausted timeout+any -> unavailable keeps timeout wording" "$stderr15" \
     "panel-availability: qwen3coder unavailable (timeout"
 check "15: fallback attempted exactly once on exhausted timeout+any" "$(grep -cF -- "$FB" "$tmp/cap15")" "1"
 
-# --- Case 16: a chain of HUNG candidates shares ONE
-# seat budget — total fallback wall-clock is bounded by CRITIC_TIMEOUT_SECS
-# and candidates past the budget are SKIPPED, not each handed a fresh full
-# member timeout (4x240s stacking risk in sequential mode). ---
 if command -v timeout >/dev/null 2>&1; then
     FB2="openai/gpt-oss-20b:free"
     JSON_BUDGET="$tmp/critics-budget.json"
@@ -696,42 +526,17 @@ STUBEOF
     check_contains "16: budget-exhausted line after a hung candidate" "$stderr16" \
         "fallback-chain budget exhausted"
     check "16: candidate past the budget skipped (never invoked)" "$(grep -cF -- "$FB2" "$tmp/cap16")" "0"
-    # the no-stacking invariant is proven STRUCTURALLY — by how
-    # many candidates the stub was actually handed — not by wall clock. Correct
-    # behaviour invokes exactly two: $PRI (fails fast) then $FB (hangs, killed
-    # on the shared seat budget). A chain handing each candidate a fresh full
-    # member timeout would show three. This replaces a fixed `-le 8` bound whose
-    # nominal cost was already ~7s (CRITIC_TIMEOUT_SECS=2 + the panel's
-    # CRITIC_KILL_GRACE_SECS=5 default) — ~1s of slack, so it reported
-    # `got []` on any loaded box. That made it a load detector, not a bug
-    # detector: reproduced 25-34s on an idle-extracted repro of this one case.
     check "16: exactly primary + one fallback attempted (no chain stacking)" \
         "$(grep -c . "$tmp/cap16")" "2"
-    # The count proves at most primary+one fallback were ATTEMPTED; that the
-    # budget is SHARED (not a fresh timeout per candidate) is proven by 16b
-    # below, from the timeout each candidate is actually handed.
-    #
-    # Coarse LIVENESS guard, deliberately not a performance assertion. It fires
-    # only if the hung candidate is never reaped at all — the one failure the
-    # count above cannot see, since a `sleep 999` left running would still have
-    # appended exactly two lines. Derived from the knobs with 10x slack so
-    # ambient load cannot trip it; a stacking regression is caught by the count.
     _t16_ceiling=$(( (2 + 5) * 10 ))
     check "16: hung candidate was reaped (liveness bound)" \
         "$([ "$_t16_elapsed" -le "$_t16_ceiling" ] && echo yes)" "yes"
     check_contains "16: member ends unavailable" "$stderr16" \
         "panel-availability: qwen3coder unavailable"
 else
-    # was "ok - " (a silently-credited pass).
     skip "16: no timeout binary"
 fi
 
-# --- Case 16b: the budget is SHARED, not merely the attempt count. FB1 burns
-# >=1s then fails (a large CRITIC_TIMEOUT_SECS leaves slack so a loaded box still
-# reaches FB2); FB2 must then be handed LESS than the full member timeout.
-# The stub reads the timeout it was given off its parent's command line
-# (`timeout -k <grace> <secs> bash ...`) — a structural check, not wall clock:
-# load can only shrink the remaining budget, never grow it past the full one. ---
 if command -v timeout >/dev/null 2>&1 && command -v ps >/dev/null 2>&1; then
     JSON_SHARE="$tmp/critics-share.json"
     printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_models":["%s","%s"],"fallback_trigger":"any"}]}' \
@@ -761,9 +566,6 @@ else
     skip "16b: no timeout/ps binary"
 fi
 
-# --- Case 17: fallback attempts PRESERVE the row's
-# route_provider — an all-OpenRouter chain must not fall back name-routed
-# (":free" ids are unresolvable without --provider openrouter). ---
 JSON_RP="$tmp/critics-rp.json"
 printf '{"panel":[{"slug":"qwenor","model":"%s","provider":"openrouter","route_provider":"openrouter","tier":"free","fallback_models":["%s"],"fallback_trigger":"any","fallback_provider":"openrouter"}]}' \
     "$PRI" "$FB" > "$JSON_RP"
@@ -790,9 +592,6 @@ check "17: fallback invocation carries the row's route_provider" \
 check_contains "17: fallback succeeded through the routed provider" "$(cat "$tmp/err17")" \
     "panel-availability: qwenor fallback($FB)"
 
-# --- Case 18: PARALLEL mode — each member's fallback
-# must use ITS OWN row's route_provider, not the residual provider of the
-# last-parsed registry row. ---
 JSON_2P="$tmp/critics-2p.json"
 printf '{"panel":[{"slug":"qwenor","model":"%s","provider":"openrouter","route_provider":"openrouter","tier":"free","fallback_models":["%s"],"fallback_trigger":"any","fallback_provider":"openrouter"},{"slug":"other","model":"m2-ok","provider":"alibaba-coding-plan","route_provider":"alibaba-coding-plan","tier":"free","fallback_provider":"alibaba-coding-plan"}]}' \
     "$PRI" "$FB" > "$JSON_2P"
@@ -820,9 +619,6 @@ check "18: parallel fallback never rides the residual row's provider" \
     "$(grep -cF -- "$FB provider=alibaba-coding-plan" "$tmp/cap18")" "0"
 check_contains "18: both members responded" "$(cat "$tmp/out18")" "(2/2 critics responded)"
 
-# --- Case 19: WITHOUT fallback_provider the chain
-# stays NAME-ROUTED (empty --provider) — the cross-provider
-# contract must survive the opt-in. ---
 JSON_NR="$tmp/critics-nr.json"
 printf '{"panel":[{"slug":"qwenor","model":"%s","provider":"openrouter","route_provider":"openrouter","tier":"free","fallback_models":["%s"],"fallback_trigger":"any"}]}'     "$PRI" "$FB" > "$JSON_NR"
 STUB_NR="$tmp/stub-nr.sh"
@@ -833,19 +629,6 @@ printf '%s' "$DIFF" | CRITICS_JSON="$JSON_NR" CRITIC_FIRST_PASS="$STUB_NR"     b
 check "19: name-routed fallback keeps an EMPTY provider (no row inheritance)"     "$(grep -cF -- "$FB provider=openrouter" "$tmp/cap19")" "0"
 check "19: name-routed fallback WAS attempted"     "$(grep -cF -- "$FB provider=" "$tmp/cap19")" "1"
 
-# --- Cases 20-22: a TIMEOUT must be retryable.
-#
-# WHY: process_member short-circuits rc 124/137 to `unavailable (timeout)`
-# UNLESS a fallback chain is configured AND fires. The glm row had no chain, so
-# a timeout was terminal — and glm's observed failure mode is a TRANSIENT
-# timeout: measured 2026-08-06, a 21KB diff timed out at 450s while a 90KB diff
-# on the same lane, same session, passed. Re-running the identical head then
-# succeeded immediately. So the remedy is a RETRY, not a bigger constant.
-#
-# The shipped fix gives glm a SELF chain (fallback_models: ["glm-5.2"]) with
-# fallback_trigger "any", i.e. "on any failure including a timeout, try the same
-# healthy model once more". Case 20 pins exactly that shape: the stub hangs on
-# the FIRST attempt (-> real rc 124 via `timeout`) and answers on the SECOND.
 SELF_TO=2
 STUB_SELF="$tmp/stub-self.sh"
 cat > "$STUB_SELF" <<EOS
@@ -880,9 +663,6 @@ JSON_SELF="$tmp/critics-self.json"
 printf '{"panel":[{"slug":"glm","model":"%s","provider":"zai","route_provider":"glm","tier":"free","timeout_secs":%s,"fallback_models":["%s"],"fallback_trigger":"any","fallback_provider":"glm"}]}' \
     "$PRI" "$SELF_TO" "$PRI" > "$JSON_SELF"
 
-# both cases assert a real `timeout` kill (rc 124); the panel
-# resolves it via scripts/lib/timeout-bin.sh and stock macOS has none, so they
-# SKIP there like 9p/10p/16 instead of failing on the missing binary.
 if [ -n "$_TIMEOUT_BIN" ]; then
     : > "$tmp/selfcount20"
     printf '%s' "$DIFF" | SELF_COUNT="$tmp/selfcount20" CRITICS_JSON="$JSON_SELF" \
@@ -894,9 +674,6 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     check_contains "20: the retry is recorded as a responder" \
         "$(cat "$tmp/err20")" "panel-availability: glm fallback($PRI)"
 
-    # Case 21 (control): the SAME hang WITHOUT fallback_trigger must still be
-    # terminal — the default contract (only a quota signature on a
-    # NON-timeout failure retries) is not widened for every other row.
     JSON_NOTRIG="$tmp/critics-self-notrigger.json"
     printf '{"panel":[{"slug":"glm","model":"%s","provider":"zai","route_provider":"glm","tier":"free","timeout_secs":%s,"fallback_models":["%s"],"fallback_provider":"glm"}]}' \
         "$PRI" "$SELF_TO" "$PRI" > "$JSON_NOTRIG"
@@ -911,9 +688,6 @@ else
     skip "20: no timeout binary"
     skip "21: no timeout binary"
 fi
-
-# Case 22 is intentionally absent: the SHIPPED registry no longer carries a glm
-# critic row (subscription cancelled), so there is nothing to assert on.
 
 STUB_POLICY="$tmp/stub-policy.sh"
 cat > "$STUB_POLICY" <<'EOS'

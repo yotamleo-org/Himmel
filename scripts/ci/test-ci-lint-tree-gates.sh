@@ -32,7 +32,6 @@ git -C "$S" init -q -b main
 git -C "$S" config user.email t@t; git -C "$S" config user.name t
 cp "$REPO_ROOT/scripts/lint/check-mcp-sdk-v1.sh" "$S/scripts/lint/"
 cp "$REPO_ROOT/scripts/hooks/check-fail-open-lint.sh" "$REPO_ROOT/scripts/hooks/check-pip-hashes.sh" "$S/scripts/hooks/"
-# himmelctl/lib/probes.js requires the hook launcher (and its integrity lib)
 cp "$REPO_ROOT/scripts/hooks/run-hook-with-bash.js" "$REPO_ROOT/scripts/hooks/hook-integrity.js" "$S/scripts/hooks/"
 cp "$REPO_ROOT/scripts/install/bundle-registry-lint.mjs" "$REPO_ROOT/scripts/install/manifest.json" "$S/scripts/install/"
 cp "$REPO_ROOT/scripts/himmel-doctor.sh" "$S/scripts/"
@@ -43,7 +42,6 @@ cp -R "$REPO_ROOT/scripts/guardrails/." "$S/scripts/guardrails/"
 cp -R "$REPO_ROOT/scripts/hooks/." "$S/scripts/hooks/"
 cp -R "$REPO_ROOT/scripts/lanes/." "$S/scripts/lanes/"
 cp "$REPO_ROOT/.pre-commit-config.yaml" "$S/"
-# the other guard surfaces the fail-open suite expects to find
 mkdir -p "$S/scripts/graphify" "$S/scripts/telegram"
 cp "$REPO_ROOT/scripts/graphify/refresh-graph-map.sh" "$S/scripts/graphify/"
 cp "$REPO_ROOT/scripts/claude-codex" "$S/scripts/"
@@ -52,7 +50,7 @@ printf 'x\n' > "$S/a.txt"
 git -C "$S" add -A; git -C "$S" commit -q -m base
 BASE="$(git -C "$S" rev-parse HEAD)"
 
-run_step() { # <base sha> -> OUT, RC
+run_step() {
   OUT="$(cd "$S" && BASE_SHA="$1" RUNNER_TEMP="$T/rt" bash -e "$STEP" 2>&1)"; RC=$?
 }
 branch() { git -C "$S" checkout -q -B "$1" "$BASE"; }
@@ -88,7 +86,6 @@ branch failopen; printf '#!/usr/bin/env bash\necho regression >&2\nexit 1\n' > "
 run_step "$BASE"
 if [ "$RC" -eq 0 ]; then pass "PR's own copy of the fail-open suite is ignored (base suite judges the tree)"; else fail "failopen -> rc=$RC: $OUT"; fi
 
-# a fail-open violation in a guard surface, shipped by a PR that also neuters the lint or its suite
 violation() { cp "$S/scripts/guardrails/fixtures/fail-open/instance1-unreadable-denylist.sh.fxt" "$S/scripts/hooks/zz-fail-open.sh"; }
 branch violation; violation; commit violation
 run_step "$BASE"

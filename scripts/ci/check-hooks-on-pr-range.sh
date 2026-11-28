@@ -38,9 +38,7 @@
 # Exit: the helper's / hook's own exit code; 2 = cannot resolve the range.
 set -uo pipefail
 
-# A pull_request run that cannot name its range is an error; any other event
-# (cron / dispatch / push) has no PR to check.
-no_range() { # <message>
+no_range() {
   if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
     echo "ERR hooks-on-range: $1 on a pull_request event" >&2; exit 2
   fi
@@ -66,8 +64,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# REPO = the checkout holding the PR range (cwd); HOOKS = the checkout this
-# script lives in, which supplies the hook and the helper (the same tree in CI).
 REPO="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "ERR hooks-on-range: not in a git checkout" >&2; exit 2; }
 HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
@@ -135,7 +131,7 @@ fi
 
 git -C "$clone" checkout -q -B ci-pr-range "$head" \
   || { echo "ERR hooks-on-range: cannot check out the range" >&2; exit 2; }
-: > "$clone/.himmel-dev"   # the himmel-dev gates (doc-guard) no-op without it
+: > "$clone/.himmel-dev"
 
 cd "$clone" || exit 2
 PATH="$tmp/bin:$PATH" \

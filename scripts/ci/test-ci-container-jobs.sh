@@ -38,11 +38,9 @@ FORK="github.event_name == 'pull_request' && github.event.pull_request.head.repo
 ROUTES=" || vars.HIMMEL_VM_RUNNER == 'on' || vars.CI_GCP == 'on'"
 REF_RE='^ghcr\.io/yotamleo-org/himmel-ci@sha256:[0-9a-f]{64}$'
 
-# The hardcoded-env-values gate's marker is the one trailing comment an image line may carry.
 job_block() { awk -v job="$1" '$0 == "  " job ":" { j = 1; print; next } j && /^  [A-Za-z0-9_-]+:[ ]*(#.*)?$/ { exit } j { print }' "$CI_YML" | sed 's/ # env-literal-ok: .*$//'; }
 in_list() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }
 image_of() { sed -n 's/^      image: //p' <<< "$1"; }
-# k1_shell_ok <job block>: the job-level defaults.run.shell is bash.
 k1_shell_ok() {
   awk '$0 == "    defaults:" { d = 1; next }
        d && /^    [^ ]/ { d = 0; r = 0 }
@@ -52,7 +50,6 @@ k1_shell_ok() {
        END { exit !f }' <<< "$1"
 }
 
-# k6_locale_ok <job block>: the job-level env sets LANG and LC_ALL to C.UTF-8.
 k6_locale_ok() {
   awk '$0 == "    env:" { e = 1; next }
        e && !/^      / { e = 0 }
@@ -61,7 +58,6 @@ k6_locale_ok() {
        END { exit !(l && a) }' <<< "$1"
 }
 
-# evaluate <expr> <event> <head_repo> <actor> <ci_image> <vm_runner> <ci_gcp>
 evaluate() {
   python3 -I - "$@" <<'PY'
 import re, sys
@@ -90,7 +86,6 @@ for j in $JOBS; do
   routes=""; in_list "$j" "$SELF_HOSTED" && routes="$ROUTES"
   want="\${{ !($FORK$routes) && (vars.CI_IMAGE || '$ref') || '' }}"
   opts="--init --user 1001"; in_list "$j" "$PRIVILEGED" && opts="$opts --privileged"
-  # K1
   miss=""
   for l in "    container:" "      image: $want" "      credentials:" \
            "        username: \${{ github.actor }}" "        password: \${{ github.token }}" \
@@ -101,12 +96,10 @@ for j in $JOBS; do
   else bad "K1 $j container shape: missing${miss:- image line}"; fi
   if k1_shell_ok "$b"; then ok "K1 $j sets defaults.run.shell: bash"
   else bad "K1 $j has no defaults.run.shell: bash, so its run steps get the container's sh"; fi
-  # K2
   if [[ "$ref" =~ $REF_RE ]]; then ok "K2 $j default ref is digest-pinned"; else bad "K2 $j default ref '${ref:-<none>}' is not ghcr.io/yotamleo-org/himmel-ci@sha256:<64 hex>"; fi
   refs="$refs$ref"$'\n'
-  # K3
   [ -n "$img" ] || continue
-  chk() { # <label> <want> <event> <head> <actor> <ci_image> <vm> <gcp>
+  chk() {
     local got; got="$(evaluate "$img" "$3" "$4" "$5" "$6" "$7" "$8" 2>&1)"
     if [ "$got" = "$2" ]; then ok "K3 $j: $1"; else bad "K3 $j: $1: want '$2' got '$got'"; fi
   }
@@ -127,25 +120,20 @@ for j in $JOBS; do
     chk "the self-hosted switches leave it in the image" "$ref" pull_request yotamleo-org/Himmel yotamleo "" on on
   fi
 done
-# K1: a step-level shell under a defaults block that sets no shell is not a job default.
 mut=$'  lint:\n    defaults:\n      run:\n        working-directory: .\n    steps:\n      - run: set -o pipefail\n        shell: bash -e {0}'
 if k1_shell_ok "$mut"; then bad "K1 a step-level shell: bash passes for defaults.run.shell"
 else ok "K1 a step-level shell: bash is not defaults.run.shell"; fi
 if [ "$(sort -u <<< "$refs" | grep -c .)" -eq 1 ]; then ok "K2 every job names the same default ref"; else bad "K2 the jobs name different default refs: $(sort -u <<< "$refs" | tr '\n' ' ')"; fi
-# K7: every job pins the rebuilt CI image.
 if [ "$(sort -u <<< "$refs" | grep .)" = "ghcr.io/yotamleo-org/himmel-ci@sha256:7b665f956e8dd18bb3b3944e04aa20d5ae3576d5e648d482e2ae91356035d404" ]; then ok "K7 every job pins the rebuilt CI image digest"; else bad "K7 the jobs pin $(sort -u <<< "$refs" | tr '\n' ' ') instead of the rebuilt image digest"; fi
 
-# K4: the evaluator is not vacuous -- the old form lets a fork into the image.
 D='ghcr.io/yotamleo-org/himmel-ci@sha256:2222222222222222222222222222222222222222222222222222222222222222'
 old="\${{ ($FORK) && '' || (vars.CI_IMAGE || '$D') }}"
 if [ "$(evaluate "$old" pull_request someone/Himmel someone "" "" "")" = "$D" ]; then ok "K4 the old <fork> && '' || <image> form lets a fork through"
 else bad "K4 the evaluator no longer sees the old form leak a fork"; fi
 
-# K5
 for j in $JOBS; do
   b="$(job_block "$j")"
   [ -n "$b" ] || continue
-  # "<if>\t<one-line body>" per step
   steps="$(awk '
     function flush() { if (inst) print (cond == "" ? "-" : cond) "\t" body; cond = ""; body = ""; inst = 0 }
     /^    steps:/ { s = 1; next }
@@ -176,14 +164,12 @@ else
   bad "K5 shell-unit-shard has no 'Start atd (CI image)' step gated on job.container.id"
 fi
 
-# K6
 for j in $JOBS; do
   b="$(job_block "$j")"
   [ -n "$b" ] || continue
   if k6_locale_ok "$b"; then ok "K6 $j sets LANG and LC_ALL to C.UTF-8"
   else bad "K6 $j has no job-level LANG/LC_ALL C.UTF-8, so the image's POSIX locale counts bytes"; fi
 done
-# K6: a step-level env is not the job env.
 mut=$'  lint:\n    steps:\n      - run: true\n        env:\n          LANG: C.UTF-8\n          LC_ALL: C.UTF-8'
 if k6_locale_ok "$mut"; then bad "K6 a step-level LANG passes for the job env"
 else ok "K6 a step-level LANG is not the job env"; fi

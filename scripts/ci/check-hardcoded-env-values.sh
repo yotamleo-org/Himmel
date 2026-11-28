@@ -51,11 +51,6 @@ case "$mode" in
         fi
         [ -n "$base" ] || { echo "check-hardcoded-env-values: no usable base ref" >&2; exit 2; }
         git rev-parse --verify -q "$base^{commit}" >/dev/null || { echo "check-hardcoded-env-values: unknown base '$base'" >&2; exit 2; }
-        # The graph-data channel branch is a parentless data commit with no history shared with
-        # main, so the base diff below has no merge base; its publisher scans the bytes. Only
-        # that exact destination, only when the tip is a real commit and merge-base answers
-        # "no merge base" (exit 1, not an error such as 128), skips. Every other failure on it,
-        # and every other ref, still fails.
         if [ "${PRE_COMMIT_REMOTE_BRANCH:-}" = "refs/heads/graph-data" ] \
             && git rev-parse --verify -q "$tip^{commit}" >/dev/null; then
             mb_rc=0
@@ -69,8 +64,6 @@ esac
 tree=0
 [ "$mode" = tree ] && tree=1
 
-# Streamed, not captured: the whole-tree diff is tens of megabytes. Under pipefail a
-# failing git outranks a clean awk (rc 2); awk's own rc 1 is the finding.
 rc=0
 "${diff_cmd[@]}" | awk -v allowfile="$allow" -v tree="$tree" '
 BEGIN {
@@ -81,24 +74,15 @@ BEGIN {
     }
     close(allowfile)
     k = 0
-    # The audited value is the owner, not the host: a GHCR path whose owner is
-    # an expression (`ghcr.io/${{ ... }}`) is derived. /home/runner is the fixed CI
-    # runner user (stripped before matching); a path variable ending in `home`
-    # (`$ROOT/home/x`) is not an absolute home.
     cls[k] = "repo-slug";     re[k++] = "yotamleo(-org)?/[A-Za-z0-9._-]+"
     cls[k] = "pages-url";     re[k++] = "[A-Za-z0-9-]+\\.github\\.io"
     cls[k] = "ghcr-image";    re[k++] = "ghcr\\.io/[A-Za-z0-9]"
     cls[k] = "home-path";     re[k++] = "(^|[^A-Za-z0-9_.}-])/home/[a-z][a-z0-9_-]*"
     cls[k] = "jira-host";     re[k++] = "[A-Za-z0-9}-]\\.atlassian\\.net"
     cls[k] = "jira-field-id"; re[k++] = "customfield_[0-9]+"
-    # The Jira project key: a mirror path or a JQL clause naming one project reads that project
-    # on every station. scripts/lib/jira-project.sh resolves the key and the mirror directory.
-    # Matched on the lowercased line: JQL keywords and keys are case-insensitive.
     cls[k] = "jira-project-key"; re[k++] = "jira-mirror/himmel([^a-z0-9_]|$)|project[[:space:]]*=[[:space:]]*[\"\047]?himmel([^a-z0-9_]|$)"
     nclass = k
 }
-# A file header only sits between its `diff --git` line and its first hunk; an
-# added source line that reads `++ b/x` shows as `+++ b/x` and is content.
 /^diff --git / { inhdr = 1; next }
 inhdr && /^\+\+\+ / {
     file = $0; sub(/^\+\+\+ b\//, "", file)

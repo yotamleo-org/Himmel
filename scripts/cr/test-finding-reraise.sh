@@ -157,8 +157,6 @@ process.stdout.write(String(rows.filter(r=>r.kind==="finding"&&r.branch===e.BRAN
 '
 }
 
-# Stable fingerprint + durable disproved re-raise. Citation line movement,
-# claim case, and whitespace fold; meaningful claim numbers remain identity.
 checkout_branch reraised
 head_r4="$(advance_head r4)"
 set_registry critic-a
@@ -187,12 +185,8 @@ assert_has "$r5_out" "## Already Dispositioned Re-raises (1 found)" "r5 re-raise
 assert_has "$r5_out" "RE-RAISE (r4 disproved)" "r5 re-raise names the original round and verdict"
 assert_eq "$(ledger_value reraised "$head_r5" fingerprint)" "$fp_r4" "line/case/whitespace changes keep the fingerprint stable"
 assert_eq "$(ledger_value reraised "$head_r5" verdict)" "disproved" "r5 re-raise persists the inherited disposition"
-# this fixture amends with no adjudication round, so disposition_round
-# stays the producer round — the documented fallback that keeps pre-2901 rows rendering.
 assert_eq "$(ledger_value reraised "$head_r5" disposition_round)" "4" "r5 re-raise preserves the original disposition round"
 
-# A later explicit fixed disposition supersedes the old disproof. Fixed never
-# suppresses a fresh occurrence, which is treated as a regression.
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch reraised --head "$head_r4" \
@@ -207,8 +201,6 @@ assert_has "$r6_out" "## Important Issues (1 found)" "latest fixed disposition d
 assert_lacks "$r6_out" "RE-RAISE (" "fixed regression remains in the normal findings block"
 assert_eq "$(ledger_value reraised "$head_r6" verdict)" "" "fixed regression lands as a fresh unadjudicated row"
 
-# Different claim at the same anchor: changing a meaningful claim number must
-# change identity; citation line numbers alone were the only numbers removed.
 head_r7="$(advance_head r7)"
 claim_r7='N118 retry 3 times can duplicate the ledger row [scripts/cr/example.sh:117]'
 run_panel 7 "$claim_r7" imp "$tmp/r7.out" "$tmp/r7.err"
@@ -220,8 +212,6 @@ else
     fail "meaningful N117/N118 claim numbers remain fingerprint-significant"
 fi
 
-# A non-verdict amendment to an older row must not revive its adjudication
-# after a newer row superseded the fingerprint to fixed.
 checkout_branch disposition-order
 head_order3="$(advance_head order-r3)"
 set_registry critic-a
@@ -253,9 +243,6 @@ assert_eq "$?" "0" "post-amend ordering panel run succeeds"
 assert_has "$(cat "$tmp/order5.out")" "## Important Issues (1 found)" "older non-verdict amend does not revive superseded disproof"
 assert_lacks "$(cat "$tmp/order5.out")" "RE-RAISE (" "newer fixed disposition remains authoritative"
 
-# Changing the file identity through an amendment invalidates the old
-# fingerprint. The full original claim may have been truncated, so the reader
-# must fail active rather than recompute a potentially false new identity.
 checkout_branch amended-anchor
 head_anchor3="$(advance_head anchor-r3)"
 set_registry critic-a
@@ -277,8 +264,6 @@ assert_eq "$?" "0" "post-file-amend panel run succeeds"
 assert_has "$(cat "$tmp/anchor4.out")" "## Important Issues (1 found)" "file amendment invalidates the old fingerprint disposition"
 assert_lacks "$(cat "$tmp/anchor4.out")" "RE-RAISE (" "changed identity fails active instead of inheriting old anchor"
 
-# Deferred disposition carries its valid ticket and original round through
-# repeated r8/r9 re-raises. The r9 row must still point to r7, not chain to r8.
 checkout_branch deferred
 head_d7="$(advance_head d7)"
 set_registry critic-a
@@ -290,7 +275,7 @@ assert_eq "$id_d7" "critic-a-1" "r7 deferred fixture produces the expected findi
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch deferred --head "$head_d7" \
-        --id "$id_d7" --set verdict=deferred --set deferred_to=HIMMEL-9007 --set fu_class=hardening --set fu_why=no-check \
+        --id "$id_d7" --set verdict=deferred --set deferred_to=ACME-9007 --set fu_class=hardening --set fu_why=no-check \
         --set class=new:reraise-fixture --set 'reason=Tracked outside this branch.' --reason 'defer the accepted follow-up'
 ) >/dev/null 2>"$tmp/d7-amend.err"
 assert_eq "$?" "0" "r7 finding accepts a tracked deferred disposition"
@@ -300,7 +285,7 @@ run_panel 8 'cache cleanup must retain 2 generations [scripts/cr/cache.sh:80]' s
 assert_eq "$?" "0" "r8 deferred re-raise panel run succeeds"
 assert_has "$(cat "$tmp/d8.out")" "RE-RAISE (r7 deferred)" "r8 reports the original deferred disposition"
 assert_has "$(cat "$tmp/d8.out")" "## Suggestions (0 found)" "r8 deferred re-raise is excluded from suggestion tally"
-assert_eq "$(ledger_value deferred "$head_d8" deferred_to)" "HIMMEL-9007" "r8 durable row carries the defer ticket"
+assert_eq "$(ledger_value deferred "$head_d8" deferred_to)" "ACME-9007" "r8 durable row carries the defer ticket"
 assert_eq "$(ledger_value deferred "$head_d8" fu_class)" "hardening" "r8 durable row carries the follow-up class"
 
 head_d9="$(advance_head d9)"
@@ -308,7 +293,6 @@ run_panel 9 'CACHE cleanup must retain 2 generations [scripts/cr/cache.sh:90]' s
 assert_eq "$?" "0" "r9 deferred re-raise panel run succeeds"
 assert_has "$(cat "$tmp/d9.out")" "RE-RAISE (r7 deferred)" "r9 still reports r7 rather than chaining through r8"
 assert_has "$(cat "$tmp/d9.out")" "## Suggestions (0 found)" "r9 deferred re-raise remains outside suggestion tally"
-# same no-adjudication-round fallback, carried across two re-raises.
 assert_eq "$(ledger_value deferred "$head_d9" disposition_round)" "7" "r9 durable row preserves r7 as disposition source"
 
 advance_head d10-changed-claim >/dev/null
@@ -317,10 +301,6 @@ assert_eq "$?" "0" "changed deferred-claim panel run succeeds"
 assert_has "$(cat "$tmp/d10.out")" "## Suggestions (1 found)" "different claim at a settled anchor remains active"
 assert_lacks "$(cat "$tmp/d10.out")" "RE-RAISE (" "different claim is not inherited from the settled fingerprint"
 
-# The consumer is review-round.sh, not critic-panel.sh. A settled
-# current-head suggestion must not consume the round-4 suggestion cap or demand
-# a fresh ticket. Seed only the branch counter; no marker/clear path is reached
-# when the current finding is already resolved.
 mkdir -p "$git_dir/cr-review-rounds"
 printf '4\n' > "$git_dir/cr-review-rounds/deferred.round"
 (
@@ -330,8 +310,6 @@ printf '4\n' > "$git_dir/cr-review-rounds/deferred.round"
 assert_eq "$?" "0" "settled deferred re-raise does not consume the re-raise cap"
 assert_lacks "$(cat "$tmp/cap.err")" "no valid defer ticket" "settled cap path does not request another ticket"
 
-# A disposition at Suggestion severity does not authorize silently suppressing
-# the same claim when a later critic raises it as Important.
 checkout_branch deferred
 advance_head d11-severity-escalation >/dev/null
 run_panel 11 "$deferred_claim" imp "$tmp/d11.out" "$tmp/d11.err"
@@ -339,9 +317,6 @@ assert_eq "$?" "0" "severity-escalated deferred panel run succeeds"
 assert_has "$(cat "$tmp/d11.out")" "## Important Issues (1 found)" "deferred Suggestion re-raised as Important requires adjudication"
 assert_lacks "$(cat "$tmp/d11.out")" "RE-RAISE (" "severity escalation remains in the active findings block"
 
-# Same/lower severities remain suppressed against the ORIGINAL adjudicated
-# ceiling. An inherited lower-severity row must not narrow that ceiling for the
-# next round; only a later increase above it becomes active.
 checkout_branch severity-ceiling
 head_sc3="$(advance_head severity-ceiling-r3)"
 set_registry critic-a
@@ -370,8 +345,6 @@ assert_eq "$?" "0" "higher severity panel run succeeds"
 assert_has "$(cat "$tmp/sc6.out")" "## Critical Issues (1 found)" "Critical escalation above original Important ceiling is active"
 assert_lacks "$(cat "$tmp/sc6.out")" "RE-RAISE (" "Critical escalation requires renewed adjudication"
 
-# Missing or unknown adjudicated severity is conservative: there is no safe
-# ceiling to compare, so a current canonical finding remains active.
 checkout_branch severity-unknown
 head_su3="$(advance_head severity-unknown-seed)"
 unknown_claim='Unknown severity claim [scripts/cr/severity.sh:70]'
@@ -403,8 +376,6 @@ assert_eq "$?" "0" "missing prior severity panel run succeeds"
 assert_has "$(cat "$tmp/severity-missing.out")" "## Important Issues (1 found)" "missing prior severity fails active"
 assert_lacks "$(cat "$tmp/severity-missing.out")" "RE-RAISE (" "missing prior severity is not inherited"
 
-# A legacy deferred hardening row has no fu_why. Its re-raise keeps the
-# deferral but drops the class, so the batch writer does not refuse the row.
 checkout_branch legacy-hardening
 head_lh3="$(advance_head legacy-hardening-seed)"
 legacy_claim='Legacy hardening claim [scripts/cr/severity.sh:90]'
@@ -412,18 +383,16 @@ legacy_fp="$(MODEL=critic-a FILE_=scripts/cr/severity.sh TEXT_="- [legacy-1]: $l
 const {findingFingerprint}=require(process.env.HELPER);
 process.stdout.write(findingFingerprint(process.env.MODEL,process.env.FILE_,process.env.TEXT_));
 ')"
-printf '{"kind":"finding","ts":"2020-01-01T00:00:00Z","branch":"legacy-hardening","head":"%s","model":"critic-a","finding_id":"legacy-1","file":"scripts/cr/severity.sh","line":90,"severity":"sug","verdict":"deferred","deferred_to":"HIMMEL-9008","reason":"tracked outside this branch","fu_class":"hardening","round":3,"disposition_round":3,"fingerprint":"%s","artifact":"diff","perspective":"off","text":"- [legacy-1]: %s"}\n' \
+printf '{"kind":"finding","ts":"2020-01-01T00:00:00Z","branch":"legacy-hardening","head":"%s","model":"critic-a","finding_id":"legacy-1","file":"scripts/cr/severity.sh","line":90,"severity":"sug","verdict":"deferred","deferred_to":"ACME-9008","reason":"tracked outside this branch","fu_class":"hardening","round":3,"disposition_round":3,"fingerprint":"%s","artifact":"diff","perspective":"off","text":"- [legacy-1]: %s"}\n' \
     "$head_lh3" "$legacy_fp" "$legacy_claim" >> "$ledger"
 head_lh4="$(advance_head legacy-hardening-current)"
 set_registry critic-a
 run_panel 4 "$legacy_claim" sug "$tmp/legacy.out" "$tmp/legacy.err"
 assert_eq "$?" "0" "legacy hardening re-raise panel run succeeds"
 assert_has "$(cat "$tmp/legacy.out")" "RE-RAISE (r3 deferred)" "legacy hardening row is still re-raised as deferred"
-assert_eq "$(ledger_value legacy-hardening "$head_lh4" deferred_to)" "HIMMEL-9008" "legacy hardening re-raise keeps the defer ticket"
+assert_eq "$(ledger_value legacy-hardening "$head_lh4" deferred_to)" "ACME-9008" "legacy hardening re-raise keeps the defer ticket"
 assert_eq "$(ledger_value legacy-hardening "$head_lh4" fu_class)" "<absent>" "legacy hardening re-raise does not copy the class without a fu_why"
 
-# Branch, critic, and artifact/perspective are controls outside the fingerprint
-# equality itself. Each mismatch must leave the current finding active.
 checkout_branch other-branch
 advance_head other >/dev/null
 set_registry critic-a
@@ -452,7 +421,6 @@ assert_has "$(cat "$tmp/oc.out")" "## Suggestions (1 found)" "same claim from a 
 checkout_branch controls
 head_control_seed="$(advance_head control-seed)"
 set_registry critic-a
-# Use the real writer so the spec/on row gets the same production fingerprint.
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" finding --branch controls --head "$head_control_seed" \
@@ -466,8 +434,6 @@ run_panel 4 "$deferred_claim" sug "$tmp/control.out" "$tmp/control.err"
 assert_eq "$?" "0" "artifact/perspective control panel run succeeds"
 assert_has "$(cat "$tmp/control.out")" "## Suggestions (1 found)" "different artifact/perspective controls stay visible"
 
-# File systems and Git can distinguish path case. Claim/slug case still folds,
-# but Foo.js and foo.js are different fingerprint anchors.
 checkout_branch path-case
 head_case_seed="$(advance_head path-case-seed)"
 set_registry critic-a
@@ -498,9 +464,6 @@ run_panel 4 'CASE-sensitive   anchor CLAIM [scripts/cr/Foo.js:90]' imp "$tmp/pat
 assert_eq "$?" "0" "same-case parity panel run succeeds"
 assert_has "$(cat "$tmp/path-case-parity.out")" "RE-RAISE (r3 disproved)" "same path case normalizes identically across writer and panel helper"
 
-# Re-key amendments remain addressed by the original append-only target key.
-# A later verdict invoked through the corrected effective head still stores the
-# original target_head, so the reader must not move its working map.
 checkout_branch rekey-map
 rekey_old="1111111111111111111111111111111111111111"
 rekey_new="2222222222222222222222222222222222222222"
@@ -528,8 +491,6 @@ assert_eq "$?" "0" "re-key regression panel run succeeds"
 assert_has "$(cat "$tmp/rekey-map.out")" "## Important Issues (1 found)" "re-keyed latest fixed disposition remains active"
 assert_lacks "$(cat "$tmp/rekey-map.out")" "RE-RAISE (" "re-key map is not moved away from original target key"
 
-# Legacy/textless findings have no fingerprint and are ignored safely rather
-# than guessed into a match.
 checkout_branch legacy
 head_legacy_seed="$(advance_head legacy-seed)"
 printf '{"kind":"finding","ts":"2020-01-01T00:00:00Z","branch":"legacy","head":"%s","model":"critic-a","finding_id":"legacy-1","severity":"sug","file":"scripts/cr/cache.sh","line":70,"verdict":"disproved","artifact":"diff","perspective":"off"}\n' "$head_legacy_seed" >> "$ledger"
@@ -539,9 +500,6 @@ run_panel 4 "$deferred_claim" sug "$tmp/legacy.out" "$tmp/legacy.err"
 assert_eq "$?" "0" "legacy-textless panel run succeeds"
 assert_has "$(cat "$tmp/legacy.out")" "## Suggestions (1 found)" "legacy textless input is safe and remains visible"
 
-# Additive fingerprint/round fields must not alter the existing dedup key or
-# break a textless verdict-only reappend. Same (head,id,artifact,perspective)
-# still dedups; an incoming adjudication omitting additive fields auto-amends.
 checkout_branch ledger-compat
 head_lc="$(advance_head ledger-compat)"
 compat="$tmp/compat.jsonl"
@@ -575,13 +533,6 @@ process.stdout.write(String(finding.fingerprint||""));
 assert_eq "$compat_shape" "1,1" "verdict-only compatibility uses an amend, not a duplicate finding"
 assert_fingerprint "$compat_fp" "original fingerprint survives verdict-only adjudication"
 
-# The round a verdict was ADJUDICATED in is its own field.
-# The finding keeps its first-seen observation round; the amend that sets the
-# verdict records the round of the /pr-check pass that wrote it, explicitly via
-# --disposition-round or from CR_REVIEW_ROUND. "First seen" is derived by the
-# reader as the earliest observation round across rows sharing this
-# branch+fingerprint, so an inherited re-raise never reports itself as first
-# seen. Rendering names both rounds only when they differ.
 checkout_branch adjudication-round
 head_ar4="$(advance_head adjudication-r4)"
 set_registry critic-a
@@ -608,16 +559,12 @@ assert_eq "$(ledger_value adjudication-round "$head_ar6" disposition_round)" "5"
 assert_eq "$(ledger_value adjudication-round "$head_ar6" round)" "6" \
     "durable re-raise row keeps its own observation round"
 
-# The next round must not report the r6 re-raise as first seen: first-seen is
-# the earliest observation of the fingerprint, r4.
 advance_head adjudication-r7 >/dev/null
 run_panel 7 "$ar_claim" imp "$tmp/ar7.out" "$tmp/ar7.err"
 assert_eq "$?" "0" "adjudication-round second re-raise panel run succeeds"
 assert_has "$(cat "$tmp/ar7.out")" "RE-RAISE (first seen r4 · dispositioned r5 disproved)" \
     "first-seen round does not chain through the inherited re-raise"
 
-# CR_REVIEW_ROUND supplies the adjudication round when the flag is omitted:
-# an adjudication written during an r5 pass is an r5 disposition.
 checkout_branch adjudication-env
 head_ae3="$(advance_head adjudication-env-r3)"
 set_registry critic-a
@@ -639,10 +586,6 @@ assert_has "$(cat "$tmp/ae6.out")" "RE-RAISE (first seen r3 · dispositioned r5 
 assert_eq "$(ledger_value adjudication-env "$head_ae6" disposition_round)" "5" \
     "ambient adjudication round reaches the durable row"
 
-# A severity correction to the ORIGINAL adjudication must
-# reach the inherited re-raise that now carries the ceiling. Without it, an
-# Important corrected to Suggestion keeps its Important ceiling forever and a
-# genuine later Important occurrence is wrongly suppressed.
 checkout_branch inherited-severity
 head_is3="$(advance_head inherited-severity-r3)"
 set_registry critic-a
@@ -676,8 +619,6 @@ assert_has "$(cat "$tmp/is5.out")" "## Important Issues (1 found)" \
 assert_lacks "$(cat "$tmp/is5.out")" "RE-RAISE (" \
     "an Important above the corrected Suggestion ceiling requires renewed adjudication"
 
-# Negative control: an amend to a DIFFERENT row of the same fingerprint that is
-# not the origin of the active disposition must leave the ceiling alone.
 checkout_branch unrelated-severity
 head_us3="$(advance_head unrelated-severity-r3)"
 set_registry critic-a
@@ -711,10 +652,6 @@ assert_eq "$?" "0" "bystander-amend panel run succeeds"
 assert_has "$(cat "$tmp/us5.out")" "## Important Issues (0 found)" \
     "amending a row that is not the origin leaves the inherited ceiling intact"
 
-# Case inside code-bearing fragments is identity. Folding
-# the whole claim to lowercase made `Foo` and `foo` at the same anchor one
-# fingerprint, so each inherited the other's disposition. Prose case still
-# folds — that is the dedup value the fold exists for.
 checkout_branch code-case
 head_cc3="$(advance_head code-case-r3)"
 set_registry critic-a
@@ -754,8 +691,6 @@ assert_has "$(cat "$tmp/cc5.out")" "RE-RAISE (r3 disproved)" \
 assert_eq "$(ledger_value code-case "$head_cc5" fingerprint)" "$fp_cc3" \
     "prose-only case changes keep the fingerprint stable"
 
-# Identifier shapes outside backticks are code too: camelCase and snake_case
-# carry meaning that lowercasing destroys.
 checkout_branch bare-identifier-case
 head_bi3="$(advance_head bare-identifier-r3)"
 set_registry critic-a
@@ -783,8 +718,6 @@ assert_eq "$?" "0" "bare-identifier prose-case panel run succeeds"
 assert_has "$(cat "$tmp/bi5.out")" "RE-RAISE (r3 disproved)" \
     "identical identifiers with different prose case still fold onto one fingerprint"
 
-# A dotted identifier that ENDS a sentence is still an identifier: the trailing
-# period is prose punctuation, not part of the name.
 checkout_branch dotted-sentence-end
 head_ds3="$(advance_head dotted-sentence-r3)"
 set_registry critic-a
@@ -811,11 +744,6 @@ assert_eq "$?" "0" "dotted-sentence prose-case panel run succeeds"
 assert_has "$(cat "$tmp/ds5.out")" "RE-RAISE (r3 disproved)" \
     "prose case around an identical dotted identifier still folds onto one fingerprint"
 
-# an identifier embedded in an expression is still an identifier —
-# isCodeToken classified the WHOLE token, so the trailing `)` in
-# `config.LOGLEVEL(value)` broke the anchored dotted-name regex and both cases
-# folded together (fp2). fp3 classifies components split on non-identifier
-# characters instead.
 checkout_branch expression-identifier-case
 head_ei3="$(advance_head expression-identifier-r3)"
 set_registry critic-a
@@ -842,9 +770,6 @@ assert_eq "$?" "0" "expression-identifier prose-case panel run succeeds"
 assert_has "$(cat "$tmp/ei5.out")" "RE-RAISE (r3 disproved)" \
     "prose case around an identical embedded identifier still folds onto one fingerprint"
 
-# Bracket/comma-joined components each keep their own case verdict — a
-# separator between two identifier-shaped fragments must not merge their case
-# decisions into one whole-token classification.
 checkout_branch bracket-comma-identifier-case
 head_bc3="$(advance_head bracket-comma-r3)"
 set_registry critic-a
@@ -871,8 +796,6 @@ assert_eq "$?" "0" "bracket-comma prose-case panel run succeeds"
 assert_has "$(cat "$tmp/bc5.out")" "RE-RAISE (r3 disproved)" \
     "prose case around identical bracket/comma-joined components still folds onto one fingerprint"
 
-# The deliberate 2901 rule stands: an ALL-CAPS word outside backticks is
-# indistinguishable from prose emphasis, so it still folds even under fp3.
 checkout_branch prose-caps-still-fold
 head_pc3="$(advance_head prose-caps-r3)"
 set_registry critic-a
@@ -891,9 +814,6 @@ assert_eq "$?" "0" "prose-caps lowercase panel run succeeds"
 assert_has "$(cat "$tmp/pc4.out")" "RE-RAISE (r3 disproved)" \
     "an ALL-CAPS prose word outside backticks still folds onto the lowercase claim"
 
-# A non-ASCII letter is itself outside
-# [A-Za-z0-9_$.], so leaving component-splitting's separator spans unfolded
-# let case-only Unicode prose escape the fold entirely.
 checkout_branch unicode-prose-still-folds
 head_up3="$(advance_head unicode-prose-r3)"
 set_registry critic-a
@@ -912,8 +832,6 @@ assert_eq "$?" "0" "unicode-prose lowercase panel run succeeds"
 assert_has "$(cat "$tmp/up4.out")" "RE-RAISE (r3 disproved)" \
     "a non-ASCII prose word outside backticks still folds onto the lowercase claim"
 
-# The writer's standalone fingerprint copy must agree with the shared helper on
-# the case rules too, or a row it writes never matches a claim the panel reads.
 checkout_branch code-case-parity
 head_ccp="$(advance_head code-case-parity-seed)"
 (
@@ -932,8 +850,6 @@ assert_eq "$?" "0" "code-case parity panel run succeeds"
 assert_has "$(cat "$tmp/ccp.out")" "RE-RAISE (r3 disproved)" \
     "writer and panel helper agree on which fragments keep their case"
 
-# Sanity: every current panel run wrote one durable finding row; none was
-# silently dropped merely because it rendered in the already-dispositioned block.
 assert_eq "$(finding_count_at reraised "$head_r5")" "1" "disproved re-raise remains a durable current-head row"
 assert_eq "$(finding_count_at deferred "$head_d8")" "1" "deferred r8 re-raise remains a durable current-head row"
 assert_eq "$(finding_count_at deferred "$head_d9")" "1" "deferred r9 re-raise remains a durable current-head row"

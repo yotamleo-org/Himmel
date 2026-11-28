@@ -33,20 +33,14 @@ not_contains() {
 
 tmp="$(mktemp -d -t docs-audit-panel-test.XXXXXX)"; trap 'rm -rf "$tmp"' EXIT
 
-# A throwaway HOME: CR_REQUIRE_CROSS_MODEL is gate policy, read from
-# $HOME/.himmel/config.json .policy and never from the process env.
 export HOME="$tmp/home"
-# The policy dir comes from the account entry; this seam points it back at HOME.
 export HIMMEL_POLICY_FOLLOWS_HOME=1
 mkdir -p "$HOME/.himmel"
-# set_policy <value> - write the policy file; "" leaves the key out.
 set_policy() {
     if [ -n "$1" ]; then printf '{"version":1,"policy":{"CR_REQUIRE_CROSS_MODEL":"%s"}}\n' "$1" > "$HOME/.himmel/config.json"
     else printf '{"version":1,"policy":{}}\n' > "$HOME/.himmel/config.json"; fi
 }
 
-# --- Fixture toolroot: docs-audit-panel.sh (SUT) + the two real libs it
-# sources + a STUBBED critic-panel.sh, all under one throwaway HIMMEL_ROOT. ---
 root="$tmp/root"
 mkdir -p "$root/scripts/cr" "$root/scripts/lib" "$root/scripts/guardrails"
 cp "$SUT_SRC" "$root/scripts/cr/docs-audit-panel.sh"
@@ -69,7 +63,6 @@ STUBEOF
 chmod +x "$STUB"
 export STUB_MARKER
 
-# --- A tiny real git repo: the SUT's git commands run against this as CWD. --
 repo="$tmp/repo"
 mkdir -p "$repo"
 (
@@ -88,9 +81,6 @@ mkdir -p "$repo"
 head_feat="$(git -C "$repo" rev-parse feat)"
 head_main="$(git -C "$repo" rev-parse main)"
 
-# PATH with rtk's actual install dir stripped (see file header) - resolved
-# via `command -v`, not a hardcoded `.local/bin` guess, so this stays
-# hermetic wherever rtk happens to be installed.
 rtk_bin="$(command -v rtk 2>/dev/null || true)"
 if [ -n "$rtk_bin" ]; then
     rtk_dir="$(cd "$(dirname "$rtk_bin")" && pwd)"
@@ -108,20 +98,16 @@ run_sut() {
     echo $?
 }
 
-# 1. Missing --head refuses with usage error, exit 2.
 rc=$(run_sut --branch feat)
 check "$rc" "2" "T1 rc"
 contains "$(cat "$stderr_file")" "docs-audit-panel: --head is required" "T1 stderr"
 check "$(cat "$stdout_file")" "" "T1 stdout"
 
-# 2. Missing --branch refuses with usage error, exit 2.
 rc=$(run_sut --head "$head_feat")
 check "$rc" "2" "T2 rc"
 contains "$(cat "$stderr_file")" "docs-audit-panel: --branch is required" "T2 stderr"
 check "$(cat "$stdout_file")" "" "T2 stdout"
 
-# 3. Policy unset, the critic still runs. ready-check item 4 and the
-# merge gate need a non-Claude row at the head whatever the policy says.
 unset CR_REQUIRE_CROSS_MODEL CR_PROFILE 2>/dev/null || true
 set_policy ""
 export STUB_OUT="[docsaudit-1] some finding" STUB_ERR="panel-availability: fake ok" STUB_RC=0
@@ -131,13 +117,11 @@ check "$(cat "$stdout_file")" "[docsaudit-1] some finding" "T3 stdout carries th
 check "$(cat "$stderr_file")" "panel-availability: fake ok" "T3 stderr carries the availability line"
 [ -e "$STUB_MARKER" ] || { echo "FAIL: T3 the critic must run with the policy unset"; fail=1; }
 
-# 3b. A falsy policy value runs it too.
 set_policy 0
 rc=$(run_sut --head "$head_feat" --branch feat)
 check "$rc" "0" "T3b rc"
 [ -e "$STUB_MARKER" ] || { echo "FAIL: T3b the critic must run with the policy falsy"; fail=1; }
 
-# 3c. An unreadable policy file changes nothing: the lane no longer reads it.
 printf 'not json' > "$HOME/.himmel/config.json"
 rc=$(run_sut --head "$head_feat" --branch feat)
 check "$rc" "0" "T3c rc"
@@ -145,8 +129,6 @@ check "$rc" "0" "T3c rc"
 not_contains "$(cat "$stderr_file")" "could not read CR_REQUIRE_CROSS_MODEL" "T3c no policy note"
 set_policy ""
 
-# 3d. Policy off, critic out of quota: the lane degrades at exit 0, drops the
-# findings, says the head is held, and writes no ok row of its own.
 ledger="$repo/.git/cr-critic-scores.jsonl"
 rm -f "$ledger"
 export STUB_RC=1 STUB_OUT="should-be-discarded" STUB_ERR="panel-availability: codex unavailable (quota)"
@@ -158,8 +140,6 @@ contains "$(cat "$stderr_file")" "ready-check item 4 and the merge gate hold thi
 [ -e "$STUB_MARKER" ] || { echo "FAIL: T3d stub was never invoked"; fail=1; }
 [ ! -e "$ledger" ] || { echo "FAIL: T3d the lane wrote a ledger row of its own"; fail=1; }
 
-# 3e. No temp file: nothing is reviewed, so the panel never runs, and the lane
-# degrades at exit 0 naming the hold.
 rm -f "$STUB_MARKER"
 rc=0
 ( cd "$repo" && TMPDIR="$tmp/no-such-dir" PATH="$SAFE_PATH" bash "$SUT" --head "$head_feat" --branch feat ) \
@@ -168,9 +148,6 @@ check "$rc" "0" "T3e rc"
 contains "$(cat "$stderr_file")" "mktemp failed - check free space in TMPDIR) - ready-check item 4" "T3e names the cause and the hold"
 [ ! -e "$STUB_MARKER" ] || { echo "FAIL: T3e the panel ran without a temp file"; fail=1; }
 
-# 3f. No temp file on the rtk retry: the first run's availability rows still
-# reach stderr. A stub rtk on PATH removes the temp dir, so the retry's mktemp
-# fails. Only this row and 7d use it.
 mkdir -p "$tmp/rtk-stub" "$tmp/vanishing"
 RTK_MARKER="$tmp/rtk-called"
 cat > "$tmp/rtk-stub/rtk" <<'RTKEOF'
@@ -187,8 +164,6 @@ check "$rc" "0" "T3f rc"
 contains "$(cat "$stderr_file")" "panel-availability: codex unavailable (quota)" "T3f keeps the first run's availability row"
 contains "$(cat "$stderr_file")" "mktemp failed - check free space in TMPDIR) - ready-check item 4" "T3f names the cause and the hold"
 
-# 3g. origin/main ahead of local main, and the clone has not fetched it yet:
-# the pin is the fetched origin tip, the one critic-panel.sh verifies against.
 origin_bare="$tmp/origin.git"
 git clone -q --bare "$repo" "$origin_bare"
 git -C "$origin_bare" symbolic-ref HEAD refs/heads/main
@@ -206,8 +181,6 @@ check "$rc" "0" "T3g rc"
 contains "$(cat "$STUB_ARGS" 2>/dev/null)" "--base-sha $origin_new" "T3g pins the fetched origin tip"
 check "$(git -C "$lagging" rev-parse main)" "$head_main" "T3g local main stayed behind"
 
-# 3h. A repo with an origin that cannot be fetched aborts, as the full lane
-# does: the cached ref may be stale, so the pin cannot be trusted.
 git -C "$lagging" remote set-url origin "$tmp/no-such-origin.git"
 rm -f "$STUB_MARKER"
 rc=0
@@ -249,8 +222,6 @@ contains "$(cat "$stderr_file")" "git diff failed rc=" "T3j names the diff failu
 contains "$(cat "$stderr_file")" "docs-audit: no critic ok row from this run - ready-check item 4 and the merge gate hold this head until a re-run records avail ok" "T3j names the hold"
 [ ! -e "$STUB_MARKER" ] || { echo "FAIL: T3j the panel ran after a failed diff"; fail=1; }
 
-# 4. CR_PROFILE=none wins even under CR_REQUIRE_CROSS_MODEL: prints the
-# claude-only note, panel never invoked, exit 0.
 set_policy 1
 export CR_PROFILE=none
 rc=$(run_sut --head "$head_feat" --branch feat)
@@ -259,13 +230,11 @@ check "$(cat "$stdout_file")" "" "T4 stdout"
 check "$(cat "$stderr_file")" "docs-audit: claude-only (CR_PROFILE=none) - cross-model critic not launched; marker stays closed under CR_REQUIRE_CROSS_MODEL until a non-Claude responder exists or CR_PROFILE is unset; with the policy off the marker clears and the merge gate passes, but ready-check item 4 still fails with no non-Claude row at the head" "T4 stderr"
 [ ! -e "$STUB_MARKER" ] || { echo "FAIL: T4 stub was invoked under CR_PROFILE=none"; fail=1; }
 
-# 4b. CR_PROFILE=none is the opt-out with the policy off too.
 set_policy ""
 rc=$(run_sut --head "$head_feat" --branch feat)
 check "$rc" "0" "T4b rc"
 [ ! -e "$STUB_MARKER" ] || { echo "FAIL: T4b stub was invoked under CR_PROFILE=none with the policy off"; fail=1; }
 
-# 5. Empty diff (head == base) prints the skip note, panel never invoked.
 set_policy 1
 unset CR_PROFILE 2>/dev/null || true
 rc=$(run_sut --head "$head_main" --branch main)
@@ -274,9 +243,6 @@ check "$(cat "$stdout_file")" "" "T5 stdout"
 check "$(cat "$stderr_file")" "docs-audit cross-model critic skipped: empty diff (marker will stay closed under CR_REQUIRE_CROSS_MODEL unless another non-Claude avail-ok row exists; ready-check item 4 fails this head on the same condition)" "T5 stderr"
 [ ! -e "$STUB_MARKER" ] || { echo "FAIL: T5 stub was invoked on an empty diff"; fail=1; }
 
-# 6. Stubbed panel exit 7 (input-pin mismatch): ABORT, exit 7, nothing on
-# stdout, the exact ABORT block on stderr and nothing else
-# (never a degrade).
 set_policy 1
 unset CR_PROFILE 2>/dev/null || true
 export STUB_RC=7 STUB_OUT="should-be-discarded" STUB_ERR="panel-availability: fake unavailable (rc=7)"
@@ -290,8 +256,6 @@ nothing was recorded. Re-run /pr-check from step 1."
 check "$(cat "$stderr_file")" "$expect_abort" "T6 stderr exact ABORT block"
 [ -e "$STUB_MARKER" ] || { echo "FAIL: T6 stub was never invoked"; fail=1; }
 
-# 7. Stubbed panel exit 1 (all critics failed): fail-OPEN degrade, not an
-# abort - findings discarded (stdout empty), a loud stderr message, exit 0.
 set_policy 1
 unset CR_PROFILE 2>/dev/null || true
 export STUB_RC=1 STUB_OUT="should-be-discarded" STUB_ERR="panel-availability: fake unavailable (rc=1)"
@@ -302,8 +266,6 @@ contains "$(cat "$stderr_file")" "docs-audit cross-model critic unavailable (all
 contains "$(cat "$stderr_file")" "panel-availability: fake unavailable (rc=1)" "T7 stderr re-emits the panel's availability line"
 [ -e "$STUB_MARKER" ] || { echo "FAIL: T7 stub was never invoked"; fail=1; }
 
-# 7b. panel exit 6 is the deliberate certify refusal, not a failed
-# panel: same fail-open degrade, but the message must say REFUSED.
 set_policy 1
 unset CR_PROFILE 2>/dev/null || true
 export STUB_RC=6 STUB_OUT="should-be-discarded" STUB_ERR="panel-availability: fake unavailable (rc=6)"
@@ -313,8 +275,6 @@ check "$(cat "$stdout_file")" "" "T7b stdout (findings discarded)"
 contains "$(cat "$stderr_file")" "docs-audit critic panel REFUSED to certify this run (exit 6" "T7b stderr names the refusal"
 case "$(cat "$stderr_file")" in *"all critics failed"*) echo "FAIL: T7b exit 6 must not read as all critics failed"; fail=1 ;; esac
 
-# 7d. Only rc=1 earns the rtk retry, which is a second paid call: rc 2, 5 and 6
-# are not the "no valid diff" failure it exists for. A control proves rc=1 does.
 for retry_rc in 2 5 6 1; do
     rm -f "$RTK_MARKER"
     rm -f "$tmp/retry-stdin"
@@ -339,15 +299,12 @@ contains "$(cat "$stderr_file")" "docs-audit critic panel could not record its r
 contains "$(cat "$stderr_file")" "docs-audit: no critic ok row from this run - ready-check item 4 and the merge gate hold this head" "T7f names the hold"
 case "$(cat "$stderr_file")" in *"all critics failed"*) echo "FAIL: T7f exit 5 must not read as all critics failed"; fail=1 ;; esac
 
-# 7e. A refusal the panel could not record holds nothing, so the lane aborts.
 export STUB_RC=6 STUB_OUT="should-be-discarded" STUB_ERR="critic-panel.sh: could not record certify-refused on the ledger"
 rc=$(run_sut --head "$head_feat" --branch feat)
 check "$rc" "7" "T7e rc"
 check "$(cat "$stdout_file")" "" "T7e stdout"
 contains "$(cat "$stderr_file")" "the refusal could not be recorded on the CR ledger" "T7e names the cause"
 
-# 7c. panel exit 2 from a mktemp failure names it, never "all critics
-# failed"; a usage-error exit 2 does not claim mktemp.
 set_policy 1
 unset CR_PROFILE 2>/dev/null || true
 export STUB_RC=2 STUB_OUT="should-be-discarded" STUB_ERR="critic-panel: mktemp failed"
@@ -360,8 +317,6 @@ rc=$(run_sut --head "$head_feat" --branch feat)
 contains "$(cat "$stderr_file")" "docs-audit cross-model critic unavailable (exit 2: usage error: usage: critic-panel.sh [--worktree <path>])" "T7c stderr names the usage cause"
 case "$(cat "$stderr_file")" in *"mktemp"*) echo "FAIL: T7c usage-error exit 2 must not claim mktemp"; fail=1 ;; esac
 
-# 8. Stubbed panel exit 0: findings land on stdout ONLY, panel-availability
-# lands on stderr ONLY - the two streams never merge.
 set_policy 1
 unset CR_PROFILE 2>/dev/null || true
 export STUB_RC=0 STUB_OUT="[docsaudit-1] some finding" STUB_ERR="panel-availability: fake ok"
@@ -373,11 +328,6 @@ not_contains "$(cat "$stdout_file")" "panel-availability" "T8 stdout must not ca
 not_contains "$(cat "$stderr_file")" "docsaudit-1" "T8 stderr must not carry the findings"
 [ -e "$STUB_MARKER" ] || { echo "FAIL: T8 stub was never invoked"; fail=1; }
 
-# 9. a --head that names no commit in this repo ABORTs at exit 7
-# naming the ARGUMENT, before any git command consumes it. Pre-fix, the bare
-# `git rev-parse` accepted the well-formed 40-hex value, `git diff` then failed
-# rc=128, and the lane reported "cross-model critic unavailable" at exit 0 -
-# a caller error wearing a reviewer outage's clothes.
 bogus_sha="0000000000000000000000000000000000000000"
 set_policy 1
 unset CR_PROFILE 2>/dev/null || true
@@ -389,13 +339,6 @@ contains "$(cat "$stderr_file")" "--head $bogus_sha does not resolve to a commit
 not_contains "$(cat "$stderr_file")" "critic unavailable" "T9 must not report a critic outage for a caller error"
 [ ! -e "$STUB_MARKER" ] || { echo "FAIL: T9 the panel was invoked on an unresolvable pin"; fail=1; }
 
-# 10. NEGATIVE CONTROL for T9: a mutant with the
-# T9 guard deleted must RUN, PRODUCE a value, and produce the SPECIFIC wrong
-# value - exit 0 plus the misleading "cross-model critic unavailable" line.
-# Each property gets its own failure message so a crashed mutant can never pass
-# for a reproduced defect. The mutant lives inside the fixture root, because
-# the SUT resolves critic-panel.sh from its own SCRIPT_DIR/../.. and a mutant
-# written elsewhere could reach the REAL, paid panel.
 mutant="$root/scripts/cr/docs-audit-panel.mutant.sh"
 awk '
     index($0, "git rev-parse --verify --quiet") && index($0, "head^{commit}") { drop = 1 }
@@ -411,10 +354,7 @@ else
     mutant_rc=0
     ( cd "$repo" && PATH="$SAFE_PATH" bash "$mutant" --head "$bogus_sha" --branch feat ) \
         >"$stdout_file" 2>"$stderr_file" || mutant_rc=$?
-    # (a) the SPECIFIC wrong value, not merely "different from 7".
     check "$mutant_rc" "0" "T10 control reproduces the exact defect (exit 0 on an unresolvable pin)"
-    # (b) it RAN and produced a value: the outage line is emitted only after
-    # the SUT got past arg handling and actually attempted the diff.
     contains "$(cat "$stderr_file")" "docs-audit cross-model critic unavailable - git diff failed rc=" "T10 control RAN and produced the misleading outage message"
 fi
 

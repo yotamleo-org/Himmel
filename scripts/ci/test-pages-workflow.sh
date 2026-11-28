@@ -31,7 +31,6 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
 strip_comments() { sed -e 's/^[[:space:]]*#.*$//' -e 's/[[:space:]][[:space:]]*#.*$//' "$1"; }
 
-# job_of <job> -- stdin: workflow text; print the lines of that top-level job.
 job_of() {
     awk -v j="$1" '
         $0 ~ "^  " j ":[[:space:]]*$" { f = 1; print; next }
@@ -40,7 +39,6 @@ job_of() {
         f' # pipefail-ok: small input
 }
 
-# step_of <ere> -- stdin: a job block; print the first step whose text matches.
 step_of() {
     awk -v re="$1" '
         /^      - / { if (buf ~ re) { printf "%s", buf; found = 1; exit } buf = "" }
@@ -48,7 +46,6 @@ step_of() {
         END { if (!found && buf ~ re) printf "%s", buf }' # pipefail-ok: small input
 }
 
-# check_file <file> -- print one "name" line per violated property.
 check_file() {
     local f="$1" s build deploy bstep ustep jobs top_perms
     [ -f "$f" ] || { echo "workflow-missing"; return; }
@@ -62,12 +59,10 @@ check_file() {
     [ "$events" = "schedule workflow_dispatch " ] || echo "extra-trigger"
     grep -qE '^[[:space:]]+(tags|branches|branches-ignore|paths):' <<< "$s" && echo "extra-trigger"
 
-    # two-job shape
     jobs=$(awk '/^jobs:/{f=1;next} /^[^[:space:]]/{f=0} f && /^  [A-Za-z0-9_-]+:/{sub(/:.*/,"");gsub(/ /,"");print}' <<< "$s" | sort | tr '\n' ' ') # pipefail-ok: small input
     [ "$jobs" = "build deploy " ] || echo "jobs-not-build-deploy"
     grep -qE '^    needs:[[:space:]]*build[[:space:]]*$' <<< "$deploy" || echo "deploy-not-needs-build"
 
-    # permissions: workflow token read-only, build job holds no write, deploy holds the two
     top_perms=$(awk '/^permissions:/{f=1;next} /^[^[:space:]]/{f=0} f' <<< "$s") # pipefail-ok: small input
     grep -qE '^[[:space:]]+contents:[[:space:]]*read' <<< "$top_perms" || echo "no-contents-read"
     grep -qE '^[[:space:]]+[a-z-]+:[[:space:]]*write[[:space:]]*$' <<< "$top_perms" && echo "extra-write-permission"
@@ -78,7 +73,6 @@ check_file() {
     grep -qE '^[[:space:]]*permissions:[[:space:]]*write-all' <<< "$s" && echo "extra-write-permission"
     grep -qE '^[[:space:]]*permissions:[[:space:]]*write-all' <<< "$build" && echo "build-job-writes"
 
-    # build job: credentials, npm ci in site/, build before upload, upload path bound to its own step
     bstep=$(step_of 'uses:[[:space:]]*actions/checkout@' <<< "$build")
     grep -qE '^[[:space:]]+persist-credentials:[[:space:]]*false[[:space:]]*$' <<< "$bstep" || echo "checkout-persists-credentials"
     bstep=$(step_of 'npm run build' <<< "$build")
@@ -92,7 +86,6 @@ check_file() {
     u_line=$(grep -nE 'uses:[[:space:]]*actions/upload-pages-artifact@' <<< "$build" | head -1 | cut -d: -f1) # pipefail-ok: small input
     if [ -n "$b_line" ] && [ -n "$u_line" ] && [ "$u_line" -lt "$b_line" ]; then echo "upload-before-build"; fi
 
-    # deploy job: the Pages actions, no repo code, no npm
     grep -qE "^    if:[[:space:]]*github\.ref == 'refs/heads/main'[[:space:]]*\$" <<< "$deploy" || echo "deploy-not-main-gated"
     grep -qE 'uses:[[:space:]]*actions/configure-pages@' <<< "$deploy" || echo "no-configure-pages"
     grep -qE 'uses:[[:space:]]*actions/deploy-pages@' <<< "$deploy" || echo "no-deploy-pages"
@@ -104,7 +97,6 @@ check_file() {
     grep -qE '^    timeout-minutes:[[:space:]]*[0-9]+' <<< "$deploy" || echo "no-timeout"
 }
 
-# expect_clean <label> <file> / expect_violation <label> <file> <name>
 got=$(check_file "$WF")
 if [ -z "$got" ]; then ok "pages.yml satisfies every property"; else bad "pages.yml violates: ${got//$'\n'/ }"; fi
 
@@ -114,10 +106,9 @@ else
     bad "docs/.nojekyll missing -- legacy Pages ran Jekyll on docs/"
 fi
 
-# Mutation controls: each rewrite of the real workflow must trip its check.
 if [ -f "$WF" ]; then
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/pages-wf.XXXXXX") || exit 1; trap 'rm -rf "$tmp"' EXIT
-    mutate() { # <name> <sed-expr>
+    mutate() {
         sed -e "$2" "$WF" > "$tmp/m.yml"
         out=$(check_file "$tmp/m.yml")
         if grep -qx "$1" <<< "$out"; then ok "control: $1 detected"; else bad "control: $1 NOT detected"; fi
@@ -133,7 +124,6 @@ if [ -f "$WF" ]; then
     mutate extra-trigger "s#^  workflow_dispatch:#  workflow_run:\n  workflow_dispatch:#"
     mutate extra-trigger "s#^  workflow_dispatch:#  create:\n  workflow_dispatch:#"
     mutate upload-path-not-site-dist "s#path: site/dist#path: docs#"
-    # a decoy `path: site/dist` elsewhere must not satisfy the upload step's own path
     mutate upload-path-not-site-dist "s#path: site/dist#path: docs#;s#^      - id: deployment#      - uses: actions/other@v1\n        with:\n          path: site/dist\n      - id: deployment#"
     mutate no-site-build "s#npm run build#npm run lint#"
     mutate extra-write-permission "s#^  contents: read#  contents: read\n  issues: write#"

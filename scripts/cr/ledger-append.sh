@@ -69,7 +69,6 @@
 # deduped, same posture as `attempt`: each run owns its own raw file. Readers
 # key on `kind`, so the row is ignored by every gate/scorecard reader.
 set -uo pipefail
-# A relative-entry copy that is not the anchor's hands off to it.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 _kf_default="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/known-findings.json"
@@ -143,11 +142,6 @@ if [ "$kind" = "rekey" ]; then
   kind=amend
 fi
 
-# --batch-file: one node process + one ledger read/dedup-scan for
-# N finding rows instead of N. The single-row-per-invocation shape above is
-# unchanged; this is purely additive. Restricted to `finding` because that is
-# the only kind a panel writes in bulk (avail/usage/attempt are one row per
-# critic per PR, not per-finding) — see the node block for the write loop.
 if [ -n "$batch_file" ]; then
   [ "$kind" = "finding" ] || { echo "ledger-append.sh: --batch-file is only supported for the finding kind" >&2; exit 2; }
   [ -f "$batch_file" ] || { echo "ledger-append.sh: --batch-file '$batch_file' not found" >&2; exit 2; }
@@ -169,15 +163,6 @@ normalize_head_arg() {
 
 if [ -n "$head" ]; then
   if [ "$kind" = "amend" ]; then
-    # amend's --head is a LOOKUP key, not a write key (the emitted target_head
-    # is copied from the row it finds, never from this value) - the
-    # re-key escape hatch deliberately allows `--set head=` to point at a sha
-    # this repo cannot resolve, so a follow-up amend must still be able to
-    # locate it by that same literal spelling. Fall back to the raw value on
-    # an unresolvable abbreviation instead of refusing; headsMatch below still
-    # matches it via its plain string-equality fast path (resolving an
-    # unresolvable value would only ever fail, so the exact-match check runs
-    # first and is all a foreign, unresolvable spelling can ever hit).
     head=$(normalize_head_arg "--head" "$head" 2>/dev/null) || head="$raw_head"
   else
     head=$(normalize_head_arg "--head" "$head")
@@ -195,38 +180,19 @@ for _round_value in "$round" "$disposition_round"; do
   fi
 done
 
-# An adjudication written during a /pr-check pass belongs to THAT
-# round, not to the round that produced the finding. --disposition-round states
-# it explicitly; CR_REVIEW_ROUND is the ambient fallback for the amend verb, so
-# a gate that already exports the round does not have to thread a flag through.
-# Ambient input is not a flag: an unusable value is ignored, never a refusal.
 if [ "$kind" = "amend" ] && [ -z "$disposition_round" ] &&
    expr "${CR_REVIEW_ROUND:-}" : '^[1-9][0-9]*$' >/dev/null 2>&1; then
   disposition_round="$CR_REVIEW_ROUND"
 fi
 
-# A deferral is only honest if it is TRACKED. Validate the ticket key here so a
-# typo cannot silently produce a deferral the gate then rejects for reasons the
-# caller has to reverse-engineer.
-#
-# grep -E, NOT a case glob (codex-1). A shell glob is not a regex: in
-# `[A-Z][A-Z0-9]*-[0-9]*` the trailing `*` means ANY characters, not "more
-# digits", so `HI-1x` matches here and is then rejected by the gate's real
-# anchored regex — the exact split-validation this check exists to prevent.
-# One definition, shared with clear-cr-marker gate 4.
 valid_ticket() { printf '%s' "$1" | grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$'; }
 if [ -n "$deferred_to" ] && ! valid_ticket "$deferred_to"; then
   echo "ledger-append.sh: --deferred-to must be a ticket key like PROJ-123 (got '$deferred_to')" >&2
   exit 2
 fi
 
-# Every deferral carries a follow-up class so deferrals are
-# countable per version (docs/release/follow-up-triage.md). The argv `finding`
-# path and `amend` enforce it; a batch spec row (panel output) does not --
 valid_fu_class() { case "$1" in escape|hardening|polish) return 0;; *) return 1;; esac; }
-# A hardening deferral names its reason code (plan 10.1), the same five as `jira create --fu-why`.
 valid_fu_why() { case "$1" in unseen-failure|no-check|vacuous-check|no-recovery|silent-rot) return 0;; *) return 1;; esac; }
-# A class id is a known-findings.json id; new:<slug> names a class the catalog lacks.
 valid_class() { [[ "$1" =~ ^(new:)?[a-z0-9][a-z0-9-]*$ ]]; }
 if [ -n "$fu_class" ] && ! valid_fu_class "$fu_class"; then
   echo "ledger-append.sh: --fu-class must be escape|hardening|polish (got '$fu_class')" >&2
@@ -248,11 +214,6 @@ if [ "$kind" = "finding" ] && [ -z "$batch_file" ] && [ "$fu_class" = "hardening
   echo "ledger-append.sh: a hardening deferral needs --fu-why unseen-failure|no-check|vacuous-check|no-recovery|silent-rot - NOTHING was written" >&2
   exit 2
 fi
-# The single-row finding verb is held to the batch writers' bar.
-# clear-review-marker.sh compares verdicts lowercase, so only the lowercase set is
-# a verdict; and a row with no branch stamp is exempt from gate 4d, so a
-# missing --branch is stamped with the current branch, and refused when there
-# is none (detached HEAD) rather than written unstamped.
 if [ "$kind" = "finding" ] && [ -z "$batch_file" ]; then
   case "$verdict" in
     ""|agreed|disproved|conflict|unaddressed|deferred|fixed) ;;
@@ -264,43 +225,12 @@ if [ "$kind" = "finding" ] && [ -z "$batch_file" ]; then
     echo "ledger-append.sh: finding needs --branch (no current branch to stamp: detached HEAD or not a repo) - NOTHING was written" >&2
     exit 2
   fi
-  # A row with no head can be neither promoted (review-round.sh) nor amended
-  # (amend looks a row up by head), so it would sit in the ledger for good.
   if [ -z "${head//[[:space:]]/}" ]; then
     echo "ledger-append.sh: finding needs --head <sha> (a row with no head can be neither promoted nor amended) - NOTHING was written" >&2
     exit 2
   fi
 fi
 
-# The evidentiary bar for `disproved`. A wrong `agreed` costs a
-# wasted fix; a wrong `disproved` closes the question for good (it stops a class
-# reaching known-findings and scores the critic as wrong), so it takes a higher
-# bar. When the evidence text reports a MEASUREMENT (measured/probed/reproduced/
-# tested on...) and names a shell or platform, every such name must be paired
-# with a version ("dash 0.5.13.4-1.1", "busybox ash 1.36.1") - four rows were
-# disproved on "busybox ash" for a claim about dash, and one version line would
-# have caught it. Names match as WHOLE words (dashboard/hash/crash/flash are not
-# shells) and multi-word names are ONE name, longest first, so "busybox ash 1.36"
-# is a single versioned name. Prints the unversioned names and returns 1.
-#
-# The version check is per OCCURRENCE, not per name ("measured on
-# bash 5.3 locally; reproduced on bash remotely" names bash twice and only the
-# first carries a version, so it is refused; so is a bare name closing a list,
-# "dash 0.5.13 and bash"). A version line for one occurrence no longer vouches
-# for the rest. The same text test serves three callers: the bash function
-# below (single-row finding, amend), the batch loop in the node block, and the
-# amend claim check (a disproved amend whose FINDING names a shell/platform must
-# carry evidence naming each such shell with a version), so it lives in ONE
-# string handed to node as DISPROVAL_JS - the writer stays a single file.
-#
-# The claim check also compares VERSIONS. When the finding text
-# names a version for a shell, the evidence covers it iff it names the same
-# shell with a version whose major.minor equals the finding's (bash 3.2 <=
-# bash 3.2.57); a finding naming only a major (bash 3, bash 3.x) is covered by
-# any 3.x. Otherwise the evidence must carry an explicit `version-irrelevant:
-# <reason>`. Every version a finding names must be covered. A finding naming no
-# version keeps the name-only rule. scan() reports each occurrence's version as
-# `vers`: [major, minor] for a major.minor, [major, null] for a major alone.
 # shellcheck disable=SC2016  # JS source, not shell expansions
 DISPROVAL_JS='
   const NAMES = ["busybox ash","busybox sh","git-bash","busybox","freebsd","openbsd","netbsd","macos","darwin","bsd","msys","mingw","wsl","alpine","zsh","ksh","mksh","yash","posh","dash","bash","ash"];
@@ -345,7 +275,6 @@ if [ "$kind" = "amend" ]; then
   [ -n "$head" ] || { echo "ledger-append.sh: amend requires --head (the head the finding is CURRENTLY recorded at). $amend_usage" >&2; exit 2; }
   [ -n "$id" ]   || { echo "ledger-append.sh: amend requires --id. $amend_usage" >&2; exit 2; }
   [ -n "$set_pairs" ] || { echo "ledger-append.sh: amend requires at least one --set <key>=<value>. $amend_usage" >&2; exit 2; }
-  # A correction without a stated reason is indistinguishable from tampering.
   [ -n "$reason" ] || { echo "ledger-append.sh: amend requires --reason (why the original record was wrong). $amend_usage" >&2; exit 2; }
   _disproving=0 _evidence="$reason"
   while IFS= read -r _pair; do
@@ -355,30 +284,11 @@ if [ "$kind" = "amend" ]; then
       reason=*) _evidence="$_evidence ${_pair#reason=}" ;;
     esac
     case "$_pair" in
-      # `reason` is amendable (glm-3). Gate 4 accepts a deferral only when the
-      # FINDING carries a reason, and an amend's own --reason documents why the
-      # RECORD was wrong — a different field. Without this key, the deferral
-      # path clear-cr-marker itself recommends is a dead end for any finding
-      # originally recorded without a reason, which is most of them.
       severity=*|head=*|verdict=*|deferred_to=*|fu_class=*|fu_why=*|class=*|reason=*|file=*|line=*|pre_existing=*) ;;
       rekey=true) [ "$rekey_mode" = 1 ] || { echo "ledger-append.sh: amend cannot set 'rekey' (use the rekey verb)" >&2; exit 2; } ;;
       *=*) echo "ledger-append.sh: amend cannot set '${_pair%%=*}' (allowed: severity, head, verdict, deferred_to, fu_class, fu_why, class, reason, file, line, pre_existing)" >&2; exit 2;;
       *)   echo "ledger-append.sh: --set expects <key>=<value> (got '$_pair')" >&2; exit 2;;
     esac
-    # Same eager validation as --deferred-to (glm-5): otherwise a typo'd ticket
-    # is only caught at gate time, on the path this verb exists to unblock.
-    #
-    # severity/verdict are validated too (codex-1). Gate 4 blocks on
-    # `severity in (crit, imp)`, so a typo like `severity=suq` matches NEITHER
-    # and silently makes a blocking finding non-blocking — a fail-OPEN on the
-    # one verb that can change a gate verdict. (Verdict typos already fail
-    # closed: anything unrecognised is neither `disproved` nor a valid
-    # `deferred`, so it keeps blocking. Validated anyway, so a typo is a clear
-    # error instead of a silently-ignored amend.)
-    #
-    # Scope: the AMEND surface only. The `finding` verb has always accepted
-    # free-form severity strings and existing callers/tests rely on that;
-    # tightening it is a separate, wider change.
     case "$_pair" in
       deferred_to=*)
         if ! valid_ticket "${_pair#deferred_to=}"; then
@@ -391,9 +301,6 @@ if [ "$kind" = "amend" ]; then
           exit 2
         fi ;;
       pre_existing=*)
-        # The field critic-pre-existing-tag.py sets after git blame places the
-        # cited line before the PR; review-round.sh defer reads it. Only true:
-        # any other value would read as "not pre-existing" and do nothing.
         if [ "${_pair#pre_existing=}" != true ]; then
           echo "ledger-append.sh: --set pre_existing= must be true (got '${_pair#pre_existing=}')" >&2
           exit 2
@@ -419,23 +326,12 @@ if [ "$kind" = "amend" ]; then
           *) echo "ledger-append.sh: --set verdict= must be agreed|disproved|conflict|unaddressed|deferred|fixed (got '${_pair#verdict=}')" >&2; exit 2;;
         esac ;;
       head=*)
-        # Re-keying is the point of this key (a finding mis-keyed onto the head
-        # that FIXES it must be movable to the head it was RAISED against), so
-        # the value cannot be constrained to one sha. What it CAN be constrained
-        # to is the shape gate 4 will actually accept: clear-cr-marker's isHex
-        # takes 7-64 hex chars (a SHA-256 repo's full head is 64
-        # hex, not 40) and silently ignores anything else. Validating a
-        # narrower shape here than the gate consumes is the split-validation
-        # trap codex-1 already caught once on --deferred-to — so the two agree
-        # exactly. Without this, `--set head=HEAD~1` re-keys a blocking finding
-        # into nowhere and gate 4 fails OPEN.
         if ! printf '%s' "${_pair#head=}" | grep -qE '^[0-9a-fA-F]{7,64}$'; then
           echo "ledger-append.sh: --set head= must be a 7-64 char hex sha (got '${_pair#head=}') — anything else is not recognised as a head by the gate, so the finding would silently vanish from it" >&2
           exit 2
         fi ;;
     esac
   done <<< "$set_pairs"
-  # An amend that makes a finding a deferral must classify it.
   if grep -qE '^(verdict=deferred|deferred_to=)' <<< "$set_pairs" && ! grep -q '^fu_class=' <<< "$set_pairs"; then
     echo "ledger-append.sh: an amend that defers a finding needs --set fu_class=escape|hardening|polish (see docs/release/follow-up-triage.md) - NOTHING was written" >&2
     exit 2
@@ -449,26 +345,11 @@ if [ "$kind" = "amend" ]; then
     exit 2
   fi
   if [ "$_disproving" = 1 ]; then disproval_bar_ok "$_evidence" || exit 2; fi
-  # --branch is optional. When
-  # omitted, the TARGET's own branch wins over the caller's checkout branch -
-  # an escalation amend run from the primary checkout (branch `main`) for a
-  # finding raised on `feat/x` must stamp `feat/x`, not `main` (defaulting to
-  # the caller's checkout would silently drop exactly this
-  # escalation). The lookup against the ledger runs inside the node block
-  # below, where the head-resolution machinery (resolveHead/keyForHead)
-  # already lives - duplicating it here in shell would drift. caller_branch is
-  # captured now (possibly empty on detached HEAD) and handed to node as the
-  # fallback for when NO finding row matches at all; node still refuses loudly
-  # when the match is ambiguous across more than one branch (never guesses),
-  # and refuses when neither a unique match nor a caller branch is available.
   if [ -z "$branch" ]; then
     caller_branch="$(git symbolic-ref --short -q HEAD 2>/dev/null || true)"
   fi
 fi
 
-# preflight: one row per /pr-check step 2.8 pass, never deduped.
-# --hit <class>=<fixed|checked|waived:<reason>> repeats once per class hit; zero
-# --hit records a clean pass. --duration-secs is the pass's wall time.
 if [ "$kind" = "preflight" ]; then
   [ -n "$head" ] || { echo "ledger-append.sh: preflight requires --head" >&2; exit 2; }
   [ -n "$branch" ] || branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || true) # swallow-ok: empty is refused on the next line
@@ -492,10 +373,6 @@ if [ "$kind" = "preflight" ]; then
   done <<< "$hit_pairs"
 fi
 
-# blast: one row per blast-radius pass on a guard or gate diff (/pr-check step
-# 3.5), never deduped. --status ran (the default) records that the pass ran;
-# --status off is the audited opt-out and needs --reason. Gate 4f of
-# clear-review-marker.sh reads it.
 if [ "$kind" = "blast" ]; then
   [ -n "$head" ] || { echo "ledger-append.sh: blast requires --head" >&2; exit 2; }
   [ -n "$branch" ] || branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || true) # swallow-ok: empty is refused on the next line
@@ -525,9 +402,6 @@ if [ "$kind" = "comments" ]; then
   esac
 fi
 
-# round-scope / impacted / security-audit: the records ready-check
-# item 16 reads for an outside PR. One row per call, never deduped; every bad
-# field refuses with exit 2 and writes nothing.
 _la9050_die() { echo "ledger-append.sh: $kind $1 - NOTHING was written" >&2; exit 2; }
 _la9050_hex() { LC_ALL=C expr "$2" : "^[0-9a-f]\{$1\}\$" >/dev/null 2>&1; }
 _la9050_num() { LC_ALL=C expr "$1" : '^[0-9][0-9]*$' >/dev/null 2>&1; }
@@ -552,7 +426,6 @@ fi
 if [ "$kind" = "impacted" ]; then
   for _v in "$impacted_n" "$unverdicted_n" "$skip_n"; do _la9050_num "$_v" || _la9050_die "--impacted, --unverdicted and --skip must be non-negative integers"; done
   case "$rc_n" in 0|1|2|3) ;; *) _la9050_die "--rc must be 0-3 (got '$rc_n')" ;; esac
-  # --local-pass-file / --ruled-skip-file: one repo-relative path per line, both or neither
   if [ -n "$local_pass_file" ] || [ -n "$ruled_skip_file" ]; then
     [ -n "$local_pass_file" ] && [ -n "$ruled_skip_file" ] || _la9050_die "--local-pass-file and --ruled-skip-file go together"
     for _f in "$local_pass_file" "$ruled_skip_file"; do
@@ -598,11 +471,6 @@ if [ "$kind" = "security-audit" ]; then
   [ "$verdict" = "$_la9050_want" ] || _la9050_die "--verdict $verdict does not follow the counts (they give $_la9050_want)"
 fi
 
-# disposition: cr-disposition.sh record's signed row. It is an `amend` row
-# (set.disposition) on the finding at --target-head, bound to the PR (--pr) and
-# the PR head (--head) it was recorded at; cr-disposition.sh computes --mac over
-# those fields, so this writer only stamps and appends. NEVER deduped: the
-# latest row for the PR head wins.
 if [ "$kind" = "disposition" ]; then
   for _dp in "branch:$branch" "head:$head" "id:$id" "target-head:$target_head" "disposition:$disposition" "source:$source" "pr:$pr" "mac:$mac"; do
     [ -n "${_dp#*:}" ] || { echo "ledger-append.sh: disposition requires --${_dp%%:*}" >&2; exit 2; }
@@ -611,10 +479,6 @@ if [ "$kind" = "disposition" ]; then
   expr "$pr" : '^[1-9][0-9]*$' >/dev/null 2>&1 || { echo "ledger-append.sh: disposition --pr must be a positive integer (got '$pr')" >&2; exit 2; }
 fi
 
-# dependabot-go: dependabot-go.sh's row, the review a Dependabot dependency-only
-# PR gets from a signed judge GO at its head. The caller (dependabot-go.sh) has
-# already checked the author, the files and the GO; this writer only stamps and
-# appends, once per (branch, head, source, pr).
 if [ "$kind" = "dependabot-go" ]; then
   for _dg in "branch:$branch" "head:$head" "source:$source" "pr:$pr"; do
     [ -n "${_dg#*:}" ] || { echo "ledger-append.sh: dependabot-go requires --${_dg%%:*}" >&2; exit 2; }
@@ -624,10 +488,6 @@ if [ "$kind" = "dependabot-go" ]; then
   LC_ALL=C expr "$source" : '^judge:[A-Za-z0-9._-][A-Za-z0-9._-]*$' >/dev/null 2>&1 || { echo "ledger-append.sh: dependabot-go --source must be judge:<qid> (got '$source')" >&2; exit 2; }
 fi
 
-# attempt: one row per invocation ATTEMPT (primary + each
-# fallback candidate), never deduped — unlike avail (one authoritative row per
-# head+model), the point of this kind is to keep every attempt's own timing,
-# so a chain of N tries at one head produces N rows, not one.
 if [ "$kind" = "attempt" ]; then
   [ -n "$head" ]  || { echo "ledger-append.sh: attempt requires --head" >&2; exit 2; }
   [ -n "$model" ] || { echo "ledger-append.sh: attempt requires --model" >&2; exit 2; }
@@ -643,9 +503,6 @@ if [ "$kind" = "attempt" ]; then
   fi
 fi
 
-# score: a row with no head cannot be joined to a run, one with no
-# model cannot say whose verdict it is, and one with no raw path or no counts is
-# exactly the unauditable verdict this kind exists to replace.
 if [ "$kind" = "score" ]; then
   [ -n "$head" ]     || { echo "ledger-append.sh: score requires --head" >&2; exit 2; }
   [ -n "$model" ]    || { echo "ledger-append.sh: score requires --model" >&2; exit 2; }
@@ -658,36 +515,16 @@ if [ "$kind" = "score" ]; then
   fi
 fi
 
-# delegation: --head and --reason are both required - a
-# delegation record with no head cannot be correlated to a run, and one with
-# no reason is indistinguishable from an unexplained hand-off.
 if [ "$kind" = "delegation" ]; then
   [ -n "$head" ]   || { echo "ledger-append.sh: delegation requires --head" >&2; exit 2; }
   [ -n "$reason" ] || { echo "ledger-append.sh: delegation requires --reason" >&2; exit 2; }
 fi
 
-# ci-red-unlock: review-round.sh granted the one CI-red post-cap
-# delta round. --head is the CI-red reviewed head, --reason the failing check
-# names (comma list), --detail the head the round runs on. NEVER deduped.
 if [ "$kind" = "ci-red-unlock" ]; then
   [ -n "$head" ]   || { echo "ledger-append.sh: ci-red-unlock requires --head" >&2; exit 2; }
   [ -n "$reason" ] || { echo "ledger-append.sh: ci-red-unlock requires --reason" >&2; exit 2; }
 fi
 
-# Secret scrub (shared by --detail and --text):
-# lightweight, anchored redaction — not a full gitleaks scan (this is a hot
-# per-call path with no external deps) — covering the common credential
-# shapes gitleaks' default ruleset + this repo's own telegram-bot-token rule
-# (.gitleaks.toml) flag. ONE definition shared by --detail (provider error
-# bodies can echo request fragments/credentials) and --text (critic review
-# prose can quote a secret straight out of the reviewed diff).
-# The flatten below maps each \r and \n to its OWN space, so a
-# scheme word split from its secret by a CR/LF run ("Bearer\r\n<tok>") reaches
-# the scrub as "Bearer  <tok>" (2+ spaces). The patterns therefore take
-# whitespace RUNS after the scheme word and around the telegram ':' (the
-# token/secret/api-key pattern below already did) — rather than collapsing the
-# run in the flatten, which would change the stored bytes of every non-secret
-# row containing a blank line. The JS twin below mirrors this in lockstep.
 scrub_secrets() {
   printf '%s' "$1" | sed -E \
     -e 's/[0-9]{8,10}[[:space:]]*:[[:space:]]*[A-Za-z0-9_-]{35}/[REDACTED]/g' \
@@ -696,41 +533,19 @@ scrub_secrets() {
     -e 's/AKIA[0-9A-Z]{16}/[REDACTED]/g' \
     -e 's/([Aa][Pp][Ii][_-]?[Kk]ey|[Tt]oken|[Ss]ecret)[[:space:]]*[:=][[:space:]]*[A-Za-z0-9._-]{12,}/\1=[REDACTED]/g'
 }
-# Flatten embedded newlines BEFORE the
-# scrub, not after. sed processes one line at a time, so a token+value pair
-# an embedded newline happens to split (e.g. "Token:\nabcdefghijklmnop")
-# never matches within a single sed cycle — flattening first joins it back
-# into one line the scrub regexes can actually see. Truncate LAST, so a
-# secret cannot survive by being cut in half either.
 if [ -n "$detail" ]; then
-  # tr '\n\r' (not just '\n'): a LONE carriage return (old-Mac line ending,
-  # or a stray \r in provider output) also splits a token from its value
-  # across a sed line-cycle boundary the same way \n does.
   detail="$(printf '%s' "$detail" | tr '\n\r' '  ')"
   detail="$(scrub_secrets "$detail")"
   detail="$(printf '%s' "$detail" | cut -c1-200)"
 fi
 
-# --reason is free text too (workers write whole
-# dispositions into it) and is mirrored into handover notes, so it takes the
-# same flatten -> scrub as --detail. NOT capped: unlike a provider error
-# fragment a disposition is legitimately long, and the cap only ever mattered
-# to a secret cut in half AFTER the scrub had already missed it. --deferred-to
-# is validated as a ticket key above, so it cannot carry a secret.
 if [ -n "$reason" ]; then
   reason="$(printf '%s' "$reason" | tr '\n\r' '  ')"
   reason="$(scrub_secrets "$reason")"
 fi
 
-# Fingerprints use the complete scrubbed claim before the persisted display
-# text is capped. Only the digest is retained; the uncapped value never reaches
-# the ledger.
 raw_text=""
 
-# --text: the panel's own one-line prose bullet for a finding, so
-# an unadjudicated finding is still legible after the panel transcript is
-# gone. Same flatten-then-scrub-then-cap shape as --detail above, just a
-# longer cap (a bullet is a whole rendered line, not a short error fragment).
 if [ -n "$text" ]; then
   text="$(printf '%s' "$text" | tr '\n\r' '  ')"
   text="$(scrub_secrets "$text")"
@@ -743,13 +558,6 @@ ledger="${CR_LEDGER:-$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-sco
 touch "$ledger" || { echo "ledger-append.sh: cannot write $ledger" >&2; exit 2; }
 
 ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-# Build the record + a dedup grep key via node (safe JSON + escaping).
-# The program goes to node on STDIN (`node -` + heredoc), never as
-# `node -e '<program>'` argv — on Windows a command line is capped at 32,767
-# chars and this ~37 KB program made every ledger write die "Argument list too
-# long". Consequence: node's stdin IS the program, so nothing inside may read
-# stdin (it does not; both child processes get an explicit stdin — git
-# cat-file is handed `input:`, git branch uses stdio "ignore").
 # shellcheck disable=SC2016  # the $-refs inside are a JS heredoc (process.env), not shell expansions
 KIND="$kind" BRANCH="$branch" CALLER_BRANCH="$caller_branch" HEAD_="$head" RAW_HEAD="$raw_head" MODEL="$model" RESPONDING_MODEL="$responding_model" ID="$id" SEV="$severity" \
 FILE="$file" LINE="$line" VERDICT="$verdict" STATUS="$status" BATCH_FILE="$batch_file" \

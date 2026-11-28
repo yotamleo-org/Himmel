@@ -30,12 +30,12 @@ PROJECT="${GCP_RUNNERS_PROJECT:-himmel-ci}"
 SA="${GCP_RUNNERS_SA:-himmel-ci-runner@himmel-ci.iam.gserviceaccount.com}"
 ZONE="${GCP_RUNNERS_ZONE:-us-central1-a}"
 MACHINE="${GCP_RUNNERS_MACHINE:-e2-standard-4}"
-MAX_RUN="75m"  # the slowest hosted shard measured 49 min plus ~4 min boot, with headroom
+MAX_RUN="75m"
 ONLINE_WAIT="${GCP_RUNNERS_ONLINE_WAIT:-600}"
 ONLINE_POLL="${GCP_RUNNERS_ONLINE_POLL:-10}"
 POOL_LABEL="himmel-ci-runner=gcp"
-CPU_PIN=8  # never raise the regional CPUS quota above this
-MAX_N=1 # the proxy e2-micro counts 1 vCPU against the 8-vCPU CPUS pin, leaving 7: one e2-standard-4 fits, two do not
+CPU_PIN=8
+MAX_N=1
 NET="${GCP_RUNNERS_NET:-himmel-ci-net}"
 LOCKFILE="${GCP_RUNNERS_LOCK:-${TMPDIR:-/tmp}/gcp-runners.lock}"
 GCLOUD="${GCLOUD:-$HOME/google-cloud-sdk/bin/gcloud}"
@@ -46,19 +46,13 @@ die() { echo "gcp-runners: $1" >&2; exit "${2:-1}"; }
 
 gc() { "$GCLOUD" "$@" --project="$PROJECT" --impersonate-service-account="$SA"; }
 
-# pool_vms -> "name status zone" per pool VM (zone falls back to $ZONE when empty)
 pool_vms() { gc compute instances list --filter="labels.himmel-ci-runner=gcp" --format="value(name,status,zone.basename())"; }
 
-# need_net: runner VMs never use the default VPC; refuse until the dedicated subnet exists.
 need_net() {
     gc compute networks subnets describe "$NET" --region="${ZONE%-*}" > /dev/null 2>&1 \
         || die "subnet $NET does not exist; create it with scripts/ci/gcp-net.sh first (never the default VPC)"
 }
 
-# drop_jit VM... -> wait until each VM's runner is online (the startup script has then
-# read its config), then remove jit-config from that VM's metadata. A runner that never
-# comes online within ONLINE_WAIT loses the key anyway: the config must not idle there.
-# A key that cannot be removed gets its VM deleted; returns 1 if any VM could not be cleaned.
 drop_jit() {
     local deadline=$((SECONDS + ONLINE_WAIT)) pending=("$@") left online vm failed=0
     while [ "${#pending[@]}" -gt 0 ]; do
@@ -81,7 +75,6 @@ drop_jit() {
     return "$failed"
 }
 
-# drop_runner VM -> delete the runner registration minted for a VM that was never created
 drop_runner() {
     local id
     id="$("$GH" api --paginate "repos/$REPO/actions/runners" --jq ".runners[] | select(.name==\"$1\") | .id")" || { echo "gcp-runners: could not list runners to delete the registration of $1" >&2; return 1; }
@@ -89,7 +82,6 @@ drop_runner() {
     "$GH" api -X DELETE "repos/$REPO/actions/runners/$id" || { echo "gcp-runners: could not delete the runner registration of $1 (id $id)" >&2; return 1; }
 }
 
-# quota_preflight VCPUS -> die unless the regional CPUS quota (limit capped at CPU_PIN) has VCPUS of headroom
 quota_preflight() {
     local q limit usage
     q="$(gc compute regions describe "${ZONE%-*}" --flatten=quotas --format="value(quotas.metric,quotas.limit,quotas.usage)")" || die "up: could not read the regional CPUS quota, refusing to create VMs blind"
@@ -126,13 +118,11 @@ cmd_up() {
     [ "$need" -gt 0 ] || { echo "gcp-runners: pool already has $live live VM(s), nothing to create"; return 0; }
 
     local vcpus="${MACHINE##*-}" shape="${MACHINE%-ext}"
-    # custom types are <family>-custom-<vcpus>-<memory MB>[-ext]: the vCPU field is second from last once -ext is dropped
     case "$shape" in *custom-*-*) vcpus="${shape%-*}"; vcpus="${vcpus##*-}" ;; esac
     case "$vcpus" in ''|*[!0-9]*) die "up: cannot derive the vCPU count from machine type $MACHINE" ;; esac
     quota_preflight $((need * 10#$vcpus))
 
     local tmpd i stamp vm probe created=()
-    # up_fail MSG -> strip jit-config from every VM already created, then die: no config outlives a failed up.
     up_fail() { [ "${#created[@]}" -eq 0 ] || ONLINE_WAIT=0 drop_jit "${created[@]}"; die "$1"; }
     # shellcheck source=../lib/prim.sh
     . "$HERE/../lib/prim.sh" || die "cannot load scripts/lib/prim.sh"
@@ -160,9 +150,6 @@ cmd_up() {
             --metadata="runner-repo=$REPO" \
             --metadata-from-file="startup-script=$HERE/gcp-runner-startup.sh,job-started-hook=$HERE/../vm/ci-runner/job-started-hook.sh,proxy-env=$tmpd/proxy-env,jit-config=$tmpd/$vm.jit" \
             ; then
-            # a create whose response was lost may still have made the VM: strip its jit-config.
-            # Only a confirmed not-found means nothing to strip or delete, just the runner registration minted for it;
-            # any other describe outcome is uncertain and keeps the cleanup.
             if probe="$(gc compute instances describe "$vm" --zone="$ZONE" 2>&1)" || ! grep -qF "zones/$ZONE/instances/$vm' was not found" <<< "$probe"; then
                 created+=("$vm")
             else

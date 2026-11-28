@@ -23,9 +23,6 @@ failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 
-# lock_versions <lockfile> <package>: every resolved version of <package>, hoisted or
-# nested, one per line. Exits non-zero when the lockfile cannot be read or parsed, or
-# when a matching entry carries no version (a link entry), so it cannot be checked.
 lock_versions() {
   case "$1" in
     *.lock) grep -oE "\[\"$2@[^\"]+\"" "$1" | sed -E 's/^.*@//; s/"$//' ; return ;;
@@ -33,7 +30,6 @@ lock_versions() {
   node -e 'const l = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const n = "node_modules/" + process.argv[2]; for (const [k, v] of Object.entries(l.packages)) if (k === n || k.endsWith("/" + n)) { if (!v.version) process.exit(1); console.log(v.version) }' "$1" "$2"
 }
 
-# version_ge <have> <want>: 0 when the dotted numeric <have> is >= <want> (bash 3.2, no sort -V).
 version_ge() {
   local IFS=. i a b
   local -a have want
@@ -49,8 +45,6 @@ version_ge() {
   return 0
 }
 
-# meets_floor <lockfile> <package> <floor>: 0 when every resolved copy is >= floor,
-# 1 when one is below it, 2 when the lookup failed or found no copy at all.
 meets_floor() {
   local versions v
   versions=$(lock_versions "$1" "$2" 2>/dev/null) || return 2
@@ -58,7 +52,6 @@ meets_floor() {
   while IFS= read -r v; do
     v="${v%%+*}"
     version_ge "${v%%-*}" "$3" || return 1
-    # a prerelease of the floor itself ranks below it under SemVer
     [ "$v" = "${v%%-*}" ] || [ "${v%%-*}" != "$3" ] || return 1
   done <<< "$versions"
   return 0
@@ -78,7 +71,6 @@ case $? in
   *) fail "site/package-lock.json lookup failed: unreadable or no postcss-selector-parser entry" ;;
 esac
 
-# every LGPL package the site lockfile pulls must be recorded in the license audit
 lgpl_raw=$(node -e 'const l = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); for (const [k, v] of Object.entries(l.packages)) if (/LGPL/.test(v.license || "")) console.log(k.replace(/^.*node_modules\//, ""))' "$REPO_ROOT/site/package-lock.json")
 lgpl_rc=$?
 lgpl_pkgs=$(printf '%s\n' "$lgpl_raw" | sed -E 's#^(@img/sharp(-libvips)?)-.*#\1#' | sort -u)
@@ -96,7 +88,6 @@ else
   fail "LGPL packages in site/package-lock.json missing from docs/third-party-licenses.md:$missing"
 fi
 
-# floor_rows <pre-fix fixture> <real lockfile> <package> <floor> <advisory>
 floor_rows() {
   meets_floor "$FIX/$1" "$3" "$4"
   case $? in

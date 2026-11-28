@@ -49,8 +49,6 @@ if [ ! -f "$SRC_ROOT/scripts/ci/plan-shards.sh" ]; then
   rst_tally
 fi
 cp "$SRC_ROOT/scripts/ci/plan-shards.sh" "$PS/plan-shards.sh"
-# The stub answers from $STUB_ANSWERS, a space list of <k>=<true|false|fail|junk>,
-# and records every call to $STUB_LOG.
 cat > "$PS/shard-has-work.sh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s|%s\n' "${1:-}" "${2:-}" >> "${STUB_LOG:-/dev/null}"
@@ -68,9 +66,6 @@ for a in $STUB_ANSWERS; do
 done
 exit 0
 STUB
-# The runner stub's --list prints $STUB_LIST as [RUN ] lines plus the summary
-# footer; STUB_LIST_MODE=fail (the default) exits 1, nofooter drops the footer.
-# Every call's args go to $RST_LOG.
 cat > "$PS/run-shell-tests.sh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "${RST_LOG:-/dev/null}"
@@ -84,7 +79,7 @@ exit 0
 STUB
 
 run_ps() { STUB_ANSWERS="$1" STUB_LOG="$PS/log" bash "$PS/plan-shards.sh" "${@:2}" 2>/dev/null; }
-check() { # check <label> <answers> <n> <want-shards> <want-absent> [<want-total>]
+check() {
   local out
   out=$(run_ps "$2" "$3" .)
   if [ "$out" = "$(printf 'shards=%s\nabsent_shards=%s\nshard_total=%s' "$4" "$5" "${6:-$3}")" ]; then pass "$1"; else fail "$1: got [$out]"; fi
@@ -124,10 +119,6 @@ else
   fail "PS8 ci.yml does not feed shard_total to the shard run and the aggregator verify"
 fi
 
-# PS14: the honeytoken-HOME leak check runs inside the shell-unit shards, so it
-# is sized by the one shard plan: the shard run goes through home-canary.sh with
-# the plan's shard total, no second matrix, no canary plan step, and the shard
-# does not downgrade suite failures.
 if grep -qF -- "run: bash scripts/ci/home-canary.sh --shard \${{ matrix.shard }}/\${{ needs.plan.outputs.shard_total || 8 }} ." "$CI" \
    && ! grep -qE '^  (fail-fast-)?home-canary:' "$CI" \
    && ! grep -qF "canary_shards" "$CI" \
@@ -138,8 +129,6 @@ else
   fail "PS14 ci.yml does not run the shards through home-canary.sh (or still has the home-canary matrix)"
 fi
 
-# PS14b: the host-file read-sink scan moved to ci-quick, a step of the
-# unchecked-mktemp-range group (both scan the PR range for added code).
 quick_block="$(awk '/^  ci-quick:/ { j = 1; next } j && /^  [A-Za-z0-9_-]+:[ ]*(#.*)?$/ { exit } j { print }' "$CI")"
 sink_step="$(printf '%s\n' "$quick_block" | awk '/^      - id: unchecked-mktemp-range__read-sinks[ ]*$/ { s = 1; print; next } s && /^      - / { exit } s { print }')"
 group_out="$(printf '%s\n' "$quick_block" | grep -F "steps.unchecked-mktemp-range__read-sinks.outcome")"
@@ -155,9 +144,8 @@ else
   fail "PS14b check-host-file-read-sinks.sh is not a gating ci-quick step of the unchecked-mktemp-range group"
 fi
 
-# PS9: the committed ledger is per-suite timings from real main CI runs.
 cp "$SRC_ROOT/scripts/ci/suite-durations.tsv" "$PS/real-ledger.tsv"
-size() { # size <list file> <ledger> <n> [<mode>]
+size() {
   STUB_LIST="$1" STUB_LIST_MODE="${4:-ok}" SUITE_DURATIONS="$2" STUB_ANSWERS="${STUB_ANSWERS:-}" \
     bash "$PS/plan-shards.sh" "$3" . 2>/dev/null
 }
@@ -166,26 +154,19 @@ grep -v '^#' "$PS/real-ledger.tsv" | awk -F'\t' '$2 ~ /^[0-9]+$/ { print $1 }' >
 want=$(printf 'shards=[1]\nabsent_shards=\nshard_total=1')
 out=$(size "$PS/small.list" "$PS/real-ledger.tsv" 8)
 if [ "$(wc -l < "$PS/small.list")" -eq 5 ] && [ "$out" = "$want" ]; then pass "PS9 five short real suites take one shard"; else fail "PS9 small: got [$out]"; fi
-# A full sweep (~15000 s) needs nearly every shard; it may drop one or two only
-# because its longest suite (~2300 s) bounds the run at any N.
 out=$(size "$PS/all.list" "$PS/real-ledger.tsv" 8)
-# BSD seq -s also appends the separator after the last number; paste -sd, does not.
 t=$(printf '%s\n' "$out" | sed -n 's/^shard_total=//p')
 case "$t" in 6|7|8) want=$(printf 'shards=[%s]\nabsent_shards=\nshard_total=%s' "$(seq 1 "$t" | paste -sd, -)" "$t") ;; *) want=x ;; esac
 if [ "$out" = "$want" ]; then pass "PS9 every real ledger suite keeps 6-8 of 8 shards"; else fail "PS9 all: got [$out]"; fi
 
-# PS10: costs 500 400 300 200 100 (sum 1500). LPT spans: N=1 1500, N=2 800,
-# N=3 500 -> N=3 is the first within 600 s.
 printf 'a\t500\nb\t400\nc\t300\nd\t200\ne\t100\n' > "$PS/hand.tsv"
 printf 'a\nb\nc\nd\ne\n' > "$PS/hand.list"
 want=$(printf 'shards=[1,2,3]\nabsent_shards=\nshard_total=3')
 out=$(size "$PS/hand.list" "$PS/hand.tsv" 8)
 if [ "$out" = "$want" ]; then pass "PS10 the smallest N within 600 s wins"; else fail "PS10 600 s: got [$out]"; fi
-# n=2: the span at n (800) is over 600, so N=2 is the floor.
 want=$(printf 'shards=[1,2]\nabsent_shards=\nshard_total=2')
 out=$(size "$PS/hand.list" "$PS/hand.tsv" 2)
 if [ "$out" = "$want" ]; then pass "PS10 a span over 600 s at n keeps n"; else fail "PS10 n=2: got [$out]"; fi
-# x and y are not in the ledger and cost its median (300): spans N=1 700, N=2 400.
 printf 'a\t500\nb\t300\nc\t100\n' > "$PS/med.tsv"
 printf 'x\ny\nc\n' > "$PS/med.list"
 want=$(printf 'shards=[1,2]\nabsent_shards=\nshard_total=2')
@@ -210,7 +191,6 @@ STUB_LIST="$PS/hand.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/hand.tsv" RST_L
 rc=$?
 if [ "$rc" -eq 0 ] && [ "$(cat "$PS/rst.log")" = "--list --impacted a..b /some/root" ]; then pass "PS13 the --list gets the runner args and the root"; else fail "PS13: rc=$rc $(cat "$PS/rst.log")"; fi
 
-# PS15: an empty or missing ledger gives no cost to size by; the probes at n run.
 : > "$PS/empty.tsv"
 want=$(printf 'shards=[1,2,3,4,5,6,7,8]\nabsent_shards=\nshard_total=8')
 out=$(size "$PS/hand.list" "$PS/empty.tsv" 8)
@@ -218,15 +198,12 @@ if [ "$out" = "$want" ]; then pass "PS15 an empty ledger still runs the selectio
 out=$(size "$PS/hand.list" "$PS/no-such-ledger.tsv" 8)
 if [ "$out" = "$want" ]; then pass "PS15 a missing ledger still runs the selection"; else fail "PS15 missing: got [$out]"; fi
 
-# PS16: the root may be omitted before --; it defaults to .
 : > "$PS/rst.log"
 STUB_LIST="$PS/hand.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/hand.tsv" RST_LOG="$PS/rst.log" \
   bash "$PS/plan-shards.sh" 8 -- --impacted a..b >/dev/null 2>&1
 rc=$?
 if [ "$rc" -eq 0 ] && [ "$(cat "$PS/rst.log")" = "--list --impacted a..b ." ]; then pass "PS16 an omitted root defaults to ."; else fail "PS16: rc=$rc $(cat "$PS/rst.log")"; fi
 
-# PS17: the probe fallback asks about the same selection as the --list it replaces,
-# so the runner args reach every probe after the shard and the root.
 : > "$PS/args.log"
 STUB_ARGS_LOG="$PS/args.log" STUB_ANSWERS="1=true 2=true" \
   bash "$PS/plan-shards.sh" 2 /some/root -- --impacted a..b >/dev/null 2>&1
@@ -236,10 +213,6 @@ STUB_ARGS_LOG="$PS/args.log" STUB_ANSWERS="1=true 2=true" \
   bash "$PS/plan-shards.sh" 2 /some/root >/dev/null 2>&1
 if [ "$(sort "$PS/args.log")" = "$(printf '1/2 /some/root\n2/2 /some/root')" ]; then pass "PS17 no runner args, none passed to the probes"; else fail "PS17 none: $(cat "$PS/args.log")"; fi
 
-# PS18: the plan job's two plan-shards.sh calls take the cap from vars.CI_MAX_SHARDS
-# and plan at 20 without it. The run bodies are lifted from ci.yml itself and run against
-# a stub planner that logs its args; an unset repository variable reaches the step as
-# the empty string.
 step_dir="$PS/step"
 mkdir -p "$step_dir/scripts/ci"
 cat > "$step_dir/scripts/ci/plan-shards.sh" <<'STUB'
@@ -247,7 +220,7 @@ cat > "$step_dir/scripts/ci/plan-shards.sh" <<'STUB'
 printf '%s\n' "$*" >> "$STEP_ARGS_LOG"
 printf 'shards=[1]\nabsent_shards=\nshard_total=1\n'
 STUB
-run_plan_step() { # run_plan_step <step id> <CI_MAX_SHARDS value> -> the planner's args
+run_plan_step() {
   python3 -I - "$CI" "$1" "$step_dir/$1.run" <<'PY' || return 1
 import sys, yaml
 doc = yaml.safe_load(open(sys.argv[1]))
@@ -266,12 +239,8 @@ PY
 if got=$(run_plan_step shards "") && [ "$got" = "20 ." ]; then pass "PS18 shards: variable empty plans at 20"; else fail "PS18 shards empty: got [$got]"; fi
 if got=$(run_plan_step shards 8) && [ "$got" = "8 ." ]; then pass "PS18 shards: variable 8 plans at 8"; else fail "PS18 shards 8: got [$got]"; fi
 
-# PS19: a plan at 16 lists at most 16 shards and shard_total is 16.
 check "PS19 a 16-shard plan lists all 16" "1=true 2=true 3=true 4=true 5=true 6=true 7=true 8=true 9=true 10=true 11=true 12=true 13=true 14=true 15=true 16=true" 16 "[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]" ""
 
-# PS20: CI_MAX_SHARDS above 64 is clamped to 64 (a typo of 500 must not plan 500 jobs;
-# 64 is a quarter of GitHub's 256-job limit for one matrix) and the message names the
-# variable.
 shard_total_of() { printf '%s\n' "$1" | sed -n 's/^shard_total=//p'; }
 out=$(STUB_ANSWERS="" bash "$PS/plan-shards.sh" 500 . 2>"$PS/clamp.err")
 if [ "$(shard_total_of "$out")" = 64 ]; then pass "PS20 n=500 plans 64 shards"; else fail "PS20 n=500: got [$(shard_total_of "$out")]"; fi
@@ -279,12 +248,10 @@ if grep -q 'CI_MAX_SHARDS' "$PS/clamp.err"; then pass "PS20 the clamp message na
 out=$(STUB_ANSWERS="" bash "$PS/plan-shards.sh" 64 . 2>"$PS/clamp.err")
 if [ "$(shard_total_of "$out")" = 64 ] && [ ! -s "$PS/clamp.err" ]; then pass "PS20 n=64 is the cap itself, not clamped"; else fail "PS20 n=64: [$(shard_total_of "$out")] [$(cat "$PS/clamp.err")]"; fi
 
-# The same through ci.yml's own shards step body, lifted from the workflow and run
-# against the real planner beside the stubs, as the plan job runs it.
 real_dir="$PS/real"
 mkdir -p "$real_dir/scripts/ci"
 cp "$PS/plan-shards.sh" "$PS/shard-has-work.sh" "$PS/run-shell-tests.sh" "$real_dir/scripts/ci/"
-run_real_step() { # run_real_step <CI_MAX_SHARDS value> -> the step's shard_total value ('' if none)
+run_real_step() {
   python3 -I - "$CI" "$real_dir/shards.run" <<'PY' || return 1
 import sys, yaml
 doc = yaml.safe_load(open(sys.argv[1]))
@@ -301,24 +268,16 @@ PY
 }
 if got=$(run_real_step 500) && [ "$got" = 64 ]; then pass "PS20 ci.yml's plan step with CI_MAX_SHARDS=500 plans 64"; else fail "PS20 plan step 500: got [$got]"; fi
 
-# PS22: ci.yml's own plan step, empty variable, real planner and the real ledger (suites
-# timed on green main CI runs): a full sweep plans 20 shards, the first N whose longest
-# shard is the longest single suite.
 if got=$(STUB_LIST="$PS/all.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/real-ledger.tsv" run_real_step "") && [ "$got" = 20 ]; then pass "PS22 an empty CI_MAX_SHARDS plans a full real-ledger sweep at 20"; else fail "PS22 empty full sweep: got [$got]"; fi
 
-# PS23: the plan sizes the selection the shards run, so its --list carries their PR tier.
 : > "$PS/tier.log"
 if STUB_LIST="$PS/small.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/real-ledger.tsv" RST_TIER_LOG="$PS/tier.log" run_real_step "" >/dev/null \
    && [ "$(sort -u "$PS/tier.log")" = pr ]; then pass "PS23 the plan step lists under SUITE_TIER_MODE=pr"; else fail "PS23 plan step failed or tier: got [$(cat "$PS/tier.log")] rc $(cat "$real_dir/step.rc")"; fi
 
-# PS24: a shard with SUITE_MANIFEST decides its selection even off a default-branch base
-# (no base -> mode full, every tier), so the plan's --list must carry one too.
 : > "$PS/manifest.log"
 if STUB_LIST="$PS/small.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/real-ledger.tsv" RST_MANIFEST_LOG="$PS/manifest.log" run_real_step "" >/dev/null \
    && [ "$(sort -u "$PS/manifest.log")" = manifest ]; then pass "PS24 the plan step lists with a SUITE_MANIFEST, like the shards"; else fail "PS24 plan step failed or no SUITE_MANIFEST: got [$(cat "$PS/manifest.log")] rc $(cat "$real_dir/step.rc")"; fi
 
-# PS21: 0 and a negative value are refused (rc 2, message names CI_MAX_SHARDS); the plan
-# step swallows the refusal into an empty output, which the shard job reads as 8 workers.
 for bad in 0 -3; do
   if STUB_ANSWERS="" bash "$PS/plan-shards.sh" "$bad" . >"$PS/bad.out" 2>"$PS/bad.err"; then rc=0; else rc=$?; fi
   if [ "$rc" -eq 2 ] && [ ! -s "$PS/bad.out" ]; then pass "PS21 n=$bad is a usage error with no plan"; else fail "PS21 n=$bad: rc $rc [$(cat "$PS/bad.out")]"; fi
@@ -327,10 +286,7 @@ for bad in 0 -3; do
   if [ -z "$got" ] && [ "$(cat "$real_dir/step.rc")" = 0 ]; then pass "PS21 plan step with CI_MAX_SHARDS=$bad succeeds and leaves no shard_total (8 workers)"; else fail "PS21 plan step $bad: got [$got] rc $(cat "$real_dir/step.rc")"; fi
 done
 
-# PS25: the planner says what it expects the longest shard to take, on
-# stderr (stdout is the GITHUB_OUTPUT contract). Costs 500 400 300 200 100: N=3 at 500 s.
-# Grow b 2x (800): the plan is still N=3, and the longest shard is now b alone.
-size_err() { # size_err <list file> <ledger> <n> -> the planner's stderr
+size_err() {
   { STUB_LIST="$1" STUB_LIST_MODE=ok SUITE_DURATIONS="$2" bash "$PS/plan-shards.sh" "$3" . >/dev/null; } 2>&1
 }
 err=$(size_err "$PS/hand.list" "$PS/hand.tsv" 8); rc=$?
@@ -343,11 +299,6 @@ printf '*/a  fixed port\n' > "$PS/deny.txt"
 err=$({ SUITE_PARALLEL_DENY="$PS/deny.txt" STUB_LIST="$PS/hand.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/hand.tsv" bash "$PS/plan-shards.sh" 8 . >/dev/null; } 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && [ "$err" = "plan-shards.sh: predicted longest shard 2000s at N=2 of 8" ]; then pass "PS27 a run-alone suite is charged 4x in the plan"; else fail "PS27 weighted: rc=$rc got [$err]"; fi
 
-# PS26: the ledger header's REFRESH recipe harvests a QUARANTINE suite too.
-# Fixture: lines copied verbatim from shell-unit-shard (ubuntu-latest, 12) of PR run
-# 41169906564 (head 19aae3dce1b6, 2026-10-31), where test-chief-wait-b.sh failed rc=1 on
-# both attempts and cost 499 s against a ledger row of 265: the recipe printed only
-# [PASS]/[FAIL] timings, so that suite never reached the ledger.
 T=$(printf '\t')
 job="shell-unit-shard (ubuntu-latest, 12)${T}Run bash scripts/ci/home-canary.sh --shard 12/20 ."
 {
@@ -355,7 +306,6 @@ job="shell-unit-shard (ubuntu-latest, 12)${T}Run bash scripts/ci/home-canary.sh 
   printf '%s%s2026-10-31T05:07:48.7255992Z [PASS] scripts/handover/chief-kit/test-chief-wait-pool.sh (125s)\n' "$job" "$T"
   printf '%s%s2026-10-31T05:07:48.7256553Z [RETRY] scripts/handover/chief-kit/test-chief-wait-b.sh failed (rc=1); re-running it once\n' "$job" "$T"
   printf '%s%s2026-10-31T05:07:48.7271309Z [QUARANTINE] scripts/handover/chief-kit/test-chief-wait-b.sh (rc=1, 499s) — tier quarantine, not failing the run\n' "$job" "$T"
-  # no [FLAKE] line was in these runs: this one is run-shell-tests.sh's own printf format
   printf '%s%s2026-10-31T05:07:48.7271999Z [FLAKE] scripts/flaky-fixture/test-retry.sh (first run rc=1, passed on retry, 90s)\n' "$job" "$T"
 } > "$PS/shard12.log"
 recipe=$(grep -m1 "^#     | sed -nE '" "$SRC_ROOT/scripts/ci/suite-durations.tsv")

@@ -7,8 +7,6 @@
 # CRITIC_FIRST_PASS) that records what it was dispatched with; no hermes call.
 set -uo pipefail
 
-# Clear ambient tier controls so the panel's tier filter is deterministic
-# (.env often exports CR_PROFILE); each case sets what it needs explicitly.
 unset CR_PROFILE CRITIC_PANEL_TIERS CR_TRIVIALITY_OVERRIDE \
     CRITIC_LEDGER_APPEND CR_LEDGER CRITIC_FIRST_PASS CRITICS_JSON \
     CRITIC_PARALLEL CRITIC_TIMEOUT_SECS CRITIC_PANEL_TOTAL_TIMEOUT_SECS \
@@ -30,9 +28,6 @@ check() {
         echo "FAIL - $1: got [$2] want [$3]"; fails=$((fails + 1)); fi
 }
 
-# A stub critic: records "slug=<slug> model=<model>"
-# to $PANEL_TEST_LOG, then emits a valid empty findings block so the panel counts
-# it as responded. Ignores stdin (the diff).
 STUB="$tmp/stub.sh"
 cat > "$STUB" <<'STUBEOF'
 #!/usr/bin/env bash
@@ -59,12 +54,6 @@ index 0000000..1111111 100644
 +added two
 +added three'
 
-# ---------------------------------------------------------------------------
-# T2 — merge semantics: BASE {glm, dup(base), keepme} + LOCAL {dup(local override),
-# lagunaor(append), keepme drop:true}. Expect dispatched: glm (base), dup (LOCAL
-# model), lagunaor (append); keepme dropped. CR_TRIVIALITY_OVERRIDE=full so the
-# triviality gate cannot strip the paid tier and confound the glm assertion.
-# ---------------------------------------------------------------------------
 printf '%s' '{"panel":[
   {"slug":"glm","model":"glm-5.2","provider":"zai","tier":"paid","route_provider":"glm"},
   {"slug":"dup","model":"base/dup","provider":"test","tier":"paid"},
@@ -85,10 +74,6 @@ check "T2: override used the LOCAL model"              "$(grep -c 'model=local/d
 check "T2: base model NOT dispatched for override"    "$(grep -c 'model=base/dup'  "$LOG2")" "0"
 check "T2: drop-tombstone removed the base row"       "$(grep -c 'slug=keepme '    "$LOG2")" "0"
 
-# ---------------------------------------------------------------------------
-# T3 — CRITICS_JSON wins outright: merge is bypassed even when a local overlay is
-# pointed at a different fixture.
-# ---------------------------------------------------------------------------
 printf '%s' '{"panel":[{"slug":"onlyme","model":"m/only","provider":"test","tier":"free"}]}' > "$tmp/t3-json.json"
 printf '%s' '{"panel":[{"slug":"other","model":"m/other","provider":"test","tier":"free"}]}' > "$tmp/t3-local.json"
 LOG3="$tmp/t3.log"; : > "$LOG3"
@@ -104,11 +89,6 @@ env -u CRITICS_JSON CRITICS_BASE_JSON="$HERE/critics.json" CRITICS_LOCAL_JSON="$
     CRITIC_FIRST_PASS="$STUB" bash "$PANEL" >/dev/null 2>&1 <<< "$DIFF"
 check "T4: shipped registry dispatches GPT-6.2 Sol" "$(cat "$LOG4")" "slug=codex model=gpt-6.2-sol"
 
-# ---------------------------------------------------------------------------
-# T5 — an unset CRITICS_LOCAL_JSON checks the himmelctl cache
-# dir first (a read-only install prefix can't carry an in-tree overlay), and
-# an explicit CRITICS_LOCAL_JSON still overrides both.
-# ---------------------------------------------------------------------------
 printf '%s' '{"panel":[{"slug":"cachecrit","model":"m/cache","provider":"test","tier":"free"}]}' > "$tmp/t5-cache-local.json"
 CACHEHOME="$tmp/t5-cache-home"; mkdir -p "$CACHEHOME"
 cp "$tmp/t5-cache-local.json" "$CACHEHOME/critics.local.json"
@@ -127,11 +107,6 @@ env -u CRITICS_JSON -u CR_PROFILE -u CRITIC_PANEL_TIERS \
 check "T5b: explicit CRITICS_LOCAL_JSON overrides the cache dir" "$(grep -c 'slug=other ' "$LOG5b")" "1"
 check "T5b: cache-dir overlay not used when explicit is set"    "$(grep -c 'slug=cachecrit ' "$LOG5b")" "0"
 
-# ---------------------------------------------------------------------------
-# M20 — the overlay resolves the same from a linked worktree as from the
-# primary: the gitignored critics.local.json only ever exists in the primary
-# checkout, so a panel run from a worktree must find it through the common dir.
-# ---------------------------------------------------------------------------
 PRIM="$tmp/m20-prim"; WT="$tmp/m20-wt"; EMPTYCACHE="$tmp/m20-cache"
 mkdir -p "$PRIM/scripts/cr" "$EMPTYCACHE"
 git -C "$PRIM" init -q
@@ -148,11 +123,6 @@ env -u CRITICS_JSON -u CRITICS_LOCAL_JSON -u CR_PROFILE -u CRITIC_PANEL_TIERS \
     CRITIC_FIRST_PASS="$STUB" bash "$WT/scripts/cr/critic-panel.sh" >/dev/null 2>&1 <<< "$DIFF"
 check "M20: worktree panel resolves the primary's critics.local.json" "$(grep -c 'slug=other ' "$LOG20")" "1"
 
-# ---------------------------------------------------------------------------
-# --check prints the effective reviewer set: every row with its mode, required
-# flag and state. The claude API row is absent while the API lane is off; the
-# CodeRabbit github-app row is absent on a clone where the app is not armed.
-# ---------------------------------------------------------------------------
 cat > "$tmp/chk.json" <<'CHKEOF'
 {"panel":[
  {"slug":"codex","model":"gpt-6.1-sol","provider":"openai-codex","route_provider":"openai-codex","tier":"paid","mode":"hard","required":true},
@@ -187,13 +157,11 @@ printf '%s' '{"panel":[{"slug":"claude","drop":true}]}' > "$tmp/ship-drop-claude
 SHIP_DROP=$(env -u CR_PROFILE -u CRITICS_JSON CRITICS_BASE_JSON="$HERE/critics.json" CRITICS_LOCAL_JSON="$tmp/ship-drop-claude.json" CR_APP=1 bash "$PANEL" --check 2>/dev/null)
 check "shipped: a drop on the absent claude row is harmless" "$(printf '%s\n' "$SHIP_DROP" | grep '^effective reviewers:')" "effective reviewers: codex coderabbit"
 
-# A drop overlay leaves a codex-only set.
 printf '%s' '{"panel":[{"slug":"claude","drop":true}]}' > "$tmp/chk-drop.json"
 CHK_DROP=$(env -u CR_PROFILE CRITICS_BASE_JSON="$tmp/chk.json" CRITICS_LOCAL_JSON="$tmp/chk-drop.json" \
     HIMMEL_API_LANE=on CR_APP=0 bash "$PANEL" --check 2>/dev/null)
 check "check: drop claude gives codex only" "$(printf '%s\n' "$CHK_DROP" | grep '^effective reviewers:')" "effective reviewers: codex"
 
-# Resolver rejects unknown modes and invalid precision instead of loosening a gate.
 # shellcheck source=scripts/lib/critics-config.sh
 . "$HERE/../lib/critics-config.sh"
 printf '%s\n' '{"panel":[{"slug":"claude","mode":"soft"}]}' > "$tmp/mode-unknown.json"

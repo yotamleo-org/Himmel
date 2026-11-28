@@ -81,12 +81,6 @@ index 0000000..1111111 100644
 +null check missing
 +x = 1'
 
-# ===========================================================================
-# Case 1: self-retry (glm's shipped shape) -- the ledger gets BOTH attempts,
-# not just the final verdict. Uses the REAL ledger-append.sh (CR_LEDGER only,
-# CRITIC_LEDGER_APPEND left at its default) so the `attempt` kind is exercised
-# end to end, not just asserted against a stub.
-# ===========================================================================
 JSON1="$tmp/critics-self.json"
 printf '{"panel":[{"slug":"glm","model":"glm-5.2","provider":"zai","route_provider":"glm","tier":"free","fallback_models":["glm-5.2"],"fallback_trigger":"any","fallback_provider":"glm"}]}' \
     > "$JSON1"
@@ -128,10 +122,6 @@ check "1: second attempt row is attempt=2, status=ok" "$attempt2_shape" "2,ok"
 avail1_status="$(node -e 'const fs=require("fs");const o=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").filter(Boolean).map(JSON.parse).find(r=>r.kind==="avail");console.log(o&&o.status)' "$LEDGER1" 2>/dev/null)"
 check "1: the authoritative avail row still reads ok (unchanged contract)" "$avail1_status" "ok"
 
-# ===========================================================================
-# Case 2: plain timeout, no fallback -- ONE attempt row, and the avail row's
-# detail carries the MEASURED duration (not just the configured budget).
-# ===========================================================================
 JSON2="$tmp/critics-plain.json"
 printf '{"panel":[{"slug":"glm","model":"glm-5.2","provider":"zai","route_provider":"glm","tier":"free"}]}' > "$JSON2"
 STUB2="$tmp/stub2.sh"
@@ -151,12 +141,6 @@ check "2: exactly ONE attempt row (no retry configured)" "$n_attempts2" "1"
 avail2_detail="$(node -e 'const fs=require("fs");const o=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").filter(Boolean).map(JSON.parse).find(r=>r.kind==="avail");console.log(o&&o.detail)' "$LEDGER2" 2>/dev/null)"
 check_contains "2: avail detail names the MEASURED duration, not just the config" "$avail2_detail" "timed out after"
 
-# ===========================================================================
-# Case 3 (auto-carry): a 2-member panel where ONE member times out (no
-# fallback) and the OTHER responds. The panel already does not BLOCK on this
-# (exit 0, findings from the survivor emitted) -- what this case proves is
-# that the merged STDOUT itself now says so, not just stderr.
-# ===========================================================================
 JSON3="$tmp/critics-partial.json"
 printf '{"panel":[{"slug":"a","model":"model-a","provider":"p","tier":"free"},{"slug":"b","model":"model-b","provider":"p","tier":"free"}]}' > "$JSON3"
 STUB3="$tmp/stub3.sh"
@@ -191,7 +175,6 @@ check_contains "3: the note carries the measured duration (not fabricated)" "$ou
 check_contains "3: findings from the surviving critic are NOT dropped" "$out3" "something"
 check_contains "3: NO fabricated verdict -- Critical Issues section still present" "$out3" "## Critical Issues"
 
-# Control: a CLEAN run (both respond) shows NO degrade note.
 JSON3C="$tmp/critics-clean.json"
 printf '{"panel":[{"slug":"a","model":"model-a","provider":"p","tier":"free"},{"slug":"b","model":"model-b","provider":"p","tier":"free"}]}' > "$JSON3C"
 STUB3C="$tmp/stub3c.sh"

@@ -21,7 +21,6 @@
 set -uo pipefail
 
 WORKFLOWS="ci.yml codeowner-review-gate.yml"
-# Newest runs first; a superseded run older than this window is not seen.
 RUN_LIMIT=200
 
 usage() { echo "usage: cancel-superseded-runs.sh [--dry-run] [--branch <b>]" >&2; exit 2; }
@@ -37,13 +36,7 @@ done
 
 die() { echo "cancel-superseded-runs: $*; nothing cancelled" >&2; exit 1; }
 
-# Runs whose branch has an open PR, live, not a schedule run, at a head other
-# than that PR's current one. Tab-separated: id, workflow, event, branch, sha, PR, PR head.
 # shellcheck disable=SC2016 # $-names here are jq variables, not shell
-#
-# A branch name is attributed to a PR head only when that is unambiguous: never
-# main/master, never a name any cross-repository (fork) PR also uses, never one
-# with two open PRs at different heads, and never a PR whose head is unreadable.
 PICK='
   ($prs | group_by(.headRefName)
     | map(select(
@@ -59,10 +52,6 @@ PICK='
   | [$r.databaseId, $r.workflowName, $r.event, $r.headBranch, $r.headSha[0:8], $pr.number, $pr.headRefOid[0:8]]
   | @tsv'
 
-# Order matters: the run lists are read FIRST and the PR list LAST.
-# A run seen here means its push already happened, so the later PR read returns
-# that head or a newer one; reading the PRs first would let a push in between
-# leave the only run at the PR's real head compared against a stale head.
 all_runs="[]"
 for wf in $WORKFLOWS; do
   runs="$(gh run list --workflow "$wf" --limit "$RUN_LIMIT" --json databaseId,status,event,headBranch,headSha,workflowName)" \

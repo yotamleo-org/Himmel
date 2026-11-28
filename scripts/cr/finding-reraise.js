@@ -44,10 +44,6 @@ try {
 
 const states = new Map();
 const latest = new Map();
-// "first seen" is the earliest round this fingerprint was ever
-// OBSERVED on this branch, derived rather than persisted. An inherited re-raise
-// carries its own observation round, so reading `round` off the latest event
-// would report a later re-raise as the first sighting.
 const firstSeen = new Map();
 for (const row of ledgerRows) {
   if (row.kind === 'finding') {
@@ -63,8 +59,6 @@ for (const row of ledgerRows) {
       const key = dispositionKey(state);
       const previous = latest.get(key);
       const event = { ...state, _sourceKey: sourceKey };
-      // A row that carries the PREVIOUS event's disposition round did not
-      // adjudicate anything: it inherited that disposition as a re-raise.
       const previousRound = previous && (previous.disposition_round || previous.round);
       const inherited = Boolean(previous && validRound(state.disposition_round) &&
         String(previousRound) === String(state.disposition_round));
@@ -73,10 +67,6 @@ for (const row of ledgerRows) {
           ? (previous.disposition_severity || previous.severity)
           : state.severity;
       }
-      // remember WHICH adjudication this inherited from, so a
-      // later correction to that original row still reaches the ceiling it
-      // handed down. `previous._originKey` collapses a chain of re-raises onto
-      // the one row that was actually adjudicated.
       if (inherited) event._originKey = previous._originKey || previous._sourceKey;
       latest.set(key, event);
     }
@@ -92,11 +82,6 @@ for (const row of ledgerRows) {
   const oldDispositionKey = oldFingerprint ? dispositionKey(target) : '';
   Object.assign(target, row.set);
 
-  // The fingerprint includes the file anchor, but the durable text may be a
-  // truncated display copy. A file correction therefore invalidates the old
-  // identity rather than guessing a replacement fingerprint from incomplete
-  // claim material. The invalidation is itself the latest identity event, so
-  // an occurrence at the old anchor fails active.
   const fileChanged = Object.prototype.hasOwnProperty.call(row.set, 'file') && target.file !== oldFile;
   if (fileChanged) {
     if (oldDispositionKey) {
@@ -113,35 +98,24 @@ for (const row of ledgerRows) {
 
   if (Object.prototype.hasOwnProperty.call(row.set, 'verdict') && target.fingerprint && target.verdict) {
     const event = { ...target, disposition_severity: target.severity, _sourceKey: targetKey };
-    // the amend states the round it adjudicated in. The producer
-    // round remains the fallback so pre-2901 amends keep rendering as before.
     if (validRound(row.disposition_round)) event.disposition_round = Number(row.disposition_round);
     else if (validRound(target.round)) event.disposition_round = Number(target.round);
     latest.set(dispositionKey(event), event);
     continue;
   }
 
-  // Metadata-only amendments may refine the current disposition, but they do
-  // not become a new adjudication event. Update only when this exact source is
-  // still authoritative; never revive an older verdict over a newer row.
   if (target.fingerprint &&
       (Object.prototype.hasOwnProperty.call(row.set, 'reason') ||
        Object.prototype.hasOwnProperty.call(row.set, 'deferred_to') ||
        Object.prototype.hasOwnProperty.call(row.set, 'severity'))) {
     const key = dispositionKey(target);
     const current = latest.get(key);
-    // the amended row is authoritative either because it IS the
-    // current event, or because the current event merely inherited its
-    // disposition from it. Any other row of the same fingerprint is a
-    // bystander and must not move the ceiling.
     const isCurrent = Boolean(current && current._sourceKey === targetKey);
     const isOrigin = Boolean(current && !isCurrent && current._originKey === targetKey);
     if (isCurrent || isOrigin) {
       if (Object.prototype.hasOwnProperty.call(row.set, 'reason')) current.reason = target.reason;
       if (Object.prototype.hasOwnProperty.call(row.set, 'deferred_to')) current.deferred_to = target.deferred_to;
       if (Object.prototype.hasOwnProperty.call(row.set, 'severity')) {
-        // The inherited row's own observed severity stays its own; only the
-        // DISPOSITION ceiling it carries forward is corrected.
         if (isCurrent) current.severity = target.severity;
         current.disposition_severity = target.severity;
       }
@@ -197,8 +171,6 @@ for (const line of input) {
     if (prior.fu_class && (prior.fu_class !== 'hardening' || prior.fu_why)) row.fu_class = prior.fu_class;
     if (prior.fu_why) row.fu_why = prior.fu_why;
     const ticket = prior.verdict === 'deferred' && prior.deferred_to ? ` [${prior.deferred_to}]` : '';
-    // name both rounds only when the finding was adjudicated in a
-    // later round than it was first seen in; otherwise one round is the truth.
     const rounds = validRound(firstSeenRound) && String(firstSeenRound) !== String(sourceRound)
       ? `first seen r${firstSeenRound} · dispositioned r${sourceRound}`
       : `r${sourceRound}`;

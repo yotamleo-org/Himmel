@@ -45,7 +45,6 @@ $2
   return 1
 }
 
-# live_witness_seed <lane-root> <home> <handover-root> [<canary-env>]
 live_witness_seed() {
   local _lane="$1" _home="$2" _hroot="$3" _env="${4:-}" _p
   mkdir -p "$_lane" "$_home/.himmel" "$_home/.claude" "$_home/.codex" "$_hroot" || return 1
@@ -55,7 +54,6 @@ live_witness_seed() {
   printf '{}\n' > "$_home/.claude.json" || return 1
   printf '# live-witness seed\n' > "$_home/.codex/config.toml" || return 1
   [ -z "$_env" ] || ln -sf "$_env" "$_home/.env" || return 1
-  # Files first, then the dirs: a dir's mtime moves when a file is made in it.
   for _p in $LW_SEED_FILES; do _lw_age "$_home/$_p" || return 1; done
   for _p in $LW_SEED_DIRS; do _lw_age "$_home/$_p" || return 1; done
   _lw_age "$_hroot" || return 1
@@ -63,16 +61,11 @@ live_witness_seed() {
   TZ=UTC touch -m -t "$LW_STAMP_MTIME" "$_lane/witness.stamp" || return 1
 }
 
-# live_witness_env <home> — run inside the suite's subshell.
 live_witness_env() {
   export HOME="$1"
   unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME
 }
 
-# _lw_names <root-path> <stamp> <strip-prefix> <max> — up to <max> paths under (or
-# at) <root-path> newer than the stamp, non-directories first, then the deepest dirs
-# (find -depth lists children before their dir; a create-then-delete leaves only
-# the dir). Prints them ", "-joined, relative to <strip-prefix>/.
 _lw_names() {
   local _all _l _out="" _n=0 _pass
   _all=$(find "$1" -depth -newer "$2" 2>/dev/null) # swallow-ok: a failed find leaves no names and the caller names the root itself
@@ -90,8 +83,6 @@ LWNAMES
   printf '%s' "$_out"
 }
 
-# live_witness_check <lane-root> <home> <handover-root> — builtins only; appends one
-# message per hit to witness_msgs and returns 1 on any hit.
 live_witness_check() {
   local _lane="$1" _home="$2" _hroot="$3" _stamp="$1/witness.stamp" _p _r _hit=0 _marks=" " _hmark=0 _names
   witness_msgs="${witness_msgs:-}"
@@ -142,9 +133,6 @@ live_witness_check() {
   [ "$_hit" -eq 0 ]
 }
 
-# live_witness_reset <lane-root> <home> <handover-root> [<canary-env>] — remove the
-# watched roots and the handover root and re-seed (the runner also uses it for the
-# first seed). Refuses (return 2) unless both sit under the lane root.
 live_witness_reset() {
   local _lane="$1" _home="$2" _hroot="$3" _env="${4:-}" _p
   case "$_lane" in ''|/) return 2 ;; esac
@@ -156,12 +144,6 @@ live_witness_reset() {
   live_witness_seed "$_lane" "$_home" "$_hroot" "$_env"
 }
 
-# The exempt list: one `<glob> HIMMEL-<n> <reason>` per line; `#` and blank lines are
-# ignored. A glob is matched against the target ("/<suite path>" in the runner, the
-# label in `run` mode). Return 2 (LW_EXEMPT_ERR names the line) on a line with no
-# HIMMEL-<n> key, whose glob holds a `[` or `]` anywhere, or whose last `/`-separated
-# part is not one or more of A-Z a-z 0-9 . _ -: a line names one suite file, never a
-# family and never every suite.
 LW_EXEMPT=""
 LW_EXEMPT_ERR=""
 live_witness_exempt_load() {
@@ -219,7 +201,6 @@ _lw_passwd_home() {
   printf '%s' "$_h"
 }
 
-# live_witness_account_begin <state-dir> [<tag> [<label>]]
 live_witness_account_begin() {
   local _sd="$1" _tag="${2:-live-witness}" _label="${3:-}" _home="" _why="" _p
   rm -f "$_sd/acct.home" "$_sd/acct.exist" "$_sd/acct.stamp" "$_sd/acct.hits"
@@ -252,9 +233,6 @@ live_witness_account_begin() {
   fi
 }
 
-# live_witness_account_end <state-dir> — one line per hit root in <state-dir>/acct.hits
-# (up to five paths in all, files first); returns 1 on any hit. A no-op when the
-# watch was off.
 live_witness_account_end() {
   local _sd="$1" _home _existed _p _names _left=5 _hit=0 _n
   [ -f "$_sd/acct.home" ] || return 0

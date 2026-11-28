@@ -54,7 +54,6 @@ def tree(repo, ref):
 
 def commands(line):
     """Command positions only: quoted examples and find predicates are data."""
-    # Keep quoted wildcard provenance until for-loop expansion is classified.
     shielded = re.sub(r"'[^']*'|\"[^\"]*\"", lambda match: match[0].translate(str.maketrans('*?[$', '')), line)
     try:
         lexer = shlex.shlex(shielded, posix=True, punctuation_chars=';&|()')
@@ -72,8 +71,6 @@ def commands(line):
             chunk = []
         else:
             chunk.append(token)
-    # Double-quoted substitutions are one token. Preserve their literal
-    # operands; only a substitution itself inside single quotes is data.
     quoted = [(match.start(), match.end()) for match in re.finditer(r"'[^']*'", line)]
     for match in re.finditer(r'\$\(([^()]*)\)', line):
         if not any(start < match.start() < end for start, end in quoted):
@@ -376,8 +373,6 @@ def resolve(contents, closure_walkers=CLOSURE_WALKERS):
                 return f'{path} -> {target}' not in not_run and not (path in dist_primary and target.startswith('scripts/jira/dist/'))
             dependencies.update(target for target in exact if permitted(target))
             queue.extend(target for target in calls - visited if permitted(target))
-            # A closure walker reads scripts; its script globs are seeds, not
-            # directory-content assertions. The independent walk handles them.
             if path != suite or suite not in closure_walkers:
                 suite_scans.update(scans)
             unknown.update(unresolved)

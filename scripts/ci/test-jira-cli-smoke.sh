@@ -15,30 +15,26 @@ bad() { echo "FAIL - $1"; fails=$((fails + 1)); }
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/jira-smoke-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
-mkfix() {  # mkfix <name> <index.js body> -> fixture dir with dist/index.js
+mkfix() {
   mkdir -p "$TMP/$1/dist"
   printf '%s\n' "$2" > "$TMP/$1/dist/index.js"
 }
 
-# A build that fails must fail the smoke (a broken tsc build never ships green).
 mkfix badbuild 'process.exit(0)'
 if JIRA_SMOKE_DIR="$TMP/badbuild" JIRA_SMOKE_BUILD='false' bash "$SMOKE" >/dev/null 2>&1; then
   bad "failing build command passed the smoke"
 else ok "failing build command fails the smoke"; fi
 
-# A dist that builds but crashes on --help must fail.
 mkfix crashes 'process.exit(1)'
 if JIRA_SMOKE_DIR="$TMP/crashes" JIRA_SMOKE_BUILD=':' bash "$SMOKE" >/dev/null 2>&1; then
   bad "crashing dist passed the smoke"
 else ok "crashing dist fails the smoke"; fi
 
-# A dist that answers --help but cannot run the mocked op must fail.
 mkfix nohelpop 'if (process.argv.includes("--help")) { console.log("Jira CLI"); process.exit(0); } process.exit(1);'
 if JIRA_SMOKE_DIR="$TMP/nohelpop" JIRA_SMOKE_BUILD=':' bash "$SMOKE" >/dev/null 2>&1; then
   bad "dist failing the mocked op passed the smoke"
 else ok "dist failing the mocked op fails the smoke"; fi
 
-# The real CLI passes (needs scripts/jira deps installed; CI installs them first).
 if [ -d "$ROOT/scripts/jira/node_modules" ]; then
   if bash "$SMOKE" >/dev/null 2>&1; then ok "real jira CLI passes the smoke"; else bad "real jira CLI failed the smoke"; fi
 else

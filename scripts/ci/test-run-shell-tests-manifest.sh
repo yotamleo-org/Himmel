@@ -42,7 +42,6 @@ trap 'rm -rf "$SB" "$SUITE_LOCK_SANDBOX"' EXIT
 ) || exit 1
 g() { git -C "$SB" "$@"; }
 
-# Scan root `.` walks these four trees; find fails on a missing one.
 mkdir -p "$SB/scripts/ci" "$SB/scripts/lib" "$SB/scripts/cr" "$SB/scripts/tools" "$SB/docs" \
          "$SB/templates" "$SB/marketplace" "$SB/packaging"
 cp "$RUNNER" "$SB/scripts/ci/run-shell-tests.sh"
@@ -56,7 +55,6 @@ printf '^scripts/ci/\n' > "$SB/scripts/ci/ci-trust-paths.txt"
 
 RM_LOG="$SB/ran.log"
 export RM_LOG
-# Each suite logs its name plus whether either env var leaked into it (RM4).
 mksuite() {
   printf '#!/usr/bin/env bash\n# %s\necho "%s ${SUITE_MANIFEST-unset} ${SUITE_IMPACTED_FROM_BASE-unset}" >> "$RM_LOG"\nexit 0\n' \
     "$3" "$2" > "$SB/$1"
@@ -70,7 +68,6 @@ g add -A; g commit -q -m "chore: base"
 BASE=$(g rev-parse HEAD)
 g update-ref refs/remotes/origin/main "$BASE"
 
-# pr <name> <file> — a one-commit PR branch off BASE, checked out.
 pr() {
   g checkout -q -B "$1" "$BASE"
   printf '# edit\n' >> "$SB/$2"
@@ -79,13 +76,10 @@ pr() {
 RUN="$SB/scripts/ci/run-shell-tests.sh"
 VERIFY="$SRC_ROOT/scripts/ci/shard-manifest-verify.sh"
 
-# shard_run <k> <n> — one CI shard: prints the runner's output, sets $rc.
 shard_run() {
   out=$(SUITE_IMPACTED_FROM_BASE="$BASE" SUITE_MANIFEST="$SB/m/manifest-shard$1.txt" \
         bash "$RUN" --scan-repo-of-script --shard "$1/$2" . 2>&1); rc=$?
 }
-# aggregate <n> — the aggregator, as ci.yml runs it: recompute the selection,
-# list discovery, verify manifests.
 aggregate() {
   (cd "$SB" && bash scripts/ci/impacted-selection.sh "$BASE" HEAD) > "$SB/sel.txt"
   bash "$RUN" --scan-repo-of-script --list . > "$SB/disc.txt" 2>&1
@@ -94,7 +88,6 @@ aggregate() {
 }
 fresh() { rm -rf "$SB/m"; : > "$RM_LOG"; }
 
-# --- RM1 ---------------------------------------------------------------------
 pr code scripts/tools/foo.sh; fresh
 shard_run 1 1
 ran=$(cut -d' ' -f1 "$RM_LOG")
@@ -109,7 +102,6 @@ else fail "RM1: manifest: $m"; fi
 aggregate 1
 if [ "$vrc" -eq 0 ]; then pass "RM1: the aggregator verifies it"; else fail "RM1: verify rc=$vrc: $vout"; fi
 
-# --- RM2 ---------------------------------------------------------------------
 pr trust scripts/ci/ci-trust-paths.txt; fresh
 shard_run 1 1
 ran=$(cut -d' ' -f1 "$RM_LOG" | sort | tr '\n' ' ')
@@ -120,7 +112,6 @@ else fail "RM2: rc=$rc ran='$ran' out: $out manifest: $m"; fi
 aggregate 1
 if [ "$vrc" -eq 0 ]; then pass "RM2: the aggregator verifies the full sweep"; else fail "RM2: verify rc=$vrc: $vout"; fi
 
-# --- RM3 ---------------------------------------------------------------------
 pr docs docs/note.md; fresh
 shard_run 1 2; rc1=$rc
 shard_run 2 2; rc2=$rc
@@ -130,14 +121,12 @@ else fail "RM3: rc=$rc1/$rc2 log: $(cat "$RM_LOG") out: $out"; fi
 aggregate 2
 if [ "$vrc" -eq 0 ]; then pass "RM3: the aggregator verifies the empty selection"; else fail "RM3: verify rc=$vrc: $vout"; fi
 
-# --- RM4 ---------------------------------------------------------------------
 pr code2 scripts/tools/foo.sh; fresh
 shard_run 1 1
 if [ "$(cat "$RM_LOG")" = "foo unset unset" ]; then
   pass "RM4: neither env var reaches a suite"
 else fail "RM4: suite saw: $(cat "$RM_LOG")"; fi
 
-# --- RM5 ---------------------------------------------------------------------
 pr both scripts/tools/foo.sh
 printf '# drives tools/foo.sh too\n' >> "$SB/scripts/test-bar.sh"
 g commit -q -am "bar drives foo"; fresh
@@ -154,7 +143,6 @@ if [ "$vrc" -eq 1 ] && grepq "$vout" 'never ran'; then
   pass "RM5: a shard that drops its ran lines is refused"
 else fail "RM5: verify rc=$vrc: $vout"; fi
 
-# --- RM6 ---------------------------------------------------------------------
 pr hide scripts/tools/foo.sh; fresh
 shard_run 1 1
 sed -i.bak 's#^ran 0 scripts/test-foo.sh$#notfound scripts/test-foo.sh#' "$SB/m/manifest-shard1.txt"
@@ -164,13 +152,6 @@ if [ "$vrc" -eq 1 ] && grepq "$vout" 'scripts/test-foo.sh never ran.*discovery l
   pass "RM6: a shard claiming notfound for a suite the runner lists is refused"
 else fail "RM6: verify rc=$vrc: $vout"; fi
 
-# --- RM7 ---------------------------------------------------------------------
-# Ci.yml's PR shard probe asks `--list` with NO SUITE_MANIFEST, the
-# run step runs with the manifest inside the repo (untracked, not gitignored:
-# the fixture's `m/` is, which is why RM3 never saw this). That untracked file
-# defeated the docs-only lane in the run step alone, so the probe said "no
-# work" while the shard ran a suite the impacted selection had chosen. Under an
-# impacted selection the lane is inert, so both read the selector's answer.
 g checkout -q -B base7 "$BASE"
 printf '#!/usr/bin/env bash\n# reads docs/note.md\necho "doc" >> "$RM_LOG"\nexit 0\n' > "$SB/scripts/test-doc.sh"
 g add -A; g commit -q -m "chore: base7"

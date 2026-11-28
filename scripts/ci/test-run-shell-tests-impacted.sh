@@ -42,23 +42,18 @@ fi
 SB="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$SB" "$SUITE_LOCK_SANDBOX"' EXIT
 
-# --- sandbox repo ---------------------------------------------------------
-# The helper requires an EMPTY directory, so the repo is initialised first.
 (
   fixture_enter_git_init_dir "$SB" || exit 1
   git init -q
   git config user.email t@e
   git config user.name t
 ) || exit 1
-# The runner's own sourced libraries come along; nothing else of himmel does.
 mkdir -p "$SB/scripts/ci" "$SB/scripts/lib" "$SB/scripts/cr" \
          "$SB/scripts/machine-setup" "$SB/tests" "$SB/docs"
 cp "$RUNNER" "$SB/scripts/ci/run-shell-tests.sh"
 cp "$SRC_ROOT/scripts/ci/parallel-deny.txt" "$SB/scripts/ci/parallel-deny.txt" || exit 1
-# Every chokepoint fails closed without its seam-guard lib.
 cp "$SRC_ROOT/scripts/lib/chokepoint-seam-guard.sh" "$SB/scripts/lib/chokepoint-seam-guard.sh"
 cp "$IS_SRC" "$SB/scripts/cr/impacted-suites.sh"
-# impacted-suites.sh sources its anchor hand-off first.
 cp "$SRC_ROOT/scripts/cr/anchor-handoff.sh" "$SB/scripts/cr/anchor-handoff.sh"
 for lib in proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh; do
   cp "$SRC_ROOT/scripts/lib/$lib" "$SB/scripts/lib/$lib"
@@ -66,8 +61,6 @@ done
 
 IMP_LOG="$SB/ran.log"
 export IMP_LOG
-# A suite appends its own name, then exits with $IMP_FAIL when it is the one
-# being failed. The names are what the cases read back.
 mksuite() {
   printf '#!/usr/bin/env bash\n%s\necho %s >> "$IMP_LOG"\n%s\n' "${3:-:}" "$2" "${4:-exit 0}" > "$SB/$1"
 }
@@ -90,7 +83,6 @@ DOCS_RANGE="$(git -C "$SB" rev-parse HEAD~1)..$(git -C "$SB" rev-parse HEAD)"
 IMPRUN="$SB/scripts/ci/run-shell-tests.sh"
 : > "$IMP_LOG"
 
-# --- 24a. the far-away suite runs; the unrelated one is skipped ------------
 out=$(bash "$IMPRUN" --scan-repo-of-script --impacted "$CODE_RANGE" 2>&1); rc=$?
 ran=$(cat "$IMP_LOG")
 if [ "$rc" -eq 0 ] && [ "$ran" = "uninstall" ]; then
@@ -104,14 +96,12 @@ else
   fail "24a: no impacted-skip line for test-unrelated.sh: $out"
 fi
 
-# --- 24b. a suite outside the scan root is named, not dropped --------------
 if grepq "$out" 'NOTE: impacted suite tests/test-outside\.sh is outside scan root'; then
   pass "24b: an impacted suite outside the scan root is NOTEd"
 else
   fail "24b: no outside-scan-root NOTE: $out"
 fi
 
-# --- 24c. an impacted suite that fails fails the run ------------------------
 : > "$IMP_LOG"
 out=$(IMP_FAIL=1 bash "$IMPRUN" --scan-repo-of-script --impacted "$CODE_RANGE" 2>&1); rc=$?
 ran=$(cat "$IMP_LOG")
@@ -122,7 +112,6 @@ else
   fail "24c: rc=$rc ran='$ran' output: $out"
 fi
 
-# --- 24d. an unresolvable range is refused, never "nothing impacted" --------
 : > "$IMP_LOG"
 out=$(bash "$IMPRUN" --scan-repo-of-script --impacted nope..alsonope 2>&1); rc=$?
 ran=$(cat "$IMP_LOG")
@@ -132,7 +121,6 @@ else
   fail "24d: rc=$rc ran='$ran' output: $out"
 fi
 
-# --- 24e. docs-only range: a clean, stated zero ----------------------------
 out=$(bash "$IMPRUN" --scan-repo-of-script --impacted "$DOCS_RANGE" 2>&1); rc=$?
 ran=$(cat "$IMP_LOG")
 if [ "$rc" -eq 0 ] && [ -z "$ran" ] && grepq "$out" '0 impacted shell suites'; then
@@ -141,7 +129,6 @@ else
   fail "24e: rc=$rc ran='$ran' output: $out"
 fi
 
-# --- 24f. --list plans only the impacted suite, runs nothing ----------------
 out=$(bash "$IMPRUN" --scan-repo-of-script --list --impacted "$CODE_RANGE" 2>&1); rc=$?
 ran=$(cat "$IMP_LOG")
 if [ "$rc" -eq 0 ] && [ -z "$ran" ] && grepq "$out" 'test-uninstall\.sh' \
@@ -151,11 +138,9 @@ else
   fail "24f: rc=$rc ran='$ran' output: $out"
 fi
 
-# --- 24g. a missing value is refused ---------------------------------------
 out=$(bash "$IMPRUN" --scan-repo-of-script --impacted 2>&1); rc=$?
 if [ "$rc" -eq 2 ]; then pass "24g: --impacted with no value -> rc 2"; else fail "24g: rc=$rc output: $out"; fi
 
-# --- 24h-24l. --only-list: the macOS POC suite filter ------------------------
 printf '# only the unrelated suite\nscripts/test-unrelated.sh  # why\n\n' > "$SB/only-unrelated.txt"
 printf 'scripts/test-uninstall.sh\nscripts/test-unrelated.sh\n' > "$SB/only-both.txt"
 printf '# nothing but comments\n\n' > "$SB/only-empty.txt"
@@ -200,9 +185,6 @@ fi
 out=$(bash "$IMPRUN" --scan-repo-of-script --only-list 2>&1); rc=$?
 if [ "$rc" -eq 2 ]; then pass "24l: --only-list with no value -> rc 2"; else fail "24l: rc=$rc output: $out"; fi
 
-# L20b/L20c: a witnessed run (HOME is the home-canary sandbox) says so on the exits
-# that leave before any suite: the docs-only range and an --only-list that names
-# no impacted suite. Both are clean rc 0 with the zero-count line.
 mkdir -p "$SB/h"
 : > "$IMP_LOG"
 out=$(HOME="$SB/h" HIMMEL_CANARY_HOME="$SB/h" SUITE_TIER_MODE=all \
@@ -225,7 +207,6 @@ else
   fail "L20c: rc=$rc ran='$ran' output: $out"
 fi
 
-# 24m: a grep that ERRORS (rc 2) in the --only-list intersection is a refusal, never "0 impacted suites".
 REAL_GREP=$(command -v grep)
 mkdir -p "$SB/fakebin"
 printf '#!/bin/sh\ncase "$*" in *-Fxf*) exit 2;; esac\nexec %s "$@"\n' "$REAL_GREP" > "$SB/fakebin/grep"
@@ -239,7 +220,6 @@ else
   fail "24m: rc=$rc ran='$ran' output: $out"
 fi
 
-# 24n: a CRLF list names the same suites as an LF one.
 printf 'scripts/test-uninstall.sh\r\nscripts/test-unrelated.sh\r\n' > "$SB/only-crlf.txt"
 : > "$IMP_LOG"
 out=$(bash "$IMPRUN" --scan-repo-of-script --only-list "$SB/only-crlf.txt" --impacted "$CODE_RANGE" 2>&1); rc=$?
@@ -250,9 +230,6 @@ else
   fail "24n: rc=$rc ran='$ran' output: $out"
 fi
 
-# 24o: a merge-forward of main must not widen the range. Main moves on from BASE
-# (mainthing.sh + its suite), the PR branch merges it in, and the caller passes
-# the merge's first parent as the base: the impacted set must still be the PR's own.
 printf '# mainthing\n' > "$SB/scripts/lib/mainthing.sh"
 mksuite scripts/test-mainthing.sh mainthing '# drives lib/mainthing.sh'
 P0=$(git -C "$SB" rev-parse HEAD)
@@ -272,8 +249,6 @@ else
   fail "24o: rc=$rc ran='$ran' output: $out"
 fi
 
-# 24p: a comment-only edit still selects its driving suite: a suite may read
-# comment lines, so no SKIP is made.
 git -C "$SB" checkout -q "$P0"
 git -C "$SB" checkout -q -b cmt
 printf '# just a comment\n\n' >> "$SB/scripts/machine-setup/uninstall-plugins.sh"
@@ -287,8 +262,6 @@ else
   fail "24p: rc=$rc ran='$ran' output: $out"
 fi
 
-# 24q: a base that is on main is not rewritten, even with a merge in the range:
-# the whole range (the PR's suite and main's) runs.
 git -C "$SB" checkout -q -f pr
 : > "$IMP_LOG"
 out=$(bash "$IMPRUN" --scan-repo-of-script --impacted "$BASE..$(git -C "$SB" rev-parse pr)" 2>&1); rc=$?
@@ -299,7 +272,6 @@ else
   fail "24q: rc=$rc ran='$ran' output: $out"
 fi
 
-# 24r: with no origin/main the range is left as passed (not clamped).
 MAIN_TIP=$(git -C "$SB" rev-parse refs/remotes/origin/main)
 git -C "$SB" update-ref -d refs/remotes/origin/main
 : > "$IMP_LOG"
@@ -311,7 +283,6 @@ else
   fail "24r: rc=$rc ran='$ran' output: $out"
 fi
 
-# 24s: with no merge-base against main the range is left as passed.
 ORPHAN=$(git -C "$SB" commit-tree "$(git -C "$SB" hash-object -t tree -w /dev/null)" -m orphan)
 git -C "$SB" update-ref refs/remotes/origin/main "$ORPHAN"
 : > "$IMP_LOG"
@@ -324,8 +295,6 @@ else
 fi
 git -C "$SB" update-ref refs/remotes/origin/main "$MAIN_TIP"
 
-# 24t: a merge count that is empty (rev-list failed) or non-numeric is not "has
-# merges": the range stays as passed. A git wrapper fakes the rev-list answer.
 REAL_GIT=$(command -v git)
 mkdir -p "$SB/fakegit"
 printf '#!/bin/sh\ncase "$*" in *"rev-list --merges --count"*) [ -n "$RL_ANS" ] || exit 128; echo "$RL_ANS"; exit 0;; esac\nexec %s "$@"\n' "$REAL_GIT" > "$SB/fakegit/git"
@@ -342,12 +311,10 @@ for ans in "" "garbage"; do
   fi
 done
 
-# 24u: a shallow clone (history below the tip missing) leaves the range as passed.
 SH="$SB/shallow"
 if shout=$(git clone -q --depth 1 --branch pr "file://$SB" "$SH" 2>&1 \
    && git -C "$SH" update-ref refs/remotes/origin/main HEAD 2>&1); then
   out=$(bash "$SH/scripts/ci/run-shell-tests.sh" --scan-repo-of-script --impacted "$FWD_RANGE" 2>&1); rc=$?
-  # The base commit is missing, so the untouched range cannot resolve: a refusal, not a clamp.
   if [ "$rc" -eq 2 ] && grepq "$out" "could not be resolved" && ! grepq "$out" 'holds a merge-forward'; then
     pass "24u: a shallow clone leaves the range as passed and refuses it"
   else
@@ -357,9 +324,6 @@ else
   fail "24u: shallow clone setup failed: $shout"
 fi
 
-# 24v-24y: the suite reads its runner's real slot owner before release. Omitting
-# runner detail, counting discovered rather than selected suites, or retaining
-# the pre-clamp range must fail these assertions.
 IMP_OWNER="$SB/slot.owner"
 export IMP_OWNER
 mksuite scripts/test-uninstall.sh uninstall \

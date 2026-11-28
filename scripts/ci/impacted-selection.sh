@@ -49,7 +49,6 @@ if ! head_sha=$(git rev-parse --verify --quiet --end-of-options "${head_arg}^{co
   exit 2
 fi
 
-# verdict_full <reason> [<base>] [<selector>] — print a `full` header and stop.
 verdict_full() {
   printf 'mode full\nreason %s\nbase %s\nhead %s\nselector %s\n' \
     "$1" "${2:--}" "$head_sha" "${3:--}"
@@ -69,7 +68,6 @@ if ! git merge-base --is-ancestor "$base_sha" "$default_ref"; then
 fi
 selector_blob=$(git rev-parse --verify --quiet "${base_sha}:scripts/cr/impacted-suites.sh") || selector_blob=""
 
-# ---- bootstrap: hand the decision to the BASE commit's copy -----------------
 if [ -z "${IMPSEL_BASE_TOOLS:-}" ]; then
   git cat-file -e "${base_sha}:scripts/ci/impacted-selection.sh" 2>/dev/null \
     || verdict_full "base-predates-selector" "$base_sha" "$selector_blob"
@@ -78,12 +76,8 @@ if [ -z "${IMPSEL_BASE_TOOLS:-}" ]; then
     || verdict_full "mktemp-failed" "$base_sha" "$selector_blob"
   # shellcheck disable=SC2064  # expand $tools now: it is the dir to remove
   trap "rm -rf '$tools'" EXIT
-  # An archive FILE, not a pipe: bsdtar stops reading at the end-of-archive
-  # marker, the writer then dies of SIGPIPE, and pipefail reads that as a failed
-  # extraction.
   archive_paths=(scripts/ci/impacted-selection.sh scripts/ci/ci-trust-paths.txt
                  scripts/cr/impacted-suites.sh scripts/cr/anchor-handoff.sh)
-  # A base that predates the manifest has no such path, and git archive refuses a missing one.
   if git cat-file -e "${base_sha}:scripts/ci/tree-invariant-suites.txt" 2>/dev/null; then
     archive_paths+=(scripts/ci/tree-invariant-suites.txt)
   fi
@@ -97,12 +91,7 @@ if [ -z "${IMPSEL_BASE_TOOLS:-}" ]; then
   exit $?
 fi
 
-# ---- decision (running from the base extraction) ----------------------------
 tools="$IMPSEL_BASE_TOOLS"
-# -z, because without it git C-quotes a name holding a double quote,
-# backslash or tab, the anchored trust match below misses it and the PR stays on
-# the impacted path. The NUL list feeds the trust match; tr makes the
-# one-per-line copy the verdict prints.
 if ! git diff -z --name-only --no-renames "${base_sha}...${head_sha}" > "$tools/changed.z"; then
   verdict_full "diff-failed" "$base_sha" "$selector_blob"
 fi
@@ -111,9 +100,6 @@ changed=$(tr '\0' '\n' < "$tools/changed.z")
 
 trust_re=$(grep -vE '^[[:space:]]*(#|$)' "$tools/scripts/ci/ci-trust-paths.txt" 2>/dev/null) || trust_re=""
 [ -n "$trust_re" ] || verdict_full "trust-list-empty" "$base_sha" "$selector_blob"
-# grep: 0 = a trust path changed, 1 = none did, anything else = broken list.
-# Create the output first in a checked step. A redirect that cannot
-# open its target is also rc 1, which the case below reads as "no trust path".
 : > "$tools/hits.z" || verdict_full "trust-match-failed" "$base_sha" "$selector_blob"
 grep -z -E -f <(printf '%s\n' "$trust_re") "$tools/changed.z" > "$tools/hits.z"; grc=$?
 hits=$(tr '\0' '\n' < "$tools/hits.z")
@@ -124,10 +110,6 @@ case $grc in
   *) verdict_full "trust-match-failed" "$base_sha" "$selector_blob" ;;
 esac
 
-# Under SUITE_TIER_MODE=pr the runner adds the PR tier of suite-tiers.tsv to an
-# impacted selection, and every trust-owned suite is in that tier, so only a
-# change to what decides or applies the selection still forces `full`. Matched
-# against every changed path, not only the trust hits.
 if [ "${SUITE_TIER_MODE:-}" = pr ]; then
   selector_re='^\.github/workflows/ci\.yml$
 ^scripts/ci/(run-shell-tests\.sh|impacted-selection\.sh|ci-trust-paths\.txt|suite-tiers\.tsv)$

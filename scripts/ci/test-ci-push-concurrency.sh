@@ -23,8 +23,6 @@ fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
-# The workflow-level block: a column-0 `concurrency:` up to the next column-0 key.
-# (The bun-suites job's concurrency is indented, so column 0 is unambiguous.)
 block="$(awk '/^concurrency:/ {f=1; print; next} f && /^[^ #]/ {f=0} f' "$CI_YML" | sed 's/[[:space:]][[:space:]]*#.*$//')"
 
 if [ -n "$block" ]; then ok "ci.yml has a workflow-level concurrency: block"
@@ -33,34 +31,25 @@ else bad "ci.yml has no workflow-level concurrency: block"; fi
 group="$(sed -n 's/^  group:[[:space:]]*//p' <<< "$block")"
 cancel="$(sed -n 's/^  cancel-in-progress:[[:space:]]*//p' <<< "$block")"
 
-# A pull_request run groups on its PR number (so a worker's newer push meets its own
-# older run, and nothing else)...
 case "$group" in
   *"github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number)"*)
     ok "pull_request runs are grouped per PR number" ;;
   *) bad "pull_request runs are not grouped per PR number; group='$group'" ;;
 esac
-# ...no run is grouped on a push event or a ref any more...
 case "$group" in
   *"'push'"*|*"github.ref"*) bad "group still keys on push / github.ref; group='$group'" ;;
   *) ok "group no longer keys on push or github.ref" ;;
 esac
-# ...and every other event gets a unique group, so nothing else ever queues or
-# cancels (a shared group would cancel the nightly or a dispatch verification).
 case "$group" in
   *"|| github.run_id"*) ok "other runs fall back to a unique group (run_id)" ;;
   *) bad "other runs do not get a unique group; group='$group'" ;;
 esac
-# cancel-in-progress is scoped to pull_request alone: a bare `true` would cancel
-# a RUNNING main sweep or nightly.
 if [ "$cancel" = "\${{ github.event_name == 'pull_request' }}" ]; then
   ok "cancel-in-progress is scoped to pull_request only (sweeps are never cancelled)"
 else
   bad "cancel-in-progress is not scoped to pull_request only; got '$cancel'"
 fi
 
-# A re-added push trigger would run unique-group (uncancelled, unserialised)
-# sweeps on every merge again -- the cost the push trigger removal avoids.
 push_trigger="$(awk '/^on:/ {f=1; next} f && /^[^ #]/ {f=0} f' "$CI_YML" | grep '^  push:')"
 if [ -n "$push_trigger" ]; then
   bad "ci.yml has a push: trigger again (main runs on cron)"
@@ -68,9 +57,6 @@ else
   ok "ci.yml has no push: trigger"
 fi
 
-# Behavioural check: evaluate the group and cancel-in-progress expressions for
-# sample events (GitHub's `&&` / `||` return their operand, like Python's
-# and / or) and assert the three classes never share a group.
 if python3 - "$group" "$cancel" <<'PY'
 import re, sys
 from types import SimpleNamespace as NS
@@ -121,9 +107,6 @@ print(f"ok - PR / main-cron / nightly+dispatch groups are disjoint; only PRs can
 PY
 then :; else bad "resolved-group disjointness check failed (see output above)"; fi
 
-# Parsed assertion: the text checks above are comment-stripped but still lexical.
-# PyYAML is not guaranteed on every runner (the nightly adds windows/macOS), so
-# this runs only where importable and reports a skip otherwise.
 if python3 -c 'import yaml' >/dev/null 2>&1; then
   parsed="$(python3 - "$CI_YML" <<'PY'
 import sys, yaml
@@ -144,12 +127,6 @@ else
   echo "skip - PyYAML not importable; parsed-YAML assertion not run"
 fi
 
-# A follow-up push inside ~1 min of the previous one cancels a run whose
-# shell-unit shards already started. Every shard `needs` plan, so plan's FIRST
-# step is a PR-only debounce: a newer push cancels the run while it sleeps and no
-# shard ever takes a runner. The sleep is read from the real plan job text, so
-# editing it out of the window or moving it behind the checkout/planner steps
-# fails here.
 plan_job="$(awk '/^  plan:/ {f=1; print; next} f && /^  [a-z0-9-]+:/ {f=0} f' "$CI_YML" | sed 's/[[:space:]][[:space:]]*#.*$//')"
 first_step="$(awk '/^    steps:/ {f=1; next} f && /^      - / {n++} f && n==1 {print} f && n==2 {exit}' <<< "$plan_job")"
 secs="$(sed -n 's/^[[:space:]]*\(-[[:space:]]\{1,\}\)\{0,1\}run:[[:space:]]*sleep[[:space:]]\{1,\}\([0-9]\{1,\}\)[[:space:]]*$/\2/p' <<< "$first_step")"
@@ -158,8 +135,6 @@ if [ -n "$secs" ] && [ "$secs" -ge 45 ] && [ "$secs" -le 90 ]; then
 else
   bad "plan's first step is not a 45-90 s 'run: sleep N' debounce; first step: $(tr '\n' ' ' <<< "$first_step")"
 fi
-# A PR's first run (action `opened`) has no earlier push to absorb, so the sleep
-# is skipped there; `synchronize` and `reopened` still debounce.
 sleep_if="$(sed -n 's/^[[:space:]]*\(-[[:space:]]\{1,\}\)\{0,1\}if:[[:space:]]*//p' <<< "$first_step")"
 if [ "$sleep_if" = "github.event.action != 'opened'" ]; then
   ok "debounce sleep is skipped on the opened action only"
