@@ -681,9 +681,9 @@ sites are changed here.
 | Bank preflight | `HIMMEL_FLEET_CAP` (default 4): gate policy, set by hand in `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`. An exported or launcher-line value is ignored; a legacy `.env` line still applies, with a `DEPRECATED` notice. The config UI shows it read-only |
 | Updater | `HIMMEL_UPDATE_AUTOSTASH`, `LUNA_VAULT_PATH` |
 | Telegram bridge (`poller.ts`, dedicated bridge file) | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_AUTO_ACTIONS`, `TELEGRAM_MONITOR_BOT_TOKEN`, `TELEGRAM_MONITOR_CHAT_ID` (only actions allow a process-env override) |
-| Telegram session-status / luna-sync-alert (dedicated bridge file) | `TELEGRAM_BOT_TOKEN`; notification shell hooks separately load repo `TELEGRAM_GROUP_CHAT_ID` |
-| Jira-nudge hook | `HIMMEL_JIRA_NUDGE`, `HIMMEL_INITIATIVE`, `HIMMEL_INITIATIVE_AFK`, `HIMMEL_AFK`, `JIRA_PROJECT_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` |
-| Upstream watcher | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` |
+| Telegram session-status / luna-sync-alert (dedicated bridge file) | `TELEGRAM_BOT_TOKEN`; the session hooks name no chat, the router picks it (`HIMMEL_SESSION_STATUS=0` turns them off) |
+| Jira-nudge hook | `HIMMEL_JIRA_NUDGE`, `HIMMEL_INITIATIVE`, `HIMMEL_INITIATIVE_AFK`, `HIMMEL_AFK`, `JIRA_PROJECT_KEY` |
+| Upstream watcher | none: it sends through the bridge router |
 | Alibaba quota probe | `ALIBABA_QUOTA_AK`, `ALIBABA_QUOTA_SK`, `ALIBABA_QUOTA_PROM_URL`, `ALIBABA_QUOTA_GRANTS` |
 | Alibaba monitoring-key setup | `ALIBABA_QUOTA_AK`, `ALIBABA_QUOTA_SK` (in-process lookup, not blanket export) |
 | VM SDK | The selected VM's registry `pass_env`, and `user_env` only without a literal user; station entries load none |
@@ -988,8 +988,8 @@ change; token and access config live *outside* the repo):
 | `BRIDGE_ROOT` | `~/.claude/handover/bridge` | env | bridge session-state root |
 | `CR_PUBLIC_REPO` | `yotamleo-org/Himmel` | env | the pinned public repo `/mergepub` may merge into |
 | `TELEGRAM_OWN_POLLER` / `HIMMEL_MCP_TELEGRAM` | OFF | shell | opt a Claude session into the vendored telegram plugin (poll-owner / send-only). Never run both the plugin poller and the bun bridge — one `getUpdates` consumer per token |
-| `TELEGRAM_CHAT_ID` / `TELEGRAM_GROUP_CHAT_ID` | unset (silent no-op) | `.env` (bridged) | targets for the opt-in jira-nudge and session-status relays. An explicitly EMPTY `TELEGRAM_GROUP_CHAT_ID` in the process env also suppresses the session-status hooks — it never falls back to `.env` |
-| `TELEGRAM_ALERTS_CHAT_ID` / `TELEGRAM_STATUS_CHAT_ID` | unset (the operator's DM) | `himmel.conf.local`, then `himmel.conf` | the group chats for the bridge's alert and status lines ([chats by group](internals/telegram-bridge.md#chats-by-group)). A valid value is a negative group id that is not in access.json `groups`; anything else goes to the DM. Routing never reads them from the process environment or `.env` |
+| `TELEGRAM_CHAT_ID` / `TELEGRAM_GROUP_CHAT_ID` | unset | `.env` (bridged) | retired as send targets: no sender reads them. Every line goes through `chief-route.ts reply --kind`, which picks the chat ([chats by group](internals/telegram-bridge.md#chats-by-group)) |
+| `TELEGRAM_ALERTS_CHAT_ID` / `TELEGRAM_STATUS_CHAT_ID` | unset (the operator's DM) | `himmel.conf.local`, then `himmel.conf` | old keys: they fill the `errors` and `needs-you` groups when the `telegram` section of `~/.himmel/config.json` leaves those unset ([chats by group](internals/telegram-bridge.md#chats-by-group)). A valid value is a negative group id that is not in access.json `groups`; anything else goes to the DM. Routing never reads them from the process environment or `.env` |
 
 **Session nudges & ambient context** (all warn-only, all default-OFF except
 the statusline segment):

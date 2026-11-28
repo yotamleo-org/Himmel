@@ -38,7 +38,6 @@
 #   UPSTREAM_WATCH_ME           skip `gh api user`; use this login directly
 #   UPSTREAM_WATCH_STATE_DIR    overrides the whole .himmel/upstream-watch dir
 #   UPSTREAM_WATCH_HIMMEL_ROOT  overrides the resolved primary checkout, used
-#                                for the Telegram .env lookup AND
 #                                as the path matched against the handover
 #                                registry to resolve the report bucket
 #                                (mirrors drift-fix-cadence.sh's
@@ -473,20 +472,17 @@ build_report() {
     } > "$report_file"
 }
 
-# send_telegram <report-path> <delta-count> — sanctioned relay pattern
-# (scripts/hooks/jira-nudge-on-end.sh relay_nudge). Best-effort: any curl
-# failure is swallowed; this function always returns 0.
+# send_telegram <report-path> <delta-count> — one line through the bridge reply
+# path (chief-route.ts reply --kind upstream-watch, the alerts chat). Best-effort:
+# no operator chat or a failed send is swallowed; always returns 0.
 send_telegram() {
-    local report_path="$1" count="$2" root msg
-    root=$(resolve_himmel_root) || return 0
-    load_dotenv --root "$root" TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID
-    [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] || return 0
-    command -v curl >/dev/null 2>&1 || return 0
+    local report_path="$1" count="$2" chat msg
+    # shellcheck source=../lib/merge-block-alert.sh
+    { [ -r "$SCRIPT_DIR/../lib/merge-block-alert.sh" ] && . "$SCRIPT_DIR/../lib/merge-block-alert.sh"; } 2>/dev/null || return 0
+    chat="$(_mba_operator_chat)" || return 0
+    [ -n "$chat" ] || return 0
     msg="upstream-watch: ${count} delta item(s) today — see ${report_path}"
-    curl -sS -m 10 -o /dev/null \
-        --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
-        --data-urlencode "text=${msg}" \
-        "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" >/dev/null 2>&1 || true
+    _mba_send "$chat" "$msg" upstream-watch </dev/null || true
     return 0
 }
 

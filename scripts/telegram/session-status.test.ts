@@ -3,12 +3,16 @@
 // luna-sync-alert.test.ts's checkLunaSync tests), no real token file read,
 // main()'s I/O path is never exercised here.
 import { expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   isSalusRepo,
   composeSessionEndStatus,
   composeNotificationStatus,
   runSessionEndStatus,
   runNotificationStatus,
+  refusedHere,
 } from "./session-status";
 
 // --- (a) status composition -------------------------------------------------
@@ -44,14 +48,55 @@ test("composeNotificationStatus: includes repo, type, and message", () => {
   expect(text).toContain("Bash(rm -rf tmp) needs approval");
 });
 
-test("truncate is applied to long content so the status stays CONCISE", () => {
-  const long = "x".repeat(5000);
-  const text = composeSessionEndStatus({ repoName: "himmel", lastAssistant: long });
-  expect(text.length).toBeLessThan(1000);
-  expect(text).toContain("…");
+test("long content goes whole, with no cut mark: the monitor sender splits it into parts", () => {
+  const long = "x".repeat(5000) + " the end";
+  const text = composeSessionEndStatus({ repoName: "himmel", lastAssistant: long, mergepubLine: "/mergepub " + "y".repeat(300) });
+  expect(text).toContain(long);
+  expect(text).toContain("y".repeat(300));
+  expect(text).not.toContain("…");
+  const note = composeNotificationStatus({ repoName: "himmel", message: "z".repeat(900) });
+  expect(note).toContain("z".repeat(900));
 });
 
-// --- (b) graceful silent no-op when TELEGRAM_GROUP_CHAT_ID is unset --------
+test("refusedHere: the off switch and a fixture with no bridge root refuse; a set bridge root under a fixture goes on", () => {
+  const r = mkdtempSync(join(tmpdir(), "session-status-"));
+  expect(refusedHere({ HIMMEL_SESSION_STATUS: "0" }, r)).toBe("HIMMEL_SESSION_STATUS=0");
+  expect(refusedHere({ HIMMEL_TEST_FIXTURE: "1" }, r)).toBe("a test fixture with no BRIDGE_ROOT");
+  expect(refusedHere({ HIMMEL_TEST_FIXTURE: "1", BRIDGE_ROOT: r }, r)).toBeNull();
+});
+
+const runMain = (event: string, env: Record<string, string>) => {
+  const r = mkdtempSync(join(tmpdir(), "session-status-"));
+  const access = join(r, "access.json");
+  writeFileSync(access, JSON.stringify({ allowFrom: ["7"] }));
+  const p = Bun.spawnSync(["bun", join(import.meta.dir, "session-status.ts"), event], {
+    env: { ...process.env, BRIDGE_ROOT: r, HIMMEL_TEST_FIXTURE: "1", TELEGRAM_ACCESS_PATH: access, HIMMEL_CONFIG_DIR: r, HIMMEL_JIRA_MIRROR: join(r, "mirror", "x"), ...env },
+    stdout: "pipe", stderr: "pipe",
+  });
+  const f = join(r, "monitor", "outbox.jsonl");
+  return { spool: existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [], dm: existsSync(join(r, "sessions", "__chat__", "outbox.jsonl")), err: p.stderr.toString() };
+};
+
+test("main: a session end and a notification go whole to the alerts spool as monitor kinds, never to the DM", () => {
+  const long = "w ".repeat(3000) + "end";
+  const end = runMain("sessionend", { TG_REPO_NAME: "himmel", TG_BRANCH: "main", TG_LAST_ASSISTANT: long });
+  expect(end.spool.map((x) => x.kind)).toEqual(["session-end"]);
+  expect(end.spool[0].text).toContain(long);
+  expect(end.dm).toBe(false);
+  const note = runMain("notification", { TG_REPO_NAME: "himmel", TG_NOTIFICATION_TYPE: "permission_prompt", TG_MESSAGE: "Bash needs approval" });
+  expect(note.spool.map((x) => [x.kind, x.text])).toEqual([["session-notification", "🔔 himmel: permission_prompt — Bash needs approval"]]);
+});
+
+test("main: HIMMEL_SESSION_STATUS=0 and a missing operator chat queue nothing", () => {
+  const off = runMain("sessionend", { TG_REPO_NAME: "himmel", HIMMEL_SESSION_STATUS: "0" });
+  expect(off.spool).toEqual([]);
+  expect(off.err).toContain("HIMMEL_SESSION_STATUS=0");
+  const none = runMain("sessionend", { TG_REPO_NAME: "himmel", TELEGRAM_ACCESS_PATH: "/nonexistent/access.json" });
+  expect(none.spool).toEqual([]);
+  expect(none.dm).toBe(false);
+});
+
+// --- (b) graceful silent no-op when access.json names no operator chat -----
 
 test("runSessionEndStatus: chatId null -> skip-no-chat, sendAlert never called (silent no-op)", async () => {
   let called = false;
@@ -125,6 +170,7 @@ test("composeSessionEndStatus: salus repo NEVER includes the last-assistant text
   expect(text).not.toContain(phiLooking);
   expect(text).not.toContain("/mergepub");
   expect(text.toLowerCase()).toContain("redacted");
+  expect(text.toLowerCase()).not.toContain("salus");
 });
 
 test("composeNotificationStatus: salus repo NEVER includes the notification message", () => {
@@ -136,6 +182,7 @@ test("composeNotificationStatus: salus repo NEVER includes the notification mess
   });
   expect(text).not.toContain(phiLooking);
   expect(text.toLowerCase()).toContain("redacted");
+  expect(text.toLowerCase()).not.toContain("salus");
 });
 
 test("runSessionEndStatus: salus repo still sends a status (chat configured) but the delivered text is redacted", async () => {

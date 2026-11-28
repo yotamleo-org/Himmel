@@ -29,7 +29,7 @@
 #
 # Wiring: himmel-ops plugin hooks.json SessionEnd (exec-if-exists), default OFF.
 # Test seams:
-#   JIRA_NUDGE_RELAY_CMD    override the relay command (default Telegram curl);
+#   JIRA_NUDGE_RELAY_CMD    override the relay command (default: the bridge reply path);
 #                           used by test-jira-nudge-on-end.sh AND
 #                           test-codex-stop-hooks.sh.
 #   JIRA_NUDGE_TEST_DELAY   (test-jira-nudge-on-end.sh only) sleep N seconds at
@@ -126,7 +126,7 @@ if [ -r "$HOOK_LIB/load-dotenv.sh" ]; then
     . "$HOOK_LIB/load-dotenv.sh"
     load_dotenv --root "$ENV_ROOT" \
         HIMMEL_JIRA_NUDGE HIMMEL_INITIATIVE HIMMEL_INITIATIVE_AFK HIMMEL_AFK \
-        JIRA_PROJECT_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID \
+        JIRA_PROJECT_KEY \
         2>/dev/null || true
 fi
 
@@ -203,22 +203,18 @@ relay_nudge() {
         "$JIRA_NUDGE_RELAY_CMD" "$msg" >/dev/null 2>&1 || true
         return 0
     fi
-    if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] \
-        && command -v curl >/dev/null 2>&1; then
-        # Detach the relay:
-        # a synchronous `curl -m 10` can block
-        # session teardown up to 10s and trip the SessionEnd hook budget (the
-        # recurring "Hook cancelled"). The relay is best-effort and its result is
-        # irrelevant to the ending session, so fire it in a setsid/disown child
-        # (lib/detach.sh) and return immediately. detach_run already redirects the
-        # child's std{in,out,err} to /dev/null, so it never holds the hook's pipes.
-        # shellcheck source=/dev/null
-        . "$HOOK_LIB/detach.sh"
-        detach_run curl -sS -m 10 -o /dev/null \
-            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
-            --data-urlencode "text=${msg}" \
-            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage"
-    fi
+    # The relay goes through the bridge reply path (merge-block-alert.sh _mba_send
+    # -> chief-route.ts reply --kind jira-nudge, a monitor kind for the alerts chat)
+    # when access.json names an operator chat. Detached: a slow send must never
+    # block session teardown, and its result is irrelevant to the ending session.
+    local chat
+    { [ -r "$HOOK_LIB/merge-block-alert.sh" ] && . "$HOOK_LIB/merge-block-alert.sh"; } 2>/dev/null || return 0
+    chat="$(_mba_operator_chat)" || return 0
+    [ -n "$chat" ] || return 0
+    # shellcheck source=/dev/null
+    . "$HOOK_LIB/detach.sh"
+    # shellcheck disable=SC2016  # $1..$3 expand in the inner shell
+    detach_run bash -c '. "$1" && _mba_send "$2" "$3" jira-nudge' jira-nudge-relay "$HOOK_LIB/merge-block-alert.sh" "$chat" "$msg"
 }
 relay_nudge "$NUDGE"
 

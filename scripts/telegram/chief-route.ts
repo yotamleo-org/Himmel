@@ -13,7 +13,7 @@ import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { readdir, readFile, stat, mkdir, open, unlink, copyFile, rm, rmdir, realpath, appendFile } from "node:fs/promises";
 import { appendIfExists, atomicWrite, defaultRoot } from "./bus";
 import { loadAccess, operatorChatId, type Access } from "./gate";
-import { lstatSync, readFileSync } from "node:fs";
+import { groupChat, isRouteGroup, readKindGroupKeys, readRoutes, routeRows, showText, type GroupState, type RouteGroup, type Routes } from "./routes";
 import { BASH_BIN } from "./run";
 
 // Operator Telegram message -> a named RUNNING chief.
@@ -2446,60 +2446,25 @@ export function resolveKind(table: ClassTable | null, kind: string | undefined):
   return table.rows.find((r) => r.kind.endsWith("*") && r.kind.indexOf("*") === r.kind.length - 1 && FAMILY_RE.test(r.kind) && kind.startsWith(r.kind.slice(0, -1))) ?? null;
 }
 
-export type KindGroup = "alerts" | "status";
-type GroupState = "ok" | "unset" | "invalid";
-const KIND_GROUP_KEYS = { alerts: "TELEGRAM_ALERTS_CHAT_ID", status: "TELEGRAM_STATUS_CHAT_ID" } as const;
-type KindGroupKeys = Partial<Record<(typeof KIND_GROUP_KEYS)[KindGroup], string>>;
+export { readKindGroupKeys, readRoutes };
+export type { RouteGroup };
 
-export function readKindGroupKeys(configDir = process.env.HIMMEL_CONFIG_DIR || join(homedir(), ".himmel")): KindGroupKeys {
-  const keys: KindGroupKeys = {};
-  for (const file of ["himmel.conf.local", "himmel.conf"]) {
-    let raw: string;
-    try { raw = readFileSync(join(configDir, file), "utf8"); }
-    catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT" && !lstatSync(join(configDir, file), { throwIfNoEntry: false })) continue;
-      console.error(`[chief-route] ${file} not read, so it and the layers under it set no kind group: ${e instanceof Error ? e.message : e}`);
-      break;
-    }
-    const set: KindGroupKeys = {};
-    for (const line of raw.split(/\r?\n/)) {
-      const m = /^\s*(?:export\s+)?(TELEGRAM_(?:ALERTS|STATUS)_CHAT_ID)\s*=(.*)$/.exec(line);
-      if (!m) continue;
-      const v = m[2].trim();
-      const quoted = /^(["'])(.*?)\1(?:\s+#.*)?$/.exec(v);
-      set[m[1] as keyof KindGroupKeys] = quoted ? quoted[2] : v.replace(/\s+#.*$/, "");
-    }
-    for (const key of Object.values(KIND_GROUP_KEYS)) if (!keys[key] && set[key]) keys[key] = set[key];
-  }
-  return keys;
-}
-
-function kindGroupChat(value: string | undefined, access: Access | null): { state: GroupState; chat: number | null } {
-  if (!value) return { state: "unset", chat: null };
-  const listed = Object.prototype.hasOwnProperty.call(access?.groups ?? {}, value);
-  return /^-[1-9][0-9]{0,15}$/.test(value) && Number.isSafeInteger(Number(value)) && !listed ? { state: "ok", chat: Number(value) } : { state: "invalid", chat: null };
-}
-
-export function kindChat(kind: string | undefined, chatId: number, text: string, deps: { table: ClassTable | null; access: Access | null; keys: KindGroupKeys }): { chat: number; group: KindGroup | null; state: GroupState | "n/a" } {
+export function kindChat(kind: string | undefined, chatId: number, text: string, deps: { table: ClassTable | null; access: Access | null; routes: Routes }): { chat: number; group: RouteGroup | null; state: GroupState | "n/a" } {
   const stay = (state: GroupState | "n/a") => ({ chat: chatId, group: null, state });
   if (chatId !== operatorChatId(deps.access) || /salus/i.test(text)) return stay("n/a");
   const row = resolveKind(deps.table, kind);
-  const group = row?.class === "escalate" && (row.group === "alerts" || row.group === "status") ? row.group : null;
+  const group = row?.class === "escalate" && isRouteGroup(row.group) ? row.group : null;
   if (!group) return stay("n/a");
-  const to = kindGroupChat(deps.keys[KIND_GROUP_KEYS[group]], deps.access);
+  const to = groupChat(deps.routes.chats[group], deps.access);
   return to.chat === null ? stay(to.state) : { chat: to.chat, group, state: "ok" };
 }
 
-export function kindGroupRows(access: Access | null, keys: KindGroupKeys): { group: string; key: string | null; value: string | null; state: GroupState | "fixed"; chat: number | null }[] {
-  const dm = operatorChatId(access);
-  return [
-    { group: "asks", key: null, value: null, state: "fixed", chat: dm },
-    ...(["alerts", "status"] as const).map((group) => {
-      const key = KIND_GROUP_KEYS[group];
-      const to = kindGroupChat(keys[key], access);
-      return { group, key, value: keys[key] ?? null, state: to.state, chat: to.chat ?? dm };
-    }),
-  ];
+export async function copyToAlerts(root: string, kind: string | undefined, chatId: number, text: string, deps: { table: ClassTable | null; access: Access | null }, guardText = text): Promise<boolean> {
+  const row = resolveKind(deps.table, kind);
+  if (!row || row.class !== "escalate" || kind === "chief-reply" || kind === "monitor-chat-down") return false;
+  if (chatId !== operatorChatId(deps.access) || /salus/i.test(guardText)) return false;
+  try { await spoolMonitor(root, text, kind); return true; }
+  catch (e) { console.error(`[chief-route] the copy to the alerts chat was not queued: ${e instanceof Error ? e.message : e}`); return false; }
 }
 
 // Telegram takes 4096 characters a message; a part stays well under it, its "(n/m) " marker included.
@@ -2533,7 +2498,7 @@ export function splitParts(text: string, limit = TELEGRAM_PART_LIMIT): string[] 
   }
 }
 
-async function spoolMonitor(root: string, text: string, kind: string | undefined): Promise<void> {
+export async function spoolMonitor(root: string, text: string, kind: string | undefined): Promise<void> {
   await mkdir(join(root, "monitor"), { recursive: true });
   await appendFile(join(root, "monitor", "outbox.jsonl"), `${JSON.stringify({ text, kind, at: new Date().toISOString() })}\n`, { mode: 0o600 });
 }
@@ -2581,12 +2546,14 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
     if (parts.length > 1) capState = "split";
     if (!(o.owedIdentity && o.consoleName)) {
       let to: ReturnType<typeof kindChat> = { chat: chatId, group: null, state: "n/a" };
-      try { to = kindChat(kind, chatId, `${text}\n${sent}`, { table, access: await loadAccess(), keys: readKindGroupKeys() }); }
+      let access: Access | null = null;
+      try { access = await loadAccess(); to = kindChat(kind, chatId, `${text}\n${sent}`, { table, access, routes: readRoutes() }); }
       catch (e) { console.error(`[chief-route] kind group not resolved, sending to the addressed chat: ${e instanceof Error ? e.message : e}`); }
       if (to.group) groupDest = `group:${to.group}`;
       else if (to.state === "invalid") groupDest = `operator-fallback:${resolveKind(table, kind)?.group}`;
       const fallback = to.group ? { chat: chatId, group: to.group, console: o.consoleName } : undefined;
       for (const part of parts) await replyViaOutbox(root, to.chat, part, to.group ? undefined : o.consoleName, undefined, undefined, undefined, undefined, true, fallback);
+      if (access) await copyToAlerts(root, kind, chatId, sent, { table, access }, `${text}\n${sent}`);
     }
     queued = parts.length;
     if (kind === "chief-reply" && !o.receiptOnly) for (const part of parts) await recordAsk(root, chatId, part, o.consoleName);
@@ -2823,8 +2790,9 @@ if (import.meta.main) {
     if (problems.length) process.exit(3);
     console.log("SIGN-SHAPE OK");
   } else if (verb === "kind-groups" && (args.length === 0 || (args.length === 1 && args[0] === "--json"))) {
-    const rows = kindGroupRows(await loadAccess(), readKindGroupKeys());
-    console.log(args.length ? JSON.stringify(rows) : rows.map((r) => `${r.group} key=${r.key ?? "none"} value=${r.value ?? "none"} state=${r.state} chat=${r.chat ?? "none"}`).join("\n"));
+    const access = await loadAccess(); const routes = readRoutes();
+    const rows = routeRows(access, routes, operatorChatId(access));
+    console.log(args.length ? JSON.stringify(rows) : showText(rows, routes));
   } else if (verb === "register" && args.length === 3) {
     await registerConsole(args[0], args[1], args[2]);
   } else if (verb === "announce" && args.length === 1) {

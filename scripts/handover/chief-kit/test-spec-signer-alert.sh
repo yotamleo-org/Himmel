@@ -39,19 +39,19 @@ bash "$SUT" record V-1 operator 1170 "$WORK/mark.txt" "V-1 mark voids O-R1-0002 
 check "(a) a record send exits 0" "0" "$rc"
 check "(a) the sender gets the spec-signer kind" "spec-signer" "$(cat "$KIND_DIR/1")"
 check "(a) the record line, with its voids note" \
-    "\"V-1 is the operator's to sign, slices and all\" — spec signer: V-1 now signed by operator, decision 1170; V-1 mark voids O-R1-0002 for V-1, K-1, K-2; V-1 mark voids O-R1-0003 for K-3" "$(last)"
+    "\"V-1 is the operator's to sign, slices and all\" — spec signer: V-1 now signed by operator, decision 1170; V-1 mark voids O-R1-0002 for V-1, K-1, K-2; V-1 mark voids O-R1-0003 for K-3. Do: check this is the signer you chose" "$(last)"
 
 bash "$SUT" record "the station default" chief 1201 "$WORK/mark.txt" >/dev/null 2>&1
 check "(b) a record line with no note ends at the decision" \
-    "\"V-1 is the operator's to sign, slices and all\" — spec signer: the station default now signed by chief, decision 1201" "$(last)"
+    "\"V-1 is the operator's to sign, slices and all\" — spec signer: the station default now signed by chief, decision 1201. Do: check this is the signer you chose" "$(last)"
 
 bash "$SUT" signature V-1 operator 1180 "$WORK/sig.txt" "K-1, K-2" >/dev/null 2>&1; rc=$?
 check "(c) a signature send exits 0" "0" "$rc"
 check "(c) the signature line names the chief-signed keys" \
-    "\"the operator signs V-1 himself\" — operator signature recorded for V-1, decision 1180; chief-signed in this row: K-1, K-2" "$(last)"
+    "\"the operator signs V-1 himself\" — operator signature recorded for V-1, decision 1180; chief-signed in this row: K-1, K-2. Do: check you signed this" "$(last)"
 bash "$SUT" signature V-1 operator 1180 "$WORK/sig.txt" >/dev/null 2>&1
 check "(c) a signature line with no chief keys ends at the decision" \
-    "\"the operator signs V-1 himself\" — operator signature recorded for V-1, decision 1180" "$(last)"
+    "\"the operator signs V-1 himself\" — operator signature recorded for V-1, decision 1180. Do: check you signed this" "$(last)"
 
 before="$(sent)"
 TELEGRAM_ACCESS_PATH="$WORK/no-chat.json" bash "$SUT" record V-1 operator 1170 "$WORK/mark.txt" >/dev/null 2>&1; rc=$?
