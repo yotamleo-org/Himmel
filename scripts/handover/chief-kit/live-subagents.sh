@@ -137,8 +137,11 @@ record_complete() {
     local cwd="$1" rh="$2" s="$1/.claude/settings.json" l="$1/.claude/settings.local.json"
     [ -n "$cwd" ] && [ -n "$rh" ] && [ -f "$s" ] || return 1
     jq -e '
-        (.disableAllHooks != true) and (. as $s | ["SessionStart", "PreToolUse", "PostToolUse", "PostToolUseFailure", "SubagentStart", "SubagentStop", "Stop"]
-        | all(. as $e | any($s.hooks[$e][]?.hooks[]?; (.command // "") | tostring | contains("/scripts/hooks/record-subagent-state.sh"))))' "$s" >/dev/null 2>&1 || return 1
+        def records: any(.hooks[]?; (.command // "") | tostring | contains("/scripts/hooks/record-subagent-state.sh"));
+        def agent: (.matcher // "" | tostring) as $m | $m == "" or $m == "*" or (try ("Agent" | test("^(" + $m + ")$")) catch false);
+        (.disableAllHooks != true) and (. as $s
+            | all(("SessionStart", "SubagentStart", "SubagentStop", "Stop"); . as $e | any($s.hooks[$e][]?; records))
+            and all(("PreToolUse", "PostToolUse", "PostToolUseFailure"); . as $e | any($s.hooks[$e][]?; records and agent)))' "$s" >/dev/null 2>&1 || return 1
     if [ -e "$l" ]; then
         jq -e '.disableAllHooks != true' "$l" >/dev/null 2>&1 || return 1
     fi
@@ -176,14 +179,15 @@ if [ -e "$REC" ]; then
                         | .k |= with_entries(select(((.key | startswith("call:")) and .value.in == $id) | not))
                       else . end
                 elif $o.ev == "sweep" then
-                    ($o.proc // "") as $p | ($o.dead // []) as $dead | .k as $before
-                    | .held = ($o.held // [])
+                    ($o.proc // "") as $p | ($o.dead // []) as $dead
+                    | def swept: .value.proc as $vp | $vp == $p or ($vp != "" and any($dead[]; . == $vp));
+                    .held = ($o.held // [])
+                    | .k |= with_entries(select((($o.key == "*" and $p != "" and (.key | startswith("call:") | not)) and swept) | not))
+                    | .k as $left
                     | .k |= with_entries(
-                        .key as $key | .value.proc as $vp | .value.in as $in
-                        | (($in != null) and ($key | startswith("call:")) and ($before["agent:" + ($in | tostring)] != null)) as $nested
-                        | select(((($key | startswith("call:")) or ($o.key == "*" and $p != ""))
-                            and ($vp == $p or ($vp != "" and any($dead[]; . == $vp)))
-                            and ($nested | not)) | not))
+                        .value.in as $in
+                        | (($in != null) and ($left["agent:" + ($in | tostring)] != null)) as $nested
+                        | select(((.key | startswith("call:")) and swept and ($nested | not)) | not))
                 else . end)) as $f
             | "head\t\($first)\t\($rhok)\t\($rh)\t\($cwd)\t\($f.held | join(" or "))",
               ($f.k | to_entries[] | "LIVE-SUBAGENT \(.key | sub("^(agent|call):"; "")) \(.value.type) \(.value.desc)")

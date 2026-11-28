@@ -27,7 +27,7 @@
 # safe instead: a lost `open` leaves a poison marker for the session (the answer is
 # then unknown), and a lost `close` or `sweep` only holds a key open.
 #
-# A line is appended only inside a deadline measured from the hook's spawn (the 5 s
+# A line is appended only inside a deadline measured from the hook's spawn (the 10 s
 # entry timeout starts there): 3 s from the spawned command shell on Linux, 2 s of
 # `ps etime` on macOS, else under 2 s of this script's own run (`SECONDS` counts whole
 # wall-clock seconds, hence `-lt 2`). A hook that ran slow writes no late line, and a
@@ -159,7 +159,23 @@ in_time() {
 }
 
 payload="$(cat)"
-command -v jq >/dev/null 2>&1 || { say "jq not found - nothing recorded"; exit 0; }
+unread_launch() {
+    local re_sid='"session_id"[[:space:]]*:[[:space:]]*"([0-9a-f-]+)"' re_ev='"hook_event_name"[[:space:]]*:[[:space:]]*"([A-Za-z]+)"'
+    say "$1 - nothing recorded"
+    [[ $payload =~ $re_sid ]] || exit 0
+    SID="${BASH_REMATCH[1]}"
+    case "$SID" in
+        [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+        *) exit 0 ;;
+    esac
+    [[ $payload =~ $re_ev ]] || exit 0
+    case "${BASH_REMATCH[1]}" in
+        PreToolUse|SubagentStart) poison ;;
+        PostToolUse) case "$payload" in *async_launched*) poison ;; esac ;;
+    esac
+    exit 0
+}
+command -v jq >/dev/null 2>&1 || unread_launch "jq not found"
 fields="$(printf '%s' "$payload" | jq -r '
     if type != "object" then error("not an object") else . end
     | (.tool_input | if type == "object" then . else {} end) as $ti
@@ -173,7 +189,7 @@ fields="$(printf '%s' "$payload" | jq -r '
        else [] end) as $held
     | @sh "EV=\(.hook_event_name // "" | tostring) SID=\(.session_id // "" | tostring) TUID=\(.tool_use_id // "" | tostring) AID=\(.agent_id // "" | tostring) ATYPE=\(.agent_type // "" | tostring) TTYPE=\($ti.subagent_type // "" | tostring) DESC=\($ti.description // "" | tostring) SOURCE=\(.source // "" | tostring) STATUS=\($tr.status // "" | tostring) RAID=\($tr.agentId // "" | tostring) BT_KIND=\($kind) HELD=\($held | tojson)"
 ')"
-[ -n "$fields" ] || { say "unparsable hook payload - nothing recorded"; exit 0; }
+[ -n "$fields" ] || unread_launch "unparsable hook payload"
 EV="" SID="" TUID="" AID="" ATYPE="" TTYPE="" DESC="" SOURCE="" STATUS="" RAID="" BT_KIND="" HELD="[]"
 eval "$fields"
 
@@ -247,8 +263,11 @@ dead_procs() {
             fi
             now="$(start_of "$pid")" || continue
         else
-            now="$(start_of "$pid")" || { dead="$dead$p
-"; continue; }
+            if ! now="$(start_of "$pid")"; then
+                kill -0 "$pid" 2>/dev/null || dead="$dead$p
+"
+                continue
+            fi
         fi
         [ "$now" = "$st" ] || dead="$dead$p
 "
@@ -275,9 +294,9 @@ case "$EV" in
         case "$STATUS" in
             completed) emit 0 close "call:$TUID" "$TTYPE" "$DESC" "PostToolUse:completed" returned '{}' ;;
             async_launched)
-                emit 0 close "call:$TUID" "$TTYPE" "$DESC" "PostToolUse:async_launched" backgrounded '{}'
                 if [ -z "$RAID" ]; then say "async launch with no agentId"; poison; exit 0; fi
-                emit 1 open "agent:$RAID" "$TTYPE" "$DESC" "PostToolUse:async_launched" "" '{}' ;;
+                emit 1 open "agent:$RAID" "$TTYPE" "$DESC" "PostToolUse:async_launched" "" '{}'
+                emit 0 close "call:$TUID" "$TTYPE" "$DESC" "PostToolUse:async_launched" backgrounded '{}' ;;
         esac ;;
     PostToolUseFailure)
         emit 0 close "call:$TUID" "$TTYPE" "$DESC" PostToolUseFailure failed '{}' ;;

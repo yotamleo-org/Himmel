@@ -533,8 +533,8 @@ check "R3h: closed -> rc 0" "$rc" "0"
 feed "$(p_pre toolu_F)"; feed "$(p_post toolu_F completed)"
 check "R3: a foreground return closes call why returned" "$(last_line | jq -r 'select(.ev == "close" and .key == "call:toolu_F" and .why == "returned" and .src == "PostToolUse:completed") | "ok"' 2>/dev/null)" "ok"
 feed "$(p_pre toolu_B)"; feed "$(p_post toolu_B async_launched agent-B1)"
-check "R3: a background launch closes the call why backgrounded" "$(tail -n 2 "$REC" | head -n 1 | jq -r 'select(.ev == "close" and .key == "call:toolu_B" and .why == "backgrounded") | "ok"' 2>/dev/null)" "ok"
-check "R3: then opens agent:B1" "$(last_line | jq -r 'select(.ev == "open" and .key == "agent:B1" and .src == "PostToolUse:async_launched") | "ok"' 2>/dev/null)" "ok"
+check "R3: a background launch opens agent:B1 first, so no reader sees neither key" "$(tail -n 2 "$REC" | head -n 1 | jq -r 'select(.ev == "open" and .key == "agent:B1" and .src == "PostToolUse:async_launched") | "ok"' 2>/dev/null)" "ok"
+check "R3: then closes the call why backgrounded" "$(last_line | jq -r 'select(.ev == "close" and .key == "call:toolu_B" and .why == "backgrounded") | "ok"' 2>/dev/null)" "ok"
 n=$(lines); feed "$(p_post toolu_Z weird)"
 check "R3: any other status writes nothing" "$(lines)" "$n"
 reset_record; reset_procs; make_fixproj
@@ -563,6 +563,11 @@ feed "$(p_sstop agent-X)"
 rc=0; out=$(read_rec 2>&1) || rc=$?
 check "R3k: close agent:X closes N too -> rc 0" "$rc" "0"
 start_X
+feed "$(p_pre toolu_N2 agent-X)"
+feed "$(p_stop '[]')"
+rc=0; out=$(read_rec 2>&1) || rc=$?
+check "R3k: one all-clear sweep closes X and its nested call together -> rc 0" "$rc" "0"
+start_X
 n=$(lines); feed "$(p_sstart agent-L)" RECORD_TEST_PS_BUMP=1004.00
 check "R3l: nothing appended past the deadline" "$(lines)" "$n"
 check "R3l: the poison marker exists" "$([ -f "$POISON/$SID" ] && echo yes)" "yes"
@@ -586,6 +591,14 @@ start_X
 printf '{"disableAllHooks":true}\n' > "$FIXPROJ/.claude/settings.local.json"
 rc=0; out=$(read_rec 2>&1) || rc=$?
 contains "R3n: disableAllHooks in settings.local.json -> the fallback answers" "$out" "live-subagents-source=fallback"
+start_X
+jq '.hooks.PreToolUse[0].matcher = "Bash"' "$FIXPROJ/.claude/settings.json" > "$W/s.json" && mv "$W/s.json" "$FIXPROJ/.claude/settings.json"
+rc=0; out=$(read_rec 2>&1) || rc=$?
+contains "R3n: the recorder's PreToolUse entry no longer matches Agent -> the fallback answers" "$out" "live-subagents-source=fallback"
+start_X
+jq '.hooks.PreToolUse[0].matcher = "Agent|Bash"' "$FIXPROJ/.claude/settings.json" > "$W/s.json" && mv "$W/s.json" "$FIXPROJ/.claude/settings.json"
+rc=0; out=$(read_rec 2>&1) || rc=$?
+contains "R3n: a matcher that still matches Agent keeps the record" "$out" "live-subagents-source=record"
 start_X
 feed "$(p_stop '[{"id":"w1","type":"workflow"}]')"
 rc=0; out=$(read_rec 2>&1) || rc=$?

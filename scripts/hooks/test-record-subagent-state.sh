@@ -100,7 +100,7 @@ payload_for() {
 }
 toolbin() {
     local d="$1" t tp; shift; mkdir -p "$d"
-    for t in bash sh env cat jq awk sed grep id mkdir getconf wc sort tail head uname tr cut chmod rm ls dirname basename date sleep sha256sum shasum node; do
+    for t in bash sh env cat jq awk sed grep id mkdir getconf wc sort tail head uname tr cut chmod rm ls dirname basename date sleep stat sha256sum shasum node; do
         case " $* " in *" $t "*) continue ;; esac
         tp="$(command -v "$t" 2>/dev/null)" && [ "${tp#/}" != "$tp" ] && ln -sf "$tp" "$d/$t"
     done
@@ -132,6 +132,16 @@ for ev in $EVENTS; do
         chmod 700 "$W/ro"
     fi
     run_case "no jq on PATH" "$good" PATH="$W/nojq"
+    case "$ev" in
+        PreToolUse|SubagentStart)
+            rm -rf "$STATE.poison"
+            printf '%s' "$good" | env RECORD_SUBAGENT_PS="$PS_STUB" RECORD_TEST_PS_TABLE="$PS_TABLE" PATH="$W/nojq" bash "$HOOK" 2>/dev/null
+            check "R6: $ev with no jq still marks the session" "$([ -f "$STATE.poison/$SID6" ] && echo yes)" "yes" ;;
+        Stop)
+            rm -rf "$STATE.poison"
+            printf '%s' "$good" | env RECORD_SUBAGENT_PS="$PS_STUB" RECORD_TEST_PS_TABLE="$PS_TABLE" PATH="$W/nojq" bash "$HOOK" 2>/dev/null
+            check "R6: Stop with no jq marks nothing" "$([ -e "$STATE.poison/$SID6" ] && echo yes || echo no)" "no" ;;
+    esac
     case "$ev" in
         SubagentStart|SubagentStop|Stop)
             rc=0; printf '%s' "$good" | env CLAUDE_PROJECT_DIR="$REPO" PATH="$W/nobash" "$SH" -c "$cmd" >/dev/null 2>&1 || rc=$?
