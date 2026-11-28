@@ -2040,6 +2040,24 @@ if(d) console.log([d.set.disposition,d.source,(d.attest||[]).join(","),d.mac].ma
     if [ -z "$want" ] || [ "$want" != "$mac" ]; then
         _cdr_out="the chief drift record at head $head0 carries no valid mac"; return 1
     fi
+    local f fix ph anc
+    while IFS= read -r f; do
+        case "$f" in fixed@*) ;; *) continue ;; esac
+        fix=${f#fixed@}
+        case "$fix" in ''|*[!0-9a-f]*) _cdr_out="the chief drift record names a bad fixed sha '$f'"; return 1 ;; esac
+        fix=$(git rev-parse --verify --quiet "$fix^{commit}") || { _cdr_out="fixed sha in '$f' does not resolve here"; return 1; }
+        anc=1
+        [ "$fix" = "$1" ] && anc=0
+        if [ "$anc" -ne 0 ] && ph=$(git rev-parse --verify --quiet "$1^{commit}"); then
+            git merge-base --is-ancestor "$fix" "$ph" 2>/dev/null; anc=$?
+        fi
+        case "$anc" in
+            0) _cdr_out="fixed sha in '$f' is not after the drifted head $1"; return 1 ;;
+            1) ;;
+            *) _cdr_out="cannot tell whether the fixed sha in '$f' is after $1 (git merge-base exit $anc)"; return 1 ;;
+        esac
+        git merge-base --is-ancestor "$fix" "$head0" 2>/dev/null || { _cdr_out="fixed sha in '$f' is not on head $head0"; return 1; }
+    done <<<"$(printf '%s\n' "${disp#drift:}" | tr ',' '\n')"
     _cdr_out="${disp#drift:} ($src)"
 }
 

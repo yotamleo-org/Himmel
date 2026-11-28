@@ -1979,6 +1979,18 @@ assert_err_has "no chief drift record for PR #42 at head $DR_H for the body" "11
 assert_err_lacks "11734h the new body has its own digest" "11734h the new body must not reuse the ruled digest" -F -- "--body $DR_BODY "
 
 dr_repo
+dr_led="$DR_REPO/.git/cr-critic-scores.jsonl"
+dr_fid="cr-drift-$DR_BODY"
+dr_mac=$(HOME="$DR_HOME" bash -c '. "$1/lib/go-gate.sh" && go_msg_mac himmel-disposition-v1 "$2"' _ "$SCRIPT_DIR" "42|$DR_H|feat/x|$dr_fid|$DR_P|drift:fixed@$DR_P|console:t|")
+jq -nc --arg ph "$DR_P" --arg fid "$dr_fid" --arg h "$DR_H" --arg mac "$dr_mac" --arg d "drift:fixed@$DR_P" \
+    '{kind:"amend",ts:"2026-11-28T00:00:00Z",branch:"feat/x",target_head:$ph,finding_id:$fid,artifact:"diff",perspective:"off",set:{disposition:$d},source:"console:t",attest:[],pr:42,head:$h,mac:$mac}' > "$dr_led.row" || fail "11734i the signed row was built" "jq failed"
+cat "$dr_led" "$dr_led.row" > "$dr_led.new" || fail "11734i the signed row was added" "cat failed"
+mv "$dr_led.new" "$dr_led" || fail "11734i the ledger was put in place" "mv failed"
+dr_check_ci "$DR_REPO"
+assert_rc 2 "11734i a signed record whose fixed sha is the drifted head itself cannot certify"
+assert_err_has "is not after the drifted head" "11734i check-ci rechecks the fixed sha, not only the mac"
+
+dr_repo
 dr_out=$(dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding "fixed@$DR_P" 2>&1); dr_rc=$?
 if [ "$dr_rc" -eq 2 ] && grep -qF "is not after the drifted head" <<<"$dr_out"; then pass "11734f a fixed sha that is not after the drifted head is refused"; else fail "11734f a fixed sha that is not after the drifted head is refused" "rc=$dr_rc: $dr_out"; fi
 dr_check_ci "$DR_REPO"
@@ -3788,5 +3800,5 @@ if [ "$(cat "$STUBDIR/producers-seq-count" 2>/dev/null)" = 2 ]; then pass "11274
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 291 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 291"; exit 1; fi
+if [ "$COUNT" -ne 292 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 292"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1
