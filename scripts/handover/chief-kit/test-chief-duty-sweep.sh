@@ -741,6 +741,9 @@ SX_OUT="$(bash "$SWEEP" --silent-only --doc "$CHIEF" 2>&1)"; SX_RC=$?
 check "silent-owed: --silent-only exits 0 with only a chief doc" 0 "$SX_RC"
 check "silent-owed: --silent-only prints the row and nothing else" "1/1" "$(printf '%s\n' "$SX_OUT" | grep -c '^DUTY silent-owed N1 :: ')/$(printf '%s\n' "$SX_OUT" | grep -c .)"
 check "silent-owed: --silent-only makes no gh call" "" "$(cat "$STUB/path-gh-calls")"
+mkdir -p "$WORK/silent-home"
+HOME="$WORK/silent-home" TICK_STATE_DIR="" bash "$SWEEP" --silent-only --doc "$CHIEF" >/dev/null 2>&1
+check "silent-owed: --silent-only creates no state directory under HOME" "no" "$([ -e "$WORK/silent-home/.himmel" ] && echo yes || echo no)"
 sx_chief "$SX_LIVE
 - 10:30 SILENT-ACTED N1 closed: done"
 SX_OUT="$(bash "$SWEEP" --silent-only --doc "$CHIEF" 2>&1)"; SX_RC=$?

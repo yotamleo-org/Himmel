@@ -82,7 +82,7 @@ q() { printf '%q' "$1"; }
 
 now="${CHIEF_DUTY_SWEEP_NOW:-$(date +%s)}"
 state="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
-mkdir -p "$state" 2>/dev/null || true
+[ "$silent_only" = 1 ] || mkdir -p "$state" 2>/dev/null || true
 gh_bin="${CHIEF_DUTY_SWEEP_GH:-gh}"
 GH_READ_BIN="$REPO/scripts/lib/gh-read.sh"; [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 pr_read_bin="${CHIEF_DUTY_SWEEP_GH:-$GH_READ_BIN}"
