@@ -994,6 +994,59 @@ tkout="$(r6 "$TK" "$wptr" 2>"$W/tk.err")"; rc=$?
 same "render: 2,000 rule rows over 120 days render a 40-line index within the byte budget" \
     "$rc/$(printf '%s\n' "$tkout" | para | acct | cut -d ' ' -f 1)/$([ "$(printf '%s' "$tkout" | wc -c)" -le 12000 ] && echo within)/$(grep -c 'over' "$W/tk.err")" "0/fits/within/0"
 
+KN="$W/kinds"; KND="$KN/specs/decisions"; mkdir -p "$KND"
+kn() { printf '%s\n' "$2" > "$KND/verbatim-decision-$1-x.txt"; }
+kn 8001 "Decision 8001: ${kk}-9001 signed by the chief on round 5."
+kn 8002 "Decision 8002: ${kk}-9002 moves to v1.1.4 with its epic."
+kn 8003 "Decision 8003: ${kk}-9355 signed at r10."
+kn 8004 "Decision 8004: yes to all four ${kk}-11506 asks."
+kn 8005 'Decision 8005: every chief restates the rulings it acts on.'
+kn 8006 'Decision 8006: every audit fix-now item is critical.'
+kn 8007 "Decision 8007: ${kk}-9007 placed in v1.1.3."
+kn 8008 'Decision 8008: a rule already classified.'
+kn 8009 'Decision 8009: 9356 is signed at r10; the comments plan follows.'
+knr() { bash "$SUT" record --bucket "$KN" --id "$1" --status in-force --date 2026-11-28 --line "$2" --path "specs/decisions/verbatim-decision-$1-x.txt" "${@:3}" >/dev/null 2>&1; }
+knr 8001 "${kk}-9001 signed by the chief on round 5" --topic signing
+knr 8002 "${kk}-9002 moves to v1.1.4 with its epic"
+knr 8003 '9355 signed at r10'
+knr 8004 "Operator: yes to all four ${kk}-11506 asks (spend about 34 sub threads, PASS per profile hash, full-access mode, guarded-launch carve-out for profile-smoke.sh, himmel only)"
+knr 8005 'every chief restates the rulings it acts on'
+knr 8006 'Operator 11-28: every audit fix-now item is critical and launched now, the rest folds into v1.1.3; one-ticket approvals live on the ticket; no new cost audit until audit items 1 to 5 merge'
+knr 8007 "${kk}-9007 placed in v1.1.3"
+knr 8008 'a rule already classified' --kind rule
+knr 8009 "9356 signed at r10; epic ${kk}-9426 holds the general comments plan: plan, critic, then signature"
+printf '%s\n' '# Standing rules: sources and doc check' '' '## Per rule' '' '| Rule | Draft | Decisions | Dates | Tickets named |' '|---|---|---|---|---|' \
+    "| 1 | 1 | 8007, 963 | 2026-11-10 to 2026-11-20 | ${kk}-9007 |" > "$KN/specs/standing-rules.sources.md"
+kprop="$(bash "$SUT" kinds --bucket "$KN" --propose)"; rc=$?
+same "kinds --propose: disposition for a signing row, a line opening with a key, a bare number its file names as a key or bare (706), a copy of 1499; rule for no key, a copy of 1605 and a sources-cited id" \
+    "$rc/$(printf '%s\n' "$kprop" | grep -v '^#' | cut -f 1-3 | tr '\t' ' ')" "0/8001 disposition ${kk}-9001
+8002 disposition ${kk}-9002
+8003 disposition ${kk}-9355
+8004 disposition ${kk}-11506
+8005 rule -
+8006 rule -
+8007 rule -
+8009 disposition ${kk}-9356"
+same "kinds --propose: every row carries a reason and its whole ledger line" \
+    "$(printf '%s\n' "$kprop" | grep -v '^#' | awk -F '\t' 'NF == 5 && $4 != ""' | wc -l | tr -d ' ')/$(printf '%s\n' "$kprop" | awk -F '\t' -v l='Operator 11-28: every audit fix-now item is critical and launched now, the rest folds into v1.1.3; one-ticket approvals live on the ticket; no new cost audit until audit items 1 to 5 merge' '$1 == "8006" && $5 == l' | wc -l | tr -d ' ')" "8/1"
+printf '%s\n' "$kprop" > "$W/kinds.tsv"
+{ printf '# confirmed-by: HIMMEL-nextleg-2026-11-28FZ-test-chief\n'; cat "$W/kinds.tsv"; } > "$W/kinds-ok.tsv"
+sed 's/every chief restates the rulings it acts on/every chief restates the rulings/' "$W/kinds-ok.tsv" > "$W/kinds-stale.tsv"
+awk -F '\t' -v k="${kk}-9007" 'BEGIN { OFS = "\t" } $1 == "8007" { $2 = "disposition"; $3 = k } { print }' "$W/kinds-ok.tsv" > "$W/kinds-cited.tsv"
+awk -F '\t' -v k="${kk}-9999" 'BEGIN { OFS = "\t" } $1 == "8002" { $3 = k } { print }' "$W/kinds-ok.tsv" > "$W/kinds-unnamed.tsv"
+kap() { bash "$SUT" kinds --bucket "$KN" --apply "$1" 2>&1; echo "rc=$?"; }
+kl0="$(cksum < "$KND/rulings-in-force.jsonl")"
+same "kinds --apply: refuses a table without # confirmed-by, a stale line, a disposition for a sources-cited id and a ticket the file does not name; writes nothing" \
+    "$(kap "$W/kinds.tsv" | tail -n 1)/$(kap "$W/kinds-stale.tsv" | grep -c 'no longer matches')/$(kap "$W/kinds-cited.tsv" | grep -c 'standing-rules.sources.md')/$(kap "$W/kinds-unnamed.tsv" | grep -c "names neither the key nor the number of ${kk}-9999")/$(cksum < "$KND/rulings-in-force.jsonl")" "rc=1/1/1/1/$kl0"
+same "kinds --apply: prints the count of each kind, then appends one row per id" \
+    "$(kap "$W/kinds-ok.tsv")/$(( $(wc -l < "$KND/rulings-in-force.jsonl") ))" "kinds: 3 rule, 5 disposition
+kinds: appended 8 rows (confirmed by HIMMEL-nextleg-2026-11-28FZ-test-chief)
+rc=0/17"
+same "kinds --apply: the rows keep their ids and lines and carry their kind; a proposal lists none left" \
+    "$(bash "$SUT" find --bucket "$KN" --ticket "${kk}-9355" | cut -d ' ' -f 1,3)/$(bash "$SUT" find --bucket "$KN" 8006 | cut -d ' ' -f 1-3)/$(bash "$SUT" kinds --bucket "$KN" --propose | grep -vc '^#')" "8003 in-force/8006 2026-11-28 in-force/0"
+same "record: --kind disposition for an id the sources file cites is refused" \
+    "$(bash "$SUT" record --bucket "$KN" --id 8007 --status in-force --kind disposition --tickets "${kk}-9007" 2>&1 >/dev/null | grep -c 'standing-rules.sources.md')" "1"
+
 printf 'not json\n' >> "$L"
 out="$(render "$blk")"; rc=$?
 same "render: an unreadable ledger row exits 3" "$rc" "3"
