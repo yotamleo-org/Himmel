@@ -34,8 +34,8 @@ notice_check() {
   awk '
     {
       t = $0; sub(/^[ \t]*/, "", t)
-      if (t ~ /^```/) {
-        n = 0; while (substr(t, n + 1, 1) == "`") n++
+      n = 0; while (substr(t, n + 1, 1) == "`") n++
+      if (n >= 3 && (fence || substr(t, n + 1) !~ /`/)) {
         if (!fence) fence = n
         else if (n >= fence && substr(t, n + 1) ~ /^[ \t]*$/) fence = 0
         next
@@ -53,8 +53,8 @@ notice_check() {
         }
         if (op && (!cl || op < cl)) { bad = 1; id = 0; of = 0; line = substr(line, op + 19); continue }
         seg = cl ? substr(line, 1, cl - 1) : line
-        if (seg ~ /<tool-use-id>[^<]+<\/tool-use-id>/) id = 1
-        if (seg ~ /<output-file>[^<]+<\/output-file>/) of = 1
+        if (seg ~ /<tool-use-id>[^< \t][^<]*<\/tool-use-id>/) id = 1
+        if (seg ~ /<output-file>[^< \t][^<]*<\/output-file>/) of = 1
         if (!cl) break
         if (!id || !of) bad = 1
         inb = 0; line = substr(line, cl + 20)
