@@ -103,7 +103,9 @@
 #       within --grace / gh error on the probe or the watch / thread-state
 #       query failed or returned a malformed page / PR head moved during the run
 #       / the review-body-findings reader could not evaluate (infra failure
-#       or an anti-drift canary — both fail closed here, see coderabbit-body-findings.sh)
+#       or an anti-drift canary — both fail closed here, see coderabbit-body-findings.sh;
+#       a drifted body at a PRIOR head passes only on the chief's signed
+#       cr-disposition.sh drift record at this exact head)
 #       (CodeRabbit's own commit status never lands here: unreadable, paged,
 #       absent and every other non-success state are advisory)
 #   3 — checks green but the review state blocks the merge: unresolved review
@@ -1941,6 +1943,15 @@ _cr_outside_gate() {
             echo "check-ci: ${ctx}could not read the outside-diff findings of CodeRabbit's review body on head $gate_head of PR #$num (query/parse failure) — cannot evaluate the gate; re-run" >&2
             exit 2 ;;
         2)
+            if [ "$gate_head" != "$head0" ]; then
+                if _cr_drift_ruled "$gate_head"; then
+                    echo "check-ci: NOTE — CodeRabbit's review body on prior head $gate_head of PR #$num shows format drift; the chief's disposition at head $head0 covers its outside-diff findings: $_cdr_out" >&2
+                    return 0
+                fi
+                echo "check-ci: ${ctx}CodeRabbit's review body on head $gate_head of PR #$num lists outside-diff findings the parser cannot fully read (format drift) — cannot evaluate the gate; check the PR body manually. The chief may record a disposition of each finding at this head (${_cdr_out:-no record}):
+      bash scripts/handover/chief-kit/cr-disposition.sh drift $num $head0 $gate_head --source chief --finding <fixed@<sha>|disproved|follow-up:<KEY>> [--finding ...]" >&2
+                exit 2
+            fi
             echo "check-ci: ${ctx}CodeRabbit's review body on head $gate_head of PR #$num lists outside-diff findings the parser cannot fully read (format drift) — cannot evaluate the gate; check the PR body manually" >&2
             exit 2 ;;
         *)
@@ -1988,6 +1999,17 @@ _cr_outside_gate() {
         exit 3
     fi
     body_outside_note=" (outside-diff dispositioned=$n_ok (crit=$c imp=$i sug=$s))"
+}
+
+_cr_drift_ruled() {
+    local common rc=0
+    _cdr_out=""
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""  # swallow-ok: empty is not ruled, which fails closed
+    [ -n "$common" ] || { _cdr_out="no git dir, so no CR ledger"; return 1; }
+    _cdr_out=$(HIMMEL_REPO="${common%/.git}" bash "$(cd "$(dirname "$0")" && pwd)/handover/chief-kit/cr-disposition.sh" \
+        drift-check "$num" "$head0" "$1" 2>&1) || rc=$?
+    _cdr_out=$(printf '%s' "$_cdr_out" | tail -n 1)
+    [ "$rc" -eq 0 ]
 }
 
 # _cbg_note — appended to the success line when non-blocking body findings

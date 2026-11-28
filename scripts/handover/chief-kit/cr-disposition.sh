@@ -13,6 +13,21 @@
 #       fix-here|follow-up:<KEY> --source judge:<qid>|chief \
 #       [--attest ci-green,no-data-loss,no-weakened-guard]
 #   cr-disposition.sh check <pr> <head-sha> [--trust-path yes|no] [--repo <owner/repo>]
+#   cr-disposition.sh drift <pr> <head-sha> <prior-head> --source chief \
+#       --finding fixed@<sha>|disproved|follow-up:<KEY> [--finding ...]
+#   cr-disposition.sh drift-check <pr> <head-sha> <prior-head>
+#
+# drift is the chief's ruling on a CodeRabbit review body at <prior-head> that
+# the parser cannot read (format drift), so no per-finding row can clear it.
+# The chief reads the body and gives one --finding per outside-diff finding in
+# it. A fixed sha must be a commit after <prior-head> and on <head-sha>. It
+# writes a finding row cr-drift-body at <prior-head> (ledger-append.sh finding,
+# a no-op when one is there) and a signed disposition row on it,
+# set.disposition = drift:<finding>,<finding>,... at <head-sha>.
+# drift-check is what check-ci runs on that drift: exit 0 when the latest such
+# row for this PR, <head-sha> and <prior-head> carries a valid mac, a chief
+# source and well-formed findings; else exit 1 with the reason. A record never
+# carries to another head.
 #
 # record appends one ledger row (through ledger-append.sh disposition) to
 # <git-common-dir>/cr-critic-scores.jsonl:
@@ -45,7 +60,9 @@
 # Exit codes: 0 recorded / PASS, 1 check refused, 2 usage or cannot evaluate (a head-branch
 #             read GitHub refused or that stalled past CR_DISPOSITION_GH_TIMEOUT also prints the
 #             one QUOTA-PAUSE / GH-STALL line and, on a check, leaves a quota marker),
-#             3 record from a chief worker or relay.
+#             3 record or drift from a chief worker or relay.
+#             drift-check: 0 a valid chief record, 1 none (the reason on stdout), 2 usage
+#             or cannot read the head branch.
 #
 # Platform guard: POSIX bash 3.2+.
 set -u
@@ -53,15 +70,25 @@ set -u
 usage() {
     echo "usage: cr-disposition.sh record <pr> <head-sha> <finding_id>@<finding_head> fix-here|follow-up:<KEY> --source judge:<qid>|chief [--attest ci-green,no-data-loss,no-weakened-guard]" >&2
     echo "       cr-disposition.sh check <pr> <head-sha> [--trust-path yes|no] [--repo <owner/repo>]" >&2
+    echo "       cr-disposition.sh drift <pr> <head-sha> <prior-head> --source chief --finding fixed@<sha>|disproved|follow-up:<KEY> [--finding ...]" >&2
+    echo "       cr-disposition.sh drift-check <pr> <head-sha> <prior-head>" >&2
 }
 ATTEST_ALL="ci-green,no-data-loss,no-weakened-guard"
+DRIFT_ID="cr-drift-body"
 
 VERB="${1:-}"; shift 2>/dev/null || true
-case "$VERB" in record|check) ;; *) usage; exit 2 ;; esac
+case "$VERB" in record|check|drift|drift-check) ;; *) usage; exit 2 ;; esac
 PR="${1:-}"; SHA="${2:-}"; shift 2 2>/dev/null || { usage; exit 2; }
 case "$PR" in ''|0*|*[!0123456789]*) usage; exit 2 ;; esac
 case "$SHA" in *[!0123456789abcdef]*) usage; exit 2 ;; esac
 [ "${#SHA}" -eq 40 ] || { usage; exit 2; }
+PH=""
+case "$VERB" in
+    drift|drift-check)
+        PH="${1:-}"; shift 2>/dev/null || true
+        case "$PH" in *[!0123456789abcdef]*) usage; exit 2 ;; esac
+        [ "${#PH}" -eq 40 ] && [ "$PH" != "$SHA" ] || { usage; exit 2; } ;;
+esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ANCHOR="$(cd "$HERE/../../.." && pwd)"
@@ -143,6 +170,104 @@ disp_mac() {  # <finding_id> <target_head> <disposition> <source> <attest>
     go_msg_mac himmel-disposition-v1 "$PR|$SHA|$BRANCH|$1|$2|$3|$4|$5"
 }
 
+refuse_worker() {
+    if chief_worker; then
+        echo "cr-disposition: refusing - this is a chief-spawned worker; a judge or the chief records a disposition" >&2
+        exit 3
+    fi
+    case "$(printf '%s' "${HIMMEL_CONSOLE_RELAY:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
+        ''|0|false|off|no) ;;
+        *) echo "cr-disposition: refusing - this is a chief relay; only the chief records a disposition" >&2; exit 3 ;;
+    esac
+}
+
+chief_source() {
+    printf 'console:%s' "$(printf '%s' "${CHIEF_SESSION_NAME:-${USER:-unknown}@$(hostname 2>/dev/null || uname -n)}" | tr -c 'A-Za-z0-9._@-' '_')"  # swallow-ok: hostname is only a label fallback
+}
+
+drift_findings_ok() {
+    local list="$1" f fix ph
+    DRIFT_WHY=""
+    [ -n "$list" ] || { DRIFT_WHY="no --finding given"; return 1; }
+    while IFS= read -r f; do
+        case "$f" in
+            disproved) ;;
+            follow-up:*)
+                printf '%s' "${f#follow-up:}" | grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$' \
+                    || { DRIFT_WHY="follow-up needs a Jira key like PROJ-1 (got '$f')"; return 1; } ;;
+            fixed@*)
+                fix=$(printf '%s' "${f#fixed@}" | grep -xE '[0-9a-f]{7,40}') || { DRIFT_WHY="fixed needs a 7-40 hex sha (got '$f')"; return 1; }
+                fix=$(git -C "$GATE_DIR" rev-parse --verify --quiet "$fix^{commit}" 2>/dev/null) || fix=""  # swallow-ok: an unresolved fix sha is refused on the next line
+                ph=$(git -C "$GATE_DIR" rev-parse --verify --quiet "$PH^{commit}" 2>/dev/null) || ph=""  # swallow-ok: a force-pushed-away drifted head skips only the older-than check, as cr_ledger_outside_dispositioned does
+                [ -n "$fix" ] || { DRIFT_WHY="fixed sha in '$f' does not resolve in $GATE_DIR"; return 1; }
+                if [ "$fix" = "$PH" ] || { [ -n "$ph" ] && git -C "$GATE_DIR" merge-base --is-ancestor "$fix" "$ph" 2>/dev/null; }; then
+                    DRIFT_WHY="fixed sha in '$f' is not after the drifted head $PH"; return 1
+                fi
+                git -C "$GATE_DIR" merge-base --is-ancestor "$fix" "$SHA" 2>/dev/null \
+                    || { DRIFT_WHY="fixed sha in '$f' is not on head $SHA"; return 1; } ;;
+            *) DRIFT_WHY="a finding is fixed@<sha>, disproved or follow-up:<KEY> (got '$f')"; return 1 ;;
+        esac
+    done <<EOF
+$(printf '%s\n' "$list" | tr ',' '\n')
+EOF
+}
+
+if [ "$VERB" = drift ]; then
+    SRC="" FINDINGS=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --source) SRC="${2:-}"; shift 2 2>/dev/null || shift "$#" ;;
+            --finding)
+                case "${2:-}" in ''|*,*|*[[:space:]]*) usage; exit 2 ;; esac
+                FINDINGS="${FINDINGS:+$FINDINGS,}$2"; shift 2 ;;
+            *) usage; exit 2 ;;
+        esac
+    done
+    refuse_worker
+    [ "$SRC" = chief ] || { echo "cr-disposition: a drift disposition is the chief's ruling: --source chief" >&2; exit 2; }
+    drift_findings_ok "$FINDINGS" || { echo "cr-disposition: $DRIFT_WHY - nothing was written" >&2; exit 2; }
+    SRC=$(chief_source); DISP="drift:$FINDINGS"
+    MAC=$(disp_mac "$DRIFT_ID" "$PH" "$DISP" "$SRC" "") || {
+        echo "cr-disposition: cannot sign the row (GO key at $(go_key_file) unreadable)" >&2; exit 2; }
+    CR_LEDGER="$LEDGER" bash "$ANCHOR/scripts/cr/ledger-append.sh" finding --branch "$BRANCH" --head "$PH" \
+        --model coderabbit-outside --id "$DRIFT_ID" --severity sug --file "(review body)" --line 0 \
+        --text "CodeRabbit's review body at $PH shows format drift; the chief read it by hand" --verdict agreed >/dev/null || exit 2
+    CR_LEDGER="$LEDGER" bash "$ANCHOR/scripts/cr/ledger-append.sh" disposition --branch "$BRANCH" --head "$SHA" \
+        --id "$DRIFT_ID" --target-head "$PH" --disposition "$DISP" --source "$SRC" --attest "" \
+        --pr "$PR" --mac "$MAC" || exit 2
+    echo "cr-disposition: recorded $DISP for the drifted body at $PH on PR #$PR at $SHA ($SRC)"
+    exit 0
+fi
+
+if [ "$VERB" = drift-check ]; then
+    [ "$#" -eq 0 ] || { usage; exit 2; }
+    [ -f "$LEDGER" ] || { echo "no chief drift record: no CR ledger at $LEDGER"; exit 1; }
+    ROW=$(LEDGER="$LEDGER" BRANCH="$BRANCH" PR="$PR" SHA="$SHA" PH="$PH" ID="$DRIFT_ID" AMEND_AUTH="$ANCHOR/scripts/cr/ledger-amend-auth.js" node -e '
+const fs=require("fs"),e=process.env;
+const rows=[];
+for(const l of fs.readFileSync(e.LEDGER,"utf8").split("\n")){ try{rows.push(JSON.parse(l))}catch{} }
+let d=null;
+for(const a of require(e.AMEND_AUTH).filterRows(rows)){
+  if(!a||a.kind!=="amend"||!a.set||typeof a.set!=="object"||typeof a.set.disposition!=="string") continue;
+  if(a.branch===e.BRANCH&&a.target_head===e.PH&&a.finding_id===e.ID&&a.pr===Number(e.PR)&&a.head===e.SHA) d=a;
+}
+if(d) console.log([d.set.disposition,d.source,(d.attest||[]).join(","),d.mac].map(x=>String(x||"-").replace(/[\t\n]/g," ")).join("\t"));
+') || { echo "no chief drift record: cannot read the CR ledger at $LEDGER"; exit 1; }
+    [ -n "$ROW" ] || { echo "no chief drift record for PR #$PR at head $SHA for the body at $PH"; exit 1; }
+    IFS="$(printf '\t')" read -r disp src attest mac <<EOF
+$ROW
+EOF
+    [ "$attest" != "-" ] || attest=""
+    if ! want=$(disp_mac "$DRIFT_ID" "$PH" "$disp" "$src" "$attest") || [ "$want" != "$mac" ]; then
+        echo "the chief drift record at head $SHA carries no valid mac"; exit 1
+    fi
+    case "$src" in console:*) ;; *) echo "the drift record at head $SHA is not the chief's (source '$src')"; exit 1 ;; esac
+    case "$disp" in drift:*) ;; *) echo "the drift record at head $SHA is not a drift disposition"; exit 1 ;; esac
+    drift_findings_ok "${disp#drift:}" || { echo "the chief drift record at head $SHA is not valid: $DRIFT_WHY"; exit 1; }
+    echo "${disp#drift:} ($src)"
+    exit 0
+fi
+
 if [ "$VERB" = record ]; then
     FKEY="${1:-}"; DISP="${2:-}"; shift 2 2>/dev/null || { usage; exit 2; }
     SRC="" ATTEST=""
@@ -153,14 +278,7 @@ if [ "$VERB" = record ]; then
             *) usage; exit 2 ;;
         esac
     done
-    if chief_worker; then
-        echo "cr-disposition: refusing - this is a chief-spawned worker; a judge or the chief records a disposition" >&2
-        exit 3
-    fi
-    case "$(printf '%s' "${HIMMEL_CONSOLE_RELAY:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
-        ''|0|false|off|no) ;;
-        *) echo "cr-disposition: refusing - this is a chief relay; only the chief records a disposition" >&2; exit 3 ;;
-    esac
+    refuse_worker
     FID="${FKEY%@*}"; FHEAD="${FKEY##*@}"
     case "$FKEY" in *@*) ;; *) usage; exit 2 ;; esac
     [ -n "$FID" ] && [ "${#FHEAD}" -eq 40 ] || { usage; exit 2; }
@@ -177,7 +295,7 @@ if [ "$VERB" = record ]; then
     esac
     case "$SRC" in
         chief|console)
-            SRC="console:$(printf '%s' "${CHIEF_SESSION_NAME:-${USER:-unknown}@$(hostname 2>/dev/null || uname -n)}" | tr -c 'A-Za-z0-9._@-' '_')" ;;  # swallow-ok: hostname is only a label fallback
+            SRC=$(chief_source) ;;
         judge:*) go_trust_id_ok "${SRC#judge:}" || { usage; exit 2; } ;;
         *) usage; exit 2 ;;
     esac
