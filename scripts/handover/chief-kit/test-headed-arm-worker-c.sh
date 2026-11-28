@@ -27,6 +27,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=tests/testlib-headed-arm-worker.sh
 . "$HERE/tests/testlib-headed-arm-worker.sh" || { printf 'FAIL - %s (tests/testlib-headed-arm-worker.sh missing, unreadable or failing to load)\n' "$(basename "$0")"; exit 1; }
 
+unset HEADED_ARM_REPO WORKER_SESSION_REPO WORKER_SESSION_ID WORKER_SESSION_REMOTE_CONTROL \
+  WORKER_SESSION_DOC WORKER_SESSION_ATTEMPT_ID WORKER_SESSION_PROFILE HIMMEL_CONSOLE_LEG
+
 # Row 48f reads the konsole env-record of a --lane claudex launch. This is that launch, the one section 16 of
 # test-headed-arm-worker.sh asserts on, run here so the record exists in this part; a launch that left no record fails the part.
 d16="$tmp/c16"; mk_launch_stubs "$d16" "PROJ-5555-worker"; mkdir -p "$tmp/repo16"
