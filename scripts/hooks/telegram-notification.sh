@@ -9,7 +9,8 @@
 #
 # The line goes to the bridge router as the monitor kind session-notification
 # (the alerts chat), through scripts/telegram/session-status.ts. Silent no-op:
-# HIMMEL_SESSION_STATUS=0, or no operator chat in access.json -> nothing sent.
+# HIMMEL_SESSION_STATUS=0, a legacy TELEGRAM_GROUP_CHAT_ID set empty, no
+# monitoring chat configured, or no operator chat in access.json -> nothing sent.
 #
 # Salus/PHI guard: if the session's repo NAME matches /salus/i, the
 # notification message text is NEVER forwarded to the relay (cleared before
@@ -65,6 +66,7 @@ MESSAGE="$(printf '%s' "$PAYLOAD" | jq -r '.message // empty')"
 
 # --- Off switch: HIMMEL_SESSION_STATUS=0 sends nothing ------------------------
 [ "${HIMMEL_SESSION_STATUS:-}" != 0 ] || exit 0
+if [ "${TELEGRAM_GROUP_CHAT_ID+set}" = set ] && [ -z "$TELEGRAM_GROUP_CHAT_ID" ]; then exit 0; fi
 
 # --- repo name (read-only; never `git fetch`) --------------------------------
 REMOTE_URL="$(git -C "$SESSION_CWD" remote get-url origin 2>/dev/null || true)"

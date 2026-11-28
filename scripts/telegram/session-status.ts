@@ -14,7 +14,9 @@
 //
 // Silent no-op: with no operator chat in access.json (the bridge is not set up),
 // runSessionEndStatus/runNotificationStatus return "skip-no-chat" WITHOUT calling
-// sendAlert. HIMMEL_SESSION_STATUS=0 turns both hooks off. A test fixture
+// sendAlert. Nothing is sent unless the monitoring chat is configured
+// (TELEGRAM_MONITOR_CHAT_ID in the environment or the bridge env file).
+// HIMMEL_SESSION_STATUS=0, or a TELEGRAM_GROUP_CHAT_ID set empty, turns both hooks off. A test fixture
 // (HIMMEL_TEST_FIXTURE=1 with no BRIDGE_ROOT) and a test on the station
 // (test-run-guard exit 77) never queue a line.
 //
@@ -22,6 +24,8 @@
 // thin main() that does the real I/O.
 
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 export function isSalusRepo(repoName: string | undefined): boolean {
@@ -103,18 +107,29 @@ export async function runNotificationStatus(opts: {
 
 // ── real I/O (main-only; never exercised by tests) ──────────────────────────
 
-export function refusedHere(env: Record<string, string | undefined>, root: string): string | null {
+export function refusedHere(env: Record<string, string | undefined>, root: string, monitorChat?: string): string | null {
   if (env.HIMMEL_SESSION_STATUS === "0") return "HIMMEL_SESSION_STATUS=0";
+  if (env.TELEGRAM_GROUP_CHAT_ID === "") return "TELEGRAM_GROUP_CHAT_ID is set empty";
+  if (monitorChat !== undefined && !monitorChat.trim()) return "no monitoring chat is configured (TELEGRAM_MONITOR_CHAT_ID)";
   if (env.HIMMEL_TEST_FIXTURE === "1" && !env.BRIDGE_ROOT) return "a test fixture with no BRIDGE_ROOT";
   const guard = spawnSync("bash", [join(import.meta.dir, "..", "lib", "test-run-guard"), "check", "--quiet", "session-status", root], { stdio: "ignore" });
   return guard.status === 77 ? "a test on the station" : null;
+}
+
+async function monitorChatId(env: Record<string, string | undefined>): Promise<string> {
+  if (env.TELEGRAM_MONITOR_CHAT_ID !== undefined) return env.TELEGRAM_MONITOR_CHAT_ID;
+  try {
+    const { parseBridgeEnv } = await import("./poller");
+    const file = env.TELEGRAM_ENV ?? join(homedir(), ".claude", "channels", "telegram", ".env");
+    return parseBridgeEnv(readFileSync(file, "utf8")).TELEGRAM_MONITOR_CHAT_ID ?? "";
+  } catch { return ""; }
 }
 
 async function main(): Promise<void> {
   const env = process.env;
   const eventType = process.argv[2] === "notification" ? "notification" : "sessionend";
   const { defaultRoot } = await import("./bus");
-  const refused = refusedHere(env, defaultRoot());
+  const refused = refusedHere(env, defaultRoot(), await monitorChatId(env));
   if (refused) { console.error(`telegram-session-status: not sent (${refused})`); return; }
   const { loadAccess, operatorChatId } = await import("./gate");
   const { routeReply } = await import("./chief-route");

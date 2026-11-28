@@ -10,8 +10,9 @@
 # bridge router as the monitor kind session-end (the alerts chat), through
 # scripts/telegram/session-status.ts.
 #
-# Silent no-op (hard requirement): HIMMEL_SESSION_STATUS=0, or no operator chat
-# in access.json -> exit 0, nothing sent. Never errors, never blocks session
+# Silent no-op (hard requirement): HIMMEL_SESSION_STATUS=0, a legacy
+# TELEGRAM_GROUP_CHAT_ID set empty, no monitoring chat configured, or no operator
+# chat in access.json -> exit 0, nothing sent. Never errors, never blocks session
 # teardown — same failure posture as every other SessionEnd hook in this repo.
 #
 # Salus/PHI guard: if the session's repo NAME matches /salus/i (the operator's
@@ -95,6 +96,7 @@ REASON="$(printf '%s' "$PAYLOAD" | jq -r '.reason // "other"')"
 
 # --- Off switch: HIMMEL_SESSION_STATUS=0 sends nothing ------------------------
 [ "${HIMMEL_SESSION_STATUS:-}" != 0 ] || exit 0
+if [ "${TELEGRAM_GROUP_CHAT_ID+set}" = set ] && [ -z "$TELEGRAM_GROUP_CHAT_ID" ]; then exit 0; fi
 
 # --- repo name / branch (read-only; never `git fetch`) ----------------------
 REMOTE_URL="$(git -C "$SESSION_CWD" remote get-url origin 2>/dev/null || true)"

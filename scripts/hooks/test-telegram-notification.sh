@@ -69,6 +69,9 @@ run_hook() {
     if [ "$mode" = off ]; then
         env -u TELEGRAM_GROUP_CHAT_ID PATH="$STUB_DIR:$PATH" HIMMEL_SESSION_STATUS=0 \
             bash "$HOOK" __himmel_detached "$pf" >/dev/null 2>&1
+    elif [ "$mode" = empty ]; then
+        env -u HIMMEL_SESSION_STATUS TELEGRAM_GROUP_CHAT_ID= PATH="$STUB_DIR:$PATH" \
+            bash "$HOOK" __himmel_detached "$pf" >/dev/null 2>&1
     else
         env -u TELEGRAM_GROUP_CHAT_ID -u HIMMEL_SESSION_STATUS PATH="$STUB_DIR:$PATH" \
             bash "$HOOK" __himmel_detached "$pf" >/dev/null 2>&1
@@ -84,6 +87,9 @@ run_hook off 2
 if [ ! -f "$BUN_LOG" ]; then pass "HIMMEL_SESSION_STATUS=0: bun never invoked (silent no-op)"; else fail "HIMMEL_SESSION_STATUS=0: bun never invoked (silent no-op)"; fi
 run_hook "" 5
 if [ -f "$BUN_LOG" ]; then pass "switch unset: bun invoked (the off case above is live)"; else fail "switch unset: bun invoked (the off case above is live)"; fi
+
+run_hook empty 2
+if [ ! -f "$BUN_LOG" ]; then pass "TELEGRAM_GROUP_CHAT_ID set empty: bun never invoked"; else fail "TELEGRAM_GROUP_CHAT_ID set empty: bun never invoked"; fi
 
 # 1b. A repo .env that still holds TELEGRAM_GROUP_CHAT_ID is never read: the
 #     hook names no chat, the router picks it.

@@ -65,12 +65,21 @@ test("refusedHere: the off switch and a fixture with no bridge root refuse; a se
   expect(refusedHere({ HIMMEL_TEST_FIXTURE: "1", BRIDGE_ROOT: r }, r)).toBeNull();
 });
 
+test("refusedHere: no monitoring chat, or a legacy TELEGRAM_GROUP_CHAT_ID set empty, refuses", () => {
+  const r = mkdtempSync(join(tmpdir(), "session-status-"));
+  const fx = { HIMMEL_TEST_FIXTURE: "1", BRIDGE_ROOT: r };
+  expect(refusedHere(fx, r, "")).toContain("no monitoring chat");
+  expect(refusedHere(fx, r, "-100")).toBeNull();
+  expect(refusedHere({ ...fx, TELEGRAM_GROUP_CHAT_ID: "" }, r, "-100")).toContain("set empty");
+  expect(refusedHere({ ...fx, TELEGRAM_GROUP_CHAT_ID: "-5" }, r, "-100")).toBeNull();
+});
+
 const runMain = (event: string, env: Record<string, string>) => {
   const r = mkdtempSync(join(tmpdir(), "session-status-"));
   const access = join(r, "access.json");
   writeFileSync(access, JSON.stringify({ allowFrom: ["7"] }));
   const p = Bun.spawnSync(["bun", join(import.meta.dir, "session-status.ts"), event], {
-    env: { ...process.env, BRIDGE_ROOT: r, HIMMEL_TEST_FIXTURE: "1", TELEGRAM_ACCESS_PATH: access, HIMMEL_CONFIG_DIR: r, HIMMEL_JIRA_MIRROR: join(r, "mirror", "x"), ...env },
+    env: { ...process.env, BRIDGE_ROOT: r, HIMMEL_TEST_FIXTURE: "1", TELEGRAM_ACCESS_PATH: access, HIMMEL_CONFIG_DIR: r, HIMMEL_JIRA_MIRROR: join(r, "mirror", "x"), TELEGRAM_MONITOR_CHAT_ID: "-1009", ...env },
     stdout: "pipe", stderr: "pipe",
   });
   const f = join(r, "monitor", "outbox.jsonl");
@@ -94,6 +103,16 @@ test("main: HIMMEL_SESSION_STATUS=0 and a missing operator chat queue nothing", 
   const none = runMain("sessionend", { TG_REPO_NAME: "himmel", TELEGRAM_ACCESS_PATH: "/nonexistent/access.json" });
   expect(none.spool).toEqual([]);
   expect(none.dm).toBe(false);
+});
+
+test("main: with no monitoring chat anywhere, or a legacy group id set empty, nothing is queued", () => {
+  const noEnvFile = join(mkdtempSync(join(tmpdir(), "session-status-")), "absent.env");
+  const unconfigured = runMain("sessionend", { TG_REPO_NAME: "himmel", TELEGRAM_ENV: noEnvFile, TELEGRAM_MONITOR_CHAT_ID: undefined as unknown as string });
+  expect(unconfigured.spool).toEqual([]);
+  expect(unconfigured.err).toContain("no monitoring chat");
+  const emptied = runMain("notification", { TG_REPO_NAME: "himmel", TELEGRAM_GROUP_CHAT_ID: "" });
+  expect(emptied.spool).toEqual([]);
+  expect(emptied.err).toContain("set empty");
 });
 
 // --- (b) graceful silent no-op when access.json names no operator chat -----
