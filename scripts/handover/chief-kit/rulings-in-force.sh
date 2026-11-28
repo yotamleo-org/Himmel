@@ -18,6 +18,32 @@
 #   rulings-in-force.sh renumber --bucket <dir> --id <N> --file <verbatim-decision-N-*.txt> --date <YYYY-MM-DD>
 #                                --line <one line> [--kind <rule|disposition>] [--tickets <KEY,KEY>]
 #   rulings-in-force.sh closed-keys --bucket <dir> [--mirror <dir>]
+#   rulings-in-force.sh kinds --bucket <dir> --propose
+#   rulings-in-force.sh kinds --bucket <dir> --apply <table>
+#
+# kinds --propose: prints a tab-separated table, one line per ruling in force with no kind:
+# id, proposed kind, tickets (comma-separated, `-` for none), reason, the whole ledger line.
+# A leading `Operator`, `Operator <MM-DD>`, `Operator <shift>` or `Chief` and its colon are
+# stripped before matching, and so is a leading copy of the ruling's own id (and its colon). It proposes
+# disposition, with the keys of the line its verbatim file names, when the line names a key
+# and its topic is signing, rounds or a ticket key, or its first token is a key its verbatim
+# file names, or it opens with signed, round, past the cap, GO, yes, approved, placed or
+# bypass; a first token that is a bare number counts only as a KEY-<that number> its verbatim
+# file names in full. Otherwise, and for an id specs/standing-rules.sources.md cites (its
+# Decisions column or a `decision N` phrase; a range of at most 50 counts every number in it, a
+# wider one its two ends), it proposes rule. A sources path that exists and cannot be read,
+# a dangling link included, exits 3.
+# kinds --apply: the chief edits any kind or tickets and puts `# confirmed-by: <chief session>`
+# first. Refused (exit 1, nothing written): no such first line, a line not of the five fields,
+# an id with no ledger row or listed twice, a ledger line that no longer matches the table's,
+# a ruling no longer in force or given a kind since the proposal,
+# a bad kind or key, disposition with no tickets or for an id the sources file cites, and a
+# ticket the row's verbatim file names neither as its key nor as its bare number. Else it prints
+# `kinds: <r> rule, <d> disposition`, then appends, under the ledger lock, one row per id: its
+# newest row with that kind and tickets. record refuses disposition for a cited id the same way.
+# A bare number names a ticket for record, kinds --propose and kinds --apply alike only when it
+# is not the ruling's own id and has three digits or more (a one- or two-digit number, such as
+# an option number `1:` or `1 yes 2 yes`, names a ticket only as its full key).
 #
 # next-id: takes the next decision number, one more than the highest id held by a ledger row or
 # a specs/decisions/verbatim-decision-<id>-*.txt file (1 in a bucket with neither), and
@@ -226,16 +252,18 @@
 # Platform guard: bash 3.2+ and python3; same scope as chief.sh.
 set -uo pipefail
 
-usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 [ "$#" -ge 1 ] || usage
 verb="$1"; shift
-bucket="" id="" status="" date="" line="" path="" before="" word="" topic="" recent="" kind="" tickets="" file="" replaces="" mirror="" key="" label="" words="" ref="" repost="" ticket=""
+bucket="" id="" status="" date="" line="" path="" before="" word="" topic="" recent="" kind="" tickets="" file="" replaces="" mirror="" key="" label="" words="" ref="" repost="" ticket="" propose="" kapply=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --bucket|--id|--status|--date|--line|--path|--before|--topic|--recent|--kind|--tickets|--file|--replaces|--mirror|--key|--label|--words-file|--ref|--repost|--ticket)
+        --propose) propose=1; shift ;;
+        --bucket|--id|--status|--date|--line|--path|--before|--topic|--recent|--kind|--tickets|--file|--replaces|--mirror|--key|--label|--words-file|--ref|--repost|--ticket|--apply)
             [ "$#" -ge 2 ] || usage
             case "$1" in
+                --apply) kapply="$2" ;;
                 --replaces) replaces="$2" ;;
                 --key) key="$2" ;;
                 --label) label="$2" ;;
@@ -265,6 +293,7 @@ done
 [ "$verb" = ref-key ] || { [ -n "$bucket" ] && [ -d "$bucket" ]; } || { echo "rulings-in-force: --bucket <dir> must name an existing directory" >&2; exit 2; }
 case "$verb" in
     record|render|check|next-id|report|renumber|closed-keys|dispose) ;;
+    kinds) { [ -n "$propose" ] && [ -z "$kapply" ]; } || { [ -z "$propose" ] && [ -r "$kapply" ] && [ -f "$kapply" ]; } || { echo "rulings-in-force: kinds takes --propose, or --apply <a readable table>" >&2; exit 2; } ;;
     find) { [ -n "$word" ] && [ -z "$ticket" ]; } || { [ -z "$word" ] && [ -n "$ticket" ]; } || usage ;;
     ref-key) [ -n "$word" ] || usage ;;
     *) usage ;;
@@ -275,6 +304,7 @@ esac
 [ -z "$mirror" ] || [ "$verb" = closed-keys ] || { echo "rulings-in-force: --mirror needs closed-keys" >&2; exit 2; }
 [ -z "$key$label$words$ref$repost" ] || [ "$verb" = dispose ] || { echo "rulings-in-force: --key, --label, --words-file, --ref and --repost need dispose" >&2; exit 2; }
 [ -z "$ticket" ] || [ "$verb" = find ] || { echo "rulings-in-force: --ticket needs find" >&2; exit 2; }
+[ -z "$propose$kapply" ] || [ "$verb" = kinds ] || { echo "rulings-in-force: --propose and --apply need kinds" >&2; exit 2; }
 if [ "$verb" = closed-keys ] && [ -z "$mirror" ]; then
     # shellcheck source=../../lib/jira-project.sh
     . "$(cd "$(dirname "$0")/../../lib" && pwd)/jira-project.sh"
@@ -285,7 +315,7 @@ fi
 
 exec python3 -I -c '
 import datetime, fcntl, glob, hashlib, json, os, re, subprocess, sys, tempfile, time
-verb, bucket, rid, status, date, line, path, budget, before, word, topic, recent, kind, tickets, vfile, replaces, mirror, dkey, dlabel, dwords, dref, drepost, dticket = sys.argv[1:24]
+verb, bucket, rid, status, date, line, path, budget, before, word, topic, recent, kind, tickets, vfile, replaces, mirror, dkey, dlabel, dwords, dref, drepost, dticket, propose, kapply = sys.argv[1:26]
 budget = int(budget)
 RESERVE, FLOOR, WIDTH = 6000, 16, 100
 LEDGER = "specs/decisions/rulings-in-force.jsonl"
@@ -395,11 +425,51 @@ def moves():
 def moved_off(n):
     return {"specs/decisions/" + r["file"]: r["to"] for r in moves() if r["from"] == n}
 
-def names_ticket(full, key):
+def names_ticket(full, key, own=None):
     text = open(full, encoding="utf-8", errors="replace").read()
-    return bool(re.search(r"(?<![A-Za-z0-9._-])(?:%s|%s)(?![A-Za-z0-9_]|[.-][A-Za-z0-9_])" % (re.escape(key), key.rsplit("-", 1)[1]), text))
+    edge = r"(?![A-Za-z0-9_]|[.-][A-Za-z0-9_])"
+    if re.search(r"(?<![A-Za-z0-9._-])%s%s" % (re.escape(key), edge), text):
+        return True
+    n = key.rsplit("-", 1)[1]
+    if len(n) < 3 or (own is not None and n == str(own)):
+        return False
+    return bool(re.search(r"(?<![A-Za-z0-9._-])%s%s" % (n, edge), text))
 
-def classify(prev, full):
+SOURCES = "specs/standing-rules.sources.md"
+
+def spans(s):
+    out = set()
+    for m in re.finditer(r"([0-9]+)(?:\s*(?:to|-|–)\s*([0-9]+))?", re.sub(KEY, " ", s), re.I):
+        a, b = sorted((int(m.group(1)), int(m.group(2) or m.group(1))))
+        out |= set(range(a, b + 1)) if b - a <= 50 else {a, b}
+    return out
+
+def cited():
+    src = os.path.join(bucket, SOURCES)
+    try:
+        os.lstat(src)
+    except FileNotFoundError:
+        return set()
+    except OSError as e:
+        die("%s cannot be read (%s); repair it" % (SOURCES, e), 3)
+    try:
+        text = open(src, encoding="utf-8", errors="replace").read()
+    except OSError as e:
+        die("%s cannot be read (%s); repair it" % (SOURCES, e), 3)
+    out, col = set(), None
+    for l in text.split("\n"):
+        cells = [c.strip() for c in l.strip().strip("|").split("|")] if l.lstrip().startswith("|") else None
+        if cells is None:
+            col = None
+        elif "Decisions" in cells:
+            col = cells.index("Decisions")
+        elif col is not None and col < len(cells):
+            out |= spans(cells[col])
+    for m in re.finditer(r"\bdecisions?\s+([0-9]+(?:\s*(?:,\s*and|,|and|to|-|–)\s*[0-9]+)*)", text, re.I):
+        out |= spans(m.group(1))
+    return out
+
+def classify(prev, full, n=None):
     k = kind or prev.get("kind", "")
     ts = [t.strip() for t in tickets.split(",")] if tickets else prev.get("tickets") or []
     if k and k not in KINDS:
@@ -408,7 +478,9 @@ def classify(prev, full):
         die("--tickets must be ticket keys (KEY-<n>), comma-separated")
     if k == "disposition" and not ts:
         die("--kind disposition needs --tickets, the tickets it binds")
-    unnamed = [t for t in ts if not names_ticket(full, t)]
+    if k == "disposition" and n in cited():
+        die("decision %d is a source of a standing rule in %s; it stays a rule" % (n, SOURCES))
+    unnamed = [t for t in ts if not names_ticket(full, t, n)]
     if unnamed:
         die("the verbatim file %s names neither the key nor the number of %s" % (os.path.relpath(full, bucket), ", ".join(unnamed)))
     return k, ts
@@ -698,7 +770,7 @@ if verb == "record":
     top = os.path.realpath(decisions) + os.sep
     if not path or os.path.isabs(path) or not full.startswith(top) or not os.path.isfile(full) or os.path.getsize(full) == 0:
         die("--path must name the ruling verbatim file, non-empty, under specs/decisions/ in the bucket (got %r)" % path)
-    k, ts = classify(prev, full)
+    k, ts = classify(prev, full, int(rid))
     gone = moved_off(int(rid))
     if os.path.normpath(path) in gone:
         die("%s was renumbered to decision %d; record it there" % (path, gone[os.path.normpath(path)]))
@@ -719,6 +791,102 @@ if verb == "record":
         row["replaces"] = reps
     append(row)
     print("recorded: %d %s" % (row["id"], status))
+    sys.exit(0)
+
+LEAD = re.compile(r"(?:Operator(?: [0-9]{2}-[0-9]{2})?(?: [A-Z]{1,3})?|Chief):\s*")
+APPROVAL = re.compile(r"(?:signed|round|past the cap|go|yes|approved|placed|bypass)\b", re.I)
+
+def kind_of(n, r, cites):
+    l = LEAD.sub("", r["line"], count=1) if LEAD.match(r["line"]) else r["line"]
+    l = re.sub(r"^%d(?:[:;,.]\s*|\s+)" % n, "", l)
+    full = os.path.join(bucket, r["path"])
+    if n in cites:
+        return "rule", [], "cited by " + SOURCES
+    if not os.path.isfile(full):
+        return "rule", [], "no verbatim file to name a ticket"
+    keys = list(dict.fromkeys(re.findall(r"(?<![A-Za-z0-9._-])" + KEY + r"(?![A-Za-z0-9_]|[.-][A-Za-z0-9_])", l)))
+    first = (l.split() or [""])[0].rstrip(",;:.")
+    bare = None
+    if re.fullmatch(r"[0-9]+", first):
+        m = re.search(r"(?<![A-Za-z0-9._-])([A-Z][A-Z0-9]+-%s)(?![A-Za-z0-9_]|[.-][A-Za-z0-9_])" % first, open(full, encoding="utf-8", errors="replace").read())
+        bare = m.group(1) if m else None
+        keys = ([bare] if bare else []) + [k for k in keys if k != bare]
+    if not keys:
+        return "rule", [], "names no ticket key"
+    named = [k for k in keys if names_ticket(full, k, n)]
+    if not named:
+        return "rule", [], "its verbatim file names none of " + ", ".join(keys)
+    t = r.get("topic") or ""
+    if t in ("signing", "rounds") or re.fullmatch(KEY, t):
+        return "disposition", named, "topic " + t
+    if bare:
+        return "disposition", named, "opens with %s, read as %s" % (first, bare)
+    if re.fullmatch(KEY, first) and first in named:
+        return "disposition", named, "opens with a ticket key"
+    a = APPROVAL.match(l)
+    if a:
+        return "disposition", named, "opens with an approval (%s)" % a.group(0)
+    return "rule", [], "names a key but opens with no approval"
+
+if verb == "kinds" and propose:
+    rs = load()[0] or {}
+    retire(rs)
+    cites = cited()
+    print("# id\tkind\ttickets\treason\tline   (kinds --propose; put # confirmed-by: <chief session> first, change any kind or tickets, then kinds --apply <table>)")
+    for n in sorted(rs):
+        r = rs[n]
+        if r["status"] == "in-force" and "kind" not in r:
+            k, ts, why = kind_of(n, r, cites)
+            print("%d\t%s\t%s\t%s\t%s" % (n, k, ",".join(ts) or "-", why, r["line"]))
+    sys.exit(0)
+
+if verb == "kinds":
+    lock = take_lock()
+    raw = load()[0] or {}
+    now = load()[0] or {}
+    retire(now)
+    cites = cited()
+    text = open(kapply, encoding="utf-8", errors="replace").read().split("\n")
+    who = re.fullmatch(r"# confirmed-by: ([A-Za-z0-9._-]+)", text[0].strip())
+    if not who:
+        die("the table must open with a line # confirmed-by: <chief session>; nothing applied")
+    errs, out, seen = [], [], set()
+    for k, l in enumerate(text[1:], 2):
+        if not l.strip() or l.startswith("#"):
+            continue
+        f = l.split("\t", 4)
+        if len(f) != 5 or not re.fullmatch(r"[0-9]+", f[0]):
+            errs.append("line %d is not id, kind, tickets, reason and line, tab-separated" % k); continue
+        n, r = int(f[0]), raw.get(int(f[0]))
+        if not r or r.get("reserved"):
+            errs.append("line %d: %d has no ledger row" % (k, n)); continue
+        if n in seen:
+            errs.append("line %d: %d is listed twice" % (k, n)); continue
+        seen.add(n)
+        if f[4] != r["line"]:
+            errs.append("line %d: the line of %d no longer matches its ledger row; propose again" % (k, n)); continue
+        if now[n]["status"] != "in-force" or "kind" in r:
+            errs.append("line %d: %d is %s since the proposal; propose again" % (k, n, "already of kind " + r["kind"] if "kind" in r else now[n]["status"])); continue
+        ts = [] if f[2].strip() in ("", "-") else [t.strip() for t in f[2].split(",")]
+        if f[1] not in KINDS or any(not re.fullmatch(KEY, t) for t in ts):
+            errs.append("line %d: %d needs kind rule or disposition and tickets as KEY-<n> keys" % (k, n)); continue
+        if f[1] == "disposition" and not ts:
+            errs.append("line %d: disposition %d names no ticket" % (k, n)); continue
+        if f[1] == "disposition" and n in cites:
+            errs.append("line %d: decision %d is a source of a standing rule in %s; it stays a rule" % (k, n, SOURCES)); continue
+        full = os.path.join(bucket, r["path"])
+        unnamed = [t for t in ts if not os.path.isfile(full) or not names_ticket(full, t, n)]
+        if unnamed:
+            errs.append("line %d: the verbatim file %s names neither the key nor the number of %s" % (k, r["path"], ", ".join(unnamed))); continue
+        out.append(with_kind({x: v for x, v in r.items() if x not in ("kind", "tickets")}, f[1], ts))
+    if errs:
+        for e in errs:
+            sys.stderr.write("rulings-in-force: %s\n" % e)
+        die("%d problem%s in the table; nothing applied" % (len(errs), "" if len(errs) == 1 else "s"))
+    print("kinds: %d rule, %d disposition" % (sum(1 for r in out if r["kind"] == "rule"), sum(1 for r in out if r["kind"] == "disposition")))
+    for r in out:
+        append(r)
+    print("kinds: appended %d rows (confirmed by %s)" % (len(out), who.group(1)))
     sys.exit(0)
 
 def file_day(name):
@@ -1225,4 +1393,4 @@ if len(text.encode()) > budget:
 if size(index(cap)) > budget - RESERVE:
     sys.stderr.write("rulings-in-force: the index paragraph is %d bytes, over the %d bytes the budget leaves it; no reading is cut below six words\n" % (size(index(cap)), budget - RESERVE))
 sys.stdout.write(text)
-' "$verb" "$bucket" "$id" "$status" "$date" "$line" "$path" "${CHIEF_DIRECTION_BUDGET_BYTES:-12000}" "$before" "$word" "$topic" "$recent" "$kind" "$tickets" "$file" "$replaces" "$mirror" "$key" "$label" "$words" "$ref" "$repost" "$ticket"
+' "$verb" "$bucket" "$id" "$status" "$date" "$line" "$path" "${CHIEF_DIRECTION_BUDGET_BYTES:-12000}" "$before" "$word" "$topic" "$recent" "$kind" "$tickets" "$file" "$replaces" "$mirror" "$key" "$label" "$words" "$ref" "$repost" "$ticket" "$propose" "$kapply"

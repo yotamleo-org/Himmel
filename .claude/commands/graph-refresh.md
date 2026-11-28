@@ -1,7 +1,7 @@
 ---
 description: Rebuild the luna or himmel graphify graph.
 disable-model-invocation: true
-argument-hint: [luna|himmel|both] [--vault <path>] [--dry-run]
+argument-hint: "[luna|himmel|both] [--vault <path>] [--dry-run]"
 ---
 
 Operator one-shot graphify refresh for the **luna** and/or **himmel** corpora.
