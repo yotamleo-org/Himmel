@@ -1079,6 +1079,7 @@ offer_retired_plugin_removal() {
 
 report_pending_migrations() {
     (
+        local mode="${1:-check}"
         load_dotenv HANDOVER_DIR LUNA_VAULT_PATH 2>/dev/null || true
         local timer="$ROOT/scripts/lib/timeout-bin.sh" out=""
         [ -r "$timer" ] || exit 0
@@ -1143,11 +1144,22 @@ report_pending_migrations() {
             . "$helper" # read-sink-ok: path is built from the checkout ROOT, not operator input
             state=$(handover_root) || exit 0
             [ -d "$state" ] || exit 0
-            n=$(find "$state" -name "*.fleet.json" -type f -exec python3 -I "$script" --check {} + | wc -l | tr -d " ")
-            [ "$n" -gt 0 ] || exit 0
-            printf "renamed-names migration needed: %s fleet manifests under %s; preview: find %q -name %q -type f -exec python3 -I %q --dry-run {} +\n" \
-                "$n" "$state" "$state" "*.fleet.json" "$script"
-        ' _ "$ROOT" 2>/dev/null || true
+            if [ "$2" != apply ]; then
+                n=$(find "$state" -name "*.fleet.json" -type f -exec python3 -I "$script" --check {} + | wc -l | tr -d " ")
+                [ "$n" -gt 0 ] || exit 0
+                printf "renamed-names migration needed: %s fleet manifests under %s; preview: find %q -name %q -type f -exec python3 -I %q --dry-run {} +\n" \
+                    "$n" "$state" "$state" "*.fleet.json" "$script"
+                exit 0
+            fi
+            rc=0
+            res=$(find "$state" -name "*.fleet.json" -type f -exec python3 -I "$script" --apply {} + 2>&1) || rc=$?
+            printf "%s\n" "$res" | grep -F "; skipped" | sed "s/^/    warn: /"
+            n=$(printf "%s\n" "$res" | grep -c "^rewrote ")
+            [ "$n" -eq 0 ] || printf "renamed-names: migrated %s fleet manifests under %s; each original is kept beside it as <manifest>.bak-renamed-names\n" "$n" "$state"
+            [ "$rc" -eq 0 ] || printf "    warn: the fleet manifest migration failed (rc %s, non-fatal); preview: find %q -name %q -type f -exec python3 -I %q --dry-run {} +\n" \
+                "$rc" "$state" "*.fleet.json" "$script"
+            exit 0
+        ' _ "$ROOT" "$mode" 2>/dev/null || { [ "$mode" != apply ] || echo "    warn: the fleet manifest migration did not finish (non-fatal); run the update again"; }
 
         local vault="${LUNA_VAULT_PATH:-}"
         local script="$ROOT/marketplace/plugins/obsidian-triage/tools/migrate-clip-lifecycle.mjs"
@@ -3098,7 +3110,8 @@ if [ "${1:-}" = "--plugins-check" ]; then
 fi
 
 case "${1:-}" in
-    ""|--check|--dry-run) report_pending_migrations ;;
+    "") report_pending_migrations apply ;;
+    --check|--dry-run) report_pending_migrations check ;;
 esac
 
 if [ ! -e "$ROOT/.git" ] && { [ "${1:-}" != "--plugins-check" ] && [ "${1:-}" != "--versions" ] && { [ "${1:-}" != "--only" ] || [ "${2:-}" = "pull" ]; }; }; then

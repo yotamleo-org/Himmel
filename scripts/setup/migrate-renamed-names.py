@@ -5,7 +5,8 @@
 
 A fleet manifest (*.fleet.json) has its pre-rename worker array renamed to `workers`, rows and key order kept;
 one that already carries `workers` loses the old array, which no reader took over `workers`. --apply rewrites a
-manifest under its own lock (<manifest>.lock, the one fleet-manifest.sh takes) and skips one whose lock is a link.
+manifest under its own lock (<manifest>.lock, the one fleet-manifest.sh takes) and skips, with a warning, one whose
+lock is a link or is held. himmel-update runs --apply on the handover root's manifests itself.
 Any other *.json FILE is a settings file: every slice W `path` row is rewritten in its hook commands: an old script or hook
 path becomes its new path, matched as a whole path run (the rule of move-renamed-dirs.sh). A permissions rule
 naming an old path stays and gains the renamed rule beside it. A script name the registry marks for
@@ -169,7 +170,11 @@ def main(argv):
             continue
         with open(f + ".lock", "a") if locked else open(os.devnull) as lock:
             if locked:
-                fcntl.flock(lock, fcntl.LOCK_EX)
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    print(f"migrate-renamed-names: {f}: its lock is held; skipped", file=sys.stderr)
+                    continue
             pending |= migrate_file(f, mode, paths, envs)
     return 1 if (mode == "check" and pending) else 0
 
