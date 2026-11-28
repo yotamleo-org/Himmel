@@ -2,9 +2,9 @@
 
 This directory is a **vendored copy** of a fork of
 [`jarrodwatts/claude-hud`](https://github.com/jarrodwatts/claude-hud) (MIT),
-used by himmel as the statusline **renderer** (HIMMEL-718). himmel wires it as a
+used by himmel as the statusline **renderer**. himmel wires it as a
 single `node` process — `node <this-dir>/dist/index.js` — replacing the legacy
-vendored bash statusline (supersedes HIMMEL-331 + the 2026-05-16 cache patch).
+vendored bash statusline (supersedes the earlier statusline plus the 2026-05-16 cache patch).
 
 Upstream `LICENSE` is retained verbatim. This is **not** a source of upstream
 contributions; it exists so himmel controls the pin and can carry a small delta.
@@ -12,11 +12,11 @@ contributions; it exists so himmel controls the pin and can carry a small delta.
 ## Pin record (machine-readable — do not hand-edit the hash)
 
 ```
-fork_repo:            https://github.com/yotamleo/claude-hud   # public fork (HIMMEL-718)
+fork_repo:            https://github.com/yotamleo/claude-hud   # public fork
 upstream_repo:        https://github.com/jarrodwatts/claude-hud
-pinned_commit:        83e98cf0806d137ea94133ea4945821ede9ee420  # v0.14.1, 6 commits past cf95a32 (HIMMEL-8388)
+pinned_commit:        83e98cf0806d137ea94133ea4945821ede9ee420  # v0.14.1, 6 commits past cf95a32
 pinned_upstream_tree: e5d6f038055d8a3fe05bbdc2ac3c3a4de0321907  # git tree of pinned_commit (provenance)
-vendored_tree_hash:   2480cf735aa7441909c441696c57b30683664cc6cf56959b5da0f1dc7c510503  # sha256 over VENDORED.manifest
+vendored_tree_hash:   f5ed06b73b68449f4c6c4c90274a3d2792780087b96b20a26283119890898a13  # sha256 over VENDORED.manifest
 vendored_at:          2026-10-31
 ```
 
@@ -64,7 +64,7 @@ protected: editing it without bumping the pin trips the guard.
 
 ## Fork delta
 
-- **Display config (HIMMEL-6136):** `config/himmel-config.json` sets
+- **Display config:** `config/himmel-config.json` sets
   `display.showEffortLevel: true` and `display.contextValue: "both"` so the
   status line shows the effort level and the context window size (`45% (90k/200k)`).
   Config only, no source change; `plugin.json` was bumped to 0.11.4 (ahead of upstream
@@ -72,7 +72,7 @@ protected: editing it without bumping the pin trips the guard.
   superseded that bump (version equalled upstream's version); `plugin.json` stays at
   `0.12.1` until a release cut changes it (plugin versions move only in the release-cut PR).
 
-- **Re-vendored to upstream v0.14.1 `83e98cf` (HIMMEL-8388, 2026-10-31, fork-drift
+- **Re-vendored to upstream v0.14.1 `83e98cf` (2026-10-31, fork-drift
   issue #2809):** +6 commits past `cf95a32`. Upstream work: the opt-in
   `display.showLaunchDir` option that keeps the launch directory visible
   (`src/config.ts`, `src/render/parts.ts`, README rows), file links to non-ASCII
@@ -84,10 +84,10 @@ protected: editing it without bumping the pin trips the guard.
   from upstream's. No himmel delta was dropped. `dist/`
   rebuilt from source (`npm ci --ignore-scripts && npm test`): 451 tests, 445 pass,
   0 fail, 6 skipped. `plugin.json` moves 0.12.1 to 0.12.2: a PR that changes a
-  plugin bumps its version (HIMMEL-8368), which supersedes the earlier "versions
+  plugin bumps its version, which supersedes the earlier "versions
   move only in the release-cut PR" note below.
 
-- **Re-vendored to upstream v0.13.1 `cf95a32` (HIMMEL-7394, 2026-10-26, fork-drift
+- **Re-vendored to upstream v0.13.1 `cf95a32` (2026-10-26, fork-drift
   issue #2809):** +6 commits past `3bb6835`. Upstream work: every untrusted label
   is cut on a grapheme boundary (`src/utils/sanitize.ts` and the callers in
   `src/auth.ts`, `src/external-usage.ts`, `src/jj.ts`, `src/model-source.ts`,
@@ -98,8 +98,8 @@ protected: editing it without bumping the pin trips the guard.
   rule owns the version). No himmel delta was dropped. `dist/` rebuilt from source
   (`npm ci --ignore-scripts && npm test`): 446 tests, 441 pass, 0 fail, 5 skipped.
 
-- **Re-vendored to upstream v0.13.0 `3bb6835` (HIMMEL-7388, 2026-10-24, fork-drift
-  issue #2809, HIMMEL-6806):** +12 commits past `a759168`. Upstream work: grapheme
+- **Re-vendored to upstream v0.13.0 `3bb6835` (2026-10-24, fork-drift
+  issue #2809):** +12 commits past `a759168`. Upstream work: grapheme
   and emoji-safe truncation of activity labels (`src/utils/truncate.ts`,
   `src/render/activity.ts`, `src/extra-cmd.ts`, `src/external-usage.ts`), the
   transcript parser ignores replayed tool blocks in API request blobs and drops
@@ -113,8 +113,7 @@ protected: editing it without bumping the pin trips the guard.
   rebuilt from source (`npm ci --ignore-scripts && npm test`): 443 tests, 438 pass,
   0 fail, 5 skipped.
 
-- **Re-vendored to upstream v0.12.0 `a759168` (HIMMEL-6774, 2026-10-21, drift sweep
-  HIMMEL-6766):** +6 commits past `5621429`. Upstream work: the transcript parser
+- **Re-vendored to upstream v0.12.0 `a759168` (2026-10-21, drift sweep):** +6 commits past `5621429`. Upstream work: the transcript parser
   reads only what was appended since the last render (`src/transcript.ts`, saved
   parser state for the 32 most recent transcripts, new tests), a
   `display.showAgentEffort` option for subagent reasoning effort (`src/effort.ts`,
@@ -132,7 +131,7 @@ protected: editing it without bumping the pin trips the guard.
   412 tests, 407 pass, 0 fail, 5 skipped. The `brace-expansion` 5.0.12 lockfile
   floor is unchanged (upstream's lockfile diff does not touch it).
 
-- **Re-vendored to upstream v0.11.3 `5621429` (HIMMEL-5929, 2026-10-17, fork-drift
+- **Re-vendored to upstream v0.11.3 `5621429` (2026-10-17, fork-drift
   issue #2809):** +4 commits past `02d73c4`. Upstream work: background agents
   whose completion notice arrives as a `queued_command` attachment are now
   completed in the transcript parser (`src/transcript.ts`, with a test row), an
@@ -142,7 +141,7 @@ protected: editing it without bumping the pin trips the guard.
   brace-expansion lockfile floor is byte-identical to upstream `5621429`, built
   `dist/` included.
 
-- **Re-vendored to upstream v0.11.2 `02d73c4` (HIMMEL-5505, 2026-10-13, fork-drift
+- **Re-vendored to upstream v0.11.2 `02d73c4` (2026-10-13, fork-drift
   issue #767):** +3 commits past `45b5885`. Upstream work: the transcript parser
   keeps the last real context size over zero-usage records, plus the release prep
   and compiled `dist/`. Applied as the upstream `45b5885..02d73c4` diff onto the
@@ -150,7 +149,7 @@ protected: editing it without bumping the pin trips the guard.
   himmel delta and the brace-expansion lockfile floor is byte-identical to upstream
   `02d73c4`, built `dist/` included.
 
-- **Re-vendored to upstream v0.11.1 `45b5885` (HIMMEL-5440, 2026-10-13, fork-drift
+- **Re-vendored to upstream v0.11.1 `45b5885` (2026-10-13, fork-drift
   issue #767):** +15 commits past `33b51db`. Upstream work: the GHSA-fq7j-8hxj-jfqh
   security fix (git status no longer runs a repository's own `core.fsmonitor` or
   filter-driver commands; `--ignore-submodules=dirty`), line diffs via
@@ -161,13 +160,13 @@ protected: editing it without bumping the pin trips the guard.
   upstream `33b51db..45b5885` source diff onto the vendored tree: every hunk landed
   cleanly except two, both against the himmel delta. `.claude-plugin/plugin.json`
   took upstream's `0.11.1` over himmel's `0.10.1`. Upstream's new
-  `tests/render.test.js` row for `sessionTokens` was carried with the HIMMEL-2161
+  `tests/render.test.js` row for `sessionTokens` was carried with the session-token cache split
   `cache-r` label in place of upstream's `cache`. `dist/` rebuilt from source
   (`npm ci --ignore-scripts && npm test`, 399 pass, 5 skipped, 0 fail). Every file
   outside the himmel delta and the brace-expansion lockfile floor (still 5.0.12)
   is byte-identical to upstream `45b5885`, built `dist/` included.
 
-- **Re-vendored to upstream v0.10.0 `33b51db` (HIMMEL-4578, 2026-10-12):** +19
+- **Re-vendored to upstream v0.10.0 `33b51db` (2026-10-12):** +19
   commits past `d46bbd7` (v0.9.0), the upstream architecture rewrite:
   `src/render/lines/*` is gone (elements now live in `render/parts.ts`,
   `context.ts`, `usage.ts`, `vcs.ts`, `lines.ts`, `activity.ts`, arranged by
@@ -176,18 +175,18 @@ protected: editing it without bumping the pin trips the guard.
   The layout moved, so the himmel delta was **ported by hand onto the new
   layout** (nothing resurrected from the old tree) and each feature is pinned by
   a test row that fails against pristine upstream:
-  - **`customLineCommand`** (HIMMEL-718): `src/custom-line-cmd.ts` carried as-is;
+  - **`customLineCommand`**: `src/custom-line-cmd.ts` carried as-is;
     wiring in `src/config.ts` (default `''`, inline `.slice(0, 500)` rule — the
     string is EXECUTED, so it must not go through the display sanitizer),
     `src/index.ts` (runs in the existing `Promise.all`), `src/types.ts`
     (`customLines`), `src/render/expanded.ts` and `src/render/compact.ts`
     (append the lines last), README rows. Tests: `tests/custom-line-cmd.test.js`.
-  - **Claudex lane** (HIMMEL-2900): `isClaudexLane` + model-name branch in
+  - **Claudex lane**: `isClaudexLane` + model-name branch in
     `src/stdin.ts`; native-cost lookup nulled in `src/cost.ts`; cost slot renders
     `status.unmeasured` and the context bar gains `format.configured`
     (`src/render/parts.ts`, `src/render/context.ts`, i18n en/zh-Hans/zh-Hant).
     Tests: `tests/claudex-lane.test.js` (7 CLI-driven rows, 4 delta + 3 controls).
-  - **Session-token cache split** (HIMMEL-2161, display preference): separate
+  - **Session-token cache split** (display preference): separate
     cache-write / cache-read figures in `sessionTokensSummary`
     (`src/render/parts.ts`, `format.cacheWrite` / `format.cacheRead` i18n keys).
     `tests/render.test.js` zh row and `tests/golden/expected.txt` updated.
@@ -204,17 +203,17 @@ protected: editing it without bumping the pin trips the guard.
     `scripts/context-fill.sh` is untouched. Test: `tests/context-cache.test.js`
     runs the built HUD on a fixture transcript, then `context-fill.sh --percent`.
   - **Dropped (with reasons):**
-    - Prompt-cache economics row (HIMMEL-2878) and its non-blocking all-sessions
-      scan hardening (HIMMEL-2948): upstream deleted `MODEL_PRICING` and
+    - Prompt-cache economics row and its non-blocking all-sessions
+      scan hardening: upstream deleted `MODEL_PRICING` and
       `estimateSessionCost`, which the row was built on. Console ruling: drop.
       `scripts/lib/test-wire-statusline.sh` / `.ps1` left untouched. Follow-up if
-      wanted: HIMMEL-5359.
-    - HIMMEL-2161 `opusplan` / `haikuplan` repricing and the Sonnet 5 promo
+      wanted.
+    - The `opusplan` / `haikuplan` repricing and the Sonnet 5 promo
       cutover removal: moot, v0.10.0 has no estimate path.
-    - Trimmed `CLAUDE.md` (HIMMEL-1848): upstream's file is now ~36 lines, so
+    - Trimmed `CLAUDE.md`: upstream's file is now ~36 lines, so
       there is nothing left to trim.
-    - Leak-scanner markers on upstream fixture lines (HIMMEL-2958) and the
-      bun-only `withHome` test isolation (HIMMEL-2944): the upstream tests were
+    - Leak-scanner markers on upstream fixture lines and the
+      bun-only `withHome` test isolation: the upstream tests were
       rewritten and the dropped lines no longer exist.
   - **Lockfile:** upstream pins `brace-expansion` 5.0.6; re-applied the 5.0.9
     floor lockfile-only (`npm update brace-expansion --package-lock-only
@@ -225,7 +224,7 @@ protected: editing it without bumping the pin trips the guard.
   committed; himmel commits it because the statusline wires `dist/index.js`.
 
 
-- **Landed (Phase 3.3, HIMMEL-718, `extra-cmd`=B — see the plan §Decisions):** a
+- **Landed (Phase 3.3, `extra-cmd`=B — see the plan §Decisions):** a
   generic `customLineCommand` capability. When `display.customLineCommand` is set
   AND the ACE gate `CLAUDE_HUD_ALLOW_EXTRA_CMD` is enabled, the renderer runs that
   command once per render: it pipes the session stdin JSON to the command's stdin,
@@ -239,7 +238,7 @@ protected: editing it without bumping the pin trips the guard.
   every re-vendor since; see the v0.10.0 entry above for the current wiring
   (file paths below are the pre-v0.10.0 layout).
 
-- **Claudex-lane labels (HIMMEL-2900, 2026-09-12):** under `CLAUDEX_LANE_OK=1`
+- **Claudex-lane labels (2026-09-12):** under `CLAUDEX_LANE_OK=1`
   (a Claude Code harness driving Codex, not Claude) the renderer no longer
   shows Claude-specific stdin fields that don't apply: `resolveModelName`
   (`src/stdin.ts`) reads `CODEX_MODEL`/`ANTHROPIC_MODEL` instead of the stdin
@@ -259,20 +258,20 @@ protected: editing it without bumping the pin trips the guard.
   > wired; himmel uses `customLineCommand` (via `scripts/statusline/hud-custom-lines.sh`),
   > upstream's `extra-cmd` stays dormant (himmel sets no `--extra-cmd`).
 
-- **Re-vendored to upstream v0.6.0 (HIMMEL-1238, 2026-07-21, issue #469):** the
+- **Re-vendored to upstream v0.6.0 (2026-07-21, issue #469):** the
   two previously-carried deltas were **dropped as upstream-absorbed**:
-  - The HIMMEL-865 carried PRs jarrodwatts/claude-hud#650 + #646 are now **merged
+  - The carried PRs jarrodwatts/claude-hud#650 + #646 are now **merged
     upstream** — the re-vendor takes upstream's versions (which evolved beyond the
     carried hunks: transcript dedup now uses `normalizeMessageId` + a capped set +
     an id-OR-usage-fingerprint fallback).
-  - The HIMMEL-865 CR-salvage hardening (a `transcript.ts` id-less-fallback
+  - The CR-salvage hardening (a `transcript.ts` id-less-fallback
     comment + no-id/opt-in-default tests) is **superseded**: upstream now
     implements the id-less fallback explicitly with its own comment + coverage,
     and the old "id-less ⇒ accumulate as-is" test asserts behaviour upstream
     changed (id-less entries now dedup by usage fingerprint). Kept only where
     still additive; the obsolete no-id test was dropped.
 
-- **Re-vendored to upstream `e39bafc` (HIMMEL-1254, 2026-07-21, fork-drift issue
+- **Re-vendored to upstream `e39bafc` (2026-07-21, fork-drift issue
   #491):** +2 commits past v0.6.0 — upstream `adec51e` "add safe Jujutsu status
   indicators (#685)" + its `dist/` compile. New upstream files (`src/jj.ts`,
   `src/render/vcs-status.ts`, `tests/jj.test.js`) plus a refactor routing git
@@ -281,14 +280,14 @@ protected: editing it without bumping the pin trips the guard.
   **Inert for himmel:** himmel repos are git, not Jujutsu — `src/jj.ts` detection
   returns false and the renderer falls back to git, so behaviour is unchanged on
   every himmel machine. Adopted per the Tier-A "always sync + additive" policy
-  (HIMMEL-869) to keep the carried delta small. himmel's `customLineCommand` delta
+  to keep the carried delta small. himmel's `customLineCommand` delta
   is preserved — the `src/config.ts` + `src/index.ts` 3-way merges were clean
   (both upstream's jj wiring and himmel's customLineCommand wiring coexist);
   `tests/custom-line-cmd.test.js` stays 6/6. The jj tests are inert where the `jj`
   binary is absent (skip); the only new Windows failures are EPERM on symlink
   fixtures in `tests/jj.test.js` (platform, not code).
 
-- **Re-vendored to upstream `ef5f1c8` (HIMMEL-2138, 2026-08-26, fork-drift issue
+- **Re-vendored to upstream `ef5f1c8` (2026-08-26, fork-drift issue
   #518):** +49 commits past `e39bafc`, upstream release **v0.8.0**. Notable
   upstream work: a `git-runner.ts` / `windows-git-worker.ts` pair that bounds git
   invocations and kills orphaned Windows git processes; per-`CLAUDE_CONFIG_DIR`
@@ -312,8 +311,7 @@ protected: editing it without bumping the pin trips the guard.
   pre-existing platform failures: symlink EPERM, `cmd.exe` shim resolution,
   CLAUDE_CONFIG_DIR cache paths).
 
-- **Stale cost-estimate pricing + session token totals (HIMMEL-2161,
-  2026-08-27):** two independent fixes to the `estimateSessionCost` fallback
+- **Stale cost-estimate pricing + session token totals (2026-08-27):** two independent fixes to the `estimateSessionCost` fallback
   path (only exercised when stdin `cost.total_cost_usd` is absent — native
   cost still wins in `resolveSessionCost`), verified against the `claude-api`
   skill's pricing reference rather than memory:
@@ -321,8 +319,7 @@ protected: editing it without bumping the pin trips the guard.
     `src/cost.ts` from retired model-generation prices ($15/$75, $0.80/$4) to
     the current default model in each tier ($5/$25 Opus 5, $1/$5 Haiku 4.5).
     `sonnetplan` was already correct ($3/$15, matches Sonnet 4.6) — left
-    unchanged. Upstream-worthy: file against upstream too (roster
-    HIMMEL-2153).
+    unchanged. Upstream-worthy: file against upstream too (roster).
   - Removed the Sonnet 5 date-keyed promo cutover (`SONNET_5_PROMO_END_MS`,
     flat $2/$10 before 2026-09-01 UTC then $3/$15 after) — the claude-api
     skill's current pricing reference lists Sonnet 5 at a flat $2/$10 with no
@@ -334,7 +331,7 @@ protected: editing it without bumping the pin trips the guard.
     (`src/render/lines/session-tokens.ts`) into separate cache-write and
     cache-read totals (new `format.cacheWrite`/`format.cacheRead` i18n keys,
     all 3 locales), so the existing input/output/cache/sum display shows all
-    four `SessionTokenUsage` buckets distinctly per HIMMEL-2161's ask, rather
+    four `SessionTokenUsage` buckets distinctly as asked, rather
     than lumping cache-creation and cache-read into one number.
 
   `dist/` rebuilt from source (`tsc` typecheck clean). Test suite: 1040
@@ -343,7 +340,7 @@ protected: editing it without bumping the pin trips the guard.
   `CLAUDE_CONFIG_DIR` cache-dir permission bits — all pre-existing platform
   failures, none touching `cost.ts`/`session-tokens.ts`/i18n).
 
-- **Re-vendored to upstream `939eb66` (HIMMEL-2274, 2026-08-30, fork-drift issue
+- **Re-vendored to upstream `939eb66` (2026-08-30, fork-drift issue
   #518):** +10 commits past `ef5f1c8` (v0.8.0), of which 3 are `build: compile
   dist/ [auto]` and 1 is docs-only. Upstream work absorbed:
   `feat(cost)` an opt-in `display.showDailyCost` daily cumulative-spend ledger
@@ -358,7 +355,7 @@ protected: editing it without bumping the pin trips the guard.
   `src/` conflict this round** - the only content conflict was `CHANGELOG.md`
   (both sides appended under `## [Unreleased]`; resolved by merging both entry
   sets), plus generated `dist/` sourcemaps that `npm run build` rewrites anyway.
-  The HIMMEL-2138 `src/config.ts` resolution still stands: `customLineCommand`
+  The earlier `src/config.ts` resolution still stands: `customLineCommand`
   keeps the inline `.slice(n)` validation rather than upstream's
   `validateDisplayText()` helper, and upstream's TOCTOU fix landed elsewhere in
   the file. `dist/` rebuilt from source (`npm ci && npm run build`);
@@ -372,10 +369,10 @@ protected: editing it without bumping the pin trips the guard.
   and the compiled `dist/`), so the snapshot schema (`used_percentage`,
   `context_window_size`, `saved_at`, `session_name`), the `sha256(transcript
   path)` key and the `context-cache/` directory name are all unchanged -
-  himmel's `scripts/context-fill.sh` (HIMMEL-2212) needs no compat fix; its suite
+  himmel's `scripts/context-fill.sh` needs no compat fix; its suite
   is green at this pin.
 
-- **Re-vendored to upstream v0.9.0 `d46bbd7` (HIMMEL-4085, 2026-10-01):** +38
+- **Re-vendored to upstream v0.9.0 `d46bbd7` (2026-10-01):** +38
   commits past `939eb66` (v0.8.0 + 10), including our upstreamed #743 (context
   cache stays fresh when `used_percentage` is 0 but `current_usage` is real) and
   #744 (test clock pin). Upstream work absorbed: opt-in `display.showCacheHitRate`
@@ -400,7 +397,7 @@ protected: editing it without bumping the pin trips the guard.
     5-minute write rate; its comment now says so). Required type fix:
     `SessionTokenUsage` gained `cacheCreationOneHourTokens`, so
     `EMPTY_TOKENS` in `prompt-cache-economics.ts` sets it to 0.
-  - **Still carried (upstream lacks them):** the HIMMEL-2161 enterprise-alias
+  - **Still carried (upstream lacks them):** the enterprise-alias
     repricing and removal of the Sonnet 5 date cutover (upstream still has
     `SONNET_5_PROMO_END_MS`), `customLineCommand`, claudex-lane labels, the
     cache-economics rows and the session-tokens cache split.
@@ -426,12 +423,12 @@ protected: editing it without bumping the pin trips the guard.
   bump can land here WITHOUT a re-vendor, and the vendored tree then legitimately
   differs from `pinned_upstream_tree` by those hunks. Landed so far:
   `brace-expansion` 5.0.6 → 5.0.7 (dev-only transitive, PR #1374 /
-  `a386a624`, re-recorded in HIMMEL-1262); `brace-expansion` 5.0.7 → 5.0.9
-  (dev-only transitive via minimatch `^5.0.2`, dependabot alert #26,
-  HIMMEL-1408) — **still carried** (resolves 5.0.12 after the HIMMEL-4578
+  `a386a624`); `brace-expansion` 5.0.7 → 5.0.9
+  (dev-only transitive via minimatch `^5.0.2`, dependabot alert #26)
+  — **still carried** (resolves 5.0.12 after the v0.10.0
   re-vendor): upstream `939eb66`, `d46bbd7` (v0.9.0) and `33b51db` (v0.10.0)
-  still pin `brace-expansion` 5.0.6, so the HIMMEL-2138, HIMMEL-2274 and
-  HIMMEL-4085 re-vendors kept the 5.0.9 floor per the re-vendor rule below rather than taking upstream's
+  still pin `brace-expansion` 5.0.6, so the `ef5f1c8`, `939eb66` and `d46bbd7`
+  re-vendors kept the 5.0.9 floor per the re-vendor rule below rather than taking upstream's
   lockfile. Dependabot does NOT run
   `check-hud-drift.sh --write`, so each such bump needs a follow-up pin re-record
   commit (`--write`, then commit `VENDORED.md` + `VENDORED.manifest`) or every
@@ -465,4 +462,4 @@ protected: editing it without bumping the pin trips the guard.
   This rule is prose, not an enforced gate: `check-hud-drift.sh` hashes the tree
   for self-consistency and has no notion of a version floor, so a re-vendor that
   downgrades still passes if the reviewer misses it. Machine-enforcing the floor
-  is tracked separately (HIMMEL-1264).
+  is tracked separately.

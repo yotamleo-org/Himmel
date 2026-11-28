@@ -61,7 +61,7 @@ and the release manager can verify the class. The class is a Jira label
   corrupts data, or cannot complete; or
 - a guard refuses, or fails open on, an ordinary command that someone actually typed.
 
-Example: HIMMEL-6893. Under jq 1.7, every bash-AST guard failed closed on the station.
+Example: a jq-version break. Under jq 1.7, every bash-AST guard failed closed on the station.
 
 **Q2. Hardening: can a feature that has already shipped break or decay without
 anything turning red?** The answer is yes when exactly one of these five reason
@@ -164,7 +164,7 @@ command gets the same refusal. No review step may retry it; each caller below
 takes the other road.
 
 The design and audit behind the rest of this section are in the state repo's
-`specs/designs/HIMMEL-9511-filing-stop-escape-audit.md`. The audit kept the rule
+`specs/designs/filing-stop-escape-audit.md`. The audit kept the rule
 that polish files no ticket. Among the 68 PRs with noted rows it found 11
 keyword-negative bodies, so at most 11 missing notes, and that is why the record
 moved to Jira on a Jira repo.
@@ -211,7 +211,7 @@ moved to Jira on a Jira repo.
     `hardening` with an override, or `--defer-to` a ticket: one fix or one ticket
     per misgrade, 2 cases in the audit's 8 days. Gate 4 of
     `clear-review-marker.sh` still reads the lowered severity; that door is a
-    recorded ceiling with its own follow-up ticket, HIMMEL-10235.
+    recorded ceiling with its own follow-up ticket.
 - **`file-deferred-issues.sh`** files only a hardening batch that carries
   `--fu-override`. On a Jira repo, when the class is polish (its default), it posts
   the batch as one `polish-noted:` comment on the PR's own ticket through
@@ -301,8 +301,7 @@ version close (decision 23), the release manager looks at:
   the 21 unproven rows of the first audit by their keys. It also checks every
   `fu-override` id against a real verdict or decision, and looks for a downgraded
   Important that cleared gate 4. A real bug whose only record was the note puts
-  the rule back to the operator. The procedure is in its follow-up Task,
-  HIMMEL-10234.
+  the rule back to the operator. The procedure is in its follow-up Task.
 
 A definition changes only by an operator ruling, never silently.
 

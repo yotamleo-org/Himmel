@@ -1,6 +1,6 @@
 # Vendored trees in lean-skills@himmel
 
-Vendored-skill inventory for lean-skills@himmel (HIMMEL-3064).
+Vendored-skill inventory for lean-skills@himmel.
 
 NOT the check-plugin-drift.sh class-2 format (that parses ONE
 upstream_repo/upstream_path/upstream_sha256 triple per plugin and would only
@@ -33,17 +33,17 @@ off to, pulled in to close the `superpowers:<name>` reference closure
 (vendoring only the 4 leaves dangling cross-references): executing-plans,
 finishing-a-development-branch, requesting-code-review,
 subagent-driven-development, test-driven-development, using-git-worktrees,
-writing-skills. Plus receiving-code-review (HIMMEL-7756), cited by the
+writing-skills. Plus receiving-code-review, cited by the
 review-finding step of docs/handover/worker-preface.md. DELIBERATELY NOT
 vendored (3 of 15): using-superpowers (its SessionStart injection is the
 ~700 tok this change reclaims), dispatching-parallel-agents — nothing
 vendored references it, diagnosing-superpowers — transcript analysis for
-filing issues on superpowers itself (HIMMEL-8205).
+filing issues on superpowers itself.
 
 vendored_from=mattpocock/skills@d1478fcb140db0b93c0c8df17bcfd311844749d0 path=skills/productivity/grilling
 
-HIMMEL-8388 (2026-10-31): grilling re-vendored byte-for-byte at the commit of
-release tag v1.3.2 (HIMMEL-4914 had taken a head commit ahead of 1.3.1). The
+Re-vendor (2026-10-31): grilling re-vendored byte-for-byte at the commit of
+release tag v1.3.2 (an earlier pin had taken a head commit ahead of 1.3.1). The
 only change to the skill is one phrase in the facts paragraph (the sub-agent
 gets "a fresh context window"). The release-level scripts/upstreams.json row
 moves to 1.3.2.
@@ -56,7 +56,7 @@ interface metadata) that is dropped here as harness-specific.
 
 local=hooks
 
-himmel-authored, no upstream (HIMMEL-3100): the adaptation for the vendored
+himmel-authored, no upstream: the adaptation for the vendored
 `superpowers:<name>` citations. NOT a vendored-prose edit — hooks/hooks.json +
 hooks/note-superpowers-prefix.sh (a PostToolUse(Skill) hint that maps
 `superpowers:<x>` to `lean-skills:<x>` when a citing skill loads), guarded by
@@ -72,16 +72,16 @@ here so a plugin profile can scope it.
 
 deviation=skills/systematic-debugging/SKILL.md,skills/writing-plans/SKILL.md marker=pstack-principles-digest.md
 
-HIMMEL-5810 (0.2.8): one trailing `See also:` line appended to each of these two
+Plugin 0.2.8: one trailing `See also:` line appended to each of these two
 otherwise-verbatim files, linking docs/tool-adoption/pstack-principles-digest.md.
 A re-vendor copies the upstream file over it, so re-add the line. The
-HIMMEL-7388 re-vendor dropped it unseen; since HIMMEL-8205,
+v0.13.0-era re-vendor dropped it unseen; since then,
 hooks/test-note-superpowers-prefix.sh fails while a listed file lacks the
 row's `marker=` text.
 
 deviation=skills/finishing-a-development-branch/SKILL.md marker=PR-only
 
-HIMMEL-11569: upstream offers "Merge back to <base-branch> locally" (option 1,
+Deviation: upstream offers "Merge back to <base-branch> locally" (option 1,
 its Step 5 merge block, the Step 6 and quick-reference rows) and cleans up
 worktrees under `.worktrees/`/`worktrees/`. Our rules land work by pull request
 only and keep worktrees in `.claude/worktrees/`. The local-merge option and its
@@ -91,7 +91,7 @@ re-vendor copies upstream over it: redo all of it.
 
 deviation=skills/using-git-worktrees/SKILL.md marker=.claude/worktrees/
 
-HIMMEL-11569: upstream prefers `.worktrees/` or `worktrees/` and says to add the
+Deviation: upstream prefers `.worktrees/` or `worktrees/` and says to add the
 folder to `.gitignore` and commit. Our folder is `.claude/worktrees/<type>+<slug>`,
 already ignored, and a commit to fix an ignore rule is never the step. The
 Directory Selection, Safety Verification, Create the Worktree, quick-reference
@@ -99,7 +99,7 @@ and rationalization rows are rewritten to that. A re-vendor copies upstream over
 
 deviation=skills/writing-skills/SKILL.md marker=(description
 
-HIMMEL-11569: upstream's Personal-skills line links `codex-tools.md` and
+Deviation: upstream's Personal-skills line links `codex-tools.md` and
 `gemini-tools.md` under `../using-superpowers/references/`, which we do not
 vendor, so both links were dead; the line now names `~/.agents/skills/` in
 plain text. The name checklist row and the frontmatter row now state the
@@ -108,7 +108,7 @@ directory; description: at most 1024). A re-vendor copies upstream over it.
 
 deviation=skills/writing-skills/references/discovery.md marker=skill-name-with-hyphens
 
-HIMMEL-11569: upstream's template teaches `name: Skill-Name-With-Hyphens` and
+Deviation: upstream's template teaches `name: Skill-Name-With-Hyphens` and
 "Max 1024 characters total". Our skill lint requires the name to equal the
 directory, and the standard allows lowercase only, name at most 64 characters
 and description at most 1024. The template name is lowercase and the two limit

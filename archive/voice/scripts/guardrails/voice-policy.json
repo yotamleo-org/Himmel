@@ -1,6 +1,5 @@
 {
   "schema_version": 1,
-  "jira": "HIMMEL-1522",
   "updated": "2026-08-04",
   "doc": "What the VOICE channel may act on. Distinct from egress-matrix.json, which governs what leaves the machine.",
   "why": [
