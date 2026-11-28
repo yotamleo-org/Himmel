@@ -103,6 +103,11 @@ expect_block "lowercase key in a doc" docs/x.md "+git switch fix/${HL}-9101-thin
 expect_block "lowercase key in a code comment" scripts/a.sh "+# ${HL}-42 added this"
 expect_allow "version in a doc" docs/x.md "+tarball ${HL}-1.2.3.tar.gz"
 expect_allow "name with no number" docs/x.md "+gpt-6-luna and ${HL}-linux"
+expect_allow "run id and cache name" docs/x.md "+T1-luna-1 and TA-luna-2 and yotamleo-${HL}-97.json"
+expect_allow "hash" docs/x.md "+key ${HL}-380d03577bfc6dc9"
+expect_block "lowercase key in parentheses" docs/x.md "+see (${HL}-42)"
+expect_block "lowercase key after a quote" docs/x.md "+say \"${HL}-42"
+expect_block "lowercase key at line start" docs/x.md "+${HL}-42 begins this"
 
 echo "== 7. unchanged old line =="
 expect_allow "context line" scripts/a.sh "=# ${H}-1234 old history" '+echo new'

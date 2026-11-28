@@ -109,11 +109,21 @@ printf 'tarball him%smel-1.2.3.tar.gz and him%smel-9.9.9-linux\n' "" "" >> "$R/d
 mkrepo
 printf 'the unhim%smel-5 and gpt-6-luna and T1-lu%sna\n' "" "" >> "$R/docs/a.md"; stage; want "a word that contains the name, or no number, passes" 0
 mkrepo
+printf 'ids T1-lu%sna-1 and TA-lu%sna-2 and yotamleo-him%smel-97.json and my_him%smel-5\n' "" "" "" "" >> "$R/docs/a.md"; stage; want "a run id, a cache name and a name after a hyphen or underscore pass" 0
+mkrepo
+printf 'hash him%smel-380d03577bfc6dc9 and sa%slus-12ab\n' "" "" >> "$R/docs/a.md"; stage; want "a number glued to letters passes" 0
+mkrepo
+printf 'a (him%smel-42) b\n' "" >> "$R/docs/a.md"; stage; want "lowercase key in parentheses refused" 1
+mkrepo
+printf 'a "him%smel-42 b\n' "" >> "$R/docs/a.md"; stage; want "lowercase key after a quote refused" 1
+mkrepo
+printf 'a him%smel-42-slug b\n' "" >> "$R/docs/a.md"; stage; want "lowercase key before a hyphen refused" 1
+mkrepo
 printf 'plain\n' > "$R/docs/$LK-notes.md"; stage
 if [ "$RC" -eq 1 ] && has "ticket id in the file name"; then pass "lowercase file name refused"; else fail "lowercase file name -> rc=$RC: $OUT"; fi
 mkrepo
-git -C "$R" mv docs/a.md "docs/a-$LK.md"; git -C "$R" commit -q -m "lower name"
-git -C "$R" mv "docs/a-$LK.md" "docs/b-$(printf '%s' "$LK" | tr '[:lower:]' '[:upper:]').md"; stage; want "the same key in another case in a renamed name passes" 0
+git -C "$R" mv docs/a.md "docs/$LK.md"; git -C "$R" commit -q -m "lower name"
+git -C "$R" mv "docs/$LK.md" "docs/$(printf '%s' "$LK" | tr '[:lower:]' '[:upper:]').md"; stage; want "the same key in another case in a renamed name passes" 0
 
 echo "== 6. a key in an added file name is refused =="
 mkrepo
