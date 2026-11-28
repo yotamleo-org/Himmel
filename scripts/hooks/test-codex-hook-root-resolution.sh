@@ -102,6 +102,8 @@ if git -C "$OUTSIDE" rev-parse --show-toplevel >/dev/null 2>&1; then
 fi
 if [ "$(git -C "$REPO_ROOT" rev-parse --show-toplevel 2>/dev/null)" -ef "$REPO_ROOT" ]; then real_git=1; else real_git=0; fi
 
+PAYLOAD_ENV="$(read_payload "$REPO_ROOT/.env")" || { echo "precondition: could not build the Read payload" >&2; exit 1; }
+PAYLOAD_OK="$(read_payload "$REPO_ROOT/.codex/README.md")" || { echo "precondition: could not build the Read payload" >&2; exit 1; }
 EV_PRE='{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"x"}}'
 EV_END='{"hook_event_name":"SessionEnd"}'
 
@@ -154,7 +156,7 @@ for rn in $AVAILABLE; do
   if [ "$real_git" -ne 1 ]; then
     bad "R6 [$L] precondition: $REPO_ROOT is not a git tree (a git archive export?)"
   else
-    shell_run "$rn" "$REPO_ROOT/scripts/jira" "$READ_CMD" "$(read_payload "$REPO_ROOT/.env")"
+    shell_run "$rn" "$REPO_ROOT/scripts/jira" "$READ_CMD" "$PAYLOAD_ENV"
     if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null 2>&1 \
        && deny_reason_has 'block-read-secrets'; then ok "R6 [$L] real Read|Grep command from scripts/jira denies a Read of .env"
     else bad "R6 [$L] real Read|Grep command from scripts/jira (rc=$RC out=$OUT err=$ERR)"; fi
@@ -176,14 +178,14 @@ for rn in $AVAILABLE; do
   if [ "$real_git" -ne 1 ]; then
     bad "C3 [$L] precondition: $REPO_ROOT is not a git tree (a git archive export?)"
   else
-    shell_run "$rn" "$REPO_ROOT" "$READ_CMD" "$(read_payload "$REPO_ROOT/.codex/README.md")"
-    case "$OUT" in *deny*|*'"decision":"block"'*) c3_deny=1 ;; *) c3_deny=0 ;; esac
-    if [ "$RC" -eq 0 ] && [ "$c3_deny" -eq 0 ]; then ok "C3 [$L] real Read|Grep command from the checkout top allows a harmless file"
+    shell_run "$rn" "$REPO_ROOT" "$READ_CMD" "$PAYLOAD_OK"
+    if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then ok "C3 [$L] real Read|Grep command from the checkout top allows a harmless file"
     else bad "C3 [$L] real Read|Grep command from the checkout top (rc=$RC out=$OUT err=$ERR)"; fi
   fi
 done
 
 n=0; r5_bad=0
+EVENT_CMDS="$(event_cmds)" || { bad "R5 could not read every command from .codex/hooks.json"; r5_bad=1; }
 while IFS= read -r line; do
   n=$((n+1))
   ev="${line%% *}"; cmd="${line#* }"
@@ -201,7 +203,7 @@ while IFS= read -r line; do
     bad "R5 command $n is not the $kind form of its own chain (chain: ${chain:-<none>})"; r5_bad=1
   fi
 done <<EOF
-$(event_cmds)
+$EVENT_CMDS
 EOF
 [ "$n" -gt 0 ] || { bad "R5 no command found in .codex/hooks.json"; r5_bad=1; }
 [ "$r5_bad" -eq 0 ] && ok "R5 every one of the $n commands is its own form (block, or failure exactly when --lifecycle)"
