@@ -722,7 +722,7 @@ test("R1.2 an unknown kind, a malformed kind, an unknown cadence worker and an u
   }
 });
 
-test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, the spool the 2 monitor lines and a copy of each classified one, the 6 silent lines nothing", async () => {
+test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, the spool the 2 monitor lines and a copy of each classified one bar the sign-in line, the 6 silent lines nothing", async () => {
   const replay = readFileSync(join(FIX, "replay-11-07.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { time: string; kind?: string; expect: string; text: string });
   expect(replay).toHaveLength(13);
   const real = JSON.parse(readFileSync(TABLE, "utf8"));
@@ -736,7 +736,7 @@ test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, 
   }
   const queued = operatorOutbox(r).map((m) => m.text);
   expect(queued).toHaveLength(5);
-  expect(spool(r).map((m) => m.kind)).toEqual(["cadence:vault-stall", "cadence:vm-maintain-login-himmel-claudex", "cache-health", "merge-blocked", "token-in-output", "hold-ask-operator"]);
+  expect(spool(r).map((m) => m.kind)).toEqual(["cadence:vault-stall", "cache-health", "merge-blocked", "token-in-output", "hold-ask-operator"]);
   for (const t of [...queued, ...spool(r).map((m) => m.text)]) plainWords(t);
   expect(routeLog(r)).toHaveLength(13);
   const before = JSON.parse(JSON.stringify(real));
@@ -745,7 +745,7 @@ test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, 
   const s1 = root();
   for (const l of replay) await route([...(l.kind ? ["--kind", l.kind] : []), "operator", l.text], { r: s1, table: s1Table });
   expect(operatorOutbox(s1)).toHaveLength(7);
-  expect(spool(s1)).toHaveLength(8);
+  expect(spool(s1)).toHaveLength(7);
 });
 
 test("R1.5 the cap: 900 characters of merge-blocked go out whole, over the cap and never cut; a long Do: step and chief-reply go uncut", async () => {
@@ -9640,7 +9640,13 @@ test("alerts copy C2: a salus word in the raw text blocks the copy even when the
   expect(await copyToAlerts(r, "monitor-chat-down", KG_DM, "down", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(false);
   expect(await copyToAlerts(r, "recover-failed", KG_DM, "copied", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(true);
   expect(await copyToAlerts(r, "bypass-ask", KG_DM, "reply go 4821 to launch it", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(false);
-  expect(spool(r).map((x) => x.text)).toEqual(["copied"]);
+  expect(await copyToAlerts(r, "auth-expired", KG_DM, "sign in", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(false);
+  const bare = { cap: 400, rows: [{ kind: "x-go", class: "escalate" as const, group: "go-grants" }, { kind: "x-sign", class: "escalate" as const, group: "sign-in" }, { kind: "x-err", class: "escalate" as const, group: "errors" }] };
+  const open = { table: bare, access: { allowFrom: [String(KG_DM)] } };
+  expect(await copyToAlerts(r, "x-go", KG_DM, "any text", open)).toBe(false);
+  expect(await copyToAlerts(r, "x-sign", KG_DM, "any text", open)).toBe(false);
+  expect(await copyToAlerts(r, "x-err", KG_DM, "any text", open)).toBe(true);
+  expect(spool(r).map((x) => x.text)).toEqual(["copied", "any text"]);
 });
 
 test("alerts copy C3: a copy that cannot be written never stops or changes the main send", () => kindGroups({ conf: KG_BOTH }, async (r) => {

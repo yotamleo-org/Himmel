@@ -2529,7 +2529,7 @@ export function kindChat(kind: string | undefined, chatId: number, text: string,
 
 export async function copyToAlerts(root: string, kind: string | undefined, chatId: number, text: string, deps: { table: ClassTable | null; access: Access | null }, guardText = text): Promise<boolean> {
   const row = resolveKind(deps.table, kind);
-  if (!row || row.class !== "escalate" || row.copy === false || kind === "chief-reply" || kind === "monitor-chat-down") return false;
+  if (!row || row.class !== "escalate" || row.copy === false || row.group === "go-grants" || row.group === "sign-in" || kind === "chief-reply" || kind === "monitor-chat-down") return false;
   if (chatId !== operatorChatId(deps.access) || /salus/i.test(guardText)) return false;
   try { await spoolMonitor(root, text, kind); return true; }
   catch (e) { console.error(`[chief-route] the copy to the alerts chat was not queued: ${e instanceof Error ? e.message : e}`); return false; }

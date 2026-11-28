@@ -317,7 +317,7 @@ A chat is a reply chat when its `telegram.chats` entry says `"state": "reply"` a
 - `go-grants` forwards nothing: `bypass-launchd.sh` reads `go CODE` / `no CODE` from the inbound journal, from the DM or the go-grants chat, sender = operator, not forwarded, not sent as the chat.
 - An Approve / Deny tap on an afk-sudo card in a reply chat asks for the nonce and code in the private chat, since the helper takes a code only from the DM or the sudo chat.
 
-A re-routed line keeps its console in the send receipt, so a reply in its group finds the chief. The flush writes the sent ledger, `<bridge root>/sent-ledger.jsonl`: one record per delivered message with the message id, chat, kind, console, ticket, PR and the first 1 KB of text, pruned to 14 days and 5 000 records.
+A re-routed line keeps its console in the send receipt, so a reply in its group finds the chief. The flush writes the sent ledger, `<bridge root>/sent-ledger.jsonl`: one record per delivered message with the message id, chat, kind, console, ticket, PR and the first 1 KB of text, pruned to 14 days and 5 000 records. The poller is the only process that writes it (one poller per bot token), so one in-process lock serializes its appends and its prune.
 
 ### Profiles
 

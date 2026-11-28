@@ -66,6 +66,10 @@ needs_you_chat() {
 CARD_FIELD_MAX=800
 CARD_CHUNK=3000
 
+chars_len() { printf '%s' "$1" | perl -CSD -0777 -ne 'print length($_)'; }
+chars_head() { printf '%s' "$1" | perl -CSD -0777 -ne 'BEGIN { $n = shift } print substr($_, 0, $n)' "$2"; }
+chars_chunks() { printf '%s' "$1" | perl -CSD -0777 -ne 'BEGIN { $n = shift } while (/(.{1,$n})/gs) { print "$1\0" }' "$CARD_CHUNK"; }
+
 send_card() {
     local kind=$1 id=$2 op=$3 who chief text d c to i
     local markup=() overflow=()
@@ -75,13 +79,13 @@ send_card() {
         text="AFK grant $id: approve $id <nonce> <code> → run once · deny $id <nonce> → refuse"
         d=$(first_line "${card_desc:-}")
         c=$(first_line "${card_cmd:-}")
-        if [ "${#d}" -gt "$CARD_FIELD_MAX" ]; then
-            for ((i = 0; i < ${#d}; i += CARD_CHUNK)); do overflow+=("AFK grant $id, the agent says (in full): ${d:i:CARD_CHUNK}"); done
-            d="${d:0:CARD_FIELD_MAX} ... (cut: the full text is in the messages above)"
+        if [ "$(chars_len "$d")" -gt "$CARD_FIELD_MAX" ]; then
+            while IFS= read -r -d '' i; do overflow+=("AFK grant $id, the agent says (in full): $i"); done < <(chars_chunks "$d")
+            d="$(chars_head "$d" "$CARD_FIELD_MAX") ... (cut: the full text is in the messages above)"
         fi
-        if [ "${#c}" -gt "$CARD_FIELD_MAX" ]; then
-            for ((i = 0; i < ${#c}; i += CARD_CHUNK)); do overflow+=("AFK grant $id, command (unverified, in full): \$ ${c:i:CARD_CHUNK}"); done
-            c="${c:0:CARD_FIELD_MAX} ... (cut: the full text is in the messages above)"
+        if [ "$(chars_len "$c")" -gt "$CARD_FIELD_MAX" ]; then
+            while IFS= read -r -d '' i; do overflow+=("AFK grant $id, command (unverified, in full): \$ $i"); done < <(chars_chunks "$c")
+            c="$(chars_head "$c" "$CARD_FIELD_MAX") ... (cut: the full text is in the messages above)"
         fi
         [ -n "$d" ] && text+=$'\n'"The agent says: $d"
         [ -n "$c" ] && text+=$'\n'"Command (unverified): \$ $c"

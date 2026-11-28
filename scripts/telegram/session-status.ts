@@ -15,7 +15,7 @@
 // Silent no-op: with no operator chat in access.json (the bridge is not set up),
 // runSessionEndStatus/runNotificationStatus return "skip-no-chat" WITHOUT calling
 // sendAlert. Nothing is sent unless the monitoring chat is configured
-// (TELEGRAM_MONITOR_CHAT_ID in the environment or the bridge env file).
+// (TELEGRAM_MONITOR_CHAT_ID in the bridge env file; the process env can only turn it off).
 // HIMMEL_SESSION_STATUS=0, or a TELEGRAM_GROUP_CHAT_ID set empty, turns both hooks off. A test fixture
 // (HIMMEL_TEST_FIXTURE=1 with no BRIDGE_ROOT) and a test on the station
 // (test-run-guard exit 77) never queue a line.
@@ -117,7 +117,6 @@ export function refusedHere(env: Record<string, string | undefined>, root: strin
 }
 
 async function monitorChatId(env: Record<string, string | undefined>): Promise<string> {
-  if (env.TELEGRAM_MONITOR_CHAT_ID !== undefined) return env.TELEGRAM_MONITOR_CHAT_ID;
   try {
     const { parseBridgeEnv } = await import("./poller");
     const file = env.TELEGRAM_ENV ?? join(homedir(), ".claude", "channels", "telegram", ".env");

@@ -625,8 +625,23 @@ assert_eq "the overflow goes first, as 2 + 3 follow-up messages, then the card" 
 text=$(card_text)
 assert_eq "the card itself stays under Telegram's limit" 1 "$([ "${#text}" -lt 3000 ] && echo 1 || echo 0)"
 assert_contains "the card names where the full text is" "the full text is in the messages above" "$text"
-assert_eq "the follow-ups carry the whole command, nothing lost" 1 "$(grep -c '^text=AFK grant abcdefgh, command (unverified, in full): \$ echo x\{2995\}' "$tmp/curl.args.all")"
+rebuilt() {
+    case "$1" in
+        desc) grep '^text=AFK grant abcdefgh, the agent says (in full): ' "$tmp/curl.args.all" | sed 's/^text=AFK grant abcdefgh, the agent says (in full): //' | tr -d '\n' ;;
+        cmd) grep '^text=AFK grant abcdefgh, command (unverified, in full): [$] ' "$tmp/curl.args.all" | sed 's/^text=AFK grant abcdefgh, command (unverified, in full): [$] //' | tr -d '\n' ;;
+    esac
+}
+assert_eq "the follow-ups rebuild the whole description exactly" "$HUGE" "$(rebuilt desc)"
+assert_eq "the follow-ups rebuild the whole command exactly" "echo $HUGE" "$(rebuilt cmd)"
 assert_eq "the last curl call is the card, with the Approve button" 1 "$(grep -c 'afk:approve:abcdefgh' "$tmp/curl.args")"
+MB="a$(printf 'é%.0s' $(seq 1 4000))"
+: > "$tmp/curl.args"; : > "$tmp/curl.args.all"
+card_out=$(LC_ALL=C card --card abcdefgh --operator 4242 --session S1 --desc "$MB" --cmd "echo $MB"); card_rc=$?
+assert_eq "a multi-byte description and command under LC_ALL=C: the card is still sent" 0 "$card_rc"
+assert_eq "multi-byte: every message is valid UTF-8, so no chunk cuts a character" 0 "$(grep '^text=' "$tmp/curl.args.all" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; echo $?)"
+assert_eq "multi-byte: the card text is valid UTF-8" 0 "$(card_text | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; echo $?)"
+assert_eq "multi-byte: the follow-ups rebuild the description exactly" "$MB" "$(rebuilt desc)"
+assert_eq "multi-byte: the follow-ups rebuild the command exactly" "echo $MB" "$(rebuilt cmd)"
 : > "$tmp/curl.args"
 card_out=$(card --card abcdefgh --operator 4242 --session S1 --desc $'first line\nsecond line SECONDLINE' --cmd $'echo one\necho TWOLINE'); card_rc=$?
 text=$(card_text)

@@ -6530,7 +6530,8 @@ check_c117_telegram_old_keys() {
 check_c118_sudo_chat() {
     local cfg="${HIMMEL_DOCTOR_AFK_CONFIG:-/etc/himmel/afk-sudo.json}" helper="${HIMMEL_DOCTOR_AFK_HELPER:-/usr/local/libexec/himmel/afk-sudo}" chat out n
     if [ -e "$cfg" ]; then
-        chat=$(jq -r '.notice_chat_id | if . == null then "0" elif type == "number" then tostring else "bad" end' "$cfg" 2>/dev/null) || {
+        chat=$(jq -r 'if type != "object" then error("not an object") else .notice_chat_id | if . == null then "0" elif type == "number" then tostring else "bad" end end' "$cfg" 2>/dev/null)
+        [ -n "$chat" ] || {
             emit WARN C118-sudo-chat "cannot read or parse the sudo config $cfg, so the sudo chat is unverified" "check the file is readable and valid JSON: sudoedit $cfg"
             return 0
         }
@@ -6540,7 +6541,7 @@ check_c118_sudo_chat() {
     case "$chat" in
         0) emit INFO C118-sudo-chat "no sudo chat is set (notice_chat_id in $cfg): the sudo facts card goes to your private chat"; return 0 ;;
     esac
-    if ! [[ $chat =~ ^-[1-9][0-9]{0,15}$ ]]; then
+    if ! [[ $chat =~ ^-[1-9][0-9]{0,15}$ ]] || [ "$chat" -lt -9007199254740991 ]; then
         emit WARN C118-sudo-chat "notice_chat_id in $cfg is not a JSON integer like -5333001590, so it is treated as unset and the sudo facts card goes to your private chat" "write it as a bare negative number, not a string: sudoedit $cfg"
         return 0
     fi

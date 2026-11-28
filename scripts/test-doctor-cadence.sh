@@ -294,6 +294,17 @@ rm -f "$WARN_DOWN"; : > "$SENT"
 CADENCE_ALERT_SEND_CMD="$W/send-warn-down.sh" run_cad_ok "the run after the WARN sender recovers"
 check "the next run re-sends only the WARN" 1 "$(sent_n)"
 case "$(cat "$SENT")" in "cadence:himmel-doctor|"*"C2-new"*) pass "the re-sent line is the WARN" ;; *) fail "the re-sent line is the WARN (got: $(cat "$SENT"))" ;; esac
+if [ "$(id -u)" -ne 0 ]; then
+    rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
+    doctor_out "" "C99-base"; run_cad_ok "the unreadable-baseline run's baseline"
+    before="$(cat "$STATE/alerted.tsv")"
+    doctor_out "C1-new" "C99-base C2-new"
+    : > "$WARN_DOWN"; chmod 000 "$STATE/alerted.tsv"
+    CADENCE_ALERT_SEND_CMD="$W/send-warn-down.sh" run_cad
+    check "a baseline that cannot be read makes the run exit 1" 1 "$?"
+    chmod 600 "$STATE/alerted.tsv"; rm -f "$WARN_DOWN"
+    check "a baseline read error publishes nothing: the old baseline stays" "$before" "$(cat "$STATE/alerted.tsv")"
+fi
 # the sender exits 0 on a failed send unless the caller opts in to the delivery status.
 CADENCE_ALERT_SEND_CMD="$W/send-fail.sh" CADENCE_ALERT_DEDUPE_DIR="$W/sent-rc" CADENCE_ALERT_FILE="$W/a-rc.log" bash "$P/scripts/luna/cadence-alert.sh" fail legy why /x.log 2>/dev/null
 check "a failed send exits 0 by default" 0 "$?"

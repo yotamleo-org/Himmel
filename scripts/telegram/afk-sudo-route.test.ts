@@ -1237,7 +1237,10 @@ test("noticeChatFromConfig reads only a JSON integer -[1-9][0-9]{0,15}; a string
   const read = (body: string) => { const p = join(dir, "afk-sudo.json"); writeFileSync(p, body); return noticeChatFromConfig(p); };
   expect(read('{"notice_chat_id": -5333001590}')).toBe(-5333001590);
   expect(read('{"notice_chat_id": "-5333001590"}')).toBeNull();
-  for (const bad of ["0", "5", "-0", "-5.5", "null", "true", "[]", '"x"', "-10000000000000000", "-1e3"]) expect(read(`{"notice_chat_id": ${bad}}`), bad).toBeNull();
+  for (const bad of ["0", "5", "-0", "-5.5", "null", "true", "[]", '"x"', "-10000000000000000", "-9007199254740992"]) expect(read(`{"notice_chat_id": ${bad}}`), bad).toBeNull();
+  expect(read('{"other": {"notice_chat_id": -5333001590}}')).toBeNull();
+  expect(read('{"other": {"notice_chat_id": -5333001590}, "notice_chat_id": -7}')).toBe(-7);
+  expect(read('{"notice\\u005fchat_id": -5333001590}')).toBe(-5333001590);
   expect(read("{")).toBeNull();
   expect(noticeChatFromConfig(join(dir, "absent.json"))).toBeNull();
 });

@@ -78,8 +78,12 @@ const runMain = (event: string, env: Record<string, string>) => {
   const r = mkdtempSync(join(tmpdir(), "session-status-"));
   const access = join(r, "access.json");
   writeFileSync(access, JSON.stringify({ allowFrom: ["7"] }));
+  const bridgeEnv = join(r, "bridge.env");
+  writeFileSync(bridgeEnv, "TELEGRAM_MONITOR_CHAT_ID=-1009\n");
+  const base: Record<string, string | undefined> = { ...process.env };
+  for (const k of ["HIMMEL_SESSION_STATUS", "TELEGRAM_GROUP_CHAT_ID", "TELEGRAM_MONITOR_CHAT_ID"]) delete base[k];
   const p = Bun.spawnSync(["bun", join(import.meta.dir, "session-status.ts"), event], {
-    env: { ...process.env, BRIDGE_ROOT: r, HIMMEL_TEST_FIXTURE: "1", TELEGRAM_ACCESS_PATH: access, HIMMEL_CONFIG_DIR: r, HIMMEL_JIRA_MIRROR: join(r, "mirror", "x"), TELEGRAM_MONITOR_CHAT_ID: "-1009", ...env },
+    env: { ...base, BRIDGE_ROOT: r, HIMMEL_TEST_FIXTURE: "1", TELEGRAM_ACCESS_PATH: access, HIMMEL_CONFIG_DIR: r, HIMMEL_JIRA_MIRROR: join(r, "mirror", "x"), TELEGRAM_ENV: bridgeEnv, ...env },
     stdout: "pipe", stderr: "pipe",
   });
   const f = join(r, "monitor", "outbox.jsonl");
@@ -107,9 +111,12 @@ test("main: HIMMEL_SESSION_STATUS=0 and a missing operator chat queue nothing", 
 
 test("main: with no monitoring chat anywhere, or a legacy group id set empty, nothing is queued", () => {
   const noEnvFile = join(mkdtempSync(join(tmpdir(), "session-status-")), "absent.env");
-  const unconfigured = runMain("sessionend", { TG_REPO_NAME: "himmel", TELEGRAM_ENV: noEnvFile, TELEGRAM_MONITOR_CHAT_ID: undefined as unknown as string });
+  const unconfigured = runMain("sessionend", { TG_REPO_NAME: "himmel", TELEGRAM_ENV: noEnvFile });
   expect(unconfigured.spool).toEqual([]);
   expect(unconfigured.err).toContain("no monitoring chat");
+  const procOnly = runMain("sessionend", { TG_REPO_NAME: "himmel", TELEGRAM_ENV: noEnvFile, TELEGRAM_MONITOR_CHAT_ID: "-1009" });
+  expect(procOnly.spool).toEqual([]);
+  expect(procOnly.err).toContain("no monitoring chat");
   const emptied = runMain("notification", { TG_REPO_NAME: "himmel", TELEGRAM_GROUP_CHAT_ID: "" });
   expect(emptied.spool).toEqual([]);
   expect(emptied.err).toContain("set empty");

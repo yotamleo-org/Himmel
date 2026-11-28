@@ -209,7 +209,7 @@ if want("docs"):
         if not re.search(r"^\|\s*`%s`\s*\|\s*%s\s*\|" % (re.escape(r["kind"]), re.escape(r["class"])), text, re.M):
             err("docs", "%s has no table row with class %s in the doc" % (r["kind"], r["class"]))
 
-CODE_LINE = re.compile(r"\b(?:go|no|yes|approve|deny)[ :]+[A-Za-z0-9-]*[0-9][A-Za-z0-9-]{2,}\b|\b(?:go|no|approval|pairing|one-time) code\b", re.I)
+CODE_LINE_HEURISTIC = re.compile(r"\b(?:go|no|yes|approve|deny)[ :]+[A-Za-z0-9-]*[0-9][A-Za-z0-9-]{2,}\b|\b(?:go|no|approval|pairing|one-time) code\b", re.I)
 GROUPS = ["dm", "needs-you", "errors", "go-grants", "sign-in", "spec-copy"]
 if want("groups"):
     for r in rows:
@@ -220,8 +220,8 @@ if want("groups"):
             err("groups", "%s is %s and must carry no group" % (r["kind"], r["class"]))
         if "copy" in r and r["copy"] is not False:
             err("groups", "%s: copy is either absent or false" % r["kind"])
-        if r["class"] == "escalate" and r.get("copy") is not False and CODE_LINE.search(r.get("sample", "")):
-            err("groups", "%s: its sample carries an approval code, so the row needs \"copy\": false" % r["kind"])
+        if r["class"] == "escalate" and r.get("copy") is not False and CODE_LINE_HEURISTIC.search(r.get("sample", "")):
+            err("groups", "%s: its sample carries an approval code, so the row needs \"copy\": false (a heuristic backstop; copyToAlerts itself never copies a go-grants or sign-in row)" % r["kind"])
 
 VARIABLE_SITES = {
     "scripts/handover/chief-kit/chief-wait.sh": ["hold-ask-operator", "hold-ask-stuck", "denial-stuck", "denial-page"],

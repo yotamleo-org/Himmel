@@ -288,13 +288,14 @@ cmd_run() (
     # advance the baseline only after a delivered alert; a disappeared finding
     # leaves it, so one that comes back alerts again.
     if [ "$delivered" -eq 0 ]; then
-        local merged
+        local merged src grep_rc
         merged="$(mktemp "$STATE_DIR/.keys.XXXXXX")" || { rm -f "$kf"; return 1; }
         for want in FAIL WARN; do
-            case "$failed_sevs" in
-                *" $want"*) [ ! -f "$STATE_DIR/alerted.tsv" ] || grep "^$want " "$STATE_DIR/alerted.tsv" >> "$merged" || true ;;
-                *) grep "^$want " "$kf" >> "$merged" || true ;;
-            esac
+            src="$kf"
+            case "$failed_sevs" in *" $want"*) src="$STATE_DIR/alerted.tsv" ;; esac
+            [ -f "$src" ] || continue
+            grep "^$want " "$src" >> "$merged"; grep_rc=$?
+            [ "$grep_rc" -le 1 ] || { rm -f "$merged" "$kf"; return 1; }
         done
         mv -f "$merged" "$STATE_DIR/alerted.tsv"
         rm -f "$kf"
