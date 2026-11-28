@@ -1031,6 +1031,11 @@ rm -rf "$H14"; rec12t "$H14" K judge "**NO-GO** for head \`$A12\`." 93 "$T2"
 got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: a NO-GO at an earlier head is not this rule's (auto-go's standing_nogo reads it): $got"
 rm -rf "$H14"; rec12t "$H14" K judge "**NO-GO** for head \`$B12\`." 94 "$T2"
 got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: a NO-GO for another PR does not hold this PR: $got"
+rm -rf "$H14"; rec12t "$H14" K judge "**NO-GO** for head \`$B12\`." 93 "$T2"
+rec12t "$H14" J other "**GO** for head \`$B12\`." 94 "$T3"; sign12 "$H14" J other
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a newer signed GO for another PR at the head does not supersede this PR's NO-GO: $got"
+rec12t "$H14" J mine "**GO** for head \`$B12\`." 93 "$T3"; sign12 "$H14" J mine
+got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: this PR's newer signed GO in the same qid still supersedes it: $got"
 
 if [ "$FAIL" -eq 0 ]; then
     echo "PASS: test-go-gate.sh"
