@@ -696,6 +696,11 @@ assert_eq "RED HIMMEL-10735: a forged command line cannot be drawn: the card sti
 : > "$tmp/curl.args"
 card_out=$(card --card abcdefgh --operator 4242 --session S1); card_rc=$?
 assert_absent "an older hook's card, with no description, adds no claim line" "The agent says" "$(card_text)"
+: > "$tmp/curl.args"
+card_out=$(card --card abcdefgh --operator 4242 --session S1 --desc "" --cmd ""); card_rc=$?
+assert_eq "an empty description and command: the card is still sent" 0 "$card_rc"
+assert_absent "an empty description adds no claim line" "The agent says" "$(card_text)"
+assert_absent "an empty command adds no command line" "Command (unverified)" "$(card_text)"
 card_out=$(CURL_HTTP_ERR=1 card --card abcdefgh --operator 4242 --session S1); card_rc=$?
 assert_eq "Telegram refuses the card (HTTP 400): --card exits 5" 5 "$card_rc"
 card_out=$(CURL_HTTP_ERR=1 card --notify 'one line' --operator 4242); card_rc=$?

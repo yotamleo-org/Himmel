@@ -72,6 +72,7 @@ chars_chunks() { printf '%s' "$1" | perl -CSD -0777 -ne 'BEGIN { $n = shift } wh
 
 cap_field() {
     local val=${!1} len want got=0 piece head
+    [ -n "$val" ] || return 0
     len=$(chars_len "$val") && [[ $len =~ ^[0-9]+$ ]] || return 1
     [ "$len" -gt "$CARD_FIELD_MAX" ] || return 0
     want=$(((len + CARD_CHUNK - 1) / CARD_CHUNK))
