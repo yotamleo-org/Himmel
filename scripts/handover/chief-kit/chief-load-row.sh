@@ -36,8 +36,10 @@
 #                    several files counts once when any of them already gave it. Null exactly when
 #                    wakes_waiter is above 0 and wakes_read is 0 (unknown, not zero), a line read
 #                    outside a waiter turn notwithstanding
-#   wakes_read       the waiter-notification turns after which a WAKE or DUTY line was read from an
-#                    output not read before, before the next turn: the coverage of wakes_by_kind
+#   wakes_read       the waiter-notification turns after which a WAKE or DUTY line was read from
+#                    outputs none of which was credited before, before the next turn (a read that
+#                    names an already credited output credits nothing, so the count is a lower
+#                    bound): the coverage of wakes_by_kind
 #                    and go_owed_lines, at most wakes_waiter (which also counts other background
 #                    tasks). ready_to_go_min and go_to_merge_min also use worker messages and the
 #                    chief's own go.sh calls and sends, which wakes_read does not count
@@ -250,9 +252,9 @@ def measure(file, expect):
 
     def scan(text, t, sources):
         if WAKE_LINE.search(text) or DUTY_GO_OWED.search(text):
-            if any(s not in credited for s in sources):
+            if all(s not in credited for s in sources):
                 read_episodes.add(episode)
-            credited.update(sources)
+                credited.update(sources)
         for w in WAKE_LINE.finditer(text):
             if not first_sight("W", sources, w.group(1).strip()):
                 continue

@@ -238,6 +238,21 @@ NX="$tmp/bucket-x"; mkdir -p "$NX"
 CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidx" bash "$W" --bucket "$NX" --shift S-X1 --next-shift S-X2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
 check "a reread of an older wake's output does not make the newer wake read" "$(jq -c '[.wakes_waiter, .wakes_read, .wakes_by_kind]' "$NX/chief-load.jsonl")" '[2,1,{"tick":1}]'
 
+sidy=11754aaa-0000-4000-8000-00000000000a; sid=$sidy
+{
+    printf '{"type":"custom-title","customTitle":"S-Y1","sessionId":"%s"}\n' "$sid"
+    asst 00:00:00 y1 Bash '{"command":"bash /k/chief-wait.sh"}' tw1
+    nf 00:01:00 b1 tw1
+    asst 00:01:10 y2 Bash '{"command":"cat /tmp/x/tasks/a.output"}' k1
+    res 00:01:11 k1 "WAKE tick changed=a"
+    nf 00:02:00 b2 tw1
+    asst 00:02:10 y3 Bash '{"command":"cat /tmp/x/tasks/a.output /tmp/x/tasks/b.output"}' k2
+    res 00:02:11 k2 $'WAKE tick changed=a\nWAKE tick changed=b'
+} > "$N/projects/p/$sidy.jsonl"
+NY="$tmp/bucket-y"; mkdir -p "$NY"
+CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidy" bash "$W" --bucket "$NY" --shift S-Y1 --next-shift S-Y2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
+check "a read of an old output beside a new one credits no wake, so wakes_read stays a lower bound" "$(jq -c '[.wakes_waiter, .wakes_read, .wakes_by_kind]' "$NY/chief-load.jsonl")" '[2,1,{"tick":2}]'
+
 NF="$tmp/bucket-bf"; mkdir -p "$NF"; bf="$NF/chief-load-backfill.jsonl"
 sid=$sidn; fx S-BF > "$tmp/old-chief.jsonl"
 rc=0; bash "$W" --bucket "$NF" --backfill --transcript "$tmp/old-chief.jsonl" >/dev/null 2>&1 || rc=$?
