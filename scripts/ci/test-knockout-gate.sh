@@ -135,7 +135,6 @@ while [ \"\$p\" -gt 1 ]; do
     esac
     p=\$(ps -o ppid= -p \"\$p\" | tr -d ' ')
 done
-# Outermost first: the gate must be signalled before its subshell exits.
 kill -TERM \$pids
 exit 0 # value.txt"
 commit interrupted

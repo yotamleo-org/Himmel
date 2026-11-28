@@ -713,8 +713,8 @@ import pathlib
 import sys
 
 source = pathlib.Path(sys.argv[1]).read_text()
-start_marker = "# >>> extraction lock protocol"
-end_marker = "# <<< extraction lock protocol"
+start_marker = ": extraction_lock_protocol_begin"
+end_marker = ": extraction_lock_protocol_end"
 try:
     start = source.index(start_marker)
     end = source.index(end_marker, start)

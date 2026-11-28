@@ -152,7 +152,7 @@ scripts/cr/test-impacted-suites.sh	mktemp	1
 scripts/cr/test-lane-classify.sh	errexit	1
 scripts/cr/test-ledger-append.sh	gnu-flag	2
 scripts/cr/test-ledger-append.sh	mktemp	1
-scripts/cr/test-triviality-gate.sh	errexit	3
+scripts/cr/test-triviality-gate.sh	errexit	4	the scan stopped at a here-string quoted in a deleted comment; the fourth set -e is an old finding now counted
 scripts/cr/testdata/known-findings/change1.sh	bash32	1
 scripts/cr/testdata/known-findings/change1.sh	mktemp	1
 scripts/cr/triviality-gate.sh	errexit	1

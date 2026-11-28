@@ -128,6 +128,9 @@ for s in "${suites[@]}"; do
   if line="$(entry_for "$skip_list" "$s")"; then
     reason="${line#*#}"
     entry_path="$(printf '%s' "${line%%#*}" | awk '{print $1}')"
+    if [ -r "$(dirname -- "$runner")/suite-reasons.tsv" ] && tsv_reason="$(awk -F'\t' -v p="$entry_path" '$1 == "skip" && $2 == p { print $3; f = 1; exit } END { exit !f }' "$(dirname -- "$runner")/suite-reasons.tsv")"; then
+      reason=" $tsv_reason"
+    fi
     if [[ "$entry_path" == scripts/testing/* ]]; then
       echo "$s: runs in PR CI (ci-quick claude-startup group)"
     elif grep -q 'superseded by' <<< "$reason"; then

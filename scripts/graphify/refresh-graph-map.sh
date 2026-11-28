@@ -462,7 +462,7 @@ case "$EXTRACTION_LOCK_STALE_SECONDS" in ''|*[!0-9]*) EXTRACTION_LOCK_STALE_SECO
 EXTRACTION_LOCK_HELD=0
 EXTRACTION_LOCK_TOKEN=""
 
-# >>> extraction lock protocol
+: extraction_lock_protocol_begin
 _extraction_lock_release() {
   local cur=""
   if [ "$EXTRACTION_LOCK_HELD" -eq 1 ]; then
@@ -565,7 +565,7 @@ _extraction_lock_acquire() {
     waited=$((waited + 1))
   done
 }
-# <<< extraction lock protocol
+: extraction_lock_protocol_end
 
 _promote_stage_cleanup() {
   if [ -n "$CACHE_BACKUP" ] && { [ -e "$CACHE_BACKUP" ] || [ -L "$CACHE_BACKUP" ]; }; then
@@ -724,7 +724,7 @@ _report_leftover_scratches() {
   done
 }
 
-# >>> backup prune protocol
+: backup_prune_protocol_begin
 _prune_graphify_backups() {
   local out="$1" keep="${GRAPHIFY_BACKUP_KEEP:-3}"
   local entry name pruned=0 total=0 drop idx=0
@@ -769,7 +769,7 @@ _prune_graphify_backups() {
   [ "$pruned" -gt 0 ] && echo "refresh-graph-map: pruned $pruned dated backup dir(s) under $out (kept newest $keep)" >&2
   return 0
 }
-# <<< backup prune protocol
+: backup_prune_protocol_end
 
 _corpus_root_marker() { ( cd "$CORPUS_ROOT" 2>/dev/null && pwd -P ); }
 

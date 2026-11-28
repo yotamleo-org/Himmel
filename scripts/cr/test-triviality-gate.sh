@@ -128,14 +128,6 @@ set -e
 check "$cli_out" trivial
 [ "$cli_rc" -eq 0 ] || { echo "FAIL: cli exit $cli_rc want 0"; fail=1; }
 
-# sweep across the ~64 KiB here-string deadlock band instead of
-# pinning one fixture size. `done <<< "$diff_text"` wedges MSYS bash forever
-# when the content sits between the real pipe capacity (65,536 B) and bash's
-# own switch-to-tempfile threshold (~65,670 B on this host): bash writes the
-# here-string into a pipe, and the reader is the SAME process, so nothing
-# ever drains it. That threshold is host-specific, so a single magic size is
-# vacuous elsewhere - step 5 fixtures by one body-line width (65 B) instead,
-# so at least one always lands inside the band wherever it sits.
 . "$DIR/../lib/timeout-bin.sh"
 tbin="$_TIMEOUT_BIN"
 if [ -z "$tbin" ]; then

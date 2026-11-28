@@ -395,71 +395,71 @@ SUITE_QUEUE_STALE_AFTER_CEILING=259200
 [ "$SUITE_QUEUE_STALE_AFTER" -lt "$SUITE_QUEUE_TTL" ] && SUITE_QUEUE_STALE_AFTER="$SUITE_QUEUE_TTL"
 
 SKIP_LIST="
-scripts/test-install-symmetry-vm.sh  # drives a real VM over SSH
-scripts/test-luna-upgrade-vm.sh      # drives a real (Ubuntu or Windows) VM over SSH
-scripts/test-tarball-install-vm.sh   # drives a real VM over SSH (tarball-vs-clone acceptance)
-packaging/aur/test-pkgbuild.sh       # not run in CI (needs an Arch container + a release-tarball download); the aur-package job is to un-skip it
-scripts/test-himmel-update.sh        # one case needs this station's real marketplace registration (--only marketplace vs. a throwaway HOME); the rest is hermetic and runs in scripts/test-himmel-update-check.sh
-scripts/test-himmel-update-hermes.sh  # needs the hermes runtime
-scripts/hermes/test-invoke.sh        # needs the hermes runtime
-scripts/cr/test-hermes-critic.sh     # integration: needs the hermes runtime (no keys on CI) — VM e2e covers it
-scripts/handover/test-hop.sh         # integration: needs a live 'claude' (--print relaunch) — VM e2e covers it
-scripts/handover/test-arm-resume.sh  # superseded by its two --only wrappers below, not a VM-coverage gap — per-section timing (2026-09-18) found the 2775s runtime (637/0/1) concentrated almost entirely in one section (real wall-clock wait loops); the other 91 sections (~200s) run per-PR via test-arm-resume-fast.sh and the slow section runs nightly via test-arm-resume-1879.sh (SUITE_TIER_DEFAULT extended below). This monolith stays skipped only so a bare run doesn't duplicate both wrappers' coverage; runnable individually
-scripts/luna/test-pipeline-cadence.sh  # integration: drives a live 'claude' (--settings fragment) — VM e2e covers it
-scripts/statusline/test-usage-fetch-scheduled.sh  # needs network + OAuth credential; GATE probe run manually
-scripts/testing/test-fakekey-claude-startup.sh  # needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
-scripts/testing/test-claude-mock-turn.sh  # needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
-scripts/testing/test-mock-consult-sandbox.sh  # needs the pinned claude CLI, bwrap, socat and unshare -rn; the claude-startup job in ci.yml runs it
-scripts/testing/test-mock-hook-smoke.sh  # needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
-scripts/testing/test-mock-hook-live-turn.sh  # needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
-scripts/test-plugin-test.sh          # integration: self-bootstraps a plugin's deps over npm/network — VM e2e covers it
-scripts/hooks/test-block-write-into-main-checkout-forms.sh   # quarantined, 603 s against the 600 s cap on Linux main shard 2 (run 40226871918, 3 attempts), every reached case passing; lifted when the split parts each run under 300 s on 3 consecutive main runs
+scripts/test-install-symmetry-vm.sh
+scripts/test-luna-upgrade-vm.sh
+scripts/test-tarball-install-vm.sh
+packaging/aur/test-pkgbuild.sh
+scripts/test-himmel-update.sh
+scripts/test-himmel-update-hermes.sh
+scripts/hermes/test-invoke.sh
+scripts/cr/test-hermes-critic.sh
+scripts/handover/test-hop.sh
+scripts/handover/test-arm-resume.sh
+scripts/luna/test-pipeline-cadence.sh
+scripts/statusline/test-usage-fetch-scheduled.sh
+scripts/testing/test-fakekey-claude-startup.sh
+scripts/testing/test-claude-mock-turn.sh
+scripts/testing/test-mock-consult-sandbox.sh
+scripts/testing/test-mock-hook-smoke.sh
+scripts/testing/test-mock-hook-live-turn.sh
+scripts/test-plugin-test.sh
+scripts/hooks/test-block-write-into-main-checkout-forms.sh
 "
 
 SKIP_LIST_NON_LINUX="
-scripts/vm/test-vm-clone-lib.sh              # skipped off-Linux only — exercises vm-clone.sh's slot-acquire preflight (scripts/vm/lib/vm-clone.sh:133), which requires flock (util-linux, absent from stock macOS); its own CodeRabbit-reviewed comment (PR #2206, vm-clone.sh:123-132) documents this as \"not a portability concern on THIS linux-only runner\" — VM-clone infra is Linux-only by design; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no lock runs here
-scripts/vm/test-provenance-roundtrip-dry.sh  # skipped off-Linux only — same flock/Linux-only dependency as scripts/vm/test-vm-clone-lib.sh above (scripts/vm/lib/vm-clone.sh:133); same reason as the other off-Linux skips in this list
-scripts/upstreams/test-apply-drift-bump.sh   # skipped off-Linux only — same flock/Linux-only dependency as scripts/vm/test-vm-clone-lib.sh above (scripts/vm/lib/vm-clone.sh:133); same reason as the other off-Linux skips in this list
-scripts/release/test-tarball-vs-clone.sh     # skipped off-Linux only — converge-check.sh's hook-diff walk (scripts/release/converge-check.sh:154) uses GNU find's -printf (absent from BSD/macOS find), documented there as \`# gnu-ok: only ever runs on the Linux guest\` — the tarball converge check is Linux-guest-only by design
-scripts/handover/chief-kit/test-chief-wait.sh    # skipped off-Linux only — chief-wait.sh's own \`# PLATFORM GUARD: the chief kit is Linux-only\` (chief-wait.sh:79), and this suite's bare \`timeout\` calls are marked \`# gnu-ok: Linux-only kit\` throughout — the chief kit is Linux-only by design; same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-chief-wait-b.sh  # skipped off-Linux only — part of test-chief-wait.sh above, same chief-kit Linux-only-by-design PLATFORM GUARD (chief-wait.sh:79); its bare \`timeout\` calls are marked \`# gnu-ok: Linux-only kit\`; same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-board.sh           # skipped off-Linux only — same chief-kit Linux-only-by-design PLATFORM GUARD as test-chief-wait.sh above (board.mjs:21: \"tick.sh reads pgrep, atq and the konsole launch logs\"); same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-tick.sh            # skipped off-Linux only — same chief-kit Linux-only-by-design PLATFORM GUARD as test-chief-wait.sh above (tick.sh:12-14: \"pgrep, atq, /tmp suite locks, and claudex/konsole\"); same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-tick-fields.sh     # skipped off-Linux only — second half of test-tick.sh above (split at the fails= section so neither half nears the 600 s cap), same chief-kit Linux-only-by-design PLATFORM GUARD and the same tick.sh; both halves source tick-test-fixture.sh, a helper that is not a suite; same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-tick-b.sh          # skipped off-Linux only — second part of test-tick.sh above (the rows from the lock queue-lock section on), same chief-kit Linux-only-by-design PLATFORM GUARD and the same tick.sh; it sources tick-test-fixture.sh like the other parts; same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-chief-wait-r0.sh  # skipped off-Linux only — its own header (test-chief-wait-r0.sh:25) says \"Linux-only: chief-wait.sh\"; the kit PLATFORM GUARD is chief-wait.sh:208; same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-denied-launch-alert.sh  # skipped off-Linux only — GNU \`date -u -d\` (test-denied-launch-alert.sh:38) and \`stat -c\` (:87) are both marked \`gnu-ok: Linux-only kit\`; kit PLATFORM GUARD chief-wait.sh:208; same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-vault-status.sh    # skipped off-Linux only — its own header (test-vault-status.sh:6) is \`PLATFORM GUARD: the chief kit is Linux-only\` and it drives GNU \`touch -d '50 minutes ago'\` / \`date -d\` (:43-105); same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-status-drift.sh    # skipped off-Linux only — its own header (test-status-drift.sh:14) says Linux-only (shell-only harness) and :679 uses an in-place GNU sed edit marked \`gnu-ok: Linux-only kit\`; kit PLATFORM GUARD chief-wait.sh:208; same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-live-subagents.sh  # skipped off-Linux only — its own header (test-live-subagents.sh:13) declares \`Platform guard: Linux bash 3.2+ (jq)\`; kit PLATFORM GUARD chief-wait.sh:208; same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-ops-run.sh         # skipped off-Linux only — its own header (test-ops-run.sh:18) declares \`Platform guard: Linux bash 3.2+\`; kit PLATFORM GUARD chief-wait.sh:208; same reason as the other off-Linux skips in this list
-scripts/ci/test-ci-lint-tree-gates.sh  # skipped off-Linux only — it extracts and runs the real ci.yml lint-job step (ci.yml:1273), which calls GNU tar \`--verbatim-files-from\` (bsdtar: \"Option --verbatim-files-from is not supported\"); that job is \`runs-on: ubuntu-latest\` (ci.yml:1128), so the step never runs on macOS
-scripts/handover/chief-kit/test-wrap-merged.sh     # skipped off-Linux only — its own header (test-wrap-merged.sh:26) declares \`Platform guard: Linux bash 3.2+ (fleet-manifest.sh needs the util-linux file-lock tool + jq)\`; fleet-manifest.sh:134 takes that lock, marked \`gnu-ok: Linux-only kit\` (absent from stock macOS); same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-close-wrapped-worker.sh  # skipped off-Linux only — its own header (test-close-wrapped-worker.sh:32) declares \`Platform guard: Linux bash 3.2+ (depends on /proc via claude-sessions.sh)\`, and it drives GNU \`date -d\` (:1016) and \`touch -d\` (:1030, marked \`gnu-ok: Linux-only kit\`); same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-tick-nolive.sh     # skipped off-Linux only — its own header (test-tick-nolive.sh:8) says \`PLATFORM GUARD: The chief kit is Linux-only.\` and it calls GNU \`/bin/date -d\` (:74, :119, :159, marked \`gnu-ok: Linux-only kit\`); same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-parked-on-prompt.sh  # skipped off-Linux only — its own header (test-parked-on-prompt.sh:7) says \`PLATFORM GUARD: the chief kit is Linux-only\` and :25 drives GNU \`date -u -d\` (marked \`gnu-ok: Linux-only kit\`); same reason as the other off-Linux skips in this list
-scripts/handover/test-bus-idle-waker.sh  # skipped off-Linux only — bus-idle-waker.sh types into a konsole through org.kde.konsole.Session.sendText, reads the terminal foreground group from /proc stat, and times its poll with GNU \`date +%s.%N\`; no macOS host has konsole or /proc; same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-tick-deadwin.sh    # skipped off-Linux only — its own header (test-tick-deadwin.sh:8) says \`PLATFORM GUARD: The chief kit is Linux-only.\` and it drives tick.sh and chief-wait.sh, both on the kit PLATFORM GUARD chief-wait.sh:208; same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-chief-wait-pool.sh  # skipped off-Linux only — its own header (test-chief-wait-pool.sh:13) says \`Linux-only: chief-wait.sh\`; kit PLATFORM GUARD
-scripts/hooks/test-notify-chief-on-prompt.sh  # skipped off-Linux only — its own header (test-notify-chief-on-prompt.sh:8) says \`PLATFORM GUARD: Linux-only chief-kit surface\`
-scripts/ci/test-gcp-runners.sh  # skipped off-Linux only — gcp-runners.sh:112 refuses the up verb off Linux (\`up: Linux only (the pool lock needs flock)\`, flock absent from stock macOS), so every up/create case fails there by design; run 40441833569 shard 7; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no lock runs here
-scripts/handover/chief-kit/test-chain-graph.sh  # skipped off-Linux only — its own header (test-chain-graph.sh:6) says \`PLATFORM GUARD: The chief kit is Linux-only\`, and its fixtures edit with in-place GNU \`sed -i\` (:73-88, marked \`gnu-ok: linux-only fixture\`); run 40441833569 shard 5 (S1/H2 edges read independent); same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no file is written here
-scripts/handover/chief-kit/test-station-sync.sh    # skipped off-Linux only — its own header (test-station-sync.sh:17) declares \`Platform guard: Linux bash 3.2+\`; kit PLATFORM GUARD chief-wait.sh:208; same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-chief-wait-intake.sh  # skipped off-Linux only — drives chief-wait.sh, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\` (BSD realpath has no -m, so the waiter exits 2 before it samples); its own fixtures also use an in-place GNU sed (:92, same marker); same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-chief-wait-lease.sh  # skipped off-Linux only — drives chief-wait.sh, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\`; its own fixtures also use GNU \`date -u -d\` (:36) and \`touch -d\` (:71), both marked \`gnu-ok: Linux-only kit\`; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-chief-wait-owed.sh  # skipped off-Linux only — drives chief-wait.sh, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\`, so every waiter row exits 2 off-Linux; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-chief-wait-owed-stale.sh  # skipped off-Linux only — drives chief-wait.sh, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\`, so the waiter exits 2 instead of waking; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-chief-wait-quota.sh  # skipped off-Linux only — drives chief-wait.sh, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\`; its own lock fixture (:204) also uses the util-linux lock tool, marked \`gnu-ok: Linux-only kit\`; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no lock runs here
-scripts/handover/chief-kit/test-chief-wait-resume-stale.sh  # skipped off-Linux only — drives chief-wait.sh, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\`; its own fixtures also use GNU \`date -u -d\` (:70) and \`touch -d\` (:83), marked \`gnu-ok: Linux-only suite\`; same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-orphan-pr-check.sh  # skipped off-Linux only — its waiter rows arm chief-wait.sh (test-orphan-pr-check.sh:264, marked \`gnu-ok: Linux-only kit\`), whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\` and exits 2 off-Linux; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-pr-watch.sh  # skipped off-Linux only — its header (test-pr-watch.sh:2) says \`PLATFORM GUARD: The chief kit is Linux-only\`; the first row (A0) calls fleet-manifest.sh watch, whose manifest lock (fleet-manifest.sh:193) is marked \`gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)\`, and the waiter rows hit chief-wait.sh:550 (realpath -m, same marker); same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no lock runs here
-scripts/handover/chief-kit/test-readiness.sh  # skipped off-Linux only — readiness.sh refuses off-Linux by design (readiness.sh:27: \`the chief kit is Linux-only\`, exit 2; guard stated at readiness.sh:23), so every readiness.sh call this suite makes fails there; its own sed -i (:284) and blocker_done (:34) are marked \`gnu-ok: the chief kit is Linux-only\`; same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-tick-fields-late.sh  # skipped off-Linux only — drives tick.sh, whose pool/holds snapshot launch (tick.sh:66, setsid + the util-linux lock tool) is marked \`gnu-ok: chief kit is Linux-only\`, as are its realpath -m calls (tick.sh:688, :715, :1718); its header (test-tick-fields-late.sh:2) is the kit PLATFORM GUARD; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no lock runs here
-scripts/handover/chief-kit/test-tick-parked.sh  # skipped off-Linux only — drives tick.sh, whose realpath -m calls (tick.sh:688, :715, :1718) are marked \`gnu-ok: chief kit is Linux-only\` (BSD realpath has no -m); its own fixtures call realpath -m too (:76, :78, :90, :154) to recompute the same names tick.sh derives; header (test-tick-parked.sh:2) is the kit PLATFORM GUARD; same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-tick-pool-stale.sh  # skipped off-Linux only — drives tick.sh, whose detached snapshot launch (tick.sh:66 and :3640, setsid + the util-linux lock tool) is marked \`gnu-ok: chief kit is Linux-only\` (neither exists on stock macOS); its own fixtures also use GNU \`touch -d\` (:482); same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no lock runs here
-scripts/handover/chief-kit/test-chief-wait-unclosed.sh  # skipped off-Linux only — drives tick.sh, whose leg_start_epoch reads a worker's dispatch time only through GNU \`date -d\` (tick.sh:1995, :2003) and \`stat -c\` (:2006), each marked \`gnu-ok: Linux-only kit\`, so a worker that never went LIVE reads FREE, not NOLIVE; its waiter rows arm chief-wait.sh, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\`; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-quota-no-hang.sh  # skipped off-Linux only — its chief-wait.sh rows exit 2 at inbox_fence, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\`, before the waiter samples; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-silent-go-merge.sh  # skipped off-Linux only — silent-go-merge.sh ages its files with GNU \`stat -c\` (silent-go-merge.sh:90, marked \`gnu-ok: Linux-only kit\`), and its waiter rows arm chief-wait.sh, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\`; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no path is canonicalised here
+scripts/vm/test-vm-clone-lib.sh  # prim-ok: skip-list reason text, no lock runs here
+scripts/vm/test-provenance-roundtrip-dry.sh
+scripts/upstreams/test-apply-drift-bump.sh
+scripts/release/test-tarball-vs-clone.sh
+scripts/handover/chief-kit/test-chief-wait.sh
+scripts/handover/chief-kit/test-chief-wait-b.sh
+scripts/handover/chief-kit/test-board.sh
+scripts/handover/chief-kit/test-tick.sh
+scripts/handover/chief-kit/test-tick-fields.sh
+scripts/handover/chief-kit/test-tick-b.sh
+scripts/handover/chief-kit/test-chief-wait-r0.sh
+scripts/handover/chief-kit/test-denied-launch-alert.sh
+scripts/handover/chief-kit/test-vault-status.sh
+scripts/handover/chief-kit/test-status-drift.sh
+scripts/handover/chief-kit/test-live-subagents.sh
+scripts/handover/chief-kit/test-ops-run.sh
+scripts/ci/test-ci-lint-tree-gates.sh
+scripts/handover/chief-kit/test-wrap-merged.sh
+scripts/handover/chief-kit/test-close-wrapped-worker.sh
+scripts/handover/chief-kit/test-tick-nolive.sh
+scripts/handover/chief-kit/test-parked-on-prompt.sh
+scripts/handover/test-bus-idle-waker.sh
+scripts/handover/chief-kit/test-tick-deadwin.sh
+scripts/handover/chief-kit/test-chief-wait-pool.sh
+scripts/hooks/test-notify-chief-on-prompt.sh
+scripts/ci/test-gcp-runners.sh  # prim-ok: skip-list reason text, no lock runs here
+scripts/handover/chief-kit/test-chain-graph.sh  # prim-ok: skip-list reason text, no file is written here
+scripts/handover/chief-kit/test-station-sync.sh
+scripts/handover/chief-kit/test-chief-wait-intake.sh  # prim-ok: skip-list reason text, no path is canonicalised here
+scripts/handover/chief-kit/test-chief-wait-lease.sh  # prim-ok: skip-list reason text, no path is canonicalised here
+scripts/handover/chief-kit/test-chief-wait-owed.sh  # prim-ok: skip-list reason text, no path is canonicalised here
+scripts/handover/chief-kit/test-chief-wait-owed-stale.sh  # prim-ok: skip-list reason text, no path is canonicalised here
+scripts/handover/chief-kit/test-chief-wait-quota.sh  # prim-ok: skip-list reason text, no lock runs here
+scripts/handover/chief-kit/test-chief-wait-resume-stale.sh
+scripts/handover/chief-kit/test-orphan-pr-check.sh  # prim-ok: skip-list reason text, no path is canonicalised here
+scripts/handover/chief-kit/test-pr-watch.sh  # prim-ok: skip-list reason text, no lock runs here
+scripts/handover/chief-kit/test-readiness.sh
+scripts/handover/chief-kit/test-tick-fields-late.sh  # prim-ok: skip-list reason text, no lock runs here
+scripts/handover/chief-kit/test-tick-parked.sh
+scripts/handover/chief-kit/test-tick-pool-stale.sh  # prim-ok: skip-list reason text, no lock runs here
+scripts/handover/chief-kit/test-chief-wait-unclosed.sh  # prim-ok: skip-list reason text, no path is canonicalised here
+scripts/handover/chief-kit/test-quota-no-hang.sh  # prim-ok: skip-list reason text, no path is canonicalised here
+scripts/handover/chief-kit/test-silent-go-merge.sh  # prim-ok: skip-list reason text, no path is canonicalised here
 "
 case "$(uname -s 2>/dev/null || echo unknown)" in
   Linux) ;;
@@ -471,10 +471,10 @@ SUITE_CONDITIONAL_DEFAULT=""
 SUITE_CONDITIONAL="${SUITE_CONDITIONAL:-$SUITE_CONDITIONAL_DEFAULT}"
 
 SUITE_TIER_DEFAULT="
-scripts/test-check-ci.sh  extended  # measured 559s idle 2026-08-27 (>300s rule)
-scripts/handover/test-arm-resume-identity.sh  extended  # measured 814s idle 2026-08-27, 802s repro (>300s rule)
-scripts/handover/test-arm-resume-1879.sh  extended  # measured 843s idle 2026-09-18, real wall-clock wait loops with no shortcut (>300s rule)
-scripts/handover/test-arm-resume-1879-b.sh  extended  # part 2 of the 1879 family above, same real wall-clock wait loops
+scripts/test-check-ci.sh  extended
+scripts/handover/test-arm-resume-identity.sh  extended
+scripts/handover/test-arm-resume-1879.sh  extended
+scripts/handover/test-arm-resume-1879-b.sh  extended
 "
 SUITE_TIER="${SUITE_TIER:-$SUITE_TIER_DEFAULT}"
 tier_repo_root=$(pwd -P)
@@ -528,30 +528,37 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
   Darwin) _sandbox_tool=sandbox-exec ;;
 esac
 SUITE_REQUIRE_TOOL_DEFAULT="
-scripts/lib/test-sandbox-run.sh  $_sandbox_tool  # real corpus confinement boundary
-scripts/eval/guard-corpus/test-guard-corpus.sh  $_sandbox_tool  # every replay hook runs confined
-scripts/hooks/test-block-destructive-commands-a.sh  $_sandbox_tool  # destructive-shaped fixtures are classified only behind the sandbox
-scripts/hooks/test-block-destructive-commands-b.sh  $_sandbox_tool  # destructive-shaped fixtures are classified only behind the sandbox
-scripts/hooks/test-block-destructive-commands-c.sh  $_sandbox_tool  # destructive-shaped fixtures are classified only behind the sandbox
-scripts/hooks/test-block-destructive-commands-d.sh  $_sandbox_tool  # destructive-shaped fixtures are classified only behind the sandbox
-scripts/telegram/test-phi-egress-guard-parity.sh  bun  # cross-language parity check (scripts/claude-codex vs scripts/telegram/phi-egress-guard.ts); runs wherever bun exists, loud-skips where it does not
-scripts/test-template-nostash-hooks.sh  pre-commit  # exercises the real pre-commit binary against install-nostash-hooks.sh; runs wherever pre-commit exists, loud-skips where it does not
-scripts/hooks/test-check-cr-before-push-precommit.sh  pre-commit  # real pre-push shim integration: its own guard exits 0 when pre-commit is absent, a vacuous PASS; runs wherever pre-commit exists, loud-skips where it does not
-scripts/hooks/test-check-commit-msg-precommit.sh  pre-commit  # real commit-msg shim integration: its own guard exits 0 when pre-commit is absent, a vacuous PASS; runs wherever pre-commit exists, loud-skips where it does not
-scripts/hooks/test-fork-precommit-core.sh  pre-commit  # real git commits through the fork pre-commit core: its own guard exits 0 without pre-commit, a vacuous PASS; runs wherever pre-commit exists, loud-skips where it does not
-scripts/guardrails/test-gitleaks-retired-org.sh  gitleaks  # its own guard exits 0 without the real scanner; runs wherever gitleaks exists, loud-skips where it does not
-scripts/handover/chief-kit/test-worker-doc-lock.sh  flock  # its own guard exits 0 without flock, the lock under test; runs wherever flock exists, loud-skips where it does not  # prim-ok: capability-table row naming the tool, no lock runs here
-scripts/hooks/test-check-hook-lib-suites.sh  node  # its own guard exits 0 without node; runs wherever node exists, loud-skips where it does not
-scripts/hooks/test-check-hook-file-parse.sh  jq  # its own guard exits 0 without jq; runs wherever jq exists, loud-skips where it does not
-scripts/hooks/test-crlf-boundary.sh  jq  # its own guard exits 0 without jq; runs wherever jq exists, loud-skips where it does not
-scripts/hooks/test-trigger-cr-on-pr-create.sh  jq  # its own guard exits 0 without jq; runs wherever jq exists, loud-skips where it does not
-scripts/hooks/test-trigger-cr-on-push.sh  jq  # its own guard exits 0 without jq; runs wherever jq exists, loud-skips where it does not
-scripts/lib/test-merge-block-alert.sh  jq  # its own guard exits 0 without jq; runs wherever jq exists, loud-skips where it does not
-scripts/observability/test-tool-call-census.sh  jq  # its own guard exits 0 without jq; runs wherever jq exists, loud-skips where it does not
+scripts/lib/test-sandbox-run.sh  $_sandbox_tool
+scripts/eval/guard-corpus/test-guard-corpus.sh  $_sandbox_tool
+scripts/hooks/test-block-destructive-commands-a.sh  $_sandbox_tool
+scripts/hooks/test-block-destructive-commands-b.sh  $_sandbox_tool
+scripts/hooks/test-block-destructive-commands-c.sh  $_sandbox_tool
+scripts/hooks/test-block-destructive-commands-d.sh  $_sandbox_tool
+scripts/telegram/test-phi-egress-guard-parity.sh  bun
+scripts/test-template-nostash-hooks.sh  pre-commit
+scripts/hooks/test-check-cr-before-push-precommit.sh  pre-commit
+scripts/hooks/test-check-commit-msg-precommit.sh  pre-commit
+scripts/hooks/test-fork-precommit-core.sh  pre-commit
+scripts/guardrails/test-gitleaks-retired-org.sh  gitleaks
+scripts/handover/chief-kit/test-worker-doc-lock.sh  flock  # prim-ok: capability-table row naming the tool, no lock runs here
+scripts/hooks/test-check-hook-lib-suites.sh  node
+scripts/hooks/test-check-hook-file-parse.sh  jq
+scripts/hooks/test-crlf-boundary.sh  jq
+scripts/hooks/test-trigger-cr-on-pr-create.sh  jq
+scripts/hooks/test-trigger-cr-on-push.sh  jq
+scripts/lib/test-merge-block-alert.sh  jq
+scripts/observability/test-tool-call-census.sh  jq
 "
 SUITE_REQUIRE_TOOL="${SUITE_REQUIRE_TOOL:-$SUITE_REQUIRE_TOOL_DEFAULT}"
 
 extra_skips=""
+
+SUITE_REASONS_TSV="${SUITE_REASONS_TSV:-$REPO_ROOT/scripts/ci/suite-reasons.tsv}"
+
+suite_reason() {
+  [ -r "$SUITE_REASONS_TSV" ] || return 1
+  awk -F'\t' -v t="$1" -v p="$2" '$1 == t && $2 == p { print $3; f = 1; exit } END { exit !f }' "$SUITE_REASONS_TSV"
+}
 
 suite_entry_matches() {
   case "$2" in
@@ -569,7 +576,7 @@ is_skipped() {
     _path=${_path//[[:space:]]/}
     [ -n "$_path" ] || continue
     if suite_entry_matches "$_path" "$needle"; then
-      printf '%s' "${_line#*# }"
+      printf '%s' "$(suite_reason skip "$_path" || printf '%s' "${_line#*# }")"
       return 0
     fi
   done <<EOF
@@ -640,7 +647,7 @@ tier_lookup() {
         ;;
     esac
     [ "$_path" = "$relpath" ] || { [ -n "$_alt" ] && [ "$_path" = "$_alt" ]; } || continue
-    _tier_reason=${_line#*# }
+    _tier_reason=$(suite_reason tier "$_path" || printf '%s' "${_line#*# }")
     return 0
   done <<EOF
 $SUITE_TIER
@@ -657,7 +664,7 @@ capability_lookup() {
     read -r _path _cap_tool <<< "${_line%%#*}"
     [ -n "$_path" ] || continue
     if suite_entry_matches "$_path" "$needle"; then
-      _cap_reason=${_line#*# }
+      _cap_reason=$(suite_reason tool "$_path" || printf '%s' "${_line#*# }")
       if [ "$_sandbox_tool" = sandbox-exec ] && [ "$_cap_tool" = sandbox-exec ] \
           && ! command -v sandbox-exec >/dev/null 2>&1; then
         printf 'ERROR: required Darwin sandbox-exec missing; refusing corpus suite skip\n' >&2

@@ -7,7 +7,7 @@
 A_PASS=0
 A_TOTAL=0
 
-accept_ok() { # $1 = name; $2.. = command that must succeed
+accept_ok() {
   local name="$1"; shift
   A_TOTAL=$((A_TOTAL + 1))
   if "$@" >/dev/null 2>&1; then
@@ -17,7 +17,7 @@ accept_ok() { # $1 = name; $2.. = command that must succeed
   fi
 }
 
-accept_eq() { # $1 = name; $2 = expected; $3 = actual
+accept_eq() {
   A_TOTAL=$((A_TOTAL + 1))
   if [ "$2" = "$3" ]; then
     A_PASS=$((A_PASS + 1)); echo "ok $1"
@@ -26,7 +26,7 @@ accept_eq() { # $1 = name; $2 = expected; $3 = actual
   fi
 }
 
-accept_rc() { # $1 = name; $2 = expected exit code; $3.. = command
+accept_rc() {
   local name="$1" want="$2" rc
   shift 2
   "$@" >/dev/null 2>&1; rc=$?
