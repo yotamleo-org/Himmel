@@ -212,13 +212,16 @@ assert_warning 'handover directory-rename' "$HANDOVER_DIR" 'move-renamed-dirs.sh
 assert_warning 'handover directory-rename' "$HANDOVER_DIR" 'move-renamed-dirs.sh --slice W'
 assert_warning 'renamed-names' "$SETTINGS" 'migrate-renamed-names.py --dry-run'
 SNAP_SKIP_FLEET=1 assert_unchanged 'apply: every fixture but the fleet manifests is byte-identical' "$before_others"
-if grep -Fq "renamed-names: migrated 1 fleet manifests under $HANDOVER_DIR" <<< "$out" \
-    && [ "$(jq -c '[keys_unsorted, [.workers[].label]]' "$MANIFEST")" = '[["schema","workers","watch"],["N1","N2"]]' ] \
-    && jq -e --arg k "$old_rows_key" 'has($k)' "$MANIFEST.bak-renamed-names" > /dev/null; then
-    assert_pass 'apply: the update migrates an old fleet manifest itself, rows and key order kept, the original kept as its backup'
+backups="$(sed -n "s|^renamed-names: migrated 1 fleet manifests under $HANDOVER_DIR; the originals are in ||p" <<< "$out")"
+case "$backups" in "$HOME/.himmel/state/renamed-names-backups/"?*) ;; *) backups="" ;; esac
+if [ -n "$backups" ] && [ "$(jq -c '[keys_unsorted, [.workers[].label]]' "$MANIFEST")" = '[["schema","workers","watch"],["N1","N2"]]' ] \
+    && jq -e --arg k "$old_rows_key" 'has($k)' "$backups/tester/old-chief.fleet.json" > /dev/null; then
+    assert_pass 'apply: the update migrates an old fleet manifest itself, rows and key order kept, the original kept in the state folder it names'
 else
-    assert_fail "apply: the update did not migrate the fleet manifest ($(cat "$MANIFEST"); output: $out)"
+    assert_fail "apply: the update did not migrate the fleet manifest or back it up in the state folder ($(cat "$MANIFEST"); output: $out)"
 fi
+left="$(find "$HANDOVER_DIR" -name '*renamed-names*' | head -n 3)"
+assert_eq 'apply: the migration leaves no backup or temp file under the handover root' '' "$left"
 if grep -Fq "warn: migrate-renamed-names: $LINKED: its lock is a link; skipped" <<< "$out" && jq -e --arg k "$old_rows_key" 'has($k)' "$LINKED" > /dev/null; then
     assert_pass 'apply: a manifest whose lock is a link is skipped with a warning and the update goes on'
 else

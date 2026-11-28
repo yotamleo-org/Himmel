@@ -1152,10 +1152,11 @@ report_pending_migrations() {
                 exit 0
             fi
             rc=0
-            res=$(find "$state" -name "*.fleet.json" -type f -exec python3 -I "$script" --apply {} + 2>&1) || rc=$?
+            backups="$HOME/.himmel/state/renamed-names-backups/$(date -u +%Y%m%dT%H%M%SZ)"
+            res=$(find "$state" -name "*.fleet.json" -type f -exec python3 -I "$script" --apply --backup-dir "$backups" --relative-to "$state" {} + 2>&1) || rc=$?
             printf "%s\n" "$res" | grep -F "; skipped" | sed "s/^/    warn: /"
             n=$(printf "%s\n" "$res" | grep -c "^rewrote ")
-            [ "$n" -eq 0 ] || printf "renamed-names: migrated %s fleet manifests under %s; each original is kept beside it as <manifest>.bak-renamed-names\n" "$n" "$state"
+            [ "$n" -eq 0 ] || printf "renamed-names: migrated %s fleet manifests under %s; the originals are in %s\n" "$n" "$state" "$backups"
             [ "$rc" -eq 0 ] || printf "    warn: the fleet manifest migration failed (rc %s, non-fatal); preview: find %q -name %q -type f -exec python3 -I %q --dry-run {} +\n" \
                 "$rc" "$state" "*.fleet.json" "$script"
             exit 0

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Move an install's own files to the renamed names of slice W (the console to chief, leg to worker rename).
 
-  migrate-renamed-names.py [--check | --dry-run | --apply] [--registry FILE] FILE...
+  migrate-renamed-names.py [--check | --dry-run | --apply] [--registry FILE] [--backup-dir DIR [--relative-to ROOT]] FILE...
 
 A fleet manifest (*.fleet.json) has its pre-rename worker array renamed to `workers`, rows and key order kept;
 one that already carries `workers` loses the old array, which no reader took over `workers`. --apply rewrites a
@@ -15,6 +15,9 @@ that assigns an old slice W `env` name (`NAME=` or `export NAME=`) is renamed to
   --check    print "<count>\t<file>" for each file with old names; exit 1 when any is pending.
   --dry-run  print the unified diff it would make; change nothing. (default)
   --apply    copy FILE to FILE.bak-renamed-names first, then rewrite it in place.
+  --backup-dir DIR  with --apply: copy each FILE to DIR/<FILE's path under ROOT> instead (its absolute path without
+             the leading / when it is not under ROOT, or when no --relative-to is given), so the backup stays out of
+             the tree FILE lives in.
 A missing FILE is skipped. Exit 0 done or nothing pending, 1 --check found work, 2 usage or a bad registry.
 """
 import difflib
@@ -136,20 +139,25 @@ def rewrite_env(text, envs):
 
 
 def main(argv):
-    usage = "usage: migrate-renamed-names.py [--check | --dry-run | --apply] [--registry FILE] FILE..."
+    usage = "usage: migrate-renamed-names.py [--check | --dry-run | --apply] [--registry FILE] [--backup-dir DIR [--relative-to ROOT]] FILE..."
     mode, registry, files = "dry-run", os.path.join(HERE, "..", "lib", "rename-aliases.tsv"), []
+    backup_dir, relative_to = "", ""
     it = iter(argv)
     for a in it:
         if a in ("--check", "--dry-run", "--apply"):
             mode = a[2:]
         elif a == "--registry":
             registry = next(it, "")
+        elif a == "--backup-dir":
+            backup_dir = next(it, "")
+        elif a == "--relative-to":
+            relative_to = next(it, "")
         elif a.startswith("-"):
             print(usage, file=sys.stderr)
             return 2
         else:
             files.append(a)
-    if not files:
+    if not files or (relative_to and not backup_dir):
         print(usage, file=sys.stderr)
         return 2
     try:
@@ -175,11 +183,20 @@ def main(argv):
                 except BlockingIOError:
                     print(f"migrate-renamed-names: {f}: its lock is held; skipped", file=sys.stderr)
                     continue
-            pending |= migrate_file(f, mode, paths, envs)
+            pending |= migrate_file(f, mode, paths, envs, backup_path(f, backup_dir, relative_to))
     return 1 if (mode == "check" and pending) else 0
 
 
-def migrate_file(f, mode, paths, envs):
+def backup_path(f, backup_dir, relative_to):
+    if not backup_dir:
+        return f + ".bak-renamed-names"
+    full = os.path.abspath(f)
+    root = os.path.abspath(relative_to) if relative_to else ""
+    rel = os.path.relpath(full, root) if root and os.path.commonpath([full, root]) == root else full.lstrip(os.sep)
+    return os.path.join(backup_dir, rel)
+
+
+def migrate_file(f, mode, paths, envs, backup):
     with open(f, encoding="utf-8") as fh:
         before = fh.read()
     try:
@@ -199,12 +216,13 @@ def migrate_file(f, mode, paths, envs):
     elif mode == "dry-run":
         sys.stdout.writelines(difflib.unified_diff(before.splitlines(True), after.splitlines(True), f, f + " (renamed)"))
     else:
-        shutil.copy2(f, f + ".bak-renamed-names")
+        os.makedirs(os.path.dirname(backup) or ".", exist_ok=True)
+        shutil.copy2(f, backup)
         with open(f + ".tmp-renamed-names", "w", encoding="utf-8") as fh:
             fh.write(after)
         shutil.copymode(f, f + ".tmp-renamed-names")
         os.replace(f + ".tmp-renamed-names", f)
-        print(f"rewrote {n} old names in {f} (backup {f}.bak-renamed-names)")
+        print(f"rewrote {n} old names in {f} (backup {backup})")
     return 1
 
 
