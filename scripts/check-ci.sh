@@ -1949,7 +1949,7 @@ _cr_outside_gate() {
                     return 0
                 fi
                 echo "check-ci: ${ctx}CodeRabbit's review body $_cdr_body on head $gate_head of PR #$num lists outside-diff findings the parser cannot fully read (format drift) — cannot evaluate the gate; check the PR body manually. The chief may record a disposition of each finding at this head ($_cdr_out):
-      bash scripts/handover/chief-kit/cr-disposition.sh drift $num $head0 $gate_head --body $_cdr_body --source chief --finding <fixed@<sha>|disproved|follow-up:<KEY>> [--finding ...]" >&2
+      scripts/handover/chief-kit/cr-disposition.sh drift $num $head0 $gate_head --body $_cdr_body --source chief --finding <fixed@<sha>|disproved|follow-up:<KEY>> [--finding ...]" >&2
                 exit 2
             fi
             echo "check-ci: ${ctx}CodeRabbit's review body on head $gate_head of PR #$num lists outside-diff findings the parser cannot fully read (format drift) — cannot evaluate the gate; check the PR body manually" >&2
@@ -2013,13 +2013,34 @@ _cr_drift_body() {
 }
 
 _cr_drift_ruled() {
-    local common rc=0
+    local common ledger branch row disp src attest mac want fid="cr-drift-$_cdr_body"
     _cdr_out=""
     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { _cdr_out="no git dir, so no CR ledger"; return 1; }
-    _cdr_out=$(HIMMEL_REPO="${common%/.git}" bash "$(cd "$(dirname "$0")" && pwd)/handover/chief-kit/cr-disposition.sh" \
-        drift-check "$num" "$head0" "$1" --body "$_cdr_body" 2>&1) || rc=$?
-    _cdr_out=$(printf '%s' "$_cdr_out" | tail -n 1)
-    [ "$rc" -eq 0 ]
+    ledger="$common/cr-critic-scores.jsonl"
+    [ -f "$ledger" ] || { _cdr_out="no CR ledger at $ledger"; return 1; }
+    branch=$(pr_view --json headRefName -q .headRefName 2>/dev/null) || { _cdr_out="cannot read PR #$num's head branch"; return 1; }
+    [ -n "$branch" ] || { _cdr_out="cannot read PR #$num's head branch"; return 1; }
+    row=$(LEDGER="$ledger" BRANCH="$branch" PR="$num" SHA="$head0" PH="$1" ID="$fid" AMEND_AUTH="$_CR_LEDGER_AMEND_AUTH" node -e '
+const fs=require("fs"),e=process.env;
+const rows=[];
+for(const l of fs.readFileSync(e.LEDGER,"utf8").split("\n")){ try{rows.push(JSON.parse(l))}catch{} }
+let d=null;
+for(const a of require(e.AMEND_AUTH).filterRows(rows)){
+  if(!a||a.kind!=="amend"||!a.set||typeof a.set!=="object"||typeof a.set.disposition!=="string") continue;
+  if(a.branch===e.BRANCH&&a.target_head===e.PH&&a.finding_id===e.ID&&a.pr===Number(e.PR)&&a.head===e.SHA) d=a;
+}
+if(d) console.log([d.set.disposition,d.source,(d.attest||[]).join(","),d.mac].map(x=>String(x||"-").replace(/[\t\n]/g," ")).join("\t"));
+' 2>/dev/null) || { _cdr_out="cannot read the CR ledger at $ledger"; return 1; }
+    [ -n "$row" ] || { _cdr_out="no chief drift record for PR #$num at head $head0 for the body $_cdr_body at $1"; return 1; }
+    IFS=$'\t' read -r disp src attest mac <<<"$row"
+    [ "$attest" != "-" ] || attest=""
+    case "$src" in console:*) ;; *) _cdr_out="the drift record at head $head0 is not the chief's (source '$src')"; return 1 ;; esac
+    case "$disp" in drift:?*) ;; *) _cdr_out="the drift record at head $head0 is not a drift disposition"; return 1 ;; esac
+    want=$(. "$(cd "$(dirname "$0")" && pwd)/lib/go-gate.sh" && go_msg_mac himmel-disposition-v1 "$num|$head0|$branch|$fid|$1|$disp|$src|$attest") || want=""
+    if [ -z "$want" ] || [ "$want" != "$mac" ]; then
+        _cdr_out="the chief drift record at head $head0 carries no valid mac"; return 1
+    fi
+    _cdr_out="${disp#drift:} ($src)"
 }
 
 # _cbg_note — appended to the success line when non-blocking body findings

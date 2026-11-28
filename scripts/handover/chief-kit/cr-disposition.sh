@@ -15,7 +15,6 @@
 #   cr-disposition.sh check <pr> <head-sha> [--trust-path yes|no] [--repo <owner/repo>]
 #   cr-disposition.sh drift <pr> <head-sha> <prior-head> --body <digest> --source chief \
 #       --finding fixed@<sha>|disproved|follow-up:<KEY> [--finding ...]
-#   cr-disposition.sh drift-check <pr> <head-sha> <prior-head> --body <digest>
 #
 # drift is the chief's ruling on a CodeRabbit review body at <prior-head> that
 # the parser cannot read (format drift), so no per-finding row can clear it.
@@ -26,11 +25,10 @@
 # one of its ancestors. It
 # writes a finding row cr-drift-<digest> at <prior-head> (ledger-append.sh
 # finding, a no-op when one is there) and a signed disposition row on it,
-# set.disposition = drift:<finding>,<finding>,... at <head-sha>.
-# drift-check is what check-ci runs on that drift: exit 0 when the latest such
-# row for this PR, <head-sha>, <prior-head> and <digest> carries a valid mac, a
-# chief source and well-formed findings; else exit 1 with the reason. A record
-# never carries to another head or another body.
+# set.disposition = drift:<finding>,<finding>,... at <head-sha>. check-ci
+# (_cr_drift_ruled) accepts the drift only on the latest such row for this PR,
+# <head-sha>, <prior-head> and <digest> with a valid mac and a chief source; a
+# record never carries to another head or another body.
 #
 # record appends one ledger row (through ledger-append.sh disposition) to
 # <git-common-dir>/cr-critic-scores.jsonl:
@@ -64,8 +62,6 @@
 #             read GitHub refused or that stalled past CR_DISPOSITION_GH_TIMEOUT also prints the
 #             one QUOTA-PAUSE / GH-STALL line and, on a check, leaves a quota marker),
 #             3 record or drift from a chief worker or relay.
-#             drift-check: 0 a valid chief record, 1 none (the reason on stdout), 2 usage
-#             or cannot read the head branch.
 #
 # Platform guard: POSIX bash 3.2+.
 set -u
@@ -74,20 +70,19 @@ usage() {
     echo "usage: cr-disposition.sh record <pr> <head-sha> <finding_id>@<finding_head> fix-here|follow-up:<KEY> --source judge:<qid>|chief [--attest ci-green,no-data-loss,no-weakened-guard]" >&2
     echo "       cr-disposition.sh check <pr> <head-sha> [--trust-path yes|no] [--repo <owner/repo>]" >&2
     echo "       cr-disposition.sh drift <pr> <head-sha> <prior-head> --body <digest> --source chief --finding fixed@<sha>|disproved|follow-up:<KEY> [--finding ...]" >&2
-    echo "       cr-disposition.sh drift-check <pr> <head-sha> <prior-head> --body <digest>" >&2
 }
 ATTEST_ALL="ci-green,no-data-loss,no-weakened-guard"
 DRIFT_ID=""
 
 VERB="${1:-}"; shift 2>/dev/null || true
-case "$VERB" in record|check|drift|drift-check) ;; *) usage; exit 2 ;; esac
+case "$VERB" in record|check|drift) ;; *) usage; exit 2 ;; esac
 PR="${1:-}"; SHA="${2:-}"; shift 2 2>/dev/null || { usage; exit 2; }
 case "$PR" in ''|0*|*[!0123456789]*) usage; exit 2 ;; esac
 case "$SHA" in *[!0123456789abcdef]*) usage; exit 2 ;; esac
 [ "${#SHA}" -eq 40 ] || { usage; exit 2; }
 PH=""
 case "$VERB" in
-    drift|drift-check)
+    drift)
         PH="${1:-}"; shift 2>/dev/null || true
         case "$PH" in *[!0123456789abcdef]*) usage; exit 2 ;; esac
         [ "${#PH}" -eq 40 ] && [ "$PH" != "$SHA" ] || { usage; exit 2; }
@@ -250,35 +245,6 @@ if [ "$VERB" = drift ]; then
         --id "$DRIFT_ID" --target-head "$PH" --disposition "$DISP" --source "$SRC" --attest "" \
         --pr "$PR" --mac "$MAC" || exit 2
     echo "cr-disposition: recorded $DISP for the drifted body ${DRIFT_ID#cr-drift-} at $PH on PR #$PR at $SHA ($SRC)"
-    exit 0
-fi
-
-if [ "$VERB" = drift-check ]; then
-    [ "$#" -eq 0 ] || { usage; exit 2; }
-    [ -f "$LEDGER" ] || { echo "no chief drift record: no CR ledger at $LEDGER"; exit 1; }
-    ROW=$(LEDGER="$LEDGER" BRANCH="$BRANCH" PR="$PR" SHA="$SHA" PH="$PH" ID="$DRIFT_ID" AMEND_AUTH="$ANCHOR/scripts/cr/ledger-amend-auth.js" node -e '
-const fs=require("fs"),e=process.env;
-const rows=[];
-for(const l of fs.readFileSync(e.LEDGER,"utf8").split("\n")){ try{rows.push(JSON.parse(l))}catch{} }
-let d=null;
-for(const a of require(e.AMEND_AUTH).filterRows(rows)){
-  if(!a||a.kind!=="amend"||!a.set||typeof a.set!=="object"||typeof a.set.disposition!=="string") continue;
-  if(a.branch===e.BRANCH&&a.target_head===e.PH&&a.finding_id===e.ID&&a.pr===Number(e.PR)&&a.head===e.SHA) d=a;
-}
-if(d) console.log([d.set.disposition,d.source,(d.attest||[]).join(","),d.mac].map(x=>String(x||"-").replace(/[\t\n]/g," ")).join("\t"));
-') || { echo "no chief drift record: cannot read the CR ledger at $LEDGER"; exit 1; }
-    [ -n "$ROW" ] || { echo "no chief drift record for PR #$PR at head $SHA for the body ${DRIFT_ID#cr-drift-} at $PH"; exit 1; }
-    IFS="$(printf '\t')" read -r disp src attest mac <<EOF
-$ROW
-EOF
-    [ "$attest" != "-" ] || attest=""
-    if ! want=$(disp_mac "$DRIFT_ID" "$PH" "$disp" "$src" "$attest") || [ "$want" != "$mac" ]; then
-        echo "the chief drift record at head $SHA carries no valid mac"; exit 1
-    fi
-    case "$src" in console:*) ;; *) echo "the drift record at head $SHA is not the chief's (source '$src')"; exit 1 ;; esac
-    case "$disp" in drift:*) ;; *) echo "the drift record at head $SHA is not a drift disposition"; exit 1 ;; esac
-    drift_findings_ok "${disp#drift:}" || { echo "the chief drift record at head $SHA is not valid: $DRIFT_WHY"; exit 1; }
-    echo "${disp#drift:} ($src)"
     exit 0
 fi
 
