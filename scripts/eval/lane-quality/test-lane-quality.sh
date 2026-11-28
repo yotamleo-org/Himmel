@@ -15,6 +15,7 @@ set -u
 export HIMMEL_BILLED_OK=1   # stubbed claude/codex only; the guarded script refuses a bare run
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RUN="$HERE/run.sh"
+. "$HERE/../../lib/timeout-bin.sh"
 REAL_REPO="$(cd "$HERE/../../.." && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/lane-quality-test.XXXXXX")" || { echo "test-lane-quality: mktemp -d failed" >&2; exit 1; }
 trap 'git -C "$TMP/repo" worktree prune >/dev/null 2>&1; rm -rf "$TMP"' EXIT
@@ -304,9 +305,9 @@ check "the killed sweep's reservation still counts: a later sweep is capped at w
 fresh; rm -f "$TMP/hold.ready" "$TMP/hold.go"; mkfifo "$TMP/hold.ready" "$TMP/hold.go"
 ( LQ_FAKE_HOLD="$TMP/hold" grant_run "$TMP/out-g7" --max-usd 1.5 --tasks cr-fix >"$TMP/g7.log" 2>&1 ) &
 first=$!
-timeout 20 cat "$TMP/hold.ready" >/dev/null
+${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} cat "$TMP/hold.ready" >/dev/null
 grant_run "$TMP/out-g7b" --max-usd 1 --tasks cr-fix >"$TMP/g7b.log" 2>&1; rc2=$?
-timeout 10 bash -c 'printf "go\n" >"$1"' _ "$TMP/hold.go"
+${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash -c 'printf "go\n" >"$1"' _ "$TMP/hold.go"
 wait "$first"; rc1=$?
 check "a second sweep started while the first holds its reservation is refused" '[ "$rc2" -eq 64 ] && grep -q "leaves" "$TMP/g7b.log" && [ "$rc1" -eq 0 ] && [ "$(wc -l <"$TMP/out-g7/runs.jsonl" | tr -d " ")" = 1 ]'
 fresh

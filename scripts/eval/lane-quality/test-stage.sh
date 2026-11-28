@@ -17,6 +17,7 @@
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STAGE="$HERE/stage.sh"
+. "$HERE/../../lib/timeout-bin.sh"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/stage-test.XXXXXX")" || { echo "test-stage: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
@@ -166,10 +167,10 @@ printf 'many-1 claude-sonnet-5-5 hold\n' >"$TMP/ov6d"
 FIRST_LOG="$LOG"; FIRST_OUT="$OUT"
 ( FAKE_HOLD="$TMP/hold" FAKE_OVERRIDE="$TMP/ov6d" FAKE_COST_SONNET=1 FAKE_COST_OPUS=3 stage 1 3 6.5 >"$TMP/s6d.out" 2>&1 ) &
 first=$!
-timeout 20 cat "$TMP/hold.ready" >/dev/null
+${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} cat "$TMP/hold.ready" >/dev/null
 LOG="$TMP/calls-second.log"; : >"$LOG"; OUT="$TMP/out-second"
 FAKE_COST_SONNET=1 FAKE_COST_OPUS=3 stage 1 3 6.5 >"$TMP/s6e.out" 2>&1; rc2=$?
-timeout 10 bash -c 'printf "go\n" >"$1"' _ "$TMP/hold.go"
+${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash -c 'printf "go\n" >"$1"' _ "$TMP/hold.go"
 wait "$first"; rc1=$?
 check "a second stage started while the first holds its reservation is refused, no call made" '[ "$rc2" -eq 3 ] && [ ! -s "$LOG" ] && last "$TMP/s6e.out" | grep -q "^partial budget"'
 check "the first stage, released, finishes its task and stops partial at the rest" '[ "$rc1" -eq 3 ] && [ "$(wc -l <"$FIRST_LOG" | tr -d " ")" = 2 ]'
