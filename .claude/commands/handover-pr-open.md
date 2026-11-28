@@ -1,7 +1,7 @@
 ---
 description: Open or update the current handover branch's PR.
 disable-model-invocation: true
-argument-hint: [--dry-run] [--base <branch>]
+argument-hint: "[--dry-run] [--base <branch>]"
 ---
 
 Opens a new PR (or updates an existing one) for the current handover branch.

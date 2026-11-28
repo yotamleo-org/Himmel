@@ -11,11 +11,19 @@ YAML document, and reports a description that:
   - is a plain scalar read shorter than
     it is written (` #` starts a comment) -> [desc-truncated]
 
+For a PATH whose basename is not SKILL.md (a command file) it then parses the
+whole frontmatter block as YAML and reports one that does not parse, does not
+parse to a mapping (an unquoted `argument-hint: [--a] [--b]` is the usual
+break), or opens with --- and never closes -> [frontmatter-yaml-error]. A
+description that already failed to parse is reported once, as
+[desc-yaml-error], not again here.
+
 Output: one finding per line, `<argv index>\\t<tag>\\t<message>` (the index, not
 the path, names the file: a path may hold a TAB). Messages hold no TAB or
 newline. Exit 0 (with or without findings), 3 when `import yaml` fails, 2 on a
 usage error. Any other failure is an uncaught exception, so a non-zero exit.
 """
+import os
 import sys
 
 try:
@@ -50,12 +58,49 @@ def one_line(text):
     return " ".join(str(text).split())
 
 
+def header_block(lines):
+    if not lines or lines[0].rstrip() != "---":
+        return None
+    for i in range(1, len(lines)):
+        if lines[i].rstrip() == "---":
+            return "\n".join(lines[1:i]) + "\n"
+    return False
+
+
+def header_findings(lines):
+    block = header_block(lines)
+    if block is None:
+        return []
+    if block is False:
+        return [("[frontmatter-yaml-error]",
+                 "frontmatter opens with --- but has no closing --- line")]
+    try:
+        doc = yaml.safe_load(block)
+    except yaml.YAMLError as exc:
+        first = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+        mark = getattr(exc, "problem_mark", None)
+        where = " at line %d" % (mark.line + 2) if mark is not None else ""
+        return [("[frontmatter-yaml-error]",
+                 "frontmatter does not parse as YAML%s (%s) — quote the value" % (where, one_line(first)))]
+    if not isinstance(doc, dict) and block.strip():
+        return [("[frontmatter-yaml-error]",
+                 "frontmatter parses as %s, not a key: value mapping" % type(doc).__name__)]
+    return []
+
+
 def check(path):
     with open(path, encoding="utf-8", errors="replace") as fh:
         lines = fh.read().splitlines()
     found = description_block(lines)
-    if found is None:
-        return []
+    desc = [] if found is None else description_findings(found)
+    if any(tag == "[desc-yaml-error]" for tag, _ in desc):
+        return desc
+    if os.path.basename(path) != "SKILL.md":
+        desc += header_findings(lines)
+    return desc
+
+
+def description_findings(found):
     key_value, continuation, block = found
     try:
         doc = yaml.safe_load(block)
