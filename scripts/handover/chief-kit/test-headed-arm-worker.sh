@@ -1668,13 +1668,19 @@ check "cache-ttl: settings JSON carries a Stop hook running guard-worker-cache-t
 # `cat "$PROFILE_CONTRACT"` double-quoting (a single quote does NOT: double
 # quotes tolerate an embedded single quote) - so executing the generated
 # command with an unescaped path would misparse rather than `cat` the file.
+fixture12k="$tmp/fixture-brief-12k.md"
+{ sed '/^## Results/,$d' "$fixture17b"; i=2; while [ "$i" -le 140 ]; do
+    printf '%d. Contract clause %d: keep the head at the pinned sha, carry every ruling whole, run the named suites.\n' "$i" "$i"; i=$((i+1)); done
+  printf '\n## Results (newest at the bottom)\n'; } > "$fixture12k"
+check "compact-hook exec: the brief's contract is over 10 KB" "$([ "$(sed '/^## Results/,$d' "$fixture12k" | wc -c)" -gt 10240 ] && echo yes)" "yes"
+check "compact-hook control: 17b-3's brief is under 10 KB" "$([ "$(wc -c < "$fixture17b")" -lt 10240 ] && echo yes)" "yes"
 d17b4="$tmp/c17b4\"q"; mk_launch_stubs "$d17b4" "PROJ-9999-hookq"; restore_konsole "$d17b4"; mkdir -p "$tmp/repo17b4"
 rc=0
 HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
 HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" XDG_RUNTIME_DIR="$xdg17b" \
 KONSOLE_CMD="$d17b4/konsole" PGREP_CMD="$d17b4/pgrep" \
 WORKER_SESSION_REPO="$tmp/repo17b4" HEADED_ARM_LOCK_DIR="$d17b4/locks" HEADED_ARM_PROC="$d17b4/proc" \
-  bash "$SCRIPT" --profile worker-impl "PROJ-9999-hookq" "$fixture17b" "$d17b4/signal-never" "$PAST" "$d17b4/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+  bash "$SCRIPT" --profile worker-impl "PROJ-9999-hookq" "$fixture12k" "$d17b4/signal-never" "$PAST" "$d17b4/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
 wait_record "$d17b4" || true
 check "compact-hook exec: full launch exit 0 (log dir has a shell-special quote)" "$rc" "0"
 
