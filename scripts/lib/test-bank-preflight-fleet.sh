@@ -27,6 +27,8 @@ W="$(mktemp -d -t bank-preflight-fleet.XXXXXX)" || { echo "FAIL - could not crea
 if [ -z "$W" ] || [ ! -d "$W" ]; then echo "FAIL - mktemp returned an empty/invalid scratch dir" >&2; exit 1; fi
 trap 'rm -rf "$W"' EXIT
 NOW="$(date +%s)"
+unset FLEET_LAUNCH_WORKER_INTENT FLEET_LAUNCH_ATTEMPT FLEET_LAUNCH_DOC FLEET_LAUNCH_MANIFEST \
+  HIMMEL_CONSOLE_LEG WORKER_SESSION_PROFILE WORKER_SESSION_DOC WORKER_SESSION_ATTEMPT_ID
 
 # hermetic identity so the cache fixture below matches the
 # current session -- this suite is about the reservation race, not identity.
