@@ -1222,7 +1222,8 @@ else if (a[0] === 'release' && a[1] === 'bucket-check') for (const k of a.slice(
 else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
 NNEOF
 fx_brief '# '"$KP"'-9640 — a bypass fixture' > "$tmp/needs-doc.md"
-rc=0; needs_out="$(NEEDS_GOLDEN="$HERE/../../jira/src/release/fixtures/bypass-needs-spec.line" BRIEF_LINT_JIRA_CLI="$tmp/needs-jira/index.js" door_run "$tmp/needs-doc.md")" || rc=$?
+sed "s/ACME-/$KP-/g" "$HERE/../../jira/src/release/fixtures/bypass-needs-spec.line" > "$tmp/golden.line"
+rc=0; needs_out="$(NEEDS_GOLDEN="$tmp/golden.line" BRIEF_LINT_JIRA_CLI="$tmp/needs-jira/index.js" door_run "$tmp/needs-doc.md")" || rc=$?
 check "9564-a a BYPASS-NEEDS-SPEC brief is refused at launch (exit 2)" "$rc" "2"
 contains "9564-b ... the refusal is relayed as 'refusing launch:'" "$needs_out" "refusing launch:"
 contains "9564-c ... and names the missing record" "$needs_out" "no spec-review record"
