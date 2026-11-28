@@ -72,7 +72,7 @@ stage() {
     --grant-file "$GRANT" --grant-bucket "$TMP/bucket" --out "$OUT" \
     --timeout many-file=300 --timeout spec-backed=600 --timeout bug-fix=900 --timeout ordinary=1200 "$@"
 }
-last() { tail -n 1 "$1"; }
+last() { tail -n 1; }
 tasks_called() { awk '{for (i = 1; i <= NF; i++) if ($i == "--tasks") print $(i + 1)}' "$LOG" | tr '\n' ' '; }
 caps_called() { awk '{for (i = 1; i <= NF; i++) if ($i == "--max-usd") print $(i + 1)}' "$LOG" | tr '\n' ' '; }
 sum_spent() { jq -s 'reduce .[] as $r ({}; .[$r.id] = $r.usd) | add // 0' "$SPEND"; }
@@ -80,7 +80,7 @@ sum_spent() { jq -s 'reduce .[] as $r ({}; .[$r.id] = $r.usd) | add // 0' "$SPEN
 echo "1. the calls: api lane only, no judge, both cells back to back, the classes in turn"
 new_stage 1000
 FAKE_COST_SONNET=1 FAKE_COST_OPUS=1 stage 1 1 100 >"$TMP/s1.out" 2>&1; rc=$?
-check "a stage that runs out of tasks ends complete, exit 0" '[ "$rc" -eq 0 ] && [ "$(last "$TMP/s1.out")" = complete ]'
+check "a stage that runs out of tasks ends complete, exit 0" '[ "$rc" -eq 0 ] && [ "$(last <"$TMP/s1.out")" = complete ]'
 check "every call is one cell of one task: 16 calls, each --lane api and --no-judge" '[ "$(wc -l <"$LOG" | tr -d " ")" = 16 ] && [ "$(grep -c -- "--lane api " "$LOG")" = 16 ] && [ "$(grep -c -- "--no-judge" "$LOG")" = 16 ] && nogrep -q -- "--lane native\|--lane openrouter\|--lane claudex\|--judge-model" "$LOG"'
 check "the classes are taken in turn, both cells of a task back to back" '[ "$(tasks_called)" = "many-1 many-1 spec-1 spec-1 bug-1 bug-1 ord-1 ord-1 many-2 many-2 spec-2 spec-2 bug-2 bug-2 ord-2 ord-2 " ]'
 check "within a task the first cell is Sonnet and the second Opus" '[ "$(awk "{for (i = 1; i <= NF; i++) if (\$i == \"--model\") print \$(i + 1)}" "$LOG" | head -4 | tr "\n" " ")" = "claude-sonnet-5-5 claude-opus-5-5 claude-sonnet-5-5 claude-opus-5-5 " ]'
@@ -93,29 +93,29 @@ echo "2. whole tasks only at the cap"
 new_stage 1000
 FAKE_COST_SONNET=1 FAKE_COST_OPUS=1 stage 1 1 5 >"$TMP/s2.out" 2>&1; rc=$?
 check "a stage that reaches the cap leaves two whole tasks, four calls, and ends partial" '[ "$(wc -l <"$LOG" | tr -d " ")" = 4 ] && [ "$(tasks_called)" = "many-1 many-1 spec-1 spec-1 " ]'
-check "the stopped stage says partial and why, and exits 3" '[ "$rc" -eq 3 ] && last "$TMP/s2.out" | grep -q "^partial budget" '
+check "the stopped stage says partial and why, and exits 3" '[ "$rc" -eq 3 ] && last <"$TMP/s2.out" | grep -q "^partial budget" '
 check "a stopped stage never ends complete" 'nogrep -qx complete "$TMP/s2.out"'
 new_stage 1000
 FAKE_COST_SONNET=1 FAKE_COST_OPUS=1 stage 1 1 1 >"$TMP/s2b.out" 2>&1; rc=$?
-check "a cap under twice the dearest quote starts nothing" '[ "$rc" -eq 3 ] && [ ! -s "$LOG" ] && last "$TMP/s2b.out" | grep -q "^partial budget"'
+check "a cap under twice the dearest quote starts nothing" '[ "$rc" -eq 3 ] && [ ! -s "$LOG" ] && last <"$TMP/s2b.out" | grep -q "^partial budget"'
 
 echo "3. the price probe"
 new_stage 1000
 FAKE_COST_SONNET=1.3 FAKE_COST_OPUS=1.3 stage 1 1 100 >"$TMP/s3.out" 2>&1; rc=$?
-check "a cell at 1.3 times its quote stops the stage after the third task, six calls" '[ "$rc" -eq 3 ] && [ "$(wc -l <"$LOG" | tr -d " ")" = 6 ] && last "$TMP/s3.out" | grep -q "^partial price probe"'
+check "a cell at 1.3 times its quote stops the stage after the third task, six calls" '[ "$rc" -eq 3 ] && [ "$(wc -l <"$LOG" | tr -d " ")" = 6 ] && last <"$TMP/s3.out" | grep -q "^partial price probe"'
 new_stage 1000
 FAKE_COST_SONNET=1.1 FAKE_COST_OPUS=1.1 stage 1 1 100 >"$TMP/s3b.out" 2>&1; rc=$?
-check "a cell at 1.1 times its quote goes on to the end" '[ "$rc" -eq 0 ] && [ "$(wc -l <"$LOG" | tr -d " ")" = 16 ] && [ "$(last "$TMP/s3b.out")" = complete ]'
+check "a cell at 1.1 times its quote goes on to the end" '[ "$rc" -eq 0 ] && [ "$(wc -l <"$LOG" | tr -d " ")" = 16 ] && [ "$(last <"$TMP/s3b.out")" = complete ]'
 new_stage 1000
 printf 'bug-1 claude-sonnet-5-5 1.3\n' >"$TMP/ov3"
 FAKE_OVERRIDE="$TMP/ov3" FAKE_COST_SONNET=1 FAKE_COST_OPUS=1 stage 1 1 100 >"$TMP/s3c.out" 2>&1; rc=$?
-check "the probe judges the mean of a cell over the three tasks, not one run" '[ "$rc" -eq 0 ] && [ "$(last "$TMP/s3c.out")" = complete ]'
+check "the probe judges the mean of a cell over the three tasks, not one run" '[ "$rc" -eq 0 ] && [ "$(last <"$TMP/s3c.out")" = complete ]'
 
 echo "4. a timed-out call is an outcome"
 new_stage 1000
 printf 'spec-2 claude-opus-5-5 timeout\n' >"$TMP/ov4"
 FAKE_OVERRIDE="$TMP/ov4" FAKE_COST_SONNET=1 FAKE_COST_OPUS=1 stage 1 1 100 >"$TMP/s4.out" 2>&1; rc=$?
-check "the stage goes on after a timeout and ends complete" '[ "$rc" -eq 0 ] && [ "$(last "$TMP/s4.out")" = complete ] && [ "$(wc -l <"$LOG" | tr -d " ")" = 16 ]'
+check "the stage goes on after a timeout and ends complete" '[ "$rc" -eq 0 ] && [ "$(last <"$TMP/s4.out")" = complete ] && [ "$(wc -l <"$LOG" | tr -d " ")" = 16 ]'
 check "the timed-out run is recorded as timeout with the budget it reserved as its cost" 'jq -s -e "map(select(.event == \"run\" and .task == \"spec-2\" and .cell == \"$O\")) | length == 1 and .[0].status == \"timeout\" and .[0].cost_usd == 2" "$OUT/stage.jsonl" >/dev/null'
 check "the spend file counts the timed-out call at its reserved budget" 'jq -s -e "map(select(.state == \"timeout\")) | length == 1 and .[0].usd == 2" "$SPEND" >/dev/null'
 
@@ -136,15 +136,15 @@ echo "6. the grant's spend file bounds every stage under it"
 new_stage 10 7
 FAKE_COST_SONNET=1 FAKE_COST_OPUS=1 stage 1 1 100 >"$TMP/s6.out" 2>&1; rc=$?
 check "a second stage into a new folder, under a grant that already holds spend, is capped at the rest" '[ "$(caps_called | awk "{print \$1 + 0}")" = 2 ] && [ "$(sum_spent | awk "{print \$1 + 0}")" -le 10 ]'
-check "and it stops partial when what is left is under twice the dearest run" '[ "$rc" -eq 3 ] && [ "$(wc -l <"$LOG" | tr -d " ")" = 2 ] && last "$TMP/s6.out" | grep -q "^partial budget"'
+check "and it stops partial when what is left is under twice the dearest run" '[ "$rc" -eq 3 ] && [ "$(wc -l <"$LOG" | tr -d " ")" = 2 ] && last <"$TMP/s6.out" | grep -q "^partial budget"'
 new_stage 6
 printf 'many-1 claude-sonnet-5-5 die\n' >"$TMP/ov6"
 FAKE_OVERRIDE="$TMP/ov6" FAKE_COST_SONNET=3 FAKE_COST_OPUS=3 stage 3 3 100 >"$TMP/s6b.out" 2>&1; rc=$?
-check "a launcher killed mid-call ends the stage partial and its reservation stays on the spend file" '[ "$rc" -eq 3 ] && last "$TMP/s6b.out" | grep -q "^partial " && [ "$(jq -s "map(select(.state == \"reserved\")) | length" "$SPEND")" = 1 ] && [ "$(sum_spent | awk "{print \$1 + 0}")" = 6 ]'
+check "a launcher killed mid-call ends the stage partial and its reservation stays on the spend file" '[ "$rc" -eq 3 ] && last <"$TMP/s6b.out" | grep -q "^partial " && [ "$(jq -s "map(select(.state == \"reserved\")) | length" "$SPEND")" = 1 ] && [ "$(sum_spent | awk "{print \$1 + 0}")" = 6 ]'
 OUT1="$OUT"; GRANT1="$GRANT"
 LOG="$TMP/calls-after-kill.log"; : >"$LOG"; OUT="$TMP/out-after-kill"
 FAKE_COST_SONNET=1 FAKE_COST_OPUS=1 stage 1 1 100 >"$TMP/s6c.out" 2>&1; rc=$?
-check "the killed call's reservation still counts: a second stage is refused, no call made, when nothing is left" '[ "$rc" -eq 3 ] && [ ! -s "$LOG" ] && last "$TMP/s6c.out" | grep -q "^partial budget"'
+check "the killed call's reservation still counts: a second stage is refused, no call made, when nothing is left" '[ "$rc" -eq 3 ] && [ ! -s "$LOG" ] && last <"$TMP/s6c.out" | grep -q "^partial budget"'
 new_stage 6.5
 mkfifo "$TMP/hold.ready" "$TMP/hold.go"
 printf 'many-1 claude-sonnet-5-5 hold\n' >"$TMP/ov6d"
@@ -156,7 +156,7 @@ LOG="$TMP/calls-second.log"; : >"$LOG"; OUT="$TMP/out-second"
 FAKE_COST_SONNET=1 FAKE_COST_OPUS=3 stage 1 3 6.5 >"$TMP/s6e.out" 2>&1; rc2=$?
 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash -c 'printf "go\n" >"$1"' _ "$TMP/hold.go"
 wait "$first"; rc1=$?
-check "a second stage started while the first holds its reservation is refused, no call made" '[ "$rc2" -eq 3 ] && [ ! -s "$LOG" ] && last "$TMP/s6e.out" | grep -q "^partial budget"'
+check "a second stage started while the first holds its reservation is refused, no call made" '[ "$rc2" -eq 3 ] && [ ! -s "$LOG" ] && last <"$TMP/s6e.out" | grep -q "^partial budget"'
 check "the first stage, released, finishes its task and stops partial at the rest" '[ "$rc1" -eq 3 ] && [ "$(wc -l <"$FIRST_LOG" | tr -d " ")" = 2 ]'
 
 echo "7. refusals before any call"
@@ -188,7 +188,7 @@ LQ_STAGE_RUN="$TMP/fake-run.sh" LQ_STAGE_TASKS="$TMP/tasks" FAKE_LOG="$LOG" bash
 check "two cells that share a folder name are refused with exit 64 and no call" '[ "$rc" -eq 64 ] && grep -q "folder name" "$TMP/s7f.out" && [ ! -s "$LOG" ]'
 new_stage 1000 -5
 FAKE_COST_SONNET=1 FAKE_COST_OPUS=1 stage 1 1 100 >"$TMP/s7g.out" 2>&1; rc=$?
-check "a spend file with a negative amount stops the stage partial before any call" '[ "$rc" -eq 3 ] && [ ! -s "$LOG" ] && last "$TMP/s7g.out" | grep -q "^partial the spend file is unreadable"'
+check "a spend file with a negative amount stops the stage partial before any call" '[ "$rc" -eq 3 ] && [ ! -s "$LOG" ] && last <"$TMP/s7g.out" | grep -q "^partial the spend file is unreadable"'
 
 echo "8. the remaining budget rounds down to the cent"
 new_stage 1000
