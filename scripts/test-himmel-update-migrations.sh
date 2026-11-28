@@ -50,6 +50,7 @@ esac
 snapshot() {
     python3 -I - "$HANDOVER_DIR" "$LUNA_VAULT_PATH" "$ROOT/.env" "$SETTINGS" <<'PY'
 import hashlib, os, sys
+skip_fleet = os.environ.get('SNAP_SKIP_FLEET') == '1'
 for root in sys.argv[1:]:
     if os.path.isfile(root):
         with open(root, 'rb') as f:
@@ -59,6 +60,8 @@ for root in sys.argv[1:]:
         dirs.sort()
         print(os.path.relpath(base, root), 'directory')
         for name in sorted(files):
+            if skip_fleet and '.fleet.json' in name:
+                continue
             p = os.path.join(base, name)
             with open(p, 'rb') as f:
                 print(os.path.relpath(p, root), hashlib.sha256(f.read()).hexdigest())
@@ -89,6 +92,7 @@ assert_unchanged() {
 }
 
 before="$(snapshot)" || exit 1
+before_others="$(SNAP_SKIP_FLEET=1 snapshot)" || exit 1
 run_check
 assert_eq 'check: exits successfully' 0 "$rc"
 assert_warning handover "$HANDOVER_DIR" 'migrate-v1-to-v2.sh'
@@ -145,6 +149,16 @@ else
     assert_fail "renamed-names: --apply rewrote a manifest through a linked lock ($link_out)"
 fi
 rm -f "$manifest_copy.lock"
+held_out="$(python3 -I -c 'import fcntl, subprocess, sys
+with open(sys.argv[1] + ".lock", "a") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    r = subprocess.run([sys.executable, "-I", sys.argv[2], "--apply", sys.argv[1]], capture_output=True, text=True)
+print(r.returncode, r.stderr)' "$manifest_copy" "$migrator" 2>&1)"
+if jq -e --arg k "$old_rows_key" 'has($k)' "$manifest_copy" > /dev/null && grep -Fq 'its lock is held; skipped' <<< "$held_out"; then
+    assert_pass 'renamed-names: --apply skips, with a warning, a manifest whose lock another writer holds'
+else
+    assert_fail "renamed-names: --apply did not skip a manifest under a held lock ($held_out)"
+fi
 
 other_settings="$TMP/settings-other-project.json"
 own_root="$(cd "$ROOT" && pwd -P)"
@@ -185,6 +199,10 @@ if [ "$fail" -eq 0 ]; then
     assert_unchanged 'printed previews: fixture trees byte-identical' "$before"
 fi
 
+LINKED="$HANDOVER_DIR/tester/linked.fleet.json"
+printf '{"schema":1,"%s":[{"doc":"/w/c.md","label":"N3"}]}\n' "$old_rows_key" > "$LINKED"
+: > "$TMP/linked-target.lock"
+ln -s "$TMP/linked-target.lock" "$LINKED.lock"
 rc=0
 out="$(bash "$ROOT/scripts/himmel-update.sh" 2>&1)" || rc=$?
 assert_eq 'apply: updater succeeds' 0 "$rc"
@@ -193,7 +211,32 @@ assert_warning clip-lifecycle "$LUNA_VAULT_PATH" 'migrate-clip-lifecycle.mjs'
 assert_warning 'handover directory-rename' "$HANDOVER_DIR" 'move-renamed-dirs.sh --slice M'
 assert_warning 'handover directory-rename' "$HANDOVER_DIR" 'move-renamed-dirs.sh --slice W'
 assert_warning 'renamed-names' "$SETTINGS" 'migrate-renamed-names.py --dry-run'
-assert_unchanged 'apply: fixture trees and files byte-identical' "$before"
+SNAP_SKIP_FLEET=1 assert_unchanged 'apply: every fixture but the fleet manifests is byte-identical' "$before_others"
+backups="$(sed -n "s|^renamed-names: migrated 1 fleet manifests under $HANDOVER_DIR; the originals are in ||p" <<< "$out")"
+case "$backups" in "$HOME/.himmel/state/renamed-names-backups/"?*) ;; *) backups="" ;; esac
+if [ -n "$backups" ] && [ "$(jq -c '[keys_unsorted, [.workers[].label]]' "$MANIFEST")" = '[["schema","workers","watch"],["N1","N2"]]' ] \
+    && jq -e --arg k "$old_rows_key" 'has($k)' "$backups/tester/old-chief.fleet.json" > /dev/null; then
+    assert_pass 'apply: the update migrates an old fleet manifest itself, rows and key order kept, the original kept in the state folder it names'
+else
+    assert_fail "apply: the update did not migrate the fleet manifest or back it up in the state folder ($(cat "$MANIFEST"); output: $out)"
+fi
+left="$(find "$HANDOVER_DIR" -name '*renamed-names*' | head -n 3)"
+assert_eq 'apply: the migration leaves no backup or temp file under the handover root' '' "$left"
+if grep -Fq "warn: migrate-renamed-names: $LINKED: its lock is a link; skipped" <<< "$out" && jq -e --arg k "$old_rows_key" 'has($k)' "$LINKED" > /dev/null; then
+    assert_pass 'apply: a manifest whose lock is a link is skipped with a warning and the update goes on'
+else
+    assert_fail "apply: the linked-lock manifest was not skipped with a warning (output: $out)"
+fi
+rm -f "$LINKED" "$LINKED.lock"
+migrated="$(cat "$MANIFEST")"
+rc=0
+out="$(bash "$ROOT/scripts/himmel-update.sh" 2>&1)" || rc=$?
+assert_eq 'apply again: updater succeeds' 0 "$rc"
+if ! grep -Fq 'fleet manifest' <<< "$out" && [ "$(cat "$MANIFEST")" = "$migrated" ]; then
+    assert_pass 'apply again: a migrated fleet manifest is left alone and the update says nothing about it'
+else
+    assert_fail "apply again: the second update touched or named the fleet manifest (output: $out)"
+fi
 printf '%s\n' "$out" | grep -E '(handover|clip-lifecycle) migration needed' || true
 
 mv "$HANDOVER_DIR/tester/standalones/#7-legacy" "$HANDOVER_DIR/tester/standalones/TEST-7-legacy"
