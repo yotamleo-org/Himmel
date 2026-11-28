@@ -59,8 +59,6 @@ fi
 
 fail=0
 
-# Locally-vendored himmel plugins = entries whose source is a string ("./…").
-# tr -d '\r': jq emits CRLF on Windows; a trailing \r corrupts the key match.
 local_plugins="$(jq -r '.plugins[] | select((.source|type)=="string") | .name' "$MARKET_JSON" | tr -d '\r')"
 
 missing=""
@@ -87,15 +85,10 @@ if [ -n "$missing" ]; then
   fail=1
 fi
 
-# every onDemandPlugins key must also be enabledPlugins[key]==false.
-# An on-demand spec absent from enabledPlugins, or set to true there, is a
-# contradiction the installers would resolve inconsistently.
 on_demand_specs="$(jq -r '.onDemandPlugins // {} | keys[]' "$TEMPLATE_JSON" | tr -d '\r')"
 inconsistent=""
 while IFS= read -r spec; do
   [ -z "$spec" ] && continue
-  # Test JSON type + value inside jq. String "false" must not collapse to the
-  # same shell text as boolean false; has() separately rejects a missing key.
   if ! jq -e --arg k "$spec" '((.enabledPlugins // {}) | has($k)) and (.enabledPlugins[$k] == false)' "$TEMPLATE_JSON" >/dev/null; then
     enabled_val="$(jq -r --arg k "$spec" 'if (.enabledPlugins // {} | has($k)) then (.enabledPlugins[$k] | tojson) else "MISSING" end' "$TEMPLATE_JSON" | tr -d '\r')"
     inconsistent="$inconsistent  $spec (enabledPlugins=$enabled_val)
@@ -112,10 +105,6 @@ if [ -n "$inconsistent" ]; then
   fail=1
 fi
 
-# Every "<plugin>@<marketplace>" suffix in enabledPlugins OR onDemandPlugins
-# vs. every registered extraKnownMarketplaces key. comm -13: lines only in
-# set 2 (enabled suffixes), not in set 1 (known marketplaces) — both sorted
-# first, comm's own requirement.
 known_markets="$(jq -r '.extraKnownMarketplaces // {} | keys[]' "$TEMPLATE_JSON" | tr -d '\r' | sort -u)"
 enabled_suffixes="$(jq -r '(.enabledPlugins // {} | keys[]), (.onDemandPlugins // {} | keys[])' "$TEMPLATE_JSON" | sed 's/.*@//' | tr -d '\r' | sort -u)"
 unregistered="$(comm -13 <(printf '%s\n' "$known_markets") <(printf '%s\n' "$enabled_suffixes") | sed '/^$/d')"

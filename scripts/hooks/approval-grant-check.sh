@@ -47,7 +47,6 @@ IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' ends at E
 
 tool=$(jq -r '.tool_name // ""' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: fail-open allow hook, no decision on error
 [ "$tool" = Bash ] || exit 0
-# The exact command bytes, hashed as the request hook hashed them (jq -j, no added newline).
 has=$(jq -r '.tool_input.command | type == "string" and length > 0' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: fail-open allow hook
 [ "$has" = true ] || exit 0
 sha=$(jq -j '.tool_input.command' <<<"$input" 2>/dev/null | sha256sum 2>/dev/null) || exit 0  # swallow-ok: fail-open allow hook

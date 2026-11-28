@@ -58,18 +58,6 @@ if ! tool=$(printf '%s' "$input" | jq -r '.tool_name | select(type == "string") 
 fi
 [ "$tool" = "Agent" ] || exit 0
 
-# a missing/non-object tool_input, or a model/subagent_type
-# field present with a non-null, non-string JSON type (number, object, array,
-# boolean), must fail open like any other unparseable payload — it must NOT be
-# treated as the field being genuinely omitted (which trips the guard). An
-# explicit JSON null is NOT wrong-typed: it means "names no model" and trips
-# exactly like an absent field (the case arms below admit `null`). A null
-# model that failed open would be a real hole. `select(type == "string") //
-# empty` alone cannot tell those apart: a truly-absent field, a null and a
-# present-but-wrong-type field all collapse to the empty string. That collapse is exactly
-# what let a payload with no `tool_input` at all read as empty model + empty
-# subagent_type and get DENIED instead of failing open. So check .tool_input's
-# type first, then each field's type, before ever reading a value.
 tool_input_type=$(printf '%s' "$input" | jq -r '.tool_input | type' 2>/dev/null) || exit 0
 [ "$tool_input_type" = "object" ] || exit 0
 
@@ -87,12 +75,9 @@ case "$subagent_type_type" in
 esac
 subagent_type=$(printf '%s' "$input" | jq -r '.tool_input.subagent_type // empty' 2>/dev/null) || exit 0
 
-# Whitespace-only counts as absent — a model field carrying only spaces names
-# nothing runnable.
 model_trimmed=$(printf '%s' "$model" | tr -d '[:space:]')
 [ -z "$model_trimmed" ] || exit 0
 
-# fork inherits the parent model and ignores `model`.
 [ "$subagent_type" != "fork" ] || exit 0
 
 shape="${subagent_type:-<no-subagent_type>}/<no-model>"

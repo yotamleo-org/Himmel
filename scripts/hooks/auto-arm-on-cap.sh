@@ -125,27 +125,15 @@ if { [ -r "$_sl_lib" ] && . "$_sl_lib"; } 2>/dev/null; then  # fail-open-ok: wat
 else
     warn "cannot source session-lane.sh (tried $hook_dir/../lib and \$CLAUDE_PROJECT_DIR/scripts/lib); lane check skipped"
 fi
-# Best-effort (this is a fail-open watchdog): a missing prim.sh only loses the
-# last-resort scratch-dir snapshot below, and the existing MALFUNCTION path covers it.
 # shellcheck source=/dev/null
 { [ -r "$hook_dir/../lib/prim.sh" ] && . "$hook_dir/../lib/prim.sh"; } 2>/dev/null || true
 
 # >>> WS9-QUOTA-GAUGE: best-effort cross-lane quota-gauge observation.
-# Source the ledger lib best-effort — a missing lib must NOT break this
-# watchdog (fail-open, per scripts/hooks/CLAUDE.md). Adds no hook, no poll.
-# INVARIANT the fail-open guarantee rests on: the sourced lib runs in THIS
-# shell, so it must never `exit` or mutate `set -e`/`-u`/pipefail — `|| true`
-# catches a return status, not an `exit` or an option leak. Both libs are pure
-# function definitions today (their sole `exit` is _qg_is_main-gated).
 _qg_lib="$hook_dir/../lib/quota-gauge-ledger.sh"
 [ -f "$_qg_lib" ] || _qg_lib="$project_dir/scripts/lib/quota-gauge-ledger.sh"
 # shellcheck source=../lib/quota-gauge-ledger.sh
 # shellcheck disable=SC1090,SC1091
 { [ -r "$_qg_lib" ] && . "$_qg_lib"; } 2>/dev/null || true  # fail-open-ok: watchdog — a missing/unreadable ledger lib must never block the tool call this hook is watching (scripts/hooks/CLAUDE.md fail-open-vs-fail-closed rule)
-# FAIL-OPEN wrapper: a failure here must NEVER touch this watchdog's exit
-# path or the $? the exit path sees. Guards on the helper being present,
-# swallows every error, always returns 0.
-#   $1=source $2=used_pct(''=null) $3=window(''=null) $4=reset_at(''=null) $5=note
 quota_gauge_note_claude() {
     command -v quota_gauge_append >/dev/null 2>&1 || return 0
     quota_gauge_append "$(quota_gauge_row claude "$@")" 2>/dev/null || true
@@ -153,12 +141,6 @@ quota_gauge_note_claude() {
 }
 # <<< WS9-QUOTA-GAUGE
 
-# python3 hang armor — extracted from this hook's original
-# inline _py() into scripts/lib/py-armor.sh so the handover scripts share
-# it. Provides py_armor (timeout -k-wrapped python3; caller keeps the
-# file-redirect convention for stdout) + py_armor_mtime. A missing lib is
-# a watchdog MALFUNCTION (exit 1 — visible, non-blocking) per the exit
-# contract above.
 _py_lib="$hook_dir/../lib/py-armor.sh"
 [ -f "$_py_lib" ] || _py_lib="$project_dir/scripts/lib/py-armor.sh"
 # shellcheck source=../lib/py-armor.sh
@@ -178,17 +160,7 @@ STALE_ESCALATE_AGE="${AUTO_ARM_STALE_ESCALATE_AGE:-1800}"
 STALE_MIN_CHECKS="${AUTO_ARM_STALE_MIN_CHECKS:-3}"
 ARM_BIN="${AUTO_ARM_BIN:-$hook_dir/../handover/arm-resume.sh}"
 
-# Operator-typo guard: non-numeric knobs would crash the arithmetic
-# below under set -e on every tool call. Sanitize to defaults. The
-# threshold also rejects multi-dot strings ("9..5") — those would slip
-# past a digits-and-dots filter and silently disable the python check.
 case "$THRESHOLD" in ''|*[!0-9.]*|*.*.*) THRESHOLD=90 ;; esac
-# Range guard: a numeric but out-of-range value — `970`, a
-# fat-finger for 97 — passes the filter above yet can never be crossed by a
-# 0-100% utilization, so the watchdog would silently never trip. Fall back to
-# the default, silently (fail-open: never block on its own config). Mirrors
-# resume-slot.sh's wall-2 guard; awk because the threshold may be fractional
-# and bash arithmetic is integer-only.
 awk -v t="$THRESHOLD" 'BEGIN { exit !(t >= 0 && t <= 100) }' || THRESHOLD=90
 case "$CHECK_INTERVAL" in ''|*[!0-9]*) CHECK_INTERVAL=60 ;; esac
 case "$MAX_CACHE_AGE" in ''|*[!0-9]*) MAX_CACHE_AGE=300 ;; esac
@@ -196,7 +168,6 @@ case "$MAX_ARM_FAILURES" in ''|*[!0-9]*) MAX_ARM_FAILURES=3 ;; esac
 case "$STALE_ESCALATE_AGE" in ''|*[!0-9]*) STALE_ESCALATE_AGE=1800 ;; esac
 case "$STALE_MIN_CHECKS" in ''|*[!0-9]*) STALE_MIN_CHECKS=3 ;; esac
 
-# ─── throttle: one real check per interval ─────────────────────────────
 last_check="$STATE_DIR/auto-arm-last-check"
 now=$(date +%s)
 if [ -f "$last_check" ]; then
@@ -207,33 +178,15 @@ if [ -f "$last_check" ]; then
 fi
 mkdir -p "$STATE_DIR" 2>/dev/null || { warn "MALFUNCTION: cannot create state dir $STATE_DIR"; exit 1; }
 touch "$last_check" 2>/dev/null || true
-# Hygiene: expire fired/failcount markers older than 8 days so an
-# "unknown resets_at" key can never suppress forever (I3 bound) and
-# /tmp/claude doesn't accumulate archaeology. The auto-arm-stale-*
-# pattern covers the stale-escalation state too (per-wedge-
-# per-session escalated markers, the streak counter, the slot temp
-# file) — this sweep is what bounds an escalated marker's suppression
-# when a wedged cache never recovers. The per-PID sid temp files
-# (auto-arm-sid-out.<pid>) are deleted right after the read; the glob
-# catches orphans left by killed processes.
 find "$STATE_DIR" -maxdepth 1 \( -name 'auto-arm-fired-*' -o -name 'auto-arm-failcount-*' -o -name 'auto-arm-status-*.md' -o -name 'auto-arm-py-*' -o -name 'auto-arm-sid-out*' -o -name 'auto-arm-stale-*' \) -mtime +8 -delete 2>/dev/null || true
 
-# ─── snapshot helpers (shared by the threshold trip + the stale-cache ───
-# escalation; both are rare trip paths, so the work stays lazy)
-# Where status snapshots land: the handover root when the resolver lib is
-# present + functional, else the state dir (the arm matters more than the
-# snapshot's address — I5).
 resolve_snapshot_dir() {
     local dir="" lib
     lib="$hook_dir/../lib/handover-path.sh"
     [ -f "$lib" ] || lib="$project_dir/scripts/lib/handover-path.sh"
     if [ -f "$lib" ]; then
-        # handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
         # shellcheck disable=SC1091
         if . "$hook_dir/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
-        # Run handover_root in a subshell that cds to hook_dir first so
-        # the Mode A git rev-parse resolves the MAIN REPO root, not the
-        # session's cwd (which may be a worktree).
         set +e
         # shellcheck source=../lib/handover-path.sh
         # shellcheck disable=SC1090,SC1091
@@ -244,8 +197,6 @@ resolve_snapshot_dir() {
     printf '%s\n' "$dir"
 }
 
-# Mechanical git state for snapshot bodies (sets globals: cwd_repo,
-# branch, dirty).
 collect_git_state() {
     cwd_repo=""
     branch=""
@@ -257,26 +208,6 @@ collect_git_state() {
     fi
 }
 
-# Session identity (shared by the threshold trip + the stale escalation;
-# lazy — trip paths only, the fast path never touches stdin). Reads the
-# PreToolUse JSON to key one-shot markers per session — every concurrent
-# session deserves its own wind-down notice; the scheduler job itself is
-# still deduped by arm-resume. BOUNDED read (the harness sends one JSON
-# line and closes; a manual invocation with an open stdin must not hang
-# the trip path — same hang class as the python stub). Degrading to
-# "nosession" collapses concurrent sessions onto one marker key (only
-# the first gets the wind-down notice), so it warns rather than
-# degrading silently — and the stale path's marker-exists skip turns
-# VISIBLE (exit 1) on a nosession key, because exit-0 stderr is
-# discarded by the harness (see the dedup skip below). The sid temp
-# file is per-PID ($$) and deleted after the read: a fixed shared path
-# would let a concurrent session's py_armor overwrite it between this
-# process's write and its head -1 read, keying this session's marker
-# as <mtime>-<other-sid> — the other session's own escalation then
-# finds its marker already present and exits 0 silently, the exact
-# cross-session suppression per-session keying exists to kill.
-# Consumes stdin — call at most once per invocation. Sets the global
-# $sid.
 read_session_id() {
     local payload sid_out
     payload=""
@@ -296,100 +227,34 @@ except Exception: print("nosession")' >"$sid_out" 2>/dev/null
     fi
 }
 
-# ─── cache present + fresh? ─────────────────────────────────────────────
-# MISSING cache stays a quiet no-op: it can mean no statusline is
-# installed at all — there is no wedge to escalate on.
 [ -f "$CACHE_PATH" ] || exit 0
 cache_mtime=$(py_armor_mtime "$CACHE_PATH")
 [ -n "$cache_mtime" ] || exit 0
 cache_age=$((now - cache_mtime))
 stale_count_file="$STATE_DIR/auto-arm-stale-count"
 if [ "$cache_age" -gt "$MAX_CACHE_AGE" ]; then
-    # ─── Stale cache must not be an INDEFINITE silent no-op ─
-    # This hook only runs while a session is making tool calls, so the
-    # invocation itself proves the session is LIVE. A cache frozen past
-    # STALE_ESCALATE_AGE during a live session means the statusline
-    # writer is not refreshing and usage is INVISIBLE: the cap can land
-    # with no warning and no armed resume (observed 2026-06-10/11,
-    # frozen 8.5h). This is NOT a rare malfunction on this setup — the
-    # statusline's stdin-rates path never rewrites the cache during a
-    # live session (it freezes at session start), so every long session
-    # crosses this bound; expect routine escalations until the upstream
-    # statusline fix lands. Short staleness
-    # (MAX_CACHE_AGE..STALE_ESCALATE_AGE) keeps the original
-    # quiet-no-op grace.
     if [ "$cache_age" -le "$STALE_ESCALATE_AGE" ]; then
         exit 0
     fi
-    # One-shot per WEDGE EVENT per SESSION: keyed by the frozen cache's
-    # mtime AND the payload's session_id. mtime alone is not enough —
-    # the wedge is machine-wide, so a marker keyed only by mtime would
-    # let the FIRST session's escalation silence every concurrent
-    # sibling AND every subsequent/resumed session under the same wedge
-    # for up to 8 days (the hygiene-sweep bound): the original
-    # blind-run disease recreated one layer up. Per-session keying
-    # gives each live session its own one-shot wind-down block, while
-    # the ARM itself stays globally deduped via arm-resume's
-    # HIMMEL-Resume-* rc=3 (later sessions' escalations hit rc=3 and
-    # just deliver the block). A recovered-then-refrozen cache gets a
-    # new mtime → a new escalation. Consuming stdin here is safe: this
-    # branch always exits before the threshold path's read below.
     read_session_id
     stale_key=$(printf '%s-%s' "$cache_mtime" "$sid" | tr -c 'A-Za-z0-9._-' '-')
     stale_marker="$STATE_DIR/auto-arm-stale-escalated-$stale_key"
     if [ -f "$stale_marker" ]; then
-        # Dedup skip. A per-sid marker exits 0 quietly — the one-shot
-        # already did its job for THIS session. But a nosession key is
-        # SHARED by every session that degrades (the payload carried no
-        # session_id), so this skip may be swallowing a sibling's
-        # wind-down notice — and exit-0 stderr is invisible to user and
-        # model, so the degrade warn above is never seen on suppressed
-        # checks. Exit 1 (visible, non-blocking) instead: the shared
-        # notice must be seen, not whispered into a discarded stream.
         if [ "$sid" = "nosession" ]; then
             warn "stale escalation already delivered to another session; session_id unavailable — sharing one wind-down notice"
             exit 1
         fi
         exit 0
     fi
-    # Age is the PRIMARY threshold; the consecutive-check count just
-    # demands the staleness be OBSERVED across >= STALE_MIN_CHECKS real
-    # checks (the throttle spaces those CHECK_INTERVAL apart), so a
-    # burst of tool calls — or one freak check against a cache mid-
-    # rewrite — cannot escalate alone. The counter resets whenever a
-    # fresh cache is seen (below).
-    # Shared-state semantics (deliberate): the counter — like the
-    # throttle marker above — is GLOBAL across sessions, NOT per-session
-    # like the escalated marker. A machine-wide wedge is machine-wide
-    # evidence: concurrent sessions' checks all count toward the same
-    # streak, so escalation fires FASTER under multi-session load —
-    # fine. The flip side: concurrent sessions share ONE throttle, so a
-    # busy sibling can starve this session's real checks — also fine,
-    # any session's check observes the same machine-wide cache.
     stale_count=$(cat "$stale_count_file" 2>/dev/null || echo 0)
     case "$stale_count" in ''|*[!0-9]*) stale_count=0 ;; esac
     stale_count=$((stale_count + 1))
     if ! printf '%s' "$stale_count" > "$stale_count_file" 2>/dev/null; then
-        # Cannot persist the counter → it would sit at 1 forever and the
-        # escalation would never fire — the exact silent no-op this path
-        # exists to kill. Escalate NOW (same posture as the arm-failure
-        # counter below).
         warn "cannot persist stale counter at $stale_count_file — escalating immediately"
         stale_count="$STALE_MIN_CHECKS"
     fi
     [ "$stale_count" -lt "$STALE_MIN_CHECKS" ] && exit 0
 
-    # ─── Depth limit — a safety child never re-arms ──────────
-    # The escalation below arms a +5h resume off a wedged cache. That child
-    # session wedges the same way ~30min in and escalates again, so the
-    # chain sustains itself (observed 2026-07-09: 12 stale snapshots, 4 from
-    # consecutive chained session ids). arm-resume.sh --safety-child marks
-    # the relaunch env, and finding that mark here means WE are the child:
-    # warn once (the same per-session marker keeps it one-shot) and do NOT
-    # arm. The snapshot the parent armed us on already says wind down; a
-    # second arm would only extend the chain. The THRESHOLD path below is
-    # untouched — a real cap crossing is measured, not inferred, and must
-    # still be able to park a child session at the reset.
     if [ "${AUTO_ARM_SAFETY_CHILD:-}" = "1" ]; then
         : > "$stale_marker" 2>/dev/null || true
         rm -f "$stale_count_file" 2>/dev/null || true
@@ -398,21 +263,10 @@ if [ "$cache_age" -gt "$MAX_CACHE_AGE" ]; then
     fi
 
     # >>> WS9-QUOTA-GAUGE: usage confirmed INVISIBLE (wedged cache).
-    # Record the dim-lane observation (best-effort) before the safety arm.
     quota_gauge_note_claude "invisible" "" "" "" "statusline usage cache wedged"
     # <<< WS9-QUOTA-GAUGE
 
-    # ─── escalate: SAFETY ARM off the stale data ────────────────────────
     command -v python3 >/dev/null 2>&1 || { warn "MALFUNCTION: python3 missing — stale-cache safety arm impossible"; exit 1; }
-    # Safety slot: the stale cache's five_hour resets_at when it is still
-    # >2min in the future AND <24h out (arm-resume's HH:MM form can only
-    # express today/tomorrow; the 2min floor avoids arming a minute that
-    # passes before schtasks/at registers it), else now+5h — one full cap
-    # window from now is the conservative "the bank WILL have reset"
-    # slot. An explicit HH:MM, NOT --time smart: smart re-reads this same
-    # wedged cache and fail-closes on age>3600s, so detect and recover
-    # would die together (the 2026-06-10 failure chain). File redirect,
-    # never $() — see the threshold check below for the orphan-pipe hang.
     stale_slot_out="$STATE_DIR/auto-arm-stale-slot"
     set +e
     py_armor - "$CACHE_PATH" "$THRESHOLD" <<'PY' >"$stale_slot_out" 2>/dev/null
@@ -549,20 +403,7 @@ PY
         exit 1
     fi
     set +e
-    # --dedup-any: this is a machine-wide SAFETY arm, not a
-    # per-handover work arm — it must defer to ANY queued resume so a wedged
-    # cache across concurrent sessions can never fan out duplicate relaunches.
-    # ARM_RESUME_SAFETY_ARM=1: the env var is the guard-exemption
-    # signal (a multi-hour cap-reset park is this arm's whole point), set in
-    # the child env. --dedup-any stays dedup-scope only — it is a public flag
-    # any caller can add, so it must NOT bypass the long-gap guard.
-    # automerge is per-arm opt-in — this automatic re-arm never
-    # forwards --automerge, by design (fail-closed policy: a cap re-arm is
-    # not the arm that asked). arm-resume.sh's own always-clear-first fix
-    # backstops this even if the ambient env carried a grant.
     warn "automerge grant NOT carried across automatic re-arm (per-arm opt-in)"
-    # --safety-child: marks the relaunch env so the child's own
-    # stale escalation warns instead of arming — the chain stops at depth 1.
     arm_out=$(ARM_RESUME_SAFETY_ARM=1 bash "$ARM_BIN" --dedup-any --safety-child --time "$slot_hhmm" --handover "$snapshot" 2>&1)
     arm_rc=$?
     set -e
@@ -570,16 +411,6 @@ PY
         0)
             armed_word="SAFETY RESUME ARMED at ${slot_hhmm}"
             if ! : > "$stale_marker" 2>/dev/null; then
-                # One-shot marker unpersistable (e.g. STATE_DIR went
-                # read-only — in which case the throttle marker and the
-                # counter are failing right alongside it, so EVERY tool
-                # call lands here). An exit-2 block now would repeat on
-                # every call while claiming "this block fires once" —
-                # actively false. The arm itself succeeded, so degrade
-                # to a loud non-blocking warn (exit 1): visible every
-                # check, but never a block loop. The counter is left in
-                # place on purpose — the next check re-warns instead of
-                # going quiet.
                 warn "STATUSLINE WEDGED and ${armed_word} (${slot_source}), but the one-shot marker $stale_marker is UNWRITABLE — cannot persist block-dedup state, so the exit-2 block is downgraded to this repeating warning. Snapshot: $snapshot. Write a full handover NOW and wind down."
                 exit 1
             fi
@@ -605,21 +436,13 @@ PY
             exit 0
             ;;
         *)
-            # Surfaced, non-blocking; the counter stays >= STALE_MIN_CHECKS
-            # and no marker was set, so the next real check (>= one
-            # CHECK_INTERVAL away) retries the arm.
             warn "MALFUNCTION: stale-cache safety arm failed (rc=$arm_rc); retrying next interval. Output: $arm_out"
             exit 1
             ;;
     esac
 fi
-rm -f "$stale_count_file" 2>/dev/null || true  # fresh cache — the stale streak is broken
+rm -f "$stale_count_file" 2>/dev/null || true
 
-# a cache stamped by a different account is the same "can't
-# see usage" case as a missing cache — quiet no-op (this watchdog fails
-# OPEN; per scripts/hooks/CLAUDE.md never block the tool call on this
-# check, and a missing/unreadable helper degrades to "can't tell" rather
-# than tripping the arm on an unverifiable number).
 _id_lib="$hook_dir/../lib/usage-cache-identity.sh"
 [ -f "$_id_lib" ] || _id_lib="$project_dir/scripts/lib/usage-cache-identity.sh"
 # shellcheck source=../lib/usage-cache-identity.sh
@@ -631,28 +454,8 @@ fi
 
 command -v python3 >/dev/null 2>&1 || { warn "MALFUNCTION: python3 missing — usage check impossible"; exit 1; }
 
-# ─── threshold check (python owns float compare + JSON parse) ──────────
-# Emits "TRIP\t<util>\t<window>\t<resets_display>\t<window_key>" or "OK".
-# Exit codes: 0 = verdict printed; 2 = cache unusable (quiet no-op);
-# anything else = the watchdog's own brain crashed (surface it).
-# Schema-drift guard (I2): a cache where NO window carries a parseable
-# numeric utilization exits 2 — it must not coerce to 0% and stand down.
-# Unknown resets_at (I3): the window key falls back to a time bucket of
-# the window's nominal length, so suppression self-expires.
-# Output goes to a FILE, never $(...) command substitution: when the
-# wedged Store stub spawns an orphan child that inherits the stdout
-# handle, timeout kills the stub but the orphan keeps the pipe open and
-# $() waits on EOF forever (verified live — `timeout -k` alone was not
-# enough). A file redirect never blocks the parent.
 py_err="$STATE_DIR/auto-arm-py-err"
 py_out="$STATE_DIR/auto-arm-py-out"
-# honor the operator's validated bank lift, the way bank-preflight
-# and guard-implementor-dispatch do. A valid lift spends seven_day to 100; a
-# standing lift also spends five_hour to 100 unless CADENCE_USAGE_MAX_PCT is
-# explicit; a standing lift that followed an account switch counts the same.
-# Anything else (missing, expired, a window lift from another account,
-# unreadable lib) is no lift: both windows keep $THRESHOLD, exactly as before
-# (fail-open).
 FH_THRESHOLD="$THRESHOLD"
 SD_THRESHOLD="$THRESHOLD"
 _lift_lib="$hook_dir/../lib/usage-lift.sh"
@@ -744,28 +547,20 @@ rc=$?
 set -e
 verdict=$(head -1 "$py_out" 2>/dev/null || echo "")
 if [ "$rc" -eq 2 ]; then
-    exit 0  # unusable cache — justified quiet no-op
+    exit 0
 fi
 if [ "$rc" -eq 3 ]; then
     warn "MALFUNCTION: AUTO_ARM_THRESHOLD '$THRESHOLD' is not a number — watchdog cannot evaluate"
     exit 1
 fi
 if [ "$rc" -eq 4 ]; then
-    # Fresh cache but EVERY window's utilization is unusable — null (statusline
-    # PR #2 guard wrote null) or out-of-range corruption (a leaked
-    # timestamp). An unevaluable utilization must NOT silently disable the
-    # watchdog (parallel to python3-missing MALFUNCTION above: we have a cache
-    # but cannot trust it), but it must NOT arm on garbage either.
     warn "MALFUNCTION: all utilization fields are unusable (null or out-of-range) in a fresh cache — $(head -3 "$py_err" 2>/dev/null || echo 'no detail')"
     exit 1
 fi
 if [ "$rc" -ne 0 ]; then
-    # Includes rc=124/137 — the GNU-timeout cap killing a hung python stub.
     warn "MALFUNCTION: usage-check python crashed (rc=$rc): $(head -3 "$py_err" 2>/dev/null || echo 'no stderr captured')"
     exit 1
 fi
-# Forward any partial-null warnings the python block wrote (e.g. one window null,
-# other parseable) — they land in py_err but would otherwise be silently discarded.
 if [ -s "$py_err" ]; then
     cat "$py_err" >&2
 fi
@@ -776,25 +571,13 @@ window=$(printf '%s' "$verdict" | cut -f3)
 resets_display=$(printf '%s' "$verdict" | cut -f4)
 window_key=$(printf '%s' "$verdict" | cut -f5)
 
-# ─── session identity (per-session one-shot; code-review I1) ───────────
-# Read the PreToolUse JSON now (trip path only) — bounded-read +
-# degrade-warn contract documented at read_session_id above. Reached
-# only with a FRESH cache (the stale branch exits), so stdin is still
-# unconsumed here.
 read_session_id
 
-# ─── one-shot guard per cap window per session ──────────────────────────
 fired_key=$(printf '%s-%s-%s' "$window" "$window_key" "$sid" | tr -c 'A-Za-z0-9._-' '-')
 fired_marker="$STATE_DIR/auto-arm-fired-$fired_key"
 [ -f "$fired_marker" ] && exit 0
 
 # >>> WS9-QUOTA-GAUGE: observe the tripping window ONCE per trip
-# event (best-effort). Placed AFTER the one-shot fired-marker guard so a
-# session pinned above threshold appends ONE row per cap window per session,
-# not one per throttled check — dim-lane honesty, symmetric with the invisible
-# path (which sits after its own dedup guard). Map the window key to the ledger
-# vocabulary; carry reset_at ONLY when it is a real instant (the hook's
-# "unknown"/bucket<N> token maps to null, never copied verbatim).
 case "$window" in
     five_hour) _qg_window="5h" ;;
     seven_day) _qg_window="weekly" ;;
@@ -807,14 +590,9 @@ esac
 quota_gauge_note_claude "arm-threshold" "$util" "$_qg_window" "$_qg_reset" "auto-arm threshold trip"
 # <<< WS9-QUOTA-GAUGE
 
-# Consecutive-arm-failure counter is per cap window (shared across
-# sessions — the scheduler is the shared resource that's failing).
 window_only_key=$(printf '%s-%s' "$window" "$window_key" | tr -c 'A-Za-z0-9._-' '-')
 failcount_file="$STATE_DIR/auto-arm-failcount-$window_only_key"
 
-# ─── write the mechanical status snapshot ───────────────────────────────
-# Stable name per window+session: retries overwrite in place (C2 — no
-# per-interval spam into the version-controlled handover root).
 snapshot_dir=$(resolve_snapshot_dir)
 ts=$(date -u +%Y%m%dT%H%M%SZ)
 collect_git_state
@@ -858,12 +636,8 @@ write_snapshot() {
 
 snapshot="$snapshot_dir/auto-arm-status-$fired_key.md"
 if ! write_snapshot "$snapshot"; then
-    # Handover root unwritable — the ARM matters more than the snapshot's
-    # address (I5). Retry in the state dir before giving up.
     snapshot="$STATE_DIR/auto-arm-status-$fired_key.md"
     if ! write_snapshot "$snapshot"; then
-        # Both preferred locations unwritable — one last attempt in a
-        # mktemp scratch dir so the arm can still proceed.
         _tmp_snap_dir=""
         if _tmp_snap_dir=$(tmpdir 2>/dev/null); then
             snapshot="$_tmp_snap_dir/auto-arm-status-$fired_key.md"
@@ -875,25 +649,11 @@ if ! write_snapshot "$snapshot"; then
     fi
 fi
 
-# ─── arm the resume ─────────────────────────────────────────────────────
 if [ ! -f "$ARM_BIN" ]; then
     warn "MALFUNCTION: arm-resume not found at $ARM_BIN; snapshot written to $snapshot but NOT armed"
     exit 1
 fi
 set +e
-# --dedup-any: a machine-wide cap is a machine-wide event — this
-# safety arm must defer to ANY queued resume (operator/supervisor/sibling
-# session) so concurrent sessions hitting the cap never double-book the
-# scheduler. Per-handover multislot is for explicit work arms, not this.
-# ARM_RESUME_SAFETY_ARM=1: the env var is the guard-exemption
-# signal (--time smart is exempt anyway, but the explicit-HH:MM stale-cache
-# escalation path above sets it too; set here for parity + so a future
-# change to a far explicit HH:MM stays exempt). --dedup-any stays dedup-scope
-# only — a public flag any caller can add must NOT bypass the long-gap guard.
-# automerge is per-arm opt-in — this automatic re-arm never
-# forwards --automerge, by design (fail-closed policy: a cap re-arm is not
-# the arm that asked). arm-resume.sh's own always-clear-first fix backstops
-# this even if the ambient env carried a grant.
 warn "automerge grant NOT carried across automatic re-arm (per-arm opt-in)"
 arm_out=$(ARM_RESUME_SAFETY_ARM=1 bash "$ARM_BIN" --dedup-any --time smart --handover "$snapshot" 2>&1)
 arm_rc=$?
@@ -919,27 +679,17 @@ case "$arm_rc" in
         exit 0
         ;;
     *)
-        # Arm failed. Surface it (exit 1 — non-blocking but visible),
-        # count it, and after MAX_ARM_FAILURES consecutive failures
-        # escalate to the one-shot block anyway: a watchdog that can see
-        # the cliff must still bark when its own workers are broken (C2).
         fails=$(cat "$failcount_file" 2>/dev/null || echo 0)
         case "$fails" in ''|*[!0-9]*) fails=0 ;; esac
         fails=$((fails + 1))
         _counter_unpersistable=0
         if ! printf '%s' "$fails" > "$failcount_file" 2>/dev/null; then
-            # Cannot persist the counter → the escalation bound would
-            # silently never trigger (fails stuck at 1). Escalate NOW
-            # rather than retry invisibly forever.
             warn "cannot persist failcount at $failcount_file — escalating immediately"
             _counter_unpersistable=1
             fails="$MAX_ARM_FAILURES"
         fi
         if [ "$fails" -ge "$MAX_ARM_FAILURES" ]; then
             touch "$fired_marker" 2>/dev/null || true
-            # Clear the shared counter: it has served its purpose for
-            # this window; without this, sibling sessions escalate on
-            # their FIRST observed failure with an inflated count.
             rm -f "$failcount_file" 2>/dev/null || true
             {
                 echo "auto-arm-on-cap: usage ${util}% >= ${THRESHOLD}% on ${window} — COULD NOT ARM a resume"

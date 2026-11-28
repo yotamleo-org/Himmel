@@ -57,13 +57,10 @@
 
 set -euo pipefail
 
-# Always exit clean; never block a session.
 trap 'exit 0' ERR
 
-# ─── kill switch ────────────────────────────────────────────────────────────
 [ "${UPDATE_CHECK_DISABLE:-0}" = "1" ] && exit 0
 
-# ─── config ─────────────────────────────────────────────────────────────────
 STATE_DIR="${UPDATE_CHECK_STATE_DIR:-${HIMMELCTL_CACHE_DIR:-${HOME:-/tmp}/.claude/himmel}}"
 INTERVAL="${UPDATE_CHECK_INTERVAL:-14400}"
 case "$INTERVAL" in ''|*[!0-9]*) INTERVAL=14400 ;; esac
@@ -72,20 +69,13 @@ case "$STALE" in ''|*[!0-9]*) STALE=604800 ;; esac
 
 STAMP="$STATE_DIR/himmel-update-check-last"
 
-# ─── mtime helper (Bash 3.2 + macOS BSD stat + GNU stat) ────────────────────
-# Returns the mtime as epoch seconds, or empty on error.
-# Pattern taken from scripts/statusline/bin/statusline.sh.
 _mtime() {
     local f="$1" t=""
-    # GNU stat
     t=$(stat -c %Y "$f" 2>/dev/null) && printf '%s' "$t" && return
-    # BSD stat (macOS)
     t=$(stat -f %m "$f" 2>/dev/null) && printf '%s' "$t" && return
-    # date -r fallback (macOS / some BSDs)
     t=$(date -r "$f" +%s 2>/dev/null) && printf '%s' "$t" && return
 }
 
-# ─── throttle gate ──────────────────────────────────────────────────────────
 now=$(date +%s 2>/dev/null) || exit 0
 if [ -f "$STAMP" ]; then
     last=$(_mtime "$STAMP")
@@ -94,18 +84,14 @@ if [ -f "$STAMP" ]; then
     fi
 fi
 
-# Write stamp BEFORE network fetch so a hang doesn't wedge future checks.
 mkdir -p "$STATE_DIR" 2>/dev/null || true
 touch "$STAMP" 2>/dev/null || true
 
-# ─── non-git install: compare VERSION against the latest release ─
-# Keyed on THIS script's own install root, not CLAUDE_PROJECT_DIR (that is the
-# operator's current project, which is usually some other git repo).
 SELF_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd) || SELF_ROOT=""
 if [ -n "$SELF_ROOT" ] && [ ! -e "$SELF_ROOT/.git" ]; then
     ROUTE="update through the package manager that installed it (Arch: pacman -Syu himmel), or download the next release tarball from the releases page, verify its sha256 checksum and extract it into a fresh directory (or remove $SELF_ROOT first) — extracting over the existing tree keeps files the new release deleted"
-    FIRST="$STATE_DIR/himmel-update-check-first"   # mtime = the first check ever made here
-    CACHE="$STATE_DIR/himmel-latest-release"      # mtime = last DEFINITE answer; one line
+    FIRST="$STATE_DIR/himmel-update-check-first"
+    CACHE="$STATE_DIR/himmel-latest-release"
     [ -f "$FIRST" ] || touch "$FIRST" 2>/dev/null || true
 
     # shellcheck source=scripts/lib/release-check.sh disable=SC1091
@@ -116,13 +102,6 @@ if [ -n "$SELF_ROOT" ] && [ ! -e "$SELF_ROOT/.git" ]; then
     # shellcheck source=scripts/lib/detach.sh disable=SC1091
     . "$SELF_ROOT/scripts/lib/detach.sh" 2>/dev/null || true
 
-    # Take the reading BEFORE the refresh is spawned (same reason as the git path
-    # below): a fast refresh would otherwise replace the answer, its age and the
-    # failure reason before this run reads them, so what a run reports would
-    # depend on who won the race. This run reports the PREVIOUS check's result.
-    # Re-validate what was cached: STATE_DIR is an overridable path (the seam can
-    # point at a shared one), and only a strict release tag may ever reach the
-    # emitted context.
     latest=""; cache_ref=""; reason=""
     if [ -s "$CACHE" ]; then
         IFS= read -r latest < "$CACHE" || true
@@ -132,8 +111,6 @@ if [ -n "$SELF_ROOT" ] && [ ! -e "$SELF_ROOT/.git" ]; then
     first_ref=$(_mtime "$FIRST")
     if [ -f "$CACHE.fail" ] && [ -r "$CACHE.fail" ]; then IFS= read -r reason < "$CACHE.fail" || true; fi
 
-    # Refresh OUT OF BAND, unconditionally (same reasoning as the git path: a
-    # gate on "behind" would let a current-looking install never look again).
     if command -v detach_run >/dev/null 2>&1; then
         detach_run bash "$SELF_ROOT/scripts/lib/release-check.sh" --refresh "$CACHE"
     fi
@@ -154,8 +131,6 @@ EOF
         exit 0
     fi
 
-    # No newer release known. That is only "up to date" if the answer is FRESH: age
-    # of the last definite answer, or — if there never was one — of our first try.
     if [ -n "$latest" ]; then ref="$cache_ref"; else ref="$first_ref"; fi
     case "$ref" in ''|*[!0-9]*) exit 0 ;; esac
     age=$((now - ref))
@@ -174,9 +149,6 @@ EOF
     exit 0
 fi
 
-# ─── locate repo root ────────────────────────────────────────────────────────
-# Prefer CLAUDE_PROJECT_DIR (set by the harness), fall back to git discovery
-# from this script's directory.
 ROOT="${CLAUDE_PROJECT_DIR:-}"
 if [ -z "$ROOT" ]; then
     ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
@@ -207,61 +179,18 @@ if [ -n "$CHAN" ]; then
     fi
 fi
 
-# ─── upstream branch + behind count, from the LOCAL refs ────────────────────
-# Read BEFORE the refresh below is spawned. Both commands are local — nothing
-# here touches the network — and taking the reading first is what makes this
-# run's answer deterministic: a fetch racing the count would report the previous
-# check's refs or this one's depending on who won, which is a coin flip in the
-# hook and a flaky assertion in its suite.
 upstream=$(git -C "$ROOT" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) || upstream=""
 behind=""
 if [ -n "$upstream" ]; then
     behind=$(git -C "$ROOT" rev-list --count "HEAD..$upstream" 2>/dev/null) || behind=""
 fi
 
-# ─── refresh the remote refs OUT OF BAND ──────────────────────
-# Those remote-tracking refs ARE the cache; this detached fetch is its
-# out-of-band refresh. So the count above is the one the PREVIOUS check fetched
-# (at most INTERVAL old, and a commit count is not a signal that turns over in
-# four hours) and the NEXT check sees today's. The synchronous fetch that used
-# to sit ahead of it is what made this hook a timeout: an offline station, a VPN
-# with a black-holed route, or a credential prompt blocked session start until
-# the harness killed the hook at 15s — and a killed hook emits nothing, so the
-# operator lost the nudge on exactly the runs that cost the most. Detached, its
-# stdin is /dev/null (a prompt EOFs out instead of hanging) and its worst
-# outcome is an unrefreshed ref set.
-#
-# UNCONDITIONAL past this point — in particular it runs on the up-to-date path,
-# which is the common one. Gating it on `behind > 0` would mean a checkout that
-# reads current never fetches again and so can never discover that it isn't.
 # shellcheck source=scripts/lib/detach.sh disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/detach.sh" 2>/dev/null || true
-# No synchronous fallback when detach.sh is absent. A broken checkout is not a
-# reason to put the network back on the session-start path — that would make the
-# non-blocking contract conditional on a file this hook cannot verify, and the
-# thing at stake is a NUDGE. This hook already fails open and silent on a dozen
-# conditions (no repo, no upstream, offline); one more is in character.
 if command -v detach_run >/dev/null 2>&1; then
-    # Two bounds, for the two ways a detached fetch hangs forever instead of
-    # merely failing:
-    #   - a black-holed transfer — git's own abort, bail under 1KB/s for 60s.
-    #     Covers https, which is what himmel clones use; an ssh remote falls back
-    #     to the transport's own timeouts.
-    #   - a credential prompt — stdin is already /dev/null, but git opens
-    #     /dev/tty directly to ask, so a clone whose token expired would park on
-    #     a question nobody will ever answer. This does NOT disable the
-    #     credential HELPER: that would break the nudge outright on a private
-    #     clone, which is the case this hook exists for.
-    # No total wall-clock deadline: a portable one needs a killer process, and
-    # coreutils `timeout` is the Windows SLEEP trap qmd-staleness-notice.sh
-    # documents at length. What is left (DNS, connect) is bounded by the OS
-    # stack, and the throttle above bounds how many can ever be in flight.
     detach_run env GIT_TERMINAL_PROMPT=0 \
         git -C "$ROOT" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 \
         fetch --quiet origin
-    # A channel station also refreshes the tags it ranks, into a private namespace
-    # only. An explicit refspec replaces the default ones, so the branch fetch above
-    # stays as it is.
     if [ -n "$CHAN" ]; then
         detach_run env GIT_TERMINAL_PROMPT=0 \
             git -C "$ROOT" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 \
@@ -269,7 +198,6 @@ if command -v detach_run >/dev/null 2>&1; then
     fi
 fi
 
-# ─── verdict ─────────────────────────────────────────────────────────────────
 if [ -n "$CHAN_ERR" ]; then
     chan_why=$(printf '%s\n' "$CHAN_ERR" | sed -n '1s/^update: //p' | tr -d '<>`' | cut -c1-200)
     cat <<EOF
@@ -291,13 +219,10 @@ EOF
     fi
     exit 0
 fi
-# No upstream, no readable count, or not behind → silent, exactly as before.
 [ -n "$behind" ] || exit 0
-# Validate: must be a non-negative integer.
 case "$behind" in ''|*[!0-9]*) exit 0 ;; esac
 [ "$behind" -gt 0 ] || exit 0
 
-# ─── emit nudge ──────────────────────────────────────────────────────────────
 cat <<EOF
 <system-reminder>
 himmel is $behind commit(s) behind $upstream. Run /himmel-update to pull the latest fixes and hooks.

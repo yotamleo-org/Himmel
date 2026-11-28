@@ -32,8 +32,6 @@ JUDGE_WRITE_SCOPE_OK=1"
     exit 2
 }
 
-# cat reads a large Write in blocks and works on the socket the launcher passes as stdin (/dev/stdin cannot be opened
-# on one); without cat, the builtin read takes the same bytes, one at a time.
 if command -v cat >/dev/null 2>&1; then
     input=$(cat) || deny "the hook payload could not be read"
 else
@@ -45,8 +43,6 @@ raw_names_judge() { case "$input" in *judge-ro*) return 0 ;; esac; return 1; }
 
 command -v jq >/dev/null 2>&1 || { raw_names_judge && deny "jq is not on PATH, so a payload naming judge-ro cannot be scoped"; exit 0; }
 
-# Each field is prefixed with x so @tsv never yields an empty field; @tsv escapes a tab, newline or backslash, so a
-# path holding one carries a backslash and fails the path match below.
 fields=$(printf '%s' "$input" | jq -r '
     [ "x" + (if (.agent_type | type) == "string" then .agent_type else "" end),
       "x" + (if (.agent_id | type) == "string" and .agent_id != "" then "1" else "0" end),

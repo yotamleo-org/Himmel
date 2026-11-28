@@ -51,12 +51,6 @@
 # Bypass: set DOCKER_PRIVESC_OK=1 in the shell that launched Claude Code (Claude
 # cannot inject env vars into hooks). Session-sticky; restart to re-enable.
 set -euo pipefail
-# noglob: this hook does NO intentional filename expansion, and several token
-# loops iterate UNQUOTED ($clause, $p, $ms) by design. Without -f a host path
-# bearing a glob metachar (`-v /etc*:/h`) would be pathname-expanded against the
-# hook's CWD, making the verdict non-deterministic AND letting the literal slip
-# past the anchored classifier (fail-OPEN). -f + the glob fail-closed in
-# classify_path together close that. case-pattern matching is unaffected by -f.
 set -f
 
 if ! command -v jq >/dev/null 2>&1; then
@@ -73,7 +67,6 @@ esac
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
 [ -z "$cmd" ] && exit 0
 
-# Resolved $HOME (backslashes → slashes, trailing slash trimmed) for $HOME mounts.
 HOME_RESOLVED="${HOME:-}"
 HOME_RESOLVED="${HOME_RESOLVED//\\//}"
 HOME_RESOLVED="${HOME_RESOLVED%/}"
@@ -83,8 +76,6 @@ strip_quotes() {
     printf '%s' "$p"
 }
 
-# Collapse /./ , /../ , // and trailing / on an absolute (or drive-rooted) path.
-# bash 3.2-safe: a component stack delimited by '/', no external tools.
 collapse_path() {
     local p="$1" prefix="" comp stack=""
     case "$p" in
@@ -103,15 +94,10 @@ collapse_path() {
     printf '%s%s' "$prefix" "$stack"
 }
 
-# Normalise a raw host-path token → canonical form, or __PROJECTLOCAL__ for a
-# relative / $PWD path (always allowed).
 normalise_path() {
     local p
     p=$(strip_quotes "$1")
     p="${p//\\//}"
-    # Match the LITERAL ~ / $HOME / $PWD strings in the input token; the hook does
-    # its own expansion, so shellcheck's "tilde/expr does not expand" notes are
-    # intentional here.
     # shellcheck disable=SC2088,SC2016
     case "$p" in
         '~')          p="$HOME_RESOLVED" ;;
@@ -130,23 +116,15 @@ normalise_path() {
     collapse_path "$p"
 }
 
-# classify_path <normalised-path> <ro|rw> → 0 = block, 1 = allow.
 classify_path() {
     local p="$1" mode="$2"
-    # Unresolved glob metachar in a host path → fail-CLOSED. The shell expands
-    # `-v /etc*:/h` to `/etc` before docker sees it, but the hook sees the literal
-    # `/etc*`, which no anchored pattern below matches — so block any host path
-    # still bearing * ? [ rather than parallel wave the expansion through.
     case "$p" in *'*'*|*'?'*|*'['*) return 0 ;; esac
-    # docker socket — root-equivalent, any mode.
     case "$p" in */docker.sock) return 0 ;; esac
-    # Read-only safe config files under /etc — common + legit container mounts.
     if [ "$mode" = "ro" ]; then
         case "$p" in
             /etc/localtime|/etc/timezone|/etc/resolv.conf|/etc/hosts|/etc/ssl/certs|/etc/ssl/certs/*|/etc/ca-certificates|/etc/ca-certificates/*) return 1 ;;
         esac
     fi
-    # Secret-bearing — block in ANY mode.
     case "$p" in
         /) return 0 ;;
         /etc|/etc/*) return 0 ;;
@@ -163,20 +141,18 @@ classify_path() {
             "$HOME_RESOLVED"/.config|"$HOME_RESOLVED"/.config/*) return 0 ;;
         esac
     fi
-    # Windows home tree: <drive>:/Users/<name> (bare = home root; dotdirs under it).
     case "$p" in
         [A-Za-z]:/[Uu]sers/*)
             local rest="${p#*:/[Uu]sers/}"
             case "$rest" in
-                */*) ;;            # deeper than home root → fall through
-                *) return 0 ;;     # exactly <drive>:/Users/<name> → block
+                */*) ;;
+                *) return 0 ;;
             esac
             case "$rest" in
                 */.ssh|*/.ssh/*|*/.aws|*/.aws/*|*/.gnupg|*/.gnupg/*|*/.kube|*/.kube/*|*/.docker|*/.docker/*|*/.config|*/.config/*) return 0 ;;
             esac
             ;;
     esac
-    # System-integrity — block only when WRITABLE.
     case "$p" in
         /usr|/usr/*|/bin|/bin/*|/sbin|/sbin/*|/lib|/lib/*|/lib64|/lib64/*|/boot|/boot/*|/var|/var/*|/sys|/sys/*|/proc|/proc/*|/dev|/dev/*)
             [ "$mode" = "rw" ] && return 0
@@ -185,8 +161,6 @@ classify_path() {
     return 1
 }
 
-# host_is_path <token> → 0 if the -v/--mount HOST side is a path (vs a named
-# volume like "data" → allowed).
 host_is_path() {
     case "$1" in
         /*|'~'*|'$'*|[A-Za-z]:[\\/]*) return 0 ;;
@@ -195,7 +169,6 @@ host_is_path() {
     return 1
 }
 
-# parse a `-v HOST:CTR[:opts]` spec → sets HOST + MODE.
 HOST=""; MODE="rw"
 parse_v_spec() {
     local spec; spec=$(strip_quotes "$1")
@@ -216,7 +189,6 @@ parse_v_spec() {
     case ",$opts," in *,ro,*|*,readonly,*) MODE="ro" ;; esac
 }
 
-# check a `-v` value → 0 block / 1 allow.
 check_v() {
     parse_v_spec "$1"
     [ -z "$HOST" ] && return 1
@@ -226,7 +198,6 @@ check_v() {
     classify_path "$norm" "$MODE"
 }
 
-# check a `--mount type=bind,source=…,…` value → 0 block / 1 allow.
 check_mount() {
     local ms; ms=$(strip_quotes "$1")
     local src="" mode="rw" kv
@@ -271,7 +242,6 @@ is_block_device() {
     return 1
 }
 
-# scan the words of a `docker cp` command: block if a host-path arg is secret-bearing.
 scan_cp() {
     local tok seensub=0
     for tok in "$@"; do
@@ -281,40 +251,25 @@ scan_cp() {
             continue
         fi
         case "$tok" in -*) continue ;; esac
-        # container refs are <name|id>:<path>; host paths start with /,~,.,$ or drive.
         if host_is_path "$tok"; then
             local norm; norm=$(normalise_path "$tok")
             [ "$norm" = "__PROJECTLOCAL__" ] && continue
-            # secret-bearing (any mode) is the cp concern; mode=ro probes the
-            # read direction (cp host→container reads the host path).
             classify_path "$norm" "ro" && return 0
         fi
     done
     return 1
 }
 
-# scan the words of a docker/podman run|exec|create command → 0 block / 1 allow.
 scan_docker_words() {
     local tok cmdtok="" sub="" expectsub=0 skipval=0
     for tok in "$@"; do
-        # Strip surrounding quotes so a quoted flag TOKEN (`docker run "-v"
-        # /etc:/h`, `"--privileged"`) cannot dodge the case match below.
         tok=$(strip_quotes "$tok")
         if [ "$expectsub" = "0" ]; then
-            # Skip ALL leading tokens until the docker/podman binary — wrappers
-            # AND their flags/values (sudo -E …, sudo -u root …, nice -n 5 …,
-            # timeout 10 …, env -i …). A bare wrapper-only skip let `sudo -E
-            # docker run -v /etc:…:rw` through (the flag became the command);
-            # skip-until-docker closes that. ${tok##*/} strips a leading path so
-            # /usr/bin/docker still matches.
             case "${tok##*/}" in
                 docker|podman) cmdtok="$tok"; expectsub=1 ;;
             esac
             continue
         fi
-        # Past the docker token: the subcommand is the first non-flag token,
-        # skipping global flags and the VALUE of value-taking global flags
-        # (docker -H tcp://… run, docker --context foo run).
         if [ "$skipval" = "1" ]; then skipval=0; continue; fi
         case "$tok" in
             -H|--host|--context|--config|-l|--log-level|--tlscacert|--tlscert|--tlskey)
@@ -372,16 +327,12 @@ scan_docker_words() {
     return 1
 }
 
-# Tokenise one clause line the way the shell splits an unquoted string.
 scan_docker_clause() {
     local -a w=()
     read -ra w <<<"$1"
     scan_docker_words ${w[@]+"${w[@]}"}
 }
 
-# FALLBACK reader (PowerShell, or text shfmt cannot parse): split into clauses at
-# shell separators (mount specs contain none of these) and scan each clause.
-# Returns 0 when some clause blocks.
 legacy_blocked() {
     local normalized clause hit=1
     normalized=$(printf '%s' "$1" | sed -e 's/[;|&()`]/\
@@ -408,13 +359,6 @@ deny_priv() {
     exit 2
 }
 
-# The words each docker/podman invocation runs with, one line per invocation
-# (words joined by US). A wrapper the model cannot see through (sudo, xargs, ssh,
-# find -exec) hands over its argv from each docker word on, so a user or host named
-# docker is not taken for the program. The model only adds denials: the regex
-# reader below always runs on the whole command, so a position the model cannot
-# read (a stdin-running program, an assignment value, a control byte) keeps the
-# regex verdict.
 # swallow-ok: read -d '' on a literal heredoc always returns 1 at EOF
 IFS= read -r -d '' DP_JQ <<'DP_JQ_EOF' || true
 def b: (. // "") | sub("^.*[/\\\\]"; "");
@@ -430,21 +374,12 @@ def words: map(w) | if any(test("[\u001f\n]")) then empty else join("\u001f") en
   else empty end
 DP_JQ_EOF
 
-# A command that names neither docker nor podman (quotes, backslashes and line
-# continuations dropped, as the shell joins d\ocker and dock<newline>er) cannot
-# run one, so it never pays for shfmt.
 cmd_nq=$(printf '%s' "${cmd//\\$'\n'/}" | LC_ALL=C tr -d "'\"\\\\")
 case "$cmd_nq" in
     *docker* | *podman*) ;;
     *) exit 0 ;;
 esac
 
-# The command-position model (scripts/lib/bash-ast.sh) reads where each command
-# runs, so command / exec / nohup / env / sudo / ssh / bash -c / eval reach the
-# docker they run, and a program or flag spelled through quotes or a backslash is
-# still that program. It only adds denials: the regex reader runs on the whole
-# command afterwards, whatever the model says, so this guard is never weaker than
-# the regex alone. PowerShell (which shfmt cannot read) goes to the regex reader.
 if [ "$tool" != PowerShell ]; then
     lib=${BASH_SOURCE[0]%/*}/../lib/bash-ast.sh
     # shellcheck source=../lib/bash-ast.sh
@@ -453,7 +388,6 @@ if [ "$tool" != PowerShell ]; then
         exit 2
     fi
     ast_rc=0
-    # a standalone hook has no runner bound, so cap the model at 10 s plus the 2 s kill grace, inside the 15 s entry timeout
     pos=$(BASH_AST_MAX_S=10 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
     case "$ast_rc" in
         0)

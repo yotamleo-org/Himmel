@@ -90,19 +90,15 @@
 # permissionDecisionReason starting "relay write-deny: ").
 set -uo pipefail
 
-# Zero-cost no-op for every non-relay session: no stdin read, no jq, no
-# sourcing — before anything else runs.
 [ "${HIMMEL_CONSOLE_RELAY:-}" = "1" ] || exit 0
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
 # shellcheck disable=SC1091
 if . "$HERE/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 # shellcheck source=../lib/handover-path.sh
 . "$HERE/../lib/handover-path.sh"
 
 deny() {
-    # deny <rule> <fragment>
     local rule="$1" frag="$2" reason
     reason=$(printf '%s' "relay write-deny: ${rule} (${frag})" | jq -Rs . 2>/dev/null) \
         || reason='"relay write-deny: denied"'
@@ -110,11 +106,6 @@ deny() {
     exit 2
 }
 
-# One-time capability probe: does this readlink -f resolve a
-# missing final component under an existing directory (GNU) or refuse it
-# (BSD/macOS realpath(3))? Succeeds only on an exact, positive GNU answer;
-# any error or ambiguity is "no", which merely lets the fail-closed fallback
-# below run. Called at most once, and only after readlink -f has failed.
 readlink_resolves_missing_leaf() {
     local d d_resolved got
     # prim-ok: capability probe of readlink -f itself; this fail-closed fence must not depend on sourcing prim.sh
@@ -128,16 +119,6 @@ readlink_resolves_missing_leaf() {
     [ -n "$d_resolved" ] && [ "$got" = "$d_resolved/probe-leaf" ]
 }
 
-# BSD fallback: resolve <parent>/<leaf> when ONLY the final
-# component is missing. Prints the resolved path, or returns 1 for every case
-# it cannot prove: a relative path, a trailing slash, a newline anywhere in
-# the path (command substitution would strip it), an empty/"."/".." leaf,
-# a parent that is not an existing traversable directory (a missing
-# intermediate dir, or a chmod-000 parent hiding a symlink), a leaf that
-# exists in any form (a dangling symlink included), a leaf longer than
-# NAME_MAX, or a result longer than PATH_MAX. Every path it resolves is one
-# GNU readlink -f resolves to the same string, so even a probe that wrongly
-# says "BSD" on GNU cannot widen an allow.
 resolve_missing_leaf() {
     local p="$1" parent leaf parent_resolved name_max path_max leaf_len out out_len
     case "$p" in
@@ -224,17 +205,6 @@ case "$tool" in
         root_resolved="$(readlink -f -- "$root" 2>/dev/null)" || deny "handover-root-unresolved" "handover_root does not resolve: $root"
         [ -n "$root_resolved" ] || deny "handover-root-unresolved" "handover_root does not resolve: $root"
 
-        # Physically resolve the WHOLE path — every "./" segment, and every
-        # symlink in every component including the final one (`readlink -f`)
-        # — before matching against a guarded prefix. A dir-only resolution
-        # still lets an innocuously-named symlink whose FINAL component points
-        # into a guarded dir slip past a literal-string glob (codex-1). GNU
-        # readlink -f only requires the path up to the last component to
-        # exist, so a brand-new file under an existing directory resolves
-        # cleanly; BSD/macOS readlink -f (realpath(3)) refuses a missing final
-        # component. Only when resolution fails AND the one-time
-        # probe says this readlink is the BSD kind does the fallback run — on
-        # GNU it never runs, so GNU enforcement is identical by construction.
         path_resolved=""
         # prim-ok: this fail-closed fence denies on an unresolvable path, and canon_path would change that decision
         if path_resolved="$(readlink -f -- "$path" 2>/dev/null)" && [ -n "$path_resolved" ]; then
@@ -255,14 +225,9 @@ case "$tool" in
             /run/user/*/himmel-console/* | /run/user/*/himmel-chief/*) deny "chief-rundir-write" "$path" ;;
         esac
 
-        # The destination is physical, so the temp base is compared both as
-        # written (trailing slash trimmed, macOS $TMPDIR ends in one) and
-        # resolved (macOS /var/folders sits under the /var symlink).
         # prim-ok: the same readlink -f as the destination above.
         tmp_resolved="$(readlink -f -- "${TMPDIR:-/tmp}" 2>/dev/null)" || tmp_resolved="" # gnu-ok: the same readlink -f as the destination above; swallow-ok: an unresolvable base leaves the as-written base, which still denies
         for tmp_base in "${TMPDIR:-/tmp}" "$tmp_resolved"; do
-            # "/" trims to "", the filesystem root: "/himmel-console-*" must still match,
-            # so only an empty RAW base (an unresolved one) is skipped.
             [ -n "$tmp_base" ] || continue
             tmp_base="${tmp_base%/}"
             case "$path_resolved" in
@@ -302,15 +267,6 @@ case "$tool" in
                 ;;
         esac
 
-        # A write verb counts only as a command WORD: not embedded in a longer
-        # alphanumeric word ("address", "form", a mktemp suffix
-        # like "mVddVZ"). The boundary is "any char that is not [[:alnum:]_]"
-        # (or the string edge), so `/bin/rm`, `sudo rm`, `xargs rm`, `(cp`,
-        # `;mv` and a newline-separated `rm` all still match. Kept in a variable:
-        # bash 3.2 needs the ERE unquoted on the right of =~. `rmdir`, `cpio`
-        # and `ddrescue` are listed because each is a real write utility whose
-        # name STARTS with a listed verb and so used to be caught only as a
-        # substring of it — the word boundary would otherwise flip them to allow.
         write_verb_re='(^|[^[:alnum:]_])(tee|cp|cpio|mv|rm|rmdir|rsync|dd|ddrescue|truncate|sed|install|chmod|chown)([^[:alnum:]_]|$)'
         write_shaped=0
         case "$cmd" in

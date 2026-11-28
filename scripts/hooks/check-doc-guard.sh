@@ -19,7 +19,7 @@ if ! { [ -r "$SCRIPT_DIR/../lib/doc-guard-map.sh" ] && . "$SCRIPT_DIR/../lib/doc
 fi
 rc=0; is_himmel_dev_repo || rc=$?
 [ "$rc" -eq 2 ] && { echo "→ doc-guard: cannot resolve repo root — fail-closed" >&2; exit 2; }
-[ "$rc" -eq 1 ] && exit 0   # not a contributor checkout → no-op
+[ "$rc" -eq 1 ] && exit 0
 if [ "${DOC_GUARD_OK:-0}" = "1" ]; then
     echo "→ doc-guard: DOC_GUARD_OK=1 — skipping (verify catalog manually)" >&2; exit 0
 fi
@@ -28,15 +28,8 @@ fi
 mode="${1:-pre-commit}"
 if [ "$mode" = "--pre-push" ]; then
     db=$(default_branch)
-    # On the default branch itself, or a detached HEAD: no feature-branch range
-    # to check. is_on_main returns false on a detached HEAD (empty branch), so
-    # check detached explicitly too — mirrors check-platforms-tested.sh's
-    # detached-HEAD handling.
     cur=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)
     if [ "$cur" = "HEAD" ] || is_on_main; then exit 0; fi
-    # Offline seam mirrors check-platforms-tested.sh (plan-critic r1, finding 3):
-    # skip the fetch when DOC_GUARD_NO_FETCH=1, and on a known-offline clone with
-    # no resolvable base, SKIP loudly rather than hard-block a legit offline push.
     [ "${DOC_GUARD_NO_FETCH:-0}" = "1" ] || git fetch -q origin "$db" 2>/dev/null || true
     base=""
     if git rev-parse --verify --quiet "origin/$db" >/dev/null; then base="origin/$db"
@@ -54,11 +47,8 @@ fi
 [ -z "$added" ] && exit 0
 
 violations=""
-# Read map via the shared loader, filtered to block+add (behaviour unchanged —
-# the legacy 2 rows are now block+add; the new llms.txt row extends the gate).
-# bash 3.2-safe: while-read, no assoc arrays.
 while IFS=$'\t' read -r re doc; do
-    [ -f "$doc" ] || continue        # path-keying: target doc absent → pair inert
+    [ -f "$doc" ] || continue
     if printf '%s\n' "$added" | grep -qE "$re"; then
         if ! printf '%s\n' "$touched" | grep -qxF "$doc"; then
             hit=$(printf '%s\n' "$added" | grep -E "$re" | head -1)

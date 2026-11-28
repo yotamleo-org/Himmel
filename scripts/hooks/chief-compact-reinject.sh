@@ -56,16 +56,9 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 
-# Set by resolve_chief_doc. _RESOLVED_DOC on success, _REINJECT_WARN when
-# a -chief session name resolves but no doc is found under ANY searched
-# root. resolve_chief_doc is called directly below, never inside a $()
-# capture -- a command substitution runs the function in a SUBSHELL, and a
-# global it sets there never reaches the parent shell.
 _RESOLVED_DOC=""
 _REINJECT_WARN=""
 
-# _find_doc_under_root <root> <session-name> -- prints the first
-# <root>/**/<session-name>.md match, or nothing (rc 1).
 _find_doc_under_root() {
     local root="$1" name="$2" hit=""
     [ -n "$root" ] && [ -d "$root" ] || return 1
@@ -79,12 +72,6 @@ _find_doc_under_root() {
 resolve_chief_doc() {
     _RESOLVED_DOC=""
 
-    # The session's OWN `-n` name is the only identity this hook
-    # ever trusts — resolved BEFORE looking at HIMMEL_CONSOLE_DOC, never
-    # skipped by it. A worker or judge launched from a chief's own Bash
-    # subprocess can inherit that chief's HIMMEL_CONSOLE_DOC/WORKDIR as
-    # ordinary ambient env; only a name that is itself `*-chief`/`*-console` may ever
-    # cash that env var in.
     # shellcheck source=scripts/lib/session-name.sh
     . "$REPO/scripts/lib/session-name.sh" || return 1
     local name
@@ -99,12 +86,8 @@ resolve_chief_doc() {
             _RESOLVED_DOC="$HIMMEL_CONSOLE_DOC"
             return 0
         fi
-        # Set, but not OUR OWN doc (stale/borrowed) -- ignore it and fall
-        # through to the name-based search below, which can only ever find
-        # a doc named after THIS session.
     fi
 
-    # handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
     # shellcheck disable=SC1091
     if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
     # shellcheck source=scripts/lib/handover-path.sh
@@ -116,15 +99,6 @@ resolve_chief_doc() {
         return 0
     fi
 
-    # handover_root missed -- with HANDOVER_DIR unset (the
-    # common case: a chief is usually launched by a pasted line with no
-    # exported env) it resolves to THIS repo's own inline handovers/ stub,
-    # not the registered state repo most chiefs actually write their doc
-    # to. Fall back to the exact registry candidates queue-lock.sh already
-    # searches on a cross-root release/heartbeat
-    # (_ql_candidate_roots: HANDOVER_DIR, then every
-    # ~/.claude/handover/registry.json repo's inline handovers/ dir) instead
-    # of re-parsing the registry a second way.
     # shellcheck source=scripts/handover/queue-lock.sh
     . "$REPO/scripts/handover/queue-lock.sh" || return 1
 
@@ -149,34 +123,6 @@ EOF
 }
 
 extract_section() {
-    # $1 = heading (e.g. "## Live state"), $2 = doc path. Prints the
-    # heading's body verbatim up to (not including) the next heading of
-    # level >= 2 ("## ", "### ", ...), or nothing if the heading is absent.
-    # A subheading appended AFTER the target section (e.g. a "### MILESTONE"
-    # entry appended past "## Live state" under the last-section convention)
-    # must still end it, not leak into the re-injection.
-    #
-    # Fence-aware: a ```-delimited block can itself contain a line that looks
-    # like a heading (an example command, a quoted doc snippet). Toggling on
-    # ``` lines (indentation allowed) and suppressing the
-    # terminator check while inside one keeps that from truncating the
-    # section and silently dropping real content (lock tokens, nonces) that
-    # follows the fence.
-    #
-    # An UNTERMINATED fence (odd fence-line count) leaves the toggle stuck
-    # on, so the fence-aware scan never finds its terminator and runs to
-    # EOF, re-injecting the whole doc tail. Detect that first (a dry pass
-    # that reports whether it reached EOF still "in fence") and fall back to
-    # the plain, non-fence-aware terminator for this doc — bounded but
-    # truncates any content after a genuine fence on malformed input, which
-    # is visible and recoverable, versus unbounded re-injection on every
-    # compaction. The warning goes to stderr only: stdout IS the re-injected
-    # content.
-    #
-    # Marker-matched, not "any ``` line": CommonMark closes a fence only on
-    # a line with the SAME character (backtick or tilde) and at LEAST the
-    # opening run length. A 4-backtick fence may contain a 3-backtick
-    # content line (a nested fenced example) without closing early.
     local heading="$1" doc="$2" stuck
     # shellcheck disable=SC2016  # literal awk source, no shell expansion wanted
     local fence_funcs='

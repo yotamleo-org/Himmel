@@ -34,13 +34,10 @@
 # cadence-settings.json. bash 3.2-compatible.
 set -uo pipefail
 
-# --- Fail open on anything we cannot evaluate ---
 command -v jq >/dev/null 2>&1 || exit 0
 input=$(cat 2>/dev/null || true)
 [ -n "$input" ] || exit 0
 
-# tool_name is a top-level field; run_in_background is a tool_input sibling of
-# the command. jq -e makes the boolean test exact (true only, not "true"/1/yes).
 tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null || true)
 [ "$tool" = "Bash" ] || exit 0
 

@@ -66,20 +66,6 @@ command -v jq >/dev/null 2>&1 || { warn "jq not on PATH — allowing (fail-open,
 input=$(cat 2>/dev/null || true)
 [ -n "$input" ] || exit 0
 
-# Subagent precondition (see header) — a main-thread/parent session carries
-# no agent_id and is never gated by this hook.
-# Accept agent_id ONLY as a NON-EMPTY STRING.
-# Two traps, one rule. (a) `.agent_id // empty` is wrong: jq's `//` swallows
-# `false` as well as null, so `"agent_id": false` would read ABSENT and
-# silently skip the gate. (b) But the inverse over-correction is wrong too:
-# treating ANY present value as a subagent makes a MALFORMED payload
-# (`true` / `123` / `{}`) DENY. This hook is a workflow nudge, not a security
-# fence -- it fails OPEN on missing jq and on empty/unparseable stdin, and a
-# malformed payload belongs in that same bucket: if we cannot tell, ALLOW.
-# The documented contract is an identifier, i.e. a string, so a non-string is
-# a contract violation, not a subagent signal. `type` keys on the real
-# contract and is immune to both traps.
-# A non-object payload makes jq -e exit non-zero => fail-open, as intended.
 if ! printf '%s' "$input" | jq -e '(.agent_id | type) == "string" and .agent_id != ""' >/dev/null 2>&1; then
     exit 0
 fi
@@ -126,9 +112,6 @@ than ending it, so it cannot cause a park.)"
 
 reason=$(printf '%s' "$deny_msg" | jq -Rs . 2>/dev/null) \
     || reason='"block-subagent-park: subagent backgrounding/Monitor denied — run in the foreground instead"'
-# Belt-and-braces deny: structured permissionDecision:"deny" on stdout PLUS
-# exit 2 + stderr (same idiom as orchestrator-inline-guard.sh / guard-chief-
-# dispatch.sh).
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason"
 printf '%s\n' "$deny_msg" >&2
 exit 2

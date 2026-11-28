@@ -32,8 +32,6 @@ FAILED=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; FAILED=1; }
 
-# ---------- Build stub directory -------------------------------------------
-
 STUBS="$(tmpdir)" || { echo "capture-baseline: tmpdir failed" >&2; exit 1; }
 SB=""
 SB2=""
@@ -41,11 +39,6 @@ SB2=""
 cleanup() { rm -rf "$STUBS" "${SB:-}" "${SB2:-}"; }
 trap cleanup EXIT
 
-# --- stub date ---
-# Pinned values for all date formats used by end-session-wiki.sh.
-# Fixed time: 2026-06-20T08:00:00Z = Unix epoch 1750416000
-# Fixture FIRST_TS: 2026-06-20T06:00:00Z = epoch 1750408800
-# Duration: 1750416000 - 1750408800 = 7200s = 120 min
 cat > "${STUBS}/date" << 'EOF'
 #!/usr/bin/env bash
 args="$*"
@@ -62,7 +55,6 @@ fi
 EOF
 chmod +x "${STUBS}/date"
 
-# --- stub git ---
 cat > "${STUBS}/git" << 'EOF'
 #!/usr/bin/env bash
 args="$*"
@@ -80,19 +72,13 @@ fi
 EOF
 chmod +x "${STUBS}/git"
 
-# ---------- Build sandbox ---------------------------------------------------
-
 SB="$(tmpdir)" || { fail "tmpdir failed"; exit 1; }
 mkdir -p "${SB}/vault" "${SB}/proj/.claude"
 
-# Use a FIXED cwd (/tmp/himmel-test) so the worktree field is deterministic
-# across runs. The git stub handles all git -C /tmp/himmel-test commands.
 FIXED_CWD="/tmp/himmel-test"
 
 PAYLOAD="$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"test-session-id-001","reason":"other"}' \
     "$FIXTURE" "$FIXED_CWD")"
-
-# ---------- Run hook (first time) -------------------------------------------
 
 printf '%s' "$PAYLOAD" | \
     env PATH="${STUBS}:${PATH}" \
@@ -111,16 +97,8 @@ if [ -z "$NOTE1" ]; then
 fi
 pass "first run wrote note: $(basename "$NOTE1")"
 
-# ---------- Save golden -----------------------------------------------------
-
-# Write the golden with a trailing newline so it matches the committed form
-# (end-of-file-fixer adds a trailing \n to tracked files; the hook writes with
-# `printf '%s'` which has no trailing newline, so a plain `cp` produces a file
-# without one and re-running always shows a spurious diff).
 printf '%s\n' "$(cat "$NOTE1")" > "$GOLDEN"
 pass "golden saved to: $GOLDEN"
-
-# ---------- Run hook (second time — determinism check) ----------------------
 
 SB2="$(tmpdir)" || { fail "tmpdir failed"; exit 1; }
 mkdir -p "${SB2}/vault" "${SB2}/proj/.claude"
@@ -140,8 +118,6 @@ if [ -z "$NOTE2" ]; then
 fi
 pass "second run wrote note: $(basename "$NOTE2")"
 
-# ---------- Determinism check -----------------------------------------------
-
 if diff -q "$NOTE1" "$NOTE2" >/dev/null 2>&1; then
     pass "determinism: two runs are byte-identical"
 else
@@ -149,14 +125,7 @@ else
     diff "$NOTE1" "$NOTE2" || true
 fi
 
-# ---------- Safety gate -----------------------------------------------------
-# golden minus {session_id:, source:} lines must equal baseline exactly.
-# Normalize trailing newlines: both sides stripped via printf '%s' so that
-# the end-of-file-fixer (which adds a trailing \n to committed files) doesn't
-# cause false differences against hook output (which uses printf '%s' to write).
-
 STRIPPED="$(grep -v '^session_id:' "$GOLDEN" | grep -v '^source:')"
-# Trim any trailing newline from baseline too (end-of-file-fixer may add one)
 BASELINE_CONTENT="$(cat "$BASELINE")"
 if [ "$STRIPPED" = "$BASELINE_CONTENT" ]; then
     pass "safety gate: golden minus session_id/source == baseline"

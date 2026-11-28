@@ -63,16 +63,8 @@ set -uo pipefail
 
 warn() { echo "guard-implementor-dispatch: $*" >&2; }
 
-# grepq <text> [grep-args...] — never use printf|grep -q under pipefail. grep -q
-# can exit on an early match, SIGPIPE the producer, and turn a true match into a
-# nondeterministic pipeline failure on large input.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
-# valid_threshold <value> <default> <env-var-name> — echoes <value> if it is a
-# positive number, else warns and echoes <default>. Used on every operator
-# threshold override so a bad value (zero, negative, non-numeric) can never
-# reach the awk ratio math as a divide-by-zero — falling back to the default
-# keeps the guard active, which is the safe (fail-closed) direction.
 valid_threshold() {
     local value="$1" default="$2" name="$3" ok
     ok=$(awk -v v="$value" 'BEGIN{ print (v ~ /^[0-9]+(\.[0-9]+)?$/ && v+0 > 0) ? 1 : 0 }' 2>/dev/null)
@@ -134,19 +126,10 @@ text=$(printf '%s' "$input" | jq -r '[.tool_input.description, .tool_input.promp
 [ -n "$text" ] || exit 0
 
 model_lc=$(printf '%s' "$model" | tr '[:upper:]' '[:lower:]')
-# Haiku is always cheap — never worth gating regardless of shape, lane, or
-# bank. The Agent tool's model param accepts both the bare alias ("haiku")
-# and a full model identifier ("claude-haiku-4-5-20251001"); match either.
 case "$model_lc" in
     *haiku*) exit 0 ;;
 esac
 
-# Known read-only helpers and external-lane wrappers are not in-process
-# implementation workers. Plan is lane-exempt, but the bank guard still applies if
-# a Plan prompt is genuinely implementation-shaped. A judge-ro id is exempt only
-# while its agent file pins the tool list to Read and Bash (Grep, Glob optional), or that
-# list plus Write, which guard-judge-write-scope.sh confines to a judge dir
-# judge-dir.sh made.
 ro_judge_pinned() {
     local f t
     f="$(dirname "${BASH_SOURCE[0]}")/../../.claude/agents/$1.md"
@@ -178,31 +161,6 @@ gate_action=0
 read_only_declared=0
 imperative_verb=0
 
-# Direct action words and commit/trailer instructions are strong signals. Strip
-# two kinds of non-imperative framing BEFORE the bare-verb check, so a noun or
-# past-tense use of "fix" cannot alone set implementation=1 and veto every
-# read-only override:
-#   1. "how to <verb>" research framing.
-#   2. A descriptive/past-tense "fix" — "a/the fix", "this/that/its/prior/
-#      previous/earlier/existing fix", "committed a fix that", "fixed" — which
-#      refers to prior work, not an imperative to act. Imperatives survive:
-#      "fix the X" keeps "fix" as the head word, and action-verb+fix phrases
-#      ("apply/commit/push/land/merge/ship the fix") are masked then restored
-#      so the bare-verb clause below still matches them (the
-#      apply-only mask let "commit the fix" slip through the article strip).
-#      The catch-all "fixed" strip is word-boundary anchored (^|[^[:alnum:]_]
-#      ... [^[:alnum:]_]|$) so it cannot eat the "fixed" inside "prefixed",
-#      "affixed", or "unfixed" — an unbounded s/fixed/ /g garbles those words
-#      and removes signal.
-# quoted material is not an instruction. Drop closed fenced blocks
-# (CommonMark: at most 3 leading spaces, the closing fence is the same character,
-# at least as long as the opener, with nothing after it) and single-backtick
-# inline-code spans first, so a "fix:" quoted in a code block cannot read as an
-# order. An UNCLOSED fence strips nothing (its buffered text is kept), and a line
-# holding any run of 2+ backticks is not span-stripped, so a mismatch can only
-# strip less. Markdown table rows are NOT stripped: an order in a step table is
-# an order. A sentence containing "land" is refused as on origin/main, including
-# "land in main": a modal strip cannot enumerate every integration target.
 # shellcheck disable=SC2016 # the backticks are literal regex, not expansions
 data_stripped_text=$(printf '%s\n' "$text" | tr '[:upper:]' '[:lower:]' | awk '
     {
@@ -233,87 +191,22 @@ if grepq "$implementation_text" -Eq '(^|[^[:alnum:]_])(implement|fix|land)([^[:a
     implementation=1
 fi
 
-# CR rounds 2+3: a standalone imperative is genuine
-# implementation intent and must veto the read-only/plan override below. Two
-# shapes count: a bare verb heading its own clause — text start or right after
-# a sentence boundary, tolerating an adverb run ("Please fix", "Now implement";
-# a single leading word must not defeat the bare clause-head anchor) — or a
-# verb taking a determiner object ("fix the bug"), which no noun or past-tense
-# survivor of the strip can form. Infinitives are stripped first so a plan or
-# judgment brief describing WHAT the plan is for ("plan to fix the flaky
-# suite") does not read as an order to do it. Computed on the post-strip text
-# so an enumerated noun ("the fix") cannot pose as one; "apply" is in the verb
-# set because every masked action-verb+fix phrase restores to "apply the fix".
-# The "to" of the infinitive is left-boundary anchored (^|[^[:alnum:]_]) so the
-# strip hits only the standalone word "to": without it, the "to " inside "auto
-# fix" or "into fix" is eaten, destroying a genuine imperative and pushing the
-# verdict toward ALLOW ("Auto fix the parser" must still refuse).
 imperative_text=$(printf '%s' "$implementation_text" | sed -E 's/(^|[^[:alnum:]_])to[[:space:]]+(implement|fix|land|apply)/\1 /g')
 if grepq "$imperative_text" -Eq '(^|[.!?;][[:space:]]*)((please|now|just|kindly|first|then)[[:space:]]+)*(implement|fix|land|apply)([^[:alnum:]_]|$)|(^|[^[:alnum:]_])(implement|fix|land|apply)[[:space:]]+(the|a|an|this|that|it|its)([^[:alnum:]_]|$)'; then
     imperative_verb=1
 fi
 
-# A ticket ID alone is context, not implementation intent. Research wins only
-# without a direct action signal, action transition, or worktree/commit instructions.
 if grepq "$text" -Eqi '(^|[^[:alnum:]_])(research|explore|investigate|analy[sz]e|review|audit|plan|design|locate|trace|explain|read-only)([^[:alnum:]_]|$)'; then
     research=1
 fi
-# The "commit history"/"edit distance" exclusion is deliberately absent: any
-# allowlist for it also fires on a genuine verb+object continuation in the
-# SAME sentence, e.g. "then edit distance thresholds in config/match.yaml to
-# 0.8" or "then commit history files to the repo" -- both real actions --
-# and adversarial whitespace shapes (a literal tab after the sentence-final
-# mark) defeat a tightened one. So "then review the commit history" and
-# "then analyze edit distance heuristics" are governed, and gate_action is
-# computed straight off $text.
 if grepq "$text" -Eqi '(^|[^[:alnum:]_])(then|and)([[:space:][:punct:]]+)(implement|fix|land|apply|edit|modify|commit)([^[:alnum:]_]|$)'; then
     gate_action=1
 fi
 
-# A bare "write" is ambiguous between prose output
-# (a summary/report/findings/notes/answer/overview/write-up)
-# and a code/file write. Only the latter is an implementation action.
-# A report-type object is safe ONLY when nothing path-like follows it in
-# the same clause -- a slash, a file extension, or "to <path>"/"into
-# <file>" all mean a file write, not a written summary.
-#
-# The check takes the UNBOUNDED remainder of the text starting right after
-# the first then/and-write occurrence: a fixed-width window or a 1-5 char
-# extension cap would let a long intervening phrase ("write a report about
-# <60+ chars> to notes.txt") or a long extension ("report.markdown") push the
-# path-like signal out of sight, and cutting the clause at a literal "." would
-# hide a file extension right after the noun ("write a report.md"). A second
-# write/edit/etc. transition anywhere in that remainder is already covered
-# by the existing danger alternation (it includes "write"), so no separate
-# occurrence loop is needed.
-#
-# The report-noun exemption accepts a determiner+noun phrase ("write an
-# OVERVIEW"). Not exempt, so governed: a one-word adjective slot ("write a
-# SHORT summary") and the "write up" idiom ("write up your findings") --
-# neither has a safe right anchor, and "then write up your summary module" /
-# "then write up my notes file" are real file writes.
-#
-# The extension pattern requires a letter first, so an ordinary version
-# number ("version 1.0") does not count as a file extension.
-#
-# The path/extension/to-into veto reads the WHOLE unbounded $write_tail, not
-# a tail truncated at the first sentence boundary: a code- or file-write
-# TARGET named in a later sentence of the same brief ("Research the
-# tokenizer, then write a summary. Afterwards create src/tok.ts with the new
-# class.") must not escape the veto. The cost is that a path named in a
-# genuinely unrelated later sentence is governed too -- correctness on the
-# write-target direction matters more than that over-governed shape.
 if grepq "$text" -Eqi '(^|[^[:alnum:]_])(then|and)([[:space:][:punct:]]+)write([^[:alnum:]_]|$)'; then
     lower_text=$(printf '%s' "$text" | tr '[:upper:]' '[:lower:]')
     write_trigger=$(printf '%s' "$lower_text" | grep -Eo '(^|[^[:alnum:]_])(then|and)[[:space:][:punct:]]+write' | head -1)
     write_tail=${lower_text#*"$write_trigger"}
-    # The one-word adjective/possessive slot between the determiner and the
-    # report noun ("(a|an|the|your|my) [a-z]+ (summary|report|...)") is
-    # deliberately absent: with no right anchor past the noun it admitted a
-    # code artifact disguised as an adjective+noun pair, e.g. "then write a
-    # new report module". "write a short summary" is therefore governed.
-    # There is likewise no "up" idiom exemption ("write up your findings").
-    # Only the bare determiner+noun branch is allowed.
     if [ -n "$write_trigger" ] \
         && grepq "$write_tail" -Eq '^[[:space:]]+((a|an|the)[[:space:]]+)?(summary|report|findings|notes|answer|overview|write-up)([^[:alnum:]_]|$)' \
         && ! grepq "$write_tail" -Eq '/|\.[a-zA-Z][a-zA-Z0-9]*([^[:alnum:]]|$)|[[:space:]](to|into)[[:space:]]|(then|and)[[:space:][:punct:]]+(implement|fix|land|apply|edit|modify|commit|write)'; then
@@ -323,13 +216,6 @@ if grepq "$text" -Eqi '(^|[^[:alnum:]_])(then|and)([[:space:][:punct:]]+)write([
     fi
 fi
 
-# The write-clause exemption above must only ever narrow the first-gate
-# widening (gate_action), never followed_by_action -- which still vetoes the
-# read-only-declared and research allow exits below. If the exemption cleared
-# followed_by_action itself, a dispatch with a read-only declaration, an
-# implementation signal, and an exempted "then write a summary" would clear
-# the veto and be ALLOWed. followed_by_action is recomputed here with bare
-# "write" included, independent of the exemption above.
 if grepq "$text" -Eqi '(^|[^[:alnum:]_])(then|and)([[:space:][:punct:]]+)(implement|fix|land|apply|write|edit|modify|commit)([^[:alnum:]_]|$)'; then
     followed_by_action=1
 fi
@@ -337,37 +223,15 @@ if grepq "$text" -Eqi '(\.claude[/\\]worktrees[/\\]|--worktree([=[:space:]]|$)|p
     operational_context=1
 fi
 
-# An explicit read-only / analysis-only / plan-only declaration outranks an
-# incidental bare "fix" noun: a judgment or plan brief that merely describes
-# prior work must still reach its lane. The declaration never
-# rescues a prompt that then transitions to action or carries worktree/commit/
-# trailer instructions — followed_by_action and operational_context stay vetoes
-# at the allow gate below. "read-only" must be a DECLARATION — standalone
-# ("Read-only.") or naming the dispatch (read-only analysis/task/...) — not an
-# adjective on a noun ("fix the readonly field" is imperative implementation;
-# the loose read[-[:space:]]*only would match "readonly" anywhere).
 if grepq "$text" -Eqi 'do[[:space:]]+not[[:space:]]+edit|analysis[[:space:]]+only|read[-[:space:]]+only[[:space:]]*([.,;:!]|$)|read[-[:space:]]+only[[:space:]]+(task|review|analysis|audit|brief|mode|dispatch|pass)|plan[[:space:]]+only|return[[:space:]]+[^.!?;]*((as[[:space:]]+text)|recommendation)|produce[[:space:]]+[^.!?;]*(plan|recommendation)'; then
     read_only_declared=1
 fi
 
-# an action-transition signal must be consulted here too -- a
-# "research X, then edit Y" dispatch has research=1, implementation=0
-# (bare-verb regex doesn't cover edit/modify/write/commit), operational_context=0,
-# but gate_action=1 (the "then edit" action transition), and the old
-# two-disjunct gate exited 0 before that signal was ever read, bypassing lane
-# routing and the bank guard. gate_action feeds only THIS gate --
-# see the followed_by_action recomputation above for why it is split.
 [ "$implementation" = "1" ] || [ "$operational_context" = "1" ] || [ "$gate_action" = "1" ] || exit 0
 if [ "$research" = "1" ] && [ "$implementation" = "0" ] && [ "$followed_by_action" = "0" ] && [ "$operational_context" = "0" ]; then
     exit 0
 fi
 
-# a declared read-only / analysis-only / plan-only brief is
-# categorically not implementation, even when an incidental "fix" noun tripped
-# implementation. A standalone imperative (imperative_verb), an action
-# transition (then/and <verb>), or worktree/commit/trailer context still vetoes
-# — those reveal genuine implementation intent (the declaration
-# alone must not rescue "Read-only. ... Fix the bug in X").
 if [ "$read_only_declared" = "1" ] && [ "$imperative_verb" = "0" ] && [ "$followed_by_action" = "0" ] && [ "$operational_context" = "0" ]; then
     exit 0
 fi
@@ -376,16 +240,6 @@ hook_dir=$(cd "$(dirname "$0")" && pwd)
 repo_root="${CLAUDE_PROJECT_DIR:-}"
 [ -n "$repo_root" ] || repo_root=$(cd "$hook_dir/../.." && pwd)
 
-# --- refuse only when a concrete external lane is
-# registry-available AND actually runnable AND bank-funded. The registry marks
-# a lane available by API-key presence alone — it never checks that bun is
-# installed, that the lane's dispatcher script exists on disk, or that the
-# lane's bank still has quota. Refusing toward an available-but-unrunnable or
-# available-but-unfunded lane would strand the caller on a command that cannot
-# answer, which is the one path this guard's fail-open invariant forbids.
-# Verify runnability AND funding before refusing. claudex is the only
-# external lane; if it does not qualify, no
-# refusal is emitted and control falls through to the bank guard.
 lane_runnable() {
     local id="$1" script="$2"
     if ! command -v bun >/dev/null 2>&1; then
@@ -399,14 +253,6 @@ lane_runnable() {
     return 0
 }
 
-# Run a command under a hard wall-clock budget; echo its combined stdout/stderr
-# and return 124 on overrun, else the command's own exit. Portable bash 3.2: a
-# background job under `set -m` polled on the $SECONDS builtin, then
-# process-group-killed on overrun. GNU coreutils `timeout` is intentionally NOT
-# used — stock macOS lacks coreutils. $SECONDS keeps the bound working
-# under the narrowed PATH
-# this hook sometimes runs under, and the process-group kill reaps the helper's
-# children so a wedged reader leaves nothing behind.
 _run_bounded() {
     local budget_secs="$1" cmd="$2"
     local cap pid start rc
@@ -432,11 +278,6 @@ _run_bounded() {
     return "$rc"
 }
 
-# lane_funded <lane-id> — return 0 iff the lane's declared active access path is
-# positively FUNDED. Missing helpers, timeouts, non-zero exits, garbage, missing
-# lane lines, and explicit `unknown` verdicts all fail LOUD and skip the lane.
-# This never refuses toward the caller directly: it falls through to another
-# lane or the parent-bank guard, but never routes toward unmeasured capacity.
 lane_funded() {
     local id="$1" cmd budget out rc state lid lstate _detail
     budget="${IMPL_GUARD_USAGE_BUDGET_SECS:-4}"
@@ -454,18 +295,10 @@ lane_funded() {
     fi
     rc=0
     out=$(_run_bounded "$budget" "$cmd") || rc=$?
-    # rc FIRST, before the output is even parsed. A probe that timed out or
-    # crashed can still have written a partial `<lane> spent` line, and the
-    # `spent` arm below is the ONE arm that refuses a lane — so parsing first
-    # let a half-dead probe skip a lane on evidence it never finished
-    # producing. Non-zero rc means "no verdict", so the lane is skipped,
-    # whatever bytes landed on stdout.
     if [ "$rc" -ne 0 ]; then
         warn "lane '$id' bank-status probe did not finish cleanly (rc=$rc) — bank UNKNOWN; skipping it"
         return 1
     fi
-    # Parse `<lane-id> <state>` for this lane. A here-string (no pipeline) keeps
-    # this pipefail-safe; the third variable absorbs status detail.
     state=""
     while IFS=' ' read -r lid lstate _detail; do
         [ -n "$lid" ] || continue
@@ -497,17 +330,6 @@ lane_funded() {
     esac
 }
 
-# lane_ready <lane-id> — return 0 iff the lane is READY. A lane
-# under a readiness gate (lanes.json readiness.passesRequired) is ready only
-# when the verify-return flow-runs ledger shows that many
-# trailing consecutive PASS rows for the lane's branches — readiness is
-# measured, not asserted. FAIL-OPEN at the probe level, mirroring
-# lane_funded(): missing node/helper, a timeout, a non-zero exit, garbage
-# output, or a missing lane line ALL resolve to READY with one warning
-# (pre-1626 behaviour). ONLY a clean `down` verdict skips the lane — toward
-# the other lane or the bank-guard fall-through, never a refusal toward the
-# caller ("skipping it, not refusing toward it"). The probe honours
-# LANES_REGISTRY, so gated fixtures and the live registry read the same way.
 lane_ready() {
     local id="$1" cmd budget out rc state lid lstate
     budget="${IMPL_GUARD_READINESS_BUDGET_SECS:-4}"
@@ -526,10 +348,6 @@ lane_ready() {
     fi
     rc=0
     out=$(_run_bounded "$budget" "$cmd") || rc=$?
-    # rc FIRST, before the output is parsed — the same ordering lesson as
-    # lane_funded(): `down` is the one arm that skips a lane, and a crashed or
-    # timed-out probe can still have written a partial `<lane> down` line.
-    # Non-zero rc means "no verdict", which fail-opens to READY.
     if [ "$rc" -ne 0 ]; then
         warn "lane '$id' readiness probe did not finish cleanly (rc=$rc) — treating it as ready (fail-open)"
         return 0
@@ -561,37 +379,6 @@ lane_ready() {
     esac
 }
 
-# --- the reviewed-round guard runs at THIS
-# chokepoint too, not only in scripts/telegram/spawn-claudex.ts / spawn-common.ts.
-# Those scripts are dispatched by an operator/chief over a separate
-# subprocess; a real implementor round is just as often an in-process Agent
-# tool call, which reaches neither script. Control has already
-# reached here past every read-only/research/Haiku/lane-exempt-Explore
-# classification gate above without exiting, so this dispatch is exactly the
-# same "implementation-shaped, not read-only, not research" scope those two
-# scripts gate on — applied to the SAME countReviewedRounds()/checkRoundGuard()
-# in scripts/telegram/round-guard.ts via a small CLI entry point there (never a
-# shell reimplementation): one implementation of "what counts as a reviewed
-# round" backs all three dispatch paths.
-#
-# The dispatch's own worktree is the payload's cwd (.tool_input.cwd // .cwd,
-# the same fallback convention used elsewhere in this repo's hooks) — an
-# Agent-tool dispatch runs IN the caller's existing branch, unlike
-# spawn-claudex.ts / spawn-common.ts's anonymous own-mode dispatches, which mint a fresh
-# branch and so key off --name instead. A payload with no cwd at all cannot be
-# attributed to any branch — that is a shape issue, not an infra failure, and
-# is skipped here exactly like round-guard.ts's own documented fail-open cases
-# (no ticket key, no ledger): allow, without even trying to run bun.
-#
-# Once a cwd IS given, this stops being "not enough identity to ask the
-# question" and becomes a real implementor dispatch this guard must answer for
-# — so from here the direction flips (deliberately the opposite of every other
-# probe in this hook): bun missing, round-guard.ts missing, or the CLI not
-# finishing cleanly all mean the predicate could not be EVALUATED, and for a
-# genuine implementor dispatch that fails CLOSED with a clear, self-serviceable
-# message (IMPL_GUARD_DISABLE=1 is the only escape hatch — there is no
-# round-guard-specific bypass; the sanctioned unblock is the same INVARIANT:
-# section spawn-claudex.ts / spawn-common.ts already honour).
 round_cwd=$(printf '%s' "$input" | jq -r '.tool_input.cwd // .cwd // empty' 2>/dev/null || true)
 if [ -n "$round_cwd" ]; then
     round_task_file=$(mktemp "${TMPDIR:-/tmp}/himmel-round-guard.XXXXXX" 2>/dev/null) || round_task_file=""
@@ -642,9 +429,6 @@ if [ "$lane_exempt" != "1" ]; then
         warn "lane resolver returned invalid JSON — continuing to bank guard"
     else
         reg_claudex=$(printf '%s' "$lanes" | jq -r 'if any(.[]; .id == "claudex") then "1" else "0" end' 2>/dev/null || echo 0)
-        # Readiness before funding: a down-listed lane is skipped before its
-        # bank probe is paid for (both probes share the fail-open contract, so
-        # the order cannot change a verdict — only the wall-clock).
         if [ "$reg_claudex" = "1" ] && lane_runnable claudex "$repo_root/scripts/telegram/spawn-claudex.ts" && lane_ready claudex && lane_funded claudex; then
             lane="claudex"
         fi
@@ -665,7 +449,6 @@ if [ -n "$replacement" ]; then
     exit 2
 fi
 
-# --- independently protect a nearly exhausted parent bank. ---
 subagent_in_set=0
 case "$subagent_type" in
     general-purpose|claude|Plan|brief-drafter|edit-runner) subagent_in_set=1 ;;
@@ -684,15 +467,6 @@ HARD="${IMPL_GUARD_HARD:-80}"
 HARD=$(valid_threshold "$HARD" 80 IMPL_GUARD_HARD)
 WARN_T="${IMPL_GUARD_WARN:-65}"
 WARN_T=$(valid_threshold "$WARN_T" 65 IMPL_GUARD_WARN)
-# the fleet burned 73% of its weekly (seven_day) bank in ~1.5
-# days while this guard watched only five_hour, which sat at a quiet 45% the
-# whole time — the live dispatch gate was silent all day at the exact moment
-# the binding window was the slow-refilling one. The seven-day thresholds are
-# deliberately HIGHER than the five-hour ones: the five-hour window refills in
-# hours, so its 80/65 pair is tuned to be noisy early; the weekly window takes
-# a week to refill, so tripping it at the same sensitivity would nag on every
-# normal week of use. 85/70 fires only when the slower budget is genuinely the
-# one binding.
 WEEKLY_HARD="${IMPL_GUARD_WEEKLY_HARD:-85}"
 WEEKLY_HARD=$(valid_threshold "$WEEKLY_HARD" 85 IMPL_GUARD_WEEKLY_HARD)
 WEEKLY_WARN="${IMPL_GUARD_WEEKLY_WARN:-70}"
@@ -726,25 +500,6 @@ if [ "$age" -gt "$MAX_AGE" ]; then
     exit 0
 fi
 
-# the two bank windows (five_hour, seven_day) are read and
-# validated IDENTICALLY and INDEPENDENTLY — an unusable/expired five_hour must
-# never suppress a usable seven_day verdict, and vice versa (the live gate's
-# whole failure mode was one window's silence masking the other's signal).
-# jq validates each value; awk owns every float-safe threshold/ratio
-# comparison. Only when BOTH windows end up unusable does the hook fail open.
-#
-# Per-window "why it doesn't count" reasons are BUILT here but only ever
-# WARNED when they actually explain the final verdict (the both-unusable
-# fail-open below): a five_hour-only cache (the pre-2653 shape) or a healthy
-# low-utilization seven_day that never trips must stay exactly as silent as
-# the single-window guard always was — printing "7-day window does not
-# contribute" on every ordinary call would be new noise on every existing
-# cache, not a fix.
-#
-# reuse the admission gate's account/mode/window validator.
-# Window lifts spend only seven_day to 100; standing lifts also spend five_hour
-# to 100 unless CADENCE_USAGE_MAX_PCT is
-# explicit. Hook-specific overrides win.
 _lift_lib="$hook_dir/../lib/usage-lift.sh"
 # shellcheck source=../lib/usage-lift.sh
 # shellcheck disable=SC1091
@@ -753,13 +508,8 @@ if { [ -r "$_lift_lib" ] && . "$_lift_lib"; } 2>/dev/null; then
         if [ -z "${IMPL_GUARD_WEEKLY_HARD:-}" ]; then WEEKLY_HARD=100; fi
         if [ "${USAGE_LIFT_STANDING:-false}" = true ] && [ -z "${IMPL_GUARD_HARD:-}" ]; then
             HARD=$(valid_threshold "${CADENCE_USAGE_MAX_PCT:-100}" 80 CADENCE_USAGE_MAX_PCT)
-            # a ceiling above 100 could never trip — clamp to 100.
             if awk -v v="$HARD" 'BEGIN{ exit !(v+0 > 100) }'; then HARD=100; fi
         fi
-    # default the lib-set reason — a bare read under `set -u` aborts
-    # the hook with exit 1, which Claude Code treats as non-blocking (fail OPEN).
-    # With the default, a missing validator (rc 127 in the `if`) lands here and
-    # the default HARD thresholds stay in force: the deny direction is kept.
     elif [ "${USAGE_LIFT_REASON:-unknown}" != missing ]; then
         warn "weekly budget override (usage lift) invalid (${USAGE_LIFT_REASON:-unknown}) — retaining default HARD thresholds unless explicitly overridden"
     fi
@@ -767,7 +517,6 @@ else
     warn "weekly budget override (usage lift) validator unreadable — retaining default HARD thresholds unless explicitly overridden"
 fi
 
-# five_hour ---------------------------------------------------------------
 FIVE_USABLE=0
 FIVE_RESETS_LIVE=0
 FIVE_IS_HARD=0
@@ -809,21 +558,12 @@ else
         FIVE_IS_HARD=$(awk -v v="$five_util" -v t="$HARD" 'BEGIN{print (v>=t)?1:0}')
         FIVE_IS_WARN=$(awk -v v="$five_util" -v t="$WARN_T" 'BEGIN{print (v>=t)?1:0}')
         FIVE_DISP=$(awk -v v="$five_util" 'BEGIN{printf "%.0f", v}')
-        # Explicit HARD->WARN downgrade (same eligible_deny / live-reset
-        # conditions as the single-window guard). An eligible-but-not-live-reset
-        # HARD reading cannot actually refuse, so it must still surface as a
-        # WARN. Relying on FIVE_IS_WARN alone is NOT equivalent whenever
-        # WARN_T > HARD (an operator config the four thresholds are never
-        # validated against each other for) -- a util between HARD and WARN_T
-        # would then trip HARD but not WARN, and without this downgrade the
-        # guard would silently allow.
         if [ "$FIVE_IS_HARD" = "1" ] && [ "$eligible_deny" = "1" ] && [ "$FIVE_RESETS_LIVE" != "1" ]; then
             FIVE_IS_WARN=1
         fi
     fi
 fi
 
-# seven_day -----------------------------------------------------------------
 SEVEN_USABLE=0
 SEVEN_RESETS_LIVE=0
 SEVEN_IS_HARD=0
@@ -865,8 +605,6 @@ else
         SEVEN_IS_HARD=$(awk -v v="$seven_util" -v t="$WEEKLY_HARD" 'BEGIN{print (v>=t)?1:0}')
         SEVEN_IS_WARN=$(awk -v v="$seven_util" -v t="$WEEKLY_WARN" 'BEGIN{print (v>=t)?1:0}')
         SEVEN_DISP=$(awk -v v="$seven_util" 'BEGIN{printf "%.0f", v}')
-        # Same explicit HARD->WARN downgrade as the five_hour window above,
-        # applied to seven_day.
         if [ "$SEVEN_IS_HARD" = "1" ] && [ "$eligible_deny" = "1" ] && [ "$SEVEN_RESETS_LIVE" != "1" ]; then
             SEVEN_IS_WARN=1
         fi
@@ -880,15 +618,6 @@ if [ "$FIVE_USABLE" != "1" ] && [ "$SEVEN_USABLE" != "1" ]; then
     exit 0
 fi
 
-# Fire on the binding window. HARD requires eligible_deny AND a live
-# resets_at; a HARD reading without a live reset still counts toward WARN via
-# the explicit HARD->WARN downgrade above (not merely *_IS_WARN's own
-# threshold check, which is NOT equivalent whenever WARN_T > HARD) — the same
-# downgrade the five-hour-only guard always had. When more than one window
-# trips a tier, report the one
-# proportionally further past its OWN threshold (a ratio, since the two
-# windows use different thresholds) so a barely-over-WARN five-hour reading
-# never outshouts a well-past-WARN weekly one, or vice versa.
 hard_window=""
 if [ "$eligible_deny" = "1" ]; then
     if [ "$FIVE_IS_HARD" = "1" ] && [ "$FIVE_RESETS_LIVE" = "1" ]; then

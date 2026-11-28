@@ -55,32 +55,10 @@ set -euo pipefail
 
 [ "${HIMMEL_WORKER:-0}" = "1" ] || exit 0
 
-# On a worker, a TOP-LEVEL errexit abort must BLOCK (exit 2), never slip through
-# as a non-blocking exit 1 (only exit 2 denies in Claude Code). Scope honesty:
-# the trap cannot see failures inside `if ... grep -q ...` condition contexts
-# (errexit-exempt; a grep crashing on a fixed pattern is the only such shape —
-# ~impossible in practice), and the malformed-JSON path deliberately stays
-# fail-OPEN above per sibling-hook parity — this clamp covers everything else.
 # shellcheck disable=SC2154  # rc is assigned by rc=$? inside the same trap string
 trap 'rc=$?; if [ "$rc" != 0 ] && [ "$rc" != 2 ]; then exit 2; fi' EXIT
 
 if ! command -v jq >/dev/null 2>&1; then
-    # Without jq the tool call cannot be parsed at all, so there is no command
-    # to classify. jq missing fails CLOSED for every dispatched worker, even
-    # though that denies every Bash/PowerShell/mcp__* call for the worker (not just
-    # pin-dir-relevant ones), which is wider than the single-class scope. Failing
-    # open here would REOPEN the exact pin-forging attack this class exists to
-    # close: with jq absent the pin-dir class cannot evaluate ANY command, so
-    # fail-open there means a worker on any jq-less host (or an operator
-    # environment that simply lacks jq) gets an entirely inert fence with no
-    # warning. Failing closed for jq-missing regardless of lane is also the
-    # ALREADY-established posture one layer up: record-hook-integrity.sh
-    # itself `exit 0`s with no pin file when jq is absent, so an environment
-    # missing jq already has NO hook-integrity protection at all -- being
-    # MORE cautious here, not less, is the consistent direction. The
-    # documented scope note in the header still holds for every OTHER case
-    # (jq present, tool_is_shell=0): this is deliberately the one exception,
-    # confined to total evaluation failure.
     echo "block-worker-write-fence: jq not on PATH — refusing to evaluate on a dispatched worker; install jq" >&2
     exit 2
 fi
@@ -88,51 +66,17 @@ fi
 input=$(cat)
 tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null || true)
 
-# The SHELL tools this hook mediates are Bash AND PowerShell — hooks.json
-# registers the matcher as "Bash|PowerShell|mcp__.*", and both carry their
-# command text in .tool_input.command. One predicate, used by BOTH fences, so
-# they can never drift apart.
 tool_is_shell=0
 case "$tool" in Bash|PowerShell) tool_is_shell=1 ;; esac
 
-# ------------------------------------------------ scoped bypass
-# HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 used to switch off BOTH command-text fences
-# below (the pin-dir fence and the anchor fence) in any
-# checkout, for any worker that inherited the variable. The launcher scopes the
-# same variable for the hook launcher (hook-integrity.js honourBypass); this is
-# the same predicate for these fences, re-stated in bash because that function is
-# not exported and its owner keeps that file closed. It is honoured only when ALL
-# of these hold, and every worker fails CLOSED (return 1 = the fences stay ON):
-#   - CLAUDE_PROJECT_DIR is set and the session cwd is inside it;
-#   - the session's record ($HIMMEL_HOOK_INTEGRITY_DIR/<session_id>.json) carries
-#     an ABSOLUTE git_dir (a legacy record without one refuses);
-#   - that RECORDED repo lists CLAUDE_PROJECT_DIR as a NON-first (linked)
-#     worktree, and the worktree's own .git is a regular file whose gitdir
-#     pointer lands in <recorded repo>/worktrees (a rewritten pointer refuses);
-#   - this hook script resolves inside that worktree;
-#   - one audit line is appended to <recorded repo>/hook-integrity-bypass.jsonl
-#     (a symlink / non-regular sink or a failed write refuses the bypass).
-# Git calls are pinned to --git-dir=<recorded repo> with GIT_NO_REPLACE_OBJECTS=1
-# and run from the temp dir, so neither the worktree's own .git nor a replace ref
-# can steer the answer, and each is bounded by `timeout` (the launcher's
-# HIMMEL_HOOK_INTEGRITY_GIT_TIMEOUT_MS budget): a missing `timeout`, a hung or
-# timed-out git refuses the bypass. The result is memoized: both fences share
-# one audit line per hook invocation.
 bypass_memo=""
 bypass_canon() { (cd -P "$1" 2>/dev/null && pwd -P); }
-# Absolute like JS path.isAbsolute: `C:/g` is a RELATIVE path a worker can
-# back with a symlink under the cwd.
 bypass_abs() {
     case "$1" in
         /*) return 0 ;;
     esac
     return 1
 }
-# Every git call is bounded by the same budget the launcher uses
-# (HIMMEL_HOOK_INTEGRITY_GIT_TIMEOUT_MS, default 5000, ceil'd to whole seconds for
-# `timeout`). A timeout is a non-zero exit: the caller refuses the bypass. The
-# hook ENTRY fails open on a hang, so an unbounded git here would leave both
-# fences off.
 bypass_secs=""
 bypass_tmpd=""
 bypass_common=""
@@ -162,7 +106,7 @@ bypass_honoured() {
     bypass_abs "$gd" || return 1
     common=$(bypass_canon "$gd") || return 1
 
-    command -v timeout >/dev/null 2>&1 || return 1 # unbounded git = fail open: refuse
+    command -v timeout >/dev/null 2>&1 || return 1
     ms="${HIMMEL_HOOK_INTEGRITY_GIT_TIMEOUT_MS:-}"
     case "$ms" in ''|*[!0-9]*) ms=5000 ;; esac
     if [ "${#ms}" -gt 9 ] || [ "$((10#$ms))" -le 0 ]; then ms=5000; fi
@@ -180,7 +124,7 @@ bypass_honoured() {
             'worktree '*)
                 p=${f#worktree }
                 if [ "$first" = 1 ]; then
-                    first=0 # the main worktree is never a linked one
+                    first=0
                 else
                     pc=$(bypass_canon "$p") || continue
                     if [ "$pc" = "$top" ]; then found=1; fi
@@ -188,8 +132,6 @@ bypass_honoured() {
                 ;;
         esac
     done < <(bypass_git worktree list --porcelain -z 2>/dev/null && printf 'bypass-list-complete\0')
-    # the sentinel is printed only when git exited 0: a timed-out or killed git
-    # can leave a partial list, which is never enough
     [ "$complete" = 1 ] && [ "$found" = 1 ] || return 1
 
     dot_git="$top/.git"
@@ -220,33 +162,10 @@ bypass_honoured() {
     return 0
 }
 
-# ---------------------------------------------------------- pin-dir class
-# Hook-integrity pin-dir write-fence. Runs for any dispatched worker
-# (HIMMEL_WORKER=1) — see the header for the command-text-fence residual this
-# accepts.
 if [ "$tool_is_shell" = 1 ] && ! bypass_honoured; then
     pin_cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
     if [ -n "$pin_cmd" ]; then
         pin_dir_raw="${HIMMEL_HOOK_INTEGRITY_DIR:-$HOME/.claude/himmel/hook-integrity}"
-        # Slash+case+drive-spelling normalized SUBSTRING match, not an anchored
-        # path parse: a false ALLOW here is the wrong failure direction.
-        # Over-blocking a command that merely mentions the path in passing is
-        # the accepted tradeoff — matches this file's existing over-block
-        # posture elsewhere. Octal \134 (not a literal '\\') matches
-        # path_norm()'s own spelling below — both exist to dodge the SC1003
-        # false-positive shellcheck raises on a quoted single backslash.
-        # Round-2 critic-panel finding [codex-1]: /c/foo and C:/foo are the SAME
-        # path but do not share a substring, so a plain lower+slash normalize
-        # alone still misses a Windows-drive-letter spelling of a CUSTOM
-        # HIMMEL_HOOK_INTEGRITY_DIR (the default's fixed suffix check below
-        # covers the default case regardless of drive-letter spelling, but a
-        # custom dir has no such fixed suffix to lean on). Canonicalize EVERY
-        # "<letter>:/" drive spelling (preceded by start-of-string or a
-        # non-alnum char, so a value like "notdrive:/x" is still caught —
-        # over-matching, the accepted direction) to the POSIX "/<letter>/"
-        # form on BOTH sides before comparing, so either spelling of the same
-        # path compares equal regardless of which one the operator configured
-        # or the worker typed.
         drive_to_posix() {
             printf '%s' "$1" | sed -E 's#([^a-z0-9]|^)([a-z]):/#\1/\2/#g'
         }
@@ -255,29 +174,6 @@ if [ "$tool_is_shell" = 1 ] && ! bypass_honoured; then
         pin_dir_norm=$(drive_to_posix "$pin_dir_norm")
         cmd_norm=$(printf '%s' "$pin_cmd" | tr '\134' '/' | tr '[:upper:]' '[:lower:]')
         cmd_norm=$(drive_to_posix "$cmd_norm")
-        # Matching only the RESOLVED
-        # absolute path misses the shell EXPANDING an unexpanded variable
-        # reference at execution time -- `echo x > "$HIMMEL_HOOK_INTEGRITY_DIR/f"`
-        # or (on the default) `echo x > "$HOME/.claude/himmel/hook-integrity/f"`
-        # never contains the resolved path as literal command TEXT, so the
-        # substring check above alone would miss it while the shell still
-        # writes there. Also deny: the env-var name itself, spelled either way
-        # ($X, ${X}) -- covers a custom HIMMEL_HOOK_INTEGRITY_DIR too, since
-        # the var reference is denied regardless of what it resolves to -- AND
-        # PowerShell's `$env:X`/`${env:X}` scope-qualified spelling of the
-        # SAME variable (a plain
-        # pattern only matched bash-style `$X`/`${X}`) -- and the fixed
-        # default-path suffix (himmel/hook-integrity), which catches
-        # $HOME/${HOME}/~ expansion on the default without needing to detect
-        # every HOME spelling individually. Still a command-TEXT fence (see
-        # the header residual): a value built by concatenating separately-
-        # obfuscated pieces evades all three checks the same way it would evade
-        # any command-text hook in this file.
-        # known-findings [grep-q-pipe-under-pipefail]: use a here-string, not a
-        # `producer | grep -q` pipe -- under `set -euo pipefail` grep's early
-        # exit on a match can SIGPIPE the producer and flip a real match into a
-        # pipeline failure. $1 is a bounded command/path string, well under the
-        # 64KiB here-string limit.
         pin_text_hit() {
             grep -qF "$pin_dir_norm" <<< "$1" ||
             grep -qE '\$\{?(env:)?himmel_hook_integrity_dir\}?' <<< "$1" ||
@@ -285,200 +181,9 @@ if [ "$tool_is_shell" = 1 ] && ! bypass_honoured; then
         }
         pin_hit=0
         [ -n "$pin_dir_norm" ] && pin_text_hit "$cmd_norm" && pin_hit=1
-        # Round-4 critic-panel finding [codex-1]: the checks above scan only
-        # the OUTER command text, so `bash script.sh` (script.sh containing
-        # the forge payload) passed every check while the SCRIPT still forged
-        # the pin -- moving the payload into a file a worker already has Edit
-        # access to and running it is the single most natural way to defeat a
-        # command-text hook, not an exotic evasion. Extract every
-        # bash/sh/./source/node <path> invocation at command position, resolve
-        # it against the tool's cwd, and scan the FILE'S CONTENT with the SAME
-        # three checks.
-        #
-        # Round-5 panel findings [codex-1]/[codex-2] first widened the round-4
-        # extraction to cover `./forge.sh` (direct exec), `bash -x forge.sh`
-        # (a dash-option before the path), `bash "forge.sh"` (a quoted path),
-        # and `node forge.js` (Bash(node *), an explicitly documented
-        # dispatched-worker grant alongside Bash(bash *)) via a second
-        # grep -oE plus a $NF/sed cleanup pass.
-        #
-        # Round-5 re-review (fresh panel pass against that fix) then found the
-        # patched-regex approach was STILL leaking on shapes outside what the
-        # first patch happened to cover: [codex-2] `bash "my forge.sh"` (a
-        # quoted path containing a space) truncated to the FIRST
-        # whitespace-delimited token (`"my`), which then fails the file check
-        # and skips scanning -- `awk '{print $NF}'` cannot recover a path with
-        # an internal space it never kept together as one field.
-        # [codex-3] `/bin/bash forge.sh` (an absolute/path-qualified
-        # interpreter) matched the direct-exec alternative on `/bin/bash`
-        # itself (it starts with `/`) instead of recognizing bash-by-basename
-        # and extracting the REAL script argument, `forge.sh`, which was never
-        # scanned. (A third finding, `[codex-1]`, claimed a bare newline
-        # between commands wasn't a recognized boundary -- verified false:
-        # grep -oE re-anchors `^` per LINE by default, so a newline already
-        # behaves as a boundary; no fix needed there.)
-        #
-        # Two rounds of regex patches for two rounds of shell-quoting edge
-        # cases is the whack-a-mole shape this class of hook always degrades
-        # into. Root-caused instead with a small quote-aware tokenizer: split
-        # on `;`/`&`/`|` (a newline is already a boundary -- each awk INPUT
-        # RECORD is one line), tokenize each segment respecting single/double
-        # quotes so a quoted path keeps its internal spaces as ONE token,
-        # recognize an interpreter by its BASENAME (covers a bare `bash` and
-        # an absolute/path-qualified `/bin/bash` alike), skip dash-prefixed
-        # options, and take the next token as the script -- or, when the first
-        # token isn't a recognized interpreter, treat it as a direct-exec
-        # target when it starts with `./`, `../`, `/`, or a drive letter.
-        #
-        # Round-5 re-review pass #2 (fresh panel run against the tokenizer
-        # above) found one more genuine gap and one already-accepted residual
-        # restated:
-        #   [codex-2, FIXED]: `cd subdir && bash forge.sh` resolved forge.sh
-        #   against the INITIAL tool cwd (never tracking the `cd`), so the
-        #   scan missed the file the script actually executes from after the
-        #   directory change. The awk tokenizer already walks every `;`/`&`/`|`
-        #   segment in order, so it tracks a `cd <target>` segment as a cwd
-        #   update and resolves every later script path against the RUNNING
-        #   cwd instead of the caller's static `tool_cwd` -- awk now emits a
-        #   pre-joined path per script (still passed through the same case
-        #   statement below, which is then a no-op since the path is already
-        #   absolute).
-        #   [codex-1, NOT a new gap]: `X=1 bash forge.sh` / `env bash
-        #   forge.sh` / `command bash forge.sh` displace the interpreter word
-        #   from token position 1 the same way `sudo`/`xargs`/`timeout`
-        #   wrappers already do -- this is the file's own header's
-        #   already-documented, file-wide "any wrapper displacing the command
-        #   from command position is missed" limitation (top of this file),
-        #   restated for the pin-dir class rather than a new one. It is also
-        #   exactly the "further wrapper layer" this section's own residual
-        #   note has accepted. Not chased further: a
-        #   command-TEXT fence cannot distinguish a wrapper from a whole new
-        #   class of legitimate multi-token commands without becoming a real
-        #   shell parser -- backstopped by the parent CR gate per the header.
-        #
-        # Three residuals, root-caused rather
-        # than patched again:
-        #   [codex-1]: segment splitting on `;`/`&`/`|` used to run BEFORE
-        #   quote-aware tokenization (`split($0, segs, /[;&|]/)` first, quote
-        #   scanning per segment second), so a `;` inside a QUOTED path
-        #   (`bash "./forge;payload.sh"`) split the command mid-token and the
-        #   scanner never saw the filename whole. Fixed by collapsing the two
-        #   passes into ONE character scanner that tracks quote state and only
-        #   treats `;`/`&`/`|` as a segment boundary when NOT inside quotes --
-        #   segment splitting is now downstream of quote-awareness, not ahead
-        #   of it.
-        #   [codex-2]: no backslash-escape handling, so `bash ./my\ forge.sh`
-        #   (a legitimate unquoted-space escape) truncated to `./my` at the
-        #   first unescaped-looking space. The same scanner now tracks an
-        #   escape flag: outside quotes and inside double quotes, a backslash
-        #   consumes the next character literally (including a space, which
-        #   no longer ends the token) instead of acting as a token separator;
-        #   inside single quotes a backslash stays literal, matching real
-        #   shell semantics.
-        #   [codex-3]: the round-5 cd-tracking advanced the modeled cwd
-        #   unconditionally, so `cd /nonexistent; bash forge.sh` scanned
-        #   forge.sh against a cwd the real shell never reached (a failed cd
-        #   leaves the shell in its ORIGINAL directory).
-        #
-        # The escape handling
-        # above was itself too broad in two ways. First, it fired
-        # unconditionally even when the mediated tool is PowerShell (this
-        # hook's matcher covers Bash AND PowerShell alike, tool_is_shell
-        # above), where backslash is an ordinary literal character, not an
-        # escape -- so a native Windows path like `C:\dir\forge.sh` passed via
-        # PowerShell had its separators silently stripped, missing the real
-        # script. Second, even for Bash, treating every backslash inside
-        # double quotes as an escape is broader than real bash's own rule
-        # (only `\$`, `` \` ``, `\"`, `\\` are special inside double quotes --
-        # a backslash before any other character, e.g. the `d` in `"C:\dir"`,
-        # stays LITERAL, both characters kept). Fixed with a `pwsh` flag
-        # (derived from `$tool`, passed into awk via `-v`) that disables all
-        # backslash-escape handling for a PowerShell command, plus a one-token
-        # lookahead inside double quotes that only escapes the four real bash
-        # metacharacters and leaves every other backslash as a literal
-        # character in the token.
-        #
-        # The cd-tracking fix above is ROOT-CAUSED rather than patched. A probe of
-        # the candidate directory with `test -d` (awk system()), committing the cwd
-        # update only when it existed on disk, is wrong in the OTHER direction,
-        # with a concrete repro: `rmdir real; cd real; bash forge.sh` -- at
-        # HOOK-SCAN time (before any segment has executed) `real` genuinely
-        # exists, so the probe says "cd succeeds" and the model follows it,
-        # but the real shell's `rmdir` removes `real` FIRST, so the real `cd`
-        # then FAILS and the shell stays in the ORIGINAL directory -- exactly
-        # where the real `forge.sh` sits, unscanned. No `test -d` probe run at
-        # scan time, before ANY segment has executed, can resolve whether a
-        # cd will succeed once earlier segments in the SAME command have run.
-        # Root-caused by giving up on prediction entirely: `cd` now FORKS the
-        # modeled cwd into a small SET of candidates -- every existing
-        # candidate survives unchanged (models "the cd fails, shell stays
-        # put") AND gains a second candidate advanced to the joined target
-        # (models "the cd succeeds") -- so whichever branch the real shell
-        # actually takes after however many segments actually ran, one
-        # tracked candidate matches it. Every later script reference resolves
-        # against ALL current candidates, so a real script is caught
-        # regardless of which fork corresponds to reality. This needs no
-        # filesystem probing at all (the `test -d`/`system()` call is gone),
-        # closes both directions (a target that never exists, from the
-        # original [codex-3]; a target that exists now but won't by cd-time,
-        # or vice versa, from rounds 2 and 3), and stays a bounded
-        # enumeration of a small, statically-known branch count -- not a
-        # general shell parser.
-        #
-        # SUBSUMED by the fork model above, no code change.
-        # The ticket names `&&`/`||` short-circuit truthiness: the tokenizer
-        # segments on a bare `;`/`&`/`|` and so models `false && cd /existing`
-        # as if the cd ran, while a real shell short-circuits and stays put.
-        # That was a real fail-OPEN against the round-5 model, which advanced
-        # a SINGLE modeled cwd unconditionally -- advancing into /existing
-        # meant the original cwd, where the real forge.sh sits, was never
-        # scanned. The fork model closes it
-        # as a side effect of its own shape: a cd never REPLACES a candidate,
-        # it FORKS, and "this cd did not happen" is exactly the preserved
-        # unchanged candidate. A cd skipped by short-circuit is
-        # indistinguishable, to this model, from a cd that ran and failed --
-        # and both are already tracked. Evaluating truthiness would only let
-        # the model DROP candidates, which is the one direction a fail-closed
-        # fence must never move. Pinned by a regression case in the scoped
-        # suite; see that case for the both-direction proof against the
-        # earlier single-cwd tokenizer.
-        #
-        # A cd-existence TOCTOU is MOOT, no code change. It would describe a scan-time
-        # `test -d` probe going stale before the real
-        # cd runs. The fork-model redesign
-        # DELETED it (no system() call remains); the fork model needs no
-        # filesystem prediction at all, so there is no probe left to be stale.
-        # PowerShell backtick escapes and
-        # backslash-newline line continuation were genuine fail-opens and
-        # ARE fixed, in scan_line() and the main-block join respectively.
-        #
-        # PowerShell script-file indirection (dot-sourcing, the `&` call
-        # operator, `-File`), an env/wrapper-displaced interpreter (above), a
-        # script that computes its own forge target at runtime, `cd -`/`pushd`/
-        # `popd`/a subshell `cd`, a trailing escape character inside a
-        # single-quoted string joined as a line continuation (see the main
-        # block), PowerShell's `""` doubled DOUBLE-quote (the twin of the
-        # `''` case fixed in scan_line(); left unmodeled because the token it
-        # would produce necessarily contains a `"`, which is not a legal
-        # filename character on NTFS, so no reachable script path exists to
-        # scan and no fixture can exercise it), or a bare relative filename
-        # with no `./` (not directly executable without `.` on PATH) remain
-        # the accepted command-text-fence residual documented above and in
-        # the header.
         if [ "$pin_hit" = 0 ] && [ -n "$pin_dir_norm" ]; then
             tool_cwd=$(printf '%s' "$input" | jq -r '.tool_input.cwd // .cwd // empty' 2>/dev/null || true)
             [ -z "$tool_cwd" ] && tool_cwd="$PWD"
-            # The awk below stands in SOH NUL SOH for a NUL on an awk that cannot
-            # build one (BSD), and that marker is a legal filename: refuse it
-            # up front so a script named with it cannot be filtered out of the
-            # scan as "invalid".
-            # A PowerShell `u{1} escape (any zero-padded spelling) resolves to the
-            # SOH byte, so it can rebuild the marker from parts without the
-            # literal bytes ever appearing in the command: refuse it too.
-            # known-findings [grep-q-pipe-under-pipefail]: a bash regex match, not a
-            # `printf | grep -q` pipe -- under `set -euo pipefail` grep exits on the
-            # first hit, printf takes SIGPIPE on a large command, and the pipeline
-            # reads as no match: the guard would fail open exactly when it matters.
             nul_marker_hit=0
             pin_soh_re='`u\{0*1\}'
             case "$pin_cmd$tool_cwd" in
@@ -824,34 +529,6 @@ PINSCRIPTS
     fi
 fi
 
-# SHARED line-continuation normalizer, used by the anchor-tamper class below.
-# Defined once, at top level, on purpose — a second copy of this joiner is the
-# exact defect this guards against (a fix once covered one
-# quoting-normalization site and left its twin open for a whole round).
-#
-# WHAT IT REMOVES: bash DELETES a backslash-newline pair before it parses
-# anything, so `git remote \<newline>set-url origin /tmp/evil.git` really
-# executes the plain `git remote set-url …` both fences deny. Flattening the
-# newline to ';' FIRST puts a segment break exactly where the verb belongs, so
-# the scanners looked for a verb, found a separator, and the write measured
-# rc=0 ALLOW while its plain spelling denied. This must therefore run UPSTREAM
-# of every newline->';' conversion: afterwards `\`+newline has already become
-# `\;` and nothing can tell it from a separator the operator typed. It is an
-# AXIS REMOVAL — bash's own deletion rule, reproduced — not another spelling
-# added to a pattern.
-#
-# PARITY: `\\`+newline is an escaped literal backslash and the line really
-# ENDS, so joining there would ERASE a real command boundary (`echo x\\` +
-# newline + `git fetch . x:origin/main` would stop being a command-position
-# fetch and the fences would go blind). Only an ODD trailing run continues —
-# the same rule the pin-dir scanner's trailing_escapes() applies above. Both
-# consumers pin that direction with a case of their own.
-#
-# A single terminal `\r` is dropped only from the line being JOINED: a CRLF
-# checkout puts it AFTER the backslash, so the backslash is no longer last and
-# the join would never fire (the same byte that defeated the pin-dir scanner's
-# join in PR #2005). Lines that are not continuations keep their `\r` for the
-# flattening downstream to turn into a separator, exactly as before.
 join_line_continuations() {
     awk '
         {
@@ -872,179 +549,17 @@ join_line_continuations() {
     '
 }
 
-# ----------------------------------------------------- anchor-tamper class
-# Anchor-tamper fence for the hook-integrity monotonic re-pin. Same gate and
-# jq-extraction shape as the pin-dir class immediately above —
-# runs for any dispatched worker (HIMMEL_WORKER=1), whatever its lane.
-#
-# WHY THIS CLASS EXISTS: record-hook-integrity.sh's
-# pin-mismatch behavior from "deny forever" to a monotonic re-pin — on a
-# mismatch the launcher accepts the on-disk bytes iff they equal the blob at
-# the tip of the record's stored anchor_ref (origin/<default branch>), the
-# stored anchor is an ancestor of that tip, and the previously-pinned blob is
-# reachable in that ref's history for the path (see docs/internals/
-# enforcement.md's anchor re-pin section for the exact accept condition). That
-# makes refs/remotes/origin/<default> SECURITY-RELEVANT: the re-pin step now
-# trusts whatever that ref currently resolves to as the definition of
-# "legitimately committed hook content." A dispatched worker lane that can
-# make that ref resolve to attacker-chosen history can walk the pin forward
-# to a forged hook, one legitimate-looking re-pin at a time.
-#
-# THREAT MODEL (agent drift, not an external attacker — same posture as every
-# other class in this file): a marker-bearing worker (HIMMEL_WORKER=1)
-# runs a Bash/PowerShell command that repoints origin/<default> by
-# one of: (a) a local-path remote fetch/push/pull with a refspec —
-# `git fetch . x:origin/main`, DWIM-expanded by git itself, including via
-# `git -C <dir>`; (b) direct ref-plumbing — `git update-ref`,
-# `git symbolic-ref`, `git remote set-head`; (c) a remote-URL rewrite —
-# `git remote set-url|add`, `git config remote.*.url`, `-c
-# url.*.insteadOf=...` — which, followed by a later plain `git fetch origin`
-# against a local bare clone whose "main" is a tampered feature tip, has the
-# same effect as (a) without a refspec in the same call.
-#
-# TWO CLASSES, same deny:
-#   (i)  substring/keyword match on the whole lowercased, QUOTE-NORMALIZED
-#        command text — catches ref-plumbing and remote-rewrite shapes
-#        regardless of the exact git invocation form: refs/remotes/,
-#        remotes/origin/, symbolic-ref, remote set-head, remote set-url,
-#        remote add/remove/rm/rename, update-ref, insteadOf,
-#        remote.origin.url. It shares anchor_unquote() with class (ii)
-#        — scanning raw text would let every one of these
-#        keywords through under an ordinary shell quoting form.
-#   (ii) a command-position git-fetch/push/pull shape carrying an EXPLICIT
-#        refspec whose DESTINATION lands in remote-tracking space
-#        (refs/remotes/…, or the unqualified `<name>/<branch>` shorthand git
-#        DWIMs onto it) — whatever the remote argument is spelled as. It
-#        reuses gp_shape's "git with optional global flags" prefix idiom (see
-#        count_cmd/gp_shape below) so `git -C <dir> fetch …` matches the same
-#        as a bare `git fetch …`. Gating on the destination rather than on an
-#        enumeration of remote spellings is what makes this class closed
-#        against a remote nobody listed; see its inline comment for the four
-#        measured bypasses that forced the inversion.
-#
-# THIS IS CHEAP COVERAGE, NOT CLOSURE — same command-TEXT-fence residual as
-# every other class in this file, restated explicitly because this is the
-# class that makes origin/<default> trusted:
-#   - a `.git/config` edit followed by a plain `git fetch origin` is
-#     invisible to a command-text fence: `git config remote.origin.url ...`
-#     IS caught by class (i) above, but a hand-edit of .git/config through a
-#     text-editing tool call, or a script this fence never inspects, is not —
-#     the fetch command itself then names nothing suspicious;
-#   - `packed-refs` / `.git/refs/remotes/` written through a path this fence
-#     never sees spelled out (redirection into a file a worker's Edit grant
-#     already reaches, or a script/tool-call this hook does not mediate) is
-#     invisible the same way the pin-dir class's own residual is;
-#   - anything an OS-user-level attacker does outside the tool-call surface
-#     entirely is out of scope, as documented at the top of this file.
-# These stay OPEN. Closure is a signed hook-generation manifest — hook
-# content trusted by SIGNATURE, not by whatever origin/<default> currently
-# resolves to — tracked as a follow-up ticket (see enforcement.md's
-# anchor re-pin section for the key).
 if [ "$tool_is_shell" = 1 ] && ! bypass_honoured; then
     anchor_cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
     if [ -n "$anchor_cmd" ]; then
-        # Line continuations, the SEVENTH axis
-        # this class's matching has been defeated on. `git remote
-        # \<newline>set-url origin /tmp/evil.git` measured rc=0 ALLOW while
-        # the plain spelling bash actually executes measured rc=2 — the
-        # flattening on the next line turned the newline into a `;`, a segment
-        # break exactly where the verb belongs, so the remote-verb tokeniser
-        # found no verb after `remote`. One allowed command, then the
-        # by-design-allowed `git fetch origin`, and the attacker's history IS
-        # the trusted anchor.
-        #
-        # ORDER IS THE WHOLE FIX: the join runs BEFORE the newline->';'
-        # flattening, never after, and both anchor_cmd_lc and anchor_cmd_norm
-        # derive from the joined text, so it is one place rather than a
-        # per-scan patch. Mechanism, parity and the `\r` rule live with the
-        # shared join_line_continuations() above.
         anchor_cmd_joined=$(printf '%s' "$anchor_cmd" | join_line_continuations)
         anchor_cmd_lc=$(printf '%s' "$anchor_cmd_joined" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr '\n\r' ';;')
 
-        # SHARED quoting normalization for BOTH classes below. It was first added to
-        # class (ii) only and left
-        # class (i) scanning raw text, which closed one door and left its twin
-        # open: `git "remote" "set-url" origin /tmp/decoy`,
-        # `git remote 'set-url' …`, `git remote se\t-url …` and
-        # `git "remote" "add" evil /tmp/d` ALL measured rc=0 ALLOW while their
-        # bare spellings denied — the whole class-(i) keyword set, not just
-        # `set-url`. One normalizer, used by both classes, is the point: a
-        # second one could drift back apart exactly the way these two did.
         anchor_unquote() {
-            # Collapses the small set of shell quoting forms bash applies to a
-            # SINGLE WORD onto the same bare spelling: a backslash escaping one
-            # character (`\.` -> `.`), then any remaining `"`/`'` quote
-            # characters are dropped outright. Dropping quote characters
-            # (rather than tracking open/close pairs) also collapses adjacent-
-            # quote concatenation for free: `"".""` is four quote chars around
-            # a `.`, and deleting all four leaves `.` — the same bare word bash
-            # itself would concatenate it into. This is NOT a shell parser: it
-            # tracks no segment/token boundaries, does not resolve `$()` /
-            # backtick substitution or variable expansion, and is applied to
-            # the WHOLE command text, not a single extracted word.
-            #
-            # That whole-text application is SAFE FOR A FENCE because it is
-            # MONOTONE: it only ever DELETES quote/backslash characters, and no
-            # token either class matches on contains one (class (ii)'s
-            # alternatives are bare path segments of `.`, `/`, alnum, `-`, `_`;
-            # class (i)'s keywords are `remote`, `-ref`, `insteadof`, `url`,
-            # `refs/remotes/` and friends). So normalization can only ever WIDEN
-            # a match, never narrow one — it cannot introduce a false ALLOW.
-            # It CAN widen into a false DENY; see class (i)'s accepted-overmatch
-            # note below for what that costs and why it is accepted.
-            #
-            # Residual (documented, not chased): bash ANSI-C quoting ($'...')
-            # is deliberately NOT decoded here — a body like $'\056' (octal for
-            # '.') or $'\x61dd' ("add") would need real escape decoding to
-            # normalize correctly, and a WRONG decode could under-strip into a
-            # false ALLOW. Rather than risk that, $'...' is handled by the
-            # separate unconditional deny immediately below: fail CLOSED on the
-            # form this function does not attempt.
             sed -E 's/\\(.)/\1/g' <<< "$1" | tr -d "\"'"
         }
         anchor_cmd_norm=$(anchor_unquote "$anchor_cmd_lc")
 
-        # ANSI-C fail-closed arm, shared by both classes for the same reason
-        # the normalizer is. It was first scoped to
-        # a fetch/push/pull segment, which is class (ii)'s grammar; class (i)'s
-        # keywords are just as forgeable through an undecoded body
-        # (`git remote $'\x61dd' evil /tmp/d`), so the shape widened from
-        # `(fetch|push|pull)` to ANY command-position `git` segment. It reads
-        # the UNNORMALIZED segment body on purpose: anchor_unquote() strips the
-        # `'` and the `$'` marker would be gone.
-        #
-        # Deliberately NOT an enumeration of the git subcommands class (i)
-        # fences. Enumerating a subcommand slot is the same axis class (ii)
-        # abandoned after losing on it four times, and it cannot work here
-        # anyway — the subcommand token is itself ANSI-C-quotable
-        # (`git $'\x72emote' add …`). ACCEPTED OVERMATCH: a worker-lane
-        # `git commit -m $'a\nb'` is refused. That is strictly cheaper than the
-        # prose overmatch class (i) already accepts (see below), and
-        # HIMMEL_HOOK_INTEGRITY_BYPASS_OK covers it. Residual: like class
-        # (ii)'s own shapes this arm is COMMAND-POSITION anchored, so a git
-        # call reached through a wrapper (`rtk git remote $'…'`) is not seen —
-        # class (i)'s keyword scan is unanchored and still covers the wrapper
-        # case for every form anchor_unquote() does normalize.
-        #
-        # This arm used to be one regex over the
-        # whole lowercased text, anchoring on a LITERAL unquoted `git` at
-        # command position — `(^|[;&|(])[[:space:]]*git…`. Scanning raw text is
-        # right for the `$'` marker and WRONG for the anchor, and the two
-        # requirements were being served by the same read: `"git" remote
-        # $'\x61'dd origin /tmp/evil.git` measured rc=0 ALLOW, walking past
-        # this arm (the `"` breaks the literal anchor) AND past the normalized
-        # keyword scan (the undecoded body hides the verb). One allowed
-        # command, then a by-design-allowed `git fetch origin`, completes the
-        # forgery.
-        #
-        # The split below is the fix, and it is a REMOVAL of the quoting axis,
-        # not another spelling added to a list: the segment's COMMAND-POSITION
-        # TOKEN is run through the same shared anchor_unquote(), so every
-        # quoting form that function already collapses is covered at once
-        # (`"git"`, `'git'`, `\git`, `""git""`), while the REST of the segment
-        # stays raw so the `$'` marker survives to be seen. Segment splitting
-        # on `;&|()` reproduces exactly what the old regex's `(^|[;&|(])` start
-        # class and `[^;&|]*` body expressed.
         anchor_dollar_quote='$'"'"''
         anchor_ansi_c_hit=0
         case $anchor_cmd_lc in
@@ -1056,9 +571,6 @@ if [ "$tool_is_shell" = 1 ] && ! bypass_honoured; then
                     esac
                     anchor_ansi_tok=""
                     anchor_ansi_rest=""
-                    # `read` with the default IFS drops leading whitespace and
-                    # splits off the first word — the command-position token —
-                    # leaving the remainder byte-for-byte in anchor_ansi_rest.
                     read -r anchor_ansi_tok anchor_ansi_rest <<< "$anchor_ansi_seg" || true
                     [ "$(anchor_unquote "$anchor_ansi_tok")" = "git" ] || continue
                     case $anchor_ansi_rest in
@@ -1068,67 +580,6 @@ if [ "$tool_is_shell" = 1 ] && ! bypass_honoured; then
                 ;;
         esac
 
-        # Class (i): keyword/substring match, case-insensitive against the
-        # NORMALIZED text (anchor_cmd_lc is already lowercased; anchor_cmd_norm
-        # adds quote/backslash removal). Fixed-string tokens use grep -qF; the
-        # "remote <verb>" family is TOKENISED (see anchor_remote_verb_hit
-        # below) rather than pattern-matched, because the verb does not have to
-        # be adjacent to `remote`.
-        #
-        # `remote remove` / `remote rm` / `remote rename` were named in this
-        # ticket's own threat model but omitted from the prescribed fence list,
-        # so both stayed unfenced (measured rc=0 ALLOW) while `add` and
-        # `set-url` denied. They belong here for the same reason `add` does:
-        # removing or renaming `origin` collapses the configured-remote set the
-        # class (ii) destination gate consults, and a stale
-        # refs/remotes/origin/main survives the removal and still DWIMs. `rm`
-        # is a real git alias for `remove` (git-remote(1): "remove, rm";
-        # `git remote rm` prints `usage: git remote remove <name>`, not
-        # "unknown subcommand"), so omitting it would leave the same hole under
-        # a different spelling. Only `rm` gets a trailing boundary — it is two
-        # characters, short enough that a bare substring would swallow
-        # unrelated words; the longer verbs follow this class's existing
-        # accepted-overmatch style. Read-only `git remote`, `git remote -v`,
-        # `git remote show origin` and `git remote get-url origin` match none
-        # of these and stay allowed.
-        #
-        # ACCEPTED OVERMATCH: this class
-        # is an UNANCHORED substring scan, so a commit MESSAGE naming a fenced
-        # phrase already denied before normalization
-        # (`git commit -m "docs: note the remote set-url tripwire"`, measured
-        # rc=2 pre-fix and pinned as a case). Normalizing extends that same
-        # accepted cost to quoted prose (`… "the remote 'add' flow" …`); it
-        # does not create a NEW category of false positive. Scoping the
-        # keywords to a git-COMMAND shape instead would have shrunk the class —
-        # it would stop catching `git commit -m "… remote add …"` AND
-        # `bash -c 'git remote add …'` alike — so the overmatch is kept and the
-        # bypass env var remains the escape hatch.
-        # known-findings [grep-q-pipe-under-pipefail]: here-strings, never a
-        # `producer | grep -q` pipe (set -euo pipefail SIGPIPE hazard).
-        #
-        # The remote-verb half of this list used
-        # to be six `remote[[:space:]]+<verb>` regexes, which require the verb
-        # to sit IMMEDIATELY after `remote`. git does not: `git remote` accepts
-        # options before its subcommand, so `git remote -v set-url origin
-        # /tmp/evil.git` and `git remote --verbose add evil /tmp/d` both
-        # measured rc=0 ALLOW — one allowed command away from a forged anchor,
-        # since the follow-up `git fetch origin` is allowed by design.
-        #
-        # The fix TOKENISES instead of enumerating. After a `remote` token, any
-        # number of OPTION tokens (anything shaped `-*`) are skipped and the
-        # FIRST NON-OPTION token is taken as the verb. Nothing here lists which
-        # options exist — that would be the same enumeration trap under a new
-        # name, and git can add an option tomorrow. Whatever git adds is
-        # `-`-prefixed, so it is skipped without this code changing.
-        #
-        # `git remote -v` with NO verb after it is a LISTING, not a metadata
-        # write, and must stay allowed: with no non-option token left, nothing
-        # is ever compared against the verb list and the scan simply ends. Same
-        # for bare `git remote`. Read-only verbs (`show`, `get-url`) are
-        # non-option tokens that are not in the list, so they fall through too.
-        #
-        # Token EQUALITY also retires the `([^a-z0-9_-]|$)` boundary hack the
-        # two-character `rm` needed: a token either is `rm` or it is not.
         anchor_remote_verb_hit=0
         anchor_expect_verb=0
         while IFS= read -r anchor_word; do
@@ -1159,136 +610,6 @@ if [ "$tool_is_shell" = 1 ] && ! bypass_honoured; then
             anchor_kw_hit=1
         fi
 
-        # Class (ii): git [global-flags] (fetch|push|pull) [dash-opts]
-        # <local-path-remote> <token-containing-:>, anchored at command
-        # position (^|[;&|(]). The global/subcommand-flag alternatives reuse
-        # gp_shape's own idiom verbatim (see below) — that is what makes
-        # `git -C <dir> fetch . x:origin/main` match the same as
-        # `git fetch . x:origin/main`.
-        #
-        # codex-6 (reproduced): the remote-argument alternatives below are
-        # literal bare spellings (`.`, `./...`, `../...`, `/...`). Shell quote
-        # removal has already happened by the time the real git process sees
-        # its argv, but this fence reads the RAW command text before that
-        # removal, so `git fetch "." x:origin/main` never contains a bare `.`
-        # token and the bare-only pattern missed it — a proven bypass, not a
-        # theoretical one (measured rc=0 ALLOW pre-fix). Fixed by running the
-        # SAME regex against a quoting-normalized copy of the command text
-        # instead of widening the regex with `"`-shaped alternatives, so any
-        # spelling of the same bare word still collapses to one match. See
-        # anchor_unquote() (defined above, shared with class (i))
-        # for exactly which quoting forms this normalizes and what stays open.
-
-        # DESTINATION-GATED, not remote-enumerating.
-        # This used to match on the REMOTE argument: a finite alternation of
-        # local-path spellings (`.`, `..`, `./…`, `../…`, `/…`). That axis lost
-        # four times running — quoted remotes (codex-6), bare `..`, then bare
-        # relative directory names (`git fetch evil.git x:origin/main`,
-        # `git fetch sub/dir x:origin/main`, both measured rc=0 ALLOW), and
-        # finally the *configured* remote itself (`git fetch origin
-        # x:origin/main`, also measured rc=0 ALLOW), which forges the tracking
-        # ref exactly as well as a local path does. Adding a fifth alternative
-        # would only have bought the fifth bypass.
-        #
-        # The invariant that actually matters is not WHICH remote is named, it
-        # is that no worker-lane command may WRITE a remote-tracking ref. So
-        # the match moved to the refspec's DESTINATION side, and the remote
-        # argument stopped being load-bearing: any command-position
-        # `git … fetch|push|pull` carrying an explicit `<src>:<dst>` whose
-        # <dst> resolves into remote-tracking space is denied, whatever the
-        # remote is spelled as. That single rule subsumes every historical
-        # bypass above plus every spelling nobody has thought of yet.
-        #
-        # <dst> is classified by prefix, not by an allowlist of remote names:
-        #   refs/remotes/…  -> DENY (explicit tracking write)
-        #   refs/…          -> allow (refs/heads/, refs/tags/, … are ordinary
-        #                     local/remote-side namespaces, not the anchor)
-        #   <a>/<b>         -> DENY iff <a> names remote-tracking space in THIS
-        #                     repo (see anchor_load_remote_set) — git's own
-        #                     DWIM resolves `origin/main` to the EXISTING
-        #                     refs/remotes/origin/main, which is precisely the
-        #                     ref record-hook-integrity.sh anchors on
-        #   <a>             -> allow (a bare local branch/tag name)
-        #
-        # The `<a>/<b>` arm needs that repo lookup because `origin/main` and a
-        # slash-bearing BRANCH name are the same shape, and himmel mandates
-        # `type/slug` branches — a blanket deny would refuse
-        # `git push origin head:feat/x`, the single most common push in the
-        # repo. Resolving <a> against the live remote set is NOT a return to
-        # the remote-spelling enumeration this class abandoned: that
-        # enumeration guessed at an open-ended space of ways to WRITE a remote
-        # (a fifth spelling always exists), whereas this reads a small closed
-        # set out of git itself. A worker cannot extend that set either —
-        # `git remote add` and `git remote set-url` are both denied by class
-        # (i) above — so it is fixed for the life of the lane.
-        #
-        # THE SENTENCE ABOVE ONLY HOLDS FOR EVERY SPELLING BECAUSE CLASS (i) NORMALIZES.
-        # Without it, `git "remote" "add" evil /tmp/d` and
-        # `git remote 'set-url' origin /tmp/decoy` both measured rc=0 ALLOW,
-        # so a worker COULD extend or repoint the remote set this arm reads
-        # back out of git. Class (i) scanning anchor_cmd_norm is what makes
-        # "fixed for the life of the lane" hold for every spelling — see the
-        # bigger consequence of the same gap in the implicit-refspec note
-        # below, which is where it was an outright anchor forgery rather than
-        # a widened lookup.
-        #
-        # NOT over-blocked, and this is the subtle part: `git fetch origin`,
-        # `git fetch origin main`, `git fetch --all`, `git push origin feat/x`
-        # and `git pull` all update tracking refs too, via the remote's
-        # CONFIGURED default refspec. They carry no explicit tracking-ref
-        # destination in the command text, and that absence is exactly the
-        # discriminator — this fence denies an EXPLICIT tracking destination,
-        # never the implicit configured one. (An implicit-refspec fetch from a
-        # remote whose URL was already made hostile is out of this fence's
-        # reach; `git remote add` and `git remote set-url` are both denied by
-        # class (i) above, which is what keeps that gap narrow.)
-        #
-        # THIS CLASS INHERITS ITS SAFETY FROM CLASS (i)'s NORMALIZATION —
-        # the load-bearing coupling on this branch. The
-        # parenthesis above is the ONLY thing standing between an allowed
-        # implicit fetch and a forged anchor, and it once held for
-        # bare spellings alone. The full pre-fix attack was two commands this
-        # hook allowed outright:
-        #     git remote 'set-url' origin /tmp/evil.git   # rc=0 pre-fix
-        #     git fetch origin                            # rc=0 BY DESIGN
-        # — the second is the implicit-refspec form this class must never
-        # deny, so the first was the whole defence, and quoting walked through
-        # it. Class (i) is not a redundant "cheap coverage" layer here; class
-        # (ii) is UNCLOSEABLE against this path on its own. Anyone
-        # "simplifying" class (i) back to raw-text matching re-opens it with
-        # EVERY class-(ii) case still green, because no class-(ii) case can
-        # observe class (i)'s text source. That is the exact failure shape
-        # this branch keeps producing, so the precondition is pinned
-        # mechanically, not just in prose: see the rows labelled
-        # "class (i) precondition for the destination gate" in
-        # test-block-worker-write-fence.sh.
-        #
-        # Scanning is per SEGMENT (split on `;`, `&`, `|`, parens) so the
-        # fetch/push/pull shape and the tracking destination must occur in the
-        # SAME command — `git fetch origin; git commit -m "fix: origin/main
-        # drift"` stays allowed. Within a segment the destination may sit
-        # anywhere, which is what covers the config/flag spellings of a
-        # refspec (`--refmap=<spec>`, `--refmap <spec>`, `-c
-        # remote.origin.fetch=<spec>`) without a per-flag rule.
-        # The names that DWIM into remote-tracking space, read out of the repo
-        # the hook-integrity pin actually anchors on ($CLAUDE_PROJECT_DIR, else
-        # this hook's own checkout). Two sources, unioned, because either alone
-        # leaves a hole:
-        #   - `git remote` — the configured remotes;
-        #   - the first segment of every existing `refs/remotes/<a>/…` ref —
-        #     because `git remote remove origin` is NOT fenced by class (i),
-        #     and a stale refs/remotes/origin/main survives it and still DWIMs.
-        # Both are lowercased to match the normalized command text.
-        #
-        # WHERE THIS CAN SPAWN GIT: only from the `<a>/<b>` arm of the
-        # destination classifier below — i.e. only after a command-position
-        # fetch/push/pull was found AND it carries an explicit `<src>:<dst>`
-        # whose <dst> already has the two-segment shape. It can NOT spawn on an
-        # ordinary Bash call: no colon, no refspec, a bare or refs/-qualified
-        # destination, or a non-fetch/push/pull command all return before the
-        # loader is ever called, and the loader runs at most once per hook
-        # invocation. That matters because this hook is PreToolUse on EVERY
-        # Bash/PowerShell call.
         anchor_remote_set=""
         anchor_remote_set_ready=0
         anchor_remote_set_failed=0
@@ -1300,11 +621,6 @@ if [ "$tool_is_shell" = 1 ] && ! bypass_honoured; then
             if [ -z "$dir" ]; then
                 dir=$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd -P) || dir=""
             fi
-            # FAIL CLOSED on any failure to establish the set (not a repo, git
-            # missing, non-zero exit): this class exists to refuse what it
-            # cannot prove safe, and HIMMEL_HOOK_INTEGRITY_BYPASS_OK covers the
-            # rare legitimate case. Failing OPEN here would hand a bypass to
-            # any worker that could make the lookup fail.
             names=$(git -C "$dir" remote 2>/dev/null) || {
                 anchor_remote_set_failed=1; return 0; }
             refs=$(git -C "$dir" for-each-ref --format='%(refname:lstrip=2)' refs/remotes/ 2>/dev/null | sed 's|/.*||') || {
@@ -1321,9 +637,7 @@ if [ "$tool_is_shell" = 1 ] && ! bypass_honoured; then
             anchor_words=$(printf '%s' "$anchor_seg" | tr ' \t' '\n')
             while IFS= read -r anchor_word; do
                 case $anchor_word in *:*) ;; *) continue ;; esac
-                # Destination side = everything past the FIRST colon. A URL
                 # remote (`https://host/repo`) leaves `//host/repo`, which
-                # starts with `/` and so matches none of the DENY prefixes.
                 anchor_dst=${anchor_word#*:}
                 case $anchor_dst in
                     refs/remotes/*) anchor_refspec_hit=1 ;;
@@ -1341,15 +655,6 @@ if [ "$tool_is_shell" = 1 ] && ! bypass_honoured; then
             done <<< "$anchor_words"
             if [ "$anchor_refspec_hit" = 1 ]; then break; fi
         done <<< "$anchor_segs"
-
-        # The ANSI-C blanket deny that used to sit here (scoped to a
-        # fetch/push/pull segment) moved UP next to anchor_unquote()
-        # and widened to any command-position `git` segment — it is a property
-        # of the normalizer's residual, not of either class, and class (i)
-        # needed it too. It still covers what it covered here: the destination
-        # side as well as the remote side, since $'origin\057main' would
-        # survive normalization without a literal slash for the destination
-        # classifier above to see.
 
         if [ "$anchor_kw_hit" = 1 ] || [ "$anchor_refspec_hit" = 1 ] ||
            [ "$anchor_ansi_c_hit" = 1 ]; then

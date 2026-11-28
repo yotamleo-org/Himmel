@@ -53,7 +53,6 @@ IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' ends at E
 
 tool="$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null)" || exit 0  # swallow-ok: fail-open hook, no request on error
 [ "$tool" = "Bash" ] || exit 0
-# The exact bytes, trailing newlines too (the x guard keeps $(...) from stripping them).
 cmd="$(printf '%s' "$input" | jq -j '.tool_input.command | if type == "string" then . else "" end' 2>/dev/null && printf x)" || exit 0  # swallow-ok: fail-open hook, no request on error
 cmd=${cmd%x}
 [ -n "$cmd" ] || exit 0
@@ -66,7 +65,7 @@ case "$(printf '%s' "$category" | tr '[:upper:]' '[:lower:]')" in
 esac
 [ "$(redact "$cmd")" = "$(printf '%s' "$cmd")" ] || exit 0
 
-set -f  # the words are only compared, never globbed
+set -f
 for w in $(printf '%s' "$cmd" | tr ';&|()<>`"'"'"'' '          '); do
     case "${w##*/}" in afk-run) exit 0 ;; esac
 done

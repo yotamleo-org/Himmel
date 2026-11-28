@@ -186,70 +186,8 @@ if ! command -v jq >/dev/null 2>&1; then
     exit 2
 fi
 
-# bash builtin `read` instead of `$(cat)` drops one spawn, and
-# every field this hook might need (tool_name + the three per-tool payload
-# fields) is pulled in ONE jq call via `<<<` (no printf fork) instead of up
-# to two separate `printf | jq` pipelines.
-#
-# RETASK R2123A (independent review): the field separator is a raw SOH byte
-# ($'\001', bash ANSI-C quoting — plain portable source text, not a literal
-# control character sitting in this file), passed to jq as `--arg sep`
-# rather than spelled as a unicode escape inside the jq program text itself
-# (a literal escape sequence there kept getting silently decoded back into
-# a raw embedded control byte by this editing pipeline — passing it as a
-# runtime arg sidesteps that entirely).
-# NOT `\n`: a newline INSIDE file_path/path (a path component containing a
-# literal newline — POSIX-legal, if rare) truncated that field early at the
-# split, so is_secret_path never saw the real basename. SOH keeps the split
-# exact when a path contains a newline. `command` is still read out LAST
-# (the tail past the third separator), so its own legitimate embedded
-# "\n"s (a heredoc body) stay intact.
-#
-# NOTE: each fallback is `// ""` (an empty STRING), not `// empty` (a
-# zero-output jq GENERATOR) — a `+`-concatenation is the cross product of
-# every operand's output count, so ONE missing field spelled `// empty`
-# collapses the WHOLE expression to zero outputs, silently emptying every
-# other field too. Caught empirically while writing this: a
-# Bash command has neither file_path nor path, so with `// empty` this
-# hook's tool/cmd extraction went silently blank for every Bash/PowerShell
-# call and the guard stopped firing entirely.
-#
-# RETASK R2123A (independent review): `|tostring` on every operand. Without
-# it, a NON-STRING but present sibling field (e.g. Read with a numeric
-# `"path":42` alongside its `file_path`) made jq's `+` a type error — a
-# DIFFERENT failure than "field is null", not covered by `// ""` — and the
-# `|| true` on the whole call swallowed it, blanking every field (tool
-# included) and silently disabling the guard for that call. `tostring` is a
-# no-op on an already-string value.
-# RETASK R2123A (panel, codex-1): the SOH delimiter is a security hole, not
-# just a Windows-CRLF/embedded-newline fix -- a model-influenced Read/Grep
-# `file_path`/`path` LEGITIMATELY-TYPED-JSON string CAN contain a literal
-# SOH byte (prompt-injected model output is explicitly in this fence's
-# threat model), and that desyncs the split exactly like an embedded "\n"
-# did: `"file_path":"/tmp/<SOH>/.env"` would parse as file_path="/tmp/" with
-# ".env" shifted into `path`, and the real secret path never reaches
-# is_secret_path. No real filename ever contains SOH, so rejecting it costs
-# nothing legitimate. `command` is deliberately NOT checked: it is the LAST
-# field (read out as "everything after the third separator", never split
-# further), so an embedded SOH there cannot shift any OTHER field -- it just
-# becomes part of $cmd's own text, same as any other stray byte a shell
-# command can legally contain.
-#
-# The check runs INSIDE the jq call, before the fields are joined: any
-# collision makes jq `error(...)`, which now (unlike the old bare `|| true`)
-# is caught by `if ! result=$(...)` below and fails CLOSED -- the correct
-# direction for a secrets fence, matching the "malformed JSON" case
-# block-destructive-commands.sh/block-git-stash.sh already fail closed on.
 input=""
 IFS= read -r -d '' input 2>/dev/null || true
-# RETASK R2123A (CodeRabbit App, PR #1912): empty/whitespace-only stdin must
-# fail CLOSED -- this is a secrets FENCE (scripts/hooks/CLAUDE.md's
-# fail-direction table). `jq <<<""` (or whitespace-only input) emits zero
-# values with zero errors, so `if ! result=$(...)` below never fires and
-# every field comes back empty -- the case statement then falls through to
-# its `*) exit 0` default, a silent ALLOW. Same guard already applied to
-# block-destructive-commands.sh/block-git-stash.sh: catch it here, before
-# jq ever runs.
 case "$input" in
     *[![:space:]]*) ;;
     *) echo "block-read-secrets: empty/blank stdin - failing closed" >&2; exit 2 ;;
@@ -286,16 +224,6 @@ elif [ "${READ_SECRETS_OK:-0}" != "1" ]; then
     exit 2
 fi
 
-# _canon_parent DIR: sets _CP_OUT to guard_canon_path DIR, without the fork when
-# the answer is DIR itself. A glob over thousands of directories (one name
-# under each) hands the classifier thousands of distinct parents, and the
-# one-entry parent cache below cannot help: each canonicalisation is a fork
-# (1.8 ms here, 5.4 s over 3000 parents). Callers pass the parent of an existing
-# file, so DIR is a directory; an absolute DIR with no empty, `.` or `..` part, no
-# newline and no part that is a symlink is its own canonical path, so each prefix
-# is tested with the `-L` builtin. Anything else (a relative DIR, an odd part, a
-# newline, which the command substitution of the forked call strips, a symlinked
-# part) takes the fork as before, and a DIR that cannot be canonicalised returns 1.
 _canon_parent() {
     local d="$1" cur="" rest comp
     _CP_OUT=""
@@ -320,19 +248,6 @@ _canon_parent() {
     _CP_OUT="$d"
 }
 
-# _fp_plain_file TOKEN: succeeds ONLY when TOKEN is provably not a secret, so the
-# caller can skip the full classification; any doubt fails and the full path
-# runs unchanged. A glob over thousands of files hands the classifier one
-# absolute existing file per name, and the full path pays the 26-step ASCII
-# lower-casing three times per name (about 0.28 ms; 10,000 names are
-# several seconds on a slow runner). Proof, per name: an absolute token with no
-# quote, backslash or trailing slash, naming a regular non-symlink file, whose
-# basename holds none of the substrings any secret pattern needs (matched
-# case-insensitively, a superset of the ASCII fold the full path applies), under
-# a parent that holds none of the directory names the path patterns need and
-# whose canonical path holds no config-audit or .himmel part. The parent check
-# runs once per distinct parent per hook run, and _canon_parent forks only for a
-# parent with a symlinked or odd part.
 _fp_plain_file() {
     local t="$1" b d nc=0 hit=0
     case "$t" in
@@ -377,10 +292,6 @@ _fp_plain_file() {
     [ "$hit" = 0 ]
 }
 
-# is_secret_path: this hook's name for the shared is_secret_basename predicate
-# (scripts/guardrails/lib.sh — pattern list + case-fold rationale
-# live there; also shared with block-edit-on-main.sh). Kept as a thin wrapper
-# so the many call sites below don't need to change name.
 is_secret_path() {
     _fp_plain_file "$1" && return 1
     is_secret_basename "$@" && return 0
@@ -402,12 +313,6 @@ login_token_path() {
     return 1
 }
 
-# g4_secret_path PATH_OR_TOKEN: the secret files the shared
-# basename predicate does not know, kept HERE so block-edit-on-main.sh (which
-# shares that predicate) is unaffected. Credential dotfiles by basename, a few
-# well-known paths (`.aws/credentials`, `.kube/config`, `gh/hosts.yml`,
-# `/proc/*/environ`), the credential directories themselves (`tar c ~/.ssh`)
-# and everything under `.ssh/` except public keys, known_hosts and config.
 g4_secret_path() {
     local p="${1//[\'\"]/}" b
     case "$p" in /*) ;; *) p="/$p" ;; esac
@@ -416,7 +321,7 @@ g4_secret_path() {
     done
     b="${p##*/}"; b="${b##*\\}"
     _tolower_ascii "$b"; b="$_TOLOWER_OUT"
-    _tolower_ascii "$p"; p="$_TOLOWER_OUT"   # `.AWS/credentials` is the same file on a case-folding volume
+    _tolower_ascii "$p"; p="$_TOLOWER_OUT"
     login_token_path "$p" && return 0
     case "$b" in
         .netrc|_netrc|.npmrc|.pgpass|.pypirc|.git-credentials|.credentials.json) return 0 ;;
@@ -433,21 +338,9 @@ g4_secret_path() {
         */.himmel/peer-bridge|*/.himmel/peer-bridge/*)                  return 0 ;;
         */.config/himmel/peer-bridge|*/.config/himmel/peer-bridge/*)    return 0 ;;
     esac
-    # A config-audit backup holds a copy of the .env, so its tree is matched on the
-    # canonical path too: a symlink to it, or through a linked directory, is the same file.
-    # A link chain that does not resolve (a loop, or past the hop cap) is refused.
     local raw="${1//[\'\"]/}" c d
     case "$raw" in \~/*) raw="$HOME/${raw#\~/}" ;; esac
     if [ -e "$raw" ] || [ -L "$raw" ]; then
-        # A glob over thousands of files hands this one parent
-        # directory thousands of times, and each canonicalisation is a fork
-        # (1.4 ms, 14 s over 10,000 names). For a regular file that is not a
-        # symlink the canonical path is the parent's canonical path plus the
-        # basename, so the parent is canonicalised once and reused while the
-        # same parent string repeats. The same case patterns then run on the
-        # same string; a parent that cannot be canonicalised still denies.
-        # Every other shape (a symlink, a directory, a missing name) takes the
-        # full canonicalisation as before.
         if [ -f "$raw" ] && [ ! -L "$raw" ]; then
             case "$raw" in */*) d="${raw%/*}"; [ -n "$d" ] || d=/ ;; *) d=. ;; esac
             if [ "${_G4_CANON_DIR-}" != "$PWD|$d" ] || [ -z "${_G4_CANON_REAL-}" ]; then
@@ -468,29 +361,18 @@ g4_secret_path() {
 }
 
 is_reader_cmd() {
-    # ONLY commands that exfiltrate file contents to stdout (i.e. would
-    # leak the secret into Claude's tool result). Interactive editors
-    # (vim, nano, vi, nvim, emacs, view) and write-only ops (echo >,
-    # tee, mv, cp) are NOT readers — they don't surface content to
-    # Claude. sed/awk ARE readers by default (they print to stdout);
-    # the in-place forms are carved out by is_inplace_cmd below.
     case "$1" in
         cat|bat|tac|head|tail|less|more|most)  return 0 ;;
         grep|egrep|fgrep|rg|ripgrep|ag)        return 0 ;;
         sed|awk|gawk|mawk|nawk)                return 0 ;;
         jq|yq)                                 return 0 ;;
         xxd|od|hexdump|strings|base64|file)    return 0 ;;
-        # PowerShell readers (Bash matcher may still see these via pwsh -c).
         Get-Content|gc|Select-String|sls|type) return 0 ;;
     esac
     return 1
 }
 
 is_interp_cmd() {
-    # Shell interpreters whose `-c '<body>'` body IS shell — so re-running the
-    # matcher on the body is correct and FP-free. Deliberately
-    # EXCLUDES node/python/etc.: their `-e`/`-c` bodies are NOT shell, and
-    # scanning them is exactly what caused the false positives.
     case "$1" in
         bash|sh|zsh|dash|ksh|ash) return 0 ;;
     esac
@@ -498,15 +380,6 @@ is_interp_cmd() {
 }
 
 is_pattern_arg_cmd() {
-    # Commands whose first non-flag ARGUMENT is a PATTERN/script the command
-    # searches or transforms WITH, not a path it reads: a
-    # `grep '.env' file.txt` searches file.txt FOR the literal text ".env" —
-    # the pattern is data, and the env-glob arm of is_secret_basename must
-    # not fire on it. Scoped to the ticket's named class only (grep-family +
-    # sed/awk-family); jq/yq share the same filter-vs-path ambiguity but are
-    # a separate, already-documented limitation (see header) and deliberately
-    # NOT touched here — narrowing further than the ticket asks risks a
-    # false negative this fence cannot afford (fail-closed is non-negotiable).
     case "$1" in
         grep|egrep|fgrep|rg|ripgrep|ag) return 0 ;;
         sed|awk|gawk|mawk|nawk)         return 0 ;;
@@ -514,11 +387,6 @@ is_pattern_arg_cmd() {
     return 1
 }
 
-# rs_clause_word K: RS_CW is word K of guard_unwrap's tokenizer as scan_clause reads
-# a clause word: bare when no byte of it was quoted, else the whole word in single
-# quotes (the quotes the pattern exemption looks for), a newline turned to a space.
-# An assignment keeps its name outside the quotes, so `A='x y' cat f` still starts
-# with an assignment.
 rs_clause_word() {
     # shellcheck disable=SC1003 # a lone backslash, not an escaped quote
     local w=${ST_W[$1]} pre='' sq="'" bs='\'
@@ -529,24 +397,6 @@ rs_clause_word() {
     RS_CW=$pre"'${w//$sq/$sq$bs$sq$sq}'"
 }
 
-# rs_segment_clauses: RS_SEG_CLAUSES is the clause list, one clause per segment of
-# the command guard_unwrap's tokenizer read, so a separator inside a quoted word
-# stays in that word and a real one cuts: `grep -nE '\.env|x' f` is one clause,
-# `echo 'grep '; cat .env; echo 'b'` is three. A redirect keeps its operator spaced
-# out and its target after the words, as the plain split gives them. Returns 1, and
-# the caller keeps the plain split on ; | & ( ) ` and newline, when the words are
-# not the whole command: the tokenizer did not read it; it holds a heredoc, whose
-# body is text the words leave out; it holds a comment, which the tokenizer ends the
-# words at but bash does not after a closing substitution (`echo $(true)#; cat .env`
-# runs the cat); or it read a rewrite of the command (guard_unwrap replaces a `${...}`
-# it does not model), whose words leave out what that expansion held
-# (`echo ${V:-$(cat ~/.ssh/id_ecdsa)}`). The plain split over-denies a real comment
-# and a quoted separator in such a command, as it did before this function. A nested
-# shell body (bash -c, eval) is one word here, and guard_unwrap reads it again from
-# its own words. A segment the tokenizer ends at a substitution opener ($( or the
-# opening backtick) is the command up to that substitution; the clause carries the
-# opener as its last word, so rs_pattern_from_option sees that the command goes on
-# with an expansion.
 rs_segment_clauses() {
     local s k op line out='' nl=$'\n' bt=0
     local -a idx
@@ -581,14 +431,6 @@ rs_segment_clauses() {
 }
 
 is_quoted_pattern_tok() {
-    # True iff the token is wrapped in a matching pair of quote chars — i.e.
-    # it was written as a QUOTED shell argument (`'.env'`, `".env"`), which
-    # is exactly the shape the exemption rule asks for ("a token inside a QUOTED
-    # argument... is data, not a read target"). Quoting is only HALF the
-    # exemption rule — the call sites also require the token be at a
-    # specific POSITION (immediately after the bare command, or after
-    # -e/--regexp) before this predicate is even consulted; see the header
-    # "Known limitations" section for why position matters too.
     case "$1" in
         \'*\') return 0 ;;
         \"*\") return 0 ;;
@@ -596,16 +438,6 @@ is_quoted_pattern_tok() {
     return 1
 }
 
-# rs_pattern_from_option: 0 when a token after the current one in scan_clause's
-# clause supplies the pattern, script or program by an option (-e, -f, -eVAL, a
-# cluster holding either, --regexp, --file, sed's --expression, awk's --source),
-# or may supply it: a token that holds an expansion (`$O`, `"$O"`, `$(...)`, a
-# backtick body) can expand to such an option, so its text proves nothing.
-# The first operand is then a file, not the pattern: GNU grep permutes its
-# arguments, so `grep -n '.env' -e TOKEN` reads .env, and so does
-# `grep -n '.env' $O TOKEN` with O=-e. Reads scan_clause's toks and ti. A later
-# cluster is counted whole, and so is anything after `--` and a `$` inside single
-# quotes; all only deny more.
 rs_pattern_from_option() {
     local i=$ti t
     while [ "$i" -lt "${#toks[@]}" ]; do
@@ -622,15 +454,6 @@ rs_pattern_from_option() {
 }
 
 is_inplace_token() {
-    # True for tokens that indicate sed/awk are operating in-place
-    # (rewriting the file without piping content to stdout). Covers:
-    #   sed -i        (GNU)
-    #   sed -i ''     (BSD — '' is its own token, shell strips quotes
-    #                  so we just match the bare `-i`)
-    #   sed -i.bak    (BSD — backup-suffix glued to the flag)
-    #   sed --in-place
-    #   awk -i inplace (gawk extension; `inplace` is its own token)
-    #   awk --in-place
     case "$1" in
         -i|--in-place|inplace) return 0 ;;
         -i.*)                  return 0 ;;
@@ -638,19 +461,6 @@ is_inplace_token() {
     return 1
 }
 
-# rs_tokens CLAUSE: word-split CLAUSE into RS_TOKS. An unquoted word still
-# globs against the hook's cwd as a bare `for tok in $clause` did. The
-# exception is a word that starts INSIDE a quoted span
-# opened by an earlier word, such as the `.*` in `grep -v '^[0-9]*<TAB>.*  ' f.tsv`.
-# That word is pattern data and stays literal. Globbed, `.*` expands to `.env`
-# in a checkout that has one, and the hook used to deny the grep. The quote
-# tracker only decides whether a word globs. It never hides a literal secret
-# name. Tracking stops at the first ANSI-C `$'`, whose escapes it does not
-# model, so every later word globs as before.
-# a glob only matters to this fence when something in the clause
-# reads (a reader, an interpreter, xargs, a `<` redirect) or when the command
-# word itself is a glob. `echo */*/* …` reads nothing, so it is not expanded:
-# expanding it cost seconds in a large tree and timed the hook out.
 rs_needs_glob() {
     local w d hunting=1
     set -f
@@ -673,11 +483,6 @@ rs_needs_glob() {
     return 1
 }
 
-# after `cd`/`pushd`/`env -C` the shell expands a glob in the
-# NEW directory, so expanding it here proves nothing. rs_shift_glob_secret is
-# 0 when a reader segment (or a `<` redirect) carries an unquoted glob whose
-# last path component could match a secret name. Reads the guard-unwrap
-# tokens (GU_*, ST_*); with none, any glob beside a reader word counts.
 RS_SECRET_PROBES='.env .env.local .envrc id_rsa id_ed25519 credentials.json secrets.yaml secrets.yml x.pem x.key x.p12 x.pfx'
 rs_glob_could_be_secret() {
     local p=${1##*/} n
@@ -723,13 +528,6 @@ rs_shift_glob_secret() {
     return 1
 }
 
-# rs_ast_proves_safe CMD: 0 only when the shfmt command-position model
-# (scripts/lib/bash-ast.sh) names every directory each glob in CMD can expand
-# in, every one resolves from this cwd, and no match there is a secret, so the
-# shifted directory is as visible as the cwd. Anything it cannot read (no
-# shfmt, an opaque command, an expansion, an unknown cd, a quoted or exotic
-# glob, a child render of guard_unwrap whose cwd is not ours) is not proved,
-# with the reason in RS_AST_WHY.
 rs_ast_proves_safe() {
     local lib pos pats dirs chain d pat m ms
     RS_AST_WHY=''
@@ -768,8 +566,6 @@ rs_ast_proves_safe() {
     pats=$(printf '%s' "$pos" | jq -r '[.[] | (.argv[], (.redirs[] | .w // empty)) | select(.t == "lit" and .g) | .v] | unique | .[]') ||
         { RS_AST_WHY='the model output could not be read'; return 1; }
     [ -n "$pats" ] || return 0
-    # bash searches an inherited CDPATH before ./sub, so the cd this proof
-    # resolves can land elsewhere than the shell that runs the command
     if [ -n "${CDPATH:-}" ]; then
         RS_AST_WHY='an exported CDPATH can redirect a cd this proof resolves from here'
         return 1
@@ -784,9 +580,6 @@ rs_ast_proves_safe() {
             pwd -P
         ) || { RS_AST_WHY='a cd target that does not resolve from here'; return 1; }
         while IFS= read -r pat; do
-            # compgen -G exits 1 on no match, so a failed setup step or an rc above 1
-            # (a missing compgen is 127) fails the proof; bash 3.2 has no globstar to
-            # unset, and zsh ignores GLOBIGNORE, which would hide a match here
             ms=$(
                 cd -- "$d" && shopt -s dotglob nocaseglob && shopt -u failglob nullglob || exit 3
                 shopt -u globstar 2>/dev/null
@@ -816,9 +609,6 @@ rs_tokens() {
     for raw in $1; do
         tq=$q
         case "$raw" in *"\$'"*) off=1 ;; esac
-        # Jump from one quote or backslash to the next rather than walking
-        # every character, so a long plain word costs one match (the linear
-        # fold rows in the suite pin this).
         rest=$raw
         while [ "$off" = 0 ]; do
             if [ "$q" = "'" ]; then
@@ -841,13 +631,6 @@ rs_tokens() {
         if { [ "$off" = 0 ] && [ -n "$tq" ]; } || [ "$glob" = 0 ]; then
             RS_TOKS+=("$raw")
         else
-            # a word whose LAST char opens a quote it never
-            # closes is the tail of a `-c` body the clause split cut off
-            # (`bash -c 'echo; cat .e*'` leaves `.e*'`). That quote is the
-            # body's closing one, so glob the word without it. A word that is
-            # ONLY the quote char is a body's OPENING quote cut off by leading
-            # whitespace (`bash -c ' cat .env'`): keep it, or the token vanishes
-            # and scan_clause takes `cat` as a one-word unquoted body.
             if [ "$off" = 0 ] && [ -n "$q" ] && [ "${#raw}" -gt 1 ] \
                 && [ "${raw: -1}" = "$q" ]; then
                 raw=${raw%?}
@@ -863,20 +646,12 @@ rs_tokens() {
 }
 
 glued_opt_secret() {
-    # True iff the token is a GLUED option whose VALUE half is a
-    # secret path: `--opt=<value>` / `-f<value>` (bundled `-rf<value>` too) /
-    # PowerShell's `-Param:<value>`. The tokenizer only ever fed WHOLE tokens
-    # to is_secret_path, so `grep --file=.env` and `grep -f.env` — both of
-    # which make grep genuinely OPEN and read that file as its pattern source
-    # — matched no secret glob and were ALLOWED (a false NEGATIVE in a
-    # secrets fence). A leading quote left by the quote-naive splitter is
-    # stripped first; is_secret_path strips the trailing one itself.
     local v="${1#\"}"; v="${v#\'}"
     case "$v" in
-        -*=*)  v="${v#*=}" ;;   # --file=<value>, and any other long opt: split at the FIRST '='
-        -*:*)  v="${v#*:}" ;;   # PowerShell -Path:<value>
-        --*)   return 1 ;;      # a bare long flag has no glued value (the state machine owns it)
-        -*f?*) v="${v#*f}" ;;   # -f<value>, and bundles like -rf<value>
+        -*=*)  v="${v#*=}" ;;
+        -*:*)  v="${v#*:}" ;;
+        --*)   return 1 ;;
+        -*f?*) v="${v#*f}" ;;
         *)     return 1 ;;
     esac
     is_secret_path "$v"
@@ -905,14 +680,6 @@ jira_hint() {
 }
 
 pattern_hint() {
-    # the quoted-pattern exemption is POSITIONAL (see "Known
-    # limitations" in the header) — a flag before an implicit pattern falls
-    # back to blocking, so a perfectly innocent `grep -rn '<pat>' dir/` still
-    # denies whenever <pat> happens to look like a secret name. That false
-    # positive is the ACCEPTED half of a fail-closed tradeoff, but the agent
-    # that trips it has no way to know the shape it should have used. Naming
-    # the two shapes that DO pass turns a lost cycle into a lost message —
-    # the ticket's own sanctioned remedy for the cases we keep blocking.
     cat >&2 <<'EOF'
 
 If the quoted token above is a grep/sed/awk PATTERN and not a file you meant to
@@ -925,7 +692,7 @@ Or put the command in a script file and run that file instead.
 EOF
 }
 
-glued_hint() {  # $1 = the glued token that tripped the scan
+glued_hint() {
     echo "" >&2
     echo "The token \`$1\` glues an option to its value. A glued value is scanned as a" >&2
     echo "real read target UNCONDITIONALLY — including for -e/--regexp, whose" >&2
@@ -938,17 +705,7 @@ glued_hint() {  # $1 = the glued token that tripped the scan
     echo "Or put the command in a script file and run that file." >&2
 }
 
-pattern_hint_applies() {  # $1 = the raw command string
-    # Only when the command names a pattern-family reader AND some token in it
-    # is a QUOTED secret-looking name — i.e. the denial could plausibly BE the
-    # positional-pattern false positive the hint describes. Both halves are
-    # load-bearing: without the family check the hint is noise on `cat .env`;
-    # without the quoted-secret check it also fires on `grep 'x' < .env`, a
-    # genuine redirect read where moving the pattern cannot possibly help, and
-    # a hint that points at the wrong recovery costs the same cycle it exists
-    # to save.
-    # Subshell + `set -f`: the word-split below is intentional, but globbing
-    # is not — an unquoted `*` in the command must not expand to filenames.
+pattern_hint_applies() {
     # shellcheck disable=SC2086 # intentional word split for tokenisation
     (
         set -f
@@ -965,13 +722,7 @@ pattern_hint_applies() {  # $1 = the raw command string
     )
 }
 
-wrapper_flag_takes_value() {  # $1 = wrapper, $2 = its (dequoted) flag token
-    # the wrapper flags whose VALUE is the next, separate token
-    # (`nice -n 5`, `sudo -u user`, `timeout -s KILL 5`). The command hunt
-    # skips that value so it cannot pose as the command. A glued value
-    # (`-n5`, `--signal=KILL`) is one flag token and needs no entry here.
-    # `env -S` is deliberately absent: its quoted operand (`env -S 'cat .env'`)
-    # must become the command word, so the hunt classifies it.
+wrapper_flag_takes_value() {
     case "$1:$2" in
         timeout:-s|timeout:-k|timeout:--signal|timeout:--kill-after)    return 0 ;;
         nice:-n|nice:--adjustment)                                      return 0 ;;
@@ -986,38 +737,27 @@ wrapper_flag_takes_value() {  # $1 = wrapper, $2 = its (dequoted) flag token
     return 1
 }
 
-# g4_envish_name NAME: does a variable NAME look like a credential?
 g4_envish_name() {
     _tolower_ascii "$1"
     case "$_TOLOWER_OUT" in
         *token*|*secret*|*passw*|*apikey*|*api_key*|*credential*|*private*) return 0 ;;
         key|*_key|*_key_*|pat|*_pat|auth|*_auth)                            return 0 ;;
-        # Word-bounded, so COMPASS and BYPASS are not names.
         pass|pass_*|*_pass|*_pass_*)                                        return 0 ;;
     esac
     return 1
 }
 
-# g4_secret_tok TOKEN: a secret path, also seen through the shapes an upload
-# tool glues onto it: `@file`, `-d@file`, `f=@file`, `--post-file=file`,
-# `user@host:file`.
 g4_secret_tok() {
     local v="${1//[\'\"\\]/}"
     is_secret_path "$v" && return 0
     case "$v" in *@*) v="${v#*@}" ;; esac
     case "$v" in *=*) v="${v#*=}" ;; esac
     v="${v##*:}"
-    v="${v##*!}"    # 7z `-i!.env`
-    v="${v##* }"    # rsync filter rule `+ .env`
+    v="${v##*!}"
+    v="${v##* }"
     [ -n "$v" ] && is_secret_path "$v"
 }
 
-# g4_glob_secret WORD [GLOBFLAG]: a word with an UNQUOTED glob
-# char that expands, against cwd, to a secret file (`tar czf o.tgz .en*`,
-# `curl -d @.en* url`). g4_scan runs with globbing off, so the expansion is
-# done here. WORD is dequoted, so GLOBFLAG (the tokenizer's ST_G) says whether
-# the glob char was quoted; a quoted `'.en*'` stays literal. Without a flag
-# (the raw fallback split keeps its quotes) a quote char in WORD does the job.
 g4_glob_secret() {
     local v="$1" m
     case "${2:-}" in
@@ -1038,7 +778,6 @@ g4_glob_secret() {
     return 1
 }
 
-# g4_herestr_cred WORD: a here-string body that names a credential variable.
 g4_herestr_cred() {
     local rest="${1//[\'\"\\]/}" re='\$\{?([A-Za-z_][A-Za-z0-9_]*)'
     while [[ $rest =~ $re ]]; do
@@ -1048,19 +787,6 @@ g4_herestr_cred() {
     return 1
 }
 
-# g4_clause CLAUSE: exfil and env-dump verbs in ONE clause. Sets
-# `block` and `g4_note`. Redirects and their targets are dropped first, so
-# `env > out.txt` is still a bare `env`. Words are matched on a dequoted copy.
-#   * upload / archive tools (curl wget nc tar zip ...): a secret anywhere
-#   * cp scp rsync: a secret as any argument but the LAST (the source), so
-#     `cp .env.example .env` stays green
-#   * bare env / printenv / set / declare -p / export -p, a credential-named
-#     printenv or `declare -p` operand, `echo $X_TOKEN`, `gh auth token`
-#
-# The clause comes from guard_unwrap's quote-aware segments (g4_segments) when
-# the command tokenized, so a quoted `env` in a commit message is one word of an
-# argument, not a clause. g4_clause (the raw whitespace split) is only the
-# fallback for a command the tokenizer would not read.
 g4_clause() {
     local -a g4w g4g g4hs raw
     local g4raw=1
@@ -1076,13 +802,6 @@ g4_segments() {
     local s=0 k n g4raw=0 g4shadow=0
     local -a idx g4w g4g g4k g4hs hs nw
     hs=() nw=()
-    # here-string targets (`<<< "$TOKEN"`) are redirect targets, so
-    # guard_unwrap's segment words leave them out; collect the live-`$` ones.
-    # A command that defines a function or alias (or evals or sources text
-    # that may) can give a reader's name to code, so no reader's operands are
-    # data (g4shadow). The same word as a reader's own operand defines nothing.
-    # `name()` tokenizes as a segment ending `(` then an empty one ending `)`,
-    # whatever body follows.
     k=0
     while [ "$k" -lt "${ST_N:-0}" ]; do
         nw[ST_S[k]]=1
@@ -1119,8 +838,6 @@ g4_segments() {
                 g4k[${#g4k[@]}]="${idx[k]}"
                 k=$((k + 1))
             done
-            # Here-string bodies travel in their OWN array: ST_W is dequoted,
-            # so a user word `'<<<'` in the word stream could fake one.
             k=0; n=${#hs[@]}
             while [ "$k" -lt "$n" ]; do
                 if [ "${ST_S[hs[k]]}" = "$s" ]; then g4hs[${#g4hs[@]}]="${ST_W[hs[k]]}"; fi
@@ -1132,15 +849,8 @@ g4_segments() {
     done
 }
 
-# g4_scan: scan the words in g4w (set by the caller) for ONE clause.
-# The replacement named when the systemd manager's environment is read.
-# status lists the keyring's item names (names only) when the keyring is unlocked.
 G4_SD_HINT='Check one setting with: printenv NAME (a non-credential name, e.g. printenv DISPLAY); list the secret names the keyring holds with: himmel-secrets status (names only, no values)'
 
-# g4_text_traces TEXT: does one quoted multi-word argument turn tracing on? It
-# must name the option (a brace may split it, `x{,}trace`) AND hold a word that
-# can consume it: set/shopt/setopt/unsetopt/eval/trap, a shell, SHELLOPTS,
-# BASHOPTS or BASH_XTRACEFD. `text ~ "xtrace"` in a JQL string holds none.
 g4_text_traces() {
     local t="${1//_/}"
     local cont='[xX][tT][rR][aA][cC][eE]'
@@ -1166,22 +876,9 @@ g4_scan() {
     for ((i = 0; i < nw; i++)); do
         w="${g4w[i]}"
         d="${w//[\'\"\\]/}"
-        # any word naming the xtrace option, in any
-        # command (`shopt -os xtrace`, `setopt XTRACE`, `set -o xtrace`); zsh
-        # ignores case and underscores in option names.
-        # Not in a data position: an operand of the repo's
-        # queue-lock / append-results scripts (a doc name carries the word), or
-        # the value of a git/gh message flag. `-m`-style flags are marked here,
-        # for the NEXT word.
-        # Nor any operand of a reader that runs no program (grep, cat, ls, an
-        # inert sed, ...): its pattern or file name is data, not a shell option.
         xskip=$((dsc | rdr))
         bx=$fv; fv=0
         if [ "$msgv" = 1 ]; then msgv=0; xskip=1; fi
-        # git/gh message flags are data only for the positional subcommand (the
-        # first non-option word, past the values of -C/--git-dir/--work-tree/
-        # --namespace) and only when no config override could define an alias
-        # that runs the flag's value as code (-c, --config-env, GIT_CONFIG_*).
         if [ "$cmd" = "git" ] || [ "$cmd" = "gh" ]; then
             if [ "$gskip" = 1 ]; then gskip=0
             else
@@ -1205,9 +902,6 @@ g4_scan() {
             gh:-f|gh:-F|gh:--raw-field|gh:--field) if [ "$gsc" = api ] && [ "$gcode" = 0 ]; then fv=1; fi ;;
             gh:-f?*|gh:-F?*|gh:--raw-field=*|gh:--field=*) if [ "$gsc" = api ] && [ "$gcode" = 0 ]; then bx=1; fi ;;
         esac
-        # `gh api -F k=@path` uploads the file at path: gh splits the field at
-        # its first `=`. A short-option group (`-iF`) reaches F past boolean
-        # letters; gh's f, H, X, p, q and t take a value, so F after one is data.
         gfa=$gfv; gfv=0
         if [ "$cmd" = gh ] && [ "$gsc" = api ]; then
             gfx=""
@@ -1243,27 +937,18 @@ g4_scan() {
         if [ "$xskip" = 0 ]; then
         case "$d" in
         *[[:space:]]*)
-            # A quoted multi-word argument (a JQL string, a chat reply) names the
-            # option as data; it turns tracing on only with a shell word beside it.
             if g4_text_traces "$d"; then xt=1; fi ;;
         *)
         case "${d//_/}" in *[xX][tT][rR][aA][cC][eE]*) xt=1 ;; esac
-        # brace expansion splits the word (`shopt -os x{,}trace`), so a
-        # word with an unquoted `{` matches xtrace as an in-order subsequence.
-        # Only the value of a `gh api` field flag (`-f query=mutation{...}`) is
-        # exempt: gh takes it as data, never as shell code.
         if [ "$bx" = 0 ]; then
         case "$w" in *'{'*) case "${d//_/}" in *[xX]*[tT]*[rR]*[aA]*[cC]*[eE]*) xt=1 ;; esac ;; esac
         fi ;;
         esac
         fi
-        # Redirect and fd skips run on the RAW split only. Tokenized, a real
-        # redirect is already out of the words (GU_SR), so a `>` word there is
-        # a user-quoted argument (`'>'`, `\>`, `$'>'`) and must not hide the next.
         if [ "${g4raw:-0}" = 1 ]; then
             case "$d" in '<'|'>') redir=1; continue ;; esac
             if [ "$redir" = 1 ]; then redir=0; continue; fi
-            if [ -n "$d" ] && [ -z "${d//[0-9]/}" ]; then   # an fd number only when a redirect follows (`2>/dev/null`)
+            if [ -n "$d" ] && [ -z "${d//[0-9]/}" ]; then
                 nx="${g4w[i+1]:-}"; nx="${nx//[\'\"\\]/}"
                 case "$nx" in '<'|'>') continue ;; esac
             fi
@@ -1271,8 +956,6 @@ g4_scan() {
         if [ -z "$cmd" ]; then
             if [ "$wrap_val" = 1 ]; then wrap_val=0; continue; fi
             case "$d" in
-                # an inherited trace switch (SHELLOPTS=xtrace,
-                # BASH_XTRACEFD) makes the next shell print its environment.
                 SHELLOPTS=*xtrace*|BASH_XTRACEFD=*) xt=1; continue ;;
                 GIT_CONFIG_*=*) gcode=1; continue ;;
                 [A-Za-z_]*=*) continue ;;
@@ -1286,7 +969,6 @@ g4_scan() {
             esac
             if [ "$need_dur" = 1 ]; then need_dur=0; continue; fi
             cmd="${d##*/}"; cmd="${cmd%.exe}"
-            # Tokenized only: a raw clause can hold a pipe into a shell.
             if [ "$g4raw" = 0 ] && [ "${g4shadow:-0}" = 0 ]; then
                 case "$w" in
                     grep | egrep | fgrep | cat | head | tail | wc | ls | nl | cut | tr) rdr=1 ;;
@@ -1302,8 +984,6 @@ g4_scan() {
             esac
             continue
         fi
-        # An option's VALUE is never a source or an upload: `scp -i KEY`,
-        # `rsync -e 'ssh -i KEY'`, `tar --exclude=.env`, `zip -x .env`.
         if [ "$skipv" = 1 ]; then skipv=0; continue; fi
         case "$cmd:$d" in
             scp:-[iFoPclSJ]|rsync:-e|rsync:--rsh|rsync:--exclude|rsync:--exclude-from|rsync:--include-from|rsync:--files-from| \
@@ -1312,18 +992,13 @@ g4_scan() {
             rsync:--rsh=*|rsync:--exclude=*|tar:--exclude=*|tar:--exclude-from=*|7z:-x*|7za:-x*)
                 nflags=$((nflags + 1)); continue ;;
         esac
-        # a here-string credential handed to an upload tool.
         case "$d" in
             -*) nflags=$((nflags + 1)) ;;
             *)  nargs=$((nargs + 1)); [ -n "$a1" ] && a2="${a2:-$d}"; a1="${a1:-$d}" ;;
         esac
-        # setopt/unsetopt take option names AND flags in any order
-        # (`setopt extendedglob -x`): scan every word, not only the first.
         case "$cmd:$d" in
             setopt:-*x*|unsetopt:-*x*|unsetopt:+*x*) case "$d" in --*) ;; *) xt=1 ;; esac ;;
         esac
-        # `bash <data script> ...`: the first operand, with no trace
-        # flag before it, names the script whose operands are data.
         if [ "$nargs" = 1 ] && [ "$nflags" = 0 ] && [ "$xt" = 0 ] && [ "$d" = "$a1" ]; then
             case "$d" in *[[:space:]\;]*) ;; *)
             case "$cmd:$d" in
@@ -1332,23 +1007,14 @@ g4_scan() {
             esac ;; esac
         fi
         case "$cmd" in
-            # `bash -x`, `-xe`, `-o xtrace`, `set -x`. Only the
-            # flags before the first operand count (`bash s.sh -x` is the
-            # script's own flag); `-O`/`--rcfile` values are skipped.
             bash|sh|zsh|dash|ksh|ash|mksh|rbash|yash|posh|set|setopt|unsetopt)
                 if [ "$xo" != 0 ]; then
-                    # The `-o` value is not an operand (`bash -o errexit -x s.sh`);
-                    # zsh matches option names case- and underscore-insensitively.
-                    # (`+o NAME` only consumes the value: `set +o xtrace` is off.)
                     nargs=$((nargs - 1))
                     if [ "$xo" = 1 ]; then
                         case "$d" in [xX]*[tT]*[rR]*[aA]*[cC]*[eE]) xt=1 ;; esac
                     fi
                     xo=0
                 elif [ "$xend" = 0 ] && [ "$nargs" = 1 ]; then
-                    # A `+e` / `+o X` / `+O X` flag was just counted as the
-                    # first operand: count it as a flag (bare `set` dumps the
-                    # environment, `set +x` does not) and keep scanning for -x.
                     case "$d" in
                         +O) nargs=0; nflags=$((nflags + 1)); skipv=1 ;;
                         +o) nargs=0; nflags=$((nflags + 1)); xo=2 ;;
@@ -1357,9 +1023,9 @@ g4_scan() {
                     esac
                 elif [ "$xend" = 0 ] && [ "$nargs" = 0 ]; then
                     case "$d" in
-                        --) xend=1 ;;     # `set -- -x`: the rest are positionals
+                        --) xend=1 ;;
                         --rcfile|--init-file|-O) skipv=1 ;;
-                        --[xX]*[tT]*[rR]*[aA]*[cC]*[eE]) xt=1 ;;   # zsh --xtrace
+                        --[xX]*[tT]*[rR]*[aA]*[cC]*[eE]) xt=1 ;;
                         --*) ;;
                         -*x*) xt=1 ;;
                         -*o) xo=1 ;;
@@ -1369,7 +1035,7 @@ g4_scan() {
                 case "$d" in -*) ;; *) if g4_envish_name "$d"; then hit=1; note="printenv of a credential variable"; fi ;; esac ;;
             declare|typeset|export|readonly)
                 case "$d" in
-                    -*[fF]*) ;;     # function mode, not variables
+                    -*[fF]*) ;;
                     -*[px]*) pflag=1 ;;
                     -*)   ;;
                     SHELLOPTS=*xtrace*|BASH_XTRACEFD=*) xt=1 ;;
@@ -1386,10 +1052,7 @@ g4_scan() {
             gh)
                 case "$d" in --show-token|-t) showtok=1 ;; esac
                 if [ "$a1" = gist ] && { g4_secret_tok "$d" || g4_glob_secret "$w" "${g4g[i]:-}"; }; then hit=1; note="gh gist of a secret file"; fi ;;
-            # Secret stores: a lookup prints the secret into the transcript.
             git)
-                # `git show REV:.env` / `git cat-file -p REV:.env` print a
-                # committed secret file.
                 case "$gsc:$d" in
                     show:-*|cat-file:-*) ;;
                     show:*:*|cat-file:*:*) if g4_secret_tok "$d"; then hit=1; note="git $gsc of a committed secret file"; fi ;;
@@ -1399,12 +1062,10 @@ g4_scan() {
             busctl|gdbus|dbus-send)
                 case "$d" in
                     *GetSecret*) hit=1; note="$cmd GetSecret prints a keyring secret" ;;
-                    # judged after the loop: the systemd Manager named, and its Environment read
                     org.freedesktop.systemd1*|--dest=org.freedesktop.systemd1*) sd1=1 ;;
                     Environment|string:Environment|GetAll|*.GetAll|introspect) sdenv=1 ;;
                 esac ;;
             systemctl)
-                # -p / --property takes a property list; show-environment is itself a dump.
                 if [ "$scpv" = 1 ]; then
                     scpv=0; scprop=1
                     case ",$d," in *,Environment,*) scenv=1 ;; esac
@@ -1428,10 +1089,7 @@ g4_scan() {
                 esac ;;
             src)
                 case "$d" in
-                    # cp -t DIR / --target-directory=DIR: the destination is the
-                    # option's value, so the last operand is a source too.
                     --target-directory|--target-directory=*) if [ "$cmd" = cp ]; then tdir=1; fi ;;
-                    # a glued `--include=.env` selects a secret too.
                     --*=*) if g4_secret_tok "$d"; then last_secret=1; fi ;;
                     --*) ;;
                     -*t*) if [ "$cmd" = cp ]; then tdir=1; fi ;;
@@ -1441,7 +1099,6 @@ g4_scan() {
                         if g4_secret_tok "$d" || g4_glob_secret "$w" "${g4g[i]:-}"; then last_secret=1; fi ;;
                 esac ;;
             zip)
-                # gzip -c / xz --stdout of a secret copies it to stdout.
                 case "$d" in
                     --stdout|--to-stdout) zc=1 ;;
                     --*) ;;
@@ -1488,10 +1145,6 @@ g4_scan() {
             case "$a1" in decrypt|edit|exec-env|exec-file) kflag=1 ;; esac
             if [ "$kflag" = 1 ]; then hit=1; note="sops decrypts a secret file"; fi ;;
         age|rage) if [ "$kflag" = 1 ]; then hit=1; note="$cmd -d decrypts a secret file"; fi ;;
-        # The resolver itself: get|put|import-env|export-env are denied below;
-        # status, exec, same-value (exit code only) and names (names only) keep
-        # values out of the transcript and pass. Run as a command or as
-        # `bash <path>/himmel-secrets VERB`.
         himmel-secrets)
             case "$a1" in get|put|import-env|export-env) hit=1; note="himmel-secrets $a1 handles a secret value" ;; esac ;;
         bash|sh|zsh|dash|ksh)
@@ -1506,17 +1159,6 @@ g4_scan() {
     return 0
 }
 
-# interp_env_dump TEXT: does a python/node command print the
-# WHOLE environment, or read /proc/*/environ? TEXT is the raw command, so a
-# `-c`/`-e` body and a `python3 - <<'EOF'` heredoc body are both in it. Single
-# named keys are removed first (`os.environ.get(`, `os.environ[`,
-# `process.env.HOME`, `process.env[`); any `environ` / `process.env` left over is
-# the whole mapping (`dict(os.environ)`, `JSON.stringify(process.env)`).
-# Called only when a clause command is an interpreter (g4_interp), so a commit
-# message naming os.environ is not a dump.
-# Bun and Deno: `Bun.env` and `Deno.env.toObject()` are the whole mapping;
-# `Bun.env.HOME`, `Bun.env[`, `Deno.env.get(` / `Deno.env.has(` are single keys.
-# Python's bytes twin `os.environb` counts the same as `os.environ`.
 interp_env_dump() {
     local t="$1" k
     if [[ $t =~ /proc/[^/[:space:]]+/environ ]]; then return 0; fi
@@ -1530,20 +1172,10 @@ interp_env_dump() {
     while [[ $t =~ Bun\.env\.[A-Za-z_] ]]; do
         t="${t/Bun.env./}"
     done
-    # Whole words only, so a script named check_environment.py is not a dump.
     if [[ $t =~ (^|[^A-Za-z0-9_])(environb?|process\.env|Bun\.env|Deno\.env)([^A-Za-z0-9_]|$) ]]; then return 0; fi
     return 1
 }
 
-# rs_interp_text CMD: the text interp_env_dump reads, in REPLY. A pipeline of
-# plain readers (grep, cat, head, tail, wc, ls, cut, tr, nl, jq, an inert
-# sed, git grep/log/show/diff with only literal words and no pager, exec or
-# output option, long, abbreviated or in a short cluster) that writes no file is
-# neither code an interpreter runs nor a file it can run later, so its words
-# are left out (`git grep -n 'os.environ' | head; python3 -c ...`). CMD itself
-# when the tokenizer did not read it, or it holds a heredoc, a substitution, a
-# group, a subshell or a compound word, where a reader's output can still
-# reach an interpreter.
 rs_interp_text() {
     local s k c w n o t='' g0 keep
     local -a idx rd
@@ -1610,100 +1242,38 @@ rs_interp_text() {
     REPLY=$t
 }
 
-# scan_clause CLAUSE DEPTH: scan ONE clause and set the global
-# `block` (plus `glued_tok`, named in the denial) when it reads a secret. A
-# shell interpreter's `-c` body is rejoined into its own command text and
-# scanned by a recursive call, so the body gets every rule below for free:
-# glob expansion against cwd under its OWN quote tracking (rs_tokens), wrappers,
-# quoted command words, the pattern exemptions, glued
-# options, `<` redirects, the in-place carve-out and a further nested `bash -c`.
-# This replaced a mirrored `rec_*` state machine that saw the body
-# only through the OUTER clause's tokens: there a body word such as `.e*'`
-# starts inside the outer quote, so rs_tokens kept it literal and
-# `bash -c 'cat .e*'` was allowed. A nest deeper than SCAN_MAX_DEPTH denies:
-# a body this hook will not read counts as a read (fail closed). Every state
-# variable is `local` so a recursive call cannot clobber its caller's scan.
 SCAN_MAX_DEPTH=4
 scan_clause() {
     local clause="$1" depth="$2"
     local cmdtok="" reader=0 secret_after=0 inplace=0 prev=""
     local pattern_cmd=0
-    local grep_cmd=0        # cmdtok is grep/egrep/fgrep: boolean flags keep the pattern slot
-    local at_pos0=0             # the NEXT token is the one right after cmdtok
-    local expect_pattern_val=0  # the NEXT token is -e/--regexp's value (always data)
-    local expect_file_val=0     # the NEXT token is -f/--file's value (always a real file)
-    # command hunt: the last wrapper seen, whether the next token
-    # is a wrapper flag's VALUE, and whether `timeout` still owes its DURATION.
+    local grep_cmd=0
+    local at_pos0=0
+    local expect_pattern_val=0
+    local expect_file_val=0
     local wrap="" wrap_val=0 need_dur=0 xargs_file=0
-    # interpreter `-c` body:
-    local interp=0          # cmdtok resolved to a shell interpreter
-    local found_c=0         # a -c / -*c flag has been seen
-    local interp_val=0      # the NEXT token is an interpreter option's value (-o x)
-    local body_state=0      # 0 = no body yet, 1 = collecting, 2 = closed
-    local body="" bodyq=""  # the body's text, and its outer quote char (' or ")
+    local interp=0
+    local found_c=0
+    local interp_val=0
+    local body_state=0
+    local body="" bodyq=""
     local tok dtok this_at_pos0 t ti=0 rest_lt=0
     local -a toks
     if [ "$depth" -gt "$SCAN_MAX_DEPTH" ]; then block=1; return 0; fi
     if [ "${GU_TOKENIZED:-0}" != 1 ]; then g4_clause "$clause"; fi
     rs_tokens "$clause"
     [ "${#RS_TOKS[@]}" -gt 0 ] || return 0
-    toks=("${RS_TOKS[@]}")  # copy: a recursive call reassigns RS_TOKS
+    toks=("${RS_TOKS[@]}")
     for tok in "${toks[@]}"; do
-        # bash's default $IFS (space/tab/newline) does
-        # NOT include CR (0x0D), so a CR glued onto this token —
-        # trailing (`cat .env<CR>`, the tail of a Windows CRLF
-        # one-liner) or embedded MID-token (`.en<CR>v`) — survives
-        # this word-split attached to $tok, unchanged, and every
-        # comparison below (is_reader_cmd/is_interp_cmd/
-        # is_pattern_arg_cmd on cmdtok; is_secret_path/
-        # glued_opt_secret/is_quoted_pattern_tok/is_inplace_token on
-        # an argument; the -c body text, which is built
-        # from this same $tok) then compares against
-        # the WRONG string and MISSES — a false ALLOW in a secrets
-        # fence. Strip every CR from $tok HERE, once, before ANY of
-        # those comparisons run this iteration: one match-site strip
-        # covers every call site below because they all read this
-        # one variable. Deliberately scoped to $tok alone — $cmd,
-        # $normalized and $clause are never touched, so a CR that is
-        # legitimate DATA inside a heredoc body (its own $clause,
-        # untouched by this loop; see the SOH-tail comment in the
-        # header) is never mutated, and the raw command this hook
-        # echoes back on denial stays byte-for-byte what was received
-        # (test-crlf-boundary.sh's heredoc positive control pins
-        # this). A blanket `tr -d '\r'` on $cmd/$normalized would
-        # "fix" the same three bypass rows but corrupt exactly that
-        # heredoc content — the WRONG fix, ruled out by design, not
-        # by oversight.
-        #
-        # Stated behaviour for a token-INTERNAL CR: stripping ALL
-        # CRs (not just a trailing one) means `.en<CR>v` normalises
-        # to `.env` and is DENIED. Deliberate: no legitimate filename
-        # argument the model would ever emit contains a literal CR,
-        # so collapsing it to the clean name costs nothing real and
-        # keeps this fence fail-closed. A CR that is its OWN token
-        # (real whitespace on both sides, e.g. `cat <CR> .env`) is
-        # the discriminator this strip must NOT change the verdict
-        # of: `.env` there was already clean before this line ever
-        # ran, so it denies before and after — proving this fix is
-        # the narrow per-token strip the ticket asks for, not a
-        # blanket strip that would happen to pass the same probe.
         tok="${tok//$'\r'/}"
         ti=$((ti + 1))
-        # Redirect-from-secret: authoritative for `<`-redirects and
-        # independent of command position (e.g. `done <.env`).
         if [ "$prev" = "<" ] && is_secret_path "$tok"; then
             block=1
         fi
         if [ -z "$cmdtok" ]; then
-            # Still hunting the command token: skip leading redirect tokens,
-            # env-assignments (VAR=val), reader-wrapping commands with their
-            # flags, and shell keywords. Words are matched on a
-            # dequoted copy: the shell strips the quotes, so
-            # `'cat' .env` and `"bash" -c '...'` run cat and bash.
             dtok="${tok//[\'\"\\]/}"
             if [ "$wrap_val" = "1" ]; then
                 wrap_val=0
-                # `xargs -a FILE` reads FILE.
                 if [ "$xargs_file" = 1 ] && is_secret_path "$dtok"; then block=1; fi
                 xargs_file=0
                 prev="$tok"; continue
@@ -1712,21 +1282,13 @@ scan_clause() {
                 "<"|">")                            prev="$tok"; continue ;;
                 [A-Za-z_]*=*)                       prev="$tok"; continue ;;
             esac
-            # After a wrapper: skip its flags and the separate value of a
-            # value-taking flag (`nice -n 5`, `sudo -u u`), then timeout's one
-            # DURATION operand (`timeout 5`). Flags are only skipped once a
-            # wrapper was seen, so a bare `-x` command word is still classified.
             if [ -n "$wrap" ]; then
                 case "$dtok" in
                     -*)
-                        # `command -v/-V` looks a name up and
-                        # runs nothing, so nothing after it is read.
                         if [ "$wrap" = command ]; then
                             case "$dtok" in --*) ;; -*[vV]*) return 0 ;; esac
                         fi
                         if wrapper_flag_takes_value "$wrap" "$dtok"; then wrap_val=1; fi
-                        # xargs reads its -a/--arg-file operand,
-                        # separate, glued or as a --arg-file prefix.
                         if [ "$wrap" = xargs ]; then
                             case "$dtok" in
                                 -a|--a|--ar|--arg|--arg-|--arg-f|--arg-fi|--arg-fil|--arg-file)
@@ -1757,25 +1319,13 @@ scan_clause() {
             prev="$tok"
             continue
         fi
-        # Nonreader arguments cannot affect the reader verdict or a shell
-        # body. Keep the redirect check above, but do not reclassify thousands
-        # of glob matches in e.g. `rtk proxy grep version *.md` as reader args.
-        # Exfil/env checks already ran in g4_clause/g4_segments.
         if [ "$reader" = 0 ] && [ "$interp" = 0 ]; then
-            # Neither flag comes back on, so only the redirect check is left,
-            # and it needs a `<` among this token and the rest. With none,
-            # stop: one pass per glob match cost seconds on bash 3.2.
             if [ "$rest_lt" = 0 ]; then
                 case "${toks[*]:ti-1}" in *'<'*) rest_lt=1 ;; *) break ;; esac
             fi
             prev="$tok"; continue
         fi
-        # Past the command token: scan its arguments.
         this_at_pos0="$at_pos0"; at_pos0=0
-        # For grep, egrep and fgrep a short-flag cluster made only
-        # of letters that take no value (`-n`, `-rn`, `-nE`) leaves the pattern
-        # slot armed. A letter that takes a value (A B C D d e f m), a digit, a
-        # long option or any other token closes it, as before.
         if [ "$grep_cmd" = "1" ] && [ "$this_at_pos0" = "1" ] && [ "${RS_SEG_USED:-0}" = 1 ]; then
             case "$tok" in
                 -*[!a-zA-Z]*|-|-*[ABCDdefm]*) ;;
@@ -1783,99 +1333,30 @@ scan_clause() {
             esac
         fi
         if is_inplace_token "$tok"; then inplace=1; fi
-        # scan INSIDE a glued option token. Independent of the
-        # exemption chain below (a glued value is never exempt — see header).
-        # Gated on expect_pattern_val/expect_file_val (still holding the
-        # PREVIOUS token's armed state here, before the chain below updates
-        # them): a token already consumed as -f/-e's own value is an opaque
-        # string to the target command, not itself parsed for a nested
-        # flag=value — `grep -f --file=.env` must open a file literally
-        # named `--file=.env`, not treat it as a second glued -f/--file.
         if [ "$expect_pattern_val" != "1" ] && [ "$expect_file_val" != "1" ] \
             && glued_opt_secret "$tok"; then
             secret_after=1; glued_tok="$tok"
         fi
-        # Every
-        # earlier cut tried to recognise "the flag before this token
-        # doesn't consume a value" — -m/-A/-B/-C take a separate
-        # numeric value, -f/-e take a separate file/pattern value,
-        # and every other reader's own flags have their own arity —
-        # and each attempt to special-case one more flag (-f, -e)
-        # either left a still-unhandled flag free to leak a real
-        # secret (`rg --ignore-file .env ...`, `rg --ignore-file
-        # '.env' ...`) or wrongly treated a boring flag VALUE (`-m`'s
-        # count) as though it were the pattern, stealing the
-        # exemption before the real pattern arrived. There is no
-        # bounded flag-arity table across grep/egrep/fgrep/rg/
-        # ripgrep/ag/sed/awk/gawk/mawk/nawk that closes this for
-        # good, so this cut stops trying: the exemption now applies
-        # ONLY to the token immediately following the reader command
-        # itself, with ZERO flags in between — a `<reader> '<pat>'
-        # ...` shape has no room for "which flag consumes what" to
-        # go wrong, because there is no flag to reason about. Any
-        # flag before an otherwise-implicit pattern (`-rn '.env'`,
-        # `-m 1 '.env'`) now falls back to the ordinary scan and may
-        # false-block — the documented, ACCEPTED tradeoff (a false
-        # positive costs a cycle; every false negative this design
-        # ever had leaked). `-e`/`--regexp` is the one narrow,
-        # unambiguous exception kept: by definition ITS VALUE is
-        # ALWAYS a pattern, at whatever position it appears, so
-        # exempting the token immediately after it (not just after
-        # the bare command) is still fail-closed-safe — but ONLY for
-        # a grep/sed/awk-family command (`pattern_cmd`): `-e` means
-        # something else entirely (or nothing) for other readers —
-        # `cat -e .env` (GNU cat's -e = -vE, display non-printing
-        # chars) genuinely reads .env, and an earlier cut of this
-        # gate applied the -e exemption unconditionally, false-
-        # ALLOWing it.
-        #
-        # the round-5/6 cuts checked `prev`
-        # against RAW TEXT ("-e"/"--regexp", or cmdtok's own name for
-        # position 0). That is spoofable: `grep -f --regexp .env` —
-        # `-f` consumes "--regexp" as ITS (nonsense) filename value,
-        # but the text comparison couldn't tell that from a REAL
-        # `--regexp` flag, so `.env` (the actual file grep -f left
-        # over as a target) got wrongly exempted next. Position and
-        # "was this token consumed as -f's value" are now tracked as
-        # explicit STATE (at_pos0/expect_pattern_val/expect_file_val,
-        # armed and consumed one token at a time) instead of being
-        # inferred from a token's text — text an adversarial -f/-e
-        # value can always be crafted to match, state cannot.
         if [ "$expect_pattern_val" = "1" ]; then
-            expect_pattern_val=0  # -e/--regexp's own value is always a pattern — data, never scanned.
+            expect_pattern_val=0
         elif [ "$expect_file_val" = "1" ]; then
             expect_file_val=0
-            is_secret_path "$tok" && secret_after=1  # -f/--file's own value is always a real read target.
+            is_secret_path "$tok" && secret_after=1
         elif [ "$pattern_cmd" = "1" ] && { [ "$tok" = "-e" ] || [ "$tok" = "--regexp" ]; }; then
             expect_pattern_val=1
-            is_secret_path "$tok" && secret_after=1  # "-e"/"--regexp" itself never matches a secret glob; harmless.
+            is_secret_path "$tok" && secret_after=1
         elif [ "$tok" = "-f" ] || [ "$tok" = "--file" ]; then
             expect_file_val=1
-            is_secret_path "$tok" && secret_after=1  # "-f"/"--file" itself never matches a secret glob; harmless.
+            is_secret_path "$tok" && secret_after=1
         elif [ "$pattern_cmd" = "1" ] && [ "$this_at_pos0" = "1" ] && [ "$wrap" != xargs ] \
             && is_quoted_pattern_tok "$tok" && ! rs_pattern_from_option; then
-            :  # the token right after the bare command, if quoted, is the implicit inline pattern, unless a later option supplies it.
+            :
         elif is_secret_path "$tok"; then
             secret_after=1
         fi
 
-        # when the command is a shell interpreter, collect its
-        # `-c '<body>'` for the recursive scan after this loop. The body is
-        # real shell, so rescanning it is correct (and FP-free, unlike
-        # node -e / python -c non-shell bodies). Only the FIRST statement of
-        # the body arrives here: any `;`/`|`/`&`-separated later statement is
-        # already its own clause.
         if [ "$interp" = "1" ]; then
             if [ "$found_c" = "0" ]; then
-                # Hunt for -c: skip interpreter flags and the value of a
-                # value-taking one (`-o errexit`, `-euo pipefail`, `--rcfile f`);
-                # a -c or a short bundle holding c (-lc, -xc,
-                # -ce) arms the next operand as the body. A non-flag operand
-                # BEFORE any -c (`bash run.sh`) means this isn't a -c
-                # invocation → no body.
-                # A `-c` flag where an option VALUE was due (`bash -o -c '...'`)
-                # still arms the body: the shell refuses that line, so reading
-                # it as a -c costs nothing and keeps base's deny.
                 if [ "$interp_val" = "1" ]; then
                     interp_val=0
                     case "${tok//[\'\"\\]/}" in -c|-*c) found_c=1 ;; esac
@@ -1890,11 +1371,6 @@ scan_clause() {
                     esac
                 fi
             elif [ "$body_state" = "0" ]; then
-                # -c seen; the first non-flag operand opens the body. Note its
-                # outer quote char and strip it (`'cat` → `cat`; an ANSI-C
-                # `$'cat` too, whose escapes are not modelled). An unquoted
-                # body is that one word (`bash -c cat .env` runs `cat`; the
-                # rest are $0/$1… positionals the body does not read).
                 case "$tok" in
                     -*) : ;;
                     *)
@@ -1912,11 +1388,6 @@ scan_clause() {
                 t="$tok"
                 body="$body $t"
             fi
-            # A token bearing the body's closing quote ends the body; later
-            # tokens are positionals (`bash -c 'cat x' .env` — the `.env` is
-            # $0, never read). Quote-naive: matches the outer quote only (an
-            # escaped `\"` does not close a double-quoted body; other nested
-            # quoting is an accepted gap).
             if [ "$body_state" = "1" ] && [ -n "$bodyq" ]; then
                 case "$bodyq:$t" in
                     "'":*\')             body_state=2 ;;
@@ -1928,16 +1399,9 @@ scan_clause() {
         fi
         prev="$tok"
     done
-    # A clause leaks only when its COMMAND is a reader and a secret follows as
-    # an arg. In-place sed/awk rewrites (carved per-clause, so a global `-i`
-    # can't mask a separate read clause) don't leak.
     if [ "$reader" = "1" ] && [ "$secret_after" = "1" ] && [ "$inplace" = "0" ]; then
         block=1
     fi
-    # scan the interpreter `-c` body as its own
-    # command text. Strip its closing quote; a double-quoted body also drops
-    # the outer shell's `\"`/`\\` escapes. A body never closed in this clause
-    # (cut by a `;`) is scanned as far as it got.
     if [ "$body_state" != "0" ]; then
         if [ "$body_state" = "2" ] && [ -n "$bodyq" ]; then body="${body%?}"; fi
         if [ "$bodyq" = '"' ]; then
@@ -1977,15 +1441,9 @@ case "$tool" in
     Bash|PowerShell)
         cmd="$_rd_cmd"
         [ -z "$cmd" ] && exit 0
-        # The first pass's clause list, taken off the environment before any
-        # child hook (guard_unwrap's) can inherit it.
         rs_in=${RS_SKIP_CLAUSES:-}
         unset RS_SKIP_CLAUSES
 
-        # re-read the command with its variable expansions
-        # removed, so a `${V:-}cat .env` is judged as the `cat .env` the shell
-        # runs when V is empty. A must-run dependency: if it cannot be
-        # sourced, deny.
         case "${BASH_SOURCE[0]}" in
             */*) _gee_lib=${BASH_SOURCE[0]%/*}/../lib/guard-empty-expansion.sh ;;
             *) _gee_lib=../lib/guard-empty-expansion.sh ;;
@@ -1995,10 +1453,6 @@ case "$tool" in
             echo "block-read-secrets: cannot load $_gee_lib - failing closed" >&2
             exit 2
         fi
-        # re-read the forms the shell actually runs (quotes
-        # removed, wrappers stripped, `bash -c`/`eval` bodies) through this
-        # same hook. The lib is a must-run dependency: if it cannot be
-        # sourced, deny.
         if [ "$tool" = Bash ]; then
             case "${BASH_SOURCE[0]}" in
                 */*) _gu_lib=${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh ;;
@@ -2020,20 +1474,6 @@ case "$tool" in
             fi
         fi
 
-        # Split the command into CLAUSES at shell separators so a reader and a
-        # secret in UNRELATED parts of the command don't cross-trip (the old
-        # global-OR did — it blocked any reader-named token anywhere plus any
-        # secret-glob token anywhere, which false-positived on inline
-        # interpreter bodies like `node -e "…cfg.key…file…"`). A command the
-        # tokenizer read is cut at its own segments (rs_segment_clauses), so a
-        # separator inside a quoted word stays in that word. Any other command
-        # falls back to the plain split: separators ; | & ( ) ` and newlines
-        # each become a clause boundary — a literal newline via a POSIX
-        # backslash-newline sed replacement (works on BSD and GNU sed; do NOT
-        # use GNU-only `\n` in the replacement). `<`/`>` are spaced into their
-        # own tokens so a `< secretfile` redirect stays detectable. That split
-        # ignores quotes (see header). sed reads via `<<<` (no `printf` fork
-        # feeding it).
         RS_SEG_USED=0
         if rs_segment_clauses; then
             RS_SEG_USED=1
@@ -2043,34 +1483,10 @@ case "$tool" in
 /g' -e 's/</ < /g' -e 's/>/ > /g' <<<"$cmd")
         fi
         block=0
-        # the glued token that tripped glued_opt_secret, named in
-        # the denial via glued_hint. Declared once (not per-clause) so it
-        # survives to the denial block below — the loop is fed by a <<EOF
-        # heredoc, not a pipe, so it runs in the current shell and this
-        # assignment persists.
         glued_tok=""
         g4_note=""
         g4_interp=0
-        # the exfil / env-dump verbs run on guard_unwrap's
-        # quote-aware segments, so a quoted `env` in a commit message is not a
-        # clause. A command the tokenizer would not read falls back to the raw
-        # clause split (scan_clause calls g4_clause when GU_TOKENIZED != 1).
         if [ "${GU_TOKENIZED:-0}" = 1 ]; then g4_segments; fi
-        # Iterate clause-by-clause. bash 3.2-safe: a while-read heredoc, NOT
-        # mapfile (bash 4) and NOT a for-loop over unquoted $normalized (which
-        # would re-split on spaces and destroy clause boundaries).
-        # A re-run of this hook on an expansion-stripped form (the recheck above
-        # sets the depth and the list) skips a clause that equals the first
-        # pass's clause at the same index: scan_clause reads only the clause
-        # text and GU_TOKENIZED, and the first pass runs every check this one
-        # does, so it denies the clause if it would. A clause the expansion
-        # changed differs from its first-pass twin and is scanned, and so is
-        # every clause after a line the expansion merged (the indexes shift).
-        # Not skipped at all: a re-run that did not tokenize while the first
-        # pass did, since it adds g4_clause, which that pass did not run.
-        # scan_clause also sets g4_interp, which the whole-command check after
-        # the loop reads, so a skipping re-run starts from the first pass's.
-        # The list's first line is "<first GU_TOKENIZED> <first g4_interp>".
         rs_base=() rs_skip_on=0 rs_ci=0
         if [ -n "$rs_in" ] && [ "${GUARD_EXPANSION_DEPTH:-0}" != 0 ] \
             && { [ "${rs_in:0:1}" != 1 ] || [ "${GU_TOKENIZED:-0}" = 1 ]; }; then
@@ -2090,8 +1506,6 @@ EOF
             block=1; g4_note="an interpreter prints the whole environment or reads /proc/*/environ"
         fi
 
-        # Run last, once this pass's own verdict is in: a denial here is final,
-        # and the list carries what a re-run needs from this pass.
         if [ "$block" != 1 ]; then
             _rs_skip=
             if [ "${#normalized}" -le 30000 ]; then _rs_skip="${GU_TOKENIZED:-0} $g4_interp"$'\n'$normalized; fi
@@ -2106,9 +1520,6 @@ EOF
             jira_hint "$cmd"
             bypass_hint
             if [ -n "$glued_tok" ]; then glued_hint "$glued_tok"; fi
-            # `if`, not `&& pattern_hint`: under `set -e` a top-level `a && b`
-            # whose left side fails takes the whole list's non-zero status and
-            # would exit 1 here, turning a deny (2) into a wrong rc.
             if pattern_hint_applies "$cmd"; then pattern_hint; fi
             exit 2
         fi

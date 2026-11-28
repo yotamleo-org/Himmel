@@ -120,42 +120,16 @@ set -uo pipefail
 
 input=$(cat)
 
-# Fast path, no fork: every Bash rule below needs one of these literals. A JSON
-# \u escape could spell them past a raw scan, so it falls through too, and so
-# does anything that can build the word `bus` in the shell without writing it:
-# a backslash (`b\<nl>us`), a quote (`b''us`; a double quote arrives as the
-# JSON escape `\"`, so that pair is a trigger too), a backtick or `$` (`b${x}us`,
-# `b$(true)us`), a glob
-# character (`b?s`, `b[u]s`, `b*s`) or a brace expansion (`{` not followed by
-# the JSON envelope's `"`). A
-# file-tool path may reach the store through a symlink alias that carries no
-# literal at all, so any payload with a file_path/notebook_path is resolved.
 case "$input" in
     *bus*|*BUS*|*'\u'*|*\\\\*|*\\\"*|*\'*|*\$*|*\`*|*\<\(*|*\>\(*|*\**|*\?*|*\[*|*\{[!\"]*|*file_path*|*notebook_path*) ;;
     *) exit 0 ;;
 esac
 
 ROOT_RE='(^|[^A-Za-z0-9_-])himmel\\?/bus($|[^A-Za-z0-9_.-])'
-# The identity verbs are matched word by word (verb_after_bus below), not by a
-# regex: a `bus` word, then later in the SAME segment a word that is exactly
-# register|bind|rebind. Options may sit between (`bus --role worker register x`),
-# quotes are dropped (`bus 'register' x`, `b''us register x`), and a path such as
-# /tmp/register.txt is not a verb.
 ENV_RE='(^|[^A-Za-z0-9_])HIMMEL_BUS_[A-Za-z0-9_]*\+?='
-# A component right under himmel/ that carries a glob or expansion character
-# (`himmel/b?s`, `himmel/b[u]s`, `himmel/$x`) may spell the bus root.
 GLOBROOT_RE='(^|[^A-Za-z0-9_.-])himmel/[^/[:space:]]*[?*[{$]'
-# The luna vault keeps its handover notes in a bucket dir named himmel
-# (handovers/<owner>/himmel/): not the state dir, so a glob there is a read of
-# notes. The glob rule sees that dir under another name; ROOT_RE still sees it.
-# The owner is spelled in literal name characters only (no . lead, no {, $ or glob
-# that could expand to ..), and a command with .. anywhere, or a state dir under
-# handovers/, gets no carve-out: the glob rule does not fold .., so
-# handovers/../himmel/ is the state dir.
 LUNABUCKET_RE='(^|[^A-Za-z0-9_.@-])handovers/[A-Za-z0-9_@-][A-Za-z0-9_.@-]*/himmel/'
 
-# state_view <text>: $HOME and $XDG_STATE_HOME are the state dir's own spelling,
-# so they must not count as a word that could expand to `bus`.
 state_view() {
     local LC_ALL=C s="$1"
     s=${s//\$\{XDG_STATE_HOME\}/XDGSTATE}
@@ -165,12 +139,8 @@ state_view() {
     printf '%s' "$s"
 }
 STATE_RE='(^|/)state/himmel/?$'
-# The state dir named inside the command: ~/.local/state/himmel, $XDG_STATE_HOME/himmel
-# or ${XDG_STATE_HOME}/himmel (the literal XDG value is matched separately).
 STATECMD_RE='(state|XDG_STATE_HOME\}?)/himmel($|[^A-Za-z0-9_-])'
 
-# norm <string>: collapse repeated slashes and /./ so himmel//bus and himmel/./bus
-# match like himmel/bus. Pure bash, 3.2-safe.
 norm() {
     local LC_ALL=C s="$1"
     while [[ "$s" == *"//"* ]]; do s=${s//\/\//\/}; done
@@ -216,14 +186,6 @@ lexnorm() {
     return 0
 }
 
-# normword <word>: one normaliser for both sides (the `bus` word and the verb).
-# Sets NW to the word as a glob pattern and NW_UNK=1 when its value cannot be
-# known (a substitution the whitespace split cut open: `b$(printf u)s` arrives
-# as `b$(printf` and `u)s`; an unclosed `${`). Inside an ANSI-C span `$'..'`
-# the literal characters are kept and each backslash escape becomes `*`
-# (`$'reg\x69ster'` -> `reg*ster`); every other expansion (`${x}`, `$x`,
-# `$(..)`, backticks, `{a,b}`) becomes `*`; parens, quotes and backslashes are
-# then dropped. Pure bash, 3.2-safe.
 # shellcheck disable=SC2016  # regex text; nothing is meant to expand
 ANSIC_RE='\$'"'"'([^'"'"']*)'"'"
 ESC_RE='\\(x[0-9A-Fa-f]{1,2}|[0-7]{1,3}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|.)'
@@ -245,10 +207,6 @@ normword() {
         m="${BASH_REMATCH[0]}"
         w=${w/"$m"/"*"}
     done
-    # A substitution opener the whitespace split left open ends this word; the
-    # text after it is the first word of a segment of its own (NW_REST). The
-    # head stays a candidate only when it holds a literal character
-    # (`b$(printf` -> `b*`), so a bare `$(git` or `<(sort` is no word at all.
     # shellcheck disable=SC2016  # literal opener text, nothing expands
     for o in '$(' '`' '<(' '>(' '${'; do
         case "$w" in
@@ -258,8 +216,6 @@ normword() {
                 NW_HAS=1 ;;
         esac
     done
-    # NW_OPEN / NW_CLOSE: parens still open or unmatched in the head (a closed
-    # `$(..)` is already `*`); the walker nests and un-nests bodies with them.
     NW_OPENER="$ho"
     if [ "$NW_HAS" = 1 ]; then
         NW_REST=${w#"$hd$ho"}
@@ -275,13 +231,8 @@ normword() {
     NW=${w//[\'\"\\]/}
 }
 
-# A word with none of these characters has nothing to expand: it is busish iff
-# a path component is exactly `bus`, verbish iff it is exactly a verb.
 PLAIN_RE='[^[:alnum:]_./:=,@%+-]'
 
-# busish <word>: could this shell word be, or contain a path component that is,
-# the string `bus` once the shell has expanded it (`b?s`, `b[u]s`, `b*s`, `bus`,
-# `$x`)? A component such as `bus.json` or `himmel-bus` is not.
 busish() {
     local p parts
     if [[ ! "$1" =~ $PLAIN_RE ]]; then
@@ -299,10 +250,6 @@ busish() {
     return 1
 }
 
-# verbish <word>: could this word be register|bind|rebind once expanded? The
-# whole word is glob-matched, and at least one literal character has to
-# survive, so a bare `$x` or `*` is not a verb (a verb held in a variable is the
-# documented residual). A leftover substitution opener is verbish.
 verbish() {
     local lit v
     if [[ ! "$1" =~ $PLAIN_RE ]]; then
@@ -319,17 +266,6 @@ verbish() {
     return 1
 }
 
-# walk_words <mode> <text>: per command segment (; & | newline), per word.
-# A substitution opener left open by the word split (`$(`, `<(`, `>(`, backtick,
-# `(`) ends its word and the text after it is a body nested in the segment: the
-# outer `seen` is saved when the body opens and OR-ed back when it closes (a
-# close never lowers it), so `$(bus register x)` is judged as `bus register x`,
-# `diff <(sort a) <(sort b)` is two bodies, not two bus-able words (a bare opener
-# is no candidate), and `bus $(true) register x` still has its bus word when the
-# verb comes back in the outer segment. The body inherits the outer `seen` (a
-# close that is never found keeps the rest of the segment outer, fail closed).
-# mode `bus`: any busish word; mode `verb`: a busish word and, later in the same
-# segment, a verbish one.
 walk_words() {
     local mode="$1" seg word words seen rest has stk n nopen nclose opener
     while IFS= read -r seg; do
@@ -343,7 +279,6 @@ walk_words() {
                     has=0; word="$rest"; rest=""; nopen=0; nclose=0; opener=""
                 else
                     normword "$rest"
-                    # Snapshot: busish/verbish below run normword again.
                     has=$NW_HAS; rest="$NW_REST"; word="$NW"
                     nopen=$NW_OPEN; nclose=$NW_CLOSE; opener="$NW_OPENER"
                 fi
@@ -355,11 +290,6 @@ walk_words() {
                         busish "$word" && seen=1
                     fi
                 fi
-                # Closers in this piece end bodies; open parens and the opener
-                # itself start one. A backtick closes a backtick body. A pop never
-                # lowers seen (outer OR inner): parens are counted without
-                # modelling quotes, so a quoted `')'` may close a body early and
-                # must not hide the verb.
                 n=$nclose
                 while [ "$n" -gt 0 ]; do
                     if [ -n "$stk" ]; then seen=$(( ${stk: -2:1} | seen )); stk=${stk%??}; fi
@@ -413,25 +343,12 @@ globroot_reaches() {
     return 1
 }
 
-# cmd_busish <text>: does any word of any command segment look like `bus`?
 cmd_busish() { walk_words bus "$1"; }
 
-# verb_after_bus <text>: a segment with a busish word and, later in the same
-# segment, a verbish word. Options may sit between them.
 verb_after_bus() { walk_words verb "$1"; }
 
-# Every HIMMEL_BUS_* variable the repo uses. Source:
-#   git grep -ho 'HIMMEL_BUS_[A-Z_]*' -- scripts marketplace/plugins/himmel-bus
-# (HIMMEL_BUS_NAME; the bare `HIMMEL_BUS_` hits are the prefix in prose). A name
-# that matches none of these still falls to the `HIMMEL_BUS_*` pattern test.
 BUS_ENV_NAMES='HIMMEL_BUS_NAME'
 
-# env_assign_word <text>: a segment word that is not plain, holds `=`, and whose
-# normalised name part (before the first `=`, trailing `+` dropped, at least one
-# literal char surviving) can be a HIMMEL_BUS_* variable: `HIMMEL_BUS_${x}=1`,
-# `HIM${y}EL_BUS_NAME=x`, `$'HIMMEL_BUS_NAME=x'`. A bare `"$k=$v"` has no
-# literal char and is the documented residual. Plain words are
-# the raw/quote-stripped ENV_RE's job.
 env_assign_word() {
     local seg word words name lit v
     while IFS= read -r seg; do
@@ -466,19 +383,6 @@ deny() {
     exit 2
 }
 
-# The verdict over bash_ast_positions output: deny when one position's literal
-# words hold a bus word (`bus`, or a path component `bus`) and, later, a word that
-# is exactly register|bind|rebind. One literal word, an argument or a redirect
-# word such as a here-string, is a string some command may run (trap, git -c
-# alias, tmux, expect, at): a bus token followed by a verb token inside it
-# denies too.
-# The model allows only a call whose every position is cat, tee or a bus
-# status|peers|wait|send|adopt, named by that bare word (a path such as ./cat
-# may be any program), with literal words and no prefix assignment (an
-# env value such as NODE_OPTIONS can load code): none of them runs a string, so
-# a heredoc or a --summary naming bus and a verb is data.
-# Every other call is "legacy": the word walker reads the text then, with its
-# own quote and backslash handling and its split across words.
 # swallow-ok: read -d '' on a literal heredoc always returns 1 at EOF
 IFS= read -r -d '' BS_JQ <<'BS_JQ_EOF' || true
 def lit: .t == "lit" and (.g | not);
@@ -525,8 +429,6 @@ elif length > 0 and all(.[]; sink or data or clean) and (any(.[]; sink and hdoc)
 else "legacy" end
 BS_JQ_EOF
 
-# model_verdict <cmd>: deny, allow, timeout or legacy. The fail mode is the word
-# walker's: a missing lib or shfmt, a parse failure or a jq failure is "legacy".
 model_verdict() {
     local lib pos v rc=0
     lib=${BASH_SOURCE[0]%/*}/../lib/bash-ast.sh
@@ -536,7 +438,7 @@ model_verdict() {
     fi
     pos=$(bash_ast_positions "$1" 2>/dev/null) || rc=$? # swallow-ok: the rc is read next
     [ "$rc" = 5 ] && { echo timeout; return; }
-    [ "$rc" = 0 ] || { echo legacy; return; } # legacy hands the call to the unchanged word walker
+    [ "$rc" = 0 ] || { echo legacy; return; }
     v=$(printf '%s' "$pos" | jq -r "$BS_JQ" 2>/dev/null) || v=legacy # swallow-ok: legacy hands the call to the unchanged word walker
     case "$v" in deny | allow) echo "$v" ;; *) echo legacy ;; esac
 }
@@ -558,36 +460,26 @@ MAX_FILE_PATH_BYTES=4096
 case "$tool" in
     Bash)
         cmd=$(printf '%s' "$input" | jq -er '.tool_input.command | strings' 2>/dev/null) || raw_scan
-        # Join backslash-newline continuations first: `bus \<nl> --role x \<nl>
-        # register y` is one command to the shell and must be one segment here.
-        # The pair is removed, not replaced: bash joins `reg\<nl>ister` into one word.
         bsnl=$'\\\n'
-        # Guarded: a pattern substitution on a large multibyte string is
-        # superlinear, so it only runs when there is a pair.
         if [[ "$cmd" == *"$bsnl"* ]]; then cmd=${cmd//"$bsnl"/}; fi
         cmd_n=$(norm "$cmd")
         xdg_state=""
         [ -n "${XDG_STATE_HOME:-}" ] && xdg_state=$(norm "${XDG_STATE_HOME}/himmel") && xdg_state=${xdg_state%/}
         [[ "$cmd" =~ $ROOT_RE || "$cmd_n" =~ $ROOT_RE ]] && deny "the command names the himmel-bus store (reads and writes under the bus root are off-limits)"
-        # Quotes dropped: b''us, himmel/"bus" and the like name the same path.
-        # (`tr`, not a substitution: linear on a large payload.)
         cmd_q=$(printf '%s' "$cmd" | tr -d "\"'\\\\")
         cmd_qn=$(norm "$cmd_q")
         [[ "$cmd_qn" =~ $ROOT_RE ]] && deny "the command names the himmel-bus store (reads and writes under the bus root are off-limits)"
-        # A glob or expansion in the component right under himmel/ can spell bus.
         cmd_gl=$cmd_qn
         if [[ "$cmd_qn" != *..* && "$xdg_state" != *handovers/* ]]; then
             while [[ "$cmd_gl" =~ $LUNABUCKET_RE ]]; do cmd_gl=${cmd_gl/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}handovers/bucket/"}; done
         fi
         globroot_reaches "$cmd_gl" && deny "the command reaches under himmel/ through a glob or expansion that can spell the bus root"
-        # In-command cd: the command names the state dir and a word that can be bus.
         state_named=0
         [[ "$cmd_n" =~ $STATECMD_RE ]] && state_named=1
         [ -n "$xdg_state" ] && [[ "$cmd_n" == *"$xdg_state"* ]] && state_named=1
         if [ "$state_named" = 1 ]; then
             cmd_busish "$(state_view "$cmd_n")" && deny "the command names the himmel state dir and a word that can be bus (relative store path)"
         fi
-        # cwd indirection: a relative path is read against the payload cwd.
         cwd=$(printf '%s' "$input" | jq -er '.cwd | strings' 2>/dev/null) || cwd=""
         if [ -n "$cwd" ]; then
             cwd_r=$(hook_resolve_m "$cwd" 2>/dev/null) || deny "the working directory could not be resolved (fail-closed)"
@@ -600,8 +492,6 @@ case "$tool" in
                 fi
             done
         fi
-        # Identity verbs: the command-position model first, when the text names
-        # bus and a verb; the per-segment word walker otherwise.
         verdict=legacy
         case "$cmd_q" in
             *bus*) case "$cmd_q" in *register* | *bind*) verdict=$(model_verdict "$cmd") ;; esac ;;

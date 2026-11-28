@@ -80,9 +80,6 @@ policy="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/../guardrails/agent-model-pol
 
 input=$(cat)
 
-# The named agent's own `effort:` frontmatter (.claude/agents/<name>.md beside
-# this hook): a dispatch passing that same effort is not an override, so no
-# EFFORT warn. Only a plain [a-z0-9-] name is looked up (no path, no plugin ns).
 agent_effort=""
 agent_name=$(printf '%s' "$input" | jq -r '.tool_input.subagent_type | strings' 2>/dev/null || true)  # swallow-ok: a failed read means no frontmatter lookup, so the warn still fires
 case "$agent_name" in
@@ -92,13 +89,6 @@ case "$agent_name" in
            && agent_effort=$(awk 'NR == 1 { if ($0 != "---") exit; next } /^---$/ { exit } /^effort:/ { sub(/^effort:[ \t]*/, ""); v = $0 } END { print v }' "$agent_md") ;;
 esac
 
-# One line: kind <TAB> eflag <TAB> jbflag <TAB> isj <TAB> status <TAB> model <TAB> effort <TAB> reason.
-# eflag: effort = the EFFORT warn applies, - = it does not. jbflag: jb = a judge
-# dispatch with no JUDGE-BRIEF line, - = not. isj: judge = a judge agent type,
-# - = any other. status: none = no
-# ESCALATION line, weak = only unusable reasons, ok = a usable reason. Fields
-# before the last are never empty (an empty model/effort is "-"; read collapses
-# empty tabs). A plain allow is the single word "allow".
 verdict=$(printf '%s' "$input" | jq -r --slurpfile pol "$policy" --arg fe "$agent_effort" '
     def s: if type == "string" then . else "" end;
     def clean: gsub("[\\p{Cc}]"; " ") | gsub("^ +| +$"; "");
@@ -146,8 +136,6 @@ IFS=$'\t' read -r kind eflag jbflag isj status model effort reason <<EOF
 $verdict
 EOF
 
-# JUDGE-BRIEF is declared generator provenance, not proof the generator ran: its
-# absence only warns (no permissionDecision) and never rescues a deny.
 jb_msg="agent-model-judge-brief-warn: a judge dispatch with no 'JUDGE-BRIEF: <nonce>' line. Generate the call with 'python3 scripts/handover/chief-kit/gen-judge-brief.py <spec.json> --dispatch-json' and pass its object unchanged as the Agent input (docs/handover/chief-sections/judge.md)."
 jb_context() {
     [ "$jbflag" = "jb" ] || return 0
@@ -156,8 +144,6 @@ jb_context() {
 }
 
 if [ "$kind" = "warn" ] || [ "$kind" = "allow" ]; then
-    # Warn only: additionalContext, NO permissionDecision (that would also skip a
-    # permission prompt), exit 0. Allow stays silent for every other dispatch.
     warn_msg=""
     [ "$kind" = "warn" ] && warn_msg="agent-model-warn: a helper dispatch on '${model}' with no TIER: line. Name the cheapest tier that can do the job (CLAUDE.md: raise effort before tier): sonnet for workers.json drafting, wave prep, ticket audits and per-page docs reviews; haiku at medium effort for a specified edit list ending in a machine check. Opus only for the one hard call: re-dispatch on a cheaper model, or add a prompt line 'TIER: <reason>' with a real reason (docs/handover/running-a-chief.md, helper table)."
     [ "$jbflag" = "jb" ] && warn_msg="${warn_msg:+$warn_msg }$jb_msg"
@@ -193,8 +179,6 @@ else
     else
         lead="${what} without an escalation marker"
     fi
-    # The remedy names an explicit model: an omitted one is not a remedy, because
-    # guard-subagent-model.sh denies a dispatch with no model.
     iscritic=$(printf '%s' "$input" | jq -r '.tool_input.description | strings | test("^\\s*(plan|spec)[ -]critic"; "i")' 2>/dev/null || true)  # swallow-ok: a failed read means the generic judge remedy is named
     escalate="or for ONE genuinely hard call add a prompt line 'ESCALATION: <reason>' with a real reason and re-dispatch"
     if [ "$isj" = "judge" ] && [ "$iscritic" = "true" ] && [ "$kind" = "judge" ]; then

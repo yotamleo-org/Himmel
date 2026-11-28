@@ -39,9 +39,6 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# default_branch() resolves the protected default (main OR master)
-# used as the diff base below. Fail-closed: a missing guardrail substrate means
-# we cannot compute the right base, so refuse the push.
 # shellcheck source=../guardrails/lib.sh
 # shellcheck disable=SC1091
 if ! { [ -r "$SCRIPT_DIR/../guardrails/lib.sh" ] && . "$SCRIPT_DIR/../guardrails/lib.sh"; } 2>/dev/null; then
@@ -55,12 +52,6 @@ if ! { [ -r "$SCRIPT_DIR/../lib/attest-trailers.sh" ] && . "$SCRIPT_DIR/../lib/a
     exit 2
 fi
 
-# Resolve THIS worktree's branch via lib.sh::_branch. `git branch
-# --show-current` is worktree-correct under a normal pre-push (git points GIT_DIR
-# at the worktree's own gitdir) but reads the PRIMARY worktree's HEAD if GIT_DIR
-# is aimed at the shared .git; routing through _branch keeps the pre-push gates'
-# branch reads on one path. _branch also returns rc=2 on an unreadable HEAD so we fail
-# CLOSED with a clear diagnostic instead of letting `set -e` abort opaquely.
 rc=0
 branch=$(_branch) || rc=$?
 if [ "$rc" -eq 2 ]; then
@@ -68,8 +59,6 @@ if [ "$rc" -eq 2 ]; then
     exit 2
 fi
 
-# Detached HEAD (empty branch, rc=1) or a protected default (main/master): skip.
-# no-push-to-main covers main/master; detached HEAD has no sensible diff base.
 if [ -z "$branch" ] || is_on_main; then
     exit 0
 fi
@@ -79,21 +68,6 @@ if [ "${PLATFORMS_TESTED_OK:-0}" = "1" ]; then
     exit 0
 fi
 
-# Resolve diff base: prefer origin/<default>, NOT local <default>.
-# Rationale: linked git worktrees cannot fast-forward their local default-branch
-# ref while the primary worktree owns that checkout. That made
-# `git diff <default>...HEAD` re-flag every shell/script file that was
-# already on origin/<default> but not yet in the linked worktree's local
-# copy.
-# origin/<default> is the actual push target; comparing against it is what
-# the gate is conceptually about. <default> = main OR master.
-#
-# Refresh origin/<default> first (silent, single ref, ~1s) so offline / very
-# stale clones still get a fair comparison. Failure (no network, no
-# remote, etc.) is non-fatal - we fall back to whatever origin/<default> is
-# locally.
-#
-# PLATFORMS_TESTED_NO_FETCH=1 skips the fetch for offline workflows.
 db=$(default_branch)
 if [ "${PLATFORMS_TESTED_NO_FETCH:-0}" != "1" ]; then
     git fetch -q origin "$db" 2>/dev/null || true
@@ -105,36 +79,19 @@ if git rev-parse --verify --quiet "origin/$db" >/dev/null; then
 elif git rev-parse --verify --quiet "$db" >/dev/null; then
     diff_base="$db"
 elif [ "${PLATFORMS_TESTED_NO_FETCH:-0}" = "1" ]; then
-    # No resolvable base AND the operator opted into offline mode (NO_FETCH):
-    # a shallow/offline clone legitimately may not carry the default ref. We
-    # cannot evaluate the gate, but blocking here would break the documented
-    # offline workflow — skip with a LOUD warning.
     echo "→ platforms-check: no 'origin/$db' or local '$db' ref and PLATFORMS_TESTED_NO_FETCH=1 — cannot compute diff; SKIPPING the gate (WARNING: cross-platform surface NOT checked — verify manually before merge)" >&2
     exit 0
 else
-    # Online path: we attempted `git fetch origin $db` and STILL cannot resolve
-    # any base. That is a genuinely broken state (default renamed and origin/HEAD
-    # not pointing at it, corrupt refs) — not a normal clone, which always has
-    # origin/<default>. Fail CLOSED: refusing the push beats silently
-    # skipping the gate on an unattested change.
     echo "→ platforms-check: no 'origin/$db' or local '$db' ref after fetch — refusing the push (rc=2 = cannot evaluate the gate). Set PLATFORMS_TESTED_NO_FETCH=1 for a known-offline/shallow clone, or bypass with PLATFORMS_TESTED_OK=1 / git push --no-verify." >&2
     exit 2
 fi
 
-# Fail CLOSED if the diff itself can't be computed. The 3-dot
-# range needs a merge base; an orphan/unrelated-history branch makes `git diff`
-# exit non-zero. The old `|| true` swallowed that to an empty list, which the
-# `[ -z ]` line below then treated as "no changes" → a silent PASS on a branch
-# we never actually inspected. An empty diff (genuinely no changes) still exits
-# 0 via rev-parse'd success + the `[ -z ]` skip.
 if ! changed=$(git diff --name-only "${diff_base}...HEAD" 2>/dev/null); then
     echo "→ platforms-check: cannot compute diff vs ${diff_base} (no merge base / git error) — refusing the push (rc=2 = cannot evaluate; bypass with PLATFORMS_TESTED_OK=1 or git push --no-verify)" >&2
     exit 2
 fi
 [ -z "$changed" ] && exit 0
 
-# Filter sensitive paths. Docs-only Markdown/text is never a script, even under
-# scripts/.
 if ! sensitive=$(attest_files platforms <<<"$changed"); then
     echo "→ platforms-check: cannot classify the changed files — refusing the push (rc=2 = cannot evaluate; bypass with PLATFORMS_TESTED_OK=1 or git push --no-verify)" >&2
     exit 2
@@ -143,10 +100,6 @@ if [ -z "$sensitive" ]; then
     exit 0
 fi
 
-# `[[:space:]]`, not `\s`: `\s` is a GNU grep extension, and BSD grep (macOS) reads it as
-# a LITERAL 's', so an INDENTED marker would silently fail to match. A here-string, not
-# `printf ... | grep -q` (grep -q's early exit SIGPIPEs the writer once the
-# range exceeds the pipe buffer, which pipefail turns into a false "not found").
 commit_msgs=$(git log --format='%B' "${diff_base}..HEAD" 2>/dev/null || true)
 if grep -qiE '^[[:space:]]*\[skip platforms-check\]' <<<"$commit_msgs"; then
     echo "→ platforms-check: [skip platforms-check] in commit msg — skipping (WARNING: verify cross-platform behaviour manually)" >&2
@@ -175,7 +128,6 @@ if grep -qiE "$ATTEST_PLATFORMS_RE" <<<"$merge_msgs"; then
 "
 fi
 
-# Block.
 cat >&2 <<EOF
 ⛔ platforms-check: this push touches cross-platform-sensitive files but
    no \`Platforms tested:\` attestation was found in any non-merge commit

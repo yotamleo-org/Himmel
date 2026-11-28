@@ -87,10 +87,6 @@ case "$count" in
 esac
 [ "$count" -ge 2 ] || exit 0
 
-# The operator approved exactly these bytes once (afk-sudo grant); root wrote a
-# marker named by their sha256 in a root-owned directory. The repeat is then the sanctioned
-# retry, so leave it to approval-grant-check.sh, which asks root to spend the grant.
-# AFK_GRANT_DIR is the test seam.
 marks="${AFK_GRANT_DIR:-/var/lib/himmel/afk-grants}"
 if [ -d "$marks" ] && command -v sha256sum >/dev/null 2>&1; then
     sha=$(printf '%s' "$cmd" | sha256sum 2>/dev/null) || sha=''  # swallow-ok: no hash means no exemption

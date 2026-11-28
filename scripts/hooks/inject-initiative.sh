@@ -67,12 +67,8 @@
 
 set -euo pipefail
 
-# Always exit clean; never block session start.
 trap 'exit 0' ERR
 
-# Drain stdin so the hook contract doesn't break the runtime if it pipes a
-# payload. Captured (not merely discarded) so session_id can be pulled out
-# below for the per-session-start dedup marker.
 _ii_payload=""
 if [ -t 0 ]; then
     :
@@ -80,14 +76,6 @@ else
     _ii_payload=$(cat 2>/dev/null) || true
 fi
 
-# --- Source ~/.himmel/himmel.conf, then the clone's .env, for the initiative vars -
-# The hook reads HIMMEL_INITIATIVE* from the process env, but a session launched
-# from a shell that never exported them (and without a settings.json `env` block)
-# would see no workers. Populate them from the himmel clone's .env — but ONLY for
-# vars not already set (process env / settings.json env still wins; load_dotenv is
-# non-clobbering). Resolve the himmel root EXPLICITLY (HIMMEL_REPO, else the git
-# toplevel of THIS hook script) and never trust the CWD: a session launched inside
-# a DIFFERENT git repo must not read that repo's .env. Fail-open on any miss.
 _ii_root="${HIMMEL_REPO:-}"
 if [ -z "$_ii_root" ]; then
     _ii_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && git rev-parse --show-toplevel 2>/dev/null) || _ii_root=""
@@ -98,24 +86,12 @@ if [ -n "$_ii_root" ]; then
     load_dotenv --root "$_ii_root" HIMMEL_INITIATIVE HIMMEL_AFK HIMMEL_INITIATIVE_AFK || true
 fi
 
-# --- Resolve the active workers via the shared resolver -----------
-# The worker grammar lives in ONE place: scripts/lib/initiative-workers.sh. We pass
-# the relevant env vars as named arguments (the resolver never reads ambient
-# env) and get back the normalized, canonical-ordered, deduped active worker set.
-# Profile is selected by HIMMEL_AFK: truthy → read HIMMEL_INITIATIVE_AFK
-# (afk `all` = 6 workers), else HIMMEL_INITIATIVE (interactive `all` = legacy 4).
 # shellcheck source=/dev/null
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/initiative-workers.sh"
 
 active=$(resolve_workers_env)
-# Off when nothing resolved (unset / falsy / all-unknown subset).
 [ -n "$active" ] || exit 0
 
-# --- Per-session-start dedup -----------------------------------
-# Only reached once we know we're about to inject (the OFF path above already
-# exited silently, so there is nothing to dedup there). Extraction mirrors
-# the jq-first / grep -oP-fallback convention used elsewhere in this dir
-# (scripts/hooks/check-cr-marker-on-pr-create.sh's extract_command).
 _ii_extract_session_id() {
     local input="$1"
     if command -v jq >/dev/null 2>&1; then
@@ -129,8 +105,6 @@ _ii_extract_session_id() {
 }
 
 _ii_sid=$(_ii_extract_session_id "$_ii_payload" || true)
-# Sanitize to a safe path component (session_id is normally a UUID; belt for
-# any stray path-hostile characters reaching the marker directory name).
 _ii_sid_safe=$(printf '%s' "$_ii_sid" | tr -c 'A-Za-z0-9._-' '-')
 
 if [ -n "$_ii_sid_safe" ]; then
@@ -140,105 +114,40 @@ if [ -n "$_ii_sid_safe" ]; then
     _ii_ts_file="$_ii_marker_dir/ts"
 
     if mkdir "$_ii_marker_dir" 2>/dev/null; then
-        # Won the mkdir race: first of the (likely two) near-simultaneous
-        # firings for this session-start event. Stamp and proceed to inject.
         printf '%s\n' "$_ii_now" >"$_ii_ts_file" 2>/dev/null || true
     else
-        # Lost the mkdir race (or this is a later, distinct fire): read the
-        # existing timestamp numerically — never stat -c/-f (GNU/BSD differ).
         _ii_ts=$(head -1 "$_ii_ts_file" 2>/dev/null || true)
         case "$_ii_ts" in
             ''|*[!0-9]*)
-                # Timestamp missing or unparseable. Two different causes:
-                # (1) this read raced the winner's write - resolves in <1s;
-                # (2) an orphaned/corrupted marker (winner killed pre-write,
-                #     temp-cleaner swept the file but not the dir). Case (2)
-                #     must NOT go silent - it would suppress the directive
-                #     for this session_id forever. Retry once, then fail OPEN.
                 sleep 1
                 _ii_ts=$(head -1 "$_ii_ts_file" 2>/dev/null || true)
                 ;;
         esac
         case "$_ii_ts" in
             ''|*[!0-9]*)
-                # Still unreadable after the retry: orphaned/corrupted marker.
-                # Fail OPEN - refresh the stamp and fall through to inject.
-                # Worst case is one extra inject, which this dedup exists to
-                # reduce, never to buy permanent silence on our own bugs.
                 printf '%s\n' "$_ii_now" >"$_ii_ts_file" 2>/dev/null || true
                 ;;
             *)
                 _ii_age=$(( _ii_now - _ii_ts ))
                 if [ "$_ii_age" -ge 0 ] && [ "$_ii_age" -lt "$_ii_window" ]; then
-                    exit 0  # duplicate fire of the same session-start event — silent
+                    exit 0
                 fi
-                # Stale marker: a later, distinct session-start event
-                # (resume/clear) for the same session_id. Refresh the stamp
-                # and fall through to re-inject — compaction may have dropped
-                # the directive since.
                 printf '%s\n' "$_ii_now" >"$_ii_ts_file" 2>/dev/null || true
                 ;;
         esac
     fi
 fi
 
-# Which var the operator set (named in the pointer, so the profile is visible).
 if il_afk_active; then
     _var="HIMMEL_INITIATIVE_AFK"
 else
     _var="HIMMEL_INITIATIVE"
 fi
 
-# Membership test against the active worker set.
 has_worker() { case " $active " in *" $1 "*) return 0;; *) return 1;; esac; }
 
-# CSV of recognized tokens for the in-session echo (typo visibility).
 _steps_csv=$(printf '%s' "$active" | tr ' ' ',')
 
-# --- Assemble the directive (POINTER form) ---------------------
-# The 3,150-byte runbook used to be injected in full on every session start, on
-# both harnesses, whether or not a completion point was ever reached. It now
-# lives in scripts/hooks/initiative-runbook.md and this hook emits a ~370-byte
-# POINTER — the same treatment inject-where-are-we.sh gives its global digest.
-#
-# What stays INLINE is the safety-relevant part, and only that: the no-merge
-# guard (dropped only when the `merge` worker is explicitly active) and the
-# enforcement sentence. Losing the step list to a file costs a read; losing
-# "this does not relax any rail" costs a rail. The `Active steps:` echo stays so
-# a typo'd token is still visible without opening the runbook.
-#
-# The runbook path is ABSOLUTE — like inject-where-are-we.sh's latest.md
-# pointer. This hook is wired at user scope too, and it reads the himmel clone's
-# .env for the gate vars, so a session started in a DIFFERENT repo can be
-# initiative-active; a repo-relative path would not resolve there, and a broken
-# pointer loses every step body including the merge/public safeguards.
-#
-# It is resolved from THIS SCRIPT'S OWN directory, not from $_ii_root: the
-# runbook is installed as the script's sibling, so the script dir is always
-# right, whereas $_ii_root is empty whenever HIMMEL_REPO is unset AND the git
-# toplevel lookup fails (a copy installed outside a git checkout, or no git on
-# PATH) — which would have emitted a dangling `./scripts/hooks/...`. Same byte
-# cost either way (the script's own dir IS <root>/scripts/hooks); this buys
-# correctness, not bytes. If even `pwd` fails, fall back to the git root and
-# then to the literal relative path: a best-effort pointer beats none, and every
-# other line of the directive still renders.
-#
-# Those bytes are why the enforcement line below states the rail without
-# re-listing which rails — the list is in the runbook, and the sentence is what
-# has to survive the trip inline.
-#
-# The read trigger is CONDITIONAL, and that is the whole saving. "Read it first"
-# would make every session load the runbook at session start — deferring the
-# 3.1 KB rather than removing it. Naming the two moments it is actually needed
-# (a completion point; a handover resume, which is when the tasklist-seed
-# section applies) means an ordinary session never opens the file at all.
-#
-# But the DIRECTIVE itself cannot live behind that trigger. "Take initiative at
-# a completion point" is what makes a session recognise a completion point at
-# all; if it only existed in the runbook, nothing would ever prompt the read and
-# the whole feature would vanish silently — the exact no-error regression the
-# audit warned this change could cause. So the one-line directive is inline and
-# only the step BODIES are deferred.
 _ii_rb_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd) || _ii_rb_dir=""
 if [ -n "$_ii_rb_dir" ]; then
     _ii_runbook="$_ii_rb_dir/initiative-runbook.md"

@@ -99,14 +99,8 @@
 set -u
 
 phase="${1:-}"
-# Drain stdin before returning for the non-"prepared" phases (see the
-# header note above) -- mirrors the shim's own fail-open drain in
-# install-main-ref-transaction.sh.
 [ "$phase" = "prepared" ] || { cat >/dev/null; exit 0; }
 
-# is_zero_oid OID -- true when OID is made up entirely of '0' characters
-# (git's null-oid marker for a ref create/delete endpoint). Length-agnostic
-# so this works for both sha1 (40 hex) and sha256 (64 hex) repos.
 is_zero_oid() {
     case "$1" in
         *[!0]*) return 1 ;;
@@ -114,11 +108,6 @@ is_zero_oid() {
     esac
 }
 
-# Ambient repo root -- see the header note above for why this is NOT derived
-# from this script's own path. Fails closed (repo_root empty) if the cwd
-# somehow is not inside a work tree at all; that only matters for the
-# .single-writer / log-path lookups below -- the ancestor check itself uses
-# bare `git` commands and needs no path.
 repo_root=$(git rev-parse --show-toplevel 2>/dev/null) || repo_root=""
 
 single_writer=0
@@ -127,14 +116,6 @@ single_writer=0
 origin_main_resolved=1
 git rev-parse --verify -q refs/remotes/origin/main >/dev/null 2>&1 || origin_main_resolved=0
 
-# git-common-dir for the override log -- shared by every linked worktree.
-# --git-common-dir is relative to CWD, not to repo_root -- the
-# manual join this used to do (matching install-cr-pre-push-legacy.sh's old
-# bug) was wrong from a subdirectory. --path-format=absolute resolves
-# correctly from any cwd; git < 2.31 echoes an unrecognised --path-format
-# back as output and still exits 0 (see install-main-ref-transaction.sh's
-# GIT VERSION note), so the value is validated, never trusted on exit status
-# alone. Failure here is non-fatal (log_override below just skips logging).
 common_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common_dir=""
 case "$common_dir" in
     /*|[A-Za-z]:[/\\]*) ;;
@@ -143,7 +124,6 @@ esac
 override_log="${common_dir:+$common_dir/main-ref-overrides.log}"
 
 log_override() {
-    # log_override OLD NEW REFNAME -- append one override line; never fatal.
     [ -n "$override_log" ] || {
         echo "check-main-ref-transaction: cannot resolve git-common-dir -- override NOT logged" >&2
         return 0
@@ -167,10 +147,10 @@ while IFS=' ' read -r old new refname || [ -n "${old-}${new-}${refname-}" ]; do
     [ -n "${refname:-}" ] || continue
     [ "$refname" = "refs/heads/main" ] || continue
     [ -n "${new:-}" ] || continue
-    is_zero_oid "$new" && continue          # deletion -- a different class of gate owns this
+    is_zero_oid "$new" && continue
 
     if [ "$single_writer" -eq 1 ]; then
-        continue                            # opt-in single-writer repo: allow unconditionally
+        continue
     fi
 
     if [ "$origin_main_resolved" -eq 0 ]; then
@@ -179,7 +159,7 @@ while IFS=' ' read -r old new refname || [ -n "${old-}${new-}${refname-}" ]; do
     fi
 
     if git merge-base --is-ancestor "$new" refs/remotes/origin/main 2>/dev/null; then
-        continue                            # fast-forward to already-published history: OK
+        continue
     fi
 
     if [ "${MAIN_REF_TRANSACTION_OK:-0}" = "1" ]; then

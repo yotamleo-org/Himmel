@@ -61,18 +61,12 @@ esac
 
 session_id="$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null)"
 [ -n "$session_id" ] || exit 0
-# Same session_id shape guard as record-primary-baseline.sh, applied BEFORE
-# it ever reaches a filesystem path.
 case "$session_id" in
     *[!A-Za-z0-9_-]*) exit 0 ;;
 esac
 
 out_dir="${HIMMEL_PRIMARY_BASELINE_DIR:-$HOME/.claude/himmel/primary-baseline}"
 baseline_file="$out_dir/$session_id.primary-baseline"
-# No baseline file for this session -> exit 0 silently. The recorder is
-# advisory and may legitimately have written nothing (missing jq/git, no
-# CLAUDE_PROJECT_DIR, a non-git project dir, a malformed session_id, a failed
-# git status at session start).
 [ -f "$baseline_file" ] || exit 0
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -89,9 +83,6 @@ primary="$(primary_checkout_root "$CLAUDE_PROJECT_DIR" 2>/dev/null)" || exit 0
 current_out="$(git --no-optional-locks -C "$primary" status --porcelain -uno 2>/dev/null)"
 rc=$?
 if [ "$rc" -ne 0 ]; then
-    # Log once per session, not once per call: a marker file beside the
-    # baseline. Best-effort — a failed mkdir/touch here still exits 0, since
-    # this is the "cannot verify" path, never a verdict.
     mkdir -p "$out_dir" 2>/dev/null || true
     fail_marker="$out_dir/$session_id.status-failed"
     if [ ! -f "$fail_marker" ]; then
@@ -102,36 +93,11 @@ fi
 
 baseline_out="$(cat "$baseline_file" 2>/dev/null)"
 
-# Lines present in current but absent from baseline, sorted C-locale so a
-# status-code-only change on the same path (" M" -> "MM") is a different
-# line and is caught (baseline-aware, per the header comment above).
-#
-# codex-8: `comm` itself must run under LC_ALL=C too — both
-# inputs are pre-sorted with LC_ALL=C, but `comm` inherits the SESSION
-# locale by default and can disagree with that collation order (e.g. a
-# case-mixed filename sorts differently under en_US.utf8 than under C),
-# emitting a WRONG diff. The `2>/dev/null` below swallows comm's own "not in
-# sorted order" diagnostic in that case, so this used to fail silently.
 new_lines="$(LC_ALL=C comm -13 \
     <(printf '%s\n' "$baseline_out" | LC_ALL=C sort) \
     <(printf '%s\n' "$current_out" | LC_ALL=C sort) \
     2>/dev/null | sed '/^$/d')"
 
-# Rewrite the baseline to the CURRENT output whenever it differs from the
-# stored baseline in EITHER direction — not only when there's something new
-# to REPORT. The old code rewrote the baseline only on a
-# reporting run (gated behind the now-removed `[ -n "$new_lines" ] || exit 0`
-# above), so a dirty -> clean -> re-dirty sequence for the same path left a
-# stale baseline that still listed the FIRST dirtying; comm -13 then saw the
-# second dirtying's line as already-known and never reported it. Advancing
-# the baseline on every observed CHANGE (clean included) keeps that stale
-# state from surviving a clean transition, while the "reported once" contract
-# (below) is unaffected — new_lines is still computed from the OLD baseline,
-# so a run that finds nothing new still reports nothing.
-#
-# atomic_write stages its temp file beside the destination (inside out_dir, not
-# ${TMPDIR:-/tmp}), so the rename stays on one filesystem and a concurrent
-# reader never sees a partial file.
 if [ "$current_out" != "$baseline_out" ]; then
     printf '%s' "$current_out" | atomic_write "$baseline_file" 2>/dev/null || true
 fi

@@ -28,19 +28,9 @@
 # that doesn't have bun.
 set -uo pipefail
 
-# ---- config -----------------------------------------------------------
 OXLINT_COMPLEXITY_MAX="${OXLINT_COMPLEXITY_MAX:-58}"
-# Same literal as check-oxlint-hardening.sh's OXLINT_VERSION —
-# keep the two pins in lockstep; test-check-oxlint-complexity.sh asserts
-# parity so a future bump of one without the other goes red.
 OXLINT_VERSION=1.94.0
-# -------------------------------------------------------------------------
 
-# ---- changed-files mode ---------------------------------
-# `--files PATH...` lints only those repo-relative paths, narrowed to this
-# gate's surface and to JS/TS extensions (dist/, node_modules/ and fixtures
-# stay excluded), and exits 0 when none is left. No `--files` = the full
-# surface, unchanged.
 SURFACE_RE='^(scripts/(lanes|jira/src|telegram|luna-vitals|himmel-run)/|scripts/(hooks|observability)/[^/]+\.(mjs|js)$)'
 EXCLUDE_RE='(^|/)(dist|node_modules|fixtures|__fixtures__)/'
 files_mode=0
@@ -71,8 +61,6 @@ if [ "$files_mode" = 1 ]; then
     fi
 fi
 
-# bunx is bun's alias for `bun x`; some installs (e.g. ~/.bun/bin) ship only
-# `bun`, so fall back to it before failing open.
 if command -v bunx >/dev/null 2>&1; then
     runner=(bunx)
 elif command -v bun >/dev/null 2>&1; then
@@ -105,9 +93,6 @@ rc=$?
 
 lint_lines=$(printf '%s' "$out" | grep -E 'complexity of' || true)
 if [ $rc -ne 0 ] && [ -z "$lint_lines" ]; then
-    # oxlint didn't produce lint findings at all (crashed, couldn't fetch the
-    # package, "No files found to lint", etc) — a tooling failure, not a
-    # complexity regression. Fail open rather than block every commit.
     echo "WARN check-oxlint-complexity: oxlint did not run cleanly — skipping (fail-open)" >&2
     echo "$out" >&2
     [ "${OXLINT_FAIL_CLOSED:-}" = 1 ] && exit 1

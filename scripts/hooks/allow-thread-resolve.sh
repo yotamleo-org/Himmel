@@ -73,8 +73,6 @@ WHY='[A-Za-z0-9.,:_/#-][A-Za-z0-9 .,:_/#-]{0,199}'
 GRAMMAR="^(fixed $SHA|followup $KEY|rejected $WHY)\$"
 REL='plugins/himmel-gh/lib/thread-resolve-action-cli.mjs'
 TAIL='--owner ([A-Za-z0-9._-]+) --repo ([A-Za-z0-9._-]+) --number [0-9]+ --thread-id PRRT_[A-Za-z0-9_-]+'
-# CLI spelling: absolute | $CLAUDE_PROJECT_DIR | ${CLAUDE_PROJECT_DIR} | ./ | bare relative.
-# Reason: one double-quoted literal (no " \ $ `) or one single-quoted literal (no ').
 # shellcheck disable=SC2016  # literal $ and backtick are regex text
 RE='^node (/[A-Za-z0-9._/+@-]+/|[$]CLAUDE_PROJECT_DIR/|[$][{]CLAUDE_PROJECT_DIR[}]/|[.]/)?plugins/himmel-gh/lib/thread-resolve-action-cli\.mjs ('"$TAIL"') --reason ("[^"\$`]+"|'"'[^']+'"')$'
 [[ "$cmd" =~ $RE ]] || exit 0
@@ -84,10 +82,7 @@ nwo="${BASH_REMATCH[3]}/${BASH_REMATCH[4]}"
 quoted="${BASH_REMATCH[5]}"
 reason="${quoted#?}"; reason="${reason%?}"
 
-# our own repo, or an nwo row of the primary's adapter registry: an exact string
-# compare (no regex built from registry text), and an unreadable or malformed
-# registry (jq must parse all of it) leaves only himmel itself.
-registered() {  # registered <owner/repo>
+registered() {
     [ "$1" = yotamleo-org/Himmel ] && return 0  # env-literal-ok: the one audited repo this hook always allowed
     local reg="${HIMMEL_REPO:-}" names line
     reg="${reg%/}/scripts/guardrails/himmel-adapters.json"
@@ -102,7 +97,6 @@ registered "$nwo" || exit 0
 g() { git --no-replace-objects -c core.fsmonitor=false -c core.untrackedCache=false "$@" 2>/dev/null; }
 resolved() { (cd -P "$1" 2>/dev/null && pwd -P); }
 
-# the anchor, as impacted_suites_is_anchored in auto-approve-safe-bash.sh
 repo="${HIMMEL_REPO:-}"; repo="${repo%/}"
 case "$repo" in /*) ;; *) exit 0 ;; esac
 repo=$(resolved "$repo") || exit 0
@@ -122,7 +116,6 @@ case "$spelled" in
         if [ "$root" = "$repo" ]; then
             where=primary
         else
-            # a linked worktree's root of the same repo; a forged pointer here only earns a deny
             top=$(g -C "$root" rev-parse --show-toplevel) || exit 0
             [ "$(resolved "$top")" = "$root" ] || exit 0
             wcommon=$(g -C "$root" rev-parse --path-format=absolute --git-common-dir) || exit 0
@@ -132,7 +125,7 @@ case "$spelled" in
     *) exit 0 ;;
 esac
 
-decide() {  # decide <allow|deny> <reason text>
+decide() {
     local why
     why=$(jq -n --arg r "$2" '$r' 2>/dev/null) || exit 0  # swallow-ok: fail-open allow hook, no decision on error
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":%s}}\n' "$1" "$why"

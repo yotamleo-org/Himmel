@@ -27,7 +27,6 @@ set -uo pipefail
 trap 'exit 0' EXIT
 
 command -v jq >/dev/null 2>&1 || exit 0
-# A caller-set GIT_DIR/GIT_WORK_TREE would steer which repo the worktree checks answer about.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/git-clean.sh
 { [ -r "$here/../lib/git-clean.sh" ] && . "$here/../lib/git-clean.sh"; } 2>/dev/null || exit 0
@@ -42,18 +41,15 @@ cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null)" ||
 cwd="$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null)" || exit 0
 [ -n "$cmd" ] && [ -n "$cwd" ] && [ -d "$cwd" ] || exit 0
 
-# No control character (newline, tab, ESC...) anywhere in the command.
 case "$cmd" in *[[:cntrl:]]*) exit 0 ;; esac
 
 top="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)" || exit 0
 gitdir="$(git -C "$cwd" rev-parse --path-format=absolute --git-dir 2>/dev/null)" || exit 0
 common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || exit 0
 [ "$gitdir" != "$common" ] || exit 0
-# Only worktrees of the repository this hook ships in: another repo's scripts are not ours to approve.
 own_common="$(git -C "$here" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || exit 0
 [ "$common" = "$own_common" ] || exit 0
 case "$top" in */.claude/worktrees/*) ;; *) exit 0 ;; esac
-# A relative script path resolves against cwd, so only the worktree root is allowed.
 [ "$(cd "$cwd" && pwd -P)" = "$(cd "$top" && pwd -P)" ] || exit 0
 git -C "$cwd" worktree list --porcelain 2>/dev/null | grep -Fxq "worktree $top" || exit 0
 
@@ -64,18 +60,13 @@ shapes="$(git --git-dir="$own_common" show "$default_ref:scripts/hooks/data/gate
 # shellcheck disable=SC2016 # sed program is a literal bracket class, nothing to expand
 esc_top="$(printf '%s' "$top" | sed 's/[][\.*^$(){}?+|/]/\\&/g')"
 tab="$(printf '\t')"
-# The absolute-worktree spelling is unquoted in the command, so a root holding a
-# shell metacharacter gets only the relative spelling.
 wt_re=""
 case "$top" in *[!A-Za-z0-9_./+-]*) ;; *) wt_re="(${esc_top}/)?" ;; esac
-# The fifth field, capability, is read as its own field so it never lands inside the verify= list; nothing acts on it yet.
 while IFS="$tab" read -r id re _fence verify _capability; do
     case "$id" in ''|'#'*) continue ;; esac
     [ -n "$re" ] || continue
     re="${re//\{WT\}/$wt_re}"
     if [[ "$cmd" =~ $re ]]; then
-        # A row that runs a worktree script allows only when every script it names is the
-        # primary checkout's main-committed copy. No verify= list, or a failed match: pass through.
         case "$verify" in
             none) ;;
             verify=?*)
