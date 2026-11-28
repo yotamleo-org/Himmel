@@ -113,12 +113,12 @@ wrapped() {
 }
 manifest="${doc%.md}.fleet.json"
 moved="${manifest%.json}.moved.json"
+rb_dir="$(tmpdir)" || { echo "relay-batch: mktemp failed, nothing sent" >&2; exit 1; }
+trap 'rm -rf "$rb_dir"' EXIT
 if [ -f "$moved" ]; then
-    both_dir="$(tmpdir)" || { echo "relay-batch: mktemp failed, cannot read $moved" >&2; exit 1; }
-    trap 'rm -rf "$both_dir"' EXIT
     own="$manifest"; [ -f "$own" ] || own="$moved"
-    if jq --slurpfile m "$moved" "$JQ_W"'(W // []) as $o | .workers = $o + [$m[0].workers[] | select(.doc as $x | any($o[]; .doc == $x) | not)] | del(.legs)' "$own" > "$both_dir/fleet.json"; then
-        manifest="$both_dir/fleet.json"
+    if jq --slurpfile m "$moved" "$JQ_W"'(W // []) as $o | .workers = $o + [$m[0].workers[] | select(.doc as $x | any($o[]; .doc == $x) | not)] | del(.legs)' "$own" > "$rb_dir/fleet.json"; then
+        manifest="$rb_dir/fleet.json"
     else
         echo "relay-batch: cannot merge $moved into $own, nothing sent" >&2; exit 1
     fi
@@ -130,24 +130,27 @@ fresh_wanted() {
 }
 wtoken="$HERE/worker-token.sh"
 wt_why=""
+wt_err() {
+    local e
+    e="$(tail -n 1 "$rb_dir/err" 2>/dev/null)" || e=""  # swallow-ok: no stderr falls back to the stdout line
+    printf '%s' "${e:-$1}"
+}
 record_token() {
-    local t trc=0
-    t="$(bash "$wtoken" current "$1" 2>&1)" || trc=$?  # swallow-ok: every exit is handled below
-    t="$(printf '%s\n' "$t" | tail -n 1)"
+    local t trc=0 e
+    t="$(bash "$wtoken" current "$1" 2>"$rb_dir/err")" || trc=$?  # swallow-ok: every exit is handled below
     case "$trc" in
         0) qtok="$t" ;;
         1|3) qtok=""; if gd_token_usable "$2"; then qtok="$2"; fi ;;
-        *) qtok=""; wt_why="rc=$trc${t:+ $t}"; return 1 ;;
+        *) qtok=""; e="$(wt_err "$t")"; wt_why="rc=$trc${e:+ $e}"; return 1 ;;
     esac
 }
 record_pending() {
-    local out trc=0
-    out="$(bash "$wtoken" gen "$1" 2>&1)" || trc=$?  # swallow-ok: every exit is handled below
-    out="$(printf '%s\n' "$out" | tail -n 1)"
+    local out trc=0 e
+    out="$(bash "$wtoken" gen "$1" 2>"$rb_dir/err")" || trc=$?  # swallow-ok: every exit is handled below
     case "$trc" in
         0) case "$out" in *" pending="[0-9]*":$successor state=ok") return 0 ;; esac; return 1 ;;
         1|3) return 1 ;;
-        *) wt_why="rc=$trc${out:+ $out}"; return 2 ;;
+        *) e="$(wt_err "$out")"; wt_why="rc=$trc${e:+ $e}"; return 2 ;;
     esac
 }
 hand_quote() {
@@ -157,9 +160,8 @@ hand_quote() {
 offer_fresh() {
     local out trc=0
     ftok=""
-    out="$(bash "$wtoken" rotate "$2" --to "$successor" 2>&1)" || trc=$?
-    out="$(printf '%s\n' "$out" | tail -n 1)"
-    if [ "$trc" -eq 0 ]; then ftok="$out"; else echo "FRESH-REFUSED $1 (${out#worker-token: })"; fi
+    out="$(bash "$wtoken" rotate "$2" --to "$successor" 2>"$rb_dir/err")" || trc=$?
+    if [ "$trc" -eq 0 ]; then ftok="$out"; else out="$(wt_err "$out")"; echo "FRESH-REFUSED $1 (${out#worker-token: })"; fi
 }
 unreadable() { echo "UNRESOLVED $1 (token record unreadable: $wt_why) — relay by hand"; }
 no_token() { echo "UNRESOLVED $1 (no usable token) — relay by hand"; }
@@ -353,7 +355,7 @@ EOR
     fi
     wanted=0; if fresh_wanted "$label"; then wanted=1; fi
     pending=0; record_pending "$ldoc" || pending=$?
-    if ! record_token "$ldoc" "$nonce" || [ "$pending" -eq 2 ]; then unreadable "$label"; continue; fi
+    if [ "$pending" -eq 2 ] || ! record_token "$ldoc" "$nonce"; then unreadable "$label"; continue; fi
     ftok=""
     if [ "$wanted" -eq 1 ] || [ "$pending" -eq 0 ]; then
         offer_fresh "$label" "$ldoc"
