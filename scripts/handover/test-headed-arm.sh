@@ -197,20 +197,20 @@ not_contains "CHIEF_CONTEXT=1m: log no longer spells the mechanism as the source
 
 d1bo="$tmp/c1bo"; mk_stub "$d1bo" 1 alive "PROJ-9999bo-worker"
 rc1bo=0
-CHIEF_CONTEXT=standard CONSOLE_CONTEXT=1m run_headed_arm "$d1bo" "$REPO" "PROJ-9999bo-worker" "some/handover-doc.md" "$d1bo/signal-never" "$PAST" >/dev/null 2>&1 || rc1bo=$?
+CHIEF_CONTEXT=standard CONSOLE_CONTEXT=1m run_headed_arm "$d1bo" "$REPO" "PROJ-9999bo-worker" "some/handover-doc.md" "$d1bo/signal-never" "$PAST" >/dev/null 2>&1 || rc1bo=$?; : old-term-ok
 wait_record "$d1bo" || true
 rec1bo="$(cat "$d1bo/record" 2>/dev/null || true)"
-check "CONSOLE_CONTEXT=1m (retired): exit 0" "$rc1bo" "0"
-contains "CONSOLE_CONTEXT=1m (retired): autocompact stays 200000" "$rec1bo" "--autocompact 200000"
-not_contains "CONSOLE_CONTEXT=1m (retired): no autocompact auto" "$rec1bo" "--autocompact auto"
+check "CONSOLE_CONTEXT=1m (retired): exit 0" "$rc1bo" "0"; : old-term-ok
+contains "CONSOLE_CONTEXT=1m (retired): autocompact stays 200000" "$rec1bo" "--autocompact 200000"; : old-term-ok
+not_contains "CONSOLE_CONTEXT=1m (retired): no autocompact auto" "$rec1bo" "--autocompact auto"; : old-term-ok
 
 d1bx="$tmp/c1bx"; mk_stub "$d1bx" 1 alive "PROJ-9999bx-worker"
 rc1bx=0
-CHIEF_CONTEXT=1m CONSOLE_CONTEXT=standard run_headed_arm "$d1bx" "$REPO" "PROJ-9999bx-worker" "some/handover-doc.md" "$d1bx/signal-never" "$PAST" >/dev/null 2>&1 || rc1bx=$?
+CHIEF_CONTEXT=1m CONSOLE_CONTEXT=standard run_headed_arm "$d1bx" "$REPO" "PROJ-9999bx-worker" "some/handover-doc.md" "$d1bx/signal-never" "$PAST" >/dev/null 2>&1 || rc1bx=$?; : old-term-ok
 wait_record "$d1bx" || true
 rec1bx="$(cat "$d1bx/record" 2>/dev/null || true)"
-check "CHIEF_CONTEXT=1m beside the retired CONSOLE_CONTEXT=standard: exit 0" "$rc1bx" "0"
-contains "CHIEF_CONTEXT=1m beside the retired CONSOLE_CONTEXT=standard: autocompact auto" "$rec1bx" "--autocompact auto"
+check "CHIEF_CONTEXT=1m beside the retired CONSOLE_CONTEXT=standard: exit 0" "$rc1bx" "0"; : old-term-ok
+contains "CHIEF_CONTEXT=1m beside the retired CONSOLE_CONTEXT=standard: autocompact auto" "$rec1bx" "--autocompact auto"; : old-term-ok
 
 d1c="$tmp/c1c"; mk_stub "$d1c" 1 alive "PROJ-9999c-worker"
 outc1c=$(env -u CHIEF_CONTEXT KONSOLE_CMD="$d1c/konsole" PGREP_CMD="$d1c/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_LOCK_DIR="$d1c/locks" HEADED_ARM_PROC="$d1c/proc" \

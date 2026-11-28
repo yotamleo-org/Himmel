@@ -262,8 +262,7 @@ assert_contains "e3: guard line resolves 1m" 'context=1m (' "$out"
 assert_contains_either "e3: relaunch command carries --autocompact auto" '--autocompact auto' '--autocompact "auto"' "$out"
 
 HO_E3B=$(make_handover "arm-context-chief.md")
-out=$(CHIEF_CONTEXT=1m CONSOLE_CONTEXT=standard run_arm --time "$(future_time)" --handover "$HO_E3B" --dry-run 2>&1)
-rc=$?
+rc=0; out=$(CHIEF_CONTEXT=1m CONSOLE_CONTEXT=standard run_arm --time "$(future_time)" --handover "$HO_E3B" --dry-run 2>&1) || rc=$?; : old-term-ok
 assert_rc "e3b: chief handover, CHIEF_CONTEXT=1m beside the retired name exits 0" 0 "$rc"
 assert_contains "e3b: guard line resolves 1m" 'context=1m (' "$out"
 assert_contains_either "e3b: relaunch command carries --autocompact auto" '--autocompact auto' '--autocompact "auto"' "$out"
