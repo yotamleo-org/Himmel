@@ -42,8 +42,8 @@
 # `kinds: <r> rule, <d> disposition`, then appends, under the ledger lock, one row per id: its
 # newest row with that kind and tickets. record refuses disposition for a cited id the same way.
 # A bare number names a ticket for record, kinds --propose and kinds --apply alike only when it
-# is not the ruling's own id and is not an option number (`N:` or `N)`, N at a line start, or
-# an answer run such as `1 yes 2 yes` that opens a line).
+# is not the ruling's own id and has three digits or more (a one- or two-digit number, such as
+# an option number `1:` or `1 yes 2 yes`, names a ticket only as its full key).
 #
 # next-id: takes the next decision number, one more than the highest id held by a ledger row or
 # a specs/decisions/verbatim-decision-<id>-*.txt file (1 in a bucket with neither), and
@@ -431,9 +431,8 @@ def names_ticket(full, key, own=None):
     if re.search(r"(?<![A-Za-z0-9._-])%s%s" % (re.escape(key), edge), text):
         return True
     n = key.rsplit("-", 1)[1]
-    if own is not None and n == str(own):
+    if len(n) < 3 or (own is not None and n == str(own)):
         return False
-    text = re.sub(r"(?m)^[ \t]*(?:[0-9]+[ \t]+[A-Za-z]+[ \t,;]*)+|^[ \t]*%s(?![0-9])|(?<![A-Za-z0-9._-])%s[:)]" % (n, n), " ", text)
     return bool(re.search(r"(?<![A-Za-z0-9._-])%s%s" % (n, edge), text))
 
 SOURCES = "specs/standing-rules.sources.md"
@@ -799,7 +798,7 @@ APPROVAL = re.compile(r"(?:signed|round|past the cap|go|yes|approved|placed|bypa
 
 def kind_of(n, r, cites):
     l = LEAD.sub("", r["line"], count=1) if LEAD.match(r["line"]) else r["line"]
-    l = re.sub(r"^%d[:;,.]?\s+" % n, "", l)
+    l = re.sub(r"^%d(?:[:;,.]\s*|\s+)" % n, "", l)
     full = os.path.join(bucket, r["path"])
     if n in cites:
         return "rule", [], "cited by " + SOURCES
