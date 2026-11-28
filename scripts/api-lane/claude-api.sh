@@ -174,7 +174,6 @@ send_alert() {
     echo "claude-api: alert: $class sent to the chief inbox, not the operator (kind $KIND_SAFE)" >&2
     return 0
   fi
-  # a salus caller's line carries no content
   repo_name="$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")"
   case "$(printf '%s' "$repo_name" | tr '[:upper:]' '[:lower:]')" in
     *salus*) msg="An API lane alert ($class) in $repo_name: content redacted (salus)" ;;

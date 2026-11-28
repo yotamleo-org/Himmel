@@ -1,11 +1,3 @@
-// Chat profiles: shipped in profiles.json, picked by name in the telegram section of
-// ~/.himmel/config.json (telegram.chats.<key>.profile). A profile only narrows: its tools are a
-// subset of what an unprofiled bridge run has (Bash, WebFetch, WebSearch, or a Bash(<prefix>:*)
-// rule). The operator's DM always runs general. A chat with no profile (Salus, a tent group)
-// keeps today's tools and context file unchanged.
-//
-// Context for a profiled run is bounded: the last N turns (poller-kept turns.jsonl) and a note
-// the run may rewrite (context.md), which the poller cuts to NOTE_MAX_BYTES, oldest lines first.
 import { readFileSync, existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";

@@ -1,8 +1,3 @@
-// Where each group of bridge lines goes: the `telegram` section of ~/.himmel/config.json
-// (HIMMEL_CONFIG_DIR), with the old himmel.conf keys as a fallback for two groups.
-// The repo's message-classes.json says which group a kind belongs to; this file says
-// which chat a group is. An unset or invalid group sends its lines to the operator's DM.
-//
 //   bun scripts/telegram/routes.ts show [--json]   each group, its chat, state and source
 //   bun scripts/telegram/routes.ts discover        names the chats the bot has seen; writes nothing
 //   bun scripts/telegram/routes.ts ping            one test line to each configured group

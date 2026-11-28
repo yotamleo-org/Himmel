@@ -93,8 +93,6 @@ run_hook() {
     while [ ! -f "$BUN_LOG" ] && [ "$w" -lt "$wait_secs" ]; do sleep 1; w=$((w + 1)); done
 }
 
-# 1. HIMMEL_SESSION_STATUS=0 -> silent no-op, bun never invoked; the switch
-#    left unset on the same fixture relays (so the off case is not vacuous).
 build_case "himmel"
 run_hook off 2
 if [ ! -f "$BUN_LOG" ]; then pass "HIMMEL_SESSION_STATUS=0: bun never invoked (silent no-op)"; else fail "HIMMEL_SESSION_STATUS=0: bun never invoked (silent no-op)"; fi
@@ -104,8 +102,6 @@ if [ -f "$BUN_LOG" ]; then pass "switch unset: bun invoked (the off case above i
 run_hook empty 2
 if [ ! -f "$BUN_LOG" ]; then pass "TELEGRAM_GROUP_CHAT_ID set empty: bun never invoked"; else fail "TELEGRAM_GROUP_CHAT_ID set empty: bun never invoked"; fi
 
-# 1b. A repo .env that still holds TELEGRAM_GROUP_CHAT_ID is never read: the
-#     hook names no chat, the router picks it.
 build_case "himmel"
 printf 'TELEGRAM_GROUP_CHAT_ID=-1009999\n' > "$CASE_REPO/.env"
 run_hook "" 5

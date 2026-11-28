@@ -201,7 +201,6 @@ async function sendOneMessage(token: string, chat_id: number, text: string,
 // retry exhaustion returns false, a lost response is NOT retried (it would duplicate).
 const DOC_UPLOAD_TIMEOUT_MS = 120_000;
 const CAPTION_LIMIT = 1024;
-// A caption over the Bot API limit is cut at the last whitespace inside it; the rest goes as a follow-up message.
 export function captionParts(caption: string | undefined): [string | undefined, string] {
   if (!caption || caption.length <= CAPTION_LIMIT) return [caption, ""];
   const head = caption.slice(0, CAPTION_LIMIT);

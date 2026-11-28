@@ -56,8 +56,6 @@ if [ "${1:-}" != "__himmel_detached" ]; then
     if [ -r "$_dlib" ]; then
         # shellcheck source=/dev/null
         . "$_dlib"
-        # Bounded Stop queue (see detach_queued); the session-status
-        # relay further down stays on detach_run.
         detach_queued telegram-session-end --cleanup "$_tmp" bash "${BASH_SOURCE[0]}" __himmel_detached "$_tmp"
     else
         rm -f "$_tmp"
@@ -94,7 +92,6 @@ REASON="$(printf '%s' "$PAYLOAD" | jq -r '.reason // "other"')"
 [ -n "$SESSION_CWD" ] || exit 0
 [ -d "$SESSION_CWD" ] || exit 0
 
-# --- Off switch: HIMMEL_SESSION_STATUS=0 sends nothing ------------------------
 [ "${HIMMEL_SESSION_STATUS:-}" != 0 ] || exit 0
 if [ "${TELEGRAM_GROUP_CHAT_ID+set}" = set ] && [ -z "$TELEGRAM_GROUP_CHAT_ID" ]; then exit 0; fi
 
@@ -125,10 +122,6 @@ if [ "$IS_SALUS" = "0" ] && [ -n "$TRANSCRIPT_PATH" ] && [ -r "$TRANSCRIPT_PATH"
     MERGEPUB_LINE="$(grep -o '/mergepub[^"\\]*' "$TRANSCRIPT_PATH" 2>/dev/null | tail -1)"
 fi
 
-# --- Relay via session-status.ts (the bridge router's reply path). Detached
-# again: the relay must not risk being reaped
-# before it completes (same double-detach pattern as jira-nudge-on-end.sh's
-# relay_nudge()).
 detach_run env \
     TG_REPO_NAME="$REPO_NAME" TG_BRANCH="$BRANCH" TG_REASON="$REASON" \
     TG_LAST_ASSISTANT="$LAST_ASSISTANT" TG_MERGEPUB_LINE="$MERGEPUB_LINE" \

@@ -64,7 +64,6 @@ MESSAGE="$(printf '%s' "$PAYLOAD" | jq -r '.message // empty')"
 [ -n "$SESSION_CWD" ] || exit 0
 [ -d "$SESSION_CWD" ] || exit 0
 
-# --- Off switch: HIMMEL_SESSION_STATUS=0 sends nothing ------------------------
 [ "${HIMMEL_SESSION_STATUS:-}" != 0 ] || exit 0
 if [ "${TELEGRAM_GROUP_CHAT_ID+set}" = set ] && [ -z "$TELEGRAM_GROUP_CHAT_ID" ]; then exit 0; fi
 
@@ -82,8 +81,6 @@ case "$(printf '%s' "$REPO_NAME" | tr '[:upper:]' '[:lower:]')" in
     *salus*) MESSAGE="" ;;
 esac
 
-# --- Relay via session-status.ts (the bridge router's reply path). Detached so
-# it never delays the operator-facing prompt.
 detach_run env \
     TG_REPO_NAME="$REPO_NAME" TG_NOTIFICATION_TYPE="$NOTIFICATION_TYPE" TG_MESSAGE="$MESSAGE" \
     bun run "$ROOT/scripts/telegram/session-status.ts" notification

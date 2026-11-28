@@ -122,8 +122,6 @@ test("main: with no monitoring chat anywhere, or a legacy group id set empty, no
   expect(emptied.err).toContain("set empty");
 });
 
-// --- (b) graceful silent no-op when access.json names no operator chat -----
-
 test("runSessionEndStatus: chatId null -> skip-no-chat, sendAlert never called (silent no-op)", async () => {
   let called = false;
   const outcome = await runSessionEndStatus({

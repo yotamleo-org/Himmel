@@ -203,10 +203,6 @@ relay_nudge() {
         "$JIRA_NUDGE_RELAY_CMD" "$msg" >/dev/null 2>&1 || true
         return 0
     fi
-    # The relay goes through the bridge reply path (merge-block-alert.sh _mba_send
-    # -> chief-route.ts reply --kind jira-nudge, a monitor kind for the alerts chat)
-    # when access.json names an operator chat. Detached: a slow send must never
-    # block session teardown, and its result is irrelevant to the ending session.
     local chat
     { [ -r "$HOOK_LIB/merge-block-alert.sh" ] && . "$HOOK_LIB/merge-block-alert.sh"; } 2>/dev/null || return 0
     chat="$(_mba_operator_chat)" || return 0

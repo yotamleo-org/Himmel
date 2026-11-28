@@ -1,15 +1,3 @@
-// Reply chats: a group listed in access.json with "mode": "reply" whose telegram.chats entry says
-// "state": "reply". The poller hands every message there to dispatchReplyChat before any other
-// route, so no /go, /push, /halt, console command or bounded run fires in one. Only the operator's
-// own typed message counts: never an anonymous admin, a forward, a caption or a voice transcript.
-//
-// A reply to a line a chief sent goes to that chief's inbox, word for word, with no model. Any
-// other line goes to telegram.default_chief, never to "the newest chief". The go-grants chat is
-// read by bypass-launchd.sh from the inbound journal, so nothing here forwards it.
-//
-// The two profiles with no model live here too: chief-inbox (the direct-chief chat) appends the
-// operator's words to the replied-to, named or default chief's inbox, and clip (the clippings
-// chat) runs telegram-clip.mjs on the message and answers "saved: <title>".
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

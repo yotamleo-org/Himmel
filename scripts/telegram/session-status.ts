@@ -1,28 +1,3 @@
-// scripts/telegram/session-status.ts. Outbound
-// Telegram session status.
-//
-// Composes a status line for two Claude Code hook events, SessionEnd ("this
-// session concluded") and Notification (permission prompt / idle-wait /
-// AskUserQuestion), and hands it to the bridge router as a monitor kind
-// (session-end, session-notification), so it lands in the alerts chat. The text
-// goes whole: the monitor sender splits a long line into parts.
-//
-// Salus/PHI guard: a repo whose name matches /salus/i NEVER has session content
-// included, only a generic, content-free line that does not name the repo. The
-// calling bash hooks also short-circuit BEFORE extracting any transcript content
-// for a salus repo, so this check is defense-in-depth, not the only guard.
-//
-// Silent no-op: with no operator chat in access.json (the bridge is not set up),
-// runSessionEndStatus/runNotificationStatus return "skip-no-chat" WITHOUT calling
-// sendAlert. Nothing is sent unless the monitoring chat is configured
-// (TELEGRAM_MONITOR_CHAT_ID in the bridge env file; the process env can only turn it off).
-// HIMMEL_SESSION_STATUS=0, or a TELEGRAM_GROUP_CHAT_ID set empty, turns both hooks off. A test fixture
-// (HIMMEL_TEST_FIXTURE=1 with no BRIDGE_ROOT) and a test on the station
-// (test-run-guard exit 77) never queue a line.
-//
-// Pure, injectable core functions (unit-testable, no network/env/fs access) + a
-// thin main() that does the real I/O.
-
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
