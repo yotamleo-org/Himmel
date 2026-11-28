@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2034,SC2153,SC2154
+KP=HIMMEL
 set -uo pipefail
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
@@ -808,7 +809,7 @@ unw_run() {
     done
     mkdir -p "$REPO/.github/workflows" "$REPO/scripts/tools" "$REPO/scripts/lib"
     [ -z "${UNW_EXTRA:-}" ] || eval "$UNW_EXTRA"
-    git -C "$REPO" add -A && git -C "$REPO" commit -q -m "feat: [HIMMEL-1] scenario"
+    git -C "$REPO" add -A && git -C "$REPO" commit -q -m "feat: [$KP-1] scenario"
     SHA=$(git -C "$REPO" rev-parse HEAD)
     seed_ledger_ok
     reset_stubs
@@ -1076,7 +1077,7 @@ UNW_EXTRA=''
 
 git -C "$REPO" checkout -q --detach "$UNW_BASE" && git -C "$REPO" clean -fdq
 mkdir -p "$REPO/scripts/hooks" && printf '#!/usr/bin/env bash\n' > "$REPO/scripts/hooks/old-hook.sh"
-git -C "$REPO" add -A && git -C "$REPO" commit -q -m "feat: [HIMMEL-1] touch old hook"
+git -C "$REPO" add -A && git -C "$REPO" commit -q -m "feat: [$KP-1] touch old hook"
 SHA=$(git -C "$REPO" rev-parse HEAD); seed_ledger_ok; reset_stubs
 STUB_HEAD="$SHA"; STUB_FILES="scripts/hooks/old-hook.sh"; STUB_FILE_STATUS="modified scripts/hooks/old-hook.sh"
 rc=0; out="$(run)" || rc=$?

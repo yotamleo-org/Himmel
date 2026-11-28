@@ -16,6 +16,7 @@
 #      is rejected -> rc != 0, doc unchanged (word-boundary match only)
 #
 # Hermetic: temp dir only. Platform guard: POSIX bash 3.2+.
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -118,7 +119,7 @@ d8="$tmp/ACME-9-roadmap-chief.md"
 printf '# chief\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d8"
 d8b="$tmp/no-worker-label.md"
 cp "$d8" "$d8b"
-d8leg="$tmp/HIMMEL-9-N1-fixture-2026-10-06.md"
+d8leg="$tmp/$KP-9-N1-fixture-2026-10-06.md"
 printf '# worker\n\nYour RETASK token is X-1.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d8leg"
 for ok in "MERGED #12 → abc123" "VERDICT go on 12" "OPERATOR approved" "READY-STAGE 12" "ACME-9 follow-up filed" "free text bullet"; do
     for doc in "$d8" "$d8b"; do
@@ -135,7 +136,7 @@ printf '# chief\n\nN1 RETASK token is X-1.\n\n## Results (newest at the bottom)\
 rc=0; bash "$SCRIPT" "$d8chief" "MERGED #12 → abc123" >/dev/null 2>&1 || rc=$?
 check "8: a chief doc takes MERGED rc 0" "$rc" 0
 
-d9="$tmp/HIMMEL-9-N2-fixture-2026-10-06.md"
+d9="$tmp/$KP-9-N2-fixture-2026-10-06.md"
 printf '# worker\n\nYour RETASK token is X-1.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d9"
 before_d9="$tmp/d9.before"; cp "$d9" "$before_d9"
 for coined in "WIP halfway" "OK done" "PR 12 open" "WIP"; do
@@ -173,7 +174,7 @@ printf '# worker\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$
 rc=0; PATH="$tmp/badgl:$PATH" bash "$SCRIPT" "$d10b" "READY unscanned" >/dev/null 2>&1 || rc=$?
 check "10: an unusable gitleaks still appends rc 0" "$rc" 0
 
-d11="$tmp/HIMMEL-9-N2-fixture-2026-10-21.md"
+d11="$tmp/$KP-9-N2-fixture-2026-10-21.md"
 printf '# worker\n\nYour RETASK token is X-2.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d11"
 : > "$tmp/bus.log"
 rc=0; bash "$SCRIPT" "$d11" "SUCCESSION accepted: CON-B-chief replaces CON-A-chief" >/dev/null 2>&1 || rc=$?
@@ -206,7 +207,7 @@ bash "$SCRIPT" "$d11" "SUCCESSION accepted: CON-F-chief replaces CON-E-chief" >/
 check "11: a repeated acknowledgement still runs the adopt" "$(cat "$tmp/bus.log")" "adopt CON-F-chief"
 check "11: an unchanged chief writes no bus-adopt bullet" "$(grep -c 'bus-adopt:' "$d11")" "$before11"
 
-d12="$tmp/HIMMEL-9-N3-fixture-2026-10-21.md"
+d12="$tmp/$KP-9-N3-fixture-2026-10-21.md"
 printf '# worker\n\nYour RETASK token is X-3.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n- 10:05 SUCCESSION accepted: CON-B-chief replaces CON-A-chief\n- 10:09 SUCCESSION accepted: CON-C-chief replaces CON-B-chief\n' > "$d12"
 # shellcheck disable=SC2016  # $* and $2 expand in the stub, not here
 printf '#!/bin/sh\necho "$*" >> "%s/bus.log"\necho "adopted: legx chief CON-A-chief -> $2"\n' "$tmp" > "$tmp/bus"
@@ -234,7 +235,7 @@ printf '#!/bin/sh\necho "$*" >> "%s/bus.log"\n' "$tmp" > "$tmp/bus"
 : > "$tmp/bus.log"
 bash "$SCRIPT" "$d12" "CONSULT design :: q :: read: x" >/dev/null 2>&1
 check "12: a non-marker bullet runs no adopt" "$(cat "$tmp/bus.log")" ""
-d12b="$tmp/HIMMEL-9-N4-fixture-2026-10-21.md"
+d12b="$tmp/$KP-9-N4-fixture-2026-10-21.md"
 printf '# worker\n\nYour RETASK token is X-4.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d12b"
 bash "$SCRIPT" "$d12b" "LIVE no succession yet" >/dev/null 2>&1
 check "12: a doc with no accepted succession runs no adopt" "$(cat "$tmp/bus.log")" ""
@@ -256,32 +257,32 @@ wt13="$tmp/wt13"
 git13 worktree add -q "$wt13" -b leg13
 # shellcheck disable=SC2016
 printf '#!/bin/sh\necho "bus: old chief CON-A-chief is not gone and sent no relay naming $2" >&2\nexit 1\n' > "$wt13/marketplace/plugins/himmel-bus/bin/bus"
-d13="$tmp/HIMMEL-9-N5-fixture-2026-10-21.md"
+d13="$tmp/$KP-9-N5-fixture-2026-10-21.md"
 printf '# worker\n\nYour RETASK token is X-5.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d13"
 rc=0; env -u APPEND_RESULTS_BUS bash "$wt13/scripts/handover/chief-kit/append-results.sh" "$d13" "SUCCESSION accepted: CON-B-chief replaces CON-A-chief" >/dev/null 2>&1 || rc=$?
 check "13: the acknowledgement appends rc 0" "$rc" 0
 check "13: a stale worktree bus adopts through the anchor's" "$(grep -c '^- [0-9:]* bus-adopt: adopted: legx chief CON-A-chief → CON-B-chief \[via anchor\]$' "$d13")" 1
 rm -f "$anc13/marketplace/plugins/himmel-bus/bin/bus"
-d13b="$tmp/HIMMEL-9-N6-fixture-2026-10-21.md"
+d13b="$tmp/$KP-9-N6-fixture-2026-10-21.md"
 printf '# worker\n\nYour RETASK token is X-6.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d13b"
 rc=0; env -u APPEND_RESULTS_BUS bash "$wt13/scripts/handover/chief-kit/append-results.sh" "$d13b" "SUCCESSION accepted: CON-B-chief replaces CON-A-chief" >/dev/null 2>&1 || rc=$?
 check "13: no anchor bus still appends rc 0" "$rc" 0
 check "13: no anchor bus falls back to the worktree copy and says so" "$(grep -c '^- [0-9:]* bus-adopt: refused (bus: old chief CON-A-chief is not gone and sent no relay naming CON-B-chief) \[via worktree\]$' "$d13b")" 1
-d13c="$tmp/HIMMEL-9-N7-fixture-2026-10-21.md"
+d13c="$tmp/$KP-9-N7-fixture-2026-10-21.md"
 printf '# worker\n\nYour RETASK token is X-7.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d13c"
 # shellcheck disable=SC2016
 printf '#!/bin/sh\necho "adopted: legx chief old -> $2"\n' > "$tmp/bus"
 rc=0; bash "$wt13/scripts/handover/chief-kit/append-results.sh" "$d13c" "SUCCESSION accepted: CON-B-chief replaces CON-A-chief" >/dev/null 2>&1 || rc=$?
 check "13: an explicit APPEND_RESULTS_BUS still wins and is not labelled" "$(grep -c '^- [0-9:]* bus-adopt: adopted: legx chief old → CON-B-chief$' "$d13c")" 1
 
-d14="$tmp/HIMMEL-9-N14-fixture-2026-11-08-RESUME.md"
+d14="$tmp/$KP-9-N14-fixture-2026-11-08-RESUME.md"
 printf '# worker\n\nYour RETASK token is X-14.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n\n## State at hand-off\n\n- committed\n\n## Remaining steps\n\n- ship\n\n## Traps learned\n\n- a trap\n' > "$d14"
 WORKER_SESSION_JIRA_STATUS=0 bash "$SCRIPT" "$d14" "WRAPPED fixture" >/dev/null 2>&1
 check "14: the bullet is the line right after the old Results bullet" "$(sed -n '8p' "$d14" | sed 's/^- [0-9:]* //')" "WRAPPED fixture"
 check "14: the blank line then the State heading follow it" "$(sed -n '9,10p' "$d14" | tr '\n' '|')" "|## State at hand-off|"
 check "14: the later sections are unchanged" "$(sed -n '11,$p' "$d14" | tr '\n' '|')" "|- committed||## Remaining steps||- ship||## Traps learned||- a trap|"
 check "14: the file's last line is still the old trap bullet" "$(tail -n 1 "$d14")" "- a trap"
-d14b="$tmp/HIMMEL-9-N15-fixture-2026-11-08-RESUME.md"
+d14b="$tmp/$KP-9-N15-fixture-2026-11-08-RESUME.md"
 printf '# worker\n\nYour RETASK token is X-15.\n\n## Results (newest at the bottom)\n\n## Chief Rulings (newest at the bottom)\n\n- 10:00 ruling\n\n## Traps learned\n\n- a trap\n' > "$d14b"
 WORKER_SESSION_JIRA_STATUS=0 bash "$SCRIPT" "$d14b" "LIVE fixture" >/dev/null 2>&1
 check "14: with a Chief Rulings section after Results the bullet lands at its end, in doc order" "$(sed -n '9,10p' "$d14b" | sed 's/^- [0-9:]* //' | tr '\n' '|')" "ruling|LIVE fixture|"
@@ -345,7 +346,7 @@ STUB
 chmod +x "$JIRA16"
 export OWE_JIRA_CLI="$JIRA16" STUB_DIR="$tmp"
 sha_a="$(printf 'a%.0s' {1..64})"; sha_b="$(printf 'b%.0s' {1..64})"; sha_c="$(printf 'c%.0s' {1..64})"
-d16="$tmp/HIMMEL-9-N16-fixture-2026-11-27.md"
+d16="$tmp/$KP-9-N16-fixture-2026-11-27.md"
 printf '# worker\n\nYour RETASK token is X-16.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d16"
 cp "$d16" "$tmp/d16.before"
 files16="spec=/s/spec.md plan=/s/plan.md spec-return=/s/r1.md plan-return=/s/r2.md keys=$K1"
@@ -393,7 +394,7 @@ contains "16: the route reaches the CLI" "$(calls16)" "--route spec-review"
 run16 refuse "$d16" "LIVE ready to sign soon"
 check "16: a bullet without the token appends rc 0" "$rc" 0
 check "16: a bullet without the token calls nothing" "$(calls16)" ""
-d16chief="$tmp/HIMMEL-9-N16-fixture-2026-11-27-chief.md"
+d16chief="$tmp/$KP-9-N16-fixture-2026-11-27-chief.md"
 cp "$d16" "$d16chief"
 run16 refuse "$d16chief" "$ready16"
 check "16: a chief doc takes the token unchecked, rc 0" "$rc" 0

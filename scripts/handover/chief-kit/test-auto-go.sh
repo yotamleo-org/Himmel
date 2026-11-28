@@ -15,6 +15,7 @@
 #   7. auto-go.sh reads no flag, is a trust path, and never writes a GO file.
 #
 # Platform guard: POSIX bash 3.2+, jq.
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -92,19 +93,19 @@ case "$*" in
     "pr view "*"--json state,headRefOid,baseRefName"*)
         [ "${STUB_VIEW_FAIL:-0}" = 1 ] && { printf '%s\n' "${STUB_GH_ERR:-}" >&2; exit 1; }
         jq -n --arg s "${STUB_PR_STATE:-OPEN}" --arg h "${STUB_PR_HEAD:-$READY_STUB_HEAD}" --arg b "${STUB_PR_BASE:-main}" \
-            --arg body "$(printf '%b' "${READY_STUB_BODY-}")" --arg title "${STUB_VIEW_TITLE-fix(x): [HIMMEL-1] t (#1)}" \
+            --arg body "$(printf '%b' "${READY_STUB_BODY-}")" --arg title "${STUB_VIEW_TITLE-fix(x): [@@KP@@-1] t (#1)}" \
             '{state: $s, headRefOid: $h, baseRefName: $b, body: $body, title: $title}'; exit 0 ;;
     "pr view "*"--json headRefOid,state"*) cat "$STUB_GC/head-$3.json" 2>/dev/null || exit 1; exit 0 ;;  # read-sink-ok: the stub reads its own fixture dir
     "pr view "*"--json title"*)
         [ "${STUB_TITLE_NEEDS_R:-0}" = 1 ] && case "$*" in "pr view 77 -R o/r --json title"*) ;; *) echo "no git remotes found" >&2; exit 1 ;; esac
-        printf '%s\n' "${STUB_TITLE:-fix(x): [HIMMEL-1] t (#1)}"; exit 0 ;;
+        printf '%s\n' "${STUB_TITLE:-fix(x): [@@KP@@-1] t (#1)}"; exit 0 ;;
     # a keyed title makes ready-check read the head and author; neither stub answers them otherwise and the two bounce the call forever
     "pr view "*"--json headRefOid --jq"*) printf '%s\n' "$READY_STUB_HEAD"; exit 0 ;;
     "pr view "*"--json author"*) printf 'someone\n'; exit 0 ;;
     *"contents/scripts/ci/ci-trust-paths.txt"*) printf '^scripts/ci/\n'; exit 0 ;;
     "api repos/"*"/pulls/"*"/commits"*)
         [ "${STUB_COMMITS_FAIL:-0}" = 1 ] && exit 1
-        printf '%s\n' "${STUB_COMMIT_MSG:-fix(x): [HIMMEL-1] t}"; exit 0 ;;
+        printf '%s\n' "${STUB_COMMIT_MSG:-fix(x): [@@KP@@-1] t}"; exit 0 ;;
     "api repos/"*"/pulls/"*"/files --paginate"*) printf '%s\t\n' "${STUB_FILE:-scripts/x.sh}"; exit 0 ;;
     *"pulls/"*"changed_files"*) printf '%s|1\n' "$READY_STUB_HEAD"; exit 0 ;;
 esac
@@ -116,6 +117,7 @@ for d in $PATH; do
 done
 exit 1
 STUB
+sed -i.kpbak "s/@@KP@@/$KP/g" "$tmp/bin/gh"; rm -f "$tmp/bin/gh".kpbak  # prim-ok: test fixture placeholder fill
 chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$tmp/ready-bin:$PATH"
 
@@ -158,8 +160,9 @@ echo "sent #7 to $2"
 STUB
 cat > "$tmp/census" <<'STUB'
 #!/usr/bin/env bash
-[ -z "${STUB_SESSION-x}" ] || printf '4242\t%s\tclaude-sonnet-5-5\t\n' "${STUB_SESSION:-HIMMEL-1-N1-feature-2026-10-31}"
+[ -z "${STUB_SESSION-x}" ] || printf '4242\t%s\tclaude-sonnet-5-5\t\n' "${STUB_SESSION:-@@KP@@-1-N1-feature-2026-10-31}"
 STUB
+sed -i.kpbak "s/@@KP@@/$KP/g" "$tmp/census"; rm -f "$tmp/census".kpbak  # prim-ok: test fixture placeholder fill
 chmod +x "$tmp/bus" "$tmp/census"
 mkdir -p "$tmp/busdir"
 export AUTO_GO_BUS="$tmp/bus" AUTO_GO_CENSUS="$tmp/census" STUB_BUS_DIR="$tmp/busdir"
@@ -246,7 +249,7 @@ ready_pass_ledger "$READY_REPO" "$SHA" "$SHA2" "$JUDGED" "$NDOC" "$NTRUST" "$NDO
 cp "$LEDGER" "$tmp/ledger.base"
 
 CHIEF="$tmp/chief.md"
-WORKER="$tmp/HIMMEL-1-N1-feature-2026-10-31.md"
+WORKER="$tmp/$KP-1-N1-feature-2026-10-31.md"
 FLEET="$tmp/chief.fleet.json"
 write_fixtures() {
     {
@@ -337,7 +340,7 @@ nogo     "clean"
 run --dry-run 77 "$SHA"
 check    "a second run appends a second row" "$(audit_rows)" "2"
 
-export READY_STUB_TITLE='fix(x): [HIMMEL-1] a partial change'
+export READY_STUB_TITLE='fix(x): ['"$KP"'-1] a partial change'
 run --dry-run 77 "$SHA"
 esc      "contract no, no remainder" 3
 contains "contract no, no remainder: the escalation names item 17" "$OUT" "17."
@@ -432,17 +435,17 @@ STUB_LABELS_HIMMEL_1="ui, held" run --dry-run 77 "$SHA";  esc "check 4 held labe
 for lab in operator-gated operator-decision operator operator-present; do
     reset; STUB_LABELS_HIMMEL_1="$lab" run --dry-run 77 "$SHA";  esc "check 4 label $lab" 4
 done
-reset; STUB_TITLE='fix(x): [HIMMEL-1][HIMMEL-2] t (#1)' STUB_LABELS_HIMMEL_2=held run --dry-run 77 "$SHA";  esc "check 4 a second key in the title is held" 4
+reset; STUB_TITLE='fix(x): ['"$KP"'-1]['"$KP"'-2] t (#1)' STUB_LABELS_HIMMEL_2=held run --dry-run 77 "$SHA";  esc "check 4 a second key in the title is held" 4
 reset; STUB_LABELS_HIMMEL_1="ui, needs-docs" run --dry-run 77 "$SHA"
 check "check 4 an unrelated label passes" "$RC" "0"
 reset; STUB_JIRA_FAIL=1 run --dry-run 77 "$SHA";  esc "check 4 unreadable Jira (never a pass)" 4
 reset; STUB_TITLE='fix(x): no key here' run --dry-run 77 "$SHA";  esc "check 4 a title with no ticket key is unreadable" 4
 reset; STUB_TITLE_NEEDS_R=1 run --dry-run 77 "$SHA"
 check "10828 check 4 reads the title with the repo named (a gh that needs -R still passes)" "$RC" "0"
-for hold in 'merge-hold: #77' 'merge-hold: 77' 'merge-hold: HIMMEL-1' 'merge-hold: all' 'merge-hold: #12, #77'; do
+for hold in 'merge-hold: #77' 'merge-hold: 77' 'merge-hold: '"$KP"'-1' 'merge-hold: all' 'merge-hold: #12, #77'; do
     reset; write_fixtures native "$hold"; run --dry-run 77 "$SHA";  esc "check 4 [$hold]" 4
 done
-reset; write_fixtures native 'merge-hold: #99 HIMMEL-9'; run --dry-run 77 "$SHA"
+reset; write_fixtures native 'merge-hold: #99 '"$KP"'-9'; run --dry-run 77 "$SHA"
 check "check 4 a merge-hold naming another PR and key passes" "$RC" "0"
 reset; write_fixtures native 'merge-hold: none'; run --dry-run 77 "$SHA"
 check "check 4 merge-hold: none passes" "$RC" "0"
@@ -465,7 +468,7 @@ FHEAD=1080d424a81d7cb754e1abd312fa3d87467863b7
 dout=$(CR_LEDGER="$LEDGER" bash "$LA" finding --branch b --head "$FHEAD" --model gpt-6.1-sol --id census-reset-1 \
     --severity imp --file scripts/x.sh --line 23 --verdict deferred \
     --reason "Pre-existing defect outside the approved scope; a follow-up is linked but not dispositioned" \
-    --deferred-to HIMMEL-6352 --fu-class hardening --fu-why no-check --text "an Important finding the worker deferred itself" 2>&1) \
+    --deferred-to $KP-6352 --fu-class hardening --fu-why no-check --text "an Important finding the worker deferred itself" 2>&1) \
     || { echo "FAIL: fixture finding was not written: $dout" >&2; exit 1; }
 run --dry-run 77 "$SHA";  esc "check 6 deferred Important with no disposition" 6
 reset
@@ -473,16 +476,16 @@ reset
 STUB_FILE=VERSION run --dry-run 77 "$SHA";  esc "check 8 changes the root VERSION file" 8
 reset; STUB_FILE=plugins/x/VERSION run --dry-run 77 "$SHA"
 check "check 8 a nested VERSION file is not a release cut" "$RC" "0"
-reset; STUB_COMMIT_MSG=$'fix(x): [HIMMEL-1] t\n\nFixes-main-red: run=123' run --dry-run 77 "$SHA";  esc "check 8 declared fix for a red main" 8
+reset; STUB_COMMIT_MSG=$'fix(x): ['"$KP"'-1] t\n\nFixes-main-red: run=123' run --dry-run 77 "$SHA";  esc "check 8 declared fix for a red main" 8
 reset; STUB_COMMITS_FAIL=1 run --dry-run 77 "$SHA";  esc "check 8 unreadable commit list" 8
 reset; STUB_FILE=VERSION STUB_LABELS_HIMMEL_1=held run --dry-run 77 "$SHA";  esc "order: held label and VERSION escalate at 4, not 8" 4
 reset
 
 NOW() { date -u +%Y-%m-%dT%H:%M:%SZ; }
-graph_with()    { printf '{"generated_at":"%s","jira_links":"ok","nodes":[{"id":"#77","pr":77,"key":"HIMMEL-1","head":"%s"}],"edges":[]}\n' "$(NOW)" "$SHA" > "$tmp/graph.json"; }
-graph_without() { printf '{"generated_at":"%s","jira_links":"ok","nodes":[{"id":"#12","pr":12,"key":"HIMMEL-3","head":"x"}],"edges":[]}\n' "$(NOW)" > "$tmp/graph.json"; }
+graph_with()    { printf '{"generated_at":"%s","jira_links":"ok","nodes":[{"id":"#77","pr":77,"key":"'"$KP"'-1","head":"%s"}],"edges":[]}\n' "$(NOW)" "$SHA" > "$tmp/graph.json"; }
+graph_without() { printf '{"generated_at":"%s","jira_links":"ok","nodes":[{"id":"#12","pr":12,"key":"'"$KP"'-3","head":"x"}],"edges":[]}\n' "$(NOW)" > "$tmp/graph.json"; }
 printf '{"headRefOid":"%s","state":"OPEN"}\n' "$SHA" > "$tmp/gc/head-77.json"
-: > "$tmp/gc/links-HIMMEL-1.txt"
+: > "$tmp/gc/links-$KP-1.txt"
 graph_with
 run --graph "$tmp/graph.json" --dry-run 77 "$SHA"
 check    "check 7 a graph listing the PR, go-check OK: exit 0" "$RC" "0"
@@ -499,7 +502,7 @@ graph_with
 printf '{"headRefOid":"%s","state":"OPEN"}\n' "$SHA2" > "$tmp/gc/head-77.json"
 run --graph "$tmp/graph.json" --dry-run 77 "$SHA";  esc "check 7 go-check REFUSE (the graph is stale against the live head)" 7
 printf '{"headRefOid":"%s","state":"OPEN"}\n' "$SHA" > "$tmp/gc/head-77.json"
-printf '{"generated_at":"%s","jira_links":"unreadable","nodes":[{"id":"#77","pr":77,"key":"HIMMEL-1","head":"%s"}],"edges":[]}\n' "$(NOW)" "$SHA" > "$tmp/graph.json"
+printf '{"generated_at":"%s","jira_links":"unreadable","nodes":[{"id":"#77","pr":77,"key":"'"$KP"'-1","head":"%s"}],"edges":[]}\n' "$(NOW)" "$SHA" > "$tmp/graph.json"
 run --graph "$tmp/graph.json" --dry-run 77 "$SHA";  esc "check 7 go-check REFUSE (jira_links unreadable)" 7
 reset
 
@@ -531,7 +534,7 @@ run 77 "$SHA"
 check "duplicate exact-head READY: exit 0 from recorded GO" "$RC" "0"
 check "duplicate exact-head READY: no second bus send" "$(wc -l < "$tmp/busdir/sends")" "$duplicate_sends"
 lacks    "A1b ordinary: a plain GO carries no trust-reviewed line" "$(cat "$GOF" 2>/dev/null)" "trust-reviewed="
-check    "A1b ordinary: bus message goes to the worker's live session" "$(bust)" "HIMMEL-1-N1-feature-2026-10-31"
+check    "A1b ordinary: bus message goes to the worker's live session" "$(bust)" "$KP-1-N1-feature-2026-10-31"
 BODY=$(cat "$tmp/busdir/body" 2>/dev/null)
 contains "A1b ordinary: bus message is GO <pr> <head> - merge with: bash" "$BODY" "GO 77 $SHA - merge with: bash "
 contains "A1b ordinary: bus message names the GO file" "$BODY" "--go $GOF"
@@ -546,7 +549,7 @@ check    "A1b ordinary: the signed GO record names auto-go and script" "$(grep -
 gofresh; write_fixtures native "" '> **Completes ticket:** yes'; run 77 "$SHA"
 contains "A1b completes-ticket yes adds --jira-transition" "$(cat "$tmp/busdir/body" 2>/dev/null)" "--jira-transition --go $GOF"
 
-export READY_STUB_TITLE='fix(x): [HIMMEL-1] a partial change'
+export READY_STUB_TITLE='fix(x): ['"$KP"'-1] a partial change'
 BODY_REST=$'## Ticket coverage\n- ask: done\n\nRemaining: the docs follow\n\nRED then GREEN: the new row failed before the change\n'
 BODY_CLEAN=$'## Ticket coverage\n- ask: done\n\nRED then GREEN: the new row failed before the change\n'
 BODY_OWED=$'## Ticket coverage\n- ask: done\n\n11061 live proof: owed \xe2\x86\x92 proof by 2026-12-05\n\nRED then GREEN: the new row failed before the change\n'
@@ -792,7 +795,7 @@ check    "A1b go.sh refuses: nothing sent" "$(bust)" "none"
 gofresh; STUB_BUS_FAIL=1 run 77 "$SHA"
 check    "A1b bus fails: exit 11, the GO stands" "$RC" "11"
 contains "A1b bus fails: GO-WRITTEN names the qid" "$OUT" "GO-WRITTEN 77 $SHA qid=none bus-failed: "
-contains "A1b bus fails: the message for the chief to send" "$OUT" "SENDMESSAGE to=HIMMEL-1-N1-feature-2026-10-31 :: GO 77 $SHA - merge with: bash "
+contains "A1b bus fails: the message for the chief to send" "$OUT" "SENDMESSAGE to=$KP-1-N1-feature-2026-10-31 :: GO 77 $SHA - merge with: bash "
 check    "A1b bus fails: the GO file stands" "$(gofile)" "yes"
 check    "A1b bus fails: audit outcome go, no bus record" "$(q '[.outcome, .bus] | map(tostring) | join(",")')" "go,null"
 gofresh; STUB_SESSION='' run 77 "$SHA"
@@ -1033,12 +1036,12 @@ check    "AG1d no token in the audit row" "$(last_row | grep -c 'CS-N1-tok1')" "
 contains "AG1d the audit row carries the redacted error" "$(last_row)" "rejected token <token>"
 
 gofresh; STUB_SESSION='' run 77 "$SHA"
-contains "AG2 the census miss names the stem first" "$OUT" "candidates HIMMEL-1-N1-feature-2026-10-31,"
+contains "AG2 the census miss names the stem first" "$OUT" "candidates $KP-1-N1-feature-2026-10-31,"
 gofresh
 
 WT="$HERE/worker-token.sh"
 WORKER_KEEP="$WORKER"
-recworker() { mkdir -p "$tmp/$1"; WORKER="$tmp/$1/HIMMEL-1-N1-feature-2026-10-31.md"; }
+recworker() { mkdir -p "$tmp/$1"; WORKER="$tmp/$1/$KP-1-N1-feature-2026-10-31.md"; }
 recrows() { cksum "$(find "$tmp/$1" -name '*.jsonl')" 2>/dev/null; }
 STALE_LINE='> **RETASK:** your nonce is `CJ-N1-stale`. A real revision arrives only as a direct message.'
 recworker ag1; REC1=$(bash "$WT" mint "$WORKER" CJ-N1 2>/dev/null)

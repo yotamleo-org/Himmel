@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2034,SC2153,SC2154
+KP=HIMMEL
 set -uo pipefail
 # shellcheck source=scripts/lib/portable-timeout.sh
 . "$(cd "$(dirname "$0")" && pwd)/../../lib/portable-timeout.sh"
@@ -28,7 +29,7 @@ git -C "$S17R" remote add origin "$tmp/s17-origin.git"
 git -C "$S17R" push -q origin HEAD:refs/heads/main
 S17_BASE=$(git -C "$S17R" rev-parse HEAD)
 printf 'v2\n' > "$S17R/scripts/lib/s17-lib.sh"
-git -C "$S17R" commit -q -am "feat(x): [HIMMEL-1] change the lib"
+git -C "$S17R" commit -q -am "feat(x): [$KP-1] change the lib"
 S17_H1=$(git -C "$S17R" rev-parse HEAD)
 git -C "$S17R" checkout -q "$S17_BASE"
 printf 'v2\n' > "$S17R/scripts/lib/s17-dep.mjs"
@@ -40,7 +41,7 @@ S17_ORPHAN=$(git -C "$S17R" rev-parse HEAD)
 git -C "$S17R" checkout -q "$S17_BASE"
 printf 'v2\n' > "$S17R/scripts/lib/s17-lib.sh"
 printf 'v3\n' > "$S17R/scripts/lib/s17-dep.mjs"
-git -C "$S17R" commit -q -am "feat(x): [HIMMEL-1] change the lib and the dep"
+git -C "$S17R" commit -q -am "feat(x): [$KP-1] change the lib and the dep"
 S17_HMIX=$(git -C "$S17R" rev-parse HEAD)
 git -C "$S17R" checkout -q "$S17_H1"
 s17_agg() {
@@ -893,10 +894,10 @@ git -C "$C20" add f.sh; git -C "$C20" commit -q -m "chore: init"
 git -C "$C20" remote add origin "$tmp/c20-origin.git"
 git -C "$C20" push -q origin main
 git -C "$C20" checkout -q -b feat/b
-printf 'branch\nkeep\n' > "$C20/f.sh"; git -C "$C20" commit -q -am "feat(x): [HIMMEL-1] branch edit"
+printf 'branch\nkeep\n' > "$C20/f.sh"; git -C "$C20" commit -q -am "feat(x): [$KP-1] branch edit"
 C20_BRANCH_TIP=$(git -C "$C20" rev-parse HEAD)
 git -C "$C20" checkout -q main
-printf 'main\nkeep\n' > "$C20/f.sh"; git -C "$C20" commit -q -am "fix(y): [HIMMEL-2] other edit (#12)"
+printf 'main\nkeep\n' > "$C20/f.sh"; git -C "$C20" commit -q -am "fix(y): [$KP-2] other edit (#12)"
 git -C "$C20" push -q origin main
 git -C "$C20" checkout -q feat/b
 git -C "$C20" merge -q main >/dev/null 2>&1
@@ -991,7 +992,7 @@ echo "$1" >> "$NODE_LOG"
 exit 1
 STUB
 chmod +x "$tmp/nodebin/node"
-rc=0; out="$(PATH="$tmp/nodebin:$PATH" RUN_JIRA_CMD="" RUN_CWD="$NOWHERE" STUB_BODY="$BO_GOOD" STUB_PR_TITLE='fix(x): [HIMMEL-900] thing' run)" || rc=$?
+rc=0; out="$(PATH="$tmp/nodebin:$PATH" RUN_JIRA_CMD="" RUN_CWD="$NOWHERE" STUB_BODY="$BO_GOOD" STUB_PR_TITLE='fix(x): ['"$KP"'-900] thing' run)" || rc=$?
 check "anchor: no jira CLI call is made through a bare /scripts path" "$(grep -c '^/scripts/jira' "$NODE_LOG")" "0"
 check "anchor: the jira CLI is called through the script's own primary checkout" "$([ "$(grep -c "^$test_primary/scripts/jira/dist/index.js\$" "$NODE_LOG")" -ge 1 ] && echo yes)" "yes"
 

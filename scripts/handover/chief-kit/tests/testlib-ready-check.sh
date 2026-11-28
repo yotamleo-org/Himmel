@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # sourced-lib: only ever sourced by the test-ready-check parts; the parts run in the environment their caller gives them
-# shellcheck disable=SC2015,SC2034,SC2153,SC2154
+# shellcheck disable=SC2015,SC2034,SC2059,SC2153,SC2154
 
+KP=HIMMEL
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/ready-check.sh"
 
@@ -27,7 +28,7 @@ LEDGER="$REPO/.git/cr-critic-scores.jsonl"
 git init -q --bare "$tmp/repo-origin.git"
 git -C "$REPO" remote add origin "$tmp/repo-origin.git"
 git -C "$REPO" push -q origin HEAD:refs/heads/main
-git -C "$REPO" commit -q --allow-empty -m "feat(x): [HIMMEL-1] the PR head"
+git -C "$REPO" commit -q --allow-empty -m "feat(x): [$KP-1] the PR head"
 SHA=$(git -C "$REPO" rev-parse HEAD)
 
 mkdir -p "$tmp/bin"
@@ -112,7 +113,7 @@ if [ -n "${STUB_OR_GQL:-}" ]; then
             printf '%s' "$args" | grep -o 'p[0-9]*:pullRequest' | sed 's/^p//; s/:pullRequest$//' | jq -R -s --arg h "${STUB_HEAD:-}" '
                 split("\n") | map(select(length > 0)) | map({key:("p"+.), value:{number:(.|tonumber),headRefOid:$h,headRefName:"b",title:"t",mergeStateStatus:"CLEAN",reviewDecision:null,isCrossRepository:false,
                 author:{__typename:"User",login:"yotamleo",id:"U_stub"},body:"",
-                commits:{nodes:[{commit:{oid:$h,messageHeadline:"feat(x): [HIMMEL-1] t",messageBody:"",parents:{totalCount:1}}}],pageInfo:{hasNextPage:false,endCursor:null}},
+                commits:{nodes:[{commit:{oid:$h,messageHeadline:"feat(x): [@@KP@@-1] t",messageBody:"",parents:{totalCount:1}}}],pageInfo:{hasNextPage:false,endCursor:null}},
                 reviewThreads:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}},
                 statusCheckRollup:{contexts:{nodes:[{__typename:"CheckRun",name:"codeowner-review-gate",status:"COMPLETED",conclusion:"SKIPPED"}],pageInfo:{hasNextPage:false,endCursor:null}}}}}) | from_entries | {data:{repository:.}}'
             exit 0 ;;
@@ -139,7 +140,7 @@ case "$args" in
         [ -n "${STUB_BODY_NULL:-}" ] || printf '%b' "${STUB_BODY:-}${STUB_RED:-}" ;;
     *"--json title"*)
         [ -z "${STUB_GH_TITLE_SLEEP:-}" ] || sleep 40
-        printf '%s' "${STUB_PR_TITLE:-feat(x): [HIMMEL-100] thing}" ;;
+        printf '%s' "${STUB_PR_TITLE:-feat(x): [@@KP@@-100] thing}" ;;
     *"--json headRefName"*)
         printf '%s' "${STUB_PR_BRANCH-feat/himmel-100-thing}" ;;
     *"--json author"*)
@@ -194,7 +195,7 @@ success|shell-unit (ubuntu-latest)}" \
         jq -n --arg h "$STUB_HEAD" --arg m "${STUB_MSS:-CLEAN}" \
             --argjson rollup "${STUB_ROLLUP:-[]}" --argjson commits "${STUB_COMMITS:-[]}" \
             --arg merges "${STUB_MERGE_OIDS:-}" --argjson u "${STUB_UNRESOLVED:-0}" \
-            --arg body "$(printf '%b' "${STUB_BODY:-}${STUB_RED:-}")" --arg title "${STUB_PR_TITLE:-feat(x): [HIMMEL-100] thing}" \
+            --arg body "$(printf '%b' "${STUB_BODY:-}${STUB_RED:-}")" --arg title "${STUB_PR_TITLE:-feat(x): [@@KP@@-100] thing}" \
             --argjson fork "${STUB_FORK_JSON:-false}" --arg resolved "${STUB_RESOLVED_BY:-}" '
             # author: STUB_AUTHOR (default yotamleo; app/<x> is a Bot), STUB_AUTHOR_TYPE, STUB_AUTHOR_ID; STUB_AUTHOR_EMPTY = a deleted account
             ((env.STUB_AUTHOR // "") | if . == "" then "yotamleo" else . end) as $a
@@ -265,6 +266,7 @@ success|shell-unit (ubuntu-latest)}" \
         exit 1 ;;
 esac
 STUB
+sed -i.kpbak "s/@@KP@@/$KP/g" "$tmp/bin/gh"; rm -f "$tmp/bin/gh".kpbak  # prim-ok: test fixture placeholder fill
 chmod +x "$tmp/bin/gh"
 
 cat > "$tmp/bin/jira-stub" <<'STUB'
@@ -342,12 +344,12 @@ PATH="$tmp/bin:$PATH"
 export PATH
 
 GREEN_ROLLUP='[{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"legacy-ci","state":"SUCCESS"}]'
-GREEN_COMMITS='[{"messageHeadline":"feat(x): [HIMMEL-1] add thing","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"messageHeadline":"fix(x): [HIMMEL-2] tweak","messageBody":""}]'
+GREEN_COMMITS='[{"messageHeadline":"feat(x): ['"$KP"'-1] add thing","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"messageHeadline":"fix(x): ['"$KP"'-2] tweak","messageBody":""}]'
 GREEN_FILES="scripts/x/run.sh"
 GREEN_BODY='## Summary\nthing\n\n## Ticket coverage\n- ask one: done\n- ask two: done\n\n## Test plan\nx\n'
 GREEN_RED='\nRED then GREEN: the new row failed before the change and passes after it\n'
 JIRA_DB="$tmp/jira.db"
-printf 'HIMMEL-50\tTo Do\nHIMMEL-51\tDone\nHIMMEL-52\tClosed\nHIMMEL-53\tWon'"'"'t Do\nHIMMEL-54\tBLANK\nHIMMEL-55\tMALFORMED\nHIMMEL-100\tTo Do\tresidual\nHIMMEL-200\tTo Do\nHIMMEL-201\tTo Do\tresidual, class-x\nHIMMEL-202\tTo Do\tresidual-depth-1\nHIMMEL-203\tTo Do\t\tLabels: residual\n' > "$JIRA_DB"
+printf ''"$KP"'-50\tTo Do\n'"$KP"'-51\tDone\n'"$KP"'-52\tClosed\n'"$KP"'-53\tWon'"'"'t Do\n'"$KP"'-54\tBLANK\n'"$KP"'-55\tMALFORMED\n'"$KP"'-100\tTo Do\tresidual\n'"$KP"'-200\tTo Do\n'"$KP"'-201\tTo Do\tresidual, class-x\n'"$KP"'-202\tTo Do\tresidual-depth-1\n'"$KP"'-203\tTo Do\t\tLabels: residual\n' > "$JIRA_DB"
 
 seed_ledger_ok() {
     printf '{"kind":"avail","ts":"2026-01-01T00:00:00Z","branch":"b","head":"%s","model":"codex","status":"ok"}\n' "$SHA" > "$LEDGER"
@@ -438,7 +440,7 @@ seed_descendant() {
 BO_COV='## Ticket coverage\n- ask one: done\n\n'
 BO_GOOD="${BO_COV}bug-origin: #12 test-gap — two scripts each correct alone\n"
 jira_db_bug_rows() {
-printf 'HIMMEL-900\tTo Do\t\t\tBug\nHIMMEL-901\tTo Do\t\t\tTask\nHIMMEL-902\tTo Do\t\tREADY-CHECK FAIL COVERAGE-LINT FAIL\tBug\n' >> "$JIRA_DB"
+printf ''"$KP"'-900\tTo Do\t\t\tBug\n'"$KP"'-901\tTo Do\t\t\tTask\n'"$KP"'-902\tTo Do\t\tREADY-CHECK FAIL COVERAGE-LINT FAIL\tBug\n' >> "$JIRA_DB"
 }
 
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"

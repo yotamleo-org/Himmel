@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # test-fleet.sh — Hermetic tests for fleet.mjs, the local fleet status
 # UI (`--serve` page + `--json` / `--out` snapshot). Every external source is a
 # fixture or a stub: the chief doc, worker docs and launch logs are files under a
@@ -11,6 +12,7 @@
 # PLATFORM GUARD: The chief kit is Linux-only (fleet.mjs
 # reads /proc and the konsole/launch logs); this suite exercises a kit script.
 # shellcheck disable=SC2016  # the fixture bullets carry literal backticks, not expansions
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -51,34 +53,34 @@ mkleg() {
         for b in "$@"; do printf '%s\n' "$b"; done
     } > "$B/$stem-RESUME.md"
 }
-mkleg HIMMEL-9001-N1-alpha-2026-09-22 claude-opus-5 \
+mkleg $KP-9001-N1-alpha-2026-09-22 claude-opus-5 \
     '- 10:00 LIVE — started, release-token `cachyos-x8664-pid7001`' \
     '- 10:30 LIVE — building, nonce `Z-N1-a1a1a1a1` is secret'
-mkleg HIMMEL-9002-N2-beta-2026-09-22 claude-sonnet-5 \
+mkleg $KP-9002-N2-beta-2026-09-22 claude-sonnet-5 \
     '- 10:10 LIVE — headless worker working'
-mkleg HIMMEL-9003-N3-gamma-2026-09-22 claude-opus-5 \
+mkleg $KP-9003-N3-gamma-2026-09-22 claude-opus-5 \
     '- 10:20 LIVE — working on it'
-mkleg HIMMEL-9004-N4-delta-2026-09-22 claude-opus-5 \
+mkleg $KP-9004-N4-delta-2026-09-22 claude-opus-5 \
     '- 10:21 LIVE — working' \
     '- 10:40 BLOCKED — classifier denied `git push`, need a ruling'
-mkleg HIMMEL-9005-N5-eps-2026-09-22 claude-opus-5 \
+mkleg $KP-9005-N5-eps-2026-09-22 claude-opus-5 \
     '- 10:22 FINDING — <script>alert(1)</script> and <img src=x onerror=alert(2)> in a bullet'
-{ printf -- '---\ndescription: Add a login form\n---\n'; cat "$B/HIMMEL-9005-N5-eps-2026-09-22-RESUME.md"; } > "$W/n5.tmp" && mv "$W/n5.tmp" "$B/HIMMEL-9005-N5-eps-2026-09-22-RESUME.md"
-mkleg HIMMEL-9006-N6-zeta-2026-09-22 claude-opus-5 \
+{ printf -- '---\ndescription: Add a login form\n---\n'; cat "$B/$KP-9005-N5-eps-2026-09-22-RESUME.md"; } > "$W/n5.tmp" && mv "$W/n5.tmp" "$B/$KP-9005-N5-eps-2026-09-22-RESUME.md"
+mkleg $KP-9006-N6-zeta-2026-09-22 claude-opus-5 \
     '- 10:23 LIVE — PR 2001 open, watching CI' \
     '- 10:50 READY 2001 0123456789abcdef0123456789abcdef01234567 GREEN'
-mkleg HIMMEL-9007-N7-eta-2026-09-22 claude-opus-5 \
+mkleg $KP-9007-N7-eta-2026-09-22 claude-opus-5 \
     '- 10:24 LIVE — working' \
     '- 11:00 WRAPPED — merged, lock released'
-mkleg HIMMEL-9008-N8-theta-2026-09-22 claude-opus-5 \
+mkleg $KP-9008-N8-theta-2026-09-22 claude-opus-5 \
     '- 10:25 LIVE — lock was lost'
-mkleg HIMMEL-9009-N9-iota-2026-09-22 claude-opus-5 \
+mkleg $KP-9009-N9-iota-2026-09-22 claude-opus-5 \
     '- 10:26 LIVE — unlisted worker'
-mkleg HIMMEL-9010-N10-kappa-2026-09-22 claude-sonnet-5 \
+mkleg $KP-9010-N10-kappa-2026-09-22 claude-sonnet-5 \
     '- 10:27 LIVE — background worker via the daemon'  # t13b-ok: literal fixture text for a mocked worker row, not real automation
-mkleg HIMMEL-9011-N11-mu-2026-09-22 claude-sonnet-5 \
+mkleg $KP-9011-N11-mu-2026-09-22 claude-sonnet-5 \
     '- 10:28 LIVE — unlisted, bg-finished'  # t13b-ok: literal fixture text for a mocked worker row, not real automation
-mkleg HIMMEL-9013-N13-nu-2026-09-22 claude-sonnet-5 \
+mkleg $KP-9013-N13-nu-2026-09-22 claude-sonnet-5 \
     '- 10:29 LIVE — unlisted, pid past 8192 bytes'  # t13b-ok: literal fixture text for a mocked worker row, not real automation
 
 cat > "$B/HIMMEL-nextleg-2026-09-22Z-chief.md" <<'DOC'
@@ -107,31 +109,31 @@ mkproc() {
     printf '%s (my (proc)) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %s 0 0\n' "$pid" "$start" > "$W/proc/$pid/stat"
 }
 printf '5000.00 4000.00\n' > "$W/proc/uptime"
-mkproc 1001 100000 konsole --separate -p tabtitle=HIMMEL-9001-N1-alpha -e env worker-claude --model 'claude-opus-5[1m]'
-mkproc 1002 480000 claude --bg -n HIMMEL-9002-N2-beta --model claude-sonnet-5
+mkproc 1001 100000 konsole --separate -p tabtitle=$KP-9001-N1-alpha -e env worker-claude --model 'claude-opus-5[1m]'
+mkproc 1002 480000 claude --bg -n $KP-9002-N2-beta --model claude-sonnet-5
 mkproc 1004 490000 konsole -e claude
 mkproc 1005 490000 konsole -e claude
 mkproc 1006 490000 konsole -e claude
 mkproc 1007 490000 konsole -e claude
 mkproc 1008 490000 konsole -e claude
-mkproc 7009 490000 claude -n HIMMEL-9009-N9-iota
+mkproc 7009 490000 claude -n $KP-9009-N9-iota
 mkproc 1010 300000 2.1.278
 mkproc 1011 490000 konsole -e claude
 mkproc 1013 490000 konsole -e claude
 
 printf '%s\n' \
-    '2026-09-22_10:10:00 headless=1 pid=1002 name=HIMMEL-9002-N2-beta model=claude-sonnet-5' \
-    "2026-09-22_10:10:01 session-log=$LOGS/N2.session.log" > "$LOGS/HIMMEL-9002-N2-beta.launch.log"
+    '2026-09-22_10:10:00 headless=1 pid=1002 name='"$KP"'-9002-N2-beta model=claude-sonnet-5' \
+    "2026-09-22_10:10:01 session-log=$LOGS/N2.session.log" > "$LOGS/$KP-9002-N2-beta.launch.log"
 printf '%s\n' \
     'earlier line' \
     'tool result: wrote file (token Z-N2-deadbeef leaked here) ok <b>bold</b>' > "$LOGS/N2.session.log"
-printf '%s\n' '2026-09-22_10:00:00 konsole launched pid=1001 for HIMMEL-9001-N1-alpha' > "$LOGS/HIMMEL-9001-N1-alpha.launch.log"
+printf '%s\n' '2026-09-22_10:00:00 konsole launched pid=1001 for '"$KP"'-9001-N1-alpha' > "$LOGS/$KP-9001-N1-alpha.launch.log"
 {
-    printf 'headless=1 name=HIMMEL-9013-N13-nu model=claude-sonnet-5\n'
+    printf 'headless=1 name='"$KP"'-9013-N13-nu model=claude-sonnet-5\n'
     head -c 9000 /dev/zero | tr '\0' '#'
     printf '\n'
     printf 'pid=1013\n'
-} > "$LOGS/HIMMEL-9013-N13-nu.launch.log"
+} > "$LOGS/$KP-9013-N13-nu.launch.log"
 
 cat > "$W/bin/queue-lock" <<'STUB'
 #!/usr/bin/env bash
@@ -178,19 +180,20 @@ echo "not json at all"
 STUB
 chmod +x "$W/bin/queue-lock" "$W/bin/bank" "$W/bin/gh" "$W/bin/agents" "$W/bin/agents-bad"
 cat > "$W/agents.json" <<JSON
-[{"pid":9991,"cwd":"/x","kind":"interactive","startedAt":1,"sessionId":"s1","name":"HIMMEL-9001-N1-alpha","status":"busy"},
- {"id":"abc","cwd":"/x","kind":"background","startedAt":1790000000000,"sessionId":"s2","name":"HIMMEL-9010-N10-kappa","state":"running","pid":1010},
- {"id":"def","cwd":"/x","kind":"background","startedAt":1,"sessionId":"s3","name":"HIMMEL-9007-N7-eta","state":"done","pid":9999},
- {"id":"ghi","cwd":"/x","kind":"background","startedAt":1,"sessionId":"s4","name":"HIMMEL-9011-N11-mu","state":"done","pid":1011}]
+[{"pid":9991,"cwd":"/x","kind":"interactive","startedAt":1,"sessionId":"s1","name":"$KP-9001-N1-alpha","status":"busy"},
+ {"id":"abc","cwd":"/x","kind":"background","startedAt":1790000000000,"sessionId":"s2","name":"$KP-9010-N10-kappa","state":"running","pid":1010},
+ {"id":"def","cwd":"/x","kind":"background","startedAt":1,"sessionId":"s3","name":"$KP-9007-N7-eta","state":"done","pid":9999},
+ {"id":"ghi","cwd":"/x","kind":"background","startedAt":1,"sessionId":"s4","name":"$KP-9011-N11-mu","state":"done","pid":1011}]
 JSON
 cat > "$W/open.json" <<'JSON'
-[{"number":2001,"title":"feat(x): [HIMMEL-9006] zeta","headRefName":"feat/himmel-9006","isDraft":false,
+[{"number":2001,"title":"feat(x): [@@KP@@-9006] zeta","headRefName":"feat/himmel-9006","isDraft":false,
   "statusCheckRollup":[{"conclusion":"SUCCESS","status":"COMPLETED"},{"state":"SUCCESS"}]},
- {"number":2002,"title":"feat(y): [HIMMEL-9001] alpha","headRefName":"feat/himmel-9001","isDraft":false,
+ {"number":2002,"title":"feat(y): [@@KP@@-9001] alpha","headRefName":"feat/himmel-9001","isDraft":false,
   "statusCheckRollup":[{"conclusion":"FAILURE","status":"COMPLETED"}]},
- {"number":2003,"title":"feat(z): [HIMMEL-9003] gamma","headRefName":"feat/himmel-9003","isDraft":false,
+ {"number":2003,"title":"feat(z): [@@KP@@-9003] gamma","headRefName":"feat/himmel-9003","isDraft":false,
   "statusCheckRollup":[{"conclusion":"ACTION_REQUIRED","status":"COMPLETED"}]}]
 JSON
+sed -i.kpbak "s/@@KP@@/$KP/g" "$W/open.json"; rm -f "$W/open.json".kpbak  # prim-ok: test fixture placeholder fill
 
 run() {
     FLEET_QUEUE_LOCK="${FLEET_QUEUE_LOCK:-$W/bin/queue-lock}" FLEET_BANK="${FLEET_BANK:-$W/bin/bank}" \
@@ -220,7 +223,7 @@ eq "headed worker: pid" "$(printf '%s' "$J" | q 'L("N1").pid')" "1001"
 eq "headed worker: model from cmdline" "$(printf '%s' "$J" | q 'L("N1").model')" "claude-opus-5[1m]"
 eq "headed worker: alive" "$(printf '%s' "$J" | q 'L("N1").alive')" "true"
 eq "headed worker: uptime from /proc (5000s up - start 1000s)" "$(printf '%s' "$J" | q 'L("N1").uptimeSec')" "4000"
-eq "headed worker: ticket" "$(printf '%s' "$J" | q 'L("N1").ticket')" "HIMMEL-9001"
+eq "headed worker: ticket" "$(printf '%s' "$J" | q 'L("N1").ticket')" "$KP-9001"
 eq "headed worker: lock FRESH" "$(printf '%s' "$J" | q 'L("N1").lock.state')" "FRESH"
 eq "headed worker: status token is the newest marker bullet" "$(printf '%s' "$J" | q 'L("N1").status.token')" "LIVE"
 eq "headed worker: PR joined on the ticket in the open PR title" "$(printf '%s' "$J" | q 'L("N1").pr.number+":"+L("N1").pr.ci')" "2002:failing"
@@ -243,14 +246,14 @@ eq "agents source: the bg state is carried" "$(printf '%s' "$J" | q 'L("N10").ag
 eq "agents source: an interactive row does not turn a konsole worker headless" "$(printf '%s' "$J" | q 'L("N1").mode+":"+L("N1").pid')" "headed:1001"
 eq "agents source: a finished bg row does not overrule the launcher pid" "$(printf '%s' "$J" | q 'L("N7").pid')" "1007"
 eq "agents source: a finished bg row leaves a konsole worker headed" "$(printf '%s' "$J" | q 'L("N7").mode')" "headed"
-printf '%s\n' '[{"id":"g","kind":"background","startedAt":1790000000000,"name":"HIMMEL-9003-N3-gamma","state":"running"}]' > "$W/agents-nopid.json"
+printf '%s\n' '[{"id":"g","kind":"background","startedAt":1790000000000,"name":"'"$KP"'-9003-N3-gamma","state":"running"}]' > "$W/agents-nopid.json"
 J5="$(AG_JSON="$W/agents-nopid.json" run --json "${COMMON[@]}" 2>/dev/null)"
 eq "agents source: a running bg row with no pid is alive by its state (no proc-dead)" "$(printf '%s' "$J5" | q 'L("N3").mode+":"+L("N3").alive+":"+L("N3").attention.length')" "headless:true:0"
 eq "agents source: healthy headless N10 needs nothing" "$(printf '%s' "$J" | q 'L("N10").attention.length')" "0"
 eq "agents source available: no agents warning" "$(printf '%s' "$J" | q 's.warnings.some(w=>/agents/.test(w))')" "false"
-eq "HIMMEL-3412(a): a finished bg row's stale/reused pid does not resurrect the worker" "$(printf '%s' "$J" | q 'L("N11").alive')" "false"
-eq "HIMMEL-3412(c): a launch-log pid= past byte 8192 is still read from the tail" "$(printf '%s' "$J" | q 'L("N13").pid')" "1013"
-eq "HIMMEL-3412(c): that tail-read pid makes the worker alive" "$(printf '%s' "$J" | q 'L("N13").alive')" "true"
+eq "(a) a finished bg row's stale/reused pid does not resurrect the worker" "$(printf '%s' "$J" | q 'L("N11").alive')" "false"
+eq "(c) a launch-log pid= past byte 8192 is still read from the tail" "$(printf '%s' "$J" | q 'L("N13").pid')" "1013"
+eq "(c) that tail-read pid makes the worker alive" "$(printf '%s' "$J" | q 'L("N13").alive')" "true"
 
 att() { printf '%s' "$J" | q "L(\"$1\").attention.map(a=>a.code).join(',')"; }
 eq "N3: process dead while the lock is held" "$(att N3)" "proc-dead"
@@ -401,7 +404,7 @@ SRV_RC=0
 SRV="$(FLEET_QUEUE_LOCK="$W/bin/queue-lock" FLEET_BANK="$W/bin/bank" FLEET_GH="$W/bin/gh" \
     FLEET_AGENTS="$W/bin/agents" AG_JSON="$W/agents.json" \
     FLEET_PROC="$W/proc" GH_OPEN="$W/open.json" HANDOVER_DIR="$ROOT" \
-    N5_DOC="$B/HIMMEL-9005-N5-eps-2026-09-22-RESUME.md" \
+    N5_DOC="$B/$KP-9005-N5-eps-2026-09-22-RESUME.md" \
     node "$W/srv-test.mjs" "$SUT" "${COMMON[@]}" 2>&1)" || SRV_RC=$?
 printf '%s\n' "$SRV"
 [ "$SRV_RC" -eq 0 ] || fail "server probe exited $SRV_RC"

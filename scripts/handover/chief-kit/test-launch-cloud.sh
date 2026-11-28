@@ -7,6 +7,7 @@
 # script fails every case).
 #
 # Run: bash scripts/handover/chief-kit/test-launch-cloud.sh
+KP=HIMMEL
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LAUNCH="${LAUNCH_CLOUD:-$HERE/launch-cloud.sh}"
@@ -72,10 +73,10 @@ check 'no ticket argument exits 2' 2 "$?"
 
 out="$(bash "$LAUNCH" 9999 2>&1)"; rc=$?
 check 'missing brief exits 2' 2 "$rc"
-has 'missing brief names the brief path' "cloud-brief-HIMMEL-9999.md" "$out"
+has 'missing brief names the brief path' "cloud-brief-$KP-9999.md" "$out"
 if [ ! -e "$BUCKET/cloud-sessions.tsv" ]; then pass 'missing brief writes no tsv row'; else fail 'missing brief wrote a tsv row'; fi
 
-printf 'do the cloud work\n' > "$BUCKET/cloud-brief-HIMMEL-1234.md"
+printf 'do the cloud work\n' > "$BUCKET/cloud-brief-$KP-1234.md"
 out="$(bash "$LAUNCH" 1234 2>&1)"; rc=$?
 check 'launch exits 0' 0 "$rc"
 has 'prints the Created cloud session line' 'Created cloud session session_01ABCxyz' "$out"
@@ -87,11 +88,11 @@ has 'claude keeps --permission-mode' '--permission-mode' "$argv"
 has 'claude keeps auto mode' 'auto' "$argv"
 
 tsv="$(cat "$BUCKET/cloud-sessions.tsv" 2>/dev/null)"
-has 'tsv row has the ticket' 'HIMMEL-1234' "$tsv"
+has 'tsv row has the ticket' ''"$KP"'-1234' "$tsv"
 has 'tsv row has the teleport command' 'claude --teleport session_01ABCxyz' "$tsv"
 check 'tsv row has 4 tab fields' 4 "$(printf '%s\n' "$tsv" | awk -F'\t' 'END{print NF}')"
 
-printf 'second\n' > "$BUCKET/cloud-brief-HIMMEL-5678.md"
+printf 'second\n' > "$BUCKET/cloud-brief-$KP-5678.md"
 bash "$LAUNCH" 5678 >/dev/null 2>&1
 check 'second launch appends a row' 2 "$(wc -l < "$BUCKET/cloud-sessions.tsv" | tr -d ' ')"
 
@@ -125,7 +126,7 @@ cat > "$BIN/claude" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
-printf 'third\n' > "$BUCKET/cloud-brief-HIMMEL-4242.md"
+printf 'third\n' > "$BUCKET/cloud-brief-$KP-4242.md"
 rows_pre="$(wc -l < "$BUCKET/cloud-sessions.tsv" | tr -d ' ')"
 out="$(bash "$LAUNCH" 4242 2>&1)"; rc=$?
 check 'no output exits 1' 1 "$rc"

@@ -18,6 +18,7 @@
 #   33. a himmel merge GO is delivered to the PR's worker (SENT / NOT-SENT, the path last).
 #
 # Platform guard: POSIX bash 3.2+.
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -71,7 +72,7 @@ check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"
 contains() { grepq "$2" -F -e "$3" && echo "ok - $1" || { echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); }; }
 
 verdict() {
-  local vf="$1/$VSCOPE/verdicts/$2/${4:-HIMMEL-1-judge-$2}.md" vmac
+  local vf="$1/$VSCOPE/verdicts/$2/${4:-$KP-1-judge-$2}.md" vmac
   mkdir -p "$1/$VSCOPE/verdicts/$2"
   printf '# VERDICT %s - judge\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\n\nreason\n\n## Evidence checked\n\ne\n%s' \
     "$2" "${VWRITTEN:+written-at: $VWRITTEN$'\n\n'}" "$3" "${VPR:-83}" "${VEXTRA:-}" > "$vf"
@@ -351,8 +352,8 @@ check    "4565: reviewed head -> the GO path last" "${out##*$'\n'}" "$ROOT14/.lo
 ROOT14L="$tmp/root14-later"; ROOT14N="$tmp/root14-none"
 mkdir -p "$ROOT14L" "$ROOT14N"
 C14A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; C14B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-LATER14='[{"oid":"'"$C14A"'","messageHeadline":"docs(x): [HIMMEL-1] note (#1)","messageBody":"","parents":{"totalCount":1}},{"oid":"'"$C14B"'","messageHeadline":"fix(x): [HIMMEL-2] code (#1)","messageBody":"Platforms tested: linux\nSecurity reviewed: manual","parents":{"totalCount":1}}]'
-NONE14='[{"oid":"'"$C14A"'","messageHeadline":"docs(x): [HIMMEL-1] note (#1)","messageBody":"","parents":{"totalCount":1}},{"oid":"'"$C14B"'","messageHeadline":"fix(x): [HIMMEL-2] code (#1)","messageBody":"","parents":{"totalCount":1}}]'
+LATER14='[{"oid":"'"$C14A"'","messageHeadline":"docs(x): ['"$KP"'-1] note (#1)","messageBody":"","parents":{"totalCount":1}},{"oid":"'"$C14B"'","messageHeadline":"fix(x): ['"$KP"'-2] code (#1)","messageBody":"Platforms tested: linux\nSecurity reviewed: manual","parents":{"totalCount":1}}]'
+NONE14='[{"oid":"'"$C14A"'","messageHeadline":"docs(x): ['"$KP"'-1] note (#1)","messageBody":"","parents":{"totalCount":1}},{"oid":"'"$C14B"'","messageHeadline":"fix(x): ['"$KP"'-2] code (#1)","messageBody":"","parents":{"totalCount":1}}]'
 rc=0; out="$(READY_STUB_COMMITS="$LATER14" READY_STUB_HEAD="$SHA14" HANDOVER_DIR="$ROOT14L" bash "$SCRIPT" 82 "$SHA14" 2>&1)" || rc=$?
 check    "9671: trailers only on a later commit -> exit 0" "$rc" "0"
 check    "9671: later-commit trailers -> the GO path last" "${out##*$'\n'}" "$ROOT14L/.locks/go/82.$SHA14"
@@ -387,8 +388,8 @@ mkdir -p "$ROOT15/$VSCOPE/verdicts/J8"
 t15 "an empty verdict dir" J8
 verdict "$ROOT15" "judge:J9" "**GO** for head \`$SHA\`."
 t15 "an id that is not a qid path segment" "judge:J9"
-rm -f "$ROOT15/$VSCOPE/verdicts/J2/HIMMEL-1-judge-J2.md" "$ROOT15/$VSCOPE/verdicts/J6/second.md" \
-  "$ROOT15/$VSCOPE/verdicts/J4/HIMMEL-1-judge-J4.md" "$ROOT15/$VSCOPE/verdicts/J5/HIMMEL-1-judge-J5.md" \
+rm -f "$ROOT15/$VSCOPE/verdicts/J2/$KP-1-judge-J2.md" "$ROOT15/$VSCOPE/verdicts/J6/second.md" \
+  "$ROOT15/$VSCOPE/verdicts/J4/$KP-1-judge-J4.md" "$ROOT15/$VSCOPE/verdicts/J5/$KP-1-judge-J5.md" \
   "$ROOT15/$VSCOPE/verdicts/J7/second.md"
 verdict "$ROOT15" J10 "**GO** for head \`$SHA\`."
 rc=0; out="$(HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --trust-reviewed J10 83 "$SHA" 2>/dev/null)" || rc=$?
@@ -410,8 +411,8 @@ rm -f "$ROOT15/$VSCOPE/verdicts/J12/round1.md"
 mkdir -p "$ROOT15/$VSCOPE/verdicts/J13"
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 printf '# VERDICT J13 - judge\r\n\r\n## Verdict\r\n\r\n**GO** for head `%s`.\r\n\r\npr: 83\r\n\r\nreason\r\n' "$SHA" \
-  > "$ROOT15/$VSCOPE/verdicts/J13/HIMMEL-1-judge-J13.md"
-vsign J13 "$ROOT15/$VSCOPE/verdicts/J13/HIMMEL-1-judge-J13.md"
+  > "$ROOT15/$VSCOPE/verdicts/J13/$KP-1-judge-J13.md"
+vsign J13 "$ROOT15/$VSCOPE/verdicts/J13/$KP-1-judge-J13.md"
 rc=0; HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --trust-reviewed J13 83 "$SHA" >/dev/null 2>&1 || rc=$?
 check    "3832: a CRLF verdict file -> exit 0" "$rc" "0"
 
@@ -426,7 +427,7 @@ VPR=84
 other_verdict() {
   mkdir -p "$ROOT16/$1/verdicts/$2"
   # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-  printf '# VERDICT %s - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 84\n' "$2" "$SHA" > "$ROOT16/$1/verdicts/$2/HIMMEL-1-judge-$2.md"
+  printf '# VERDICT %s - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 84\n' "$2" "$SHA" > "$ROOT16/$1/verdicts/$2/$KP-1-judge-$2.md"
 }
 other_verdict "u/not-this-repo" K1
 t16 "a GO in another repo bucket" K1
@@ -435,7 +436,7 @@ t16 "a GO under another user" K2
 other_verdict "u/not-this-repo" K3
 verdict "$ROOT16" K3 "**NO-GO** for head \`$SHA\`."
 t16 "own-bucket NO-GO beats another bucket's GO" K3
-rm -f "$ROOT16/$VSCOPE/verdicts/K3/HIMMEL-1-judge-K3.md"  # its NO-GO would veto K4's GO (section 29)
+rm -f "$ROOT16/$VSCOPE/verdicts/K3/$KP-1-judge-K3.md"  # its NO-GO would veto K4's GO (section 29)
 verdict "$ROOT16" K4 "**GO** for head \`$SHA\`."
 other_verdict "u/not-this-repo" K4
 rc=0; HANDOVER_DIR="$ROOT16" bash "$SCRIPT" --trust-reviewed K4 84 "$SHA" >/dev/null 2>&1 || rc=$?
@@ -462,13 +463,13 @@ check "4928: the same verdict satisfies its own PR -> exit 0" "$rc" "0"
 rm -rf "$ROOT17/.locks"
 mkdir -p "$ROOT17/$VSCOPE/verdicts/L2"
 # shellcheck disable=SC2016  # the backticks are the verdict line literal text
-printf '# VERDICT L2 - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\nreason\n' "$SHA" > "$ROOT17/$VSCOPE/verdicts/L2/HIMMEL-1-judge-L2.md"
-vsign L2 "$ROOT17/$VSCOPE/verdicts/L2/HIMMEL-1-judge-L2.md"
+printf '# VERDICT L2 - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\nreason\n' "$SHA" > "$ROOT17/$VSCOPE/verdicts/L2/$KP-1-judge-L2.md"
+vsign L2 "$ROOT17/$VSCOPE/verdicts/L2/$KP-1-judge-L2.md"
 t17 "a legacy GO with no pr: line" L2 90 "names no PR"
 mkdir -p "$ROOT17/$VSCOPE/verdicts/L3"
 # shellcheck disable=SC2016  # the backticks are the verdict line literal text
-printf '# VERDICT L3 - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\nreason\npr: 90\n' "$SHA" > "$ROOT17/$VSCOPE/verdicts/L3/HIMMEL-1-judge-L3.md"
-vsign L3 "$ROOT17/$VSCOPE/verdicts/L3/HIMMEL-1-judge-L3.md"
+printf '# VERDICT L3 - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\nreason\npr: 90\n' "$SHA" > "$ROOT17/$VSCOPE/verdicts/L3/$KP-1-judge-L3.md"
+vsign L3 "$ROOT17/$VSCOPE/verdicts/L3/$KP-1-judge-L3.md"
 t17 "a pr: line in the body is not the field" L3 90 "names no PR"
 VPR=90; verdict "$ROOT17" L4 "**NO-GO** for head \`$SHA\`."
 t17 "a NO-GO naming another PR still vetoes" L4 91 "NO-GO for head"
@@ -485,7 +486,7 @@ VPR=95
 VSIGN=0 verdict "$ROOT18" M1 "**GO** for head \`$SHA\`."
 t18 "a hand-written exact-format GO (no mac)" M1
 verdict "$ROOT18" M2 "**GO** for head \`$SHA\`."
-sed -i.bak 's/^reason$/reasoN/' "$ROOT18/$VSCOPE/verdicts/M2/HIMMEL-1-judge-M2.md"
+sed -i.bak 's/^reason$/reasoN/' "$ROOT18/$VSCOPE/verdicts/M2/$KP-1-judge-M2.md"
 rm -f "$ROOT18/$VSCOPE/verdicts/M2/"*.bak
 t18 "an edited evidence byte invalidates the mac" M2
 VEXTRA=$'\ndelta-scope: test-only\ndelta-from: 0123456789abcdef0123456789abcdef01234566\n' verdict "$ROOT18" M3 "**GO** for head \`$SHA\`."
@@ -766,7 +767,7 @@ printf 'y\n' >> "$fx27/scripts/ci/x.sh"; fx27_git add -A && fx27_git commit -qm 
 N27t=$(fx27_git rev-parse HEAD)
 ready_pass_ledger "$fx27" "$N27d" "$N27t"
 VPR=91
-VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT27" q27 "**GO** for head \`$J27\`." HIMMEL-1-judge-q27
+VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT27" q27 "**GO** for head \`$J27\`." $KP-1-judge-q27
 go27() {
   ( cd "$fx27" && HIMMEL_REPO="$fx27" READY_STUB_HEAD="$1" HANDOVER_DIR="$ROOT27" bash "$SCRIPT" --trust-reviewed q27 91 "$1" >/dev/null 2>&1 )
 }
@@ -777,10 +778,10 @@ check "7637: ...and no GO file is written" "$([ -e "$ROOT27/.locks/go/91.$N27t" 
 VEXTRA=$'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\n' verdict "$ROOT27" q27 "**GO** for head \`$N27d\`." "delta-noop-$N27d"
 rc=0; go27 "$N27d" || rc=$?
 check "7637: a no-op verdict for a none delta is accepted" "$rc" "0"
-verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." HIMMEL-1-judge-q27-trust
+verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." $KP-1-judge-q27-trust
 rc=0; go27 "$N27t" || rc=$?
 check "7637: a real judge GO beside the no-op carries the trust delta" "$rc" "0"
-rm -f "$ROOT27/.locks/go/91.$N27t" "$ROOT27/$VSCOPE/verdicts/q27/HIMMEL-1-judge-q27-trust.md"
+rm -f "$ROOT27/.locks/go/91.$N27t" "$ROOT27/$VSCOPE/verdicts/q27/$KP-1-judge-q27-trust.md"
 VEXTRA=$'delta: no-op\ndelta-judged: nothex\n' verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." "delta-noop-$N27t"
 rc=0; go27 "$N27t" || rc=$?
 check "7637: a no-op naming no judged head is refused" "$rc" "10"
@@ -861,66 +862,66 @@ go29() {
   rm -f "$ROOT29/.locks/go/93.$1"
 }
 V29="$ROOT29/$VSCOPE/verdicts"
-VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" J "**GO** for head \`$A29\`." HIMMEL-1-judge-J
+VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" J "**GO** for head \`$A29\`." $KP-1-judge-J
 VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 check "8732-b0: the no-op GO at B with no NO-GO anywhere is written" "$(go29 "$B29")" "0:go"
-VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
+VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." $KP-1-judge-K
 check "8732-a: a no-op GO at B after K's NO-GO at A is refused (exit 10, no GO)" "$(go29 "$B29")" "10:none"
-rm -f "$V29/K/HIMMEL-1-judge-K.md"
-VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$S29\`." HIMMEL-1-judge-K
+rm -f "$V29/K/$KP-1-judge-K.md"
+VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$S29\`." $KP-1-judge-K
 check "8732-b: a NO-GO at a sibling of A does not veto the no-op GO" "$(go29 "$B29")" "0:go"
-chmod 000 "$V29/K/HIMMEL-1-judge-K.md"
-if [ -r "$V29/K/HIMMEL-1-judge-K.md" ]; then
+chmod 000 "$V29/K/$KP-1-judge-K.md"
+if [ -r "$V29/K/$KP-1-judge-K.md" ]; then
   echo "  skip 8732-c: chmod 000 leaves the record readable here"
 else
   check "8732-c: an unreadable record (a sibling NO-GO that would not veto) refuses the no-op GO (exit 10)" "$(go29 "$B29")" "10:none"
 fi
-chmod 600 "$V29/K/HIMMEL-1-judge-K.md"
-VEXTRA=$'reason quotes **NO-GO** for head `'"$A29"$'`\n' verdict "$ROOT29" K "**GO** for head \`$S29\`." HIMMEL-1-judge-K
+chmod 600 "$V29/K/$KP-1-judge-K.md"
+VEXTRA=$'reason quotes **NO-GO** for head `'"$A29"$'`\n' verdict "$ROOT29" K "**GO** for head \`$S29\`." $KP-1-judge-K
 check "8732-g: a NO-GO quoted in a GO record's evidence does not veto" "$(go29 "$B29")" "0:go"
-rm -f "$V29/K/HIMMEL-1-judge-K.md"
+rm -f "$V29/K/$KP-1-judge-K.md"
 VEXTRA=$'delta: no-op\ndelta-judged: '"$C29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 VEXTRA=$'delta: no-op\ndelta-judged: '"$B29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$C29\`." "delta-noop-$C29"
 check "8732-d: a no-op chain cycle (B on C, C on B) is refused (exit 10)" "$(go29 "$B29")" "10:none"
 rm -f "$V29/J/delta-noop-$B29.md" "$V29/J/delta-noop-$C29.md"
-verdict "$ROOT29" J "**GO** for head \`$B29\`." HIMMEL-1-judge-J-b
+verdict "$ROOT29" J "**GO** for head \`$B29\`." $KP-1-judge-J-b
 check "8732-e0: a real GO of J at B is written" "$(go29 "$B29")" "0:go"
-verdict "$ROOT29" K "**NO-GO** for head \`$B29\`." HIMMEL-1-judge-K
+verdict "$ROOT29" K "**NO-GO** for head \`$B29\`." $KP-1-judge-K
 check "8732-e: a real GO of J at B with K's NO-GO at B is refused (exit 10, no GO)" "$(go29 "$B29")" "10:none"
-rm -f "$V29/J/HIMMEL-1-judge-J-b.md" "$V29/K/HIMMEL-1-judge-K.md"
+rm -f "$V29/J/$KP-1-judge-J-b.md" "$V29/K/$KP-1-judge-K.md"
 VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
-VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
+VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." $KP-1-judge-K
 # shellcheck disable=SC2016  # the backticks are literal verdict-line text
-VEXTRA=$'**GO** for head `'"$B29"$'`.\n' verdict "$ROOT29" J "**GO** for head \`$S29\`." HIMMEL-1-judge-J-s
+VEXTRA=$'**GO** for head `'"$B29"$'`.\n' verdict "$ROOT29" J "**GO** for head \`$S29\`." $KP-1-judge-J-s
 check "8732-h: a J record at another head whose body quotes the GO line for B leaves B a no-op, and K's NO-GO at A vetoes it (exit 10, no GO)" "$(go29 "$B29")" "10:none"
-rm -f "$V29/J/HIMMEL-1-judge-J-s.md" "$V29/K/HIMMEL-1-judge-K.md" "$V29/J/delta-noop-$B29.md"
+rm -f "$V29/J/$KP-1-judge-J-s.md" "$V29/K/$KP-1-judge-K.md" "$V29/J/delta-noop-$B29.md"
 T1_29=2026-11-01T00:00:00Z T2_29=2026-11-02T00:00:00Z T3_29=2026-11-03T00:00:00Z
 VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
-VWRITTEN=$T2_29 verdict "$ROOT29" J "**GO** for head \`$A29\`." HIMMEL-1-judge-J-t2
-VWRITTEN=$T1_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
+VWRITTEN=$T2_29 verdict "$ROOT29" J "**GO** for head \`$A29\`." $KP-1-judge-J-t2
+VWRITTEN=$T1_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." $KP-1-judge-K
 check "9845-a: a NO-GO at the root older than the newest real GO at it no longer vetoes the no-op GO" "$(go29 "$B29")" "0:go"
-VWRITTEN=$T3_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
+VWRITTEN=$T3_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." $KP-1-judge-K
 check "9845-b: a NO-GO at the root newer than the real GO still vetoes (exit 10, no GO)" "$(go29 "$B29")" "10:none"
-VWRITTEN=$T2_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
+VWRITTEN=$T2_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." $KP-1-judge-K
 check "9845-c: a NO-GO written at the same second as the real GO still vetoes (exit 10, no GO)" "$(go29 "$B29")" "10:none"
-VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
+VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." $KP-1-judge-K
 check "9845-d: a NO-GO with no written-at stamp still vetoes (exit 10, no GO)" "$(go29 "$B29")" "10:none"
-rm -f "$V29/K/HIMMEL-1-judge-K.md" "$V29/J/HIMMEL-1-judge-J-t2.md"
+rm -f "$V29/K/$KP-1-judge-K.md" "$V29/J/$KP-1-judge-J-t2.md"
 # shellcheck disable=SC2016  # the backticks are literal verdict-line text
 printf '# VERDICT J - judge\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head `%s`.\n\nbranch: fix/x\nmodel: claude-opus-5-5\neffort: high\n\nbody\n' "$T1_29" "$A29" > "$V29/J/branch-go.md"
 vsign J "$V29/J/branch-go.md"
 # shellcheck disable=SC2016  # the backticks are literal verdict-line text
 printf '# VERDICT J - bind-pr93-%s\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 93\nbranch: fix/x\nmodel: claude-opus-5-5\neffort: high\nbound-from: branch-go.md\n\nbody\n' "$A29" "$T3_29" "$A29" > "$V29/J/bind-pr93-$A29.md"
 vsign J "$V29/J/bind-pr93-$A29.md"
-VWRITTEN=$T2_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
+VWRITTEN=$T2_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." $KP-1-judge-K
 check "9845-h: a bound record stamped after K's NO-GO does not outrank it (exit 10, no GO)" "$(go29 "$B29")" "10:none"
-rm -f "$V29/K/HIMMEL-1-judge-K.md" "$V29/J/branch-go.md" "$V29/J/bind-pr93-$A29.md"
+rm -f "$V29/K/$KP-1-judge-K.md" "$V29/J/branch-go.md" "$V29/J/bind-pr93-$A29.md"
 VEXTRA=$'delta: no-op\ndelta-judged: '"$P29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$A29\`." "delta-noop-$A29"
-VWRITTEN=$T2_29 verdict "$ROOT29" J "**GO** for head \`$P29\`." HIMMEL-1-judge-J-p
-VWRITTEN=$T1_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
+VWRITTEN=$T2_29 verdict "$ROOT29" J "**GO** for head \`$P29\`." $KP-1-judge-J-p
+VWRITTEN=$T1_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." $KP-1-judge-K
 VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 check "9845-e: a NO-GO at a hop below the root is never outranked by the root's GO (exit 10, no GO)" "$(go29 "$B29")" "10:none"
-rm -f "$V29/K/HIMMEL-1-judge-K.md" "$V29/J/HIMMEL-1-judge-J-p.md" "$V29/J/delta-noop-$A29.md" "$V29/J/delta-noop-$B29.md"
+rm -f "$V29/K/$KP-1-judge-K.md" "$V29/J/$KP-1-judge-J-p.md" "$V29/J/delta-noop-$A29.md" "$V29/J/delta-noop-$B29.md"
 mkdir -p "$V29/Q"
 go29q() {
   local r=0
@@ -950,7 +951,7 @@ VPR=
 
 cd "$READY_REPO" || { echo "FAIL: cd $READY_REPO" >&2; exit 1; }
 ROOT30="$tmp/root30"; mkdir -p "$ROOT30"
-KEYED30='fix(x): [HIMMEL-1] a partial change'
+KEYED30='fix(x): ['"$KP"'-1] a partial change'
 go30() {
     local title="$1" body="$2"; shift 2
     if [ "$body" = "-" ]; then
@@ -1155,7 +1156,7 @@ done
 
 unset CENSUS33_SLEEP CENSUS33_RC CENSUS33 BUS33_MODE BUS33_TOK BUS_NAME33 SCRIPT33
 TOK33=CJ-N1-b07851f7; BTOK33=CJ-N1-aaaa1111; H833="${SHA:0:8}"
-STEM33=HIMMEL-1-N1-go-s1-2026-11-26; STEM33B=HIMMEL-1-N1b-go-s1-2026-11-26; STEM33N2=HIMMEL-2-N2-go-s1-2026-11-26
+STEM33=$KP-1-N1-go-s1-2026-11-26; STEM33B=$KP-1-N1b-go-s1-2026-11-26; STEM33N2=$KP-2-N2-go-s1-2026-11-26
 ANCHOR33="$(cd "$HERE/../../.." && pwd)"
 mkdir -p "$D33/bin" "$D33/fx"
 W33="$D33/fx/$STEM33.md"; W33N2="$D33/fx/$STEM33N2.md"; C33="$D33/fx/chief-33.md"

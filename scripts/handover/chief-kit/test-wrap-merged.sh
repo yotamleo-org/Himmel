@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # shellcheck disable=SC2015,SC2016  # SC2016: the case-12 stubs are written with literal $ for the stub to expand; SC2015: A && B || C is intentional in check()/the final line, as in test-append-results.sh
 # scripts/handover/chief-kit/test-wrap-merged.sh - suite for wrap-merged.sh
 # the one-call MERGED + WRAPPED for a worker. Hermetic: gh, git,
@@ -24,6 +25,7 @@
 #  13. board failure -> rc 7;  14. append failure -> rc 6, the board still re-rendered
 #
 # Platform guard: Linux bash 3.2+ (fleet-manifest.sh needs flock + jq).
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -77,8 +79,9 @@ echo "jira $*" >> "$WM_CALLS"
 echo "pk=${JIRA_PROJECT_KEY:-} $1" >> "$WM_CALLS.pk"
 [ "$1" != versions ] || { printf 'v1.0.1\tfalse\t2026-12-01\n'; exit 0; }
 [ "$1" != mirror ] || exit "${WM_MIRROR_RC:-0}"
-printf 'HIMMEL-5594\tTask\tIn Review\ttitle\n'
+printf '@@KP@@-5594\tTask\tIn Review\ttitle\n'
 EOF
+sed -i.kpbak "s/@@KP@@/$KP/g" "$W/bin/jira"; rm -f "$W/bin/jira".kpbak  # prim-ok: test fixture placeholder fill
 chmod +x "$W"/bin/*
 
 export WM_GH="$W/bin/gh" WM_CLOSE="$W/bin/close" WM_GIT="$W/bin/git" WM_BOARD="$W/bin/board" WM_JIRA="$W/bin/jira"
@@ -96,7 +99,7 @@ fixture() {
     : > "$WM_CALLS"
     CHIEF="$W/2026-roadmap-chief.md"
     MANIFEST="$W/2026-roadmap-chief.fleet.json"
-    WORKER="$W/HIMMEL-5594-N2034-wrap-merged-2026-10-14.md"
+    WORKER="$W/$KP-5594-N2034-wrap-merged-2026-10-14.md"
     rm -f "$MANIFEST" "$MANIFEST.lock"
     printf '# chief\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE chief\n' > "$CHIEF"
     printf '# worker\nRETASK token x\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE x\n- 10:30 READY 777 %s GREEN\n- 10:40 WRAPPED\n' "$HEAD_OID" > "$WORKER"
@@ -123,7 +126,7 @@ bullet="$(tail -n 1 "$CHIEF")"
 contains "2: bullet records mergeCommit.oid[0:8]" "$bullet" "MERGED #777 → abcdef01"
 lacks "2: bullet never carries the head oid" "$bullet" "11111111"
 contains "2: bullet names label + ticket status" "$bullet" "N2034"
-contains "2: bullet names ticket status" "$bullet" "HIMMEL-5594 In Review"
+contains "2: bullet names ticket status" "$bullet" "$KP-5594 In Review"
 contains "2: bullet says window closed" "$bullet" "WRAPPED, window closed."
 lacks "2: bullet has no >" "$bullet" ">"
 lacks "2: Jira never transitioned" "$calls" "jira transition"
@@ -262,11 +265,11 @@ if command -v python3 >/dev/null 2>&1; then
     printf '%s\n' '{"main_sha_at_build":"abcdef123456"}' > "$TPLAN/stage3/meta.json"
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements load_features load_misc load_audit load_total est_legs \
         v1.0.1 0.1 0 0 0 0 0.1 1 > "$TPLAN/stage3/versions.tsv"
-    printf '%s\t%s\t%s\t%s\n' key version layer effort_mid HIMMEL-1 v1.0.1 bugs 1 > "$TPLAN/stage3/placement.tsv"
+    printf '%s\t%s\t%s\t%s\n' key version layer effort_mid $KP-1 v1.0.1 bugs 1 > "$TPLAN/stage3/placement.tsv"
     printf '%s\t%s\t%s\n' key close_flag close_evidence > "$TPLAN/stage3/closures.tsv"
     printf '%s\t%s\n' key reason > "$TPLAN/stage3/unplaced.tsv"
-    printf '%s\t%s\n' key theme HIMMEL-1 tooling > "$TPLAN/stage1/C01.tsv"
-    printf '%s\n' '---' 'key: "HIMMEL-1"' 'updated: "2026-09-30T11:30:00.000+0000"' 'statusCategory: "Done"' 'fixVersions: ["v1.0.1"]' 'type: "Bug"' '---' '# HIMMEL-1: a planned bug' > "$TMIR/HIMMEL-1.md"
+    printf '%s\t%s\n' key theme $KP-1 tooling > "$TPLAN/stage1/C01.tsv"
+    printf '%s\n' '---' 'key: "'"$KP"'-1"' 'updated: "2026-09-30T11:30:00.000+0000"' 'statusCategory: "Done"' 'fixVersions: ["v1.0.1"]' 'type: "Bug"' '---' '# '"$KP"'-1: a planned bug' > "$TMIR/$KP-1.md"
     export TICK_TRACKER_MIRROR_DIR="$TMIR" TRACKER_HANDOVERS_DIR="$TR/luna/handovers/tester/himmel"
     tracker_fixture() {
         fixture
@@ -328,9 +331,9 @@ if command -v python3 >/dev/null 2>&1; then
     tracker_fixture
     run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
     contains "18: a chief with no tracker: line prints tracker=skip" "$out" "tracker=skip"
-    printf '%s\n' '---' 'key: "HIMMEL-2"' 'updated: "2026-09-30T11:30:00.000+0000"' 'statusCategory: "To Do"' 'status: "To Do"' 'fixVersions: ["v1.1.3"]' 'type: "Bug"' '---' '# HIMMEL-2: an open ticket' > "$TMIR/HIMMEL-2.md"
-    printf '%s\n' '---' 'key: "HIMMEL-3"' 'updated: "2026-09-30T11:30:00.000+0000"' 'statusCategory: "Done"' 'status: "Done"' 'fixVersions: ["v1.1.3"]' 'type: "Bug"' '---' '# HIMMEL-3: a finished ticket' > "$TMIR/HIMMEL-3.md"
-    printf '%s\n' '---' 'key: "HIMMEL-40"' 'updated: "2026-09-30T11:30:00.000+0000"' 'statusCategory: "To Do"' 'status: "To Do"' 'fixVersions: ["v1.1.3"]' 'type: "Bug"' '---' '# HIMMEL-40: a grouped ticket' > "$TMIR/HIMMEL-40.md"
+    printf '%s\n' '---' 'key: "'"$KP"'-2"' 'updated: "2026-09-30T11:30:00.000+0000"' 'statusCategory: "To Do"' 'status: "To Do"' 'fixVersions: ["v1.1.3"]' 'type: "Bug"' '---' '# '"$KP"'-2: an open ticket' > "$TMIR/$KP-2.md"
+    printf '%s\n' '---' 'key: "'"$KP"'-3"' 'updated: "2026-09-30T11:30:00.000+0000"' 'statusCategory: "Done"' 'status: "Done"' 'fixVersions: ["v1.1.3"]' 'type: "Bug"' '---' '# '"$KP"'-3: a finished ticket' > "$TMIR/$KP-3.md"
+    printf '%s\n' '---' 'key: "'"$KP"'-40"' 'updated: "2026-09-30T11:30:00.000+0000"' 'statusCategory: "To Do"' 'status: "To Do"' 'fixVersions: ["v1.1.3"]' 'type: "Bug"' '---' '# '"$KP"'-40: a grouped ticket' > "$TMIR/$KP-40.md"
     mkdir -p "$W/specs/plans"
     printf '%s\n' '`priority:` line for the console:' '' '40 | 2 | rest of v1.1.3' > "$W/specs/plans/v1.1.3-approved-plan.md"
     printf '%s\n' '`priority:` line for the console:' '' '3 | 40 | x' > "$W/specs/plans/v1.1.4-approved-plan.md"
@@ -344,19 +347,19 @@ if command -v python3 >/dev/null 2>&1; then
     run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
     contains "19: a wrap renders the remaining board, remaining=CHANGED" "$out" "remaining=CHANGED"
     contains "19: the plan is the one named for the version, not the newest of another" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "## rest of version (2)"
-    contains "19: the dated plan wins over the undated one" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" $'## rest of version (2)\n- HIMMEL-2 [To Do] an open ticket\n- HIMMEL-40 '
-    contains "19: the board lists the open ticket" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "HIMMEL-2 [To Do] an open ticket"
-    lacks "19: the board has no Done ticket" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "HIMMEL-3"
+    contains "19: the dated plan wins over the undated one" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" $'## rest of version (2)\n- '"$KP"'-2 [To Do] an open ticket\n- '"$KP"'-40 '
+    contains "19: the board lists the open ticket" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "$KP-2 [To Do] an open ticket"
+    lacks "19: the board has no Done ticket" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "$KP-3"
 
     remaining_fixture 'https://claude.ai/artifact/x'
     run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
     contains "20: a second wrap over unchanged tickets is remaining=UNCHANGED" "$out" "remaining=UNCHANGED"
 
-    printf '%s\n' '---' 'key: "HIMMEL-2"' 'updated: "2026-09-30T12:30:00.000+0000"' 'statusCategory: "Done"' 'status: "Done"' 'fixVersions: ["v1.1.3"]' 'type: "Bug"' '---' '# HIMMEL-2: an open ticket' > "$TMIR/HIMMEL-2.md"
+    printf '%s\n' '---' 'key: "'"$KP"'-2"' 'updated: "2026-09-30T12:30:00.000+0000"' 'statusCategory: "Done"' 'status: "Done"' 'fixVersions: ["v1.1.3"]' 'type: "Bug"' '---' '# '"$KP"'-2: an open ticket' > "$TMIR/$KP-2.md"
     remaining_fixture 'https://claude.ai/artifact/x'
     run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
     contains "21: a ticket that went Done drops off the board, remaining=CHANGED" "$out" "remaining=CHANGED"
-    lacks "21: the finished ticket is gone from the file" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "HIMMEL-2"
+    lacks "21: the finished ticket is gone from the file" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "$KP-2"
 
     remaining_fixture
     run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
@@ -444,9 +447,9 @@ contains "25: the refresh is asked with the chief doc" "$calls" "focus --doc $CH
 check "25: rc 0" "$rc" 0
 fixture
 printf 'focus-version: v1.1.3\n' >> "$CHIEF"
-printf 'UNOWNED HIMMEL-1 x | writer=- | fix=y\nsdrift=1:0a1b2c3d\n' > "$W/focus-drift.txt"
+printf 'UNOWNED '"$KP"'-1 x | writer=- | fix=y\nsdrift=1:0a1b2c3d\n' > "$W/focus-drift.txt"
 WM_FOCUS_OUT="focus=ok" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
-contains "25b: a good refresh prints its drift rows" "$out" "drift: UNOWNED HIMMEL-1 x | writer=- | fix=y"
+contains "25b: a good refresh prints its drift rows" "$out" "drift: UNOWNED $KP-1 x | writer=- | fix=y"
 contains "25b: and its drift line" "$out" "drift: sdrift=1:0a1b2c3d"
 WM_FOCUS_OUT="focus=FAILED:drift:budget" WM_FOCUS_RC=1 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 contains "25b: a failed drift stage is printed with its reason" "$out" "focus=FAILED:drift:budget"

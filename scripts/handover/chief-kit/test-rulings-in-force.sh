@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # test-rulings-in-force.sh — rulings-in-force.sh records rulings in a ledger and renders
 # only the rulings in force into a Current direction block, never dropping a ruling the
 # ledger does not hold. Fixtures are synthetic text in the live block's shapes, in a temp
 # bucket.
 #
 # Platform guard: bash 3.2+ and python3; same scope as chief.sh.
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -339,22 +341,22 @@ same "template: compaction recovery reads the companions only while a line sits 
 R="$W/retire"; RD="$R/specs/decisions"; mkdir -p "$RD"
 for n in 971 972 973 974 975 976 977 980 981 982 984 985 986 987 988; do printf 'OPERATOR words of ruling %s.\n' "$n" > "$RD/verbatim-decision-$n-operator-11-12-ZK.txt"; done
 rr() { bash "$SUT" record --bucket "$R" --id "$1" --status "${2:-in-force}" --date 2026-11-12 --line "$3" --path "specs/decisions/verbatim-decision-$1-operator-11-12-ZK.txt" "${@:4}" >/dev/null 2>&1; }
-rr 971 in-force 'only key HIMMEL-9001 is closed'
-rr 972 in-force 'key HIMMEL-9002 is still open'
-rr 973 in-force 'keys HIMMEL-9001 and HIMMEL-9002, one still open'
+rr 971 in-force 'only key '"$KP"'-9001 is closed'
+rr 972 in-force 'key '"$KP"'-9002 is still open'
+rr 973 in-force 'keys '"$KP"'-9001 and '"$KP"'-9002, one still open'
 rr 974 in-force 'a ruling that names no ticket'
 rr 975 in-force 'the golf rule, later replaced'
 rr 976 in-force 'the golf rule again, replaced by a later ruling'
 rr 977 in-force 'the hotel rule replaces decision 975 and decision 976'
-rr 980 in-force 'first of three on HIMMEL-9100' --topic ninek
-rr 981 in-force 'second of three on HIMMEL-9100' --topic ninek
-rr 982 in-force 'third of three on HIMMEL-9100' --topic ninek
+rr 980 in-force 'first of three on '"$KP"'-9100' --topic ninek
+rr 981 in-force 'second of three on '"$KP"'-9100' --topic ninek
+rr 982 in-force 'third of three on '"$KP"'-9100' --topic ninek
 rr 984 in-force 'fnord one, no ticket key' --topic fnord
 rr 985 in-force 'fnord two, no ticket key' --topic fnord
-rr 986 in-force 'a lone ruling on HIMMEL-9200'
-rr 987 in-force 'a second ruling on HIMMEL-9200, another scope'
+rr 986 in-force 'a lone ruling on '"$KP"'-9200'
+rr 987 in-force 'a second ruling on '"$KP"'-9200, another scope'
 rr 988 in-force 'the india rule never replaces decision 974'
-printf '# closed tickets\nHIMMEL-9001\n' > "$RD/closed-keys.txt"
+printf '# closed tickets\n'"$KP"'-9001\n' > "$RD/closed-keys.txt"
 kk=HIMMEL
 rptr='Full original text of every ruling below, byte for byte, is in 1 file under the bucket (specs/decisions/chief-direction-2026-11-11-p1.md). READ ALL OF THEM in your first turn.'
 rblk="$rptr
@@ -391,14 +393,14 @@ same "retire and fold: the ledger is not rewritten" "$(wc -l < "$RD/rulings-in-f
 V="$W/window"; VD="$V/specs/decisions"; mkdir -p "$VD"
 for n in 991 992 993 994 995 996 997; do printf 'OPERATOR words of ruling %s.\n' "$n" > "$VD/verbatim-decision-$n-x.txt"; done
 vr() { bash "$SUT" record --bucket "$V" --id "$1" --status in-force --date "$2" --line "$3" --path "specs/decisions/verbatim-decision-$1-x.txt" "${@:4}" >/dev/null 2>&1; }
-vr 991 2026-11-24 'recent ruling on open HIMMEL-9300'
+vr 991 2026-11-24 'recent ruling on open '"$KP"'-9300'
 vr 992 2026-11-18 'ruling on the first day of the window'
 vr 993 2026-11-10 'older ruling with no topic'
 vr 994 2026-11-05 'older ruling one on a topic' --topic wintopic
 vr 995 2026-11-05 'older ruling two on a topic' --topic wintopic
-vr 996 2026-11-24 'recent ruling whose only key HIMMEL-9001 is closed'
+vr 996 2026-11-24 'recent ruling whose only key '"$KP"'-9001 is closed'
 vr 997 2026-11-17 'ruling one day before the window'
-printf 'HIMMEL-9001\n' > "$VD/closed-keys.txt"
+printf ''"$KP"'-9001\n' > "$VD/closed-keys.txt"
 wrender() { printf '%s\n' "$1" | RULINGS_IN_FORCE_TODAY=2026-11-25 bash "$SUT" render --bucket "$V" "${@:2}"; }
 wchk() { printf '%s\n' "$1" | RULINGS_IN_FORCE_TODAY=2026-11-25 bash "$SUT" check --bucket "$V" "${@:2}"; }
 wptr='Full original text of every ruling below, byte for byte, is in 0 files under the bucket ().'
