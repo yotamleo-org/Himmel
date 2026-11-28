@@ -76,7 +76,7 @@ check "a shift only the backfill file holds is listed first, its null fields as 
 check "a schema 1 row beside schema 2 rows still reads" "$(printf '%s\n' "$out" | grep -c '^shift P0 workers 10.0 hours 1.00 start 100000 end 300000 per-worker-hour 20000 reason fill$')" "1"
 check "the backfill-only row is left out of the pooled figures" "$(printf '%s\n' "$out" | grep -c '^shifts 3 of 4,')" "1"
 rc=0; python3 "$R" "$J/chief-load.jsonl" --last 10 > "$tmp/by-file.out" 2>/dev/null || rc=$?
-check "naming the live file reads the backfill file beside it" "$(grep -c '^shift B0 ' "$tmp/by-file.out")" "1"
+check "naming the live file reads the backfill file beside it, with the same report as the directory form (exit 0)" "$rc $(cmp -s "$tmp/by-file.out" <(printf '%s\n' "$out") && echo same || echo differs)" "0 same"
 mkdir -p "$tmp/only-backfill"; cp "$J/chief-load-backfill.jsonl" "$tmp/only-backfill/"
 rc=0; python3 "$R" "$tmp/only-backfill" >/dev/null 2>&1 || rc=$?
 check "a bucket holding only the backfill file reads (no usable row: exit 3, not 2)" "$rc" "3"

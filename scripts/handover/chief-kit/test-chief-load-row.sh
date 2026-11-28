@@ -113,10 +113,15 @@ fx() {
     asst 00:20:10 a12 Bash '{"command":"echo a"}'
     asst 00:20:20 a13 Bash '{"command":"echo b"}'
 }
+bad_writes=""
+nw() {
+    local s="$1"; shift
+    CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$s" bash "$W" "$@" >/dev/null 2>&1 || bad_writes="$bad_writes $s"
+}
 N="$tmp/cfg-n"; mkdir -p "$N/projects/p"; NB="$tmp/bucket-n"; mkdir -p "$NB"; nrec="$NB/chief-load.jsonl"
 sidn=11754aaa-0000-4000-8000-000000000001; sido=11754aaa-0000-4000-8000-000000000002
 sid=$sidn; fx S-N1 > "$N/projects/p/$sidn.jsonl"
-CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidn" bash "$W" --bucket "$NB" --shift S-N1 --next-shift S-N2 --workers-end 3 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
+nw $sidn --bucket "$NB" --shift S-N1 --next-shift S-N2 --workers-end 3 --rulings 0 --spans-unknown 0
 check "schema 2 with every field in the row" "$(jq -r '"\(.schema) \(has("wakes_by_kind")) \(has("boot_calls")) \(has("prev_tail_calls")) \(has("ready_to_go_min")) \(has("go_to_merge_min")) \(has("go_owed_lines")) \(has("milestone_msgs")) \(has("judge_prep_calls"))"' "$nrec")" "2 true true true true true true true true"
 check "wakes_by_kind counts two WAKE tick (a read output file, a Monitor event) and one WAKE chief-duty, a repeat read of one wake once" "$(jq -c '.wakes_by_kind' "$nrec")" '{"tick":2,"chief-duty":1}'
 check "boot_calls counts the main-loop calls up to and including the first waiter arm" "$(jq -r '.boot_calls' "$nrec")" "2"
@@ -127,11 +132,11 @@ check "go_owed_lines counts the DUTY go-owed lines of the waiter reads" "$(jq -r
 check "milestone_msgs counts worker messages that start with a milestone marker" "$(jq -r '.milestone_msgs' "$nrec")" "4"
 check "judge_prep_calls counts the chief calls between the request and its dispatch" "$(jq -r '.judge_prep_calls' "$nrec")" "3"
 sid=$sido; fx S-N2 > "$N/projects/p/$sido.jsonl"
-CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sido" bash "$W" --bucket "$NB" --shift S-N2 --next-shift S-N3 --workers-end 3 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
+nw $sido --bucket "$NB" --shift S-N2 --next-shift S-N3 --workers-end 3 --rulings 0 --spans-unknown 0
 check "prev_tail_calls is the predecessor transcript's calls after its chief.sh next" "$(tail -n 1 "$nrec" | jq -r '"\(.shift) \(.prev_tail_calls)"')" "S-N2 2"
 rm "$N/projects/p/$sido.jsonl" "$N/projects/p/$sidn.jsonl"
 sidp=11754aaa-0000-4000-8000-000000000003; sid=$sidp; fx S-N3 > "$N/projects/p/$sidp.jsonl"
-CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidp" bash "$W" --bucket "$NB" --shift S-N3 --next-shift S-N4 --workers-end 3 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
+nw $sidp --bucket "$NB" --shift S-N3 --next-shift S-N4 --workers-end 3 --rulings 0 --spans-unknown 0
 check "prev_tail_calls is null when the predecessor's transcript cannot be found" "$(tail -n 1 "$nrec" | jq -r '"\(.shift) \(.prev_tail_calls)"')" "S-N3 null"
 check "a transcript with no waiter arm, no next and no events gives null counts, not zero guesses" "$(rm "$N/projects/p/$sidp.jsonl"; printf '{"type":"custom-title","customTitle":"S-N4","sessionId":"%s"}\n' "$sidp" > "$N/projects/p/$sidp.jsonl"; asst 00:00:00 z1 Bash '{"command":"ls"}' >> "$N/projects/p/$sidp.jsonl"; CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidp" bash "$W" --bucket "$NB" --shift S-N4 --next-shift S-N5 --workers-end 3 --rulings 0 --spans-unknown 0 >/dev/null 2>&1; tail -n 1 "$nrec" | jq -r '"\(.wakes_by_kind) \(.boot_calls) \(.ready_to_go_min) \(.judge_prep_calls) \(.milestone_msgs) \(.go_owed_lines)"')" "{} null null null 0 0"
 
@@ -150,7 +155,7 @@ sidw=11754aaa-0000-4000-8000-000000000004; sid=$sidw
     res 00:05:00 q3 $'11:absorbed since last wake: wraps=1 (N11272) merged=1 (#8)'
 } > "$N/projects/p/$sidw.jsonl"
 NW="$tmp/bucket-w"; mkdir -p "$NW"
-CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidw" bash "$W" --bucket "$NW" --shift S-W --next-shift S-X --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
+nw $sidw --bucket "$NW" --shift S-W --next-shift S-X --workers-end 1 --rulings 0 --spans-unknown 0
 check "READY from WAKE worker-ready pr=7 and WAKE ready 8 lines, GO from a 'EL GO PR 7 at' send and a go.sh call (auto-go.sh is not one), merge from a merged=1 (#8) line; each WAKE kind counted" "$(jq -c '[.ready_to_go_min, .go_to_merge_min, .wakes_by_kind]' "$NW/chief-load.jsonl")" '[1.5,2,{"worker-ready":1,"ready":1}]'
 
 sidd=11754aaa-0000-4000-8000-000000000005; sid=$sidd
@@ -171,12 +176,17 @@ sidd=11754aaa-0000-4000-8000-000000000005; sid=$sidd
     asst 00:02:00 d6 Bash "{\"command\":\"bash /k/auto-go.sh 9 1111111 && bash /k/go.sh 8 $sha\"}"
 } > "$N/projects/p/$sidd.jsonl"
 ND="$tmp/bucket-d"; mkdir -p "$ND"
-CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidd" bash "$W" --bucket "$ND" --shift S-D1 --next-shift S-D2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
+nw $sidd --bucket "$ND" --shift S-D1 --next-shift S-D2 --workers-end 1 --rulings 0 --spans-unknown 0
 check "a WAKE line counts once per waiter output file (two files, one text: two; a reread after another turn: not again; a .output outside tasks/ is no waiter output)" "$(jq -c '.wakes_by_kind' "$ND/chief-load.jsonl")" '{"tick":2}'
 check "a go.sh call chained after auto-go.sh is the GO of its own PR" "$(jq -r '.ready_to_go_min' "$ND/chief-load.jsonl")" "1.5"
 check "the fixture puts a FIFO named like a transcript under projects" "$(mkfifo "$N/projects/p/fifo.jsonl" && echo made)" "made"
-rc=0; CLAUDE_CONFIG_DIR="$N" timeout 30 bash "$W" --bucket "$ND" --shift S-D2 --next-shift S-D3 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1 || rc=$?
+to="$(command -v timeout || command -v gtimeout || true)"
+if [ -z "$to" ]; then
+    echo "skip - a FIFO named like a transcript does not block the predecessor search: neither timeout nor gtimeout exists on this host"
+else
+rc=0; CLAUDE_CONFIG_DIR="$N" "$to" 30 bash "$W" --bucket "$ND" --shift S-D2 --next-shift S-D3 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1 || rc=$?
 check "a FIFO named like a transcript under projects does not block the predecessor search" "$rc $(tail -n 1 "$ND/chief-load.jsonl" | jq -r '"\(.shift) \(.prev_tail_calls)"')" "0 S-D2 null"
+fi
 rm "$N/projects/p/fifo.jsonl"
 
 side=11754aaa-0000-4000-8000-000000000006; sid=$side
@@ -195,7 +205,7 @@ side=11754aaa-0000-4000-8000-000000000006; sid=$side
     res 00:00:51 f5 "WAKE bak x"
 } > "$N/projects/p/$side.jsonl"
 NE="$tmp/bucket-e"; mkdir -p "$NE"
-CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$side" bash "$W" --bucket "$NE" --shift S-E1 --next-shift S-E2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
+nw $side --bucket "$NE" --shift S-E1 --next-shift S-E2 --workers-end 1 --rulings 0 --spans-unknown 0
 check "a line a single-file read gave is not counted again by a later read of that file with another; the same id in two directories is two files; a name that only starts like an output file is none" "$(jq -c '.wakes_by_kind' "$NE/chief-load.jsonl")" '{"tick":2,"doctor":2}'
 
 check "wakes_read counts the waiter wakes whose output was read, against wakes_waiter" "$(jq -r '"\(.wakes_read) \(.wakes_waiter)"' "$nrec" | head -n 1)" "3 3"
@@ -207,7 +217,7 @@ sidu=11754aaa-0000-4000-8000-000000000007; sid=$sidu
     nf 00:02:00 b2 tw1
 } > "$N/projects/p/$sidu.jsonl"
 NU="$tmp/bucket-u"; mkdir -p "$NU"
-CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidu" bash "$W" --bucket "$NU" --shift S-U1 --next-shift S-U2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
+nw $sidu --bucket "$NU" --shift S-U1 --next-shift S-U2 --workers-end 1 --rulings 0 --spans-unknown 0
 check "waiter wakes with no WAKE line seen leave the floor fields null, not a measured zero, and wakes_read says none was read" "$(jq -c '[.wakes_waiter, .wakes_read, .wakes_by_kind, .go_owed_lines]' "$NU/chief-load.jsonl")" '[2,0,null,null]'
 
 sidv=11754aaa-0000-4000-8000-000000000008; sid=$sidv
@@ -220,7 +230,7 @@ sidv=11754aaa-0000-4000-8000-000000000008; sid=$sidv
     nf 00:01:00 b1 tw1
 } > "$N/projects/p/$sidv.jsonl"
 NV="$tmp/bucket-v"; mkdir -p "$NV"
-CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidv" bash "$W" --bucket "$NV" --shift S-V1 --next-shift S-V2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
+nw $sidv --bucket "$NV" --shift S-V1 --next-shift S-V2 --workers-end 1 --rulings 0 --spans-unknown 0
 check "a WAKE line read outside a waiter turn, with the waiter wakes unread, leaves the floor fields null as wakes_read 0 says" "$(jq -c '[.wakes_waiter, .wakes_read, .wakes_by_kind, .go_owed_lines]' "$NV/chief-load.jsonl")" '[1,0,null,null]'
 
 sidx=11754aaa-0000-4000-8000-000000000009; sid=$sidx
@@ -235,7 +245,7 @@ sidx=11754aaa-0000-4000-8000-000000000009; sid=$sidx
     res 00:02:11 h2 "WAKE tick changed=a"
 } > "$N/projects/p/$sidx.jsonl"
 NX="$tmp/bucket-x"; mkdir -p "$NX"
-CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidx" bash "$W" --bucket "$NX" --shift S-X1 --next-shift S-X2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
+nw $sidx --bucket "$NX" --shift S-X1 --next-shift S-X2 --workers-end 1 --rulings 0 --spans-unknown 0
 check "a reread of an older wake's output does not make the newer wake read" "$(jq -c '[.wakes_waiter, .wakes_read, .wakes_by_kind]' "$NX/chief-load.jsonl")" '[2,1,{"tick":1}]'
 
 sidy=11754aaa-0000-4000-8000-00000000000a; sid=$sidy
@@ -250,7 +260,7 @@ sidy=11754aaa-0000-4000-8000-00000000000a; sid=$sidy
     res 00:02:11 k2 $'WAKE tick changed=a\nWAKE tick changed=b'
 } > "$N/projects/p/$sidy.jsonl"
 NY="$tmp/bucket-y"; mkdir -p "$NY"
-CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidy" bash "$W" --bucket "$NY" --shift S-Y1 --next-shift S-Y2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
+nw $sidy --bucket "$NY" --shift S-Y1 --next-shift S-Y2 --workers-end 1 --rulings 0 --spans-unknown 0
 check "a read of an old output beside a new one credits no wake, so wakes_read stays a lower bound" "$(jq -c '[.wakes_waiter, .wakes_read, .wakes_by_kind]' "$NY/chief-load.jsonl")" '[2,1,{"tick":2}]'
 
 NF="$tmp/bucket-bf"; mkdir -p "$NF"; bf="$NF/chief-load-backfill.jsonl"
@@ -276,6 +286,7 @@ printf '{"type":"assistant","timestamp":"2026-01-01T00:00:00Z","message":{"id":"
 rc=0; bash "$W" --bucket "$NF" --backfill --transcript "$tmp/untitled.jsonl" >/dev/null 2>&1 || rc=$?
 check "a transcript with no custom title is not backfilled (exit 1, no row)" "$rc $(wc -l < "$bf" | tr -d ' ')" "1 2"
 
+check "every live writer call of the new fixtures exits 0" "${bad_writes# }" ""
 writers="$(git -C "$REPO_REAL" grep -l -F 'chief-load.jsonl' -- scripts marketplace ':!*.md' ':!*/test-*.sh' | sort | tr '\n' ' ')"
 check "no script but the writer and its reader names the record (one writer)" "$writers" \
     "scripts/handover/chief-kit/chief-load-report.py scripts/handover/chief-kit/chief-load-row.sh "
