@@ -37,11 +37,6 @@ function execGhApi(owner, repo, number) {
       const code = err.code === 'ENOENT' ? 127 : 1;
       resolve({ stdout, stderr: `${stderr}${err.message}\n`, exitCode: code });
     });
-    // Signal-killed exits arrive with code === null and a non-null signal name.
-    // Mapping null → 0 would silently hide the kill and trip downstream JSON.parse
-    // with an empty stdout (confusing "parse error"). Match init-flow / repo-context-cli
-    // pattern: synthesise exitCode 129 (signal) or 1 (unknown) and surface the
-    // signal name in stderr.
     proc.on('close', (code, signal) => {
       const exitCode = code ?? (signal ? 129 : 1);
       const finalStderr = signal ? `${stderr}gh killed by signal ${signal}\n` : stderr;
@@ -65,7 +60,6 @@ if (!owner || !repo || !number) {
   process.exit(2);
 }
 
-// Extract the review-thread nodes from a GitHub GraphQL response body.
 function parseGhNodes(raw) {
   let parsed;
   try {
@@ -82,9 +76,6 @@ function parseGhNodes(raw) {
   return nodes;
 }
 
-// Resolve thread nodes from the active forge. `--stdin-json` stays the GitHub
-// test seam. Bitbucket has no GraphQL (spec §5.3), so it routes through the
-// bitbucket CLI backend, which returns nodes already in the GraphQL node shape.
 let nodes;
 if (stdinJson) {
   nodes = parseGhNodes(await readStdin());
@@ -108,7 +99,6 @@ const data = writeThreadCache(undefined, owner, repo, Number(number), nodes);
 const total = nodes.length;
 const unresolved = nodes.filter((t) => !t.isResolved).length;
 
-// Write table to stdout (runner relays to normal.log).
 process.stdout.write(`# review threads for ${owner}/${repo}#${number}\n`);
 process.stdout.write(`prefix  state       file:line                 author              comment\n`);
 for (const [prefix, t] of Object.entries(data.threads)) {
@@ -120,5 +110,4 @@ for (const [prefix, t] of Object.entries(data.threads)) {
   process.stdout.write(`${prefix}  ${state}  ${loc} ${author}  ${body}\n`);
 }
 
-// Final line — the runner's --summary-regex picks this up.
 process.stdout.write(`threads=${total} unresolved=${unresolved}\n`);

@@ -53,12 +53,8 @@ case "$vault" in ''|/*) ;; *) vault="$PWD/${vault#./}" ;; esac
 confdir=$(_himmel_config_dir)
 conf="$confdir/himmel.conf"
 
-# link_vault — keep the tracked file in <vault>/.himmel/himmel.conf and link
-# ~/.himmel/himmel.conf to it. Safe to repeat on a correct link.
 die_create() { echo "migrate-env-config: could not create $1; nothing more was written." >&2; exit 1; }
 
-# write_door: a test on the station never writes the real himmel.conf or a real vault's .himmel.
-# Only exit 77 refuses; a missing or crashing guard lets the run through.
 write_door() {
     local rc=0
     bash "$HERE/../lib/test-run-guard" check migrate-env-config "$conf" ${vault:+"$vault"} >&2 || rc=$?
@@ -84,8 +80,6 @@ link_vault() {
     fi
 }
 
-# The profile step: <vault>/.himmel/profiles/<name>.conf beside the vault
-# link, made with the vault dir when absent. Needs --vault or an existing link.
 if [ "$profile_set" -eq 1 ]; then
     case "$profile" in ''|.*|*[!A-Za-z0-9._-]*)
         echo "migrate-env-config: --profile needs a plain name (letters, digits, . _ -), not a path." >&2
@@ -117,9 +111,6 @@ if [ -z "$envfile" ] || [ ! -f "$envfile" ]; then
     exit 0
 fi
 
-# Key names only: the text before '=' on each uncommented line.
-# The shared registry includes non-secret Jira and service identifiers, so
-# both the dry run and the copy use the same classification as load_dotenv.
 names=$(awk '{ sub(/\r$/, "") } /^[[:space:]]*#/ { next } {
     i = index($0, "="); if (i == 0) next
     k = substr($0, 1, i - 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", k)
@@ -129,7 +120,6 @@ names=$(awk '{ sub(/\r$/, "") } /^[[:space:]]*#/ { next } {
 config_keys=() policy_keys=()
 for key in $names; do
     case "$(_himmel_key_class "$key")" in
-        # Only the remaining env-only keys stay; JIRA_BASE_URL now migrates.
         config) _himmel_env_only_key "$key" || config_keys[${#config_keys[@]}]="$key" ;;
         policy) policy_keys[${#policy_keys[@]}]="$key" ;;
     esac
@@ -153,7 +143,6 @@ for key in ${config_keys[@]+"${config_keys[@]}"}; do
         continue
     fi
     write_door
-    # A last line with no newline gets one first, so the append starts a line.
     if ! { mkdir -p "$confdir" \
         && { [ ! -s "$conf" ] || [ -z "$(tail -c 1 "$conf")" ] || printf '\n' >> "$conf"; } \
         && printf '%s\n' "$line" >> "$conf"; } 2>/dev/null; then

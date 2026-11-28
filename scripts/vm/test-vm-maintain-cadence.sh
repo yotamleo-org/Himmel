@@ -129,14 +129,14 @@ fresh; out=$(cadence CRASH_PROBE_VM=vmA run --vms vmA 2>&1); rc=$?
 check "L3 a probe that crashes (rc 127, no FAILED line) is a named failure, never read as an expired login" bash -c '[ "$1" -eq 1 ] && grep -qF "CADENCE FAILED vm-maintain vmA" <<<"$2" && ! grep -qF update "$3"' _ "$rc" "$out" "$LOG"
 
 echo "== live workers =="
-fresh; out=$(cadence STUB_LIVE="slug=x__himmel__HIMMEL-1-N1-foo session=s host=h age=10s status=OK" run --vms vmA 2>&1); rc=$?
+fresh; out=$(cadence STUB_LIVE="slug=x__himmel__ACME-1-N1-foo session=s host=h age=10s status=OK" run --vms vmA 2>&1); rc=$?
 defer_check() { [ "$rc" -eq 0 ] && not_logged "update" && out_has "DEFERRED station-update" && logged "vmm begin run vmA"; }
 check "W1 a live worker defers the station update with a logged line, the VM run still happens, rc 0" defer_check
 fresh; out=$(cadence run --vms vmA 2>&1); rc=$?
 control "W1-RED the defer check fails when no worker is live" defer_check
 fresh; out=$(cadence STUB_LIVE="slug=x__himmel__HIMMEL-nextleg-1UP-roadmap-chief session=s host=h age=10s status=OK" run --vms vmA 2>&1); rc=$?
 check "W2 a held chief lock is not a worker: the update runs" logged "update"
-fresh; out=$(cadence STUB_LIVE="slug=x__himmel__HIMMEL-2-N2-old session=s host=h age=99999s status=STALE-DEAD" run --vms vmA 2>&1); rc=$?
+fresh; out=$(cadence STUB_LIVE="slug=x__himmel__ACME-2-N2-old session=s host=h age=99999s status=STALE-DEAD" run --vms vmA 2>&1); rc=$?
 check "W3 a dead lock is not a live worker: the update runs" logged "update"
 fresh; out=$(cadence CENSUS_FAIL=1 run --vms vmA 2>&1); rc=$?
 check "W4 a census that fails defers the update (fail closed)" defer_check

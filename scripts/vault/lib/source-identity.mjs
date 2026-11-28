@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 export function parseGithubSource(sourceUrl) {
   if (typeof sourceUrl !== "string") return null;
   const stripped = sourceUrl.trim().replace(/^https?:\/\/(www\.)?github\.com\//, "");
-  if (stripped === sourceUrl.trim()) return null; // not a github.com URL
+  if (stripped === sourceUrl.trim()) return null;
   const m = stripped.match(
     /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:\/(?:tree|blob)\/.*)?\/?$/
   );
@@ -82,8 +82,6 @@ const sameInstant = (a, b) => {
   return Number.isNaN(ta) || Number.isNaN(tb) ? String(a) === String(b) : ta === tb;
 };
 
-// Date.parse reads a bare "2026-09-10" as that day's 00:00:00Z, so a date-only
-// value would pass for a full timestamp; require a time component.
 const hasTime = (s) => /T\d/.test(s);
 
 /**
@@ -139,7 +137,7 @@ export function buildIdentityFields({
     ? formatDelta("stars", existingStars, newStars)
     : null;
   const pushedDelta = newPushedAtDate
-    ? formatDelta("pushed_at", existingPushedAt, newPushedAtDate, "same day, date-only") // a calendar date cannot confirm "unchanged"
+    ? formatDelta("pushed_at", existingPushedAt, newPushedAtDate, "same day, date-only")
     : null;
   const deltaParts = [starsDelta, pushedDelta].filter(Boolean);
   if (deltaParts.length > 0) {
@@ -148,8 +146,6 @@ export function buildIdentityFields({
   return fields;
 }
 
-// Frontmatter fences are matched CR-tolerantly: a CRLF note splits on "\n" into
-// lines that still end in "\r", and must not be mistaken for a fence-less note.
 const isFence = (line) => line !== undefined && line.replace(/\r$/, "") === "---";
 const closingFenceIndex = (lines) => lines.findIndex((line, i) => i > 0 && isFence(line));
 
@@ -193,7 +189,7 @@ export function patchFrontmatter(content, fields) {
     throw new Error("patchFrontmatter: no closing frontmatter fence found");
   }
   const frontmatterLines = lines.slice(0, closeIdx);
-  const rest = lines.slice(closeIdx); // starts with the closing "---"
+  const rest = lines.slice(closeIdx);
 
   const existingKeys = new Set();
   for (const line of frontmatterLines) {
@@ -206,8 +202,6 @@ export function patchFrontmatter(content, fields) {
     return { content, changed: false };
   }
 
-  // Split on "\n" leaves a CRLF note's "\r" on every original line, so those
-  // round-trip untouched; the appended lines take the opening fence's ending.
   const cr = lines[0].endsWith("\r") ? "\r" : "";
   const appended = toAppend.map((f) => `${f.key}: ${yamlScalar(f.value)}${cr}`);
   const newLines = [...frontmatterLines, ...appended, ...rest];

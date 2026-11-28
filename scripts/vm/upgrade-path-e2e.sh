@@ -69,8 +69,6 @@ fi
 # shellcheck source=lib/vm-clone.sh
 . "$REPO/scripts/vm/lib/vm-clone.sh" \
   || { echo "==> REFUSING: cannot load scripts/vm/lib/vm-clone.sh; nothing was copied" >&2; exit 1; }
-# The stage reads more of the tree than the symmetry run: the installers, the update
-# script, doctor, the lane canary and the jira CLI sources it rebuilds.
 STAGE_PATHS=(scripts docs/setup marketplace/plugins/claude-hud/config/himmel-config.json .nvmrc)
 vm_stage_tree "$REPO" "$REMOTE_DIR" ssh_vm "ssh $SSH_OPTS" "$HOSTSPEC" "${STAGE_PATHS[@]}" || exit 1
 

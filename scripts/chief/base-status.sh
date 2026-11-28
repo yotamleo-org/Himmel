@@ -67,18 +67,6 @@ if [ "$#" -eq 0 ]; then
     exit 1
 fi
 
-# Strip a trailing slash from every fence arg — _touches_fence matches `.path == $f` or
-# `startswith($f + "/")`; a caller-supplied "scripts/hooks/" (trailing
-# slash, a natural way to spell a directory) would match NEITHER
-# ("scripts/hooks/" != "scripts/hooks", and startswith("scripts/hooks//")
-# never matches a real single-slash path) and silently certify everything
-# under it clean. Word-split rebuild (fence paths carry no spaces, same
-# assumption arm-resume.sh's own space-separated fence: forwarding makes).
-#
-# Likewise strip a leading ./: gh lists paths without one, so
-# "./scripts/hooks" would match nothing. A bare "." (or "./", or empty after
-# stripping) is the repo root — normalized to "." which _touches_fence
-# treats as matching every path.
 _fence_args=""
 for _f in "$@"; do
     _f="${_f%/}"
@@ -96,32 +84,7 @@ default_branch=$(_gh repo view --json defaultBranchRef --jq '.defaultBranchRef.n
 }
 [ -n "$default_branch" ] || { echo "base-status: could not determine the repo default branch — aborting" >&2; exit 1; }
 
-# Scope by RECENT merge date, not a raw --limit alone: an unfiltered
-# --limit 200 hits its cap on ANY
-# repo with >=200 merged PRs EVER — this repo already does — so every fence
-# would permanently fail certification regardless of its own history. A
-# LOOKBACK_DAYS window scopes the query to "recent merge traffic" (this
-# ticket's actual concern) instead of cumulative repo history; PR_LIST_LIMIT
-# stays as a safety net that only fires on a genuinely exceptional volume
-# (a single merge day reaching the cap, see the paging note below), not as
-# the everyday case. python3 mirrors the portable date-math convention used elsewhere in
-# this codebase (e.g. arm-resume.sh's _epoch_hhmm) since GNU `date -d` and
-# BSD `date -v` are not compatible; when python3 is unavailable, fall back
-# to an unscoped query rather than fail-closed on a working host.
-#
-# Residual:
-# a PR merged BEFORE this window that still lacks its after-report is
-# silently excluded from the sweep. Deliberate scope tradeoff, not
-# reopened here — the ticket's concern is "safe to build on TODAY", and an
-# after-report gap that old is unlikely to reflect current suite health.
 LOOKBACK_DAYS="${BASE_STATUS_LOOKBACK_DAYS:-30}"
-# One 30-day query hit the 200 cap on every run at 300+ merges
-# per window (and a single --limit 1000 fetch with `files` 502s at GitHub).
-# So the window is PAGED by merge day: one `gh pr list --search merged:<day>`
-# per day, each far under the cap, concatenated and de-duplicated by PR number
-# and matched locally against every fence. A day that itself reaches the cap
-# (or any page that fails) still refuses to certify. python3-less hosts fall
-# back to the single unscoped query.
 PR_LIST_LIMIT=200
 slice_days=$(python3 -c \
     'import datetime,sys; t=datetime.datetime.now(datetime.timezone.utc).date(); print("\n".join((t - datetime.timedelta(days=d)).isoformat() for d in range(int(sys.argv[1]), -1, -1)))' \
@@ -161,22 +124,11 @@ for day in $slice_days; do
 done
 prs_json=$(printf '%s' "$all_pages" | jq -cs 'add // [] | unique_by(.number)' 2>/dev/null) || prs_json=""
 
-# Known residual: this
-# matches only each file's CURRENT `.path` from `gh pr list --json files`,
-# which is (a) blind to a rename OUT of the fence (the new path is what's
-# listed, not the old one) and (b) subject to gh's own per-PR files-list
-# truncation on an unusually large PR. Both are narrow edge cases, not
-# reopened here (4th panel round on this ticket).
 _touches_fence() {
     printf '%s' "$1" | jq -e --arg f "$2" \
         'any(.[]?; $f == "." or .path == $f or (.path | startswith($f + "/")))' >/dev/null 2>&1
 }
 
-# A tested scan root COVERS a fence only when it IS the fence or an ancestor
-# of it — same prefix semantics as
-# _touches_fence above, just in the other direction: a scoped `--pr` run
-# (e.g. scan root scripts/ci) must not be read as certifying an unrelated
-# fence (scripts/handover) just because SOME run against this head passed.
 _scope_covers_fence() {
     [ "$1" = "$2" ] && return 0
     case "$2" in
@@ -186,18 +138,9 @@ _scope_covers_fence() {
 }
 
 had_error=0
-# 'if type=="array" then length else "not-an-array" end': a bare `jq 'length'` also accepts a
-# wrong-SHAPED but syntactically valid response (`{}`, `null`): both parse
-# fine and `length` reads 0, so the malformed-JSON check below (unparseable
-# text only) missed this case and would have certified an empty, clean
-# sweep on a genuinely broken response.
 count=$(printf '%s' "$prs_json" | jq 'if type == "array" then length else "not-an-array" end' 2>/dev/null)
 case "$count" in
     ''|*[!0-9]*)
-        # Malformed JSON, or valid-but-wrong-shaped JSON, on a successful
-        # `gh` exit must not read as "0 PRs, all clean" — the documented
-        # contract is a QUERY-ERROR + nonzero exit on anything that isn't a
-        # genuine, parseable ARRAY result.
         echo "base-status: 'gh pr list' returned unparseable or wrong-shaped JSON — aborting (fail-closed)" >&2
         exit 1
         ;;
@@ -205,13 +148,6 @@ esac
 
 had_error=$slice_limit_hit
 
-# Known residual: only the top-level array shape is validated above. A single
-# entry with a missing/null `files`, `number`, or `headRefOid` (a
-# malformed per-PR record within an otherwise well-formed array — rare)
-# reads as "doesn't touch the fence" via _touches_fence's own null-safe
-# `?`, rather than a QUERY-ERROR. Same "per-entry data completeness" theme
-# as the rename/truncation gaps above; not split into a separate
-# ticket.
 i=0
 while [ "$i" -lt "$count" ]; do
     pr=$(printf '%s' "$prs_json" | jq -c ".[$i]")
@@ -220,10 +156,6 @@ while [ "$i" -lt "$count" ]; do
     files=$(printf '%s' "$pr" | jq -c '.files')
     i=$((i + 1))
 
-    # ALL touched fences are collected — not
-    # just the first match. A PR can touch two of the fences passed on the
-    # command line, and a scope-limited report might cover one but not the
-    # other; checking only the first match let the other go uncertified.
     matched_fences=""
     for f in "$@"; do
         if _touches_fence "$files" "$f"; then
@@ -241,33 +173,6 @@ while [ "$i" -lt "$count" ]; do
         continue
     fi
 
-    # Bound to THIS PR's head: a summary posted
-    # against an earlier revision of the PR must not certify the
-    # subsequently-merged head. The runner embeds 'head: <full sha>' in
-    # every summary it posts (scripts/ci/run-shell-tests.sh) — require it to
-    # literally match this PR's headRefOid, not just carry the generic
-    # markers.
-    #
-    # NOT author-bound: binding to "whoever gh is currently"
-    # authenticated as" assumes the SAME identity posts the report and later
-    # checks it, which this system does not guarantee — merge-on-green.sh,
-    # run-shell-tests.sh --pr, and any chief/worker running
-    # base-status.sh can each authenticate as a different account across
-    # different machines (this repo's whole architecture is multi-session,
-    # multi-machine). Author-binding would silently and PERMANENTLY reject a
-    # legitimate report posted under a different identity, which is a worse
-    # failure than the spoofing risk it defended against (failing open on an
-    # unresolved identity reopens the same
-    # hole anyway). On this PRIVATE, access-controlled repo, the head-SHA
-    # binding above is the load-bearing protection; residual risk is a
-    # comment from another repo collaborator forging the exact literal
-    # markers + the real 40-hex head — accepted for now, not hardened
-    # further here.
-    # jq's own exit code (not just its output) is checked: a successful `gh`
-    # exit carrying malformed
-    # comments JSON must be a QUERY-ERROR, not silently folded into the
-    # same PENDING outcome an empty/no-match comments list gets — same
-    # contract as the pr-list malformed-JSON check above.
     summary_rc=0
     summary=$(printf '%s' "$comments_json" | jq -r --arg head "$head" \
         '[.comments[]?.body | select(contains("== Summary ==") and test("PASS:") and contains("head: " + $head))] | last // ""' \
@@ -285,8 +190,6 @@ while [ "$i" -lt "$count" ]; do
         continue
     fi
 
-    # A truncated run is not evidence of
-    # clean, whatever its FAIL count says — some suites never ran.
     case "$summary" in
         *TRUNCATED:*)
             printf '%s' "$matched_fences" | while IFS= read -r mf; do
@@ -297,10 +200,6 @@ while [ "$i" -lt "$count" ]; do
             ;;
     esac
 
-    # A --changed-since run conditionally
-    # skipped suites unrelated to that diff, so a clean-looking scope
-    # covering the whole scan root does not mean every suite under it
-    # actually ran — same "not full evidence" class as TRUNCATED above.
     case "$summary" in
         *CHANGED-SINCE:*)
             printf '%s' "$matched_fences" | while IFS= read -r mf; do
@@ -311,10 +210,6 @@ while [ "$i" -lt "$count" ]; do
             ;;
     esac
 
-    # An unparseable FAIL count must not
-    # default to clean — a malformed/manually-copied comment that happens to
-    # carry the marker strings + this head's SHA but no real FAIL: N is
-    # suspect, not proof of a passing run.
     fail_n=$(printf '%s\n' "$summary" | grep -oE 'FAIL: *[0-9]+' | tail -1 | grep -oE '[0-9]+')
     if [ -z "$fail_n" ]; then
         printf '%s' "$matched_fences" | while IFS= read -r mf; do
@@ -324,13 +219,6 @@ while [ "$i" -lt "$count" ]; do
         continue
     fi
 
-    # A SUMMARY with no scope line, or a scope that doesn't cover a given
-    # fence, is not evidence THAT fence is
-    # clean — it may certify only an unrelated or narrower subtree. A
-    # missing scope (an older-format report, posted before this field
-    # existed) fails closed rather than being read as "scope unknown,
-    # assume covered". Checked PER FENCE: a
-    # scope-limited report can cover one touched fence but not another.
     scope=$(printf '%s\n' "$summary" | grep -oE 'scope: [^ ]+' | tail -1 | cut -d' ' -f2)
     printf '%s' "$matched_fences" | while IFS= read -r mf; do
         [ -n "$mf" ] || continue
@@ -346,8 +234,6 @@ while [ "$i" -lt "$count" ]; do
             echo "RED PR $num fence=$mf head=$head FAIL=$fail_n"
         fi
     done
-    # else: a clean SUMMARY at this exact head — not printed, this is a
-    # what's-blocking-the-arm list.
 done
 
 exit "$had_error"

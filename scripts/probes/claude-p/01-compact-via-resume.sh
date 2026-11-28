@@ -42,8 +42,6 @@ fi
 RESULT_C="$(jq -r '.result // ""' "$OUT_DIR/01-c.json" 2>/dev/null)"
 echo "01: compact_boundary_count=$BOUNDARY_COUNT result_c=\"$RESULT_C\""
 
-# Retry once: only if no boundary AND the result reads as an insufficient-
-# history negative (not some other kind of failure).
 if [ "$BOUNDARY_COUNT" = "0" ] && printf '%s' "$RESULT_C" | grep -qiE 'not enough|insufficient'; then
   echo "01: retrying — one more exchange then /compact again"
   timeout "$TIMEOUT_S" claude -p --model "$MODEL" --max-turns 1 --resume "$SID" \

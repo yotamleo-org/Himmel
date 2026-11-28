@@ -56,8 +56,6 @@ command -v python3 >/dev/null 2>&1 || { echo "FAIL: python3 required" >&2; exit 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/how-a-change-ships.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-# check <case> <root> [page]: prints one problem per line, nothing when clean.
-# Lines starting "note:" are not problems.
 check() {
   python3 -I - "$1" "$2" "$DATA_REL" "${3:-$2/$PAGE_REL}" "$SELF" <<'PY' || echo "checker crashed"
 import html, json, os, re, sys
@@ -280,8 +278,6 @@ run_case "3. REACH: every reach tag matches the starter install" reach
 run_case "4. PAGE: every node, loop and chain text is on the page with JS off" page
 run_case "5. SELECT: every cited file is named in this suite" select
 
-# --- 6. CONTROL: a temp copy holding the data file, the page, adopt.sh and
-# every cited file; each mutation must make its case fail.
 C="$TMP/copy"
 mkdir -p "$C"
 cited=$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print("\n".join(sorted({r["source"]["file"] for n in d["nodes"] for c in n["chains"] for r in c["rows"] if r.get("source")})))' "$ROOT/$DATA_REL" 2>/dev/null)
@@ -330,7 +326,6 @@ for n in d["nodes"]:
   cp "$TMP/saved" "$C/scripts/adopt.sh"
   if grep -qF "($clone_src): says" <<< "$r"; then ok "6c. CONTROL: a himmel-clone source in PORTABLE_FILES fails case 3"; else bad "6c. CONTROL: a himmel-clone source in PORTABLE_FILES fails case 3" "got: ${r:-nothing}"; fi
 
-  # A row whose text is plain words reads the same in the HTML source.
   next=$(python3 -I -c 'import json,re,sys; d=json.load(open(sys.argv[1]))
 print(next(r["next"] for n in d["nodes"] for c in n["chains"] for r in c["rows"] if re.fullmatch(r"[A-Za-z ,.]+", r["next"])))' "$ROOT/$DATA_REL")
   python3 -I -c 'import sys; p,t=sys.argv[1],sys.argv[2]; s=open(p,encoding="utf-8").read(); open(p,"w",encoding="utf-8").write(s.replace(t,"",1))' "$C/$PAGE_REL" "$next"

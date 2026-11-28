@@ -55,15 +55,11 @@ usage() {
 
 [ -n "${_SHA256_CMD:-}" ] || die "no sha256 hasher on PATH"
 
-# Top-level regular files of a dir, one name per line, sorted, minus the capture
-# log and the manifest.
 store_files() {
     ( cd "$1" && find . -maxdepth 1 -type f | sed 's|^\./||' \
         | { grep -vxF -e .capture-log.jsonl -e "$MANIFEST"; [ "$?" -le 1 ]; } | LC_ALL=C sort )
 }
-# hash of <dir>/<name>, or empty when the file is absent.
 hash_in() { [ -f "$1/$2" ] && sha256_hex "$1/$2"; }
-# manifest hash of <name> in snapshot <dir>, or empty when it is not listed.
 manifest_hash() { awk -F'\t' -v n="$2" '$2 == n { print $1; exit }' "$1/$MANIFEST"; }
 need_snapshot() { [ -f "$1/$MANIFEST" ] || die "not a snapshot (no $MANIFEST): $1"; }
 
@@ -122,7 +118,6 @@ restore)
     [ -n "$before" ] || usage
     [ -n "$expect" ] || { printf 'memory-snapshot: restore needs --expect <checkpoint-dir>\n' >&2; exit 2; }
     need_snapshot "$before"; need_snapshot "$expect"
-    # A snapshot copy that no longer matches its manifest is not a source of truth.
     while IFS="$(printf '\t')" read -r h n; do
         [ -n "$n" ] || continue
         [ "$(hash_in "$before" "$n")" = "$h" ] || die "snapshot copy altered: $before/$n"
@@ -137,24 +132,24 @@ restore)
         [ -n "$n" ] || continue
         hb="$(manifest_hash "$before" "$n")"; hc="$(manifest_hash "$expect" "$n")"
         hl="$(hash_in "$MEMDIR" "$n")"
-        if [ -n "$hb" ] && [ "$hb" = "$hc" ]; then                          # R1
+        if [ -n "$hb" ] && [ "$hb" = "$hc" ]; then
             skipped=$((skipped+1))
-        elif [ -z "$hl" ] && { [ -e "$MEMDIR/$n" ] || [ -L "$MEMDIR/$n" ]; }; then   # present but not a hashable file
+        elif [ -z "$hl" ] && { [ -e "$MEMDIR/$n" ] || [ -L "$MEMDIR/$n" ]; }; then
             printf 'conflict: %s (cannot hash the live entry; left untouched)\n' "$n"
             conflicts=$((conflicts+1))
-        elif [ -n "$hb" ] && [ "$hl" = "$hc" ]; then                        # R2
+        elif [ -n "$hb" ] && [ "$hl" = "$hc" ]; then
             cp -p "$before/$n" "$MEMDIR/$n" || die "cannot restore $n"
             printf 'restored: %s\n' "$n"; restored=$((restored+1))
-        elif [ -z "$hb" ] && [ -n "$hl" ] && [ "$hl" = "$hc" ]; then        # R3
+        elif [ -z "$hb" ] && [ -n "$hl" ] && [ "$hl" = "$hc" ]; then
             mkdir -p "$removed" || die "cannot create $removed"
             mv "$MEMDIR/$n" "$removed/$n" || die "cannot move $n"
             printf 'moved: %s -> %s/%s\n' "$n" "$removed" "$n"; moved=$((moved+1))
-        else                                                                # R4
+        else
             printf 'conflict: %s (changed by another writer since the checkpoint; left untouched)\n' "$n"
             conflicts=$((conflicts+1))
         fi
     done < "$TMP/names"
-    while IFS= read -r n; do                                                # R5
+    while IFS= read -r n; do
         [ -n "$n" ] || continue
         [ -z "$(manifest_hash "$before" "$n")" ] && [ -z "$(manifest_hash "$expect" "$n")" ] \
             && printf 'added since the checkpoint: %s (left untouched)\n' "$n"

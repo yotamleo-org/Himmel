@@ -10,8 +10,6 @@
 import { type JobAttrs } from "../ledger.js";
 import { type LaneName } from "../routing.js";
 
-// The terminal + in-flight statuses a poll can report. Maps onto the ledger
-// verdict conclusions for terminal states (success/failure/cancelled).
 export type PollStatus = "queued" | "running" | "success" | "failure" | "cancelled";
 
 export function isTerminal(s: PollStatus): boolean {
@@ -19,16 +17,13 @@ export function isTerminal(s: PollStatus): boolean {
 }
 
 export interface LaneAdapter {
-  name: LaneName; // the production lane this adapter drives (1:1)
-  native?: boolean; // observe-only path (I2): dispatch() is a no-op
+  name: LaneName;
+  native?: boolean;
   available(): Promise<{ up: boolean; inFlight: number; cap: number }>;
-  dispatch(job: JobAttrs): Promise<{ runId: string }>; // no-op for native adapters
+  dispatch(job: JobAttrs): Promise<{ runId: string }>;
   poll(runId: string): Promise<{ status: PollStatus }>;
 }
 
-// Injected shell-out for the real adapters (act-run.sh, gh). Kept injectable so
-// every adapter test asserts the composed command + status parsing WITHOUT real
-// execution (hermetic rule). Returns the captured stdout/stderr + exit code.
 export type ExecFn = (
   file: string,
   args: string[],

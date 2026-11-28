@@ -16,14 +16,12 @@ DISPATCH="$SCRIPT_DIR/dispatch-copilot.sh"
 fails=0
 pass() { echo "  ok: $1"; }
 fail() { echo "  FAIL: $1" >&2; fails=$((fails + 1)); }
-assert_rc() {  # assert_rc <expected> <ok-name> <fail-detail>
+assert_rc() {
   if [ "$RC" -eq "$1" ]; then pass "$2"; else fail "$3"; fi
 }
 
 TMP_RAW="$(mktemp -d "${TMPDIR:-/tmp}/dispatch-copilot.XXXXXX")" || { echo "FAIL: mktemp -d" >&2; exit 1; }
 trap 'rm -rf "$TMP_RAW"' EXIT
-# dispatch-copilot.sh reports the worktree as `pwd -P`; build $WT from the same
-# physical spelling (macOS /var -> /private/var, Git Bash /tmp -> /c/Users/..).
 TMP="$(canon_path "$TMP_RAW")" || { echo "FAIL: cannot canonicalise $TMP_RAW" >&2; exit 1; }
 
 WT="$TMP/.claude/worktrees/wt"
@@ -31,7 +29,6 @@ mkdir -p "$WT"
 LOG="$TMP/calls.log"
 LEDGER="$TMP/ledger.jsonl"
 
-# copilot stub: records invocation, argv, and cwd; exits 0.
 COPILOT_STUB="$TMP/copilot-stub"
 cat > "$COPILOT_STUB" <<EOF
 #!/usr/bin/env bash
@@ -42,7 +39,7 @@ exit 0
 EOF
 chmod +x "$COPILOT_STUB"
 
-run_dispatch() {  # run_dispatch <args...> ; sets $RC and $OUT
+run_dispatch() {
   set +e
   OUT="$(COPILOT_BIN="$COPILOT_STUB" COPILOT_LEDGER="$LEDGER" \
       bash "$DISPATCH" "$@" 2>&1)"
@@ -50,22 +47,18 @@ run_dispatch() {  # run_dispatch <args...> ; sets $RC and $OUT
   set -e
 }
 
-# --- 1: missing --worktree -> usage (exit 2) ---------------------------------
 run_dispatch
 assert_rc 2 "missing --worktree exits 2" "no-worktree rc=$RC out=$OUT"
 
-# --- 2: nonexistent worktree -> exit 2 ---------------------------------------
 run_dispatch --worktree "$TMP/does-not-exist"
 assert_rc 2 "nonexistent worktree exits 2" "bad-worktree rc=$RC out=$OUT"
 
-# --- 3: worktree outside .claude/worktrees -> exit 2 -------------------------
 OUTSIDE="$TMP/not-a-worktree"
 mkdir -p "$OUTSIDE"
 run_dispatch --worktree "$OUTSIDE" -p do-it
 assert_rc 2 "non-worktree directory refused" "outside rc=$RC out=$OUT"
 case "$OUT" in *"outside .claude/worktrees"*) pass "outside refusal names the containment rule";; *) fail "outside out: $OUT";; esac
 
-# --- 4: symlink escaping the physical path refused (pwd -P) ------------------
 LINKED="$TMP/.claude/worktrees/linked-wt"
 if ln -s "$OUTSIDE" "$LINKED" 2>/dev/null && [ -L "$LINKED" ]; then
   run_dispatch --worktree "$LINKED" -p do-it
@@ -76,7 +69,6 @@ else
   pass "symlink escape case skipped (no real symlinks on this platform)"
 fi
 
-# --- 5: each BANNED flag -> exit 2 with its named message --------------------
 : > "$LOG"
 run_dispatch --worktree "$WT" --allow-all-tools
 assert_rc 2 "--allow-all-tools refused" "allow-all-tools rc=$RC out=$OUT"
@@ -106,19 +98,16 @@ run_dispatch --worktree "$WT" --allow-all-paths
 assert_rc 2 "--allow-all-paths refused" "allow-all-paths rc=$RC out=$OUT"
 case "$OUT" in *"--allow-all-paths refused"*) pass "--allow-all-paths message named";; *) fail "allow-all-paths out: $OUT";; esac
 
-# additional banned-flag coverage beyond the brief's minimum list
 for bad in "--allow-all" "--allow-all-urls" "--no-ask-user" "--deny-tool" "--config" "--allow-frobnicate" "--deny-frobnicate"; do
   run_dispatch --worktree "$WT" "$bad"
   assert_rc 2 "refused: $bad" "flag $bad rc=$RC out=$OUT"
 done
 if grep -q copilot "$LOG" 2>/dev/null; then fail "copilot invoked despite a banned flag"; else pass "copilot never invoked on any banned flag"; fi
 
-# --- 6: unknown dash flag -> exit 2 (catch-all) -------------------------------
 run_dispatch --worktree "$WT" --no-such-flag
 assert_rc 2 "unknown dash flag refused" "unknown rc=$RC out=$OUT"
 case "$OUT" in *"not in the lane allow-list"*) pass "catch-all names the allow-list";; *) fail "unknown out: $OUT";; esac
 
-# --- 7: happy path - composed flags present + positional prompt passes -------
 : > "$LOG"; rm -f "$LEDGER"
 run_dispatch --worktree "$WT" "do the task"
 assert_rc 0 "happy path exits 0" "happy rc=$RC out=$OUT"
@@ -152,7 +141,6 @@ case "$(basename "$(cat "$TMP/copilot.cwd")")" in
   *) fail "copilot cwd: $(cat "$TMP/copilot.cwd")" ;;
 esac
 
-# --- 8: caller --model overrides the pin, with WARN ---------------------------
 : > "$LOG"
 run_dispatch --worktree "$WT" --model foo -p "do it"
 assert_rc 0 "caller-model dispatch exits 0" "caller-model rc=$RC out=$OUT"
@@ -167,7 +155,6 @@ case "$ARGS" in
   *) pass "auto pin NOT double-injected" ;;
 esac
 
-# --- 9: COPILOT_ALLOW_ALL_FALLBACK=1 swaps to --allow-all-tools ---------------
 : > "$LOG"
 set +e
 OUT="$(COPILOT_BIN="$COPILOT_STUB" COPILOT_LEDGER="$LEDGER" COPILOT_ALLOW_ALL_FALLBACK=1 \
@@ -194,7 +181,6 @@ case "$ARGS" in
   *) pass "granular grants absent under fallback" ;;
 esac
 
-# --- 10: ledger writes one JSONL line with the expected keys -----------------
 rm -f "$LEDGER"
 run_dispatch --worktree "$WT" -p do-it
 assert_rc 0 "ledger dispatch exits 0" "ledger-dispatch rc=$RC out=$OUT"
@@ -209,7 +195,6 @@ for key in '"ts"' '"worktree"' '"model"' '"allow_all_fallback"'; do
   esac
 done
 
-# --- 10.5: unwritable ledger dir -> dispatch still succeeds (WARN only) ------
 BLOCKER="$TMP/blocker-file"
 : > "$BLOCKER"
 BAD_LEDGER="$BLOCKER/sub/ledger.jsonl"
@@ -221,7 +206,6 @@ set -e
 assert_rc 0 "dispatch succeeds despite unwritable ledger dir" "bad-ledger rc=$RC out=$OUT"
 case "$OUT" in *"WARN cannot create ledger dir"*) pass "unwritable ledger dir WARNs";; *) fail "bad-ledger out: $OUT";; esac
 
-# --- 11: COPILOT_BIN missing -> exit 127 naming the override -----------------
 set +e
 OUT="$(COPILOT_BIN="$TMP/definitely-not-a-binary" COPILOT_LEDGER="$LEDGER" \
     bash "$DISPATCH" --worktree "$WT" -p do-it 2>&1)"
@@ -230,18 +214,8 @@ set -e
 assert_rc 127 "missing copilot CLI exits 127" "no-copilot rc=$RC out=$OUT"
 case "$OUT" in *"set COPILOT_BIN"*) pass "missing-copilot message names COPILOT_BIN";; *) fail "no-copilot out: $OUT";; esac
 
-# --- 12: bash 3.2 empty-array safety - no bare "${arr[@]}" on the exec line --
-# On bash < 4.4 (macOS ships 3.2.57) referencing an empty array as
-# "${arr[@]}" under `set -u` raises "unbound variable". model_args is empty
-# whenever the caller names a model (test 8 above already proves that path
-# exits 0 on this bash 5.x harness, where the bug is latent) - the only real
-# static guarantee against the 3.2 regression is that every array expansion
-# on the exec line uses the empty-safe `${arr[@]+"${arr[@]}"}` idiom.
 # shellcheck disable=SC2016  # the $ and [@] below are literal grep/case patterns, not expansions we want the shell to expand
 EXEC_LINE="$(grep -n '^exec "\$COPILOT"' "$DISPATCH")"
-# Strip the guarded idiom `${arr[@]+"${arr[@]}"}` out first - it legitimately
-# contains the bare "${arr[@]}" substring - then anything left matching
-# "${...[@]}" is an unguarded (bug-prone) expansion.
 STRIPPED="$(printf '%s' "$EXEC_LINE" | sed -E 's/\$\{[a-zA-Z_]+\[@\]\+"\$\{[a-zA-Z_]+\[@\]\}"\}//g')"
 case "$STRIPPED" in
   *'[@]'*) fail "exec line has a bare (unguarded) array expansion after stripping guarded ones: $STRIPPED" ;;
@@ -258,7 +232,6 @@ case "$EXEC_LINE" in
   *) fail "model_args missing empty-safe expansion: $EXEC_LINE" ;;
 esac
 
-# --- 13: caller-named model dispatch under set -u still reaches argv --------
 : > "$LOG"
 run_dispatch --worktree "$WT" --model my-model -p "do it"
 assert_rc 0 "caller-named model exits 0 under set -u (empty model_args path)" "empty-model-args rc=$RC out=$OUT"
@@ -268,7 +241,6 @@ case "$ARGS" in
   *) fail "caller model missing from argv: $ARGS" ;;
 esac
 
-# --- 14: ledger JSON-escapes a caller model containing a double-quote -------
 rm -f "$LEDGER"
 run_dispatch --worktree "$WT" --model 'a"b' -p "do it"
 assert_rc 0 "quoted-model dispatch exits 0" "quoted-model rc=$RC out=$OUT"

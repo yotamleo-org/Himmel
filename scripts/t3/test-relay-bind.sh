@@ -474,7 +474,7 @@ ql_free a
 
 mkco o3 "$HB/o3"; mkm a none; mkm b a; mkm c b
 printf '%s\n' "$B/a.fleet.json" > "$B/t3-relay.owner"
-p1="$B/HIMMEL-1-N1-t3-p-$today.md"; p2="$B/HIMMEL-1-N2-t3-p-$today.md"; p3="$B/HIMMEL-1-N3-t3-p-$today.md"; ax="$B/T3ASK-ax-$today.md"; gx="$B/T3ASK-gone1-$today.md"
+p1="$B/ACME-1-N1-t3-p-$today.md"; p2="$B/ACME-1-N2-t3-p-$today.md"; p3="$B/ACME-1-N3-t3-p-$today.md"; ax="$B/T3ASK-ax-$today.md"; gx="$B/T3ASK-gone1-$today.md"
 for f in "$p1" "$p2" "$p3" "$ax" "$gx"; do printf '# x\n\n## Results (newest at the bottom)\n' > "$f"; done
 for f in "$p1" "$p2" "$ax"; do fmx add "$B/a.fleet.json" --lane t3 --lockless "$f"; done
 fmx t3 set "$B/a.fleet.json" "$p1" --thread pending; fmx t3 set "$B/a.fleet.json" "$p2" --thread pending

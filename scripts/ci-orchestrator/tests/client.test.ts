@@ -61,7 +61,7 @@ describe("degradeToDirect", () => {
 describe("localRoute (client-side local-exec decision, protect-local)", () => {
   test("focus → defer even when the VM offers a local-eligible job", () => {
     const d = localRoute({
-      job: job(), // windows heavy, not act-eligible, not public-safe
+      job: job(),
       workProfile: "focus",
       loadBelowThreshold: true,
       lanes: lanes(),

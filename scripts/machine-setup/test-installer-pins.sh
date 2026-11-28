@@ -24,7 +24,6 @@ check() { if "${@:2}"; then ok "$1"; else bad "$1"; fi; }
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/installer-pins.XXXXXX") || exit 1; trap 'rm -rf "$work"' EXIT
 
-# ── Upstream fixtures (real) ────────────────────────────────────────────────
 FIXTURE_BUN_SHASUMS='94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb  bun-linux-x64.zip'
 FIXTURE_UV_SHA256='a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5  uv-x86_64-unknown-linux-gnu.tar.gz'
 FIXTURE_RTK_CHECKSUMS='0a56f0481565a23922662a8f05a354cc6ae7d0b16b8f7e12a39faf71e8e1694a  rtk_1.2.1-1_amd64.deb'
@@ -116,8 +115,6 @@ check "$f pins certifi==2026.11.20"      grep -q '^certifi==2026\.11\.20 ' "$p"
 check "$f no longer pins certifi 2026.7.22" no_match '^certifi==2026\.7\.22' "$p"
 check "$f carries the wheel hash"        grep -q "sha256:$FIXTURE_CERTIFI_WHEEL" "$p"
 check "$f carries the sdist hash"        grep -q "sha256:$FIXTURE_CERTIFI_SDIST" "$p"
-# huggingface-hub 2.x replaced httpx (and its certifi dependency) with httpx2, which
-# resolves CAs through truststore, so the whisper closure carries no certifi at all.
 p="$repo_root/marketplace/plugins/obsidian-triage/tools/requirements-whisper.txt"
 check "requirements-whisper.txt carries no certifi (httpx2 uses truststore)" no_match '^certifi==' "$p"
 

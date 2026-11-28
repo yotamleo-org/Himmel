@@ -59,8 +59,6 @@ assert_empty_file() {
 }
 
 assert_lines_eq() {
-  # Order-independent line-set comparison — a case cares WHICH calls
-  # happened, not the order the on-demand map's keys iterate in.
   local label="$1" file="$2"; shift 2
   local want got
   want=$(printf '%s\n' "$@" | sort)
@@ -74,7 +72,6 @@ assert_lines_eq() {
   fi
 }
 
-# ── Stub `claude` ─────────────────────────────────────────────────────────
 STUB_DIR="$TMP/bin"
 mkdir -p "$STUB_DIR"
 cat > "$STUB_DIR/claude" <<'STUB'
@@ -174,14 +171,13 @@ CALL_LOG="$TMP/calls.log"
 : > "$CALL_LOG"
 
 LIST_LOG="$TMP/lists.log"
-run() {  # run <args...> — drives the real script with the stub claude on PATH
+run() {
   rm -f "$TMP/overlay"
   PATH="$STUB_DIR:$PATH" CALL_LOG="$CALL_LOG" STUB_LIVE="${STUB_LIVE:-}" STUB_LIST_FAIL="${STUB_LIST_FAIL:-}" STUB_CRLF="${STUB_CRLF:-0}" STUB_LIST_MODE="${STUB_LIST_MODE:-normal}" STUB_LIST_JSON="${STUB_LIST_JSON:-}" STUB_JSON_LIVE="${STUB_JSON_LIVE:-}" \
     STUB_OVERLAY="$TMP/overlay" STUB_APPLY_MODE="${STUB_APPLY_MODE:-mutate}" STUB_LIST_FAIL_AFTER_WRITE="${STUB_LIST_FAIL_AFTER_WRITE:-}" STUB_PROJECT_LIVE="${STUB_PROJECT_LIVE:-}" LIST_LOG="$LIST_LOG" \
     bash "$script" "$@" 2>&1
 }
 
-# ── Fixture: the general two-tier template (one ambiguous bare name) ───────
 TMPL="$TMP/settings-template.json"
 cat > "$TMPL" <<'JSON'
 {
@@ -207,7 +203,6 @@ cat > "$TMPL" <<'JSON'
 }
 JSON
 
-# ── 1: list — both tiers, live state, [disabled] vs [absent] ────────────────
 : > "$CALL_LOG"
 STUB_LIVE=$'handover@himmel enabled\nhimmel-ops@himmel enabled\nqmd@himmel enabled\nalways-x@mkt enabled\nod-a@mkt enabled\nod-b@mkt disabled'
 out=$(run list --template "$TMPL"); rc=$?
@@ -217,7 +212,6 @@ assert_has "list shows installed-disabled on-demand as [disabled]" "[disabled] o
 assert_has "list shows an uninstalled on-demand spec as [absent]" "[absent] amb@mktA" "$out"
 assert_empty_file "list issues no writes" "$CALL_LOG"
 
-# ── 2: list --json — valid JSON, tiers carry neededBy / live state ──────────
 STUB_LIVE=$'handover@himmel enabled\nhimmel-ops@himmel enabled\nqmd@himmel enabled\nalways-x@mkt enabled\nod-a@mkt enabled\nod-b@mkt disabled'
 out=$(run list --json --template "$TMPL"); rc=$?
 assert_rc "list --json exits 0" 0 "$rc"
@@ -238,7 +232,6 @@ else
   echo "FAIL list --json connectors carry neededBy"; FAILED=$((FAILED + 1))
 fi
 
-# ── Fixture: lean/full template (three on-demand specs, no ambiguity) ───────
 TMPL_LF="$TMP/settings-template-leanfull.json"
 cat > "$TMPL_LF" <<'JSON'
 {
@@ -254,7 +247,6 @@ cat > "$TMPL_LF" <<'JSON'
 }
 JSON
 
-# ── 3: lean — exactly two disable calls, zero enables ────────────────────────
 : > "$CALL_LOG"
 STUB_LIVE=$'handover@himmel enabled\nhimmel-ops@himmel enabled\nqmd@himmel enabled\nod-a@mkt enabled\nod-b@mkt enabled\nod-c@mkt disabled'
 out=$(run lean --template "$TMPL_LF"); rc=$?
@@ -263,7 +255,6 @@ assert_lines_eq "lean issues exactly the two needed disable calls" "$CALL_LOG" \
   "plugin disable od-a@mkt --scope user" "plugin disable od-b@mkt --scope user"
 assert_not_has "lean issues zero enable calls" "enable" "$(cat "$CALL_LOG")"
 
-# ── 4: lean when already lean — no-op, empty call log, rc 0 ─────────────────
 : > "$CALL_LOG"
 STUB_LIVE=$'handover@himmel enabled\nhimmel-ops@himmel enabled\nqmd@himmel enabled\nod-a@mkt disabled\nod-b@mkt disabled\nod-c@mkt disabled'
 out=$(run lean --template "$TMPL_LF"); rc=$?
@@ -273,7 +264,6 @@ assert_has "lean no-op reports nothing to change" "already lean" "$out"
 assert_has "lean no-op limits its claim to user scope" "user scope" "$out"
 assert_has "lean no-op warns that higher-precedence settings may override" "project/local settings may override effective state" "$out"
 
-# ── 5: full — enables exactly the disabled on-demand specs, skips absent ────
 : > "$CALL_LOG"
 STUB_LIVE=$'handover@himmel enabled\nhimmel-ops@himmel enabled\nqmd@himmel enabled\nod-a@mkt disabled\nod-c@mkt enabled'
 out=$(run full --template "$TMPL_LF"); rc=$?
@@ -283,8 +273,6 @@ assert_lines_eq "full enables exactly the one disabled+installed spec" "$CALL_LO
 assert_has "full says it only targets installed on-demand plugins" "installed on-demand plugins" "$out"
 assert_has "full skips the absent spec" "skip: od-b@mkt" "$out"
 
-# ── Fixture: a floor plugin misplaced in onDemandPlugins by a --template
-#      override (the bulk loop must refuse it too) ───
 TMPL_FLOOR_OD="$TMP/settings-template-floor-ondemand.json"
 cat > "$TMPL_FLOOR_OD" <<'JSON'
 {
@@ -299,10 +287,6 @@ cat > "$TMPL_FLOOR_OD" <<'JSON'
 }
 JSON
 
-# ── 5b: lean's bulk loop refuses to disable a floor plugin even when a
-#      template override lists it in onDemandPlugins — the floor refusal
-#      lives in the shared writer now, not only the single-spec `disable`
-#      path, so `lean`/`full` cannot bypass it ──────
 : > "$CALL_LOG"
 STUB_LIVE=$'handover@himmel enabled\nhimmel-ops@himmel enabled\nqmd@himmel enabled\nod-a@mkt enabled'
 out=$(run lean --template "$TMPL_FLOOR_OD"); rc=$?
@@ -311,7 +295,6 @@ assert_not_has "lean NEVER disables a floor plugin via onDemandPlugins" "plugin 
 assert_has "lean still disables the legitimate od-a@mkt" "plugin disable od-a@mkt --scope user" "$(cat "$CALL_LOG")"
 assert_has "lean prints the floor refusal" "floor" "$out"
 
-# ── 6: enable <bare-name> resolution ─────────────────────────────────────────
 : > "$CALL_LOG"
 STUB_LIVE=$'handover@himmel enabled\nhimmel-ops@himmel enabled\nqmd@himmel enabled\nod-a@mkt disabled'
 out=$(run enable od-a --template "$TMPL"); rc=$?
@@ -334,7 +317,6 @@ out=$(run enable nope-at-all --template "$TMPL"); rc=$?
 assert_rc "enable unknown bare name exits 2" 2 "$rc"
 assert_empty_file "unknown bare name writes nothing" "$CALL_LOG"
 
-# ── 7: disable of each floor spec refuses, writes nothing ──────────────────
 for floor_spec in handover@himmel himmel-ops@himmel qmd@himmel; do
   : > "$CALL_LOG"
   STUB_LIVE=$'handover@himmel enabled\nhimmel-ops@himmel enabled\nqmd@himmel enabled'
@@ -344,7 +326,6 @@ for floor_spec in handover@himmel himmel-ops@himmel qmd@himmel; do
   assert_empty_file "disable floor spec $floor_spec writes nothing" "$CALL_LOG"
 done
 
-# ── 8: enable of an absent spec — exit 1, install-it-first recipe ──────────
 : > "$CALL_LOG"
 STUB_LIVE=$'handover@himmel enabled\nhimmel-ops@himmel enabled\nqmd@himmel enabled'
 out=$(run enable od-a@mkt --template "$TMPL"); rc=$?
@@ -352,7 +333,6 @@ assert_rc "enable of an absent spec exits 1" 1 "$rc"
 assert_has "absent-spec error names the install recipe" "install-plugins.sh" "$out"
 assert_empty_file "enable of an absent spec writes nothing" "$CALL_LOG"
 
-# ── 9: claude plugin list fails — exit 1, claims no state ───────────────────
 : > "$CALL_LOG"
 STUB_LIVE=""
 STUB_LIST_FAIL=1
@@ -363,9 +343,6 @@ assert_not_has "list-failure does not print any [enabled] state" "[enabled]" "$o
 assert_not_has "list-failure does not print any [disabled] state" "[disabled]" "$out"
 assert_empty_file "list-failure writes nothing" "$CALL_LOG"
 
-# Exit 0 is not enough: only the two observed CLI response shapes are trusted.
-# Garbage and incomplete/unknown stanzas must fail closed before lean/full can
-# mistake an empty parse for an already-converged user map.
 for bad_mode in garbage malformed-status malformed-stanza; do
   : > "$CALL_LOG"
   STUB_LIST_MODE="$bad_mode"
@@ -378,8 +355,6 @@ for bad_mode in garbage malformed-status malformed-stanza; do
 done
 STUB_LIST_MODE=normal
 
-# One stanza per (spec, scope): a repeated key is contradictory (bash would read
-# the sorted-first state, PowerShell the last) and must fail closed.
 for bad_mode in dup-user-conflict dup-user-same; do
   : > "$CALL_LOG"
   STUB_LIST_MODE="$bad_mode"
@@ -391,7 +366,6 @@ for bad_mode in dup-user-conflict dup-user-same; do
 done
 STUB_LIST_MODE=normal
 
-# The real CLI's exact no-installed-plugins sentence is a supported empty map.
 : > "$CALL_LOG"
 STUB_LIST_MODE=valid-empty
 out=$(run list --template "$TMPL_LF"); rc=$?
@@ -399,8 +373,6 @@ assert_rc "valid empty plugin-list response exits 0" 0 "$rc"
 assert_has "valid empty response reports template plugins absent" "[absent] od-a@mkt" "$out"
 assert_empty_file "valid empty response causes no writes" "$CALL_LOG"
 
-# A valid response containing only a non-user stanza is also supported: this
-# tool writes user scope, so project/local installs remain absent in its map.
 : > "$CALL_LOG"
 STUB_LIST_MODE=project-only
 out=$(run full --template "$TMPL_LF"); rc=$?
@@ -412,9 +384,6 @@ assert_has "project-only full preserves the scope-override caveat" "project/loca
 assert_empty_file "project-only response causes no user-scope writes" "$CALL_LOG"
 STUB_LIST_MODE=normal
 
-# One plugin installed at project scope in several projects (and at
-# user scope) is normal on a multi-project machine; the duplicate NON-user rows
-# must not make the list unreadable. Text fallback path (CLI without --json):
 : > "$CALL_LOG"
 STUB_LIST_MODE=dup-project
 out=$(run lean --template "$TMPL_LF" --dry-run); rc=$?
@@ -424,8 +393,6 @@ out=$(run list --template "$TMPL_LF"); rc=$?
 assert_has "multi-project text rows: user-scope state still read" "[enabled] od-a@mkt" "$out"
 STUB_LIST_MODE=normal
 
-# --json path (preferred): rows carry id/scope/enabled; only scope=user is read,
-# repeated project rows are ignored, a repeated USER row stays contradictory.
 JSON_MULTI='[{"id":"od-a@mkt","scope":"user","enabled":true},{"id":"od-a@mkt","scope":"project","enabled":false,"projectPath":"/p1"},{"id":"od-a@mkt","scope":"project","enabled":false,"projectPath":"/p2"},{"id":"od-b@mkt","scope":"project","enabled":true,"projectPath":"/p1"}]'
 STUB_LIST_JSON="$JSON_MULTI"
 out=$(run list --template "$TMPL_LF"); rc=$?
@@ -446,7 +413,6 @@ assert_rc "--json non-array payload falls back to text parser" 0 "$rc"
 assert_has "--json non-array fallback reads the text list" "[enabled] od-a@mkt" "$out"
 STUB_LIST_JSON=; STUB_LIVE=
 
-# Help and both operator references must define `full` as installed-only.
 out=$(run --help); rc=$?
 assert_rc "help exits 0" 0 "$rc"
 assert_has "bash help defines full as installed-only at user scope" "Enable every installed on-demand plugin at user scope" "$out"
@@ -460,7 +426,6 @@ for doc in "$repo_root/docs/configuration.md" "$repo_root/docs/setup/new-machine
   esac
 done
 
-# ── 10: --dry-run prints the command, call log stays empty ──────────────────
 : > "$CALL_LOG"
 STUB_LIVE=$'handover@himmel enabled\nhimmel-ops@himmel enabled\nqmd@himmel enabled\nod-a@mkt enabled\nod-b@mkt enabled\nod-c@mkt disabled'
 out=$(run lean --dry-run --template "$TMPL_LF"); rc=$?
@@ -468,18 +433,13 @@ assert_rc "--dry-run exits 0" 0 "$rc"
 assert_has "--dry-run prints the DRY command" "DRY: claude plugin disable od-a@mkt --scope user" "$out"
 assert_empty_file "--dry-run issues no real writes" "$CALL_LOG"
 
-# ── 10b: --dry-run never re-reads: exactly the one initial `plugin list` ────
 : > "$LIST_LOG"
 out=$(run lean --dry-run --template "$TMPL_LF"); rc=$?
 assert_rc "--dry-run (list-count) exits 0" 0 "$rc"
 assert_lines_eq "--dry-run reads live state once and never re-reads" "$LIST_LOG" "list"
 
-# ── 10c: post-write re-read — user-scope only ─────────────────
-# The CLI's exit status alone is not proof: the acknowledgement is printed only
-# after a re-read shows the requested USER-scope state.
 LIVE_OD=$'handover@himmel enabled\nhimmel-ops@himmel enabled\nqmd@himmel enabled\nod-a@mkt disabled'
 
-# successful state change: verified by the re-read, acknowledgement qualified
 : > "$CALL_LOG"; : > "$LIST_LOG"
 STUB_LIVE="$LIVE_OD"
 out=$(run enable od-a@mkt --template "$TMPL_LF"); rc=$?
@@ -488,9 +448,6 @@ assert_has "readback: success names the user-scope re-read" "re-read: enabled" "
 assert_has "readback: success stays qualified (project/local may override)" "project/local settings may override effective state" "$out"
 assert_lines_eq "readback: the write path reads live state exactly twice" "$LIST_LOG" "list" "list"
 
-# --json path: the same verified apply, but BOTH the initial read and
-# the post-write re-read go through `plugin list --json` (STUB_JSON_LIVE=1 derives
-# the payload from STUB_LIVE + the write overlay, so it flips after enable/disable).
 : > "$CALL_LOG"; : > "$LIST_LOG"
 STUB_LIVE="$LIVE_OD"; STUB_JSON_LIVE=1
 out=$(run enable od-a@mkt --template "$TMPL_LF"); rc=$?
@@ -512,7 +469,6 @@ STUB_APPLY_MODE=; STUB_PROJECT_LIVE=
 assert_rc "--json readback: project-effective state is never read as user state" 1 "$rc"
 STUB_JSON_LIVE=
 
-# exit-0 no-op with unchanged user state: NOT acknowledged, exit 1
 : > "$CALL_LOG"
 STUB_LIVE="$LIVE_OD"; STUB_APPLY_MODE=noop
 out=$(run enable od-a@mkt --template "$TMPL_LF"); rc=$?
@@ -521,7 +477,6 @@ assert_rc "readback: exit-0 no-op (state unchanged) exits 1" 1 "$rc"
 assert_has "readback: no-op names the unchanged user state" "still disabled at user scope" "$out"
 assert_not_has "readback: no-op is never acknowledged as changed" "user scope changed" "$out"
 
-# readback failure: the write ran but cannot be verified — fail closed, exit 1
 : > "$CALL_LOG"
 STUB_LIVE="$LIVE_OD"; STUB_LIST_FAIL_AFTER_WRITE=1
 out=$(run enable od-a@mkt --template "$TMPL_LF"); rc=$?
@@ -530,8 +485,6 @@ assert_rc "readback: failed re-read exits 1" 1 "$rc"
 assert_has "readback: failed re-read says the change is unverified" "could not verify" "$out"
 assert_not_has "readback: failed re-read is never acknowledged as changed" "user scope changed" "$out"
 
-# higher-precedence project override: user state is what is verified and
-# claimed; the project stanza never stands in for it, in either direction
 : > "$CALL_LOG"
 STUB_LIVE="$LIVE_OD"; STUB_PROJECT_LIVE=$'od-a@mkt disabled'
 out=$(run enable od-a@mkt --template "$TMPL_LF"); rc=$?
@@ -544,7 +497,6 @@ STUB_APPLY_MODE=; STUB_PROJECT_LIVE=
 assert_rc "readback: project-effective state is never read as user state" 1 "$rc"
 assert_has "readback: project-masked no-op still reports the unchanged user state" "still disabled at user scope" "$out"
 
-# bulk: one no-op write fails the aggregate; the rest are still attempted
 : > "$CALL_LOG"
 STUB_LIVE=$'handover@himmel enabled\nhimmel-ops@himmel enabled\nqmd@himmel enabled\nod-a@mkt enabled\nod-b@mkt enabled\nod-c@mkt disabled'; STUB_APPLY_MODE=noop
 out=$(run lean --template "$TMPL_LF"); rc=$?
@@ -554,10 +506,6 @@ assert_lines_eq "readback: bulk still attempts every needed write" "$CALL_LOG" \
   "plugin disable od-a@mkt --scope user" "plugin disable od-b@mkt --scope user"
 assert_not_has "readback: bulk never acknowledges an unverified write" "user scope changed" "$out"
 
-# ── 10d: exit contract — bulk aggregate vs single refusal ─────
-# single `disable <floor>` = refused spec = 2 (case 7); bulk `lean` that
-# refuses a floor plugin = aggregate "requested state not fully reached" = 1.
-# Floor protection is the same either way: no write is ever issued for it.
 TMPL_FLOOR_ONLY="$TMP/settings-template-floor-only.json"
 printf '%s\n' '{"enabledPlugins":{"qmd@himmel":true},"onDemandPlugins":{"qmd@himmel":{"neededBy":"floor-only"}}}' > "$TMPL_FLOOR_ONLY"
 : > "$CALL_LOG"
@@ -574,7 +522,6 @@ assert_has "contract: bash help documents the bulk aggregate exit" "lean/full: a
 assert_has "contract: bash help documents single-spec floor refusal as 2" "single disable <spec> refused by the floor" "$out"
 assert_has "contract: bash help documents the post-write re-read" "re-read" "$out"
 
-# ── CRLF list output must not turn installed plugins into absent no-ops ────
 STUB_CRLF=1
 STUB_LIVE=$'handover@himmel enabled\nhimmel-ops@himmel enabled\nqmd@himmel enabled\nod-a@mkt enabled\nod-b@mkt disabled'
 out=$(run list --template "$TMPL_LF"); rc=$?
@@ -591,7 +538,6 @@ assert_rc "CRLF full exits 0" 0 "$rc"
 assert_lines_eq "CRLF full enables installed disabled plugin" "$CALL_LOG" "plugin enable od-b@mkt --scope user"
 STUB_CRLF=0
 
-# ── Empty tiers must not abort text listing before the remaining sections ──
 TMPL_EMPTY="$TMP/settings-template-empty.json"
 for empty_tier in always onDemand both; do
   case "$empty_tier" in
@@ -604,7 +550,6 @@ for empty_tier in always onDemand both; do
   assert_has "list with empty $empty_tier tier reaches final recipe" "back to lean:" "$out"
 done
 
-# ── 11: usage errors exit 2 ──────────────────────────────────────────────────
 out=$(run --bogus-flag --template "$TMPL"); rc=$?
 assert_rc "unknown flag exits 2" 2 "$rc"
 

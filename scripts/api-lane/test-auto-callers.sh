@@ -13,10 +13,6 @@ ROOT="${AUTO_CALLERS_ROOT:-$REPO}"
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-auto-callers.XXXXXX")" || { echo "test-auto-callers: mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
-# The allowlist: one row is a file line, then the whole line it exempts, compared exactly.
-# Each row exempts one occurrence; a second identical line in that file fails.
-# The two headed-arm-worker.sh rows (the header comment and the seam) stay until the
-# API-only worker follow-up.
 ALLOWLIST="$TMP_ROOT/allowlist"
 cat >"$ALLOWLIST" <<'ALLOW'
 scripts/luna/graphmap-cadence.sh

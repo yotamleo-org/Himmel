@@ -52,14 +52,10 @@ resolve_root() {
 . "$SCRIPT_DIR/../lib/resolve-bun.sh"
 find_bun() { resolve_bun; }
 
-# sed, not ${s//x/&y}: bash 5.2 patsub_replacement treats a bare & in the replacement as the match
 xml_escape() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 
-# systemd expands % specifiers in unit values, even inside quotes
 unit_escape() { printf '%s' "$1" | sed -e 's/%/%%/g'; }
 
-# probe: one pass over /healthz, then /metrics if /healthz is a 404.
-# Sets HEALTH_URL to the URL that answered 200.
 probe() {
     local code path
     HEALTH_URL=""
@@ -135,7 +131,7 @@ cmd_install() {
         systemctl --user restart "$UNIT" || die "systemctl restart failed"
     else
         write_plist
-        launchctl bootout "gui/$UID_N/$NAME" >/dev/null 2>&1 || true   # not loaded yet is fine
+        launchctl bootout "gui/$UID_N/$NAME" >/dev/null 2>&1 || true
         launchctl bootstrap "gui/$UID_N" "$PLIST" || die "launchctl bootstrap failed"
         launchctl enable "gui/$UID_N/$NAME" || die "launchctl enable failed"
     fi
@@ -161,7 +157,6 @@ cmd_status() {
 
 cmd_uninstall() {
     if [ "$PLATFORM" = linux ]; then
-        # nothing installed = nothing to stop; a registered unit that will not stop is an error
         if [ -f "$UNIT_DIR/$UNIT" ]; then
             systemctl --user disable --now "$UNIT" >/dev/null 2>&1 || die "systemctl disable --now failed; unit file left in place"
         fi

@@ -35,7 +35,6 @@
 
 FAKEKEY_KEY="sk-ant-fake-000000000000"
 
-# fakekey_loopback_url <url> — success only for http(s)://127.x / localhost / [::1].
 fakekey_loopback_url() {
   case "$1" in
     *@*) return 1 ;; # userinfo (http://localhost:9@evil): the real host is after the @
@@ -48,13 +47,11 @@ fakekey_loopback_url() {
   return 1
 }
 
-# fakekey_sandbox_available — loopback-only netns usable here.
 fakekey_sandbox_available() {
   command -v unshare >/dev/null 2>&1 && command -v ip >/dev/null 2>&1 &&
     unshare -rn sh -c 'ip link set lo up' >/dev/null 2>&1
 }
 
-# fakekey_debuglog <outdir> — path of the run's debug log (empty if none).
 fakekey_debuglog() {
   local f
   for f in "$1"/cfg/debug/*.txt; do
@@ -85,8 +82,8 @@ fakekey_run() {
   claude_bin=$(command -v claude) || { echo "fakekey: claude not on PATH" >&2; return 4; }
   node_bin=$(command -v node) || { echo "fakekey: node not on PATH" >&2; return 4; }
   mkdir -p "$out/cfg" "$out/home" || return 4
-  out=$(cd "$out" && pwd) || return 4 # absolute: the run cd's into $out
-  rm -rf "$out/rc" "$out/out.json" "$out/err.txt" "$out/cfg/debug" # a reused outdir must not serve a stale log
+  out=$(cd "$out" && pwd) || return 4
+  rm -rf "$out/rc" "$out/out.json" "$out/err.txt" "$out/cfg/debug"
   local path="${claude_bin%/*}:${node_bin%/*}:/usr/local/bin:/usr/bin:/bin"
   local -a envv=(
     "PATH=$path" "HOME=$out/home" "CLAUDE_CONFIG_DIR=$out/cfg"
@@ -112,17 +109,13 @@ fakekey_run() {
   fi
   local rc mock="${FAKEKEY_MOCK_FIXTURE:-}"
   if [ -n "$mock" ]; then
-    # Scripted local API. It must listen INSIDE the netns (loopback is
-    # isolated there), so it starts in the same sandboxed shell as claude and is
-    # killed when claude ends. Never without the sandbox.
     [ "$sandbox" = 1 ] || { echo "fakekey: FAKEKEY_MOCK_FIXTURE requires the sandbox (fail closed)" >&2; return 2; }
     [ -f "$mock" ] || { echo "fakekey: FAKEKEY_MOCK_FIXTURE '$mock' is not a file" >&2; return 2; }
     local mock_js
-    mock_js="$(cd "${BASH_SOURCE[0]%/*}" && pwd)/mock-anthropic/mock-anthropic.mjs" # absolute: the run cd's into $out
+    mock_js="$(cd "${BASH_SOURCE[0]%/*}" && pwd)/mock-anthropic/mock-anthropic.mjs"
     mock=$(cd "$(dirname "$mock")" && printf '%s/%s' "$(pwd)" "${mock##*/}")
     rm -f "$out/mock.port" "$out/mock.log"
     # shellcheck disable=SC2016  # the sh -c body expands inside the sandbox, not here
-    # fake-key mock-backed test (env -i here does the work native-auth-pin does for real launches)
     (cd "$out" && env -i "${envv[@]}" unshare -rn sh -c '
       ip link set lo up || exit 1
       "$1" "$2" --fixture "$3" --port-file "$4" --log "$5" & m=$!
@@ -138,12 +131,10 @@ fakekey_run() {
     printf '%s\n' "$rc" >"$out/rc"
     return 0
   fi
-  # fake-key credential-free test
   if [ "$sandbox" = 1 ]; then
     (cd "$out" && env -i "${envv[@]}" unshare -rn sh -c 'ip link set lo up && exec timeout "$@"' _ \
       "$secs" "$claude_bin" -p "say hi" --output-format json --debug "$@" >"$out/out.json" 2>"$out/err.txt")
   else
-    # fake-key credential-free test
     (cd "$out" && env -i "${envv[@]}" timeout "$secs" "$claude_bin" -p "say hi" --output-format json --debug "$@" \
       >"$out/out.json" 2>"$out/err.txt")
   fi

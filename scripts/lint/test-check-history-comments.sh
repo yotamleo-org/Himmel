@@ -59,8 +59,6 @@ if [ ! -f "$GATE" ]; then
     exit 1
 fi
 
-# mkdiff <path> <line>...: a one-hunk diff; a line starting with "+" is added,
-# "=" is a context (old) line.
 mkdiff() {
     local path="$1"; shift
     {
@@ -78,12 +76,12 @@ run() { OUT="$(bash "$GATE" --diff "$T/d.diff" 2>&1)"; RC=$?; }
 has() { case "$OUT" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
 
 H='HIMMEL'; LU='LUNA'; SA='SALUS'; TAB="$(printf '\t')"
-expect_block() { # <label> <path> <added line>
+expect_block() {
     mkdiff "$2" '+echo ok' "$3"
     run
     if [ "$RC" -eq 1 ] && has "$2:" && has "code-comments.md"; then pass "$1 refused"; else fail "$1 -> rc=$RC: $OUT"; fi
 }
-expect_allow() { # <label> <path> <diff line>...
+expect_allow() {
     local label="$1" path="$2"; shift 2
     mkdiff "$path" "$@"
     run
@@ -213,7 +211,6 @@ printf 'echo a\n# %s prefix only, upgrade tracked in %s-77\n' "$PT" "$H" > "$S/s
 git -C "$S" add -A; git -C "$S" commit -q -m marker
 step "$pr_base"
 if [ "$RC" -eq 1 ] && has "scripts/a.sh:2"; then pass "step: marker line citing a ticket is refused"; else fail "step marker -> rc=$RC: $OUT"; fi
-# (a) a base that holds the gate but not the rule list is a red job
 B="$T/boot"; mkdir -p "$B/scripts/lint" "$B/tmp"; git -C "$B" init -q
 git -C "$B" config user.email t@t; git -C "$B" config user.name t
 cp "$GATE" "$AWKF" "$B/scripts/lint/"
@@ -229,7 +226,6 @@ printf 'echo a\necho b\n# %s-1234 added this guard\n' "$H" > "$B/scripts/a.sh"
 git -C "$B" add -A; git -C "$B" commit -q -m ticket
 bstep "$boot_base"
 if [ "$RC" -ne 0 ] && has "ticket-ref-allow.tsv absent"; then pass "step: a base without the rule list is a red job for a ticket comment too"; else fail "step no-rule-list ticket -> rc=$RC: $OUT"; fi
-# (b) a PR cannot widen the rule list that judges it
 P="$T/widen"; mkdir -p "$P/scripts/lint" "$P/docs" "$P/tmp"; git -C "$P" init -q
 git -C "$P" config user.email t@t; git -C "$P" config user.name t
 cp "$GATE" "$AWKF" "$LIST" "$P/scripts/lint/"
@@ -375,7 +371,7 @@ W="$T/swap"; mkdir -p "$W/scripts/lint"
 cp "$GATE" "$AWKF" "$W/scripts/lint/"
 awk -F'\t' 'BEGIN { OFS = "\t" } $1 == "key" { $3 = "ZZZ-[0-9]+" } { print }' "$LIST" > "$W/scripts/lint/ticket-ref-allow.tsv"
 SWAPGATE="$W/scripts/lint/check-history-comments.sh"
-swap() { # <label> <expected rc> <path> <line>
+swap() {
     mkdiff "$3" "$4"
     OUT="$(bash "$SWAPGATE" --diff "$T/d.diff" 2>&1)"; RC=$?
     if [ "$RC" -eq "$2" ]; then pass "swapped list: $1"; else fail "swapped list $1 -> rc=$RC: $OUT"; fi
@@ -410,7 +406,7 @@ OUT="$(cd "$M2" && bash "$MG" --range "$miss_base" 2>&1)"; RC=$?
 if [ "$RC" -eq 2 ]; then pass "no classifier: --range exits 2"; else fail "no classifier --range -> rc=$RC: $OUT"; fi
 
 echo "== 31. --count-comments =="
-count() { # <label> <expected> <path> <line>...
+count() {
     local label="$1" want="$2" path="$3"; shift 3
     mkdiff "$path" "$@"
     OUT="$(bash "$GATE" --diff "$T/d.diff" --count-comments 2>&1)"; RC=$?
@@ -465,7 +461,6 @@ fi
 
 echo "== 35. every one-shot call in this file carries --root =="
 SELF_FILE="${BASH_SOURCE[0]:-$0}"
-# the single quotes are deliberate: the pattern is the literal text of a call
 # shellcheck disable=SC2016
 CALLS="$(grep -c 'bash "\$ONESHOT"' "$SELF_FILE")"
 # shellcheck disable=SC2016
@@ -481,7 +476,7 @@ echo "== 37-39b. the surfaces the retired user-strings hook scanned =="
 expect_block "37 a key in a pre-commit name value" .pre-commit-config.yaml "+        name: guard that stops ${H}-1 from landing"
 expect_block "38 a key in a hook deny message" scripts/hooks/x.sh "+    echo \"refused, see ${H}-1\" >&2"
 expect_block "39b a key on a command description line" .claude/commands/x.md "+description: runs the ${H}-1 flow"
-live() { # <label> <awk edit, as a sed script> <path> <line> <expected rc>
+live() {
     local d="$T/live-$$-$RANDOM"
     mkdir -p "$d"
     cp "$GATE" "$LIST" "$d/"
@@ -548,7 +543,7 @@ if [ "$RC" -eq 1 ]; then pass "a key in a file that replaced a symlink is refuse
 
 echo "== 42. an added ceiling marker is refused =="
 PT="pony""tail:"; PTU="PONY""TAIL:"; PTM="Pony""Tail:"
-expect_marker() { # <label> <path> <added line>
+expect_marker() {
     mkdiff "$2" '+echo ok' "$3"
     run
     if [ "$RC" -eq 1 ] && has "$2:2: ${PT%:} marker:" && has "ceiling-add.sh" && has "code-comments.md"; then

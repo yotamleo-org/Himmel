@@ -22,7 +22,7 @@ fi
 
 id=- check=0
 user='' action='' tag='' schedule='' command=''
-say() { # result [name] detail
+say() {
     if [ $# -eq 3 ]; then printf 'op=cron-entry id=%s result=%s name=%s detail=%s\n' "$id" "$1" "$2" "$3"
     else printf 'op=cron-entry id=%s result=%s detail=%s\n' "$id" "$1" "$2"; fi
 }

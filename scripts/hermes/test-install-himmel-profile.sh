@@ -20,13 +20,11 @@ assert_contains() { if grep -qF "$2" "$1"; then pass "$3"; else fail "$3 (missin
 assert_absent()   { if grep -qF "$2" "$1"; then fail "$3 (unexpected '$2' in $1)"; else pass "$3"; fi; }
 assert_file()     { if [ -f "$1" ]; then pass "$2"; else fail "$2 (no file $1)"; fi; }
 
-# --- build a throwaway hermes home + stub CLI --------------------------------
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 HOME_DIR="$TMP/hermes"
 mkdir -p "$HOME_DIR/agent-hooks" "$HOME_DIR/profiles"
 
-# a stub `hermes` CLI: profile list / profile create --clone-from default
 STUB="$TMP/hermes-stub.sh"
 cat > "$STUB" <<'STUB_EOF'
 #!/usr/bin/env bash
@@ -50,7 +48,7 @@ exit 0
 STUB_EOF
 chmod +x "$STUB"
 
-seed_default() {  # $1 = hooks-block style: "guard" | "empty"
+seed_default() {
   cat > "$HOME_DIR/SOUL.md" <<'EOF'
 # Hermes Agent Persona
 You are the low-risk assistant. (user's own default — must stay untouched)
@@ -87,7 +85,6 @@ assert_contains "$HOME_DIR/SOUL.md" "low-risk assistant" "user default SOUL unto
 echo "== scenario B: idempotent re-run =="
 run >/dev/null
 assert_contains "$HOME_DIR/profiles/himmel_agent/config.yaml" "parity_guard.py" "still wired after re-run"
-# exactly one pre_tool_call entry (no duplication)
 n="$(grep -c "pre_tool_call" "$HOME_DIR/profiles/himmel_agent/config.yaml" || true)"
 if [ "$n" = "1" ]; then pass "no hook duplication"; else fail "hook duplicated ($n pre_tool_call)"; fi
 
@@ -103,7 +100,7 @@ run --parity-guard=default >/dev/null
 assert_contains "$HOME_DIR/config.yaml" "parity_guard.py" "default now carries parity_guard"
 assert_contains "$HOME_DIR/config.yaml" "other_guard.py" "default keeps its own guard"
 
-echo "== scenario E: --parity-guard on a guard-less profile now ADDS the guard (HIMMEL-744) =="
+echo "== scenario E: --parity-guard on a guard-less profile now ADDS the guard =="
 mkdir -p "$HOME_DIR/profiles/research"
 printf 'model:\n  default: gpt-5.5\nhooks: {}\n' > "$HOME_DIR/profiles/research/config.yaml"
 run --parity-guard=research >/dev/null
@@ -112,29 +109,20 @@ assert_contains "$HOME_DIR/profiles/research/config.yaml" "parity_guard.py" "gua
 echo "== scenario F: default (no flag) wires parity_guard into ALL profiles (universal) =="
 rm -rf "$HOME_DIR/profiles"; mkdir -p "$HOME_DIR/profiles"
 seed_default empty
-# a guard-less profile carrying an UNRELATED hook that must survive
 mkdir -p "$HOME_DIR/profiles/research"
 printf 'model:\n  default: gpt-5.5\nhooks:\n  post_tool_call:\n  - command: /x/logger.py\n    timeout: 5\n' > "$HOME_DIR/profiles/research/config.yaml"
 run >/dev/null
-# himmel_agent still owns its whole hooks block (set-mode canonical, matcher .*)
 assert_contains "$HOME_DIR/profiles/himmel_agent/config.yaml" "parity_guard.py" "himmel_agent wired (set)"
 assert_contains "$HOME_DIR/profiles/himmel_agent/config.yaml" "matcher: .*" "himmel_agent canonical matcher (set-mode)"
-# default profile guarded by default
 assert_contains "$HOME_DIR/config.yaml" "parity_guard.py" "default profile guarded (universal)"
-# guard-less profile now guarded, unrelated hook preserved
 assert_contains "$HOME_DIR/profiles/research/config.yaml" "parity_guard.py" "guard-less profile now guarded (universal)"
 assert_contains "$HOME_DIR/profiles/research/config.yaml" "post_tool_call" "unrelated hook preserved"
 assert_contains "$HOME_DIR/profiles/research/config.yaml" "logger.py" "unrelated hook command preserved"
 
 echo "== scenario I: every installer-wired parity_guard entry fails closed =="
-# hermes defaults a shell hook to fail_closed=False: a guard that crashes, times
-# out or cannot start ALLOWS the tool call. The fixture is a live station
-# profile's hooks block, wired before the installer emitted fail_closed.
 mkdir -p "$HOME_DIR/profiles/station"
 cp "$SCRIPT_DIR/fixtures/profile-hooks-fail-open.yaml" "$HOME_DIR/profiles/station/config.yaml"
 run >/dev/null
-# fail_closed_entries <cfg> <needle>: how many pre_tool_call entries whose
-# command contains <needle> carry `fail_closed: true`, as "<with>/<total>"
 fail_closed_entries() {
   awk -v needle="$2" '
     function flush() { if (cur && hit) { tot++; if (fc) ok++ } cur = hit = fc = 0 }
@@ -179,11 +167,10 @@ for f in nested-key-fail-open:0/1 nested-key-fail-closed:1/1 nested-fail-closed-
   else fail "(I) nested secret_env mapping (${f%:*}): parity_guard fail_closed = $got, want ${f#*:}"; fi
 done
 
-echo "== model_aliases sync (HIMMEL-737): sync_model_aliases.py direct =="
+echo "== model_aliases sync: sync_model_aliases.py direct =="
 MA_TMP="$TMP/model_aliases"
 mkdir -p "$MA_TMP"
 
-# (a) root has model_aliases, profile lacks it -> appended
 cat > "$MA_TMP/root_with.yaml" <<'EOF'
 model:
   default: gpt-5.5
@@ -201,7 +188,6 @@ EOF
 assert_contains "$MA_TMP/profile_none.yaml" "model_aliases:" "(a) block appended when profile lacks it"
 assert_contains "$MA_TMP/profile_none.yaml" "qwen-plus" "(a) alias content copied"
 
-# (b) profile has a stale model_aliases block -> replaced by root's
 cat > "$MA_TMP/profile_stale.yaml" <<'EOF'
 model:
   default: gpt-5.5
@@ -215,7 +201,6 @@ assert_absent   "$MA_TMP/profile_stale.yaml" "STALE-VALUE" "(b) stale alias valu
 assert_contains "$MA_TMP/profile_stale.yaml" "alibaba-coding-plan" "(b) root's alias content now present"
 assert_contains "$MA_TMP/profile_stale.yaml" "hooks: {}" "(b) rest of profile preserved"
 
-# (c) root lacks model_aliases -> SKIP printed, profile untouched
 cat > "$MA_TMP/root_without.yaml" <<'EOF'
 model:
   default: gpt-5.5
@@ -237,7 +222,6 @@ else
   fail "(c) profile was modified despite root lacking model_aliases"
 fi
 
-# (d) idempotence: re-running on an already-synced profile changes nothing
 cp "$MA_TMP/profile_none.yaml" "$MA_TMP/profile_none.once"
 "$PYBIN" "$SYNC_SCRIPT" "$MA_TMP/root_with.yaml" "$MA_TMP/profile_none.yaml" >/dev/null
 if diff -q "$MA_TMP/profile_none.once" "$MA_TMP/profile_none.yaml" >/dev/null; then
@@ -246,7 +230,6 @@ else
   fail "(d) re-run changed an already-synced profile"
 fi
 
-# (g) column-0 full-line comment INSIDE the block does not truncate the copy
 cat > "$MA_TMP/root_comment.yaml" <<'EOF'
 model_aliases:
   qwen-plus:
@@ -265,8 +248,6 @@ EOF
 assert_contains "$MA_TMP/profile_g.yaml" "qwen3-coder-plus" "(g) alias after column-0 comment synced (not truncated)"
 assert_absent   "$MA_TMP/profile_g.yaml" "security:" "(g) next top-level key still terminates the block"
 
-# (e) root block at literal EOF with NO trailing newline -> replace stays well-formed
-#     (guards the newline-pad branches; without them writelines glues lines)
 printf 'model:\n  default: gpt-5.5\nmodel_aliases:\n  qwen-plus:\n    provider: alibaba-coding-plan' > "$MA_TMP/root_noeol.yaml"
 cat > "$MA_TMP/profile_e.yaml" <<'EOF'
 model_aliases:
@@ -282,7 +263,6 @@ else
   pass "(e) block boundary intact after no-eol root sync"
 fi
 
-# (f) profile with NO trailing newline + no model_aliases -> append stays well-formed
 printf 'model:\n  default: gpt-5.5\nhooks: {}' > "$MA_TMP/profile_f.yaml"
 "$PYBIN" "$SYNC_SCRIPT" "$MA_TMP/root_with.yaml" "$MA_TMP/profile_f.yaml" >/dev/null
 assert_contains "$MA_TMP/profile_f.yaml" "model_aliases:" "(f) block appended to no-eol profile"
@@ -292,8 +272,6 @@ else
   pass "(f) append boundary intact on no-eol profile"
 fi
 
-# (h) profile has root aliases (stale) + a profile-only alias -> merge:
-#     root values refreshed, profile-only alias preserved, preserved-line printed
 cat > "$MA_TMP/profile_h.yaml" <<'EOF'
 model:
   default: gpt-5.5
@@ -315,7 +293,6 @@ case "$out" in
   *) fail "(h) preserved-line missing (got: $out)" ;;
 esac
 
-# (i) idempotence of the MERGED result: second run byte-identical
 cp "$MA_TMP/profile_h.yaml" "$MA_TMP/profile_h.once"
 "$PYBIN" "$SYNC_SCRIPT" "$MA_TMP/root_with.yaml" "$MA_TMP/profile_h.yaml" >/dev/null
 if diff -q "$MA_TMP/profile_h.once" "$MA_TMP/profile_h.yaml" >/dev/null; then
@@ -324,7 +301,6 @@ else
   fail "(i) re-run changed an already-merged profile"
 fi
 
-# (j) merge ordering: root keys first, then preserved profile-only keys
 r_ln="$(grep -n '^  qwen-plus:' "$MA_TMP/profile_h.yaml" | head -1 | cut -d: -f1)"
 p_ln="$(grep -n '^  my-local:' "$MA_TMP/profile_h.yaml" | head -1 | cut -d: -f1)"
 if [ -n "$r_ln" ] && [ -n "$p_ln" ] && [ "$r_ln" -lt "$p_ln" ]; then
@@ -333,8 +309,6 @@ else
   fail "(j) merge ordering wrong (root at line ${r_ln:-?}, profile-only at line ${p_ln:-?})"
 fi
 
-# (k) profile-only alias with a slash+colon key (openrouter-style) survives a merge
-#     (the narrow key matcher attached it to the previous entry)
 cat > "$MA_TMP/profile_k.yaml" <<'EOF'
 model:
   default: gpt-5.5
@@ -354,7 +328,6 @@ case "$out" in
   *) fail "(k) preserved-line wrong (got: $out)" ;;
 esac
 
-# (l) profile-only QUOTED key preserved through a merge
 cat > "$MA_TMP/profile_l.yaml" <<'EOF'
 model_aliases:
   qwen-plus:
@@ -367,8 +340,6 @@ EOF
 assert_contains "$MA_TMP/profile_l.yaml" '"my:alias":' "(l) quoted profile-only key preserved"
 assert_contains "$MA_TMP/profile_l.yaml" "provider: custom" "(l) quoted key sub-block intact"
 
-# (m) unparseable 2-space line with no sub-block to attach to -> fail closed:
-#     exit 2, ERR on stderr, profile byte-identical (never silently dropped)
 cat > "$MA_TMP/profile_m.yaml" <<'EOF'
 model_aliases:
   not a parseable entry
@@ -387,12 +358,10 @@ else
   fail "(m) profile modified despite fail-closed"
 fi
 
-echo "== scenario G: model_aliases synced onto pre-existing himmel_agent (refresh path, HIMMEL-737) =="
+echo "== scenario G: model_aliases synced onto pre-existing himmel_agent (refresh path) =="
 rm -rf "$HOME_DIR/profiles"; mkdir -p "$HOME_DIR/profiles"
 seed_default empty
-# root config carries model_aliases (drift case: added to root after himmel_agent was cloned)
 printf 'model_aliases:\n  qwen-plus:\n    model: qwen-plus\n    provider: alibaba-coding-plan\n' >> "$HOME_DIR/config.yaml"
-# pre-existing himmel_agent WITHOUT model_aliases (simulates a profile cloned before the block existed)
 mkdir -p "$HOME_DIR/profiles/himmel_agent"
 printf 'model:\n  default: gpt-5.5\nhooks: {}\n' > "$HOME_DIR/profiles/himmel_agent/config.yaml"
 run >/dev/null
@@ -400,15 +369,7 @@ assert_contains "$HOME_DIR/profiles/himmel_agent/config.yaml" "model_aliases:" "
 assert_contains "$HOME_DIR/profiles/himmel_agent/config.yaml" "alibaba-coding-plan" "(G) synced alias content matches root"
 assert_contains "$HOME_DIR/profiles/himmel_agent/config.yaml" "parity_guard.py" "(G) hook still wired after alias sync"
 
-echo "== scenario H: default root resolution with no HERMES_HOME/LOCALAPPDATA (HIMMEL-2437) =="
-# No real hermes install is reachable this way (resolve_home()'s default has
-# no fixture to seed), so this pins the RESOLVED path in the installer's own
-# "hermes home not found" error rather than a full provisioning run — the
-# cheapest seam available: resolve_home() is a plain shell function with no
-# other hook. Must land on $HOME/.hermes (Linux/macOS default — upstream
-# hermes' own default config home), NEVER $HOME/AppData/Local/hermes (a
-# Windows layout under a POSIX $HOME) and never $HOME/.local/share/hermes
-# (the pre-fix fallback here).
+echo "== scenario H: default root resolution with no HERMES_HOME/LOCALAPPDATA =="
 DEFAULT_ROOT_HOME="$TMP/default-root-home"
 mkdir -p "$DEFAULT_ROOT_HOME"
 out=$(env -u HERMES_HOME -u LOCALAPPDATA HOME="$DEFAULT_ROOT_HOME" \

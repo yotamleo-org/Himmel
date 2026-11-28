@@ -17,7 +17,7 @@ FAIL=0
 _pass() { printf 'PASS  %s\n' "$1"; PASS=$(( PASS + 1 )); }
 _fail() { printf 'FAIL  %s\n  -> %s\n' "$1" "$2"; FAIL=$(( FAIL + 1 )); }
 
-T="${TMPDIR:-/tmp}"; T="${T%/}/test-dpi-$$"   # no '//' (macOS TMPDIR ends in /): the stub logs a normalised $PWD
+T="${TMPDIR:-/tmp}"; T="${T%/}/test-dpi-$$"
 mkdir -p "$T/wt-a" "$T/wt-b"
 # shellcheck disable=SC2064
 trap "rm -rf '$T'" EXIT
@@ -79,7 +79,6 @@ if [[ "$log" != *"--scope user"* && "$log" != *other@himmel* ]]; then _pass "$NA
 NAME="--apply never creates a directory for a vanished projectPath (no leftover parents)"
 if [ ! -e "$T/gone" ]; then _pass "$NAME"; else _fail "$NAME" "$T/gone still exists"; fi
 
-# A real uninstall failure still exits 1.
 cat > "$T/claude-fail" <<'EOF2'
 #!/usr/bin/env bash
 case "$1 $2" in

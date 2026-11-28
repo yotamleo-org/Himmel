@@ -27,7 +27,6 @@ printf '#!/usr/bin/env bash\nprintf %s\n' "'{\"version\":\"2.0.0\"}'" > "$W/bin/
 printf '#!/usr/bin/env bash\necho v2.0.0\n' > "$W/bin/gh"
 chmod +x "$W/bin/curl" "$W/bin/gh"
 
-# Four npm pins and four gh pins, all one major behind the stubbed latest.
 cat > "$W/root/package.json" <<'JSON'
 {"name":"fx","dependencies":{"pkg-future":"^1.0.0","pkg-past":"^1.0.0","pkg-bad":"^1.0.0","pkg-none":"^1.0.0"}}
 JSON
@@ -41,13 +40,12 @@ for n in future past bad none; do
   printf -- '- repo: https://github.com/owner/gh-%s\n  rev: v1.0.0\n  hooks:\n    - id: x\n' "$n" >> "$W/root/.pre-commit-config.yaml"
 done
 
-# hold_row <eco> <key> <latest_reviewed> [<eligible-json-value>]
 hold_row() {
   local extra=""
   [ $# -ge 4 ] && extra=", \"eligible\": $4"
   printf '{"eco":"%s","key":"%s","current":"%s","latest_reviewed":"%s"%s}' "$1" "$2" "$CUR" "$3" "$extra"
 }
-write_holds() {  # write_holds <file> <future> <past> <bad>
+write_holds() {
   local f="$1" fut="$2" past="$3" bad="$4" CUR=
   {
     printf '{"holds":['
@@ -63,7 +61,6 @@ write_holds() {  # write_holds <file> <future> <past> <bad>
   } > "$f"
 }
 
-# scan <holds-file> [<DRIFT_NOW>] -> output in $out, rc in $rc
 scan() {
   if [ $# -ge 2 ]; then
     out=$(PATH="$W/bin:$PATH" DRIFT_NOW="$2" python3 "$SCAN" "$W/root" "$1" 2>&1); rc=$?
@@ -72,7 +69,6 @@ scan() {
   fi
 }
 
-# expect <label-key> <verdict>
 expect() {
   if grep -q -- "$1 .*: $2 " <<< "$out"; then pass "$1 reads $2"
   else fail "$1 should read $2; got: $(printf '%s\n' "$out" | grep -- "$1 " || echo '(no line)') [rc=$rc]"; fi

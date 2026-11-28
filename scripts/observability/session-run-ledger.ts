@@ -28,40 +28,20 @@ import { homedir } from "node:os";
 
 export const SESSION_RUN_ROTATE_BYTES = 10 * 1024 * 1024;
 
-// Schema version stamped on every row. v2 only ADDS fields to
-// the session rows, so a v1 row stays readable and the exporter accepts both.
 export const SESSION_RUN_SCHEMA_VERSION = 2;
 export type SessionRunSchemaVersion = 1 | 2;
 
-// The failure log the fail-open contract used to lack. session-run-hook.ts
-// swallowed every error and exited 0, which is how a five-day ledger outage
-// produced no evidence anywhere. One bounded line per failure,
-// still exit 0 — the hook must never block a session start or teardown.
 export const SESSION_RUN_ERROR_LOG_MAX_BYTES = 256 * 1024;
 
-// A SessionEnd payload's `.reason` is normalized into this closed enum before
-// it is written. It becomes a Prometheus label downstream, and an unbounded
-// label value is a cardinality explosion; anything unrecognized lands on
-// "other" (which is also Claude Code's own documented default).
 export const SESSION_END_REASONS = ["clear", "logout", "prompt_input_exit", "other"] as const;
 export type SessionEndReason = typeof SESSION_END_REASONS[number];
 
-// A `close` row's `.evidence` is normalized into this closed
-// enum before it is written, same discipline as SESSION_END_REASONS above
-// (it becomes downstream label-ish data too). "queue_lock_release" is the
-// operator-preferred writer call site (scripts/handover/queue-lock.sh's
-// release path — every mission worker releases a lock at wrap, so coverage is
-// automatic); "close_sentinel" is reserved for a future direct-close path;
-// anything unrecognized normalizes to "other".
 export const SESSION_CLOSE_EVIDENCE = ["queue_lock_release", "close_sentinel", "other"] as const;
 export type SessionCloseEvidence = typeof SESSION_CLOSE_EVIDENCE[number];
 
 export const SUBAGENT_OUTCOMES = ["success", "error", "unknown"] as const;
 export type SubagentOutcome = typeof SUBAGENT_OUTCOMES[number];
 
-// Bound on the free-text `description` copied out of the Agent tool_input. A
-// dispatch brief in this harness can run to thousands of characters; the
-// ledger wants a handle, not a prompt lake.
 export const DESCRIPTION_MAX_CHARS = 200;
 
 export const SESSION_START_FIELDS = [
@@ -96,13 +76,7 @@ export type SessionStartRow = {
   transcript_path: string | null;
   host: string | null;
   started_at: string;
-  // Best-effort and NULLABLE by design: a SessionStart hook is a grandchild of
-  // the Claude Code process and is not handed its parent's pid by the hook
-  // contract. Nothing downstream may depend on it (liveness rests on
-  // transcript mtime instead).
   pid: number | null;
-  // v2. Straight off the SessionStart payload; `source` separates a real
-  // startup from a resume/clear/compact re-entry into the same session id.
   source?: string | null;
   permission_mode?: string | null;
 };
@@ -114,32 +88,18 @@ export type SessionEndRow = {
   session_id: string;
   ended_at: string;
   reason: SessionEndReason;
-  // v2. Everything below is DERIVED, best-effort and nullable: the payload
-  // carries none of it, so it comes from one bounded pass over the session
-  // transcript (see readTranscriptStats in session-run-hook.ts). A session
-  // whose transcript is gone still gets a row — with nulls, never a guess.
   permission_mode?: string | null;
   model?: string | null;
   effort?: string | null;
   duration_s?: number | null;
   tool_calls?: number | null;
   tool_call_errors?: number | null;
-  // Summed across the session's assistant turns.
   input_tokens?: number | null;
   output_tokens?: number | null;
   cache_read_tokens?: number | null;
-  // NOT a sum: the LAST turn's context occupancy (input + cache read + cache
-  // creation), i.e. how full the window was when the session ended.
   context_tokens?: number | null;
 };
 
-// A session that ran its close protocol WHILE STILL ALIVE
-// declares its own closability by appending this row — the "close-evidence
-// reconciler" for session_dead_total false positives (closing a terminal
-// kills the process before SessionEnd ever fires, so no `end` row ever
-// lands for it). See flow-exporter.ts's buildSessionMetrics for how this
-// suppresses the ALERTING gauge only, never the dashboard-facing
-// SessionView.status.
 export type SessionCloseRow = {
   v: SessionRunSchemaVersion;
   kind: "session";
@@ -235,7 +195,6 @@ export function serializeSessionRun(row: SessionRunRow): string {
     ]);
   }
   if (row.kind === "session") {
-    // ev === "close"
     return serializeFields(SESSION_CLOSE_FIELDS, [
       jsonVal(row.v),
       jsonStr(row.kind),
@@ -280,10 +239,6 @@ export function normalizeCloseEvidence(raw: unknown): SessionCloseEvidence {
   return (SESSION_CLOSE_EVIDENCE as readonly string[]).includes(trimmed) ? trimmed as SessionCloseEvidence : "other";
 }
 
-// Coarse success/error read of an Agent tool_response. This is deliberately
-// shallow: the hook must not parse a subagent's prose to guess at semantic
-// success, only report whether the tool call itself came back as an error.
-// Anything it cannot tell is `unknown`, never optimistically `success`.
 export function classifyAgentOutcome(toolResponse: unknown): SubagentOutcome {
   if (toolResponse === undefined || toolResponse === null) return "unknown";
   if (typeof toolResponse === "string") return toolResponse.trim() ? "success" : "unknown";
@@ -296,21 +251,6 @@ export function classifyAgentOutcome(toolResponse: unknown): SubagentOutcome {
   return "unknown";
 }
 
-// PAIRING KEY for the two subagent rows.
-//
-// Claude Code's PreToolUse/PostToolUse payloads carry a native `tool_use_id`
-// (verified against the documented hook contract — see the header of
-// scripts/hooks/orchestrator-inline-guard.sh, which enumerates the same
-// payload). When it is present it IS the correlator: exact, no derivation.
-//
-// The fallback exists only for a payload that somehow lacks it (an older
-// harness build, a different runner). It hashes ONLY fields both events carry
-// unchanged — session id and the tool_input — deliberately NOT a timestamp,
-// which PostToolUse cannot re-derive and which would therefore break pairing
-// outright. Its weakness is honest and documented: two identical Agent
-// dispatches from one session collide onto one id, so their start/end rows
-// pair arbitrarily. That is a degraded reading, not a wrong one — the count of
-// live subagents stays right; only per-instance identity blurs.
 export function subagentIdFor(sessionId: string, toolInput: unknown, toolUseId?: unknown): string {
   if (typeof toolUseId === "string" && toolUseId.trim()) return toolUseId.trim();
   let inputText: string;
@@ -335,9 +275,6 @@ export function sessionRunErrorLogPath(env: Record<string, string | undefined> =
   return ledgerPath(env).replace(/\.jsonl$/, "") + ".errors.log";
 }
 
-// Bounded, best-effort, and itself incapable of throwing: an observability
-// hook that fails must leave a trace, but must never become the reason a
-// session cannot start or exit.
 export function logSessionRunError(event: string, err: unknown, path?: string): void {
   try {
     const p = path ?? sessionRunErrorLogPath();
@@ -347,7 +284,6 @@ export function logSessionRunError(event: string, err: unknown, path?: string): 
     const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
     appendFileSync(p, `${new Date().toISOString()} ${event} ${msg.replace(/[\r\n\t]+/g, " ").slice(0, 500)}\n`, "utf8");
   } catch {
-    // Deliberately empty: nothing left to report to.
   }
 }
 
@@ -360,8 +296,6 @@ export function appendSessionRun(row: SessionRunRow, path?: string): void {
       rmSync(p + ".1", { force: true });
       renameSync(p, p + ".1");
     } catch {
-      // Best-effort rotation, mirroring appendFlowRun: a concurrent writer may
-      // already have rotated the file away.
     }
   }
   appendFileSync(p, serializeSessionRun(row) + "\n", "utf8");

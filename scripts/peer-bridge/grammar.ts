@@ -16,7 +16,6 @@ export type Control =
 
 export const mintId = (): string => randomBytes(4).toString("hex");
 
-// `by=` is a UTC stamp, YYYYMMDDTHHMMSSZ. A stamp that is not a real date reads as absent.
 function parseBy(s: string | undefined): Date | undefined {
   if (!s) return undefined;
   const [y, mo, d, h, mi, se] = [s.slice(0, 4), s.slice(4, 6), s.slice(6, 8), s.slice(9, 11), s.slice(11, 13), s.slice(13, 15)].map(Number);
@@ -25,8 +24,6 @@ function parseBy(s: string | undefined): Date | undefined {
   return same ? date : undefined;
 }
 
-// Line 1 may be the root address `/peer@<ourUsername>`, which is stripped; the
-// next line must then be a kind line or a template line. Anything else is untagged.
 export function parseControl(text: string, ourUsername: string): Control {
   const lines = text.split("\n");
   const addr = lines[0] === `/peer@${ourUsername}`;

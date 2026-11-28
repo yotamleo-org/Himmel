@@ -20,12 +20,6 @@ function hashId(id) {
 }
 
 export function buildPrefixMap(threads) {
-  // Assign each thread the shortest hex prefix of sha256(id) that is unique
-  // across the batch. Start at 6; on collision, extend the offending pair (and
-  // everyone else for shape consistency) by one char. Capped at 64 (full sha256
-  // hex length) — exhausting that range means two ids hashed identically, which
-  // for sha256 implies the input ids were themselves equal (GitHub GraphQL
-  // guarantees thread ids are unique, so this is an API-invariant violation).
   const items = threads.map((t) => ({ thread: t, hash: hashId(t.id) }));
   let len = 6;
   while (len <= 64) {
@@ -66,7 +60,6 @@ export function writeThreadCache(cacheRootOverride, owner, repo, number, threads
   try {
     chmodSync(file, 0o600);
   } catch {
-    /* best-effort */
   }
   return data;
 }
@@ -82,9 +75,6 @@ export function readThreadCache(cacheRootOverride, owner, repo, number) {
     return null;
   }
   if (!data || typeof data !== 'object' || Array.isArray(data) || !data.threads) return null;
-  // Schema-version gate (same as RepoContextCache). A legacy or
-  // future version triggers a single refetch — safer than silently returning
-  // a misshaped object.
   if (data.schema_version !== SCHEMA_VERSION) {
     process.stderr.write(
       `[gh] warning: ${file} schema_version=${data.schema_version ?? '<missing>'} `
@@ -92,8 +82,6 @@ export function readThreadCache(cacheRootOverride, owner, repo, number) {
     );
     return null;
   }
-  // Defense-in-depth: cache filename embeds (owner, repo, number), but a
-  // corrupted or copied file could carry stale identifiers. Refuse mismatch.
   if (data.owner !== owner || data.repo !== repo || data.number !== Number(number)) {
     process.stderr.write(
       `[gh] warning: ${file} identifier mismatch `

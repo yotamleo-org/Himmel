@@ -13,7 +13,7 @@ function io(ledgerPath?: string): CliIo & { stdout: string[]; stderr: string[] }
 
 describe("runCli", () => {
   test("state on an empty ledger → {} and exit 0", async () => {
-    const p = join(mkdtempSync(join(tmpdir(), "ci-cli-")), "q.jsonl"); // does not exist yet
+    const p = join(mkdtempSync(join(tmpdir(), "ci-cli-")), "q.jsonl");
     const o = io(p);
     const code = await runCli(["state"], o);
     expect(code).toBe(0);

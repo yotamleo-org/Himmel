@@ -49,8 +49,6 @@ echo "ssh-ed25519 AAAAFAKEKEYFIXTURE test@example" > "$PUBKEY_FILE"
 
 PLAIN_PASSWORD="S3cr3t-plaintext-marker"
 
-# Stub keyring: the rows that reach himmel-secrets run over
-# secret-tool and busctl stubs first on PATH; none reaches a real keyring.
 KBIN="$TMP/kbin"
 mkdir -p "$KBIN"
 export KSTUB_STORE="$TMP/keyring.tsv" KSTUB_LOG="$TMP/keyring.log"
@@ -79,7 +77,6 @@ export PATH="$KBIN:$PATH"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$TMP/stub-bus"
 unset CREDENTIALS_DIRECTORY HIMMEL_SECRETS_KEYRING
 : >"$KSTUB_STORE"; : >"$KSTUB_LOG"
-# Suite guard: abort unless the stubs are what resolve.
 for _bin in secret-tool busctl; do
     case "$(command -v "$_bin")" in
         "$KBIN"/*) ;;
@@ -87,9 +84,6 @@ for _bin in secret-tool busctl; do
     esac
 done
 
-# T0: the openssl fallback's subprocess env is scrubbed of anything
-# password/secret/token/key/credential/auth-shaped (and explicitly
-# ubuntu_vm_pass), PATH kept.
 SCRUB_OK=$(FAKE_SECRET_TOKEN=leak ubuntu_vm_pass=leak FAKE_API_KEY=leak FAKE_CREDENTIAL=leak FAKE_AUTH=leak python3 -c "
 import importlib.util
 spec = importlib.util.spec_from_file_location('seed', '$SCRIPT')
@@ -106,8 +100,6 @@ print('scrub-ok')
 " 2>&1)
 assert_contains "openssl subprocess env is scrubbed of secrets, keeps PATH" "$SCRUB_OK" "scrub-ok"
 
-# T1: plaintext supplied via env (ubuntu_vm_pass) — no --password argv flag
-# exists at all (argv leaks via shell history + ps).
 OUT=$(ubuntu_vm_pass="$PLAIN_PASSWORD" python3 "$SCRIPT" \
     --user himmeltest \
     --pubkey "$PUBKEY_FILE" \
@@ -129,7 +121,6 @@ assert_contains "user-data contains the package list" "$OUT" \
 assert_not_contains "env-password run never leaks the plaintext password" "$OUT" "$PLAIN_PASSWORD"
 assert_contains "ssh_pwauth defaults to false" "$OUT" "ssh_pwauth: false"
 
-# T2: plaintext supplied via --password-file.
 PW_FILE="$TMP/pw.txt"
 printf '%s\n' "$PLAIN_PASSWORD" > "$PW_FILE"
 OUT2=$(python3 "$SCRIPT" \
@@ -145,8 +136,6 @@ if [ "$RC2" -ne 0 ]; then
 fi
 assert_not_contains "password-file run never leaks the plaintext password" "$OUT2" "$PLAIN_PASSWORD"
 
-# T2b: an empty (or whitespace-only) --password-file is rejected with rc=2
-# instead of being hashed and used to provision a blank console password.
 EMPTY_PW_FILE="$TMP/empty-pw.txt"
 printf '\n' > "$EMPTY_PW_FILE"
 OUT2B=$(python3 "$SCRIPT" \
@@ -162,7 +151,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# T3: --allow-password-ssh flips ssh_pwauth on.
 # shellcheck disable=SC2016  # a literal crypt(3) hash, no expansion intended
 OUT3=$(python3 "$SCRIPT" \
     --user himmeltest \
@@ -172,8 +160,6 @@ OUT3=$(python3 "$SCRIPT" \
     --dry-run 2>/dev/null)
 assert_contains "--allow-password-ssh enables ssh_pwauth" "$OUT3" "ssh_pwauth: true"
 
-# T4: a hostname with a colon and a quote stays a single valid YAML/JSON-
-# quoted scalar — never breaks the document structure.
 HOSTNAME_TRICKY='evil: "host"'
 EXPECTED_HOSTNAME_LINE=$(python3 -c 'import json,sys; print("hostname: " + json.dumps(sys.argv[1]))' "$HOSTNAME_TRICKY")
 # shellcheck disable=SC2016  # a literal crypt(3) hash, no expansion intended
@@ -185,8 +171,6 @@ OUT4=$(python3 "$SCRIPT" \
     --dry-run 2>/dev/null)
 assert_contains "tricky hostname stays one JSON/YAML-quoted scalar" "$OUT4" "$EXPECTED_HOSTNAME_LINE"
 
-# T5: a bogus --password-hash (whitespace/quotes, not a crypt(3) shape) is
-# rejected with rc=2 — never reaches the YAML interpolation.
 OUT5=$(python3 "$SCRIPT" \
     --user himmeltest \
     --password-hash 'x"y' \
@@ -200,9 +184,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# T6: a well-shaped --password-hash validates and the run still succeeds;
-# --dry-run's passwd line stays the redaction marker either way (the hash
-# itself is only ever quoted in the real, non-dry-run user-data).
 # shellcheck disable=SC2016  # a literal crypt(3) hash, no expansion intended
 OUT6=$(python3 "$SCRIPT" \
     --user himmeltest \
@@ -217,8 +198,6 @@ fi
 assert_contains "valid --password-hash still redacts the passwd line in --dry-run" \
     "$OUT6" 'passwd: "***REDACTED***"'
 
-# T6b: the same valid hash, rendered non-redacted (the real write_iso path),
-# comes out as exactly one JSON/YAML-quoted scalar via build_user_data().
 QUOTED_HASH_LINE=$(python3 -c "
 import importlib.util
 spec = importlib.util.spec_from_file_location('seed', '$SCRIPT')
@@ -231,8 +210,6 @@ print([l for l in data.splitlines() if l.strip().startswith('passwd:')][0].strip
 assert_contains "valid hash round-trips as one quoted scalar (non-redacted path)" \
     "$QUOTED_HASH_LINE" 'passwd: "$6$salt$abcDEF123"'
 
-# T7: --password-hash '$6$' (empty salt AND hash) is rejected with rc=2 —
-# the regex now requires non-empty salt/hash segments, not just a shape.
 # shellcheck disable=SC2016  # a literal (bogus) crypt(3)-shaped string, no expansion intended
 OUT7=$(python3 "$SCRIPT" \
     --user himmeltest \
@@ -247,7 +224,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# T7b: a real $6$salt$hash (and the $rounds=N form) still validates.
 # shellcheck disable=SC2016  # a literal crypt(3) hash, no expansion intended
 OUT7B=$(python3 "$SCRIPT" \
     --user himmeltest \
@@ -275,9 +251,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# T8: a CRLF password file yields the exact same derived plaintext as an
-# LF one (only one trailing newline sequence stripped, not a general
-# rstrip — a password ending in a real space also survives).
 CRLF_LF_OK=$(python3 -c "
 import importlib.util, tempfile, os
 spec = importlib.util.spec_from_file_location('seed', '$SCRIPT')
@@ -303,8 +276,6 @@ print('crlf-lf-ok')
 assert_contains "CRLF and LF password files derive identical plaintext; trailing space survives" \
     "$CRLF_LF_OK" "crlf-lf-ok"
 
-# T9: an empty --pubkey file is rejected with rc=2 — an unreachable
-# key-only guest is a real bug, not a warning.
 EMPTY_PUBKEY="$TMP/empty.pub"
 : > "$EMPTY_PUBKEY"
 # shellcheck disable=SC2016  # a literal crypt(3) hash, no expansion intended
@@ -321,7 +292,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# T9b: a garbage (non-key-shaped) --pubkey line is rejected with rc=2.
 GARBAGE_PUBKEY="$TMP/garbage.pub"
 printf 'this is not a key\n' > "$GARBAGE_PUBKEY"
 # shellcheck disable=SC2016  # a literal crypt(3) hash, no expansion intended
@@ -338,8 +308,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# T9c: a valid "ssh-ed25519 AAAA... comment" line is still accepted (fixed
-# fake base64 payload — no real key material) and lands in the output.
 VALID_PUBKEY_LINE="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeFakePayloadNoRealKey comment@host"
 VALID_PUBKEY="$TMP/valid.pub"
 printf '%s\n' "$VALID_PUBKEY_LINE" > "$VALID_PUBKEY"
@@ -352,9 +320,6 @@ OUT9C=$(python3 "$SCRIPT" \
 assert_contains "a valid ssh-ed25519 pubkey line is still accepted" "$OUT9C" \
     "$(python3 -c "import json,sys; print(json.dumps(sys.argv[1]))" "$VALID_PUBKEY_LINE")"
 
-# T10: a --password-file with an embedded newline ("a\nb\n") is rejected
-# with rc=2 — it would hash differently via openssl -stdin (first line
-# only) than via stdlib crypt (whole string), and was never intended.
 EMBEDDED_NL_FILE="$TMP/embedded-nl.txt"
 printf 'a\nb\n' > "$EMBEDDED_NL_FILE"
 OUT10=$(python3 "$SCRIPT" \
@@ -387,7 +352,6 @@ else
     echo "SKIP PyYAML not installed — textual assertion above stands alone"
 fi
 
-# No ISO must have been written anywhere under TMP in --dry-run mode.
 if find "$TMP" -name '*.iso' | grep -q .; then
     echo "FAIL --dry-run wrote an ISO file"
     FAILED=$((FAILED + 1))
@@ -395,10 +359,6 @@ else
     echo "PASS --dry-run wrote no ISO file"
 fi
 
-# T-open-private: _open_private() fchmods an EXISTING 0644 file down to
-# 0600 — os.open()'s mode argument alone only applies at creation, so this
-# runs unconditionally on POSIX hosts and SKIPs on Windows (POSIX mode bits
-# are advisory there; NTFS ACLs govern).
 case "$(uname -s 2>/dev/null || echo unknown)" in
   MINGW*|MSYS*|CYGWIN*|Windows_NT*)
     echo "SKIP T-open-private: POSIX mode bits are advisory on Windows (NTFS ACLs govern)"
@@ -424,10 +384,6 @@ print('open-private-ok')
     ;;
 esac
 
-# T-open-private-symlink: a pre-existing symlink at the out path must NOT be
-# followed — without O_NOFOLLOW, _open_private() would truncate, chmod and
-# overwrite whatever the symlink points at. SKIPs on Windows (O_NOFOLLOW
-# does not exist there).
 case "$(uname -s 2>/dev/null || echo unknown)" in
   MINGW*|MSYS*|CYGWIN*|Windows_NT*)
     echo "SKIP T-open-private-symlink: O_NOFOLLOW does not exist on Windows"
@@ -462,12 +418,6 @@ print('open-private-symlink-ok')
     ;;
 esac
 
-# T-iso-perms: the written ISO embeds an offline-crackable password hash, so
-# it must land mode 0600, never umask-default — even when the out path
-# already existed with looser permissions. Only runs if pycdlib happens to
-# be importable (it's a real write, not --dry-run); skips cleanly if not.
-# Also SKIPs on Windows (POSIX mode bits are advisory there; NTFS ACLs
-# govern).
 case "$(uname -s 2>/dev/null || echo unknown)" in
   MINGW*|MSYS*|CYGWIN*|Windows_NT*)
     echo "SKIP T-iso-perms: POSIX mode bits are advisory on Windows (NTFS ACLs govern)"
@@ -509,9 +459,6 @@ esac
 if [ "$(uname -s)" = Darwin ]; then
     echo "SKIP S0-R6/S0-R2: the resolver skips the keyring on Darwin"
 else
-# S0-R6: ubuntu_vm_pass held only in the (stub) keyring, no env value and no
-# .env line (_env_path points at an empty dir): the seed builds, and the stub
-# log shows a lookup argv with no value in it.
 : >"$KSTUB_LOG"
 printf 'service=himmel key=ubuntu_vm_pass scope=user\t%s\n' "$PLAIN_PASSWORD" >"$KSTUB_STORE"
 printf 'service=himmel key=ubuntu_vm_user scope=user\thimmeltest\n' >>"$KSTUB_STORE"
@@ -538,14 +485,11 @@ assert_contains "S0-R6 the stub log shows a lookup argv" "$(cat "$KSTUB_LOG")" "
 assert_not_contains "S0-R6 the stub log carries no value" "$(cat "$KSTUB_LOG")" "$PLAIN_PASSWORD"
 
 if python3 -c "import dotenv" 2>/dev/null; then
-    # S0-R2: the same key in the keyring and .env (the user only in .env, so
-    # the .env read runs): the keyring value wins.
     printf 'service=himmel key=ubuntu_vm_pass scope=user\t%s\n' "$PLAIN_PASSWORD" >"$KSTUB_STORE"
     printf 'ubuntu_vm_pass=dummy-from-dotenv\nubuntu_vm_user=himmeltest\n' >"$TMP/noenv/.env"
     OUT_R2=$(env -u ubuntu_vm_pass -u ubuntu_vm_user python3 "$TMP/seed-keyring.py" load 2>&1)
     assert_contains "S0-R2 keyring wins over .env" "$OUT_R2" "PASS=$PLAIN_PASSWORD"
 
-    # The .env stays the last fallback when the keyring holds nothing.
     : >"$KSTUB_STORE"
     OUT_FB=$(env -u ubuntu_vm_pass -u ubuntu_vm_user python3 "$TMP/seed-keyring.py" load 2>&1)
     assert_contains "S0b .env is the last fallback" "$OUT_FB" "PASS=dummy-from-dotenv"

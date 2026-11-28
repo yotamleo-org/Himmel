@@ -39,7 +39,7 @@ unset HIMMEL_BUCKET_DIR
 
 add() { (cd "$fx" && bash "$ADD" "$@"); }
 
-id1=$(add add --file a.sh --anchor do_a --ceiling "$SECRET" --trigger "a glob test fails" --ticket HIMMEL-1); rc=$?
+id1=$(add add --file a.sh --anchor do_a --ceiling "$SECRET" --trigger "a glob test fails" --ticket ACME-1); rc=$?
 eq "add exits 0" "$rc" 0
 eq "add prints the first id" "$id1" C-0001
 head1=$(head -n 1 "$HIMMEL_CEILINGS_LEDGER")
@@ -158,11 +158,11 @@ has "a chain with neither name is withheld" "$out" "no claude process in the pro
 
 out=$(under codex -u CLAUDECODE CODEX_THREAD_ID=t1 -- "${range[@]}")
 has "a Codex build lane (CODEX_THREAD_ID, codex ancestor) gets the header" "$out" "CEILINGS: 4 open rows for 2 of 2 touched files"
-has "a Codex build lane gets id, file, anchor and ticket" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')"
+has "a Codex build lane gets id, file, anchor and ticket" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tACME-1')"
 lacks "a Codex build lane gets no ceiling text" "$out" "$SECRET"
 lacks "a Codex build lane gets no trigger text" "$out" "a glob test fails"
 out=$(under codex -u CLAUDECODE CODEX_THREAD_ID=t1 -- -- a.sh)
-has "a Codex build lane reads the rows for one touched file" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')"
+has "a Codex build lane reads the rows for one touched file" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tACME-1')"
 lacks "a Codex build lane gets no row of an untouched file" "$out" "C-0002"
 out=$(under other -u CLAUDECODE CODEX_THREAD_ID=t1 -- "${range[@]}")
 has "CODEX_THREAD_ID with no codex ancestor is withheld" "$out" "CEILINGS: withheld (non-Claude session: CLAUDECODE is not 1)"
@@ -173,7 +173,7 @@ lacks "a codex chain behind the codex proxy shows no row" "$out" "C-0001"
 
 out=$(under other ANTHROPIC_BASE_URL=http://127.0.0.1:8317 ANTHROPIC_MODEL=gpt-6.1-sol -- --ids "${range[@]}")
 has "--ids under a claudex env prints the header" "$out" "CEILINGS: 4 open rows for 2 of 2 touched files"
-has "--ids prints id, file, anchor and ticket tab-separated" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')"
+has "--ids prints id, file, anchor and ticket tab-separated" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tACME-1')"
 has "--ids keeps an anchor holding ] [ in one field" "$out" "$(printf 'C-0002\tb.sh\t] [weird\t')"
 lacks "--ids prints no ceiling text" "$out" "$SECRET"
 lacks "--ids prints no trigger text" "$out" "a glob test fails"

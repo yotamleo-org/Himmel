@@ -55,15 +55,10 @@ scanned=0
 stripped=0
 while IFS= read -r f; do
   scanned=$((scanned + 1))
-  # `has("description")` -> true only when the top-level key is present. A parse
-  # error (malformed JSON) exits non-zero too; those land in the elif below.
   if jq -e 'has("description")' "$f" >/dev/null 2>&1; then
     if [ "$DRY_RUN" = "1" ]; then
       echo "WOULD STRIP : $f"
     else
-      # `has("description")` already proved this file parses, so a del failure
-      # here is an I/O error (disk full / unwritable), never a parse error —
-      # keep jq's stderr visible and label it as a write failure.
       if out="$(jq 'del(.description)' "$f" && printf x)" && printf '%s' "${out%x}" | atomic_write "$f"; then
         echo "STRIPPED    : $f"
       else
@@ -73,8 +68,6 @@ while IFS= read -r f; do
     fi
     stripped=$((stripped + 1))
   elif ! jq empty "$f" >/dev/null 2>&1; then
-    # Unparseable JSON: left untouched (correct), but tell the operator so a
-    # "why didn't this plugin's hooks load" hunt has a signal.
     echo "SKIP (unparseable): $f" >&2
   fi
 done < <(find "$CACHE" -name hooks.json 2>/dev/null)

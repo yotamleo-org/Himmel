@@ -15,7 +15,6 @@ case "$vm" in
     *[!A-Za-z0-9_-]*|'') echo "guest-exec.sh: invalid vm name '$vm'" >&2; usage ;;
 esac
 
-# the command must follow a literal -- with at least one word after it
 seen=0
 after=0
 for a in "$@"; do
@@ -25,7 +24,6 @@ done
 [ "$seen" -eq 1 ] && [ "$after" -ge 1 ] || usage
 
 sdk="${HIMMEL_VMSDK:-$(cd "$(dirname "$0")/../lib" && pwd)/vmsdk.py}"
-# no __pycache__ beside vmsdk.py: block-write-into-main-checkout.sh reads one there as a planted module
 export PYTHONDONTWRITEBYTECODE=1
 if command -v uv >/dev/null 2>&1; then
     exec uv run "$sdk" "$vm" exec "$@"

@@ -14,8 +14,7 @@ function job(over: Partial<JobAttrs> = {}): JobAttrs {
 
 const quiet = () => ({ procCount: 2, load1: 0.1 });
 const busy = () => ({ procCount: 40, load1: 8 });
-// A drain window hour so a quiet host resolves to drain (not just shared).
-const drainNow = () => new Date("2026-07-05T03:00:00"); // local 03:00 ∈ [1,7)
+const drainNow = () => new Date("2026-07-05T03:00:00");
 
 describe("local-exec adapter (work-profile-gated)", () => {
   test("available() up when the host is quiet in the drain window (protect-local off)", async () => {

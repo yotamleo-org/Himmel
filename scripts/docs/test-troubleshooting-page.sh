@@ -34,28 +34,20 @@ fail=0
 ok() { pass=$((pass + 1)); printf 'ok   %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; [ -n "${2:-}" ] && printf '       %s\n' "$2"; }
 
-# Prints each row key of a page, one per line: the first code span of every
-# table row whose first cell starts with one.
 row_keys() {
   # shellcheck disable=SC2016  # the backticks are Markdown, not a substitution
   sed -n 's/^| `\([^`]*\)`.*/\1/p' "$1"
 }
 
-# Prints each table body row of a page whose first cell does not start with a
-# code span, so a row nobody keyed cannot slip past cases 2 and 3.
 unkeyed_rows() {
   # shellcheck disable=SC2016  # the backticks are Markdown, not a substitution
   grep '^|' "$1" | grep -v '^| What you see |' | grep -vE '^\|[ |:-]+$' | grep -v '^| `'
 }
 
-# Prints the parts of a key between its <placeholders>, one per line; a part
-# with no letter or digit (the quote after '<branch>') matches anything, so it
-# is left out.
 key_parts() {
   printf '%s\n' "$1" | awk '{ gsub(/<[A-Za-z_-]+>/, "\n"); print }' | grep '[[:alnum:]]'
 }
 
-# Exit 0 when one code file holds every part of the key.
 key_in_code() {
   local first part file
   first=$(key_parts "$1" | head -n 1)
@@ -69,14 +61,12 @@ key_in_code() {
   return 1
 }
 
-# The docs/ page the sidebar labels "When a guardrail stops you".
 guardrail_page() {
   local slug
   slug=$(sed -n "s/.*label: 'When a guardrail stops you', slug: '\([^']*\)'.*/\1/p" "$ROOT/site/astro.config.mjs")
   [ -n "$slug" ] && printf '%s/docs/%s.md\n' "$ROOT" "$slug"
 }
 
-# Prints each key of the page that no code file holds.
 missing_keys() {
   local key
   while IFS= read -r key; do
@@ -84,7 +74,6 @@ missing_keys() {
   done < <(row_keys "$1")
 }
 
-# Prints each key of the page with a part that appears on the guardrail page.
 repeated_keys() {
   local key part
   while IFS= read -r key; do
@@ -94,7 +83,6 @@ repeated_keys() {
   done < <(row_keys "$1")
 }
 
-# 1. ROWS
 if [ -f "$PAGE" ] && [ -n "$(row_keys "$PAGE")" ]; then
   ok "ROWS: docs/troubleshooting.md has keyed rows ($(row_keys "$PAGE" | wc -l | tr -d ' '))"
 else
@@ -106,14 +94,12 @@ if [ -f "$PAGE" ]; then
   else bad "ROWS: every table row is keyed on its message" "unkeyed: $(printf '%s' "$loose" | cut -c1-80 | tr '\n' ';')"; fi
 fi
 
-# 2. DRIFT
 if [ -f "$PAGE" ]; then
   gone=$(missing_keys "$PAGE")
   if [ -z "$gone" ]; then ok "DRIFT: every row's message exists in the code"
   else bad "DRIFT: every row's message exists in the code" "not found: $(printf '%s' "$gone" | tr '\n' ';')"; fi
 fi
 
-# 3. NOREPEAT
 GPAGE=$(guardrail_page)
 if [ -z "$GPAGE" ] || [ ! -f "$GPAGE" ]; then
   bad "NOREPEAT: the guardrail page resolves from site/astro.config.mjs" "got: '${GPAGE}'"
@@ -123,7 +109,6 @@ elif [ -f "$PAGE" ]; then
   else bad "NOREPEAT: no row repeats a message from ${GPAGE#"$ROOT"/}" "repeated: $(printf '%s' "$dup" | tr '\n' ';')"; fi
 fi
 
-# 4. CONTROL
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/troubleshooting.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 # shellcheck disable=SC2016  # the backticks are Markdown, not a substitution

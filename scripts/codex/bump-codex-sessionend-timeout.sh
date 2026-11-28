@@ -39,7 +39,6 @@ if [ ! -d "$CACHE" ]; then
   exit 0
 fi
 
-# True when a SessionEnd lifecycle-hook entry sits below MIN_TIMEOUT.
 # shellcheck disable=SC2016 # $min is a jq variable, not a shell expansion
 NEEDS='[.hooks.SessionEnd[]?.hooks[]? | select((.command // "") | contains("session-lifecycle-hook.mjs")) | select((.timeout // 0) < $min)] | length > 0'
 # shellcheck disable=SC2016 # $min is a jq variable, not a shell expansion
@@ -62,9 +61,6 @@ while IFS= read -r f; do
   if [ "$DRY_RUN" = "1" ]; then
     echo "WOULD BUMP  : $f"
   else
-    # Replace the symlink TARGET atomically (temp file in the same dir, original
-    # mode copied, mv over it): a symlinked hooks.json stays a symlink, and an
-    # interrupted write never leaves the real file truncated.
     real="$(readlink -f "$f" 2>/dev/null)" || real="$f"  # prim-ok: resolves the symlink TARGET file; canon_path takes a directory only
     tmp="$(mktemp "$(dirname "$real")/.hooks.json.XXXXXX")" || { echo "SKIP (mktemp failed): $f" >&2; skipped=$((skipped + 1)); continue; }
     mode="$(stat -c %a "$real" 2>/dev/null || stat -f %Lp "$real" 2>/dev/null || echo 644)"

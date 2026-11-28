@@ -16,7 +16,6 @@ fails=0
 pass() { echo "  ok   — $1"; }
 fail() { echo "  FAIL — $1"; fails=$((fails + 1)); }
 
-# assert_rc <expected-rc> <label> -- <command...>
 assert_rc() {
   local want="$1" label="$2"; shift 3
   local out rc
@@ -54,10 +53,6 @@ assert_file_lacks() {
   fi
 }
 
-# ---------------------------------------------------------------------------
-# fixture: a repo root with a two-entry registry (one auto-bumpable, one not)
-# plus the pin file the bumpable entry points at. Echoes the root path.
-# ---------------------------------------------------------------------------
 make_fixture() {
   local root
   root=$(mktemp -d)
@@ -106,13 +101,10 @@ SH
   printf '%s' "$root"
 }
 
-# The gate reads this clock, never the real date. OLD_PUB is past the 72 h buffer
-# at NOW, YOUNG_PUB inside it.
 export DRIFT_NOW="2026-10-25T12:00:00Z"
 OLD_PUB="2026-10-01T00:00:00Z"
 YOUNG_PUB="2026-10-24T12:00:00Z"
 
-# run_bump <root> <args...>: supplies an old --published unless the caller gave one.
 run_bump() {
   local root="$1"; shift
   local a has_pub=0
@@ -143,10 +135,8 @@ assert_contains "$out" "BUMP widget 1.2.3 -> 1.2.4" "prints the machine BUMP lin
 assert_file_has "$root/scripts/lib/widget-bin.sh" 'WIDGET_VERSION:-1.2.4' "pin literal rewritten"
 assert_file_lacks "$root/scripts/lib/widget-bin.sh" 'WIDGET_VERSION:-1.2.3' "old pin literal gone"
 assert_file_has "$root/scripts/upstreams.json" '"synced_base": "1.2.4"' "synced_base rewritten"
-# The OTHER entry shares the old version — it must not have been touched.
 sb_count=$(grep -cF '"synced_base": "1.2.3"' "$root/scripts/upstreams.json")
 if [ "$sb_count" -eq 1 ]; then pass "sibling entry sharing the old version untouched"; else fail "sibling entry sharing the old version was modified (1.2.3 count=$sb_count)"; fi
-# Non-pin text in the resolver survives.
 assert_file_has "$root/scripts/lib/widget-bin.sh" '_widget_name' "unrelated resolver text intact"
 if python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$root/scripts/upstreams.json"; then pass "registry still parses"; else fail "registry no longer parses"; fi
 rm -rf "$root"
@@ -163,7 +153,6 @@ root=$(make_fixture)
 assert_rc 1 "same version is rc=1 (nothing to do)" -- env DRIFT_REPO_ROOT="$root" DRIFT_REGISTRY="$root/scripts/upstreams.json" bash "$BUMP" widget 1.2.3
 assert_rc 2 "downgrade refused" -- env DRIFT_REPO_ROOT="$root" DRIFT_REGISTRY="$root/scripts/upstreams.json" bash "$BUMP" widget 1.2.2
 assert_file_has "$root/scripts/lib/widget-bin.sh" 'WIDGET_VERSION:-1.2.3' "downgrade left the pin alone"
-# Re-running the same bump twice is a no-op the second time.
 run_bump "$root" widget 1.2.4 >/dev/null 2>&1
 assert_rc 1 "second identical bump is rc=1" -- env DRIFT_REPO_ROOT="$root" DRIFT_REGISTRY="$root/scripts/upstreams.json" bash "$BUMP" widget 1.2.4
 rm -rf "$root"
@@ -187,7 +176,6 @@ rm -rf "$root"
 
 echo "[test-apply-drift-bump] unapplicable pin literal fails loudly, restores both files"
 root=$(make_fixture)
-# Template no longer matches the resolver: the bump must abort, not half-apply.
 python3 - "$root" <<'PY'
 import json, sys
 p = sys.argv[1] + "/scripts/upstreams.json"
@@ -207,11 +195,6 @@ root=$(make_fixture)
 pin="$root/scripts/lib/widget-bin.sh"
 before_pin=$(cat "$pin")
 before_reg=$(cat "$root/scripts/upstreams.json")
-# Reproduce the truncation window open(p, "w") creates: a sitecustomize on
-# PYTHONPATH makes the FIRST write to the pin path truncate-then-raise ENOSPC
-# (disk-full), but lets a later restore write through. This is the only hermetic
-# way to trigger a write-AFTER-truncation failure on a regular file without a
-# full disk; it runs the real bash wrapper + python unchanged. (CR round-9)
 scdir=$(mktemp -d)
 cat > "$scdir/sitecustomize.py" <<'PY'
 import builtins, os
@@ -257,8 +240,6 @@ rm -rf "$root" "$scdir"
 echo "[test-apply-drift-bump] ambiguous pin literal is refused"
 root=$(make_fixture)
 # shellcheck disable=SC2016  # single quotes are the point: this appends a SECOND
-# literal copy of the pin template to the fixture, so the bumper must refuse it as
-# ambiguous. Expanding it here would defeat the case.
 printf '%s\n' '_widget_version_again() { printf "%s\\n" "${WIDGET_VERSION:-1.2.3}"; }' >> "$root/scripts/lib/widget-bin.sh"
 assert_rc 4 "two matches is rc=4" -- env DRIFT_REPO_ROOT="$root" DRIFT_REGISTRY="$root/scripts/upstreams.json" bash "$BUMP" widget 1.2.4 --published "$OLD_PUB"
 assert_file_has "$root/scripts/upstreams.json" '"synced_base": "1.2.3"' "ambiguous match left the registry alone"
@@ -305,8 +286,6 @@ esac
 assert_file_has "$root/scripts/lib/widget-bin.sh" 'WIDGET_VERSION:-1.2.4' "CRLF file still got bumped"
 rm -rf "$root"
 
-# A fixture entry whose pin is split across files: the registry's version_pin
-# and companion VERSION= and ASSET_SHA256= must ALL move or none.
 make_split_fixture() {
   local root
   root=$(mktemp -d "${TMPDIR:-/tmp}/apply-drift-split.XXXXXX") || exit 1
@@ -423,12 +402,10 @@ rm -rf "$root"
 echo "[test-apply-drift-bump] the REAL registry: neither graphify nor qmd is auto-bumpable"
 REAL_ROOT=$(cd "$SCRIPT_DIR/.." && cd .. && pwd)
 if [ -f "$REAL_ROOT/scripts/upstreams.json" ]; then
-  # --dry-run only: never write to the live tree from a test.
   out=$(DRIFT_REPO_ROOT="$REAL_ROOT" bash "$BUMP" graphify 99.99.99 --dry-run 2>&1); rc=$?
   if [ "$rc" -eq 3 ]; then pass "graphify is SKIP (fork SHA pin, no version_pin, not auto-bumpable)"; else fail "graphify — expected rc=3 (SKIP) got $rc: $out"; fi
   out=$(DRIFT_REPO_ROOT="$REAL_ROOT" bash "$BUMP" qmd 99.99.99 --dry-run 2>&1); rc=$?
   if [ "$rc" -eq 3 ]; then pass "qmd is SKIP (SHA pin, no version_pin, not auto-bumpable)"; else fail "qmd — expected rc=3 (SKIP) got $rc: $out"; fi
-  # CI's bun version is a bare-version file the nightly bump owns.
   out=$(DRIFT_REPO_ROOT="$REAL_ROOT" bash "$BUMP" bun-ci 99.99.99 --dry-run --published "$OLD_PUB" 2>&1); rc=$?
   if [ "$rc" -eq 0 ]; then pass "bun-ci resolves against the live registry (dry-run)"; else fail "bun-ci dry-run — expected rc=0 got $rc: $out"; fi
   assert_contains "$out" ".bun-version" "bun-ci version_pin points at the repo-root .bun-version"

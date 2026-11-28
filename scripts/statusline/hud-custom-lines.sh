@@ -33,11 +33,9 @@ set -uo pipefail
 SD="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SD/.." && pwd)"
 
-# Drain stdin (the Claude Code JSON) so the caller's pipe never blocks.
 input=""
 if [ ! -t 0 ]; then input="$(cat 2>/dev/null || true)"; fi
 
-# --- Parse the session cwd from stdin (the only native field this composer reads)
 cwd=""
 if [ -n "$input" ]; then
     cwd="$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null || true)"
@@ -48,31 +46,10 @@ lines=""
 append() { [ -n "$1" ] && { [ -n "$lines" ] && lines="$lines
 $1" || lines="$1"; }; }
 
-# ── Drive the single-writer usage producer ─────────────
-# The producer (usage-cache-producer.sh) mirrors THIS render's rate_limits into
-# the cap-guard consumer cache ($CLAUDE_USAGE_CACHE) + the hud snapshot, and
-# throttled-queries OAuth credits. It is the SINGLE writer of both (hud only
-# READS externalUsagePath; we never set externalUsageWritePath — no two-writer
-# race). It MUST run here, render-timed: rate_limits live ONLY in the statusline
-# stdin, which the SessionStart/UserPromptSubmit hooks don't get (§Decisions
-# hud-usage-schema; plan Task 2.3 decision gate = "composer receives stdin →
-# drive the producer from the composer"). SYNCHRONOUS (reaped by hud's
-# customLineCommand tree-kill → no detached fork, no orphan). To keep render-path
-# process churn down — the whole point of the epic — we gate the producer SPAWN
-# on the consumer cache's own freshness (a cheap stat, no fork), so it forks the
-# producer only when the cache is actually stale (~once per USAGE_CACHE_TTL), not
-# every render. Fail-open: never blocks the render.
-# Producer path is a test seam (HIMMEL_USAGE_PRODUCER) so a stub can observe the
-# freshness-gated fork.
 producer="${HIMMEL_USAGE_PRODUCER:-$SD/usage-cache-producer.sh}"
 usage_cache="${CLAUDE_USAGE_CACHE:-/tmp/claude/statusline-usage-cache.json}"
 usage_ttl="${USAGE_CACHE_TTL:-300}"
 case "$usage_ttl" in ''|*[!0-9]*) usage_ttl=300 ;; esac
-# BOUND the producer drive BELOW hud's whole-composer budget (custom-line-cmd.ts
-# TIMEOUT_MS=3000, which discards ALL stdout on timeout). The producer's OAuth
-# branch curls with --max-time 5; without this cap a slow OAuth round-trip would
-# blank the composer's OWN lines (WAW), not just the usage side-effect.
-# Default 2s leaves ≥1s for the render's own (fast, cache-only) lines.
 prod_timeout="${HIMMEL_USAGE_PRODUCER_TIMEOUT:-2}"
 case "$prod_timeout" in ''|*[!0-9]*) prod_timeout=2 ;; esac
 prod_to=""
@@ -83,21 +60,14 @@ if [ -f "$producer" ] && [ -n "$input" ]; then
     if [ -f "$usage_cache" ]; then
         um=$(stat -c %Y "$usage_cache" 2>/dev/null || stat -f %m "$usage_cache" 2>/dev/null || echo 0)
         age=$(( $(date +%s) - um ))
-        # age>=0 guards a clock-skewed FUTURE mtime (would else read as fresh).
         [ "$age" -ge 0 ] && [ "$age" -lt "$usage_ttl" ] && prod_stale=0
     fi
     if [ "$prod_stale" -eq 1 ]; then
         # shellcheck disable=SC2086  # prod_to is the intentional "timeout N" seam word-split
-        # name this caller in the cache's produced_by stamp.
         printf '%s' "$input" | USAGE_PRODUCER_CALLER=statusline $prod_to bash "$producer" >/dev/null 2>&1 || true
     fi
 fi
 
-# ── Line 1: where-are-we (reuse the tested segment; cache-only, reaped) ──────
-# Early-gate on HIMMEL_WHERE_ARE_WE (0|false|off|no): the segment self-gates too,
-# but checking here skips the segment subprocess entirely when WAW is off —
-# honouring the header's documented opt-out at the composer level, not just via
-# the child, and avoiding a wasted spawn on the render path.
 _waw_enabled() {
     case "$(printf '%s' "${HIMMEL_WHERE_ARE_WE:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
         0|false|off|no) return 1 ;;
@@ -116,9 +86,6 @@ if _waw_enabled && [ -f "$seg" ]; then
     append "$waw"
 fi
 
-# ── Doctor segment: FAIL/WARN counts from the daily doctor-cadence
-# state file. Read-only and one small file: no doctor run here. Silent when the
-# file is absent, malformed or clean (0 FAIL 0 WARN).
 doc_counts="$(cat "${HIMMEL_DOCTOR_STATE_DIR:-${HOME:-}/.himmel/state/doctor-cadence}/counts" 2>/dev/null || true)"
 case "$doc_counts" in
     fail=[0-9]*" warn="[0-9]*)
@@ -127,7 +94,6 @@ case "$doc_counts" in
         case "$doc_fail$doc_warn" in
             *[!0-9]*) ;;
             *) if [ "$((10#$doc_fail + 10#$doc_warn))" -gt 0 ]; then
-                   # the file's mtime is the run time; over 24 h old shows its age.
                    doc_f="${HIMMEL_DOCTOR_STATE_DIR:-${HOME:-}/.himmel/state/doctor-cadence}/counts"
                    doc_m="$(stat -c %Y "$doc_f" 2>/dev/null || stat -f %m "$doc_f" 2>/dev/null || true)"
                    doc_age=""

@@ -15,8 +15,6 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../.." && pwd)"
 SCRIPT="$REPO_ROOT/scripts/machine-setup/remove-retired-plugin.sh"
 [ -f "$SCRIPT" ] || { echo "FAIL: $SCRIPT not found" >&2; exit 1; }
 
-# grepq <text> [grep-args...] — match with no pipeline, so a match that lands
-# early can't be reported as a failed pipeline under pipefail.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 failures=0
@@ -26,11 +24,6 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 TMP="$(mktemp -d)"
 trap 'chmod -R u+w "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 
-# make_claude <dir> <present|absent> [uninstall-rc] — a claude stub whose
-# `plugin list` prints the plugin SPEC and `plugin marketplace list` prints the
-# MARKETPLACE name (the real CLI's two different shapes), and which logs every
-# call to <dir>/calls.log. <uninstall-rc> (default 0) makes `plugin uninstall`
-# fail, for the removal-ordering case.
 make_claude() {
     local dir="$1" state="$2" un_rc="${3:-0}" specs='' markets=''
     mkdir -p "$dir"
@@ -49,11 +42,10 @@ STUB
     : > "$dir/calls.log"
 }
 
-# An empty settings.json so the jq detector never fires from the real ~/.claude.
 EMPTY_SETTINGS="$TMP/settings.json"
 printf '{}\n' > "$EMPTY_SETTINGS"
 
-run_case() { # <claude-dir> <stdin> [extra args...]
+run_case() {
     local dir="$1" input="$2"; shift 2
     HIMMEL_UPDATE_CLAUDE_BIN="$dir/claude" \
     CLAUDE_USER_SETTINGS="$EMPTY_SETTINGS" \
@@ -176,9 +168,6 @@ else
 fi
 
 echo "== lookalike identifiers must NOT trigger the offer =="
-# Both shapes: a longer name that CONTAINS the needle (caveman-tools@...), and a
-# DIFFERENT plugin served from a marketplace whose name contains it
-# (other@caveman) — the latter is why `@` is not a boundary character.
 for _case in 'caveman-tools@other-market|caveman-tools' 'other@caveman-x|caveman-x'; do
     _specs="${_case%%|*}"; _markets="${_case##*|}"
     d="$TMP/lookalike-${_markets}"; mkdir -p "$d"

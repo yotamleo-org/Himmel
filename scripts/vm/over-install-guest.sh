@@ -34,41 +34,27 @@ settings_hook_commands() {
   jq -r '[.hooks // {} | .[]? | .[]? | .hooks[]? | .command // empty] | .[]' "$1"
 }
 
-# settings_dup_hooks <settings.json> -- each hook command that appears more than once,
-# as "<count> <command>"; empty output means every hook appears once.
 settings_dup_hooks() {
   settings_hook_commands "$1" | sort | uniq -c | awk '$1 > 1 { c = $1; $1 = ""; sub(/^ /, ""); print c, $0 }'
 }
 
-# settings_hook_set_diff <expected-settings.json> <actual-settings.json> -- hook commands
-# missing from or extra in the actual file, as diff lines ("< " expected only, "> " actual
-# only); empty output means both files carry the same hook commands the same number of times.
 settings_hook_set_diff() {
   diff <(settings_hook_registrations "$1" | sort) <(settings_hook_registrations "$2" | sort) | grep -E '^[<>]' || true
 }
 
-# settings_hook_registrations <settings.json> -- one "event<TAB>matcher<TAB>command" line per
-# registration, so a hook moved to another event or matcher differs from the baseline.
 settings_hook_registrations() {
   jq -r '.hooks // {} | to_entries[] | .key as $e | .value[]? | (.matcher // "") as $m | .hooks[]? | [$e, $m, (.command // "")] | @tsv' "$1"
 }
 
-# status_red_count <himmelctl-status-output> -- the red count from the summary line
-# ("N red, N degraded, N green, N n/a"); empty when the line is absent, so a truncated
-# capture can never read as "no errors".
 status_red_count() {
   sed -n 's/.*[^0-9]\([0-9][0-9]*\) red, .*/\1/p;s/^\([0-9][0-9]*\) red, .*/\1/p' <<<"$1" | head -1
 }
 
-# status_red_rows <himmelctl-status-output> -- the rows that are red, for the failure text.
 status_red_rows() {
   grep -E '^(red|RED)\b|\bred\b.*:' <<<"$1" | grep -Ev '[0-9]+ red,' || true
 }
 
-# file_mode <path> -- octal permission bits.
 file_mode() { stat -c '%a' "$1"; }  # gnu-ok: the guest is Linux
-
-# --- stage -------------------------------------------------------------------
 
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
@@ -99,15 +85,13 @@ CACHE="$HOME/.claude/himmel"
 SECRET="over-install-throwaway-secret"
 RULE='OVR-[0-9]+'
 
-# Everything the stage writes lives under $WORK plus the himmelctl state dirs, which a
-# restored himmel-ar clone discards; clean the state a previous run left.
 rm -rf "$WORK" "$HOME/.himmel" "$CACHE"
 mkdir -p "$TREE" "$PROJ"
 tar -xzf "$BASE_TGZ" -C "$TREE" || { echo "over-install-guest: cannot extract the base tree" >&2; exit 2; }
 git -C "$PROJ" init -q -b main
 git -C "$PROJ" -c user.email=ovr@example.invalid -c user.name=ovr commit -q --allow-empty -m init
 
-ctl() { # run the tree's himmelctl from the project, in a clean environment
+ctl() {
   ( cd "$PROJ" && env -i HOME="$HOME" PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" \
       HIMMELCTL_CACHE_DIR="$CACHE" node "$TREE/scripts/himmelctl/bin.js" "$@" )
 }
@@ -116,11 +100,6 @@ echo "==> 1. base install (the previous release's own installer)"
 ctl install --scope project > "$WORK/install-base.log" 2>&1; rc=$?
 if [ "$rc" -eq 0 ]; then pass "base install exits 0"; else fail "base install exits 0 (rc=$rc)"; tail -20 "$WORK/install-base.log"; verdict; fi
 
-# Configure: one secret and one commit rule via the base tree's own writer; the four
-# JIRA_* keys so the core feature is fully configured and `status` has nothing red to
-# blame on a half-filled fixture. The env file is created 0600, the mode the secret
-# contract requires (the base writer leaves a fresh file group-readable -- reported
-# below, not fixed here).
 ENVF="$TREE/.env"
 : > "$ENVF"
 setv() { bash "$TREE/scripts/lib/set-env-var.sh" "$1" "$2" --env-file "$ENVF" >/dev/null; }
@@ -148,8 +127,6 @@ if [ "$rc" -eq 0 ]; then pass "over-install exits 0"; else fail "over-install ex
 SETTINGS="$PROJ/.claude/settings.json"
 
 if [ "$RED" = "dup-hook" ]; then
-  # RED control: duplicate the first hook entry of the first event, as a broken
-  # merge would; the "hooks appear once each" assertion below must catch it.
   jq '(.hooks | to_entries[0]) as $e | .hooks[$e.key] += [$e.value[0]]' "$SETTINGS" > "$WORK/settings.dup" \
     && cp "$WORK/settings.dup" "$SETTINGS"
   note "RED control: duplicated one hook entry in $SETTINGS"
@@ -191,8 +168,6 @@ else
   cp "$SETTINGS" "$WORK/settings.over"
 fi
 
-# no-op: snapshot the user-visible state, install again, compare. The provenance ledger
-# and its per-run backup/uninstall bookkeeping change on every install by design.
 snap() { ( cd "$WORK" && find proj/.claude proj/scripts hm/.env "$HOME/.claude.json" "$HOME/.claude/settings.json" "$HOME/.himmel/himmel.conf" \
     -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
     # symlinks: path and target  # gnu-ok: the guest is Linux
@@ -204,9 +179,6 @@ if [ "$rc" -ne 0 ]; then fail "second install exits 0 (rc=$rc)"
 elif diff "$WORK/snap-a.txt" "$WORK/snap-b.txt" > "$WORK/snap.diff"; then pass "second install is a no-op ($(wc -l < "$WORK/snap-a.txt") files unchanged)"
 else fail "second install is a no-op"; head -10 "$WORK/snap.diff"; fi
 
-# Last, because a fresh install shares HOME and the cache with the upgrade under test and
-# could repair state the assertions above must see as the over-install left it: install the
-# candidate fresh into a second project and require the same hook registrations.
 PROJ2="$WORK/proj-fresh"
 mkdir -p "$PROJ2"
 git -C "$PROJ2" init -q -b main

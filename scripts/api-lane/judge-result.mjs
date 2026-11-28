@@ -20,7 +20,6 @@ function parse(rawFile, head, evidenceOut) {
   const cost = r && typeof r.total_cost_usd === 'number' && Number.isFinite(r.total_cost_usd) && r.total_cost_usd >= 0
     ? r.total_cost_usd.toFixed(6) : null;
   if (!r || r.type !== 'result') return out('ERROR', 'the result is not a terminal result object', { cost_usd: cost });
-  // a refused tool means the judge ruled on less than it asked to read, whatever else the result says
   const denials = Array.isArray(r.permission_denials) ? r.permission_denials : [];
   if (denials.length > 0) {
     const names = [...new Set(denials.map((d) => String(d?.tool_name ?? 'unknown')))].join(',');
@@ -36,7 +35,6 @@ function parse(rawFile, head, evidenceOut) {
   if (m[2] !== head) return out('STALE', `the verdict names head ${m[2]}, not the requested head`, { cost_usd: cost, verdict: m[1], verdict_head: m[2] });
   const evidence = nl < 0 ? '' : text.slice(nl + 1).trim();
   if (!evidence) return out('MISSING', 'a verdict with no evidence behind it', { cost_usd: cost, verdict: m[1], verdict_head: m[2] });
-  // a cut could drop the NO-GO class line or the findings behind the ruling, so an oversize record is refused whole
   if (Buffer.byteLength(evidence) > EVIDENCE_MAX) return out('ERROR', `the evidence is over ${EVIDENCE_MAX} bytes; not recorded cut`, { cost_usd: cost, verdict: m[1], verdict_head: m[2] });
   writeFileSync(evidenceOut, `${evidence}\n`, { mode: 0o600 });
   return out('VERDICT', 'verdict parsed', { cost_usd: cost, verdict: m[1], verdict_head: m[2] });
@@ -51,7 +49,7 @@ function artifact(outFile, rest) {
     if (eq > 0) fields[rest[i].slice(0, eq)] = rest[i].slice(eq + 1);
   }
   let excerpt = '';
-  if (excerptFile) { try { excerpt = readFileSync(excerptFile, 'utf8'); } catch { /* no evidence file: empty excerpt */ } }
+  if (excerptFile) { try { excerpt = readFileSync(excerptFile, 'utf8'); } catch { } }
   const orNull = (k) => (fields[k] === undefined || fields[k] === '' ? null : cut(fields[k], 512));
   const art = {
     status: orNull('status'), reason: fields.reason ? cut(fields.reason, REASON_MAX) : null,

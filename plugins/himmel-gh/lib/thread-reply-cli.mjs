@@ -37,10 +37,6 @@ function execGhReply(threadId, body) {
     let stderr = '';
     const proc = spawn(
       'gh',
-      // -f (raw-field), NOT -F (typed --field): -F treats a leading `@` in the
-      // value as "read this file" (local file inclusion) and coerces
-      // true/false/null/numbers. threadId + a user-supplied body must be sent as
-      // literal strings. Only the query keeps -F so `@file` expands to the .gql.
       ['api', 'graphql', '-f', `threadId=${threadId}`, '-f', `body=${body}`, '-F', `query=@${QUERY_FILE}`],
       { stdio: ['ignore', 'pipe', 'pipe'] },
     );

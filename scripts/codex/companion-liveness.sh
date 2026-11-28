@@ -48,23 +48,16 @@ if [ -z "$NODE_BIN" ]; then
   exit 2
 fi
 
-# --- pid liveness (mirror arm-resume.sh _pid_alive) -------------------------
 _pid_alive() {
   local pid="$1"
   [ -n "$pid" ] || return 1
   kill -0 "$pid" 2>/dev/null
 }
 
-# --- resolve the state dir(s) for this workspace -----------------------------
 STATE_DIRS=()
 if [ -n "${CODEX_STATE_DIR:-}" ]; then
   STATE_DIRS=("$CODEX_STATE_DIR")
 else
-  # Candidate roots, mirroring lib/state.mjs: CLAUDE_PLUGIN_DATA/state when the
-  # harness sets it, else os.tmpdir()/codex-companion (the companion's REAL
-  # fallback). The plugins/data path is kept as a candidate because in-session
-  # runs get CLAUDE_PLUGIN_DATA pointed there. All existing roots are scanned -
-  # a probe checking only one can falsely report healthy.
   STATE_ROOTS=()
   if [ -n "${CODEX_STATE_ROOT:-}" ]; then
     STATE_ROOTS=("$CODEX_STATE_ROOT")
@@ -73,7 +66,6 @@ else
     STATE_ROOTS+=("$HOME/.claude/plugins/data/codex-openai-codex/state")
     STATE_ROOTS+=("${TMPDIR:-${TEMP:-/tmp}}/codex-companion")
   fi
-  # slug = basename(workspace), sanitized exactly like lib/state.mjs.
   base="$(basename "$WORKSPACE")"
   slug="$(printf '%s' "$base" | sed 's/[^A-Za-z0-9._-][^A-Za-z0-9._-]*/-/g; s/^-*//; s/-*$//')"
   [ -n "$slug" ] || slug="workspace"
@@ -96,9 +88,6 @@ if [ "${#STATE_DIRS[@]}" -eq 0 ]; then
   exit 0
 fi
 
-# --- emit active jobs from each state.json via node --------------------------
-# node prints TAB-separated: status  pid  ageSecs  id  title  (one active job
-# per line). Exits 3 if the file is present but unparseable (-> cannot-read).
 extract_active() {
   local statefile="$1"
   # shellcheck disable=SC2016  # the single-quoted body is JS for node, not bash.
@@ -147,14 +136,12 @@ for dir in "${STATE_DIRS[@]}"; do
 
   while IFS=$'\t' read -r status pid age id title; do
     [ -n "${status:-}" ] || continue
-    [ "$pid" = "-" ] && pid=""   # decode the null-pid sentinel
-    # A job is STUCK when it is old enough AND has no live runner. A live pid
-    # means the worker is still doing the job (not stuck), regardless of age.
+    [ "$pid" = "-" ] && pid=""
     if [ "$age" -ge 0 ] && [ "$age" -lt "$THRESHOLD" ]; then
-      continue   # too fresh to call stuck
+      continue
     fi
     if [ -n "$pid" ] && _pid_alive "$pid"; then
-      continue   # runner alive -> working, not stuck
+      continue
     fi
     runner="dead pid $pid"
     [ -n "$pid" ] || runner="no runner pid (foreground/never-detached)"

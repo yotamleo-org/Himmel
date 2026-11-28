@@ -40,12 +40,12 @@ vmsdk() {
   elif command -v uv >/dev/null 2>&1; then uv run "$REPO/scripts/lib/vmsdk.py" "$VM" "$@"
   else python3 "$REPO/scripts/lib/vmsdk.py" "$VM" "$@"; fi
 }
-gx() { # guest-exec has no stdin: one command string per call
+gx() {
   if [ -n "${HIMMEL_ADOPTED_GUEST_EXEC:-}" ]; then "$HIMMEL_ADOPTED_GUEST_EXEC" "$VM" "$@"
   else bash "$REPO/scripts/vm/guest-exec.sh" "$VM" "$@"; fi
 }
 # shellcheck disable=SC2329  # passed to vm_guest_assert_clean as its runner
-gx_run() { gx -- "$1"; } # runner for vm_guest_assert_clean: <command string>
+gx_run() { gx -- "$1"; }
 
 # shellcheck source=vm-lock.sh
 . "$HERE/vm-lock.sh" || { echo "adopted-features-e2e: cannot load vm-lock.sh" >&2; exit 3; }
@@ -77,12 +77,8 @@ BOOTED=1
 vmsdk restore "$SNAPSHOT" >/dev/null || { echo "adopted-features-e2e: restore $SNAPSHOT failed" >&2; exit 3; }
 vmsdk up >/dev/null || { echo "adopted-features-e2e: up failed" >&2; exit 3; }
 
-# Stage: a host-built tarball of the tracked files (secret globs excluded), pushed over
-# SFTP and unpacked by guest-exec (which cannot take stdin, so the tar-over-ssh path of
-# vm_stage_tree does not apply).
 TARBALL="$(mktemp "$STAGE_TMP/adopted-features-tree.XXXXXX")" || exit 3
 tar_excl=(); while IFS= read -r _x; do tar_excl+=("$_x"); done < <(vm_guest_tar_excludes)
-# Symlinks stay out of the tarball: a dangling fixture link makes the guest secret scan refuse the tree.
 { git -C "$REPO" ls-files -z --cached --others --exclude-standard -- "${STAGE_PATHS[@]}" \
     | while IFS= read -r -d '' _f; do [ -L "$REPO/$_f" ] || printf '%s\0' "$_f"; done; } \
   | tar -C "$REPO" "${tar_excl[@]}" -czf "$TARBALL" --null -T - \

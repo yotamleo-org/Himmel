@@ -18,7 +18,6 @@ fails=0
 pass() { echo "  ok   — $1"; }
 fail() { echo "  FAIL — $1"; fails=$((fails + 1)); }
 
-# assert_rc <expected-rc> <label> -- <command...>
 assert_rc() {
   local want="$1" label="$2"; shift 3
   local out rc
@@ -58,21 +57,6 @@ assert_file_has() {
   fi
 }
 
-# ---------------------------------------------------------------------------
-# fixture: one repo root with every registry entry the suite needs, plus a
-# bin/ of tiny fake tools driven entirely by a state/ dir of version files.
-#
-#   bin/verprobe <key>   -- prints "<key> version <contents of state/<key>.version>"
-#                           (or errors if that file is absent), simulating a
-#                           real CLI's `--version` output.
-#   bin/bump <key> <val> -- overwrites state/<key>.version, simulating an
-#                           upgrade that moves (or fails to move) the version.
-#   bin/recorder ...     -- writes every argv element it received, one per
-#                           line, to state/recorded.txt — used to prove argv
-#                           elements arrive literal, never shell-interpreted.
-#
-# Echoes the root path.
-# ---------------------------------------------------------------------------
 make_fixture() {
   local root
   root=$(mktemp -d)
@@ -210,8 +194,6 @@ JSON
   printf '%s' "$root"
 }
 
-# run_upgrade <root> <args...> -- invokes the script under test against the
-# fixture, with the fixture's bin/ prepended (never replacing) PATH.
 run_upgrade() {
   local root="$1"; shift
   env PATH="$root/bin:$PATH" DRIFT_REPO_ROOT="$root" DRIFT_REGISTRY="$root/scripts/upstreams.json" bash "$UPGRADE" "$@"
@@ -275,11 +257,6 @@ out=$(run_upgrade "$root" success 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "version strictly advanced is rc=0"; else fail "success case — expected rc=0 got $rc: $out"; fi
 assert_contains "$out" "UPGRADE success 1.0.0 -> 1.1.0" "prints the machine UPGRADE line"
 
-# An unchanged version means different things depending on whether a TARGET was
-# supplied, and the script must not guess. Both directions are asserted here:
-# this exact ambiguity shipped as a bug — the first real run against rtk called
-# "already the newest release" a FAILURE (rc 4), which would have cried wolf on
-# every healthy nightly.
 out=$(run_upgrade "$root" unchanged 1.1.0 2>&1); rc=$?
 if [ "$rc" -eq 4 ]; then
   pass "unchanged version WITH a target it did not reach is rc=4"
@@ -296,7 +273,6 @@ else
 fi
 assert_contains "$out" "Pass the" "says the no-change claim is unverified without a target"
 
-# Already at/past the target: refuse to even run the upgrade command.
 printf '%s' "2.0.0" > "$root/state/unchanged.version"
 out=$(run_upgrade "$root" unchanged 1.9.0 2>&1); rc=$?
 if [ "$rc" -eq 1 ]; then
@@ -370,13 +346,6 @@ rm -rf "$root"
 echo "[test-apply-tool-upgrade] the REAL registry: graphify is wrong mode for this script"
 REAL_ROOT=$(cd "$SCRIPT_DIR/.." && cd .. && pwd)
 if [ -f "$REAL_ROOT/scripts/upstreams.json" ]; then
-  # --dry-run only, never a real upgrade; refused before any tool is probed or
-  # executed (kind/mode is checked before version_command is ever read), so
-  # this never touches the real toolchain. Deliberately NOT asserting on rtk's
-  # upgrade.unattended here: that's a live operator policy flag (this repo's
-  # own upstreams.json note records it flipping true<->false), so pinning an
-  # expected rc on it would make this suite flaky against unrelated registry
-  # edits. graphify's kind/mode is a schema fact, not a policy call.
   out=$(DRIFT_REPO_ROOT="$REAL_ROOT" bash "$UPGRADE" graphify --dry-run 2>&1); rc=$?
   if [ "$rc" -eq 2 ]; then pass "graphify (mode:base) is rc=2 (wrong kind+mode)"; else fail "graphify — expected rc=2 got $rc: $out"; fi
 else

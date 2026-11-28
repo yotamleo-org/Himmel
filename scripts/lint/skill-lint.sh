@@ -75,9 +75,6 @@ usage() {
     awk 'NR==1{next} /^#/{sub(/^# ?/,""); print; next} {exit}' "$0"
 }
 
-# Print the frontmatter's non-empty `name:` value for $1, or nothing.
-# Trim whitespace BEFORE stripping quotes, so `name: "foo"  ` (trailing
-# spaces after the closing quote) unquotes to `foo`, not `foo"`.
 _fm_name() {
     awk '
         NR==1 && /^---[[:space:]]*$/ { in_fm=1; next }
@@ -93,14 +90,6 @@ _fm_name() {
     ' "$1"
 }
 
-# Print the frontmatter's non-empty `description:` value for $1, or nothing.
-# A value that is only a `# comment` (no real content before it) counts as
-# empty; a trailing ` # comment` after real content is stripped, not kept.
-# The comment is only stripped OUTSIDE quotes: a ` #` inside a quoted scalar is
-# content (`description: " # TODO"` is non-empty), and anything after the
-# closing quote is discarded. Double quotes skip a backslash-
-# escaped char; single quotes treat a doubled quote as escaped. An unterminated
-# quote keeps the rest of the line.
 _fm_description() {
     awk -v sq="'" '
         NR==1 && /^---[[:space:]]*$/ { in_fm=1; next }
@@ -135,7 +124,6 @@ _fm_description() {
     ' "$1"
 }
 
-# True if $1 opens with a `---` / `---` frontmatter block.
 _has_frontmatter() {
     _first_line="$(head -n1 "$1" 2>/dev/null)"
     [[ "$_first_line" =~ ^---[[:space:]]*$ ]] || return 1
@@ -145,11 +133,6 @@ _has_frontmatter() {
 STAGED=0
 EXPLICIT=0
 CHANGED=""
-# ALTERNATING newline-separated lines (bash 3.2-safe; no arrays): a display
-# path on one line, its content path on the next. display-path is what gets
-# printed; content-path is what gets linted. They differ only under --staged,
-# where content-path is a temp copy of the file's INDEX content, not the
-# working-tree file. Not TAB-delimited pairs: a path can hold a TAB.
 FILES=""
 STAGE_TMP=""
 _cleanup_stage_tmp() { [ -n "$STAGE_TMP" ] && rm -rf "$STAGE_TMP" 2>/dev/null; :; }
@@ -169,7 +152,6 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# In-scope path patterns (ERE, matched against a repo-root-relative path).
 IN_SCOPE_RE='^(marketplace/plugins/[^/]+/skills/[^/]+/SKILL\.md|\.claude/skills/[^/]+/SKILL\.md|plugins/(himmel-gh|himmel-jira)/skills/[^/]+/SKILL\.md|marketplace/plugins/[^/]+/commands/[^/]+\.md|\.claude/commands/[^/]+\.md)$'
 
 WARN_BYTES="${SKILL_LINT_WARN_BYTES:-16000}"
@@ -177,7 +159,6 @@ FAIL_BYTES="${SKILL_LINT_FAIL_BYTES:-20000}"
 case "$WARN_BYTES$FAIL_BYTES" in
     *[!0-9]*|'') printf 'skill-lint: SKILL_LINT_WARN_BYTES/SKILL_LINT_FAIL_BYTES must be integers\n' >&2; exit 2 ;;
 esac
-# More than 15 digits overflows bash's integer range and would silently skip the comparison.
 if [ "${#WARN_BYTES}" -gt 15 ] || [ "${#FAIL_BYTES}" -gt 15 ]; then
     printf 'skill-lint: SKILL_LINT_WARN_BYTES/SKILL_LINT_FAIL_BYTES must be at most 15 digits\n' >&2; exit 2
 fi
@@ -233,7 +214,6 @@ elif [ "$STAGED" -eq 1 ]; then
 $_staged
 EOF
 elif [ "$EXPLICIT" -eq 0 ]; then
-    # Default: scan the full in-scope tree.
     for _pat in \
         "$_root"/marketplace/plugins/*/skills/*/SKILL.md \
         "$_root"/.claude/skills/*/SKILL.md \
@@ -249,7 +229,7 @@ elif [ "$EXPLICIT" -eq 0 ]; then
 fi
 
 ALLOWLIST="${SKILL_LINT_SIZE_ALLOWLIST:-$_root/scripts/lint/skill-size-allowlist.txt}"
-ALLOWED=$'\n'   # newline-delimited repo-relative paths exempt from the size check
+ALLOWED=$'\n'
 if [ -f "$ALLOWLIST" ]; then
     while IFS= read -r _al || [ -n "$_al" ]; do
         case "$_al" in ''|'#'*) continue ;; esac
@@ -260,7 +240,7 @@ fi
 CHECKED=0
 MISSING=0
 ISSUE_FILES=0
-NAMES=""   # newline-separated "name<TAB>file" for the dup-name pass
+NAMES=""
 
 while IFS= read -r f && IFS= read -r content_src; do
     [ -n "$f" ] || continue
@@ -274,7 +254,6 @@ while IFS= read -r f && IFS= read -r content_src; do
     file_issues=0
     file_report=""
 
-    # Command bodies get the size check only: they carry no name:/dir contract.
     _is_command=0
     [ "$(basename "$f")" = "SKILL.md" ] || _is_command=1
 
@@ -327,7 +306,6 @@ done <<EOF
 $FILES
 EOF
 
-# [dup-name] pass — over the same scanned set collected above.
 _dup_names="$(printf '%s' "$NAMES" | awk -F'\t' '{print $1}' | sort | uniq -d)"
 if [ -n "$_dup_names" ]; then
     while IFS= read -r _dn; do

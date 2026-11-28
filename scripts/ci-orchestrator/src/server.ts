@@ -16,24 +16,18 @@ import { appendEvent, readState, type JobAttrs, type JobState } from "./ledger.j
 import { grantClaim, holdsLiveClaim, renewLease } from "./lease.js";
 
 export type ServerOptions = {
-  token: string; // required bearer token
+  token: string;
   env?: Record<string, string | undefined>;
   ledgerPath?: string;
-  leaseTtlMs?: number; // default 15 min
+  leaseTtlMs?: number;
   now?: () => number;
 };
 
-// The published /state response. `localWorkProfile` is the last profile the local
-// claiming client published on a /claim (P3.4) — surfaced so /state (and the
-// future C&C board) can display the machine the VM cannot itself observe.
 export type StateResponse = {
   jobs: Record<string, JobState>;
   localWorkProfile?: string;
 };
 
-// Pick the next claimable jobId (highest-priority queued or time-expired-claimed
-// job). Kept minimal: earliest-enqueued first (a fuller score lives in the
-// scheduler; the server just needs a deterministic pick). Returns null if none.
 function nextClaimable(state: Map<string, JobState>, now: number): string | null {
   let best: JobState | null = null;
   for (const js of state.values()) {
@@ -52,7 +46,6 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
   return raw ? JSON.parse(raw) : {};
 }
 
-// The caller's id as /renew and /complete read it from the request body.
 function claimantOf(body: unknown): string | undefined {
   return (body as { daemon?: string }).daemon; // t13b-ok: daemon is the existing wire field the client sends
 }
@@ -71,7 +64,6 @@ export function createQueueServer(opts: ServerOptions): Server {
   let localWorkProfile: string | undefined;
 
   return createServer((req, res) => {
-    // Auth first — 401 on a missing/wrong bearer token (never leak the token).
     const auth = req.headers["authorization"];
     if (auth !== `Bearer ${opts.token}`) {
       send(res, 401, { error: "unauthorized" });
@@ -107,8 +99,7 @@ export function createQueueServer(opts: ServerOptions): Server {
       readBody(req)
         .then((body) => {
           const { daemon, workProfile } = body as { daemon?: string; workProfile?: string };
-          if (workProfile) localWorkProfile = workProfile; // publish local profile (P3.4)
-          // --- SYNCHRONOUS critical section (no await): serialized by the loop ---
+          if (workProfile) localWorkProfile = workProfile;
           const now = clock();
           const state = readState(env, path);
           const jobId = nextClaimable(state, now);
@@ -122,7 +113,6 @@ export function createQueueServer(opts: ServerOptions): Server {
             return;
           }
           send(res, 200, { job: state.get(jobId)!.attrs, lease: grant.lease });
-          // --- end synchronous critical section ---
         })
         .catch(() => send(res, 400, { error: "bad request" }));
       return;
@@ -160,9 +150,6 @@ export function createQueueServer(opts: ServerOptions): Server {
             send(res, 400, { error: "missing jobId/conclusion/claimant" });
             return;
           }
-          // Only the current claimant, while its lease is live, may complete — an
-          // expired holder or a done job must not overwrite the verdict.
-          // Sync check + append, no await between (same critical-section rule as /claim).
           if (!holdsLiveClaim(readState(env, path).get(jobId), claimant, clock())) {
             send(res, 409, { error: "not the current claimant with a live lease" });
             return;

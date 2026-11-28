@@ -106,9 +106,6 @@
 # Bash 3.2 safe (macOS / Git Bash on Windows).
 set -uo pipefail
 
-# CODEX_BIN and CODEX_HOOK_TRUST_CHECK are registered seams
-# (scripts/chokepoints.json): refuse one that differs from the session's launch
-# env. Sourced by BASH_SOURCE, never PATH's dirname, before any seam is read.
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
@@ -124,18 +121,11 @@ CODEX="${CODEX_BIN:-codex}"
 LOCK_HELPER="${SBL_HELPER:-$SCRIPT_DIR/../lib/shared-branch-lock.sh}"
 JOBS_DIR="${CODEX_JOBS_DIR:-$HOME/.himmel/state/codex-exec-jobs}"
 REAP_HELPER="${CODEX_REAP_HELPER:-$SCRIPT_DIR/reap-mcp-fleet.sh}"
-# Invariant 8: the lane's timeoutSeconds, overridable per dispatch. Kept as a
-# literal default rather than parsed out of lanes.json so the chokepoint has
-# no JSON-reader dependency on its hot path; test-dispatch-codex-exec.sh
-# asserts the two match, which is what actually prevents the drift.
 EXEC_TIMEOUT="${CODEX_EXEC_TIMEOUT:-1800}"
 
-# the passthrough-args filter lives in codex-arg-filter.sh.
 # shellcheck source=codex-arg-filter.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/codex-arg-filter.sh"
-# Invariant 8: the flow-run ledger, and the ONE
-# process-tree kill - never a hand-rolled taskkill here.
 # shellcheck source=../lib/flow-run-ledger.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/flow-run-ledger.sh"
@@ -152,24 +142,16 @@ usage() {
     exit 2
 }
 
-# codex-adv-style minimal JSON string escaping (backslash, quote) - mirrors
-# shared-branch-lock.sh's _sbl_json_escape. Worktree paths on Windows carry
-# backslashes that must not break the registry file's JSON.
 _json_escape() {
     printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
 
-# Invariant 6 state, initialized up front (set -u safe) and read by the
-# single composed EXIT trap below regardless of which early-exit path fires.
-# WORKTREE/SHARED_BRANCH are declared here too (ahead of their normal parsing
-# spot below) so the trap never trips set -u on an early usage() exit.
 WORKTREE=""
 SHARED_BRANCH=""
 LOCK_ACQUIRED=""
 CODEX_CHILD_PID=""
 JOB_FILE=""
 STARTED_AT=""
-# Invariant 8 state.
 RUN_ID=""
 LEDGER_STARTED=""
 EFFECTIVE_MODEL=""
@@ -182,9 +164,6 @@ STDIN_BRIEF=0
 REVIEW_SCRATCH=""
 REVIEW_HOME=""
 
-# Invariant 8: one end row per started run, emitted exactly once. `outcome`
-# is explicit for the timeout path; otherwise derived from the exit code the
-# same way the ledger helper derives it.
 _emit_end_row() {
     local rc="$1" outcome="${2:-}"
     if [ -z "$outcome" ]; then
@@ -195,16 +174,6 @@ _emit_end_row() {
     LEDGER_STARTED=""
 }
 
-# Invariant 8: keep the registry entry as evidence instead of deleting it.
-# Moved into failed/ rather than left in place so reap-mcp-fleet's live-jobs
-# glob ($JOBS_DIR/*.json) does not keep re-reporting a job that is already
-# dead. Clearing JOB_FILE disarms the EXIT trap's rm for this dispatch.
-# A failed move still keeps the evidence (JOB_FILE is cleared either way, so
-# the trap's rm never fires on it) but leaves it in the LIVE glob, where
-# reap-mcp-fleet's maintenance scan will keep reporting a job that is already
-# dead. Evidence beats glob hygiene, so the file stays - but say so, because a
-# silently-degraded preserve is the exact shape this whole invariant exists to
-# remove (panel codex-3).
 _preserve_job_file() {
     [ -n "$JOB_FILE" ] && [ -f "$JOB_FILE" ] || return 0
     if ! { mkdir -p "$JOBS_DIR/failed" 2>/dev/null \
@@ -214,11 +183,6 @@ _preserve_job_file() {
     JOB_FILE=""
 }
 
-# Single composed EXIT trap.
-# Registered once, up front, so every early-exit path (usage errors, deny-
-# listed flags, hook-trust refusal) also runs it - each branch below is a
-# no-op until its guard var is actually set, so nothing fires for a dispatch
-# that never reached codex.
 # shellcheck disable=SC2329,SC2317 # invoked indirectly via `trap ... EXIT`
 _dispatch_cleanup() {
     if [ -n "$WATCH_PID" ]; then
@@ -228,10 +192,6 @@ _dispatch_cleanup() {
     if [ -n "$SHARED_BRANCH" ] && [ -n "$LOCK_ACQUIRED" ]; then
         bash "$LOCK_HELPER" release "$WORKTREE" "$SHARED_BRANCH"
     fi
-    # Invariant 8: an abnormal-but-catchable exit between the start row and
-    # the normal end row would otherwise leave a dangling start (the ledger's
-    # own "still running" reading). Emit the end row here too - _emit_end_row
-    # clears LEDGER_STARTED, so the normal path never double-writes.
     if [ -n "$LEDGER_STARTED" ]; then
         _emit_end_row "${CODEX_RC:-1}"
     fi
@@ -250,19 +210,9 @@ _dispatch_cleanup() {
 }
 trap _dispatch_cleanup EXIT
 
-# Invariant 8: a malformed budget must REFUSE, never silently degrade back to
-# the unbounded wait this invariant exists to remove. The upper bound is not
-# cosmetic: a digit string too large for `sleep` makes it exit IMMEDIATELY with
-# "invalid time interval", which the watchdog would read as its budget having
-# elapsed and kill a run that had just started (panel r3, dropped citation).
-# 86400 = one day; a codex dispatch budget beyond that is a typo, not intent.
 case "$EXEC_TIMEOUT" in
     ''|*[!0-9]*|0) echo "dispatch-codex-exec.sh: CODEX_EXEC_TIMEOUT must be a positive integer number of seconds, got '$EXEC_TIMEOUT'" >&2; exit 2 ;;
 esac
-# The length test comes FIRST and is not redundant: `[ <20-digit> -gt … ]`
-# overflows bash's own integer conversion and returns an ERROR rc, which the
-# `||` would read as "not too large" - letting through exactly the value this
-# ceiling exists to refuse. Anything over 6 digits is already past 86400.
 if [ "${#EXEC_TIMEOUT}" -gt 6 ] || [ "$EXEC_TIMEOUT" -gt 86400 ]; then
     echo "dispatch-codex-exec.sh: CODEX_EXEC_TIMEOUT=$EXEC_TIMEOUT exceeds the 86400s (1 day) ceiling - refusing (a value sleep cannot parse would fire the watchdog instantly and kill the run)" >&2
     exit 2
@@ -288,18 +238,11 @@ if [ "${1:-}" = "--shared-branch" ]; then
     shift 2
 fi
 
-# Wrapper-only opt-in, after --worktree/--shared-branch and before codex args.
 if [ "${1:-}" = "--stdin-brief" ]; then
     STDIN_BRIEF=1
     shift
 fi
 
-# codex-adv r5: an arbitrary existing directory must not become a
-# workspace-write codex workspace. Canonicalize and require a .claude/worktrees
-# path.
-# pwd -P (codex-adv final round): logical pwd would let a symlink/junction
-# placed under .claude/worktrees satisfy the string check while the physical
-# target lives outside it. Dispatch uses the PHYSICAL path too.
 WT_ABS="$(cd "$WORKTREE" 2>/dev/null && pwd -P)" || { echo "dispatch-codex-exec.sh: cannot resolve worktree: $WORKTREE" >&2; exit 2; }
 if [ -n "$REVIEW_SCRATCH" ]; then
     SCRATCH_ENTRIES="$(ls -A "$WT_ABS" 2>&1)" || { echo "dispatch-codex-exec.sh: cannot list the --review-scratch directory: $WT_ABS" >&2; exit 2; }
@@ -312,13 +255,6 @@ else
 fi
 WORKTREE="$WT_ABS"
 
-# Invariant 5: shared-branch mode gate. Trunk is checked FIRST
-# and unconditionally - main/master is refused as the requested branch
-# regardless of what the worktree actually has checked out (fail fast on an
-# obviously-wrong request before doing any git introspection). Then the
-# caller's stated intent is verified against reality (branch match), then
-# the tree must be clean - a shared handoff starts from committed state,
-# not an ambient local diff a concurrent writer would never see.
 if [ -n "$SHARED_BRANCH" ]; then
     case "$SHARED_BRANCH" in
         main|master) echo "dispatch-codex-exec.sh: --shared-branch refuses trunk branch '$SHARED_BRANCH' - never point a worker at main/master" >&2; exit 2 ;;
@@ -347,52 +283,21 @@ if [ -n "$REVIEW_SCRATCH" ] && [ "$have_sandbox" -eq 1 ]; then
     exit 2
 fi
 reasoning_effort="$CAF_REASONING_EFFORT"
-# Invariant 10: the context tier is ALWAYS pinned (unstated = 272k, the cheapest),
-# so an ambient CODEX_CONTEXT_WINDOW can never buy a pricier tier.
 context_window="$CAF_CONTEXT_WINDOW"
 export CODEX_CONTEXT_WINDOW="$context_window"
 NEW_ARGS=()
 if [ "${#CAF_NEW_ARGS[@]}" -gt 0 ]; then
     NEW_ARGS=("${CAF_NEW_ARGS[@]}")
 fi
-# Rebuild the positional args with --reasoning-effort/its value stripped
-# (codex has no native flag for it - Invariant 7 translates it to -c below).
-# The count guard avoids "${NEW_ARGS[@]}" on a zero-element array, which
-# is an unbound-variable error under `set -u` on pre-4.4 bash (macOS ships
-# 3.2 - this script is Bash 3.2 safe).
 if [ "${#NEW_ARGS[@]}" -gt 0 ]; then
     set -- "${NEW_ARGS[@]}"
 else
     set --
 fi
 
-# Invariant 9: hook-trust preflight, fail-closed. codex keys hook
-# trust to the ABSOLUTE .codex/hooks.json path of the PRIMARY checkout (a linked
-# worktree's hook discovery resolves there), so an untrusted tree would run the
-# lane with no himmel hooks at all (an in-workspace force
-# push succeeded). The filter refuses --dangerously-bypass-hook-trust, so the
-# only honest options are to refuse or to run guarded: refuse unless every
-# hook of the primary checkout's hooks.json has a trusted state entry in
-# $CODEX_HOME/config.toml, and refuse a worktree whose own hooks.json differs
-# from the primary's (the hooks in effect would not be the ones it carries). Runs before
-# the lock, the ledger start row and the job registry, so a refusal leaves
-# nothing behind. CODEX_HOOK_TRUST_CHECK swaps the check (tests):
-# <script> <worktree>, rc 0 trusted, nonzero refuses.
-# every hook of EVERY event is checked, and each trusted_hash must
-# equal the hash codex recomputes from the hook definition (openai/codex
-# rust-v0.161.0: hooks/src/engine/discovery.rs hook_hash() +
-# config/src/fingerprint.rs version_for_toml(); see the port in the node program
-# below), because an edited hooks.json under an already trusted path keeps a
-# stale hash that codex silently drops. A primary checkout that cannot be
-# resolved refuses instead of trusting the worktree's own path.
 _hook_trust_check() {
     local wt="$1" hooks_json=""
     local cfg="${CODEX_HOME:-$HOME/.codex}/config.toml" primary_native="$1" primary="" common
-    # codex resolves a LINKED worktree's hook discovery to the PRIMARY checkout's
-    # .codex (rust-v0.161.0 config/src/state.rs hooks_config_folder, verified live
-    # on a linked worktree: hooks/list reports the primary's hooks.json path), so
-    # the file whose hooks run, and whose hashes codex recomputes, is the
-    # primary's - never the worktree's own copy.
     common="$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
     case "$common" in
         */.git) primary="${common%/.git}" ;;
@@ -406,7 +311,6 @@ _hook_trust_check() {
             return 1
         fi
     fi
-    # Git Bash: codex on Windows keys trust to the native path spelling.
     primary_native="$primary"
     if command -v cygpath >/dev/null 2>&1; then
         primary_native="$(cygpath -w "$primary" 2>/dev/null || echo "$primary")"
@@ -778,21 +682,10 @@ if [ "$TRUST_RC" -ne 0 ]; then
     exit 2
 fi
 
-# Invariant 5: acquire the single-writer lock now that the gate
-# and the hook-trust preflight both passed. The composed EXIT trap (registered up
-# front) releases on every CATCHABLE exit from here on (codex CLI missing,
-# worktree vanishing, codex nonzero exit) once LOCK_ACQUIRED is set - a
-# leaked lock is worse than a redundant release call. A SIGKILL/hard-kill is
-# NOT catchable, so a crash there can still leak the lock; recover it
-# manually with the helper's release verb (see scripts/codex/README.md).
 if [ -n "$SHARED_BRANCH" ]; then
     bash "$LOCK_HELPER" acquire "$WORKTREE" "$SHARED_BRANCH" codex-exec
     SBL_RC=$?
     if [ "$SBL_RC" -ne 0 ]; then
-        # Honest messaging (M1): rc 11 = genuinely held by another writer (the
-        # helper already printed holder info to stderr); any other nonzero is a
-        # usage/derivation/filesystem error from the helper, not contention.
-        # Both still exit 4 (the lane's "lock not acquired" code).
         if [ "$SBL_RC" -eq 11 ]; then
             echo "dispatch-codex-exec.sh: shared-branch lock not acquired for '$SHARED_BRANCH' - another worker holds it (recovery: bash scripts/lib/shared-branch-lock.sh release <dir> <branch> if the holder is stale)" >&2
         else
@@ -800,25 +693,14 @@ if [ -n "$SHARED_BRANCH" ]; then
         fi
         exit 4
     fi
-    # Do NOT register a new trap here - the composed _dispatch_cleanup trap is
-    # already active (registered up front); setting LOCK_ACQUIRED is enough
-    # to arm its lock-release branch. This also keeps a lock held by another
-    # writer (the rc-4 path above) untouched by our own trap.
     LOCK_ACQUIRED=1
 fi
 
-# The codex CLI must resolve before the tail exec (a bare bash "not found"
-# line would not name the CODEX_BIN override; CR round-3 finding).
 if ! command -v "$CODEX" >/dev/null 2>&1; then
     echo "dispatch-codex-exec.sh: codex CLI not found: $CODEX (install it or set CODEX_BIN)" >&2
     exit 127
 fi
 
-# the argv filter bounds the CALLER's flags, but CODEX_BIN can name
-# a wrapper that adds --dangerously-bypass-hook-trust (or the sandbox/rules
-# bypasses) itself. CODEX_BIN is a registered chokepoint seam (scripts/
-# chokepoints.json), and here a resolved script (shebang) naming a refused flag
-# is refused before launch, as is any such flag in the argv finally passed.
 CODEX_RESOLVED="$(command -v "$CODEX" 2>/dev/null || true)"
 if [ -n "$CODEX_RESOLVED" ] && [ -f "$CODEX_RESOLVED" ] && [ "$(head -c 2 "$CODEX_RESOLVED" 2>/dev/null)" = "#!" ]; then
     if grep -qE -e '--dangerously-bypass-hook-trust|--dangerously-bypass-approvals-and-sandbox|--yolo|--ignore-rules' "$CODEX_RESOLVED" 2>/dev/null; then
@@ -827,24 +709,15 @@ if [ -n "$CODEX_RESOLVED" ] && [ -f "$CODEX_RESOLVED" ] && [ "$(head -c 2 "$CODE
     fi
 fi
 
-# The worktree can vanish between the -d check and here - name that failure
-# distinctly.
 if ! cd "$WORKTREE"; then
     echo "dispatch-codex-exec.sh: worktree vanished before dispatch: $WORKTREE" >&2
     exit 1
 fi
 
-# Invariant 2: share the critic's model source.
-# left this lane's pin divergent; that stale default later 404'd. Only an
-# unreadable registry permits the named fallback; invalid content must refuse.
 FALLBACK_MODEL="gpt-6.2-sol"
 CRITICS_FILE="${CODEX_CRITICS_FILE:-$SCRIPT_DIR/../cr/critics.json}"
-# Sandbox pin (codex-adv r4): ambient $CODEX_HOME/config.toml can default the
-# sandbox to danger-full-access - always pass an EXPLICIT safe --sandbox when
-# the caller did not name one, so ambient config cannot widen the run.
 pin_args=""
 if [ "$have_model" -eq 1 ]; then
-    # Inspect only model values, not prompt text; leave caller argv untouched.
     model_value=""
     model_next=0
     for arg in "$@"; do
@@ -891,22 +764,11 @@ if [ -n "$REVIEW_SCRATCH" ]; then
 elif [ "$have_sandbox" -eq 0 ]; then
     pin_args="$pin_args --sandbox workspace-write"
 fi
-# Invariant 7: translate the validated --reasoning-effort enum
-# into a trusted -c override (codex has no native flag for this). The value
-# is quoted (a real TOML string) so it survives pin_args' later unquoted
-# word-splitting as ONE argv token; the enum has no embedded whitespace so
-# splitting on the surrounding space is safe.
 if [ -n "$reasoning_effort" ]; then
     # shellcheck disable=SC2089  # the embedded quotes are intentional TOML string syntax for the -c override; see SC2090 note below where pin_args is expanded
     pin_args="$pin_args -c model_reasoning_effort=\"$reasoning_effort\""
 fi
-# Invariant 10: the tier also reaches codex itself as the trusted
-# model_context_window override, unstated included (272k): native codex ignores
-# CODEX_CONTEXT_WINDOW and would otherwise use its configured window.
 pin_args="$pin_args -c model_context_window=$context_window"
-# the argv codex is finally launched with never carries a refused
-# trust/sandbox bypass flag, whatever built it (the caller args were already
-# filtered; this covers the pin args and any later change to either).
 # shellcheck disable=SC2086 # pin_args is a fixed, space-safe flag list
 for _final_arg in $pin_args "$@"; do
     case "$_final_arg" in
@@ -916,14 +778,6 @@ for _final_arg in $pin_args "$@"; do
     esac
 done
 
-# Invariants 5+6: NEVER exec codex in either path - exec
-# replaces this process image, which would drop the composed EXIT trap above
-# (losing both the shared-branch lock release and the fleet reap). Run codex
-# as a background child so its pid is known immediately, register the job
-# registry entry, then wait for it and propagate its exit code.
-# Invariant 8: explicit <&0 preserves an opted-in brief
-# across backgrounding. Otherwise use /dev/null even for non-tty stdin: an
-# empty pipe held open by a tool harness is just as unbounded as a terminal.
 if [ -n "$REVIEW_SCRATCH" ]; then
     REVIEW_AUTH="${CODEX_HOME:-$HOME/.codex}/auth.json"
     if ! REVIEW_HOME="$(tmpdir 2>/dev/null)" || [ -z "$REVIEW_HOME" ]; then
@@ -937,51 +791,18 @@ if [ -n "$REVIEW_SCRATCH" ]; then
     export CODEX_HOME="$REVIEW_HOME"
 fi
 STARTED_AT="$(date +%s)"
-# Invariant 8: ledger start row BEFORE the spawn, so a dispatch that dies
-# without ever reaching its end row still shows up as having started.
 RUN_ID="codex-exec-$STARTED_AT-$$"
 flow_run_append "$(flow_run_row_start "codex-exec" "$RUN_ID" "" "$(hostname 2>/dev/null || echo unknown)" "codex-exec" "$EFFECTIVE_MODEL" "$WORKTREE" "" "$$")"
 LEDGER_STARTED=1
-# The watchdog flag file is created empty and NON-empty means "the watchdog
-# fired" (the `[ -s ]` idiom run-shell-tests.sh uses for the same handoff) -
-# the watchdog subshell cannot set a variable in this shell.
-# Created BEFORE the spawn, and a failure REFUSES rather than degrades (panel
-# r2 codex-1): without the flag the watchdog would still kill the tree, but
-# this shell could no longer TELL that it did - the run would report the
-# child's bare signal status (143) instead of 124, skip the loud stderr line,
-# keep no evidence, and cancel the watchdog mid-escalation. A watchdog whose
-# verdict cannot be read is exactly the unobservable failure Invariant 8
-# exists to remove, so it is not an acceptable degraded mode. Refusing here,
-# before codex starts, also means nothing has been spent when it happens.
-#
-# The template is explicit: a BARE `mktemp` honours $TMPDIR on GNU but ignores it
-# on macOS/BSD, so the flag/event files would land outside the
-# caller's temp root. GNU's bare default is `$TMPDIR/tmp.XXXXXXXXXX`.
 if ! TIMEOUT_FLAG="$(mktemp "${TMPDIR:-/tmp}/tmp.XXXXXXXXXX" 2>/dev/null)" || [ -z "$TIMEOUT_FLAG" ]; then
     echo "dispatch-codex-exec.sh: cannot create the watchdog flag file (mktemp failed; TMPDIR=${TMPDIR:-<unset>}) - refusing to run codex with an unreadable watchdog verdict" >&2
     exit 2
 fi
-# Observe stdout (JSON events with --json), not stderr startup diagnostics.
-# Retain only its first byte; the watchdog samples non-emptiness,
-# not content. The owned relay forwards that byte and then the remaining stdin.
 if ! EVENT_LOG="$(mktemp "${TMPDIR:-/tmp}/tmp.XXXXXXXXXX" 2>/dev/null)" || [ -z "$EVENT_LOG" ]; then
     echo "dispatch-codex-exec.sh: cannot create the event log - refusing to run codex without timeout diagnostics" >&2
     exit 2
 fi
-# `set -m` puts the child in its OWN process group, which is what makes the
-# watchdog's group signal reach codex's descendants instead of codex alone
-# (scripts/lib/proc-tree.sh USAGE block). Restored immediately after.
 set -m
-# Own the relay separately so completion includes forwarded stdout without
-# replacing the real codex PID in the job registry or process-tree watchdog.
-# A one-byte read cannot overread the pipe, including binary/NUL output.
-# Both stages belong to OUTPUT_PID's process group; && propagates either
-# failure and keeps the existing wait/watchdog lifetime contract intact.
-# A named pipe + real background subshell, NOT `exec 3> >(...)`: bash 3.2
-# (stock macOS) does not make a process substitution a child of this shell,
-# so `wait "$OUTPUT_PID"` below failed rc=127 there. The reader opens the fifo
-# first (backgrounded, so it blocks harmlessly) and the `exec 3>` opens the
-# write end, releasing both; the path is unlinked as soon as both ends are open.
 EVENT_FIFO="$EVENT_LOG.fifo"
 if ! mkfifo "$EVENT_FIFO" 2>/dev/null; then
     echo "dispatch-codex-exec.sh: cannot create the stdout relay fifo (mkfifo failed) - refusing to run codex without timeout diagnostics" >&2
@@ -1000,19 +821,9 @@ else
 fi
 CODEX_CHILD_PID=$!
 exec 3>&-
-# Invariant 8: the watchdog. Its own group too, so standing it down below
-# takes its `sleep` with it rather than leaking one sleeper per dispatch.
 ( sleep "$EXEC_TIMEOUT"
-  # Flag BEFORE terminating, not after: proc_tree_terminate spends its TERM
-  # grace before returning, and by then the parent's `wait` has already been
-  # released by the kill and stood this watchdog down - the flag would never
-  # be written and a killed run would report the child's bare 143.
-  # rc 1 = the probe CONFIRMS the child had already exited, i.e. it finished
-  # in the instant before this fired. Nothing to kill, nothing to claim.
   proc_tree_process_alive "$CODEX_CHILD_PID"
   if [ "$?" -eq 1 ]; then
-      # A finished codex can still have output queued in the relay. Its wait
-      # must stay bounded too, including a descendant holding stdout open.
       proc_tree_process_alive "$OUTPUT_PID"
       [ "$?" -eq 1 ] && exit 0
   fi
@@ -1026,11 +837,6 @@ exec 3>&-
 WATCH_PID=$!
 set +m
 
-# Job registry: one file per job so a leaked fleet (dispatcher
-# killed before its own EXIT trap ran) is still visible to reap-mcp-fleet's
-# registry-driven maintenance mode. Best-effort: a write failure here does
-# not abort the dispatch - the at-source reap below still works off
-# CODEX_CHILD_PID/STARTED_AT regardless of whether the registry file exists.
 mkdir -p "$JOBS_DIR" 2>/dev/null
 JOB_FILE="$JOBS_DIR/${STARTED_AT}-${CODEX_CHILD_PID}.json"
 printf '{"codex_pid":%s,"dispatch_pid":%s,"worktree":"%s","started_at":%s}\n' \
@@ -1042,20 +848,10 @@ CODEX_RC=$?
 wait "$OUTPUT_PID"
 OUTPUT_RC=$?
 OUTPUT_PID=""
-# A successful child is not a successful dispatch if stdout forwarding failed.
-# Preserve the child's failure when both fail; the watchdog still wins below.
 if [ "$CODEX_RC" -eq 0 ] && [ "$OUTPUT_RC" -ne 0 ]; then
     CODEX_RC=$OUTPUT_RC
 fi
 
-# Invariant 8: reading the flag is race-free here - `wait` has returned, so a
-# watchdog that has not flagged yet will find the child confirmed gone and
-# flag nothing. Whether to stand it down depends on WHY the child is gone
-# (run-shell-tests.sh's asymmetry): if the watchdog is the reason, it may be
-# mid-escalation and cancelling it would strand the survivor it was about to
-# SIGKILL - let it finish. Otherwise it is still asleep; cancel it (group
-# signal first, so its own `sleep` goes too, rather than leaking a sleeper
-# per dispatch).
 if [ -s "$TIMEOUT_FLAG" ]; then
     wait "$WATCH_PID" 2>/dev/null
 else
@@ -1065,14 +861,9 @@ fi
 WATCH_PID=""
 
 if [ -s "$TIMEOUT_FLAG" ]; then
-    # LOUD: the whole point of this invariant is that a wedged unattended run
-    # can no longer end quietly. 124 is what GNU `timeout` and
-    # run-shell-tests.sh already report, so downstream readers keep their
-    # meaning.
     CODEX_RC=124
     echo "dispatch-codex-exec.sh: codex-exec: TIMEOUT after ${EXEC_TIMEOUT}s - killed tree (worktree $WORKTREE, run $RUN_ID; raise the budget with CODEX_EXEC_TIMEOUT, evidence kept at $JOBS_DIR/failed/)" >&2
     _emit_end_row 124 timeout
-    # Keep the existing registry fields; add only the watchdog's diagnosis.
     IFS= read -r TIMEOUT_REASON < "$TIMEOUT_FLAG"
     if [ -f "$JOB_FILE" ]; then
         printf '{"codex_pid":%s,"dispatch_pid":%s,"worktree":"%s","started_at":%s,"reason":"%s"}\n' \

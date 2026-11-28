@@ -20,7 +20,7 @@ H_KNOWN="Known issues"
 H_INTERNAL="Internal"
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/commit-class.sh"
-LEAK_RE="$CC_KEY_RE|#[0-9]+"   # both greps below pass -i: a key in any case leaks
+LEAK_RE="$CC_KEY_RE|#[0-9]+"
 
 die() { echo "gen-release-notes: $*" >&2; exit 1; }
 
@@ -54,7 +54,6 @@ $H_INTERNAL"
 render() {
     local prs="$1" version="$2" date="$3" items kind text n_internal=0 line plural
     local new="" changed="" update="" known=""
-    # one `INTERNAL` per PR with no Release note block, else one `- kind: text` per item
     items="$(jq -r '
         .[] | ((.body // "") | gsub("\r"; "") | split("\n")) as $l
         | (reduce $l[] as $x ({in: false, items: []};

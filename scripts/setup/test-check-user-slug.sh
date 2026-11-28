@@ -21,30 +21,16 @@ trap cleanup EXIT
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
 assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want='$2' got='$3'"; fi; }
-# grep -q with NO pipeline: under `set -o pipefail` a piped `grep -q` reports a
-# SUCCESSFUL early match as a failed pipeline (SIGPIPE on the producer) —
-# the same trap test-user-slug-resolve.sh documents.
 assert_has() { if grep -q -F -- "$2" <<< "$3"; then pass "$1"; else fail "$1" "missing: $2"; fi; }
 assert_lacks() { if grep -q -F -- "$2" <<< "$3"; then fail "$1" "unexpectedly present: $2"; else pass "$1"; fi; }
 
-# An explicit template, because BSD/macOS requires one, and the failure is
-# captured before anything builds a path on the result: unchecked, TMP_ROOT
-# would be empty and the HOME override below would then point at /home.
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/check-user-slug.XXXXXX") || {
   echo "FAIL: mktemp -d failed" >&2; exit 1;
 }
 if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 
-# Isolation, same recipe as test-user-slug-resolve.sh: a HOME the operator's
-# ~/.gitconfig cannot reach, no GIT_CONFIG_* overrides, and a `gh` stub that is
-# always unauthenticated — otherwise a tester with a real gh login resolves a
-# slug and the unresolved arm silently never runs.
 export HOME="$TMP_ROOT/home"; mkdir -p "$HOME"
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM 2>/dev/null || true
-# Unsetting GIT_CONFIG_SYSTEM does NOT disable system config — it just
-# restores git's DEFAULT system path (/etc/gitconfig). A machine with a
-# system-wide user.name would then resolve a slug in the "unresolved" arms
-# below and the tests would pass for the wrong reason.
 export GIT_CONFIG_NOSYSTEM=1
 gh() { return 1; }
 export -f gh
@@ -56,8 +42,6 @@ git -C "$REPO" remote add origin https://github.com/test/test.git
 
 run() { ( cd "$REPO" && bash "$script" ); }
 
-# ── 1. Resolved: stdout is the bare slug and NOTHING else, because setup.sh
-# captures it straight into `export USER_SLUG=`.
 echo "TEST: resolved -> rc=0, stdout is the bare slug"
 out=$(USER_SLUG=alice run 2>/dev/null); rc=$?
 assert_eq "resolved rc=0" "0" "$rc"
@@ -65,9 +49,6 @@ assert_eq "stdout is exactly the slug" "alice" "$out"
 err=$(USER_SLUG=alice run 2>&1 >/dev/null)
 assert_has "stderr names the source" "USER_SLUG env" "$err"
 
-# ── 2. Unresolved: rc=3, and specifically NOT 1. rc=1 is what aborted the
-# contributor install in the C4b acceptance cell; a regression to it would be
-# invisible to a test that only asserted "non-zero".
 echo "TEST: unresolved -> rc=3 (the advisory code), never rc=1"
 git -C "$REPO" config --unset user.name 2>/dev/null || true
 out=$(USER_SLUG='' run 2>/dev/null); rc=$?
@@ -84,27 +65,20 @@ assert_has "remedy 2: the forge CLI" "gh auth login" "$err"
 assert_has "remedy 3: the git identity" "git config" "$err"
 assert_has "says no re-run of setup is needed" "no re-run of setup" "$err"
 
-# ── 2b. The --dotenv-root bridge. setup.sh's footer
-# re-probes through this so an operator who supplied a slug at [5/9]'s
-# --fill-env prompt is not then told to go and supply one.
 echo "TEST: --dotenv-root resolves the way a consumer does"
 ENV_ROOT="$TMP_ROOT/envroot"; mkdir -p "$ENV_ROOT"
 printf 'USER_SLUG=your-slug\n' > "$ENV_ROOT/.env.example"
 
 run_env() { ( cd "$REPO" && bash "$script" --dotenv-root "$ENV_ROOT" ); }
 
-# No .env at all -> unchanged behaviour, still advised.
 out=$(USER_SLUG='' run_env 2>/dev/null); rc=$?
 assert_eq "no .env -> still rc=3" "3" "$rc"
 
-# A real value in .env -> resolved, and the row must NOT fire.
 printf 'USER_SLUG=filled-by-operator\n' > "$ENV_ROOT/.env"
 out=$(USER_SLUG='' run_env 2>/dev/null); rc=$?
 assert_eq ".env value -> rc=0" "0" "$rc"
 assert_eq ".env value is the resolved slug" "filled-by-operator" "$out"
 
-# The placeholder is NOT a value. A fresh .env is .env.example verbatim, so
-# accepting it would report 'your-slug' as the operator's slug.
 printf 'USER_SLUG=your-slug\n' > "$ENV_ROOT/.env"
 out=$(USER_SLUG='' run_env 2>/dev/null); rc=$?
 assert_eq "placeholder .env -> still rc=3" "3" "$rc"
@@ -112,52 +86,29 @@ assert_eq "placeholder is never printed as a slug" "" "$out"
 err=$(USER_SLUG='' run_env 2>&1 >/dev/null)
 assert_has "placeholder rejection says why" "still .env.example's placeholder" "$err"
 
-# A live USER_SLUG outranks .env — load_dotenv's own non-clobbering rule.
 printf 'USER_SLUG=from-file\n' > "$ENV_ROOT/.env"
 out=$(USER_SLUG=from-env run_env 2>/dev/null); rc=$?
 assert_eq "env outranks .env" "from-env" "$out"
 
-# A malformed invocation must not be mistaken for the no-flag form.
 out=$( ( cd "$REPO" && bash "$script" --dotenv-root ) 2>/dev/null); rc=$?
 assert_eq "--dotenv-root with no value -> usage rc=2" "2" "$rc"
 out=$( ( cd "$REPO" && bash "$script" --bogus ) 2>/dev/null); rc=$?
 assert_eq "unknown flag -> usage rc=2" "2" "$rc"
 
-# A trailing argument past --dotenv-root <dir>: the
-# parser used to stop reading at $2 and silently ignore anything after,
-# proceeding as if the invocation were fine.
 out=$( ( cd "$REPO" && bash "$script" --dotenv-root "$ENV_ROOT" extra ) 2>/dev/null); rc=$?
 assert_eq "trailing arg after --dotenv-root <dir> -> usage rc=2" "2" "$rc"
 
-# ── 3. The setup.sh wiring. The disposition is only real if the caller honours
-# it, so pin the two halves that carry it: step 0.5 routes through this script
-# and does not abort, and the footer still names the skipped step.
 echo "TEST: setup.sh step [0.5/9] wiring"
 setup_src=$(cat "$setup_sh")
 assert_has "step 0.5 calls check-user-slug.sh" "setup/check-user-slug.sh" "$setup_src"
 assert_has "an unresolved slug is recorded for the footer" "_user_slug_manual=1" "$setup_src"
 assert_has "the footer names the skipped step" "STILL MANUAL: USER_SLUG" "$setup_src"
 assert_has "the footer re-probes with .env bridged in" "--dotenv-root" "$setup_src"
-# The unverified row's PRESCRIBED command must carry
-# --dotenv-root too. Without it an operator whose slug lives only in .env runs
-# the suggested check, sees "unresolved", and concludes their setup is broken —
-# the same defect himmelctl's row avoids. Asserted against the printed guidance, not the probe calls.
 assert_has "the unverified row prescribes the .env-aware command" \
   "check-user-slug.sh --dotenv-root ." "$setup_src"
-# BOTH probes bridge .env, not just the footer one — a
-# re-run of setup has an .env already, and the bare 0.5 probe would warn about
-# a slug the consumers read fine, a WARN the footer then silently contradicts.
-# Counted, not just grepped: one --dotenv-root would satisfy a bare `has`.
-# Counts INVOCATIONS, not occurrences — the prose above this assertion's own
-# fix mentions the flag too, and a bare occurrence count reads 3 and passes for
-# the wrong reason (the same comment-matches-the-detector trap the
-# [mktemp-no-template] fix hit earlier on this branch).
 assert_eq "both probes bridge .env, not only the footer" "2" \
   "$(grep -c 'check-user-slug\.sh" --dotenv-root' "$setup_sh")"
 
-# No `exit 1` between the [0.5/9] banner and the [1/9] banner — the abort this
-# ticket removed. A line-range assertion rather than a whole-file grep, because
-# setup.sh legitimately exits 1 elsewhere (the [0/9] preflight, [0.4/9]).
 s_line=$(grep -n '\[0\.5/9\] Resolving USER_SLUG' "$setup_sh" | head -1 | cut -d: -f1)
 e_line=$(grep -n '\[1/9\] Installing pre-commit' "$setup_sh" | head -1 | cut -d: -f1)
 if [ -n "$s_line" ] && [ -n "$e_line" ] && [ "$e_line" -gt "$s_line" ]; then
@@ -167,16 +118,6 @@ else
   fail "could not locate the [0.5/9]..[1/9] block" "start=$s_line end=$e_line"
 fi
 
-# ── 3b. Footer classification: a genuinely unresolved
-# slug (rc=3) and a probe that itself broke (any other rc) must render
-# DIFFERENT footer rows, mirroring userSlugState()'s unverified/did-not-resolve
-# split in scripts/himmelctl/bin.js. This is executed, not grepped: the
-# classification depends on runtime state (_user_slug_manual, _slug_rc) that a
-# source-text grep cannot exercise, and setup.sh itself can't be run end to end
-# hermetically (it installs real tooling) — so the two if-blocks between the
-# [0.5/9] footer comment and "NEXT:" are extracted and eval'd directly against
-# a stubbed check-user-slug.sh, giving a real behavioural run of the footer
-# logic without paying for the rest of setup.sh.
 echo
 echo "TEST: setup.sh footer classification (known rc=3 vs. unverified)"
 # shellcheck disable=SC2016 # single-quoted on purpose: matching setup.sh's literal "$_user_slug_manual", not expanding our own
@@ -191,8 +132,6 @@ else
   FOOTER_REPO="$TMP_ROOT/footer-repo"
   mkdir -p "$FOOTER_REPO/scripts/setup"
 
-  # args: $1 = rc the stubbed check-user-slug.sh --dotenv-root re-probe exits
-  # with, $2 = the _slug_rc already latched by [0.5/9] before the footer runs.
   run_footer() {
     local probe_rc="$1" initial_rc="$2"
     printf '#!/usr/bin/env bash\nexit %s\n' "$probe_rc" > "$FOOTER_REPO/scripts/setup/check-user-slug.sh"
@@ -207,34 +146,18 @@ else
     )
   }
 
-  # [0.5/9] already found a KNOWN unresolved slug (rc=3); the footer re-probe
-  # then breaks with an unrelated rc. The known verdict must stand — not be
-  # silenced, and not be downgraded to "unverified".
   out=$(run_footer 5 3)
   assert_has "known rc=3 keeps the confident row" "STILL MANUAL: USER_SLUG did not resolve" "$out"
   assert_lacks "known rc=3 is not relabeled 'could NOT be verified'" "could NOT be verified" "$out"
 
-  # [0.5/9] itself was inconclusive (rc=9, some unexpected value) and the
-  # footer re-probe ALSO breaks, with a DIFFERENT unexpected rc (7). The row
-  # must use the footer's own rc (proving it was actually adopted, not the
-  # stale [0.5/9] one) and must NOT claim the confident "did not resolve".
   out=$(run_footer 7 9)
   assert_has "unverified state gets its own row, with the footer's own rc" "STILL MANUAL: USER_SLUG could NOT be verified (check-user-slug.sh exited rc=7)" "$out"
   assert_lacks "unverified state does not claim confident non-resolution" "did not resolve (see [0.5/9]" "$out"
 
-  # A footer re-probe that SUCCEEDS clears the manual flag regardless of how
-  # inconclusive [0.5/9] was — the "may only ever clear, never set" property.
   out=$(run_footer 0 9)
   assert_has "a successful footer re-probe clears the manual flag" "MANUAL=0" "$out"
 fi
 
-# ── 4. Broken probe: the resolver lib this script
-# sources is itself unreachable. Under `set -uo pipefail` (deliberately NOT
-# `-e`) an unchecked source would fall through to the advisory path and
-# report a probe that never ran as a confident rc=3 "confirmed unresolved" —
-# the false confidence this whole ticket exists to remove. A scratch copy of
-# check-user-slug.sh with no sibling ../lib/ dir reproduces the failure
-# without touching anything in the real tree.
 echo
 echo "TEST: broken probe (sourced lib unreachable) -> rc=4, never 0/2/3"
 BROKEN_ROOT="$TMP_ROOT/broken-probe/scripts/setup"
@@ -248,16 +171,6 @@ err=$(run_broken 2>&1 >/dev/null)
 assert_has "stderr says the probe itself did not run" "the probe itself did not run" "$err"
 assert_has "stderr names the unreachable lib path" "user-slug.sh" "$err"
 
-# ── 4b. Broken probe: the two SOURCE guards
-# do not cover the load_dotenv CALL itself on the --dotenv-root path —
-# the guards check `. lib` but not `load_dotenv --root ...`'s own exit status,
-# so a failing call fell through silently (USER_SLUG stays empty, the
-# resolver then legitimately finds nothing) and reported the same false
-# "confirmed unresolved" rc=3 the sourcing guard already prevents. A
-# scratch copy of check-user-slug.sh with sibling lib stubs — a working
-# user-slug.sh (never reached; the call fails before user_slug_verify runs)
-# and a load-dotenv.sh whose load_dotenv() deliberately returns 1 — reproduces
-# a genuine call failure without touching the real scripts/lib/load-dotenv.sh.
 echo
 echo "TEST: broken probe (load_dotenv call fails) -> rc=4, never 0/2/3"
 BROKEN2_ROOT="$TMP_ROOT/broken-load-dotenv-call"
@@ -277,10 +190,6 @@ err=$(run_broken2 2>&1 >/dev/null)
 assert_has "stderr says the --dotenv-root probe itself did not run" "the --dotenv-root probe itself did not run" "$err"
 assert_has "stderr says load_dotenv failed" "load_dotenv failed" "$err"
 
-# ── 5. This suite's own isolation actually holds.
-# Unsetting GIT_CONFIG_SYSTEM only restores git's default /etc/gitconfig path
-# — it does not disable system config — so a machine with a system-wide
-# user.name would silently resolve a slug in the "unresolved" fixtures above.
 echo
 echo "TEST: suite isolation actually holds"
 assert_eq "GIT_CONFIG_NOSYSTEM is exported (not just GIT_CONFIG_SYSTEM unset)" "1" "${GIT_CONFIG_NOSYSTEM:-}"

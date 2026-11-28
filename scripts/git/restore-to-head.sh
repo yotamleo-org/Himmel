@@ -75,10 +75,6 @@ for arg in "$@"; do
     esac
 done
 
-# Containment compares two spellings of one directory: bash's logical $PWD
-# (macOS /var/.., Git Bash /tmp/..) against git's physical toplevel
-# (/private/var/.., C:/..). Canonicalise BOTH through the shared helper; the
-# prefix test itself stays a strict `<toplevel>/` boundary.
 # shellcheck source=../lib/canon-path.sh
 . "$(dirname "$0")/../lib/canon-path.sh"
 TOPLEVEL_C=$(canon_path_native "$TOPLEVEL") || {
@@ -90,9 +86,6 @@ for arg in "$@"; do
         /*) abs="$arg" ;;
         *)  abs="$PWD/$arg" ;;
     esac
-    # Deepest existing ancestor made physical; the leaf is appended verbatim so
-    # a tracked symlink is still restored as a link, and a deleted file's path
-    # (its directory gone too) still canonicalises.
     abs=$(canon_path_partial "$abs") || {
         echo "restore-to-head: '$arg' resolves outside this worktree ($TOPLEVEL_C)" >&2; exit 2; }
     case "$abs" in
@@ -138,7 +131,6 @@ for rel in "${RELS[@]}"; do
             wt_deleted=1
         else
             saved_wt="$RUN_DIR/$n.worktree"
-            # Preserve the link itself, including dangling links; never use -L/-H.
             if ! cp -RPp "$TOPLEVEL/$rel" "$saved_wt"; then
                 echo "restore-to-head: could not back up worktree content for '$rel' to '$saved_wt' -- aborting without discarding it" >&2
                 exit 2

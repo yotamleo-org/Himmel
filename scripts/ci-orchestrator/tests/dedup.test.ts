@@ -55,9 +55,7 @@ describe("planSubmission", () => {
   });
 
   test("a DIFFERENT job with the same treeHash does not lend its verdict (identity-keyed dedup)", () => {
-    // prior success is job "node-suites" on tree "abc".
-    const prior = priorWithSuccess("abc"); // priorWithSuccess builds a node-suites job
-    // candidate is a DIFFERENT job (security-scan) on the SAME tree — must NOT reuse.
+    const prior = priorWithSuccess("abc");
     const { enqueue, reused } = planSubmission(
       [job({ job: "security-scan", treeHash: "abc", deterministic: true })],
       ["src/x.ts"],

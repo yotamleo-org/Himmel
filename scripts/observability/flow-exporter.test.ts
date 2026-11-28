@@ -18,21 +18,12 @@ beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), "flow-exporter-"));
   previousFetchHealthState = process.env.HIMMEL_FETCH_HEALTH_STATE;
   process.env.HIMMEL_FETCH_HEALTH_STATE = join(tmp, "missing-fetch-health.json");
-  // Same isolation for the tool-call census — no scrape under
-  // test may read the developer's REAL ~/.himmel/tool-call-census.jsonl.
   previousToolCensus = process.env.HIMMEL_TOOL_CENSUS;
   process.env.HIMMEL_TOOL_CENSUS = join(tmp, "missing-tool-census.jsonl");
-  // Point the session ledger at a missing tmp path for every test
-  // that does not exercise it, so a scrape under test never reads (or depends
-  // on) the developer's REAL ~/.himmel/session-runs.jsonl.
   previousSessionLedger = process.env.HIMMEL_SESSION_RUNS_LEDGER;
   process.env.HIMMEL_SESSION_RUNS_LEDGER = join(tmp, "missing-session-runs.jsonl");
-  // Same isolation for the hook-chain skip log — no scrape
-  // under test may read the developer's REAL
-  // <checkout>/.claude/logs/hook-chain-skips.jsonl.
   previousHookChainSkipLog = process.env.RUN_HOOK_CHAIN_SKIP_LOG;
   process.env.RUN_HOOK_CHAIN_SKIP_LOG = join(tmp, "missing-hook-chain-skips.jsonl");
-  // Same isolation for the eval-runs ledger.
   previousEvalRuns = process.env.HIMMEL_EVAL_RUNS_LEDGER;
   process.env.HIMMEL_EVAL_RUNS_LEDGER = join(tmp, "missing-eval-runs.jsonl");
 });
@@ -139,7 +130,6 @@ test("golden scrape folds active and rotated flow ledgers", async () => {
     quotaLedgerPath: join(tmp, "missing-quota.jsonl"),
     lanesPath: join(tmp, "empty-lanes.json"),
     platform: "linux",
-    // An empty /proc, never the developer's live one.
     procRoot: mkdtempSync(join(tmp, "empty-proc-")),
   }));
 
@@ -257,8 +247,6 @@ raise SystemExit(module.main(["--state", sys.argv[2]]))
 `;
   let probe = spawnSync(process.env.PYTHON ?? "python3", ["-c", fixture, producer, state], { encoding: "utf8" });
   if (probe.error && !process.env.PYTHON) {
-    // Windows hosts often expose only `python` (no `python3` on PATH); fall back
-    // so the suite does not go red for an environment reason.
     probe = spawnSync("python", ["-c", fixture, producer, state], { encoding: "utf8" });
   }
   expect(probe.error).toBeUndefined();
@@ -326,7 +314,6 @@ test("tool-call census exports per-guard distinct-session denial series", async 
     session("s1", "himmel", "2026-07-13T11:00:00.000Z", { guardA: 1 }),
     session("s2", "himmel", "2026-07-13T11:10:00.000Z", { guardA: 3 }),
     session("s3", "himmel", "2026-07-13T11:20:00.000Z", { guardB: 1 }),
-    // Outside the 24h window: counts toward neither numerator nor denominator.
     session("s4", "himmel", "2026-07-09T11:00:00.000Z", { guardA: 9 }),
   ]);
 
@@ -345,7 +332,6 @@ test("tool-call census exports per-guard distinct-session denial series", async 
   expect(body).toContain('himmel_tool_denial_max_per_session{guard="guardA",project="himmel"} 3');
   expect(body).toContain('himmel_tool_denial_max_per_session{guard="guardB",project="himmel"} 1');
   expect(body).toContain('himmel_tool_sessions{project="himmel"} 3');
-  // The event counter is untouched.
   expect(body).toContain('himmel_tool_denials_total{class="guardA",project="himmel"} 4');
 });
 
@@ -366,15 +352,12 @@ test("tool-call census exports per-tool call/error and per-class denial counters
       tool_calls: { Bash: { calls: 5, errors: 0 } },
       total_calls: 5, total_errors: 0, denials: { "auto-mode-classifier": 2 },
     }),
-    // Outside the 24h window: must not contribute a sample or a series.
     JSON.stringify({
       session_id: "s3", project: "luna",
       started_at: "2026-07-09T10:00:00.000Z", ended_at: "2026-07-09T11:00:00.000Z",
       tool_calls: { Bash: { calls: 99, errors: 9 } },
       total_calls: 99, total_errors: 9, denials: {},
     }),
-    // Dated hours into the future: past the clock-jitter grace, so it must
-    // not count against a window it has not entered.
     JSON.stringify({
       session_id: "s4", project: "future",
       started_at: "2026-07-13T20:00:00.000Z", ended_at: "2026-07-13T21:00:00.000Z",
@@ -422,23 +405,13 @@ test("hook-chain budget events count skip/deny rows in the trailing 10m window, 
   const skipLog = join(tmp, "hook-chain-skips.jsonl");
   writeLines(ledger, []);
   writeLines(skipLog, [
-    // Inside the 10m window (NOW = 12:00:00Z, cutoff = 11:50:00Z): counted.
     JSON.stringify({ ts: "2026-07-13T11:55:00.000Z", action: "skip", member: "block-edit-live-settings.sh", budget: 3043, elapsed: 3054, reason: "ETIMEDOUT" }),
     JSON.stringify({ ts: "2026-07-13T11:56:30.000Z", action: "skip", member: "check-worktree-isolation.sh", budget: 3000, elapsed: 3100, reason: "ETIMEDOUT" }),
     JSON.stringify({ ts: "2026-07-13T11:59:59.000Z", action: "deny", member: "block-read-secrets.sh", budget: 3043, elapsed: 3200, reason: "ETIMEDOUT" }),
-    // Older than the 10m window: the normal path, excluded silently — must
-    // NOT bump the partial comment (that would flag routine traffic as drift).
     JSON.stringify({ ts: "2026-07-13T11:00:00.000Z", action: "skip", member: "old.sh", budget: 3000, elapsed: 3050, reason: "ETIMEDOUT" }),
-    // Past the 5m future-jitter grace (NOW+5m = 12:05:00Z): also the normal
-    // path (clock jitter), excluded silently.
     JSON.stringify({ ts: "2026-07-13T12:10:00.000Z", action: "skip", member: "future.sh", budget: 3000, elapsed: 3050, reason: "ETIMEDOUT" }),
-    // Unparseable JSON: schema drift, must bump the partial comment.
     "{not-json",
-    // Missing/unparseable ts: schema drift too, not a normal out-of-window
-    // row — must also bump the partial comment.
     JSON.stringify({ ts: "not-a-date", action: "skip", member: "badts.sh", budget: 3000, elapsed: 3050, reason: "ETIMEDOUT" }),
-    // Unknown action: also schema drift now — must bump the partial comment
-    // rather than silently reading as a healthy 0.
     JSON.stringify({ ts: "2026-07-13T11:57:00.000Z", action: "warn", member: "weird.sh", budget: 3000, elapsed: 3050, reason: "ETIMEDOUT" }),
   ]);
 
@@ -456,8 +429,6 @@ test("hook-chain budget events count skip/deny rows in the trailing 10m window, 
   expect(body).toContain('hook_chain_budget_events_recent{action="deny"} 1');
   expect(body).toContain('hook_chain_budget_events_recent{action="skip"} 2');
   expect(body).toContain("# hook_chain_budget_events_recent partial: 3 malformed or unrecognised skip-log row(s) skipped");
-  // The skip log itself was fully readable
-  // (only individual rows were malformed) so the health gauge stays 0.
   expect(body).toContain("hook_chain_skip_log_unreadable 0");
 });
 
@@ -478,18 +449,12 @@ test("hook-chain budget events emit both actions at 0 plus the absent-log commen
   expect(body).toContain("# hook_chain_budget_events_recent: skip log absent, reporting 0");
   expect(body).toContain('hook_chain_budget_events_recent{action="deny"} 0');
   expect(body).toContain('hook_chain_budget_events_recent{action="skip"} 0');
-  // Absence is not a read failure — the
-  // health gauge stays 0 too.
   expect(body).toContain("hook_chain_skip_log_unreadable 0");
 });
 
 test("hook-chain budget events omit the whole family (no series, only the omitted comment) when the skip log exists but cannot be read", async () => {
   const ledger = join(tmp, "flow-runs.jsonl");
   writeLines(ledger, []);
-  // A directory at the skip-log path: existsSync() is true (so this takes the
-  // read path, not the absent path) but readFileSync() throws EISDIR — the
-  // most portable way to force a read failure across POSIX and Windows
-  // without depending on filesystem permissions.
   const skipLog = join(tmp, "unreadable-hook-chain-skips.jsonl");
   mkdirSync(skipLog, { recursive: true });
 
@@ -505,18 +470,10 @@ test("hook-chain budget events omit the whole family (no series, only the omitte
 
   expect(body).toMatch(/# hook_chain_budget_events_recent omitted: /);
   expect(body).not.toMatch(/^hook_chain_budget_events_recent\{/m);
-  // The family got omitted, but the health
-  // gauge is what makes that visible to an alert instead of only a comment.
   expect(body).toContain("hook_chain_skip_log_unreadable 1");
 });
 
 test("hook-chain budget events fold the primary checkout's log with every worktree's own log (finding 1)", () => {
-  // A fake repoRoot laid out like the real checkout: a primary
-  // .claude/logs/hook-chain-skips.jsonl plus two worktrees each with their
-  // own — never the developer's real .claude/worktrees. This is the positive
-  // control for the glob itself: reverting defaultHookChainSkipLogPaths to
-  // return only the primary path (the pre-fix behaviour) drops the two
-  // worktree rows below and this test fails.
   const repoRoot = join(tmp, "fake-checkout");
   const primaryLog = join(repoRoot, ".claude", "logs", "hook-chain-skips.jsonl");
   const wtALog = join(repoRoot, ".claude", "worktrees", "wt-a", ".claude", "logs", "hook-chain-skips.jsonl");
@@ -581,8 +538,6 @@ test("hook-chain budget events keep the other logs' counts when one log in the f
   writeLines(readableC, [
     JSON.stringify({ ts: "2026-07-13T11:56:00.000Z", action: "deny", member: "c.sh", budget: 3000, elapsed: 3200, reason: "ETIMEDOUT" }),
   ]);
-  // A directory at the path forces readFileSync() to throw EISDIR without
-  // depending on filesystem permissions (same trick as the single-log test).
   mkdirSync(unreadableB, { recursive: true });
 
   const { lines, comments, unreadableCount } = hookChainMetrics([readableA, unreadableB, readableC], NOW);
@@ -590,17 +545,10 @@ test("hook-chain budget events keep the other logs' counts when one log in the f
   expect(lines).toContain('hook_chain_budget_events_recent{action="skip"} 1');
   expect(lines).toContain('hook_chain_budget_events_recent{action="deny"} 1');
   expect(comments.some((c) => c.includes("1 skip log(s) unreadable"))).toBe(true);
-  // unreadableCount is what feeds the new
-  // hook_chain_skip_log_unreadable health gauge.
   expect(unreadableCount).toBe(1);
 });
 
 test("hook_chain_skip_log_unreadable gauge is 1 when the worktrees directory exists but cannot be enumerated, not when it is simply absent (CR follow-up)", () => {
-  // A FILE at .claude/worktrees (not a directory): existsSync() is true, so
-  // defaultHookChainSkipLogPaths takes the enumerate path, but readdirSync()
-  // throws ENOTDIR — the same portable-across-platforms trick as the EISDIR
-  // unreadable-log fixtures above, without depending on filesystem
-  // permissions.
   const unreadableRoot = join(tmp, "fake-checkout-unreadable-worktrees");
   mkdirSync(join(unreadableRoot, ".claude", "logs"), { recursive: true });
   writeFileSync(join(unreadableRoot, ".claude", "worktrees"), "not a directory");
@@ -610,8 +558,6 @@ test("hook_chain_skip_log_unreadable gauge is 1 when the worktrees directory exi
   expect(unreadable.paths).toEqual([join(unreadableRoot, ".claude", "logs", "hook-chain-skips.jsonl")]);
   expect(hookChainSkipLogUnreadableMetrics(0, unreadable.worktreesDirUnreadable)).toContain("hook_chain_skip_log_unreadable 1");
 
-  // No .claude/worktrees directory at all — normal for an adopter that has
-  // never created one, and must NOT count as unreadable.
   const absentRoot = join(tmp, "fake-checkout-no-worktrees");
   mkdirSync(join(absentRoot, ".claude", "logs"), { recursive: true });
 
@@ -653,12 +599,7 @@ test("active ledger without config uses default six-hour stall deadline", async 
 test("a stalled run past FLOW_STALLED_ALERT_TTL_SECONDS drops out of flow_run_outcome_total{outcome=stalled}", async () => {
   const ledger = join(tmp, "flow-runs.jsonl");
   writeLines(ledger, [
-    // Default 6h stall deadline. Fired 7h before NOW: became stalled 1h ago,
-    // well inside the 24h alert TTL.
     serializeFlowRunStart(flowStart("hermes-invoke", "recent", "2026-07-13T05:00:00Z")),
-    // Fired 31h before NOW: became stalled 25h ago (31h age - 6h deadline),
-    // past the 24h alert TTL — must not count even though it is still inside
-    // the 14d ledger window.
     serializeFlowRunStart(flowStart("hermes-invoke", "old", "2026-07-12T05:00:00Z")),
   ]);
   const body = await renderMetrics({
@@ -674,24 +615,13 @@ test("a stalled run past FLOW_STALLED_ALERT_TTL_SECONDS drops out of flow_run_ou
 test("the stall alert TTL is measured from when a run BECAME stalled, not from raw age — a stall deadline >= the TTL must still let a recently-stalled run count", async () => {
   const ledger = join(tmp, "flow-runs.jsonl");
   const config = join(tmp, "observability.json");
-  // 25h declared stall_deadline_seconds, ABOVE the 24h alert TTL.
   writeFileSync(config, JSON.stringify({ flows: [{ name: "slow-flow", stall_deadline_seconds: 25 * 60 * 60 }] }));
   writeLines(ledger, [
-    // Fired 26h before NOW: just became stalled 1h ago (26h age - 25h
-    // deadline), inside the 24h alert TTL measured from deadness, not from
-    // raw age.
     serializeFlowRunStart(flowStart("slow-flow", "just-stalled", "2026-07-12T10:00:00Z")),
   ]);
   const body = await renderMetrics({ nowMs: NOW, configPath: config, flowLedgerPath: ledger, quotaLedgerPath: join(tmp, "none"), lanesPath: join(tmp, "no-lanes.json") });
   expect(body).toContain('flow_run_outcome_total{flow="slow-flow",outcome="stalled"} 1');
 });
-
-// Liveness split. hermes-invoke-1787956038-3242214 (pid 3242214,
-// dead) sent 53 Telegram pages in one night because the pre-2211 fold could
-// not tell a real stall from an abandoned run. These tests pin both
-// directions: a confirmed-dead pid must go silent (abandoned), and a
-// confirmed-alive pid must still page (stalled) — the fail-safe fallbacks
-// (foreign host, no pid) must never downgrade a row on their own.
 
 test("last-failure timestamp keeps the newest truncated/error end per flow and outcome", async () => {
   const ledger = join(tmp, "flow-runs.jsonl");
@@ -732,8 +662,6 @@ test("stalled-current counts expired unpaired starts and falls to 0 once the run
 
 test("a ghost row (confirmed-dead pid, same host) becomes abandoned, not stalled", async () => {
   const ledger = join(tmp, "flow-runs.jsonl");
-  // Default 6h stall deadline. Fired 7h before NOW: expired, same as the
-  // stall tests above.
   writeLines(ledger, [
     serializeFlowRunStart({ ...flowStart("hermes-invoke", "ghost", "2026-07-13T05:00:00Z"), pid: 3242214 }),
   ]);
@@ -745,7 +673,7 @@ test("a ghost row (confirmed-dead pid, same host) becomes abandoned, not stalled
     quotaLedgerPath: join(tmp, "none"),
     lanesPath: join(tmp, "no-lanes.json"),
     localHost: "test-host",
-    pidLivenessRunner: (pids) => { probed.push(...pids); return new Set(); }, // reports every candidate dead
+    pidLivenessRunner: (pids) => { probed.push(...pids); return new Set(); },
   });
   expect(body).toContain('flow_run_outcome_total{flow="hermes-invoke",outcome="abandoned"} 1');
   expect(body).toContain('flow_run_outcome_total{flow="hermes-invoke",outcome="stalled"} 0');
@@ -764,7 +692,7 @@ test("positive control — a real stall (confirmed-alive pid) still pages", asyn
     quotaLedgerPath: join(tmp, "none"),
     lanesPath: join(tmp, "no-lanes.json"),
     localHost: "test-host",
-    pidLivenessRunner: (pids) => new Set(pids), // reports every candidate alive
+    pidLivenessRunner: (pids) => new Set(pids),
   });
   expect(body).toContain('flow_run_outcome_total{flow="hermes-invoke",outcome="stalled"} 1');
   expect(body).toContain('flow_run_outcome_total{flow="hermes-invoke",outcome="abandoned"} 0');
@@ -811,7 +739,6 @@ test("fail-safe — a start row with no pid stays stalled", async () => {
 test("an in-flight start is never probed for liveness", async () => {
   const ledger = join(tmp, "flow-runs.jsonl");
   writeLines(ledger, [
-    // Fired 2 minutes before NOW: well inside the default 6h deadline.
     serializeFlowRunStart({ ...flowStart("hermes-invoke", "fresh", "2026-07-13T11:58:00Z"), pid: 3242214 }),
   ]);
   const probed: number[] = [];
@@ -828,18 +755,14 @@ test("an in-flight start is never probed for liveness", async () => {
   expect(probed).toEqual([]);
 });
 
-// Only ESRCH is confirmed death. An unprobeable pid (any error
-// other than ESRCH/EPERM) must fail safe to alive, same as EPERM — treating
-// it as dead would silently downgrade a real stall to `abandoned` and mute
-// a page-severity alert.
 test("defaultPidLiveness treats ESRCH as dead and every other outcome (EPERM, an unprobeable error, or no throw) as alive", () => {
   const realKill = process.kill;
   try {
     process.kill = ((pid: number) => {
-      if (pid === 1) throw { code: "EINVAL" }; // unprobeable, not confirmed dead
-      if (pid === 2) throw { code: "EPERM" }; // exists, not ours
-      if (pid === 3) throw { code: "ESRCH" }; // genuinely gone
-      return true; // pid 4: no throw
+      if (pid === 1) throw { code: "EINVAL" };
+      if (pid === 2) throw { code: "EPERM" };
+      if (pid === 3) throw { code: "ESRCH" };
+      return true;
     }) as typeof process.kill;
     const alive = defaultPidLiveness([1, 2, 3, 4]);
     expect(alive.has(1)).toBe(true);
@@ -944,10 +867,6 @@ test("luna backlog counts inbox stages and monthly graduations, read-only", asyn
   writeFileSync(join(clippings, "c.md"), "---\ntitle: raw\n---\nbody\n");
   writeFileSync(join(done, "old.md"), "graduated\n");
 
-  // platform/gitRunner pinned: this test only cares about the
-  // synchronous luna backlog walk — without these, vault_path being set also
-  // triggers a REAL git spawn,
-  // which is slow/environment-dependent and unrelated to what's asserted here.
   const body = await renderMetrics({ nowMs: NOW, configPath: config, flowLedgerPath: ledger, quotaLedgerPath: join(tmp, "none"), lanesPath: join(tmp, "no-lanes.json"), platform: "linux", gitRunner: async () => ({ unpushed: null, uncommittedFiles: 0 }) });
   expect(body).toContain('luna_inbox_backlog{stage="unprocessed"} 2');
   expect(body).toContain('luna_inbox_backlog{stage="unharvested"} 1');
@@ -1021,11 +940,6 @@ test("luna git divergence is omitted with no vault_path configured, without invo
   expect(body).not.toContain("luna_git_");
 });
 
-// Shipped-graph age. config.graphify_repos is opt-in
-// (undefined/empty -> family fully omitted, no obligation on single-station
-// adopters); graphAgeRunner is injected so the render-level wiring is
-// exercised without a real git spawn.
-
 test("shipped-graph age is omitted entirely with no graphify_repos configured, without invoking the runner", async () => {
   const ledger = join(tmp, "flow-runs.jsonl");
   writeLines(ledger, []);
@@ -1045,7 +959,7 @@ test("shipped-graph age renders age + commit timestamp per corpus from an inject
   const config = join(tmp, "observability.json");
   writeLines(ledger, []);
   writeFileSync(config, JSON.stringify({ graphify_repos: [{ corpus: "himmel", repo_path: "C:/himmel" }] }));
-  const commitEpoch = Math.floor(NOW / 1000) - 3600; // 1h old
+  const commitEpoch = Math.floor(NOW / 1000) - 3600;
 
   const body = await renderMetrics({
     nowMs: NOW, configPath: config, flowLedgerPath: ledger,
@@ -1099,12 +1013,6 @@ test("shipped-graph age passes each entry's default_branch through to the runner
   expect(seenRefs["C:/luna"]).toBe("main");
 });
 
-// The shipped-graph cache must not be keyed
-// by repo_path ALONE, or two config entries watching different branches of
-// the SAME repo aliased onto one cache slot -- the second entry silently
-// inherited the first's result. The composite key (repo_path + ref) fixes
-// this; these two tests exercise it directly.
-
 test("shipped-graph age keys the cache by repo_path+ref: two corpora on the same repo, different branches, render independently", async () => {
   const ledger = join(tmp, "flow-runs.jsonl");
   const config = join(tmp, "observability.json");
@@ -1126,8 +1034,6 @@ test("shipped-graph age keys the cache by repo_path+ref: two corpora on the same
     quotaLedgerPath: join(tmp, "none"), lanesPath: join(tmp, "no-lanes.json"),
     graphAgeRunner: async (repoPath, ref) => { calls.push({ repoPath, ref }); return { epochSeconds: epochByRef[ref] }; },
   });
-  // Both entries queried the runner -- neither was skipped as a cache "hit"
-  // aliased from the other's slot.
   expect(calls.length).toBe(2);
   expect(body).toContain(`graphify_shipped_graph_age_seconds{corpus="himmel-main"} 100`);
   expect(body).toContain(`graphify_shipped_graph_age_seconds{corpus="himmel-release"} 9999`);
@@ -1149,14 +1055,8 @@ test("shipped-graph age cache: a repeat scrape with the SAME repo_path+ref reuse
 
   await renderMetrics({ nowMs: NOW, configPath: config, flowLedgerPath: ledger, quotaLedgerPath: join(tmp, "none"), lanesPath: join(tmp, "no-lanes.json"), cache, graphAgeRunner: runner });
   await renderMetrics({ nowMs: NOW + 1000, configPath: config, flowLedgerPath: ledger, quotaLedgerPath: join(tmp, "none"), lanesPath: join(tmp, "no-lanes.json"), cache, graphAgeRunner: runner });
-  expect(calls).toBe(2); // one per (repo_path, ref) pair, not one per scrape
+  expect(calls).toBe(2);
 });
-
-// Sequential per-repo awaits would mean N degraded repos
-// = up to N * GIT_QUERY_TIMEOUT_MS before the family (and the WHOLE /metrics
-// response) returned. Concurrency + a shared budget bound the family's total
-// wall time near a single budget window regardless of N, with slow repos
-// individually omitted (not blocking the fast ones or the overall response).
 
 test("shipped-graph age runs per-repo queries CONCURRENTLY: total wall time stays near one slow call, not the sum of several", async () => {
   const ledger = join(tmp, "flow-runs.jsonl");
@@ -1171,9 +1071,6 @@ test("shipped-graph age runs per-repo queries CONCURRENTLY: total wall time stay
     ],
   }));
 
-  // platform/gitRunner pinned:
-  // without these, this timing-sensitive test also triggers a REAL
-  // real git spawn, polluting elapsedMs.
   const start = performance.now();
   const body = await renderMetrics({
     nowMs: NOW, configPath: config, flowLedgerPath: ledger,
@@ -1183,9 +1080,6 @@ test("shipped-graph age runs per-repo queries CONCURRENTLY: total wall time stay
   });
   const elapsedMs = performance.now() - start;
 
-  // Sequential would take >= 3 * DELAY_MS (450ms); concurrent stays close to
-  // one DELAY_MS window. A generous ceiling (well under the sequential sum)
-  // keeps this from being flaky under CI/host scheduling jitter.
   expect(elapsedMs).toBeLessThan(DELAY_MS * 2.5);
   expect(body).toContain('graphify_shipped_graph_age_seconds{corpus="a"}');
   expect(body).toContain('graphify_shipped_graph_age_seconds{corpus="b"}');
@@ -1211,8 +1105,6 @@ test("shipped-graph age: a query exceeding the total budget is omitted with a bu
     graphAgeBudgetMs: 40,
     graphAgeRunner: async (repoPath) => {
       if (repoPath === "C:/hung") {
-        // Never resolves within the test lifetime -- simulates a truly hung
-        // git spawn. The budget race must return without waiting on this.
         return new Promise(() => {});
       }
       return { epochSeconds: Math.floor(NOW / 1000) };
@@ -1220,16 +1112,11 @@ test("shipped-graph age: a query exceeding the total budget is omitted with a bu
   });
   const elapsedMs = performance.now() - start;
 
-  expect(elapsedMs).toBeLessThan(2000); // returned promptly, did not hang the scrape
+  expect(elapsedMs).toBeLessThan(2000);
   expect(body).toContain('graphify_shipped_graph_age_seconds{corpus="fast"}');
   expect(body).not.toContain('corpus="hung"');
   expect(body).toContain("# graphify_shipped_graph_age_seconds omitted (corpus=hung): exceeded the 40ms shipped-graph query budget");
 });
-
-// Malformed graphify_repos config: this is
-// operator-edited JSON, never trusted at the JSON.parse boundary — a bad
-// shape must degrade to an omit comment, never a thrown exception (a crash
-// here would 500 the WHOLE /metrics scrape, not just this one family).
 
 test("shipped-graph age omits with a comment (not a crash) when graphify_repos is not an array", async () => {
   const ledger = join(tmp, "flow-runs.jsonl");
@@ -1313,25 +1200,14 @@ test("shipped-graph age rejects only line breaks in corpus; quotes/backslashes r
     graphAgeRunner: async () => ({ epochSeconds: Math.floor(NOW / 1000) }),
   });
 
-  // Line breaks are the only genuinely dangerous characters: corpus is
-  // interpolated RAW into the omit comments, where a break would inject a new
-  // exposition line. Both newline and carriage return are rejected.
   expect(body).toContain("# graphify_shipped_graph_age_seconds omitted: graphify_repos[0] corpus contains a line break (newline or carriage return) that would inject a new Prometheus exposition line in a comment");
   expect(body).toContain("# graphify_shipped_graph_age_seconds omitted: graphify_repos[1] corpus contains a line break (newline or carriage return) that would inject a new Prometheus exposition line in a comment");
 
-  // Quotes and backslashes are SAFE on the label path -- escLabel escapes
-  // backslash, newline, and double-quote, and sample() applies it to every
-  // label value -- so they are ACCEPTED and render as valid escaped labels
-  // (regression: the round-1 guard wrongly rejected these).
   expect(body).toContain('graphify_shipped_graph_age_seconds{corpus="with\\"quote"}');
   expect(body).toContain('graphify_shipped_graph_age_seconds{corpus="with\\\\backslash"}');
 
-  // The clean sibling still renders.
   expect(body).toContain('graphify_shipped_graph_age_seconds{corpus="luna"}');
 
-  // A line break can never inject an exposition line: the rejected corpora
-  // produce no sample, and no fragment after a raw newline/CR ever starts a
-  // line of the exposition.
   const expoLines = body.split(/\r\n|\r|\n/);
   expect(expoLines.some((line) => line.startsWith("newline") || line.startsWith("return"))).toBe(false);
 });
@@ -1351,11 +1227,6 @@ test("shipped-graph age family is omitted, fail-soft, when the runner errors or 
   expect(body).not.toContain('graphify_shipped_graph_age_seconds{corpus="himmel"}');
   expect(body).not.toContain('graphify_shipped_graph_commit_timestamp{corpus="himmel"}');
 });
-
-// readShippedGraphCommitTime branch discrimination (mirrors runGitDivergence's
-// discipline below): a genuinely untracked path returns null; ANY git failure
-// (nonzero exit, non-numeric output) must PROPAGATE so the caller omits the
-// family rather than reading a failure as "never tracked".
 
 test("readShippedGraphCommitTime: happy path returns the last commit's epoch seconds", async () => {
   const result = await readShippedGraphCommitTime("C:/himmel", "main", gitCmd({
@@ -1388,16 +1259,9 @@ test("readShippedGraphCommitTime: passes the given ref explicitly (CR round 1, c
   const run = async (args: string[]) => { seenArgs = args; return { exitCode: 0, stdout: "1700000000\n", stderr: "" }; };
   await readShippedGraphCommitTime("C:/himmel", "release/9.9", run);
   expect(seenArgs).toContain("release/9.9");
-  // the ref must precede the `--` path separator (a revision, not a pathspec).
   expect(seenArgs.indexOf("release/9.9")).toBeLessThan(seenArgs.indexOf("--"));
 });
 
-// runGitDivergence branch discrimination. A genuine
-// "no upstream configured" omits ONLY the unpushed sample (unpushed: null);
-// ANY other rev-list failure — timeout, spawn error, non-"no upstream" nonzero
-// exit, non-numeric output — must PROPAGATE so the caller omits the WHOLE
-// family, never fold into a false "clean" (unpushed: null) reading. The git
-// command runner is injected so the branching is exercised without real git.
 type GitCmdResult = { exitCode: number; stdout?: string; stderr?: string };
 function gitCmd(responses: Record<string, GitCmdResult>) {
   return async (args: string[]) => {
@@ -1458,8 +1322,6 @@ test("the Windows-only scheduled_task_* and agent_tree_*/orphan_* families are g
   }
 });
 
-// Quiet-run orphan family. Linux-only (/proc), and an unreadable
-// /proc says so with a comment instead of exporting a 0 it never measured.
 test("quiet-run orphan gauge is linux-only, reads the injected proc root, and fails soft", async () => {
   const ledger = join(tmp, "flow-runs.jsonl");
   writeLines(ledger, []);
@@ -1487,10 +1349,6 @@ test("quiet-run orphan gauge is linux-only, reads the injected proc root, and fa
   expect(missing).not.toContain("quiet_run_orphan_count{");
 });
 
-// ---------------------------------------------------------------------------
-// Session + subagent families
-// ---------------------------------------------------------------------------
-
 function sessionStart(sessionId: string, startedAt: string, transcriptPath: string | null, host = "test-host"): SessionRunRow {
   return { v: 1, kind: "session", ev: "start", session_id: sessionId, cwd: "C:\\repo", transcript_path: transcriptPath, host, started_at: startedAt, pid: null };
 }
@@ -1511,9 +1369,6 @@ function sessionCloseRow(sessionId: string, closedAt: string, evidence: SessionC
   return { v: 1, kind: "session", ev: "close", session_id: sessionId, closed_at: closedAt, evidence };
 }
 
-// A transcript whose mtime is set explicitly: mtime IS the liveness oracle, so
-// every session fixture below states its last activity rather than inheriting
-// whatever wall clock the test host happens to have.
 function transcriptWithMtime(name: string, mtimeIso: string): string {
   const path = join(tmp, name);
   writeFileSync(path, "{}\n");
@@ -1538,8 +1393,6 @@ test("session liveness: a stale transcript makes an unpaired start DEAD, a fresh
   const ledger = join(tmp, "session-runs.jsonl");
   const config = join(tmp, "observability.json");
   writeFileSync(config, "{}");
-  // NOW is 12:00:00Z and the default staleness window is 15 minutes, so the
-  // cutoff for "still running" is 11:45:00Z.
   const live = transcriptWithMtime("live.jsonl", "2026-07-13T11:55:00Z");
   const dead = transcriptWithMtime("dead.jsonl", "2026-07-13T09:00:00Z");
   const ended = transcriptWithMtime("ended.jsonl", "2026-07-13T10:30:00Z");
@@ -1557,7 +1410,6 @@ test("session liveness: a stale transcript makes an unpaired start DEAD, a fresh
   expect(body).toContain('session_end_outcome_total{reason="clear"} 0');
   expect(body).toContain('session_end_outcome_total{reason="prompt_input_exit"} 1');
   expect(body).toContain("session_runs_ledger_rows 4");
-  // Per-session identity must never reach a Prometheus label (cardinality).
   expect(body).not.toContain("live-1");
   expect(body).not.toContain("session_id=");
 });
@@ -1567,7 +1419,6 @@ test("a session whose transcript cannot be read ages into dead rather than count
   const config = join(tmp, "observability.json");
   writeFileSync(config, "{}");
   writeLines(ledger, [
-    // Transcript path points nowhere: fall back to the session's OWN age.
     sessionStart("young-1", "2026-07-13T11:58:00Z", join(tmp, "gone-young.jsonl")),
     sessionStart("old-1", "2026-07-13T06:00:00Z", null),
   ].map(serializeSessionRun));
@@ -1587,7 +1438,6 @@ test("staleness threshold is operator-tunable via sessions.stale_after_seconds",
 
   const body = await sessionScrape(ledger, config);
 
-  // 3h of transcript silence is dead at the 15m default, alive at a 4h setting.
   expect(body).toContain('session_active_total{host="test-host"} 1');
   expect(body).toContain('session_dead_total{host="test-host"} 0');
 });
@@ -1597,11 +1447,7 @@ test("a session dead past SESSION_DEAD_ALERT_TTL_SECONDS drops out of session_de
   const config = join(tmp, "observability.json");
   writeFileSync(config, "{}");
   writeLines(ledger, [
-    // No transcript: falls back to the session's own age. 1h old — dead
-    // (past the 15m default staleness) but well inside the 24h alert TTL.
     sessionStart("recent-dead-1", "2026-07-13T11:00:00Z", null),
-    // 30h old — dead, but past the 24h alert TTL, so it must not count
-    // toward the alerting gauge even though it is still in the 14d window.
     sessionStart("stale-dead-1", "2026-07-12T06:00:00Z", null),
   ].map(serializeSessionRun));
 
@@ -1610,15 +1456,11 @@ test("a session dead past SESSION_DEAD_ALERT_TTL_SECONDS drops out of session_de
   expect(body).toContain('session_dead_total{host="test-host"} 1');
 });
 
-test("HIMMEL-2075 CR fix (codex-1): the alert TTL is measured from when a session BECAME dead, not from raw activity — a staleness threshold >= the TTL must still let a recently-dead session count", async () => {
+test("CR fix (codex-1): the alert TTL is measured from when a session BECAME dead, not from raw activity — a staleness threshold >= the TTL must still let a recently-dead session count", async () => {
   const ledger = join(tmp, "session-runs.jsonl");
   const config = join(tmp, "observability.json");
-  // 25h staleness threshold, ABOVE the 24h alert TTL.
   writeFileSync(config, JSON.stringify({ sessions: { stale_after_seconds: 25 * 60 * 60 } }));
   writeLines(ledger, [
-    // No transcript: falls back to age. 26h old — just became dead 1h ago
-    // (26h age - 25h staleness), well inside the 24h alert TTL measured
-    // from deadness, not from raw age.
     sessionStart("just-dead-1", "2026-07-12T10:00:00Z", null),
   ].map(serializeSessionRun));
 
@@ -1631,13 +1473,6 @@ test("a close-evidence row suppresses a stale unpaired session from session_dead
   const ledger = join(tmp, "session-runs.jsonl");
   const config = join(tmp, "observability.json");
   writeFileSync(config, "{}");
-  // This needs a REAL transcript so
-  // last_activity_seconds is non-null — declaredClosed now fails closed on a
-  // null (missing/unreadable transcript), so a fixture with no transcript
-  // could never legitimately test suppression. Last write at 09:03, 2
-  // minutes before the 09:05 close row: the session finished work, then ran
-  // its close protocol — well inside the default 15m staleAfterSeconds
-  // grace, so the close declaration is honoured.
   const idleBeforeClose = transcriptWithMtime("idle-before-close.jsonl", "2026-07-13T09:03:00Z");
   writeLines(ledger, [
     sessionStart("closed-1", "2026-07-13T09:00:00Z", idleBeforeClose),
@@ -1653,15 +1488,10 @@ test("a close-evidence row does NOT suppress the alert when it stranded a subage
   const ledger = join(tmp, "session-runs.jsonl");
   const config = join(tmp, "observability.json");
   writeFileSync(config, "{}");
-  // Real transcript activity (see previous test) so declaredClosed would be
-  // true on its own — the point of this test is that stranding still forces
-  // the session to count despite a validly-honoured close row.
   const idleBeforeClose = transcriptWithMtime("idle-before-close-2.jsonl", "2026-07-13T09:03:00Z");
   writeLines(ledger, [
     sessionStart("closed-2", "2026-07-13T09:00:00Z", idleBeforeClose),
     sessionCloseRow("closed-2", "2026-07-13T09:05:00Z"),
-    // Started, never ended — a real loss even though the parent declared
-    // closable.
     subagentStart("sub-stranded", "closed-2", "explorer", "2026-07-13T09:01:00Z"),
   ].map(serializeSessionRun));
 
@@ -1670,13 +1500,10 @@ test("a close-evidence row does NOT suppress the alert when it stranded a subage
   expect(body).toContain('session_dead_total{host="test-host"} 1');
 });
 
-test("HIMMEL-2294 CR fix (codex-1): a close row whose session went idle shortly after closed_at is still suppressed", async () => {
+test("CR fix (codex-1): a close row whose session went idle shortly after closed_at is still suppressed", async () => {
   const ledger = join(tmp, "session-runs.jsonl");
   const config = join(tmp, "observability.json");
   writeFileSync(config, "{}");
-  // Transcript's last write is 2 minutes after closed_at — well inside the
-  // default 15m staleAfterSeconds grace (the wrap message / release output
-  // written right after the close protocol runs).
   const idleSoonAfterClose = transcriptWithMtime("idle-soon-after-close.jsonl", "2026-07-13T09:07:00Z");
   writeLines(ledger, [
     sessionStart("close-grace-1", "2026-07-13T09:00:00Z", idleSoonAfterClose),
@@ -1688,14 +1515,10 @@ test("HIMMEL-2294 CR fix (codex-1): a close row whose session went idle shortly 
   expect(body).toContain('session_dead_total{host="test-host"} 0');
 });
 
-test("HIMMEL-2294 CR fix (codex-1): a close row whose session kept advancing well past closed_at + staleAfterSeconds is COUNTED again", async () => {
+test("CR fix (codex-1): a close row whose session kept advancing well past closed_at + staleAfterSeconds is COUNTED again", async () => {
   const ledger = join(tmp, "session-runs.jsonl");
   const config = join(tmp, "observability.json");
   writeFileSync(config, "{}");
-  // Session declared closable at 09:05, then kept writing transcript until
-  // 09:30 — 25 minutes later, past the default 15m staleAfterSeconds grace.
-  // It plainly did not close: the declaration is stale and must not
-  // permanently suppress alerting for this session.
   const keptWorking = transcriptWithMtime("kept-working-past-close.jsonl", "2026-07-13T09:30:00Z");
   writeLines(ledger, [
     sessionStart("close-stale-1", "2026-07-13T09:00:00Z", keptWorking),
@@ -1707,7 +1530,7 @@ test("HIMMEL-2294 CR fix (codex-1): a close row whose session kept advancing wel
   expect(body).toContain('session_dead_total{host="test-host"} 1');
 });
 
-test("HIMMEL-2294 CR fix (codex-1): a close row with a malformed/missing closed_at is not valid evidence — session is COUNTED (fail-closed)", async () => {
+test("CR fix (codex-1): a close row with a malformed/missing closed_at is not valid evidence — session is COUNTED (fail-closed)", async () => {
   const ledger = join(tmp, "session-runs.jsonl");
   const config = join(tmp, "observability.json");
   writeFileSync(config, "{}");
@@ -1721,18 +1544,10 @@ test("HIMMEL-2294 CR fix (codex-1): a close row with a malformed/missing closed_
   expect(body).toContain('session_dead_total{host="test-host"} 1');
 });
 
-test("HIMMEL-2294 CR fix (codex-1) round 2: a close row is not valid evidence when last_activity_seconds is null (missing/unreadable transcript) — session is COUNTED (fail-closed)", async () => {
+test("CR fix (codex-1) round 2: a close row is not valid evidence when last_activity_seconds is null (missing/unreadable transcript) — session is COUNTED (fail-closed)", async () => {
   const ledger = join(tmp, "session-runs.jsonl");
   const config = join(tmp, "observability.json");
   writeFileSync(config, "{}");
-  // No transcript path at all: last_activity_seconds is null, and closed_at
-  // itself is perfectly valid — isolating this from the malformed-closed_at
-  // case above. The age_seconds fallback would make lastActivityMs equal the
-  // session's 09:00 START time, which always predates closed_at, so the old
-  // code declared this closed FOREVER. A start time is not activity
-  // evidence, so this must be COUNTED. Measured on this machine's live
-  // ledger: 579 of 943 session start rows have a missing transcript file, so
-  // this null path is the MAJORITY case, not a corner case.
   writeLines(ledger, [
     sessionStart("close-no-transcript-1", "2026-07-13T09:00:00Z", null),
     sessionCloseRow("close-no-transcript-1", "2026-07-13T09:05:00Z"),
@@ -1743,7 +1558,7 @@ test("HIMMEL-2294 CR fix (codex-1) round 2: a close row is not valid evidence wh
   expect(body).toContain('session_dead_total{host="test-host"} 1');
 });
 
-test("HIMMEL-2294 regression: a dead session with no close row is counted exactly as before this ticket", async () => {
+test("regression: a dead session with no close row is counted exactly as before this ticket", async () => {
   const ledger = join(tmp, "session-runs.jsonl");
   const config = join(tmp, "observability.json");
   writeFileSync(config, "{}");
@@ -1768,8 +1583,6 @@ test("a close row does not change the dashboard-facing SessionView.status", asyn
   const view = JSON.parse(renderSessionsJson({ nowMs: NOW, configPath: config, sessionLedgerPath: ledger }));
   const closed3 = view.sessions.find((s: { session_id: string }) => s.session_id === "closed-3");
 
-  // Still `dead` — the close row suppresses the ALERTING gauge above, never
-  // the per-session detail view.
   expect(closed3.status).toBe("dead");
 });
 
@@ -1785,8 +1598,6 @@ test("subagents count as active only under a running parent; outcomes fold by su
     subagentStart("sub-a", "live-1", "explorer", "2026-07-13T11:50:00Z"),
     subagentStart("sub-b", "live-1", "explorer", "2026-07-13T10:00:00Z"),
     subagentEndRow("sub-b", "live-1", "2026-07-13T10:05:00Z", "success"),
-    // Parent crashed: this start row can NEVER get its end row, and must not
-    // be pinned live for the whole 14d window.
     subagentStart("sub-c", "dead-1", "planner", "2026-07-13T08:30:00Z"),
   ].map(serializeSessionRun));
 
@@ -1891,7 +1702,6 @@ test("renderSessionsJson serves per-session detail Prometheus labels cannot carr
   expect(dead1.end_reason).toBeNull();
 });
 
-// Eval-runs ledger -> himmel_eval_* series.
 function evalRow(over: Record<string, unknown>): string {
   return JSON.stringify({
     v: 1, ts: "2026-07-10T00:00:00Z", host: "h", source: "s", kind: "eval-run", run_id: "r", eval: "lane-quality",
@@ -1929,7 +1739,6 @@ test("eval-runs ledger exports latest ok value, CI bounds, n, delta and age per 
   expect(body).toContain('himmel_eval_metric_value{eval="lane-quality",metric="accept_rate"} 0.5');
   expect(body).toContain('himmel_eval_metric_value{eval="lane-quality",metric="cost_usd"} 1.2');
   expect(body).not.toContain('metric="gone"');
-  // the newest row of qmd-quality is partial: the value stays the newest ok one
   expect(body).toContain('himmel_eval_metric_value{eval="qmd-quality",metric="hybrid.mrr"} 0.62');
   expect(body).toContain('himmel_eval_metric_ci_lower{eval="qmd-quality",metric="hybrid.mrr"} 0.55');
   expect(body).toContain('himmel_eval_metric_ci_upper{eval="qmd-quality",metric="hybrid.mrr"} 0.68');
@@ -1937,7 +1746,6 @@ test("eval-runs ledger exports latest ok value, CI bounds, n, delta and age per 
   expect(body).toContain('himmel_eval_run_samples{eval="lane-quality"} 10');
   expect(body).toContain('himmel_eval_metric_baseline_delta{eval="lane-quality",metric="accept_rate"} -0.3');
   expect(body).toContain('himmel_eval_metric_baseline_delta{eval="qmd-quality",metric="hybrid.mrr"} 0.02');
-  // no earlier ok run with the same confighash: no delta, no verdict
   expect(body).not.toContain('himmel_eval_metric_baseline_delta{eval="guard-corpus"');
   expect(body).not.toContain('himmel_eval_metric_regression{eval="guard-corpus"');
   expect(body).toContain('himmel_eval_last_run_age_seconds{eval="lane-quality"} 129600');
@@ -1954,14 +1762,10 @@ test("eval-runs regression gauge follows eval-compare's noise bands", async () =
     evalRow({ run_id: "q1", eval: "qmd-quality", confighash: "bbbb", ts: "2026-07-10T00:00:00Z", metrics: { "hybrid.mrr": 0.6 }, ci: { "hybrid.mrr": { lo: 0.5, hi: 0.7 } } }),
     evalRow({ run_id: "q2", eval: "qmd-quality", confighash: "bbbb", ts: "2026-07-12T00:00:00Z", metrics: { "hybrid.mrr": 0.3 }, ci: { "hybrid.mrr": { lo: 0.25, hi: 0.35 } } }),
   ]);
-  // 0.8 -> 0.5 is worse than the 0.15 band
   expect(body).toContain('himmel_eval_metric_regression{eval="lane-quality",metric="accept_rate"} 1');
-  // +20% cost is inside the 50% relative band
   expect(body).toContain('himmel_eval_metric_regression{eval="lane-quality",metric="cost_usd"} 0');
   expect(body).toContain('himmel_eval_metric_regression{eval="lane-quality",metric="peeked"} 0');
-  // a metric with no direction in eval-compare.json is never gated
   expect(body).not.toContain('himmel_eval_metric_regression{eval="lane-quality",metric="unlisted"}');
-  // a CI-carrying metric is gated by the intervals: [0.25,0.35] sits wholly below [0.5,0.7]
   expect(body).toContain('himmel_eval_metric_regression{eval="qmd-quality",metric="hybrid.mrr"} 1');
 });
 
@@ -1989,7 +1793,6 @@ test("eval-runs observational rows export values but no baseline delta or regres
   expect(body).toContain('himmel_eval_last_run_ok{eval="worker-trajectory"} 1');
   expect(body).not.toContain('himmel_eval_metric_baseline_delta{eval="worker-trajectory"');
   expect(body).not.toContain('himmel_eval_metric_regression{eval="worker-trajectory"');
-  // a controlled eval beside it keeps its delta
   expect(body).toContain('himmel_eval_metric_baseline_delta{eval="lane-quality",metric="accept_rate"} -0.3');
 });
 
@@ -2026,8 +1829,6 @@ test("eval-runs scrape survives a thresholds file that is valid JSON but not an 
   expect(body).toContain("# himmel_eval_metric_regression omitted: eval-compare.json unreadable");
 });
 
-// A malformed band must leave the metric ungated with a diagnostic,
-// never read as a NaN width that silently reports "no regression".
 test("eval-runs regression gauge skips a metric whose eval-compare.json band is not a finite non-negative number", async () => {
   const thresholds = join(tmp, "bad-band-thresholds.json");
   writeFileSync(thresholds, JSON.stringify({
@@ -2060,13 +1861,10 @@ test("eval-runs regression gauge skips a metric whose eval-compare.json band is 
     expect(body).not.toContain(`himmel_eval_metric_regression{eval="lane-quality",metric="${m}"}`);
     expect(body).toContain(`# himmel_eval_metric_regression skipped: eval=lane-quality metric=${m} `);
   }
-  // control: a valid band still gates, and 0.8 -> 0.5 is beyond it
   expect(body).toContain('himmel_eval_metric_regression{eval="lane-quality",metric="valid"} 1');
   expect(body).not.toContain("metric=valid ");
 });
 
-// The exporter resolves each ledger it reads from ledgers.json,
-// so a registry row whose default_path moves must move the read with it.
 function registryWithPaths(paths: Record<string, string>): string {
   const reg = JSON.parse(readFileSync(join(import.meta.dir, "ledgers.json"), "utf-8"));
   for (const row of reg.ledgers) if (paths[row.id]) row.default_path = paths[row.id];
@@ -2086,7 +1884,6 @@ test("exporter follows a moved ledgers.json default_path for flow-runs, session-
     serializeFlowRunEnd(flowEnd("moved-flow", "m1", "2026-07-13T11:05:00Z", "complete", 1)),
   ]);
   writeLines(session, [serializeSessionRun(sessionStart("moved-s1", "2026-07-13T11:00:00Z", null, "moved-host"))]);
-  // An unparseable row is the cheapest proof the exporter opened this file.
   writeLines(census, ["not json"]);
   writeLines(evalRuns, ["not json"]);
   const registry = registryWithPaths({ "flow-runs": flow, "session-runs": session, "tool-call-census": census, "eval-runs": evalRuns });

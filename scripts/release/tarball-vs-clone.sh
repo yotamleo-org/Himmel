@@ -40,28 +40,20 @@ fails=0
 step_ok()   { echo "PASS  $1"; }
 step_fail() { echo "FAIL  $1"; fails=$((fails+1)); }
 
-# An unusable --work must stop the run: with `work` empty every "$work/..." below
-# would silently become an absolute path at the filesystem root (/dl, /prefix-*).
 work_arg="$work"
 mkdir -p "$work" && work="$(cd -- "$work" && pwd -P)" && [ -n "$work" ] \
   || { echo "tarball-vs-clone: --work '$work_arg' cannot be created or entered" >&2; exit 2; }
 
-# --- the checksum step, exactly as the README hands it to an adopter ----------
 mkdir -p "$work/dl"
 cp "$tarball" "$tarball.sha256" "$work/dl/"
 if ( cd "$work/dl" && sha256sum -c "$name.sha256" >/dev/null ); then
   step_ok "sha256sum -c accepts the published pair"
 else
-  # Fail closed, like the README's `&&` chain: a pair that does not verify is
-  # never extracted or installed.
   step_fail "sha256sum -c rejects the published pair"
   echo "RESULT: FAIL (the published pair did not verify; stopping before extraction, as the README chain does)"
   exit 1
 fi
 
-# RED control: same published hash, one flipped byte -- must FAIL, and the
-# `&&` chain must never reach tar. The corrupted copy must really exist and
-# really differ, or the "rejected" result below would be a missing file, not a hash mismatch.
 mkdir -p "$work/dl-bad"
 cp "$tarball.sha256" "$work/dl-bad/"
 python3 - "$tarball" "$work/dl-bad/$name" <<'PY'
@@ -81,27 +73,21 @@ else
   step_ok "RED: a corrupted tarball fails sha256sum -c and is not extracted"
 fi
 
-# --- path B: tarball ----------------------------------------------------------
 prefix_b="$work/prefix-tarball"
 mkdir -p "$prefix_b"
 ( cd "$work/dl" && tar -xzf "$name" -C "$prefix_b" --strip-components=1 ) \
   && step_ok "tarball extracts into the prefix" || step_fail "tarball extract"
 [ -f "$prefix_b/$CTL" ] && step_ok "tarball carries $CTL" || step_fail "tarball lacks $CTL"
-# The prebuilt tarball's headline claim: no npm install on the adopter's machine.
-# Asserted statically -- the built outputs are IN the extracted tree; the guest run
-# (scripts/test-tarball-install-vm.sh, green at 0aacaa42) exercises it end to end.
 for p in "${prebuilt[@]}"; do
   present "$prefix_b/$p" && step_ok "tarball carries prebuilt $p (no npm needed)" || step_fail "tarball lacks prebuilt $p (adopter would need npm)"
 done
 
-# --- path A: clone ------------------------------------------------------------
 prefix_a="$work/prefix-clone"
 git clone -q "$bundle" "$prefix_a" 2>/dev/null \
   && step_ok "clone of the same commit" || step_fail "clone of the bundle"
 [ -f "$prefix_a/$CTL" ] || step_fail "clone lacks $CTL"
 
-# --- both installs, each into its OWN HOME and its OWN target repo -----------
-install_side() { # install_side <label> <prefix>
+install_side() {
   local label="$1" prefix="$2" home="$work/home-$1" target="$work/target-$1"
   mkdir -p "$home" "$target"
   git -C "$target" init -q . 2>/dev/null
@@ -119,7 +105,6 @@ install_side() { # install_side <label> <prefix>
 install_side clone "$prefix_a"
 install_side tarball "$prefix_b"
 
-# --- convergence: same end state, not just two zero exit codes ---------------
 bash "$HERE/converge-check.sh" \
   --a-home "$work/home-clone"   --a-prefix "$prefix_a" --a-target "$work/target-clone" \
   --b-home "$work/home-tarball" --b-prefix "$prefix_b" --b-target "$work/target-tarball"

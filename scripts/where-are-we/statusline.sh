@@ -23,25 +23,13 @@ SD="$(cd "$(dirname "$0")" && pwd)"
 BASE="${HIMMEL_STATUSLINE_BASE:-$SD/../statusline/bin/statusline.sh}"
 SEG="${HIMMEL_STATUSLINE_SEGMENT:-$SD/statusline-segment.sh}"
 
-# Read the Claude Code JSON once; re-feed via a fresh pipe to each child.
 input="$(cat 2>/dev/null || true)"
 
-# Detect GNU `timeout` (or macOS coreutils `gtimeout`) ONCE — used to bound BOTH
-# the base and the segment below. Absent → unbounded fallback.
 _to=""
 if command -v timeout >/dev/null 2>&1; then _to="timeout"
 elif command -v gtimeout >/dev/null 2>&1; then _to="gtimeout"; fi
 
-# Base bar verbatim. Its exit code is IGNORED by design (fail-open). Bounded by
-# `timeout`: the base reads live rate-limits over the network, and a
-# hung read would otherwise block this command-substitution forever, orphaning
-# the wrapper on every render (a measured git-bash leak on Windows). Command
-# substitution already strips trailing newlines; the `%$'\n'` is belt-and-braces
-# so a future upstream trailing newline still yields a single separator below.
 if [ -n "$_to" ]; then
-    # -k 2: if the base (or a node child it spawned) ignores TERM, escalate to
-    # KILL 2s later — otherwise a surviving grandchild keeps this command-
-    # substitution pipe open and the wrapper still hangs (Windows).
     base="$(printf '%s' "$input" | "$_to" -k 2 "${HIMMEL_STATUSLINE_BASE_TIMEOUT:-10}" bash "$BASE" 2>/dev/null || true)"
 else
     base="$(printf '%s' "$input" | bash "$BASE" 2>/dev/null || true)"
@@ -49,8 +37,6 @@ fi
 base="${base%$'\n'}"
 printf '%s' "$base"
 
-# Default ON: enabled unless HIMMEL_WHERE_ARE_WE is an explicit
-# opt-out (0|false|off|no). Unset / empty / any other value → enabled.
 _enabled() {
     case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
         0|false|off|no) return 1 ;;
@@ -59,9 +45,6 @@ _enabled() {
 }
 
 if _enabled "${HIMMEL_WHERE_ARE_WE:-}"; then
-    # Bound the segment with the same `timeout` detected above. If neither exists
-    # the segment still self-bounds its one node spawn (C1), so the unguarded
-    # fallback is safe.
     extra=""
     if [ -n "$_to" ]; then
         extra="$(printf '%s' "$input" | "$_to" "${HIMMEL_WHERE_ARE_WE_SEG_TIMEOUT:-5}" bash "$SEG" 2>/dev/null || true)"

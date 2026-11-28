@@ -19,7 +19,6 @@
 #   bash scripts/machine-setup/test-bootstrap.sh --no-sudo  # don't prefix apt-get with sudo
 set -euo pipefail
 
-# The test-harness dependency set (NOT the user runtime set).
 TEST_DEPS="git jq"
 
 CHECK=0
@@ -49,8 +48,6 @@ if [ "$CHECK" -eq 1 ]; then
   exit 1
 fi
 
-# Resolve the install command. Only apt-get is supported (the test VMs + the CI
-# runner are Debian/Ubuntu); other platforms get a loud manual hint.
 if ! command -v apt-get >/dev/null 2>&1; then
   echo "test-bootstrap: apt-get not found -- install manually: $missing" >&2
   exit 1
@@ -67,7 +64,6 @@ $sudo_pfx apt-get update -qq
 # shellcheck disable=SC2086
 $sudo_pfx apt-get install -y $missing
 
-# Verify.
 still=""
 for t in $missing; do
   command -v "$t" >/dev/null 2>&1 || still="$still $t"

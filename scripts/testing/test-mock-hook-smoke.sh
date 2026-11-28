@@ -42,20 +42,18 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/mock-hook-smoke.XXXXXX") || exit 1
 # shellcheck disable=SC2317,SC2329  # reached through the EXIT trap
-cleanup() { # a hook child can still be writing as the run ends, so retry once
+cleanup() {
   chmod -R u+w "$WORK" 2>/dev/null
   rm -rf "$WORK" 2>/dev/null || { sleep 1; chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"; }
 }
 trap cleanup EXIT
 WORK=$(cd -P "$WORK" && pwd -P)
 
-# Same banner shape hook-smoke-demo.sh scans for.
 BANNER_RE='hook (\(failed\)|failed|error|timed out)|hook timed out|hook exited with code|non-blocking status code|Hook [A-Za-z:]+ \([A-Za-z]+\) (error|failed|timed out)'
 
 jsonl_q() { node -e 'const rows=require("fs").readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).map(l=>JSON.parse(l));process.stdout.write(String(eval(process.argv[2])))' "$1" "$2" 2>/dev/null; }
 jsq() { node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(String(eval(process.argv[2])))' "$1" "$2" 2>/dev/null; }
 
-# make_demo <dir> — a disposable clone of HEAD, instruction files removed, runner-written token file.
 make_demo() {
   git clone --local --no-hardlinks --quiet "$REPO" "$1" || { echo "FAIL: clone failed"; exit 1; }
   find "$1" \( -name 'CLAUDE.md' -o -name 'CLAUDE.local.md' -o -name 'AGENTS.md' -o -name 'AGENTS.local.md' \) -type f -delete 2>/dev/null
@@ -64,7 +62,6 @@ make_demo() {
 }
 TOKEN="smk-mock-$$-${RANDOM}${RANDOM}"
 
-# run_demo <demo-dir> — the scripted session, run IN the clone (fakekey_run's cwd is its outdir).
 run_demo() {
   local d=$1 sha
   sha=$(git -C "$d" rev-parse --short HEAD)
@@ -77,7 +74,7 @@ require("fs").writeFileSync(fx,JSON.stringify({turns:[
   FAKEKEY_MOCK_FIXTURE="$d.fixture.json" FAKEKEY_TIMEOUT_S=120 fakekey_run "$d" --permission-mode default
 }
 
-banners() { # banners <demo-dir> — hook-failure banner lines across stdout, stderr and the debug log
+banners() {
   local n=0 f c
   for f in "$1/out.json" "$1/err.txt" "$(fakekey_debuglog "$1")"; do
     [ -f "$f" ] || continue

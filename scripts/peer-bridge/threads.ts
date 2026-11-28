@@ -23,12 +23,12 @@ export type Dir = "out" | "in";
 export type ThreadRec = {
   kind: "thread"; peer: string; chat: number; root: number; dir: Dir; msgKind: string;
   state: string;
-  alloc: number;                   // ms the thread was allocated
-  deadline: number | null;         // ms of the next timer; null once terminal
-  remindAt: number | null;         // inbound OPEN only
-  resent: boolean;                 // outbound: the one resend of an unacked root happened
-  deferred: boolean;               // outbound: the peer's `deferred` was applied
-  auto: number;                    // automatic messages sent on this thread, closing excluded
+  alloc: number;
+  deadline: number | null;
+  remindAt: number | null;
+  resent: boolean;
+  deferred: boolean;
+  auto: number;
   closingSent: boolean;
   autoAt?: number; autoTpl?: string;
   ts: number;
@@ -219,7 +219,6 @@ export class Threads {
     this.threads.set(this.key(rec.peer, rec.root), rec);
     const sends: Action[] = [];
     const receipt = this.template(sends, rec, "receipt", now);
-    // The state record goes first so a crash keeps the thread.
     this.commit(actions, rec, receipt, now);
     actions.push(...sends);
     this.wake(actions, rec, kindLabel(msg.tag), rec.deadline!);

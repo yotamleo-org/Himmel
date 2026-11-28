@@ -48,8 +48,6 @@ chmod 755 "$td/bin/qmd"
 
 export PATH="$td/bin:$PATH" BUN_INSTALL="$td/no-bun"
 
-# RED: missing collection entirely -> loud rebuild remedy, rc 3, qmd query
-# never invoked (only 'collection list' should appear in output).
 unset QMD_STUB_SKILLS_FILES
 out="$(bash "$TARGET" 'read a post from X' 2>&1)"; rc=$?
 check "missing collection: exit code" "$rc" "3"
@@ -62,7 +60,6 @@ case "$out" in
     *) ;;
 esac
 
-# RED->GREEN: empty collection (registered, 0 files) -> same loud remedy, rc 3.
 export QMD_STUB_SKILLS_FILES=0
 out="$(bash "$TARGET" 'read a post from X' 2>&1)"; rc=$?
 check "empty collection: exit code" "$rc" "3"
@@ -79,8 +76,6 @@ case "$(qmd collection list)" in
     *) echo "FAIL - empty collection: stub did not register a zero-file 'skills' collection"; fail=1 ;;
 esac
 
-# Remedy honours a customised SKILL_INDEX_DIR in both the build
-# and ingest lines, instead of a hardcoded default path.
 custom="$td/custom index"
 out="$(SKILL_INDEX_DIR="$custom" bash "$TARGET" 'read a post from X' 2>&1)"; rc=$?
 check "custom SKILL_INDEX_DIR: exit code" "$rc" "3"
@@ -90,7 +85,6 @@ case "$out" in
     *) echo "FAIL - custom SKILL_INDEX_DIR: remedy does not print [$q]: $out"; fail=1 ;;
 esac
 
-# GREEN: populated collection -> query runs, rc from qmd propagates.
 export QMD_STUB_SKILLS_FILES=42
 out="$(bash "$TARGET" 'read a post from X' 2>&1)"; rc=$?
 check "populated collection: exit code" "$rc" "0"
@@ -99,7 +93,6 @@ case "$out" in
     *) echo "FAIL - populated collection: qmd query did not run"; fail=1 ;;
 esac
 
-# Usage error: no intent text.
 out="$(bash "$TARGET" 2>&1)"; rc=$?
 check "no intent: exit code" "$rc" "2"
 

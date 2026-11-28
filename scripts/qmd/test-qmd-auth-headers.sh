@@ -23,29 +23,24 @@ home="$work/home"; mkdir -p "$home"
 tok="$work/http-token"
 SECRET="s3cr3t-token-0123456789abcdef0123456789abcdef"
 
-# (c) no file yet
 out="$(HOME="$home" QMD_HTTP_TOKEN_FILE="$tok" bash "$helper")"
 [ "$out" = "{}" ] || fail "(c) absent token file: expected {}, got [$out]"
 
-# (a) 0600 file
 printf '%s\n' "$SECRET" >"$tok"; chmod 600 "$tok"
 out="$(HOME="$home" QMD_HTTP_TOKEN_FILE="$tok" bash "$helper")"
 [ "$out" = "{\"Authorization\":\"Bearer $SECRET\"}" ] || fail "(a) header json wrong: [$out]"
 [ "$(HOME="$home" QMD_HTTP_TOKEN_FILE="$tok" bash "$helper" --token)" = "$SECRET" ] || fail "(a) --token wrong"
 
-# (d) Claude Code strips *TOKEN* env vars from a headersHelper: QMD_HTTP_AUTH_FILE carries the custom path
 chmod 600 "$tok"
 out="$(HOME="$home" QMD_HTTP_AUTH_FILE="$tok" bash "$helper")"
 [ "$out" = "{\"Authorization\":\"Bearer $SECRET\"}" ] || fail "(d) QMD_HTTP_AUTH_FILE not honoured: [$out]"
 
-# (b) world-readable file is refused
 chmod 644 "$tok"
 out="$(HOME="$home" QMD_HTTP_TOKEN_FILE="$tok" bash "$helper")"
 [ "$out" = "{}" ] || fail "(b) 0644 token file must not be used, got [$out]"
 case "$out" in *"$SECRET"*) fail "(b) leaked the secret from a 0644 file" ;; esac
 chmod 600 "$tok"
 
-# (d) the probe sends the token on curl's stdin config, not argv
 mockbin="$work/bin"; mkdir -p "$mockbin"
 cat >"$mockbin/curl" <<'MOCK'
 #!/usr/bin/env bash
@@ -78,7 +73,6 @@ out="$(HOME="$home" MOCK_DIR="$work/mock" QMD_CURL="$mockbin/curl" QMD_HTTP_TOKE
 [ "$rc" -eq 0 ] || fail "(d1 control) ensure rc $rc: $out"
 grep -q -F 'http://127.0.0.1:1/mcp' "$work/mock/argv" || fail "(d1 control) an ordinary URL was changed"
 
-# (d2) a non-loopback URL gets no Authorization header at all
 rm -f "$work/mock/stdin" "$work/mock/argv"
 out="$(HOME="$home" MOCK_DIR="$work/mock" QMD_CURL="$mockbin/curl" QMD_HTTP_TOKEN_FILE="$tok" \
   QMD_MCP_URL="http://qmd.example.invalid:8181/mcp" PATH="$mockbin:/usr/bin:/bin" bash "$ensure" 2>&1 </dev/null)"; rc=$?
@@ -93,7 +87,6 @@ for u in http://localhost:8181/mcp http://127.0.0.1:8181/mcp "http://[::1]:8181/
   [ "$(HOME="$home" QMD_HTTP_TOKEN_FILE="$tok" bash "$helper" --token-for "$u")" = "$SECRET" ] || fail "(d2) --token-for withheld the token from loopback $u"
 done
 
-# (e) .mcp.json wires the helper and holds no secret
 grep -q '"headersHelper"' "$plugin/.mcp.json" || fail "(e) .mcp.json has no headersHelper"
 grep -q 'qmd-auth-headers.sh' "$plugin/.mcp.json" || fail "(e) headersHelper does not run the helper"
 

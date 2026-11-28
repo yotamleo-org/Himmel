@@ -20,10 +20,6 @@ export type ClaimResult =
   | { ok: true; lease: string }
   | { ok: false; heldBy?: string };
 
-// A job is claimable iff it is queued, OR it is claimed but its lease has expired
-// by time `now` (a time-expired lease frees the job even without an explicit
-// lease-expire event). Terminal / in-flight states (running/verdict-known/done)
-// are never claimable.
 function claimable(js: JobState, now: number): boolean {
   if (js.status === "queued") return true;
   if (js.status === "claimed") {
@@ -33,12 +29,6 @@ function claimable(js: JobState, now: number): boolean {
   return false;
 }
 
-// Grant a claim on `jobId` to `claimant` for `ttlMs`, as of `now` (epoch ms).
-// Returns {ok:true, lease} on success (a `claim` event is appended), else
-// {ok:false, heldBy} where heldBy is the daemon holding the live lease (if any).
-// The tiebreak for same-instant claims is deterministic: the first grantClaim
-// call to append wins (sequential event-loop order), so a second call while the
-// lease is live always loses — behavior is defined, not undefined.
 export function grantClaim(
   jobId: string,
   claimant: string,
@@ -48,7 +38,7 @@ export function grantClaim(
   path?: string,
 ): ClaimResult {
   const js = readState(env, path).get(jobId);
-  if (!js) return { ok: false }; // not submitted — nothing to claim
+  if (!js) return { ok: false };
   if (!claimable(js, now)) {
     return { ok: false, heldBy: js.claimant };
   }
@@ -57,18 +47,10 @@ export function grantClaim(
   return { ok: true, lease };
 }
 
-// True iff `daemon` is the job's current claimant AND its claim is still live at
-// `now` (status "claimed", lease not yet expired). The one test /renew, /complete
-// and the scheduler's post-dispatch re-check all share, so "who may act on a job"
-// has a single definition.
 export function holdsLiveClaim(js: JobState | undefined, claimant: string, now: number): boolean {
   return !!js && js.status === "claimed" && js.claimant === claimant && !!js.lease && Date.parse(js.lease) > now;
 }
 
-// Extend `claimant`'s live lease to now+ttlMs. Refused (ok:false) for
-// an unknown job, a non-claimant, or a lease that already lapsed — a lapsed lease
-// may already have been granted elsewhere, so it can never be revived. Synchronous
-// for the same reason as grantClaim.
 export function renewLease(
   jobId: string,
   claimant: string,

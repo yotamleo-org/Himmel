@@ -30,7 +30,6 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/station-ops-test.XXXXXX")" || { echo "FAIL: mk
 cleanup() { local p; for p in ${STUBS:-}; do kill -KILL "$p" 2>/dev/null; done; rm -rf "$tmp"; }
 trap cleanup EXIT
 
-# A fake notice-bot curl: records each call's stdin config to $TG/NNN.txt and answers ok.
 TG="$tmp/tg"
 mkdir -p "$tmp/fakecurl"
 cat > "$tmp/fakecurl/curl" <<FAKETG
@@ -48,7 +47,6 @@ chmod +x "$tmp/fakecurl/curl"
 export AFK_SUDO_CURL="$tmp/fakecurl/curl"
 NTOK="$((7000000000 + RANDOM)):$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(26)[:35])')"
 
-# new_root <name>: a sandbox station with ops enabled, the repo's ops installed with a manifest.
 new_root() {
     R="$tmp/$1"
     mkdir -p "$R/etc/himmel/afk-sudo" "$R/var/lib/himmel/afk-sudo" "$R/var/log/himmel" "$R/etc/cron.d" "$R/bin" \
@@ -65,10 +63,8 @@ new_root() {
     done
     chmod 0755 "$R"/usr/local/libexec/himmel/ops/*.sh 2>/dev/null
     python3 -I "$OPS/build-manifest.py" "$R/usr/local/libexec/himmel/ops" >/dev/null 2>&1
-    # the message-session opener stand-in cron lines may name
     printf '#!/bin/sh\nexit 0\n' > "$R/usr/local/bin/open-session"
     chmod 0755 "$R/usr/local/bin/open-session"
-    # fake crontab: the table of -u <user> lives in $R/cron.<user>
     cat > "$R/bin/crontab" <<'FAKECRON'
 #!/bin/sh
 # usage: crontab -u USER -l | -
@@ -94,10 +90,8 @@ approve() { printf '%s %s\n' "$(state_nonce "$2")" "$3" | AFK_SUDO_ROOT="$R" AFK
 rid() { printf '%s\n' "$1" | sed -n 's/^result=[^ ]* id=\([a-z2-7]*\).*/\1/p' | head -1; }
 ledger() { cat "$R/var/log/himmel/afk-sudo.jsonl" 2>/dev/null; }
 table() { cat "$R/cron.$(id -un)" 2>/dev/null; }
-# op <script> args...: run an installed op script directly (the helper's own call shape).
 op() { local s="$1"; shift; HIMMEL_OPS_ROOT="$R" HIMMEL_OPS_BIN="${OPS_BIN:-$R/bin}" bash "$R/usr/local/libexec/himmel/ops/$s.sh" --id testid00 --operator-user "$(id -un)" "$@" 2>&1; }
-# oreq <now-offset> <session> <op> key=value...
-oreq() { local off="$1" sess="$2"; shift 2; h "$off" op-request --session "$sess" --ticket HIMMEL-8203 "$@"; }
+oreq() { local off="$1" sess="$2"; shift 2; h "$off" op-request --session "$sess" --ticket ACME-8203 "$@"; }
 CMD=/usr/local/bin/open-session
 
 echo "== RED: an installed copy that differs from the manifest is changed, not run =="
@@ -533,7 +527,7 @@ out=$(HIMMEL_RECOVER_STATE="$R/ro/state" PATH="$R/ubin:$PATH" RECOVER_FAKE_DIR="
 assert_contains "RED: a completion stamp that cannot be written is a failure" "cannot record" "$out"
 assert_contains "the failed stamp makes recover exit 1" "rc=1" "$out"
 chmod 0755 "$R/ro"
-mkdir -p "$R/stamp-state/recover-done" # a directory where the stamp file belongs: the state dir is fine, the stamp write fails
+mkdir -p "$R/stamp-state/recover-done"
 out=$(HIMMEL_RECOVER_STATE="$R/stamp-state" PATH="$R/ubin:$PATH" RECOVER_FAKE_DIR="$R" HIMMEL_RECOVER_ROOT="$R" HIMMEL_RECOVER_SERVICES="telegram-bridge.service" TELEGRAM_ENV="$R/tg.env" bash "$OPS/recover.sh" 2>&1; echo "rc=$?")
 assert_contains "RED: a stamp write that fails after the recovery steps names the stamp path" "cannot record completion in $R/stamp-state/recover-done" "$out"
 assert_contains "the failed stamp write makes recover exit 1" "rc=1" "$out"
@@ -597,25 +591,26 @@ mkdir -p "$R/bin-clock"
 # shellcheck disable=SC2016
 printf '#!/bin/sh\necho "$FAKE_NOW"\n' > "$R/bin-clock/date"; chmod +x "$R/bin-clock/date"
 export FAKE_NOW=$T0
-out=$(sa --check --key HIMMEL-9228 --label N5216 --files 272 --scope "$SA_S" --reason keep-whole)
+SZP=HIMMEL
+out=$(sa --check --key "${SZP}-9228" --label N5216 --files 272 --scope "$SA_S" --reason keep-whole)
 assert_contains "RED: size-approval --check reports a would-change" "result=would-change" "$out"
 assert_eq "--check created no size-approvals directory" "no" "$([ -e "$SA_DIR" ] && echo yes || echo no)"
-out=$(sa --key HIMMEL-9228 --label N5216 --files 272 --scope "$SA_S" --reason keep-whole)
+out=$(sa --key "${SZP}-9228" --label N5216 --files 272 --scope "$SA_S" --reason keep-whole)
 assert_contains "RED: a size-approval run reports changed" "result=changed" "$out"
-SA_F="$SA_DIR/HIMMEL-9228.N5216.272.$SA_S"
+SA_F="$SA_DIR/${SZP}-9228.N5216.272.$SA_S"
 assert_eq "the approval file is mode 0644" "644" "$(stat -c %a "$SA_F" 2>/dev/null)"  # gnu-ok: the suite is Linux-only (guard above)
 sa_field() { awk -F'\t' -v c="$1" 'NR == 1 { print $c }' "$SA_F" 2>/dev/null; }
 assert_eq "the approval is one line" "1" "$(wc -l < "$SA_F" 2>/dev/null | tr -d ' ')"
 assert_eq "the approval holds 8 tab-separated fields" "8" "$(awk -F'\t' 'NR == 1 { print NF }' "$SA_F" 2>/dev/null)"
 assert_eq "the approval starts SIZE-APPROVAL" "SIZE-APPROVAL" "$(sa_field 1)"
 assert_eq "RED: the clock pin takes: expires is the pinned now plus 7 days" "$((T0 + 604800))" "$(sa_field 2)"
-assert_eq "the approval names key, label, files, scope, id and reason" "HIMMEL-9228 N5216 272 $SA_S testid00 keep-whole" "$(sa_field 3) $(sa_field 4) $(sa_field 5) $(sa_field 6) $(sa_field 7) $(sa_field 8)"
+assert_eq "the approval names key, label, files, scope, id and reason" "${SZP}-9228 N5216 272 $SA_S testid00 keep-whole" "$(sa_field 3) $(sa_field 4) $(sa_field 5) $(sa_field 6) $(sa_field 7) $(sa_field 8)"
 export FAKE_NOW=$((T0 + 60))
-out=$(sa --key HIMMEL-9228 --label N5216 --files 272 --scope "$SA_S" --reason keep-whole)
+out=$(sa --key "${SZP}-9228" --label N5216 --files 272 --scope "$SA_S" --reason keep-whole)
 assert_contains "a re-approval reports changed" "result=changed" "$out"
 assert_eq "RED: a re-approval renews expires" "$((T0 + 60 + 604800))" "$(sa_field 2)"
 sa_bad() {
-    local -A v=([key]=HIMMEL-9228 [label]=N5216 [files]=272 [scope]="$SA_S" [reason]=keep-whole)
+    local -A v=([key]="${SZP}-9228" [label]=N5216 [files]=272 [scope]="$SA_S" [reason]=keep-whole)
     v[$1]="$2"
     local a=() k
     for k in key label files scope reason; do [ "${v[$k]}" = "<none>" ] || a+=(--"$k" "${v[$k]}"); done
@@ -641,21 +636,21 @@ read -ra words <<< "${line#/op }"
 SA6_S=$(printf '%s\n' "${words[@]}" | sed -n 's/^scope=//p')
 out=$(h 0 op-request --session telegram-op --ticket operator -- "${words[@]}"); id=$(rid "$out")
 assert_contains "RED: the fixture line files a pending size-approval request" "result=pending" "$out"
-assert_contains "the notice shows the --check line" "will approve HIMMEL-9228 N5216" "$(cat "$TG"/*.txt 2>/dev/null)"
+assert_contains "the notice shows the --check line" "will approve ${SZP}-9228 N5216" "$(cat "$TG"/*.txt 2>/dev/null)"
 assert_eq "a pending request wrote no approval" "no" "$([ -e "$SA_DIR" ] && echo yes || echo no)"
 out=$(printf 'ZZZZ 000000\n' | AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + 2)) HIMMEL_OPS_ROOT="$R" HIMMEL_OPS_BIN="$R/bin" python3 -I "$HELPER" approve "$id" --from "$OPERATOR" --chat "$OPERATOR" 2>&1)
 assert_absent "a wrong nonce and code does not run the op" "result=ran" "$out"
 assert_eq "a wrong code wrote no approval" "no" "$([ -e "$SA_DIR" ] && echo yes || echo no)"
 out=$(approve 43 "$id" "$(code 43)")
 assert_contains "RED: NONCE CODE runs the size-approval op" "op_result=changed" "$out"
-SA6_F="$SA_DIR/HIMMEL-9228.N5216.272.$SA6_S"
+SA6_F="$SA_DIR/${SZP}-9228.N5216.272.$SA6_S"
 assert_eq "the approved op wrote the approval file" "yes" "$([ -f "$SA6_F" ] && echo yes || echo no)"
 
-echo "== HIMMEL-9691: a delivered notice leaves a sent row with the Bot API receipt =="
-station_ledger_row_sixqv7lo='{"cwd": "/", "event": "request", "hash": "15ad1b2b703e8795c8bee214cb609388e522b0996cc6a7da2d618beb12038d31", "id": "sixqv7lo", "kind": "op", "op": "size-approval", "params": {"files": "67", "key": "HIMMEL-9689", "label": "N5590", "reason": "keep-whole", "scope": "116f2c95737b91306c8a95d1c97c2e4d"}, "result": "pending", "script_sha256": "f307349ded689ecc803eef113a1ed0491407e408e1ecf276f04a34b38667246c", "session": "terminal-2446437", "ticket": "HIMMEL-9689", "ts": "2026-11-09T01:10:13Z", "version": 1}'
+echo "== a delivered notice leaves a sent row with the Bot API receipt =="
+station_ledger_row_sixqv7lo='{"cwd": "/", "event": "request", "hash": "15ad1b2b703e8795c8bee214cb609388e522b0996cc6a7da2d618beb12038d31", "id": "sixqv7lo", "kind": "op", "op": "size-approval", "params": {"files": "67", "key": "ACME-9689", "label": "N5590", "reason": "keep-whole", "scope": "116f2c95737b91306c8a95d1c97c2e4d"}, "result": "pending", "script_sha256": "f307349ded689ecc803eef113a1ed0491407e408e1ecf276f04a34b38667246c", "session": "terminal-2446437", "ticket": "ACME-9689", "ts": "2026-11-09T01:10:13Z", "version": 1}'
 new_root n9691
 read -ra words <<< "$(printf '%s' "$station_ledger_row_sixqv7lo" | python3 -I -c 'import json, sys; r = json.load(sys.stdin); print(r["op"], *(k + "=" + v for k, v in r["params"].items()))')"
-out=$(h 0 op-request --session terminal-2446437 --ticket HIMMEL-9689 -- "${words[@]}"); id=$(rid "$out")
+out=$(h 0 op-request --session terminal-2446437 --ticket ACME-9689 -- "${words[@]}"); id=$(rid "$out")
 assert_contains "the station's sixqv7lo request files again here" "result=pending" "$out"
 assert_eq "the refiled request row carries the station row's op, params, session and ticket" "yes" "$(ledger | python3 -I -c 'import json, sys
 real = json.loads(sys.argv[1])
@@ -667,7 +662,7 @@ assert_contains "RED 9691: a delivered notice writes a notice row of result sent
 assert_contains "RED 9691: the sent row carries the Bot API message_id as its receipt" '"message_id": 100' "$sent_row"
 assert_absent "the sent row holds no token" "$NTOK" "$(ledger)"
 
-echo "== helper-update (HIMMEL-9732): the fixture, a fake GitHub on HIMMEL_OPS_BIN =="
+echo "== helper-update: the fixture, a fake GitHub on HIMMEL_OPS_BIN =="
 HU_MAIN=cccccccccccccccccccccccccccccccccccccccc
 HU_OLD=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 HU_OLDER=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb

@@ -71,7 +71,6 @@ const listing = (root: string): string[] => {
   const out: string[] = [];
   const walk = (d: string) => { for (const n of fs.readdirSync(d)) { const p = join(d, n); out.push(relative(root, p)); if (fs.lstatSync(p).isDirectory()) walk(p); } };
   walk(root);
-  // A bun child writes its own package cache under HOME; that is not the bridge's.
   return out.filter(p => p !== ".bun" && !p.startsWith(".bun/")).sort();
 };
 const addExample = (over: Over = {}) => { const m = mk(over); return add("example", { peerBotId: PEER_ID, peerUsername: "example_bot" }, m.deps).then(() => m); };

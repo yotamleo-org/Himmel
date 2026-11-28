@@ -8,7 +8,6 @@ const PORT = 4331;
 
 export default defineConfig({
   testDir: ".",
-  // not *.spec.ts: `bun test` would pick that up and choke on @playwright/test
   testMatch: "*.e2e.ts",
   workers: 1,
   fullyParallel: false,

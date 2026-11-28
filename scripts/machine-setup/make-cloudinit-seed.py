@@ -52,11 +52,7 @@ DEFAULT_INSTANCE_ID = "himmel-vm-001"
 DEFAULT_OUT = "~/VirtualBox VMs/images/cidata.iso"
 DEFAULT_PUBKEY = "~/.ssh/id_ed25519.pub"
 PACKAGES = ["git", "jq", "curl", "rsync", "openssh-server"]
-# A crypt(3) hash: "$<id>$[rounds=N$]<non-empty salt>$<non-empty hash>",
-# e.g. $6$salt$hash or $6$rounds=5000$salt$hash. Empty salt/hash segments
-# (e.g. a bare "$6$") are rejected — they're not a real hash.
 _PASSWORD_HASH_RE = re.compile(r"^\$[0-9a-z]+(\$rounds=\d+)?\$[^\s$]+\$[^\s$]+$")
-# A plausible OpenSSH public-key line: "<key-type> <base64-payload>[ comment]".
 _PUBKEY_RE = re.compile(
     r"^(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp(256|384|521)|"
     r"sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com) "
@@ -84,7 +80,6 @@ DOTENV_KEYS = ("ubuntu_vm_user", "ubuntu_vm_pass")
 
 
 def _load_dotenv():
-    # Order: live environment, the keyring (himmel-secrets), then .env.
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
     import vmsdk
     for key, value in vmsdk.resolve_secrets(_env_path().parent, DOTENV_KEYS).items():
@@ -107,9 +102,6 @@ def _read_password_file(path):
         text = p.read_text()
     except OSError as e:
         sys.exit(f"could not read --password-file {p}: {e}")
-    # Strip exactly one trailing newline sequence (CRLF or LF) — not a
-    # general rstrip, so a password that deliberately ends in a space
-    # survives untouched.
     if text.endswith("\r\n"):
         text = text[:-2]
     elif text.endswith("\n"):
@@ -215,9 +207,6 @@ def _validate_password_hash(h):
 def build_user_data(user, password_hash, pubkey, hostname, instance_id,
                      redact=False, allow_password_ssh=False):
     passwd_field = "***REDACTED***" if redact else password_hash
-    # user/hostname/pubkey/passwd are operator- or file-supplied scalars; run
-    # them through json.dumps (a JSON string is a valid YAML double-quoted
-    # scalar) so a stray colon/quote/newline can't restructure the document.
     return f"""#cloud-config
 hostname: {json.dumps(hostname)}
 manage_etc_hosts: true
@@ -260,15 +249,12 @@ def _open_private(path):
     if hasattr(os, "fchmod"):
         os.fchmod(fd, 0o600)
     else:
-        # native Windows Python has no fchmod; POSIX mode bits are advisory
-        # there anyway (NTFS ACLs govern), so path-based chmod is the best
-        # available equivalent.
         os.chmod(str(path), 0o600)
     return fd
 
 
 def write_iso(out_path, user_data, meta_data):
-    import pycdlib  # deferred: only needed to actually write the ISO
+    import pycdlib
 
     iso = pycdlib.PyCdlib()
     iso.new(interchange_level=3, joliet=3, rock_ridge="1.09", vol_ident="cidata")
@@ -277,12 +263,6 @@ def write_iso(out_path, user_data, meta_data):
         iso.add_fp(io.BytesIO(data), len(data), f"/{name.upper().replace('-', '_')}.;1",
                    rr_name=name, joliet_path=f"/{name}")
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    # The ISO embeds an offline-crackable password hash — create it 0600
-    # (not umask-default) before pycdlib opens and fills it, so the file is
-    # never briefly world/group-readable, and never stays loose if the
-    # path already existed. The write goes through that same descriptor, so
-    # there is no pathname reopen (and no symlink-swap window) between the
-    # mode guard and the write.
     fd = _open_private(out_path)
     with os.fdopen(fd, "wb") as fp:
         iso.write_fp(fp)
@@ -320,17 +300,12 @@ def parse_args(argv=None):
 
 def resolve_password_hash(args):
     if args.password_hash is not None:
-        # Explicitly given (even "") — validate rather than silently
-        # falling through to the file/env source below.
         return _validate_password_hash(args.password_hash)
     if args.password_file:
         source_desc = f"--password-file {args.password_file}"
         plaintext = _read_password_file(args.password_file)
         _require_nonblank_password(plaintext, source_desc)
     else:
-        # None = not set anywhere ("no password source", below); "" (or
-        # whitespace-only) = a source WAS found but is blank — a distinct
-        # error via _require_nonblank_password, not silently accepted.
         source_desc = "ubuntu_vm_pass"
         plaintext = os.environ.get("ubuntu_vm_pass")
         if plaintext is None:

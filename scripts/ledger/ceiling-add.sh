@@ -41,8 +41,6 @@ TODAY=$(date +%Y-%m-%d)
 REFUSED=0
 refuse() { echo "ceiling-add: refused: $*" >&2; REFUSED=1; }
 
-# split_tab <line>: FIELDS=(its tab-separated fields), empty fields kept
-# (read with IFS=tab would merge two tabs, since tab is IFS whitespace).
 split_tab() {
     local rest=$1
     FIELDS=()

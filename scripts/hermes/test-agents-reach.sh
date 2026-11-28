@@ -19,10 +19,6 @@
 # FAIL signal is a present-but-changed source (the regression we lock against).
 set -euo pipefail
 
-# Resolve the editable hermes-agent source the same way himmel does: an explicit
-# override first, then HERMES_HOME, then the Windows + XDG fallbacks. Windows
-# drive-letter / backslash forms are normalized to forward slashes for bash
-# (parameter expansion, bash 3.2-safe -- avoids a tr subshell).
 normalize() { printf '%s' "${1//\\//}"; }
 
 src=""
@@ -55,17 +51,12 @@ bad() { echo "  FAIL: $1" >&2; fails=$((fails + 1)); }
 
 echo "== hermes AGENTS.md reach (source inspection: $src) =="
 
-# 1. The AGENTS.md loader exists in core prompt-building and names AGENTS.md.
 if grep -qE "def _load_agents_md\(" "$PB" && grep -qE '"AGENTS\.md"|"agents\.md"' "$PB"; then
     ok "core defines _load_agents_md referencing AGENTS.md"
 else
     bad "_load_agents_md / AGENTS.md reference missing from prompt_builder.py"
 fi
 
-# 2. The loader is wired into the context-file builder (the public entry point).
-#    Extract the builder's BODY (indented lines up to the next top-level def)
-#    and require the call INSIDE it -- a bare existence grep would match the
-#    loader's own `def` line and pass even with no call site at all.
 if awk '/^def build_context_files_prompt\(/{f=1;next} /^def /{f=0} f' "$PB" \
         | grep -qE "_load_agents_md\("; then
     ok "build_context_files_prompt calls _load_agents_md"
@@ -73,15 +64,12 @@ else
     bad "build_context_files_prompt does not call _load_agents_md"
 fi
 
-# 3. The context-file builder is on the LIVE system-prompt path (not dead code).
 if grep -qE "build_context_files_prompt\(" "$SP"; then
     ok "system_prompt.py calls build_context_files_prompt (live path)"
 else
     bad "system_prompt.py no longer calls build_context_files_prompt"
 fi
 
-# 4. SOUL.md is the independent identity source (loaded from HERMES_HOME, not
-#    the cwd) -- confirms AGENTS.md is loaded ATOP SOUL.md, not in its place.
 if grep -qE "def load_soul_md\(" "$PB" && grep -qE "SOUL\.md" "$PB" \
    && grep -qE "get_hermes_home" "$PB"; then
     ok "SOUL.md loaded independently from HERMES_HOME (identity slot)"

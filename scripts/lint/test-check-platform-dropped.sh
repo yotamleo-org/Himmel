@@ -9,7 +9,6 @@ GATE="$HERE/check-platform-dropped.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/platform-dropped.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
 
-# Run the real fixture suite under hostile, throwaway caller settings.
 if [ "${1:-}" != --fixture-child ]; then
     mkdir -p "$T/foreign-worktree"
     printf '[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = /nonexistent-fixture-signer\n' > "$T/global"
@@ -18,7 +17,6 @@ if [ "${1:-}" != --fixture-child ]; then
     exit $?
 fi
 
-# The fixture git processes must never target the caller's repository or config.
 # shellcheck source=scripts/lib/git-clean.sh
 . "$HERE/../lib/git-clean.sh"
 git_env_scrub
@@ -68,7 +66,6 @@ for text in \
     expect 1 "dropped shape refused: $text"
 done
 
-# This exact audited detector remains allowed, but never its entire file.
 mkdiff marketplace/plugins/himmel-ops/hooks/hooks.json '        "matcher": "Bash|PowerShell",'
 run
 expect 0 'audited detector passes'
@@ -88,7 +85,6 @@ for path in scripts/readme.md scripts/test-probe.sh scripts/tests/probe.js scrip
     expect 0 "out-of-scope $path"
 done
 
-# Context and removals must not make a cleanup PR red.
 printf '%s\n' 'diff --git a/scripts/a.sh b/scripts/a.sh' '--- a/scripts/a.sh' '+++ b/scripts/a.sh' '@@ -1,2 +1,2 @@' ' old.exe' '-remove.exe' '+echo clean' > "$T/input.diff"
 run
 expect 0 'unchanged and removed leftovers ignored'
@@ -97,14 +93,12 @@ run
 expect 1 'shared lookbehind keeps the runtime Windows match'
 case "$OUT" in *scripts/a.sh:1:*) bad 'shared lookbehind flagged usage Windows' ;; *) ok 'shared lookbehind ignores usage Windows' ;; esac
 
-# Non-platform dispatch titles must retain the shared pattern's existing exclusions.
 for title in 'Refresh usage windows' 'Fix runtime Linux branch' 'Fix util.execute()' 'Keep context Windows' 'Keep time Windows' 'Keep token Windows' 'Keep rate Windows' 'Keep sliding Windows' 'Keep usage Windows' 'Refresh Windowed UI' 'Update Linux and macOS support'; do
     mkdiff scripts/title.sh "$title"
     run
     expect 0 "non-platform title unchanged: $title"
 done
 
-# Real commits prove --range, attributes and unusual filenames cannot hide hits.
 R="$T/repo"
 mkdir -p "$R/scripts/tests"
 printf 'legacy.exe\n' > "$R/scripts/tests/legacy.sh"
@@ -143,7 +137,6 @@ expect 2 'malformed diff fails closed'
 run
 expect 0 'empty diff passes'
 
-# Missing or invalid policy must never silently disable the gate.
 P="$T/policy"
 mkdir -p "$P/scripts/lint" "$P/scripts/handover/chief-kit"
 cp "$GATE" "$HERE/platform-dropped-allow.json" "$P/scripts/lint/"
@@ -159,7 +152,6 @@ printf '[\n' > "$P/scripts/handover/chief-kit/platform-dropped.re"
 OUT=$(bash "$P/scripts/lint/check-platform-dropped.sh" --diff "$T/input.diff" 2>&1); RC=$?
 expect 2 'invalid shared pattern fails closed'
 
-# Execute the real CI step, including bootstrap and trusted-base policy loading.
 awk '
     /^  [a-z][a-z0-9-]*:/ { injob = ($1 == "lint:") }
     injob && /^      - name: platform-dropped lint/ { instep = 1; next }
@@ -177,7 +169,6 @@ cp "$HERE/../handover/chief-kit/platform-dropped.re" "$S/scripts/handover/chief-
 git -C "$S" add .
 git -C "$S" commit -qm base
 bootstrap_base=$(git -C "$S" rev-parse HEAD)
-# A pull_request job checks out the merge commit: HEAD^1 is the current base tip.
 mergepr() { git -C "$1" checkout -q "$2" && git -C "$1" merge --no-ff -q -m merge pr; }
 git -C "$S" checkout -q -b pr
 cp "$GATE" "$HERE/platform-dropped-allow.json" "$S/scripts/lint/"
@@ -202,7 +193,6 @@ case "$OUT" in *scripts/a.sh:2:*) ok 'CI reports the new runtime default' ;; *) 
 OUT=$(cd "$S" && BASE_SHA='' GITHUB_WORKSPACE="$S" RUNNER_TEMP="$T/runner" bash -e "$T/step.sh" 2>&1); RC=$?
 expect 2 'CI missing base fails closed'
 
-# Main moves after the PR base: its new lines belong to main, not to the PR.
 D="$T/stale"
 mkdir -p "$D/scripts/lint" "$D/scripts/handover/chief-kit"
 git -C "$D" init -q
@@ -234,7 +224,6 @@ OUT=$(cd "$D" && BASE_SHA="$stale_base" GITHUB_WORKSPACE="$D" RUNNER_TEMP="$T/ru
 expect 1 'CI still refuses a dropped-platform line the PR itself adds on a stale base'
 case "$OUT" in *scripts/pr-own.sh:1:*) ok 'CI names the PR line' ;; *) bad "CI PR line location: $OUT" ;; esac
 case "$OUT" in *main-moved.sh*) bad "CI blamed the PR for main's line: $OUT" ;; *) ok 'CI does not name main line' ;; esac
-# A checkout that is not a merge commit cannot say which lines are the PR's own.
 OUT=$(cd "$R" && BASE_SHA="$base" GITHUB_WORKSPACE="$R" RUNNER_TEMP="$T/runner" bash -e "$T/step.sh" 2>&1); RC=$?
 expect 2 'CI non-merge checkout fails closed'
 

@@ -41,9 +41,6 @@ if ! command -v jq >/dev/null 2>&1; then
     exit 0
 fi
 
-# The fixtures below carry FIXED dates, so census retention must not silently
-# prune them once the calendar moves past the window. Section 4c re-enables a
-# real window explicitly for the rows it dates relative to NOW.
 export HIMMEL_TOOL_CENSUS_RETAIN_DAYS=36500
 
 TMP_ROOT=$(mktemp -d)
@@ -57,7 +54,6 @@ SESSION_A="$PROJECTS/$SLUG/11111111-aaaa-bbbb-cccc-000000000001.jsonl"
 SESSION_B="$PROJECTS/$SLUG/22222222-aaaa-bbbb-cccc-000000000002.jsonl"
 SESSION_OTHER="$PROJECTS/$OTHER_SLUG/33333333-aaaa-bbbb-cccc-000000000003.jsonl"
 
-# Session A: two Bash calls (one denied by a PreToolUse hook) plus one MCP call.
 cat > "$SESSION_A" <<'JSONL'
 {"type":"summary","summary":"no timestamp, no content — must be ignored"}
 {"type":"assistant","timestamp":"2026-08-20T10:00:00.000Z","message":{"content":[{"type":"text","text":"working"},{"type":"tool_use","id":"toolu_a1","name":"Bash","input":{}}]}}
@@ -68,7 +64,6 @@ cat > "$SESSION_A" <<'JSONL'
 {"type":"user","timestamp":"2026-08-20T10:00:05.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_a3","is_error":false,"content":"hit"}]}}
 JSONL
 
-# Session B: one clean Read, plus a non-denial error on an unrelated tool.
 cat > "$SESSION_B" <<'JSONL'
 {"type":"assistant","timestamp":"2026-08-20T11:00:00.000Z","message":{"content":[{"type":"tool_use","id":"toolu_b1","name":"Read","input":{}}]}}
 {"type":"user","timestamp":"2026-08-20T11:00:01.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_b1","is_error":false,"content":"file"}]}}
@@ -107,8 +102,6 @@ assert_eq "denial classified from the hook name" "1" \
 B=$(row_for "22222222-aaaa-bbbb-cccc-000000000002")
 assert_eq "session B total_calls" "3" "$(jq -r '.total_calls' <<< "$B")"
 assert_eq "session B Grep error counted" "1" "$(jq -r '.tool_calls.Grep.errors' <<< "$B")"
-# `Exit code 1` has no token at all; `conflict: ... blocked` has a single-word
-# one. Neither is a hook name, so neither may become a denial class.
 assert_eq "a plain tool failure is an error, not a denial" "0" "$(jq -r '.denials | length' <<< "$B")"
 assert_eq "session B counts both failures as errors" "2" "$(jq -r '.total_errors' <<< "$B")"
 
@@ -159,8 +152,6 @@ assert_eq "unrelated rows survive the merge" "1" \
     "$(jq -s --arg s "22222222-aaaa-bbbb-cccc-000000000002" '[.[] | select(.session_id == $s)] | length' "$OUT")"
 
 echo "=== 4b. a corrupt census row does not take the rest of the file with it ==="
-# Scan a DIFFERENT project so the surviving rows are ones this pass did not
-# re-emit — the merge, not the rescan, has to preserve them.
 printf '{half-written\n' >> "$OUT"
 run_census --project "$OTHER_SLUG" >/dev/null
 assert_eq "the corrupt row is dropped" "0" "$(grep -c 'half-written' "$OUT" || true)"
@@ -170,9 +161,6 @@ assert_eq "the newly scanned project is merged in" "1" \
     "$(jq -s --arg s "44444444-aaaa-bbbb-cccc-000000000004" '[.[] | select(.session_id == $s)] | length' "$OUT")"
 
 echo "=== 4c. rows past the retention window are pruned ==="
-# The fixture transcripts carry fixed dates, so every other section runs with
-# retention effectively disabled (set at the top of this file); only here is a
-# real window applied, against rows dated relative to NOW.
 NOW_ISO=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
 {
     jq -c -n '{session_id:"ancient", project:"gone", started_at:"2020-01-01T00:00:00.000Z", ended_at:"2020-01-01T01:00:00.000Z", tool_calls:{Bash:{calls:1,errors:0}}, total_calls:1, total_errors:0, denials:{}}'
@@ -189,8 +177,6 @@ assert_eq "an in-window row is preserved" "1" \
 rc=0; HIMMEL_TOOL_CENSUS_RETAIN_DAYS=nope bash "$SCRIPT" --projects-dir "$PROJECTS" --project "$SLUG" --stdout >/dev/null 2>&1 || rc=$?
 assert_eq "a non-numeric retention window is rejected" "2" "$rc"
 
-# A freshly-touched transcript whose last activity is years old must not enter
-# the census below the retention floor and then never leave.
 STALE_SESSION="$PROJECTS/$SLUG/55555555-aaaa-bbbb-cccc-000000000005.jsonl"
 cat > "$STALE_SESSION" <<'JSONL'
 {"type":"assistant","timestamp":"2020-03-01T09:00:00.000Z","message":{"content":[{"type":"tool_use","id":"toolu_f1","name":"Bash","input":{}}]}}
@@ -200,7 +186,6 @@ STALE=$(HIMMEL_TOOL_CENSUS_RETAIN_DAYS=14 bash "$SCRIPT" --projects-dir "$PROJEC
 assert_eq "a fresh transcript with stale timestamps is not emitted" "" "$STALE"
 
 echo "=== 4d. dedup is keyed by project AND session id ==="
-# Same session basename under two projects: neither row may evict the other.
 jq -c -n --arg t "$NOW_ISO" '{session_id:"agent-deadbeef", project:"other-vault", started_at:$t, ended_at:$t, tool_calls:{Bash:{calls:7,errors:0}}, total_calls:7, total_errors:0, denials:{}}' >> "$OUT"
 run_census --project "$OTHER_SLUG" >/dev/null
 assert_eq "the same basename under another project survives" "7" \
@@ -231,7 +216,6 @@ rc=0; bash "$SCRIPT" --nonsense >/dev/null 2>&1 || rc=$?
 assert_eq "unknown flag rejected" "2" "$rc"
 rc=0; bash "$SCRIPT" --projects-dir "$PROJECTS" --since >/dev/null 2>&1 || rc=$?
 assert_eq "value-less option rejected with the documented status" "2" "$rc"
-# `08`/`09` are invalid octal to $(( )), which used to abort the whole run.
 rc=0; bash "$SCRIPT" --projects-dir "$PROJECTS" --project "$SLUG" --since 08h --stdout >/dev/null 2>&1 || rc=$?
 assert_eq "leading-zero duration accepted" "0" "$rc"
 

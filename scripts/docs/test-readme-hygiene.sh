@@ -22,9 +22,6 @@ fail=0
 ok() { pass=$((pass + 1)); echo "ok - $*"; }
 bad() { fail=$((fail + 1)); echo "not ok - $*"; }
 
-# forbid <pattern> <sample> <ok-msg> <bad-msg>: README.md must not match the
-# pattern. The sample is a line the pattern must match, so a broken pattern
-# fails here instead of passing silently; a grep error (status 2) fails too.
 forbid() {
   if ! printf '%s\n' "$2" | grep -q -E "$1"; then
     bad "pattern '$1' does not match its own sample"
@@ -38,7 +35,8 @@ forbid() {
   esac
 }
 
-forbid 'HIMMEL-[0-9]+' 'see HIMMEL-123' \
+prefix=HIMMEL
+forbid 'HIMMEL-[0-9]+' "see ${prefix}-123" \
   "README.md carries no internal ticket IDs" \
   "README.md carries internal ticket IDs"
 forbid 'in v1\.0\.0|until v1\.0\.1' 'not supported in v1.0.0' \

@@ -22,16 +22,6 @@ set -uo pipefail
 
 JOBS_DIR="${CODEX_JOBS_DIR:-$HOME/.himmel/state/codex-exec-jobs}"
 
-# --- pure descendant walk (bash 3.2-safe; the hermetic test calls this
-# directly via the sourcing seam) ---------------------------------------
-# _reap_descendants <table> <root-pid> [<started-at-epoch>]
-# <table>: one line per process, "<pid> <ppid> <start-epoch-or-dash>"
-# (space-separated). Prints one descendant pid per line (BFS discovery
-# order). $root_pid need not appear in <table> (it is typically already
-# dead - that is why we are reaping); a direct child still records the dead
-# root's pid as its own ppid, which is all the walk needs. <started-at>,
-# when given, guards pid-reuse: a candidate whose own start predates the job
-# is excluded and its subtree is NOT traversed (conservative under-reap).
 _reap_descendants() {
     _rd_table="$1"
     _rd_root="$2"
@@ -43,16 +33,13 @@ _reap_descendants() {
         _rd_depth=$((_rd_depth + 1))
         _rd_next=""
         for _rd_parent in $_rd_frontier; do
-            # <<EOF (not `| while read`) - a piped while-loop runs in a
-            # subshell in bash, which would lose _rd_seen/_rd_next mutations
-            # once the loop ends.
             while read -r _rd_pid _rd_ppid _rd_start; do
                 [ -z "$_rd_pid" ] && continue
                 [ "$_rd_ppid" = "$_rd_parent" ] || continue
                 case "$_rd_seen" in *" $_rd_pid "*) continue ;; esac
                 if [ -n "$_rd_started" ] && [ -n "$_rd_start" ] && [ "$_rd_start" != "-" ]; then
                     if [ "$_rd_start" -lt "$_rd_started" ] 2>/dev/null; then
-                        continue   # predates the job - not ours (pid-reuse guard)
+                        continue
                     fi
                 fi
                 _rd_seen="$_rd_seen$_rd_pid "
@@ -66,27 +53,15 @@ EOF
     done
 }
 
-# _reap_ps_table - print the live "<pid> <ppid> <start-epoch-or-dash>" table
-# from the real process list (not used by
-# the hermetic test, which feeds _reap_descendants a fixture directly).
 _reap_ps_table() {
     _rpt_now="$(date +%s)"
     if _rpt_raw="$(ps -eo pid,ppid,etimes 2>/dev/null)" && [ -n "$_rpt_raw" ]; then
         printf '%s\n' "$_rpt_raw" | awk -v now="$_rpt_now" '$1+0==$1 && $2+0==$2 {print $1, $2, (now-$3)}'
         return 0
     fi
-    # BSD/macOS ps has no `etimes` keyword - degrade to pid/ppid only. The
-    # pid-reuse guard becomes a no-op on this platform (best-effort, not
-    # load-bearing for the walk's own correctness).
     ps -eo pid,ppid 2>/dev/null | awk '$1+0==$1 && $2+0==$2 {print $1, $2, "-"}'
 }
 
-# _reap_registry_scan - registry-driven maintenance. Reads
-# $JOBS_DIR/*.json (node -e, mirroring companion-liveness.sh's own JSON-
-# parsing convention) and, for each entry whose codex_pid is dead, reports
-# (default) / reaps (--kill) its descendants, dropping the entry under
-# --kill only (a report-only pass must not mutate state). Reads $_kill (set
-# by _reap_main).
 _reap_registry_scan() {
     if [ ! -d "$JOBS_DIR" ]; then
         echo "[reap-mcp-fleet] registry: 0 job(s) (no job registry dir: $JOBS_DIR)."
@@ -151,13 +126,8 @@ _reap_main() {
         esac
     done
 
-    # --- descendant-reap + registry scan ----------------------------------
     if [ -n "$_root_pid" ]; then
         _table="$(_reap_ps_table)"
-        # Entry-point safety parity with the registry-scan path (which skips a
-        # job whose codex_pid is still present in the table): a caller-supplied
-        # root pid that is itself still alive must abort, not walk descendants -
-        # a live root's own fleet is legitimately in use, not a leak.
         if printf '%s\n' "$_table" | awk -v p="$_root_pid" '$1==p{f=1} END{exit !f}'; then
             echo "[reap-mcp-fleet] pid $_root_pid is still alive - skipping descendant walk (only reap descendants of a dead root)."
             return 0
@@ -187,8 +157,6 @@ _reap_main() {
     _reap_registry_scan
 }
 
-# Sourcing guard (bash 3.2-safe form of "is this file executed, not
-# sourced"), mirroring shared-branch-lock.sh's own _sbl_main guard.
 if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then
     _reap_main "$@"
     exit $?

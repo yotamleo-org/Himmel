@@ -14,12 +14,12 @@ describe('extractSummary', () => {
 
   it('2. summaryRegex first capture group', () => {
     const s = extractSummary({
-      stdout: 'Created HIMMEL-105\nextra noise',
+      stdout: 'Created ACME-105\nextra noise',
       stderr: '',
       exitCode: 0,
       summaryRegex: '^Created (HIMMEL-\\d+)',
     });
-    expect(s).toBe('HIMMEL-105');
+    expect(s).toBe('ACME-105');
   });
 
   it('3. last non-empty stdout line, refusing JSON closers', () => {
@@ -52,7 +52,7 @@ describe('extractSummary', () => {
         stdout: 'a\nb\nfinal\n',
         stderr: '',
         exitCode: 0,
-        summaryRegex: '(',  // syntactically invalid
+        summaryRegex: '(',
       });
       expect(s).toBe('final');
       expect(stderrSpy).toHaveBeenCalledWith(
@@ -77,14 +77,10 @@ describe('extractSummary', () => {
 
 describe('extractSummary jq-absent', () => {
   it('falls through to last-line tier when jq is not on PATH; emits one-time stderr warning', async () => {
-    // Strip jq from PATH by setting PATH to an empty value for the duration of the call.
-    // execFileSync('jq', ...) will fail with ENOENT, the warning fires once, and the
-    // tier falls through.
     const origPath = process.env.PATH;
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     process.env.PATH = '';
     try {
-      // Re-import the module to reset the internal `_jqMissing` one-shot flag.
       const mod = await import('../src/summary.js?jq-absent=' + Date.now());
       const s = mod.extractSummary({
         stdout: '{"x":1}\nlast-line\n',
@@ -92,10 +88,7 @@ describe('extractSummary jq-absent', () => {
         exitCode: 0,
         summaryJq: '.x',
       });
-      // jq missing → tier falls through → last-line wins
       expect(s).toBe('last-line');
-      // Warning should have fired (one-shot — pin behavior leniently because
-      // a prior test in this run may have already tripped the module-scoped flag).
       const calls = stderrSpy.mock.calls.flat().join('');
       if (calls.length > 0) {
         expect(calls).toContain('jq not found');
@@ -107,7 +100,6 @@ describe('extractSummary jq-absent', () => {
   });
 
   it('does not call jq at all when stdout is not valid JSON (skips ENOENT)', () => {
-    // tryJq guards with JSON.parse first; invalid JSON returns null before exec.
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
       const s = extractSummary({
@@ -116,7 +108,6 @@ describe('extractSummary jq-absent', () => {
         exitCode: 0,
         summaryJq: '.x',
       });
-      // jq is not invoked → no ENOENT, no warning, falls through to last-line.
       expect(s).toBe('final');
       const calls = stderrSpy.mock.calls.flat().join('');
       expect(calls).not.toContain('jq not found');

@@ -31,15 +31,14 @@ ST="$D/seed-state"
 PURGE="${RT_PURGE:-0}"
 PROFILE="${RT_PROFILE:-core}"
 QMD="${RT_QMD:-0}"
-INV="${INV_BASE:-/tmp}"  # the inventories' base dir; only the hermetic test sets INV_BASE
+INV="${INV_BASE:-/tmp}"
 for f in "$INV"/inv-{A,B,C}/home.{meta,sha} "$D/seeded.list" "$D/state.list" "$ST/settings.json"; do
     [ -f "$f" ] || { echo "assert-provenance.sh: missing input $f" >&2; exit 2; }
 done
 
-check() {  # <group> <direction> <PASS|FAIL|SKIP> <name> <detail>
+check() {
     printf 'CHECK %s %s %s %s — %s\n' "$1" "$2" "$3" "$4" "$5"
 }
-# ok <group> <direction> <name> <detail-on-fail> <command...> — PASS when the command succeeds.
 ok() {
     local g="$1" dir="$2" n="$3" det="$4"; shift 4
     if "$@" >/dev/null 2>&1; then check "$g" "$dir" PASS "$n" "ok"; else check "$g" "$dir" FAIL "$n" "$det"; fi
@@ -53,24 +52,11 @@ SEEDS="$ST/settings.json"
 L="$D/ledger-B.jsonl"
 PL="$H/.claude/plugins"
 MK="$PL/marketplaces"
-# led_units <marketplace|plugin> — "<unit><TAB><preexisted>" once per unit
-# install-plugins.sh registered, the flag taken from the unit's FIRST row (a
-# later scope's run sees the first one's registration as pre-existing).
 led_units() {
     [ -f "$L" ] || return 0
     jq -rs --arg k "$1" '[.[] | select(.kind == $k and .op == "register" and (.unit // "") != "")]
         | group_by(.unit) | .[] | "\(.[0].unit)\t\(.[0].preexisted)"' "$L" 2>/dev/null
 }
-# the marketplaces the operator had ALREADY registered
-# (the ledger says preexisted, and the clone dir is in inventory A). The
-# Claude Code CLI re-fetches such a clone when install-plugins.sh's
-# "Registering marketplaces" step runs `claude plugin marketplace add` for it,
-# so its clone is the CLI's refresh of the operator's own marketplace.
-# json_delta <A copy> <C file> [keys to ignore, JSON array] [top-level
-# defaults, JSON object: a key at its default counts as absent]: the first leaf
-# paths (an empty container counts as a leaf) whose values differ, each as
-# path=A->C, so a FAIL names what changed instead of only two shas; when no
-# value differs, the top-level key order of both.
 json_delta() {
     jq -rn --slurpfile a "$1" --slurpfile c "$2" --argjson k "${3:-[]}" --argjson f "${4:-{\}}" '
         def nodflt: if type == "object" then with_entries(select(.key as $x | ($f | has($x) | not) or .value != $f[$x])) else . end;
@@ -89,20 +75,12 @@ while IFS=$'\t' read -r m pre; do
     case "$m" in ''|*[!A-Za-z0-9._-]*) continue ;; esac
     [ "$pre" = true ] && [ -n "$(meta_of A "$MK/$m")" ] && MKT_PRE_A="$MKT_PRE_A$m "
 done < <(led_units marketplace)
-# The keys the Claude Code CLI writes into ~/.claude.json on its own start (the
-# uninstall runs `claude plugin ...`), none of them ever written by himmel:
-# first-run stamps, the machine/user ids, and its settings migrations.
 CLI_DEFAULTS='{"theme":"dark","preferredNotifChannel":"auto","verbose":false,"editorMode":"normal","autoCompactEnabled":true,"autoScrollEnabled":true,"showTurnDuration":true,"numStartups":0}'
 CLI_KEYS='["firstStartTime","firstStartVersion","hasResetAutoModeOptInForDefaultOffer","machineID","migrationVersion","opusProMigrationComplete","seenNotifications","sonnet1m45MigrationComplete","userID"]'
 
-# =========================================================== 1. byte identity
 while IFS= read -r p; do
     [ -n "$p" ] || continue
     if [ "$p" = "$H/.claude.json" ]; then
-        # uninstall removes the trust entry install added
-        # for ~/proj (a ledger row, parent included when install created it),
-        # so ~/.claude.json must equal A again -- outside CLI_KEYS, which the
-        # Claude Code CLI itself writes whenever the install or uninstall runs it.
         if [ -z "$(meta_of C "$p")" ]; then
             check identity too-much FAIL claude-json-restored "removed (present at A)"
         elif jq -en --slurpfile a "$ST/claude.json" --slurpfile c "$p" --argjson k "$CLI_KEYS" --argjson f "$CLI_DEFAULTS" '
@@ -130,8 +108,6 @@ while IFS= read -r p; do
             "$H/.claude/settings.json") acopy="$ST/settings.json" ;;
             "$H/proj/.claude/settings.json") acopy="$ST/proj-settings.json" ;;
         esac
-        # `claude plugin marketplace add|install` (install-plugins.sh) rewrites
-        # settings.json in the CLI's own key order: the same values restored.
         if [ -n "$acopy" ] && jq -en --slurpfile a "$acopy" --slurpfile c "$p" '$a[0] == $c[0]' >/dev/null 2>&1; then
             check identity identity PASS "seeded:$(rel "$p")" "same JSON values as A; only the key order differs (the Claude Code CLI's own serialization)"
             continue
@@ -145,7 +121,6 @@ while IFS= read -r p; do
     fi
 done <"$D/seeded.list"
 
-# ============================================ 2. semantic: the user's settings
 jseed() { jq -c "$1" "$SEEDS"; }
 # shellcheck disable=SC2317,SC2329 # invoked through ok()
 jeq() { [ -f "$S" ] && [ "$(jq -c "$1" "$S" 2>/dev/null)" = "$(jseed "$1")" ]; }
@@ -154,12 +129,6 @@ ok semantic too-much context7-enabled 'enabledPlugins["context7@claude-plugins-o
 ok semantic too-much my-tool-enabled 'enabledPlugins["my-tool@my-market"] is not true' \
     jq -e '.enabledPlugins["my-tool@my-market"] == true' "$S"
 ok semantic too-much user-statusline "statusLine is $(jq -c '.statusLine // "absent"' "$S" 2>/dev/null)" jeq '.statusLine'
-# with the clone gone, the guarded statusLine
-# command must have stayed silent (rc 0, no output) rather than throwing a
-# Node stack trace. provenance-roundtrip.sh's statusline-probe step (only
-# under --clone-gone) writes this file BEFORE uninstall runs; its absence
-# (plain variant, or a run predating the probe) is a precondition SKIP, not a
-# failure — this direction is simply unobservable that run.
 SLP="$D/statusline-probe.txt"
 if [ -f "$SLP" ]; then
     SLP_RC=$(sed -n '1s/^RC=//p' "$SLP")
@@ -198,8 +167,7 @@ ok semantic too-much proj-settings-key 'the seeded permission is gone from ~/pro
 ok semantic too-much himmel-config-user-value 'the user choice luna.cadence.models.harvest="opus" is gone from ~/.himmel/config.json' \
     jq -e '.luna.cadence.models.harvest == "opus"' "$H/.himmel/config.json"
 
-# ================================== 3. semantic: himmel's settings entries left
-extra_keys() {  # <jq path to an object> — its keys at C that the seed did not have
+extra_keys() {
     [ -f "$S" ] || return 0
     jq -r --slurpfile s "$SEEDS" "($1 // {} | keys) - (\$s[0] | $1 // {} | keys) | .[]" "$S" 2>/dev/null | tr '\n' ' '
 }
@@ -223,7 +191,6 @@ n=$(grep -cxF "$B_MARK" "$H/.claude/CLAUDE.md" 2>/dev/null)
 if [ "${n:-0}" -le 1 ]; then check semantic too-little PASS working-principles-block-removed "marker lines: ${n:-0} (the seeded fenced one)"
 else check semantic too-little FAIL working-principles-block-removed "marker lines: $n (seeded: 1)"; fi
 
-# ============================================================ 4. parse
 for f in "$S" "$H/.claude.json" "$H/proj/.claude/settings.json" "$HUD"; do
     if [ -f "$f" ]; then ok parse too-much "json:$(rel "$f")" 'does not parse' jq -e . "$f"
     else check parse too-much SKIP "json:$(rel "$f")" "absent (reported above)"; fi
@@ -235,16 +202,11 @@ done
 if ! command -v systemd-analyze >/dev/null 2>&1; then
     check parse too-much SKIP unit:mine.service "no systemd-analyze"
 elif ! systemctl --user show-environment >/dev/null 2>&1; then
-    # a container with no live systemd --user session (the
-    # aur mode's build container, unlike a real VM guest) fails `verify` on
-    # "Failed to initialize manager", not a real unit defect -- gate on the
-    # manager being reachable at all, same posture as the binary-missing case.
     check parse too-much SKIP unit:mine.service "no systemd --user manager"
 else
     ok parse too-much unit:mine.service 'systemd-analyze verify fails' systemd-analyze --user verify "$H/.config/systemd/user/mine.service"
 fi
 
-# ============================================================ 5. execute
 ok execute too-much worktree-version "does not print USER-WORKTREE-v1" \
     bash -c '[ "$("$1" --version)" = USER-WORKTREE-v1 ]' _ "$WT"
 pc_out=$(git -C "$H/proj" -c user.name=rt -c user.email=rt@invalid commit --allow-empty -qm 'rt probe' 2>&1); pc_rc=$?
@@ -255,7 +217,6 @@ else
 fi
 ok execute too-much login-shell-myfn "myfn is not defined in a login shell" bash -lc 'type myfn'
 
-# ================================================== 6. path resolution + jobs
 mt=$(bash -lc 'command -v mytool' 2>/dev/null)
 ok path too-much mytool-resolves "command -v mytool = '${mt:-none}'" test "$mt" = "$H/.local/bin/mytool"
 hc=$(bash -lc 'command -v himmelctl' 2>/dev/null)
@@ -273,16 +234,11 @@ if printf '%s\n' "$cron_now" | grep -qxF -f "$ST/crontab.txt"; then check path t
 else check path too-much FAIL user-crontab "the seeded crontab line is gone"; fi
 en=$(systemctl --user is-enabled mine.service 2>/dev/null)
 ok path too-much mine-service-enabled "is-enabled '$en', seeded '$(cat "$ST/mine-enabled.txt")'" test "$en" = "$(cat "$ST/mine-enabled.txt")"
-# Judged against A, not seeded.list: everything under the user's unit dir at A
-# is theirs (a unit beyond it is himmel's), whatever put it there.
 units_left=$(awk -F'\t' -v u="$H/.config/systemd/user/" 'NR == FNR { a[$4] = 1; next } ($1 == "f" || $1 == "l") && index($4, u) == 1 && !($4 in a) { printf "%s ", $4 }' \
     "$INV/inv-A/home.meta" "$INV/inv-C/home.meta")
 if [ -n "$units_left" ]; then check removal too-little FAIL user-units-removed "left: $units_left"
 else check removal too-little PASS user-units-removed "nothing new since A"; fi
 
-# ============================ 6b. the seeded telegram + bridge state (state.list)
-# A plain uninstall keeps every path, byte-identical to A; --purge-state removes
-# every one of them.
 while IFS= read -r p; do
     [ -n "$p" ] || continue
     mc=$(meta_of C "$p")
@@ -298,16 +254,10 @@ while IFS= read -r p; do
     fi
 done <"$D/state.list"
 
-# ========================= 6c. --profile all: the stubs, and the armed cadences
-# The qmd and graphify stubs are the USER's own pre-existing files (seeded, in
-# seeded.list; the byte-identity loop above judges them too): uninstall removing
-# one is a too-much witness, and they are never counted as himmel's.
 if [ "$PROFILE" = all ]; then
     for b in qmd graphify; do
         ok stub too-much "user-stub-$b-survives" "$(rel "$H/.local/bin/$b") is gone or not executable" test -x "$H/.local/bin/$b"
     done
-    # The too-little direction of cadence-crontab-removed is only observable when
-    # install armed a crontab line of each cadence the profile asks for.
     CB="$D/crontab-B.txt"
     missing=""
     for fam in Pipeline Qmd GraphMap; do
@@ -320,71 +270,13 @@ if [ "$PROFILE" = all ]; then
     fi
 fi
 
-# ==================================================== 7. residue (C vs A)
-# The 3330 allowlist: caches install may fill and uninstall may keep. The
-# ledger, the standalone uninstall bundle (S13) and provenance-backups/ are
-# allowed too, except after --purge-state, which is the step that removes all
-# three.
-#
-# sizing (N444, 2026-09-24) added three more, each with a named
-# writer and a citation -- no path is allowlisted without both:
-#   - $H/.npm/_update-notifier-last-checked: npm's own update-notifier module
-#     writes this on any `npm` invocation himmel's install runs; covered by
-#     the `third-party-caches` manifest row (uninstall-manifest.tsv:56,
-#     "caches other tools wrote while himmel ran ... theirs,
-#     never himmel-provenanced, so not removed").
-#   - $H/proj/scripts/(guardrails|lib): himmel's own file copies into the
-#     adopter's scripts/ tree; uninstall removes the recorded FILES (see the
-#     "removed .../guard-gh.sh" etc. lines) but the manifest's `scripts` row
-#     is class NEVER for the containing tree -- "himmel scripts copied into
-#     a project-scope adopter's scripts/ -- code for recorded files;
-#     unrecorded copies kept ... drop them with git if unwanted" (printed
-#     verbatim by uninstall.sh) -- the now-empty directories are that same
-#     documented non-cleanup, not a bug.
-#   - $H/.codex: himmel only ever manages the FILE $H/.codex/AGENTS.md
-#     (manifest row `user-agents-md`, class block/STRIP); the directory
-#     itself is grouped with ~/.claude, ~/.ssh, ~/.gitconfig, ~/.config,
-#     ~/.local as an operator-owned dir uninstall.sh deliberately never
-#     deletes wholesale (uninstall.sh:43,615,1486,1492,1496).
-#   - $H/.local/share/himmel: (--install-from tarball). The
-#     versioned tree + `current` symlink the tarball recipe extracts. For a
-#     tarball tree, bin.js's himmelRoot() resolves to this `current` path and
-#     uninstall.sh:116 derives its own REPO_ROOT the same way (dirname of the
-#     running script's own tree) -- so the manifest's `himmel-clone` row
-#     (class keep, target {REPO_ROOT}: "the himmel clone itself ... uninstall
-#     never removes it") already covers it; this is that same keep, generalized
-#     from a git clone to a tarball-installed root, not a new exemption.
 allow="^($H/\\.npm/_cacache|$H/\\.npm/_logs|$H/\\.npm/_update-notifier-last-checked|$H/\\.cache/node-gyp|$H/\\.bun/install/cache|$H/\\.claude/plugins/cache|$H/\\.cache/qmd|$H/proj/scripts/guardrails|$H/proj/scripts/lib|$H/\\.codex|$H/\\.local/share/himmel"
 [ "$PURGE" = 1 ] || allow="$allow|$H/\\.himmel/provenance(\\.jsonl)?|$H/\\.himmel/uninstall|$H/\\.himmel/provenance-backups"
-# RT_QMD=1 (--with-qmd, contract (c)): a himmel-installed qmd-fork
-# (scripts/lib/qmd-bin.sh: clone+build under ~/.himmel/qmd-fork, symlinked at
-# ~/.bun/install/global/node_modules/@tobilu/qmd) is KEPT by a plain uninstall
-# (allowed here) and removed only under --purge-state when the ledger says
-# himmel created it (scripts/uninstall.sh:3622-3859, already unit-tested in
-# scripts/test-uninstall-provenance.sh RED20-RED28) -- so under --purge-state
-# these paths are deliberately NOT allowed: if uninstall fails to remove them,
-# the existing "left behind (not at A)" residue scan below catches it as a
-# genuine FAIL, no separate CHECK needed.
 [ "$QMD" != 1 ] || [ "$PURGE" = 1 ] || allow="$allow|$H/\\.himmel/qmd-fork|$H/\\.bun/install/global/node_modules/@tobilu/qmd"
-# --profile all seeds a real vault at $H/luna (the adopter-<scope>
-# profile overlay's .vault.path — see provenance-roundtrip.sh's OVERLAY) so the
-# adopter has second-brain content from the first run. It is the operator's
-# data, never himmel's: uninstall must never touch it, so it is a residue
-# allowance here, not a manifest removal row.
 [ "$PROFILE" = all ] && allow="$allow|$H/luna"
-# the clone of a marketplace registered at A (MKT_PRE_A
-# above) -- the CLI's refresh of the operator's own marketplace, which the
-# uninstall rightly keeps ("kept (was already yours)"). Only those dirs.
 for m in $MKT_PRE_A; do allow="$allow|$MK/${m//./\\.}"; done
 allow="$allow)(/|\$)"
-# files the Claude Code CLI writes for itself whenever
-# install-plugins.sh or uninstall.sh runs it -- exact paths, nothing beneath:
-# its ~/.claude.json lock and timestamped backups, its in-use sweep stamp, and
-# its own marketplace/plugin registries (cli-registries-clean below checks
-# those no longer name anything himmel registered).
 allow="$allow|^($H/\\.claude\\.json\\.lock|$H/\\.claude/backups|$H/\\.claude/backups/\\.claude\\.json\\.backup\\.[0-9]+|$PL/\\.last_inuse_sweep|$PL/known_marketplaces\\.json|$PL/installed_plugins\\.json)\$"
-# paths <a> <b> <mode>: new = in b not a; gone = in a not b; changed = regular
-# file in both with a different sha. Directories count only when new/gone.
 paths() {
     case "$3" in
         new|gone)
@@ -398,7 +290,7 @@ paths() {
     esac
 }
 group() { awk -v h="$H/" '{ r = substr($0, length(h) + 1); n = split(r, a, "/"); k = a[1]; for (i = 2; i <= 3 && i <= n; i++) k = k "/" a[i]; if (!(k in c)) { order[++m] = k; s[k] = $0 } c[k]++ } END { for (i = 1; i <= m; i++) print c[order[i]] "\t~/" order[i] "\t" s[order[i]] }'; }
-report_groups() {  # <direction> <name-prefix> <verb> — reads paths on stdin
+report_groups() {
     local dir="$1" pre="$2" verb="$3" any=0 cnt key sample
     while IFS=$'\t' read -r cnt key sample; do
         any=1
@@ -409,15 +301,10 @@ report_groups() {  # <direction> <name-prefix> <verb> — reads paths on stdin
 paths A C new | report_groups too-little left "left behind (not at A)"
 paths A C gone | report_groups too-much gone "gone (present at A)"
 paths A C changed | report_groups too-little changed "changed since A and not restored"
-# The CLI registries are allowlisted above as files; what they list is not:
-# nothing himmel registered (first row not preexisted) may still be named.
 reg_left=""
 while IFS=$'\t' read -r m pre; do
     [ "$pre" = false ] && jq -e --arg m "$m" 'has($m)' "$PL/known_marketplaces.json" >/dev/null 2>&1 && reg_left="$reg_left$m "
 done < <(led_units marketplace)
-# installed_plugins.json keeps one entry per install scope, so a plugin is
-# checked per (scope, project): himmel's project-scope install of a plugin the
-# operator already had at user scope leaves the user entry, legitimately.
 if [ -f "$L" ] && [ -f "$PL/installed_plugins.json" ]; then
     while IFS= read -r u; do reg_left="$reg_left$u "; done < <(jq -rs --slurpfile ip "$PL/installed_plugins.json" '
         (($ip[0].plugins // {}) | if type == "object" then . else {} end) as $P
@@ -431,22 +318,16 @@ fi
 if [ -n "$reg_left" ]; then check semantic too-little FAIL cli-registries-clean "left: ${reg_left% }"
 else check semantic too-little PASS cli-registries-clean "no marketplace or plugin himmel registered"; fi
 
-# ====================================================== 8. ledger (step 5)
 if [ -f "$L" ]; then
     check ledger ledger PASS ledger-exists "$(wc -l <"$L") row(s) after install"
     ok ledger ledger ledger-install-begin 'no install-begin row' jq -se 'map(select(.op == "install-begin")) | length > 0' "$L"
     ok ledger ledger ledger-install-end-ok 'no install-end status=ok row' jq -se 'map(select(.op == "install-end" and .status == "ok")) | length > 0' "$L"
     jq -r 'select(.path != null) | .path' "$L" 2>/dev/null | sort -u >"$D/ledger-paths.txt"
-    # a registered marketplace's clone is the CLI's write for that register row
     { jq -r 'select(.path != null and .kind == "tree") | .path' "$L" 2>/dev/null
       led_units marketplace | while IFS=$'\t' read -r m _; do
           case "$m" in ''|*[!A-Za-z0-9._-]*) ;; *) printf '%s\n' "$MK/$m" ;; esac
       done; } | sort -u >"$D/ledger-trees.txt"
-    # install-only -- the ledger's LAST class=code file row per
-    # path of these two rows names an .ours snapshot that exists at B and holds
-    # the very bytes install left in place. Judged at B because a resolved
-    # unit's snapshot is pruned by the uninstall (spec §5.3).
-    snap_check() {  # <row>
+    snap_check() {
         local row="$1" n=0 bad="" p s k
         while IFS=$'\t' read -r p s k; do
             [ -n "$p" ] || continue
@@ -463,10 +344,7 @@ if [ -f "$L" ]; then
     }
     snap_check adopter-scripts
     snap_check hud-config
-    # the same for the marked block (kind block, no file bytes to
-    # compare against -- the snapshot holds exactly the BEGIN..END text, whose sha
-    # the row records as post.sha).
-    block_snap_check() {  # <row>
+    block_snap_check() {
         local row="$1" n=0 bad="" p s k ps
         while IFS=$'\t' read -r p s ps k; do
             [ -n "$p" ] || continue
@@ -488,9 +366,6 @@ else
     : >"$D/ledger-paths.txt"
     : >"$D/ledger-trees.txt"
 fi
-# No unrecorded write: every path new or changed at B (outside the allowlist)
-# is a ledger row's path, lies under a `tree` row's path, or is a directory
-# above a ledger row's path.
 unrec=$( { paths A B new; paths A B changed; } | grep -vE "$allow" | awk -v h="$H/" 'FILENAME == ARGV[1] { if ($0 != "") { p[$0] = 1; x = $0; while (sub(/\/[^\/]*$/, "", x) && x != "" && x "/" != h) a[x] = 1 } next }
     FILENAME == ARGV[2] { if ($0 != "") t[$0] = 1; next }
     { hit = ($0 in p) || ($0 in a) || ($0 in t); x = $0; while (!hit) { sub(/\/[^\/]*$/, "", x); if (x == "" || x "/" == h) break; if (x in t) hit = 1 } if (!hit) print }' "$D/ledger-paths.txt" "$D/ledger-trees.txt" - )

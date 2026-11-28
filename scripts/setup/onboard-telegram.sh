@@ -28,14 +28,12 @@ CHANNEL_DIR="${TELEGRAM_CHANNEL_DIR:-$HOME/.claude/channels/telegram}"
 
 echo "-- Telegram bridge onboarding (scaffold-only) --"
 
-# 1. channel dir
 if ! mkdir -p "$CHANNEL_DIR"; then
   echo "ERR onboard-telegram: cannot create $CHANNEL_DIR" >&2
   exit 1
 fi
 echo "  channel dir: $CHANNEL_DIR"
 
-# 2. .env (bot token) — template if absent; never touched if present
 if [ -f "$CHANNEL_DIR/.env" ]; then
   if grep -qE '^TELEGRAM_BOT_TOKEN=..*' "$CHANNEL_DIR/.env" 2>/dev/null; then
     echo "  .env: present (token set)"
@@ -55,7 +53,6 @@ ENV_TMPL
   echo "  .env: created template — fill TELEGRAM_BOT_TOKEN before starting the bridge"
 fi
 
-# 3. access.json — REPORT ONLY. Operator-managed; this script never writes it.
 if [ -f "$CHANNEL_DIR/access.json" ]; then
   echo "  access.json: present (pairing configured)"
 else
@@ -65,14 +62,12 @@ else
   echo "    The allowlist is an injection surface; restart the bridge yourself after edits."
 fi
 
-# 4. bun (bridge runtime)
 if command -v bun >/dev/null 2>&1; then
   echo "  bun: $(bun --version 2>/dev/null || echo present)"
 else
   echo "  bun: MISSING — bridge runtime. Install: https://bun.sh"
 fi
 
-# 5. bridge bring-up — documented, never executed here (single-poller rule)
 echo "  bridge bring-up (run yourself once token + pairing are in place):"
 echo "    (cd scripts/telegram && bun supervisor.ts)"
 echo "    reboot persistence (optional logon task): scripts/telegram/README.md"

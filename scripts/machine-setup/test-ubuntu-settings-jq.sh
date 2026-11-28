@@ -24,13 +24,6 @@
 
 set -euo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 if ! command -v jq >/dev/null 2>&1; then
@@ -58,14 +51,6 @@ assert_fail() {
     echo "  FAIL: $1"
 }
 
-# ---------- fixture transforms + delegation guards ----------
-# removed ubuntu.sh's settings.json patching entirely (it now
-# delegates himmel/luna wiring to `himmelctl bootstrap`). The jq transforms
-# below are therefore no longer mirrored FROM ubuntu.sh — they are retained
-# as the fixture logic Tests 1-4 exercise directly, AND as negative
-# re-introduction sentinels: ubuntu.sh must NOT grow this settings-patch jq
-# back. (No counterpart exists in scripts/himmelctl/ either; the patching was
-# dropped, not relocated.)
 BARE_RTK_RE='^[[:space:]]*rtk[[:space:]]+hook[[:space:]]+claude([[:space:]]|$)'
 # shellcheck disable=SC2016  # single quotes intentional: $re/$cmd are jq variables, not shell
 SWAP_FILTER='(.hooks.PreToolUse[]?.hooks[]? | select((.command // "") | test($re))).command = $cmd'
@@ -75,7 +60,7 @@ GUARD_PRESENT_FILTER='.hooks.PreToolUse // [] | map(.hooks // [] | map(.command)
 # shellcheck disable=SC2016  # single quotes intentional: $hp is a jq variable
 WALK_LINE='| walk(if type == "string" then gsub("<himmel-path>"; $hp) else . end)'
 
-echo "Delegation guards (HIMMEL-887): ubuntu.sh dropped the settings-patch jq"
+echo "Delegation guards: ubuntu.sh dropped the settings-patch jq"
 for needle in "$BARE_RTK_RE" "$SWAP_FILTER" "$COUNT_FILTER" "$GUARD_PRESENT_FILTER" "$WALK_LINE"; do
     if grep -qF -- "$needle" "$ubuntu_sh"; then
         assert_fail "ubuntu.sh re-introduced removed settings-patch jq: $needle"
@@ -88,11 +73,6 @@ if grep -q 'delegating to himmelctl bootstrap' "$ubuntu_sh"; then
 else
     assert_fail "ubuntu.sh missing the himmelctl bootstrap delegation NOTICE"
 fi
-# The NOTICE alone is not the contract: assert the executable delegation
-# statement too, so removing the exec while keeping the NOTICE fails
-# The optional trailing
-# `--default-scope <scope>` is the user-scope default hint the
-# machine-setup shims pass (#1130) — allowed, but the exec must still be real.
 # shellcheck disable=SC2016  # single quotes intentional: $HIMMEL_PATH is ubuntu.sh's variable
 if grep -qE -- '^[[:space:]]*(HIMMELCTL_REPO_ROOT="\$HIMMEL_PATH"[[:space:]]+)?exec[[:space:]]+bash[[:space:]]+"\$HIMMEL_PATH/scripts/himmelctl/bootstrap\.sh"([[:space:]]+--default-scope[[:space:]]+[A-Za-z]+)?[[:space:]]*$' "$ubuntu_sh"; then
     assert_pass "ubuntu.sh execs himmelctl bootstrap.sh (delegation is real)"
@@ -100,7 +80,6 @@ else
     assert_fail "ubuntu.sh does not exec himmelctl bootstrap.sh (NOTICE without delegation)"
 fi
 
-# ---------- 1+2+3. Swap filter: guard + bare coexist ----------
 echo "Test 1: bare entry next to an existing guard entry is swapped"
 GUARD_CMD='bash "/opt/himmel/scripts/hooks/rtk-hook-guard.sh"'
 fixture=$(jq -n --arg guard "$GUARD_CMD" '{
@@ -176,11 +155,6 @@ for cmd_should_skip in 'bash "/opt/himmel/scripts/hooks/rtk-hook-guard.sh"' 'rtk
     fi
 done
 
-# ---------- 4. Template patch resolves <himmel-path> ----------
-# WALK_LINE is the historic <himmel-path> patch transform (removed
-# it from ubuntu.sh; kept here as fixture logic + a re-introduction sentinel
-# in the delegation block above). The surrounding additions are exercised by
-# the SessionEnd/SessionStart asserts below.
 echo "Test 4: patch filter against the real template leaves no <himmel-path>"
 HP='/opt/himmel'
 patched=$(jq \
@@ -233,7 +207,6 @@ else
     assert_fail "check-hookspath SessionStart entry missing"
 fi
 
-# ---------- summary ----------
 echo ""
 echo "ubuntu-settings-jq: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

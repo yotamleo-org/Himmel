@@ -20,8 +20,6 @@ function job(over: Partial<JobAttrs> = {}): JobAttrs {
   };
 }
 
-// A minimal "real" adapter whose dispatch would throw if actually called — proves
-// the dry-run wrapper intercepts dispatch and never touches the real lane.
 const realActExec: LaneAdapter = {
   name: "act-exec",
   available: async () => ({ up: true, inFlight: 0, cap: 4 }),

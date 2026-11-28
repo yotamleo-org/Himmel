@@ -243,7 +243,6 @@ test("a crash between the Telegram call and the sent record leaves one thread at
   expect(rx.inbox.filter(r => r.tag === "info")).toHaveLength(1);
   expect(rx.threads.all().filter(t => t.dir === "in")).toHaveLength(1);
 
-  // A reply, same shape. An inbound thread exists on our side first.
   const f = await setup();
   const root = askRoot("0a0a0a0a");
   await f.poller.processBatch([root]);

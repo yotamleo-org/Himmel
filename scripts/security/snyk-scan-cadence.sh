@@ -73,8 +73,6 @@ cmd_run() {
     esac
 }
 
-# "no crontab for <user>" is an empty table; any other read failure is an error
-# (installing over it would drop the operator's other jobs).
 cron_read() {
     local err
     CRON_TAB=""
@@ -88,8 +86,6 @@ cron_read() {
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
 
-# The edit steps run under crontab_locked_rmw on the table it just read;
-# $force and $entry are cmd_arm's locals, visible because cmd_arm is on the call stack.
 arm_edit() {
     if [ -n "$(cron_entry)" ] && [ "$force" -eq 0 ]; then
         echo "ERR snyk-scan-cadence: already armed: $TASK_NAME (use --force to replace)" >&2
@@ -118,7 +114,6 @@ cmd_arm() {
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR snyk-scan-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     root="$(resolve_primary)" || { echo "ERR snyk-scan-cadence: cannot resolve the primary checkout" >&2; return 2; }
     bash_bin="$(command -v bash)"
-    # cron has no HANDOVER_DIR: the shell's value wins, else the primary checkout's .env (as the morning report's arm does)
     if [ -z "${HANDOVER_DIR:-}" ]; then load_dotenv --root "$root" HANDOVER_DIR >/dev/null 2>&1 || true; fi
     cron_read || return 4
     if [ -n "$(cron_entry)" ] && [ "$force" -eq 0 ]; then
@@ -126,7 +121,6 @@ cmd_arm() {
         return 3
     fi
     runner="$RUNNER_DIR/snyk-scan-cadence.sh"
-    # cron reads an unescaped % as a newline, even inside quotes.
     entry="${time#*:} ${time%:*} * * $day \"${runner//%/\\%}\" # $TASK_NAME"
     if [ "$dry" -eq 1 ]; then
         echo "DRY snyk-scan-cadence: would write $runner and install: $entry"

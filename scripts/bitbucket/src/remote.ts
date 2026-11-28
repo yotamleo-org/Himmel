@@ -5,10 +5,7 @@ export interface RepoRef {
   repoSlug: string;
 }
 
-// Matches both https and ssh Bitbucket Cloud origin URLs, optional trailing
-// `.git`, case-insensitive host:
 //   https://bitbucket.org/<workspace>/<repo>(.git)
-//   git@bitbucket.org:<workspace>/<repo>(.git)
 const BB_REMOTE_RE =
   /^(?:https?:\/\/(?:[^@/]+@)?bitbucket\.org\/|git@bitbucket\.org:)([^/]+)\/(.+?)(?:\.git)?\/?$/i;
 
@@ -18,10 +15,6 @@ export function parseBitbucketRemote(url: string): RepoRef | null {
   return { workspace: m[1], repoSlug: m[2] };
 }
 
-// Parse a bare `<workspace>/<repo_slug>` argument (the `--repo` override on the
-// ingestion read verbs, which target an arbitrary URL-named repo rather than
-// the origin's repoRef). The leading-char rule rejects `.`/`..` segments that
-// would otherwise let a `..` traverse into a different endpoint.
 const REPO_ARG_RE = /^([A-Za-z0-9_-][A-Za-z0-9_.-]*)\/([A-Za-z0-9_-][A-Za-z0-9_.-]*)$/;
 
 export function parseRepoArg(arg: string): RepoRef {
@@ -32,10 +25,6 @@ export function parseRepoArg(arg: string): RepoRef {
   return { workspace: m[1], repoSlug: m[2] };
 }
 
-// CHANGE-2770: always derive {workspace}/{repo} from the `origin` remote and
-// call workspace-scoped endpoints — never list workspaces. Env overrides
-// (BITBUCKET_WORKSPACE / BITBUCKET_REPO_SLUG) take precedence for tests and
-// for non-origin invocations.
 export function repoRef(): RepoRef {
   const ws = process.env.BITBUCKET_WORKSPACE;
   const slug = process.env.BITBUCKET_REPO_SLUG;

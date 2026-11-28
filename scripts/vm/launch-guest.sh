@@ -58,7 +58,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 VMS_JSON="${LAUNCH_GUEST_VMS_JSON:-$HERE/../lib/vms.json}"
 # shellcheck disable=SC2088  # the guest shell, not this one, expands the tilde
 GUEST_REPO="${HIMMEL_GUEST_REPO:-~/himmel}"
-# spliced into the guest shell, so an override is an absolute or ~/ guest path of a closed shape
 # shellcheck disable=SC2088  # a literal ~/ prefix of a guest path, not a host expansion
 case "$GUEST_REPO" in
     */../*|*/..|*[!A-Za-z0-9._/~-]*) echo "launch-guest: HIMMEL_GUEST_REPO must be an absolute or ~/ guest path of [A-Za-z0-9._/-], no .." >&2; exit 2 ;;
@@ -88,7 +87,6 @@ case "$LANE" in native|claudex) ;; *) echo "$USAGE" >&2; exit 2 ;; esac
 if [ "$LANE" = claudex ]; then
     [ "$VM" = himmel-claudex ] || { echo "launch-guest: --lane claudex runs only on himmel-claudex" >&2; exit 2; }
     [ -n "$CMODEL" ] && [ -n "$DEBUG" ] || { echo "launch-guest: --lane claudex requires --classifier-model and --debug-file" >&2; exit 2; }
-    # both values are spliced into the guest's bash -lc, so each is a closed word shape
     case "$CMODEL" in [!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) echo "launch-guest: --classifier-model must match [A-Za-z0-9][A-Za-z0-9._-]*" >&2; exit 2 ;; esac
     # shellcheck disable=SC2088  # a literal ~/ prefix of a guest path, not a host expansion
     case "$DEBUG" in
@@ -101,7 +99,6 @@ elif [ -n "$CMODEL$DEBUG" ]; then
 fi
 case "$VM" in ''|*[!A-Za-z0-9_-]*) echo "launch-guest: '$VM' is not a registered test VM name" >&2; exit 2 ;; esac
 case "$TIMEOUT" in ''|*[!0-9]*|0*) echo "launch-guest: LAUNCH_GUEST_TIMEOUT must be whole seconds above 0, no leading zero" >&2; exit 2 ;; esac
-# the cost ledger row carries labels only: the account is a label for the guest's login, never a token
 ACCOUNT="${LAUNCH_GUEST_ACCOUNT:-$VM}"
 case "$ACCOUNT" in ''|*[!A-Za-z0-9._-]*|[Ss][Kk]-*) echo "launch-guest: LAUNCH_GUEST_ACCOUNT must match [A-Za-z0-9._-]+ and not start with sk- (a label, never a token)" >&2; exit 2 ;; esac
 TICKET="${LAUNCH_GUEST_TICKET:-}"
@@ -113,9 +110,6 @@ case "$TICKET" in *[!A-Za-z0-9-]*) echo "launch-guest: LAUNCH_GUEST_TICKET must 
 WARN_PCT="${LAUNCH_GUEST_WARN_PCT:-80}"
 case "$WARN_PCT" in ''|*[!0-9.]*|*.*.*|.|*.) echo "launch-guest: LAUNCH_GUEST_WARN_PCT must be a number" >&2; exit 2 ;; esac
 [ -f "$PROMPT" ] || { echo "launch-guest: prompt file '$PROMPT' not found" >&2; exit 2; }
-# the prompt is read on the host and its answer comes back, so it is confined to
-# the cwd's git worktree or the session scratchpad, after resolving symlinks and
-# dotdot, and a secret-shaped name is refused anywhere.
 TOP="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 # shellcheck disable=SC2016  # the dollar signs are javascript regex syntax
 if ! RESOLVED="$(node -e '
@@ -132,8 +126,6 @@ if ((t && r.startsWith(t + path.sep)) || (scratch && scratch.test(r))) console.l
     exit 2
 fi
 PROMPT="$RESOLVED"
-# port and user come from the registry; a VM that is not an ubuntu guest, is a
-# station, or lacks either field prints nothing and is refused.
 if ! ROW="$(node -e '
 const [file, vm] = process.argv.slice(1);
 const e = JSON.parse(require("fs").readFileSync(file, "utf8"))[vm];
@@ -149,7 +141,6 @@ if [ "$LANE" = claudex ]; then
 else
     INNER="cd $GUEST_REPO && timeout --signal=KILL $TIMEOUT claude -p --permission-mode acceptEdits --allowedTools '$ALLOWED_TOOLS' --output-format json"
 fi
-# every lane pins the per-VM known_hosts file vmsdk owns (ssh expands the tilde itself)
 # shellcheck disable=SC2088
 SSHO=(-o BatchMode=yes -o ConnectTimeout=15 -o "UserKnownHostsFile=~/.himmel/vm/known_hosts/$VM" -o StrictHostKeyChecking=accept-new)
 CMD=(ssh -p "$PORT" "${SSHO[@]}" "$GUSER@127.0.0.1" "bash -lc \"$INNER\"")
@@ -158,17 +149,12 @@ if [ "$DRY" -eq 1 ]; then
     exit 0
 fi
 if [ "$LANE" = claudex ]; then
-    # the guest must have a live Codex proxy before a session starts (exit 20/21 = not ready);
-    # the guest-side timeout bounds a preflight that hangs after ssh has connected
     GP=(ssh -p "$PORT" "${SSHO[@]}" "$GUSER@127.0.0.1" "bash -lc \"cd $GUEST_REPO && timeout --signal=KILL 120 bash scripts/claude-codex --preflight-only\"")
     GRC=0; "${GP[@]}" >&2 < /dev/null || GRC=$?
     [ "$GRC" -eq 0 ] || { echo "launch-guest: guest claude-codex --preflight-only exited $GRC - not launching a guest session" >&2; exit 2; }
 fi
-# an unattended claude session draws the same subscription budget as any other:
-# preflight the bank and refuse on an exhausted verdict (unknown/stale fail open).
 PREFLIGHT="${LAUNCH_GUEST_PREFLIGHT:-$HERE/../lib/usage-preflight.sh}"
 if [ "$LANE" = claudex ]; then
-    # the Codex bank always; the Claude bank too when a Claude model classifies
     VERDICT="$(CADENCE_USAGE_LANE=claudex bash "$PREFLIGHT" 2>/dev/null | tail -n 1)"
     case "$VERDICT" in
         SKIPPED-*) echo "launch-guest: codex bank preflight said $VERDICT - not launching a guest session" >&2; exit 2 ;;
@@ -184,9 +170,6 @@ else
     case "$VERDICT" in
         SKIPPED-*) echo "launch-guest: bank preflight said $VERDICT - not launching a guest session" >&2; exit 2 ;;
     esac
-    # the native guest session spends the GUEST's own account, which the station bank above cannot
-    # see: ask the guest for its usage percentage (a number, or "unknown" when its login exposes
-    # none) and refuse an exhausted account by name. Unknown fails open, with a warning.
     if [ -n "${LAUNCH_GUEST_USAGE:-}" ]; then USAGE_CMD=("$LAUNCH_GUEST_USAGE")
     elif command -v uv >/dev/null 2>&1; then USAGE_CMD=(uv run --quiet "$HERE/../lib/vmsdk.py")
     else USAGE_CMD=(python3 "$HERE/../lib/vmsdk.py"); fi
@@ -201,16 +184,9 @@ else
         echo "launch-guest: WARN guest account '$ACCOUNT' is at ${PCT}% of its limit (warns from ${WARN_PCT}%)" >&2
     fi
 fi
-# the run is launched: record one cost ledger row. The guest's
-# --output-format json result carries total_cost_usd; anything else records a null usd.
-# The row is best-effort and never changes the run's stdout or exit code.
 OUT="$(mktemp "${TMPDIR:-/tmp}/launch-guest-out.XXXXXX")" || exit 1
 trap 'rm -f "$OUT"' EXIT
 T0="$(date +%s)"
-# the launcher is the ssh's parent now (it was exec), so a signal to it ends the child and is
-# waited out, and the row still records the run that was cut short. A background child of a
-# non-interactive bash starts with SIGINT and SIGQUIT ignored and ssh keeps that, so those two
-# are sent on as TERM; HUP is forwarded as itself.
 "${CMD[@]}" < "$PROMPT" > "$OUT" &
 CPID=$!
 trap 'kill -TERM "$CPID" 2>/dev/null' TERM INT QUIT
@@ -223,8 +199,6 @@ cat "$OUT"
 if LEDGER="$(bash "$HERE/vm-cost.sh" --path 2>/dev/null)" && command -v jq >/dev/null 2>&1; then
     USD="$(jq -r 'if type == "object" and (.total_cost_usd | type) == "number" then .total_cost_usd else "" end' "$OUT" 2>/dev/null | tail -n 1)"
     SRC=guest-json; [ -n "$USD" ] || { USD=null; SRC=unknown; }
-    # the model that cost the most and the token counts (cache = creation + read), each null when the
-    # guest result does not carry it; numbers and a model name only
     DETAIL="$(jq -c 'if type == "object" then {
             model: ((.modelUsage // {}) | if type == "object" then to_entries | map(select(.key | type == "string")) | sort_by(-((.value.costUSD // 0) | if type == "number" then . else 0 end)) | (.[0].key // null) else null end),
             tokens_in: (.usage.input_tokens | if type == "number" then . else null end),
@@ -240,10 +214,6 @@ if LEDGER="$(bash "$HERE/vm-cost.sh" --path 2>/dev/null)" && command -v jq >/dev
 else
     echo "launch-guest: cost ledger unavailable (no handover root or no jq) - no row written" >&2
 fi
-# operator ruling 10-30: a guest quota or login error ends the launch. The one attempt above is the
-# only one this script ever makes; this stop names the account, never re-runs the guest, and keeps the
-# guest's exit code when it was non-zero. Only an error result counts: a successful result that merely
-# mentions a quota does not.
 if command -v jq >/dev/null 2>&1 && jq -e 'type == "object" and .is_error == true and ((.result // "") | tostring | test("usage limit|quota|limit reached|rate limit|not logged in|oauth session expired|/login"; "i"))' "$OUT" >/dev/null 2>&1; then
     echo "launch-guest: guest account '$ACCOUNT' hit a quota or login error (quota, not retried) - the operator re-logs in at the station" >&2
     [ "$RC" -ne 0 ] || RC=1

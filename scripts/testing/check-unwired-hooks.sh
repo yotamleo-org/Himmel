@@ -39,7 +39,6 @@ for w in "${WIRING[@]}"; do
   [ -f "$REPO/$w" ] && wiring_text+="$(cat "$REPO/$w")"$'\n'
 done
 
-# Whole-basename match: not-orphan-hook.sh must not register orphan-hook.sh.
 is_wired() { grep -qE -- "(^|[^A-Za-z0-9._-])${1//./\\.}([^A-Za-z0-9._-]|\$)" <<<"$wiring_text"; }
 allow_reason() { awk -F'|' -v b="$1" '$1==b {print $2; exit}' "$ALLOW" 2>/dev/null; }
 

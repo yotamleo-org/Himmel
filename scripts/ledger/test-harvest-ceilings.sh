@@ -33,7 +33,7 @@ TOK="pony""tail:"; BARE="pony""tail"
 newrepo() { rm -rf "$1"; mkdir -p "$1"; git -C "$1" init -q; git -C "$1" config user.email t@t; git -C "$1" config user.name t; git -C "$1" config commit.gpgsign false; }
 commit() { git -C "$1" add -A; git -C "$1" commit -q --no-verify -m "$2"; }
 hv() { (cd "$R" && python3 -I "$PY" "$@" 2>"$W/err"); }
-row() { # row <file> -> the draft row of that file (first)
+row() {
     awk -F '\t' -v f="$1" '$1 == f { print; exit }' "$W/draft.tsv"
 }
 col() { printf '%s' "$1" | awk -F '\t' -v n="$2" '{ print $n }'; }
@@ -124,7 +124,7 @@ printf '# Doc\n\ntext\n' > "$R/README.md"
 mkdir -p "$R/fixtures"; printf 'echo one\n' > "$R/fixtures/f.sh"
 commit "$R" base
 base="$(git -C "$R" rev-parse HEAD)"
-vcase() { # vcase <name> <v.sh content>
+vcase() {
     git -C "$R" checkout -q -B "$1" "$base"
     printf '%b' "$2" > "$R/v.sh"
     printf 'x = 1\ny = 2\n' > "$R/v.py"

@@ -85,8 +85,6 @@ command -v node >/dev/null 2>&1 || {
     exit 2
 }
 
-# Strip CR centrally so captured keys cannot carry invisible trailing bytes.
-# `command jq` prevents recursion; pipefail preserves jq's exit status.
 jq() { command jq "$@" | tr -d '\r'; }
 
 GH_BIN="${UPSTREAM_WATCH_GH:-gh}"
@@ -99,11 +97,6 @@ trap 'rm -rf "$TMP"' EXIT
 STATE_DIR="${UPSTREAM_WATCH_STATE_DIR:-$(cadence_user_home)/.himmel/upstream-watch}"
 STATE_FILE="$STATE_DIR/last_seen.json"
 
-# resolve_himmel_root — same approach as drift-fix-cadence.sh: --git-common-dir
-# resolves to the PRIMARY checkout even from a linked worktree, so the .env
-# lookup below (Telegram creds) never misses just because this ran from a
-# feature worktree. UPSTREAM_WATCH_HIMMEL_ROOT is the hermetic test seam — it
-# keeps a test run from ever reaching the operator's real .env.
 resolve_himmel_root() {
     if [ -n "${UPSTREAM_WATCH_HIMMEL_ROOT:-}" ]; then
         printf '%s' "$UPSTREAM_WATCH_HIMMEL_ROOT"
@@ -120,7 +113,6 @@ resolve_himmel_root() {
     (cd "$(dirname "$common_dir")" 2>/dev/null && pwd)
 }
 
-# --- identity ---------------------------------------------------------------
 if [ -n "${UPSTREAM_WATCH_ME:-}" ]; then
     ME="$UPSTREAM_WATCH_ME"
 else
@@ -131,10 +123,6 @@ else
     fi
 fi
 
-# --- inventory ---------------------------------------------------------------
-# run_gh_search <prs|issues> — one gh search call, validated as a JSON array.
-# `gh search issues` already excludes PRs by default (confirmed via
-# `gh search issues --help`) — no extra flag needed.
 run_gh_search() {
     local kind="$1" out err
     err="$TMP/search-$kind.err"
@@ -154,7 +142,6 @@ run_gh_search() {
 PRS_RAW="$(run_gh_search prs)"
 ISSUES_RAW="$(run_gh_search issues)"
 
-# Own-repo exclusion (ticket rule) + tag each item with its kind.
 OWNERS_JSON=$(printf '%s\n%s\n' "$ME" "$OWN_ORGS" | tr ' ' '\n' | jq -R 'select(length>0) | ascii_downcase' | jq -s .)
 PRS_FILTERED=$(printf '%s' "$PRS_RAW" | jq --argjson owners "$OWNERS_JSON" \
     '[.[] | select(.repository.nameWithOwner | split("/")[0] | ascii_downcase | IN($owners[]) | not) | . + {kind:"pr"}]')
@@ -163,7 +150,6 @@ ISSUES_FILTERED=$(printf '%s' "$ISSUES_RAW" | jq --argjson owners "$OWNERS_JSON"
 INVENTORY=$(jq -n --argjson a "$PRS_FILTERED" --argjson b "$ISSUES_FILTERED" '$a + $b')
 COUNT=$(printf '%s' "$INVENTORY" | jq 'length')
 
-# --- previous state -----------------------------------------------------------
 OLD_ITEMS="{}"
 OLD_COUNT=0
 if [ -f "$STATE_FILE" ]; then
@@ -176,22 +162,14 @@ if [ -f "$STATE_FILE" ]; then
     fi
 fi
 
-# Positive control (instrument rule): 0 items now against >0 last-seen is
-# presumed instrument failure (auth broke, rate-limited, wrong account) —
-# never "everything got closed" all at once. Refuse before spending any of
-# the per-item enrichment calls below, and never touch the state file.
 if [ "$COUNT" -eq 0 ] && [ "$OLD_COUNT" -gt 0 ]; then
     echo "ERR upstream-watch: instrument failure suspected — gh reports 0 open items but the last-seen state ($STATE_FILE) recorded $OLD_COUNT. Refusing to treat this as 'everything closed'; check gh auth / rate limits / the active account. State file left untouched." >&2
     exit 2
 fi
 
-# --- per-item enrichment -------------------------------------------------------
 CURRENT_JSONL="$TMP/current.jsonl"
 : > "$CURRENT_JSONL"
 
-# aggregate check-runs into one ci_conclusion string, per the method the Worker F
-# upstream-sweep report used: read at the PR's CURRENT head SHA, never a
-# possibly-stale rollup field.
 ci_conclusion_from_runs() {
     jq -s -r '
         if length == 0 then "none"
@@ -201,8 +179,6 @@ ci_conclusion_from_runs() {
         end'
 }
 
-# last_comment_fields <json-with-.comments> — echoes "author\tat" for the most
-# recent comment NOT authored by $ME (empty/empty if none).
 last_comment_fields() {
     jq -r --arg me "$ME" '
         ([.comments[]? | select((.author.login // "") != $me)] | sort_by(.createdAt) | last)
@@ -230,8 +206,6 @@ while IFS= read -r item; do
             cat "$TMP/ci.err" >&2 2>/dev/null || true
             exit 2
         fi
-        # Classic Status API contexts never appear as check-runs; fold them in
-        # as synthetic runs so a PR gated on one cannot read as none/success.
         if ! status_raw=$("$GH_BIN" api --paginate "repos/$nwo/commits/$head_sha/status" \
                 --jq '.statuses[] | {name: .context, status: (if .state == "pending" then "in_progress" else "completed" end), conclusion: (if .state == "success" then "success" elif .state == "pending" then null else "failure" end)}' 2>"$TMP/ci.err"); then
             echo "ERR upstream-watch: gh api commit status for $nwo@$head_sha failed — instrument failure:" >&2
@@ -300,7 +274,6 @@ else
     CURRENT_SNAPSHOT="{}"
 fi
 
-# --- delta detection -----------------------------------------------------------
 DELTA_INFO=$(jq -n --argjson cur "$CURRENT_SNAPSHOT" --argjson old "$OLD_ITEMS" '
     ($cur | keys) as $curkeys
     | ($old | keys) as $oldkeys
@@ -327,10 +300,6 @@ CHANGED_COUNT=$(printf '%s' "$DELTA_INFO" | jq '.changed | length')
 VANISHED_COUNT=$(printf '%s' "$DELTA_INFO" | jq '.vanished | length')
 DELTA_COUNT=$((NEW_COUNT + CHANGED_COUNT + VANISHED_COUNT))
 
-# One more gh call per vanished item (kind taken from the OLD state) to name
-# its final disposition. Best-effort: the item already left the open-search
-# results, so a failed disposition lookup here reports "unknown" rather than
-# aborting a run whose inventory was otherwise fine.
 VANISHED_JSONL="$TMP/vanished.jsonl"
 : > "$VANISHED_JSONL"
 while IFS= read -r vkey; do
@@ -346,8 +315,6 @@ while IFS= read -r vkey; do
             disp_merged=$(printf '%s' "$disp_json" | jq -r '.mergedAt // ""')
         fi
     else
-        # issues have no mergedAt field (gh issue view --json rejects it) —
-        # closed/state alone is enough to label a vanished issue.
         if disp_json=$("$GH_BIN" issue view "$num" --repo "$nwo" --json state,closedAt 2>"$TMP/dv.err"); then
             disp_state=$(printf '%s' "$disp_json" | jq -r '.state // "UNKNOWN"')
         fi
@@ -362,7 +329,6 @@ while IFS= read -r vkey; do
     jq -n --arg key "$vkey" --arg label "$label" '{key:$key, label:$label}' >> "$VANISHED_JSONL"
 done <<< "$VANISHED_KEYS"
 
-# --- state write (atomic) -------------------------------------------------------
 write_state() {
     mkdir -p "$STATE_DIR"
     local out gen
@@ -371,12 +337,6 @@ write_state() {
     printf '%s' "${out%x}" | atomic_write "$STATE_FILE"
 }
 
-# require_field <value> <label> -- guard against ever rendering a null/empty
-# REQUIRED field again (the jq() CRLF shim above fixes the
-# CAUSE; this is the belt to that suspenders — a required render field that
-# still comes back null/empty makes build_report fail outright instead of
-# printing `(null)`). A jq lookup miss answers the literal string "null"; a
-# genuinely absent/empty value answers "".
 require_field() {
     local val="$1" label="$2"
     if [ -z "$val" ] || [ "$val" = "null" ]; then
@@ -386,13 +346,8 @@ require_field() {
     return 0
 }
 
-# --- report ----------------------------------------------------------------------
 build_report() {
     local report_file="$1"
-    # Validate every CURRENT_SNAPSHOT item's required render fields ONCE, up
-    # front -- covers every section below (New/Changed) that sources
-    # title/url from CURRENT_SNAPSHOT. The Closed/merged section sources
-    # from OLD_ITEMS instead and validates itself, below.
     local _rf_k
     while IFS= read -r _rf_k; do
         [ -n "$_rf_k" ] || continue
@@ -473,9 +428,6 @@ build_report() {
     } > "$report_file"
 }
 
-# send_telegram <report-path> <delta-count> — sanctioned relay pattern
-# (scripts/hooks/jira-nudge-on-end.sh relay_nudge). Best-effort: any curl
-# failure is swallowed; this function always returns 0.
 send_telegram() {
     local report_path="$1" count="$2" root msg
     root=$(resolve_himmel_root) || return 0
@@ -490,7 +442,6 @@ send_telegram() {
     return 0
 }
 
-# --- exit path -------------------------------------------------------------------
 if [ "$DELTA_COUNT" -eq 0 ]; then
     write_state
     exit 0
@@ -502,14 +453,6 @@ if ! REPORT_ROOT=$(handover_root 2>"$TMP/hr.err"); then
     exit 2
 fi
 
-# --- resolve the report bucket (<user>/<repo-bucket>) --------------------------
-# handover_root is single-root BY DESIGN (its own header says the bucket
-# layer is applied by callers, on top of the resolved root) -- every other
-# report writer lands at <handover-root>/<user>/<repo-bucket>/specs/reports,
-# so this resolves the same way: registry + user slug. Mirrors the REVERSE
-# lookup arm-resume.sh already does for its own fallback
-# (scripts/handover/arm-resume.sh ~L2295, bucket -> path); this is the
-# forward direction (path -> bucket).
 HIMMEL_ROOT_FOR_BUCKET="$(resolve_himmel_root)" || HIMMEL_ROOT_FOR_BUCKET=""
 REGISTRY_FILE="${HANDOVER_REGISTRY:-$(cadence_user_home)/.claude/handover/registry.json}"
 
@@ -522,13 +465,8 @@ if [ ! -f "$REGISTRY_FILE" ]; then
     exit 2
 fi
 
-# Match paths case-sensitively first, then compare filesystem identity so
-# aliases on case-insensitive volumes still resolve to the same checkout.
 reg_rc=0
 # shellcheck disable=SC2016  # the node program is single-quoted ON PURPOSE:
-# its $ and ` characters belong to JavaScript (regex anchors, template
-# syntax) and must reach node unexpanded. The two values the program needs
-# are handed to it through the REG/HROOT environment, never interpolated.
 REG_MATCH=$(REG="$REGISTRY_FILE" HROOT="$HIMMEL_ROOT_FOR_BUCKET" node -e '
     const fs = require("fs"), e = process.env;
     let j;
@@ -601,14 +539,6 @@ if [ -z "$REPORT_USER" ]; then
     fi
 fi
 
-# REPORT_USER/REPORT_BUCKET came out of the handover registry (or, for
-# REPORT_USER, the user_slug fallback above) and are about to become path
-# components under REPORT_ROOT. Neither is validated by the node lookup
-# above, so a registry 'user' or 'bucket_name' of ".." or containing a
-# separator would walk REPORT_DIR outside REPORT_ROOT. Reject anything that
-# is not a single safe path component -- same fail-closed contract as the
-# bucket-resolution errors above: state is left untouched so this delta is
-# retried next run.
 case "$REPORT_USER" in
     ''|.|..|*/*|*"\\"*)
         echo "ERR upstream-watch: registry field 'user' (REPORT_USER) resolved to an unsafe path component ('$REPORT_USER') from $REGISTRY_FILE — delta WAS found ($DELTA_COUNT item(s)) but the report bucket cannot be resolved. State left untouched so this delta is retried next run." >&2
@@ -628,18 +558,6 @@ mkdir_rc=0
 mkdir -p "$REPORT_DIR" 2>"$TMP/mkdir.err" || mkdir_rc=$?
 build_rc=0
 if [ "$mkdir_rc" -eq 0 ]; then
-    # set +e/set -e bracket, NOT `subshell || build_rc=$?`:
-    # bash's -e suspension for a command whose exit status is being TESTED
-    # (the non-last operand of `||`, an `if` condition, `!`) propagates INTO
-    # any subshell that command forks — an explicit `set -e` inside that
-    # subshell has NO effect there, because the suppression is a shell-
-    # internal "ignore -e" state, not the errexit shopt itself (BashFAQ 105).
-    # So `( set -e; build_report ... ) || build_rc=$?` still swallowed an
-    # internal jq failure, same bug as the `if ! build_report` shape this
-    # replaced. The only way -e actually fires inside the subshell is to run
-    # it as a bare, UNTESTED statement — which means the OUTER shell's own
-    # errexit must be off first, or a failure here would abort the whole
-    # script here instead of reaching the graceful ERR handling below.
     set +e
     ( set -e; build_report "$REPORT_FILE" )
     build_rc=$?

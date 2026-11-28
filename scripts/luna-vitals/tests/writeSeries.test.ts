@@ -56,8 +56,6 @@ test("an empty artifact (rows: []) writes nothing and returns []", async () => {
   const dir = tmp();
   const res = await writeSeries({ bucket: "x", conflicts: [], rows: [] }, dir);
   expect(res).toEqual([]);
-  // The return value alone doesn't prove nothing was written to disk — inspect
-  // the directory too, so a stray file created for an empty artifact fails here.
   expect(readdirSync(dir)).toEqual([]);
 });
 
@@ -76,7 +74,6 @@ test("warnings do not erase an existing sleep_hours value for the warned-and-dro
 
 test("skips malformed rows in an existing CSV (no NaN / misaligned values seeded)", async () => {
   const dir = tmp();
-  // bad rows: missing value, extra column, non-numeric value — none must survive
   await Bun.write(join(dir, "migraine.csv"), "date,value\n2024-06-10\n2024-06-11,1,extra\n2024-06-12,oops\n2024-06-13,0\n");
   const a: ReviewArtifact = { bucket: "x", conflicts: [], rows: [{ metric: "migraine", date: "2024-06-14", value: 3, source: "s" }] };
   await writeSeries(a, dir);

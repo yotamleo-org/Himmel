@@ -21,9 +21,6 @@ if [ -z "$SID" ]; then
   exit 1
 fi
 
-# check_continued_sid: verify --continue actually resumed OUR session, not
-# some other newer session in the same cwd (--continue picks the most
-# recently active session by cwd, which a concurrent claude run could hijack).
 check_continued_sid() {
   local label="$1" envelope="$2" continued_sid
   continued_sid="$(jq -r '.session_id // ""' "$envelope" 2>/dev/null)"

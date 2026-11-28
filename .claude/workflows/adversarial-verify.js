@@ -57,10 +57,6 @@ const buckets = { act: [], consider: [], noted: [], dismissed: [] }
 const unverified = []
 const entry = (m, rationale, agreed = false) => ({ key: m.key, title: m.title, file: m.file, line: m.line, severity: m.severity, raisedBy: m.raisedBy, agreed, reports: m.reports, rationale })
 
-// Reports sharing a file:line are grouped, but a refuted report is dismissed on its own and a
-// verdict-less one (null, malformed or a verifier that threw) goes to unverified, since nothing
-// refuted it. Neither counts as a raiser, so it cannot lend agreement to, or retitle, a confirmed one.
-// Every confirmed report keeps its own title and severity.
 const groups = new Map()
 for (const { dim, finding: f } of raw) {
   const key = `${f.file}:${f.line}`
@@ -100,8 +96,6 @@ if (toJudge.length) {
     { label: 'judge', phase: 'Judge', model: 'opus', effort: 'high', schema: JUDGMENTS })
   const answers = judged?.judgments ?? []
   const byKey = new Map(answers.map(j => [j.key, j]))
-  // The judge may echo a corrected line. An answer no finding owns is matched by file alone, and only
-  // when that file has exactly one unanswered finding and one stray answer, so it is never guessed.
   const strays = answers.filter(j => !toJudge.some(m => m.key === j.key))
   const unanswered = toJudge.filter(m => !byKey.has(m.key))
   const judgmentFor = m => {
@@ -114,7 +108,6 @@ if (toJudge.length) {
     const agreed = m.raisedBy.length >= 2 && j?.sameDefect === true
     let bucket = j?.bucket ?? 'consider'
     let rationale = j?.rationale ?? 'not judged; defaulted to consider'
-    // Agreement weights a finding but never hides a verified critical: only a non-critical one is capped.
     if (bucket === 'act' && !agreed && m.severity !== 'critical') {
       bucket = 'consider'
       rationale = `${rationale} (no second reviewer agreed: capped at consider)`
@@ -126,7 +119,6 @@ if (toJudge.length) {
 for (const list of [...Object.values(buckets), unverified])
   list.sort((a, b) => Number(b.agreed) - Number(a.agreed) || SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity])
 
-// Listed in bucket order, act first, agreed findings ahead of the rest.
 const agreement = {}
 const bucketOrder = ['act', 'consider', 'noted']
 for (const name of bucketOrder)

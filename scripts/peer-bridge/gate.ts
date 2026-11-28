@@ -35,13 +35,13 @@ export class EnvelopeWindow {
 export type GateState = {
   ourBotId: string;
   ourUsername: string;
-  committed: number;            // highest update_id already processed
-  recent: DedupWindow;          // `${chat}:${from}:${id}` of the last 1000 admitted records
+  committed: number;
+  recent: DedupWindow;
   envIds: EnvelopeWindow;
   killed: Set<string>;
-  roots: Set<string>;           // `${chat}:${message_id}` of every thread root, ours or theirs
-  rate: Map<string, number[]>;  // peer -> ms timestamps of admitted messages
-  now: number;                  // ms; the caller sets it before each batch
+  roots: Set<string>;
+  rate: Map<string, number[]>;
+  now: number;
 };
 
 export function createGateState(init: { ourBotId: string; ourUsername: string; committed: number; now: number }): GateState {
@@ -74,8 +74,6 @@ export function rebuildFromInbox(state: GateState, records: Pick<PeerMsgRec, "pe
   for (const [peer, list] of state.rate) state.rate.set(peer, list.filter(t => state.now - t < 60_000));
 }
 
-// Telegram counts UTF-16 code units, so the cap is on .length, and a cut never
-// leaves half a surrogate pair.
 function cap(text: string, max: number): { text: string; truncated: boolean } {
   if (text.length <= max) return { text, truncated: false };
   let out = text.slice(0, max);
@@ -94,7 +92,6 @@ export function admit(update: any, cfg: Pick<Config, "peers" | "maxTextChars">, 
     ok: false, rule, reason, log: `drop rule=${rule} reason=${reason} update=${update?.update_id} chat=${chatId} from=${fromId}`, ...extra,
   });
 
-  // 1. Dedup.
   if (!Number.isSafeInteger(update?.update_id) || update.update_id <= state.committed) return drop(1, "replayed update_id");
   if (!msg) return drop(6, "not a message");
   const text: string | undefined = typeof msg.text === "string" ? msg.text : undefined;
@@ -104,7 +101,6 @@ export function admit(update: any, cfg: Pick<Config, "peers" | "maxTextChars">, 
   const envId = text === undefined ? undefined : ENV_LINE_RE.exec(text.split("\n")[1] ?? "")?.[2];
   if (envId && state.envIds.has(chatId, fromId, envId)) return drop(1, "duplicate envelope id");
 
-  // 2. Supergroup only.
   const configured = Object.entries(cfg.peers).find(([, p]) => p.chatId === chatId);
   if (msg.chat?.type !== "supergroup") {
     if (configured && Number.isSafeInteger(msg.migrate_to_chat_id)) {
@@ -113,24 +109,20 @@ export function admit(update: any, cfg: Pick<Config, "peers" | "maxTextChars">, 
     return drop(2, "not a supergroup");
   }
 
-  // 3. Configured chat.
   if (!configured) {
     const title = typeof msg.chat.title === "string" ? msg.chat.title.slice(0, 128) : undefined;
     return drop(3, "unknown chat", { unknownChat: { chat_id: chatId, type: msg.chat.type, title } });
   }
   const [peerName, peer] = configured;
 
-  // 4. Allowed sender.
   if (fromId === undefined || fromId === null) return drop(4, "no sender", { peer: peerName });
   if (peer.allowFrom.length === 0) return drop(4, "empty allowFrom", { peer: peerName });
   if (!peer.allowFrom.includes(String(fromId))) return drop(4, "sender not in allowFrom", { peer: peerName });
 
-  // 5. No disguised sender.
   if (msg.sender_chat) return drop(5, "sender_chat", { peer: peerName });
   if (String(fromId) === String(GROUP_ANONYMOUS_BOT_ID)) return drop(5, "anonymous admin", { peer: peerName });
   if (String(fromId) === state.ourBotId) return drop(5, "own bot", { peer: peerName });
 
-  // 6. Plain text, addressed to us.
   if (update.edited_message || msg.edit_date !== undefined) return drop(6, "edit", { peer: peerName });
   if (FORWARD_FIELDS.some(f => msg[f] !== undefined)) return drop(6, "forward", { peer: peerName });
   if (msg.via_bot) return drop(6, "via_bot", { peer: peerName });
@@ -141,16 +133,12 @@ export function admit(update: any, cfg: Pick<Config, "peers" | "maxTextChars">, 
   if (!replyTo) {
     if (!control.addr) return drop(6, "unaddressed root", { peer: peerName });
   } else if (!state.roots.has(`${chatId}:${replyTo.message_id}`)) {
-    // Every thread message replies to its root, so a reply to anything else
-    // (our #answer, a template, a stranger's message) has no thread to join.
     return drop(6, "reply to a message that is not a thread root", { peer: peerName });
   }
 
-  // 7. Rate. Every admitted message counts, templates included.
   const inWindow = (state.rate.get(peerName) ?? []).filter(t => state.now - t < 60_000);
   if (inWindow.length >= peer.maxPerMinute) return drop(7, "rate", { peer: peerName });
 
-  // 8. Length: cut, never drop.
   const tagged = !control.untagged && (control.tpl === undefined || String(fromId) === peer.peerBotId);
   const afterAddress = text.split("\n").slice(control.addr ? 1 : 0).join("\n");
   const { text: body, truncated } = cap(tagged ? control.body : afterAddress, cfg.maxTextChars);
@@ -275,7 +263,6 @@ export function admitEnvelope(update: any, cfg: Pick<Config, "peers" | "maxTextC
   return { ok: true, peer: peerName, env, rec };
 }
 
-// One row per unknown chat id, 0600, so `setup.ts confirm` can offer it.
 export function appendUnknownChat(file: string, row: UnknownChat): void {
   if (readChain(file).some(r => (r as any).chat_id === row.chat_id)) return;
   const fd = fs.openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);

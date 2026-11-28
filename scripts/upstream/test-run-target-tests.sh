@@ -18,15 +18,13 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/run-target-tests-test.XXXXXX") || { echo "
 cleanup() { rm -rf "$TMP_ROOT" 2>/dev/null || true; }
 trap cleanup EXIT
 
-LIVE="$TMP_ROOT/live-home"          # stands in for the operator's live ~/.hermes
+LIVE="$TMP_ROOT/live-home"
 FAKE_HOME="$TMP_ROOT/fakehome"
-SANDBOX_TMP="$TMP_ROOT/tmp"         # where the wrapper's mktemp lands
+SANDBOX_TMP="$TMP_ROOT/tmp"
 BIN="$TMP_ROOT/bin"
-REC="$TMP_ROOT/rec"                 # the stub's record dir
+REC="$TMP_ROOT/rec"
 mkdir -p "$LIVE" "$FAKE_HOME" "$SANDBOX_TMP" "$BIN" "$REC"
 
-# The stub target: records the env + args + cwd it was handed, and whether the
-# HERMES_HOME it saw existed at run time. STUB_RC / STUB_TERM steer it.
 cat > "$BIN/pytest" <<'STUB'
 #!/usr/bin/env bash
 : "${REC:?stub needs REC}"
@@ -44,7 +42,6 @@ chmod +x "$BIN/pytest"
 recorded() { grep "^$1=" "$REC/env" 2>/dev/null | sed "s/^$1=//"; }
 reset_rec() { rm -f "$REC"/*; }
 
-# Common env for the wrapper runs: a live-looking home plus extra HERMES_* state.
 run_wrapped() {
     env HERMES_HOME="$LIVE" HERMES_PROFILE=coder HERMES_KANBAN_DB="$LIVE/kanban.db" \
         HOME="$FAKE_HOME" TMPDIR="$SANDBOX_TMP" REC="$REC" PATH="$BIN:$PATH" KEEP_ME=kept \
@@ -129,8 +126,6 @@ fi
 
 echo "TEST: a TERM sent ONLY to the wrapper reaches a still-running target, then cleans up"
 reset_rec
-# Not via run_wrapped: a backgrounded function is a subshell, and $! must be the
-# wrapper's own pid (env execs bash) for the TERM to hit the wrapper alone.
 env HERMES_HOME="$LIVE" HOME="$FAKE_HOME" TMPDIR="$SANDBOX_TMP" REC="$REC" PATH="$BIN:$PATH" \
     STUB_HANG=1 bash "$WRAP" pytest >/dev/null 2>&1 &
 wpid=$!
@@ -140,8 +135,6 @@ t0=$SECONDS
 kill -TERM "$wpid" 2>/dev/null
 wait "$wpid" 2>/dev/null; rc=$?
 took=$((SECONDS - t0))
-# The stub sleeps 30s: a wrapper that only defers its trap until the target
-# ends still exits 143 and cleans up — just ~30s late — so the bound is the test.
 if [ -n "$tpid" ] && [ "$rc" -eq 143 ] && [ "$took" -lt 10 ] && ! kill -0 "$tpid" 2>/dev/null && [ -z "$(ls -A "$SANDBOX_TMP")" ]; then
     pass "rc=143 in ${took}s, target pid $tpid gone, no leftover sandbox"
 else

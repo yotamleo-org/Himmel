@@ -35,10 +35,6 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# ── Case A: capability-regression guard ─────────────────────────────────────
-# The committed expected tool list — every tool the old
-# ubuntu.sh's fatal provisioning block (steps 1-6) installed, before wiring
-# was dropped. If this list shrinks, provisioning capability regressed.
 expected_apt_tools="curl git gitleaks jq python3 python3-pip shellcheck xz-utils"
 
 apt_line=$(grep -oE 'sudo apt install -y [a-z0-9. -]+' "$target" | head -1)
@@ -56,7 +52,6 @@ grep -q 'claude-code-releases' "$target" || fail "caseA: claude CLI provisioning
 grep -q 'rtk-ai/rtk/releases/download' "$target" || fail "caseA: rtk provisioning missing"
 echo "ok: caseA every tool the old ubuntu.sh provisioned (${expected_sorted}, nvm, uv, bun, claude, rtk) is still provisioned"
 
-# ── Case B: order assertion (provisioning < notice < delegated bootstrap) ──
 tmp_home="$work/home"
 mkdir -p "$tmp_home"
 stub_bin="$work/stub-bin"
@@ -73,10 +68,6 @@ echo "PROVISION:apt $*"
 exit 0
 EOF
 
-# Pinned artifacts: the curl stub serves a fixture per URL and logs it; the
-# sha256sum stub logs the "<sha>  <file>" line ubuntu.sh asks it to verify and
-# fails when STUB_SHA_RC says so (the real bytes-vs-pin check is covered by
-# test-installer-pins.sh, which runs the real sha256sum).
 # shellcheck source=installer-pins.sh disable=SC2153 # NVM_* come from the pins file
 . "$repo_root/scripts/machine-setup/installer-pins.sh"
 fix="$work/fix"
@@ -89,7 +80,6 @@ tar -czf "$fix/uv.tar.gz" -C "$fix/uv" uv-x86_64-unknown-linux-gnu
 mkdir -p "$fix/node/node-v${NODE_VERSION}-linux-x64/bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fix/node/node-v${NODE_VERSION}-linux-x64/bin/node"
 chmod +x "$fix/node/node-v${NODE_VERSION}-linux-x64/bin/node"
-# gz bytes under the .xz name: ubuntu.sh's tar autodetects, and xz may be absent here
 tar -czf "$fix/node.tar.xz" -C "$fix/node" "node-v${NODE_VERSION}-linux-x64"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fix/bun/bun-linux-x64/bun"
 python3 -c 'import sys, zipfile
@@ -180,11 +170,6 @@ if [ "$1" = "--version" ]; then echo "uv-stub 1.0.0"; exit 0; fi
 exit 0
 EOF
 
-# Bun's real install line pipes the stubbed curl (empty stdout,
-# see stub_bin/curl's default `exit 0` arm) into bash — a no-op — so `bun`
-# itself must be stubbed here the same way uv/claude/rtk already are, or the
-# unguarded `bun --version` assertion right after it hard-exits the whole
-# script under ubuntu.sh's `set -euo pipefail`.
 cat > "$stub_bin/bun" <<'EOF'
 #!/usr/bin/env bash
 if [ "$1" = "--version" ]; then echo "bun-stub 1.0.0"; exit 0; fi
@@ -209,10 +194,6 @@ EOF
 chmod +x "$stub_bin"/sudo "$stub_bin"/apt "$stub_bin"/curl "$stub_bin"/git \
   "$stub_bin"/sha256sum "$stub_bin"/uname "$stub_bin"/node "$stub_bin"/uv "$stub_bin"/bun "$stub_bin"/claude "$stub_bin"/rtk
 
-# Pre-create $NVM_DIR/nvm.sh as a shell-function stub (nvm is sourced, not
-# exec'd, so it can't be a PATH stub). The git stub reports the pinned nvm
-# commit as its HEAD, so ubuntu.sh skips the nvm installer here (the
-# fresh-install path is Case F).
 mkdir -p "$tmp_home/.nvm"
 cat > "$tmp_home/.nvm/nvm.sh" <<'EOF'
 nvm() { case "$1" in which) echo "$HOME/.nvm/versions/node/v$2/bin/node" ;; *) echo "STUB:nvm $*" ;; esac; return 0; }
@@ -223,7 +204,6 @@ set +e
 HOME="$tmp_home" PATH="$stub_bin:$PATH" bash "$target" >"$log" 2>&1
 run_rc=$?
 set -e
-# The delegated bootstrap stub exits 0, so ubuntu.sh (via exec) should too.
 [ "$run_rc" -eq 0 ] || { cat "$log" >&2; fail "caseB: ubuntu.sh exited $run_rc against the fully-stubbed environment (log above)"; }
 
 provision_line=$(grep -n '^PROVISION:apt' "$log" | head -1 | cut -d: -f1)
@@ -239,11 +219,6 @@ bootstrap_line=$(grep -n '^BOOTSTRAP:invoked' "$log" | head -1 | cut -d: -f1)
 [ "$notice_line" -lt "$bootstrap_line" ] \
   || fail "caseB: deprecation notice (line $notice_line) did not happen before the delegated bootstrap invocation (line $bootstrap_line)"
 
-# The delegation must run FROM the himmel clone (the wizard's
-# role/scope inference reads the CWD's git origin; scope=project wires
-# .claude into the CWD), never from the operator's launch directory. The
-# bootstrap stub records its $PWD; it must be exactly $HIMMEL_PATH
-# ($HOME/github/himmel under the redirected temp HOME).
 expected_pwd="$tmp_home/github/himmel"
 bootstrap_pwd=$(grep '^BOOTSTRAP:pwd ' "$log" | head -1 | sed 's/^BOOTSTRAP:pwd //')
 [ -n "$bootstrap_pwd" ] || { cat "$log" >&2; fail "caseB: no BOOTSTRAP:pwd marker found (log above)"; }
@@ -254,17 +229,10 @@ bootstrap_args=$(grep '^BOOTSTRAP:invoked ' "$log" | head -1 | sed 's/^BOOTSTRAP
   || fail "caseB: machine-restore delegation must hint user scope, got: $bootstrap_args"
 echo "ok: caseB provisioning ($provision_line) < notice ($notice_line) < delegated bootstrap ($bootstrap_line), cwd=\$HIMMEL_PATH, default scope=user"
 
-# The shim must reconcile the rtk hook (bare `rtk hook claude`
-# from `rtk init -g --auto-patch` → the rtk-hook-guard wrapper) AFTER the
-# clone (the helper lives in the repo) and BEFORE the delegated bootstrap,
-# passing the user settings.json and the himmel path. The old
-# monolith did this swap inline; the shim owns it again.
 reconcile_line=$(grep -n '^STUB:reconcile-rtk-hook' "$log" | head -1 | cut -d: -f1)
 [ -n "$reconcile_line" ] || { cat "$log" >&2; fail "caseB: no reconcile-rtk-hook invocation found (log above)"; }
 [ "$bootstrap_line" -gt "$reconcile_line" ] \
   || fail "caseB: reconcile-rtk-hook (line $reconcile_line) must run before the delegated bootstrap (line $bootstrap_line)"
-# rtk init must be wired AFTER clone validation (adjacent to the reconcile) —
-# wiring before the clone could strand a raw unguarded hook on clone failure.
 rtk_init_line=$(grep -n -Fx 'STUB:rtk-init init -g --auto-patch' "$log" | head -1 | cut -d: -f1)
 hookspath_line=$(grep -n '^STUB:check-hookspath' "$log" | head -1 | cut -d: -f1)
 [ -n "$rtk_init_line" ] || { cat "$log" >&2; fail "caseB: no rtk init -g --auto-patch invocation found (log above)"; }
@@ -278,7 +246,6 @@ reconcile_args=$(grep '^STUB:reconcile-rtk-hook ' "$log" | head -1 | sed 's/^STU
   || fail "caseB: reconcile-rtk-hook args must be '<settings.json> <himmel-path>', got: $reconcile_args"
 echo "ok: caseB reconcile-rtk-hook ($reconcile_line) < bootstrap ($bootstrap_line), args OK"
 
-# ── Case D: re-run reuses the existing clone and fetches it ─────────────────
 logD="$work/run-rerun.log"
 set +e
 HOME="$tmp_home" PATH="$stub_bin:$PATH" bash "$target" >"$logD" 2>&1
@@ -291,7 +258,6 @@ grep -q '^GIT:clone ' "$logD" \
   && fail "caseD: re-run must not clone over the existing checkout"
 echo "ok: caseD existing clone -> fetch --all --prune + reuse, no second clone"
 
-# ── Case F: every pinned artifact is fetched at its exact version and checked ─
 bun_pin=$(bun_sha256 "$(tr -d '[:space:]' < "$repo_root/.bun-version")")
 for want in \
   "CURL:https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
@@ -311,7 +277,6 @@ grep -q "^CLAUDE-INSTALL install ${CLAUDE_VERSION}\$" "$log" \
   ||{ cat "$log" >&2; fail "caseF: claude must be installed at the pinned version ${CLAUDE_VERSION}"; }
 echo "ok: caseF uv, bun, claude, rtk fetched at pinned versions; every sha256 pin (and node's) was checked"
 
-# ── Case G: a sha256 mismatch aborts before the delegated bootstrap ─────────
 logG="$work/run-badsha.log"
 set +e
 STUB_SHA_RC=1 HOME="$tmp_home" PATH="$stub_bin:$PATH" bash "$target" >"$logG" 2>&1
@@ -321,7 +286,6 @@ set -e
 grep -q '^BOOTSTRAP:invoked' "$logG" && fail "caseG: bootstrap ran after a sha256 failure"
 echo "ok: caseG sha256 failure aborts before the delegated bootstrap (rc=$run_rcG)"
 
-# ── Case H: nvm not at the pinned commit -> the sha-pinned install.sh runs ──
 rm -f "$NVM_FLAG"; : > "$CURL_LOG"
 logH="$work/run-nvm.log"
 set +e
@@ -337,10 +301,6 @@ grep -qF "SHA256CHECK:${NVM_INSTALL_SHA256}  " "$CURL_LOG" || fail "caseH: nvm i
 [ "$(cat "$NVM_FLAG")" = "$NVM_COMMIT" ] || fail "caseH: install.sh was not told to fetch the pinned commit (NVM_INSTALL_VERSION=$(cat "$NVM_FLAG"))"
 echo "ok: caseH nvm install.sh fetched at ${NVM_TAG}, sha256 checked, then run"
 
-# ── Case C: --luna-remote -> fail-closed BEFORE any provisioning ───────────
-# Reuses the Case B stub environment (same stub PATH + temp HOME) so a
-# regression that lets the run continue would be caught by the provisioning/
-# bootstrap markers, not by a missing-tool crash.
 logC="$work/run-luna-remote.log"
 set +e
 HOME="$tmp_home" PATH="$stub_bin:$PATH" \
@@ -358,9 +318,6 @@ grep -q '^BOOTSTRAP:invoked' "$logC" \
   && fail "caseC: --luna-remote must never reach the delegated bootstrap (got: $(cat "$logC"))"
 echo "ok: caseC --luna-remote -> fail-closed error before any provisioning, bootstrap never invoked"
 
-# ── Case E: trailing --luna-remote with no value must reach the
-#    script's own usage diagnostic and exit 2, never an unbound-variable death
-#    from `set -u`. ────────────────────────────────────────────────────────
 set +e
 out=$(bash "$target" --luna-remote 2>&1); rcE=$?
 set -e

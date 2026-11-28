@@ -26,17 +26,13 @@
 set -u
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-# $LOCALAPPDATA in the pattern is literal page text.
 # shellcheck disable=SC2016
 PATTERN='Windows|\b(WSL|wsl)2?\b|PowerShell|powershell|\bpwsh\b|\.ps1\b|[Gg]it[- ]?[Bb]ash|\b(MSYS|msys)|%LOCALAPPDATA%|\$LOCALAPPDATA|schtasks|winget|cygwin|\b(GLM|glm|Z\.ai|zai-glm|kimi|Kimi|moonshot)\b|gpt-5\.[0-9]|gpt-6-(sol|astra)\b|GPT-5\.[0-9]|GPT-6 (Sol|Astra)|claude-(opus|sonnet|haiku)-4|\b(Haiku|Sonnet|Opus)[- ]4\.[0-9]|\b(Fable|Opus|Sonnet)[- ]5[.-]?([^.0-9-]|$)|claude-(opus|sonnet|fable)-5[.-]?([^.0-9-]|$)|ox-alpha'
 
 PENDING='
 '
 
-# The backticks and dollars below are literal page text.
 # shellcheck disable=SC2016
-# read -d '' not $(cat <<EOF): bash 3.2 (macOS) scans a heredoc inside $( ) for
-# balanced backticks and parens and dies on this page text.
 IFS= read -r -d '' ALLOW <<'EOF' || true
 README.md	himmel runs on Linux and macOS. Windows (Git Bash or WSL) is not supported.
 docs/daily-loop.md	arch mac darwin wsl posix gitbash git-bash powershell pwsh`.
@@ -404,8 +400,6 @@ while IFS= read -r page; do
   grep -h -E "$PATTERN" "$ROOT/$page" | awk -v f="$page" '{ print f "\t" $0 }' >> "$tmp/hits"
 done < "$tmp/scope"
 
-# A hit no ALLOW entry of its page covers goes to found; an entry that covers
-# no hit goes to stale.
 awk -F '\t' -v found="$tmp/found" -v stale="$tmp/stale" '
   NR == FNR { file[NR] = $1; text[NR] = substr($0, length($1) + 2); n = NR; next }
   {
@@ -438,15 +432,7 @@ for page in $PENDING; do
   in_list "$page" "$(cat "$tmp/scope")" || bad "PENDING names $page, which is out of scope"
 done
 
-# No tracked shell or JS launcher calls pwsh or powershell. A
-# non-comment line counts when it runs the binary with a PowerShell flag or
-# passes its name to a spawn/exec call. PWSH_ALLOW lists the files that keep
-# such a line on purpose: negative fixtures that feed the string to a guard
-# and this file's own samples. An entry whose
-# file no longer carries a call fails, so the list only shrinks.
 PWSH_CALL=$'(^|[^A-Za-z0-9_.-])["\']?(pwsh|powershell)(\\.exe)?["\']?[[:space:]]+(-[A-Za-z]+([[:space:]]|$)|[^[:space:]]*\\.ps1)|(spawn|spawnSync|exec|execSync|execFile|execFileSync)\\([[:space:]]*.(pwsh|powershell)(\\.exe)?.[,)]'
-# The last two entries are Windows-only test branches kept until the win32
-# branch sweep removes them.
 PWSH_ALLOW='scripts/cr/test-cr-guarded-closure.sh
 scripts/docs/test-docs-dropped-terms.sh
 scripts/hermes/test-parity-guard.sh
@@ -456,8 +442,6 @@ scripts/hooks/test-block-edit-live-settings.sh
 scripts/handover/test-merge-on-green.sh
 scripts/test-clean-garden-accounting.sh'
 
-# pwsh_calls ROOT: reads relative paths on stdin, prints path:line:text per call;
-# a file grep cannot read is printed as path:0 so it fails the check, not passes it.
 pwsh_calls() {
   while IFS= read -r f; do
     hits=$(grep -n -i -E "$PWSH_CALL" "$1/$f" 2> /dev/null)
@@ -492,14 +476,10 @@ while IFS= read -r f; do
   [ -n "$(printf '%s\n' "$f" | pwsh_calls "$ROOT")" ] || bad "PWSH_ALLOW names $f, which carries no pwsh call: remove it"
 done <<< "$PWSH_ALLOW"
 
-# The docs agents copy name current markers and files. The scan above exempts
-# the rename table as history, but its kept-names section is a live list:
-# every command (`/name`) or himmel-ops skill id it names must exist.
 RENAMED="$ROOT/docs/migration/renamed-identifiers.md"
 kept=$(awk '/^## Kept names/ { on = 1; next } /^## / { on = 0 } on' "$RENAMED")
 [ -n "$kept" ] || bad "renamed-identifiers.md has no Kept names section"
 kept_missing=""
-# The backticks in the pattern are literal page text.
 # shellcheck disable=SC2016
 for tok in $(grep -o -E '`(/|himmel-ops:)[a-z][a-z0-9-]*`' <<< "$kept" | tr -d '`' | sort -u); do
   name=${tok#/}; name=${name#himmel-ops:}

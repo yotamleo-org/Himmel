@@ -13,7 +13,6 @@ ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
-# lint <registry>: prints each documented-but-unregistered "script rc" and returns 1 if any.
 lint() {
   local reg="$1" script rc miss=0
   while IFS= read -r script; do

@@ -57,12 +57,6 @@ function readLines(path, label) {
   return content.split(/\r?\n/).filter((line) => line.trim().length > 0);
 }
 
-// Both parsers skip unparseable lines rather than aborting -- a single corrupt
-// record must not destroy a 3-day soak. But a SILENT skip would remove the only
-// signal that the evidence log is systematically corrupt (e.g. a half-rotated
-// sync.log, or a BOM-prefixed first record), and this artifact's whole job is to
-// be trusted evidence for a ship/no-ship decision. So each parser reports how
-// many lines it dropped, on STDERR -- stdout stays exactly one verdict line.
 function reportSkips(label, skipped, total) {
   if (skipped > 0) {
     process.stderr.write(`WARN: skipped ${skipped} of ${total} unparseable ${label} line(s)\n`);
@@ -78,7 +72,7 @@ function parseFocusTimestamps(lines) {
       obj = JSON.parse(line);
     } catch {
       skipped++;
-      continue; // malformed line -- skip, not fatal on its own
+      continue;
     }
     if (typeof obj.ts !== 'string') {
       skipped++;
@@ -116,8 +110,6 @@ function parseTickStarts(lines) {
   return times;
 }
 
-// Deterministic PRNG (mulberry32) so --seed reproduces the same surrogate
-// distribution across runs (C4).
 function mulberry32(seed) {
   let a = seed >>> 0;
   return function next() {
@@ -129,8 +121,6 @@ function mulberry32(seed) {
   };
 }
 
-// Counts how many `focus` timestamps have at least one `ticks` timestamp
-// within +/-WINDOW_MS. `ticks` is sorted first so the scan can stop early.
 function coincidenceCount(focus, ticks) {
   const sorted = [...ticks].sort((a, b) => a - b);
   let count = 0;
@@ -168,16 +158,9 @@ function main() {
 
   const realCount = coincidenceCount(focusTimes, tickTimes);
 
-  // Surrogates: shift EVERY tick by ONE SHARED offset (never per-tick jitter --
-  // that would destroy the 10-minute structure the null model depends on).
-  // The shift is CIRCULAR within the tick series' own span: a plain `t + shift`
-  // walks the late ticks past the end of the observation window, where there is
-  // no focus data to coincide with, so those surrogates score artificially low,
-  // depressing surrogate_p95 and biasing the verdict toward FAIL. Wrapping keeps
-  // every surrogate the same size as the real measurement.
   const tickMin = Math.min(...tickTimes);
   const tickMax = Math.max(...tickTimes);
-  const span = tickMax - tickMin + SHIFT_RANGE_MS; // +1 period: ticks are a lattice
+  const span = tickMax - tickMin + SHIFT_RANGE_MS;
   const rand = mulberry32(seed);
   const surrogateCounts = [];
   for (let i = 0; i < SURROGATE_COUNT; i++) {

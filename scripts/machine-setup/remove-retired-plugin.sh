@@ -38,41 +38,13 @@ ADVISORY_ONLY=0
 CLAUDE_BIN="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
 SETTINGS="${CLAUDE_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
 
-# Two independent detectors — either one counts as "present". The CLI is the
-# live truth; settings.json catches the case where the CLI is unavailable or
-# lists nothing but the machine still carries the enabledPlugins /
-# extraKnownMarketplaces entries.
-# NOTE: never pipe the CLI into `grep -q` here — grep exits on first match, the
-# producer takes SIGPIPE, and `pipefail` then reports a SUCCESSFUL match as a
-# failed pipeline. Capture first, match against a here-string.
-#
-# Match on IDENTIFIER BOUNDARIES, not a bare substring: the CLI's list output
-# shape is not a stable contract, so we scan text — but a plain `grep caveman`
-# also fires on an unrelated `caveman-tools@other-market` row, and a boundary
-# class that treats `@` as a separator additionally fires on `other@caveman`
-# (a DIFFERENT plugin served from this marketplace). `@`, `.` and `-` are
-# therefore part of an identifier here, not boundaries: `caveman@caveman` and a
-# standalone `caveman` marketplace line still match, while every longer
-# identifier that merely contains them does not.
-# Both needles are fixed literals defined above (`caveman@caveman`, `caveman`)
-# made of alphanumerics and `@` — none of which is an ERE metacharacter — so no
-# escaping step is needed here. Keep it that way if the literals ever change.
 ID_BOUND='[^A-Za-z0-9_@.-]'
-bounded_match() { # <needle> <haystack>
+bounded_match() {
     grep -Eq "(^|$ID_BOUND)$1($ID_BOUND|\$)" <<< "$2"
 }
 
-# Detection sets two INDEPENDENT flags, because the two removals are
-# independent: uninstalling the plugin and de-registering its marketplace are
-# separate operations with separate failure modes, and the removal block below
-# must be able to skip one without skipping the other.
 SPEC_PRESENT=0
 MARKET_PRESENT=0
-# The plugin-list probe FAILING is not the same fact as the plugin being
-# absent. Swallowing the difference is how the marketplace could be removed
-# out from under a still-installed plugin: list errors -> SPEC_PRESENT=0 ->
-# no uninstall -> marketplace removed anyway -> orphaned install. Track the
-# failure and let the removal block refuse rather than guess.
 SPEC_UNKNOWN=0
 
 detect() {
@@ -87,7 +59,6 @@ detect() {
         out="$("$CLAUDE_BIN" plugin marketplace list 2>/dev/null || true)"
         bounded_match "$MARKETPLACE" "$out" && MARKET_PRESENT=1
     fi
-    # settings.json is the exact-key source — no text scanning needed.
     if command -v jq >/dev/null 2>&1 && [ -f "$SETTINGS" ]; then
         jq -e --arg s "$SPEC" '(.enabledPlugins // {}) | has($s)' "$SETTINGS" >/dev/null 2>&1 \
             && SPEC_PRESENT=1
@@ -118,16 +89,9 @@ if [ "$ADVISORY_ONLY" -eq 1 ] || [ "$interactive" -eq 0 ]; then
     exit 0
 fi
 
-# ALLOW-LIST the affirmative, don't deny-list the negative. Removal is the
-# destructive branch, so anything that is not an explicit yes (or the bare
-# Enter that takes the documented [Y/n] default) keeps the plugin — a typo or
-# a stray line must never be read as consent to uninstall.
 printf '    Remove now? [Y/n] '
 ans=''
 if ! IFS= read -r ans; then
-    # A failed read (Ctrl-D, a closed/exhausted stdin) is the ABSENCE of an
-    # answer, not the bare Enter that means "take the default". Only a real
-    # empty LINE is consent-by-default; EOF keeps the plugin.
     echo ""
     echo "    kept — no answer was read (EOF); nothing was removed."
     exit 0
@@ -145,13 +109,6 @@ if ! command -v "$CLAUDE_BIN" >/dev/null 2>&1; then
     exit 0
 fi
 
-# ORDER MATTERS: de-registering the marketplace while the plugin is still
-# installed orphans it — the plugin's source is gone, so a later retry or
-# recovery has nothing to resolve against. So the marketplace removal is
-# GATED on the uninstall having succeeded (or on the plugin not being
-# installed here in the first place, which is the state left behind when an
-# operator removed the plugin by hand). A failed uninstall leaves BOTH in
-# place, intact and retryable.
 if [ "$SPEC_UNKNOWN" = 1 ]; then
     echo "    'claude plugin list' failed, so whether $SPEC is installed is UNKNOWN." >&2
     echo "    Refusing to remove the marketplace on a guess — that would orphan the" >&2

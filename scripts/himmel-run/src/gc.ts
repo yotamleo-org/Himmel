@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { cacheRoot, indexDir } from './paths.js';
 
 export async function gc(tag: string, maxAgeDays: number, rootOverride?: string): Promise<number> {
-  // B10: guard against path traversal via tag
   if (!tag || /[/\\]|^\.\.?$/.test(tag)) {
     throw new Error(`himmel-run: invalid tag "${tag}" (no path separators or '..' allowed)`);
   }

@@ -33,7 +33,6 @@ describe("grantClaim", () => {
     const J = jobAttrs();
     appendEvent({ t: "submit", ts: "t", job: J }, {}, p);
     expect(grantClaim(J.id, "vm", 60000, T0, {}, p).ok).toBe(true);
-    // 60s + 1ms later the first lease has expired.
     expect(grantClaim(J.id, "vm2", 60000, T0 + 60001, {}, p).ok).toBe(true);
   });
 
@@ -62,9 +61,7 @@ describe("renewLease", () => {
     expect(grantClaim(J.id, "A", 60000, T0, {}, p).ok).toBe(true);
     const r = renewLease(J.id, "A", 60000, T0 + 50000, {}, p);
     expect(r.ok).toBe(true);
-    // t+61s: the ORIGINAL lease has lapsed but the renewed one (to t+110s) is live.
     expect(grantClaim(J.id, "B", 60000, T0 + 61000, {}, p).ok).toBe(false);
-    // without a further renew it is re-granted only after the renewed lease lapses.
     expect(grantClaim(J.id, "B", 60000, T0 + 110001, {}, p).ok).toBe(true);
   });
 

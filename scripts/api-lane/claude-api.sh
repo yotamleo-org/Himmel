@@ -51,7 +51,6 @@ CLAUDE_BIN="${HIMMEL_API_CLAUDE_BIN:-claude}"
 # shellcheck source=scripts/lib/llm-backend.sh
 . "$REPO/scripts/lib/llm-backend.sh" || { echo "claude-api: cannot load scripts/lib/llm-backend.sh -- refusing" >&2; exit 2; }
 
-# Resolve managed API scope before any fallback or alert can start a call.
 # shellcheck source=scripts/lib/fleet-launch.sh
 . "$REPO/scripts/lib/fleet-launch.sh" || exit 10
 if ! fleet_launch_prepare "${FLEET_LAUNCH_DOC:-${WORKER_SESSION_DOC:-}}" \
@@ -63,21 +62,17 @@ if ! fleet_launch_prepare "${FLEET_LAUNCH_DOC:-${WORKER_SESSION_DOC:-}}" \
   exit 10
 fi
 
-# --- failure path state: set before any refusal can fire ---
 KEY="" STATE_DIR="" WORKER_SESSION_NAME="" OUT="" FB_OUT="" PROMPT_FILE="" NO_FB="" POLICY_REPO="" FAILING_OVER=0 STOPPED=0
 KIND_SAFE="${HIMMEL_API_KIND:-other}"
 case "$KIND_SAFE" in ""|*[!A-Za-z0-9._-]*) KIND_SAFE=other ;; esac
 JOB_SAFE="${HIMMEL_API_JOB_ID:-}"
 case "$JOB_SAFE" in *[!A-Za-z0-9._:-]*) JOB_SAFE="" ;; esac
-# branch is JSON-escaped (control characters dropped) so it still matches the ledger's branch; head must be 7-64 hex or is empty;
-# a PR that is not a canonical positive decimal is null.
 R_BRANCH="$(printf '%s' "${HIMMEL_API_BRANCH:-}" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g')"
 R_HEAD=""
 [[ "${HIMMEL_API_HEAD:-}" =~ ^[0-9A-Fa-f]{7,64}$ ]] && R_HEAD="$HIMMEL_API_HEAD"
 R_PR=""
 [[ "${HIMMEL_API_PR:-}" =~ ^[1-9][0-9]*$ ]] && R_PR="$HIMMEL_API_PR"
 
-# Release the fleet-slot reservation at call end, only when its pid file names this shell.
 # shellcheck disable=SC2329 # invoked from the EXIT trap string below and before a fallback
 release_slot() {
   [ "${FLEET_LAUNCH_MANAGED:-false}" != true ] || return 0
@@ -105,7 +100,6 @@ api_runtime_exit() {
 }
 trap api_runtime_exit EXIT
 
-# one line for the alert: the key (ours or any the caller holds) and anything key-shaped become [key], no control characters
 redact() {
   local s="$1" v
   [ -z "$KEY" ] || s="${s//"$KEY"/[key]}"
@@ -155,7 +149,6 @@ chief_inbox_alert() {
   ) </dev/null >/dev/null 2>&1
 }
 
-# ONE alert per kind and class per hour, through the existing Telegram notification sender; never blocks the fallback
 send_alert() {
   local class="$1" rc="$2" reason="$3" decision="$4" dir stamp account msg repo_name env_root sent why="" undelivered
   dir="${HIMMEL_API_ALERT_DIR:-${HOME:-/tmp}/.himmel/state/api-lane-alerts}"
@@ -174,7 +167,6 @@ send_alert() {
     echo "claude-api: alert: $class sent to the chief inbox, not the operator (kind $KIND_SAFE)" >&2
     return 0
   fi
-  # the caller's repo names the message, so a salus caller gets the sender's content-free line
   repo_name="$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")"
   env_root="$(cd "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.." 2>/dev/null && pwd)"
   (
@@ -219,7 +211,6 @@ graph_alert() {
   return 0
 }
 
-# the native bank decides the fallback: the subscription usage preflight, never the API gate
 sub_preflight() {
   env -u ANTHROPIC_API_KEY "${LLM_API_ORG_KEY_UNSET[@]}" -u LQ_API_KEY \
     -u CADENCE_USAGE_LAUNCH -u CADENCE_USAGE_CALLER_PID -u WORKER_SESSION_LANE \
@@ -227,7 +218,6 @@ sub_preflight() {
     bash "$REPO/scripts/lib/usage-preflight.sh" </dev/null | tail -n 1
 }
 
-# where launches.jsonl lives: the roster's state dir, else beside the configured ledger (as shift-spend reads it)
 launch_dir() {
   [ -z "$STATE_DIR" ] || { printf '%s' "$STATE_DIR"; return; }
   node -e 'const fs=require("fs"),p=require("path");try{const l=JSON.parse(fs.readFileSync(process.argv[1],"utf8")).ledger_path;if(typeof l==="string"&&p.isAbsolute(l))process.stdout.write(p.dirname(l))}catch{}' \
@@ -235,7 +225,6 @@ launch_dir() {
     printf '%s' "${HOME:-/tmp}/.himmel/state/api-credit"
 }
 
-# the fallback's row: lane sub-fallback, no API cost (cost_usd empty = unpriced), the subscription's own reported cost aside
 record_fallback() {
   local class="$1" api_rc="$2" rc="$3" outcome=sub-fallback sub_cost budget="" account="" dir
   [ "$rc" -eq 0 ] || outcome=sub-fallback-failed
@@ -250,7 +239,6 @@ record_fallback() {
     >>"$dir/launches.jsonl" 2>/dev/null || echo "claude-api: warning: fallback launch record not written" >&2
 }
 
-# the same prompt once more on the subscription: native auth only, nothing of the API lane carried in
 run_fallback() {
   local class="$1" api_rc="$2" fb_pid fb_rc
   FB_OUT="$(mktemp "${TMPDIR:-/tmp}/claude-api-fb.XXXXXX")" || { echo "claude-api: fallback: no scratch file" >&2; return 1; }
@@ -273,13 +261,10 @@ run_fallback() {
       exit 2
     fi
   }
-  # a stdin prompt that was buffered replays from the scratch file; a refusal before the buffer has not read stdin, so
-  # a piped prompt still reaches the fallback; an argv prompt needs no stdin
   if [ -n "$PROMPT_FILE" ]; then fallback_child <"$PROMPT_FILE" 3<&- &
   elif [ "$class" = refused ]; then fallback_child <&0 3<&- &
   else fallback_child </dev/null 3<&- & fi
   fb_pid=$!
-  # a stop during the fallback still leaves its launch record: the subscription run may have drawn usage
   trap 'kill -TERM "$fb_pid" 2>/dev/null; wait "$fb_pid" 2>/dev/null; record_fallback "$class" "$api_rc" 143; exit 143' TERM INT HUP
   wait "$fb_pid"
   fb_rc=$?
@@ -289,15 +274,11 @@ run_fallback() {
   exit "$fb_rc"
 }
 
-# the failure path: decide, alert once, then fall back (never returns when the fallback ran)
 fail_over() {
   local rc="$1" class="$2" reason="$3" decision token="" run=0
-  # A managed attempt never replays an ambiguous call on another lane.
   [ "${FLEET_LAUNCH_MANAGED:-false}" != true ] || return 0
   [ "$FAILING_OVER" = 0 ] || return 0
   FAILING_OVER=1
-  # a decision-525 policy refusal means a caller regressed: one quiet record for the doctor, no alert, no stamp, no
-  # launch row and no fallback, whatever HIMMEL_API_FALLBACK says
   if [ "$class" = refused-policy ]; then
     local dir repo_json
     dir="${HIMMEL_API_ALERT_DIR:-${HOME:-/tmp}/.himmel/state/api-lane-alerts}"
@@ -320,7 +301,6 @@ fail_over() {
   elif [ -n "$NO_FB" ]; then
     decision="not run: $NO_FB"
   elif [ "$class" != refused ] && [[ ",$ALLOWED_TOOLS," =~ ,(Edit|Write|Bash), ]]; then
-    # a run that started may have half-done its edits (a rejection can come on a later turn); only a refusal precedes it
     decision="not run: the call could change files ($ALLOWED_TOOLS), so a run that started is never replayed"
   else
     token="$(sub_preflight)"
@@ -329,7 +309,6 @@ fail_over() {
       *) decision="skipped: the subscription preflight said ${token:-nothing}" ;;
     esac
   fi
-  # the preflight and the alert take time: a stop that lands in them still ends the failure path
   [ "$STOPPED" = 0 ] || { echo "claude-api: stopped by its caller during the failure path; no alert, no fallback" >&2; return 0; }
   if [ "$class" = refused ] && [ "$KIND_SAFE" != eval ]; then
     echo "claude-api: alert: none sent, a refusal alerts for HIMMEL_API_KIND=eval only (kind $KIND_SAFE)" >&2
@@ -344,22 +323,13 @@ fail_over() {
 }
 
 refuse() { echo "claude-api: refused: $*" >&2; fail_over 2 refused "$*"; exit 2; }
-# the decision-525 auto check only: class refused-policy, the one refusal that is not an alert
 refuse_policy() { echo "claude-api: refused: $*" >&2; fail_over 2 refused-policy "$*"; exit 2; }
 
-# --- argument policy: print mode only, explicit permission mode, model and budget ---
-# Parsed before any other check, so the failure path has the request in hand; the first error is refused below,
-# in its old place (after the lane and provider checks).
 PRINT=0 MODE="" MODEL="" BUDGET="" FORMAT="" PARSE_ERR="" HAS_PROMPT=0
 ARGS=()
 ORIG_ARGS=("$@")
 while [ "$#" -gt 0 ] && [ -z "$PARSE_ERR" ]; do
   a="$1"; shift
-  # Allowlist: only -p/--print, --model, --permission-mode, --max-budget-usd, --output-format, --effort,
-  # --append-system-prompt-file and a positional
-  # prompt reach claude (the launcher adds its own --tools/--allowedTools). Any other argument starting with a dash is
-  # refused whatever its spelling or attached =value, so a flag claude adds later is closed by default. A @file
-  # argument is an args file, which could carry any flag.
   case "$a" in @*) PARSE_ERR="an @argsfile argument is not allowed on the api lane"; continue ;; esac
   case "$a" in
     -p|--print) PRINT=1; ARGS+=("$a"); continue ;;
@@ -398,16 +368,6 @@ if [ -z "$PARSE_ERR" ]; then
   fi
 fi
 
-# CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 (what keeps the key out of Bash-tool children) forces
-# permission mode "default" whatever --permission-mode a caller passes (the eval passes auto), and in -p that
-# denies Edit/Write/Bash unless declared here. The scrub is the bwrap sandbox, so it cannot be dropped; this
-# allowance is the fixture-work tool set, the sandbox bounds Bash, and callers cannot add to or replace it.
-# --allowedTools only preapproves; --tools is what limits the tools claude may use at all.
-# the lane is tool-free by default. GRANT_CEILING is the most a caller can ever name; a caller opts in
-# with HIMMEL_API_TOOLS=<comma subset of the ceiling>, and an unset or empty variable is a tool-free call. Anything
-# outside the ceiling (a wildcard, Bash(*), an mcp__ tool), or a malformed list, is refused. Hooks are off on this
-# lane, so every tool a caller names is one no PreToolUse guardrail can stop: name the fewest.
-# Built here, before any refusal, so a fallback carries the same grant; a bad list is refused in its old place below.
 GRANT_CEILING="Read,Edit,Write,Glob,Grep,Bash"
 ALLOWED_TOOLS="" GRANT_ERR=""
 if [ -n "${HIMMEL_API_TOOLS:-}" ]; then
@@ -420,32 +380,23 @@ if [ -n "${HIMMEL_API_TOOLS:-}" ]; then
   done
 fi
 TOOL_ARGS=(--tools "$ALLOWED_TOOLS")
-# cwd, platform, memory paths and git status ride in the first user message instead of the system prompt,
-# so every run of a kind shares one system-prompt prefix whatever directory or branch it started in.
-# No caller can be granted an mcp__ tool, so no call loads an MCP server: with hooks off, an ambient-allowed MCP
-# tool would otherwise run.
 EXTRA_ARGS=(--exclude-dynamic-system-prompt-sections --strict-mcp-config)
 [ -z "$ALLOWED_TOOLS" ] || TOOL_ARGS+=(--allowedTools "$ALLOWED_TOOLS")
 
-# only the auto route below may relax the credit-reading requirement; a caller's value never does
 unset HIMMEL_API_SNAPSHOT_OPTIONAL
 
-# a malformed request is the caller's bug: never re-run on the subscription, whichever refusal comes first;
-# each is still refused in its own place below
 BAD_REQ="$PARSE_ERR$GRANT_ERR"
 case "${HIMMEL_API_KIND:-other}" in *[!A-Za-z0-9._-]*) BAD_REQ=1 ;; esac
 case "${HIMMEL_API_CACHE_TTL:-5m}" in 5m|1h) ;; *) BAD_REQ=1 ;; esac
 case "${HIMMEL_API_JOB_ID:-x}" in *[!A-Za-z0-9._:-]*) BAD_REQ=1 ;; esac
 [ -z "$BAD_REQ" ] || NO_FB="the request itself was refused"
 
-# --- lane opt-in and credentials (presence checks only) ---
 [ "${HIMMEL_API_LANE:-}" = "on" ] || { NO_FB="${NO_FB:-api lane is off}"; refuse "api lane is OFF (set HIMMEL_API_LANE=on)"; }
 llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}" || [ "${HIMMEL_API_ACCOUNT:-}" = auto ] ||
   refuse "HIMMEL_API_ACCOUNT must be $LLM_API_ACCOUNTS_TEXT (or auto)"
 [ "$HIMMEL_API_ACCOUNT" != auto ] || [ -z "${ANTHROPIC_API_KEY:-}" ] ||
   refuse "auto routing reads the per-account key files; a caller ANTHROPIC_API_KEY cannot follow the pick"
 
-# --- conflicting providers outrank the key or bill elsewhere: refuse, never guess ---
 for v in CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY; do
   [ -z "${!v:-}" ] || refuse "conflicting provider flag $v"
 done
@@ -454,8 +405,6 @@ case "${HIMMEL_CLAUDE_LANE:-}" in ""|native) ;; *) refuse "conflicting lane HIMM
 
 [ -z "$PARSE_ERR" ] || refuse "$PARSE_ERR"
 
-# the run kind labels the launch record (cache-report.mjs groups by it); the TTL is the main-conversation
-# cache lifetime. An API-key call gets 5m unless told otherwise, so the launcher always states the choice itself.
 KIND="${HIMMEL_API_KIND:-other}"
 case "$KIND" in ""|*[!A-Za-z0-9._-]*) refuse "HIMMEL_API_KIND has characters outside [A-Za-z0-9._-]" ;; esac
 ROLE_ACCTS=""
@@ -481,7 +430,6 @@ fi
 CACHE_TTL="${HIMMEL_API_CACHE_TTL:-5m}"
 case "$CACHE_TTL" in 5m|1h) ;; *) refuse "HIMMEL_API_CACHE_TTL must be 5m or 1h" ;; esac
 
-# --- auto = the grant that expires first among accounts with room for the whole budget ---
 AUTO_ROUTED=0 ROTATED=""
 if [ "$HIMMEL_API_ACCOUNT" = auto ] && llm_backend_api_account_list_ok "${HIMMEL_API_ROTATE_TRIED:-}"; then
   ROTATED="$HIMMEL_API_ROTATE_TRIED"
@@ -492,8 +440,6 @@ if [ "$HIMMEL_API_ACCOUNT" = auto ]; then
   AUTO_ROUTED=1 REQ_ACCOUNT="$HIMMEL_API_ACCOUNT"
   PICK="$(node "$REPO/scripts/lib/api-credit-state.mjs" pick --usd "$BUDGET" ${ROLE_ACCTS:+--only "$ROLE_ACCTS"})"
   case "$PICK" in *'"verdict":"PROCEED"'*) ;; *) refuse "auto routing: no account has room for the budget ($PICK)" ;; esac
-  # an absent or old credit reading never blocks an auto route: the per-call budget bounds each call, our own estimate
-  # only orders the accounts, Anthropic's own credit answer decides the rest, and a credit-exhausted answer rotates (see below)
   export HIMMEL_API_SNAPSHOT_OPTIONAL=1
   case "$PICK" in *'"snapshot_stale":true'*)
     echo "claude-api: WARN: no fresh credit reading; routing on our own spend estimate, the per-call budget bounds this call and Anthropic's credit answer decides" >&2 ;;
@@ -505,7 +451,6 @@ if [ "$HIMMEL_API_ACCOUNT" = auto ]; then
   [ -n "$HIMMEL_API_ACCOUNT" ] || refuse "auto routing returned no account"
 fi
 
-# --- roster: the selector must map to the credential's recorded key id ---
 ROSTER="$(node "$REPO/scripts/api-lane/roster.mjs")" || refuse "roster: ${ROSTER#reason=}"
 ROSTER_KEY="" ROSTER_ORG="" ROSTER_CYCLE=""
 while IFS='=' read -r k v; do
@@ -518,8 +463,6 @@ $ROSTER
 EOF
 [ -n "$ROSTER_KEY" ] || refuse "roster has no key_id for account $HIMMEL_API_ACCOUNT"
 
-# --- key: a caller key must name its roster id; otherwise the account's own key file beside the ledger ---
-# the key is held in a shell variable and handed only to claude's env below, never exported.
 KEY="${ANTHROPIC_API_KEY:-}"
 if [ -n "$KEY" ]; then
   [ -n "${HIMMEL_API_KEY_ID:-}" ] || refuse "HIMMEL_API_KEY_ID is absent"
@@ -534,18 +477,13 @@ fi
 [ -z "${HIMMEL_API_KEY_ID:-}" ] || [ "$HIMMEL_API_KEY_ID" = "$ROSTER_KEY" ] ||
   refuse "key id does not match account $HIMMEL_API_ACCOUNT ($(llm_backend_key_tail "$KEY"))"
 
-# --- API bank gate: the credit row decides; the native bank is never consulted ---
 JOB_ID="${HIMMEL_API_JOB_ID:-api-$(date +%s)-$$}"
 case "$JOB_ID" in ""|*[!A-Za-z0-9._:-]*) refuse "job id has characters outside [A-Za-z0-9._:-]" ;; esac
 JOB_SAFE="$JOB_ID"
-WORKER_SESSION_NAME="claude-api:$JOB_ID"   # never the inherited CADENCE_USAGE_WORKER: it could escape the api cap
+WORKER_SESSION_NAME="claude-api:$JOB_ID"
 if [ "${FLEET_LAUNCH_MANAGED:-false}" = true ]; then
   WORKER_SESSION_NAME="$FLEET_LAUNCH_NAME"
 fi
-# the reservation is owned by THIS shell, which waits on claude below, so it
-# lives exactly as long as the call and the cap bounds real concurrency. (The default
-# owner, bank-preflight's own $$ in a command substitution, dies at once.)
-# The slot is released at exit by the EXIT trap above, and before a fallback runs.
 BANK_VERDICT="$(env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY "${LLM_API_ORG_KEY_UNSET[@]}" \
   CADENCE_USAGE_LANE=api CADENCE_USAGE_LAUNCH=1 WORKER_SESSION_LANE=api \
   CADENCE_USAGE_WORKER="$WORKER_SESSION_NAME" CADENCE_USAGE_CALLER_PID="$$" \
@@ -562,10 +500,6 @@ esac
 
 [ -z "$GRANT_ERR" ] || refuse "$GRANT_ERR"
 
-# the credit covers a print-mode call only when it is not a Claude Code session (Help Center 17154008).
-# A call launched from inside a session inherits its markers (CLAUDECODE, CLAUDE_CODE_ENTRYPOINT=cli, session
-# id, messaging token ...), which make the child identify as that session; drop every one of them.
-# CLAUDE_JOB_DIR goes too: claude adopts the name in that job's state.json, so the call would show up as the launcher.
 SESSION_UNSET=()
 for v in $(compgen -e); do
   case "$v" in CLAUDECODE|AI_AGENT|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_JOB_DIR|CLAUDE_CODE_*) SESSION_UNSET+=(-u "$v") ;; esac
@@ -573,10 +507,6 @@ done
 
 OUT="$(mktemp "${TMPDIR:-/tmp}/claude-api-out.XXXXXX")" || refuse "no scratch file"
 
-# A prompt on stdin is kept in a mode-600 scratch file (removed by the EXIT trap on every exit path) so the call reads
-# it from there and the subscription fallback can replay the same bytes. Everything above refuses before stdin is read.
-# The read is bounded by a watchdog at the call timeout on every host, as the call's own stdin read was by its watchdog,
-# and a terminal is refused (nobody types a prompt into a one-shot launcher).
 CALL_TIMEOUT_S="${HIMMEL_API_CALL_TIMEOUT_S:-3600}"
 [[ "$CALL_TIMEOUT_S" =~ ^[1-9][0-9]{0,8}$ ]] || CALL_TIMEOUT_S=3600
 if [ "$HAS_PROMPT" != 1 ]; then
@@ -585,8 +515,6 @@ if [ "$HAS_PROMPT" != 1 ]; then
   chmod 600 "$PROMPT_FILE"
   # shellcheck disable=SC2094 # the write and read handles on one file are the point
   exec 4>"$PROMPT_FILE" 5<"$PROMPT_FILE" 3<"$PROMPT_FILE" || { NO_FB="the prompt could not be kept"; refuse "could not open the stdin prompt scratch file"; }
-  # a background job gets /dev/null for stdin, so the read names fd 0; a half-read stdin cannot be replayed whole
-  # at most 8 MiB plus one byte: a longer stream is refused below, so a runaway producer cannot fill TMPDIR
   head -c 8388609 <&0 >&4 3<&- 4<&- 5<&- &
   READ_PID=$!
   ( trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM
@@ -601,25 +529,17 @@ if [ "$HAS_PROMPT" != 1 ]; then
   [ "$(wc -c <&5)" -le 8388608 ] || { NO_FB="the prompt could not be kept"; refuse "the stdin prompt is over 8 MiB"; }
   exec 5<&-
 else
-  # a closed stdin becomes /dev/null: the call then starts as it would have with an empty stdin (the idiom of scripts/lib/qmd-bounded.sh)
   { exec 3<&0; } 2>/dev/null || exec 3</dev/null
 fi
 
-# Runs a command with TERM, INT and HUP ignored. This protects only a non-node wrapper that keeps the inherited
-# SIG_IGN; real node resets the disposition at startup, so a tree cancel that lands mid-settle can still cut a node step.
 immune() { ( trap '' TERM INT HUP; exec "$@" ); }
 
-# --- reserve the full budget before spending; refusal here means no launch ---
 state() { immune node "$REPO/scripts/lib/api-credit-state.mjs" "$@"; }
 RESERVED="$(state reserve --id "$JOB_ID" --usd "$BUDGET")"
 case "$RESERVED" in *'"verdict":"PROCEED"'*) ;; *)
   refuse "reservation refused: $(printf '%s' "$RESERVED" | sed -n 's/.*"reason":"\([^"]*\)".*/\1/p'): $RESERVED" ;;
 esac
 
-# A call that dies settles its reservation (verified cost, else zero) so nothing stays reserved past it.
-# The call runs in the background so a signal reaches this shell at once: the handler stops the call before it
-# settles, and a watchdog stops it at HIMMEL_API_CALL_TIMEOUT_S, the age at which the credit-state sweep
-# releases a reservation. A launcher killed hard leaves its reservation to that sweep.
 CALL_PID=""
 WATCHDOG_PID=""
 DEAD_SETTLED=0
@@ -630,15 +550,11 @@ settle_dead() {
   state settle --id "$JOB_ID" --usd "${1:-0.000000}" --completion verified >/dev/null 2>&1 ||
     state unknown --id "$JOB_ID" >/dev/null 2>&1
 }
-# every process below a pid, deepest first
 # shellcheck disable=SC2329 # invoked from stop_call
 descendants() {
   local c
   for c in $(pgrep -P "$1" 2>/dev/null); do descendants "$c"; echo "$c"; done
 }
-# The call and its subprocesses get TERM first; any that ignore it are KILLed after five seconds
-# (the credit-state sweep holds the reservation for that grace), so none outlives its stop.
-# It returns 0 only when it saw every pid it stopped leave the process table; no call started, or a pid that stays, returns 1.
 # shellcheck disable=SC2329 # invoked from the signal trap and the watchdog below
 stop_call() {
   local i=0 all p
@@ -654,7 +570,6 @@ stop_call() {
   # shellcheck disable=SC2086
   kill -KILL $all 2>/dev/null
   wait "$CALL_PID" 2>/dev/null
-  # a pid that still answers after the KILL (a dead child its parent has not reaped, a process stuck in the kernel) is a tree not seen to end
   i=0
   while [ "$i" -lt 20 ]; do
     for p in $all; do kill -0 "$p" 2>/dev/null && break; p=""; done
@@ -665,19 +580,14 @@ stop_call() {
 }
 # shellcheck disable=SC2329 # invoked from the signal trap below
 on_signal() {
-  # a second TERM (the bounded wrapper's group kill) must not cut the settle short; the ignore is inherited by it
   trap '' TERM INT HUP
   [ -z "$WATCHDOG_PID" ] || kill "$WATCHDOG_PID" 2>/dev/null
-  # a managed attempt is reported ended only for a call this shell started and stop_call saw gone; any other stop leaves it unknown
   if stop_call; then _API_CALL_REAPED=1; fi
   settle_dead; exit 143
 }
 trap on_signal TERM INT HUP
 
-# --- launch: provider vars removed, endpoint pinned, only the key carried in ---
 CADENCE_USAGE_LANE=api fleet_launch_commit || { NO_FB=1; exit 10; }
-# The key is a prefix assignment, so it reaches env (and claude) through the environment, never an argv.
-# one-shot API-credit launch; bank gate, reservation and explicit --permission-mode above
 ANTHROPIC_API_KEY="$KEY" env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_PROFILE -u ANTHROPIC_FEDERATION_RULE_ID \
   -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_NAME -u FLEET_LAUNCH_MANIFEST -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_LANE \
   -u ANTHROPIC_ORGANIZATION_ID -u ANTHROPIC_AUTH_TOKEN -u HIMMEL_API_LANE -u HIMMEL_API_KEY_ID \
@@ -690,7 +600,6 @@ ANTHROPIC_API_KEY="$KEY" env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_PROFILE -u 
   "$CLAUDE_BIN" "${ARGS[@]}" --model "$MODEL" --permission-mode "$MODE" \
   "${TOOL_ARGS[@]}" --max-budget-usd "$BUDGET" --output-format json ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} >"$OUT" <&3 3<&- &
 CALL_PID=$!
-# the watchdog's own sleep is ended with it, so no timer outlives the call
 ( trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM
   sleep "$CALL_TIMEOUT_S" & wait $!; : >"$OUT.timeout"; stop_call ) 3<&- &
 WATCHDOG_PID=$!
@@ -698,10 +607,8 @@ wait "$CALL_PID"
 RC=$?
 _API_CALL_REAPED=1
 kill "$WATCHDOG_PID" 2>/dev/null
-# a cancel kills the call first and this shell right after: a default TERM here would end it before the settle below
 trap 'STOPPED=1' TERM INT HUP
 
-# --- settle on verified cost; a call that exited non-zero is dead and settles too; otherwise unknown ---
 COST="$(immune node "$REPO/scripts/api-lane/outcome.mjs" "$OUT")"
 if [ "$RC" -eq 0 ] && [ -n "$COST" ]; then
   DEAD_SETTLED=1
@@ -719,12 +626,9 @@ else
   state unknown --id "$JOB_ID" >/dev/null; OUTCOME=unknown
 fi
 
-# --- a credit-exhausted or key-rejected answer marks the account; later auto picks rotate to another account ---
-# Either answer exits 6 (EXIT_REJECTED), the code a looping caller treats as non-retryable: the same account would answer the same.
 EXIT_RC="$RC"
 REJECTED=""
 if [ "$RC" -ne 0 ]; then
-  # only the error envelope's own result text counts: a denial or tool output elsewhere in the JSON may quote the phrase
   REJECTED="$(immune node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const t=r&&r.is_error===true&&typeof r.result==="string"?r.result.toLowerCase():"";if(t.includes("credit balance is too low"))console.log("exhausted");else if(t.includes("invalid api key"))console.log("key_invalid")}catch{}' "$OUT" 2>/dev/null)" || REJECTED=""
 fi
 WHAT=""
@@ -747,8 +651,6 @@ elif [ "$RC" -eq 0 ] && [ "$(state key-ok 2>/dev/null)" = cleared ]; then
 fi
 [ "$RC" -ne 0 ] || state clear-exhausted >/dev/null 2>&1 || true
 
-# --- secret-free launch record (no key, no prompt) ---
-# the usage split, so cache-report.mjs can read the hit rate back; null when the result has none.
 read -r U_IN U_CREATE U_READ < <(immune node "$REPO/scripts/api-lane/usage.mjs" "$OUT") || true
 SOURCE="$(printf '%s' "$RESERVED" | sed -n 's/.*"source":"\([^"]*\)".*/\1/p')"
 {
@@ -785,11 +687,6 @@ rotate_to_next_account() {
 }
 if rotation_allowed; then rotate_to_next_account; fi
 
-# --- a failed call: alert, then the subscription fallback (never returns when it ran) ---
-# the reason is a class and a subtype only: the call's own result text may quote the prompt
-# A TERM, INT or HUP to this launcher is its caller stopping it (a --cancel TERMs the call and the launcher together,
-# and the call can end first): that is a stop, not a failure to alert on or replay. The call watchdog's own stop
-# signals only the call, so a timeout is still a failed call.
 if [ "$EXIT_RC" -ne 0 ] && [ -z "$REJECTED" ] && [ "$STOPPED" = 1 ]; then
   echo "claude-api: stopped by its caller (exit $RC); no alert, no fallback" >&2
 elif [ "$EXIT_RC" -ne 0 ]; then

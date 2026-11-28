@@ -65,9 +65,6 @@ esac
 STUB
 chmod +x "$TMP/bin/claude"
 
-# jq passthrough. With MIGRATE_CONCURRENT_WRITE=1 it simulates another registry
-# writer landing between the prune's jq read and its mv: after the prune jq (the
-# only call carrying `--arg path`) has read the registry, it adds a foreign entry.
 cat > "$TMP/bin/jq" <<'STUB'
 #!/usr/bin/env bash
 rc=0
@@ -123,7 +120,6 @@ run_case() {
 
 echo '== user plus orphan project records =='
 fixture "$GONE"
-# Multiple orphans/specs ensure one backup; the project-only key must disappear.
 jq --arg spec "$SPEC" --arg second "$SECOND_SPEC" --arg gone "$GONE/second" \
     '.plugins[$spec] += [{scope:"project",projectPath:$gone}]
      | .plugins[$second] = [{scope:"project",projectPath:$gone}]' \
@@ -234,9 +230,8 @@ else
     chmod 755 "$LOCKED"
 fi
 
-echo '== concurrent registry write during prune (HIMMEL-3040) =='
+echo '== concurrent registry write during prune =='
 fixture "$GONE"
-# Expected registry: the fixture plus the racing writer's entry, untouched by the prune.
 jq '.plugins["concurrent@writer"] = [{scope:"user"}]' "$TMP/before.json" > "$TMP/expected.json"
 export MIGRATE_CONCURRENT_WRITE=1
 rc=0

@@ -79,12 +79,6 @@ git rev-parse --git-dir >/dev/null 2>&1 || {
 git rev-parse --verify --quiet "$BASE" >/dev/null || {
     echo "classify-branches: base ref '$BASE' does not exist" >&2; exit 2; }
 
-# ---------------------------------------------------------------------------
-# Step 1 -- the PR map. ONE gh call for the whole estate, not one per branch:
-# per-branch `gh pr list --head B` over 321 branches is hundreds of round trips.
-# A branch can carry several PRs (reopened, superseded); MERGED wins over
-# everything, so we only ever upgrade a branch's recorded state to MERGED.
-# ---------------------------------------------------------------------------
 PR_STATE_FILE=$(mktemp) || { echo "classify-branches: mktemp failed" >&2; exit 2; }
 trap 'rm -f "$PR_STATE_FILE"' EXIT
 PR_SOURCE="none"
@@ -99,10 +93,6 @@ elif command -v gh >/dev/null 2>&1; then
          --jq '.[] | [.headRefName, .state] | @tsv' > "$PR_STATE_FILE" 2>/dev/null; then
         PR_SOURCE="gh"
     else
-        # Offline / no remote / not authed. Not fatal: step 2 alone still
-        # classifies correctly, it just does more work. Say so, because a
-        # silent downgrade would make the report look more authoritative
-        # than it is.
         : > "$PR_STATE_FILE"
         PR_SOURCE="unavailable (gh failed -- content comparison only)"
     fi
@@ -110,7 +100,7 @@ else
     PR_SOURCE="unavailable (no gh on PATH -- content comparison only)"
 fi
 
-pr_state_for() { # <branch> -> MERGED|CLOSED|OPEN|"" on stdout
+pr_state_for() {
     local _b="$1" _line _head _state _best=""
     while IFS=$'\t' read -r _head _state; do
         [ "$_head" = "$_b" ] || continue
@@ -120,45 +110,10 @@ pr_state_for() { # <branch> -> MERGED|CLOSED|OPEN|"" on stdout
     printf '%s' "$_best"
 }
 
-# ---------------------------------------------------------------------------
-# Step 2 -- time-free content comparison.
-#
-# For every path the branch touched relative to its merge-base with <base>:
-#
-#   added / modified -> the blob at the branch tip must appear SOMEWHERE in
-#                       <base>'s history. `git log --find-object` answers
-#                       exactly that, and is indifferent to squashing, since a
-#                       squash preserves blobs even though it destroys patch-ids.
-#   deleted          -> the path must be ABSENT at <base>'s tip. A deletion
-#                       introduces no blob, so a blob-only test would call a
-#                       never-landed deletion "landed" vacuously.
-#
-# Blob ids come from `git ls-tree`, never from hashing a working-tree file.
-# That matters: an EMPTY file and an ABSENT file both hash to e69de29…, so a
-# hash-object-based probe cannot tell "the branch added an empty file" from
-# "the path isn't there", and would misclassify the former. ls-tree prints
-# nothing at all for an absent path, which is unambiguous.
-#
-# The probe is also PATH-ANCHORED, which the first cut of this script was not,
-# and the empty file is what exposed it. e69de29… is not merely a collision
-# hazard, it is the id of EVERY empty file in the repo, so a bare
-# `--find-object=e69de29…` matched some unrelated empty file that had landed
-# and reported an unlanded branch as LANDED. The blob must appear in base AT
-# THE PATH the branch put it, not merely somewhere. The same reasoning applies
-# to any duplicated content (LICENSE copies, empty __init__.py, fixtures).
-# ---------------------------------------------------------------------------
-blob_at_path_in_base() { # <path> <blob-sha> <merge-base> -> rc 0 landed, 1 absent, 2 only before the merge-base
+blob_at_path_in_base() {
     local _path="$1" _blob="$2" _mb="$3" _tip _hit
-    # Cheap path first: base's CURRENT tree. Covers everything still present
-    # unchanged, which is the overwhelming majority, with no history walk.
     _tip=$(git ls-tree "$BASE" -- "$_path" 2>/dev/null | awk '{print $3}')
     [ -n "$_tip" ] && [ "$_tip" = "$_blob" ] && return 0
-    # Otherwise the content may have landed and then been changed again on
-    # base. Restrict --find-object with the pathspec so a same-blob hit at a
-    # DIFFERENT path cannot satisfy this path's check.
-    # Only a hit AFTER the merge-base shows this branch's work landed. A hit
-    # that predates it is content base already had and later reverted, so it
-    # says nothing about the branch (rc 2, reported UNKNOWN, not LANDED).
     _hit=$(git log "$_mb..$BASE" --find-object="$_blob" --format=%H --max-count=1 -- "$_path" 2>/dev/null)
     [ -n "$_hit" ] && return 0
     _hit=$(git log "$BASE" --find-object="$_blob" --format=%H --max-count=1 -- "$_path" 2>/dev/null)
@@ -166,7 +121,7 @@ blob_at_path_in_base() { # <path> <blob-sha> <merge-base> -> rc 0 landed, 1 abse
     return 1
 }
 
-classify_by_content() { # <branch> -> sets VERDICT + EVIDENCE
+classify_by_content() {
     local _b="$1" _mb _status _path _blob _rc _missing=0 _premb=0 _checked=0 _firstmiss="" _diff
 
     _mb=$(git merge-base "$BASE" "$_b" 2>/dev/null) || _mb=""
@@ -175,17 +130,6 @@ classify_by_content() { # <branch> -> sets VERDICT + EVIDENCE
         return 0
     fi
 
-    # --no-renames on purpose: a rename detected as a rename would hide the fact
-    # that the NEW path's blob must be findable in base. It has to be passed
-    # EXPLICITLY — diff.renames defaults to TRUE since Git 2.9, so merely not
-    # passing -M/-C does not turn detection off. Without it the walk below sees
-    # `R100<TAB>old<TAB>new`, `read -r _status _path` binds _path to the
-    # tab-joined "old<TAB>new", every ls-tree on that bogus path comes back
-    # empty, and a landed branch is misreported AHEAD.
-    # Take the diff up front and FAIL CLOSED on error. Reading it straight into
-    # the loop with stderr discarded made a failed diff indistinguishable from
-    # an empty one: _checked stayed 0 and the branch was reported LANDED, i.e.
-    # safe to delete, on no evidence at all.
     if ! _diff=$(git diff --no-renames --name-status "$_mb" "$_b" 2>/dev/null); then
         VERDICT="UNKNOWN"; EVIDENCE="git diff --name-status failed for $_b"
         return 0
@@ -196,7 +140,6 @@ classify_by_content() { # <branch> -> sets VERDICT + EVIDENCE
         _checked=$((_checked + 1))
         case "$_status" in
             D)
-                # Landed iff the path is gone at base tip.
                 if git ls-tree -r --name-only "$BASE" -- "$_path" 2>/dev/null | grep -qxF "$_path"; then
                     _missing=$((_missing + 1))
                     [ -z "$_firstmiss" ] && _firstmiss="deletion of '$_path' not in $BASE"
@@ -205,8 +148,6 @@ classify_by_content() { # <branch> -> sets VERDICT + EVIDENCE
             *)
                 _blob=$(git ls-tree "$_b" -- "$_path" 2>/dev/null | awk '{print $3}')
                 if [ -z "$_blob" ]; then
-                    # Touched but absent at the tip -- treat as indeterminate
-                    # rather than guessing.
                     _missing=$((_missing + 1))
                     [ -z "$_firstmiss" ] && _firstmiss="could not read blob for '$_path'"
                 else
@@ -233,11 +174,7 @@ classify_by_content() { # <branch> -> sets VERDICT + EVIDENCE
     fi
 }
 
-# ---------------------------------------------------------------------------
-# Report
-# ---------------------------------------------------------------------------
 BASE_TIP=$(git rev-parse --short "$BASE" 2>/dev/null)
-# --base may be a full ref (refs/heads/main); the loop compares short names.
 BASE_SHORT=$(git rev-parse --abbrev-ref "$BASE" 2>/dev/null) || BASE_SHORT="$BASE"
 echo "# classify-branches: base=$BASE ($BASE_TIP)  pr-data=$PR_SOURCE"
 echo "# REPORT ONLY -- no branch is modified or deleted."
@@ -250,7 +187,6 @@ while IFS= read -r branch; do
     [ "$branch" = "$BASE" ] || [ "$branch" = "$BASE_SHORT" ] && continue
     if [ -n "$PATTERN" ]; then
         # shellcheck disable=SC2254  # --pattern is DOCUMENTED as a glob; quoting
-        # it would turn 'feat/*' into a literal and match nothing.
         case "$branch" in $PATTERN) ;; *) continue ;; esac
     fi
 

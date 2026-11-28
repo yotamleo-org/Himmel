@@ -3,7 +3,7 @@
   var svg = document.getElementById('graph'); if (!svg) return;
   document.documentElement.classList.add('js');
   var reduce = false;
-  try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { /* old browser */ }
+  try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { }
   function txt(el) { return el ? el.textContent.replace(/\s+/g, ' ').trim() : ''; }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function each(list, f) { Array.prototype.forEach.call(list, f); }
@@ -156,7 +156,6 @@
     });
   });
 
-  /* run a change through the graph, only when asked */
   var btn = gl1.querySelector('.gplay');
   function stopPlay() {
     playing = false; run++;
@@ -203,7 +202,6 @@
     btn.addEventListener('click', function () { if (playing) { stopPlay(); return; } btn.setAttribute('aria-pressed', 'true'); btn.textContent = '■ Stop'; play(); });
   }
 
-  /* a link to a step (#gn-build) opens that step */
   function fromHash() {
     var id = decodeURIComponent(location.hash.slice(1));
     if (!/^gn-/.test(id) || !document.getElementById(id) || (current && current.id === id)) return;
@@ -224,7 +222,7 @@
   }
   tb.addEventListener('click', function () {
     mode = mode === 'auto' ? 'light' : mode === 'light' ? 'dark' : 'auto';
-    try { localStorage.setItem('himmel-guide-theme', mode); } catch (e) { /* private window */ }
+    try { localStorage.setItem('himmel-guide-theme', mode); } catch (e) { }
     apply();
   });
   apply();

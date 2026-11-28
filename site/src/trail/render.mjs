@@ -176,7 +176,6 @@ const PAGES = [
       CORE_N: String(coreN),
       FLOWS_SVG: read('docs/assets/flows.svg').trimEnd(),
     },
-    // A link to a part of the trail that now lives on another page goes there.
     script: [
       '<script>',
       "var h = location.hash;",
@@ -213,7 +212,7 @@ for (const p of PAGES) {
   });
   if (process.argv.includes('--check')) {
     let current = '';
-    try { current = read(p.out); } catch { /* missing page counts as stale */ }
+    try { current = read(p.out); } catch { }
     if (current !== html) {
       console.error(`${p.out} is stale: run node site/src/trail/render.mjs`);
       stale = true;

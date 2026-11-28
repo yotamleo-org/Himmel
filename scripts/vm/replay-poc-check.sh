@@ -47,12 +47,10 @@ SUT="$REPO/scripts/lib/claude-headless.sh"
 now_ms() { local n; n="$(date +%s%N 2>/dev/null)"; case "$n" in *N|"") echo "$(date +%s)000" ;; *) echo $((n / 1000000)) ;; esac; }
 t0="$(now_ms)"
 
-# --- Launch -------------------------------------------------------------------
 W="$(tmpdir)" || exit 1
 trap 'rm -rf "$W"' EXIT
 ARTIFACT="$W/artifact.txt"
 PROMPT="$W/prompt.txt"
-# A relative artifact name keeps the prompt, and so the key, identical on every run.
 cat > "$PROMPT" <<'EOF'
 Run exactly this and nothing else: write the single line OK to the file
 artifact.txt in the current directory (create it if it does not exist), then
@@ -60,7 +58,6 @@ stop. Do not ask questions.
 EOF
 KEY="$(replay_key "$MODEL" "$PROMPT" "$SUT")" || exit 1
 
-# --- Doctor (read-only) -------------------------------------------------------
 recorded=no
 replay_valid "$CACHE" "$KEY" && recorded=yes
 need_model=yes
@@ -74,7 +71,6 @@ if [ "$need_model" = yes ] && [ "$HIMMEL_REPLAY_MODE" != replay-only ]; then
 fi
 echo "replay-poc-check: doctor ok (key ${KEY:0:12}, recorded=$recorded, model call needed=$need_model)"
 
-# --- Drive --------------------------------------------------------------------
 # shellcheck disable=SC2329  # invoked indirectly by replay_run
 record_cmd() {
   HIMMEL_REGISTRY_DIR="$W/registry" bash "$SUT" \
@@ -85,7 +81,6 @@ record_cmd() {
 replay_run "$CACHE" "$KEY" "$ARTIFACT" -- record_cmd
 drive_rc=$?
 
-# --- Evidence -----------------------------------------------------------------
 t1="$(now_ms)"
 content="$(cat "$ARTIFACT" 2>/dev/null)"
 ok=false
@@ -100,7 +95,6 @@ if ! { mkdir -p "$EVIDENCE" && jq -n --arg key "$KEY" --arg mode "${REPLAY_MODE_
 fi
 echo "replay-poc-check: mode=${REPLAY_MODE_USED:-none} model_calls=${REPLAY_MODEL_CALLS:-0} wall_ms=$((t1 - t0)) ok=$ok (evidence: $EVIDENCE/last.json)"
 
-# --- Cleanup: the EXIT trap removes $W ----------------------------------------
 [ "$drive_rc" -eq 4 ] && exit 4
 [ "$ok" = true ] || exit 1
 exit 0

@@ -2,8 +2,6 @@ import { createBitbucketCloudClient } from '@coderabbitai/bitbucket/cloud';
 import { authHeader, BASE_URL } from './env.js';
 import { repoRef, type RepoRef } from './remote.js';
 
-// openapi-fetch result shape (it never throws on HTTP errors — it returns
-// { data } on 2xx and { error } otherwise, with the raw Response either way).
 interface OFResult<T> {
   data?: T;
   error?: unknown;
@@ -17,13 +15,6 @@ const baseBackoffMs = (): number => {
 };
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-// Typed error so callers (e.g. the merge command) can branch on status + body
-// without re-parsing strings. Carries the parsed Bitbucket error body. NOTE:
-// `status` is usually the real HTTP status, but a couple of paths pack a
-// synthetic sentinel into it — 0 = malformed body (no numeric id), 202 = merge
-// queued but never converged to MERGED. Callers branching on status (the
-// 400-conflict and 404-issues-disabled cases today) should treat unknown values
-// as generic failures.
 export class BitbucketHttpError extends Error {
   constructor(
     message: string,
@@ -45,14 +36,10 @@ export function client(): ReturnType<typeof createBitbucketCloudClient> {
   return _client;
 }
 
-// Reset memoized client — test-only seam so env/auth changes between cases
-// take effect.
 export function _resetClient(): void {
   _client = null;
 }
 
-// Retry policy (spec §5.2): never retry 4xx (deterministic); MAY retry
-// 5xx/429 with backoff, respecting Retry-After, capped at MAX_ATTEMPTS.
 async function withRetry<T>(thunk: () => Promise<OFResult<T>>): Promise<OFResult<T>> {
   let attempt = 0;
   for (;;) {
@@ -77,8 +64,6 @@ function fail(verb: string, res: OFResult<unknown>): never {
     res.error,
   );
 }
-
-// ── normalized return shapes (the `gh --json` analogue) ──────────────────────
 
 export interface UserInfo {
   nickname?: string;
@@ -107,11 +92,6 @@ export interface IssueInfo {
   title: string;
   url: string | null;
 }
-
-// ── ingestion read shapes (luna-ingest) ──────────────────────────
-// Richer than the action-verb shapes above: these feed the luna-ingest note
-// synthesis (the `gh api repos/<o>/<r>` / issue / PR analogue). Bitbucket Cloud
-// has no stars or topics, so those github-only inputs are simply absent.
 
 export interface RepoIngestInfo {
   workspace: string;
@@ -153,8 +133,6 @@ export interface IssueIngestInfo {
   updated_on: string | null;
 }
 
-// ── verbs ────────────────────────────────────────────────────────────────
-
 export async function getUser(): Promise<UserInfo> {
   const res = (await withRetry(() => client().GET('/user', {}))) as OFResult<UserInfo>;
   if (!res.response.ok) fail('user', res);
@@ -178,13 +156,6 @@ export async function getRepo(): Promise<RepoInfo> {
   };
 }
 
-// README is fetched with a RAW fetch (not the typed openapi-fetch client): the
-// `src/{commit}/{path}` endpoint returns raw file *text*, but the client defaults
-// to `Accept: application/json` + json-parse, which would throw on markdown. A
-// 404 (no README on that branch) is the common case — return null and let the
-// caller record "README: missing", mirroring the github luna-ingest path. Any
-// other non-ok is also non-fatal (README is enrichment, not the note itself) but
-// gets a stderr warning so the failure is not silent.
 async function fetchReadme(
   workspace: string,
   repoSlug: string,
@@ -199,9 +170,6 @@ async function fetchReadme(
     );
     return null;
   }
-  // A raw README is text/* (Content-Type derived from the .md extension). A 200
-  // with a JSON body is not a file — it is an error envelope / auth interstitial.
-  // Don't ingest that as README content; treat it as missing.
   const contentType = res.headers.get('content-type') ?? '';
   if (contentType.includes('application/json')) {
     process.stderr.write(
@@ -212,9 +180,6 @@ async function fetchReadme(
   return await res.text();
 }
 
-// repo get — GET .../{ws}/{repo} (+ README via fetchReadme). The luna-ingest
-// source-fetch analogue. `ref` overrides the origin-derived repoRef so the verb
-// can target an arbitrary URL-named repo.
 export async function getRepoForIngest(ref?: RepoRef): Promise<RepoIngestInfo> {
   const { workspace, repoSlug } = ref ?? repoRef();
   const res = (await withRetry(() =>
@@ -245,19 +210,12 @@ export async function getRepoForIngest(ref?: RepoRef): Promise<RepoIngestInfo> {
     default_branch: defaultBranch,
     url: d.links?.html?.href ?? null,
     updated_on: d.updated_on ?? null,
-    // Preserve "unknown" rather than collapsing an absent field to a (wrong-
-    // direction) `false`/public — mirror the nullable convention of the rest of
-    // this shape.
     is_private: typeof d.is_private === 'boolean' ? d.is_private : null,
     readme,
   };
 }
 
-// pr get <id> — GET .../pullrequests/{id}. Detailed read (the action-verb
-// PrInfo above is intentionally lean); feeds the luna-ingest PR note.
 export async function getPr(id: number, ref?: RepoRef): Promise<PrIngestInfo> {
-  // Guard a non-numeric arg BEFORE the request — `id: NaN` would otherwise build
-  // `/pullrequests/NaN` and surface as a confusing server-side 404.
   if (!Number.isInteger(id)) {
     throw new BitbucketHttpError(`bitbucket: pr get requires a numeric id, got: ${id}`, 0, null);
   }
@@ -292,14 +250,7 @@ export async function getPr(id: number, ref?: RepoRef): Promise<PrIngestInfo> {
   };
 }
 
-// issue get <id> — GET .../issues/{id}. A 404 (issue tracker disabled OR issue
-// gone) surfaces as a 404 BitbucketHttpError so the command layer can map it to
-// exit 3, reusing the `issue create` issues-disabled graceful-degrade contract.
 export async function getIssue(id: number, ref?: RepoRef): Promise<IssueIngestInfo> {
-  // Guard a non-numeric arg BEFORE the request: `id: NaN` → `/issues/NaN` → a
-  // server 404, which the 404 branch below would misread as "tracker disabled"
-  // and map to exit 3. A status-0 error instead falls through to a plain input
-  // error (exit 1), keeping exit 3 reserved for the genuine tracker-off case.
   if (!Number.isInteger(id)) {
     throw new BitbucketHttpError(`bitbucket: issue get requires a numeric id, got: ${id}`, 0, null);
   }
@@ -376,9 +327,6 @@ export async function createPr(opts: {
   return prInfo(res.data ?? {});
 }
 
-// Bitbucket Cloud has no PATCH for the PR body — updating a PR is a PUT to the
-// pullrequest resource, and the API REQUIRES `title` in the body (a bare
-// description update 400s). So this verb takes BOTH a title and a body.
 export async function editPr(id: number, opts: { title: string; body: string }): Promise<PrInfo> {
   const { workspace, repoSlug } = repoRef();
   const res = (await withRetry(() =>
@@ -394,8 +342,6 @@ export async function editPr(id: number, opts: { title: string; body: string }):
   return prInfo(res.data ?? {});
 }
 
-// Sentinel for the "PR has merge conflicts" case — the verified BB signal is a
-// 400 on the merge endpoint (spec §5.1), atomic (nothing merged).
 export const CONFLICT = 'conflict';
 
 export async function mergePr(
@@ -414,7 +360,6 @@ export async function mergePr(
   )) as OFResult<Record<string, unknown>>;
 
   if (res.response.status === 400) {
-    // 400 = merge conflict (or other client error). Nothing was merged.
     throw new BitbucketHttpError(
       `bitbucket: pr merge ${id} failed: ${conflictMessage(res.error)}`,
       400,
@@ -423,9 +368,6 @@ export async function mergePr(
   }
   if (!res.response.ok) fail('pr merge', res);
 
-  // Async note (spec §5.1): merges may be queued. Poll until MERGED, and treat
-  // any non-MERGED terminal state as a failure — never report an incomplete
-  // merge as success (the whole point of the §5.1 atomic-signal handling).
   const d = res.data ?? {};
   let state = String(d.state ?? '');
   if (state !== 'MERGED') {
@@ -438,8 +380,6 @@ export async function mergePr(
       res.error ?? null,
     );
   }
-  // Past the guard, state is necessarily 'MERGED' — return the literal so the
-  // signature's MERGED-only invariant holds at the type level too.
   return { id, state: 'MERGED' };
 }
 
@@ -486,7 +426,6 @@ export async function listPrs(opts: {
     for (const v of page.values ?? []) out.push(prInfo(v));
     if (!page.next) break;
     if (pages >= PAGE_CAP) {
-      // Never let a hit page-cap masquerade as a complete list (silent truncation).
       process.stderr.write(
         `bitbucket: pr list truncated at ${PAGE_CAP} pages — results may be incomplete\n`,
       );
@@ -497,8 +436,6 @@ export async function listPrs(opts: {
       headers: { Accept: 'application/json', Authorization: authHeader() },
     });
     if (!next.ok) {
-      // A mid-pagination failure must not silently return a partial list as if
-      // it were the whole set (would undercount merged PRs in clean-garden).
       throw new BitbucketHttpError(
         `bitbucket: pr list pagination failed on page ${pages + 1}: HTTP ${next.status}`,
         next.status,
@@ -519,13 +456,6 @@ function issueInfo(d: Record<string, unknown>): IssueInfo {
   return { id, title: String(d.title ?? ''), url: links?.html?.href ?? null };
 }
 
-// Create an issue (POST .../issues). Spec §5.2: the issue tracker is OFF by
-// default on Bitbucket repos, and the POST then returns a *404* (verified —
-// not 403). 404 is deterministic, so withRetry never retries it; we surface it
-// as a 404 BitbucketHttpError so the caller (file-deferred-issues) can degrade
-// gracefully ("issues disabled → skip + warn") rather than erroring the CR flow.
-// `kind` is the Bitbucket issue kind (bug|enhancement|proposal|task); GitHub
-// labels have no Bitbucket equivalent, so the seam's `label` arg is github-only.
 export async function createIssue(opts: {
   title: string;
   body: string;
@@ -553,14 +483,6 @@ export async function createIssue(opts: {
   return issueInfo(res.data ?? {});
 }
 
-// ── PR review threads (spec §5.3) ────────────────────────────────────────────
-// Bitbucket Cloud has NO GraphQL, so the GitHub reviewThreads abstraction is
-// rebuilt over the flat comment model. A *thread* is a top-level INLINE comment
-// (file/line-anchored, `parent` absent); its id is the thread id. Replies carry
-// `parent.id`; general (non-inline) PR comments and deleted comments are not
-// review threads and are skipped. This shape mirrors what the plugin's
-// thread-cache writer consumes from the GitHub GraphQL nodes.
-
 export interface ReviewThread {
   id: number;
   path: string | null;
@@ -570,10 +492,6 @@ export interface ReviewThread {
   body: string;
 }
 
-// `pr comments` payload. Wrapping the array lets the stdout consumer
-// (the himmel-gh plugin's bitbucket-threads backend) see when the list was capped
-// at PAGE_CAP pages — a bare array can't carry that signal, so a truncated list
-// would otherwise masquerade as complete. `pages` = total pages fetched.
 export interface PrCommentsResult {
   threads: ReviewThread[];
   truncated: boolean;
@@ -591,7 +509,6 @@ function threadFromComment(d: Record<string, unknown>): ReviewThread {
   return {
     id,
     path: inline?.path ?? null,
-    // Bitbucket anchors inline comments on `to` (new side) or `from` (old side).
     line: inline?.to ?? inline?.from ?? null,
     isResolved: Boolean(d.resolution),
     author: user?.nickname ?? user?.account_id ?? null,
@@ -599,10 +516,6 @@ function threadFromComment(d: Record<string, unknown>): ReviewThread {
   };
 }
 
-// list: GET .../pullrequests/{id}/comments — paginated, same next-link + PAGE_CAP
-// pattern as listPrs. Returns one ReviewThread per top-level inline comment,
-// wrapped with a `truncated` flag so a page-capped list is not
-// mistaken for a complete one by the stdout consumer.
 export async function listPrComments(prId: number): Promise<PrCommentsResult> {
   const { workspace, repoSlug } = repoRef();
   const out: ReviewThread[] = [];
@@ -633,8 +546,6 @@ export async function listPrComments(prId: number): Promise<PrCommentsResult> {
     }
     if (!page.next) break;
     if (pages >= PAGE_CAP) {
-      // Never let a hit page-cap masquerade as a complete list (silent truncation).
-      // The stderr warning stays for humans; `truncated` carries it on stdout too.
       truncated = true;
       process.stderr.write(
         `bitbucket: pr comments truncated at ${PAGE_CAP} pages — results may be incomplete\n`,
@@ -646,8 +557,6 @@ export async function listPrComments(prId: number): Promise<PrCommentsResult> {
       headers: { Accept: 'application/json', Authorization: authHeader() },
     });
     if (!next.ok) {
-      // A mid-pagination failure must not silently return a partial list (would
-      // hide unresolved threads from the CR loop).
       throw new BitbucketHttpError(
         `bitbucket: pr comments pagination failed on page ${pages + 1}: HTTP ${next.status}`,
         next.status,
@@ -736,7 +645,6 @@ export async function listPrStatuses(prId: number): Promise<PrStatusesResult> {
   return { statuses: out, truncated, pages: pages + 1 };
 }
 
-// reply: POST .../comments with `{ content.raw, parent.id }` (the §5.3 mutate).
 export async function replyPrComment(
   prId: number,
   parentId: number,
@@ -753,8 +661,6 @@ export async function replyPrComment(
   return threadFromComment(res.data ?? {});
 }
 
-// resolve: POST .../comments/{cid}/resolve. A 404 (comment/PR gone) flows through
-// the generic fail() as a BitbucketHttpError; withRetry never retries any 4xx.
 export async function resolvePrComment(prId: number, commentId: number): Promise<void> {
   const { workspace, repoSlug } = repoRef();
   const res = (await withRetry(() =>

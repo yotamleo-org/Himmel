@@ -34,28 +34,13 @@ Idempotent. Exit 0 on success/skip, non-zero only on bad input.
 
 import sys
 
-# Every tool reaches the guard. hermes fullmatches this against the
-# tool name and pre_tool_call is its ONLY blocking event, so any tool the pattern
-# missed was never judged at all — the old hand-listed pattern left execute_code,
-# delegate_task, browser_*, skill_manage, process_manage, cronjob_manage and
-# send_message outside every fence, and carried four terms (delete_file,
-# remove_file, move_file, rename_file) that are no tool's name (they are
-# skill_manage's action values). A hand-list re-rots on the next hermes release;
-# `.*` fails closed instead, and parity_guard.py decides per tool — an
-# unclassified tool is refused there. test-hook-inventory.sh checks the installed
-# registry against this matcher and the guard's classes.
 MATCHER = ".*"
 
-# The one matcher every earlier release wired (parity_guard's first commit through
-# the all-tools matcher). A profile already on parity_guard keeps whatever matcher it was
-# wired with, so `ensure` rewrites exactly this value to MATCHER — nothing else:
-# a matcher an operator chose is theirs.
 LEGACY_MATCHER = ("write_file|patch|read_file|search_files|terminal|"
                   "delete_file|remove_file|move_file|rename_file|mcp__.*")
 
 
 def _hook_body(interp: str, guard: str) -> str:
-    # the pre_tool_call sub-block, 2-space indented (no top-level `hooks:` line)
     return (
         "  pre_tool_call:\n"
         f"  - matcher: {MATCHER}\n"
@@ -66,7 +51,6 @@ def _hook_body(interp: str, guard: str) -> str:
 
 
 def _list_item(interp: str, guard: str) -> str:
-    # a single pre_tool_call list entry (for appending to an existing list)
     return (
         f"  - matcher: {MATCHER}\n"
         f"    command: '\"{interp}\" \"{guard}\"'\n"
@@ -75,13 +59,6 @@ def _list_item(interp: str, guard: str) -> str:
     )
 
 
-# The end-side members that make sense on hermes. refresh-where-are-we-on-end
-# leaves the next session's ledger current; telegram-session-end is the
-# operator-reaching relay. Both are enqueue-and-exit through the
-# Stop queue, so neither does real work inside the hook's timeout. Deliberately
-# NOT here: end-session-wiki (self-guards off on Windows and its config path is
-# Claude-scoped), jira-nudge-on-end (its window is a Claude session's commits)
-# and session-run-hook.ts (the census is Claude-scoped).
 END_MEMBERS = (
     "scripts/hooks/refresh-where-are-we-on-end.sh",
     "scripts/hooks/telegram-session-end.sh",
@@ -97,17 +74,10 @@ def _end_body(node: str, repo: str) -> str:
     System32 WSL-stub trap). --lifecycle marks the chain ADVISORY: every member
     runs, stderr is forwarded, and the chain always exits 0, so an end hook can
     never colour a hermes teardown."""
-    # Forward slashes throughout the repo half: hermes splits the command with
-    # posix shlex, where a backslash inside double quotes is only special before
-    # a quote or another backslash — survivable, but not worth relying on. The
-    # interpreter path is left exactly as the installer resolved it.
     repo = repo.replace("\\", "/").rstrip("/")
     launcher = f"{repo}/scripts/hooks/run-hook-with-bash.js"
     members = " ".join(f'"{repo}/{m}"' for m in END_MEMBERS)
     command = f'"{node}" "{launcher}" --chain --lifecycle {members}'
-    # A YAML single-quoted scalar escapes an apostrophe by doubling it. An
-    # interpreter or checkout path containing one (a Windows profile named
-    # O'Brien) would otherwise close the scalar early and yield invalid YAML.
     command = command.replace("'", "''")
     return (
         "  on_session_finalize:\n"
@@ -160,15 +130,12 @@ def do_add(cfg_path: str, guard: str, interp: str) -> None:
             start = i
             break
     if start is None:
-        # no `hooks:` key at all -> append a whole canonical block
         if lines and not lines[-1].endswith("\n"):
             lines[-1] += "\n"
         new = lines + [canonical_block(interp, guard)]
     elif lines[start].strip() in ("hooks: {}", "hooks:{}"):
-        # empty inline hooks -> replace with the canonical block
         new = lines[:start] + [canonical_block(interp, guard)] + lines[start + 1:]
     else:
-        # a populated hooks block: find its extent (until the next top-level key)
         end = len(lines)
         for j in range(start + 1, len(lines)):
             if lines[j].strip() and not lines[j][:1].isspace():
@@ -180,11 +147,8 @@ def do_add(cfg_path: str, guard: str, interp: str) -> None:
                 ptc = k
                 break
         if ptc is not None:
-            # a pre_tool_call list exists (non-guard entries) -> prepend our item
             new = lines[:ptc + 1] + [_list_item(interp, guard)] + lines[ptc + 1:]
         else:
-            # hooks present but no pre_tool_call -> insert the sub-block, keeping
-            # the other hook types (e.g. post_tool_call) untouched
             new = lines[:start + 1] + [_hook_body(interp, guard)] + lines[start + 1:]
     with open(cfg_path, "w", encoding="utf-8", newline="\n") as f:
         f.writelines(new)
@@ -209,7 +173,6 @@ def migrate_matcher(cfg_path: str) -> None:
     for i, ln in enumerate(lines):
         if ln.lstrip() != old:
             continue
-        # the entry's own keys: up to the next list item or the end of the block
         j = i + 1
         while j < len(lines) and (_insignificant(lines[j]) or (
                 not lines[j].lstrip().startswith("- ") and lines[j][:1].isspace())):
@@ -254,8 +217,6 @@ def migrate_fail_closed(cfg_path: str) -> None:
         if not (hooks and event_pre and stripped.startswith("- ")):
             i += 1
             continue
-        # the entry: this list item plus its deeper-indented keys
-        # a blank or comment line inside the entry does not end it
         key_indent = indent + 2
         j = end = i + 1
         while j < len(lines) and (_insignificant(lines[j])

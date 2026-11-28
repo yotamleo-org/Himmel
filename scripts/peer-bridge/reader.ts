@@ -26,7 +26,6 @@ export type ReaderDeps = {
 const OUTPUT_CAP = 4096;
 export const OTHER_READS_PER_DAY = 15;
 
-// Runs per UTC day, in total and per kind, kept in one 0600 file.
 export class ReaderLedger {
   private state: { day: string; total: number; kinds: Record<string, number> };
   constructor(private file: string, private caps: ReaderCaps, private clock: () => number = Date.now) {
@@ -54,7 +53,6 @@ export class ReaderLedger {
 
 const nullDigest = (reason: string): Digest => ({ route: null, summary: null, asks: [], reason });
 
-// Only what `claude -p` needs to find its login. No bridge token, no TELEGRAM_*, no other secrets.
 const ENV_KEEP = /^(PATH|HOME|USER|LOGNAME|LANG|LC_[A-Z_]+|TMPDIR|TERM|SHELL|XDG_[A-Z_]+|CLAUDE_CONFIG_DIR|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL)$/;
 function childEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && ENV_KEEP.test(k)));
@@ -124,7 +122,6 @@ function spawnReader(input: string, cwd: string, mcp: string, env: NodeJS.Proces
   return new Promise(resolve => {
     const child = procHooks.spawn("claude", argv, { cwd, env, detached: true, stdio: ["pipe", "pipe", "ignore"] });
     let out = "", size = 0, reason: string | null = null, done = false;
-    // The child leads its own process group, so one kill reaches everything it started.
     const killGroup = () => { try { process.kill(-child.pid!, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch {} } };
     const finish = (d: Digest) => { if (done) return; done = true; clearTimeout(timer); resolve(d); };
     const timer = setTimeout(() => { reason = "timeout"; killGroup(); }, timeoutMs);

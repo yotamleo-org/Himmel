@@ -66,7 +66,6 @@ export function appendRecords(ledgerPath, records, opts = {}) {
  * @returns {object[]} the records to keep, in file order
  */
 export function compactRecords(records) {
-  // fold()'s own order: stable by ts, so a tie keeps file order.
   const order = records.map((_, i) => i).filter((i) => validateRecord(records[i]).ok)
     .sort((a, b) => (records[a].ts < records[b].ts ? -1 : records[a].ts > records[b].ts ? 1 : 0));
   const keep = new Set();
@@ -74,7 +73,7 @@ export function compactRecords(records) {
   for (const i of order) {
     if (!seenFirst.has(records[i].key)) { seenFirst.add(records[i].key); keep.add(i); }
   }
-  const covered = new Map(); // [key, source, kind] -> fields a later record already writes
+  const covered = new Map();
   const seenLast = new Set();
   for (let n = order.length - 1; n >= 0; n--) {
     const r = records[order[n]];
@@ -104,7 +103,7 @@ export function compactLedger(ledgerPath, opts = {}) {
   const lock = acquireLock(ledgerPath, opts);
   const tmp = ledgerPath + '.compact.tmp';
   try {
-    const records = readRecords(ledgerPath); // throws on a malformed line
+    const records = readRecords(ledgerPath);
     const kept = compactRecords(records);
     const dropped = records.length - kept.length;
     if (dropped === 0) return { kept: kept.length, dropped };
@@ -115,13 +114,13 @@ export function compactLedger(ledgerPath, opts = {}) {
       throw new Error('compact: refused, the compacted ledger would fold differently');
     }
     writeFileSync(tmp, kept.map((r) => JSON.stringify(r) + '\n').join(''));
-    chmodSync(tmp, statSync(ledgerPath).mode & 0o7777); // the new file keeps the ledger's own mode
+    chmodSync(tmp, statSync(ledgerPath).mode & 0o7777);
     try { unlinkSync(ledgerPath + '.pre-compact'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     linkSync(ledgerPath, ledgerPath + '.pre-compact');
     renameSync(tmp, ledgerPath);
     return { kept: kept.length, dropped };
   } finally {
-    try { unlinkSync(tmp); } catch { /* already renamed or never written */ }
+    try { unlinkSync(tmp); } catch { }
     lock.release();
   }
 }

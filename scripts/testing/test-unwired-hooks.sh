@@ -17,7 +17,6 @@ pass=0; fail=0
 ok() { echo "  PASS  $1"; pass=$((pass+1)); }
 no() { echo "  FAIL  $1"; fail=$((fail+1)); }
 
-# mk <name>: a minimal fixture repo with one wired hook (wired-hook.sh).
 mk() {
   local d="$T/$1"
   mkdir -p "$d/scripts/hooks" "$d/scripts/testing" "$d/.claude"
@@ -83,9 +82,7 @@ al="$REPO/scripts/testing/unwired-hooks-allowlist.txt"
 n=0; for b in bus-deliver-hook.sh bus-deliver-sessionstart.sh; do grep -q "^$b|" "$al" && n=$((n+1)); done
 [ "$n" -eq 0 ] && grep -q "^bus-deliver-run.js|" "$al" && ok "A2 the two wired bus-deliver hooks are off the allowlist; bus-deliver-run.js stays listed" || no "A2 bus-deliver allowlist entries: hooks listed $n/2, run.js not listed"
 cfg="$REPO/.pre-commit-config.yaml"
-# stage_of <hook id>: the stages line of that local hook (the first `stages:` after its `- id:` and before the next id)
 stage_of() { awk -v id="$1" '$0 ~ "^ *- id: " id "$" {on=1; next} on && /^ *- id: / {exit} on && /stages:/ {print; exit}' "$cfg"; }
-# merge-on-green runs this suite in a minimal fixture repo with no holds.py and a stub pre-commit config: the rows below apply only where holds.py ships
 if [ -f "$REPO/scripts/handover/chief-kit/holds.py" ]; then
 case "$(stage_of write-hold-commit)" in *'[pre-commit]'*) ok "A3 write-hold-commit is a pre-commit hook" ;; *) no "A3 write-hold-commit is not wired at pre-commit" ;; esac
 case "$(stage_of write-hold-push)" in *'[pre-push]'*) ok "A4 write-hold-push is a pre-push hook" ;; *) no "A4 write-hold-push is not wired at pre-push" ;; esac

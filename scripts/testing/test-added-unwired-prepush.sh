@@ -13,12 +13,11 @@ CHECK="$HERE/check-added-unwired.sh"
 T="$(mktemp -d "${TMPDIR:-/tmp}/added-unwired-prepush.XXXXXX")" || exit 1
 [ -d "$T" ] || exit 1
 trap 'rm -rf "$T"' EXIT
-unset PRE_COMMIT_TO_REF  # a pre-push run names a real-repo commit the fixture lacks
+unset PRE_COMMIT_TO_REF
 pass=0; fail=0
 ok() { echo "  PASS  $1"; pass=$((pass+1)); }
 no() { echo "  FAIL  $1"; fail=$((fail+1)); }
 
-# The command the gate really runs: read out of the committed pre-commit config.
 ENTRY=$(awk '/^ *- id: added-unwired-check$/ {f=1; next} f && /^ *- id:/ {exit} f && /entry:/ {sub(/^ *entry: */, ""); print; exit}' "$REPO/.pre-commit-config.yaml")
 STAGE=$(awk '/^ *- id: added-unwired-check$/ {f=1; next} f && /^ *- id:/ {exit} f && /stages:/ {print; exit}' "$REPO/.pre-commit-config.yaml")
 
@@ -27,7 +26,6 @@ echo "== P config =="
 case "$STAGE" in *"[pre-push]"*) ok "P2 the entry runs at pre-push only" ;; *) no "P2 stage is not pre-push: $STAGE" ;; esac
 case "$ENTRY" in *"check-added-unwired.sh --branch-diff") ok "P3 the entry runs the shared check in branch-diff mode" ;; *) no "P3 entry is: $ENTRY" ;; esac
 
-# Fixture repo: main holds the runner the check reads; a branch adds a script.
 R="$T/repo"
 mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/scripts/ci" "$R/scripts/handover" "$R/scripts/tools"
 cp "$CHECK" "$R/scripts/testing/check-added-unwired.sh"
@@ -79,8 +77,6 @@ rc=0; out=$(cd "$R" && PRE_COMMIT_TO_REF=feat/z eval "$ENTRY" 2>&1) || rc=$?
   && ok "B7 a path with a space reaches the check as one argument" || no "B7 (rc=$rc): $out"
 git -C "$R" checkout -q main || exit 1
 
-# A bun test file under a directory CI runs through scripts/ci/run-bun-tests.sh is wired;
-# a directory no workflow names is not (the wrapper replaced the literal `bun test` step).
 git -C "$R" checkout -q -b feat/w main || exit 1
 mkdir -p "$R/.github/workflows" "$R/scripts/wired/tests" "$R/scripts/loose/tests"
 printf 'jobs:\n  b:\n    steps:\n      - run: bash scripts/ci/run-bun-tests.sh scripts/wired scripts/wired --dots\n' > "$R/.github/workflows/ci.yml"
@@ -97,7 +93,6 @@ rc=0; out=$(cd "$R" && eval "$ENTRY" 2>&1) || rc=$?
   && ok "B9 control: a bun test under a dir no workflow names is still unwired" || no "B9 (rc=$rc): $out"
 git -C "$R" checkout -q main || exit 1
 
-# run-bun-tests.sh takes its first argument as the suite label and forwards the rest to bun test.
 git -C "$R" checkout -q -b feat/v main || exit 1
 mkdir -p "$R/.github/workflows" "$R/scripts/decoy/tests" "$R/scripts/real/tests"
 printf 'jobs:\n  b:\n    steps:\n      - run: bash scripts/ci/run-bun-tests.sh scripts/decoy scripts/real --dots\n' > "$R/.github/workflows/ci.yml"

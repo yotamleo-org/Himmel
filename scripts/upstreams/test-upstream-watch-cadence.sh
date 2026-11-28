@@ -38,7 +38,6 @@ assert_has() {
   esac
 }
 
-# Stub himmel root carrying exactly the payload file require_payload checks for.
 make_root() {
   local root
   root=$(mktemp -d "${TMPDIR:-/tmp}/upstream-watch-cadence-test-root.XXXXXX")
@@ -48,11 +47,6 @@ make_root() {
   printf '%s' "$root"
 }
 
-# Fake crontab — same shape as test-drift-fix-cadence.sh's: `-l` prints the
-# stored tab (rc 1 + "no crontab" when absent, the trusted-empty signature);
-# `-` installs from stdin. $state/install_fail fails ONLY the install path,
-# leaving `-l` working, so cron_arm's publish-then-install ordering can be exercised without also tripping the
-# fail-closed cron_read guard.
 make_fake_crontab() {
   local state="$1" f="$1/crontab"
   cat > "$f" <<'FAKE'
@@ -75,11 +69,6 @@ FAKE
   printf '%s' "$f"
 }
 
-# make_anchor <state> — a stub `.env`-bearing anchor for HANDOVER_DIR
-# resolution: symlinks the REAL scripts/lib/load-dotenv.sh (a
-# static utility, never mutated by this suite) so go_resolve_root's `.env`
-# read works, then points its .env at an external scratch handover dir —
-# never inside $state/root, the stub payload cd's into.
 make_anchor() {
   local state="$1" anchor="$1/anchor"
   mkdir -p "$anchor/scripts/lib" "$state/external-handover"
@@ -88,11 +77,6 @@ make_anchor() {
   printf '%s' "$anchor"
 }
 
-# make_bare_anchor <state> — a real (git-init'd) anchor with NO .env and a
-# pre-existing <anchor>/handovers, for the RED case: no external
-# HANDOVER_DIR is configured anywhere, so resolution must fall through to
-# the Mode A inline stub and the cadence script must refuse to arm rather
-# than silently bake that stub in.
 make_bare_anchor() {
   local state="$1" anchor="$1/anchor-bare"
   mkdir -p "$anchor/scripts/lib" "$anchor/handovers"
@@ -108,8 +92,6 @@ new_scratch_posix() {
   printf '%s' "$state"
 }
 
-# Pin scheduler, runner, registry, provenance and HANDOVER_DIR to scratch.
-# HANDOVER_DIR resolution uses a scratch external anchor — see make_anchor.
 run_cadence_posix() {
   local state="$1"; shift
   local anchor; anchor=$(make_anchor "$state")
@@ -125,10 +107,6 @@ run_cadence_posix() {
     bash "$CADENCE" "$@"
 }
 
-# run_cadence_posix_anchor <state> <anchor> <args...> — like run_cadence_posix
-# but with an EXPLICIT anchor (e.g. make_bare_anchor's no-`.env` stub), for
-# exercising HANDOVER_DIR resolution itself rather than the default
-# always-succeeds anchor above.
 run_cadence_posix_anchor() {
   local state="$1" anchor="$2"; shift 2
   ( cd "$anchor" && env -u HANDOVER_DIR \
@@ -155,13 +133,11 @@ for platform in windows msys cygwin win32 MINGW64_NT; do
   assert_has "$out" "unsupported platform" "$platform is rejected at the platform gate"
 done
 
-# Validate inputs before the platform gate, even on an unsupported host.
 echo "== test: bad --time rejected =="
 out=$(UPSTREAMWATCH_PLATFORM=windows bash "$CADENCE" arm --time nonsense 2>&1); rc=$?
 if [ "$rc" -eq 1 ]; then pass "bad --time (rc=1)"; else fail "bad --time — expected rc=1 got rc=$rc; output: $out"; fi
 assert_has "$out" "--time must be HH:MM" "bad --time: rejected for the right reason"
 
-# POSIX arm/disarm and publish-before-install ordering.
 echo "== test: POSIX arm =="
 pstate=$(new_scratch_posix); proot=$(make_root); mv "$proot" "$pstate/root"
 out=$(run_cadence_posix "$pstate" arm 2>&1); rc=$?
@@ -182,14 +158,10 @@ if registry_has_task "$pstate/observability.json"; then
 else
   fail "posix arm: HIMMEL-UpstreamWatch missing from scratch registry"
 fi
-# The arm records a `job register` row so uninstall can remove this line.
 jobs=$(HIMMEL_PROVENANCE_DIR="$pstate/provenance" bash -c '. "$1/lib/provenance.sh" && . "$1/lib/provenance-read.sh" && prov_read_load >/dev/null && prov_read_units --kind job | jq -r ".unit + \" ours=\" + (.ours|tostring) + \" scheduler=\" + .fields.scheduler"' _ "$SCRIPT_DIR/..")
 assert_has "$jobs" "HIMMEL-UpstreamWatch ours=true scheduler=cron" "posix arm: recorded the cron job row (ours, cron)"
 
-# The runner goes through the shared emitter. Fire it against a
-# stub payload + stub cadence-alert.sh: rc 2 (watch failure) pages, rc 0 and
-# rc 10 (delta found, handled) clear, and rc 10 still exits 0 for cron.
-echo "== test: POSIX runner alerts on failure, clears on success (HIMMEL-4286) =="
+echo "== test: POSIX runner alerts on failure, clears on success =="
 . "$SCRIPT_DIR/../lib/cadence-runner-exec.sh"
 for want in 2 0 10; do
   escr="$pstate/exec-$want"
@@ -220,9 +192,6 @@ cp "$pstate/tab.single" "$pstate/tab"
 assert_rc 3 "posix dedup: re-arm without --force" run_cadence_posix "$pstate" arm
 
 echo "== test: POSIX arm publish-before-install ordering (round-3 fix) =="
-# install_fail makes ONLY the crontab install step fail; the runner must
-# already be published by the time that happens (publish-first ordering),
-# and the fire time change proves this later arm attempt actually ran.
 pstate2=$(new_scratch_posix); proot2=$(make_root); mv "$proot2" "$pstate2/root"
 touch "$pstate2/install_fail"
 out=$(run_cadence_posix "$pstate2" arm 2>&1); rc=$?
@@ -270,10 +239,6 @@ else
   pass "posix dry-run arm: no cron entry installed"
 fi
 
-# --- HANDOVER_DIR resolution — a cron-fired shell has no
-# interactive/login env, so the generated runner must bake in an external
-# HANDOVER_DIR at arm time rather than let the payload's own handover_root()
-# fall back to <repo>/handovers at fire time.
 echo "== test: POSIX arm refuses when no external HANDOVER_DIR resolves =="
 pstate4=$(new_scratch_posix); proot4=$(make_root); mv "$proot4" "$pstate4/root"
 bare4=$(make_bare_anchor "$pstate4")
@@ -303,11 +268,6 @@ case "$runner_body" in
   *) pass "posix arm with handover: never references the inline <repo>/handovers stub" ;;
 esac
 
-# The generated runner's shebang is `#!/bin/sh`, but the value it
-# bakes HANDOVER_DIR in with was `printf '%q'` — a bash-only escaping that can
-# emit `$'...'` ANSI-C quoting a stricter /bin/sh does not reliably parse the
-# same way bash does. Prove it round-trips byte-exact under `sh` for a value
-# containing a single quote, a space, a `$` and a control byte (see below).
 make_capture_root() {
   local capture="$1" root
   root=$(mktemp -d "${TMPDIR:-/tmp}/upstream-watch-cadence-test-root.XXXXXX")
@@ -321,11 +281,6 @@ CAPEOF
   printf '%s' "$root"
 }
 
-# run_cadence_posix_handover <state> <handover> <anchor> <args...> — like
-# run_cadence_posix_anchor but with a LIVE HANDOVER_DIR env var (go_resolve_root
-# priority 1: a live HANDOVER_DIR outside the harness wins unchanged), so the
-# nasty value below reaches the runner intact without going through the
-# anchor's `.env` file at all.
 run_cadence_posix_handover() {
   local state="$1" handover="$2" anchor="$3"; shift 3
   ( cd "$anchor" && HANDOVER_DIR="$handover" \
@@ -343,10 +298,6 @@ echo "== test: POSIX generated runner exports a quote/space/\$/control-byte HAND
 pstate6=$(new_scratch_posix)
 capture6="$pstate6/captured-handover"
 proot6=$(make_capture_root "$capture6"); mv "$proot6" "$pstate6/root"
-# \x1b (ESC): bash's `printf %q` emits the bash-only `\E` escape for this byte
-# inside its `$'...'` output, which dash's ANSI-C-quote parser does not
-# recognize and passes through as the literal two bytes `\E` instead of ESC —
-# the concrete, verified corruption `%q` risks on a stricter /bin/sh.
 nasty_leaf=$'it\'s $weird\x1bdir'
 nasty_dir="$pstate6/handover-parent/$nasty_leaf"
 mkdir -p "$nasty_dir"
@@ -365,16 +316,6 @@ else
   fail "posix arm with nasty handover: $SH_BIN exported a corrupted HANDOVER_DIR"
 fi
 
-# posix_sh_quote wraps its `sed`
-# output through `$(...)`, which strips ALL trailing newlines from command
-# substitution — a HANDOVER_DIR ending in a newline byte would silently lose
-# it before being quoted. This must be a UNIT test of posix_sh_quote itself,
-# not a full `cron_arm` round-trip like the case above: resolve_watch_
-# handover_dir() (this same file) and go_resolve_root() (scripts/lib/
-# go-gate.sh, out of this ticket's scope) each capture their result through
-# their OWN `$(...)`, so a trailing newline is already gone from
-# $handover_dir before posix_sh_quote ever sees it — no arm-level test could
-# ever go green on this byte, fixed or not.
 echo "== test: posix_sh_quote preserves a trailing-newline value =="
 quote_fn=$(mktemp -t upstream-watch-cadence-posix-sh-quote.XXXXXX)
 sed -n '/^posix_sh_quote() {/,/^}/p' "$CADENCE" > "$quote_fn"

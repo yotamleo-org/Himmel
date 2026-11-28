@@ -23,16 +23,12 @@ const { CADENCES, INITIATIVE_WORKERS, DOCTOR_OWNER } = require(path.join(here, '
 const { loadBundles, matches, UNSORTED } = require(path.join(here, '..', 'himmelctl', 'lib', 'feed-bundles.js'));
 
 const TABLE_REL = 'scripts/himmelctl/lib/feed-bundles.json';
-// `emit` after line start, whitespace, ';' or ')' (many emits sit in case arms)
 const EMIT_RE = /(?:^|[\s;)])emit\s+"?\$?\w+"?\s+(C\d+-[a-z0-9-]+)/gm;
 
 function readJson(root, rel) {
   return JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8'));
 }
 
-// Every row id the feed can emit, per the registries under `root`; `anchors`
-// is the smaller of the manifest item count and the doctor emit count (0 =
-// nothing to lint).
 export function enumerateIds(root) {
   const ids = new Set();
   const items = readJson(root, 'scripts/install/manifest.json').items || [];
@@ -66,7 +62,6 @@ export function lint(root) {
     return [`cannot enumerate row ids under ${root}: ${e.message}`];
   }
   const { ids, anchors } = found;
-  // An empty manifest or a doctor with no emits would pass vacuously.
   if (anchors === 0) {
     return [`no manifest items or doctor checks found under ${root}: nothing to lint, refusing to pass vacuously`];
   }
@@ -79,7 +74,7 @@ export function lint(root) {
   }
   const used = new Set();
   for (const id of [...ids].sort()) {
-    const hit = []; // one bundle id per matching entry
+    const hit = [];
     for (const b of bundles) {
       for (const e of b.rows) {
         if (!matches(e, id)) continue;

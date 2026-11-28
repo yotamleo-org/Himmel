@@ -10,7 +10,7 @@ import { currentSigningKey, publicKeyOf, verify } from "./sign";
 
 export type OutCtx = {
   peer: Peer | undefined;
-  kind: string;                 // question | status | info | answer, or a template name
+  kind: string;
   isRoot: boolean;
   isTemplate: boolean;
   tainted?: boolean;
@@ -44,7 +44,6 @@ function matrixAllows(ctx: Pick<OutCtx, "matrix">, corpus: Corpus | "peer-jobs" 
 }
 
 const URL_RE = /https?:\/\/[^\s<>"')\]]+/gi;
-// `/seg` not preceded by `:`, `/` or an alphanumeric, a drive path, or `~/`.
 const PATH_RE = /(?<![:/A-Za-z0-9])\/[A-Za-z0-9._~@-]|[A-Za-z]:[\\/]|~\//;
 const ENV_FILE_RE = /(?<![A-Za-z0-9])[A-Za-z0-9_.-]*\.env(?![A-Za-z0-9_])/;
 const AUTHORITY: RegExp[] = [
@@ -153,7 +152,6 @@ async function secretShapes(text: string, ctx: Pick<OutCtx, "himmelRoot" | "allo
   const inClaude = ctx.claudecode ?? Boolean(process.env.CLAUDECODE);
   const waiver = ctx.allowShape === shape && precision === "low" && ctx.tty === true && !inClaude && !ctx.tainted;
   if (!waiver) return refuse("secret-shape", shape);
-  // The key-block check is the last shape, so a waived low shape cannot hide one.
   return PEM_RE.test(text) ? refuse("secret-shape", "pem") : { ok: true };
 }
 

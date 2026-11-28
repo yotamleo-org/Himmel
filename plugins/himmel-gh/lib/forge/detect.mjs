@@ -20,8 +20,6 @@
 import { projectModeForge } from '../../../../scripts/lib/project-mode.mjs';
 
 export function detectForge(cwd = process.cwd(), env = process.env) {
-  // FORGE comes from the caller's env (the test seam); git runs with the
-  // process env, as the origin read always did.
   const o = { cwd, env: { ...process.env, FORGE: env.FORGE || '' } };
   let f;
   try {

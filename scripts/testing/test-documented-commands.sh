@@ -49,17 +49,10 @@ MANIFEST="${DOCCMD_MANIFEST:-$HERE/documented-commands.tsv}"
 ONLY="${DOCCMD_ONLY:-}"
 SETTINGS="$SRC/.claude/settings.json"
 LAUNCHER="$SRC/scripts/hooks/run-hook-with-bash.js"
-# One row costs one node launch plus the chain; a hung member must fail the row.
 ROW_TIMEOUT="${DOCCMD_ROW_TIMEOUT:-120}"
-# The 5.5 KB F08 row costs block-write-into-main-checkout.sh 2.3 s idle but
-# 16.4 s on a loaded runner, past the launcher's scaled 16372 ms window (run
-# 40441105007). Pinned for the TEST launcher only, under its 55 s entry-safe
-# deadline; the live hook keeps its default and still denies on overrun.
 ROW_MEMBER_TIMEOUT_MS="${DOCCMD_MEMBER_TIMEOUT_MS:-45000}"
 MEMBER_TIMEOUT_MS=$ROW_MEMBER_TIMEOUT_MS
 
-# A suite run from inside a git hook inherits GIT_DIR/GIT_INDEX_FILE, which
-# would point every fixture git call at the outer repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
 # shellcheck source=../lib/timeout-bin.sh
@@ -74,7 +67,6 @@ command -v node >/dev/null 2>&1 || { echo "FAIL fixture: node not found"; exit 1
 [ -f "$LAUNCHER" ] || { echo "FAIL fixture: no launcher at $LAUNCHER"; exit 1; }
 [ "${1:-}" = "--keys" ] || [ -f "$MANIFEST" ] || { echo "FAIL fixture: no manifest at $MANIFEST"; exit 1; }
 
-# ---- the docs whose fenced shell the lint covers, and the --keys authoring mode ---
 LINT_DOCS=(
     docs/handover/worker-preface.md
     docs/handover/worker-preface-claudex.md
@@ -85,11 +77,6 @@ LINT_DOCS=(
 )
 while IFS= read -r f; do LINT_DOCS+=("${f#"$SRC/"}"); done < <(ls "$SRC"/scripts/cr/pr-check-ref/*.md 2>/dev/null)
 
-# fence_keys <file> -- one line per ```bash/sh/shell/zsh fence: the first
-# command line (comments skipped, whitespace-collapsed, a trailing backslash
-# dropped), a space, `#` and the cksum of the whole fence with its comment and
-# blank lines removed. The checksum is what makes a changed fence demand a
-# fresh look at its row. Bare fences are command OUTPUT, never steps.
 fence_keys() {
     awk '
         /^[ \t]*```/ {
@@ -110,7 +97,6 @@ fence_keys() {
     done
 }
 
-# --keys prints `doc<TAB>key` for every fence, for authoring manifest rows.
 if [ "${1:-}" = "--keys" ]; then
     for doc in "${LINT_DOCS[@]}"; do
         [ -f "$SRC/$doc" ] || continue
@@ -120,10 +106,6 @@ if [ "${1:-}" = "--keys" ]; then
 fi
 
 
-# ---- chain members, read from settings so a new member is covered unasked ----
-# Every PreToolUse entry on the Bash matcher that launches a --chain; the
-# `if run-node.sh … else node …` command carries the member list twice, so only
-# the first branch is read.
 MEMBERS=()
 while IFS= read -r m; do
     [ -n "$m" ] && MEMBERS+=("$m")
@@ -135,7 +117,6 @@ SB="$(mktemp -d "${TMPDIR:-/tmp}/doccmd.XXXXXX")" || { echo "FAIL fixture: mktem
 trap 'rm -rf "$SB"' EXIT
 SB="$(cd "$SB" && pwd -P)"
 
-# ---- fixture: origin, primary clone (the anchor), linked worktree ------------
 g() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main -c commit.gpgsign=false "$@"; }
 ORIGIN="$SB/fx/origin"
 ANCHOR="$SB/fx/himmel"
@@ -159,9 +140,7 @@ SCRATCH="$SB/scratch.txt"
 printf 'VERDICT [codex-1] = disproved\n' > "$SCRATCH"
 mkdir -p "$WT/scripts/cr"
 
-# ---- the chain, one row at a time ---------------------------------------------
-# Echoes DENY, ask or ALLOW on stdout and the deny reason on $SB/reason.
-chain_verdict() { # chain_verdict <cwd> <command>
+chain_verdict() {
     local cwd=$1 cmd=$2 args=() m rc dec
     for m in "${MEMBERS[@]}"; do args+=("$WT/$m"); done
     jq -n --arg c "$cmd" --arg cwd "$cwd" \
@@ -190,7 +169,7 @@ chain_verdict() { # chain_verdict <cwd> <command>
     fi
 }
 
-cwd_for() { # cwd_for <kind>
+cwd_for() {
     case $1 in
         wt) echo "$WT" ;;
         anchor) echo "$ANCHOR" ;;
@@ -199,7 +178,7 @@ cwd_for() { # cwd_for <kind>
     esac
 }
 
-subst() { # subst <text> -- fixture tokens and the newline marker
+subst() {
     local t=$1
     t=${t//@ANCHOR@/$ANCHOR}
     t=${t//@WT@/$WT}
@@ -251,7 +230,6 @@ done < "$MANIFEST"
 [ "$ROWS" -gt 0 ] || fail "manifest has no rows"
 [ -z "$ONLY" ] || [ "$RAN" -gt 0 ] || fail "DOCCMD_ONLY=$ONLY matched no row that runs"
 
-# ---- lint: every shell fence in the documented-command docs has a row ---------
 if [ -n "$ONLY" ]; then
     [ "$FAILED" -eq 0 ] && { echo "OK documented commands: rows matching $ONLY pass (lint skipped)"; exit 0; }
     echo "FAILED: $FAILED"
@@ -278,18 +256,12 @@ for doc in "${LINT_DOCS[@]}"; do
 done
 pass "lint: $FENCES fenced shell steps checked against $ROWS rows"
 
-# every manifest key still names a fence in its doc (a stale row hides a drift)
 while IFS=$'\t' read -r doc key; do
     [ -f "$SRC/$doc" ] || { fail "lint: a row names $doc, which does not exist"; continue; }
     doc_keys=$(fence_keys "$SRC/$doc")
     grep -F -x -q -- "$key" <<< "$doc_keys" || fail "lint: a row's fence is gone from $doc: $key"
 done < "$KEYS_FILE"
 
-# ---- the launcher's fail-closed deny still bites under the test's wider window ----
-# A slowed must-run member (here: the window squeezed to the launcher's 500 ms
-# floor, which the 5.5 KB F08 scanner cannot meet) must still DENY, so widening
-# the row window above never turns an overrun into an allow. The scanner runs
-# alone so no earlier member can time out first and satisfy the assertion.
 if grep -q '^F08	' "$MANIFEST"; then
     f08_cwd=$(cwd_for wt)
     f08_cmd=$(subst "$(awk -F'\t' '$1 == "F08" { print $6 }' "$MANIFEST")")

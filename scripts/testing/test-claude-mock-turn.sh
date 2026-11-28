@@ -47,17 +47,11 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/claude-mock-turn.XXXXXX") || exit 1
 MOCK_PID=""
 trap '[ -n "$MOCK_PID" ] && kill "$MOCK_PID" 2>/dev/null; rm -rf "$WORK"' EXIT
 
-# jsq <file> <js-expression over `d`> — print the expression's value; no pipeline.
 jsq() { node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=eval(process.argv[2]);process.stdout.write(String(v))' "$1" "$2" 2>/dev/null; }
-# jsonl_q <file> <js-expression over `rows`>
 jsonl_q() { node -e 'const rows=require("fs").readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).map(l=>JSON.parse(l));const v=eval(process.argv[2]);process.stdout.write(String(v))' "$1" "$2" 2>/dev/null; }
-# M2 ordering: the turn-0 reply is the FIRST /v1/messages request and the turn-1 reply the SECOND,
-# so an unexpected request in between cannot pass (shared with the RED control in U5).
 M2_ORDER='const m=rows.filter(r=>r.path==="/v1/messages");m.length>=2&&m[0].turn===0&&m[1].turn===1'
-# rc_is_zero <file> — the recorded exit status is exactly 0 (shared with the RED control in U6).
 rc_is_zero() { [ "$(cat "$1" 2>/dev/null)" = 0 ]; }
 
-# ---- U: the mock alone, on the host loopback (it binds 127.0.0.1 only) ----
 echo "== U mock-anthropic alone =="
 UPORT="$WORK/u.port"; ULOG="$WORK/u.log"
 node "$MOCK" --fixture "$FIX/bash-roundtrip.json" --port-file "$UPORT" --log "$ULOG" &
@@ -82,7 +76,6 @@ if [ "$CT" = '200 {"input_tokens":1}' ]; then pass "U2 count_tokens answers"; el
 NF=$(node -e 'fetch(process.argv[1]+"/v1/nope",{method:"GET"}).then(r=>process.stdout.write(String(r.status)))' "$BASE" 2>/dev/null)
 if [ "$NF" = 404 ] && [ "$(jsonl_q "$ULOG" 'rows.some(r=>r.path==="/v1/nope"&&r.status===404)')" = true ]; then pass "U3 unknown path: 404 and logged"; else fail "U3 404/log (status=$NF)"; fi
 kill "$MOCK_PID" 2>/dev/null; MOCK_PID=""
-# U5/U6 RED controls: the turn assertions' own expressions against synthetic input.
 printf '%s\n' '{"path":"/v1/messages","turn":0}' '{"path":"/v1/messages","turn":1}' >"$WORK/order-ok.log"
 printf '%s\n' '{"path":"/v1/messages","turn":0}' '{"path":"/v1/messages","turn":null}' '{"path":"/v1/messages","turn":1}' >"$WORK/order-extra.log"
 if [ "$(jsonl_q "$WORK/order-ok.log" "$M2_ORDER")" = true ] && [ "$(jsonl_q "$WORK/order-extra.log" "$M2_ORDER")" = false ]; then
@@ -93,11 +86,10 @@ if rc_is_zero "$WORK/rc-ok" && ! rc_is_zero "$WORK/rc-bad" && ! rc_is_zero "$WOR
   pass "U6 H rc check passes 0 and fails a nonzero or missing rc"
 else fail "U6 H rc check is vacuous or wrong"; fi
 
-# ---- N: the ANTHROPIC_* strip seam ----
 echo "== N native-auth-pin test seam =="
 # shellcheck source=scripts/lib/native-auth-pin.sh
 # shellcheck disable=SC2030,SC2031  # each case runs in its own subshell on purpose
-n_run() { # n_run <base-url> [iso] — what survives native_auth_pin_env with the seam on; iso = inside a loopback-only netns
+n_run() {
   local pre=()
   [ "${2:-}" = iso ] && pre=(unshare -rn)
   # shellcheck disable=SC2016  # $1/${…} expand in the inner shell on purpose
@@ -114,14 +106,13 @@ if fakekey_sandbox_available; then
     pass "R3 seam does not keep a non-loopback base URL"
   else fail "R3 seam kept a real host: $(n_run https://api.anthropic.com iso)"; fi
 else skip "N1/R3 need unshare -rn (the seam is honoured only in a loopback-only netns)"; fi
-# R4 (F1): the seam variable alone must not keep the key. With any real NIC present it is ignored.
 if [ "$(tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ' | grep -vc '^lo$')" -gt 0 ]; then
   if [ "$(n_run http://127.0.0.1:4242)" = "url=unset key=unset model=unset bedrock=unset" ]; then
     pass "R4 seam ignored when a non-loopback interface exists (base URL and key still stripped)"
   else fail "R4 seam honoured on a networked host: $(n_run http://127.0.0.1:4242)"; fi
 else skip "R4 host has only lo (nothing to refuse on)"; fi
 # shellcheck disable=SC2031
-n_default() { # the pin with NO seam variable, loopback URL exported (a prefix assignment would revert after the call and prove nothing)
+n_default() {
   ( . "$REPO/scripts/lib/native-auth-pin.sh"
     export ANTHROPIC_BASE_URL=http://127.0.0.1:1 ANTHROPIC_API_KEY=k
     native_auth_pin_env
@@ -131,7 +122,6 @@ if [ "$(n_default)" = unset/unset ]; then
   pass "N1 without the seam variable the pin strips everything (unchanged default)"
 else fail "N1 default strip regressed"; fi
 
-# ---- the real turn ----
 command -v claude >/dev/null 2>&1 || { echo "SKIP: no claude CLI on PATH (turn cases not run)"; [ "$failures" = 0 ] && exit 77; exit 1; }
 if ! fakekey_sandbox_available; then
   echo "FAIL: unshare -rn with loopback is unavailable here, and the harness refuses to run unsandboxed."
@@ -173,17 +163,10 @@ mrc=$(cat "$WORK/turn/rc" 2>/dev/null)
 if [[ "$mrc" =~ ^[0-9]+$ ]] && [ "$mrc" != 124 ]; then pass "M4 run ended before the timeout"; else fail "M4 timeout/no rc ($mrc)"; fi
 
 echo "== H claude-headless.sh end to end: seam + fake bank, zero spend =="
-# The real chokepoint wrapper runs claude against the mock. bank-preflight is NOT
-# edited or stubbed: its own cache/ledger/fleet seams are pointed at hermetic
-# files (a PROCEED cache for a synthetic account), the same way
-# scripts/lib/test-claude-headless.sh does. ANTHROPIC_DEFAULT_SONNET_MODEL is a canary the pin
-# must still strip; the base URL + key survive only through the loopback seam.
 if command -v jq >/dev/null 2>&1; then
   H="$WORK/h"; mkdir -p "$H/home" "$H/cfg" "$H/wt" "$H/reg" "$H/slots"
   printf '%s' '{"oauthAccount":{"accountUuid":"uuid-mock-turn-test"}}' >"$H/home/.claude.json"
   printf '#!/usr/bin/env bash\ntrue\n' >"$H/no-fleet-ps.sh"; chmod +x "$H/no-fleet-ps.sh"
-  # CLAUDE_CODE_* in the process env is a Claude Code marker: with a seam set and no claude ancestor
-  # (CI), bank-preflight's guard refuses. Claude reads these from its own settings env.
   printf '%s' '{"env":{"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1","CLAUDE_CODE_MAX_RETRIES":"0"}}' >"$H/cfg/settings.json"
   node -e '
 const art=process.argv[1];
@@ -201,13 +184,12 @@ node "$MOCK" --fixture "$H/fixture.json" --port-file "$H/port" --log "$H/mock.lo
 i=0; while [ ! -s "$H/port" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
 [ -s "$H/port" ] || { kill "$m" 2>/dev/null; exit 97; }
 ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$H/port")"; export ANTHROPIC_BASE_URL
-printf 'say hi' | bash "$REPO/scripts/lib/claude-headless.sh" --role mock-turn --model sonnet --ticket HIMMEL-4411 \
+printf 'say hi' | bash "$REPO/scripts/lib/claude-headless.sh" --role mock-turn --model sonnet --ticket ACME-4411 \
   --worktree "$H/wt" --artifact "$H/wt/artifact.txt" --permission-mode default --max-turns 4 \
   --allowed-tools 'Bash' >"$H/headless.out" 2>"$H/headless.err"
 echo $? >"$H/headless.rc"
 kill "$m" 2>/dev/null; wait "$m" 2>/dev/null
 HEOF
-  # mock-backed — fake key, loopback-only netns, zero spend; bank-preflight faked through its own cache seams
   env -i PATH="$(dirname "$(command -v claude)"):$(dirname "$(command -v node)"):/usr/local/bin:/usr/bin:/bin" \
     HOME="$H/home" CLAUDE_CONFIG_DIR="$H/cfg" REPO="$REPO" MOCK="$MOCK" H="$H" \
     ANTHROPIC_API_KEY="$FAKEKEY_KEY" ANTHROPIC_DEFAULT_SONNET_MODEL=canary-model-must-be-stripped \
@@ -217,8 +199,6 @@ HEOF
     FLEET_PS_CMD="$H/no-fleet-ps.sh" \
     unshare -rn timeout 60 sh "$H/run.sh" >"$H/outer.out" 2>&1 # gnu-ok: unshare -rn is Linux-only, so this whole case is
   if grepq "$H/outer.out" "cannot read the claude session's cwd" || grepq "$H/headless.err" "cannot read the claude session's cwd"; then
-    # Run from inside a Claude Code session, bank-preflight's seam guard walks to
-    # the session and cannot read its cwd across the user namespace. CI has no claude ancestor.
     skip "H run from inside a Claude Code session: bank-preflight's seam guard refuses across the netns (runs in CI, or detached from the session)"
   else
   if [ "$(cat "$H/wt/artifact.txt" 2>/dev/null)" = headless-ok ]; then pass "H1 wrapper run on the mock completed the Bash tool call (artifact written)"; else fail "H1 no artifact ($(head -c 300 "$H/headless.err" 2>/dev/null) $(head -c 300 "$H/outer.out" 2>/dev/null))"; fi

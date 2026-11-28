@@ -129,7 +129,6 @@ test("readCodexBank widens to the whole file when the newest tail has no rate_li
   const lines = [rolloutLine({ primary: { used_percent: 70.0, window_minutes: 10080, resets_at: future } })];
   while (lines.join("\n").length < 300 * 1024) lines.push(filler);
   writeRollout(sessions, "13", "rollout-2026-07-13T11-00-00-big.jsonl", lines);
-  // an older file with a DIFFERENT value must NOT win over the widened newest file
   writeRollout(sessions, "12", "rollout-2026-07-12T11-00-00-old.jsonl", [
     rolloutLine({ primary: { used_percent: 10.0, window_minutes: 10080, resets_at: future } }),
   ]);

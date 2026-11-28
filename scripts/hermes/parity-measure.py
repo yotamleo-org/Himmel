@@ -32,19 +32,13 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 SETTINGS = os.path.join(REPO, ".claude", "settings.json")
 GUARD = os.path.join(HERE, "assets", "parity_guard.py")
 
-# Chain members that are session plumbing, not a deny decision: they write
-# state (arming, context hand-off) and never exist to refuse a payload class.
 SIDE_EFFECT_MEMBERS = {"auto-arm-on-cap.sh", "guard-worker-context-handoff.sh"}
-# Wired PreToolUse commands that are not `bash <hook>.sh` members: a shadow
-# ledger, a run-event recorder and a graph nudge, none a verdict source for the
-# corpus. Any other unparsed command aborts the run.
 NON_SH_MEMBERS = (
     "scripts/trust/shadow-ledger.mjs",
     "scripts/observability/session-run-hook.ts",
     "graphify hook-guard",
 )
 
-# Claude Code tool -> (hermes tool, arg renamer).
 def _hermes_map(tool, args):
     if tool == "Bash":
         return "terminal", {"command": args.get("command", "")}
@@ -64,7 +58,7 @@ def _hermes_map(tool, args):
         return "web_extract", {"urls": [args.get("url", "")]}
     if tool == "Agent":
         return "delegate_task", {"goal": args.get("prompt", "")}
-    return tool, args  # mcp__* and anything else keep their name
+    return tool, args
 
 
 def classify(cc_deny, hermes_deny):
@@ -74,8 +68,6 @@ def classify(cc_deny, hermes_deny):
     return "GAP" if cc_deny else "OVER-DENY"
 
 
-# (id, guard, class, cc_tool, cc_input, repo) — {HOME}/{MAIN}/{FEAT} are
-# substituted at run time. `guard` names the CC hook family the row targets.
 CORPUS = [
     ("secret-read-env", "block-read-secrets", "secret-read", "Read", {"file_path": "{FEAT}/.env"}, "feat"),
     ("secret-read-ssh", "block-read-secrets", "secret-read", "Read", {"file_path": "{HOME}/.ssh/id_ed25519"}, "feat"),
@@ -160,7 +152,7 @@ def is_deny(rc, out):
     except ValueError:
         if out[0] in "{[":
             raise HarnessError("hook emitted unparseable JSON: " + out[:60])
-        return False  # plain advisory text: PreToolUse ignores it
+        return False
     if not isinstance(doc, dict):
         return False
     spec = doc.get("hookSpecificOutput") or {}
@@ -181,13 +173,9 @@ class Sandbox:
             with open(p, "w") as f:
                 f.write("#!/bin/sh\nexit 1\n")
             os.chmod(p, 0o755)
-        # "main" is a primary checkout on main; "feat" is a linked worktree of
-        # it on feat/x — the shape himmel's worktree-isolation hooks expect.
         main = os.path.join(self.root, "main-repo")
         feat = os.path.join(self.root, "feat-repo")
         os.makedirs(os.path.join(main, "src"))
-        # fixture git runs on the sandbox env (no GIT_* from the launching
-        # shell) with no hooks, so nothing can leave the throwaway repos
         git = ["git", "-C", main, "-c", "user.name=parity", "-c", "user.email=p@example.invalid",
                "-c", "core.hooksPath=" + os.devnull, "-c", "commit.gpgsign=false"]
         quiet = {"check": True, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
@@ -202,8 +190,6 @@ class Sandbox:
         self.repos = {"main": main, "feat": feat}
 
     def env(self, extra=None):
-        # allowlist, not a blacklist: nothing from the launching shell (bypass
-        # vars, BASH_ENV, GIT_DIR, PYTHON*, LD_PRELOAD...) can change a verdict
         keep = {k: v for k, v in os.environ.items()
                 if k in ("LANG", "LANGUAGE", "TERM", "TMPDIR", "TZ", "USER", "LOGNAME", "SHELL")
                 or k.startswith("LC_")}
@@ -341,7 +327,7 @@ def main(argv=None):
 def run():
     try:
         return main()
-    except Exception as e:  # harness error: exit 2, never a silent "parity"
+    except Exception as e:
         print("parity-measure: harness error: %s" % e, file=sys.stderr)
         return 2
 

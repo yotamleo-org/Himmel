@@ -19,11 +19,8 @@ mkdir -p "$CLAUDE_CONFIG_DIR"
 
 fail() { echo "FAIL: $1"; exit 1; }
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
-# A negated grep reads a grep error (rc 2) as "no match"; only
-# rc 1 is a genuine no-match.
 nogrep() { local _rc=0; grep -q "$@" || _rc=$?; [ "$_rc" -eq 1 ]; }
 
-# The station case: obsidian-skills / openai-codex registered under another source.
 cat > "$TMP/template.json" <<'JSON'
 {
   "extraKnownMarketplaces": {
@@ -44,8 +41,6 @@ cat > "$CLAUDE_CONFIG_DIR/settings.json" <<'JSON'
 }
 JSON
 
-# Stub `claude` behaves like the real CLI: add fails when the name is already
-# registered under a different source (here: any add for the three names).
 STUB_DIR="$TMP/bin"; mkdir -p "$STUB_DIR"
 cat > "$STUB_DIR/claude" <<'STUB'
 #!/usr/bin/env bash
@@ -74,7 +69,6 @@ nogrep "marketplace registration failed" <<< "$out" || fail "still reports a reg
 nogrep "marketplace add" "$STUB_LOG" || fail "must not call marketplace add for a drifted entry"
 echo "ok: source mismatch reports DRIFT with both sources + remedy and exits 0"
 
-# The same string under a different source type is still drift.
 cat > "$CLAUDE_CONFIG_DIR/settings.json" <<'JSON'
 { "extraKnownMarketplaces": { "obsidian-skills": { "source": { "source": "directory", "path": "kepano/obsidian-skills" } } } }
 JSON
@@ -89,7 +83,6 @@ grepq "$out" "DRIFT: marketplace 'obsidian-skills'" || fail "same string, differ
 nogrep "marketplace add" "$STUB_LOG" || fail "must not call marketplace add for a type-drifted entry"
 echo "ok: same source string under a different source type reports DRIFT"
 
-# A matching entry still goes through `marketplace add` (idempotent path).
 cat > "$CLAUDE_CONFIG_DIR/settings.json" <<'JSON'
 { "extraKnownMarketplaces": { "obsidian-skills": { "source": { "source": "url", "url": "https://github.com/kepano/obsidian-skills.git" } } } }
 JSON
