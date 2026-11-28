@@ -35,12 +35,14 @@ notice_check() {
     {
       line = $0
       while (line != "") {
+        op = index(line, "<task-notification>")
+        cl = index(line, "</task-notification>")
         if (!inb) {
-          op = index(line, "<task-notification>")
           if (!op) break
           inb = 1; id = 0; of = 0; line = substr(line, op + 19)
+          continue
         }
-        cl = index(line, "</task-notification>")
+        if (op && (!cl || op < cl)) { bad = 1; id = 0; of = 0; line = substr(line, op + 19); continue }
         seg = cl ? substr(line, 1, cl - 1) : line
         if (seg ~ /<tool-use-id>[^<]+<\/tool-use-id>/) id = 1
         if (seg ~ /<output-file>[^<]+<\/output-file>/) of = 1
