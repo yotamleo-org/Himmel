@@ -10,7 +10,7 @@
 #   reply-readback.sh confirm <inbox> <n> --words "<the operator's confirming words>"
 #
 # Exit: 0 ok (classify: mixed); 1 classify: not mixed, scan: the mark could not be recorded
-# (its READ-BACK-OWED line still prints), open: the mark file cannot be read, confirm: no
+# (its READ-BACK-OWED line still prints) or that line could not be printed, open: the mark file cannot be read, confirm: no
 # open mark <n> or the confirmation cannot be written; 2 usage; 3 check: a mark is open or
 # its file cannot be read.
 #
