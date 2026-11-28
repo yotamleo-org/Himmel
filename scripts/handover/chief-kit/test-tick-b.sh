@@ -335,7 +335,7 @@ mkreason "$d11765a" 4 worker-u 'sed -n 1p b' 'Classifier unavailable: overloaded
 mkreason "$d11765a" 3 worker-u 'git push origin main' 'Classifier unavailable'
 o11765a="$(HIMMEL_CLASSIFIER_DENIALS_LOG="$d11765a" bash "$SUT" 2>/dev/null)"
 contains '(11765) three unavailable denials, a ship step among them, read none' "$o11765a" 'denials=none'
-contains '(11765) ... and name the leg on denial-unavail=' "$o11765a" ' denial-unavail=worker-u'
+contains '(11765) ... and name the leg on denial-unavail=, with the epoch the read tail reaches back to' "$o11765a" " denial-unavail=worker-u@$(date -u -d "$(head -n 1 "$d11765a" | jq -r .ts)" +%s) "
 not_contains '(11765) ... with no reason text on the line' "$o11765a" 'overloaded'
 d11765b="$W/denials-11765b.jsonl"
 : > "$d11765b"

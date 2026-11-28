@@ -500,7 +500,15 @@ one leg per csv entry, joined ",". SHIP-STEP = a denied
 ship-step command; PAUSE-RISK = 3+ in the window or an all-time total
 approaching the auto-mode pause threshold; REPEAT = 2+ in the window with
 neither. denials=none when the window is empty or the log does not exist yet;
-denials=skip when jq is missing or the log is unreadable.
+denials=skip when jq is missing or the log is unreadable. A "Classifier
+unavailable" denial (the classifier failing under load) never counts toward a
+class, in the window or the total.
+
+denial-unavail=<leg>[,<leg>]@<epoch> follows denials= and is ABSENT unless a leg's
+every row in the read tail is a "Classifier unavailable" denial; <epoch> is the
+oldest row the tail reaches back to. Labels only, never a reason. chief-wait.sh
+acks such a leg's page itself once its worker commits after it, provided the
+tail covers the page's window; it wakes nothing.
 
 ready-mismatch=<flagged>/<ready>,nogo=<k>/<judged>[,ALERT] sits with
 flakes= and is ABSENT unless a READY (leg docs under the console doc's directory, touched
@@ -5314,7 +5322,9 @@ if command -v jq >/dev/null 2>&1 && [ -f "$denials_log" ]; then
                 | if (((.cwd // "") | tostring | test("/worktrees/")) or $sid == "") then $t
                   else "\($t)#\($sid)" end;
             def unavailable: ((.reason_tag // "") | tostring | startswith("Classifier unavailable"));
-            (group_by(leg) | map(select(all(.[]; unavailable)) | .[0] | leg) | join(",")) as $unav
+            ((map(.ts // "" | tostring) | min // "") | try fromdateiso8601 catch null) as $reach
+            | (group_by(leg) | map(select(all(.[]; unavailable)) | .[0] | leg) | join(",")) as $legs
+            | (if $legs != "" and $reach != null then "\($legs)@\($reach)" else "" end) as $unav
             | map(select(unavailable | not)) as $all
             | ($all | group_by(leg)
                | map({key: (.[0] | leg), value: length})

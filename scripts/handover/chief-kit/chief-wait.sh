@@ -1362,8 +1362,8 @@ worker_committed_since() {
         root="$(cd "$REPO" && . "$REPO/scripts/lib/git-clean.sh" && git_env_scrub && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1  # swallow-ok: no primary checkout reads as no progress
         root="${root%/.git}/.claude/worktrees"
     fi
-    [ -d "$root/$1" ] || return 1
-    ct="$(. "$REPO/scripts/lib/git-clean.sh" && git_env_scrub && git -C "$root/$1" log -1 --format=%ct HEAD 2>/dev/null)" || return 1  # swallow-ok: an unreadable worktree reads as no progress
+    [ -e "$root/$1/.git" ] || return 1
+    ct="$(. "$REPO/scripts/lib/git-clean.sh" && git_env_scrub && GIT_CEILING_DIRECTORIES="$root" git -C "$root/$1" log -1 --format=%ct HEAD 2>/dev/null)" || return 1  # swallow-ok: an unreadable worktree reads as no progress
     case "$ct" in ''|*[!0-9]*) return 1 ;; esac
     [ "$ct" -gt "$2" ]
 }
@@ -1458,13 +1458,16 @@ ticket_of_doc() {
 }
 chief_window_secs=1800
 page_denials_stuck() {
-    local d pg key label pts now end ldoc ticket rc_name act cutover unav cls cf chief_at woke=1
+    local d pg key label pts now end ldoc ticket rc_name act cutover unav reach cls cf chief_at woke=1
     declare -F denial_stuck_claim >/dev/null || return 1
     d="$(denial_ack_dir)"
     [ -d "$d" ] || return 1
     cutover="$(denial_stuck_cutover)"
     now="$(stuck_now)"
-    unav=",$(field denial-unavail "$tick_line" | tr -cd 'A-Za-z0-9._#+,-'),"
+    unav="$(field denial-unavail "$tick_line")"
+    reach="${unav##*@}"
+    case "$unav" in *@*) ;; *) reach="" ;; esac
+    case "$reach" in ''|*[!0-9]*) unav=",," ;; *) unav=",$(printf '%s' "${unav%@*}" | tr -cd 'A-Za-z0-9._#+,-')," ;; esac
     for pg in "$d"/*.page; do
         [ -r "$pg" ] || continue
         key="$(basename "$pg" .page)"
@@ -1473,7 +1476,8 @@ page_denials_stuck() {
         label="$(denial_field "$pg" leg | tr -cd 'A-Za-z0-9._#+-')"
         [ -n "$label" ] || label="$key"
         case "$unav" in
-            *",$label,"*) if worker_committed_since "$label" "$pts"; then denial_waiter_ack "$key"; continue; fi ;;
+            *",$label,"*)
+                if [ "$reach" -le $(( pts - stuck_secs )) ] && worker_committed_since "$label" "$pts" && denial_waiter_ack "$key" "$pts"; then continue; fi ;;
         esac
         [ -z "$cutover" ] || [ "$pts" -gt "$cutover" ] || continue
         [ $(( now - pts )) -ge "$stuck_secs" ] || continue
@@ -1489,8 +1493,8 @@ page_denials_stuck() {
             woke=0
             continue
         fi
-        chief_at="$(sed -n 1p "$cf" 2>/dev/null)"  # swallow-ok: an unreadable wake time reads as long past
-        case "$chief_at" in ''|*[!0-9]*) chief_at=0 ;; esac
+        chief_at="$(sed -n 1p "$cf" 2>/dev/null)"  # swallow-ok: an unreadable wake time falls back to the marker's mtime
+        case "$chief_at" in ''|*[!0-9]*) chief_at="$(stat -c %Y "$cf" 2>/dev/null)" || chief_at="$now" ;; esac  # gnu-ok: Linux-only kit; swallow-ok: no mtime holds the window open this pass
         [ $(( now - chief_at )) -ge "$chief_window_secs" ] || continue
         rc_name="$(rc_session_for "$label")"
         act="run ack-denial.sh $label"

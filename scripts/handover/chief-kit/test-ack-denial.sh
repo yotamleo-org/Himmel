@@ -105,6 +105,12 @@ check "(i) and writes its ack file" "yes" "$([ -f "$HIMMEL_DENIAL_ACK_DIR/feat+w
 check "(i) the claim and cutover files are left as they were" "yes" "$(set -- "$HIMMEL_DENIAL_ACK_DIR"/feat+worker-i.*.stuck; [ -e "$1" ] && [ -s "$HIMMEL_DENIAL_ACK_DIR/.stuck-cutover" ] && echo yes)"
 check "(i) the unacked reader names no denial once acked" "none" "$(. "$HERE/denial-ack-lib.sh"; denial_unacked feat+worker-i || echo none)"
 
+mkpage feat+worker-j 3 PAUSE-RISK 1795000000
+rc="$(. "$HERE/denial-ack-lib.sh"; denial_waiter_ack feat+worker-j 1794999999; echo $?)"
+check "(j) a waiter ack checked against an older page ts is refused" "1:no" "$rc:$([ -e "$HIMMEL_DENIAL_ACK_DIR/feat+worker-j.ack" ] && echo yes || echo no)"
+rc="$(. "$HERE/denial-ack-lib.sh"; denial_waiter_ack feat+worker-j 1795000000; echo $?)"
+check "(j) a waiter ack checked against the page's own ts writes by=waiter-progress" "0:waiter-progress:PAUSE-RISK" "$rc:$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-j.ack" by):$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-j.ack" class)"
+
 echo "----"
 if [ "$fails" -eq 0 ]; then echo "PASS - test-ack-denial.sh"; exit 0; fi
 echo "FAIL - test-ack-denial.sh ($fails failure(s))"; exit 1

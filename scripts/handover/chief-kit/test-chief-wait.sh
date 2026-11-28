@@ -678,6 +678,11 @@ den_case() {
     printf 'leg=%s\ncount=1\nclass=%s\nts=%s\n' "$label" "${DEN_CLASS:-PAUSE-RISK}" "$P" > "$dir/acks/$key.page"
     [ "$ak" = none ] || printf 'leg=%s\ncount=1\nclass=PAUSE-RISK\nts=%s\n' "$label" $((P + ak)) > "$dir/acks/$key.ack"
     [ -z "${DEN_CHIEF:-}" ] || printf '%s\n' $((P + noff - DEN_CHIEF)) > "$dir/acks/$key.$P.chief"
+    if [ -n "${DEN_CHIEF_EMPTY:-}" ]; then : > "$dir/acks/$key.$P.chief"; touch -d "@$((P + noff - DEN_CHIEF_EMPTY))" "$dir/acks/$key.$P.chief"; fi  # gnu-ok: Linux-only kit
+    if [ -n "${DEN_LEFTOVER:-}" ]; then
+        git init -q "$dir/wt"; mkdir -p "$dir/wt/$label"
+        GIT_COMMITTER_DATE="@$((P + 600))" GIT_AUTHOR_DATE="@$((P + 600))" git -C "$dir/wt" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m primary
+    fi
     if [ -n "${DEN_COMMIT:-}" ]; then
         git init -q "$dir/wt/$label"
         GIT_COMMITTER_DATE="@$((P + DEN_COMMIT))" GIT_AUTHOR_DATE="@$((P + DEN_COMMIT))" git -C "$dir/wt/$label" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m progress
@@ -689,7 +694,7 @@ den_case() {
     if [ "$dm" = none ]; then touch -d "@$((P - 3600))" "$dir/w/PROJ-9503-N1-a.md"; else touch -d "@$((P + dm))" "$dir/w/PROJ-9503-N1-a.md"; fi  # gnu-ok: Linux-only kit
     printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$dir/w/PROJ-9503-N1-a.md" > "$dir/chief.fleet.json"
     reset_stub
-    [ -z "${DEN_UNAVAIL:-}" ] || sed -i "s/ denials=none/ denial-unavail=$label denials=none/" "$STUB/tick.line"  # gnu-ok: Linux-only kit
+    [ -z "${DEN_UNAVAIL:-}" ] || sed -i "s/ denials=none/ denial-unavail=$label@$((P - ${DEN_REACH:-7200})) denials=none/" "$STUB/tick.line"  # gnu-ok: Linux-only kit
     I_SEED="$(new_inbox "$c")"
     DEN_NOW=$((P + noff))
     HIMMEL_DENIAL_ACK_DIR="$dir/acks" CHIEF_WAIT_WORKTREE_ROOT="$dir/wt" CHIEF_WAIT_PAGE_CMD="$STUB/pagek.sh" HIMMEL_TEST_FIXTURE="${DEN_FIXTURE:-1}" CHIEF_WAIT_NOW="$DEN_NOW" stuck_run "$c" --doc "$dir/chief.md" --workers-from "$dir/chief.fleet.json"
@@ -721,6 +726,12 @@ DEN_UNAVAIL=1 DEN_COMMIT=-600 den_case dn12p N9 none none 1860
 check "(11765) an all-unavailable record with only a commit before the page is not acked, and wakes the chief" ":WAKE denial-stuck N9" "$(den_acked_by dn12p N9):$(den_wake dn12p | cut -d' ' -f1-3)"
 DEN_UNAVAIL=1 den_case dn12n N9 none none 900
 check "(11765) an all-unavailable record with no commit at all is not acked" "" "$(den_acked_by dn12n N9)"
+DEN_UNAVAIL=1 DEN_REACH=600 DEN_COMMIT=600 den_case dn12r N9 none none 900
+check "(11765) a tail that starts inside the page's 30-minute window proves nothing: not acked" "" "$(den_acked_by dn12r N9)"
+DEN_UNAVAIL=1 DEN_LEFTOVER=1 den_case dn12g N9 none none 900
+check "(11765) a leftover worktree directory never borrows the enclosing repo's commit: not acked" "" "$(den_acked_by dn12g N9)"
+DEN_CHIEF_EMPTY=600 den_case dn1e N1 none none 3660
+check "(11765) an empty chief-wake marker written 10 minutes ago still holds the chief's window" "0" "$(pk_n)"
 den_case dn3 himmel#81843b5d none none 1860
 check "(11765) the 04:41 label himmel#81843b5d (no manifest row) unacked at minute 31 wakes the chief once" "WAKE denial-stuck himmel#81843b5d PAUSE-RISK:0" "$(den_wake dn3):$(pk_n)"
 DEN_CHIEF=1800 den_case dn3o himmel#81843b5d none none 3660

@@ -70,6 +70,7 @@ denial_waiter_ack() {
     local d pg
     d="$(denial_ack_dir)"; pg="$d/$1.page"
     [ -r "$pg" ] || return 1
+    [ "$(denial_field "$pg" ts)" = "$2" ] || return 1
     denial_record_write "$d/$1.ack" "$1" "$(denial_field "$pg" count)" "$(denial_field "$pg" class)" "$(date +%s)" waiter-progress
 }
 
