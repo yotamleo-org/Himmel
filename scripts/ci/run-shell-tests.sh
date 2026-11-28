@@ -4524,8 +4524,17 @@ if [ "$witness_on" -eq 1 ] && [ "$list_only" -eq 0 ]; then
   [ ! -e "$HIMMEL_CANARY_HOME/.env" ] || witness_env="$HIMMEL_CANARY_HOME/.env"
 fi
 if [ "$list_only" -eq 0 ]; then
-  # prim-ok: anchored at literal /tmp for the reason suite_tmp is below; swallow-ok: an empty root aborts the run below
-  live_root=$(mktemp -d "/tmp/himmel-live-sentinel.XXXXXX" 2>/dev/null) || live_root=""
+  # Every temp root this runner makes is a run.* dir under the disk temp root
+  # (scripts/lib/himmel-tmp.sh), never /tmp: test-run-guard lets a test write
+  # only there, and /tmp is RAM on a station.
+  # shellcheck source=../lib/himmel-tmp.sh
+  # shellcheck disable=SC1091
+  if ! { [ -r "$REPO_ROOT/scripts/lib/himmel-tmp.sh" ] && . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"; }; then
+    echo "run-shell-tests.sh: cannot load $REPO_ROOT/scripts/lib/himmel-tmp.sh — refusing to run suites without a disk temp root" >&2
+    exit 2
+  fi
+  # swallow-ok: an empty root aborts the run below
+  live_root=$(himmel_tmp_mkdir run) || live_root=""
   if [ -z "$live_root" ] || ! _live_reset; then
     [ -z "$live_root" ] || rm -rf "$live_root"
     live_root=""
@@ -4650,23 +4659,21 @@ _suite_attempts() {
   # deletes the whole tree below, so a killed suite costs one entry, not
   # hundreds. TMP/TEMP as well as TMPDIR: node's os.tmpdir() reads TEMP/TMP on
   # Windows, and several suites drive node/bun children.
-  # Fails OPEN (the suite still runs, in the shared temp root) — a suite must
-  # not be skipped because a hygiene nicety could not be set up — but never
-  # SILENTLY: a run that quietly lost its isolation is a run whose leftovers
-  # nobody expects.
-  # Anchor at literal /tmp, never ${TMPDIR:-/tmp} — on macOS,
-  # TMPDIR defaults to a per-process dir under /private/var/folders, and
-  # uninstall.sh's protected_path() hard-refuses anything under /var. A suite
-  # temp root that ended up there made every suite exercising protected_path
-  # (test-uninstall*.sh, test-chief.sh, ...) see its own scratch dir as
-  # protected. Children still inherit TMPDIR/TMP/TEMP=$suite_tmp below.
-  # prim-ok: tmpdir honours TMPDIR and names the dir prim.*; this root is pinned to literal /tmp (above) under the himmel-suite. prefix the temp sweeper matches.
-  suite_tmp=$(mktemp -d "/tmp/himmel-suite.XXXXXX" 2>/dev/null) || suite_tmp=''
+  # The root is a run.* dir under the disk temp root (himmel_tmp_mkdir), never
+  # /tmp and never ${TMPDIR:-/tmp} — on macOS, TMPDIR defaults to a per-process
+  # dir under /private/var/folders, and uninstall.sh's protected_path()
+  # hard-refuses anything under /var. Children inherit TMPDIR/TMP/TEMP=$suite_tmp below.
+  # When it cannot be made the suite still runs, but never in /tmp and never
+  # SILENTLY: TMPDIR is the temp root itself, where test-run-guard refuses
+  # every guarded write, so the suite fails closed instead of losing isolation.
+  suite_tmp=$(himmel_tmp_mkdir run) || suite_tmp=''
+  suite_tmp_dir="$suite_tmp"
   if [ -z "$suite_tmp" ]; then
-    printf '[NOTE] %s — could not create a per-suite temp root; running in the shared one\n' "$suite"
+    suite_tmp_dir="$(himmel_tmp_root)"
+    printf '[NOTE] %s — could not create a per-suite temp root; running in %s, where guarded writes refuse\n' "$suite" "$suite_tmp_dir"
   fi
   set -m
-  { if [ -n "$suite_tmp" ]; then export TMPDIR="$suite_tmp" TMP="$suite_tmp" TEMP="$suite_tmp"; fi
+  { if [ -n "$suite_tmp_dir" ]; then export TMPDIR="$suite_tmp_dir" TMP="$suite_tmp_dir" TEMP="$suite_tmp_dir"; fi
     # Marks every suite as a test fixture, so a tool that can
     # reach real operator state (restart-bridge.sh) REFUSES when the suite
     # forgot to sandbox its root, instead of trusting it.

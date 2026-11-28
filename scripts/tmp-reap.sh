@@ -8,7 +8,11 @@
 #   <root>/claude-<uid>/<project>/<session-uuid>   per-session scratch
 #   <root>/claude-<uid>/j<NNNN>[a-z]               judge dirs
 #   <root>/<fixture family>.*                      leaked test fixtures
+# and the disk temp root (HIMMEL_TMP_ROOT, default ~/himmel_tmp; scripts/lib/himmel-tmp.sh):
+#   run.*, quiet-run-*.log, session.*/<entry>     unused for 2 h
+#   session.*                                      whole, idle 14 d and named by no at/cron job
 # Overrides (tests use them and never touch the real paths):
+#   HIMMEL_TMP_ROOT, TMP_REAP_CRONTAB / TMP_REAP_ATQ / TMP_REAP_AT (default crontab, atq, at),
 #   TMP_REAP_TMP_ROOT, TMP_REAP_ARCHIVE_ROOT (default ~/.himmel/eval/archive),
 #   TMP_REAP_SESSIONS_DIR (default ~/.claude/sessions),
 #   TMP_REAP_PROC (default /proc, the census walk root),
@@ -49,6 +53,13 @@ if [ "$APPLY" = 1 ] && [ ! -r /proc/self/stat ]; then echo "tmp-reap: /proc is u
 
 TMP_ROOT="${TMP_REAP_TMP_ROOT:-/tmp}"
 CLAUDE_ROOT="$TMP_ROOT/claude-$(id -u)"
+DISK_ROOT=""
+# shellcheck source=lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+if . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/himmel-tmp.sh" 2>/dev/null; then
+    DISK_ROOT="$(himmel_tmp_root)" || DISK_ROOT=""
+fi
+[ "$DISK_ROOT" != "$TMP_ROOT" ] || DISK_ROOT=""
 ARCHIVE="${TMP_REAP_ARCHIVE_ROOT:-$HOME/.himmel/eval/archive}"
 SESSIONS="${TMP_REAP_SESSIONS_DIR:-$HOME/.claude/sessions}"
 MANIFEST="$ARCHIVE/MANIFEST.jsonl"
@@ -58,7 +69,9 @@ SESSION_AGE=3600    # 1 h floor on a dead session dir: a just-created dir may pr
 MAX_BYTES=5242880
 NOW="$(date +%s)"
 MONTH="$(date +%Y-%m)"
-FAMILIES="mog-run.* mog-home.* himmel-git-empty-template.* himmel-fixture.* himmel-prov.* capguard-* poller-* cr-floor-probe-* clean-sandbox.* rt-tarball-out.*"
+FAMILIES="mog-run.* mog-home.* himmel-git-empty-template.* himmel-fixture.* himmel-prov.* capguard-* poller-* cr-floor-probe-* clean-sandbox.* rt-tarball-out.* chief-route-* release-engine-* quiet-run-* jira-test-* release-cli-*"
+DISK_AGE_MIN=120
+DISK_SESSION_IDLE_MIN=20160
 if [ "$SCOPED" = 1 ]; then FAMILIES=""; SESSION_AGE=0; fi   # judge floor stays 6 h unless the dir's .holder proves its judge dead (judge_holder)
 
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo "$NOW"; }
@@ -164,11 +177,12 @@ census() {
             fi
             for fd in "$p"/fd/*; do [ -e "$fd" ] && readlink "$fd" 2>/dev/null; done
         done
+        cat "$proc"/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n'
     )"
     same="$(printf '%s\n' "$raw" | grep -c '^@@unread same$')"
     other="$(printf '%s\n' "$raw" | grep -c '^@@unread other$')"
     det="$(printf '%s\n' "$raw" | grep -c '^@@unread detached$')"
-    OPEN_PATHS="$(printf '%s\n' "$raw" | grep -v '^@@unread ' | grep -F "$TMP_ROOT/" | sort -u)"
+    OPEN_PATHS="$(printf '%s\n' "$raw" | grep -v '^@@unread ' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} | sort -u)"
     if [ "$other" -gt 0 ] && [ "$CENSUS_WARNED" = 0 ]; then
         echo "WARN tmp-reap: $other other-uid /proc entries unreadable (expected on a multi-user host; not checked)" >&2
     fi
@@ -310,13 +324,13 @@ set -f
 for fam in $FAMILIES; do
     list=""; n=0
     # shellcheck disable=SC2044  # mktemp family names carry no whitespace (see ponytail above)
-    for d in $(find "$TMP_ROOT" -maxdepth 1 -type d -name "$fam" -user "$(id -un)" -mmin +$((FIXTURE_AGE / 60)) 2>/dev/null); do
+    for d in $(find "$TMP_ROOT" -maxdepth 1 \( -type d -o -type f \) -name "$fam" -user "$(id -un)" -mmin +$((FIXTURE_AGE / 60)) 2>/dev/null); do
         in_use "$d" && continue
         list="$list$d
 "
         n=$((n+1))
     done
-    all="$(find "$TMP_ROOT" -maxdepth 1 -type d -name "$fam" -user "$(id -un)" 2>/dev/null | wc -l | tr -d ' ')"
+    all="$(find "$TMP_ROOT" -maxdepth 1 \( -type d -o -type f \) -name "$fam" -user "$(id -un)" 2>/dev/null | wc -l | tr -d ' ')"
     kept=$((all - n))
     if [ "$n" -eq 0 ]; then
         [ "$kept" -eq 0 ] || printf 'KEEP fixture  %s: %d kept (young or in use)\n' "$fam" "$kept"
@@ -344,6 +358,58 @@ SORTED="$(printf '%s\n' "$CANDS" | grep -v '^$' | sort -k1,1n -k2,2nr)"
 # classification took minutes on a big /tmp: re-take the cwd/fd view once before deleting.
 [ "$APPLY" = 1 ] && census
 total=$fix_total; reaped=$fix_reaped; failed=$fix_failed
+
+young() { [ -n "$(find "$1" -mmin -"$2" -print -quit 2>/dev/null)" ]; }
+DISK_REFS=""; DISK_REFS_UNKNOWN=0; DISK_REFS_READ=0
+disk_refs_read() {
+    local cr="${TMP_REAP_CRONTAB:-crontab}" aq="${TMP_REAP_ATQ:-atq}" at="${TMP_REAP_AT:-at}" jobs j
+    DISK_REFS_READ=1
+    if command -v "$cr" >/dev/null 2>&1; then DISK_REFS="$("$cr" -l 2>/dev/null)"; fi
+    command -v "$aq" >/dev/null 2>&1 || return 0
+    jobs="$("$aq" 2>/dev/null)" || { DISK_REFS_UNKNOWN=1; return 0; }
+    for j in $(printf '%s\n' "$jobs" | awk '{print $1}'); do
+        DISK_REFS="$DISK_REFS
+$("$at" -c "$j" 2>/dev/null)" || DISK_REFS_UNKNOWN=1
+    done
+}
+disk_named() {
+    [ "$DISK_REFS_READ" = 1 ] || disk_refs_read
+    [ "$DISK_REFS_UNKNOWN" = 0 ] || return 0
+    case "$DISK_REFS" in *"$1"*) return 0 ;; esac
+    return 1
+}
+disk_reap() {
+    if [ "$APPLY" = 0 ]; then printf 'REAP temp-root %s (%s, dry-run)\n' "$1" "$2"; return 0; fi
+    if rm -rf -- "$1"; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
+    else printf 'SKIP temp-root %s (rm failed)\n' "$1"; failed=$((failed+1)); fi
+}
+disk_entry() {
+    if in_use "$1"; then printf 'KEEP temp-root %s (process cwd/fd/argv under it)\n' "$1"; return 0; fi
+    if young "$1" "$DISK_AGE_MIN"; then printf 'KEEP temp-root %s (changed in the last %d min)\n' "$1" "$DISK_AGE_MIN"; return 0; fi
+    disk_reap "$1" "unused ${DISK_AGE_MIN} min"
+}
+if [ "$SCOPED" = 0 ] && [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ]; then
+    entries="$(find "$DISK_ROOT" -mindepth 1 -maxdepth 1 -user "$(id -un)" 2>/dev/null)"
+    while IFS= read -r e; do
+        [ -n "$e" ] || continue
+        case "${e##*/}" in
+            session.*)
+                [ -d "$e" ] && [ ! -L "$e" ] || continue
+                if ! young "$e" "$DISK_SESSION_IDLE_MIN" && ! in_use "$e" && ! disk_named "$e"; then
+                    disk_reap "$e" "idle ${DISK_SESSION_IDLE_MIN} min"; continue
+                fi
+                kids="$(find "$e" -mindepth 1 -maxdepth 1 2>/dev/null)"
+                while IFS= read -r k; do [ -z "$k" ] || disk_entry "$k"; done <<KIDS
+$kids
+KIDS
+                ;;
+            run.*|quiet-run-*.log) disk_entry "$e" ;;
+        esac
+    done <<ENTRIES
+$entries
+ENTRIES
+fi
+
 while read -r tier kb kind id path; do
     [ -n "$path" ] || continue
     total=$((total + kb))

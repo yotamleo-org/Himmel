@@ -106,7 +106,15 @@ ROOT="${ROOT%/}"
 # stricter and more portable. The whole script is one `rm -rf` behind a glob,
 # so this is checked before any listing happens.
 _root_ok=0
-for _cand in "${TMPDIR:-}" "${TEMP:-}" "${TMP:-}" /tmp /var/tmp; do
+HIMMEL_ROOT=""
+# shellcheck source=../lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+if . "$(CDPATH='' cd "$(dirname "$0")" && pwd)/../lib/himmel-tmp.sh" 2>/dev/null && HIMMEL_ROOT="$(himmel_tmp_root)" && [ -d "$HIMMEL_ROOT" ]; then # swallow-ok: an unusable disk root only drops that one candidate
+    HIMMEL_ROOT=$(cd "$HIMMEL_ROOT" 2>/dev/null && pwd -P) || HIMMEL_ROOT="" # swallow-ok: an unresolvable disk root only drops that one candidate
+else
+    HIMMEL_ROOT=""
+fi
+for _cand in "${TMPDIR:-}" "${TEMP:-}" "${TMP:-}" /tmp /var/tmp "$HIMMEL_ROOT"; do
     [ -n "$_cand" ] || continue
     _c=$(cd "$_cand" 2>/dev/null && pwd -P) || continue
     _c="${_c%/}"
@@ -117,7 +125,7 @@ for _cand in "${TMPDIR:-}" "${TEMP:-}" "${TMP:-}" /tmp /var/tmp; do
     case "$ROOT" in "$_c"|"$_c"/*) _root_ok=1; break ;; esac
 done
 if [ "$_root_ok" -ne 1 ]; then
-    echo "tmp-sweep: refusing to sweep \"$ROOT\" — not under this machine's temp root (\$TMPDIR/\$TEMP/\$TMP, /tmp, /var/tmp)" >&2
+    echo "tmp-sweep: refusing to sweep \"$ROOT\" — not under this machine's temp root (\$TMPDIR/\$TEMP/\$TMP, /tmp, /var/tmp, the disk temp root)" >&2
     exit 2
 fi
 
@@ -274,6 +282,10 @@ waw-
 if [ "$BARE_MKTEMP" -eq 1 ]; then
     PREFIXES="$PREFIXES
 tmp."
+fi
+if [ -n "$HIMMEL_ROOT" ] && [ "$ROOT" = "${HIMMEL_ROOT%/}" ]; then
+    PREFIXES="$PREFIXES
+run."
 fi
 
 MINS=$(( HOURS * 60 ))
