@@ -535,6 +535,7 @@ FAKESUDO
 cat > "$FAKE/curl" <<'FAKECURL'
 #!/bin/sh
 printf '%s\n' "$@" > "$CURL_ARGS"
+{ printf '%s\n' "$@"; echo '--CALL--'; } >> "$CURL_ARGS.all"
 cat > "$CURL_STDIN"
 # CURL_HTTP_ERR: Telegram answers 400; only curl's --fail turns that into a non-zero exit.
 for a in "$@"; do [ -n "${CURL_HTTP_ERR:-}" ] && [ "$a" = -fsS ] && exit 22; done
@@ -608,6 +609,16 @@ assert_eq "RED HIMMEL-10735: card line 2 is the agent's claim, shown literally" 
 cmdline=$(printf '%s\n' "$text" | sed -n 3p)
 assert_contains "RED HIMMEL-10735: card line 3 marks the command unverified" "Command (unverified): \$ node /srv/app" "$cmdline"
 assert_eq "the card shows the whole command, never cut" "Command (unverified): \$ $LONGCMD" "$cmdline"
+HUGE=$(head -c 6000 /dev/zero | tr '\0' 'x')
+: > "$tmp/curl.args"; : > "$tmp/curl.args.all"
+card_out=$(card --card abcdefgh --operator 4242 --session S1 --desc "$HUGE" --cmd "echo $HUGE"); card_rc=$?
+assert_eq "a 6000-character description and command: the card is still sent" 0 "$card_rc"
+assert_eq "the overflow goes first, as 2 + 3 follow-up messages, then the card" 6 "$(grep -c '^--CALL--$' "$tmp/curl.args.all")"
+text=$(card_text)
+assert_eq "the card itself stays under Telegram's limit" 1 "$([ "${#text}" -lt 3000 ] && echo 1 || echo 0)"
+assert_contains "the card names where the full text is" "the full text is in the messages above" "$text"
+assert_eq "the follow-ups carry the whole command, nothing lost" 1 "$(grep -c '^text=AFK grant abcdefgh, command (unverified, in full): \$ echo x\{2995\}' "$tmp/curl.args.all")"
+assert_eq "the last curl call is the card, with the Approve button" 1 "$(grep -c 'afk:approve:abcdefgh' "$tmp/curl.args")"
 : > "$tmp/curl.args"
 card_out=$(card --card abcdefgh --operator 4242 --session S1 --desc $'first line\nsecond line SECONDLINE' --cmd $'echo one\necho TWOLINE'); card_rc=$?
 text=$(card_text)

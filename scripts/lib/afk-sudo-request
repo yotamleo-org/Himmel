@@ -63,15 +63,26 @@ needs_you_chat() {
     printf '%s' "$id"
 }
 
+CARD_FIELD_MAX=800
+CARD_CHUNK=3000
+
 send_card() {
-    local kind=$1 id=$2 op=$3 who chief text d c to
-    local markup=()
+    local kind=$1 id=$2 op=$3 who chief text d c to i
+    local markup=() overflow=()
     who=$(label "$session")
     chief=$(label "${HIMMEL_CONSOLE_NAME:-}")
     if [ "$kind" = grant ]; then
         text="AFK grant $id: approve $id <nonce> <code> → run once · deny $id <nonce> → refuse"
         d=$(first_line "${card_desc:-}")
         c=$(first_line "${card_cmd:-}")
+        if [ "${#d}" -gt "$CARD_FIELD_MAX" ]; then
+            for ((i = 0; i < ${#d}; i += CARD_CHUNK)); do overflow+=("AFK grant $id, the agent says (in full): ${d:i:CARD_CHUNK}"); done
+            d="${d:0:CARD_FIELD_MAX} ... (cut: the full text is in the messages above)"
+        fi
+        if [ "${#c}" -gt "$CARD_FIELD_MAX" ]; then
+            for ((i = 0; i < ${#c}; i += CARD_CHUNK)); do overflow+=("AFK grant $id, command (unverified, in full): \$ ${c:i:CARD_CHUNK}"); done
+            c="${c:0:CARD_FIELD_MAX} ... (cut: the full text is in the messages above)"
+        fi
         [ -n "$d" ] && text+=$'\n'"The agent says: $d"
         [ -n "$c" ] && text+=$'\n'"Command (unverified): \$ $c"
         who=${who:-unknown}; chief=${chief:-none}
@@ -82,8 +93,13 @@ send_card() {
     if [[ $id =~ ^[a-z2-7]{8}$ ]]; then
         markup=(--data-urlencode "reply_markup={\"inline_keyboard\":[[{\"text\":\"✅ Approve\",\"callback_data\":\"afk:approve:${id}\"},{\"text\":\"❌ Deny\",\"callback_data\":\"afk:deny:${id}\"}]]}")
     fi
-    to=$(needs_you_chat) && bridge_send "$to" "$text" ${markup[@]+"${markup[@]}"} && return 0
-    bridge_send "$op" "$text" ${markup[@]+"${markup[@]}"}
+    deliver() {
+        local chat=$1 m
+        for m in ${overflow[@]+"${overflow[@]}"}; do bridge_send "$chat" "$m" || return 1; done
+        bridge_send "$chat" "$text" ${markup[@]+"${markup[@]}"}
+    }
+    to=$(needs_you_chat) && deliver "$to" && return 0
+    deliver "$op"
 }
 
 session="" ticket="" card="" operator="" notify="" watch="" expires="" card_desc="" card_cmd="" grant_for=""
