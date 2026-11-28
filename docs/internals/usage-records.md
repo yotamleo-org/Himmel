@@ -211,19 +211,23 @@ checkpoint lists it in `pending_legacy` and counts it in `pending_legacy_files`.
 **Title classes (`role_rule`).** A session title is classed in this order: a worker id
 (`-N<digits>[a-z]?-`) makes it `worker`; else `console` anywhere, or a `-chief` suffix (the
 chief launcher's shape, `<KEY>-nextleg-<date><letters>-<name>-chief` or `<KEY>-<n>-chief`), makes it `chief`; else a
-leading `<KEY>-<n>` makes it `worker`; anything else, free text with "Chief" in it included, is
-`other`. The per-ticket `kind` in `usage-compute.sh` (`console` or `leg`) takes the same
-worker-id-first test, so a `...-chief-duty-sweep` worker is a leg of its ticket, not `totals.console`.
+leading `HIMMEL-<n>` makes it `worker`; anything else, free text with "Chief" in it included, is
+`other`. The per-ticket `kind` in `usage-compute.sh` (`console`, `judge` or `leg`) tests the worker id
+first for `console`, so a `...-chief-duty-sweep` worker is a leg of its ticket, not `totals.console`
+(a title that also holds `judge` is still `judge`, as before).
 
 **A store written under `legacy-v1`.** The earlier rule classed any title holding
 `chief` or `console` as `chief`, so those rows count workers and design sessions as chief
 turns (181.82 USD, 22.2 % of the chief turns of 2026-11-24 to 2026-11-25). A state keeps the
 class word it computed (`tc_class`, `ac_class`), and a transcript is read from its saved offset only, so
 until a state is rebuilt (its file under `phase-cost-state/` removed, then the transcript is read
-from byte 0) its session keeps the `legacy-v1` class and its rows keep `role_rule: legacy-v1`;
-a state rebuilt or newly created writes `launch-shape-v2`, and the cumulative emitter closes the
-old `chief-turns` row with a zero row. A chief share read across the change mixes the two
-rules for the same days: compare days only on rows of one `role_rule`.
+from byte 0) its session keeps the `legacy-v1` class. Rows already written keep `role_rule: legacy-v1`;
+a row the collector writes after the change carries `launch-shape-v2` **whatever class the state holds**,
+because the field names the collector's rule at write time, not how the class was computed. So
+`role_rule` does not separate a rebuilt session from a resumed legacy one: only a rebuilt state is
+certain to carry the new class, and the cumulative emitter then closes the old `chief-turns` row with
+a zero row. A chief share read across the change mixes the two rules for the same days until the
+states of those days are rebuilt.
 
 **Reverting this change.** Rows written under it carry `usage_rule` and `role_rule`. The
 earlier collector keys `seen` by bare message id and reads `tc`/`ac`, which a schema 2
