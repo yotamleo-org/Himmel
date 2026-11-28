@@ -5274,7 +5274,7 @@ rest_compact() { # <line> -> 4200/5000@14:05[!LOW]; nothing when the line is not
 # slug it captured) -- NOT reconciled against this tick's --workers labels.
 # SHIP-STEP fires immediately on a denied ship-step command; PAUSE-RISK on 3+
 # in the window or an all-time total approaching the auto-mode pause
-# threshold (20); REPEAT on 2+ in the window with neither; a "Classifier unavailable" row never counts.
+# threshold (20); REPEAT on 2+ in the window with neither of the above.
 # denials=skip when jq is missing or the log is unreadable; denials=none when
 # the window is empty or the log does not exist yet. Grouping: a worktree
 # row by its slug, any other row by <dir>#<session_id[0:8]> so a re-dispatched
