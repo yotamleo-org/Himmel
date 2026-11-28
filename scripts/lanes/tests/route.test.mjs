@@ -633,12 +633,13 @@ const INVARIANTS = {
       assert.ok(at >= 0, `${row.id} base ${base.class}:${base.effort} is not on the ladder`);
       const top = t.ladder.indexOf(base.top_rung);
       assert.ok(top >= at, `${row.id} top rung ${base.top_rung} is below its base`);
-      const via = row.requires_authority ? { authority: 'tier-line', pointer: 'design: the one hard call' } : { authority: 'evidence', pointer: '/p' };
+      const policy = row.pending.authority ? row.today.authority : row.proposed.authority;
+      const via = policy === 'tier-line' ? { authority: 'tier-line', pointer: 'design: the one hard call' } : { authority: 'evidence', pointer: '/p' };
       const stepAsk = { ...ask, step: { rung: '+1', ...via } };
       const stepped = decide(t, snap0, stepAsk);
       if (at + 1 <= top) assert.equal(`${stepped.class}:${stepped.effort}`, t.ladder[at + 1], `${row.id} must step exactly one rung`);
       else assert.equal(stepped.refusal, 'no-authority', `${row.id} at its top rung must refuse a step`);
-      if (!row.requires_authority) assert.equal(decide(t, { ...snap0, openings: {} }, stepAsk).refusal, 'no-authority', `${row.id} must refuse a step whose authority does not open`);
+      if (policy !== 'tier-line') assert.equal(decide(t, { ...snap0, openings: {} }, stepAsk).refusal, 'no-authority', `${row.id} must refuse a step whose authority does not open`);
     }
   },
   I5(t) {
@@ -904,4 +905,34 @@ test('table lint checks each pin that is present, so dropping one pin does not h
   assert.match(lintTable(REAL, { ...INPUTS, agents: only('effort', { model: 'opus' }) })[0], /brief-drafter.*model/);
   assert.match(lintTable(REAL, { ...INPUTS, agents: only('model', { effort: 'high' }) })[0], /brief-drafter.*effort/);
   assert.deepEqual(lintTable(REAL, { ...INPUTS, agents: only('effort', {}) }), []);
+});
+
+test('a verdict naming another repository opens only for an ask that names that repository', () => {
+  const dir = makeTmpDir('route-r2-repo-');
+  const real = verdictFile(dir, 'q-51', 'NO-GO', 41);
+  const text = readFileSync(real, 'utf8');
+  const other = join(dir, 'other-repo-verdict.md');
+  writeFileSync(other, text.replace(/^pr: 41$/m, 'pr: 41\nrepo: other/repo'));
+  const opens = (pointer, repo) => collect({ kind: 'research', pr: 41, ...(repo ? { repo } : {}), step: { rung: '+1', authority: 'evidence', pointer } }, { lanes: false }).openings[`evidence:${pointer}`].open;
+  assert.equal(opens(real), true, 'a verdict with no repo line is this checkout');
+  assert.equal(opens(other), false);
+  assert.equal(opens(other, 'yotamleo-org/Himmel'), false);
+  assert.equal(opens(other, 'other/repo'), true);
+});
+
+test('leg-document evidence needs the leg to be named, since no previous leg can be told apart otherwise', () => {
+  const dir = makeTmpDir('route-r2-leg-');
+  const doc = legDoc(dir, 'PROJ-77-N1-first-2026-11-28.md', true);
+  const ask = { kind: 'research', ticket: 'PROJ-77', step: { rung: '+1', authority: 'evidence', pointer: doc } };
+  assert.equal(collect(ask, { lanes: false }).openings[`evidence:${doc}`].open, false);
+  assert.equal(collect({ ...ask, leg: 'N2' }, { lanes: false }).openings[`evidence:${doc}`].open, true);
+});
+
+test('a hard-call row that names an authority policy the router does not know refuses every authority', () => {
+  const typo = clone(FIXTURE);
+  const row = rowOf(typo, 'F-HARD');
+  row.pending = {};
+  row.proposed.authority = 'evidance-or-operator';
+  assert.equal(decide(typo, snap({ openings: OPEN_EVIDENCE }), { kind: 'hard-call', step: { authority: 'evidence', pointer: '/p' } }).refusal, 'no-authority');
+  assert.equal(decide(typo, snap(), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: x' } }).refusal, 'no-authority');
 });

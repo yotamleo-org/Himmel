@@ -150,3 +150,10 @@ test('the removed --config option is refused, not silently ignored', () => {
   assert.equal(r.status, 2);
   assert.match(r.stderr, /--config/);
 });
+
+test('a record that cannot be read reports the plan-first rule id of the table it was given', () => {
+  const table = JSON.parse(readFileSync(join(HERE, '..', 'routing-table.json'), 'utf8'));
+  table.rows.find((r) => r.id === 'P1').id = 'P9';
+  assert.equal(recommend(null, table).rule, 'P9');
+  assert.equal(recommend(null).rule, 'P1');
+});

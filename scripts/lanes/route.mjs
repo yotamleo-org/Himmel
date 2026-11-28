@@ -91,7 +91,9 @@ function rowsMatching(rows, facts) {
   return matched;
 }
 
-const TIER_LINE_NOTE = 'a Tier line opens only on a row 1618 left pending, and its reason opens with one of the sanctioned words followed by a colon and non-blank text';
+const AUTHORITY_POLICIES = { 'tier-line': ['tier-line'], 'evidence-or-operator': ['evidence', 'operator'] };
+
+const TIER_LINE_NOTE ='a Tier line opens only on a row 1618 left pending, and its reason opens with one of the sanctioned words followed by a colon and non-blank text';
 
 function validTierPointer(table, pointer) {
   const words = table.authority_kinds['tier-line'].words;
@@ -213,8 +215,9 @@ export function decide(table, snapshot, ask) {
   if (base.requires_authority) {
     if (!step?.authority) return refuse('no-authority', `kind ${ask.kind} needs an authority the router can open (${Object.keys(table.authority_kinds).join(', ')})`, base.id);
     const needs = fieldOf(base, 'authority');
-    const allowed = needs === 'tier-line' ? ['tier-line'] : ['evidence', 'operator'];
-    if (needs && !allowed.includes(step.authority)) return refuse('no-authority', `row ${base.id} takes ${allowed.join(' or ')} as its authority, not ${step.authority}`, base.id);
+    const allowed = AUTHORITY_POLICIES[needs];
+    if (!allowed) return refuse('no-authority', `row ${base.id} names the authority policy ${JSON.stringify(needs)}, which the router does not know`, base.id);
+    if (!allowed.includes(step.authority)) return refuse('no-authority', `row ${base.id} takes ${allowed.join(' or ')} as its authority, not ${step.authority}`, base.id);
     const op = openAuthority(table, snapshot, base, step);
     if (!op.ok) return refuse('no-authority', op.next, base.id, op.recorded ? { recorded: op.recorded } : {});
   }
@@ -299,6 +302,8 @@ function openEvidence(ask, pointer) {
   try { text = readFileSync(pointer, 'utf8'); } catch { return { open: false, why: 'the pointer cannot be read' }; }
   if (/^# VERDICT /m.test(text)) {
     if (!/^\*\*NO-GO\*\* for head /m.test(text)) return { open: false, why: 'the verdict does not refuse' };
+    const repo = text.match(/^repo: (\S+)$/m)?.[1];
+    if (repo && repo !== ask.repo) return { open: false, why: `the verdict is for repository ${repo}` };
     const pr = text.match(/^pr: (\d+)$/m)?.[1];
     if (!present(ask.pr) || pr !== String(ask.pr)) return { open: false, why: `the verdict is for PR ${pr ?? 'none'}, not this ticket's PR` };
     return { open: true, evidence: 'verdict' };
@@ -306,7 +311,8 @@ function openEvidence(ask, pointer) {
   if (/^## Results\b/m.test(text)) {
     const name = basename(pointer);
     if (!present(ask.ticket) || !hasToken(name, ask.ticket)) return { open: false, why: 'the leg document is not this ticket\'s' };
-    if (present(ask.leg) && hasToken(name, ask.leg)) return { open: false, why: 'the leg document is this leg, not the previous one' };
+    if (!present(ask.leg)) return { open: false, why: 'no leg was named, so no previous leg can be told apart' };
+    if (hasToken(name, ask.leg)) return { open: false, why: 'the leg document is this leg, not the previous one' };
     if (!RETURN_NOTE.test(text)) return { open: false, why: 'the leg document carries no return note' };
     return { open: true, evidence: 'leg-doc' };
   }
