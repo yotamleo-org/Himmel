@@ -70,6 +70,8 @@ fi
 command -v git >/dev/null 2>&1 || { echo "git not on PATH - required for this test" >&2; exit 1; }
 [ -f "$HOOKS_JSON" ] || { echo ".codex/hooks.json not found: $HOOKS_JSON" >&2; exit 1; }
 [ -f "$ADAPTER" ]    || { echo "adapter not found: $ADAPTER" >&2; exit 1; }
+[ "$(git -C "$REPO_ROOT" rev-parse --show-toplevel 2>/dev/null)" -ef "$REPO_ROOT" ] \
+  || { echo "precondition: $REPO_ROOT is not the top of a git checkout" >&2; exit 1; }
 
 TMP_ROOT="$(mktemp -d 2>/dev/null || mktemp -d -t himmel599)"
 trap 'rm -rf "$TMP_ROOT" 2>/dev/null || true' EXIT
@@ -109,7 +111,7 @@ hook_event() {
 # Strip ambient profile/initiative vars so a launching shell that has them ON
 # (overnight/initiative sessions, dogfooded gates) can't flip a hook live and turn
 # a gated-OFF assertion into a false red. Gate vars are then set explicitly per case.
-ENV_CLEAN="-u CLAUDE_PROJECT_DIR -u HIMMEL_INITIATIVE -u HIMMEL_WHERE_ARE_WE -u HIMMEL_JIRA_NUDGE"
+ENV_CLEAN=(-u CLAUDE_PROJECT_DIR -u HIMMEL_INITIATIVE -u HIMMEL_WHERE_ARE_WE -u HIMMEL_JIRA_NUDGE)
 
 # telegram-session-end is in the end set (the operator-reaching
 # relay a Codex session previously ended without). It is the one member NOT on
@@ -166,13 +168,12 @@ for h in $STOP_HOOKS; do
   # exercises the adapter branch that will actually run it.
   ev="$(hook_event "$h")"
   payload="$(stop_payload "$REPO_ROOT" "" "$ev")"
-  # shellcheck disable=SC2086 # $ENV_CLEAN flags + $cmd are intentional splits
   # HOME=$TMP_ROOT keeps any HOME-rooted lookup (vault resolution, breadcrumb store)
   # off the real machine -- tests must never touch real data.
   ( cd "$REPO_ROOT" && printf '%s' "$payload" \
-      | env $ENV_CLEAN HOME="$TMP_ROOT" HIMMEL_WHERE_ARE_WE=0 HIMMEL_JIRA_NUDGE=0 CLAUDE_END_SESSION_WIKI=0 \
+      | env "${ENV_CLEAN[@]}" HOME="$TMP_ROOT" HIMMEL_WHERE_ARE_WE=0 HIMMEL_JIRA_NUDGE=0 CLAUDE_END_SESSION_WIKI=0 \
         HIMMEL_STOP_QUEUE_DIR="$TMP_ROOT/stop-queue" TELEGRAM_GROUP_CHAT_ID= \
-        bash $cmd >"$out" 2>/dev/null ); rc=$?
+        env -u BASH_ENV bash -c "$cmd" >"$out" 2>/dev/null ); rc=$?
   if [ "$rc" -eq 0 ]; then ok "$h smoke ($ev): exit 0 (advisory, never blocks teardown)"; else bad "$h smoke ($ev): exit 0 (got rc=$rc)"; fi
   if ! grep -q 'hookSpecificOutput' "$out" 2>/dev/null; then ok "$h smoke ($ev): no hookSpecificOutput on stdout"; else bad "$h smoke ($ev): stdout leaked hookSpecificOutput ($(cat "$out"))"; fi
 done
@@ -217,10 +218,9 @@ else
 printf '%s\n' "\$1" >> "$NUDGE_RELAY_LOG"
 RELAYEOF
   chmod +x "$NUDGE_RELAY"
-  # shellcheck disable=SC2086 # $ENV_CLEAN flags + $nudge_cmd are intentional splits
   ( cd "$REPO_ROOT" && printf '%s' "$NUDGE_PAYLOAD" \
-      | env $ENV_CLEAN HOME="$TMP_ROOT" HIMMEL_JIRA_NUDGE=1 JIRA_PROJECT_KEY=TESTKEY JIRA_NUDGE_RELAY_CMD="$NUDGE_RELAY" \
-        bash $nudge_cmd >"$nout" 2>"$nerr" ); rc=$?
+      | env "${ENV_CLEAN[@]}" HOME="$TMP_ROOT" HIMMEL_JIRA_NUDGE=1 JIRA_PROJECT_KEY=TESTKEY JIRA_NUDGE_RELAY_CMD="$NUDGE_RELAY" \
+        env -u BASH_ENV bash -c "$nudge_cmd" >"$nout" 2>"$nerr" ); rc=$?
   if [ "$rc" -eq 0 ]; then ok "jira-nudge positive: adapter exit 0"; else bad "jira-nudge positive: adapter exit 0 (got rc=$rc)"; fi
   # The detached child runs the full detection (~1-2s of spawns) before firing
   # the relay — poll for the marker rather than asserting adapter output.
