@@ -25,6 +25,7 @@ Paths below are relative to this directory; upstream paths are relative to
 
 | path | upstream path | deviation beyond the header |
 |---|---|---|
+| `skills/*/SKILL.md` (all ten) | `pstack/skills/*/SKILL.md` | the provenance header line drops the himmel ticket key that preceded `Deviations:` |
 | `skills/correct/SKILL.md` | `pstack/skills/correct/SKILL.md` | none |
 | `skills/blast-radius/SKILL.md` | `pstack/skills/blast-radius/SKILL.md` | references to unshipped how, why, arena and unslop replaced by standalone sentences; the arena alternative names himmel-ops:fanout |
 | `skills/create-verification-skill/SKILL.md` | `pstack/skills/create-verification-skill/SKILL.md` | `.cursor/skills/` paths are `.claude/skills/` |
