@@ -8,7 +8,7 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.4.123] — 2026-11-28
+## [0.4.124] — 2026-11-28
 
 ### Changed
 - `docs/vault-troubleshooting.md` says how to upgrade a vault when the `obsidian-triage` plugin is off: find out why `/luna-upgrade` is missing, then run `scripts/upgrade.sh` with `--dry-run` and `--yes` by hand. The text used to sit in a himmel project command that is gone.

@@ -75,12 +75,13 @@ in every himmel checkout, so only `enabledPlugins` says whether it is on. Read
 `"obsidian-triage@himmel"` entry (local wins).
 
 - `false`: disabled by policy. Set it to `true` in the file that holds the
-  `false`, or run `/profile enable obsidian-triage@himmel`.
+  `false`.
 - No entry: the state is unknown. Add `"obsidian-triage@himmel": true` to
   `.claude/settings.local.json`, or install the plugin from the himmel
   marketplace if it was never registered.
 
-The same upgrade also runs as step 6 of `/himmel-ops:himmel-update`. To run the
+The same upgrade also runs as step 6 of the himmel update
+(`bash "$HIMMEL_DIR/scripts/himmel-update.sh"`). To run the
 engine by hand, with `$HIMMEL_DIR` the himmel checkout and the template
 directory `$HIMMEL_DIR/templates/luna-second-brain` unless you name another:
 
