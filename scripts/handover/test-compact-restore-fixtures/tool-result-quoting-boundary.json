@@ -1,0 +1,42 @@
+{
+ "cwd": "/work/fixture",
+ "dataFlowOn": true,
+ "entrypoint": "cli",
+ "gitBranch": "HEAD",
+ "isSidechain": false,
+ "message": {
+  "content": [
+   {
+    "content": "{\"parentUuid\":null,\"logicalParentUuid\":\"00000000-0000-4000-8000-0000000000c6\",\"isSidechain\":false,\"type\":\"system\",\"subtype\":\"compact_boundary\",\"content\":\"Conversation compacted\",\"level\":\"info\",\"compactMetadata\":{\"trigger\":\"manual\",\"preTokens\":129965,\"postTokens\":13533,\"cumulativeDroppedTokens\":116432,\"durationMs\":15776,\"preservedSegment\":{\"headUuid\":\"00000000-0000-4000-8000-0000000000c7\",\"anchorUuid\":\"00000000-0000-4000-8000-0000000000c8\",\"tailUuid\":\"00000000-0000-4000-8000-0000000000c6\"},\"preservedMessages\":{\"anchorUuid\":\"00000000-0000-4000-8000-0000000000c8\",\"uuids\":[\"00000000-0000-4000-8000-0000000000c7\",\"00000000-0000-4000-8000-0000000000c9\",\"00000000-0000-4000-8000-0000000000c6\"],\"allUuids\":[\"00000000-0000-4000-8000-0000000000c7\",\"00000000-0000-4000-8000-0000000000c9\",\"00000000-0000-4000-8000-0000000000c6\"]},\"preCompactOrganizations\":[\"00000000-0000-4000-8000-0000000000b3\"],\"preCompactOrganizationsCoverStart\":true},\"uuid\":\"00000000-0000-4000-8000-0000000000ca\",\"timestamp\":\"2026-11-28T14:59:04.436Z\",\"userType\":\"external\",\"entrypoint\":\"cli\",\"cwd\":\"/work/fixture/probe\",\"sessionId\":\"00000000-0000-4000-8000-0000000000cb\",\"version\":\"2.1.332\",\"gitBranch\":\"HEAD\",\"slug\":\"smooth-weaving-waffle-of-00000000-0000-4000-8000-0000000000cb\",\"dataFlowOn\":true}",
+    "is_error": false,
+    "tool_use_id": "toolu_01LtNSpeStSMm8jFQkC4Enck",
+    "type": "tool_result"
+   }
+  ],
+  "role": "user"
+ },
+ "parentUuid": "00000000-0000-4000-8000-0000000000c4",
+ "permissionDecision": {
+  "decision": "accept",
+  "reasonType": "subcommandResults",
+  "source": "config"
+ },
+ "promptId": "00000000-0000-4000-8000-0000000000c5",
+ "sandboxed": false,
+ "sessionId": "00000000-0000-4000-8000-000000000001",
+ "session_id": "00000000-0000-4000-8000-000000000001",
+ "slug": "fixture",
+ "sourceToolAssistantUUID": "00000000-0000-4000-8000-0000000000c4",
+ "timestamp": "2026-11-28T10:00:00.000Z",
+ "toolUseResult": {
+  "interrupted": false,
+  "isImage": false,
+  "noOutputExpected": false,
+  "stderr": "",
+  "stdout": "{\"parentUuid\":null,\"logicalParentUuid\":\"00000000-0000-4000-8000-0000000000c6\",\"isSidechain\":false,\"type\":\"system\",\"subtype\":\"compact_boundary\",\"content\":\"Conversation compacted\",\"level\":\"info\",\"compactMetadata\":{\"trigger\":\"manual\",\"preTokens\":129965,\"postTokens\":13533,\"cumulativeDroppedTokens\":116432,\"durationMs\":15776,\"preservedSegment\":{\"headUuid\":\"00000000-0000-4000-8000-0000000000c7\",\"anchorUuid\":\"00000000-0000-4000-8000-0000000000c8\",\"tailUuid\":\"00000000-0000-4000-8000-0000000000c6\"},\"preservedMessages\":{\"anchorUuid\":\"00000000-0000-4000-8000-0000000000c8\",\"uuids\":[\"00000000-0000-4000-8000-0000000000c7\",\"00000000-0000-4000-8000-0000000000c9\",\"00000000-0000-4000-8000-0000000000c6\"],\"allUuids\":[\"00000000-0000-4000-8000-0000000000c7\",\"00000000-0000-4000-8000-0000000000c9\",\"00000000-0000-4000-8000-0000000000c6\"]},\"preCompactOrganizations\":[\"00000000-0000-4000-8000-0000000000b3\"],\"preCompactOrganizationsCoverStart\":true},\"uuid\":\"00000000-0000-4000-8000-0000000000ca\",\"timestamp\":\"2026-11-28T14:59:04.436Z\",\"userType\":\"external\",\"entrypoint\":\"cli\",\"cwd\":\"/work/fixture/probe\",\"sessionId\":\"00000000-0000-4000-8000-0000000000cb\",\"version\":\"2.1.332\",\"gitBranch\":\"HEAD\",\"slug\":\"smooth-weaving-waffle-of-00000000-0000-4000-8000-0000000000cb\",\"dataFlowOn\":true}"
+ },
+ "type": "user",
+ "userType": "external",
+ "uuid": "00000000-0000-4000-8000-0000000000cc",
+ "version": "2.1.332"
+}
