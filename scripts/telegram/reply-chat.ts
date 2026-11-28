@@ -24,7 +24,7 @@ export type ReplyChatMsg = { from: number; chat_id: number; text: string; ts?: n
 export function replyGroupOf(chat: number, access: Access | null, routes: Routes): RouteGroup | null {
   const policy = Object.prototype.hasOwnProperty.call(access?.groups ?? {}, String(chat)) ? access!.groups![String(chat)] : undefined;
   if (policy?.mode !== "reply") return null;
-  return ROUTE_GROUPS.find((g) => routes.chats[g]?.state === "reply" && groupChat(routes.chats[g], access).chat === chat) ?? null;
+  return ROUTE_GROUPS.find((g) => routes.chats[g]?.state === "reply" && groupChat(routes.chats[g], access, g).chat === chat) ?? null;
 }
 
 export const isOperatorTyped = (access: Access | null, msg: ReplyChatMsg): boolean => {

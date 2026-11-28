@@ -93,11 +93,17 @@ const GROUP_ID = /^-[1-9][0-9]{0,15}$/;
 const listedPolicy = (access: Access | null, id: string) =>
   Object.prototype.hasOwnProperty.call(access?.groups ?? {}, id) ? access!.groups![id] : undefined;
 
-export function groupChat(entry: ChatEntry | undefined, access: Access | null): { state: GroupState; chat: number | null } {
+export const isReplyChat = (entry: ChatEntry | undefined, access: Access | null): boolean =>
+  !!entry && entry.state === "reply" && listedPolicy(access, entry.value)?.mode === "reply";
+
+export const ANSWERED_GROUPS: readonly RouteGroup[] = ["go-grants"];
+
+export function groupChat(entry: ChatEntry | undefined, access: Access | null, group?: RouteGroup): { state: GroupState; chat: number | null } {
   if (!entry || entry.value === "") return { state: "unset", chat: null };
   if (!GROUP_ID.test(entry.value) || !Number.isSafeInteger(Number(entry.value))) return { state: "invalid", chat: null };
+  if (group && ANSWERED_GROUPS.includes(group) && !isReplyChat(entry, access)) return { state: "invalid", chat: null };
   const policy = listedPolicy(access, entry.value);
-  if (policy && !(entry.state === "reply" && policy.mode === "reply")) return { state: "invalid", chat: null };
+  if (policy && !isReplyChat(entry, access)) return { state: "invalid", chat: null };
   return { state: "ok", chat: Number(entry.value) };
 }
 
@@ -107,7 +113,7 @@ export function routeRows(access: Access | null, routes: Routes, dm: number | nu
   const rows: RouteRow[] = [{ group: "dm", chat: dm, state: "fixed", from: "access.json", value: null, chat_state: null, profile: null }];
   for (const group of ROUTE_GROUPS) {
     const e = routes.chats[group];
-    const to = groupChat(e, access);
+    const to = groupChat(e, access, group);
     rows.push({ group, chat: to.chat ?? dm, state: to.state, from: e?.from ?? null, value: e?.value ?? null, chat_state: e?.state ?? null, profile: null });
   }
   rows.push({ group: "alerts", chat: null, state: "monitor", from: "TELEGRAM_MONITOR_CHAT_ID in the bridge env", value: null, chat_state: null, profile: null });

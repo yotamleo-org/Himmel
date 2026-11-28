@@ -107,6 +107,9 @@ test("groupChat: unset, invalid and ok, and a listed chat only in reply mode on 
   expect(groupChat({ value: "-20", state: "reply", from: "config.json" }, access).state).toBe("invalid");
   expect(groupChat({ value: "-21", state: "reply", from: "config.json" }, access)).toEqual({ state: "ok", chat: -21 });
   expect(groupChat({ value: "-21", from: "TELEGRAM_ALERTS_CHAT_ID" }, access).state).toBe("invalid");
+  expect(groupChat({ value: "-40", state: "reply", from: "config.json" }, access, "go-grants").state).toBe("invalid");
+  expect(groupChat({ value: "-40", state: "reply", from: "config.json" }, access, "errors")).toEqual({ state: "ok", chat: -40 });
+  expect(groupChat({ value: "-21", state: "reply", from: "config.json" }, access, "go-grants")).toEqual({ state: "ok", chat: -21 });
 });
 
 test("readRoutes reads the default chief, the state and the profile, and ignores unknown keys", () => {

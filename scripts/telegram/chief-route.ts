@@ -2490,7 +2490,7 @@ export async function queueFile(root: string, chat: number, path: string, captio
 }
 
 export type MsgClass = "escalate" | "monitor" | "silent";
-type ClassRow = { kind: string; class: MsgClass; group?: string; cap?: number | "none"; "ref-word"?: string };
+type ClassRow = { kind: string; class: MsgClass; group?: string; cap?: number | "none"; copy?: false; "ref-word"?: string };
 type ClassTable = { cap: number; rows: ClassRow[] };
 const KIND_RE = /^[a-z0-9][a-zA-Z0-9:._-]{0,95}$/;
 const FAMILY_RE = /^cadence:[a-z0-9]+-[a-z0-9]+-/;
@@ -2523,13 +2523,13 @@ export function kindChat(kind: string | undefined, chatId: number, text: string,
   const row = resolveKind(deps.table, kind);
   const group = row?.class === "escalate" && isRouteGroup(row.group) ? row.group : null;
   if (!group) return stay("n/a");
-  const to = groupChat(deps.routes.chats[group], deps.access);
+  const to = groupChat(deps.routes.chats[group], deps.access, group);
   return to.chat === null ? stay(to.state) : { chat: to.chat, group, state: "ok" };
 }
 
 export async function copyToAlerts(root: string, kind: string | undefined, chatId: number, text: string, deps: { table: ClassTable | null; access: Access | null }, guardText = text): Promise<boolean> {
   const row = resolveKind(deps.table, kind);
-  if (!row || row.class !== "escalate" || kind === "chief-reply" || kind === "monitor-chat-down") return false;
+  if (!row || row.class !== "escalate" || row.copy === false || kind === "chief-reply" || kind === "monitor-chat-down") return false;
   if (chatId !== operatorChatId(deps.access) || /salus/i.test(guardText)) return false;
   try { await spoolMonitor(root, text, kind); return true; }
   catch (e) { console.error(`[chief-route] the copy to the alerts chat was not queued: ${e instanceof Error ? e.message : e}`); return false; }

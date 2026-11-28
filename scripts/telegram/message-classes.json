@@ -614,6 +614,7 @@
       "kind": "bypass-ask",
       "class": "escalate",
       "group": "go-grants",
+      "copy": false,
       "sender": "scripts/station-ops/bypass-launchd.sh",
       "sample": "A chief asked to launch a worker with a bypass: it wants settings access for one ticket. Blocks: that launch. Do: reply go 4821 to launch it, or no 4821 to refuse; the ask expires in 6 h"
     },
@@ -911,6 +912,7 @@
       "kind": "pair-request",
       "class": "escalate",
       "group": "sign-in",
+      "copy": false,
       "sender": "docs/internals/telegram-bridge.md",
       "sample": "A Telegram user asked to pair with the bridge. Blocks: nothing. Do: send the pairing code to allow them, or ignore it"
     },

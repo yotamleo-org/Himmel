@@ -209,6 +209,7 @@ if want("docs"):
         if not re.search(r"^\|\s*`%s`\s*\|\s*%s\s*\|" % (re.escape(r["kind"]), re.escape(r["class"])), text, re.M):
             err("docs", "%s has no table row with class %s in the doc" % (r["kind"], r["class"]))
 
+CODE_LINE = re.compile(r"\b(?:go|no|yes|approve|deny)[ :]+[A-Za-z0-9-]*[0-9][A-Za-z0-9-]{2,}\b|\b(?:go|no|approval|pairing|one-time) code\b", re.I)
 GROUPS = ["dm", "needs-you", "errors", "go-grants", "sign-in", "spec-copy"]
 if want("groups"):
     for r in rows:
@@ -217,6 +218,10 @@ if want("groups"):
                 err("groups", "%s has no group (one of %s)" % (r["kind"], ", ".join(GROUPS)))
         elif "group" in r:
             err("groups", "%s is %s and must carry no group" % (r["kind"], r["class"]))
+        if "copy" in r and r["copy"] is not False:
+            err("groups", "%s: copy is either absent or false" % r["kind"])
+        if r["class"] == "escalate" and r.get("copy") is not False and CODE_LINE.search(r.get("sample", "")):
+            err("groups", "%s: its sample carries an approval code, so the row needs \"copy\": false" % r["kind"])
 
 VARIABLE_SITES = {
     "scripts/handover/chief-kit/chief-wait.sh": ["hold-ask-operator", "hold-ask-stuck", "denial-stuck", "denial-page"],
@@ -517,6 +522,10 @@ mut "$T/grp-mon.json" '[r.update({"group":"alerts"}) for r in t["kinds"] if r["k
 lint_dirty "K1: a monitor row given a group fails the lint" "cadence:rollup is monitor and must carry no group" --table "$T/grp-mon.json" --only groups
 mut "$T/grp-bad.json" '[r.update({"group":"alerts"}) for r in t["kinds"] if r["kind"]=="merge-blocked"]'
 lint_dirty "K1: a group outside the six fails the lint" "merge-blocked has no group" --table "$T/grp-bad.json" --only groups
+mut "$T/copy-on.json" '[r.pop("copy", None) for r in t["kinds"] if r["kind"]=="bypass-ask"]'
+lint_dirty "K1: a code-carrying row without copy false fails the lint" "bypass-ask: its sample carries an approval code" --table "$T/copy-on.json" --only groups
+mut "$T/copy-true.json" '[r.update({"copy":True}) for r in t["kinds"] if r["kind"]=="bypass-ask"]'
+lint_dirty "K1: copy true fails the lint" "bypass-ask: copy is either absent or false" --table "$T/copy-true.json" --only groups
 
 lint_clean "K2: every kind a code file sends has a row" --table "$TABLE" --only kinds
 mut "$T/no-spec-cc.json" 't["kinds"]=[r for r in t["kinds"] if r["kind"]!="spec-cc"]'
