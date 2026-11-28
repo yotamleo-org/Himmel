@@ -46,7 +46,7 @@ CLAUDE_CODEX="$REPO_ROOT/scripts/claude-codex"
 TS_VERDICT="$HERE/phi-egress-guard-verdict.ts"
 
 if ! command -v bun >/dev/null 2>&1; then
-  echo "[SKIP] test-phi-egress-guard-parity.sh — bun not found on PATH; the phi-egress-guard.ts side of the HIMMEL-2204 parity check did NOT run on this host."
+  echo "[SKIP] test-phi-egress-guard-parity.sh — bun not found on PATH; the phi-egress-guard.ts side of the parity check did NOT run on this host."
   exit 0
 fi
 for f in "$CLAUDE_CODEX" "$TS_VERDICT"; do

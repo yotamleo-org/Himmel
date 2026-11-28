@@ -12,7 +12,7 @@ import { describeEnabledOps, KNOWN_OPS } from "./auto-action";
 import type { TriageVerdict } from "./triage";
 import { makeConfigRestoreGate } from "./config-restore-route";
 
-const k = (n: number) => `HIMMEL-${n}`;
+const k = (n: number) => `ACME-${n}`;
 
 const root = () => mkdtempSync(join(tmpdir(), "poller-"));
 const allowAll = () => true;
@@ -143,22 +143,22 @@ test("retry cap: a message arriving DURING the final failing run prevents the pa
 });
 
 test("a member follow-up arriving during a ticket session's final failing run keeps it parked as failed", async () => {
-  const r = root(); const sd = sessionDir(r, "HIMMEL-7");
-  await ensureSession(r, "HIMMEL-7");
-  await writeMeta(r, "HIMMEL-7", { ...freshMeta(-50), fail_count: 2 });
+  const r = root(); const sd = sessionDir(r, "ACME-7");
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", { ...freshMeta(-50), fail_count: 2 });
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "go", operator: true }));
   const failingWithMemberArrival = async () => {
     await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "member nudge" }));
     return { code: 1, capped: false, pid: 1 };
   };
-  await makeRunFn(r, "/repo", failingWithMemberArrival, 5000, undefined, 3)("HIMMEL-7");
-  expect((await readMeta(r, "HIMMEL-7"))?.status).toBe("failed");
+  await makeRunFn(r, "/repo", failingWithMemberArrival, 5000, undefined, 3)("ACME-7");
+  expect((await readMeta(r, "ACME-7"))?.status).toBe("failed");
 });
 
 test("operator stop landing during pre-spawn setup also drops lines queued since the turn began", async () => {
-  const r = root(); const sd = sessionDir(r, "HIMMEL-7");
-  await ensureSession(r, "HIMMEL-7");
-  await writeMeta(r, "HIMMEL-7", freshMeta(-50));
+  const r = root(); const sd = sessionDir(r, "ACME-7");
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", freshMeta(-50));
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "go", operator: true }));
   const vaultFor = () => {
     appendFileSync(join(sd, "inbox.jsonl"), JSON.stringify({ text: "late", operator: true }) + "\n");
@@ -166,25 +166,25 @@ test("operator stop landing during pre-spawn setup also drops lines queued since
     return null;
   };
   let spawns = 0;
-  await makeRunFn(r, "/repo", async () => { spawns++; return { code: 0, capped: false, pid: 1 }; }, 5000, undefined, undefined, vaultFor)("HIMMEL-7");
+  await makeRunFn(r, "/repo", async () => { spawns++; return { code: 0, capped: false, pid: 1 }; }, 5000, undefined, undefined, vaultFor)("ACME-7");
   expect(spawns).toBe(0);
-  expect((await peekPending(r, "HIMMEL-7")).count).toBe(0);
+  expect((await peekPending(r, "ACME-7")).count).toBe(0);
 });
 
 test("operator stop on an already-failed ticket session is consumed and cannot eat the retry", async () => {
-  const r = root(); const sd = sessionDir(r, "HIMMEL-7");
-  await ensureSession(r, "HIMMEL-7");
-  await writeMeta(r, "HIMMEL-7", { ...freshMeta(-50), status: "failed", fail_count: 3 });
+  const r = root(); const sd = sessionDir(r, "ACME-7");
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", { ...freshMeta(-50), status: "failed", fail_count: 3 });
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "old", operator: true }));
   await appendLine(join(sd, "stop"), "42");
   let spawns = 0;
   const runFn = makeRunFn(r, "/repo", async () => { spawns++; return { code: 0, capped: false, pid: 1 }; }, 5000);
-  await runFn("HIMMEL-7");
+  await runFn("ACME-7");
   expect(readdirSync(sd)).not.toContain("stop");
-  expect((await peekPending(r, "HIMMEL-7")).count).toBe(0);
-  await writeMeta(r, "HIMMEL-7", freshMeta(-50));
+  expect((await peekPending(r, "ACME-7")).count).toBe(0);
+  await writeMeta(r, "ACME-7", freshMeta(-50));
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "retry", operator: true }));
-  await runFn("HIMMEL-7");
+  await runFn("ACME-7");
   expect(spawns).toBe(1);
 });
 
@@ -223,7 +223,7 @@ test("deliverAllPending skips failed sessions (no auto-retry loop)", async () =>
   expect(ran).toEqual([]);
 });
 
-test("run.log: each settle persists the run's output tail; hung run writes a placeholder — HIMMEL-262", async () => {
+test("run.log: each settle persists the run's output tail; hung run writes a placeholder", async () => {
   const r = root(); await ensureSession(r, "S");
   await writeMeta(r, "S", freshMeta(9));
   await appendLine(join(sessionDir(r, "S"), "inbox.jsonl"), JSON.stringify({ text: "a" }));
@@ -497,34 +497,34 @@ test("dispatch creates session, enqueues, sets chat_id; running session only enq
   const r = root(); const ran: string[] = [];
   const fakeRun = async (s:string)=>{ ran.push(s); };
   const isOperator = (f: number) => f === 1;
-  await handleInbound(r, { from:1, chat_id:7, text:"work on HIMMEL-5" }, fakeRun, undefined, undefined, isOperator);
-  const m = await readMeta(r, "HIMMEL-5"); expect(m?.chat_id).toBe(7);
-  expect(ran).toEqual(["HIMMEL-5"]);
-  await writeMeta(r, "HIMMEL-5", { ...(m as any), status:"running", last_run_pid: 999999 });
+  await handleInbound(r, { from:1, chat_id:7, text:"work on ACME-5" }, fakeRun, undefined, undefined, isOperator);
+  const m = await readMeta(r, "ACME-5"); expect(m?.chat_id).toBe(7);
+  expect(ran).toEqual(["ACME-5"]);
+  await writeMeta(r, "ACME-5", { ...(m as any), status:"running", last_run_pid: 999999 });
   await handleInbound(r, { from:1, chat_id:7, text:`${k(5)}: more` }, fakeRun, undefined, undefined, isOperator);
-  expect(ran).toEqual(["HIMMEL-5"]);
+  expect(ran).toEqual(["ACME-5"]);
 });
 
 test("stop <KEY>: a non-operator sender is refused and the session keeps running; the operator's stop lands", async () => {
   const r = root(); const notes: string[] = [];
   const isOperator = (from: number) => from === 5;
   const notifyChat = async (_chat: number, text: string) => { notes.push(text); };
-  await ensureSession(r, "HIMMEL-5");
-  await writeMeta(r, "HIMMEL-5", { ...freshMeta(-50), status: "running" });
-  const stopFile = join(sessionDir(r, "HIMMEL-5"), "stop");
+  await ensureSession(r, "ACME-5");
+  await writeMeta(r, "ACME-5", { ...freshMeta(-50), status: "running" });
+  const stopFile = join(sessionDir(r, "ACME-5"), "stop");
   const noRun = async () => {};
-  await handleInbound(r, { from:9, chat_id:-50, text:"stop HIMMEL-5" }, noRun, undefined, undefined, isOperator, notifyChat);
-  expect(readdirSync(sessionDir(r, "HIMMEL-5"))).not.toContain("stop");
+  await handleInbound(r, { from:9, chat_id:-50, text:"stop ACME-5" }, noRun, undefined, undefined, isOperator, notifyChat);
+  expect(readdirSync(sessionDir(r, "ACME-5"))).not.toContain("stop");
   expect(notes).toEqual(["stop is operator-only"]);
-  await handleInbound(r, { from:5, chat_id:-50, text:"stop HIMMEL-5", ts: 42 }, noRun, undefined, undefined, isOperator, notifyChat);
+  await handleInbound(r, { from:5, chat_id:-50, text:"stop ACME-5", ts: 42 }, noRun, undefined, undefined, isOperator, notifyChat);
   expect(readFileSync(stopFile, "utf8").trim()).toBe("42");
   expect(notes.length).toBe(1);
 });
 
 test("operator stop ends a running session within one turn", async () => {
-  const r = root(); const sd = () => sessionDir(r, "HIMMEL-7"); const kinds: string[] = [];
-  await ensureSession(r, "HIMMEL-7");
-  await writeMeta(r, "HIMMEL-7", freshMeta(-50));
+  const r = root(); const sd = () => sessionDir(r, "ACME-7"); const kinds: string[] = [];
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", freshMeta(-50));
   await appendLine(join(sd(), "inbox.jsonl"), JSON.stringify({ text: "go", operator: true }));
   let spawns = 0;
   const run = async () => {
@@ -534,49 +534,49 @@ test("operator stop ends a running session within one turn", async () => {
     return { code: 0, capped: false, pid: 1 };
   };
   const notify = async (_s: string, _r: string, kind: string) => { kinds.push(kind); };
-  await makeRunFn(r, "/repo", run, 5000, notify)("HIMMEL-7");
+  await makeRunFn(r, "/repo", run, 5000, notify)("ACME-7");
   expect(spawns).toBe(1);
   expect(kinds).toEqual(["stopped"]);
-  expect((await readMeta(r, "HIMMEL-7"))?.status).toBe("idle");
+  expect((await readMeta(r, "ACME-7"))?.status).toBe("idle");
   expect(readdirSync(sd())).not.toContain("stop");
-  expect((await peekPending(r, "HIMMEL-7")).count).toBe(0);
+  expect((await peekPending(r, "ACME-7")).count).toBe(0);
 });
 
 test("operator stop on a failed ticket session, then work on it through handleInbound, runs the session", async () => {
   const r = root(); const notes: string[] = []; const ran: string[] = [];
   const isOperator = () => true;
   const notifyChat = async (_chat: number, text: string) => { notes.push(text); };
-  await ensureSession(r, "HIMMEL-7");
-  await writeMeta(r, "HIMMEL-7", { ...freshMeta(-50), status: "failed", fail_count: 3 });
-  await handleInbound(r, { from: 5, chat_id: -50, text: "stop HIMMEL-7", ts: 42 }, async () => {}, undefined, undefined, isOperator, notifyChat);
-  expect(readdirSync(sessionDir(r, "HIMMEL-7"))).not.toContain("stop");
-  expect(notes).toEqual(["nothing running for HIMMEL-7"]);
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", { ...freshMeta(-50), status: "failed", fail_count: 3 });
+  await handleInbound(r, { from: 5, chat_id: -50, text: "stop ACME-7", ts: 42 }, async () => {}, undefined, undefined, isOperator, notifyChat);
+  expect(readdirSync(sessionDir(r, "ACME-7"))).not.toContain("stop");
+  expect(notes).toEqual(["nothing running for ACME-7"]);
   const prompts: string[] = [];
   const runFn = makeRunFn(r, "/repo", async (prompt) => { prompts.push(prompt); return { code: 0, capped: false, pid: 1 }; }, 5000);
   await handleInbound(r, { from: 5, chat_id: -50, text: `${k(7)}: retry` }, async (s) => { ran.push(s); await runFn(s); }, undefined, undefined, isOperator);
-  expect(ran).toEqual(["HIMMEL-7"]);
+  expect(ran).toEqual(["ACME-7"]);
   expect(prompts.length).toBe(1);
-  expect(readdirSync(sessionDir(r, "HIMMEL-7"))).not.toContain("stop");
+  expect(readdirSync(sessionDir(r, "ACME-7"))).not.toContain("stop");
 });
 
 test("operator stop with no existing session leaves no session, and the next work on it is not dropped", async () => {
   const r = root(); const spawns: string[] = [];
   const isOperator = () => true;
-  await handleInbound(r, { from: 5, chat_id: -50, text: "stop HIMMEL-8", ts: 42 }, async () => {}, undefined, undefined, isOperator);
-  expect(await readMeta(r, "HIMMEL-8")).toBeNull();
+  await handleInbound(r, { from: 5, chat_id: -50, text: "stop ACME-8", ts: 42 }, async () => {}, undefined, undefined, isOperator);
+  expect(await readMeta(r, "ACME-8")).toBeNull();
   const runFn = makeRunFn(r, "/repo", async (prompt) => { spawns.push(prompt); return { code: 0, capped: false, pid: 1 }; }, 5000);
-  await handleInbound(r, { from: 5, chat_id: -50, text: "work on HIMMEL-8" }, async (s) => { await runFn(s); }, undefined, undefined, isOperator);
+  await handleInbound(r, { from: 5, chat_id: -50, text: "work on ACME-8" }, async (s) => { await runFn(s); }, undefined, undefined, isOperator);
   expect(spawns.length).toBe(1);
 });
 
 test("operator stop written before the first spawn prevents the spawn", async () => {
-  const r = root(); const sd = sessionDir(r, "HIMMEL-7");
-  await ensureSession(r, "HIMMEL-7");
-  await writeMeta(r, "HIMMEL-7", freshMeta(-50));
+  const r = root(); const sd = sessionDir(r, "ACME-7");
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", freshMeta(-50));
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "go", operator: true }));
   await appendLine(join(sd, "stop"), "42");
   let spawns = 0;
-  await makeRunFn(r, "/repo", async () => { spawns++; return { code: 0, capped: false, pid: 1 }; }, 5000)("HIMMEL-7");
+  await makeRunFn(r, "/repo", async () => { spawns++; return { code: 0, capped: false, pid: 1 }; }, 5000)("ACME-7");
   expect(spawns).toBe(0);
 });
 
@@ -584,39 +584,39 @@ test("non-operator work on <KEY> creates no session, spawns nothing, never un-pa
   const r = root(); const ran: string[] = [];
   const isOperator = (from: number) => from === 5;
   const run = async (s: string) => { ran.push(s); };
-  await handleInbound(r, { from: 9, chat_id: -50, text: "work on HIMMEL-9" }, run, undefined, undefined, isOperator);
-  expect(await readMeta(r, "HIMMEL-9")).toBeNull();
+  await handleInbound(r, { from: 9, chat_id: -50, text: "work on ACME-9" }, run, undefined, undefined, isOperator);
+  expect(await readMeta(r, "ACME-9")).toBeNull();
   await handleInbound(r, { from: 9, chat_id: -50, text: `${k(9)}: do it` }, run, undefined, undefined, isOperator);
-  expect(await readMeta(r, "HIMMEL-9")).toBeNull();
-  await ensureSession(r, "HIMMEL-8");
-  await writeMeta(r, "HIMMEL-8", { ...freshMeta(-50), status: "failed", fail_count: 3 });
+  expect(await readMeta(r, "ACME-9")).toBeNull();
+  await ensureSession(r, "ACME-8");
+  await writeMeta(r, "ACME-8", { ...freshMeta(-50), status: "failed", fail_count: 3 });
   await handleInbound(r, { from: 9, chat_id: -50, text: `${k(8)}: try again`, update_id: 1 }, run, undefined, undefined, isOperator);
-  expect((await readMeta(r, "HIMMEL-8"))?.status).toBe("failed");
-  expect((await readMeta(r, "HIMMEL-8"))?.fail_count).toBe(3);
-  const lines = readFileSync(join(sessionDir(r, "HIMMEL-8"), "inbox.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  expect((await readMeta(r, "ACME-8"))?.status).toBe("failed");
+  expect((await readMeta(r, "ACME-8"))?.fail_count).toBe(3);
+  const lines = readFileSync(join(sessionDir(r, "ACME-8"), "inbox.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   expect(lines).toHaveLength(1);
   expect(lines[0].operator).toBeUndefined();
-  await ensureSession(r, "HIMMEL-6");
-  await writeMeta(r, "HIMMEL-6", freshMeta(-50));
+  await ensureSession(r, "ACME-6");
+  await writeMeta(r, "ACME-6", freshMeta(-50));
   await handleInbound(r, { from: 9, chat_id: -50, text: `${k(6)}: hi` }, run, undefined, undefined, isOperator);
   expect(ran).toEqual([]);
   await handleInbound(r, { from: 5, chat_id: -50, text: `${k(8)}: retry` }, run, undefined, undefined, isOperator);
-  expect((await readMeta(r, "HIMMEL-8"))?.status).not.toBe("failed");
-  await handleInbound(r, { from: 5, chat_id: -50, text: "work on HIMMEL-9" }, run, undefined, undefined, isOperator);
-  expect(ran).toEqual(["HIMMEL-8", "HIMMEL-9"]);
+  expect((await readMeta(r, "ACME-8"))?.status).not.toBe("failed");
+  await handleInbound(r, { from: 5, chat_id: -50, text: "work on ACME-9" }, run, undefined, undefined, isOperator);
+  expect(ran).toEqual(["ACME-8", "ACME-9"]);
 });
 
 test("a ticket session whose pending lines are all non-operator is not spawned by its runFn", async () => {
-  const r = root(); const sd = sessionDir(r, "HIMMEL-6");
-  await ensureSession(r, "HIMMEL-6");
-  await writeMeta(r, "HIMMEL-6", freshMeta(-50));
+  const r = root(); const sd = sessionDir(r, "ACME-6");
+  await ensureSession(r, "ACME-6");
+  await writeMeta(r, "ACME-6", freshMeta(-50));
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "untrusted" }));
   let spawns = 0;
   const runFn = makeRunFn(r, "/repo", async () => { spawns++; return { code: 0, capped: false, pid: 1 }; }, 5000);
-  await runFn("HIMMEL-6");
+  await runFn("ACME-6");
   expect(spawns).toBe(0);
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "operator", operator: true }));
-  await runFn("HIMMEL-6");
+  await runFn("ACME-6");
   expect(spawns).toBe(1);
 });
 
@@ -1115,9 +1115,9 @@ test("TELEGRAM_TRIAGE=off disables cheap triage for group chat", async () => {
 test("ticket session chat_id is pinned by its creator; a group followup does not re-route it", async () => {
   const r = root();
   const fakeRun = async (_s:string)=>{};
-  await handleInbound(r, { from:1, chat_id:7, text:"work on HIMMEL-5" }, fakeRun, undefined, undefined, (f: number) => f === 1);
+  await handleInbound(r, { from:1, chat_id:7, text:"work on ACME-5" }, fakeRun, undefined, undefined, (f: number) => f === 1);
   await handleInbound(r, { from:9, chat_id:-50, text:`${k(5)}: from the group` }, fakeRun, undefined, undefined, (f: number) => f === 1);
-  expect((await readMeta(r, "HIMMEL-5"))?.chat_id).toBe(7);
+  expect((await readMeta(r, "ACME-5"))?.chat_id).toBe(7);
 });
 
 test("group and DM chat sessions stay separate; group reply flushes to the group chat_id", async () => {
@@ -1164,7 +1164,7 @@ test("flush sends new outbox lines once, to meta.chat_id", async () => {
   expect(sent.length).toBe(1);
 });
 
-test("flushOutboxes reclaims a fully-sent outbox (file+cursor reset to 0); fresh reply still sends — HIMMEL-221", async () => {
+test("flushOutboxes reclaims a fully-sent outbox (file+cursor reset to 0); fresh reply still sends", async () => {
   const r = root(); await ensureSession(r,"S");
   await writeMeta(r,"S",{chat_id:55,status:"idle",last_run_pid:null,last_run_at:null,task_name:null,retry_at:null});
   const ob = join(sessionDir(r,"S"),"outbox.jsonl");
@@ -1216,9 +1216,9 @@ test("peekPending does not consume until commit (capped run can re-peek)", async
 });
 
 test("cold runFn: pending inbound → cold run replies to outbox, passes continuity context, commits cursor", async () => {
-  const r = root(); await ensureSession(r, "HIMMEL-7");
-  await writeMeta(r, "HIMMEL-7", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
-  const sd = sessionDir(r, "HIMMEL-7");
+  const r = root(); await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
+  const sd = sessionDir(r, "ACME-7");
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ operator:true, text:"do A" }));
   const prompts: string[] = [];
   const fakeRun = async (prompt: string, _cwd: string) => {
@@ -1228,11 +1228,11 @@ test("cold runFn: pending inbound → cold run replies to outbox, passes continu
     await appendLine(join(sd, "outbox.jsonl"), JSON.stringify({ operator:true, text:`handled ${n}` }));
     return { code:0, capped:false, pid:1 };
   };
-  await makeRunFn(r, "/repo", fakeRun)("HIMMEL-7");
+  await makeRunFn(r, "/repo", fakeRun)("ACME-7");
   expect(await readFile(join(sd, "outbox.jsonl"), "utf8")).toContain("handled 1");
   expect(prompts[0]).toContain(join(sd, "context.md"));
   expect(prompts[0]).toContain(join(sd, "inbox.pending.jsonl"));
-  expect((await peekPending(r, "HIMMEL-7")).count).toBe(0);
+  expect((await peekPending(r, "ACME-7")).count).toBe(0);
 });
 
 test("cold runFn: resolves the telegram profile settings + mcp allowlist for every bridge dispatch", async () => {
@@ -1258,9 +1258,9 @@ test("cold runFn: resolves the telegram profile settings + mcp allowlist for eve
 });
 
 test("cold runFn: a multi-line pending slice is consumed by ONE cold run (whole slice, not per-line)", async () => {
-  const r = root(); await ensureSession(r, "HIMMEL-12");
-  await writeMeta(r, "HIMMEL-12", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
-  const sd = sessionDir(r, "HIMMEL-12");
+  const r = root(); await ensureSession(r, "ACME-12");
+  await writeMeta(r, "ACME-12", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
+  const sd = sessionDir(r, "ACME-12");
   await appendLine(join(sd,"inbox.jsonl"), JSON.stringify({ operator:true, text:"one" }));
   await appendLine(join(sd,"inbox.jsonl"), JSON.stringify({ operator:true, text:"two" }));
   let calls = 0; let sawLines = 0;
@@ -1270,63 +1270,63 @@ test("cold runFn: a multi-line pending slice is consumed by ONE cold run (whole 
     sawLines = pending.split("\n").filter((l)=>l.trim()).length;
     return { code:0, capped:false, pid:1 };
   };
-  await makeRunFn(r, "/repo", fakeRun)("HIMMEL-12");
+  await makeRunFn(r, "/repo", fakeRun)("ACME-12");
   expect(calls).toBe(1);
   expect(sawLines).toBe(2);
-  expect((await peekPending(r, "HIMMEL-12")).count).toBe(0);
+  expect((await peekPending(r, "ACME-12")).count).toBe(0);
 });
 
 test("cold runFn: a capped run does NOT commit the cursor and settles meta capped + retry_at", async () => {
-  const r = root(); await ensureSession(r, "HIMMEL-9");
-  await writeMeta(r, "HIMMEL-9", { chat_id:5, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
-  await appendLine(join(sessionDir(r,"HIMMEL-9"), "inbox.jsonl"), JSON.stringify({ operator:true, text:"hi" }));
+  const r = root(); await ensureSession(r, "ACME-9");
+  await writeMeta(r, "ACME-9", { chat_id:5, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
+  await appendLine(join(sessionDir(r,"ACME-9"), "inbox.jsonl"), JSON.stringify({ operator:true, text:"hi" }));
   const cappedRun = async () => ({ code:1, capped:true, pid:7 });
-  await makeRunFn(r, "/repo", cappedRun)("HIMMEL-9");
-  const m = await readMeta(r, "HIMMEL-9");
+  await makeRunFn(r, "/repo", cappedRun)("ACME-9");
+  const m = await readMeta(r, "ACME-9");
   expect(m?.status).toBe("capped");
   expect(m?.retry_at).toBeTruthy();
-  expect((await peekPending(r, "HIMMEL-9")).count).toBe(1);
+  expect((await peekPending(r, "ACME-9")).count).toBe(1);
 });
 
 test("cold runFn: a FAILED run (non-zero exit, no cap) does NOT commit and backs off — no message loss", async () => {
-  const r = root(); await ensureSession(r, "HIMMEL-13");
-  await writeMeta(r, "HIMMEL-13", { chat_id:5, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
-  await appendLine(join(sessionDir(r,"HIMMEL-13"), "inbox.jsonl"), JSON.stringify({ operator:true, text:"hi" }));
+  const r = root(); await ensureSession(r, "ACME-13");
+  await writeMeta(r, "ACME-13", { chat_id:5, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
+  await appendLine(join(sessionDir(r,"ACME-13"), "inbox.jsonl"), JSON.stringify({ operator:true, text:"hi" }));
   const failedRun = async () => ({ code:1, capped:false, pid:7 });
-  await makeRunFn(r, "/repo", failedRun)("HIMMEL-13");
-  const m = await readMeta(r, "HIMMEL-13");
+  await makeRunFn(r, "/repo", failedRun)("ACME-13");
+  const m = await readMeta(r, "ACME-13");
   expect(m?.status).toBe("capped");
   expect(m?.retry_at).toBeTruthy();
-  expect((await peekPending(r, "HIMMEL-13")).count).toBe(1);
+  expect((await peekPending(r, "ACME-13")).count).toBe(1);
 });
 
 test("cold runFn: a clean run after a cap settles back to idle + clears retry_at", async () => {
-  const r = root(); await ensureSession(r, "HIMMEL-11");
-  await writeMeta(r, "HIMMEL-11", { chat_id:5, status:"capped", last_run_pid:9, last_run_at:null, task_name:null, retry_at:"2020-01-01T00:00:00Z" });
-  await appendLine(join(sessionDir(r,"HIMMEL-11"), "inbox.jsonl"), JSON.stringify({ operator:true, text:"hi" }));
+  const r = root(); await ensureSession(r, "ACME-11");
+  await writeMeta(r, "ACME-11", { chat_id:5, status:"capped", last_run_pid:9, last_run_at:null, task_name:null, retry_at:"2020-01-01T00:00:00Z" });
+  await appendLine(join(sessionDir(r,"ACME-11"), "inbox.jsonl"), JSON.stringify({ operator:true, text:"hi" }));
   const cleanRun = async () => ({ code:0, capped:false, pid:8 });
-  await makeRunFn(r, "/repo", cleanRun)("HIMMEL-11");
-  const m = await readMeta(r, "HIMMEL-11");
+  await makeRunFn(r, "/repo", cleanRun)("ACME-11");
+  const m = await readMeta(r, "ACME-11");
   expect(m?.status).toBe("idle");
   expect(m?.retry_at).toBe(null);
-  expect((await peekPending(r, "HIMMEL-11")).count).toBe(0);
+  expect((await peekPending(r, "ACME-11")).count).toBe(0);
 });
 
-test("cold runFn: empty tick reclaims a fully-consumed inbox; a fresh message still delivers — HIMMEL-221", async () => {
-  const r = root(); await ensureSession(r, "HIMMEL-8");
-  await writeMeta(r, "HIMMEL-8", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
-  const inbox = join(sessionDir(r,"HIMMEL-8"), "inbox.jsonl");
+test("cold runFn: empty tick reclaims a fully-consumed inbox; a fresh message still delivers", async () => {
+  const r = root(); await ensureSession(r, "ACME-8");
+  await writeMeta(r, "ACME-8", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
+  const inbox = join(sessionDir(r,"ACME-8"), "inbox.jsonl");
   await appendLine(inbox, JSON.stringify({ operator:true, text:"x" }));
   let calls = 0;
   const fakeRun = async () => { calls++; return { code:0, capped:false, pid:1 }; };
-  await makeRunFn(r, "/repo", fakeRun)("HIMMEL-8");
+  await makeRunFn(r, "/repo", fakeRun)("ACME-8");
   expect(calls).toBe(1);
   expect(await readFile(inbox, "utf8")).toBe("");
   expect(await readFile(inbox + ".consumed", "utf8")).toBe("0");
   await appendLine(inbox, JSON.stringify({ operator:true, text:"y" }));
-  await makeRunFn(r, "/repo", fakeRun)("HIMMEL-8");
+  await makeRunFn(r, "/repo", fakeRun)("ACME-8");
   expect(calls).toBe(2);
-  expect((await peekPending(r, "HIMMEL-8")).count).toBe(0);
+  expect((await peekPending(r, "ACME-8")).count).toBe(0);
 });
 
 test("clean-run self-drain SKIPS a coalescer-held session (the burst keeps its model)", async () => {
@@ -2029,8 +2029,8 @@ test("ingest: is_automatic_forward drop still advances the offset (no retry loop
 test("ingest marks forwarded (from a forward marker) + caption explicitly on each record", async () => {
   const r = root();
   await ingestUpdates(r, [
-    { update_id: 1, message: { chat:{id:5}, from:{id:5}, text:"/arm HIMMEL-1", forward_origin:{type:"user"} } },
-    { update_id: 2, message: { chat:{id:5}, from:{id:5}, text:"/arm HIMMEL-2" } },
+    { update_id: 1, message: { chat:{id:5}, from:{id:5}, text:"/arm ACME-1", forward_origin:{type:"user"} } },
+    { update_id: 2, message: { chat:{id:5}, from:{id:5}, text:"/arm ACME-2" } },
     { update_id: 3, message: { chat:{id:5}, from:{id:5}, text:"legacy fwd", forward_date: 123 } },
   ], allowAll);
   const lines = await readNewLines(join(r,"inbound.jsonl"), join(r,"inbound.jsonl.cursor"));
@@ -2043,7 +2043,7 @@ test("ingest marks caption=true when the text came from a media caption (not m.t
   const r = root();
   const fetchImg: FetchImageFn = async () => "/tmp/x.jpg";
   await ingestUpdates(r, [
-    { update_id: 1, message: { chat:{id:5}, from:{id:5}, caption:"/arm HIMMEL-1", photo:[{file_id:"a"}] } },
+    { update_id: 1, message: { chat:{id:5}, from:{id:5}, caption:"/arm ACME-1", photo:[{file_id:"a"}] } },
   ], allowAll, fetchImg);
   const lines = await readNewLines(join(r,"inbound.jsonl"), join(r,"inbound.jsonl.cursor"));
   expect(lines[0].caption).toBe(true);
@@ -2058,7 +2058,7 @@ const autoGate = (ops: string[], fired: any[], authorize: (from: number, chat_id
 
 test("handleInbound routes a DM + operator + typed + enabled /arm to the auto fire, NOT run", async () => {
   const r = root(); const fired: any[] = []; let ran = false;
-  await handleInbound(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
+  await handleInbound(r, { from:5, chat_id:5, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
     async () => { ran = true; }, autoGate(["arm-resume"], fired));
   expect(fired.length).toBe(1);
   expect(fired[0].route.op).toBe("arm-resume");
@@ -2098,7 +2098,7 @@ test("autoGate.authorize composition: operator + allowlisted-chat only (CR S1 se
 
 test("handleInbound: an OPERATOR /arm in an allowlisted GROUP fires (operator-identity, groups)", async () => {
   const r = root(); const fired: any[] = []; let ran = false;
-  await handleInbound(r, { from:5, chat_id:-50, text:"/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
+  await handleInbound(r, { from:5, chat_id:-50, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
     async () => { ran = true; }, autoGate(["arm-resume"], fired, (from) => from === 5));
   expect(fired.length).toBe(1);
   expect(ran).toBe(false);
@@ -2106,7 +2106,7 @@ test("handleInbound: an OPERATOR /arm in an allowlisted GROUP fires (operator-id
 
 test("handleInbound: a NON-operator /arm in a shared group falls through to chat, never arms — fix C1", async () => {
   const r = root(); const fired: any[] = []; const ran: string[] = [];
-  await handleInbound(r, { from:9, chat_id:-50, text:"/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
+  await handleInbound(r, { from:9, chat_id:-50, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
     async (s:string) => { ran.push(s); }, autoGate(["arm-resume"], fired, (from) => from === 5), spawnHighTriage);
   expect(fired.length).toBe(0);
   expect(ran).toEqual(["group_-50"]);
@@ -2114,7 +2114,7 @@ test("handleInbound: a NON-operator /arm in a shared group falls through to chat
 
 test("handleInbound: a media-caption /arm in a DM falls through to chat, never arms — fix C2", async () => {
   const r = root(); const fired: any[] = []; const ran: string[] = [];
-  await handleInbound(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", forwarded:false, caption:true },
+  await handleInbound(r, { from:5, chat_id:5, text:"/arm ACME-1", forwarded:false, caption:true },
     async (s:string) => { ran.push(s); }, autoGate(["arm-resume"], fired));
   expect(fired.length).toBe(0);
   expect(ran).toEqual(["__chat__"]);
@@ -2122,7 +2122,7 @@ test("handleInbound: a media-caption /arm in a DM falls through to chat, never a
 
 test("handleInbound: empty enabledOps (default) → /arm is ordinary chat (inert)", async () => {
   const r = root(); const fired: any[] = []; const ran: string[] = [];
-  await handleInbound(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
+  await handleInbound(r, { from:5, chat_id:5, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
     async (s:string) => { ran.push(s); }, autoGate([], fired));
   expect(fired.length).toBe(0);
   expect(ran).toEqual(["__chat__"]);
@@ -2130,7 +2130,7 @@ test("handleInbound: empty enabledOps (default) → /arm is ordinary chat (inert
 
 test("handleInbound: a DIFFERENT op enabled but /arm (arm-resume) disabled → chat", async () => {
   const r = root(); const fired: any[] = []; const ran: string[] = [];
-  await handleInbound(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
+  await handleInbound(r, { from:5, chat_id:5, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
     async (s:string) => { ran.push(s); }, autoGate(["file-ticket"], fired));
   expect(fired.length).toBe(0);
   expect(ran).toEqual(["__chat__"]);
@@ -2138,7 +2138,7 @@ test("handleInbound: a DIFFERENT op enabled but /arm (arm-resume) disabled → c
 
 test("handleInbound: no auto deps wired → /arm is ordinary chat (back-compat)", async () => {
   const r = root(); const ran: string[] = [];
-  await handleInbound(r, { from:5, chat_id:5, text:"/arm HIMMEL-1" }, async (s:string) => { ran.push(s); });
+  await handleInbound(r, { from:5, chat_id:5, text:"/arm ACME-1" }, async (s:string) => { ran.push(s); });
   expect(ran).toEqual(["__chat__"]);
 });
 
@@ -2153,11 +2153,11 @@ const autoDeps = () => {
     },
   };
 };
-const armRoute = { kind: "auto" as const, op: "arm-resume", arg: "HIMMEL-1", time: "smart" };
+const armRoute = { kind: "auto" as const, op: "arm-resume", arg: "ACME-1", time: "smart" };
 
 test("handleAutoCommand: a non-forwarded /arm arms, replies success, audits 'armed'", async () => {
   const r = root(); const a = autoDeps();
-  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false }, armRoute, a.deps);
+  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false }, armRoute, a.deps);
   expect(a.dispatched()).toBe(1);
   expect(a.replies[0].chat).toBe(5);
   expect(a.replies[0].text).toContain("armed");
@@ -2167,7 +2167,7 @@ test("handleAutoCommand: a non-forwarded /arm arms, replies success, audits 'arm
 
 test("handleAutoCommand: a FORWARDED /arm refuses — NO dispatch, reply + audit 'refused-forwarded' (THE injection test)", async () => {
   const r = root(); const a = autoDeps();
-  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", forwarded:true, caption:false }, armRoute, a.deps);
+  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm ACME-1", forwarded:true, caption:false }, armRoute, a.deps);
   expect(a.dispatched()).toBe(0);
   expect(a.replies[0].text.toLowerCase()).toContain("forward");
   expect(a.audits[0].result).toBe("refused-forwarded");
@@ -2177,7 +2177,7 @@ test("handleAutoCommand: a FORWARDED /arm refuses — NO dispatch, reply + audit
 test("handleAutoCommand: arm-resume dedup (rc 5) audits 'already-armed', no false success", async () => {
   const r = root(); const a = autoDeps();
   const deps = { ...a.deps, runScript: async () => ({ code: 5, stdout: "", stderr: "" }) };
-  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false }, armRoute, deps);
+  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false }, armRoute, deps);
   expect(a.replies[0].text.toLowerCase()).toContain("already armed");
   expect(a.audits[0].result).toBe("already-armed");
 });
@@ -2212,11 +2212,11 @@ test("handleAutoCommand: a reply-delivery failure does NOT swallow the audit nor
     reply: async () => { throw new Error("telegram down"); },
     audit: async (f: any) => { audits.push(f); },
   };
-  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false }, armRoute, deps);
+  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false }, armRoute, deps);
   expect(audits.length).toBe(1);
   expect(audits[0].result).toBe("armed");
   audits.length = 0;
-  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", forwarded:true, caption:false }, armRoute, deps);
+  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm ACME-1", forwarded:true, caption:false }, armRoute, deps);
   expect(audits[0].result).toBe("refused-forwarded");
 });
 
@@ -2652,7 +2652,7 @@ test("handleInbound: an OPERATOR's tagged message still cannot reach the auto-co
   const r = root();
   let fired = false;
   const auto = { authorize: () => true, enabledOps: new Set(["arm-resume"]), fire: () => { fired = true; } } as any;
-  await handleInbound(r, { from: 1, chat_id: 7, text: "model:opus /arm HIMMEL-1", caption: false },
+  await handleInbound(r, { from: 1, chat_id: 7, text: "model:opus /arm ACME-1", caption: false },
     async () => {}, auto, undefined, () => true);
   expect(fired).toBe(false);
 });
@@ -2660,7 +2660,7 @@ test("handleInbound: the same operator's UNTAGGED auto-command does fire", async
   const r = root();
   let fired = false;
   const auto = { authorize: () => true, enabledOps: new Set(["arm-resume"]), fire: () => { fired = true; } } as any;
-  await handleInbound(r, { from: 1, chat_id: 7, text: "/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), caption: false },
+  await handleInbound(r, { from: 1, chat_id: 7, text: "/arm ACME-1", ts: Math.floor(Date.now() / 1000), caption: false },
     async () => {}, auto, undefined, () => true);
   expect(fired).toBe(true);
 });
@@ -2668,7 +2668,7 @@ test("handleInbound: an untagged auto-command still fires (regression)", async (
   const r = root();
   let fired = false;
   const auto = { authorize: () => true, enabledOps: new Set(["arm-resume"]), fire: () => { fired = true; } } as any;
-  await handleInbound(r, { from: 1, chat_id: 7, text: "/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), caption: false },
+  await handleInbound(r, { from: 1, chat_id: 7, text: "/arm ACME-1", ts: Math.floor(Date.now() / 1000), caption: false },
     async () => {}, auto);
   expect(fired).toBe(true);
 });
@@ -2918,7 +2918,7 @@ test("an AUTO-OP is never buffered — it fires immediately even mid-burst", asy
   const auto = { enabledOps: new Set(["arm-resume"]), authorize: () => true, fire: (_m: any, route: any) => { fired.push(route.op); } };
   await handleInbound(r, { from: 7, chat_id: 7, text: "hello", ts: 1, forwarded: false, caption: false } as any, c, auto as any);
   expect(c.isHolding("__chat__")).toBe(true);
-  await handleInbound(r, { from: 7, chat_id: 7, text: "/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded: false, caption: false } as any, c, auto as any);
+  await handleInbound(r, { from: 7, chat_id: 7, text: "/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded: false, caption: false } as any, c, auto as any);
   expect(fired).toEqual(["arm-resume"]);
   expect(runs).toEqual([]);
 });
@@ -3109,15 +3109,15 @@ test("cold runFn: a registry + validator change under a running poller still val
   const t0 = new Date(Date.now() - 60_000);
   for (const f of ["plugin-profiles.mjs", "plugin-profiles.json"]) await utimes(join(lanes, f), t0, t0);
 
-  const r = root(); await ensureSession(r, "HIMMEL-4687");
-  await writeMeta(r, "HIMMEL-4687", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
-  const sd = sessionDir(r, "HIMMEL-4687");
+  const r = root(); await ensureSession(r, "ACME-4687");
+  await writeMeta(r, "ACME-4687", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
+  const sd = sessionDir(r, "ACME-4687");
   const captured: (string | undefined)[] = [];
   const fakeRun = async (_p: string, _c: string, _pm?: any, _l?: any, _mo?: any, settings?: string) => { captured.push(settings); return { code:0, capped:false, pid:1 }; };
   const runFn = makeRunFn(r, "/repo", fakeRun, undefined, undefined, undefined, undefined, undefined, undefined, lanes);
 
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ operator:true, text:"before" }));
-  await runFn("HIMMEL-4687");
+  await runFn("ACME-4687");
   expect(JSON.parse(captured[0]!).enabledPlugins["obsidian-triage@himmel"]).toBe(true);
 
   const reg = JSON.parse(await readFile(join(lanes, "plugin-profiles.json"), "utf8"));
@@ -3129,7 +3129,7 @@ test("cold runFn: a registry + validator change under a running poller still val
   await writeFile(join(lanes, "plugin-profiles.mjs"), mjs.replace("'chief-relay']);", "'chief-relay', 'worker-x4687']);"));
 
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ operator:true, text:"after" }));
-  await runFn("HIMMEL-4687");
+  await runFn("ACME-4687");
   expect(captured).toHaveLength(2);
   expect(JSON.parse(captured[1]!).enabledPlugins["obsidian-triage@himmel"]).toBe(false);
 });
@@ -3939,7 +3939,7 @@ const sentTexts = () => {
   return { bodies, f };
 };
 
-test("HIMMEL-10763 a 7000-character direct reply goes out as ordered parts, none over the limit, none cut inside a word, code span or link", async () => {
+test("a 7000-character direct reply goes out as ordered parts, none over the limit, none cut inside a word, code span or link", async () => {
   const link = `https://example.com/${"a".repeat(60)}`;
   const span = "`npm run build --flag`";
   const text = `${"lorem ".repeat(495)}${link} ${"ipsum ".repeat(60)}${span} ${"dolor ".repeat(600)}`.slice(0, 7000).trimEnd();
@@ -3958,7 +3958,7 @@ test("HIMMEL-10763 a 7000-character direct reply goes out as ordered parts, none
   }
 });
 
-test("HIMMEL-10763 a short direct reply still goes out as one unmarked message", async () => {
+test("a short direct reply still goes out as one unmarked message", async () => {
   const { bodies, f } = sentTexts();
   expect(await makeMonitorSend("999:TESTTOKEN", -100123, { f, sleep: async () => {} })("hello")).toBe(true);
   expect(bodies).toEqual(["hello"]);

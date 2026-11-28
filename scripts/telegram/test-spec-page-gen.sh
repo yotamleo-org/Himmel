@@ -42,11 +42,11 @@ printf '%s\n' "$out" | grep -Fqx "sha256 $psha $T/plain.html" && pass "the gener
 lacks "the page does not say Not for signature" "ot for signature" "$page"
 
 echo "== draft status =="
-printf -- '---\ntickets: HIMMEL-1\nstatus: DRAFT, no critic has read this. Not for signature.\n---\n\n# Front matter status\n\nBody.\n' > "$T/fmstatus.md"
+printf -- '---\ntickets: ACME-1\nstatus: DRAFT, no critic has read this. Not for signature.\n---\n\n# Front matter status\n\nBody.\n' > "$T/fmstatus.md"
 out="$(gen "$T/fmstatus.md" "$T/fmstatus.html")"; rc=$?
 [ "$rc" -ne 0 ] && [ ! -e "$T/fmstatus.html" ] && pass "a front matter status holding draft text is refused and writes no page" || fail "a front matter status holding draft text is refused and writes no page" "$out"
 has "the refusal names the file and the front matter line" "fmstatus.md:3" "$out"
-printf -- '---\ntickets: HIMMEL-1\nstatus: Revision r10. Critic status: the verdict files beside this spec decide.\n---\n\n# Ordinary status\n\nBody.\n%s' "$DSECT" > "$T/okstatus.md"
+printf -- '---\ntickets: ACME-1\nstatus: Revision r10. Critic status: the verdict files beside this spec decide.\n---\n\n# Ordinary status\n\nBody.\n%s' "$DSECT" > "$T/okstatus.md"
 out="$(gen "$T/okstatus.md" "$T/okstatus.html")"; rc=$?
 [ "$rc" -eq 0 ] && pass "an ordinary front matter status generates" || fail "an ordinary front matter status generates" "$out"
 page="$(cat "$T/okstatus.html" 2>/dev/null)"
@@ -65,10 +65,10 @@ out="$(gen "$T/self.md" "$T/self.md")"; rc=$?
 [ "$rc" -ne 0 ] && cmp -s "$T/plain.md" "$T/self.md" && pass "an output path equal to the md is refused and the md is untouched" || fail "an output path equal to the md is refused and the md is untouched" "$out"
 
 echo "== newlines and tables =="
-printf -- '---\r\ntickets: HIMMEL-7\r\n---\r\n\r\n# Crlf spec\r\n\r\nBody.\r\n%s' "$DSECT" > "$T/crlf.md"
+printf -- '---\r\ntickets: ACME-7\r\n---\r\n\r\n# Crlf spec\r\n\r\nBody.\r\n%s' "$DSECT" > "$T/crlf.md"
 out="$(gen "$T/crlf.md" "$T/crlf.html")"; rc=$?
 [ "$rc" -eq 0 ] && pass "a CRLF md generates" || fail "a CRLF md generates" "$out"
-has "a CRLF md still gets its metadata bar" "HIMMEL-7" "$(cat "$T/crlf.html" 2>/dev/null)"
+has "a CRLF md still gets its metadata bar" "ACME-7" "$(cat "$T/crlf.html" 2>/dev/null)"
 printf '%s\n' "$out" | grep -Fqx "sha256 $(sha256sum "$T/crlf.md" | cut -d' ' -f1) $T/crlf.md" && pass "the printed sha256 is of the CRLF bytes as read" || fail "the printed sha256 is of the CRLF bytes as read" "$out"
 printf '# Tables\n\n| not a table\nthe next line must stay\n\n| a | b |\n|---|:-:|\n| 1 | 2 |\n%s' "$DSECT" > "$T/table.md"
 gen "$T/table.md" "$T/table.html" >/dev/null
@@ -77,7 +77,7 @@ has "a pipe line with no separator does not eat the next line" "the next line mu
 has "a real table renders" "<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>" "$page"
 
 echo "== md without a draft line =="
-printf -- '---\ntickets: HIMMEL-1\n---\n\n# Spec with front matter\n\nBody.\n%s' "$DSECT" > "$T/fm.md"
+printf -- '---\ntickets: ACME-1\n---\n\n# Spec with front matter\n\nBody.\n%s' "$DSECT" > "$T/fm.md"
 out="$(gen "$T/fm.md" "$T/fm.html")"; rc=$?
 [ "$rc" -eq 0 ] && pass "an md carrying no status line generates" || fail "an md carrying no status line generates" "$out"
 (cd "$T" && gen plain.md rel.html >/dev/null); has "a relative md path is written absolute" "content=\"$T/plain.md\"" "$(cat "$T/rel.html" 2>/dev/null)"

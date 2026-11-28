@@ -32,17 +32,17 @@ test("appendOutboxLine: a group chat routes to group_<id>, and a second call kee
 
 test("ensureSession atomically creates dir + returns created flag", async () => {
   const r = root();
-  const a = await ensureSession(r, "HIMMEL-1");
-  const b = await ensureSession(r, "HIMMEL-1");
+  const a = await ensureSession(r, "ACME-1");
+  const b = await ensureSession(r, "ACME-1");
   expect(a.created).toBe(true);
   expect(b.created).toBe(false);
-  expect(sessionDir(r, "HIMMEL-1")).toBe(join(r, "sessions", "HIMMEL-1"));
+  expect(sessionDir(r, "ACME-1")).toBe(join(r, "sessions", "ACME-1"));
 });
 
 test("meta write/read round-trips; poller is sole writer", async () => {
-  const r = root(); await ensureSession(r, "HIMMEL-1");
-  await writeMeta(r, "HIMMEL-1", { chat_id: 42, status: "idle", task_name: "t", last_run_pid: null, last_run_at: null, retry_at: null });
-  const m = await readMeta(r, "HIMMEL-1");
+  const r = root(); await ensureSession(r, "ACME-1");
+  await writeMeta(r, "ACME-1", { chat_id: 42, status: "idle", task_name: "t", last_run_pid: null, last_run_at: null, retry_at: null });
+  const m = await readMeta(r, "ACME-1");
   expect(m?.chat_id).toBe(42);
 });
 
@@ -85,8 +85,8 @@ test("context append then compaction keeps head + recent under budget", async ()
 
 test("sendToSession creates target dir and appends text record to inbox.jsonl", async () => {
   const r = root();
-  await sendToSession(r, "HIMMEL-30", "hi from A");
-  const inbox = join(_sd(r, "HIMMEL-30"), "inbox.jsonl");
+  await sendToSession(r, "ACME-30", "hi from A");
+  const inbox = join(_sd(r, "ACME-30"), "inbox.jsonl");
   const raw = await Bun.file(inbox).text();
   const rec = JSON.parse(raw.trim());
   expect(rec.text).toBe("hi from A");

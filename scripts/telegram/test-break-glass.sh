@@ -243,13 +243,13 @@ git -C "$PRIMARY" fetch -q origin; rm -f "$GH_LOG.advanced"
 git -C "$PRIMARY" worktree add -q "$TMP/wt" -b feat/worker-x
 BUCKET="$TMP/bucket"; mkdir -p "$BUCKET"
 FLEET="$BUCKET/HIMMEL-nextleg-2026-10-09ZZ-roadmap-console.fleet.json"
-mkleg() { printf -- '---\nresume_cwd: %s\n---\n\n# HIMMEL-1 — x — worker %s (claude-opus-5-5, native), 2026-10-09\n' "$2" "$1" > "$BUCKET/HIMMEL-1-$1-x-2026-10-09.md"; }
+mkleg() { printf -- '---\nresume_cwd: %s\n---\n\n# ACME-1 — x — worker %s (claude-opus-5-5, native), 2026-10-09\n' "$2" "$1" > "$BUCKET/ACME-1-$1-x-2026-10-09.md"; }
 mkleg N7 "$TMP/wt"; mkleg N8 "$TMP/gone"; mkleg N9 "$PRIMARY"
 cat > "$FLEET" <<EOF
 {"schema":1,"workers":[
- {"doc":"$BUCKET/HIMMEL-1-N7-x-2026-10-09.md","label":"N7"},
- {"doc":"$BUCKET/HIMMEL-1-N8-x-2026-10-09.md","label":"N8"},
- {"doc":"$BUCKET/HIMMEL-1-N9-x-2026-10-09.md","label":"N9"},
+ {"doc":"$BUCKET/ACME-1-N7-x-2026-10-09.md","label":"N7"},
+ {"doc":"$BUCKET/ACME-1-N8-x-2026-10-09.md","label":"N8"},
+ {"doc":"$BUCKET/ACME-1-N9-x-2026-10-09.md","label":"N9"},
  {"doc":"$BUCKET/a.md","label":"N5"},{"doc":"$BUCKET/b.md","label":"N5"}]}
 EOF
 export BREAK_GLASS_FLEET="$FLEET" BREAK_GLASS_WORKER_CMD="$TMP/bin/record" RECORD="$TMP/worker.rec"
@@ -261,7 +261,7 @@ wait_for "$RECORD"; rec="$(cat "$RECORD" 2>/dev/null)"
 assert_contains "L3 every other *_OK is scrubbed" "other=unset" "$rec"
 assert_contains "L4 the bot token is scrubbed" "token=unset" "$rec"
 assert_contains "L5 it launches in the worker's own worktree" "legrepo=$TMP/wt" "$rec"
-assert_contains "L6 with the doc's model, session name and fleet/chief" "--fleet $FLEET --chief HIMMEL-nextleg-2026-10-09ZZ-roadmap-console HIMMEL-1-N7-x-2026-10-09 $BUCKET/HIMMEL-1-N7-x-2026-10-09.md" "$rec"
+assert_contains "L6 with the doc's model, session name and fleet/chief" "--fleet $FLEET --chief HIMMEL-nextleg-2026-10-09ZZ-roadmap-console ACME-1-N7-x-2026-10-09 $BUCKET/ACME-1-N7-x-2026-10-09.md" "$rec"
 assert_contains "L7 and the model named in the doc" "claude-opus-5-5" "$rec"
 rm -f "$RECORD"; bg launch-worker N7 - >/dev/null; wait_for "$RECORD"
 assert_contains "L8 without --hook-bypass nothing is exported" "bypass=unset" "$(cat "$RECORD" 2>/dev/null)"
@@ -299,7 +299,7 @@ wait_for "$TMP/launcher2.rec"
 git init -q -b main "$TMP/foreign"; git -C "$TMP/foreign" commit -q --allow-empty -m f
 git -C "$TMP/foreign" worktree add -q "$TMP/fwt" -b feat/foreign
 mkleg N3 "$TMP/fwt"
-jq --arg d "$BUCKET/HIMMEL-1-N3-x-2026-10-09.md" '.workers += [{"doc":$d,"label":"N3"}]' "$FLEET" > "$TMP/fleet.new" && mv "$TMP/fleet.new" "$FLEET" || { echo "FAIL L22 setup: could not add N3 to the fleet"; exit 1; }
+jq --arg d "$BUCKET/ACME-1-N3-x-2026-10-09.md" '.workers += [{"doc":$d,"label":"N3"}]' "$FLEET" > "$TMP/fleet.new" && mv "$TMP/fleet.new" "$FLEET" || { echo "FAIL L22 setup: could not add N3 to the fleet"; exit 1; }
 rm -f "$RECORD"; bg launch-worker N3 - >/dev/null; rc=$?; assert_rc "L22 a linked worktree of another repo is refused" 23 "$rc"
 assert_contains "L22b and it is the worktree check that refuses" "is not a linked worktree of" "$(cat "$TMP/err")"
 jq 'del(.workers[] | select(.label == "N3"))' "$FLEET" > "$TMP/fleet.new" && mv "$TMP/fleet.new" "$FLEET"
@@ -311,7 +311,7 @@ jq '{schema, legs: .workers}' "$FLEET" > "$OLDF"
 rm -f "$RECORD"; BREAK_GLASS_FLEET="$OLDF" bg launch-worker N7 - >/dev/null; rc=$?
 assert_rc "L25 an old manifest keyed by the pre-rename array still launches" 0 "$rc"
 wait_for "$RECORD"
-assert_contains "L25b and the old-array worker was actually started" "--fleet $OLDF --chief HIMMEL-nextleg-2026-10-09ZW-roadmap-console HIMMEL-1-N7-x-2026-10-09" "$(cat "$RECORD" 2>/dev/null)"
+assert_contains "L25b and the old-array worker was actually started" "--fleet $OLDF --chief HIMMEL-nextleg-2026-10-09ZW-roadmap-console ACME-1-N7-x-2026-10-09" "$(cat "$RECORD" 2>/dev/null)"
 BREAK_GLASS_FLEET="$OLDF" HIMMEL_LEGACY_NAMES=0 bg launch-worker N7 - >/dev/null
 assert_rc "L26 with legacy names off the old array is not read" 23 "$?"
 unset BREAK_GLASS_WORKER_CMD
@@ -325,9 +325,9 @@ chmod +x "$TMP/bin/closer"
 export BREAK_GLASS_CLOSE_CMD="$TMP/bin/closer" CLOSE_LOG="$TMP/close.log"
 out=$(bg close-wrapped - -); rc=$?
 assert_rc "C1 close-wrapped over the fleet succeeds even when some workers refuse" 0 "$rc"
-assert_contains "C2 it closes the wrapped worker" "closed HIMMEL-1-N7-x-2026-10-09.md" "$out"
+assert_contains "C2 it closes the wrapped worker" "closed ACME-1-N7-x-2026-10-09.md" "$out"
 assert_contains "C3 and counts the rest as left" "closed=1 left=4" "$out"
-assert_contains "C4 each close goes through close-wrapped-worker.sh --fleet" "--fleet $FLEET $BUCKET/HIMMEL-1-N8-x-2026-10-09.md" "$(cat "$CLOSE_LOG")"
+assert_contains "C4 each close goes through close-wrapped-worker.sh --fleet" "--fleet $FLEET $BUCKET/ACME-1-N8-x-2026-10-09.md" "$(cat "$CLOSE_LOG")"
 out=$(bg close-wrapped N8 -); rc=$?
 assert_rc "C5 a named worker that is not wrapped is refused" 1 "$rc"
 assert_contains "C6 with the closer's reason" "last marker is LIVE" "$out"

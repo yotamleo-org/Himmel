@@ -603,7 +603,7 @@ else
       --observed     "killed=$mutant_killed decoy_after=$mutant_decoy_after" \
       --expect-wrong "killed=2 decoy_after=0" \
       --correct      "killed=0 decoy_after=2" \
-      --note "WITHOUT the instance check, stop falls back to the machine-wide entrypoint-name matcher and SIGKILLs another checkout's bridge — the HIMMEL-2551 bug"; then
+      --note "WITHOUT the instance check, stop falls back to the machine-wide entrypoint-name matcher and SIGKILLs another checkout's bridge — the bug"; then
     pass "RED control (foreign bridge): the survival assertion is non-vacuous"
   else
     fail "RED control (foreign bridge): the survival assertion is non-vacuous" "see the RED-control FAIL line above"
@@ -1486,11 +1486,11 @@ if [ "$NOBUN_OK" -eq 1 ]; then
   rm -rf "$HOME/.bun" 2>/dev/null || true
   path2582_neg_rc=0
   path2582_neg_out=$(run_with_timeout 20 env PATH="$NOBUN_BIN" bash "$SCRIPT" --repo "$FIXTURE_REPO" start 2>&1) || path2582_neg_rc=$?
-  check "HIMMEL-2582 control: linger-shaped PATH with no \$HOME/.bun/bin exits 1" 1 "$path2582_neg_rc"
+  check "control: linger-shaped PATH with no \$HOME/.bun/bin exits 1" 1 "$path2582_neg_rc"
   if grep -q "'bun' not found on PATH" <<< "$path2582_neg_out"; then
-    pass "HIMMEL-2582 control: output names \"'bun' not found on PATH\""
+    pass "control: output names \"'bun' not found on PATH\""
   else
-    fail "HIMMEL-2582 control: output names \"'bun' not found on PATH\"" \
+    fail "control: output names \"'bun' not found on PATH\"" \
       "output: $(printf '%s' "$path2582_neg_out" | tr '\n' '|')"
   fi
 
@@ -1564,9 +1564,9 @@ EOF
 
   claudepath_rc=0
   run_with_timeout 20 env PATH="$NOBUN_BIN" bash "$SCRIPT" --repo "$FIXTURE_REPO" start >"$WORK/log-2582-claude-probe.log" 2>&1 || claudepath_rc=$?
-  check "HIMMEL-2582 (claude fallback): start exits 0" 0 "$claudepath_rc"
+  check "(claude fallback): start exits 0" 0 "$claudepath_rc"
   claudepath_pollers=$(poll_until "$HOMEBUN_POLLER_PAT" 1 30)
-  check "HIMMEL-2582 (claude fallback): the probe bridge launched (one poller)" 1 "$claudepath_pollers"
+  check "(claude fallback): the probe bridge launched (one poller)" 1 "$claudepath_pollers"
 
   claude_probe_seen=0
   cpi=0
@@ -1576,9 +1576,9 @@ EOF
     sleep 0.2
   done
   if [ "$claude_probe_seen" -eq 1 ] && grep -q -- "$HOME/.local/bin/claude" "$CLAUDE_PROBE_FILE"; then
-    pass "HIMMEL-2582 (claude fallback): the launched child resolves claude via \$HOME/.local/bin"
+    pass "(claude fallback): the launched child resolves claude via \$HOME/.local/bin"
   else
-    fail "HIMMEL-2582 (claude fallback): the launched child resolves claude via \$HOME/.local/bin" \
+    fail "(claude fallback): the launched child resolves claude via \$HOME/.local/bin" \
       "probe file $([ -s "$CLAUDE_PROBE_FILE" ] && echo present || echo missing/empty); contents: $(tr '\n' '|' <"$CLAUDE_PROBE_FILE" 2>/dev/null)"
   fi
 
@@ -1587,18 +1587,18 @@ EOF
   poll_until "$HOMEBUN_SUPERVISOR_PAT" 0 10 >/dev/null
   rm -rf "$HOME/.local/bin" "$HOME/.bun"
 else
-  skip "HIMMEL-2582 control: linger-shaped PATH with no \$HOME/.bun/bin exits 1" \
+  skip "control: linger-shaped PATH with no \$HOME/.bun/bin exits 1" \
     "could not build a bun-less PATH on this host (see the RETASK bun-resolution skip above)"
-  skip "HIMMEL-2582 control: output names \"'bun' not found on PATH\"" "see the skip above"
+  skip "control: output names \"'bun' not found on PATH\"" "see the skip above"
   skip "with \$HOME/.bun/bin/bun present, start exits 0" "see the skip above"
   skip "the PATH fallback finds \$HOME/.bun/bin/bun (no not-found message)" "see the skip above"
   skip "the bridge actually launched via \$HOME/.bun/bin/bun (one poller)" "see the skip above"
   skip "a bun already on PATH wins over \$HOME/.bun/bin (dirs are appended)" "see the skip above"
   skip "the launcher exec'd the PATH bun, not the \$HOME/.bun/bin one" "see the skip above"
   skip "\$HOME/.bun/bin/bun was NOT used while a PATH bun existed" "see the skip above"
-  skip "HIMMEL-2582 (claude fallback): start exits 0" "see the skip above"
-  skip "HIMMEL-2582 (claude fallback): the probe bridge launched (one poller)" "see the skip above"
-  skip "HIMMEL-2582 (claude fallback): the launched child resolves claude via \$HOME/.local/bin" "see the skip above"
+  skip "(claude fallback): start exits 0" "see the skip above"
+  skip "(claude fallback): the probe bridge launched (one poller)" "see the skip above"
+  skip "(claude fallback): the launched child resolves claude via \$HOME/.local/bin" "see the skip above"
 fi
 
 echo ""

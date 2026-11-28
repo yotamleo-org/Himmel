@@ -339,7 +339,7 @@ function spawnPrintLockPath(scriptPath: string, env: Record<string, string | und
 test("lock-path cross-check: restart-bridge.sh --print-lock-path agrees with lockPathForToken()", () => {
   const scriptPath = join(import.meta.dir, "restart-bridge.sh");
   if (!existsSync(scriptPath)) {
-    console.warn("[onboard.test] SKIP lock-path cross-check: scripts/telegram/restart-bridge.sh does not exist yet (sibling HIMMEL-2176 Task 9 not landed) — re-run this suite once it lands.");
+    console.warn("[onboard.test] SKIP lock-path cross-check: scripts/telegram/restart-bridge.sh does not exist yet (sibling ACME-2176 Task 9 not landed) — re-run this suite once it lands.");
     return;
   }
   const lockDir = mkdtempSync(join(tmpdir(), "onboard-lockdir-"));
@@ -357,7 +357,7 @@ test("lock-path cross-check: restart-bridge.sh --print-lock-path agrees with loc
 test("lock-path cross-check: an empty BRIDGE_LOCK_DIR agrees with the shell's ${VAR:-default} fallback (restart-bridge.sh)", () => {
   const scriptPath = join(import.meta.dir, "restart-bridge.sh");
   if (!existsSync(scriptPath)) {
-    console.warn("[onboard.test] SKIP empty-value lock-path cross-check: scripts/telegram/restart-bridge.sh does not exist yet (sibling HIMMEL-2176 Task 9 not landed) — re-run this suite once it lands.");
+    console.warn("[onboard.test] SKIP empty-value lock-path cross-check: scripts/telegram/restart-bridge.sh does not exist yet (sibling ACME-2176 Task 9 not landed) — re-run this suite once it lands.");
     return;
   }
   const bridgeRootDir = mkdtempSync(join(tmpdir(), "onboard-lockdir-empty-"));

@@ -113,7 +113,7 @@ echo "$outB" | jq -e '.items[] | select(.id=="pre-commit-hooks") | .detail | con
   || fail "case b: pre-commit-hooks detail should plainly name all missing hook types (got: $outB)"
 echo "ok: case b — known-missing enabled item (pre-commit-hooks) reads red, exit 0, names all hook types"
 
-[ ! -f "$cacheBE/state.json" ] || fail "case b: status must NOT create state.json even on a full run with a valid cache (got: $(cat "$cacheBE/state.json")) [HIMMEL-2463]"
+[ ! -f "$cacheBE/state.json" ] || fail "case b: status must NOT create state.json even on a full run with a valid cache (got: $(cat "$cacheBE/state.json"))"
 echo "ok: case b — status leaves state.json absent even after deriving a full report"
 
 set +e

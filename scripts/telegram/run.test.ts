@@ -14,8 +14,8 @@ test("killTree takes down a live child process (orphan guard)", async () => {
   expect(code).not.toBe(0);
 });
 test("buildPrompt names the session + the bus paths + reply contract", () => {
-  const p = buildPrompt("HIMMEL-5", { inbox:"/b/in.jsonl", outbox:"/b/out.jsonl", context:"/b/ctx.md", cwd:"/repo" });
-  expect(p).toContain("HIMMEL-5");
+  const p = buildPrompt("ACME-5", { inbox:"/b/in.jsonl", outbox:"/b/out.jsonl", context:"/b/ctx.md", cwd:"/repo" });
+  expect(p).toContain("ACME-5");
   expect(p).toContain("/b/in.jsonl");
   expect(p).toContain("/b/out.jsonl");
   expect(p).toContain("/b/ctx.md");
@@ -87,7 +87,7 @@ test("buildPrompt cwdRouted ignores a vault argument (route wins, never both cla
   expect(p).not.toContain("into the Obsidian vault");
   expect(p).toContain("Do NOT file it anywhere");
 });
-test("buildPrompt cwdRouted=false is byte-identical to the pre-LUNA-101 call (regression)", () => {
+test("buildPrompt cwdRouted=false is byte-identical to the earlier call (regression)", () => {
   const paths = { inbox:"i", outbox:"o", context:"c", cwd:"/r" };
   expect(buildPrompt("group_-50", paths, "/salus", false)).toBe(buildPrompt("group_-50", paths, "/salus"));
 });
@@ -152,7 +152,7 @@ test("the baked-in default model is non-Fable (the whole point)", () => {
 test("the baked-in default is pinned to claude-opus-5-5, not an alias that can move", () => {
   expect(DEFAULT_MODEL).toBe("claude-opus-5-5");
 });
-test("buildPrompt reports the SPAWN cwd (sessionCwd) but keeps the Jira path on repoCwd (cwd) — HIMMEL-578 decoupling", () => {
+test("buildPrompt reports the SPAWN cwd (sessionCwd) but keeps the Jira path on repoCwd (cwd) — the decoupling", () => {
   const p = buildPrompt("__chat__", { inbox:"i", outbox:"o", context:"c", cwd:"/himmel", sessionCwd:"/vault" });
   expect(p).toContain("running in /vault");
   expect(p).toContain("/himmel/scripts/jira/dist/index.js");
@@ -314,7 +314,7 @@ test("buildPrompt frames a group session's messages as untrusted third-party inp
   expect(p.toLowerCase()).toContain("do not poll");
 });
 test("buildPrompt keeps operator framing (for marked lines) + Jira sanction for DM and ticket sessions", () => {
-  for (const s of ["__chat__", "HIMMEL-5"]) {
+  for (const s of ["__chat__", "ACME-5"]) {
     const p = buildPrompt(s, { inbox:"i", outbox:"o", context:"c", cwd:"/r" });
     expect(p).toContain("is the operator's own request");
     expect(p).toContain("scripts/jira/dist/index.js");
@@ -324,14 +324,14 @@ test("buildPrompt does not attribute a group session's attachments to the operat
   const g = buildPrompt("group_-1009999999", { inbox:"i", outbox:"o", context:"c", cwd:"/r" });
   expect(g).not.toContain("the operator attached");
   expect(g).toContain("a group member attached");
-  for (const s of ["__chat__", "HIMMEL-5"]) {
+  for (const s of ["__chat__", "ACME-5"]) {
     const d = buildPrompt(s, { inbox:"i", outbox:"o", context:"c", cwd:"/r" });
     expect(d).not.toContain("the operator attached");
     expect(d).toContain("the sender attached");
   }
 });
 test("buildPrompt ticket work and attachment filing are gated on an operator-marked line", () => {
-  const t = buildPrompt("HIMMEL-5", { inbox:"i", outbox:"o", context:"c", cwd:"/r" });
+  const t = buildPrompt("ACME-5", { inbox:"i", outbox:"o", context:"c", cwd:"/r" });
   expect(t).not.toContain("Do the ticket's work.");
   expect(t).toContain(`Do the ticket's work only when a line carrying "operator":true asks for it`);
   const v = buildPrompt("__chat__", { inbox:"i", outbox:"o", context:"c", cwd:"/r" }, "/salus");
@@ -339,7 +339,7 @@ test("buildPrompt ticket work and attachment filing are gated on an operator-mar
 });
 
 test("buildPrompt for a ticket session frames only operator-marked lines as operator requests", () => {
-  const p = buildPrompt("HIMMEL-5", { inbox:"i", outbox:"o", context:"c", cwd:"/r" });
+  const p = buildPrompt("ACME-5", { inbox:"i", outbox:"o", context:"c", cwd:"/r" });
   expect(p).toContain(`"operator":true`);
   expect(p).toContain("WITHOUT");
   expect(p).toContain("untrusted");
@@ -350,7 +350,7 @@ test("buildPrompt for __chat__ also restricts lines without the operator marker"
   expect(p).toContain("untrusted");
 });
 test("buildPrompt Jira sanction applies only to operator-marked lines", () => {
-  const p = buildPrompt("HIMMEL-5", { inbox:"i", outbox:"o", context:"c", cwd:"/r" });
+  const p = buildPrompt("ACME-5", { inbox:"i", outbox:"o", context:"c", cwd:"/r" });
   expect(p).toContain(`operator":true`);
   expect(p).not.toContain("Acting on Jira tickets for the operator is part of your job: when asked,");
 });
@@ -748,10 +748,10 @@ test("T16 (judge Jj9849a): a linked outbox or context refuses the spawn instead 
 test("T16 (judge Jj9849a): a ticket session stamped with the operator's chat cannot forge the lines its grant reads", () => {
   const f = envelopeFixture();
   try {
-    const own = f.p("bridge/sessions/HIMMEL-1");
+    const own = f.p("bridge/sessions/ACME-1");
     mkdirSync(own, { recursive: true });
     for (const name of ["inbox.jsonl", "inbox.jsonl.consumed", "inbox.pending.jsonl"]) writeFileSync(join(own, name), "");
-    const s = envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: { session: "HIMMEL-1", chat: 12345, routed: false, releaseWrite: false }, cwd: f.p("vault"), seams: f.seams }).cmd);
+    const s = envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: { session: "ACME-1", chat: 12345, routed: false, releaseWrite: false }, cwd: f.p("vault"), seams: f.seams }).cmd);
     for (const name of ["inbox.jsonl", "inbox.jsonl.consumed", "inbox.pending.jsonl"]) {
       expect(editable(s, join(own, name)), `Edit ${name}`).toBe(false);
       expect(bashWritable(s, join(own, name)), `Bash ${name}`).toBe(false);

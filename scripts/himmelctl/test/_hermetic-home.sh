@@ -76,7 +76,7 @@ winpath() {
     *) _out="$1" ;;
   esac
   if [ -z "$_out" ]; then
-    echo "winpath: FATAL — resolved an EMPTY path for input \"$1\" — refusing to return \"\" (this is the exact HIMMEL-2350 leak shape: USERPROFILE/HIMMELCTL_CACHE_DIR/HIMMEL_LUNA_CONFIG_PATH built from an empty winpath() result silently fall through to the operator's real home)" >&2
+    echo "winpath: FATAL — resolved an EMPTY path for input \"$1\" — refusing to return \"\" (this is the exact leak shape: USERPROFILE/HIMMELCTL_CACHE_DIR/HIMMEL_LUNA_CONFIG_PATH built from an empty winpath() result silently fall through to the operator's real home)" >&2
     exit 1
   fi
   printf '%s' "$_out"

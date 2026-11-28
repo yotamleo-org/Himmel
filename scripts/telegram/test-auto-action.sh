@@ -33,26 +33,26 @@ FAILED=0
 export HANDOVER_DIR="$TMP/handovers"
 mkdir -p "$HANDOVER_DIR/yotam/himmel/specs/design"
 
-cat > "$HANDOVER_DIR/yotam/himmel/2026-06-20-himmel-777-resume.md" <<'EOF'
+cat > "$HANDOVER_DIR/yotam/himmel/2026-06-20-acme-777-resume.md" <<'EOF'
 ---
 type: handover
-ticket: HIMMEL-777
+ticket: ACME-777
 ---
 resume me
 EOF
 
-cat > "$HANDOVER_DIR/yotam/himmel/specs/design/2026-06-20-himmel-888-design.md" <<'EOF'
+cat > "$HANDOVER_DIR/yotam/himmel/specs/design/2026-06-20-acme-888-design.md" <<'EOF'
 # design notes
 not a resume target
 EOF
 
-cat > "$HANDOVER_DIR/yotam/himmel/2026-06-19-himmel-999-a.md" <<'EOF'
+cat > "$HANDOVER_DIR/yotam/himmel/2026-06-19-acme-999-a.md" <<'EOF'
 ---
 type: handover
 ---
 a
 EOF
-cat > "$HANDOVER_DIR/yotam/himmel/2026-06-20-himmel-999-b.md" <<'EOF'
+cat > "$HANDOVER_DIR/yotam/himmel/2026-06-20-acme-999-b.md" <<'EOF'
 ---
 type: handover
 ---
@@ -71,30 +71,30 @@ export ARM_ARGS_FILE="$TMP/arm-args"
 
 run() { ARM_STUB_RC="${ARM_STUB_RC:-0}" bash "$AA" "$@" 2>"$TMP/err"; }
 
-out=$(run bogus-op HIMMEL-777 smart); rc=$?
+out=$(run bogus-op ACME-777 smart); rc=$?
 assert_rc "T1 unknown op" 2 "$rc"
 
-out=$(run arm-resume HIMMEL-777 nope); rc=$?
+out=$(run arm-resume ACME-777 nope); rc=$?
 assert_rc "T2 bad time" 1 "$rc"
-out=$(run arm-resume HIMMEL-777 25:00); rc=$?
+out=$(run arm-resume ACME-777 25:00); rc=$?
 assert_rc "T2b bad HH:MM" 1 "$rc"
 
-out=$(run arm-resume HIMMEL-777 smart); rc=$?
+out=$(run arm-resume ACME-777 smart); rc=$?
 assert_rc "T3 ticket resolves (case-insensitive)" 0 "$rc"
-assert_contains "T3 echoes resolved basename" "resolved=2026-06-20-himmel-777-resume.md" "$out"
+assert_contains "T3 echoes resolved basename" "resolved=2026-06-20-acme-777-resume.md" "$out"
 args=$(cat "$ARM_ARGS_FILE" 2>/dev/null)
-assert_contains "T3 arm got --handover resolved path" "2026-06-20-himmel-777-resume.md" "$args"
+assert_contains "T3 arm got --handover resolved path" "2026-06-20-acme-777-resume.md" "$args"
 assert_contains "T3 arm got --time smart" "--time smart" "$args"
 assert_not_contains "T3 smart does not ride --long-gap" "--long-gap" "$args"
 
-out=$(run arm-resume HIMMEL-888 smart); rc=$?
+out=$(run arm-resume ACME-888 smart); rc=$?
 assert_rc "T4 specs/ excluded → no handover" 3 "$rc"
 
-out=$(run arm-resume HIMMEL-999 smart); rc=$?
+out=$(run arm-resume ACME-999 smart); rc=$?
 assert_rc "T5 ambiguous" 4 "$rc"
-assert_contains "T5 lists a candidate" "himmel-999" "$(cat "$TMP/err")"
+assert_contains "T5 lists a candidate" "acme-999" "$(cat "$TMP/err")"
 
-out=$(run arm-resume HIMMEL-000 smart); rc=$?
+out=$(run arm-resume ACME-000 smart); rc=$?
 assert_rc "T6 no match" 3 "$rc"
 
 out=$(run arm-resume "$HANDOVER_DIR/nope.md" smart); rc=$?
@@ -104,20 +104,20 @@ OUTSIDE="$TMP/outside.md"; echo "x" > "$OUTSIDE"
 out=$(run arm-resume "$OUTSIDE" smart); rc=$?
 assert_rc "T8 path outside handover_root rejected" 3 "$rc"
 
-INSIDE="$HANDOVER_DIR/yotam/himmel/2026-06-20-himmel-777-resume.md"
+INSIDE="$HANDOVER_DIR/yotam/himmel/2026-06-20-acme-777-resume.md"
 out=$(run arm-resume "$INSIDE" 02:00); rc=$?
 assert_rc "T9 valid in-root path arms" 0 "$rc"
 args9=$(cat "$ARM_ARGS_FILE")
 assert_contains "T9 arm got --time 02:00" "--time 02:00" "$args9"
 assert_contains "T9 explicit HH:MM rides --long-gap" "--long-gap" "$args9"
 
-out=$(ARM_STUB_RC=3 run arm-resume HIMMEL-777 smart); rc=$?
+out=$(ARM_STUB_RC=3 run arm-resume ACME-777 smart); rc=$?
 assert_rc "T10 already-armed maps to rc 5" 5 "$rc"
 
-out=$(ARM_STUB_RC=2 run arm-resume HIMMEL-777 smart); rc=$?
+out=$(ARM_STUB_RC=2 run arm-resume ACME-777 smart); rc=$?
 assert_rc "T11 arm failure maps to rc 6" 6 "$rc"
 
-out=$(ARM_STUB_RC=9 run arm-resume HIMMEL-777 smart); rc=$?
+out=$(ARM_STUB_RC=9 run arm-resume ACME-777 smart); rc=$?
 assert_rc "T11b long-gap refusal (rc 9) maps to rc 6" 6 "$rc"
 
 MERGE_STUB="$TMP/merge-stub.sh"
@@ -177,7 +177,7 @@ out=$(run launch-bypass-worker "$INSIDE" UNKNOWN_OK); rc=$?
 assert_rc "retired launch rejects unknown bypass variable" 19 "$rc"
 out=$(run launch-bypass-worker "$OUTSIDE" HIMMEL_HOOK_INTEGRITY_BYPASS_OK); rc=$?
 assert_rc "retired launch rejects outside doc" 19 "$rc"
-out=$(run launch-bypass-worker "$HANDOVER_DIR/yotam/himmel/../himmel/2026-06-20-himmel-777-resume.md" HIMMEL_HOOK_INTEGRITY_BYPASS_OK); rc=$?
+out=$(run launch-bypass-worker "$HANDOVER_DIR/yotam/himmel/../himmel/2026-06-20-acme-777-resume.md" HIMMEL_HOOK_INTEGRITY_BYPASS_OK); rc=$?
 assert_rc "retired launch rejects dot-dot even within root" 19 "$rc"
 out=$(run cr-grant-delta 123 abcdef123456); rc=$?
 assert_rc "reset requires full SHA" 1 "$rc"

@@ -22,8 +22,8 @@ function eq(a, b, m) { if (a !== b) throw new Error((m || 'eq') + ': got ' + JSO
 
 const NAMES = [
   'HIMMEL-nextleg-2026-11-04RD-roadmap-chief',
-  'HIMMEL-9152-N4748-hud-no-economics-lines-2026-11-04',
-  'HIMMEL-9176-N4750-redactor-keeps-session-names-2026-11-05',
+  'ACME-9152-N4748-hud-no-economics-lines-2026-11-04',
+  'ACME-9176-N4750-redactor-keeps-session-names-2026-11-05',
 ];
 const RAND40 = 'aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7c';
 
@@ -48,9 +48,9 @@ row('control: a UUID-shaped run of non-hex words inside a longer name masks (onl
 });
 row('control: mixed-case junk segments mask (the word rule is lower, Capitalised or ALL-CAPS only)', () => eq(redact('aBcDeFgHiJ-kLmNoPqRsT-2026-11-05'), REDACTED));
 row('control: three short letter+digit ids mask (cap is two)', () => eq(redact('HIMMEL-a1B2c-D3e4F-g5H6i-roadmap-chief'), REDACTED));
-row('control: a 6-char letter+digit id masks (id limit is 5)', () => eq(redact('HIMMEL-9176-aB3dE5-roadmap-chief-2026'), REDACTED));
-row('control: an 8-hex worker nonce inside a name masks (digits only)', () => eq(redact('HIMMEL-9176-V-N255-93727264-roadmap-chief'), REDACTED));
-row('control: an 8-hex worker nonce inside a name masks (letters and digits)', () => eq(redact('HIMMEL-9176-V-N255-93f72f64-roadmap-chief'), REDACTED));
+row('control: a 6-char letter+digit id masks (id limit is 5)', () => eq(redact('ACME-9176-aB3dE5-roadmap-chief-2026'), REDACTED));
+row('control: an 8-hex worker nonce inside a name masks (digits only)', () => eq(redact('ACME-9176-V-N255-93727264-roadmap-chief'), REDACTED));
+row('control: an 8-hex worker nonce inside a name masks (letters and digits)', () => eq(redact('ACME-9176-V-N255-93f72f64-roadmap-chief'), REDACTED));
 row('control: a run with an underscore masks', () => eq(redact('aB3dE5fG7hI9_jK1lM3nO5pQ7_rS9tU1vW3xY5zA7'), REDACTED));
 row('control: a hyphenated run of many short mixed chunks masks', () => eq(redact('a1B2c-D3e4F-g5H6i-J7k8L-m9N0o-P1q2R-s3T4u'), REDACTED));
 row('control: a two-segment hyphenated random run masks', () => eq(redact('aB3dE5fG7hI9jK1lM3nO5pQ7-rS9tU1vW3xY5zA7'), REDACTED));
@@ -58,13 +58,13 @@ row('control: a pure-hex digest stays', () => eq(redact('828e3341329be53caec9326
 
 row('control: an .env literal inside a session-name-shaped string masks', () => {
   const lit = 'hunter9zebraquartz';
-  const out = redact('HIMMEL-9152-N4748-' + lit + '-hud-no-economics-2026-11-04', { literals: [lit] });
-  eq(out, 'HIMMEL-9152-N4748-' + REDACTED + '-hud-no-economics-2026-11-04');
+  const out = redact('ACME-9152-N4748-' + lit + '-hud-no-economics-2026-11-04', { literals: [lit] });
+  eq(out, 'ACME-9152-N4748-' + REDACTED + '-hud-no-economics-2026-11-04');
   eq(out.includes(lit), false, 'literal gone');
 });
 row('control: a token shape inside a session-name-shaped string masks', () => {
   const tok = 'ghp_' + 'aB3dE5fG7hI9jK1lM3nO5pQ7';
-  const out = redact('HIMMEL-9152-N4748-' + tok + '-hud-2026-11-04');
+  const out = redact('ACME-9152-N4748-' + tok + '-hud-2026-11-04');
   eq(out.includes(tok), false, 'token gone');
   eq(out.includes(REDACTED), true, 'marker present');
 });
@@ -74,7 +74,7 @@ row('control: an sk- token inside a session-name-shaped string masks', () => {
   eq(out.includes('aB3dE5fG7hI9'), false, 'token gone');
 });
 row('control: a secret assignment with a session-name-shaped value masks', () => {
-  eq(redact('API_TOKEN=HIMMEL-9152-N4748-hud-no-economics-lines-2026-11-04'), 'API_TOKEN=' + REDACTED);
+  eq(redact('API_TOKEN=ACME-9152-N4748-hud-no-economics-lines-2026-11-04'), 'API_TOKEN=' + REDACTED);
 });
 
 console.log(fails ? fails + ' failure(s)' : 'all rows passed');

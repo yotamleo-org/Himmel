@@ -164,7 +164,7 @@ const cappedRun = (specOf: (line: string) => string, extra: Partial<Return> = {}
 });
 const RESET_QUOTE = 'start this ticket over from scratch';
 
-const fixtureKey = (n: number) => `HIMMEL-${n}`;
+const fixtureKey = (n: number) => `ACME-${n}`;
 const GROUP_KEYS = [9801, 9802, 9803, 9804, 9805, 9806, 9807].map(fixtureKey);
 export async function buildGroupFixture(scratchRoot: string, opts: GroupOptions = {}): Promise<GroupFixture> {
   const reset = opts.reset ?? 'new-stem';

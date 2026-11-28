@@ -194,7 +194,7 @@ jq --arg stub "$STUB" '{lanes: [.lanes[] | select(.id == "claudex") | .probe = {
   "$REAL_REG" > "$CLAUDEX_REG"
 CLAUDEX_LEDGER="$TMP/claudex-ledger.jsonl"
 for n in 1 2 3 4 5; do
-  printf '{"v":1,"ev":"end","flow":"verify-return","note":"PASS HIMMEL-1 claudex/w%s"}\n' "$n" >> "$CLAUDEX_LEDGER"
+  printf '{"v":1,"ev":"end","flow":"verify-return","note":"PASS ACME-1 claudex/w%s"}\n' "$n" >> "$CLAUDEX_LEDGER"
 done
 run_registry env -u CLAUDEX_LANE_OK LANES_REGISTRY="$CLAUDEX_REG" HIMMEL_FLOW_RUNS_LEDGER="$CLAUDEX_LEDGER" \
   bash "$DISPATCH" --lane claudex --brief-file "$BRIEF" --name claudex-live --cwd "$REPO"

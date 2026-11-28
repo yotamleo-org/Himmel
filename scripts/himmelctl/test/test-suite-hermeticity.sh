@@ -719,7 +719,7 @@ case "$(uname -s)" in
       || fail "case i2: expected the overall rc to stay 0 in the env-prefix shape (winpath's exit 1 does not propagate to it) (got rc=$i2Rc): $i2Out"
     grepq "$i2Out" -F 'USERPROFILE_VALUE=[]' \
       || fail "case i2: expected the prefix-assigned variable to come out EMPTY (got: $i2Out)"
-    echo "ok: case i2 — positive control: in the env-prefix shape (USERPROFILE=\"\$(winpath ...)\" ... cmd, the shape every real suite here uses), a failing winpath() does NOT abort the suite -- rc stays 0 and the following command still runs -- and the assigned variable comes out empty, but the FATAL line still reaches stderr; that surviving FATAL is the loud-failure mitigation the HIMMEL-2366 known residual's merge argument rests on"
+    echo "ok: case i2 — positive control: in the env-prefix shape (USERPROFILE=\"\$(winpath ...)\" ... cmd, the shape every real suite here uses), a failing winpath() does NOT abort the suite -- rc stays 0 and the following command still runs -- and the assigned variable comes out empty, but the FATAL line still reaches stderr; that surviving FATAL is the loud-failure mitigation the known residual's merge argument rests on"
     ;;
   *)
     echo "SKIP: case i2 — winpath()'s cygpath branch only runs on MINGW/MSYS/Cygwin (uname -s here: $(uname -s)); nothing to assert about the env-prefix swallowed-exit-1 shape on this platform"

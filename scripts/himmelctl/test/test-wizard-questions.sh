@@ -167,7 +167,7 @@ grepq "$outOp" -F '? handover [inline|external] (default: external)' \
 grepq "$outOp" -F '(default: yes)' \
   || fail "case2(operator): should seed alwaysOn default=yes (got: $outOp)"
 grepq "$outOp" -F '? cadences — recurring scheduled jobs to arm now [pipeline,qmd,graphmap,drift-fix,upstream-watch,security-audit,doctor,rollup,vault-stall|none] (default: pipeline,qmd,graphmap)' \
-  || fail "case2(operator): should seed cadences default=pipeline,qmd,graphmap, offering the HIMMEL-3068 requires:'none' rows too (got: $outOp)"
+  || fail "case2(operator): should seed cadences default=pipeline,qmd,graphmap, offering the requires:'none' rows too (got: $outOp)"
 grepq "$outOp" -F '? configure the telegram bridge (voice/text ingestion)? [off|on] (default: on)' \
   || fail "case2(operator): should seed bridge default=on (got: $outOp)"
 grepq "$outOp" -F '? whisper model [tiny|base|small|medium|large-v3|large-v3-turbo|custom] (default: large-v3-turbo)' \
@@ -483,7 +483,7 @@ set -e
 [ "$rc" -eq 0 ] || fail "case7: --contribute run should succeed (got rc=$rc): $out"
 qs=$(count_questions "$out")
 [ "$qs" -eq 8 ] \
-  || fail "case7: --contribute must not change the question count (baseline 8 post-HIMMEL-6362 (pluginSet no longer asked), got $qs): $out"
+  || fail "case7: --contribute must not change the question count (baseline 8, pluginSet no longer asked, got $qs): $out"
 grepq "$out" '"devOverlay": true' \
   || fail "case7: --contribute should record devOverlay=true (got: $out)"
 grepq "$out" -iE '\? .*contribut' \

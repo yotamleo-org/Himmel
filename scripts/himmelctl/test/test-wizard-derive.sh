@@ -680,7 +680,7 @@ grep -q 'plugin list' "$stubRP/claude-calls.log" \
   || fail "caseRP: the shared retired-plugin helper was not invoked: $(cat "$stubRP/claude-calls.log")"
 grep -q 'plugin uninstall' "$stubRP/claude-calls.log" \
   && fail "caseRP: non-interactive run must never remove: $(cat "$stubRP/claude-calls.log")"
-echo "ok: caseRP pluginSet=full -> the shared HIMMEL-2033 helper runs (enable step stays a no-op), read-only when non-interactive"
+echo "ok: caseRP pluginSet=full -> the shared helper runs (enable step stays a no-op), read-only when non-interactive"
 
 stubI2="$work/caseI2"; mkdir -p "$stubI2"
 cI2=$(build_path "$stubI2" bash git jq python3 npm -- )

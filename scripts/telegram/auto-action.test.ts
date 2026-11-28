@@ -75,7 +75,7 @@ test("typed privileged ops require individual opt-in and reject forwarded/captio
 });
 
 const armRoute = (over: Partial<{ arg: string; time: string }> = {}): Extract<Route, { kind: "auto" }> =>
-  ({ kind: "auto", op: "arm-resume", arg: over.arg ?? "HIMMEL-389", time: over.time ?? "smart" });
+  ({ kind: "auto", op: "arm-resume", arg: over.arg ?? "ACME-389", time: over.time ?? "smart" });
 const mergePublicRoute = (over: Partial<{ pr: string; sha: string }> = {}): Extract<Route, { kind: "auto" }> =>
   ({ kind: "auto", op: "merge-public", arg: over.pr ?? "123", time: over.sha ?? "abcdef123456" });
 
@@ -133,9 +133,9 @@ test("dispatchAutoAction maps the auto-action.sh rc namespace to operator messag
   expect(armed.message).toContain("armed");
   expect(armed.message).toContain("2026-06-20-x.md");
 
-  const noHandover = await dispatchAutoAction(stub(3), armRoute({ arg: "HIMMEL-999" }));
+  const noHandover = await dispatchAutoAction(stub(3), armRoute({ arg: "ACME-999" }));
   expect(noHandover.ok).toBe(false);
-  expect(noHandover.message).toContain("HIMMEL-999");
+  expect(noHandover.message).toContain("ACME-999");
 
   const ambiguous = await dispatchAutoAction(stub(4, "", "a.md, b.md"), armRoute());
   expect(ambiguous.ok).toBe(false);
@@ -196,11 +196,11 @@ test("dispatchAutoAction re-asserts the op against KNOWN_OPS (defense-in-depth)"
 test("formatAuditLine emits the exact sanitized field shape", () => {
   const f: AuditFields = {
     chat_id: 5, user: 42, forwarded: true, op: "arm-resume",
-    arg: "HIMMEL-1\nINJECTED", resolved: "x.md", time: "smart", rc: 0, result: "refused-forwarded",
+    arg: "ACME-1\nINJECTED", resolved: "x.md", time: "smart", rc: 0, result: "refused-forwarded",
   };
   const line = formatAuditLine(f, "2026-06-20T00:00:00.000Z");
   expect(line).toBe(
-    "2026-06-20T00:00:00.000Z chat=5 user=42 fwd=1 op=arm-resume arg=HIMMEL-1 INJECTED resolved=x.md time=smart rc=0 result=refused-forwarded",
+    "2026-06-20T00:00:00.000Z chat=5 user=42 fwd=1 op=arm-resume arg=ACME-1 INJECTED resolved=x.md time=smart rc=0 result=refused-forwarded",
   );
   expect(line.split("\n").length).toBe(1);
 });
@@ -208,7 +208,7 @@ test("formatAuditLine emits the exact sanitized field shape", () => {
 test("appendAuditLine appends a line and swallows a write failure (best-effort)", async () => {
   const dir = await mkdtemp(join(tmpdir(), "auto-audit-"));
   const audit = appendAuditLine(dir, { now: () => "2026-06-20T00:00:00.000Z" });
-  const base: AuditFields = { chat_id: 1, user: 2, forwarded: false, op: "arm-resume", arg: "HIMMEL-9", time: "smart", rc: 0, result: "armed" };
+  const base: AuditFields = { chat_id: 1, user: 2, forwarded: false, op: "arm-resume", arg: "ACME-9", time: "smart", rc: 0, result: "armed" };
   await audit(base);
   await audit({ ...base, result: "already-armed", rc: 5 });
   const log = await readFile(join(dir, "auto-action-audit.log"), "utf8");

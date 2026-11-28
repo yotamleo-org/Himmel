@@ -531,7 +531,7 @@ test("button: with no installed helper a tap is not consumed", () => {
   expect(off(tapOf("afk:approve:abcdefgh"))).toBe(false);
 });
 
-test("button: HIMMEL-8375 a code-only reply to a message that is not the bot's is held, not forwarded; other replies stay ordinary text", async () => {
+test("button: a code-only reply to a message that is not the bot's is held, not forwarded; other replies stay ordinary text", async () => {
   for (const text of ["123456", "123 456", "123-456"]) {
     const none = buttons();
     expect(none.gate(reply(text, 77))).toBe(true);
@@ -555,7 +555,7 @@ test("button: a reply to a code prompt the map does not know holding a standalon
   }
 });
 
-test("button: HIMMEL-8365 a reply to a non-sudo bot message whose six digits exist only split by spaces or hyphens inside words is ordinary text", async () => {
+test("button: a reply to a non-sudo bot message whose six digits exist only split by spaces or hyphens inside words is ordinary text", async () => {
   for (const text of ["do 8276 8277 next", "ticket 123-456 is done"]) {
     const b = buttons();
     expect(b.gate(reply(text, 99, { reply_to_bot: true }))).toBe(false);
@@ -704,7 +704,7 @@ test("button: a reply that is forwarded, from another chat or from another sende
   }
 });
 
-test("button: HIMMEL-8375 a spaced or hyphenated code replying to a live prompt is still answered by the prompt, never held", async () => {
+test("button: a spaced or hyphenated code replying to a live prompt is still answered by the prompt, never held", async () => {
   for (const text of ["123 456", "123-456"]) {
     const b = buttons();
     b.tap(tapOf("afk:approve:abcdefgh"));
@@ -847,7 +847,7 @@ test("a Telegram-started op request is answered with the run request's Approve a
   const sent: { text: string; markup?: object }[] = [];
   deps.reply = async (_chat, text, markup) => { sent.push({ text, markup }); };
   deps.runHelper = async () => ({ code: 0, stdout: "result=pending id=abcdefgh expires=1 operator=4242\n" });
-  expect(makeAfkSudoGate(deps)(dm("/op size-approval key=HIMMEL-1 files=300"))).toBe(true);
+  expect(makeAfkSudoGate(deps)(dm("/op size-approval key=ACME-1 files=300"))).toBe(true);
   await settle();
   expect(sent.length).toBe(1);
   expect(JSON.stringify(sent[0].markup)).toBe(runRequestKeyboard());
@@ -866,7 +866,7 @@ test("an op the helper refused, or whose id is not the helper's 8 base32 charact
     const sent: (object | undefined)[] = [];
     deps.reply = async (_chat, _text, markup) => { sent.push(markup); };
     deps.runHelper = async () => ({ code, stdout });
-    makeAfkSudoGate(deps)(dm("/op size-approval key=HIMMEL-1 files=300"));
+    makeAfkSudoGate(deps)(dm("/op size-approval key=ACME-1 files=300"));
     await settle();
     expect(sent).toEqual([undefined]);
   }
@@ -898,9 +898,9 @@ test("the size-approval line gen-briefs prints reaches the helper as exactly its
 test("an /op ending in the operator's six-digit code files it with --proof and the code on stdin, never in argv", async () => {
   const { deps, calls, replies } = fake();
   deps.runHelper = async (args, stdin) => { calls.push({ args, stdin }); return { code: 0, stdout: "result=pending id=abcdefgh expires=1 operator=4242\n" }; };
-  expect(makeAfkSudoGate(deps)(dm("/op size-approval key=HIMMEL-1 files=300 482913"))).toBe(true);
+  expect(makeAfkSudoGate(deps)(dm("/op size-approval key=ACME-1 files=300 482913"))).toBe(true);
   await settle();
-  expect(calls).toEqual([{ args: ["op-request", "--session", "telegram-op", "--ticket", "operator", "--proof", "--", "size-approval", "key=HIMMEL-1", "files=300"], stdin: "482913\n" }]);
+  expect(calls).toEqual([{ args: ["op-request", "--session", "telegram-op", "--ticket", "operator", "--proof", "--", "size-approval", "key=ACME-1", "files=300"], stdin: "482913\n" }]);
   expect(calls[0].args.join(" ")).not.toContain("482913");
   expect(replies.join("\n")).not.toContain("482913");
 });

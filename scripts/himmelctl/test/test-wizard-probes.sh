@@ -444,9 +444,9 @@ write_stub() {
 for _hook in pre-commit commit-msg pre-push; do write_stub "$hooks_stub_repo/.git/hooks/$_hook"; done
 outStubNoCfg=$(probe_hooks "$hooks_stub_repo")
 echo "$outStubNoCfg" | jq -e '.actual == "absent"' >/dev/null \
-  || fail "HIMMEL-3306 inert stubs (all three, no config) must not read present: (got: $outStubNoCfg)"
+  || fail "inert stubs (all three, no config) must not read present: (got: $outStubNoCfg)"
 echo "$outStubNoCfg" | jq -e '.detail | contains(".pre-commit-config.yaml")' >/dev/null \
-  || fail "HIMMEL-3306 inert-stub detail must name the missing .pre-commit-config.yaml: (got: $outStubNoCfg)"
+  || fail "inert-stub detail must name the missing .pre-commit-config.yaml: (got: $outStubNoCfg)"
 
 hooks_mixed_repo="$work/hooks-mixed-repo"; mkdir -p "$hooks_mixed_repo/.git/hooks"
 write_stub "$hooks_mixed_repo/.git/hooks/pre-commit"
@@ -456,12 +456,12 @@ for _hook in commit-msg pre-push; do
 done
 outStubMixed=$(probe_hooks "$hooks_mixed_repo")
 echo "$outStubMixed" | jq -e '.actual == "degraded" and (.detail | contains("pre-commit") and contains(".pre-commit-config.yaml"))' >/dev/null \
-  || fail "HIMMEL-3306 one inert stub among native hooks should read degraded and name the config: (got: $outStubMixed)"
+  || fail "one inert stub among native hooks should read degraded and name the config: (got: $outStubMixed)"
 
 : > "$hooks_stub_repo/.pre-commit-config.yaml"
 outStubCfg=$(probe_hooks "$hooks_stub_repo")
 echo "$outStubCfg" | jq -e '.actual == "present"' >/dev/null \
-  || fail "HIMMEL-3306 pre-commit stubs with a .pre-commit-config.yaml must read present: (got: $outStubCfg)"
+  || fail "pre-commit stubs with a .pre-commit-config.yaml must read present: (got: $outStubCfg)"
 echo "ok: git-hooks reads pre-commit stubs with no .pre-commit-config.yaml as inert (absent/degraded), present once the config exists"
 
 hooks_hp_repo="$work/hooks-hp-repo"; mkdir -p "$hooks_hp_repo/custom-hooks"
@@ -1121,7 +1121,7 @@ echo "$out" | jq -e '.actual == "present"' >/dev/null \
 out=$(sk3_conf_probe "$sk3_conf_repo" "$sk3_confhalf_home")
 echo "$out" | jq -e '.actual == "absent" and (.detail | contains("JIRA_PROJECT_KEY")) and (.detail | contains("JIRA_EMAIL") | not)' >/dev/null \
   || fail "a himmel.conf holding only JIRA_EMAIL must still name JIRA_PROJECT_KEY as missing (got: $out)"
-echo "ok: HIMMEL-7712 jira-env-keys reads JIRA_EMAIL and JIRA_PROJECT_KEY from ~/.himmel/himmel.conf"
+echo "ok: jira-env-keys reads JIRA_EMAIL and JIRA_PROJECT_KEY from ~/.himmel/himmel.conf"
 
 sk3_url_repo="$work/sk3-url-repo"; mkdir -p "$sk3_url_repo"
 printf 'JIRA_API_TOKEN=tok123\n' > "$sk3_url_repo/.env"
@@ -1137,7 +1137,7 @@ echo "$out" | jq -e '.actual == "present"' >/dev/null \
 out=$(sk3_conf_probe "$sk3_url_repo" "$sk3_conf_home")
 echo "$out" | jq -e '.actual == "absent" and (.detail | contains("JIRA_BASE_URL"))' >/dev/null \
   || fail "JIRA_BASE_URL in neither .env nor himmel.conf must still read missing (got: $out)"
-echo "ok: HIMMEL-8690 jira-env-keys reads JIRA_BASE_URL from ~/.himmel/himmel.conf; absent everywhere stays missing"
+echo "ok: jira-env-keys reads JIRA_BASE_URL from ~/.himmel/himmel.conf; absent everywhere stays missing"
 
 sk3_none="$work/sk3-none"; mkdir -p "$sk3_none"
 sk3_unrelated="$work/sk3-unrelated"; mkdir -p "$sk3_unrelated"
@@ -1164,7 +1164,7 @@ for d in sk3-repo-missing sk3-emptykey sk3-unreadable; do
   echo "$out" | jq -e '.actual == "absent" and (has("cleanAbsence") | not)' >/dev/null \
     || fail "jira-env-keys $d is a real fault and must NOT carry cleanAbsence (got: $out)"
 done
-echo "ok: HIMMEL-3307 jira-env-keys cleanAbsence — never-set-up only; partial/empty/unreadable .env stay a plain absent"
+echo "ok: jira-env-keys cleanAbsence — never-set-up only; partial/empty/unreadable .env stay a plain absent"
 
 sh_present="$work/sh-present"; mkdir -p "$sh_present/.claude"
 cat > "$sh_present/.claude/settings.json" <<'JSON'
@@ -1249,7 +1249,7 @@ echo "$outSHe" | jq -e '.actual == "present" and (.detail | contains("C81"))' >/
 outSHf=$(sh_user_probe "$sh_absent" "$sh_nofile")
 echo "$outSHf" | jq -e '.actual == "absent"' >/dev/null \
   || fail "a missing user settings file with no project trio must stay absent (got: $outSHf)"
-echo "ok: HIMMEL-8163 settings-hooks user scope — the project layer owning the trio reads present with the C81 note"
+echo "ok: settings-hooks user scope — the project layer owning the trio reads present with the C81 note"
 
 hq_present_stub="$work/hq-present-bin"; mkdir -p "$hq_present_stub"
 pathHQpresent=$(build_path "$hq_present_stub" bash git jq -- bun)
@@ -1659,7 +1659,7 @@ mkdir -p "$hd_clean_repo/handovers"
 outHDx=$(hd_probe "$hd_clean_repo")
 echo "$outHDx" | jq -e '.actual == "present"' >/dev/null \
   || fail "once <repo>/handovers exists the probe must read present (got: $outHDx)"
-echo "ok: HIMMEL-3307 handover-dir cleanAbsence — only 'unset + git repo + inline dir not created yet'; missing HANDOVER_DIR / non-git stay a plain absent"
+echo "ok: handover-dir cleanAbsence — only 'unset + git repo + inline dir not created yet'; missing HANDOVER_DIR / non-git stay a plain absent"
 
 hd4403_primary="$work/hd4403-primary"; mkdir -p "$hd4403_primary/handovers" "$work/hd4403-real-root"
 git -C "$hd4403_primary" init -q -b main
@@ -1680,7 +1680,7 @@ for hd4403_cwd in "$hd4403_primary" "$work/hd4403-wt"; do
   echo "$outHD4403" | jq -e --arg d "$hd4403_inline" '.actual == "present" and .detail == $d' >/dev/null \
     || fail "inline fallback must resolve the primary's handovers/ from $hd4403_cwd (got: $outHD4403)"
 done
-echo "ok: HIMMEL-4403 handover-dir resolves the same root from the primary and from a linked worktree"
+echo "ok: handover-dir resolves the same root from the primary and from a linked worktree"
 
 dep_present_stub="$work/dep-present-bin"; mkdir -p "$dep_present_stub"
 pathDeppresent=$(build_path "$dep_present_stub" bash git jq -- rtk)
@@ -4849,7 +4849,7 @@ if bh_posix_log_has "pgrep -f"; then
     && fail "bridge-health (Linux): the bare-token cwd check must not invoke lsof when procRoot exists (log: $(cat "$bh_posix_log" 2>/dev/null))"
   echo "ok: bridge-health (Linux) — the bare-token cwd check never invokes lsof when procRoot exists"
 else
-  echo "SKIP: bridge-health (Linux) control (a) HIMMEL-2936: no evidence in the stub log that pgrep actually spawned on this host"
+  echo "SKIP: bridge-health (Linux) control (a): no evidence in the stub log that pgrep actually spawned on this host"
 fi
 rm -f "$bh_posix_state/no-unit"
 
@@ -4866,7 +4866,7 @@ if bh_posix_log_has "pgrep -f"; then
     || fail "bridge-health (Linux): detail should name the excluded pid 9201 with the unreadable-cwd reason (got: $outBHlinuxP)"
   echo "ok: bridge-health (Linux) — sweep bare-token match with an unreadable cwd is excluded fail-safe, count 0, detail names 9201"
 else
-  echo "SKIP: bridge-health (Linux) control (b) HIMMEL-2936: no evidence in the stub log that pgrep actually spawned on this host"
+  echo "SKIP: bridge-health (Linux) control (b): no evidence in the stub log that pgrep actually spawned on this host"
 fi
 rm -f "$bh_posix_state/no-unit"
 
@@ -4882,7 +4882,7 @@ if bh_posix_log_has "show telegram-bridge.service"; then
     || fail "bridge-health (Linux): absolute-path match detail should name the count 1 (got: $outBHlinuxQ)"
   echo "ok: bridge-health (Linux) — an absolute-path child matching the anchor is counted without any cwd read (control)"
 else
-  echo "SKIP: bridge-health (Linux) control (c) HIMMEL-2936: no evidence in the stub log that systemctl actually spawned on this host"
+  echo "SKIP: bridge-health (Linux) control (c): no evidence in the stub log that systemctl actually spawned on this host"
 fi
 
 rm -rf "$bh_proc_root"; mkdir -p "$bh_proc_root/9201"
@@ -4899,7 +4899,7 @@ if bh_posix_log_has "pgrep -f"; then
     || fail "bridge-health (Linux): detail should name the excluded nested-worktree pid 9201 (got: $outBHlinuxR)"
   echo "ok: bridge-health (Linux) — sweep bare-token match whose cwd is a nested worktree checkout is excluded, count 0, detail names 9201"
 else
-  echo "SKIP: bridge-health (Linux) control (d) HIMMEL-2936: no evidence in the stub log that pgrep actually spawned on this host"
+  echo "SKIP: bridge-health (Linux) control (d): no evidence in the stub log that pgrep actually spawned on this host"
 fi
 rm -f "$bh_posix_state/no-unit"
 
@@ -4917,7 +4917,7 @@ if bh_posix_log_has "pgrep -f"; then
     || fail "bridge-health (Linux): detail should name the excluded case-mismatched pid 9201 (got: $outBHlinuxS)"
   echo "ok: bridge-health (Linux) — sweep bare-token match whose cwd differs only by case is excluded, count 0, detail names 9201"
 else
-  echo "SKIP: bridge-health (Linux) control (e) HIMMEL-2936: no evidence in the stub log that pgrep actually spawned on this host"
+  echo "SKIP: bridge-health (Linux) control (e): no evidence in the stub log that pgrep actually spawned on this host"
 fi
 rm -f "$bh_posix_state/no-unit"
 
@@ -4935,7 +4935,7 @@ if bh_posix_log_has "pgrep -f"; then
     || fail "bridge-health (Linux): symlinked-checkout-root match should read count 1 (got: $outBHlinuxT)"
   echo "ok: bridge-health (Linux) — bare-token sweep match is counted when the checkout root is a symlink and cwd is its real target"
 else
-  echo "SKIP: bridge-health (Linux) control (f) HIMMEL-2947: no evidence in the stub log that pgrep actually spawned on this host"
+  echo "SKIP: bridge-health (Linux) control (f): no evidence in the stub log that pgrep actually spawned on this host"
 fi
 rm -f "$bh_posix_state/no-unit"
 
@@ -4951,7 +4951,7 @@ if bh_posix_log_has "pgrep -f"; then
     || fail "bridge-health (Linux): symlinked-cwd match should read count 1 (got: $outBHlinuxU)"
   echo "ok: bridge-health (Linux) — bare-token sweep match is counted when cwd is a symlink resolving to the checkout's real root"
 else
-  echo "SKIP: bridge-health (Linux) control (g) HIMMEL-2947: no evidence in the stub log that pgrep actually spawned on this host"
+  echo "SKIP: bridge-health (Linux) control (g): no evidence in the stub log that pgrep actually spawned on this host"
 fi
 rm -f "$bh_posix_state/no-unit"
 
@@ -4969,7 +4969,7 @@ if bh_posix_log_has "pgrep -f"; then
     || fail "bridge-health (Linux): detail should name the excluded pid 9201 (got: $outBHlinuxV)"
   echo "ok: bridge-health (Linux) — sweep bare-token match whose cwd target does not exist is excluded fail-safe without throwing, count 0, detail names 9201"
 else
-  echo "SKIP: bridge-health (Linux) control (h) HIMMEL-2947: no evidence in the stub log that pgrep actually spawned on this host"
+  echo "SKIP: bridge-health (Linux) control (h): no evidence in the stub log that pgrep actually spawned on this host"
 fi
 rm -f "$bh_posix_state/no-unit"
 
@@ -5050,7 +5050,7 @@ if bh_darwin_log_has "pgrep -f"; then
     || fail "bridge-health (darwin): the cwd fallback should invoke lsof -a -p <pid> -d cwd -Fn (log: $(cat "$bh_darwin_log" 2>/dev/null))"
   echo "ok: bridge-health (darwin) — no /proc: bare-token sweep match with an in-checkout cwd via the lsof fallback is counted, count 1"
 else
-  echo "SKIP: bridge-health (darwin) case (i) HIMMEL-2945: no evidence in the stub log that pgrep actually spawned on this host"
+  echo "SKIP: bridge-health (darwin) case (i): no evidence in the stub log that pgrep actually spawned on this host"
 fi
 
 rm -f "$bh_darwin_log"
@@ -5064,7 +5064,7 @@ if bh_darwin_log_has "pgrep -f"; then
     || fail "bridge-health (darwin): detail should name the excluded pid 9201 (got: $outBHdarwinII)"
   echo "ok: bridge-health (darwin) — no /proc: bare-token sweep match with a foreign cwd via the lsof fallback is excluded, count 0, detail names 9201"
 else
-  echo "SKIP: bridge-health (darwin) case (ii) HIMMEL-2945: no evidence in the stub log that pgrep actually spawned on this host"
+  echo "SKIP: bridge-health (darwin) case (ii): no evidence in the stub log that pgrep actually spawned on this host"
 fi
 
 rm -f "$bh_darwin_log"
@@ -5076,7 +5076,7 @@ if bh_darwin_log_has "pgrep -f"; then
     || fail "bridge-health (darwin): the excluded detail should name lsof as the reason the cwd could not be verified (got: $outBHdarwinIII)"
   echo "ok: bridge-health (darwin) — no /proc, no lsof on PATH: bare-token candidate excluded fail-safe naming lsof, never throws"
 else
-  echo "SKIP: bridge-health (darwin) case (iii) HIMMEL-2945: no evidence in the stub log that pgrep actually spawned on this host"
+  echo "SKIP: bridge-health (darwin) case (iii): no evidence in the stub log that pgrep actually spawned on this host"
 fi
 
 rm -f "$bh_darwin_log"
@@ -5088,7 +5088,7 @@ if bh_darwin_log_has "pgrep -f"; then
     || fail "bridge-health (darwin): failed-lsof exclusion detail should still name the excluded pid 9201 (got: $outBHdarwinIV)"
   echo "ok: bridge-health (darwin) — no /proc, lsof exits nonzero: bare-token candidate excluded fail-safe without throwing"
 else
-  echo "SKIP: bridge-health (darwin) case (iv) HIMMEL-2945: no evidence in the stub log that pgrep actually spawned on this host"
+  echo "SKIP: bridge-health (darwin) case (iv): no evidence in the stub log that pgrep actually spawned on this host"
 fi
 
 bp_cfg_enabled="$work/bp-config-enabled.json"
@@ -5419,8 +5419,8 @@ const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'proj
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHWreg" | jq -e '.actual == "present"' >/dev/null \
-  || fail "HIMMEL-2289 regression: handover-wiring should read present via HIMMELCTL_BASH despite a sabotage 'bash' shadowing PATH (got: $outHWreg)"
-echo "ok: HIMMEL-2289 regression — handover-wiring reads present via HIMMELCTL_BASH even with a WSL-launcher-shaped sabotage bash first on PATH"
+  || fail "regression: handover-wiring should read present via HIMMELCTL_BASH despite a sabotage 'bash' shadowing PATH (got: $outHWreg)"
+echo "ok: regression — handover-wiring reads present via HIMMELCTL_BASH even with a WSL-launcher-shaped sabotage bash first on PATH"
 
 outHWnc=$(HIMMELCTL_BASH="$(winpath "$sabotage_bash")" HANDOVER_DIR="$(winpath "$hd_present_dir")" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
@@ -5430,8 +5430,8 @@ const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'proj
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHWnc" | jq -e '.actual != "present"' >/dev/null \
-  || fail "HIMMEL-2289 negative control: handover-wiring must NOT read present when HIMMELCTL_BASH is pinned at the sabotage stub (got: $outHWnc)"
-echo "ok: HIMMEL-2289 negative control — handover-wiring does NOT read present when HIMMELCTL_BASH points at the sabotage stub (proves the positive case is not vacuous)"
+  || fail "negative control: handover-wiring must NOT read present when HIMMELCTL_BASH is pinned at the sabotage stub (got: $outHWnc)"
+echo "ok: negative control — handover-wiring does NOT read present when HIMMELCTL_BASH points at the sabotage stub (proves the positive case is not vacuous)"
 
 outHLreg=$(PATH="$sabotage_path" HIMMELCTL_BASH="$real_bash_w" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
@@ -5441,8 +5441,8 @@ const ctx = { repoRoot: '$(winpath "$hh_repo_present")', targetPath: '$repo_root
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHLreg" | jq -e '.actual == "present"' >/dev/null \
-  || fail "HIMMEL-2289 regression: hermes-lanes should read present via HIMMELCTL_BASH despite a sabotage 'bash' shadowing PATH (got: $outHLreg)"
-echo "ok: HIMMEL-2289 regression — hermes-lanes (cmd:has_hermes) reads present via HIMMELCTL_BASH even with a WSL-launcher-shaped sabotage bash first on PATH"
+  || fail "regression: hermes-lanes should read present via HIMMELCTL_BASH despite a sabotage 'bash' shadowing PATH (got: $outHLreg)"
+echo "ok: regression — hermes-lanes (cmd:has_hermes) reads present via HIMMELCTL_BASH even with a WSL-launcher-shaped sabotage bash first on PATH"
 
 outHLnc=$(HIMMELCTL_BASH="$(winpath "$sabotage_bash")" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
@@ -5452,8 +5452,8 @@ const ctx = { repoRoot: '$(winpath "$hh_repo_present")', targetPath: '$repo_root
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHLnc" | jq -e '.actual != "present"' >/dev/null \
-  || fail "HIMMEL-2289 negative control: hermes-lanes must NOT read present when HIMMELCTL_BASH is pinned at the sabotage stub (got: $outHLnc)"
-echo "ok: HIMMEL-2289 negative control — hermes-lanes does NOT read present when HIMMELCTL_BASH points at the sabotage stub"
+  || fail "negative control: hermes-lanes must NOT read present when HIMMELCTL_BASH is pinned at the sabotage stub (got: $outHLnc)"
+echo "ok: negative control — hermes-lanes does NOT read present when HIMMELCTL_BASH points at the sabotage stub"
 
 outDGreg=$(PATH="$sabotage_path" HIMMELCTL_BASH="$real_bash_w" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
@@ -5463,8 +5463,8 @@ const ctx = { repoRoot: '$(winpath "$idh_present")', targetPath: '$(winpath "$id
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outDGreg" | jq -e '.actual == "present"' >/dev/null \
-  || fail "HIMMEL-2289 regression: doc-guard-map should read present via HIMMELCTL_BASH despite a sabotage 'bash' shadowing PATH (got: $outDGreg)"
-echo "ok: HIMMEL-2289 regression — doc-guard-map (cmd:is_himmel_dev) reads present via HIMMELCTL_BASH even with a WSL-launcher-shaped sabotage bash first on PATH"
+  || fail "regression: doc-guard-map should read present via HIMMELCTL_BASH despite a sabotage 'bash' shadowing PATH (got: $outDGreg)"
+echo "ok: regression — doc-guard-map (cmd:is_himmel_dev) reads present via HIMMELCTL_BASH even with a WSL-launcher-shaped sabotage bash first on PATH"
 
 outDGnc=$(HIMMELCTL_BASH="$(winpath "$sabotage_bash")" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
@@ -5474,8 +5474,8 @@ const ctx = { repoRoot: '$(winpath "$idh_present")', targetPath: '$(winpath "$id
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outDGnc" | jq -e '.actual != "present"' >/dev/null \
-  || fail "HIMMEL-2289 negative control: doc-guard-map must NOT read present when HIMMELCTL_BASH is pinned at the sabotage stub (got: $outDGnc)"
-echo "ok: HIMMEL-2289 negative control — doc-guard-map does NOT read present when HIMMELCTL_BASH points at the sabotage stub"
+  || fail "negative control: doc-guard-map must NOT read present when HIMMELCTL_BASH is pinned at the sabotage stub (got: $outDGnc)"
+echo "ok: negative control — doc-guard-map does NOT read present when HIMMELCTL_BASH points at the sabotage stub"
 
 outBDhealthy=$(HIMMELCTL_BASH="$real_bash_w" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
@@ -5544,7 +5544,7 @@ echo "$outHDover" | jq -e '.actual == "degraded"' >/dev/null \
   || fail "a resolver slower than the configured budget must read degraded (got: $outHDover)"
 echo "$outHDover" | jq -e '.detail | contains("timed out after 2s")' >/dev/null \
   || fail "the timeout message must report the budget ACTUALLY applied (2s via HIMMELCTL_PROBE_TIMEOUT_SECS), never a hardcoded figure — that drift is what put the wrong number in the operator's bug report (got: $outHDover)"
-echo "ok: HIMMEL-2298 — the spawn budget is honoured end-to-end and the timeout message reports the budget actually applied, not a hardcoded one"
+echo "ok: the spawn budget is honoured end-to-end and the timeout message reports the budget actually applied, not a hardcoded one"
 
 outHDunder=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
@@ -5557,7 +5557,7 @@ echo "$outHDunder" | jq -e '.actual == "present"' >/dev/null \
   || fail "a resolver well inside the shipped family budget must read present, never a timed-out degraded (got: $outHDunder)"
 echo "$outHDunder" | jq -e '.detail | contains("timed out") | not' >/dev/null \
   || fail "a resolver well inside the budget must not report a timeout at all (got: $outHDunder)"
-echo "ok: HIMMEL-2298 — a resolver inside the shipped family budget reads present with no timeout row (the complement of the over-budget case above)"
+echo "ok: a resolver inside the shipped family budget reads present with no timeout row (the complement of the over-budget case above)"
 
 outHDsubms=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
@@ -5568,8 +5568,8 @@ const ctx = { repoRoot: '$(winpath "$hd_slow_repo")', targetPath: '$(winpath "$h
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHDsubms" | jq -e '.actual == "present"' >/dev/null \
-  || fail "HIMMEL-2298 CR[codex-1]: a sub-millisecond HIMMELCTL_PROBE_TIMEOUT_SECS must fall back to the default budget, not round to 0ms (which Node reads as NO timeout, disabling the hang guard) (got: $outHDsubms)"
-echo "ok: HIMMEL-2298 CR[codex-1] — a sub-millisecond budget override falls back to the default instead of rounding to 0ms and disabling the hang guard"
+  || fail "CR[codex-1]: a sub-millisecond HIMMELCTL_PROBE_TIMEOUT_SECS must fall back to the default budget, not round to 0ms (which Node reads as NO timeout, disabling the hang guard) (got: $outHDsubms)"
+echo "ok: CR[codex-1] — a sub-millisecond budget override falls back to the default instead of rounding to 0ms and disabling the hang guard"
 
 outHDhuge=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
@@ -5580,8 +5580,8 @@ const ctx = { repoRoot: '$(winpath "$hd_slow_repo")', targetPath: '$(winpath "$h
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHDhuge" | jq -e '.actual == "present"' >/dev/null \
-  || fail "HIMMEL-2298 CR round 3 [codex-1]: a huge-but-finite HIMMELCTL_PROBE_TIMEOUT_SECS must fall back to the default budget, not overflow to Infinity and reach spawnSync as an out-of-range timeout (got: $outHDhuge)"
-echo "ok: HIMMEL-2298 CR[codex-1 r3] — a huge-but-finite budget override falls back to the default instead of overflowing to Infinity"
+  || fail "CR round 3 [codex-1]: a huge-but-finite HIMMELCTL_PROBE_TIMEOUT_SECS must fall back to the default budget, not overflow to Infinity and reach spawnSync as an out-of-range timeout (got: $outHDhuge)"
+echo "ok: CR[codex-1 r3] — a huge-but-finite budget override falls back to the default instead of overflowing to Infinity"
 
 outHDfrac=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
@@ -5592,10 +5592,10 @@ const ctx = { repoRoot: '$(winpath "$hd_slow_repo")', targetPath: '$(winpath "$h
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHDfrac" | jq -e '.actual == "degraded"' >/dev/null \
-  || fail "HIMMEL-2298 CR[codex-2]: a 1.5s budget against a 4s resolver must read degraded (got: $outHDfrac)"
+  || fail "CR[codex-2]: a 1.5s budget against a 4s resolver must read degraded (got: $outHDfrac)"
 echo "$outHDfrac" | jq -e '.detail | contains("timed out after 1.5s")' >/dev/null \
-  || fail "HIMMEL-2298 CR[codex-2]: a fractional budget must be reported exactly (1.5s), never rounded to a figure that disagrees with the budget actually applied (got: $outHDfrac)"
-echo "ok: HIMMEL-2298 CR[codex-2] — a fractional budget is reported exactly, never rounded into disagreement with itself"
+  || fail "CR[codex-2]: a fractional budget must be reported exactly (1.5s), never rounded to a figure that disagrees with the budget actually applied (got: $outHDfrac)"
+echo "ok: CR[codex-2] — a fractional budget is reported exactly, never rounded into disagreement with itself"
 
 hd_slow_fail_repo="$work/hd-slow-resolver-fail"; mkdir -p "$hd_slow_fail_repo/scripts/lib"
 cat > "$hd_slow_fail_repo/scripts/lib/handover-path.sh" <<'SLOWHDFAIL'
@@ -5609,8 +5609,8 @@ const ctx = { repoRoot: '$(winpath "$hd_slow_fail_repo")', targetPath: '$(winpat
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHDslowNc" | jq -e '.actual != "present"' >/dev/null \
-  || fail "HIMMEL-2298 negative control: handover-dir must NOT read present when handover_root itself fails (got: $outHDslowNc)"
-echo "ok: HIMMEL-2298 negative control — handover-dir does NOT read present when the resolver's handover_root fails (proves the regression case is not vacuous)"
+  || fail "negative control: handover-dir must NOT read present when handover_root itself fails (got: $outHDslowNc)"
+echo "ok: negative control — handover-dir does NOT read present when the resolver's handover_root fails (proves the regression case is not vacuous)"
 
 probes_src="$repo_root/scripts/himmelctl/lib/probes.js"
 
@@ -5619,15 +5619,15 @@ spawnsync_count=$(grep -c 'spawnSync(' "$probes_src")
   || fail "probes.js must contain exactly ONE spawnSync( call (the one inside spawnProbeSync, which applies PROBE_TIMEOUT_MS + SIGKILL to the whole family); found $spawnsync_count — a new spawn site is bypassing the shared budget"
 awk '/^function spawnProbeSync/,/^}/' "$probes_src" | grep -q 'spawnSync(' \
   || fail "the single spawnSync( call is no longer inside spawnProbeSync — the family budget is not being applied"
-echo "ok: HIMMEL-2298 family invariant — every process-spawning probe routes through spawnProbeSync, so PROBE_TIMEOUT_MS applies to all of them"
+echo "ok: family invariant — every process-spawning probe routes through spawnProbeSync, so PROBE_TIMEOUT_MS applies to all of them"
 
 grep -q 'const PROBE_TIMEOUT_MS = 60000;' "$probes_src" \
   || fail "the shipped family budget must remain 60s (const PROBE_TIMEOUT_MS = 60000) — the functional cases drive an override for speed and cannot pin the default an operator gets"
-echo "ok: HIMMEL-2298 family invariant — the shipped default budget is pinned at 60s"
+echo "ok: family invariant — the shipped default budget is pinned at 60s"
 
 ! grep -q 'timed out after 10s' "$probes_src" \
   || fail "probes.js still hardcodes 'timed out after 10s' — a timeout message must report the budget actually applied (probeTimeoutSecs(r)), or it drifts the moment the budget changes"
-echo "ok: HIMMEL-2298 family invariant — no probe hardcodes a timeout figure; every message reports the budget actually applied"
+echo "ok: family invariant — no probe hardcodes a timeout figure; every message reports the budget actually applied"
 
 purity_root="$work/purity-repo"
 mkdir -p "$purity_root/scripts/jira/dist" "$purity_root/scripts/bitbucket/dist" \
@@ -5706,7 +5706,7 @@ console.log(JSON.stringify(runProbe(item, ctx)));
 echo "$outDLexp" | jq -e '.actual == "degraded" and (.detail | contains("whole-run deadline"))' >/dev/null \
   || fail "a probe reached after the whole-run deadline must read degraded and name the deadline (got: $outDLexp)"
 [ ! -e "$dl_marker" ] || fail "a probe reached after the whole-run deadline must not spawn anything"
-echo "ok: HIMMEL-2309 — an expired whole-run deadline skips the probe (degraded, nothing spawned)"
+echo "ok: an expired whole-run deadline skips the probe (degraded, nothing spawned)"
 
 dl_t0=$(date +%s)
 outDLclamp=$("$node_bin" -e "
@@ -5721,7 +5721,7 @@ echo "$outDLclamp" | jq -e '.actual == "degraded"' >/dev/null \
   || fail "a probe still running at the whole-run deadline must read degraded (got: $outDLclamp)"
 [ -e "$dl_marker" ] || fail "the clamped probe must actually have spawned the resolver (an early degraded would pass the assertions above vacuously)"
 [ "$dl_elapsed" -lt 5 ] || fail "the spawn budget must be clamped to the time left before the deadline, not the full per-probe budget (took ${dl_elapsed}s against a resolver that sleeps 6s)"
-echo "ok: HIMMEL-2309 — a probe running when the deadline passes is clamped to the remaining budget"
+echo "ok: a probe running when the deadline passes is clamped to the remaining budget"
 
 cr_fix="$repo_root/scripts/himmelctl/test/fixtures/cadence-status"
 cr_reg="$repo_root/scripts/himmelctl/lib/cadence-registry.json"

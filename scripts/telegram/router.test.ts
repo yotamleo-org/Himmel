@@ -13,28 +13,28 @@ test("classifies approve <pr> <hex> and routes a malformed line nowhere", () => 
 
 test("classifies control/dispatch/followup/chat + validates key", () => {
   expect(classify("status")).toEqual({ kind: "control", verb: "status" });
-  expect(classify("stop HIMMEL-9")).toEqual({ kind: "control", verb: "stop", ticket: "HIMMEL-9" });
-  expect(classify("work on HIMMEL-216")).toEqual({ kind: "dispatch", ticket: "HIMMEL-216" });
+  expect(classify("stop ACME-9")).toEqual({ kind: "control", verb: "stop", ticket: "ACME-9" });
+  expect(classify("work on ACME-216")).toEqual({ kind: "dispatch", ticket: "ACME-216" });
   expect(classify("ABC-216: also do Z")).toEqual({ kind: "followup", ticket: "ABC-216", text: "also do Z" });
   expect(classify("hello there")).toEqual({ kind: "chat", text: "hello there" });
   expect(classify("work on lol-rm -rf")).toEqual({ kind: "chat", text: "work on lol-rm -rf" });
 });
 
 test("classifies /arm auto-commands (ticket|path + optional time), default smart", () => {
-  expect(classify("/arm HIMMEL-389")).toEqual({ kind: "auto", op: "arm-resume", arg: "HIMMEL-389", time: "smart" });
+  expect(classify("/arm ACME-389")).toEqual({ kind: "auto", op: "arm-resume", arg: "ACME-389", time: "smart" });
   expect(classify("/arm handovers/yotam/x.md")).toEqual({ kind: "auto", op: "arm-resume", arg: "handovers/yotam/x.md", time: "smart" });
-  expect(classify("/arm HIMMEL-389 at 02:00")).toEqual({ kind: "auto", op: "arm-resume", arg: "HIMMEL-389", time: "02:00" });
-  expect(classify("/arm HIMMEL-389 auto")).toEqual({ kind: "auto", op: "arm-resume", arg: "HIMMEL-389", time: "auto" });
-  expect(classify("/arm HIMMEL-389 smart")).toEqual({ kind: "auto", op: "arm-resume", arg: "HIMMEL-389", time: "smart" });
-  expect(classify("  /arm HIMMEL-389  ")).toEqual({ kind: "auto", op: "arm-resume", arg: "HIMMEL-389", time: "smart" });
+  expect(classify("/arm ACME-389 at 02:00")).toEqual({ kind: "auto", op: "arm-resume", arg: "ACME-389", time: "02:00" });
+  expect(classify("/arm ACME-389 auto")).toEqual({ kind: "auto", op: "arm-resume", arg: "ACME-389", time: "auto" });
+  expect(classify("/arm ACME-389 smart")).toEqual({ kind: "auto", op: "arm-resume", arg: "ACME-389", time: "smart" });
+  expect(classify("  /arm ACME-389  ")).toEqual({ kind: "auto", op: "arm-resume", arg: "ACME-389", time: "smart" });
 });
 
 test("/arm with bad/missing pieces or mid-text falls through to chat (never auto)", () => {
-  expect(classify("/arm HIMMEL-389 at 99:99")).toEqual({ kind: "chat", text: "/arm HIMMEL-389 at 99:99" });
-  expect(classify("/arm HIMMEL-389 at 2pm")).toEqual({ kind: "chat", text: "/arm HIMMEL-389 at 2pm" });
-  expect(classify("/arm HIMMEL-389 now")).toEqual({ kind: "chat", text: "/arm HIMMEL-389 now" });
+  expect(classify("/arm ACME-389 at 99:99")).toEqual({ kind: "chat", text: "/arm ACME-389 at 99:99" });
+  expect(classify("/arm ACME-389 at 2pm")).toEqual({ kind: "chat", text: "/arm ACME-389 at 2pm" });
+  expect(classify("/arm ACME-389 now")).toEqual({ kind: "chat", text: "/arm ACME-389 now" });
   expect(classify("/arm")).toEqual({ kind: "chat", text: "/arm" });
-  expect(classify("please /arm HIMMEL-389")).toEqual({ kind: "chat", text: "please /arm HIMMEL-389" });
+  expect(classify("please /arm ACME-389")).toEqual({ kind: "chat", text: "please /arm ACME-389" });
 });
 
 test("classifies /mergepub <pr> <sha12> auto-commands", () => {
@@ -145,7 +145,7 @@ test("/lockdown is case-insensitive and accepts /lockdown@<bot>", () => {
 });
 
 test("/Arm and /arm@<bot> (and other auto ops) authorise nothing", () => {
-  for (const t of ["/Arm HIMMEL-389", "/ARM HIMMEL-389", "/arm@mybot HIMMEL-389", "/Arm@mybot HIMMEL-389 at 02:00",
+  for (const t of ["/Arm ACME-389", "/ARM ACME-389", "/arm@mybot ACME-389", "/Arm@mybot ACME-389 at 02:00",
     "/Mergepub@mybot 12 0123456789ab", "/restart@mybot", "/Restart@mybot full", "/Station-Status", "/confirm@mybot 0123abcd", "/Cr-Reset 12", "/cr-grant-delta@mybot 12 " + "a".repeat(40)]) {
     expect(classify(t, "mybot").kind).toBe("chat");
   }

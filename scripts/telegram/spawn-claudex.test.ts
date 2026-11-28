@@ -267,10 +267,10 @@ test("planClaudexSharedSpawn does NOT check isDirty when minting a fresh worktre
 });
 
 test("planClaudexSharedSpawn sanitizes slug from the branch name", () => {
-  const r = planClaudexSharedSpawn("/repo", "feat/HIMMEL-1003_shared branch", sharedOkDeps());
+  const r = planClaudexSharedSpawn("/repo", "feat/ACME-1003_shared branch", sharedOkDeps());
   expect(r.ok).toBe(true);
   const ok = r as Extract<typeof r, { ok: true }>;
-  expect(ok.slug).toBe("feat-HIMMEL-1003-shared-branch");
+  expect(ok.slug).toBe("feat-ACME-1003-shared-branch");
 });
 
 test("gitIsDirty: a real clean temp repo -> false; with an uncommitted file -> true", () => {

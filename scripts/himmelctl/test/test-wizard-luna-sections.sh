@@ -1527,9 +1527,9 @@ grepq "$plannedBlockLFDry" -F -- 'secrets walk' \
   && fail "caseConfigLoadFailure: the planned: bucket must not mention the secrets walk at all (got planned block: $plannedBlockLFDry)"
 skippedBlockLFDry=$(printf '%s' "$outLFDry" | sed -n '/^skipped:$/,/^$/p')
 grepq "$skippedBlockLFDry" -F -- 'upstream drift-fix cadence — requested but not armed' \
-  || fail "caseConfigLoadFailure [HIMMEL-2302 Fix 2]: dry-run skipped: bucket should report the requested-but-not-armed drift-fix row (got skipped block: $skippedBlockLFDry)"
+  || fail "caseConfigLoadFailure: dry-run skipped: bucket should report the requested-but-not-armed drift-fix row (got skipped block: $skippedBlockLFDry)"
 grepq "$outLFDry" -F -- 'would arm via drift-fix-cadence.sh' \
-  && fail "caseConfigLoadFailure [HIMMEL-2302 Fix 2]: the dry-run must never plan the drift-fix arm on a config-load failure (got: $outLFDry)"
+  && fail "caseConfigLoadFailure: the dry-run must never plan the drift-fix arm on a config-load failure (got: $outLFDry)"
 echo "ok: caseConfigLoadFailure dry-run names the load/parse failure and previews NO cadence/bridge actions as planned"
 
 set +e
@@ -1555,9 +1555,9 @@ grepq "$installedBlockLFApply" -F -- 'telegram bridge config' \
   && fail "caseConfigLoadFailure: the apply run's installed: block must not claim the bridge config was written (got installed block: $installedBlockLFApply)"
 skippedBlockLFApply=$(printf '%s' "$outLFApply" | sed -n '/^skipped:$/,/^$/p')
 grepq "$skippedBlockLFApply" -F -- 'upstream drift-fix cadence — requested but not armed' \
-  || fail "caseConfigLoadFailure [HIMMEL-2302 Fix 2]: apply skipped: bucket should report the requested-but-not-armed drift-fix row (got skipped block: $skippedBlockLFApply)"
+  || fail "caseConfigLoadFailure: apply skipped: bucket should report the requested-but-not-armed drift-fix row (got skipped block: $skippedBlockLFApply)"
 grepq "$installedBlockLFApply" -F -- 'drift-fix' \
-  && fail "caseConfigLoadFailure [HIMMEL-2302 Fix 2]: the apply run's installed: block must not mention drift-fix at all (got installed block: $installedBlockLFApply)"
+  && fail "caseConfigLoadFailure: the apply run's installed: block must not mention drift-fix at all (got installed block: $installedBlockLFApply)"
 echo "ok: caseConfigLoadFailure apply run also refuses (rc nonzero, no spawn, nothing claimed installed) -- agreeing with the dry-run half that nothing runs in this state"
 
 stubNoOp="$work/stubNoOp"; mkdir -p "$stubNoOp"
@@ -1665,7 +1665,7 @@ set -e
 [ "$rcPV1" -eq 0 ] || fail "PV1: interactive dry-run should succeed (got rc=$rcPV1): $outPV1"
 reprompts_pv1=$(printf '%s' "$outPV1" | grep -c -- "do you keep a personal/medical vault" || true)
 [ "$reprompts_pv1" -eq 2 ] \
-  || fail "PV1 [HIMMEL-2288]: answering '1' (a bare digit) must NOT satisfy the personal-vault question — expected it to re-print exactly once more (2 total headers), got $reprompts_pv1: $outPV1"
+  || fail "PV1: answering '1' (a bare digit) must NOT satisfy the personal-vault question — expected it to re-print exactly once more (2 total headers), got $reprompts_pv1: $outPV1"
 grepq "$outPV1" -F "\"phiVaultPath\": \"$phiVaultPV1\"" \
   || fail "PV1: the answered path should be recorded in the profile at luna.phiVaultPath (got: $outPV1)"
 grepq "$outPV1" -F '"createSalusMarker": true' \
@@ -1698,7 +1698,7 @@ phiRootsBodyPV1=$(cat "$phiRootsPV1")
 grepq "$phiRootsBodyPV1" -F "$phiVaultPV1" \
   || fail "PV2: phi-roots should contain the declared vault path (got: $phiRootsBodyPV1)"
 [ "$(python -c "print(open(r'$(winpath "$phiRootsPV1")','rb').read().count(b'\r'))")" -eq 0 ] \
-  || fail "PV2 [HIMMEL-1680 class]: phi-roots must be written LF-only, zero CR bytes (got: $phiRootsBodyPV1)"
+  || fail "PV2: phi-roots must be written LF-only, zero CR bytes (got: $phiRootsBodyPV1)"
 salusMarkerPV1="$work/personal-vault-pv1/.salus"
 [ -f "$salusMarkerPV1" ] \
   || fail "PV2: the consented .salus marker should be created at $salusMarkerPV1 (got: $outPV2a)"
@@ -1749,12 +1749,12 @@ grepq "$phiRootsBodyPV3" -F "$priorEntryPV3" \
 grepq "$phiRootsBodyPV3" -F "$vaultPV3" \
   || fail "PV3: the newly declared path should be appended alongside the preserved entry (got: $phiRootsBodyPV3)"
 [ "$(python -c "print(open(r'$(winpath "$glmPV3/phi-roots")','rb').read().count(b'\r'))")" -eq 0 ] \
-  || fail "PV3 [HIMMEL-1680 class]: the rewritten phi-roots must be LF-only even though the pre-existing file was CRLF-saved (got: $phiRootsBodyPV3)"
+  || fail "PV3: the rewritten phi-roots must be LF-only even though the pre-existing file was CRLF-saved (got: $phiRootsBodyPV3)"
 glmPV3Listing=$(ls -a "$glmPV3")
 [ "$(printf '%s\n' "$glmPV3Listing" | grep -c '^phi-roots$')" -eq 1 ] \
-  || fail "PV3 [HIMMEL-2347 CR fix 3]: expected exactly one phi-roots file, got: $glmPV3Listing"
+  || fail "PV3: expected exactly one phi-roots file, got: $glmPV3Listing"
 grep -q '\.tmp$' <<<"$glmPV3Listing" \
-  && fail "PV3 [HIMMEL-2347 CR fix 3]: the atomic-write tmp file must be renamed away, never left behind in the config dir (got: $glmPV3Listing)"
+  && fail "PV3: the atomic-write tmp file must be renamed away, never left behind in the config dir (got: $glmPV3Listing)"
 echo "ok: PV3 a CRLF-saved phi-roots file's existing entries survive the merge, the rewrite normalizes to LF-only, and the atomic-write tmp file is never left behind"
 
 glmPV4="$work/glm-pv4"; mkdir -p "$glmPV4"
@@ -1822,7 +1822,7 @@ echo "ok: PV5 a declared vault path that does not yet exist still writes phi-roo
 echo "$cacheBodyVN" | jq -e 'has("luna") | not' >/dev/null \
   || fail "PV6a: (sanity re-check) the vault=none cache from caseVaultNoneNoOp must still carry no luna key at all"
 echo "$cacheBodyVN" | jq -e '(.luna.phiVaultPath // null) == null' >/dev/null \
-  || fail "PV6a [HIMMEL-2347]: a vault=none interactive run must never fabricate luna.phiVaultPath (got cache: $cacheBodyVN)"
+  || fail "PV6a: a vault=none interactive run must never fabricate luna.phiVaultPath (got cache: $cacheBodyVN)"
 echo "ok: PV6a a vault=none interactive run never serializes luna.phiVaultPath -- the question was never reached"
 
 glmPV6="$work/glm-pv6"; mkdir -p "$glmPV6"
@@ -1848,11 +1848,11 @@ set -e
 phiRootsAfterPV6=$(cat "$glmPV6/phi-roots")
 mtimeAfterPV6=$(stat -c '%Y' "$glmPV6/phi-roots" 2>/dev/null || stat -f '%m' "$glmPV6/phi-roots")  # gnu-ok: GNU stat -c is paired with the BSD `stat -f` fallback on this same line
 [ "$phiRootsBeforePV6" = "$phiRootsAfterPV6" ] \
-  || fail "PV6b [HIMMEL-2347]: a run whose profile carries no luna section must leave phi-roots byte-identical
+  || fail "PV6b: a run whose profile carries no luna section must leave phi-roots byte-identical
 before: $phiRootsBeforePV6
 after:  $phiRootsAfterPV6"
 [ "$mtimeBeforePV6" = "$mtimeAfterPV6" ] \
-  || fail "PV6b [HIMMEL-2347]: a run whose profile carries no luna section must leave phi-roots' mtime untouched (never rewritten) -- before=$mtimeBeforePV6 after=$mtimeAfterPV6"
+  || fail "PV6b: a run whose profile carries no luna section must leave phi-roots' mtime untouched (never rewritten) -- before=$mtimeBeforePV6 after=$mtimeAfterPV6"
 echo "ok: PV6b a legacy replay with no luna section leaves an existing phi-roots file byte-identical -- not-asked never fabricates a write"
 
 glmPV7="$work/glm-pv7"; mkdir -p "$glmPV7"
@@ -1916,7 +1916,7 @@ set -e
 [ "$rcPV8" -eq 0 ] || fail "PV8: apply with a pre-existing .salus marker should still succeed (got rc=$rcPV8): $outPV8"
 markerBodyAfterPV8=$(cat "$markerPV8")
 [ "$markerBodyAfterPV8" = "$markerBodyPV8" ] \
-  || fail "PV8 [HIMMEL-2347 CR fix 1]: an existing .salus marker with content must survive byte-for-byte, never truncated by a re-consented offer
+  || fail "PV8: an existing .salus marker with content must survive byte-for-byte, never truncated by a re-consented offer
 before: $markerBodyPV8
 after:  $markerBodyAfterPV8"
 grepq "$outPV8" -F ".salus marker already present at" \
@@ -1950,7 +1950,7 @@ for i9 in 0 1 2; do
     HIMMELCTL_BIN_DIR="$(winpath "$work/bin-pv9-$label9")" \
     "$node_bin" "$wizard" install --from-profile "$(winpath "$profilePV9")" </dev/null 2>&1); rc9=$?
   set -e
-  [ "$rc9" -eq 2 ] || fail "PV9$label9 [HIMMEL-2347 CR fix 2]: $desc9 luna.phiVaultPath should be rejected with rc=2 (got rc=$rc9): $out9"
+  [ "$rc9" -eq 2 ] || fail "PV9$label9: $desc9 luna.phiVaultPath should be rejected with rc=2 (got rc=$rc9): $out9"
   grepq "$out9" -i "field 'luna.phiVaultPath'" \
     || fail "PV9$label9: should name the bad luna.phiVaultPath field (got: $out9)"
 done
@@ -2008,7 +2008,7 @@ outPV10=$(PATH="$pathPV1" HOME="$homePV1" USERPROFILE="$(winpath "$homePV1")" CL
   "$node_bin" "$wizard" install --from-profile "$(winpath "$profilePV10")" </dev/null 2>&1); rcPV10=$?
 set -e
 [ "$rcPV10" -ne 0 ] \
-  || fail "PV10 [HIMMEL-2347 CR fix 3]: a phi-roots read failure should surface as a non-zero rc, not a silent success (got rc=0): $outPV10"
+  || fail "PV10: a phi-roots read failure should surface as a non-zero rc, not a silent success (got rc=0): $outPV10"
 grepq "$outPV10" -F "PHI root NOT recorded" \
   || fail "PV10: the run should honestly report the PHI root was NOT recorded, not silently swallow (or bare-crash on) the read failure (got: $outPV10)"
 grepq "$outPV10" -F "To uninstall later:" \
@@ -2055,7 +2055,7 @@ set -e
 [ "$rcPV11" -eq 0 ] || fail "PV11: interactive dry-run should succeed after re-prompting on the relative answer (got rc=$rcPV11): $outPV11"
 reprompts_pv11=$(printf '%s' "$outPV11" | grep -c -- "personal/medical vault path" || true)
 [ "$reprompts_pv11" -eq 2 ] \
-  || fail "PV11 [HIMMEL-2347 CR fix 1]: answering a RELATIVE path must re-prompt (2 total headers: the original + one retry), got $reprompts_pv11: $outPV11"
+  || fail "PV11: answering a RELATIVE path must re-prompt (2 total headers: the original + one retry), got $reprompts_pv11: $outPV11"
 grepq "$outPV11" -F "$relativeAnswerPV11" \
   || fail "PV11: the rejection reason should name the rejected relative answer (got: $outPV11)"
 grepq "$outPV11" -F "\"phiVaultPath\": \"$phiVaultPV11\"" \
@@ -2113,7 +2113,7 @@ outPV13=$(PATH="$pathPV1" HOME="$homePV1" USERPROFILE="$(winpath "$homePV1")" CL
   "$node_bin" "$wizard" install --from-profile "$(winpath "$profilePV13")" </dev/null 2>&1); rcPV13=$?
 set -e
 [ "$rcPV13" -ne 0 ] \
-  || fail "PV13 [HIMMEL-2347 CR fix 2]: a consented .salus creation that genuinely fails should surface as a non-zero rc, not exit 0 (got rc=0): $outPV13"
+  || fail "PV13: a consented .salus creation that genuinely fails should surface as a non-zero rc, not exit 0 (got rc=0): $outPV13"
 grepq "$outPV13" -F "could not create .salus marker" \
   || fail "PV13: should WARN naming the failed marker creation (got: $outPV13)"
 grepq "$(cat "$glmPV13/phi-roots" 2>/dev/null)" -F "$phiVaultFilePV13" \
@@ -2142,7 +2142,7 @@ outPV14=$(PATH="$pathPV1" HOME="$homePV1" USERPROFILE="$(winpath "$homePV1")" CL
   HIMMELCTL_BIN_DIR="$(winpath "$work/bin-pv14")" \
   "$node_bin" "$wizard" install --from-profile "$(winpath "$profilePV14")" </dev/null 2>&1); rcPV14=$?
 set -e
-[ "$rcPV14" -eq 2 ] || fail "PV14 [HIMMEL-2347 CR fix 4]: createSalusMarker:true without phiVaultPath should be rejected with rc=2 (got rc=$rcPV14): $outPV14"
+[ "$rcPV14" -eq 2 ] || fail "PV14: createSalusMarker:true without phiVaultPath should be rejected with rc=2 (got rc=$rcPV14): $outPV14"
 grepq "$outPV14" -i "field 'luna.createSalusMarker'" \
   || fail "PV14: should name luna.createSalusMarker in the rejection (got: $outPV14)"
 echo "ok: PV14 createSalusMarker:true without a declared phiVaultPath is rejected by profile validation (rc=2, names the field)"
@@ -2181,7 +2181,7 @@ grepq "$(cat "$glmPV15/phi-roots")" -F "$vaultPV15" \
   || fail "PV15: the newly declared root should be appended (got: $(cat "$glmPV15/phi-roots"))"
 modeAfterPV15=$(python -c "import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))" "$(winpath "$glmPV15/phi-roots")")
 [ "$modeBeforePV15" = "$modeAfterPV15" ] \
-  || fail "PV15 [HIMMEL-2347 CR fix 7]: phi-roots' mode must survive the atomic replace (before=$modeBeforePV15 after=$modeAfterPV15)"
+  || fail "PV15: phi-roots' mode must survive the atomic replace (before=$modeBeforePV15 after=$modeAfterPV15)"
 echo "ok: PV15 an existing phi-roots' permissions survive the atomic tmp+rename replace when a new root is appended (see NOTE above: non-discriminating on this Windows/Git-Bash host)"
 
 glmPV16="$work/glm-pv16"; mkdir -p "$glmPV16"
@@ -2216,7 +2216,7 @@ phiRootsBodyPV16=$(cat "$glmPV16/phi-roots")
 [ "$(printf '%s\n' "$phiRootsBodyPV16" | grep -c -x -F -- "$vaultPV16")" -eq 1 ] \
   || fail "PV16: the original (space-free) entry must survive untouched (got: $phiRootsBodyPV16)"
 [ "$(printf '%s\n' "$phiRootsBodyPV16" | grep -c -x -F -- "$vaultPV16Spaced")" -eq 1 ] \
-  || fail "PV16 [HIMMEL-1773 class]: a root differing only by a trailing space must be treated as DISTINCT and appended, not silently skipped as 'already present' (got: $phiRootsBodyPV16)"
+  || fail "PV16: a root differing only by a trailing space must be treated as DISTINCT and appended, not silently skipped as 'already present' (got: $phiRootsBodyPV16)"
 echo "ok: PV16 a root differing from a listed one only by a trailing space is treated as distinct and is appended, never silently merged away"
 
 glmPV17="$work/glm-pv17"; mkdir -p "$glmPV17"
@@ -2248,7 +2248,7 @@ set -e
 [ "$rcPV17" -eq 0 ] || fail "PV17: apply should succeed (got rc=$rcPV17): $outPV17"
 phiRootsBodyPV17=$(cat "$glmPV17/phi-roots")
 [ "$(printf '%s\n' "$phiRootsBodyPV17" | grep -c -x -F -- '/')" -eq 1 ] \
-  || fail "PV17 [HIMMEL-1773 class]: a declared root of '/' must be appended as itself, not collapsed to empty and swallowed by an existing blank line (got: $phiRootsBodyPV17)"
+  || fail "PV17: a declared root of '/' must be appended as itself, not collapsed to empty and swallowed by an existing blank line (got: $phiRootsBodyPV17)"
 grepq "$phiRootsBodyPV17" -F "$priorOtherPV17" \
   || fail "PV17: the pre-existing entry must survive (got: $phiRootsBodyPV17)"
 echo "ok: PV17 a root of '/' is appended as itself, not collapsed to empty by the trailing-separator strip, and does not match a pre-existing blank line"
@@ -2284,7 +2284,7 @@ set -e
 phiRootsBodyPV18=$(cat "$glmPV18/phi-roots")
 linesPV18=$(printf '%s\n' "$phiRootsBodyPV18" | grep -c -v '^$')
 [ "$linesPV18" -eq 1 ] \
-  || fail "PV18 [HIMMEL-2347 CR fix 8]: declaring '/vault/' when '/vault' is already stored must append NOTHING, expected 1 line, got $linesPV18: $phiRootsBodyPV18"
+  || fail "PV18: declaring '/vault/' when '/vault' is already stored must append NOTHING, expected 1 line, got $linesPV18: $phiRootsBodyPV18"
 grepq "$outPV18" -F 'already present' \
   || fail "PV18: should report the slash-suffixed declaration as already present (got: $outPV18)"
 echo "ok: PV18 a trailing-separator-only difference from an already-stored root ('/vault' stored, '/vault/' declared) appends nothing"
@@ -2319,7 +2319,7 @@ set -e
 phiRootsBodyPV19=$(cat "$glmPV19/phi-roots")
 linesPV19=$(printf '%s\n' "$phiRootsBodyPV19" | grep -c -v '^$')
 [ "$linesPV19" -eq 1 ] \
-  || fail "PV19 [HIMMEL-2347 CR fix 8, symmetric]: declaring '/vault' when '/vault/' is already stored must append NOTHING, expected 1 line, got $linesPV19: $phiRootsBodyPV19"
+  || fail "PV19: declaring '/vault' when '/vault/' is already stored must append NOTHING, expected 1 line, got $linesPV19: $phiRootsBodyPV19"
 echo "ok: PV19 the reverse order (stored '/vault/', declared '/vault') also dedupes to nothing appended — the rule is symmetric"
 
 glmPV20="$work/glm-pv20"; mkdir -p "$glmPV20"
@@ -2351,9 +2351,9 @@ set -e
 [ "$rcPV20" -eq 0 ] || fail "PV20: apply should succeed (got rc=$rcPV20): $outPV20"
 phiRootsBodyPV20=$(cat "$glmPV20/phi-roots")
 [ "$(printf '%s\n' "$phiRootsBodyPV20" | grep -c -x -F -- "${vaultPV20} ")" -eq 1 ] \
-  || fail "PV20 [HIMMEL-2347 CR fix 8]: the original space-suffixed entry must survive untouched (got: $phiRootsBodyPV20)"
+  || fail "PV20: the original space-suffixed entry must survive untouched (got: $phiRootsBodyPV20)"
 [ "$(printf '%s\n' "$phiRootsBodyPV20" | grep -c -x -F -- "$vaultPV20")" -eq 1 ] \
-  || fail "PV20 [HIMMEL-2347 CR fix 8]: a stored '/vault ' (trailing space) must NOT suppress a distinct incoming '/vault' — both must end up present (got: $phiRootsBodyPV20)"
+  || fail "PV20: a stored '/vault ' (trailing space) must NOT suppress a distinct incoming '/vault' — both must end up present (got: $phiRootsBodyPV20)"
 echo "ok: PV20 a stored entry with a trailing space does not falsely suppress a genuinely distinct incoming root without one; both are recorded"
 
 glmPV21="$work/glm-pv21"; mkdir -p "$glmPV21"
@@ -2388,7 +2388,7 @@ grepq "$outPV21" -F 'already present' \
   || fail "PV21: a no-op replay should report already present (got: $outPV21)"
 mtimeAfterPV21=$(python -c "import os,sys; print(os.stat(sys.argv[1]).st_mtime_ns)" "$(winpath "$glmPV21/phi-roots")")
 [ "$mtimeBeforePV21" = "$mtimeAfterPV21" ] \
-  || fail "PV21 [HIMMEL-2347 CR fix 9]: a no-op replay (root already present) must not rewrite phi-roots at all (mtime_ns before=$mtimeBeforePV21 after=$mtimeAfterPV21)"
+  || fail "PV21: a no-op replay (root already present) must not rewrite phi-roots at all (mtime_ns before=$mtimeBeforePV21 after=$mtimeAfterPV21)"
 echo "ok: PV21 a replay that adds nothing (root already present) does not rewrite phi-roots — mtime is unchanged"
 
 glmPV22="$work/glm-pv22"; mkdir -p "$glmPV22"
@@ -2419,7 +2419,7 @@ set -e
 [ "$rcPV22" -eq 0 ] || fail "PV22: apply should succeed (got rc=$rcPV22): $outPV22"
 modePV22=$(python -c "import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))" "$(winpath "$glmPV22/phi-roots")")
 [ "$modePV22" = "0o600" ] \
-  || echo "note: PV22 [HIMMEL-2347 CR fix 10]: first-time phi-roots mode is $modePV22, not 0o600 -- non-discriminating on this Windows/Git-Bash host per the NOTE above, not a failure"
+  || echo "note: PV22: first-time phi-roots mode is $modePV22, not 0o600 -- non-discriminating on this Windows/Git-Bash host per the NOTE above, not a failure"
 echo "ok: PV22 a first-time phi-roots is created owner-only where this host's chmod semantics can show it (see NOTE above)"
 
 fixtureRepoPV23="$work/fixture-repo-pv23"; mkdir -p "$fixtureRepoPV23/scripts"
@@ -2454,17 +2454,17 @@ JSON
     HIMMELCTL_BIN_DIR="$(winpath "$work/bin-pv23-$label23")" \
     "$node_bin" "$wizard" install --from-profile "$(winpath "$profilePV23")" </dev/null 2>&1); rc23=$?
   set -e
-  [ "$rc23" -eq 2 ] || fail "PV23$label23 [HIMMEL-2424]: $desc23 luna.phiVaultPath should be rejected with rc=2 (got rc=$rc23): $out23"
+  [ "$rc23" -eq 2 ] || fail "PV23$label23: $desc23 luna.phiVaultPath should be rejected with rc=2 (got rc=$rc23): $out23"
   grepq "$out23" -i "field 'luna.phiVaultPath'" \
     || fail "PV23$label23: should name the bad luna.phiVaultPath field (got: $out23)"
   grepq "$out23" -F "${pv23_reasons[$i23]}" \
-    || fail "PV23$label23 [HIMMEL-2424 CR]: $desc23's rejection must give its own reason, expected to contain \"${pv23_reasons[$i23]}\" (got: $out23)"
+    || fail "PV23$label23: $desc23's rejection must give its own reason, expected to contain \"${pv23_reasons[$i23]}\" (got: $out23)"
   if [ -n "${pv23_not_reasons[$i23]}" ]; then
     grepq "$out23" -F "${pv23_not_reasons[$i23]}" \
-      && fail "PV23$label23 [HIMMEL-2424 CR]: $desc23's rejection must NOT make the immediate-split claim (\"${pv23_not_reasons[$i23]}\") that only LF earns (got: $out23)"
+      && fail "PV23$label23: $desc23's rejection must NOT make the immediate-split claim (\"${pv23_not_reasons[$i23]}\") that only LF earns (got: $out23)"
   fi
   [ -e "$glmPV23/phi-roots" ] \
-    && fail "PV23$label23 [HIMMEL-2424]: a rejected declaration must add NO line to phi-roots -- expected the file to stay absent (got: $(cat "$glmPV23/phi-roots"))"
+    && fail "PV23$label23: a rejected declaration must add NO line to phi-roots -- expected the file to stay absent (got: $(cat "$glmPV23/phi-roots"))"
 done
 echo "ok: PV23a-b a luna.phiVaultPath containing an embedded CR or LF is rejected (rc=2, names the field, phi-roots stays absent)"
 
@@ -2518,7 +2518,7 @@ JSON
     HIMMELCTL_BIN_DIR="$(winpath "$work/bin-pv24-$label24")" \
     "$node_bin" "$wizard" install --from-profile "$(winpath "$profilePV24")" </dev/null 2>&1); rc24=$?
   set -e
-  [ "$rc24" -eq 2 ] || fail "PV24$label24 [HIMMEL-2424 CR]: $desc24 luna.phiVaultPath should be rejected with rc=2 (got rc=$rc24): $out24"
+  [ "$rc24" -eq 2 ] || fail "PV24$label24: $desc24 luna.phiVaultPath should be rejected with rc=2 (got rc=$rc24): $out24"
   grepq "$out24" -F "field 'luna.phiVaultPath' must be a string" \
     || fail "PV24$label24: should name the string-type error (got: $out24)"
   grepq "$out24" -i "indexof" \
@@ -2548,17 +2548,17 @@ outPV25=$(PATH="$pathPV1" HOME="$homePV1" USERPROFILE="$(winpath "$homePV1")" CL
   HIMMELCTL_BIN_DIR="$(winpath "$work/bin-pv25")" \
   "$node_bin" "$wizard" install --from-profile "$(winpath "$profilePV25")" </dev/null 2>&1); rcPV25=$?
 set -e
-[ "$rcPV25" -eq 2 ] || fail "PV25 [HIMMEL-2424]: an embedded NUL byte luna.phiVaultPath should be rejected with rc=2 (got rc=$rcPV25): $outPV25"
+[ "$rcPV25" -eq 2 ] || fail "PV25: an embedded NUL byte luna.phiVaultPath should be rejected with rc=2 (got rc=$rcPV25): $outPV25"
 grepq "$outPV25" -i "field 'luna.phiVaultPath'" \
   || fail "PV25: should name the bad luna.phiVaultPath field (got: $outPV25)"
 grepq "$outPV25" -F "line-delimited storage" \
-  && fail "PV25 [HIMMEL-2424 CR]: a NUL byte does not split a line -- the rejection must NOT claim it splits phi-roots' line-delimited storage (got: $outPV25)"
+  && fail "PV25: a NUL byte does not split a line -- the rejection must NOT claim it splits phi-roots' line-delimited storage (got: $outPV25)"
 grepq "$outPV25" -F "a NUL byte" \
-  || fail "PV25 [HIMMEL-2424 CR]: should name the NUL byte (got: $outPV25)"
+  || fail "PV25: should name the NUL byte (got: $outPV25)"
 grepq "$outPV25" -i "truncat" \
-  || fail "PV25 [HIMMEL-2424 CR]: should give the NUL-specific reason (never valid in a path; truncates it in a NUL-terminated consumer) (got: $outPV25)"
+  || fail "PV25: should give the NUL-specific reason (never valid in a path; truncates it in a NUL-terminated consumer) (got: $outPV25)"
 [ -e "$glmPV25/phi-roots" ] \
-  && fail "PV25 [HIMMEL-2424]: a rejected declaration must add NO line to phi-roots -- expected the file to stay absent (got: $(cat "$glmPV25/phi-roots"))"
+  && fail "PV25: a rejected declaration must add NO line to phi-roots -- expected the file to stay absent (got: $(cat "$glmPV25/phi-roots"))"
 echo "ok: PV25 a luna.phiVaultPath containing an embedded NUL byte is rejected (rc=2, names the field, phi-roots stays absent)"
 
 vaultBasePV26="$(winpath "$work/vault-pv26")"
@@ -2588,15 +2588,15 @@ JSON
     HIMMELCTL_BIN_DIR="$(winpath "$work/bin-pv26-$label26")" \
     "$node_bin" "$wizard" install --from-profile "$(winpath "$profilePV26")" </dev/null 2>&1); rc26=$?
   set -e
-  [ "$rc26" -eq 2 ] || fail "PV26$label26 [HIMMEL-2424 CR]: $desc26 luna.phiVaultPath should be rejected with rc=2 (got rc=$rc26): $out26"
+  [ "$rc26" -eq 2 ] || fail "PV26$label26: $desc26 luna.phiVaultPath should be rejected with rc=2 (got rc=$rc26): $out26"
   grepq "$out26" -i "field 'luna.phiVaultPath'" \
     || fail "PV26$label26: should name the bad luna.phiVaultPath field (got: $out26)"
   grepq "$out26" -F "line-delimited storage" \
-    || fail "PV26$label26 [HIMMEL-2424 CR]: a value containing an LF must report LF's immediate-split reason regardless of byte order (got: $out26)"
+    || fail "PV26$label26: a value containing an LF must report LF's immediate-split reason regardless of byte order (got: $out26)"
   grepq "$out26" -F "corrupts the stored path" \
-    && fail "PV26$label26 [HIMMEL-2424 CR]: must NOT report CR's delayed-split reason when an LF is also present -- that's exactly the over/under-claim the LF-first check order exists to prevent (got: $out26)"
+    && fail "PV26$label26: must NOT report CR's delayed-split reason when an LF is also present -- that's exactly the over/under-claim the LF-first check order exists to prevent (got: $out26)"
   [ -e "$glmPV26/phi-roots" ] \
-    && fail "PV26$label26 [HIMMEL-2424 CR]: a rejected declaration must add NO line to phi-roots -- expected the file to stay absent (got: $(cat "$glmPV26/phi-roots"))"
+    && fail "PV26$label26: a rejected declaration must add NO line to phi-roots -- expected the file to stay absent (got: $(cat "$glmPV26/phi-roots"))"
 done
 echo "ok: PV26a-b a luna.phiVaultPath containing BOTH an LF and CR (either order) reports LF's immediate-split reason, never CR's delayed-split reason"
 

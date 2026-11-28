@@ -38,15 +38,15 @@ const rows = (f: ReturnType<typeof fixture>) => readFileSync(outbox(f), 'utf8').
 
 test('retitles freeze original parts before and after delivery; changed raw text is refused', async () => {
   const f = fixture();
-  const mirror = join(f.root, 'mirror', 'HIMMEL'); mkdirSync(mirror, { recursive: true });
-  const ticket = join(mirror, 'HIMMEL-77.md');
-  writeFileSync(ticket, '# HIMMEL-77: ' + 'title '.repeat(1300) + '\n');
+  const mirror = join(f.root, 'mirror', 'ACME'); mkdirSync(mirror, { recursive: true });
+  const ticket = join(mirror, 'ACME-77.md');
+  writeFileSync(ticket, '# ACME-77: ' + 'title '.repeat(1300) + '\n');
   const env = { HIMMEL_JIRA_MIRROR: mirror };
-  const text = 'blocked word '.repeat(243) + 'please sign HIMMEL-77 today';
+  const text = 'blocked word '.repeat(243) + 'please sign ACME-77 today';
   await reply(f, 'k1', text, env);
   const original = rows(f);
   expect(original.length).toBeGreaterThan(1);
-  writeFileSync(ticket, '# HIMMEL-77: short title\n');
+  writeFileSync(ticket, '# ACME-77: short title\n');
   await reply(f, 'k1', text, env);
   expect(rows(f)).toEqual(original);
   let id = 7000;
@@ -63,17 +63,17 @@ test('retitles freeze original parts before and after delivery; changed raw text
 
 test('a retried reply re-queues the frozen parts after a crash while queuing, never a fresh rendering', async () => {
   const f = fixture();
-  const mirror = join(f.root, 'mirror', 'HIMMEL'); mkdirSync(mirror, { recursive: true });
-  const ticket = join(mirror, 'HIMMEL-77.md');
+  const mirror = join(f.root, 'mirror', 'ACME'); mkdirSync(mirror, { recursive: true });
+  const ticket = join(mirror, 'ACME-77.md');
   const env = { HIMMEL_JIRA_MIRROR: mirror };
-  const text = 'blocked word '.repeat(243) + 'please sign HIMMEL-77 today';
-  writeFileSync(ticket, '# HIMMEL-77: ' + 'title '.repeat(1300) + '\n');
+  const text = 'blocked word '.repeat(243) + 'please sign ACME-77 today';
+  writeFileSync(ticket, '# ACME-77: ' + 'title '.repeat(1300) + '\n');
   await reply(f, 'k2', text, env);
   const original = rows(f);
   expect(original.length).toBeGreaterThan(1);
   expect(original.map(r => r.text).join('')).toContain('title title title');
   writeFileSync(outbox(f), JSON.stringify(original[0]) + '\n');
-  writeFileSync(ticket, '# HIMMEL-77: title\n');
+  writeFileSync(ticket, '# ACME-77: title\n');
   expect((await reply(f, 'k2', text, env)).code).toBe(1);
   expect(rows(f)).toEqual(original);
   const { sent, send } = collector();
@@ -233,14 +233,14 @@ test('X13-6: a successor chief finds the predecessor receipt and sends nothing a
 test('X01-4 / X02-3a: a receipt index with a different or missing request hash is held, never delivered, never sent again', async () => {
   for (const hash of ['f'.repeat(64), undefined]) {
     const f = fixture();
-    await reply(f, 'k4', 'please sign HIMMEL-77 today');
+    await reply(f, 'k4', 'please sign ACME-77 today');
     const row = rows(f)[0];
     mkdirSync(join(f.root, 'consoles', 'owed-receipts'), { recursive: true });
     writeFileSync(indexOf(f, row.request_id), JSON.stringify({ name: NAME, message: 9999, request_id: row.request_id, ...(hash ? { request_hash: hash } : {}) }));
     const { sent, send } = collector();
     await flushOutboxes(f.root, send);
     expect(sent).toEqual([]);
-    const r = await reply(f, 'k4', 'please sign HIMMEL-77 today', {}, 'receipt');
+    const r = await reply(f, 'k4', 'please sign ACME-77 today', {}, 'receipt');
     expect(r.code).not.toBe(0);
     expect(readFileSync(f.doc, 'utf8')).not.toContain('DELIVERED');
   }
@@ -248,7 +248,7 @@ test('X01-4 / X02-3a: a receipt index with a different or missing request hash i
 
 test('X02-3b: a receipt index with no string name is refused, not overwritten by a resend', async () => {
   const f = fixture();
-  await reply(f, 'k3', 'please sign HIMMEL-78 today');
+  await reply(f, 'k3', 'please sign ACME-78 today');
   const row = rows(f)[0];
   mkdirSync(join(f.root, 'consoles', 'owed-receipts'), { recursive: true });
   const body = JSON.stringify({ message: 9999, request_id: row.request_id, request_hash: row.request_hash });
@@ -257,7 +257,7 @@ test('X02-3b: a receipt index with no string name is refused, not overwritten by
   await flushOutboxes(f.root, send);
   expect(sent).toEqual([]);
   expect(readFileSync(indexOf(f, row.request_id), 'utf8')).toBe(body);
-  const r = await reply(f, 'k3', 'please sign HIMMEL-78 today', {}, 'receipt');
+  const r = await reply(f, 'k3', 'please sign ACME-78 today', {}, 'receipt');
   expect(r.code).not.toBe(0);
   expect(readFileSync(f.doc, 'utf8')).not.toContain('DELIVERED');
 });
@@ -304,7 +304,7 @@ test('an unreadable session folder skips the reclaim instead of reading the swee
 test('X01-5: an unreadable replies folder is held for reconciliation, not read as no receipt', async () => {
   for (const control of [true, false]) {
     const f = fixture();
-    await reply(f, 'k5', 'please sign HIMMEL-78 today');
+    await reply(f, 'k5', 'please sign ACME-78 today');
     const { sent, send } = collector();
     await flushOutboxes(f.root, send);
     const id = rows(f)[0].request_id;
@@ -320,7 +320,7 @@ test('X01-5: an unreadable replies folder is held for reconciliation, not read a
 test('X01-8: an owed row with a damaged id or no frozen hash is held, not sent as an ordinary reply', async () => {
   for (const damage of [{ request_id: 'damaged' }, { request_hash: undefined }, { console: '../bad' }]) {
     const f = fixture();
-    await reply(f, 'k8', 'please sign HIMMEL-80 today');
+    await reply(f, 'k8', 'please sign ACME-80 today');
     const line = JSON.stringify({ ...rows(f)[0], ...damage }) + '\n';
     writeFileSync(outbox(f), line);
     const { sent, send } = collector();

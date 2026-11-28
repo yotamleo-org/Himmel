@@ -230,6 +230,6 @@ out=$(cd "$gm" && run_wizard "$h5" --dry-run </dev/null) \
 grepq "$out" 'commit these files on a branch' || fail "case5b: on a feature branch the plain line stays: $out"
 echo "ok: case5b E-03 on main the summary offers the one allowed commit; on a branch it stays plain"
 
-echo "pending: J7 commit-msg gate row (gate honours the written keys in an adopter project) needs HIMMEL-6327"
+echo "pending: J7 commit-msg gate row (gate honours the written keys in an adopter project)"
 
 echo "PASS: test-wizard-commit-rules.sh"
