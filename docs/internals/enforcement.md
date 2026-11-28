@@ -817,8 +817,10 @@ unchanged; only the launcher's own process count falls.
     cannot be read never counts as slow.
 
   The stretched window is capped by the declared deadline: process start plus
-  the declared ceiling, minus the larger of 5 s and a twelfth of the ceiling
-  (15 s at 180 s). The first stretch moves the whole chain onto that deadline,
+  the declared ceiling, minus a margin. By default the margin is the larger of
+  5 s and a twelfth of the ceiling (15 s at 180 s);
+  `RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS` replaces it. A declared chain never
+  plans past that deadline, even before any stretch. The first stretch moves the whole chain onto that deadline,
   so a later member is never judged against the 55 s deadline the stretch has
   already passed. Nothing else changes. A guard that refuses, crashes or breaks
   its protocol is obeyed at any pace. A guard that still does not decide inside

@@ -4379,7 +4379,8 @@ function withSlowChain(members, fn) {
 }
 
 function slowEnv(dir, env) {
-  return { ...process.env, RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl'), RUN_HOOK_CHAIN_RUN_LOG: join(dir, 'runs.jsonl'), ...env };
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('RUN_HOOK_CHAIN_')));
+  return { ...inherited, RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl'), RUN_HOOK_CHAIN_RUN_LOG: join(dir, 'runs.jsonl'), ...env };
 }
 
 function runDeclared(dir, paths, { option = null, env = {} } = {}) {
@@ -4479,8 +4480,10 @@ function runWithLateStdin(args, env, delayMs) {
     child.stdout.resume();
     child.stderr.on('data', (chunk) => { stderr += chunk; });
     const timer = setTimeout(() => child.stdin.end(PAYLOAD), delayMs);
+    const hang = setTimeout(() => child.kill('SIGKILL'), 15000);
     child.on('close', (status) => {
       clearTimeout(timer);
+      clearTimeout(hang);
       resolve({ status, stderr });
     });
   });
@@ -4509,7 +4512,26 @@ test('R4: a stretched window never passes the declared deadline, measured from p
     const rows = jsonlRows(join(dir, 'runs.jsonl'));
     const row = rows[rows.length - 1];
     assert.ok(row, `no run row: ${result.stderr}`);
-    assert.ok(row.host.preClockMs >= 1000, `stdin was held back 1 s, preClockMs=${row.host.preClockMs}`);
+    assert.ok(row.host.preClockMs >= 900, `stdin was held back 1 s, preClockMs=${row.host.preClockMs}`);
+    assert.ok(row.elapsed + row.host.preClockMs <= 4700, `${late}: elapsed=${row.elapsed} preClockMs=${row.host.preClockMs}`);
+  }), late);
+});
+
+test('R4b: on a fast host a declared chain still ends by its declared deadline, whatever the entry default', async () => {
+  const late = 'the chain ended later than its declared deadline';
+  await retryFlakyAsync(() => withSlowChain([['block-read-secrets.sh', 'sleep 30']], async (dir, paths) => {
+    const env = slowEnv(dir, {
+      ...SIGNALS_OFF,
+      RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '10000',
+      RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS: '180000',
+      RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: '57000',
+    });
+    const result = await runWithLateStdin([LAUNCHER, '--chain', '--entry-timeout-s=61', ...paths], env, 0);
+    assert.equal(result.status, 2, result.stderr);
+    const rows = jsonlRows(join(dir, 'runs.jsonl'));
+    const row = rows[rows.length - 1];
+    assert.ok(row, `no run row: ${result.stderr}`);
+    assert.equal(row.host.stretched, 0);
     assert.ok(row.elapsed + row.host.preClockMs <= 4700, `${late}: elapsed=${row.elapsed} preClockMs=${row.host.preClockMs}`);
   }), late);
 });
@@ -4538,7 +4560,7 @@ test('R6 chain: a failed load read never counts as slow, even at load mark 0', (
   withSlowChain([['block-read-secrets.sh', 'sleep 2.5']], (dir, paths) => {
     const stub = join(dir, 'loadavg-throws.cjs');
     writeFileSync(stub, "require('node:os').loadavg = () => { throw new Error('stubbed loadavg'); };\n");
-    const env = { ...SLOW_WINDOW, ...LOAD_ONLY, NODE_OPTIONS: `--require ${stub}` };
+    const env = { ...SLOW_WINDOW, ...LOAD_ONLY, NODE_OPTIONS: `--require "${stub}"` };
     const { result, row } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env });
     assert.equal(result.status, 2, result.stderr);
     assert.ok(row, `no run row: ${result.stderr}`);

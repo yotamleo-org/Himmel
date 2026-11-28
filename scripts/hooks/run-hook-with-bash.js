@@ -1744,6 +1744,7 @@ function runChain(members, lifecycle = false, entryTimeoutS = null) {
   const chainStartedAt = Date.now();
   const fastDeadline = chainStartedAt + entryTimeoutMs() - entrySafetyMarginMs();
   const declared = entryTimeoutS !== null;
+  const declaredDeadline = declared ? Math.floor(performance.timeOrigin + entryTimeoutS * 1000 - declaredMarginMs(entryTimeoutS)) : null;
   const ctx = {
     bash,
     input: guardPayload(memberInput, memberCall),
@@ -1755,10 +1756,10 @@ function runChain(members, lifecycle = false, entryTimeoutS = null) {
     // the hard ceiling a must-run member's window is
     // capped against, derived from the settings.json entry timeout so the whole
     // chain always decides safely inside it, regardless of the shared budget.
-    entryDeadline: fastDeadline,
+    entryDeadline: declared ? Math.min(fastDeadline, declaredDeadline) : fastDeadline,
     fastDeadline,
     declaredS: entryTimeoutS,
-    declaredDeadline: declared ? Math.floor(performance.timeOrigin + entryTimeoutS * 1000 - declaredMarginMs(entryTimeoutS)) : null,
+    declaredDeadline,
     loadRatio: declared ? readLoadRatio() : null,
     preClockMs: Math.max(0, Math.round(chainStartedAt - performance.timeOrigin)),
   };
