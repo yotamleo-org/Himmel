@@ -1010,7 +1010,7 @@ case "$out" in *"a dsk qid is the judge desk's and never merge trust"*) ;; *) fa
 H14="$ROOT/h14/verdicts"
 hn14() {
     local o r=0
-    o=$(HOME="$PINHOME" bash -c '. "$1"; . "$2"; shift 2; go_head_nogo "$@"' _ "$GO_GATE_SRC" "$HERE/go-head-nogo.sh" "$H14" 93 "$NG" "$1" s) || r=$?
+    o=$(HOME="$PINHOME" bash -c '. "$1"; . "$2"; shift 2; go_head_nogo "$@"' _ "$GO_GATE_SRC" "$HERE/go-head-nogo.sh" "$H14" 93 "$NG" "$1" s) || r=$?  # read-sink-ok: sources this suite's own go-gate.sh and go-head-nogo.sh
     printf '%s|%s' "$r" "$o"
 }
 got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14 control: no verdict, no NO-GO: $got"
