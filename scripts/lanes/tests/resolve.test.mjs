@@ -873,3 +873,12 @@ test('the registry ships no WSL lane and the resolver output lists none', () => 
   const text = execFileSync(process.execPath, [RESOLVER], { encoding: 'utf8' });
   assert.doesNotMatch(text, /wsl/i);
 });
+
+test('the lane list prints a route per kind of the routing table, each with its rule id', () => {
+  const table = JSON.parse(readFileSync(join(TEST_DIR, '..', 'routing-table.json'), 'utf8'));
+  const text = execFileSync(process.execPath, [RESOLVER, '--routes'], { encoding: 'utf8' });
+  const kinds = [...new Set(table.rows.flatMap((r) => r.kinds))];
+  assert.ok(kinds.length > 20);
+  for (const kind of kinds) assert.match(text, new RegExp(`^- ${kind}: .*\\(rule [A-Z][0-9]`, 'm'), `no route line for ${kind}`);
+  assert.match(text, /^- critic-spec: opus at high \(rule H7\)$/m);
+});
