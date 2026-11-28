@@ -4,10 +4,7 @@ export const meta = {
   whenToUse: 'CR-shaped fan-out: findings must survive independent refutation',
   phases: [{ title: 'Review' }, { title: 'Verify' }, { title: 'Judge' }],
 }
-// The four-bucket lead judgment, the agreement weighting and the reviewer rubric
-// are adapted, in our own wording, from pstack /interrogate (cursor/plugins at
-// 99743e9c151c8537cbbf1f98bb38f34ef3368453, MIT, Lauren Tan). Not taken: the
-// per-model reviewer lookup and model slugs. Reviewers here differ by dimension.
+// Adapted from pstack /interrogate (MIT, Lauren Tan): https://github.com/cursor/plugins/tree/99743e9c151c8537cbbf1f98bb38f34ef3368453
 const FINDINGS = {
   type: 'object', required: ['findings'],
   properties: { findings: { type: 'array', items: { type: 'object',
