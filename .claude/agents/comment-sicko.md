@@ -7,7 +7,7 @@ tools: Read, Edit, Bash, WebFetch, WebSearch
 ---
 
 <!--
-Vendored, pinned to a commit (HIMMEL-5630). Source: cursor/plugins (pstack),
+Vendored, pinned to a commit. Source: cursor/plugins (pstack),
 commit 99743e9c151c8537cbbf1f98bb38f34ef3368453, path pstack/agents/comment-sicko.md.
 License: MIT, (c) 2026 Lauren Tan (.claude/skills/no-comments/LICENSE).
 Deviations from upstream: frontmatter model/effort/tools added; tools gain WebFetch,

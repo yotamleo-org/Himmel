@@ -1272,7 +1272,7 @@
         "marketplace/**/test-*.sh"
       ],
       "detector": null,
-      "learning_match": "hermeticity|HIMMEL-2642|inherited host environment",
+      "learning_match": "hermeticity|inherited host environment",
       "match": "hermetic|inherit(s|ed)? (the )?(host|caller|ambient|operator)|ambient (env|environment)|leaks? (into|from) (the )?(test|env)",
       "canonical": "For each variable or path the code under test reads (a seam such as a ticket, root or timeout variable, HOME, PATH, a live ledger or config), the suite setup must set or clear it, and the suite must use its own fixtures instead of live host state; otherwise the result depends on the operator's shell. A case that asserts something unrelated to the seam is not a finding.",
       "coverage": "Review layer only (S14): the class is named and no detector exists. Candidate narrow detector for a later ticket: a test-*.sh reading an env var it never sets in setup (extend that class). Plan classifier (ledger-classify.py) re-measure 2026-10-29, counted differently from the evidence block: 22 agreed findings across 16 branches.",

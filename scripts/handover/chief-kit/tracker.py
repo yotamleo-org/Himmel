@@ -37,6 +37,7 @@ import json
 import os
 import re
 import subprocess
+import functools
 import time
 from datetime import datetime, timedelta, timezone
 from html import escape as esc
@@ -74,7 +75,14 @@ def default_handovers(luna):
 LAYERS = ['bugs', 'enhancements', 'features', 'misc', 'audit']
 VER_RE = re.compile(r'^v1\.0\.(\d+)([a-z]?)$')
 TRAIN_RE = re.compile(r'^v1\.\d+\.\d+[a-z]?$')
-SKIP_RE = re.compile(r'HIMMEL-3882|/dashboard|/artifacts|backlog|\.bak|/graphify-out/')
+SKIP_TAIL = r'|/dashboard|/artifacts|backlog|\.bak|/graphify-out/'
+
+
+@functools.lru_cache(maxsize=None)
+def skip_re():
+    return re.compile(re.escape(jira_project_key() + '-3882') + SKIP_TAIL)
+
+
 KEY_RE = re.compile(r'HIMMEL-\d+')
 MAX_NOTES, TTL = 5, 7 * 86400
 ROOT = OUT = LUNA_MAP = VERSIONS = ''
@@ -1012,10 +1020,10 @@ def grep_index():
     """key -> [(rel, nkeys)] over the handover tree; dump-like files (>25 keys) are skipped."""
     idx = {}
     for dp, dn, fn in os.walk(HANDOVERS):
-        if SKIP_RE.search(dp + '/'):
+        if skip_re().search(dp + '/'):
             continue
         for f in fn:
-            if not f.endswith('.md') or SKIP_RE.search(f):
+            if not f.endswith('.md') or skip_re().search(f):
                 continue
             p = os.path.join(dp, f)
             try:
@@ -1041,7 +1049,7 @@ def qmd_hits(key):
     out = []
     for h in arr:
         rel = h.get('file', '').replace('qmd://luna/', '', 1)
-        if SKIP_RE.search('/' + rel) or not os.path.exists(os.path.join(LUNA, rel)):
+        if skip_re().search('/' + rel) or not os.path.exists(os.path.join(LUNA, rel)):
             continue
         if pat.search(h.get('snippet', '') + ' ' + h.get('title', '') + ' ' + rel):
             out.append(rel)

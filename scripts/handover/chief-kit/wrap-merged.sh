@@ -63,6 +63,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/git-clean.sh
 . "$HERE/../../lib/git-clean.sh"
 git_env_scrub
+# shellcheck source=scripts/lib/jira-project.sh
+. "$HERE/../../lib/jira-project.sh"
 GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 GH="${WM_GH:-$GH_READ_BIN}"
@@ -189,7 +191,7 @@ tracker_refresh() {
     case "$url" in ''|none*) echo "tracker=skip"; return 0 ;; esac
     dir="${DOC%/*}"
     plan="$(sed -n 's/^tracker-plan:[[:space:]]*//p' "$DOC" | head -n 1)"
-    [ -n "$plan" ] || plan="$dir/specs/plan/HIMMEL-3882"
+    [ -n "$plan" ] || plan="$dir/specs/plan/$(jira_project_key)-3882"
     out="$dir/roadmap-tracker.html"
     durl="$(sed -n 's/^tracker-done:[[:space:]]*//p' "$DOC" | head -n 1)"
     furl="$(sed -n 's/^tracker-future:[[:space:]]*//p' "$DOC" | head -n 1)"

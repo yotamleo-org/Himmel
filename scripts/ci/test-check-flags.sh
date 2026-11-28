@@ -22,7 +22,7 @@ TODAY=2026-10-26
 tree() {
     local t="$WORK/$1"
     rm -rf "$t"; mkdir -p "$t/scripts/lib" "$t/scripts/ci" "$t/scripts/handover/chief-kit" "$t/scripts/hooks" "$t/scripts/cr"
-    printf '# registry\nalpha\toff\tfeature\tT-1\tT-2\t2026-11-09\ta flag\n' > "$t/scripts/lib/flags.tsv"
+    printf '# registry\nalpha\toff\tfeature\t2026-11-09\ta flag\n' > "$t/scripts/lib/flags.tsv"
     printf '#!/usr/bin/env bash\nif himmel_flag alpha; then echo on; fi\n' > "$t/scripts/handover/chief-kit/user.sh"
     printf '^scripts/lib/\n^scripts/ci/\n^scripts/trusted/\n' > "$t/scripts/ci/ci-trust-paths.txt"
     printf '^scripts/hooks/lib/\n' > "$t/scripts/ci/ci-trust-paths-core.txt"
@@ -78,20 +78,20 @@ else
 fi
 
 t="$(tree expired)"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-10-25\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-10-25\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "an expired row fails" "$t" 1 "expired: alpha"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-10-26\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-10-26\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a row expiring today still passes" "$t" 0
 
 t="$(tree expiring)"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-10-28\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-10-28\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a flag expiring in 2 days warns and passes" "$t" 0 "WARN flag alpha expires 2026-10-28 (in 2 days)"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-11-02\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-11-02\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a flag expiring across a month end in 7 days does not warn" "$t" 0
 grep -q WARN "$WORK/out"; case $? in 1) pass "a flag 7 days out prints no WARN" ;; *) fail "a flag 7 days out must not warn" ;; esac
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-10-29\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-10-29\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a flag expiring in 3 days warns" "$t" 0 "WARN flag alpha expires 2026-10-29 (in 3 days)"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-10-30\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-10-30\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a flag expiring in 4 days passes" "$t" 0
 grep -q WARN "$WORK/out"; case $? in 1) pass "a flag 4 days out prints no WARN" ;; *) fail "a flag 4 days out must not warn" ;; esac
 
@@ -204,28 +204,24 @@ fi
 chmod 600 "$t/scripts/hooks/hidden.sh"
 
 t="$(tree malformed)"
-printf 'alpha\toff\tfeature\tT-1\tT-2\tsoon\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\tsoon\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a malformed expiry date fails" "$t" 1 "malformed: alpha"
-printf 'alpha\tmaybe\tfeature\tT-1\tT-2\t2026-11-09\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\tmaybe\tfeature\t2026-11-09\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a default other than on or off fails" "$t" 1 "malformed: alpha"
 printf 'alpha\toff\tfeature\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a short row fails" "$t" 1 "malformed: alpha"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-11-09\ta\nalpha\toff\tfeature\tT-1\tT-2\t2026-11-09\tb\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-11-09\ta\nalpha\toff\tfeature\t2026-11-09\tb\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a duplicate name fails" "$t" 1 "duplicate: alpha"
 
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-11-09\ta\textra\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-11-09\ta\textra\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a row with more than seven columns fails" "$t" 1 "malformed: alpha"
-printf 'alpha\toff\tfeature\t\tT-2\t2026-11-09\ta flag\n' > "$t/scripts/lib/flags.tsv"
-expect_rc "an empty owner fails" "$t" 1 "malformed: alpha"
-printf 'alpha\toff\tfeature\tT-1\t\t2026-11-09\ta flag\n' > "$t/scripts/lib/flags.tsv"
-expect_rc "an empty removal ticket fails" "$t" 1 "malformed: alpha"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-99-99\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-99-99\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "an impossible expiry date fails" "$t" 1 "malformed: alpha"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-04-31\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-04-31\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "April 31 fails" "$t" 1 "malformed: alpha"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2027-02-29\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2027-02-29\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "February 29 of a common year fails" "$t" 1 "malformed: alpha"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2028-02-29\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2028-02-29\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "February 29 of a leap year passes" "$t" 0
 
 t="$(tree noregistry)"

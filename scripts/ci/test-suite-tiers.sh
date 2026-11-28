@@ -16,7 +16,7 @@
 #     and reads as tier pr; no stale rows, no duplicate rows, no malformed rows;
 #   - the tier is one of pr, local, flow, quarantine, daily (a timing suite: the runner
 #     skips it in every mode but SUITE_TIER_MODE=daily, which .github/workflows/timing-daily.yml runs);
-#   - a pr reason is catch:<n> | trust-path | static-gate | guard | flow-miss:HIMMEL-<n>;
+#   - a pr reason is catch:<n> | trust-path | static-gate | guard | flow-miss;
 #   - the trust list holds at least one pattern (an empty one would make every local row pass);
 #   - a trust-owned suite is never local and never daily. Trust-owned = its path matches a
 #     ci-trust-paths.txt pattern, or it is the sibling of a trust-path file (same
@@ -73,7 +73,7 @@ lint() {
         if (!(s in tier)) continue
         t = tier[s]; r = reason[s]
         if (t !~ /^(pr|local|flow|quarantine|daily)$/) { printf "FAIL unknown tier %s: %s\n", t, s; bad++; continue }
-        if (t == "pr" && r !~ /^(catch:[0-9]+|trust-path|static-gate|guard|flow-miss:HIMMEL-[0-9]+)$/) {
+        if (t == "pr" && r !~ /^(catch:[0-9]+|trust-path|static-gate|guard|flow-miss)$/) {
           printf "FAIL pr suite with an unjustified reason (%s): %s\n", r, s; bad++
         }
         if (t == "local" && trust_owned(s)) { printf "FAIL trust-path suite is local: %s\n", s; bad++ }
@@ -192,8 +192,7 @@ printf '%s\n' '# comments and blanks only' '' > "$tmp/empty-trust"
 bash "$SELF" --lint --tiers "$tmp/good.tsv" --trust "$tmp/empty-trust" --tracked "$tmp/tracked" > "$tmp/out" 2>&1; rc=$?
 if [ "$rc" -eq 1 ] && grep -qF -- "trust list has no usable pattern" "$tmp/out"; then pass "RED: an empty trust list -> exit 1"; else fail "an empty trust list -> rc=$rc, output lacks 'trust list has no usable pattern'"; fi
 
-_TK='HIMMEL-'
-for reason in catch:3218 static-gate guard "flow-miss:${_TK}6001"; do
+for reason in catch:3218 static-gate guard flow-miss; do
   retier "$tmp/good.tsv" "$tmp/r.tsv" scripts/ci/test-alpha.sh pr "$reason"
   row "pr reason $reason accepted" 0 "" "$tmp/r.tsv"
 done

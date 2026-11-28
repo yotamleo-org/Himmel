@@ -161,7 +161,7 @@ const VERDICTS = `VERDICT [r1-1] = agreed\nVERDICT [r1-2] = deferred -> ${KP}-46
 const SONNET = { sub: CRITIC, model: "claude-sonnet-5-5" };
 const OPUS = { model: "claude-opus-5-5" };
 export const SCENE: { sub?: string; rec: () => string; pause: number }[] = [
-  { rec: () => J.name(`${KP}-1957-N1290-check-ci-cap`), pause: 0 },
+  { rec: () => J.name(`ACME-1957-N1290-check-ci-cap`), pause: 0 },
   { rec: () => J.prompt("Run /pr-check on PR 1957, then the check-ci suite."), pause: 900 },
   { rec: () => J.text("Running the critic panel on the head first.", "tool_use", OPUS), pause: 700 },
   { rec: () => J.tool("toolu_panel", "Bash", { command: `bash scripts/cr/panel-first-pass.sh --head ${HEAD} --branch 'fix/check-ci-cap'`, description: "Run the critic panel" }, OPUS), pause: 1400 },

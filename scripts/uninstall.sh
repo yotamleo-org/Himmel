@@ -635,7 +635,7 @@ repo_has_framework_hooks() {
     case "$f" in *.himmel-backup) continue ;; esac
     if [ ! -f "$f" ]; then continue; fi
     if [ ! -r "$f" ]; then hooks_unreadable=1; continue; fi
-    grep -qF "$NATIVE_GATE_MARKER" "$f" 2>/dev/null && continue
+    has_native_gate_marker "$f" 2>/dev/null && continue
     grep_rc=0
     grep -qF "${hash_args[@]}" "$f" || grep_rc=$?
     case "$grep_rc" in
@@ -648,7 +648,12 @@ repo_has_framework_hooks() {
   return 1
 }
 
-NATIVE_GATE_MARKER='# HIMMEL-2771: native invariant gate; lint hooks require pre-commit.'
+NATIVE_GATE_MARKER='# native invariant gate; lint hooks require pre-commit.'
+PRIOR_NATIVE_GATE_MARKER='-2771: native invariant gate; lint hooks require pre-commit.'
+
+has_native_gate_marker() {
+  grep -qF -e "$NATIVE_GATE_MARKER" -e "$PRIOR_NATIVE_GATE_MARKER" "$1"
+}
 
 resolve_native_hooks_dir() {
   local resolved hooks_dir=""
@@ -680,7 +685,7 @@ remove_native_gate_hooks() {
           continue
         fi
         grep_rc=0
-        grep -qF "$NATIVE_GATE_MARKER" "$f" || grep_rc=$?
+        has_native_gate_marker "$f" || grep_rc=$?
         case "$grep_rc" in
           0) ;;
           1) continue ;;
@@ -735,7 +740,7 @@ remove_native_gate_hooks() {
         continue
       fi
       grep_rc=0
-      grep -qF "$NATIVE_GATE_MARKER" "$f" || grep_rc=$?
+      has_native_gate_marker "$f" || grep_rc=$?
       case "$grep_rc" in
         0)
           echo "  ERROR: native gate hook still present after removal: $f" >&2
@@ -766,7 +771,7 @@ restore_hook_backups() {
     fi
     if [ -e "$target" ]; then
       grep_rc=0
-      grep -qF "$NATIVE_GATE_MARKER" "$target" 2>/dev/null || grep_rc=$?
+      has_native_gate_marker "$target" 2>/dev/null || grep_rc=$?
       case "$grep_rc" in
         0) ;;
         1)

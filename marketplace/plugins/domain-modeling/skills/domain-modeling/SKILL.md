@@ -3,7 +3,7 @@ name: domain-modeling
 description: Sharpen the project domain model. Use when discussing codebase terminology or editing docs/glossary.md.
 ---
 
-> **Vendored, pinned to a commit (HIMMEL-5498).** Source: `mattpocock/skills`,
+> **Vendored, pinned to a commit.** Source: `mattpocock/skills`,
 > commit `49dd158d1076134a641b33efb035946536778336`, path
 > `skills/engineering/domain-modeling/` (`SKILL.md`, `GLOSSARY-FORMAT.md`),
 > fetched 2026-10-16. License: MIT, (c) 2026 Matt Pocock (`LICENSE` beside this file).

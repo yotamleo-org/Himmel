@@ -15,7 +15,7 @@
 # chain does not deny it: ALLOW means a hook granted it, ask means no hook
 # objected (the permission flow decides). A DENY is never an expected
 # verdict; a row the docs document but the chain denies is recorded as
-# `xfail:<TICKET>` against a finding ticket and stays red-by-design until the
+# `xfail` and stays red-by-design until the
 # guard or the doc changes (an xfail that stops denying fails, so it is
 # removed with the fix).
 #
@@ -25,7 +25,7 @@
 # Manifest columns (tab-separated, no empty field, `-` for none, `#` comments):
 #   id  doc  cwd  verdict  key  command
 #   cwd      wt (worktree root) | anchor (primary checkout) | sub (a worktree subdirectory)
-#   verdict  ALLOW | ask | xfail:<TICKET> | skip:<reason> (fence rows only)
+#   verdict  ALLOW | ask | xfail | skip:<reason> (fence rows only)
 #   key      first non-comment line of the fence in <doc>, whitespace-collapsed
 #            (`-` for a command quoted inline rather than in a fence)
 #   command  the runnable text; `⏎` stands for a newline and the tokens
@@ -199,7 +199,7 @@ while IFS=$'\t' read -r id doc cwdk verdict key cmd; do
     if [ -z "$cmd" ] || [ -z "$key" ]; then fail "$id: malformed manifest row (6 non-empty tab-separated fields)"; continue; fi
     case $verdict in
         skip:*) continue ;;
-        ALLOW | ask | xfail:*) ;;
+        ALLOW | ask | xfail) ;;
         *) fail "$id: unknown verdict '$verdict'"; continue ;;
     esac
     [ -n "$ONLY" ] && ! [[ $id =~ $ONLY ]] && continue
@@ -211,11 +211,11 @@ while IFS=$'\t' read -r id doc cwdk verdict key cmd; do
         continue
     fi
     case $verdict in
-        xfail:*)
+        xfail)
             if [ "$got" = DENY ]; then
-                pass "$id: denied as recorded (${verdict#xfail:}) [$doc]"
+                pass "$id: denied as recorded [$doc]"
             else
-                fail "$id: ${verdict#xfail:} is recorded as denied but the chain now returns $got; drop the xfail"
+                fail "$id: recorded as denied but the chain now returns $got; drop the xfail"
             fi ;;
         *)
             if [ "$got" = DENY ]; then

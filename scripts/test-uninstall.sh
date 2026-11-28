@@ -19,7 +19,7 @@
 set -uo pipefail
 
 CLI="$(cd "$(dirname "$0")" && pwd)/uninstall.sh"
-NATIVE_MARKER="$(sed -n "s/^ *marker='\(# [A-Z]*-2771: native invariant gate;.*\)'$/\1/p" "$(dirname "$CLI")/adopt.sh")"
+NATIVE_MARKER="$(sed -n "s/^ *marker='\(# native invariant gate;.*\)'$/\1/p" "$(dirname "$CLI")/adopt.sh")"
 [ -n "$NATIVE_MARKER" ] || { echo "FAIL could not read the native gate marker from adopt.sh"; exit 1; }
 
 TMPDIR=$(cd -P -- "${TMPDIR:-/tmp}" && pwd) || exit 1; export TMPDIR
@@ -489,6 +489,8 @@ for hook in commit-msg pre-commit pre-push; do
     chmod 755 "$H_PROJECT/.git/hooks/$hook"
     if [ ! -x "$H_PROJECT/.git/hooks/$hook" ]; then echo "FAIL SC6H $hook seeded"; FAILED=$((FAILED + 1)); fi
 done
+printf '#!/usr/bin/env bash\n# ACME-2771: native invariant gate; lint hooks require pre-commit.\nexit 0\n' \
+    > "$H_PROJECT/.git/hooks/pre-push"
 mkdir -p "$TMP/h-home"
 mkdir -p "$H_PROJECT/.git/hooks/himmel-payload"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$H_PROJECT/.git/hooks/himmel-payload/pre-commit-hook.sh"

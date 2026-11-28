@@ -123,7 +123,7 @@ test("4. each agent is named with its role and model, its work under its name, a
   await expect(page.getByRole("status")).toHaveText(IDLE);
   const agents = page.locator(".agents .agent");
   await expect(agents).toHaveCount(2);
-  await expect(agents.nth(0)).toContainText(`${KP}-1957-N1290-check-ci-cap`);
+  await expect(agents.nth(0)).toContainText(`ACME-1957-N1290-check-ci-cap`);
   await expect(agents.nth(0)).toContainText("worker session · opus 5.5");
   await expect(agents.nth(1)).toContainText("correctness critic");
   await expect(agents.nth(1)).toContainText("judge · sonnet 5.5");

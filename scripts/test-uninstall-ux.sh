@@ -9,7 +9,7 @@ set -uo pipefail
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPTS/.." && pwd)"
-NATIVE_MARKER="$(sed -n "s/^ *marker='\(# [A-Z]*-2771: native invariant gate;.*\)'$/\1/p" "$SCRIPTS/adopt.sh")"
+NATIVE_MARKER="$(sed -n "s/^ *marker='\(# native invariant gate;.*\)'$/\1/p" "$SCRIPTS/adopt.sh")"
 [ -n "$NATIVE_MARKER" ] || { echo "FAIL could not read the native gate marker from adopt.sh"; exit 1; }
 CLI="$SCRIPTS/uninstall.sh"
 BIN_JS="$SCRIPTS/himmelctl/bin.js"

@@ -45,12 +45,6 @@ RESIDUAL_MIN=3
 PR_MIN=5
 DEFER_MIN=2
 
-BUILTIN_MEMBERS="eval-tokenizer-split HIMMEL-5061
-hook-adhoc-parse HIMMEL-5061
-gnu-only-utility HIMMEL-5062
-bash32-portability HIMMEL-5062
-chief-kit-lock-helper HIMMEL-5063"
-
 usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//' >&2; }
 die() { echo "class-recurrence: $*" >&2; exit 2; }
 
@@ -73,6 +67,11 @@ case "$DAYS" in ''|*[!0-9]*) die "--days must be a positive integer (got '$DAYS'
 [ -n "${JIRA_PROJECT_KEY:-}" ] || die "JIRA_PROJECT_KEY is not set"
 PROJECT="$JIRA_PROJECT_KEY"
 [ -n "$EPIC" ] || EPIC="${PROJECT}-6176"
+BUILTIN_MEMBERS="eval-tokenizer-split ${PROJECT}-5061
+hook-adhoc-parse ${PROJECT}-5061
+gnu-only-utility ${PROJECT}-5062
+bash32-portability ${PROJECT}-5062
+chief-kit-lock-helper ${PROJECT}-5063"
 [ -n "$LEDGER" ] || LEDGER="${CR_LEDGER:-$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl}" # swallow-ok: an unresolvable git dir leaves a path the next line refuses as unreadable
 [ -r "$LEDGER" ] || die "ledger not readable: $LEDGER"
 
