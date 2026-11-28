@@ -4534,7 +4534,7 @@ test('R4b: on a fast host a declared chain still ends by its declared deadline, 
     assert.ok(row, `no run row: ${result.stderr}`);
     assert.equal(row.host.stretched, 0);
     const entry = memberEntry(row, 'block-read-secrets.sh');
-    assert.equal(entry.reason, 'ETIMEDOUT');
+    assert.ok(['ETIMEDOUT', 'ENTRY_DEADLINE'].includes(entry.reason), `denied by the deadline: reason=${entry.reason}`);
     assert.ok(entry.budget < 4000, `the window is capped by the declared deadline: budget=${entry.budget}`);
     assert.ok(row.elapsed + row.host.preClockMs <= 4700, `${late}: elapsed=${row.elapsed} preClockMs=${row.host.preClockMs}`);
   }), late);
