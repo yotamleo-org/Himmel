@@ -22,7 +22,8 @@
 # <digest> is the 12-hex digest check-ci prints for the exact body it read, so
 # an edited or replacement body needs a new ruling. The chief reads the body
 # and gives one --finding per outside-diff finding in it. A fixed sha must be
-# on <head-sha> and, when <prior-head> resolves here, a commit after it. It
+# on <head-sha> and, when <prior-head> resolves here, neither <prior-head> nor
+# one of its ancestors. It
 # writes a finding row cr-drift-<digest> at <prior-head> (ledger-append.sh
 # finding, a no-op when one is there) and a signed disposition row on it,
 # set.disposition = drift:<finding>,<finding>,... at <head-sha>.
@@ -91,9 +92,10 @@ case "$VERB" in
         case "$PH" in *[!0123456789abcdef]*) usage; exit 2 ;; esac
         [ "${#PH}" -eq 40 ] && [ "$PH" != "$SHA" ] || { usage; exit 2; }
         [ "${1:-}" = --body ] || { usage; exit 2; }
-        case "${2:-}" in *[!0123456789abcdef]*) usage; exit 2 ;; esac
-        [ "${#2}" -eq 12 ] || { usage; exit 2; }
-        DRIFT_ID="cr-drift-$2"; shift 2 ;;
+        DRIFT_ID="${2:-}"
+        case "$DRIFT_ID" in *[!0123456789abcdef]*) usage; exit 2 ;; esac
+        [ "${#DRIFT_ID}" -eq 12 ] || { usage; exit 2; }
+        DRIFT_ID="cr-drift-$DRIFT_ID"; shift 2 ;;
 esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

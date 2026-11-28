@@ -424,7 +424,7 @@ if [ "$cmd" = "api" ]; then
                     echo '[{"user":{"id":136622811,"login":"coderabbitai[bot]"},"commit_id":"shaOLD","body":"Outside diff range comments (2)"}]' ;;
                 # the same drifted prior body at a real commit, GH_STUB_PRIOR_SHA
                 body-a2-sha)
-                    jq -nc --arg c "$GH_STUB_PRIOR_SHA" '[{user:{id:136622811,login:"coderabbitai[bot]"},commit_id:$c,body:"Outside diff range comments (2)"}]' ;;
+                    jq -nc --arg c "$GH_STUB_PRIOR_SHA" --arg b "${GH_STUB_PRIOR_BODY:-Outside diff range comments (2)}" '[{user:{id:136622811,login:"coderabbitai[bot]"},commit_id:$c,body:$b}]' ;;
                 body-a2-timeout|body-a2-postfail)
                     a=$(cat "$GH_STUB_REVIEWS" 2>/dev/null)
                     a=${a:-0}
@@ -1920,11 +1920,12 @@ dr_repo() {
     DR_REPO=$(mk_od_repo "$DR_AVAIL")
     DR_P=$(dr_commit "$DR_REPO" prior); DR_F=$(dr_commit "$DR_REPO" fix); DR_H=$(dr_commit "$DR_REPO" head)
 }
+DR_LEG=""
 dr_record() {
     local repo="$1" h="$2" ph="$3"; shift 3
     env -u HIMMEL_CONSOLE_JUDGE_NOVERDICT -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY \
         HOME="$DR_HOME" HIMMEL_REPO="$repo" GH_CMD="$STUBDIR/gh-branch" HIMMEL_CONSOLE_LEG="${DR_LEG:-0}" \
-        bash "$DR_DISP" drift 42 "$h" "$ph" --body "${DR_BODY_ARG:-$DR_BODY}" "$@"
+        bash "$DR_DISP" drift 42 "$h" "$ph" --body "$DR_BODY" "$@"
 }
 dr_check_ci() {
     local home_save="$HOME"
@@ -1970,10 +1971,13 @@ assert_rc 2 "11734e an edited chief record (its mac no longer matches) cannot ce
 assert_err_has "carries no valid mac" "11734e the refusal names the mac"
 
 dr_repo
-DR_BODY_ARG=000000000000 dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding disproved >/dev/null 2>&1 || fail "11734h the record for another body was written" "drift record refused"
+dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding disproved >/dev/null 2>&1 || fail "11734h the record for the first body was written" "drift record refused"
+export GH_STUB_PRIOR_BODY="Outside diff range comments (3)"
 dr_check_ci "$DR_REPO"
-assert_rc 2 "11734h a chief record for another body at the same drifted head cannot certify"
-assert_err_has "no chief drift record for PR #42 at head $DR_H for the body $DR_BODY" "11734h the refusal names the body it needs a record for"
+unset GH_STUB_PRIOR_BODY
+assert_rc 2 "11734h the body at the drifted head changed after the ruling: the old record cannot certify"
+assert_err_has "no chief drift record for PR #42 at head $DR_H for the body" "11734h the refusal asks for a record of the new body"
+assert_err_lacks "11734h the new body has its own digest" "11734h the new body must not reuse the ruled digest" -F -- "--body $DR_BODY "
 
 dr_repo
 dr_out=$(dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding "fixed@$DR_P" 2>&1); dr_rc=$?
