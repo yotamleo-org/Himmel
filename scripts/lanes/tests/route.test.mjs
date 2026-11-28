@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
+import { BASH_BIN } from './lib/resolve-bash.mjs';
 import { decide, collect, loadTable, lintInputs, lintTable, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
 
@@ -254,7 +255,7 @@ function legDoc(dir, name, withReturn) {
   const doc = join(dir, name);
   writeFileSync(doc, '# leg\n\n## Results (newest at the bottom)\n');
   if (withReturn) {
-    const r = spawnSync('bash', [join(KIT, 'append-results.sh'), doc, 'BLOCKED — returned: the work is above its tier'], { encoding: 'utf8', env: { ...process.env, ...QUIET } });
+    const r = spawnSync(BASH_BIN, [join(KIT, 'append-results.sh'), doc, 'BLOCKED — returned: the work is above its tier'], { encoding: 'utf8', env: { ...process.env, ...QUIET } });
     assert.equal(r.status, 0, r.stderr);
   }
   return doc;
@@ -307,7 +308,7 @@ test('a cited ruling is recorded and opens no tier step; an operator grant has n
   const bucket = makeTmpDir('route-rulings-');
   mkdirSync(join(bucket, 'specs', 'decisions'), { recursive: true });
   writeFileSync(join(bucket, 'specs', 'decisions', 'verbatim-decision-1618-x.txt'), 'the ruling\n');
-  const rec = spawnSync('bash', [join(KIT, 'rulings-in-force.sh'), 'record', '--bucket', bucket, '--id', '1618', '--status', 'in-force', '--date', '2026-11-28', '--line', 'answered the rules', '--path', 'specs/decisions/verbatim-decision-1618-x.txt'], { encoding: 'utf8' });
+  const rec = spawnSync(BASH_BIN, [join(KIT, 'rulings-in-force.sh'), 'record', '--bucket', bucket, '--id', '1618', '--status', 'in-force', '--date', '2026-11-28', '--line', 'answered the rules', '--path', 'specs/decisions/verbatim-decision-1618-x.txt'], { encoding: 'utf8' });
   assert.equal(rec.status, 0, rec.stderr);
   const ask = (id) => ({ kind: 'tlkind', caller_model: 'sonnet', ruling_bucket: bucket, step: { rung: '+1', authority: 'chief-ruling', pointer: id } });
   const known = ask('1618');

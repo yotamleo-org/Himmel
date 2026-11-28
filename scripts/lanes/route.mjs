@@ -4,6 +4,7 @@
 //   node route.mjs explain <kind>
 //   node route.mjs table --lint
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, posix } from 'node:path';
@@ -12,6 +13,8 @@ import { buildCtx, loadRegistry, resolveLanes, runBankStatus } from './resolve.m
 import { loadTrust } from './cloud-route.mjs';
 import { gitClean } from './git-clean.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
+
+const { resolveBash } = createRequire(import.meta.url)('../hooks/run-hook-with-bash.js');
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = join(HERE, '..', '..');
@@ -340,7 +343,7 @@ function openEvidence(ask, pointer, deps) {
 function findRuling(id, bucket, deps) {
   if (deps.findRuling) return deps.findRuling(id, bucket);
   if (!present(bucket)) return false;
-  const r = spawnSync('bash', [join(REPO_ROOT, 'scripts', 'handover', 'chief-kit', 'rulings-in-force.sh'), 'find', '--bucket', bucket, String(id)], { encoding: 'utf8' });
+  const r = spawnSync(resolveBash(), [join(REPO_ROOT, 'scripts', 'handover', 'chief-kit', 'rulings-in-force.sh'), 'find', '--bucket', bucket, String(id)], { encoding: 'utf8' });
   return r.status === 0 && r.stdout.trim() !== '';
 }
 
