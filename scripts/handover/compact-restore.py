@@ -64,7 +64,6 @@ def next_ordinal(restore_dir):
 
 
 def rows_on_disk(path):
-    """B: the number of the last whole row on disk now."""
     with open(path, "rb") as f:
         return f.read().count(b"\n")
 

@@ -414,7 +414,6 @@ def unfold(text):
 
 
 def write_private(path, text):
-    """Write text to path, mode 600, through a temporary file in the same directory."""
     tmp = os.path.join(os.path.dirname(os.path.abspath(path)), ".%s.tmp-%d" % (os.path.basename(path), os.getpid()))
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

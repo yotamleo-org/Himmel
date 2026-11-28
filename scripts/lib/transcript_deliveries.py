@@ -254,7 +254,6 @@ BRIEF_TOKEN = re.compile(r"(?:\*\*RETASK:\*\* [Yy]our nonce is|[Yy]our RETASK to
 
 
 def is_boundary(row):
-    """A compaction boundary: a main-chain row of type system and subtype compact_boundary."""
     return (isinstance(row, dict) and row.get("type") == "system" and row.get("subtype") == "compact_boundary"
             and row.get("isSidechain") is False)
 
@@ -281,7 +280,6 @@ def start_parse(contract_text):
 
 
 def _cross_session(d):
-    """-> (text, origin) of a user or queued_command row that starts with a cross-session tag, else None."""
     if d.get("type") == "user":
         content = (d.get("message") or {}).get("content")
         text, origin = (content if isinstance(content, str) else ""), d.get("origin")

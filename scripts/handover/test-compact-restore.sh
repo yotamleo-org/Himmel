@@ -5,7 +5,6 @@
 # Tokens are minted at run time by worker-token.sh under this suite's temporary HOME and HANDOVER_DIR
 # (the RB2 pattern of chief-kit/test-relay-batch.sh); they live only in the temporary directory, are
 # compared there and are never printed. The stored rows in test-compact-restore-fixtures/ carry none.
-# check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -77,7 +76,6 @@ fs.writeFileSync(t + "/bus.json", JSON.stringify({
 check "deliver.mjs rendered the bus records" '[ -s "$T/bus.json" ]'
 
 cat >"$T/build.py" <<'PYEOF'
-"""build.py <out.jsonl> <row>...: a transcript of named rows; a row may be <name>:<arg>."""
 import copy, json, os, sys
 T, FIX = os.environ["CR_T"], os.environ["CR_FIX"]
 O, N, P = os.environ["CR_O"], os.environ["CR_N"], os.environ["CR_P"]
