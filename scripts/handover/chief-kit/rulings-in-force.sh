@@ -46,7 +46,8 @@
 # own, under the ledger lock. --file names the verbatim-decision-<id>-<rest>.txt under
 # specs/decisions/ to move; refused (exit 1) when it is missing, is not a file of <id>, is the
 # file the ledger row of <id> holds, was renumbered before, or <id> has fewer than two files
-# not yet renumbered. record then treats a renumbered file as gone from <id>.
+# not yet renumbered. record then treats a renumbered file as gone from <id> and refuses it as
+# --path for <id>; record, find and report exit 3 on an unreadable or malformed renumbered.jsonl.
 # It takes <N> as next-id does, writes verbatim-decision-<N>-<rest>.txt (one line `Renumbered
 # <today>: filed as decision <id> (<path>, sha256 <hex>, unchanged); its number is now <N>.`, a
 # blank line, then the old file's bytes) with the old file's modification time, appends
@@ -298,7 +299,9 @@ def moves():
             continue
         try:
             r = json.loads(raw)
-            ok = type(r["from"]) is int and type(r["to"]) is int and type(r["file"]) is str
+            ok = (type(r["from"]) is int and type(r["to"]) is int and type(r["file"]) is str
+                  and re.fullmatch(r"verbatim-decision-%d-[^/]+\.txt" % r["from"], r["file"])
+                  and re.fullmatch(r"[0-9a-f]{64}", r["sha256"]) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", r["date"]))
         except (ValueError, KeyError, TypeError):
             ok = False
         if not ok:
@@ -311,7 +314,7 @@ def moved_off(n):
 
 def names_ticket(full, key):
     text = open(full, encoding="utf-8", errors="replace").read()
-    return bool(re.search(r"(?<![A-Za-z0-9._-])(?:%s|%s)(?![A-Za-z0-9_]|\.[0-9])" % (re.escape(key), key.rsplit("-", 1)[1]), text))
+    return bool(re.search(r"(?<![A-Za-z0-9._-])(?:%s|%s)(?![A-Za-z0-9_]|[.-][A-Za-z0-9])" % (re.escape(key), key.rsplit("-", 1)[1]), text))
 
 def classify(prev, full):
     k = kind or prev.get("kind", "")
@@ -417,6 +420,8 @@ if verb == "record":
     k, ts = classify(prev, full)
     if not held:
         gone = moved_off(int(rid))
+        if os.path.normpath(path) in gone:
+            die("%s was renumbered to decision %d; record it there" % (path, gone[os.path.normpath(path)]))
         for other in verbatim_files(int(rid)):
             if other not in gone and not same_ruling(other, path):
                 die("decision %s is already in use: %s exists, and --path names %s" % (rid, other, path))
