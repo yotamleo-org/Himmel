@@ -33,8 +33,9 @@
 #                    holds it: in the result of a call that reads a `/tasks/<id>.output` file, or
 #                    in the <event> of a Monitor event turn. A line seen again from the same output
 #                    file counts once, however many turns later, and a line of a call that reads
-#                    several files counts once when any of them already gave it. Null when the
-#                    shift had waiter wakes and no WAKE line was seen in any (unknown, not zero)
+#                    several files counts once when any of them already gave it. Null exactly when
+#                    wakes_waiter is above 0 and wakes_read is 0 (unknown, not zero), a line read
+#                    outside a waiter turn notwithstanding
 #   wakes_read       the waiter-notification turns after which a WAKE or DUTY line was read before
 #                    the next turn: the coverage of wakes_by_kind, go_owed_lines, ready_to_go_min
 #                    and go_to_merge_min, at most wakes_waiter (which also counts other
@@ -362,7 +363,7 @@ def measure(file, expect):
     m["ctx_end"] = max(ctx.values()) if ctx else None
     m["judge_wait_min"] = median_or_none(waits)
     m["wakes_read"] = len(read_episodes & waiter_episodes)
-    unread = m["waiter"] > 0 and not read_episodes
+    unread = m["waiter"] > 0 and m["wakes_read"] == 0
     m["wakes_by_kind"] = None if unread else dict(kinds)
     m["go_owed"] = None if unread else m["go_owed"]
     m["boot_calls"] = index[arm] + 1 if arm is not None else None

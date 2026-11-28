@@ -210,6 +210,19 @@ NU="$tmp/bucket-u"; mkdir -p "$NU"
 CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidu" bash "$W" --bucket "$NU" --shift S-U1 --next-shift S-U2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
 check "waiter wakes with no WAKE line seen leave the floor fields null, not a measured zero, and wakes_read says none was read" "$(jq -c '[.wakes_waiter, .wakes_read, .wakes_by_kind, .go_owed_lines]' "$NU/chief-load.jsonl")" '[2,0,null,null]'
 
+sidv=11754aaa-0000-4000-8000-000000000008; sid=$sidv
+{
+    printf '{"type":"custom-title","customTitle":"S-V1","sessionId":"%s"}\n' "$sid"
+    asst 00:00:00 v1 Bash '{"command":"bash /k/chief-wait.sh"}'
+    usr 00:00:30 '"an operator line"'
+    asst 00:00:40 v2 Bash '{"command":"cat /tmp/x/tasks/d1.output"}' g1
+    res 00:00:41 g1 "WAKE tick changed=a"
+    nf 00:01:00 b1 tw1
+} > "$N/projects/p/$sidv.jsonl"
+NV="$tmp/bucket-v"; mkdir -p "$NV"
+CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidv" bash "$W" --bucket "$NV" --shift S-V1 --next-shift S-V2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
+check "a WAKE line read outside a waiter turn, with the waiter wakes unread, leaves the floor fields null as wakes_read 0 says" "$(jq -c '[.wakes_waiter, .wakes_read, .wakes_by_kind, .go_owed_lines]' "$NV/chief-load.jsonl")" '[1,0,null,null]'
+
 NF="$tmp/bucket-bf"; mkdir -p "$NF"; bf="$NF/chief-load-backfill.jsonl"
 sid=$sidn; fx S-BF > "$tmp/old-chief.jsonl"
 rc=0; bash "$W" --bucket "$NF" --backfill --transcript "$tmp/old-chief.jsonl" >/dev/null 2>&1 || rc=$?
