@@ -263,7 +263,7 @@ export function buildCtx(repoRoot, procEnv) {
   return { env, pathHas, installed: { hermes: hermesInstalled(env) } };
 }
 
-function loadRegistry() {
+export function loadRegistry() {
   if (!existsSync(REGISTRY)) die(2, `lanes: cannot evaluate — missing registry: ${REGISTRY}`);
   let base;
   try { base = JSON.parse(readFileSync(REGISTRY, 'utf8')); }
@@ -446,10 +446,10 @@ function runCodexHealth(repoRoot) {
   }
 }
 
-function runBankStatus(repoRoot, env, registry) {
+export function runBankStatus(repoRoot, env, registry, run = execFileSync) {
   const statuses = new Map();
   try {
-    const out = execFileSync('bun', [join(repoRoot, 'scripts', 'lanes', 'usage-status.ts')], {
+    const out = run('bun', [join(repoRoot, 'scripts', 'lanes', 'usage-status.ts')], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: 10000,
@@ -470,6 +470,11 @@ function runBankStatus(repoRoot, env, registry) {
 // --- CLI (no --check here; the drift guard is Task 6's check.mjs + bash hook) ---
 const mode = process.argv[2];
 if (process.argv[1]?.endsWith('resolve.mjs')) {
+  const routes = () => execFileSync(process.execPath, [join(SCRIPT_DIR, 'route.mjs'), 'routes'], { encoding: 'utf8' });
+  if (mode === '--routes') {
+    process.stdout.write(routes());
+    process.exit(0);
+  }
   const registry = loadRegistry();
   const inventory = resolveLaneInventory(registry, buildCtx(REPO_ROOT, process.env));
   const lanes = inventory.filter((row) => !row.suppressedByProfile).map((row) => {
@@ -482,7 +487,7 @@ if (process.argv[1]?.endsWith('resolve.mjs')) {
   else {
     const bankStatuses = runBankStatus(REPO_ROOT, process.env, registry);
     const { rc, out } = runCodexHealth(REPO_ROOT);
-    process.stdout.write(renderText(lanes, suppressed, bankStatuses) + formatCodexHealth(rc, out));
+    process.stdout.write(renderText(lanes, suppressed, bankStatuses) + formatCodexHealth(rc, out) + '\n' + routes());
   }
   process.exit(0);
 }

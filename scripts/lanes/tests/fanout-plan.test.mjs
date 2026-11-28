@@ -18,9 +18,11 @@ const LIVE = [
   { id: 'hypothetical-impl', label: 'hypothetical impl lane', class: 'impl' },
 ];
 
+const WHY = 'tier-line:design: a destructive cleanup is a judgement call';
+
 test('happy path — one item per type resolves to the invariant tier with an explicit model', () => {
   const items = [
-    { id: 'A', type: 'judgement' },
+    { id: 'A', type: 'judgement', authority: WHY },
     { id: 'B', type: 'reasoning' },
     { id: 'C', type: 'research' },
     { id: 'D', type: 'bulk' },
@@ -47,9 +49,33 @@ test('destructive item routed below judgement is REFUSED, not downgraded', () =>
 });
 
 test('destructive + judgement is allowed (the correct route)', () => {
-  const { plan, errors } = buildFanoutPlan([{ id: 'cleanup', type: 'judgement', destructive: true }], LIVE);
+  const { plan, errors } = buildFanoutPlan([{ id: 'cleanup', type: 'judgement', destructive: true, authority: WHY }], LIVE);
   assert.deepEqual(errors, []);
   assert.equal(plan[0].lane, 'fable');
+});
+
+test('a judgement item with no authority the router can open is refused, not sent to Fable', () => {
+  const none = buildFanoutPlan([{ id: 'cleanup', type: 'judgement', destructive: true }], LIVE);
+  assert.deepEqual(none.plan, []);
+  assert.match(none.errors[0], /no-authority/);
+  const word = buildFanoutPlan([{ id: 'cleanup', type: 'judgement', authority: 'tier-line:because: i said so' }], LIVE);
+  assert.deepEqual(word.plan, []);
+});
+
+test('the fan-out plan names the router rule per item', () => {
+  const items = [
+    { id: 'A', type: 'judgement', authority: WHY },
+    { id: 'B', type: 'reasoning' },
+    { id: 'C', type: 'research' },
+    { id: 'D', type: 'bulk' },
+    { id: 'E', type: 'implementation' },
+    { id: 'F', type: 'implementation', mechanical: true },
+  ];
+  const { plan, errors } = buildFanoutPlan(items, LIVE);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(plan.map((p) => p.rule), ['H9', 'H5', 'H3', 'H1', 'W2', 'H2']);
+  assert.deepEqual(plan.map((p) => p.effort), ['high', 'high', 'medium', 'medium', 'high', 'medium'], 'an item with no effort takes the router effort');
+  assert.equal(buildFanoutPlan([{ id: 'G', type: 'research', effort: 'low' }], LIVE).plan[0].effort, 'low', 'a stated effort is kept');
 });
 
 test('unknown type is refused, not silently inherited', () => {
@@ -128,4 +154,12 @@ test('mechanical never overrides a caller-named lane, and Haiku mechanical items
   const spawn = buildFanoutPlan([{ id: 'm', type: 'implementation', mechanical: true, spawnsChildren: true }], LIVE);
   assert.deepEqual(spawn.plan, []);
   assert.match(spawn.errors[0], /Haiku does NOT spawn/);
+});
+
+test('a caller-named implementation lane is recorded as an override of the routed lane', () => {
+  const named = buildFanoutPlan([{ id: 'hard', type: 'implementation', lane: 'opus' }], LIVE);
+  assert.deepEqual(named.errors, []);
+  assert.deepEqual([named.plan[0].lane, named.plan[0].routed_lane, named.plan[0].rule], ['opus', 'sonnet', 'W2']);
+  const plain = buildFanoutPlan([{ id: 'plain', type: 'implementation' }], LIVE);
+  assert.equal('routed_lane' in plain.plan[0], false);
 });
