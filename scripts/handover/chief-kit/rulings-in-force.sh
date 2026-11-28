@@ -206,8 +206,9 @@
 # done when KEY is in closed-keys.txt, and each tg-<update> GO answer for KEY in
 # release/*/operator.jsonl as `tg-<n> <date> GO <answer> <from version> (<file> <row id>)`; else
 # `<KEY>: no disposition recorded`, exit 1. A tg- row reads as a GO only in the shape go-answer.ts
-# writes: keys exactly [KEY], op remove, a go object with exactly its seven fields and answer
-# move-out, and a 64-hex mac and prev. The shell does not verify the mac chain (the release engine
+# writes: keys exactly [KEY], op remove, a go object with exactly its seven fields of their
+# types (update the number in tg-<n>, request_sha256 64-hex) and answer move-out, and a 64-hex
+# mac and prev. The shell does not verify the mac chain (the release engine
 # does); a row of any other shape is skipped. A store row whose verbatim file is gone is not
 # printed; stderr says NOFILE <ref> <path>. Exit 0 with a
 # match, 1 with none, 2 on usage or no ledger, 3 on a malformed ledger row or a bad renumbered.jsonl.
@@ -803,6 +804,8 @@ if verb == "find":
                     g = o.get("go")
                     if (o.get("kind") == "decision" and re.fullmatch(r"tg-[0-9]+", str(o.get("decision", ""))) and o.get("keys") == [dticket]
                             and o.get("op") == "remove" and type(g) is dict and set(g) == TG_GO and g["answer"] == "move-out"
+                            and type(g["update"]) is int and o["decision"] == "tg-%d" % g["update"] and type(g["message_id"]) is int
+                            and all(type(g[f]) is str and g[f] for f in ("ts", "asked", "code")) and re.fullmatch(r"[0-9a-f]{64}", str(g["request_sha256"]))
                             and all(re.fullmatch(r"[0-9a-f]{64}", str(o.get(f, ""))) for f in ("mac", "prev"))):
                         hits.append((o["ts"][:10], "%s %s GO %s %s (%s %s)" % (o["decision"], o["ts"][:10], o["go"]["answer"], o["from_v"], os.path.relpath(op, bucket), o["id"])))
                 except (ValueError, KeyError, TypeError, AttributeError):

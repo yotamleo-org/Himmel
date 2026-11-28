@@ -781,12 +781,13 @@ def v(n, f):
 rows = [v(557, lambda r: r.pop("mac")),
         v(558, lambda r: r["go"].pop("request_sha256")),
         v(559, lambda r: r["go"].__setitem__("answer", "ship it to main now")),
-        v(560, lambda r: r.__setitem__("op", "add"))]
+        v(560, lambda r: r.__setitem__("op", "add")),
+        v(561, lambda r: r["go"].__setitem__("update", None))]
 with open(p, "a") as f:
     for r in rows:
         f.write(json.dumps(r) + "\n")
 ' "$P/release/v1.1.3/operator.jsonl"
-same "find --ticket: a tg- row with no mac, a partial go object, another answer or another op is not a GO" \
+same "find --ticket: a tg- row with no mac, a partial go object, another answer, another op or a go field of the wrong type is not a GO" \
     "$(pr find --bucket "$P" --ticket "${kk}-9001" | grep -oE '^tg-[0-9]+' | tr '\n' ' ')" "tg-555 "
 same "find --ticket: a tg- row whose keys is not a list is not read as holding the key" "$(pr find --bucket "$P" --ticket "${kk}-9001" | grep -c '^tg-556 ')" "0"
 same "find --ticket: a two-ticket numbered disposition shows under its other key too" "$(pr find --bucket "$P" --ticket "${kk}-9002" | cut -d ' ' -f 1)" "1300"
