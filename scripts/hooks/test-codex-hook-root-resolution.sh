@@ -50,7 +50,7 @@ command -v git >/dev/null 2>&1 || { echo "git not on PATH - required for this te
 command -v bash >/dev/null 2>&1 || { echo "bash not on PATH - required for this test" >&2; exit 1; }
 command -v sh   >/dev/null 2>&1 || { echo "sh not on PATH - required for this test" >&2; exit 1; }
 
-TMP_ROOT="$(mktemp -d 2>/dev/null || mktemp -d -t himmel11559)"
+TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/himmel-root-resolution.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 TMP_ROOT="$(cd "$TMP_ROOT" && pwd -P)"
 trap 'rm -rf "$TMP_ROOT" 2>/dev/null || true' EXIT
 ISO_HOME="$TMP_ROOT/home"; mkdir -p "$ISO_HOME/.config"
@@ -177,7 +177,8 @@ for rn in $AVAILABLE; do
   else
     shell_run "$rn" "$REPO_ROOT" "$READ_CMD" \
       "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$REPO_ROOT/.codex/README.md\"}}"
-    if [ "$RC" -eq 0 ] && ! printf '%s' "$OUT" | grep -q 'deny'; then ok "C3 [$L] real Read|Grep command from the checkout top allows a harmless file"
+    case "$OUT" in *deny*) c3_deny=1 ;; *) c3_deny=0 ;; esac
+    if [ "$RC" -eq 0 ] && [ "$c3_deny" -eq 0 ]; then ok "C3 [$L] real Read|Grep command from the checkout top allows a harmless file"
     else bad "C3 [$L] real Read|Grep command from the checkout top (rc=$RC out=$OUT err=$ERR)"; fi
   fi
 done
