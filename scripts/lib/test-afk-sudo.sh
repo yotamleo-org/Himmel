@@ -330,6 +330,16 @@ assert_contains "the ledger holds the code-check row" '"result": "approved"' "$(
 assert_contains "the ledger holds the exit status" '"exit": 7' "$(ledger)"
 assert_absent "the ledger never holds the code" "$c" "$(ledger)"
 
+assert_contains "status reports the run" "result=ran:7" "$(h 4 status "$id")"
+out=$(approve 4 "$id" "$c")
+assert_contains "approving the same id again finds nothing" "result=no-pending" "$out"
+
+echo "== a replayed code is refused =="
+out=$(req 5); id2=$(rid "$out")
+out=$(approve 6 "$id2" "$c")
+assert_contains "the used code cannot approve a new request" "result=replay" "$out"
+assert_contains "the command did not run again" "1" "$(runs)"
+
 echo "== notice_chat_id: the facts card goes to the sudo chat, which takes the operator's approval =="
 SUDO_CHAT=-5333001590
 approve_in() { printf '%s %s\n' "$(state_nonce "$2")" "$3" | AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) python3 -I "$HELPER" approve "$2" --from "$4" --chat "$5" 2>&1; }
@@ -362,15 +372,6 @@ assert_eq "and asks the Bot API for that chat" "$SUDO_CHAT" "$(tg notice getChat
 printf 3 > "$tmp/tg-fail-members"
 assert_eq "a third member shows in the count" "result=members chat=$SUDO_CHAT count=3" "$(h 0 notice-chat-members)"
 rm -f "$tmp/tg-fail-members"
-assert_contains "status reports the run" "result=ran:7" "$(h 4 status "$id")"
-out=$(approve 4 "$id" "$c")
-assert_contains "approving the same id again finds nothing" "result=no-pending" "$out"
-
-echo "== a replayed code is refused =="
-out=$(req 5); id2=$(rid "$out")
-out=$(approve 6 "$id2" "$c")
-assert_contains "the used code cannot approve a new request" "result=replay" "$out"
-assert_contains "the command did not run again" "1" "$(runs)"
 
 echo "== no code, a wrong code and an expired id all deny =="
 new_root deny

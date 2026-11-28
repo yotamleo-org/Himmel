@@ -183,6 +183,21 @@ case "$plain" in *"WARN C15-plugins: 3 plugin(s) enabled beyond the lean floor"*
 case "$plain" in *"Cause: C33-graph-stale follows from the failing graph cadence"*) pass "doctor alert names the knock-on cause" ;; *) fail "doctor alert names the knock-on cause (got: $plain)" ;; esac
 case "$plain" in *". Do: trim enabledPlugins to the lean set. Log: $STATE/last-run.log") pass "doctor alert ends in the next step and the log" ;; *) fail "doctor alert ends in the next step and the log (got: $plain)" ;; esac
 rm -f "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel.x"
+
+rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
+doctor_out "" "C99-base"; run_cad_ok "the split baseline run"
+cat > "$W/send-kind.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$HIMMEL_ALERT_KIND" "$1" >> "$SENT"
+SH
+chmod +x "$W/send-kind.sh"
+: > "$SENT"
+doctor_out "C1-new" "C99-base C2-new"
+CADENCE_ALERT_SEND_CMD="$W/send-kind.sh" run_cad; check "the split run exits 0" 0 "$?"
+check "a FAIL and a WARN send two lines" 2 "$(sent_n)"
+case "$(grep '^doctor-fail|' "$SENT")" in *"FAIL C1-new: broken"*) pass "the new FAIL goes out as doctor-fail" ;; *) fail "the new FAIL goes out as doctor-fail (got: $(cat "$SENT"))" ;; esac
+case "$(grep '^cadence:himmel-doctor|' "$SENT")" in *"WARN C2-new: iffy"*) pass "the new WARN goes out as cadence:himmel-doctor" ;; *) fail "the new WARN goes out as cadence:himmel-doctor (got: $(cat "$SENT"))" ;; esac
+case "$(grep '^doctor-fail|' "$SENT")" in *"C2-new"*) fail "the FAIL line carries no WARN" ;; *) pass "the FAIL line carries no WARN" ;; esac
 # a standing backoff alert alone does not explain a stale graph, so C33 keeps its own message.
 rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
 doctor_out "" "C99-base"; run_cad_ok "the backoff baseline run"
