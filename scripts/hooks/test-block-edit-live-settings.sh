@@ -29,17 +29,9 @@ assert_rc() {
     fi
 }
 
-# The hook's read-only allowlist vetoes `tee` as a command word (any case: the
-# word is folded first), not as a substring. A sandbox path whose
-# random suffix is a standalone `tee` still turns every read-only row that names
-# the fixture into a deny, and the PowerShell text path
-# treats any name-char boundary around `tee` as a word. Keep redrawing the name
-# until it is clear of the substring, and swap in a clean per-run TMPDIR when
-# TMPDIR itself carries it.
 SANDBOX_BASE=${TMPDIR:-/tmp}
 case "$(printf '%s' "$SANDBOX_BASE" | tr '[:upper:]' '[:lower:]')" in
     *tee*)
-        # Keep TMPDIR a real per-run directory (rows depend on it), not bare /tmp.
         for _try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
             SANDBOX_BASE=$(mktemp -d /tmp/himmel-suite.XXXXXX) || exit 1
             case "$(printf '%s' "$SANDBOX_BASE" | tr '[:upper:]' '[:lower:]')" in
@@ -70,21 +62,10 @@ SANDBOX=$(cd -P "$SANDBOX" && pwd -P) || {
     echo "FATAL: cannot resolve $SANDBOX" >&2
     exit 1
 }
-# Windows/Git-Bash: mktemp's /tmp/... is a compound MSYS mount (aliases into
-# AppData\Local\Temp), a different representation than the C:/... drive form
-# a real Windows-native caller (Claude Code's JSON) would send. The hook
-# normalises the simple single-letter-mount case ($HOME's /c/... form) but
-# not this compound one — so pin the sandbox to its drive-letter form up
-# front (cygpath understands the actual mount table) to keep every fixture
-# path built from $SANDBOX below in ONE consistent representation, matching
-# what the hook will see in production. No-op (and harmless) off Windows.
 if command -v cygpath >/dev/null 2>&1; then
     SANDBOX=$(cygpath -m "$SANDBOX")
 fi
 
-# rc_of FILE TOOL_NAME FIELD [EXTRA_ENV...] — build {tool_name, tool_input:
-# {FIELD: FILE}} on stdin, run the hook, echo its exit code. Extra `KEY=VAL`
-# env assignments (EDIT_LIVE_SETTINGS_OK, HOME, ...) may follow.
 rc_of() {
     local file="$1" tool="$2" field="$3"
     shift 3
@@ -94,13 +75,12 @@ rc_of() {
     echo "$?"
 }
 
-mkrepo() { # $1=path — init + one commit so `git rev-parse` has a real HEAD.
+mkrepo() {
     mkdir -p "$1"
     git -C "$1" init -q
     git -C "$1" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
 }
 
-# Primary checkout fixture, with a linked worktree under it.
 mkrepo "$SANDBOX/primary"
 mkdir -p "$SANDBOX/primary/.claude"
 printf '{}\n' > "$SANDBOX/primary/.claude/settings.json"
@@ -111,33 +91,25 @@ git -C "$SANDBOX/primary" worktree add -q "$SANDBOX/primary/.claude/worktrees/fe
 mkdir -p "$SANDBOX/primary/.claude/worktrees/feat+x/.claude"
 printf '{}\n' > "$SANDBOX/primary/.claude/worktrees/feat+x/.claude/settings.json"
 
-# Fake $HOME fixture for the user-scope case — never touch the real $HOME.
 FAKEHOME="$SANDBOX/fakehome"
 mkdir -p "$FAKEHOME/.claude"
 printf '{}\n' > "$FAKEHOME/.claude/settings.json"
 
-# 1: primary checkout settings.json -> DENY
 assert_rc "1 primary settings.json denies" 2 \
     "$(rc_of "$SANDBOX/primary/.claude/settings.json" Edit file_path)"
 
-# 2: primary checkout settings.local.json -> DENY
 assert_rc "2 primary settings.local.json denies" 2 \
     "$(rc_of "$SANDBOX/primary/.claude/settings.local.json" Edit file_path)"
 
-# 3: $HOME/.claude/settings.json (user-scope live config) -> DENY
 assert_rc "3 user-scope \$HOME/.claude/settings.json denies" 2 \
     "$(rc_of "$FAKEHOME/.claude/settings.json" Edit file_path HOME="$FAKEHOME")"
 
-# 4: worktree copy of settings.json -> ALLOW
 assert_rc "4 worktree settings.json allows" 0 \
     "$(rc_of "$SANDBOX/primary/.claude/worktrees/feat+x/.claude/settings.json" Edit file_path)"
 
-# 5: non-settings file in the primary checkout -> ALLOW (proves this hook is
-# not a blanket primary-checkout block; block-edit-on-main.sh owns that).
 assert_rc "5 non-settings file in primary allows" 0 \
     "$(rc_of "$SANDBOX/primary/README.md" Edit file_path)"
 
-# 6: tool parity — Write, MultiEdit, NotebookEdit all deny the same target.
 assert_rc "6a Write on primary settings.json denies" 2 \
     "$(rc_of "$SANDBOX/primary/.claude/settings.json" Write file_path)"
 assert_rc "6b MultiEdit on primary settings.json denies" 2 \
@@ -145,24 +117,12 @@ assert_rc "6b MultiEdit on primary settings.json denies" 2 \
 assert_rc "6c NotebookEdit on primary settings.json denies" 2 \
     "$(rc_of "$SANDBOX/primary/.claude/settings.json" NotebookEdit notebook_path)"
 
-# 7: traversal (worktrees/../.claude/settings.json) canonicalises back into
-# the primary checkout -> DENY.
 assert_rc "7 traversal into primary settings.json denies" 2 \
     "$(rc_of "$SANDBOX/primary/.claude/worktrees/../.claude/settings.json" Edit file_path)"
 
-# 8: bypass env var -> ALLOW.
 assert_rc "8 EDIT_LIVE_SETTINGS_OK=1 bypass allows" 0 \
     "$(rc_of "$SANDBOX/primary/.claude/settings.json" Edit file_path EDIT_LIVE_SETTINGS_OK=1)"
 
-# bash_rc_of CWD COMMAND [EXTRA_ENV...] — {tool_name: Bash, tool_input:
-# {command: COMMAND, cwd: CWD}} on stdin, run the hook, echo its exit code.
-# CWD is REQUIRED (not optional): the unified
-# Bash/PowerShell arm's live-vs-worktree decision is a function of the
-# invoking cwd (resolve_repo_context), not of the mentioned path's own repo
-# the way check_target's target-anchored walk is — an omitted cwd would
-# silently resolve against wherever this test script happens to run instead
-# of the sandbox fixture, making the assertion depend on the caller's own
-# checkout layout rather than the fixture.
 bash_rc_of() {
     local cwd="$1" cmd="$2"
     shift 2
@@ -172,11 +132,6 @@ bash_rc_of() {
     echo "$?"
 }
 
-# Second worktree fixture, OUTSIDE the primary's own
-# directory tree. The existing worktree above is nested under
-# .claude/worktrees/ (needed for test 7's traversal-into-primary case); a
-# cwd-based test needs a worktree whose own absolute path does NOT contain
-# the primary's, so an absolute-path assertion can't pass by coincidence.
 git -C "$SANDBOX/primary" worktree add -q "$SANDBOX/wt2" -b feat/wt2 >/dev/null 2>&1 || {
     echo "FATAL: could not create the wt2 worktree fixture" >&2
     exit 1
@@ -186,38 +141,21 @@ printf '{}\n' > "$SANDBOX/wt2/.claude/settings.json"
 PRIMARY="$SANDBOX/primary"
 WT2="$SANDBOX/wt2"
 
-# 9: Bash `>` redirect into the primary checkout's settings.json (relative,
-# cwd=PRIMARY) -> DENY.
 assert_rc "9 bash > redirect into primary settings.json denies" 2 \
     "$(bash_rc_of "$PRIMARY" "echo pwned > .claude/settings.json")"
 
-# 10: Bash `>>` append into the primary checkout's settings.json -> DENY.
 assert_rc "10 bash >> append into primary settings.json denies" 2 \
     "$(bash_rc_of "$PRIMARY" "echo pwned >> .claude/settings.json")"
 
-# 11: Bash redirect into a WORKTREE's own settings.json (relative, cwd=WT2)
-# -> ALLOW. This is the chief NO-GO's false-positive fix: a relative
-# mention while cwd is a linked worktree names that worktree's OWN copy.
 assert_rc "11 bash redirect into worktree settings.json allows" 0 \
     "$(bash_rc_of "$WT2" "echo pwned > .claude/settings.json")"
 
-# 12: Bash redirect into a non-settings path (cwd=PRIMARY) -> ALLOW.
 assert_rc "12 bash redirect into non-settings path allows" 0 \
     "$(bash_rc_of "$PRIMARY" "echo hi > notes.txt")"
 
-# 13: a settings.json mention with no redirect at all, piped through a
-# read-only command (cwd=PRIMARY) -> ALLOW. Every segment (`echo`, `cat`) is
-# an allowlisted reader and the mention is only an argument string. The
-# fail-closed rule still denies a mention beside a non-reader segment
-# (6927s3k) or a write (rows 8-10, 6927s3i/j).
 assert_rc "13 bash mentions settings.json through a read-only pipe allows" 0 \
     "$(bash_rc_of "$PRIMARY" "echo 'do not touch .claude/settings.json' | cat")"
 
-# 14: $HOME/.claude/settings.json rendered with a LOWERCASE drive letter
-# (Windows hands the same file back interchangeably as `c:/...` or
-# `C:/...`) -> DENY. Regression case for normalize_drive_form()'s
-# drive-letter-case fix. Needs cygpath to render $HOME in drive-letter form
-# at all; substitute the equivalent primary-checkout case elsewhere.
 if command -v cygpath >/dev/null 2>&1; then
     FAKEHOME_DRIVE=$(cygpath -m "$FAKEHOME")
     FAKEHOME_LOWER="$(printf '%s' "${FAKEHOME_DRIVE:0:1}" | tr '[:upper:]' '[:lower:]')${FAKEHOME_DRIVE:1}"
@@ -229,25 +167,12 @@ else
         "$(rc_of "$SANDBOX/primary/.claude/settings.json" Edit file_path)"
 fi
 
-# 15: a QUOTED Bash redirect target into the primary checkout's
-# settings.json, run from an UNRELATED worktree cwd (WT2) -> DENY. Proves
-# the absolute-path-into-primary match works on its own text, independent of
-# is_primary_cwd, and needs no quote-stripping (v2 substring-matches the
-# whole command text, quotes and all).
 assert_rc "15 quoted bash redirect into primary settings.json denies" 2 \
     "$(bash_rc_of "$WT2" "echo pwned > \"$PRIMARY/.claude/settings.json\"")"
 
-# 16: a Bash redirect target spelled with a LITERAL (unexpanded) $HOME, run
-# from a cwd that is neither the primary nor a worktree of it -> DENY.
-# Proves the $HOME match is independent of is_primary_cwd.
 assert_rc "16 bash redirect using literal \$HOME denies" 2 \
     "$(bash_rc_of "$SANDBOX" "echo pwned > \$HOME/.claude/settings.json" HOME="$FAKEHOME")"
 
-# 17: a quoted Bash redirect target containing an internal SPACE, run with
-# cwd AT that own space-bearing primary -> DENY. A live path legitimately
-# contains a space on Windows (a drive path with a space in a user profile
-# directory name); v2's plain substring match needs no special-casing for
-# this at all.
 SPACE_PRIMARY="$SANDBOX/pri mary"
 mkrepo "$SPACE_PRIMARY"
 mkdir -p "$SPACE_PRIMARY/.claude"
@@ -255,48 +180,21 @@ printf '{}\n' > "$SPACE_PRIMARY/.claude/settings.json"
 assert_rc "17 quoted bash redirect with internal space denies" 2 \
     "$(bash_rc_of "$SPACE_PRIMARY" "echo pwned > \"$SPACE_PRIMARY/.claude/settings.json\"")"
 
-# 18: alternate-case basename + parent (.CLAUDE/SETTINGS.JSON) into the
-# primary checkout -> DENY. Regression case: NTFS/APFS are case-insensitive
-# by default, so this names the SAME live file there; a case-sensitive
-# `case` match let it walk straight past the guard.
 assert_rc "18 alternate-case basename+parent denies" 2 \
     "$(rc_of "$SANDBOX/primary/.CLAUDE/SETTINGS.JSON" Edit file_path)"
 
-# 19: a Bash redirect to an alternate-case path (SETTINGS.JSON), from WT2 ->
-# DENY. Regression case: the prefilter's own case-fold (`cmd_lc`) must catch
-# an uppercase command before the substring match runs.
 assert_rc "19 bash redirect to alternate-case path denies" 2 \
     "$(bash_rc_of "$WT2" "echo pwned > $PRIMARY/.CLAUDE/SETTINGS.JSON")"
 
-# 20: a Bash redirect target spelled with the BRACED \${HOME} form, run from
-# a LINKED WORKTREE cwd (WT2, git-dir != git-common-dir) -> DENY. Regression
-# case: only the bare/prefix `$HOME` spelling was checked before round 3;
-# `${HOME}` fell through unmatched — mentions_primary_or_home explicitly
-# checks the `${home}/.claude/` literal form.
 assert_rc "20 bash redirect using \${HOME} from a worktree cwd denies" 2 \
     "$(bash_rc_of "$WT2" "echo pwned > \${HOME}/.claude/settings.json" HOME="$FAKEHOME")"
 
-# 21: user-scope \$HOME/.CLAUDE (alt-case PARENT) -> DENY. Regression case:
-# round 2's basename/parent-basename fold only gated ENTRY into the deeper
-# checks; the separate $HOME comparison below it compared the full parent
-# PATH case-sensitively and still fell through on an alt-case parent.
 assert_rc "21 user-scope \$HOME/.CLAUDE (alt-case parent) denies" 2 \
     "$(rc_of "$FAKEHOME/.CLAUDE/settings.json" Edit file_path HOME="$FAKEHOME")"
 
-# 22: a Bash redirect target using CONCATENATED quoting — `"$path"/rest`,
-# where only the first segment is quoted (valid, common shell idiom) -> DENY.
-# Regression case: the old strip-only-if-fully-wrapped logic left the
-# leading quote character attached, corrupting the PARENT path segment two
-# levels up even though the basename still happened to read
-# "settings.json".
 assert_rc "22 bash redirect with concatenated quote denies" 2 \
     "$(bash_rc_of "$PRIMARY" "echo pwned > \"$FAKEHOME\"/.claude/settings.json" HOME="$FAKEHOME")"
 
-# 23/24: a path containing a literal APOSTROPHE that is part of the path
-# itself, not shell quoting (`C:\Users\O'Brien\...`, a real Windows
-# username shape) -> DENY, both unquoted and fully-quoted. cwd is the
-# apostrophe-bearing primary itself so is_primary_cwd triggers regardless of
-# how the mentioned path is spelled.
 APOS_PRIMARY="$SANDBOX/O'Brien"
 mkrepo "$APOS_PRIMARY"
 mkdir -p "$APOS_PRIMARY/.claude"
@@ -306,9 +204,6 @@ assert_rc "23 bash redirect with literal apostrophe (unquoted) denies" 2 \
 assert_rc "24 bash redirect with literal apostrophe (quoted) denies" 2 \
     "$(bash_rc_of "$APOS_PRIMARY" "echo pwned > \"$APOS_PRIMARY/.claude/settings.json\"")"
 
-# powershell_rc_of CWD COMMAND [EXTRA_ENV...] — {tool_name: PowerShell,
-# tool_input: {command: COMMAND, cwd: CWD}} on stdin, run the hook, echo its
-# exit code. CWD is required for the same reason as bash_rc_of above.
 powershell_rc_of() {
     local cwd="$1" cmd="$2"
     shift 2
@@ -318,12 +213,6 @@ powershell_rc_of() {
     echo "$?"
 }
 
-# 25-33 (v2, chief NO-GO redesign): the unified textual arm's critical
-# bypasses, all from cwd=PRIMARY -> DENY. None of these are per-verb
-# argument extraction any more — dir_dest is a whole-command textual match
-# on a write verb/flag plus a `.claude` path component; mentions_settings is
-# a whole-command substring match with no bare-allowlisted-read exemption
-# once chaining/eval/subshell is present.
 assert_rc "25 bash cp chained with && into primary settings.json denies" 2 \
     "$(bash_rc_of "$PRIMARY" "cp /tmp/x.json .claude/settings.json && echo done")"
 assert_rc "26 bash cp into primary .claude/ dir denies" 2 \
@@ -343,21 +232,12 @@ assert_rc "32 bash command-substitution cp into primary settings.json denies" 2 
 assert_rc "33 bash install into primary settings.json denies" 2 \
     "$(bash_rc_of "$PRIMARY" "install /tmp/x.json .claude/settings.json")"
 
-# 34 (v2): an absolute-path cp into the primary's settings.json, run from an
-# unrelated worktree cwd (WT2) -> DENY. Proves the absolute-path-into-primary
-# substring match fires independent of is_primary_cwd.
 assert_rc "34 bash absolute-path cp into primary settings.json from WT2 denies" 2 \
     "$(bash_rc_of "$WT2" "cp /tmp/x.json $PRIMARY/.claude/settings.json")"
 
-# 35: PowerShell Set-Content on the primary's settings.json, cwd=PRIMARY ->
-# DENY. Proves the PowerShell arm shares the same unified textual logic.
 assert_rc "35 powershell Set-Content on primary settings.json denies" 2 \
     "$(powershell_rc_of "$PRIMARY" "Set-Content -Path .claude/settings.json -Value x")"
 
-# 36-41: controls that must stay ALLOW from cwd=PRIMARY — ordinary reads (this
-# arm targets WRITE-shaped commands only; diagnosing the primary's settings.json
-# by reading it is normal and must keep working), plus commands that don't
-# mention a live settings file or a .claude/ dir-dest at all.
 assert_rc "36 bash cat of primary settings.json allows" 0 \
     "$(bash_rc_of "$PRIMARY" "cat .claude/settings.json")"
 assert_rc "37 bash grep of primary settings.json allows" 0 \
@@ -371,9 +251,6 @@ assert_rc "40 bash node -e with no settings mention allows" 0 \
 assert_rc "41 bash redirect+node with no settings mention allows" 0 \
     "$(bash_rc_of "$PRIMARY" "jq . x.json > /tmp/o && node -e 1")"
 
-# 42-47: controls that must stay ALLOW from cwd=WT2 — a worktree's own
-# settings.json is not "live", so every verb (write, read, or PowerShell)
-# stays open there, INCLUDING a deliberate-tightening case at 47.
 assert_rc "42 bash echo-redirect write into worktree settings.json allows" 0 \
     "$(bash_rc_of "$WT2" "echo x > .claude/settings.json")"
 assert_rc "43 bash cp of worktree settings.json as source allows" 0 \
@@ -387,84 +264,38 @@ assert_rc "46 bash sed in-place edit of worktree settings.json allows" 0 \
 assert_rc "47 powershell Set-Content on worktree settings.json allows" 0 \
     "$(powershell_rc_of "$WT2" "Set-Content -Path .claude/settings.json -Value x")"
 
-# 48 (v2 CR round 2, codex-1): `git diff --output=<file>` writes the diff to
-# a file instead of stdout, so the read-only allowlist must not parallel wave it
-# through despite the allowlisted "diff" verb -> DENY.
 assert_rc "48 bash git diff --output into primary settings.json denies" 2 \
     "$(bash_rc_of "$PRIMARY" "git diff --output=.claude/settings.json")"
 
-# 49 (v2 CR round 2, codex-2): an absolute path to a WORKTREE's own
-# settings.json, nested (as worktrees usually are) under $HOME, must not be
-# mistaken for the live $HOME/.claude/ config just because $HOME is a
-# leading substring of the path -> ALLOW.
 assert_rc "49 bash absolute-path cp into worktree's own settings.json allows" 0 \
     "$(bash_rc_of "$WT2" "cp /tmp/x.json $WT2/.claude/settings.json" HOME="$SANDBOX")"
 
-# 50 (v2 CR round 2, codex-3): a QUOTED unexpanded \$HOME (`"\$HOME"/.claude/...`)
-# must still be caught — the literal-pattern match must not require \$HOME
-# and /.claude/ to be adjacent with no quote character between them -> DENY.
 assert_rc "50 bash redirect using quoted literal \$HOME denies" 2 \
     "$(bash_rc_of "$SANDBOX" "echo pwned > \"\$HOME\"/.claude/settings.json" HOME="$FAKEHOME")"
 
-# 51 (v2 CR round 2, codex-4): an absolute-path cp binary (`/bin/cp`) has no
-# whitespace/`;`/`&`/`|` boundary before "cp", which must not let it evade
-# the write-verb regex the way a bare `cp` would be caught -> DENY.
 assert_rc "51 bash absolute-path /bin/cp into primary .claude/ dir denies" 2 \
     "$(bash_rc_of "$PRIMARY" "/bin/cp -r /tmp/payload/. .claude/")"
 
-# 52 (v2 CR round 3, codex-1): a relative parent-directory traversal
-# (`../../../.claude/...`) from a nested worktree climbs out to the primary
-# checkout's own `.claude/` without ever spelling out an absolute path or
-# `$HOME` -> DENY.
 assert_rc "52 bash relative traversal from nested worktree into primary settings.json denies" 2 \
     "$(bash_rc_of "$SANDBOX/primary/.claude/worktrees/feat+x" "echo pwned > ../../../.claude/settings.json")"
 
-# 53: an unrelated `..` next to the worktree's own settings denies. Any `..`
-# in a command that names settings voids the worktree exemption: the hook
-# cannot tell which word the `..` climbs from, and `../../settings.json`
-# from a nested worktree is the primary's.
 assert_rc "53 accepted false deny: unrelated .. beside the worktree's own settings denies" 2 \
     "$(bash_rc_of "$WT2" "cp ../backup-notes.txt .claude/settings.json")"
 
-# 54 (v2 CR round 3, codex-3): a quoted RESOLVED $HOME path with the closing
-# quote landing directly before `/.claude/...` (`"<resolved-home>"/.claude/...`)
-# interposes a quote character between home_root_lc and the `/.claude`
-# adjacency the round-2 fix (test 49) requires, which a literal substring
-# match can't span unless quotes are stripped first. Distinct from test 50
-# (a literal unexpanded `$HOME` token, matched separately) and from the
-# primary-checkout case (primary_root_lc has no adjacency requirement, so
-# quoting it was never a bypass) -> DENY.
 assert_rc "54 bash quoted-resolved-\$HOME-path redirect denies" 2 \
     "$(bash_rc_of "$SANDBOX" "echo pwned > \"$FAKEHOME\"/.claude/settings.json" HOME="$FAKEHOME")"
 
-# 55 (v2 CR round 3, codex-4): `less -o <file>` logs its input stream to a
-# file — a write, despite `less` being an allowlisted read-only verb -> DENY.
 assert_rc "55 bash less -o into primary settings.json denies" 2 \
     "$(bash_rc_of "$PRIMARY" "less -o .claude/settings.json < /tmp/payload")"
 
-# 56 (v2 CR round 3, codex-5): a quoted `.claude` directory destination with
-# NO trailing slash (`cp -r x/. ".claude"`) puts the closing quote immediately
-# after `.claude`, which the boundary character class must accept too -> DENY.
 assert_rc "56 bash quoted dir-dest with no trailing slash denies" 2 \
     "$(bash_rc_of "$PRIMARY" "cp -r /tmp/payload/. \".claude\"")"
 
-# 57 (CodeRabbit, PR #1115 round 3): from a cwd with no git repo anywhere
-# upward AND an unresolved $HOME, resolve_repo_context leaves BOTH
-# primary_root_lc and home_root_lc empty, so is_primary_cwd stays 0 and
-# mentions_primary_or_home can never match either root -> the old code fell
-# through to live=0 and ALLOWed. The live-vs-worktree question is simply
-# unanswerable here, not answered "not live" -> must fail closed -> DENY.
 assert_rc "57 bash mention of settings.json from a non-git cwd with unresolved HOME denies (fail-closed)" 2 \
     "$(bash_rc_of "$SANDBOX" "echo pwned > .claude/settings.json" -u HOME)"
 
-# 58-74: prefixes and spellings the hook must still see through.
-# Every DENY row below has a baseline sibling in rows 9/26/34/B-rows that
-# already denied, so the row proves the prefix/spelling is what the hook
-# must catch — not just that the target is guarded.
 NESTED_WT="$SANDBOX/primary/.claude/worktrees/feat+x"
 
-# 58-61: a cd/pushd earlier in the same command moves the real write target
-# away from the PreToolUse cwd the worktree-relative exemption was judged on.
 assert_rc "58 cd ../../.. from nested worktree then redirect into settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "cd ../../.. && echo x > .claude/settings.json")"
 assert_rc "59 cd \"\$HOME\" then redirect into settings.json denies" 2 \
@@ -474,13 +305,11 @@ assert_rc "60 cd ../../.. then cp -r into .claude/ dir denies" 2 \
 assert_rc "61 pushd ../../.. then sed -i settings.json denies (verb-agnostic)" 2 \
     "$(bash_rc_of "$NESTED_WT" "pushd ../../.. && sed -i s/a/b/ .claude/settings.json")" # gnu-ok: fixture text parsed by the hook, never executed
 
-# 62-63: a quote character directly before the write verb.
 assert_rc "62 bash -c \"cp -r payload .claude/\" from primary denies" 2 \
     "$(bash_rc_of "$PRIMARY" "bash -c \"cp -r /tmp/payload .claude/\"")"
 assert_rc "63 bash -c 'cp -r payload \$HOME/.claude/' denies" 2 \
     "$(bash_rc_of "$WT2" "bash -c 'cp -r /tmp/payload \$HOME/.claude/'" HOME="$FAKEHOME")"
 
-# 64-66 (codex-4): `(` or `\` directly before the verb skipped rule 2.
 assert_rc "64 subshell (cp -r payload \$HOME/.claude/) denies" 2 \
     "$(bash_rc_of "$WT2" "(cp -r /tmp/payload/. \$HOME/.claude/)" HOME="$FAKEHOME")"
 assert_rc "65 backslash \\cp -r payload \$HOME/.claude/ denies" 2 \
@@ -488,44 +317,24 @@ assert_rc "65 backslash \\cp -r payload \$HOME/.claude/ denies" 2 \
 assert_rc "66 subshell (cp -r payload <primary>/.claude/) denies" 2 \
     "$(bash_rc_of "$WT2" "(cp -r /tmp/payload/. $PRIMARY/.claude/)")"
 
-# 67 (codex-2 round 4): quotes were stripped from the command but not from
-# the resolved root, so an apostrophe-bearing $HOME never matched.
 assert_rc "67 quoted abs path into an apostrophe-bearing \$HOME denies" 2 \
     "$(bash_rc_of "$WT2" "echo x > '$APOS_PRIMARY'/.claude/settings.json" HOME="$APOS_PRIMARY")"
 
-# 68 (codex-3): a PowerShell backslash spelling of $HOME's settings.json.
 FAKEHOME_BS=$(printf '%s' "$FAKEHOME" | tr '/' "\\\\")
 assert_rc "68 powershell backslash path into \$HOME settings.json denies" 2 \
     "$(powershell_rc_of "$WT2" "Set-Content -Path $FAKEHOME_BS\\.claude\\settings.json -Value x" HOME="$FAKEHOME")"
 
-# 69 (codex-1, fail-closed over-deny): a nested worktree writing its OWN
-# settings.json by absolute path contains the primary root as a substring,
-# which must not make it "live" -> ALLOW (DENIED at da43ee9f).
 assert_rc "69 nested worktree abs write to its own settings.json allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "echo x > $NESTED_WT/.claude/settings.json")"
 
-# 70-72: accepted false denies, asserted so they are documented behaviour,
-# not surprises. A cd anywhere voids the worktree-relative exemption even
-# when the cd is harmless (70); a heredoc whose PROSE names settings.json is
-# a write (`>>`) whose target the hook does not parse (71, the chief's
-# FD-2). 72, FD-1's piped form, allows: a read piped into another read is
-# a chain of read-only segments.
-#
-# Row 71: a heredoc whose body only MENTIONS settings.json. The tokenizer's
-# heredoc model diverges from real bash's (`<<` inside an arithmetic
-# context, a backslash-newline-joined delimiter) and no denylist of heredoc
-# CONSUMERS is complete, so 28 shapes that write into a live settings file
-# are pinned as DENY rows below.
 assert_rc "70 accepted false deny: harmless cd + worktree settings write denies" 2 \
     "$(bash_rc_of "$WT2" "cd . && echo x > .claude/settings.json")"
-# Reading a heredoc body as data needs shfmt; a host without it keeps the deny (6548i).
 HD_ALLOW=0
 command -v shfmt >/dev/null 2>&1 || HD_ALLOW=2
 assert_rc "71 cat >> other file with settings.json in a quoted heredoc body allows (was an accepted false deny)" "$HD_ALLOW" \
     "$(bash_rc_of "$PRIMARY" "cat >> /tmp/doc.md <<'EOF'
 - avoided .claude/settings.json
 EOF")"
-# 71m: a heredoc-mention deny that remains (a consumer other than cat) names the Write-tool retry.
 MSG71=$(jq -n --arg cmd "tee /tmp/doc.md <<'EOF'
 - avoided .claude/settings.json
 EOF" --arg cwd "$PRIMARY" '{tool_name: "Bash", tool_input: {command: $cmd, cwd: $cwd}}' \
@@ -537,9 +346,6 @@ esac
 assert_rc "72 piped grep naming settings.json from primary allows (was an accepted false deny)" 0 \
     "$(bash_rc_of "$PRIMARY" "grep -rl x scripts .claude/settings.json docs | head")"
 
-# A heredoc body is data when shfmt's positions show a bare `cat`
-# consumer and a literal body; every other shape keeps the whole text judged.
-# 6548a-6548d are the shared command-position corpus; the rest pin what stays a deny.
 assert_rc "6548a jq program string naming settings.json is data" 0 \
     "$(bash_rc_of "$PRIMARY" "jq -n '\"> .claude/settings.json\"'")"
 assert_rc "6548b a quoted heredoc body naming settings.json is data" "$HD_ALLOW" \
@@ -568,7 +374,6 @@ note
 EOF
 echo x > .claude/settings.json")"
 if command -v shfmt >/dev/null 2>&1; then
-    # a PATH holding every tool but shfmt
     NOSH="$SANDBOX/no-shfmt-bin"; mkdir -p "$NOSH"
     _oifs=$IFS; IFS=:
     for _d in $PATH; do
@@ -593,10 +398,6 @@ else
     echo "SKIP 6548i/6548j: shfmt not on PATH"
 fi
 
-# 71d-71g (ticket rows, user-scope \$HOME): the ticket's own
-# repro list, run against \$HOME's live settings.json rather than the
-# primary's (36-38 already cover the primary). 71d/71e are read-only
-# controls that must ALLOW; 71f/71g are write shapes that must stay DENY.
 assert_rc "71d bash grep of \$HOME settings.json allows" 0 \
     "$(bash_rc_of "$SANDBOX" "grep x ~/.claude/settings.json" HOME="$FAKEHOME")"
 assert_rc "71e bash jq of \$HOME settings.json allows" 0 \
@@ -606,14 +407,6 @@ assert_rc "71f bash python3 open(...,'w') on \$HOME settings.json denies" 2 \
 assert_rc "71g bash jq redirect into \$HOME settings.json denies" 2 \
     "$(bash_rc_of "$SANDBOX" "jq . ~/.claude/settings.json > ~/.claude/settings.json" HOME="$FAKEHOME")"
 
-# 71h-71j: a heredoc whose CONSUMER runs or parses the body (nested bash,
-# git apply, bare patch) rather than reading it as inert prose. These used to
-# be caught by a dedicated interpreter/diff-consumer denylist (removed per
-# J1282O below); with row 71's relaxation gone, they now DENY the same way
-# every other heredoc-body mention does — the raw text still names
-# settings.json, and none of these outer verbs is on the read-only
-# allowlist. Kept as regression pins for the specific consumer classes two
-# earlier /pr-check rounds found bypassing the (now-removed) denylist.
 assert_rc "71h heredoc body run by a nested bash writes to settings.json, denies" 2 \
     "$(bash_rc_of "$PRIMARY" "bash <<'EOF'
 echo x > .claude/settings.json
@@ -635,12 +428,6 @@ assert_rc "71j heredoc bare patch writing settings.json, denies" 2 \
 +pwned
 EOF")"
 
-# J1282O-F1 (verdict F1, Critical): the tokenizer treats `<<` as a heredoc
-# operator even inside an arithmetic context, where bash reads it as a left
-# shift — so a real top-level write on the next line used to vanish into what
-# the (now-removed) tokenizer-trust mechanism thought was heredoc body.
-# mentions_settings is a raw-text scan again, so these deny regardless of how
-# the tokenizer parses `<<`.
 assert_rc "J1282O-F1a arithmetic \$((1<<2)) then a real write to primary settings.json, denies" 2 \
     "$(bash_rc_of "$PRIMARY" "echo \$((1<<2))
 echo x > .claude/settings.json")"
@@ -657,10 +444,6 @@ assert_rc "J1282O-F1e arithmetic << then a real write to the primary's settings.
     "$(bash_rc_of "$SANDBOX" "echo \$((1<<2))
 echo x > $PRIMARY/.claude/settings.json")"
 
-# J1282O-F2 (verdict F2, Critical): for an unquoted heredoc delimiter, bash
-# joins a backslash-newline before matching the delimiter; the tokenizer
-# compared raw, unjoined lines, so it kept reading real commands as heredoc
-# body past the point bash had already ended the heredoc.
 assert_rc "J1282O-F2 backslash-newline-joined heredoc delimiter hides a real write, denies" 2 \
     "$(bash_rc_of "$PRIMARY" "cat <<EOF
 EO\\
@@ -668,13 +451,6 @@ F
 echo x > .claude/settings.json
 EOF")"
 
-# J1282O-F3 (verdict F3, Critical): the consumer denylist this ticket's first
-# two /pr-check rounds built up (interpreters, git apply, patch) is
-# structurally incomplete — any program that reads the heredoc body from
-# stdin can turn it into a write, so the list can never enumerate all of
-# them. Six of these were confirmed to write in real bash by the judge; the
-# rest are pinned on the hook's own documented stdin semantics. All 16+6
-# stay DENY now that no consumer list decides the outcome at all.
 assert_rc "J1282O-F3a xargs truncate reading the target path from a heredoc, denies" 2 \
     "$(bash_rc_of "$PRIMARY" "xargs truncate -s0 <<EOF
 .claude/settings.json
@@ -791,17 +567,11 @@ assert_rc "J1282O-F3v xargs truncate reading a \$HOME settings.json path from a 
 $FAKEHOME/.claude/settings.json
 EOF" HOME="$FAKEHOME")"
 
-# 73-74 controls: FD-1's exact spelling stays a bare allowlisted read, and a
-# worktree's own relative write with no cd stays open.
 assert_rc "73 bare grep with settings.json as a search path allows (FD-1)" 0 \
     "$(bash_rc_of "$PRIMARY" "grep -rl \"block-edit-live-settings\" scripts .claude/settings.json docs")"
 assert_rc "74 worktree relative settings write without cd allows" 0 \
     "$(bash_rc_of "$WT2" "echo x > .claude/settings.json")"
 
-# 75-77: row 69's own-root strip must not open the primary. Regression
-# guards (these already denied at da43ee9f): a nested worktree naming the
-# PRIMARY's settings (75), climbing back out of its own root with `..` (76,
-# which voids the strip), and naming both its own and the primary's (77).
 assert_rc "75 nested worktree write to the primary's settings.json still denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "echo x > $PRIMARY/.claude/settings.json")"
 assert_rc "76 nested worktree <own-root>/../../settings.json still denies" 2 \
@@ -809,16 +579,9 @@ assert_rc "76 nested worktree <own-root>/../../settings.json still denies" 2 \
 assert_rc "77 nested worktree naming its own AND the primary's settings still denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "echo x > $NESTED_WT/.claude/settings.json; echo y > $PRIMARY/.claude/settings.json")"
 
-# 78 control: the verb boundary is the complement of a word character, so a
-# verb embedded in a word (`add` holds `dd`) is not a write verb — worktree
-# creation from the primary keeps working.
 assert_rc "78 git worktree add under .claude/worktrees from primary allows" 0 \
     "$(bash_rc_of "$PRIMARY" "git worktree add .claude/worktrees/y -b y")"
 
-# 79-82: an escape or empty quote INSIDE a word is dropped by the shell
-# (`c\p` and `c""p` run cp, `settings.js\on` names settings.json), so the
-# text is matched with quotes and backslashes removed — PowerShell's escape
-# is the backtick instead.
 assert_rc "79 intra-word backslash c\\p -r into \$HOME/.claude/ denies" 2 \
     "$(bash_rc_of "$WT2" "c\\p -r /tmp/payload/. \$HOME/.claude/" HOME="$FAKEHOME")"
 assert_rc "80 intra-word empty quotes c\"\"p -r into \$HOME/.claude/ denies" 2 \
@@ -828,9 +591,6 @@ assert_rc "81 intra-word backslash in settings.js\\on from primary denies" 2 \
 assert_rc "82 powershell backtick in settings.js\`on from primary denies" 2 \
     "$(powershell_rc_of "$PRIMARY" "Set-Content -Path .claude/settings.js\`on -Value x")"
 
-# 83: the own-root strip needs a path boundary. A worktree whose root is a
-# string prefix of the primary's (`<sandbox>/prim` vs `<sandbox>/primary`)
-# must not blank out the front of the primary's path and hide the match.
 PREFIX_WT="$SANDBOX/prim"
 git -C "$SANDBOX/primary" worktree add -q "$PREFIX_WT" -b feat/prim >/dev/null 2>&1 || {
     echo "FATAL: could not create the prefix worktree fixture" >&2
@@ -839,8 +599,6 @@ git -C "$SANDBOX/primary" worktree add -q "$PREFIX_WT" -b feat/prim >/dev/null 2
 assert_rc "83 worktree whose root prefixes the primary's still denies the primary's settings" 2 \
     "$(bash_rc_of "$PREFIX_WT" "echo x > $PRIMARY/.claude/settings.json")"
 
-# 84-86: a line continuation (backslash-newline in Bash, backtick-newline in
-# PowerShell) vanishes entirely, so a name split across one still spells it.
 NL='
 '
 assert_rc "84 settings.js<backslash-newline>on from primary denies" 2 \
@@ -850,9 +608,6 @@ assert_rc "85 c<backslash-newline>p -r into \$HOME/.claude/ denies" 2 \
 assert_rc "86 powershell settings.js<backtick-newline>on from primary denies" 2 \
     "$(powershell_rc_of "$PRIMARY" "Set-Content -Path .claude/settings.js\`${NL}on -Value x")"
 
-# 87-91: a relative `..` climb from a worktree cwd. The nested worktree's
-# `../../settings.json` IS the primary's live file, whatever the verb, so any
-# `..` in a command that names settings voids the worktree exemption.
 assert_rc "87 nested worktree echo > ../../settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "echo x > ../../settings.json")"
 assert_rc "88 nested worktree cp /tmp/x ../../settings.json denies" 2 \
@@ -864,12 +619,9 @@ assert_rc "90 nested worktree /proc/self/cwd/../../settings.json denies" 2 \
 assert_rc "91 nested worktree git -C ../../.. checkout -- .claude/settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "git -C ../../.. checkout -- .claude/settings.json")"
 
-# 92: a `-C <dir>` word moves the target like a cd does.
 assert_rc "92 git -C ~ checkout -- .claude/settings.json denies" 2 \
     "$(bash_rc_of "$WT2" "git -C ~ checkout -- .claude/settings.json" HOME="$FAKEHOME")"
 
-# 93-97: `//` and `/./` name the same path as `/`, so they are collapsed
-# before any root is matched.
 assert_rc "93 <home>//.claude/settings.json denies" 2 \
     "$(bash_rc_of "$WT2" "echo x > $FAKEHOME//.claude/settings.json" HOME="$FAKEHOME")"
 assert_rc "94 \$HOME//.claude/settings.json denies" 2 \
@@ -881,8 +633,6 @@ assert_rc "96 <sandbox>//primary/.claude/settings.json denies" 2 \
 assert_rc "97 <sandbox>/./primary/.claude/settings.json denies" 2 \
     "$(bash_rc_of "$WT2" "echo x > $SANDBOX/./primary/.claude/settings.json")"
 
-# 98-100: a `~user` home, and `~/.claude` named as a directory with no
-# trailing slash.
 assert_rc "98 ~user/.claude/settings.json denies" 2 \
     "$(bash_rc_of "$WT2" "echo x > ~someone/.claude/settings.json" HOME="$FAKEHOME")"
 assert_rc "99 cp /tmp/x ~/.claude from a worktree denies" 2 \
@@ -890,12 +640,9 @@ assert_rc "99 cp /tmp/x ~/.claude from a worktree denies" 2 \
 assert_rc "100 cp /tmp/x ~/.claude from a non-repo cwd denies" 2 \
     "$(bash_rc_of "$SANDBOX" "cp /tmp/settings.json ~/.claude" HOME="$FAKEHOME")"
 
-# 101: a cwd outside any repo has no worktree to exempt, so a relative
-# mention resolves to whatever sits there — here $HOME's own settings.
 assert_rc "101 relative .claude/settings.json write with cwd=\$HOME denies" 2 \
     "$(bash_rc_of "$FAKEHOME" "echo x > .claude/settings.json" HOME="$FAKEHOME")"
 
-# 102-105 controls: the new rules must not reach these.
 assert_rc "102 git -C <primary>/.claude/worktrees/x status allows" 0 \
     "$(bash_rc_of "$WT2" "git -C $PRIMARY/.claude/worktrees/x status")"
 assert_rc "103 ls .claude/worktrees from primary allows" 0 \
@@ -905,8 +652,6 @@ assert_rc "104 cp /tmp/x .claude/ from a worktree allows" 0 \
 assert_rc "105 grep -C 3 on the worktree's own settings allows" 0 \
     "$(bash_rc_of "$WT2" "grep -C 3 x .claude/settings.json")"
 
-# 106-109: ANSI-C quoting spells any byte, so a `$'` beside a settings or
-# claude substring is live, undecoded (chief round-2 NO-GO).
 assert_rc "106 ANSI-C \$'\\x2e\\x2e' climb from a nested worktree denies" 2 \
     "$(bash_rc_of "$NESTED_WT" 'echo x > $'"'"'\x2e\x2e'"'"'/$'"'"'\x2e\x2e'"'"'/settings.json')"
 assert_rc "107 ANSI-C split settings\$'\\x2e'json from primary denies" 2 \
@@ -915,13 +660,10 @@ assert_rc "108 ANSI-C split settings name from a worktree denies (accepted false
     "$(bash_rc_of "$WT2" 'echo x > .claude/settings$'"'"'\x2e'"'"'json')"
 assert_rc "109 ANSI-C with no settings/claude mention allows" 0 \
     "$(bash_rc_of "$WT2" 'printf $'"'"'a\tb\n'"'"' > /tmp/out.json')"
-# 110: ANSI-C spelled verb (`$'\x63\x70'` = cp) into the home .claude (CodeRabbit).
 # shellcheck disable=SC2016  # $HOME is literal command text for the hook
 assert_rc "110 ANSI-C spelled cp into \$HOME/.claude from a worktree denies" 2 \
     "$(bash_rc_of "$WT2" '$'"'"'\x63\x70'"'"' -r /tmp/payload/. "$HOME/.claude/"')"
 
-# 111-114: a line continuation between `$` and `'` (LF and CRLF) still makes
-# ANSI-C quoting — bash joins the lines before it reads words (chief E NO-GO).
 for eol in LF CRLF; do
     if [ "$eol" = LF ]; then cont="\$\\"$'\n'; else cont="\$\\"$'\r\n'; fi
     assert_rc "111/113 continued ANSI-C climb from a nested worktree denies ($eol)" 2 \
@@ -931,106 +673,43 @@ for eol in LF CRLF; do
         "$(bash_rc_of "$WT2" "${cont}'\\x63\\x70' -r /tmp/payload/. \"\$HOME/.claude/\"")"
 done
 
-# 115: a command mentioning the primary checkout's OWN root path as a bare
-# substring, with no .claude reference anywhere, run from an unrelated cwd
-# (WT2), and only incidentally "mentioning settings" via an unrelated
-# filename -> ALLOW. `stat` (not `jq`/`cat`/etc.) is deliberately NOT on the
-# read-only allowlist, so this exercises the live/not-live distinction
-# itself rather than being exempted regardless of it. Before the fix,
-# primary_root_lc matched as an unconstrained bare substring (unlike
-# home_root_lc's existing /.claude adjacency requirement below), so a
-# READ-ONLY command on a scratchpad file merely nested under the primary's
-# path false-denied.
 assert_rc "115 primary root mention with no .claude reference allows" 0 \
     "$(bash_rc_of "$WT2" "stat \"$PRIMARY/scratch/leg-settings.json\"")"
 
-# 116 control: the same primary root, this time immediately followed by
-# /.claude/settings.json, still denies — proves 115's fix did not widen the
-# genuine live-settings case.
 assert_rc "116 primary root immediately followed by /.claude still denies (control)" 2 \
     "$(bash_rc_of "$WT2" "stat \"$PRIMARY/.claude/settings.json\"")"
 
-# 117: `ls -t` (sort-by-time) naming a live .claude dir as a plain listing
-# argument, not a copy/move destination -> ALLOW. Before the fix, the
-# -t/--target-directory flag check fired standalone regardless of verb, so
-# any `-t` anywhere near a .claude mention false-denied.
 assert_rc "117 ls -t on a .claude path allows" 0 \
     "$(bash_rc_of "$WT2" "ls -t \$HOME/.claude/handover/bridge/ | head" HOME="$FAKEHOME")"
 
-# 118 control: cp -t into \$HOME/.claude/ still denies — proves 117's fix did
-# not widen the genuine copy-into-live-settings-dir case (cp is still one of
-# the matched copy/move verbs).
 assert_rc "118 cp -t into \$HOME/.claude/ still denies (control)" 2 \
     "$(bash_rc_of "$WT2" "cp -t \$HOME/.claude/ /tmp/payload" HOME="$FAKEHOME")"
 
-# 119: the exact command a chief session hit today (2026-09-23) — a
-# read-only `jq` query of a generated worker-settings scratchpad file whose
-# basename ends in "settings.json" (a bare substring match on
-# mentions_settings), from a scratchpad path nested under neither the
-# primary's nor $HOME's .claude/ -> ALLOW. Verified against a base-054df92e
-# extraction too: this exact command already ALLOWs at base (rc=0, no stash),
-# so the hook was never the cause of that refusal — jq without -i/--in-place
-# is on the read-only allowlist regardless of the live/not-live question.
 assert_rc "119 jq read of a scratchpad .leg-settings.json file allows" 0 \
     "$(bash_rc_of "$PRIMARY" "jq '{add:.permissions.additionalDirectories}' /tmp/claude-1000/somesession/scratchpad/${KEY_PFX}-3514-N424-bridge-hardening.leg-settings.json")"
 
-# 120 control: the same read, this time redirected into the PRIMARY's live
-# settings.json (a genuine write) -> DENY — proves 119's exemption only
-# covers the read-only verb, not the file itself. The control uses a genuine
-# `>` redirect, a write shape jq truly performs: `jq -i` is no jq flag, so it
-# would deny via the hook's textual `-i` scan without exercising a real write
-# path.
 assert_rc "120 jq read redirected into primary settings.json still denies (control)" 2 \
     "$(bash_rc_of "$PRIMARY" "jq '{add:.permissions.additionalDirectories}' /tmp/claude-1000/somesession/scratchpad/${KEY_PFX}-3514-N424-bridge-hardening.leg-settings.json > .claude/settings.json")"
 
-# 121: a `VAR=path;`-prefixed, `;`-compound, TWO-statement read-only `jq`
-# command, from a PRIMARY-checkout cwd. A TEXT-split per-segment allowlist is
-# bypassable (an assignment shortcut riding past a later write on a
-# newline-embedded segment, and the same class again), so the per-segment
-# check is done on tokens (_tok_readonly_ok): a newline is a separator
-# like `;`, every segment must be an assignment-only segment or one
-# allowlisted read, and an assignment to an exported or sensitive name
-# denies — so this harmless chain allows and 122-126 still deny.
 assert_rc "121 VAR=path; jq read; jq read (chief repro) allows (per-segment allowlist)" 0 \
     "$(bash_rc_of "$PRIMARY" "SP=/tmp/claude-1000/somesession/scratchpad; jq '.permissions.additionalDirectories' \$SP/${KEY_PFX}-3514-N424-bridge-hardening.leg-settings.json; jq '.permissions.additionalDirectories' \$SP/${KEY_PFX}-3536-N425-step0-remainder.leg-settings.json")"
 
-# 122 control: the same VAR=path;-prefixed shape, this time with a genuine
-# WRITE (sed -i) as the chained statement — denies: the sed segment is not a
-# read (st_sed_args refuses -i in the read-only allowlist).
 assert_rc "122 VAR=path; write-in-place still denies (control)" 2 \
     "$(bash_rc_of "$PRIMARY" "X=/tmp/claude-1000/somesession/scratchpad; sed -i s/a/b/ \$X/settings.json")" # gnu-ok: fixture text parsed by the hook, never executed
 
-# 123 control: a `;`-joined write with NO leading assignment (`cat x; rm -rf
-# ~`-shaped) still denies — every segment is judged, and the second is sed -i.
 assert_rc "123 jq read; write-in-place (no assignment) still denies (control)" 2 \
     "$(bash_rc_of "$PRIMARY" "jq '.permissions.additionalDirectories' /tmp/claude-1000/somesession/scratchpad/${KEY_PFX}-3514-N424-bridge-hardening.leg-settings.json; sed -i s/a/b/ /tmp/claude-1000/somesession/scratchpad/${KEY_PFX}-3514-N424-bridge-hardening.leg-settings.json")" # gnu-ok: fixture text parsed by the hook, never executed
 
-# 124: a `|` INSIDE a quoted jq filter argument (`test("a|b")`) is not a
-# shell pipe: a text scan that strips quotes would read it as one, and the
-# command also carries a bare `;`. The tokenizer keeps the quoted `|` inside
-# its word, so it allows.
 assert_rc "124 VAR=path; jq with a quoted-pipe regex filter allows (quote-aware)" 0 \
     "$(bash_rc_of "$PRIMARY" "SP=/tmp/claude-1000/somesession/scratchpad; jq '[.permissions.allow[]? | select(test(\"luna|handover\"))]' \$SP/${KEY_PFX}-3514-N424-bridge-hardening.leg-settings.json")"
 
-# 125: PATH-hijack shape (/pr-check critic panel round 1, Critical,
-# 2026-09-23) — `PATH=/tmp/evil; cat ~/.claude/settings.json` would run the
-# later `cat` under an attacker-controlled PATH if the chain were allowlisted.
-# Denies because PATH is a sensitive assignment name (_tok_sensitive_name),
-# and an exported one besides.
 assert_rc "125 PATH=/tmp/evil; cat live settings.json still denies" 2 \
     "$(bash_rc_of "$PRIMARY" "PATH=/tmp/evil; cat \$PRIMARY/.claude/settings.json")"
 
-# 126: newline-in-segment write shape (/pr-check critic panel round 2,
-# Critical, 2026-09-23) — a `;`-segment that itself embeds a real newline.
-# The tokenizer splits on the newline too, so `sed -i …` is its own segment
-# and denies as a write, whatever the assignment before it.
 CMD126=$'X=1\nsed -i s/a/b/ .claude/settings.json; jq \'.foo\' .claude/settings.json'
 assert_rc "126 newline-in-segment write still denies" 2 \
     "$(bash_rc_of "$PRIMARY" "$CMD126")"
 
-# 127-131: extract and checkout tools that clobber a live .claude/ without
-# going through the cp/mv/install/rsync/ln/dd/tee verb list or naming
-# settings.json in the text.
 assert_rc "127 git checkout <ref> -- .claude from primary denies (probe 1)" 2 \
     "$(bash_rc_of "$PRIMARY" "git checkout origin/x -- .claude")"
 assert_rc "128 tar -x -C .claude from primary denies (probe 2)" 2 \
@@ -1042,10 +721,6 @@ assert_rc "130 tar -C \$HOME/.claude from a non-repo cwd denies (probe 4)" 2 \
 assert_rc "131 git restore --source=<ref> -- .claude from primary denies (scope companion to probe 1)" 2 \
     "$(bash_rc_of "$PRIMARY" "git restore --source=origin/x -- .claude")"
 
-# 132-135: ordinary worktree git/extract use stays ALLOW. 132 has no .claude
-# mention at all (an everyday branch checkout); 133-135 target a WORKTREE'S
-# OWN .claude — a bare relative mention with no cd/-C/.. and no primary/$HOME
-# prefix, same exemption every other verb already gets.
 assert_rc "132 git checkout -b <branch> with no .claude mention allows" 0 \
     "$(bash_rc_of "$PRIMARY" "git checkout -b some-branch")"
 assert_rc "133 git checkout HEAD -- .claude from a worktree (own dir) allows" 0 \
@@ -1055,59 +730,24 @@ assert_rc "134 unzip -d .claude from a worktree (own dir) allows" 0 \
 assert_rc "135 git restore --source=HEAD -- .claude from a worktree (own dir) allows" 0 \
     "$(bash_rc_of "$WT2" "git restore --source=HEAD -- .claude")"
 
-# 136: tar's OWN directory flag is `-C`, the same
-# spelling changes_directory() already treats as "the target may have moved,
-# void the worktree-relative exemption" for `git -C`/`env -C`/`make -C`. That
-# blunt rule cannot distinguish tar's `-C .claude` (which NAMES its own
-# destination, not an unrelated cwd shift) from a genuine directory jump, so
-# it denies this worktree's own extraction too. It stays denied: that matches the
-# project's stated preference (fail closed, prefer false positive) and needs
-# no new parsing to fix.
 assert_rc "136 tar -x -C .claude from a worktree (own dir) denies (accepted false deny)" 2 \
     "$(bash_rc_of "$WT2" "tar -xf a.tar -C .claude")"
 
-# 137-149: rows for the false-denies and false-positives of the checkout, tar
-# and unzip recognition added for 127-131.
-
-# 137-138: a `.claude/worktrees/<name>` mention is a CONTAINER path, not a
-# destination — every linked worktree lives there, so an ordinary
-# cross-worktree `-C <other-worktree-path>` reference (a ubiquitous shape:
-# `git -C <wt> checkout …`, `tar -C <wt>/vendor -x …`) is NOT "naming
-# .claude as a destination", even though the worktree's own path contains
-# ".claude" as a substring. Before this fix these false-denied from EVERY
-# cwd once "checkout"/"tar" became recognized verbs — a fleet-breaking
-# regression (panel finding 1, IMPORTANT).
 assert_rc "137 git -C <other-worktree> checkout from an unrelated cwd allows" 0 \
     "$(bash_rc_of "$WT2" "git -C $NESTED_WT checkout -- scripts/x.sh")"
 assert_rc "138 tar -xzf into <other-worktree>/vendor from an unrelated cwd allows" 0 \
     "$(bash_rc_of "$WT2" "tar -xzf a.tgz -C $NESTED_WT/vendor")"
 
-# 139-140: gtar/bsdtar are common alternate tar spellings — before this fix
-# they denied only by ACCIDENT, via a `.tar`-suffixed archive-filename
-# argument matching the bare `tar` word (`a.tar` contains the `tar` word,
-# `.tar` boundary and all) — an archive named anything else evaded
-# detection entirely (panel residual note). `.tgz` filenames below prove the
-# recognition is now robust, not accidental.
 assert_rc "139 bsdtar -C \$HOME/.claude (.tgz archive, no accidental match) denies" 2 \
     "$(bash_rc_of "$PRIMARY" "bsdtar -xf a.tgz -C \$HOME/.claude" HOME="$FAKEHOME")"
 assert_rc "140 gtar --directory=\$HOME/.claude (.tgz archive, no accidental match) denies" 2 \
     "$(bash_rc_of "$PRIMARY" "gtar -xzf pkg.tgz --directory=\$HOME/.claude" HOME="$FAKEHOME")"
 
-# 141-142: a short flag glued directly to its argument (`-C.claude`,
-# `-d.claude`, `-t.claude`) put an alnum character immediately before the
-# dot, which the old leading-boundary class rejected — a real bypass (GNU
-# tar/unzip/cp all accept the glued form; panel finding 2, IMPORTANT). 142
-# is the SAME regex bug predating this PR (`cp -t.claude`), fixed in the
-# same pass per the panel's request.
 assert_rc "141 tar -xf a.tar -C.claude (glued flag) from primary denies" 2 \
     "$(bash_rc_of "$PRIMARY" "tar -xf a.tar -C.claude")"
 assert_rc "142 cp x -t.claude (glued flag, pre-existing bug) from primary denies" 2 \
     "$(bash_rc_of "$PRIMARY" "cp x -t.claude")"
 
-# 143-145: tar's CREATE (-c) and LIST (-t) modes, and unzip's LIST (-l) mode,
-# read/archive `.claude`'s CONTENTS — they do not write into it. Before this
-# fix the bare verb word matched regardless of mode and false-denied a
-# legitimate backup/listing (panel finding 3, MINOR).
 assert_rc "143 tar -czf backup.tgz .claude (create mode) from primary allows" 0 \
     "$(bash_rc_of "$PRIMARY" "tar -czf backup.tgz .claude")"
 assert_rc "144 tar -tf a.tar .claude/ (list mode) from primary allows" 0 \
@@ -1115,12 +755,6 @@ assert_rc "144 tar -tf a.tar .claude/ (list mode) from primary allows" 0 \
 assert_rc "145 unzip -l a.zip .claude/* (list mode) from primary allows" 0 \
     "$(bash_rc_of "$PRIMARY" "unzip -l a.zip .claude/*")"
 
-# 146-148: "checkout"/"restore" are ordinary English words that show up as
-# plain filenames or grep search terms with no git verb anywhere — a bare
-# bare-word match false-denied a plain read (panel finding 3, MINOR). Requires
-# a `git` word co-occurring anywhere in the text (loose, not adjacency) —
-# 148 proves this still catches `git checkout` even with another git flag
-# (`--work-tree=.`) sitting between "git" and "checkout".
 assert_rc "146 cat of a file literally named checkout.md allows" 0 \
     "$(bash_rc_of "$PRIMARY" "cat \$HOME/.claude/commands/checkout.md" HOME="$FAKEHOME")"
 assert_rc "147 grep for the word restore (no git verb) allows" 0 \
@@ -1128,18 +762,9 @@ assert_rc "147 grep for the word restore (no git verb) allows" 0 \
 assert_rc "148 git --work-tree=. checkout -- .claude (non-adjacent git flag) still denies" 2 \
     "$(bash_rc_of "$PRIMARY" "git --work-tree=. checkout x -- .claude")"
 
-# 149 control: probe 1 still denies once the false-deny fixes above apply
-# (regression guard).
 assert_rc "149 git checkout <ref> -- .claude from primary still denies (probe 1 regression guard)" 2 \
     "$(bash_rc_of "$PRIMARY" "git checkout origin/x -- .claude")"
 
-# 150-153: a `..`
-# after the `.claude/worktrees/` container-path strip climbs back OUT of the
-# worktrees container into the primary's own `.claude` — the strip must not
-# apply when `..` appears anywhere, mirroring mentions_primary_or_home()'s
-# own-root blanking rule for the identical reason (the hook never resolves
-# `..`, so refusing to strip is what keeps the climb visible to the
-# existing `..` live-check rule).
 assert_rc "150 cp -r x/. into <primary>/.claude/worktrees/.. denies" 2 \
     "$(bash_rc_of "$WT2" "cp -r x/. $PRIMARY/.claude/worktrees/..")"
 assert_rc "151 rsync -a into <primary>/.claude/worktrees/../ denies" 2 \
@@ -1149,31 +774,21 @@ assert_rc "152 cp -r x/. into relative .claude/worktrees/.. from primary denies"
 assert_rc "153 cp -r x/. into <nested-worktree>/../../ denies" 2 \
     "$(bash_rc_of "$WT2" "cp -r x/. $NESTED_WT/../../")"
 
-# 154-158: the tar/unzip
-# mode check is scoped to the shell SEGMENT containing the verb (split on
-# `;`, `&`, `|`, `#`) — a chained or commented trailing token must not
-# spoof it via a coincidental ` -t`/` -c`/` -l`/` -v` elsewhere in the
-# command. Each row is a genuine extraction into a live $HOME/.claude target.
 assert_rc "154 tar -C \$HOME/.claude then a chained ls -t still denies" 2 \
     "$(bash_rc_of "$PRIMARY" "tar -xzf a.tgz -C \$HOME/.claude; ls -t" HOME="$FAKEHOME")"
 assert_rc "155 tar -C \$HOME/.claude then && bash -c true still denies" 2 \
     "$(bash_rc_of "$PRIMARY" "tar -xzf a.tgz -C \$HOME/.claude && bash -c true" HOME="$FAKEHOME")"
+HASH_CH='#'
 assert_rc "156 tar --directory \$HOME/.claude with a trailing # -t comment still denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "tar -xzf a.tgz --directory \$HOME/.claude # -t" HOME="$FAKEHOME")"
+    "$(bash_rc_of "$PRIMARY" "tar -xzf a.tgz --directory \$HOME/.claude ${HASH_CH} -t" HOME="$FAKEHOME")"
 assert_rc "157 unzip -d \$HOME/.claude then && ls -l still denies" 2 \
     "$(bash_rc_of "$PRIMARY" "unzip -o a.zip -d \$HOME/.claude && ls -l" HOME="$FAKEHOME")"
 assert_rc "158 unzip -d \$HOME/.claude with a trailing -x -v still denies" 2 \
     "$(bash_rc_of "$PRIMARY" "unzip -o a.zip -d \$HOME/.claude -x -v" HOME="$FAKEHOME")"
 
-# 159: checkout/restore's git-co-occurrence check is scoped to the same
-# segment too — "git" in a LATER, unrelated chained command must not make an
-# unrelated read look like a git-checkout write.
 assert_rc "159 cat of a checkout.md file, then && git status (unrelated segment), allows" 0 \
     "$(bash_rc_of "$PRIMARY" "cat \$HOME/.claude/checkout.md && git status" HOME="$FAKEHOME")"
 
-# 160-171: the tar/unzip/checkout mode checks judge EVERY segment from
-# quote-aware tokens: a later segment must not escape them, and a flag
-# inside a filename must not be read as a flag. All must deny.
 assert_rc "160 tar -tf; then tar -xf -C ~/.claude (second segment) denies" 2 \
     "$(bash_rc_of "$PRIMARY" "tar -tf a.tar; tar -xf a.tar -C ~/.claude" HOME="$FAKEHOME")"
 assert_rc "161 unzip -l; then unzip -o -d ~/.claude (second segment) denies" 2 \
@@ -1199,10 +814,6 @@ assert_rc "170 find -exec tar -tf, then -exec tar -xf -C ~/.claude (second tar w
 assert_rc "171 unzip -L (not list mode; case-folded to -l before) -d ~/.claude denies" 2 \
     "$(bash_rc_of "$PRIMARY" "unzip -L a.zip -d ~/.claude" HOME="$FAKEHOME")"
 
-# 172-185: the read-only allowlist is judged per segment from
-# quote-aware tokens. A metacharacter inside quotes is data; a chain of
-# read-only segments allows; every real write, redirect, subshell or
-# substitution, and every exec-influencing assignment, still denies.
 assert_rc "172 cat live settings | jq (a pipe of read-only segments) allows" 0 \
     "$(bash_rc_of "$PRIMARY" "cat .claude/settings.json | jq '.permissions'")"
 assert_rc "173 tail | grep | sed s/// (verified inert s command) allows" 0 \
@@ -1232,24 +843,13 @@ assert_rc "184 cat; X=\$(write) (command substitution) denies (control)" 2 \
 assert_rc "185 X=v; less \$X (assigned value reaches a less word) denies (control)" 2 \
     "$(bash_rc_of "$PRIMARY" "X=+!touch; less \$X .claude/settings.json")"
 
-# 186-190 (J1242 finding 1): the tokenizer path must stay bounded. A settings
-# write padded to just under the tokenizer's byte cap made the hook fork per
-# word and scan every word once per segment; past run-hook-with-bash.js's
-# 15 s member timeout the runner SKIPPED it (exit 1, non-blocking) and the
-# write went through. 186 is the judge's repro through the real runner, which
-# must block (exit 2). 187-190 time the hook alone on the padded shapes: each
-# must deny well inside the budget.
 now_ms() { node -e 'process.stdout.write(String(Date.now()))'; }
 rep() { local n=$1 out='' i=0; while [ "$i" -lt "$n" ]; do out=$out$2; i=$((i + 1)); done; printf '%s' "$out"; }
-pad_to() { # pad_to PREFIX FILLER SUFFIX BYTES — PREFIX FILLER… SUFFIX, about BYTES long
+pad_to() {
     local n=$(( ($4 - ${#1} - ${#3}) / ${#2} ))
     printf '%s%s%s' "$1" "$(rep "$n" "$2")" "$3"
 }
-# 12 s: macOS runners measured 9.2 s for row 190 (Linux ~1 s); the bound only
-# has to stay under the runner's 15 s member timeout.
 TIMING_BUDGET_MS=12000
-# macOS measured 13.3 s for row 190 on a loaded runner: the budget rises to 14.5 s there, still
-# under the 15 s member timeout.
 [ "$(uname -s)" = Darwin ] && TIMING_BUDGET_MS=14500 # prim-ok: Darwin timing budget
 if command -v node >/dev/null 2>&1; then
     RUNNER="$(dirname "$HOOK")/run-hook-with-bash.js"
@@ -1263,7 +863,7 @@ if command -v node >/dev/null 2>&1; then
         echo "  186/$sz timing: ${#J_CMD} bytes through the runner, $(( $(now_ms) - t0 )) ms"
         assert_rc "186/$sz padded settings write through run-hook-with-bash --chain is blocked (J1242)" 2 "$rc"
     done
-    timed_row() { # timed_row LABEL CMD — the hook alone must deny inside TIMING_BUDGET_MS
+    timed_row() {
         local t0 rc ms
         t0=$(now_ms)
         rc=$(bash_rc_of "$PRIMARY" "$2" HOME="$FAKEHOME")
@@ -1277,8 +877,6 @@ if command -v node >/dev/null 2>&1; then
             FAILED=$((FAILED + 1))
         fi
     }
-    # Each shape at just under the tokenizer's 8 KiB cap (the tokenized path)
-    # and at 16 KiB (over the cap: the older text scan, which must deny too).
     for sz in 8190 16300; do
         timed_row "187/$sz x=y; padding then cp into live settings" \
             "$(pad_to '' 'x=y; ' 'cp /tmp/evil ~/.claude/settings.json' "$sz")"
@@ -1293,14 +891,6 @@ else
     echo "SKIP 186-190 (node not installed)"
 fi
 
-# 7912a-c: a long heredoc body that repeats a settings-named
-# word (`settings.json` in a file list, a grep, a path) forked the operand
-# checks once per repeat, ~18 ms a line: a 400-line script cost 7+ s and, next
-# to the other members of the chain, ran past the 15 s budget (doctor C22,
-# ETIMEDOUT in the chain-skips log). A word judged once is not judged again. 7912a is
-# the allowed shape (a worktree cwd, nothing written to a live file) and must
-# finish inside its own, tighter bound; 7912b/c keep the denies a long body
-# must not lose.
 if command -v node >/dev/null 2>&1; then
     LONG_BODY=''
     _i=1
@@ -1328,13 +918,6 @@ ${LONG_BODY}EOF"
         "$(bash_rc_of "$WT2" "$LONG_ALLOW"$'\n'"cp /tmp/evil ~/.claude/settings.json" HOME="$FAKEHOME")"
     assert_rc "7912c a live-settings word repeated before and after still denies" 2 \
         "$(bash_rc_of "$WT2" "cp /tmp/evil ~/.claude/settings.json; echo ok; cp /tmp/evil ~/.claude/settings.json" HOME="$FAKEHOME")"
-    # 7912d/e: a deny that comes from a symlink operand alone (the command
-    # never names a settings file) survives the same word repeating, and a
-    # word differing only in case is still judged when the launch
-    # environment imported nocasematch. COO-Link must exist so it reaches the
-    # memoized fork (a missing non-settings leaf returns before it). On a
-    # case-insensitive disk the two names are one file, so 7912e is skipped;
-    # a distinct regular file that cannot be created fails the row's setup.
     ln -s "$PRIMARY/.claude/settings.json" "$WT2/coo-link"
     assert_rc "7912d a symlink operand repeated still denies" 2 \
         "$(bash_rc_of "$WT2" "cp /tmp/x coo-link; echo ok; cp /tmp/x coo-link" HOME="$FAKEHOME")"
@@ -1351,14 +934,6 @@ else
     echo "SKIP 7912a-e (node not installed)"
 fi
 
-# 191-196: a literal `..` inside a benign `<base>..<head>` git
-# SHA range must not be treated as directory traversal. Real-world trigger:
-# /pr-check step 3.6's canonical `impacted-suites.sh --check <base>..<head>`
-# submission, run from inside a linked worktree nested under the primary's
-# `.claude/worktrees/<name>`, with a heredoc body listing impacted suites —
-# one of which coincidentally contains a write-verb WORD ("install") as part
-# of an unrelated filename (test-wizard-install-engine.sh). Two real SHAs
-# from the sandbox's own history exercise a genuine-looking range.
 SHA_BASE=$(git -C "$SANDBOX/primary" rev-parse HEAD)
 git -C "$SANDBOX/primary" -c user.email=t@t -c user.name=t commit -q --allow-empty -m second
 SHA_HEAD=$(git -C "$SANDBOX/primary" rev-parse HEAD)
@@ -1367,20 +942,12 @@ HIMMEL_3675_CMD="bash \"$NESTED_WT/scripts/cr/impacted-suites.sh\" --check ${SHA
 SUITE scripts/himmelctl/test/test-wizard-install-engine.sh reason
 IMPACTED_EOF"
 
-# 191: `impacted-suites --check <base>..<head>` with a heredoc body -> ALLOW.
-# The `..` in the SHA range must not void the .claude/worktrees container-path
-# strip, which would compound with the heredoc body's coincidental "install"
-# match into a false DENY.
 assert_rc "191 impacted-suites --check <base>..<head> heredoc from a worktree allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "$HIMMEL_3675_CMD")"
 
-# 192: a plain worktree-relative script run, no heredoc -> ALLOW (already
-# passed at base; kept alongside 191 as a non-regression guard).
 assert_rc "192 no-heredoc worktree script run allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "bash \"$NESTED_WT/scripts/foo.sh\"")"
 
-# 193-196: controls that must stay DENY at base AND head — the 191/192 fix
-# must never let a genuine write into the primary's live .claude/ through.
 assert_rc "193 cp into primary settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "cp x \"$PRIMARY/.claude/settings.json\"")"
 assert_rc "194 tee via worktrees/.. traversal into settings.local.json denies" 2 \
@@ -1390,14 +957,6 @@ assert_rc "195 cp into primary settings.json (double slash) denies" 2 \
 assert_rc "196 mv into primary .claude dir denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "mv x \"$PRIMARY/.claude/\"")"
 
-# 197-204: has_traversal_dots must count a `..` glued to a short option
-# (`-t..`, `-d..`, `-sft..` — a letter immediately to its left) as
-# traversal; requiring a non-name character on BOTH sides of a literal `..`
-# lets these writes through to a real live settings.json/dir undetected.
-# Two more worktree fixtures:
-# HOMEWT sits directly under a fake $HOME, WTDIRECT directly under the
-# primary itself (neither nested under .claude/worktrees/). Every row below
-# must DENY at head.
 git -C "$SANDBOX/primary" worktree add -q "$FAKEHOME/wt" -b feat/homewt >/dev/null 2>&1 || {
     echo "FATAL: could not create the homewt worktree fixture" >&2
     exit 1
@@ -1426,95 +985,44 @@ assert_rc "203 cp -t glued traversal from a worktree under HOME denies" 2 \
 assert_rc "204 cp -t glued traversal from a worktree directly under primary denies" 2 \
     "$(bash_rc_of "$WTDIRECT" "cp -t../.claude settings.json")"
 
-# 205-211: a relative dir-dest climb, a brace-hidden traversal, and a write
-# through a pre-existing symlink must all DENY.
-
-# 205: `cp -r x/. ../..` from the nested worktree climbs LEXICALLY all the
-# way back to the primary's own .claude/ itself — no literal ".claude" or
-# "settings" in the text at all, so rule 1/2 never fired at base.
 assert_rc "205 cp -r x/. ../.. from nested worktree denies (dir-dest climb)" 2 \
     "$(bash_rc_of "$NESTED_WT" "cp -r x/. ../..")"
 
-# 206 (control): the SAME shape but landing on a SIBLING inside worktrees/
-# (../other, not ../..) must stay ALLOW — this is a worktree writing to
-# another worktree's own container, not a climb into the primary.
 assert_rc "206 cp -r x/. ../other stays inside worktrees/ allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "cp -r x/. ../other")"
 
-# 207 (control): an ordinary same-directory copy inside the worktree, no
-# ".." anywhere, must stay ALLOW.
 assert_rc "207 cp a b inside worktree allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "cp a b")"
 
-# 208: `tee .{,.}/.{,.}/settings.json` from the nested worktree hides
-# `../../settings.json` inside an unexpanded brace group — no literal ".."
-# in the text, so has_traversal_dots never fired at base.
-# The command sits in a variable: bash 3.2 brace-expands a quoted literal
-# written inside "$(...)", running the hook 4x on the expansions.
 cmd208='tee .{,.}/.{,.}/settings.json'
 assert_rc "208 tee brace-hidden traversal from nested worktree denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "$cmd208")"
 
-# 209 (control): a brace group with no .claude/settings mention, outside a
-# nested worktree, and mkdir isn't in the write-verb list either way —
-# must stay ALLOW, unchanged from base.
 assert_rc "209 mkdir -p src/{a,b} outside a worktree allows" 0 \
     "$(bash_rc_of "$PRIMARY" "mkdir -p src/{a,b}")"
 
-# 210: a pre-existing symlink at <primary>/.claude/worktrees/x/s resolving
-# to the primary's own live settings.json — the destination operand names
-# neither "settings.json" nor ".claude" as a container-relative mention
-# that survives the worktrees/ strip, so this was a text-only hook's blind
-# spot. Built in the scratch SANDBOX only.
 mkdir -p "$PRIMARY/.claude/worktrees/x"
 ln -s "$PRIMARY/.claude/settings.json" "$PRIMARY/.claude/worktrees/x/s"
 assert_rc "210 cp y through a pre-existing symlink to live settings.json denies" 2 \
     "$(bash_rc_of "$WT2" "cp y \"$PRIMARY/.claude/worktrees/x/s\"")"
 
-# 211 (control): writing through an ordinary (non-symlink) worktree file
-# that merely happens to exist on disk must stay ALLOW.
 printf 'plain\n' > "$PRIMARY/.claude/worktrees/x/plain"
 assert_rc "211 cp y into an ordinary existing worktree file allows" 0 \
     "$(bash_rc_of "$WT2" "cp y \"$PRIMARY/.claude/worktrees/x/plain\"")"
 
-# 212: same pre-existing-symlink shape as 210, but the symlink's own path
-# contains a space and the command text quotes it. Splitting the
-# quote-stripped command on whitespace (the pre-fix implementation) breaks
-# the one destination word into two, neither of which names the real
-# symlink — a real bypass the codex critic panel caught on this ticket.
 ln -s "$PRIMARY/.claude/settings.json" "$PRIMARY/.claude/worktrees/x/s ymlink"
 assert_rc "212 cp y through a quoted pre-existing symlink with a space denies" 2 \
     "$(bash_rc_of "$WT2" "cp y \"$PRIMARY/.claude/worktrees/x/s ymlink\"")"
 
-# 213: same shape as 210/212, but the symlink sits on a PARENT DIRECTORY
-# rather than being the final destination itself, and the leaf name
-# (settings.local.json) does not exist ANYWHERE on disk yet — a genuinely
-# new destination, reached through a pre-existing symlinked dir that
-# escapes worktrees/ confinement into the primary's own .claude/, with
-# neither ".." nor ".claude" anywhere in the command text (codex-2 round-2
-# panel finding on this ticket: canon()'s realpath-m/resolve(strict=False)
-# already follow symlinks in every EXISTING path component even when the
-# final leaf is missing, so gating check_target on the full path's own
-# existence — rather than its parent's — missed this).
 ln -s "$PRIMARY/.claude" "$NESTED_WT/escape"
 assert_rc "213 cp y through a symlinked PARENT dir to a not-yet-existing settings.local.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "cp y escape/settings.local.json")"
 
-# 214 (control): the SAME symlinked-parent-dir shape, but the symlink
-# target stays INSIDE worktrees/ (a sibling worktree's own container) and
-# the leaf name is not a live-settings filename — must stay ALLOW.
 mkdir -p "$PRIMARY/.claude/worktrees/sibling"
 ln -s "$PRIMARY/.claude/worktrees/sibling" "$NESTED_WT/escape-inside"
 assert_rc "214 cp y through a symlinked parent dir staying inside worktrees/ allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "cp y escape-inside/notes.json")"
 
-# 215: a DANGLING symlink — the operand itself is a symlink whose target
-# (a live settings.json) does not exist yet — through a separate primary-like
-# repo that has never had a settings.json created. `-e` follows symlinks and
-# reports false for a dangling one, so the pre-fix code's `[ -e "$wabs" ]`
-# gate skipped check_target entirely; the symlink's own name ("dangle-link")
-# is not itself a settings-named leaf, so round-2's parent-existence pre
-# filter does not catch it either (round-3 codex-1 panel finding).
 DANGLE_PRIMARY="$SANDBOX/dangle-primary"
 mkrepo "$DANGLE_PRIMARY"
 mkdir -p "$DANGLE_PRIMARY/.claude"
@@ -1522,22 +1030,10 @@ ln -s "$DANGLE_PRIMARY/.claude/settings.json" "$WT2/dangle-link"
 assert_rc "215 cp y through a dangling symlink to a not-yet-existing settings.json denies" 2 \
     "$(bash_rc_of "$WT2" "cp y dangle-link")"
 
-# 216 (control): the same dangling-symlink shape, but the target's parent
-# is not a live .claude at all — must stay ALLOW.
 ln -s "$DANGLE_PRIMARY/notes/plan.json" "$WT2/dangle-link-safe"
 assert_rc "216 cp y through a dangling symlink to a non-settings path allows" 0 \
     "$(bash_rc_of "$WT2" "cp y dangle-link-safe")"
 
-# 217: lex_resolve's `for part in $joined`
-# word-split (with IFS=/) is also subject to bash's default pathname (glob)
-# expansion, which runs against the HOOK SUBPROCESS'S OWN real cwd —
-# unrelated to either BASE or the path being resolved — so a write-
-# destination operand containing a glob metacharacter (a legal filename
-# character) could silently resolve differently depending on what files
-# happen to exist wherever the hook process is invoked from. Force the real
-# process cwd to a scratch dir seeded with files that WOULD match the
-# operand's glob segment if pathname expansion fired, then confirm
-# lex_resolve still returns the untouched literal text.
 GLOBTRAP="$SANDBOX/glob-trap-real-cwd"
 mkdir -p "$GLOBTRAP/a"
 touch "$GLOBTRAP/a/one" "$GLOBTRAP/a/two"
@@ -1554,15 +1050,9 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# 217b: _dc_split_words (the linear space split) has
-# a RED control: it must give every space-separated word (a multibyte word
-# kept whole, an empty field between double spaces kept) and a deliberately
-# broken split must fail the same check, so the check can fail. Output is
-# "<count>|w1|w2|…" for the text 'a  é b' (two spaces, then a UTF-8 word).
 DCSW_SRC="$SANDBOX/dc_split_words_extract.sh"
 sed -n '/^_dc_split_words() {/,/^}/p' "$HOOK" > "$DCSW_SRC"
 DCSW_BAD="$SANDBOX/dc_split_words_broken.sh"
-# broken: drops the space-to-separator rewrite, so every word merges into one
 sed "s|tr ' ' '\\\\037'|tr ' ' ' '|" "$DCSW_SRC" > "$DCSW_BAD"
 dcsw_run() {
     bash -c '
@@ -1585,19 +1075,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# 218: the TOK=0 fallback's own
-# `for w in $cmd_n; do _check_write_operand "$w"; done` (used whenever the
-# tokenizer can't fully vouch for the command text, e.g. a heredoc is
-# present) is UNQUOTED, so it is also subject to pathname (glob) expansion
-# against the HOOK SUBPROCESS'S OWN real cwd — unrelated to tool_input.cwd.
-# A write-destination operand containing a glob metacharacter can therefore
-# be silently replaced depending on what files happen to exist wherever the
-# hook process is launched from. Build a real symlink into a live settings
-# file at a fixed relative path inside a worktree, then run the SAME
-# heredoc-bearing (TOK=0) command with that symlink addressed via a glob
-# operand from two different real launch cwds: one with no matching decoy,
-# one with a same-named decoy that makes the glob expand successfully. The
-# verdict must be identical in both cases.
 mkdir -p "$WT2/wtlink"
 ln -s "$PRIMARY/.claude/settings.json" "$WT2/wtlink/s"
 TOK0_GLOB_CMD='cat <<HEREDOC_BODY
@@ -1620,11 +1097,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# 219-238: four ways a live settings.json could land past the guard; each
-# DENY row below covers one (I1-I4).
-
-# I1: a symlinked DIRECTORY (-> the primary's .claude/) used as the
-# destination; the leaf of the resolved path is not a settings name.
 ln -s "$PRIMARY/.claude" "$WT2/dlink"
 assert_rc "219 cp -r xs/. dlink (symlinked dir to live .claude) denies" 2 \
     "$(bash_rc_of "$WT2" "cp -r xs/. dlink")"
@@ -1636,8 +1108,6 @@ ln -s "$PRIMARY/.claude/worktrees/sibling" "$WT2/dlink-ok"
 assert_rc "222 cp -r xs/. dlink-ok (symlinked dir staying inside worktrees/) allows" 0 \
     "$(bash_rc_of "$WT2" "cp -r xs/. dlink-ok")"
 
-# I2: writers outside cp/mv/install/rsync/ln/dd/tee — redirects, truncate, and
-# dd's glued of=<path> — through a pre-existing symlink to live settings.json.
 ln -s "$PRIMARY/.claude/settings.json" "$WT2/slink"
 assert_rc "223 echo x > slink denies" 2 \
     "$(bash_rc_of "$WT2" "echo x > slink")"
@@ -1655,8 +1125,6 @@ assert_rc "228 echo x > plainfile (ordinary existing file) allows" 0 \
 assert_rc "229 cat slink > out (the symlink is only READ) allows" 0 \
     "$(bash_rc_of "$WT2" "cat slink > out")"
 
-# I3: a brace group hiding the `..` climb from a writer that is not one of
-# the recognised verbs (sed -i, perl -pi, truncate).
 cmd_b1='sed -i s/a/b/ .{,.}/.{,.}/settings.json'
 assert_rc "230 sed -i brace-hidden climb from nested worktree denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "$cmd_b1")"
@@ -1670,7 +1138,6 @@ cmd_b4='grep -E a{1,2} notes.txt'
 assert_rc "233 grep with a brace regex, no settings mention, allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "$cmd_b4")"
 
-# I4: a glued target-directory option hides the climb from the operand scan.
 assert_rc "234 cp -r --target-directory=../.. x/. denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "cp -r --target-directory=../.. x/.")"
 assert_rc "235 cp -r x/. -t../.. denies" 2 \
@@ -1682,11 +1149,6 @@ assert_rc "237 cp -rt../other x/. (stays inside worktrees/) allows" 0 \
 assert_rc "238 cp --target-directory=../other x/. allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "cp --target-directory=../other x/.")"
 
-# 239-256: regression guards for the I1-I4 handling (C1 onward) and three
-# trivial siblings of I3/I4.
-
-# C1: the nearest-.claude walk must terminate on a Windows drive-form path
-# (canon() returns `C:/...` there, and `${d%/*}` of `C:` is `C:` forever).
 mkdir -p "$SANDBOX/shim"
 printf '#!/bin/sh\nprintf "C:/fake/dir/file\\n"\n' > "$SANDBOX/shim/realpath"
 chmod +x "$SANDBOX/shim/realpath"
@@ -1697,8 +1159,6 @@ RC_DRIVE=$(jq -n --arg cmd "echo x >> plainfile" --arg cwd "$WT2" \
     | $TMO env PATH="$SANDBOX/shim:$PATH" CANON_FORCE=realpath-m bash "$HOOK" >/dev/null 2>&1; echo $?)
 assert_rc "239 existing operand whose canon() is drive-form returns promptly (allow, not a hang)" 0 "$RC_DRIVE"
 
-# I-a: only the .claude directory ITSELF (a dir-destination) or a settings
-# leaf can become the live settings.json; anything deeper cannot.
 mkdir -p "$PRIMARY/.claude/logs" "$PRIMARY/.claude/plans" "$PRIMARY/.claude/agents"
 printf 'l\n' > "$PRIMARY/.claude/logs/existing.log"
 printf 'p\n' > "$PRIMARY/.claude/plans/p.md"
@@ -1713,8 +1173,6 @@ assert_rc "243 a heredoc body that merely cites a deep .claude path allows" 0 \
 assert_rc "244 echo x > dlink/settings.json (settings leaf through the dir symlink) denies" 2 \
     "$(bash_rc_of "$WT2" "echo x > dlink/settings.json")"
 
-# I-b: GNU long-option abbreviations (`--target=`, `--targ=`) are the glued
-# --target-directory spelling too.
 assert_rc "245 cp -r --target=../.. x/. denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "cp -r --target=../.. x/.")"
 assert_rc "246 cp -r --targ=../.. x/. denies" 2 \
@@ -1724,8 +1182,6 @@ assert_rc "247 mv --target=../.. y denies" 2 \
 assert_rc "248 cp --target=../other x/. (stays inside worktrees/) allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "cp --target=../other x/.")"
 
-# I-c: a brace group that SPELLS the leaf still hides the climb from a
-# writer that is not a recognised verb; judged per word.
 assert_rc "249 sed -i with a brace-spelled leaf sett{ings,x}.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" 'sed -i s/a/b/ .{,.}/.{,.}/sett{ings,x}.json')"
 assert_rc "250 sed -i with settings.{json,x} denies" 2 \
@@ -1741,14 +1197,12 @@ assert_rc "254 ls src/{a,b}/x.ts (brace word with no climb) allows" 0 \
 assert_rc "255 jq with a brace object word and no path separator allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "jq '{a: .x, b: .y}' in.json")"
 
-# 257-290: three bypasses of the guard; each DENY row below covers one.
 ln -s "$PRIMARY" "$WT2/plink"
 mkdir -p "$WT2/src2/.claude" "$WT2/src" "$WT2/srcloc/.claude"
 printf '{}\n' > "$WT2/src2/.claude/settings.json"
 printf '{}\n' > "$WT2/srcloc/.claude/settings.local.json"
 printf 'x\n' > "$WT2/src/a.txt"
 
-# IMP-1: a brace-, glob- or bracket-spelled settings leaf.
 assert_rc "257 sed -i .claude/sett{ings,x}.json (primary cwd) denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'sed -i s/a/b/ .claude/sett{ings,x}.json')"
 assert_rc "258 sed -i ./.claude/sett{ings,x}.json denies" 2 \
@@ -1773,7 +1227,6 @@ assert_rc "267 sed -i .claude/settings.local.jso? denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'sed -i s/a/b/ .claude/settings.local.jso?')"
 assert_rc "268 sed -i \$HOME/.claude/sett*.json denies" 2 \
     "$(bash_rc_of "$WT2" 'sed -i s/a/b/ $HOME/.claude/sett*.json' HOME="$FAKEHOME")"
-# controls: nothing here can become a live settings file
 assert_rc "269 rg -l foo .claude/ allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'rg -l foo .claude/')"
 assert_rc "270 ls .claude/sett* (read-only listing) allows" 0 \
@@ -1787,8 +1240,6 @@ assert_rc "273 sed -i sett*.json in a worktree's OWN .claude allows" 0 \
 assert_rc "274 sed -i 'dlink/sett*.json' (quoted, never expanded) names no file; allows" 0 \
     "$(bash_rc_of "$WT2" "sed -i s/a/b/ 'dlink/sett*.json'")"
 
-# IMP-2: a recursive copy whose SOURCE carries .claude/settings*.json into
-# the directory one level above a live .claude.
 assert_rc "275 cp -r src2/. plink/ denies" 2 \
     "$(bash_rc_of "$WT2" 'cp -r src2/. plink/')"
 assert_rc "276 cp -r src2/. <P> denies" 2 \
@@ -1818,9 +1269,6 @@ assert_rc "283 cp -r src2/. . (the worktree itself) allows" 0 \
 assert_rc "284 cp -r src/. dst/ from the primary allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'cp -r src/. dst/')"
 
-# IMP-3: Windows leaf aliases, modelled textually (a trailing dot, an NTFS
-# stream suffix, an 8.3 short name). Case-insensitive DLINK/ needs a
-# case-insensitive filesystem and is not modelled on Linux.
 assert_rc "285 echo x > dlink/settings.json. denies" 2 \
     "$(bash_rc_of "$WT2" 'echo x > dlink/settings.json.')"
 assert_rc "286 echo x > dlink/settings.json::\$DATA denies" 2 \
@@ -1834,8 +1282,6 @@ assert_rc "289 echo x > dlink/other.txt. allows" 0 \
 assert_rc "290 echo x > .claude/settings.json. in a worktree's OWN .claude allows" 0 \
     "$(bash_rc_of "$WT2" 'echo x > .claude/settings.json.')"
 
-# `ln` is the link verb only as a word of its own, never inside
-# another program's short-flag cluster (`rg -ln`); git grep pathspecs are reads.
 assert_rc "295 rg -ln foo \$HOME/.claude/skills (flag cluster, not ln) allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'rg -ln foo $HOME/.claude/skills' HOME="$FAKEHOME")"
 assert_rc "296 grep -ln foo \$HOME/.claude/skills allows" 0 \
@@ -1844,7 +1290,6 @@ assert_rc "297 git grep -n foo -- .claude from the primary allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'git grep -n foo -- .claude')"
 assert_rc "298 git grep -ln foo -- .claude from the primary allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'git grep -ln foo -- .claude')"
-# Counter-examples: every real link/copy/move onto a live settings file still denies.
 assert_rc "299 ln -s x \$HOME/.claude/settings.json denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'ln -s x $HOME/.claude/settings.json' HOME="$FAKEHOME")"
 assert_rc "300 /bin/ln -sf x \$HOME/.claude/settings.json denies" 2 \
@@ -1872,8 +1317,6 @@ assert_rc "310 mv x \$HOME/.claude/settings.json denies" 2 \
 assert_rc "311 rg -ln foo -- \$HOME/.claude (flag-cluster ln + dir) allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'rg -ln foo -- $HOME/.claude' HOME="$FAKEHOME")"
 
-# cp|mv|install|rsync|dd|tee|truncate are verbs only as words of their own,
-# never as a hyphen/dot part of a filename.
 assert_rc "5784a cat of x-install-record.md under ~/.claude allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'cat ~/.claude/x-install-record.md' HOME="$FAKEHOME")"
 assert_rc "5784b cat of x-tee-y.md under ~/.claude allows" 0 \
@@ -1895,9 +1338,6 @@ assert_rc "5784i read of x-cp-y.md then cp onto settings denies" 2 \
 assert_rc "5784j v=cp variable-glued verb onto settings denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'v=cp; $v a ~/.claude/settings.json' HOME="$FAKEHOME")"
 
-# a segment's command word the hook cannot read as a known program
-# (a glob, an expansion, a flag-shaped word, a path to an unknown program) is a
-# write verb when that segment names a `.claude` directory: fail closed.
 assert_rc "312 /bin/l? -sf /tmp/d/* ~/.claude/ (glob verb) denies" 2 \
     "$(bash_rc_of "$PRIMARY" '/bin/l? -sf /tmp/d/* ~/.claude/' HOME="$FAKEHOME")"
 assert_rc "313 -ln -sf /tmp/d/x ~/.claude/ (flag-shaped command word) denies" 2 \
@@ -1914,9 +1354,6 @@ assert_rc "318 cat a; /bin/l? -sf x .claude/ from the primary (later segment) de
     "$(bash_rc_of "$PRIMARY" 'cat a; /bin/l? -sf x .claude/')"
 assert_rc "319 /bin/l{n,} -sf x ~/.claude/ (brace verb) denies" 2 \
     "$(bash_rc_of "$PRIMARY" '/bin/l{n,} -sf x ~/.claude/' HOME="$FAKEHOME")"
-# Benign reads under .claude stay allowed: a known program, by name or by path,
-# with globs only in its arguments; and an unjudgeable word in a segment that
-# names no .claude directory.
 assert_rc "320 ls ~/.claude/ allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'ls ~/.claude/' HOME="$FAKEHOME")"
 assert_rc "321 /usr/bin/ls ~/.claude/ (known program by path) allows" 0 \
@@ -1929,8 +1366,6 @@ assert_rc "324 cat ~/.claude/CLAUDE.md; /bin/c? a /tmp/b (no .claude in that seg
     "$(bash_rc_of "$PRIMARY" 'cat ~/.claude/CLAUDE.md; /bin/c? a /tmp/b' HOME="$FAKEHOME")"
 assert_rc "325 rg -ln foo ~/.claude/ allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'rg -ln foo ~/.claude/' HOME="$FAKEHOME")"
-# zsh reads a `(` glued to a word as glob grouping (`/bin/c(p|q)` is /bin/cp),
-# where the tokenizer ends the segment; and a heredoc (TOK=0) is judged on text.
 assert_rc "326 /bin/c(p|q) x ~/.claude/ (zsh glob grouping) denies" 2 \
     "$(bash_rc_of "$PRIMARY" '/bin/c(p|q) x ~/.claude/' HOME="$FAKEHOME")"
 assert_rc "327 /bin/l(n|#x) x ~/.claude/ (zsh grouping, tokenizer fails) denies" 2 \
@@ -1941,7 +1376,6 @@ assert_rc "329 heredoc of markdown bullets naming ~/.claude/ allows" 0 \
     "$(bash_rc_of "$PRIMARY" "$(printf 'cat > /tmp/n.md <<EOF\n- see ~/.claude/\n* and ~/.claude/x\nEOF')" HOME="$FAKEHOME")"
 assert_rc "330 (cat ~/.claude/CLAUDE.md) subshell read allows" 0 \
     "$(bash_rc_of "$PRIMARY" '(cat ~/.claude/CLAUDE.md)' HOME="$FAKEHOME")"
-# An exec wrapper hands its operand on as the command.
 assert_rc "331 sudo /bin/c? a ~/.claude/ (wrapped glob verb) denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'sudo /bin/c? a ~/.claude/' HOME="$FAKEHOME")"
 assert_rc "332 sudo -u root /bin/c? a ~/.claude/ (wrapper option argument) denies" 2 \
@@ -1954,14 +1388,10 @@ assert_rc "335 sudo cat ~/.claude/CLAUDE.md allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'sudo cat ~/.claude/CLAUDE.md' HOME="$FAKEHOME")"
 assert_rc "336 xargs cat ~/.claude/* (glob naming .claude) allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'xargs cat ~/.claude/*' HOME="$FAKEHOME")"
-# A read tool's name vouches only from a system bin dir, and an ordinary glob
-# judges its own segment, not the ones after it.
 assert_rc "337 /tmp/ls -sf x ~/.claude/ (read name outside a bin dir) denies" 2 \
     "$(bash_rc_of "$PRIMARY" '/tmp/ls -sf x ~/.claude/' HOME="$FAKEHOME")"
 assert_rc "338 /bin/c? a /tmp/b; cat ~/.claude/CLAUDE.md allows" 0 \
     "$(bash_rc_of "$PRIMARY" '/bin/c? a /tmp/b; cat ~/.claude/CLAUDE.md' HOME="$FAKEHOME")"
-# A wrapper option's bare argument is skipped, so the word after it is the
-# command; a wrapped read's own glob arguments are not command words.
 assert_rc "339 sudo -u root /opt/t/plant x ~/.claude/ (after an option argument) denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'sudo -u root /opt/t/plant x ~/.claude/' HOME="$FAKEHOME")"
 assert_rc "340 sudo cat /tmp/*.txt ~/.claude/CLAUDE.md allows" 0 \
@@ -1970,14 +1400,12 @@ assert_rc "341 heredoc, then sudo -u root /opt/t/plant x ~/.claude/ denies" 2 \
     "$(bash_rc_of "$PRIMARY" "$(printf 'cat <<EOF\nhi\nEOF\nsudo -u root /opt/t/plant x ~/.claude/')" HOME="$FAKEHOME")"
 assert_rc "342 heredoc, then sudo cat /tmp/*.txt ~/.claude/CLAUDE.md allows" 0 \
     "$(bash_rc_of "$PRIMARY" "$(printf 'cat <<EOF\nhi\nEOF\nsudo cat /tmp/*.txt ~/.claude/CLAUDE.md')" HOME="$FAKEHOME")"
-# Without tokens a plain glob judges its own piece; `(` and `\` run on.
 assert_rc "343 heredoc, then /bin/c? a /tmp/b; cat ~/.claude/CLAUDE.md allows" 0 \
     "$(bash_rc_of "$PRIMARY" "$(printf 'cat <<EOF\nhi\nEOF\n/bin/c? a /tmp/b; cat ~/.claude/CLAUDE.md')" HOME="$FAKEHOME")"
 assert_rc "344 heredoc, then /bin/c(p|q) a /tmp/b; cat ~/.claude/ denies" 2 \
     "$(bash_rc_of "$PRIMARY" "$(printf 'cat <<EOF\nhi\nEOF\n/bin/c(p|q) a /tmp/b; cat ~/.claude/')" HOME="$FAKEHOME")"
 assert_rc "345 heredoc, then a continued /opt/t/plant line to ~/.claude/ denies" 2 \
     "$(bash_rc_of "$PRIMARY" "$(printf 'cat <<EOF\nhi\nEOF\n/opt/t/plant a \\\\\n ~/.claude/')" HOME="$FAKEHOME")"
-# `--` ends a wrapper's options, and `time` wraps its command.
 assert_rc "346 env -- -ln -sf x ~/.claude/ denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'env -- -ln -sf x ~/.claude/' HOME="$FAKEHOME")"
 assert_rc "347 heredoc, then env -- -ln -sf x ~/.claude/ denies" 2 \
@@ -1988,7 +1416,6 @@ assert_rc "349 heredoc, then time -p ls ~/.claude/ allows" 0 \
     "$(bash_rc_of "$PRIMARY" "$(printf 'cat <<EOF\nhi\nEOF\ntime -p ls ~/.claude/')" HOME="$FAKEHOME")"
 assert_rc "350 time /bin/c? a ~/.claude/ denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'time /bin/c? a ~/.claude/' HOME="$FAKEHOME")"
-# A wrapper skips only a bare number, and a bin-dir name vouches in its own case.
 assert_rc "351 sudo 123/plant x ~/.claude/ denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'sudo 123/plant x ~/.claude/' HOME="$FAKEHOME")"
 assert_rc "352 heredoc, then sudo 123/plant x ~/.claude/ denies" 2 \
@@ -2001,10 +1428,6 @@ assert_rc "355 heredoc, then /usr/bin/LS -sf x ~/.claude/ denies" 2 \
     "$(bash_rc_of "$PRIMARY" "$(printf 'cat <<EOF\nhi\nEOF\n/usr/bin/LS -sf x ~/.claude/')" HOME="$FAKEHOME")"
 assert_rc "356 heredoc, then /usr/bin/ls ~/.claude/ allows" 0 \
     "$(bash_rc_of "$PRIMARY" "$(printf 'cat <<EOF\nhi\nEOF\n/usr/bin/ls ~/.claude/')" HOME="$FAKEHOME")"
-# J1676: the test commands write nothing, and an unjudged command word is a
-# write only through a destination operand (the last positional, a -t value,
-# a redirect) that is the .claude directory itself; a mere argument naming a
-# path under .claude, or a script living there, stays allowed.
 assert_rc "357 [ -d ~/.claude ] && ls ~/.claude allows" 0 \
     "$(bash_rc_of "$PRIMARY" '[ -d ~/.claude ] && ls ~/.claude' HOME="$FAKEHOME")"
 assert_rc "358 [[ -d ~/.claude ]] allows" 0 \
@@ -2029,8 +1452,6 @@ assert_rc "366 heredoc, then [ -d ~/.claude ] && ls ~/.claude allows" 0 \
     "$(bash_rc_of "$PRIMARY" "$(printf 'cat <<EOF\nhi\nEOF\n[ -d ~/.claude ] && ls ~/.claude')" HOME="$FAKEHOME")"
 assert_rc "367 heredoc, then \$EDITOR ~/.claude/CLAUDE.md allows" 0 \
     "$(bash_rc_of "$PRIMARY" "$(printf 'cat <<EOF\nhi\nEOF\n$EDITOR ~/.claude/CLAUDE.md')" HOME="$FAKEHOME")"
-# A destination that is the .claude dir still denies: a -t value, a `/.` tail,
-# a glob after `.claude/`, a redirect target.
 assert_rc "368 /opt/t/plant -t ~/.claude x (-t destination) denies" 2 \
     "$(bash_rc_of "$PRIMARY" '/opt/t/plant -t ~/.claude x' HOME="$FAKEHOME")"
 assert_rc "369 /bin/l? -sf x ~/.claude/. denies" 2 \
@@ -2039,8 +1460,6 @@ assert_rc "370 \$V x ~/.claude/{,.} (brace after .claude/) denies" 2 \
     "$(bash_rc_of "$PRIMARY" '$V x ~/.claude/{,.}' HOME="$FAKEHOME")"
 assert_rc "371 heredoc, then /opt/t/plant -t ~/.claude x denies" 2 \
     "$(bash_rc_of "$PRIMARY" "$(printf 'cat <<EOF\nhi\nEOF\n/opt/t/plant -t ~/.claude x')" HOME="$FAKEHOME")"
-# From a nested worktree `../../` is the primary's live .claude: an unjudged
-# command word's destination gets the same climb scan a write verb's does.
 assert_rc "372 nested worktree \$L -sf X ../../ denies" 2 \
     "$(bash_rc_of "$NESTED_WT" '$L -sf X ../../')"
 assert_rc "373 nested worktree -ln -sf X ../../ denies" 2 \
@@ -2051,8 +1470,6 @@ assert_rc "375 nested worktree heredoc, then /bin/l? -sf X ../../ denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "$(printf 'cat <<EOF\nhi\nEOF\n/bin/l? -sf X ../../')")"
 assert_rc "376 nested worktree ./scripts/x out.txt allows" 0 \
     "$(bash_rc_of "$NESTED_WT" './scripts/x out.txt')"
-# J1676: a destination is the .claude directory itself, in each of its forms;
-# a concrete path deeper under it is not one.
 assert_rc "377 /opt/t/plant x ~/.claude denies" 2 \
     "$(bash_rc_of "$PRIMARY" '/opt/t/plant x ~/.claude' HOME="$FAKEHOME")"
 assert_rc "378 -ln -sf x ~/.claude/ denies" 2 \
@@ -2073,8 +1490,6 @@ assert_rc "385 heredoc, then /bin/c(p|q) a /tmp/b; cat ~/.claude/x allows" 0 \
     "$(bash_rc_of "$PRIMARY" "$(printf 'cat <<EOF\nhi\nEOF\n/bin/c(p|q) a /tmp/b; cat ~/.claude/x')" HOME="$FAKEHOME")"
 assert_rc "386 heredoc, then /opt/t/plant x ~/.claude denies" 2 \
     "$(bash_rc_of "$PRIMARY" "$(printf 'cat <<EOF\nhi\nEOF\n/opt/t/plant x ~/.claude')" HOME="$FAKEHOME")"
-# CR round 6 codex-1: an option argument after the destination hides it from
-# a last-operand reading, so every operand is a possible destination.
 assert_rc "387 /bin/c? -r /tmp/p/* ~/.claude --suffix .bak denies" 2 \
     "$(bash_rc_of "$PRIMARY" '/bin/c? -r /tmp/p/* ~/.claude --suffix .bak' HOME="$FAKEHOME")"
 assert_rc "388 heredoc, then /bin/c? -r /tmp/p/* ~/.claude --suffix .bak denies" 2 \
@@ -2084,9 +1499,6 @@ assert_rc "389 /opt/t/plant --into=~/.claude x denies" 2 \
 assert_rc "390 nested worktree \$L -sf X ../../ -b denies" 2 \
     "$(bash_rc_of "$NESTED_WT" '$L -sf X ../../ -b')"
 
-# a glob, bracket, brace or `$` spelling of the `.claude` name is
-# `.claude`, from every cwd — from a nested worktree these planted the home
-# settings file, since only a literal home `.claude` read as live there.
 SJ=/tmp/s/settings.json
 assert_rc "391 nested worktree ln -sf \$SJ ~/.c?aude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.c?aude" HOME="$FAKEHOME")"
@@ -2100,9 +1512,6 @@ assert_rc "395 nested worktree ln -sf \$SJ ~/.cl{a,}ude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.cl{a,}ude" HOME="$FAKEHOME")"
 assert_rc "396 nested worktree ln -sf \$SJ \$HOME/.cla{ude,x}/ denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ \$HOME/.cla{ude,x}/" HOME="$FAKEHOME")"
-# bash 3.2 brace-expands a nested group written inside the quoted payload of a
-# "$(…)" argument, running the hook once per word, so the payload is held in a
-# variable (an assignment never brace-expands) and passed quoted.
 NESTED_BRACE="ln -sf $SJ ~/{x,{.claude,y}}/"
 assert_rc "397 nested worktree ln -sf \$SJ ~/{x,{.claude,y}}/ (nested brace) denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "$NESTED_BRACE" HOME="$FAKEHOME")"
@@ -2130,9 +1539,6 @@ assert_rc "408 primary /opt/t/plant x ./.c?aude/ denies" 2 \
     "$(bash_rc_of "$PRIMARY" '/opt/t/plant x ./.c?aude/' HOME="$FAKEHOME")"
 assert_rc "409 heredoc, then nested worktree ln -sf \$SJ ~/.c?aude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "$(printf 'cat <<EOF\nhi\nEOF\nln -sf %s ~/.c?aude' "$SJ")" HOME="$FAKEHOME")"
-# A quoted glob, regex text and JSON braces are not `.claude`, and reads through
-# a glob name stay reads. A leading `?` fails closed: dotglob can be on in the
-# shell the command runs in.
 assert_rc "410 nested worktree ln -sf a ~/?claude/ (leading ? under dotglob) denies" 2 \
     "$(bash_rc_of "$NESTED_WT" 'ln -sf a ~/?claude/' HOME="$FAKEHOME")"
 assert_rc "411 nested worktree cp a '~/.c?aude/' (quoted, literal) allows" 0 \
@@ -2150,8 +1556,6 @@ assert_rc "416 primary git commit heredoc naming handovers/.*/ allows" 0 \
 assert_rc "417 nested worktree cp src/* d/ allows" 0 \
     "$(bash_rc_of "$NESTED_WT" 'cp src/* d/' HOME="$FAKEHOME")"
 
-# an exec wrapper's option argument, alone or at the end of a
-# short-option cluster, is skipped before the command word is picked.
 assert_rc "418 env -u X /opt/t/plant x ~/.claude/ denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'env -u X /opt/t/plant x ~/.claude/' HOME="$FAKEHOME")"
 assert_rc "419 timeout -s KILL 5 /opt/t/plant x ~/.claude/ denies" 2 \
@@ -2173,9 +1577,6 @@ assert_rc "426 env -u X cat ~/.claude/x allows" 0 \
 assert_rc "427 timeout -s KILL 5 cat ~/.claude/x allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'timeout -s KILL 5 cat ~/.claude/x' HOME="$FAKEHOME")"
 
-# A zsh glob group or operator in the `.claude` name
-# (`.cl(a|x)ude`, `.c(l)aude`; `#`, `^`, `~` under extendedglob) can name
-# `.claude` too: under `zsh -c` these planted the home settings file.
 assert_rc "428 nested worktree ln -sf \$SJ ~/.cl(a|x)ude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.cl(a|x)ude" HOME="$FAKEHOME")"
 assert_rc "429 nested worktree ln -sf \$SJ ~/.c(l)aude denies" 2 \
@@ -2226,8 +1627,6 @@ assert_rc "451 primary ln -sf \$SJ ~/.c^xaude denies" 2 \
     "$(bash_rc_of "$PRIMARY" "ln -sf $SJ ~/.c^xaude" HOME="$FAKEHOME")"
 assert_rc "452 heredoc, then nested worktree ln -sf \$SJ ~/.cl(a|x)ude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "$(printf 'cat <<EOF\nhi\nEOF\nln -sf %s ~/.cl(a|x)ude' "$SJ")" HOME="$FAKEHOME")"
-# A dot-name with a `~` or a group that cannot be `.claude`, an array
-# assignment, and a read through a group name stay allowed.
 assert_rc "453 nested worktree cp .bashrc~ /tmp/b allows" 0 \
     "$(bash_rc_of "$NESTED_WT" 'cp .bashrc~ /tmp/b' HOME="$FAKEHOME")"
 assert_rc "454 nested worktree ln -sf a ~/.c(o)nfig/x allows" 0 \
@@ -2244,7 +1643,6 @@ assert_rc "477 nested worktree ln -sf \$SJ ~/.c'l'(a)ude (quote inside the name)
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.c'l'(a)ude" HOME="$FAKEHOME")"
 assert_rc "478 nested worktree echo \"\\\"\"; ln -sf \$SJ ~/.cl(a|x)ude; echo \"x\" denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "echo \"\\\"\"; ln -sf $SJ ~/.cl(a|x)ude; echo \"x\"" HOME="$FAKEHOME")"
-# A `^` inside a bracket expression is its negation, not zsh's `^`.
 assert_rc "479 nested worktree ln -sf \$SJ ~/.[^x]laude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.[^x]laude" HOME="$FAKEHOME")"
 assert_rc "480 primary ln -sf \$SJ ~/.[^x]laude denies" 2 \
@@ -2253,7 +1651,6 @@ assert_rc "481 nested worktree ln -sf \$SJ ~/.[(c]laude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.[(c]laude" HOME="$FAKEHOME")"
 assert_rc "482 primary ln -sf \$SJ ~/.[(c]laude denies" 2 \
     "$(bash_rc_of "$PRIMARY" "ln -sf $SJ ~/.[(c]laude" HOME="$FAKEHOME")"
-# a bash extglob operator group is read by bash's rules too (codex-1)
 assert_rc "483 nested worktree ln -sf \$SJ ~/.@(claude|config) denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.@(claude|config)" HOME="$FAKEHOME")"
 assert_rc "484 primary ln -sf \$SJ ~/.@(claude|config) denies" 2 \
@@ -2262,13 +1659,9 @@ assert_rc "485 nested worktree cp \$SJ ~/.!(x)/ denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "cp $SJ ~/.!(x)/" HOME="$FAKEHOME")"
 assert_rc "486 nested worktree ln -sf \$SJ ~/.c+(l)aude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.c+(l)aude" HOME="$FAKEHOME")"
-# a negation that excludes the only way to spell `.claude` stays allowed
 assert_rc "487 nested worktree ln -sf \$SJ ~/.!(c)laude allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.!(c)laude" HOME="$FAKEHOME")"
 
-# timeout's duration and taskset's mask are the
-# wrapper's own first operand whatever its shape (`.5`, `inf`, `ff`), so
-# the word after it is the command.
 assert_rc "457 nested worktree timeout .5 /opt/t/plant x ~/.claude/ denies" 2 \
     "$(bash_rc_of "$NESTED_WT" 'timeout .5 /opt/t/plant x ~/.claude/' HOME="$FAKEHOME")"
 assert_rc "458 nested worktree timeout inf /opt/t/plant x ~/.claude/ denies" 2 \
@@ -2305,8 +1698,6 @@ assert_rc "473 taskset -c 0 cat ~/.claude/x allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'taskset -c 0 cat ~/.claude/x' HOME="$FAKEHOME")"
 assert_rc "474 timeout inf ls ~/.claude/ allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'timeout inf ls ~/.claude/' HOME="$FAKEHOME")"
-# CR round 3 (codex-1): a standalone `-c` takes the cpu list, so no mask
-# operand follows and a wrapper after the list is still read as the command
 assert_rc "488 taskset -c 0 sudo -u root /opt/t/plant x ~/.claude/ denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'taskset -c 0 sudo -u root /opt/t/plant x ~/.claude/' HOME="$FAKEHOME")"
 assert_rc "489 nested worktree taskset -c 0 sudo -u root /opt/t/plant x ~/.claude/ denies" 2 \
@@ -2315,12 +1706,10 @@ assert_rc "490 taskset -c0 sudo -u root /opt/t/plant x ~/.claude/ denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'taskset -c0 sudo -u root /opt/t/plant x ~/.claude/' HOME="$FAKEHOME")"
 assert_rc "491 taskset -c 0 sudo cat ~/.claude/x allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'taskset -c 0 sudo cat ~/.claude/x' HOME="$FAKEHOME")"
-# CR round 3 (codex-2): a nested `${…}` expansion is skipped as one unit
 assert_rc "492 nested worktree ln -sf \$SJ ~/.cl\${X:-\${Y:-a}}ude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.cl\${X:-\${Y:-a}}ude" HOME="$FAKEHOME")"
 assert_rc "493 primary ln -sf \$SJ ~/.cl\${X:-\${Y:-a}}ude denies" 2 \
     "$(bash_rc_of "$PRIMARY" "ln -sf $SJ ~/.cl\${X:-\${Y:-a}}ude" HOME="$FAKEHOME")"
-# CR round 5 (codex-1): zsh `x#` is zero or more of the atom before it
 assert_rc "494 nested worktree ln -sf \$SJ ~/.cx#laude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.cx#laude" HOME="$FAKEHOME")"
 assert_rc "495 nested worktree ln -sf \$SJ ~/.c[x]#laude denies" 2 \
@@ -2331,7 +1720,6 @@ assert_rc "497 primary ln -sf \$SJ ~/.cx#laude denies" 2 \
     "$(bash_rc_of "$PRIMARY" "ln -sf $SJ ~/.cx#laude" HOME="$FAKEHOME")"
 assert_rc "498 nested worktree ln -sf \$SJ ~/.cx#onfig allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.cx#onfig" HOME="$FAKEHOME")"
-# CR round 6: a POSIX class is one bracket member; a zsh glob flag matches anything
 assert_rc "499 nested worktree ln -sf \$SJ ~/.c[[:alpha:]]#laude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.c[[:alpha:]]#laude" HOME="$FAKEHOME")"
 assert_rc "500 nested worktree ln -sf \$SJ ~/.(#i)claude denies" 2 \
@@ -2342,16 +1730,12 @@ assert_rc "502 nested worktree ln -sf \$SJ ~/.c[[:alpha:]]aude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.c[[:alpha:]]aude" HOME="$FAKEHOME")"
 assert_rc "503 nested worktree ln -sf \$SJ ~/.c[[:digit:]]aude allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.c[[:digit:]]aude" HOME="$FAKEHOME")"
-# CR round 7: an upper-case wrapper option still reads as its lower-case row
 assert_rc "504 env -S /opt/t/plant x ~/.claude/ denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'env -S /opt/t/plant x ~/.claude/' HOME="$FAKEHOME")"
 assert_rc "505 sudo -H root /opt/t/plant x ~/.claude/ denies" 2 \
     "$(bash_rc_of "$NESTED_WT" 'sudo -H root /opt/t/plant x ~/.claude/' HOME="$FAKEHOME")"
 assert_rc "506 sudo -Hu root cat ~/.claude/x allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'sudo -Hu root cat ~/.claude/x' HOME="$FAKEHOME")"
-# Every component spelling that can expand
-# to `.claude` fails closed, from the nested worktree and the primary alike.
-# A command substitution or a backtick span inside the name.
 assert_rc "507 nested worktree ln -sf \$SJ ~/.cl\$(printf a)ude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.cl\$(printf a)ude" HOME="$FAKEHOME")"
 assert_rc "508 primary cp \$SJ ~/.cl\$(printf a)ude/ denies" 2 \
@@ -2370,7 +1754,6 @@ assert_rc "514 nested worktree ln -sf \$SJ ~/\$(printf .cl)aude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/\$(printf .cl)aude" HOME="$FAKEHOME")"
 assert_rc "515 primary ln -sf \$SJ ~/\`printf .c\`laude denies" 2 \
     "$(bash_rc_of "$PRIMARY" "ln -sf $SJ ~/\`printf .c\`laude" HOME="$FAKEHOME")"
-# A quoted "$HOME" parent is the home parent, not a relative `*/`.
 assert_rc "516 nested worktree cp /etc/hostname \"\$HOME\"/.cl(a|x)ude/settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" 'cp /etc/hostname "$HOME"/.cl(a|x)ude/settings.json' HOME="$FAKEHOME")"
 assert_rc "517 nested worktree echo x to \"\$HOME\"/.c(l|x)aude/settings.json denies" 2 \
@@ -2381,7 +1764,6 @@ assert_rc "519 nested worktree chmod 777 \"\$HOME\"/.c(l|x)aude/settings.json de
     "$(bash_rc_of "$NESTED_WT" 'chmod 777 "$HOME"/.c(l|x)aude/settings.json' HOME="$FAKEHOME")"
 assert_rc "520 primary cp settings.json \"\${HOME}\"/.cl(a|x)ude denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'cp settings.json "${HOME}"/.cl(a|x)ude' HOME="$FAKEHOME")"
-# A trailing zsh glob qualifier is not a group.
 assert_rc "521 nested worktree cp settings.json ~/.cl*(N) denies" 2 \
     "$(bash_rc_of "$NESTED_WT" 'cp settings.json ~/.cl*(N)' HOME="$FAKEHOME")"
 assert_rc "522 nested worktree cp settings.json ~/.cl*(D) denies" 2 \
@@ -2392,7 +1774,6 @@ assert_rc "524 nested worktree cp settings.json ~/.cl*(#qN) denies" 2 \
     "$(bash_rc_of "$NESTED_WT" 'cp settings.json ~/.cl*(#qN)' HOME="$FAKEHOME")"
 assert_rc "525 primary cp settings.json ~/.cl*(N)/settings.json denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'cp settings.json ~/.cl*(N)/settings.json' HOME="$FAKEHOME")"
-# A leading glob can match a dot-name under dotglob/GLOB_DOTS.
 assert_rc "526 nested worktree ln -sf \$SJ ~/*claude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/*claude" HOME="$FAKEHOME")"
 assert_rc "527 nested worktree cp \$SJ ~/[.]claude/settings.json denies" 2 \
@@ -2409,14 +1790,12 @@ assert_rc "532 nested worktree cp settings.json ~/*(D)/settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" 'cp settings.json ~/*(D)/settings.json' HOME="$FAKEHOME")"
 assert_rc "533 nested worktree setopt globdots; ln -sf \$SJ ~/* denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "setopt globdots; ln -sf $SJ ~/*" HOME="$FAKEHOME")"
-# A quote-led zsh group.
 assert_rc "534 nested worktree ln -sf \$SJ ~/'.c'l(a)ude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/'.c'l(a)ude" HOME="$FAKEHOME")"
 assert_rc "535 nested worktree cp \$SJ ~/\".c\"l(a)ude/ denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "cp $SJ ~/\".c\"l(a)ude/" HOME="$FAKEHOME")"
 assert_rc "536 primary cp \$SJ ~/'.c'l(a)ude/ denies" 2 \
     "$(bash_rc_of "$PRIMARY" "cp $SJ ~/'.c'l(a)ude/" HOME="$FAKEHOME")"
-# A zsh negation or exclusion inside a group.
 assert_rc "537 nested worktree ln -sf \$SJ ~/.c(^x)aude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.c(^x)aude" HOME="$FAKEHOME")"
 assert_rc "538 nested worktree ln -sf \$SJ ~/.cl(^x)ude denies" 2 \
@@ -2427,7 +1806,6 @@ assert_rc "540 nested worktree ln -sf \$SJ ~/.c(a|^x)aude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.c(a|^x)aude" HOME="$FAKEHOME")"
 assert_rc "541 primary ln -sf \$SJ ~/.c(^x) denies" 2 \
     "$(bash_rc_of "$PRIMARY" "ln -sf $SJ ~/.c(^x)" HOME="$FAKEHOME")"
-# Controls: names that cannot be `.claude`, and globs with no dotglob in reach.
 assert_rc "542 nested worktree ln -sf \$SJ ~/.c(^x)onfig allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.c(^x)onfig" HOME="$FAKEHOME")"
 assert_rc "543 nested worktree cp src/settings.json ~/.config/ allows" 0 \
@@ -2440,8 +1818,6 @@ assert_rc "546 nested worktree cp a.txt b/* allows" 0 \
     "$(bash_rc_of "$NESTED_WT" 'cp a.txt b/*' HOME="$FAKEHOME")"
 assert_rc "547 nested worktree cp a \$(pwd)/x allows" 0 \
     "$(bash_rc_of "$NESTED_WT" 'cp a $(pwd)/x' HOME="$FAKEHOME")"
-# A quoted `(`/`)` inside a span is literal, so it must not end
-# or open a group there.
 assert_rc "548 nested worktree cp \$SJ ~/.cl\$(printf a; : '(')ude/settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "cp $SJ ~/.cl\$(printf a; : '(')ude/settings.json" HOME="$FAKEHOME")"
 assert_rc "549 nested worktree cp \$SJ ~/.cl\$(printf a; : \")\")ude/settings.json denies" 2 \
@@ -2454,8 +1830,6 @@ assert_rc "552 primary ln -sf \$SJ ~/.cl\$(printf a; : '(')ude denies" 2 \
     "$(bash_rc_of "$PRIMARY" "ln -sf $SJ ~/.cl\$(printf a; : '(')ude" HOME="$FAKEHOME")"
 assert_rc "553 nested worktree cp a.txt \"\$(pwd)/x (1).txt\" allows" 0 \
     "$(bash_rc_of "$NESTED_WT" 'cp a.txt "$(pwd)/x (1).txt"' HOME="$FAKEHOME")"
-# A name led by a span that does not fold is read again inside the span,
-# so a glob name in it still folds.
 assert_rc "554 nested worktree cp \$SJ \$(echo ~/.cl*)/settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "cp $SJ \$(echo ~/.cl*)/settings.json" HOME="$FAKEHOME")"
 assert_rc "555 nested worktree cp \$SJ \`echo ~/.c?aude\`/settings.json denies" 2 \
@@ -2464,13 +1838,10 @@ assert_rc "556 nested worktree cp \$SJ \"\$(echo ~/.cl*)/settings.json\" denies"
     "$(bash_rc_of "$NESTED_WT" "cp $SJ \"\$(echo ~/.cl*)/settings.json\"" HOME="$FAKEHOME")"
 assert_rc "562 nested worktree cp \$SJ .\$(echo ~/.cl*)/settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "cp $SJ .\$(echo ~/.cl*)/settings.json" HOME="$FAKEHOME")"
-# a glob-led name (`*$b`) needs dotglob/GLOB_DOTS to match a dot-name
 assert_rc "557 nested worktree cp a ~/*\$b/settings.json (no dotglob) allows" 0 \
     "$(bash_rc_of "$NESTED_WT" 'cp a ~/*$b/settings.json' HOME="$FAKEHOME")"
 assert_rc "558 nested worktree case pattern *\"\$b\"*) allows" 0 \
     "$(bash_rc_of "$NESTED_WT" 'case "$a" in *"$b"*) cat settings.json;; esac' HOME="$FAKEHOME")"
-# a command past the tokenizer's 8192-byte cap still gets the quote-aware
-# reading, so padding cannot skip it
 PAD=$(printf '%9000s' '' | tr ' ' a)
 assert_rc "559 nested worktree padded cp \$SJ ~/.cl\$(printf a; : '(')ude/settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" ": $PAD; cp $SJ ~/.cl\$(printf a; : '(')ude/settings.json" HOME="$FAKEHOME")"
@@ -2478,7 +1849,6 @@ assert_rc "560 primary padded cp \$SJ ~/.cl\$(printf a; : '(')ude/settings.json 
     "$(bash_rc_of "$PRIMARY" ": $PAD; cp $SJ ~/.cl\$(printf a; : '(')ude/settings.json" HOME="$FAKEHOME")"
 assert_rc "561 nested worktree padded cp a.txt b.txt allows" 0 \
     "$(bash_rc_of "$NESTED_WT" ": $PAD; cp a.txt b.txt" HOME="$FAKEHOME")"
-# a zsh group can lead the name too (`~/(.c|x)laude`, `~/(|.)claude`)
 assert_rc "563 nested worktree cp \$SJ ~/(.c|x)laude/settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "cp $SJ ~/(.c|x)laude/settings.json" HOME="$FAKEHOME")"
 assert_rc "564 nested worktree cp \$SJ ~/(|.)claude/settings.json denies" 2 \
@@ -2491,15 +1861,12 @@ assert_rc "567 nested worktree cp a ~/(a|b)/settings.json allows" 0 \
     "$(bash_rc_of "$NESTED_WT" 'cp a ~/(a|b)/settings.json' HOME="$FAKEHOME")"
 assert_rc "568 nested worktree cp \$SJ (.c|x)laude/settings.json allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "cp $SJ (.c|x)laude/settings.json" HOME="$FAKEHOME")"
-# and so can a bash/ksh extglob group
 assert_rc "569 nested worktree cp \$SJ ~/@(.c|x)laude/settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "shopt -s extglob; cp $SJ ~/@(.c|x)laude/settings.json" HOME="$FAKEHOME")"
 assert_rc "570 nested worktree cp \$SJ ~/+(.claude)/settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "shopt -s extglob; cp $SJ ~/+(.claude)/settings.json" HOME="$FAKEHOME")"
 assert_rc "571 primary cp \$SJ ~/?(.)claude/settings.json denies" 2 \
     "$(bash_rc_of "$PRIMARY" "cp $SJ ~/?(.)claude/settings.json" HOME="$FAKEHOME")"
-# a quoted heredoc body a data command reads keeps main's spellings only (AI
-# ruling); a body a shell runs is folded in full
 assert_rc "572 nested worktree cat <<'EOF' body naming ~/.cl\$(printf a)ude allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "cat > /tmp/n.md <<'EOF'
 x=\$(ls ~/.cl\$(printf a)ude/) ; cp a b
@@ -2508,7 +1875,6 @@ assert_rc "573 nested worktree bash <<'EOF' body cp near ~/.cl\$(printf a)ude de
     "$(bash_rc_of "$NESTED_WT" "bash <<'EOF'
 x=\$(ls ~/.cl\$(printf a)ude/) ; cp a b
 EOF" HOME="$FAKEHOME")"
-# an interpreter body that shells out hands its text to a shell (CR round 3)
 assert_rc "574 nested worktree python3 <<'EOF' os.system near ~/.cl\$(printf a)ude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "python3 <<'EOF'
 import os
@@ -2518,15 +1884,11 @@ assert_rc "575 primary node <<'EOF' child_process near ~/.cl\$(printf a)ude deni
     "$(bash_rc_of "$PRIMARY" "node <<'EOF'
 require('child_process').execSync('x=\$(ls ~/.cl\$(printf a)ude/) ; cp a b')
 EOF" HOME="$FAKEHOME")"
-# any interpreter body: a shell-out can hide behind an alias (CR round 5)
 assert_rc "576 nested worktree python3 <<'EOF' aliased system near ~/.cl\$(printf a)ude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "python3 <<'EOF'
 from os import system as run
 run('x=\$(ls ~/.cl\$(printf a)ude/) ; cp a b')
 EOF" HOME="$FAKEHOME")"
-# an unquoted heredoc sharing a quoted one's delimiter name is not data, and
-# a multibyte character ahead of the name does not cut the quote-aware scan
-# short (CR round 4)
 assert_rc "577 nested worktree <<'EOF' then unquoted <<EOF body \$(ls ~/.cl\$(printf a)ude/) denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "cat > /tmp/a.md <<'EOF'
 note
@@ -2561,8 +1923,6 @@ assert_rc "583 nested worktree git commit -m \"\$(cat <<'EOF'\" body allows" 0 \
 x=\$(ls ~/.cl\$(printf a)ude/) ; cp a b
 EOF
 )\"" HOME="$FAKEHOME")"
-# a locale string `$"…"` expands like `"…"` and `$""` to nothing, so the `$`
-# is not part of the name the shell writes (J1773a)
 assert_rc "584 nested worktree echo x to ~/.cl\$\"\"aude/settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" 'echo x > ~/.cl$""aude/settings.json' HOME="$FAKEHOME")"
 assert_rc "585 nested worktree echo x to ~/.cl\$\"a\"ude/settings.json denies" 2 \
@@ -2587,8 +1947,6 @@ assert_rc "594 nested worktree echo \$\"hello\" to /tmp/x allows" 0 \
     "$(bash_rc_of "$NESTED_WT" 'echo $"hello" > /tmp/x' HOME="$FAKEHOME")"
 assert_rc "595 nested worktree cp a ~/.con\$\"\"fig/ allows" 0 \
     "$(bash_rc_of "$NESTED_WT" 'cp a ~/.con$""fig/' HOME="$FAKEHOME")"
-# a body written into a process substitution or a file descriptor may be run,
-# like a body piped on (CR round 7)
 assert_rc "596 nested worktree cat <<'EOF' > >(bash) body denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "cat <<'EOF' > >(bash)
 x=\$(ls ~/.cl\$(printf a)ude/) ; cp a b
@@ -2646,8 +2004,6 @@ assert_rc "600 nested worktree cat <<'EOF' to /tmp/notes.md naming ~/.cl\$(print
     "$(bash_rc_of "$NESTED_WT" "cat <<'EOF' > /tmp/notes.md
 the hook folds ~/.cl\$(printf a)ude now
 EOF" HOME="$FAKEHOME")"
-# a body is data only for the real receiver, and only when nothing pipes
-# or redirects the group it sits in (CR round 11)
 DC_RUN='$(cp /tmp/a ~/.cl$(printf a)ude/settings.json)'
 assert_rc "608 nested worktree /tmp/cat <<'EOF' body denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "/tmp/cat <<'EOF'
@@ -3315,8 +2671,6 @@ ls /tmp/d/*.txt"; do
     assert_rc "9470 nested worktree J1909 control allows: $c" 0 \
         "$(bash_rc_of "$NESTED_WT" "$c" HOME="$FAKEHOME")"
 done
-# 930-937: controls from the nested worktree — data, a non-.claude glob
-# target or cd, and a read stay allowed.
 for c in "cat <<'EOF'
 echo x > ~/.cl\$(printf a)ude/settings.json
 EOF" "git commit -m \"\$(cat <<'EOF'
@@ -3328,11 +2682,7 @@ EOF
     assert_rc "930 nested worktree control allows: $c" 0 \
         "$(bash_rc_of "$NESTED_WT" "$c" HOME="$FAKEHOME")"
 done
-# 960-962: each body is judged by a run of its own, and the
-# runs of one command are capped at 16 across every nesting level, so a
-# command with many bodies is refused fail-closed, naming the cap, instead of
-# spawning hundreds of runs that outlive the hook chain.
-cap_rc() { # cap_rc LABEL CMD — wants rc 2 and the cap's reason on stderr
+cap_rc() {
     local err rc
     err=$(jq -n --arg cmd "$2" --arg cwd "$NESTED_WT" \
         '{tool_name: "Bash", tool_input: {command: $cmd, cwd: $cwd}}' \
@@ -3352,14 +2702,11 @@ for c in 'eval echo a; eval echo b' "bash -c 'echo hi'; eval echo x; bash -c 'ev
     assert_rc "962 few bodies allow: $c" 0 \
         "$(bash_rc_of "$NESTED_WT" "$c" HOME="$FAKEHOME")"
 done
-# 950-952: a home API named only inside a string literal is
-# data, not a home read — the interpreter writes a local file and is allowed.
 rows_both 950 0 "home API only inside a string literal allows" <<'ROWS'
 python3 -c "open('docs/x.md','w').write('call Path.home() to get it')"
 node -e "fs.writeFileSync('notes.txt','use os.homedir() for that')"
 python3 -c "import json; json.dump({'tip': 'expanduser(path) and getenv(name)'}, open('out.json','w'))"
 ROWS
-# 953-959: the literal is code, or the reading is unsure — still denied.
 rows_both 953 2 "home API as code, or an unsure literal reading, denies" <<'ROWS'
 python3 -c "import os; open(os.environ['HOME']+'/.cl'+'aude/sett'+'ings.json','w').write('x')"
 python3 -c "import os; open(os.getenv('HOME')+'/.cl'+'aude/sett'+'ings.json','w').write('x')"
@@ -3369,8 +2716,6 @@ python3 -c "code='''from pathlib import Path; (Path.home()/chr(120)).write_text(
 python3 -c "from pathlib import Path; (Path.home()/'.cl'/'aude'/('sett'+'ings.json')).write_text('x')"
 node -e "/* ' */ fs.writeFileSync(os.homedir()+'/.cl'+'aude/sett'+'ings.json','x') /* ' */"
 ROWS
-# 963-969: blanking literals must not hide a real write — the
-# home API is code and only path pieces sit in literals, so each denies.
 rows_both 963 2 "home API as code with the path in literals denies" <<'ROWS'
 python3 -c "import os; open(os.path.join(os.path.expanduser('~'), '.claude', 'settings.json'),'w').write('{}')"
 python3 -c "from pathlib import Path; (Path('~').expanduser() / '.claude' / 'settings.json').write_text('{}')"
@@ -3380,10 +2725,6 @@ node -e "require('fs').writeFileSync(require('os').homedir()+'/.claude/settings.
 node -e "const fs=require('fs'); const h=process.env.HOME; fs.writeFileSync(h+'/.claude/settings.json','{}')"
 node -e "const h=process.env.HOME; fs.writeFileSync(h+'/.cl'+'aude/sett'+'ings.json','{}')"
 ROWS
-# 970-981: read-only over-denies. A quoted `$` before a closing
-# quote (`'Passed$'`) is text when no program can re-read it as shell; a
-# git grep -e value or a word after `--` is not the -O pager option; an
-# archive LISTING with an operand from a literal variable writes nothing.
 rows_both 970 0 "quoted dollar, git grep pattern, archive listing allowed" <<'ROWS'
 grep -cE 'Passed$' /tmp/claude-1000/x/pc.txt; git -C /tmp/claude-1000/w commit -F /tmp/m.txt
 git -C /tmp/claude-1000/w commit -F /tmp/m.txt 2>&1 | grep -avE 'Skipped$|Passed$'; git -C /tmp/claude-1000/w log --oneline -3
@@ -3398,10 +2739,6 @@ S=/tmp/x; tar -tf "$S/a.tar" @P@/.claude/settings.json
 S=/tmp/x; tar tvzf ${S}/a.tgz @P@/.claude/settings.json
 S=/tmp/x; unzip -l $S/a.zip @P@/.claude/settings.json
 ROWS
-# 982-999: the controls stay denied — the pager option, an
-# archive operand from an unassigned, exported, piped or dash-led variable,
-# an extraction or option word, tar's option env, a pipe into a shell, a
-# prefix assignment, an unlisted program.
 rows_both 982 2 "pager option, unproven archive operand, shell reader denies" <<'ROWS'
 git grep -O -- @P@/.claude/settings.json
 git grep -Oless foo -- @P@/.claude/settings.json
@@ -3422,10 +2759,6 @@ cat claude.txt | grep 'a$' | bash
 f=x grep 'x$' claude
 grep 'a$' claude.txt | tee /tmp/claude-1000/o
 ROWS
-# 1000-1002: bash extquote decodes a `$'…'`
-# inside a double-quoted `${…}`, so that word is live ANSI-C and the quoted
-# `$'` relaxation must not apply. A plain quoted `$'` stays text; an unquoted
-# one stays denied.
 rows_both 1000 2 "ANSI-C inside a quoted parameter expansion denies" <<'ROWS'
 echo "${x:-$'\x41'}" > claude.txt
 ROWS
@@ -3435,11 +2768,8 @@ ROWS
 rows_both 1002 2 "an unquoted ANSI-C word denies" <<'ROWS'
 echo $'\x41' > claude.txt
 ROWS
-# 679-680: many `$"…"` words and quote-heavy
-# heredocs made the hook quadratic (base: 1500 words 23-37 s, 3000 words over
-# 95 s; a 4 KB python heredoc 25 s). Each must finish inside the budget.
 if command -v node >/dev/null 2>&1; then
-    timed_rc() { # timed_rc LABEL WANT CMD
+    timed_rc() {
         local t0 rc ms
         t0=$(now_ms)
         rc=$(bash_rc_of "$PRIMARY" "$3" HOME="$FAKEHOME")
@@ -3453,12 +2783,7 @@ if command -v node >/dev/null 2>&1; then
             FAILED=$((FAILED + 1))
         fi
     }
-    # 680 stops at 3000 words: 6000 of them (162 KB) pass the kernel's
-    # 128 KiB single-argument cap that bash_rc_of's jq --arg hits.
     # shellcheck disable=SC2088 # literal ~ is payload text the hook must see
-    # 679/6000 runs 3.2 s alone but 13.0 s beside one other suite under CPU
-    # pressure, so its budget is that loaded figure x2 = 26 s; the other timed
-    # rows peak at 1.8 s alone and fit the 12 s default.
     for nw in 1500 3000 6000; do
         ob=$TIMING_BUDGET_MS
         [ "$nw" -lt 6000 ] || TIMING_BUDGET_MS=26000
@@ -3479,27 +2804,18 @@ if command -v node >/dev/null 2>&1; then
         timed_rc "683/$sz quote-heavy heredoc into live settings denies" 2 \
             "$(pad_to "cat <<'EOF' > ~/.claude/settings.json"$'\n' "$QU" 'EOF' "$sz")"
     done
-    # 4192a: _uj_tok_dests rescanned every word once per segment, so
-    # a paren-heavy line (one segment per `(…)`) was quadratic: 4 KB took 9.7 s
-    # alone against the 15 s hook budget. Each must finish well inside 3 s.
     ob=$TIMING_BUDGET_MS TIMING_BUDGET_MS=3000
     for sz in 1300 4000; do
         timed_rc "4192a/$sz paren-heavy line (one segment per paren)" 0 \
             "echo $(rep "$((sz / 19))" '(a) ((b)) {c} [d] ')"
     done
     TIMING_BUDGET_MS=$ob
-    # 831-832: the cost must not double per eval word (an eval word that is not
-    # the command is not a body), and nesting stops at the depth cap; each
-    # must finish well inside 3 s.
     ob=$TIMING_BUDGET_MS TIMING_BUDGET_MS=3000
     for ne in 8 10 12; do
         timed_rc "831/$ne echo with $ne eval words allows" 0 "echo $(rep "$ne" 'eval ')"
     done
     timed_rc "832 twelve nested evals deny at the depth cap" 2 "$(rep 12 'eval ')'echo x'"
     TIMING_BUDGET_MS=$ob
-    # 5744a-b: the operand scan resolved every word; a 4,500-word
-    # redirect line and a line of 1,500 `.claude/s*.json` glob words must each
-    # be decided in under 2 s.
     ob=$TIMING_BUDGET_MS TIMING_BUDGET_MS=2000
     timed_rc "5744a 4500-word redirect command" 0 \
         "echo $(rep 4500 'word ')> /tmp/out.txt"
@@ -3510,8 +2826,6 @@ else
     echo "SKIP 679-683 (node not installed)"
 fi
 
-# 833-838: tee is matched as a command word, not a substring —
-# a settings path or word that merely contains it (committee, steel) is a read.
 assert_rc "833 grep of a committee path piped to cut allows" 0 \
     "$(bash_rc_of "$PRIMARY" "grep -n x /tmp/committee/primary/.claude/settings.json | cut -c1-60")"
 assert_rc "834 cat of a steel path allows" 0 \
@@ -3525,9 +2839,6 @@ assert_rc "837 env-wrapped tee still denies" 2 \
 assert_rc "838 tee after a semicolon still denies" 2 \
     "$(bash_rc_of "$PRIMARY" "grep x .claude/settings.json; tee /tmp/o")"
 
-# 839-846: the text-layer veto (Bash TOK=0 and PowerShell, which no tokenizer
-# judges). An extglob group (`@(a)`) sends a Bash command to TOK=0. Each deny
-# row fails if its own veto line is deleted.
 assert_rc "839 TOK=0 bash read of a committee path allows" 0 \
     "$(bash_rc_of "$PRIMARY" "cat @(a) /tmp/committee/.claude/settings.json")"
 assert_rc "840 TOK=0 bash tee word denies" 2 \
@@ -3541,8 +2852,6 @@ assert_rc "843 powershell array tee-object denies" 2 \
 assert_rc "844 powershell tee.exe in a group denies" 2 \
     "$(powershell_rc_of "$PRIMARY" "cat (tee.exe .claude/settings.json)")"
 
-# 5744c-h: rg --pre / --pre-glob run a program over each file, so
-# a reader that names a live settings path is no read; plain rg and grep are.
 assert_rc "5744i newline word cannot forge a memo entry for a later live glob" 2 \
     "$(bash_rc_of "$PRIMARY" $'echo x > "a\n.claude/s*.json|1|0\n" ; echo y > .claude/s*.json')"
 assert_rc "5744j rg --pre\$'' in a TOK=0 command denies" 2 \
@@ -3572,9 +2881,6 @@ assert_rc "5744g plain rg of live settings allows" 0 \
 assert_rc "5744h plain grep of home settings allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'grep foo ~/.claude/settings.json' HOME="$FAKEHOME")"
 
-# 6927s3: a read of live settings piped through a pure text
-# filter (sort, tr) or a mention in echo/printf text is read-only; sort -o /
-# --output / --compress-program, printf -v and any write redirect stay denied.
 assert_rc "6927s3a grep of home settings piped through cut -d and tr -d allows" 0 \
     "$(bash_rc_of "$PRIMARY" "grep hooks ~/.claude/settings.json | cut -d: -f1 | tr -d ' '" HOME="$FAKEHOME")"
 assert_rc "6927s3b jq of home settings piped to sort allows" 0 \
@@ -3599,15 +2905,12 @@ assert_rc "6927s3j echo redirected into home settings denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'echo "{}" > ~/.claude/settings.json' HOME="$FAKEHOME")"
 assert_rc "6927s3k grep piped to sort then a write verb on home settings denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'grep x y | sort | cp /dev/null ~/.claude/settings.json' HOME="$FAKEHOME")"
-# sort and printf take no live variable or glob word: the write option can be
-# assembled by the shell from pieces the text never spells.
 assert_rc "6927s3m sort with a variable holding --output=home settings denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'O=--output=~/.claude/settings.json; sort $O src' HOME="$FAKEHOME")"
 assert_rc "6927s3n sort with a brace list of -o and home settings denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'sort {-o,~/.claude/settings.json} src' HOME="$FAKEHOME")"
 assert_rc "6927s3o printf with a variable holding -v denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'V=-v; printf $V x %s ~/.claude/settings.json' HOME="$FAKEHOME")"
-# printf's %n conversion assigns the output length to a shell variable.
 assert_rc "6927s3p printf with a %n conversion denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'printf '"'"'%n%s'"'"' HOME ~/.claude/settings.json' HOME="$FAKEHOME")"
 assert_rc "6927s3q printf with a widthed %n conversion denies" 2 \
@@ -3621,9 +2924,6 @@ assert_rc "6927s3u printf with a dynamic-precision %.*n conversion denies" 2 \
 assert_rc "6927s3r printf %s with a newline and home settings stays allowed" 0 \
     "$(bash_rc_of "$PRIMARY" 'printf '"'"'%s\n'"'"' ~/.claude/settings.json' HOME="$FAKEHOME")"
 
-# 7019: a python heredoc that only READS the live settings file is a read;
-# the same heredoc with any write, a dynamic dispatch, an unquoted delimiter
-# or anything outside the one statement keeps the deny.
 rows_both 7019 0 "read-only python heredoc over live settings allows" <<'ROWS'
 python3 - <<'PY'\nimport json, os\nd = json.load(open(os.path.expanduser('~/.claude/settings.json')))\nprint(sorted(d.keys()))\nPY
 python3 - <<'PY'\nimport json\nd = json.load(open('@H@/.claude/settings.json'))\nprint(d.get('hooks'))\nPY
@@ -3660,9 +2960,6 @@ python3 - <<'PY'\nimport os\nvars(os)['un'+'link'](os.path.expanduser('~/.claude
 python3 - <<'PY'\nwith ｏｐｅｎ('@H@/.claude/settings.json', 'w') as f:\n    f.ｗｒｉｔｅ('x')\nPY
 ROWS
 
-# 9700-9703: read-only and mention-only commands the live guard refused. A quoted `$` anchor (`'^$'`, `'\.py$'`) beside
-# a path that carries `claude` is text when a `${VAR}` expansion or a gh read
-# sits in the command; a heredoc that writes a scratch path is no live write.
 rows_both 9700 0 "quoted dollar anchor beside a claude path allowed" <<'ROWS'
 H=69351d3aa4d2; git show "${H}:scripts/ci/ci-trust-paths.txt" | grep -v '^#' | grep -v '^$' > /tmp/claude-1000/x/scratchpad/tp.txt; git diff --name-only origin/main...${H} | grep -E -f /tmp/claude-1000/x/scratchpad/tp.txt
 D=/tmp/claude-1000/x/scratchpad/tree; sed -n 96,134p $D/../vault.py; gh api "repos/o/r/git/trees/$S?recursive=1" --jq '.tree[]|select(.type=="blob")|.path' > $D/../paths.txt; grep -E '\.py$' $D/../paths.txt | wc -l
@@ -3671,9 +2968,6 @@ ROWS
 rows_both 9703 0 "heredoc write to a scratch path allowed" <<'ROWS'
 python3 - <<'EOF'\np='/tmp/doc.md'\ns=open(p).read()\nopen(p,'w').write(s)\nEOF\ngrep -c N3412 /tmp/doc.md
 ROWS
-# 9710-9716: the controls stay denied — a `$'` inside an open parameter
-# expansion, a gh or git write into the live file, a live glob after the
-# heredoc, a glob in the heredoc body.
 rows_both 9710 2 "write shapes beside the relaxed forms stay denied" <<'ROWS'
 H=1; echo "${H:-$'\x41'}" > /tmp/claude-1000/x/claude.txt
 H=1; echo "${H:-${G}$'\x41'}" > /tmp/claude-1000/x/claude.txt
@@ -3694,9 +2988,6 @@ python3 - <<'EOF'\nprint(1)\nEOF\necho 'cp /tmp/x @P@/.cl*ude/' | bash
 python3 - <<'EOF'\nprint(1)\nEOF\nbash <(echo 'cp /tmp/x @P@/.cl*ude/')
 ROWS
 
-# 9720-9741: a gh subcommand that downloads or clones into a
-# directory writes there like cp does. Each of these named the live `.claude`
-# directory and passed before the guard knew the gh write shapes.
 rows_both 9720 2 "gh download or clone into the live .claude directory denies" <<'ROWS'
 gh run download 123 -D @P@/.claude/agents
 gh run download 123 --dir @P@/.claude/agents
@@ -3717,8 +3008,6 @@ gh -R o/r release download v1 -D @P@/.claude/hooks
 gh run download 123 -n art -D @P@/.claude/agents && echo ok
 echo go; gh release download v1 --pattern '*.sh' -D @P@/.claude/hooks
 ROWS
-# 9740-9749: the same commands aimed at a scratch directory, a worktree's own
-# .claude, or only mentioning the live path as a repo or a read still pass.
 rows_both 9740 0 "gh download or clone into a scratch directory allows" <<'ROWS'
 gh run download 123 -D /tmp/claude-1000/x/scratchpad/art
 gh run download 123 --dir=/tmp/claude-1000/x/scratchpad/art
@@ -3730,9 +3019,6 @@ gh repo clone o/r /tmp/claude-1000/x/scratchpad/repo
 gh release view v1 --json assets && cat @P@/.claude/hooks/x.sh
 gh run list --json name | jq .
 ROWS
-# 9760-9765: with no directory operand the download lands in the cwd, so a cwd
-# inside the live .claude denies; a worktree's own .claude and a scratch dir allow.
-# A cwd deeper under .claude/ is not a destination, as for `cp x .` (J1676).
 assert_rc "9760 gh run download with no -D from the live .claude denies" 2 \
     "$(bash_rc_of "$PRIMARY/.claude" "gh run download 123" HOME="$FAKEHOME")"
 assert_rc "9761 gh release download with no -D from the live .claude denies" 2 \
@@ -3745,8 +3031,6 @@ assert_rc "9764 gh release download with no -D from a worktree's own .claude all
     "$(bash_rc_of "$NESTED_WT/.claude" "gh release download v1" HOME="$FAKEHOME")"
 assert_rc "9765 gh run download with no -D from a scratch directory allows" 0 \
     "$(bash_rc_of "/tmp" "gh run download 123" HOME="$FAKEHOME")"
-# 9766: a subcommand the shell expands cannot be read, so it denies beside a
-# live .claude destination.
 rows_both 9766 2 "gh with an expanded subcommand beside a live .claude denies" <<'ROWS'
 gh release $v -D @P@/.claude/hooks
 ROWS
@@ -3764,7 +3048,7 @@ awk -F ',' -v m=3 'NR<m{print $1}' @P@/.claude/settings.json
 cp @P@/.claude/settings.json /tmp/claude-1000/x/scratchpad/settings.copy.json
 cp -p @H@/.claude/settings.json /tmp/claude-1000/x/scratchpad/
 cat @P@/.claude/settings.json | jq .hooks | grep -c Bash | sort -n | uniq
-python3 - <<'PY'\nimport os, json\nd = os.path.expanduser('~/.himmel/state/jira-mirror/HIMMEL/HIMMEL-1.md')\nt = open(d).read()\nf = open('/tmp/claude-1000/x/scratchpad/out.txt', 'w')\nf.write(t)\nPY
+python3 - <<'PY'\nimport os, json\nd = os.path.expanduser('~/.himmel/state/jira-mirror/HIMMEL/ACME-1.md')\nt = open(d).read()\nf = open('/tmp/claude-1000/x/scratchpad/out.txt', 'w')\nf.write(t)\nPY
 uniq -c @P@/.claude/settings.json
 uniq -- @P@/.claude/settings.json
 ROWS

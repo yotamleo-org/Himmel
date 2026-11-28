@@ -19,19 +19,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOOK="$SCRIPT_DIR/guard-relay-writes.sh"
 [ -x "$HOOK" ] || chmod +x "$HOOK" 2>/dev/null || true
 
-# Resolve bash ONCE from the suite's own unmodified PATH — see
-# test-guard-subagent-model.sh's identical BASH_ABS rationale.
 BASH_ABS=$(command -v bash)
 [ -n "$BASH_ABS" ] || { echo "FATAL: cannot resolve bash on PATH" >&2; exit 1; }
 
-# The fixture path is pid-derived (digits only), NOT a random mktemp suffix: the
-# guard matches write verbs over the whole command text, and a random suffix can
-# spell one (`...guard.mVddVZ` contains "dd"). Verb-free = the
-# fixture can never be the cause of a row's result. The inherited $TMPDIR is
-# not ours to name either (a macOS `/var/folders/dd/...` has a whole `dd`
-# component), so ask the guard itself whether a read under that base is
-# allowed and fall back to /tmp when it is not — no second copy of the verb
-# list to drift.
 FIXTURE_BASE="${TMPDIR:-/tmp}"
 if ! jq -nc --arg c "cat $FIXTURE_BASE/x/inbox/X.md" '{tool_name:"Bash", tool_input:{command:$c}}' \
     | env HANDOVER_DIR=/nonexistent HIMMEL_CONSOLE_RELAY=1 "$BASH_ABS" "$HOOK" >/dev/null 2>&1; then
@@ -39,8 +29,6 @@ if ! jq -nc --arg c "cat $FIXTURE_BASE/x/inbox/X.md" '{tool_name:"Bash", tool_in
 fi
 TMP="$FIXTURE_BASE/himmel-relay-guard-fixture.$$"
 mkdir "$TMP" || { echo "FATAL: mkdir $TMP failed" >&2; exit 1; }
-# Real chief rundirs under the hook's own ${TMPDIR:-/tmp}, both spellings plus a control, so a
-# Write there resolves and only the rundir rule can deny it.
 TMPRUN_OLDNAME="${TMPDIR:-/tmp}/himmel-console-relaytest.$$"
 TMPRUN_CHIEF="${TMPDIR:-/tmp}/himmel-chief-relaytest.$$"
 TMPRUN_OTHER="${TMPDIR:-/tmp}/himmel-other-relaytest.$$"
@@ -88,7 +76,6 @@ assert_empty() {
 }
 
 write_payload() {
-    # write_payload <tool_name> <file_path>
     jq -nc --arg tn "$1" --arg p "$2" '{tool_name:$tn, tool_input:{file_path:$p}}'
 }
 
@@ -117,24 +104,20 @@ combined_output() {
 }
 
 INBOX_X="$ROOT/inbox/X.md"
-WORKER_SESSION_DOC="$ROOT/yotamleo/himmel/HIMMEL-1-a-legN9-2026-09-12-RESUME.md"
+WORKER_SESSION_DOC="$ROOT/yotamleo/himmel/ACME-1-a-legN9-2026-09-12-RESUME.md"
 RUNDIR_LOG="/run/user/1000/himmel-console/s/inbox-sent.log"
-# Rundir state files whose name does not say inbox, so only the rundir rules can deny them.
 RUNDIR_STATE_OLDNAME="/run/user/1000/himmel-console/s/state.json"
 RUNDIR_STATE_CHIEF="/run/user/1000/himmel-chief/s/state.json"
 RUNDIR_STATE_OTHER="/run/user/1000/himmel-other/s/state.json"
-OWN_DOC="$ROOT/yotamleo/himmel/HIMMEL-1-relay-2026-09-12-RESUME.md"
+OWN_DOC="$ROOT/yotamleo/himmel/ACME-1-relay-2026-09-12-RESUME.md"
 EXTERNAL_WORKER_DOC="/home/u/luna/handovers/a-legN3-2026-09-12-RESUME.md"
 
 TRAVERSAL_INBOX="$ROOT/other/../inbox/X.md"
 DOTSLASH_INBOX="$ROOT/./inbox/X.md"
 
-# A final-component symlink OUTSIDE every guarded dir whose target resolves
-# INTO the inbox (round-3 codex-1: a dir-only resolution missed exactly this).
 SYMLINK_INTO_INBOX="$TMP/looks-safe.md"
 ln -s "$INBOX_X" "$SYMLINK_INTO_INBOX"
 
-# name|json|expect_rc_relay|expect_rc_norelay
 ROWS_NAME=(row1 row2 row3 row4 row5 row6 row7 row8 row9 row10a row10b row10c row10d row11 row12 row13 row14 row15 row16 row17 row18 row19 row20
     read-tee read-cp read-mv read-rm read-rsync read-dd read-truncate read-sed read-install read-chmod read-chown read-address read-legdoc-form
     write-dd write-abs-rm write-sudo-rm write-rmdir write-cpio write-ddrescue write-xargs-rm write-paren-cp write-semi-mv write-sed-i write-tee write-install write-rsync write-chown write-chmod write-truncate write-newline-rm chief-session-name
@@ -164,9 +147,6 @@ ROWS_JSON=(
     "$(write_payload Write "$SYMLINK_INTO_INBOX")"
     "$(bash_payload "rm -rf $ROOT/inbox")"
     "$(bash_payload "mv $ROOT/inbox /tmp/saved")"
-    # a READ of a guarded path whose TEXT merely contains a write
-    # verb letter-sequence INSIDE a longer word (teeny/acpx/xmvx/form/…) must
-    # allow — the verb match is a command WORD, not a substring.
     "$(bash_payload "cat $ROOT/inbox/teeny.md")"
     "$(bash_payload "cat $ROOT/inbox/acpx.md")"
     "$(bash_payload "cat $ROOT/inbox/xmvx.md")"
@@ -180,8 +160,6 @@ ROWS_JSON=(
     "$(bash_payload "cat $ROOT/inbox/chownx.md")"
     "$(bash_payload "grep -c address $ROOT/inbox/X.md")"
     "$(bash_payload "cat $ROOT/yotamleo/himmel/${KEY_PFX}-1-form-legN9-2026-09-12-RESUME.md")"
-    # ...while a REAL verb stays denied in every shape a command word can take
-    # (bare, absolute path, after sudo/xargs, in a subshell, after ; or a newline).
     "$(bash_payload "dd of=$ROOT/inbox/X.md if=/dev/null")"
     "$(bash_payload "/bin/rm $ROOT/inbox/X.md")"
     "$(bash_payload "sudo rm -f $ROOT/inbox/X.md")"
@@ -271,11 +249,7 @@ RC_ROOT_FAIL="$?"
 assert_rc "handover_root failure denies fail-closed (rc=2)" 2 "$RC_ROOT_FAIL"
 assert_contains "handover_root failure deny reason" "handover-root-unresolved" "$(cat "$TMP/out-root-fail")"
 
-# BSD readlink -f refuses a missing final component, so the hook
-# falls back to resolving the parent — but only after a one-time probe says
-# the readlink is the BSD kind, and fail-closed for every case it cannot prove.
 run_relay_with() {
-    # run_relay_with <name> <json> <VAR=value>...
     local name="$1" json="$2"
     shift 2
     printf '%s' "$json" | env HANDOVER_DIR="$ROOT" HIMMEL_CONSOLE_RELAY=1 "$@" "$BASH_ABS" "$HOOK" >"$TMP/out-$name" 2>"$TMP/err-$name"
@@ -283,7 +257,6 @@ run_relay_with() {
 }
 
 expect_row() {
-    # expect_row <name> <expected rc> <actual rc> [<deny-reason needle>]
     local name="$1" expect="$2" rc="$3" needle="${4:-relay write-deny:}"
     assert_rc "$name" "$expect" "$rc"
     if [ "$expect" = "2" ]; then
@@ -293,8 +266,6 @@ expect_row() {
     fi
 }
 
-# As root a chmod-000 dir is still traversable, so there the hidden symlink
-# resolves and the deny is inbox-write instead — still a deny.
 UNTRAVERSABLE_REASON="unresolved-path"
 [ "$(id -u)" = "0" ] && UNTRAVERSABLE_REASON="relay write-deny:"
 
@@ -305,17 +276,17 @@ UNTRAVERSABLE_HIDDEN_SYMLINK="$TMP/locked/looks-safe.md"
 LONG_LEAF="$ROOT/yotamleo/himmel/$(printf '%300s' '' | tr ' ' a).md"
 MISSING_INTERMEDIATE="$ROOT/yotamleo/no-such-dir/new.md"
 TRAILING_SLASH_INBOX="$ROOT/inbox/new-dir/"
-NEW_OWN_DOC="$ROOT/yotamleo/himmel/HIMMEL-1-new-2026-09-29-RESUME.md"
+NEW_OWN_DOC="$ROOT/yotamleo/himmel/ACME-1-new-2026-09-29-RESUME.md"
 
 echo ""
-echo "=== HIMMEL-3872: native readlink, unresolvable writes deny (marker set) ==="
+echo "=== native readlink, unresolvable writes deny (marker set) ==="
 expect_row native-untraversable-parent 2 "$(run_relay native-untraversable-parent "$(write_payload Write "$UNTRAVERSABLE_HIDDEN_SYMLINK")")" "$UNTRAVERSABLE_REASON"
 expect_row native-over-long-leaf 2 "$(run_relay native-over-long-leaf "$(write_payload Write "$LONG_LEAF")")" unresolved-path
 expect_row native-missing-intermediate 2 "$(run_relay native-missing-intermediate "$(write_payload Write "$MISSING_INTERMEDIATE")")" unresolved-path
 expect_row native-trailing-slash-inbox 2 "$(run_relay native-trailing-slash-inbox "$(write_payload Write "$TRAILING_SLASH_INBOX")")"
 
 echo ""
-echo "=== HIMMEL-3872: probe cannot run (unwritable TMPDIR) — still fail-closed ==="
+echo "=== probe cannot run (unwritable TMPDIR) — still fail-closed ==="
 NO_TMP="TMPDIR=$TMP/no-such-tmpdir"
 expect_row noprobe-untraversable-parent 2 "$(run_relay_with noprobe-untraversable-parent "$(write_payload Write "$UNTRAVERSABLE_HIDDEN_SYMLINK")" "$NO_TMP")" "$UNTRAVERSABLE_REASON"
 expect_row noprobe-over-long-leaf 2 "$(run_relay_with noprobe-over-long-leaf "$(write_payload Write "$LONG_LEAF")" "$NO_TMP")" unresolved-path
@@ -330,10 +301,7 @@ echo "=== TMPDIR is a symlink with a trailing slash (macOS /var/folders is under
 LINK_TMP="TMPDIR=$TMP/tmplink/"
 expect_row symlinked-tmpdir-chief-rundir 2 "$(run_relay_with symlinked-tmpdir-chief-rundir "$(write_payload Write "$TMP/tmplink/himmel-chief-7120/state.json")" "$LINK_TMP")" chief-rundir-write
 expect_row symlinked-tmpdir-other-dir 0 "$(run_relay_with symlinked-tmpdir-other-dir "$(write_payload Write "$TMP/tmplink/himmel-other-7120/state.json")" "$LINK_TMP")"
-# TMPDIR=/ trims to an empty base; the root is a real base, so a chief rundir directly under / still denies.
 expect_row root-tmpdir-chief-rundir 2 "$(run_relay_with root-tmpdir-chief-rundir "$(write_payload Write "/himmel-chief-7120")" "TMPDIR=/")" chief-rundir-write
-# A TMPDIR link that was removed names nothing, so a write to its former target cannot be
-# known; a write through the link path itself still denies (its parent is gone: unresolved-path).
 expect_row removed-tmpdir-link-write 2 "$(run_relay_with removed-tmpdir-link-write "$(write_payload Write "$TMP/removedlink/himmel-chief-7120")" "TMPDIR=$TMP/removedlink")" unresolved-path
 
 mkdir "$TMP/probe-dir"
@@ -359,7 +327,7 @@ ln -s "$TMP/no-such-target/x.md" "$TMP/dangling.md"
 BSD="PATH=$BSD_PATH"
 
 echo ""
-echo "=== HIMMEL-3872: BSD readlink — every table row keeps its decision ==="
+echo "=== BSD readlink — every table row keeps its decision ==="
 i=0
 while [ "$i" -lt "${#ROWS_NAME[@]}" ]; do
     name="bsd-${ROWS_NAME[$i]}"
@@ -368,7 +336,7 @@ while [ "$i" -lt "${#ROWS_NAME[@]}" ]; do
 done
 
 echo ""
-echo "=== HIMMEL-3872: BSD readlink — guarded matches through the fallback, fail-closed ==="
+echo "=== BSD readlink — guarded matches through the fallback, fail-closed ==="
 expect_row bsd-new-inbox-file 2 "$(run_relay_with bsd-new-inbox-file "$(write_payload Write "$ROOT/inbox/new.md")" "$BSD")" inbox-write
 expect_row bsd-new-worker-doc 2 "$(run_relay_with bsd-new-worker-doc "$(write_payload Write "$ROOT/yotamleo/himmel/${KEY_PFX}-1-b-legN4-2026-09-29-RESUME.md")" "$BSD")" worker-doc-write
 expect_row bsd-alias-parent-into-inbox 2 "$(run_relay_with bsd-alias-parent-into-inbox "$(write_payload Write "$TMP/inbox-alias/new.md")" "$BSD")" inbox-write

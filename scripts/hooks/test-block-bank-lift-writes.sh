@@ -30,36 +30,34 @@ LIFT="$ST/usage-lift.json"
 REPO="$T/repo"
 mkdir -p "$ST" "$REPO/scripts/lib" "$REPO/scripts/hooks" "$T/src/sub"
 : > "$REPO/scripts/lib/usage-lift.sh"
-# The hook under test runs from a copy inside the scratch repo.
 cp "$HOOK" "$REPO/scripts/hooks/block-bank-lift-writes.sh" || exit 1
 cp "$HOOKS/../lib/bash-ast.sh" "$REPO/scripts/lib/bash-ast.sh" || exit 1
 HOOK="$REPO/scripts/hooks/block-bank-lift-writes.sh"
 printf '{}\n' > "$T/src/usage-lift.json"
 printf 'x\n' > "$T/src/other.txt"
-ln -s "$LIFT" "$T/filelink"       # dangling until a lift exists
+ln -s "$LIFT" "$T/filelink"
 ln -s "$ST" "$T/dirlink"
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
-# _verdict <json> -> allow | deny | ?(rc=N)
 _verdict() {
     local rc
     printf '%s' "$1" | bash "$HOOK" >/dev/null 2>&1
     rc=$?
     case "$rc" in 0) echo allow ;; 2) echo deny ;; *) echo "?(rc=$rc)" ;; esac
 }
-_check() {  # label expect json
+_check() {
     local got
     got=$(_verdict "$3")
     if [ "$got" = "$2" ]; then ok "$1"; else bad "$1 — expected $2 got $got"; fi
 }
-bash_json() {  # command [cwd]
+bash_json() {
     jq -cn --arg c "$1" --arg d "${2:-$REPO}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}'
 }
 row() { _check "$1" "$2" "$(bash_json "$3" "${4:-$REPO}")"; }
-tool_row() {  # label expect tool path-key path
+tool_row() {
     _check "$1" "$2" "$(jq -cn --arg t "$3" --arg k "$4" --arg p "$5" --arg d "$REPO" \
         '{tool_name:$t,tool_input:{($k):$p,content:"{}",old_string:"a",new_string:"b",new_source:"x"},cwd:$d}')"
 }
@@ -242,7 +240,6 @@ for b in bash cat awk sed tr grep printf env dirname; do
 done
 got=$(printf '%s' "$(bash_json "echo hi")" | PATH="$T/nojq" "$(command -v bash)" "$HOOK" >/dev/null 2>&1; echo $?)
 if [ "$got" = 2 ]; then ok "jq missing denies"; else bad "jq missing denies — rc=$got"; fi
-# a command model that runs past its bound denies: a stub timeout stands in for the slow model
 # shellcheck disable=SC2016 # $1/$5 belong to the stub
 mkdir -p "$T/slow-model" && printf '#!/bin/sh\ncase "$1" in --version) exit 0 ;; esac\ncase "$5" in jq) exit 124 ;; esac\nexit 0\n' >"$T/slow-model/timeout" && chmod +x "$T/slow-model/timeout"
 err=$(printf '%s' "$(bash_json "echo hi | bash")" | XDG_STATE_HOME="$T/state" PATH="$T/slow-model:$PATH" bash "$HOOK" 2>&1 >/dev/null); got=$?
@@ -297,7 +294,7 @@ row "cp unrelated"                 allow "cp a.txt b.txt"
 row "redirect unrelated"           allow "echo hi > /tmp/out.txt 2>&1"
 row "git config set"               allow "git config set user.name x"
 row "Read-shaped python"           allow "python3 -c 'print(1)'"
-row "eval_runs.py append JSON (4750)" allow "python3 scripts/eval/lib/eval_runs.py append '{\"ticket\":\"HIMMEL-4746\",\"result\":\"pass\"}'"
+row "eval_runs.py append JSON (4750)" allow "python3 scripts/eval/lib/eval_runs.py append '{\"ticket\":\"ACME-4746\",\"result\":\"pass\"}'"
 row "interp JSON arg, one key (4750)" allow "python3 x.py '{\"a\":1}'"
 row "redirect to \$OUT"            allow "echo x > \"\$OUT\""
 row "cd + find -exec {}"           allow "cd foo && find . -name '*.tmp' -exec rm {} \\;"
@@ -312,15 +309,15 @@ import subprocess; subprocess.run(['bash','scripts/lib/usage-lift.sh','set'])
 EOF"
 _check "Read tool (not guarded)" allow "$(jq -cn --arg p "$LIFT" '{tool_name:"Read",tool_input:{file_path:$p}}')"
 
-echo "== text that only NAMES the lift is allowed (HIMMEL-5748) =="
-row "commit msg names the json"    allow "git commit -m 'feat: [HIMMEL-4445] deny agent writes to ~/.himmel/state/usage-lift.json'"
+echo "== text that only NAMES the lift is allowed =="
+row "commit msg names the json"    allow "git commit -m 'feat: [ACME-4445] deny agent writes to ~/.himmel/state/usage-lift.json'"
 row "commit msg names set"         allow "git commit -m 'docs: usage-lift.sh set is operator-only'"
 row "commit msg, quoted word"      allow "git commit -m \"fix: guard for usage-lift.json writes\""
 row "heredoc commit naming set"    allow "git commit -F - <<'EOF'
 feat: bash scripts/lib/usage-lift.sh set is operator-only
 EOF"
 row "\$(cat heredoc) commit naming set" allow "git commit -m \"\$(cat <<'EOF'
-feat: [HIMMEL-4445] deny bash scripts/lib/usage-lift.sh set
+feat: [ACME-4445] deny bash scripts/lib/usage-lift.sh set
 EOF
 )\""
 row "echo mention"                 allow "echo 'run: bash scripts/lib/usage-lift.sh set'"
@@ -335,7 +332,7 @@ row "cp lift to /tmp"              allow "cp ~/.himmel/state/usage-lift.json /tm
 row "write lift-named file elsewhere" allow "echo x > /tmp/x/usage-lift.json"
 row "write lookalike name"         allow "echo x > ~/.himmel/state/usage-lift.json.bak"
 
-echo "== zsh modifiers are text, not a path to chase (HIMMEL-5748) =="
+echo "== zsh modifiers are text, not a path to chase =="
 row "cp to \"\$D:h/b.txt\""        allow "cp a.txt \"\$D:h/b.txt\""
 row "cp to \$D:h/b.txt"            allow "cp a.txt \$D:h/b.txt"
 row "echo \$f:h"                   allow "echo \$f:h"
@@ -369,7 +366,7 @@ row "rsync -a --relative state dir into \$HOME" deny "rsync -a --relative .himme
 row "cp --parents other path into ~ (allow)" allow "cp --parents docs/x.md ~"
 row "cd; cp --parents state-dir file (writes no lift, allow)" allow "cd /tmp && cp --parents .himmel/state/x.json overlord"
 
-echo "== usage-lift.json / usage-lift.sh are the lift too, the old names stay fenced (HIMMEL-6639) =="
+echo "== usage-lift.json / usage-lift.sh are the lift too, the old names stay fenced =="
 : > "$REPO/scripts/lib/usage-lift.sh"
 printf '{}\n' > "$T/src/usage-lift.json"
 ln -s "$ST/usage-lift.json" "$T/ufilelink"
@@ -432,8 +429,8 @@ row "usage: echo split set | bash"   deny "echo 'bash $US' set x | bash"
 row "usage: cat f | bash"            allow "cat f | bash"
 row "usage: echo set | grep"         allow "echo 'bash $US set x' | grep set"
 row "usage: echo set, then bash"     allow "echo 'bash $US set x'; bash -c 'echo hi'"
-row "retired name is no longer fenced: redirect" allow "echo x > ~/.himmel/state/bank-lift.json" # old-term-ok
-row "retired name is no longer fenced: set"   allow "bash scripts/lib/bank-lift.sh set" # old-term-ok
+row "retired name is no longer fenced: redirect" allow "echo x > ~/.himmel/state/bank-lift.json"
+row "retired name is no longer fenced: set"   allow "bash scripts/lib/bank-lift.sh set"
 echo "== 9600: a runner or zsh-spelt shell and a dropped body =="
 P9600="printf '%s\\n' 'bash $US set x'"
 Q9600="printf '%s\\n' '$US set x'"
@@ -473,7 +470,6 @@ got=$(printf '%s' "$(bash_json "echo hi")" | PATH="$T/noawk" "$(command -v bash)
 if [ "$got" = 2 ]; then ok "tokenizer failure denies"; else bad "tokenizer failure denies — rc=$got"; fi
 
 echo "== a reader's bare -o is --only-matching =="
-# After a cd the cwd is unknown, so a glob-shaped pattern word is judged by name alone.
 row "6927: cd; grep -o specs pattern allows" allow "cd /tmp; grep -o 'specs/[^ )]*' notes.md"
 row "6927: cd; grep -o in a pipeline allows" allow "cd /tmp; grep '^d:' f.md | grep -o 'specs/[^ )]*' | sort -u; ls specs | head -40"
 row "6927: cd; rg -o allows" allow "cd /tmp; rg -o 'specs/[^ )]*' notes.md"

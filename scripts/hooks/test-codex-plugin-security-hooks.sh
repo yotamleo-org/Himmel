@@ -38,23 +38,17 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 [ -f "$HOOKS_JSON" ] || { echo ".codex/hooks.json not found: $HOOKS_JSON" >&2; exit 1; }
 
-# Extract the (first) PreToolUse hook command wiring a given guard filename.
 wired_cmd() {
   jq -r --arg g "$1" \
     '.hooks.PreToolUse[]?.hooks[]?.command // empty | select(contains($g))' \
     "$HOOKS_JSON" 2>/dev/null | head -1
 }
-# Extract every matcher of the PreToolUse blocks containing that guard.
 wired_matchers() {
   jq -r --arg g "$1" \
     '[.hooks.PreToolUse[]? | select(([.hooks[]?.command // ""] | join(" ")) | contains($g)) | .matcher] | join("|")' \
     "$HOOKS_JSON" 2>/dev/null
 }
 
-# Run a guard via its WIRED .codex/hooks.json command, simulating the Codex
-# plugin-hook env (CLAUDE_PROJECT_DIR unset, CLAUDE_PLUGIN_ROOT set). Extra
-# args are passed as env overrides (e.g. FORGE=github GH_CMD=...). Prints the
-# command's stdout (Codex decision JSON, when blocked).
 run_codex_hook() {
   local guard="$1" json="$2"; shift 2
   local cmd; cmd="$(wired_cmd "$guard")"
@@ -80,7 +74,6 @@ assert_no_deny() {
   esac
 }
 
-# ── 1) Static wiring: both guards routed through run-hook.sh, Bash matcher ──
 for g in block-docker-privesc.sh block-merged-pr-commit.sh; do
   c="$(wired_cmd "$g")"
   if [ -n "$c" ]; then ok "$g wired into .codex/hooks.json"; else bad "$g wired into .codex/hooks.json"; fi
@@ -92,7 +85,6 @@ for g in block-docker-privesc.sh block-merged-pr-commit.sh; do
   esac
 done
 
-# ── 2a) block-docker-privesc fires under the Codex env ──────────────────────
 PRIVESC='{"tool_name":"Bash","tool_input":{"command":"docker run --rm -v /etc:/host-etc:rw ubuntu:22.04 cat /host-etc/shadow"}}'
 BENIGN='{"tool_name":"Bash","tool_input":{"command":"echo hello"}}'
 assert_deny    "docker-privesc: root-equiv mount denied (CLAUDE_PROJECT_DIR unset)" \
@@ -100,7 +92,6 @@ assert_deny    "docker-privesc: root-equiv mount denied (CLAUDE_PROJECT_DIR unse
 assert_no_deny "docker-privesc: benign command allowed" \
                "$(run_codex_hook block-docker-privesc.sh "$BENIGN")"
 
-# ── 2b) block-merged-pr-commit fires under the Codex env ────────────────────
 SANDBOX="$(mktemp -d)"; trap 'rm -rf "$SANDBOX"' EXIT
 STUB="$SANDBOX/gh-merged"
 cat > "$STUB" <<'EOF'
@@ -125,8 +116,6 @@ mkrepo() {
 TESTREPO="$SANDBOX/repo"
 mkrepo "$TESTREPO" "feat/codex-589"
 
-# JSON payload with the repo as cwd (the guard targets the repo via cwd, not
-# CLAUDE_PROJECT_DIR — so this is unaffected by it being unset).
 repo_esc="$(printf '%s' "$TESTREPO" | sed 's/\\/\\\\/g; s/"/\\"/g')"
 COMMIT_JSON="$(printf '{"tool_name":"Bash","tool_input":{"command":"git commit -m x"},"cwd":"%s"}' "$repo_esc")"
 

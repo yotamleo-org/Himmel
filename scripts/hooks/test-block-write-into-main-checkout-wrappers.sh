@@ -39,7 +39,7 @@ git config --global user.name t
 unset CODEX_EXTERNAL_WRITES_OK 2>/dev/null || true
 unset EDIT_ON_MAIN_OK 2>/dev/null || true
 
-mkrepo_committed() {  # mkrepo_committed <dir> <branch>
+mkrepo_committed() {
     git init -q -b "$2" "$1" >/dev/null 2>&1
     mkdir -p "$1/scripts/hooks" "$1/handovers"
     : > "$1/README.md"
@@ -47,7 +47,6 @@ mkrepo_committed() {  # mkrepo_committed <dir> <branch>
     git -C "$1" commit -q -m init >/dev/null 2>&1
 }
 
-# $FIX/primary — main; $FIX/wt — linked worktree off it, feat/x.
 mkrepo_committed "$FIX/primary" main
 git -C "$FIX/primary" worktree add -q -b feat/x "$FIX/wt" >/dev/null 2>&1
 mkdir -p "$FIX/primary/somedir"
@@ -56,7 +55,6 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
-# _run <script> <json> [cwd-for-hook-process] -> echoes allow/block/?(rc=N)
 _run() {
     local script="$1" json="$2" hookpwd="${3:-}" rc got
     if [ -n "$hookpwd" ]; then
@@ -71,14 +69,12 @@ _run() {
         2) got=block ;;
         *) got="?(rc=$rc)" ;;
     esac
-    # BWIMC_REPLAY=<log>: also log this payload under both engines
     [ -z "${BWIMC_REPLAY:-}" ] || ( cd "${hookpwd:-.}" && bwimc_replay_row "${0##*/}" "-" "$script" "$json" )
     printf '%s' "$got"
 }
 # shellcheck source=lib/bash-ast-replay-bwimc.sh
 [ -z "${BWIMC_REPLAY:-}" ] || . "$HOOKS/lib/bash-ast-replay-bwimc.sh"
 
-# check_both <label> <block|allow> <json> — both entry modes must agree.
 check_both() {
     local label="$1" expect="$2" json="$3" got
     got=$(_run "$DIRECT" "$json")
@@ -87,27 +83,23 @@ check_both() {
     if [ "$got" = "$expect" ]; then ok "$label (sourced/codex)"; else bad "$label (sourced/codex) — expected $expect got $got"; fi
 }
 
-_subst_row() { # label verdict command [cwd]
+_subst_row() {
     local j
     j="{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":$(printf '%s' "$3" | jq -Rs .),\"cwd\":\"${4:-$FIX/wt}\"}}"
     check_both "$1" "$2" "$j"
 }
 _PR="$FIX/primary"; _WR="$FIX/wt"
 
-# _r4213 runs a row from cwd /tmp AND from the primary checkout.
-_r4213() { # label verdict template
+_r4213() {
     local c="$3"
     c="${c//@P@/$_PR}"; c="${c//@W@/$_WR}"
     _subst_row "$1, cwd /tmp" "$2" "$c" /tmp
     _subst_row "$1, cwd the primary" "$2" "$c" "$_PR"
 }
 
-echo "== HIMMEL-4329 path-qualified wrapper names, chroot readings =="
+echo "== path-qualified wrapper names, chroot readings =="
 # shellcheck disable=SC2016  # row templates are literal shell text
 {
-# A wrapper name matches on its basename, any case, `.exe` dropped (the
-# interp-body treatment): `/usr/bin/nice` strips like `nice`.
-# One row per wrapper _bwimc_strip_prefix knows, bare / path / .exe.
 for _w4329 in 'command|' 'exec|' 'nohup|' 'chrt|5' 'taskset|-c 0' 'ionice|-c 3' 'nice|-n 5' \
     'timeout|5' 'stdbuf|-oL' 'env|FOO=1' 'sudo|-u root' 'chroot|/'; do
     _n4329="${_w4329%%|*}"; _a4329="${_w4329#*|}"
@@ -125,8 +117,6 @@ _subst_row "101f /usr/bin/env -C /tmp touch f (ALLOW), cwd /tmp"       allow "/u
 _r4213 "101g /usr/bin/nice touch /tmp (ALLOW)"                         allow '/usr/bin/nice touch /tmp/himmel-4329-f'
 _r4213 "101h /usr/bin/env FOO=1 ls (ALLOW)"                            allow '/usr/bin/env FOO=1 ls'
 _subst_row "101i /usr/bin/env -C worktree touch f (ALLOW), cwd /tmp"   allow "/usr/bin/env -C $_WR touch f" /tmp
-# chroot DIR / sudo -R DIR / sudo --chroot=DIR: the command's / is DIR, so a
-# write target is also read as DIR + target; an unknown DIR fails closed.
 _r4213 "102a sudo -R primary -D / touch /f"                            block 'sudo -R @P@ -D / touch /f'
 _r4213 "102b sudo --chroot=primary touch /f"                           block 'sudo --chroot=@P@ touch /f'
 _r4213 "102c chroot primary touch /f"                                  block 'chroot @P@ touch /f'
@@ -134,7 +124,6 @@ _r4213 "102d sudo --chroot primary touch /f"                           block 'su
 _r4213 "102e sudo -Rprimary touch /f"                                  block 'sudo -R@P@ touch /f'
 _r4213 "102f /usr/sbin/chroot primary touch /f"                        block '/usr/sbin/chroot @P@ touch /f'
 _r4213 "102g chroot --userspec=u:g primary rm /README.md"              block 'chroot --userspec=u:g @P@ rm /README.md'
-# a root that IS the primary denies any write, even one the host would exempt
 _r4213 "102h chroot primary touch /tmp/f (root is the primary)"        block 'chroot @P@ touch /tmp/f'
 _subst_row "102i chroot primary touch f (relative: the chroot's /), cwd /tmp" block "chroot $_PR touch f" /tmp
 _r4213 "102j chroot primary cp to /f"                                  block 'chroot @P@ cp /etc/hosts /f'
@@ -147,13 +136,10 @@ _r4213 "102p sudo -R /srv/x touch /f (ALLOW)"                          allow 'su
 _r4213 "102q chroot primary ls (no write, ALLOW)"                      allow 'chroot @P@ ls /'
 _r4213 "102r chroot worktree touch /f (ALLOW)"                         allow 'chroot @W@ touch /f'
 _r4213 "102s chroot / touch /tmp (ALLOW)"                              allow 'chroot / touch /tmp/himmel-4329-f'
-# Inside the jail an absolute symlink restarts at the root
-# and `..` stops there, so a root ABOVE the primary reaches it through a link
-# the host resolves elsewhere. Fixture links live under $FIX only.
-ln -sfn /primary "$FIX/jlnk"          # jail /jlnk -> jail /primary = $FIX/primary
-ln -sfn ../../primary "$FIX/jrel"     # `..` clamps at the jail root -> $FIX/primary
+ln -sfn /primary "$FIX/jlnk"
+ln -sfn ../../primary "$FIX/jrel"
 mkdir -p "$FIX/jail"
-ln -sfn /etc "$FIX/jail/jlnk"         # unrelated jail: its /etc, never the primary
+ln -sfn /etc "$FIX/jail/jlnk"
 _subst_row "102t chroot fixture-root touch /jlnk/f (absolute in-jail symlink), cwd /tmp" block "chroot $FIX touch /jlnk/f" /tmp
 _subst_row "102u chroot fixture-root touch jlnk/f (relative target via the link), cwd /tmp" block "chroot $FIX touch jlnk/f" /tmp
 _subst_row "102v chroot fixture-root touch /jrel/f (relative link, .. clamps at the root), cwd /tmp" block "chroot $FIX touch /jrel/f" /tmp
@@ -161,8 +147,6 @@ _subst_row "102w chroot fixture-root rm /jlnk/README.md, cwd /tmp" block "chroot
 _subst_row "102x chroot primary/somedir touch /../../x (.. clamps at a root inside the primary), cwd /tmp" block "chroot $FIX/primary/somedir touch /../../x" /tmp
 _subst_row "102y chroot fixture-root touch /../../../primary/f (.. clamps at an ancestor root), cwd /tmp" block "chroot $FIX touch /../../../primary/f" /tmp
 _subst_row "102z chroot unrelated-jail touch /jlnk/f (ALLOW), cwd /tmp" allow "chroot $FIX/jail touch /jlnk/f" /tmp
-# Tee behind a chroot (or any wrapper arm (a) does not
-# anchor) and a git write behind a chroot escaped the root model.
 _r4213 "103a chroot primary tee /f"                                    block 'echo x | chroot @P@ tee /f'
 _r4213 "103b chroot primary tee -a /f"                                 block 'chroot @P@ tee -a /f'
 _r4213 "103c sudo -R primary tee /f"                                   block 'echo x | sudo -R @P@ tee /f'
@@ -185,7 +169,7 @@ _r4213 "103s chroot / git status (ALLOW)"                              allow 'ch
 _r4213 "103t nice tee /tmp (ALLOW)"                                    allow 'echo x | nice tee /tmp/himmel-4329-f'
 }
 
-echo "== HIMMEL-9913: read-only git archive/bundle, guest-exec argv as data =="
+echo "== read-only git archive/bundle, guest-exec argv as data =="
 {
 _subst_row "106a git -C primary archive HEAD | wc -c, cwd the primary (ALLOW)" allow \
     "git -C $_PR archive HEAD | wc -c" "$_PR"

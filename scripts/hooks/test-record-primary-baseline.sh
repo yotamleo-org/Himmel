@@ -23,7 +23,6 @@ _FROOT=$(fixture_root) || exit 1
 FIX="$(mktemp -d "$_FROOT/.himmel-2526-recfix-XXXXXX")" || exit 1
 trap 'rm -rf "$FIX"' EXIT
 
-# Build fixtures under the real HOME BEFORE overriding it.
 MAIN="$FIX/main"
 mkdir -p "$MAIN"
 git init -q "$MAIN"
@@ -37,7 +36,6 @@ git -C "$MAIN" worktree add -q "$WT" feat/x
 NONGIT="$FIX/nongit"
 mkdir -p "$NONGIT"
 
-# Now go hermetic.
 export HOME="$FIX/home"
 mkdir -p "$HOME"
 export GIT_CONFIG_NOSYSTEM=1
@@ -50,38 +48,17 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
-# RED-control contract: scratch space for the stderr captures
-# red_control_run writes, under the fixture root — never /tmp directly.
-# Consumed by the sourced red-control.sh below (shellcheck cannot follow
-# that indirection).
 # shellcheck disable=SC2034
 RED_CONTROL_TMPDIR="$FIX"
 # shellcheck source=../lib/red-control.sh
 # shellcheck disable=SC1091
 . "$HOOKS_DIR/../lib/red-control.sh"
 
-# Mutants live under a scratch tree that mirrors scripts/hooks + scripts/
-# guardrails (not a flat dir): record-primary-baseline.sh resolves
-# scripts/guardrails/lib.sh RELATIVE TO ITS OWN LOCATION
-# ("$SCRIPT_DIR/../guardrails/lib.sh"), so a mutant copied anywhere else
-# fails that source (`|| exit 0`) and the control would silently exit 0 for
-# BOTH the mutant and the correct run — a vacuous "genuinely-not-red" that
-# has nothing to do with the mutation itself.
 MUTANTS="$FIX/mutant-tree/scripts/hooks"
 mkdir -p "$MUTANTS" "$FIX/mutant-tree/scripts/guardrails" "$FIX/mutant-tree/scripts/lib"
 cp "$HOOKS_DIR/../guardrails/lib.sh" "$FIX/mutant-tree/scripts/guardrails/lib.sh"
-# The hook also sources scripts/lib/prim.sh (atomic_write) the same way.
 cp "$HOOKS_DIR/../lib/prim.sh" "$FIX/mutant-tree/scripts/lib/prim.sh"
 
-# _mutate_line SRC DST OLD_LINE NEW_LINE -- byte-exact single-line swap into a
-# scratch copy. Never mutates SRC in place. Fails (rc=1, DST not usable) when
-# OLD_LINE is not found verbatim, so a control cannot silently degrade into
-# testing an unmutated copy of the real script if the source drifts.
-#
-# Pure bash, deliberately NOT awk -v: awk's -v assignment C-unescapes its
-# value (\n -> a real newline, \t -> tab, ...), so a target line containing a
-# literal two-character `\n` would silently never compare equal to $0.
-# `read -r` + `[ = ]` do a byte-exact comparison with no escape processing.
 _mutate_line() {
     local src="$1" dst="$2" old="$3" new="$4" line found=0
     : > "$dst"
@@ -96,8 +73,6 @@ _mutate_line() {
     [ "$found" -eq 1 ]
 }
 
-# _get_line FILE PATTERN -- print the SOLE line of FILE containing PATTERN
-# (fixed-string match), or nothing + rc=1 if it is missing or ambiguous.
 _get_line() {
     local f="$1" pat="$2" n
     n="$(grep -Fc -- "$pat" "$f" 2>/dev/null)"
@@ -105,13 +80,13 @@ _get_line() {
     grep -F -- "$pat" "$f"
 }
 
-run_hook() {  # run_hook <payload-json> [ENV=val ...]
+run_hook() {
     local payload="$1"; shift
     printf '%s' "$payload" | env "$@" bash "$SCRIPT"
 }
 
 echo "== row: writes <sid>.primary-baseline with the primary's porcelain output =="
-printf 'hello\nmore\n' > "$MAIN/file.txt"   # unstaged modification -> tracked-file dirt
+printf 'hello\nmore\n' > "$MAIN/file.txt"
 expected="$(git -C "$MAIN" --no-optional-locks status --porcelain -uno)"
 [ -n "$expected" ] || { echo "FIXTURE BROKEN: expected dirty MAIN to have porcelain output" >&2; exit 1; }
 run_hook '{"session_id":"sess-baseline"}' \
@@ -167,15 +142,7 @@ else
     bad "rc=$rc file_present=$([ -f "$WT_BASELINE" ] && echo yes || echo no) content=[$(cat "$WT_BASELINE" 2>/dev/null)] expected=[$expected]"
 fi
 
-echo "== row (codex-9, HIMMEL-2526): the temp file must be created INSIDE out_dir, not \${TMPDIR:-/tmp}, so the rename is same-filesystem =="
-# \`mv\` is only atomic WITHIN one filesystem; \${TMPDIR:-/tmp} and \$HOME can
-# be (and on this station ARE: /tmp is tmpfs, \$HOME is btrfs) different
-# filesystems, in which case \`mv\` silently falls back to copy+unlink and a
-# concurrent reader (detect-dirty-primary.sh) could see a partial file — the
-# exact guarantee the code comment claims. Verified here by intercepting
-# mktemp's TEMPLATE argument via a PATH-shadowing shim (a real cross-
-# filesystem partial-read race is not practically reproducible in a unit
-# test) and asserting the template lives under out_dir.
+echo "== row (codex-9): the temp file must be created INSIDE out_dir, not \${TMPDIR:-/tmp}, so the rename is same-filesystem =="
 FAKEBIN2="$FIX/fakebin-mktemp"
 mkdir -p "$FAKEBIN2"
 MKTEMP_LOG="$FIX/mktemp-template.log"
@@ -202,8 +169,6 @@ case "$tmpl" in
 esac
 
 echo "== RED CONTROL (recorder stays off the integrity pin): writing into HIMMEL_HOOK_INTEGRITY_DIR instead of the baseline dir =="
-# The single-quoted pattern below is deliberate -- it must stay literal, not
-# shell-expand, so it matches the real script's SOURCE TEXT byte-for-byte.
 # shellcheck disable=SC2016
 old4="$(_get_line "$SCRIPT" 'out_dir="${HIMMEL_PRIMARY_BASELINE_DIR:-$HOME/.claude/himmel/primary-baseline}"')"
 if [ -z "$old4" ]; then
@@ -240,7 +205,7 @@ PROBE
             --observed     "$RED_CONTROL_OUT" \
             --expect-wrong "rc=0 baseline_file=absent integrity_file=present" \
             --correct      "rc=0 baseline_file=present integrity_file=absent" \
-            --note "WITHOUT resolving out_dir from HIMMEL_PRIMARY_BASELINE_DIR, the recorder's output lands in the HIMMEL-2528 integrity-pin directory instead of its own, and the baseline detect-dirty-primary.sh depends on is never written"
+            --note "WITHOUT resolving out_dir from HIMMEL_PRIMARY_BASELINE_DIR, the recorder's output lands in the ACME-2528 integrity-pin directory instead of its own, and the baseline detect-dirty-primary.sh depends on is never written"
         then pass=$((pass+1)); else fail=$((fail+1)); fi
     fi
 fi

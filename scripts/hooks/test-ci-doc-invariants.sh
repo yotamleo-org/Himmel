@@ -37,11 +37,6 @@ if command -v cygpath >/dev/null 2>&1; then
 fi
 
 tmpd=$(mktemp -d -t ci-doc-inv-XXXXXX) || die "mktemp failed"
-# Retry once: on Windows a `.tokensave/*.db` inside a fresh clone can still be
-# open (the code-graph server indexes repos it notices), and rm then fails on
-# that file and leaves the whole tree behind. One short retry clears it in
-# practice; if it still fails, stay quiet rather than emit rm noise over the
-# results — these live under mktemp and CI (ubuntu) has no such locking.
 cleanup() {
     rm -rf "$tmpd" 2>/dev/null && return 0
     sleep 1
@@ -49,7 +44,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# check <description> <expected-rc> <actual-rc>
 check() {
     if [ "$2" = "$3" ]; then
         echo "  ok   — $1 (rc=$3)"
@@ -60,16 +54,12 @@ check() {
     fi
 }
 
-# fresh_clone <dir> — a clean clone with the himmel-dev marker CI creates.
 fresh_clone() {
     git clone -q --no-hardlinks --depth 1 "file://$src" "$1" 2>/dev/null \
         || die "clone of $src failed"
     touch "$1/.himmel-dev" || die "cannot create .himmel-dev in $1"
 }
 
-# The EXACT staging recipe the CI job runs. `checkout --orphan` leaves HEAD
-# unborn, so `add -A` stages the entire tree; re-adding against the real HEAD
-# would rebuild an index identical to it and stage nothing.
 stage_tree() {
     git -C "$1" checkout -q --orphan ci-doc-invariants && git -C "$1" add -A
 }
@@ -84,10 +74,6 @@ run_gate() {
     echo $?
 }
 
-# case_gate <name> <gate-script> <mutator-fn>
-# Commits the breakage (pristine tree, bad content — the CI condition), then
-# asserts the gate is a false green on the RAW checkout and blocks once the
-# job's staging step has run.
 case_gate() {
     local name="$1" gate="$2" mutate="$3" repo rc
     repo="$tmpd/$(echo "$name" | tr -cd '[:alnum:]')"
@@ -104,17 +90,10 @@ case_gate() {
     check "$name: blocks once the job's staging step ran" 1 "$rc"
 }
 
-# --- mutators (each takes the repo dir) -------------------------------------
-
 break_agents_md() {
     printf '\n\nSTALE-MARKER-FOR-TEST\n' >> "$1/AGENTS.md"
 }
 
-# Orphan a live debrand rule by deleting the prose its `from` matches.
-# Paths come in as ENV, not argv: `node -e` argv slots have differed across
-# Node versions (some builds put an eval marker in argv[1]), and getting that
-# wrong here would abort the whole run rather than fail one case. env is
-# unambiguous everywhere.
 break_debrand() {
     CLAUDE_MD="$1/CLAUDE.md" DEBRAND_JSON="$1/scripts/agents-md/debrand.json" node -e '
         const fs = require("fs");
@@ -132,8 +111,6 @@ break_debrand() {
     '
 }
 
-# Re-introduce a hardcoded lane-inventory token into CLAUDE.md prose. The
-# needle must not sit on the sanctioned pointer line (which is exempt).
 break_lanes() {
     printf '\nRoute bulk work through spawn-glm directly.\n' >> "$1/CLAUDE.md"
 }
@@ -141,10 +118,6 @@ break_lanes() {
 echo "test-ci-doc-invariants"
 echo
 
-# --- baseline: a pristine committed tree passes every gate, having RUN ------
-# Guards the opposite direction from the cases below: the staging step must not
-# make a GOOD tree fail. On its own this proves little (a no-op also returns 0)
-# — the cases are what prove the gates actually execute.
 echo "baseline — pristine committed tree, staged as the job stages it:"
 base="$tmpd/baseline"
 fresh_clone "$base"

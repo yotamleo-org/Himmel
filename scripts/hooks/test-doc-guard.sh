@@ -12,24 +12,13 @@
 # shellcheck disable=SC2329  # same as SC2317 (alias in newer shellcheck versions)
 set -uo pipefail
 
-# ---------------------------------------------------------------------------
-# Step 0: Shared fixture helpers (load-bearing across Tasks 3, 4, 7, 8)
-# ---------------------------------------------------------------------------
-
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
-# Run the script IN PLACE from the real tree (plan-critic r2, F4): the script
-# resolves its map + ../guardrails/lib.sh via its own SCRIPT_DIR, so it must stay
-# where those siblings live. Only the GIT REPO is a tempdir -- the script keys the
-# marker off `git rev-parse --show-toplevel` and the staged set off `git diff
-# --cached`, both PWD-relative, so `cd "$R"` is all that's needed (mirrors how
-# check-platforms-tested.sh is tested).
 SCRIPT="$HOOKS/check-doc-guard.sh"
 
 # shellcheck source=scripts/lib/fixture-tempdir.sh
 # shellcheck disable=SC1091
 . "$HOOKS/../lib/fixture-tempdir.sh"
 
-# setup_repo: temp git repo WITH the .himmel-dev marker.
 setup_repo() {
   R=$(fixture_mktemp_dir) || return 1; git -C "$R" init -q
   git -C "$R" config user.email t@t; git -C "$R" config user.name t
@@ -38,7 +27,6 @@ setup_repo() {
 
 setup_repo_no_marker() { setup_repo || return 1; rm -f "$R/.himmel-dev"; }
 
-# setup_repo_with_origin: adds a bare origin with main for pre-push base resolution.
 setup_repo_with_origin() {
   setup_repo || return 1
   ORIGIN=$(fixture_mktemp_dir) || return 1; git -C "$ORIGIN" init -q --bare
@@ -49,16 +37,11 @@ setup_repo_with_origin() {
 
 expect_rc() { local want=$1; shift; local rc=0; "$@" || rc=$?; [ "$rc" -eq "$want" ]; }
 
-# ---------------------------------------------------------------------------
-# run_test harness (modeled on test-lib.sh pass/fail accounting)
-# ---------------------------------------------------------------------------
-
 _failures=0
 
 run_test() {
   local name="$1" body="$2"
   local rc=0
-  # Run each test body in a subshell so cd/R don't leak between cases
   ( eval "$body" ) 2>/dev/null || rc=$?
   if [ "$rc" -eq 0 ]; then
     printf '  PASS  %s\n' "$name"
@@ -67,10 +50,6 @@ run_test() {
     _failures=$((_failures + 1))
   fi
 }
-
-# ---------------------------------------------------------------------------
-# Step 1: Test cases (9 total -- 7 pre-commit + 2 pre-push, assert EXACT rc with expect_rc)
-# ---------------------------------------------------------------------------
 
 run_test "blocks added command without catalog (rc=1)" '
   setup_repo && cd "$R" || exit 1;
@@ -163,10 +142,6 @@ run_test "advise-row add does NOT block (rc=0): new file matching only advise ro
   : > scripts/hooks/newhook.sh; git add scripts/hooks/newhook.sh;
   expect_rc 0 bash "$SCRIPT"
 '
-
-# ---------------------------------------------------------------------------
-# Summary
-# ---------------------------------------------------------------------------
 
 if [ "$_failures" -eq 0 ]; then
   echo "OK: all cases passed"

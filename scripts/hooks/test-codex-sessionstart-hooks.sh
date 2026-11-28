@@ -48,17 +48,12 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 [ -f "$HOOKS_JSON" ] || { echo ".codex/hooks.json not found: $HOOKS_JSON" >&2; exit 1; }
 
-# Extract the (first) SessionStart hook command wiring a given hook filename.
 wired_cmd() {
   jq -r --arg h "$1" \
     '.hooks.SessionStart[]?.hooks[]?.command // empty | select(contains($h))' \
     "$HOOKS_JSON" 2>/dev/null | head -1
 }
 
-# Run a hook via its WIRED .codex/hooks.json command, simulating the Codex env
-# (CLAUDE_PROJECT_DIR UNSET — run-hook.sh must re-derive + export it). Extra args
-# are env overrides (e.g. HIMMEL_INITIATIVE=all). Feeds an empty SessionStart
-# payload on stdin. Prints the command's stdout.
 HOOK_ENV_CLEAN="-u CLAUDE_PROJECT_DIR"
 run_codex_hook() {
   local hook="$1"; shift
@@ -69,7 +64,6 @@ run_codex_hook() {
       | env $HOOK_ENV_CLEAN "$@" bash $cmd 2>/dev/null )
 }
 
-# ── 1) Static wiring: all advisory SessionStart hooks routed via run-hook.sh ──
 for h in inject-initiative.sh inject-where-are-we.sh inject-doc-freshness.sh check-update-available.sh; do
   c="$(wired_cmd "$h")"
   if [ -n "$c" ]; then ok "$h wired into .codex/hooks.json SessionStart"; else bad "$h wired into .codex/hooks.json SessionStart"; fi
@@ -77,31 +71,16 @@ for h in inject-initiative.sh inject-where-are-we.sh inject-doc-freshness.sh che
   case "$c" in *--sandbox*) ok "$h uses --sandbox mode";; *) bad "$h uses --sandbox mode (got: ${c:-<none>})";; esac
 done
 
-# No raw $CLAUDE_PROJECT_DIR / bare-bash path may remain in any SessionStart cmd
-# (that is exactly the under-Codex no-op bug this ticket fixes).
 raw="$(jq -r '.hooks.SessionStart[]?.hooks[]?.command // empty | select(contains("CLAUDE_PROJECT_DIR"))' "$HOOKS_JSON" 2>/dev/null)"
 if [ -z "$raw" ]; then ok "no raw \$CLAUDE_PROJECT_DIR path in any SessionStart command"; else bad "raw \$CLAUDE_PROJECT_DIR path present: $raw"; fi
 
-# Strict schema: file parses, and the ONLY top-level key is `hooks`
-# (Codex's deny_unknown_fields rejects any extra top-level key).
 if jq -e . "$HOOKS_JSON" >/dev/null 2>&1; then ok ".codex/hooks.json is valid JSON"; else bad ".codex/hooks.json is valid JSON"; fi
-# Assert the ONLY top-level key is `hooks` directly in jq (no string munging — a
-# trailing CR on Windows Git Bash would defeat a shell `=` compare).
 if jq -e 'keys == ["hooks"]' "$HOOKS_JSON" >/dev/null 2>&1; then
   ok "strict schema: only top-level 'hooks' key"
 else
   bad "strict schema: only top-level 'hooks' key (got: $(jq -rc 'keys' "$HOOKS_JSON" 2>/dev/null))"
 fi
 
-# ── 2) Behavioral: inject-initiative FIRES through the adapter under Codex ────
-# The boundary that matters is NOT "run-hook.sh emits stdout" (the security
-# guards already prove passthrough) but "Codex receives the directive as
-# context". Under Codex that channel is hookSpecificOutput.additionalContext, so
-# the adapter wraps an advisory SessionStart hook's exit-0 output into that JSON
-#. Gate ON: HIMMEL_INITIATIVE=all → resolve_workers yields a non-empty
-# interactive set → the directive is emitted as additionalContext JSON, exit 0.
-# CLAUDE_PROJECT_DIR is UNSET, so this also proves run-hook.sh re-derives the
-# repo root under Codex.
 on_out="$(run_codex_hook inject-initiative.sh HIMMEL_INITIATIVE=all)"
 if printf '%s' "$on_out" | jq -e '.hookSpecificOutput.hookEventName == "SessionStart"' >/dev/null 2>&1; then
   ok "inject-initiative: gate ON → emitted as SessionStart additionalContext JSON"
@@ -114,10 +93,6 @@ else
   bad "inject-initiative: gate ON → additionalContext carries the directive (got: ${on_out:-<empty>})"
 fi
 
-# Gate OFF: HIMMEL_INITIATIVE=off → empty set → no directive, exit 0. The
-# wired command is the whole SessionStart CHAIN, so its sibling
-# members' context legitimately lands in this output — assert the DIRECTIVE is
-# absent, which is what the gate actually controls, not overall emptiness.
 off_out="$(run_codex_hook inject-initiative.sh HIMMEL_INITIATIVE=off)"
 case "$off_out" in
   *"is active. Active steps:"*) bad "inject-initiative: gate OFF → no directive (got: $off_out)";;
@@ -128,10 +103,6 @@ off_cmd="$(wired_cmd inject-initiative.sh)"
 ( cd "$REPO_ROOT" && printf '{"hook_event_name":"SessionStart"}' | env $HOOK_ENV_CLEAN HIMMEL_INITIATIVE=off bash $off_cmd >/dev/null 2>&1 ); off_rc=$?
 if [ "$off_rc" -eq 0 ]; then ok "inject-initiative: gate OFF → exit 0 (advisory, never blocks)"; else bad "inject-initiative: gate OFF → exit 0 (got rc=$off_rc)"; fi
 
-# ── 3) Smoke: the node/git advisory hooks run through the wrapper, rc 0 ──────
-# They may legitimately emit nothing on a bare runner (gated off / no node / no
-# origin-main ref); the contract under test is "advisory → never crashes the
-# wrapper, exit 0". Full inject behavior is covered by their own test-inject-*.sh.
 for h in inject-where-are-we.sh inject-doc-freshness.sh; do
   h_cmd="$(wired_cmd "$h")"
   # shellcheck disable=SC2086 # $HOOK_ENV_CLEAN flags + $h_cmd are intentional splits

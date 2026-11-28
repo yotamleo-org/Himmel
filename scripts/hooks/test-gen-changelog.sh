@@ -18,10 +18,6 @@ GEN="${GEN_CHANGELOG_UNDER_TEST:-$(cd "$HOOKS/.." && pwd)/gen-changelog.sh}"
 # shellcheck disable=SC1091
 . "$HOOKS/../lib/fixture-tempdir.sh"
 
-# ---------------------------------------------------------------------------
-# Fixture: temp git repo with a few conventional commits
-# ---------------------------------------------------------------------------
-
 setup_commits() {
   R=$(fixture_mktemp_dir) || return 1
   git -C "$R" init -q
@@ -32,9 +28,6 @@ setup_commits() {
   git -C "$R" commit -q --allow-empty -m "fix: baseline bug fix"
 }
 
-# Fixture: version-tag grouping. v0.1.0 is a real version tag;
-# recovered-stash mimics the non-version tags this repo actually carries
-# (recovery stashes etc.) and must NOT get a section of its own.
 setup_tagged_commits() {
   R=$(fixture_mktemp_dir) || return 1
   git -C "$R" init -q
@@ -48,10 +41,6 @@ setup_tagged_commits() {
   git -C "$R" commit -q --allow-empty -m "feat: newest thing"
 }
 
-# Fixture: Finding-2 repro — a backfilled ANNOTATED tag on an
-# OLDER commit gets a newer creatordate than a lightweight tag on a NEWER
-# commit; `--sort=-creatordate` would order it first and compute the
-# `<prev>..<tag>` ranges against the wrong predecessor.
 setup_backfilled_tag_commits() {
   R=$(fixture_mktemp_dir) || return 1
   git -C "$R" init -q
@@ -65,10 +54,6 @@ setup_backfilled_tag_commits() {
   git -C "$R" tag -a v0.1.0 HEAD~1 -m "backfilled v0.1.0"
 }
 
-# ---------------------------------------------------------------------------
-# run_test harness (modeled on test-doc-guard.sh)
-# ---------------------------------------------------------------------------
-
 _failures=0
 
 run_test() {
@@ -80,17 +65,11 @@ run_test() {
     printf '  PASS  %s\n' "$name"
   else
     printf '  FAIL  %s (subshell rc=%s)\n' "$name" "$rc"
-    # A bare "subshell rc=N" hid why every generation failed on the macOS
-    # nightly; show the body's stderr so the next run says why.
     sed -n '1,20s/^/        stderr: /p' "$errf"
     _failures=$((_failures + 1))
   fi
   [ "$errf" = /dev/null ] || rm -f -- "$errf"
 }
-
-# ---------------------------------------------------------------------------
-# Step 1: Test cases (3 total)
-# ---------------------------------------------------------------------------
 
 run_test "idempotent on immediate re-run" '
   setup_commits && cd "$R" || exit 1;
@@ -109,14 +88,8 @@ run_test "feat lands under Added" '
 
 run_test "output is end-of-file-fixer clean (single trailing newline)" '
   setup_commits && cd "$R" || exit 1; bash "$GEN";
-  # last two bytes must contain exactly ONE newline — a trailing blank line
-  # (two newlines) is what end-of-file-fixer would rewrite on every commit.
   [ "$(tail -c2 CHANGELOG.md | wc -l | tr -d " ")" -eq 1 ]
 '
-
-# ---------------------------------------------------------------------------
-# Step 2: version-tag grouping + --check staleness mode
-# ---------------------------------------------------------------------------
 
 run_test "tagless output unchanged (single Unreleased, no version headings)" '
   setup_commits && cd "$R" || exit 1; bash "$GEN";
@@ -159,10 +132,6 @@ run_test "--check exits 0 when current, 1 when stale, writes nothing" '
   diff -q orig.txt CHANGELOG.md
 '
 
-# ---------------------------------------------------------------------------
-# Step 3: regression cases
-# ---------------------------------------------------------------------------
-
 run_test "--check reports the true entry count when a new commit opens a new section" '
   setup_commits && cd "$R" || exit 1;
   bash "$GEN" &&
@@ -192,10 +161,6 @@ run_test "--check on missing CHANGELOG.md reports missing, not 0 entries behind"
   [ ! -f CHANGELOG.md ]
 '
 
-# ---------------------------------------------------------------------------
-# Step 4: CR finding 2 -- version-tag glob accepted non-version tags
-# ---------------------------------------------------------------------------
-
 run_test "glob-matching but non-version tag (v1-backup) creates no changelog section" '
   setup_commits && cd "$R" || exit 1; git tag v1-backup;
   bash "$GEN"; ! grep -qF "[v1-backup]" CHANGELOG.md
@@ -210,11 +175,6 @@ run_test "pre-release tag (v0.1.0-rc.1) DOES get a changelog section" '
   setup_commits && cd "$R" || exit 1; git tag v0.1.0-rc.1;
   bash "$GEN"; grep -qF "[v0.1.0-rc.1]" CHANGELOG.md
 '
-
-# ---------------------------------------------------------------------------
-# Step 5: misleading-zero drift message + same-commit tag
-# tie-break
-# ---------------------------------------------------------------------------
 
 run_test "tag-only drift (no new commits) reports true staleness, not a misleading zero count" '
   setup_commits && cd "$R" || exit 1;
@@ -245,17 +205,6 @@ run_test "same-commit fold keeps a pre-release at a DIFFERENT commit and a diffe
   diff -q expected_order.txt order.txt
 '
 
-# ---------------------------------------------------------------------------
-# Step 6: a version tag on a side branch (not an ancestor of
-# HEAD) outranks the real latest release by raw `git rev-list --count`,
-# corrupting release ranges: already-released commits reappear under
-# `## [Unreleased]` AND under their real release section.
-# ---------------------------------------------------------------------------
-
-# Fixture: v1.0.0 is a real release on the main line (ancestor of HEAD,
-# fewer reachable commits). v0.9.0 sits on a side branch off the root commit
-# with MORE reachable commits than v1.0.0, and is NOT an ancestor of HEAD --
-# the exact shape that corrupts ordering under a plain count sort.
 setup_side_branch_tag_commits() {
   R=$(fixture_mktemp_dir) || return 1
   git -C "$R" init -q
@@ -292,9 +241,6 @@ run_test "no commit line appears in two changelog sections (release-range corrup
   [ "$(grep -c "main 2\$" CHANGELOG.md)" -eq 1 ]
 '
 
-# Fixture: a version tag ref pointing at an object that does not exist --
-# forces `git merge-base --is-ancestor` to fail with a real git error
-# (exit >1: "fatal: Not a valid commit name"), not "not an ancestor" (exit 1).
 setup_broken_tag_ref() {
   R=$(fixture_mktemp_dir) || return 1
   git -C "$R" init -q
@@ -312,10 +258,6 @@ run_test "gen-changelog.sh fails generation (not silent-drop) on a real merge-ba
 '
 
 
-# Fixture: a repo carrying a version tag, plus a `git` shim on PATH that stalls
-# on the `--is-ancestor` call. The stall is what makes the interrupt
-# DETERMINISTIC -- without it the script finishes long before any signal could
-# arrive, and the case below would pass while proving nothing.
 setup_slow_merge_base() {
   R=$(fixture_mktemp_dir) || return 1
   git -C "$R" init -q
@@ -332,11 +274,6 @@ setup_slow_merge_base() {
   chmod +x "$R/shim/git"
 }
 
-# The merge-base sentinel had
-# no signal trap, so an interrupted run left `gen-changelog-mb-err.*` behind in
-# TMPDIR. The wait-for-sentinel loop below is a NEGATIVE CONTROL, not politeness:
-# it FAILS the case when the sentinel never appears, so a run that never reached
-# the ancestry filter cannot pass this test by accident.
 run_test "an interrupted run leaves no merge-base sentinel behind" '
   setup_slow_merge_base && cd "$R" || exit 1;
   export TMPDIR="$R/tmp";
@@ -353,11 +290,6 @@ run_test "an interrupted run leaves no merge-base sentinel behind" '
   ! ls "$TMPDIR"/gen-changelog-mb-err.* >/dev/null 2>&1
 '
 
-# Bash defers a trapped signal while it waits on a synchronous
-# child, so a git that never returns kept the script alive and leaked its temp
-# files despite the trap. The stand-in child is UNBOUNDED (it blocks
-# until killed, never a finite sleep), so a pass cannot be a lucky timeout; the
-# stub is always killed on the way out and every wait here is bounded.
 run_test "TERM while git hangs exits promptly and removes the temp files" '
   setup_slow_merge_base && cd "$R" || exit 1;
   export TMPDIR="$R/tmp";
@@ -387,9 +319,6 @@ run_test "TERM while git hangs exits promptly and removes the temp files" '
   ! ls "$TMPDIR"/gen-changelog.* >/dev/null 2>&1
 '
 
-# The hung git can sit several shells deep -- the tag
-# filter runs git inside a process-substitution pipeline -- so killing only
-# generate()'s direct children left it running after the script exited.
 run_test "TERM while a NESTED git hangs also kills the git process" '
   setup_slow_merge_base && cd "$R" || exit 1;
   export TMPDIR="$R/tmp";
@@ -413,13 +342,6 @@ run_test "TERM while a NESTED git hangs also kills the git process" '
   [ "$dead" -eq 1 ]
 '
 
-# ---------------------------------------------------------------------------
-# Ticket keys never reach CHANGELOG.md (I1), and a tagged section
-# is rendered from the tag's own notes file so it does not move when the tag
-# appears (I2).
-# ---------------------------------------------------------------------------
-
-# Fixture: subjects holding a ticket key in every shape the strip must remove.
 setup_key_subjects() {
   R=$(fixture_mktemp_dir) || return 1
   git -C "$R" init -q
@@ -427,23 +349,21 @@ setup_key_subjects() {
   git -C "$R" config user.name t
   local s
   for s in \
-    "feat: [HIMMEL-1] one" \
-    "feat: [HIMMEL-1, HIMMEL-2] two" \
-    "feat: HIMMEL-3 three" \
-    "fix: see HIMMEL-4/5 in text" \
-    "fix(HIMMEL-6): six" \
+    "feat: [ACME-1] one" \
+    "feat: [ACME-1, ACME-2] two" \
+    "feat: ACME-3 three" \
+    "fix: see ACME-4/5 in text" \
+    "fix(ACME-6): six" \
     "fix(himmel-7): seven" \
     "fix: himmel-8 eight" \
-    "chore: LUNA-9 nine" \
+    "chore: ACME-9 nine" \
     "feat: ten thing (#10)" \
     "fix: eleven thing (#11) (#12)" \
-    "fix: twelve thing (#13) HIMMEL-14"; do
+    "fix: twelve thing (#13) ACME-14"; do
     git -C "$R" commit -q --allow-empty -m "$s"
   done
 }
 
-# write_notes <file> <release date or empty> — a notes file that passes
-# gen-release-notes.sh --check.
 write_notes() {
   mkdir -p "$(dirname "$1")"
   {
@@ -458,9 +378,6 @@ write_notes() {
   } > "$1"
 }
 
-# Fixture: prior tag v9.9.8, a commit after it, VERSION 9.9.9 and notes for it,
-# v9.9.9 not yet tagged — the open-range (ranged, not tagless) path.
-# setup_notes_repo <release date or empty> [bad]
 setup_notes_repo() {
   R=$(fixture_mktemp_dir) || return 1
   git -C "$R" init -q
@@ -512,7 +429,7 @@ run_test "tagged section renders the tag copy of the notes, not a later edit" '
 
 run_test "a key in the notes Internal line (exempt from --check) is stripped from the section" '
   setup_notes_repo 2001-02-03 && cd "$R" || exit 1;
-  sed -i.bak "s/^Internal: 1 further/Internal: see HIMMEL-123, 1 further/" docs/release/v9.9.9-notes.md && rm -f docs/release/v9.9.9-notes.md.bak &&
+  sed -i.bak "s/^Internal: 1 further/Internal: see ACME-123, 1 further/" docs/release/v9.9.9-notes.md && rm -f docs/release/v9.9.9-notes.md.bak &&
   git commit -q -am "chore: internal line" && git tag v9.9.9 &&
   bash "$GEN" &&
   grep -qF "1 further" CHANGELOG.md && ! grep -qiE "(HIMMEL|LUNA)-[0-9]" CHANGELOG.md
@@ -540,10 +457,6 @@ run_test "invalid notes exits 1 in the open range, with no fallback and no trunc
   rc=0; bash "$GEN" >/dev/null 2>&1 || rc=$?;
   [ "$rc" -eq 1 ] && [ "$(cat CHANGELOG.md)" = keep ]
 '
-
-# ---------------------------------------------------------------------------
-# Summary
-# ---------------------------------------------------------------------------
 
 if [ "$_failures" -eq 0 ]; then
   echo "OK: all cases passed"

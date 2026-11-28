@@ -10,21 +10,10 @@ PLUGIN_ROOT="$REPO_ROOT/marketplace/plugins/himmel-ops"
 HOOKS_JSON="$PLUGIN_ROOT/hooks/hooks.json"
 CANONICAL_LAUNCHER="$HOOKS_DIR/run-hook-with-bash.js"
 PLUGIN_LAUNCHER="$PLUGIN_ROOT/hooks/run-hook-with-bash.js"
-# The node-resolving launcher is VENDORED into the plugin
-# (same pattern as run-hook-with-bash.js above) rather than sourced from
-# $CLAUDE_PROJECT_DIR — that path is attacker-controlled for whatever
-# project the plugin happens to be active in, so sourcing an arbitrary
-# project file there,
-# unconditionally, would let an untrusted opened repo execute code on every
-# hook event. Two more byte-identical pairs to track.
 CANONICAL_RUN_NODE="$REPO_ROOT/scripts/lib/run-node.sh"
 PLUGIN_RUN_NODE="$PLUGIN_ROOT/hooks/run-node.sh"
 CANONICAL_RESOLVE_NODE="$REPO_ROOT/scripts/lib/resolve-node.sh"
 PLUGIN_RESOLVE_NODE="$PLUGIN_ROOT/hooks/resolve-node.sh"
-# The launcher's hook-integrity verification moved into a sibling
-# module it requires by a directory-relative path, so the plugin needs its own
-# vendored copy for the same reason the launcher does. A fourth byte-identical
-# pair to track.
 CANONICAL_HOOK_INTEGRITY="$HOOKS_DIR/hook-integrity.js"
 PLUGIN_HOOK_INTEGRITY="$PLUGIN_ROOT/hooks/hook-integrity.js"
 
@@ -39,7 +28,6 @@ mkdir -p "$T/plugin/hooks" "$T/project/scripts/hooks"
 cp "$PLUGIN_LAUNCHER" "$T/plugin/hooks/run-hook-with-bash.js"
 cp "$PLUGIN_RUN_NODE" "$T/plugin/hooks/run-node.sh"
 cp "$PLUGIN_RESOLVE_NODE" "$T/plugin/hooks/resolve-node.sh"
-# The sandboxed launcher requires ./hook-integrity.js from its own directory.
 cp "$PLUGIN_HOOK_INTEGRITY" "$T/plugin/hooks/hook-integrity.js"
 cp -R "$PLUGIN_ROOT/hooks/lib" "$T/plugin/hooks/lib"
 
@@ -82,24 +70,18 @@ for f in $runner_libs; do
     fi
 done
 
-# The judge write guard ships in the plugin (a judge's cwd is
-# outside any checkout) but is authored and tested in scripts/hooks.
 if cmp -s "$HOOKS_DIR/guard-judge-writes.sh" "$PLUGIN_ROOT/hooks/guard-judge-writes.sh"; then
     ok "plugin guard-judge-writes.sh is byte-identical to scripts/hooks/guard-judge-writes.sh"
 else
     bad "plugin guard-judge-writes.sh drifted from scripts/hooks/guard-judge-writes.sh"
 fi
 
-# The release-manager write guard ships in the plugin for the same reason:
-# its mode-1 file fence must fire in every session, checkout or not.
 if cmp -s "$HOOKS_DIR/guard-rm-writes.sh" "$PLUGIN_ROOT/hooks/guard-rm-writes.sh"; then
     ok "plugin guard-rm-writes.sh is byte-identical to scripts/hooks/guard-rm-writes.sh"
 else
     bad "plugin guard-rm-writes.sh drifted from scripts/hooks/guard-rm-writes.sh"
 fi
 
-# The peer taint hooks ship in the plugin (a peer desk's cwd is outside any
-# checkout); the scripts/hooks copies are what the Codex lane wires.
 for peer_hook in peer-taint-gate.sh peer-taint-mark.sh peer-taint-resume.sh phi-read-mark.sh; do
     if cmp -s "$HOOKS_DIR/$peer_hook" "$PLUGIN_ROOT/hooks/$peer_hook"; then
         ok "plugin $peer_hook is byte-identical to scripts/hooks/$peer_hook"
@@ -117,16 +99,6 @@ else
     bad "plugin phi-egress-lib.sh drifted from scripts/guardrails/phi-egress-lib.sh"
 fi
 
-# No hardcoded inventory count here — wire-plugin-hook-bash.mjs's
-# own EXPECTED_HOOKS/EXPECTED_COUNTS (exercised by
-# wire-plugin-hook-bash.test.mjs, which already hardcodes "20" as an
-# independent restatement of THIS SAME hooks.json) is the wall that already
-# owns that invariant; a second hardcoded copy here would just be a second
-# wall for the 21st hook to climb. $count below is used only internally, as
-# the expected side of the real (non-vacuous) invariant further down: the
-# number of commands the launcher actually dispatched and forwarded a
-# payload for, measured at runtime, must match the number jq finds in the
-# static inventory.
 count="$(jq '[.hooks | to_entries[] | .value[] | .hooks[] | select(.type == "command")] | length' "$HOOKS_JSON")"
 
 if jq -e '[.hooks | to_entries[] | .value[] | .hooks[] | .command | select(test("(^|[[:space:]])bash([[:space:]]|$)"))] | length == 0' "$HOOKS_JSON" >/dev/null; then
@@ -149,14 +121,6 @@ chmod +x "$T/fixture-hook.sh"
 
 jq -r '.hooks | to_entries[] | .value[] | .hooks[] | select(.type == "command") | .command' "$HOOKS_JSON" > "$COMMANDS"
 
-# No hardcoded script list either — derive which scripts to
-# fixture-stub straight from the inventory's own command strings, so a new
-# hook (this branch's record-primary-baseline.sh; the 21st someone adds next)
-# gets stubbed automatically without anyone naming it here. Each command
-# names exactly one non-launcher .sh target today (no --chain in hooks.json),
-# but this loop copes with more than one per command should that change:
-# every ".sh" token is a candidate, we just drop the launcher scripts
-# (run-node.sh, resolve-node.sh) that ride along in every command string.
 while IFS= read -r command; do
     while IFS= read -r sh_path; do
         base="$(basename "$sh_path")"
@@ -164,7 +128,6 @@ while IFS= read -r command; do
             run-node.sh | resolve-node.sh) continue ;;
         esac
         # shellcheck disable=SC2016 # deliberately literal: $sh_path holds the
-        # raw ${CLAUDE_PLUGIN_ROOT} text straight out of hooks.json, unexpanded
         case "$sh_path" in
             '${CLAUDE_PLUGIN_ROOT}/hooks/'*) dest="$T/plugin/hooks/$base" ;;
             *) dest="$T/project/scripts/hooks/$base" ;;
@@ -211,7 +174,6 @@ else
     bad "positive control: wired block-docker-privesc expected refusal, got exit $guard_rc: $(cat "$ERR")"
 fi
 
-# A chief session needs both chief guards: a missing script must block, not pass.
 for guard in guard-chief-dispatch guard-chief-foreground; do
     MISSING_COMMAND="$(jq -r --arg g "$guard.sh" '.hooks.PreToolUse[] | .hooks[] | select(.command | contains($g)) | .command' "$HOOKS_JSON")"
     printf '%s' "$PAYLOAD" | env \

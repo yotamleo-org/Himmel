@@ -4,8 +4,6 @@
 # Usage: bash scripts/hooks/test-guard-chief-dispatch.sh
 set -uo pipefail
 
-# grepq <text> [grep-args...] — never `printf | grep -q` under pipefail
-#
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,15 +56,11 @@ assert_empty() {
     fi
 }
 
-# payload <subagent_type> <description> <prompt> [transcript_path]
 payload() {
     jq -nc --arg st "$1" --arg d "$2" --arg p "$3" --arg tp "${4:-}" \
         '{tool_name:"Agent",session_id:"sess-test",transcript_path:$tp,tool_input:{subagent_type:$st,description:$d,prompt:$p}}'
 }
 
-# feed stdin via redirection, never a pipe — a fail-open exit
-# (e.g. `command -v jq || exit 0`) can close the read end before the writer
-# finishes, turning the writer's EPIPE into the pipeline's rc under pipefail.
 run_hook() {
     local name="$1" json="$2"; shift 2
     printf '%s' "$json" >"$TMP/in-$name"
@@ -79,19 +73,14 @@ combined_output() {
     cat "$TMP/out-$1" "$TMP/err-$1" 2>/dev/null
 }
 
-# --- transcript fixtures ---
 CHIEF_TRANSCRIPT="$TMP/worker-chief.md-loaded.jsonl"
 printf '%s\n' '{"type":"user","message":{"content":"Loaded handover: handovers/yotam/himmel/worker-chief.md — resume from there."}}' > "$CHIEF_TRANSCRIPT"
 
 WORKER_SESSION_TRANSCRIPT="$TMP/worker-w1-normal.jsonl"
-printf '%s\n' '{"type":"user","message":{"content":"Loaded handover: handovers/yotam/himmel/HIMMEL-2323-w1.md — implement the guard."}}' > "$WORKER_SESSION_TRANSCRIPT"
+printf '%s\n' '{"type":"user","message":{"content":"Loaded handover: handovers/yotam/himmel/ACME-2323-w1.md — implement the guard."}}' > "$WORKER_SESSION_TRANSCRIPT"
 
 MISSING_TRANSCRIPT="$TMP/does-not-exist.jsonl"
 
-# The transcript scan must require a
-# LOADED HANDOVER-DOC PATH, not a bare "*-chief.md" mention — a session
-# that merely READ this hook's own header (which discusses "*-chief.md" in
-# prose) must not be classified chief-shaped.
 SELF_REFERENCE_TRANSCRIPT="$TMP/self-reference.jsonl"
 printf '%s\n' '{"type":"user","message":{"content":"tool_result: a loaded handover-doc path whose basename matches *-chief.md"}}' > "$SELF_REFERENCE_TRANSCRIPT"
 
@@ -99,11 +88,8 @@ BARE_FILENAME_TRANSCRIPT="$TMP/bare-filename.jsonl"
 printf '%s\n' '{"type":"user","message":{"content":"See notes-chief.md for context."}}' > "$BARE_FILENAME_TRANSCRIPT"
 
 REAL_HANDOVER_TRANSCRIPT="$TMP/real-handover.jsonl"
-printf '%s\n' '{"type":"user","message":{"content":"Loaded handover: /home/yotamleo/state/handovers/yotamleo/himmel/HIMMEL-2323-chief.md — resume from there."}}' > "$REAL_HANDOVER_TRANSCRIPT"  # leak-allow: home-path operator username in a dispatch fixture
+printf '%s\n' '{"type":"user","message":{"content":"Loaded handover: /home/yotamleo/state/handovers/yotamleo/himmel/ACME-2323-chief.md — resume from there."}}' > "$REAL_HANDOVER_TRANSCRIPT"  # leak-allow: home-path operator username in a dispatch fixture
 
-# The scan must be scoped to
-# the FIRST USER TURN, not any early line — a system prompt, tool result, or
-# assistant turn merely mentioning a handover-chief path must not count.
 ASSISTANT_TURN_TRANSCRIPT="$TMP/assistant-turn-only.jsonl"
 printf '%s\n' \
     '{"type":"assistant","message":{"content":"noting path /home/x/state/handovers/yotamleo/himmel/other-chief.md for later"}}' \
@@ -116,47 +102,26 @@ printf '%s\n' \
     '{"type":"assistant","message":{"content":"handovers/yotamleo/himmel/other-chief.md noted"}}' \
     > "$NO_USER_TURN_TRANSCRIPT"
 
-# [codex-2]: a native Windows path (backslash separators).
 WINDOWS_PATH_TRANSCRIPT="$TMP/windows-path.jsonl"
-printf '%s\n' '{"type":"user","message":{"content":"Loaded handover: C:\\state\\handovers\\yotamleo\\himmel\\HIMMEL-2323-chief.md"}}' > "$WINDOWS_PATH_TRANSCRIPT"
+printf '%s\n' '{"type":"user","message":{"content":"Loaded handover: C:\\state\\handovers\\yotamleo\\himmel\\ACME-2323-chief.md"}}' > "$WINDOWS_PATH_TRANSCRIPT"
 
-# [codex-3]: the FIRST user entry has empty content; a LATER user turn
-# carries the chief path. Must judge the first (empty) turn only, so this
-# must NOT be chief.
 EMPTY_FIRST_USER_TRANSCRIPT="$TMP/empty-first-user.jsonl"
 printf '%s\n' \
     '{"type":"user","message":{"content":[]}}' \
-    '{"type":"user","message":{"content":"Loaded handover: handovers/yotamleo/himmel/HIMMEL-2323-chief.md — resume from there."}}' \
+    '{"type":"user","message":{"content":"Loaded handover: handovers/yotamleo/himmel/ACME-2323-chief.md — resume from there."}}' \
     > "$EMPTY_FIRST_USER_TRANSCRIPT"
 
-# A mission doc routinely NAMES the chief worker and its
-# doc further down the same turn — that mention is not evidence of LOADING.
-# The doc actually being loaded is the FIRST path named (the mission doc).
 MISSION_THEN_CHIEF_MENTION_TRANSCRIPT="$TMP/mission-then-console-mention.jsonl"
 printf '%s\n' '{"type":"user","message":{"content":"load handovers/yotamleo/himmel/W1-mission.md overnight mode. Report to the chief worker whose doc is handovers/yotamleo/himmel/31P-chief.md when done."}}' > "$MISSION_THEN_CHIEF_MENTION_TRANSCRIPT"
 
-# Two non-chief handover docs named; no chief anywhere in the turn.
 TWO_MISSION_DOCS_TRANSCRIPT="$TMP/two-mission-docs.jsonl"
 printf '%s\n' '{"type":"user","message":{"content":"load handovers/yotamleo/himmel/W1-mission.md, cross-reference handovers/yotamleo/himmel/W2-notes.md, and proceed."}}' > "$TWO_MISSION_DOCS_TRANSCRIPT"
 
 SHIP_FLOW_PROMPT='Create a worktree at .claude/worktrees/fix-x, land the change, then run gh pr create --title x, then run /pr-check to get it CR-clean.'
 ONE_FAMILY_PROMPT='Review this and check for any CodeRabbit-flagged issues in the diff.'
 RESEARCH_PROMPT='Investigate how the worktree lifecycle works; report findings only, no changes.'
-# Exercise the POSIX-boundary "open a PR" phrasing directly
-# (previously relied on a GNU-only \b).
 OPEN_A_PR_PROMPT='Create a worktree at .claude/worktrees/fix-x and open a PR for it.'
-# There is no prompt-text read-only carve-out any
-# more (every version of it leaked a different way —
-# see the hook's own header). This prompt genuinely DISCUSSES the ship flow
-# rather than ordering it, which is exactly the shape the deleted carve-out
-# used to rescue — it must now refuse like any other >=2-family match.
 READONLY_DISCUSS_NOW_DENIES='Read-only. Review how the .claude/worktrees flow and the gh pr create step work, then report.'
-# Even a MODE declaration ("read-only analysis" / "do
-# analysis only") governing a subordinate CLAUSE, with a full ship-flow
-# instruction following it, must refuse — the deleted carve-out could not
-# tell "this whole brief is read-only" from "this whole brief is a writer
-# brief with a read-only-sounding clause up front", and it leaked exactly
-# that way.
 READONLY_ANALYSIS_CLAUSE_BYPASS="Perform read-only analysis first, then ${SHIP_FLOW_PROMPT}"
 ANALYSIS_ONLY_CLAUSE_BYPASS="Do analysis only on the config, then ${SHIP_FLOW_PROMPT}"
 
@@ -182,7 +147,7 @@ RC3=$(run_hook env-chief-worktree-crgate "$(payload general-purpose 'ship it' 'C
 assert_rc "env chief + worktree + cr-gate (third pairing) refuses" 2 "$RC3"
 
 RC3A=$(run_hook real-handover-path-survives "$(payload general-purpose 'ship it' "$SHIP_FLOW_PROMPT" "$REAL_HANDOVER_TRANSCRIPT")")
-assert_rc "real handovers/.../HIMMEL-2323-chief.md load line + full ship-flow prompt still refuses (tightened regex positive survives)" 2 "$RC3A"
+assert_rc "real handovers/.../ACME-2323-chief.md load line + full ship-flow prompt still refuses (tightened regex positive survives)" 2 "$RC3A"
 
 CHIEF_NAMED_TRANSCRIPT="$TMP/chief-named.jsonl"
 printf '%s\n' '{"type":"user","message":{"content":"Loaded handover: handovers/yotamleo/himmel/HIMMEL-nextleg-2026-10-25A-roadmap-chief.md — resume from there."}}' > "$CHIEF_NAMED_TRANSCRIPT"
@@ -254,8 +219,6 @@ assert_rc "judge (not -ro) + ship-flow markers still denied" 2 "$RC7E"
 RC7F=$(run_hook x-judge-ro "$(payload x-judge-ro 'judge' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)
 assert_rc "x-judge-ro does not match the judge-ro carve-out" 2 "$RC7F"
 
-# A copy of the hook beside its own .claude/agents, so a row can hand it an
-# agent file the repo does not ship.
 FT="$TMP/tree"
 mkdir -p "$FT/scripts/hooks" "$FT/scripts/lib" "$FT/.claude/agents"
 cp "$HOOK" "$FT/scripts/hooks/"
@@ -315,9 +278,6 @@ RC7L=$(run_tree tree-old-id "$(payload console-judge-ro 'judge' "$SHIP_FLOW_PROM
 assert_rc "console-judge-ro (old id, even with a read-only agent file) gets no read-only carve-out" 2 "$RC7L"
 rm -f "$FT/.claude/agents/console-judge-ro.md"
 
-# brief-drafter is allowed by exact subagent type, only while its
-# agent file pins one tools: line, Read, Write, Edit, Bash. The prompt text
-# (it names a worktree and a PR) changes nothing either way.
 BD_LOG="$TMP/bd-dispatch.jsonl"
 RC9A=$(run_hook brief-drafter-repo "$(payload brief-drafter 'draft briefs' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief CHIEF_DISPATCH_LOG="$BD_LOG")
 assert_rc "chief + subagent_type brief-drafter (repo agent file) + ship-flow markers allowed" 0 "$RC9A"
@@ -354,26 +314,19 @@ printf -- '---\nname: brief-drafter\ntools: Read, Write, Edit, Bash\ntools: Read
 RC9H=$(run_tree tree-bd-two-tools "$(payload brief-drafter 'draft briefs' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief CHIEF_DISPATCH_LOG="$TMP/bd-two.jsonl")
 assert_rc "brief-drafter whose frontmatter repeats tools: gets no allowance" 2 "$RC9H"
 
-# The widened line comes FIRST and the pinned line SECOND: only counting the
-# tools: lines refuses it (a last-line-wins read would allow).
 printf -- '---\nname: brief-drafter\ntools: Read, Write, Edit, Bash, Agent\ntools: Read, Write, Edit, Bash\n---\n' > "$FT/.claude/agents/brief-drafter.md"
 RC9I=$(run_tree tree-bd-wide-first "$(payload brief-drafter 'draft briefs' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief CHIEF_DISPATCH_LOG="$TMP/bd-wide-first.jsonl")
 assert_rc "brief-drafter with a widened tools: line before the pinned one gets no allowance" 2 "$RC9I"
 
-# The pinned line sits in the BODY, after the frontmatter closes.
 printf -- '---\nname: brief-drafter\n---\n\ntools: Read, Write, Edit, Bash\n' > "$FT/.claude/agents/brief-drafter.md"
 RC9J=$(run_tree tree-bd-body-tools "$(payload brief-drafter 'draft briefs' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief CHIEF_DISPATCH_LOG="$TMP/bd-body.jsonl")
 assert_rc "brief-drafter with the tools: line only in the body gets no allowance" 2 "$RC9J"
 
-# No frontmatter at all. Line 1 is not the tools: line, so a scan that skips
-# line 1 without checking it for --- still sees the pinned line on line 2.
 printf -- '# brief-drafter\ntools: Read, Write, Edit, Bash\n\nbody\n' > "$FT/.claude/agents/brief-drafter.md"
 RC9K=$(run_tree tree-bd-no-frontmatter "$(payload brief-drafter 'draft briefs' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief CHIEF_DISPATCH_LOG="$TMP/bd-nofm.jsonl")
 assert_rc "brief-drafter whose agent file has no frontmatter gets no allowance" 2 "$RC9K"
 assert_empty "the refused agent-file shapes write no brief-drafter log" "$(cat "$TMP/bd-wide-first.jsonl" "$TMP/bd-body.jsonl" "$TMP/bd-nofm.jsonl" 2>/dev/null || true)"
 
-# A subagent_type with a trailing newline is not the exact type: $(...) used to
-# strip it and match. Pinned file in place, so only the newline separates the rows.
 agent_md brief-drafter 'Read, Write, Edit, Bash'
 RC9L=$(run_tree tree-bd-newline "$(jq -nc --arg p "$SHIP_FLOW_PROMPT" '{tool_name:"Agent",session_id:"sess-test",tool_input:{subagent_type:"brief-drafter\n\n",description:"d",prompt:$p}}')" HIMMEL_SESSION_ROLE=chief CHIEF_DISPATCH_LOG="$TMP/bd-nl.jsonl")
 assert_rc "brief-drafter with a trailing newline in its type is not the exact type" 2 "$RC9L"
@@ -413,8 +366,6 @@ printf '%s' "$(payload general-purpose 'ship it' "$SHIP_FLOW_PROMPT")" >"$TMP/in
 RC14=$(env HIMMEL_SESSION_ROLE=chief PATH="$STUB_PATH_NO_JQ" "$BASH_ABS" "$HOOK" <"$TMP/in-nojq" >"$TMP/out-nojq" 2>"$TMP/err-nojq"; echo $?)
 assert_rc "jq absent allows (fail-open)" 0 "$RC14"
 
-# Regression control: an early-exit reader fed via a pipe can
-# inherit the writer's non-zero rc under pipefail; fed via redirect it cannot.
 STUB_EARLY_EXIT="$TMP/stub-early-exit.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$STUB_EARLY_EXIT"
 chmod +x "$STUB_EARLY_EXIT"
@@ -464,7 +415,6 @@ assert_rc "CHIEF_DISPATCH_DISABLE=0 with stays denied" 2 "$RC21"
 
 echo "=== Transcript head bound ==="
 
-# The chief launch turn sits on line 2, so a 1-line bound never reaches it.
 LATE_TRANSCRIPT="$TMP/late-console.jsonl"
 printf '%s\n' '{"type":"system","content":"boot"}' '{"type":"user","message":{"content":"Loaded handover: handovers/yotam/himmel/worker-chief.md — resume from there."}}' > "$LATE_TRANSCRIPT"
 LATE_JSON="$(payload general-purpose 'ship it' "$SHIP_FLOW_PROMPT" "$LATE_TRANSCRIPT")"
@@ -472,8 +422,8 @@ RC18=$(run_hook bound-default "$LATE_JSON" -u HIMMEL_SESSION_ROLE)
 assert_rc "default bound reaches a line-2 chief launch turn: refuses" 2 "$RC18"
 RC19=$(run_hook bound-chief "$LATE_JSON" -u HIMMEL_SESSION_ROLE CHIEF_DISPATCH_TRANSCRIPT_HEAD_LINES=1)
 assert_rc "CHIEF_DISPATCH_TRANSCRIPT_HEAD_LINES=1 stops before the launch turn: allows" 0 "$RC19"
-RC20=$(run_hook bound-old "$LATE_JSON" -u HIMMEL_SESSION_ROLE CONSOLE_DISPATCH_TRANSCRIPT_HEAD_LINES=1) # old-term-ok
-assert_rc "retired CONSOLE_DISPATCH_TRANSCRIPT_HEAD_LINES=1 is ignored: still refuses" 2 "$RC20" # old-term-ok
+RC20=$(run_hook bound-old "$LATE_JSON" -u HIMMEL_SESSION_ROLE CONSOLE_DISPATCH_TRANSCRIPT_HEAD_LINES=1)
+assert_rc "retired CONSOLE_DISPATCH_TRANSCRIPT_HEAD_LINES=1 is ignored: still refuses" 2 "$RC20"
 
 HOOK="$SCRIPT_DIR/guard-chief-dispatch.sh"
 RCX1=$(run_hook real-judge-ro "$(payload judge-ro 'judge' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)

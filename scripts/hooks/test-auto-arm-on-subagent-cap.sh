@@ -54,7 +54,6 @@ count_glob() {
     find "$1" -maxdepth 1 -name "$2" 2>/dev/null | wc -l | tr -d ' '
 }
 
-# Shared stub arm.
 ARM_STUB="$TMP/arm-stub.sh"
 ARM_LOG="$TMP/arm-calls.log"
 cat > "$ARM_STUB" <<'EOF'
@@ -68,8 +67,6 @@ HANDOVER_TEST_DIR="$TMP/handovers"
 mkdir -p "$HANDOVER_TEST_DIR"
 STDERR_LOG="$TMP/stderr.log"
 
-# Helper: run hook with a JSON payload string.
-# $1 = state dir, $2 = payload (JSON string)
 run_hook() {
     printf '%s\n' "$2" | \
     AUTO_ARM_STATE_DIR="$1" \
@@ -79,9 +76,7 @@ run_hook() {
     bash "$HOOK" >/dev/null 2>"$STDERR_LOG"
 }
 
-# Helper: run hook with session_id in payload.
 run_hook_sid() {
-    # $1=state, $2=session_id, $3=cap message, $4=arm stub rc (optional)
     local payload
     payload=$(printf '{"session_id":"%s","tool_name":"Agent","tool_response":{"type":"tool_result","content":"%s"}}' "$2" "$3")
     printf '%s\n' "$payload" | \
@@ -92,9 +87,7 @@ run_hook_sid() {
     bash "$HOOK" >/dev/null 2>"$STDERR_LOG"
 }
 
-# Standard cap payload template.
 cap_payload() {
-    # $1 = session_id (optional)
     local sid="${1:-sess-001}"
     printf '{"session_id":"%s","tool_name":"Agent","tool_response":{"type":"tool_result","content":"You have hit your session limit. Try again after 2026-06-10T18:00:00Z."}}' "$sid"
 }
@@ -121,13 +114,6 @@ assert_rc "subagent-disable exits 0" 0 $?
 assert_file "no arm call with subagent disable" absent "$ARM_LOG"
 
 echo "Test 1c: disabled hook drains a large stdin payload without SIGPIPE'ing the writer"
-# A payload bigger than one pipe buffer (64 KiB on Linux), with the hook
-# exiting on the kill switch WITHOUT reading stdin, races the writer (this
-# printf) against the hook's own teardown: under this file's own
-# `set -o pipefail`, matching a real `payload | hook` caller that checks $?,
-# a losing writer surfaces as rc=141 on this line even though the hook's own
-# exit is 0. Confirmed the real site (not the git|head at old line ~190,
-# which is already `|| `-guarded and safe).
 rm -f "$ARM_LOG"
 big_payload=$(printf '%*s' 500000 '' | tr ' ' 'x')
 printf '%s\n' "$big_payload" | \
@@ -309,15 +295,12 @@ assert_file "no arm call with armor lib missing" absent "$ARM_LOG"
 echo "Test 16: per-session one-shot — different session under same marker key gets its own block"
 S="$TMP/s16"; mkdir -p "$S"
 rm -f "$ARM_LOG"
-# Session A hits cap and fires
 run_hook_sid "$S" "session-alpha" "You have hit your session limit" 0
 assert_rc "session A gets the block (exit 2)" 2 $?
 rm -f "$ARM_LOG"
-# Session A re-fires — held
 run_hook_sid "$S" "session-alpha" "You have hit your session limit" 0
 assert_rc "session A re-check held (exit 0)" 0 $?
 assert_file "no second arm for session A" absent "$ARM_LOG"
-# Session B — different id, gets its OWN block
 run_hook_sid "$S" "session-beta0" "You have hit your session limit" 3
 assert_rc "session B gets its own block (exit 2)" 2 $?
 fired=$(count_glob "$S" 'auto-arm-fired-sub-*')
@@ -349,10 +332,7 @@ else
 fi
 rm -f "$ARM_LOG"
 
-echo "Test 18: acceptance scenario (HIMMEL-276) — low usage cache + Agent result carries sentinel"
-# This is the EXACT scenario from the ticket: usage cache reads LOW (the
-# PreToolUse hook stays silent), but an Agent tool result carries the cap.
-# The PostToolUse hook must fire and arm regardless of cache state.
+echo "Test 18: acceptance scenario — low usage cache + Agent result carries sentinel"
 S="$TMP/s18"; mkdir -p "$S"
 H18="$TMP/handovers18"; mkdir -p "$H18"
 LOW_CACHE="$TMP/c18-low.json"
@@ -375,16 +355,12 @@ else
     echo "  FAIL  acceptance: snapshot written to handover root (got $snap_count)"
     fail=$((fail+1))
 fi
-# ARM_LOG has the arm arguments; snapshot body has the subagent cause text — check snapshot
-# Verify the snapshot content (check via handover_arg)
 handover_arg=$(LC_ALL=C sed -E 's/.*--handover ([^ ]+).*/\1/' "$ARM_LOG" | head -1)
 assert_grep "acceptance: snapshot frontmatter type" "type: handover" "$handover_arg"
 assert_grep "acceptance: snapshot credits the hook" "auto-arm-on-subagent-cap hook" "$handover_arg"
 rm -f "$ARM_LOG"
 
 echo "Test 19: sentinel inside double quotes — no false positive"
-# A subagent reviewing hook docs may quote the sentinel string.
-# The text below DISCUSSES the sentinel but the sentinel itself is double-quoted.
 S="$TMP/s19"; mkdir -p "$S"
 rm -f "$ARM_LOG"
 run_hook "$S" '{"session_id":"sid-019","tool_name":"Agent","tool_response":{"type":"tool_result","content":"The hook fires on \"You have hit your session limit\" in the result text."}}'
@@ -392,8 +368,6 @@ assert_rc "double-quoted sentinel exits 0 (no false positive)" 0 $?
 assert_file "no arm call for double-quoted sentinel" absent "$ARM_LOG"
 
 echo "Test 20: sentinel inside backticks — no false positive"
-# Use printf to embed real backtick chars in the JSON (single-quote \` is not
-# a valid JSON escape and would cause a parse-error SKIP, masking the bug).
 S="$TMP/s20"; mkdir -p "$S"
 rm -f "$ARM_LOG"
 # shellcheck disable=SC2016  # literal backticks inside the JSON payload — no expansion wanted
@@ -410,13 +384,8 @@ assert_file "arm call logged for genuine sentinel" present "$ARM_LOG"
 rm -f "$ARM_LOG"
 
 echo "Test 22: snapshot path resolves via HANDOVER_DIR (not cwd), even from a different cwd"
-# Verify that with HANDOVER_DIR set, the snapshot always lands in the
-# supplied directory regardless of what the session cwd is at hook runtime.
-# This is the Mode B path; Mode A is covered by the handover-path resolver
-# itself (which uses hook_dir-relative git rev-parse after this fix).
 S="$TMP/s22"; mkdir -p "$S"
 FAKE_CWD="$TMP/fake-worktree-cwd"; mkdir -p "$FAKE_CWD"
-# A handovers/ dir here should NOT attract the snapshot — hook must use HANDOVER_DIR.
 mkdir -p "$FAKE_CWD/handovers"
 H22="$TMP/handovers22"; mkdir -p "$H22"
 rm -f "$ARM_LOG"
@@ -448,14 +417,6 @@ fi
 rm -f "$ARM_LOG"
 
 echo "Test 23: Mode A snapshot resolves via hook_dir git root, not session cwd"
-# The hook runs from a throwaway repo that holds its own copy of the hook, the
-# libs it sources and a handovers/ dir, so the snapshot never reaches the real
-# checkout. HANDOVER_DIR is pinned EMPTY (Mode A) and the config and cache dirs
-# the hook's .env loader reads are pinned empty too: an empty HANDOVER_DIR counts
-# as unset, so the loader would otherwise fill it from the caller's himmel.conf
-# and redirect the snapshot to that handover root.
-# The hook must use handover_root from hook_dir's git root, not the session
-# cwd; the fake cwd repo has its own handovers/ and must NOT attract the snapshot.
 S="$TMP/s23"; mkdir -p "$S"
 HOOK_REPO="$TMP/hook-repo"
 mkdir -p "$HOOK_REPO/scripts/hooks" "$HOOK_REPO/scripts/lib" "$HOOK_REPO/handovers" "$TMP/conf23" "$TMP/cache23"

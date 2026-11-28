@@ -34,7 +34,6 @@ _FROOT=$(fixture_root) || exit 1
 FIX=$(mktemp -d "$_FROOT/.himmel-7847-adoptedfix-XXXXXX") || exit 1
 trap 'rm -rf "$FIX"' EXIT
 
-# himmel's own primary checkout, resolved the way the hook's helper resolves it.
 HARNESS_COMMON="$(git -C "$HOOKS" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || HARNESS_COMMON=""
 HARNESS="$(cd -P "$HARNESS_COMMON/.." 2>/dev/null && pwd -P)" || HARNESS=""
 [ -n "$HARNESS" ] || { echo "cannot resolve the harness primary checkout" >&2; exit 1; }
@@ -48,7 +47,7 @@ git config --global user.name t
 unset CODEX_EXTERNAL_WRITES_OK 2>/dev/null || true
 unset EDIT_ON_MAIN_OK 2>/dev/null || true
 
-mkrepo_committed() {  # mkrepo_committed <dir> <branch> [<origin url>]
+mkrepo_committed() {
     git init -q -b "$2" "$1" >/dev/null 2>&1
     mkdir -p "$1/scripts/hooks" "$1/handovers"
     : > "$1/README.md"
@@ -57,21 +56,19 @@ mkrepo_committed() {  # mkrepo_committed <dir> <branch> [<origin url>]
     [ -z "${3:-}" ] || git -C "$1" remote add origin "$3"
 }
 
-# $FIX/primary - a plain repo on main with a linked worktree $FIX/wt (the chief's cwd).
 mkrepo_committed "$FIX/primary" main
 git -C "$FIX/primary" worktree add -q -b feat/x "$FIX/wt" >/dev/null 2>&1
 
 VOICE="https://github.com/yotamleo-org/himmel-voice.git"
-mkrepo_committed "$FIX/adopter"       main "$VOICE"                                         # registered + adapter
-mkrepo_committed "$FIX/adopter-unreg" main "$VOICE"                                         # adapter origin, NOT registered
-mkrepo_committed "$FIX/notadapter"    main "https://github.com/yotamleo-org/not-an-adapter.git"  # registered, origin not an adapter
-mkrepo_committed "$FIX/adopter-link"  main "$VOICE"                                         # registered; .claude/worktrees is a symlink to <primary>/src
+mkrepo_committed "$FIX/adopter"       main "$VOICE"
+mkrepo_committed "$FIX/adopter-unreg" main "$VOICE"
+mkrepo_committed "$FIX/notadapter"    main "https://github.com/yotamleo-org/not-an-adapter.git"
+mkrepo_committed "$FIX/adopter-link"  main "$VOICE"
 mkdir -p "$FIX/adopter-link/.claude" "$FIX/adopter-link/src"
 ln -s "$FIX/adopter-link/src" "$FIX/adopter-link/.claude/worktrees"
 AD="$FIX/adopter"; UN="$FIX/adopter-unreg"; NA="$FIX/notadapter"; LK="$FIX/adopter-link"
 SHA="$(git -C "$AD" rev-parse HEAD)"
 
-# The hook reads the registry from its own environment (HANDOVER_REGISTRY), never from the command.
 REG="$FIX/registry.json"
 printf '{"repos":{"voice":{"path":"%s"},"na":{"path":"%s"},"lk":{"path":"%s"},"himmel":{"path":"%s"}}}\n' \
     "$AD" "$NA" "$LK" "$HARNESS" > "$REG"
@@ -106,7 +103,7 @@ check_both() {
     if [ "$got" = "$expect" ]; then ok "$label (sourced/codex)"; else bad "$label (sourced/codex) - expected $expect got $got"; fi
 }
 
-_row() { # label verdict command [cwd]
+_row() {
     local j
     j="{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":$(printf '%s' "$3" | jq -Rs .),\"cwd\":\"${4:-$FIX/wt}\"}}"
     check_both "$1" "$2" "$j"
@@ -114,7 +111,7 @@ _row() { # label verdict command [cwd]
 
 W="$AD/.claude/worktrees"
 
-echo "== HIMMEL-7847 a chief creates a worker worktree in a registered adopted primary =="
+echo "== a chief creates a worker worktree in a registered adopted primary =="
 _row "1 add -b <new> <primary>/.claude/worktrees/<leaf> <sha> (ALLOW)"       allow "git -C $AD worktree add -b feat/x-1 $W/feat+x-1 $SHA"
 _row "1b same, no commit-ish (ALLOW)"                                         allow "git -C $AD worktree add -b feat/x-2 $W/feat+x-2"
 _row "1c same, -q (ALLOW)"                                                    allow "git -C $AD worktree add -q -b feat/x-3 $W/feat+x-3 HEAD"
@@ -125,8 +122,6 @@ echo "== refusals: the repo is not a registered adapter =="
 _row "2a adapter origin but not in the registry"                              block "git -C $UN worktree add -b feat/x $UN/.claude/worktrees/feat+x HEAD"
 _row "2b registered but origin not in himmel-adapters.json"                   block "git -C $NA worktree add -b feat/x $NA/.claude/worktrees/feat+x HEAD"
 _row "2c a plain primary"                                                     block "git -C $FIX/primary worktree add -b feat/x $FIX/primary/.claude/worktrees/feat+x HEAD"
-# himmel's own primary ignores .claude/worktrees, so the hook already allows the add there;
-# what must hold is that the adopted-primary helper never matches it, even when registered.
 rc=0; bash "$HOOKS/../handover/chief-kit/adopted-primary.sh" "$HARNESS" >/dev/null 2>&1 || rc=$?
 if [ "$rc" = 1 ]; then ok "2d helper: himmel's own primary, registered, is not an adopted primary"; else bad "2d helper: himmel's own primary matched (rc=$rc)"; fi
 rc=0; bash "$HOOKS/../handover/chief-kit/adopted-primary.sh" "$AD" >/dev/null 2>&1 || rc=$?

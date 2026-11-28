@@ -77,7 +77,6 @@ trap cleanup EXIT
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
 
-# Setup: tmp git repo on main, plus a linked worktree on feat/X.
 TMP_ROOT=$(mktemp -d)
 if command -v cygpath >/dev/null 2>&1; then
     TMP_ROOT=$(cygpath -m "$TMP_ROOT")
@@ -90,16 +89,12 @@ git init -q --initial-branch=main "$REPO" 2>/dev/null || {
 git -C "$REPO" -c user.email=t@test.com -c user.name=test commit -q --allow-empty -m "init"
 git -C "$REPO" branch -m main 2>/dev/null || true
 
-# Feature branch + worktree (the place gh pr create really runs).
 git -C "$REPO" branch feat/X
 WORKTREE="$TMP_ROOT/wt-featX"
 git -C "$REPO" worktree add -q "$WORKTREE" feat/X
 
-# project_dir = main checkout (stays on main). This is what the hook sees as
-# CLAUDE_PROJECT_DIR in the real session-in-main / work-in-worktree pattern.
 PROJECT_DIR="$REPO"
 
-# Marker lives under the SHARED .git (git-common-dir), regardless of worktree.
 git_common=$(git -C "$REPO" rev-parse --git-common-dir)
 case "$git_common" in
     /*|?:/*|?:\\*) ;;
@@ -112,17 +107,9 @@ write_marker() {
     local m
     m=$(marker_for "$branch")
     mkdir -p "$(dirname "$m")"
-    # Format mirrors check-cr-before-push.sh: "<iso-date> | <sha>"
     printf '%s | %s\n' "2026-05-31T00:00:00+00:00" "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef" > "$m"
 }
 
-# Run the hook with a given command string as the PreToolUse payload, with
-# CLAUDE_PROJECT_DIR pointed at the main checkout. Returns exit code via rc.
-#
-# $2/$3/$4 are optional: the payload's top-level `cwd`, its
-# `tool_input.cwd`, and a CLAUDE_PROJECT_DIR override. Omitted -> the payload
-# carries no cwd key at all, which is exactly the shape every pre-2035 case
-# above sends, so those keep exercising the CLAUDE_PROJECT_DIR path.
 run_hook() {
     local command_json="$1" sess_cwd="${2:-}" tool_cwd="${3:-}" proj="${4:-$PROJECT_DIR}"
     local ti payload
@@ -135,7 +122,6 @@ run_hook() {
     out=$(printf '%s' "$payload" | CLAUDE_PROJECT_DIR="$proj" bash "$HOOK" 2>&1) || rc=$?
 }
 
-# Test 1: --head feat/X, marker present -> BLOCK (exit 2) -------------
 echo "TEST: gh pr create --head feat/X, marker present, project_dir on main -> BLOCK"
 write_marker "feat/X"
 run_hook "gh pr create --head feat/X --base main --title t --body b"
@@ -149,7 +135,6 @@ case "$out" in
     *) fail "expected 'Automated review pending for feat/X' in stderr" "out: $out" ;;
 esac
 
-# Test 2: --head=feat/X form, marker present -> BLOCK ----------------
 echo "TEST: --head=feat/X (equals form), marker present -> BLOCK"
 run_hook "gh pr create --head=feat/X --base main"
 if [ "$rc" -eq 2 ]; then
@@ -158,7 +143,6 @@ else
     fail "expected exit 2, got rc=$rc" "out: $out"
 fi
 
-# Test 2b: -H feat/X (short form), marker present -> BLOCK ----------
 echo "TEST: -H feat/X (short form), marker present -> BLOCK"
 run_hook "gh pr create -H feat/X --base main"
 if [ "$rc" -eq 2 ]; then
@@ -167,9 +151,6 @@ else
     fail "expected exit 2, got rc=$rc" "out: $out"
 fi
 
-# Test 2c: --head owner:feat/X (fork form), marker present -> BLOCK --
-# The owner: segment must be stripped so the marker for the bare branch
-# name is found.
 echo "TEST: --head owner:feat/X (fork form), marker present -> BLOCK"
 run_hook "gh pr create --head somefork:feat/X --base main"
 if [ "$rc" -eq 2 ]; then
@@ -182,8 +163,6 @@ case "$out" in
     *) fail "expected 'Automated review pending for feat/X' in stderr" "out: $out" ;;
 esac
 
-# Test 2d: attached and stacked gh short-flag spellings of --head -> BLOCK
-# gh (pflag) also accepts -Hx, -H=x and stacked shorthands (-d is --draft).
 for spelling in "-dH feat/X" "-dHfeat/X" "-dH=feat/X" "-H=feat/X" "-Hfeat/X" "-Hsomefork:feat/X"; do
     echo "TEST: gh pr create $spelling, marker present -> BLOCK"
     run_hook "gh pr create $spelling --base main"
@@ -194,9 +173,6 @@ for spelling in "-dH feat/X" "-dHfeat/X" "-dH=feat/X" "-H=feat/X" "-Hfeat/X" "-H
     fi
 done
 
-# Test 2e: a dash word that only LOOKS like a head must never un-gate the
-# worktree's own pending branch. cwd = the feat/X worktree (marker present, no
-# --head): every spelling below must still BLOCK on that marker.
 write_marker "feat/X"
 for spelling in "--title fix -Hfoo" "--title fix -SHA" "--title fix -HEAD" "--title fix -Hotfix" "--title fix ; grep -nH pat f"; do
     echo "TEST: gh pr create $spelling, marker on the cwd branch -> BLOCK"
@@ -208,8 +184,6 @@ for spelling in "--title fix -Hfoo" "--title fix -SHA" "--title fix -HEAD" "--ti
     fi
 done
 
-# Test 2e2: a short head naming a branch with no marker, from a cwd branch
-# with no marker either -> allow (the cwd fall-back does not over-block).
 echo "TEST: -Hother (no marker), cwd on main with no marker -> allow"
 run_hook "gh pr create -Hother --base main"
 if [ "$rc" -eq 0 ]; then
@@ -218,7 +192,6 @@ else
     fail "expected exit 0, got rc=$rc" "out: $out"
 fi
 
-# Test 2f: an attached value of another short flag must not overwrite --head
 echo "TEST: --head feat/X -tHotfix, marker present -> BLOCK (H in -t value ignored)"
 run_hook "gh pr create --head feat/X -tHotfix --base main"
 if [ "$rc" -eq 2 ]; then
@@ -227,9 +200,6 @@ else
     fail "expected exit 2, got rc=$rc" "out: $out"
 fi
 
-# Test 2g: a dash word inside a title/body must not throw away an earlier
-# authoritative --head. cwd = the primary on unmarked main; only feat/X holds a
-# marker, so every spelling below must still BLOCK on it.
 for spelling in "--title \\\"x -Hfoo\\\"" "--title \\\"-Hotfix release\\\"" "--body \\\"see -Hfoo\\\"" "-t -Hfoo" "--title \\\"diff against -HEAD~1\\\""; do
     echo "TEST: --head feat/X $spelling, cwd on unmarked main -> BLOCK"
     run_hook "gh pr create --head feat/X --base main $spelling"
@@ -240,8 +210,6 @@ for spelling in "--title \\\"x -Hfoo\\\"" "--title \\\"-Hotfix release\\\"" "--b
     fi
 done
 
-# Test 2h: the bare `-H <value>` is as authoritative as --head, so a later dash
-# word must not discard it either, nor an unmarked earlier --head hide it.
 for spelling in "-H feat/X --base main --title \\\"x -Hfoo\\\"" "-H feat/X --base main -t -Hfoo" "-H feat/X --base main --body \\\"see -Hfoo\\\"" "-H feat/X --base main --title \\\"diff against -HEAD~1\\\"" "--head other -H feat/X --base main --title \\\"x -Hfoo\\\""; do
     echo "TEST: gh pr create $spelling, cwd on unmarked main -> BLOCK"
     run_hook "gh pr create $spelling"
@@ -252,8 +220,6 @@ for spelling in "-H feat/X --base main --title \\\"x -Hfoo\\\"" "-H feat/X --bas
     fi
 done
 
-# Test 2i: a short-flag word ending in ':' strips to an empty branch; that must
-# not exit 0 before the fall-back runs. Marker present for feat/X only.
 for spelling in "--head feat/X --body \\\"see -Hint: y\\\"" "--head feat/X -H: --base main" "--head feat/X -dH=: --base main" "-H feat/X --body \\\"see -Hint: y\\\""; do
     echo "TEST: gh pr create $spelling, cwd on unmarked main -> BLOCK"
     run_hook "gh pr create $spelling"
@@ -273,7 +239,6 @@ for spelling in "--body \\\"see -Hint: y\\\"" "-H: --base main" "-dH=: --base ma
     fi
 done
 
-# Test 3: --head feat/X, NO marker -> allow (exit 0) ----------------
 echo "TEST: --head feat/X, no marker -> allow"
 rm -f "$(marker_for feat/X)"
 run_hook "gh pr create --head feat/X --base main"
@@ -283,8 +248,6 @@ else
     fail "expected exit 0, got rc=$rc" "out: $out"
 fi
 
-# A claude/backup-<ticket>-<slug> ref carries no CR marker (the pre-push gate
-# exempts it), so the marker lookup can never protect it: refuse it as a PR head.
 echo "TEST: --head claude/backup-6584-x (no marker by design) -> BLOCK"
 rm -f "$(marker_for claude/backup-6584-x)"
 run_hook "gh pr create --head claude/backup-6584-x --base main"
@@ -310,11 +273,7 @@ else
     fail "expected exit 0 for both, got feature=$rc_feature backup-x=$rc" "out: $out"
 fi
 
-# Test 4: no --head, marker present on project_dir branch + SHA match -> BLOCK
-# (fall-back path: branch resolved from project_dir, SHA-match refinement kept)
 echo "TEST: no --head, marker on current branch (SHA match) -> BLOCK (fall-back not regressed)"
-# Make project_dir live ON feat/X so branch --show-current = feat/X and HEAD
-# matches the marker SHA we write.
 git -C "$REPO" worktree remove --force "$WORKTREE" 2>/dev/null || true
 git -C "$REPO" checkout -q feat/X
 head_sha=$(git -C "$REPO" rev-parse HEAD)
@@ -329,7 +288,6 @@ else
 fi
 rm -f "$m"
 
-# Test 5: non-`gh pr create` command -> allow ------------------------
 echo "TEST: unrelated command -> allow (exit 0)"
 write_marker "feat/X"
 run_hook "git status"
@@ -339,10 +297,6 @@ else
     fail "expected exit 0, got rc=$rc" "out: $out"
 fi
 
-# Test 6: extra whitespace between the words -> still BLOCK -----------
-# The shell collapses nothing: `gh  pr   create` is a valid invocation and the
-# gate must see it (the pure-bash fast path used to test for the literal
-# `gh pr create` substring and exit before the anchored regex ever ran).
 echo "TEST: gh  pr   create (extra whitespace), marker present -> BLOCK"
 write_marker "feat/X"
 run_hook "gh  pr   create --head feat/X --base main"
@@ -352,29 +306,16 @@ else
     fail "expected exit 2, got rc=$rc" "out: $out"
 fi
 
-# Test 7: matcher is POSIX ERE only — no \s / \b (BSD grep) ------------
-# Asserted against the hook SOURCE, because a GNU-grep machine cannot observe
-# the defect at runtime: on GNU grep `\s`/`\b` work fine, on BSD grep they
-# match literal `s`/`b` and the whole gate silently never fires. "POSIX ERE
-# only" IS the contract, so the source is the right place to pin it.
 echo "TEST: matcher regex uses POSIX bracket classes only (no GNU-only escapes)"
 matcher_line=$(grep -F "grep -qE" "$HOOK" | grep -F "create" || true)
 if [ -z "$matcher_line" ]; then
     fail "could not locate the anchored 'grep -qE ... create' matcher in $HOOK"
 elif [ "${matcher_line//\\/}" != "$matcher_line" ]; then
-    # Bash pattern removal, not `grep '[\]'`: a bracket expression holding a
-    # backslash is dialect-dependent, and a grep that errored on it would
-    # return non-zero — indistinguishable, in an `elif`, from "no backslash
-    # found", i.e. the test would pass while proving nothing (CR codex-2).
     fail "matcher contains a backslash escape (GNU-only, inert on BSD grep)" "line: $matcher_line"
 else
     pass "matcher is backslash-free (POSIX bracket classes only)"
 fi
 
-# Test 8: negative cases stay negative -------------------------------
-# Marker for feat/X is present and every command names --head feat/X, so a
-# match would BLOCK (exit 2). Exit 0 therefore proves the matcher rejected it,
-# not that the marker lookup happened to miss.
 echo "TEST: non-command-position / near-miss spellings -> allow (exit 0)"
 neg_labels="string-literal comment ghx-prefix pr-created"
 set -- \
@@ -392,13 +333,7 @@ for label in $neg_labels; do
     shift
 done
 
-# Test 9: token-end characters other than whitespace -> BLOCK ---------
-# An argument-less invocation ends `create` on a metacharacter, not a space.
-# A whitespace-only end-of-token class let all of these through the gate
-# (CR codex-1 on the first panel round of this branch).
 echo "TEST: argument-less invocations ending on a metacharacter -> BLOCK"
-# These have no --head, so the hook takes the project_dir fall-back, which
-# needs the marker sha to equal HEAD (REPO is on feat/X since test 4).
 fallback_sha=$(git -C "$REPO" rev-parse HEAD)
 fallback_marker=$(marker_for "feat/X")
 mkdir -p "$(dirname "$fallback_marker")"
@@ -413,14 +348,6 @@ for meta_cmd in 'gh pr create;' 'gh pr create>out.txt' 'gh pr create&&echo done'
     fi
 done
 
-# Test 10: ordinary command positions the old class missed -> BLOCK ---
-# The anchor must cover more than only line-start and `; & | ` $( (`, so
-# every shape below reached the gate and was waved through. Each names
-# `--head feat/X`, whose marker is present, so BLOCK (exit 2) proves the
-# MATCHER fired — allow (exit 0) means the shape slipped the gate entirely.
-# `--base main` trails every one of them on purpose: the hook word-splits the
-# command to find `--head`, so a shape ending `--head feat/X;` would hand it
-# the branch `feat/X;`, and the case would pass for the wrong reason.
 echo "TEST: brace/reserved-word/wrapper command positions -> BLOCK"
 write_marker "feat/X"
 # shellcheck disable=SC2016  # literal shell syntax in a command STRING
@@ -442,12 +369,6 @@ do
     fi
 done
 
-# Test 11: the widened anchor did NOT become "match anywhere" -> allow -
-# The widening's whole risk is re-admitting false positives, and on a
-# PreToolUse gate a false positive BLOCKS an unrelated Bash call — including
-# the very commands used to maintain these hooks. No `--head` here, so a match
-# would take the project_dir fall-back, whose marker (written by test 9) still
-# has sha == HEAD: a match would exit 2. Exit 0 proves the matcher rejected it.
 echo "TEST: quoted/searched occurrences stay negative after the widening"
 neg2_labels="grep-search git-commit-message"
 set -- \
@@ -463,10 +384,6 @@ for label in $neg2_labels; do
     shift
 done
 
-# Test 11b: gh global options before `pr`, and the `pr new` alias -> BLOCK
-# `gh --repo a/b pr create` is the same invocation as `gh pr create --repo a/b`;
-# the matcher must not require `pr` to follow `gh` directly. `pr new` is gh's
-# alias for `pr create`.
 echo "TEST: gh global options and the pr new alias -> BLOCK"
 write_marker "feat/X"
 for gopt_cmd in \
@@ -486,8 +403,6 @@ do
     fi
 done
 
-# The widened `gh` prefix stays anchored to `pr create|new`: other subcommands,
-# a longer word, and an option word that is not followed by `pr create` allow.
 echo "TEST: gh global options on other subcommands stay negative"
 for gneg_cmd in \
     'gh --repo a/b pr view --head feat/X' \
@@ -506,10 +421,6 @@ do
     fi
 done
 
-# Test 12: the two twins carry the SAME matcher line (lockstep) --
-# They have diverged once already (the end-of-token class landed in this hook
-# and not in the sibling), and a divergence means the PostToolUse
-# trigger silently stops firing on shapes the PreToolUse gate blocks.
 echo "TEST: PreToolUse and PostToolUse matchers are byte-identical"
 twin="$SCRIPT_DIR/trigger-cr-on-pr-create.sh"
 this_matcher=$(grep -F "grep -qE" "$HOOK" | grep -F "pr[[:space:]]+(create|new)" || true)
@@ -523,11 +434,9 @@ else
     twin: $twin_matcher"
 fi
 
-# Test 13: the repo is the TOOL CALL's, not CLAUDE_PROJECT_DIR --
 echo "TEST: payload cwd selects the repo whose marker is checked"
 
-# A repo that is emphatically NOT the himmel checkout.
-mk_repo() { # <dir> <branch>
+mk_repo() {
     local d="$1" b="$2"
     git init -q --initial-branch=main "$d" 2>/dev/null || {
         git init -q "$d"
@@ -539,9 +448,7 @@ mk_repo() { # <dir> <branch>
     git -C "$d" checkout -q -b "$b"
 }
 
-# Marker in <repo>'s OWN .git (git-common-dir, so a worktree writes the
-# primary's), keyed to that repo's HEAD so the SHA-match path blocks.
-mark_head() { # <repo> <branch>
+mark_head() {
     local d="$1" b="$2" g m
     g=$(git -C "$d" rev-parse --git-common-dir)
     case "$g" in /*|?:/*|?:\\*) ;; *) g="$d/$g" ;; esac
@@ -553,13 +460,8 @@ mark_head() { # <repo> <branch>
 FOREIGN="$TMP_ROOT/foreign"
 mk_repo "$FOREIGN" "feat/foreign"
 mark_head "$FOREIGN" "feat/foreign"
-# himmel-side marker for feat/X (REPO is on feat/X since test 4) - the
-# same-name branch that used to false-block a foreign create.
 write_marker "feat/X"
 
-# (a) cwd = foreign repo holding a marker -> BLOCK on ITS marker. Only the
-# foreign .git has a marker for feat/foreign, so exit 2 proves the lookup
-# happened there and not in CLAUDE_PROJECT_DIR.
 run_hook "gh pr create --base main" "$FOREIGN"
 if [ "$rc" -eq 2 ]; then
     pass "cwd=foreign repo with marker -> blocked (exit 2)"
@@ -571,9 +473,6 @@ case "$out" in
     *) fail "expected the foreign branch in stderr" "out: $out" ;;
 esac
 
-# (b) the other direction: cwd = foreign repo on a branch whose name collides
-# with a himmel branch that DOES have a marker -> allow. This is the false
-# block the pre-2035 hook produced.
 git -C "$FOREIGN" checkout -q -b feat/X
 run_hook "gh pr create --base main" "$FOREIGN"
 if [ "$rc" -eq 0 ]; then
@@ -582,9 +481,6 @@ else
     fail "expected exit 0 (no cross-repo false block), got rc=$rc" "out: $out"
 fi
 
-# (c) no cwd key in the payload -> unchanged CLAUDE_PROJECT_DIR behaviour.
-# REPO is on feat/X whose marker (write_marker) carries a placeholder sha, so
-# the fall-back takes the stale-marker branch: exit 2.
 run_hook "gh pr create --base main"
 if [ "$rc" -eq 2 ]; then
     pass "no cwd in payload -> CLAUDE_PROJECT_DIR fall-back unchanged"
@@ -592,7 +488,6 @@ else
     fail "expected exit 2 via fall-back, got rc=$rc" "out: $out"
 fi
 
-# (d) cwd present but not a git work tree -> same fall-back.
 mkdir -p "$TMP_ROOT/plain"
 run_hook "gh pr create --base main" "$TMP_ROOT/plain"
 if [ "$rc" -eq 2 ]; then
@@ -601,9 +496,6 @@ else
     fail "expected exit 2 via fall-back for a non-work-tree cwd, got rc=$rc" "out: $out"
 fi
 
-# (e) precedence: .tool_input.cwd beats .cwd. Only FOREIGN2 has a marker for
-# feat/tool, and FOREIGN (the .cwd value) has none for its current branch, so
-# exit 2 naming feat/tool can only come from .tool_input.cwd winning.
 FOREIGN2="$TMP_ROOT/foreign2"
 mk_repo "$FOREIGN2" "feat/tool"
 mark_head "$FOREIGN2" "feat/tool"
@@ -618,10 +510,6 @@ case "$out" in
     *) fail "expected feat/tool in stderr" "out: $out" ;;
 esac
 
-# (f) spec 2.4 named exception - a DELIBERATE tightening for himmel's own
-# branches. cwd = a worktree on feat/y with a marker, CLAUDE_PROJECT_DIR = the
-# primary on main, no --head. Looking up cr-pending/main would find
-# nothing and parallel wave the create through. The marker is real, so the block is true.
 PRIMARY2="$TMP_ROOT/primary2"
 mk_repo "$PRIMARY2" "feat/y"
 git -C "$PRIMARY2" checkout -q main
@@ -634,8 +522,6 @@ if [ "$rc" -eq 2 ]; then
 else
     fail "expected exit 2 for the worktree cwd, got rc=$rc" "out: $out"
 fi
-# control: the same payload with cwd = the primary (on main, no marker) still
-# allows - so the block above is cwd-driven, not fixture leakage.
 run_hook "gh pr create --base main" "$PRIMARY2" "" "$PRIMARY2"
 if [ "$rc" -eq 0 ]; then
     pass "cwd=primary on main (no marker) -> allowed"
@@ -643,9 +529,6 @@ else
     fail "expected exit 0 for the primary cwd, got rc=$rc" "out: $out"
 fi
 
-# (g) CR codex-3: a .tool_input.cwd that is NOT a work tree must not shadow a
-# valid .cwd — the candidates are validated independently, in order. FOREIGN2
-# (marker for feat/tool) is the .cwd; a plain dir is the .tool_input.cwd.
 run_hook "gh pr create --base main" "$FOREIGN2" "$TMP_ROOT/plain"
 if [ "$rc" -eq 2 ]; then
     pass "non-work-tree .tool_input.cwd falls through to a valid .cwd"
@@ -653,12 +536,6 @@ else
     fail "expected exit 2 via the .cwd candidate, got rc=$rc" "out: $out"
 fi
 
-# (h) On a jq-less box the fallback must offer EVERY payload `cwd`
-# as a candidate. Built by dropping jq's OWN directory from PATH (skipped when
-# it shares one with git — removing it would break the hook itself, and the case
-# would then pass for the wrong reason). The invalid value is FIRST in the raw
-# JSON, so a fallback that kept only the first match would fall through to
-# CLAUDE_PROJECT_DIR and allow.
 jq_bin=$(command -v jq 2>/dev/null || true)
 git_bin=$(command -v git 2>/dev/null || true)
 if [ -z "$jq_bin" ]; then
@@ -678,10 +555,6 @@ else
         else
             fail "jq-less fallback lost the valid .cwd (rc=$rc)" "out: $out"
         fi
-        # ...and it must honour the PRECEDENCE, not the raw JSON key order.
-        # Here the top-level `cwd` is serialized FIRST and points at a
-        # repo with no marker; `.tool_input.cwd` comes later and points at one
-        # with a marker. Exit 2 can only mean .tool_input.cwd won on merit.
         jqless_order="{\"cwd\":\"$FOREIGN\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"gh pr create --base main\",\"cwd\":\"$FOREIGN2\"}}"
         rc=0
         out=$(printf '%s' "$jqless_order" | PATH="$nojq_path" CLAUDE_PROJECT_DIR="$PROJECT_DIR" bash "$HOOK" 2>&1) || rc=$?
@@ -693,19 +566,12 @@ else
     fi
 fi
 
-# Test 14: FR1a - `--repo <nwo>` divergence advises but never skips the gate ---
-# The exit code must track the MARKER, never the nwo comparison: FOREIGN2 (on
-# feat/tool, marker present) must block whether or not `--repo` matches, and
-# FOREIGN3 (on feat/none, no marker) must allow the same way. Only the advisory
-# on stderr distinguishes the diverging pairs. A `--repo`-driven exit 0 would
-# un-gate every fork/upstream `gh pr create`, which is this ticket's own
-# motivating scenario (CR codex-1).
 echo "TEST: --repo nwo divergence -> advisory only; the marker still decides"
 
 FOREIGN3="$TMP_ROOT/foreign3"
 mk_repo "$FOREIGN3" "feat/none"
 
-fr1a() { # <label> <repo-dir> <origin-url|-> <command> <expected-rc> <advisory:yes|no>
+fr1a() {
     local label="$1" dir="$2" origin="$3" command="$4" want="$5" want_adv="$6"
     git -C "$dir" remote remove origin 2>/dev/null || true
     if [ "$origin" != "-" ]; then git -C "$dir" remote add origin "$origin"; fi
@@ -725,7 +591,6 @@ fr1a() { # <label> <repo-dir> <origin-url|-> <command> <expected-rc> <advisory:y
     fi
 }
 
-# marker present (FOREIGN2, feat/tool) -> ALWAYS exit 2, advisory only on divergence
 fr1a "https + .git"     "$FOREIGN2" "https://github.com/owner/name.git" "gh pr create --repo owner/name --base main"  2 no
 fr1a "ssh + case-fold"  "$FOREIGN2" "git@github.com:owner/name"         "gh pr create --repo Owner/Name --base main"  2 no
 fr1a "equals form"      "$FOREIGN2" "https://github.com/owner/name"     "gh pr create --repo=owner/name --base main"  2 no
@@ -733,20 +598,9 @@ fr1a "fork/upstream"    "$FOREIGN2" "https://github.com/owner/name"     "gh pr c
 fr1a "fork/upstream -R" "$FOREIGN2" "https://github.com/owner/name"     "gh pr create -R other/thing --base main"     2 yes
 fr1a "no origin remote" "$FOREIGN2" "-"                                 "gh pr create --repo owner/name --base main"  2 yes
 fr1a "no --repo at all" "$FOREIGN2" "https://github.com/owner/name"     "gh pr create --base main"                    2 no
-# no marker (FOREIGN3, feat/none) -> exit 0 either way; the advisory never blocks
 fr1a "diverge, no marker" "$FOREIGN3" "https://github.com/owner/name" "gh pr create --repo other/thing --base main" 0 yes
 fr1a "match, no marker"   "$FOREIGN3" "https://github.com/owner/name" "gh pr create --repo owner/name --base main"  0 no
 
-# Test 15: unreadable HEAD fails CLOSED -------
-# `git rev-parse HEAD` failing with truly empty stdout (not the unborn-branch
-# shape, which git answers with the literal echoed argument "HEAD" on stdout
-# alongside its fatal error, and so never falls open through the empty-string
-# check) is reproduced with a git shim: the resolution/marker-lookup calls
-# (`--is-inside-work-tree`, `branch --show-current`, `--git-common-dir`) pass
-# through to the real binary, and only the exact `-C <repo> rev-parse HEAD`
-# call the fixed code path guards fails, emitting nothing on stdout. The
-# operator ruled that this must DENY, not fall open: a hook
-# that cannot read HEAD must not parallel wave a pending-CR PR through.
 echo "TEST: unreadable HEAD (git rev-parse HEAD fails empty), marker present -> DENY (rc=2), names the cause"
 UNREADABLE="$TMP_ROOT/unreadable"
 mk_repo "$UNREADABLE" "feat/X"
@@ -763,9 +617,6 @@ fi
 exec "$REAL_GIT" "\$@"
 STUBEOF
 chmod +x "$GIT_STUB_DIR/git"
-# TMP_ROOT is `cygpath -m` (C:/...) on Git Bash; a colon-joined PATH entry in that
-# form splits at the drive colon, so the shim was never found and the real git
-# answered. PATH takes the POSIX form; a no-op elsewhere.
 GIT_STUB_PATH="$(cygpath -u "$GIT_STUB_DIR" 2>/dev/null || printf '%s' "$GIT_STUB_DIR")"
 rc=0
 out=$(printf '%s' '{"tool_name":"Bash","tool_input":{"command":"gh pr create --base main"}}' \
@@ -793,11 +644,7 @@ else
     fail "expected exit 0 (no marker means nothing pending), got rc=$rc" "out: $out"
 fi
 
-# a separator inside a quoted string is not a command position ---
 write_marker "feat/X"
-# Every row carries `--head feat/X --base main` inside the quote so a missed
-# match WOULD resolve the marked branch and block: a negative that stops at
-# the head token would pass vacuously on a mangled branch name.
 # shellcheck disable=SC2016  # literal $( in the command under test
 for q in 'echo \"; gh pr create --head feat/X --base main\"' "echo '; gh pr create --head feat/X --base main'" "echo '\$(gh pr create --head feat/X --base main)'" 'echo \"x | gh pr create --head feat/X --base main\"' "gh'x' pr create --head feat/X --base main"; do
     echo "TEST: quoted separator ($q), marker present -> allow"
@@ -818,9 +665,6 @@ for q in 'echo x; gh pr create --head feat/X --base main' 'echo \"$(gh pr create
         fail "expected exit 2, got rc=$rc" "cmd: $q out: $out"
     fi
 done
-# Balanced-quote misparses: apostrophes in a comment, an ANSI-C `$'\''` and a
-# heredoc body pair across the real invocation, so the scan must fail closed.
-# Payload is interpolated raw into JSON: newline is `\n`, backslash is `\\`.
 # shellcheck disable=SC2016  # literal $' and quotes in the commands under test
 for q in "# don't skip this\ngh pr create --head feat/X --base main\n# that's all" "echo \$'\\\\'' ; gh pr create --head feat/X --base main ; echo \\\\'" "cat <<EOF\ndon't\nEOF\ngh pr create --head feat/X --base main\ncat <<EOF\nit's\nEOF"; do
     echo "TEST: balanced-quote misparse ($q), marker present -> BLOCK"
@@ -832,8 +676,6 @@ for q in "# don't skip this\ngh pr create --head feat/X --base main\n# that's al
     fi
 done
 
-# Nested-shell bodies run their quoted text as code, so a masked span there
-# would ungate a real invocation: `bash -c`, `eval` and wrappers around them.
 # shellcheck disable=SC2016  # literal quotes in the commands under test
 for q in "bash -c 'cd x && gh pr create --head feat/X --base main'" 'eval \"true; gh pr create --head feat/X --base main\"' 'timeout 60 bash -c \"true && gh pr create --head feat/X --base main\"' "sh -c '(gh pr create --head feat/X --base main)'" "bash -euc 'true; gh pr create --head feat/X --base main'" 'sh -ec \"cd x && gh pr create --head feat/X --base main\"'; do
     echo "TEST: nested-shell body ($q), marker present -> BLOCK"
@@ -845,8 +687,6 @@ for q in "bash -c 'cd x && gh pr create --head feat/X --base main'" 'eval \"true
     fi
 done
 
-# A quoted option or a tab separator must not hide the nested-shell signal.
-# Payload is interpolated raw into JSON: tab is `\t`, a double quote is `\"`.
 # shellcheck disable=SC2016  # literal quotes in the commands under test
 for q in "bash \\\"-c\\\" 'true; gh pr create --head feat/X --base main'" "bash\\t-c 'true; gh pr create --head feat/X --base main'" "eval\\t\\\"true; gh pr create --head feat/X --base main\\\"" 'bash -c\"cd x && gh pr create --head feat/X --base main\"' "sh -c'true; gh pr create --head feat/X --base main'" "e\\\\val 'true; gh pr create --head feat/X --base main'" "bash -\\\\c 'true; gh pr create --head feat/X --base main'"; do
     echo "TEST: disguised nested-shell body ($q), marker present -> BLOCK"
@@ -858,7 +698,6 @@ for q in "bash \\\"-c\\\" 'true; gh pr create --head feat/X --base main'" "bash\
     fi
 done
 
-# Summary ------------------------------------------------------------
 echo
 echo "===================================="
 echo "test summary: $PASS passed, $FAIL failed"

@@ -30,8 +30,6 @@ INSTALLER="$SCRIPT_DIR/install-cr-pre-push-legacy.sh"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/fixture-tempdir.sh"
 
-# A runner that exports git's per-invocation env (pre-commit does) would make
-# every `git` below resolve against THIS repository instead of the fixture.
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX \
       GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS
 
@@ -66,22 +64,15 @@ git -C "$PRIMARY" config user.email t@test.com
 git -C "$PRIMARY" config user.name test
 mkdir -p "$PRIMARY/scripts/hooks"
 
-# A non-blocking push-target fixture: prints a marker and FORWARDS stdin (to
-# stdout, same as GATE-CURRENT below) rather than discarding it, so a test can
-# assert the push-target gate actually received the ref stream too, not just
-# that it ran.
 printf '#!/usr/bin/env bash\necho "PUSH-GATE-OK"\ncat\n' > "$PRIMARY/$PUSH_GATE_REL"
 git -C "$PRIMARY" add "$PUSH_GATE_REL"
 git -C "$PRIMARY" commit -qm "push-target gate"
 
-# Commit 1: the STALE gate the worktree will carry.
 printf '#!/usr/bin/env bash\necho "GATE-STALE"\n' > "$PRIMARY/$GATE_REL"
 git -C "$PRIMARY" add "$GATE_REL"
 git -C "$PRIMARY" commit -qm "stale gate"
 git -C "$PRIMARY" branch stale
 
-# Commit 2: the CURRENT gate, echoing its argv and forwarding stdin so the test
-# can prove the shim passes both through untouched.
 printf '#!/usr/bin/env bash\necho "GATE-CURRENT args=$*"\ncat\n' > "$PRIMARY/$GATE_REL"
 git -C "$PRIMARY" add "$GATE_REL"
 git -C "$PRIMARY" commit -qm "current gate"
@@ -101,13 +92,6 @@ else
 fi
 
 echo "TEST: installer run from a SUBDIRECTORY still resolves the real .git/hooks"
-# The old installer joined a RELATIVE `--git-common-dir` against
-# `--show-toplevel` by hand -- correct only when cwd IS the toplevel. One
-# level down, --git-common-dir returns "../.git" (relative to cwd), and the
-# manual join produced "$PRIMARY/../.git" -- the TMP_ROOT parent's .git, not
-# the primary's. Deleting the hook installed above and reinstalling from a
-# one-level subdirectory proves the fix resolves the SAME real .git/hooks
-# regardless of cwd.
 rm -f "$LEGACY"
 mkdir -p "$PRIMARY/sub"
 rc=0; out=$(cd "$PRIMARY/sub" && bash "$INSTALLER" 2>&1) || rc=$?
@@ -117,8 +101,6 @@ else
     fail "installer invoked from a subdirectory did not install into $LEGACY (rc=$rc)" "out: $out"
 fi
 
-# run_legacy_from DIR [env-assignments...] — invoke the installed shim the way
-# git does: cwd at a working tree, the ref stream on stdin.
 run_legacy_from() {
     local dir="$1"; shift
     (
@@ -137,10 +119,6 @@ case "$out" in
     *"PUSH-GATE-OK"*) pass "primary invocation runs the push-target gate too" ;;
     *) fail "primary invocation did not reach the push-target gate" "out: $out" ;;
 esac
-# Both gates forward the ref stream to stdout (see the fixtures above), so a
-# COMPLETE, undrained stream reaching both — not just the CR gate — shows up
-# as the ref line appearing exactly twice (codex-1: prove each gate actually
-# received the stream, not just that it ran).
 ref_line_count=$(printf '%s\n' "$out" | grep -Fc "$REF_LINE")
 if [ "$ref_line_count" -eq 2 ]; then
     pass "the ref stream reaches BOTH the push-target gate and the CR gate"

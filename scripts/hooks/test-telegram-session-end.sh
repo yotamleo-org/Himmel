@@ -47,10 +47,7 @@ exit 0
 EOF
 chmod +x "$STUB_DIR/bun"
 
-# ---- case builder -----------------------------------------------------------
-# Globals set by build_case: CASE_REPO, CASE_PAYLOAD
 build_case() {
-    # args: <repo_name>
     local name="$1"
     CASE_REPO="$(mktemp -d "$ROOT_TMP/${name}.XXXXXX")" || return 1
     git -C "$CASE_REPO" init -q
@@ -69,9 +66,6 @@ build_case() {
     CASE_PAYLOAD="$(printf '{"cwd":"%s","transcript_path":"%s","reason":"other"}' "$CASE_REPO" "$tx")"
 }
 
-# ---- run helper --------------------------------------------------------------
-# run_hook <chat_id or empty> <wait_secs> — drives child mode, waits up to
-# <wait_secs> for the detached relay to fire (or gives up).
 run_hook() {
     local chat_id="$1" wait_secs="$2"
     rm -f "$BUN_LOG" "$BUN_ARGS"
@@ -79,7 +73,6 @@ run_hook() {
     pf="$(mktemp "$ROOT_TMP/payload.XXXXXX")"
     printf '%s' "$CASE_PAYLOAD" > "$pf"
     if [ "$chat_id" = "__EMPTY__" ]; then
-        # exported-but-EMPTY: distinct from unset — must suppress.
         env PATH="$STUB_DIR:$PATH" TELEGRAM_GROUP_CHAT_ID="" \
             bash "$HOOK" __himmel_detached "$pf" >/dev/null 2>&1
     elif [ -n "$chat_id" ]; then
@@ -93,16 +86,10 @@ run_hook() {
     while [ ! -f "$BUN_LOG" ] && [ "$w" -lt "$wait_secs" ]; do sleep 1; w=$((w + 1)); done
 }
 
-# 1. Unset TELEGRAM_GROUP_CHAT_ID -> silent no-op, bun never invoked.
 build_case "himmel"
 run_hook "" 2
 if [ ! -f "$BUN_LOG" ]; then pass "unset chat id: bun never invoked (silent no-op)"; else fail "unset chat id: bun never invoked (silent no-op)"; fi
 
-# 1b. Exported EMPTY TELEGRAM_GROUP_CHAT_ID while the repo .env HOLDS a chat id
-# : an explicit empty override is deliberate suppression — the
-#     hook must exit before load_dotenv can fill the id from .env. The unset
-#     twin on the same fixture proves .env is live (bun IS invoked), so the
-#     suppression assertion is not vacuous.
 build_case "himmel"
 printf 'TELEGRAM_GROUP_CHAT_ID=-1009999\n' > "$CASE_REPO/.env"
 run_hook "__EMPTY__" 2
@@ -110,7 +97,6 @@ if [ ! -f "$BUN_LOG" ]; then pass "exported-empty chat id + .env id: bun never i
 run_hook "" 5
 if [ -f "$BUN_LOG" ]; then pass "unset chat id + .env id: bun invoked (.env fixture is live)"; else fail "unset chat id + .env id: bun invoked (.env fixture is live)"; fi
 
-# 2. Set TELEGRAM_GROUP_CHAT_ID -> bun invoked with sessionend + composed env.
 build_case "himmel"
 run_hook "-1001234" 5
 if [ -f "$BUN_LOG" ] && [ "$(grep -c . "$BUN_LOG")" = "1" ]; then pass "set chat id: bun invoked exactly once"; else fail "set chat id: bun invoked exactly once"; fi
@@ -126,9 +112,6 @@ else
     fail "TG_LAST_ASSISTANT extracted from the transcript (got: $(cat "$BUN_ARGS" 2>/dev/null))"
 fi
 
-# 3. Salus-named repo -> TG_LAST_ASSISTANT stays empty (never reads transcript
-#    content), but the status still relays (redaction happens downstream, not
-#    by silently dropping the whole session-end status).
 build_case "salus-vault"
 run_hook "-1001234" 5
 if [ -f "$BUN_LOG" ]; then pass "salus repo: bun still invoked (status still relays, redacted downstream)"; else fail "salus repo: bun still invoked"; fi
@@ -138,13 +121,6 @@ else
     fail "salus repo: TG_LAST_ASSISTANT never populated (got: $(cat "$BUN_ARGS" 2>/dev/null))"
 fi
 
-# 4. Full-body detach keeps the PARENT fast. TELEGRAM_SESSION_END_TEST_DELAY
-#    sleeps at the START of the detached child body, so the relay (stub bun)
-#    cannot fire until the delay elapses. The parent must return well inside the
-#    3 s codex SessionEnd clamp while the child is still sleeping (bun not yet
-#    called), and the child must still complete async afterwards. A regression
-#    that un-detaches the body would run the delay in the foreground and blow
-#    the elapsed bound. Skipped where GNU coreutils `timeout` is absent.
 . "$HOOK_DIR/../lib/timeout-bin.sh"
 if [ -n "$_TIMEOUT_BIN" ]; then
     build_case "himmel"
@@ -155,8 +131,6 @@ if [ -n "$_TIMEOUT_BIN" ]; then
         TELEGRAM_GROUP_CHAT_ID="-1001234" TELEGRAM_SESSION_END_TEST_DELAY=5 \
         bash "$HOOK" >/dev/null 2>&1; rc4=$?
     _elapsed=$(( $(date +%s) - _t0 ))
-    # Settle: an un-delayed child relays within this window, so sampling it
-    # immediately would read "not yet" for the wrong reason.
     sleep 2
     child_early=no; [ -f "$BUN_LOG" ] && child_early=yes
     w=0; while [ ! -f "$BUN_LOG" ] && [ "$w" -lt 150 ]; do sleep 0.1; w=$((w + 1)); done

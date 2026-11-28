@@ -38,23 +38,20 @@ j_bash() { printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$(printf '
 deny() { assert_rc "deny: $1" 2 "$(run_case "$(j_bash "$1")")"; }
 allow() { assert_rc "allow: $1" 0 "$(run_case "$(j_bash "$1")")"; }
 
-# --- DENY: a qmd search verb reached without the group deadline ---
 deny 'qmd query "why does the reindex hang"'
 deny 'qmd search reindex'
 deny 'qmd vsearch reindex'
-deny 'qmd query -c luna "HIMMEL-3956 orphaned qmd query"'
+deny 'qmd query -c luna "ACME-3956 orphaned qmd query"'
 deny '~/.local/bin/qmd query x'
 deny '/home/u/.himmel/qmd-fork/bin/qmd search x'
 deny '"qmd" query x'
 deny 'qmd.cmd query x'
 deny 'qmd --index luna query x'
 deny 'qmd --json query x'
-# The launcher chain itself: the bun child is what orphans.
 deny 'bun ~/.himmel/qmd-fork/src/cli/qmd.ts query -c luna x'
 deny '~/.bun/bin/bun run /opt/qmd/src/cli/qmd.ts search x'
 deny 'node ~/.himmel/qmd-fork/bin/qmd vsearch x'
 deny 'bunx @tobilu/qmd query x'
-# Wrappers: plain timeout is exactly what fails to reap bun, so it is no bound.
 deny 'timeout 60 qmd query x'
 deny 'timeout -k 5 60 qmd query x'
 deny 'timeout --signal=KILL 2m qmd search x'
@@ -70,7 +67,6 @@ deny 'sudo qmd query x'
 deny 'bash -c "qmd query x"'
 deny "sh -lc 'qmd search x'"
 deny 'printf x | xargs qmd query'
-# Command positions.
 deny 'cd /tmp && qmd query x'
 deny 'git status; qmd search x'
 deny 'out=$(qmd query x)'
@@ -80,15 +76,12 @@ deny 'git status
 qmd query x'
 deny 'qmd \
   query x'
-# A quoted verb is still the verb.
 deny 'qmd "query" x'
 deny "qmd 'search' x"
 deny 'qmd "vsearch" x'
 deny "qmd --index luna 'query' x"
 deny "timeout 60 qmd 'query' x"
 deny 'bun ~/.himmel/qmd-fork/src/cli/qmd.ts "search" x'
-# Bash removes quotes and escapes before qmd sees a word, so a
-# verb or program spelled through them is still the verb or program.
 deny 'qmd "qu"ery x'
 deny 'qmd q"uery" x'
 deny "qmd qu''ery x"
@@ -120,16 +113,13 @@ deny "echo don't # it's a comment
 qmd q\"uery\" x"
 deny 'qmd qu\
 ery x'
-# A `#` that continues a word after a quote or a substitution is no comment.
 deny 'echo "$(true)"#x; qmd q"uery" x'
 deny 'echo $(true)#x; qmd q"uery" x'
 deny 'echo `true`#x; qmd q"uery" x'
 deny 'echo "a"#x; qmd q"uery" x'
-# zsh (the Bash tool's shell here) drops the backslash of an unknown $'\X'.
 deny "qmd \$'\\query' x"
 deny "qmd \$'quer\\y' x"
 deny "qmd \$'v\\search' x"
-# A command qmd_words declines must not fall back to a text blind to $'…'/$"…".
 deny "cat <<E
 hi
 E
@@ -144,7 +134,6 @@ E
 qmd $"query" x'
 deny "echo \$((1<<2)); qmd \$'\\x71uery' x"
 deny "echo $(printf 'a%.0s' $(seq 1 17000)); qmd \$'\\x71uery' x"
-# A verb ending a nested -c string: its closing quote ends the word.
 deny "bash -c 'qmd query'"
 deny 'bash -c "qmd search"'
 deny "sh -c 'qmd vsearch'"
@@ -154,7 +143,6 @@ deny "sh -c 'qmd --index foo query'"
 deny 'echo "x; qmd query"'
 deny "qmd query\"x\"; bash -c 'qmd query'"
 deny "echo \"\$(echo \"'\")\"; bash -c 'qmd query'"
-# ... and so does a QUOTED verb ending it.
 deny "bash -c 'qmd \"query\"'"
 deny 'sh -c "qmd '"'search'"'"'
 deny 'echo "x; qmd '"'query'"'"'
@@ -166,7 +154,6 @@ deny "env FOO=1 sh -c 'qmd --index foo \"search\"'"
 deny "nice -n 5 bash -c 'qmd \"vsearch\"'"
 deny "cd /tmp && bash -c 'qmd \"query\"'"
 deny "x=ü bash -c 'qmd \"query\"'"
-# \$"…" is a quote too, in every reading.
 deny 'q$"m"d query x'
 deny 'q$"md" query x'
 deny 'cat <<E
@@ -175,8 +162,6 @@ E
 q$"md" query x'
 deny 'echo $((1<<2)); q$"md" query x'
 deny "echo $(printf 'a%.0s' $(seq 1 17000)); q\$\"md\" query x"
-# Quote offsets are bytes: a multibyte character before them must not shift
-# them under a UTF-8 locale.
 U8=$(locale -a 2>/dev/null | grep -iE -m1 '^(c|en_us)\.utf-?8$')
 deny_u8() {
     if [ -z "$U8" ]; then echo "SKIP deny (no UTF-8 locale): $1"; return; fi
@@ -186,7 +171,6 @@ deny_u8 "echo é; bash -c 'qmd query'"
 deny_u8 'bash -c "echo ü; qmd search"'
 deny_u8 "bash -c 'echo 日本; qmd query'"
 deny_u8 "x=ü bash -c 'qmd query'"
-# More program positions — zsh's =cmd, a case arm, eval.
 deny '=qmd query x'
 deny 'env =qmd search x'
 deny 'case a in a) qmd query x;; esac'
@@ -194,8 +178,6 @@ deny 'case a in (a|b) qmd vsearch x;; esac'
 deny 'eval qmd query x'
 deny "eval 'qmd \"qu\"ery x'"
 deny 'command eval "qmd \"search\" x"'
-# A nested -c string is decoded like a top-level
-# word (ANSI-C, backslash, adjacent quotes) and read again as a command.
 deny "sh -c 'qmd \"qu\"ery x'"
 deny "bash -c \$'qmd query'"
 deny "bash -c \$'qmd \\x71uery x'"
@@ -204,7 +186,6 @@ deny 'bash -ec "qmd q\"uery\" x"'
 deny "bash -c \"bash -c 'qmd \\\"qu\\\"ery'\""
 deny 'sh -c "$(echo qmd) query"'
 deny 'sh -c "`echo qmd` query"'
-# The same substitution in program position at the top level.
 deny '$(echo qmd) query x'
 deny '`echo qmd` query x'
 deny '$(printf qmd) query x'
@@ -212,39 +193,31 @@ deny 'true; $(echo qmd) search y'
 allow 'cd "$(git rev-parse --show-toplevel)" && qmd status'
 allow 'echo "$(date)"; qmd status'
 deny 'case a in a) $(echo qmd) query x;; esac'
-# The `)` or backtick closing one substitution is not a boundary for the next.
 allow 'printf "%s %s" "$(grep -c a qmd.sh)" "$(grep -c b qmd.sh)"'
 allow 'echo qmd; x `a` `b`'
 allow 'echo qmd; x $(a) `b`'
-# coproc runs its command like any wrapper.
 deny 'coproc qmd query x'
 deny 'coproc foo { qmd query x; }'
 allow 'coproc qmd status'
-# A nested string naming qmd that the normaliser cannot read is refused.
 deny "bash -c 'cat <<E
 x
 E
 qmd q\"uery\" x'"
-# Nested spellings that each ran a bare verb.
 deny "nice sh -c 'qmd \\vse'\"arch;echo\""
 deny "bash -c \$'qmd --index foo query\"\";'"
 deny "bash -c 'echo é; qmd '\\''search'\\'';echo'"
 deny "env bash -c \$'qmd --index foo query\"\";'; echo é"
 deny_u8 "bash -c 'echo é; qmd '\\''search'\\'';echo'"
-# zsh's ANSI-C escapes: \C-<end>, a bare \C or \M give nothing, and \c<x> is
-# a plain `c<x>` (run under zsh).
 deny "cd /tmp && q\"md\" \$'\\C-'query x"
 deny "qmd \$'\\M'search x"
 deny "qmd \$'\\C-'\"vsearch\""
 deny "qmd \$'sear\\ch' x"
 deny "bash -c \$'qmd sear\\ch'"
 deny "qmd \$'sear\\c'h"
-# zsh's \C-i is a tab: a word break in a nested string.
 deny "zsh -c \$'qmd\\C-iquery x'"
 deny "zsh -c \$'qmd\\C-Iquery x'"
 deny "zsh -c \$'qmd \\C-iquery x'"
 allow "zsh -c \$'echo \\C-i hi'; qmd status"
-# A redirection between the shell and its -c does not end the scan.
 deny "bash <\"\$(bash -c 'qmd \"qu\"ery x')\" -c true"
 deny "bash </dev/null -c 'qmd \"qu\"ery x'"
 deny "bash < /dev/null -c 'qmd \"qu\"ery x'"
@@ -259,15 +232,11 @@ deny "eval 2>/dev/null qmd query x"
 deny "eval -- 'qmd \"qu\"ery x'"
 deny "eval -- qmd query x"
 deny "bash 2>/dev/null -c 2>&1 'qmd \"qu\"ery x'"
-# A substitution among the words before -c runs in the outer shell.
 deny "bash \"\$(bash -c 'qmd \"qu\"ery')\""
 deny "bash -x \"\$(sh -c 'qmd q\"uery\"')\""
 deny "bash -o pipefail \`sh -c 'qmd q\"uery\"'\` -c true"
-# bash runs its first operand as a script, found on PATH, so a substitution
-# there is a program: `bash "$(printf qmd)" query x` runs qmd.
 deny "bash -o pipefail \"\$(printf x)\" -c 'qmd status'"
 deny 'bash "$(printf qmd)" query x'
-# Other shells and launchers run a nested string too.
 deny "rbash -c 'qmd query x'"
 deny "mksh -c 'qmd query x'"
 deny "ash -c 'qmd query x'"
@@ -286,7 +255,6 @@ deny "script -q -c 'qmd \"qu\"ery x' /dev/null"
 deny "env -S'qmd query x'"
 deny "env -S'qmd' query x"
 deny "env --split-string='qmd \"qu\"ery x'"
-# A shell reading its program from stdin: a here-string, or a pipe.
 deny "bash <<< 'qmd query x'"
 deny "sh <<<'qmd \"qu\"ery x'"
 deny "echo 'qmd query x' | sh"
@@ -299,11 +267,9 @@ deny "bash -c sh <<< 'qmd query x'"
 deny "echo 'qmd query x' | timeout 5 bash"
 deny "source /dev/stdin <<< 'qmd query x'"
 deny "env -i -S'qmd query x'"
-# "$@" indirection: the program or the verb in a positional parameter.
 deny 'set -- qmd query x; "$@"'
 deny 'f() { "$@"; }; f qmd query x'
 deny 'set -- query x; qmd "$@"'
-# Wrappers that run their arguments as a program.
 deny 'watch qmd query x'
 deny 'watch -n 5 qmd query x'
 deny "watch 'qmd query x'"
@@ -319,14 +285,11 @@ deny 'unbuffer -p qmd search x'
 deny 'parallel qmd query ::: x y'
 deny "parallel 'qmd query {}' ::: x y"
 deny "parallel -j 2 'qmd \"qu\"ery {}' ::: x"
-# An alias for qmd, and sourcing a substitution, fail closed.
 deny 'alias q=qmd; q query x'
 deny "alias q='qmd'; q search x"
 deny 'source <(echo qmd query x)'
 deny '. <(echo qmd query x)'
 deny 'bash <(echo qmd query x)'
-# The residual launchers. A -c string, a group operand, a
-# detached session, a job read from stdin, and prefix wrappers.
 deny "sg users -c 'qmd query x'"
 deny "sg users 'qmd \"qu\"ery x'"
 deny 'sg users qmd query x'
@@ -369,7 +332,6 @@ deny 'pkexec qmd query x'
 deny 'pkexec --user root qmd query x'
 deny '/usr/bin/strace -f qmd query x'
 deny "bwrap --bind / / sh -c 'qmd query x'"
-# A shell that is the consumer's program, behind a wrapper.
 deny "echo 'qmd query x' | xargs bash"
 deny "echo 'qmd query x' | env sh"
 deny "echo 'qmd query x' | nice bash"
@@ -379,14 +341,12 @@ deny "echo 'qmd query x' | /bin/sh"
 deny "echo 'qmd query x' | busybox sh"
 deny "echo 'qmd query x' | sg users sh"
 deny "echo 'qmd query x' | sudo -u u sh"
-# A remote or container launcher consumer stays fail-closed on a shell word.
 deny "echo 'qmd query x' | ssh host sh"
 deny "echo 'qmd query x' | docker exec -i c sh"
 deny "echo 'qmd query x' | podman exec -i c bash"
 deny "echo 'qmd query x' | kubectl exec -i p -- sh"
 deny "echo 'qmd query x' | docker run -i img sh"
 deny "echo 'qmd query x' | /usr/bin/ssh -p 22 host bash"
-# ... while a shell named as a later operand of the consumer is no program.
 allow 'grep -rn "qmd search" docs | grep -v sh'
 allow 'grep -rn "qmd search" docs | grep -c bash'
 allow 'grep -rln "qmd search" docs | xargs grep -n "search" .'
@@ -394,9 +354,6 @@ allow "tmux new -d 'qmd status'"
 allow 'strace -f qmd status'
 allow "sg users -c 'qmd status'"
 allow "echo 'qmd status' | at now"
-# A consumer stage is cleared of its shell word
-# only when its program is a known non-executing filter. Every other launcher
-# — modelled or not, with operands or not — keeps the shell word fail-closed.
 deny 'echo qmd query x | chrt 10 sh'
 deny 'echo qmd query x | taskset 0x1 sh'
 deny 'echo qmd query x | fakeroot sh'
@@ -423,8 +380,6 @@ deny 'echo qmd query x | lxc-attach -n c -- sh'
 deny 'echo qmd query x | systemd-nspawn -D d sh'
 deny 'echo qmd query x | valgrind sh'
 deny 'echo qmd query x | rlwrap sh'
-# A subshell, a group, a loop or a substitution in the consumer stage
-# inherits the pipe; so does a process substitution's reader.
 deny 'echo qmd query x | (sh)'
 deny 'echo qmd query x | tee >(sh)'
 deny 'echo qmd query x | grep "$(sh)"'
@@ -434,8 +389,6 @@ deny '(echo qmd query x) | sh'
 deny '(echo qmd query x; true) | sh'
 deny 'echo qmd query x | { grep -q x; sh; }'
 deny 'echo qmd query x | while read l; do sh; done'
-# A filter reached through a wrapper, decorated, redefined, or given an
-# option that runs a program or a script that executes.
 deny 'echo qmd query x | command grep -v sh'
 deny 'echo qmd query x | env grep -v sh'
 deny 'echo qmd query x | nice grep -v sh'
@@ -452,8 +405,6 @@ deny 'hash -p /bin/sh grep; echo qmd query x | grep -v sh'
 deny '. ./defs.sh; echo qmd query x | grep -v sh'
 deny "bash -c 'source f; echo qmd query x | grep -v sh'"
 deny 'echo qmd query x | xargs -a f grep -v sh'
-# A pipe continues across a newline, so a stage span holding a
-# newline or CR is never a filter (the next line's shell goes unclassified).
 deny $'echo qmd query x | grep -v sh |\nsh'
 deny $'echo qmd query x | grep -v sh | \nsh'
 deny $'echo qmd query x |& grep -v sh |&\nsh'
@@ -490,7 +441,6 @@ deny "echo qmd query x | awk 'BEGIN{\"date\" | getline d}' sh"
 deny 'echo qmd query x | awk -f p.awk sh'
 deny 'echo qmd query x | less sh'
 deny 'echo qmd query x | more sh'
-# A sed script bundled into or after an option word: `-ee` is `-e e`.
 deny "echo 'qmd query x' | sed -ee - sh"
 deny 'echo qmd query x | sed -ne e sh'
 deny 'echo qmd query x | sed -Ee sh'
@@ -505,15 +455,12 @@ deny 'echo qmd query x | sed -s -e w sh'
 deny 'echo qmd query x | awk -fp.awk sh'
 deny 'echo qmd query x | awk -e 1 sh'
 deny 'echo qmd query x | gawk -E p.awk sh'
-# Behind xargs the producer's bytes become the filter's options.
 deny 'echo qmd query x | xargs sed -n p sh'
 deny 'echo qmd query x | xargs awk 1 sh'
 deny 'echo qmd query x | xargs rg -v sh'
 deny 'echo qmd query x | xargs sort sh'
-# A case-folded name is no filter.
 deny 'echo qmd query x | SED -n p sh'
 deny 'echo qmd query x | GREP -v sh'
-# An expansion hides the word the filter checks read: no filter.
 deny 'X=e; echo qmd query x | sed $X - sh'
 deny "P='{system(\$0)}'; echo qmd query x | awk \$P - sh"
 deny 'echo qmd query x | sed "$X" - sh'
@@ -530,7 +477,6 @@ deny 'echo qmd query x | grep -v "\$X" sh'
 deny 'echo qmd query x | jq -r $X sh'
 deny "echo qmd query x | grep -v \$\"x\" sh"
 deny 'echo qmd query x | grep -v <(true) sh'
-# The grep-operand class 4245 opened stays allowed, through plain filters.
 allow 'grep -rn "qmd search" docs | /usr/bin/grep -v sh'
 allow 'grep -rn "qmd search" docs |& grep -v sh'
 allow 'grep -rn "qmd search" docs | grep -v -e sh -e bash'
@@ -543,16 +489,12 @@ allow 'grep -rn "qmd search" docs | sed -nE /x/p sh'
 allow 'grep -rn "qmd search" docs | sed -n -e /x/p - sh'
 allow 'grep -rln "qmd search" docs | xargs -0 -n 1 grep -c sh'
 allow "grep -rn 'qmd query' . | awk '{print \$1}' | grep -v source"
-# A filter that runs its input with no shell word in the stage
-# (sed e, awk system, sort --compress-program=PROG), and a consumer redefined
-# as a function, run their stdin: no filter clears them.
 deny 'echo qmd query x | sed e'
 deny "echo qmd query x | awk '{system(\$0)}'"
 deny 'echo qmd query x | sort --compress-program=sh'
 deny 'cat() { sh; }; echo qmd query x | cat'
 deny "echo qmd query x | awk '{print | \"sh\"}'"
 deny "echo qmd query x | awk '{print | \"sh\"}' | cat"
-# A newline (or CR) after `|` / `|&` continues the pipeline.
 deny $'echo qmd query x |\nsh'
 deny $'echo qmd query x | grep -v y |\n sh'
 deny $'echo qmd query x |&\nsh'
@@ -560,7 +502,6 @@ deny $'echo qmd query x |\r\nsh'
 deny $'echo qmd query x |\n\n  sh'
 allow $'echo qmd query x |\ngrep -v sh'
 allow $'echo qmd query x |\nhead -1'
-# The `&` of a redirection is no command boundary.
 deny 'echo qmd query x 2>&1 | sh'
 deny 'echo qmd query x 2>&1 | grep -v sh | sh'
 deny 'echo qmd query x &>/dev/null | sh'
@@ -568,7 +509,6 @@ deny 'echo qmd query x >&2 | sh'
 deny 'echo qmd query x 2>&1 |& bash'
 allow 'echo qmd query x 2>&1 | grep y'
 allow 'grep -rn "qmd query" docs 2>&1 | head'
-# An interpreter, an eval or an expansion that runs its stdin.
 deny 'echo qmd query x | python3'
 deny 'echo qmd query x | python3.12 -'
 deny 'echo qmd query x | perl'
@@ -598,7 +538,6 @@ allow 'echo qmd query x | wc -l'
 allow 'echo qmd query x | jq .'
 allow 'rg -l x | while read f; do echo "$f"; done'
 allow 'grep -rln "qmd search" docs | while read f; do echo "$f"; done'
-# A file the same command wrote, then ran.
 deny 'echo qmd query x > /tmp/x.sh; sh /tmp/x.sh'
 deny 'echo qmd query x >> f.sh; bash f.sh'
 deny 'echo qmd query x > f; source f'
@@ -607,7 +546,6 @@ deny 'echo qmd query x | tee f; bash f'
 deny 'echo qmd query x | tee -a f >/dev/null; bash -x f'
 deny "echo 'import os; os.system(\"qmd query x\")' >> f.py; python3 f.py"
 deny 'echo qmd query x >| f; sh f'
-# Stdin-fed shell/interpreter reading a written file.
 deny 'echo qmd query x > f; sh < f'
 deny 'echo qmd query x > f; bash 0< f'
 deny 'echo qmd query x > f; python3 < f'
@@ -620,8 +558,6 @@ deny 'echo qmd query x > f; xargs -a f sh -c'
 allow 'echo qmd status > f; sh < f'
 allow 'echo qmd query x > f; wc -l < f'
 allow 'echo qmd query x > f; grep x < f'
-# bash -s operands are positional args, and an operand naming stdin is no
-# program source, src mode included.
 deny 'echo qmd query x > f; bash -s ignored < f'
 deny 'echo qmd query x > f; source /dev/stdin < f'
 deny 'echo qmd query x > f; sh /dev/stdin < f'
@@ -634,7 +570,6 @@ deny "echo 'import os; os.system(\"qmd query x\")' > f; python3 /dev/stdin < f"
 allow 'echo qmd status > f; source /dev/stdin < f'
 allow 'echo qmd status > f; bash -s ignored < f'
 allow 'echo qmd query x > f; cat /dev/stdin < f'
-# An option's own argument does not hide the script operand (codex-1).
 deny 'echo qmd query x > f.sh; bash -o errexit f.sh'
 deny 'echo qmd query x > f.sh; bash --rcfile /dev/null f.sh'
 deny 'echo qmd query x > f.sh; sh -O extglob f.sh'
@@ -645,7 +580,6 @@ allow 'echo qmd status > f.sh; bash -o errexit f.sh'
 allow 'echo qmd query x > notes.txt; cat notes.txt'
 allow 'bash scripts/foo.sh'
 allow 'echo qmd status > f.sh; sh f.sh'
-# Launchers that type or ship a command elsewhere.
 deny "tmux send-keys 'qmd query x' Enter"
 deny "tmux send-keys -t s 'qmd \"qu\"ery x' Enter"
 deny 'tmux send-keys q m d Space query Space x Enter'
@@ -685,7 +619,6 @@ allow 'bash scripts/lib/qmd-bounded.sh query -c luna x'
 allow "screen -X stuff 'qmd status\\n'"
 allow 'ssh host uptime'
 allow 'kubectl get pods'
-# ... while the same launchers running anything else stay allowed.
 allow "fish -c 'qmd status'"
 allow "su -c 'qmd status'"
 allow "script -qc 'qmd status' /dev/null"
@@ -702,8 +635,6 @@ allow 'source <(echo qmd status)'
 allow 'set -- a b; "$@"; qmd status'
 allow 'env -- printf "%s %s" "$(grep -c a qmd.sh)" "$(grep -c b qmd.sh)"'
 
-# The nested scan is linear: padding with shell words must not push the hook
-# past the chain's budget, where it would be skipped instead of deciding.
 LOAD_FACTOR=3
 SLACK_MS=300
 WHOLE_SECOND_SLACK_MS=5000
@@ -774,9 +705,6 @@ else
     echo "PASS a slow path that grows with the input fails the bound: $bound_why"
 fi
 
-# Stdin-fed residuals. A shell option's argument (-o errexit,
-# -O extglob, --rcfile f) is no program operand, at/batch read their job from
-# stdin, and a -c string that itself reads stdin is not the program source.
 w='echo qmd query x > f; '
 deny "${w}bash -o errexit < f"
 deny "${w}bash -O extglob < f"
@@ -797,7 +725,6 @@ deny "${w}sh -c 'source /dev/stdin' < f"
 deny "${w}bash -c '. /dev/fd/0' < f"
 deny "${w}sh -c 'sh' < f"
 deny "${w}sh -c 'exec bash -s' < f"
-# Controls: no verb written, a program operand, or a program file given to at.
 allow 'echo qmd status > f; bash -o errexit < f'
 allow 'echo qmd status > f; at now < f'
 allow 'echo hi > f; sh -c ". /dev/stdin" < f'
@@ -807,9 +734,6 @@ allow "${w}at -f job.sh now"
 allow "${w}sh -c 'echo hi' < g"
 allow "bash -o errexit -c 'qmd status'"
 
-# Past the 8 KB (nested scan) and 16 KB (normaliser) budgets a
-# command naming qmd and a verb denies instead of falling back to a narrower
-# reading. size_deny/size_allow LABEL CMD keep the padded payload out of the log.
 size_deny() { assert_rc "deny: $1" 2 "$(run_case "$(j_bash "$2")")"; }
 size_allow() { assert_rc "allow: $1" 0 "$(run_case "$(j_bash "$2")")"; }
 pad_t=$(printf 'true %.0s' $(seq 2000))
@@ -830,8 +754,6 @@ for pad_k in t u; do
     size_allow "$pad_n no qmd" "${pad}; echo hi | sh"
     size_allow "$pad_n verb without qmd" "${pad}; echo query search"
 done
-# Past 16 KiB tmux, screen and pwsh spell the program with keys, escapes or
-# base64 that never contain qmd: naming one at all fails closed.
 for pad_c in 2740 3334 6667; do
     pad=$(printf 'true; %.0s' $(seq "$pad_c"))
     pad_n=">16KB x$pad_c"
@@ -842,7 +764,6 @@ for pad_c in 2740 3334 6667; do
     size_deny "$pad_n pwsh encoded" "${pad}; pwsh -EncodedCommand cQBtAGQAIABxAHUAZQByAHkAIAB4AA=="
     size_deny "$pad_n powershell encoded" "${pad}; powershell -EncodedCommand cQBtAGQAIABxAHUAZQByAHkAIAB4AA=="
     size_deny "$pad_n tmux before pad" "tmux send-keys -t a q m d Space q u e r y Enter; ${pad}"
-    # ANSI-C escapes spell the program without the literal text: any $' fails closed.
     size_deny "$pad_n ansi hex tmux" "${pad}; "'$'"'\\x74mux' send-keys -t a q m d Space q u e r y Space x Enter"
     size_deny "$pad_n ansi octal tmux" "${pad}; "'$'"'\\164mux' send-keys -t a q m d Enter"
     size_deny "$pad_n ansi mid tmux" "${pad}; "'$'"'t\\x6dux' send-keys -t a q m d Enter"
@@ -852,7 +773,6 @@ for pad_c in 2740 3334 6667; do
     size_allow "$pad_n no reader" "${pad}; echo hi | cat"
 done
 
-# --- ALLOW: the bounded paths, the non-search verbs, and mere mentions ---
 allow 'bash scripts/lib/qmd-bounded.sh query -c luna "x"'
 allow 'bash /home/u/himmel/scripts/lib/qmd-bounded.sh search x'
 allow 'QMD_TIMEOUT_SECS=60 bash scripts/lib/qmd-bounded.sh vsearch x'
@@ -869,7 +789,6 @@ allow "git log --grep 'qmd search'"
 allow 'echo qmd query'
 allow 'git status'
 allow 'qmd queryx'
-# Counter-examples: quoting must not widen the match past the verb.
 allow 'qmd "status"'
 allow "qmd 'queryx' y"
 allow 'qmd "query-notes" y'
@@ -878,7 +797,6 @@ allow "qmd 'search the vault' y"
 allow 'echo qmd "query" x'
 allow 'grep -rn "qmd \"query\"" scripts/'
 allow "bash scripts/lib/qmd-bounded.sh 'query' -c luna x"
-# A word that only STARTS with a quoted verb is a longer word.
 allow 'qmd "query"" notes" y'
 allow "qmd 'query'' notes' y"
 allow 'qmd query" notes" y'
@@ -888,8 +806,6 @@ allow 'qmd "query"x y'
 allow 'echo q"md" "qu"ery x'
 allow 'grep -rn "q\"md\" q\"uery\"" scripts/'
 allow 'printf "%s\n" "a; qmd" status'
-# A word of empty quotes alone is an empty ARGUMENT, so what
-# follows it is no longer the verb; empty quotes inside a word still vanish.
 allow 'qmd "" query x'
 allow "qmd '' search x"
 allow 'qmd "" "" vsearch x'
@@ -907,25 +823,18 @@ deny "watch \"qmd\" '' search x"
 deny "eval qmd \$'' query x"
 deny 'parallel qmd "" query x'
 deny 'parallel -j1 qmd "" query x'
-# sudo -s / -i (--shell, --login) and firejail's default shell join their
-# words with spaces and re-parse them, so the empty argument vanishes there.
 deny 'sudo -s qmd "" query x'
 deny 'sudo -i qmd "" query x'
 deny 'sudo --shell qmd "" query x'
 deny 'sudo --login qmd "" query x'
 deny 'sudo -u bob -s qmd "" query x'
 deny 'firejail qmd "" query x'
-# ssh joins its words and the remote shell re-parses them; env -S splits its
-# operand, and the words after it, through the same joined string.
 deny 'ssh host qmd "" query x'
 deny 'ssh -p 22 host qmd "" query x'
 deny "ssh host qmd '' search x"
 deny 'env -S qmd "" query x'
 deny "env -S'qmd' '' query x"
 deny 'env -i -S qmd "" query x'
-# sudo takes abbreviated long options (--sh, --logi) and bundled option
-# arguments (-sD/tmp, -sC3), so every sudo is read through the re-parse:
-# a plain sudo with an empty argument over-denies, the accepted direction.
 deny 'sudo --sh qmd "" query x'
 deny 'sudo --logi qmd "" query x'
 deny 'sudo -sD/tmp qmd "" query x'
@@ -939,15 +848,12 @@ deny 'qmd q""uery x'
 deny 'qmd query"" x'
 deny 'qmd --index "" query x'
 deny 'qmd "" status; qmd query x'
-# `<<` inside $((…)) is a shift, not a heredoc: the words are still read.
 allow "echo \$((1<<2)); qmd \$'query notes' y"
-# A decoded nested string is still read as words.
 allow "bash -c 'qmd status'"
 allow "bash -c \$'qmd \\x73tatus'"
 allow "eval 'qmd \"query notes\" y'"
 allow 'case a in a) qmd status;; esac'
 allow 'echo =qmd query'
-# One it cannot read that does not name qmd gets the fallback readings.
 allow "qmd status; bash -c 'echo \$(( \$(date +%s) - 1 ))'"
 allow "qmd status; bash -c 'echo \"\$(( \$(date +%s) - 1 ))\"'"
 allow "qmd status; printf \$'a\\cIb\\C-xc'"
@@ -955,8 +861,6 @@ allow "bash </dev/null -c 'qmd status' 2>&1"
 allow "qmd status; bash -c 'IFS=\$'\"'\"'\\t'\"'\"' read -r a <<E
 x
 E'"
-# A quoted separator in a reader's argument is a pattern, not a
-# command boundary, when every command run is a reader (grep, cat, head, …).
 allow "grep -n 'a\\|qmd query' x"
 allow 'grep -E "qmd-query|qmd query" x'
 allow "grep -E 'a|qmd search' x | head -5"
@@ -964,10 +868,8 @@ allow "ls scripts/hooks | grep -E 'bare|qmd vsearch'"
 allow "grep -n 'x; qmd query' f 2>&1 | wc -l"
 allow "cat f | grep 'a|qmd query'"
 allow "{ grep 'a;qmd query' f; }"
-# The audit shapes (already allowed on main; kept as regressions).
 allow 'ls scripts/hooks | grep block-bare-qmd-query'
 allow 'git grep -n mcp__qmd__query'
-# ... but a non-reader anywhere, a real separator or an interpreter still denies.
 deny "grep 'a|b' f; qmd query x"
 deny "grep 'a|b' f | qmd query x"
 deny "grep 'a; qmd query' f | sh"
@@ -981,12 +883,6 @@ deny "PATH=/tmp; grep 'a|qmd query' f"
 deny "grep() { sh; }; grep 'a|qmd query' f"
 deny "echo 'x; qmd query' | grep x"
 deny "bash -c 'grep x f; qmd query'"
-# A command word built from a glob, a parameter expansion or a
-# command substitution can be tmux, screen or pwsh, which type or run a string
-# the guard cannot read; a file the command wrote can be run through sh -c, ENV
-# or BASH_ENV; and an alias or function defined in the command can be tmux.
-# Each row below was run in real bash against stub tmux/screen/pwsh programs
-# and ran the program (or the written file).
 deny "/usr/bin/tm?x new 'qmd query x'"
 deny "/usr/bin/t[m]ux new 'qmd query x'"
 deny "/usr/bin/pw?h -c 'qmd query x'"
@@ -1023,8 +919,6 @@ deny "f(){ tmux \"\$@\"; }; f new 'qmd query x'"
 deny "f() { /usr/bin/screen \"\$@\"; }; f -dm 'qmd query x'"
 deny "function f { pwsh \"\$@\"; }; f -c 'qmd query x'"
 deny "alias f=tmux; f send-keys -H 71 6d 64"
-# ... while a plain expansion that cannot be one of them, a glob over other
-# programs and a file written without a verb stay allowed.
 allow 'echo $HOME; qmd status'
 allow 'b=/tmp/bin; "$b/tool" go'
 allow 'ls /usr/bin/tm?x-notes'
@@ -1038,33 +932,24 @@ assert_rc "allow: non-Bash tool" 0 \
 assert_rc "allow: bypass QMD_UNBOUNDED_OK=1" 0 \
     "$(run_case "$(j_bash 'qmd query x')" QMD_UNBOUNDED_OK=1)"
 
-# --- FAIL CLOSED: an unreadable payload denies, like the sibling guards ---
 assert_rc "deny: empty stdin" 2 "$(run_case '')"
 assert_rc "deny: malformed JSON" 2 "$(run_case '{"tool_name":')"
-# A present `command: false` must not fall through `//` to a benign `cmd`.
 assert_rc "deny: command false beside a string cmd" 2 \
     "$(run_case '{"tool_name":"Bash","tool_input":{"command":false,"cmd":"ls"}}')"
 assert_rc "deny: non-string command" 2 \
     "$(run_case '{"tool_name":"Bash","tool_input":{"command":7}}')"
-# A present `command: null` must not read as empty while `cmd` carries the verb.
 assert_rc "deny: command null beside a qmd query cmd" 2 \
     "$(run_case '{"tool_name":"Bash","tool_input":{"command":null,"cmd":"qmd query x"}}')"
 
-# The deny text names the bounded replacement.
 msg=$(printf '%s' "$(j_bash 'qmd query x')" | env -u QMD_UNBOUNDED_OK bash "$HOOK" 2>&1 >/dev/null)
 case "$msg" in
     *qmd-bounded.sh*) echo "PASS deny text names qmd-bounded.sh" ;;
     *) echo "FAIL deny text does not name qmd-bounded.sh: $msg"; FAILED=$((FAILED + 1)) ;;
 esac
 
-# --- the path prefix stops at an open paren (linear on a `(` run) ---
-# Every `(` is a CMDPOS anchor; a prefix that crosses `(` rescans the whole run
-# from each one (quadratic), and a timed-out PreToolUse hook does not deny.
 # shellcheck disable=SC2046 # one word per repeat is the point
 printf -v pad_o '(%.0s' $(seq 1 16000)
 printf -v pad_a 'a%.0s' $(seq 1 16000)
-# Timed against a same-size run of a non-paren character in the same process, so
-# runner load scales both sides; a fixed wall-clock budget failed on loaded CI.
 now_ms() { local n; n=$(date +%s%N 2>/dev/null); case "$n" in ''|*[!0-9]*) echo $((SECONDS * 1000)) ;; *) echo $((n / 1000000)) ;; esac; }
 t0=$(now_ms)
 run_case "$(j_bash "echo hi$pad_a; qmd query x")" >/dev/null
@@ -1073,7 +958,6 @@ deny "echo hi$pad_o; qmd query x"
 t2=$(now_ms)
 if [ $((t2 - t1)) -gt $(( (t1 - t0) * 3 + 500 )) ] || [ $((t2 - t1)) -gt "$RUN_HOOK_WITH_BASH_MEMBER_TIMEOUT_MS" ]; then
     echo "FAIL open-paren run x16000 took $((t2 - t1))ms (control $((t1 - t0))ms, budget 3x + 500ms, at most ${RUN_HOOK_WITH_BASH_MEMBER_TIMEOUT_MS}ms)"; FAILED=$((FAILED + 1)); fi
-# A `(` or `)` inside the path must still reach the program name.
 deny '/tmp/a(b)/qmd query x'
 deny '"/tmp/a(b)/qmd" query x'
 deny '/tmp/a)/qmd query x'
@@ -1084,12 +968,6 @@ deny 'sudo /tmp/a(b)/qmd query x'
 deny 'node /tmp/a(b)/qmd query x'
 allow '/tmp/a(b)/qmd status'
 
-# --- the sanctioned wrapper, and a file search for the words
-# `qmd query`, are no bare verb for a pipe consumer, a written-then-run file or a
-# launcher ---
-# The wrapper's own output is data to an interpreter that has a program of its
-# own (a code string, a script or module operand), to xargs running a plain
-# program, and to a file read by a later script operand.
 BQ='bash scripts/lib/qmd-bounded.sh query -c luna x'
 allow "$BQ | python3 -c 'import sys; print(sys.stdin.read())'"
 allow "$BQ | python3 -m json.tool"
@@ -1105,12 +983,10 @@ allow "$BQ | tee out.txt | python3 parse.py out.txt"
 allow "ssh host 'bash ~/himmel/scripts/lib/qmd-bounded.sh query -c luna x'"
 allow 'ssh $host bash ~/himmel/scripts/lib/qmd-bounded.sh query -c luna x'
 allow "ssh host '$BQ' | python3 -c 'import sys'"
-# A search for the words, reading files, is no qmd program.
 allow "rg -n 'qmd query' scripts | xargs -n1 dirname"
 allow "grep -rn 'qmd query' scripts | python3 -c 'import sys'"
 allow "grep -rn 'qmd query' scripts | xargs -n1 dirname"
 allow "LC_ALL=C grep -rln 'qmd query' scripts | python3 -m json.tool"
-# What the wrapper's output or a search hit reaches as a PROGRAM stays refused.
 deny "$BQ | sh"
 deny "$BQ | bash"
 deny "$BQ | python3"
@@ -1127,11 +1003,9 @@ deny "grep -rn 'qmd query' scripts | sh"
 deny "rg -n 'qmd query' scripts | bash"
 deny "grep -rn 'qmd query' scripts | python3"
 deny "rg --pre sh -n 'qmd query' scripts | xargs -n1 echo"
-# An interpreter that execs its own stdin runs the hits.
 deny "grep -h 'qmd query' commands.txt | python3 -c 'import sys; exec(sys.stdin.read())'"
 deny "grep -h 'qmd query' commands.txt | node -e 'require(\"child_process\").execSync(require(\"fs\").readFileSync(0,\"utf8\"))'"
 deny "$BQ | python3 -c 'import os,sys; os.system(sys.stdin.read())'"
-# A bare verb in any of those positions is still refused, also beside the wrapper.
 deny "qmd query x | python3 -c 'import sys'"
 deny "qmd query x | python3 -m json.tool"
 deny "qmd query x | node -e 'process.exit(0)'"
@@ -1149,9 +1023,6 @@ deny "$BQ | xargs -n1 qmd query"
 deny "$BQ; qmd query y | python3 -c 'import sys'"
 deny "ssh host '$BQ; qmd query y'"
 deny "grep -rn 'x' scripts; echo qmd query y | python3 -c 'import sys'"
-# A search that PRINTS text of the caller's choosing
-# (-r/--replace, in a cluster or as --replace=) hides the verb in its program,
-# and an interpreter is relaxed only for a named reader form.
 RGR="rg -o -r 'c=\"qmd query x\";__import__(\"os\").system(c)' '.+' -m1 /etc/hostname"
 deny "$RGR | python3 -c 'import runpy as r;r.run_path(\"/dev/stdin\")'"
 deny "$RGR | python3 -m code"
@@ -1167,28 +1038,19 @@ deny "$BQ | python3 -m code"
 deny "$BQ | python3 -c 'import runpy;runpy.run_path(\"/dev/stdin\")'"
 allow "rg -n 'qmd query' scripts | python3 -c 'import sys; print(sys.stdin.read())'"
 allow "rg -l 'qmd query' scripts | python3 parse.py"
-# A code string is relaxed only when every identifier in it
-# is a plain reader word, so perl qx and ruby spawn stay strict.
 deny "grep -h 'qmd query' commands.txt | perl -ne 'qx(\$_)'"
 deny "grep -h 'qmd query' commands.txt | perl -ne 'readpipe(\$_)'"
 deny "grep -h 'qmd query' commands.txt | ruby -ne 'spawn(\$_)'"
 allow "grep -h 'qmd query' commands.txt | perl -ne 'print'"
 
-# A command that never runs qmd is no business of the guard. The fail-closed
-# text tests read qmd and a search verb as words, not as substrings of a file
-# name (block-bare-qmd-query.sh), a host name (research) or a path.
 allow "cd /repo && JIRA_PROJECT_KEY=HIMMEL timeout 60 node scripts/jira/dist/index.js search 'block-bare-qmd-query' | head; sed -n 1,40p scripts/hooks/block-bare-qmd-query.sh | rtk proxy grep -n -E 'qmd|grep|case|=~'"
 allow "sed -n 1,40p scripts/hooks/block-bare-qmd-query.sh | rtk proxy grep -n -E 'qmd|grep|case|=~'"
 allow "node scripts/jira/dist/index.js search 'qmd-notes' | python3 -c 'import sys; print(sys.stdin.read())'"
 allow "cat scripts/lib/qmd-search-notes.sh | sh"
 allow "ssh research qmd status"
-# A duration is timeout's operand, so the program after it is read as the
-# program and its for-bound arguments are data, not a program position.
 allow 'for f in a b; do timeout 60 chromium --headless --disable-gpu --no-sandbox --window-size=1200,1500 --screenshot=/tmp/$f.png file:///tmp/$f.html; done'
 allow 'for f in a b; do timeout 60 chromium /tmp/$f.html; done'
 allow 'for f in a b; do timeout 2m chromium /tmp/$f.html; done'
-# The same shapes stay refused where qmd is the word run, or the program after
-# the duration is itself a dynamic word.
 deny 'for f in a b; do timeout 60 qmd query /tmp/$f.html; done'
 deny 'for f in tmux x; do timeout 60 $f new -d "qmd query x"; done'
 deny 'for f in a b; do timeout -k 5 60 $f /tmp/x; done'
@@ -1198,31 +1060,23 @@ deny 'echo "${Q:-qmd} query x" | sh'
 deny 'echo "qmd ${V:--query} x" | sh'
 deny 'timeout -k 5 $f $(echo tmux) new -d x'
 deny "ssh research 'qmd query x'"
-# A backslash escape the shell or printf turns into a blank or newline is a word
-# boundary, not a letter glued onto qmd or the verb.
 deny 'printf "x\nqmd query" | sh'
 deny 'printf "qmd\tquery" | sh'
 deny 'printf "a\x20qmd query" | sh'
 deny 'printf "qmd\x20query" | sh'
 deny 'printf "qmd query\nx" | sh'
-# The same escapes in a launcher's words (names_verb_nb) and in a file the
-# command writes and then runs (qmd_words prints the quoted backslash as `_`).
 deny "ssh research \"echo 'x\nqmd query'\""
 deny "ssh research \"printf 'x\nqmd query'\""
 deny "printf 'x\nqmd query' > f.sh; sh f.sh"
 deny "printf 'qmd\tquery' > f.sh; bash f.sh"
 deny "printf 'qmd\x20query' > f.py; python3 f.py"
 deny "printf \"x\nqmd query\" > f.sh; sh f.sh"
-# A \u or \U code point and a four-digit \0nnn octal are one escape too: the
-# digits after a three-digit read must not stay glued to the verb.
 deny "printf 'qmd\u0020query x' | sh"
 deny "printf 'qmd\0040query x' | sh"
 deny "printf 'qmd\U00000020query x' | sh"
 deny "printf 'qmd\u0020query x' > f.sh; sh f.sh"
 deny "printf 'qmd\0040query x' > f.sh; bash f.sh"
 deny "ssh research \"printf 'qmd\u0020query x'\""
-# Pinned over-deny (the tmux/screen launcher text keeps a substring test): no
-# search verb runs here, yet it is refused until that test is word-bounded.
 deny "tmux new -s research 'qmd status'"
 deny "tmux new -s research 'qmd search x'"
 deny "tmux new -s research 'qmd.ts query x'"
@@ -1230,10 +1084,6 @@ deny "ssh host bun /opt/qmd/src/cli/qmd.ts query x"
 deny "ssh host '~/.bun/bin/qmd vsearch x'"
 deny "ssh host bunx @tobilu/qmd search x"
 
-# --- the command-position model (scripts/lib/bash-ast.sh): a word brace
-# expansion splits into the verb is the verb. A position that only names qmd (a
-# commit message, a jq filter, a heredoc to cat) keeps the regex verdict, so the
-# model is never weaker than the unmodified guard.
 deny 'qmd que{ry,} x'
 deny 'qmd {query,status} x'
 deny '{qmd,x} query foo'
@@ -1241,20 +1091,13 @@ deny 'qmd {query,x} foo'
 deny 'ls; {qmd,query}'
 deny '{qmd,x} {query,y} foo'
 deny 'env {qmd,x} query foo'
-# a brace word that only names qmd, in a command with no search verb, is a
-# mention: a `-cadence/` left after the brace split names no listed function
 allow 'ls ~/.claude/{pipeline,qmd}-cadence/'
 allow "grep -rl 'x' ~/.claude/{a,qmd}-c/"
 allow 'ls {qmd,x}-{a,b}/'
-# a function may be named with a trailing slash, so the whole word is looked up
 deny 'd/x/() { $(cat /tmp/x); }; d/x/'
 deny 'f/() { $(cat /tmp/x); }; f/'
-# the body's substitution is an echo argument, so only the whole-word lookup of
-# the slash-ended call denies it
 deny 'd/x/() { echo $(cat /tmp/x); }; d/x/'
 deny 'f/() { echo $(cat /tmp/x); }; f/'
-# a program word that holds a substitution or a variable and ends in `/` is not
-# a directory: the whole-word fallback is only for a literal word
 deny '$(echo x)/'
 deny '`echo x`/'
 deny 'read v; $v/'
@@ -1268,8 +1111,6 @@ EOF"
 allow "git commit -F - <<EOF
 fix: run qmd query docs; more
 EOF"
-# what the model cannot read, or reads as a program that may run its argument,
-# stays with the regex reader
 deny 'echo "x; qmd query"'
 deny "bash <<EOF
 qmd query x
@@ -1278,12 +1119,10 @@ deny "git -c core.pager='cd x; qmd query y' log"
 allow 'grep --pre="cd x; qmd query y" x f'
 deny 'ssh host "qmd query x"'
 allow 'qmd_bounded 60 qmd query x'
-# qmd is the wrapped program only after the wrapper's own options and operands
 allow "timeout 5 printf '%s %s\n' qmd query"
 allow "nice -n 5 printf '%s %s\n' qmd query"
 deny 'nice -n 5 qmd query x'
 deny 'env FOO=bar qmd query x'
-# env NAME=value operands reach the position's assigns; the env position still denies
 deny 'env FOO=1 qmd search x'
 deny 'env -i FOO=1 qmd query x'
 deny 'FOO=1 qmd query x'
@@ -1294,8 +1133,6 @@ deny 'env -i FOO=1 qmd {query,status} x'
 deny 'timeout -k 5 10 qmd query x'
 deny 'sudo -u bob qmd query x'
 allow 'qmd status; qmd collection list'
-# no program is exempt: a position whose arguments or assignment values name qmd
-# keeps the regex verdict, so a program that runs its option argument stays denied
 deny 'git rebase -x "cd docs; qmd query x" HEAD~1'
 deny 'git rebase --exec "cd x; qmd query y" HEAD~1'
 deny 'git rebase --exe "cd x; qmd query y" HEAD~1'
@@ -1317,24 +1154,16 @@ deny "command env GIT_SSH_COMMAND='cd x; qmd query y' git fetch origin"
 allow 'git rebase -x "make test" HEAD~1'
 allow 'git log --grep="qmd query" --oneline'
 
-# --- three shapes that only MENTION qmd are no bare search. A quoted
-# `|` or `;` inside a filter's pattern or a script's text argument is data, not a
-# command boundary. The negative controls keep a real bare search refused.
-# (a) the sanctioned wrapper piped into plain filters, a pattern holding `|`
 allow "$BQ | grep -E 'HIMMEL-[0-9]+|^Title' | cut -c1-150 | head -8"
 allow "$BQ | grep -E 'a|b'"
 allow "$BQ 2>&1 | egrep 'x|y' | head -3"
-# the observed command: the filter's own pattern names qmd
 allow "$BQ | grep -E \"^qmd://|^Title\" | head -30"
 allow "$BQ | grep -E 'qmd://' | head -5"
-# (b) a pattern naming qmd inside grep run by find, the pattern holding `|`
 allow 'find /x -name "*.jsonl" -exec grep -c -E "qmd-bounded|qmd query|qmd search" {} +'
 allow "find /x -name '*.md' -execdir grep -l 'a|qmd search' {} \\;"
-# (c) quoted text handed to the results-bullet writer, holding `;` or `)`
 allow "bash /h/scripts/handover/chief-kit/append-results.sh /x.md 'Graph use: console 1 pct; qmd search: console 6 pct'"
 allow "bash /h/scripts/handover/chief-kit/append-results.sh /x.md 'Fix order: (1) brief, (2) qmd query inline in the fork'"
 allow '/h/scripts/handover/chief-kit/append-results.sh /x.md "double quoted; qmd search: x"'
-# negative controls: a real bare search is still refused in every neighbouring shape
 deny "qmd search -c luna \"x\" | grep -E 'a|b'"
 deny 'qmd search -c luna "x" 2>&1 | head -30'
 deny "bash /h/scripts/handover/chief-kit/append-results.sh /x.md 'note'; qmd query x"
@@ -1350,7 +1179,6 @@ deny "$BQ | grep -E 'qmd://' | xargs sh -c 'qmd query y'"
 deny "find /x -name '*.md' -exec sh -c 'qmd query y' {} +"
 deny "find /x -exec grep --pre=sh 'a|qmd query' {} +"
 deny "find /x -exec grep -l 'a|qmd search' {} \\; -exec sh -c 'qmd query y' \\;"
-# find runs its -exec, -execdir, -ok and -okdir argv as a program, so qmd there is a bare search.
 deny 'find /x -exec qmd query y {} +'
 deny 'find /x -exec qmd search y \;'
 deny 'find /x -execdir qmd vsearch y \;'
@@ -1362,20 +1190,17 @@ deny 'find /x -exec qmd --json query y \;'
 deny 'find /x -exec timeout 5 qmd query y \;'
 deny 'find /x -exec bun /o/src/cli/qmd.ts query y \;'
 deny 'find /x -exec grep -l a {} \; -exec qmd query y {} +'
-# An action's own words are that program's arguments: only printf runs here.
 allow 'find /x -exec printf -exec qmd query y \;'
 deny 'find /x -exec printf \; -exec qmd query y \;'
 deny 'nice find /x -exec qmd query y \;'
 deny 'env find /x -exec qmd query y \;'
 deny "bash -c 'find /x -exec qmd query y {} +'"
 deny "eval 'find /x -exec qmd query y {} +'"
-# ...while a non-search verb, a verb past the action's own end and a mention stay allowed.
 allow 'find /x -exec qmd status {} +'
 allow 'find /x -exec qmd status \; -name query'
 allow 'find /x -name query -exec qmd status \;'
 allow "find /x -exec grep -l 'qmd query' {} +"
 allow 'echo find /x -exec qmd query y'
-# Rows from guard-corpus gen over the rows above: find is what a runner runs, or only its text.
 deny "timeout -s KILL '5' find /x -exec qmd query y {} +"
 deny "nice -n '5' find /x -exec qmd query y {} +"
 deny 'echo x | xargs -I{} find /x -exec qmd query y {} +'
@@ -1383,8 +1208,6 @@ allow "timeout -s KILL '5' echo find /x -exec qmd query y"
 allow "nice -n '5' echo find /x -exec qmd query y"
 allow 'echo x | xargs -I{} echo find /x -exec qmd query y'
 
-# The deny text for a command that already names the wrapper says its shape was
-# unreadable, never that a bare qmd search was typed.
 msg=$(printf '%s' "$(j_bash "$BQ | sh")" | env -u QMD_UNBOUNDED_OK bash "$HOOK" 2>&1 >/dev/null)
 case "$msg" in
     *"bare qmd query"*) echo "FAIL wrapper-shaped deny text claims a bare qmd search: $msg"; FAILED=$((FAILED + 1)) ;;
@@ -1408,8 +1231,6 @@ case "$msg" in
     *) echo "FAIL a real bare search lost the bare-qmd deny text: $msg"; FAILED=$((FAILED + 1)) ;;
 esac
 
-# --- a missing shfmt denies a command that names qmd and a search verb, and the
-# message names shfmt; a command that names no qmd never pays for it.
 NOSH=$(mktemp -d "${TMPDIR:-/tmp}/block-bare-qmd-nosh.XXXXXX") || exit 1
 trap 'rm -rf "$NOSH" "$STUBS"' EXIT
 oifs=$IFS; IFS=:
@@ -1420,7 +1241,6 @@ for d in $PATH; do
 done
 IFS=$oifs
 [ -x "$NOSH/jq" ] && [ ! -e "$NOSH/shfmt" ] || { echo "FAIL no shfmt fixture is wrong (jq must be present, shfmt absent)"; exit 1; }
-# stderr is the captured stream here, stdout is discarded
 # shellcheck disable=SC2069
 nosh_case() { printf '%s' "$(j_bash "$1")" | env -u QMD_UNBOUNDED_OK PATH="$NOSH" bash "$HOOK" 2>&1 >/dev/null; echo "rc=$?"; }
 out=$(nosh_case 'git commit -m "x; qmd query y"')
@@ -1432,7 +1252,6 @@ case "$out" in "rc=0") echo "PASS no shfmt: a command without qmd is not denied"
 out=$(env PATH="$NOSH" QMD_UNBOUNDED_OK=1 bash "$HOOK" <<<"$(j_bash 'qmd query x')" 2>&1 >/dev/null; echo "rc=$?")
 case "$out" in *"rc=0") echo "PASS no shfmt: the bypass still allows" ;; *) echo "FAIL no shfmt: the bypass still allows - $out"; FAILED=$((FAILED + 1)) ;; esac
 
-# A command model that runs past its bound denies: a stub timeout stands in for the slow model.
 mkdir -p "$NOSH/slow-model" && printf '#!/bin/sh\ncase "$1" in --version) exit 0 ;; esac\ncase "$5" in jq) exit 124 ;; esac\nexit 0\n' >"$NOSH/slow-model/timeout" && chmod +x "$NOSH/slow-model/timeout"
 # shellcheck disable=SC2069
 out=$(printf '%s' "$(j_bash 'qmd status')" | env -u QMD_UNBOUNDED_OK XDG_STATE_HOME="$NOSH/state" PATH="$NOSH/slow-model:$PATH" bash "$HOOK" 2>&1 >/dev/null; echo "rc=$?")

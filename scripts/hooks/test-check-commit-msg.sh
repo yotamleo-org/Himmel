@@ -41,42 +41,29 @@ expect_rc() {
   fi
 }
 
-# The gate is ON by default, and with no ticket system configured the pattern
-# is himmel's own `#N` enumeration.
 expect_rc "default ON rejects a ticketless message (adopter defaults)" 1 "chore: no ticket id here"
 expect_rc "default ON accepts #N" 0 "chore: [#12] wire the thing"
-# CR2: the default #N pattern must not match inside a longer token, and must
-# still accept every shape the rejection message tells adopters to use.
 expect_rc "default ON rejects #N inside a longer token (CSS colour)" 1 \
   "chore: use #123abc for the border"
 expect_rc "default ON accepts a bracketed #N" 0 "chore: [#12] wire the thing"
 expect_rc "default ON accepts a trailing-colon #N" 0 "chore: #12: wire the thing"
 expect_rc "default ON accepts a bare #N at end of subject" 0 "chore: wire the thing #12"
 expect_rc "Jira posture does not accept bare #N" 1 "chore: [#12] wire the thing" \
-  JIRA_PROJECT_KEY=HIMMEL
+  JIRA_PROJECT_KEY=ACME
 expect_rc "Jira posture accepts PROJECT-N without TICKET_ID_REQUIRED" 0 \
-  "chore: HIMMEL-2442 wire the thing" JIRA_PROJECT_KEY=HIMMEL
+  "chore: ACME-2442 wire the thing" JIRA_PROJECT_KEY=ACME
 expect_rc "explicit opt-out keeps ticket optional" 0 "feat: add feature" TICKET_ID_REQUIRED=0
-# Case-insensitive TICKET_ID_REQUIRED: every spelling of true/false resolves
-# the same way.
 expect_rc "mixed-case False opts out (twin parity)" 0 "feat: add feature" TICKET_ID_REQUIRED=False
 expect_rc "mixed-case True still requires a ticket (twin parity)" 1 "feat: add feature" \
   TICKET_ID_REQUIRED=True
-# The discriminating arm: a mixed-case spelling that is rejected as invalid
-# config would make the two cases above rc=1 for the wrong reason; this one
-# is only rc=0 when the case is normalized.
 expect_rc "mixed-case True accepts a ticketed message (twin parity)" 0 "feat: [#12] add feature" \
   TICKET_ID_REQUIRED=True
 expect_rc "an unrecognised TICKET_ID_REQUIRED fails closed" 1 "feat: [#12] add feature" \
   TICKET_ID_REQUIRED=maybe
 expect_rc "malformed conventional commit still rejects" 1 "not conventional"
-# Positive control: a garbage message is rejected in EVERY posture, so a rejection
-# above is a ticket verdict rather than the shape check firing for both arms.
 expect_rc "garbage rejected under explicit opt-out" 1 "not conventional" TICKET_ID_REQUIRED=0
 expect_rc "garbage rejected under Jira posture" 1 "not conventional" \
   TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=ACME
-# The opt-out hint names the file a starter install writes
-# (~/.himmel/himmel.conf), not a repo .env a newcomer does not have.
 optout_out=$(run_gate "chore: no ticket id here" 2>&1)
 case "$optout_out" in
   *"Opt out entirely with TICKET_ID_REQUIRED=0 in ~/.himmel/himmel.conf"*)
@@ -91,8 +78,6 @@ expect_rc "strict Jira mode accepts PROJECT-N" 0 "feat: ACME-42 add feature" \
   TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=ACME
 expect_rc "custom regex supports no-Jira #N tickets" 0 "fix: close #73" \
   TICKET_ID_REQUIRED=1 'TICKET_ID_PATTERN=#[0-9]+'
-# No configured pattern is not a configuration error — it is the `#N` posture,
-# so a ticketless message still fails, and an #N one passes.
 expect_rc "no configured pattern falls back to #N and rejects" 1 "feat: add feature" \
   TICKET_ID_REQUIRED=1
 expect_rc "no configured pattern falls back to #N and accepts" 0 "feat: [#7] add feature" \
@@ -103,9 +88,6 @@ expect_rc "fake merge subject is not exempt" 1 "Merge branch 'main'" \
   TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=ACME
 expect_rc "bare revert subject is not exempt" 1 'Revert "feat: add feature"' \
   TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=ACME
-# The revert exemption requires the reverted hash to
-# resolve to a real commit (git cat-file -e). Seed one and use its SHA for the
-# positive case; a fabricated hash must fall through and be rejected in strict.
 git -C "$R" commit -q --allow-empty -m "feat: add feature"
 REVERTED_SHA=$(git -C "$R" rev-parse HEAD)
 expect_rc "Git-generated revert of a real commit is exempt" 0 \
@@ -139,9 +121,6 @@ expect_rc "trusted bot and bot author are exempt" 0 "chore: bump dependency" \
   TICKET_ID_REQUIRED=1 'TICKET_ID_AUTHOR=dependabot[bot]' 'TICKET_ID_TRUSTED_AUTHOR=dependabot[bot]'
 expect_rc "custom author exemption list is data-driven" 0 "chore: generated update" \
   TICKET_ID_REQUIRED=1 TICKET_ID_AUTHOR=release-bot TICKET_ID_EXEMPT_AUTHORS=release-bot
-# `dependabot[bot]` is a GLOB — a matching file in the hook's cwd (e.g.
-# `dependabotb`) would pathname-expand the unquoted list expansion and silently
-# break the exemption. Globbing is off around the split.
 touch "$R/dependabotb"
 expect_rc "glob-matching file in cwd does not break the bot exemption" 0 "chore: bump dependency" \
   TICKET_ID_REQUIRED=1 'TICKET_ID_AUTHOR=dependabot[bot]'
@@ -158,12 +137,10 @@ rm -f "$R/.env"
 
 printf 'TICKET_ID_REQUIRED=1\nJIRA_PROJECT_KEY=CONFKEY\n' > "$CFG/himmel.conf"
 expect_rc "redirected himmel.conf is the config the hook reads (accepts its key)" 0 "docs: CONFKEY-9 update docs"
-expect_rc "redirected himmel.conf is the config the hook reads (rejects another key)" 1 "docs: HIMMEL-9 update docs"
+expect_rc "redirected himmel.conf is the config the hook reads (rejects another key)" 1 "docs: ACME-9 update docs"
 rm -f "$CFG/himmel.conf"
 expect_rc "without a himmel.conf the default #N posture applies" 0 "docs: [#9] update docs"
 
-# WARN-only negative-existence claim linter. Never blocks — rc
-# must match what the case would get without the linter.
 expect_warn() {
   local name="$1" want_rc="$2" want_warn="$3" message="$4"
   shift 4
@@ -181,8 +158,6 @@ expect_warn() {
   fi
 }
 
-# TICKET_ID_REQUIRED=0 keeps these focused on the linter: the ticket gate is ON
-# by default and would otherwise decide rc for these messages.
 expect_warn "bare negative claim warns, rc unchanged" 0 1 \
   "feat: add feature
 
@@ -197,12 +172,6 @@ expect_warn "no claim is silent" 0 0 \
 
 Everything here works as expected." TICKET_ID_REQUIRED=0
 
-# Commit-msg-time WARNING when a `Security reviewed:` trailer is present but
-# its token does not conform to check-security-reviewed.sh's TOKEN_RE, and when
-# a `Platforms tested:` trailer is present with an empty value — so the author
-# sees the problem before the pre-push gate refuses the push. Never blocks
-# (rc unchanged); TICKET_ID_REQUIRED=0 keeps the ticket gate out of the way,
-# same as the negative-existence cases above.
 expect_warn "non-conforming Security reviewed token warns" 0 1 \
   "chore: add feature
 
@@ -235,11 +204,6 @@ expect_warn "non-empty Platforms tested value is silent" 0 0 \
 
 Platforms tested: linux" TICKET_ID_REQUIRED=0
 
-# CodeRabbit (PR #735): the gate exits 0 on a `[skip …]` marker BEFORE it
-# ever checks ATTEST_RE, and its own ATTEST_RE match is "does any trailer
-# line conform", not "does the first one conform" — so a skip marker or a
-# later conforming duplicate must silence the warning even though the FIRST
-# (or only) trailer line on its own would not conform.
 expect_warn "skip security-review marker silences a non-conforming token" 0 0 \
   "chore: add feature
 
@@ -261,10 +225,6 @@ expect_warn "a later non-empty Platforms tested line silences an earlier empty o
 Platforms tested:
 Platforms tested: linux" TICKET_ID_REQUIRED=0
 
-# An unreadable message file must fail CLOSED with a named rejection — a
-# silent rc=0 pass would let the vacuous gate (pass_filenames: false, empty $1)
-# look tested. The negative-existence linter above stays silent (no WARN)
-# since it never got a message to scan.
 MALFORMED_RC=0
 MALFORMED_OUT=$( ( cd "$R" && env -u TICKET_ID_REQUIRED -u TICKET_ID_PATTERN \
     -u TICKET_ID_EXEMPT_AUTHORS -u TICKET_ID_AUTHOR -u TICKET_ID_TRUSTED_AUTHOR -u JIRA_PROJECT_KEY \
@@ -279,9 +239,6 @@ else
   failures=$((failures + 1))
 fi
 
-# A $1 naming a DIRECTORY must also fail CLOSED. bash's `[ ! -f "$FILE" ]`
-# guard is false for a directory, so this checks the guard stays correct.
-# $R itself is a directory, so it doubles as the fixture here.
 DIR_RC=0
 DIR_OUT=$( ( cd "$R" && env -u TICKET_ID_REQUIRED -u TICKET_ID_PATTERN \
     -u TICKET_ID_EXEMPT_AUTHORS -u TICKET_ID_AUTHOR -u TICKET_ID_TRUSTED_AUTHOR -u JIRA_PROJECT_KEY \
@@ -295,24 +252,6 @@ else
   failures=$((failures + 1))
 fi
 
-# This checkout's OWN posture must be unchanged by the default-on gate.
-# Runs against the real primary .env (cwd inside the repo, no env stripping), so
-# it proves the claim for this repo rather than a synthetic fixture. Skipped on a
-# checkout whose primary .env carries no JIRA_PROJECT_KEY (an adopter clone),
-# where the `#N` default legitimately applies instead.
-# CR1: gating on JIRA_PROJECT_KEY ALONE was wrong — TICKET_ID_PATTERN outranks
-# it and TICKET_ID_REQUIRED=0 disables the ticket half, so a checkout that sets
-# either alongside the key is a SUPPORTED posture in which both assertions below
-# are false. Read all three and run only when the key is genuinely the pattern
-# in force; every other posture is covered by the fixture cases above.
-# CR3: resolve from $HOOKS, not the process CWD. load_dotenv's root resolution
-# runs `git rev-parse --git-common-dir` against the CWD, so running this suite
-# from ANOTHER git repo read THAT repo's .env, found no key, and silently
-# skipped the assertions below — a vacuous pass. `cd "$HOOKS"` fixes it without
-# the `--root <repo-root>` the review suggested: --root BYPASSES the
-# git-common-dir hop entirely, and the gitignored .env exists only in the
-# PRIMARY checkout, so pinning --root to this worktree would find no .env and
-# skip in exactly the setup every worker runs from.
 PRIMARY_POSTURE=$(
   unset HIMMEL_CONFIG_DIR HIMMELCTL_CACHE_DIR
   cd "$HOOKS" || exit 0
@@ -325,10 +264,6 @@ PRIMARY_KEY=${PRIMARY_POSTURE%%	*}
 PRIMARY_REST=${PRIMARY_POSTURE#*	}
 PRIMARY_PATTERN=${PRIMARY_REST%%	*}
 PRIMARY_REQUIRED=${PRIMARY_REST#*	}
-# CR4: normalize here too. The hook now accepts EVERY mixed-case spelling, so a
-# detector that only knew `false|FALSE` classified `TICKET_ID_REQUIRED=False` as
-# Jira-driven and then asserted a rejection the hook correctly does not make —
-# a supported posture failing the suite. The detector has to model the hook.
 PRIMARY_REQUIRED_NORM=$(printf '%s' "$PRIMARY_REQUIRED" | tr '[:upper:]' '[:lower:]')
 PRIMARY_JIRA_DRIVEN=0
 case "$PRIMARY_REQUIRED_NORM" in
@@ -355,9 +290,6 @@ else
   printf '  SKIP  primary .env is not JIRA_PROJECT_KEY-driven (no key, or TICKET_ID_PATTERN / TICKET_ID_REQUIRED=0 overrides it)\n'
 fi
 
-# The gate reads its tracker from scripts/lib/project-mode.sh.
-# G is a repo with a github.com origin; the Jira credentials are stripped so the
-# jira verdict is proven to come from JIRA_PROJECT_KEY alone.
 G=$(fixture_mktemp_dir) || exit 1
 trap 'rm -rf "$R" "$G" "$CFG"' EXIT
 git -C "$G" init -q
@@ -378,16 +310,14 @@ expect_mode_rc() {
   fi
 }
 expect_mode_rc "github origin + JIRA_PROJECT_KEY, no Jira creds, accepts PROJECT-N" 0 "" \
-  "$G" "chore: HIMMEL-1 wire the thing" JIRA_PROJECT_KEY=HIMMEL
+  "$G" "chore: ACME-1 wire the thing" JIRA_PROJECT_KEY=ACME
 expect_mode_rc "github origin + JIRA_PROJECT_KEY, no Jira creds, rejects a ticketless message" 1 \
-  "no ticket reference matched: HIMMEL-[0-9]+" "$G" "chore: no ticket id here" JIRA_PROJECT_KEY=HIMMEL
+  "no ticket reference matched: ACME-[0-9]+" "$G" "chore: no ticket id here" JIRA_PROJECT_KEY=ACME
 expect_mode_rc "FORGE=local-git on a github origin is refused with the resolver's I8 message" 1 \
-  "local-git refused" "$G" "chore: HIMMEL-1 wire the thing" JIRA_PROJECT_KEY=HIMMEL FORGE=local-git
+  "local-git refused" "$G" "chore: ACME-1 wire the thing" JIRA_PROJECT_KEY=ACME FORGE=local-git
 expect_mode_rc "TRACKER=jira with no key is refused" 1 "JIRA_PROJECT_KEY is not set" \
   "$R" "chore: [#12] wire the thing" TRACKER=jira
 expect_mode_rc "TRACKER=none makes the ticket optional" 0 "" "$R" "chore: no ticket id here" TRACKER=none
-# Tracker none has no pattern, so a forced requirement would pass
-# every message. The contradiction is refused (rc 2), naming both settings.
 expect_mode_rc "TRACKER=none + TICKET_ID_REQUIRED=1 is refused, never a silent pass" 2 \
   "TICKET_ID_REQUIRED=1 with TRACKER=none" "$R" "chore: no ticket id here" TRACKER=none TICKET_ID_REQUIRED=1
 expect_mode_rc "TRACKER=none + TICKET_ID_REQUIRED=yes is refused too (any truthy spelling)" 2 \
@@ -401,11 +331,9 @@ expect_mode_rc "tracker local rejects a prefix glued to a word (NOTLOCAL-7)" 1 "
 expect_mode_rc "a multi-line TICKET_ID_PATTERN is refused, never cut to its first line" 1 "multi-line" \
   "$R" "chore: A-1 wire the thing" "TICKET_ID_PATTERN=A-[0-9]+"$'\n'"B-[0-9]+"
 expect_mode_rc "a multi-line TICKET_ID_REQUIRED fails closed, never drops the pattern" 1 "TICKET_ID_REQUIRED" \
-  "$R" "chore: no ticket id here" JIRA_PROJECT_KEY=HIMMEL "TICKET_ID_REQUIRED=1"$'\n'"x"
+  "$R" "chore: no ticket id here" JIRA_PROJECT_KEY=ACME "TICKET_ID_REQUIRED=1"$'\n'"x"
 expect_mode_rc "a TAB in TICKET_ID_REQUIRED fails closed, never shifts the pattern" 1 "TICKET_ID_REQUIRED" \
-  "$R" "chore: no ticket id here" JIRA_PROJECT_KEY=HIMMEL "TICKET_ID_REQUIRED=1"$'\t'"x"
-# Fail CLOSED when the resolver is not installed beside the hook (an adopter
-# payload without the resolver): never a silent env-only fallback.
+  "$R" "chore: no ticket id here" JIRA_PROJECT_KEY=ACME "TICKET_ID_REQUIRED=1"$'\t'"x"
 NOLIB=$(fixture_mktemp_dir) || exit 1
 trap 'rm -rf "$R" "$G" "$NOLIB" "$CFG"' EXIT
 mkdir -p "$NOLIB/hooks"
@@ -421,8 +349,6 @@ case "$NOLIB_RC:$NOLIB_OUT" in
     ;;
 esac
 
-# --ticket-optional skips only the ticket requirement, whatever the env says,
-# so a caller exempting an external author needs no TICKET_ID_REQUIRED export.
 expect_flag_rc() {
   local name="$1" want="$2" message="$3"
   shift 3
@@ -439,13 +365,13 @@ expect_flag_rc() {
   fi
 }
 expect_flag_rc "--ticket-optional accepts a ticketless message under a required Jira posture" 0 \
-  "chore: no ticket id here" TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=HIMMEL
+  "chore: no ticket id here" TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=ACME
 expect_flag_rc "--ticket-optional accepts a ticketless message with tracker none forced on" 0 \
   "chore: no ticket id here" TRACKER=none TICKET_ID_REQUIRED=1
 expect_flag_rc "--ticket-optional still rejects a non-conventional message" 1 \
-  "not conventional" TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=HIMMEL
+  "not conventional" TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=ACME
 expect_rc "without the flag the same ticketless message is still rejected" 1 \
-  "chore: no ticket id here" TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=HIMMEL
+  "chore: no ticket id here" TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=ACME
 
 BAD='Security reviewed: outbound write is one PR comment'
 GOOD='Security reviewed: ad-hoc — reason'

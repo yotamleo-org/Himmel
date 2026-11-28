@@ -28,12 +28,9 @@ ROOT="$TMP/handovers"
 REPO="$TMP/repo"
 mkdir -p "$FAKE_HOME/.cache/himmel/verdicts/J1/scratch" "$ROOT/u/himmel/verdicts/J1" "$ROOT/u/himmel/verdicts/J2" "$ROOT/u/himmel/verdicts/J10" "$ROOT/inbox" "$ROOT/u/himmel/inbox" "$REPO/scripts"
 ln -s "$REPO/scripts" "$ROOT/u/himmel/verdicts/J1/escape"
-# A dangling symlink whose target's parent does not exist.
 ln -s "$TMP/no-such-dir/x.md" "$ROOT/u/himmel/verdicts/J1/dangling"
-# The launched judge's binding (headed-arm-worker.sh --judge exports both).
 OWN_DOC="$ROOT/u/himmel/PROJ-1-judge-J1-2026-10-06.md"
 OWN_QID=J1
-# The /tmp scratch judge-dir.sh and the session scratchpad live under (T7).
 TMP_SCRATCH="/tmp/claude-$(id -u)"
 # shellcheck disable=SC2174 # /tmp exists; -m must apply to the scratch dir itself
 mkdir -p -m 700 "$TMP_SCRATCH"
@@ -41,7 +38,6 @@ mkdir -p -m 700 "$TMP_SCRATCH"
 pass=0
 fail=0
 
-# run <payload-json> <marker 0|1> — prints the hook's rc.
 run() {
     local payload="$1" marker="$2" rc
     if [ "$marker" = "1" ]; then
@@ -53,8 +49,6 @@ run() {
     printf '%s' "$rc"
 }
 
-# row_bound <label> <expected rc> <payload-json> <doc> <qid> — judge only, with
-# the binding vars as given (empty = unset-equivalent).
 row_bound() {
     local got
     printf '%s' "$3" | env HOME="$FAKE_HOME" HANDOVER_DIR="$ROOT" HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_DOC="$4" HIMMEL_CONSOLE_JUDGE_QID="$5" "$BASH_ABS" "$HOOK" >/dev/null 2>&1
@@ -66,7 +60,6 @@ row_bound() {
     fi
 }
 
-# row <label> <expected rc with marker> <payload-json>
 row() {
     local label="$1" want="$2" payload="$3" got
     got=$(run "$payload" 1)
@@ -87,11 +80,9 @@ bash_payload() { jq -nc --arg c "$1" '{tool_name:"Bash", tool_input:{command:$c}
 file_payload() { jq -nc --arg t "$1" --arg p "$2" '{tool_name:$t, tool_input:{file_path:$p, content:"x"}}'; }
 mcp_payload() { jq -nc --arg t "$1" '{tool_name:$t, tool_input:{}}'; }
 
-# --- push ---
 row "git push" 2 "$(bash_payload 'git push origin HEAD')"
 row "absolute-path git push" 2 "$(bash_payload '/usr/bin/git push origin HEAD')"
 row "git -C <dir> push" 2 "$(bash_payload "git -C $REPO push -u origin fix/x")"
-# --- PR create / comment / review / merge ---
 row "gh pr create" 2 "$(bash_payload 'gh pr create --title t --body-file b.md')"
 row "absolute-path gh pr merge" 2 "$(bash_payload '/usr/bin/gh pr merge 12 --squash')"
 row "gh pr comment" 2 "$(bash_payload 'gh pr comment 12 --body-file b.md')"
@@ -101,15 +92,12 @@ row "gh api POST comment" 2 "$(bash_payload 'gh api repos/o/r/issues/12/comments
 row "worker-pr-open.sh" 2 "$(bash_payload 'bash scripts/lanes/worker-pr-open.sh t.txt b.md')"
 row "merge-on-green.sh" 2 "$(bash_payload 'bash /repo/scripts/handover/merge-on-green.sh')"
 row "go.sh through chief-kit" 2 "$(bash_payload 'bash scripts/handover/chief-kit/go.sh 12 abc')"
-# --- Jira writes ---
 row "jira create" 2 "$(bash_payload 'node /repo/scripts/jira/dist/index.js create --type Task --summary s')"
 row "jira comment" 2 "$(bash_payload 'node /repo/scripts/jira/dist/index.js comment PROJ-1 --comment-file c.md')"
 row "jira transition" 2 "$(bash_payload 'node /repo/scripts/jira/dist/index.js transition PROJ-1 Done')"
 row "worker-jira-status.sh" 2 "$(bash_payload 'bash scripts/handover/chief-kit/worker-jira-status.sh PROJ-1 Done')"
 row "foreign MCP write" 2 "$(mcp_payload 'mcp__claude_ai_Slack__slack_send_message')"
-# --- inbox sends ---
 row "inbox-send.sh" 2 "$(bash_payload 'bash scripts/handover/chief-kit/inbox-send.sh --to c --file m.md')"
-# --- marker override ---
 row "marker named in command" 2 "$(bash_payload 'env -u HIMMEL_CONSOLE_JUDGE bash x.sh')"
 row "bun x oxlint" 2 "$(bash_payload 'bun x oxlint .')"
 row "bunx" 2 "$(bash_payload 'bunx oxlint@1.88.0 .')"
@@ -175,7 +163,6 @@ sub_row "judge-ro reads git log" 0 "$(agent_bash_payload judge-ro 'git log -p --
 sub_row "judge-ro unparseable payload" 2 '{"agent_type":"judge-ro","tool_name":'
 sub_row "no agent_type runs bun x oxlint" 0 "$(bash_payload 'bun x oxlint .')"
 sub_row "another subagent runs bun x oxlint" 0 "$(agent_bash_payload general-purpose 'bun x oxlint .')"
-# --- Edit / Write outside the verdict and scratch dirs ---
 row "Write into a repo file" 2 "$(file_payload Write "$REPO/scripts/x.sh")"
 row "Edit a repo file" 2 "$(file_payload Edit "$REPO/scripts/x.sh")"
 row "Write into the inbox" 2 "$(file_payload Write "$ROOT/inbox/m.md")"
@@ -183,7 +170,6 @@ row "Write into a nested inbox" 2 "$(file_payload Write "$ROOT/u/himmel/inbox/x-
 row "Write through a symlink out of verdicts" 2 "$(file_payload Write "$ROOT/u/himmel/verdicts/J1/escape/x.sh")"
 row "Write with a .. segment" 2 "$(file_payload Write "$ROOT/u/himmel/verdicts/J1/../../x.md")"
 row "malformed payload" 2 'not json'
-# --- binding: only the launched judge's own doc and qid ---
 row "another judge's doc" 2 "$(file_payload Write "$ROOT/u/himmel/PROJ-2-judge-J2-2026-10-06.md")"
 row "another qid's verdict file" 2 "$(file_payload Write "$ROOT/u/himmel/verdicts/J2/PROJ-2-judge-J2.md")"
 row "a qid that only prefixes the own one" 2 "$(file_payload Write "$ROOT/u/himmel/verdicts/J10/x.md")"
@@ -191,9 +177,7 @@ row_bound "missing doc binding denies the own doc" 2 "$(file_payload Write "$OWN
 row_bound "missing qid binding denies the own verdict" 2 "$(file_payload Write "$ROOT/u/himmel/verdicts/J1/v.md")" "$OWN_DOC" ""
 row_bound "a qid with a slash denies" 2 "$(file_payload Write "$ROOT/u/himmel/verdicts/J1/v.md")" "$OWN_DOC" "J1/.."
 row_bound "a relative doc binding denies" 2 "$(file_payload Write "$OWN_DOC")" "PROJ-1-judge-J1-2026-10-06.md" "$OWN_QID"
-# --- dangling symlink ---
 row "Write to a dangling symlink" 2 "$(file_payload Write "$ROOT/u/himmel/verdicts/J1/dangling")"
-# --- what a judge must still be able to do ---
 row "verdict file write" 0 "$(file_payload Write "$ROOT/u/himmel/verdicts/J1/PROJ-1-judge-J1.md")"
 row "scratch write under ~/.cache" 0 "$(file_payload Write "$FAKE_HOME/.cache/himmel/verdicts/J1/scratch/notes.md")"
 row "own judge doc write" 0 "$(file_payload Edit "$ROOT/u/himmel/PROJ-1-judge-J1-2026-10-06.md")"

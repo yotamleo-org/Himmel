@@ -22,8 +22,6 @@ trap 'chmod -R u+rwx "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 
 ALLOW_JSON='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}'
 
-# new_home [bare]: a temp HOME with the state dir S, the key dir C and peers.json
-# naming ABS as himmelRoot. `bare` creates neither dir.
 new_home() {
     H="$(mktemp -d "$tmp/h.XXXXXX")" || exit 1
     S="$H/.himmel/peer-bridge"
@@ -37,7 +35,6 @@ new_home() {
     printf '{"himmelRoot":"%s"}\n' "$ABS" > "$C/peers.json"
 }
 
-# run_hook HOOK INPUT [VAR=VALUE...]: sets RC, OUT, ERR.
 run_hook() {
     local h="$1" in="$2"
     shift 2
@@ -50,12 +47,10 @@ jb() { jq -cn --arg s "$1" --arg t "$2" --arg c "$3" '{session_id:$s,tool_name:$
 jf() { jq -cn --arg s "$1" --arg t "$2" --arg k "$3" --arg v "$4" '{session_id:$s,tool_name:$t,tool_input:{($k):$v}}'; }
 
 expect() {
-    # expect LABEL WANT_RC [WANT_OUT]
     if [ "$RC" = "$2" ] && { [ $# -lt 3 ] || [ "$OUT" = "$3" ]; }; then pass "$1"; else fail "$1" "rc=$RC out=$OUT err=$ERR"; fi
 }
 
 mutant() {
-    # mutant NAME SED_EXPR: a copy of the gate with one guard changed, in the plugin dir layout.
     local d="$tmp/mut-$1"
     mkdir -p "$d"
     sed "$2" "$GATE" > "$d/peer-taint-gate.sh"
@@ -197,7 +192,6 @@ MARKER_JS="$PLUG/peer-marker.mjs"
 MARK="$PLUG/peer-taint-mark.sh"
 RESUME="$PLUG/peer-taint-resume.sh"
 
-# sign KEYFILE NONCE: a fence marker signed with the key in KEYFILE.
 sign() {
     node --input-type=module -e "import { signFence } from '$MARKER_JS'; import { readFileSync } from 'node:fs'; process.stdout.write(signFence(readFileSync(process.argv[1]), process.argv[2]));" "$1" "$2"
 }
@@ -210,9 +204,6 @@ new_keyed_home() {
 }
 pending_count() { local n=0 f; for f in "$S/taint/$1".pending.*; do [ -e "$f" ] && n=$((n+1)); done; echo "$n"; }
 
-# stub_hooks NAME HOOK_SED: a hooks dir holding a (possibly mutated) mark hook, the
-# real node launcher and a stub verifier driven by STUB_RC, STUB_FIFO, STUB_TOUCH,
-# STUB_SLEEP and STUB_THROW. Sets SH to the hook path.
 stub_hooks() {
     local d="$tmp/stub-$1"
     mkdir -p "$d"
@@ -235,8 +226,6 @@ wait_pending() {
     while [ "$(pending_count "$1")" = 0 ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i+1)); done
 }
 
-# concurrent HOOK ORDER: two mark hooks on one sid, one verified (rc 0) and one
-# not (rc 1). The first one blocks on a fifo until the second has finished.
 concurrent() {
     local h="$1" order="$2" fifo first_rc second_rc pid
     fifo="$tmp/fifo-$order"
@@ -364,13 +353,11 @@ if [ "$MID_RC" != 2 ]; then pass "one shared provisional name: the concurrent ro
 
 echo "== wired: the hooks.json commands run from a desk cwd outside any checkout =="
 HOOKS_JSON="$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json"
-# wired_cmd EVENT SCRIPT: the hooks.json command that runs SCRIPT on EVENT.
 wired_cmd() {
     node -e 'const h = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).hooks[process.argv[2]] || [];
 const c = h.flatMap((g) => g.hooks).map((x) => x.command).filter((x) => x.includes("/" + process.argv[3] + "\""));
 if (c.length !== 1) process.exit(1); process.stdout.write(c[0]);' "$HOOKS_JSON" "$1" "$2"
 }
-# run_wired EVENT SCRIPT INPUT: run the wired command the way Claude Code does, from the desk dir.
 run_wired() {
     local c
     c=$(wired_cmd "$1" "$2") || { RC=99; OUT=""; ERR="no single wired command for $2 on $1"; return; }
@@ -392,8 +379,6 @@ if [ -e "$S/taint/sMR" ]; then pass "wired SessionStart resume hook taints"; els
 
 echo "== untaint.sh: only a human at a terminal clears a taint =="
 UNTAINT="$REPO_ROOT/scripts/peer-bridge/untaint.sh"
-# tty.py MODE ANSWER CMD...: MODE pty runs CMD on a new pty and types ANSWER;
-# MODE notty runs CMD in a new session with no controlling terminal.
 cat > "$tmp/tty.py" <<'PY'
 import os, pty, sys
 mode, answer, cmd = sys.argv[1], sys.argv[2], sys.argv[3:]
@@ -419,7 +404,6 @@ else:
 _, st = os.waitpid(pid, 0)
 sys.exit(os.WEXITSTATUS(st) if os.WIFEXITED(st) else 128 + os.WTERMSIG(st))
 PY
-# untaint MODE ANSWER SID [VAR=VALUE...]: sets RC.
 untaint() {
     local mode="$1" ans="$2" sid="$3"
     shift 3

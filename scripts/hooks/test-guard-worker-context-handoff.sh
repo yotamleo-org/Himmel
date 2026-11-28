@@ -13,8 +13,6 @@ export JIRA_PROJECTS=HIMMEL,PROJ
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 HOOK="$HOOKS/guard-worker-context-handoff.sh"
 
-# a chief worker's own exports (HIMMEL_CONSOLE_LEG, ...) must not
-# reach the hook under test; each case sets what it needs on its own call.
 # shellcheck source=../lib/override-env.sh
 # shellcheck disable=SC1091
 . "$HOOKS/../lib/override-env.sh"
@@ -24,7 +22,7 @@ unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_NAME HANDOVER_DIR CLAUDE_CONFIG_DIR \
     HIMMEL_WORKER_SESSION_CONTEXT_MODE HIMMEL_WORKER_SESSION_AUTOCOMPACT CLAUDE_CODE_AUTO_COMPACT_WINDOW \
     HIMMEL_WORKER_SESSION_CONTEXT_SHARE WORKER_SESSION_CONTEXT_HANDOFF_OK HIMMEL_WORKER \
     GUARD_CONTEXT_HANDOFF_BRIEF_LINT BRIEF_LINT_JIRA_CLI BRIEF_LINT_MIRROR GUARD_TEST_CORE
-unset HIMMEL_LEG_CONTEXT_MODE HIMMEL_LEG_CONTEXT_SHARE HIMMEL_LEG_AUTOCOMPACT # old-term-ok
+unset HIMMEL_LEG_CONTEXT_MODE HIMMEL_LEG_CONTEXT_SHARE HIMMEL_LEG_AUTOCOMPACT
 [ -f "$HOOK" ] || { echo "hook not found: $HOOK" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 
@@ -38,13 +36,8 @@ T="$(cd "$T" && pwd)"
 CFG="$T/cfg"
 DIR="$T/handovers/u/himmel"
 mkdir -p "$CFG/projects/p" "$CFG/plugins/claude-hud/context-cache" "$DIR"
-DOC="$DIR/HIMMEL-9-N77-thing-2026-10-06.md"
+DOC="$DIR/ACME-9-N77-thing-2026-10-06.md"
 TR="$CFG/projects/p/sess.jsonl"
-# The guard is OFF unless the launch sets a mode: an empty
-# WORKER_SESSION_MODE is a worker launched without --context-guard. The RESUME-doc cases
-# below run in handoff mode; compact has its own section (WORKER_SESSION_MODE=compact).
-# run_worker builds the env per call, quoted, so a TMPDIR with spaces survives
-#; the paths are never word-split.
 WORKER_SESSION_MODE=handoff
 run_worker() {
     env HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=T-chief CLAUDE_CONFIG_DIR="$CFG" \
@@ -58,22 +51,18 @@ sha() {
     else printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1; fi
 }
 
-# session <first-user-text> [timestamp] -- a fresh transcript whose first user turn says it
 session() {
     jq -cn --arg t "$1" --arg ts "${2-$(date -u +%Y-%m-%dT%H:%M:%S.000Z)}" \
         '{type:"user",timestamp:$ts,message:{role:"user",content:$t}}' > "$TR"
     printf '%s\n' '{"type":"assistant","message":{"usage":{"input_tokens":1}}}' >> "$TR"
 }
-# fill <pct> [window] -- a fresh HUD snapshot for the transcript at that fill
 fill() {
     printf '{"used_percentage":%s,"remaining_percentage":%s,"context_window_size":%s,"saved_at":%s000}' \
         "$1" "$((100 - $1))" "${2:-200000}" "$(date +%s)" > "$CFG/plugins/claude-hud/context-cache/$(sha "$TR").json"
 }
 nofill() { rm -f "$CFG/plugins/claude-hud/context-cache/"*.json; }
-# doc <last bullet>
 doc() { printf -- '---\n---\n# brief\n\n## Results (newest at the bottom)\n\n%s\n' "$1" > "$DOC"; }
 
-# check <label> <block|allow> <json> [extra ENV=val ...] -- worker env applied
 check() {
     local label="$1" expect="$2" json="$3"; shift 3
     local rc got
@@ -82,17 +71,13 @@ check() {
     case "$rc" in 0) got=allow ;; 2) got=block ;; *) got="?(rc=$rc)" ;; esac
     if [ "$got" = "$expect" ]; then ok "$label"; else bad "$label - expected $expect got $got"; fi
 }
-# Every call carries cwd = the fixture repo, where the CHECKPOINT sha is checked.
 bash_call() { jq -cn --arg c "$1" --arg t "$TR" --arg w "$REPO" '{tool_name:"Bash",tool_input:{command:$c},transcript_path:$t,cwd:$w}'; }
 tool_call() { jq -cn --arg n "$1" --arg t "$TR" --arg w "$REPO" '{tool_name:$n,tool_input:{},transcript_path:$t,cwd:$w}'; }
 write_call() { jq -cn --arg n "$1" --arg p "$2" --arg t "$TR" --arg w "$REPO" '{tool_name:$n,tool_input:{file_path:$p,content:"x"},transcript_path:$t,cwd:$w}'; }
 pc_call() { jq -cn --arg g "${1:-auto}" --arg t "$TR" --arg w "$REPO" '{hook_event_name:"PreCompact",trigger:$g,transcript_path:$t,cwd:$w,session_id:"s"}'; }
-# check_c: the same check with compact in the launch env
 check_c() { local WORKER_SESSION_MODE=compact; check "$@"; }
-# deny_text <json> [ENV=val ...] -- the hook's stderr for one call, handoff env
 deny_text() {
     local json="$1"; shift
-    # stderr only, stdout dropped: the order is deliberate.
     # shellcheck disable=SC2069
     printf '%s' "$json" | run_worker "$@" bash "$HOOK" 2>&1 >/dev/null
 }
@@ -133,9 +118,6 @@ resetmap() { printf '*\t0\t-\t0\t-\n' > "$LINT_MAP"; : > "$LINT_LOG"; }
 resetmap
 LINT_SEAM="$LINT_STUB"
 
-# The worker's worktree: a repo whose branch tracks a bare upstream, so a
-# CHECKPOINT sha can be checked against HEAD and @{u}. Hooks and signing off,
-# all config per call (never written to a shared .git/config).
 REPO="$T/repo"
 g() { git -C "$REPO" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.email=t@t -c user.name=t "$@"; }
 git init -q --bare "$T/up.git"
@@ -151,7 +133,7 @@ session "load $DOC and continue"
 doc "- 10:01 LIVE — working"
 LS="$(bash_call 'ls')"
 
-echo "== off by default: no mode at launch, no guard (HIMMEL-4710) =="
+echo "== off by default: no mode at launch, no guard =="
 fill 90
 check_off() { local WORKER_SESSION_MODE=''; check "$@"; }
 check_off "no mode, 90 % + ordinary Bash -> allow" allow "$LS"
@@ -185,7 +167,7 @@ if [ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision' 2>/d
 else
     bad "no structured deny - got: $out"
 fi
-for needle in "90 %" "$DIR/HIMMEL-9-N77b-thing-2026-10-06-RESUME.md" T-chief \
+for needle in "90 %" "$DIR/ACME-9-N77b-thing-2026-10-06-RESUME.md" T-chief \
     "append-results.sh '$DOC'" "Do exactly this" WORKER_SESSION_CONTEXT_HANDOFF_OK; do
     case "$reason" in
         *"$needle"*) ok "deny text names: $needle" ;;
@@ -211,7 +193,6 @@ case "$current_text" in
 esac
 doc "- 10:01 LIVE — working"
 printf '\n## Notes\n\n%s\n' '- 10:02 SUCCESSION accepted: T-next-chief replaces T-chief' >> "$DOC"
-# handoff_decision <label> <chief>: the hook's exit status, structured decision and reason for one call
 handoff_decision() {
     local label="$1" want="$2" out rc dec why
     out="$(printf '%s' "$LS" | run_worker bash "$HOOK" 2>/dev/null)"; rc=$?
@@ -251,7 +232,6 @@ esac
 check "bypass WORKER_SESSION_CONTEXT_HANDOFF_OK=1 at launch -> allow" allow "$LS" WORKER_SESSION_CONTEXT_HANDOFF_OK=1
 check "WORKER_SESSION_CONTEXT_HANDOFF_OK=0 -> block" block "$LS" \
     WORKER_SESSION_CONTEXT_HANDOFF_OK=0
-# A per-call prefix is command text, never the hook's env.
 check "per-call WORKER_SESSION_CONTEXT_HANDOFF_OK=1 prefix -> block" block \
     "$(bash_call 'WORKER_SESSION_CONTEXT_HANDOFF_OK=1 ls')"
 check "per-call env WORKER_SESSION_CONTEXT_HANDOFF_OK=1 -> block" block \
@@ -268,10 +248,10 @@ case "$new_mode_text" in
     *"mode compact"*) ok "the mode names its value in the deny text" ;;
     *) bad "new mode not used - got: $new_mode_text" ;;
 esac
-check_new "the retired HIMMEL_LEG_CONTEXT_MODE=handoff alone turns the guard on for nothing -> allow" allow "$LS" HIMMEL_LEG_CONTEXT_MODE=handoff # old-term-ok
+check_new "the retired HIMMEL_LEG_CONTEXT_MODE=handoff alone turns the guard on for nothing -> allow" allow "$LS" HIMMEL_LEG_CONTEXT_MODE=handoff
 fill 50
 check "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=50 at launch, 50 % -> block" block "$LS" HIMMEL_WORKER_SESSION_CONTEXT_SHARE=50
-check "the retired HIMMEL_LEG_CONTEXT_SHARE=50 is ignored: the 75 default, 50 % -> allow" allow "$LS" HIMMEL_LEG_CONTEXT_SHARE=50 # old-term-ok
+check "the retired HIMMEL_LEG_CONTEXT_SHARE=50 is ignored: the 75 default, 50 % -> allow" allow "$LS" HIMMEL_LEG_CONTEXT_SHARE=50
 fill 90
 echo "== HIMMEL_WORKER=1 changes nothing =="
 check "HIMMEL_WORKER=1 on a worker past the threshold -> block" block "$LS" HIMMEL_WORKER=1
@@ -298,15 +278,13 @@ silent_out="$(printf '%s' "$LS" | env HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact
 if [ -z "$silent_out" ]; then ok "non-worker -> no output at all"; else bad "non-worker printed: $silent_out"; fi
 
 echo "== hand-off calls always pass at 90 % =="
-RESUME="$DIR/HIMMEL-9-N77b-thing-2026-10-06-RESUME.md"
+RESUME="$DIR/ACME-9-N77b-thing-2026-10-06-RESUME.md"
 check "Write the RESUME doc -> allow" allow "$(write_call Write "$RESUME")"
 check "Edit the RESUME doc -> allow" allow "$(write_call Edit "$RESUME")"
 check "SendMessage -> allow" allow "$(tool_call SendMessage)"
 check "ListAgents -> allow" allow "$(tool_call ListAgents)"
 check "TaskStop -> allow" allow "$(tool_call TaskStop)"
 check "ToolSearch -> allow" allow "$(tool_call ToolSearch)"
-# The four mail-read tools pass at 90 %, by exact name, so a worker over the line can
-# read the mail the idle waker keeps asking it to read; every other tool stays denied.
 for mail_tool in mcp__himmel-bus__read mcp__plugin_himmel-bus_himmel-bus__read ReadNotifications FetchInboxMessage; do
     check "$mail_tool (mail read) -> allow" allow "$(tool_call "$mail_tool")"
 done
@@ -334,8 +312,6 @@ check "append-results.sh || more -> block" block \
 check "append-results.sh with \$( -> block" block \
     "$(bash_call "bash scripts/handover/chief-kit/append-results.sh $DOC \"\$(ls)\"")"
 check "echo naming append-results.sh -> block" block "$(bash_call 'echo scripts/handover/chief-kit/append-results.sh')"
-# the allowed script is matched as a parsed word, so quoting it or
-# a checkout path with spaces still passes; nothing else widens.
 check "double-quoted append-results.sh -> allow" allow \
     "$(bash_call "bash \"scripts/handover/chief-kit/append-results.sh\" $DOC \"WRAPPED — done\"")"
 check "single-quoted append-results.sh -> allow" allow \
@@ -368,8 +344,6 @@ check "fresh RESUME then BLOCKED, PreCompact auto -> allow" allow "$(pc_call)"
 doc "- 10:01 LIVE — working"
 touch -t 202001010000 "$RESUME"
 check "RESUME doc older than this session -> block" block "$LS"
-# the session start is the wall clock, so a RESUME doc written a
-# day ago (after any fixed date baked into the suite) is still older than it.
 ago=$(( $(date +%s) - 86400 ))
 stamp=$(date -d "@$ago" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$ago" +%Y%m%d%H%M.%S) # gnu-ok: paired with the BSD date -r
 touch -t "$stamp" "$RESUME"
@@ -380,15 +354,13 @@ session "load $DOC and continue" ""
 check "session start missing + old RESUME doc -> block" block "$LS"
 session "load $DOC and continue"
 rm -f "$RESUME"
-printf 'other worker\n' > "$DIR/HIMMEL-9-N78b-thing-2026-10-06-RESUME.md"
+printf 'other worker\n' > "$DIR/ACME-9-N78b-thing-2026-10-06-RESUME.md"
 check "another worker's RESUME doc -> block" block "$LS"
-printf 'longer id\n' > "$DIR/HIMMEL-9-N770b-thing-2026-10-06-RESUME.md"
+printf 'longer id\n' > "$DIR/ACME-9-N770b-thing-2026-10-06-RESUME.md"
 check "a longer id sharing the prefix (N770) -> block" block "$LS"
 doc "- 10:01 WRAPPED — merged"
 check "last marker WRAPPED -> allow" allow "$LS"
 doc "- 10:01 BLOCKED — waiting on chief"
-# BLOCKED is a hand-off, not an unlock - it frees reads and
-# the hand-off calls, never ordinary work (N1383 wrote BLOCKED, then kept editing).
 check "last marker BLOCKED + Edit -> block" block "$(write_call Edit "$T/notes.md")"
 check "last marker BLOCKED + Write -> block" block "$(write_call Write "$T/notes.md")"
 check "last marker BLOCKED + ordinary Bash -> block" block "$LS"
@@ -402,47 +374,44 @@ check "last marker FINDING -> block" block "$LS"
 doc "- 10:01 LIVE — working"
 
 echo "== a resumed worker: its own RESUME-named doc is not its hand-off =="
-DOC2="$DIR/HIMMEL-9-N77b-thing-2026-10-06-RESUME.md"
+DOC2="$DIR/ACME-9-N77b-thing-2026-10-06-RESUME.md"
 printf -- '# resumed\n\n## Results\n\n- 10:01 LIVE — resumed\n' > "$DOC2"
 session "load $DOC2 and continue"
 fill 90
 check "resumed worker, only its own doc -> block" block "$LS"
 reason="$(printf '%s' "$LS" | run_worker bash "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecisionReason' 2>/dev/null)"
 case "$reason" in
-    *"HIMMEL-9-N77c-thing-2026-10-06-RESUME.md"*) ok "resumed worker is told to write the N77c doc" ;;
+    *"ACME-9-N77c-thing-2026-10-06-RESUME.md"*) ok "resumed worker is told to write the N77c doc" ;;
     *) bad "resumed worker suggestion wrong - got: $reason" ;;
 esac
-printf 'next\n' > "$DIR/HIMMEL-9-N77c-thing-2026-10-06-RESUME.md"
+printf 'next\n' > "$DIR/ACME-9-N77c-thing-2026-10-06-RESUME.md"
 check "resumed worker + fresh N77c RESUME doc -> allow" allow "$LS"
-rm -f "$DIR/HIMMEL-9-N77c-thing-2026-10-06-RESUME.md"
-# Only a regular file in this directory carrying a later letter is the hand-off.
+rm -f "$DIR/ACME-9-N77c-thing-2026-10-06-RESUME.md"
 printf 'next\n' > "$T/n77c-target.md"
-ln -s "$T/n77c-target.md" "$DIR/HIMMEL-9-N77c-thing-2026-10-06-RESUME.md"
+ln -s "$T/n77c-target.md" "$DIR/ACME-9-N77c-thing-2026-10-06-RESUME.md"
 check "resumed worker + symlinked N77c RESUME -> block" block "$LS"
-rm -f "$DIR/HIMMEL-9-N77c-thing-2026-10-06-RESUME.md" "$T/n77c-target.md"
+rm -f "$DIR/ACME-9-N77c-thing-2026-10-06-RESUME.md" "$T/n77c-target.md"
 mkdir -p "$T/elsewhere"
-printf 'next\n' > "$T/elsewhere/HIMMEL-9-N77c-thing-2026-10-06-RESUME.md"
+printf 'next\n' > "$T/elsewhere/ACME-9-N77c-thing-2026-10-06-RESUME.md"
 check "resumed worker + N77c RESUME in another directory -> block" block "$LS"
 rm -rf "$T/elsewhere"
-mkdir "$DIR/HIMMEL-9-N77c-thing-2026-10-06-RESUME.md"
+mkdir "$DIR/ACME-9-N77c-thing-2026-10-06-RESUME.md"
 check "resumed worker + a directory named N77c-RESUME.md -> block" block "$LS"
-rmdir "$DIR/HIMMEL-9-N77c-thing-2026-10-06-RESUME.md"
-printf 'next\n' > "$DIR/HIMMEL-9-N77c-thing-2026-10-06-RESUME.md"
-chmod 000 "$DIR/HIMMEL-9-N77c-thing-2026-10-06-RESUME.md"
-if [ -r "$DIR/HIMMEL-9-N77c-thing-2026-10-06-RESUME.md" ]; then
+rmdir "$DIR/ACME-9-N77c-thing-2026-10-06-RESUME.md"
+printf 'next\n' > "$DIR/ACME-9-N77c-thing-2026-10-06-RESUME.md"
+chmod 000 "$DIR/ACME-9-N77c-thing-2026-10-06-RESUME.md"
+if [ -r "$DIR/ACME-9-N77c-thing-2026-10-06-RESUME.md" ]; then
     printf 'SKIP: resumed worker + unreadable N77c RESUME -> block (running as root)\n'
 else
     check "resumed worker + unreadable N77c RESUME -> block" block "$LS"
 fi
-chmod 600 "$DIR/HIMMEL-9-N77c-thing-2026-10-06-RESUME.md"
-rm -f "$DIR/HIMMEL-9-N77c-thing-2026-10-06-RESUME.md"
-printf 'back\n' > "$DIR/HIMMEL-9-N77a-thing-2026-10-06-RESUME.md"
+chmod 600 "$DIR/ACME-9-N77c-thing-2026-10-06-RESUME.md"
+rm -f "$DIR/ACME-9-N77c-thing-2026-10-06-RESUME.md"
+printf 'back\n' > "$DIR/ACME-9-N77a-thing-2026-10-06-RESUME.md"
 check "resumed N77b worker + fresh N77a RESUME (letter backwards) -> block" block "$LS"
-rm -f "$DIR/HIMMEL-9-N77a-thing-2026-10-06-RESUME.md"
+rm -f "$DIR/ACME-9-N77a-thing-2026-10-06-RESUME.md"
 rm -f "$DOC2"
-# a worker id ending in z has no one-letter successor; the message
-# must not name the worker's own doc as the thing to write.
-DOCZ="$DIR/HIMMEL-9-N77z-thing-2026-10-06-RESUME.md"
+DOCZ="$DIR/ACME-9-N77z-thing-2026-10-06-RESUME.md"
 printf -- '# resumed\n\n## Results\n\n- 10:01 LIVE — resumed\n' > "$DOCZ"
 session "load $DOCZ and continue"
 check "z-suffix worker, only its own doc -> block" block "$LS"
@@ -452,9 +421,9 @@ case "$reason" in
     *"ends in z"*) ok "z-suffix worker is told no successor suffix exists" ;;
     *) bad "z-suffix worker message wrong - got: $reason" ;;
 esac
-printf 'next\n' > "$DIR/HIMMEL-9-N77-thing-2026-10-06-RESUME.md"
+printf 'next\n' > "$DIR/ACME-9-N77-thing-2026-10-06-RESUME.md"
 check "z-suffix worker + fresh unsuffixed N77 RESUME doc -> allow" allow "$LS"
-rm -f "$DOCZ" "$DIR/HIMMEL-9-N77-thing-2026-10-06-RESUME.md"
+rm -f "$DOCZ" "$DIR/ACME-9-N77-thing-2026-10-06-RESUME.md"
 session "load $DOC and continue"
 
 echo "== in-process subagents (agent_id) are exempt =="
@@ -480,14 +449,11 @@ check "git status -> allow (the checkpoint reads it)" allow "$(bash_call 'git st
 check "git rev-parse HEAD -> allow (the CHECKPOINT sha)" allow "$(bash_call 'git rev-parse HEAD')"
 check "git log -> block (not a hand-off)" block "$(bash_call 'git log -1')"
 check "git commitx -> block" block "$(bash_call 'git commitx')"
-# A worker whose cwd drifted must be able to cd back.
 check "bare cd <dir> -> allow" allow "$(bash_call 'cd /work/tree')"
 check "bare cd -> allow" allow "$(bash_call 'cd')"
 check "cd <dir>; more -> block" block "$(bash_call "cd $REPO; rm -rf x")"
 check "cd <dir> | more -> block" block "$(bash_call "cd $REPO | ls")"
 check "cd a b -> block" block "$(bash_call 'cd a b')"
-# a quoted literal path is still one bare cd; a variable or a
-# compound after it stays refused.
 check "cd \"<dir with space>\" -> allow" allow "$(bash_call 'cd "/tmp/a b/c"')"
 check "cd '<dir with space>' -> allow" allow "$(bash_call "cd '/tmp/a b/c'")"
 check "cd \"<dir>\" -> allow" allow "$(bash_call "cd \"$REPO\"")"
@@ -500,8 +466,6 @@ check 'cd "$VAR" -> block' block "$(bash_call 'cd "$VAR"')"
 check 'cd $VAR -> block' block "$(bash_call 'cd $VAR')"
 # shellcheck disable=SC2016
 check 'cd "$(pwd)" -> block' block "$(bash_call 'cd "$(pwd)"')"
-# Round-2 codex-1: every command-substitution or chaining shape refuses the
-# whole call, not only && || $( and a newline.
 # shellcheck disable=SC2016 # literal backticks and <( are the shapes under test
 check "cd \`payload\` -> block" block "$(bash_call 'cd `./payload`')"
 # shellcheck disable=SC2016
@@ -518,7 +482,6 @@ check "double-quoted bullet with backticks -> block" block \
 check "escaped quote then ; -> block" block "$(bash_call "git status \\'; touch x; echo \\'")"
 check "apostrophe in double quotes then ; -> block" block "$(bash_call "git commit -m \"it's\"; touch x; echo \"'\"")"
 check "unclosed quote -> block" block "$(bash_call "git commit -m 'x")"
-# Round-3 codex-1: ANSI-C quoting lets \' escape, so $'…' is refused outright.
 check "ANSI-C quote then ; -> block" block "$(bash_call "git status \$'a\\'b'; touch x #'")"
 check "ANSI-C quote alone -> block" block "$(bash_call "git commit -m \$'x'")"
 check "dollar-quote inside double quotes is literal -> allow" allow "$(bash_call "git commit -m \"cost \$'x'\"")"
@@ -551,8 +514,6 @@ check_c "CHECKPOINT of the pushed HEAD -> allow" allow "$LS"
 check_c "explicit HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact -> allow" allow "$LS" HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact
 doc "- 10:01 LIVE — CHECKPOINT \`$HEAD1\` pushed"
 check_c "backticked CHECKPOINT sha -> allow" allow "$LS"
-# A BLOCKED after a valid CHECKPOINT is still a hand-off: the checkpoint unlock
-# must not reopen ordinary work, though a safe auto-compaction may proceed.
 doc "$(printf -- '- 10:01 LIVE — CHECKPOINT %s pushed\n- 10:02 BLOCKED — waiting on chief' "$HEAD1")"
 check_c "CHECKPOINT then BLOCKED + Edit -> block" block "$(write_call Edit "$T/notes.txt")"
 check_c "CHECKPOINT then BLOCKED + ordinary Bash -> block" block "$LS"
@@ -581,9 +542,9 @@ check_c "CHECKPOINT without 'pushed' -> block" block "$LS"
 doc "CHECKPOINT $HEAD2 pushed"
 check_c "CHECKPOINT outside a bullet -> block" block "$LS"
 doc "- 10:01 LIVE — working"
-printf -- '# other\n\n## Results\n\n- 10:01 LIVE — CHECKPOINT %s pushed\n' "$HEAD2" > "$DIR/HIMMEL-9-N78-other-2026-10-06.md"
+printf -- '# other\n\n## Results\n\n- 10:01 LIVE — CHECKPOINT %s pushed\n' "$HEAD2" > "$DIR/ACME-9-N78-other-2026-10-06.md"
 check_c "another worker's doc carries the CHECKPOINT -> block" block "$LS"
-rm -f "$DIR/HIMMEL-9-N78-other-2026-10-06.md"
+rm -f "$DIR/ACME-9-N78-other-2026-10-06.md"
 doc "- 10:01 WRAPPED — merged"
 check_c "compact, last marker WRAPPED -> allow" allow "$LS"
 doc "- 10:01 LIVE — working"
@@ -592,8 +553,6 @@ check_c "compact, append-results.sh stays allowed" allow \
     "$(bash_call "bash scripts/handover/chief-kit/append-results.sh $DOC \"LIVE — CHECKPOINT $HEAD2 pushed\"")"
 
 echo "== compact mode: a clean tree with nothing unpushed checkpoints without a push =="
-# A worker that has only read has nothing to commit, and the
-# pre-push CR gate refuses an empty push - N1386 could never checkpoint.
 doc "- 10:01 LIVE — CHECKPOINT $HEAD2 clean"
 check_c "CHECKPOINT <HEAD> clean, clean tree, HEAD = upstream -> allow" allow "$LS"
 check_c "CHECKPOINT clean also unlocks PreCompact" allow "$(pc_call)"
@@ -656,7 +615,7 @@ fill 22 1000000; check "CLAUDE_CODE_AUTO_COMPACT_WINDOW 300000 wins, 22 % -> all
 fill 74 200000; check "ceiling above the window clamps to it, 74 % -> allow" allow "$LS" HIMMEL_WORKER_SESSION_AUTOCOMPACT=400000
 fill 75 200000; check "ceiling above the window clamps to it, 75 % -> block" block "$LS" HIMMEL_WORKER_SESSION_AUTOCOMPACT=400000
 fill 50 1000000; check "junk ceiling -> the window (fail-open), 50 % -> allow" allow "$LS" HIMMEL_WORKER_SESSION_AUTOCOMPACT=junk
-fill 29 1000000; check "the retired HIMMEL_LEG_AUTOCOMPACT=400000 is ignored: the 200000 pin, 29 % -> block" block "$LS" HIMMEL_LEG_AUTOCOMPACT=400000 # old-term-ok
+fill 29 1000000; check "the retired HIMMEL_LEG_AUTOCOMPACT=400000 is ignored: the 200000 pin, 29 % -> block" block "$LS" HIMMEL_LEG_AUTOCOMPACT=400000
 printf '{"used_percentage":90,"remaining_percentage":10,"saved_at":%s000}' "$(date +%s)" \
     > "$CFG/plugins/claude-hud/context-cache/$(sha "$TR").json"
 check "no window in the snapshot -> 75 % of the fill, 90 % -> block" block "$LS"
@@ -683,13 +642,9 @@ check_c "PreCompact auto, last marker BLOCKED, no CHECKPOINT -> block" block "$(
 doc "- 10:01 WRAPPED — merged"
 check_c "PreCompact auto, last marker WRAPPED -> allow" allow "$(pc_call)"
 doc "- 10:01 LIVE — working"
-# Below the threshold the worker has had no deny telling it to checkpoint, so a
-# refusal there would be blind (ruling 2026-10-07): it passes.
 fill 70; check_c "PreCompact below the threshold -> allow" allow "$(pc_call)"
 nofill; check_c "PreCompact, fill UNKNOWN -> allow" allow "$(pc_call)"
 fill 90
-# A precomputed string: the hook exits before reading stdin here, and a slower
-# writer would die of SIGPIPE under pipefail.
 PC="$(pc_call)"
 if printf '%s' "$PC" | env CLAUDE_CONFIG_DIR="$CFG" bash "$HOOK" >/dev/null 2>&1; then
     ok "PreCompact in a non-worker session -> allow"
@@ -960,7 +915,7 @@ check "10776 S1.dir: a RESUME in another directory -> block" block "$(sc "$T/els
 check '10776 S1.meta: a name carrying $ -> block' block "$(sc "$DIR/"'a$b-RESUME.md')"
 check "10776 S1.meta: a name carrying a glob -> block" block "$(sc "$DIR/"'a*-RESUME.md')"
 check "10776 S1.nameless: a name that is not a RESUME -> block" block "$(sc "$DIR/notes.md")"
-SPDIR="$T/sp dir/h/u"; mkdir -p "$SPDIR"; SPDOC="$SPDIR/HIMMEL-9-N77-thing-2026-10-06.md"
+SPDIR="$T/sp dir/h/u"; mkdir -p "$SPDIR"; SPDOC="$SPDIR/ACME-9-N77-thing-2026-10-06.md"
 printf -- '---\n---\n# brief\n\n## Results (newest at the bottom)\n\n- 10:01 LIVE — working\n' > "$SPDOC"
 session "load $SPDOC and continue"; fill 90
 check "10776 S1.sp: a doc directory with a space admits no shape -> block" block "$(sc "$SPDIR/$SC_NAME")"
@@ -973,7 +928,7 @@ t1="$(deny_text "$LS")"
 has "10776 T1: the handoff deny names the Prior art line" '> **Prior art:**' "$t1"
 has "10776 T1: ... and the worker's own doc as its source" "from $DOC" "$t1"
 has "10776 T1: ... and brief-lint" "brief-lint" "$t1"
-has "10776 T1: ... and the self-check command (1a)" "1a) Check it: bash $LINT_STUB $DIR/HIMMEL-9-N77b-thing-2026-10-06-RESUME.md" "$t1"
+has "10776 T1: ... and the self-check command (1a)" "1a) Check it: bash $LINT_STUB $DIR/ACME-9-N77b-thing-2026-10-06-RESUME.md" "$t1"
 resume_doc "$C1" yes
 setmap "$(basename "$C1")" 1 - 0 'a note first\nbrief-lint: <c>: no '"'"'> **Prior art:**'"'"' line'
 t2="$(deny_text "$LS")"

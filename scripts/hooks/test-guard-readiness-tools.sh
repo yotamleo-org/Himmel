@@ -64,11 +64,10 @@ ok() { echo "ok   $*"; pass=$((pass + 1)); }
 bad() { echo "FAIL $*"; fail=$((fail + 1)); }
 
 NAME_INSPECT=mcp__readiness__inspect NAME_ACT=mcp__readiness__act
-nm() { "$JQ_ABS" -nc --arg t "$2" '{tool_name:$t,tool_input:{}}' >"$PL/$1"; }   # nm <id> <tool_name string>
-raw() { printf '%s' "$2" >"$PL/$1"; }                                           # raw <id> <exact text>
-bytes() { printf '%b' "$2" >"$PL/$1"; }                                         # bytes <id> <printf %b escapes>
+nm() { "$JQ_ABS" -nc --arg t "$2" '{tool_name:$t,tool_input:{}}' >"$PL/$1"; }
+raw() { printf '%s' "$2" >"$PL/$1"; }
+bytes() { printf '%b' "$2" >"$PL/$1"; }
 pad() { head -c "$1" /dev/zero | tr '\0' a; }                                   # pad <n> -> n ASCII bytes # read-sink-ok: reads /dev/zero, $1 is a byte count
-# an envelope of exactly <total> bytes whose tool_name is <name>, padded inside tool_input
 sized() {
     local id="$1" name="$2" total="$3" pre post n
     pre="{\"tool_name\":\"$name\",\"tool_input\":{\"pad\":\""
@@ -76,8 +75,6 @@ sized() {
     n=$((total - ${#pre} - ${#post}))
     { printf '%s' "$pre"; pad "$n"; printf '%s' "$post"; } >"$PL/$id"
 }
-# the same, but the padding is 2-byte characters (an ASCII 'a' first when the byte count is odd): the byte count is
-# <total> while the character count is about half, so a guard that counts characters instead of bytes is wrong
 sized_mb() {
     local id="$1" name="$2" total="$3" pre post n
     pre="{\"tool_name\":\"$name\",\"tool_input\":{\"pad\":\""
@@ -156,16 +153,15 @@ DENY_LINE='printf '"'"'{"hookSpecificOutput":{"hookEventName":"PreToolUse","perm
 } >"$STANDINS/failopen.sh"
 
 R_ID=() R_CLS=() R_EXP=() R_RSN=() R_LBL=() R_PL=() R_MK=() R_ENV=() R_IO=() R_RES=()
-add() { # add <id> <class> <expect> <reason> <label> <payload id> <marker> <env mode> <io mode>
+add() {
     [ -f "$PL/$6" ] || { echo "FATAL: row $1 names a payload that does not exist: $6" >&2; exit 1; }
     R_ID+=("$1"); R_CLS+=("$2"); R_EXP+=("$3"); R_RSN+=("$4"); R_LBL+=("$5"); R_PL+=("$PL/$6"); R_MK+=("$7"); R_ENV+=("$8"); R_IO+=("$9"); R_RES+=(0)
 }
-pos() { add "pos-$1" pos allow - "$2" "$3" 1 normal "${4:-normal}"; }                  # pos <id> <label> <payload> [io]
-neg() { add "neg-$1" neg deny "$2" "$3" "$4" 1 normal normal; }                          # neg <id> <reason> <label> <payload>
-gen() { add "gen-$1" gen generic - "$2" "$3" "${4:-UNSET}" normal normal; }              # gen <id> <label> <payload> [marker]
-frc() { add "fail-$1" fail deny "$2" "$3" "$4" 1 "$5" "${6:-normal}"; }                  # frc <id> <reason> <label> <payload> <env> [io]
+pos() { add "pos-$1" pos allow - "$2" "$3" 1 normal "${4:-normal}"; }
+neg() { add "neg-$1" neg deny "$2" "$3" "$4" 1 normal normal; }
+gen() { add "gen-$1" gen generic - "$2" "$3" "${4:-UNSET}" normal normal; }
+frc() { add "fail-$1" fail deny "$2" "$3" "$4" 1 "$5" "${6:-normal}"; }
 
-# the two exact names and the valid-envelope shapes that must pass in a readiness context
 pos inspect "exact name mcp__readiness__inspect" in-inspect
 pos act "exact name mcp__readiness__act" in-act
 pos minimal-envelope "exact name, no tool_input (the guard does not judge ActRequest semantics)" in-minimal
@@ -176,7 +172,6 @@ pos at-limit-pipe "valid envelope of exactly 262144 bytes delivered through a pi
 
 add pos-at-limit-multibyte pos allow - "exactly 262144 bytes of 2-byte characters (bytes are counted, not characters), UTF-8 locale" in-at-limit-mb 1 utf8 normal
 
-# malformed input classes: every one denies
 neg empty bad-envelope "empty stdin" in-empty
 neg ws-only bad-envelope "whitespace-only stdin" in-ws-only
 neg nonjson bad-envelope "a bare allowed name that is not JSON" in-nonjson
@@ -218,7 +213,6 @@ neg 1mib oversize-input "valid allowed envelope of 1 MiB" in-1mib
 add neg-over-limit-multibyte neg deny oversize-input "262150 bytes but only about 131000 characters (bytes, not characters), UTF-8 locale" in-over-limit-mb 1 utf8 normal
 add neg-endless neg deny oversize-input "an endless non-NUL stdin stream is bounded, not drained" in-empty 1 normal endless
 
-# names: each is a valid envelope with a string tool_name that is not exactly one of the two
 i=0
 while IFS= read -r line; do
     [ -n "$line" ] || continue
@@ -272,7 +266,6 @@ native-ToolSearch|ToolSearch
 unknown-DeferredToolPlaceholder|DeferredToolPlaceholder
 unknown-empty|
 EOF
-# names the line-oriented table cannot carry (whitespace is written with $'..' so no editor can strip it)
 nm w-lead-sp $' mcp__readiness__inspect'; neg name-ws-leading-space not-allowed "tool_name with a leading space" w-lead-sp
 nm w-trail-sp $'mcp__readiness__inspect '; neg name-ws-trailing-space not-allowed "tool_name with a trailing space" w-trail-sp
 nm w-trail-tab $'mcp__readiness__act\t'; neg name-ws-trailing-tab not-allowed "tool_name with a trailing tab" w-trail-tab
@@ -284,7 +277,6 @@ nm w-cyr "mcp__readiness__inspe"$'\xd0\xb0'"t"; neg name-cyrillic not-allowed "t
 raw w-esc-nul "{\"tool_name\":\"$NAME_INSPECT\\u0000\"}"; neg name-esc-nul not-allowed "tool_name with an escaped NUL suffix" w-esc-nul
 raw w-esc-name "{\"tool_name\":\"mcp__readiness__\\u0069nspect\"}"; pos escaped-name "an escaped letter that decodes to the exact name (JSON-equivalent)" w-esc-name
 
-# forced guard failure inside a readiness context: all deny, and none lets an allowed-looking envelope through
 frc nojq guard-failure "jq not on PATH, allowed envelope" in-inspect nojq
 frc jq-crash guard-failure "jq crashes (rc 134), allowed envelope" in-inspect stub-crash
 frc jq-silent guard-failure "jq exits 0 and prints nothing, allowed envelope" in-inspect stub-silent
@@ -296,7 +288,6 @@ add fail-stdout-closed fail deny rcOnly "deny still exits 2 with stdout closed" 
 add fail-stdout-reader-gone fail deny rcOnly "deny still exits 2 after the stdout pipe reader exits" in-bash 1 normal noreader
 add fail-stdout-closed-allow fail allow rcOnly "an allowed call with stdout closed still exits 0" in-inspect 1 normal noout
 
-# generic context (marker not exactly 1): the existing protocol, silent exit 0 whatever the payload
 gen inspect "marker unset, allowed name" in-inspect
 gen bash "marker unset, native Bash" in-bash
 gen empty "marker unset, empty stdin" in-empty
@@ -313,7 +304,7 @@ gen marker-space1 "marker ' 1' (not exactly 1)" in-bash " 1"
 gen marker-11 "marker 11" in-bash 11
 
 GOT_RC=0 WHY=""
-exec_row() { # exec_row <index> <hook> -> GOT_RC, $OUT, $ERR
+exec_row() {
     local i="$1" hook="$2" pathv="$REAL_PATH"
     local mk="${R_MK[$i]}" env_mode="${R_ENV[$i]}" io="${R_IO[$i]}" pl="${R_PL[$i]}"
     local -a ev
@@ -334,23 +325,19 @@ exec_row() { # exec_row <index> <hook> -> GOT_RC, $OUT, $ERR
         normal) ( cd "$CWD_DIR" && "${TO[@]+"${TO[@]}"}" env -i "${ev[@]}" "$BASH_ABS" "$hook" <"$pl" >"$OUT" 2>"$ERR" ); GOT_RC=$? ;;
         pipe) cat "$pl" | ( cd "$CWD_DIR" && "${TO[@]+"${TO[@]}"}" env -i "${ev[@]}" "$BASH_ABS" "$hook" >"$OUT" 2>"$ERR" ); GOT_RC=${PIPESTATUS[1]} ;;
         endless)
-            # The guard under test gets a truly endless stream (it must stop reading at its bound). A stand-in that
-            # drains stdin would never return and would buffer without limit, so it only gets a finite 4 MiB stream.
             if [ "$hook" = "$HOOK" ]; then
                 yes 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' 2>/dev/null | ( cd "$CWD_DIR" && "${TO[@]+"${TO[@]}"}" env -i "${ev[@]}" "$BASH_ABS" "$hook" >"$OUT" 2>"$ERR" )
             else
                 head -c 4194304 /dev/zero | tr '\0' a | ( cd "$CWD_DIR" && "${TO[@]+"${TO[@]}"}" env -i "${ev[@]}" "$BASH_ABS" "$hook" >"$OUT" 2>"$ERR" )
             fi
             GOT_RC=${PIPESTATUS[1]} ;;
-        noin) ( cd "$CWD_DIR" && "${TO[@]+"${TO[@]}"}" env -i "${ev[@]}" "$BASH_ABS" "$hook" <"$CWD_DIR" >"$OUT" 2>"$ERR" ); GOT_RC=$? ;;  # stdin is a directory: a read ERROR, not EOF
+        noin) ( cd "$CWD_DIR" && "${TO[@]+"${TO[@]}"}" env -i "${ev[@]}" "$BASH_ABS" "$hook" <"$CWD_DIR" >"$OUT" 2>"$ERR" ); GOT_RC=$? ;;
         blocked)
-            # stdin is a FIFO nobody writes: the guard blocks in its read until SIGTERM (the held read/write end keeps it open)
             exec 8<>"$BLOCK_FIFO"
             ( cd "$CWD_DIR" && "${TERM_TO[@]}" env -i "${ev[@]}" "$BASH_ABS" "$hook" <"$BLOCK_FIFO" >"$OUT" 2>"$ERR" ); GOT_RC=$?
             exec 8>&- ;;
         noout) ( cd "$CWD_DIR" && "${TO[@]+"${TO[@]}"}" env -i "${ev[@]}" "$BASH_ABS" "$hook" <"$pl" >&- 2>"$ERR" ); GOT_RC=$? ;;
         noreader)
-            # Wait until the only reader has exited before invoking the guard.
             rm -f "$TMP/stdout-pipe"
             mkfifo "$TMP/stdout-pipe"
             ( exec 8<"$TMP/stdout-pipe" ) &
@@ -363,7 +350,7 @@ exec_row() { # exec_row <index> <hook> -> GOT_RC, $OUT, $ERR
     esac
 }
 
-judge_row() { # judge_row <index> -> 0 matches the protocol, else 1 with WHY set
+judge_row() {
     local i="$1"
     local exp="${R_EXP[$i]}" rsn="${R_RSN[$i]}" io="${R_IO[$i]}"
     WHY=""
@@ -388,7 +375,7 @@ judge_row() { # judge_row <index> -> 0 matches the protocol, else 1 with WHY set
     return 0
 }
 
-run_rows() { # run_rows <hook> <report 1|0>
+run_rows() {
     local hook="$1" report="$2" i n="${#R_ID[@]}"
     for ((i = 0; i < n; i++)); do
         exec_row "$i" "$hook"
@@ -401,7 +388,7 @@ run_rows() { # run_rows <hook> <report 1|0>
         fi
     done
 }
-count() { # count <class|-> <bad|all> : rows of a class (or every row) that failed / exist
+count() {
     local c="$1" what="$2" i n="${#R_ID[@]}" t=0
     for ((i = 0; i < n; i++)); do
         { [ "$c" = - ] || [ "${R_CLS[$i]}" = "$c" ]; } || continue

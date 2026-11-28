@@ -10,34 +10,13 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const WIRER = join(HERE, 'wire-plugin-hook-bash.mjs');
 const PLUGIN_HOOKS = join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'hooks', 'hooks.json');
 
-// an independent restatement of
-// wire-plugin-hook-bash.mjs's own wired-form prefix, not imported from it —
-// so this spec pins the expected output rather than circularly re-running the
-// generator it is meant to check. The launcher RUNS (via `command -p sh`, not
-// sourced via `.` — dash drops `.`'s operands) run-node.sh VENDORED into the
-// plugin itself (${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh, byte-identical to
-// scripts/lib/run-node.sh — see test-plugin-hook-bash-wiring.sh's drift
-// check), never $CLAUDE_PROJECT_DIR — see wiredCommand()'s own header
-// comment for why.
 const WIRED_PREFIX = 'command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js" ';
 
-// The two SUPERSEDED launcher tokens. A command in either shape must still be
-// recognised as owned (unwired) and MIGRATED to the current form on the next
-// rewrite, exactly like the bare-`node` legacyWiredCommand()
-// already migrates.
-//
-//   `.`   dash drops its operands.
-//   `sh`  an earlier shape: a
-//         bare `sh` is a PATH lookup, so a host whose PATH excludes the
-//         shell's directory killed the whole chain at rc=127.
 const LEGACY_LAUNCHER_TOKENS = ['.', 'sh'];
 function legacyPrefix(token) {
   return `${token} "\${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "\${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js" `;
 }
 
-// FULL dot-wired command for one project-source hook script (no
-// --fail-closed-when) — the shape wire-plugin-hook-bash.mjs's
-// legacyDotWiredCommand() recognises as owned/unwired and migrates.
 function legacyDotWiredCommand(script, token = '.') {
   return `${legacyPrefix(token)}--optional "$CLAUDE_PROJECT_DIR/scripts/hooks/${script}"`;
 }
@@ -101,14 +80,8 @@ function unwire(text) {
     if (script === 'block-lesson-enforcement-writes.sh') {
       commandHook.command = 'bash -c \'h="$CLAUDE_PROJECT_DIR/scripts/hooks/block-lesson-enforcement-writes.sh"; if [ -f "$h" ]; then exec bash "$h"; elif [ "${HIMMEL_LESSON_LOOP:-0}" = "1" ]; then echo "block-lesson-enforcement-writes: hook script missing while HIMMEL_LESSON_LOOP=1 (stale checkout?) - failing closed" >&2; exit 2; fi\'';
     } else if (script === 'block-worker-write-fence.sh') {
-      // Second fail-closed entry. Spelled
-      // out here rather than derived from the wirer, so this stays an
-      // INDEPENDENT restatement of the expected output instead of a circular
-      // re-run of the generator it is meant to pin.
       commandHook.command = 'bash -c \'h="$CLAUDE_PROJECT_DIR/scripts/hooks/block-worker-write-fence.sh"; if [ -f "$h" ]; then exec bash "$h"; elif [ "${HIMMEL_WORKER:-0}" = "1" ]; then echo "block-worker-write-fence: hook script missing while HIMMEL_WORKER=1 (stale checkout?) - failing closed" >&2; exit 2; fi\'';
     } else if (script === 'guard-readiness-tools.sh' || script === 'readiness-session.sh') {
-      // Fail-closed on the readiness role marker; the session script also carries its fixed verb. Spelled out here, not
-      // derived from the wirer, so this stays an independent restatement of the expected output.
       const hookName = script.replace(/\.sh$/, '');
       const verb = command.match(/"\s+(startup|cleanup)$/)?.[1];
       const tail = verb ? ` ${verb}` : '';
@@ -123,9 +96,6 @@ function unwire(text) {
   return `${JSON.stringify(pluginHooks, null, 2)}\n`;
 }
 
-// Derived from the live hooks.json, never hardcoded (scripts/hooks/CLAUDE.md:
-// a frozen count is a wall the next hook addition has to climb). The wirer's
-// own EXPECTED_HOOKS check pins the live file, so this stays honest.
 const LIVE_COUNT = commands(JSON.parse(readFileSync(PLUGIN_HOOKS, 'utf8'))).length;
 
 function withFixture(run, { wired = false } = {}) {
@@ -169,15 +139,10 @@ test('rewrites the exact plugin inventory through the installed launcher', () =>
   });
 });
 
-// Migration: a command still wired by either superseded launcher
-// token must be recognised as owned (not refused as an inventory mismatch) and
-// rewritten to the current form on the next pass.
 for (const token of LEGACY_LAUNCHER_TOKENS) {
   test(`migrates a superseded \`${token}\`-wired plugin command to the command -p sh form`, () => {
     withFixture((fixture) => {
       const pluginHooks = JSON.parse(readFileSync(fixture, 'utf8'));
-      // PreToolUse[1] is block-docker-privesc.sh (EXPECTED_HOOKS[1]): project-
-      // source, no --fail-closed-when — the plain legacyDotWiredCommand shape.
       const group = pluginHooks.hooks.PreToolUse[1];
       group.hooks[0].command = legacyDotWiredCommand('block-docker-privesc.sh', token);
       writeFileSync(fixture, `${JSON.stringify(pluginHooks, null, 2)}\n`);
@@ -194,14 +159,11 @@ for (const token of LEGACY_LAUNCHER_TOKENS) {
   });
 }
 
-// the live plugin hooks.json must never carry either superseded
-// launcher — the dot form dash drops operands from, nor the bare `sh` form
-// that dies at rc=127 under a restricted PATH.
 test('no hook command in the live plugin hooks.json matches a superseded launcher prefix', () => {
   const live = JSON.parse(readFileSync(PLUGIN_HOOKS, 'utf8'));
   for (const token of LEGACY_LAUNCHER_TOKENS) {
     const stale = commands(live).filter((c) => c.startsWith(legacyPrefix(token)));
-    assert.deepEqual(stale, [], `every run-node.sh launch must use \`command -p sh\`, not \`${token}\` (HIMMEL-2758)`);
+    assert.deepEqual(stale, [], `every run-node.sh launch must use \`command -p sh\`, not \`${token}\` (ACME-2758)`);
   }
 });
 
@@ -284,9 +246,6 @@ test('redirect-webfetch-walled-hosts.sh is a plugin-sourced WebFetch entry, neve
   assert.equal(entries[0].hooks[0].command, `${WIRED_PREFIX}"\${CLAUDE_PLUGIN_ROOT}/hooks/redirect-webfetch-walled-hosts.sh"`);
 });
 
-// ---- the readiness role's delivery (C0s cycle 5): the exact-tool guard through the normal plugin inventory -------------
-// Independent restatements of the expected output, not imported from the wirer. The SESSION script (readiness-session.sh)
-// is registered below too: its queue library is a static source, so the dispatched-closure walk resolves it.
 const REPO_ROOT = join(HERE, '..', '..');
 const PLUGIN_ROOT = join(REPO_ROOT, 'marketplace', 'plugins', 'himmel-ops');
 const GUARD = 'guard-readiness-tools.sh';
@@ -322,7 +281,6 @@ test('no project-lane double registration, no second copy location, and the plug
   assert.equal(statSync(join(HERE, GUARD)).mode & 0o777, statSync(join(PLUGIN_ROOT, 'scripts', GUARD)).mode & 0o777, 'same mode');
 });
 
-// The registered command, run through the REAL runner with the REAL guard, exactly as Claude Code runs it (sh -c).
 function runGuard({ marker, project, payload }) {
   const command = groupsWith('PreToolUse', GUARD)[0].hooks[0].command;
   const env = { PATH: process.env.PATH, HOME: project, CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, CLAUDE_PROJECT_DIR: project };
@@ -360,7 +318,6 @@ test('the registered guard command fails CLOSED when its script is missing under
   }
 });
 
-// ---- the readiness role's session hooks (cycle 5 review F1): the lease adoption at SessionStart, the release at SessionEnd ----
 const SESSION = 'readiness-session.sh';
 const sessionCommand = (verb) => `${WIRED_PREFIX}--optional --fail-closed-when "HIMMEL_READINESS=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/${SESSION}" ${verb}`;
 

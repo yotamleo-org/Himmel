@@ -25,10 +25,8 @@ REPO_ROOT="$(cd "$HOOKS/../.." && pwd)"
 . "$HOOKS/../lib/fixture-tempdir.sh"
 
 FIXTURE_HEADER='#!/usr/bin/env bash
-# fixture himmel-doctor.sh for test-check-doctor-check-ids.sh
 '
 
-# setup_repo: temp git repo with scripts/himmel-doctor.sh staged from $1.
 setup_repo() {
     R=$(fixture_mktemp_dir) || return 1
     git -C "$R" init -q
@@ -39,8 +37,10 @@ setup_repo() {
     git -C "$R" add scripts/himmel-doctor.sh
 }
 
+HASH_CH='#'
+
 RUN_TAIL='
-# --- run ------------------------------------------------------------------------
+'"${HASH_CH}"' --- run ------------------------------------------------------------------------
 if [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
 '
 
@@ -59,9 +59,6 @@ run_case() {
     fi
 }
 
-# A1 RED control -- duplicate ID definition (check_c2 and check_c2_dup both
-# claim ID 2; only check_c2 is called, so this isolates the duplicate-
-# DEFINITION invariant from the duplicate-CALL invariant).
 DUP_ID="${FIXTURE_HEADER}
 check_c1_guardrail() { return 0; }
 fix_c1_guardrail() { check_c1_guardrail; }
@@ -72,8 +69,6 @@ check_c2
 "
 run_case "A1 duplicate ID definition -> refused" "$DUP_ID" 1
 
-# A2 RED control -- dropped call (check_c3_foo is defined but never
-# invoked from the call list).
 DROPPED_CALL="${FIXTURE_HEADER}
 check_c1_guardrail() { return 0; }
 fix_c1_guardrail() { check_c1_guardrail; }
@@ -84,7 +79,6 @@ check_c2
 "
 run_case "A2 defined-but-never-called -> refused" "$DROPPED_CALL" 1
 
-# A3 -- called but never defined (a call-list typo / stale rename).
 NEVER_DEFINED="${FIXTURE_HEADER}
 check_c1_guardrail() { return 0; }
 fix_c1_guardrail() { check_c1_guardrail; }
@@ -95,11 +89,6 @@ check_c9_typo
 "
 run_case "A3 called-but-never-defined -> refused" "$NEVER_DEFINED" 1
 
-# A3b RED control (codex-3) -- a call-list entry whose ID matches a defined
-# function but whose NAME does not (check_c3_bar called, only check_c3_foo
-# defined). An ID-only comparison would wave this through as "ID 3
-# satisfied"; the name-based check must catch it as both never-called
-# (check_c3_foo) and never-defined (check_c3_bar).
 NAME_MISMATCH_SAME_ID="${FIXTURE_HEADER}
 check_c1_guardrail() { return 0; }
 fix_c1_guardrail() { check_c1_guardrail; }
@@ -111,9 +100,6 @@ check_c3_bar
 "
 run_case "A3b call-list entry shares an ID but not the name -> refused" "$NAME_MISMATCH_SAME_ID" 1
 
-# A3c RED control (codex-5) -- a COMMENTED-OUT call does not satisfy the
-# invariant: check_c3_foo is defined but its only call-list mention is
-# inside a comment, so it must still be refused as never-called.
 COMMENTED_OUT_CALL="${FIXTURE_HEADER}
 check_c1_guardrail() { return 0; }
 fix_c1_guardrail() { check_c1_guardrail; }
@@ -121,23 +107,20 @@ check_c2() { return 0; }
 check_c3_foo() { return 0; }
 ${RUN_TAIL}
 check_c2
-# check_c3_foo
+${HASH_CH} check_c3_foo
 "
 run_case "A3c commented-out call does not satisfy the invariant -> refused" "$COMMENTED_OUT_CALL" 1
 
-# A3d -- a comment mentioning an ALREADY-called check must not create a
-# false duplicate-call failure (codex-5).
 COMMENT_MENTION="${FIXTURE_HEADER}
 check_c1_guardrail() { return 0; }
 fix_c1_guardrail() { check_c1_guardrail; }
 check_c2() { return 0; }
 ${RUN_TAIL}
 check_c2
-# note: check_c2 covers this case
+${HASH_CH} note: check_c2 covers this case
 "
 run_case "A3d comment mentioning a called check -> not a false duplicate" "$COMMENT_MENTION" 0
 
-# A4 -- DOCTOR_CHECK_IDS_OK=1 bypasses an otherwise-refused violation.
 setup_repo "$DUP_ID" || { echo "FAIL  A4 bypass env var (fixture setup failed)"; _failures=$((_failures + 1)); }
 ( cd "$R" && DOCTOR_CHECK_IDS_OK=1 bash "$SCRIPT" >/dev/null 2>&1 )
 rc=$?
@@ -148,7 +131,6 @@ else
     _failures=$((_failures + 1))
 fi
 
-# B1 -- clean fixture, including the conditional C1 call-site shape, passes.
 CLEAN="${FIXTURE_HEADER}
 check_c1_guardrail() { return 0; }
 fix_c1_guardrail() { check_c1_guardrail; }
@@ -160,8 +142,6 @@ check_c3_foo
 "
 run_case "B1 clean fixture (incl. C1 conditional) -> passes" "$CLEAN" 0
 
-# B2 -- the real doctor script on this checkout passes (positive control,
-# runs against the checkout's own scripts/himmel-doctor.sh, not a fixture).
 ( cd "$REPO_ROOT" && bash "$SCRIPT" >/dev/null 2>&1 )
 rc=$?
 if [ "$rc" -eq 0 ]; then

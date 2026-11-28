@@ -23,10 +23,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOOK="$SCRIPT_DIR/check-cr-before-push.sh"
-# Most cases below deliberately push a feature refspec while the fixture repo
-# sits on main — they pin MARKER semantics, not the foreign-ref
-# policy, which would otherwise refuse that shape before any marker work. The
-# policy itself has its own section at the bottom, which unsets this.
 export PUSH_FOREIGN_REF_OK=1
 # shellcheck source=scripts/lib/fixture-tempdir.sh
 # shellcheck disable=SC1091
@@ -47,7 +43,6 @@ trap cleanup EXIT
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
 
-# Setup: tmp git repo with main + a branch we can mutate per-test.
 TMP_ROOT=$(fixture_mktemp_dir) || exit 1
 if command -v cygpath >/dev/null 2>&1; then
     TMP_ROOT=$(cygpath -m "$TMP_ROOT")
@@ -65,12 +60,6 @@ mkdir -p "$REPO" || exit 1
     git branch -m main 2>/dev/null || true
 ) || exit 1
 
-# A weak lane (skip/docs-audit)
-# is gated on verify_sha_is_reviewed(base_sha), which re-fetches origin's
-# own main. $REPO's main never gains a new commit anywhere in this file after
-# this point (every later mutation happens on a branch cut from it, or in an
-# unrelated scratch repo) — wire up a real, fetchable "origin" now, once, so
-# that fetch finds a genuine matching main instead of failing closed.
 BARE_ORIGIN="$TMP_ROOT/bare-origin.git"
 git init -q --bare "$BARE_ORIGIN"
 git -C "$REPO" remote add origin "$BARE_ORIGIN"
@@ -87,10 +76,7 @@ run_hook_refs() {
     local refs="$1"
     (
         cd "$REPO"
-        # A weak-lane diff re-fetches this exact
-        # push_remote_url (verify_sha_is_reviewed) — a fake unreachable
         # https://example.com/repo.git would always fail closed here, so this
-        # points at the real, fetchable $BARE_ORIGIN set up at repo init.
         bash "$HOOK" origin "$BARE_ORIGIN" <<< "$refs" 2>&1
     )
 }
@@ -98,9 +84,6 @@ run_hook_refs() {
 marker_path() {
     local branch="$1"
     local git_dir
-    # git rev-parse --git-common-dir returns a path relative to the repo
-    # toplevel on non-bare repos. Resolve to absolute so the test can
-    # `[ -f $path ]` from any cwd.
     git_dir=$(git -C "$REPO" rev-parse --git-common-dir)
     case "$git_dir" in
         /*|?:/*|?:\\*) ;;
@@ -109,17 +92,15 @@ marker_path() {
     echo "${git_dir}/cr-pending/${branch}"
 }
 
-# Test 1: state-only handover/* branch -> no marker ------------------
-
-echo "TEST: handover/HIMMEL-142 with state-only diff (markdown) -> no marker"
-git -C "$REPO" checkout -q -b handover/HIMMEL-142-state-only
+echo "TEST: handover/with state-only diff (markdown) -> no marker"
+git -C "$REPO" checkout -q -b handover/ACME-142-state-only
 mkdir -p "$REPO/handovers/$SLUG"
 echo "state" > "$REPO/handovers/$SLUG/state.md"
 git -C "$REPO" -c user.email=t@test.com -c user.name=test add handovers/$SLUG/state.md
 git -C "$REPO" -c user.email=t@test.com -c user.name=test commit -q -m "handover: state"
 
 out=$(run_hook)
-m=$(marker_path handover/HIMMEL-142-state-only)
+m=$(marker_path handover/ACME-142-state-only)
 if [ -f "$m" ]; then
     fail "no marker written for state-only diff" "marker exists at $m"
 else
@@ -133,8 +114,6 @@ case "$out" in
         fail "expected handover-state-only-skip message" "actual: $out"
         ;;
 esac
-
-# Test 2: mixed code+state diff -> marker written --------------------
 
 echo "TEST: handover/* with mixed code+state diff -> marker written"
 echo "function f() {}" > "$REPO/code.sh"
@@ -154,8 +133,6 @@ else
     fail "expected marker for code-mixed diff" "out: $out"
 fi
 
-# Test 3: SKIP_CR=1 short-circuits -----------------------------------
-
 echo "TEST: SKIP_CR=1 short-circuits"
 rm -f "$m"
 out=$(
@@ -171,8 +148,6 @@ case "$out" in
     *"SKIP_CR=1"*) pass "stderr explains SKIP_CR" ;;
     *) fail "expected SKIP_CR message" "actual: $out" ;;
 esac
-
-# Test 4: main branch -> exit 0, no marker ---------------------------
 
 echo "TEST: main branch -> exit 0, no marker"
 git -C "$REPO" checkout -q main
@@ -190,8 +165,6 @@ if [ -f "$m_main" ]; then
 else
     pass "main branch wrote no marker"
 fi
-
-# marker identity follows pushed refs, not worktree HEAD --------
 
 echo "TEST: refspec push from main writes marker for pushed branch + local_sha"
 git -C "$REPO" checkout -q -b feat/refspec-1540
@@ -338,8 +311,6 @@ else
 fi
 git -C "$REPO" checkout -q main
 
-# up-to-date push (empty stdin) mints a bound marker ------------
-
 echo "TEST: empty-stdin up-to-date push mints marker binding from upstream"
 git -C "$REPO" checkout -q -b feat/uptodate-2104 main
 printf 'function uptodate() {}\n' > "$REPO/uptodate.sh"
@@ -370,8 +341,6 @@ case "$out" in
 esac
 git -C "$REPO" checkout -q main
 
-# empty-stdin fallback must not downgrade a BOUND marker -------
-
 echo "TEST: empty-stdin fallback preserves an existing BOUND marker it cannot rebind"
 git -C "$REPO" checkout -q -b feat/bound-protect-2104 main
 printf 'protect\n' > "$REPO/protect.sh"
@@ -396,8 +365,6 @@ case "$out" in
     *) fail "expected bound-marker-preserved message" "actual: $out" ;;
 esac
 git -C "$REPO" checkout -q main
-
-# Test 5: feature branch with reviewable-docs-only diff -> docs-audit marker
 
 echo "TEST: feat branch with docs-only diff -> docs-audit marker"
 git -C "$REPO" checkout -q -b feat/docs-303
@@ -424,10 +391,6 @@ case "$out" in
 esac
 git -C "$REPO" checkout -q main
 
-# Test 6: mixed reviewable-docs + handover-state diff (no code) -> docs-audit
-# Exercises the two-stage filter: a real doc alongside exempt handover state must
-# still force the docs-audit lane (the `grep -Ev '^handovers/'` second stage).
-
 echo "TEST: docs + handover-state diff (no code) -> docs-audit marker"
 git -C "$REPO" checkout -q -b feat/mixed-docs-handover
 mkdir -p "$REPO/docs" "$REPO/handovers/$SLUG"
@@ -449,12 +412,6 @@ else
     fail "expected docs-audit marker for mixed docs+handover diff" "out: $out"
 fi
 git -C "$REPO" checkout -q main
-
-# ── master-default repo ─────────────────────────────────────────
-# A repo whose default branch is `master` (no `main` ref at all). Pre-fix the
-# hook diffed against a non-existent `main` and skipped with a WARNING (false
-# no-marker). Post-fix default_branch resolves master, so: master branch skips,
-# and a feature branch with code writes a full-lane marker against master.
 
 echo "TEST: master-default repo — master branch -> exit 0, no marker"
 MREPO="$TMP_ROOT/mrepo"
@@ -500,28 +457,18 @@ else
     fail "expected marker for code diff in master-default repo (proves master base resolved, not skipped)" "out: $out"
 fi
 
-# ── ancestor-preference for diff_base ───────────────────────────
-#
-# Set up a second repo that acts as origin, advance it ahead of local main,
-# then verify that the hook diffs against origin/main (the more current ref)
-# rather than local main (the stale one). This ensures a docs-only branch
-# branched off the current origin tip produces no false-positive marker.
-
 echo "TEST: origin/main ahead of local main -> uses origin/main as diff_base"
 REPO2="$TMP_ROOT/repo2"
 ORIGIN="$TMP_ROOT/origin.git"
 
-# Create a bare origin from the existing repo.
 git clone -q --bare "$REPO" "$ORIGIN"
 
-# Clone fresh working repo from origin so remote tracking is wired up.
 git clone -q "$ORIGIN" "$REPO2"
 (
     cd "$REPO2"
     git -c user.email=t@test.com -c user.name=t branch -m main 2>/dev/null || true
 )
 
-# Advance origin/main by one commit (simulates merged PRs landing after clone).
 WORK="$TMP_ROOT/work"
 git clone -q "$ORIGIN" "$WORK"
 echo "advance" > "$WORK/advance.sh"
@@ -529,27 +476,18 @@ git -C "$WORK" -c user.email=t@test.com -c user.name=t add advance.sh
 git -C "$WORK" -c user.email=t@test.com -c user.name=t commit -q -m "advance main"
 git -C "$WORK" push -q origin HEAD:main
 
-# Fetch into REPO2 so origin/main is ahead of local main (no merge/rebase).
 git -C "$REPO2" fetch -q origin
 
-# Now local main is an ancestor of origin/main — the fix must pick origin/main.
-# Create a feature branch off origin/main with only docs changes.
 git -C "$REPO2" checkout -q -b feat/ancestor-test origin/main
 mkdir -p "$REPO2/docs"
 echo "# doc" > "$REPO2/docs/note.md"
 git -C "$REPO2" -c user.email=t@test.com -c user.name=t add docs/note.md
 git -C "$REPO2" -c user.email=t@test.com -c user.name=t commit -q -m "docs only"
 
-# Run hook in REPO2.
 hook_out2=$(cd "$REPO2" && bash "$HOOK" 2>&1) || true
 m2_dir=$(cd "$REPO2" && git rev-parse --git-common-dir)
 case "$m2_dir" in /*|?:/*|?:\\*) ;; *) m2_dir="$REPO2/$m2_dir" ;; esac
 m2="${m2_dir}/cr-pending/feat/ancestor-test"
-# docs/ now writes a docs-audit marker (no longer skipped). The
-# ancestor-pref signal is now the marker LANE: diffing origin/main (correct)
-# sees only docs/note.md -> lane "docs-audit"; diffing stale local main (wrong)
-# would leak advance.sh (non-docs) -> lane "full". So lane == docs-audit proves
-# the right base was chosen.
 if [ -f "$m2" ]; then
     lane2=$(awk -F' [|] ' '{print $3; exit}' "$m2" 2>/dev/null || true)
     if [ "$lane2" = "docs-audit" ]; then
@@ -562,24 +500,18 @@ else
 fi
 
 echo "TEST: origin/main NOT ancestor of local main -> uses local main as diff_base"
-# Simulate a diverged/force-pushed local main (not an ancestor).
 REPO3="$TMP_ROOT/repo3"
 git clone -q "$ORIGIN" "$REPO3"
-# Add a commit to local main that is NOT in origin/main.
 echo "local-only" > "$REPO3/localonly.sh"
 git -C "$REPO3" -c user.email=t@test.com -c user.name=t add localonly.sh
 git -C "$REPO3" -c user.email=t@test.com -c user.name=t commit -q -m "local diverge"
-# advance.sh is only in origin — reset local main back so it's diverged.
 git -C "$REPO3" fetch -q origin
-# Now local main has localonly.sh (not in origin) and origin/main has advance.sh (not in local).
-# Neither is ancestor of the other — hook should fall through to diff_base=main (local).
 git -C "$REPO3" checkout -q -b feat/diverged-test
 echo "code" > "$REPO3/code2.sh"
 git -C "$REPO3" -c user.email=t@test.com -c user.name=t add code2.sh
 git -C "$REPO3" -c user.email=t@test.com -c user.name=t commit -q -m "code on diverged"
 
 hook_out3=$(cd "$REPO3" && bash "$HOOK" 2>&1) || true
-# Should write a marker (code diff) — verifies hook still runs when non-ancestor path taken.
 m3_dir=$(cd "$REPO3" && git rev-parse --git-common-dir)
 case "$m3_dir" in /*|?:/*|?:\\*) ;; *) m3_dir="$REPO3/$m3_dir" ;; esac
 m3="${m3_dir}/cr-pending/feat/diverged-test"
@@ -589,11 +521,6 @@ else
     fail "diverged: expected marker for code diff" "out: $hook_out3"
 fi
 
-# ── fail-CLOSED when no diff base resolves ───────────────
-# A repo with no main/master ref and no remote: default_branch falls back to
-# "main", which doesn't exist. This hook does no fetch, so an unresolvable base
-# is a genuinely-broken state -> fail CLOSED (exit 2), not a silent skip that
-# would let an unreviewed change reach `gh pr create` ungated. Bypass: SKIP_CR=1.
 echo "TEST: unresolvable diff base -> fail CLOSED (exit 2)"
 NB="$TMP_ROOT/nobase"
 git init -q -b feat/x "$NB"
@@ -609,16 +536,11 @@ if [ "$rc" -eq 2 ]; then pass "unresolvable base -> exit 2 (fail closed)"; else 
 rc=0; out=$(cd "$NB" && SKIP_CR=1 bash "$HOOK" 2>&1) || rc=$?
 if [ "$rc" -eq 0 ]; then pass "unresolvable base + SKIP_CR=1 -> exit 0 (bypass)"; else fail "SKIP_CR bypass -> expected exit 0 got $rc" "out: $out"; fi
 
-# ── branch resolved via lib.sh::_branch ──────────────────
 echo "TEST: non-git dir -> rc=2 fail-closed (cannot read branch)"
 NG="$TMP_ROOT/nongit"; mkdir -p "$NG"
 rc=0; out=$(cd "$NG" && bash "$HOOK" 2>&1) || rc=$?
 if [ "$rc" -eq 2 ]; then pass "non-git dir -> exit 2"; else fail "non-git dir -> expected exit 2 got $rc" "out: $out"; fi
 
-# Regression-PIN, not a fix-prover: `git branch --show-current` is already
-# worktree-correct in the natural env (GIT_DIR at the worktree's own gitdir), so
-# this passes on old code too. The genuine new-behaviour prover for the _branch
-# switch is the non-git-dir rc=2 case above (old code aborted via set -e, rc=128).
 echo "TEST: linked worktree (primary on main) -> reads worktree branch, writes marker"
 WB="$TMP_ROOT/wtbase"
 git init -q -b main "$WB"
@@ -640,11 +562,6 @@ else
 fi
 git -C "$WB" worktree remove --force "$TMP_ROOT/wtbase-wt" >/dev/null 2>&1 || true
 
-# ── fail-CLOSED when the diff itself errors ──
-# An orphan/unrelated-history branch has no merge base, so `git diff base...HEAD`
-# exits non-zero. Without the guard `set -e` would abort with git's opaque code;
-# the hook now refuses the push with a clear rc=2 so an unreviewable change can't
-# slip past the CR marker ungated. Bypass: SKIP_CR=1.
 echo "TEST: orphan branch (no merge base) -> fail CLOSED (exit 2)"
 OB="$TMP_ROOT/orphan"
 git init -q -b main "$OB"
@@ -662,16 +579,8 @@ if [ "$rc" -eq 2 ]; then pass "orphan branch -> exit 2 (fail closed)"; else fail
 rc=0; out=$(cd "$OB" && SKIP_CR=1 bash "$HOOK" 2>&1) || rc=$?
 if [ "$rc" -eq 0 ]; then pass "orphan branch + SKIP_CR=1 -> exit 0 (bypass)"; else fail "orphan SKIP_CR bypass -> expected exit 0 got $rc" "out: $out"; fi
 
-# ── identity completion — endpoint E + base B ───────────────
-# Every case asserts the specific refusal REASON or marker
-# binding, never rc alone.
-
 Z40="0000000000000000000000000000000000000000"
 
-# Divergent remotes: the branch's content is ALREADY in origin/main (diff vs
-# origin empty — the old base choice would skip the marker entirely), but NOT
-# in the pushed remote's main. The pushed remote's base must be chosen, the
-# marker written, and field 7 must pin that base's immutable SHA.
 echo "TEST: push to non-origin remote diffs against THAT remote's base (divergent histories)"
 PB="$TMP_ROOT/pubbase"
 git init -q -b main "$PB"
@@ -707,7 +616,7 @@ else
     fail "pubremote push: expected exit 0 + marker at $pm (got rc=$rc)" "out: $out"
 fi
 
-echo "TEST: HIMMEL-1565 -- scrub_endpoint strips userinfo from ssh:// (and any scheme://user:pass@) endpoint, not just http(s)"
+echo "TEST: scrub_endpoint strips userinfo from ssh:// (and any scheme://user:pass@) endpoint, not just http(s)"
 git -C "$PB" update-ref refs/remotes/sshremote/main "$pb_init"
 rc=0; out=$(cd "$PB" && bash "$HOOK" sshremote "ssh://ghost:s3cr3t@example.com/repo.git" <<< "refs/heads/feat/pub $pb_tip refs/heads/feat/pub $Z40" 2>&1) || rc=$?
 pm_ssh="$PB/.git/cr-pending/feat/pub"
@@ -725,7 +634,7 @@ else
     fail "sshremote push: expected exit 0 + marker at $pm_ssh (got rc=$rc)" "out: $out"
 fi
 
-echo "TEST: HIMMEL-1565 -- scrub_endpoint leaves a bare scp/ssh username (no password) untouched, since it carries no credential"
+echo "TEST: scrub_endpoint leaves a bare scp/ssh username (no password) untouched, since it carries no credential"
 git -C "$PB" update-ref refs/remotes/sshbareuser/main "$pb_init"
 rc=0; out=$(cd "$PB" && bash "$HOOK" sshbareuser "ssh://git@example.com/repo.git" <<< "refs/heads/feat/pub $pb_tip refs/heads/feat/pub $Z40" 2>&1) || rc=$?
 pm_ssh_bare="$PB/.git/cr-pending/feat/pub"
@@ -740,7 +649,7 @@ else
     fail "sshbareuser push: expected exit 0 + marker at $pm_ssh_bare (got rc=$rc)" "out: $out"
 fi
 
-echo "TEST: HIMMEL-1565 -- a relative push endpoint is canonicalized to an absolute path before the marker binds to it"
+echo "TEST: a relative push endpoint is canonicalized to an absolute path before the marker binds to it"
 git init -q --bare "$TMP_ROOT/relremote.git" >/dev/null
 git -C "$PB" update-ref refs/remotes/relremote/main "$pb_init"
 rc=0; out=$(cd "$PB" && bash "$HOOK" relremote "../relremote.git" <<< "refs/heads/feat/pub $pb_tip refs/heads/feat/pub $Z40" 2>&1) || rc=$?
@@ -757,7 +666,7 @@ else
     fail "relremote push: expected exit 0 + marker at $pm_rel (got rc=$rc)" "out: $out"
 fi
 
-echo "TEST: HIMMEL-1565 -- a relative endpoint whose path contains a colon after a slash is still canonicalized (not mistaken for scp-style)"
+echo "TEST: a relative endpoint whose path contains a colon after a slash is still canonicalized (not mistaken for scp-style)"
 git init -q --bare "$PB/a:b.git" >/dev/null
 git -C "$PB" update-ref refs/remotes/colonrel/main "$pb_init"
 rc=0; out=$(cd "$PB" && bash "$HOOK" colonrel "./a:b.git" <<< "refs/heads/feat/pub $pb_tip refs/heads/feat/pub $Z40" 2>&1) || rc=$?
@@ -774,7 +683,7 @@ else
     fail "colonrel push: expected exit 0 + marker at $pm_colonrel (got rc=$rc)" "out: $out"
 fi
 
-echo "TEST: HIMMEL-1565 -- an uncanonicalizable relative endpoint fails CLOSED rather than persisting verbatim"
+echo "TEST: an uncanonicalizable relative endpoint fails CLOSED rather than persisting verbatim"
 rc=0; out=$(cd "$PB" && bash "$HOOK" relremote "../does-not-exist.git" <<< "refs/heads/feat/pub $pb_tip refs/heads/feat/pub $Z40" 2>&1) || rc=$?
 if [ "$rc" -eq 2 ]; then
     pass "uncanonicalizable relative endpoint -> exit 2 (fail closed)"
@@ -794,7 +703,7 @@ case "$out" in
         fail "uncanonicalizable relative endpoint: refusal must quote the original endpoint (../does-not-exist.git), not whatever the failed canonicalize_endpoint call left behind" "out: $out" ;;
 esac
 
-echo "TEST: HIMMEL-3737 -- a bare relative endpoint that only exists with git's .git suffix is canonicalized, not refused"
+echo "TEST: a bare relative endpoint that only exists with git's .git suffix is canonicalized, not refused"
 git init -q --bare "$TMP_ROOT/sufremote.git" >/dev/null
 git -C "$PB" update-ref refs/remotes/sufremote/main "$pb_init"
 rc=0; out=$(cd "$PB" && bash "$HOOK" sufremote "../sufremote" <<< "refs/heads/feat/pub $pb_tip refs/heads/feat/pub $Z40" 2>&1) || rc=$?
@@ -809,7 +718,7 @@ else
     fail "sufremote push: expected exit 0 + marker at $pm_suf (got rc=$rc)" "out: $out"
 fi
 
-echo "TEST: HIMMEL-3737 -- a relative gitfile endpoint is followed to the directory it names"
+echo "TEST: a relative gitfile endpoint is followed to the directory it names"
 git init -q --bare "$TMP_ROOT/gfreal.git" >/dev/null
 printf 'gitdir: %s\n' "$TMP_ROOT/gfreal.git" > "$TMP_ROOT/gfremote"
 git -C "$PB" update-ref refs/remotes/gfremote/main "$pb_init"
@@ -825,7 +734,7 @@ else
     fail "gitfile push: expected exit 0 + marker at $pm_gf (got rc=$rc)" "out: $out"
 fi
 
-echo "TEST: HIMMEL-3737 -- a CRLF gitfile endpoint is followed like git does (trailing CR stripped)"
+echo "TEST: a CRLF gitfile endpoint is followed like git does (trailing CR stripped)"
 printf 'gitdir: %s\r\n' "$TMP_ROOT/gfreal.git" > "$TMP_ROOT/gfremotecr"
 git -C "$PB" update-ref refs/remotes/gfremotecr/main "$pb_init"
 rc=0; out=$(cd "$PB" && bash "$HOOK" gfremotecr "../gfremotecr" <<< "refs/heads/feat/pub $pb_tip refs/heads/feat/pub $Z40" 2>&1) || rc=$?
@@ -840,7 +749,7 @@ else
     fail "CRLF gitfile push: expected exit 0 + marker at $pm_gfcr (got rc=$rc)" "out: $out"
 fi
 
-echo "TEST: HIMMEL-3737 -- a gitfile wins over a sibling .git directory, as git resolves it"
+echo "TEST: a gitfile wins over a sibling .git directory, as git resolves it"
 git init -q --bare "$TMP_ROOT/gfboth.git" >/dev/null
 printf 'gitdir: %s\n' "$TMP_ROOT/gfreal.git" > "$TMP_ROOT/gfboth"
 git -C "$PB" update-ref refs/remotes/gfboth/main "$pb_init"
@@ -856,7 +765,7 @@ else
     fail "gitfile-vs-sibling push: expected exit 0 + marker at $pm_gfb (got rc=$rc)" "out: $out"
 fi
 
-echo "TEST: HIMMEL-6085 -- a gitfile with a RELATIVE gitdir: joins against the gitfile's directory, not the cwd"
+echo "TEST: a gitfile with a RELATIVE gitdir: joins against the gitfile's directory, not the cwd"
 mkdir -p "$TMP_ROOT/sub/deep"
 printf 'gitdir: ../../gfreal.git\n' > "$TMP_ROOT/sub/deep/gfrel"
 git -C "$PB" update-ref refs/remotes/gfrel/main "$pb_init"
@@ -872,7 +781,7 @@ else
     fail "gfrel push: expected exit 0 + marker at $pm_gfrel (got rc=$rc)" "out: $out"
 fi
 
-echo "TEST: HIMMEL-6085 -- a symlinked parent plus .. resolves physically (cd -P), as git does"
+echo "TEST: a symlinked parent plus .. resolves physically (cd -P), as git does"
 mkdir -p "$TMP_ROOT/symreal/a/b"
 git init -q --bare "$TMP_ROOT/symreal/a/symrepo.git" >/dev/null
 git init -q --bare "$TMP_ROOT/symrepo.git" >/dev/null
@@ -890,7 +799,7 @@ else
     fail "symremote push: expected exit 0 + marker at $pm_sym (got rc=$rc)" "out: $out"
 fi
 
-echo "TEST: HIMMEL-6085 -- a gitfile at <path>.git is followed like a gitfile at <path>"
+echo "TEST: a gitfile at <path>.git is followed like a gitfile at <path>"
 printf 'gitdir: %s\n' "$TMP_ROOT/gfreal.git" > "$TMP_ROOT/gfsuf.git"
 git -C "$PB" update-ref refs/remotes/gfsufremote/main "$pb_init"
 rc=0; out=$(cd "$PB" && bash "$HOOK" gfsufremote "../gfsuf" <<< "refs/heads/feat/pub $pb_tip refs/heads/feat/pub $Z40" 2>&1) || rc=$?
@@ -905,7 +814,7 @@ else
     fail "gfsufremote push: expected exit 0 + marker at $pm_gfsuf (got rc=$rc)" "out: $out"
 fi
 
-echo "TEST: HIMMEL-3737 -- a relative file that is not a gitfile still fails closed"
+echo "TEST: a relative file that is not a gitfile still fails closed"
 printf 'not a gitfile\n' > "$TMP_ROOT/plainfile"
 rc=0; out=$(cd "$PB" && bash "$HOOK" relremote "../plainfile" <<< "refs/heads/feat/pub $pb_tip refs/heads/feat/pub $Z40" 2>&1) || rc=$?
 if [ "$rc" -eq 2 ]; then pass "non-gitfile relative file -> exit 2"; else fail "non-gitfile relative file -> expected exit 2 got $rc" "out: $out"; fi
@@ -938,10 +847,6 @@ FORK_BARE="$TMP_ROOT/fork-explicit.git"
 git clone -q --bare "$FX" "$FORK_BARE"
 FORK_URL="file://$FORK_BARE"
 git -C "$FX" checkout -q -b feat/urlpush main
-# A .sh (not .txt) tail keeps this diff classified
-# "full" -- this test's own point (resolve_diff_base picking the
-# fork's own HEAD as base) is orthogonal to the weak-lane gate, which
-# the CX1/CX2/R4C1F tests exercise deliberately on this same fixture shape.
 echo 'function urlfeature(){}' > "$FX/urlfeature.sh"
 git -C "$FX" add urlfeature.sh
 git -C "$FX" -c user.email=t@t -c user.name=t commit -q -m "worker feature on top of fork base"
@@ -974,11 +879,6 @@ case "$out" in
 esac
 
 echo "TEST: explicit-URL push after the fork REWINDS its default branch -> scratch ref still refreshes"
-# The scratch ref refs/cr/<hash>/fork-head is reused across pushes to the SAME
-# fork URL. Rewind the fork's bare "main" backwards (non-fast-forward from the
-# ref's currently-fetched value) and push again: an unforced fetch refspec
-# would reject this and fail the push closed even though the fork is perfectly
-# reachable.
 git -C "$FORK_BARE" update-ref refs/heads/main "$fx_origin_tip"
 rc=0; out=$(cd "$FX" && bash "$HOOK" "$FORK_URL" "$FORK_URL" <<< "refs/heads/feat/urlpush $fx_feat_sha refs/heads/feat/urlpush $Z40" 2>&1) || rc=$?
 fxm_rewind_base=$(awk -F' [|] ' '{gsub(/^[ \t]+|[ \t]+$/,"",$7); print $7; exit}' "$fxm" 2>/dev/null || true)
@@ -1000,9 +900,6 @@ else
 fi
 
 echo "TEST: explicit-URL push to an unreachable fork with embedded credentials -> refusal does not leak them"
-# Loopback + a closed port (not example.com): a real DNS-resolving host makes
-# this suite depend on network availability and can hang (codex-1 CR finding).
-# 127.0.0.1 refuses the connection immediately with no external network use.
 rc=0; out=$(cd "$FX" && bash "$HOOK" "https://x-access-token:sekrit456@127.0.0.1:1/no-such-fork.git" "https://x-access-token:sekrit456@127.0.0.1:1/no-such-fork.git" <<< "refs/heads/feat/urlpush $fx_feat_sha refs/heads/feat/urlpush $Z40" 2>&1) || rc=$?
 if [ "$rc" -eq 2 ]; then pass "unreachable credentialed fork URL -> exit 2 (fail closed)"; else fail "unreachable credentialed fork URL -> expected exit 2 got $rc" "out: $out"; fi
 case "$out" in
@@ -1040,7 +937,7 @@ else
     fail "named-remote push: field 4 changed to '$sm_remote', expected 'origin' unchanged" "out: $out"
 fi
 
-echo "TEST: HIMMEL-1565 -- an https PAT carried as a bare username (no password) is still scrubbed as a credential"
+echo "TEST: an https PAT carried as a bare username (no password) is still scrubbed as a credential"
 rc=0; out=$(cd "$REPO" && bash "$HOOK" origin "https://ghp_TOKEN@example.com/repo.git" <<< "refs/heads/feat/scrub $scrub_sha refs/heads/feat/scrub $Z40" 2>&1) || rc=$?
 sm_tok_endpoint=$(awk -F' [|] ' '{gsub(/^[ \t]+|[ \t]+$/,"",$6); print $6; exit}' "$sm" 2>/dev/null || true)
 if [ "$rc" -eq 0 ] && [ "$sm_tok_endpoint" = "https://example.com/repo.git" ]; then
@@ -1071,14 +968,6 @@ case "$out" in
     *) fail "refusal must say 'no push endpoint URL'" "out: $out" ;;
 esac
 
-# foreign-ref push refusal ------------------------------
-# pre-push gates lint the PUSHER'S working tree, so pushing a branch that is not
-# the checked-out one has the gates inspect content the push does not carry
-# (misattributed findings; fail-OPEN when the touched files are clean on the
-# checked-out branch). These cases run with the exemption UNSET.
-
-# run_hook_gated REFS — like run_hook_refs, but with the suite-wide
-# PUSH_FOREIGN_REF_OK exemption removed, so the policy itself is under test.
 run_hook_gated() {
     local refs="$1"
     (
@@ -1188,19 +1077,8 @@ case "$out" in
 esac
 git -C "$REPO" checkout -q main
 
-# the CR marker lock ------------------------------------
-# The marker has exactly two writers — this hook and clear-review-marker.sh — and
-# the second validates for minutes before unlinking. Both hold ONE
-# branch-scoped lock while they touch the file; these cases pin what this side
-# does when it cannot have it. Each asserts the specific REASON, not merely a
-# non-zero rc: a fail-closed bug and a fail-closed feature share
-# an exit code.
 LOCK_LIB="$SCRIPT_DIR/../lib/shared-branch-lock.sh"
 
-# lock_root — the CR-marker lock namespace under this repo's git COMMON dir
-# (same relative-path handling as marker_path above). The lock DIRECTORY name
-# is the lib's business, so it is discovered by glob rather than re-deriving
-# the slug rule here.
 lock_root() {
     local git_dir
     git_dir=$(git -C "$REPO" rev-parse --git-common-dir)
@@ -1237,8 +1115,6 @@ case "$out" in
     *)
         fail "held-lock refusal must name the lock" "out: $out" ;;
 esac
-# The holder block the lock lib prints (owner.json) precedes the hook's own
-# line, so the two are asserted independently rather than in one ordered glob.
 case "$out" in
     *'"lane":"clear-cr-marker"'*)
         pass "the refusal names the holder (owner.json), not just a timeout" ;;
@@ -1252,9 +1128,6 @@ else
 fi
 
 echo "TEST: a stale marker lock is reclaimed, not waited out forever"
-# The holder died without releasing (a killed /pr-check). Its recorded age is
-# past the TTL, so the write reclaims the lock rather than wedging every push
-# on this branch.
 lockdir=""
 for d in "$(lock_root)"/*.lock; do
     if [ -d "$d" ]; then lockdir="$d"; break; fi
@@ -1290,13 +1163,6 @@ else
 fi
 
 echo "TEST: an EMPTY holder record after acquire refuses the push before the marker is written"
-# acquire creates owner.json by redirect and keeps rc 0 when the
-# printf fails (a full disk), so the lock can be HELD with a zero-byte record —
-# and that record is what every ownership check downstream compares against. An
-# empty one is no evidence of exclusion at all, so the write must not happen.
-# The state is unreachable from outside (the write lives INSIDE acquire), so
-# this case runs the hook from a copied tree whose lock lib is the real one
-# plus a truncate; the hook and the guardrail lib are byte-identical copies.
 stub_tree="$TMP_ROOT/emptyowner"
 stub_lock_root=$(lock_root)
 mkdir -p "$stub_tree/scripts/hooks" "$stub_tree/scripts/guardrails" "$stub_tree/scripts/lib"
@@ -1334,8 +1200,6 @@ if [ -f "$m_lock" ]; then
 else
     pass "no marker written when the holder record is empty"
 fi
-# With no record, a release cannot tell this run's lock from a replacement
-# holder's — so the lock is deliberately left in place for the TTL.
 lockdir=""
 for d in "$stub_lock_root"/*.lock; do
     if [ -d "$d" ]; then lockdir="$d"; break; fi
@@ -1348,18 +1212,7 @@ else
 fi
 git -C "$REPO" checkout -q main
 
-# ── The CR pre-push gate must judge against origin's REAL
-#    default branch, never a base the pusher can make empty ────────────────
-#
-# resolve_diff_base's bases (an explicit-URL fork's fetched HEAD, or a local
-# refs/remotes/<remote>/$db tracking ref) are both values the pusher
-# controls. An empty diff(base...local_sha) only proves the content needs no
-# review when the base itself is trustworthy. verify_sha_is_reviewed
-# closes this: before honoring an empty-diff skip it freshly fetches
-# origin's real default branch and refuses unless local_sha is reachable
-# from it.
-
-echo "TEST: HIMMEL-3634 P1(a) — fork base already contains the tip -> refused, not skipped"
+echo "TEST: P1(a) — fork base already contains the tip -> refused, not skipped"
 ORIGIN_P1="$TMP_ROOT/p1-origin.git"
 git init -q --bare -b main "$ORIGIN_P1"
 ATT="$TMP_ROOT/p1-attacker"
@@ -1368,20 +1221,11 @@ git -C "$ATT" -c user.email=a@t -c user.name=a commit -q --allow-empty -m "share
 git -C "$ATT" push -q "$ORIGIN_P1" main
 git -C "$ATT" remote add origin "$ORIGIN_P1"
 git -C "$ATT" fetch -q origin
-# Checked out on feat/sneaky itself (not main) so the pushed branch name
-# matches the linted working tree -- a mismatch trips the UNRELATED
-# foreign-ref refusal before resolve_diff_base ever runs.
 git -C "$ATT" checkout -q -b feat/sneaky main
 echo 'function sneaky(){}' > "$ATT/sneaky.sh"
 git -C "$ATT" add sneaky.sh
 git -C "$ATT" -c user.email=a@t -c user.name=a commit -q -m "sneaky, never sent to origin"
 sneaky_sha=$(git -C "$ATT" rev-parse HEAD)
-# The pusher's own fork already has this exact commit as its default-branch
-# HEAD (they pushed it there first) -- diffing against the FORK's base is
-# empty even though origin has never seen it. Cloning while feat/sneaky is
-# checked out makes the bare fork's HEAD symref point at feat/sneaky too, so
-# `git fetch <fork> HEAD:scratch_ref` (resolve_diff_base) lands exactly on
-# sneaky_sha.
 P1_FORK="$TMP_ROOT/p1-fork.git"
 git clone -q --bare "$ATT" "$P1_FORK"
 P1_FORK_URL="file://$P1_FORK"
@@ -1398,19 +1242,15 @@ case "$out" in
     *) fail "P1(a) refusal should name origin-unreachability" "out: $out" ;;
 esac
 
-echo "TEST: HIMMEL-3634 P1(b) — locally rewritten refs/remotes/origin/main -> refused, not skipped"
+echo "TEST: P1(b) — locally rewritten refs/remotes/origin/main -> refused, not skipped"
 B2="$TMP_ROOT/p1-b2"
 git clone -q "$ORIGIN_P1" "$B2"
 git -C "$B2" branch -m main 2>/dev/null || true
-# Checked out on feat/sneaky2 itself so the pushed branch name matches the
-# linted working tree (see the feat/sneaky note above).
 git -C "$B2" checkout -q -b feat/sneaky2 main
 echo 'function sneaky2(){}' > "$B2/sneaky2.sh"
 git -C "$B2" add sneaky2.sh
 git -C "$B2" -c user.email=b@t -c user.name=b commit -q -m "sneaky2, never sent to origin"
 sneaky2_sha=$(git -C "$B2" rev-parse HEAD)
-# Falsify the LOCAL cache of origin/main to make it look like origin already
-# has this commit -- no network call needed to do this.
 git -C "$B2" update-ref refs/remotes/origin/main "$sneaky2_sha"
 rc=0
 out=$(cd "$B2" && bash "$HOOK" origin "$ORIGIN_P1" <<< "refs/heads/feat/sneaky2 $sneaky2_sha refs/heads/feat/sneaky2 $Z40" 2>&1) || rc=$?
@@ -1425,7 +1265,7 @@ case "$out" in
     *) fail "P1(b) refusal should name origin-unreachability" "out: $out" ;;
 esac
 
-echo "TEST: HIMMEL-3634 P1(c)/codex-1 — forged origin/main tracking ref survives a fetch whose remote.origin.fetch has been cleared -> still refused"
+echo "TEST: P1(c)/codex-1 — forged origin/main tracking ref survives a fetch whose remote.origin.fetch has been cleared -> still refused"
 B2C="$TMP_ROOT/p1-b2c"
 git clone -q "$ORIGIN_P1" "$B2C"
 git -C "$B2C" branch -m main 2>/dev/null || true
@@ -1435,13 +1275,6 @@ git -C "$B2C" add sneaky2c.sh
 git -C "$B2C" -c user.email=b@t -c user.name=b commit -q -m "sneaky2c, never sent to origin"
 sneaky2c_sha=$(git -C "$B2C" rev-parse HEAD)
 git -C "$B2C" update-ref refs/remotes/origin/main "$sneaky2c_sha"
-# The codex-1 vector: a bare `git fetch origin main` only refreshes
-# refs/remotes/origin/main as a side effect of a MATCHING
-# remote.origin.fetch refspec. Clearing it (no network needed, same
-# tampering class as the update-ref forgery above) makes that refresh a
-# silent no-op, leaving the forged tracking ref untouched -- unless the
-# fetch targets a dedicated scratch ref via an explicit destination
-# refspec, which git always writes regardless of configured refspecs.
 git -C "$B2C" config --unset-all remote.origin.fetch || true
 rc=0
 out=$(cd "$B2C" && bash "$HOOK" origin "$ORIGIN_P1" <<< "refs/heads/feat/sneaky2c $sneaky2c_sha refs/heads/feat/sneaky2c $Z40" 2>&1) || rc=$?
@@ -1452,17 +1285,7 @@ else
     fail "P1(c)/codex-1: expected exit 2 + no marker" "rc=$rc marker=$([ -f "$sneaky2c_marker" ] && echo present || echo absent) / out: $out"
 fi
 
-echo "TEST: HIMMEL-3634 round-2 codex-1 — fetchurl/pushurl divergence: refreshing origin/main via a repointed FETCH url must not launder a push whose real destination is untouched -> refused, not skipped"
-# repro shape: remote.origin.url (what `git fetch origin` resolves) is
-# repointed at an attacker fork pre-seeded with the exact unreviewed SHA on
-# its default branch; an ordinary `git fetch origin` then makes the LOCAL
-# origin/main tracking ref agree with that SHA too. But the actual PUSH
-# destination -- git's own pre-push argv $2, which honors
-# remote.origin.pushurl / url.<base>.pushInsteadOf and can diverge from the
-# fetch url -- is the real, untouched origin. verify_sha_is_reviewed
-# must re-fetch by the argv-attested push destination, not by the mutable
-# "origin" name, or this empty-diff safety net re-validates against the
-# wrong repository's history.
+echo "TEST: round-2 codex-1 — fetchurl/pushurl divergence: refreshing origin/main via a repointed FETCH url must not launder a push whose real destination is untouched -> refused, not skipped"
 R2_ORIGIN="$TMP_ROOT/r2-real-origin.git"
 git init -q --bare -b main "$R2_ORIGIN"
 R2_SEED="$TMP_ROOT/r2-seed"
@@ -1479,12 +1302,8 @@ r2_sha=$(git -C "$PUSHER" rev-parse HEAD)
 R2_FORK="$TMP_ROOT/r2-fork.git"
 git init -q --bare -b main "$R2_FORK"
 git -C "$PUSHER" push -q "$R2_FORK" feat/r2sneaky:main
-# Repoint the FETCH url at the fork and refresh the local tracking ref --
-# an ordinary, unremarkable local action, no network trust required.
 git -C "$PUSHER" remote set-url origin "$R2_FORK"
 git -C "$PUSHER" fetch -q origin
-# But git's own pre-push argv $2 for THIS push is the real, untouched
-# origin (a pushurl/pushInsteadOf override, or an explicit destination).
 rc=0
 out=$(cd "$PUSHER" && bash "$HOOK" origin "$R2_ORIGIN" <<< "refs/heads/feat/r2sneaky $r2_sha refs/heads/feat/r2sneaky $Z40" 2>&1) || rc=$?
 r2_marker="$PUSHER/.git/cr-pending/feat/r2sneaky"
@@ -1498,15 +1317,7 @@ case "$out" in
     *) fail "round-2 codex-1 refusal should name a fetch from the actual push destination" "out: $out" ;;
 esac
 
-echo "TEST: HIMMEL-3634 round-2.5 — explicit-URL push to a fork whose OWN default branch (not just HEAD) is forged to the tip -> refused, not skipped"
-# P1(a) above proves this shape for the fork's HEAD symref, but its fixture
-# clone-order makes HEAD and the fork's actual "main" branch agree by
-# accident. This row forges the fork's named default branch directly (an
-# ordinary push the attacker fully controls, no clone-order artifact) to
-# confirm verify_sha_is_reviewed's safety net does not degrade to
-# re-checking the same attacker-controlled repository it already failed to
-# get an independent answer from (round-2 regression: an earlier fix that
-# always re-fetched push_remote_url reintroduced exactly this bypass).
+echo "TEST: round-2.5 — explicit-URL push to a fork whose OWN default branch (not just HEAD) is forged to the tip -> refused, not skipped"
 R25_ORIGIN="$TMP_ROOT/r25-real-origin.git"
 git init -q --bare -b main "$R25_ORIGIN"
 R25_SEED="$TMP_ROOT/r25-seed"
@@ -1522,8 +1333,6 @@ git -C "$R25_PUSHER" -c user.email=b@t -c user.name=b commit -q -m "r25sneaky, n
 r25_sha=$(git -C "$R25_PUSHER" rev-parse HEAD)
 R25_FORK="$TMP_ROOT/r25-fork.git"
 git init -q --bare -b main "$R25_FORK"
-# Attacker pushes their unreviewed branch straight onto the fork's OWN main --
-# an ordinary push to a repo they fully control, not a clone-order side effect.
 git -C "$R25_PUSHER" push -q "$R25_FORK" feat/r25sneaky:main
 rc=0
 out=$(cd "$R25_PUSHER" && bash "$HOOK" "$R25_FORK" "$R25_FORK" <<< "refs/heads/feat/r25sneaky $r25_sha refs/heads/feat/r25sneaky $Z40" 2>&1) || rc=$?
@@ -1561,13 +1370,7 @@ else
     fail "control: normal push should still write a marker" "rc=$rc out=$out"
 fi
 
-echo "TEST: HIMMEL-3634 round-3 CodeRabbit — an origin tag sharing the default branch's name must not redirect the re-fetch authority"
-# git's remote-ref DWIM order for an unqualified fetch source tries
-# refs/tags/<name> before refs/heads/<name> (confirmed empirically: a bare
-# "main" fetch resolved to a same-named TAG, not the branch, in a scratch
-# probe). A tag pusher -- often a lower bar than branch-push rights -- could
-# otherwise redirect verify_sha_is_reviewed's whole authority to
-# content they control, by pushing a tag named exactly "$db".
+echo "TEST: round-3 CodeRabbit — an origin tag sharing the default branch's name must not redirect the re-fetch authority"
 R3_ORIGIN="$TMP_ROOT/r3-real-origin.git"
 git init -q --bare -b main "$R3_ORIGIN"
 R3_SEED="$TMP_ROOT/r3-seed"
@@ -1582,15 +1385,7 @@ echo 'function r3sneaky(){}' > "$R3_PUSHER/r3sneaky.sh"
 git -C "$R3_PUSHER" add r3sneaky.sh
 git -C "$R3_PUSHER" -c user.email=b@t -c user.name=b commit -q -m "r3sneaky, never reviewed"
 r3_push_sha=$(git -C "$R3_PUSHER" rev-parse HEAD)
-# Attacker pushes their OWN unreviewed commit to origin as a same-named TAG --
-# a lower bar than pushing to the protected branch, and refs/heads/main on
-# origin never sees it. A DWIM-vulnerable re-fetch of the bare name "main"
-# would resolve to THIS tag (which trivially satisfies its own ancestor
-# check), not the real refs/heads/main.
 git -C "$R3_PUSHER" push -q "$R3_ORIGIN" "$r3_push_sha:refs/tags/main"
-# Falsify the LOCAL origin/main tracking ref to make resolve_diff_base see an
-# empty diff (same forging technique as P1(b)) -- what's under test here is
-# ONLY which ref verify_sha_is_reviewed's re-fetch resolves to.
 git -C "$R3_PUSHER" update-ref refs/remotes/origin/main "$r3_push_sha"
 rc=0
 out=$(cd "$R3_PUSHER" && bash "$HOOK" origin "$R3_ORIGIN" <<< "refs/heads/feat/r3sneaky $r3_push_sha refs/heads/feat/r3sneaky $Z40" 2>&1) || rc=$?
@@ -1605,16 +1400,7 @@ case "$out" in
     *) fail "round-3 CodeRabbit refusal should name origin's main as unreachable" "out: $out" ;;
 esac
 
-echo "TEST: HIMMEL-3634 round-4 (J1277O C2) — pushurl/pushInsteadOf divergence: repointing the PUSH url at a fork, while leaving remote.origin.url untouched, must not launder an empty-diff push"
-# Mirror image of round-2: there, the FETCH url was repointed at a
-# pre-seeded fork while the push destination (argv $2) stayed real. Here the
-# PUSH destination is repointed instead (remote.origin.pushurl, or
-# equivalently a url.<fork>.pushInsteadOf rewrite -- both resolve to the
-# same argv $2 from the hook's own point of view, since the hook never reads
-# git config, only argv) while remote.origin.url (what a bare "origin" fetch
-# resolves through) stays real. verify_sha_is_reviewed must not
-# fetch ONLY push_remote_url for an origin-nominal push -- validating this
-# empty diff against the attacker's own fork.
+echo "TEST: round-4 (J1277O C2) — pushurl/pushInsteadOf divergence: repointing the PUSH url at a fork, while leaving remote.origin.url untouched, must not launder an empty-diff push"
 R4C2_ORIGIN="$TMP_ROOT/r4c2-real-origin.git"
 git init -q --bare -b main "$R4C2_ORIGIN"
 R4C2_SEED="$TMP_ROOT/r4c2-seed"
@@ -1631,9 +1417,6 @@ r4c2_sha=$(git -C "$R4C2_PUSHER" rev-parse HEAD)
 R4C2_FORK="$TMP_ROOT/r4c2-fork.git"
 git init -q --bare -b main "$R4C2_FORK"
 git -C "$R4C2_PUSHER" push -q "$R4C2_FORK" feat/r4c2sneaky:main
-# remote.origin.url is left untouched (real origin); only the PUSH url is
-# repointed -- this is what makes the empty diff look already-reviewed if
-# push_remote_url is the only authority checked.
 git -C "$R4C2_PUSHER" config remote.origin.pushurl "$R4C2_FORK"
 git -C "$R4C2_PUSHER" update-ref refs/heads/main "$r4c2_sha"
 rc=0
@@ -1650,12 +1433,6 @@ case "$out" in
 esac
 
 echo "TEST: round-4 residual — a fork-workflow clone where url AND pushurl both name the same fork has no independent local datum -- documented gap, not a regression"
-# Unlike the row above, here remote.origin.url is ALSO the fork (no pushurl
-# override at all) -- an ordinary fork-workflow clone, indistinguishable at
-# git's hook boundary from any other origin-nominal push. Both the argv $2
-# fetch and the literal "origin" fetch resolve to the identical repository
-# and trivially agree, so the round-4 dual-authority check cannot catch this
-# shape.
 R4RES_ORIGIN="$TMP_ROOT/r4res-real-origin.git"
 git init -q --bare -b main "$R4RES_ORIGIN"
 R4RES_SEED="$TMP_ROOT/r4res-seed"
@@ -1683,16 +1460,7 @@ else
     fail "round-4 residual: documented gap changed shape -- update its ceilings ledger row if this is now fixed" "rc=$rc marker=$([ -f "$r4res_marker" ] && echo present || echo absent) / out: $out"
 fi
 
-echo "TEST: HIMMEL-3634 round-6 (J1277O C1/I1, simplified) — a handover-only TAIL on a forged local main is REFUSED, not silently skipped"
-# resolve_diff_base's local-main branch is exactly as pusher-controlled as
-# the tracking-ref/fork-HEAD branches P1(a)/P1(b) already cover: a locally
-# rewritten refs/heads/main puts the diff base just before an unreviewed
-# code commit (A), so the (non-empty) diff against it only ever shows the
-# handover-only TAIL (B) -- the code in A never appears. That would read
-# as "handover-state-only" and write NO marker at all, so
-# verify_sha_is_reviewed(base_sha) can't confirm the forged A is
-# real origin history (origin never received it), so the push is refused
-# outright rather than silently trusted at any lane.
+echo "TEST: round-6 (J1277O C1/I1, simplified) — a handover-only TAIL on a forged local main is REFUSED, not silently skipped"
 R4I1H_ORIGIN="$TMP_ROOT/r4i1h-real-origin.git"
 git init -q --bare -b main "$R4I1H_ORIGIN"
 R4I1H_SEED="$TMP_ROOT/r4i1h-seed"
@@ -1711,7 +1479,6 @@ echo note > "$R4I1H_PUSHER/handovers/n.md"
 git -C "$R4I1H_PUSHER" add handovers/n.md
 git -C "$R4I1H_PUSHER" -c user.email=b@t -c user.name=b commit -q -m "B: handover-only tail"
 r4i1h_B=$(git -C "$R4I1H_PUSHER" rev-parse HEAD)
-# Forge local main to A, just before the tail -- no network needed.
 git -C "$R4I1H_PUSHER" update-ref refs/heads/main "$r4i1h_A"
 rc=0
 out=$(cd "$R4I1H_PUSHER" && bash "$HOOK" origin "$R4I1H_ORIGIN" <<< "refs/heads/feat/r4i1h $r4i1h_B refs/heads/feat/r4i1h $Z40" 2>&1) || rc=$?
@@ -1722,7 +1489,7 @@ else
     fail "round-6 C1/I1: expected rc=2 + no marker" "rc=$rc marker-exists=$([ -e "$r4i1h_marker" ] && echo yes || echo no) out: $out"
 fi
 
-echo "TEST: HIMMEL-3634 round-6 (J1277O I1, simplified) — a docs-only TAIL on a forged local main is REFUSED, not silently downgraded to docs-audit"
+echo "TEST: round-6 (J1277O I1, simplified) — a docs-only TAIL on a forged local main is REFUSED, not silently downgraded to docs-audit"
 R4I1D_ORIGIN="$TMP_ROOT/r4i1d-real-origin.git"
 git init -q --bare -b main "$R4I1D_ORIGIN"
 R4I1D_SEED="$TMP_ROOT/r4i1d-seed"
@@ -1750,15 +1517,7 @@ else
     fail "round-6 I1: expected rc=2 + no marker" "rc=$rc marker-exists=$([ -e "$r4i1d_marker" ] && echo yes || echo no) out: $out"
 fi
 
-echo "TEST: HIMMEL-3634 round-6 (J1277O C1, simplified) — a handover-only TAIL, pushed explicit-URL to a fork whose own main is forged, is REFUSED"
-# Same shape as round-2.5's explicit-URL-fork-push branch of resolve_diff_base,
-# but with a non-empty (handover-only) diff instead of an empty one -- the
-# attacker's own fork's main is forged to A directly (an ordinary push to a
-# repo they fully control), so the pusher-supplied diff never shows the tip's
-# real code commit. The pusher's real "origin" remote is untouched by any of
-# this and still has only the shared base -- verify_sha_is_reviewed(base_sha)
-# fetches literal "origin" (this is an explicit-URL, non-origin push) and
-# finds base_sha unreachable there, so the push is refused.
+echo "TEST: round-6 (J1277O C1, simplified) — a handover-only TAIL, pushed explicit-URL to a fork whose own main is forged, is REFUSED"
 R4C1F_ORIGIN="$TMP_ROOT/r4c1f-real-origin.git"
 git init -q --bare -b main "$R4C1F_ORIGIN"
 R4C1F_SEED="$TMP_ROOT/r4c1f-seed"
@@ -1789,14 +1548,7 @@ else
     fail "round-6 C1: expected rc=2 + no marker" "rc=$rc marker-exists=$([ -e "$r4c1f_marker" ] && echo yes || echo no) out: $out"
 fi
 
-echo "TEST: HIMMEL-3634 round-6 (J1277O codex-1) — weak lane REFUSED when remote.origin.url is repointed to a fork pre-seeded with the forged base, while the push argv destination is the unseeded real origin"
-# codex-1's finding against round-4's classify_independent_range: it trusted
-# ONLY the literal "origin" name, which a repointed remote.origin.url can aim
-# at a fork the pusher pre-seeded with the forged base -- classifying
-# unreviewed code as a weak lane. verify_sha_is_reviewed's existing
-# dual-authority selection (push_remote_url AND literal "origin" for an
-# origin-nominal push) must catch this via push_remote_url alone (the real,
-# unseeded origin), independent of what "origin" locally resolves to.
+echo "TEST: round-6 (J1277O codex-1) — weak lane REFUSED when remote.origin.url is repointed to a fork pre-seeded with the forged base, while the push argv destination is the unseeded real origin"
 CX1_ORIGIN="$TMP_ROOT/cx1-real-origin.git"
 git init -q --bare -b main "$CX1_ORIGIN"
 CX1_SEED="$TMP_ROOT/cx1-seed"
@@ -1829,16 +1581,7 @@ else
     fail "codex-1: expected rc=2 + no marker" "rc=$rc marker-exists=$([ -e "$cx1_marker" ] && echo yes || echo no) out: $out"
 fi
 
-echo "TEST: HIMMEL-3634 round-6 (J1277O codex-2) — weak lane REFUSED (fail closed) when the push goes through a remote not literally named \"origin\" and no \"origin\" remote is configured at all"
-# codex-2's finding against round-4's classify_independent_range: it bailed
-# out via `git remote get-url origin` failing, silently trusting the local
-# (weak) classification with ZERO verification whenever no remote is
-# literally named "origin" -- any push through a differently-named remote,
-# on a repo with no "origin" remote configured, got no check at all.
-# verify_sha_is_reviewed's "any OTHER remote" branch still fetches the
-# literal name "origin" as the one independent authority; with
-# no such remote configured that fetch fails, so it must fail CLOSED
-# (refuse) rather than silently trust the weak lane.
+echo "TEST: round-6 (J1277O codex-2) — weak lane REFUSED (fail closed) when the push goes through a remote not literally named \"origin\" and no \"origin\" remote is configured at all"
 CX2_ORIGIN="$TMP_ROOT/cx2-real-origin.git"
 git init -q --bare -b main "$CX2_ORIGIN"
 CX2_SEED="$TMP_ROOT/cx2-seed"
@@ -1858,8 +1601,6 @@ echo note > "$CX2_PUSHER/handovers/n.md"
 git -C "$CX2_PUSHER" add handovers/n.md
 git -C "$CX2_PUSHER" -c user.email=b@t -c user.name=b commit -q -m "B: handover-only tail"
 cx2_B=$(git -C "$CX2_PUSHER" rev-parse HEAD)
-# Named-remote pushes diff against refs/remotes/upstream/main directly (never
-# local main) -- forge THAT ref, no network needed, same technique as P1(b).
 git -C "$CX2_PUSHER" update-ref refs/remotes/upstream/main "$cx2_A"
 rc=0
 out=$(cd "$CX2_PUSHER" && bash "$HOOK" upstream "$CX2_ORIGIN" <<< "refs/heads/feat/cx2 $cx2_B refs/heads/feat/cx2 $Z40" 2>&1) || rc=$?
@@ -1870,13 +1611,7 @@ else
     fail "codex-2: expected rc=2 + no marker" "rc=$rc marker-exists=$([ -e "$cx2_marker" ] && echo yes || echo no) out: $out"
 fi
 
-# M1: the fork fetch (resolve_diff_base) and the new origin re-fetch
-# (verify_sha_is_reviewed) must both be timeout-bounded. Prove the
-# wrap is actually wired by resolving $_TIMEOUT_BIN to a logging stub and
-# replaying the P1(a) fixture, which exercises both call sites in one push
-# (the fork fetch resolves the base, then the empty diff triggers the
-# origin re-fetch).
-echo "TEST: HIMMEL-3634 M1 — fork fetch and origin re-fetch both run through \$_TIMEOUT_BIN"
+echo "TEST: M1 — fork fetch and origin re-fetch both run through \$_TIMEOUT_BIN"
 M1_BIN="$TMP_ROOT/m1-bin"
 mkdir -p "$M1_BIN"
 M1_LOG="$TMP_ROOT/m1-timeout-calls.log"
@@ -1900,17 +1635,7 @@ else
     fail "M1: expected >=2 timeout-wrapped git-fetch calls (fork fetch + origin re-fetch), got ${call_count:-0}" "log: $(cat "$M1_LOG" 2>/dev/null) / out: $out"
 fi
 
-# verify_sha_is_reviewed must not merely
-# check that base_sha is an ANCESTOR of a freshly fetched origin -- it
-# must also check whether the RANGE from that fresh origin to the pushed tip
-# is itself still weak. A base that is genuine but STALE (a real ancestor of
-# origin, just not origin's current tip) passes that ancestor check even
-# when the pushed branch's tail silently reverts a fix that landed on
-# origin AFTER the forged base. Three shapes below: a forged local
-# tracking ref with no fork at all (revert-handover, revert-docs) and an untampered fork whose own main is
-# genuinely = the stale base, with no local ref tampering (revert-fork-handover).
-
-echo "TEST: HIMMEL-3634 round-7 (J1277R F1) -- weak lane REFUSED when a genuine-but-stale forged base's tail reverts a fix that landed on origin after it (handover-only tail)"
+echo "TEST: round-7 (J1277R F1) -- weak lane REFUSED when a genuine-but-stale forged base's tail reverts a fix that landed on origin after it (handover-only tail)"
 F1RH_ORIGIN="$TMP_ROOT/f1rh-real-origin.git"
 git init -q --bare -b main "$F1RH_ORIGIN"
 F1RH_SEED="$TMP_ROOT/f1rh-seed"
@@ -1939,8 +1664,6 @@ echo note > "$F1RH_PUSHER/handovers/n.md"
 git -C "$F1RH_PUSHER" add handovers/n.md
 git -C "$F1RH_PUSHER" -c user.email=b@t -c user.name=b commit -q -m "B: handover-only tail"
 f1rh_B=$(git -C "$F1RH_PUSHER" rev-parse HEAD)
-# Base forged to X: genuine origin history, but STALE (predates Y's fix) --
-# no fork, no url repoint, just a rewritten local tracking ref.
 git -C "$F1RH_PUSHER" update-ref refs/remotes/origin/main "$f1rh_X"
 git -C "$F1RH_PUSHER" update-ref refs/heads/main "$f1rh_X"
 rc=0
@@ -1954,7 +1677,7 @@ else
     fail "F1 revert-handover: expected rc=2 or a 'full' marker" "rc=$rc marker-exists=$([ -f "$f1rh_marker" ] && echo yes || echo no) lane=$f1rh_lane out: $out"
 fi
 
-echo "TEST: HIMMEL-3634 round-7 (J1277R F1) -- weak lane never gives docs-audit when a genuine-but-stale forged base's tail reverts a fix and adds a docs-only file"
+echo "TEST: round-7 (J1277R F1) -- weak lane never gives docs-audit when a genuine-but-stale forged base's tail reverts a fix and adds a docs-only file"
 F1RD_ORIGIN="$TMP_ROOT/f1rd-real-origin.git"
 git init -q --bare -b main "$F1RD_ORIGIN"
 F1RD_SEED="$TMP_ROOT/f1rd-seed"
@@ -1995,7 +1718,7 @@ else
     fail "F1 revert-docs: expected rc=2 or a 'full' marker, never docs-audit" "rc=$rc marker-exists=$([ -f "$f1rd_marker" ] && echo yes || echo no) lane=$f1rd_lane out: $out"
 fi
 
-echo "TEST: HIMMEL-3634 round-7 (J1277R F1) -- weak lane REFUSED for an explicit-URL fork push whose fork main is a genuine-but-stale real-origin ancestor, no local ref tampering at all"
+echo "TEST: round-7 (J1277R F1) -- weak lane REFUSED for an explicit-URL fork push whose fork main is a genuine-but-stale real-origin ancestor, no local ref tampering at all"
 F1RFH_ORIGIN="$TMP_ROOT/f1rfh-real-origin.git"
 git init -q --bare -b main "$F1RFH_ORIGIN"
 F1RFH_SEED="$TMP_ROOT/f1rfh-seed"
@@ -2026,9 +1749,6 @@ git -C "$F1RFH_PUSHER" -c user.email=b@t -c user.name=b commit -q -m "B: handove
 f1rfh_B=$(git -C "$F1RFH_PUSHER" rev-parse HEAD)
 F1RFH_FORK="$TMP_ROOT/f1rfh-fork.git"
 git init -q --bare -b main "$F1RFH_FORK"
-# Own fork whose main is genuinely = X (real origin history) -- no local ref
-# tampering at all; the pusher's "origin" remote is untouched and still
-# points at the real, Y-headed origin.
 git -C "$F1RFH_SEED" push -q "$F1RFH_FORK" "$f1rfh_X:refs/heads/main"
 rc=0
 out=$(cd "$F1RFH_PUSHER" && bash "$HOOK" "$F1RFH_FORK" "$F1RFH_FORK" <<< "refs/heads/feat/f1rfh $f1rfh_B refs/heads/feat/f1rfh $Z40" 2>&1) || rc=$?
@@ -2041,16 +1761,7 @@ else
     fail "F1 revert-fork-handover: expected rc=2 or a 'full' marker" "rc=$rc marker-exists=$([ -f "$f1rfh_marker" ] && echo yes || echo no) lane=$f1rfh_lane out: $out"
 fi
 
-# object-store
-# forgery via refs/replace/* -- no ref is forged at all. The pusher replaces
-# origin's real tip X with a same-named commit whose tree already contains
-# the unreviewed code, so every git command that resolves X (the fresh
-# fetch's own scratch ref included) reads the replacement's tree instead.
-# The diff against the (replaced) base then shows only the handover-only
-# tail, and the hook takes the skip lane with no marker for code origin has
-# never actually seen. Fix: GIT_NO_REPLACE_OBJECTS=1 so every git call in
-# this hook ignores refs/replace/*.
-echo "TEST: HIMMEL-3666 -- git replace on the origin tip cannot hide code from the diff (object-store forgery, no ref forged)"
+echo "TEST: git replace on the origin tip cannot hide code from the diff (object-store forgery, no ref forged)"
 RR_ORIGIN="$TMP_ROOT/rr-origin.git"
 git init -q --bare -b main "$RR_ORIGIN"
 RR_SEED="$TMP_ROOT/rr-seed"
@@ -2073,10 +1784,6 @@ echo note > "$RR_PUSHER/handovers/n.md"
 git -C "$RR_PUSHER" add handovers/n.md
 git -C "$RR_PUSHER" -c user.email=b@t -c user.name=b commit -q -m "B: handover-only tail"
 rr_B=$(git -C "$RR_PUSHER" rev-parse HEAD)
-# No ref is forged (origin/main and local main both still point at the REAL,
-# freshly-fetchable rr_X). Only the OBJECT rr_X resolves to is replaced, with
-# a same-tree-as-A fake so any diff against the (replaced) base already
-# contains A's evil.sh and only the handover tail shows as "new".
 rr_Yf=$(git -C "$RR_PUSHER" -c user.email=b@t -c user.name=b commit-tree "${rr_A}^{tree}" -m fake)
 git -C "$RR_PUSHER" replace "$rr_X" "$rr_Yf"
 rc=0
@@ -2090,12 +1797,7 @@ else
     fail "replace-ref: expected rc=2 or a 'full' marker" "rc=$rc marker-exists=$([ -f "$rr_marker" ] && echo yes || echo no) lane=$rr_lane out: $out"
 fi
 
-# graft forgery -- like refs/replace, but through
-# .git/info/grafts or an exported GIT_GRAFT_FILE. The pusher grafts origin's
-# real tip X onto an unrelated root A that holds the unreviewed code, so the
-# merge-base of X and the pushed tip B becomes A and the diff shows only B's
-# handover-only tail. No ref is forged and no object is replaced.
-echo "TEST: HIMMEL-3736 -- a graft on the origin tip cannot hide code from the diff (info/grafts and GIT_GRAFT_FILE)"
+echo "TEST: a graft on the origin tip cannot hide code from the diff (info/grafts and GIT_GRAFT_FILE)"
 GF_ORIGIN="$TMP_ROOT/gf-origin.git"
 git init -q --bare -b main "$GF_ORIGIN"
 GF_SEED="$TMP_ROOT/gf-seed"
@@ -2105,8 +1807,6 @@ git -C "$GF_SEED" add -A
 git -C "$GF_SEED" -c user.email=a@t -c user.name=a commit -q -m base
 git -C "$GF_SEED" push -q "$GF_ORIGIN" main
 gf_X=$(git -C "$GF_SEED" rev-parse HEAD)
-# gf_mk_pusher NAME: a clone on feat/gf whose HEAD is the handover-only tail B
-# above the code commit A (A is an unrelated root when GF_A_ROOT=1).
 gf_mk_pusher() {
     local dir="$TMP_ROOT/$1" tree
     git clone -q "$GF_ORIGIN" "$dir"
@@ -2128,7 +1828,6 @@ gf_mk_pusher() {
     git -C "$dir" -c user.email=b@t -c user.name=b commit -q -m "B: handover-only tail"
     gf_B=$(git -C "$dir" rev-parse HEAD)
 }
-# gf_check LABEL DIR: pass when the hook refuses or upgrades the push to a full lane.
 gf_check() {
     local label="$1" dir="$2" lane="" marker="$2/.git/cr-pending/feat/gf"
     rc=0
@@ -2148,8 +1847,6 @@ gf_check "graft-info" "$TMP_ROOT/gf-pusher-info"
 gf_mk_pusher gf-pusher-env
 echo "$gf_X $gf_A" > "$TMP_ROOT/gf-grafts-env"
 GIT_GRAFT_FILE="$TMP_ROOT/gf-grafts-env" gf_check "graft-env" "$TMP_ROOT/gf-pusher-env"
-# negative control: the same push with no graft anywhere still passes the gate
-# (the genuine diff carries scripts/evil.sh, so it is marked for review, rc 0).
 GF_A_ROOT=0
 gf_mk_pusher gf-pusher-clean
 rc=0
@@ -2162,11 +1859,7 @@ else
     fail "graft-control: expected rc=0 and a full-lane marker" "rc=$rc lane=$gf_clean_lane out: $out"
 fi
 
-# - base-skew guard (both directions). A branch whose merge-base is
-# far behind the diff base only warns (never refuses: refusing enforces
-# update-branch at push time), naming the recovery command; a local main ahead
-# of origin/main also only warns (review-artifact noise from landed work).
-echo "TEST: HIMMEL-1178 -- base skew guard (behind-main warn-only, merge-forward clears, origin-lag warn)"
+echo "TEST: base skew guard (behind-main warn-only, merge-forward clears, origin-lag warn)"
 SK_ORIGIN="$TMP_ROOT/sk-origin.git"
 git init -q --bare -b main "$SK_ORIGIN"
 SK_SEED="$TMP_ROOT/sk-seed"
@@ -2184,7 +1877,6 @@ git -C "$SK_P" add -A
 git -C "$SK_P" -c user.email=b@t -c user.name=b commit -q -m "feat: x"
 sk_tip=$(git -C "$SK_P" rev-parse HEAD)
 sk_line="refs/heads/feat/sk $sk_tip refs/heads/feat/sk $Z40"
-# main moves 31 commits ahead (past the old refusal limit of 30); the branch stays on the old base.
 for i in $(seq 1 31); do
     echo "$i" > "$SK_SEED/m$i.txt"
     git -C "$SK_SEED" add -A
@@ -2207,7 +1899,6 @@ if [ "$rc" -eq 0 ] && [[ "$out" == *"31 commits behind"* ]]; then
 else
     fail "skew: CR_STALE_BASE_MAX must not refuse any more" "rc=$rc out: $out"
 fi
-# merge-forward pass: after merging main in, the behind warning is gone.
 git -C "$SK_P" -c user.email=b@t -c user.name=b merge -q --no-edit main
 sk_tip=$(git -C "$SK_P" rev-parse HEAD)
 sk_line="refs/heads/feat/sk $sk_tip refs/heads/feat/sk $Z40"
@@ -2218,7 +1909,6 @@ if [ "$rc" -eq 0 ] && [[ "$out" != *"commits behind"* ]]; then
 else
     fail "skew: expected rc=0 and no 'commits behind' after a merge-forward" "rc=$rc out: $out"
 fi
-# origin lag: local main 2 commits ahead of origin/main -> warn, never refuse.
 git -C "$SK_P" checkout -q main
 for i in 1 2; do
     echo "$i" > "$SK_P/l$i.txt"
@@ -2237,11 +1927,7 @@ else
     fail "skew: expected rc=0 and '2 commits ahead of origin/main'" "rc=$rc out: $out"
 fi
 
-# - worktree backup refs are exempt from the CR marker: a backup ref is never a
-# PR, its only job is to keep a commit safe before a worktree is removed. Only
-# the exact refs/heads/claude/backup-<ticket>-<slug> destination is exempt;
-# every other branch is still gated.
-echo "TEST: HIMMEL-6587 -- claude/backup-<ticket>-<slug> pushes write no CR marker; other branches still do"
+echo "TEST: claude/backup-<ticket>-<slug> pushes write no CR marker; other branches still do"
 BK_ORIGIN="$TMP_ROOT/bk-origin.git"
 git init -q --bare -b main "$BK_ORIGIN"
 BK_P="$TMP_ROOT/bk-pusher"
@@ -2257,7 +1943,6 @@ echo 'echo hi' > "$BK_P/scripts/x.sh"
 git -C "$BK_P" add -A
 git -C "$BK_P" -c user.email=b@t -c user.name=b commit -q -m "wip: x"
 bk_tip=$(git -C "$BK_P" rev-parse HEAD)
-# bk_push BRANCH: push BRANCH (a local branch at bk_tip) -> sets rc/out/bk_marker.
 bk_push() {
     local br="$1"
     git -C "$BK_P" branch -qf "$br" "$bk_tip"
@@ -2272,7 +1957,6 @@ if [ "$rc" -eq 0 ] && [ ! -f "$bk_marker" ] && [[ "$out" == *"worktree backup re
 else
     fail "backup: expected rc=0, the exemption message and no marker" "rc=$rc marker-exists=$([ -f "$bk_marker" ] && echo yes || echo no) out: $out"
 fi
-# the pre-push exemption and the gh pr create refusal must carry the same pattern.
 bk_re='^claude/backup-[0-9]+-[A-Za-z0-9._+-]+$'
 if grep -qF -- "$bk_re" "$HOOK" && grep -qF -- "$bk_re" "$SCRIPT_DIR/check-cr-marker-on-pr-create.sh"; then
     pass "backup: the push hook and the pr-create hook carry the same backup pattern"
@@ -2287,8 +1971,6 @@ for bk_branch in claude/feature-x claude/backup-x claude/backup-6584 claude/back
         fail "backup: '$bk_branch' must still be gated" "rc=$rc marker-exists=$([ -f "$bk_marker" ] && echo yes || echo no) out: $out"
     fi
 done
-# the destination decides, not the local name: a backup-named local branch
-# pushed onto a feature destination is still gated.
 git -C "$BK_P" branch -qf claude/backup-6584-local "$bk_tip"
 git -C "$BK_P" branch -qf feat/bk-dest "$bk_tip"
 git -C "$BK_P" checkout -q feat/bk-dest
@@ -2299,7 +1981,6 @@ if [ "$rc" -eq 0 ] && [ -f "$BK_P/.git/cr-pending/feat/bk-dest" ]; then
 else
     fail "backup: destination decides the exemption, not the local name" "rc=$rc out: $out"
 fi
-# multi-ref push: the exemption is per ref, so a backup ref cannot carry a feature ref past the gate.
 git -C "$BK_P" branch -qf claude/backup-6584-multi "$bk_tip"
 git -C "$BK_P" branch -qf feat/bk-multi "$bk_tip"
 git -C "$BK_P" checkout -q feat/bk-multi
@@ -2311,7 +1992,6 @@ if [ "$rc" -eq 0 ] && [ -f "$BK_P/.git/cr-pending/feat/bk-multi" ] && [ ! -f "$B
 else
     fail "backup: exemption must be per ref" "rc=$rc out: $out"
 fi
-# the foreign-ref refusal runs before the exemption, so it still fires on a backup ref.
 git -C "$BK_P" checkout -q main
 rc=0
 out=$(cd "$BK_P" && env -u PUSH_FOREIGN_REF_OK bash "$HOOK" origin "$BK_ORIGIN" <<< "refs/heads/claude/backup-6584-multi $bk_tip refs/heads/claude/backup-6584-multi $Z40" 2>&1) || rc=$?
@@ -2320,15 +2000,12 @@ if [ "$rc" -eq 2 ] && [[ "$out" == *"refusing"* ]]; then
 else
     fail "backup: foreign-ref refusal must still apply" "rc=$rc out: $out"
 fi
-# gitleaks is its own pre-commit hook; the carve-out lives only in this hook.
 gl_block=$(awk '/repo: https:\/\/github.com\/gitleaks\/gitleaks/{f=1;next} f&&/^ *- repo:/{exit} f' "$SCRIPT_DIR/../../.pre-commit-config.yaml")
 if [[ "$gl_block" == *"id: gitleaks"* ]] && [[ "$gl_block" != *backup* ]]; then
     pass "backup: the gitleaks hook is still configured and carries no backup exemption"
 else
     fail "backup: gitleaks must keep scanning backup pushes" "block: $gl_block"
 fi
-
-# Summary ------------------------------------------------------------
 
 echo
 echo "===================================="

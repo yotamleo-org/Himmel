@@ -46,8 +46,6 @@ git -C "$PROJECT" -c user.email=t@t -c user.name=t commit -q -m init
 
 payload() { printf '{"session_id":"%s","hook_event_name":"%s"}' "$SID" "$1"; }
 
-# Pin the session, then make the record vanish with the recorder marker `done`:
-# the missing-record deny, permanent for the session.
 payload SessionStart | CLAUDE_PROJECT_DIR="$PROJECT" HIMMEL_HOOK_INTEGRITY_DIR="$OUT_DIR" bash "$RECORDER" >/dev/null
 rm -f "$OUT_DIR/$SID.json"
 if [ "$(cat "$OUT_DIR/$SID.recorder" 2>/dev/null)" != "done" ]; then
@@ -55,7 +53,7 @@ if [ "$(cat "$OUT_DIR/$SID.recorder" 2>/dev/null)" != "done" ]; then
   exit 1
 fi
 
-run() {   # <event> <mode: single|chain>  -> sets RC, OUT, ERR
+run() {
   rm -f "$CANARY"
   local args=(--optional "$GUARD")
   [ "$2" = chain ] && args=(--chain "$GUARD" "$GUARD2")
@@ -66,7 +64,6 @@ run() {   # <event> <mode: single|chain>  -> sets RC, OUT, ERR
   ERR="$(cat "$T/err.txt")"
 }
 
-# Non-gating: exit 0, hook never runs, notice names the deny, systemMessage on stdout.
 for event in Stop SubagentStop TeammateIdle TaskCompleted PreCompact; do
   for mode in single chain; do
     run "$event" "$mode"
@@ -80,7 +77,6 @@ for event in Stop SubagentStop TeammateIdle TaskCompleted PreCompact; do
   done
 done
 
-# Gating / unclassified: exit 2 and the hook never runs.
 for event in PreToolUse PermissionRequest UserPromptSubmit PostToolUse PostToolUseFailure SessionStart Notification SessionEnd PermissionDenied SomeFutureEvent ""; do
   for mode in single chain; do
     run "$event" "$mode"
@@ -92,7 +88,6 @@ for event in PreToolUse PermissionRequest UserPromptSubmit PostToolUse PostToolU
   done
 done
 
-# Non-gating event with a verifiable record still runs the hook.
 payload SessionStart | CLAUDE_PROJECT_DIR="$PROJECT" HIMMEL_HOOK_INTEGRITY_DIR="$T/out2" bash "$RECORDER" >/dev/null
 rm -f "$CANARY"
 if payload Stop | CLAUDE_PROJECT_DIR="$PROJECT" HIMMEL_HOOK_INTEGRITY_DIR="$T/out2" \
@@ -102,9 +97,6 @@ else
   bad "Stop with an intact record did not run the hook"
 fi
 
-# One member that fails integrity is skipped ALONE. The intact
-# members around it still run and what they emitted is kept, a Stop block
-# included. A verifiable record exists here; member M1 is rewritten after it.
 P2="$T/project2"
 O2="$T/out3"
 mkdir -p "$P2/scripts/hooks"
@@ -123,7 +115,7 @@ git -C "$P2" -c user.email=t@t -c user.name=t commit -q -m init
 payload SessionStart | CLAUDE_PROJECT_DIR="$P2" HIMMEL_HOOK_INTEGRITY_DIR="$O2" bash "$RECORDER" >/dev/null
 printf '# tampered\n' >> "$M1"
 
-run2() {   # <event> <member>...  -> sets RC, OUT, ERR
+run2() {
   local event="$1"; shift
   rm -f "$CANARY"
   payload "$event" | CLAUDE_PROJECT_DIR="$P2" HIMMEL_HOOK_INTEGRITY_DIR="$O2" \
@@ -134,8 +126,6 @@ run2() {   # <event> <member>...  -> sets RC, OUT, ERR
 }
 
 run2 Stop "$M1" "$BLK"
-# The block holds on exit 2, and Claude Code reads stderr there, so
-# the blocking member's own reason must be on stderr, not just the skip notice.
 if [ "$RC" -eq 2 ] && grep -q '"decision":"block"' <<<"$OUT" && grep -q 'keep-going' <<<"$ERR" \
   && grep -q '^blk$' "$CANARY" 2>/dev/null && ! grep -q '^m1$' "$CANARY" 2>/dev/null; then
   ok "Stop chain: tampered member skipped alone, the later member's block holds on exit 2 with its reason on stderr"
@@ -158,7 +148,6 @@ else
   bad "PreToolUse chain (tampered): expected rc=2 and no member run, got rc=$RC canary=$(cat "$CANARY" 2>/dev/null | tr '\n' ,)"
 fi
 
-# The plugin copy of the launcher is byte-identical, so it carries the fix.
 if cmp -s "$LAUNCHER" "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js"; then
   ok "plugin launcher copy is byte-identical"
 else

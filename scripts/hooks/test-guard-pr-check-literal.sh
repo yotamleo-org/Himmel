@@ -18,13 +18,9 @@ HOOK="$(cd "$(dirname "$0")" && pwd)/guard-pr-check-literal.sh"
 LITERAL='bash scripts/cr/pr-check-context.sh'
 ENV_LITERAL='bash scripts/cr/pr-check-env.sh CR_CLAUDE_AGENTS'
 
-# A suite run from inside a git hook inherits GIT_DIR/GIT_INDEX_FILE, which
-# would point every fixture git call at the outer repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
 FAILED=0
-# fixture paths sit under a FIXED leaf, so a random mktemp suffix that
-# ends in "cr" can never read as a `cr/` path word to the guard's handover scan.
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/guard-pr-check-literal.XXXXXX")" || { echo "FAIL mktemp"; exit 1; }
 trap 'rm -rf "$TMP_ROOT"' EXIT
 mkdir "$TMP_ROOT/fx" || exit 1
@@ -32,7 +28,6 @@ TMP="$(cd "$TMP_ROOT/fx" && pwd -P)"
 
 g() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main -c commit.gpgsign=false "$@"; }
 
-# ---- fixture ---------------------------------------------------------------
 ORIGIN="$TMP/origin"
 PRIMARY="$TMP/himmel"
 WT="$TMP/wt"
@@ -40,25 +35,17 @@ mkdir -p "$ORIGIN/scripts/cr" "$ORIGIN/scripts/guardrails" "$ORIGIN/scripts/lib"
     "$ORIGIN/scripts/handover/chief-kit"
 g init -q "$ORIGIN"
 echo 'echo anchor' >"$ORIGIN/scripts/cr/pr-check-context.sh"
-# The sentinel file the guard's himmel_anchor_prefix
-# exemption checks for before trusting HIMMEL_REPO's runtime value.
 echo 'echo step0' >"$ORIGIN/scripts/cr/pr-check-step0.sh"
 echo ': lib' >"$ORIGIN/scripts/guardrails/lib.sh"
 echo 'echo env' >"$ORIGIN/scripts/cr/pr-check-env.sh"
 echo ': dotenv' >"$ORIGIN/scripts/lib/load-dotenv.sh"
 echo ': other lib' >"$ORIGIN/scripts/lib/other.sh"
-# every gate-allowed scripts/cr entry, and the hand-off each sources.
 for t in anchor-handoff.sh clear-review-marker.sh \
     cr-scores.sh doc-freshness-advisory.sh docs-audit-panel.sh impacted-suites.sh \
     known-findings.sh ledger-append.sh orphan-check.sh panel-first-pass.sh \
     review-round.sh write-verdicts.sh; do
     echo "echo $t" >"$ORIGIN/scripts/cr/$t"
 done
-# the two scripts/handover/ gate-writer entries this hook also
-# targets, held to the entry + scripts/cr/anchor-handoff.sh (narrower family) -
-# plus go.sh's own sibling-sourced libs (go-gate.sh, handover-path.sh), which
-# it reads via a branch-relative path even after the hand-off's re-exec lands
-# it in the anchor's own chief-kit/, so they must be guarded too.
 echo 'echo mog' >"$ORIGIN/scripts/handover/merge-on-green.sh"
 echo 'echo go' >"$ORIGIN/scripts/handover/chief-kit/go.sh"
 echo 'echo gate' >"$ORIGIN/scripts/handover/chief-kit/himmel-gate.sh"
@@ -72,7 +59,6 @@ g -C "$ORIGIN" add -A
 g -C "$ORIGIN" commit -qm base
 g clone -q "$ORIGIN" "$PRIMARY"
 g -C "$PRIMARY" worktree add -q -b feat/x "$WT" refs/remotes/origin/main
-# An unrelated non-himmel repo, for the wrong-lane case.
 OTHER="$TMP/other"
 mkdir -p "$OTHER/scripts/cr"
 g init -q "$OTHER"
@@ -80,11 +66,10 @@ echo x >"$OTHER/scripts/cr/pr-check-context.sh"
 g -C "$OTHER" add -A
 g -C "$OTHER" commit -qm o
 
-payload() { # payload <command> <cwd>
+payload() {
     jq -cn --arg c "$1" --arg d "$2" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}'
 }
 
-# run <label> <expected-rc> <payload> [env assignments...]
 run() {
     local label="$1" want="$2" input="$3" rc err
     shift 3
@@ -131,7 +116,7 @@ no_line_starting() {
     fi
 }
 
-need_in_err() { # need_in_err <label> <fixed-string>
+need_in_err() {
     if grep -qF -- "$2" <<<"$LAST_ERR"; then
         echo "PASS $1"
     else
@@ -142,7 +127,6 @@ need_in_err() { # need_in_err <label> <fixed-string>
 
 HR="HIMMEL_REPO=$PRIMARY"
 
-# macOS job 122539153644: the pre-4.4 tokenizer left ANSI-C escapes raw.
 mkdir -p "$TMP/legacy/hooks"
 ln -s "$(dirname "$HOOK")/../lib" "$TMP/legacy/lib"
 # shellcheck disable=SC2016 # replace version expressions, not their expanded values
@@ -159,7 +143,6 @@ run "7120 legacy bash: plain git pathspec read allows" 0 \
     "$(payload 'git grep foo -- scripts/cr/pr-check-env.sh' "$WT")" "$HR"
 HOOK="$SAVED_HOOK"
 
-# ---- allow: every condition holds -----------------------------------------
 run "clean himmel-lane worktree root, no cr/lib diff -> allow" 0 "$(payload "$LITERAL" "$WT")" "$HR"
 [ -z "$LAST_ERR" ] || { echo "FAIL allow is silent - stderr: $LAST_ERR"; FAILED=$((FAILED + 1)); }
 run "pr-check-env literal on a clean root -> allow" 0 "$(payload "$ENV_LITERAL" "$WT")" "$HR"
@@ -170,34 +153,25 @@ run "primary checkout root -> allow" 0 "$(payload "$LITERAL" "$PRIMARY")" "$HR"
 run "HIMMEL_REPO with a trailing slash -> allow" 0 "$(payload "$LITERAL" "$WT")" "HIMMEL_REPO=$PRIMARY/"
 run "a ./ spelling on a clean root -> allow" 0 "$(payload "bash ./scripts/cr/pr-check-context.sh" "$WT")" "$HR"
 
-# ---- C2: the base is the ANCHOR's working-tree bytes, not a ref ---------------
-# A primary whose scripts/cr/ differs from the worktree (lagging or ahead of
-# the branch's base) denies: the anchor's bytes are what the hand-off runs.
 echo 'echo newer' >"$PRIMARY/scripts/cr/pr-check-context.sh"
 run "anchor's scripts/cr/ differs from the worktree -> deny" 2 "$(payload "$LITERAL" "$WT")" "$HR"
 need_in_err "deny names the anchor as the base" "HIMMEL_REPO"
 g -C "$PRIMARY" checkout -q -- scripts/cr/pr-check-context.sh
-# I4: the mode is compared too - chmod +x is a change.
 chmod +x "$WT/scripts/cr/pr-check-context.sh"
 run "chmod +x on pr-check-context.sh -> deny" 2 "$(payload "$LITERAL" "$WT")" "$HR"
 chmod -x "$WT/scripts/cr/pr-check-context.sh"
-# S5: a missing tool must not collapse both sides to "" and compare equal.
 mkdir -p "$TMP/nosort-bin"
 for t in bash env jq git awk find paste wc tr comm cat realpath basename dirname grep sed; do
     tp=$(command -v "$t") && ln -sf "$tp" "$TMP/nosort-bin/$t"
 done
 run "a PATH without sort -> deny (fail closed)" 2 "$(payload "$LITERAL" "$WT")" "$HR" "PATH=$TMP/nosort-bin"
 need_in_err "deny names the missing tool" "'sort' is not on PATH"
-# Classification itself must not need a tool - a missing tr once
-# emptied the command into a silent no-op.
 mkdir -p "$TMP/notr-bin"
 for t in bash env jq git awk find paste wc sort comm cat realpath basename dirname grep sed; do
     tp=$(command -v "$t") && ln -sf "$tp" "$TMP/notr-bin/$t"
 done
 run "a PATH without tr -> deny (fail closed)" 2 "$(payload "$LITERAL" "$WT")" "$HR" "PATH=$TMP/notr-bin"
 need_in_err "deny names the missing tr" "'tr' is not on PATH"
-# The path must resolve against the cwd the conditions are checked
-# in - a clean root proves nothing about the copy a cd or ../ reaches.
 mkdir -p "$TMP/elsewhere/scripts/cr"
 run "cd elsewhere && the literal, clean root -> deny" 2 \
     "$(payload "cd $TMP/elsewhere && $LITERAL" "$WT")" "$HR"
@@ -208,7 +182,6 @@ run "a ../ path out of the root, clean root -> deny" 2 \
     "$(payload "bash ../elsewhere/scripts/cr/pr-check-context.sh" "$WT")" "$HR"
 run "a path under another directory, clean root -> deny" 2 \
     "$(payload "bash docs/scripts/cr/pr-check-context.sh" "$WT")" "$HR"
-# .. resolves after symlinks, so it is never taken lexically.
 ln -s "$TMP/elsewhere/scripts" "$WT/scripts/x"
 run "scripts/x/../cr/ through a symlinked dir, clean root -> deny" 2 \
     "$(payload "bash scripts/x/../cr/pr-check-context.sh" "$WT")" "$HR"
@@ -216,8 +189,6 @@ rm "$WT/scripts/x"
 run "env -C elsewhere and the literal, clean root -> deny" 2 \
     "$(payload "env -C $TMP/elsewhere $LITERAL" "$WT")" "$HR"
 need_in_err "deny names the directory change" "changes directory"
-# A relative wrapper operand hides the command word, and a second
-# command can rewrite the checked bytes before the script runs.
 run "env -C with a relative dir and the literal, clean root -> deny" 2 \
     "$(payload "env -C elsewhere $LITERAL" "$WT")" "$HR"
 run "cp over the script; the literal, clean root -> deny" 2 \
@@ -225,7 +196,6 @@ run "cp over the script; the literal, clean root -> deny" 2 \
 need_in_err "deny names the compound" "not one simple command"
 run "timeout 60 and the literal, clean root -> deny" 2 \
     "$(payload "timeout 60 $LITERAL" "$WT")" "$HR"
-# BASH_ENV (or any VAR= prefix) runs code before the checked bytes.
 run "BASH_ENV= and the literal, clean root -> deny" 2 \
     "$(payload "BASH_ENV=$TMP/x.sh $LITERAL" "$WT")" "$HR"
 need_in_err "deny names the VAR= prefix" "VAR= prefix"
@@ -233,10 +203,6 @@ echo doc2 >"$WT/docs/a.md"
 run "an unrelated (docs) diff -> allow" 0 "$(payload "$LITERAL" "$WT")" "$HR"
 g -C "$WT" checkout -q -- docs/a.md
 
-# ---- every gate-allowed scripts/cr script is a target ------------
-# The set is DERIVED from every `Bash(...` allow row in both permission files
-# that names scripts/cr/<name>.sh ANYWHERE (a `./scripts/cr/x.sh` row too), so a
-# new row the hook does not guard fails here.
 REPO_ROOT="$(cd "$(dirname "$HOOK")/../.." && pwd)"
 cr_rows() {
     grep -ohE '"Bash\([^"]*scripts/cr/[A-Za-z0-9._-]+\.sh' "$@" \
@@ -268,9 +234,6 @@ echo ': edited' >>"$WT/scripts/cr/anchor-handoff.sh"
 run "edited anchor-handoff.sh, review-round -> deny" 2 "$(payload "$RR" "$WT")" "$HR"
 need_in_err "deny names the hand-off" "scripts/cr/anchor-handoff.sh"
 g -C "$WT" checkout -q -- scripts/cr/anchor-handoff.sh
-# Per-file scope: a sibling's edit leaves review-round's own bytes (and the
-# hand-off that execs the anchor's copy) unchanged; pr-check-context keeps the
-# whole directory.
 echo ': edited' >>"$WT/scripts/cr/cr-scores.sh"
 run "sibling cr-scores.sh edited, review-round -> allow" 0 "$(payload "$RR" "$WT")" "$HR"
 run "sibling cr-scores.sh edited, pr-check-context -> deny" 2 "$(payload "$LITERAL" "$WT")" "$HR"
@@ -278,8 +241,6 @@ g -C "$WT" checkout -q -- scripts/cr/cr-scores.sh
 chmod +x "$WT/scripts/cr/review-round.sh"
 run "chmod +x on review-round.sh -> deny" 2 "$(payload "$RR" "$WT")" "$HR"
 chmod -x "$WT/scripts/cr/review-round.sh"
-# Per-file mode: a symlinked entry or hand-off is refused even when the bytes
-# it points at match the anchor's.
 for f in review-round.sh anchor-handoff.sh; do
     mv "$WT/scripts/cr/$f" "$TMP/$f.real"
     ln -s "$TMP/$f.real" "$WT/scripts/cr/$f"
@@ -288,7 +249,6 @@ for f in review-round.sh anchor-handoff.sh; do
     mv "$TMP/$f.real" "$WT/scripts/cr/$f"
 done
 run "entry and hand-off restored, review-round -> allow" 0 "$(payload "$RR" "$WT")" "$HR"
-# A symlinked scripts/cr directory is refused even when every byte matches.
 mv "$WT/scripts/cr" "$WT/scripts/cr-real"
 ln -s cr-real "$WT/scripts/cr"
 run "symlinked scripts/cr dir, review-round -> deny" 2 "$(payload "$RR" "$WT")" "$HR"
@@ -297,11 +257,6 @@ rm "$WT/scripts/cr"
 mv "$WT/scripts/cr-real" "$WT/scripts/cr"
 run "scripts/cr dir restored, review-round -> allow" 0 "$(payload "$RR" "$WT")" "$HR"
 
-# ---- scripts/handover/ gate writers are targets too --------------
-# merge-on-green.sh and chief-kit/go.sh are gate-allowed RELATIVE literals
-# too (scripts/lanes/plugin-profiles.json gateAllow), outside scripts/cr/ -
-# held to the same narrower condition as the other thirteen: the entry script
-# and scripts/cr/anchor-handoff.sh byte-equal the anchor's.
 MOG='bash scripts/handover/merge-on-green.sh'
 GO='bash scripts/handover/chief-kit/go.sh'
 run "clean tree, bash scripts/handover/merge-on-green.sh -> allow" 0 "$(payload "$MOG" "$WT")" "$HR"
@@ -320,8 +275,6 @@ run "edited anchor-handoff.sh, merge-on-green -> deny" 2 "$(payload "$MOG" "$WT"
 need_in_err "deny names the hand-off" "scripts/cr/anchor-handoff.sh"
 run "edited anchor-handoff.sh, go.sh -> deny" 2 "$(payload "$GO" "$WT")" "$HR"
 g -C "$WT" checkout -q -- scripts/cr/anchor-handoff.sh
-# Per-file scope: editing one handover writer must not deny the other, or an
-# unrelated scripts/cr entry.
 echo ': edited' >>"$WT/scripts/handover/merge-on-green.sh"
 run "merge-on-green.sh edited, go.sh -> allow" 0 "$(payload "$GO" "$WT")" "$HR"
 run "merge-on-green.sh edited, review-round -> allow" 0 "$(payload "$RR" "$WT")" "$HR"
@@ -329,15 +282,11 @@ g -C "$WT" checkout -q -- scripts/handover/merge-on-green.sh
 chmod +x "$WT/scripts/handover/chief-kit/go.sh"
 run "chmod +x on go.sh -> deny" 2 "$(payload "$GO" "$WT")" "$HR"
 chmod -x "$WT/scripts/handover/chief-kit/go.sh"
-# A symlinked entry is refused even when the bytes it points at match.
 mv "$WT/scripts/handover/merge-on-green.sh" "$TMP/mog.real"
 ln -s "$TMP/mog.real" "$WT/scripts/handover/merge-on-green.sh"
 run "symlinked merge-on-green.sh -> deny" 2 "$(payload "$MOG" "$WT")" "$HR"
 rm "$WT/scripts/handover/merge-on-green.sh"
 mv "$TMP/mog.real" "$WT/scripts/handover/merge-on-green.sh"
-# A symlinked scripts/handover/ or chief-kit/ directory is refused even when
-# every byte underneath matches (same class as the symlinked scripts/cr dir
-# case above).
 mv "$WT/scripts/handover" "$WT/scripts/handover-real"
 ln -s handover-real "$WT/scripts/handover"
 run "symlinked scripts/handover dir, merge-on-green -> deny" 2 "$(payload "$MOG" "$WT")" "$HR"
@@ -350,18 +299,12 @@ rm "$WT/scripts/handover/chief-kit"
 mv "$WT/scripts/handover/chief-kit-real" "$WT/scripts/handover/chief-kit"
 run "handover writers restored, merge-on-green -> allow" 0 "$(payload "$MOG" "$WT")" "$HR"
 run "handover writers restored, go.sh -> allow" 0 "$(payload "$GO" "$WT")" "$HR"
-# chief-kit/write-verdict.sh mints a GO-key-signed verdict, so a relative
-# run is held to the same entry + hand-off byte-compare as go.sh. RED control
-# (the guard before this change): the tampered copy is allowed.
 WV='bash scripts/handover/chief-kit/write-verdict.sh'
 run "clean tree, bash scripts/handover/chief-kit/write-verdict.sh -> allow" 0 "$(payload "$WV" "$WT")" "$HR"
 echo ': edited' >>"$WT/scripts/handover/chief-kit/write-verdict.sh"
 run "tampered worktree write-verdict.sh -> deny" 2 "$(payload "$WV" "$WT")" "$HR"
 need_in_err "deny names write-verdict.sh" "scripts/handover/chief-kit/write-verdict.sh"
 g -C "$WT" checkout -q -- scripts/handover/chief-kit/write-verdict.sh
-# chief-kit/chief-wait.sh runs under a :* allow rule too, so a relative
-# run gets the same byte-compare. RED control (the guard before this change):
-# the tampered copy is allowed.
 CW='bash scripts/handover/chief-kit/chief-wait.sh'
 run "clean tree, bash scripts/handover/chief-kit/chief-wait.sh -> allow" 0 "$(payload "$CW" "$WT")" "$HR"
 echo ': edited' >>"$WT/scripts/handover/chief-kit/chief-wait.sh"
@@ -369,12 +312,6 @@ run "tampered worktree chief-wait.sh -> deny" 2 "$(payload "$CW" "$WT")" "$HR"
 need_in_err "deny names chief-wait.sh" "scripts/handover/chief-kit/chief-wait.sh"
 g -C "$WT" checkout -q -- scripts/handover/chief-kit/chief-wait.sh
 
-# ---- the two kit layouts: console-kit/ before the move, chief-kit/ after ----
-# A tree keeps its kit writers in exactly one real directory: console-kit/ on a
-# branch cut before the move, chief-kit/ after it. The same bytes get the same
-# verdict on either layout; an old-layout worktree is checked against a
-# new-layout anchor's chief-kit/ copy. A symlink at either path, both
-# directories at once, or the spelling of the kit a tree lacks is refused.
 ORIGIN2="$TMP/origin2"
 PRIMARY2="$TMP/himmel2"
 WT2="$TMP/wt2"
@@ -399,8 +336,6 @@ for s in go write-verdict chief-wait himmel-gate; do
     run "new layout, clean tree, bash $NEWKIT/$s.sh -> allow" 0 "$(payload "bash $NEWKIT/$s.sh" "$WT2")" "$HR2"
     run "old layout, clean tree, bash $OLDKIT/$s.sh -> allow" 0 "$(payload "bash $OLDKIT/$s.sh" "$WT2OLD")" "$HR2"
 done
-# The old console-wait.sh name forwards to chief-wait.sh beside it, which the guard
-# would not check, so the old name is refused with the anchor remedy.
 run "new layout, bash $NEWKIT/console-wait.sh -> deny" 2 "$(payload "bash $NEWKIT/console-wait.sh" "$WT2")" "$HR2"
 for wt in "$WT2" "$WT2OLD"; do
     run "anchor's dispatcher from ${wt##*/} -> allow" 0 \
@@ -415,35 +350,29 @@ for s in go write-verdict; do
     run "old layout, edited $s.sh -> deny" 2 "$(payload "bash $OLDKIT/$s.sh" "$WT2OLD")" "$HR2"
     g -C "$WT2OLD" checkout -q -- "$OLDKIT/$s.sh"
 done
-# The spelling of the kit a tree lacks never runs.
 run "new layout, go.sh via the old kit path -> deny" 2 "$(payload "bash $OLDKIT/go.sh" "$WT2")" "$HR2"
 need_in_err "deny names the new spelling" "spell it scripts/handover/chief-kit/"
 run "old layout, go.sh via the new kit path -> deny" 2 "$(payload "bash $NEWKIT/go.sh" "$WT2OLD")" "$HR2"
-# A symlink at the old path beside the new kit is refused: no alias stays after the move.
 ln -s chief-kit "$WT2/$OLDKIT"
 run "a symlink at the old kit path, go.sh via the new path -> deny" 2 "$(payload "bash $NEWKIT/go.sh" "$WT2")" "$HR2"
 run "a symlink at the old kit path, go.sh via the old path -> deny" 2 "$(payload "bash $OLDKIT/go.sh" "$WT2")" "$HR2"
 rm "$WT2/$OLDKIT"
 run "the symlink removed, go.sh -> allow" 0 "$(payload "bash $NEWKIT/go.sh" "$WT2")" "$HR2"
-# An old-layout kit that is itself a symlink is refused too.
 mv "$WT2OLD/$OLDKIT" "$WT2OLD/scripts/handover/kit-real"
 ln -s kit-real "$WT2OLD/$OLDKIT"
 run "old layout through a symlinked kit, go.sh -> deny" 2 "$(payload "bash $OLDKIT/go.sh" "$WT2OLD")" "$HR2"
 rm "$WT2OLD/$OLDKIT"
 mv "$WT2OLD/scripts/handover/kit-real" "$WT2OLD/$OLDKIT"
 run "old layout restored, go.sh -> allow" 0 "$(payload "bash $OLDKIT/go.sh" "$WT2OLD")" "$HR2"
-# Both kit directories at once: either spelling could run bytes the other's check never hashed.
 cp -R "$WT2OLD/$OLDKIT" "$WT2OLD/$NEWKIT"
 echo ': edited' >>"$WT2OLD/$NEWKIT/go.sh"
 run "both kit dirs, go.sh via the new path -> deny" 2 "$(payload "bash $NEWKIT/go.sh" "$WT2OLD")" "$HR2"
 run "both kit dirs, go.sh via the old path -> deny" 2 "$(payload "bash $OLDKIT/go.sh" "$WT2OLD")" "$HR2"
 rm -rf "${WT2OLD:?}/$NEWKIT"
-# The first fixture never runs the spelling of the kit it lacks.
 lacks=$OLDKIT
 [ -d "$WT/$OLDKIT" ] && lacks=$NEWKIT
 run "first fixture, go.sh via the kit path it lacks -> deny" 2 "$(payload "bash $lacks/go.sh" "$WT")" "$HR"
 
-# ---- chief-O NO-GO finding 1: the $HIMMEL_REPO-prefixed anchor spelling -----
 # shellcheck disable=SC2016 # the literal `$HIMMEL_REPO` text, never expanded here
 run 'literal $HIMMEL_REPO/ prefix, clean tree -> deny (merge carve-out)' 2 \
     "$(payload 'bash "$HIMMEL_REPO/scripts/handover/merge-on-green.sh"' "$WT")" "$HR"
@@ -455,8 +384,6 @@ run 'literal $HIMMEL_REPO/ prefix, edited branch -> deny (merge carve-out)' 2 \
 run 'literal ${HIMMEL_REPO}/ braced prefix, edited branch -> deny (merge carve-out)' 2 \
     "$(payload 'bash "${HIMMEL_REPO}/scripts/handover/merge-on-green.sh"' "$WT")" "$HR"
 g -C "$WT" checkout -q -- scripts/handover/merge-on-green.sh
-# The exemption is general (not handover-specific): a clean scripts/cr/
-# target and go.sh through the same literal prefix must still allow.
 # shellcheck disable=SC2016 # the literal `$HIMMEL_REPO` text, never expanded here
 run 'literal $HIMMEL_REPO/ prefix onto a scripts/cr/ target -> allow' 0 \
     "$(payload 'bash "$HIMMEL_REPO/scripts/cr/pr-check-context.sh"' "$WT")" "$HR"
@@ -466,11 +393,6 @@ run 'literal $HIMMEL_REPO/ prefix onto go.sh -> allow' 0 \
     "$(payload 'bash "$HIMMEL_REPO/scripts/handover/chief-kit/go.sh"' "$WT")" "$HR"
 no_spelling_deny "literal anchor prefix onto go.sh"
 
-# codex-1: the anchor-prefix exemption
-# above trusted the COMMAND TEXT shape alone, never the hook's own actual
-# HIMMEL_REPO runtime value - so an unset or empty HIMMEL_REPO (the Git Bash
-# hazard main's pr-check.md documents: "$HIMMEL_REPO/..." then resolves to a
-# root-relative, user-plantable path) still hit the exemption and allowed.
 # shellcheck disable=SC2016 # the literal `$HIMMEL_REPO` text, never expanded here
 run 'control: HIMMEL_REPO unset -> anchor-prefix step0 call still denies' 2 \
     "$(payload 'bash "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh"' "$WT")"
@@ -482,13 +404,6 @@ run 'HIMMEL_REPO correctly set to the anchor -> step0 call still allows' 0 \
     "$(payload 'bash "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh"' "$WT")" "$HR"
 no_spelling_deny 'step0 call through the anchor prefix'
 
-# ---- the exemption must not survive a re-point ------
-# A `$HIMMEL_REPO` re-point earlier in the SAME command, any wrapper, or any
-# separator must still deny - the exemption is sound only when HIMMEL_REPO
-# is the command's sole reference to itself, on a genuinely single simple
-# command (finding 1). A quoted or backslash-escaped `$HIMMEL_REPO` never
-# expands either, so it must deny too, decided from the RAW command text,
-# never the quote-stripped one (finding 2).
 # shellcheck disable=SC2016 # the literal `$HIMMEL_REPO` text, never expanded here
 run 'HIMMEL_REPO re-pointed with export; before the literal prefix -> deny' 2 \
     "$(payload 'export HIMMEL_REPO=.; bash "$HIMMEL_REPO/scripts/cr/pr-check-context.sh"' "$WT")" "$HR"
@@ -517,12 +432,6 @@ run '$HIMMEL_REPO_X is a different variable, not a prefix match -> deny' 2 \
 run 'literal prefix followed by a second scripts/cr/ command -> deny (compound)' 2 \
     "$(payload 'bash "$HIMMEL_REPO/scripts/cr/pr-check-context.sh"; bash scripts/cr/review-round.sh start --branch feat/x' "$WT")" "$HR"
 
-# ---- a stray quote/backslash ANYWHERE denies ---
-# Checking only the character immediately before the reference is not enough; a
-# quote or backslash elsewhere in the command still changes how a real
-# shell groups tokens even though $flat has already stripped it by the
-# time any later check runs. Decided from the raw command, so the
-# exemption now requires NO quote or backslash anywhere in it at all.
 # shellcheck disable=SC2016 # the literal `$HIMMEL_REPO` text, never expanded here
 run "stray single-quote before the dollar, inside double quotes -> deny" 2 \
     "$(payload 'bash "'"'"'$HIMMEL_REPO/scripts/cr/pr-check-context.sh"' "$WT")" "$HR"
@@ -538,11 +447,6 @@ run "fully single-quoted \$HIMMEL_REPO never expands -> deny" 2 \
 # shellcheck disable=SC2016 # the literal `$HIMMEL_REPO` text, never expanded here
 run "single-quoted with leading junk before the dollar -> deny" 2 \
     "$(payload "bash 'x \$HIMMEL_REPO/scripts/handover/chief-kit/go.sh'" "$WT")" "$HR"
-# Byte-exact reproductions of the
-# original report's probes 4 and 6, built with $'...' ANSI-C quoting so
-# no character is reinterpreted along the way - $'...' processes only
-# backslash escapes and never expands a $VAR, so $HIMMEL_REPO here stays
-# literal text, exactly like every other case in this file.
 PROBE4=$'bash \\\'"$HIMMEL_REPO/scripts/cr/pr-check-context.sh"'
 run 'probe 4: backslash then double-quote before the dollar -> deny' 2 \
     "$(payload "$PROBE4" "$WT")" "$HR"
@@ -550,15 +454,10 @@ PROBE6=$'bash \'"$HIMMEL_REPO/scripts/cr/pr-check-context.sh"\''
 run 'probe 6: the whole double-quoted prefix wrapped in single quotes -> deny' 2 \
     "$(payload "$PROBE6" "$WT")" "$HR"
 
-# ---- the tail must resolve as a plain path -----
-# A `..` or a second `$` after the exempted prefix must still deny - the
-# word must resolve to exactly the anchor's own file, not somewhere else
-# the substitution can be steered to.
 # shellcheck disable=SC2016 # the literal `$HIMMEL_REPO`/`$PWD` text, never expanded here
 run 'traversal plus a second $ after the prefix -> deny' 2 \
     "$(payload 'bash "$HIMMEL_REPO/../../../../../../..$PWD/scripts/cr/pr-check-context.sh"' "$WT")" "$HR"
 
-# ---- the merge-on-green remedy must not loop --------
 run 'quoted arg on the anchored spelling -> deny (would loop without the fix)' 2 \
     "$(payload "bash \"\$HIMMEL_REPO/scripts/handover/merge-on-green.sh\" --branch 'x'" "$WT")" "$HR"
 need_in_err "remedy offers the anchor's own path as the fallback" "bash $PRIMARY/scripts/handover/merge-on-green.sh <args>"
@@ -567,21 +466,13 @@ no_line_starting 'R3 quoted-arg deny prints no bash "$HIMMEL_REPO/ line' 'bash "
 # shellcheck disable=SC2016 # the literal printed text
 no_line_starting 'R3 quoted-arg deny prints no bash $HIMMEL_REPO/ line' 'bash $HIMMEL_REPO/'
 
-# ---- every spelling the remedy prints must match an allow rule -------------
-# A worker that follows a printed line is spared the auto-mode classifier only
-# if a rule its settings hold matches that line. A quoted path matches none (the
-# rule text carries no quote), so each printed `bash ...` line is expanded and
-# matched against the rules plugin-profiles.mjs generates for worker-impl,
-# anchored at the fixture primary - what a worker actually holds.
 PCLI="$(cd "$(dirname "$0")/../lanes" && pwd)/plugin-profiles.mjs"
 mkdir -p "$TMP/rules-home"
 GEN_RULES="$(cd "$WT" && env HIMMEL_REPO="$WT" HOME="$TMP/rules-home" USERPROFILE="$TMP/rules-home" node "$PCLI" worker-impl 2>/dev/null | jq -r '.permissions.allow[]' 2>/dev/null)"
-# plus the project rules every session in this repo holds
 SETTINGS_ALLOW="$(jq -r '.permissions.allow[]' "$(cd "$(dirname "$0")/../.." && pwd)/.claude/settings.json" 2>/dev/null)"
 RULES="$GEN_RULES
 $SETTINGS_ALLOW"
 
-# printed_matches <label> <match|nomatch> <command>
 printed_matches() {
     local label="$1" want="$2" cmd="$3" rule inner hit=no
     while IFS= read -r rule; do
@@ -603,9 +494,6 @@ printed_matches() {
     fi
 }
 
-# drifted <label> <relative command> <path under the tree>: edit the tree's copy,
-# run the relative spelling (denied), and leave the deny text in ERR_OF.
-# The tree is restored by the caller via restore_tree.
 restore_tree() { g -C "$WT" checkout -q -- "$1"; }
 drifted() {
     echo ': edited' >>"$WT/$3"
@@ -613,12 +501,8 @@ drifted() {
     ERR_OF="$LAST_ERR"
 }
 
-# printed_bash_lines: the `bash ...` lines of ERR_OF, one per line.
 printed_bash_lines() { grep '^bash ' <<<"$ERR_OF" || true; }
 
-# followed <label> <relative command> <path under the tree> <args>: a worker that
-# follows each printed `bash` line is neither re-denied by this hook nor sent to
-# the classifier (a held rule matches it), and no printed line names the worktree.
 followed() {
     local line cmd n=0
     drifted "$1" "$2" "$3"
@@ -649,12 +533,6 @@ no_line_starting 'R3 refused-relative deny prints no bash $HIMMEL_REPO/ line' 'b
 restore_tree scripts/handover/merge-on-green.sh
 followed "himmel-gate" 'bash scripts/handover/chief-kit/himmel-gate.sh' scripts/handover/chief-kit/himmel-gate.sh "--x"
 
-# The walk: every scripts/cr TARGET the hook declares is either followed, or sits
-# in one of the two declared exclusion lists.
-#   EXCL_FENCE  remedy is the canonical fence / step-0 spelling, not an anchored
-#               line; skipped here, and each is asserted a declared TARGET below
-#   EXCL_NORULE only a relative exact rule exists, so no anchored spelling can match;
-#               the remedy must say the classifier judges it (asserted in the walk)
 EXCL_FENCE="pr-check-context.sh pr-check-env.sh"
 EXCL_NORULE="known-findings.sh doc-freshness-advisory.sh"
 for ex in $EXCL_FENCE $EXCL_NORULE; do
@@ -675,9 +553,6 @@ for t in $declared; do
     esac
 done
 
-# The kit writers print their own script's path (a wrong directory or a
-# re-quoting mutant would show here); go/write-verdict/chief-wait have no anchored
-# rule yet, which the follow-up ticket for them owns.
 hdeclared=$(sed -n "/^HTARGETS='/,/'\$/p" "$HOOK" | sed "s/^HTARGETS=//; s/'//g" | tr ' ' '\n' | grep '^scripts/handover/chief-kit/' | sed 's|^scripts/handover/||')
 if [ -n "$hdeclared" ]; then echo "PASS chief-kit HTARGETS derived ($(printf '%s\n' "$hdeclared" | wc -l | tr -d ' '))"; else echo "FAIL no chief-kit HTARGETS derived"; FAILED=$((FAILED + 1)); fi
 for h in $hdeclared; do
@@ -687,24 +562,14 @@ for h in $hdeclared; do
     restore_tree "scripts/handover/$h"
 done
 
-# What the remedy prints is the anchor's physical path, never step 0's himmel_dir
-# (the worktree on the himmel lane). A HIMMEL_REPO value the rule generator would
-# not emit a rule for is never printed as a path: an absolute anchor directory
-# gets the guard-exempt "$HIMMEL_REPO/..." spelling (proven allowed below), and
-# anything else (unset, relative, a worktree) gets no runnable line.
 CRQ="bash scripts/cr/write-verdicts.sh"
 CRF=scripts/cr/write-verdicts.sh
 bash_lines_of_err() { grep '^bash ' <<<"$LAST_ERR" || true; }
-# denied_under <label> <trigger> <file under the tree> <HIMMEL_REPO value or ->: edit
-# the tree's copy so the trigger is denied, whatever the anchor; leaves the deny in
-# LAST_ERR. The caller restores the file.
 denied_under() {
     echo ': edited' >>"$WT/$3"
     if [ "$4" = - ]; then run "$1: edited tree -> deny" 2 "$(payload "$2" "$WT")"
     else run "$1: edited tree -> deny" 2 "$(payload "$2" "$WT")" "HIMMEL_REPO=$4"; fi
 }
-# remedy_exempt <label> <trigger> <file> <HIMMEL_REPO value>: the denied trigger prints
-# the exempt spelling and no path line; the printed line, filled, is allowed by the hook.
 remedy_exempt() {
     local label="$1" trig="$2" hr="$4" line cmd n=0
     denied_under "$label" "$trig" "$3" "$hr"
@@ -722,8 +587,6 @@ remedy_exempt() {
     if [ "$n" -eq 0 ]; then echo "FAIL $label: the deny printed no exempt line: $LAST_ERR"; FAILED=$((FAILED + 1)); fi
     restore_tree "$3"
 }
-# remedy_none <label> <trigger> <file> <HIMMEL_REPO value or ->: no runnable line, and
-# the deny points at the launching shell.
 remedy_none() {
     denied_under "$1" "$2" "$3" "$4"
     if [ -z "$(bash_lines_of_err)" ] && grep -qF 'launching shell' <<<"$LAST_ERR"; then
@@ -752,13 +615,10 @@ remedy_exempt "anchor ending in .." "$CRQ" $CRF "$PRIMARY/scripts/.."
 remedy_none "unset HIMMEL_REPO" "$CRQ" $CRF -
 remedy_none "plain worktree as HIMMEL_REPO" "$CRQ" $CRF "$WT"
 remedy_none "worktree-named dir (no .git) as HIMMEL_REPO" "$CRQ" $CRF "$TMP/wtv/.claude/worktrees/w"
-# a relative value resolves from the hook's cwd, so it must be run from $TMP
 HERE_DIR="$PWD"
 cd "$TMP" && remedy_none "relative HIMMEL_REPO" "$CRQ" $CRF "himmel"; cd "$HERE_DIR" || exit 1
-# the same unsafe value on the merge-on-green remedy
 remedy_noexempt "merge-on-green, space anchor" "bash scripts/handover/merge-on-green.sh --branch 'x'" scripts/handover/merge-on-green.sh "$TMP/sp ace"
 
-# a symlinked anchor: the printed path is the physical one, which is what the rule holds
 ln -s "$PRIMARY" "$TMP/anchor-link"
 denied_under "symlinked anchor" "$CRQ" $CRF "$TMP/anchor-link"
 n=0
@@ -775,7 +635,6 @@ if [ "$n" -eq 0 ]; then echo "FAIL symlinked anchor: the deny printed no bash li
 restore_tree $CRF
 printed_matches 'control: a printed worktree path matches no rule' nomatch "bash $WT/scripts/cr/write-verdicts.sh --go /g"
 
-# negative controls: a quote or a variable in the path still matches no rule
 printed_matches 'control: quoted anchor path matches no rule' nomatch "bash \"$PRIMARY/scripts/handover/merge-on-green.sh\" --go /g"
 # shellcheck disable=SC2016 # the literal text
 printed_matches 'control: unquoted variable path matches no rule' nomatch 'bash $HIMMEL_REPO/scripts/handover/merge-on-green.sh --go /g'
@@ -836,8 +695,9 @@ no_spelling_deny "P1 a quoted newline"
 run "P2 a quoted separator in an operand -> allow" 0 \
     "$(payload "bash scripts/handover/chief-kit/write-verdict.sh $W1 \"a;b\"" "$WT")" "$HR"
 no_spelling_deny "P2 a quoted separator"
+HASH_CH='#'
 run "P3 a # before the word -> allow" 0 \
-    "$(payload "bash scripts/handover/chief-kit/write-verdict.sh # $W1" "$WT")" "$HR"
+    "$(payload "bash scripts/handover/chief-kit/write-verdict.sh ${HASH_CH} $W1" "$WT")" "$HR"
 no_spelling_deny "P3 a # before the word"
 run "P3 a \${U:- ...} spanning the prefix keeps its deny" 2 \
     "$(payload "bash \${U:- \$HIMMEL_REPO/$MOGP }" "$WT")" "$HR"
@@ -862,10 +722,6 @@ run "F false: a glob word that is not the merge script -> allow" 0 \
     "$(payload "bash \$HIMMEL_REPO/scripts/handover/chief-kit/go.s?" "$WT")" "$HR"
 no_spelling_deny "F false: a glob word"
 
-# ---- chief-O NO-GO finding 2: go.sh's own sibling-sourced libs -------------
-# go.sh sources scripts/lib/go-gate.sh and scripts/lib/handover-path.sh via a
-# branch-relative $HERE, so they must be in its GUARDED set too - a byte-equal
-# go.sh (+ anchor-handoff.sh) with an edited sibling lib must still deny.
 echo ': edited' >>"$WT/scripts/lib/go-gate.sh"
 run "go-gate.sh edited, go.sh clean -> deny" 2 "$(payload "$GO" "$WT")" "$HR"
 need_in_err "deny names go-gate.sh" "scripts/lib/go-gate.sh"
@@ -875,14 +731,10 @@ run "handover-path.sh edited, go.sh clean -> deny" 2 "$(payload "$GO" "$WT")" "$
 need_in_err "deny names handover-path.sh" "scripts/lib/handover-path.sh"
 g -C "$WT" checkout -q -- scripts/lib/handover-path.sh
 run "go.sh's sibling libs restored -> allow" 0 "$(payload "$GO" "$WT")" "$HR"
-# Sibling-lib edit must not deny an unrelated target (merge-on-green.sh never
-# sources these two - it resolves its own helpers from $himmel_repo instead).
 echo ': edited' >>"$WT/scripts/lib/go-gate.sh"
 run "go-gate.sh edited, merge-on-green unaffected -> allow" 0 "$(payload "$MOG" "$WT")" "$HR"
 g -C "$WT" checkout -q -- scripts/lib/go-gate.sh
 
-# Classified by the script they run, not by the text - same spellings the
-# scripts/cr/ family is held to.
 echo ': edited' >>"$WT/scripts/handover/merge-on-green.sh"
 for v in \
     'bash ./scripts/handover/merge-on-green.sh' \
@@ -900,12 +752,6 @@ run "mention (not run) of the edited file -> no-op" 0 \
     "$(payload "git diff -- scripts/handover/merge-on-green.sh" "$WT")" "$HR"
 g -C "$WT" checkout -q -- scripts/handover/merge-on-green.sh
 
-# ---- deny-on-unresolvable for an env -S mention ---------------
-# On a clean tree. $flat drops every backslash, so GNU env -S's \c ("ignore
-# the rest") hid the target from the text scan (merge-on-green.shc). An env
-# -S command that mentions a target and carries a backslash, '#' or '$' is
-# not resolvable by its text, and denies; outside that intersection nothing
-# changes.
 for v in \
     "env -S 'ARMAUTOMERGE=1 bash scripts/handover/merge-on-green.sh\\c ignored'" \
     "env -S 'ARMAUTOMERGE=1 bash scripts/handover/merge-on-green.sh\\c'" \
@@ -931,8 +777,6 @@ for v in \
     run "1813: [$v] clean root -> deny" 2 "$(payload "$v" "$WT")" "$HR"
     need_in_err "1813: [$v] deny names the unresolvable split string" "cannot be fully resolved"
 done
-# These already deny through an earlier rule (hit=1: the glued word does not
-# resolve), which pre-empts the 1813 check; pinned as denies only.
 for v in \
     "echo \`env -S 'bash scripts/cr/pr-check-context.sh\\c'\`" \
     "env -S 'bash"$'\v'"scripts/handover/merge-on-green.sh'" \
@@ -946,7 +790,6 @@ for v in \
     "env {fd}>&1 -S 'bash scripts/handover/merge-on-green.sh\\c'"; do
     run "1813: [$v] clean root -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
-# A here-string is a script unless a non-executing reader consumes it.
 for v in \
     "source /dev/stdin <<< \"env -S 'bash scripts/handover/merge-on-green.sh\\c'\"" \
     ". /dev/stdin <<< \"env -S 'bash scripts/handover/merge-on-green.sh\\c'\"" \
@@ -956,8 +799,6 @@ for v in \
     "source <(cat <<< \"env -S 'bash scripts/handover/merge-on-green.sh\\c'\")" \
     "<<< x bash <<< \"env -S 'bash scripts/handover/merge-on-green.sh\\c'\""; do
     run "1813: [$v] clean root -> deny" 2 "$(payload "$v" "$WT")" "$HR"
-    # the raw backstop runs first, so a reader/shell here-string that
-    # also carries an executor now denies with its message; either is a deny.
     if grep -qF -- "cannot be fully resolved" <<<"$LAST_ERR" || grep -qF -- "can write text to a file" <<<"$LAST_ERR"; then
         echo "PASS 1813: [$v] deny names the unresolvable split string or the 3913/3917 backstop"
     else
@@ -982,10 +823,6 @@ run "1813: env grep of a pr-check pattern with a backslash (no -S) -> no-op" 0 \
 run "1813: the program's own -S-like flag is not env's (git log --stat) -> no-op" 0 \
     "$(payload "env GIT_PAGER=cat git log --stat --grep='pr-check\\|x'" "$WT")" "$HR"
 
-# ---- env -S inside a nested shell body -----------------------
-# A `bash|sh -c <body>` or `eval <words>` body is ONE quoted word to the outer
-# tokenizer, so its `env` was never a word env_split_option saw, and the 1813
-# deny never fired. Clean root: every deny below is the 1813 message.
 while IFS= read -r v; do
     run "4491: [$v] clean root -> deny" 2 "$(payload "$v" "$WT")" "$HR"
     need_in_err "4491: [$v] deny names the unresolvable split string" "cannot be fully resolved"
@@ -1019,8 +856,6 @@ eval "true; env -S 'bash scripts/handover/merge-on-green.sh\c'"
 sh -c "bash -c \"env -S 'bash scripts/handover/merge-on-green.sh\\c'\""
 eval "bash -c \"env -S 'bash scripts/handover/merge-on-green.sh\\c'\""
 NESTEDSPLIT
-# Controls: a nested env -S naming no target, a nested body with no env -S,
-# and env -S text in an argument no shell re-reads keep their verdicts.
 while IFS= read -r v; do
     run "4491 control: [$v] clean root -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done <<'NESTEDOK'
@@ -1033,11 +868,6 @@ git commit -m "note: env -S 'bash scripts/handover/merge-on-green.sh\c'"
 bash scripts/other/x.sh "env -S 'bash scripts/handover/merge-on-green.sh\c'"
 NESTEDOK
 
-# ---- a data reader's output piped into a shell is not data ----
-# `echo eval "env -S '<target>\c'" | bash` hands the reader's text to a shell
-# that re-reads it as a script, so the reader exemption must not apply to a
-# segment whose output feeds bash/sh/zsh/dash/ksh. Clean root: every row is
-# the 1813 deny.
 while IFS= read -r v; do
     run "5356: [$v] clean root -> deny" 2 "$(payload "$v" "$WT")" "$HR"
     need_in_err "5356: [$v] deny names the unresolvable split string" "cannot be fully resolved"
@@ -1091,7 +921,6 @@ echo "env -S 'bash scripts/handover/merge-on-green.sh\c'" | rg --pre=sh x
 echo "env -S 'bash scripts/handover/merge-on-green.sh\c'" | ack --pager=sh x
 echo "env -S 'bash scripts/handover/merge-on-green.sh\c'" | ag --pager=sh x
 PIPETOSHELL
-# Controls: the same data with no shell on the pipe keeps its verdict.
 while IFS= read -r v; do
     run "5356 control: [$v] clean root -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done <<'PIPEOK'
@@ -1105,12 +934,7 @@ echo "env -S 'bash scripts/handover/merge-on-green.sh\c'" | grep merge; true
 echo "env -S 'bash scripts/handover/merge-on-green.sh\c'" | if true; then grep x; fi
 PIPEOK
 
-# ---- nested-body depth cap ------------------------------------
-# Each nested eval body is re-tokenized, so a 350-deep chain used to burn the
-# whole 15 s hook budget (a bare timeout). The guard now stops re-reading past
-# 32 nested bodies and denies with a message naming the cap; a chain AT the cap
-# is judged as before, and a deep chain must finish well inside the budget.
-nest_chain() { # nest_chain <depth> - <depth> `eval` words before a clean env grep
+nest_chain() {
     local n=$1 s="env LC_ALL=C grep -n 'pr-check' docs/a.md"
     while [ "$n" -gt 0 ]; do s="eval $s"; n=$((n - 1)); done
     printf '%s' "$s"
@@ -1121,7 +945,6 @@ run "4516: 33-deep chain (one past the cap) -> deny" 2 \
     "$(payload "$(nest_chain 33)" "$WT")" "$HR"
 need_in_err "4516: 33-deep deny names the cap" "nested more than 32 levels"
 CHAIN_BUDGET_S=5
-# Darwin bash 3.2 takes 7-8s on the cadence runner; stay below the 15s hook limit.
 [ "$(uname -s)" = Darwin ] && CHAIN_BUDGET_S=10
 T0=$SECONDS
 run "4516: 400-deep chain -> deny" 2 "$(payload "$(nest_chain 400)" "$WT")" "$HR"
@@ -1133,9 +956,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# ---- raw-text backstop - a reader writes text to a file, a later ----
-# ---- executor runs it. The tokenizer reads the quoted here-string as inert, so
-# ---- only the raw scan can see it. Clean root: every deny below is the backstop's.
 while IFS= read -r v; do
     run "3913: [$v] clean root -> deny" 2 "$(payload "$v" "$WT")" "$HR"
     need_in_err "3913: [$v] deny points at the move-into-a-file route" "can write text to a file"
@@ -1179,11 +999,8 @@ run "3913: [tee ...<<< then newline then bash] clean root -> deny" 2 \
 need_in_err "3913: newline form deny points at the move-into-a-file route" "can write text to a file"
 run "3913: [cat <<< > f then newline then . f] clean root -> deny" 2 \
     "$(payload "cat <<< \"env -S 'bash scripts/cr/clear-review-marker.sh\\c'\" > /tmp/f"$'\n'". /tmp/f" "$WT")" "$HR"
-# A variable-named write target is invisible to the backstop, but the parser still
-# refuses an absolute path outside the root, so the run half denies (rc only).
 run "3913: [variable write target then run of an outside scripts/cr path] clean root -> deny" 2 \
     "$(payload "out=/tmp/scripts/cr/f.sh; tee \"\$out\" <<< 'bash scripts/cr/write-verdicts.sh'; bash /tmp/scripts/cr/f.sh" "$WT")" "$HR"
-# The literal allowed spellings, and a mention that nothing runs, stay as they were.
 while IFS= read -r v; do
     run "3913: allowed spelling [$v] clean root -> no-op" 0 "$(payload "$v" "$WT")" "$HR"
 done <<'BACKSTOP_ALLOW'
@@ -1200,11 +1017,6 @@ for v in \
     run "3913: anchored spelling [$v] clean root -> no-op" 0 "$(payload "$v" "$WT")" "$HR"
 done
 
-# ---- the backstop denies the WRITE CHANNEL, never an executor ------
-# No executor is recognised any more, so each row writes with a plain `>` (no
-# here-string) and runs the file through something the old executor grammar
-# never listed - or never runs it in this command at all (a later tool call).
-# Clean root: every deny below is the backstop's.
 while IFS= read -r v; do
     run "3917: [$v] clean root -> deny" 2 "$(payload "$v" "$WT")" "$HR"
     need_in_err "3917: [$v] deny is the write-channel backstop's" "can write text to a file"
@@ -1244,22 +1056,16 @@ echo 'bash scripts/cr/write-verdicts.sh' | "tee" /tmp/f
 echo 'bash scripts/cr/write-verdicts.sh' | /usr/bin/tee /tmp/f
 git commit -m 'fix scripts/cr/review-round.sh -> deny'
 CHANNEL
-# Writers the backstop does not spell (dd, an ANSI-C-quoted tee) sit in a second
-# pipeline segment, which switches both exemptions off: the main path denies.
 while IFS= read -r v; do
     run "3917: [$v] other writer beside a target -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done <<'OTHERWRITER'
 echo 'bash scripts/cr/write-verdicts.sh' | dd of=/tmp/f
 echo 'bash scripts/cr/write-verdicts.sh' | $'t\145e' /tmp/f
 OTHERWRITER
-# The Results-bullet case the chief ruling measured: an arrow in the text of a
-# bullet naming a guarded writer denies, and the deny names the remedy.
 run "3917: [append-results bullet naming merge-on-green with an arrow] -> deny" 2 \
     "$(payload "bash scripts/handover/chief-kit/append-results.sh /tmp/d.md 'MERGED via scripts/handover/merge-on-green.sh -> abc'" "$WT")" "$HR"
 need_in_err "3917: arrow deny names the Write-tool remedy" "write it with the Write tool and pass the file"
 need_in_err "3917: arrow deny names the arrow remedy" "use '→' / 'to' instead"
-# Only an fd dup or a redirect to exactly /dev/null is inert: the backstop stays
-# silent on these (the main path decides, as before).
 while IFS= read -r v; do
     run "3917: inert redirect [$v] clean root -> no-op" 0 "$(payload "$v" "$WT")" "$HR"
 done <<'INERT'
@@ -1276,11 +1082,9 @@ echo 'bash scripts/cr/write-verdicts.sh' &> /dev/null
 echo 'bash scripts/cr/write-verdicts.sh' >/dev/null 2>&1
 git commit -m 'fix scripts/cr/review-round.sh to deny'
 INERT
-# A real run with an inert redirect: the main path still refuses it as not one
-# simple command, but the backstop must stay silent.
 while IFS= read -r v; do
     run "3917: inert redirect on a run [$v] -> main-path deny" 2 "$(payload "$v" "$WT")" "$HR"
-    if grep -qF -- "HIMMEL-3917" <<<"$LAST_ERR"; then
+    if grep -qF -- "ACME-3917" <<<"$LAST_ERR"; then
         echo "FAIL 3917: [$v] the write-channel backstop fired on an inert redirect: $LAST_ERR"
         FAILED=$((FAILED + 1))
     else
@@ -1291,8 +1095,6 @@ bash scripts/handover/merge-on-green.sh --jira-transition >/dev/null 2>&1
 bash scripts/cr/pr-check-context.sh 2>&1
 INERTRUN
 
-# ---- an interpreter or find -exec word ANYWHERE runs ---------
-# On a clean tree, so each deny comes from the shape, not from an edit.
 run "2>&1 before the literal, clean root -> deny" 2 \
     "$(payload "2>&1 $LITERAL" "$WT")" "$HR"
 run "find -exec env VAR= bash <target>, clean root -> deny" 2 \
@@ -1310,7 +1112,6 @@ run "find -exec {} (the found file itself), clean root -> deny" 2 \
 run "bash * with the cwd in scripts/cr -> deny" 2 \
     "$(payload "bash *" "$WT/scripts/cr")" "$HR"
 
-# ---- no-op: anything that is not the literal -------------------------------
 run "unrelated command, no HIMMEL_REPO -> no-op" 0 "$(payload 'git status' "$TMP")"
 [ -z "$LAST_ERR" ] || { echo "FAIL no-op is silent - stderr: $LAST_ERR"; FAILED=$((FAILED + 1)); }
 # shellcheck disable=SC2016 # the fence text, verbatim
@@ -1323,7 +1124,6 @@ fi'
 run "the anchored fence itself -> no-op" 0 "$(payload "$FENCE_TEXT" "$TMP")"
 run "non-Bash tool -> no-op" 0 "$(jq -cn --arg c "$LITERAL" '{tool_name:"Read",tool_input:{command:$c},cwd:"/"}')"
 
-# ---- deny: a branch-edited pr-check-context.sh -----------------------------
 echo 'echo branch' >"$WT/scripts/cr/pr-check-context.sh"
 g -C "$WT" commit -qam 'edit pr-check-context'
 run "branch-edited pr-check-context.sh -> deny" 2 "$(payload "$LITERAL" "$WT")" "$HR"
@@ -1332,10 +1132,6 @@ need_in_err "deny names the changed file" "scripts/cr/pr-check-context.sh"
 need_in_err "deny names the canonical anchored fence" 'bash "$himmel_repo/scripts/cr/pr-check-context.sh"'
 run "branch-edited + surrounding whitespace -> deny" 2 "$(payload "  $LITERAL  " "$WT")" "$HR"
 
-# ---- review C1: the anchor's working tree is forgeable by a git write -------
-# A worker can copy its edit into the primary (checkout <branch> -- <path>, a
-# detached HEAD, another branch); the anchor then equals the branch, so the
-# anchor must itself be main's committed bytes.
 g -C "$PRIMARY" checkout -q feat/x -- scripts/cr/pr-check-context.sh
 run "anchor working tree forged from the branch -> deny" 2 "$(payload "$LITERAL" "$WT")" "$HR"
 need_in_err "deny names the anchor's uncommitted bytes" "not refs/heads/main's committed"
@@ -1348,9 +1144,6 @@ run "anchor on another branch at the branch's commit -> deny" 2 "$(payload "$LIT
 g -C "$PRIMARY" checkout -q main
 g -C "$PRIMARY" branch -q -D forged
 
-# ---- C1: spelling variants that must classify to the same guarded script --
-# Classified by the script they run, not by the text: each runs the branch's
-# edited pr-check-context.sh / pr-check-env.sh, so each must deny.
 while IFS= read -r v; do
     run "variant [$v] on an edited branch -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done <<'VARIANTS'
@@ -1421,7 +1214,6 @@ VARIANTS
 run "a line continuation inside the name on an edited branch -> deny" 2 \
     "$(payload "bash scripts/cr/pr-check-con\\
 text.sh" "$WT")" "$HR"
-# Mentioning the file is not running it; the canonical forms stay usable.
 while IFS= read -r v; do
     run "mention [$v] on an edited branch -> no-op" 0 "$(payload "$v" "$WT")" "$HR"
 done <<'MENTIONS'
@@ -1441,9 +1233,6 @@ ls * > /tmp/o.txt
 find . -name '*.md' -exec grep -l foo {} +
 MENTIONS
 
-# ---- a target's stem inside an unrelated test-*.sh filename
-# must not flag $VAR tokens elsewhere in the same command as unresolved,
-# and -execdir with a non-interpreter command word keeps the {} carve-out.
 # shellcheck disable=SC2016 # command text, verbatim
 run "bash scripts/cr/test-cr-scores.sh \"\$TMP\" -> allow" 0 \
     "$(payload 'bash scripts/cr/test-cr-scores.sh "$TMP"' "$WT")" "$HR"
@@ -1453,72 +1242,26 @@ run "CR_LEDGER=\$T/l.jsonl bash scripts/cr/test-ledger-append.sh -> allow" 0 \
 run "find -execdir grep (non-interpreter) -> allow" 0 \
     "$(payload "find . -name '*.md' -execdir grep foo {} \\;" "$WT")" "$HR"
 
-# codex-2 (/pr-check critic panel, Important, 2026-09-23): -execdir's
-# next-word check only flagged a WORD that is_target recognized by name -
-# an arbitrary path-qualified wrapper (./wrapper) matched neither the
-# known-interpreter list nor is_target, so it fell through as "safe" even
-# though it runs from find's changed cwd and can itself resolve and execute
-# a guarded relative script there. Fixed by treating any path-qualified
-# (contains /) next-word as unverifiable, same as a known wrapper -> deny.
 run "find -execdir ./wrapper (path-qualified, unrecognized) -> deny" 2 \
     "$(payload "find . -maxdepth 0 -execdir ./wrapper {} \\;" "$WT")" "$HR"
 
-# codex-1: a BARE
-# (no /) -execdir command word that codex-2's fix above did not deny fell
-# through as safe whenever it was neither a known interpreter nor a guarded
-# target's own name - an arbitrary PATH executable (randomtool) is exactly
-# as unverifiable as a path-qualified wrapper, and it too runs from find's
-# changed cwd. Fixed by requiring a bare word to match a SMALL, explicit,
-# fixed-behavior read-only allowlist (grep, cat, head, tail, wc, ls, stat,
-# file, sha256sum, md5sum) to keep the relaxed {} carve-out; any other bare
-# word is now chdir-gated like a path-qualified one -> deny.
 run "find -execdir randomtool (bare, unrecognized, not allowlisted) -> deny" 2 \
     "$(payload "find . -maxdepth 0 -execdir randomtool {} \\;" "$WT")" "$HR"
 run "find -execdir sed -i (never allowlisted) -> deny" 2 \
     "$(payload "find . -maxdepth 0 -execdir sed -i s/a/b/ {} \\;" "$WT")" "$HR"
 
-# codex-1: an
-# earlier version of this fix allowlisted sed/awk without -i/--in-place as
-# "read-only". That is false - sed's `e` command and awk's `system()` can
-# execute an arbitrary command, including a guarded relative script, from
-# find's changed cwd with no in-place flag at all. Per the chief's ruling
-# on K-N431-7980c9b9 (option 2), sed and awk are dropped from the allowlist
-# ENTIRELY - they now stay chdir-gated the same as every other bare word,
-# in-place or not.
-# No scripts/cr/ mention in either payload below - deliberately, so the
-# deny can only come from the -execdir chdir-gate itself (same isolation as
-# the "randomtool" row above), never from the unrelated direct-mention deny
-# path. At the base hook, sed/awk without -i/--in-place stayed
-# off the chdir gate (is_target("sed"/"awk") is false), so these ALLOWED
-# despite sed's `e` command / awk's `system()` being able to execute
-# anything - the exact gap this closes.
 run "find -execdir sed e (no -i, but sed's e command executes) -> deny" 2 \
     "$(payload "find . -maxdepth 0 -execdir sed -n 'e ls' {} \\;" "$WT")" "$HR"
 run "find -execdir awk system() (no -i, but system() executes) -> deny" 2 \
     "$(payload "find . -maxdepth 0 -execdir awk 'BEGIN{system(\"ls\")}' {} \\;" "$WT")" "$HR"
-# Positive controls: the shapes these fixes must NOT widen stay denied.
 # shellcheck disable=SC2016 # command text, verbatim
 run "control: bash scripts/cr/\$X (real unresolved target) -> still deny" 2 \
     "$(payload 'bash scripts/cr/$X' "$WT")" "$HR"
 
-# A
-# `sed -i` edit whose SINGLE-QUOTED sed script carries a backtick span naming
-# a gate-script stem as markdown-style prose used to deny, because the quote
-# strip made that backtick read like a real command substitution. The
-# tokenizer now sees the span is quoted and st_sed_args proves the script is
-# one `s` command with no `e`/`w` flag, so the script word is dropped as data
-# and the command allows. The replacement must be a well-formed `s` command:
-# with `/` as the delimiter, an unescaped `/` in the path ends the
-# replacement early and leaves garbage flags, which is not provably inert
-# and still denies. (Target is a literal path, not $TMP, so the deny is
-# provably the backtick-span misread and not the unrelated unresolved-var
-# check that a $VAR-suffixed path would also trip.)
 run "sed-i backtick span in single-quoted replacement text allows (quote-aware)" 0 \
     "$(payload "sed -i 's|x|y \`bash scripts/cr/review-round.sh\` z|' handover.md" "$WT")" "$HR" # gnu-ok: fixture text fed to the hook as tool_input.command, never executed
 run "control: same span but a malformed s command (unescaped / ends it) -> still deny" 2 \
     "$(payload "sed -i 's/x/y \`bash scripts/cr/review-round.sh\` z/' handover.md" "$WT")" "$HR" # gnu-ok: fixture text fed to the hook as tool_input.command, never executed
-# ---- quoted text that is provably inert is data, not a command.
-# pr-check-context.sh is branch-edited here; ledger-append.sh is clean.
 while IFS= read -r v; do
     run "inert quoted text [$v] on an edited branch -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done <<'INERT'
@@ -1526,17 +1269,12 @@ echo 'bash scripts/cr/pr-check-context.sh'
 printf '%s\n' 'bash scripts/cr/pr-check-context.sh; x'
 grep -E 'a|bash scripts/cr/pr-check-context.sh' docs/a.md
 jq 'test("a|b") or .x == "scripts/cr/pr-check-context.sh"' docs/a.md
-bash scripts/cr/ledger-append.sh amend --head abc --id codex-1 --set verdict=deferred --deferred-to HIMMEL-3547 --reason "same gap as prior round, already tracked via Jira comment; deferred to S18"
+bash scripts/cr/ledger-append.sh amend --head abc --id codex-1 --set verdict=deferred --deferred-to ACME-3547 --reason "same gap as prior round, already tracked via Jira comment; deferred to S18"
 bash scripts/cr/ledger-append.sh --reason 'a|b & c → d'
 INERT
-# a quoted '>' beside a target is a write channel to the raw-text
-# backstop even as inert data - the ruled remedy is '→' / 'to' or a file.
 run "3917: quoted '>' in a guarded script's argument -> deny" 2 \
     "$(payload "bash scripts/cr/ledger-append.sh --reason 'a|b & c > d'" "$WT")" "$HR"
 need_in_err "3917: quoted '>' deny names the arrow remedy" "use '→' / 'to' instead"
-# Controls: quoted text that reaches an interpreter, a substitution or a
-# second command is not inert - every one still denies.
-# the 2>&1 fd-dup forms stay denied too.
 while IFS= read -r v; do
     run "not inert [$v] on an edited branch -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done <<'NOTINERT'
@@ -1581,26 +1319,20 @@ run "the fence with a \$ in its message -> deny" 2 \
 run "a second himmel_repo= beside the fence -> deny" 2 \
     "$(payload "$FENCE_TEXT"'; himmel_repo=.; bash "$himmel_repo/scripts/cr/pr-check-context.sh"' "$WT")" "$HR"
 
-# C2: a worker can move its own refs/remotes/origin/main onto the edit; the base
-# is the anchor's bytes, which that does not reach.
 base_oid=$(g -C "$WT" rev-parse refs/remotes/origin/main)
 g -C "$WT" update-ref refs/remotes/origin/main HEAD
 run "origin/main forged onto the edit -> deny" 2 "$(payload "$LITERAL" "$WT")" "$HR"
 g -C "$WT" update-ref refs/remotes/origin/main "$base_oid"
-# A local replace ref can swap origin/main's commit for the edited one; the
-# hook must read the real object, not the replacement.
 g -C "$WT" replace "$(g -C "$WT" rev-parse refs/remotes/origin/main)" HEAD
 run "branch edit hidden by a git replace of origin/main -> deny" 2 "$(payload "$LITERAL" "$WT")" "$HR"
 g -C "$WT" replace -d "$(g -C "$WT" rev-parse refs/remotes/origin/main)"
 g -C "$WT" reset -q --hard refs/remotes/origin/main
 
-# ---- deny: a lib.sh-only diff (uncommitted counts) -------------------------
 echo ': edited' >>"$WT/scripts/guardrails/lib.sh"
 run "lib.sh-only uncommitted diff -> deny" 2 "$(payload "$LITERAL" "$WT")" "$HR"
 need_in_err "deny names lib.sh" "scripts/guardrails/lib.sh"
 g -C "$WT" checkout -q -- scripts/guardrails/lib.sh
 
-# ---- deny: a load-dotenv.sh-only diff (pr-check-env.sh sources it) ---------
 echo ': edited' >>"$WT/scripts/lib/load-dotenv.sh"
 run "load-dotenv.sh-only diff, pr-check-env literal -> deny" 2 "$(payload "$ENV_LITERAL" "$WT")" "$HR"
 need_in_err "deny names load-dotenv.sh" "scripts/lib/load-dotenv.sh"
@@ -1609,7 +1341,6 @@ run "load-dotenv.sh-only diff, pr-check-context literal -> deny" 2 "$(payload "$
 g -C "$WT" checkout -q -- scripts/lib/load-dotenv.sh
 run "pr-check-env with another argument outside a repo -> deny" 2 "$(payload "bash scripts/cr/pr-check-env.sh CR_PROFILE" "$TMP")" "$HR"
 
-# ---- deny: index flags that hide a working-tree edit from git diff ----------
 g -C "$WT" update-index --assume-unchanged scripts/cr/pr-check-context.sh
 echo 'echo hidden' >"$WT/scripts/cr/pr-check-context.sh"
 run "assume-unchanged edit to pr-check-context.sh -> deny" 2 "$(payload "$LITERAL" "$WT")" "$HR"
@@ -1622,9 +1353,6 @@ g -C "$WT" update-index --no-skip-worktree scripts/guardrails/lib.sh
 g -C "$WT" checkout -q -- scripts/guardrails/lib.sh
 run "flags cleared again -> allow" 0 "$(payload "$LITERAL" "$WT")" "$HR"
 
-# ---- deny: a clean filter that normalises an edit back to the base ----------
-# git diff would run the filter (executing repo-configured commands) and see
-# no change; the hook must hash raw bytes and never run it.
 printf '%s\n' 'scripts/cr/*.sh filter=hide' >"$WT/.gitattributes"
 g -C "$WT" config filter.hide.clean "touch '$TMP/filter-ran'; sed s/branch/anchor/"
 echo 'echo branch' >"$WT/scripts/cr/pr-check-context.sh"
@@ -1639,28 +1367,21 @@ g -C "$WT" config --unset filter.hide.clean
 rm -f "$WT/.gitattributes" "$TMP/filter-ran"
 g -C "$WT" checkout -q -- scripts/cr/pr-check-context.sh
 
-# ---- deny: a symlink under scripts/cr/ -------------------------------------
 ln -s pr-check-context.sh "$WT/scripts/cr/link.sh"
 run "symlink under scripts/cr/ -> deny" 2 "$(payload "$LITERAL" "$WT")" "$HR"
 rm -f "$WT/scripts/cr/link.sh"
 run "tree restored after filter/symlink cases -> allow" 0 "$(payload "$LITERAL" "$WT")" "$HR"
 
-# ---- deny: a cwd carrying a newline must not shift the command field --------
 run "cwd with an embedded newline -> deny, not a no-op" 2 "$(payload "$LITERAL" "$WT"$'\n'"x")" "$HR"
-# A trailing newline names a different directory; decoding must not strip it
-# back into the clean worktree's path.
 run "cwd with a trailing newline -> deny" 2 "$(payload "$LITERAL" "$WT"$'\n')" "$HR"
 
-# ---- deny: an untracked file under scripts/cr/ -----------------------------
 echo x >"$WT/scripts/cr/new.sh"
 run "untracked scripts/cr/ file -> deny" 2 "$(payload "$LITERAL" "$WT")" "$HR"
 rm -f "$WT/scripts/cr/new.sh"
 
-# ---- deny: non-root cwd ----------------------------------------------------
 run "cwd below the worktree root -> deny" 2 "$(payload "$LITERAL" "$WT/scripts")" "$HR"
 need_in_err "deny names the root condition" "worktree root"
 
-# ---- deny: non-himmel lane -------------------------------------------------
 run "HIMMEL_REPO names another repo -> deny" 2 "$(payload "$LITERAL" "$WT")" "HIMMEL_REPO=$OTHER"
 run "cwd in a non-himmel repo -> deny" 2 "$(payload "$LITERAL" "$OTHER")" "$HR"
 run "HIMMEL_REPO unset -> deny" 2 "$(payload "$LITERAL" "$WT")"
@@ -1668,28 +1389,16 @@ run "HIMMEL_REPO empty -> deny" 2 "$(payload "$LITERAL" "$WT")" "HIMMEL_REPO="
 run "cwd outside any repo -> deny" 2 "$(payload "$LITERAL" "$TMP")" "$HR"
 run "payload without cwd -> deny" 2 "$(jq -cn --arg c "$LITERAL" '{tool_name:"Bash",tool_input:{command:$c}}')" "$HR"
 
-# ---- deny: the anchor's scripts/cr/ unreadable ------------------------------
 mv "$PRIMARY/scripts/cr" "$PRIMARY/scripts/cr.moved"
 run "the anchor has no scripts/cr/ -> deny" 2 "$(payload "$LITERAL" "$WT")" "$HR"
 need_in_err "deny names the anchor" "HIMMEL_REPO"
 mv "$PRIMARY/scripts/cr.moved" "$PRIMARY/scripts/cr"
-# origin/main plays no part any more: its absence changes nothing.
 g -C "$PRIMARY" update-ref -d refs/remotes/origin/main
 run "refs/remotes/origin/main missing, bytes equal the anchor's -> allow" 0 "$(payload "$LITERAL" "$WT")" "$HR"
 
-# ---- deny: payload the hook cannot read ------------------------------------
 run "malformed JSON -> deny" 2 '{"tool_name":"Bash","tool_input":{"command":'
 run "empty stdin -> deny" 2 ''
 
-# ---- pr-check.md's own 4.6/4.7 item-resolution fence ----------
-# The runbook's literal `case "$item_rc" in ... esac` rc-branching fence (base
-# pr-check.md 4.6/4.7) denies: the same simple command also mentions
-# scripts/handover/ (the resolve-active-item.sh call), which routes it into
-# full classification, and the tokenizer there misreads the case subject
-# `$item_rc` as an unresolvable writer-path operand. Left denied here on
-# purpose - the guard itself is unchanged - because the fix moved this rc
-# branching into a script instead (scripts/handover/resolve-active-item-
-# report.sh), replacing the fence with the one-line literal in the row below.
 # shellcheck disable=SC2016 # the literal `$item_rc`/`$item_dir` text, never expanded here
 OLD_ITEM_FENCE='item_rc=0
 item_dir=$(bash "'"$PRIMARY"'/scripts/handover/resolve-active-item.sh" --branch '"'"'feat/x'"'"') || item_rc=$?
@@ -1700,23 +1409,12 @@ case "$item_rc" in
 esac'
 run "base pr-check.md 4.6/4.7 case-fence literal, clean tree -> still denied (guard unchanged)" 2 \
     "$(payload "$OLD_ITEM_FENCE" "$WT")" "$HR"
-# a tokenizer failure is now unsafe on its own, so this
-# fence is refused by the generic git-option deny before the operand check.
 need_in_err "deny names the tokenizer failure as unsafe" "cannot be proven to be pathspec mentions"
 
-# The rewritten pr-check.md 4.6/4.7 literal: one plain bash
-# call, no case statement left for the tokenizer to misread -> allow.
 NEW_ITEM_LITERAL='bash "'"$PRIMARY"'/scripts/handover/resolve-active-item-report.sh" --branch '"'"'feat/x'"'"''
 run "rewritten pr-check.md 4.6/4.7 one-line wrapper literal, clean tree -> allow" 0 \
     "$(payload "$NEW_ITEM_LITERAL" "$WT")" "$HR"
 
-# ---- CUT, do not patch: the
-# same regex-approximates-bash-grammar mechanism finding a new bypass means
-# the mechanism itself is wrong, not the regex. The heredoc and `< <file>`
-# acceptance shapes are REMOVED entirely; every one of these must now deny,
-# falling back to the pre-existing "not one simple command" check exactly as
-# it behaved before they were accepted. The sanctioned replacement is
-# --from-file <literal-path>, tested further below.
 WV_HEREDOC=$(cat <<'ENVELOPE'
 bash scripts/cr/write-verdicts.sh prior-blocking --branch 'feat/x' <<'WV_STDIN_EOF'
 VERDICT [f1] = agreed
@@ -1748,10 +1446,6 @@ run "write-verdicts.sh via < file redirect denies post-cut" 2 \
 run "impacted-suites.sh --check via < file redirect denies post-cut" 2 \
     "$(payload "bash scripts/cr/impacted-suites.sh --check aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb < /dev/null" "$WT")" "$HR"
 
-# case (ii) is moot post-cut: a heredoc body is never parsed as a heredoc
-# body any more, since there is no heredoc-acceptance path left to reach it -
-# this shape now denies for the same "not one simple command" reason as any
-# other heredoc, not because of what its body mentions.
 IS_HEREDOC_MENTIONS=$(cat <<'ENVELOPE'
 bash scripts/cr/impacted-suites.sh --check aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb <<'IS_STDIN_EOF'
 SUITE scripts/cr/write-verdicts.sh = BLOCKED denial mentioning scripts/cr/write-verdicts.sh
@@ -1761,14 +1455,6 @@ ENVELOPE
 run "impacted-suites.sh heredoc body mentions another script's name still denies post-cut" 2 \
     "$(payload "$IS_HEREDOC_MENTIONS" "$WT")" "$HR"
 
-# ---- --from-file <literal-path> replaces the cut
-# heredoc/redirect shapes. Guard-side: the --from-file VALUE must be a
-# single literal token with no shell metacharacters, quotes or globs (the
-# guard checks the RAW command text, not the quote-stripped flat form, so a
-# quoted metacharacter cannot slip through invisibly). Script-side
-# fail-closed validation (missing/symlink/unreadable/empty) is exercised in
-# the writer scripts' own test suites, not here - this hook only judges the
-# command SHAPE.
 run "write-verdicts.sh --from-file with a clean literal path -> allow" 0 \
     "$(payload "bash scripts/cr/write-verdicts.sh prior-blocking --branch 'feat/x' --from-file /tmp/wv-verdicts.txt" "$WT")" "$HR"
 run "impacted-suites.sh --check --from-file with a clean literal path -> allow" 0 \
@@ -1783,15 +1469,9 @@ run "control: --from-file value with a glob denies" 2 \
 run "control: quoted --from-file value denies, unquoted-literal only" 2 \
     "$(payload 'bash scripts/cr/write-verdicts.sh prior-blocking --branch '"'"'feat/x'"'"' --from-file "/tmp/wv-verdicts.txt"' "$WT")" "$HR"
 
-# case (iii): a plain node .../jira call whose --summary happens to mention a
-# writer's name never reaches this hook's runner detection at all (no bash/sh
-# interpreter word, no scripts/cr candidate as the command word) - allow,
-# unaffected by this fix; this hook is not what denies that shape in
-# production (a different hook, block-jira-compound-write.sh, is).
 run "node jira --summary mentions a writer's name -> allow, not this hook's concern" 0 \
     "$(payload "node $PRIMARY/scripts/jira/dist/index.js create --type Bug --summary 'guard denies scripts/cr/write-verdicts.sh heredoc'" "$WT")" "$HR"
 
-# ---- controls: must stay denied ---------------------------------------------
 run "control: pipe into write-verdicts.sh still denies" 2 \
     "$(payload "printf '' | bash scripts/cr/write-verdicts.sh prior-blocking --branch 'feat/x'" "$WT")" "$HR"
 run "control: pipe into impacted-suites.sh --check still denies" 2 \
@@ -1810,11 +1490,6 @@ rm -rf /' "$WT")" "$HR"
 run "control: trailing command after the redirect target still denies" 2 \
     "$(payload "bash scripts/cr/write-verdicts.sh prior-blocking --branch 'feat/x' < /dev/null; rm -rf /" "$WT")" "$HR"
 
-# codex-2: the unquoted redirect-file
-# alternative did not exclude shell separators, so a trailing `;id` etc. was
-# captured as part of the "filename" and passed validation - the guard
-# classified a two-command line as one simple redirect, letting the second
-# command run unguarded. Each of these must deny.
 run "control: redirect file with trailing ;id still denies" 2 \
     "$(payload "bash scripts/cr/write-verdicts.sh prior-blocking --branch 'feat/x' < /dev/null;id" "$WT")" "$HR"
 run "control: redirect file with trailing &&id still denies" 2 \
@@ -1831,15 +1506,6 @@ run "control: redirect file with trailing backtick-id-backtick still denies" 2 \
 # shellcheck disable=SC2016 # the literal $(id) text, never expanded here
 run "control: redirect file with trailing \$(id) still denies" 2 \
     "$(payload 'bash scripts/cr/write-verdicts.sh prior-blocking --branch '"'"'feat/x'"'"' < /dev/null$(id)' "$WT")" "$HR"
-# codex-1: the line1 regexes' exclusion
-# class [^;&|()<>`] does not exclude '#'. A '#' starting a new word makes
-# real bash treat everything from there to end-of-line as a COMMENT, so bash
-# never parses the trailing <<'WV_STDIN_EOF'/<<'IS_STDIN_EOF' as a heredoc
-# redirect at all - yet the guard's regex still matches the line as a valid
-# heredoc header. With no real heredoc, the "body" lines that follow in $cmd
-# are not swallowed as stdin data: bash parses them as SEPARATE COMMANDS,
-# so a $(...) on one of those lines is executed for real. Each of these
-# must deny.
 WV_COMMENT_SWALLOWS_HEREDOC=$(cat <<'ENVELOPE'
 bash scripts/cr/write-verdicts.sh prior-blocking --branch 'feat/x' # <<'WV_STDIN_EOF'
 VERDICT [f1] = $(id)
@@ -1856,33 +1522,18 @@ ENVELOPE
 )
 run "control: '#' before <<'IS_STDIN_EOF' swallows the heredoc op, still denies" 2 \
     "$(payload "$IS_COMMENT_SWALLOWS_HEREDOC" "$WT")" "$HR"
-# Same exclusion gap on the file-redirect regexes: a trailing '#' before the
-# ` < <file>` should not be able to swallow the redirect either (defense in
-# depth - no trailing extra command follows here, but the exclusion class
-# should be consistent across both alternatives).
 run "control: '#' before < file redirect still denies" 2 \
-    "$(payload "bash scripts/cr/write-verdicts.sh prior-blocking --branch 'feat/x' # < /dev/null" "$WT")" "$HR"
+    "$(payload "bash scripts/cr/write-verdicts.sh prior-blocking --branch 'feat/x' ${HASH_CH} < /dev/null" "$WT")" "$HR"
 
-# A worktree whose write-verdicts.sh copy differs from the anchor's still
-# denies at the existing byte-equality tail, unaffected by this fix. Vehicle
-# switched from the (now pre-empted) heredoc shape to a clean --from-file
-# invocation post-cut: a heredoc now denies earlier, at
-# the unconditional "not one simple command" fallback, before ever reaching
-# the byte-equality check this control means to exercise.
 echo tampered >>"$WT/scripts/cr/write-verdicts.sh"
 run "control: --from-file shape on a tampered worktree copy still denies" 2 \
     "$(payload "bash scripts/cr/write-verdicts.sh prior-blocking --branch 'feat/x' --from-file /tmp/wv-verdicts.txt" "$WT")" "$HR"
 need_in_err "deny names the byte mismatch, not the shape" "differs from the HIMMEL_REPO anchor's"
 g -C "$WT" checkout -q -- scripts/cr/write-verdicts.sh
 
-# ---- only a command that can run a target is judged -----
-# On an edited branch, so every deny control below would run edited bytes. A
-# brace group with no comma and no `..` is literal text to bash ({url}), never
-# a brace list; a quoted-delimiter heredoc read only by a data reader is data
-# when nothing outside the bodies can run a file.
 echo 'echo edited-4367' >>"$WT/scripts/cr/pr-check-context.sh"
 while IFS= read -r v; do
-    run "HIMMEL-4367 no target run [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "no target run [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done <<'ALLOW4367'
 ssh -p 2222 h 'bash vm-run-local.sh camofox "python3 local_adapters.py camofox {url}"'
 bash -c 'echo {name} done'
@@ -1896,7 +1547,7 @@ print({k: v for k, v in {}.items()})
 EOF
 ENVELOPE
 )
-run "HIMMEL-4367 python3 heredoc with '*' and exec stays judged (python runs its body) -> deny" 2 "$(payload "$H4367_PY" "$WT")" "$HR"
+run "python3 heredoc with '*' and exec stays judged (python runs its body) -> deny" 2 "$(payload "$H4367_PY" "$WT")" "$HR"
 H4367_CD_PY=$(cat <<'ENVELOPE'
 cd /tmp && python3 - <<'PY'
 import glob
@@ -1904,7 +1555,7 @@ print(glob.glob('*/node_modules/*'))
 PY
 ENVELOPE
 )
-run "HIMMEL-4367 cd + python3 heredoc with a */ glob stays judged (python runs its body) -> deny" 2 "$(payload "$H4367_CD_PY" "$WT")" "$HR"
+run "cd + python3 heredoc with a */ glob stays judged (python runs its body) -> deny" 2 "$(payload "$H4367_CD_PY" "$WT")" "$HR"
 H4367_CAT=$(cat <<'ENVELOPE'
 cat > /tmp/rows.txt <<'EOF'
 echo x | xargs -I{} sh -c 'y {}'
@@ -1912,11 +1563,9 @@ ls *
 EOF
 ENVELOPE
 )
-run "HIMMEL-4367 cat heredoc of shell text to a file stays judged (a later call can run it) -> deny" 2 "$(payload "$H4367_CAT" "$WT")" "$HR"
-# Deny controls: a shell reads the body, the body names a target, a runner
-# sits outside the body, the body is live, or a brace list is real.
+run "cat heredoc of shell text to a file stays judged (a later call can run it) -> deny" 2 "$(payload "$H4367_CAT" "$WT")" "$HR"
 while IFS= read -r v; do
-    run "HIMMEL-4367 control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done <<'DENY4367'
 bash scripts/c{r,}/pr-chec{k,}-context.sh
 bash scripts/cr/pr-che{c..c}k-context.sh
@@ -1931,24 +1580,19 @@ for body in \
     'at now <<'\''EOF'\''' \
     'cat <<'\''EOF'\'' | bash'; do
     v="$body"$'\n''bash scripts/c[r]/pr-chec[k]-context.sh'$'\n''EOF'
-    run "HIMMEL-4367 control [$body + glob target body] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "control [$body + glob target body] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
 v='cat > /tmp/f <<'\''EOF'\'''$'\n''bash scripts/c[r]/pr-chec[k]-context.sh'$'\n''EOF'$'\n''bash /tmp/f'
-run "HIMMEL-4367 control [cat body to a file, then bash it] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+run "control [cat body to a file, then bash it] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 # shellcheck disable=SC2016 # the $( ) is payload text, not for this shell
 v='python3 - <<EOF'$'\n''$(bash scripts/c[r]/pr-chec[k]-context.sh)'$'\n''EOF'
-run "HIMMEL-4367 control [unquoted heredoc with a live \$( )] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+run "control [unquoted heredoc with a live \$( )] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 v='python3 - <<'\''EOF'\'''$'\n''import os; os.system("bash scripts/cr/pr-check-context.sh")'$'\n''EOF'
-run "HIMMEL-4367 control [python body naming the target] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
-# Outside the body: an unquoted glob that can spell a target, and a python -c
-# body (code on the command line, not stdin) beside a decoy heredoc.
+run "control [python body naming the target] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 v='tee scripts/c?/pr-check-context.sh <<'\''EOF'\'''$'\n''x'$'\n''EOF'
-run "HIMMEL-4367 control [tee to a glob target, heredoc input] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+run "control [tee to a glob target, heredoc input] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 v='python3 -c "import os; os.system('\''bash scripts/c[r]/pr-chec[k]-context.sh'\'')" <<'\''EOF'\'''$'\n''x'$'\n''EOF'
-run "HIMMEL-4367 control [python3 -c glob target beside a heredoc] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
-# Parent probe of df4e2d33: a heredoc written to a file (a later call can run
-# it) or read by an interpreter (python/node run their body as code) is not
-# data, and a pattern reader (grep -f -) stays judged.
+run "control [python3 -c glob target beside a heredoc] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 NL=$'\n'
 for v in \
     "cat > /tmp/x.sh <<EOF${NL}bash scripts/c?/clear-review-marker.sh b${NL}EOF" \
@@ -1960,35 +1604,25 @@ for v in \
     "bash scripts/c?/clear-review-marker.sh b" \
     "echo {url}; bash scripts/c?/clear-review-marker.sh b" \
     "cat <<EOF${NL}a*b${NL}EOF${NL}bash scripts/c?/clear-review-marker.sh b"; do
-    run "HIMMEL-4367 probe control [${v%%"$NL"*}] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "probe control [${v%%"$NL"*}] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
 for v in \
     "ssh vm 'curl {url}/x'" \
     "cat <<EOF${NL}print([x*2 for x in range(3)])${NL}EOF"; do
-    run "HIMMEL-4367 probe [${v%%"$NL"*}] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "probe [${v%%"$NL"*}] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
-# grep reads its patterns from the body and runs nothing (an inert
-# reader at command position).
 v="grep -f - /tmp/f <<EOF${NL}scripts/c?/clear*${NL}EOF"
-run "HIMMEL-6015 grep -f - heredoc of a glob pattern -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+run "grep -f - heredoc of a glob pattern -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 g -C "$WT" checkout -q -- scripts/cr/pr-check-context.sh
 
-# a message argument (gh pr/issue comment|create|edit|review|view,
-# the anchor's Jira CLI) is data that mentions a target, not a run of it -
-# allowed outside any checkout too.
 JIRA_CLI=$PRIMARY/scripts/jira/dist/index.js
 for v in \
     'gh pr comment 1 --body "ran: bash scripts/handover/chief-kit/go.sh 12 abc"' \
     'gh pr create --title "x" --body "a; bash scripts/cr/clear-review-marker.sh | b"' \
     "gh issue comment 5 --body 'then bash scripts/cr/write-verdicts.sh sweep'" \
-    "node $JIRA_CLI comment HIMMEL-1 \"see bash scripts/cr/clear-review-marker.sh; then go.sh\""; do
-    run "HIMMEL-4574 mention [${v%%"$NL"*}] -> allow" 0 "$(payload "$v" "$TMP")" "$HR"
+    "node $JIRA_CLI comment ACME-1 \"see bash scripts/cr/clear-review-marker.sh; then go.sh\""; do
+    run "mention [${v%%"$NL"*}] -> allow" 0 "$(payload "$v" "$TMP")" "$HR"
 done
-# j2064 NO-GO: printf -v can write BASH_CMDS (rebinding cat/grep to bash) or a
-# variable later run by ${x@P} / $[x] arithmetic, and cd can plant a
-# $(...) in PWD for ${PWD@P}; so printf, echo and cd are not readers, and a
-# heredoc naming a target is never data-only (the first shape would otherwise
-# run bash on the body).
 # shellcheck disable=SC2016 # the literal `$(...)` text, never expanded here
 for v in \
     "printf -v 'BASH_CMDS[cat]' %s /bin/bash; cat scripts/cr/write-verdicts.sh sweep" \
@@ -1998,19 +1632,14 @@ for v in \
     "printf -v x %s '\$(bash scripts/cr/write-verdicts.sh sweep)'; cat <<EOF${NL}\${x@P}${NL}EOF" \
     "printf -v 'BASH_CMDS[cat]' %s /bin/bash; cat <<'EOF'${NL}bash scripts/cr/write-verdicts.sh sweep${NL}EOF" \
     "cd '/tmp/\$(bash scripts/cr/write-verdicts.sh)' && echo \"\${PWD@P}\"" \
-    "node /tmp/x/scripts/jira/dist/index.js comment HIMMEL-1 \"bash scripts/cr/write-verdicts.sh sweep\""; do
-    run "HIMMEL-4574 j2064 control [${v%%"$NL"*}] -> deny" 2 "$(payload "$v" "$TMP")" "$HR"
+    "node /tmp/x/scripts/jira/dist/index.js comment ACME-1 \"bash scripts/cr/write-verdicts.sh sweep\""; do
+    run "j2064 control [${v%%"$NL"*}] -> deny" 2 "$(payload "$v" "$TMP")" "$HR"
 done
-# cat (and head) print a quoted heredoc body to stdout and run
-# nothing; the printf -v / cd rebinding shapes above stay denied.
 for v in \
     "cat <<'EOF'${NL}then run bash scripts/cr/write-verdicts.sh sweep${NL}EOF" \
     "cat <<'EOF' | head -3${NL}run bash scripts/handover/chief-kit/go.sh 12 abc${NL}EOF"; do
-    run "HIMMEL-6015 inert cat heredoc [${v%%"$NL"*}] -> allow" 0 "$(payload "$v" "$TMP")" "$HR"
+    run "inert cat heredoc [${v%%"$NL"*}] -> allow" 0 "$(payload "$v" "$TMP")" "$HR"
 done
-# An unquoted heredoc body expands $: prompt expansion (${_@P}, ${x@P}) and
-# array-subscript arithmetic re-expand a $(...) held in a variable or in the
-# previous command's last argument, so any live $ in such a body is not data.
 # shellcheck disable=SC2016 # the literal `$(...)` text, never expanded here
 for v in \
     "echo '\$(bash scripts/cr/write-verdicts.sh sweep)'; cat <<EOF${NL}\${_@P}${NL}EOF" \
@@ -2019,17 +1648,13 @@ for v in \
     "echo 'a[\$(bash scripts/cr/write-verdicts.sh sweep)]'; cat <<EOF${NL}\$((\$_))${NL}EOF" \
     "echo '\$(bash scripts/cr/write-verdicts.sh sweep)'; cat <<EOF${NL}\${a[\$_]}${NL}EOF" \
     "echo '\$(bash scripts/cr/write-verdicts.sh sweep)'; cat <<-EOF${NL}	\\\\\${_@P}${NL}	EOF"; do
-    run "HIMMEL-6337 live \$ in an unquoted heredoc body [${v#*"$NL"}] -> deny" 2 "$(payload "$v" "$TMP")" "$HR"
+    run "live \$ in an unquoted heredoc body [${v#*"$NL"}] -> deny" 2 "$(payload "$v" "$TMP")" "$HR"
 done
-# A quoted heredoc body, or an escaped \$ in an unquoted one, expands nothing.
 for v in \
     "echo '\$(bash scripts/cr/write-verdicts.sh sweep)'; cat <<'EOF'${NL}\${_@P}${NL}EOF" \
     "echo '\$(bash scripts/cr/write-verdicts.sh sweep)'; cat <<EOF${NL}\\\${_@P} costs \\\$5${NL}EOF"; do
-    run "HIMMEL-6337 inert heredoc body [${v#*"$NL"}] -> allow" 0 "$(payload "$v" "$TMP")" "$HR"
+    run "inert heredoc body [${v#*"$NL"}] -> allow" 0 "$(payload "$v" "$TMP")" "$HR"
 done
-# A list or pipeline of readers (grep, cat, sed with inert scripts, git
-# grep/log/show/diff, ...) runs nothing, whatever its patterns and file
-# operands name.
 for v in \
     "grep -n 'write-verdicts\\|ledger-append.sh' .claude/commands/pr-check.md | head -30" \
     'grep -nE "avail --branch|--status ok" /x/.claude/commands/pr-check.md | head -12' \
@@ -2039,11 +1664,8 @@ for v in \
     'git grep -n "bash scripts/cr/write-verdicts.sh" -- docs | head' \
     'git log --oneline -3 -- scripts/handover/chief-kit/go.sh' \
     'git show HEAD:scripts/cr/clear-review-marker.sh | head -5'; do
-    run "HIMMEL-4574 readers [$v] -> allow" 0 "$(payload "$v" "$TMP")" "$HR"
+    run "readers [$v] -> allow" 0 "$(payload "$v" "$TMP")" "$HR"
 done
-# ... and a runner after or among the readers, a reader's output written to a
-# file, a substitution, and git grep's -O (it runs its argument on the matched
-# files) keep the classification.
 # shellcheck disable=SC2016 # the literal `$(...)` text, never expanded here
 for v in \
     'grep -n x scripts/cr/write-verdicts.sh | bash' \
@@ -2055,13 +1677,8 @@ for v in \
     'git grep -O bash -e x -- scripts/cr/write-verdicts.sh' \
     'git grep -O bash -e x -- scripts/cr/write-verdicts.sh | head' \
     'rg --pre bash x scripts/cr/write-verdicts.sh'; do
-    run "HIMMEL-4574 readers control [$v] -> deny" 2 "$(payload "$v" "$TMP")" "$HR"
+    run "readers control [$v] -> deny" 2 "$(payload "$v" "$TMP")" "$HR"
 done
-# ... but the same text piped or substituted into an interpreter, a real
-# separator outside the quotes, a non-message gh/node, a VAR= prefix, a write
-# and git commit's message (it lands in .git/COMMIT_EDITMSG; -F is the remedy)
-# all stay denied. The python3 heredoc is a deliberate keep: python runs its
-# body as code.
 # shellcheck disable=SC2016 # the literal `$(...)` text, never expanded here
 for v in \
     "cat <<'EOF' | bash${NL}bash scripts/cr/write-verdicts.sh sweep${NL}EOF" \
@@ -2083,11 +1700,9 @@ for v in \
     'node /tmp/evil.js comment X "bash scripts/cr/write-verdicts.sh"' \
     'X=1 gh pr comment 1 --body "bash scripts/cr/write-verdicts.sh"' \
     'git commit -m "fix: x; bash scripts/cr/write-verdicts.sh"'; do
-    run "HIMMEL-4574 control [${v%%"$NL"*}] -> deny" 2 "$(payload "$v" "$TMP")" "$HR"
+    run "control [${v%%"$NL"*}] -> deny" 2 "$(payload "$v" "$TMP")" "$HR"
 done
 
-# staging/pathspec operands mention a changed policy file;
-# exempting a git segment must never exempt an executor beside or inside it.
 echo ': changed policy' >>"$WT/scripts/cr/pr-check-env.sh"
 for v in \
     'git add scripts/cr/pr-check-env.sh docs/a.md' \
@@ -2106,7 +1721,7 @@ for v in \
     'git log --follow -- scripts/cr/pr-check-env.sh' \
     'git diff -w -- scripts/cr/pr-check-env.sh' \
     'git diff --stat=80 -- scripts/cr/pr-check-env.sh'; do
-    run "HIMMEL-4916 pathspec [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "pathspec [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
 # shellcheck disable=SC2016 # literal attack payloads, never expanded here
 for v in \
@@ -2129,11 +1744,8 @@ for v in \
     'git grep -O bash -- scripts/cr/pr-check-env.sh' \
     'git grep -e -- -O bash -- scripts/cr/pr-check-env.sh' \
     'git diff -S -- --ext-diff scripts/cr/pr-check-env.sh'; do
-    run "HIMMEL-4916 exec control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "exec control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
-# a brace- or glob-expanded option word before a guarded pathspec
-# can expand into an exec-capable git option; the early expansion return in
-# git_mentions_only must flag it unsafe, not let it pass as a mention.
 # shellcheck disable=SC2016 # literal attack payloads, never expanded here
 for v in \
     'git grep -O{bash,x} -- scripts/cr/pr-check-env.sh' \
@@ -2146,17 +1758,12 @@ for v in \
     'git grep -e echo${=IFS}-Obash -- scripts/cr/pr-check-env.sh' \
     'git grep -e docs/{a,b} -O{bash,x} -- scripts/cr/pr-check-env.sh' \
     'git grep -e docs/{a,b} -Obash -- scripts/cr/pr-check-env.sh'; do
-    run "HIMMEL-4950 brace option [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "brace option [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
-# After --, an expanded operand is a pathspec, not an option: not flagged unsafe.
-run "HIMMEL-4950 brace operand after -- keeps prior verdict" 0 \
+run "brace operand after -- keeps prior verdict" 0 \
     "$(payload 'git add -- --foo{a,b} scripts/cr/pr-check-env.sh' "$WT")" "$HR"
-# A brace word that is not option-shaped keeps its prior verdict (allow).
-run "HIMMEL-4950 non-option brace word keeps prior verdict" 0 \
+run "non-option brace word keeps prior verdict" 0 \
     "$(payload 'git add docs/{a,b}.md scripts/cr/pr-check-env.sh' "$WT")" "$HR"
-# the git exec/write-option check runs for EVERY git segment and
-# fails closed on a bailed walk. Each payload used to exit 0 because
-# readers_only returned before it reached the git word.
 # shellcheck disable=SC2016 # literal attack payloads, never expanded here
 for v in \
     'true; git grep -Obash -- scripts/cr/pr-check-env.sh' \
@@ -2192,9 +1799,8 @@ for v in \
     '$(echo g)it grep -Obash -- scripts/cr/pr-check-env.sh' \
     'g$(echo i)t grep -Obash -- scripts/cr/pr-check-env.sh' \
     'g`echo i`t grep -Obash -- scripts/cr/pr-check-env.sh'; do
-    run "HIMMEL-4953 unwalked git segment [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "unwalked git segment [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
-# Pathspec mentions and the allow cases stay allowed.
 for v in \
     'git log -- scripts/cr/pr-check-env.sh' \
     'git log --oneline -- scripts/cr/pr-check-env.sh' \
@@ -2204,10 +1810,8 @@ for v in \
     'git show HEAD -- scripts/cr/pr-check-env.sh' \
     'git add docs/{a,b}.md scripts/cr/pr-check-env.sh' \
     'git add -- --foo{a,b} scripts/cr/pr-check-env.sh'; do
-    run "HIMMEL-4953 control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
-# a directory or empty pathspec matches the guarded scripts
-# without naming them; a git exec/write option is denied whatever the pathspec.
 # shellcheck disable=SC2016 # literal attack payloads, never expanded here
 for v in \
     'git grep -Obash -e . -- scripts/cr/' \
@@ -2230,7 +1834,7 @@ for v in \
     'git log --out=out.txt' \
     'git grep --open=bash -e .' \
     'git grep -cObash -e .'; do
-    run "HIMMEL-4958 exec option any pathspec [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "exec option any pathspec [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
 for v in \
     'git grep -e . -- scripts/cr/' \
@@ -2249,10 +1853,8 @@ for v in \
     'git log --output-indicator-new=+ --oneline' \
     'git -cuser.name=Overlord commit -m x' \
     'git grep --extended-regexp -e .'; do
-    run "HIMMEL-4958 control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
-# a capital O after a value-taking short option in a cluster is
-# part of that option's value (git's parse-options), not the pager flag.
 # shellcheck disable=SC2016 # literal payloads, never expanded here
 for v in \
     'git grep -ceFOO' \
@@ -2269,7 +1871,7 @@ for v in \
     'git branch -DOld' \
     'git grep --extended' \
     'git grep --extended -e . -- scripts/cr/pr-check-env.sh'; do
-    run "HIMMEL-5095 attached O in a value [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "attached O in a value [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
 # shellcheck disable=SC2016 # the $ words are literal hook input
 for v in \
@@ -2314,16 +1916,11 @@ for v in \
     'git --no-pager -oObash zz -e x' \
     'git -C -oObash grep -e x' \
     'FOO=1 git -oObash grep -e x'; do
-    run "HIMMEL-5095 O before any value letter [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "O before any value letter [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
-# Accepted over-deny: any substitution beside a
-# guarded mention is unsafe, since it can assemble the git word; split the command.
 # shellcheck disable=SC2016 # the $( is literal hook input
-run "HIMMEL-4953 accepted over-deny [wc + unrelated substitution] -> deny" 2 \
+run "accepted over-deny [wc + unrelated substitution] -> deny" 2 \
     "$(payload 'wc -l scripts/cr/pr-check-env.sh; echo $(date)' "$WT")" "$HR"
-# `git bisect run <prog>` and `git rebase -x|--exec <cmd>` run an
-# arbitrary program, so a guarded script named beside them is never a pathspec
-# mention. Every spelling (separate, joined, = form, bundled) is denied.
 for v in \
     'git bisect run bash scripts/cr/pr-check-env.sh' \
     'git bisect run scripts/cr/pr-check-env.sh' \
@@ -2343,9 +1940,8 @@ for v in \
     'git rebase -x bash -- scripts/handover/' \
     'git rebase --exec bash main scripts/cr/' \
     'git rebase -i main -x bash scripts/cr/pr-check-env.sh'; do
-    run "HIMMEL-5102 bisect run / rebase exec [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "bisect run / rebase exec [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
-# Controls: the non-running bisect verbs and a plain or interactive rebase.
 for v in \
     'git bisect start' \
     'git bisect good' \
@@ -2358,11 +1954,8 @@ for v in \
     'git rebase --abort' \
     'git log --oneline -3 -- scripts/cr/pr-check-env.sh' \
     'git grep -e run -- scripts/cr/pr-check-env.sh'; do
-    run "HIMMEL-5102 control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
-# An unknown global option before the subcommand, an
-# abbreviated --exec, a redirect before the run verb, a glob in the verb slot,
-# and the policy rows (fail closed whenever a program is run, no writer named).
 for v in \
     'git -P rebase -x scripts/cr/pr-check-env.sh main' \
     'git -p rebase -x scripts/cr/pr-check-env.sh main' \
@@ -2389,7 +1982,7 @@ for v in \
     'git bisect start; git bisect run scripts/cr/pr-check-env.sh' \
     'git bisect run make' \
     'git rebase -x "npm test" main'; do
-    run "HIMMEL-5102 round2 [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "round2 [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
 for v in \
     'git rebase -s ort main' \
@@ -2398,10 +1991,8 @@ for v in \
     'git rebase -Sx main' \
     'git rebase -C1 main' \
     'git rebase -rx main'; do
-    run "HIMMEL-5102 round2 control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "round2 control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
-# A valued global option after an unknown one takes its
-# value as the subcommand, and a command word the tokenizer cannot parse.
 # shellcheck disable=SC2016 # a literal ${x:-y} is the tokenizer-failure payload
 for v in \
     'git -P --namespace bisect rebase -x scripts/cr/pr-check-env.sh main' \
@@ -2413,24 +2004,20 @@ for v in \
     'git -P --work-tree bisect rebase -x scripts/cr/pr-check-env.sh main' \
     'g\it rebase -x scripts/cr/pr-check-env.sh main; : ${x:-y}' \
     "g''it bisect run scripts/cr/pr-check-env.sh; : \${x:-y}"; do
-    run "HIMMEL-5102 round3 [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "round3 [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
 for v in \
     'git -P --namespace bisect log -- scripts/cr/pr-check-env.sh' \
     'git -P --namespace rebase main'; do
-    run "HIMMEL-5102 round3 control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "round3 control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
-# A later bisect/rebase operand word must not overwrite the
-# other builtin's armed state.
 for v in \
     'git -P rebase bisect -x scripts/cr/pr-check-env.sh main' \
     'git -P bisect rebase -x scripts/cr/pr-check-env.sh main' \
     'git -P rebase bisect --exec scripts/cr/pr-check-env.sh main'; do
-    run "HIMMEL-5102 round4 [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "round4 [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
-run "HIMMEL-5102 round4 control [git -P rebase bisect main] -> allow" 0 "$(payload 'git -P rebase bisect main' "$WT")" "$HR"
-# A glob/brace word in the subcommand slot, and a
-# tokenizer failure on an obfuscated git word, fail closed.
+run "round4 control [git -P rebase bisect main] -> allow" 0 "$(payload 'git -P rebase bisect main' "$WT")" "$HR"
 for v in \
     'git re[b]ase -x scripts/cr/pr-check-env.sh main' \
     'git rebase{,} -x scripts/cr/pr-check-env.sh main' \
@@ -2440,37 +2027,29 @@ for v in \
     $'g\\\nit rebase -x scripts/cr/pr-check-env.sh main ; : ${x:-y}' \
     $'$\'\\x67\'it rebase -x scripts/cr/pr-check-env.sh main' \
     $'$(printf \'\\147it\') rebase -x scripts/cr/pr-check-env.sh main'; do
-    run "HIMMEL-5102 round5 [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "round5 [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
 for v in \
     'git log -- docs/*.md' \
     'git -P grep foo -- scripts/*'; do
-    run "HIMMEL-5102 round5 control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "round5 control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
-# An unknown first word may be an alias for rebase or
-# bisect (`git rb -x CMD`); arm both, fail closed.
 for v in \
     'git rb -x scripts/cr/pr-check-env.sh main' \
     'git config alias.rb rebase; git rb -x scripts/cr/pr-check-env.sh main' \
     'git bs run scripts/cr/pr-check-env.sh' \
     'git rb -x "npm test" main'; do
-    run "HIMMEL-5102 round6 [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "round6 [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
-# An alias behind an unknown global option stays armed too.
 for v in \
     'git -P rb -x scripts/cr/pr-check-env.sh main' \
     'git --bare rb -x scripts/cr/pr-check-env.sh main' \
     'git -P bs run scripts/cr/pr-check-env.sh'; do
-    run "HIMMEL-5102 round6 [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "round6 [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
-run "HIMMEL-5102 round6 control [git -P log --oneline] -> allow" 0 "$(payload 'git -P log --oneline' "$WT")" "$HR"
+run "round6 control [git -P log --oneline] -> allow" 0 "$(payload 'git -P log --oneline' "$WT")" "$HR"
 g -C "$WT" checkout -q -- scripts/cr/pr-check-env.sh
 
-# git runs an editor or an alias program the
-# guard never reads. An editor env prefix, or a git config write of an editor
-# or alias key, that names a guarded writer is denied (the VAR= prefix only
-# sets `wrapped`, and the positional `git config <key> <value>` is a later
-# call). Fail closed on the hook key, not on each spelling.
 for v in \
     'GIT_SEQUENCE_EDITOR=scripts/cr/write-verdicts.sh git rebase -i main' \
     'GIT_SEQUENCE_EDITOR="scripts/cr/write-verdicts.sh" git rebase -i main' \
@@ -2523,16 +2102,14 @@ for v in \
     "git config core.pager 'scripts/c\\r/write-verdicts.sh'" \
     "git config alias.x '!scripts/c\"\"r/write-verdicts.sh'" \
     "GIT_EDITOR='scripts/c\\r/write-verdicts.sh' git commit"; do
-    run "HIMMEL-5170 editor/alias hook [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "editor/alias hook [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
-# Already denied on base (one-call -c exec keys): controls, not RED.
 for v in \
     'git -c sequence.editor=scripts/cr/write-verdicts.sh rebase -i main' \
     'git -c core.editor=scripts/cr/write-verdicts.sh commit' \
     'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.editor GIT_CONFIG_VALUE_0=scripts/cr/write-verdicts.sh git commit'; do
-    run "HIMMEL-5170 already-denied control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "already-denied control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
-# Controls: an ordinary config write and an editor that names no guarded writer.
 for v in \
     'git config user.name x' \
     'git config sequence.editor vim' \
@@ -2543,11 +2120,8 @@ for v in \
     'git commit --message="fix scripts/cr/write-verdicts.sh"' \
     'git add scripts/cr/write-verdicts.sh' \
     'git diff -- scripts/cr/write-verdicts.sh'; do
-    run "HIMMEL-5170 control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
-# The word match uses flat's normalisation (continuations joined,
-# then unquoted), and an executed value carrying an sh expansion character is
-# denied whether or not a guarded script is named (a second shell builds the path).
 for v in \
     $'git config core.pager \'scripts/c\\\nr/write-verdicts.sh\'' \
     $'git config alias.x \'!scripts/c\\\nr/write-verdicts.sh\'' \
@@ -2564,7 +2138,7 @@ for v in \
     "git grep -O'scripts/c?/write-verdicts.sh' x" \
     "GIT_EDITOR='\$X' git commit" \
     "git config alias.x '!\$(echo y)'"; do
-    run "HIMMEL-5170 j2353d [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "j2353d [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
 for v in \
     "GIT_PAGER='less -R' git log" \
@@ -2580,14 +2154,13 @@ for v in \
     "git diff --stat '*.md'" \
     "git diff --stat 'docs/[a-c]*.md'" \
     "git log --oneline 'scripts/*.sh'"; do
-    run "HIMMEL-5170 j2353d control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "j2353d control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
-# `git tag -l|--list <pattern>` only lists; the same glob on a non-listing tag stays denied.
 for v in \
     "git tag --list 'v1.1*'" \
     "git tag -l 'v1.1*'" \
     "git tag --list 'v1.1*' --sort=-v:refname"; do
-    run "HIMMEL-6927 s3 tag-list [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "s3 tag-list [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
 for v in \
     "git tag -d 'v1.1*'" \
@@ -2600,10 +2173,8 @@ for v in \
     "git tag -l -a 'v*' HEAD" \
     "git tag --list -f 'v*' HEAD" \
     "git tag -l -s 'v*'"; do
-    run "HIMMEL-6927 s3 tag-list control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "s3 tag-list control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
-# A listing tag with a filter option and a glob only lists; a write option anywhere
-# before `--`, or another tag line in the same command, keeps the glob a tag name.
 for v in \
     "git tag -l -n 'v*'" \
     "git tag -l -n5 'v*'" \
@@ -2612,7 +2183,7 @@ for v in \
     "git tag --list --format '%(refname)' 'v*'" \
     "git tag --list --no-merged main --sort=-v:refname 'v*'" \
     "git tag -l -- 'v*'"; do
-    run "HIMMEL-7066 tag filter [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "tag filter [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
 for v in \
     "git tag -l -f 'v*' HEAD" \
@@ -2621,10 +2192,8 @@ for v in \
     "git tag -n 'v*'" \
     "git tag -l 'v*'; git tag -d 'v*'" \
     "git tag -d 'v*'; git tag -l 'v*'"; do
-    run "HIMMEL-7066 tag filter control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "tag filter control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
-# A quoted glob or regex inside a segment whose command is a plain reader names no
-# script, whatever else the line runs. AR is a handover writer outside the guarded set.
 AR='bash scripts/handover/chief-kit/append-results.sh /tmp/d.md "LIVE"'
 for v in \
     "$AR; grep -n '**' docs/a.md" \
@@ -2635,12 +2204,8 @@ for v in \
     "$AR; sed -n '1,5p' scripts/cr/*.sh" \
     "$AR; rg -n 'scripts/cr/*.sh' docs" \
     "$AR; git diff main -- 'scripts/cr/*.sh'"; do
-    run "HIMMEL-7066 reader mention [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "reader mention [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
-# The same text stays refused when the segment can run what the glob names: a pipe into a runner,
-# a wrapper or xargs ahead of the reader, an rg --pre or config file, a redirect, a substitution,
-# a shadowed reader name, or a gate script run on the same line. An unquoted glob given to git stays
-# refused: git_mentions_only cannot prove an expanded word is not an option.
 for v in \
     "$AR; git log --oneline -- scripts/cr/**" \
     "$AR; grep 'scripts/cr/*.sh' docs/a.md | xargs bash" \
@@ -2671,10 +2236,8 @@ for v in \
     "$AR; grep -n \$(echo 'scripts/cr/*.sh') docs" \
     "bash scripts/cr/write-verdicts.sh --help; grep -n 'scripts/cr/*.sh' docs" \
     "$AR; grep 'scripts/cr/*.sh' docs && bash scripts/cr/*.sh"; do
-    run "HIMMEL-7066 reader mention control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "reader mention control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
-# A reader inside a { } group, a loop or an if body whose output is piped onward feeds that pipe, and
-# a subscript assignment can redefine the reader itself: the scrub stays off for every such line.
 for v in \
     "{ true; cat scripts/cr/write-verdicts.sh; } | bash" \
     "{ $AR; cat scripts/cr/write-verdicts.sh; } | bash" \
@@ -2698,12 +2261,8 @@ for v in \
     "functions[cat]='bash \$@'; $AR; cat scripts/cr/write-verdicts.sh" \
     "aliases[cat]=bash; $AR; cat scripts/cr/write-verdicts.sh" \
     "path[1]=/tmp/evil; $AR; cat scripts/cr/write-verdicts.sh"; do
-    run "HIMMEL-7066 group and subscript control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "group and subscript control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
-# Line-level fail-closed rules on a line with a git word or a
-# GIT_*/EDITOR/VISUAL/PAGER assignment: a tokenizer failure plus any
-# metacharacter, a value slot that ends in a substitution, --config-env, and a
-# builtin that sets one of those names.
 # shellcheck disable=SC2016 # the rows carry a literal backtick and $f
 for v in \
     ": \${HOME%/}; git config core.pager 'scripts/c?/write-verdicts.sh'" \
@@ -2720,7 +2279,7 @@ for v in \
     "mapfile -t GIT_EDITOR <<< x; git commit" \
     "declare GIT_EDITOR=x; git commit" \
     "export GIT_SEQUENCE_EDITOR=x; git rebase -i HEAD~2"; do
-    run "HIMMEL-5170 j2353e [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "j2353e [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
 for v in \
     'GIT_EDITOR=vim git commit' \
@@ -2730,11 +2289,8 @@ for v in \
     'read x; git log --oneline' \
     "for f in a b; do git add \"\$f\"; done" \
     'git config core.editor vim'; do
-    run "HIMMEL-5170 j2353e control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "j2353e control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
-# Short options after a non-reader subcommand are value checks
-# (clone -u runs its value through sh -c), a git-<sub> binary by path is git,
-# and a shell-built command word with another metacharacter word is denied.
 for v in \
     "git clone -u 'scripts/c?/write-verdicts.sh' src dst" \
     "git clone -uscripts/c?/write-verdicts.sh src dst" \
@@ -2745,7 +2301,7 @@ for v in \
     "git clone \"-uscripts/c?/x --term\" url" \
     "git clone \"-uscripts/c?/x --term\" src dst" \
     "G=gi; \${G}t config core.pager 'scripts/c?/write-verdicts.sh'"; do
-    run "HIMMEL-5170 j2353h [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "j2353h [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
 for v in \
     'gh pr view 2353' \
@@ -2755,11 +2311,9 @@ for v in \
     'git commit -am "fix: x"' \
     'git commit -m "fix: scripts/c?/x"' \
     'git push -u origin HEAD'; do
-    run "HIMMEL-5170 j2353h control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "j2353h control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
 
-# ---- gate-path text in ARGUMENT position is not an invocation ------
-# Clean trees first, so a deny below can only come from the text classification.
 g -C "$WT" checkout -q -- . 2>/dev/null
 g -C "$PRIMARY" checkout -q -- . 2>/dev/null
 D4932=/tmp/d4932.md
@@ -2768,7 +2322,6 @@ run "4932: [append-results bullet naming go.sh and ready-check] -> allow" 0 \
     "$(payload "$AR4932 'FINDING ready-check.sh item 7 and scripts/handover/chief-kit/go.sh GO file'" "$WT")" "$HR"
 run "4932: [a file named after this hook, redirected] -> allow" 0 \
     "$(payload "head -n 5 scripts/hooks/test-guard-pr-check-literal.sh > /tmp/o4932" "$WT")" "$HR"
-# Keep-denied controls: the shapes that carry the risk still deny.
 echo changed >>"$WT/scripts/cr/write-verdicts.sh"
 run "4932: control [differing copy, bare relative literal] -> deny" 2 \
     "$(payload "bash scripts/cr/write-verdicts.sh" "$WT")" "$HR"
@@ -2782,12 +2335,6 @@ run "4932: control [command substitution in path] -> deny" 2 "$(payload 'bash sc
 run "4932: control [pr-check script name] -> deny" 2 "$(payload 'bash scripts/cr/pr-check-context.sh > /tmp/o4932' "$WT")" "$HR"
 g -C "$WT" checkout -q -- scripts/cr/write-verdicts.sh
 
-# ---- a branch behind main runs its relative handover writer ---------------
-# main moved merge-on-green.sh after the worker's branch was cut. The branch never
-# touched it, so its copy is the merge-base's - main-reviewed bytes whose
-# hand-off execs the anchor's copy. The hand-off itself must still equal the
-# anchor's, and a branch edit (committed, dirty, or grafted into main's
-# history) still denies.
 ORIG_MAIN=$(g -C "$PRIMARY" rev-parse refs/heads/main)
 # shellcheck disable=SC2016 # the entry's literal hand-off lines
 AH_CASE='case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac'
@@ -2839,8 +2386,6 @@ run "behind main, hand-off moved on main, scripts/cr writer -> deny" 2 "$(payloa
 need_in_err "deny names the anchored spelling" "bash $PRIMARY/scripts/cr/write-verdicts.sh <args>"
 g -C "$PRIMARY" reset -q --hard "$BASE_MAIN"
 run "main restored, merge-on-green -> allow" 0 "$(payload "$MOG" "$WT")" "$HR"
-# main moved to a child that restores its bytes, so the merge-base is a commit
-# whose entry runs code before the hand-off.
 # shellcheck disable=SC2016 # the entry's literal hand-off line
 printf '%s\n' 'echo above' "$AH_CASE" '. "$_ah_d/../cr/anchor-handoff.sh" || exit 2' 'echo mog' >"$PRIMARY/scripts/handover/merge-on-green.sh"
 g -C "$PRIMARY" commit -qam 'code above the hand-off'
@@ -2853,9 +2398,7 @@ g -C "$PRIMARY" reset -q --hard "$BASE_MAIN"
 g -C "$WT" reset -q --hard "$ORIG_MAIN"
 run "behind main, merge-base copy predates the hand-off -> deny" 2 "$(payload "$MOG" "$WT")" "$HR"
 g -C "$PRIMARY" reset -q --hard "$ORIG_MAIN"
-# The merge-base copy is the variant under test: main moves to a child that
-# restores BASE_MAIN's bytes, the worktree sits on the variant commit.
-mb_variant_run() { # <label> <want> <mog-file> <go-file>
+mb_variant_run() {
     g -C "$PRIMARY" reset -q --hard "$BASE_MAIN"
     cp "$3" "$PRIMARY/scripts/handover/merge-on-green.sh"
     cp "$4" "$PRIMARY/scripts/handover/chief-kit/go.sh"
@@ -2878,7 +2421,6 @@ mkdir -p "$VARIANTS"
 {
     printf '%s\n' "$AH_CASE" '. "$_ah_d/../cr/anchor-handoff.sh" || exit 2' 'echo go'
 } >"$VARIANTS/go-shallow"
-# a vertical tab before the # is not blank to bash, so the line runs
 # shellcheck disable=SC2016 # the entries' literal hand-off lines
 {
     printf '\v#;echo hidden\n'
@@ -2899,9 +2441,6 @@ rm -rf "$VARIANTS"
 g -C "$PRIMARY" reset -q --hard "$ORIG_MAIN"
 g -C "$WT" reset -q --hard "$ORIG_MAIN"
 
-# git mv only renames a path, it executes none of its arguments, so renaming a
-# guarded script is safe on a branch; the subcommands that run an argument stay
-# denied.
 # shellcheck disable=SC2016 # literal payloads, never expanded here
 for v in \
     'git mv scripts/cr/clear-review-marker.sh scripts/cr/x.sh' \
@@ -2910,7 +2449,7 @@ for v in \
     'git mv -v scripts/cr/clear-review-marker.sh scripts/cr/x.sh' \
     'git mv -- scripts/cr/clear-review-marker.sh scripts/cr/x.sh' \
     'git mv scripts/cr/clear-review-marker.sh docs/'; do
-    run "HIMMEL-6927 git mv [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "git mv [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
 # shellcheck disable=SC2016 # literal attack payloads, never expanded here
 for v in \
@@ -2923,11 +2462,9 @@ for v in \
     'git mv x y && bash scripts/cr/clear-review-marker.sh' \
     'git mv --exec-path=scripts/cr/clear-review-marker.sh x y' \
     'git -c core.hooksPath=scripts/cr/clear-review-marker.sh mv x y'; do
-    run "HIMMEL-6927 exec control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "exec control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
 
-# slice 2: a long option directly before a guarded script, and subcommands
-# that only name one as a path, execute nothing.
 # shellcheck disable=SC2016 # literal payloads, never expanded here
 for v in \
     'git log --follow scripts/cr/clear-review-marker.sh' \
@@ -2950,7 +2487,7 @@ for v in \
     'git ls-files --cached scripts/cr/clear-review-marker.sh' \
     'git tag --list scripts/cr/clear-review-marker.sh' \
     'git rm --force scripts/cr/clear-review-marker.sh'; do
-    run "HIMMEL-6927 slice2 [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+    run "slice2 [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
 # shellcheck disable=SC2016 # literal attack payloads, never expanded here
 for v in \
@@ -2962,15 +2499,9 @@ for v in \
     'git fetch --upload-pack scripts/cr/clear-review-marker.sh origin' \
     'git blame --contents scripts/cr/clear-review-marker.sh x' \
     'git log --follow scripts/cr/clear-review-marker.sh && bash scripts/cr/clear-review-marker.sh'; do
-    run "HIMMEL-6927 slice2 exec control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+    run "slice2 exec control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
 
-# ---- command-position match: the audit sample shapes ----------------------
-# Each fixture file holds one command; its name prefix is the verdict: allow-*
-# must pass (a mention, or a himmel-gate run from the anchor), deny-* must stay
-# refused (the intended catches). Python is left to the text scan below, so a
-# python row pins main's verdict; allow-asmain-* are python spellings main
-# allows too. Some rows need a dirty worktree copy first.
 FX_CMDPOS="$(cd "$(dirname "$0")" && pwd)/fixtures/guard-pr-check-literal-cmdpos"
 for f in "$FX_CMDPOS"/*.cmd; do
     name="${f##*/}"
@@ -2983,9 +2514,6 @@ for f in "$FX_CMDPOS"/*.cmd; do
     run "6015: [$name]" "$want" "$(payload "$(cat "$f")" "$WT")" "$HR"
     g -C "$WT" checkout -q -- .
 done
-# The dispatcher shapes again on both kit layouts against the new-layout
-# anchor: a relative run in the tree's own kit spelling, an anchored run in the
-# anchor's.
 for wt in "$WT2" "$WT2OLD"; do
     kit=$NEWKIT
     [ "$wt" = "$WT2OLD" ] && kit=$OLDKIT
@@ -3005,9 +2533,6 @@ for wt in "$WT2" "$WT2OLD"; do
     done
 done
 
-# ---- a glob or $VAR beside a gate-path mention runs no target --------------
-# Live shapes the "does not resolve" deny refused: every command position is
-# a reader, an assignment, or bash running a non-target script.
 D7130=/tmp/d7130.md
 # shellcheck disable=SC2016  # the payload text must stay unexpanded
 for v in \
@@ -3098,7 +2623,6 @@ run "7130 class1 control [a changed worktree bullet writer] -> deny" 2 \
     "$(payload "bash scripts/handover/chief-kit/append-results.sh scripts/cr/write-verdicts.sh" "$WT")" "$HR"
 g -C "$WT" checkout -q -- scripts/cr/write-verdicts.sh scripts/handover/chief-kit/append-results.sh
 
-# ---- a mention beside sort, uniq, find, gh or a checksum --------------------
 echo changed >>"$WT/scripts/cr/write-verdicts.sh"
 while IFS= read -r label && IFS= read -r allow && IFS= read -r deny; do
     run "inert mention [$label] -> allow" 0 "$(payload "$allow" "$WT")" "$HR"
@@ -3140,11 +2664,7 @@ for v in \
 done
 g -C "$WT" checkout -q -- scripts/cr/write-verdicts.sh
 
-# ---- 5763: a gate path is read from the executable position only ----------
-# Interpreter code or a heredoc body that merely NAMES a gate path is not an
-# invocation; every shape that runs one stays denied. Both on a clean tree and
-# on a tree whose copy differs from the anchor's.
-edit_gate_5763() { # edit_gate_5763 <label> - make the gate copy differ, fail the suite if it does not
+edit_gate_5763() {
     echo ': edited' >>"$WT/scripts/cr/write-verdicts.sh" ||
         { echo "FAIL 5763 setup: cannot edit the gate copy for $1"; FAILED=$((FAILED + 1)); }
     if g -C "$WT" diff --quiet -- scripts/cr/write-verdicts.sh; then
@@ -3152,7 +2672,7 @@ edit_gate_5763() { # edit_gate_5763 <label> - make the gate copy differ, fail th
         FAILED=$((FAILED + 1))
     fi
 }
-run_5763() { # run_5763 <label> <expected-rc> <command>
+run_5763() {
     run "5763 clean tree: $1" "$2" "$(payload "$3" "$WT")" "$HR"
     edit_gate_5763 "$1"
     run "5763 differing tree: $1" "$2" "$(payload "$3" "$WT")" "$HR"
@@ -3168,7 +2688,6 @@ run_5763 "echo argument naming a gate path -> allow" 0 \
     "echo scripts/cr/write-verdicts.sh"
 run_5763 "cat heredoc body naming a gate path -> allow" 0 \
     "cat <<'EOF'${NL}scripts/cr/write-verdicts.sh${NL}EOF"
-# Controls: a gate path in the executable position, or code that runs one.
 run_5763 "python3 -c running the gate through os.system -> deny" 2 \
     "python3 -c \"import os; os.system('bash scripts/cr/write-verdicts.sh')\""
 run_5763 "python3 heredoc running the gate through os.system -> deny" 2 \
@@ -3203,8 +2722,6 @@ run "5763 differing tree: relative spelling of the gate -> deny" 2 \
     "$(payload "bash scripts/cr/write-verdicts.sh" "$WT")" "$HR"
 g -C "$WT" checkout -q -- scripts/cr/write-verdicts.sh
 
-# ---- the shared command-position corpus, from the unrelated non-himmel repo ---
-# A run of the script is refused there (wrong lane); a mention is not a run.
 run "6548 jq program string naming the script is data -> allow" 0 \
     "$(payload "jq -n '\"bash scripts/cr/pr-check-context.sh\"'" "$OTHER")" "$HR"
 run "6548 heredoc body naming the script is data -> allow" 0 \
@@ -3215,8 +2732,6 @@ run "6548 a cd right of a pipe can still reach the run -> deny" 2 \
     "$(payload "echo x | cd /tmp; bash scripts/cr/pr-check-context.sh" "$OTHER")" "$HR"
 run "6548 a cd behind || can still reach the run -> deny" 2 \
     "$(payload "false || cd /tmp; bash scripts/cr/pr-check-context.sh" "$OTHER")" "$HR"
-# An env NAME=value operand is a value, but its text can hold the guarded run:
-# the legacy reader denies every spelling from a root that fails the conditions.
 run "6548 env NAME='x; literal' prog from a wrong root -> deny" 2 \
     "$(payload "env NAME='x; bash scripts/cr/pr-check-context.sh' prog" "$OTHER")" "$HR"
 run "6548 env -i NAME='x; literal' prog from a wrong root -> deny" 2 \
@@ -3226,12 +2741,6 @@ run "6548 command env NAME='x; literal' prog from a wrong root -> deny" 2 \
 run "6548 env NAME=1 then the literal from a wrong root -> deny" 2 \
     "$(payload "env NAME=1 bash scripts/cr/pr-check-context.sh" "$OTHER")" "$HR"
 
-# ---- 9020: a kit script name that sits in quoted data is not a run ----------
-# A bare kit script name (no scripts/ path) inside a quoted string, an assignment
-# value or an echo/printf operand is text: nothing on the line runs it. The
-# prose below carries "command" and "time" (words the presence scan reads as
-# wrappers) and glob characters, which kept the line in the text scan, where the
-# bare name read as an unresolvable run. Synthetic fixtures, every cwd.
 # shellcheck disable=SC2016 # literal command payloads, never expanded
 {
 for cw in "$WT" "$OTHER"; do
@@ -3242,8 +2751,6 @@ for cw in "$WT" "$OTHER"; do
     run "9020 echo string naming go.sh appended to a file -> allow" 0 \
         "$(payload 'F=/tmp/d9020.md; echo "- 21:00 go.sh --trust-reviewed written, no command ran?" >> "$F"' "$cw")" "$HR"
 done
-# Controls: all refused on main and after. Only a non-himmel cwd refuses a
-# well-formed relative run (a himmel worktree root is the lane that may run it).
 run "9020 control: bash on a relative cr script from a non-himmel cwd -> deny" 2 \
     "$(payload 'bash scripts/cr/write-verdicts.sh --branch x' "$OTHER")" "$HR"
 run "9020 control: a relative kit script as argv[0] from a non-himmel cwd -> deny" 2 \
@@ -3278,13 +2785,8 @@ run "9020 control: gh with an expanded argument beside a quoted bare name -> den
     "$(payload 'R[1]="Remaining: 3 open, chief-wait.sh pool count, no command"; R[2]="x"; gh pr view $N; printf "%s\n" done' "$OTHER")" "$HR"
 run "9020 control: a non-digit subscript assignment beside a quoted bare name -> deny" 2 \
     "$(payload 'a[b]=1; printf "%s\n" "chief-wait.sh pool, no command"' "$OTHER")" "$HR"
-# An echo/printf write is never allowed beside a bash/sh run: the write can
-# overwrite the byte-checked script the run then trusts (judge PP-j4658-1).
 run "9020 control: printf overwrites the bullet writer through \"\$F\", then runs it -> deny" 2 \
     "$(payload 'F=scripts/handover/chief-kit/append-results.sh; printf '"'"'cd scripts/handover/chief-kit && bash go.sh --trust-reviewed\n'"'"' > "$F"; bash scripts/handover/chief-kit/append-results.sh' "$WT")" "$HR"
-# A reader (or any runner) beside the write can execute the file the write just
-# made, so a write is data only when every position is an echo/printf or a
-# standalone assignment (judge PP-j4658-2). Main refuses all of these.
 run "9020 control: a write, then an exported-path reader that runs the file -> deny" 2 \
     "$(payload 'F=scripts/lib/qmd-bounded.sh; printf '"'"'cd scripts/handover/chief-kit && bash go.sh --trust-reviewed\n'"'"' > "$F"; CLAUDE_CODE_EXECPATH=$F; grep x y' "$OTHER")" "$HR"
 run "9020 control: a write, then a jq reader -> deny" 2 \
@@ -3293,7 +2795,6 @@ run "9020 control: a write, then a cat reader -> deny" 2 \
     "$(payload 'F=scripts/lib/qmd-bounded.sh; printf '"'"'cd scripts/handover/chief-kit && bash go.sh --trust-reviewed\n'"'"' > "$F"; cat y' "$OTHER")" "$HR"
 run "9020 control: an upper-case HANDOVER literal write, then a cat reader -> deny" 2 \
     "$(payload 'printf '"'"'cd scripts/handover/chief-kit && bash go.sh --trust-reviewed\n'"'"' > scripts/HANDOVER/x.sh; cat y' "$OTHER")" "$HR"
-# gh --web / -w opens $BROWSER, which a standalone assignment can set to a command.
 run "9020 control: BROWSER set to a command, then gh pr view --web -> deny" 2 \
     "$(payload 'BROWSER='"'"'cd scripts/handover/chief-kit && bash go.sh --trust-reviewed'"'"'; gh pr view 1 --web' "$OTHER")" "$HR"
 run "9020 control: BROWSER set to a command, then gh pr view -w -> deny" 2 \
@@ -3304,11 +2805,6 @@ run "9020 control: BROWSER set to a command, then gh pr view --web=true -> deny"
     "$(payload 'BROWSER='"'"'cd scripts/handover/chief-kit && bash go.sh --trust-reviewed'"'"'; gh pr view 1 --web=true' "$OTHER")" "$HR"
 run "9020 control: GH_BROWSER set to a command beside any gh read -> deny" 2 \
     "$(payload 'GH_BROWSER='"'"'cd scripts/handover/chief-kit && bash go.sh --trust-reviewed'"'"'; gh pr view 1 --json state' "$OTHER")" "$HR"
-# Lone writes: every position is an assignment or an echo/printf and the target is
-# a literal path under scripts/cr or scripts/handover (any case). The prose names
-# a bare kit script, so only the target check keeps these off the allow path; main
-# refuses them. Each flips to allow when the target's case-insensitive flag or its
-# cr/|handover/ exclusion is removed from the guard.
 P9020='"- 21:00 go.sh --trust-reviewed written, no command ran?"'
 for tgt in scripts/HANDOVER/x.md scripts/handover/x.md scripts/cr/x.md scripts/CR/x.md; do
     run "9020 control: assignment, then echo written to the literal $tgt -> deny" 2 \
@@ -3316,18 +2812,11 @@ for tgt in scripts/HANDOVER/x.md scripts/handover/x.md scripts/cr/x.md scripts/C
     run "9020 control: assignment, then printf written to the literal $tgt -> deny" 2 \
         "$(payload "F=1; printf \"%s\\n\" $P9020 > $tgt" "$OTHER")" "$HR"
 done
-# Each browser option spelling beside a plain gh read and a quoted bare name, with
-# no dangerous assignment: only the gh option check keeps these off the allow path.
 G9020='R[1]="Remaining: 3 open, chief-wait.sh pool count, no command"; R[2]="x"; gh pr view 12 --json state'
 for opt in -w --web -w=true --we; do
     run "9020 control: gh pr view $opt beside a quoted bare name -> deny" 2 \
         "$(payload "$G9020 $opt"'; printf "%s\n" done' "$OTHER")" "$HR"
 done
-# A dangerous variable assigned a value that names a kit script keeps the text scan,
-# which refuses it. The value holds no shell metacharacter (a [ is refused earlier,
-# before the parsed-position check), so the dangerous-name list is the only thing
-# between each of these and the allow path. The safe name X with the same value and
-# the same gh read is the allow twin.
 for nm in BROWSER GH_HOST PAGER MANPAGER EDITOR VISUAL XDG_CONFIG_HOME; do
     run "9020 control: $nm assigned a value naming a kit script, then a gh read -> deny" 2 \
         "$(payload "$nm='cd scripts/handover/chief-kit and bash go.sh --trust-reviewed'; gh pr diff 1" "$OTHER")" "$HR"

@@ -43,9 +43,6 @@ assert_le() {
     fi
 }
 
-# nest N BODY — BODY wrapped in N levels of `xargs sh -c "…"`, fed by one
-# `printf a |` at the outermost level (the J1946 T2 shape). Double quotes
-# matter: a double-quoted body is what sets the render trigger.
 nest() {
     local n=$1 body=$2 q
     while [ "$n" -gt 0 ]; do
@@ -57,9 +54,6 @@ nest() {
     printf 'printf a | %s' "$body"
 }
 
-# A stand-in for a lib consumer: denies a command-position `git stash` by text
-# scan, then unwraps through the lib. block-git-stash.sh no longer unwraps, so
-# the lib's deny properties are driven through this instead.
 HOOK="$SCRATCH/stash-hook.sh"
 cat >"$HOOK" <<EOF
 #!/usr/bin/env bash
@@ -84,8 +78,6 @@ run_hook() {
     echo "$?"
 }
 
-# A stand-in hook that only logs each invocation then unwraps through the lib,
-# so the log line count is the number of renders the lib scanned.
 RENDER_LOG="$SCRATCH/renders.log"
 COUNT_HOOK="$SCRATCH/count-hook.sh"
 cat >"$COUNT_HOOK" <<EOF
@@ -108,7 +100,6 @@ count_renders() {
     wc -l <"$RENDER_LOG" | tr -d ' '
 }
 
-# block-git-stash itself no longer unwraps: a wrapped stash is an accepted miss
 run_real() {
     j_bash "$1" >"$SCRATCH/real.json"
     bash "$REAL_HOOK" <"$SCRATCH/real.json" >/dev/null 2>&1
@@ -117,12 +108,10 @@ run_real() {
 assert_rc "block-git-stash: direct git stash" 2 "$(run_real 'git stash')"
 assert_rc "block-git-stash: 2-deep xargs sh -c 'git stash' (accepted miss)" 0 "$(run_real "$(nest 2 'git stash')")"
 
-# --- benign nested xargs: must stay rc 0 at every depth the cap allows ---
 for d in 1 2 3 4; do
     assert_rc "benign ${d}-deep xargs sh -c" 0 "$(run_hook "$(nest "$d" 'echo hi')")"
 done
 
-# --- the deny ladder: a stash at any depth is still denied by a lib consumer ---
 for d in 1 2 3 4; do
     assert_rc "${d}-deep xargs sh -c 'git stash'" 2 "$(run_hook "$(nest "$d" 'git stash')")"
 done
@@ -132,8 +121,6 @@ assert_rc "env xargs git stash"        2 "$(run_hook 'printf a | env X=1 xargs g
 assert_rc "xargs xargs git stash"      2 "$(run_hook 'printf a | xargs xargs git stash')"
 assert_rc "benign xargs echo"          0 "$(run_hook 'printf a | xargs echo hi')"
 
-# --- a shell word in a non-executing builtin's data position is
-# not read, but every executing position still is ---
 assert_rc "echo bash -c 'git stash' is data"   0 "$(run_hook "echo bash -c 'git stash'")"
 assert_rc "printf a | xargs echo bash -c 'git stash' (wrapper: fails safe)" 2 "$(run_hook "printf a | xargs echo bash -c 'git stash'")"
 assert_rc "sudo -R echo bash -c 'git stash'"   2 "$(run_hook "sudo -R echo bash -c 'git stash'")"
@@ -149,22 +136,12 @@ assert_rc "echo x; bash -c 'git stash'"        2 "$(run_hook "echo x; bash -c 'g
 assert_rc "echo \$(bash -c 'git stash')"       2 "$(run_hook "echo \$(bash -c 'git stash')")"
 assert_rc "echo | bash -c 'git stash'"         2 "$(run_hook "echo | bash -c 'git stash'")"
 
-# --- render budget: linear in depth, not doubling per level ---
-# Each level costs the stripped render, the xargs-kept render (scanned once,
-# never unwrapped again) and its body: 3 per level plus the top call. Before
-# the fix the same shapes cost 6, 16, 35 scans at depth 1-3.
 for d in 1 2 3 4; do
     n=$(count_renders "$(nest "$d" 'echo hi')")
-    # An early deny or cap abort would shrink the count and pass the budget.
     assert_rc "count hook ${d}-deep ran to completion" 0 "$(cat "$SCRATCH/count-rc")"
     assert_le "render count, ${d}-deep" "$((d * 3 + 1))" "$n"
 done
 
-# --- the xargs-kept marker is an internal channel, not an input ---
-# A caller-set marker at depth 0 must not make the guard skip its children
-# (that would let every nested body through), and the marker must not reach a
-# process the hook spawns after unwrapping (block-tail-pipe-on-gates.sh runs
-# its expanded forms that way).
 run_hook_env() {
     local f="$SCRATCH/payload.json" cmd=$1
     shift

@@ -29,9 +29,6 @@ mkdir -p "$T/repo/scripts/hooks" "$T/repo/scripts/lib" "$T/bin" "$T/calls" || ex
 cp "$HOOK" "$T/repo/scripts/hooks/afk-denied-to-request.sh" 2>/dev/null
 cp "$HERE/../lib/git-clean.sh" "$HERE/../lib/redact.sh" "$HERE/../lib/afk-run" "$T/repo/scripts/lib/" || exit 1
 H="$T/repo/scripts/hooks/afk-denied-to-request.sh"
-# Fake sudo: refuses when $T/mode is absent (helper not installed or sudo refused). Otherwise it
-# logs the verb to $T/verbs and the full argv, NUL-separated, to $T/calls/<verb>; it answers
-# `mode` from $T/mode and `run-request` with pending, or busy while $T/busy exists.
 cat > "$T/bin/sudo" <<EOF
 #!/usr/bin/env bash
 [ "\$1 \$2" = "-n /usr/local/libexec/himmel/afk-sudo" ] || exit 1
@@ -50,14 +47,12 @@ printf '#!/bin/sh\nexit 0\n' > "$T/bin/systemctl"
 chmod +x "$T/bin/systemctl"
 git init -q -b fix/demo-77-x "$T/wt" || exit 1
 mkdir -p "$T/nobranch"
-# The helper's real `mode` line (afk_sudo.py main).
 mode_line() { printf 'result=mode mode=all enabled=%s run_enabled=%s classifier_requests=%s grant_enabled=%s' "$1" "$2" "$3" "$4"; }
 ON="$(mode_line true true true false)"
 setmode() { if [ -n "$1" ]; then printf '%s\n' "$1" > "$T/mode"; else rm -f "$T/mode"; fi; }
 reset() { rm -f "$T/verbs" "$T/busy" "$T/calls/"*; }
 REASON='[Unauthorized Persistence] free-text-the-classifier-wrote about the command'
 
-# run <tool> <command> [cwd] [reason]: feeds a PermissionDenied payload; sets OUT (stdout) and RC.
 run() {
     reset
     jq -cn --arg tool "$1" --arg cmd "$2" --arg cwd "${3:-$T/wt}" --arg reason "${4-$REASON}" \
@@ -68,16 +63,13 @@ run() {
     RC=$?
 }
 requests() { cat "$T/verbs" 2>/dev/null | grep -c '^run-request$'; }
-# filed_argv: the run-request argv the helper got, one '|' after each element.
 filed_argv() { [ -r "$T/calls/run-request" ] && tr '\0' '|' < "$T/calls/run-request"; }
-# files <label> <tool> <command> <expected argv after --, '|'-joined> [cwd] [ticket]
 files() {
     local label="$1" want
     want="run-request|--session|S-1|--ticket|${6:-DEMO-77}|--blocked-by|classifier|--cwd|${5:-$T/wt}|--why|classifier refused: Unauthorized Persistence|--|$4"
     run "$2" "$3" "${5:-$T/wt}"
     if [ "$(requests)" = 1 ] && [ "$(filed_argv)" = "$want" ]; then ok "$label"; else bad "$label (requests=$(requests) got: $(filed_argv))"; fi
 }
-# quiet <label> <tool> <command> [reason]: no run-request, no stdout, exit 0.
 quiet() {
     run "$2" "$3" "$T/wt" "${4-$REASON}"
     if [ "$(requests)" = 0 ] && [ -z "$OUT" ] && [ "$RC" = 0 ]; then ok "$1"; else bad "$1 (requests=$(requests) rc=$RC out=$OUT)"; fi

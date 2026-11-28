@@ -41,9 +41,6 @@ git -C "$MAIN" branch -q feat/x
 WT="$FIX/wt"
 git -C "$MAIN" worktree add -q "$WT" feat/x
 
-# Fake, PATH-shadowing git that fails ONLY on `status`, delegating every
-# other subcommand (rev-parse, etc. — needed by primary_checkout_root) to
-# the real binary resolved above.
 FAKEBIN="$FIX/fakebin"
 mkdir -p "$FAKEBIN"
 cat > "$FAKEBIN/git" <<EOF
@@ -57,7 +54,6 @@ exec "$REAL_GIT" "\$@"
 EOF
 chmod +x "$FAKEBIN/git"
 
-# Now go hermetic.
 export HOME="$FIX/home"
 mkdir -p "$HOME"
 export GIT_CONFIG_NOSYSTEM=1
@@ -69,41 +65,17 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
-# RED-control contract: scratch space for the stderr captures
-# red_control_run writes, under the fixture root — never /tmp directly.
-# Consumed by the sourced red-control.sh below (shellcheck cannot follow
-# that indirection).
 # shellcheck disable=SC2034
 RED_CONTROL_TMPDIR="$FIX"
 # shellcheck source=../lib/red-control.sh
 # shellcheck disable=SC1091
 . "$HOOKS_DIR/../lib/red-control.sh"
 
-# Mutants live under a scratch tree that mirrors scripts/hooks + scripts/
-# guardrails (not a flat dir): detect-dirty-primary.sh resolves
-# scripts/guardrails/lib.sh RELATIVE TO ITS OWN LOCATION
-# ("$SCRIPT_DIR/../guardrails/lib.sh"), so a mutant copied anywhere else
-# fails that source (`|| exit 0`) and every control would silently exit 0
-# for BOTH the mutant and the correct run — a vacuous "genuinely-not-red"
-# that has nothing to do with the mutation itself.
 MUTANTS="$FIX/mutant-tree/scripts/hooks"
 mkdir -p "$MUTANTS" "$FIX/mutant-tree/scripts/guardrails" "$FIX/mutant-tree/scripts/lib"
 cp "$HOOKS_DIR/../guardrails/lib.sh" "$FIX/mutant-tree/scripts/guardrails/lib.sh"
-# The hook also sources scripts/lib/prim.sh (atomic_write) the same way.
 cp "$HOOKS_DIR/../lib/prim.sh" "$FIX/mutant-tree/scripts/lib/prim.sh"
 
-# _mutate_line SRC DST OLD_LINE NEW_LINE -- byte-exact single-line swap into a
-# scratch copy. Never mutates SRC in place. Fails (rc=1, DST not usable) when
-# OLD_LINE is not found verbatim, so a control cannot silently degrade into
-# testing an unmutated copy of the real script if the source drifts.
-#
-# Pure bash, deliberately NOT awk -v: awk's -v assignment C-unescapes its
-# value (\n -> a real newline, \t -> tab, ...), so a target line containing a
-# literal two-character `\n` (e.g. printf '%s\n' inside detect-dirty-
-# primary.sh) silently never compares equal to $0 and the mutation looks
-# like it "did not apply" for a reason that has nothing to do with the file
-# having drifted. `read -r` + `[ = ]` do a byte-exact comparison with no
-# escape processing at all.
 _mutate_line() {
     local src="$1" dst="$2" old="$3" new="$4" line found=0
     : > "$dst"
@@ -118,11 +90,6 @@ _mutate_line() {
     [ "$found" -eq 1 ]
 }
 
-# _get_line FILE PATTERN -- print the SOLE line of FILE containing PATTERN
-# (fixed-string match), or nothing + rc=1 if it is missing or ambiguous. Used
-# to capture an exact OLD_LINE for _mutate_line straight from the real
-# script, rather than hand-transcribing it (and risking a byte that silently
-# fails to match).
 _get_line() {
     local f="$1" pat="$2" n
     n="$(grep -Fc -- "$pat" "$f" 2>/dev/null)"
@@ -135,12 +102,12 @@ reset_main() {
     git -C "$MAIN" clean -qfd -- . >/dev/null 2>&1 || true
 }
 
-record_baseline() {  # record_baseline <session_id> <project_dir>
+record_baseline() {
     printf '{"session_id":"%s"}' "$1" | \
         env CLAUDE_PROJECT_DIR="$2" HIMMEL_PRIMARY_BASELINE_DIR="$BASE_DIR" bash "$RECORD"
 }
 
-run_detect() {  # run_detect <session_id> <project_dir> [ENV=val ...]
+run_detect() {
     local sid="$1" proj="$2"; shift 2
     printf '{"session_id":"%s","tool_name":"Bash","tool_input":{"command":"true"}}' "$sid" | \
         env CLAUDE_PROJECT_DIR="$proj" HIMMEL_PRIMARY_BASELINE_DIR="$BASE_DIR" "$@" bash "$DETECT"
@@ -215,7 +182,7 @@ else
     bad "status-fail case: rc=$rc6 out=[$out6] marker_present=$([ -f "$MARKER" ] && echo yes || echo no)"
 fi
 
-echo "== row (HIMMEL-2590): dirty -> clean -> re-dirty on the SAME file is reported the SECOND time =="
+echo "== row: dirty -> clean -> re-dirty on the SAME file is reported the SECOND time =="
 reset_main
 SID=sess-redirty
 record_baseline "$SID" "$MAIN" >/dev/null
@@ -259,19 +226,12 @@ else
 fi
 reset_main
 
-echo "== row (codex-8, HIMMEL-2526): comm must run under LC_ALL=C too, not the session locale =="
+echo "== row (codex-8): comm must run under LC_ALL=C too, not the session locale =="
 if ! locale -a 2>/dev/null | grep -qi '^en_US\.utf8$'; then
     echo "  SKIP comm-locale row: en_US.utf8 locale not installed on this station"
 else
     reset_main
     SID=sess-comm-locale
-    # apple.txt / Zebra.txt: case-mixed names whose relative order FLIPS
-    # between the C locale (ASCII: uppercase before lowercase, so
-    # "Zebra.txt" < "apple.txt") and a real installed locale like en_US.utf8
-    # (dictionary order: base letter decides first, case-insensitively, so
-    # "apple.txt" < "Zebra.txt") — exactly the disagreement codex-8 reports.
-    # Both `sort` calls are already forced to LC_ALL=C; only `comm` itself was
-    # left on the session locale.
     printf 'apple\n' > "$MAIN/apple.txt"
     printf 'zebra\n' > "$MAIN/Zebra.txt"
     git -C "$MAIN" add apple.txt Zebra.txt
@@ -289,14 +249,7 @@ else
     reset_main
 fi
 
-echo "== row (codex-6, HIMMEL-2526 CR round 3): the rewrite temp file must be created INSIDE out_dir, not \${TMPDIR:-/tmp}, so the rename is same-filesystem =="
-# \`mv\` is only atomic WITHIN one filesystem; \${TMPDIR:-/tmp} and \$HOME can
-# be (and on this station ARE: /tmp is tmpfs, \$HOME is btrfs) different
-# filesystems, in which case \`mv\` silently falls back to copy+unlink and a
-# concurrent reader could see a partial file — the exact guarantee the code
-# comment claims. Verified by intercepting mktemp's TEMPLATE argument via a
-# PATH-shadowing shim, mirroring test-record-primary-baseline.sh's codex-9
-# row rather than inventing a second technique.
+echo "== row (codex-6 CR round 3): the rewrite temp file must be created INSIDE out_dir, not \${TMPDIR:-/tmp}, so the rename is same-filesystem =="
 reset_main
 SID=sess-tmp-locality
 record_baseline "$SID" "$MAIN" >/dev/null
@@ -331,8 +284,6 @@ SID=sess-ctrl-reported-once
 record_baseline "$SID" "$MAIN" >/dev/null
 printf 'A dirtied for control 1\n' > "$MAIN/a.txt"
 
-# Single-quoted and deliberate (SC2016): the pattern must stay literal so it
-# matches the real script's source text byte-for-byte.
 # shellcheck disable=SC2016
 old1="$(_get_line "$DETECT" 'atomic_write "$baseline_file"')"
 if [ -z "$old1" ]; then
@@ -342,9 +293,6 @@ else
     if ! _mutate_line "$DETECT" "$mutant" "$old1" "        true"; then
         bad "RED control 1 (reported-once) setup: mutation did not apply"
     else
-        # First call against the mutant advances state exactly as the real
-        # script would (nothing has diverged yet on the FIRST report) --
-        # setup, not the assertion under test.
         printf '{"session_id":"%s","tool_name":"Bash","tool_input":{"command":"true"}}' "$SID" | \
             env CLAUDE_PROJECT_DIR="$MAIN" HIMMEL_PRIMARY_BASELINE_DIR="$BASE_DIR" bash "$mutant" >/dev/null 2>&1
 
@@ -365,10 +313,6 @@ printf 'rc=%s names=%s' "\$rc" "\$names"
 PROBE
         chmod +x "$probe"
 
-        # Second call, no further change -- THIS is the assertion: the
-        # correct script rewrote its baseline after the first report and is
-        # now silent; the mutant, having dropped that rewrite, reports the
-        # SAME file again.
         red_control_run -- bash "$probe"
         if red_control_assert \
             --label "reported-once" \
@@ -391,9 +335,6 @@ old2="$(_get_line "$DETECT" 'baseline_out" | LC_ALL=C sort')"
 if [ -z "$old2" ]; then
     bad "RED control 2 (baseline-aware) setup: exact target line not found in $DETECT — script drifted, control cannot run"
 else
-    # Remove ONLY the "$baseline_out" token, turning the baseline side of the
-    # comm(1) diff into an always-empty source -- everything currently dirty
-    # then reads as "new", regardless of the recorded baseline.
     new2="${old2/\$baseline_out/}"
     mutant="$MUTANTS/detect-ignore-baseline.sh"
     if ! _mutate_line "$DETECT" "$mutant" "$old2" "$new2"; then
@@ -432,8 +373,6 @@ echo "== RED CONTROL 3 (status-failure never interpreted): a failed git status r
 SID=sess-ctrl-status-fail
 record_baseline "$SID" "$MAIN" >/dev/null
 
-# Single-quoted and deliberate (SC2016): the pattern must stay literal so it
-# matches the real script's source text byte-for-byte.
 # shellcheck disable=SC2016
 old3="$(_get_line "$DETECT" 'if [ "$rc" -ne 0 ]; then')"
 if [ -z "$old3" ]; then
@@ -456,13 +395,6 @@ printf 'rc=%s marker=%s stderr_empty=%s' "\$rc" "\$marker" "\$([ -z "\$out" ] &&
 PROBE
         chmod +x "$probe"
 
-        # Both the real script and this mutant exit 0 with no stderr here --
-        # a failed git status is silent EITHER way. The only observable
-        # difference a mutant that "reads failure as clean and continues"
-        # produces is that it never reaches the branch that writes the
-        # once-per-session failure marker. An inequality on rc or on stdout
-        # alone would NOT catch this mutation -- which is exactly why this
-        # control asserts on the marker file's presence instead.
         red_control_run -- bash "$probe"
         if red_control_assert \
             --label "status-failure-never-interpreted" \

@@ -20,7 +20,6 @@ assert_rc() {
     fi
 }
 
-# run_hook <args...> — runs from $TMP, stdout+stderr to $TMP/out, prints rc.
 run_hook() {
     (cd "$TMP" && bash "$HOOK" "$@" >"$TMP/out" 2>&1 </dev/null)
     echo "$?"
@@ -42,43 +41,33 @@ assert_out() {
     fi
 }
 
-# T1: hashed → ok
 printf 'requests==2.0 %s\n' "$H" > "$TMP/hashed.txt"
 assert_rc "T1 hashed" 0 "$(run_hook hashed.txt)"
 
-# T2: unhashed → BLOCK, with the regenerate hint
 printf 'requests==2.0\n' > "$TMP/unhashed.txt"
 assert_rc "T2 unhashed" 1 "$(run_hook unhashed.txt)"
 assert_out "T2 unhashed prints the regenerate hint" yes 'Regenerate the file with hashes'
 
-# T3: hashed continuation → ok
 printf 'requests==2.0 \\\n    %s\n' "$H" > "$TMP/cont.txt"
 assert_rc "T3 hashed continuation" 0 "$(run_hook cont.txt)"
 
-# T4: unhashed continuation dangling at EOF → BLOCK
 printf 'requests==2.0 \\\n' > "$TMP/eof.txt"
 assert_rc "T4 unhashed continuation at EOF" 1 "$(run_hook eof.txt)"
 
-# T5: mixed hashed + unhashed → BLOCK
 printf 'a==1 %s\nb==2\n' "$H" > "$TMP/mixed.txt"
 assert_rc "T5 mixed" 1 "$(run_hook mixed.txt)"
 
-# T6: CRLF line endings, hashed → ok
 printf 'requests==2.0 %s\r\n' "$H" > "$TMP/crlf.txt"
 assert_rc "T6 CRLF hashed" 0 "$(run_hook crlf.txt)"
 
-# T7: directives, comments and blanks only → ok
 printf -- '-r base.txt\n--index-url https://x\n# c\n\n' > "$TMP/directives.txt"
 assert_rc "T7 directives" 0 "$(run_hook directives.txt)"
 
-# T8: empty file → ok
 : > "$TMP/empty.txt"
 assert_rc "T8 empty" 0 "$(run_hook empty.txt)"
 
-# T9: no args → ok
 assert_rc "T9 no args" 0 "$(run_hook)"
 
-# T10: unreadable → BLOCK, and NO regenerate hint (the file was never read)
 printf 'requests==2.0 %s\n' "$H" > "$TMP/unreadable.txt"
 chmod 000 "$TMP/unreadable.txt"
 if [ -r "$TMP/unreadable.txt" ]; then
@@ -90,20 +79,16 @@ else
 fi
 chmod 644 "$TMP/unreadable.txt"
 
-# T11: dangling symlink → BLOCK, naming the file
 ln -s "$TMP/nowhere" "$TMP/dangling.txt"
 assert_rc "T11 dangling symlink blocks" 1 "$(run_hook dangling.txt)"
 assert_out "T11 names the file" yes 'dangling.txt does not exist'
 
-# T16: missing file → BLOCK, naming it. A deleted file never reaches the hook
-# (pre-commit passes only existing staged files), so its siblings still pass.
 assert_rc "T16 missing file blocks" 1 "$(run_hook missing.txt)"
 assert_out "T16 names the file" yes 'missing.txt does not exist'
 assert_out "T16 prints no regenerate hint" no 'Regenerate the file with hashes'
 assert_rc "T16 missing + hashed still blocks" 1 "$(run_hook hashed.txt missing.txt)"
 assert_rc "T16 hashed alone (deleted sibling not passed) passes" 0 "$(run_hook hashed.txt)"
 
-# T17: a hash only inside a comment does not count
 printf 'requests==2.0 # %s\n' "$H" > "$TMP/trail-comment.txt"
 assert_rc "T17 trailing-comment hash blocks" 1 "$(run_hook trail-comment.txt)"
 printf 'requests==2.0 \\\n    # %s\n' "$H" > "$TMP/cont-comment.txt"
@@ -113,8 +98,6 @@ assert_rc "T17 real hash plus comment passes" 0 "$(run_hook real-and-comment.txt
 printf 'requests==2.0 \\\n    %s \\\n    %s\n' "$H" "$H" > "$TMP/multi.txt"
 assert_rc "T17 multi-hash continuation passes" 0 "$(run_hook multi.txt)"
 
-# T18: a backslash followed by a comment is NOT a continuation (pip decides on
-# the raw line), so the next line is its own, unhashed, requirement.
 printf '%s \\\\ #c\nbar==2\n' "$H" > "$TMP/c1.txt"
 assert_rc "T18 hash then double-backslash comment, bar unhashed" 1 "$(run_hook c1.txt)"
 printf -- '--require-hashes \\\\ #c\nbar==2\n' > "$TMP/c2.txt"
@@ -126,7 +109,6 @@ assert_rc "T18 single-backslash comment, bar unhashed" 1 "$(run_hook c4.txt)"
 printf 'foo==1 %s \\ #c\nbar==2 %s\n' "$H" "$H" > "$TMP/c5.txt"
 assert_rc "T18 same shape with bar hashed passes" 0 "$(run_hook c5.txt)"
 
-# T12-T15: hostile names must be scanned, not read as awk assignment / stdin / option
 printf 'requests==2.0\n' > "$TMP/x=1.txt"
 assert_rc "T12 name=value filename unhashed" 1 "$(run_hook x=1.txt)"
 assert_out "T12 names the missing hash" yes "without --hash=sha256"
