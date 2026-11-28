@@ -151,9 +151,8 @@
 # two constants, so blocks that differ outside the index render the same paragraph. When the
 # outside part passes the reserve the cap is not recomputed against those bytes: that would
 # move every reading with each line written outside the index. Over the budget, or with the
-# paragraph past the budget less the reserve, the render still prints and warns on stderr. Headroom: today's outside part leaves room
-# for 4 to 5 more unledgered ruling lines, and each new companion part adds about 51 bytes to
-# the pointer line. Other rows are cut to keep every index line at most 100 bytes.
+# paragraph past the budget less the reserve, the render still prints and warns on stderr.
+# Other rows are cut to keep every index line at most 100 bytes.
 #
 # The rest of the block is kept, less each ruling line whose OWN decision numbers all have a
 # ledger row, with the lines directly under it (superseded and done rulings leave the block;
