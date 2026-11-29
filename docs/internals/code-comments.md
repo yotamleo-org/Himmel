@@ -135,9 +135,10 @@ a change that adds a ticket key to any tracked file, or adds a file name that ca
 one, is refused, with no allow list (a test file, a fixture, a changelog and a data file
 are judged like any other text). It judges added lines only and skips binary files.
 Run it by hand with `--staged` (the index against HEAD) or `--range <base> [--tip <ref>]`;
-it exits 0 clean, 1 on findings, 2 when it cannot evaluate. It is not yet a pre-commit
-entry or a CI step: that waits until the test files stop carrying keys, because about three
-in ten merged changes today add a key to a test file. Its suite is
+it exits 0 clean, 1 on findings, 2 when it cannot evaluate. It runs as the
+`no-new-ticket-ids` pre-commit hook (`--staged`) and as the `lint` job step "new-ticket-key
+gate (PR range)" (`--range <base>`, run from the BASE copy; a missing base sha or base copy
+is a red job). Its suite is
 `scripts/lint/test-check-new-ticket-ids.sh`.
 
 ## Ceilings

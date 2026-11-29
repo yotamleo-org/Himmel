@@ -1238,6 +1238,22 @@ jobs:
             fi
           done
           bash "$gate/check-history-comments.sh" --range "$BASE_SHA"
+      - name: new-ticket-key gate (PR range)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE_SHA" ]; then
+            echo "new-ticket-key gate: PR base sha missing, cannot evaluate" >&2
+            exit 1
+          fi
+          gate="$RUNNER_TEMP/base-ticket-key-gate/scripts/lint"
+          mkdir -p "$gate"
+          if ! git show "$BASE_SHA:scripts/lint/check-new-ticket-ids.sh" > "$gate/check-new-ticket-ids.sh" || [ ! -s "$gate/check-new-ticket-ids.sh" ]; then
+            echo "new-ticket-key gate: script absent at base $BASE_SHA, cannot evaluate" >&2
+            exit 1
+          fi
+          bash "$gate/check-new-ticket-ids.sh" --range "$BASE_SHA"
       - name: new-comment gate (PR range)
         if: github.event_name == 'pull_request'
         run: |
