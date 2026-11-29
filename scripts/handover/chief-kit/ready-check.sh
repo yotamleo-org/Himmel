@@ -253,7 +253,7 @@
 #      `release spec-check` to say `SPEC ok`. NOT-CORE, a signed spec and BYPASS pass; CORE with
 #      NO-SPEC or SPEC-STALE and BYPASS-NEEDS-SPEC FAIL naming the key and the first core path or
 #      `label core`; UNKNOWN FAILs as unread, naming `jira mirror`; an error, no output or any other
-#      word FAILs as unread with the command's own message. The worst key decides. A title with no
+#      word (or a path holding a comma) FAILs as unread, naming why. The worst key decides. A title with no
 #      key passes only for a Dependabot dependency-only PR (check 7's dep_pr_generated) and FAILs
 #      otherwise. No --change-class, no mirror sync, nothing written. Not part of `--only 7`;
 #      `--observe` does not demote it.
@@ -1473,7 +1473,9 @@ core_key() {
             out=$(jira_run release spec-check --mirror "$core_mirror" "$key") || rc=$?
             sline=$(printf '%s\n' "$out" | grep -E "^(SPEC ok|SPEC-STALE|NO-SPEC|SPEC-NEEDS-OPERATOR|SPEC-SIGNER-UNKNOWN) $key( |\$)" | tail -n 1)
             case "$sline" in
-                "SPEC ok $key"*) echo "PASS $key signed spec" ;;
+                "SPEC ok $key"*)
+                    if [ "$rc" -eq 0 ]; then echo "PASS $key signed spec"
+                    else echo "FAIL unread (release spec-check for $key exited $rc: $sline)"; fi ;;
                 "NO-SPEC $key"*|"SPEC-STALE $key"*) echo "FAIL $key $rest has no signed spec (${sline%% *})" ;;
                 *) last=$(printf '%s\n' "$out" | awk 'NF { l = $0 } END { print l }')
                    echo "FAIL unread (release spec-check for $key exited $rc: ${sline:-${last:-no output}})" ;;
@@ -1509,6 +1511,9 @@ if [ "$ONLY7" -eq 0 ]; then
             core_out="FAIL unread (cannot read the PR's renamed files)"
         elif [ ! -f "$core_list" ]; then
             core_out="FAIL unread (no core list at $core_list)"
+        elif core_comma=$(grep -m 1 ',' <<< "$files_json
+$core_prev"); then
+            core_out="FAIL unread (a PR path holds a comma, which --paths cannot carry: $core_comma)"
         elif [ ! -f "$core_lib/jira-project.sh" ] || ! core_mirror=$(
             # shellcheck source=/dev/null
             . "$core_lib/jira-project.sh" 2>/dev/null && jira_mirror_dir) || [ -z "$core_mirror" ]; then  # swallow-ok: an unloadable lib or empty answer fails the item as unread on the next line

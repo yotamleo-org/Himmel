@@ -1513,6 +1513,17 @@ out="$(c23)" || true
 contains "23 a path core-check refuses as a glob: named in the FAIL" "$out" "[FAIL] 23. core: unread (release core-check for $K1 exited 1: error: release core-check: --paths takes file or directory paths; scripts/odd[1].sh is a glob)"
 
 reset_stubs
+STUB_FILES="scripts/handover/chief-kit/go.sh"
+out="$(STUB_SPEC_ANSWERS="$K1|SPEC ok $K1 specs/designs/x.md O-1" STUB_SPEC_RC=1 c23)" || true
+contains "23 spec-check says SPEC ok but exits 1: fails as unread" "$out" "[FAIL] 23. core: unread (release spec-check for $K1 exited 1: SPEC ok $K1"
+notcontains "23 spec-check says SPEC ok but exits 1: never the signed-spec PASS" "$out" "[PASS] 23."
+
+reset_stubs
+STUB_FILES="$(printf '%s\n' scripts/x/run.sh 'scripts/handover/chief-kit/go.sh,x')"
+out="$(c23)" || true
+contains "23 a path with a comma: fails as unread and names it" "$out" "[FAIL] 23. core: unread (a PR path holds a comma, which --paths cannot carry: scripts/handover/chief-kit/go.sh,x)"
+
+reset_stubs
 out="$(STUB_CORE_LIST="$C23_LIST" RUN_MODE=only7 run)" || true
 notcontains "23 is not part of --only 7" "$out" "23. core"
 
