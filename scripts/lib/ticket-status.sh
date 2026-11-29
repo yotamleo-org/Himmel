@@ -137,6 +137,16 @@ ticket_key_from_title() {
     printf '%s\n' "${BASH_REMATCH[1]}"
 }
 
+ticket_keys_from_title() {
+    local re='\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\]' rest="$1" found=1
+    while [[ "$rest" =~ $re ]]; do
+        printf '%s\n' "${BASH_REMATCH[1]}"
+        rest=${rest#*"${BASH_REMATCH[0]}"}
+        found=0
+    done
+    return "$found"
+}
+
 status_event() {
     # shellcheck disable=SC2016  # $ts and $<k> are jq variables
     local dir log kv k line obj='{ts:$ts'
