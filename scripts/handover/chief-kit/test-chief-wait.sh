@@ -691,6 +691,9 @@ den_case() {
     fi
     if [ "${DEN_CUTOVER:-seed}" = seed ]; then printf '%s\n' $((B - 172800)) > "$dir/acks/.stuck-cutover"; fi
     if [ "${DEN_CUTOVER:-seed}" = empty ]; then : > "$dir/acks/.stuck-cutover"; fi
+    mkdir -p "$dir/proc/1"; ln -s /srv/elsewhere "$dir/proc/1/cwd"
+    if [ -n "${DEN_LIVE:-}" ]; then mkdir -p "$dir/proc/2"; ln -s "$dir/worktrees/$label/sub" "$dir/proc/2/cwd"; fi
+    [ "${DEN_PROC:-}" != empty ] || rm -rf "$dir/proc/1"
     printf '# chief\n\n## Results\n' > "$dir/chief.md"
     printf '# worker\n\n## Results\n' > "$dir/w/PROJ-9503-N1-a.md"
     if [ "$dm" = none ]; then touch -d "@$((P - 3600))" "$dir/w/PROJ-9503-N1-a.md"; else touch -d "@$((P + dm))" "$dir/w/PROJ-9503-N1-a.md"; fi  # gnu-ok: Linux-only kit
@@ -700,7 +703,7 @@ den_case() {
     I_SEED="$(new_inbox "$c")"
     DEN_NOW=$((P + noff))
     [ -z "${DEN_RO:-}" ] || chmod 500 "$dir/acks"
-    HIMMEL_DENIAL_ACK_DIR="$dir/acks" CHIEF_WAIT_WORKTREE_ROOT="$dir/wt" CHIEF_WAIT_PAGE_CMD="$STUB/pagek.sh" HIMMEL_TEST_FIXTURE="${DEN_FIXTURE:-1}" CHIEF_WAIT_NOW="$DEN_NOW" stuck_run "$c" --doc "$dir/chief.md" --workers-from "$dir/chief.fleet.json"
+    HIMMEL_DENIAL_ACK_DIR="$dir/acks" CHIEF_WAIT_PROC="$dir/${DEN_PROC_DIR:-proc}" CHIEF_WAIT_WORKTREE_ROOT="$dir/wt" CHIEF_WAIT_PAGE_CMD="$STUB/pagek.sh" HIMMEL_TEST_FIXTURE="${DEN_FIXTURE:-1}" CHIEF_WAIT_NOW="$DEN_NOW" stuck_run "$c" --doc "$dir/chief.md" --workers-from "$dir/chief.fleet.json"
     [ -z "${DEN_RO:-}" ] || chmod 700 "$dir/acks"
     unset I_SEED
 }
@@ -778,6 +781,26 @@ den_case dn10 N1 none none 1860
 check "(11765) the first waiter wakes its chief once" "WAKE denial-stuck N1 PAUSE-RISK" "$(den_wake dn10)"
 I_SEED="$(new_inbox dn10b)" HIMMEL_DENIAL_ACK_DIR="$WORK/den-dn10/acks" CHIEF_WAIT_WORKTREE_ROOT="$WORK/den-dn10/wt" CHIEF_WAIT_PAGE_CMD="$STUB/pagek.sh" HIMMEL_TEST_FIXTURE=1 CHIEF_WAIT_NOW="$DEN_NOW" stuck_run dn10b --doc "$WORK/den-dn10/chief.md" --workers-from "$WORK/den-dn10/chief.fleet.json"
 check "(R4.2) a second inbox on the same station does not wake or page the same record again" "0:" "$(pk_n):$(den_wake dn10b)"
+
+den_case dn13 fix+himmel-9503-a none none 3660
+check "(11765) a 61-minute park whose worktree slug has no live process is retired: no wake, no page" "0:" "$(pk_n):$(den_wake dn13)"
+check "(11765) ... by a waiter ack that names the reason" "waiter-no-session" "$(den_acked_by dn13 fix+himmel-9503-a)"
+DEN_CHIEF=1800 den_case dn13o fix+himmel-9503-a none none 3660
+check "(11765) a park the chief was already woken for is retired too once its session is gone: no page" "0:waiter-no-session" "$(pk_n):$(den_acked_by dn13o fix+himmel-9503-a)"
+DEN_LIVE=1 den_case dn13l fix+himmel-9503-a none none 3660
+check "(11765) control: the same park with a live process in its worktree still wakes the chief" "WAKE denial-stuck fix+himmel-9503-a PAUSE-RISK:0:" "$(den_wake dn13l):$(pk_n):$(den_acked_by dn13l fix+himmel-9503-a)"
+DEN_LIVE=1 DEN_CHIEF=1800 den_case dn13p fix+himmel-9503-a none none 3660
+check "(11765) control: the same park with a live process 30 min after the chief's wake still pages the operator" "denial-stuck" "$(pk_kinds)"
+den_case dn13n himmel#81843b5d none none 3660
+check "(11765) control: a label that is not a worktree slug is never retired, it wakes the chief" "WAKE denial-stuck himmel#81843b5d PAUSE-RISK:" "$(den_wake dn13n):$(den_acked_by dn13n himmel#81843b5d)"
+den_case dn13w N1 none none 3660
+check "(11765) control: a worker label that is not a slug is never retired, it wakes the chief" "WAKE denial-stuck N1 PAUSE-RISK:" "$(den_wake dn13w):$(den_acked_by dn13w N1)"
+DEN_PROC_DIR=noproc den_case dn13u fix+himmel-9503-a none none 3660
+check "(11765) control: a process table that cannot be read retires nothing, the park wakes the chief" "WAKE denial-stuck fix+himmel-9503-a PAUSE-RISK:" "$(den_wake dn13u):$(den_acked_by dn13u fix+himmel-9503-a)"
+DEN_PROC=empty den_case dn13e fix+himmel-9503-a none none 3660
+check "(11765) control: a process table with no readable entry retires nothing, the park wakes the chief" "WAKE denial-stuck fix+himmel-9503-a PAUSE-RISK:" "$(den_wake dn13e):$(den_acked_by dn13e fix+himmel-9503-a)"
+den_case dn13y fix+himmel-9503-a none none 600
+check "(11765) a 10-minute park whose session is gone is left alone until the 30-minute bound: not retired" "" "$(den_acked_by dn13y fix+himmel-9503-a)"
 
 # vmismatch= wakes only as a positive count; 0 and ? stay out of the key.
 reset_stub
