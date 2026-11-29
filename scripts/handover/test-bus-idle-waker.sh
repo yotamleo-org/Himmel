@@ -425,6 +425,106 @@ brun 10 0 "$tmp/no-such-bus-root"
 c="$(ncalls)"
 [ "$RUN_RC" -eq 0 ] && [ "$c" -eq 10 ] && pass "an unreadable bus root calls node every poll (got $c of 10)" || fail "unreadable stamp: node calls $c of 10, rc=$RUN_RC"
 
+echo "== idle pass starts two programs (HIMMEL-11818) =="
+CNT="$tmp/cnt"
+mkdir -p "$CNT/only" "$CNT/proc/4242" "$CNT/broot/log" "$CNT/broot/cur"
+for prog in stat sleep date cat wc tr tail awk git node dirname rm mkdir uname; do
+  real="$(command -v "$prog" 2>/dev/null)" || continue
+  [ -x "$real" ] || continue
+  printf '#!%s\nprintf "%%s\\n" %s >> "%s"\nexec %s "$@"\n' "$BASH" "$prog" "$CNT/starts" "$real" > "$CNT/only/$prog"
+  chmod +x "$CNT/only/$prog"
+done
+printf '#!%s\nprintf "%%s\\n" qdbus >> "%s"\ncase "$3" in *processId) echo 4242 ;; esac\n' "$BASH" "$CNT/starts" > "$CNT/qdbus"
+printf '#!%s\nprintf "%%s\\n" bus >> "%s"\necho 0\n' "$BASH" "$CNT/starts" > "$CNT/bus"
+chmod +x "$CNT/qdbus" "$CNT/bus"
+printf 'claude\0-n\0legX\0' > "$CNT/proc/4242/cmdline"
+: > "$CNT/broot/log/legX.jsonl"; : > "$CNT/broot/cur/legX"
+count_run() {
+  : > "$CNT/starts"; rm -rf "$CNT/h"; mkdir -p "$CNT/h/inbox/.cursor"
+  [ "$1" = with ] && { : > "$CNT/h/inbox/legX.md"; printf 0 > "$CNT/h/inbox/.cursor/legX"; }
+  [ "$1" = link ] && { : > "$CNT/real-inbox-target.md"; ln -s "$CNT/real-inbox-target.md" "$CNT/h/inbox/legX.md"; printf 0 > "$CNT/h/inbox/.cursor/legX"; }
+  PATH="$CNT/only" HANDOVER_DIR="$CNT/h" BUS_WAKER_BUS_ROOT="$CNT/broot" BUS_WAKER_PROC="$CNT/proc" \
+    BUS_WAKER_QDBUS="$CNT/qdbus" BUS_WAKER_BUS="$CNT/bus" \
+    "$BASH" "$WAKER" --name legX --service s --session /S --poll 0.01 --grace 20 --rewake 100 --max-polls "$2" >/dev/null 2>"$CNT/err"
+  CNT_RC=$?
+  CNT_N="$(wc -l < "$CNT/starts" | tr -d ' ')"
+}
+for mode in with without link; do
+  count_run "$mode" 5; n5="$CNT_N"; rc5="$CNT_RC"; grep -q 'not found' "$CNT/err" && nf5=1 || nf5=0
+  count_run "$mode" 10; n10="$CNT_N"; rc10="$CNT_RC"; grep -q 'not found' "$CNT/err" && nf10=1 || nf10=0
+  diff=$((n10 - n5))
+  [ "$rc5" -eq 0 ] && [ "$rc10" -eq 0 ] && [ "$nf5" -eq 0 ] && [ "$nf10" -eq 0 ] && [ "$diff" -le 10 ] \
+    && pass "five more idle passes ($mode an inbox file) start at most 10 more programs (got $diff: $n5 then $n10)" \
+    || fail "idle passes ($mode an inbox file): 5 polls $n5 programs, 10 polls $n10, diff $diff (wanted <= 10), rc $rc5/$rc10, not-found $nf5/$nf10: $(sort "$CNT/starts" | uniq -c | tr '\n' ' ')"
+done
+count_run without 10
+nodes="$(grep -c '^node$' "$CNT/starts")"
+[ "$CNT_RC" -eq 0 ] && [ "$nodes" -eq 0 ] && pass "no inbox file: ten idle passes start node 0 times" || fail "no inbox file: node started $nodes times in 10 idle passes, rc $CNT_RC"
+
+t0="${EPOCHREALTIME//[.,]/}"
+BUS_N=0 BUS_WAKER_QDBUS="$tmp/qdbus" BUS_WAKER_BUS="$tmp/bus" bash "$WAKER" --name legX --service s --session /S --grace 20 --rewake 100 --max-polls 2 >/dev/null 2>&1
+t1="${EPOCHREALTIME//[.,]/}"
+ms=$(((t1 - t0) / 1000))
+[ "$ms" -ge 5000 ] && [ "$ms" -lt 12000 ] && pass "with no --poll, two passes take at least 5 s (took $ms ms)" || fail "default poll: two passes took $ms ms, wanted 5000 to 12000"
+
+mkdir -p "$tmp/tsbin"
+printf '#!%s\nprintf "%%s\\n" "${EPOCHREALTIME//[.,]/}" >> "$STATLOG"\nexec %s "$@"\n' "$BASH" "$(command -v stat)" > "$tmp/tsbin/stat"
+cat > "$tmp/qdbus-ts" <<'EOF'
+#!/usr/bin/env bash
+case "$3" in
+  org.kde.konsole.Session.processId) printf '%s\n' "$QPID" ;;
+  org.kde.konsole.Session.getAllDisplayedText) cat "$QSCREEN" ;;
+  *) printf '%s\n' "${EPOCHREALTIME//[.,]/}" >> "$QLOG.t"; printf '%s\n' "$*" >> "$QLOG" ;;
+esac
+EOF
+chmod +x "$tmp/tsbin/stat" "$tmp/qdbus-ts"
+deadline_case() {
+  local label="$1" pre="$2" kind="$3" at="$4" dl="$tmp/dl-$1" arrive seen wake grace_ms=2000 poll_ms=500 slack_ms=1000 sent
+  rm -rf "$dl"; mkdir -p "$dl/h/inbox/.cursor" "$dl/broot/log" "$dl/broot/cur"
+  : > "$dl/broot/log/legX.jsonl"; : > "$dl/broot/cur/legX"; printf '0\n' > "$BUSV"
+  [ "$pre" = yes ] && { : > "$dl/h/inbox/legX.md"; printf 0 > "$dl/h/inbox/.cursor/legX"; }
+  : > "$dl/statlog"; : > "$dl/qlog"
+  PATH="$tmp/tsbin:$PATH" STATLOG="$dl/statlog" QLOG="$dl/qlog" HANDOVER_DIR="$dl/h" BUS_WAKER_BUS_ROOT="$dl/broot" \
+    BUS_WAKER_QDBUS="$tmp/qdbus-ts" BUS_WAKER_BUS="$tmp/bus-count" \
+    bash "$WAKER" --name legX --service org.kde.konsole-1 --session /Sessions/3 --poll 0.5 --grace 2 --rewake 100 --max-polls 10 >/dev/null 2>&1 &
+  local wpid=$!
+  sleep "$at"
+  arrive="${EPOCHREALTIME//[.,]/}"
+  if [ "$kind" = bus ]; then printf '1\n' > "$BUSV"; printf '{"n":1}\n' >> "$dl/broot/log/legX.jsonl"
+  else printf 'one line\n' > "$dl/h/inbox/legX.md"; printf 0 > "$dl/h/inbox/.cursor/legX"; fi
+  wait "$wpid"
+  seen="$(awk -v a="$arrive" '$1 >= a { print $1; exit }' "$dl/statlog")"
+  wake="$(sed -n 1p "$dl/qlog.t" 2>/dev/null)"
+  sent="$(grep -cF "$FIXED" "$dl/qlog")"
+  if [ -n "$seen" ] && [ -n "$wake" ] && [ "$sent" -eq 1 ] \
+    && [ $(((seen - arrive) / 1000)) -le $((poll_ms + slack_ms)) ] \
+    && [ $(((wake - seen) / 1000)) -ge "$grace_ms" ] \
+    && [ $(((wake - seen) / 1000)) -le $((grace_ms + poll_ms + slack_ms)) ]; then
+    pass "$label: seen $(((seen - arrive) / 1000)) ms after arrival, woken $(((wake - seen) / 1000)) ms after that (grace 2000, poll 500), once"
+  else
+    fail "$label: arrive=$arrive seen=${seen:-none} wake=${wake:-none} sends=$sent"
+  fi
+}
+deadline_case "a bus message with no inbox file is woken after the grace" no bus 0.75
+deadline_case "an inbox made after pass 3 is counted on the next pass and woken after the grace" no inbox 1.25
+deadline_case "one message, an empty inbox file present, wakes no earlier than the grace and no later than one poll after it" yes bus 1.25
+
+printf 'abc\n' > "$HANDOVER_DIR/inbox/legX.md"; printf '100' > "$HANDOVER_DIR/inbox/.cursor/legX"
+BUS_N=0 run 8 0.5
+[ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "an inbox smaller than its cursor counts nothing unread: no wake" || fail "shrunken inbox woke: rc=$RUN_RC $(cat "$QLOG")"
+
+SYM="$tmp/sym"
+mkdir -p "$SYM/h/inbox/.cursor" "$SYM/target-dir-with-a-long-name-so-the-link-is-short-of-the-cursor"
+SYMTARGET="$SYM/target-dir-with-a-long-name-so-the-link-is-short-of-the-cursor/real-inbox-file.md"
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do printf 'a consumed inbox line of some length\n'; done > "$SYMTARGET"
+ln -s "$SYMTARGET" "$SYM/h/inbox/legX.md"
+wc -c < "$SYMTARGET" | tr -d ' \n' > "$SYM/h/inbox/.cursor/legX"
+HANDOVER_DIR="$SYM/h" BUS_N=0 run 8 0.5
+[ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "a symlinked inbox whose lines are all consumed wakes nothing" || fail "consumed symlinked inbox woke: $(cat "$QLOG")"
+printf 'a new line\n' >> "$SYMTARGET"
+HANDOVER_DIR="$SYM/h" BUS_N=0 run 8 0.5
+grep -qF "$FIXED" "$QLOG" && pass "a symlinked inbox is sized through the link: a new line past the cursor wakes" || fail "symlinked inbox new line did not wake (cursor $(cat "$SYM/h/inbox/.cursor/legX")): rc=$RUN_RC $(cat "$QLOG")"
+
 echo "== succession doc =="
 if grep -q 'run `bus adopt <new chief>` as the worker' "$REPO/docs/handover/worker-sections/succession.md" && grep -q 'no edge to' "$REPO/docs/handover/worker-sections/succession.md"; then pass "succession.md tells the worker to run bus adopt and why"; else fail "succession.md lacks the bus adopt instruction"; fi
 
