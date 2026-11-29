@@ -58,6 +58,44 @@ stored outputs at any time. `eval-compare review-panel` compares two sweeps
 case by case (`hit` and `fp`, paired, with the detection floor the 24 cases
 allow); the run-level metrics carry no bands yet, so they print as info.
 
+### Several cases at once (`--jobs K`)
+
+`--jobs K` (K from 1 to 4) keeps up to K cases of a side in flight, so a side-sweep
+takes about 1/K of the serial wall time. Without `--jobs` a sweep is the serial
+loop: no re-run, no new file, no new override. With it, K and the back-off are
+recorded in the run manifest's `protocol.overrides` (`REVIEW_PANEL_JOBS`,
+`REVIEW_PANEL_ADMIT_BACKOFF_SECS`); the confighash and the cbs hash do not move.
+Each Claude call takes one slot of the API lane's fleet-wide admission cap
+(`HIMMEL_API_MAX_CONCURRENT`, owned by `scripts/lib/usage-preflight.sh`; this
+README quotes no value), so a paired sweep at K takes 2K slots.
+
+- **The cap re-run.** A case is re-run, at most 2 times, when `score.py cap-refused`
+  says a critic was refused by the API lane's fleet admission gate (any
+  `SKIPPED-FLEET` verdict, none of which makes a call). The sites that print it are
+  the cap full, the admission lock, the census or slots lookup, a managed control or
+  pause, and a reservation. A refusal that persists (a managed pause) does not clear
+  between attempts, so those are bounded only by the latch below. Only that exact
+  reason and detail count: a timeout, an http error or a fleet-paused refusal is not
+  re-run, because a call may have been made. A re-run replays the whole case, both
+  critics, so it costs one extra codex call.
+- **Back-off.** B seconds before the first re-run and 2B before the second, with
+  `REVIEW_PANEL_ADMIT_BACKOFF_SECS` the integer B from 0 to 300 (default 30).
+- **The log.** Each refusal is one line in `admission-reruns.log` in the out dir
+  (`<UTC time> <case> attempt <n> refused-at-cap <critic>`, with `final` on the
+  third), and the file is part of the bundle's v2 hash.
+- **The latch.** When 3 cases in a row end `final`, `.admit-breaker` is created and
+  no case re-runs for the rest of the run; an unrefused case empties the streak but
+  never lifts the latch. The streak is updated under a `mkdir` lock
+  (`.admit-lock`). The extra codex calls from the third `final` until the latch
+  trips stay within (3 + K - 1) x 2. A case still refused after its re-runs is
+  scored on the critics that answered. A `--jobs` run removes the log and these
+  marker files from its out dir before its first case.
+- **Stopping.** `INT` or `TERM` stops every process the cases started, including
+  critics that `timeout` runs in their own process groups: `scripts/lib/kill-tree.sh`
+  owns the tree walk, and `run.sh` adds `TERM`, a wait of up to 10 s, then `KILL`.
+  Known limit: a child forked after the walk's last snapshot, once its parent has
+  died, leaves the tree and is missed (the lib's late-fork window).
+
 ## Paired snapshot sweeps (chief only: two sweeps of paid calls per repeat)
 
 A base and a head measured at different times compare moving targets: main
@@ -66,8 +104,11 @@ changes a critic file between the two runs and the pair stops meaning anything.
 commit:
 
 ```bash
-bash scripts/eval/review-panel/run.sh --paired <snapshot-sha> --head <pr-head> --repeats 3 --out ~/.himmel/eval/review-panel/<name> --no-ledger --critics codex
+bash scripts/eval/review-panel/run.sh --paired <snapshot-sha> --head <pr-head> --repeats 3 --jobs 2 --out ~/.himmel/eval/review-panel/<name> --no-ledger --critics codex
 ```
+
+`--jobs 2` takes 4 slots of the API lane's admission cap (see "Several cases at
+once"); the recipe ships at K = 2 and the proof run sets the K it keeps.
 
 - **Only with `--paired`.** `--head`, `--repeats` and `--results` are refused
   without it, so a forgotten `--paired` never starts an unpaired paid sweep.
@@ -81,6 +122,11 @@ bash scripts/eval/review-panel/run.sh --paired <snapshot-sha> --head <pr-head> -
   `--key`: both sides read their own tree's, which are then the same.
 - **Both sides in the same run, side by side.** Base and head sweep
   concurrently, so a paired run costs the wall time of one sweep, not two.
+- **`--jobs` needs both runners to know it.** A paired `--jobs` sweep first runs
+  each tree's `run.sh --jobs 1` and refuses, before any panel call, unless it
+  stops with exit 2 at its `--out` check. So the snapshot must be at or after the
+  commit that added `--jobs`; an older runner would fail at its own parse while the
+  other side swept in full.
 - **Rows.** Each sweep appends one row (`score.py export-row`) to `--results`
   (default `results.jsonl`) with two extra fields: `snapshot` (the same full
   sha on every row of the run) and `side` (`base` or `head`). `tree` and
