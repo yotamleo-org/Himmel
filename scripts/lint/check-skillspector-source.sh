@@ -8,10 +8,12 @@
 # at a pinned tag or commit:
 #   uv tool install git+https://github.com/NVIDIA/skillspector.git@<rev>
 #
-# Refused (case-insensitive): `pip install skillspector`, `uv tool install
-# skillspector` (the bare name resolves to PyPI), `skillspector==<ver>`,
-# `pypi.org/project/skillspector`. This script and its test carry those strings
-# as fixtures and are the only exempt files.
+# Refused (case-insensitive): `pip install skillspector` (also `pip3`, `uv pip`,
+# `uv tool`, flags before the name, a quoted name), a version pin of the name
+# (`==`, `>=`, `<=`, `~=`, `!=`), `pypi.org/project/skillspector`. A longer name
+# that merely starts with it is not a hit. The lint refuses the PyPI name only;
+# it does not check a git URL or rev. This script and its test carry those
+# strings as fixtures and are the only exempt files.
 #
 # Usage: check-skillspector-source.sh [repo-root]   (default: this checkout)
 # Exit: 0 clean · 1 findings (path:line:match) · 2 cannot evaluate
@@ -23,7 +25,8 @@ ROOT="${1:-$(cd "$SELF_DIR/../.." && pwd)}"
 
 git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || { echo "check-skillspector-source: '$ROOT' is not a git checkout" >&2; exit 2; }
 
-PATTERN='pip3?[[:space:]]+install[[:space:]]+skillspector|uv[[:space:]]+tool[[:space:]]+install[[:space:]]+skillspector|skillspector==|pypi\.org/project/skillspector'
+INSTALL='(pip3?|uv[[:space:]]+tool|uv[[:space:]]+pip)[[:space:]]+install([[:space:]]+-[^[:space:]]+)*[[:space:]]+["'"'"']?skillspector([^A-Za-z0-9._/-]|$)'
+PATTERN="$INSTALL|skillspector[[:space:]]*(==|>=|<=|~=|!=)|pypi\\.org/project/skillspector"
 
 rc=0
 out="$(git -C "$ROOT" grep -nIiE "$PATTERN" -- . ':!scripts/lint/check-skillspector-source.sh' ':!scripts/lint/test-check-skillspector-source.sh')" || rc=$?

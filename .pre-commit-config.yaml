@@ -180,7 +180,7 @@ repos:
         pass_filenames: false
 
       - id: skillspector-source
-        name: SkillSpector installs only from the NVIDIA GitHub source, never the PyPI name (malicious clone)
+        name: no SkillSpector install or pin from the PyPI name (malicious clone; use the NVIDIA GitHub source)
         entry: bash scripts/lint/check-skillspector-source.sh
         language: system
         pass_filenames: false
