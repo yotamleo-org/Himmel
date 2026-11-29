@@ -179,6 +179,16 @@ A worker with no writes key gets its Writes from the newest remainder's written 
 plan_task (a positive integer) names the bound plan task the brief builds (`> **Plan task:**`); a task the single bound plan
 lacks stops the run. brief_anyway ({"<KEY>": "<reason>"}, keys of the worker, a reason of at most 200 characters with no
 backtick) keeps a key against every class with a `> **Brief anyway:**` line in the run and the brief; the core gate still runs.
+Two more classes read scripts/lib/delivered.py: DELIVERED-ELSEWHERE, right after DONE-PENDING (a mirror comment says the ticket
+folds into, or was delivered or superseded by, a key that is Done; HOLDS_MIRROR follows GEN_BRIEFS_MIRROR when that is set), and
+CHANGED-ELSEWHERE, right after WAITING (phase:waiting) (every written path of the newest remaining remainder was changed on main after
+that PR's squash commit by a commit whose subject does not cite the key and whose `## Ticket coverage` marks it done). For these
+two and LAST-STEP, brief_anyway keeps the key only with checked_main, the 40-hex main sha the chief read: a commit in
+GEN_BRIEFS_GIT_DIR, an ancestor of --base, and a descendant of the evidence (LAST-STEP: the remainder PR's squash commit;
+CHANGED-ELSEWHERE: each changing commit; DELIVERED-ELSEWHERE: the newest commit citing the Done key). When that git dir cannot
+be read the checks are skipped with a `checked_main not verified` note. The brief then carries `> **Delivered check:** <KEY>
+<CLASS> — checked main at <sha7>: <reason>` instead of the Brief anyway line. checked_main on a worker with no such key is
+ignored with a warning. A delivered check that cannot run is no class, with a `delivered check not run` note.
 
 Exit: 0 ok; 1 a worker is invalid, a worktree or its token mint failed, brief-lint refused a brief (nothing kept for it), every
 worker was withheld (no worker left to brief), or a plan_task names no task; 2 usage.
@@ -1618,6 +1628,12 @@ def _pr_remainder():
     return pr_remainder
 
 
+def _delivered():
+    _pr_remainder()
+    import delivered
+    return delivered
+
+
 BASENAME_RE = re.compile(r'(?<![\w./-])([\w.+-]+\.\w+)(?![\w/-]|\.\w)')
 
 
@@ -1790,7 +1806,7 @@ PROOF_LEG_NOTE = ' (a "kind": "proof" worker runs it)'
 
 
 def classify(labels, rem_answer, rem_written, rem_paths, has_partial, done_pending, holds, design, design_leg,
-             spec_line, next_step, writes, key='<KEY>', owed_line='', spec_why=''):
+             spec_line, next_step, writes, key='<KEY>', owed_line='', spec_why='', fold=None, moved=None):
     phase = phase_of(labels)
     phase = '' if phase == '?' else phase
     kind = rem_answer['kind'] if rem_answer else None
@@ -1799,6 +1815,9 @@ def classify(labels, rem_answer, rem_written, rem_paths, has_partial, done_pendi
 
     def done_pending_check():
         return 'the newest contract-bearing merge row is contract=yes' if done_pending else None
+
+    def delivered_check():
+        return 'comment %s says "%s"; %s is Done' % (fold[1], fold[2], fold[0]) if fold else None
 
     def held_check():
         return _wake(holds, key, waiting=False) if 'held' in labels else None
@@ -1811,6 +1830,13 @@ def classify(labels, rem_answer, rem_written, rem_paths, has_partial, done_pendi
 
     def waiting_check():
         return _wake(holds, key, waiting=True) if phase == 'waiting' else None
+
+    def changed_check():
+        if not moved:
+            return None
+        pr, hits = moved
+        return '; '.join('%s changed by %s (%s) after PR #%s, whose coverage marks %s done' % (
+            path, sha[:7], '#%s, "%s"' % (n, subject) if n else '"%s"' % subject, pr, key) for path, sha, subject, n in hits)
 
     def design_check():
         if not (phase == 'design' or (phase == '' and design)) or has_partial is not False or design_leg:
@@ -1837,8 +1863,9 @@ def classify(labels, rem_answer, rem_written, rem_paths, has_partial, done_pendi
         why = step.get('why') or 'plan task %s (%s)' % (step['n'], step['heading'])
         return '%s: %s' % (why, ' '.join(step['paths']))
 
-    for cls, check in (('done-pending', done_pending_check), ('held', held_check), ('last-step', last_step_check),
-                       ('waiting', waiting_check), ('design', design_check), ('writes-miss', writes_miss_check)):
+    for cls, check in (('done-pending', done_pending_check), ('delivered-elsewhere', delivered_check), ('held', held_check),
+                       ('last-step', last_step_check), ('waiting', waiting_check), ('changed-elsewhere', changed_check),
+                       ('design', design_check), ('writes-miss', writes_miss_check)):
         got = check()
         if got is None:
             continue
@@ -1849,7 +1876,10 @@ def classify(labels, rem_answer, rem_written, rem_paths, has_partial, done_pendi
 
 
 CLASS_WORDS = {'done-pending': 'DONE-PENDING', 'held': 'WAITING', 'last-step': 'LAST-STEP', 'waiting': 'WAITING',
-               'design-first': 'DESIGN-FIRST', 'design-unknown': 'DESIGN-UNKNOWN', 'writes-miss': 'WRITES-MISS'}
+               'design-first': 'DESIGN-FIRST', 'design-unknown': 'DESIGN-UNKNOWN', 'writes-miss': 'WRITES-MISS',
+               'delivered-elsewhere': 'DELIVERED-ELSEWHERE', 'changed-elsewhere': 'CHANGED-ELSEWHERE'}
+CHECKED_CLASSES = ('last-step', 'delivered-elsewhere', 'changed-elsewhere')
+SHA40_RE = re.compile(r'[0-9a-f]{40}')
 PLAN_SKIP_RE = re.compile(r'critic|panel|\.r\d+\.md$|-RESUME|\.html$')
 
 
@@ -1887,6 +1917,70 @@ def _in_series(l, workers, dropped=()):
     return 'series' in l or any(l['label'] in (w.get('series') or ()) for w in workers if w['label'] not in dropped)
 
 
+def _dnote(k, why):
+    print('gen-briefs: note: %s delivered check not run (%s)' % (k, why), file=sys.stderr)
+
+
+def _git_rc(gdir, *args):
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    try:
+        return subprocess.run(['git', '-C', gdir] + list(args), capture_output=True, timeout=60, env=env).returncode
+    except (OSError, subprocess.SubprocessError) as e:
+        raise OSError('git %s failed: %s' % (args[0], e))
+
+
+def checked_main_ok(sha, base, evidence, git_dir):
+    """None when sha is a commit in git_dir, an ancestor of base and a descendant of every evidence sha; else why not."""
+    if _git_rc(git_dir, 'cat-file', '-e', sha + '^{commit}') != 0:
+        return 'checked_main %s is not a commit in %s' % (sha[:7], git_dir)
+    if _git_rc(git_dir, 'merge-base', '--is-ancestor', sha, base) != 0:
+        return 'checked_main %s is not an ancestor of --base %s' % (sha[:7], base[:7])
+    for e in evidence:
+        if _git_rc(git_dir, 'merge-base', '--is-ancestor', e, sha) != 0:
+            return 'checked_main %s does not descend from %s' % (sha[:7], e[:7])
+    return None
+
+
+def _evidence(cls, f, gdir, ref):
+    """The shas a checked_main must descend from, or why a due one is missing; OSError when a reader fails."""
+    if cls == 'changed-elsewhere':
+        return [hit[1] for hit in f['moved'][1]]
+    if cls == 'delivered-elsewhere':
+        got = _delivered().cited_commit(gdir, ref, f['fold'][0])
+        return [got] if got else []
+    pr = (f['rem'] or {}).get('pr')
+    if not pr:
+        return []
+    got = _delivered().squash_commit(gdir, ref, pr)
+    return [got] if got else 'no single squash commit for PR #%s on %s' % (pr, ref)
+
+
+def checked_main_verdict(sha, cls, f, base):
+    """(why, after, unverified) for a key of CHECKED_CLASSES: why is None when sha keeps it; after names the evidence;
+    unverified says why the git tests were skipped (the git dir cannot be read, or an evidence reader raised)."""
+    gdir, ref = _git_where()
+    unverified = None
+    try:
+        if _git_rc(gdir, 'rev-parse', '--git-dir') != 0:
+            raise OSError('%s is not a readable git dir' % gdir)
+        evidence = _evidence(cls, f, gdir, ref)
+    except OSError as e:
+        evidence, unverified = None, ' '.join(str(e).split())[:200]
+    after = ' '.join(x[:7] for x in evidence) if isinstance(evidence, list) else ''
+    if sha is None:
+        return 'no checked_main', after, None
+    if not isinstance(sha, str) or not SHA40_RE.fullmatch(sha):
+        return 'checked_main must be 40 lowercase hex characters', after, None
+    if evidence is None:
+        return None, after, unverified
+    if isinstance(evidence, str):
+        return evidence, after, None
+    try:
+        return checked_main_ok(sha, base, evidence, gdir), after, None
+    except OSError as e:
+        return None, after, ' '.join(str(e).split())[:200]
+
+
 def build_gate(l, ctx):
     label, keys = l['label'], list(l['keys'])
     _, changed_files, tracked = _git_reads()
@@ -1900,6 +1994,7 @@ def build_gate(l, ctx):
         mt = _mirror_ticket(k)
         if mt is None:
             note(k, 'mirror unreadable')
+            _dnote(k, 'mirror unreadable')
             f['skip'] = True
             continue
         f['labels'], f['body'] = mt
@@ -1921,6 +2016,18 @@ def build_gate(l, ctx):
         rem = f['rem']
         own_rem = own_text(rem['text'], keys) if rem else ''
         f['written'] = split_reads(own_rem, names=False)[0] if rem else []
+        f['fold'] = _delivered().comment_delivery(f['body'], keys, holds.mirror_done)
+        f['moved'] = None
+        if ms is None or rem is None:
+            _dnote(k, 'merge rows unreadable' if ms is None else 'remainder unreadable')
+        elif rem['kind'] == 'remaining' and f['written']:
+            gdir, ref = _git_where()
+            got = _delivered().changed_elsewhere(gdir, ref, rem['pr'], f['written'], k)
+            if got is None:
+                _dnote(k, 'more than %d remainder paths, or no single squash commit of PR #%s, or git unreadable in %s' % (
+                    _delivered().MAX_PATHS, rem['pr'], gdir))
+            elif got:
+                f['moved'] = (rem['pr'], got)
         f['rem_paths'] = []
         if rem and rem['kind'] == 'remaining':
             t = tracked()
@@ -2020,6 +2127,7 @@ def build_gate(l, ctx):
         for k in notcore:
             spec[k] = (got[k], '') if k in got else (None, 'spec-check printed no line for %s' % k)
     keep, lines, withheld = [], [], []
+    checked_seen = False
     for k in keys:
         f = facts[k]
         if f.get('skip'):
@@ -2028,7 +2136,7 @@ def build_gate(l, ctx):
         sp = spec.get(k, (None, ''))
         cls, reason = classify(f['labels'], f['rem'], f['written'], f['rem_paths'], f['has_partial'], f['done'],
                                ctx['holds'].get(k, []), design_step(f['body']), design_leg, sp[0], f['plan'], writes,
-                               key=k, owed_line=last_owed(f['body'], follow=True), spec_why=sp[1])
+                               key=k, owed_line=last_owed(f['body'], follow=True), spec_why=sp[1], fold=f['fold'], moved=f['moved'])
         if f.get('task_heading'):
             lines.append('> **Plan task:** %d — %s' % (l['plan_task'], f['task_heading']))
         if cls == 'build':
@@ -2040,8 +2148,22 @@ def build_gate(l, ctx):
                 print(line)
             continue
         word = CLASS_WORDS[cls]
-        if k in l.get('brief_anyway', {}):
-            line = '> **Brief anyway:** %s %s — %s' % (k, word, l['brief_anyway'][k])
+        anyway = l.get('brief_anyway', {}).get(k)
+        if cls in CHECKED_CLASSES:
+            checked_seen = True
+            why, after, unverified = checked_main_verdict(l.get('checked_main'), cls, f, ctx['base'])
+            if anyway is not None and why is None:
+                if unverified:
+                    print('gen-briefs: note: %s checked_main not verified (%s)' % (k, unverified), file=sys.stderr)
+                line = '> **Delivered check:** %s %s — checked main at %s: %s' % (k, word, l['checked_main'][:7], anyway)
+                lines.append(line)
+                print(line)
+                keep.append(k)
+                continue
+            hint = 'keep it with brief_anyway and checked_main: the full main sha you read' + (', after ' + after if after else '')
+            reason += ' (%s; %s)' % (why, hint) if why and (anyway is not None or 'checked_main' in l) else ' (%s)' % hint
+        elif anyway is not None:
+            line = '> **Brief anyway:** %s %s — %s' % (k, word, anyway)
             lines.append(line)
             print(line)
             keep.append(k)
@@ -2052,6 +2174,9 @@ def build_gate(l, ctx):
                 ctx['bucket'], k, slug, ctx['bucket'], k, slug), 'tier': {'category': 'design'}})
         print('NO-BRIEF %s %s %s %s' % (label, k, word, reason))
         withheld.append((k, word, reason))
+    if 'checked_main' in l and not checked_seen:
+        print('gen-briefs: warn: worker %s: checked_main applies to a LAST-STEP, DELIVERED-ELSEWHERE or CHANGED-ELSEWHERE key only; '
+              'none here, so it is ignored' % label, file=sys.stderr)
     if keep:
         lines += ['> **Not built here:** %s %s — %s' % w for w in withheld]
     if filled and withheld and keep:
@@ -2209,11 +2334,14 @@ def _mirror_ticket(key):
 _GIT = {}
 
 
+def _git_where():
+    return os.environ.get('GEN_BRIEFS_GIT_DIR') or repo, os.environ.get('GEN_BRIEFS_MAIN_REF') or 'origin/main'
+
+
 def _git_reads():
     if 'reads' in _GIT:
         return _GIT['reads']
-    gdir = os.environ.get('GEN_BRIEFS_GIT_DIR') or repo
-    ref = os.environ.get('GEN_BRIEFS_MAIN_REF') or 'origin/main'
+    gdir, ref = _git_where()
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
 
     def git(*args):
@@ -2225,9 +2353,10 @@ def _git_reads():
 
     @functools.lru_cache(maxsize=None)
     def squash_commit(pr):
-        out =git('log', ref, '--format=%H%x09%s', '-F', '--grep', '(#%s)' % pr)
-        hits = [ln.split('\t', 1)[0] for ln in (out or '').splitlines() if ln.endswith('(#%s)' % pr)]
-        return hits[0] if len(hits) == 1 else None
+        try:
+            return _delivered().squash_commit(gdir, ref, pr)
+        except OSError:
+            return None
 
     @functools.lru_cache(maxsize=None)
     def changed_files(pr):
@@ -2585,6 +2714,8 @@ def main():
     repo = a.repo
     if a.chief is None:
         ap.error('the following arguments are required: --chief')
+    if os.environ.get('GEN_BRIEFS_MIRROR'):
+        os.environ['HOLDS_MIRROR'] = os.environ['GEN_BRIEFS_MIRROR']
 
     if not re.match(r'^[0-9a-f]{7,40}$', a.base):
         die('--base must be a commit sha', 2)

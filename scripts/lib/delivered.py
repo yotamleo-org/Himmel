@@ -14,17 +14,16 @@ changed_elsewhere answers None (unknown), and squash_commit and cited_commit rai
   changed it, does not cite [<key>] in its subject and marks key done -> [(path, sha, subject, pr_number)];
   [] when any path has none; None when unknown (no or over 8 paths, no single squash commit, git failed).
 """
+import os
 import re
 import subprocess
 
-from pr_remainder import COVERAGE_HEAD_RE, DEFERRED_RE, HEADING_RE, OWED_ANY_RE
+from pr_remainder import COVERAGE_HEAD_RE, DEFERRED_RE, HEADING_RE, LIST_RE, OWED_ANY_RE
 
 FOLD_RE = re.compile(r'\b(?:(?:folds?|folded)\s+into|(?:delivered|superseded)\s+by)\s+\[?([A-Z][A-Z0-9]*-\d+)\]?', re.I)
 NEG_RE = re.compile(r'\b(?:not|never|no longer)\b[^.;\n]*$', re.I)
 MAX_PATHS = 8
 GIT_TIMEOUT = 60
-ITEM_RE = re.compile(r'^[ \t]*[-*][ \t]+')
-MARKER_RE = re.compile(r'^[ \t]*(?:[-*+]|[0-9]+[.)])[ \t]')
 DONE_END_RE = re.compile(r':[ \t]*done[^A-Za-z0-9]*$')
 
 
@@ -47,9 +46,10 @@ def comment_delivery(body, own_keys, done_of):
 
 
 def _git(git_dir, *args):
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
     try:
         r = subprocess.run(['git', '-C', git_dir, *args], capture_output=True, text=True, errors='replace',
-                           timeout=GIT_TIMEOUT, check=True)
+                           timeout=GIT_TIMEOUT, check=True, env=env)
     except (subprocess.SubprocessError, OSError) as e:
         raise OSError('git %s failed in %s: %s' % (args[0], git_dir, e)) from e
     return r.stdout
@@ -72,16 +72,21 @@ def cited_commit(git_dir, ref, key):
 
 def _coverage_items(body):
     items, current, inside = [], None, False
-    for line in body.splitlines():
-        if HEADING_RE.match(line):
-            inside, current = bool(COVERAGE_HEAD_RE.match(line)), None
+    for line in (raw.strip() for raw in body.splitlines()):
+        heading = HEADING_RE.match(line)
+        if heading:
+            current = None
+            if COVERAGE_HEAD_RE.match(line):
+                inside = True
+            elif len(heading.group(1)) <= 2:
+                inside = False
         elif not inside:
             continue
-        elif ITEM_RE.match(line):
-            current = [line.strip()]
+        elif LIST_RE.match(line):
+            current = [line]
             items.append(current)
-        elif current and line.strip() and not MARKER_RE.match(line):
-            current.append(line.strip())
+        elif current and line:
+            current.append(line)
         else:
             current = None
     return [' '.join(parts) for parts in items]

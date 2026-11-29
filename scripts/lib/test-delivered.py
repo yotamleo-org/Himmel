@@ -140,6 +140,14 @@ class GitReaders(unittest.TestCase):
             with self.assertRaises(OSError):
                 squash_commit(plain, 'main', '7')
 
+    def test_sq6_git_dir_in_the_environment_does_not_move_the_read(self):
+        sha = self.repo.commit('fix: [HIMMEL-900] slice (#7)', ['a.md'])
+        os.environ['GIT_DIR'] = os.path.join(self.tmp.name, 'nowhere')
+        try:
+            self.assertEqual(squash_commit(self.tmp.name, 'main', '7'), sha)
+        finally:
+            del os.environ['GIT_DIR']
+
 
 class DoneLine(unittest.TestCase):
     def test_dl1_done_item(self):
@@ -162,6 +170,17 @@ class DoneLine(unittest.TestCase):
 
     def test_dl7_blank_line_splits_item(self):
         self.assertFalse(done_line(CB926.replace('matches the\ncode: done', 'matches the\n\ncode: done'), 'HIMMEL-11055'))
+
+    def test_dl8_plus_and_numbered_items_are_items(self):
+        for marker in ('+', '1.', '2)'):
+            with self.subTest(marker=marker):
+                self.assertTrue(done_line('## Ticket coverage\n\n%s HIMMEL-5 paragraph fixed: done\n' % marker, 'HIMMEL-5'))
+
+    def test_dl8b_numbered_line_is_not_a_continuation(self):
+        self.assertFalse(done_line('## Ticket coverage\n\n- HIMMEL-5 paragraph fixed\n1. other: done\n', 'HIMMEL-5'))
+
+    def test_dl9_level_three_heading_stays_in_the_section(self):
+        self.assertTrue(done_line('## Ticket coverage\n\n### Slice S1\n\n- HIMMEL-5 paragraph fixed: done\n', 'HIMMEL-5'))
 
 
 class ChangedElsewhere(unittest.TestCase):
