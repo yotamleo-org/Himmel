@@ -1131,7 +1131,10 @@ ev29="$ev29d/ev.md"
 printf 'class: other\nclass-reason: CI was not finished at this head\n\n## Evidence checked\n\n- read the checks\n' > "$ev29"
 wv29() { env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$ROOT29" HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings.tsv" \
   bash "$HERE/write-verdict.sh" K NO-GO "$B29" --pr 93 --evidence-file "$ev29" --model claude-opus-5-5 --effort high --cause "$1" >/dev/null 2>&1; }
-wv29 defect; wv29 ci
+rc=0; wv29 defect || rc=$?
+check "D1d: the writer writes K's defect NO-GO (exit 0)" "$rc" "0"
+rc=0; wv29 ci || rc=$?
+check "D1d: the writer writes the ci re-ruling into the same file (exit 0)" "$rc" "0"
 hv29 J judge "**GO** for head \`$B29\`." "$T3_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
 check "D1d: the writer's ci re-ruling over K's defect NO-GO kept defect" "$(grep '^nogo-cause:' "$V29/K/judge.md")" "nogo-cause: defect"
 s29 "D1d: J's GO naming that re-ruled record is refused (exit 10, no GO)" "10:none"; clear29

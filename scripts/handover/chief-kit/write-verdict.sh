@@ -244,7 +244,7 @@ while [ "$#" -gt 0 ]; do
         --evidence-file) [ "$#" -ge 2 ] || usage; EVIDENCE=$2; shift 2 ;;
         --judge) [ "$#" -ge 2 ] || usage; NAME=$2; NAME_SET=1; shift 2 ;;
         --cause) [ "$#" -ge 2 ] || usage; CAUSE=$2; CAUSE_SET=1; shift 2 ;;
-        --supersedes) [ "$#" -ge 2 ] || usage; SUPERSEDES="$SUPERSEDES$2"$'\n'; shift 2 ;;
+        --supersedes) [ "$#" -ge 2 ] && [ -n "$2" ] || usage; SUPERSEDES="$SUPERSEDES$2"$'\n'; shift 2 ;;
         *) usage ;;
     esac
 done
@@ -880,6 +880,8 @@ if [ -n "$SUPERSEDES" ]; then
         sup_qids="$sup_qids$sup_q"$'\n'
         SUP_LINES="${SUP_LINES}supersedes: $sup_e"$'\n'
     done <<< "$SUPERSEDES"
+    sup_uq=$(printf '%s' "$sup_qids" | LC_ALL=C sort -u) || sup_refuse "cannot list the named qids"
+    [ -n "$sup_uq" ] || sup_refuse "no entry names a qid"
     while IFS= read -r sup_q; do
         [ -n "$sup_q" ] || continue
         sup_recs=$(go_nogo_records "$sup_vd/$sup_q" "$PR") || sup_refuse "cannot read the NO-GOs of $sup_q: $sup_recs"
@@ -890,7 +892,7 @@ if [ -n "$SUPERSEDES" ]; then
             printf '%s' "$sup_named" | grep -qxF -- "$sup_q $sup_n" || sup_refuse "${sup_l% *} is another NO-GO of $sup_q for head $HEAD that the GO does not name"
         done <<< "$sup_recs"
         tr -c 'A-Za-z0-9._-' '\n' < "$EVIDENCE" | grep -qxF -- "$sup_q" || sup_refuse "the evidence does not name $sup_q; say why its NO-GO no longer holds at this head"
-    done <<< "$(printf '%s' "$sup_qids" | LC_ALL=C sort -u)"
+    done <<< "$sup_uq"
 fi
 
 tmpf=$(mktemp "$dir/.write-verdict.XXXXXX") || { echo "write-verdict: cannot create a temp file in '$dir'" >&2; exit 5; }

@@ -1396,6 +1396,7 @@ printf 'class: other\nclass-reason: green\n\nq34own and q34k\n' > "$evd/g-own.md
 refused34 "--supersedes naming the record's own qid" q34own GO "$evd/g-own.md" --supersedes "q34own/judge:$KSHA34"
 refused34 "--supersedes naming a go-pr- qid" q34gp GO "$evd/g.md" --supersedes "go-pr-501/judge:$KSHA34"
 refused34 "a malformed entry (no sha)" q34mf GO "$evd/g.md" --supersedes "q34k/judge"
+refused34 "an empty --supersedes" q34em GO "$evd/g.md" --supersedes ""
 refused34 "a malformed entry (a colon for the slash)" q34mc GO "$evd/g.md" --supersedes "q34k:judge:$KSHA34"
 refused34 "a file that is not a NO-GO of K" q34nf GO "$evd/g.md" --supersedes "q34k/other:$KSHA34"
 wv q34h NO-GO "$SHA_B" --evidence-file "$evd/c-ci.md" --cause ci >/dev/null 2>&1
