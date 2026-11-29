@@ -686,8 +686,8 @@ else
 fi
 
 echo "== P21: every lane and sentinel root is a run dir under the disk temp root, never /tmp =="
-p21_hits=$(grep -nE 'mktemp[^|]*"/tmp/' "$(cd "$(dirname "$0")" && pwd)/run-shell-tests.sh")
-if [ -z "$p21_hits" ]; then pass "P21: run-shell-tests.sh makes no temp root under literal /tmp"; else fail "P21: literal /tmp roots remain: $p21_hits"; fi
+p21_hits=$(grep -nE 'mktemp[^|]*"/tmp/' "$(cd "$(dirname "$0")" && pwd)/run-shell-tests.sh"); p21_rc=$?
+if [ "$p21_rc" -eq 1 ] && [ -z "$p21_hits" ]; then pass "P21: run-shell-tests.sh makes no temp root under literal /tmp"; else fail "P21: literal /tmp roots remain: $p21_hits"; fi
 
 echo "== P22: two runs with different TMPDIRs share one machine-wide suite lock =="
 p22_lib="$(cd "$(dirname "$0")" && pwd)/../lib/himmel-tmp.sh"

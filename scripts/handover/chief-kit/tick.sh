@@ -2990,6 +2990,7 @@ for lock_dir in "${suite_tmp:-/nonexistent}"/himmel-shell-suite-*.lock; do
     fi
 done
 suites="${suite_alive}alive/${suite_dead}dead"
+[ -n "$suite_tmp" ] || suites=unknown
 
 # Open PRs are the project's, not himmel's: a chief always runs in himmel, and
 # chief.sh records the checkout it is FOR on the doc's project line (`none --

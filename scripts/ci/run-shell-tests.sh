@@ -3380,7 +3380,7 @@ elif [ -z "$SUITE_LOCK_DIR" ]; then
   # shellcheck source=../lib/himmel-tmp.sh
   # shellcheck disable=SC1091
   if ! { . "$REPO_ROOT/scripts/lib/himmel-tmp.sh" && SUITE_LOCK_DIR="$(himmel_suite_lock_dir "$_scan_key")" \
-      && mkdir -p "${SUITE_LOCK_DIR%/*}"; }; then
+      && (umask 077 && mkdir -p "${SUITE_LOCK_DIR%/*}"); }; then
     echo "run-shell-tests.sh: cannot resolve the machine-wide suite lock under the disk temp root — refusing" >&2
     exit 2
   fi

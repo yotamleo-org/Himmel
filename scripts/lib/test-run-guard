@@ -13,7 +13,7 @@
 #
 # A real target: a path under the passwd home ($HOME is not trusted, a fixture sets it) outside any
 # worktree and outside the test scratch; a RAM-backed path (/dev/shm, a tmpfs or ramfs mount, or
-# /tmp and /var/tmp when the filesystem type cannot be read: himmel_tmp_ram in himmel-tmp.sh);
+# any path whose filesystem type cannot be read: himmel_tmp_ram in himmel-tmp.sh);
 # --real (no path, e.g. the live notifier); or --tool NAME resolving to a system dir or under the
 # home. Test scratch is only run.* and session.* under <passwd home>/himmel_tmp that is not
 # RAM-backed. A TMPDIR outside that scratch (unset is /tmp) refuses as well.

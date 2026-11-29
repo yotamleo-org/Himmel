@@ -33,6 +33,7 @@
 himmel_tmp_home_root() {
     local home
     home="$(getent passwd "$(id -u 2>/dev/null)" 2>/dev/null | cut -d: -f6)" || home=""
+    [ -n "$home" ] || home="$(dscl . -read "/Users/$(id -un 2>/dev/null)" NFSHomeDirectory 2>/dev/null | awk '{ print $2 }')" || home=""
     [ -n "$home" ] || home="${HOME:-}"
     [ -n "$home" ] || return 1
     printf '%s\n' "${home%/}/himmel_tmp"

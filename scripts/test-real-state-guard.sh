@@ -123,10 +123,13 @@ if [ -n "$g14_mnt" ]; then
 else
   echo "SKIP - G14 tmpfs-mount rows: no tmpfs mount besides /dev/shm on this host"
 fi
-g14_run="/dev/shm/himmel_tmp/run.g14.$$"
-if mkdir -p "$g14_run" 2>/dev/null; then
-  eq "G14 an existing himmel_tmp run dir on tmpfs is not scratch" "$(TMPDIR="$g14_run" check g14)" 77
-  rmdir "$g14_run" /dev/shm/himmel_tmp 2>/dev/null
+g14_home="/dev/shm/himmel-g14-home.$$"
+g14_run="$g14_home/himmel_tmp/run.g14"
+if mkdir -p "$g14_run" "$TMP/g14-bin" 2>/dev/null; then
+  printf '#!/usr/bin/env bash\necho "tester:x:1000:1000::%s:/bin/bash"\n' "$g14_home" > "$TMP/g14-bin/getent"
+  chmod +x "$TMP/g14-bin/getent"
+  eq "G14 a passwd-home run dir that sits on tmpfs is not scratch" "$(TMPDIR="$g14_run" PATH="$TMP/g14-bin:$PATH" check g14)" 77
+  rm -rf "$g14_home"
 else
   echo "SKIP - G14 existing-tmpfs-run-dir row: cannot make $g14_run on this host"
 fi

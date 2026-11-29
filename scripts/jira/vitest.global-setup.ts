@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,7 +34,9 @@ const scratchRunDir = (): string => {
 
 const inheritedScratch = (): string | undefined => {
   const t = process.env.TMPDIR;
-  return t && /\/himmel_tmp\/(run|session)\.[^/]+/.test(t) && existsSync(t) ? t : undefined;
+  const root = `${userInfo().homedir}/himmel_tmp/`;
+  if (!t || !t.startsWith(root) || !/^(run|session)\.[^/]+/.test(t.slice(root.length))) return undefined;
+  return existsSync(t) && statSync(t).isDirectory() ? t : undefined;
 };
 
 export default function setup(): () => void {
@@ -46,7 +49,12 @@ export default function setup(): () => void {
   process.env.TMPDIR = run;
   process.env.HIMMEL_TMP_ROOT = run;
   const teardown = (): void => rmSync(run, { recursive: true, force: true });
-  buildDist();
+  try {
+    buildDist();
+  } catch (e) {
+    teardown();
+    throw e;
+  }
   return teardown;
 }
 

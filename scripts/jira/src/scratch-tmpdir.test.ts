@@ -8,7 +8,7 @@ const guard = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'lib', '
 
 describe('the jira suite scratch', () => {
   it('runs every test with TMPDIR in a himmel_tmp run dir', () => {
-    expect(tmpdir()).toMatch(/\/himmel_tmp\/run\.[^/]+/);
+    expect(tmpdir()).toMatch(/\/himmel_tmp\/(run|session)\.[^/]+/);
   });
 
   it('lets a station-simulating guard call through for a target in that scratch', () => {
