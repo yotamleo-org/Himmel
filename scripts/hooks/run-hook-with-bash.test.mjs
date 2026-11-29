@@ -3603,6 +3603,8 @@ const ANTIGRAVITY_CONFIG = join(REPO_ROOT, '.agents', 'hooks.json');
 const ANTIGRAVITY_INSTALLER = join(REPO_ROOT, 'scripts', 'antigravity', 'install-antigravity-backstop.sh');
 const ANTIGRAVITY_ADAPTER = join(REPO_ROOT, 'scripts', 'hooks', 'antigravity-hook-adapter.sh');
 
+const timeoutCoversDefault = (timeout) => typeof timeout === 'number' && timeout * 1000 >= DEFAULT_ENTRY_TIMEOUT_MS;
+
 function chainCeilingProblems({ settings, agents, installer, adapter }) {
   const problems = [];
   const floorS = DEFAULT_ENTRY_TIMEOUT_MS / 1000;
@@ -3616,8 +3618,8 @@ function chainCeilingProblems({ settings, agents, installer, adapter }) {
           problems.push(`${where}: not in the wirer's owned form`);
           continue;
         }
-        const declared = [...command.matchAll(/--entry-timeout-s=(\S*)/g)].map((m) => m[1]);
-        if (declared.length === 0 && !(hook.timeout * 1000 >= DEFAULT_ENTRY_TIMEOUT_MS)) {
+        const declared = [...new Set([...command.matchAll(/--entry-timeout-s=(\S*)/g)].map((m) => m[1]))];
+        if (declared.length === 0 && !timeoutCoversDefault(hook.timeout)) {
           problems.push(`${where}: no declared ceiling and timeout is under the ${floorS} s launcher default`);
         }
         for (const value of declared) {
@@ -3629,7 +3631,7 @@ function chainCeilingProblems({ settings, agents, installer, adapter }) {
   if (agents && existsSync(agents)) {
     for (const group of JSON.parse(readFileSync(agents, 'utf8'))['himmel-antigravity']?.PreToolUse || []) {
       for (const hook of group.hooks || []) {
-        if (!(hook.timeout * 1000 >= DEFAULT_ENTRY_TIMEOUT_MS)) problems.push(`antigravity config PreToolUse timeout ${hook.timeout} is under the ${floorS} s launcher default`);
+        if (!timeoutCoversDefault(hook.timeout)) problems.push(`antigravity config PreToolUse timeout ${hook.timeout} is under the ${floorS} s launcher default`);
         if (String(hook.command).includes('--entry-timeout-s')) problems.push('antigravity config PreToolUse carries --entry-timeout-s');
       }
     }
@@ -3676,7 +3678,7 @@ test('R5 (I1 mutation 2): a declared ceiling under the old timeout is refused, n
     hook.timeout = group.matcher === 'Bash' ? 63 : 60;
   });
   const problems = chainCeilingProblems({ settings });
-  assert.equal(problems.length, 8, problems.join('\n'));
+  assert.equal(problems.length, 4, problems.join('\n'));
   for (const problem of problems) assert.match(problem, /--entry-timeout-s=180 differs from its timeout/);
   assert.ok(problems.some((p) => /timeout 63\)/.test(p)) && problems.some((p) => /timeout 60\)/.test(p)));
 });
@@ -3690,6 +3692,19 @@ test('R5 (I1 mutation 3): a spelling that is only the option after quote removal
   const problems = chainCeilingProblems({ settings });
   assert.equal(problems.length, 1, problems.join('\n'));
   assert.match(problems[0], /matcher Bash.*not in the wirer's owned form/);
+});
+
+test('R5: a chain with no declared ceiling needs a numeric timeout of at least the launcher default', () => {
+  for (const timeout of [30, '60', undefined]) {
+    const settings = scratchSettings((hook) => {
+      hook.command = hook.command.replaceAll('--entry-timeout-s=180 ', '');
+      if (timeout === undefined) delete hook.timeout;
+      else hook.timeout = timeout;
+    });
+    const problems = chainCeilingProblems({ settings });
+    assert.equal(problems.length, 4, `${timeout}: ${problems.join('\n')}`);
+    for (const problem of problems) assert.match(problem, /no declared ceiling and timeout is under the 60 s launcher default/);
+  }
 });
 
 test('R5: a ceiling that differs only in the direct node branch is refused', () => {

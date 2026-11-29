@@ -761,9 +761,9 @@ unchanged; only the launcher's own process count falls.
   PreToolUse chains declare `--entry-timeout-s=180` and carry `"timeout": 180`
   (R5 in `run-hook-with-bash.test.mjs` keeps the two equal): a must-run guard
   gets more time when the host is slow, and a call is denied for time alone only
-  at the declared deadline (the ceiling minus the safety margin below; a member
-  that cannot get its 500 ms minimum window before that deadline is denied
-  without spawning). A caller that declares no ceiling keeps the 60 s
+  when a must-run member has not decided by the declared deadline (the ceiling
+  minus the safety margin below), or when less than its 500 ms minimum window is
+  left before that deadline (the member is then denied without spawning). A caller that declares no ceiling keeps the 60 s
   default and its `timeout` of at least 60 (the Antigravity PreToolUse entry,
   under its 60 s host timeout). See the SLO note below.
 - **Each member is bounded too, and the bound is budget-aware — warn-only
