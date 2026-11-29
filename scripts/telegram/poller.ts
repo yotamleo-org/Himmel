@@ -1227,7 +1227,6 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
             const refusal = tagged ? null : untaggedPageRefusal(out.document_path);
             if (refusal) await send(meta.chat_id, refusal);
             else {
-              // A group chat never receives a file, whatever the session is called, except a checked sign copy (makeSendDoc names the group).
               const signCopy = tagged && out.kind === SIGN_COPY_KIND && meta.chat_id < 0 && s === `group_${meta.chat_id}`;
               const ok = (signCopy || (!s.startsWith("group_") && meta.chat_id > 0)) && sendDoc ? await sendDoc(meta.chat_id, out.document_path, typeof out.caption === "string" ? out.caption : undefined, tagged ? out.sha256 : undefined, signCopy) : false;
               if (!ok) await send(meta.chat_id, `⚠️ couldn't send the file ${basename(out.document_path)} — it may be outside the send folder, missing, over 50 MB, changed since send-file queued it, sent from a group, or refused by Telegram.`);
@@ -2595,7 +2594,6 @@ export async function sendFileViaOutbox(root: string, chat_id: number, document_
 // its files): the real path must be inside that directory's real path, the path itself
 // must not be a symlink, and the file must be regular and within the Bot API's 50 MB.
 export const makeSendDoc = (token: string, root: string, operatorChat: number | null, upload: typeof sendDocument = sendDocument, beforeOpen?: () => Promise<void>, specCopyChat?: () => number | null): SendDocFn => async (chat, path, caption, expectSha256, signCopy) => {
-  // A file goes to the operator's own chat; a checked sign copy (decision 1695) may also go to the spec-copy group, never another group.
   const toSpecGroup = signCopy === true && expectSha256 !== undefined && chat < 0 && chat === (specCopyChat?.() ?? null);
   if (!isAbsolute(path) || operatorChat === null || (chat !== operatorChat && !toSpecGroup)) return false;
   let bytes: Buffer;
