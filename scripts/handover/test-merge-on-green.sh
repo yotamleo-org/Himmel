@@ -382,6 +382,7 @@ n=$(( $(cat "$d/check-ci.count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$d/check-ci.count"
 rc=$(sed -n "${n}p" "$d/check-ci.rcs")
 [ -n "$rc" ] || rc=$(tail -n 1 "$d/check-ci.rcs")
+date -u +%s > "$d/check-ci.at"
 exit "$rc"
 STUBCI
         chmod +x "$tmp/scripts/check-ci.sh"
@@ -413,6 +414,7 @@ STUBCI
     cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
+all_args="$*"
 verb="$1 $2"
 repo_arg="${3:-}"
 api_path="${2:-}"
@@ -464,7 +466,16 @@ case "$verb" in
                 printf '%s|https://github.com/%s/pull/%s|%s|%s|%s|%s' \
                     "${STUB_STATE-OPEN}" "$nwo" "${STUB_NUM:-77}" "${STUB_NUM:-77}" "${STUB_SHA-abc123def456}" "${STUB_BASE-main}" "${STUB_HEAD_BRANCH-feat/stub-head}"
                 gh_hint ;;
+            title,state,headRefOid,baseRefName)
+                echo "GH_READ_TIMEOUT=${GH_READ_TIMEOUT:-unset} pr-view-restart" >> "$GH_LOG"
+                [ "${STUB_RESTART_FAIL:-0}" = "1" ] && { echo "gh: restart query failed" >&2; exit 1; }
+                printf '%s\t%s\t%s\t%s' "${STUB_RESTART_STATE:-OPEN}" "${STUB_RESTART_HEAD:-${STUB_SHA-abc123def456}}" \
+                    "${STUB_RESTART_BASE:-${STUB_BASE-main}}" "${STUB_RESTART_TITLE-${STUB_PR_TITLE-fix(x): HIMMEL-1 stub title}}" ;;
             body)
+                if [ -n "${STUB_RESTART_BODY+x}" ] && grep -q '^pr checks ' "$GH_LOG" 2>/dev/null; then
+                    printf '%s' "$STUB_RESTART_BODY"
+                    exit "${STUB_BODY_RC:-0}"
+                fi
                 # Defaults to a body that records a remainder: a partial (bare) merge of a ticket-tagged PR
                 # whose body records none is refused (exit 26), and most cases are bare merges.
                 printf '%s' "${STUB_PR_BODY-Remaining: the next slice}"
@@ -585,6 +596,10 @@ case "$verb" in
                     else
                         printf '%s|%s' "${STUB_PRIVATE-true}" "${STUB_DEFAULT_BRANCH-main}"
                     fi
+                elif [ "${n:-1}" -ge 3 ] && [ "${STUB_REPO_RESTART_FAIL:-0}" = "1" ]; then
+                    echo "gh: restart repo query failed" >&2; exit 1
+                elif [ "${n:-1}" -ge 3 ] && [ -n "${STUB_PRIVATE_RESTART+x}" ]; then
+                    printf '%s|%s' "$STUB_PRIVATE_RESTART" "${STUB_DEFAULT_BRANCH_PREMERGE:-${STUB_DEFAULT_BRANCH-main}}"
                 else
                     # FIX-1 pre-merge re-verify (privacy + default branch both
                     # re-read). STUB_PRIVATE_PREMERGE / STUB_DEFAULT_BRANCH_PREMERGE
@@ -605,6 +620,12 @@ case "$verb" in
         esac
         ;;
     "pr merge")
+        if [ "${STUB_MERGE_POLICY_REFUSED_TIMES:-0}" != "0" ]; then
+            n=$(grep -c '^pr merge ' "$GH_LOG" 2>/dev/null || echo 1)
+            if [ "${n:-1}" -le "${STUB_MERGE_POLICY_REFUSED_TIMES}" ]; then
+                echo "Pull request $nwo#77 is not mergeable: the base branch policy prohibits the merge." >&2; exit 1
+            fi
+        fi
         [ "${STUB_MERGE_POLICY_REFUSED:-0}" = "1" ] && { echo "Pull request $nwo#77 is not mergeable: the base branch policy prohibits the merge." >&2; exit 1; }
         [ "${STUB_MERGE_REQUIRED_CHECK:-0}" = "1" ] && { echo "Pull request $nwo#77 is not mergeable: Required status check \"codeowner-review-gate\" is expected." >&2; exit 1; }
         [ "${STUB_MERGE_BASE_MODIFIED:-0}" = "1" ] && { echo "GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)" >&2; exit 1; }
@@ -796,6 +817,37 @@ case "$verb" in
             *) echo "gh stub: unhandled 'api' path: $api_path" >&2; exit 90 ;;
         esac
         ;;
+    "pr checks")
+        case " $all_args " in *" --required "*) ;; *) echo "gh stub: 'pr checks' without --required" >&2; exit 93 ;; esac
+        if [ "$json" != "name,bucket,completedAt" ] || [ -z "$jqexpr" ]; then
+            echo "gh stub: 'pr checks' needs --json name,bucket,completedAt and --jq (got '$json')" >&2; exit 93
+        fi
+        echo "GH_READ_TIMEOUT=${GH_READ_TIMEOUT:-unset} pr-checks" >> "$GH_LOG"
+        n=$(grep -c '^pr checks ' "$GH_LOG" 2>/dev/null || echo 1)
+        if [ -n "${STUB_REQ_CHECKS_FAIL_AFTER:-}" ] && [ "${n:-1}" -gt "$STUB_REQ_CHECKS_FAIL_AFTER" ]; then
+            echo "gh: checks query failed" >&2; exit 1
+        fi
+        [ "${STUB_REQ_CHECKS_MALFORMED:-0}" != "1" ] || { printf 'pass\tcodeowner-review-gate\n'; exit 0; }
+        now_iso=$(jq -nr 'now | todate')
+        zero_iso="0001-01-01T00:00:00Z"
+        if [ "${STUB_REQ_CHECKS_MIXED:-0}" = "1" ]; then
+            checks=$(jq -nc --arg z "$zero_iso" --arg t "$now_iso" '[{name:"codeowner-review-gate",bucket:"pending",completedAt:$z},{name:"pr-title-lint",bucket:"fail",completedAt:$t}]')
+        elif [ "${STUB_REQ_CHECKS_PENDING_TIMES:-0}" != "0" ] && [ "${n:-1}" -le "${STUB_REQ_CHECKS_PENDING_TIMES}" ]; then
+            checks=$(jq -nc --arg z "$zero_iso" '[{name:"codeowner-review-gate",bucket:"pending",completedAt:$z}]')
+        elif [ "${STUB_REQ_CHECKS_RED:-0}" = "1" ]; then
+            checks=$(jq -nc --arg t "$now_iso" '[{name:"codeowner-review-gate",bucket:"fail",completedAt:$t}]')
+        elif [ "${STUB_REQ_CHECKS_ZERO_TIME:-0}" = "1" ]; then
+            checks=$(jq -nc --arg z "$zero_iso" '[{name:"codeowner-review-gate",bucket:"pass",completedAt:$z}]')
+        elif [ -n "${STUB_REQ_CHECKS_BEFORE_GATE:-}" ]; then
+            gate_at=$(cat "$(dirname "$0")/../scripts/check-ci.at" 2>/dev/null || date -u +%s)
+            before_iso=$(jq -nr --argjson t "$((gate_at - STUB_REQ_CHECKS_BEFORE_GATE))" '$t | todate')
+            checks=$(jq -nc --arg t "$before_iso" '[{name:"codeowner-review-gate",bucket:"pass",completedAt:$t}]')
+        elif [ "${STUB_REQ_CHECKS_NEW:-0}" = "1" ] || [ "${STUB_REQ_CHECKS_PENDING_TIMES:-0}" != "0" ]; then
+            checks=$(jq -nc --arg t "$now_iso" '[{name:"codeowner-review-gate",bucket:"skipping",completedAt:$t}]')
+        else
+            checks='[{"name":"codeowner-review-gate","bucket":"pass","completedAt":"2026-01-01T00:00:00Z"}]'
+        fi
+        printf '%s' "$checks" | jq -r "$jqexpr" ;;
     *) echo "gh stub: unsupported command: $*" >&2; exit 90 ;;
 esac
 exit 0
@@ -1023,7 +1075,7 @@ run_mog() {
     # a test that sleeps is a test that can hang.
     # shellcheck disable=SC2086,SC2016 # the unset flag pair splits into two words, or none; the bash -c body expands in the child
     GH_LOG="$ghlog" CLEAR_LOG="$clearlog" MERGE_ON_GREEN_LOG="$audit" JIRA_LOG="$jiralog" PATH="$tmp/bin:${MOG_PATH_BASE:-$PATH}" \
-          MERGE_ON_GREEN_SLEEP_CMD=: \
+          MERGE_ON_GREEN_SLEEP_CMD="${MOG_SLEEP_CMD:-:}" \
           MERGE_BLOCK_ALERT_DIR="$tmp/alerts" MERGE_BLOCK_ALERT_CMD="$tmp/bin/alert-sender" \
           TELEGRAM_ACCESS_PATH="$tmp/access.json" STUB_ALERT_FAIL="${STUB_ALERT_FAIL:-}" \
           CR_APP="${MOG_CR_APP:-}" TICKET_STATUS_STATE_DIR="${MOG_TS_DIR:-$tmp/ts}" \
