@@ -388,7 +388,7 @@ ROOT="" ROOT_WHY=""
 if . "$HERE/../../lib/handover-path.sh" 2>/dev/null; then
     ROOT=$(go_resolve_root "$ANCHOR" 2>/dev/null) || { ROOT_WHY=$(go_resolve_root "$ANCHOR" 2>&1 >/dev/null); ROOT=""; }  # swallow-ok: empty ROOT fails every judge source closed
 fi
-VC_BUILT=0 VC_ERR="" VC_VETO=""
+VC_BUILT=0 VC_ERR="" VC_VETO="" VC_VDIR="" VC_SCOPE=""
 VC_QIDS=()
 verdict_context() {
     local scope vdir q f r qids
@@ -403,6 +403,7 @@ verdict_context() {
         return 1
     fi
     vdir="$ROOT/$scope/verdicts"
+    VC_VDIR=$vdir VC_SCOPE=$scope
     r=0; VC_VETO=$(go_nogo_after "$vdir" "$PR" "$GATE_DIR" "$SHA") || r=$?
     case "$r" in
         0) VC_VETO="" ;;
@@ -475,24 +476,36 @@ while IFS="$TAB" read -r fid fhead sev disp src attest mac dto art persp; do
         dkey=$(printf '%s' "$dto" | tr '[:lower:]' '[:upper:]')
         vwhy="no judge GO at this head carries $fid@$fhead follow-up:$dkey attest:$ATTEST_ALL (brief the judge with the deferred key)"
         hit="" other=""
-        if [ -n "$VC_VETO" ]; then
-            vwhy="$VC_VETO"
-        else
-            for q in ${VC_QIDS[@]+"${VC_QIDS[@]}"}; do
-                keys=$(judge_ruled "$q" "$fid@$fhead" d1) || continue
-                if printf '%s\n' "$keys" | grep -qxF -e "$dkey"; then hit=$q; break; fi
-                [ -n "$other" ] || other="judge $q rules follow-up:$(printf '%s\n' "$keys" | head -n 1) but the finding is deferred to $dkey"
-            done
-            if [ -n "$hit" ]; then
-                out=$(jira_get "$dkey") || out=""
-                if [ "$(printf '%s\n' "$out" | head -n 1 | cut -f1)" = "$dkey" ]; then
-                    OUT="${OUT}[OK] $sev $fid@$fhead: follow-up:$dkey (verdict:$hit)"$'\n'
-                    continue
+        for q in ${VC_QIDS[@]+"${VC_QIDS[@]}"}; do
+            if [ -n "$VC_VETO" ]; then
+                r=0; qset=$(go_supersede_of "$VC_VDIR/$q" "$SHA" "$VC_SCOPE") || r=$?
+                if [ "$r" -ne 0 ]; then
+                    echo "cr-disposition: $qset (not a GitHub wait: repair the path or re-persist the record)" >&2
+                    exit 2
                 fi
-                vwhy="follow-up ticket $dkey does not exist"
-            elif [ -n "$other" ]; then
-                vwhy="$other"
+                r=0; qwhy=$(go_nogo_after "$VC_VDIR" "$PR" "$GATE_DIR" "$SHA" "$qset" "$VC_SCOPE") || r=$?
+                case "$r" in
+                    0) ;;
+                    1) continue ;;
+                    *) echo "cr-disposition: $qwhy (not a GitHub wait: repair the path or re-persist the record)" >&2
+                       exit 2 ;;
+                esac
             fi
+            keys=$(judge_ruled "$q" "$fid@$fhead" d1) || continue
+            if printf '%s\n' "$keys" | grep -qxF -e "$dkey"; then hit=$q; break; fi
+            [ -n "$other" ] || other="judge $q rules follow-up:$(printf '%s\n' "$keys" | head -n 1) but the finding is deferred to $dkey"
+        done
+        if [ -n "$hit" ]; then
+            out=$(jira_get "$dkey") || out=""
+            if [ "$(printf '%s\n' "$out" | head -n 1 | cut -f1)" = "$dkey" ]; then
+                OUT="${OUT}[OK] $sev $fid@$fhead: follow-up:$dkey (verdict:$hit)"$'\n'
+                continue
+            fi
+            vwhy="follow-up ticket $dkey does not exist"
+        elif [ -n "$other" ]; then
+            vwhy="$other"
+        elif [ -n "$VC_VETO" ]; then
+            vwhy="$VC_VETO"
         fi
         why="$why; $vwhy"
     fi

@@ -232,7 +232,7 @@ else
                     HIMMEL_STOP_QUEUE_OFF=1 \
                     HIMMEL_WHERE_ARE_WE=0 \
                     HIMMEL_JIRA_NUDGE=0 \
-                    TELEGRAM_GROUP_CHAT_ID="" \
+                    HIMMEL_SESSION_STATUS=0 \
                     HIMMEL_WHERE_ARE_WE_TEST_DELAY="$CHILD_DELAY" \
                     JIRA_NUDGE_TEST_DELAY="$CHILD_DELAY" \
                     TELEGRAM_SESSION_END_TEST_DELAY="$CHILD_DELAY" \

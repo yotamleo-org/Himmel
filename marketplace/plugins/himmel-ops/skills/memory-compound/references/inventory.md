@@ -4,7 +4,7 @@ Moved verbatim out of `SKILL.md`.
 
 Also inventory, in the same pass:
 
-- **Stale backups** — `ls -1 "$MEMDIR"/*.bak 2>/dev/null`. A `MEMORY.md.bak`
+- **Stale backups** — `ls -1 <memdir>/*.bak`. A `MEMORY.md.bak`
   left by a PRIOR completed pass is delete-eligible once the current index
   loads cleanly. If a `.bak` diverges from everything mined (entries today's
   index and topic files no longer carry), diff it and recover the missing

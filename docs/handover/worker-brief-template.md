@@ -217,7 +217,9 @@ template_version: 3
 >    `worker-burn: calls= avg-ctx= first-turn= compactions= cost-eq=` —
 >    `worker-pr-open.sh` computes and inserts it itself when the PR opens; never
 >    run `worker-burn.sh` by hand. **`completes-ticket: yes|no`** — does this PR finish the
->    cited ticket? `yes` → the worker merges with `--jira-transition`; `no` (the
+>    cited ticket? The answer is required: gen-briefs.py refuses a worker entry that
+>    states none, except a kind: proof entry (always no) and an rm entry (no merge).
+>    `yes` → the worker merges with `--jira-transition`; `no` (the
 >    ticket spans further PRs, sibling slices, or work owed outside any PR) →
 >    it omits the flag. The merge is typed exactly
 >    `bash <anchor>/scripts/handover/merge-on-green.sh [--jira-transition]`, with

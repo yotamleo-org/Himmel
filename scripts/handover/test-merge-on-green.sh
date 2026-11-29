@@ -3721,11 +3721,16 @@ mog_nogo_setup() {
         export STUB_LAND_FROM="$vroot" STUB_LAND_TO="$GO_ROOT/$MOG_NOGO_SCOPE/verdicts"
     fi
     for rec in $MOG_NOGO; do
-        IFS=, read -r q v t <<< "$rec"
+        IFS=, read -r q v t x <<< "$rec"
         vf="$vroot/$q/judge-$q.md"
         mkdir -p "$(dirname "$vf")"
         # shellcheck disable=SC2016  # literal backticks in the verdict line
         printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: 77\n' "$q" "$t" "$v" "$GO_SHA" > "$vf"
+        if [ -n "$x" ] && [ "$v" = NO-GO ]; then
+            printf 'nogo-cause: %s\n' "$x" >> "$vf"
+        elif [ -n "$x" ]; then
+            printf 'supersedes: %s/judge-%s:%s\n' "$x" "$x" "$(bash -c '. "$1"; _go_sha256 < "$2"' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$vroot/$x/judge-$x.md")" >> "$vf"
+        fi
         printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$MOG_NOGO_SCOPE" "$q" "judge-$q" < "$vf")" >> "$vf"
     done
 }
@@ -3744,8 +3749,12 @@ assert_audit_has "11770-a: audited as a policy refusal" "REFUSED reason=policy-r
 no_merge_call "11770-a: no merge call"
 MOG_NOGO="J,GO,2026-11-01T00:00:00Z K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-b: a NO-GO written after the head's judge GO refuses → exit 17"
 no_merge_call "11770-b: no merge call"
-MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z J,GO,2026-11-03T00:00:00Z" mog_nogo_run 0 "11770-c (11542): a judge GO at the head written after the NO-GO supersedes it → merged"
+MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z,ci J,GO,2026-11-03T00:00:00Z,K" mog_nogo_run 0 "11770-c (11542): a judge GO at the head written after K's ci NO-GO and naming it supersedes it → merged"
 assert_audit_has "11770-c: MERGED recorded" "MERGED repo="
+MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z,ci J,GO,2026-11-03T00:00:00Z" mog_nogo_run 17 "11770-c2 (11542): a later judge GO at the head that names nothing does not supersede it → exit 17"
+no_merge_call "11770-c2: no merge call"
+MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z,defect J,GO,2026-11-03T00:00:00Z,K" mog_nogo_run 17 "11770-c3 (11542): a named defect NO-GO is never superseded → exit 17"
+no_merge_call "11770-c3: no merge call"
 MOG_NOGO_LATE=1 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-d: a NO-GO landing after the chief-GO gate, before the merge call → exit 17"
 assert_audit_has "11770-d: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
 assert_audit_lacks "11770-d: no MERGING intent recorded" "MERGING"
