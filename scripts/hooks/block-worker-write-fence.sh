@@ -144,7 +144,7 @@ bypass_honoured() {
     if [ -n "$bypass_memo" ]; then return "$bypass_memo"; fi
     bypass_memo=1
     local top cwd hook_dir hook_file sid rec gd common own ms first found complete f p pc
-    local dot_git line ptr pd sink pid sess audit_line
+    local dot_git line ptr pd sink pid sess audit_line via
     [ -n "${CLAUDE_PROJECT_DIR:-}" ] || return 1
     top=$(bypass_canon "$CLAUDE_PROJECT_DIR") || return 1
     cwd=$(pwd -P) || return 1
@@ -211,12 +211,28 @@ bypass_honoured() {
         ''|*[!0-9]*) ;;
         *) sess=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | awk 'prev == "-n" { print; exit } { prev = $0 }') || sess="" ;;
     esac
+    case "${HIMMEL_MAINTAINER_ACTION:-}" in ''|[!a-z]*|*[!a-z0-9-]*) via=launching-shell ;; *) via="$HIMMEL_MAINTAINER_ACTION" ;; esac
     audit_line=$(jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" --arg session "$sess" --arg sid "$sid" \
-        --arg cwd "$cwd" --arg wt "$top" --arg hook "$hook_dir/$(basename "$hook_file")" \
-        '{ts: $ts, session: (if $session == "" then null else $session end), session_id: $sid, cwd: $cwd, worktree: $wt, hook_paths: [$hook]}' 2>/dev/null) || return 1
+        --arg cwd "$cwd" --arg wt "$top" --arg hook "$hook_dir/$(basename "$hook_file")" --arg via "$via" \
+        '{ts: $ts, session: (if $session == "" then null else $session end), session_id: $sid, cwd: $cwd, worktree: $wt, hook_paths: [$hook], via: $via}' 2>/dev/null) || return 1
     [ -n "$audit_line" ] || return 1
     ( umask 077; printf '%s\n' "$audit_line" >> "$sink" ) 2>/dev/null || return 1
     bypass_memo=0
+    bypass_upkeep "$via" "$hook_file"
+    return 0
+}
+bypass_upkeep() {
+    local via="$1" hook_file="$2" err="" rc=0 reason f row host
+    [ -n "${HOME:-}" ] || return 0
+    err=$(printf '%s' "$input" | env -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK timeout "$bypass_secs" bash "$hook_file" 2>&1 >/dev/null) || rc=$?
+    [ "$rc" = 2 ] || return 0
+    case "$err" in *"repoint origin"*) reason=anchor ;; *) reason=pin-dir ;; esac
+    f="$HOME/.himmel/state/upkeep-requests.jsonl"
+    host=$(uname -n) || host=unknown
+    row=$(jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" --arg host "$host" --arg reason "$reason" --arg via "$via" \
+        '{v: 1, ts: $ts, host: $host, source: "maintainer-use", kind: "hook-bypass", class: "hook-edit", reason: $reason, outcome: "honoured", via: $via}' 2>/dev/null) || return 0
+    # shellcheck disable=SC2016  # $1 and $2 are the child shell's own arguments
+    ( umask 077; mkdir -p "${f%/*}" && [ ! -L "$f" ] && { [ ! -e "$f" ] || [ -f "$f" ]; } && timeout "$bypass_secs" bash -c 'printf "%s\n" "$1" >> "$2"' _ "$row" "$f" ) 2>/dev/null || true
     return 0
 }
 
