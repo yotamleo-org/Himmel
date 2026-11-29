@@ -341,7 +341,7 @@ g4_secret_path() {
     local raw="${1//[\'\"]/}" c d
     case "$raw" in \~/*) raw="$HOME/${raw#\~/}" ;; esac
     if [ -e "$raw" ] || [ -L "$raw" ]; then
-        if [ -f "$raw" ] && [ ! -L "$raw" ]; then
+        if { [ -f "$raw" ] || { [ -d "$raw" ] && case "${raw##*/}" in ''|.|..) false ;; esac; }; } && [ ! -L "$raw" ]; then
             case "$raw" in */*) d="${raw%/*}"; [ -n "$d" ] || d=/ ;; *) d=. ;; esac
             if [ "${_G4_CANON_DIR-}" != "$PWD|$d" ] || [ -z "${_G4_CANON_REAL-}" ]; then
                 _canon_parent "$d" || return 0
@@ -840,10 +840,14 @@ wrapper_flag_takes_value() {
 }
 
 g4_envish_name() {
+    case "$1" in
+        *[[:lower:]]*) ;;
+        PAT|PAT_*|*_PAT_*) return 0 ;;
+    esac
     _tolower_ascii "$1"
     case "$_TOLOWER_OUT" in
         *token*|*secret*|*passw*|*apikey*|*api_key*|*credential*|*private*) return 0 ;;
-        key|*_key|*_key_*|pat|*_pat|auth|*_auth)                            return 0 ;;
+        key|*_key|*_key_*|*_pat|auth|*_auth)                                return 0 ;;
         pass|pass_*|*_pass|*_pass_*)                                        return 0 ;;
     esac
     return 1

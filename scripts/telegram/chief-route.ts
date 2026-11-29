@@ -197,7 +197,7 @@ async function bindAsk(root: string, msg: { chat_id: number; reply_to_message_id
     const { asks, answered } = await readAskRows(root);
     const here = asks.filter(a => a.chat === msg.chat_id || a.group === msg.chat_id);
     const isOpen = (a: AskRow) => !answered.has(a.id) && (a.console === undefined || consoles.includes(a.console));
-    const replyText = msg.reply_to_text?.replace(/^\(the [a-z][a-z0-9-]* group did not take this\)\s*/, "");
+    const replyText = msg.chat_id > 0 ? msg.reply_to_text?.replace(/^\(the [a-z][a-z0-9-]* group did not take this\)\s*/, "") : msg.reply_to_text;
     const quoted = replyText ? here.filter(a => sameQuote(a.quote, replyText)) : [];
     const pool = msg.reply_to_message_id != null ? (quoted.some(a => answered.has(a.id)) ? [] : quoted.filter(isOpen)) : here.filter(isOpen);
     if (pool.length === 1) {
@@ -2308,7 +2308,12 @@ async function checkReadPage(abs: string): Promise<{ signed: Awaited<ReturnType<
   catch { return { signed: null, draft: await isSpecOrPlanPage(abs) }; }
 }
 
-export async function queueFile(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false): Promise<string> {
+export async function queueFile(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false, kind?: string): Promise<string> {
+  return (await queueFileRouted(root, chat, path, caption, byRequest, sign, kind)).path;
+}
+
+export async function queueFileRouted(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false, kind?: string): Promise<{ path: string; group: RouteGroup | null }> {
+  if (chat < 0) throw new Error("send-file does not send to a group chat; a sign copy reaches its group only through spec-cc.sh");
   const abs = resolve(path);
   const tooBig = (size: number) => new Error(`file is ${(size / 1048576).toFixed(1)} MB, over the Telegram 50 MB upload limit: ${path}`);
   const st = await stat(abs).catch(() => null);
@@ -2333,9 +2338,11 @@ export async function queueFile(root: string, chat: number, path: string, captio
   else await copyFile(abs, send);
   const size = (await stat(send)).size;
   if (size > MAX_SEND_BYTES) { await rm(dir, { recursive: true, force: true }); throw tooBig(size); }
+  const toGroup = sign && kind === "spec-cc";
+  const to = toGroup ? kindChat("spec-cc", chat, `${path}\n${abs}\n${await realpath(abs).catch(() => abs)}\n${caption ?? ""}`, { table: await loadClassTable(), access: await loadAccess(), routes: readRoutes() }) : null;
   const { sendFileViaOutbox } = await import("./poller");
-  await sendFileViaOutbox(root, chat, send, caption);
-  return send;
+  await sendFileViaOutbox(root, to?.group ? to.chat : chat, send, caption, to?.group ? "spec-cc" : undefined);
+  return { path: send, group: to?.group ?? null };
 }
 
 export type MsgClass = "escalate" | "monitor" | "silent";
@@ -2432,6 +2439,15 @@ async function owedDestination(chatId: number, kind: string | undefined, text: s
   catch (e) { console.error(`[chief-route] kind group not resolved, sending to the addressed chat: ${e instanceof Error ? e.message : e}`); return { chat: chatId, briefed: null }; }
 }
 
+const owedPinPath = (root: string, identity: string) => join(root, "consoles", "owed-routes", sha256(Buffer.from(identity)) + ".json");
+
+async function readOwedPin(root: string, identity: string): Promise<number | null> {
+  try {
+    const chat = JSON.parse(await readFile(owedPinPath(root, identity), "utf8")).chat;
+    return Number.isSafeInteger(chat) && chat !== 0 ? chat : null;
+  } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return null; throw e; }
+}
+
 export async function routeReply(root: string, chatId: number, text: string, o: { kind?: string; consoleName?: string; dest: string; owedIdentity?: string; legacyIdentity?: string; receiptOnly?: boolean }): Promise<{ cls: MsgClass; parts: number; requests: string[]; owedChat: number }> {
   const kind = o.kind !== undefined && KIND_RE.test(o.kind) ? o.kind : undefined;
   const owed = Boolean(o.owedIdentity && o.consoleName);
@@ -2440,6 +2456,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
   const routed = owed ? await owedDestination(chatId, kind, text) : { chat: chatId, briefed: null };
   let owedTo = routed.chat;
   if (owedTo !== chatId && await queuedAt(chatId)) owedTo = chatId;
+  if (owed) owedTo = await readOwedPin(root, o.owedIdentity!) ?? owedTo;
   const owedBase = async (): Promise<string> => {
     const legacy = sha256(Buffer.from(`${owedTo}\0${o.consoleName}\0${o.legacyIdentity}`));
     const queuedBefore = o.legacyIdentity !== undefined && await stat(join(root, "consoles", "owed-requests", legacy + ".json")).then(() => true, () => false);
@@ -2476,7 +2493,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
     let parts = splitParts(sent);
     if (owed) {
       const base = await owedBase();
-      parts = await queueOwedRequest(root, owedTo, o.consoleName!, base, text, parts, o.receiptOnly ?? false, owedTo !== chatId ? { chat: chatId, group: resolveKind(table, kind)?.group ?? "routed" } : undefined);
+      parts = await queueOwedRequest(root, owedTo, o.consoleName!, base, text, parts, o.receiptOnly ?? false, owedTo !== chatId ? { chat: chatId, group: resolveKind(table, kind)?.group ?? "routed" } : undefined, o.owedIdentity);
       requests.push(...parts.map((_, i) => `${base}-${i}`));
       if (owedTo !== chatId) { askGroup = owedTo; groupDest = `group:${resolveKind(table, kind)?.group}`; }
     }
@@ -2570,7 +2587,7 @@ export async function withOwedOutboxLock<T>(root: string, fn: () => Promise<T>):
 }
 
 let owedTurn: Promise<unknown> = Promise.resolve();
-function queueOwedRequest(root: string, chat: number, name: string, base: string, raw: string, proposed: string[], receiptOnly: boolean, fallback?: { chat: number; group: string }): Promise<string[]> {
+function queueOwedRequest(root: string, chat: number, name: string, base: string, raw: string, proposed: string[], receiptOnly: boolean, fallback?: { chat: number; group: string }, identity?: string): Promise<string[]> {
   const run = owedTurn.then(async () => {
     const { replyViaOutbox } = await import("./poller");
     return withOwedOutboxLock(root, async () => {
@@ -2578,17 +2595,33 @@ function queueOwedRequest(root: string, chat: number, name: string, base: string
       const planPath = join(plans, base + '.json');
       const requestHash = sha256(Buffer.from(raw));
       let plan: { raw_hash: string; parts: string[] };
+      let created = false;
       try { plan = JSON.parse(await readFile(planPath, 'utf8')); }
       catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
         if (receiptOnly) return [];
+        created = true;
         plan = { raw_hash: requestHash, parts: proposed };
         await mkdir(plans, { recursive: true });
-        await atomicWrite(planPath, JSON.stringify(plan));
+        if (identity !== undefined) {
+          const pinned = await readOwedPin(root, identity);
+          if (pinned !== null && pinned !== chat) throw new Error("the owed ask was routed to another chat by a concurrent attempt; retry");
+          await mkdir(dirname(owedPinPath(root, identity)), { recursive: true });
+          await atomicWrite(owedPinPath(root, identity), JSON.stringify({ chat }));
+        }
+        try { await atomicWrite(planPath, JSON.stringify(plan)); }
+        catch (e) {
+          if (identity !== undefined) await rm(owedPinPath(root, identity), { force: true }).catch((c) => console.error(`[chief-route] owed route pin not removed after a failed plan write: ${c instanceof Error ? c.message : c}`));
+          throw e;
+        }
       }
       if (plan.raw_hash !== requestHash) throw new Error('owed content changed; reconcile its original request');
       if (!Array.isArray(plan.parts) || !plan.parts.length || !plan.parts.every(p => typeof p === 'string')) throw new Error('invalid owed parts plan; reconcile ' + planPath);
       if (receiptOnly) return plan.parts;
+      if (!created && identity !== undefined && await readOwedPin(root, identity) === null) {
+        await mkdir(dirname(owedPinPath(root, identity)), { recursive: true });
+        await atomicWrite(owedPinPath(root, identity), JSON.stringify({ chat }));
+      }
       const file = join(root, "sessions", chat < 0 ? `group_${chat}` : "__chat__", "outbox.jsonl");
       const queued = (await readFile(file, "utf8").catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return ""; throw e; })).split("\n")
         .map(line => { try { return JSON.parse(line); } catch { return null; } });
@@ -2689,6 +2722,7 @@ if (import.meta.main) {
   const [verb, ...args] = process.argv.slice(2);
   const sign = verb === "send-file" && args[0] === "--sign" ? (args.shift(), true) : false;
   const byRequest = verb === "send-file" && args[0] === "--by-request" && args.length >= 4 ? args.splice(0, 2)[1] : undefined;
+  const sendKind = verb === "send-file" && sign && args[0] === "--kind" && args.length >= 4 && KIND_RE.test(args[1]) ? args.splice(0, 2)[1] : undefined;
   if (verb === "capped-fold" && args.includes("--keys")) {
     try {
       if (args.includes("--key")) throw new Error("capped-fold: use exactly one of --key and --keys");
@@ -2730,7 +2764,11 @@ if (import.meta.main) {
   } else if (verb === "announce" && args.length === 1) {
     await announceConsole(args[0]);
   } else if (verb === "send-file" && args.length >= 2 && Number.isSafeInteger(Number(args[0])) && Number(args[0]) !== 0) {
-    try { console.log(`queued ${await queueFile(defaultRoot(), Number(args[0]), args[1], args.slice(2).join(" ") || undefined, byRequest, sign)}`); }
+    try {
+      const queued = await queueFileRouted(defaultRoot(), Number(args[0]), args[1], args.slice(2).join(" ") || undefined, byRequest, sign, sendKind);
+      console.log(`queued ${queued.path}`);
+      if (queued.group) console.log(`sent to the ${queued.group} group`);
+    }
     catch (e) { console.error(`[chief-route] send-file refused: ${e instanceof Error ? e.message : e}`); process.exit(1); }
   } else if (verb === "critic-round-check" && args.length === 2) {
     try { await sealRound(args[0], args[1]); }
@@ -2803,7 +2841,7 @@ if (import.meta.main) {
         catch (e) { console.error(`[chief-route] queued the Telegram reply but could not speak on ${satellite}: ${e instanceof Error ? e.message : e}`); process.exit(1); }
       }
     } else {
-      console.error("usage: bun chief-route.ts reply [--chief <name>] [--satellite <assist_satellite.id>] [--kind <kind>] [--owed <key> --doc <absolute chief doc>] <chat_id | operator> <text> | send-file [--sign | --by-request <the operator's request>] <chat_id> <path> [caption] | critic-round-check <verdict-file> <file-the-critic-read> | round-seed --all <specs root> | ledger-verify <verdict-file> [--spec <spec>] [--sign] | closure-pack <KEY> <spec|plan> [--specs <root>] | round-override <KEY> --findings <id,...> --why <line> --chief <session> --decision <d> --quote <words> [--specs <root>] | round-reclass <KEY> --round <spec|plan>:<round> --why <line> --chief <session> [--specs <root>] |round-critical <KEY> --finding <id[,id...]> --decision <d> --quote <words> [--restores] [--round <kind>:<n>] [--no-round] [--specs <root>] | round-critical <KEY> --decision <d> --quote <words> --closure [--round <spec|plan>:<n>] [--specs <root>] | round-reset <KEY> --decision <d> --quote <words> [--specs <root>] | round-extension <KEY> --findings <id,...> --decision <d> --quote <words> --why <line> --chief <session> [--specs <root>] | fold-list --spec <spec> [--specs <root>] | sign-shape <spec> [--plan <plan>] [--lint] | round-status <KEY> [--specs <root>] [--json] | round-status --all --specs <root> --json | kind-groups [--json] | register <inbox> <bucket> <project> | announce <inbox>");
+      console.error("usage: bun chief-route.ts reply [--chief <name>] [--satellite <assist_satellite.id>] [--kind <kind>] [--owed <key> --doc <absolute chief doc>] <chat_id | operator> <text> | send-file [--sign [--kind <kind>] | --by-request <the operator's request>] <chat_id> <path> [caption] | critic-round-check <verdict-file> <file-the-critic-read> | round-seed --all <specs root> | ledger-verify <verdict-file> [--spec <spec>] [--sign] | closure-pack <KEY> <spec|plan> [--specs <root>] | round-override <KEY> --findings <id,...> --why <line> --chief <session> --decision <d> --quote <words> [--specs <root>] | round-reclass <KEY> --round <spec|plan>:<round> --why <line> --chief <session> [--specs <root>] |round-critical <KEY> --finding <id[,id...]> --decision <d> --quote <words> [--restores] [--round <kind>:<n>] [--no-round] [--specs <root>] | round-critical <KEY> --decision <d> --quote <words> --closure [--round <spec|plan>:<n>] [--specs <root>] | round-reset <KEY> --decision <d> --quote <words> [--specs <root>] | round-extension <KEY> --findings <id,...> --decision <d> --quote <words> --why <line> --chief <session> [--specs <root>] | fold-list --spec <spec> [--specs <root>] | sign-shape <spec> [--plan <plan>] [--lint] | round-status <KEY> [--specs <root>] [--json] | round-status --all --specs <root> --json | kind-groups [--json] | register <inbox> <bucket> <project> | announce <inbox>");
       process.exit(1);
     }
   }

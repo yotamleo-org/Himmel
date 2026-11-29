@@ -1094,6 +1094,69 @@ meta_value() {
     esac
     return 1
 }
+seg_script_call() {
+    local seg=$1 k=0 idx=0 ws=()
+    while [ "$k" -lt "$ST_N" ]; do
+        if [ "${ST_S[k]}" = "$seg" ] && [ -z "${ST_RO[k]}" ]; then ws+=("${ST_W[k]}"); fi
+        k=$((k + 1))
+    done
+    while :; do
+        case "${ws[idx]:-}" in
+            do | then | else | elif | if | while | until | '!' | '{') idx=$((idx + 1)) ;;
+            *) break ;;
+        esac
+    done
+    if [ "${ws[idx]:-}" = timeout ]; then idx=$((idx + 2)); fi
+    case "${ws[idx]:-}" in
+        bash | sh) ;;
+        *) return 1 ;;
+    esac
+    case "${ws[idx + 1]:-}" in
+        */*.sh) return 0 ;;
+    esac
+    return 1
+}
+seg_operand_tail() {
+    local s=$1 p k depth=0
+    [ "$s" -gt 0 ] && [ "${ST_SEP[s - 1]:-}" = ')' ] || return 1
+    p=$((s - 1))
+    while [ "$p" -ge 0 ]; do
+        # shellcheck disable=SC2016 # the tokenizer's literal operator words
+        case "${ST_SEP[p]}" in
+            ')')
+                k=0
+                while [ "$k" -lt "$ST_N" ]; do
+                    if [ "${ST_S[k]}" = "$p" ] && [ "${ST_W[k]}" = case ]; then return 1; fi
+                    k=$((k + 1))
+                done
+                depth=$((depth + 1)) ;;
+            '(')
+                [ "$p" -ge 1 ] && [ "${ST_SEP[p - 1]}" = '$(' ] || return 1
+                k=0
+                while [ "$k" -lt "$ST_N" ]; do
+                    if [ "${ST_S[k]}" = "$p" ]; then return 1; fi
+                    k=$((k + 1))
+                done
+                depth=$((depth - 1)) ;;
+            '$(' | '<(' | '>(')
+                depth=$((depth - 1))
+                if [ "$depth" -eq 0 ]; then
+                    k=0
+                    while [ "$k" -lt "$ST_N" ]; do
+                        if [ "${ST_S[k]}" = "$p" ] && [ -z "${ST_RO[k]}" ] && [ "${ST_A[k]}" = 0 ]; then
+                            seg_script_call "$p"
+                            return $?
+                        fi
+                        k=$((k + 1))
+                    done
+                    return 1
+                fi
+                ;;
+        esac
+        p=$((p - 1))
+    done
+    return 1
+}
 seg_meta() {
     local i=$1 e=$2 w v opt c=-1 g=-1 gx='' sub='' key='' nv=0 exempt=0 rd=0 endsub=0
     local asg='^(GIT_[A-Za-z0-9_]*|EDITOR|VISUAL|PAGER)\+?=(.*)$'
@@ -1120,7 +1183,8 @@ seg_meta() {
         i=$((i + 1))
     done
     if [ "$c" -ge 0 ] && { [ "${ST_X[c]:-}" = 1 ] || [ "${ST_G[c]:-}" = 1 ]; } &&
-        [ "${ST_W[c]}" != '{' ] && [ "${ST_W[c]}" != '[' ] && [ "${ST_W[c]}" != '[[' ]; then
+        [ "${ST_W[c]}" != '{' ] && [ "${ST_W[c]}" != '[' ] && [ "${ST_W[c]}" != '[[' ] &&
+        ! seg_operand_tail "${ST_S[c]}"; then
         i=$1
         while [ "$i" -lt "$e" ]; do
             if [ "$i" -ne "$c" ] && [ -z "${ST_RO[i]}" ]; then

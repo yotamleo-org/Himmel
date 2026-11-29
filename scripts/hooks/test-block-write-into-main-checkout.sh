@@ -947,6 +947,94 @@ _r4359 "MYHOME=primary; ls > ~/x (not HOME) allows" allow "MYHOME=$_P4359; ls > 
 _r4359 "echo \$HOME=1 > ~/x (no assignment) allows" allow "echo \$HOME=1 > ~/x"
 _r4359 "no assignment: ls > ~/x allows" allow "ls > ~/x"
 
+_j11798() { jq -cn --arg c "$1" --arg d "$2" '{tool_name:"Bash",tool_input:{command:$c,cwd:$d}}'; }
+check_both "11798 ctl bash -c 'TIMEFORMAT=%R time sleep 0' from primary keeps the base value check (a relative assignment value resolves into the primary)" block \
+    "$(_j11798 "bash -c 'TIMEFORMAT=%R time sleep 0'" "$FIX/primary")"
+check_both "11798 r3 bash -c 'source <primary>/git-x.sh' from primary allows (one clause, only safe bytes)" allow \
+    "$(_j11798 "bash -c 'source $FIX/primary/scripts/lib/git-x.sh'" "$FIX/primary")"
+check_both "11798 r3 bash -c '. <primary>/git-x.sh' from primary allows (one clause, only safe bytes)" allow \
+    "$(_j11798 "bash -c '. $FIX/primary/scripts/lib/git-x.sh'" "$FIX/primary")"
+check_both "11798 ctl bash -c 'source <primary>/git-x.sh && fn' keeps the base every-token check (a separator in the body)" block \
+    "$(_j11798 "bash -c 'source $FIX/primary/scripts/lib/git-x.sh && fn_x'" "$FIX/primary")"
+check_both "11798 ctl bash -c 'TIMEFORMAT=%R; for ...; do time sleep 0; done' keeps the base every-token check (a separator in the body)" block \
+    "$(_j11798 'bash -c '\''TIMEFORMAT=%R; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
+mkdir -p "$FIX/scratch11798"
+_sed11798="sed -i 's/a/b/' f1.sh"  # gnu-ok: command text under test, never run
+check_both "11798 r8 cd scratch; in-place sed; grep (session cwd primary) allows" allow \
+    "$(_j11798 "cd $FIX/scratch11798; $_sed11798 f2.sh; grep -c a f1.sh f2.sh" "$FIX/primary")"
+check_both "11798 r8 ctl cd scratch; cd primary; in-place sed denies" block \
+    "$(_j11798 "cd $FIX/scratch11798; cd $FIX/primary; $_sed11798" "$FIX/scratch11798")"
+check_both "11798 ctl cd primary; in-place sed (session cwd wt) denies" block \
+    "$(_j11798 "cd $FIX/primary; $_sed11798" "$FIX/wt")"
+check_both "11798 ctl in-place sed from primary denies" block \
+    "$(_j11798 "$_sed11798" "$FIX/primary")"
+check_both "11798 ctl bash -c 'source x.sh; cp a primary/b' denies" block \
+    "$(_j11798 "bash -c 'source x.sh; cp a $FIX/primary/b'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'FOO=1 cp a primary/b' denies" block \
+    "$(_j11798 "bash -c 'FOO=1 cp a $FIX/primary/b'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'time cp a primary/b' denies" block \
+    "$(_j11798 "bash -c 'time cp a $FIX/primary/b'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'FOO+=x test -e <primary>/git-b' from primary keeps the base value check" block \
+    "$(_j11798 "bash -c 'FOO+=x test -e $FIX/primary/git-b'" "$FIX/primary")"
+check_both "11798 ctl bash -c 'TIMEFORMAT+=%R time sleep 0' from primary keeps the base value check" block \
+    "$(_j11798 "bash -c 'TIMEFORMAT+=%R time sleep 0'" "$FIX/primary")"
+check_both "11798 ctl bash -c 'TIMEFORMAT=\"%R wall\"; ...' keeps the base every-token check (a quote in the body skips no token)" block \
+    "$(_j11798 'bash -c '\''TIMEFORMAT="%R wall"; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
+check_both "11798 ctl bash -c 'T=\"x tee primary/git-f\"; T=x tee primary/git-f' (an equal quoted value elsewhere must not hide the write) denies" block \
+    "$(_j11798 "bash -c 'T=\"x tee $FIX/primary/git-f\"; T=x tee $FIX/primary/git-f'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'touch \";T=\"a primary/f\"\"' (quotes split the body differently than the clauses) denies" block \
+    "$(_j11798 "bash -c 'touch \";T=\"a $FIX/primary/f\"\"'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'GIT_WORK_TREE=<primary> GIT_DIR=<primary>/.git git reset --hard' from a worktree (a skipped assignment's value is still a path) denies" block \
+    "$(_j11798 "bash -c 'GIT_WORK_TREE=$FIX/primary GIT_DIR=$FIX/primary/.git git reset --hard'" "$FIX/wt")"
+check_both "11798 ctl eval 'GIT_WORK_TREE=<primary> GIT_DIR=<primary>/.git git reset --hard' from a worktree denies" block \
+    "$(_j11798 "eval 'GIT_WORK_TREE=$FIX/primary GIT_DIR=$FIX/primary/.git git reset --hard'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'TMPDIR=<primary>/scripts mktemp' from a worktree denies" block \
+    "$(_j11798 "bash -c 'TMPDIR=$FIX/primary/scripts mktemp'" "$FIX/wt")"
+check_both "11798 ctl eval export GIT_WORK_TREE=<primary> GIT_DIR=<primary>/.git; git reset --hard from a worktree (export keeps its operands in the value check) denies" block \
+    "$(_j11798 "eval export GIT_WORK_TREE=$FIX/primary GIT_DIR=$FIX/primary/.git; git reset --hard" "$FIX/wt")"
+check_both "11798 ctl eval export TMPDIR=<primary>/scripts/git-t; mktemp from a worktree denies" block \
+    "$(_j11798 "eval export TMPDIR=$FIX/primary/scripts/git-t; mktemp" "$FIX/wt")"
+check_both "11798 ctl eval GIT_WORK_TREE=primary from the primary's parent (a relative assignment value is still checked) denies" block \
+    "$(_j11798 "eval GIT_WORK_TREE=primary" "$FIX")"
+check_both "11798 ctl eval time GIT_WORK_TREE=primary from the primary's parent denies" block \
+    "$(_j11798 "eval time GIT_WORK_TREE=primary" "$FIX")"
+check_both "11798 ctl eval GIT_WORK_TREE=primary; export GIT_WORK_TREE; git --git-dir=<worktree> checkout -f from the primary's parent denies" block \
+    "$(_j11798 "eval GIT_WORK_TREE=primary; export GIT_WORK_TREE; git --git-dir=$FIX/primary/.git/worktrees/wt checkout -f" "$FIX")"
+check_both "11798 ctl bash -c 'tar -xzf /outside/x.tgz' from the primary (the extract goes to the cwd) denies" block \
+    "$(_j11798 "bash -c 'tar -xzf /outside/x.tgz'" "$FIX/primary")"
+check_both "11798 ctl eval tar -xzf /outside/x.tgz from the primary denies" block \
+    "$(_j11798 "eval tar -xzf /outside/x.tgz" "$FIX/primary")"
+check_both "11798 ctl cd <primary>; bash -c 'cpio -id' from a worktree (the extract goes to the cwd) denies" block \
+    "$(_j11798 "cd $FIX/primary; bash -c 'cpio -id'" "$FIX/wt")"
+check_both "11798 ctl dash -c 'a+=/usr/bin/cp source <primary>/f' from a worktree (dash runs a+= as the command) denies" block \
+    "$(_j11798 "dash -c 'a+=/usr/bin/cp source $FIX/primary/f'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'X=1 time Y=/usr/bin/cp echo <primary>/f' from a worktree (time runs the next word as the command) denies" block \
+    "$(_j11798 "bash -c 'X=1 time Y=/usr/bin/cp echo $FIX/primary/f'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'touch \\;x' from primary (a backslash joins the separator to the word) denies" block \
+    "$(_j11798 "bash -c 'touch \\;x'" "$FIX/primary")"
+check_both "11798 ctl eval 'touch \\;x' from primary (a backslash joins the separator to the word) denies" block \
+    "$(_j11798 "eval 'touch \\;x'" "$FIX/primary")"
+check_both "11798 ctl bash -c 'touch{,victim}' from primary (a brace-expanded word is no literal command word) denies" block \
+    "$(_j11798 "bash -c 'touch{,victim}'" "$FIX/primary")"
+check_both "11798 ctl bash -c 'touch \";x\"' from primary (a quoted bare word is no command word) denies" block \
+    "$(_j11798 "bash -c 'touch \";x\"'" "$FIX/primary")"
+check_both "11798 ctl eval 'touch \";x\"' from primary (a quoted bare word is no command word) denies" block \
+    "$(_j11798 "eval 'touch \";x\"'" "$FIX/primary")"
+check_both "11798 ctl bash -c T=\"x cp a primary/git-f\" (outer-shell quotes, the body runs cp) denies" block \
+    "$(_j11798 "bash -c T=\"x cp a $FIX/primary/git-f\"" "$FIX/wt")"
+check_both "11798 ctl eval T=\"x cp a primary/git-f\" (outer-shell quotes, the body runs cp) denies" block \
+    "$(_j11798 "eval T=\"x cp a $FIX/primary/git-f\"" "$FIX/wt")"
+check_both "11798 ctl bash -c 'T=x; cp a primary/git-f' (an assignment skip never covers a later clause) denies" block \
+    "$(_j11798 "bash -c 'T=x; cp a $FIX/primary/git-f'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'T=\"x y\"; cp a primary/git-f' (a quoted assignment skip never covers a later clause) denies" block \
+    "$(_j11798 "bash -c 'T=\"x y\"; cp a $FIX/primary/git-f'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'x/y=1 sleep primary/git-b' (a path word with =, not an assignment) denies" block \
+    "$(_j11798 "bash -c 'x/y=1 sleep $FIX/primary/git-b'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'cp a b' from primary denies" block \
+    "$(_j11798 "bash -c 'cp a b'" "$FIX/primary")"
+check_both "11798 ctl bash -c 'TIMEFORMAT=x; echo hi > primary/f' denies" block \
+    "$(_j11798 "bash -c 'TIMEFORMAT=x; echo hi > $FIX/primary/f'" "$FIX/wt")"
+
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
