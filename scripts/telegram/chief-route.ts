@@ -2573,16 +2573,19 @@ export async function spoolMonitor(root: string, text: string, kind: string | un
 
 const OWED_GROUP_KINDS = new Set(["chief-ask"]);
 
-async function owedChat(chatId: number, kind: string | undefined, text: string): Promise<number> {
+async function owedDestination(chatId: number, kind: string | undefined, text: string): Promise<number> {
   if (kind === undefined || !OWED_GROUP_KINDS.has(kind)) return chatId;
   try { return kindChat(kind, chatId, text, { table: await loadClassTable(), access: await loadAccess(), routes: readRoutes() }).chat; }
   catch (e) { console.error(`[chief-route] kind group not resolved, sending to the addressed chat: ${e instanceof Error ? e.message : e}`); return chatId; }
 }
 
-export async function routeReply(root: string, chatId: number, text: string, o: { kind?: string; consoleName?: string; dest: string; owedIdentity?: string; legacyIdentity?: string; receiptOnly?: boolean }): Promise<{ cls: MsgClass; parts: number; requests: string[]; chat: number }> {
+export async function routeReply(root: string, chatId: number, text: string, o: { kind?: string; consoleName?: string; dest: string; owedIdentity?: string; legacyIdentity?: string; receiptOnly?: boolean }): Promise<{ cls: MsgClass; parts: number; requests: string[]; owedChat: number }> {
   const kind = o.kind !== undefined && KIND_RE.test(o.kind) ? o.kind : undefined;
   const owed = Boolean(o.owedIdentity && o.consoleName);
-  const owedTo = owed ? await owedChat(chatId, kind, text) : chatId;
+  const queuedAt = (chat: number) => Promise.all([`${chat}\0${o.owedIdentity}`, ...(o.legacyIdentity !== undefined ? [`${chat}\0${o.consoleName}\0${o.legacyIdentity}`] : [])]
+    .map((id) => stat(join(root, "consoles", "owed-requests", sha256(Buffer.from(id)) + ".json")).then(() => true, () => false))).then((found) => found.some(Boolean));
+  let owedTo = owed ? await owedDestination(chatId, kind, text) : chatId;
+  if (owedTo !== chatId && await queuedAt(chatId)) owedTo = chatId;
   const owedBase = async (): Promise<string> => {
     const legacy = sha256(Buffer.from(`${owedTo}\0${o.consoleName}\0${o.legacyIdentity}`));
     const queuedBefore = o.legacyIdentity !== undefined && await stat(join(root, "consoles", "owed-requests", legacy + ".json")).then(() => true, () => false);
@@ -2591,7 +2594,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
   if (o.receiptOnly && o.owedIdentity && o.consoleName) {
     const base = await owedBase();
     const parts = await queueOwedRequest(root, owedTo, o.consoleName, base, text, [], true);
-    return { cls: 'escalate', parts: parts.length, requests: parts.map((_, i) => `${base}-${i}`), chat: owedTo };
+    return { cls: 'escalate', parts: parts.length, requests: parts.map((_, i) => `${base}-${i}`), owedChat: owedTo };
   }
   const { replyViaOutbox } = await import("./poller");
   let cls: MsgClass = "escalate"; let logClass: string = "escalate"; let sent = text; let capState = "ok"; let keys = 0; let queued = 0;
@@ -2639,13 +2642,13 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
     if ((kind === "chief-reply" || kind === "chief-ask") && !o.receiptOnly) for (const part of parts) await recordAsk(root, chatId, part, o.consoleName, askGroup);
   }
   if (unresolved.length) await reportUnresolved(root, chatId, unresolved, o.consoleName, replyViaOutbox);
-  if (o.receiptOnly) return { cls, parts: queued, requests, chat: owedTo };
+  if (o.receiptOnly) return { cls, parts: queued, requests, owedChat: owedTo };
   const dest = cls === "escalate" ? groupDest ?? o.dest : cls === "monitor" ? "monitor" : "none";
   try {
     await mkdir(root, { recursive: true });
     await appendFile(join(root, "route.log"), `${new Date().toISOString()} ${kind ?? "unclassified"} ${logClass} ${dest} ${sent.length} ${keys} ${capState}\n`);
   } catch (e) { console.error(`[chief-route] route log not written: ${e instanceof Error ? e.message : e}`); }
-  return { cls, parts: queued, requests, chat: owedTo };
+  return { cls, parts: queued, requests, owedChat: owedTo };
 }
 
 async function reportUnresolved(root: string, chatId: number, unresolved: string[], consoleName: string | undefined, replyViaOutbox: (root: string, chat: number, text: string, consoleName?: string) => Promise<unknown>): Promise<void> {
@@ -2936,7 +2939,7 @@ if (import.meta.main) {
     const chatId = chat === "operator" ? (operatorChatId(await loadAccess()) ?? NaN) : Number(chat);
     if ((verb === "reply" || (verb === "receipt" && flags.owed !== undefined && satellite === undefined)) && Number.isSafeInteger(chatId) && chatId !== 0 && rest.length && owedOk && (flags.owed === undefined || name) && (!name || consoleInboxPath(defaultRoot(), name)) && (satellite === undefined || SATELLITE_ID.test(satellite))) {
       const owedIdentity = flags.owed === undefined ? undefined : `${await realpath(dirname(flags.doc!))}\0${flags.owed}`;
-      const { cls, parts, requests, chat: sentTo } = await routeReply(defaultRoot(), chatId, rest.join(" "), { kind: flags.kind, consoleName: name, dest: chat === "operator" ? "operator" : `chat:${chatId}`, owedIdentity, legacyIdentity: flags.owed === undefined ? undefined : `${flags.doc}\0${flags.owed}`, receiptOnly: verb === 'receipt' });
+      const { cls, parts, requests, owedChat: sentTo } = await routeReply(defaultRoot(), chatId, rest.join(" "), { kind: flags.kind, consoleName: name, dest: chat === "operator" ? "operator" : `chat:${chatId}`, owedIdentity, legacyIdentity: flags.owed === undefined ? undefined : `${flags.doc}\0${flags.owed}`, receiptOnly: verb === 'receipt' });
       console.log(cls);
       if (flags.owed !== undefined) {
         if (cls !== "escalate") { console.error(`[chief-route] owed item ${flags.owed}: the text was class ${cls}, not sent to Telegram, so there is no receipt`); process.exit(1); }

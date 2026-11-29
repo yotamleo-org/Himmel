@@ -43,7 +43,7 @@ if [ "$page" != "-" ]; then
 fi
 
 if [ "$page_queued" = 1 ]; then
-    where="the page is in your direct chat with the bot, not in this group: a file cannot be sent to a group"
+    where="the page is in your direct chat with the bot: a file cannot be sent to a group"
 else
     where="no page sent: $why"
 fi

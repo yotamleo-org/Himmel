@@ -9495,7 +9495,7 @@ test("HIMMEL-11857 an owed Needs-you ask of kind chief-ask is queued to the need
   const sent = chatRows(r, `group_${KG_STATUS}`);
   expect(sent).toHaveLength(1);
   expect(sent[0].request_id).toBeTruthy();
-  expect(res.chat).toBe(KG_STATUS);
+  expect(res.owedChat).toBe(KG_STATUS);
   expect(lines(join(r, "consoles", "asks.ndjson")).map((l) => JSON.parse(l))).toMatchObject([{ chat: KG_DM, group: KG_STATUS }]);
   expect(await answer(r, f, "yes", { chat_id: KG_STATUS })).toContain("answers=1");
 }));
@@ -9504,11 +9504,23 @@ test("HIMMEL-11857 an owed chief-ask with no needs-you group set goes to the DM 
   await kindGroups({}, async (r) => {
     const res = await routeReply(r, KG_DM, ASK_ONE, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc k" });
     expect(chatRows(r, "__chat__")).toHaveLength(1);
-    expect(res.chat).toBe(KG_DM);
+    expect(res.owedChat).toBe(KG_DM);
     expect(lines(join(r, "consoles", "asks.ndjson")).map((l) => JSON.parse(l).group)).toEqual([undefined]);
   });
   await kindGroups({ conf: KG_BOTH }, async (r) => {
     await routeReply(r, KG_DM, ASK_TWO, { kind: "chief-reply", consoleName: NAME, dest: "operator", owedIdentity: "doc k2" });
+    expect(chatRows(r, "__chat__")).toHaveLength(1);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
+  });
+});
+
+test("HIMMEL-11857 an owed chief-ask already queued to the DM stays there when a needs-you group is set before its retry", async () => {
+  const send = (r: string) => routeReply(r, KG_DM, ASK_ONE, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc k" });
+  let r = "";
+  await kindGroups({}, async (first) => { r = first; await send(r); });
+  await kindGroups({ conf: KG_BOTH }, async () => {
+    const res = await send(r);
+    expect(res.owedChat).toBe(KG_DM);
     expect(chatRows(r, "__chat__")).toHaveLength(1);
     expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
   });
