@@ -719,7 +719,7 @@ case "$RAW_TOOL" in
         ;;
     invoke_subagent)
         SUB_MODEL="$(printf '%s' "$INPUT" | jq -r '(.toolCall.args.Model // "") | if type == "string" then ascii_downcase | gsub("^\\s+|\\s+$"; "") else "" end')" || emit_deny "antigravity-hook-adapter: failed to parse invoke_subagent Model — fail closed"
-        SUB_TYPE="$(printf '%s' "$INPUT" | jq -r '(.toolCall.args.TypeName // "") | if type == "string" then ascii_downcase | gsub("^\\s+|\\s+$"; "") else "" end')" || emit_deny "antigravity-hook-adapter: failed to parse invoke_subagent TypeName — fail closed"
+        SUB_TYPE="$(printf '%s' "$INPUT" | jq -r '(.toolCall.args.TypeName // "") | if type == "string" then . else "" end')" || emit_deny "antigravity-hook-adapter: failed to parse invoke_subagent TypeName — fail closed"
         case "$SUB_MODEL" in
             ""|inherit|inherited|parent|default)
                 emit_deny "antigravity-hook-adapter: invoke_subagent must name its model: an empty or inherited Model bills the parent's tier. Set Model to the cheapest model that fits the task"

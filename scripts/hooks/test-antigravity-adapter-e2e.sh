@@ -356,8 +356,10 @@ echo "== 6a. invoke_subagent names its model and a write-capable one is refused 
 sub_args() { jq -cn --arg m "$1" --arg t "$2" '{Model:$m, Prompt:"read canary.txt", Role:"POC Subagent", TypeName:$t}'; }
 assert_pass "read-only research subagent with a named model passes (control)" \
     "$(make_pre invoke_subagent "$(sub_args flash research)")"
-assert_pass "research TypeName is matched case-insensitively" \
+assert_deny "a research TypeName spelled in another case is refused, not guessed at" "worktree" \
     "$(make_pre invoke_subagent "$(sub_args flash Research)")"
+assert_deny "a research TypeName with padding is refused, not guessed at" "worktree" \
+    "$(make_pre invoke_subagent "$(sub_args flash ' research ')")"
 assert_deny "invoke_subagent with an empty Model denied" "model" \
     "$(make_pre invoke_subagent "$(sub_args '' research)")"
 assert_deny "invoke_subagent with a blank Model denied" "model" \
