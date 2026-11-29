@@ -94,6 +94,9 @@ fresh; note marks.md '+ Incident 2026-09-22: the merge gate failed and
 1. Incident 2026-09-23: scripts/handover/console/console.sh is gone.'
 run
 assert_rc "T4b a plus or ordered Incident item is skipped like a dash one" 0 "$rc"
+fresh; note nocolon.md '- Incident 2026-09-22 follow-up: read scripts/handover/console/console.sh first.'
+run
+assert_rc "T4b an Incident date with no colon is not an incident line" 1 "$rc"
 
 echo "== T5 placeholders, globs, URLs, ignored files, prose and paths outside the repo are not repo paths"
 fresh; note shapes.md 'See `scripts/<name>.sh`, scripts/hooks/*.sh, https://example.com/scripts/nope.sh, ~/scripts/nope.sh and /opt/scripts/nope.sh; luna 30-Resources/Tech/x.md.
