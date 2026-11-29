@@ -405,9 +405,6 @@ out_j=$( env -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_MAP_BIN="$T3J/bin/graphify" PA
   && pass "T3j the preflight child saw no effort level and every graphify spawn got high" \
   || fail "T3j preflight saw '$(sort -u "$T3J/preflight.log" 2>/dev/null)', graphify saw '$(sort -u "$T3J/graphify.log" 2>/dev/null)' (rc $rc_j): $out_j"
 
-# --- T3e: the T3c helper is bounded. Against a stub that never writes the
-# capped file, the helper must give up on its own (non-zero) once its seconds
-# bound is spent -- never run forever and hang the suite. ---
 echo "T3e: the T3c helper gives up when the capped file never appears"
 t3c_release_helper "$WS/t3e-never-written" "$WS/t3e-lock" 1 & T3E_PID=$!
 i=0
