@@ -159,10 +159,17 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   dispatches an Opus judge and is refused when the classifier prints `trust` or `finding`. With no
   earlier judged head, or records it cannot read, the spec is used as given (a first judge keeps
   Opus).
-  **A re-judge after a class NO-GO reuses that NO-GO's qid** (write the GO into the qid that holds
-  the current NO-GO, as `judge-<head>.md` beside it): the panel route reads the GO's
+  **A re-judge at a later head after a class NO-GO reuses that NO-GO's qid** (write the GO into the
+  qid that holds the current NO-GO, as `judge-<head>.md` beside it): the panel route reads the GO's
   `layer-decision:` line only from a qid that holds a current NO-GO, so a GO in a fresh qid is not
   read.
+  **A re-judge at the SAME head, meant to supersede a NO-GO there**, goes through `--dispatch-json`
+  with the NO-GO's qid in the spec's `supersedes` list and a **fresh qid** of its own (a qid never
+  flips its own NO-GO). It works only when that NO-GO was written with `--cause ci` or
+  `--cause outside-code`; a `defect` NO-GO, or one with no cause, stands until a new head, and the
+  generator refuses the key. The generator pins each named record by its sha256 in the judge's
+  `write-verdict.sh` line (`--supersedes <qid>/<name>:<sha256>`); never hash or type that line by
+  hand. Rules: `docs/internals/validation-gates.md` ("A judge GO over a NO-GO at the same head").
 - **Dispatch an in-process judge from the generator's object, never by hand**:
   `python3 scripts/handover/chief-kit/gen-judge-brief.py <spec.json> --chief <you> --dispatch-json`
   prints ONE Agent input object (`description`, `subagent_type: "judge-ro"`, `model`, `prompt`,

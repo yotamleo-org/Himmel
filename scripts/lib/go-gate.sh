@@ -420,62 +420,173 @@ go_written_at() {
     return 0
 }
 
+go_header_lines() {
+    local h
+    h=$(awk '{ gsub(/\r/, "") } /^## Verdict[[:space:]]*$/ && !p { p = 1; next } p == 1 && NF { p = 2; next } p == 2 { if (NF) exit; p = 3; next } p == 3 { if (!NF) exit; print }' "$1" 2>/dev/null) || return 2
+    [ -z "$h" ] || printf '%s\n' "$h"
+}
+
+go_record_sha256() {
+    _go_sha256
+}
+
+go_supersede_entry_ok() {
+    local LC_ALL=C p
+    [ "$#" -eq 3 ] || return 1
+    for p in "$1" "$2"; do
+        case "$p" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;; esac
+    done
+    case "$3" in *[!0123456789abcdef]*) return 1 ;; esac
+    [ "${#3}" -eq 64 ]
+}
+
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-go_real_go_time() {
-    local LC_ALL=C rf rl snap name t newest="" qid=${1##*/}
+go_nogo_records() {
+    local LC_ALL=C files frc nf l nh out="" cr=$'\r' gore='^\*\*GO\*\* for head `[0-9a-f]{40}`\.?$'
+    [ -e "$1" ] || return 0
+    if [ ! -d "$1" ] || [ ! -r "$1" ] || [ ! -x "$1" ]; then
+        printf 'cannot read the verdict directory %s, so a NO-GO there cannot be ruled out\n' "$1"
+        return 2
+    fi
+    for nf in "$1"/*.md; do [ -e "$nf" ] && break; done
+    [ -e "$nf" ] || return 0
+    frc=0; files=$(grep -lxE -e "pr: ${2}${cr}?" "$1"/*.md 2>/dev/null) || frc=$?
+    if [ "$frc" -gt 1 ]; then
+        printf 'cannot read the verdicts of %s (grep exit %s), so a NO-GO there cannot be ruled out\n' "${1##*/}" "$frc"
+        return 2
+    fi
+    while IFS= read -r nf; do
+        [ -n "$nf" ] || continue
+        if ! l=$(go_verdict_line "$nf"); then
+            printf 'cannot read the verdict %s, so a NO-GO in it cannot be ruled out\n' "$nf"
+            return 2
+        fi
+        nh=$(printf '%s\n' "$l" | sed -nE 's/^\*\*NO-GO\*\* for head `([0-9a-f]{40})`\.?$/\1/p')
+        if [ -z "$nh" ]; then
+            [[ $l =~ $gore ]] && continue
+            printf 'the verdict %s names PR %s but its verdict line is neither a GO nor a NO-GO for a full head, so a NO-GO in it cannot be ruled out\n' "$nf" "$2"
+            return 2
+        fi
+        out="$out$nf $nh"$'\n'
+    done <<< "$files"
+    [ -z "$out" ] || printf '%s' "$out"
+}
+
+go_nogo_cause() {
+    local snap c=""
+    if go_verdict_snapshot /dev/stdin; then
+        snap=$GO_VERDICT_SNAP
+        if go_verdict_mac_ok_text "$snap" "$1" "$2" "$3"; then
+            c=$(printf '%s' "$snap" | go_header_lines /dev/stdin | sed -n 's/^nogo-cause: //p')
+        fi
+    fi
+    case "$c" in
+        ci|outside-code) printf '%s\n' "$c" ;;
+        *) printf 'defect\n' ;;
+    esac
+}
+
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+_go_newest_real_go() {
+    local LC_ALL=C rf rl snap name t newest="" nfile="" nsnap="" tie=single qid=${1##*/}
+    GO_NRG_OUT="" GO_NRG_SNAP=""
     for rf in "$1"/*.md; do
         [ -f "$rf" ] || continue
         if ! go_verdict_snapshot "$rf"; then
-            printf 'cannot read the verdict %s\n' "$rf"
+            GO_NRG_OUT="cannot read the verdict $rf"
             return 2
         fi
         snap=$GO_VERDICT_SNAP
-        rl=$(printf '%s' "$snap" | go_verdict_line /dev/stdin) || { printf 'cannot read the verdict %s\n' "$rf"; return 2; }
+        rl=$(printf '%s' "$snap" | go_verdict_line /dev/stdin) || { GO_NRG_OUT="cannot read the verdict $rf"; return 2; }
         case "$rl" in '**GO** for head `'"$2"'`'|'**GO** for head `'"$2"'`.') ;; *) continue ;; esac
         if grep -qE '^(delta: no-op|bound-from: )' <<< "${snap//$'\r'/}"; then continue; fi
         name=${rf##*/}; name=${name%.md}
         go_verdict_mac_ok_text "$snap" "$3" "$qid" "$name" || continue
-        t=$(printf '%s\n' "$snap" | awk '{ sub(/\r$/, "") } /^## Verdict[[:space:]]*$/ { exit } /^written-at: / { print substr($0, 13); exit }')
-        [[ $t =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || continue
-        if [ -z "$newest" ] || [[ $t > $newest ]]; then newest=$t; fi
+        t=$(printf '%s' "$snap" | go_written_at /dev/stdin) || { GO_NRG_OUT="cannot read the verdict $rf"; return 2; }
+        [ -n "$t" ] || continue
+        if [ -z "$newest" ] || [[ $t > $newest ]]; then
+            newest=$t nfile=$rf nsnap=$snap tie=single
+        elif [ "$t" = "$newest" ]; then
+            tie=tie
+        fi
     done
-    [ -z "$newest" ] || printf '%s\n' "$newest"
+    if [ -n "$newest" ]; then
+        GO_NRG_OUT="$newest $nfile $tie" GO_NRG_SNAP=$nsnap
+    fi
+    return 0
 }
 
-# go_nogo_after <verdicts-dir> <pr> <anchor> <head> [<cutoff>] — rc 0 when no qid of
-# go_pr_qids holds a record with the line `pr: <pr>` whose verdict line
-# (go_verdict_line) is `**NO-GO** for head `<nh>`` with <nh> = <head> or a
-# descendant of it in the <anchor> checkout. A NO-GO quoted anywhere else in a
-# record does not count. rc 1, the reason on stdout, on such a NO-GO; rc 2 on a
-# read failure, a git answer other than yes/no (an unknown commit included), or
-# a `pr: <pr>` record whose verdict line is neither a GO nor a NO-GO for a
-# 40-hex head (a drifted NO-GO must not be skipped).
-# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-go_nogo_after() {
-    local LC_ALL=C qids q files frc nf l nh nt grc cr=$'\r' gore='^\*\*GO\*\* for head `[0-9a-f]{40}`\.?$'
-    qids=$(go_pr_qids "$1" "$2" "$4") || { printf '%s\n' "$qids"; return 2; }
-    while IFS= read -r q; do
-        [ -n "$q" ] || continue
-        frc=0; files=$(grep -lxE -e "pr: ${2}${cr}?" "$1/$q"/*.md 2>/dev/null) || frc=$?
-        if [ "$frc" -gt 1 ]; then
-            printf 'cannot read the verdicts of %s (grep exit %s), so a NO-GO there cannot be ruled out\n' "$q" "$frc"
+go_newest_real_go() {
+    local rc=0
+    _go_newest_real_go "$1" "$2" "$3" || rc=$?
+    [ -z "$GO_NRG_OUT" ] || printf '%s\n' "$GO_NRG_OUT"
+    return "$rc"
+}
+
+go_supersede_of() {
+    local LC_ALL=C rc=0 t f hl l e q rest n s out=""
+    _go_newest_real_go "$1" "$2" "$3" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        printf '%s\n' "$GO_NRG_OUT"
+        return 2
+    fi
+    [ -n "$GO_NRG_OUT" ] || return 0
+    [ "${GO_NRG_OUT##* }" = single ] || return 0
+    t=${GO_NRG_OUT%% *}; f=${GO_NRG_OUT#* }; f=${f% *}
+    hl=$(printf '%s' "$GO_NRG_SNAP" | go_header_lines /dev/stdin) || { printf 'cannot read the header of the verdict %s\n' "$f"; return 2; }
+    while IFS= read -r l; do
+        case "$l" in supersedes:*) ;; *) continue ;; esac
+        e=${l#supersedes: }
+        q=${e%%/*}; rest=${e#*/}; n=${rest%%:*}; s=${rest#*:}
+        if [ "$l" != "supersedes: $q/$n:$s" ] || ! go_supersede_entry_ok "$q" "$n" "$s"; then
+            printf 'the GO %s carries a malformed supersedes: line (%s); it must be exactly supersedes: <qid>/<name>:<sha256>\n' "$f" "$l"
             return 2
         fi
-        while IFS= read -r nf; do
-            [ -n "$nf" ] || continue
-            if ! l=$(go_verdict_line "$nf"); then
-                printf 'cannot read the verdict %s, so a NO-GO in it cannot be ruled out\n' "$nf"
-                return 2
-            fi
-            nh=$(printf '%s\n' "$l" | sed -nE 's/^\*\*NO-GO\*\* for head `([0-9a-f]{40})`\.?$/\1/p')
-            if [ -z "$nh" ]; then
-                [[ $l =~ $gore ]] && continue
-                printf 'the verdict %s names PR %s but its verdict line is neither a GO nor a NO-GO for a full head, so a NO-GO in it cannot be ruled out\n' "$nf" "$2"
-                return 2
-            fi
-            if [ "$nh" = "$4" ] && [ -n "${5:-}" ]; then
-                nt=$(go_written_at "$nf") || { printf 'cannot read the verdict %s, so a NO-GO in it cannot be ruled out\n' "$nf"; return 2; }
-                if [ -n "$nt" ] && [[ $5 > $nt ]]; then continue; fi
+        out="$out$q $n $s"$'\n'
+    done <<< "$hl"
+    [ -z "$out" ] || printf '%s\n%s' "$t" "$out"
+}
+
+# go_nogo_after <verdicts-dir> <pr> <anchor> <head> [<supersede-set> <scope>] — rc 1 on a
+# NO-GO for <pr> at <head> or a descendant (go_nogo_records), rc 2 on a read failure. A NO-GO at
+# <head> is skipped only when go_supersede_of's <supersede-set> names it, one snapshot of it
+# hashes to that sha, its cause is ci or outside-code and its stamp is strictly older than the
+# set's line 1; each skip prints `superseded <qid> <name> <head> <go-written-at>`.
+go_nogo_after() {
+    local LC_ALL=C qids q recs rl nf nh name want ksnap ksha kc kt st="" sup="" grc
+    qids=$(go_pr_qids "$1" "$2" "$4") || { printf '%s\n' "$qids"; return 2; }
+    if [ -n "${5:-}" ] && [ -n "${6:-}" ]; then
+        st=${5%%$'\n'*}
+        [[ $st =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || st=""
+    fi
+    while IFS= read -r q; do
+        [ -n "$q" ] || continue
+        recs=$(go_nogo_records "$1/$q" "$2") || { printf '%s\n' "$recs"; return 2; }
+        while IFS= read -r rl; do
+            [ -n "$rl" ] || continue
+            nf=${rl% *}; nh=${rl##* }
+            if [ "$nh" = "$4" ] && [ -n "$st" ]; then
+                name=${nf##*/}; name=${name%.md}
+                want=$(printf '%s\n' "$5" | awk -v q="$q" -v n="$name" 'NR > 1 && NF == 3 && $1 == q && $2 == n { print $3; exit }')
+                if [ -n "$want" ]; then
+                    if ! go_verdict_snapshot "$nf"; then
+                        printf 'cannot read the verdict %s whole, so whether the GO supersedes it cannot be told\n' "$nf"
+                        return 2
+                    fi
+                    ksnap=$GO_VERDICT_SNAP
+                    ksha=$(printf '%s' "$ksnap" | go_record_sha256) || { printf 'cannot hash the verdict %s, so whether the GO supersedes it cannot be told\n' "$nf"; return 2; }
+                    if [ "$ksha" = "$want" ]; then
+                        kc=$(printf '%s' "$ksnap" | go_nogo_cause "$6" "$q" "$name")
+                        kt=$(printf '%s' "$ksnap" | go_written_at /dev/stdin) || { printf 'cannot read the stamp of the verdict %s\n' "$nf"; return 2; }
+                        case "$kc" in
+                            ci|outside-code)
+                                if [ -n "$kt" ] && [[ $st > $kt ]]; then
+                                    sup="${sup}superseded $q $name $nh $st"$'\n'
+                                    continue
+                                fi ;;
+                        esac
+                    fi
+                fi
             fi
             grc=0
             if [ "$nh" != "$4" ]; then
@@ -489,36 +600,37 @@ go_nogo_after() {
                 *) printf 'cannot tell whether the NO-GO of %s for head %s comes after %s (git exit %s in %s)\n' "$q" "${nh:0:8}" "${4:0:8}" "$grc" "$3"
                    return 2 ;;
             esac
-        done <<< "$files"
+        done <<< "$recs"
     done <<< "$qids"
-}
-
-go_head_cutoff() {
-    local cscope
-    cscope=$(go_verdict_scope "$3" "$4") || return 0
-    go_real_go_time "$1" "$2" "$cscope"
+    [ -z "$sup" ] || printf '%s' "$sup"
 }
 
 # go_noop_carry <verdicts-dir> <qid> <pr> <anchor> <head> <go-root> <scope-anchor> [<owner/name>]
 #   rc 0 when <qid>'s GO at <head> may carry: go_noop_chain walks cleanly,
-#   go_nogo_after (git asked in <anchor>) is clear at every head of the chain,
-#   and the root holds a real GO — a record of <qid> whose verdict line is
-#   `**GO** for head `<root>`` with no `delta: no-op` line — that
+#   go_nogo_after (git asked in <anchor>, with go_supersede_of's set) is clear at
+#   every head of the chain, and the root holds a real GO — a record of <qid> whose
+#   verdict line is `**GO** for head `<root>`` with no `delta: no-op` line — that
 #   go_trust_verdict <go-root> <qid> <root> <scope-anchor> <pr> [<owner/name>]
-#   accepts. rc 1 with the reason on stdout; rc 2 on a read failure.
+#   accepts; it then prints go_nogo_after's `superseded` lines. rc 1 with the
+#   reason on stdout; rc 2 on a read failure.
 #   <scope-anchor> names the repo whose verdict bucket go_trust_verdict reads;
 #   <anchor> is the checkout holding the PR's commits (they differ for go.sh
 #   run from an adopted repo's checkout).
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 go_noop_carry() {
-    local chain line why rc root="" rf rl drc real=0 cr=$'\r' cut
+    local chain line why rc root="" rf rl drc real=0 cr=$'\r' cscope sset sup=""
     chain=$(go_noop_chain "$1" "$2" "$5") || { printf '%s\n' "$chain"; return 2; }
+    cscope=$(go_verdict_scope "$7" "${8:-}") || cscope=""
     while IFS= read -r line; do
         [ -n "$line" ] || continue
         root=${line%% *}
-        cut=$(go_head_cutoff "$1/$2" "$root" "$7" "${8:-}") || { printf '%s\n' "$cut"; return 2; }
-        rc=0; why=$(go_nogo_after "$1" "$3" "$4" "$root" "$cut") || rc=$?
+        sset=""
+        if [ -n "$cscope" ]; then
+            sset=$(go_supersede_of "$1/$2" "$root" "$cscope") || { printf '%s\n' "$sset"; return 2; }
+        fi
+        rc=0; why=$(go_nogo_after "$1" "$3" "$4" "$root" "$sset" "$cscope") || rc=$?
         [ "$rc" -eq 0 ] || { printf '%s\n' "$why"; return "$rc"; }
+        [ -z "$why" ] || sup="$sup$why"$'\n'
     done <<< "$chain"
     for rf in "$1/$2"/*.md; do
         [ -e "$rf" ] || continue
@@ -542,6 +654,7 @@ go_noop_carry() {
         printf 'the GO of %s at %s rests on %s, where the verdicts of %s do not hold a valid GO\n' "$2" "${5:0:8}" "${root:0:8}" "$2"
         return 1
     fi
+    [ -z "$sup" ] || printf '%s' "$sup"
 }
 
 # trust_path_check <nwo> <pr-num> <head-sha> <default-branch> <anchor> —
