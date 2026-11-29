@@ -277,7 +277,7 @@ check "(T10) no helper env under a test tick: the helper stub, the sentinel, the
 stop_waiter "$WPID"
 plain t10c
 CHIEF_WAIT_T3_WAITING="$ROOT/scripts/t3/waiting-threads.sh" T3_SEND_BIN="$WORK/sentinel/t3" T3_SEND_PROJECT="$WORK/pj/himmel" start "$I" "$WORK/t10c.out" --doc "$FD"
-wait_cond test -e "$I.wait.t3waiting.off" || fail "(T10 control) no off marker"
+wait_cond grep -qx 't3-waiting off bucket=t10c project=himmel' "$I.wait.housekeeping" || fail "(T10 control) no digest line"
 check "(T10 control) with the real helper named, the off marker and the digest line appear" "yes|1" "$([ -e "$I.wait.t3waiting.off" ] && echo yes)|$(grep -c '^t3-waiting off bucket=t10c project=himmel$' "$I.wait.housekeeping" 2>/dev/null)"
 stop_waiter "$WPID"
 check "(T10 control) the gate refused the bucket before any T3 call" "no" "$([ -e "$WORK/sentinel/called" ] && echo yes || echo no)"
@@ -322,7 +322,7 @@ CHIEF_WAIT_T3_WAITING_MIN_IDLE=3 start "$I" "$WORK/t16.out" --doc "$FD"
 wait_cond have_pending "$I" || fail "(T16) no pending row after the first pass"
 E16="$(pend_first "$I")"
 wait_exit "$WPID"; X16="$(date +%s)"
-check "(T16) a moving updatedAt: no wake on the first pass, a wake once 3 s have passed since the first sighting" "yes|yes" "$([ "$(calls)" -ge 2 ] && echo yes)|$([ $((X16 - E16)) -ge 3 ] && echo yes)"
+check "(T16) a moving updatedAt: no wake on the first pass, a wake once 3 s have passed since the first sighting" "0|yes|yes|1" "$rc|$([ "$(calls)" -ge 2 ] && echo yes)|$([ $((X16 - E16)) -ge 3 ] && echo yes)|$(grep -c '^WAKE t3-waiting' "$WORK/t16.out")"
 stop_waiter "$WPID"
 
 tw_reset; printf '%s\t%s\t%s\t%s\n' "$KEY-901" a run:a:1 '@NOW-1@' > "$STUB/tw.out"; : > "$STUB/tw.out.2"

@@ -77,6 +77,15 @@ run_wt; want_empty "W5 a doc named $KEY-901.md hides a $KEY-901 thread"
 reset; th a "$KEY-901: fix x" | lst
 manifest chief.fleet.json "$(t3row $KEY-9011-x.md)"
 run_wt; want_out "W5 a doc named $KEY-9011-x.md does not" "$(row $KEY-901 a)"
+reset; th a "$KEY-901: fix x" | lst
+manifest chief.fleet.json "$(t3row $KEY-901x.md)"
+run_wt; want_out "W5 a doc named $KEY-901x.md does not (no trailing boundary)" "$(row $KEY-901 a)"
+reset; th a "MY_PROJ-4 x" | lst
+manifest chief.fleet.json "$(t3row MY_PROJ-4-N1-x.md)"
+JIRA_PROJECT_KEY=MY_PROJ run_wt; want_empty "W5 a doc of an underscore project key hides its ticket"
+reset; th a "$KEY-901: fix x" | lst
+: > "$B/empty.fleet.json"
+run_wt; want_rc "W6 an empty manifest exits 2" 2
 
 reset; th a "$SECRET $KEY-901" | lst
 manifest bad.fleet.json 'not json {'
@@ -155,6 +164,9 @@ if [ ! -e "$B/t3-waiting.retired" ]; then ok "W17 and writes nothing"; else bad 
 th a "$KEY-901: fix x" '{"state":"running","waitingOn":null}' | lst
 run_wt --retire a "$(run_of a)"; want_rc "W17 a running thread exits 5" 5
 if [ ! -e "$B/t3-waiting.retired" ]; then ok "W17 and writes nothing for it"; else bad "W17 wrote on exit 5 (running)"; fi
+th a "$KEY-901: fix x" '{"waitingOn":"thread"}' | lst
+run_wt --retire a "$(run_of a)"; want_rc "W17 a thread waiting on another thread exits 5" 5
+if [ ! -e "$B/t3-waiting.retired" ]; then ok "W17 and writes nothing for it"; else bad "W17 wrote on exit 5 (waiting on a thread)"; fi
 run_wt --retire a; want_rc "W17 a missing run id exits 64" 64
 run_wt --retire a "$(run_of a)" extra; want_rc "W17 an extra argument exits 64" 64
 run_wt --retire a "run with space"; want_rc "W17 a run id holding a space exits 64" 64

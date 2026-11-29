@@ -34,7 +34,7 @@ die() { echo "thread-list: $2" >&2; exit "$1"; }
 
 if [ "$PRINT_PROJECT" = 1 ]; then printf '%s\n' "$PROJECT"; exit 0; fi
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
-if [ "$NOPROCS" = 1 ] && [ ! -x "$BIN" ]; then die 3 "the T3 CLI is not installed"; fi
+if [ "$NOPROCS" = 1 ] && ! command -v "$BIN" >/dev/null 2>&1; then die 3 "the T3 CLI is not installed"; fi
 LIST="$("$BIN" thread list --json --project "$PROJECT" 2>&1)" || die 2 "thread list failed: $LIST"
 printf '%s' "$LIST" | jq -e 'type == "array"' >/dev/null 2>&1 || die 2 "thread list did not print a JSON array"
 

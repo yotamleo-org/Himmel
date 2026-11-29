@@ -199,7 +199,7 @@
 #                               helper), CHIEF_WAIT_T3_WAITING_TIMEOUT (default 15). A run that stubs tick.sh (CHIEF_WAIT_TICK)
 #                               calls the helper only through an explicit CHIEF_WAIT_T3_WAITING.
 #   WAKE t3-waiting unread rc=<n>  the helper failed (exit 2, any other exit but 3 and 4, or a timeout) on three passes in a
-#                               row: once per streak; a failed read changes no state file.
+#                               row: once per streak; a failed read leaves the seen and pending files as they were.
 #   digest t3-waiting off bucket=<b> project=<p>  the helper exited 4 (the bucket is not the T3 project's): one housekeeping
 #                               line per inbox. Exit 3 (no T3 CLI) is silent.
 #                               State files: <inbox>.wait.t3waiting.seen (`<threadId> <runId>` per woken pair, never pruned),
@@ -3473,7 +3473,8 @@ t3_waiting_step() {
     local listed=$'\n' wakes="" newseen="" newpend=""
     [ -n "$console_doc" ] || return 1
     [ -z "${CHIEF_WAIT_TICK:-}" ] || [ -n "${CHIEF_WAIT_T3_WAITING:-}" ] || return 1
-    tmo="${CHIEF_WAIT_T3_WAITING_TIMEOUT:-15}"; case "$tmo" in ''|0|*[!0-9]*) tmo=15 ;; esac
+    tmo="${CHIEF_WAIT_T3_WAITING_TIMEOUT:-15}"; case "$tmo" in ''|*[!0-9]*) tmo=15 ;; esac
+    tmo=$(( 10#$tmo )); [ "$tmo" -gt 0 ] || tmo=15
     floor="${CHIEF_WAIT_T3_WAITING_MIN_IDLE:-900}"; case "$floor" in ''|*[!0-9]*) floor=900 ;; esac
     out="$(timeout -k 2 "$tmo" bash "${CHIEF_WAIT_T3_WAITING:-$REPO/scripts/t3/waiting-threads.sh}" --doc "$console_doc" </dev/null 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the helper's exit code is read below, stderr carries no list text by design
     case "$rc" in

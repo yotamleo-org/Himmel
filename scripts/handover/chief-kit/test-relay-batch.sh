@@ -671,6 +671,7 @@ check "a moved row counts in the tally" "1" "$(printf '%s\n' "$outm" | grep -c '
 rm -f "${PDOC%.md}.fleet.moved.json"
 
 KEY=HIMMEL
+unset RELAY_BATCH_T3_WAITING RELAY_BATCH_T3_BUDGET WAITING_THREADS_LIST WAITING_THREADS_PROJECT T3_SEND_BIN T3_SEND_PROJECT
 TDOC="$WORK/DEMO-nextleg-2026-10-08T-chief.md"
 # shellcheck disable=SC2016  # the backticks are literal Live state markers
 printf '# chief\n\n## Live state\n\nworkers: `N7:tok-seven:lock7:11`\nqueue: none\n\n## Results\n' > "$TDOC"

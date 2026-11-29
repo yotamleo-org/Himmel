@@ -89,11 +89,11 @@ RETIRED_FILE="$DOCDIR/t3-waiting.retired"
 if [ "$MODE" = retire ]; then
     cur="$(printf '%s' "$LIST" | jq -r --arg id "$RID" '
         [.threads[] | select(type == "object" and .threadId == $id)] | .[0] // empty
-        | [(.latestRunId // "" | tostring), (.state // "" | tostring)] | @tsv' 2>/dev/null)" || die 2 "thread list unreadable"
+        | [(.latestRunId // "" | tostring), ((.state // "" | tostring) + ":" + (.waitingOn // "" | tostring))] | @tsv' 2>/dev/null)" || die 2 "thread list unreadable"
     [ -n "$cur" ] || die 2 "thread not in the list"
     cur_run="${cur%%"$TAB"*}"; cur_state="${cur#*"$TAB"}"
-    if [ "$cur_run" != "$RRUN" ] || [ "$cur_state" != waiting ]; then
-        echo "waiting-threads: refused: the thread's current run is not $RRUN, or it is not waiting" >&2
+    if [ "$cur_run" != "$RRUN" ] || [ "$cur_state" != waiting:reply ]; then
+        echo "waiting-threads: refused: the thread's current run is not $RRUN, or it is not waiting on a reply" >&2
         exit 5
     fi
     # prim-ok: a 5 s bounded flock on fd 9; the append is one short write.
@@ -111,13 +111,13 @@ for f in "$DOCDIR"/*.fleet.json "$DOCDIR"/*.fleet.moved.json; do
     base="${f##*/}"
     own=0
     case "$base" in "$STEM.fleet.json"|"$STEM.fleet.moved.json") own=1 ;; esac
-    m="$(jq -c --argjson own "$own" '
+    m="$(jq -ce --argjson own "$own" '
         (.workers // .legs // []) as $rows
         | {bound: [$rows[] | .t3_thread? | select(type == "string" and . != "pending")],
            tomb: [(.t3_tombstones // [])[] | .thread? | select(type == "string")],
            lane: (if $own == 1
                   then [$rows[] | select(.lane? == "t3") | (.doc? | if type == "string" then . else "" end)
-                        | split("/") | last | capture("^(?<t>[A-Z][A-Z0-9]*-[0-9]+)") | .t]
+                        | split("/") | last | capture("^(?<t>[A-Z][A-Z0-9_]*-[0-9]+)(?![A-Za-z0-9_])") | .t]
                   else [] end)}' "$f" 2>/dev/null)" || die 2 "fleet manifest unreadable: $base"
     ACC="$ACC$m
 "

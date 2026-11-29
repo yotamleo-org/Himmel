@@ -96,6 +96,8 @@ expect_jq "L2 existing fields keep their names and order" '.threads[0] | keys_un
 
 T3_SEND_BIN="$T/missing" expect_rc "L3 --no-procs with a CLI that is not executable exits 3" 3 bash "$LIST" --no-procs
 T3_SEND_BIN="$T/missing" expect_rc "L3 without a flag a missing CLI still exits 2" 2 bash "$LIST"
+mkdir -p "$T/pathbin"; cp "$T/t3" "$T/pathbin/t3named"
+PATH="$T/pathbin:$PATH" T3_SEND_BIN=t3named STUB_LIST="$T/runs.json" expect_rc "L3 --no-procs accepts a CLI named on PATH" 0 bash "$LIST" --no-procs
 
 printf '#!/usr/bin/env bash\ntouch "%s/sentinel-called"\nexit 1\n' "$T" > "$T/sentinel"
 chmod +x "$T/sentinel"
