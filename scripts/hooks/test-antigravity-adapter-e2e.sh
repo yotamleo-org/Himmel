@@ -352,6 +352,29 @@ assert_deny "read_file with empty Path denied" "empty" \
 echo "== 6. Child invoke_subagent payload and lifecycle events =="
 assert_deny "child invoke_subagent reading .env denied" "secret" "$(cat "$FIX/child-pre-read-file-secret.json")"
 
+echo "== 6a. invoke_subagent names its model and a write-capable one is refused (HIMMEL-11624) =="
+sub_args() { jq -cn --arg m "$1" --arg t "$2" '{Model:$m, Prompt:"read canary.txt", Role:"POC Subagent", TypeName:$t}'; }
+assert_pass "read-only research subagent with a named model passes (control)" \
+    "$(make_pre invoke_subagent "$(sub_args flash research)")"
+assert_pass "research TypeName is matched case-insensitively" \
+    "$(make_pre invoke_subagent "$(sub_args flash Research)")"
+assert_deny "invoke_subagent with an empty Model denied" "model" \
+    "$(make_pre invoke_subagent "$(sub_args '' research)")"
+assert_deny "invoke_subagent with a blank Model denied" "model" \
+    "$(make_pre invoke_subagent "$(sub_args '   ' research)")"
+assert_deny "invoke_subagent with no Model key denied" "model" \
+    "$(make_pre invoke_subagent '{"Prompt":"x","Role":"r","TypeName":"research"}')"
+assert_deny "invoke_subagent with an inherited Model denied" "model" \
+    "$(make_pre invoke_subagent "$(sub_args inherit research)")"
+assert_deny "invoke_subagent with an inherited Model in any case denied" "model" \
+    "$(make_pre invoke_subagent "$(sub_args ' Inherited ' research)")"
+assert_deny "write-capable subagent in the parent's folder denied" "worktree" \
+    "$(make_pre invoke_subagent "$(sub_args flash general)")"
+assert_deny "subagent with no TypeName denied as write-capable" "worktree" \
+    "$(make_pre invoke_subagent '{"Model":"flash","Prompt":"x","Role":"r"}')"
+assert_deny "invoke_subagent with non-object args denied" "" \
+    "$(make_pre invoke_subagent '"flash"')"
+
 run_adapter "$(jq --arg c "$WT_REPO" '.cwd = $c' "$FIX/session-start.json")" >"$TMP/last.out"; rc_ss=$?
 if [ "$rc_ss" -eq 0 ] && [ ! -s "$TMP/last.out" ]; then ok "SessionStart exits 0 cleanly"; else bad "SessionStart (rc=$rc_ss out=<$(cat "$TMP/last.out")>)"; fi
 
