@@ -286,6 +286,23 @@ worker has no usable record. For a live worker with a usable record, `chief.sh n
 refuses inside a chief-spawned worker or relay. A same-uid process that can read the GO key can derive
 any generation, the same class as forging a GO mac (a ceilings-ledger row).
 
+**After a compaction.** The worker's chief and token come from the restore header
+(`scripts/handover/compact-restore.py`, the SessionStart `compact` hook), never from the
+contract the worker was launched with. The header starts from the chief that launched the
+session (`HIMMEL_CONSOLE_NAME`, else the brief's chief clause) and the brief's token at
+generation 1, then walks the worker's own transcript (`succession_walk` in
+`scripts/lib/transcript_deliveries.py`). Only a relay sentence of `relay-batch.sh` moves it: in
+a bus record with a trusted head, or a cross-session row whose structured `origin` proves a
+verified local peer of that name, sent by the current chief. A `Your fresh token` in that relay
+raises the generation. It never mints a token, and it never asks `worker-token.sh`. The
+worker's own `SUCCESSION accepted` bullets only lower trust: when they name a chief that the
+proven relays never reached (a hand-worded succession, or the token chain of (2), which the
+walk does not follow), the header marks the chief **unresolved** and names both. The worker
+then follows the stranded-worker rule of `docs/handover/worker-sections/succession.md`: it keeps
+its sealed scope, obeys a halt or a narrowing, declines every expansion and redirect, writes
+`FINDING succession-unverified: restore <n>`, and asks its chief to relaunch it. A relaunch
+binds the chief again at launch.
+
 **Unchanged:** the EXPANSION/REDIRECT/narrowing semantics
 themselves, and every rule in §1–§3; this adds a succession path, it does not
 renegotiate the threat model.
