@@ -18,11 +18,31 @@
 #                              table). A type that cannot be read (an error, or
 #                              HIMMEL_TMP_FSTYPE_UNKNOWN=1, a seam that only
 #                              refuses more) counts as RAM for any path
+#   himmel_tmp_home_root       print <passwd home>/himmel_tmp, never moved by
+#                              HIMMEL_TMP_ROOT or TMPDIR: the home of the
+#                              machine-wide locks (locks/) every run must share
+#   himmel_suite_lock_dir <key>
+#                              print run-shell-tests' default lock dir for a
+#                              scan key: <home root>/locks/himmel-shell-suite-<key>.lock
 #   himmel_tmp_mkdir <label>   make <root>/<label>.XXXXXX (mode 700, the root
 #                              made mode 700 when absent) and print it;
 #                              non-zero, printing nothing, when it cannot
 #
 # Platform guard: bash 3.2+, mkdir and mktemp. Sourceable; no set -e.
+
+himmel_tmp_home_root() {
+    local home
+    home="$(getent passwd "$(id -u 2>/dev/null)" 2>/dev/null | cut -d: -f6)" || home=""
+    [ -n "$home" ] || home="${HOME:-}"
+    [ -n "$home" ] || return 1
+    printf '%s\n' "${home%/}/himmel_tmp"
+}
+
+himmel_suite_lock_dir() {
+    local h
+    h="$(himmel_tmp_home_root)" || return 1
+    printf '%s\n' "$h/locks/himmel-shell-suite-$1.lock"
+}
 
 himmel_tmp_root() {
     local root="${HIMMEL_TMP_ROOT:-}" probe rest="" real

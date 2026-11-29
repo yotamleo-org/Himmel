@@ -3374,8 +3374,16 @@ _scan_key=$(printf '%s' "$_scan_key" | sed 's#/#__#g' | tr -c 'A-Za-z0-9_-' '-')
 
 # Derive the scan-keyed lock path now that $scan is known (an explicit
 # SUITE_LOCK_DIR wins).
-if [ -z "$SUITE_LOCK_DIR" ]; then
-  SUITE_LOCK_DIR="${TMPDIR:-/tmp}/himmel-shell-suite-${_scan_key}.lock"
+if [ -z "$SUITE_LOCK_DIR" ] && [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${TMPDIR:-}" ]; then
+  SUITE_LOCK_DIR="$TMPDIR/himmel-shell-suite-${_scan_key}.lock"
+elif [ -z "$SUITE_LOCK_DIR" ]; then
+  # shellcheck source=../lib/himmel-tmp.sh
+  # shellcheck disable=SC1091
+  if ! { . "$REPO_ROOT/scripts/lib/himmel-tmp.sh" && SUITE_LOCK_DIR="$(himmel_suite_lock_dir "$_scan_key")" \
+      && mkdir -p "${SUITE_LOCK_DIR%/*}"; }; then
+    echo "run-shell-tests.sh: cannot resolve the machine-wide suite lock under the disk temp root — refusing" >&2
+    exit 2
+  fi
 fi
 
 # Rotation cursor path. Scan-keyed like the lock, for the same
