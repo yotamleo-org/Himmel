@@ -23,7 +23,7 @@ import subprocess
 from pr_remainder import COVERAGE_HEAD_RE, DEFERRED_RE, HEADING_RE, LIST_RE, OWED_ANY_RE
 
 FOLD_RE = re.compile(r'\b(?:(?:folds?|folded)\s+into|(?:delivered|superseded)\s+by)\s+\[?([A-Z][A-Z0-9]*-\d+)\]?', re.I)
-NEG_RE = re.compile(r'\b(?:not|never|no longer|if|unless|whether)\b(?:(?!\n[ \t]*\n)[^.;!?])*$', re.I)
+NEG_RE = re.compile(r'\b(?:not|never|no\s+longer|if|unless|whether)\b(?:(?!\n[ \t]*\n)[^.;!?])*$', re.I)
 COND_AFTER_RE = re.compile(r'^(?:(?!\n[ \t]*\n)[^.;!?])*?\b(?:if|unless|whether|once)\b', re.I)
 MAX_PATHS = 8
 GIT_TIMEOUT = 60

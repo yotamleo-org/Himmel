@@ -110,7 +110,8 @@ class Folds(unittest.TestCase):
         self.assertEqual(comment_delivery(body, ['HIMMEL-900'], DONE)[0], 'HIMMEL-901')
 
     def test_fr15_a_soft_wrap_does_not_end_the_sentence(self):
-        for text in ('Folded into HIMMEL-901\nif CI passes.', 'This was not\nfolded into HIMMEL-901.'):
+        for text in ('Folded into HIMMEL-901\nif CI passes.', 'This was not\nfolded into HIMMEL-901.',
+                     'This is no\nlonger folded into HIMMEL-901.'):
             with self.subTest(text=text):
                 self.assertIsNone(comment_delivery(comments(('2026-11-20', text)), ['HIMMEL-900'], DONE))
 
