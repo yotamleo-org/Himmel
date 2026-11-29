@@ -2112,9 +2112,9 @@ fcntl.flock(lock, fcntl.LOCK_EX)
 rows = [r + ["", ""] if len(r) == 4 else r for r in rows if len(r) in (4, 6)]
 cl = lambda s: " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", s).split())
 try:
-    seen = set(l.strip() for l in open(marker))
+    held = [l.strip() for l in open(marker) if l.strip()]
 except OSError:
-    seen = set()
+    held = []
     cdir = os.path.join(bucket, "consoles")
     try:
         names = sorted(os.listdir(cdir))
@@ -2124,7 +2124,7 @@ except OSError:
         if not n.endswith(".wait.refused"):
             continue
         try:
-            seen.update(l.strip() for l in open(os.path.join(cdir, n)))
+            held.extend(l.strip() for l in open(os.path.join(cdir, n)) if l.strip())
         except OSError:
             pass
         try:
@@ -2133,6 +2133,7 @@ except OSError:
                     f.write(today + "\n")
         except OSError:
             pass
+seen = set(held)
 try:
     day = open(marker + ".day").read().strip()
 except OSError:
@@ -2151,7 +2152,7 @@ if other and day != today:
     woke += other
     with open(marker + ".day", "w") as f:
         f.write(today + "\n")
-keep = [pair(r) for r in rows if pair(r) in seen or pair(r) in woke]
+keep = list(dict.fromkeys(held + woke))[-5000:]
 with open(marker + ".tmp", "w") as f:
     f.write("".join(p + "\n" for p in keep))
 os.replace(marker + ".tmp", marker)

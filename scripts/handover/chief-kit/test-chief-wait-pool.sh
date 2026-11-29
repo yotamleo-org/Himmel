@@ -1088,6 +1088,13 @@ check "(11828) a refusal new since the first chief still wakes the successor, na
     "WAKE rm-refused ABC-9@R-9 — fix: new operator ask|WAKE rm-refused-digest 1 new: ABC-10@R-10" "$(rf_wakes "$WORK/rfs3.out")"
 rf_doc="$WORK/rf/chief-rf.md"
 rf_line '2:ABC-2@R-1'
+rf_arm "$WORK/rfb/consoles/a.md" "$WORK/rfs4.out" 4
+rf_doc="$WORK/rf/chief-rf2.md"
+rf_line '3:ABC-2@R-1,ABC-9@R-9'
+rf_arm "$WORK/rfb/consoles/b.md" "$WORK/rfs5.out" 4
+check "(11828) a run by one chief does not drop the pairs another chief on the bucket already reported (rc 124)" 124 "$rc"
+rf_doc="$WORK/rf/chief-rf.md"
+rf_line '2:ABC-2@R-1'
 printf 'ABC-2@R-1\n' > "$WORK/rfc/consoles/p.md.wait.refused"
 printf 'ABC-6@R-4\n' > "$WORK/rfc/consoles/q.md.wait.refused"
 date -u +%Y-%m-%d > "$WORK/rfc/consoles/q.md.wait.refused.day"
