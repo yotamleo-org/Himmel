@@ -1168,12 +1168,15 @@ echo "-- an unresolved chief --"
 GR="$GBASE/W4"; gdoc "- 10:05 SUCCESSION accepted: T-other replaces T-chief"; gsession; gboundary; grestore "$GR"
 has "unresolved setup: the real header's line 1 carries unresolved" "HIMMEL-RESTORE v1 n=1 unresolved" "$(sed -n 1p "$T/gate-hdr")"
 ghook
+check_g "unresolved: before the reads, an Edit is denied" block "$EDIT"
 t_unres="$(gate_text "$EDIT")"
 hasnt "unresolved: the gate's deny names no chief (launch)" "T-chief" "$t_unres"
 hasnt "unresolved: the gate's deny names no chief (recorded)" "T-other" "$t_unres"
 has "unresolved: the gate's deny points to the restore header" "HIMMEL-RESTORE header" "$t_unres"
 gread "$(hdr_path contract)" toolu_gate_c4; gread "$(hdr_path pack)" toolu_gate_p4
 fill 90
+check_gh "unresolved: after the reads, handoff mode past the threshold denies an ordinary call" block "$LS"
+WORKER_SESSION_MODE=compact check "unresolved: after the reads, compact mode past the threshold denies an ordinary call" block "$LS" "$GATE_ON" "HIMMEL_WORKER_RESTORE_DIR=$GR"
 GT_MODE=handoff t_mode="$(gate_text "$LS")"
 hasnt "unresolved: the open gate's mode deny names no chief (launch)" "T-chief" "$t_mode"
 hasnt "unresolved: the mode deny names no chief (recorded)" "T-other" "$t_mode"
