@@ -102,7 +102,7 @@ defer_finding() {
 defer_finding census-reset-1 imp "Fleet census rerender recreates source and resets active transcript"
 HDIR="$tmp/root"; mkdir -p "$HDIR"
 export HANDOVER_DIR="$HDIR"
-gos() { rc=0; out="$(bash "$GOSH" "$@" 2>&1)" || rc=$?; }
+gos() { rc=0; out="$(bash "$GOSH" --contract yes "$@" 2>&1)" || rc=$?; }
 nogo() { check "$1 -> nothing written" "$(find "$HDIR/.locks" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"; }
 
 # --- 1. a worker-deferred Important never gets a GO --------------------------
@@ -389,7 +389,7 @@ t14_reset() {
   cp "$tmp/ledger.bak14" "$LEDGER"
   rm -rf "$VD"/JV* "$HDIR/.locks"
   export READY_STUB_BRANCH=t14 READY_CHECK_ANCHOR="$TA" READY_STUB_TRUST_FILE=scripts/lib/env-alias.sh \
-    JIRA_CMD="$tmp/bin/jira" HANDOVER_DIR="$HDIR"
+    READY_PASS_JIRA_NEXT="$tmp/bin/jira" HANDOVER_DIR="$HDIR"
   verdict "$HDIR" JV1 "**GO** for head \`$SHA\`." 93
 }
 chk() { rc=0; out="$(bash "$DISP" check "$@" 2>&1)" || rc=$?; }
@@ -526,7 +526,7 @@ chk 93 "$SHA" --trust-path yes
 contains "14 R7 (a): the reason names both keys" "$out" "judge JV2 rules follow-up:HIMMEL-6353 but the finding is deferred to HIMMEL-6352"
 t14_reset; jv2
 printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/bin/jira-miss"; chmod +x "$tmp/bin/jira-miss"
-JIRA_CMD="$tmp/bin/jira-miss" gos --trust-reviewed JV2 93 "$SHA"
+READY_PASS_JIRA_NEXT="$tmp/bin/jira-miss" gos --trust-reviewed JV2 93 "$SHA"
 check    "14 R7 (b): the ruled key is not in Jira -> exit 9" "$rc" "9"
 contains "14 R7 (b): says the key does not exist" "$out" "HIMMEL-6352 does not exist"
 t14_reset

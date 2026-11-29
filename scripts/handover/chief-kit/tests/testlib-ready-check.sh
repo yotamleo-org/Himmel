@@ -275,6 +275,52 @@ chmod +x "$tmp/bin/gh"
 # "KEY<TAB>Status<TAB>Labels<TAB>Description<TAB>Type"; an absent key is the real CLI's HTTP 404, STUB_JIRA_DOWN=1 is an outage ────
 cat > "$tmp/bin/jira-stub" <<'STUB'
 #!/usr/bin/env bash
+# `release core-check` and `release spec-check` (item 23): STUB_CORE_LIST is the fixture's core list, one exact path
+# per line; STUB_CORE_ANSWERS / STUB_SPEC_ANSWERS lines "KEY|answer line" replace the answer for that key;
+# STUB_CORE_FAIL is the CLI's error message; every call is logged to STUB_CORE_LOG
+if [ "$1" = "release" ]; then
+    printf '%s\n' "$*" >> "${STUB_CORE_LOG:-/dev/null}"
+    verb="$2"; shift 2
+    paths=""; key=""; cpaths=""; mirror=""; keys=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --paths) paths="$2"; shift 2 ;;
+            --key) key="$2"; shift 2 ;;
+            --core-paths) cpaths="$2"; shift 2 ;;
+            --mirror) mirror="$2"; shift 2 ;;
+            --*) echo "error: unknown option '$1'" >&2; exit 1 ;;
+            *) keys="$keys $1"; shift ;;
+        esac
+    done
+    [ -n "$mirror" ] || { echo "error: no --mirror" >&2; exit 1; }
+    case "$verb" in
+        core-check)
+            [ -z "${STUB_CORE_FAIL:-}" ] || { echo "error: $STUB_CORE_FAIL" >&2; exit 1; }
+            [ -f "$cpaths" ] || { echo "error: ENOENT: no such file or directory, open '$cpaths'" >&2; exit 1; }
+            hit=""
+            old_ifs=$IFS; IFS=,
+            for p in $paths; do
+                case "$p" in *'*'*|*'?'*|*'['*|*']'*|*'{'*|*'}'*)
+                    echo "error: release core-check: --paths takes file or directory paths; $p is a glob" >&2; exit 1 ;;
+                esac
+                [ -n "$hit" ] || ! grep -Fxq -- "$p" "${STUB_CORE_LIST:-/dev/null}" || hit="$p"
+            done
+            IFS=$old_ifs
+            ans=$(printf '%s\n' "${STUB_CORE_ANSWERS:-}" | awk -F'|' -v k="$key" '$1 == k { print $2 }')
+            if [ -n "$ans" ]; then echo "$ans"
+            elif [ -n "$hit" ]; then echo "CORE $key $hit"
+            else echo "NOT-CORE $key"; fi
+            exit 0 ;;
+        spec-check)
+            for k in $keys; do
+                ans=$(printf '%s\n' "${STUB_SPEC_ANSWERS:-}" | awk -F'|' -v k="$k" '$1 == k { print $2 }')
+                echo "${ans:-NO-SPEC $k}"
+                case "${ans:-}" in "SPEC ok "*) ;; *) rc=1 ;; esac
+            done
+            exit "${rc:-0}" ;;
+    esac
+    echo "jira-stub: unhandled release verb: $verb" >&2; exit 1
+fi
 if [ "$1" = "links" ]; then
     [ -n "${STUB_LINKS_FAIL:-}" ] && { echo "jira: links $2 failed: connect ECONNREFUSED" >&2; exit 1; }
     # STUB_LINKS_DB lines "KEY<TAB>KEY": one issue link; prints the real CLI's `links` row shape for each one touching $2
@@ -422,6 +468,8 @@ run() {
         STUB_FORK_JSON="${STUB_FORK_JSON:-${STUB_FORK:-false}}" STUB_AUTHOR_ID="${STUB_AUTHOR_ID:-}" STUB_AUTHOR_TYPE="${STUB_AUTHOR_TYPE:-}" \
         STUB_RESOLVED_BY="${STUB_RESOLVED_BY:-}" STUB_ROLLUP_NULL="${STUB_ROLLUP_NULL:-}" \
         STUB_FILES16_FAIL="${STUB_FILES16_FAIL:-}" STUB_FILES16_EMPTY="${STUB_FILES16_EMPTY:-}" \
+        STUB_CORE_LIST="${STUB_CORE_LIST:-}" STUB_CORE_ANSWERS="${STUB_CORE_ANSWERS:-}" STUB_SPEC_ANSWERS="${STUB_SPEC_ANSWERS:-}" \
+        STUB_CORE_FAIL="${STUB_CORE_FAIL:-}" STUB_CORE_LOG="${STUB_CORE_LOG:-}" \
         bash "${RUN_SCRIPT:-$SCRIPT}" "$@")
 }
 
@@ -430,6 +478,7 @@ reset_stubs() {
     unset STUB_HEAD STUB_MSS STUB_ROLLUP STUB_UNRESOLVED STUB_COMMITS STUB_MERGE_OIDS STUB_FILES STUB_FILES_FAIL STUB_FILES_PARTIAL STUB_RENAMES STUB_RENAMES_FAIL STUB_BODY STUB_RED STUB_JIRA_DOWN STUB_LINKS_DB STUB_LINKS_FAIL STUB_SNAPSHOT_FAIL STUB_FILE_STATUS STUB_WF_DIR STUB_WF_PATCH_FILE STUB_RUNS_DIR STUB_RUNS_FAIL STUB_PR_TITLE STUB_PR_BRANCH STUB_AUTHOR
     unset STUB_FORK STUB_FORK_JSON STUB_AUTHOR_ID STUB_AUTHOR_TYPE STUB_RESOLVED_BY STUB_ROLLUP_NULL STUB_FILES16_FAIL STUB_FILES16_EMPTY
     unset STUB_JS_MANIFEST_DIR STUB_JS_DL_FAIL STUB_JOBS STUB_JOBS_FAIL
+    unset STUB_CORE_LIST STUB_CORE_ANSWERS STUB_SPEC_ANSWERS STUB_CORE_FAIL STUB_CORE_LOG
     seed_ledger_ok
 }
 

@@ -39,8 +39,9 @@ out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" \
     PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
-# the copy has no scripts/lib/timeout-bin.sh, so check 19 fails closed and is the only FAIL
-check "own-checkout .env: only check 19 fails" "$(printf '%s\n' "$out" | grep '^\[FAIL\]' | grep -vc '^\[FAIL\] 19\. suite evidence: no timeout binary')" "0"
+# the copy has no timeout-bin.sh or ticket-status.sh, so checks 19 and 23 fail closed and are the only FAILs
+OWN_C23="[FAIL] 23. core: unread (no ticket-status.sh at $own/scripts/lib)"
+check "own-checkout .env: only checks 19 and 23 fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]' | grep -v '^\[FAIL\] 19\. suite evidence: no timeout binary')" "$OWN_C23"
 contains "own-checkout .env: check 19 fails closed without a timeout lib" "$out" "[FAIL] 19. suite evidence: no timeout binary"
 contains "own-checkout .env: check 6 (ticket ID) passes" "$out" "[PASS] 6."
 
@@ -605,7 +606,13 @@ for bo_m in run run7; do
     # an empty body also fails check 7 on its own, so this row pins the line, not the control's marker
     contains "bug-origin empty body warns none ($bo_m)" "$(STUB_BODY='' STUB_RED='' STUB_PR_TITLE="$BO_BUG" "$bo_m" || true)" '[WARN] 14. bug-origin: none'
     STUB_BODY="$BO_NONE" STUB_PR_TITLE="$BO_TASK" bo_row "bug-origin non-Bug passes" "$bo_m" "$BO_NOTBUG"
-    STUB_BODY="$BO_NONE" STUB_PR_TITLE='chore: tidy with no key' bo_row "bug-origin no key in title" "$bo_m" "$BO_NOTBUG"
+    if [ "$bo_m" = run ]; then
+        out="$(STUB_BODY="$BO_NONE" STUB_PR_TITLE='chore: tidy with no key' run)" || true
+        contains "bug-origin no key in title (run): line" "$out" "$BO_NOTBUG"
+        check "bug-origin no key in title (run): the only FAIL is item 23's" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])"
+    else
+        STUB_BODY="$BO_NONE" STUB_PR_TITLE='chore: tidy with no key' bo_row "bug-origin no key in title" "$bo_m" "$BO_NOTBUG"
+    fi
     STUB_BODY="$BO_NONE" STUB_PR_TITLE='fix(x): [HIMMEL-901] [HIMMEL-900] thing' bo_row "bug-origin first key only" "$bo_m" "$BO_NOTBUG"
     STUB_BODY="$BO_NONE" STUB_PR_TITLE="$BO_TASK" STUB_PR_BRANCH='fix/himmel-900-thing' bo_row "bug-origin title key beats branch key" "$bo_m" "$BO_NOTBUG"
     STUB_BODY="$BO_NONE" STUB_PR_TITLE="$BO_BUG" STUB_PR_BRANCH='fix/himmel-901-thing' bo_row "bug-origin title key beats branch key, reversed" "$bo_m" '[WARN] 14. bug-origin: none'
@@ -649,7 +656,7 @@ rc=0; out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" STUB_PR_TITLE="$BO_BUG" \
     PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
-check "bug-origin partial copy: only check 19 fails (no timeout lib)" "$(printf '%s\n' "$out" | grep '^\[FAIL\]' | grep -vc '^\[FAIL\] 19\. suite evidence: no timeout binary')" "0"
+check "bug-origin partial copy: only checks 19 (no timeout lib) and 23 (no ticket-status lib) fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]' | grep -v '^\[FAIL\] 19\. suite evidence: no timeout binary')" "$OWN_C23"
 contains "bug-origin partial copy: not checked" "$out" "$BO_NOTCHECKED"
 
 # A lib present and defining nothing is not checked, never the no-key PASS.
@@ -663,7 +670,7 @@ rc=0; out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" STUB_PR_TITLE="$BO_BUG" \
     PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
-check "bug-origin broken lib: exit 0" "$rc" "0"
+check "bug-origin broken lib: the only FAIL is item 23's unread lib" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "[FAIL] 23. core: unread (cannot read the title's keys with $own/scripts/lib/ticket-status.sh)"
 contains "bug-origin broken lib: not checked" "$out" "$BO_NOTCHECKED"
 notcontains "bug-origin broken lib: never the no-key PASS" "$out" "$BO_NOTBUG"
 

@@ -112,7 +112,7 @@ cat > "$tmp/jira" <<'STUB'
 printf '%s\tTask\t%s\tsummary\n' "$2" "${STUB_JIRA_STATUS:-In Review}"
 STUB
 chmod +x "$tmp/jira"
-export JIRA_CMD="$tmp/jira"
+export READY_PASS_JIRA_NEXT="$tmp/jira"
 
 READY_REPO="$tmp/ready-repo"
 git init -q "$READY_REPO"

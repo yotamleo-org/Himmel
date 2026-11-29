@@ -139,7 +139,7 @@ v="STUB_LABELS_${2//-/_}"
 exit 0
 STUB
 chmod +x "$tmp/jira"
-export JIRA_CMD="$tmp/jira"
+export READY_PASS_JIRA_NEXT="$tmp/jira"
 
 # chain-plan-core.sh --go-check reads its own seams: a jira stub (links/get), a push check, gh from PATH
 mkdir -p "$tmp/gc"
