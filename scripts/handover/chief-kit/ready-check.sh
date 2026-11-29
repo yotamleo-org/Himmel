@@ -1521,7 +1521,7 @@ $(core_key "$core_k")"
             done
         fi
     fi
-    if printf '%s\n' "$core_out" | grep -q '^FAIL'; then
+    if grep -q '^FAIL' <<< "$core_out"; then
         printf '%s\n' "$core_out" | sed -n 's/^FAIL /[FAIL] 23. core: /p'
         mark_fail
     else
