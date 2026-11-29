@@ -15,6 +15,7 @@ bad() { echo "FAIL - $1"; fails=$((fails + 1)); }
 has() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1: [$3] not in output" ;; esac; }
 lacks() { case "$2" in *"$3"*) bad "$1: [$3] is in the output" ;; *) ok "$1" ;; esac; }
 
+unset CURRENT_MODELS_ROOT CURRENT_MODELS_LANES CURRENT_MODELS_CRITICS CURRENT_MODELS_PRICES
 # shellcheck source=current-models.sh
 . "$LIB" || { bad "the helper does not source"; echo "# fails=$fails"; exit 1; }
 
@@ -23,14 +24,27 @@ trap 'rm -rf "$tmp"' EXIT
 
 echo "== real registries"
 cur="$(current_models_ids)"
+[ -n "$cur" ] && ok "the registries name current ids" || bad "the registries name current ids"
+for pin in $(jq -r '(.panel[]? | .model? // empty), (.claude_floor.model? // empty)' "$ROOT/scripts/cr/critics.json"); do
+  has "the critic pin $pin is current" "$cur" "$pin"
+done
+
+printf '%s\n' '{"lanes":[{"id":"a","profileDefaultModel":"gpt-6.1-sol","models":[{"id":"gpt-6.1-terra"},{"id":"gpt-6-luna"},{"id":"gpt-6.2-astra"},{"id":"gpt-6-astra"},{"id":"gemini-4-neon"}]}]}' > "$tmp/lanes.json"
+printf '%s\n' '{"claude_floor":{"model":"claude-opus-5-5"},"panel":[{"slug":"codex","model":"gpt-6.2-sol"},{"slug":"coderabbit"}]}' > "$tmp/critics.json"
+printf '# prices\nclaude-fable-5-1\t10\t50\nclaude-fable-5-2\t8\t40\nclaude-haiku-5-5\t1\t5\ngpt-6.1-sol\t2\t10\n' > "$tmp/prices.tsv"
+export CURRENT_MODELS_LANES="$tmp/lanes.json" CURRENT_MODELS_CRITICS="$tmp/critics.json" CURRENT_MODELS_PRICES="$tmp/prices.tsv"
+
+echo "== fixture registries: the newest generation per line is current"
+cur="$(current_models_ids)"
 has "the codex critic pin is current" "$cur" "gpt-6.2-sol"
 has "the newest astra is current" "$cur" "gpt-6.2-astra"
 has "a Claude pin is current" "$cur" "claude-opus-5-5"
 has "the newest fable is current" "$cur" "claude-fable-5-2"
 lacks "gpt-6.1-sol is superseded by gpt-6.2-sol" "$cur" "gpt-6.1-sol"
-lacks "gpt-6-sol is superseded" "$cur" "gpt-6-sol"
+lacks "gpt-6-astra is superseded" "$cur" "gpt-6-astra"
 lacks "fable 5.1 is superseded by fable 5.2" "$cur" "claude-fable-5-1"
 has "a one-id line stays current (terra)" "$cur" "gpt-6.1-terra"
+lacks "an id outside the families is not an id" "$cur" "gemini"
 
 page="$tmp/page.md"
 printf '%s\n' 'run the critic on gpt-6.1-sol today' 'run the critic on gpt-6.2-sol today' \
@@ -54,26 +68,31 @@ out="$(printf 'pinned gpt-6.1-sol\n' | current_models_stale)"
 has "stdin is read when no file is named" "$out" "-	1	gpt-6.1-sol"
 
 echo "== a re-pinned registry makes the old id stale with no regex edit"
-cp "$ROOT/scripts/lanes/lanes.json" "$tmp/lanes.json"
-cp "$ROOT/scripts/lanes/lib/model-prices.tsv" "$tmp/prices.tsv"
-sed 's/"model": "gpt-6.2-sol"/"model": "gpt-6.3-sol"/' "$ROOT/scripts/cr/critics.json" > "$tmp/critics.json"
-printf 'gpt-6.3-sol\t2\t10\t0.10\t2.50\t5\n' >> "$tmp/prices.tsv"
-export CURRENT_MODELS_LANES="$tmp/lanes.json" CURRENT_MODELS_CRITICS="$tmp/critics.json" CURRENT_MODELS_PRICES="$tmp/prices.tsv"
 printf 'critic on gpt-6.2-sol\ncritic on gpt-6.3-sol\n' > "$page"
+out="$(current_models_stale "$page")"
+lacks "before the re-pin the pin is current" "$out" "$page	1"
+printf '%s\n' '{"claude_floor":{"model":"claude-opus-5-5"},"panel":[{"slug":"codex","model":"gpt-6.3-sol"}]}' > "$tmp/critics.json"
 out="$(current_models_stale "$page")"
 has "the old pin is flagged after the re-pin" "$out" "$page	1	gpt-6.2-sol"
 lacks "the new pin is not flagged" "$out" "$page	2"
 
 echo "== a missing or empty registry is an error, never an empty pass"
+cp "$tmp/critics.json" "$tmp/critics.ok"
 export CURRENT_MODELS_CRITICS="$tmp/absent.json"
 current_models_ids > /dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok "a missing registry file gives rc 2" || bad "a missing registry file gives rc 2 (got $rc)"
 current_models_stale "$page" > /dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok "a scan with a missing registry gives rc 2" || bad "a scan with a missing registry gives rc 2 (got $rc)"
+printf '{"panel":[]}\n' > "$tmp/critics.json"
+export CURRENT_MODELS_CRITICS="$tmp/critics.json"
+current_models_ids > /dev/null 2>&1; rc=$?
+[ "$rc" = 2 ] && ok "one empty registry gives rc 2 though the others name ids" || bad "one empty registry gives rc 2 though the others name ids (got $rc)"
+cp "$tmp/critics.ok" "$tmp/critics.json"
+printf '# none\n' > "$tmp/prices.tsv"
+current_models_ids > /dev/null 2>&1; rc=$?
+[ "$rc" = 2 ] && ok "an empty price table gives rc 2 though the others name ids" || bad "an empty price table gives rc 2 though the others name ids (got $rc)"
 printf '{"lanes":[]}\n' > "$tmp/lanes.json"
 printf '{"panel":[]}\n' > "$tmp/critics.json"
-printf '# none\n' > "$tmp/prices.tsv"
-export CURRENT_MODELS_CRITICS="$tmp/critics.json"
 current_models_ids > /dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok "registries naming no model give rc 2" || bad "registries naming no model give rc 2 (got $rc)"
 

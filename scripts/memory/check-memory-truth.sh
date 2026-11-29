@@ -127,7 +127,8 @@ if [ "${#notes[@]}" -gt 0 ]; then
             CURRENT_MODELS_PRICES="$TMP/reg/model-prices.tsv" current_models_stale "${bodies[@]}" > "$TMP/stale" \
             || { echo 'memory-truth: the stale-model scan could not run' >&2; exit 2; }
     fi
-    awk -F '\t' '{ name = $1; sub(/.*\//, "", name); printf "M\t%s\t%d\t%s\n", name, $2, $3 }' "$TMP/stale" >> "$TMP/raw"
+    awk -F '\t' '{ name = $1; sub(/.*\//, "", name); printf "M\t%s\t%d\t%s\n", name, $2, $3 }' "$TMP/stale" >> "$TMP/raw" \
+        || { echo 'memory-truth: could not record the stale-model findings' >&2; exit 2; }
 fi
 unverified=0; mirror_ok=1
 if awk -F '\t' '$1 == "W" { f = 1 } END { exit !f }' "$TMP/raw" && ! { [ -d "$MIRROR" ] && [ -x "$MIRROR" ]; }; then

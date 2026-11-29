@@ -15,10 +15,9 @@ has() { grep -qF -- "$2" <<< "$1"; }
 lacks() { ! grep -qF -- "$2" <<< "$1"; }
 
 mkdir -p "$REPO/scripts/handover/chief" "$REPO/docs" "$MIRROR/HIMMEL" "$REPO/scripts/lanes/lib" "$REPO/scripts/cr"
-SRC="$(cd "$(dirname "$0")/../.." && pwd)"
-cp "$SRC/scripts/lanes/lanes.json" "$REPO/scripts/lanes/lanes.json"
-cp "$SRC/scripts/lanes/lib/model-prices.tsv" "$REPO/scripts/lanes/lib/model-prices.tsv"
-cp "$SRC/scripts/cr/critics.json" "$REPO/scripts/cr/critics.json"
+printf '%s\n' '{"lanes":[{"id":"a","models":[{"id":"gpt-6.2-sol"}]}]}' > "$REPO/scripts/lanes/lanes.json"
+printf '%s\n' '{"claude_floor":{"model":"claude-opus-5-5"},"panel":[{"slug":"codex","model":"gpt-6.2-sol"}]}' > "$REPO/scripts/cr/critics.json"
+printf 'claude-opus-5-5\t4\t20\ngpt-6.2-sol\t2\t10\n' > "$REPO/scripts/lanes/lib/model-prices.tsv"
 printf 'x\n' > "$REPO/scripts/handover/chief/chief.sh"
 printf 'x\n' > "$REPO/docs/guide.md"
 printf 'x\n' > "$REPO/README.md"
@@ -151,7 +150,7 @@ echo "== T13 a re-pinned registry makes the id the note names stale"
 fresh; note pin.md 'Critics run on gpt-6.2-sol.'
 run
 assert_rc "T13 rc before the re-pin" 0 "$rc"
-sed -i.bak 's/"model": "gpt-6.2-sol"/"model": "gpt-6.3-sol"/' "$REPO/scripts/cr/critics.json" && rm -f "$REPO/scripts/cr/critics.json.bak"
+sed -i.bak 's/gpt-6.2-sol/gpt-6.3-sol/' "$REPO/scripts/cr/critics.json" && rm -f "$REPO/scripts/cr/critics.json.bak"
 g commit -qam repin
 run
 assert_rc "T13 rc after the re-pin" 1 "$rc"

@@ -104,15 +104,20 @@ current_models_ids() {
     for f in "$lanes" "$critics" "$prices"; do
         [ -r "$f" ] || { printf 'current-models: cannot read registry %s\n' "$f" >&2; return 2; }
     done
-    raw="$(jq -r '.lanes[]? | ((.models // [])[]? | .id? // empty), (.profileDefaultModel // empty)' "$lanes")" \
-        || { printf 'current-models: cannot parse %s\n' "$lanes" >&2; return 2; }
-    raw="$raw
-$(jq -r '(.panel[]? | .model? // empty), (.claude_floor.model? // empty)' "$critics")" \
-        || { printf 'current-models: cannot parse %s\n' "$critics" >&2; return 2; }
-    raw="$raw
-$(awk -F '\t' '!/^#/ && NF { print $1 }' "$prices")"
+    local part
+    raw=""
+    for f in lanes critics prices; do
+        case "$f" in
+            lanes) part="$(jq -r '.lanes[]? | ((.models // [])[]? | .id? // empty), (.profileDefaultModel // empty)' "$lanes")" ;;
+            critics) part="$(jq -r '(.panel[]? | .model? // empty), (.claude_floor.model? // empty)' "$critics")" ;;
+            prices) part="$(awk -F '\t' '!/^#/ && NF { print $1 }' "$prices")" ;;
+        esac || { printf 'current-models: cannot read the %s registry\n' "$f" >&2; return 2; }
+        ids="$(printf '%s\n' "$part" | CM_RE="$(current_models_family_regex)" awk -v mode=ids "$_CM_AWK")"
+        [ -n "$ids" ] || { printf 'current-models: the %s registry names no model id\n' "$f" >&2; return 2; }
+        raw="$raw
+$part"
+    done
     ids="$(printf '%s\n' "$raw" | CM_RE="$(current_models_family_regex)" awk -v mode=ids "$_CM_AWK" | sort -u)"
-    [ -n "$ids" ] || { echo 'current-models: the registries name no model id' >&2; return 2; }
     printf '%s\n' "$ids"
 }
 

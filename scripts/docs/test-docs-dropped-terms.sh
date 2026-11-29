@@ -411,10 +411,11 @@ done
 
 # shellcheck source=../lib/current-models.sh
 . "$ROOT/scripts/lib/current-models.sh" || { echo "not ok - cannot source current-models.sh"; exit 1; }
-for sample in 'pinned gpt-5.5' 'gpt-6-sol' 'gpt-6.1-sol' 'claude-haiku-4-5' 'Opus 4.8' 'a Fable 5 parent'; do
+for sample in 'pinned gpt-5.5' 'gpt-6-sol' 'claude-haiku-4-5' 'Opus 4.8' 'a Fable 5 parent'; do
   [ -n "$(printf '%s\n' "$sample" | current_models_stale)" ] || bad "model check misses its own sample '$sample'"
 done
-for sample in 'Fable 5.2' 'Opus 5.5.' 'claude-opus-5-5' 'gpt-6.2-sol' 'a Linux host'; do
+current_ids="$(current_models_ids)" || { echo "not ok - the registries name no current model"; exit 1; }
+for sample in $current_ids 'a Linux host'; do
   [ -z "$(printf '%s\n' "$sample" | current_models_stale)" ] || bad "model check flags the current term '$sample'"
 done
 
@@ -424,20 +425,22 @@ tmp=$(mktemp -d -t docs-dropped-terms.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 mkdir "$tmp/repin"
-sed 's/"model": "gpt-6.2-sol"/"model": "gpt-6.3-sol"/' "$ROOT/scripts/cr/critics.json" > "$tmp/repin/critics.json"
-{ cat "$ROOT/scripts/lanes/lib/model-prices.tsv"; printf 'gpt-6.3-sol\t2\t10\t0.10\t2.50\t5\n'; } > "$tmp/repin/prices.tsv"
-repin_hit=$(printf 'pinned gpt-6.2-sol\n' | CURRENT_MODELS_CRITICS="$tmp/repin/critics.json" CURRENT_MODELS_PRICES="$tmp/repin/prices.tsv" current_models_stale)
-if [ -n "$repin_hit" ]; then ok "a re-pinned registry makes gpt-6.2-sol stale"; else bad "a re-pinned registry leaves gpt-6.2-sol current"; fi
+printf '%s\n' '{"lanes":[{"id":"a","models":[{"id":"gpt-6.2-sol"}]}]}' > "$tmp/repin/lanes.json"
+printf '%s\n' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol"}]}' > "$tmp/repin/critics.json"
+printf 'gpt-6.2-sol\t2\t10\n' > "$tmp/repin/prices.tsv"
+repin_scan() { printf 'pinned gpt-6.2-sol\n' | CURRENT_MODELS_LANES="$tmp/repin/lanes.json" CURRENT_MODELS_CRITICS="$tmp/repin/critics.json" CURRENT_MODELS_PRICES="$tmp/repin/prices.tsv" current_models_stale; }
+if [ -z "$(repin_scan)" ]; then ok "before a re-pin the pinned id is current"; else bad "before a re-pin the pinned id is flagged"; fi
+printf '%s\n' '{"panel":[{"slug":"codex","model":"gpt-6.3-sol"}]}' > "$tmp/repin/critics.json"
+if [ -n "$(repin_scan)" ]; then ok "a re-pinned registry makes gpt-6.2-sol stale"; else bad "a re-pinned registry leaves gpt-6.2-sol current"; fi
 printf '%s\n' "$ALLOW" | grep -v '^$' > "$tmp/allow"
 
 git -C "$ROOT" ls-files docs README.md site | grep -v '^docs/internals/' | grep -E '\.(md|mdx|html|astro)$' > "$tmp/user"
 (cd "$ROOT" && xargs grep -ohE 'internals/[A-Za-z0-9_./-]+\.md' < "$tmp/user") \
   | sed 's#.*internals/#docs/internals/#' | sort -u > "$tmp/linked"
 cat "$tmp/user" "$tmp/linked" > "$tmp/scope"
-{
-  git -C "$ROOT" ls-files 'docs/internals/*.md' '*CLAUDE.md' 'marketplace/*/skills/*' 'marketplace/*/agents/*'
-  cat "$tmp/scope"
-} | grep -E '\.(md|mdx|html|astro)$' | sort -u > "$tmp/model-scope"
+git -C "$ROOT" ls-files 'docs/internals/*.md' '*CLAUDE.md' 'marketplace/*/skills/*' 'marketplace/*/agents/*' > "$tmp/extra" \
+  || bad "git ls-files failed: the model scan would fall back to the old scope"
+cat "$tmp/extra" "$tmp/scope" | grep -E '\.(md|mdx|html|astro)$' | sort -u > "$tmp/model-scope"
 : > "$tmp/hits"
 : > "$tmp/pages"
 while IFS= read -r page; do
