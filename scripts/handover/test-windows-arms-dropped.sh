@@ -54,7 +54,7 @@ fi
 
 # shellcheck disable=SC2086
 scan "$TOOLS_RE" $FILES_ARGS
-more=$(printf '%s\n' "$SCAN_OUT" | grep -v -E -e '^scripts/handover/arm-resume\.sh:[0-9]+:# A hand-run repro created a real schtasks entry pointing at a$' -e '^scripts/lib/handover-path\.sh:[0-9]+:[[:space:]]+identity\|cygpath-avail\) ;;[[:space:]]+# cygpath-avail: legacy cache file, still reaped$' | grep . || true)
+more=$(printf '%s\n' "$SCAN_OUT" | grep -v -E -e '^scripts/handover/arm-resume\.sh:[0-9]+:# A hand-run repro created a real schtasks entry pointing at a$' -e '^scripts/lib/handover-path\.sh:[0-9]+:[[:space:]]+identity\|cygpath-avail\) ;;$' | grep . || true)
 if [ -z "$more" ]; then
     pass "W2 no schtasks, tasklist, USERPROFILE or cygpath remains"
 else

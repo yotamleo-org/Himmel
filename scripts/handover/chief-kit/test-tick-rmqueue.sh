@@ -559,7 +559,7 @@ check 'S4: a serious-later ticket alone prints serious-later= and no unplaced=' 
 reset; rm -f "$W/unplaced-asked"; statel '[]' '[]' '[]' DEGRADED
 out="$(tick)"
 check 'S4: a state that is not OK prints neither field and asks nothing' '||no' "$(field unplaced "$out")|$(field serious-later "$out")|$([ -e "$W/unplaced-asked" ] && echo asked || echo no)"
-check 'S4: the tick runs no git read of its own for the date' '0' "$(sed -n '/^unplaced_f=/,/^# held=/p' "$HERE/tick.sh" | grep -c 'git ')"
+check 'S4: the tick runs no git read of its own for the date' '0' "$(sed -n '/^unplaced_f=/,/^held_summary=/p' "$HERE/tick.sh" | grep -c 'git ')"
 
 mkdir -p "$W/cwr/consoles" "$W/decoy/repo"
 cat > "$W/cwr/tick.sh" <<'STUB'

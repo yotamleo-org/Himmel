@@ -10,7 +10,7 @@
 #       stripped (a sibling's values never reach the worker).
 #   W5. every set name reaches the worker.
 #   W6. HIMMEL_WORKER=1 changes nothing: same report with and without it.
-#   W7. --profile worker-vm is leg-vm: a brief naming no test VM is refused.
+#   W7. --profile worker-vm: a brief naming no test VM is refused.
 #   W15. a child a worker launches inherits none of the restore variables.
 #
 # Dry-run only: nothing launches.
@@ -82,11 +82,9 @@ trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"
 mkdir -p "$HOME"
 printf '# PROJ-9999 brief with no test VM named\n' >"$T/doc.md"
-for p in worker-vm leg-vm; do
-    rc=0; out="$(bash "$SCRIPT" --dry-run --profile "$p" PROJ-9999-worker "$T/doc.md" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-    check "W7 --profile $p with no VM in the brief refuses (exit 2)" "$rc" "2"
-    contains "W7 --profile $p names the VM refusal" "$out" "refusing a worker-vm launch"
-done
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-vm PROJ-9999-worker "$T/doc.md" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
+check "W7 --profile worker-vm with no VM in the brief refuses (exit 2)" "$rc" "2"
+contains "W7 --profile worker-vm names the VM refusal" "$out" "refusing a worker-vm launch"
 
 mkdir -p "$T/newrepo"
 out="$(WORKER_SESSION_REPO="$T/newrepo" dry)"
