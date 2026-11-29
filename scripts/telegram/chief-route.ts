@@ -2593,24 +2593,13 @@ async function owedDestination(chatId: number, kind: string | undefined, text: s
   catch (e) { console.error(`[chief-route] kind group not resolved, sending to the addressed chat: ${e instanceof Error ? e.message : e}`); return { chat: chatId, briefed: null }; }
 }
 
-async function pinOwedChat(root: string, identity: string, chosen: number, write: boolean): Promise<number> {
-  const path = join(root, "consoles", "owed-routes", sha256(Buffer.from(identity)) + ".json");
-  return withOwedOutboxLock(root, async () => {
-    try {
-      const pinned = JSON.parse(await readFile(path, "utf8")).chat;
-      if (Number.isSafeInteger(pinned) && pinned !== 0) return pinned as number;
-    } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") console.error(`[chief-route] owed route pin unread, using the chosen chat: ${e instanceof Error ? e.message : e}`); }
-    if (write) { await mkdir(dirname(path), { recursive: true }); await atomicWrite(path, JSON.stringify({ chat: chosen })); }
-    return chosen;
-  });
-}
+const owedPinPath = (root: string, identity: string) => join(root, "consoles", "owed-routes", sha256(Buffer.from(identity)) + ".json");
 
-async function dropOwedPin(root: string, identity: string, chat: number, queued: (c: number) => Promise<boolean>): Promise<void> {
-  const path = join(root, "consoles", "owed-routes", sha256(Buffer.from(identity)) + ".json");
-  await withOwedOutboxLock(root, async () => {
-    const pinned = await readFile(path, "utf8").then((t) => JSON.parse(t).chat, () => null);
-    if (pinned === chat && !await queued(chat)) await rm(path, { force: true });
-  }).catch((c) => console.error(`[chief-route] owed route pin not dropped: ${c instanceof Error ? c.message : c}`));
+async function readOwedPin(root: string, identity: string): Promise<number | null> {
+  try {
+    const chat = JSON.parse(await readFile(owedPinPath(root, identity), "utf8")).chat;
+    return Number.isSafeInteger(chat) && chat !== 0 ? chat : null;
+  } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return null; throw e; }
 }
 
 export async function routeReply(root: string, chatId: number, text: string, o: { kind?: string; consoleName?: string; dest: string; owedIdentity?: string; legacyIdentity?: string; receiptOnly?: boolean }): Promise<{ cls: MsgClass; parts: number; requests: string[]; owedChat: number }> {
@@ -2621,7 +2610,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
   const routed = owed ? await owedDestination(chatId, kind, text) : { chat: chatId, briefed: null };
   let owedTo = routed.chat;
   if (owedTo !== chatId && await queuedAt(chatId)) owedTo = chatId;
-  if (owed) owedTo = await pinOwedChat(root, o.owedIdentity!, owedTo, !o.receiptOnly);
+  if (owed) owedTo = await readOwedPin(root, o.owedIdentity!) ?? owedTo;
   const owedBase = async (): Promise<string> => {
     const legacy = sha256(Buffer.from(`${owedTo}\0${o.consoleName}\0${o.legacyIdentity}`));
     const queuedBefore = o.legacyIdentity !== undefined && await stat(join(root, "consoles", "owed-requests", legacy + ".json")).then(() => true, () => false);
@@ -2658,11 +2647,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
     let parts = splitParts(sent);
     if (owed) {
       const base = await owedBase();
-      try { parts = await queueOwedRequest(root, owedTo, o.consoleName!, base, text, parts, o.receiptOnly ?? false, owedTo !== chatId ? { chat: chatId, group: resolveKind(table, kind)?.group ?? "routed" } : undefined); }
-      catch (e) {
-        await dropOwedPin(root, o.owedIdentity!, owedTo, queuedAt);
-        throw e;
-      }
+      parts = await queueOwedRequest(root, owedTo, o.consoleName!, base, text, parts, o.receiptOnly ?? false, owedTo !== chatId ? { chat: chatId, group: resolveKind(table, kind)?.group ?? "routed" } : undefined, o.owedIdentity);
       requests.push(...parts.map((_, i) => `${base}-${i}`));
       if (owedTo !== chatId) { askGroup = owedTo; groupDest = `group:${resolveKind(table, kind)?.group}`; }
     }
@@ -2756,7 +2741,7 @@ export async function withOwedOutboxLock<T>(root: string, fn: () => Promise<T>):
 }
 
 let owedTurn: Promise<unknown> = Promise.resolve();
-function queueOwedRequest(root: string, chat: number, name: string, base: string, raw: string, proposed: string[], receiptOnly: boolean, fallback?: { chat: number; group: string }): Promise<string[]> {
+function queueOwedRequest(root: string, chat: number, name: string, base: string, raw: string, proposed: string[], receiptOnly: boolean, fallback?: { chat: number; group: string }, identity?: string): Promise<string[]> {
   const run = owedTurn.then(async () => {
     const { replyViaOutbox } = await import("./poller");
     return withOwedOutboxLock(root, async () => {
@@ -2770,7 +2755,14 @@ function queueOwedRequest(root: string, chat: number, name: string, base: string
         if (receiptOnly) return [];
         plan = { raw_hash: requestHash, parts: proposed };
         await mkdir(plans, { recursive: true });
-        await atomicWrite(planPath, JSON.stringify(plan));
+        if (identity !== undefined) {
+          const pinned = await readOwedPin(root, identity);
+          if (pinned !== null && pinned !== chat) throw new Error("the owed ask was routed to another chat by a concurrent attempt; retry");
+          await mkdir(dirname(owedPinPath(root, identity)), { recursive: true });
+          await atomicWrite(owedPinPath(root, identity), JSON.stringify({ chat }));
+        }
+        try { await atomicWrite(planPath, JSON.stringify(plan)); }
+        catch (e) { if (identity !== undefined) await rm(owedPinPath(root, identity), { force: true }); throw e; }
       }
       if (plan.raw_hash !== requestHash) throw new Error('owed content changed; reconcile its original request');
       if (!Array.isArray(plan.parts) || !plan.parts.length || !plan.parts.every(p => typeof p === 'string')) throw new Error('invalid owed parts plan; reconcile ' + planPath);
