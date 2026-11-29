@@ -509,6 +509,13 @@ function scrub(dry, drop, secrets) {
   }
 }
 
+function rereadAgrees(snap, ps) {
+  const ms = Math.max(0, parseInt(E.HIMMEL_CONFIG_AUDIT_REREAD_MS || "2000", 10) || 0);
+  if (ms) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  const sig = (l) => JSON.stringify(l.map((p) => [p.file, p.kind, p.lost]));
+  return sig(problems(snap, snapshot()).filter(isLoss)) === sig(ps);
+}
+
 function watch(readOnly) {
   const live = snapshot();
   const snap = loadWatch();
@@ -528,13 +535,7 @@ function watch(readOnly) {
   let was = null;
   try { was = fs.readFileSync(path.join(STATE, "alerted"), "utf8").trim(); } catch {}
   if (was === fp) return [];
-  // A writer that replaces the file (truncate, then rewrite) can sit between this read and
-  // the first one: re-read once after a short delay and alert only when both reads agree.
-  // A disagreement alerts nothing and moves nothing; the next pass reads again.
-  const REREAD_MS = Math.max(0, parseInt(E.HIMMEL_CONFIG_AUDIT_REREAD_MS || "2000", 10) || 0);
-  if (REREAD_MS) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, REREAD_MS);
-  const sig = (l) => JSON.stringify(l.map((p) => [p.file, p.kind, p.lost]));
-  if (sig(problems(snap, snapshot()).filter(isLoss)) !== sig(ps)) return [];
+  if (!rereadAgrees(snap, ps)) return [];
   appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), problems: ps, text });
   console.log("ALERT\t" + fp + "\t" + text);
   return ps;
