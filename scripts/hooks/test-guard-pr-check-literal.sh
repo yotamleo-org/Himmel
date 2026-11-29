@@ -2759,6 +2759,7 @@ for v in \
 done
 
 K11798=/opt/himmel/scripts/handover/chief-kit/launch-confirm.sh
+KW11798=case
 # shellcheck disable=SC2016 # the rows carry literal $ text
 for v in \
     "W=/run/user/1000/himmel-chief/gen-briefs; for s in A B; do timeout 240 bash $K11798 --since \$(( \$(date +%s) - 300 )) \$s \"\$W/\$s.log\" 2>&1 | tail -1; done" \
@@ -2773,6 +2774,7 @@ for v in \
     "A=\$(true) \$S \$W" \
     "G=gi; \${G}t config core.pager 'scripts/c?/write-verdicts.sh'" \
     "G=gi; case a in (a) \${G}t config core.pager 'scripts/c?/write-verdicts.sh'; esac" \
+    "G=gi; ( echo \$(${KW11798} a in a) \${G}t config core.pager 'scripts/c?/write-verdicts.sh'; esac ) " \
     "GIT_EDITOR=\"\$(printf scripts/c%s/write-verdicts.sh r)\" git commit"; do
     run "11798 control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done

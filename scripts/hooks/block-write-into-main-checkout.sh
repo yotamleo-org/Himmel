@@ -4986,7 +4986,7 @@ _bwimc_check_interp_body() {
         fi
         if [ "$_bwimc_ib_new" = 1 ] && [ "$_bwimc_ecwd_unres" = 0 ] && [ "$_bwimc_ib_ro" = 0 ] && [ "$_bwimc_ib_cw" -lt "$_bwimc_ibc_n" ]; then
             case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
-                */*|.|..|-*|'') ;;
+                */*|.|..|-*|''|*[\{\}\*\?\[~\$\`\'\"\\]*) ;;
                 *) _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
             esac
         fi

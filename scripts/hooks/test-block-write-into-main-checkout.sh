@@ -1627,6 +1627,8 @@ check_both "11798 ctl bash -c 'T=\"x tee primary/git-f\"; T=x tee primary/git-f'
     "$(_j11798 "bash -c 'T=\"x tee $FIX/primary/git-f\"; T=x tee $FIX/primary/git-f'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'touch \";T=\"a primary/f\"\"' (quotes split the body differently than the clauses) denies" block \
     "$(_j11798 "bash -c 'touch \";T=\"a $FIX/primary/f\"\"'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'touch{,victim}' from primary (a brace-expanded word is no literal command word) denies" block \
+    "$(_j11798 "bash -c 'touch{,victim}'" "$FIX/primary")"
 check_both "11798 ctl bash -c 'touch \";x\"' from primary (a quoted bare word is no command word) denies" block \
     "$(_j11798 "bash -c 'touch \";x\"'" "$FIX/primary")"
 check_both "11798 ctl eval 'touch \";x\"' from primary (a quoted bare word is no command word) denies" block \
