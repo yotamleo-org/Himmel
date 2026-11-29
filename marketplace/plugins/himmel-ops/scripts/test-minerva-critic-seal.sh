@@ -10,6 +10,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd -P)"
 SKILL="$REPO_ROOT/marketplace/plugins/himmel-ops/skills/minerva/SKILL.md"
 CHOKE_HOOK="$REPO_ROOT/scripts/hooks/block-chokepoint-env-prefix.sh"
 LITERAL_HOOK="$REPO_ROOT/scripts/hooks/guard-pr-check-literal.sh"
+SETTINGS_HOOK="$REPO_ROOT/scripts/hooks/block-edit-live-settings.sh"
 ROUTE="$REPO_ROOT/scripts/telegram/chief-route.ts"
 GEN="$REPO_ROOT/scripts/telegram/spec-page-gen.py"
 SEALSH="$REPO_ROOT/scripts/handover/chief-kit/critic-seal.sh"
@@ -32,7 +33,12 @@ trap 'rm -rf "$T"' EXIT
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 g() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main -c commit.gpgsign=false "$@"; }
 
-BLOCK="$(awk '/# >>> himmel checkout for the critic seal/{f=1} f{print} /# <<< himmel checkout for the critic seal/{if(f)exit}' "$SKILL")"
+site_text() { awk -v n="$1" '
+  /# >>> himmel resolver/ { c++; if (c == n) f = 1 }
+  f && g { print; exit }
+  f { print }
+  f && /# <<< himmel resolver/ { g = 1 }' "$SKILL"; }
+BLOCK="$(site_text 2)"
 line_of() { grep -m1 "^[[:space:]]*$1" "$SKILL" | sed 's/^[[:space:]]*//'; }
 CORELINE="$(line_of 'node <himmel>/scripts/jira/dist/index.js release core-check')"
 GENLINE="$(line_of 'python3 -I <himmel>/scripts/telegram/spec-page-gen.py')"
@@ -130,11 +136,16 @@ hook() {
 allow() { hook "$2" "$3"; [ "$HRC" -eq 0 ] && [ "$HDEC" != deny ] && pass "$1" || fail "$1" "rc=$HRC decision=$HDEC $HERR"; }
 deny() { hook "$2" "$3"; [ "$HRC" -eq 2 ] && pass "$1" || fail "$1" "rc=$HRC decision=$HDEC ${HERR%%$'\n'*}"; }
 ESEAL="$(printf '%064d' 0)"
-if [ -z "$BLOCK" ] || [ -z "$CORELINE" ] || [ -z "$GENLINE" ] || [ -z "$SEALLINE" ]; then
-  fail "e: all four texts are in SKILL.md" "block=${#BLOCK} core=${#CORELINE} gen=${#GENLINE} seal=${#SEALLINE} bytes"
+SITE1="$(site_text 1)"; SITE2="$(site_text 2)"; SITE3="$(site_text 3)"
+if [ -z "$SITE1" ] || [ -z "$SITE2" ] || [ -z "$SITE3" ] || [ -z "$CORELINE" ] || [ -z "$GENLINE" ] || [ -z "$SEALLINE" ]; then
+  fail "e: all six texts are in SKILL.md" "site1=${#SITE1} site2=${#SITE2} site3=${#SITE3} core=${#CORELINE} gen=${#GENLINE} seal=${#SEALLINE} bytes"
 else
+  for h in "$CHOKE_HOOK" "$LITERAL_HOOK" "$SETTINGS_HOOK"; do
+    allow "e: the Mode site text is allowed by $(basename "$h")" "$h" "$SITE1"
+    allow "e: the seal site text is allowed by $(basename "$h")" "$h" "$SITE2"
+    allow "e: the Terminal site text is allowed by $(basename "$h")" "$h" "$SITE3"
+  done
   for h in "$CHOKE_HOOK" "$LITERAL_HOOK"; do
-    allow "e: the checkout block is allowed by $(basename "$h")" "$h" "$BLOCK"
     allow "e: the core-check command is allowed by $(basename "$h")" "$h" "$(fill "$CORELINE" "$REPO_ROOT" "$SPEC" "" "" "")"
     allow "e: the generator line is allowed by $(basename "$h")" "$h" "$(fill "$GENLINE" "$REPO_ROOT" "$SPEC" "" "" "")"
     allow "e: the seal command is allowed by $(basename "$h")" "$h" "$(fill "$SEALLINE" "$REPO_ROOT" "$SPEC" "$SPEC.critic-spec-r1.md" "$SPEC" "$ESEAL")"
@@ -192,20 +203,29 @@ accepted "h: the .md is accepted" "$SPEC"
 accepted "h: the plan is accepted" "$PLAN"
 refused "h: the .html, sealed by no critic, is refused" "$HTML" "has no seal for the bytes"
 
-echo "== i: the checkout block prints the primary checkout in every branch =="
-PRIM="$T/prim"; WT="$T/wt"; OUT="$T/outside"; HOMEFX="$T/home"; EMPTYHOME="$T/emptyhome"
-mkdir -p "$PRIM/scripts/lib" "$PRIM/scripts/ci" "$OUT" "$HOMEFX/Documents/github/himmel/scripts/lib" "$EMPTYHOME"
-: > "$PRIM/scripts/lib/initiative-workers.sh"; echo 'x' > "$PRIM/scripts/ci/core-paths.txt"; : > "$HOMEFX/Documents/github/himmel/scripts/lib/initiative-workers.sh"
+echo "== i: the checkout block prints HIMMEL_REPO's checkout, or stops with the hint, whatever the cwd or HOME =="
+PRIM="$T/prim"; WT="$T/wt"; OUT="$T/outside"; HOMEFX="$T/home"; EMPTYHOME="$T/emptyhome"; TMPCO="$T/tmpco"
+mkdir -p "$PRIM/scripts/lib" "$PRIM/scripts/ci" "$OUT" "$HOMEFX/Documents/github/himmel/scripts/lib" "$EMPTYHOME" "$TMPCO/scripts/lib"
+: > "$PRIM/scripts/lib/initiative-workers.sh"; echo 'x' > "$PRIM/scripts/ci/core-paths.txt"; : > "$HOMEFX/Documents/github/himmel/scripts/lib/initiative-workers.sh"; : > "$TMPCO/scripts/lib/initiative-workers.sh"
 g init -q "$PRIM"; g -C "$PRIM" add -A; g -C "$PRIM" commit -qm base; g -C "$PRIM" worktree add -q -b wt "$WT"
 blockrun() {
   ( cd "$1" && GIT_CEILING_DIRECTORIES="$T" HOME="$2" env -u HIMMEL_REPO ${3:+HIMMEL_REPO="$3"} bash -c "$BLOCK" 2>/dev/null )
 }
-if [ -z "$BLOCK" ]; then fail "i: the checkout block is in SKILL.md (markers # >>> / # <<< himmel checkout for the critic seal)"; else
+blockfull() {
+  ( cd "$1" && GIT_CEILING_DIRECTORIES="$T" HOME="$2" env -u HIMMEL_REPO ${3:+HIMMEL_REPO="$3"} bash -c "$BLOCK" >"$T/bout" 2>"$T/berr" ); BRC=$?
+  BOUT="$(cat "$T/bout")"; BERR="$(cat "$T/berr")"
+}
+stops() {
+  blockfull "$2" "$3"
+  if [ "$BRC" -eq 1 ] && [ -z "$BOUT" ]; then has "$1" "minerva: HIMMEL_REPO is unset" "$BERR"; else fail "$1" "rc=$BRC stdout=$BOUT"; fi
+}
+if [ -z "$BLOCK" ]; then fail "i: the checkout block is in SKILL.md (markers # >>> / # <<< himmel resolver)"; else
   [ "$(blockrun "$OUT" "$EMPTYHOME" "$PRIM")" = "$PRIM" ] && pass "i: HIMMEL_REPO set: the primary" || fail "i: HIMMEL_REPO set: the primary" "$(blockrun "$OUT" "$EMPTYHOME" "$PRIM")"
-  [ "$(blockrun "$PRIM" "$EMPTYHOME")" = "$PRIM" ] && pass "i: unset, in the primary: the primary" || fail "i: unset, in the primary: the primary" "$(blockrun "$PRIM" "$EMPTYHOME")"
-  [ "$(blockrun "$WT" "$EMPTYHOME")" = "$PRIM" ] && pass "i: unset, in a worktree: the primary, not the worktree" || fail "i: unset, in a worktree: the primary, not the worktree" "$(blockrun "$WT" "$EMPTYHOME")"
-  [ "$(blockrun "$OUT" "$HOMEFX")" = "$HOMEFX/Documents/github/himmel" ] && pass "i: unset, outside any checkout, HOME holds one: that one" || fail "i: unset, outside any checkout, HOME holds one: that one" "$(blockrun "$OUT" "$HOMEFX")"
-  [ -z "$(blockrun "$OUT" "$EMPTYHOME")" ] && pass "i: no checkout anywhere: nothing" || fail "i: no checkout anywhere: nothing" "$(blockrun "$OUT" "$EMPTYHOME")"
+  [ "$(blockrun "$OUT" "$EMPTYHOME" "$TMPCO")" = "$TMPCO" ] && pass "i: HIMMEL_REPO set to a temp checkout, cwd outside: that path" || fail "i: HIMMEL_REPO set to a temp checkout, cwd outside: that path" "$(blockrun "$OUT" "$EMPTYHOME" "$TMPCO")"
+  stops "i: unset, in the primary: rc 1, the hint, no stdout" "$PRIM" "$EMPTYHOME"
+  stops "i: unset, in a worktree: rc 1, the hint, no stdout" "$WT" "$EMPTYHOME"
+  stops "i: unset, outside any checkout, HOME holds one: rc 1, the hint, no stdout" "$OUT" "$HOMEFX"
+  stops "i: no checkout anywhere: rc 1, the hint, no stdout" "$OUT" "$EMPTYHOME"
 fi
 
 echo "== j: at the cap =="
@@ -259,7 +279,7 @@ echo "== l: the core-check command reaches the primary's CLI from a worktree =="
 CANNED="$T/canned.txt"; mkdir -p "$PRIM/scripts/jira/dist"
 printf 'process.stdout.write(require("fs").readFileSync(%s, "utf8"));\n' "$(printf '%s' "$CANNED" | jq -Rs .)" > "$PRIM/scripts/jira/dist/index.js"
 if [ -z "$BLOCK" ] || [ -z "$CORELINE" ]; then fail "l: the checkout block and the core-check command are in SKILL.md"; else
-  lrun() { ( cd "$WT" && GIT_CEILING_DIRECTORIES="$T" HOME="$EMPTYHOME" env -u HIMMEL_REPO bash -c "$(fill "$CORELINE" "$(blockrun "$WT" "$EMPTYHOME")" "$SPEC" "" "" "")" 2>&1 ); }
+  lrun() { ( cd "$WT" && GIT_CEILING_DIRECTORIES="$T" HOME="$EMPTYHOME" env -u HIMMEL_REPO bash -c "$(fill "$CORELINE" "$(blockrun "$WT" "$EMPTYHOME" "$PRIM")" "$SPEC" "" "" "")" 2>&1 ); }
   for ans in CORE UNKNOWN REVIEW BYPASS NOT-CORE; do
     printf 'a line before the answer\n%s KEY-1 some/path\n' "$ans" > "$CANNED"
     got="$(lrun)"; [ "${got##*$'\n'}" = "$ans KEY-1 some/path" ] && pass "l: $ans is the last output line" || fail "l: $ans is the last output line" "$got"

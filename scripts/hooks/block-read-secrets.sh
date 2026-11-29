@@ -690,7 +690,7 @@ rs_glob_could_be_secret() {
     return 1
 }
 rs_shift_glob_secret() {
-    local s k c core reader nc
+    local s k c core reader nc from i
     local -a idx
     if [ "${GU_TOKENIZED:-0}" != 1 ]; then
         rs_needs_glob "$1" && [[ $1 == *[\*\?\[\{]* ]]
@@ -701,16 +701,23 @@ rs_shift_glob_secret() {
     s=0
     while [ "$s" -lt "$ST_NSEG" ]; do
         read -r -a idx <<<"${GU_SW[s]:-}"
-        reader=0
+        reader=0 from=-1
         core=${GU_CORE[s]:-0}
         if [ "${GU_LOOKUP[s]:-0}" = 0 ] && [ "$core" -lt "${#idx[@]}" ]; then
             c=${ST_W[idx[core]]##*/}
             if is_reader_cmd "$c" || [ "$c" = xargs ]; then reader=1; fi
+            if [ "$c" = find ]; then
+                i=$((core + 1))
+                while [ "$i" -lt "${#idx[@]}" ]; do
+                    case "${ST_W[idx[i]]//[\'\"\\]/}" in -exec|-execdir|-ok|-okdir) reader=1 from=${idx[i]}; break ;; esac
+                    i=$((i + 1))
+                done
+            fi
         fi
         k=0
         while [ "$k" -lt "$ST_N" ]; do
             if [ "${ST_S[k]}" = "$s" ] && [ "${ST_G[k]}" = 1 ] \
-                && { [ "$reader" = 1 ] || [ "${ST_RO[k]}" = '<' ]; } \
+                && { { [ "$reader" = 1 ] && [ "$k" -gt "$from" ]; } || [ "${ST_RO[k]}" = '<' ]; } \
                 && rs_glob_could_be_secret "${ST_W[k]}"; then
                 eval "$nc"
                 return 0
@@ -1738,7 +1745,8 @@ scan_clause() {
     local body_state=0      # 0 = no body yet, 1 = collecting, 2 = closed
     local body="" bodyq=""  # the body's text, and its outer quote char (' or ")
     local tok dtok this_at_pos0 t ti=0 rest_lt=0
-    local -a toks
+    local find_cmd=0 find_in=0 find_body="" fi_k
+    local -a toks find_bodies
     if [ "$depth" -gt "$SCAN_MAX_DEPTH" ]; then block=1; return 0; fi
     if [ "${GU_TOKENIZED:-0}" != 1 ]; then g4_clause "$clause"; fi
     rs_tokens "$clause"
@@ -1848,10 +1856,34 @@ scan_clause() {
             if is_reader_cmd "$dtok"; then reader=1; fi
             if is_interp_cmd "$dtok"; then interp=1; fi
             if is_pattern_arg_cmd "$dtok"; then pattern_cmd=1; fi
-            case "$dtok" in grep|egrep|fgrep) grep_cmd=1 ;; esac
+            case "$dtok" in grep|egrep|fgrep) grep_cmd=1 ;; find) find_cmd=1 ;; esac
             at_pos0=1
             prev="$tok"
             continue
+        fi
+        if [ "$find_cmd" = 1 ]; then
+            dtok="${tok//[\'\"\\]/}"
+            if [ "$find_in" = 0 ]; then
+                case "$dtok" in -exec|-execdir|-ok|-okdir) find_in=1 find_bodies=("") ;; esac
+            elif case "$dtok" in -exec|-execdir|-ok|-okdir) true ;; *) false ;; esac; then
+                if [ "${#find_bodies[@]}" -ge 8 ]; then block=1; return 0; fi
+                fi_k=0
+                while [ "$fi_k" -lt "${#find_bodies[@]}" ]; do
+                    find_bodies[fi_k]="${find_bodies[fi_k]} $tok"
+                    fi_k=$((fi_k + 1))
+                done
+                find_bodies[${#find_bodies[@]}]=""
+            elif [ "$dtok" = ';' ] || { [ "$dtok" = + ] && [ "$prev" = '{}' ]; }; then
+                find_in=0
+                for find_body in "${find_bodies[@]}"; do scan_clause "$find_body" $((depth + 1)); done
+            else
+                fi_k=0
+                while [ "$fi_k" -lt "${#find_bodies[@]}" ]; do
+                    find_bodies[fi_k]="${find_bodies[fi_k]} $tok"
+                    fi_k=$((fi_k + 1))
+                done
+            fi
+            prev="$tok"; continue
         fi
         # Nonreader arguments cannot affect the reader verdict or a shell
         # body. Keep the redirect check above, but do not reclassify thousands
@@ -2024,6 +2056,9 @@ scan_clause() {
         fi
         prev="$tok"
     done
+    if [ "$find_in" = 1 ]; then
+        for find_body in "${find_bodies[@]}"; do scan_clause "$find_body" $((depth + 1)); done
+    fi
     # A clause leaks only when its COMMAND is a reader and a secret follows as
     # an arg. In-place sed/awk rewrites (carved per-clause, so a global `-i`
     # can't mask a separate read clause) don't leak.
