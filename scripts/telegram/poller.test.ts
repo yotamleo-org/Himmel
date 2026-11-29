@@ -3888,6 +3888,46 @@ test("a page line with only one of the two send-file fields is refused", async (
   expect(texts.length).toBe(2);
 });
 
+const SPEC_GROUP = -77;
+const groupDocRoot = async (id: number) => {
+  const r = root(); await ensureSession(r, `group_${id}`);
+  await writeMeta(r, `group_${id}`, { chat_id: id, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  mkdirSync(join(r, "outgoing"));
+  return r;
+};
+const groupFlush = async (r: string, specGroup: number | null = SPEC_GROUP) => {
+  const { makeSendDoc } = await import("./poller");
+  const texts: string[] = []; const uploads: { chat: number; body: string }[] = [];
+  const sender = makeSendDoc("123:FAKE", r, 5, (async (_t: string, c: number, src: any) => { uploads.push({ chat: c, body: Buffer.from(src.bytes).toString("utf8") }); return true; }) as any, undefined, () => specGroup);
+  await flushOutboxes(r, async (_c, t) => { texts.push(t); }, sender);
+  return { texts, uploads };
+};
+
+test("HIMMEL-11870 a sign-copy file queued to the spec-copy group is uploaded to that group", async () => {
+  const r = await groupDocRoot(SPEC_GROUP); const page = join(r, "outgoing", "spec.html"); writeFileSync(page, "<html>sign copy</html>");
+  await sendFileViaOutbox(r, SPEC_GROUP, page, "cap", "spec-cc");
+  const { texts, uploads } = await groupFlush(r);
+  expect(uploads).toEqual([{ chat: SPEC_GROUP, body: "<html>sign copy</html>" }]);
+  expect(texts).toEqual([]);
+});
+
+test("HIMMEL-11870 any other file to a group is still refused, each case on a fresh outbox", async () => {
+  const cases: [string, number, number | null, (r: string, page: string, outbox: string) => Promise<void>][] = [
+    ["a send-file line with no spec-cc kind", SPEC_GROUP, SPEC_GROUP, async (r, page) => { await sendFileViaOutbox(r, SPEC_GROUP, page, "cap"); }],
+    ["a hand-built spec-cc line with no send-file tag", SPEC_GROUP, SPEC_GROUP, async (_r, page, outbox) => { await appendLine(outbox, JSON.stringify({ document_path: page, kind: "spec-cc" })); }],
+    ["a tagged spec-cc line whose file changed after it was queued", SPEC_GROUP, SPEC_GROUP, async (r, page) => { await sendFileViaOutbox(r, SPEC_GROUP, page, undefined, "spec-cc"); writeFileSync(page, "changed"); }],
+    ["a tagged spec-cc line in a group that is not the spec-copy group", -88, SPEC_GROUP, async (r, page) => { await sendFileViaOutbox(r, -88, page, undefined, "spec-cc"); }],
+    ["a tagged spec-cc line when no spec-copy group is set", SPEC_GROUP, null, async (r, page) => { await sendFileViaOutbox(r, SPEC_GROUP, page, undefined, "spec-cc"); }],
+  ];
+  for (const [name, group, specGroup, queue] of cases) {
+    const r = await groupDocRoot(group); const page = join(r, "outgoing", "spec.html"); writeFileSync(page, "<html>x</html>");
+    await queue(r, page, join(sessionDir(r, `group_${group}`), "outbox.jsonl"));
+    const { uploads, texts } = await groupFlush(r, specGroup);
+    expect(uploads, name).toEqual([]);
+    expect(texts.length, name).toBe(1);
+  }
+});
+
 
 const MT0 = Date.UTC(2026, 10, 9, 12, 0, 0);
 const MIN = 60_000, HOUR = 3_600_000;
