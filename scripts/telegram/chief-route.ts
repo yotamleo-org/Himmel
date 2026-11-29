@@ -2605,6 +2605,14 @@ async function pinOwedChat(root: string, identity: string, chosen: number, write
   });
 }
 
+async function dropOwedPin(root: string, identity: string, chat: number, queued: (c: number) => Promise<boolean>): Promise<void> {
+  const path = join(root, "consoles", "owed-routes", sha256(Buffer.from(identity)) + ".json");
+  await withOwedOutboxLock(root, async () => {
+    const pinned = await readFile(path, "utf8").then((t) => JSON.parse(t).chat, () => null);
+    if (pinned === chat && !await queued(chat)) await rm(path, { force: true });
+  }).catch((c) => console.error(`[chief-route] owed route pin not dropped: ${c instanceof Error ? c.message : c}`));
+}
+
 export async function routeReply(root: string, chatId: number, text: string, o: { kind?: string; consoleName?: string; dest: string; owedIdentity?: string; legacyIdentity?: string; receiptOnly?: boolean }): Promise<{ cls: MsgClass; parts: number; requests: string[]; owedChat: number }> {
   const kind = o.kind !== undefined && KIND_RE.test(o.kind) ? o.kind : undefined;
   const owed = Boolean(o.owedIdentity && o.consoleName);
@@ -2652,8 +2660,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
       const base = await owedBase();
       try { parts = await queueOwedRequest(root, owedTo, o.consoleName!, base, text, parts, o.receiptOnly ?? false, owedTo !== chatId ? { chat: chatId, group: resolveKind(table, kind)?.group ?? "routed" } : undefined); }
       catch (e) {
-        await withOwedOutboxLock(root, async () => { if (!await queuedAt(owedTo)) await rm(join(root, "consoles", "owed-routes", sha256(Buffer.from(o.owedIdentity!)) + ".json"), { force: true }); })
-          .catch((c) => console.error(`[chief-route] owed route pin not dropped: ${c instanceof Error ? c.message : c}`));
+        await dropOwedPin(root, o.owedIdentity!, owedTo, queuedAt);
         throw e;
       }
       requests.push(...parts.map((_, i) => `${base}-${i}`));
