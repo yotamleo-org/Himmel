@@ -51,6 +51,7 @@ printf '{"headRefOid":"%s","title":"feat(x): no ticket key here"}\n' "$H1" > "$W
 printf '{"headRefOid":"%s","title":"feat(x): [HIMMEL-9004] no request"}\n' "$H1" > "$WORK/pr-6504.json"
 printf '## Results\n\n- 14:06 LIVE JUDGE-REQUEST 6503 %s\n' "$H1" >> "$B/other.md"
 
+printf '{"workers": 1}\n' > "$B/bad.fleet.json"
 printf 'desk-runs-row\n' > "$B/judge-desk/desk-runs.jsonl"
 printf 'request-row\n' > "$B/judge-desk/judge-requests.jsonl"
 sum_before="$(cksum "$B/judge-desk/desk-runs.jsonl" "$B/judge-desk/judge-requests.jsonl")"
@@ -78,6 +79,11 @@ payload="$(printf '%s' "$ai" | jq -c '{tool_name:"Agent",tool_input:.}' 2>/dev/n
 g_out="$(printf '%s' "$payload" | bash "$GUARD" 2>&1)"; g_rc=$?
 eq "guard-agent-model.sh allows the Agent input (rc)" "$g_rc" 0
 lacks "guard-agent-model.sh allows the Agent input (no deny)" "$g_out" "deny"
+
+prep 6501 "$H1"
+brief2="$(printf '%s\n' "$so" | sed -n 's/^brief: //p')"
+if [ -n "$brief2" ] && [ "$brief2" != "$brief" ] && [ -s "$brief" ]; then pass "a second call gets its own run directory and leaves the first brief"; else fail "second call reused '$brief' ('$brief2')"; fi
+eq "a manifest whose workers is not a list is skipped without a traceback" "$(printf '%s\n' "$se" | grep -c Traceback)" 0
 
 prep 6502 "$H1"
 if [ "$rc" != 0 ]; then pass "moved head: non-zero"; else fail "moved head: rc 0"; fi

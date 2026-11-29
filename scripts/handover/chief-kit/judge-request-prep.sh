@@ -6,7 +6,7 @@
 # Reads the worker's `JUDGE-REQUEST <pr> <head>` bullet (a Results bullet, the pair judge-request.md
 # asks the worker for) from the worker documents the chief's fleet manifests (<bucket>/*.fleet.json)
 # name, read-only; checks the PR's head is still <head> (gh pr view); writes a judge spec under
-# <out-dir>/<qid>-<head7>/ (default ~/.cache/himmel/judge-prep) and runs gen-judge-brief.py
+# <out-dir>/<qid>-<head7>.<random>/ (default ~/.cache/himmel/judge-prep) and runs gen-judge-brief.py
 # --dispatch-json on it, which classifies the delta through delta-class.sh itself. Prints ONE block:
 #
 #   JUDGE-PREP <qid>
@@ -15,8 +15,8 @@
 #   brief: <path of the judge's prompt, brief.md beside spec.json and dispatch.json>
 #   agent-input: <the Agent input object, one line: pass it unchanged as the Agent call>
 #
-# It never calls the judge desk (judge-desk.sh, judge-queue.sh) and writes nothing under the bucket:
-# the desk's desk-runs.jsonl and judge-requests.jsonl are read by nothing here. A moved head, a PR with
+# It never calls the judge desk (judge-desk.sh, judge-queue.sh) and writes only under --out-dir (keep
+# that outside the bucket): the desk's desk-runs.jsonl and judge-requests.jsonl are read by nothing here. A moved head, a PR with
 # no request, no ticket key in the PR title, a delta that classifies none (the generator names the
 # --delta-noop write to run) or a spec the generator refuses exits non-zero with ONE reason line on
 # stderr and nothing on stdout. --chief defaults to HIMMEL_BUS_NAME. The bucket defaults to the one
@@ -61,7 +61,7 @@ for man in sorted(glob.glob(os.path.join(bucket, '*.fleet.json'))):
             workers = json.load(f).get('workers') or []
     except (OSError, ValueError, AttributeError):
         continue
-    for w in workers:
+    for w in (workers if isinstance(workers, list) else []):
         doc = w.get('doc') if isinstance(w, dict) else None
         if not isinstance(doc, str) or not doc or doc in seen:
             continue
@@ -96,8 +96,8 @@ for c in a b c d e f g h i j k l m n o p q r s t u v w x y z; do
 done
 [ -n "$QID" ] || die "PR $PR already has verdicts for j${PR}a through j${PR}z"
 
-RUN="$OUT/$QID-${HEAD_SHA:0:7}"
-mkdir -p "$RUN" || die "cannot create $RUN"
+mkdir -p "$OUT" || die "cannot create $OUT"
+RUN="$(mktemp -d "$OUT/$QID-${HEAD_SHA:0:7}.XXXXXX")" || die "cannot create a run directory under $OUT"  # prim-ok: the template is under --out-dir, not the system temp dir
 jq -n --arg q "$QID" --arg t "$KEY" --argjson pr "$PR" --arg h "$HEAD_SHA" --arg ad "$DOC" \
     '{qid:$q, ticket:$t, pr:$pr, head:$h, author_doc:$ad,
       question:("Is PR " + ($pr|tostring) + " at head " + $h[0:7] + " ready to merge: does it do what " + $t + " asks, with no defect a reviewer would block on?"),
