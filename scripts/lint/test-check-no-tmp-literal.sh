@@ -89,6 +89,7 @@ mkrepo; printf '"/tmp"\n' >> "$R/scripts/old.sh"; check; want "a quoted /tmp ref
 mkrepo; printf 'd=//tmp/x\n' >> "$R/scripts/old.sh"; check; want "a doubled slash before tmp refused" 1
 mkrepo; printf 'd=/var//tmp/x\n' >> "$R/scripts/old.sh"; check; want "a doubled slash inside /var/tmp refused" 1
 mkrepo; printf 'PATH=/usr/bin://tmp/bin\n' >> "$R/scripts/old.sh"; check; want "a doubled slash after a path-list colon refused" 1
+mkrepo; printf 'PATH=/opt/git://tmp/bin\n' >> "$R/scripts/old.sh"; check; want "a scheme-like name inside a path list refused" 1
 
 echo "== 4. only added lines are judged =="
 mkrepo; printf 'another plain line\n' >> "$R/scripts/old.sh"; check; want "a line next to an old /tmp line passes" 0
@@ -113,6 +114,8 @@ mkrepo
     printf 'f="$root"/x/tmp/y\n'
     printf 'g=${d}/tmp\n'
     printf 'h=https://dev/shm/x\n'
+    printf 'i=HTTPS://tmp.example/path\n'
+    printf 'j=s3://tmp/key\n'
 } >> "$R/scripts/old.sh"
 check; want "near misses pass" 0
 
@@ -132,6 +135,14 @@ gate; want "no arguments is rc 2" 2
 mkdir -p "$T/bare"; cp "$GATE" "$T/bare/"
 OUT="$(cd "$R" && bash "$T/bare/check-no-tmp-literal.sh" --range HEAD~1 2>&1)"; RC=$?
 want "a missing allow list is rc 2, not a pass" 2
+mkdir -p "$T/dirlist/no-tmp-literal-allow.tsv/sub"
+cp "$GATE" "$T/dirlist/"
+OUT="$(cd "$R" && bash "$T/dirlist/check-no-tmp-literal.sh" --range HEAD~1 2>&1)"; RC=$?
+if [ "$(awk 'BEGIN { print (getline x < "/") }' 2>/dev/null)" = "-1" ]; then
+    if [ "$RC" -eq 2 ] && has "allow list $T/dirlist/no-tmp-literal-allow.tsv cannot be read"; then pass "an allow list awk cannot read fails closed with its name"; else fail "awk read error -> rc=$RC: $OUT"; fi
+else
+    pass "(this awk reads a directory as empty: the awk read-error row is skipped)"
+fi
 if [ "$(id -u)" -ne 0 ]; then
     mkdir -p "$T/unreadable"
     if ! cp "$GATE" "$SELF_DIR/no-tmp-literal-allow.tsv" "$T/unreadable/"; then fail "cannot set up the unreadable-list fixture"; fi
