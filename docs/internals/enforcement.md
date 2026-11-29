@@ -5949,6 +5949,13 @@ only the tick's `denials=` field.
   It does so only while the page still carries that ts, and only when the tail
   starts 5 min or more before the page's own window (`win=` on the page record).
   It never writes `.ack`.
+- **No-session retire.** A page that is still un-acked 30 min on, whose label is a
+  worktree slug (`<type>+<name>`) that no process of this station holds (no process
+  has its cwd in `worktrees/<slug>`), gets the same `.wack` with `by=waiter-no-session`
+  before the chief wake and the operator page. Liveness fails open: a label that is
+  not a slug (`himmel#<hex>`, a worker label), a process table that cannot be read, and
+  a process of ours whose cwd or state cannot be read leave the page on the chief-first
+  path above.
 - **Records.** Before the send, the waiter writes `<key>.page` (worker, count, class,
   timestamp) to `${HIMMEL_DENIAL_ACK_DIR:-~/.himmel/state/denial-acks}` (dir 0700,
   files 0600; format in `denial-ack-lib.sh`). The key is the worker label reduced to
