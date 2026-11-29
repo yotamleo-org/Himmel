@@ -1880,7 +1880,7 @@ held_blocker_wake() {
     prs="$(cd "$GATE_DIR" && timeout -k 2 30 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" pr list --state open --limit 1000 --json number,headRefName,headRefOid </dev/null 2>/dev/null 9>&-)" || return 1  # gnu-ok: Linux-only kit; swallow-ok: a failed PR read is no wake and no all-clear
     bucket="$(dirname "$console_doc")"
     mirror="$(jira_mirror_dir 2>/dev/null)" || mirror=""  # swallow-ok: no mirror dir only drops the held row's priority
-    sdir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
+    sdir="${TICK_STATE_DIR:-${HOME:-}/.himmel/state}"
     if [ -f "$sdir/tick-ciguard-runs.json" ] && [ -n "$(find "$sdir/tick-ciguard-runs.json" -mmin -30 2>/dev/null)" ]; then runs="$sdir/tick-ciguard-runs.json"; fi  # swallow-ok: an unreadable runs cache reads as none, which drops only the CI reason
     # shellcheck disable=SC2016  # the python program is single-quoted on purpose
     HB_HELD="$held" python3 -I -c '
