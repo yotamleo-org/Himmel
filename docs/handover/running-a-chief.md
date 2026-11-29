@@ -247,12 +247,23 @@ wider into a Telegram `voice asked: <X> — reply yes` that acts on a later
 it never changes a permission or setting either. Operator-side
 usage: [`../telegram-bridge.md`](../telegram-bridge.md#messaging-a-running-chief).
 
-The same waiter **pages the operator** when a worker's classifier
-denials reach `SHIP-STEP` or `PAUSE-RISK`: one Telegram message with the worker
-label, count and class, and nothing else. A paged worker is then **refused** on
-re-dispatch (`headed-arm-worker.sh` exits 14) until someone has looked and run
+The same waiter records a **denial page** when a worker's classifier denials
+reach `SHIP-STEP` or `PAUSE-RISK`. The page carries the worker label, count and
+class, and nothing else. A "Classifier unavailable" denial is the classifier
+failing under load, so it never counts toward a class.
+
+A page still un-acked after 30 minutes, whose worker has made no doc write or
+commit since, wakes you with `WAKE denial-stuck <worker> <class> …`. The
+operator is paged only if it is still parked 30 minutes after that wake. If the
+waiter cannot write the wake record at all, it pages the operator at once instead.
+
+A paged worker is **refused** on re-dispatch (`headed-arm-worker.sh` exits 14)
+until someone has looked and run
 `bash scripts/handover/chief-kit/ack-denial.sh <worker-label-or-doc>`;
-`--ignore-denials` overrides. Detail:
+`--ignore-denials` overrides. The one exception is a page whose denials were
+all "Classifier unavailable": the waiter acks it itself once the worker commits
+after it. It does this only when the denial log it read reaches back 5 minutes or
+more past the page's classing window. Detail:
 [`../internals/enforcement.md`](../internals/enforcement.md#log-classifier-denialsh--classifier-denial-tap).
 
 ## Dispatching workers
@@ -1276,17 +1287,47 @@ line from the outside: exit 7 means the predecessor still has a live subagent;
 retry once it finishes. Every judge subagent persists its verdict with
 `write-verdict.sh` under `verdicts/<qid>/`, trust path or not, and the HANDOFF
 lists the open judge subagents (`next` fills in the children still running), so a
-successor reads a verdict instead of re-running the judge.
+successor reads a verdict instead of re-running the judge. A child that ended
+without a stop record clears when the session's turn ends; end the turn, then
+re-run the wrap. No hook may block SubagentStop: a blocked stop keeps the child
+running after its record says it stopped.
 
-How a live subagent is detected from outside its session: Claude Code writes
-`<projects>/<proj>/<session>/subagents/agent-<id>.meta.json` when it launches a
-child, and appends a `queue-operation` enqueue of the child's
-`<task-notification>` (carrying `<task-id><id></task-id>`) to the parent
-transcript the moment the child stops, whether or not the parent ever reads it.
-A child with a registry entry and no later completion record is running. A
-foreground child completes with its `tool_result` instead. The process tree
-cannot see a subagent (it is not a process), and the `tasks/<id>.output` links
-outlive the child.
+How a live subagent is detected from outside its session: the hook
+`scripts/hooks/record-subagent-state.sh` writes the session's own record,
+`~/.himmel/state/subagent-state/<session-id>.jsonl`, from Claude Code's
+documented hook events.
+
+- A child opens on SubagentStart and on the Agent tool's launch.
+- It closes on SubagentStop and on the Agent tool's return or failure.
+- Each turn's Stop closes that process's calls. It closes everything of that
+  process once its background tasks hold nothing agent-like.
+- A process that is gone has its children closed by the next such sweep.
+
+`live-subagents.sh` reads that record and never the transcript, and prints
+`live-subagents-source=record`.
+
+While a task that is not a shell or monitor stays listed, the hold lasts until
+that task ends, and the refusal names its type.
+
+A session whose record does not start at its own startup, or whose checkout no
+longer wires the hook, falls back to the transcript reader. That covers a
+session started before the hooks were wired, a session outside a himmel
+checkout, and one whose worktree moved to a branch without the hook. The reader
+answers only on the Claude Code versions it was probed on and otherwise says
+unknown, and unknown refuses the wrap. Such a session on a newer Claude Code is
+closed by hand by the operator, once `/tasks` in it shows nothing running.
+
+A record line that cannot be read makes the answer unknown. Move the record
+aside, and the session is read as having none.
+
+A failed or late launch line leaves a marker named for the session, in
+`/run/user/<uid>/himmel-subagent-poison/` and in
+`/tmp/himmel-subagent-poison-<uid>/`. While it exists the answer is unknown.
+Remove it from both once `/tasks` in the session shows nothing running. A record
+also stops counting when the session's checkout edits the recorder script under
+it, or stops wiring it.
+
+The process tree cannot see a subagent: it is not a process.
 
 The HANDOFF is the successor's only required read. Written properly, the succession
 does not need the predecessor's transcript at all.

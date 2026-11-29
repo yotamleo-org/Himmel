@@ -5892,7 +5892,24 @@ only the tick's `denials=` field.
   `DENIAL-PAGE <worker> <class> x<count> - a classifier denial parked this worker. ...`.
   It fails open and is bounded by `CHIEF_WAIT_PAGE_TIMEOUT`
   (default 45 s, also the most a hung sender can delay the wake). It pages only
-  what a running waiter saw rise.
+  what a running waiter saw rise. The `denial-page` kind routes silent.
+- **Unavailable denials.** `tick.sh` drops every "Classifier unavailable" row (the
+  classifier failing under load, not a refusal) before it classes, in the window
+  and in the total. `denial-unavail=<leg>[,<leg>]@<epoch>` names each leg whose
+  every row in the read tail is one, with the ts of the first row the tail read.
+  The field carries labels only.
+- **Stuck page, chief first.** A page that is still un-acked 30 min on, with no doc
+  write and no commit on the worker's worktree since, wakes the chief once:
+  `WAKE denial-stuck <worker> <class> …`. `<key>.<ts>.chief` holds the wake time.
+  The operator's `denial-stuck` page goes 30 min after that wake. The marker is
+  written to a temp file and linked into place, so it never exists empty. If the
+  waiter cannot write it, the operator page goes at once (fail open). A marker an
+  earlier crash left empty counts from its mtime.
+- **Waiter ack.** For a page whose leg is on `denial-unavail=`, the waiter writes
+  `<key>.<ts>.wack` (`by=waiter-progress`) once the worker commits after the page.
+  It does so only while the page still carries that ts, and only when the tail
+  starts 5 min or more before the page's own window (`win=` on the page record).
+  It never writes `.ack`.
 - **Records.** Before the send, the waiter writes `<key>.page` (worker, count, class,
   timestamp) to `${HIMMEL_DENIAL_ACK_DIR:-~/.himmel/state/denial-acks}` (dir 0700,
   files 0600; format in `denial-ack-lib.sh`). The key is the worker label reduced to
@@ -5904,7 +5921,7 @@ only the tick's `denials=` field.
   usage, unusable label, or a doc with no `resume_cwd`.
 - **Refusal.** `headed-arm-worker.sh` exits **14**, naming `ack-denial.sh`, when the
   session name or the doc's worktree slug has a `SHIP-STEP`/`PAUSE-RISK` page
-  newer than its latest ack. `--ignore-denials` overrides. No record, an acked
+  newer than its latest ack and with no matching waiter ack. `--ignore-denials` overrides. No record, an acked
   one, a `REPEAT`, or an unreadable record launches (fail open); the check runs
   before `--dry-run`'s exit, so a dry run predicts the refusal.
 - **Known limits.** Timestamps are 1 s granularity (a page in the same second as

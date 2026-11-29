@@ -336,7 +336,7 @@ outside event it should have closed. A busy worker, or one whose newest marker m
 An `ACTION holdout=...` line names the close-and-watch command (fleet-manifest.sh watch <manifest> add
 <pr> ..., then close the window); chief-wait.sh wakes `WAKE pr-watch <pr>` when the watched PR moves.
 
-workers= (legs= in an older tick) reads a worker's lock as FRESH or STALE (held),
+workers= reads a worker's lock as FRESH or STALE (held),
 IDLE-HELD (held, but its readable session transcript has no activity for TICK_IDLE_MIN
 minutes, default 45, and no armed task/Monitor or unfinished foreground Bash/Agent;
 missing activity evidence never changes the lock state). This is not a reclaim
@@ -476,7 +476,16 @@ one leg per csv entry, joined ",". SHIP-STEP = a denied
 ship-step command; PAUSE-RISK = 3+ in the window or an all-time total
 approaching the auto-mode pause threshold; REPEAT = 2+ in the window with
 neither. denials=none when the window is empty or the log does not exist yet;
-denials=skip when jq is missing or the log is unreadable.
+denials=skip when jq is missing or the log is unreadable. A "Classifier
+unavailable" denial (the classifier failing under load) never counts toward a
+class, in the window or the total.
+
+denial-unavail=<leg>[,<leg>]@<epoch> follows denials= and is ABSENT unless a leg's
+every row in the read tail is a "Classifier unavailable" denial; <epoch> is the
+ts of the first row the tail read. Labels only, never a reason. chief-wait.sh
+acks such a leg's page itself once its worker commits after it, provided the
+tail starts 5 min or more before the page's TICK_DENIALS_WINDOW_MIN window (slack
+for hook rows appended out of order); it wakes nothing.
 
 ready-mismatch=<flagged>/<ready>,nogo=<k>/<judged>[,ALERT] sits with
 flakes= and is ABSENT unless a READY (leg docs under the console doc's directory, touched
@@ -1219,10 +1228,10 @@ if manifest:
     try:
         mf = json.load(open(manifest))
         watched = {int(w["pr"]) for w in mf.get("watch") or [] if isinstance(w, dict) and str(w.get("pr", "")).isdigit()}
-        if any(mf.get(k) is not None and not isinstance(mf.get(k), list) for k in ("workers", "legs")):
+        if mf.get("workers") is not None and not isinstance(mf.get("workers"), list):
             raise TypeError("the roster is not a list")
-        legs = mf.get("workers") or mf.get("legs") or []
-        worker_docs = [str(w["doc"]) for w in legs if isinstance(w, dict) and w.get("doc")]
+        rows = mf.get("workers") or []
+        worker_docs = [str(w["doc"]) for w in rows if isinstance(w, dict) and w.get("doc")]
     except (OSError, ValueError, TypeError, AttributeError):
         watched, worker_docs = None, []
 worker_docs += (os.environ.get("WORKERS") or "").split()
@@ -2881,7 +2890,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     case "$tracker_url" in ''|none*) ;; *)
         tracker_dir="${console_doc%/*}"
         tracker_plan="$(sed -n 's/^tracker-plan:[[:space:]]*//p' "$console_doc" 2>/dev/null | head -n 1)"
-        [ -n "$tracker_plan" ] || tracker_plan="$tracker_dir/specs/plan/HIMMEL-3882"
+        [ -n "$tracker_plan" ] || tracker_plan="$tracker_dir/specs/plan/${tick_project_key}-3882"
         tracker_file="$tracker_dir/roadmap-tracker.html"
         tracker_class=''
         tracker_focus_sha=''
@@ -3900,7 +3909,7 @@ plan_index_summary=skip
 if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     pi_dir="${console_doc%/*}"
     pi_plan="$(sed -n 's/^tracker-plan:[[:space:]]*//p' "$console_doc" 2>/dev/null | head -n 1)"
-    [ -n "$pi_plan" ] || pi_plan="$pi_dir/specs/plan/HIMMEL-3882"
+    [ -n "$pi_plan" ] || pi_plan="$pi_dir/specs/plan/${tick_project_key}-3882"
     if [ -d "$pi_plan" ]; then
         pi_out="${TICK_PLAN_INDEX_OUT:-${HOME:-/tmp}/.himmel/state/roadmap-plan}"
         pi_min="${TICK_PLAN_INDEX_MIN_SECS:-900}"
@@ -4618,6 +4627,7 @@ denials_window_min="${TICK_DENIALS_WINDOW_MIN:-30}"
 case "$denials_window_min" in ''|*[!0-9]*) denials_window_min=30 ;; esac
 denials_log="${HIMMEL_CLASSIFIER_DENIALS_LOG:-$HOME/.himmel/state/classifier-denials.jsonl}"
 denials_summary=skip
+denials_unavail=""
 if command -v jq >/dev/null 2>&1 && [ -f "$denials_log" ]; then
     denials_cutoff="$(date -u -d "-${denials_window_min} minutes" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"  # gnu-ok: Linux-only kit
     if [ -n "$denials_cutoff" ]; then
@@ -4629,7 +4639,11 @@ if command -v jq >/dev/null 2>&1 && [ -f "$denials_log" ]; then
                 | ((.session_id // "") | tostring | .[0:8]) as $sid
                 | if (((.cwd // "") | tostring | test("/worktrees/")) or $sid == "") then $t
                   else "\($t)#\($sid)" end;
-            . as $all
+            def unavailable: ((.reason_tag // "") | tostring | startswith("Classifier unavailable"));
+            ((.[0].ts // "" | tostring) | try fromdateiso8601 catch null) as $reach
+            | (group_by(leg) | map(select(all(.[]; unavailable)) | .[0] | leg) | join(",")) as $legs
+            | (if $legs != "" and $reach != null then "\($legs)@\($reach)" else "" end) as $unav
+            | map(select(unavailable | not)) as $all
             | ($all | group_by(leg)
                | map({key: (.[0] | leg), value: length})
                | from_entries) as $totals
@@ -4651,7 +4665,11 @@ if command -v jq >/dev/null 2>&1 && [ -f "$denials_log" ]; then
                   )
                 | join(",")
               end
+            | "\(.)\t\($unav)"
         ' 2>/dev/null)" || denials_summary=""
+        denials_unavail="${denials_summary#*$'\t'}"
+        [ "$denials_unavail" != "$denials_summary" ] || denials_unavail=""
+        denials_summary="${denials_summary%%$'\t'*}"
         [ -n "$denials_summary" ] || denials_summary=skip
     fi
 elif command -v jq >/dev/null 2>&1 && [ ! -e "$denials_log" ]; then
@@ -4982,6 +5000,7 @@ else
     compact_field chains "$chains_summary"
     compact_field residual-unversioned "$residual_unversioned"
     compact_field denials "$denials_summary"
+    compact_field denial-unavail "$denials_unavail"
     compact_field ciq "$ciq_summary"
     compact_field ciguard "$ciguard_summary"
     compact_field ciguard-age "$ciguard_age"

@@ -500,12 +500,13 @@ standing_nogo() {
     done
     [ "$maxi" -lt 0 ] || STANDING="verdict ${SQ[$maxi]} ruled NO-GO at ${SH[$maxi]:0:8}"
 }
-STANDING=""
+STANDING=""; NO_JUDGE=0
 if [ -z "$NEED" ]; then
     standing_nogo
     [ -z "$STANDING" ] || NEED="a standing judge NO-GO ($STANDING)"
 fi
 if [ -z "$NEED" ]; then
+    NO_JUDGE=1
     add_check 5 pass "no judge required"
 else
     REALQ=""; NOOPQ=""; LAST_WHY=""
@@ -626,6 +627,11 @@ if [ -n "$CARRY_FROM" ]; then
     WV=$(bash "$HERE/write-verdict.sh" "$GO_QID" GO "$SHA" --pr "$PR" --delta-noop "$CARRY_FROM" --evidence-file "$EVD/evidence.md" --model auto-go --effort script 2>&1) || WV_RC=$?
     rm -rf "$EVD"
     [ "$WV_RC" -eq 0 ] || fail 9 "write-verdict.sh --delta-noop exit $WV_RC: $(first_line "$WV")"
+fi
+if [ "$NO_JUDGE" -eq 1 ]; then
+    QIDS=$(go_pr_qids "$VERDICTS" "$PR" "$SHA") || fail 5 "$QIDS"
+    standing_nogo
+    [ -z "$STANDING" ] || fail 5 "a standing judge NO-GO landed after check 5 ($STANDING)"
 fi
 GO_RC=0
 GO_OUT=$(bash "$HERE/go.sh" --no-deliver --model auto-go --effort script --contract "$CONTRACT" ${GO_QID:+--trust-reviewed "$GO_QID"} "$PR" "$SHA" 2>&1) || GO_RC=$?

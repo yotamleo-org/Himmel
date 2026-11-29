@@ -405,6 +405,8 @@ if [ "$cmd" = "api" ]; then
                 # findings while the concluded current head has no review object.
                 body-a2)
                     echo '[{"user":{"id":136622811,"login":"coderabbitai[bot]"},"commit_id":"shaOLD","body":"Outside diff range comments (2)"}]' ;;
+                body-a2-sha)
+                    jq -nc --arg c "$GH_STUB_PRIOR_SHA" --arg b "${GH_STUB_PRIOR_BODY:-Outside diff range comments (2)}" '[{user:{id:136622811,login:"coderabbitai[bot]"},commit_id:$c,body:$b}]' ;;
                 body-a2-timeout|body-a2-postfail)
                     a=$(cat "$GH_STUB_REVIEWS" 2>/dev/null)
                     a=${a:-0}
@@ -658,6 +660,7 @@ if [ "$cmd" = "pr" ] && [ "${2:-}" = "view" ]; then
             esac
             exit 0 ;;
         *"--json title"*) echo "${GH_STUB_TITLE:-}"; exit 0 ;;
+        *"--json headRefName "*) echo "feat/x"; exit 0 ;;
         *url,reviewDecision,headRefOid,baseRefName*)
             head=${GH_STUB_HEAD_SHA:-sha1}
             if [ "${GH_STUB_HEAD:-stable}" = moving ]; then
@@ -839,7 +842,7 @@ case "$GH_STUB_MODE" in
         # verdict must turn entirely on CodeRabbit's status.
         if [ "$is_watch" -eq 1 ]; then echo "All checks were successful"; exit 0; fi
         exit 0 ;;
-    body-outside|body-file|body-a2-file|body-a3-file|body-nitpick|body-drift|body-error|body-a2|body-empty|body-a2-escalate|body-a2-marker|body-a2-timeout|body-a2-escalate-outside|body-b2-escalate|body-b2-escalate-outside|body-b2-timeout|body-b2-head-review|body-a2-escalate-empty|body-a2-empty-persisted|body-a2-postfail|body-actionable)
+    body-outside|body-file|body-a2-file|body-a3-file|body-nitpick|body-drift|body-error|body-a2|body-a2-sha|body-empty|body-a2-escalate|body-a2-marker|body-a2-timeout|body-a2-escalate-outside|body-b2-escalate|body-b2-escalate-outside|body-b2-timeout|body-b2-head-review|body-a2-escalate-empty|body-a2-empty-persisted|body-a2-postfail|body-actionable)
         # Checks GREEN, threads clean, CodeRabbit CONCLUDED (default statuses
         # fixture) in every one of these — the verdict must turn entirely on
         # the review-BODY findings gate.
@@ -1602,6 +1605,101 @@ run_in_repo "$LEDGER_REPO" body-a2
 assert_rc 3 "39c unresolved threads still block despite an incremental-silent body"
 assert_err_has "2 unresolved review thread(s)" "39c unresolved-thread reason is unchanged"
 THREADS_OVERRIDE=
+
+DR_HOME=$(mktemp -d "$STUBDIR/dr-home.XXXXXX") || { echo "FATAL: mktemp -d failed" >&2; exit 1; }
+mkdir -p "$DR_HOME/.config/himmel"
+printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$DR_HOME/.config/himmel/go-hmac.key"
+printf '#!/bin/sh\necho feat/x\n' > "$STUBDIR/gh-branch"; chmod +x "$STUBDIR/gh-branch"
+DR_DISP="$SCRIPT_DIR/handover/chief-kit/cr-disposition.sh"
+DR_AVAIL='{"kind":"avail","ts":"2026-08-03T00:00:00Z","branch":"feat/x","head":"sha1","model":"codex","status":"ok","artifact":"diff","perspective":"off","responding_model":"gpt-5.5"}'
+dr_commit() { git -C "$1" -c user.email=t@t -c user.name=t commit --allow-empty -m "$2" --quiet --no-verify && git -C "$1" rev-parse HEAD; }
+dr_repo() {
+    DR_REPO=$(mk_od_repo "$DR_AVAIL")
+    DR_P=$(dr_commit "$DR_REPO" prior); DR_F=$(dr_commit "$DR_REPO" fix); DR_H=$(dr_commit "$DR_REPO" head)
+}
+DR_LEG=""
+dr_record() {
+    local repo="$1" h="$2" ph="$3"; shift 3
+    env -u HIMMEL_CONSOLE_JUDGE_NOVERDICT -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY \
+        HOME="$DR_HOME" HIMMEL_REPO="$repo" GH_CMD="$STUBDIR/gh-branch" HIMMEL_CONSOLE_LEG="${DR_LEG:-0}" \
+        bash "$DR_DISP" drift 42 "$h" "$ph" --body "$DR_BODY" "$@"
+}
+dr_check_ci() {
+    local home_save="$HOME"
+    export HOME="$DR_HOME" GH_STUB_PRIOR_SHA="$DR_P"
+    HEAD_SHA_OVERRIDE="$DR_H"; MERGE_HEAD_OVERRIDE="$DR_H"
+    run_in_repo "$1" body-a2-sha
+    export HOME="$home_save"
+}
+
+dr_repo
+dr_check_ci "$DR_REPO"
+assert_rc 2 "11734a a drifted prior-head body with no chief record cannot certify"
+assert_err_has "format drift" "11734a message names format drift"
+DR_BODY=$(printf '%s\n' "$ERR" | sed -n 's/.*--body \([0-9a-f]\{12\}\) --source.*/\1/p' | head -n 1)
+assert_err_has "cr-disposition.sh drift 42 $DR_H $DR_P --body $DR_BODY --source chief --finding" "11734a message prints the chief's record recipe for this head, the drifted head and its body"
+if [ "${#DR_BODY}" -eq 12 ]; then pass "11734a the recipe names a 12-hex body digest"; else fail "11734a the recipe names a 12-hex body digest" "got '$DR_BODY'"; fi
+
+dr_repo
+KP=HIMMEL
+dr_out=$(dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding "fixed@$DR_F" --finding follow-up:$KP-11734 2>&1); dr_rc=$?
+if [ "$dr_rc" -eq 0 ]; then pass "11734b the chief records the drift disposition"; else fail "11734b the chief records the drift disposition" "rc=$dr_rc: $dr_out"; fi
+dr_check_ci "$DR_REPO"
+assert_rc 0 "11734b the chief's record at the PR head lets the drifted body pass"
+assert_verdict 0 "11734b un-maskable exit 0 verdict line"
+assert_err_has "chief's disposition at head $DR_H" "11734b NOTE names the chief record and the head"
+
+dr_repo
+dr_record "$DR_REPO" "$DR_F" "$DR_P" --source chief --finding "fixed@$DR_F" >/dev/null 2>&1 || fail "11734c the record at another head was written" "drift record refused"
+dr_check_ci "$DR_REPO"
+assert_rc 2 "11734c a chief record at another PR head still cannot certify"
+
+dr_repo
+dr_record "$DR_REPO" "$DR_H" "$DR_F" --source chief --finding disproved >/dev/null 2>&1 || fail "11734d the record for another drifted head was written" "drift record refused"
+dr_check_ci "$DR_REPO"
+assert_rc 2 "11734d a chief record for another drifted head still cannot certify"
+
+dr_repo
+dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding disproved >/dev/null 2>&1 || fail "11734e the record to edit was written" "drift record refused"
+dr_led="$DR_REPO/.git/cr-critic-scores.jsonl"
+jq -c 'if .kind == "amend" and (.set.disposition // "" | startswith("drift:")) then .set.disposition = "drift:disproved,disproved" else . end' "$dr_led" > "$dr_led.new" || fail "11734e the record was edited" "jq failed"
+mv "$dr_led.new" "$dr_led" || fail "11734e the edited record was put in place" "mv failed"
+dr_check_ci "$DR_REPO"
+assert_rc 2 "11734e an edited chief record (its mac no longer matches) cannot certify"
+assert_err_has "carries no valid mac" "11734e the refusal names the mac"
+
+dr_repo
+dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding disproved >/dev/null 2>&1 || fail "11734h the record for the first body was written" "drift record refused"
+export GH_STUB_PRIOR_BODY="Outside diff range comments (3)"
+dr_check_ci "$DR_REPO"
+unset GH_STUB_PRIOR_BODY
+assert_rc 2 "11734h the body at the drifted head changed after the ruling: the old record cannot certify"
+assert_err_has "no chief drift record for PR #42 at head $DR_H for the body" "11734h the refusal asks for a record of the new body"
+assert_err_lacks "11734h the new body has its own digest" "11734h the new body must not reuse the ruled digest" -F -- "--body $DR_BODY "
+
+dr_repo
+dr_led="$DR_REPO/.git/cr-critic-scores.jsonl"
+dr_fid="cr-drift-$DR_BODY"
+dr_mac=$(HOME="$DR_HOME" bash -c '. "$1/lib/go-gate.sh" && go_msg_mac himmel-disposition-v1 "$2"' _ "$SCRIPT_DIR" "42|$DR_H|feat/x|$dr_fid|$DR_P|drift:fixed@$DR_P|console:t|")
+jq -nc --arg ph "$DR_P" --arg fid "$dr_fid" --arg h "$DR_H" --arg mac "$dr_mac" --arg d "drift:fixed@$DR_P" \
+    '{kind:"amend",ts:"2026-11-28T00:00:00Z",branch:"feat/x",target_head:$ph,finding_id:$fid,artifact:"diff",perspective:"off",set:{disposition:$d},source:"console:t",attest:[],pr:42,head:$h,mac:$mac}' > "$dr_led.row" || fail "11734i the signed row was built" "jq failed"
+cat "$dr_led" "$dr_led.row" > "$dr_led.new" || fail "11734i the signed row was added" "cat failed"
+mv "$dr_led.new" "$dr_led" || fail "11734i the ledger was put in place" "mv failed"
+dr_check_ci "$DR_REPO"
+assert_rc 2 "11734i a signed record whose fixed sha is the drifted head itself cannot certify"
+assert_err_has "is not after the drifted head" "11734i check-ci rechecks the fixed sha, not only the mac"
+
+dr_repo
+dr_out=$(dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding "fixed@$DR_P" 2>&1); dr_rc=$?
+if [ "$dr_rc" -eq 2 ] && grep -qF "is not after the drifted head" <<<"$dr_out"; then pass "11734f a fixed sha that is not after the drifted head is refused"; else fail "11734f a fixed sha that is not after the drifted head is refused" "rc=$dr_rc: $dr_out"; fi
+dr_check_ci "$DR_REPO"
+assert_rc 2 "11734f nothing was recorded, so the body still cannot certify"
+
+dr_repo
+dr_out=$(DR_LEG=1 dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding disproved 2>&1); dr_rc=$?
+if [ "$dr_rc" -eq 3 ]; then pass "11734g a chief-spawned worker cannot record the drift disposition"; else fail "11734g a chief-spawned worker cannot record the drift disposition" "rc=$dr_rc: $dr_out"; fi
+dr_check_ci "$DR_REPO"
+assert_rc 2 "11734g the refused record leaves the body uncertified"
 
 run body-outside --threads-only
 assert_rc 3 "40 threads-only outside-diff body finding blocks"
@@ -2882,5 +2980,5 @@ if [ "$(cat "$STUBDIR/producers-seq-count" 2>/dev/null)" = 2 ]; then pass "11274
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 283 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 283"; exit 1; fi
+if [ "$COUNT" -ne 292 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 292"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

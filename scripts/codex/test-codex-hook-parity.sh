@@ -80,6 +80,7 @@ CLAUDE_END_ONLY=(
   stop-chief-idle-guard.sh
   stop-chief-ask-mirror.sh
   readiness-session.sh
+  record-subagent-state.sh
 )
 
 echo "== codex hook inventory parity =="

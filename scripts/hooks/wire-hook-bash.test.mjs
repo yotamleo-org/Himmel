@@ -209,7 +209,7 @@ test('refuses a missing owned hook script without writing', () => {
 
     const result = invoke(fixture);
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /cannot install auto-arm-on-subagent-cap\.sh: no preceding EXPECTED_SCRIPT_ORDER script is present in hooks\.SessionStart to anchor after/);
+    assert.match(result.stderr, /script inventory mismatch: expected auto-arm-on-subagent-cap\.sh, found record-subagent-state\.sh/);
     assert.equal(readFileSync(fixture, 'utf8'), before);
   });
 });

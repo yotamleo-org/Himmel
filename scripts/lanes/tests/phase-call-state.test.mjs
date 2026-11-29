@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { loadPrices, priceTranscripts } from '../model-price.mjs';
 
 const ADAPTER = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'usage', 'phase-call-state.mjs');
+const KP = 'HIMMEL';
 const OPUS = 'claude-opus-5-5';
 const META = { session: 's1', parent: null, agent_type: '' };
 
@@ -192,6 +193,28 @@ test('the state keeps the class words only: no title and no message text', () =>
   assert.equal(r.state.role, 'worker');
   assert.doesNotMatch(r.stdout, /SENTINEL/);
   assert.equal(only(r.state).length, 1);
+});
+
+test('a title is a chief only by the chief launch shape or console; a worker id comes first', () => {
+  const cases = [
+    [`${KP}-10913-N10913-chief-duty-sweep-2026-11-25`, 'worker'],
+    [`${KP}-10483-N10483-size-override-chief-2026-11-24`, 'worker'],
+    [`${KP}-9001-N12b-thing-chief`, 'worker'],
+    [`${KP}-nextleg-chief`, 'chief'],
+    [`${KP}-9992-chief`, 'chief'],
+    [`${KP}-nextleg-2026-11-28FL-recovery-chief`, 'chief'],
+    ['console', 'chief'],
+    ['Design high - Chief review page', 'other'],
+    ['Design high — six-page PA–Chief review HTML', 'other'],
+    [`${KP}-9001-N1-thing`, 'worker'],
+    [`${KP}-9001-plain`, 'worker'],
+    ['something else', 'other'],
+  ];
+  for (const [title, want] of cases) {
+    const r = run([{ type: 'custom-title', customTitle: title }]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.state.tc_class, want, title);
+  }
 });
 
 test('the first-prompt class word is kept once', () => {

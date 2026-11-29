@@ -151,7 +151,7 @@ for row in $SPELLINGS; do
     exp_truthy="${row##*|}"
     val="${val#\"}"; val="${val%\"}"
     rc=0
-    HANDOVER_DIR="$ROOT" HIMMEL_CONSOLE_LEG="$val" _as_claude bash "$GO_SCRIPT" 77 "$SHA" >/dev/null 2>&1 || rc=$?
+    USER_SLUG=u HANDOVER_DIR="$ROOT" HIMMEL_CONSOLE_LEG="$val" _as_claude bash "$GO_SCRIPT" 77 "$SHA" >/dev/null 2>&1 || rc=$?
     if [ "$exp_truthy" -eq 1 ]; then
         if [ "$rc" -ne 3 ]; then
             fail "go.sh HIMMEL_CONSOLE_LEG='$val' expected refusal (rc 3), got rc=$rc"
@@ -178,7 +178,7 @@ rc=0; out=$(gate 91 "$SHA") || rc=$?
 [ "$rc" -eq 2 ] || fail "4a: a worker-planted GO (no mac) was accepted by go_gate (rc=$rc)"
 case "$out" in *mac*) ;; *) fail "4a: refusal does not name the mac as the cause: $out" ;; esac
 
-rc=0; HANDOVER_DIR="$GROOT" bash "$GO_SCRIPT" 92 "$SHA" >/dev/null 2>&1 || rc=$?
+rc=0; USER_SLUG=u HANDOVER_DIR="$GROOT" bash "$GO_SCRIPT" 92 "$SHA" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 0 ] || fail "4b: go.sh could not write a GO (rc=$rc)"
 rc=0; out=$(gate 92 "$SHA") || rc=$?
 [ "$rc" -eq 0 ] || fail "4b: a real chief GO was refused (rc=$rc): $out"
@@ -852,7 +852,7 @@ r2=0; wait "$p2" || r2=$?
 n=$(find "$GK2H/.config/himmel" -type f 2>/dev/null | wc -l | tr -d ' ')
 [ "$n" = 1 ] || fail "GK2: want exactly one key file after concurrent calls, found $n"
 gk2key=$(cat "$GK2K" 2>/dev/null)
-rc=0; HOME="$GK2H" HANDOVER_DIR="$GROOT" bash "$GO_SCRIPT" 94 "$SHA" >/dev/null 2>&1 || rc=$?
+rc=0; USER_SLUG=u HOME="$GK2H" HANDOVER_DIR="$GROOT" bash "$GO_SCRIPT" 94 "$SHA" >/dev/null 2>&1 || rc=$?
 want=$(printf 'himmel-go-v2|o/r|94|%s' "$SHA" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$gk2key" 2>/dev/null | awk '{print $NF}')
 [ "$rc" -eq 0 ] && [ -n "$gk2key" ] && [ "$(sed -n 's/^mac=//p' "$GROOT/.locks/go/94.$SHA" 2>/dev/null)" = "$want" ] \
     || fail "GK2c: go.sh (rc=$rc) did not sign with the key go_key_ensure minted"
@@ -891,6 +891,36 @@ rc=0; out=$(tv13 J) || rc=$?
 rc=0; out=$(tv13 dsk6139a) || rc=$?
 [ "$rc" -eq 2 ] || fail "13 row 12: go_trust_verdict refuses a signed dsk6139a GO, want rc 2, got $rc"
 case "$out" in *"a dsk qid is the judge desk's and never merge trust"*) ;; *) fail "13 row 12: the refusal names the dsk reason: $out" ;; esac
+
+H14="$ROOT/h14/verdicts"
+hn14() {
+    local o r=0
+    o=$(HOME="$PINHOME" bash -c '. "$1"; . "$2"; shift 2; go_head_nogo "$@"' _ "$GO_GATE_SRC" "$HERE/go-head-nogo.sh" "$H14" 93 "$NG" "$1" s) || r=$?  # read-sink-ok: sources this suite's own go-gate.sh and go-head-nogo.sh
+    printf '%s|%s' "$r" "$o"
+}
+got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14 control: no verdict, no NO-GO: $got"
+rec12t "$H14" K judge "**NO-GO** for head \`$B12\`." 93 "$T2"
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a NO-GO at the head stands: $got"
+case "$got" in *"verdict K holds a NO-GO"*) ;; *) fail "14: the refusal names the NO-GO qid: $got" ;; esac
+rec12t "$H14" J real "**GO** for head \`$B12\`." 93 "$T3"; sign12 "$H14" J real
+got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: another qid's signed real GO at the head, newer than the NO-GO, supersedes it: $got"
+rec12t "$H14" J real "**GO** for head \`$B12\`." 93 "$T2"; sign12 "$H14" J real
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a GO stamped the same second as the NO-GO does not supersede it: $got"
+rec12t "$H14" J real "**GO** for head \`$B12\`." 93 "$T3"
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: an unsigned newer GO does not supersede the NO-GO: $got"
+rec12t "$H14" J real "**GO** for head \`$B12\`." 93 "$T3" "delta: no-op"$'\n'"delta-judged: $A12"; sign12 "$H14" J real
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a newer no-op GO does not supersede the NO-GO: $got"
+rm -rf "$H14"; rec12t "$H14" K judge "**NO-GO** for head \`$B12\`." 93 "$T2"
+got=$(hn14 "$A12"); [ "${got%%|*}" = 1 ] || fail "14: a NO-GO at a later head stands at the earlier head: $got"
+rm -rf "$H14"; rec12t "$H14" K judge "**NO-GO** for head \`$A12\`." 93 "$T2"
+got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: a NO-GO at an earlier head is not this rule's (auto-go's standing_nogo reads it): $got"
+rm -rf "$H14"; rec12t "$H14" K judge "**NO-GO** for head \`$B12\`." 94 "$T2"
+got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: a NO-GO for another PR does not hold this PR: $got"
+rm -rf "$H14"; rec12t "$H14" K judge "**NO-GO** for head \`$B12\`." 93 "$T2"
+rec12t "$H14" J other "**GO** for head \`$B12\`." 94 "$T3"; sign12 "$H14" J other
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a newer signed GO for another PR at the head does not supersede this PR's NO-GO: $got"
+rec12t "$H14" J mine "**GO** for head \`$B12\`." 93 "$T3"; sign12 "$H14" J mine
+got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: this PR's newer signed GO in the same qid still supersedes it: $got"
 
 if [ "$FAIL" -eq 0 ]; then
     echo "PASS: test-go-gate.sh"

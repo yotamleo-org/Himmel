@@ -675,6 +675,86 @@ OUTY10="$(ylint "$YD/blanks/SKILL.md")"; ECY10=$?
 if [ "$ECY10" -eq 1 ]; then pass "Y10: blank lines in a plain scalar do not hide a trailing ' #' cut"; else fail "Y10: expected exit 1, got $ECY10" "$OUTY10"; fi
 assert_contains "Y10: the cut is [desc-truncated]" "[desc-truncated]" "$OUTY10"
 
+printf '\nRows S1-S5: [frontmatter-yaml-error] (whole command header parses as YAML)\n'
+
+cat > "$YD/cmds/s1-unquoted-hint.md" <<'EOF'
+---
+description: A command whose header a strict YAML reader rejects whole.
+argument-hint: [--dry-run] [--base <branch>]
+---
+
+body
+EOF
+cat > "$YD/cmds/s2-quoted-hint.md" <<'EOF'
+---
+description: The same command with the hint quoted.
+argument-hint: "[--dry-run] [--base <branch>]"
+---
+
+body
+EOF
+cat > "$YD/cmds/s4-both-bad.md" <<'EOF'
+---
+description: a: b
+argument-hint: [--a] [--b]
+---
+
+body
+EOF
+
+OUTS1="$(ylint "$YD/cmds/s1-unquoted-hint.md")"; ECS1=$?
+if [ "$ECS1" -eq 1 ]; then pass "S1: an unquoted multi-bracket argument-hint exits 1"; else fail "S1: expected exit 1, got $ECS1" "$OUTS1"; fi
+assert_contains "S1: the finding is [frontmatter-yaml-error]" "[frontmatter-yaml-error]" "$OUTS1"
+
+OUTS2="$(ylint "$YD/cmds/s2-quoted-hint.md")"; ECS2=$?
+if [ "$ECS2" -eq 0 ]; then pass "S2 control: the quoted argument-hint exits 0"; else fail "S2 control: expected exit 0, got $ECS2" "$OUTS2"; fi
+
+OUTS3="$(ylint "$YD/hint/SKILL.md")"
+assert_not_contains "S3 control: a SKILL.md with the same broken hint is not flagged" "[frontmatter-yaml-error]" "$OUTS3"
+
+OUTS4="$(ylint "$YD/cmds/s4-both-bad.md")"
+assert_contains "S4: a bad description still reports [desc-yaml-error]" "[desc-yaml-error]" "$OUTS4"
+assert_not_contains "S4: the same break is not reported twice" "[frontmatter-yaml-error]" "$OUTS4"
+
+printf -- '---\ndescription: An unterminated header.\n\nbody never closes the header\n' > "$YD/cmds/s6-unterminated.md"
+printf -- '---\nnull\n---\n\nbody\n' > "$YD/cmds/s7-null.md"
+printf -- '---\n---\n\nbody\n' > "$YD/cmds/s8-empty.md"
+
+OUTS6="$(ylint "$YD/cmds/s6-unterminated.md")"; ECS6=$?
+if [ "$ECS6" -eq 1 ]; then pass "S6: a command header with no closing --- exits 1"; else fail "S6: expected exit 1, got $ECS6" "$OUTS6"; fi
+assert_contains "S6: the finding is [frontmatter-yaml-error]" "[frontmatter-yaml-error]" "$OUTS6"
+
+OUTS7="$(ylint "$YD/cmds/s7-null.md")"; ECS7=$?
+if [ "$ECS7" -eq 1 ]; then pass "S7: a header that parses to null exits 1"; else fail "S7: expected exit 1, got $ECS7" "$OUTS7"; fi
+assert_contains "S7: the finding is [frontmatter-yaml-error]" "[frontmatter-yaml-error]" "$OUTS7"
+
+OUTS8="$(ylint "$YD/cmds/s8-empty.md")"; ECS8=$?
+if [ "$ECS8" -eq 0 ]; then pass "S8 control: an empty header exits 0"; else fail "S8 control: expected exit 0, got $ECS8" "$OUTS8"; fi
+
+S5_PY="$TMP_ROOT/s5-strict-parse.py"
+cat > "$S5_PY" <<'EOF'
+import glob, sys, yaml
+
+root = sys.argv[1]
+bad = []
+for pat in (".claude/commands/*.md", "marketplace/plugins/*/commands/*.md"):
+    for path in sorted(glob.glob(root + "/" + pat)):
+        lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+        if not lines or lines[0].rstrip() != "---":
+            continue
+        end = next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), None)
+        if end is None:
+            continue
+        try:
+            yaml.safe_load("\n".join(lines[1:end]) + "\n")
+        except yaml.YAMLError:
+            bad.append(path[len(root) + 1:])
+print(" ".join(bad))
+sys.exit(1 if bad else 0)
+EOF
+OUTS5="$(python3 -I "$S5_PY" "$REPO_ROOT" 2>&1)"; ECS5=$?
+if [ "$ECS5" -eq 0 ]; then pass "S5: every real command header parses as strict YAML"; else fail "S5: command headers a strict YAML reader rejects:" "$OUTS5"; fi
+
 printf '\nRows R1-R3: [redirect-only]\n'
 
 RD="$TMP_ROOT/redirect/commands"

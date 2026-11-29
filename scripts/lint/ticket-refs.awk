@@ -148,8 +148,8 @@ function why(t,   l) {
 
 function judge(p, t,   s, r) {
     if (key_refused(p, t)) return "ticket id"
-    if (mode == "diff" && !whole_file_row(p) && t ~ /[Pp][Oo][Nn][Yy][Tt][Aa][Ii][Ll]:/) return "ponytail marker"
-    if (mode == "tree" || !is_code(p) || whole_file_row(p)) return ""
+    if (mode == "diff" && !whole_file_row(p) && !vendored(p) && t ~ /[Pp][Oo][Nn][Yy][Tt][Aa][Ii][Ll]:/) return "ponytail marker"
+    if (mode == "tree" || !is_code(p) || whole_file_row(p) || vendored(p)) return ""
     s = ltrim(t)
     if (whole_line_comment(s)) return why(s)
     return ""

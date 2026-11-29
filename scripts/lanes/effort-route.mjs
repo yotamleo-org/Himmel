@@ -1,35 +1,19 @@
 // scripts/lanes/effort-route.mjs
-// Turns an effort-assess record into an ADVISORY WORKER_SESSION_EFFORT recommendation
-// It never names a tier or model: raise
-// effort before tier, and Opus/Fable still pass headed-arm-worker.sh's Tier gate.
+// Turns an effort-assess record into an ADVISORY WORKER_SESSION_EFFORT recommendation.
 //
-//   node effort-route.mjs record.json [--config effort-routing.json]
+//   node effort-route.mjs record.json
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename } from 'node:path';
+import { collect, decide, loadTable } from './route.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const DEFAULT_CONFIG = join(HERE, 'effort-routing.json');
-
-export function loadConfig(path = DEFAULT_CONFIG) {
-  return JSON.parse(readFileSync(path, 'utf8'));
-}
-
-export function recommend(record, cfg) {
-  const out = (action, effort, review, reason) =>
-    ({ action, effort, review, suggest_tier_design: action === 'plan-first', reason });
-  const { sigma, mean_seq: mean } = record ?? {};
-  if (!Number.isFinite(sigma) || !Number.isFinite(mean) || sigma < 0 || mean < 0) return out('plan-first', null, false, 'record has no usable sigma/mean');
-  const dod = record.dod;
-  if (typeof dod?.passed !== 'boolean') return out('plan-first', null, false, 'record has no boolean dod.passed: invalid estimate record');
-  if (dod.failed !== undefined && !Array.isArray(dod.failed)) return out('plan-first', null, false, 'record dod.failed is not an array: invalid estimate record');
-  if (!dod.passed) return out('plan-first', null, false, `estimate DoD refused (${(dod.failed ?? []).join(', ') || 'unspecified'})`);
-  if (sigma >= cfg.plan_first_sigma_gte) return out('plan-first', null, false, `sigma ${sigma} >= ${cfg.plan_first_sigma_gte}: plan-first or split, no implementation worker`);
-  if (record.g1 === 'yes') return out('implement', 'high', true, 'G1 work: high effort plus independent review');
-  if (mean > cfg.review_mean_gt) return out('implement', 'high', true, `mean ${mean.toFixed(2)} S-eq > ${cfg.review_mean_gt}: high effort plus independent review`);
-  if (sigma > cfg.high.sigma_max) return out('implement', 'high', true, `sigma ${sigma} above ${cfg.high.sigma_max}: high effort plus independent review`);
-  if (mean <= cfg.medium.mean_max && sigma <= cfg.medium.sigma_max) return out('implement', 'medium', false, 'small and well-bounded: medium effort');
-  return out('implement', 'high', false, 'mid-size or uncertain: high effort');
+export function recommend(record, table = loadTable()) {
+  const out = (action, effort, review, reason, rule) =>
+    ({ action, effort, review, suggest_tier_design: action === 'plan-first', reason, rule });
+  const ask = { kind: 'build', estimate: record !== null && typeof record === 'object' ? record : {} };
+  const answer = decide(table, collect(ask, { lanes: false }), ask);
+  if (answer.refusal === 'plan-first') return out('plan-first', null, false, answer.reason, answer.rule);
+  if (answer.refusal) return out('plan-first', null, false, `${answer.refusal}: ${answer.next}`, answer.rule);
+  return out('implement', answer.effort, Boolean(answer.review), answer.reason, answer.rule);
 }
 
 export function describe(r) {
@@ -37,12 +21,13 @@ export function describe(r) {
   return `WORKER_SESSION_EFFORT=${r.effort}${r.review ? ' + independent review before GO' : ''} (${r.reason})`;
 }
 
-if (process.argv[1]?.endsWith('effort-route.mjs')) {
-  const args = process.argv.slice(2);
-  const ci = args.indexOf('--config');
-  const cfgPath = ci >= 0 ? args.splice(ci, 2)[1] : undefined;
+if (process.argv[1] && basename(process.argv[1]) === 'effort-route.mjs') {
+  if (process.argv.includes('--config')) {
+    process.stderr.write('effort-route: --config was removed; the rules are the routing table, scripts/lanes/routing-table.json\n');
+    process.exit(2);
+  }
   try {
-    const r = recommend(JSON.parse(readFileSync(args[0], 'utf8')), loadConfig(cfgPath));
+    const r = recommend(JSON.parse(readFileSync(process.argv[2], 'utf8')));
     process.stdout.write(JSON.stringify({ ...r, advisory: describe(r) }, null, 2) + '\n');
   } catch (e) {
     process.stderr.write(`effort-route: ${e.message}\n`);

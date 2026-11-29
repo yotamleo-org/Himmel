@@ -62,6 +62,14 @@
 #                     per-file loop as `"$SKILL_LINT_PYTHON" -I` (default
 #                     python3) over every scanned file, and printed as their
 #                     own `<path>:` block.
+#   [frontmatter-yaml-error]
+#                     a COMMAND file's whole frontmatter does not parse as a
+#                     YAML mapping (an unquoted `argument-hint: [--a] [--b]`
+#                     is the usual break; Claude Code tolerates it, a strict
+#                     reader drops the header): quote the value. Exit 1. Same
+#                     helper and run as the description rows; SKILL.md headers
+#                     are not checked here, and a description that already
+#                     failed is reported once, as [desc-yaml-error].
 #   [desc-yaml-unchecked]
 #                     PyYAML is not importable (helper exit 3): the parse rows
 #                     are skipped, with a stderr note. Exit 2 when CI=true (CI

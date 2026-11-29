@@ -9,14 +9,6 @@
 // plan entry for a bad route, so a command built on top of this cannot
 // silently dispatch one.
 //
-// The routing table below restates the CLAUDE.md "Subagent policy" invariant
-// (judgement/destructive -> Fable; multi-step reasoning -> Opus; scoped
-// read-only research -> Sonnet; bulk mechanical -> Haiku, never spawns
-// further; well-specified implementation -> Sonnet by default — impl routes
-// to native Claude subagents only, operator ruling 2026-08-19).
-// It is fixed on purpose — the whole point is that tier selection stops being
-// improvised per dispatch.
-//
 // A caller MAY still name an explicit `lane` for implementation work, but it
 // must be a claude-tier lane — impl-class lanes are never a valid /fanout
 // destination (impl routes to native Claude subagents only), so
@@ -28,14 +20,15 @@ import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { recommend, describe, loadConfig } from './effort-route.mjs';
+import { recommend, describe } from './effort-route.mjs';
+import { collect, decide, loadTable, splitAuthority } from './route.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
-const TYPE_LANE = { judgement: 'fable', reasoning: 'opus', research: 'sonnet', bulk: 'haiku', implementation: 'sonnet' };
-const TYPES = new Set(Object.keys(TYPE_LANE));
+const TYPE_KIND = { judgement: 'hard-call', reasoning: 'audit', research: 'research', bulk: 'extract', implementation: 'build' };
+const TYPES = new Set(Object.keys(TYPE_KIND));
 
-export function buildFanoutPlan(items, liveLanes) {
+export function buildFanoutPlan(items, liveLanes, table = loadTable()) {
   const byId = new Map((liveLanes ?? []).map((l) => [l.id, l]));
   const plan = [];
   const errors = [];
@@ -61,14 +54,24 @@ export function buildFanoutPlan(items, liveLanes) {
 
     let rec = null;
     if (item?.estimate) {
-      rec = recommend(item.estimate, loadConfig());
+      rec = recommend(item.estimate, table);
       if (type === 'implementation' && rec.action === 'plan-first') {
         errors.push(`${id}: estimate says plan-first — ${describe(rec)}. Dispatch a plan-first or split worker, not implementation.`);
         continue;
       }
     }
 
-    const laneId = toHaiku ? TYPE_LANE.bulk : type === 'implementation' ? (item?.lane || TYPE_LANE.implementation) : TYPE_LANE[type];
+    const kind = toHaiku ? (type === 'bulk' ? 'extract' : 'edit-list') : TYPE_KIND[type];
+    const ask = { kind };
+    if (kind === 'build' && item?.estimate) ask.estimate = item.estimate;
+    if (type === 'judgement' && item?.authority) ask.step = splitAuthority(String(item.authority));
+    const route = decide(table, collect(ask, { lanes: false }), ask);
+    if (route.refusal) {
+      errors.push(`${id}: the router refused (${route.refusal}): ${route.next}`);
+      continue;
+    }
+
+    const laneId = type === 'implementation' && item?.lane ? item.lane : route.alias;
     const lane = byId.get(laneId);
     if (!lane) {
       errors.push(`${id}: lane '${laneId}' is not in the LIVE roster on this machine (run /lanes) — refusing to route to an unavailable lane.`);
@@ -83,7 +86,8 @@ export function buildFanoutPlan(items, liveLanes) {
       continue;
     }
 
-    const entry = { id, type, destructive, lane: laneId, model: laneId, label: lane.label, effort: item?.effort || 'medium', why: item?.why || '' };
+    const entry = { id, type, destructive, lane: laneId, model: laneId, label: lane.label, effort: item?.effort || route.effort || 'medium', why: item?.why || '', rule: route.rule };
+    if (laneId !== route.alias) entry.routed_lane = route.alias;
     if (rec) Object.assign(entry, { recommended_effort: rec.effort, review: rec.review, advisory: describe(rec) });
     plan.push(entry);
   }

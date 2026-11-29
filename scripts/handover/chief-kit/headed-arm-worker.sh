@@ -606,7 +606,7 @@ if [ "$CONSULT" -eq 1 ]; then
     while [ -n "$_consult_rest" ]; do
         _consult_m="${_consult_rest%%,*}"; _consult_rest="${_consult_rest#*,}"
         case "$_consult_m" in
-            operator|bare|chief|chief-relay|console|console-relay|console-judge|release-manager)
+            operator|bare|chief|chief-relay|console-judge|release-manager)
                 usage
                 echo "headed-arm-worker: --consult refuses profile \"$_consult_m\": non-additive or role profiles cannot back a consult (got: $PROFILE)" >&2
                 exit 2
@@ -2062,12 +2062,26 @@ EOF_CS_FILES
     fi
     unset -v _worker_doc_path _worker_handover_dir_norm
     if [ "$LANE" = "native" ]; then
-        _worker_contract_cmd="$(printf 'cat %q' "$PROFILE_CONTRACT")"
-        if ! PROFILE_JSON="$(printf '%s' "$PROFILE_JSON" | jq --arg cmd "$_worker_contract_cmd" \
-            '.hooks.SessionStart = ((.hooks.SessionStart // []) + [{matcher:"compact", hooks:[{type:"command", command:$cmd, timeout:10}]}])')"; then
+        if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ]; then
+            _restore_base="$XDG_RUNTIME_DIR" _restore_leaf="himmel-restore"
+        else
+            _restore_base="/tmp" _restore_leaf="himmel-restore-$(id -u)"
+        fi
+        if ! _restore_base="$(cd "$_restore_base" && pwd -P)"; then
+            echo "headed-arm-worker: --profile $PROFILE: cannot resolve the restore base $_restore_base" >&2
+            exit 2
+        fi
+        WORKER_RESTORE_DIR="$_restore_base/$_restore_leaf/$NAME"
+        _restore_doc="$(cd "$(dirname "$DOC")" 2>/dev/null && pwd -P)" || _restore_doc="$(dirname "$DOC")" # swallow-ok: a dry run may name a doc that does not exist
+        _restore_doc="$_restore_doc/$(basename "$DOC")"
+        _worker_contract_cmd="$(printf 'python3 -I %q --doc %q' "$(cd "$HERE/.." && pwd -P)/compact-restore.py" "$_restore_doc")"
+        if ! PROFILE_JSON="$(printf '%s' "$PROFILE_JSON" | jq --arg cmd "$_worker_contract_cmd" --arg rule "Read(/$WORKER_RESTORE_DIR/**)" \
+            '.hooks.SessionStart = ((.hooks.SessionStart // []) + [{matcher:"compact", hooks:[{type:"command", command:$cmd, timeout:60}]}])
+             | .permissions.allow = ((.permissions.allow // []) + [$rule])')"; then
             echo "headed-arm-worker: --profile $PROFILE: cannot add compact-hook to settings JSON" >&2
             exit 2
         fi
+        unset -v _restore_base _restore_leaf _restore_doc
         if [ "$CONSULT" -eq 0 ]; then
             _worker_ttl_cmd="$(printf 'bash %q' "$(cd "$HERE/../../hooks" && pwd)/guard-worker-cache-ttl.sh")"
             if ! PROFILE_JSON="$(printf '%s' "$PROFILE_JSON" | jq --arg cmd "$_worker_ttl_cmd" \
@@ -2304,6 +2318,29 @@ if [ -n "$PROFILE" ]; then
             exit 2
         fi
         chmod 600 "$PROFILE_CONTRACT" 2>/dev/null || true
+    fi
+    if [ -n "${WORKER_RESTORE_DIR:-}" ] && [ "$READINESS" -eq 0 ] && [ "$LANE_CHANNEL" != "file" ]; then
+        for _restore_d in "${WORKER_RESTORE_DIR%/*}" "$WORKER_RESTORE_DIR"; do
+            mkdir -m 700 "$_restore_d" 2>/dev/null || true # swallow-ok: an existing directory is checked on the next line
+            if [ -L "$_restore_d" ] || [ ! -d "$_restore_d" ] || [ ! -O "$_restore_d" ] \
+                || [ "$(stat -c %a "$_restore_d" 2>/dev/null || stat -f %Lp "$_restore_d" 2>/dev/null)" != "700" ]; then # swallow-ok: GNU then BSD stat; an unread mode is not 700 and refuses
+                echo "headed-arm-worker: --profile $PROFILE: refusing the restore directory $_restore_d: it must be a directory you own with mode 700" >&2
+                exit 2
+            fi
+        done
+        unset -v _restore_d
+        _restore_sha="$( { sha256sum "$PROFILE_CONTRACT" 2>/dev/null || shasum -a 256 "$PROFILE_CONTRACT"; } | awk '{print $1}')" # swallow-ok: sha256sum else shasum; an empty hash refuses next
+        if [ -z "$_restore_sha" ]; then
+            echo "headed-arm-worker: --profile $PROFILE: cannot hash the contract $PROFILE_CONTRACT" >&2
+            exit 2
+        fi
+        worker_env_drop_token HIMMEL_WORKER_CONTRACT
+        worker_propagate_env HIMMEL_WORKER_CONTRACT "$PROFILE_CONTRACT"
+        worker_env_drop_token HIMMEL_WORKER_CONTRACT_SHA256
+        worker_propagate_env HIMMEL_WORKER_CONTRACT_SHA256 "$_restore_sha"
+        worker_env_drop_token HIMMEL_WORKER_RESTORE_DIR
+        worker_propagate_env HIMMEL_WORKER_RESTORE_DIR "$WORKER_RESTORE_DIR"
+        unset -v _restore_sha
     fi
     _pf_anchor="${HIMMEL_REPO:-}"
     case "$_pf_anchor" in /*) ;; *)

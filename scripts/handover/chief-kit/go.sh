@@ -128,7 +128,9 @@
 #      every hop of its chain as `none` (a trust-path or judged-finding delta); or any
 #      read error on that path, or an unresolvable verdict scope: a real judge must rule;
 #      also, with --repo, a --checkout <dir> that is not a readable git checkout (the
-#      NO-GO order of a fork PR cannot be read there)
+#      NO-GO order of a fork PR cannot be read there); or, for any GO but a fix-GO, a
+#      judge's NO-GO for the PR at or after <head> that no signed real GO at <head> written
+#      after it supersedes (go_head_nogo, read after ready-check), or a failed read of it
 #  11  could not evaluate, nothing was judged, no GO: ready-check.sh or cr-disposition.sh
 #      check exited with anything but 0 or 1 (2, 3, 96, 124, 127, 137 ...: GitHub refused
 #      or stalled, a tool is missing, a callee was cut), or a read this script made (the
@@ -298,10 +300,11 @@ fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
-unset -f go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready 2>/dev/null || true
+unset -f go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
-if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/dev/null 2>&1 \
+if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! . "$HERE/../../lib/go-head-nogo.sh" 2>/dev/null \
+        || ! declare -F go_head_nogo >/dev/null 2>&1 || ! declare -F chief_worker >/dev/null 2>&1 \
         || ! declare -F go_mac >/dev/null 2>&1 || ! declare -F go_resolve_root >/dev/null 2>&1 \
         || ! declare -F go_trust_id_ok >/dev/null 2>&1 || ! declare -F go_trust_verdict >/dev/null 2>&1 \
         || ! declare -F go_verdict_scope >/dev/null 2>&1 || ! declare -F go_fixred_file >/dev/null 2>&1 \
@@ -613,6 +616,17 @@ if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
             echo "go: could not evaluate PR #$PR at $SHA - cr-disposition.sh check exited $DISP_RC (above), so no finding was judged. Re-run go.sh when GitHub answers; a quota refusal wakes the waiter. No GO written." >&2
             exit 11 ;;
     esac
+fi
+
+if [ "$FIX_SET" -eq 0 ]; then
+    if ! HSCOPE=$(go_verdict_scope "$ANCHOR" "$VREPO"); then
+        echo "go: refusing the GO for PR #$PR at $SHA - the verdict scope could not be resolved, so a judge's NO-GO at this head cannot be ruled out. No GO written." >&2
+        exit 10
+    fi
+    if ! WHY=$(go_head_nogo "$ROOT/$HSCOPE/verdicts" "$PR" "$GITDIR" "$SHA" "$HSCOPE"); then
+        echo "go: refusing the GO for PR #$PR at $SHA - $WHY. No GO written." >&2
+        exit 10
+    fi
 fi
 
 NWO=$(cd "$ANCHOR" && GH_READ_REFUSED_FILE="$GO_REFUSED" "$GH_READ" repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null) || NWO=""

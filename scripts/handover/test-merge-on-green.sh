@@ -10,6 +10,7 @@ set -uo pipefail
 KP=ACME
 
 unset ARMAUTOMERGE CR_MERGE_GATE_OK
+unset STUB_LAND_FROM STUB_LAND_TO MOG_NOGO MOG_NOGO_LATE nogo_scope
 unset HIMMEL_CONSOLE_LEG HIMMEL_WORKER_SESSION_DOC
 unset HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME
 unset HIMMEL_REPO
@@ -89,6 +90,9 @@ STUB
     cp "$SCRIPT_DIR/../lib/coderabbit-trigger-ledger.sh" "$SCRIPT_DIR/../lib/nwo.sh" "$SCRIPT_DIR/../lib/coderabbit-signal.sh" "$tmp/scripts/lib/"
     cp "$SCRIPT_DIR/../lib/handover-path.sh" "$tmp/scripts/lib/handover-path.sh"
     cp "${GO_GATE_SRC:-$SCRIPT_DIR/../lib/go-gate.sh}" "$tmp/scripts/lib/go-gate.sh"
+    for _mog_lib in go-head-nogo.sh load-dotenv.sh user-slug.sh forge.sh forge-github.sh forge-bitbucket.sh project-mode.sh coderabbit-trigger-ledger.sh coderabbit-available.sh; do
+        cp "$SCRIPT_DIR/../lib/$_mog_lib" "$tmp/scripts/lib/$_mog_lib"
+    done
     cp "${MBA_LIB_SRC:-$SCRIPT_DIR/../lib/merge-block-alert.sh}" "$tmp/scripts/lib/merge-block-alert.sh"
     cp "$SCRIPT_DIR/../lib/resolve-node.sh" "$tmp/scripts/lib/resolve-node.sh"
     cp "$SCRIPT_DIR/../lib/chokepoint-seam-guard.sh" "$tmp/scripts/lib/chokepoint-seam-guard.sh"
@@ -357,6 +361,7 @@ case "$verb" in
         # serves STUB_RUN_LIST_JSON_DEFAULT, a real green window (exported once,
         # below the fixture builder), so every pre-existing case sees a green main.
         [ "${STUB_RUN_LIST_FAIL:-0}" = "1" ] && { echo "gh: run list failed" >&2; exit 1; }
+        [ -z "${STUB_LAND_FROM:-}" ] || { mkdir -p "$STUB_LAND_TO" && cp -R "$STUB_LAND_FROM"/. "$STUB_LAND_TO"/; } || exit 1
         [ -n "$jqexpr" ] || { echo "gh stub: 'run list' missing --jq" >&2; exit 93; }
         # A real `gh run list` without these flags returns every branch's and
         # workflow's runs, so a call that drops one must not see main's window.
@@ -829,6 +834,7 @@ no_merge_call() {
 mog_go_fixture() {
     GO_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/mog-go.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
     GO_ROOT=$(cd "$GO_ROOT" && pwd)
+    export USER_SLUG=u
     GO_WRITER="$SCRIPT_DIR/chief-kit/go.sh"
     GO_WRITER_BIN=$(mktemp -d "${TMPDIR:-/tmp}/mog-go-bin.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
     cat > "$GO_WRITER_BIN/gh" <<'STUB'
@@ -2533,13 +2539,62 @@ HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT/absent" STUB_SHA="$GO_SHA" \
 no_merge_call "2919-a3: no merge call"
 
 go_write "$GO_ROOT" 77 "$GO_SHA"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
     run_mog 0 "2919-b: chief worker with a GO for the certified head → merged" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
 assert_merge_has "2919-b: merge pins the certified head" "--match-head-commit $GO_SHA"
 assert_audit_lacks "8918-a4: a bare --go on the PR's own branch still merges, never exit 27" "go-no-open-pr"
 assert_audit_has "2919-b: MERGED recorded" "MERGED repo="
 assert_err_has "2919-b: the verified GO evidence is printed" "GO evidence: file=$GO_ROOT/.locks/go/77.$GO_SHA pr=77 head=$GO_SHA"
 GO_B_GHLOG=$(awk '!d && sub(/^pr view 77 --json state,url,number,/, "pr view --json state,url,number,") { d = 1 } 1' "$LAST_GH_LOG")
+
+mog_nogo_setup() {
+    local rec q v t vf vroot
+    MOG_NOGO_SCOPE="u/$(basename "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
+    vroot="$GO_ROOT/$MOG_NOGO_SCOPE/verdicts"
+    if [ -n "${MOG_NOGO_LATE:-}" ]; then
+        vroot="$GO_ROOT/late"
+        export STUB_LAND_FROM="$vroot" STUB_LAND_TO="$GO_ROOT/$MOG_NOGO_SCOPE/verdicts"
+    fi
+    for rec in $MOG_NOGO; do
+        IFS=, read -r q v t <<< "$rec"
+        vf="$vroot/$q/judge-$q.md"
+        mkdir -p "$(dirname "$vf")"
+        # shellcheck disable=SC2016  # literal backticks in the verdict line
+        printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: 77\n' "$q" "$t" "$v" "$GO_SHA" > "$vf"
+        printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$MOG_NOGO_SCOPE" "$q" "judge-$q" < "$vf")" >> "$vf"
+    done
+}
+mog_nogo_run() {
+    MOG_NOGO_SCOPE=""
+    MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=mog_nogo_setup HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+        run_mog "$1" "$2" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
+    [ -z "$MOG_NOGO_SCOPE" ] || rm -rf "${GO_ROOT:?}/$MOG_NOGO_SCOPE"
+    rm -rf "${GO_ROOT:?}/late"; unset STUB_LAND_FROM STUB_LAND_TO
+}
+MOG_NOGO="" mog_nogo_run 0 "11770-a0: control - the GO with no verdict merges"
+MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-a: a judge NO-GO at the head refuses the merge on a valid GO → exit 17"
+assert_err_has "11770-a: stderr names the NO-GO" "verdict K holds a NO-GO for head ${GO_SHA:0:8}"
+assert_err_has "11770-a: a real NO-GO asks for a new judge round" "for a new judge round"
+assert_audit_has "11770-a: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go-nogo"
+no_merge_call "11770-a: no merge call"
+MOG_NOGO="J,GO,2026-11-01T00:00:00Z K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-b: a NO-GO written after the head's judge GO refuses → exit 17"
+no_merge_call "11770-b: no merge call"
+MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z J,GO,2026-11-03T00:00:00Z" mog_nogo_run 0 "11770-c (11542): a judge GO at the head written after the NO-GO supersedes it → merged"
+assert_audit_has "11770-c: MERGED recorded" "MERGED repo="
+MOG_NOGO_LATE=1 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-d: a NO-GO landing after the chief-GO gate, before the merge call → exit 17"
+assert_audit_has "11770-d: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
+assert_audit_lacks "11770-d: no MERGING intent recorded" "MERGING"
+no_merge_call "11770-d: no merge call"
+nogo_scope=u/inherited HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 0 "11770-e: an inherited nogo_scope does not reach an operator merge with no GO"
+assert_audit_has "11770-e: MERGED recorded" "MERGED repo="
+MOG_NOGO="K,MAYBE,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-f: an unparsed verdict at the head refuses as a read failure → exit 17"
+assert_err_has "11770-f: stderr says nothing was judged" "could not be read, so nothing was judged"
+assert_err_lacks "11770-f: stderr asks for no new judge round" "for a new judge round"
+MOG_NOGO_LATE=1 MOG_NOGO="K,MAYBE,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-g: an unparsed verdict landing before the merge call refuses as a read failure → exit 17"
+assert_audit_has "11770-g: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
+assert_err_has "11770-g: stderr says nothing was judged" "could not be read, so nothing was judged"
+assert_err_lacks "11770-g: stderr asks for no new judge round" "for a new judge round"
 
 HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
     run_mog 17 "7165-a: chief worker without --go (valid GO on disk) → exit 17"
@@ -2569,12 +2624,12 @@ HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
     run_mog 17 "7165-e: operator path with a wrong --go → exit 17" -- --go "$GO_ROOT/.locks/go/78.$GO_SHA"
 no_merge_call "7165-e: no merge call"
 
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" STUB_NO_CWD_PR=1 \
+MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" STUB_NO_CWD_PR=1 \
     run_mog 0 "9917-a: --go from a cwd with no PR resolves the GO's PR → merged" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
 assert_gh_has "9917-a: the PR query names the GO's PR" "pr view 77 --json state,url,number,headRefOid,baseRefName,headRefName"
 assert_merge_has "9917-a: merge pins the certified head" "--match-head-commit $GO_SHA"
 assert_audit_has "9917-a: MERGED recorded" "MERGED repo="
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" STUB_NO_CWD_PR=1 \
+MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" STUB_NO_CWD_PR=1 \
     run_mog 0 "9917-a2: --go --dry-run from a cwd with no PR → would merge" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA" --dry-run
 assert_audit_has "9917-a2: dry run names the GO's PR" "DRYRUN would-merge repo=owner/repo pr=#77 sha=$GO_SHA"
 no_merge_call "9917-a2: no merge call"
@@ -2617,7 +2672,7 @@ assert_err_has "3543: stderr names the missing mac" "has no/invalid mac"
 no_merge_call "3543: no merge call"
 rm -f "$GO_ROOT/.locks/go/77.$GO_SHA"
 
-HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" run_mog 0 "2919-d: marker unset, no GO → merged (operator path unchanged)"
+MOG_ANCHOR_GIT=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" run_mog 0 "2919-d: marker unset, no GO → merged (operator path unchanged)"
 assert_audit_lacks "2919-d: no chief-go refusal" "chief-go"
 if [ "$(cat "$LAST_GH_LOG")" = "$GO_B_GHLOG" ]; then pass; else fail "2919-b/d: beyond naming PR 77 in its one PR query, the gated merge's gh calls differ from the unmarked merge's"; fi
 
@@ -2647,7 +2702,7 @@ VOICE_INBOX="$VOICE_INBOX" VOICE_WORKER_MSG="$VOICE_WORKER_MSG" HIMMEL_CONSOLE_L
     run_mog 17 "7735-b: voice-tagged GO plus --go for the absent file → exit 17" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
 no_merge_call "7735-b: no merge call"
 
-GO_GATE_SRC="$VOICE_BROKEN_GATE" VOICE_INBOX="$VOICE_INBOX" HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude GO_GATE_SRC="$VOICE_BROKEN_GATE" VOICE_INBOX="$VOICE_INBOX" HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
     run_mog 0 "7735-c: control — a gate that honours the voice line merges" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
 rm -rf "$GO_ROOT"
 

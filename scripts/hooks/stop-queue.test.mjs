@@ -396,11 +396,17 @@ test('the end-side hooks route their detached work through the queue', () => {
     .flatMap((b) => (b.hooks || []).map((h) => String(h.command)));
   const SYNC_DECISION_HOOKS = ['stop-chief-idle-guard.sh'];
   const SELF_ENQUEUE_HOOKS = ['stop-chief-ask-mirror.sh'];
+  const SYNC_RECORD_HOOKS = ['record-subagent-state.sh'];
   for (const event of ['Stop', 'SessionEnd']) {
     const cmds = commandsFor(event);
     assert.ok(cmds.length, `${event} has no hooks`);
     for (const c of cmds) {
       if (SYNC_DECISION_HOOKS.some((name) => c.includes(`/${name}"`))) continue;
+      if (SYNC_RECORD_HOOKS.some((name) => c.includes(`/${name}"`))) {
+        assert.doesNotMatch(c, /stop-queue\.mjs/,
+          `${event}: the subagent record's sweep must land before the next turn's open lines, so it never runs through the queue: ${c}`);
+        continue;
+      }
       if (SELF_ENQUEUE_HOOKS.some((name) => c.includes(`/${name}"`))) continue;
       assert.match(c, /stop-queue\.mjs" enqueue --key /, `${event} hook is not enqueue-and-exit: ${c}`);
     }
