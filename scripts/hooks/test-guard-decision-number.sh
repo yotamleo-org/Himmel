@@ -111,6 +111,42 @@ if [ "$RC" = 0 ]; then ok "P2 a payload with no file_path passes"; else bad "P2 
 run "$(payload "$D/verbatim-decision-1245-second.txt" Edit)"
 if [ "$RC" = 2 ]; then ok "P3 an Edit creating a second 1245 file is refused too"; else bad "P3 rc=$RC"; fi
 
+echo "=== rows: the fail-closed branches"
+BASH_BIN=$(command -v bash)
+mkdir -p "$T/nojq"
+ln -s "$(command -v cat)" "$T/nojq/cat"
+run_nojq() { OUT=$(printf '%s' "$1" | PATH="$T/nojq" "$BASH_BIN" "$HOOK" 2>"$T/err"); RC=$?; ERR=$(cat "$T/err"); }
+run_nojq "$(payload "$D/verbatim-decision-1400-new.txt")"
+if [ "$RC" = 2 ] && case "$ERR" in *"jq is not on PATH"*) true ;; *) false ;; esac; then
+    ok "F1 with no jq on PATH a write naming a decision file is refused"
+else
+    bad "F1 rc=$RC stderr: $ERR"
+fi
+run_nojq "$(payload "$T/elsewhere/notes.md")"
+if [ "$RC" = 0 ]; then ok "F1b with no jq on PATH a write naming no decision file passes (control)"; else bad "F1b rc=$RC"; fi
+run "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$D/verbatim-decision-1400-new.txt\""
+if [ "$RC" = 2 ] && case "$ERR" in *"cannot be parsed"*) true ;; *) false ;; esac; then
+    ok "F2 an unparsable payload that names a decision file is refused"
+else
+    bad "F2 rc=$RC stderr: $ERR"
+fi
+run "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$T/elsewhere/notes.md\""
+if [ "$RC" = 0 ]; then ok "F2b an unparsable payload that names no decision file passes (control)"; else bad "F2b rc=$RC"; fi
+D2="$T/bucket2/specs/decisions"
+mkdir -p "$D2"
+denies "F3 a bucket with no ledger refuses a new number" "$D2/verbatim-decision-7-new.txt" "next-id"
+printf 'not json\n' > "$D2/rulings-in-force.jsonl"
+denies "F3b a malformed ledger refuses a new number" "$D2/verbatim-decision-7-new.txt" "next-id"
+printf '{"id": 7, "date": "2026-11-29", "line": "reserved by next-id; no ruling recorded yet", "status": "done", "path": "-"}\n' > "$D2/rulings-in-force.jsonl"
+passes "F3c the same bucket with a row for the number passes (control)" "$D2/verbatim-decision-7-new.txt"
+chmod 000 "$D2/rulings-in-force.jsonl"
+if [ -r "$D2/rulings-in-force.jsonl" ]; then
+    ok "F3d skipped: this user reads a mode 000 file"
+else
+    denies "F3d an unreadable ledger refuses a new number" "$D2/verbatim-decision-7-new.txt" "next-id"
+fi
+chmod 600 "$D2/rulings-in-force.jsonl"
+
 echo "=== rows: wiring"
 n=$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[].command | select(contains("guard-decision-number.sh"))] | length' "$SETTINGS")
 if [ "$n" = 1 ]; then ok "W1 the Edit|Write|MultiEdit|NotebookEdit chain wires the guard once"; else bad "W1 wired $n times"; fi
