@@ -722,7 +722,7 @@ test("R1.2 an unknown kind, a malformed kind, an unknown cadence worker and an u
   }
 });
 
-test("R1.4 replay 11-07: the operator gets the 4 controls, the spool the 3 monitor lines, the 6 silent lines nothing", async () => {
+test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, the spool the 2 monitor lines and a copy of each classified one bar the sign-in line, the 6 silent lines nothing", async () => {
   const replay = readFileSync(join(FIX, "replay-11-07.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { time: string; kind?: string; expect: string; text: string });
   expect(replay).toHaveLength(13);
   const real = JSON.parse(readFileSync(TABLE, "utf8"));
@@ -735,9 +735,8 @@ test("R1.4 replay 11-07: the operator gets the 4 controls, the spool the 3 monit
     expect(x.out.trim()).toBe(l.expect);
   }
   const queued = operatorOutbox(r).map((m) => m.text);
-  expect(queued).toHaveLength(4);
-  expect(spool(r)).toHaveLength(3);
-  expect(spool(r).map((m) => m.kind)).toEqual(["cadence:vault-stall", "cadence:vm-maintain-login-himmel-claudex", "cache-health"]);
+  expect(queued).toHaveLength(5);
+  expect(spool(r).map((m) => m.kind)).toEqual(["cadence:vault-stall", "cache-health", "merge-blocked", "token-in-output", "hold-ask-operator"]);
   for (const t of [...queued, ...spool(r).map((m) => m.text)]) plainWords(t);
   expect(routeLog(r)).toHaveLength(13);
   const before = JSON.parse(JSON.stringify(real));
@@ -745,8 +744,8 @@ test("R1.4 replay 11-07: the operator gets the 4 controls, the spool the 3 monit
   const dir = mkdtempSync(join(tmpdir(), "chief-route-table-")); const s1Table = join(dir, "s1.json"); writeFileSync(s1Table, JSON.stringify(before));
   const s1 = root();
   for (const l of replay) await route([...(l.kind ? ["--kind", l.kind] : []), "operator", l.text], { r: s1, table: s1Table });
-  expect(operatorOutbox(s1)).toHaveLength(6);
-  expect(spool(s1)).toHaveLength(3);
+  expect(operatorOutbox(s1)).toHaveLength(7);
+  expect(spool(s1)).toHaveLength(7);
 });
 
 test("R1.5 the cap: 900 characters of merge-blocked go out whole, over the cap and never cut; a long Do: step and chief-reply go uncut", async () => {
@@ -948,7 +947,7 @@ test("R1.9 a monitor kind whose text names salus lands in the operator outbox an
 test("R1.10 --chief X --kind Y and --kind Y --satellite Z both parse; operator resolves through the fixture access.json; no operator exits 1", async () => {
   const a = await route(["--chief", NAME, "--kind", "merge-blocked", "operator", "Merge refused. Blocks: x. Do: y"]);
   expect(a.code).toBe(0);
-  expect(operatorOutbox(a.r)).toEqual([{ text: "Merge refused. Blocks: x. Do: y", console: NAME, format: true }]);
+  expect(operatorOutbox(a.r)).toEqual([{ text: "Merge refused. Blocks: x. Do: y", kind: "merge-blocked", console: NAME, format: true }]);
   const b = await route(["--kind", "merge-blocked", "--satellite", "assist_satellite.kitchen", "operator", "Merge refused. Blocks: x. Do: y"], { env: { HA_URL: "", HA_TOKEN: "" } });
   expect(b.err).not.toContain("usage:");
   expect(b.err).toContain("could not speak");
@@ -6983,6 +6982,7 @@ const X3_ROUTE_KEEP = [
   "const manifestFile = (specs: string) => join(ledgerDirOf(specs), \"manifest.json\");",
   "  await appendFile(join(root, \"monitor\", \"outbox.jsonl\"), `${JSON.stringify({ text, kind, at: new Date().toISOString() })}\\n`, { mode: 0o600 });",
   "      const file = join(root, \"sessions\", chat < 0 ? `group_${chat}` : \"__chat__\", \"outbox.jsonl\");",
+  "export const sentLedgerPath = (root: string): string => join(root, \"sent-ledger.jsonl\");",
 ] as const;
 const X3_LIB_KEEP = ["  if (await stat(join(ledgerDirOf(specsRoot), 'manifest.json')).then(() => true, () => false)) await roundSeed(specsRoot);"] as const;
 const x3Imports = (text: string) => [...text.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']\.\.\/jira\/src\/release\/pinned\.ts["']/g)]
@@ -9381,20 +9381,22 @@ test("short answer: an older block file is refused as not newer", async () => {
   await refusedWith(critical(true, t.specs, "C1", 1442, "a1"), t.specs, "is not newer than the latest round");
 });
 
-import { routeReply, queueFile, kindChat, readKindGroupKeys } from "./chief-route";
+import { routeReply, queueFile, kindChat, readKindGroupKeys, copyToAlerts, loadClassTable } from "./chief-route";
 
 const KG_DM = 7;
 const KG_ALERTS = -1001111;
 const KG_STATUS = -1002222;
 const KG_LISTED = -1007;
+const KG_REPLY = -1008;
 
-type KgOpts = { conf?: string; local?: string; env?: Record<string, string> };
+type KgOpts = { conf?: string; local?: string; env?: Record<string, string>; config?: string; groups?: Record<string, object> };
 async function kindGroups<T>(o: KgOpts, run: (r: string, dir: string) => Promise<T>): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), "kg-conf-"));
   if (o.conf !== undefined) writeFileSync(join(dir, "himmel.conf"), o.conf);
   if (o.local !== undefined) writeFileSync(join(dir, "himmel.conf.local"), o.local);
+  if (o.config !== undefined) writeFileSync(join(dir, "config.json"), o.config);
   const access = join(dir, "access.json");
-  writeFileSync(access, JSON.stringify({ allowFrom: [String(KG_DM)], groups: { [String(KG_LISTED)]: {} } }));
+  writeFileSync(access, JSON.stringify({ allowFrom: [String(KG_DM)], groups: { [String(KG_LISTED)]: {}, [String(KG_REPLY)]: { mode: "reply" }, ...o.groups } }));
   const vars: Record<string, string> = { HIMMEL_CONFIG_DIR: dir, TELEGRAM_ACCESS_PATH: access, ...o.env };
   const saved = Object.entries(vars).map(([k]) => [k, process.env[k]] as const);
   Object.assign(process.env, vars);
@@ -9402,68 +9404,72 @@ async function kindGroups<T>(o: KgOpts, run: (r: string, dir: string) => Promise
   finally { for (const [k, v] of saved) { if (v === undefined) Reflect.deleteProperty(process.env, k); else process.env[k] = v; } }
 }
 const KG_BOTH = `TELEGRAM_ALERTS_CHAT_ID=${KG_ALERTS}\nTELEGRAM_STATUS_CHAT_ID=${KG_STATUS}\n`;
+const tgConfig = (chats: Record<string, unknown>, extra: Record<string, unknown> = {}) => JSON.stringify({ vm: { mode: "none" }, telegram: { default_chief: "chief:himmel", chats, ...extra } });
 type KgRow = { text?: string; console?: string; fallback_chat?: number; fallback_group?: string; fallback_console?: string; document_path?: string; request_id?: string };
 const chatRows = (r: string, session: string): KgRow[] => lines(join(r, "sessions", session, "outbox.jsonl")).map((l) => JSON.parse(l));
 const kgSend = (r: string, kind: string, text = `${kind} line`, chat = KG_DM) => routeReply(r, chat, text, { kind, consoleName: NAME, dest: "operator" });
+const kgShow = async (): Promise<{ group: string; chat: number | null; state: string; from: string | null; value: string | null }[]> => {
+  const p = Bun.spawn(["bun", CLI, "kind-groups", "--json"], { env: { ...process.env }, stdout: "pipe" });
+  return JSON.parse(await new Response(p.stdout).text());
+};
 
-test("kind groups K3: with both groups set, an ask, an alert and a status line land in three chats", () => kindGroups({ conf: KG_BOTH }, async (r) => {
-  await kgSend(r, "chief-reply"); await kgSend(r, "token-in-output"); await kgSend(r, "chief-status");
+test("kind groups K3: with both old keys set, an ask, an error and a needs-you line land in three chats", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+  await kgSend(r, "chief-reply"); await kgSend(r, "recover-failed"); await kgSend(r, "chief-status");
   expect(chatRows(r, "__chat__").map((x) => x.text)).toEqual(["chief-reply line"]);
-  expect(chatRows(r, `group_${KG_ALERTS}`).map((x) => x.text)).toEqual(["token-in-output line"]);
+  expect(chatRows(r, `group_${KG_ALERTS}`).map((x) => x.text)).toEqual(["recover-failed line"]);
   expect(chatRows(r, `group_${KG_STATUS}`).map((x) => x.text)).toEqual(["chief-status line"]);
   const log = routeLog(r);
-  expect(log[1]).toContain(" group:alerts ");
-  expect(log[2]).toContain(" group:status ");
+  expect(log[1]).toContain(" group:errors ");
+  expect(log[2]).toContain(" group:needs-you ");
 }));
 
 test("kind groups K3: himmel.conf.local wins over himmel.conf and an empty local value falls through", () => kindGroups({ conf: KG_BOTH, local: "TELEGRAM_ALERTS_CHAT_ID=-1003333\nTELEGRAM_STATUS_CHAT_ID=\n" }, async (r) => {
-  await kgSend(r, "token-in-output"); await kgSend(r, "chief-status");
+  await kgSend(r, "recover-failed"); await kgSend(r, "chief-status");
   expect(chatRows(r, "group_-1003333")).toHaveLength(1);
   expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(1);
 }));
 
 test("kind groups K5: an override that cannot be read sets no group, so the base file never routes in its place", () => kindGroups({ conf: KG_BOTH }, async (r, dir) => {
   mkdirSync(join(dir, "himmel.conf.local"));
-  await kgSend(r, "token-in-output");
+  await kgSend(r, "recover-failed");
   expect(chatRows(r, "__chat__")).toHaveLength(1);
   expect(chatRows(r, `group_${KG_ALERTS}`)).toHaveLength(0);
 }));
 
 test("kind groups K5: an override that is a dangling link sets no group either", () => kindGroups({ conf: KG_BOTH }, async (r, dir) => {
   symlinkSync(join(dir, "gone"), join(dir, "himmel.conf.local"));
-  await kgSend(r, "token-in-output");
+  await kgSend(r, "recover-failed");
   expect(chatRows(r, "__chat__")).toHaveLength(1);
   expect(chatRows(r, `group_${KG_ALERTS}`)).toHaveLength(0);
 }));
 
 test("kind groups K4: with no groups set, the same three land in the DM", () => kindGroups({}, async (r) => {
-  await kgSend(r, "chief-reply"); await kgSend(r, "token-in-output"); await kgSend(r, "chief-status");
+  await kgSend(r, "chief-reply"); await kgSend(r, "recover-failed"); await kgSend(r, "chief-status");
   expect(chatRows(r, "__chat__")).toHaveLength(3);
 }));
 
 test("kind groups K5: a positive, non-numeric or access-listed id falls back to the DM, logged and shown invalid", async () => {
-  for (const bad of ["12345", "abc", String(KG_LISTED), "-0", "-99999999999999999999"]) {
+  for (const bad of ["12345", "abc", String(KG_LISTED), String(KG_REPLY), "-0", "-99999999999999999999"]) {
     await kindGroups({ conf: `TELEGRAM_ALERTS_CHAT_ID=${bad}\n` }, async (r) => {
-      await kgSend(r, "token-in-output");
+      await kgSend(r, "recover-failed");
       expect(chatRows(r, "__chat__"), bad).toHaveLength(1);
-      expect(routeLog(r)[0]).toContain(" operator-fallback:alerts ");
-      const p = Bun.spawn(["bun", CLI, "kind-groups", "--json"], { env: { ...process.env }, stdout: "pipe" });
-      const rows = JSON.parse(await new Response(p.stdout).text());
-      expect(rows.map((x: { group: string }) => x.group)).toEqual(["asks", "alerts", "status"]);
-      expect(rows[0]).toMatchObject({ key: null, state: "fixed", chat: KG_DM });
-      expect(rows[1]).toMatchObject({ key: "TELEGRAM_ALERTS_CHAT_ID", value: bad, state: "invalid", chat: KG_DM });
-      expect(rows[2]).toMatchObject({ state: "unset", chat: KG_DM });
+      expect(routeLog(r)[0]).toContain(" operator-fallback:errors ");
+      const rows = await kgShow();
+      expect(rows.map((x) => x.group)).toEqual(["dm", "needs-you", "errors", "go-grants", "sign-in", "spec-copy", "alerts", "front-desk", "direct-chief", "clippings"]);
+      expect(rows[0]).toMatchObject({ state: "fixed", chat: KG_DM });
+      expect(rows[2]).toMatchObject({ from: "TELEGRAM_ALERTS_CHAT_ID", value: bad, state: "invalid", chat: KG_DM });
+      expect(rows[1]).toMatchObject({ state: "unset", chat: KG_DM });
     });
   }
 });
 
 test("kind groups K6: a line addressed to another chat stays there", () => kindGroups({ conf: KG_BOTH }, async (r) => {
-  await kgSend(r, "token-in-output", "x line", -999);
+  await kgSend(r, "recover-failed", "x line", -999);
   expect(chatRows(r, "group_-999")).toHaveLength(1);
 }));
 
 test("kind groups K7: a salus line never re-routes", () => kindGroups({ conf: KG_BOTH }, async (r) => {
-  await kgSend(r, "token-in-output", "a Salus record leaked");
+  await kgSend(r, "recover-failed", "a Salus record leaked");
   expect(chatRows(r, "__chat__")).toHaveLength(1);
   expect(chatRows(r, `group_${KG_ALERTS}`)).toHaveLength(0);
 }));
@@ -9479,21 +9485,180 @@ test("kind groups K8: owed sends, the ask record and send-file stay in the DM", 
   await queueFile(r, KG_DM, doc);
   expect(chatRows(r, "__chat__").some((x) => x.document_path)).toBe(true);
   expect(chatRows(r, `group_${KG_ALERTS}`)).toHaveLength(0);
+  expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
 }));
 
-test("kind groups K9: a re-routed row carries no chief binding; the DM row keeps it", () => kindGroups({ conf: KG_BOTH }, async (r) => {
-  await kgSend(r, "token-in-output"); await kgSend(r, "chief-reply");
+test("kind groups K9: a re-routed row keeps its chief binding and kind, so a reply in the group knows its chief", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+  await kgSend(r, "recover-failed"); await kgSend(r, "chief-reply");
   const [alert] = chatRows(r, `group_${KG_ALERTS}`);
-  expect(alert).not.toHaveProperty("console");
-  expect(alert).toMatchObject({ fallback_chat: KG_DM, fallback_group: "alerts", fallback_console: NAME });
+  expect(alert).toMatchObject({ console: NAME, kind: "recover-failed" });
+  expect(alert).toMatchObject({ fallback_chat: KG_DM, fallback_group: "errors", fallback_console: NAME });
   expect(chatRows(r, "__chat__")[0].console).toBe(NAME);
 }));
 
 test("kind groups K10: the process environment never sets a group chat", () => kindGroups({ env: { TELEGRAM_ALERTS_CHAT_ID: String(KG_ALERTS) } }, async (r) => {
-  await kgSend(r, "token-in-output");
+  await kgSend(r, "recover-failed");
   expect(chatRows(r, "__chat__")).toHaveLength(1);
   expect(readKindGroupKeys(mkdtempSync(join(tmpdir(), "kg-empty-")))).toEqual({});
-  expect(kindChat("token-in-output", KG_DM, "x", { table: null, access: { allowFrom: [String(KG_DM)] }, keys: {} }).chat).toBe(KG_DM);
+  expect(kindChat("token-in-output", KG_DM, "x", { table: null, access: { allowFrom: [String(KG_DM)] }, routes: { chats: {}, defaultChief: null, problem: null } }).chat).toBe(KG_DM);
+}));
+
+const ROUTE_IDS: Record<string, number> = { "needs-you": -1004001, errors: -1004002, "go-grants": -1004003, "sign-in": -1004004, "spec-copy": -1004005 };
+const ROUTE_KINDS: Record<string, string> = { "needs-you": "merge-blocked", errors: "critic-no-review", "go-grants": "bypass-ask", "sign-in": "auth-expired", "spec-copy": "spec-cc" };
+
+test("routes R1: each group in the config section resolves to its chat, and the section wins over the old keys", () =>
+  kindGroups({ conf: KG_BOTH, groups: { [String(ROUTE_IDS["go-grants"])]: { mode: "reply" } }, config: tgConfig(Object.fromEntries(Object.entries(ROUTE_IDS).map(([g, id]) => [g, { id, state: g === "spec-copy" ? "out" : "reply" }]))) }, async (r) => {
+    for (const [group, kind] of Object.entries(ROUTE_KINDS)) await kgSend(r, kind, `${group} line Do: x`);
+    for (const [group, id] of Object.entries(ROUTE_IDS)) {
+      expect(chatRows(r, `group_${id}`).map((x) => x.text), group).toEqual([`${group} line Do: x`]);
+      expect(chatRows(r, `group_${id}`)[0].fallback_group).toBe(group);
+    }
+    expect(chatRows(r, "__chat__")).toEqual([]);
+    expect(chatRows(r, `group_${KG_ALERTS}`)).toEqual([]);
+    expect(routeLog(r).map((l) => l.split(" ")[3])).toEqual(Object.keys(ROUTE_KINDS).map((g) => `group:${g}`));
+  }));
+
+test("routes R1: an old key fills only the group the section leaves unset, and a string id is read the same as a number", () =>
+  kindGroups({ conf: KG_BOTH, config: tgConfig({ "needs-you": { id: String(ROUTE_IDS["needs-you"]) }, errors: { state: "reply" } }) }, async (r) => {
+    await kgSend(r, "merge-blocked"); await kgSend(r, "recover-failed");
+    expect(chatRows(r, `group_${ROUTE_IDS["needs-you"]}`)).toHaveLength(1);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
+    expect(chatRows(r, `group_${KG_ALERTS}`)).toHaveLength(1);
+    const rows = await kgShow();
+    expect(rows[1]).toMatchObject({ group: "needs-you", from: "config.json", state: "ok" });
+    expect(rows[2]).toMatchObject({ group: "errors", from: "TELEGRAM_ALERTS_CHAT_ID", state: "ok", chat: KG_ALERTS });
+  }));
+
+test("routes R2: a listed chat takes routed lines only when the config and access.json both say reply", async () => {
+  const cases: [string, Record<string, object>, Record<string, object>, boolean][] = [
+    ["config reply + access reply", { errors: { id: KG_REPLY, state: "reply" } }, {}, true],
+    ["config reply + access two-way", { errors: { id: KG_LISTED, state: "reply" } }, {}, false],
+    ["config out + access reply", { errors: { id: KG_REPLY, state: "out" } }, {}, false],
+    ["no config state + access reply", { errors: { id: KG_REPLY } }, {}, false],
+    ["config reply, not listed", { errors: { id: -1004999, state: "reply" } }, {}, true],
+  ];
+  for (const [name, chats, groups, routed] of cases) {
+    await kindGroups({ config: tgConfig(chats), groups }, async (r) => {
+      await kgSend(r, "recover-failed");
+      const id = (chats.errors as { id: number }).id;
+      expect(chatRows(r, `group_${id}`).length, name).toBe(routed ? 1 : 0);
+      expect(chatRows(r, "__chat__").length, name).toBe(routed ? 0 : 1);
+      if (!routed) expect(routeLog(r)[0], name).toContain(" operator-fallback:errors ");
+    });
+  }
+});
+
+test("routes R2: a go-grants chat that is not a listed reply chat falls back to the DM, because nothing there could answer", async () => {
+  for (const groups of [{}, { "-1004003": {} }]) {
+    await kindGroups({ config: tgConfig({ "go-grants": { id: -1004003, state: "reply" } }), groups }, async (r) => {
+      await kgSend(r, "bypass-ask", "A chief asked. Do: reply go 4821");
+      expect(chatRows(r, "group_-1004003")).toHaveLength(0);
+      expect(chatRows(r, "__chat__")).toHaveLength(1);
+      expect(routeLog(r)[0]).toContain(" operator-fallback:go-grants ");
+    });
+  }
+});
+
+test("routes R3: a config.json that cannot be parsed sets no group from any layer, and show names the problem", async () => {
+  for (const bad of ["{not json", JSON.stringify({ telegram: [] }), JSON.stringify({ telegram: { chats: "x" } })]) {
+    await kindGroups({ conf: KG_BOTH, config: bad }, async (r) => {
+      await kgSend(r, "recover-failed"); await kgSend(r, "merge-blocked");
+      expect(chatRows(r, "__chat__"), bad).toHaveLength(2);
+      const p = Bun.spawn(["bun", join(import.meta.dir, "routes.ts"), "show"], { env: { ...process.env }, stdout: "pipe", stderr: "pipe" });
+      expect(await new Response(p.stdout).text(), bad).toContain("problem: config.json");
+    });
+  }
+});
+
+test("routes R3: a missing config.json, or one with no telegram section, still lets the old keys route", async () => {
+  for (const config of [undefined, JSON.stringify({ vm: { mode: "none" } })]) {
+    await kindGroups({ conf: KG_BOTH, config }, async (r) => {
+      await kgSend(r, "recover-failed");
+      expect(chatRows(r, `group_${KG_ALERTS}`), String(config)).toHaveLength(1);
+    });
+  }
+});
+
+test("routes R4: an entry that is not an object, or an id that is not a group id, falls back to the DM", async () => {
+  for (const errors of [-1004002 as unknown, { id: 5 }, { id: "x" }, { id: [1] }]) {
+    await kindGroups({ config: tgConfig({ errors }) }, async (r) => {
+      await kgSend(r, "recover-failed");
+      expect(chatRows(r, "__chat__"), JSON.stringify(errors)).toHaveLength(1);
+      expect(routeLog(r)[0]).toContain(" operator-fallback:errors ");
+    });
+  }
+});
+
+test("routes R5: kind-groups and routes.ts show print the same rows, with the two-way chats and the default chief", () =>
+  kindGroups({ config: tgConfig({ "front-desk": { id: KG_LISTED, profile: "front-desk" }, clippings: { id: -1004010, profile: "clip" } }) }, async () => {
+    const rows = await kgShow();
+    const p = Bun.spawn(["bun", join(import.meta.dir, "routes.ts"), "show", "--json"], { env: { ...process.env }, stdout: "pipe" });
+    expect(JSON.parse(await new Response(p.stdout).text())).toEqual(rows);
+    expect(rows.find((x) => x.group === "front-desk")).toMatchObject({ state: "ok", chat: KG_LISTED, profile: "front-desk" });
+    expect(rows.find((x) => x.group === "clippings")).toMatchObject({ state: "unlisted", chat: -1004010 });
+    expect(rows.find((x) => x.group === "direct-chief")).toMatchObject({ state: "unset", chat: null });
+    const t = Bun.spawn(["bun", CLI, "kind-groups"], { env: { ...process.env }, stdout: "pipe" });
+    const text = await new Response(t.stdout).text();
+    expect(text).toContain("needs-you chat=7 state=unset (its lines go to the DM)");
+    expect(text).toContain("default_chief=chief:himmel");
+  }));
+
+test("alerts copy C1: an escalate line with a class row addressed to the DM is copied to the alerts spool after its own send", () =>
+  kindGroups({ conf: KG_BOTH }, async (r) => {
+    await kgSend(r, "recover-failed", "Reboot recovery failed. Blocks: x. Do: y");
+    await kgSend(r, "merge-blocked", "Merge refused. Blocks: x. Do: y");
+    expect(spool(r).map((x) => [x.kind, x.text])).toEqual([["recover-failed", "Reboot recovery failed. Blocks: x. Do: y"], ["merge-blocked", "Merge refused. Blocks: x. Do: y"]]);
+    expect(chatRows(r, `group_${KG_ALERTS}`)).toHaveLength(1);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(1);
+  }));
+
+test("alerts copy C1: a DM-bound line with no group set is copied too", () => kindGroups({}, async (r) => {
+  await kgSend(r, "token-in-output", "A credential leaked. Do: rotate it");
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+  expect(spool(r).map((x) => x.kind)).toEqual(["token-in-output"]);
+}));
+
+test("alerts copy C2: a chief reply, a line to another chat, a salus line, an unclassified line, a silent kind, an owed send and a file are never copied", () =>
+  kindGroups({ conf: KG_BOTH }, async (r) => {
+    await kgSend(r, "chief-reply", "Needs you: pick one");
+    await kgSend(r, "recover-failed", "x line", -999);
+    await kgSend(r, "recover-failed", "a Salus record failed");
+    await kgSend(r, "no-such-kind", "unclassified line");
+    await routeReply(r, KG_DM, "unkinded line", { consoleName: NAME, dest: "operator" });
+    await kgSend(r, "worker-silent", "silent line");
+    await routeReply(r, KG_DM, "status owed", { kind: "chief-status", consoleName: NAME, dest: "operator", owedIdentity: "doc k" });
+    const doc = join(r, "note.txt"); writeFileSync(doc, "hello\n");
+    await queueFile(r, KG_DM, doc);
+    expect(spool(r)).toEqual([]);
+    expect(chatRows(r, "group_-999")).toHaveLength(1);
+  }));
+
+test("alerts copy C2: a salus word in the raw text blocks the copy even when the routed text drops it", async () => {
+  const table = await loadClassTable();
+  const r = root();
+  expect(await copyToAlerts(r, "recover-failed", KG_DM, "routed text", { table, access: { allowFrom: [String(KG_DM)] } }, "raw SALUS text\nrouted text")).toBe(false);
+  expect(await copyToAlerts(r, "monitor-chat-down", KG_DM, "down", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(false);
+  expect(await copyToAlerts(r, "recover-failed", KG_DM, "copied", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(true);
+  expect(await copyToAlerts(r, "bypass-ask", KG_DM, "reply go 4821 to launch it", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(false);
+  expect(await copyToAlerts(r, "auth-expired", KG_DM, "sign in", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(false);
+  const bare = { cap: 400, rows: [{ kind: "x-go", class: "escalate" as const, group: "go-grants" }, { kind: "x-sign", class: "escalate" as const, group: "sign-in" }, { kind: "x-err", class: "escalate" as const, group: "errors" }] };
+  const open = { table: bare, access: { allowFrom: [String(KG_DM)] } };
+  expect(await copyToAlerts(r, "x-go", KG_DM, "any text", open)).toBe(false);
+  expect(await copyToAlerts(r, "x-sign", KG_DM, "any text", open)).toBe(false);
+  expect(await copyToAlerts(r, "x-err", KG_DM, "any text", open)).toBe(true);
+  expect(spool(r).map((x) => x.text)).toEqual(["copied", "any text"]);
+});
+
+test("alerts copy C3: a copy that cannot be written never stops or changes the main send", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+  mkdirSync(r, { recursive: true });
+  writeFileSync(join(r, "monitor"), "not a directory");
+  const spy = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const out = await kgSend(r, "recover-failed", "Reboot recovery failed. Do: y");
+    expect(out.cls).toBe("escalate");
+  } finally { spy.mockRestore(); }
+  expect(chatRows(r, `group_${KG_ALERTS}`).map((x) => x.text)).toEqual(["Reboot recovery failed. Do: y"]);
+  expect(routeLog(r)[0]).toContain(" group:errors ");
 }));
 
 const LINT_REFUSAL = "reads bytes the signer's trace lint refuses";

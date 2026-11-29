@@ -81,11 +81,11 @@ printf '#!/usr/bin/env bash\necho "#5 [DEMO-1] stub pr (feat/x)"\n' > "$tmp/fact
 export HANDOFF_FACTS_BANK="$tmp/facts-bank.sh" HANDOFF_FACTS_PRS="$tmp/facts-prs.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/must-resume-rows.sh"
 mkdir -p "$tmp/no-mirror"
-export CHIEF_MUST_RESUME_ROWS="$tmp/must-resume-rows.sh" NEXT_DISPATCH_MIRROR="$tmp/no-mirror"
+export CHIEF_MUST_RESUME_ROWS="$tmp/must-resume-rows.sh" NEXT_DISPATCH_MIRROR="$tmp/no-mirror" HIMMEL_JIRA_MIRROR="$tmp/no-jira-mirror"
 # `next` refuses on an open PR with no live worker or queue hold (orphan-pr-check.sh):
 # an empty PR list for the whole suite keeps every case off the real gh; the orph8501 case sets its own.
 printf '[]\n' > "$tmp/orphan-prs-none.json"
-export ORPHAN_PR_CHECK_PRS="$tmp/orphan-prs-none.json" TICKET_STATUS_STATE_DIR="$tmp/ticket-status-state"
+export ORPHAN_PR_CHECK_PRS="$tmp/orphan-prs-none.json" CHIEF_DUTY_SWEEP_PRS="$tmp/orphan-prs-none.json" TICKET_STATUS_STATE_DIR="$tmp/ticket-status-state"
 printf '#!/usr/bin/env bash\necho "# open-notes: complete n=0 unverified=0 merge_hidden=0 mirror_cursor_age_min=0"\n' > "$tmp/open-notes-none.sh"
 export HIMMEL_TEST_FIXTURE=1 CHIEF_OPEN_NOTES="$tmp/open-notes-none.sh"
 # `next` pre-computes ACTION ZERO through action-zero.sh. A stub keeps every case
@@ -3622,8 +3622,8 @@ mkdir -p "$root/tester/f2x9846/specs/decisions"
 printf 'OPERATOR words of 901.\n' > "$root/tester/f2x9846/specs/decisions/verbatim-decision-901-x.txt"
 bash "$rif" record --bucket "$root/tester/f2x9846" --id 901 --status in-force --date "$today" --line 'alpha in force' --path specs/decisions/verbatim-decision-901-x.txt >/dev/null
 run91 f2x9846
-check "9846 F2 current behaviour: a raw OPERATOR line inside the index paragraph absorbs the rows below it, and the ledger still indexes 901" \
-    "$(body9846 f2x9846 | grep -c '^OPERATOR 11-12 ZQ.* / 777 2026-11-01 a row whose id the ledger lacks')/$(body9846 f2x9846 | grep -c '^777 ')/$(body9846 f2x9846 | grep -cxF "901 $today alpha in force (verbatim 901-x)")" "1/0/1"
+check "11657 8b a raw OPERATOR line inside the index paragraph absorbs no row below it, the unledgered 777 row is kept after the new index, and the ledger still indexes 901" \
+    "$(body9846 f2x9846 | grep -c '^OPERATOR 11-12 ZQ.* / 777 ')/$(body9846 f2x9846 | grep -cxF 'Other verbatim paths 777 2026-11-01 a row whose id the ledger lacks (verbatim 777-x)')/$(body9846 f2x9846 | grep -cxF "901 $today alpha in force (verbatim 901-x)")" "0/1/1"
 if [ "$HOST_MODES_STICK" -eq 1 ]; then
     mk91 rc2x9846 "(46) other ruling" "-" "$dir9846"
     mkdir -p "$root/tester/rc2x9846/specs/decisions"
@@ -3651,6 +3651,57 @@ check "9846 the ruling numbered 901 itself leaves" "$(printf '%s\n' "$d9846c" | 
 check "9846 the read-all-companions duty stays with the unnumbered ruling" "$(printf '%s\n' "$d9846c" | grep '^Full original text' | grep -c 'READ ALL OF those files')" "1"
 run91 noledger9846
 check "9846 with no ledger the block is carried as today" "$(sed -n '/^## Current direction$/,/^## [^C]/p' "$root/tester/noledger9846/DEMO-nextleg-${today}C-chief.md" | grep -cxF -e 'OPERATOR 11-11 ZA (BINDING, decision 902): bravo, the full text of 902.' -e 'OPERATOR 11-10 YZ (BINDING, decision 904): charlie, the full text of 904.')" "2"
+
+mk91 rep8b "(46) other ruling" "-" "$dir9846"
+mkdir -p "$root/tester/rep8b/specs/decisions"
+printf 'OPERATOR words of 901.\n' > "$root/tester/rep8b/specs/decisions/verbatim-decision-901-x.txt"
+printf 'OPERATOR words of 950, filed and never recorded.\n' > "$root/tester/rep8b/specs/decisions/verbatim-decision-950-x.txt"
+bash "$rif" record --bucket "$root/tester/rep8b" --id 901 --status in-force --date "$today" --line 'alpha in force' --path specs/decisions/verbatim-decision-901-x.txt >/dev/null
+run91 rep8b
+doc8b="$root/tester/rep8b/DEMO-nextleg-${today}C-chief.md"
+check "11657 8b next on a bucket with an unrecorded fresh decision file exits 0" "$rc91" "0"
+check "11657 8b the report paragraph holds the count and the UNRECORDED line" "$(sed -n '/^Rulings record report: /,/^$/p' "$doc8b")" "Rulings record report: 1 problem (the first 10 lines of \`rulings-in-force.sh report --bucket $root/tester/rep8b\`):
+UNRECORDED 950 specs/decisions/verbatim-decision-950-x.txt"
+check "11657 8b the report paragraph sits just before ## Current direction" "$(awk '/^Rulings record report: /{ f = 1 } f && /^$/ { getline; print; exit }' "$doc8b")" "## Current direction"
+check "11657 8b the report is not inside the direction block" "$(body9846 rep8b | grep -c 'Rulings record report')" "0"
+mk91 rep8c "(46) other ruling" "-" "$dir9846"
+mkdir -p "$root/tester/rep8c/specs/decisions"
+for _n in $(seq 961 972); do printf 'OPERATOR words of %s.\n' "$_n" > "$root/tester/rep8c/specs/decisions/verbatim-decision-$_n-x.txt"; done
+run91 rep8c
+check "11657 8b the report paragraph holds the count and the first 10 problem lines" "$(sed -n '/^Rulings record report: /,/^$/p' "$root/tester/rep8c/DEMO-nextleg-${today}C-chief.md" | sed -n '1s/ (the first.*//p')/$(sed -n '/^Rulings record report: /,/^$/p' "$root/tester/rep8c/DEMO-nextleg-${today}C-chief.md" | grep -c '^UNRECORDED ')" "Rulings record report: 12 problems/10"
+mkdir -p "$root/tester/rep8b2"
+cp "$doc8b" "$root/tester/rep8b2/DEMO-nextleg-${today}B-chief.md"
+cp -R "$root/tester/rep8b/specs" "$root/tester/rep8b2/"
+run91 rep8b2
+check "11657 8b a second handover exits 0" "$rc91" "0"
+check "11657 8b a second handover holds one report paragraph" "$(grep -c '^Rulings record report: ' "$root/tester/rep8b2/DEMO-nextleg-${today}C-chief.md")" "1"
+check "11657 8b next writes no ledger row into the doc" "$(grep -c '^{"id"' "$doc8b")" "0"
+check "11657 8b chief.sh names the ledger file only on the path of its existence test" "$(grep -c 'rulings-in-force\.jsonl' "$C")" "1"
+# shellcheck disable=SC2016
+check "11657 8b chief.sh tests the ledger for existence and reads it only through rulings-in-force.sh" "$(grep -F '$ledger' "$C" | grep -cvF -e 'local ledger=' -e '[ -f "$ledger" ]' -e 'could not render the rulings in force from $ledger')" "0"
+mk91 ck8b "(46) other ruling" "-" "$dir9846"
+mkdir -p "$root/tester/ck8b/specs/decisions" "$tmp/mirror8b"
+printf 'OPERATOR words of 901.\n' > "$root/tester/ck8b/specs/decisions/verbatim-decision-901-x.txt"
+k8b="${_k9846}-9003"
+printf 'OPERATOR words of 960 on %s.\n' "$k8b" > "$root/tester/ck8b/specs/decisions/verbatim-decision-960-x.txt"
+bash "$rif" record --bucket "$root/tester/ck8b" --id 901 --status in-force --date "$today" --line 'alpha in force' --path specs/decisions/verbatim-decision-901-x.txt >/dev/null
+bash "$rif" record --bucket "$root/tester/ck8b" --id 960 --status in-force --date "$today" --line "india placed on $k8b" --path specs/decisions/verbatim-decision-960-x.txt --kind disposition --tickets "$k8b" >/dev/null
+printf -- '---\nkey: "%s"\nstatus: "Done"\nstatusCategory: "Done"\n---\n' "$k8b" > "$tmp/mirror8b/$k8b.md"
+HIMMEL_JIRA_MIRROR="$tmp/mirror8b"; run91 ck8b; HIMMEL_JIRA_MIRROR="$tmp/no-jira-mirror"
+check "11657 8b next writes closed-keys.txt from the Jira mirror before it renders" "$(grep -cxF "$k8b" "$root/tester/ck8b/specs/decisions/closed-keys.txt" 2>/dev/null)" "1"
+check "11657 8b a disposition whose ticket the mirror shows Done leaves the block as done" "$(body9846 ck8b | grep -c '^Rulings in force (1; left out: 1 done, 0 superseded, 0 dispositions (find --ticket),')" "1"
+long8b="signing: $(printf 'the signer rules every open finding past the round cap %.0s' $(seq 1 22))(rulings 1533, 1532, 1531)"
+mk91 fold8b "(46) other ruling" "-" "Rulings in force (3; left out: 0 done, 0 superseded, 0 dispositions (find --ticket), 0 rules older than 7 days or past the line cap (find); year 2026 unless a head shows one):
+Standing rules:
+$long8b
+
+OPERATOR 11-11 ZC (BINDING, decisions 7001, 7002, and 7003): a serial-comma list of three.
+
+$(dirn92 12100)"
+run91 fold8b
+check "11657 8b an oversize direction with no ledger is shortened" "$(body9846 fold8b | grep -c '^Full original text')" "1"
+check "11657 8b compress_direction leaves a long fold line of the earlier index uncut" "$(body9846 fold8b | grep -cxF "$long8b")" "1"
+check "11657 8b compress_direction reads the number after a serial comma" "$(body9846 fold8b | grep -c '^OPERATOR 11-11 ZC, decisions 7001, 7002, 7003: a serial-comma list of three\.$')" "1"
 
 # --- 92: a chief is named *-chief; a live *-console predecessor still resolves
 out92="$(chief new --bucket chief92)"
@@ -4111,6 +4162,20 @@ check "11528 a nudge or a relaunch is not a live-silent worker: next is not refu
 mkq own11528c "$q_new"; printf '%s\n' "$sx_live" '- 10:30 SILENT-ACTED N2 unblocked: another worker' >> "$(sx_doc own11528c)"; run91 own11528c
 check "11528 another worker's act leaves the refusal in place (exit 12)" "$rc91" "12"
 
+ru_notes="$tmp/open-notes-11794.sh"
+printf '#!/usr/bin/env bash\nprintf "NOTE\\tDEMO-9301\\t/x/DEMO-9301-N9-thing-RESUME.md\\t2026-11-20T08:00:00Z\\tstatus=To Do\\torig=-\\n# open-notes: complete n=1 unverified=0 merge_hidden=0 mirror_cursor_age_min=0\\n"\n' > "$ru_notes"
+mkq own11794a "$q_new"; printf '{"workers":[]}\n' > "$root/tester/own11794a/DEMO-nextleg-${today}B-chief.fleet.json"
+CHIEF_OPEN_NOTES="$ru_notes" run91 own11794a
+check "11794 an open RESUME doc with no wake refuses next (exit 13)" "$rc91" "13"
+check "11794 the refusal names the key and the resume doc" "$(printf '%s\n' "$out91" | grep -c 'resume-unowned DEMO-9301 /x/DEMO-9301-N9-thing-RESUME.md ')" "1"
+check "11794 the refusal writes no HANDOFF" "$([ -f "$(ow_handoff own11794a)" ] && echo yes || echo no)" "no"
+printf '%s\n' '- 10:40 pool-disposition: DEMO-9301 hold waits on PR 555 wake=pr:555' >> "$(sx_doc own11794a)"
+CHIEF_OPEN_NOTES="$ru_notes" run91 own11794a
+check "11794 a pool-disposition line outside the Live state leaves the refusal in place (exit 13)" "$rc91" "13"
+awk '{ print } $0 == "decisions: (46) other ruling" { print "pool-disposition: DEMO-9301 hold waits on PR 555 wake=pr:555" }' "$(sx_doc own11794a)" > "$tmp/own11794a.doc" && mv "$tmp/own11794a.doc" "$(sx_doc own11794a)"
+CHIEF_OPEN_NOTES="$ru_notes" run91 own11794a
+check "11794 a Live state pool-disposition wake for the key lets next through" "$rc91" "0"
+
 sr_template="$fixture_repo/docs/handover/standing-rules-template.md"
 sr_file="$root/tester/seedrules/specs/standing-rules.md"
 sr_docA="$root/tester/seedrules/DEMO-nextleg-${today}A-chief.md"
@@ -4249,7 +4314,8 @@ mk10877 m10877
 B10877="$root/tester/m10877dst/DEMO-nextleg-${today}B-chief.md"
 rc10877=0
 printf '#!/usr/bin/%s\nprintf "NOTE\\tDEMO-9\\t%s\\t2026-11-26T00:00:00Z\\tstatus=To Do\\torig=-\\n"\necho "# open-notes: complete n=1 unverified=0 merge_hidden=0 mirror_cursor_age_min=0"\n' env "$W10877/DEMO-9-N9-worker-RESUME.md" > "$tmp/notes10877.sh"
-CHIEF_OPEN_NOTES="$tmp/notes10877.sh" HANDOFF_FACTS_PRS="$tmp/prs10877.sh" chief next --bucket m10877dst --doc "$A10877" >"$tmp/m10877.out" 2>"$tmp/m10877.err" || rc10877=$?
+printf '[{"number":77,"headRefName":"fix/demo-9-thing","headRefOid":"%040d","isDraft":false,"isCrossRepository":false,"baseRefName":"main"},{"number":78,"headRefName":"fix/demo-1-thing","headRefOid":"%040d","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' 7 8 > "$tmp/prs10877.json"
+CHIEF_DUTY_SWEEP_PRS="$tmp/prs10877.json" CHIEF_OPEN_NOTES="$tmp/notes10877.sh" HANDOFF_FACTS_PRS="$tmp/prs10877.sh" chief next --bucket m10877dst --doc "$A10877" >"$tmp/m10877.out" 2>"$tmp/m10877.err" || rc10877=$?
 check "10877 next with 2 of 7 workers on the line exits 0" "$rc10877" "0"
 live10877="$(awk '$0 == "## Live state" { f = 1; next } f && /^## / { exit } f' "$B10877" 2>/dev/null)"
 for i in 1 2 3 4 5 6 7; do

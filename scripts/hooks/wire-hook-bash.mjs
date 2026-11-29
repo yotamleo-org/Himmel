@@ -147,6 +147,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'guard-relay-writes.sh',
   // The file-tool twin of the Bash entry above (bus store guard).
   'guard-bus-store.sh',
+  'guard-decision-number.sh',
   // The single-writer barrier's write hook. LAST in this chain, because it
   // publishes a row: the chain's first deny short-circuits, so an earlier deny
   // leaves no row.

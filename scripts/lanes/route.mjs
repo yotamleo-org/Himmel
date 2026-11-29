@@ -6,7 +6,8 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCtx, loadRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
@@ -349,7 +350,11 @@ function findRuling(id, bucket, deps) {
 
 function openPointer(ask, deps) {
   const { authority, pointer } = ask.step;
-  if (authority === 'evidence') return openEvidence(ask, pointer, deps);
+  if (authority === 'evidence') {
+    if (deps.ledgerUnreadable) return { open: false, why: 'the route ledger cannot be read, so a used pointer cannot be ruled out' };
+    if (deps.pointerUsed?.(authority, pointer)) return { open: false, why: 'the pointer was already used by another launch' };
+    return openEvidence(ask, pointer, deps);
+  }
   if (authority === 'chief-ruling') return { open: false, recorded: findRuling(pointer, ask.ruling_bucket, deps) };
   return { open: false };
 }
@@ -409,7 +414,7 @@ export function parseFrontmatter(path) {
   return out;
 }
 
-const BOOLEAN_FLAGS = new Set(['no-lanes', 'helper', 'bypass', 'api', 'lint']);
+const BOOLEAN_FLAGS = new Set(['no-lanes', 'helper', 'bypass', 'api', 'lint', 'record']);
 
 export function parseArgs(argv) {
   const pos = [];
@@ -500,17 +505,102 @@ function outcome(table, snapshot, ask, given) {
 const print = (value) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 const fail = (message) => process.stderr.write(`route: ${message}\n`);
 
-function verifyBrief(table, flags) {
+export function ledgerPath(env = process.env) {
+  if (present(env.HIMMEL_ROUTE_LEDGER)) return env.HIMMEL_ROUTE_LEDGER;
+  const store = present(env.HIMMEL_USAGE_STORE) ? env.HIMMEL_USAGE_STORE : join(env.HOME || homedir(), '.himmel', 'state', 'usage');
+  return join(store, 'route-ledger.jsonl');
+}
+
+function parseRow(line) {
+  let row = null;
+  try { row = JSON.parse(line); } catch { return null; }
+  return row && typeof row === 'object' && !Array.isArray(row) ? row : null;
+}
+
+export function readLedger(path) {
+  let text;
+  try { text = readFileSync(path, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT') return [];
+    throw e;
+  }
+  const rows = [];
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    const row = parseRow(line);
+    if (row) rows.push(row);
+  }
+  return rows;
+}
+
+const sameRow = (a, b) => a.event === b.event && a.key === b.key && (a.route_id ?? a.refusal) === (b.route_id ?? b.refusal);
+
+export function appendLedger(path, rows) {
+  const seen = readLedger(path);
+  const fresh = [];
+  for (const row of rows) {
+    if (row.key && [...seen, ...fresh].some((r) => sameRow(r, row))) continue;
+    fresh.push(row);
+  }
+  if (!fresh.length) return 0;
+  mkdirSync(dirname(path), { recursive: true });
+  appendFileSync(path, fresh.map((r) => `${JSON.stringify(r)}\n`).join(''));
+  return fresh.length;
+}
+
+export function pointerUsed(rows, authority, pointer, key) {
+  return rows.some((r) => r.event === 'step' && r.authority === authority && r.pointer === short(pointer) && (r.key ?? '') !== short(key));
+}
+
+const ASKED_FIELDS = [['kind', 'kind'], ['ticket', 'ticket'], ['leg', 'leg'], ['repo', 'repo'], ['phase', 'phase'], ['delta_class', 'delta_class'], ['head', 'head'], ['caller_model', 'model'], ['caller_effort', 'effort'], ['named_lane', 'lane'], ['agent_type', 'agent_type']];
+const short = (v) => String(v).slice(0, 200);
+
+function askedOf(ask) {
+  const asked = {};
+  for (const [from, to] of ASKED_FIELDS) if (present(ask[from])) asked[to] = short(ask[from]);
+  if (ask.estimate) asked.estimate = 'recorded';
+  return asked;
+}
+
+function stepPointer(step) {
+  if (step.authority !== 'tier-line') return short(step.pointer ?? '');
+  return String(step.pointer ?? '').match(/^([a-z-]+):/)?.[1] ?? '';
+}
+
+function ledgerRows(table, ask, route, differences, who, record) {
+  const head = { table_version: table.version, asked: askedOf(ask), time: new Date().toISOString() };
+  for (const k of ['session', 'tool_use_id']) if (present(who[k])) head[k] = short(who[k]);
+  head.key = short(who.key ?? '');
+  if (route.refusal) return [{ event: 'refusal', refusal: route.refusal, rule: route.rule, ...head }];
+  const id = { route_id: route.route_id, rule: route.rule };
+  if (differences.length) return [{ event: 'refusal', refusal: 'mismatch', differs: differences.map((d) => d.field), ...id, ...head }];
+  const chosen = {};
+  if (present(route.model ?? route.alias)) chosen.model = short(route.model ?? route.alias);
+  if (present(route.effort)) chosen.effort = short(route.effort);
+  const rows = [];
+  if (record) rows.push({ event: 'ask', ...id, ...chosen, ...head });
+  if (ask.step?.authority) rows.push({ event: 'step', ...id, ...chosen, authority: short(ask.step.authority), pointer: stepPointer(ask.step), ...head });
+  return rows;
+}
+
+function writeLedger(path, rows) {
+  try {
+    appendLedger(path, rows);
+  } catch (e) {
+    fail(`ledger not written at ${path}: ${e.message}`);
+  }
+}
+
+function verifyBrief(table, flags, deps) {
   const brief = parseBrief(flags.brief);
   const stepped = brief.step?.rung === '+1';
   const ask = askFromFlags({ ...flags, lane: undefined, files: undefined, estimate: undefined, step: undefined, authority: undefined, 'caller-model': stepped ? undefined : flags.model, 'caller-effort': stepped ? undefined : flags.effort });
   if (brief.files.length) ask.files = brief.files;
   if (brief.estimate !== undefined) ask.estimate = brief.estimate;
   if (brief.step) ask.step = brief.step;
-  return outcome(table, collect(ask, { lanes: true }), ask, { kind: brief.kind, model: flags.model, effort: flags.effort, lane: flags.lane });
+  return { ask, result: outcome(table, collect(ask, { lanes: true, deps }), ask, { kind: brief.kind, model: flags.model, effort: flags.effort, lane: flags.lane }) };
 }
 
-function verifyHelper(table, flags) {
+function verifyHelper(table, flags, deps) {
   const parsed = parseRouteLine(flags['route-line']);
   const kind = parsed?.kind ?? (flags['agent-type'] ? own(table.agent_types, flags['agent-type']) : null);
   if (!kind) return null;
@@ -519,7 +609,7 @@ function verifyHelper(table, flags) {
   if (flags['session-trust']) ask.session_trust = flags['session-trust'];
   if (flags.class) ask.class = flags.class;
   if (flags['agent-type']) ask.agent_type = flags['agent-type'];
-  return outcome(table, collect(ask, { lanes: false }), ask, { model: flags.model, effort: flags.effort });
+  return { ask, result: outcome(table, collect(ask, { lanes: false, deps }), ask, { model: flags.model, effort: flags.effort }) };
 }
 
 export function lintInputs() {
@@ -649,20 +739,30 @@ export function main(argv) {
   const [command, argument] = pos;
   try {
     const table = loadTable(flags.table ?? TABLE_PATH);
+    const path = ledgerPath();
+    const toolUse = present(flags['tool-use-id']) ? flags['tool-use-id'] : '';
+    const who = { session: flags.session, tool_use_id: toolUse, key: toolUse || (present(flags.brief) ? flags.brief : '') };
+    let used = [];
+    let ledgerUnreadable = false;
+    try { used = readLedger(path); } catch (e) { ledgerUnreadable = true; fail(`ledger not read at ${path}: ${e.message}`); }
+    const deps = { ledgerUnreadable, pointerUsed: (authority, pointer) => pointerUsed(used, authority, pointer, who.key) };
     switch (command) {
       case 'ask': {
         if (!flags.kind) { fail('ask needs --kind'); return 2; }
         const ask = askFromFlags(flags);
-        const answer = decide(table, collect(ask, { lanes: !flags['no-lanes'] }), ask);
+        const answer = decide(table, collect(ask, { lanes: !flags['no-lanes'], deps }), ask);
         print(answer);
+        writeLedger(path, ledgerRows(table, ask, answer, [], who, Boolean(flags.record)));
         return answer.refusal ? 3 : 0;
       }
       case 'verify': {
-        let result;
-        if (flags.helper) result = verifyHelper(table, flags);
-        else if (flags.brief && flags.kind) result = verifyBrief(table, flags);
-        if (!result) { fail('verify needs --helper with a ROUTE line or an agent type, or --brief with --kind'); return 2; }
+        let done;
+        if (flags.helper) done = verifyHelper(table, flags, deps);
+        else if (flags.brief && flags.kind) done = verifyBrief(table, flags, deps);
+        if (!done) { fail('verify needs --helper with a ROUTE line or an agent type, or --brief with --kind'); return 2; }
+        const { result, ask } = done;
         print(result);
+        writeLedger(path, ledgerRows(table, ask, result.route, result.differences.filter((d) => d.field !== 'refusal'), who, true));
         for (const d of result.differences) fail(`${d.field}: the route says ${JSON.stringify(d.route)}, the launch has ${JSON.stringify(d.given)}`);
         return result.ok ? 0 : 1;
       }
@@ -679,6 +779,10 @@ export function main(argv) {
       }
       case 'record': {
         if (!flags.bypass) { fail('record needs --bypass'); return 2; }
+        const row = { event: 'bypass', table_version: table.version, asked: askedOf({ kind: flags.kind }), time: new Date().toISOString(), key: short(who.key) };
+        if (present(flags.caller)) row.caller = short(flags.caller);
+        for (const k of ['session', 'tool_use_id']) if (present(who[k])) row[k] = short(who[k]);
+        writeLedger(path, [row]);
         return 0;
       }
       case 'explain': {

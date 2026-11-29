@@ -87,7 +87,8 @@ mkdir -p "$W/ghcfg" "$W/xdg/config" "$W/xdg/data" "$W/xdg/cache" "$W/himmelcfg" 
 export GHLOG="$W/gh.log" HOME="$W/home" PATH="$W/bin:$PATH" GH_CONFIG_DIR="$W/ghcfg" HIMMEL_SECRETS_KEYRING=off \
     XDG_CONFIG_HOME="$W/xdg/config" XDG_DATA_HOME="$W/xdg/data" XDG_CACHE_HOME="$W/xdg/cache" HIMMEL_CONFIG_DIR="$W/himmelcfg"
 # only fixture tokens may be visible: the ambient token, the keyring and a systemd credential dir are all closed
-unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 himmel_github_token_vm CREDENTIALS_DIRECTORY
+unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 himmel_github_token_vm CREDENTIALS_DIRECTORY \
+    WALLET_LOCKED WALLET_BUS_LOG WALLET_TOK_vm2 WALLET_TOK_vm GH_READ_ENV_KEYRING
 # control: a forced mismatch must print the token shortened, never whole (a passing run never reaches redact otherwise)
 redaction_probe="$( (check "redaction probe" "$READTOK" "not-the-token") 2>&1)"
 has "A0 a failing assertion prints a token shortened" "<ghp…(" "$redaction_probe"
@@ -784,6 +785,149 @@ printf 'touch "%s/g0marker"\n' "$W" > "$W/g0evil.sh"
 rm -f "$W/g0marker"
 _GHR_LOAD_DOTENV="$W/g0evil.sh" run_gh_read "$W/g0root" pr view 12
 check "G0 the environment never chooses the file gh-read.sh sources (_GHR_LOAD_DOTENV is ignored)" "" "$(ls "$W/g0marker" 2>/dev/null)"
+
+mkdir -p "$W/wallet" "$W/wallet-root"
+git init -q "$W/wallet-root" || fail "PH0 the wallet root is a git checkout"
+cat > "$W/wallet/busctl" <<'STUB'
+#!/usr/bin/env bash
+printf 'busctl %s\n' "$*" >> "$WALLET_LOG"
+[ -z "${WALLET_BUS_LOG:-}" ] || printf '%s\n' "${DBUS_SESSION_BUS_ADDRESS-unset}" >> "$WALLET_BUS_LOG"
+if [ "${WALLET_LOCKED:-}" = 1 ]; then echo "b true"; else echo "b false"; fi
+STUB
+cat > "$W/wallet/secret-tool" <<'STUB'
+#!/usr/bin/env bash
+printf 'secret-tool %s\n' "$*" >> "$WALLET_LOG"
+[ -z "${WALLET_BUS_LOG:-}" ] || printf '%s\n' "${DBUS_SESSION_BUS_ADDRESS-unset}" >> "$WALLET_BUS_LOG"
+v=""
+case "$*" in
+    "lookup service himmel key himmel_github_token_vm2 scope user") v="${WALLET_TOK_vm2:-}" ;;
+    "lookup service himmel key himmel_github_token_vm scope user") v="${WALLET_TOK_vm:-}" ;;
+esac
+[ -n "$v" ] || exit 1
+printf '%s' "$v"
+STUB
+cat > "$W/wallet/gh" <<STUB
+#!/usr/bin/env bash
+compgen -e >> "$W/wallet/gh.env"
+for n in \$(compgen -e); do
+    case "\$n" in GH_TOKEN|WALLET_TOK_vm2|WALLET_TOK_vm) continue ;; esac
+    case "\${!n}" in *"$READTOK"*|*"$READTOK2"*) printf '%s\n' "\$n" >> "$W/wallet/gh.leak" ;; esac
+done
+echo checked >> "$W/wallet/gh.checked"
+exec "$W/bin/gh" "\$@"
+STUB
+chmod +x "$W/wallet/busctl" "$W/wallet/secret-tool" "$W/wallet/gh"
+WGHLOG="$W/wallet-gh.log"
+in_wallet() {
+    : > "$W/wallet.log"; : > "$WGHLOG"; : > "$W/wallet/gh.env"; : > "$W/wallet/gh.leak"; : > "$W/wallet/gh.checked"; : > "$W/bus.log"
+    GHLOG="$WGHLOG" WALLET_LOG="$W/wallet.log" DBUS_SESSION_BUS_ADDRESS="unix:path=$W/no-bus" \
+        GH_READ_ENV_ROOT="$W/wallet-root" GH_READ_ENV_KEYRING=on PATH="$W/wallet:$PATH" "$@" >"$W/out" 2>"$W/err"
+    WRC=$?
+}
+run_wallet() { in_wallet bash "$HELPER" "$@"; }
+wstarts() { printf '%s %s %s' "$(grep -c . "$W/wallet.log")" "$(grep -c '^busctl ' "$W/wallet.log")" "$(grep -c '^secret-tool ' "$W/wallet.log")"; }
+wglog() { tr '\n' '|' < "$WGHLOG" | sed 's/|$//'; }
+MAIN_MISSING="gh-read: read token missing or unreadable; using the main token for reads"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 run_wallet run view 5
+check "PH1 first token usable: 3 wallet starts (lines, busctl, secret-tool)" "3 1 2" "$(wstarts)"
+check "PH1a the read used the first token" "tok=$READTOK argv=run view 5" "$(wglog)"
+has "PH12 the gh child gets GH_TOKEN" "GH_TOKEN" "$(cat "$W/wallet/gh.env")"
+lacks "PH12a the gh child's environment names no read-token variable" "himmel_github_token_" "$(cat "$W/wallet/gh.env")"
+check "PH12b no file under the fixture root and no stderr holds a fixture token" "" \
+    "$(grep -rlF -e "$READTOK" -e "$READTOK2" "$W/wallet-root" "$W/err")"
+check "PH12c neither wallet.log nor an argv= field holds a fixture token" "" \
+    "$(sed 's/^tok=[^ ]* //' "$WGHLOG" | cat "$W/wallet.log" - | grep -F -e "$READTOK" -e "$READTOK2")"
+check "PH12d the gh child's environment holds no fixture token value but GH_TOKEN and the stub wallet's own inputs; the stub checked its one call" "0 1" \
+    "$(grep -c . "$W/wallet/gh.leak") $(grep -c . "$W/wallet/gh.checked")"
+
+WALLET_TOK_vm2="" WALLET_TOK_vm=$READTOK2 run_wallet run view 5
+check "PH2 first missing: the read used the second token" "tok=$READTOK2 argv=run view 5" "$(wglog)"
+check "PH2a first missing: stderr as on main (empty), rc 0" "|0" "$(cat "$W/err")|$WRC"
+
+WALLET_TOK_vm2="ghp_bad token" WALLET_TOK_vm=$READTOK2 run_wallet run view 5
+check "PH3 first malformed: the read used the second token" "tok=$READTOK2 argv=run view 5" "$(wglog)"
+check "PH3a first malformed: stderr as on main (empty), rc 0" "|0" "$(cat "$W/err")|$WRC"
+
+GH_STUB_READFAIL=auth WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK run_wallet run view 5
+check "PH4 one token under both names, refused: one read-token attempt, then main" "tok=$READTOK argv=run view 5|tok=main argv=run view 5" "$(wglog)"
+check "PH4a stderr as on main, rc 0" "gh-read: read token refused; using the main token for reads|0" "$(cat "$W/err")|$WRC"
+
+qrows read:100:600 main:4000:600
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 run_wallet run view 5
+check "PH5 first token under the floor: the read used the second token" "tok=$READTOK2 argv=run view 5" "$(wglog)"
+check "PH5a stderr as on main (empty), rc 0" "|0" "$(cat "$W/err")|$WRC"
+rm -f "$W/quota/quota.tsv"
+
+GH_STUB_READFAIL=auth WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 run_wallet run view 5
+check "PH6 first refused: the read rode the second token" "tok=$READTOK argv=run view 5|tok=$READTOK2 argv=run view 5" "$(wglog)"
+check "PH6a first refused: 6 wallet starts (lines, busctl, secret-tool)" "6 2 4" "$(wstarts)"
+check "PH6b stderr as on main (empty), rc 0" "|0" "$(cat "$W/err")|$WRC"
+check "PH6c with both tokens loaded, neither gh child's environment holds a fixture token value but GH_TOKEN and the stub wallet's own inputs; the stub checked both calls" "0 2" \
+    "$(grep -c . "$W/wallet/gh.leak") $(grep -c . "$W/wallet/gh.checked")"
+
+qrows read:100:600 read2:100:600 main:4000:600
+GH_READ_NO_MAIN_FALLBACK=1 WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 run_wallet run view 5
+check "PH7 both read tokens under the floor, no-fallback: no gh call, exit 75" "|75" "$(wglog)|$WRC"
+has "PH7a the QUOTA-PAUSE line names the first read token, as on main" "QUOTA-PAUSE github core token=read remaining=100 floor=500" "$(cat "$W/err")"
+check "PH7b one stderr line, as on main" "1" "$(grep -c . "$W/err")"
+rm -f "$W/quota/quota.tsv"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 run_wallet pr comment 12 --body x
+check "PH8 a write shape as a program: no wallet start, the main token" "0|tok=main argv=pr comment 12 --body x" "$(grep -c . "$W/wallet.log")|$(wglog)"
+
+WALLET_TOK_vm2="" WALLET_TOK_vm="" run_wallet run view 5
+check "PH9 both missing: the main token" "tok=main argv=run view 5" "$(wglog)"
+check "PH9a both missing: the warning once, stderr as on main, rc 0" "$MAIN_MISSING|0" "$(cat "$W/err")|$WRC"
+
+WALLET_TOK_vm2="ghp_bad token" WALLET_TOK_vm="ghp_bad token" run_wallet run view 5
+check "PH10 both malformed: the main token" "tok=main argv=run view 5" "$(wglog)"
+check "PH10a both malformed: the warning once, stderr as on main, rc 0" "gh-read: read token malformed; using the main token for reads|0" "$(cat "$W/err")|$WRC"
+
+WALLET_LOCKED=1 WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 run_wallet run view 5
+check "PH11 locked wallet: the main token" "tok=main argv=run view 5" "$(wglog)"
+check "PH11a locked wallet: stderr as on main, rc 0" "$MAIN_MISSING|0" "$(cat "$W/err")|$WRC"
+check "PH11b locked wallet: busctl lines only, 2 of them (one per load: the first name, then the second)" "0 2" \
+    "$(grep -vc '^busctl ' "$W/wallet.log") $(grep -c '^busctl ' "$W/wallet.log")"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -c '. "$1"; gh_read_init; printf "%s %s" "${_GHR_TOK:+set}" "${_GHR_TOK2:+set}"' _ "$HELPER"
+check "PH13 sourced gh_read_init: both tokens set, 5 wallet starts, as on main" "set set|5 1 4" "$(cat "$W/out")|$(wstarts)"
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -c '. "$1"; gh_read run view 5' _ "$HELPER"
+check "PH13b sourced gh_read: the first token, 5 wallet starts, as on main" "tok=$READTOK argv=run view 5|5 1 4" "$(wglog)|$(wstarts)"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -c '. "$1"
+    declare -F _ghr_load_first >/dev/null && printf "defined " || printf "undefined "
+    _ghr_load_first; _ghr_load
+    printf "%s %s %s " "${_GHR_TOK2:+set}" "$_GHR_LOADED" "$(grep -c . "$WALLET_LOG")"
+    _ghr_load
+    grep -c . "$WALLET_LOG"' _ "$HELPER"
+check "PH14 half then whole: defined, second token set, state 2, 6 starts, a second _ghr_load adds none" "defined set 2 6 6" "$(cat "$W/out")"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet env DBUS_SESSION_BUS_ADDRESS="unix:path=$W/live-bus" \
+    WALLET_BUS_LOG="$W/bus.log" bash "$HELPER" run view 5
+check "PH15 a fixture root with the keyring on: all 3 stub wallet starts saw the dead bus under the root, never the caller's bus" \
+    "3 unix:path=$W/wallet-root/no-bus" "$(grep -c . "$W/bus.log") $(sort -u "$W/bus.log" | tr '\n' ' ' | sed 's/ $//')"
+
+WALLET_TOK_vm2="" WALLET_TOK_vm=$READTOK2 in_wallet bash -c '. "$1"; _ghr_load_first; _ghr_load; printf "%s [%s]" "${_GHR_TOK:+set}" "$_GHR_WHY"' _ "$HELPER"
+check "PH16 first missing, second usable: once the load finishes no stale reason is left" "set []" "$(cat "$W/out")"
+
+WALLET_TOK_vm2="ghp_bad token" WALLET_TOK_vm="" run_wallet run view 5
+check "PH17 first malformed, second missing: the main token" "tok=main argv=run view 5" "$(wglog)"
+check "PH17a first malformed, second missing: the warning says malformed, once, rc 0" \
+    "gh-read: read token malformed; using the main token for reads|0" "$(cat "$W/err")|$WRC"
+
+mkdir -p "$W/copy/scripts/lib"
+for f in gh-read.sh timeout-bin.sh load-dotenv.sh himmel-secrets gh-quota.sh gh-graphql-budget.sh; do
+    cp -p "$REPO/scripts/lib/$f" "$W/copy/scripts/lib/" || fail "PH18 copy $f"
+done
+printf 'UNRELATED_FIXTURE_KEY=1\n' > "$W/copy/.env"
+: > "$W/wallet.log"; : > "$WGHLOG"
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 GHLOG="$WGHLOG" WALLET_LOG="$W/wallet.log" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=$W/no-bus" GH_READ_ENV_KEYRING=on HIMMEL_SECRETS_KEYRING=off PATH="$W/wallet:$PATH" \
+    env -u GH_READ_ENV_ROOT -u CREDENTIALS_DIRECTORY -u himmel_github_token_vm2 -u himmel_github_token_vm \
+    bash "$W/copy/scripts/lib/gh-read.sh" run view 5 >"$W/out" 2>"$W/err"
+check "PH18 no fixture root, GH_READ_ENV_KEYRING=on, the keyring off: 0 wallet starts, the main token" \
+    "0|tok=main argv=run view 5" "$(grep -c . "$W/wallet.log")|$(wglog)"
 
 printf '%s fail\n' "$fails"
 [ "$fails" -eq 0 ]

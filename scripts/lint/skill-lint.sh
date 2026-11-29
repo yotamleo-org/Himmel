@@ -19,6 +19,8 @@
 # the [redirect-only] check (they carry no name:/directory contract):
 #   marketplace/plugins/*/commands/*.md
 #   .claude/commands/*.md
+# Reference files (any other .md at any depth under a skill directory of the
+# four skill roots above) get only the [ref-no-contents] check.
 # Deliberately out of scope: .agents/skills/** (generated Codex-compat
 # mirror), the bench-scorecard test fixture, and any externally-sourced
 # marketplace skill not vendored in this repo.
@@ -88,10 +90,18 @@
 #                     unchanged. Both thresholds are env-overridable integers
 #                     (at most 15 digits).
 #
+#   [ref-no-contents] a reference file is over 100 lines and none of its
+#                     first 30 lines is a `Contents` or `Table of contents`
+#                     heading: a model that reads only the top misses the
+#                     rest. Add a `## Contents` list of its sections at the
+#                     top. Advisory: printed, exit code unchanged.
+#
 # Upstream-owned bodies (vendored/forked, so trimming them would only drift
 # from upstream) and bodies owned by another ticket are exempt via
 # SKILL_LINT_SIZE_ALLOWLIST (default scripts/lint/skill-size-allowlist.txt):
 # one `<repo-relative path><TAB><reason>` per line, `#` comments allowed.
+# A vendored reference file listed there is exempt from [ref-no-contents]:
+# it stays as upstream wrote it.
 #
 # Note on [dup-name] scope: duplicates are detected only within the set of
 # files actually scanned this run (the full tree by default, or the staged/
@@ -195,6 +205,12 @@ _redirect_target() {
     ' "$1"
 }
 
+_has_contents() {
+    awk 'NR > 30 { exit }
+         tolower($0) ~ /^#+[[:space:]]+(table of )?contents[[:space:]]*$/ { found = 1; exit }
+         END { exit !found }' "$1"
+}
+
 # True if $1 opens with a `---` / `---` frontmatter block.
 _has_frontmatter() {
     _first_line="$(head -n1 "$1" 2>/dev/null)"
@@ -236,6 +252,10 @@ done
 
 # In-scope path patterns (ERE, matched against a repo-root-relative path).
 IN_SCOPE_RE='^(marketplace/plugins/[^/]+/skills/[^/]+/SKILL\.md|\.claude/skills/[^/]+/SKILL\.md|plugins/(himmel-gh|himmel-jira)/skills/[^/]+/SKILL\.md|marketplace/plugins/[^/]+/commands/[^/]+\.md|\.claude/commands/[^/]+\.md)$'
+REF_RE='(^|/)(marketplace/plugins/[^/]+/skills|\.claude/skills|plugins/(himmel-gh|himmel-jira)/skills)/[^/]+/(.+/)?[^/]+\.md$'
+_is_ref() {
+    [ "$(basename "$1")" != "SKILL.md" ] && [[ "$1" =~ $REF_RE ]]
+}
 
 WARN_BYTES="${SKILL_LINT_WARN_BYTES:-16000}"
 FAIL_BYTES="${SKILL_LINT_FAIL_BYTES:-20000}"
@@ -266,7 +286,7 @@ if [ -n "$CHANGED" ]; then
     fi
     while IFS= read -r _f; do
         [ -n "$_f" ] || continue
-        [[ "$_f" =~ $IN_SCOPE_RE ]] || continue
+        [[ "$_f" =~ $IN_SCOPE_RE ]] || _is_ref "$_f" || continue
         [ -f "$_root/$_f" ] || continue
         FILES="$FILES$_root/$_f"$'\n'"$_root/$_f"$'\n'
     done <<EOF
@@ -286,7 +306,7 @@ elif [ "$STAGED" -eq 1 ]; then
     }
     while IFS= read -r _f; do
         [ -n "$_f" ] || continue
-        [[ "$_f" =~ $IN_SCOPE_RE ]] || continue
+        [[ "$_f" =~ $IN_SCOPE_RE ]] || _is_ref "$_f" || continue
         _dest="$STAGE_TMP/$_f"
         mkdir -p "$(dirname "$_dest")"
         if ! (cd "$_root" && git show ":$_f") > "$_dest" 2>/dev/null; then
@@ -311,6 +331,20 @@ elif [ "$EXPLICIT" -eq 0 ]; then
             [ -f "$_f" ] && FILES="$FILES$_f"$'\n'"$_f"$'\n'
         done
     done
+    for _d in \
+        "$_root"/marketplace/plugins/*/skills/* \
+        "$_root"/.claude/skills/* \
+        "$_root"/plugins/himmel-gh/skills/* \
+        "$_root"/plugins/himmel-jira/skills/*
+    do
+        [ -d "$_d" ] || continue
+        _refs="$(find "$_d" -type f -name '*.md' ! -name SKILL.md | LC_ALL=C sort)"
+        while IFS= read -r _f; do
+            [ -n "$_f" ] && FILES="$FILES$_f"$'\n'"$_f"$'\n'
+        done <<EOF
+$_refs
+EOF
+    done
 fi
 
 ALLOWLIST="${SKILL_LINT_SIZE_ALLOWLIST:-$_root/scripts/lint/skill-size-allowlist.txt}"
@@ -323,6 +357,7 @@ if [ -f "$ALLOWLIST" ]; then
 fi
 
 CHECKED=0
+REF_CHECKED=0
 MISSING=0
 ISSUE_FILES=0
 NAMES=""   # newline-separated "name<TAB>file" for the dup-name pass
@@ -338,6 +373,16 @@ while IFS= read -r f && IFS= read -r content_src; do
         MISSING=$((MISSING + 1))
         continue
     fi
+    _rel="${f#"$_root"/}"
+    if _is_ref "$_rel"; then
+        REF_CHECKED=$((REF_CHECKED + 1))
+        case "$ALLOWED" in *$'\n'"$_rel"$'\n'*) continue ;; esac
+        _lines="$(awk 'END { print NR }' "$content_src")"
+        if [ "$_lines" -gt 100 ] && ! _has_contents "$content_src"; then
+            printf '%s:\n  [ref-no-contents] %s lines and no contents heading in the first 30 lines — add a ## Contents list of its sections at the top, or allowlist a vendored file in scripts/lint/skill-size-allowlist.txt\n' "$f" "$_lines"
+        fi
+        continue
+    fi
     set -- "$@" "$content_src"
     DESC_DISPLAY="$DESC_DISPLAY$f"$'\n'
     CHECKED=$((CHECKED + 1))
@@ -347,7 +392,6 @@ while IFS= read -r f && IFS= read -r content_src; do
     _is_command=0
     [ "$(basename "$f")" = "SKILL.md" ] || _is_command=1
 
-    _rel="${f#"$_root"/}"
     _bytes="$(wc -c < "$content_src" | tr -d '[:space:]')"
     _allowed=0
     case "$ALLOWED" in *$'\n'"$_rel"$'\n'*) _allowed=1 ;; esac
@@ -454,7 +498,7 @@ $_dup_names
 EOF
 fi
 
-if [ "$EXPLICIT" -eq 1 ] && [ "$CHECKED" -eq 0 ] && [ "$MISSING" -gt 0 ]; then
+if [ "$EXPLICIT" -eq 1 ] && [ $((CHECKED + REF_CHECKED)) -eq 0 ] && [ "$MISSING" -gt 0 ]; then
     printf 'skill-lint: none of the named files exist (%d missing) — checked nothing\n' "$MISSING" >&2
     exit 2
 fi
@@ -467,4 +511,4 @@ if [ "$ISSUE_FILES" -gt 0 ]; then
     printf 'skill-lint: %d issue(s) found — fix before committing\n' "$ISSUE_FILES"
     exit 1
 fi
-printf 'skill-lint: clean (%d file(s) checked)\n' "$CHECKED"
+printf 'skill-lint: clean (%d file(s) checked)\n' $((CHECKED + REF_CHECKED))

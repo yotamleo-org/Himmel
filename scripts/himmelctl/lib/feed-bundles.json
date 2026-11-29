@@ -27,6 +27,7 @@
       "rows": [
         "telegram-bridge", "bridge-health", "bridge-persistence", "distinct-tokens", "remote-peer",
         "doctor:C30-bridge-liveness", "probe-disagree:C30-bridge-liveness", "doctor:C77-bridge-stale",
+        "doctor:C117-telegram-old-keys", "doctor:C118-sudo-chat",
         "plugin:telegram-himmel@himmel", "secret:TELEGRAM_BOT_TOKEN",
         "secret:TELEGRAM_MONITOR_BOT_TOKEN", "secret:TELEGRAM_MONITOR_CHAT_ID"
       ]
@@ -40,7 +41,8 @@
         "doctor:C23-unlanded", "doctor:C29-child-session", "doctor:C42-sweep-health",
         "doctor:C55-project-mode", "doctor:C71-verdict-scratch", "doctor:C80-status-drift", "doctor:C84-release-queue",
         "doctor:C85-self-heartbeat", "doctor:C86-morning-report",
-        "doctor:C87-stub-handover-state", "doctor:C98-wrapped-window", "doctor:C100-fleet"
+        "doctor:C87-stub-handover-state", "doctor:C98-wrapped-window", "doctor:C100-fleet",
+        "doctor:C119-unsigned-ready", "doctor:C120-build-unsigned"
       ]
     },
     {

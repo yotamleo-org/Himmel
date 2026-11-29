@@ -52,7 +52,7 @@ the fields retain their normal interpretation.
 
 | Op          | Plugin                                                                      | MCP                                                              |
 |-------------|-----------------------------------------------------------------------------|------------------------------------------------------------------|
-| Get         | `node scripts/jira/dist/index.js get HIMMEL-N` (default includes description body, a `Labels:` line when the issue has any, and a `Fix versions:` line when it has any; add `--short` for header-only) | `getJiraIssue`                                                   |
+| Get         | `node scripts/jira/dist/index.js get HIMMEL-N` (default includes description body, a `Labels:` line when the issue has any, and a `Fix versions:` line when it has any; add `--short` for header-only; `get <key...>` with two or more keys prints one batch line `\x1Ebatch`, then per key a header `\x1E<KEY> <byte length>` and exactly that many bytes of what `get <KEY>` prints, stops at the first failed key (its stderr line, exit 1), and refuses `--json` and `--short`) | `getJiraIssue`                                                   |
 | List/search | `... list --jql "..."`; `... list --label <l>` filters by label (composed into the built JQL, `--jql` still wins); `... list --labels` appends each issue's labels as a trailing comma-separated column (off by default — on by default would break fixed-column consumers of the TSV output) | `searchJiraIssuesUsingJql`                                       |
 | Create      | `... create --type Story --title ... --desc ... [--labels a,b] [--fix-version v1.0.0] [--affects-version v1.0.0\|current]` (project auto-loaded from `.env`; pass `--project FOO` only to override per-call; `--labels` comma-separated; `--fix-version` validated against the project's versions — a Bug without it needs a placement: `--proposed-version <v>`, `--backlog --proposed-version backlog --why <why>`, `--gate critical\|regression` or `--priority Highest` (see "Bug placement" below); `--affects-version` is validated the same way and `current` resolves to the earliest unreleased version at call time) | `createJiraIssue`                                                |
 | Readiness   | A Bug, Task or Story filed into the station's own project (the `JIRA_PROJECT_KEY` written in `himmel.conf.local`, `himmel.conf` or the CLI checkout's `.env`, never the environment) is first judged by the dispatcher (`next-dispatchable.sh --why-ticket <P>-0`, on the text the mirror will hold). A `no-scope` answer refuses the filing and names the fix: a `Writes: <repo path>` or `Writes: none (no code)` line in Agent detail; there is no override. A filing into the declared current version gated `no-proof`, `prose-dependency` or `blocker-no-version` is filed with the label `needs-readiness`. A check that does not answer within 30 s warns and files. `release apply` of an INTAKE add into current runs the same check after its lock, adds the label and at most one `readiness-check:` comment, and never changes the ruling | (none) |
@@ -325,8 +325,8 @@ Neither kind carries a commit prefix (`feat(x):`), a ticket id, or an internal n
 `Name:` opening that is not one of the Sector options is flagged. `create` checks this for a Task, Story or Bug and **warns** with the
 template on stderr (the MCP tool appends the warning to its reply); it never
 refuses, and an Epic or Subtask is not checked. The check is `titleVerdict` in
-`scripts/jira/src/plain-block.ts`. Existing titles are retitled in approved
-batches with `edit --title`, never in bulk without the operator's approval.
+`scripts/jira/src/plain-block.ts`. Existing titles are retitled in batches
+the chief approves, with `edit --title`, never in bulk without that approval.
 
 **Set priority at filing.** `create --priority <name>` sets the Jira
 priority field (a Highest Bug is also placed in the active version), and

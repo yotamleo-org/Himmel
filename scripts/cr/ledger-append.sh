@@ -854,6 +854,7 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
   // be resolved together in ONE `git cat-file --batch-check` process instead
   // of one spawn each.
   const FULL_SHA_RE=/^[0-9a-f]{40}$/i;
+  const showHead=(h)=>{ const s=String(h); return FULL_SHA_RE.test(s)?s.slice(0,8):s; };
   const resolveCache=new Map();
   {
     const candidates=new Set();
@@ -1571,7 +1572,7 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
       dup=false;
     } else {
       process.stderr.write("ledger-append.sh: avail record for "+e.MODEL+" at head "
-        +String(e.HEAD_).slice(0,8)+" would DOWNGRADE status "+priorAvail.status+"->"+e.STATUS
+        +showHead(e.HEAD_)+" would DOWNGRADE status "+priorAvail.status+"->"+e.STATUS
         +" - refusing (an avail record may only improve unavailable->ok, never regress). Nothing written.\n");
       process.exit(0);
     }
@@ -1584,11 +1585,11 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
   // conflicting rewrite, above.
   if(dup){
     process.stderr.write("ledger-append.sh: "+e.KIND+" record for "+(e.MODEL||e.SOURCE)+" at head "
-      +String(e.HEAD_).slice(0,8)+" already exists - nothing written (dedup on head+model).\n");
+      +showHead(e.HEAD_)+" already exists - nothing written (dedup on head+model).\n");
     process.exit(0);
   }
   fs.appendFileSync(led, JSON.stringify(rec)+"\n");
   // A finding append confirms itself (the batch loop above prints the same line).
-  if(e.KIND==="finding") process.stderr.write("ledger-append.sh: appended finding "+e.ID+" at "+e.HEAD_.slice(0,8)
+  if(e.KIND==="finding") process.stderr.write("ledger-append.sh: appended finding "+e.ID+" at "+showHead(e.HEAD_)
     +(rec.verdict?" -> "+JSON.stringify({verdict:rec.verdict}):"")+"\n");
 JS

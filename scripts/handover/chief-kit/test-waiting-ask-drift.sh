@@ -68,7 +68,7 @@ echo "D2c: an ask for a closed row's ticket key does not cover a new open row wi
 fresh d2c
 old="$(add operator ruling "first day" TKT-300)"
 ask "TKT-300" "pick the first day"; delivered "TKT-300"
-bash "$OWE" close --bucket "$B" --id "$old" --key abc1234 >/dev/null
+bash "$OWE" close --bucket "$B" --id "$old" --key fixture-closed >/dev/null
 new="$(add operator ruling "second day" TKT-300)"
 run
 check "D2c rc 1" "$RC" "1"
@@ -77,7 +77,7 @@ check "D2c lists the new row" "$OUT" "waiting-no-ask	$new	TKT-300	second day"
 echo "D3: a closed row and a chief-owned row are never listed"
 fresh d3
 c="$(add operator step "done already")"
-bash "$OWE" close --bucket "$B" --id "$c" --key abc1234 >/dev/null
+bash "$OWE" close --bucket "$B" --id "$c" --key fixture-closed >/dev/null
 add chief step "the chief's own step" >/dev/null
 add - step "a row with no actor" >/dev/null
 run
@@ -103,10 +103,21 @@ echo "D6: an ask whose row is closed is not open"
 fresh d6
 id="$(add operator step "sign the notes")"
 ask "$id" "sign the release notes"; delivered "$id"
-bash "$OWE" close --bucket "$B" --id "$id" --key abc1234 >/dev/null
+bash "$OWE" close --bucket "$B" --id "$id" --key fixture-closed >/dev/null
 run
 check "D6 rc 0" "$RC" "0"
 check "D6 prints nothing" "$OUT" ""
+
+echo "D6c: a correction row (11774) leaves the ledger readable and the row closed"
+fresh d6c
+id="$(add operator step "sign the notes")"
+ask "$id" "sign the release notes"; delivered "$id"
+bash "$OWE" close --bucket "$B" --id "$id" --key fixture-closed >/dev/null
+bash "$OWE" correct --bucket "$B" --id "$id" --field key --value TKT-1 --reason 'a ticket is the better key' >/dev/null
+check "D6c the correction row was appended" "$(jq -r 'select(.op == "correct") | .ref' "$B/owed.jsonl")" "$id"
+run
+check "D6c rc 0" "$RC" "0"
+check "D6c prints nothing" "$OUT" ""
 
 echo "D7: usage and unreadable inputs exit 2, never 0 or 1"
 bash "$SCRIPT" >/dev/null 2>&1; check "D7 no --doc" "$?" "2"

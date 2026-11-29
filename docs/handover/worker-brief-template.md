@@ -217,7 +217,9 @@ template_version: 3
 >    `worker-burn: calls= avg-ctx= first-turn= compactions= cost-eq=` —
 >    `worker-pr-open.sh` computes and inserts it itself when the PR opens; never
 >    run `worker-burn.sh` by hand. **`completes-ticket: yes|no`** — does this PR finish the
->    cited ticket? `yes` → the worker merges with `--jira-transition`; `no` (the
+>    cited ticket? The answer is required: gen-briefs.py refuses a worker entry that
+>    states none, except a kind: proof entry (always no) and an rm entry (no merge).
+>    `yes` → the worker merges with `--jira-transition`; `no` (the
 >    ticket spans further PRs, sibling slices, or work owed outside any PR) →
 >    it omits the flag. The merge is typed exactly
 >    `bash <anchor>/scripts/handover/merge-on-green.sh [--jira-transition]`, with
@@ -268,6 +270,11 @@ template_version: 3
 >    shown it, e.g. two scripts each correct alone, wrong together.
 >    (5) `unknown` with a found origin: anything else, e.g. a panel defect with
 >    no review on record. The reason says which.
+>    A bug that two changes meeting caused (a hand-resolved merge conflict, or
+>    two merges each correct alone that break together) takes `trigger:conflict`
+>    or `trigger:merge-skew`, which put its PR on the weekly conflict line's
+>    `harm:` list while the conflicts ledger holds a row for that PR inside the
+>    `--days` window; every other class is only counted there.
 >    A slice that does not itself fix the bug writes
 >    `bug-origin: unknown unknown — slice, origin on <KEY>`.
 >    **The PR body carries a `## Ticket coverage` section**: one list line per ask of each cited ticket, each ending

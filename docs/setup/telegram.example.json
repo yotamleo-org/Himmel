@@ -1,0 +1,15 @@
+{
+  "telegram": {
+    "default_chief": "chief:himmel",
+    "chats": {
+      "needs-you":    { "id": -1001234567001, "state": "reply" },
+      "errors":       { "id": -1001234567002, "state": "reply" },
+      "go-grants":    { "id": -1001234567003, "state": "reply" },
+      "sign-in":      { "id": -1001234567004, "state": "reply" },
+      "spec-copy":    { "id": -1001234567005, "state": "out" },
+      "front-desk":   { "id": -1001234567006, "profile": "front-desk" },
+      "direct-chief": { "id": -1001234567007, "profile": "chief-inbox" },
+      "clippings":    { "id": -1001234567008, "profile": "clip" }
+    }
+  }
+}
