@@ -418,11 +418,12 @@ if [ -f "$manifest" ]; then
             if [ "$pending" -eq 0 ] || { [ "$wanted" -eq 1 ] && [ "$pending" -eq 1 ]; }; then
                 if [ "$mlane" = claudex ]; then lsession="$(basename "$mdoc" .md)"; hits=1; else resolve_session "$mdoc"; fi
                 if [ "$hits" -ne 1 ]; then not_in_live "$mlabel" "$mdoc"; continue; fi
+                unk=0; if held_unknown "$mdoc"; then unk=1; fi
                 offer_fresh "$mlabel" "$mdoc"
-                if [ -n "$ftok" ] || [ "$pending" -eq 0 ]; then
+                if [ -n "$ftok" ] || [ "$pending" -eq 0 ] || [ "$unk" -eq 1 ]; then
                     if ! record_token "$mdoc" -; then unreadable "$mlabel"
                     else
-                        if held_unknown "$mdoc"; then qtok="$held"; fi
+                        if [ "$unk" -eq 1 ]; then qtok="$held"; fi
                         if [ -z "$qtok" ]; then no_token "$mlabel"
                         else quoted_send "$mlabel" "$mlane" "$lsession" "$mdoc"; fi
                     fi
