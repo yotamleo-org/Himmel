@@ -1666,8 +1666,11 @@ _py_heredoc_body() {
 
 _PY_RXTRA='filehandler|zipfile|tarfile|sqlite3|shelve|dbm|fileinput|mmap|logging|tempfile|builtins|operator|functools|contextlib|globals|locals|vars|__dict__|__class__|__subclasses__|__getattribute__|__getitem__|modules|methodcaller|attrgetter|redirect_|shutil|fileio|gzip|bz2|lzma|urlretrieve|dump[[:space:]]*\(|stream[[:space:]]*=|std(out|err)[[:space:]]*=([^=]|$)'
 
+_PY_OKFN='print len sorted sum min max any all list dict set tuple str int float bool range enumerate zip reversed isinstance open abs round repr frozenset next iter path if elif while for in and or not is return yield lambda else assert del with as except try finally raise pass'
+_PY_OKATTR='load loads dumps get keys values items add append extend sort index count join split rsplit strip lstrip rstrip startswith endswith lower upper title format find rfind isdigit isalpha encode decode read read_text read_bytes readlines splitlines group groups groupdict search match fullmatch findall finditer sub subn compile path expanduser expandvars basename dirname exists isfile isdir isabs abspath relpath normpathsplitext getsize getmtime sep glob iglob rglob iterdir listdir walk scandir stat getcwd environ getenv argv home cwd resolve parent parents name stem suffix suffixes joinpath is_file is_dir is_symlink st_size st_mtime st_mode counter defaultdict most_common chain groupby islice now today strftime strptime fromtimestamp timedelta total_seconds isoformat date datetime'
+
 _py_body_readonly() {
-    local LC_ALL=C nl=$'\n' body=$1 mode=$2 ob bl b b2 lit words w ralias wp wm rfstr
+    local LC_ALL=C nl=$'\n' body=$1 mode=$2 ob bl b b2 lit words w ralias wp wm rfstr rcc
     local rextra=$_PY_RXTRA \
         rfrom='(^|[;[:space:]])from[[:space:]]+[a-z0-9_.]+[[:space:]]+import' \
         rbareopen='(^|[^a-z0-9_])open($|[^a-z0-9_])' \
@@ -1733,6 +1736,21 @@ _py_body_readonly() {
     if [ "$mode" = 2 ]; then
         lit=$(printf '%s\n' "$b" | sed -E "s/'[^']*'|\"[^\"]*\"/0/g")
         [[ $lit =~ (^|[;[:space:]])import[[:space:]] ]] && return 1
+        lit=$(printf '%s\n' "$bl" | sed -E "s/'[^']*'|\"[^\"]*\"/0/g")
+        rcc='[])][[:space:]]*\('
+        [[ $lit =~ $rcc ]] && return 1
+        w=$lit
+        while [[ $w =~ \.[[:space:]]*([a-z_][a-z0-9_]*) ]]; do
+            wm=${BASH_REMATCH[0]} wp=${BASH_REMATCH[1]}
+            case " $_PY_OKATTR " in *" $wp "*) ;; *) return 1 ;; esac
+            w=${w#*"$wm"}
+        done
+        w=$lit
+        while [[ $w =~ (^|[^a-z0-9_.])([a-z_][a-z0-9_]*)[[:space:]]*\( ]]; do
+            wm=${BASH_REMATCH[0]} wp=${BASH_REMATCH[2]}
+            case " $_PY_OKFN " in *" $wp "*) ;; *) return 1 ;; esac
+            w=${w#*"$wm"}
+        done
         return 0
     fi
     case "$b" in *\\* | *'#'* | *"'''"* | *'"""'* | *'`'*) return 1 ;; esac

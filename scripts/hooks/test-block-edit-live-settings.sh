@@ -4541,6 +4541,9 @@ assert_rc "11804k a read of a path that names open stays inside the exemption" "
 T11804_F=${T11804_CMD%$'\nEOF'}$'\nprint(f"{len(ch)}")\nEOF'
 assert_rc "11804l an f-string in the heredoc body keeps the full fold and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "$T11804_F")"
+T11804_P=${T11804_CMD%$'\nEOF'}$'\nimport pathlib\np = glob.glob(os.path.expanduser("~/.cl*/sett*"))[0]\npathlib.Path("out.txt").copy(p)\nEOF'
+assert_rc "11804o a Path.copy onto a glob-built settings path keeps the full fold and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11804_P" HOME="$FAKEHOME")"
 T11804_T=${T11804_CMD%$'\nEOF'}$'\nprint(t"{len(ch)}")\nEOF'
 assert_rc "11804n a template string in the heredoc body keeps the full fold and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "$T11804_T")"
