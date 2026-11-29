@@ -229,8 +229,6 @@ else
     echo "  SKIP: case 8 needs GNU timeout"
 fi
 
-# --- 9. chief worker, no live chief -> merge_block_alert (a refused merge)
-#        pages the operator once (row b); R7 is the live-chief counterpart
 new_case c9
 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "gh pr merge refused"
 eq "9: chief worker with no live chief, DMs the operator" 1 "$(count "$CASE/alerts.log")"
@@ -316,10 +314,6 @@ rc2=$?
 eq "13: a missing file returns nonzero" 1 "$rc2"
 eq "13: a missing file is NOT created" "absent" "$([ -e "$f2" ] && echo present || echo absent)"
 
-# --- 14 (R14). HIMMEL_TEST_FIXTURE=1 with no bridge root named -> the chief
-#         route and the liveness read refuse the DEFAULT $HOME inbox even when
-#         the census lists the chief (test-check-ci.sh once wrote fixture lines
-#         into the live chief inbox). Case 8 is the control.
 new_case c14
 mkdir -p "$CASE/home/.claude/handover/bridge/consoles"
 : > "$CASE/home/.claude/handover/bridge/consoles/opsdesk.md"

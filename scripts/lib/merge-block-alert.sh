@@ -16,20 +16,6 @@
 # Always returns 0. A delivery failure NEVER changes the caller's exit code: the
 # alert is an addition to the verdict, not part of it.
 #
-# Transient marker: check-ci calls `merge_block_transient set|clear <repo> <pr>
-# <head>` around its required-set gate. `set` writes <key>.transient
-# (`ppid=<check-ci's $PPID> at=<epoch>`) just before a transient exit 5. Only the
-# exit-5 rule reads it, and only when ppid equals this process's $$ (the
-# merge-on-green shell that ran check-ci) and the marker is under
-# _MBA_TRANSIENT_TTL seconds old. Any marker read is deleted. A broken binding
-# costs a page, never silence.
-#
-# Dedupe: one recipient per (repo, PR, head). <key> (operator) and <key>.chief
-# (the chief told, holding its name) are created atomically (noclobber) BEFORE
-# the send so racing watchers cannot both send; a failed send removes its marker
-# so a later run retries. A told chief that is no longer live hands the head to
-# the operator. A new head is a new PR state and alerts again.
-#
 # Seams (hermetic suites; a caller who can set these can already set PATH):
 #   MERGE_BLOCK_ALERT_DIR   sentinel directory (default <git common dir>/himmel-merge-block-alert)
 #   MERGE_BLOCK_ALERT_CMD   replaces the sender; called as `$CMD <chat_id> <text>`
@@ -252,15 +238,6 @@ merge_block_alert() {
 # records <key>.author once (lane=leg|unmarked cwd= at=) and sends nothing. A chief-spawned worker's other pre-GO --red
 # stops the same way, unsent; its pre-GO call without --red falls through to merge_block_alert. The chief route below
 # applies ONLY post-GO (MERGE_WATCH_POST_GO=1, set by merge-on-green.sh around its check-ci call).
-#
-# When this worker is chief-spawned (chief_worker(), from go-gate.sh), its
-# chief's session name is known (HIMMEL_CONSOLE_NAME) AND that chief is live
-# (_mba_live_chief: armed inbox, fresh waiter heartbeat, listed by the session
-# census), the alert is appended to the live chief's inbox instead: the chief is
-# already watching the PR, so an operator page mid-work is a false alarm.
-# No name, or no live chief (an inbox file outlives its chief) -> falls through to
-# merge_block_alert, which pages the operator once. A pre-GO call without --red
-# falls through with _mba_operator_only=1, so it never reaches the chief.
 #
 #   merge_watch_alert [--red] <owner/repo> <pr-number> <head-sha> <rule text...>
 #
