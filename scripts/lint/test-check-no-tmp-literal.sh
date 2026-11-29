@@ -111,6 +111,7 @@ mkrepo
     printf 'e=/tmp-reap\n'
     printf 'f="$root"/x/tmp/y\n'
     printf 'g=${d}/tmp\n'
+    printf 'h=https://dev/shm/x\n'
 } >> "$R/scripts/old.sh"
 check; want "near misses pass" 0
 
@@ -131,11 +132,12 @@ mkdir -p "$T/bare"; cp "$GATE" "$T/bare/"
 OUT="$(cd "$R" && bash "$T/bare/check-no-tmp-literal.sh" --range HEAD~1 2>&1)"; RC=$?
 want "a missing allow list is rc 2, not a pass" 2
 if [ "$(id -u)" -ne 0 ]; then
-    mkdir -p "$T/unreadable"; cp "$GATE" "$T/unreadable/"; cp "$SELF_DIR/no-tmp-literal-allow.tsv" "$T/unreadable/"
+    mkdir -p "$T/unreadable"
+    if ! cp "$GATE" "$SELF_DIR/no-tmp-literal-allow.tsv" "$T/unreadable/"; then fail "cannot set up the unreadable-list fixture"; fi
     chmod 000 "$T/unreadable/no-tmp-literal-allow.tsv"
     OUT="$(cd "$R" && bash "$T/unreadable/check-no-tmp-literal.sh" --range HEAD~1 2>&1)"; RC=$?
     chmod 600 "$T/unreadable/no-tmp-literal-allow.tsv"
-    want "an unreadable allow list is rc 2, not a pass" 2
+    if [ "$RC" -eq 2 ] && has "allow list $T/unreadable/no-tmp-literal-allow.tsv cannot be read"; then pass "an unreadable allow list is rc 2 and names the file"; else fail "unreadable allow list -> rc=$RC: $OUT"; fi
 fi
 
 echo

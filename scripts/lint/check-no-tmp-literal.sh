@@ -79,7 +79,7 @@ awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" '
             add--
             if (path != "" && path !~ /\.md$/) {
                 t = substr($0, 2)
-                flat = t; gsub(/\/\/+/, "/", flat)
+                flat = t; gsub(/:\/\/+/, ":URL", flat); gsub(/\/\/+/, "/", flat)
                 if (flat ~ pathre && !allowed(path, t)) { s = t; sub(/^[ \t]+/, "", s); printf "%s:%d: literal tmp path: %s\n", path, ln, s; bad = 1 }
             }
             ln++
@@ -100,7 +100,7 @@ awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" '
     END { exit unreadable ? 2 : (bad ? 1 : 0) }
 ' "$W/diff" > "$W/lines"
 rc=$?
-[ "$rc" -le 1 ] || die "awk failed (rc=$rc)"
+[ "$rc" -le 1 ] || die "awk failed or the allow list $allow cannot be read (rc=$rc)"
 
 cat "$W/lines"
 [ "$rc" -eq 1 ] || exit 0
