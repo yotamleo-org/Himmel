@@ -1331,10 +1331,10 @@ mv "$d36f/record" "$d36f/record.unset"; rm -f "$d36f/confirmable"; rm -rf "$d36f
 HEADED_ARM_LAUNCHER_ENV_LINES='' KONSOLE_CMD="$d36f/konsole" PGREP_CMD="$d36f/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$d36f/proc" HEADED_ARM_LOCK_DIR="$d36f/locks" \
   bash "$SCRIPT" "HIMMEL-lines36f" "doc36f.md" "$d36f/signal-never" "$PAST" "$d36f/log" >/dev/null 2>&1
 wait_record "$d36f" || true
-if cmp -s "$d36f/record.unset" "$d36f/record" && [ -s "$d36f/record" ]; then echo "ok - 36f LINES unset vs '': terminal argv byte-identical"
+if [ "$(sed 's/session\.[A-Za-z0-9]*/session.X/' "$d36f/record.unset")" = "$(sed 's/session\.[A-Za-z0-9]*/session.X/' "$d36f/record")" ] && [ -s "$d36f/record" ]; then echo "ok - 36f LINES unset vs '': terminal argv byte-identical"
 else echo "FAIL - 36f LINES unset vs '': terminal argv differs"; fails=$((fails+1)); fi
 not_contains "36f LINES '': no empty argv element" "$(grep -Fx "''" "$d36f/record" 2>/dev/null || true)" "''"
-check "36f LINES '': argv element count includes launch-context scrub and the subagent caps" "$(wc -l < "$d36f/record" | tr -d ' ')" "47"
+check "36f LINES '': argv element count includes launch-context scrub and the subagent caps" "$(wc -l < "$d36f/record" | tr -d ' ')" "49"
 
 d36e="$tmp/c36e"; mk_lines_stub "$d36e" "HIMMEL-lines36e"
 rc36e=0

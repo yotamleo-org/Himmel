@@ -40,6 +40,7 @@ export HIMMEL_POLICY_FOLLOWS_HOME=1
 export HIMMELCTL_CACHE_DIR="$TMP/no-cache"
 export HIMMEL_TEST_FIXTURE=1
 unset HIMMEL_CONFIG_AUDIT_DIR BRIDGE_ROOT HIMMEL_CONFIG_BACKUPS_KEEP CLAUDECODE
+export HIMMEL_CONFIG_AUDIT_REREAD_MS=0
 STATE="$HIMMEL_CONFIG_DIR/state/config-audit"
 mkdir -p "$HIMMEL_CONFIG_DIR" "$TMP/clone" "$HOME/.claude"
 
@@ -680,6 +681,50 @@ printf '{"allowFrom":["-100777","555"]}\n' > "$TMP/k14/access.json"
     PATH="$TMP/k14/bin:$PATH" BRIDGE_ROOT="$TMP/k14/bridge" TELEGRAM_ACCESS_PATH="$TMP/k14/access.json" _ca_alert "a key was lost"
 )
 has "14 the DM runs chief-route.ts reply --kind config-audit, text unchanged" "chief-route.ts reply --kind config-audit 555 a key was lost" "$(cat "$TMP/k14/bun.log" 2>/dev/null)"
+
+new_station; put_station "$V1"
+st watch 2>/dev/null
+whole=$(cat "$S10/.himmel/config.json")
+: > "$S10/.himmel/config.json"
+( sleep 1; printf '%s\n' "$whole" > "$S10/.himmel/config.json" ) & wp=$!
+HIMMEL_CONFIG_AUDIT_REREAD_MS=3000 st watch 2>/dev/null; rc=$?
+wait "$wp"
+eq "15a the watch pass exits 0" 0 "$rc"
+eq "15a a config.json truncated at the first read and whole at the re-read raises no alert" 0 "$(wc -l < "$ALERTS" | tr -d ' ')"
+out=$(st check); rc=$?
+eq "15a and the set reads healthy" 0 "$rc"
+new_station; put_station "$V1"
+st watch 2>/dev/null
+whole=$(cat "$S10/.himmel/config.json")
+printf '{"policy":' > "$S10/.himmel/config.json"
+( sleep 1; printf '%s\n' "$whole" > "$S10/.himmel/config.json" ) & wp=$!
+HIMMEL_CONFIG_AUDIT_REREAD_MS=3000 st watch 2>/dev/null; rc=$?
+wait "$wp"
+eq "15b the watch pass exits 0" 0 "$rc"
+eq "15b a half-written config.json at the first read and whole at the re-read raises no alert" 0 "$(wc -l < "$ALERTS" | tr -d ' ')"
+for bad in soon 9999999 000000; do
+    new_station; put_station "$V1"
+    st watch 2>/dev/null; rc=$?
+    eq "15d baseline watch ($bad) exits 0" 0 "$rc"
+    whole=$(cat "$S10/.himmel/config.json")
+    : > "$S10/.himmel/config.json"
+    ( sleep 1; printf '%s\n' "$whole" > "$S10/.himmel/config.json" ) & wp=$!
+    HIMMEL_CONFIG_AUDIT_REREAD_MS=$bad st watch 2>/dev/null; rc=$?
+    wait "$wp"; wrc=$?
+    eq "15d the repair writer ($bad) exits 0" 0 "$wrc"
+    eq "15d a delay of '$bad' keeps the default wait: the watch pass exits 0" 0 "$rc"
+    eq "15d a delay of '$bad' keeps the default wait: the repair lands inside it, no alert" 0 "$(wc -l < "$ALERTS" | tr -d ' ')"
+done
+new_station; put_station "$V1"
+st watch 2>/dev/null
+printf '{"version":1}\n' > "$S10/.himmel/config.json"
+HIMMEL_CONFIG_AUDIT_REREAD_MS=300 st watch 2>/dev/null
+eq "15c control: a key really removed still alerts once" 1 "$(wc -l < "$ALERTS" | tr -d ' ')"
+has "15c control: the alert names the lost key" "policy.HIMMEL_FLEET_CAP" "$(cat "$ALERTS")"
+has "15c control: the alert carries the restore line" "Restore: /config restore" "$(cat "$ALERTS")"
+HIMMEL_CONFIG_AUDIT_REREAD_MS=300 st watch 2>/dev/null
+eq "15c control: the same loss does not alert twice" 1 "$(wc -l < "$ALERTS" | tr -d ' ')"
+rm -rf "$S10"
 
 real_after=$(real_marks)
 eq "8 a fixture-HOME run never touches the real backups" "$real_before" "$real_after"

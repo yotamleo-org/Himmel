@@ -277,7 +277,7 @@ done
 check "5d launch line forces session persistence" \
     "$(printf '%s\n' "$out5b" | grep -c -- 'CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1')" "1"
 check "5d env prefix precedes the claude binary" \
-    "$(printf '%s\n' "$out5b" | grep -c -E '^(would-)?launch: cd [^;]* && \{ bash [^;]*record-launch.sh [^;]*; (if \[ -f [^;]*chief-bus-exec.sh \]; then bash [^;]*chief-bus-exec.sh [^;]* -- )?env( -u [A-Z_]+)+ CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=[0-9]+ CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=[0-9]+ CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude ')" "1"
+    "$(printf '%s\n' "$out5b" | grep -c -E '^(would-)?launch: cd [^;]* && \{ bash [^;]*record-launch.sh [^;]*; (if \[ -f [^;]*chief-bus-exec.sh \]; then bash [^;]*chief-bus-exec.sh [^;]* -- )?env( -u [A-Z_]+)+ CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=[0-9]+ CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=[0-9]+( TMPDIR=[^ ]+ CLAUDE_CODE_TMPDIR=[^ ]+)? CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude ')" "1"
 
 doc6A="$root/tester/nextrepo/DEMO-nextleg-${today}A-chief.md"
 doc6B="$root/tester/nextrepo/DEMO-nextleg-${today}B-chief.md"

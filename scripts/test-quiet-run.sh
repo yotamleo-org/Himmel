@@ -122,7 +122,7 @@ NEWREPO="$SCRATCH/newrepo"
 mkdir -p "$NEWREPO/lib" "$NEWREPO/sub" "$SCRATCH/outside"
 git -C "$NEWREPO" init -q
 cp "$QUIET_RUN" "$NEWREPO/quiet-run.sh"
-cp "$(dirname "$QUIET_RUN")/lib/suite-semaphore.sh" "$(dirname "$QUIET_RUN")/lib/proc-tree.sh" "$(dirname "$QUIET_RUN")/lib/chokepoint-seam-guard.sh" "$NEWREPO/lib/"
+cp "$(dirname "$QUIET_RUN")/lib/suite-semaphore.sh" "$(dirname "$QUIET_RUN")/lib/proc-tree.sh" "$(dirname "$QUIET_RUN")/lib/chokepoint-seam-guard.sh" "$(dirname "$QUIET_RUN")/lib/himmel-tmp.sh" "$NEWREPO/lib/"
 for f in "$NEWREPO/test-new.sh" "$NEWREPO/sub/test-new.sh" "$SCRATCH/outside/test-out.sh" "$NEWREPO/helper.sh"; do
     printf '#!/usr/bin/env bash\necho hi\n' > "$f"
 done
@@ -143,6 +143,24 @@ OUT=$(nr linkdir/test-out.sh);         RC=$?; assert_rc "symlinked directory esc
 OUT=$(nr helper.sh);                   RC=$?; assert_rc "untracked non-test name refused" 2 "$RC"
 OUT=$(nr test-dir.sh);                 RC=$?; assert_rc "directory named test-*.sh refused" 2 "$RC"
 OUT=$(nr test-missing.sh);             RC=$?; assert_rc "nonexistent test-*.sh refused" 2 "$RC"
+
+mkdir -p "$SCRATCH/systmp" "$SCRATCH/troot"
+# shellcheck disable=SC2016  # the fixture expands TMPDIR, not this printf
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$TMPDIR" > "%s"\nmktemp -d "${TMPDIR:-/tmp}/qr-leak.XXXXXX"\n' "$SCRATCH/seen" > "$NEWREPO/test-leak.sh"
+OUT=$(cd "$NEWREPO" && TMPDIR="$SCRATCH/systmp" HIMMEL_TMP_ROOT="$SCRATCH/troot" bash quiet-run.sh suite -- bash test-leak.sh 2>&1)
+RC=$?
+assert_rc "a suite that mktemps runs" 0 "$RC"
+assert_eq "the suite leaves nothing in a caller's TMPDIR outside the root" "" "$(ls -A "$SCRATCH/systmp")"
+assert_eq "the suite's run dir is removed at the end" "" "$(find "$SCRATCH/troot" -mindepth 1 -maxdepth 1 -type d)"
+case "$(cat "$SCRATCH/seen" 2>/dev/null)" in
+    "$SCRATCH/troot/"?*) echo "PASS the suite ran with TMPDIR under the temp root" ;;
+    *) echo "FAIL the suite ran with TMPDIR=$(cat "$SCRATCH/seen" 2>/dev/null), not under $SCRATCH/troot"; FAILED=$((FAILED + 1)) ;;
+esac
+OUT=$(cd "$NEWREPO" && TMPDIR="$SCRATCH/systmp" HIMMEL_TMP_ROOT="rel/root" bash quiet-run.sh suite -- bash test-leak.sh 2>&1)
+RC=$?
+assert_rc "no usable temp root refuses rather than using the caller's TMPDIR" 2 "$RC"
+assert_contains "the refusal names the temp root" "no usable disk temp root" "$OUT"
+assert_eq "the refused run left nothing in the caller's TMPDIR" "" "$(ls -A "$SCRATCH/systmp")"
 
 OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash scripts/hooks/test-require-quiet-run.sh 2>&1)
 RC=$?
@@ -213,7 +231,7 @@ fi
 NOTREPO="$SCRATCH/notrepo"
 mkdir -p "$NOTREPO/scripts" "$NOTREPO/lib"
 cp "$QUIET_RUN" "$NOTREPO/quiet-run.sh"
-cp "$(dirname "$QUIET_RUN")/lib/suite-semaphore.sh" "$(dirname "$QUIET_RUN")/lib/proc-tree.sh" "$(dirname "$QUIET_RUN")/lib/chokepoint-seam-guard.sh" "$NOTREPO/lib/"
+cp "$(dirname "$QUIET_RUN")/lib/suite-semaphore.sh" "$(dirname "$QUIET_RUN")/lib/proc-tree.sh" "$(dirname "$QUIET_RUN")/lib/chokepoint-seam-guard.sh" "$(dirname "$QUIET_RUN")/lib/himmel-tmp.sh" "$NOTREPO/lib/"
 printf '#!/usr/bin/env bash\necho hi\n' > "$NOTREPO/scripts/test-x.sh"
 OUT=$(cd "$NOTREPO" && GIT_CEILING_DIRECTORIES="$SCRATCH" bash quiet-run.sh suite -- bash scripts/test-x.sh 2>&1)
 RC=$?
@@ -459,12 +477,12 @@ assert_eq "negative control: a non-suite label leaves it unset" "keyring=unset" 
 # shellcheck disable=SC2016  # the fixture expands the variable, not this printf
 printf '#!/usr/bin/env bash\necho "keyring=quota=${HIMMEL_QUOTA_DIR-unset} dir=$([ -d "${HIMMEL_QUOTA_DIR:-/nonexistent}" ] && echo yes)"\n' > "$KEYRING_ABS"
 rm -f "$SCRATCH"/quiet-run-suite-*.log
-(cd "$REPO_ROOT" && env -u HIMMEL_QUOTA_DIR TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
+(cd "$REPO_ROOT" && env -u HIMMEL_QUOTA_DIR TMPDIR="$SCRATCH" HIMMEL_TMP_ROOT="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
 OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-suite-*.log)
 QDIR=$(printf '%s' "$OUT" | sed -n 's/^keyring=quota=\([^ ]*\) .*/\1/p')
 case "$QDIR" in
-    "$SCRATCH"/quiet-run-quota.*) assert_eq "suite label exports a scratch HIMMEL_QUOTA_DIR that exists" "dir=yes" "${OUT##* }" ;;
-    *) assert_eq "suite label exports a scratch HIMMEL_QUOTA_DIR under TMPDIR" "$SCRATCH/quiet-run-quota.*" "$QDIR" ;;
+    "$SCRATCH"/run.*/quiet-run-quota.*) assert_eq "suite label exports a scratch HIMMEL_QUOTA_DIR that exists" "dir=yes" "${OUT##* }" ;;
+    *) assert_eq "suite label exports a scratch HIMMEL_QUOTA_DIR in the run dir" "$SCRATCH/run.*/quiet-run-quota.*" "$QDIR" ;;
 esac
 assert_eq "the scratch quota dir is removed after the run" "gone" "$([ -n "$QDIR" ] && [ ! -e "$QDIR" ] && echo gone)"
 rm -f "$SCRATCH"/quiet-run-suite-*.log

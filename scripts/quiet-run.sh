@@ -125,6 +125,21 @@ if [ "$LABEL" = "suite" ] && [ "${1:-}" != "bash" ] && QR_TOP=$(git rev-parse --
     done
 fi
 
+QR_RUN_TMP=""
+# shellcheck source=lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+if ! { [ -r "$_csg_dir/lib/himmel-tmp.sh" ] && . "$_csg_dir/lib/himmel-tmp.sh" \
+    && QR_ROOT="$(himmel_tmp_root)" && QR_RUN_TMP="$(himmel_tmp_mkdir run)"; }; then
+    echo "ERR quiet-run: no usable disk temp root (HIMMEL_TMP_ROOT, default \$HOME/himmel_tmp); refusing rather than using /tmp" >&2
+    exit 2
+fi
+case "${TMPDIR:-}" in
+    "$QR_ROOT"/?*) QR_LOG_DIR="$TMPDIR" ;;
+    *) QR_LOG_DIR="$QR_ROOT" ;;
+esac
+export TMPDIR="$QR_RUN_TMP" HIMMEL_TMP_ROOT="$QR_RUN_TMP"
+trap 'rm -rf "$QR_RUN_TMP"' EXIT
+
 if [ "$LABEL" = "suite" ]; then
     SEM_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-semaphore.sh"
     # shellcheck source=lib/suite-semaphore.sh
@@ -135,7 +150,7 @@ if [ "$LABEL" = "suite" ]; then
     SEM_RC=0
     suite_sem_acquire suite "bash scripts/quiet-run.sh suite -- $*" || SEM_RC=$?
     [ "$SEM_RC" -eq 0 ] || exit "$SEM_RC"
-    trap suite_sem_release EXIT
+    trap 'suite_sem_release; rm -rf "$QR_RUN_TMP"' EXIT
     export HIMMEL_SECRETS_KEYRING=off
     if [ -z "${HIMMEL_QUOTA_DIR:-}" ]; then
         QR_QUOTA_DIR=$(mktemp -d "${TMPDIR:-/tmp}/quiet-run-quota.XXXXXX") || { # prim-ok: named for its owner so a leftover dir is traceable; removed by the EXIT trap below
@@ -143,11 +158,11 @@ if [ "$LABEL" = "suite" ]; then
             exit 2
         }
         export HIMMEL_QUOTA_DIR="$QR_QUOTA_DIR"
-        trap 'suite_sem_release; rm -rf "$QR_QUOTA_DIR"' EXIT
+        trap 'suite_sem_release; rm -rf "$QR_QUOTA_DIR" "$QR_RUN_TMP"' EXIT
     fi
 fi
 
-LOG="${TMPDIR:-/tmp}/quiet-run-${LABEL}-$(date +%Y%m%d-%H%M%S)-$$.log"
+LOG="$QR_LOG_DIR/quiet-run-${LABEL}-$(date +%Y%m%d-%H%M%S)-$$.log"
 
 {
     echo "=== quiet-run $LABEL @ $(date -Iseconds) ==="

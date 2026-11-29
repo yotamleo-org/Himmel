@@ -55,7 +55,7 @@ cp "$SRC_ROOT/scripts/ci/parallel-deny.txt" "$SB/scripts/ci/parallel-deny.txt" |
 cp "$SRC_ROOT/scripts/lib/chokepoint-seam-guard.sh" "$SB/scripts/lib/chokepoint-seam-guard.sh"
 cp "$IS_SRC" "$SB/scripts/cr/impacted-suites.sh"
 cp "$SRC_ROOT/scripts/cr/anchor-handoff.sh" "$SB/scripts/cr/anchor-handoff.sh"
-for lib in proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh; do
+for lib in proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh himmel-tmp.sh; do
   cp "$SRC_ROOT/scripts/lib/$lib" "$SB/scripts/lib/$lib"
 done
 

@@ -64,7 +64,8 @@ fake_intact() {
         && grep -q sentinel "$1/.claude/settings.json"
 }
 FAKE="$TMP/fakereal"
-case "$TMP" in "$REAL_HOME"/*) B_CHK=c ;; *) B_CHK=b ;; esac
+PW_HOME=$(env HOME="$TMP/suitehome" PATH="$HBIN" bash -c '. "$1" --source-only && real_home_resolve' _ "$CLI" 2>/dev/null)
+case "$TMP" in "$PW_HOME"/*) B_CHK=c ;; *) B_CHK=b ;; esac
 mk_fake "$FAKE"
 
 FLAGS=(--purge-state --yes --skip-tasks --skip-plugins --skip-hooks)

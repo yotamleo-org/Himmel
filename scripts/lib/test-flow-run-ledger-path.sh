@@ -144,6 +144,37 @@ else
     pass "override with a '..' hop is treated as outside the temp root"
 fi
 
+r_root=$(. "$REPO_ROOT/scripts/lib/himmel-tmp.sh" && himmel_tmp_home_root) || r_root=''
+mkdir -p "$r_root" 2>/dev/null || true
+r_run=$(mktemp -d "$r_root/run.zzXXXXXX") || r_run="$r_root/run.zz-missing"
+r_sib=$(mktemp -d "$r_root/zzXXXXXX") || r_sib="$r_root/zz-missing"
+r_tmp="$tmp/r-tmp"; mkdir -p "$r_tmp"
+env HOME="$a_home" TMPDIR="$r_tmp" HIMMEL_SUITE_LOCK_HELD="$r_tmp/fake-suite-lock" \
+    HIMMEL_FLOW_RUNS_LEDGER="$r_run/flow-runs.jsonl" \
+    bash "$LEDGER_SH" --append-start "test-flow" "" "testhost" "" "" "" "" 4247 >/dev/null 2>&1
+if [ -f "$r_run/flow-runs.jsonl" ] && [ ! -e "$r_tmp/flow-runs-unredirected.jsonl" ]; then
+    pass "override in a run.* dir of the disk temp root, outside TMPDIR, is a suite temp root"
+else
+    fail "override in a run.* dir of the disk temp root was quarantined"
+fi
+env HOME="$a_home" TMPDIR="$r_tmp" HIMMEL_SUITE_LOCK_HELD="$r_tmp/fake-suite-lock" \
+    HIMMEL_FLOW_RUNS_LEDGER="$r_sib/flow-runs.jsonl" \
+    bash "$LEDGER_SH" --append-start "test-flow" "" "testhost" "" "" "" "" 4247 >/dev/null 2>&1
+if [ -e "$r_sib/flow-runs.jsonl" ]; then
+    fail "override in a sibling dir of the disk temp root was written"
+else
+    pass "override in a sibling dir of the disk temp root is quarantined"
+fi
+env HOME="$a_home" TMPDIR="$r_tmp" HIMMEL_SUITE_LOCK_HELD="$r_tmp/fake-suite-lock" \
+    HIMMEL_FLOW_RUNS_LEDGER="$r_root/run./flow-runs.jsonl" \
+    bash "$LEDGER_SH" --append-start "test-flow" "" "testhost" "" "" "" "" 4247 >/dev/null 2>&1
+if [ -e "$r_root/run./flow-runs.jsonl" ]; then
+    fail "override in a run. name with an empty suffix was written"
+else
+    pass "override in a run. name with an empty suffix is quarantined"
+fi
+rm -rf "$r_run" "$r_sib" "$r_root/run."
+
 b_tmp="$tmp/b-tmp"; b_home="$out/b-home"; mkdir -p "$b_tmp" "$b_home"
 env -u HIMMEL_FLOW_RUNS_LEDGER -u HIMMEL_SUITE_LOCK_HELD HOME="$b_home" TMPDIR="$b_tmp" \
     bash "$LEDGER_SH" --append-start "test-flow" "" "testhost" "" "" "" "" 4247 >/dev/null 2>&1

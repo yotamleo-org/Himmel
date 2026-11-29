@@ -15,7 +15,9 @@ set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"
 GUARD="$root/scripts/lib/test-run-guard"
-TMP="$(mktemp -d /tmp/real-state-guard.XXXXXX)" || exit 1
+# shellcheck source=lib/himmel-tmp.sh
+. "$root/scripts/lib/himmel-tmp.sh" || exit 1
+TMP="$(himmel_tmp_mkdir run)" || { echo "FAIL - no usable disk temp root"; exit 1; }
 TMP="$(realpath "$TMP")"
 SRV=""
 trap '[ -z "$SRV" ] || kill "$SRV" 2>/dev/null; rm -rf "$TMP"' EXIT
@@ -101,6 +103,41 @@ ln -s "$(command -v bash)" "$TMP/stubs/linked-bash"
 eq "G9 a symlink to a system tool is the system tool" "$(PATH="$TMP/stubs:$PATH" check --tool linked-bash g9)" 77
 eq "G10 a bad call is a usage error, never a refusal" "$(check)" 2
 
+echo "== test scratch runs only from <passwd home>/himmel_tmp/run.* and session.*"
+eq "G11 a target in this suite's run dir is scratch" "$(check g11 "$TMP/scratch/x")" 0
+eq "G11 a target in a session dir is scratch" "$(check g11 "$real_home/himmel_tmp/session.g11/x")" 0
+eq "G12 the rest of the home stays real" "$(check g12 "$real_home/.himmel/state/x")" 77
+eq "G12 another dir in the temp root stays real" "$(check g12 "$real_home/himmel_tmp/other/x")" 77
+eq "G12 a bare run. name holds no scratch" "$(check g12 "$real_home/himmel_tmp/run./x")" 77
+eq "G13 HIMMEL_TMP_ROOT cannot move the scratch dirs" "$(HIMMEL_TMP_ROOT="$real_home/.himmel" check g13 "$real_home/.himmel/run.g13/x")" 77
+eq "G14 with an unreadable filesystem type a target under /tmp is real" "$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 check g14 /tmp/g14-probe/x)" 77
+g14_mnt=""
+for c in "/run/user/$(id -u)" /tmp; do
+  [ "$(stat -f -c %T "$c" 2>/dev/null)" = tmpfs ] && { g14_mnt="$c"; break; }
+done
+if [ -n "$g14_mnt" ]; then
+  eq "G14 a target on a tmpfs mount ($g14_mnt) is real" "$(check g14 "$g14_mnt/g14-probe/x")" 77
+  eq "G14 the unknown-type seam cannot hide a tmpfs mount ($g14_mnt)" "$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 check g14 "$g14_mnt/g14-probe/x")" 77
+else
+  echo "SKIP - G14 tmpfs-mount rows: no tmpfs mount besides /dev/shm on this host"
+fi
+g14_home="/dev/shm/himmel-g14-home.$$"
+g14_run="$g14_home/himmel_tmp/run.g14"
+if mkdir -p "$g14_run" "$TMP/g14-bin" 2>/dev/null; then
+  printf '#!/usr/bin/env bash\necho "tester:x:1000:1000::%s:/bin/bash"\n' "$g14_home" > "$TMP/g14-bin/getent"
+  chmod +x "$TMP/g14-bin/getent"
+  eq "G14 a passwd-home run dir that sits on tmpfs is not scratch" "$(TMPDIR="$g14_run" PATH="$TMP/g14-bin:$PATH" check g14)" 77
+  rm -rf "$g14_home"
+else
+  echo "SKIP - G14 existing-tmpfs-run-dir row: cannot make $g14_run on this host"
+fi
+eq "G14 a target under /dev/shm is real" "$(check g14 /dev/shm/g14-probe/x)" 77
+eq "G15 a /tmp TMPDIR is refused, even for a scratch target" "$(TMPDIR=/tmp check g15 "$TMP/scratch/x")" 77
+has "G15 the refusal names the scratch rule" "$TMP/g.out" "runs its scratch outside"
+eq "G15 an unset TMPDIR is /tmp: refused" "$(env -u TMPDIR bash "$GUARD" check g15 "$TMP/scratch/x" >"$TMP/g.out" 2>&1; echo $?)" 77
+eq "G15 a TMPDIR elsewhere in the home is refused" "$(TMPDIR="$real_home/himmel_tmp" check g15)" 77
+eq "G15 a real session with a /tmp TMPDIR still writes" "$(TMPDIR=/tmp session_check s15 "$TMP/scratch/x")" 0
+
 echo "== real work is not refused"
 eq "S1 a real session descended from this test shell may write" "$(session_check s1 "$FAKE_REAL/x")" 0
 eq "S2 a real session may use the real tool" "$(session_check --tool secret-tool s2)" 0
@@ -167,8 +204,14 @@ EOF
 chmod +x "$GE/getent"
 eq "H1 a path under a symlinked passwd home is real" "$(PATH="$GE:$PATH" check h1 "$TMP/homelink/.himmel/x")" 77
 eq "H2 the resolved path under a symlinked passwd home is real" "$(PATH="$GE:$PATH" check h2 "$TMP/realhome-target/.himmel/x")" 77
-eq "H3 negative control: a fixture home outside the symlinked passwd home is allowed" "$(PATH="$GE:$PATH" check h3 "$TMP/scratch/x")" 0
-
+mkdir -p "$TMP/outhome/himmel_tmp/run.h5" "$TMP/realhome-target/fx/himmel_tmp/run.h6" "$TMP/homelink/himmel_tmp/run.h3" "$TMP/realhome-target/himmel_tmp/run.h7"
+eq "H5 a TMPDIR that does not exist is not scratch" "$(TMPDIR="$TMP/outhome/himmel_tmp/run.missing" PATH="$GE:$PATH" check h5)" 77
+eq "H7 an unreadable filesystem type refuses even the passwd-home scratch" "$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 TMPDIR="$TMP/realhome-target/himmel_tmp/run.h7" PATH="$GE:$PATH" check h7 "$TMP/realhome-target/himmel_tmp/run.h7/f")" 77
+eq "H7 control: the same passwd-home scratch passes with a readable type" "$(TMPDIR="$TMP/realhome-target/himmel_tmp/run.h7" PATH="$GE:$PATH" check h7 "$TMP/realhome-target/himmel_tmp/run.h7/f")" 0
+eq "H5 a disk himmel_tmp run dir outside the passwd home is not scratch (decision 1672)" "$(TMPDIR="$TMP/outhome/himmel_tmp/run.h5" PATH="$GE:$PATH" check h5 "$TMP/outhome/himmel_tmp/run.h5/f")" 77
+eq "H5 nor is a /var/tmp himmel_tmp run dir" "$(TMPDIR=/var/tmp/himmel_tmp/run.h5 check h5)" 77
+eq "H6 a himmel_tmp run dir elsewhere in the passwd home is not scratch" "$(TMPDIR="$TMP/realhome-target/fx/himmel_tmp/run.h6" PATH="$GE:$PATH" check h6 "$TMP/realhome-target/fx/himmel_tmp/run.h6/f")" 77
+eq "H3 negative control: a fixture home outside the symlinked passwd home is allowed" "$(TMPDIR="$TMP/homelink/himmel_tmp/run.h3" PATH="$GE:$PATH" check h3 "$TMP/scratch/x")" 0
 cp "$TMP/real-tool.sh" "$TMP/pkg.test"
 eq "U1 mocha is a runner" "$(as_session bash -c "exec -a mocha bash '$TMP/real-tool.sh'" >/dev/null 2>&1; echo $?)" 77
 eq "U2 playwright is a runner" "$(as_session bash -c "exec -a playwright bash '$TMP/real-tool.sh'" >/dev/null 2>&1; echo $?)" 77

@@ -29,6 +29,7 @@ the relays below follow in the very next turn.
    `TaskStop` the waiter and re-arm it without `--succession`.
    n counts only the batch's own deliveries, so n below m names nobody: LIVE
    repeats the workers the predecessor's `RELAYED` message names as still unrelayed;
+   a `RELAYED` line may also end in `t3-waiting=…`, a snapshot at the hand-over: a named thread wakes you only if it is still eligible once past the idle floor;
    the predecessor relays each by hand before it wraps. If it is already gone, send each the token-chain form yourself.
    Take the current token from `worker-token.sh current <doc>` and the fresh one from
    `worker-token.sh rotate <doc> --to <itself>` (your own session name); the only other

@@ -198,7 +198,10 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     the successor, naming every worker still unrelayed. A batch that fails or
     times out wakes `relay-failed rc=<n>` with its partial output and no
     `RELAYED` line, and is never re-run. On `relay-failed`, relay by hand every worker with no `BUS-RELAY <label> ok` or `SENT-INBOX` line,
-    then send `RELAYED <n> of <m>` yourself (n the delivered lines). Once the successor validated, `<your inbox>.handover` mutes
+    then send `RELAYED <n> of <m>` yourself (n the delivered lines). If relay-batch printed a `RELAYED` line, copy its ` t3-waiting=…` suffix
+    onto the hand-sent line: the suffix is a snapshot at the hand-over, so a named thread wakes the successor only if it is still eligible once past the idle floor.
+    If it printed none, the successor's own wake names the threads. A `T3-WAITING-UNREAD rc=<n>` line is sent with `RELAYED` as it stands: the successor's own wake covers the threads.
+    Once the successor validated, `<your inbox>.handover` mutes
     your waiter for `CHIEF_WAIT_HANDOVER_MIN` (default 60); `rm` it to end the
     mute early. It runs `tick.sh` every
     180 s and wakes only when two consecutive samples differ from the action
@@ -727,6 +730,22 @@ recorded included. An ask on settings or `.github/`
     housekeeping digest as kind `t3-relay` (with the digest off they wake as `WAKE t3-relay BOUND <id> <label>` and
     `WAKE t3-relay UNBOUND <id> <label>`). A scan that finds another live chief owning binding (rc 5) is silent.
     Design: `running-a-chief.md`, "Chief threads in T3 Code".
+
+    **An idle T3 thread that names a ticket and sits outside your manifests wakes you once per run.** With `--doc`, the last step of each sampled pass runs
+    `scripts/t3/waiting-threads.sh --doc <your doc>` and prints `WAKE t3-waiting <TICKET> <threadId> run=<latestRunId> since=<updatedAt>` plus the tick line, never in handover mode and never with a title.
+    It names a T3 work thread whose last run has ended and whose title names a not-Done ticket of this project, when no fleet manifest watches it (no `t3_thread` binding, no tombstone, no `lane: t3` row of your own on that ticket)
+    and nobody retired that run. A run must be idle 15 minutes first (`CHIEF_WAIT_T3_WAITING_MIN_IDLE`, 900 s, counted from the earlier of its `updatedAt` and this inbox's first sighting of it).
+    It wakes once per (thread, run) per inbox, so a successor's own inbox wakes on every thread still waiting. It runs only where the bucket directory's name equals the checkout's project name (case-insensitive):
+    a bucket named differently from the checkout gets no wake, only the digest line `t3-waiting off bucket=<b> project=<p>`, once per inbox. Your action:
+    1. List the threads naming the ticket: `bash <repo>/scripts/t3/waiting-threads.sh --doc <your doc> --siblings <TICKET>`.
+    2. Read the last ten messages of the woken thread and of each sibling: `t3 thread show <id> --messages 10`.
+    3. Read the predecessor chief doc's bullets that name the ticket.
+    4. If the thread waits on a chief answer, answer it with `t3-send.sh <threadId> <msg-file>`.
+    5. If the thread's own messages show it finished, retire that run: `bash <repo>/scripts/t3/waiting-threads.sh --doc <your doc> --retire <threadId> <runId>`, `<runId>` taken from the wake's `run=`, so no later chief wakes on it again
+       (when unsure, leave it). On exit 5, re-read the thread: it has run again or is no longer waiting.
+
+    `WAKE t3-waiting unread rc=<n>` means the helper failed on three passes in a row (a list, a manifest or the retired file could not be read, or it timed out): run the helper by hand to see which. It wakes once per streak.
+    The digest line `t3-waiting off bucket=<b> project=<p>` is look-only: the bucket and the checkout names differ, so no thread wakes you.
 
     **A silent worker wakes you once, and the operator is already told** (a later helper result for the same write time can wake you again, as below).
     `WAKE worker-silent <worker> signal=<capped-waker|succession-partial> [silent=<n>m]`

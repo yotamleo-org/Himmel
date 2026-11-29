@@ -1732,8 +1732,16 @@ _scan_key="${scan#./}"
 _scan_key=$(printf '%s' "$_scan_key" | sed 's#/#__#g' | tr -c 'A-Za-z0-9_-' '-')
 [ "$scan" = "." ] && _scan_key="scripts"
 
-if [ -z "$SUITE_LOCK_DIR" ]; then
-  SUITE_LOCK_DIR="${TMPDIR:-/tmp}/himmel-shell-suite-${_scan_key}.lock"
+if [ -z "$SUITE_LOCK_DIR" ] && [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${TMPDIR:-}" ]; then
+  SUITE_LOCK_DIR="$TMPDIR/himmel-shell-suite-${_scan_key}.lock"
+elif [ -z "$SUITE_LOCK_DIR" ]; then
+  # shellcheck source=../lib/himmel-tmp.sh
+  # shellcheck disable=SC1091
+  if ! { . "$REPO_ROOT/scripts/lib/himmel-tmp.sh" && SUITE_LOCK_DIR="$(himmel_suite_lock_dir "$_scan_key")" \
+      && (umask 077 && mkdir -p "${SUITE_LOCK_DIR%/*}"); }; then
+    echo "run-shell-tests.sh: cannot resolve the machine-wide suite lock under the disk temp root — refusing" >&2
+    exit 2
+  fi
 fi
 
 _scan_hash=""
@@ -2463,9 +2471,14 @@ if [ "$witness_on" -eq 1 ] && [ "$list_only" -eq 0 ]; then
   [ ! -e "$HIMMEL_CANARY_HOME/.env" ] || witness_env="$HIMMEL_CANARY_HOME/.env"
 fi
 if [ "$list_only" -eq 0 ]; then
-  # prim-ok: anchored at literal /tmp for the reason suite_tmp is below; swallow-ok: an empty root aborts the run below
-  live_root=$(mktemp -d "/tmp/himmel-live-sentinel.XXXXXX" 2>/dev/null) || live_root=""
-  if [ -z "$live_root" ] || ! _live_reset; then
+  # shellcheck source=../lib/himmel-tmp.sh
+  # shellcheck disable=SC1091
+  if ! { [ -r "$REPO_ROOT/scripts/lib/himmel-tmp.sh" ] && . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"; }; then
+    echo "run-shell-tests.sh: cannot load $REPO_ROOT/scripts/lib/himmel-tmp.sh — refusing to run suites without a disk temp root" >&2
+    exit 2
+  fi
+  live_root=""
+  if ! live_root=$(himmel_tmp_mkdir run) || ! _live_reset; then
     [ -z "$live_root" ] || rm -rf "$live_root"
     live_root=""
     echo "run-shell-tests.sh: could not create the live-state sentinels — refusing to run suites against the caller's live state" >&2
@@ -2519,9 +2532,8 @@ if [ "$suite_jobs" -gt 1 ] && [ "$list_only" -eq 0 ]; then
   lane_root[0]="$live_root"
   _lane_main_root="$live_root"
   for (( _li = 1; _li < suite_jobs; _li++ )); do
-    # prim-ok: anchored at literal /tmp like live_root above; swallow-ok: an empty root aborts the run below
-    live_root=$(mktemp -d "/tmp/himmel-live-sentinel.XXXXXX" 2>/dev/null) || live_root=""
-    [ -z "$live_root" ] || live_lane_roots="$live_lane_roots $live_root"
+    live_root=""
+    if live_root=$(himmel_tmp_mkdir run); then live_lane_roots="$live_lane_roots $live_root"; fi
     if [ -z "$live_root" ] || ! _live_reset; then
       live_root="$_lane_main_root"
       echo "run-shell-tests.sh: could not create the live-state sentinels for a parallel lane — refusing to run suites against the caller's live state" >&2
@@ -2550,13 +2562,11 @@ _suite_attempts() {
 
   : > "$rcfile"
   suite_timeout=$(_suite_timeout_for "$suite")
-  # prim-ok: tmpdir honours TMPDIR and names the dir prim.*; this root is pinned to literal /tmp (above) under the himmel-suite. prefix the temp sweeper matches.
-  suite_tmp=$(mktemp -d "/tmp/himmel-suite.XXXXXX" 2>/dev/null) || suite_tmp=''
-  if [ -z "$suite_tmp" ]; then
-    printf '[NOTE] %s — could not create a per-suite temp root; running in the shared one\n' "$suite"
-  fi
+  suite_tmp=$(himmel_tmp_mkdir run) || suite_tmp=''
+  [ -n "$suite_tmp" ] || printf '[NOTE] %s — could not create a per-suite temp root under the disk temp root; failing it rather than running it in /tmp\n' "$suite"
   set -m
-  { if [ -n "$suite_tmp" ]; then export TMPDIR="$suite_tmp" TMP="$suite_tmp" TEMP="$suite_tmp"; fi
+  { if [ -z "$suite_tmp" ]; then printf '1\n' > "$rcfile"; exit 0; fi
+    export TMPDIR="$suite_tmp" TMP="$suite_tmp" TEMP="$suite_tmp"
     export HIMMEL_TEST_FIXTURE=1
     unset SUITE_JOBS
     scrub_override_env
@@ -2806,8 +2816,7 @@ _lane_worker_stop() {
 }
 _lane_launch() {
   local _i="$1"
-  # prim-ok: anchored at literal /tmp like the suite temp roots
-  lane_out[_i]=$(mktemp -d "/tmp/himmel-lane.XXXXXX") || { echo "run-shell-tests.sh: mktemp failed for a parallel lane" >&2; _lanes_stop; exit 2; }
+  lane_out[_i]=$(himmel_tmp_mkdir run) || { echo "run-shell-tests.sh: no run dir under the disk temp root for a parallel lane" >&2; _lanes_stop; exit 2; }
   ( suite_pid='' watch_pid=''
     trap '_lane_worker_stop; exit 143' TERM
     live_root="${lane_root[_i]}"

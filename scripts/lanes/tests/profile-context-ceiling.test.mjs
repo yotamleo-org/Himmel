@@ -175,8 +175,14 @@ for (const extra of [
     assert.match(baseline.stdout, /context=1m \(default\)/);
     assert.match(baseline.stdout, /--autocompact auto/);
     assert.equal(result.status, baseline.status, result.stdout + result.stderr);
-    assert.equal(result.stdout, baseline.stdout);
-    assert.equal(result.stderr, baseline.stderr);
+    const sessionDir = /(TMPDIR=[^\s]*\/himmel_tmp\/(?:[^\s/]+\/)*)session\.[A-Za-z0-9]+(?=[\s'"]|$)/g;
+    const norm = (s) => s.replace(sessionDir, '$1session.<id>');
+    assert.match(norm(baseline.stdout), /TMPDIR=\S*\/himmel_tmp\/\S*session\.<id>/);
+    const changed = baseline.stdout.replace('CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1', 'CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=0');
+    assert.notEqual(changed, baseline.stdout);
+    assert.notEqual(norm(changed), norm(baseline.stdout));
+    assert.equal(norm(result.stdout), norm(baseline.stdout));
+    assert.equal(norm(result.stderr), norm(baseline.stderr));
   });
 }
 
