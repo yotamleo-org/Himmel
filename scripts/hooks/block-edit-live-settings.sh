@@ -1676,6 +1676,9 @@ _py_body_readonly() {
         rwopen='open[[:space:]]*\([[:space:]]*[\x27"]([^\x27"]*)[\x27"][[:space:]]*,[[:space:]]*[\x27"][wa][bt]?[\x27"][[:space:]]*\)'
     ropen=${ropen//\\x27/\'}
     rwopen=${rwopen//\\x27/\'}
+    if [ "$mode" = 2 ]; then
+        ropen="open[[:space:]]*\\([^(),*]*(\\([^()]*\\)[^(),]*)*(,[[:space:]]*['\"][rbt]+['\"][[:space:]]*)?(,[[:space:]]*((encoding|errors|newline)[[:space:]]*=[[:space:]]*['\"][a-z0-9_-]*['\"]|mode[[:space:]]*=[[:space:]]*['\"][rbt]+['\"])[[:space:]]*)*\\)"
+    fi
     ralias="(^|[;[:space:]])import[[:space:]][^;$nl]*[[:space:]]as[[:space:]]"
     # Python folds non-ASCII compatibility letters in an identifier (NFKC) to
     # plain ASCII, so a spelled-out builtin would pass the byte-wise word split.
@@ -1706,16 +1709,25 @@ _py_body_readonly() {
     # Allowed imports are plain `import a, b` lines and a from-import over the
     # same short module list (an import of any other module runs its code); a few `os.<read attribute>` forms are dropped first.
     b=$(printf '%s\n' "$bl" | sed -E \
-        -e '/^[[:space:]]*import[[:space:]]+(json|os|sys|re|pathlib|collections|itertools|datetime)([[:space:]]*,[[:space:]]*(json|os|sys|re|pathlib|collections|itertools|datetime))*[[:space:]]*$/d' \
-        -e 's/(^|;)[[:space:]]*import[[:space:]]+(json|os|sys|re|pathlib|collections|itertools|datetime)([[:space:]]*,[[:space:]]*(json|os|sys|re|pathlib|collections|itertools|datetime))*[[:space:]]*(;|$)/\1 \5/g' \
+        -e '/^[[:space:]]*import[[:space:]]+(json|os|sys|re|glob|pathlib|collections|itertools|datetime)([[:space:]]*,[[:space:]]*(json|os|sys|re|glob|pathlib|collections|itertools|datetime))*[[:space:]]*$/d' \
+        -e 's/(^|;)[[:space:]]*import[[:space:]]+(json|os|sys|re|glob|pathlib|collections|itertools|datetime)([[:space:]]*,[[:space:]]*(json|os|sys|re|glob|pathlib|collections|itertools|datetime))*[[:space:]]*(;|$)/\1 \5/g' \
         -e 's/(^|[;[:space:]])from[[:space:]]+(pathlib|json|collections|itertools|datetime|re|sys|os\.path)[[:space:]]+import[[:space:]]+[a-z0-9_, ]+/ /g' \
         -e 's/(^|[^a-z0-9_.])os\.(path|environ|getenv|getcwd|listdir|stat|sep|walk|scandir|fspath)([^a-z0-9_]|$)/\1 \3/g' \
         -e 's/(^|[^a-z0-9_.])os\.(path|environ|getenv|getcwd|listdir|stat|sep|walk|scandir|fspath)([^a-z0-9_]|$)/\1 \3/g')
     [[ $b =~ $rfrom ]] && return 1
     b2=$b
-    while [[ $b2 =~ $ropen ]]; do b2=${b2/"${BASH_REMATCH[0]}"/ }; done
+    while [[ $b2 =~ $ropen ]]; do
+        wm=${BASH_REMATCH[0]}
+        case "${wm#open}" in *open*) return 1 ;; esac
+        b2=${b2/"$wm"/ }
+    done
+    [ "$mode" != 2 ] || b2=$(printf '%s\n' "$b2" | sed -E "s/'[^']*'|\"[^\"]*\"/0/g")
     [[ $b2 =~ open[[:space:]]*\( ]] && return 1
     [[ $b2 =~ $rbareopen ]] && return 1
+    if [ "$mode" = 2 ]; then
+        [[ $b =~ (^|[;[:space:]])import[[:space:]] ]] && return 1
+        return 0
+    fi
     case "$b" in *\\* | *'#'* | *"'''"* | *'"""'* | *'`'*) return 1 ;; esac
     lit=$(printf '%s\n' "$b" | sed -E -e "s/'[^']*'|\"[^\"]*\"/0/g")
     case "$lit" in *\'* | *\"*) return 1 ;; esac
@@ -3634,23 +3646,7 @@ _dc_data_bodies() {
 }
 
 _pyd_inert() {
-    local LC_ALL=C lb b2 q="'" nl=$'\n' rnonascii=$'[^\t\n -~]'
-    local ropen="open[[:space:]]*\\([^(),*]*(\\([^()]*\\)[^(),]*)*(,[[:space:]]*[$q\"][rbt]+[$q\"][[:space:]]*)?(,[[:space:]]*(encoding|errors|newline)[[:space:]]*=[[:space:]]*[$q\"][a-z0-9_-]*[$q\"][[:space:]]*)*\\)"
-    local ralias="(^|[;[:space:]])import[[:space:]][^;$nl]*[[:space:]]as[[:space:]]"
-    local rdotopen='\.[[:space:]]*open' rbareopen='(^|[^a-z0-9_])open($|[^a-z0-9_])'
-    [[ $1 =~ $rnonascii ]] && return 1
-    lb=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
-    interp_write_api "$lb" && return 1
-    interp_dyn_api "$lb" && return 1
-    [[ $lb =~ $_PY_RXTRA ]] && return 1
-    [[ $lb =~ $ralias ]] && return 1
-    [[ $lb =~ $rdotopen ]] && return 1
-    b2=$lb
-    while [[ $b2 =~ $ropen ]]; do b2=${b2/"${BASH_REMATCH[0]}"/ }; done
-    b2=$(printf '%s\n' "$b2" | sed -E "s/'[^']*'|\"[^\"]*\"/0/g")
-    [[ $b2 =~ open[[:space:]]*\( ]] && return 1
-    [[ $b2 =~ $rbareopen ]] && return 1
-    return 0
+    _py_body_readonly "$1" 2
 }
 
 _dc_py_bodies() {
