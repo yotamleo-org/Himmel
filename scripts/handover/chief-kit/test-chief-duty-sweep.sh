@@ -410,7 +410,13 @@ check "resume-unowned: a chief wake prints one row" "1" "$(printf '%s\n' "$OUT" 
 ru_live "pool-disposition: HIMMEL-9301 hold the chief must rule wake=chief:rule-the-slice"
 notes_rows "NOTE	HIMMEL-9301	$RN	2027-01-12T08:00:00Z	status=To Do	orig=-"
 RO_OUT="$(CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" TICK_STATE_DIR="$WORK/w/state" bash "$SWEEP" --resume-only --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --notes "$WORK/w/notes.txt" 2>&1)"; RO_RC=$?
+check "resume-unowned: --resume-only with a chief wake exits 0" 0 "$RO_RC"
 check "resume-unowned: --resume-only with a chief wake leaves chief.sh's filter no row" "0" "$(printf '%s\n' "$RO_OUT" | awk '/^DUTY resume-unowned /' | grep -c .)"
+check "resume-unowned: --resume-only with a chief wake still prints the waits row" "1" "$(printf '%s\n' "$RO_OUT" | grep -c '^NOTE resume-waits .*waits on chief:rule-the-slice')"
+ru_live "pool-disposition: HIMMEL-9301 hold waits on a release wake=upstream:chief:release"
+sweep
+hasnt "resume-unowned: an upstream word that contains chief: is not a chief action" "the chief does it" "$OUT"
+has "resume-unowned: and its row still names the upstream event" "waits on upstream:chief:release" "$OUT"
 ru_live "pool-disposition: HIMMEL-9301 hold waits wake=chief:"
 sweep
 has "resume-unowned: an empty chief event still raises the duty" "DUTY resume-unowned HIMMEL-9301 " "$OUT"

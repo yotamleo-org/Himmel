@@ -283,7 +283,7 @@ resume_unowned_rows() {
             else age="$((secs / 86400))d"; fi
         fi
         case "$why" in
-            "OWNED "*chief:*)
+            "OWNED chief:"*|"OWNED "*", chief:"*)
                 printf 'NOTE resume-waits %s %s %s :: an open RESUME doc (%s), no live worker, no open PR; waits on %s :: next: the chief does it (no worker owns this wait): act on it from this session, then relaunch the note or close %s\n' \
                     "$key" "$path" "$age" "${st:-status=?}" "${why#OWNED }" "$key"
                 continue ;;
