@@ -145,6 +145,22 @@ if [ -n "$root_c" ] && [ -d "$root_c" ]; then
 else
     fail "guard case could not stage its fixture at $root_c"
 fi
+_dr=$(. "$(dirname "$0")/../lib/himmel-tmp.sh" && himmel_tmp_home_root) || _dr=""
+mkdir -p "$_dr" 2>/dev/null || true
+run_c2=$(mktemp -d "$_dr/run.zzXXXXXX") || run_c2=""
+root_c2=""
+if [ -n "$run_c2" ] && mkdir -p "$run_c2/home"; then
+    _froot2=$(HOME="$run_c2/home" fixture_root) || _froot2=""
+    [ -z "$_froot2" ] || root_c2=$(mktemp -d "$_froot2/.himmel-sweep-guard-fixture.XXXXXX") || root_c2=""
+fi
+if [ -n "$root_c2" ] && [ -d "$root_c2" ]; then
+    out=$(env -u HIMMEL_TMP_ROOT bash "$SWEEP" --root "$root_c2" --older-than 999999 --apply 2>&1); rc=$?
+    if [ "$rc" -eq 2 ]; then pass "a HOME inside a disk-root run dir still gets a fixture root the sweep refuses rc=2"; else fail "HOME in a run dir: fixture root $root_c2 swept rc=$rc (expected 2)"; fi
+    rmdir "$root_c2"
+else
+    fail "HOME-in-a-run-dir case could not stage its fixture"
+fi
+[ -z "$run_c2" ] || rm -rf "$run_c2"
 
 # A root whose TEXT says "tmp" only because it traverses through a
 # temp-looking directory must still be refused — the guard reads the
@@ -258,6 +274,22 @@ else
     fail "lc- was swept — the stem is still in the list"
 fi
 rm -rf "$root_g"
+
+echo "== Case H: disk temp root run.* roots =="
+root_h=$(mktemp -d "$TMPROOT/himmel-sweeptest.XXXXXX") || exit 1
+mkdir -p "$root_h/disk/run.old1" "$root_h/disk/run.new2" "$root_h/disk/session.old3" "$root_h/disk/locks/himmel-shell-suite-x.lock" "$root_h/run.old4"
+stamp=$(date -d '10 hours ago' '+%Y%m%d%H%M' 2>/dev/null) || stamp=$(date -v-10H '+%Y%m%d%H%M' 2>/dev/null)
+touch -t "$stamp" "$root_h/disk/run.old1" "$root_h/disk/session.old3" "$root_h/disk/locks" "$root_h/disk/locks/himmel-shell-suite-x.lock" "$root_h/run.old4"
+out=$(HIMMEL_TMP_ROOT="$root_h/disk" bash "$SWEEP" --root "$root_h/disk" --older-than 6 --apply 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then pass "disk temp root accepted rc=0"; else fail "disk temp root rc=$rc: $out"; fi
+if [ ! -e "$root_h/disk/run.old1" ]; then pass "an aged run.* root under the disk temp root swept"; else fail "aged run.old1 survived"; fi
+if [ -e "$root_h/disk/run.new2" ]; then pass "a young run.* root kept"; else fail "young run.new2 swept"; fi
+if [ -e "$root_h/disk/session.old3" ]; then pass "a session.* dir is never swept here (tmp-reap.sh owns it)"; else fail "session.old3 swept"; fi
+if [ -e "$root_h/disk/locks/himmel-shell-suite-x.lock" ]; then pass "an aged suite lock under locks/ is never swept"; else fail "the suite lock under locks/ was swept"; fi
+out=$(HIMMEL_TMP_ROOT="$root_h/disk" bash "$SWEEP" --root "$root_h" --older-than 6 --apply 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then pass "outside-root sweep rc=0"; else fail "outside-root sweep rc=$rc: $out"; fi
+if [ -e "$root_h/run.old4" ]; then pass "run.* outside the disk temp root is not ours"; else fail "run.old4 outside the disk root swept"; fi
+rm -rf "$root_h"
 
 echo
 if [ "$failures" -eq 0 ]; then

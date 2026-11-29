@@ -2607,14 +2607,39 @@ _tok_cp_word() {
     _CPL=$w
 }
 
+_DSR_LIT=''
+_DSR_PHYS=''
+_dsr_load() {
+    [ -n "$_DSR_PHYS" ] && return 0
+    local h
+    h=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6) || h='' # swallow-ok: no passwd entry falls back to dscl, then refuses
+    if [ -z "$h" ] && command -v dscl > /dev/null; then
+        h=$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory | awk '{ print $2 }')
+    fi
+    case "$h" in /*) ;; *) return 1 ;; esac
+    _DSR_LIT="${h%/}/himmel_tmp"
+    _DSR_PHYS=$(canon "$_DSR_LIT") || { _DSR_LIT=''; _DSR_PHYS=''; return 1; }
+    [ -n "$_DSR_PHYS" ] || { _DSR_LIT=''; return 1; }
+}
+_dsr_lit_ok() {
+    _dsr_load || return 1
+    case "$1" in "$_DSR_LIT"/run.[!/]* | "$_DSR_LIT"/session.[!/]*) return 0 ;; esac
+    return 1
+}
+_dsr_phys_ok() {
+    _dsr_load || return 1
+    case "$1" in "$_DSR_PHYS"/run.[!/]* | "$_DSR_PHYS"/session.[!/]*) return 0 ;; esac
+    return 1
+}
+
 _tok_cp_end() {
-    local r rl
+    local r rl fr
     [ "$_CPN" -ge 2 ] || return 1
     [ "$variant_dest" = 0 ] || return 1
-    case "$_CPL" in /tmp/* | /var/tmp/*) ;; *) return 1 ;; esac
+    case "$_CPL" in /tmp/* | /var/tmp/*) ;; *) _dsr_lit_ok "$_CPL" || return 1 ;; esac
     case "$_CPL" in *..* | *.[Cc][Ll][Aa][Uu][Dd][Ee]*) return 1 ;; esac
     r=$(canon "$_CPL") || return 1
-    case "$r" in /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*) ;; *) return 1 ;; esac
+    case "$r" in /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*) ;; *) _dsr_phys_ok "$r" || return 1 ;; esac
     rl=$(printf '%s' "${r%/}" | tr '[:upper:]' '[:lower:]')
     case "$rl" in *.claude*) return 1 ;; esac
     [ "$rl" != "$primary_root_lc" ] && [ "$rl" != "$own_root_lc" ] && [ "$rl" != "$home_root_lc" ] || return 1
@@ -2630,8 +2655,9 @@ _tok_cp_end() {
             s=${_CPA[i]%/}
             s=${s##*/}
             case "$s" in '' | . | ..) return 1 ;; esac
-            f=$(canon "$r/$s" | tr '[:upper:]' '[:lower:]') || return 1
-            case "$f" in /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*) ;; *) return 1 ;; esac
+            fr=$(canon "$r/$s") || return 1
+            f=$(printf '%s' "$fr" | tr '[:upper:]' '[:lower:]')
+            case "$f" in /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*) ;; *) _dsr_phys_ok "$fr" || return 1 ;; esac
             case "$f" in *.claude*) return 1 ;; esac
             _fence_match "$T3_FILES" "$f" && return 1
             _fence_match "$T3_DIRS" "$f" && return 1

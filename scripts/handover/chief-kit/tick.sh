@@ -2983,8 +2983,13 @@ at_count="$(printf '%s\n' "$at_out" | awk 'NF { n++ } END { print n+0 }')"
 
 suite_alive=0
 suite_dead=0
-suite_tmp="${TICK_TMPDIR:-${TMPDIR:-/tmp}}"
-for lock_dir in "$suite_tmp"/himmel-shell-suite-*.lock; do
+suite_tmp="${TICK_TMPDIR:-}"
+if [ -z "$suite_tmp" ]; then
+    # shellcheck source=../../lib/himmel-tmp.sh
+    # shellcheck disable=SC1091
+    suite_tmp="$(. "$(dirname "${BASH_SOURCE[0]}")/../../lib/himmel-tmp.sh" && himmel_suite_lock_dir x)" && suite_tmp="${suite_tmp%/*}" || suite_tmp=""
+fi
+for lock_dir in "${suite_tmp:-/nonexistent}"/himmel-shell-suite-*.lock; do
     [ -d "$lock_dir" ] || continue
     owner_pid="$(grep -o 'pid=[0-9][0-9]*' "$lock_dir/owner" 2>/dev/null | head -n 1 | cut -d= -f2)"
     if [ -n "$owner_pid" ] && kill -0 "$owner_pid" 2>/dev/null; then
@@ -2994,6 +2999,7 @@ for lock_dir in "$suite_tmp"/himmel-shell-suite-*.lock; do
     fi
 done
 suites="${suite_alive}alive/${suite_dead}dead"
+[ -n "$suite_tmp" ] || suites=unknown
 
 # Open PRs are the project's, not himmel's: a chief always runs in himmel, and
 # chief.sh records the checkout it is FOR on the doc's project line (`none --

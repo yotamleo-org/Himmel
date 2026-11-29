@@ -60,6 +60,7 @@ _phi_dirs_safe_target() {
     canon="${canon%/}$rest"
     real="$(cd -P -- "$PHI_DIRS_REAL_HOME" 2>/dev/null && pwd -P)" || real="$PHI_DIRS_REAL_HOME"
     case "$canon/" in
+        "${real%/}"/himmel_tmp/run.[!/]* | "${real%/}"/himmel_tmp/session.[!/]*) return 0 ;;
         "${real%/}"/*) echo "phi_dirs: $t is the real HOME or under it, refusing" >&2; return 1 ;;
     esac
 }

@@ -211,6 +211,24 @@ for target in "$standin" "$standin/sub"; do
         fail "build at $target -> rc $rc, expected a refusal that creates nothing"
     fi
 done
+for target in "$standin/himmel_tmp/x" "$standin/himmel_tmp/run./h"; do
+    rc=0
+    # shellcheck disable=SC2034
+    ( PHI_DIRS_REAL_HOME="$standin"; phi_dirs_build C1 "$target" ) 2>"$WS/err" || rc=$?
+    if [ "$rc" -ne 0 ] && [ ! -e "$target" ]; then
+        pass "build at ${target#"$standin"/} under the recorded HOME is refused, nothing created"
+    else
+        fail "build at $target -> rc $rc, expected a refusal that creates nothing"
+    fi
+done
+rc=0
+# shellcheck disable=SC2034
+( PHI_DIRS_REAL_HOME="$standin"; phi_dirs_build C1 "$standin/himmel_tmp/run.x/h" ) 2>"$WS/err" || rc=$?
+if [ "$rc" -eq 0 ] && [ -d "$standin/himmel_tmp/run.x/h" ]; then
+    pass "build in a run.* dir of the recorded HOME's himmel_tmp is allowed"
+else
+    fail "build in himmel_tmp/run.x -> rc $rc: $(cat "$WS/err")"
+fi
 linked="$WS/linked-home"; elsewhere="$WS/link-target"; mkdir -p "$linked" "$elsewhere"
 ln -s "$elsewhere" "$linked/.config"
 rc=0

@@ -129,7 +129,7 @@ if [ -n "$sb27" ]; then
 mkdir -p "$sb27/scripts/ci" "$sb27/scripts/lib" "$sb27/scripts/cr" "$sb27/docs"
 cp "$RUNNER" "$sb27/scripts/ci/run-shell-tests.sh"
 cp "$src27/scripts/cr/impacted-suites.sh" "$src27/scripts/cr/anchor-handoff.sh" "$sb27/scripts/cr/"
-for lib27 in chokepoint-seam-guard.sh proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh; do
+for lib27 in chokepoint-seam-guard.sh proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh himmel-tmp.sh; do
   cp "$src27/scripts/lib/$lib27" "$sb27/scripts/lib/$lib27"
 done
 T27_LOG="$sb27/ran.log"
