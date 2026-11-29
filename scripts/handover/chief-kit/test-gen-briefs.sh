@@ -3070,7 +3070,7 @@ g9() {
     printf '[%s]\n' "$*" > "$c/w.json"
     unset IFS
     o9="$(GEN_BRIEFS_NO_WT_CHECK=1 GEN_BRIEFS_MIRROR="${M9:-$P9/mirror}" TICKET_STATUS_STATE_DIR="${S9:-$P9/state}" GEN_BRIEFS_GIT_DIR="${GD9:-$P9/repo}" GEN_BRIEFS_MAIN_REF="${MR9:-origin/main}" \
-        GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" GEN_BRIEFS_JIRA_CLI="$P9/jira.js" python3 "${SUT9:-$SUT}" "$c/w.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 \
+        GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" GEN_BRIEFS_JIRA_CLI="$P9/jira.js" python3 "${SUT9:-$SUT}" "$c/w.json" --base "${BASE9:-4ccb59dd6de2eba962c75f136096cd7b721ae312}" \
         --chief HIMMEL-nextleg-2026-11-29FU-recovery-chief --bucket "$c/b" --date 2026-11-29 --repo "${R9:-$REPO}" --handover-root "$WORK/handovers" --work-dir "$c/w" --deadline 1791475000 --no-worktree ${X9:+--manifest} ${X9:+"$X9"} 2>&1)"
     rc9=$?
 }
@@ -3214,6 +3214,19 @@ nt = gb.next_task(p97, f5021)
 row('9722 T3 next_task: 9597\'s real plan with #5021\'s files gives prose task 1 naming .claude/agents/judge.md', nt and nt[:2] == ('prose', 1) and '.claude/agents/judge.md' in nt[3], nt)
 row('9722 T3 next_task: every path changed gives None', gb.next_task(fb, ['scripts/config-ui/alpha.ts', 'scripts/config-ui/beta.ts', 'scripts/config-ui/tests/alpha.test.ts', 'scripts/config-ui/gamma.ts', 'scripts/config-ui/tests/gamma.test.ts']) is None)
 row('9722 T3 next_task: task=2 gives Task 2\'s paths', (gb.next_task(fb, [], 2) or ())[3:] == (['scripts/config-ui/gamma.ts', 'scripts/config-ui/tests/gamma.test.ts'],))
+os.environ['GEN_BRIEFS_GIT_DIR'], os.environ['GEN_BRIEFS_MAIN_REF'] = frepo, 'origin/main'
+subj = dict(reversed(l.split('\t', 1)) for l in subprocess.run(['git', '-C', frepo, 'log', '--format=%H\t%s'], capture_output=True, text=True).stdout.splitlines())
+sq = gb._git_reads()[0]
+row('9722 SQ1: #5019 maps to its x (#5019) commit though a later body quotes (#5019)', sq('5019') == subj.get('x (#5019)'), sq('5019'))
+row('9722 SQ2: two subjects ending (#9002) give no answer', sq('9002') is None, sq('9002'))
+row('9722 SQ3: y (#9001) is found by its subject alone', sq('9001') == subj.get('y (#9001)'), sq('9001'))
+gb._GIT.clear()
+os.environ['GIT_DIR'] = os.path.join(frepo, 'nowhere')
+row('9722 R13b: a GIT_DIR in the environment does not move the git reads', gb._git_reads()[0]('5019') == subj.get('x (#5019)'))
+del os.environ['GIT_DIR']
+gb._GIT.clear()
+del os.environ['GEN_BRIEFS_GIT_DIR'], os.environ['GEN_BRIEFS_MAIN_REF']
+row('9722 R13: with the git seams unset the repo checkout at origin/main is read', gb._git_reads()[0]('5019') == subj.get('x (#5019)'))
 mr = lambda *rs: gb.merge_state([dict(event='merge', key=k, pr=p, contract=c) for k, p, c in rs])
 row('9722 T3 merge_state: a newest contract=yes row gives done-pending', mr(('K-1', '1', 'no'), ('K-1', '2', 'yes'))[0] == {'K-1'})
 row('9722 T3 merge_state: a contract=no row gives a partial', mr(('K-1', '1', 'no'))[1] == {'K-1': ['1']})
@@ -3306,14 +3319,14 @@ has "9722 R1: the reason quotes #5019's remainder" "$o9" "the chief's after merg
 has "9722 R10: an all-withheld run says no worker left to brief" "$o9" "no worker left to brief"
 left9="$(find "$P9/r1/b" -mindepth 1 -maxdepth 1 ! -name specs)"
 [ -z "$left9" ] && [ ! -e "$P9/r1/w.json.out" ] && pass "9722 R1/R10: no brief, launcher or .out row is written" || fail "9722 R1/R10: the bucket holds $(ls "$P9/r1/b")"
-[ "$(printf '%s\n' "$o9" | grep -c '9662')" = 1 ] && pass "9722 I2: the withheld key prints exactly one line" || fail "9722 I2: $(printf '%s\n' "$o9" | grep -c 9662) lines"
+[ "$(printf '%s\n' "$o9" | grep -c 'NO-BRIEF .*9662 ')" = 1 ] && [ "$(printf '%s\n' "$o9" | grep -c '9662')" = 1 ] && pass "9722 I2: the withheld key prints exactly one line" || fail "9722 I2: $(printf '%s\n' "$o9" | grep -c 9662) lines"
 g9 r1p "$(w9 N7002 9623 "$CFG")"
 has "9722 R1p: a pathless LAST-STEP reason ends with the proof-leg note" "$o9" '(a "kind": "proof" worker runs it)'
 
 g9 r2 "$(w9 N7003 8020 "$CFG")"
 has "9722 R2: 8020 gives LAST-STEP" "$o9" "NO-BRIEF N7003 HIMMEL-8020 LAST-STEP"
 has "9722 R2: the LAST-STEP reason carries the owed line and the line after it" "$o9" "Once HIMMEL-7006 publishes the cut sha"
-[ "$(printf '%s\n' "$o9" | grep -c '8020')" = 1 ] && pass "9722 R2: the 8020 reason is one physical line" || fail "9722 R2: $(printf '%s\n' "$o9" | grep -c 8020) lines"
+[ "$(printf '%s\n' "$o9" | grep -c 'NO-BRIEF .*8020 ')" = 1 ] && [ "$(printf '%s\n' "$o9" | grep -c '8020')" = 1 ] && pass "9722 R2: the 8020 reason is one physical line" || fail "9722 R2: $(printf '%s\n' "$o9" | grep -c 8020) lines"
 mkdir -p "$P9/m-held" "$P9/s-held1" "$P9/s-held2"; cp "$P9"/mirror/*.md "$P9/m-held/"; cp "$FX9/synthetic/HIMMEL-8020-held.md" "$P9/m-held/HIMMEL-8020.md"
 cp "$FX9/synthetic/chain-log.jsonl" "$P9/s-held1/chain-log.jsonl"; cp "$P9/state/status-events.jsonl" "$P9/s-held1/"; cp "$P9/state/bodies.json" "$P9/state/gh-mode" "$P9/s-held1/"
 cp "$P9/state/status-events.jsonl" "$P9/s-held2/"; cat "$FX9/synthetic/hold-events.jsonl" >> "$P9/s-held2/status-events.jsonl"
@@ -3385,9 +3398,9 @@ g9 r4cp "$(w9 N7023 9597 -)"
 lacks "9722 R4c: a prose plan fills nothing" "$o9" "Writes filled"
 GR9="$P9/r4e-repo"; git init -q "$GR9" 2>/dev/null; git -C "$GR9" -c user.name=f -c user.email=f@example.invalid commit -q --allow-empty -m base
 mkdir -p "$P9/r4e/b/specs/plans"; plan9 r4e plan-files-big.md HIMMEL-99105
-HIMMEL_FLAG_PR_SIZE_GATE=1 R9="$GR9" g9 r4e "$(w9 N7024 99105 -)"
+HIMMEL_FLAG_PR_SIZE_GATE=1 R9="$GR9" BASE9="$(git -C "$GR9" rev-parse HEAD)" g9 r4e "$(w9 N7024 99105 -)"
 has "9722 R4e: the filled Writes reach check_pr_size, which refuses them" "$o9" "Writes filled from the next step"
-[ "$rc9" != 0 ] && pass "9722 R4e: the size gate refuses the filled Writes (rc $rc9)" || fail "9722 R4e: rc 0: $(printf '%s' "$o9" | tail -3)"
+has "9722 R4e: the size gate counts the filled Writes over the hard max" "$o9" "Writes project to 42 files, over the 40-file hard max"
 mkdir -p "$P9/r4d/b/specs/plans"; plan9 r4d plan-files-block.md HIMMEL-99104
 g9 r4d "$(w9 N7025 99104 scripts/config-ui/gamma.ts)"
 has "9722 R4d: a partial PR with no squash commit gives no check: changed files unreadable" "$o9" "N7025 HIMMEL-99104 no check: changed files unreadable"
@@ -3594,7 +3607,7 @@ mkdir -p "$P9/r10b/b/specs/plans"; printf '[%s,%s]\n' "$(w9 N7075 9662 "$CFG")" 
 : > "$WORK/wt.log"; o9="$(cd "$REPO" && GEN_BRIEFS_MIRROR="$P9/mirror" TICKET_STATUS_STATE_DIR="$P9/state" GEN_BRIEFS_GIT_DIR="$P9/repo" GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" GEN_BRIEFS_JIRA_CLI="$P9/jira.js" \
     python3 "$SUT" "$P9/r10b.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-11-29FU-recovery-chief --bucket "$P9/r10b/b" --date 2026-11-29 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$P9/r10b/w" --deadline 1791475000 --manifest "$P9/r10b/b/chief.fleet.json" 2>&1)"
 has "9722 R10b: the mixed run briefs the other worker" "$(ls "$P9/r10b/b")" "launch-N7076.sh"
-lacks "9722 R10b: no worktree is made for the withheld worker" "$(cat "$WORK/wt.log")" "s-n9xa"
+lacks "9722 R10b: no worktree is made for the withheld worker" "$(cat "$WORK/wt.log")" "s-n7075"
 lacks "9722 R10b: no launcher, sha line, manifest add or launch line names it" "$(ls "$P9/r10b/b"; cat "$P9"/r10b/b/*.launchers.sha256 2>/dev/null; printf '%s' "$o9" | grep -E 'fleet-manifest.sh add|launch with:')" "N7075"
 
 D1="$P9/d1"; mkdir -p "$D1/b/specs/plans"; cp "$FX9/plans/HIMMEL-9597-ponytail-to-ledger.md" "$D1/b/specs/plans/"
