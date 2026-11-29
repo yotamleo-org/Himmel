@@ -1119,6 +1119,11 @@ printf '%s' '{"panel":[{"slug":"x","model":"inh/m","provider":"openai-codex","ef
 rm -f "$tmp/eff.cap"
 printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHIPPED_REGISTRY="$tmp/ship-same.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug f --provider openai-codex >/dev/null 2>&1
 check "a renamed row inherits the one effort every shipped row of its model names" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
+printf '%s' '{"panel":[{"slug":"x","model":"inh/m","provider":"openai-codex","effort":"high"},{"slug":"y","model":"inh/m","provider":"openai-codex","effort":"low"}]}' > "$tmp/ship-differ.json"
+rm -f "$tmp/eff.cap"
+differ_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHIPPED_REGISTRY="$tmp/ship-differ.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug f --provider openai-codex >/dev/null 2>&1 || differ_rc=$?
+check "a renamed row over shipped rows that disagree on effort fails closed (rc 2)" "$differ_rc" "2"
+check "that refusal never reaches hermes" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
 rm -f "$tmp/eff.cap"
 printf '%s' "$DIFF" | CRITICS_JSON="$tmp/shared.json" CFP_SHIPPED_REGISTRY="$tmp/shared.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model same/m --slug nope --provider openai-codex >/dev/null 2>&1
 check "rows sharing a model and an effort are not ambiguous" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"

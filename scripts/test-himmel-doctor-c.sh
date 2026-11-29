@@ -3310,6 +3310,9 @@ for c121_f in false dash; do
     out="$(c121_run "$c121_t/ok.json" "$c121_t/$c121_f.jsonl")"
     if grepq "$out" -F 'WARN C121-reviewer-effort' && grepq "$out" -F 'last recorded run used' && ! grepq "$out" -E 'OK   C121'; then pass "C121 ledger effort '$c121_f' is invalid, not absent -> WARN"; else fail "C121 ledger effort $c121_f -> $(printf '%s' "$out" | head -4)"; fi
 done
+printf '%s\n' '{"kind":"score","model":"codex","effort":false}' '{"kind":"score","model":"codex"}' > "$c121_t/false-then-none.jsonl"
+out="$(c121_run "$c121_t/ok.json" "$c121_t/false-then-none.jsonl")"
+if grepq "$out" -F 'OK   C121-reviewer-effort' && grepq "$out" -F 'last run recorded no effort' && ! grepq "$out" -F 'earlier run did'; then pass "C121 an invalid older effort is not counted as an earlier recorded one"; else fail "C121 false then none -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C121: a dispatched row with no model -> WARN naming the row =="
 printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","effort":"high"},{"slug":"modelless","provider":"openai-codex","effort":"high"}]}' > "$c121_t/nomodel.json"
 out="$(c121_run "$c121_t/nomodel.json" "$c121_t/match.jsonl")"
