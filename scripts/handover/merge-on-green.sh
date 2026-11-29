@@ -3217,7 +3217,7 @@ RESTART_SETTLE_SECS=10
 RESTART_DEADLINE_SECS=150
 RESTART_READ_SECS=20
 RESTART_SKEW_SECS=5
-RP_READ=0; RP_PENDING=0; RP_RED=0; RP_NEW=0; RP_NAMES=""
+RP_READ=0; RP_PENDING=0; RP_RED=0; RP_NEW=0; RP_NAMES=""; RP_RED_NAMES=""
 
 _is_policy_refusal() {
     [[ "$1" == *"base branch policy prohibits the merge"* ]] \
@@ -3227,8 +3227,8 @@ _is_policy_refusal() {
 }
 
 _restart_probe() {
-    local out rc=0 bucket name epoch extra bad=0 seen=0 pending=0 red=0 new=0 names="" floor int_re='^-?[0-9]+$'
-    RP_READ=0; RP_PENDING=0; RP_RED=0; RP_NEW=0; RP_NAMES=""
+    local out rc=0 bucket name epoch extra bad=0 seen=0 pending=0 red=0 new=0 names="" red_names="" floor int_re='^-?[0-9]+$'
+    RP_READ=0; RP_PENDING=0; RP_RED=0; RP_NEW=0; RP_NAMES=""; RP_RED_NAMES=""
     out=$(GH_READ_TIMEOUT="$RESTART_READ_SECS" "$GH_READ_BIN" pr checks "$pr_num" --repo "$nwo" --required --json name,bucket,completedAt \
         --jq '.[] | "\(.bucket)\t\(.name)\t\(if .bucket == "pending" then -1 else (.completedAt | fromdateiso8601) end)"' 2>/dev/null) || rc=$?
     [ "$rc" -eq 0 ] && [ -n "$out" ] || return 0
@@ -3245,7 +3245,7 @@ _restart_probe() {
             continue
         fi
         [ "$epoch" != -1 ] || { bad=1; break; }
-        case "$bucket" in fail|cancel) red=$((red + 1)) ;; esac
+        case "$bucket" in fail|cancel) red=$((red + 1)); red_names="${red_names:+$red_names,}$name" ;; esac
         if [ "$epoch" -ge "$floor" ]; then
             new=$((new + 1))
             names="${names:+$names,}$name"
@@ -3254,6 +3254,7 @@ _restart_probe() {
     [ "$bad" -eq 0 ] && [ "$seen" -eq 1 ] || return 0
     RP_READ=1; RP_PENDING=$pending; RP_RED=$red; RP_NEW=$new
     RP_NAMES=$(printf '%s' "$names" | tr -c 'A-Za-z0-9_.,-' '_')
+    RP_RED_NAMES=$(printf '%s' "$red_names" | tr -c 'A-Za-z0-9_.,-' '_')
 }
 
 _restart_after_refusal() {
@@ -3303,7 +3304,7 @@ _restart_end_deadline() {
     exit 14
 }
 _restart_end_red() {
-    local why="required check(s) FAILED after restarting at the merge call: $RP_NAMES"
+    local why="required check(s) FAILED after restarting at the merge call: $RP_RED_NAMES"
     echo "merge-on-green: $why — not merging." >&2
     _merge_not_merged_row restart-red
     _restart_row red
@@ -3332,7 +3333,7 @@ _restart_repo_changed() {
 }
 
 _restart_check_pr_repo() {
-    local line meta
+    local line meta meta_rc=0
     if _restart_deadline_reached; then RESTART_DEADLINE_HIT=1; return 3; fi
     line=$(GH_READ_TIMEOUT="$RESTART_READ_SECS" "$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json title,state,headRefOid,baseRefName \
         --jq '"\(.state)\t\(.headRefOid)\t\(.baseRefName)\t\(.title)"' 2>/dev/null) || line=""
@@ -3344,8 +3345,8 @@ _restart_check_pr_repo() {
     [ "$line" = "OPEN"$'\t'"$sha"$'\t'"$pr_base"$'\t'"$fresh_title" ] || _restart_pr_changed "$line"
     if _restart_deadline_reached; then RESTART_DEADLINE_HIT=1; return 3; fi
     meta=$(GH_READ_TIMEOUT="$RESTART_READ_SECS" "$GH_READ_BIN" repo view "$nwo" --json isPrivate,defaultBranchRef \
-        --jq '"\(.isPrivate)|\(.defaultBranchRef.name // "")"' 2>/dev/null || true)
-    [ "$meta" = "$fresh_repo_meta" ] || _restart_repo_changed
+        --jq '"\(.isPrivate)|\(.defaultBranchRef.name // "")"' 2>/dev/null) || meta_rc=$?
+    [ "$meta_rc" -eq 0 ] && [ "$meta" = "$fresh_repo_meta" ] || _restart_repo_changed
     return 0
 }
 

@@ -748,7 +748,7 @@ restart_other_sha=0123456789abcdef0123456789abcdef01234567
 restart_run() { STUB_PR_TITLE="$restart_title" run_mog "$@"; }
 restart_rows_where() {
     local f="$LAST_TMP/ts/status-events.jsonl"
-    if [ -f "$f" ]; then jq -s -c "[.[] | select($1)]" "$f" 2>/dev/null || echo '[]'; else echo '[]'; fi
+    if [ -f "$f" ]; then jq -s -c "[.[] | select($1)]" "$f" 2>/dev/null || echo 'unreadable'; else echo '[]'; fi
 }
 restart_row_json() { restart_rows_where '.event == "merge-restart"'; }
 assert_restart_row() {
@@ -998,7 +998,7 @@ assert_gh_lacks "11523-gate-3d-first-run: no merge call" "pr merge"
 assert_err_lacks "11523-gate-3d-first-run: no missing command on stderr" "command not found"
 assert_no_restart_row "11523-gate-3d-first-run"
 restart_nm=$(restart_rows_where '.result == "not-merged"' | jq -r 'length')
-if [ "${restart_nm:-0}" = 0 ]; then pass; else fail "11523-gate-3d-first-run: expected no not-merged row, got $restart_nm"; fi
+if [ "${restart_nm:-unreadable}" = 0 ]; then pass; else fail "11523-gate-3d-first-run: expected no not-merged row, got $restart_nm"; fi
 rm -rf "$restart_root"
 
 # --- the merge gate must resolve check-ci.sh (and, at the
