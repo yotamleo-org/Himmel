@@ -2461,11 +2461,11 @@ async function checkReadPage(abs: string): Promise<{ signed: Awaited<ReturnType<
   catch { return { signed: null, draft: await isSpecOrPlanPage(abs) }; }
 }
 
-export async function queueFile(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false): Promise<string> {
-  return (await queueFileRouted(root, chat, path, caption, byRequest, sign)).path;
+export async function queueFile(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false, kind?: string): Promise<string> {
+  return (await queueFileRouted(root, chat, path, caption, byRequest, sign, kind)).path;
 }
 
-export async function queueFileRouted(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false): Promise<{ path: string; group: RouteGroup | null }> {
+export async function queueFileRouted(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false, kind?: string): Promise<{ path: string; group: RouteGroup | null }> {
   const abs = resolve(path);
   const tooBig = (size: number) => new Error(`file is ${(size / 1048576).toFixed(1)} MB, over the Telegram 50 MB upload limit: ${path}`);
   const st = await stat(abs).catch(() => null);
@@ -2492,9 +2492,10 @@ export async function queueFileRouted(root: string, chat: number, path: string, 
   else await copyFile(abs, send);
   const size = (await stat(send)).size;
   if (size > MAX_SEND_BYTES) { await rm(dir, { recursive: true, force: true }); throw tooBig(size); }
-  const to = sign ? kindChat("spec-cc", chat, `${path}\n${caption ?? ""}`, { table: await loadClassTable(), access: await loadAccess(), routes: readRoutes() }) : null;
+  const toGroup = sign && kind === "spec-cc";
+  const to = toGroup ? kindChat("spec-cc", chat, `${path}\n${caption ?? ""}`, { table: await loadClassTable(), access: await loadAccess(), routes: readRoutes() }) : null;
   const { sendFileViaOutbox } = await import("./poller");
-  await sendFileViaOutbox(root, to?.group ? to.chat : chat, send, caption, sign ? "spec-cc" : undefined);
+  await sendFileViaOutbox(root, to?.group ? to.chat : chat, send, caption, sign ? kind : undefined);
   return { path: send, group: to?.group ?? null };
 }
 
@@ -2881,6 +2882,7 @@ if (import.meta.main) {
   const [verb, ...args] = process.argv.slice(2);
   const sign = verb === "send-file" && args[0] === "--sign" ? (args.shift(), true) : false;
   const byRequest = verb === "send-file" && args[0] === "--by-request" && args.length >= 4 ? args.splice(0, 2)[1] : undefined;
+  const sendKind = verb === "send-file" && sign && args[0] === "--kind" && args.length >= 4 && KIND_RE.test(args[1]) ? args.splice(0, 2)[1] : undefined;
   if (verb === "capped-fold" && args.includes("--keys")) {
     try {
       if (args.includes("--key")) throw new Error("capped-fold: use exactly one of --key and --keys");
@@ -2923,7 +2925,7 @@ if (import.meta.main) {
     await announceConsole(args[0]);
   } else if (verb === "send-file" && args.length >= 2 && Number.isSafeInteger(Number(args[0])) && Number(args[0]) !== 0) {
     try {
-      const queued = await queueFileRouted(defaultRoot(), Number(args[0]), args[1], args.slice(2).join(" ") || undefined, byRequest, sign);
+      const queued = await queueFileRouted(defaultRoot(), Number(args[0]), args[1], args.slice(2).join(" ") || undefined, byRequest, sign, sendKind);
       console.log(`queued ${queued.path}`);
       if (queued.group) console.log(`sent to the ${queued.group} group`);
     }
@@ -2999,7 +3001,7 @@ if (import.meta.main) {
         catch (e) { console.error(`[chief-route] queued the Telegram reply but could not speak on ${satellite}: ${e instanceof Error ? e.message : e}`); process.exit(1); }
       }
     } else {
-      console.error("usage: bun chief-route.ts reply [--chief <name>] [--satellite <assist_satellite.id>] [--kind <kind>] [--owed <key> --doc <absolute chief doc>] <chat_id | operator> <text> | send-file [--sign | --by-request <the operator's request>] <chat_id> <path> [caption] | critic-round-check <verdict-file> <file-the-critic-read> | round-seed --all <specs root> | ledger-verify <verdict-file> [--spec <spec>] [--sign] | closure-pack <KEY> <spec|plan> [--specs <root>] | round-override <KEY> --findings <id,...> --why <line> --chief <session> --decision <d> --quote <words> [--specs <root>] | round-reclass <KEY> --round <spec|plan>:<round> --why <line> --chief <session> [--specs <root>] |round-critical <KEY> --finding <id[,id...]> --decision <d> --quote <words> [--restores] [--round <kind>:<n>] [--no-round] [--specs <root>] | round-critical <KEY> --decision <d> --quote <words> --closure [--round <spec|plan>:<n>] [--specs <root>] | round-reset <KEY> --decision <d> --quote <words> [--specs <root>] | round-extension <KEY> --findings <id,...> --decision <d> --quote <words> --why <line> --chief <session> [--specs <root>] | fold-list --spec <spec> [--specs <root>] | sign-shape <spec> [--plan <plan>] [--lint] | round-status <KEY> [--specs <root>] [--json] | round-status --all --specs <root> --json | kind-groups [--json] | register <inbox> <bucket> <project> | announce <inbox>");
+      console.error("usage: bun chief-route.ts reply [--chief <name>] [--satellite <assist_satellite.id>] [--kind <kind>] [--owed <key> --doc <absolute chief doc>] <chat_id | operator> <text> | send-file [--sign [--kind <kind>] | --by-request <the operator's request>] <chat_id> <path> [caption] | critic-round-check <verdict-file> <file-the-critic-read> | round-seed --all <specs root> | ledger-verify <verdict-file> [--spec <spec>] [--sign] | closure-pack <KEY> <spec|plan> [--specs <root>] | round-override <KEY> --findings <id,...> --why <line> --chief <session> --decision <d> --quote <words> [--specs <root>] | round-reclass <KEY> --round <spec|plan>:<round> --why <line> --chief <session> [--specs <root>] |round-critical <KEY> --finding <id[,id...]> --decision <d> --quote <words> [--restores] [--round <kind>:<n>] [--no-round] [--specs <root>] | round-critical <KEY> --decision <d> --quote <words> --closure [--round <spec|plan>:<n>] [--specs <root>] | round-reset <KEY> --decision <d> --quote <words> [--specs <root>] | round-extension <KEY> --findings <id,...> --decision <d> --quote <words> --why <line> --chief <session> [--specs <root>] | fold-list --spec <spec> [--specs <root>] | sign-shape <spec> [--plan <plan>] [--lint] | round-status <KEY> [--specs <root>] [--json] | round-status --all --specs <root> --json | kind-groups [--json] | register <inbox> <bucket> <project> | announce <inbox>");
       process.exit(1);
     }
   }

@@ -9937,7 +9937,7 @@ const signFile = (r: string) => { const f = join(r, "page.txt"); writeFileSync(f
 
 test("HIMMEL-11870 a sign copy's file and its text line land in the same spec-copy group chat", () => kindGroups({ config: signGroupConfig }, async (r) => {
   await kgSend(r, "spec-cc", "Copy, no action needed");
-  const queued = await queueFile(r, KG_DM, signFile(r), "cap", undefined, true);
+  const queued = await queueFile(r, KG_DM, signFile(r), "cap", undefined, true, "spec-cc");
   const rows = chatRows(r, `group_${SIGN_GROUP}`);
   expect(rows.map((x) => x.text ?? "document")).toEqual(["Copy, no action needed", "document"]);
   expect(rows[1].document_path).toBe(queued);
@@ -9945,8 +9945,40 @@ test("HIMMEL-11870 a sign copy's file and its text line land in the same spec-co
   expect(chatRows(r, "__chat__")).toEqual([]);
 }));
 
-test("HIMMEL-11870 with no spec-copy group set the sign copy's file goes to the DM as before", () => kindGroups({}, async (r) => {
+test("HIMMEL-11870 a plain --sign page with the spec-copy group set stays in the operator DM and carries no spec-cc kind", () => kindGroups({ config: signGroupConfig }, async (r) => {
   await queueFile(r, KG_DM, signFile(r), "cap", undefined, true);
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  const rows = chatRows(r, "__chat__");
+  expect(rows).toHaveLength(1);
+  expect(rows[0].kind).toBeUndefined();
+}));
+
+test("HIMMEL-11870 the send-file CLI takes --kind after --sign and a plain --sign line carries no kind", async () => {
+  const r = root(); const f = join(r, "notes.txt"); writeFileSync(f, "n");
+  const tagged = await readSend(r, "--sign", "--kind", "spec-cc", "1", f, "cap");
+  expect(tagged.code).toBe(0);
+  expect(tagged.lines[0].kind).toBe("spec-cc");
+  const plain = await readSend(r, "--sign", "1", f, "cap");
+  expect(plain.code).toBe(0);
+  expect(plain.lines[1].kind).toBeUndefined();
+  const bad = await readSend(r, "--sign", "--kind", "Not A Kind", "1", f);
+  expect(bad.code).not.toBe(0);
+});
+
+test("HIMMEL-11870 an unrelated kind on a --sign page also stays in the operator DM", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "cap", undefined, true, "chief-ask");
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+}));
+
+test("HIMMEL-11870 --kind spec-cc without --sign never reaches the group", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "cap", undefined, false, "spec-cc");
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+}));
+
+test("HIMMEL-11870 with no spec-copy group set the sign copy's file goes to the DM as before", () => kindGroups({}, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "cap", undefined, true, "spec-cc");
   expect(chatRows(r, "__chat__")).toHaveLength(1);
   expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
 }));
@@ -9958,7 +9990,7 @@ test("HIMMEL-11870 a file that is not a sign copy goes to the chat it was given,
 }));
 
 test("HIMMEL-11870 a sign copy whose path or caption names salus never leaves the DM", () => kindGroups({ config: signGroupConfig }, async (r) => {
-  await queueFile(r, KG_DM, signFile(r), "the salus design", undefined, true);
+  await queueFile(r, KG_DM, signFile(r), "the salus design", undefined, true, "spec-cc");
   expect(chatRows(r, "__chat__")).toHaveLength(1);
   expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
 }));

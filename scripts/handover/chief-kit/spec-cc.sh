@@ -3,8 +3,8 @@
 #
 # After the chief signs a core spec, the operator gets a copy: always one text
 # line (to the spec copy group) naming the spec path and its hash, and the
-# sealed page through chief-route.ts send-file --sign, which sends it to the
-# same group, or to his own chat when no spec copy group is set. The line says
+# sealed page through chief-route.ts send-file --sign --kind spec-cc, which sends
+# it to the same group, or to his own chat when no spec copy group is set. The line says
 # where the page is, or why none went (no page, or send-file refused it, in
 # plain words).
 #
@@ -36,7 +36,7 @@ if [ "$page" != "-" ]; then
         exit 77
     fi
     caption="Copy, no action needed: the chief signed $keys ($oid) under your standing approval. Review when you like; to take one over, mark it as yours."
-    if out="$(bun "$REPO/scripts/telegram/chief-route.ts" send-file --sign "$chat" "$page" "$caption" </dev/null 2>&1)"; then
+    if out="$(bun "$REPO/scripts/telegram/chief-route.ts" send-file --sign --kind spec-cc "$chat" "$page" "$caption" </dev/null 2>&1)"; then
         page_queued=1
         case "$out" in *"sent to the spec-copy group"*) page_in_group=1 ;; esac
     else
