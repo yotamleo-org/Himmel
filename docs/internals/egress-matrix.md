@@ -61,6 +61,37 @@ Semantics.)*
     (the claude-only adopter story). GLM is a per-run opt-in for an
     operator who has a Coding Plan; an adopter without one is never expected to
     have it.
+- **Provider policy — T3 provider parity (operator ruling
+  2026-11-28).** `google-antigravity`, `openai-codex`, `copilot-cli`, `cursor`
+  and `grok-harness` get the **same verdict as `anthropic` on every corpus and
+  purpose**, so a worker on any of them runs a normal himmel task inside T3
+  Code. Operator ruling, verbatim: "yes everywhree, and this should be true for
+  all provides that are: agy, claude, copilot, cursor, grok, gpt", then, correcting
+  an inference-only reading: "no, i want all of the provider above to be able to
+  run full himmel inside t3code". It widens decisions 1259 and 1375 R2, which
+  had opened these providers for inference only. The new cells, each an explicit
+  `allow` over purpose `*`:
+
+  | Corpus | Providers | Before | After |
+  |---|---|---|---|
+  | `himmel-code` | `google-antigravity` | inference allow, every other purpose deny | allow |
+  | `handover-state` | `google-antigravity` | inference allow only | allow |
+  | `handover-state` | `openai-codex` | inference conditional (brief-scoped) | allow |
+  | `handover-state` | `copilot-cli`, `cursor`, `grok-harness` | default deny | allow (new row each) |
+  | `luna-clippings`, `luna-personal` | `google-antigravity`, `openai-codex` | inference allow only | allow |
+  | `luna-clippings`, `luna-personal` | `copilot-cli`, `cursor`, `grok-harness` | default deny | allow (new row each) |
+
+  Unchanged, and re-asserted by `test-egress-matrix.mjs` for all six: `salus` stays
+  inference-only behind its hard wildcard, `voice-audio` stays hard-denied,
+  `google-gemini` stays hard-denied, `gmail` stays denied (whether "full himmel"
+  includes the mail archive is an open operator question), and `openai-chatgpt` and
+  `xai-grokbot` (external assistants, not T3 workers) keep only their
+  `luna-mcp-read` rows. `adopter-repo × extraction` is **deferred**: `anthropic` is
+  conditional there (decision 780 A1), the five stay `deny`, and the parity row in
+  the suite exempts exactly that cell until a reviewer confirms. The parity row
+  asserts every other corpus and purpose equal to `anthropic`'s verdict. The
+  Cursor, Grok and Copilot lane descriptors still refuse a launch; these rows open
+  the egress fence only.
 - **Provider policy — DeepSeek + Alibaba de-listed (2026-07-22).**
   The sanctioned provider set for vault/handover egress is **GLM (zai-glm) +
   Claude (anthropic) + Codex (openai-codex)**. DeepSeek and Alibaba were dropped
@@ -362,19 +393,19 @@ review, not a code edit.
 - `default` is `deny`; salus × any-cloud × anything is a **hard** deny with
   no recordable override, except `salus × openai-codex × inference` (an
   explicit allow row ahead of the wildcard, operator ruling
-  2026-10-08, which also allows `luna-personal` and `luna-clippings` for
-  codex inference only) and `salus × google-antigravity × inference` (operator
-  ruling 2026-11-23, Decisions 1246 & 1259, which allows interactive
-  Antigravity/agy inference on `himmel-code`, `handover-state`,
-  `luna-personal`, `luna-clippings`, and `salus`, while denying `voice-audio`
-  and all non-inference purposes) and, from decision 1375 R2 (operator ruling
-  2026-11-26), `salus × anthropic|cursor|grok-harness|copilot-cli × inference`
-  (inference only; `grok-harness` is not `grok`, which hermes resolves to xai);
+  2026-10-08) and `salus × google-antigravity × inference` (operator
+  ruling 2026-11-23, Decisions 1246 & 1259) and, from decision 1375 R2 (operator
+  ruling 2026-11-26), `salus × anthropic|cursor|grok-harness|copilot-cli × inference`
+  (inference only; `grok-harness` is not `grok`, which hermes resolves to xai).
+  Since the operator ruling of 2026-11-28 the five non-Claude T3
+  providers match `anthropic` on every other corpus and purpose (see the T3
+  provider parity bullet above), `voice-audio` stays hard-denied for all six;
   API-key/hermes `google-gemini` stays hard-denied everywhere (keys stay
   unset); there are now **zero `pending-operator` cells** (the five
   Alibaba embedding/rerank cells were demoted to explicit `deny`); **DeepSeek +
   Alibaba are de-listed** for vault/handover egress (explicit `deny`), and stay
-  `allow` on `himmel-code` only; no bulk pipelines over handover-state.
+  `allow` on `himmel-code` only; no bulk pipelines over handover-state for any
+  provider outside the six T3 harnesses above.
 - `jina` (EU, Berlin; Elastic-owned) is allowed for `embedding` and `rerank`
   only, on `luna-personal`, `luna-clippings` and `himmel-code`, via explicit
   rows (operator ruling 2026-10-14; Jina legal 10.4: no training

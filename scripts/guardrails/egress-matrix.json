@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-11-27",
+  "updated": "2026-11-30",
   "doc": "docs/internals/egress-matrix.md",
   "semantics": {
     "evaluation": "first-match-wins over `rules`, then `default`. '*' matches any value.",
@@ -39,13 +39,13 @@
     "ollama-cloud": { "region": "US (ollama.com)", "note": "Ollama's hosted models. graphify-fence.sh classifies `--backend ollama` as ollama-cloud when the model ends in -cloud or :cloud (the local Ollama server forwards those to ollama.com), or when OLLAMA_BASE_URL/OLLAMA_HOST points at ollama.com. A loopback endpoint with any other model stays local-ollama; any other endpoint is refused before this matrix" },
     "local-speech": { "region": "local", "note": "on-machine speech only — STT via whisper.cpp (push-to-talk) and faster-whisper/CTranslate2 (the always-listening jarvis loop), TTS via chatterbox, all under ~/.himmel. Zero egress; named as a real provider so the voice-audio allow cell is an explicit decision rather than a wildcard gap" },
     "anthropic": { "region": "US", "note": "the operating harness itself (Claude sessions natively read the vaults); recording status quo, not a widening" },
-    "openai-codex": { "region": "US", "note": "codex via hermes, paid usage bank" },
+    "openai-codex": { "region": "US", "note": "codex via hermes, paid usage bank. Operator ruling 2026-11-28: the same verdict as anthropic on every corpus and purpose (salus stays inference only, voice-audio and gmail stay denied, adopter-repo extraction stays denied pending reviewer confirmation)" },
     "deepseek": { "region": "CN", "note": "Operator ruling 2026-10-02: himmel-code and handover-state INFERENCE supported only under the station process-environment opt-in HIMMEL_DEEPSEEK_INFERENCE_OK=1; shipped default denies that inference lane. Vault corpora remain denied. DE-LISTED extraction/enrichment 2026-07-22: the prior DeepSeek ratifications remain reversed and their explicit deny cells are unchanged. Other public-code wildcard purposes unaffected. The follow-web claim-check search (enrichment of luna-clippings queries) is opt-in under FOLLOW_WEB_DEEPSEEK=1; salus is hard-denied." },
     "zai-glm": { "region": "CN", "note": "DE-LISTED 2026-08-29: dropped from vault + handover-state egress — the GLM Coding Plan auto-renew was cancelled 2026-08-12 and the plan lapsed 2026-08-17, so the lane is gone. Prior ratifications (extraction, enrichment, the luna-clippings §4.2 exception and the handover-state brief-scoped cell) reversed; the cells below are explicit deny. himmel-code wildcard unaffected (public code — the `--backend glm` remap in refresh-graph-map.sh still serves it)." },
     "openrouter": { "region": "US", "note": "OpenRouter metered aggregation (scripts/claude-openrouter — Claude 1M tier on the metered path). Declared as its OWN provider, same capability slot as the other cloud engines but a DIFFERENT provider and trust boundary: content transits OpenRouter before the model vendor, so reaching a Claude model through it is NOT covered by the anthropic cell. The launcher consults this matrix as a HARD gate (no --force bypass) and requires an EXPLICIT provider:\"openrouter\" rule — a wildcard allow does not authorize the lane" },
     "alibaba": { "region": "CN-account, ap-southeast-1 endpoint", "note": "DE-LISTED 2026-07-22: not pursuing the Alibaba pilot — bad results. Vault/handover cells demoted to explicit deny; himmel-code wildcard unaffected (public code)." },
     "google-gemini": { "region": "US", "note": "DE-LISTED; keys deliberately unset" },
-    "google-antigravity": { "region": "US", "note": "Interactive Antigravity / agy via Google trusted route (T3 Code and CLI). Distinct from API-key/hermes google-gemini, which stays de-listed and hard-denied (Decisions 1246 & 1259)" },
+    "google-antigravity": { "region": "US", "note": "Interactive Antigravity / agy via Google trusted route (T3 Code and CLI). Distinct from API-key/hermes google-gemini, which stays de-listed and hard-denied (Decisions 1246 & 1259). Operator ruling 2026-11-28: the same verdict as anthropic on every corpus and purpose (salus stays inference only, voice-audio and gmail stay denied, adopter-repo extraction stays denied pending reviewer confirmation)" },
     "firecrawl": { "region": "US", "note": "Web scrape/search API (api.firecrawl.dev, or a self-hosted FIRECRAWL_BASE_URL). Receives the URL (scrape) or the search query. Metered free plan; every call is ledgered in ~/.himmel/state/firecrawl-ledger.jsonl" },
     "jina-reader": { "region": "US", "note": "Keyless Jina Reader scrape (r.jina.ai/<url>). Receives the URL being fetched; no key, no metering" },
     "jina": { "region": "EU (Berlin)", "note": "Operator ruling 2026-10-14: Jina AI (owned by Elastic since 2025-10) as the remote qmd embedding and rerank backend. Full content leaves the machine (embedding documents, rerank query plus candidates). Jina legal 10.4: \"Jina AI does not use Customer request data, inputs, prompts, or uploaded content to train its models\". Distinct from jina-reader (US, keyless URL scrape). This matrix only permits; the live use stays off until the qmd fork backend is installed" },
@@ -56,9 +56,9 @@
     "atlassian-mcp": { "region": "US", "note": "The hosted Atlassian remote MCP server (https://mcp.atlassian.com/v1/mcp). Only the initialize handshake and tools/list are permitted; every tools/call stays denied" },
     "openai-chatgpt": { "region": "US", "note": "Dots, the operator's external personal assistant on OpenAI ChatGPT, reaching the qmd MCP read service. Receives the full text of every search result and document it reads. Distinct from openai-codex (the codex claudex lane): no codex cell carries over to this provider" },
     "xai-grokbot": { "region": "US", "note": "Grokbot, the operator's external personal assistant on xAI, reaching the qmd MCP read service. Receives the full text of every search result and document it reads" },
-    "cursor": { "region": "US", "note": "The Cursor harness (T3 driver `cursor`, Cursor agent sessions). Receives whatever its session reads or writes. Opened for salus inference only by decision 1375 R2; the Cursor lane descriptor still refuses a launch until it is complete" },
-    "grok-harness": { "region": "US", "note": "The xAI Grok harness (T3 driver `grok`, xAI Grok agent sessions). The id is deliberately not `grok`: hermes resolves `--provider grok` to its xai API provider, so a `grok` salus allow would let `invoke.sh --provider grok` reach xAI through the hermes lane. Receives whatever its session reads or writes. Distinct from xai-grokbot, the external assistant that reaches the qmd MCP read service: no xai-grokbot cell carries over. Opened for salus inference only by decision 1375 R2; the Grok lane descriptor still refuses a launch until it is complete" },
-    "copilot-cli": { "region": "US", "note": "The GitHub Copilot CLI harness (lane id copilot-cli, dispatched through scripts/copilot/dispatch-copilot.sh). Receives whatever its session reads or writes. Opened for salus inference only by decision 1375 R2; the Copilot lane stays dormant and refused until its descriptor is complete" }
+    "cursor": { "region": "US", "note": "The Cursor harness (T3 driver `cursor`, Cursor agent sessions). Receives whatever its session reads or writes. Opened for salus inference only by decision 1375 R2, and for the same verdict as anthropic on every other corpus and purpose by the operator ruling of 2026-11-28 (gmail, voice-audio and adopter-repo extraction stay denied); the Cursor lane descriptor still refuses a launch until it is complete" },
+    "grok-harness": { "region": "US", "note": "The xAI Grok harness (T3 driver `grok`, xAI Grok agent sessions). The id is deliberately not `grok`: hermes resolves `--provider grok` to its xai API provider, so a `grok` salus allow would let `invoke.sh --provider grok` reach xAI through the hermes lane. Receives whatever its session reads or writes. Distinct from xai-grokbot, the external assistant that reaches the qmd MCP read service: no xai-grokbot cell carries over. Opened for salus inference only by decision 1375 R2, and for the same verdict as anthropic on every other corpus and purpose by the operator ruling of 2026-11-28 (gmail, voice-audio and adopter-repo extraction stay denied); the Grok lane descriptor still refuses a launch until it is complete" },
+    "copilot-cli": { "region": "US", "note": "The GitHub Copilot CLI harness (lane id copilot-cli, dispatched through scripts/copilot/dispatch-copilot.sh). Receives whatever its session reads or writes. Opened for salus inference only by decision 1375 R2, and for the same verdict as anthropic on every other corpus and purpose by the operator ruling of 2026-11-28 (gmail, voice-audio and adopter-repo extraction stay denied); the Copilot lane stays dormant and refused until its descriptor is complete" }
   },
   "purposes": ["extraction", "embedding", "rerank", "query-expansion", "inference", "vision-embedding", "enrichment", "stt", "tts", "ticketing", "catalog-fetch", "peer-message", "luna-mcp-read"],
   "rules": [
@@ -418,14 +418,9 @@
       "why": "Operator ruling 2026-10-17: qmd query expansion (generate role, the raw query) on OpenRouter (US) for the skill-index corpus. Own purpose, so the inference cells are not widened; explicit row, every other purpose keeps its prior verdict and the salus hard rows above still govern salus"
     },
     {
-      "corpus": "himmel-code", "provider": "google-antigravity", "purpose": "inference",
-      "verdict": "allow",
-      "why": "Operator ruling 2026-11-23 (Decisions 1246 & 1259): interactive Antigravity/agy inference on himmel-code. Explicit row ahead of the google-antigravity non-inference deny below"
-    },
-    {
       "corpus": "himmel-code", "provider": "google-antigravity", "purpose": "*",
-      "verdict": "deny",
-      "why": "Operator ruling 2026-11-23 (Decisions 1246 & 1259): google-antigravity is scoped to interactive inference only. Placed ahead of the himmel-code wildcard allow below so non-inference purposes default-deny"
+      "verdict": "allow",
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". Interactive Antigravity/agy gets the anthropic verdict on himmel-code for every purpose; widens the inference-only ruling of 2026-11-23 (Decisions 1246 & 1259). Explicit row so the cell stays legible beside the himmel-code wildcard allow below"
     },
     {
       "corpus": "luna-clippings", "provider": "openai-chatgpt", "purpose": "luna-mcp-read",
@@ -521,9 +516,24 @@
       "verdict": "allow", "why": "operating substrate (sessions read/write handovers natively)"
     },
     {
-      "corpus": "handover-state", "provider": "google-antigravity", "purpose": "inference",
+      "corpus": "handover-state", "provider": "google-antigravity", "purpose": "*",
       "verdict": "allow",
-      "why": "Operator ruling 2026-11-23 (Decisions 1246 & 1259): interactive Antigravity/agy sessions may read/write handover-state (inference only)"
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". Interactive Antigravity/agy sessions get the anthropic verdict on handover-state for every purpose; widens the inference-only ruling of 2026-11-23 (Decisions 1246 & 1259)"
+    },
+    {
+      "corpus": "handover-state", "provider": "copilot-cli", "purpose": "*",
+      "verdict": "allow",
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". The Copilot CLI harness gets the anthropic verdict on handover-state for every purpose. Opens the egress fence only; the Copilot lane stays dormant and refused until its descriptor is complete"
+    },
+    {
+      "corpus": "handover-state", "provider": "cursor", "purpose": "*",
+      "verdict": "allow",
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". The Cursor harness gets the anthropic verdict on handover-state for every purpose. Opens the egress fence only; the Cursor lane descriptor still refuses a launch until it is complete"
+    },
+    {
+      "corpus": "handover-state", "provider": "grok-harness", "purpose": "*",
+      "verdict": "allow",
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". The xAI Grok harness (provider grok-harness) gets the anthropic verdict on handover-state for every purpose. Opens the egress fence only; the Grok lane descriptor still refuses a launch until it is complete. The xai-grokbot assistant is a different provider and stays denied"
     },
     {
       "corpus": "handover-state", "provider": "openrouter", "purpose": "inference",
@@ -536,10 +546,9 @@
       "why": "REVERSED 2026-07-22: the 2026-07-09 ratification (extend the 2026-07-05 DeepSeek luna override to the handover-state slice) is dropped — DeepSeek de-listed for bad results. Sanctioned set = GLM/Claude/Codex. Explicit deny keeps the reversal legible; not hard (a future operator decision could re-add)."
     },
     {
-      "corpus": "handover-state", "provider": "openai-codex", "purpose": "inference",
-      "verdict": "conditional",
-      "condition": "brief-scoped: task briefs/excerpts through the guarded dispatch chokepoints only — never bulk corpus runs",
-      "why": "worker briefs necessarily carry handover-derived context; the chokepoint audit is the ledger"
+      "corpus": "handover-state", "provider": "openai-codex", "purpose": "*",
+      "verdict": "allow",
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". Codex (provider openai-codex) gets the anthropic verdict on handover-state for every purpose; replaces the brief-scoped inference conditional"
     },
     {
       "corpus": "handover-state", "provider": "zai-glm", "purpose": "inference",
@@ -565,14 +574,29 @@
       "verdict": "allow", "why": "operating substrate"
     },
     {
-      "corpus": "luna-clippings", "provider": "openai-codex", "purpose": "inference",
+      "corpus": "luna-clippings", "provider": "openai-codex", "purpose": "*",
       "verdict": "allow",
-      "why": "Operator ruling 2026-10-08 (interactive): codex (claudex lane, provider openai-codex) is supported for luna and salus, inference only. Every other provider and purpose keeps its existing deny"
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". Codex (provider openai-codex) gets the anthropic verdict on luna-clippings for every purpose; widens the inference-only ruling of 2026-10-08"
     },
     {
-      "corpus": "luna-clippings", "provider": "google-antigravity", "purpose": "inference",
+      "corpus": "luna-clippings", "provider": "google-antigravity", "purpose": "*",
       "verdict": "allow",
-      "why": "Operator ruling 2026-11-23 (Decisions 1246 & 1259): interactive Antigravity/agy (Google trusted route) is supported for luna-clippings, inference only"
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". Interactive Antigravity/agy (Google trusted route) gets the anthropic verdict on luna-clippings for every purpose; widens the inference-only ruling of 2026-11-23 (Decisions 1246 & 1259)"
+    },
+    {
+      "corpus": "luna-clippings", "provider": "copilot-cli", "purpose": "*",
+      "verdict": "allow",
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". The Copilot CLI harness gets the anthropic verdict on luna-clippings for every purpose. Opens the egress fence only; the Copilot lane stays dormant and refused until its descriptor is complete"
+    },
+    {
+      "corpus": "luna-clippings", "provider": "cursor", "purpose": "*",
+      "verdict": "allow",
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". The Cursor harness gets the anthropic verdict on luna-clippings for every purpose. Opens the egress fence only; the Cursor lane descriptor still refuses a launch until it is complete"
+    },
+    {
+      "corpus": "luna-clippings", "provider": "grok-harness", "purpose": "*",
+      "verdict": "allow",
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". The xAI Grok harness (provider grok-harness) gets the anthropic verdict on luna-clippings for every purpose. Opens the egress fence only; the Grok lane descriptor still refuses a launch until it is complete. The xai-grokbot assistant is a different provider and keeps only its luna-mcp-read row"
     },
     {
       "corpus": "luna-clippings", "provider": "firecrawl", "purpose": "enrichment",
@@ -629,14 +653,29 @@
       "verdict": "allow", "why": "operating substrate (Claude sessions read the vault natively every day)"
     },
     {
-      "corpus": "luna-personal", "provider": "openai-codex", "purpose": "inference",
+      "corpus": "luna-personal", "provider": "openai-codex", "purpose": "*",
       "verdict": "allow",
-      "why": "Operator ruling 2026-10-08 (interactive): codex (claudex lane, provider openai-codex) is supported for luna and salus, inference only. Every other provider and purpose keeps its existing deny"
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". Codex (provider openai-codex) gets the anthropic verdict on luna-personal for every purpose; widens the inference-only ruling of 2026-10-08"
     },
     {
-      "corpus": "luna-personal", "provider": "google-antigravity", "purpose": "inference",
+      "corpus": "luna-personal", "provider": "google-antigravity", "purpose": "*",
       "verdict": "allow",
-      "why": "Operator ruling 2026-11-23 (Decisions 1246 & 1259): interactive Antigravity/agy (Google trusted route) is supported for luna-personal, inference only"
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". Interactive Antigravity/agy (Google trusted route) gets the anthropic verdict on luna-personal for every purpose; widens the inference-only ruling of 2026-11-23 (Decisions 1246 & 1259)"
+    },
+    {
+      "corpus": "luna-personal", "provider": "copilot-cli", "purpose": "*",
+      "verdict": "allow",
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". The Copilot CLI harness gets the anthropic verdict on luna-personal for every purpose. Opens the egress fence only; the Copilot lane stays dormant and refused until its descriptor is complete"
+    },
+    {
+      "corpus": "luna-personal", "provider": "cursor", "purpose": "*",
+      "verdict": "allow",
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". The Cursor harness gets the anthropic verdict on luna-personal for every purpose. Opens the egress fence only; the Cursor lane descriptor still refuses a launch until it is complete"
+    },
+    {
+      "corpus": "luna-personal", "provider": "grok-harness", "purpose": "*",
+      "verdict": "allow",
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". The xAI Grok harness (provider grok-harness) gets the anthropic verdict on luna-personal for every purpose. Opens the egress fence only; the Grok lane descriptor still refuses a launch until it is complete. The xai-grokbot assistant is a different provider and keeps only its luna-mcp-read row"
     },
     {
       "corpus": "luna-personal", "provider": "deepseek", "purpose": "extraction",

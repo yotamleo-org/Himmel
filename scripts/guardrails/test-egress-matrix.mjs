@@ -277,8 +277,8 @@ assertExplicitDeny("handover-state", "zai-glm", "inference",
   "handover-state x zai-glm x inference — GLM lane dropped (HIMMEL-2224/1749); the brief-scoped worker cell is denied");
 assert(evaluate("himmel-code", "zai-glm", "inference").effective === "allow",
   "himmel-code x zai-glm stays allow — de-listing is for private-content egress, not public code (wildcard)");
-assert(evaluate("handover-state", "openai-codex", "inference").rule?.verdict === "conditional",
-  "handover-state x openai-codex x inference must STAY the brief-scoped conditional (the zai-glm de-listing must not touch the codex worker cell)");
+assert(evaluate("handover-state", "openai-codex", "inference").rule?.verdict === "allow",
+  "handover-state x openai-codex x inference is the allow-all row since the 2026-11-28 ruling (the zai-glm de-listing still must not touch the codex worker cell)");
 // kimi/moonshot is retired — its two former allow+log rows are
 // DELETED (not reversed to explicit deny), so it now falls through to
 // DEFAULT deny like any other unclassified provider (rule === null).
@@ -302,18 +302,20 @@ assert(evaluate("luna-personal", "zai-glm", "inference").rule === null,
   "luna-personal x zai-glm x inference must still fall through to DEFAULT deny — the HIMMEL-2224 de-listing adds explicit deny rows only for the four cells that were open, it does not invent new rows");
 assert(evaluate("luna-personal", "deepseek", "embedding").effective === "deny",
   "luna-personal x deepseek x embedding must deny (DeepSeek de-listed; no embedding cell existed anyway)");
-assert(evaluate("handover-state", "openai-codex", "embedding").effective === "deny",
-  "no bulk pipelines over handover-state");
+assert(evaluate("handover-state", "openai-codex", "embedding").effective === evaluate("handover-state", "anthropic", "embedding").effective,
+  "handover-state x openai-codex x embedding follows anthropic since the 2026-11-28 ruling (full himmel parity)");
 
-// 6b. openai-codex on luna + salus:
-//     inference ONLY, via explicit rows; every OTHER provider and every other
-//     codex purpose stays denied.
+// 6b. openai-codex on luna + salus: salus is inference ONLY via its explicit row; the two
+//     luna corpora take every purpose via their own `*` row (parity with
+//     anthropic); every OTHER provider stays denied.
 for (const c of ["luna-personal", "luna-clippings", "salus"]) {
   const { effective, rule } = evaluate(c, "openai-codex", "inference");
-  assert(effective === "allow" && rule && rule.corpus === c && rule.provider === "openai-codex" && rule.purpose === "inference",
+  const wantPurpose = c === "salus" ? "inference" : "*";
+  assert(effective === "allow" && rule && rule.corpus === c && rule.provider === "openai-codex" && rule.purpose === wantPurpose,
     `${c} x openai-codex x inference must be allow via its OWN row (HIMMEL-5002), got ${effective}`);
   for (const u of purposes.filter(x => x !== "inference"))
-    assert(evaluate(c, "openai-codex", u).effective === "deny", `${c} x openai-codex x ${u} must stay deny (inference-only ruling)`);
+    assert(evaluate(c, "openai-codex", u).effective === (c === "salus" ? "deny" : "allow"),
+      `${c} x openai-codex x ${u} must be ${c === "salus" ? "deny (salus is inference-only)" : "allow (parity with anthropic)"}`);
   for (const p of ["deepseek", "zai-glm", "openrouter", "alibaba"])
     assert(evaluate(c, p, "inference").effective === "deny", `${c} x ${p} x inference must stay deny (only codex was ruled in)`);
 }
@@ -647,12 +649,14 @@ assert(providers.includes("google-antigravity"), "google-antigravity provider mu
   const agyAllowed = ["himmel-code", "handover-state", "luna-personal", "luna-clippings", "salus"];
   for (const c of agyAllowed) {
     const { effective, rule } = evaluate(c, "google-antigravity", "inference");
+    const wantPurpose = c === "salus" ? "inference" : "*";
     assert(effective === "allow" && rule && rule.corpus === c && rule.provider === "google-antigravity" &&
-      rule.purpose === "inference" && rule.hard === undefined,
+      rule.purpose === wantPurpose && rule.hard === undefined,
       `${c} x google-antigravity x inference must be allow via its OWN row, got ${effective}`);
     for (const u of purposes.filter(x => x !== "inference")) {
       const res = evaluate(c, "google-antigravity", u);
-      assert(res.effective === "deny", `${c} x google-antigravity x ${u} must deny (inference-only)`);
+      assert(res.effective === (c === "salus" ? "deny" : "allow"),
+        `${c} x google-antigravity x ${u} must ${c === "salus" ? "deny (salus is inference-only)" : "allow (parity with anthropic)"}`);
       if (c === "salus") {
         assert(res.rule && res.rule.hard === true, `salus x google-antigravity x ${u} must be HARD deny`);
       }
@@ -773,8 +777,10 @@ assert(!m.rules.some(r => r.purpose === "luna-mcp-write"), "no rule may name lun
   assert(/handovers\//.test(lunaPersonalWhy) && /sessions\//.test(lunaPersonalWhy) && /chats\//.test(lunaPersonalWhy) && /repo: salus/.test(lunaPersonalWhy),
     "the luna-personal corpus text must say nested handovers/, sessions/, chats/ and repo: salus notes classify as luna-personal");
   for (const c of mcpReadCorpora.filter(x => x !== "himmel-code")) {
-    assert(evaluate(c, "openai-codex", "luna-mcp-read").effective === "deny",
-      `${c} x openai-codex x luna-mcp-read must deny (codex cells do not reach the chatgpt provider's purpose)`);
+    const codexRead = evaluate(c, "openai-codex", "luna-mcp-read");
+    assert(codexRead.effective === evaluate(c, "anthropic", "luna-mcp-read").effective &&
+      (codexRead.effective === "deny" || codexRead.rule?.provider === "openai-codex"),
+      `${c} x openai-codex x luna-mcp-read must match anthropic and open only through a codex row, never a chatgpt row`);
   }
   assert(evaluate("himmel-code", "openai-codex", "luna-mcp-read").rule?.provider === "*",
     "himmel-code x openai-codex x luna-mcp-read may resolve only through the himmel-code wildcard, never a chatgpt row");
@@ -805,6 +811,46 @@ for (const p of providers) {
   const firstStar = m.rules.findIndex(r => r.corpus === "*" && r.provider !== "google-gemini");
   assert(wild >= 0 && m.rules[wild].verdict === "deny", "the gmail wildcard row must be a deny");
   assert(firstStar > wild, "the gmail wildcard deny must precede every wildcard-corpus row except the hard gemini deny");
+}
+
+{
+  const t3Five = ["google-antigravity", "openai-codex", "copilot-cli", "cursor", "grok-harness"];
+  const parityOpen = new Set(["adopter-repo x extraction"]);
+  for (const p of t3Five) {
+    assert(providers.includes(p), `provider ${p} must be declared`);
+    for (const c of corpora) {
+      for (const u of purposes) {
+        if (parityOpen.has(`${c} x ${u}`)) continue;
+        const want = evaluate(c, "anthropic", u);
+        const got = evaluate(c, p, u);
+        assert(got.effective === want.effective && (got.rule?.hard === true) === (want.rule?.hard === true),
+          `${c} x ${p} x ${u} must match anthropic (${want.effective}${want.rule?.hard ? " hard" : ""}), got ${got.effective}${got.rule?.hard ? " hard" : ""}`);
+      }
+    }
+  }
+  assert(evaluate("adopter-repo", "anthropic", "extraction").effective === "conditional" &&
+    t3Five.every(p => evaluate("adopter-repo", p, "extraction").effective === "deny"),
+    "adopter-repo x extraction stays out of the parity row: anthropic conditional, the five deny (deferred reviewer-confirm cell)");
+  for (const p of [...t3Five, "anthropic"]) {
+    for (const u of purposes.filter(x => x !== "inference")) {
+      const res = evaluate("salus", p, u);
+      assert(res.effective === "deny" && res.rule?.hard === true, `salus x ${p} x ${u} must stay HARD deny`);
+    }
+    for (const u of purposes) {
+      const res = evaluate("voice-audio", p, u);
+      assert(res.effective === "deny" && res.rule?.hard === true, `voice-audio x ${p} x ${u} must stay HARD deny`);
+      assert(evaluate("gmail", p, u).effective === "deny", `gmail x ${p} x ${u} must stay deny (open question, out of scope)`);
+    }
+  }
+  for (const c of corpora) for (const u of purposes) {
+    const res = evaluate(c, "google-gemini", u);
+    assert(res.effective === "deny" && res.rule?.hard === true, `${c} x google-gemini x ${u} must stay HARD deny`);
+  }
+  for (const p of ["openai-chatgpt", "xai-grokbot"]) {
+    for (const c of ["handover-state", "luna-personal", "luna-clippings"]) {
+      assert(evaluate(c, p, "inference").effective === "deny", `${c} x ${p} x inference must stay deny (external assistants, not T3 workers)`);
+    }
+  }
 }
 
 if (failures > 0) {
