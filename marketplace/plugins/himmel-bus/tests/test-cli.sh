@@ -279,11 +279,12 @@ node "$tmp/repoint.mjs" cR2 "$live_pid" "$(cut -d' ' -f22 "/proc/$live_pid/stat"
 out=$(as legR send cR "$tmp/late" 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = "sent #1 to cR2 (for cR)" ]; then pass "a late record for the predecessor reaches its live successor"; else fail "redirect (rc=$rc): $out"; fi
 if [ "$("$BUS" tip cR 2>&1)" = 1 ]; then pass "the predecessor's log gains nothing, so it takes no turn"; else fail "predecessor tip: $("$BUS" tip cR 2>&1)"; fi
-got=$(lib "const r = (await store.scan(root, 'cR2')).at(-1); process.stdout.write(r ? r.f + ' ' + r.r + ' ' + r.b : '(no record)');")
-if [ "$got" = "legR cR2 $(cat "$tmp/late")" ]; then pass "the redirected record keeps its sender and its body byte for byte, token included"; else fail "redirected record: $got"; fi
+got=$(lib "const r = (await store.scan(root, 'cR2')).at(-1); if (r) await (await import('node:fs/promises')).writeFile('$tmp/got', r.b); process.stdout.write(r ? r.f + ' ' + r.r : '(no record)');")
+if [ "$got" = "legR cR2" ] && cmp -s "$tmp/late" "$tmp/got"; then pass "the redirected record keeps its sender and its body byte for byte, token included"; else fail "redirected record: $got"; fi
 out=$(as cR2 send cR "$tmp/late" 2>&1); rc=$?
 kill "$live_pid" 2>/dev/null; wait "$live_pid" 2>/dev/null
 if [ "$rc" -eq 0 ] && [ "$out" = "sent #2 to cR" ]; then pass "a chief's record to its predecessor is never redirected"; else fail "chief to predecessor (rc=$rc): $out"; fi
+elif [ "$HAVE_PROC" = 1 ]; then skip_section "send redirect along a successor stamp" "$NOFLOCK_WHY"
 else skip_section "send redirect along a successor stamp" "$NOPROC_WHY"; fi
 
 [ "$failures" -eq 0 ] || { echo "FAILED: $failures"; exit 1; }

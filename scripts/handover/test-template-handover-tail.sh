@@ -47,7 +47,7 @@ check_tail() {
   bad=$(printf '%s\n' "$after" | grep -n -i 're-arm' | cut -d: -f1 | tr '\n' ' ')
   if [ -z "$bad" ]; then ok "$label: no item after the touch re-arms the waiter"
   else ko "$label: after-touch item(s) $bad re-arm the waiter"; fi
-  bad=$(printf '%s\n' "$after" | grep -n -E '(^|[^-A-Za-z])LIVE([^-A-Za-z]|$)|end your turn|wakes you|waits? for' | cut -d: -f1 | tr '\n' ' ')
+  bad=$(printf '%s\n' "$after" | grep -n -E '(^|[^-A-Za-z])LIVE([^-A-Za-z]|$)|end your turn|wakes you|\b[Ww]ait(s|ing)?\b|\buntil\b' | cut -d: -f1 | tr '\n' ' ')
   if [ -z "$bad" ]; then ok "$label: no item after the touch waits for LIVE or another turn"
   else ko "$label: after-touch item(s) $bad wait for LIVE or another turn"; fi
   last=$(printf '%s\n' "$after" | tail -n 1)
