@@ -823,6 +823,14 @@ _cfp_emit_raw_diag() {
     fi
 }
 
+_cfp_emit_gateway_remedy() {
+    case "$1" in *"Gateway inaccessible: "*) ;; *) return 0 ;; esac
+    _cgr_code="$(printf '%s\n' "$1" | sed -n 's/.*Gateway inaccessible: \([^ (]*\).*/\1/p' | head -n 1)"
+    case "$_cgr_code" in ''|*[!a-z_]*) _cgr_code=unknown ;; esac
+    [ "${#_cgr_code}" -le 30 ] || _cgr_code=unknown
+    printf 'critic-first-pass.sh: hermes gateway down (%s): codex did not run; do not start the unit, tell the chief\n' "$_cgr_code" >&2
+}
+
 # Keep the critic's raw response and write ONE `score` ledger row
 # for a COMPLETED run (rc 0 and rc 4 — the model answered). A clean 0/0/0
 # verdict used to leave no raw output and no row: the one verdict that can carry
@@ -911,6 +919,7 @@ if [ "$rc" -ne 0 ] || [ -z "$(printf '%s' "$raw" | tr -d '[:space:]')" ]; then
         echo "critic-first-pass.sh: invoke failed (rc=$rc) — fail-open, proceed claude-only. mktemp failed; raw output follows on stderr:" >&2
         printf '%s\n' "$raw" >&2
     fi
+    _cfp_emit_gateway_remedy "$raw"
     exit 1
 fi
 

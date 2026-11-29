@@ -960,6 +960,11 @@ if [ "$slug" = codex ]; then
         missing) echo "critic-first-pass.sh: line 1: codex: command not found" >&2; exit 127 ;;
         auth) echo "Error: 401 Unauthorized: not logged in, run codex login" >&2; exit 1 ;;
         ratelimit) echo "Error: HTTP 429 Too Many Requests" >&2; exit 1 ;;
+        gateway)
+            echo "critic-first-pass.sh: invoke failed (rc=1) — fail-open, proceed claude-only. Raw output: /tmp/cfp-raw.x1y2z3" >&2
+            echo "critic-first-pass.sh: raw tail: Error: Gateway inaccessible: service_identity_unverified (the manager environment uses C escapes)" >&2
+            echo "critic-first-pass.sh: hermes gateway down (service_identity_unverified): codex did not run; do not start the unit, tell the chief" >&2
+            exit 1 ;;
     esac
 fi
 [ "$slug" = claude ] && [ -n "${FLOOR_RC:-}" ] && exit "$FLOOR_RC"
@@ -1038,6 +1043,20 @@ check "24k: codex not logged in: the Claude floor ran once" "$(grep -c '^claude 
 check "24k: codex not logged in: exactly one alert" "$(n_lines "$tmp/alerts24k")" "1"
 check_contains "24k: the alert names the auth failure" "$(cat "$tmp/alerts24k")" "codex reason=auth"
 check "24k: exactly one line to the chief's inbox" "$(grep -c 'CRITIC-ALERT' "$CHIEF24")" "1"
+
+floor_run r CRITICS_JSON="$JSON_FLOOR" CX_MODE=gateway
+check_contains "24r: gateway refusal: the codex avail line carries reason=hermes-gateway-down" "$(cat "$tmp/err24r")" "panel-availability: codex unavailable (rc=1) reason=hermes-gateway-down"
+check "24r: hermes-gateway-down still runs the Claude floor once" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24r")" "1"
+check "24r: gateway refusal: exactly one alert" "$(n_lines "$tmp/alerts24r")" "1"
+check_contains "24r: the alert names codex's reason" "$(cat "$tmp/alerts24r")" "codex reason=hermes-gateway-down"
+check_contains "24s: panel avail line keeps the do-not-start words" "$(grep 'panel-availability: codex' "$tmp/err24r")" "reason=hermes-gateway-down: critic-first-pass.sh: hermes gateway down (service_identity_unverified): codex did not run; do not start the unit"
+check_not_contains "24s: the avail line is not the raw-tail line" "$(grep 'panel-availability: codex' "$tmp/err24r")" "raw tail:"
+check "24t: claude-only still refuses hermes-gateway-down (the marker's exhaustion list)" \
+    "$(grep -F 'EXHAUSTION_REASONS = new Set(' "$HERE/clear-review-marker.sh" | grep -c 'hermes-gateway-down')" "0"
+check "24t: claude-only still refuses hermes-gateway-down (the floor review's twin list)" \
+    "$(grep -F 'const EX = new Set(' "$HERE/claude-floor-review.sh" | grep -c 'hermes-gateway-down')" "0"
+check "24t: both exhaustion lists still exist (the pin is not vacuous)" \
+    "$(grep -F -e 'EXHAUSTION_REASONS = new Set(' "$HERE/clear-review-marker.sh" | grep -c 'quota-5h')$(grep -F -e 'const EX = new Set(' "$HERE/claude-floor-review.sh" | grep -c 'quota-5h')" "11"
 
 JSON_FLOOR2="$tmp/critics-floor2.json"
 cat > "$JSON_FLOOR2" <<'EOF'

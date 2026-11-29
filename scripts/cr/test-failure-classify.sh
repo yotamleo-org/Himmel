@@ -292,4 +292,11 @@ check "50: the same BROKE line still classifies critic-broke" \
     "$(classify 1 '' 'critic-first-pass.sh: claude critic BROKE (policy refusal (a caller asked for account auto): x) — not a clean no-op
 critic-first-pass.sh: raw tail: ')" "critic-broke"
 
+check "51: hermes gateway refusal classifies hermes-gateway-down" \
+    "$(classify 1 '' 'critic-first-pass.sh: raw tail: Error: Gateway inaccessible: service_identity_unverified (the manager environment uses C escapes)')" \
+    "hermes-gateway-down"
+check "52: gateway refusal with a 4xx-shaped detail is still hermes-gateway-down" \
+    "$(classify 1 '' 'critic-first-pass.sh: raw tail: Error: Gateway inaccessible: start_failed (gateway start exited 404: no unit)')" \
+    "hermes-gateway-down"
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
