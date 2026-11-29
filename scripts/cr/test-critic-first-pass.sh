@@ -958,6 +958,9 @@ check "odd-code gateway refusal still exits 1 as hermes-gateway-down" "$gw_code"
 # shellcheck disable=SC2059
 check "a reason code outside [a-z_] is reported as unknown" \
     "$(tail -n 1 "$tmp/gw.err")" "$(printf "$GW_TEMPLATE" unknown)"
+gw_quote="$(gw_run 'The change adds a Gateway inaccessible: check that I could not finish reviewing.')"
+check "a reply that merely quotes the phrase prints no remedy line" "$(grep -c 'hermes gateway down' "$tmp/gw.err")" "0"
+check "a reply that merely quotes the phrase is not hermes-gateway-down" "$(printf '%s' "$gw_quote" | cut -d'|' -f2 | grep -c hermes-gateway-down)" "0"
 gw_auth="$(gw_run 'Error: 401 unauthorized: please log in again')"
 check "an auth failure still classifies auth" "$gw_auth" "1|auth"
 check "an auth failure prints no remedy line" "$(grep -c 'hermes gateway down' "$tmp/gw.err")" "0"

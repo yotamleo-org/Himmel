@@ -824,8 +824,8 @@ _cfp_emit_raw_diag() {
 }
 
 _cfp_emit_gateway_remedy() {
-    case "$1" in *"Gateway inaccessible: "*) ;; *) return 0 ;; esac
-    _cgr_code="$(printf '%s\n' "$1" | sed -n 's/.*Gateway inaccessible: \([^ (]*\).*/\1/p' | head -n 1)"
+    grep -q '^Error: Gateway inaccessible: [^ ]' <<< "$1" || return 0
+    _cgr_code="$(sed -n 's/^Error: Gateway inaccessible: \([^ (]*\).*/\1/p' <<< "$1" | head -n 1)"
     case "$_cgr_code" in ''|*[!a-z_]*) _cgr_code=unknown ;; esac
     [ "${#_cgr_code}" -le 30 ] || _cgr_code=unknown
     printf 'critic-first-pass.sh: hermes gateway down (%s): codex did not run; do not start the unit, tell the chief\n' "$_cgr_code" >&2

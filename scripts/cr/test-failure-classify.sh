@@ -299,4 +299,12 @@ check "52: gateway refusal with a 4xx-shaped detail is still hermes-gateway-down
     "$(classify 1 '' 'critic-first-pass.sh: raw tail: Error: Gateway inaccessible: start_failed (gateway start exited 404: no unit)')" \
     "hermes-gateway-down"
 
+check "53: a failure that merely quotes the phrase mid-line is not hermes-gateway-down" \
+    "$(classify 1 '' 'critic-first-pass.sh: raw tail: The diff adds a Gateway inaccessible: check but I could not finish the review')" \
+    "generic-rc-1"
+check "54: a quoted gateway line beside a real 401 keeps the finer class" \
+    "$(classify 1 '' 'the review mentions the line Gateway inaccessible: service_identity_unverified
+HTTP 401 unauthorized')" \
+    "auth"
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
