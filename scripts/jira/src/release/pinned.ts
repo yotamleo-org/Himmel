@@ -43,7 +43,11 @@ export function returnSha(text: string): string {
   return createHash('sha256').update(Buffer.from(lines.length ? `${lines.join('\n')}\n` : '')).digest('hex');
 }
 
-export function boundedDirectoryNames(path: string): string[] {
+export type Keep = (name: string) => boolean;
+
+const DIRECTORY_LIMITS = { held: 4096, scan: 1048576 };
+
+export function boundedDirectoryNames(path: string, keep?: Keep, limits = DIRECTORY_LIMITS): string[] {
   let dir;
   try { dir = opendirSync(path); }
   catch (e) {
@@ -52,18 +56,25 @@ export function boundedDirectoryNames(path: string): string[] {
   }
   try {
     const names: string[] = [];
+    let scanned = 0;
     for (let entry = dir.readSync(); entry; entry = dir.readSync()) {
-      if (names.length === 4096) throw new Error(`${path}: directory entry limit (4096) exceeded`);
+      if (scanned++ === limits.scan) throw new Error(`${path}: directory scan limit (${limits.scan}) exceeded`);
+      if (keep && !keep(entry.name)) continue;
+      if (names.length === limits.held) throw new Error(`${path}: directory entry limit (${limits.held}) exceeded`);
       names.push(entry.name);
     }
     return names.sort();
   } finally { dir.closeSync(); }
 }
 
-export function selectDecisionNames(names: readonly string[], decision: string): string[] {
+export function decisionName(decision: string): Keep {
   if (!/^[0-9]+$/.test(decision)) throw new Error(`'${decision}' is not a decision number`);
   const pattern = new RegExp(`^verbatim-decision-${decision}-.*\\.txt$`);
-  return names.filter(name => pattern.test(name)).sort();
+  return name => pattern.test(name);
+}
+
+export function selectDecisionNames(names: readonly string[], decision: string): string[] {
+  return names.filter(decisionName(decision)).sort();
 }
 
 export const SIGNATURE_DIRS = new Set(['design', 'designs', 'spec', 'plan', 'plans']);
@@ -79,7 +90,7 @@ export function keyOf(specPath: string): string | null {
   return /^([A-Z][A-Z0-9]+-[0-9]+)(?=[-.])/.exec(parts.at(-1) ?? '')?.[1] ?? null;
 }
 
-export function canonicalDirectoryNames(directory: string) {
+export function canonicalDirectoryNames(directory: string, keep?: Keep) {
   let canonical: string | null;
   try { canonical = realpathSync(directory); }
   catch (e) {
@@ -87,7 +98,7 @@ export function canonicalDirectoryNames(directory: string) {
     canonical = null;
   }
   if (canonical !== null && canonical !== directory) throw new Error(`capped-fold: directory lookup must be canonical: ${directory}`);
-  return { canonical, names: boundedDirectoryNames(directory) };
+  return { canonical, names: boundedDirectoryNames(directory, keep) };
 }
 
 export function returnDirectories(key: string, spec: string, plan: string, expected: readonly ReturnPin[]): string[] {
@@ -96,11 +107,18 @@ export function returnDirectories(key: string, spec: string, plan: string, expec
   return [...new Set([dirname(spec), dirname(plan), ...expected.map(r => dirname(r.path)), ...[...SIGNATURE_DIRS, key].map(d => join(specs, d))])];
 }
 
+export function latestReturnName(directory: string, key: string): Keep {
+  return name => {
+    const stem = CRITIC_FILE.exec(name)?.[1] ?? CRITIC_NAME.exec(name)?.[1];
+    return !!stem && keyOf(join(directory, stem)) === key;
+  };
+}
+
 export function checkLatestReturns(directory: string, names: readonly string[], key: string, expected: [ReturnPin, ReturnPin], history?: ReadonlySet<string>): void {
+  const held = latestReturnName(directory, key);
   for (const name of names) {
+    if (!held(name)) continue;
     const normal = CRITIC_FILE.exec(name); const legacy = CRITIC_NAME.exec(name);
-    const stem = normal?.[1] ?? legacy?.[1];
-    if (!stem || keyOf(join(directory, stem)) !== key) continue;
     const kind = (normal?.[2] ?? normal?.[5] ?? legacy?.[2]) as Kind | undefined;
     const round = Number(normal?.[3] ?? normal?.[4] ?? legacy?.[3]);
     const candidates = kind ? [expected[kind === 'spec' ? 0 : 1]] : expected;
@@ -123,9 +141,14 @@ export function parseManifest(text: string): { keys: Record<string, unknown> } |
   return manifest as { keys: Record<string, unknown> };
 }
 
+export function memberLedgerName(members: readonly string[]): Keep {
+  const names = new Set(members.flatMap(key => { const entry = ledgerEntryNames(key); return [entry.file, entry.folder]; }));
+  return name => names.has(name);
+}
+
 export function memberLedgerState(listing: readonly string[], manifestKeys: readonly string[], members: readonly string[]): { present: string[] } {
-  const listed = new Set(listing); const manifested = new Set(manifestKeys);
-  return { present: members.filter(key => { const names = ledgerEntryNames(key); return listed.has(names.file) || listed.has(names.folder) || manifested.has(key); }) };
+  const manifested = new Set(manifestKeys);
+  return { present: members.filter(key => listing.some(memberLedgerName([key])) || manifested.has(key)) };
 }
 
 export const PINNED_READ_VERSION = 1;

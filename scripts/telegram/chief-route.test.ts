@@ -4944,6 +4944,19 @@ test("shared fixture refuses escaping ancestors before creating directories", as
 });
 
 const cappedKey = "HIMMEL-10205";
+const PAD_GRAMMARS = ["critic-spec-r9", "critic-r9-plan", "critic-r9a"];
+const padFolder = (directory: string, kind: "returns" | "decisions" | "ledger", key: string) => {
+  mkdirSync(directory, { recursive: true });
+  for (let i = 0; i < 2100; i++) {
+    const names = kind === "returns" ? [`HIMMEL-1-pad-${i}.md`, `${i % 4 ? "HIMMEL-1" : `${key}0`}-pad-${i}.md.${PAD_GRAMMARS[i % 3]}.md`]
+      : [2 * i, 2 * i + 1].map(n => kind === "decisions" ? `verbatim-decision-1-pad-${n}.txt` : `HIMMEL-1-pad-${n}.jsonl`);
+    for (const name of names) writeFileSync(join(directory, name), "");
+  }
+};
+const heldPads = (directory: string, key: string) => {
+  mkdirSync(directory, { recursive: true });
+  for (let i = 0; i < 4097; i++) writeFileSync(join(directory, `${key}-pad-${i}.critic-r1.md`), "");
+};
 const cappedFixture = async (options: { specFindings?: string; planFindings?: string; rounds?: number; historical?: string; status?: boolean; specText?: string; firstSpecText?: string; planText?: string; pageName?: string } = {}) => {
   const { buildRoundFixture } = await import("./testlib-capped-fold.ts");
   const r = root();
@@ -5045,10 +5058,12 @@ test("capped fold return selection refuses aliased unreadable and unbounded dire
     if (fault === "alias") { const target = join(f.r, "target"); mkdirSync(target); symlinkSync(target, directory); }
     else mkdirSync(directory);
     if (fault === "unreadable") chmodSync(directory, 0);
-    if (fault === "overflow") for (let i = 0; i < 4097; i++) writeFileSync(join(directory, `irrelevant-${i}`), "");
+    if (fault === "overflow") heldPads(directory, cappedKey);
     try { await expect(runCapped(f.args)).rejects.toThrow(); }
     finally { if (fault === "unreadable") chmodSync(directory, 0o700); }
   }
+  const padded = await cappedFixture(); padFolder(join(padded.specsRoot, "design"), "returns", cappedKey);
+  expect((await runCapped(padded.args)).returns, "4,200 unrelated names are no refusal").toHaveLength(2);
 });
 
 test("capped fold return selection rechecks cached directory observations before success", async () => {
@@ -6233,12 +6248,14 @@ test("P1 return selection refuses an aliased, an unreadable and an unbounded dir
     if (fault === "alias") { const target = join(f.r, "target"); mkdirSync(target); symlinkSync(target, directory); }
     else mkdirSync(directory);
     if (fault === "unreadable") chmodSync(directory, 0);
-    if (fault === "overflow") for (let i = 0; i < 4097; i++) writeFileSync(join(directory, `irrelevant-${i}`), "");
+    if (fault === "overflow") heldPads(directory, cappedKey);
     const message = { alias: `capped-fold: directory lookup must be canonical: ${directory}`, unreadable: `EACCES: permission denied, scandir '${directory}'`,
       overflow: `${directory}: directory entry limit (4096) exceeded` }[fault]!;
     try { c.refuses(`directory/${fault}/after`, f.args, message); } finally { if (fault === "unreadable") chmodSync(directory, 0o700); }
   }
-  expect(c.ids).toHaveLength(6); expect(c.bad).toEqual([]);
+  const padded = await cappedFixture(); padFolder(join(padded.specsRoot, "design"), "returns", cappedKey);
+  await c.accepts("directory/padded", padded, padded.args, P1_ONE_CARRIED);
+  expect(c.ids).toHaveLength(7); expect(c.bad).toEqual([]);
 }, S1B);
 
 test("P1 Key declarations in real sealed returns: a Ticket line in the documents is accepted, a Ticket line in a return is no Key line and the ledger binds the key", async () => {
@@ -7579,8 +7596,8 @@ test("M4 a read fault of the ledger folder or the manifest refuses with its own 
     const bad = await group(); writeFileSync(join(bad.dir, "manifest.json"), `${text}\n`);
     expect(await c3Message(bad.state(bad.f.members)), `a manifest of ${text}`).toBe(`${join(bad.dir, "manifest.json")}: the round manifest does not parse; restore it from the state repo history`);
   }
-  const wide = await group(); for (let i = 0; i < 4097; i++) writeFileSync(join(wide.dir, `pad-${i}`), "");
-  expect(await c3Message(wide.state(wide.f.members)), "an over-bounded listing").toBe(`${wide.dir}: directory entry limit (4096) exceeded`);
+  const wide = await group(); padFolder(wide.dir, "ledger", wide.f.anchor);
+  expect(await wide.state(wide.f.members), "4,200 unrelated names are no member state").toEqual(m3Pin(wide, wide.f.members));
 }, S1B);
 
 test("M5 a member lock file only is accepted, because a lock is not a ledger fact", async () => {
@@ -7793,20 +7810,25 @@ test("N13 an aliased, an unreadable and an over-bounded scanned folder are refus
   for (const fault of ["alias", "unreadable", "overflow"] as const) {
     const group = await n3NewStem(); const single = await lib.buildKnownSingleFixture(realpathSync(root()), { variant: "refusedCap" }); const key = basename(single.spec).replace(/-fixture\.md$/, "");
     await expect((await n3Fold(group, group.keys)).latest(), `${fault}: group control`).resolves.toBeUndefined(); await expect((await n3Fold(single, [key])).v1(), `${fault}: v1 control`).resolves.toBeUndefined();
-    const plant = (specsRoot: string) => {
+    const plant = (specsRoot: string, owner: string) => {
       const directory = join(specsRoot, "design");
       if (fault === "alias") { const target = join(dirname(specsRoot), "alias-target"); mkdirSync(target); symlinkSync(target, directory); } else mkdirSync(directory);
       if (fault === "unreadable") chmodSync(directory, 0);
-      if (fault === "overflow") for (let i = 0; i < 4097; i++) writeFileSync(join(directory, `irrelevant-${i}`), "");
+      if (fault === "overflow") heldPads(directory, owner);
       return { directory, message: { alias: `capped-fold: directory lookup must be canonical: ${directory}`, unreadable: `EACCES: permission denied, scandir '${directory}'`, overflow: `${directory}: directory entry limit (4096) exceeded` }[fault] };
     };
-    const planted = [plant(group.specsRoot), plant(single.specsRoot)];
+    const planted = [plant(group.specsRoot, group.anchor), plant(single.specsRoot, key)];
     try {
       await expect((await n3Fold(group, group.keys)).latest(), `${fault}: the group with its history`).rejects.toThrow(planted[0].message);
       const solo = await n3Fold(single, [key]);
       await expect(solo.latest(), `${fault}: single epoch with history`).rejects.toThrow(planted[1].message); await expect(solo.v1(), `${fault}: single epoch, v1`).rejects.toThrow(planted[1].message);
     } finally { if (fault === "unreadable") for (const p of planted) chmodSync(p.directory, 0o700); }
   }
+  const group = await n3NewStem(); const single = await lib.buildKnownSingleFixture(realpathSync(root()), { variant: "refusedCap" }); const key = basename(single.spec).replace(/-fixture\.md$/, "");
+  padFolder(join(group.specsRoot, "design"), "returns", group.anchor); padFolder(join(single.specsRoot, "design"), "returns", key);
+  await expect((await n3Fold(group, group.keys)).latest(), "padded: the group with its history").resolves.toBeUndefined();
+  const solo = await n3Fold(single, [key]);
+  await expect(solo.latest(), "padded: single epoch with history").resolves.toBeUndefined(); await expect(solo.v1(), "padded: single epoch, v1").resolves.toBeUndefined();
 }, S1B);
 
 // ---- review follow-ups of the history seam: the peek-versus-pin guard, the any-digest choice and an unusable earlier path ----
@@ -10097,3 +10119,75 @@ test("HIMMEL-11870 a reply quoting the fallback prefix binds only in the DM, nev
   expect(await answer(r, f, "yes", { reply_to_message_id: 5151, chat_id: KG_STATUS, reply_to_text: quoted })).not.toContain("answers=1");
   expect(await answer(r, f, "yes", { reply_to_message_id: 5151, chat_id: KG_DM, reply_to_text: quoted })).toContain("answers=1");
 }));
+
+const f3LateOk = async (f: any, keys: string[], change: () => void) => {
+  const route = await f3Route(); const shared = await t2Pinned(); const real = shared.validateCappedLedgerProofShape; let calls = 0;
+  const spy = spyOn(shared, "validateCappedLedgerProofShape").mockImplementation((value: unknown) => { calls++; change(); return real(value); });
+  try { const proof = await route.cappedFoldLedger(f3Args(f, keys)); expect(calls, "the change landed before the proof was validated, once").toBe(1); return proof; } finally { spy.mockRestore(); }
+};
+
+test("T2 capped-fold --keys over 4,200 unrelated names in specs/designs prints a proof", async () => {
+  const f = await f3Group(); padFolder(dirname(f.spec), "returns", f.anchor);
+  expect(readdirSync(dirname(f.spec)).length).toBeGreaterThan(4096);
+  expect(await f3Fold(f, f.keys)).toMatchObject({ schema: 2, mode: "capped-carry-ledger", anchor: f.anchor });
+});
+
+test("C1 a later return of the key hidden among 4,200 unrelated names still refuses, in every supported grammar", async () => {
+  for (const filename of ["HIMMEL-10205-other.md.critic-spec-r5.md", "HIMMEL-10205-other.md.critic-r5-plan.md", "HIMMEL-10205-other.md.critic-r5a.md"]) {
+    const f = await cappedFixture(); padFolder(dirname(f.spec), "returns", cappedKey);
+    copyFileSync(f.args.specReturn, join(dirname(f.spec), filename));
+    await expect(runCapped(f.args), filename).rejects.toThrow(`capped-fold: ambiguous or unaccounted latest return: ${join(dirname(f.spec), filename)}`);
+  }
+});
+
+test("C3 the bounded lister holds only kept names, refuses past its scan limit and never reads past it as absence", async () => {
+  const shared = await t2Pinned(); const dir = root(); const limits = { held: 4096, scan: 8 };
+  for (let i = 0; i < 8; i++) writeFileSync(join(dir, `pad-${i}`), "");
+  expect(shared.boundedDirectoryNames(dir, (name: string) => name === "pad-3", limits), "8 entries read, one held").toEqual(["pad-3"]);
+  writeFileSync(join(dir, "pad-8"), "");
+  expect(() => shared.boundedDirectoryNames(dir, () => false, limits), "9 entries read").toThrow(`${dir}: directory scan limit (8) exceeded`);
+  expect(() => shared.boundedDirectoryNames(dir, () => true, { held: 8, scan: 1048576 }), "9 names held").toThrow(`${dir}: directory entry limit (8) exceeded`);
+});
+
+test("C4 between the verifier's read and its recheck a held name appearing refuses as stale and an unrelated name does not", async () => {
+  const f = await f3Group(); const keys = f.keys as string[]; const shared = await t2Pinned();
+  const designs = dirname(f.spec); const decisions = join(f.specsRoot, "decisions"); const ledgerDir = shared.ledgerDirOf(f.specsRoot);
+  await expect(f3Fold(f, keys), "control: the same fold without a change").resolves.toBeDefined();
+  const late = async (what: string, path: string, make: () => void, refused: string | null) => {
+    if (refused) expect(await f3Late(f, keys, make), what).toBe(`capped-fold: evidence changed or is unreadable: ${refused}`);
+    else expect(await f3LateOk(f, keys, make), what).toMatchObject({ schema: 2 });
+    rmSync(path, { recursive: true });
+  };
+  const held = join(designs, `${f.anchor}-pad-0.critic-r1.md`);
+  await late("C4a a round-1 return of the key", held, () => writeFileSync(held, ""), designs);
+  for (const path of [join(designs, "HIMMEL-1-pad-0.md.critic-spec-r9.md"), join(designs, `${f.anchor}0-pad-0.md.critic-spec-r9.md`), join(ledgerDir, "HIMMEL-1-pad-0.jsonl"),
+    join(decisions, "verbatim-decision-1-pad-0.txt")]) await late(`C4b an unrelated ${basename(path)}`, path, () => writeFileSync(path, ""), null);
+  const specs = join(realpathSync(root()), "specs"); const cited = join(specs, "decisions"); mkdirSync(cited, { recursive: true });
+  for (const n of ["12", "13"]) writeFileSync(join(cited, `verbatim-decision-${n}-fixture.txt`), n);
+  const reader = (await f3Route()).cappedReader(specs, "HIMMEL-1"); await reader.decision("12"); await reader.decision("13");
+  writeFileSync(join(cited, "verbatim-decision-1-pad-0.txt"), "");
+  await expect(reader.recheck(), "C4c a decision neither selection holds, beside two cited").resolves.toBeUndefined();
+  writeFileSync(join(cited, "verbatim-decision-13-second.txt"), "");
+  await expect(reader.recheck(), "C4c the second cited decision gains a file").rejects.toThrow(`capped-fold: evidence changed or is unreadable: ${cited}`);
+  const second = join(decisions, "verbatim-decision-990-second.txt");
+  await late("C4d a second file of a cited decision", second, () => writeFileSync(second, ""), decisions);
+  for (const what of ["file", "folder"] as const) {
+    const path = join(ledgerDir, shared.ledgerEntryNames(f.members[2])[what]);
+    await late(`C4e a member's ledger ${what}`, path, () => what === "file" ? writeFileSync(path, "") : mkdirSync(path), ledgerDir);
+  }
+  await expect(f3Fold(f, keys), "control again: every planted name removed").resolves.toBeDefined();
+});
+
+test("C6 a second file of the cited decision among 4,200 unrelated decisions refuses the selection", async () => {
+  const f = await f3Group(); const decisions = join(f.specsRoot, "decisions"); padFolder(decisions, "decisions", f.anchor);
+  await expect(f3Fold(f, f.keys), "control: the pads alone").resolves.toBeDefined();
+  writeFileSync(join(decisions, "verbatim-decision-990-second.txt"), readFileSync(f.decision!));
+  expect(await f3Refusal(f, f.keys), "the reset row's decision no longer selects one file").toBe("capped-fold: invalid ledger records: reset 990");
+});
+
+test("C7 a member's ledger file or snapshot folder among 4,200 unrelated ledger names is member state", async () => {
+  for (const what of ["file", "folder"] as const) {
+    const g = await m3Group(); padFolder(g.dir, "ledger", g.f.anchor); await m3Put(g, g.f.members[1], what);
+    expect(await c3Message(g.state(g.f.members)), what).toBe(M3D_PRESENT([g.f.members[1]]));
+  }
+});
