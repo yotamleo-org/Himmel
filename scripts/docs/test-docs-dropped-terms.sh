@@ -7,7 +7,13 @@
 # each docs/internals/ page a user page names. Release notes and the rename
 # table are history and exempt. A page fails when a line names a dropped
 # platform (Windows, WSL, PowerShell, Git Bash, MSYS, schtasks), the dropped
-# GLM or kimi lane, or a model id that is no longer current.
+# GLM or kimi lane, or a model that is no longer current.
+#
+# The model check has a wider scope: also every docs/internals/ page, every
+# CLAUDE.md, and the skill and agent files under marketplace/. "Current" is
+# not listed here: scripts/lib/current-models.sh reads it from the lane,
+# critic and price registries, so a re-pin makes the old id fail with no edit
+# to this file.
 #
 #   PENDING  pages held for a later sweep; the list only shrinks. A pending
 #            page that is now clean fails too, so its entry is removed in the
@@ -28,9 +34,27 @@ set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 # $LOCALAPPDATA in the pattern is literal page text.
 # shellcheck disable=SC2016
-PATTERN='Windows|\b(WSL|wsl)2?\b|PowerShell|powershell|\bpwsh\b|\.ps1\b|[Gg]it[- ]?[Bb]ash|\b(MSYS|msys)|%LOCALAPPDATA%|\$LOCALAPPDATA|schtasks|winget|cygwin|\b(GLM|glm|Z\.ai|zai-glm|kimi|Kimi|moonshot)\b|gpt-5\.[0-9]|gpt-6-(sol|astra)\b|GPT-5\.[0-9]|GPT-6 (Sol|Astra)|claude-(opus|sonnet|haiku)-4|\b(Haiku|Sonnet|Opus)[- ]4\.[0-9]|\b(Fable|Opus|Sonnet)[- ]5[.-]?([^.0-9-]|$)|claude-(opus|sonnet|fable)-5[.-]?([^.0-9-]|$)|ox-alpha'
+PATTERN='Windows|\b(WSL|wsl)2?\b|PowerShell|powershell|\bpwsh\b|\.ps1\b|[Gg]it[- ]?[Bb]ash|\b(MSYS|msys)|%LOCALAPPDATA%|\$LOCALAPPDATA|schtasks|winget|cygwin|\b(GLM|glm|Z\.ai|zai-glm|kimi|Kimi|moonshot)\b|ox-alpha'
 
 PENDING='
+README.md
+docs/evals/README.md
+docs/evals/review-panel.md
+docs/handover/afk-mode.md
+docs/handover/running-a-chief.md
+docs/hermes-runbook.md
+docs/internals/api-lane.md
+docs/internals/lane-calibration.md
+docs/internals/lane-parity.md
+docs/internals/prompt-cache.md
+docs/internals/safeguard-false-positives.md
+docs/internals/usage-records.md
+docs/launchers.md
+docs/operator-conventions.md
+docs/setup/new-machine.md
+docs/tool-adoption/registry.md
+docs/tool-adoption/rubric.md
+docs/tooling-catalog.md
 '
 
 # The backticks and dollars below are literal page text.
@@ -376,33 +400,58 @@ fail=0
 ok() { pass=$((pass + 1)); echo "ok - $*"; }
 bad() { fail=$((fail + 1)); echo "not ok - $*"; }
 
-for sample in 'runs on Windows' 'under WSL2' 'pinned gpt-5.5' 'gpt-6-sol' 'claude-haiku-4-5' 'Opus 4.8' 'the GLM lane' 'a Fable 5 parent' 'stealth/ox-alpha' 'under wsl' 'use powershell' 'in git-bash'; do
+for sample in 'runs on Windows' 'under WSL2' 'the GLM lane' 'stealth/ox-alpha' 'under wsl' 'use powershell' 'in git-bash'; do
   grep -q -E "$PATTERN" <<< "$sample" || bad "pattern misses its own sample '$sample'"
 done
-for sample in 'Fable 5.1' 'Opus 5.5.' 'claude-opus-5-5' 'gpt-6.1-sol' 'a Linux host' 'two usage windows'; do
+for sample in 'a Linux host' 'two usage windows'; do
   if grep -q -E "$PATTERN" <<< "$sample"; then
     bad "pattern flags the current term '$sample'"
   fi
+done
+
+# shellcheck source=../lib/current-models.sh
+. "$ROOT/scripts/lib/current-models.sh" || { echo "not ok - cannot source current-models.sh"; exit 1; }
+for sample in 'pinned gpt-5.5' 'gpt-6-sol' 'gpt-6.1-sol' 'claude-haiku-4-5' 'Opus 4.8' 'a Fable 5 parent'; do
+  [ -n "$(printf '%s\n' "$sample" | current_models_stale)" ] || bad "model check misses its own sample '$sample'"
+done
+for sample in 'Fable 5.2' 'Opus 5.5.' 'claude-opus-5-5' 'gpt-6.2-sol' 'a Linux host'; do
+  [ -z "$(printf '%s\n' "$sample" | current_models_stale)" ] || bad "model check flags the current term '$sample'"
 done
 
 in_list() { grep -q -x -F "$1" <<< "$2"; }
 
 tmp=$(mktemp -d -t docs-dropped-terms.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
+
+mkdir "$tmp/repin"
+sed 's/"model": "gpt-6.2-sol"/"model": "gpt-6.3-sol"/' "$ROOT/scripts/cr/critics.json" > "$tmp/repin/critics.json"
+{ cat "$ROOT/scripts/lanes/lib/model-prices.tsv"; printf 'gpt-6.3-sol\t2\t10\t0.10\t2.50\t5\n'; } > "$tmp/repin/prices.tsv"
+repin_hit=$(printf 'pinned gpt-6.2-sol\n' | CURRENT_MODELS_CRITICS="$tmp/repin/critics.json" CURRENT_MODELS_PRICES="$tmp/repin/prices.tsv" current_models_stale)
+if [ -n "$repin_hit" ]; then ok "a re-pinned registry makes gpt-6.2-sol stale"; else bad "a re-pinned registry leaves gpt-6.2-sol current"; fi
 printf '%s\n' "$ALLOW" | grep -v '^$' > "$tmp/allow"
 
 git -C "$ROOT" ls-files docs README.md site | grep -v '^docs/internals/' | grep -E '\.(md|mdx|html|astro)$' > "$tmp/user"
 (cd "$ROOT" && xargs grep -ohE 'internals/[A-Za-z0-9_./-]+\.md' < "$tmp/user") \
   | sed 's#.*internals/#docs/internals/#' | sort -u > "$tmp/linked"
 cat "$tmp/user" "$tmp/linked" > "$tmp/scope"
+{
+  git -C "$ROOT" ls-files 'docs/internals/*.md' '*CLAUDE.md' 'marketplace/*/skills/*' 'marketplace/*/agents/*'
+  cat "$tmp/scope"
+} | grep -E '\.(md|mdx|html|astro)$' | sort -u > "$tmp/model-scope"
 : > "$tmp/hits"
 : > "$tmp/pages"
 while IFS= read -r page; do
   case $page in docs/release/* | docs/migration/renamed-identifiers.md) continue ;; esac
   [ -f "$ROOT/$page" ] || continue
   echo "$page" >> "$tmp/pages"
+  grep -x -F -q "$page" "$tmp/scope" || continue
   grep -h -E "$PATTERN" "$ROOT/$page" | awk -v f="$page" '{ print f "\t" $0 }' >> "$tmp/hits"
-done < "$tmp/scope"
+done < <(sort -u "$tmp/model-scope")
+pages_arr=()
+while IFS= read -r page; do pages_arr+=("$page"); done < "$tmp/pages"
+(cd "$ROOT" && current_models_stale "${pages_arr[@]}") > "$tmp/stale-models" \
+  || bad "the stale-model scan could not run: a registry or a page is unreadable"
+awk -F '\t' '{ line = substr($0, length($1) + length($2) + length($3) + 4); print $1 "\t" line }' "$tmp/stale-models" | sort -u >> "$tmp/hits"
 
 # A hit no ALLOW entry of its page covers goes to found; an entry that covers
 # no hit goes to stale.
@@ -435,7 +484,7 @@ if [ -s "$tmp/stale" ]; then
   bad "ALLOW entries no line carries any more (listed above): drop or update them"
 fi
 for page in $PENDING; do
-  in_list "$page" "$(cat "$tmp/scope")" || bad "PENDING names $page, which is out of scope"
+  in_list "$page" "$(cat "$tmp/model-scope")" || bad "PENDING names $page, which is out of scope"
 done
 
 # No tracked shell or JS launcher calls pwsh or powershell. A

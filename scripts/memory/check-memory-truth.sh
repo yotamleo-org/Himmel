@@ -6,10 +6,14 @@
 #   dead-path   <note>:<line> <path>   a repo path missing on main
 #   closed-wait <note>:<line> <KEY>    a ticket named after "wait on|for" or
 #                                      "sync with" that the Jira mirror shows Done
+#   stale-model <note>:<line> <id>     a model name of a known family that the
+#                                      registries on main no longer count as
+#                                      current (scripts/lib/current-models.sh)
 # then one summary line. It only reports: no note is written, moved or deleted.
 #
 # A body line starting "Incident YYYY-MM-DD:" (optionally after "- " or "**")
-# records what once went wrong, not what to do, so it is not judged.
+# records what once went wrong, not what to do, so it is not judged. A quoted
+# line (starting ">") is not judged for a stale model either.
 # A note whose file name marks it sensitive (secret, token, credential,
 # password, keyring, private, keys, env) is never opened, only counted; a
 # symlink is never followed.
@@ -103,6 +107,28 @@ if [ "${#notes[@]}" -gt 0 ]; then
     }' "$TMP/tree" "${notes[@]}" > "$TMP/raw" \
         || { printf 'memory-truth: could not read every note in %s\n' "$MEMDIR" >&2; exit 2; }
 fi
+if [ "${#notes[@]}" -gt 0 ]; then
+    mkdir "$TMP/reg" "$TMP/body" || exit 2
+    for reg in scripts/lanes/lanes.json scripts/cr/critics.json scripts/lanes/lib/model-prices.tsv; do
+        git -C "$REPO" show "$REF:$reg" > "$TMP/reg/${reg##*/}" 2>/dev/null && [ -s "$TMP/reg/${reg##*/}" ] \
+            || { printf 'memory-truth: cannot read the model registry %s at %s in %s\n' "$reg" "$REF" "$REPO" >&2; exit 2; }
+    done
+    awk -v dir="$TMP/body" '
+    FNR == 1 { if (out != "") close(out); fm = ($0 == "---"); name = FILENAME; sub(/.*\//, "", name); out = dir "/" name }
+    fm { print "" > out; if (FNR > 1 && $0 == "---") fm = 0; next }
+    /^[[:space:]]*([-*][[:space:]]+)?(\*\*|_)?Incident [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ || /^[[:space:]]*>/ { print "" > out; next }
+    { print > out }' "${notes[@]}" || { printf 'memory-truth: could not read every note in %s\n' "$MEMDIR" >&2; exit 2; }
+    # shellcheck source=../lib/current-models.sh
+    . "$HERE/../lib/current-models.sh" || exit 2
+    bodies=("$TMP/body"/*.md)
+    : > "$TMP/stale"
+    if [ -e "${bodies[0]}" ]; then
+        CURRENT_MODELS_LANES="$TMP/reg/lanes.json" CURRENT_MODELS_CRITICS="$TMP/reg/critics.json" \
+            CURRENT_MODELS_PRICES="$TMP/reg/model-prices.tsv" current_models_stale "${bodies[@]}" > "$TMP/stale" \
+            || { echo 'memory-truth: the stale-model scan could not run' >&2; exit 2; }
+    fi
+    awk -F '\t' '{ name = $1; sub(/.*\//, "", name); printf "M\t%s\t%d\t%s\n", name, $2, $3 }' "$TMP/stale" >> "$TMP/raw"
+fi
 unverified=0; mirror_ok=1
 if awk -F '\t' '$1 == "W" { f = 1 } END { exit !f }' "$TMP/raw" && ! { [ -d "$MIRROR" ] && [ -x "$MIRROR" ]; }; then
     unverified=1; mirror_ok=0
@@ -114,6 +140,7 @@ found=0
 while IFS=$'\t' read -r kind name lno what; do
     case "$kind" in
         P) printf 'dead-path %s:%s %s\n' "$name" "$lno" "$what"; found=$((found + 1)) ;;
+        M) printf 'stale-model %s:%s %s\n' "$name" "$lno" "$what"; found=$((found + 1)) ;;
         W)
             [ "$mirror_ok" = 1 ] || continue
             mf="$MIRROR/${what%%-*}/$what.md"
