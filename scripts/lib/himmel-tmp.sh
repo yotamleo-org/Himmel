@@ -25,12 +25,9 @@
 # Platform guard: bash 3.2+, mkdir and mktemp. Sourceable; no set -e.
 
 himmel_tmp_root() {
-    local root="${HIMMEL_TMP_ROOT:-}" probe rest="" real home=""
+    local root="${HIMMEL_TMP_ROOT:-}" probe rest="" real
     if [ -z "$root" ]; then
-        home="$(getent passwd "$(id -u 2>/dev/null)" 2>/dev/null | cut -d: -f6)" || home=""
-        [ -n "$home" ] || home="${HOME:-}"
-        [ -n "$home" ] || return 1
-        root="$home/himmel_tmp"
+        root="$(himmel_tmp_home_root)" || return 1
     fi
     case "$root" in
         /*) ;;
