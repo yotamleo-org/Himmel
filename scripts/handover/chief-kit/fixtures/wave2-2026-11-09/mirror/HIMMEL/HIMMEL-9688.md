@@ -26,7 +26,7 @@ fixture_source: "~/.himmel/state/jira-mirror/HIMMEL/HIMMEL-9688.md, read 2026-11
 Impact
 Closing a finished worker's window takes minutes instead of a second. The chief waits on it at every wrap and every hand-over, and it holds up the hand-over itself (the wrap refuses while closes run). On 11-08 about 22:5x UTC the GitHub REST quota ran out (0 of 5,000) and every merge GO stopped for about 10 minutes; the window closes are the likely cause.
 What
-A close returns in about a second: kill the window, mark the worker closed. Deciding whether the worktree's branch is safe to delete uses local git and the worker doc, not the GitHub API, and the slow housekeeping (worktree prune, transcript digest, /tmp reap) runs later in one batched sweep.
+A close returns in about a second: kill the window, mark the worker closed. Deciding whether the worktree's branch is safe to delete uses local git and the worker doc, not the GitHub API, and the slow housekeeping (worktree prune, transcript digest, TMP_DIR reap) runs later in one batched sweep.
 Why
 Operator decision 865 (11-09, VZ console): "why defuq does it needs the github? yes ticket. we need to consider this and fix it as a full minerva in 1.1.3". Today each close runs gh api --paginate repos/yotamleo-org/Himmel/pulls?state=all (about 5,050 PRs, about 50 pages) to prove a squash-merged branch landed, serially per worker; 25 closes are about 1,250 REST calls. Squash commits on main already carry (#NNNN) and the worker doc records the PR number and merge sha, so the proof is local.
 Plan

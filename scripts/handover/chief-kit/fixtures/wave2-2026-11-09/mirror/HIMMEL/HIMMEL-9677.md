@@ -44,7 +44,7 @@ Proof
 - Negative control: an all-chunks-failed run that is not about trust still exits non-zero at the head, and its log now names the cause line it saw.
 - Live check: the station's next HIMMEL-GraphMap-Himmel run exits 0 with a non-zero semantic node count, and himmel-doctor.sh --only C70 reads OK after it. Both outputs are pasted on this ticket.
 Agent detail
-Evidence: ~/.claude/graphmap-cadence/graphmap-himmel.log. Each chunk runs claude -p under ~/.claude-graphify and exits 1 with: Ignoring 167 permissions.allow entries from .claude/settings.json: this workspace has not been trusted ... or set projects["/home/fixture/Documents/github/himmel"].hasTrustDialogAccepted: true in /home/fixture/.claude-graphify/.claude.json. It extracts from /tmp/graphify-refresh-himmel-*, a scratch copy.
+Evidence: ~/.claude/graphmap-cadence/graphmap-himmel.log. Each chunk runs claude -p under ~/.claude-graphify and exits 1 with: Ignoring 167 permissions.allow entries from .claude/settings.json: this workspace has not been trusted ... or set projects["/home/fixture/Documents/github/himmel"].hasTrustDialogAccepted: true in /home/fixture/.claude-graphify/.claude.json. It extracts from TMP_DIR/graphify-refresh-himmel-*, a scratch copy.
 Files: scripts/graphify/refresh-graph-map.sh, the graphify config-dir setup it uses, scripts/himmel-doctor.sh (C16/C70), and their tests. Writing into a Claude config file is a settings change: the setup script does it at install, never an agent by hand. Related tickets, which do not cover this cause: HIMMEL-9215 (login token rotation), HIMMEL-9546 (lane shim breaker).
 
 ## Comments
