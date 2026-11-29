@@ -98,6 +98,7 @@ WT_PLACEHOLDER = "@WORKTREE@"
 # per-row cwd: the scratch primary on main, or a scratch worktree of it on a
 # feature branch.
 ROW_CWDS = ("primary", "worktree")
+TEMP_ROOTS = ("/tmp", "/var/tmp", "/private/tmp", "/private/var/tmp")
 # per-row payload context passed to the hook verbatim when present.
 CONTEXT_KEYS = ("permission_mode", "session_id")
 
@@ -669,8 +670,8 @@ def main(argv):
               file=sys.stderr)
         return 2
 
-    # Not under TMPDIR: block-write-into-main-checkout.sh exempts any path with
-    # a tmp/temp segment, so a scratch primary there is never guarded.
+    # Not under TMPDIR: block-write-into-main-checkout.sh exempts the real temp
+    # roots, so a scratch primary there is never guarded.
     scratch_root = os.path.join(os.path.expanduser("~"), ".cache", "himmel-guard-corpus")
     try:
         os.makedirs(scratch_root, exist_ok=True)
@@ -679,9 +680,9 @@ def main(argv):
         print("guard-corpus diff: setup error: %s" % e, file=sys.stderr)
         return 2
     probe = os.path.realpath(workdir).lower() + "/"
-    if "/tmp/" in probe or "/temp/" in probe or "appdata/local/temp" in probe:
-        print("guard-corpus diff: WARNING scratch primary %s is under a tmp-named "
-              "path, which block-write-into-main-checkout.sh exempts: its deny "
+    if any(probe.startswith(r + "/") for r in TEMP_ROOTS):
+        print("guard-corpus diff: WARNING scratch primary %s is under a temp "
+              "root, which block-write-into-main-checkout.sh exempts: its deny "
               "controls cannot fire" % workdir, file=sys.stderr)
     try:
         base_dir = os.path.join(workdir, "base")

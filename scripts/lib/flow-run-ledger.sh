@@ -6,8 +6,8 @@
 #
 # Suite quarantine net: while a shell suite is
 # running (HIMMEL_SUITE_LOCK_HELD set, or a test-*.sh script among this
-# process's ancestors) a row may only land under one of two roots: ${TMPDIR:-/tmp}
-# or literal /tmp. A ledger outside both (a set override or the HOME default)
+# process's ancestors) a row may only land under a suite temp root (see
+# _fr_under_tmp_root). A ledger outside them (a set override or the HOME default)
 # is quarantined in ${TMPDIR:-/tmp}/flow-runs-unredirected.jsonl with a WARN.
 
 _fr_src="${BASH_SOURCE[0]:-$0}"
@@ -184,18 +184,25 @@ _fr_resolve() {
     printf '%s%s\n' "${d%/}" "$rest"
 }
 
-# _fr_under_tmp_root <path> -- 0 when <path> sits inside one of the two roots a
-# suite may legitimately point a ledger at: ${TMPDIR:-/tmp} (its own temp root)
-# and literal /tmp (run-shell-tests anchors the suite temp there, and a fixture
-# may narrow TMPDIR below it). The prefix match needs "<root>/", so /tmpfoo is
-# outside. The HOME default is never under either unless HOME is scratch.
+# _fr_under_tmp_root <path> -- 0 when <path> sits inside a root a suite may point
+# a ledger at: its own TMPDIR, the system temp dir, or a run.* or session.* dir of
+# the passwd home's himmel_tmp, where run-shell-tests and quiet-run anchor suite
+# temp (a fixture may narrow TMPDIR below it). The match needs "<root>/"; the
+# root comes from the passwd entry, so a scratch HOME never moves it.
 _fr_under_tmp_root() {
-    local res root r
+    local res root r h
     res=$(_fr_resolve "${1:-}") || return 1
     for root in "${TMPDIR:-/tmp}" /tmp; do
         r=$(cd -P "$root" 2>/dev/null && pwd -P) || continue
         case "$res" in "${r%/}"/*) return 0 ;; esac
     done
+    h=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6) || h=''
+    if [ -z "$h" ] && command -v dscl > /dev/null 2>&1; then
+        h=$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory 2>/dev/null | awk '{ print $2 }') || h=''
+    fi
+    case "$h" in /*) ;; *) return 1 ;; esac
+    r=$(cd -P "${h%/}/himmel_tmp" 2>/dev/null && pwd -P) || return 1
+    case "$res" in "${r%/}"/run.?* | "${r%/}"/session.?*) return 0 ;; esac
     return 1
 }
 
