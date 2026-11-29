@@ -9930,3 +9930,170 @@ test("lint seal: a trace lint that cannot run is a NOTE, not a refusal, at the s
   expect(routeRun(["sign-shape", f.spec, "--lint"], shim.env)).toEqual({ code: 0, signal: null, out: "SIGN-SHAPE OK\n", err: note });
   expect(shim.runs()).toBe(2);
 });
+
+const SIGN_GROUP = -1004005;
+const signGroupConfig = tgConfig({ "spec-copy": { id: SIGN_GROUP, state: "out" } });
+const signFile = (r: string) => { const f = join(r, "page.txt"); writeFileSync(f, "sealed page"); return f; };
+
+test("HIMMEL-11870 a sign copy's file and its text line land in the same spec-copy group chat", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await kgSend(r, "spec-cc", "Copy, no action needed");
+  const queued = await queueFile(r, KG_DM, signFile(r), "cap", undefined, true, "spec-cc");
+  const rows = chatRows(r, `group_${SIGN_GROUP}`);
+  expect(rows.map((x) => x.text ?? "document")).toEqual(["Copy, no action needed", "document"]);
+  expect(rows[1].document_path).toBe(queued);
+  expect(rows[1]).toMatchObject({ via: "send-file", kind: "spec-cc" });
+  expect(chatRows(r, "__chat__")).toEqual([]);
+}));
+
+test("HIMMEL-11870 a plain --sign page with the spec-copy group set stays in the operator DM and carries no spec-cc kind", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "cap", undefined, true);
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  const rows = chatRows(r, "__chat__");
+  expect(rows).toHaveLength(1);
+  expect(rows[0].kind).toBeUndefined();
+}));
+
+test("HIMMEL-11870 a relative sign-copy path that resolves into a salus directory never reaches the group", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  const dir = join(r, "salus-export"); mkdirSync(dir); writeFileSync(join(dir, "page.txt"), "sealed page");
+  const before = process.cwd();
+  process.chdir(dir);
+  try { await queueFile(r, KG_DM, "page.txt", "cap", undefined, true, "spec-cc"); }
+  finally { process.chdir(before); }
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+}));
+
+test("HIMMEL-11870 a sign-copy path reached through a symlinked salus directory never reaches the group", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  const real = join(r, "salus-export"); mkdirSync(real); writeFileSync(join(real, "page.txt"), "sealed page");
+  const link = join(r, "exports"); symlinkSync(real, link);
+  await queueFile(r, KG_DM, join(link, "page.txt"), "cap", undefined, true, "spec-cc");
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+}));
+
+test("HIMMEL-11870 sending straight to the spec-copy group chat id is refused, with or without salus in the caption", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  for (const caption of ["cap", "the salus design"]) {
+    await expect(queueFile(r, SIGN_GROUP, signFile(r), caption, undefined, true, "spec-cc")).rejects.toThrow("group");
+    await expect(queueFile(r, SIGN_GROUP, signFile(r), caption)).rejects.toThrow("group");
+  }
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  expect(chatRows(r, "__chat__")).toEqual([]);
+}));
+
+test("HIMMEL-11870 the send-file CLI refuses a negative chat id and queues nothing", async () => {
+  const r = root(); const f = join(r, "notes.txt"); writeFileSync(f, "n");
+  const res = await readSend(r, "--sign", "--kind", "spec-cc", String(SIGN_GROUP), f, "cap");
+  expect(res.code).not.toBe(0);
+  expect(res.err).toContain("group");
+  expect(existsSync(join(r, "sessions", `group_${SIGN_GROUP}`, "outbox.jsonl"))).toBe(false);
+  expect(res.lines).toEqual([]);
+});
+
+test("HIMMEL-11870 the send-file CLI takes --kind after --sign, and the kind is written only when the group was chosen", async () => {
+  const r = root(); const f = join(r, "notes.txt"); writeFileSync(f, "n");
+  const tagged = await readSend(r, "--sign", "--kind", "spec-cc", "1", f, "cap");
+  expect(tagged.code).toBe(0);
+  expect(tagged.lines[0].kind).toBeUndefined();
+  const plain = await readSend(r, "--sign", "1", f, "cap");
+  expect(plain.code).toBe(0);
+  expect(plain.lines[1].kind).toBeUndefined();
+  const bad = await readSend(r, "--sign", "--kind", "Not A Kind", "1", f);
+  expect(bad.code).not.toBe(0);
+});
+
+test("HIMMEL-11870 an unrelated kind on a --sign page also stays in the operator DM", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "cap", undefined, true, "chief-ask");
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+}));
+
+test("HIMMEL-11870 --kind spec-cc without --sign never reaches the group", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "cap", undefined, false, "spec-cc");
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+}));
+
+test("HIMMEL-11870 with no spec-copy group set the sign copy's file goes to the DM as before", () => kindGroups({}, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "cap", undefined, true, "spec-cc");
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+}));
+
+test("HIMMEL-11870 a file that is not a sign copy goes to the chat it was given, even with the spec-copy group set", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "cap");
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+}));
+
+test("HIMMEL-11870 a sign copy whose path or caption names salus never leaves the DM", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "the salus design", undefined, true, "spec-cc");
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+}));
+
+const askOnce = (r: string, text = ASK_ONE) => routeReply(r, KG_DM, text, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc k" });
+
+test("HIMMEL-11870 a retry of an owed ask after the needs-you group changed stays in the chat it was queued to", async () => {
+  let r = "";
+  await kindGroups({ conf: KG_BOTH }, async (first) => { r = first; await askOnce(r); });
+  await kindGroups({ conf: `TELEGRAM_ALERTS_CHAT_ID=${KG_ALERTS}\nTELEGRAM_STATUS_CHAT_ID=-1009999\n` }, async () => {
+    const res = await askOnce(r);
+    expect(res.owedChat).toBe(KG_STATUS);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(1);
+    expect(chatRows(r, "group_-1009999")).toHaveLength(0);
+  });
+});
+
+test("HIMMEL-11870 a retry that finds a plan queued before pins existed pins its chat, so a later group change keeps the ask there", async () => {
+  let r = "";
+  await kindGroups({ conf: KG_BOTH }, async (first) => {
+    r = first; await askOnce(r);
+    rmSync(join(r, "consoles", "owed-routes"), { recursive: true });
+    await askOnce(r);
+  });
+  await kindGroups({ conf: `TELEGRAM_ALERTS_CHAT_ID=${KG_ALERTS}\nTELEGRAM_STATUS_CHAT_ID=-1009999\n` }, async () => {
+    const res = await askOnce(r);
+    expect(res.owedChat).toBe(KG_STATUS);
+    expect(chatRows(r, "group_-1009999")).toHaveLength(0);
+  });
+});
+
+test("HIMMEL-11870 an owed ask whose first attempt queued nothing follows the group set at its retry", async () => {
+  let r = "";
+  await kindGroups({ conf: KG_BOTH }, async (first) => {
+    r = first; mkdirSync(join(r, "consoles")); writeFileSync(join(r, "consoles", "owed-requests"), "not a directory");
+    await expect(askOnce(r)).rejects.toThrow();
+    rmSync(join(r, "consoles", "owed-requests"));
+  });
+  await kindGroups({ conf: `TELEGRAM_ALERTS_CHAT_ID=${KG_ALERTS}\nTELEGRAM_STATUS_CHAT_ID=-1009999\n` }, async () => {
+    const res = await askOnce(r);
+    expect(res.owedChat).toBe(-1009999);
+    expect(chatRows(r, "group_-1009999")).toHaveLength(1);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
+  });
+});
+
+test("HIMMEL-11870 a retry of an owed ask whose title gained a salus marker stays in the chat it was queued to and queues nothing twice", async () => {
+  const mirror = mkdtempSync(join(tmpdir(), "kg-mirror-")); mkdirSync(join(mirror, "HIMMEL"));
+  const ask = "Needs you: approve HIMMEL-9991. Blocks: the cut.";
+  let r = "";
+  await kindGroups({ conf: KG_BOTH, env: { HIMMEL_JIRA_MIRROR: join(mirror, "HIMMEL") } }, async (first) => {
+    r = first; writeFileSync(join(mirror, "HIMMEL", "HIMMEL-9991.md"), '---\nkey: "HIMMEL-9991"\n---\n\n# HIMMEL-9991: Export the bundle\n');
+    await askOnce(r, ask);
+  });
+  writeFileSync(join(mirror, "HIMMEL", "HIMMEL-9991.md"), '---\nkey: "HIMMEL-9991"\n---\n\n# HIMMEL-9991: Salus export: the record bundle\n');
+  await kindGroups({ conf: KG_BOTH, env: { HIMMEL_JIRA_MIRROR: join(mirror, "HIMMEL") } }, async () => {
+    const res = await askOnce(r, ask);
+    expect(res.owedChat).toBe(KG_STATUS);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(1);
+    expect(chatRows(r, "__chat__")).toHaveLength(0);
+  });
+});
+
+test("HIMMEL-11870 a reply quoting the fallback prefix binds only in the DM, never in a group", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+  const f = armInbox(r);
+  await askOnce(r);
+  const quoted = `(the needs-you group did not take this) ${ASK_ONE}`;
+  expect(await answer(r, f, "yes", { reply_to_message_id: 5151, chat_id: KG_STATUS, reply_to_text: quoted })).not.toContain("answers=1");
+  expect(await answer(r, f, "yes", { reply_to_message_id: 5151, chat_id: KG_DM, reply_to_text: quoted })).toContain("answers=1");
+}));
