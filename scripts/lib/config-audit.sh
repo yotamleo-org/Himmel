@@ -509,7 +509,7 @@ function scrub(dry, drop, secrets) {
 }
 
 function rereadAgrees(snap, ps) {
-  const ms = /^[0-9]+$/.test(E.HIMMEL_CONFIG_AUDIT_REREAD_MS || "") ? parseInt(E.HIMMEL_CONFIG_AUDIT_REREAD_MS, 10) : 2000;
+  const ms = /^[0-9]{1,6}$/.test(E.HIMMEL_CONFIG_AUDIT_REREAD_MS || "") ? parseInt(E.HIMMEL_CONFIG_AUDIT_REREAD_MS, 10) : 2000;
   if (ms) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   const sig = (l) => JSON.stringify(l.map((p) => [p.file, p.kind, p.lost]));
   return sig(problems(snap, snapshot()).filter(isLoss)) === sig(ps);
