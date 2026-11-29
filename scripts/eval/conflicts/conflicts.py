@@ -414,7 +414,7 @@ def cmd_week(a):
             if o == "#%d" % n or (re.fullmatch(r"[0-9a-f]{7,40}", o) and any(m.startswith(o) for m in merges)):
                 blame.setdefault(n, []).append(b["class"])
     conflict_classed = {n: [c for c in cs if c in CONFLICT_CLASSES] for n, cs in blame.items()}
-    later_bugs = sum(1 for n in blame if not conflict_classed[n])
+    later_bugs = sum(1 for cs in blame.values() for c in cs if c not in CONFLICT_CLASSES)
     top = sorted(files.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
     line = "conflicts 7d: %d files in %d PRs (%s); later: reverted %s, in a red sweep %s, later bugs %d (not conflict-classed); top files: %s" % (
         len(rows), len(prs), ", ".join("%s %d" % k for k in kinds),

@@ -316,6 +316,13 @@ for cls in trigger:merge-skew trigger:conflict; do
   has "week: a $cls bug puts its PR on the harm line" "$(oneweek "$d" | grep '^harm:')" "#54 bug-origin $cls"
   has "week: a $cls bug is not counted under later bugs" "$(oneweek "$d")" "later bugs 0 (not conflict-classed)"
 done
+mkdir -p "$TMP/RM/bug-origin"
+printf -- '---\npr: 62\norigin: "#54"\nclass: "trigger:merge-skew"\nreason: "x"\n---\nbody\n' > "$TMP/RM/bug-origin/62.md"
+printf -- '---\npr: 63\norigin: "#54"\nclass: "test-gap"\nreason: "x"\n---\nbody\n' > "$TMP/RM/bug-origin/63.md"
+printf -- '---\npr: 64\norigin: "#54"\nclass: "design-gap"\nreason: "x"\n---\nbody\n' > "$TMP/RM/bug-origin/64.md"
+one RM 54 "$SHA_C"
+has "week: a conflict-classed bug and two other bugs on one PR: the PR is on the harm line" "$(oneweek RM | grep '^harm:')" "#54 bug-origin trigger:merge-skew"
+has "week: each non-conflict bug row is counted, also beside a conflict-classed one" "$(oneweek RM)" "later bugs 2 (not conflict-classed)"
 runs failure
 python3 -I "$CONF" week --days 7 --repo-dir "$W" --base-ref main --ledger-dir "$TMP/RC-conflict" >/dev/null 2>&1
 eq "week: exits 0 whatever its counts (a red sweep and a conflict-classed bug)" "$?" "0"

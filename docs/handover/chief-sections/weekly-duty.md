@@ -28,8 +28,9 @@ does not replace this.
   count in either line holds, refuses or wakes anything.
 - **For each PR named `in a red sweep`,** read that sweep's `main-red` issue. When
   the red was real and two changes meeting caused it, file the Bug with
-  `bug-origin: #<pr> trigger:merge-skew`, which puts the PR on the next `harm:`
-  line; when the red had another cause, do nothing.
+  `bug-origin: #<pr> trigger:merge-skew`, which puts the PR on the `harm:` line
+  for as long as its conflicts ledger row is inside the `--days` window; when the
+  red had another cause, do nothing.
 - **Record the result** as one `LIVE` bullet: the classes filed or folded, the
   proposals file path, and the two conflicts lines verbatim. At the second weekly
   conflicts line after S4 (the merge-on-green writer) merged, run the design's
