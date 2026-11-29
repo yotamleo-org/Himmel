@@ -2,8 +2,7 @@
 # The chief template's "Handing over" list ends at the hand-over: after the item
 # that touches the successor's signal, no item re-arms the waiter, none waits for
 # the successor's LIVE or another turn, and the last item is the one
-# `chief.sh wrap` command. check-rule-tags.sh counts no list items,
-# so this suite is the check.
+# `chief.sh wrap` command.
 #
 # Usage: bash scripts/handover/test-template-handover-tail.sh
 # Exit:  0 = every row passes, 1 = at least one fails.
@@ -88,6 +87,22 @@ caught=$(( fail - neg_fail ))
 pass=$neg_pass fail=$neg_fail
 if [ "$caught" -eq 2 ]; then ok "negative control: the old item 5 fails the re-arm and the LIVE-wait rows"
 else ko "negative control: the old item 5 failed $caught of the 2 rows it must fail"; fi
+
+neg_pass=$pass neg_fail=$fail
+check_tail "wait-only control" <(cat <<'WAIT_EOF'
+## Handing over
+
+1. `/chief next --arm --doc x`
+2. Fill the HANDOFF by hand.
+3. `touch` the signal path from step 1.
+4. Wait until the successor confirms the succession.
+5. `bash scripts/handover/chief/chief.sh wrap "x.md" <release-token> '<one line>'`.
+WAIT_EOF
+) >/dev/null
+caught=$(( fail - neg_fail ))
+pass=$neg_pass fail=$neg_fail
+if [ "$caught" -eq 1 ]; then ok "wait-only control: a wait with no LIVE and no re-arm still fails the wait row"
+else ko "wait-only control: a wait with no LIVE and no re-arm failed $caught of the 1 row it must fail"; fi
 
 echo "Total: pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
