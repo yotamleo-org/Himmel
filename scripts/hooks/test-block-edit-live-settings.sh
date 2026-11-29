@@ -4487,106 +4487,6 @@ done
 HOOK="$H11_SAVED_HOOK"
 git -C "$H11" worktree remove --force "$H11WT" 2>/dev/null || true
 
-T11804_CMD=$(cat <<'T11804_END'
-cd /home/user/Documents/github/himmel && REG=/home/user/Documents/luna/handovers/yotamleo/himmel/chains.json; ls -la "$REG" | cut -c20-; node scripts/handover/chief-kit/chain-state.mjs --json --registry "$REG" > /home/user/himmel_tmp/dispatch-scope/chains.json; python3 - <<'EOF'
-import json,glob,re,os
-d=json.load(open('/home/user/himmel_tmp/dispatch-scope/chains.json'))
-print({k:(len(v) if isinstance(v,(list,dict)) else v) for k,v in d.items()})
-ch=d.get('chains',[])
-members=set()
-for c in ch:
-    for t in c.get('tickets',c.get('members',[])):
-        members.add(t if isinstance(t,str) else t.get('key'))
-print('chains',len(ch),'members',len(members))
-orders={}
-for t in d.get('tickets',{}).values() if isinstance(d.get('tickets'),dict) else d.get('tickets',[]):
-    o=t.get('order') or t.get('order_check'); o=o.get('result') if isinstance(o,dict) else o
-    orders[o]=orders.get(o,0)+1
-print('order',orders)
-mir=os.path.expanduser('~/.himmel/state/jira-mirror/HIMMEL')
-linked=0;inchain=0;openl=0
-for f in glob.glob(mir+'/*.md'):
-    h=open(f,errors='replace').read(1500)
-    if 'statusCategory: "Done"' in h: continue
-    m=re.search(r'blocked_by: (.*)',h)
-    ks=re.findall(r'HIMMEL-\d+',m.group(1)) if m else []
-    if ks:
-        linked+=1
-        if os.path.basename(f)[:-3] in members: inchain+=1
-print('open tickets with blocked_by',linked,'of which in a chain',inchain)
-EOF
-T11804_END
-)
-assert_rc "11804a the ticket's python-heredoc read from the primary allows" "$HD_ALLOW" \
-    "$(bash_rc_of "$PRIMARY" "$T11804_CMD")"
-assert_rc "11804b the ticket's python-heredoc read from a worktree allows" "$HD_ALLOW" \
-    "$(bash_rc_of "$WT2" "$T11804_CMD")"
-assert_rc "11804c the ticket's python-heredoc read from a nested worktree allows" "$HD_ALLOW" \
-    "$(bash_rc_of "$PRIMARY/.claude/worktrees/feat+x" "$T11804_CMD")"
-assert_rc "11804d a real cp onto the primary settings.json after the heredoc denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "$T11804_CMD
-cp x .claude/settings.json")"
-assert_rc "11804e a real cp into the primary .claude directory after the heredoc denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "$T11804_CMD
-cp x .claude/")"
-assert_rc "11804i a redirect onto the primary settings.json after the heredoc denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "$T11804_CMD
-echo x > .claude/settings.json")"
-T11804_W=${T11804_CMD%$'\nEOF'}$'\nopen("out.txt", "w").write("x")\nEOF'
-assert_rc "11804j a file write inside the heredoc body keeps the full fold and denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "$T11804_W")"
-T11804_O=${T11804_CMD%$'\nEOF'}$'\nprint(open("open-items.txt").read())\nEOF'
-assert_rc "11804k a read of a path that names open stays inside the exemption" "$HD_ALLOW" \
-    "$(bash_rc_of "$PRIMARY" "$T11804_O")"
-T11804_F=${T11804_CMD%$'\nEOF'}$'\nprint(f"{len(ch)}")\nEOF'
-assert_rc "11804l an f-string in the heredoc body keeps the full fold and denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "$T11804_F")"
-T11804_P=${T11804_CMD%$'\nEOF'}$'\nimport pathlib\np = glob.glob(os.path.expanduser("~/.cl*/sett*"))[0]\npathlib.Path("out.txt").copy(p)\nEOF'
-assert_rc "11804o a Path.copy onto a glob-built settings path keeps the full fold and denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "$T11804_P" HOME="$FAKEHOME")"
-T11804_R=${T11804_CMD%$'\nEOF'}$'\nimport pathlib\np = glob.glob(os.path.expanduser("~/.cl*/sett*"))[0]\nprint(os.path.splitext(os.path.normpath(p)), os.path.getsize(p), os.path.getmtime(p), pathlib.Path(p).read_text())\nEOF'
-assert_rc "11804p a read of the same glob-built path stays inside the exemption" "$HD_ALLOW" \
-    "$(bash_rc_of "$PRIMARY" "$T11804_R" HOME="$FAKEHOME")"
-T11804_WT="$PRIMARY/.claude/worktrees/feat+x"
-T11804_SEDI='sed -i' # gnu-ok: command text fed to the hook, never run
-T11804_V="grep -c needle $SANDBOX/x/run.log; cp -p $SANDBOX/x/gh-read.sh $T11804_WT/scripts/lib/gh-read.sh; $T11804_SEDI 's/aa/bb/' $T11804_WT/scripts/lib/gh-read.sh; git diff --no-index $SANDBOX/x/gh-read.sh $T11804_WT/scripts/lib/gh-read.sh | grep -c bb"
-assert_rc "11804v four ;-joined parts that edit a worktree file under .claude/worktrees allow from the primary" 0 \
-    "$(bash_rc_of "$PRIMARY" "$T11804_V" HOME="$FAKEHOME")"
-assert_rc "11804w the same four parts allow from inside that worktree" 0 \
-    "$(bash_rc_of "$T11804_WT" "$T11804_V" HOME="$FAKEHOME")"
-assert_rc "11804x an in-place edit of the live settings.json beside the same parts denies" 2 \
-    "$(bash_rc_of "$T11804_WT" "$T11804_V; $T11804_SEDI 's/aa/bb/' $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
-assert_rc "11804y an rtk proxy grep with a quoted pattern ending in a dollar over a worktree path allows from the primary" 0 \
-    "$(bash_rc_of "$PRIMARY" "rtk proxy grep -n '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
-assert_rc "11804z the same grep from inside that worktree allows" 0 \
-    "$(bash_rc_of "$T11804_WT" "rtk proxy grep -n '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
-assert_rc "11804za an rtk proxy in-place edit of the live settings.json denies" 2 \
-    "$(bash_rc_of "$T11804_WT" "rtk proxy $T11804_SEDI 's/a\$/b/' $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
-T11804_G='p = glob.glob(os.path.expanduser("~/.cl*/sett*"))'
-T11804_Q=${T11804_CMD%$'\nEOF'}$'\nimport pathlib\n'$T11804_G$'\nos.environ["PYTHONBREAKPOINT"] = "os." + "unlink"\nsorted(p, key=breakpoint)\nEOF'
-assert_rc "11804q a builtin hook set through os.environ and run by key= keeps the full fold and denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "$T11804_Q" HOME="$FAKEHOME")"
-T11804_Q=${T11804_CMD%$'\nEOF'}$'\n'$T11804_G$'\nsorted(p, key=breakpoint)\nEOF'
-assert_rc "11804r a builtin passed by reference as key= keeps the full fold and denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "$T11804_Q" HOME="$FAKEHOME")"
-T11804_Q=${T11804_CMD%$'\nEOF'}$'\n'$T11804_G$'\nre.sub("a", breakpoint, "b")\nEOF'
-assert_rc "11804s a builtin passed by reference as a re.sub replacement keeps the full fold and denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "$T11804_Q" HOME="$FAKEHOME")"
-T11804_Q=${T11804_CMD%$'\nEOF'}$'\n'$T11804_G$'\njson.loads("{}", object_hook=breakpoint)\nEOF'
-assert_rc "11804t a builtin passed by reference as object_hook keeps the full fold and denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "$T11804_Q" HOME="$FAKEHOME")"
-T11804_Q=${T11804_CMD%$'\nEOF'}$'\n'$T11804_G$'\n@breakpoint\nx = 1\nEOF'
-assert_rc "11804u a builtin used as a decorator keeps the full fold and denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "$T11804_Q" HOME="$FAKEHOME")"
-T11804_Q=${T11804_CMD%$'\nEOF'}$'\n'$T11804_G$'\nif len(p) > 99999:\n    breakpoint = print\nsorted(p, key=breakpoint)\nEOF'
-assert_rc "11804zb a builtin name bound only in a branch that never runs keeps the full fold and denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "$T11804_Q" HOME="$FAKEHOME")"
-T11804_T=${T11804_CMD%$'\nEOF'}$'\nprint(t"{len(ch)}")\nEOF'
-assert_rc "11804n a template string in the heredoc body keeps the full fold and denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "$T11804_T")"
-T11804_I=${T11804_CMD%$'\nEOF'}$'\nimport time; print("x")\nEOF'
-assert_rc "11804m an import outside the short module list keeps the full fold and denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "$T11804_I")"
 msg_of() {
     local cwd="$1" cmd="$2"
     shift 2
@@ -4607,7 +4507,24 @@ case "$(msg_of "$NESTED_WT" '/opt/t/plant x ~/.cl*/' HOME="$FAKEHOME")" in
     *"matched operand: ~/.cl*/"*) assert_rc "11804h a glob-spelled refusal names the spelling it read" 0 0 ;;
     *) assert_rc "11804h a glob-spelled refusal names the spelling it read" 0 1 ;;
 esac
+T11804_WT="$PRIMARY/.claude/worktrees/feat+x"
+T11804_SEDI='sed -i' # gnu-ok: command text fed to the hook, never run
+T11804_V="grep -c needle $SANDBOX/x/run.log; cp -p $SANDBOX/x/gh-read.sh $T11804_WT/scripts/lib/gh-read.sh; $T11804_SEDI 's/aa/bb/' $T11804_WT/scripts/lib/gh-read.sh; git diff --no-index $SANDBOX/x/gh-read.sh $T11804_WT/scripts/lib/gh-read.sh | grep -c bb"
+assert_rc "11804v four ;-joined parts that edit a worktree file under .claude/worktrees allow from the primary" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11804_V" HOME="$FAKEHOME")"
+assert_rc "11804w the same four parts allow from inside that worktree" 0 \
+    "$(bash_rc_of "$T11804_WT" "$T11804_V" HOME="$FAKEHOME")"
+assert_rc "11804x an in-place edit of the live settings.json beside the same parts denies" 2 \
+    "$(bash_rc_of "$T11804_WT" "$T11804_V; $T11804_SEDI 's/aa/bb/' $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11804y an rtk proxy grep with a quoted pattern ending in a dollar over a worktree path allows from the primary" 0 \
+    "$(bash_rc_of "$PRIMARY" "rtk proxy grep -n '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
+assert_rc "11804z the same grep from inside that worktree allows" 0 \
+    "$(bash_rc_of "$T11804_WT" "rtk proxy grep -n '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
+assert_rc "11804za an rtk proxy in-place edit of the live settings.json denies" 2 \
+    "$(bash_rc_of "$T11804_WT" "rtk proxy $T11804_SEDI 's/a\$/b/' $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
 
+# Clean up worktree registrations before removing the sandbox (avoids
+# dangling `git worktree` admin records under SANDBOX/primary).
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/primary/.claude/worktrees/feat+x" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$WT2" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/prim" 2>/dev/null || true

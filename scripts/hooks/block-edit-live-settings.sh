@@ -1664,83 +1664,9 @@ _py_heredoc_body() {
     _PYH_BODY=$body
 }
 
-_PY_RXTRA='filehandler|zipfile|tarfile|sqlite3|shelve|dbm|fileinput|mmap|logging|tempfile|builtins|operator|functools|contextlib|globals|locals|vars|__dict__|__class__|__subclasses__|__getattribute__|__getitem__|modules|methodcaller|attrgetter|redirect_|shutil|fileio|gzip|bz2|lzma|urlretrieve|dump[[:space:]]*\(|stream[[:space:]]*=|std(out|err)[[:space:]]*=([^=]|$)'
-
-_PY_OKFN='print len sorted sum min max any all list dict set tuple str int float bool range enumerate zip reversed isinstance open abs round repr frozenset next iter path if elif while for in and or not is return yield lambda else assert del with as except try finally raise pass'
-_PY_OKATTR='load loads dumps get keys values items add append extend sort index count join split rsplit strip lstrip rstrip startswith endswith lower upper title format find rfind isdigit isalpha encode decode read read_text read_bytes readlines splitlines group groups groupdict search match fullmatch findall finditer sub subn compile path expanduser expandvars basename dirname exists isfile isdir isabs abspath relpath normpath splitext getsize getmtime sep glob iglob rglob iterdir listdir walk scandir stat getcwd getenv argv home cwd resolve parent parents name stem suffix suffixes joinpath is_file is_dir is_symlink st_size st_mtime st_mode counter defaultdict most_common chain groupby islice now today strftime strptime fromtimestamp timedelta total_seconds isoformat date datetime'
-
-_PY_OKNAME='import from break continue true false none json glob re os sys pathlib collections itertools datetime counter defaultdict chain groupby islice date timedelta'
-_PY_BUILTINS='abs aiter all anext any ascii bin bool breakpoint bytearray bytes callable chr classmethod compile complex copyright credits delattr dict dir divmod enumerate eval exec exit filter float format frozenset getattr globals hasattr hash help hex id input int isinstance issubclass iter len license list locals map max memoryview min next object oct open ord pow print property quit range repr reversed round set setattr slice sorted staticmethod str sum super tuple type vars zip'
-# shellcheck disable=SC2016 # awk program text, no shell expansion wanted
-_PY_IDAWK='
-BEGIN { nn = split(names, na, " "); for (q = 1; q <= nn; q++) ok[na[q]] = 1; nn = split(bi, na, " "); for (q = 1; q <= nn; q++) isbi[na[q]] = 1 }
-{ s = s $0 "\n" }
-END {
-  L = length(s); i = 1; depth = 0; n = 0; m = 0; segstart = 1; inlam = 0; infor = 0; asnext = 0; prev = ""; bad = 0
-  while (i <= L) {
-    c = substr(s, i, 1)
-    if (c ~ /[0-9]/) { while (i <= L && substr(s, i, 1) ~ /[a-z0-9_.]/) i++; prev = "0"; continue }
-    if (c ~ /[a-z_]/) {
-      j = i
-      while (j <= L && substr(s, j, 1) ~ /[a-z0-9_]/) j++
-      name = substr(s, i, j - i)
-      k = j
-      while (k <= L && substr(s, k, 1) ~ /[ \t]/) k++
-      n++; tok[n] = name; tpd[n] = (prev == "."); tnc[n] = substr(s, k, 1); tn2[n] = substr(s, k, 2); tdp[n] = depth
-      if (!tpd[n]) {
-        if (inlam) loc[name] = 1
-        else if (infor) { if (name == "in") infor = 0; else loc[name] = 1 }
-        else if (asnext) { loc[name] = 1; asnext = 0 }
-        if (name == "lambda") inlam = 1
-        else if (name == "for") infor = 1
-        else if (name == "as") asnext = 1
-      }
-      prev = "a"; i = j; continue
-    }
-    if (c == "(" || c == "[" || c == "{") { depth++; prev = c; i++; continue }
-    if (c == ")" || c == "]" || c == "}") { if (depth > 0) depth--; prev = c; i++; continue }
-    if (c == ":" && inlam) { inlam = 0; prev = c; i++; continue }
-    if (c == ":" && substr(s, i + 1, 1) == "=") { bad = 1; i += 2; continue }
-    if (c == "\n" || c == ";" || c == ":") {
-      if (depth == 0) segstart = n + 1
-      prev = c; i++; continue
-    }
-    if (c == "=") {
-      p = substr(s, i - 1, 1); nx = substr(s, i + 1, 1)
-      if (inlam) bad = 1
-      else if (nx == "=") { i += 2; prev = "="; continue }
-      else if (p == "<" || p == ">" || p == "!") { }
-      else if (depth == 0) {
-        for (t = segstart; t <= n; t++) {
-          if (tdp[t] == 0) {
-            if (tpd[t]) bad = 1
-            else if (tnc[t] == "[") { m++; sb[m] = tok[t] }
-            else if (tnc[t] != "(") ploc[tok[t]] = 1
-          }
-        }
-        segstart = n + 1
-      }
-      prev = "="; i++; continue
-    }
-    if (c != " " && c != "\t") prev = c
-    i++
-  }
-  for (nm in loc) if ((nm in isbi) && !(nm in ok)) bad = 1
-  for (nm in ploc) if ((nm in isbi) && !(nm in ok)) bad = 1
-  for (t = 1; t <= m; t++) if (!(sb[t] in ploc)) bad = 1
-  for (t = 1; t <= n; t++) {
-    if (tpd[t]) continue
-    nm = tok[t]
-    if (tdp[t] > 0 && tnc[t] == "=" && tn2[t] != "==") continue
-    if (substr(nm, 1, 2) == "__") bad = 1
-    else if (!(nm in ok) && !(nm in loc) && !(nm in ploc)) bad = 1
-  }
-  exit bad
-}'
-
 _py_body_readonly() {
-    local LC_ALL=C nl=$'\n' body=$1 mode=$2 ob bl b b2 lit words w ralias wp wm rfstr rcc
-    local rextra=$_PY_RXTRA \
+    local LC_ALL=C nl=$'\n' body=$1 mode=$2 ob bl b b2 lit words w ralias wp wm
+    local rextra='filehandler|zipfile|tarfile|sqlite3|shelve|dbm|fileinput|mmap|logging|tempfile|builtins|operator|functools|contextlib|globals|locals|vars|__dict__|__class__|__subclasses__|__getattribute__|__getitem__|modules|methodcaller|attrgetter|redirect_|shutil|fileio|gzip|bz2|lzma|urlretrieve|dump[[:space:]]*\(|stream[[:space:]]*=|std(out|err)[[:space:]]*=([^=]|$)' \
         rfrom='(^|[;[:space:]])from[[:space:]]+[a-z0-9_.]+[[:space:]]+import' \
         rbareopen='(^|[^a-z0-9_])open($|[^a-z0-9_])' \
         rdotopen='\.[[:space:]]*open' \
@@ -1748,9 +1674,6 @@ _py_body_readonly() {
         rwopen='open[[:space:]]*\([[:space:]]*[\x27"]([^\x27"]*)[\x27"][[:space:]]*,[[:space:]]*[\x27"][wa][bt]?[\x27"][[:space:]]*\)'
     ropen=${ropen//\\x27/\'}
     rwopen=${rwopen//\\x27/\'}
-    if [ "$mode" = 2 ]; then
-        ropen="open[[:space:]]*\\([^(),*]*(\\([^()]*\\)[^(),]*)*(,[[:space:]]*['\"][rbt]+['\"][[:space:]]*)?(,[[:space:]]*((encoding|errors|newline)[[:space:]]*=[[:space:]]*['\"][a-z0-9_-]*['\"]|mode[[:space:]]*=[[:space:]]*['\"][rbt]+['\"])[[:space:]]*)*\\)"
-    fi
     ralias="(^|[;[:space:]])import[[:space:]][^;$nl]*[[:space:]]as[[:space:]]"
     # Python folds non-ASCII compatibility letters in an identifier (NFKC) to
     # plain ASCII, so a spelled-out builtin would pass the byte-wise word split.
@@ -1776,54 +1699,21 @@ _py_body_readonly() {
     [[ $bl =~ $rextra ]] && return 1
     [[ $bl =~ $ralias ]] && return 1
     [[ $bl =~ $rdotopen ]] && return 1
-    if [ "$mode" = 2 ]; then
-        rfstr="(^|[^a-z0-9_])(rf|fr|tr|rt|f|t)['\"]"
-        [[ $bl =~ $rfstr ]] && return 1
-        case "$bl" in *\\\'* | *\\\"* | *"'''"* | *'"""'*) return 1 ;; esac
-    fi
     # A name list is defeated by an alias or an indirection, so the body may
     # use only the identifiers of a short read-only list (checked below).
     # Allowed imports are plain `import a, b` lines and a from-import over the
     # same short module list (an import of any other module runs its code); a few `os.<read attribute>` forms are dropped first.
     b=$(printf '%s\n' "$bl" | sed -E \
-        -e '/^[[:space:]]*import[[:space:]]+(json|os|sys|re|glob|pathlib|collections|itertools|datetime)([[:space:]]*,[[:space:]]*(json|os|sys|re|glob|pathlib|collections|itertools|datetime))*[[:space:]]*$/d' \
-        -e 's/(^|;)[[:space:]]*import[[:space:]]+(json|os|sys|re|glob|pathlib|collections|itertools|datetime)([[:space:]]*,[[:space:]]*(json|os|sys|re|glob|pathlib|collections|itertools|datetime))*[[:space:]]*(;|$)/\1 \5/g' \
+        -e '/^[[:space:]]*import[[:space:]]+(json|os|sys|re|pathlib|collections|itertools|datetime)([[:space:]]*,[[:space:]]*(json|os|sys|re|pathlib|collections|itertools|datetime))*[[:space:]]*$/d' \
+        -e 's/(^|;)[[:space:]]*import[[:space:]]+(json|os|sys|re|pathlib|collections|itertools|datetime)([[:space:]]*,[[:space:]]*(json|os|sys|re|pathlib|collections|itertools|datetime))*[[:space:]]*(;|$)/\1 \5/g' \
         -e 's/(^|[;[:space:]])from[[:space:]]+(pathlib|json|collections|itertools|datetime|re|sys|os\.path)[[:space:]]+import[[:space:]]+[a-z0-9_, ]+/ /g' \
         -e 's/(^|[^a-z0-9_.])os\.(path|environ|getenv|getcwd|listdir|stat|sep|walk|scandir|fspath)([^a-z0-9_]|$)/\1 \3/g' \
         -e 's/(^|[^a-z0-9_.])os\.(path|environ|getenv|getcwd|listdir|stat|sep|walk|scandir|fspath)([^a-z0-9_]|$)/\1 \3/g')
     [[ $b =~ $rfrom ]] && return 1
     b2=$b
-    while [[ $b2 =~ $ropen ]]; do
-        wm=${BASH_REMATCH[0]}
-        wp=$(printf '%s\n' "${wm#open}" | sed -E "s/'[^']*'|\"[^\"]*\"/0/g")
-        case "$wp" in *open*) return 1 ;; esac
-        b2=${b2/"$wm"/ }
-    done
-    [ "$mode" != 2 ] || b2=$(printf '%s\n' "$b2" | sed -E "s/'[^']*'|\"[^\"]*\"/0/g")
+    while [[ $b2 =~ $ropen ]]; do b2=${b2/"${BASH_REMATCH[0]}"/ }; done
     [[ $b2 =~ open[[:space:]]*\( ]] && return 1
     [[ $b2 =~ $rbareopen ]] && return 1
-    if [ "$mode" = 2 ]; then
-        lit=$(printf '%s\n' "$b" | sed -E "s/'[^']*'|\"[^\"]*\"/0/g")
-        [[ $lit =~ (^|[;[:space:]])import[[:space:]] ]] && return 1
-        lit=$(printf '%s\n' "$bl" | sed -E -e "s/(^|[^a-z0-9_])(rb|br|r|b|u)(['\"])/\1\3/g" -e "s/'[^']*'|\"[^\"]*\"/0/g" -e 's/#.*$//')
-        case "$lit" in *\\*) return 1 ;; esac
-        rcc='[])][[:space:]]*\('
-        [[ $lit =~ $rcc ]] && return 1
-        w=$lit
-        while [[ $w =~ \.[[:space:]]*([a-z_][a-z0-9_]*) ]]; do
-            wm=${BASH_REMATCH[0]} wp=${BASH_REMATCH[1]}
-            case " $_PY_OKATTR " in *" $wp "*) ;; *) return 1 ;; esac
-            w=${w#*"$wm"}
-        done
-        w=$lit
-        while [[ $w =~ (^|[^a-z0-9_.])([a-z_][a-z0-9_]*)[[:space:]]*\( ]]; do
-            wm=${BASH_REMATCH[0]} wp=${BASH_REMATCH[2]}
-            case " $_PY_OKFN " in *" $wp "*) ;; *) return 1 ;; esac
-            w=${w#*"$wm"}
-        done
-        printf '%s\n' "$lit" | awk -v names="$_PY_OKFN $_PY_OKNAME" -v bi="$_PY_BUILTINS" "$_PY_IDAWK" || return 1
-        return 0
-    fi
     case "$b" in *\\* | *'#'* | *"'''"* | *'"""'* | *'`'*) return 1 ;; esac
     lit=$(printf '%s\n' "$b" | sed -E -e "s/'[^']*'|\"[^\"]*\"/0/g")
     case "$lit" in *\'* | *\"*) return 1 ;; esac
@@ -3746,53 +3636,6 @@ _dc_data_bodies() {
     _DCNB=$out _DCBD=$bd
 }
 
-_pyd_inert() {
-    _py_body_readonly "$1" 2
-}
-
-_dc_py_bodies() {
-    local LC_ALL=C nl=$'\n' us=$'\037' line end='' body='' joined='' out='' bd='' on='' i=0 n
-    local -a rl=() tl=() ql=()
-    local h1='(^|[^<])<<[[:space:]]*\x27([A-Za-z_][A-Za-z0-9_]*)\x27[[:space:]]*$'
-    local h2='(^|[^<])<<[[:space:]]*"([A-Za-z_][A-Za-z0-9_]*)"[[:space:]]*$'
-    h1=${h1//\\x27/\'}
-    [ -n "$PYD_TEXTS" ] || return 1
-    while IFS= read -r line || [ -n "$line" ]; do rl[${#rl[@]}]=$line; done <<< "$2"
-    while IFS= read -r line || [ -n "$line" ]; do tl[${#tl[@]}]=$line; done <<< "$1"
-    while IFS= read -r line || [ -n "$line" ]; do ql[${#ql[@]}]=$line; done <<< "$3"
-    n=${#rl[@]}
-    [ "${#tl[@]}" = "$n" ] && [ "${#ql[@]}" = "$n" ] || return 1
-    while [ "$i" -lt "$n" ]; do
-        line=${rl[i]}
-        if [ -n "$end" ]; then
-            if [ "$line" = "$end" ]; then
-                joined=$joined$body$us body='' end=''
-                out+=$nl bd+=$nl on+=$nl
-            else
-                body=$body$line$nl
-                out+=$nl bd+=${tl[i]}$nl on+=$nl
-            fi
-        else
-            case "$line" in
-                *'<<'*)
-                    if [[ $line =~ $h1 ]] || [[ $line =~ $h2 ]]; then
-                        end=${BASH_REMATCH[2]}
-                    else
-                        return 1
-                    fi
-                    ;;
-            esac
-            out+=${tl[i]}$nl bd+=$nl on+=${ql[i]}$nl
-        fi
-        i=$((i + 1))
-    done
-    [ -z "$end" ] || return 1
-    joined=${joined%"$us"}
-    while [ "${joined: -1}" = "$nl" ]; do joined=${joined%"$nl"}; done
-    [ "$joined" = "$PYD_TEXTS" ] || return 1
-    _DCNB=$out _DCBD=$bd PYD_NB=${on%"$nl"} PYD_RAW=1
-}
-
 _say_operand() {
     local had_noglob=0 w i=0 n=0
     local -a fw=() ow=()
@@ -4303,7 +4146,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     # words and redirects only. Any other consumer (a shell, an interpreter, `read`,
     # `patch`, `xargs`, ...) keeps the whole text. A parse failure keeps it too;
     # no shfmt keeps it and the deny names shfmt (SHFMT_NOTE).
-    SHFMT_NOTE=0 PYD_TEXTS='' PYD_NB='' PYD_RAW=0
+    SHFMT_NOTE=0
     hd_bsnl=$'\\\n'
     case "$cmd" in
         *"$hd_bsnl"*) ;; # a backslash-newline can join a body line into the delimiter: keep the whole text
@@ -4330,31 +4173,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                     if [ -n "$hd_text" ]; then
                         cmd=$hd_text
                         cmd_n=$cmd
-                    else
-                        PYD_TEXTS=$(printf '%s' "$hd_pos" | jq -r '
-                            def okname: test("^[A-Za-z_][A-Za-z0-9_]*$")
-                                and (ascii_downcase | test("^(path|bash_cmds|bash_aliases|bash_env|shellopts|bashopts|cdpath|ifs|env|commands|aliases|galiases|functions|builtins|dis_aliases|dis_builtins|reswords|dis_reswords|fpath|options)$") | not);
-                            if length > 0
-                                and all(.[]; .opaque == null and (.via | length) == 0 and all(.assigns[]?; okname)
-                                    and (if .prog == null then (.redirs | length) == 0
-                                        elif (.prog | test("^python[0-9.]*$")) then
-                                            .argv[0].raw == .prog and (.assigns | length) == 0
-                                            and all(.argv[1:][]; .t == "lit" and (.raw | test("^-[IBuEsSOq]*$")))
-                                            and (.redirs | length) == 1 and .redirs[0].hdoc == true and .redirs[0].text != null
-                                        elif (.prog | IN("cd", "ls", "cut", "cat", "echo", "node", "head", "tail", "wc", "grep", "sort", "jq")) then
-                                            .argv[0].raw == .prog
-                                            and all(.redirs[]?; .hdoc != true and (.op == ">" or .op == ">>") and .w.t == "lit"
-                                                and (.w.raw | test("^/(dev|proc)/") | not))
-                                        else false end))
-                                and any(.[]; .prog != null and (.prog | test("^python")))
-                            then [.[] | select(.prog != null and (.prog | test("^python[0-9.]*$"))) | .redirs[0].text] | join("\u001f")
-                            else empty end' 2>/dev/null) || PYD_TEXTS="" # swallow-ok: an empty text keeps the whole fold
-                        hd_rest=$PYD_TEXTS
-                        while [ -n "$hd_rest" ]; do
-                            hd_body=${hd_rest%%$'\037'*}
-                            _pyd_inert "$hd_body" || { PYD_TEXTS=''; break; }
-                            case "$hd_rest" in *$'\037'*) hd_rest=${hd_rest#*$'\037'} ;; *) break ;; esac
-                        done
                     fi
                 fi
             fi
@@ -4876,15 +4694,11 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         # spellings), the other lines are folded in full, and the two are
         # joined line by line; a fold never spans a line (AI ruling)
         if [ "$TOK" = 0 ] && [ "$tool_name" = Bash ] \
-            && { _dc_data_bodies "$cmd_lc" "$cmd" || _dc_py_bodies "$cmd_lc" "$cmd" "$cmd_n"; }; then
-            if [ "$PYD_RAW" = 1 ]; then
-                dc_mf=$_DCBD
-            else
-                _DC_MAIN=1
-                _dc_name_fold "$_DCBD"
-                _DC_MAIN=0
-                dc_mf=$_DCF
-            fi
+            && _dc_data_bodies "$cmd_lc" "$cmd"; then
+            _DC_MAIN=1
+            _dc_name_fold "$_DCBD"
+            _DC_MAIN=0
+            dc_mf=$_DCF
             _dc_name_fold "$_DCNB"
             cmd_lc=$(paste -d '\0' <(printf '%s\n' "$dc_mf") <(printf '%s\n' "$_DCF"))
         else
@@ -5362,7 +5176,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     # primary .claude dir-dest, or $cwd is itself a nested worktree a hidden
     # `../` could climb out of.
     brace_dir_dest=0
-    if has_unquoted_brace_group "${PYD_NB:-$cmd_n}" \
+    if has_unquoted_brace_group "$cmd_n" \
         && { [ "$mentions_settings" = "1" ] \
             || { [ "$write_verb" = 1 ] && { [ "$dir_dest" = "1" ] || [ -n "$nested_wt_primary" ]; }; }; }; then
         brace_dir_dest=1
@@ -5390,7 +5204,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     # spell a `..` climb denies whatever its leaf spells.
     # The whole-text search above cannot see a leaf like `sett{ings,x}.json`.
     if [ "$brace_dir_dest" = 0 ] && [ "$write_verb" = 0 ] && [ -n "$nested_wt_primary" ] \
-        && has_unquoted_brace_group "${PYD_NB:-$cmd_n}"; then
+        && has_unquoted_brace_group "$cmd_n"; then
         if [ "$TOK" = 1 ]; then
             # a word with no unquoted `{` (ST_G=0) never brace-expands: a
             # quoted jq program (`'{c:.critic, f:(.a // "")}'`) is no climb
