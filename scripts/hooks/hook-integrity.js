@@ -1062,6 +1062,7 @@ function appendUpkeepRow(via) {
     const { O_APPEND, O_WRONLY, O_CREAT, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
     const fd = fs.openSync(path.join(dir, 'upkeep-requests.jsonl'), O_APPEND | O_WRONLY | O_CREAT | (O_NOFOLLOW || 0) | (O_NONBLOCK || 0), 0o600);
     try {
+      if (!fs.fstatSync(fd).isFile()) return;
       fs.writeSync(fd, `${JSON.stringify({
         ts: new Date().toISOString(), source: 'maintainer-use', class: 'hook-edit', reason: 'pinned-hook', outcome: 'honoured', via,
       })}\n`);

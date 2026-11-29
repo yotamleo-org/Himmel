@@ -1258,7 +1258,7 @@ assert_rc "upkeep: the same bypass in the primary checkout is refused" 2 \
 assert_rc "upkeep: ... and a refused bypass writes no upkeep row" 2 "$(up_count)"
 assert_rc "upkeep: with no bypass the pin-dir write is refused" 2 "$(up_run "$UP_WT" "$UP_WT" "$UP_PIN_CMD")"
 assert_rc "upkeep: ... and writes no upkeep row" 2 "$(up_count)"
-rm -f "$UP_LOG"; mkfifo "$UP_LOG"
+rm -f "$UP_LOG"; mkfifo "$UP_LOG" || exit 1
 assert_rc "upkeep: a FIFO planted at the log does not stall an honoured bypass" 0 "$(up_run "$UP_WT" "$UP_WT" "$UP_PIN_CMD" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1)"
 rm -rf "$UP_T"
 

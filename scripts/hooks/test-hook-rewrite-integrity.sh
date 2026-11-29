@@ -207,8 +207,21 @@ if [ "$?" -eq 2 ] && [ "$(upkeep_count)" = "2" ]; then
 else
   bad "refused bypass: expected rc=2 and still 2 upkeep rows, got $(upkeep_count)"
 fi
-if command -v timeout >/dev/null 2>&1 && command -v mkfifo >/dev/null 2>&1; then
-  rm -f "$UPKEEP_LOG"; mkfifo "$UPKEEP_LOG"
+rm -f "$UPKEEP_LOG"
+if command -v timeout >/dev/null 2>&1 && mkfifo "$UPKEEP_LOG" 2>/dev/null; then
+  exec 7<>"$UPKEEP_LOG"
+  (cd "$WT" && printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$WT" HIMMEL_HOOK_INTEGRITY_DIR="$OUT_DIR" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 \
+    timeout 20 node "$LAUNCHER" --optional "$WT/scripts/hooks/fake-guard.sh" >"$BYPASS_OUT" 2>"$BYPASS_ERR")
+  rc_fifo=$?
+  fifo_row=""
+  read -r -t 1 fifo_row <&7 || true
+  exec 7<&-
+  if [ "$rc_fifo" -eq 0 ] && [ -z "$fifo_row" ]; then
+    ok "a FIFO with a reader attached receives no upkeep row"
+  else
+    bad "FIFO with a reader: expected rc=0 and no row on the pipe, got rc=$rc_fifo row=$fifo_row"
+  fi
+  cp "$T/audit.one" "$BYPASS_AUDIT"
   (cd "$WT" && printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$WT" HIMMEL_HOOK_INTEGRITY_DIR="$OUT_DIR" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 \
     timeout 20 node "$LAUNCHER" --optional "$WT/scripts/hooks/fake-guard.sh" >"$BYPASS_OUT" 2>"$BYPASS_ERR")
   rc_fifo=$?
