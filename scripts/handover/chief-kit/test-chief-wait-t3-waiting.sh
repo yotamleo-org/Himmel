@@ -97,8 +97,8 @@ stop_waiter() {
     kill -KILL "$1" 2>/dev/null
     wait "$1" 2>/dev/null
 }
-count_lines() { [ -f "$1" ] || { echo 0; return; }; wc -l < "$1" | tr -d '[:space:]'; }
-calls() { count_lines "$STUB/tw.calls"; }
+count_lines() { [ -f "$STUB/$1" ] || { echo 0; return; }; wc -l < "$STUB/$1" | tr -d "[:space:]"; }
+calls() { count_lines tw.calls; }
 wait_calls() {
     local n=0
     while [ "$n" -lt 200 ] && [ "$(calls)" -lt "$1" ]; do sleep 0.1; n=$((n + 1)); done
@@ -271,7 +271,7 @@ printf '#!/usr/bin/env bash\ntouch "%s/sentinel/called"\nexit 1\n' "$WORK" > "$W
 mkdir -p "$WORK/pj/himmel"
 plain t10
 CHIEF_WAIT_T3_WAITING='' T3_SEND_BIN="$WORK/sentinel/t3" T3_SEND_PROJECT="$WORK/pj/himmel" start "$I" "$WORK/t10.out" --doc "$FD"
-n=0; while [ "$n" -lt 100 ] && [ "$(count_lines "$STUB/tick.calls")" -lt 3 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ "$n" -lt 100 ] && [ "$(count_lines tick.calls)" -lt 3 ]; do sleep 0.1; n=$((n + 1)); done
 check "(T10) no helper env under a test tick: the helper stub, the sentinel, the off marker and the digest are all untouched" "0||" "$(calls)|$(ls "$WORK/sentinel/called" "$I.wait.t3waiting.off" 2>/dev/null)|$(cat "$I.wait.housekeeping" 2>/dev/null)"
 stop_waiter "$WPID"
 plain t10c
@@ -284,7 +284,7 @@ check "(T10 control) the gate refused the bucket before any T3 call" "no" "$([ -
 tw_reset; row > "$STUB/tw.out"
 mkdir -p "$WORK/t11/consoles"; I11="$WORK/t11/consoles/c.md"; : > "$I11"
 start "$I11" "$WORK/t11.out"
-n=0; while [ "$n" -lt 100 ] && [ "$(count_lines "$STUB/tick.calls")" -lt 3 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ "$n" -lt 100 ] && [ "$(count_lines tick.calls)" -lt 3 ]; do sleep 0.1; n=$((n + 1)); done
 check "(T11) no --doc: the helper is never called" "0" "$(calls)"
 stop_waiter "$WPID"
 
