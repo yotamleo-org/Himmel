@@ -4534,6 +4534,12 @@ cp x .claude/")"
 assert_rc "11804i a redirect onto the primary settings.json after the heredoc denies" 2 \
     "$(bash_rc_of "$PRIMARY" "$T11804_CMD
 echo x > .claude/settings.json")"
+T11804_W=${T11804_CMD%$'\nEOF'}$'\nopen("out.txt", "w").write("x")\nEOF'
+assert_rc "11804j a file write inside the heredoc body keeps the full fold and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11804_W")"
+T11804_O=${T11804_CMD%$'\nEOF'}$'\nprint(open("open-items.txt").read())\nEOF'
+assert_rc "11804k a read of a path that names open stays inside the exemption" "$HD_ALLOW" \
+    "$(bash_rc_of "$PRIMARY" "$T11804_O")"
 msg_of() {
     local cwd="$1" cmd="$2"
     shift 2

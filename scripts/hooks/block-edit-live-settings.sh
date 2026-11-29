@@ -1718,14 +1718,16 @@ _py_body_readonly() {
     b2=$b
     while [[ $b2 =~ $ropen ]]; do
         wm=${BASH_REMATCH[0]}
-        case "${wm#open}" in *open*) return 1 ;; esac
+        wp=$(printf '%s\n' "${wm#open}" | sed -E "s/'[^']*'|\"[^\"]*\"/0/g")
+        case "$wp" in *open*) return 1 ;; esac
         b2=${b2/"$wm"/ }
     done
     [ "$mode" != 2 ] || b2=$(printf '%s\n' "$b2" | sed -E "s/'[^']*'|\"[^\"]*\"/0/g")
     [[ $b2 =~ open[[:space:]]*\( ]] && return 1
     [[ $b2 =~ $rbareopen ]] && return 1
     if [ "$mode" = 2 ]; then
-        [[ $b =~ (^|[;[:space:]])import[[:space:]] ]] && return 1
+        lit=$(printf '%s\n' "$b" | sed -E "s/'[^']*'|\"[^\"]*\"/0/g")
+        [[ $lit =~ (^|[;[:space:]])import[[:space:]] ]] && return 1
         return 0
     fi
     case "$b" in *\\* | *'#'* | *"'''"* | *'"""'* | *'`'*) return 1 ;; esac
