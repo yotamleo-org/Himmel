@@ -2838,10 +2838,16 @@ _tok_no_shell_ok() {
             [ "$pa" = 0 ] && [ "${ST_X[k]}" = 0 ] && [ "${ST_G[k]}" = 0 ] || return 1
             first=$lw fk=$k
         else
-            if [ "$first" = rtk ] && [ "$rk" = 0 ] && [ "$lw" = proxy ]; then
-                rk=1 first='' fk=-1
-                k=$((k + 1))
-                continue
+            if [ "$first" = rtk ] && [ "$rk" = 0 ]; then
+                case "$lw" in
+                    proxy)
+                        rk=1 first='' fk=-1
+                        k=$((k + 1))
+                        continue
+                        ;;
+                    -v | -vv | -vvv | --skip-env) ;;
+                    *) rk=2 ;;
+                esac
             fi
             case "$first:$lw" in
                 sort:--co*|printf:-v*) return 1 ;;

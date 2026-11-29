@@ -4527,6 +4527,10 @@ assert_rc "11804z the same grep from inside that worktree allows" 0 \
     "$(bash_rc_of "$T11804_WT" "rtk proxy grep -n '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
 assert_rc "11804za an rtk proxy in-place edit of the live settings.json denies" 2 \
     "$(bash_rc_of "$T11804_WT" "rtk proxy $T11804_SEDI 's/a\$/b/' $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11804zd a proxy word after an rtk git alias is not rtk's own subcommand and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "rtk git -c 'alias.zz=!id' zz proxy cat '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
+assert_rc "11804ze a proxy word after an rtk err awk program is not rtk's own subcommand and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "rtk err awk 'BEGIN{system(\"id\")}' proxy cat '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
 
 # Clean up worktree registrations before removing the sandbox (avoids
 # dangling `git worktree` admin records under SANDBOX/primary).
