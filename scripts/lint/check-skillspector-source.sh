@@ -38,7 +38,16 @@ DIRECT_REF="skillspector[\"']?[[:space:]]*@[[:space:]]*git\\+"
 rc=0
 out="$(git -C "$ROOT" grep -nIiE "$PATTERN" -- . ':!scripts/lint/check-skillspector-source.sh' ':!scripts/lint/test-check-skillspector-source.sh')" || rc=$?
 if [ "$rc" -eq 0 ]; then
-    out="$(printf '%s\n' "$out" | grep -viE "$DIRECT_REF")"
+    kept=""
+    while IFS= read -r line; do
+        rest="$(printf '%s\n' "$line" | tr '[:upper:]' '[:lower:]' | sed -E "s/${DIRECT_REF}[^[:space:]\"']*//")"
+        if printf '%s\n' "$rest" | grep -qE "$PATTERN"; then
+            kept="${kept}${line}"$'\n'
+        fi
+    done <<EOF
+$out
+EOF
+    out="${kept%$'\n'}"
     [ -n "$out" ] || rc=1
 fi
 case "$rc" in
