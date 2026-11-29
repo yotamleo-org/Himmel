@@ -33,7 +33,7 @@ fi
 exit 1
 SH
 chmod +x "$WORK/bin/gh"
-export GH_FIXTURE_DIR="$WORK" PATH="$WORK/bin:$PATH"
+export GH_FIXTURE_DIR="$WORK" PATH="$WORK/bin:$PATH" GH_READ_ENV_ROOT="$WORK/no-read-token" GH_READ_QUIET=1
 
 B="$WORK/bucket"; mkdir -p "$B/judge-desk"
 DOC="$B/HIMMEL-9001-N1-fixture-worker-2026-11-29.md"
