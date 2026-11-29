@@ -1029,7 +1029,7 @@ mentions_t3_dir_dest() {
 }
 
 _host_text_masked() {
-    local k s=-1 sg np j script base aw nm=0 out='' prev=-1
+    local k s=-1 sg np j script aw nm=0 out='' prev=-1
     local -a pw=() mask=()
     [ "${TOK:-0}" = 1 ] && [ "$ST_SUBST" = 0 ] || return 1
     k=0
@@ -1043,9 +1043,8 @@ _host_text_masked() {
                 case "$script" in bash | sh | node) if [ "$np" -gt 1 ]; then
                     case "${ST_LW[pw[1]]}" in -*) script='' ;; *) script=${ST_LW[pw[1]]} aw=2 ;; esac
                 fi ;; esac
-                base=${script##*/}
-                case "$base" in
-                    guest-exec.sh)
+                case "$script" in
+                    scripts/vm/guest-exec.sh | */scripts/vm/guest-exec.sh)
                         j=$aw
                         while [ "$j" -lt "$np" ]; do
                             if [ "${ST_LW[pw[j]]}" = -- ]; then
@@ -1056,20 +1055,17 @@ _host_text_masked() {
                             j=$((j + 1))
                         done
                         ;;
-                    append-results.sh)
+                    scripts/handover/chief-kit/append-results.sh | */scripts/handover/chief-kit/append-results.sh)
                         if [ "$np" -gt $((aw + 1)) ]; then mask[pw[aw + 1]]=1 nm=$((nm + 1)); fi
                         ;;
-                    index.js)
-                        case "$script" in */jira/dist/index.js)
-                            j=$((aw + 1))
-                            while [ "$j" -lt "$np" ]; do
-                                case "${ST_LW[pw[j - 1]]}" in
-                                    --comment | --desc | --description | --summary | --title) mask[pw[j]]=1 nm=$((nm + 1)) ;;
-                                esac
-                                j=$((j + 1))
-                            done
-                            ;;
-                        esac
+                    scripts/jira/dist/index.js | */scripts/jira/dist/index.js)
+                        j=$((aw + 1))
+                        while [ "$j" -lt "$np" ]; do
+                            case "${ST_LW[pw[j - 1]]}" in
+                                --comment | --desc | --description | --summary | --title) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                            esac
+                            j=$((j + 1))
+                        done
                         ;;
                 esac
             fi
