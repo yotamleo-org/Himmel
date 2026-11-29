@@ -694,6 +694,7 @@ den_case() {
     mkdir -p "$dir/proc/1"; ln -s /srv/elsewhere "$dir/proc/1/cwd"
     if [ -n "${DEN_LIVE:-}" ]; then mkdir -p "$dir/proc/2"; ln -s "$dir/worktrees/$label/sub" "$dir/proc/2/cwd"; fi
     [ "${DEN_PROC:-}" != empty ] || rm -rf "$dir/proc/1"
+    [ -z "${DEN_BLIND:-}" ] || mkdir -p "$dir/proc/3"
     printf '# chief\n\n## Results\n' > "$dir/chief.md"
     printf '# worker\n\n## Results\n' > "$dir/w/PROJ-9503-N1-a.md"
     if [ "$dm" = none ]; then touch -d "@$((P - 3600))" "$dir/w/PROJ-9503-N1-a.md"; else touch -d "@$((P + dm))" "$dir/w/PROJ-9503-N1-a.md"; fi  # gnu-ok: Linux-only kit
@@ -799,6 +800,8 @@ DEN_PROC_DIR=noproc den_case dn13u fix+himmel-9503-a none none 3660
 check "(11765) control: a process table that cannot be read retires nothing, the park wakes the chief" "WAKE denial-stuck fix+himmel-9503-a PAUSE-RISK:" "$(den_wake dn13u):$(den_acked_by dn13u fix+himmel-9503-a)"
 DEN_PROC=empty den_case dn13e fix+himmel-9503-a none none 3660
 check "(11765) control: a process table with no readable entry retires nothing, the park wakes the chief" "WAKE denial-stuck fix+himmel-9503-a PAUSE-RISK:" "$(den_wake dn13e):$(den_acked_by dn13e fix+himmel-9503-a)"
+DEN_BLIND=1 den_case dn13b fix+himmel-9503-a none none 3660
+check "(11765) control: a process of ours whose cwd cannot be read leaves liveness undecided, so the park wakes the chief" "WAKE denial-stuck fix+himmel-9503-a PAUSE-RISK:" "$(den_wake dn13b):$(den_acked_by dn13b fix+himmel-9503-a)"
 den_case dn13y fix+himmel-9503-a none none 600
 check "(11765) a 10-minute park whose session is gone is left alone until the 30-minute bound: not retired" "" "$(den_acked_by dn13y fix+himmel-9503-a)"
 

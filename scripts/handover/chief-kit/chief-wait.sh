@@ -1533,16 +1533,19 @@ page_denials_stuck() {
 }
 
 worker_holds_worktree() {
-    local p cwd seen=""
+    local p cwd seen="" blind=""
     case "$1" in [a-z]*+?*) ;; *) return 2 ;; esac
     case "$1" in *[!A-Za-z0-9._+-]*) return 2 ;; esac
     [ -d "${CHIEF_WAIT_PROC:-/proc}" ] || return 2
     for p in "${CHIEF_WAIT_PROC:-/proc}"/[0-9]*; do
-        cwd="$(readlink "$p/cwd" 2>/dev/null)" || continue  # swallow-ok: a proc entry that exited or is not ours is skipped
+        if ! cwd="$(readlink "$p/cwd" 2>/dev/null)"; then  # swallow-ok: a proc entry that exited or is not ours is skipped
+            [ ! -O "$p" ] || [ ! -e "$p" ] || blind=1
+            continue
+        fi
         seen=1
         case "$cwd" in */worktrees/"$1"|*/worktrees/"$1"/*) return 0 ;; esac
     done
-    [ -n "$seen" ] || return 2
+    [ -n "$seen" ] && [ -z "$blind" ] || return 2
     return 1
 }
 
