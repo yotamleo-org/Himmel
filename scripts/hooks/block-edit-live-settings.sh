@@ -2612,7 +2612,7 @@ _DSR_PHYS=''
 _dsr_load() {
     [ -n "$_DSR_PHYS" ] && return 0
     local h
-    h=$(getent passwd "$(id -u)" | cut -d: -f6)
+    h=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6) || h='' # swallow-ok: no passwd entry falls back to dscl, then refuses
     if [ -z "$h" ] && command -v dscl > /dev/null; then
         h=$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory | awk '{ print $2 }')
     fi
@@ -2623,12 +2623,12 @@ _dsr_load() {
 }
 _dsr_lit_ok() {
     _dsr_load || return 1
-    case "$1" in "$_DSR_LIT"/run.?* | "$_DSR_LIT"/session.?*) return 0 ;; esac
+    case "$1" in "$_DSR_LIT"/run.[!/]* | "$_DSR_LIT"/session.[!/]*) return 0 ;; esac
     return 1
 }
 _dsr_phys_ok() {
     _dsr_load || return 1
-    case "$1" in "$_DSR_PHYS"/run.?* | "$_DSR_PHYS"/session.?*) return 0 ;; esac
+    case "$1" in "$_DSR_PHYS"/run.[!/]* | "$_DSR_PHYS"/session.[!/]*) return 0 ;; esac
     return 1
 }
 

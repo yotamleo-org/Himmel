@@ -4438,6 +4438,10 @@ assert_rc "11773g cp into a run.* dir that is a symlink out of the disk temp roo
     "$(bash_rc_of "$WT2" "cp $S9TR $DRLNK/t.jsonl" HOME="$S9H")"
 assert_rc "11773h cp into a run.* dir holding a same-named symlink out of the disk temp root denies" 2 \
     "$(bash_rc_of "$WT2" "cp $S9TR $DRRUN/" HOME="$S9H")"
+assert_rc "11773i cp into a suffixless run dir of the disk temp root denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DR/run/t.jsonl" HOME="$S9H")"
+assert_rc "11773j cp into a run. name with an empty suffix denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DR/run./t.jsonl" HOME="$S9H")"
 rm -f "$DRLNK" "$DRRUN/abc.jsonl"
 rmdir "$DRRUN" "$DRSES" "$DRSIB" 2>/dev/null || true
 assert_rc "9256b6 cp of a transcript onto the ~/.claude directory itself denies" 2 \

@@ -202,7 +202,7 @@ _fr_under_tmp_root() {
     fi
     case "$h" in /*) ;; *) return 1 ;; esac
     r=$(cd -P "${h%/}/himmel_tmp" 2>/dev/null && pwd -P) || return 1
-    case "$res" in "${r%/}"/run.?* | "${r%/}"/session.?*) return 0 ;; esac
+    case "$res" in "${r%/}"/run.[!/]* | "${r%/}"/session.[!/]*) return 0 ;; esac
     return 1
 }
 

@@ -178,7 +178,15 @@ if [ -e "$r_sib/flow-runs.jsonl" ]; then
 else
     pass "override in a sibling dir of the disk temp root is quarantined"
 fi
-rm -rf "$r_run" "$r_sib"
+env HOME="$a_home" TMPDIR="$r_tmp" HIMMEL_SUITE_LOCK_HELD="$r_tmp/fake-suite-lock" \
+    HIMMEL_FLOW_RUNS_LEDGER="$r_root/run./flow-runs.jsonl" \
+    bash "$LEDGER_SH" --append-start "test-flow" "" "testhost" "" "" "" "" 4247 >/dev/null 2>&1
+if [ -e "$r_root/run./flow-runs.jsonl" ]; then
+    fail "override in a run. name with an empty suffix was written"
+else
+    pass "override in a run. name with an empty suffix is quarantined"
+fi
+rm -rf "$r_run" "$r_sib" "$r_root/run."
 
 # Hole (b): NO marker -- this suite is itself a directly-invoked test-*.sh, so
 # the wrapper's ancestry names a suite. No override, HOME outside the temp root.
