@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/test-current-models.sh - suite for scripts/lib/current-models.sh.
-# Fixture registries live under mktemp; the real registries are read only.
+# Fixture registries live in a temp dir; the real registries are read only.
 # Platform guard: bash 3.2+; jq, awk.
 # shellcheck disable=SC2015  # A && ok || bad is intentional: ok never fails
 set -uo pipefail
@@ -79,9 +79,9 @@ current_models_ids > /dev/null 2>&1; rc=$?
 
 echo "== the family regex"
 re="$(current_models_family_regex)"
-printf 'claude-haiku-5-5\n' | grep -q -E "$re" && ok "the regex matches a Claude id" || bad "the regex matches a Claude id"
-printf 'gpt-6.2-astra\n' | grep -q -E "$re" && ok "the regex matches a gpt id" || bad "the regex matches a gpt id"
-printf 'a Linux host\n' | grep -q -E "$re" && bad "the regex matches plain prose" || ok "the regex ignores plain prose"
+grep -q -E "$re" <<< 'claude-haiku-5-5' && ok "the regex matches a Claude id" || bad "the regex matches a Claude id"
+grep -q -E "$re" <<< 'gpt-6.2-astra' && ok "the regex matches a gpt id" || bad "the regex matches a gpt id"
+grep -q -E "$re" <<< 'a Linux host' && bad "the regex matches plain prose" || ok "the regex ignores plain prose"
 
 echo "# fails=$fails"
 [ "$fails" -eq 0 ]
