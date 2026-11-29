@@ -75,7 +75,7 @@ same one (then pick the stronger and disable the loser).
 | Whole task (routing) | **lane selection** ([`lane-calibration.md`](internals/lane-calibration.md)); this doc only states the policy: trivial→cheap is the biggest lever | seam: this doc = policy + measurement bar; lane selection = mechanism (lane table, model defaults, fallback chains) |
 | Downgraded bulk output (validation) | **the sampling rule** (below) | every downgraded task class names its validation sampling rule: rate, judge, escalation trigger (sampled failure ⇒ batch escalates to the frontier lane). Proposed as an acceptance criterion on the bulk-downgrade routing work; cheap routing that silently degrades outcome-per-session is the named failure |
 
-### Prompt-cache responder path (owner: operator)
+### Prompt-cache responder path (owner: chief)
 
 `scripts/eval/cache-health-cadence.sh` watches this boundary against its 7-day
 baseline. Investigate when read-ratio trends **materially below that baseline

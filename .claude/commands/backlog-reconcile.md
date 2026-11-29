@@ -29,9 +29,9 @@ engine's default `--dry-run` mode and asks before re-invoking it with
      commit corpus can't prove. Present any `LEAVE` reasons worth a human
      glance (e.g. `body-only-match`) as candidates for manual B/C judgment,
      but do not auto-bucket them.
-3. Present batch A and batch D to the operator with the evidence line for
+3. Present batch A and batch D to the chief with the evidence line for
    each ticket. **Do not proceed without an explicit answer.**
-4. Only on explicit approval, re-run with the approved keys and the existing
+4. Only on the chief's explicit approval, re-run with the approved keys and the existing
    safety valves (both required by the engine itself, because a commit subject
    naming a ticket does not prove the whole ticket landed):
    ```bash
@@ -39,7 +39,7 @@ engine's default `--dry-run` mode and asks before re-invoking it with
      --only <approved-key-list> --max-close <count-of-approved-CLOSE-keys> \
      --hygiene-doc <same-path-as-step-1-or-/dev/null>
    ```
-   A ticket the operator did not name in `--only` is untouched no matter its
+   A ticket the chief did not name in `--only` is untouched no matter its
    disposition.
 5. Report the engine's own summary line (mode/counts/acted/failed/closed)
-   back to the operator.
+   back to the chief.
