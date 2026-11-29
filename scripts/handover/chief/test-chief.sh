@@ -574,7 +574,7 @@ sig11889b="$tmp/work/tester-armfill-${root_digest}/sig-${session11889}"
 sleep 3
 check "11889 a long grace holds the signal while the HANDOFF keeps its placeholders" \
     "$([ -e "$sig11889b" ] && echo fired || echo held)" "held"
-# shellcheck disable=SC2016 # literal Markdown backticks
+# shellcheck disable=SC2016
 sed 's/`<[^`]*>`/`filled`/g' "$handoff11889b" > "$handoff11889b.tmp" && mv "$handoff11889b.tmp" "$handoff11889b"
 check "11889 e2e: filling the HANDOFF starts the successor with no hand touch and no turn end" \
     "$(wait_11889 "$tmp/work/tester-armfill-${root_digest}/launch-${session11889}.log")" "started"

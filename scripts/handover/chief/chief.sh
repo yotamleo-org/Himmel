@@ -504,7 +504,7 @@ do_arm() {
 }
 
 fire_signal_when_ready() {
-    # shellcheck disable=SC2016  # the watcher body is expanded by its own bash
+    # shellcheck disable=SC2016
     local w='h=$1 s=$2 end=$(( $(date +%s) + 10#$3 ))
 while [ ! -e "$s" ] && [ -f "$h" ] && grep -q "\`<[^\`]*>\`" "$h" && [ "$(date +%s)" -lt "$end" ]; do sleep 2; done
 [ -e "$s" ] || [ ! -f "$h" ] || : > "$s"'
