@@ -467,6 +467,7 @@ case "$verb" in
                     "${STUB_STATE-OPEN}" "$nwo" "${STUB_NUM:-77}" "${STUB_NUM:-77}" "${STUB_SHA-abc123def456}" "${STUB_BASE-main}" "${STUB_HEAD_BRANCH-feat/stub-head}"
                 gh_hint ;;
             title,state,headRefOid,baseRefName)
+                case " $all_args " in *" pr view ${STUB_NUM:-77} --repo $nwo "*) ;; *) echo "gh stub: restart 'pr view' for the wrong PR or repo: $all_args" >&2; exit 94 ;; esac
                 echo "GH_READ_TIMEOUT=${GH_READ_TIMEOUT:-unset} pr-view-restart" >> "$GH_LOG"
                 [ "${STUB_RESTART_FAIL:-0}" = "1" ] && { echo "gh: restart query failed" >&2; exit 1; }
                 restart_title="${STUB_RESTART_TITLE-${STUB_PR_TITLE-fix(x): HIMMEL-1 stub title}}"

@@ -3368,7 +3368,7 @@ _restart_pre_retry() {
     if [ "$fresh_private" != "true" ] && ! public_origin_merge_allowed "$nwo" "$fresh_default" "-restart"; then _restart_repo_changed; fi
     GH_READ_TIMEOUT="$RESTART_READ_SECS" _partial_remainder_gate
     if [ "$MERGE_ROW_REMAINDER|$MERGE_ROW_OWED|$MERGE_ROW_OWED_DUE" != "$before" ]; then _merge_intent_row; fi
-    _plugin_bump_gate
+    GH_READ_TIMEOUT="$RESTART_READ_SECS" _plugin_bump_gate
 }
 
 _restart_retry() {
@@ -3377,7 +3377,7 @@ _restart_retry() {
     audit "MERGE-RETRY reason=required-check-restart checks=$RESTART_NAMES polls=$RESTART_POLLS_RUN gh_rc=$first_rc repo=$nwo pr=#$pr_num sha=$sha"
     merge_attempt_tag=" attempt=2"
     merge_rc=0
-    merge_out=$("$GH" pr merge "$pr_num" --repo "$nwo" --squash --match-head-commit "$sha" 2>&1) || merge_rc=$?
+    merge_out=$(_merge_call) || merge_rc=$?
     if [ "$merge_rc" -ne 0 ] && _is_policy_refusal "$merge_out"; then _restart_row retry-refused; else _restart_row retried; fi
 }
 
@@ -3433,11 +3433,14 @@ _restart_wait() {
 # deleteBranchOnMerge setting, and the local worktree + branch are pruned
 # after a CONFIRMED merge by prune_merged_worktree above —
 # best-effort, with `/clean` still the catch-all for whatever it defers.
+_merge_call() {
+    "$GH" pr merge "$pr_num" --repo "$nwo" --squash --match-head-commit "$sha" 2>&1
+}
 merge_rc=0
 merge_out=""
 merge_attempt_tag=""
 RESTART_SKIP_REFUSAL=0
-merge_out=$("$GH" pr merge "$pr_num" --repo "$nwo" --squash --match-head-commit "$sha" 2>&1) || merge_rc=$?
+merge_out=$(_merge_call) || merge_rc=$?
 if [ "$merge_rc" -ne 0 ] && _is_policy_refusal "$merge_out"; then
     _restart_after_refusal
 fi
