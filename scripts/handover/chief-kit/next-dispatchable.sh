@@ -584,8 +584,8 @@ def cites(text):
         out.append(body + line[len(line.rstrip('\r\n')):])
     return ''.join(out)
 
-def split_reads(text, names=True, headed=False):
-    # (paths it writes, paths it only runs); headed: a list item that opens with `path:` writes that path
+def split_reads(text, names=True):
+    # (paths it writes, paths it only runs)
     run, written = set(), set()
     for line in text.splitlines():
         for start, end, _ in path_tokens(line, names):
@@ -593,10 +593,6 @@ def split_reads(text, names=True, headed=False):
                 run.update(files_in(line[start:end], names))
         if WRITTEN_RE.search(line):
             written.update(files_in(line, names))
-        item = _reader.MARK_RE.match(line) if headed else None
-        head = re.match(r'[`*]*([\w.+@/-]+)[`*]*:(?!\d)', line[item.end():]) if item else None
-        if head:
-            written.update(files_in(head.group(1), names))
     named = files_in(text, names)
     reads = [f for f in named if f in run and f not in written]
     return [f for f in named if f not in reads], reads
@@ -638,9 +634,22 @@ def marker_scope(desc, cited):
         return {'files': explicit, 'src': 'Writes: line' if 'w' in kinds else 'Files: line', 'reads': [], 'no_scope': False, 'nowrite': False}
     return None
 
+def headed_paths(text):
+    # the path each list item opens with (`1. scripts/x.sh: install ...`): that step edits it
+    out = set()
+    for line in text.splitlines():
+        item = _reader.MARK_RE.match(line)
+        head = re.match(r'[`*]*([\w.+@/-]+)[`*]*:(?!\d)', line[item.end():]) if item else None
+        if head:
+            out.update(files_in(head.group(1)))
+    return out
+
 def prose_scope(desc, cited):
     text = cites(desc) if cited else desc
-    files, reads = split_reads(text, headed=cited)
+    files, reads = split_reads(text)
+    if cited:
+        headed = headed_paths(text) & set(reads)
+        files, reads = [f for f in files_in(text) if f in headed or f in files], [f for f in reads if f not in headed]
     return {'files': files, 'src': 'description', 'reads': reads, 'no_scope': not (files or reads or NO_WRITE_RE.search(text)), 'nowrite': False}
 
 def scope_of(body):
