@@ -14,7 +14,21 @@ is how to safely edit a hook.
   `set -e`**: bash 3.2 exits the shell (rc=1) on a failed `.` regardless of the
   guard, so a fail-closed hook silently fails open. Test readability first:
   `if ! { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then`.
-- Hooks fail-closed (non-zero exit blocks the action). Preserve that.
+- Hooks fail-closed; preserve that. A guard blocks with exit 2 or a JSON
+  deny. Exit 1 is logged and lets the call run, except from a `--chain`
+  member in `MUST_RUN_CHAIN_MEMBERS`, which the runner denies. What blocks
+  (PreToolUse rows run 2026-11-29 on Claude Code 2.1.332 and on the Codex
+  adapter's fixtures; `test-chain-exit-contract.sh` pins the exit 1 row):
+
+  | event | harness | blocks | does not block |
+  |---|---|---|---|
+  | PreToolUse | Claude Code, a lone hook or any other `--chain` member | exit 2; a JSON deny on exit 0 | exit 1 or any other code: logged, the call runs |
+  | PreToolUse | Claude Code, a `--chain` member in `MUST_RUN_CHAIN_MEMBERS` | exit 2, a JSON deny, and any other exit, signal or timeout (the runner denies) | nothing |
+  | PreToolUse | Codex, through `.codex/codex-hook-adapter.sh` | exit 2 or a JSON deny, re-emitted as Codex's deny JSON | exit 1 or any other code: the adapter exits 0, the call runs |
+  | UserPromptSubmit, Stop, SubagentStop | Claude Code | exit 2 (Stop and SubagentStop keep running) | any other code |
+  | PostToolUse, SessionStart | Claude Code and Codex | nothing: exit 2 only hands stderr back | every code |
+  | UserPromptSubmit, Stop, SessionEnd | Codex, through the adapter | nothing: the adapter exits 0 | every code |
+
   Exception: `auto-arm-on-cap.sh` is a WATCHDOG, deliberately fail-open
   (it must never block tool calls on its own bugs) — do not "fix" it
   back to fail-closed; see its header for the exit-semantics contract.
