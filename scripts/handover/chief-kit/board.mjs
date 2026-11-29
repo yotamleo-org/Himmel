@@ -1,14 +1,9 @@
 #!/usr/bin/env node
 // board.mjs — Write the chief board model: <chief doc stem>.board.json beside the chief doc
 // (schema himmel.board/1). The config UI Fleet page (himmelctl ui) serves that file; this
-// script writes nothing else. tick.sh starts it in the background when the board is missing
-// or stale (TICK_BOARD_RENDER=1, set by chief-wait.sh's sample tick), so no chief turn is
-// spent on the board.
+// script writes nothing else.
 //
 //   node board.mjs --doc <chief doc> [--workers "<worker doc> ..."] [--repo <dir>] [--json <file>] [--changed]
-//
-// --out and --view user exit 2: the HTML board, its archive page and the user shift page are
-// retired; the Fleet page is the one Chief board.
 //
 // --changed (Ask 1): still writes the board file, but prints one line -- `CHANGED <path>` or
 // `UNCHANGED <path>` -- instead of the bare path, so a caller can run this after every
@@ -484,12 +479,9 @@ const now = new Date();
 const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 const consoleName = basename(docPath, '.md');
 
-// Done work is not live: a WRAPPED or MERGED worker is counted in console.archive_legs and
-// its stage times feed the leg-time rows, but it has no row in legs.
 const doneLegs = workers.filter((l) => l.phase === 'WRAPPED' || l.phase === 'MERGED');
 const liveLegs = workers.filter((l) => l.phase !== 'WRAPPED' && l.phase !== 'MERGED');
 
-// The stats sections below leave their numbers here for the board model.
 const trend = { cost: null, exploration: null, failures: null };
 
 // Cost today: one line from the worker cost ledger close-wrapped-worker.sh
@@ -517,7 +509,7 @@ const trend = { cost: null, exploration: null, failures: null };
         if (!n) return;
         const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
         trend.cost = { unit: 'cost-eq', sessions: n, total, median_by_class: Object.fromEntries(Object.keys(byClass).sort().map((c) => [redact(c), median(byClass[c])])) };
-    } catch { /* no readable ledger: trend.cost stays null */ }
+    } catch {}
 })();
 
 // Exploration cost: the weighted tokens each session spent before its first
@@ -554,7 +546,7 @@ const trend = { cost: null, exploration: null, failures: null };
         const over = rows.filter((r) => r.tokens > flagAt).length;
         trend.exploration = { window_h: hours > 0 ? hours : 24, flag_tokens: flagAt, sessions: rows.length, median_tokens: median, over_flag: over,
             worst: rows.slice(0, 10).map((r) => ({ session: redact(r.id), model: redact(r.model), tokens: r.tokens })) };
-    } catch { /* no readable digest dir: trend.exploration stays null */ }
+    } catch {}
 })();
 
 // Failure classes this shift: the worker-failures
@@ -614,7 +606,7 @@ const trend = { cost: null, exploration: null, failures: null };
         const rateOf = (cls, c) => (typeof rates[cls] === 'number' && counts[cls] === c.events ? rates[cls] : null);
         trend.failures.classes = sorted.map(([cls, c]) => ({ class: redact(cls), sessions: c.workers.size, events: c.events, rate: rateOf(cls, c),
             recovered: c.known ? c.rec / c.known : null, route: redact(route(cls)) }));
-    } catch { /* unreadable ledger: trend.failures stays null */ }
+    } catch {}
 })();
 
 // Red main: merges on this checkout's main over the last 30 days whose body names a
@@ -776,7 +768,7 @@ trend.ice_followups = { count: null, keys: [] };
         const m = /^ice-followups=(\d+)$/.exec(lines[0] || '');
         if (!m) return;
         trend.ice_followups = { count: Number(m[1]), keys: lines.slice(1).filter((k) => /^HIMMEL-\d+$/.test(k)) };
-    } catch { /* unreadable mirror: count stays null */ }
+    } catch {}
 })();
 
 // Classes overdue for escalation: the PROPOSE lines of `known-findings.sh --ladder`, read
@@ -1052,7 +1044,6 @@ if (changedFlag && existsSync(jsonPath)) {
     try { prevFresh = JSON.parse(readFileSync(jsonPath, 'utf8')).freshness || null; } catch { prevFresh = null; } // swallow-ok: an unreadable previous board is a change
 }
 const moved = !prevFresh || Object.entries(boardModel.freshness).some(([k, v]) => (v ?? '') !== (prevFresh[k] ?? ''));
-// The Fleet page reads <chief doc>.board.json beside the doc; this write is the only output.
 {
     const jsonTmp = `${jsonPath}.tmp${process.pid}`;
     writeFileSync(jsonTmp, `${JSON.stringify(boardModel, null, 1)}\n`);

@@ -486,8 +486,6 @@
 # itself a wake (nothing for the chief to act on), only a move to STALE or MISSING is. The key
 # still saves silently on a move to ok, so a later move to STALE wakes again. A sample where it
 # moves to ok AND another action field changes still wakes, naming only the other field(s).
-# board= is a tick field only: it is in no key and never wakes the chief; the
-# sample tick starts board.mjs itself (TICK_BOARD_RENDER=1, see tick.sh).
 #
 # Chief duties (needs --doc and --workers-from): after each successful sample's tick the waiter runs
 # chief-duty-sweep.sh under `timeout -k 2 <bound>` with CHIEF_DUTY_AUTORUN=0, so it sends no rerun

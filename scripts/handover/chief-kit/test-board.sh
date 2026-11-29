@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-board.sh — Hermetic tests for board.mjs, the generator of the
-# chief's progress board (<doc stem>.board.json; its HTML page is retired). tick.sh and gh are stubbed (a
+# chief's progress board (<doc stem>.board.json). tick.sh and gh are stubbed (a
 # BOARD_TICK override and a PATH stub), so the suite reads no queue, process,
 # scheduler or GitHub state.
 #
@@ -233,9 +233,6 @@ same 'no --out: the tick fingerprint going unavailable flips --changed with no b
 same 'no --out: still no chief-board.html after the re-renders' "$([ -e "$NH/chief-board.html" ] && echo present || echo absent)" 'absent'
 contains 'a failing tick stores no fingerprint that would read ok' "$(cat "$NH/chief-nh.board.json")" '"board_fp": null'
 
-# --- the HTML board is retired. --out and --view user exit 2 naming the config UI
-# Fleet page, and a plain run writes only <stem>.board.json. RED control (pre-change board.mjs):
-# --out wrote a page and exited 0, --view user wrote chief-shift-board.html.
 run_nh --out "$NH/retired.html" >/dev/null; rc=$?
 same 'retired: --out exits 2' "rc=$rc" 'rc=2'
 contains 'retired: --out names the config UI Fleet page' "$(cat "$W/stderr.log")" 'Fleet page'
@@ -246,8 +243,6 @@ contains 'retired: --view user names the config UI Fleet page' "$(cat "$W/stderr
 same 'retired: --view user writes no shift page' "$([ -e "$NH/chief-shift-board.html" ] && echo present || echo absent)" 'absent'
 same 'retired: a plain run prints the board json path' "$(run_nh)" "$NH/chief-nh.board.json"
 same 'retired: a plain run leaves only the chief doc and its board json in the bucket' "$(find "$NH" -type f -printf '%f\n' | sort | tr '\n' ' ')" 'chief-nh.board.json chief-nh.md '
-# A worker or chief doc note written with board-section.mjs lives in <stem>.sections.json, which the
-# Fleet page reads on its own: a board.mjs run neither rewrites nor drops it.
 node "$HERE/board-section.mjs" --doc "$NH/chief-nh.md" set note --title 'Worker note' --body 'kept for the Fleet page' >/dev/null; rc=$?
 same 'sections: board-section.mjs writes the sidecar beside the chief doc' "$rc:$([ -f "$NH/chief-nh.sections.json" ] && echo present || echo absent)" '0:present'
 nh_sections_before="$(cksum < "$NH/chief-nh.sections.json")"
@@ -1184,7 +1179,6 @@ contains 'no --doc is a usage error (rc 2)' "rc=$rc" 'rc=2'
 PATH="$W/bin:$PATH" node "$SUT" --doc "$B/nope.md" >/dev/null 2>&1; rc=$?
 contains 'a missing console doc is an error (rc 1)' "rc=$rc" 'rc=1'
 
-# --- the chief contract no longer carries a board render step
 DOCS="$HERE/../../../docs/handover"
 BT="$(tr '\n' ' ' < "$DOCS/chief-sections/board-tracker.md" | tr -s ' ')"
 CT="$(tr '\n' ' ' < "$DOCS/chief-template.md" | tr -s ' ')"

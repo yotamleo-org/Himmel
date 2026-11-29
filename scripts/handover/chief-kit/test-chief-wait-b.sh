@@ -594,9 +594,6 @@ CHIEF_WAIT_TRACKER_STALE_MIN=08 start "$I" "$WORK/ts5.out" --workers "N1.md"
 wait_exit "$WPID"
 check "(ts5) a leading-zero threshold (08) is decimal, not an octal error" "WAKE tracker-stale tracker=STALE:3h" "$(head -n1 "$WORK/ts5.out")"
 
-# --- (bs): a stale board never wakes the chief. tick.sh renders the board file itself,
-# so a board that stays STALE is no chief turn: no board-stale wake, no streak marker, no housekeeping row.
-# RED control (pre-change chief-wait.sh): a streak marker 15 min old woke "WAKE board-stale".
 reset_stub; tick_line "N1:FRESH" "STALE:2h"
 I="$(new_inbox bs1)"
 printf '%s\n' "$(( $(date +%s) - 900 ))" > "$I.wait.boardstale"

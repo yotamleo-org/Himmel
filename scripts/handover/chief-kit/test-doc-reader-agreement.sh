@@ -271,11 +271,9 @@ for row in csv.reader(open(expect), delimiter="\t"):
             pass
         elif board_pr is None:
             disagree(doc, "board-pr", "<no json>", pr)
-        elif label not in board_pr and tail in ("WRAPPED", "MERGED"):
-            # A finished worker is not live: the board json carries no row for it, and no archive page exists.
-            pass
         elif label not in board_pr:
-            disagree(doc, "board-pr", "<worker absent>", pr)
+            if tail not in ("WRAPPED", "MERGED"):
+                disagree(doc, "board-pr", "<worker absent>", pr)
         else:
             got = board_pr.get(label)
             if isinstance(got, dict):

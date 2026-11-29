@@ -1,5 +1,3 @@
-// the Fleet page is the one Chief board. Its heading and rail label read "Chief board" and its visible text
-// never says "console", even with an orphan row on screen (an orphan's reason names the missing chief edge).
 // Needs agui-web/dist (`cd scripts/config-ui/agui-web && bun install && bun run build`); skipped, loudly, when absent.
 import { test, expect } from "@playwright/test";
 import { aguiBuilt, bootAgui, type AguiHarness } from "./agui-fixtures";
