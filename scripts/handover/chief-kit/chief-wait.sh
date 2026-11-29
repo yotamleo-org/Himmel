@@ -1539,7 +1539,9 @@ worker_holds_worktree() {
     [ -d "${CHIEF_WAIT_PROC:-/proc}" ] || return 2
     for p in "${CHIEF_WAIT_PROC:-/proc}"/[0-9]*; do
         if ! cwd="$(readlink "$p/cwd" 2>/dev/null)"; then  # swallow-ok: a proc entry that exited or is not ours is skipped
-            [ ! -O "$p" ] || [ ! -e "$p" ] || blind=1
+            if [ -O "$p" ] && [ -e "$p" ]; then
+                case "$(sed -n 's/^State:[[:space:]]*\(.\).*/\1/p' "$p/status" 2>/dev/null)" in Z|X) ;; *) blind=1 ;; esac  # swallow-ok: a state that cannot be read leaves liveness undecided
+            fi
             continue
         fi
         seen=1
