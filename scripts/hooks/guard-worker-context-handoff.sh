@@ -222,8 +222,9 @@ gate_log() {
 }
 
 find_doc() {
-    # read-sink-ok: $1 is the hook input's own transcript_path
-    first=$(head -n 400 "$1" 2>/dev/null | jq -rc '
+    first="" first_text="" started_iso="" doc=""
+    [ -r "$transcript" ] || return 0
+    first=$(head -n 400 "$transcript" 2>/dev/null | jq -rc '
         select(.type == "user" and (.isMeta | not))
         | [.timestamp // "", (.message.content
             | if type == "string" then . else ([.[]? | .text? // empty] | join(" ")) end)]
@@ -320,7 +321,7 @@ EOF
     [ "$RESTORE_UNRESOLVED" = 1 ] && head_note=" Your chief is unresolved: do what the HIMMEL-RESTORE header after your last compaction says, and name no chief from memory."
     case "$state" in
         none)
-            find_doc "$tr"
+            transcript=$tr; find_doc
             append_abs="$(cd "$HERE/../handover/chief-kit" 2>/dev/null && pwd)/append-results.sh" # swallow-ok: only the deny text's path is affected, the deny still lands
             gate_deny "worker restore gate: this session was compacted, and no HIMMEL-RESTORE header follows the compaction (the restore hook did not run, or it timed out), so your brief and your rulings were not restored. Every call but the hand-off calls stays denied. Do exactly this: 1) bash '${append_abs}' '${doc:-<your handover doc>}' 'BLOCKED — restore after compaction did not run' 2) SendMessage your chief that your restore did not run, and stop. Still allowed meanwhile: ${allowed}. ${bypass}"
             ;;
@@ -429,7 +430,7 @@ is_handoff_call
 [ "$HANDOFF_CALL" = allow ] && exit 0
 
 # --- this worker's doc, from the launcher's first turn -----------------------
-find_doc "$transcript"
+find_doc
 if [ -z "$doc" ] || [ ! -f "$doc" ] || [ ! -r "$doc" ]; then
     warn_allow "worker handover doc not found or unreadable in the first turn"
 fi
