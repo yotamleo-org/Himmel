@@ -397,7 +397,7 @@ bus_note() {
 
 # do_arm <session> <doc> <fill-signal> <log> [handoff] -- launch (or foreground-run,
 # under CHIEF_ARM_FOREGROUND=1) the headed-arm target and print the armed
-# lines; with a handoff, fire_signal_when_ready starts the successor. deadline_epoch/model/workdir are read from the outer resolution
+# lines. deadline_epoch/model/workdir are read from the outer resolution
 # (constant for the whole invocation), not passed positionally.
 do_arm() {
     local session="$1" doc="$2" fill_signal="$3" log="$4" handoff="${5:-}" arm
