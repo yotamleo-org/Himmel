@@ -90,9 +90,11 @@ set -uo pipefail
 [ "${HIMMEL_CONSOLE_LEG:-0}" = "1" ] || exit 0
 [ -n "${HIMMEL_CONSOLE_NAME:-}" ] || exit 0
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-case "${WORKER_SESSION_CONTEXT_HANDOFF_OK:-}" in
-    ''|0|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]|[Oo][Ff][Ff]) ;;
-    *) exit 0 ;;
+GATE=0
+[ "${HIMMEL_WORKER_RESTORE_GATE:-}" = "1" ] && GATE=1
+MODE="${HIMMEL_WORKER_SESSION_CONTEXT_MODE:-}"
+case "$GATE:$MODE" in
+    0:|0:none) exit 0 ;;
 esac
 
 CEILING_SHARE=75
@@ -170,15 +172,45 @@ is_handoff_script_call() {
     return 0
 }
 
-MODE="${HIMMEL_WORKER_SESSION_CONTEXT_MODE:-}"
-case "$MODE" in
-    ''|none) exit 0 ;;
-    compact|handoff) ;;
-    *)
-        printf 'guard-worker-context-handoff: unknown HIMMEL_WORKER_SESSION_CONTEXT_MODE %s - using compact\n' "$MODE" >&2
-        MODE=compact
-        ;;
-esac
+is_handoff_call() {
+    local path cmd
+    HANDOFF_CALL=no
+    case "$tool" in
+        SendMessage|ListAgents|ToolSearch|TaskStop) HANDOFF_CALL=allow ;;
+        # The mail reads, by exact name and read-only. The idle waker keeps
+        # typing "read them now" while mail sits unread; a denied read let it do so for hours.
+        mcp__himmel-bus__read|mcp__plugin_himmel-bus_himmel-bus__read|ReadNotifications|FetchInboxMessage) HANDOFF_CALL=allow ;;
+        Write|Edit|MultiEdit)
+            path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null)
+            case "$path" in *-RESUME.md) HANDOFF_CALL=allow ;; esac
+            ;;
+        Bash)
+            cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)
+            # A bare call only, or a second command rides the allow.
+            if is_bare_command "$cmd"; then
+                if is_handoff_script_call "$cmd"; then
+                    if [ "$MODE" = handoff ] && [ "$HANDOFF_SCRIPT" = append-results.sh ]; then
+                        handoff_append=1
+                        HANDOFF_CALL="continue"
+                    else
+                        HANDOFF_CALL=allow
+                    fi
+                # WIP add/commit/push, and the status/rev-parse reads a
+                # checkpoint needs, so the hand-off leaves nothing uncommitted.
+                elif grep -qE '^[[:space:]]*git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?(add|commit|push|status|rev-parse)([[:space:]]|$)' <<< "$cmd"; then
+                    HANDOFF_CALL=allow
+                # Back to the worktree: one bare cd, nothing chained after it. The
+                # operand is a literal path: bare, "double" or 'single' quoted;
+                # a $ or backslash in it (a variable target) is refused.
+                elif grep -qE "^[[:space:]]*cd([[:space:]]+([^][:space:];&|<>\$\"'\\\\]+|\"[^\"\$\\\\]*\"|'[^']*'))?[[:space:]]*\$" <<< "$cmd"; then
+                    HANDOFF_CALL=allow
+                elif [ "$MODE" = handoff ]; then
+                    case "$cmd" in "bash "*) selfcheck_cmd=$cmd; HANDOFF_CALL="continue" ;; esac
+                fi
+            fi
+            ;;
+    esac
+}
 
 command -v jq >/dev/null 2>&1 || warn_allow "jq not on PATH"
 
@@ -199,10 +231,23 @@ else
     tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null) || warn_allow "unparseable hook input"
     [ -n "$tool" ] || warn_allow "no tool_name in hook input"
 fi
-LINT_BUDGET=6
-[ "$event" = "PreCompact" ] && LINT_BUDGET=3
 handoff_append=0
 selfcheck_cmd=""
+
+case "${WORKER_SESSION_CONTEXT_HANDOFF_OK:-}" in
+    ''|0|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]|[Oo][Ff][Ff]) ;;
+    *) exit 0 ;;
+esac
+case "$MODE" in
+    ''|none) exit 0 ;;
+    compact|handoff) ;;
+    *)
+        printf 'guard-worker-context-handoff: unknown HIMMEL_WORKER_SESSION_CONTEXT_MODE %s - using compact\n' "$MODE" >&2
+        MODE=compact
+        ;;
+esac
+LINT_BUDGET=6
+[ "$event" = "PreCompact" ] && LINT_BUDGET=3
 transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty' 2>/dev/null)
 if [ -z "$transcript" ] || [ ! -f "$transcript" ] || [ ! -r "$transcript" ]; then
     warn_allow "no readable transcript_path, context fill unknown"
@@ -250,40 +295,8 @@ fi
 [ "$fill" -ge "$threshold" ] || exit 0
 
 # --- hand-off calls always pass -------------------------------------------
-case "$tool" in
-    SendMessage|ListAgents|ToolSearch|TaskStop) exit 0 ;;
-    # The mail reads, by exact name and read-only. The idle waker keeps
-    # typing "read them now" while mail sits unread; a denied read let it do so for hours.
-    mcp__himmel-bus__read|mcp__plugin_himmel-bus_himmel-bus__read|ReadNotifications|FetchInboxMessage) exit 0 ;;
-    Write|Edit|MultiEdit)
-        path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null)
-        case "$path" in *-RESUME.md) exit 0 ;; esac
-        ;;
-    Bash)
-        cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)
-        # A bare call only, or a second command rides the allow.
-        if is_bare_command "$cmd"; then
-            if is_handoff_script_call "$cmd"; then
-                if [ "$MODE" = handoff ] && [ "$HANDOFF_SCRIPT" = append-results.sh ]; then
-                    handoff_append=1
-                else
-                    exit 0
-                fi
-            # WIP add/commit/push, and the status/rev-parse reads a
-            # checkpoint needs, so the hand-off leaves nothing uncommitted.
-            elif grep -qE '^[[:space:]]*git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?(add|commit|push|status|rev-parse)([[:space:]]|$)' <<< "$cmd"; then
-                exit 0
-            # Back to the worktree: one bare cd, nothing chained after it. The
-            # operand is a literal path: bare, "double" or 'single' quoted;
-            # a $ or backslash in it (a variable target) is refused.
-            elif grep -qE "^[[:space:]]*cd([[:space:]]+([^][:space:];&|<>\$\"'\\\\]+|\"[^\"\$\\\\]*\"|'[^']*'))?[[:space:]]*\$" <<< "$cmd"; then
-                exit 0
-            elif [ "$MODE" = handoff ]; then
-                case "$cmd" in "bash "*) selfcheck_cmd=$cmd ;; esac
-            fi
-        fi
-        ;;
-esac
+is_handoff_call
+[ "$HANDOFF_CALL" = allow ] && exit 0
 
 # --- this worker's doc, from the launcher's first turn -----------------------
 first=$(head -n 400 "$transcript" 2>/dev/null | jq -rc '
