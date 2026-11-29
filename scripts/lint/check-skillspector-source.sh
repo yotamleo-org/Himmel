@@ -13,8 +13,9 @@
 # (`==`, `>=`, `<=`, `~=`, `!=`), `pypi.org/project/skillspector`. A longer name
 # that merely starts or ends with it is not a hit. The lint refuses the PyPI
 # name only; it does not check a git URL or rev, and the `uv tool install
-# git+...` form above is the one install form it never matches (a direct
-# reference `skillspector @ git+...` is refused: write the uv form). This
+# git+...` form above is the one install form it never matches (a pip install
+# command naming `skillspector @ git+...` is refused: write the uv form; a
+# standalone direct reference in a requirements file matches no pattern). This
 # script and its test carry those strings as fixtures and are the only exempt
 # files.
 #
