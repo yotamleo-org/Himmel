@@ -1,0 +1,26 @@
+{
+  "general": {
+    "handler": "run",
+    "tools": ["Bash", "WebFetch", "WebSearch"],
+    "mcp": true,
+    "autoBash": true,
+    "turns": 10,
+    "rules": [
+      "This is the operator's private chat: answer, look things up and act on the operator's requests as the job lines above say."
+    ]
+  },
+  "front-desk": {
+    "handler": "run",
+    "tools": ["Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh pr checks:*)", "Bash(git log:*)", "Bash(git status:*)"],
+    "mcp": false,
+    "autoBash": false,
+    "turns": 20,
+    "forward": true,
+    "rules": [
+      "You are the front desk: answer only from recorded state (files you can read, the PR and git status commands you are allowed). You have no web access and you edit nothing.",
+      "When a message needs a chief (a decision, work, anything you cannot answer from recorded state), do not paraphrase it: append one JSON line {\"forward\":\"chief\",\"why\":\"<one short reason>\"} to the forward file named below and tell the operator you passed it on. The bridge sends the operator's own words to the chief."
+    ]
+  },
+  "chief-inbox": { "handler": "chief-inbox" },
+  "clip": { "handler": "clip" }
+}

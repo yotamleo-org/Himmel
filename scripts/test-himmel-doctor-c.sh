@@ -3099,4 +3099,73 @@ else
 fi
 rm -rf "$c104r_t"
 
+echo "== C117: an old Telegram chat key still set -> WARN; none -> OK =="
+c117_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c117.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+mkdir -p "$c117_t/conf" "$c117_t/home"
+: > "$c117_t/bridge.env"
+c117_run() { env -u HIMMEL_STATION_PROFILE HIMMEL_CONFIG_DIR="$c117_t/conf" HIMMEL_DOCTOR_BRIDGE_ENV="$c117_t/bridge.env" HOME="$c117_t/home" bash "$DOC" --no-color --only C117 2>&1; }
+out="$(c117_run)"
+if grepq "$out" -F 'C117-telegram-old-keys: no old Telegram chat key is set'; then pass "C117 none set -> OK"; else fail "C117 none set -> $(printf '%s' "$out" | grep -A1 C117)"; fi
+printf 'TELEGRAM_ALERTS_CHAT_ID=-1001\n' > "$c117_t/conf/himmel.conf"
+printf 'TELEGRAM_GROUP_CHAT_ID=-1002\n' > "$c117_t/bridge.env"
+out="$(c117_run)"
+if grepq "$out" -F 'WARN C117-telegram-old-keys: old Telegram chat keys are still set: TELEGRAM_GROUP_CHAT_ID, TELEGRAM_ALERTS_CHAT_ID'; then pass "C117 old keys set -> WARN naming each"; else fail "C117 old keys set -> $(printf '%s' "$out" | grep -A1 C117)"; fi
+rm -rf "$c117_t"
+
+echo "== C118: the sudo chat's member count =="
+c118_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c118.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+printf '#!/bin/sh\ncat "%s/answer"\n' "$c118_t" > "$c118_t/helper"; chmod +x "$c118_t/helper"
+c118_run() { HIMMEL_DOCTOR_AFK_CONFIG="$c118_t/afk.json" HIMMEL_DOCTOR_AFK_HELPER="$c118_t/helper" bash "$DOC" --no-color --only C118 2>&1; }
+printf '{"operator_id": 7, "notice_chat_id": 0}\n' > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'INFO C118-sudo-chat: no sudo chat is set'; then pass "C118 unset -> INFO"; else fail "C118 unset -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf '{"operator_id": 7, "notice_chat_id": -5333001590}\n' > "$c118_t/afk.json"
+printf 'result=members chat=-5333001590 count=2\n' > "$c118_t/answer"
+out="$(c118_run)"
+if grepq "$out" -F 'C118-sudo-chat: the sudo chat has 2 members (you and the sudo bot)'; then pass "C118 two members -> OK"; else fail "C118 two members -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf 'result=members chat=-5333001590 count=3\n' > "$c118_t/answer"
+out="$(c118_run)"
+if grepq "$out" -F 'FAIL C118-sudo-chat: the sudo chat -5333001590 has 3 members'; then pass "C118 three members -> FAIL"; else fail "C118 three members -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf 'result=no-notice-bot\n' > "$c118_t/answer"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: the sudo chat'"'"'s member count could not be read (result=no-notice-bot)'; then pass "C118 unreadable -> WARN"; else fail "C118 unreadable -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf '{"operator_id": 7, "notice_chat_id": "-5333001590"}\n' > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: notice_chat_id in' && grepq "$out" -F 'is not a JSON integer'; then pass "C118 string id -> WARN, treated as unset"; else fail "C118 string id -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+for ok in -7.0000000000000001 -1e3; do
+    printf '{"operator_id": 7, "notice_chat_id": %s}\n' "$ok" > "$c118_t/afk.json"
+    printf 'result=members chat=-7 count=2\n' > "$c118_t/answer"
+    out="$(c118_run)"
+    if grepq "$out" -F 'C118-sudo-chat: the sudo chat has 2 members'; then pass "C118 $ok is read as an integer, as the broker and the bridge read it"; else fail "C118 $ok -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+done
+for bad in -1000000000000001 -9007199254740990.5 -9007199254740992 -7.5; do
+    printf '{"operator_id": 7, "notice_chat_id": %s}\n' "$bad" > "$c118_t/afk.json"
+    out="$(c118_run)"
+    if grepq "$out" -F 'WARN C118-sudo-chat: notice_chat_id in' && grepq "$out" -F 'is not a JSON integer'; then pass "C118 $bad (past the 10^15 bound or fractional) -> WARN"; else fail "C118 $bad -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+done
+printf '{"operator_id": 7, "notice_chat_id": -1000000000000000}\n' > "$c118_t/afk.json"
+printf 'result=members chat=-1000000000000000 count=2\n' > "$c118_t/answer"
+out="$(c118_run)"
+if grepq "$out" -F 'C118-sudo-chat: the sudo chat has 2 members'; then pass "C118 -1000000000000000 (the bound itself) is accepted"; else fail "C118 at the bound -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf '{"operator_id": 7, "notice_chat_id": -5333001590}{"x"' > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: cannot read or parse the sudo config'; then pass "C118 a valid object then malformed JSON -> WARN unverified"; else fail "C118 object then garbage -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+: > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: cannot read or parse the sudo config'; then pass "C118 empty config -> WARN unverified"; else fail "C118 empty config -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf '[1]\n' > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: cannot read or parse the sudo config'; then pass "C118 non-object config -> WARN unverified"; else fail "C118 non-object config -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf '{"operator_id": 7, "notice_chat_id": -5333001590' > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: cannot read or parse the sudo config' && grepq "$out" -F 'so the sudo chat is unverified'; then pass "C118 malformed config -> WARN unverified"; else fail "C118 malformed config -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+if grepq "$out" -F 'no sudo chat is set'; then fail "C118 malformed config is not reported as unset"; else pass "C118 malformed config is not reported as unset"; fi
+rm -f "$c118_t/afk.json"; mkdir "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: cannot read or parse the sudo config'; then pass "C118 unreadable config -> WARN unverified"; else fail "C118 unreadable config -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+rmdir "$c118_t/afk.json"; printf '{"operator_id": 7}\n' > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'INFO C118-sudo-chat: no sudo chat is set'; then pass "C118 readable config without the key -> INFO unset"; else fail "C118 no key -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+rm -rf "$c118_t"
+
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

@@ -7,8 +7,8 @@
 # <note> names the keys the chief signed in the same row.
 #
 # <words-file> holds only the operator's words, so no shell quoting touches
-# them. Over 500 characters they are cut, and the line says how many characters
-# were left out. The line leads with the words.
+# them. They go whole: the router splits a long line into parts. The line leads
+# with the words.
 #
 # Exit 0 only on a send. 1: no operator chat id, an unreadable words file or a
 # failing sender. 77: the sender refused the send (_MBA_REFUSED=1, a test
@@ -27,10 +27,6 @@ kind="$1" scope="$2" signer="$3" decision="$4" words_file="$5" note="${6:-}"
 case "$kind" in record|signature) ;; *) echo "$usage" >&2; exit 2 ;; esac
 
 words="$(cat -- "$words_file" 2>/dev/null)" || { echo "spec-signer-alert: cannot read the words file $words_file; nothing sent" >&2; exit 1; }  # swallow-ok: a failed read exits 1 here and sends nothing
-max=500
-if [ "${#words}" -gt "$max" ]; then
-    words="${words:0:$max} [${#words} characters, $(( ${#words} - max )) left out]"
-fi
 
 # shellcheck source=scripts/lib/merge-block-alert.sh
 . "$REPO/scripts/lib/merge-block-alert.sh" || { echo "spec-signer-alert: cannot load the sender library; nothing sent" >&2; exit 1; }
@@ -39,9 +35,9 @@ chat="$(_mba_operator_chat)" || chat=""
 [ -n "$chat" ] || { echo "spec-signer-alert: no operator chat id in ${TELEGRAM_ACCESS_PATH:-$HOME/.claude/channels/telegram/access.json}; nothing sent" >&2; exit 1; }
 
 if [ "$kind" = record ]; then
-    text="\"$words\" — spec signer: $scope now signed by $signer, decision $decision${note:+; $note}"
+    text="\"$words\" — spec signer: $scope now signed by $signer, decision $decision${note:+; $note}. Do: check this is the signer you chose"
 else
-    text="\"$words\" — operator signature recorded for $scope, decision $decision${note:+; chief-signed in this row: $note}"
+    text="\"$words\" — operator signature recorded for $scope, decision $decision${note:+; chief-signed in this row: $note}. Do: check you signed this"
 fi
 _mba_send "$chat" "$text" spec-signer </dev/null || { echo "spec-signer-alert: the sender failed; nothing sent" >&2; exit 1; }
 [ "${_MBA_REFUSED:-0}" != 1 ] || { echo "spec-signer-alert: the send was refused; nothing sent" >&2; exit 77; }
