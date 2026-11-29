@@ -351,6 +351,7 @@ function findRuling(id, bucket, deps) {
 function openPointer(ask, deps) {
   const { authority, pointer } = ask.step;
   if (authority === 'evidence') {
+    if (deps.ledgerUnreadable) return { open: false, why: 'the route ledger cannot be read, so a used pointer cannot be ruled out' };
     if (deps.pointerUsed?.(authority, pointer)) return { open: false, why: 'the pointer was already used by another launch' };
     return openEvidence(ask, pointer, deps);
   }
@@ -518,7 +519,10 @@ function parseRow(line) {
 
 export function readLedger(path) {
   let text;
-  try { text = readFileSync(path, 'utf8'); } catch { return []; }
+  try { text = readFileSync(path, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return [];
+    throw e;
+  }
   const rows = [];
   for (const line of text.split('\n')) {
     if (!line) continue;
@@ -738,8 +742,10 @@ export function main(argv) {
     const path = ledgerPath();
     const toolUse = present(flags['tool-use-id']) ? flags['tool-use-id'] : '';
     const who = { session: flags.session, tool_use_id: toolUse, key: toolUse || (present(flags.brief) ? flags.brief : '') };
-    const used = readLedger(path);
-    const deps = { pointerUsed: (authority, pointer) => pointerUsed(used, authority, pointer, who.key) };
+    let used = [];
+    let ledgerUnreadable = false;
+    try { used = readLedger(path); } catch (e) { ledgerUnreadable = true; fail(`ledger not read at ${path}: ${e.message}`); }
+    const deps = { ledgerUnreadable, pointerUsed: (authority, pointer) => pointerUsed(used, authority, pointer, who.key) };
     switch (command) {
       case 'ask': {
         if (!flags.kind) { fail('ask needs --kind'); return 2; }

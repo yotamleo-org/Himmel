@@ -147,6 +147,18 @@ test('a pointer longer than the ledger keeps is still recognised as used under a
   assert.equal(again.status, 0, again.stdout + again.stderr);
 });
 
+test('a ledger that exists but cannot be read opens no evidence step, and an ask with no pointer still answers', () => {
+  const unreadable = join(dir, 'ledger-is-a-folder.jsonl');
+  mkdirSync(unreadable, { recursive: true });
+  const prev = legDoc('PROJ-77-N1-unreadable-2026-11-28.md');
+  const step = helper(unreadable, stepLine(prev), ['--tool-use-id', 'toolu_a', '--session', 's1']);
+  assert.equal(step.status, 1, step.stdout + step.stderr);
+  assert.equal(JSON.parse(step.stdout).route.refusal, 'no-authority');
+  assert.match(step.stderr, /ledger/);
+  const plain = run(unreadable, ['ask', '--no-lanes', '--kind', 'research']);
+  assert.equal(plain.status, 0, plain.stdout + plain.stderr);
+});
+
 test('a forged row opens nothing', () => {
   const ledger = fresh();
   const missing = join(dir, 'never-written.md');
