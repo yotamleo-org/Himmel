@@ -89,6 +89,75 @@ _mba_sentinel_path() {
     printf '%s/%s__%s__%s%s\n' "$dir" "${1//\//_}" "$2" "$3" "${4:-}"
 }
 
+_MBA_TRANSIENT_TTL=600
+merge_block_transient() {
+    local op="${1:-}" repo="${2:-}" pr="${3:-}" head="${4:-}" marker
+    case "$repo$pr$head" in *[!A-Za-z0-9._/-]*|'') return 0 ;; esac
+    [ -n "$repo" ] && [ -n "$pr" ] && [ -n "$head" ] || return 0
+    marker=$(_mba_sentinel_path "$repo" "$pr" "$head" .transient) || return 0
+    case "$op" in
+        clear) rm -f "$marker" 2>/dev/null ;;
+        set)
+            mkdir -p "$(_mba_sentinel_dir)" 2>/dev/null || return 0
+            printf 'ppid=%s at=%s\n' "$PPID" "$(date +%s)" > "$marker" 2>/dev/null
+            ;;
+    esac
+    return 0
+}
+
+_mba_transient_bound() {
+    local marker="$1" line re='^ppid=([0-9]{1,10}) at=([0-9]{1,12})$' rc=1 age
+    [ -f "$marker" ] || return 1
+    line=$(cat "$marker" 2>/dev/null)
+    if [[ $line =~ $re ]] && [ "${BASH_REMATCH[1]}" = "$$" ]; then
+        age=$(( $(date +%s) - 10#${BASH_REMATCH[2]} ))
+        if [ "$age" -ge 0 ] && [ "$age" -lt "$_MBA_TRANSIENT_TTL" ]; then rc=0; fi
+    fi
+    rm -f "$marker" 2>/dev/null
+    return "$rc"
+}
+
+_mba_live_chief() {
+    local name="${1:-}" root guard_rc=0 inbox next nextin L hops=0 seen=" " raw age out rc=0
+    local hbre='^hb=([0-9]{1,16}) pid=[0-9]+ key=[^[:space:]]+ tick=(ok|fail|-) state=(waiting|sampling|exited)( exit=([^[:space:]]+))?$'
+    if [ "${HIMMEL_TEST_FIXTURE:-}" = "1" ] && [ -z "${MERGE_WATCH_ALERT_BRIDGE_ROOT:-}" ] && [ -z "${BRIDGE_ROOT:-}" ]; then
+        return 1
+    fi
+    root="${MERGE_WATCH_ALERT_BRIDGE_ROOT:-${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}}"
+    bash "$_MBA_LIB_DIR/test-run-guard" check --quiet merge-watch-route "$root" || guard_rc=$?
+    [ "$guard_rc" != 77 ] || return 1
+    L="$name"
+    inbox=$(_mba_chief_inbox_path "$root" "$L") || return 1
+    while [ "$hops" -lt 1000 ]; do
+        next=""
+        IFS= read -r next < "$inbox.handover" 2>/dev/null || true
+        next="${next#"${next%%[![:space:]]*}"}"; next="${next%"${next##*[![:space:]]}"}"
+        [ -n "$next" ] || break
+        nextin=$(_mba_chief_inbox_path "$root" "$next") || break
+        case "$seen$L " in *" $next "*) break ;; esac
+        [ -f "$nextin" ] || break
+        seen="$seen$L "; L="$next"; inbox="$nextin"; hops=$((hops + 1))
+    done
+    [ -f "$inbox" ] || return 1
+    raw=$(cat "$inbox.wait" 2>/dev/null) || return 1
+    raw="${raw#"${raw%%[![:space:]]*}"}"; raw="${raw%"${raw##*[![:space:]]}"}"
+    [[ $raw =~ $hbre ]] || return 1
+    age=$(( $(date +%s) - 10#${BASH_REMATCH[1]} ))
+    [ "$age" -ge 0 ] || return 1
+    case "${BASH_REMATCH[3]}" in
+        waiting|sampling) [ "$age" -lt 300 ] || return 1 ;;
+        exited)
+            case "${BASH_REMATCH[5]}" in wake-*) ;; *) return 1 ;; esac
+            [ "$age" -lt 1800 ] || return 1 ;;
+    esac
+    command -v timeout >/dev/null 2>&1 || return 1
+    [ -d "${CLAUDE_SESSIONS_PROC:-/proc}" ] || return 1
+    out=$(timeout -k 5 "${MERGE_BLOCK_ALERT_TIMEOUT_SECS:-30}" bash "$_MBA_LIB_DIR/../telegram/chief-census.sh" 2>/dev/null) || rc=$?
+    [ "$rc" = 0 ] || return 1
+    printf '%s\n' "$out" | awk -F'\t' -v n="$L" '$2 == n { f = 1 } END { exit !f }' || return 1
+    printf '%s\n' "$L"
+}
+
 merge_block_alert() {
     local repo="${1:-}" pr="${2:-}" head="${3:-}"
     shift 3 2>/dev/null || shift $#
@@ -99,9 +168,37 @@ merge_block_alert() {
     case "$repo$pr$head" in *[!A-Za-z0-9._/-]*|'') return 0 ;; esac
     [ -n "$repo" ] && [ -n "$pr" ] && [ -n "$head" ] || return 0
 
+    case "$rule" in
+        *"required set is unreadable (check-ci exit 5)"*)
+            local tmark
+            if tmark=$(_mba_sentinel_path "$repo" "$pr" "$head" .transient) && _mba_transient_bound "$tmark"; then
+                echo "merge-block-alert: transient required-set read — no message sent; re-run once GitHub answers" >&2
+                return 0
+            fi ;;
+    esac
+
     mkdir -p "$(_mba_sentinel_dir)" 2>/dev/null || return 0
     local sentinel
     sentinel=$(_mba_sentinel_path "$repo" "$pr" "$head") || return 0
+
+    [ ! -e "$sentinel" ] || return 0
+    local chief_key chief_told="" L route=1
+    if chief_key=$(_mba_sentinel_path "$repo" "$pr" "$head" .chief) && [ -f "$chief_key" ]; then
+        IFS= read -r chief_told < "$chief_key" 2>/dev/null || true
+        if [ -n "$chief_told" ] && _mba_live_chief "$chief_told" >/dev/null; then return 0; fi
+        route=0
+    fi
+
+    if [ "$route" = 1 ] && [ "${_mba_operator_only:-}" != 1 ] && chief_worker && [ -n "${HIMMEL_CONSOLE_NAME:-}" ] \
+        && _mba_chief_inbox_path x "${HIMMEL_CONSOLE_NAME}" >/dev/null && L=$(_mba_live_chief "$HIMMEL_CONSOLE_NAME") && [ -n "$L" ]; then
+        if ( set -o noclobber; printf '%s\n' "$L" > "$chief_key" ) 2>/dev/null; then
+            if _mba_route_chief "$repo" "$pr" "$L" "MERGE-BLOCKED ${repo}#${pr} @${short}: ${rule}"; then return 0; fi
+            rm -f "$chief_key" 2>/dev/null
+        elif [ -e "$chief_key" ]; then
+            return 0
+        fi
+    fi
+
     # Atomic create: the loser of a race sees the file and stays silent.
     ( set -o noclobber; : > "$sentinel" ) 2>/dev/null || return 0
 
