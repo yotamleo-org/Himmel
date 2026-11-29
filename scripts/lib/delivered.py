@@ -7,7 +7,7 @@ changed_elsewhere answers None (unknown), and squash_commit and cited_commit rai
 - comment_delivery(body, own_keys, done_of): the newest mirror comment saying the ticket folds into, or was
   delivered or superseded by, another key that done_of calls Done -> (key, stamp, phrase), else None. A not, never,
   no longer, if, unless or whether earlier in the phrase's sentence skips it, as does an if, unless, whether or
-  once later in it.
+  once later in it; a sentence ends at . ; ! ? or a blank line, never at a soft line wrap.
 - squash_commit(git_dir, ref, pr): the one commit on ref whose subject ends `(#<pr>)`, else None.
 - cited_commit(git_dir, ref, key): the newest commit on ref whose subject holds `[<key>]`, else None.
 - done_line(body, key): the body has a `## Ticket coverage` item naming key that ends `: done` and is no deferral or
@@ -23,8 +23,8 @@ import subprocess
 from pr_remainder import COVERAGE_HEAD_RE, DEFERRED_RE, HEADING_RE, LIST_RE, OWED_ANY_RE
 
 FOLD_RE = re.compile(r'\b(?:(?:folds?|folded)\s+into|(?:delivered|superseded)\s+by)\s+\[?([A-Z][A-Z0-9]*-\d+)\]?', re.I)
-NEG_RE = re.compile(r'\b(?:not|never|no longer|if|unless|whether)\b[^.;\n]*$', re.I)
-COND_AFTER_RE = re.compile(r'^[^.;\n]*?\b(?:if|unless|whether|once)\b', re.I)
+NEG_RE = re.compile(r'\b(?:not|never|no longer|if|unless|whether)\b(?:(?!\n[ \t]*\n)[^.;!?])*$', re.I)
+COND_AFTER_RE = re.compile(r'^(?:(?!\n[ \t]*\n)[^.;!?])*?\b(?:if|unless|whether|once)\b', re.I)
 MAX_PATHS = 8
 GIT_TIMEOUT = 60
 DONE_END_RE = re.compile(r':[ \t]*done[^A-Za-z0-9]*$')
@@ -41,8 +41,7 @@ def comment_delivery(body, own_keys, done_of):
         stamp = heading.partition(' — ')[2].strip()
         for m in FOLD_RE.finditer(text):
             key = m.group(1).upper()
-            start = max(text.rfind(c, 0, m.start()) for c in '.;\n') + 1
-            if (NEG_RE.search(text[start:m.start()]) or COND_AFTER_RE.search(text[m.end():]) or key in own
+            if (NEG_RE.search(text[:m.start()]) or COND_AFTER_RE.search(text[m.end():]) or key in own
                     or not done_of(key)):
                 continue
             found = (key, stamp, m.group(0))
