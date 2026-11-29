@@ -1310,7 +1310,6 @@ else
 fi
 
 # ── SC9: the wet-run fence refuses a live-looking $HOME ───────
-# mk_fence seeds a fixture HOME carrying the credentials marker plus populated state.
 FENCE_HOME="$TMP/fencehome"
 FENCE_CHANNEL="$FENCE_HOME/.claude/channels/telegram"
 FENCE_BRIDGE="$FENCE_HOME/.claude/handover/bridge"
@@ -1599,7 +1598,6 @@ else
     echo "FAIL Documents/telegram/x was removed through the symlinked parent (!)"; FAILED=$((FAILED + 1))
 fi
 
-# ── SC14: same symlinked-ANCESTOR shape as SC13, the link target a plain directory.
 SC14_HOME="$TMP/sc14-fakehome"
 mkdir -p "$SC14_HOME/.claude" "$SC14_HOME/elsewhere/telegram"
 printf 'x\n' > "$SC14_HOME/elsewhere/telegram/x"
