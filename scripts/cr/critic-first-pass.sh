@@ -582,20 +582,17 @@ _cfp_effort_lookup() {
     EL_REG="$_el_reg" EL_SHIP="$_el_ship" EL_SLUG="$_cfp_slug_arg" EL_MODEL="$model" node -e '
       const levels = ["none","minimal","low","medium","high","xhigh","max","ultra"];
       const eq = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
-      const find = (txt) => {
-        let panel = [];
-        try { panel = JSON.parse(txt).panel || []; } catch (e) { panel = []; }
-        return panel.find(r => r && typeof r === "object" && !r.drop
-          && (process.env.EL_SLUG ? eq(r.slug, process.env.EL_SLUG) : eq(r.model, process.env.EL_MODEL)));
-      };
-      const row = find(process.env.EL_REG);
+      const parse = (txt) => { try { const p = JSON.parse(txt).panel; return Array.isArray(p) ? p : null; } catch (e) { return null; } };
+      const live = (r) => r && typeof r === "object" && !r.drop;
+      const find = (panel, slug, model) => panel.find(r => live(r) && slug && eq(r.slug, slug)) || panel.find(r => live(r) && model && eq(r.model, model));
+      const reg = parse(process.env.EL_REG);
+      if (!reg) { process.stdout.write("missing\tthe registry could not be read as a panel"); process.exit(0); }
+      const row = find(reg, process.env.EL_SLUG, process.env.EL_MODEL);
       if (!row) { process.stdout.write("unregistered"); process.exit(0); }
-      const ship = find(process.env.EL_SHIP);
-      for (const r of [row, ship]) {
-        if (r && levels.includes(r.effort)) { process.stdout.write("ok\t" + r.effort); process.exit(0); }
-      }
-      const seen = row.effort === undefined ? "has no effort" : "has effort \"" + String(row.effort) + "\", which is not a level";
-      process.stdout.write("missing\t" + seen);' 2>/dev/null || printf 'missing\tthe registry could not be read\n'
+      if (levels.includes(row.effort)) { process.stdout.write("ok\t" + row.effort); process.exit(0); }
+      const ship = row.effort === undefined ? find(parse(process.env.EL_SHIP) || [], row.slug, row.model) : null;
+      if (ship && levels.includes(ship.effort)) { process.stdout.write("ok\t" + ship.effort); process.exit(0); }
+      process.stdout.write("missing\t" + (row.effort === undefined ? "has no effort" : "has effort \"" + String(row.effort) + "\", which is not a level"));' 2>/dev/null || printf 'missing\tthe registry could not be read\n'
 }
 _cfp_effort=""
 case "$provider" in
@@ -916,11 +913,13 @@ _cfp_record_score() {
     _crs_i="$(_crs_n 'Important Issues' found)"
     _crs_s="$(_crs_n 'Suggestions' found)"
     _crs_d="$(_crs_n 'Dropped Citations' dropped)"
+    _crs_effort="$_cfp_effort"
+    case "$provider" in claude-api|claude-subscription) _crs_effort="$(_cfp_claude_effort)" ;; esac
     CR_LEDGER="$_crs_ledger" bash "$SCRIPT_DIR/ledger-append.sh" score \
         --branch "${CR_TARGET_BRANCH:-$(git branch --show-current 2>/dev/null || true)}" \
         --head "$_crs_head" --model "$slug" --responding-model "$model" \
         --critical "${_crs_c:-0}" --important "${_crs_i:-0}" --suggestions "${_crs_s:-0}" \
-        --dropped "${_crs_d:-0}" ${_cfp_effort:+--effort "$_cfp_effort"} --raw-path "$_crs_path" >/dev/null 2>&1 \
+        --dropped "${_crs_d:-0}" ${_crs_effort:+--effort "$_crs_effort"} --raw-path "$_crs_path" >/dev/null 2>&1 \
         || echo "critic-first-pass.sh: score row append failed (raw kept at $_crs_path)" >&2
     return 0
 }

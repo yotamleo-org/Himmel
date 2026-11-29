@@ -3275,7 +3275,7 @@ printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-
 printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","mode":"hard"},{"slug":"coderabbit","provider":"github-app","mode":"best-effort"}]}' > "$c121_t/noeffort.json"
 c121_run() { HIMMEL_DOCTOR_CRITICS_JSON="$1" HIMMEL_DOCTOR_CR_LEDGER="$2" HOME="$c121_t/home" bash "$DOC" --root "$REPO_ROOT" --no-color --only C121 2>&1; }
 echo "== C121: the last run recorded the registry's effort -> OK, an older run at another effort does not matter =="
-printf '%s\n' '{"kind":"score","model":"codex","effort":"medium"}' '{"kind":"avail","model":"codex","status":"ok"}' '{"kind":"score","model":"codex","effort":"high"}' '{"kind":"score","model":"codex"}' > "$c121_t/match.jsonl"
+printf '%s\n' '{"kind":"score","model":"codex","effort":"medium"}' '{"kind":"avail","model":"codex","status":"ok"}' '{"kind":"score","model":"codex","effort":"high"}' > "$c121_t/match.jsonl"
 out="$(c121_run "$c121_t/ok.json" "$c121_t/match.jsonl")"
 if grepq "$out" -F 'OK   C121-reviewer-effort' && grepq "$out" -F 'codex' && ! grepq "$out" -E '(WARN|INFO) C121'; then pass "C121 matching last run prints OK"; else fail "C121 match -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C121: the last run recorded another effort than the registry row -> WARN naming both =="
@@ -3288,7 +3288,15 @@ if grepq "$out" -F 'WARN C121-reviewer-effort' && grepq "$out" -F "'codex'" && g
 echo "== C121: no run has recorded an effort yet -> OK that says so, never WARN =="
 printf '%s\n' '{"kind":"score","model":"codex"}' > "$c121_t/old.jsonl"
 out="$(c121_run "$c121_t/ok.json" "$c121_t/old.jsonl")"
-if grepq "$out" -F 'OK   C121-reviewer-effort' && grepq "$out" -F 'no run has recorded' && ! grepq "$out" -E 'WARN C121'; then pass "C121 no recorded effort -> OK saying so"; else fail "C121 no recorded run -> $(printf '%s' "$out" | head -4)"; fi
+if grepq "$out" -F 'OK   C121-reviewer-effort' && grepq "$out" -F 'last run recorded no effort' && ! grepq "$out" -E 'WARN C121'; then pass "C121 no recorded effort -> OK saying so"; else fail "C121 no recorded run -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C121: the newest run recorded no effort, an older run did -> OK that says the last run recorded none =="
+printf '%s\n' '{"kind":"score","model":"codex","effort":"high"}' '{"kind":"score","model":"codex"}' > "$c121_t/newer-unpinned.jsonl"
+out="$(c121_run "$c121_t/ok.json" "$c121_t/newer-unpinned.jsonl")"
+if grepq "$out" -F 'OK   C121-reviewer-effort' && grepq "$out" -F 'last run recorded no effort' && ! grepq "$out" -F 'last run matches'; then pass "C121 newest run without effort is not hidden by an older matching run"; else fail "C121 newer unpinned -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C121: a dispatched row with no model -> WARN naming the row =="
+printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","effort":"high"},{"slug":"modelless","provider":"openai-codex","effort":"high"}]}' > "$c121_t/nomodel.json"
+out="$(c121_run "$c121_t/nomodel.json" "$c121_t/match.jsonl")"
+if grepq "$out" -F 'WARN C121-reviewer-effort' && grepq "$out" -F "'modelless'" && grepq "$out" -F 'no model' && ! grepq "$out" -E 'OK   C121'; then pass "C121 model-less row -> WARN, no all-clear"; else fail "C121 no model -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C121: no ledger file -> OK that says so =="
 out="$(c121_run "$c121_t/ok.json" "$c121_t/absent.jsonl")"
 if grepq "$out" -F 'OK   C121-reviewer-effort' && grepq "$out" -F 'no run has recorded' && ! grepq "$out" -E 'WARN C121'; then pass "C121 absent ledger -> OK"; else fail "C121 absent ledger -> $(printf '%s' "$out" | head -4)"; fi

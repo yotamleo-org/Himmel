@@ -6709,14 +6709,14 @@ check_c120_build_unsigned() {
 
 check_c121_reviewer_effort() {
     command -v jq >/dev/null 2>&1 || { emit INFO C121-reviewer-effort "jq not on PATH -- reviewer effort not checked"; return 0; }
-    local reg ledger common rows slug effort last bad="" good="" row
+    local reg ledger common rows slug model effort last bad="" good=""
     if [ -n "${HIMMEL_DOCTOR_CRITICS_JSON:-}" ]; then
         reg="$(cat "$HIMMEL_DOCTOR_CRITICS_JSON" 2>/dev/null)" || reg=""  # swallow-ok: an unreadable registry reads as no registry below
     else
         reg="$( . "$SELF_DIR/lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$REPO_ROOT/scripts/cr" 2>/dev/null )" || reg=""  # swallow-ok: falls back to the shipped file below
         [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/cr/critics.json" 2>/dev/null)" || reg=""  # swallow-ok: an unreadable registry reads as no registry below
     fi
-    rows="$(printf '%s' "$reg" | jq -r '.panel[]? | select(type == "object" and ((.drop // false) | not) and ((.model // "") != "") and ((.provider // "") | test("^(github-app|claude|api$|subscription$)") | not)) | [.slug, (.effort // "")] | @tsv' 2>/dev/null)" || rows=""
+    rows="$(printf '%s' "$reg" | jq -r '.panel[]? | select(type == "object" and ((.drop // false) | not) and ((.provider // "") | test("^(github-app|claude|api$|subscription$)") | not)) | [(.slug // "-"), ((.model // "") | if . == "" then "-" else . end), (.effort // "-")] | @tsv' 2>/dev/null)" || rows=""
     if [ -z "$rows" ]; then
         emit INFO C121-reviewer-effort "no dispatched reviewer row could be read from the registry -- reviewer effort not checked"
         return 0
@@ -6726,18 +6726,24 @@ check_c121_reviewer_effort() {
         common="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
         [ -z "$common" ] || ledger="$common/cr-critic-scores.jsonl"
     fi
-    while IFS=$'\t' read -r slug effort; do
+    while IFS=$'\t' read -r slug model effort; do
         [ -n "$slug" ] || continue
+        if [ "$model" = "-" ]; then
+            bad="${bad:+$bad; }reviewer row '$slug' names no model in the registry"
+            continue
+        fi
         case "$effort" in
             none|minimal|low|medium|high|xhigh|max|ultra) ;;
-            *) bad="${bad:+$bad; }reviewer row '$slug' has no effort level in the registry (found '${effort:-nothing}')"; continue ;;
+            *) bad="${bad:+$bad; }reviewer row '$slug' has no effort level in the registry (found '${effort/#-/nothing}')"; continue ;;
         esac
         last=""
         if [ -n "$ledger" ] && [ -f "$ledger" ]; then
-            last="$(jq -Rr --arg s "$slug" 'fromjson? | select(type == "object" and .kind == "score" and .model == $s and has("effort")) | .effort' "$ledger" 2>/dev/null | tail -n 1)" || last=""
+            last="$(jq -Rr --arg s "$slug" 'fromjson? | select(type == "object" and .kind == "score" and .model == $s) | (.effort // "-")' "$ledger" 2>/dev/null | tail -n 1)" || last=""
         fi
         if [ -z "$last" ]; then
             good="${good:+$good, }$slug $effort (no run has recorded an effort yet)"
+        elif [ "$last" = "-" ]; then
+            good="${good:+$good, }$slug $effort (its last run recorded no effort)"
         elif [ "$last" != "$effort" ]; then
             bad="${bad:+$bad; }reviewer row '$slug' says effort $effort but its last recorded run used $last"
         else
@@ -6748,7 +6754,7 @@ $rows
 EOF
     if [ -n "$bad" ]; then
         emit WARN C121-reviewer-effort "$bad" \
-            "set the row's effort in scripts/cr/critics.json (or the critics.local.json overlay) to the level the panel should run at; a mismatch with the last run means a run used another path, so re-run the panel and read the new score row"
+            "name the model and the effort in the row (scripts/cr/critics.json or the critics.local.json overlay); where the last run differs from the row, re-run the panel and read the new score row, and if it still differs a launch path is not passing the row's effort"
         return 0
     fi
     emit OK C121-reviewer-effort "every dispatched reviewer row names an effort: $good"
