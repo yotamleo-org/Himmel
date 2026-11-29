@@ -1044,6 +1044,27 @@ rs_nodotcompgen() { compgen() { builtin compgen "$@" | grep -v '^\.'; return 0; 
 assert_rc "11536 a compgen that lists no dotfile keeps the deny" 2 "$(rs_nodotcompgen 'cd only && cat *')"
 assert_rc "11536 control: the same compgen still proves a clean dir" "$rs_proved" "$(rs_nodotcompgen 'cd verdicts/q1 && cat *')"
 }
+# shellcheck disable=SC2016
+{
+assert_rc "11550 cd empty && find -exec cat .en*"          2 "$(run_in_shiftdir 'cd empty && find . -exec cat .en* \;')"
+assert_rc "11550 cd empty && find -execdir cat .en*"       2 "$(run_in_shiftdir 'cd empty && find . -execdir cat .en* \;')"
+assert_rc "11550 cd empty && find -ok cat .en*"            2 "$(run_in_shiftdir 'cd empty && find . -ok cat .en* \;')"
+assert_rc "11550 cd empty && find -okdir cat .en*"         2 "$(run_in_shiftdir 'cd empty && find . -okdir cat .en* \;')"
+assert_rc "11550 cd empty && find -exec cat .en* +"        2 "$(run_in_shiftdir 'cd empty && find . -exec cat .en* {} +')"
+assert_rc "11550 cd sub && find -exec cat .en*"            2 "$(run_in_shiftdir 'cd sub && find . -exec cat .en* \;')"
+assert_rc "11550 find -exec cat .env"                      2 "$(run_in_shiftdir 'find . -exec cat .env \;')"
+assert_rc "11550 find -execdir cat .env"                   2 "$(run_in_shiftdir 'find . -execdir cat .env \;')"
+assert_rc "11550 find -ok cat .env"                        2 "$(run_in_shiftdir 'find . -ok cat .env \;')"
+assert_rc "11550 find -exec cat .env {} +"                 2 "$(run_in_shiftdir 'find . -exec cat .env {} +')"
+assert_rc "11550 find -exec bash -c cat .env"              2 "$(run_in_shiftdir "find . -exec bash -c 'cat .env' \\;")"
+assert_rc "11550 find -exec after another -exec"           2 "$(run_in_shiftdir 'find . -exec echo {} \; -exec cat .env \;')"
+assert_rc "11550 control: a plain find"                    0 "$(run_in_shiftdir 'find .')"
+assert_rc "11550 control: cd empty && a plain find"        0 "$(run_in_shiftdir 'cd empty && find . -name notes')"
+assert_rc "11550 control: find -exec cat a non-secret"     0 "$(run_in_shiftdir 'find . -exec cat notes.txt \;')"
+assert_rc "11550 control: find -exec cat {} (no name)"     0 "$(run_in_shiftdir 'find . -name notes.txt -exec cat {} \;')"
+assert_rc "11550 control: cd empty && find -exec non-secret" 0 "$(run_in_shiftdir 'cd empty && find . -exec cat notes.txt \;')"
+assert_rc "11550 control: a secret name after the terminator" 0 "$(run_in_shiftdir 'find . -exec echo {} \; -name .env')"
+}
 rm -rf "$SHIFTDIR"
 nolib=$(mktemp -d "${TMPDIR:-/tmp}/guard-nolib.XXXXXX") || exit 1
 cp "$HOOK" "$nolib/block-read-secrets.sh"
