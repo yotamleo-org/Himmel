@@ -725,7 +725,7 @@ echo queued
 ''')
         subprocess.run(['python3', '-I', str(HERE / 'owed-service.py'), '--inbox', str(self.inbox),
                         '--doc', str(self.doc), '--chief', 'chief'], env=self.env, capture_output=True, timeout=3)
-        self.assertIn('--kind chief-reply', (self.root / 'send-args').read_text())
+        self.assertIn('--kind chief-ask', (self.root / 'send-args').read_text())
 
     def test_bad_operator_retry_is_visible_and_does_not_block_later_owed_row(self):
         service, _, ledger, _, retry = self.operator_fixture()
