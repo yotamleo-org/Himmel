@@ -1237,6 +1237,9 @@ got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: two qids' GOs each naming 
 rm -rf "$H14/L"; j14 L real "$T3" "supersedes: K/two:$(sha12 "$H14/K/two.md")"
 rm -rf "$H14/J"; j14 J real "2026-11-01T12:00:00Z" "supersedes: K/one:$(sha12 "$H14/K/one.md")"
 got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: the union is read at the oldest contributing GO stamp, so a record newer than it stands (fails closed): $got"
+rm -rf "$H14"; k14 judge "$B12" "$T2"; KS14=$(sha12 "$H14/K/judge.md")
+rec12h "$H14" J other "**GO** for head \`$B12\`." "$T3" "supersedes: K/judge:$KS14" "pr: 93" 94; sign12 "$H14" J other
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a pr: 93 line in another PR's GO evidence does not make that GO this PR's, so it never supersedes the NO-GO: $got"
 
 if [ "$FAIL" -eq 0 ]; then
     echo "PASS: test-go-gate.sh"

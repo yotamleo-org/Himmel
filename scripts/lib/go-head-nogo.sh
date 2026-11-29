@@ -8,7 +8,7 @@
 # at the head and older than it. Only a record naming `pr: <pr>` can name one. rc 1 with the
 # reason on stdout; rc 2 on a read failure.
 go_head_nogo() {
-    local LC_ALL=C qids q sset t oldest="" named="" rf cf frc tmpd cr=$'\r'
+    local LC_ALL=C qids q sset t oldest="" named="" rf cf frc tmpd hl
     qids=$(go_pr_qids "$1" "$2" "$4") || { printf '%s\n' "$qids"; return 2; }
     [ -n "$qids" ] || { go_nogo_after "$1" "$2" "$3" "$4"; return; }
     tmpd=$(mktemp -d "${TMPDIR:-/tmp}/go-head-nogo.XXXXXX") || { printf 'cannot make a scratch directory to read the verdicts of PR %s\n' "$2"; return 2; }  # prim-ok: a sourced lib for go.sh and merge-on-green.sh, neither of which loads prim.sh
@@ -19,7 +19,7 @@ go_head_nogo() {
             [ -e "$rf" ] || continue
             cf="$tmpd/$q/${rf##*/}"
             if ! cp "$rf" "$cf"; then rm -rf "$tmpd"; printf 'cannot read the verdict %s\n' "$rf"; return 2; fi
-            frc=0; grep -qxE -e "pr: ${2}${cr}?" "$cf" || frc=$?
+            frc=0; hl=$(go_header_lines "$cf") && { grep -qxE -e "pr: ${2}" <<< "$hl" || frc=$?; } || frc=2
             case "$frc" in
                 0) ;;
                 1) rm -f "$cf" || { rm -rf "$tmpd"; printf 'cannot set aside the verdict %s of another PR\n' "$rf"; return 2; } ;;
