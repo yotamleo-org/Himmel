@@ -272,15 +272,62 @@ export function launchLine(briefPath) {
 }
 
 // ---- I/O (CLI only) ----
+let primaryRoot;
 function primaryCheckout() {
-  const common = gitClean(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: REPO, encoding: 'utf8' }).trim();
-  return dirname(common);
+  if (primaryRoot === undefined) {
+    const common = gitClean(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: REPO, encoding: 'utf8' }).trim();
+    primaryRoot = dirname(common);
+  }
+  return primaryRoot;
+}
+
+function jiraCommand(keys) {
+  const cmd = process.env.CLOUD_ROUTE_JIRA_CMD;
+  return cmd ? [cmd, ['get', ...keys]] : [process.execPath, [join(primaryCheckout(), 'scripts/jira/dist/index.js'), 'get', ...keys]];
 }
 
 function fetchTicket(key) {
-  const cmd = process.env.CLOUD_ROUTE_JIRA_CMD;
-  const [bin, args] = cmd ? [cmd, ['get', key]] : [process.execPath, [join(primaryCheckout(), 'scripts/jira/dist/index.js'), 'get', key]];
+  const [bin, args] = jiraCommand([key]);
   return parseJiraGet(execFileSync(bin, args, { encoding: 'utf8', env: { JIRA_PROJECT_KEY: 'HIMMEL', ...process.env } }));
+}
+
+const BATCH_MARKER = Buffer.from('\x1Ebatch\n');
+const FRAME_HEAD = /^\x1E([^ \n]+) (\d+)\n/;
+
+export function parseBatch(stdout, keys) {
+  const bad = { ok: false, blocks: new Map(), count: 0 };
+  if (!stdout.subarray(0, BATCH_MARKER.length).equals(BATCH_MARKER)) return bad;
+  const blocks = new Map();
+  let at = BATCH_MARKER.length;
+  let count = 0;
+  while (at < stdout.length) {
+    const head = FRAME_HEAD.exec(stdout.subarray(at, at + 512).toString('latin1'));
+    if (!head || count >= keys.length || head[1] !== keys[count]) return bad;
+    const start = at + head[0].length;
+    const end = start + Number(head[2]);
+    if (end > stdout.length) return bad;
+    blocks.set(head[1], stdout.subarray(start, end).toString('utf8'));
+    at = end;
+    count++;
+  }
+  return { ok: true, blocks, count };
+}
+
+export function fetchTickets(keys) {
+  const unsupported = { blocks: new Map(), count: 0, failedAt: null, error: null, supported: false };
+  const [bin, args] = jiraCommand(keys);
+  let stdout;
+  let error = null;
+  try {
+    stdout = execFileSync(bin, args, { env: { JIRA_PROJECT_KEY: 'HIMMEL', ...process.env }, maxBuffer: 64 * 1024 * 1024 });
+  } catch (e) {
+    if (e.signal || e.status == null || e.code === 'ENOBUFS' || !Buffer.isBuffer(e.stdout)) return unsupported;
+    error = e;
+    stdout = e.stdout;
+  }
+  const parsed = parseBatch(stdout, keys);
+  if (!parsed.ok || (error ? parsed.count >= keys.length : parsed.count !== keys.length)) return unsupported;
+  return { blocks: parsed.blocks, count: parsed.count, failedAt: error ? keys[parsed.count] : null, error, supported: true };
 }
 
 // The file tree at the base: origin/main of the primary checkout, else its HEAD.
@@ -411,9 +458,11 @@ function main(argv) {
   const launches = [];
   if (!opt.classifyOnly) mkdirSync(opt.bucket, { recursive: true });
 
-  for (const key of keys) {
+  const batch = keys.length > 1 ? fetchTickets(keys) : null;
+  for (const [i, key] of keys.entries()) {
     const s = spec[key] ?? {};
-    const t = { ...fetchTicket(key), ...(s.files ? { files: s.files } : {}), ...(s.created ? { created: s.created } : {}) };
+    if (batch?.supported && i === batch.count) throw batch.error;
+    const t = { ...(batch?.supported ? parseJiraGet(batch.blocks.get(key)) : fetchTicket(key)), ...(s.files ? { files: s.files } : {}), ...(s.created ? { created: s.created } : {}) };
     const v = classifyTicket(t, ctx);
     process.stdout.write(`${key}\t${v.class}\t${v.reason}\n`);
     if (v.class === 'CLOUD-OK') held.push(...v.files.map((file) => ({ file, why: `routed ${key} this run` })));

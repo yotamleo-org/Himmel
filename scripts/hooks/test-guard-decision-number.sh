@@ -13,7 +13,7 @@ for t in jq git; do
     command -v "$t" >/dev/null 2>&1 || { echo "FATAL: $t not on PATH"; exit 1; }
 done
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/guard-decision-number.XXXXXX") || { echo "FATAL: mktemp -d failed"; exit 1; }
+T=$(mktemp -d -t guard-decision-number.XXXXXX) || { echo "FATAL: mktemp -d failed"; exit 1; }
 T=$(cd -P "$T" && pwd -P)
 trap 'rm -rf "$T"' EXIT
 

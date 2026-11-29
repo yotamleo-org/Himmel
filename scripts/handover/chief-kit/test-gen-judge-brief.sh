@@ -295,7 +295,7 @@ lacks "dispatch: no scratch-file instruction for a judge with no Write tool" "$p
 lacks "dispatch: no DELTA-JUDGE on a first judge" "$p" "DELTA-JUDGE:"
 lacks "dispatch: no ESCALATION on a first judge" "$p" "ESCALATION:"
 has "dispatch: the prompt names the write-verdict.sh line with qid, head, PR, model and effort filled" "$p" \
-    "scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> $HEAD40 --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-5 --effort high\`"
+    "scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> $HEAD40 --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-5 --effort high --cause <ci|outside-code|defect>\`"
 has "dispatch: the prompt makes the evidence scratch dir with judge-dir.sh" "$p" "scripts/judge-dir.sh 2599\`"
 has "dispatch: the prompt names the Write tool for the evidence file" "$p" "write your evidence to one file in it with the Write tool"
 has "dispatch: the prompt says a Bash heredoc, printf or tee of the evidence is refused" "$p" "a heredoc, printf or tee in Bash is refused by the Bash text guards"
@@ -426,7 +426,7 @@ What you may gather for yourself: a cold read of any file the items above name, 
 
 **Scope:** read-only. Do not: everything except reading and the verdict file
 
-**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and `verdicts/j2599a/` is what its successor reads): make your scratch dir with `bash <primary checkout>/scripts/judge-dir.sh 2599`, write your evidence to one file in it with the Write tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the verdict line left out, then run `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> @HEAD@ --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-5 --effort high` and put the path it prints in your reply. `<primary checkout>` is the directory holding the `.git` that `git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your reply under your GUARD RULE, never re-spelled.
+**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and `verdicts/j2599a/` is what its successor reads): make your scratch dir with `bash <primary checkout>/scripts/judge-dir.sh 2599`, write your evidence to one file in it with the Write tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the verdict line left out, then run `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> @HEAD@ --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-5 --effort high --cause <ci|outside-code|defect>` and put the path it prints in your reply. `<primary checkout>` is the directory holding the `.git` that `git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your reply under your GUARD RULE, never re-spelled. On a NO-GO, pass `--cause ci` when the only blocker is CI at this head, `outside-code` when it lies outside the diff, else `defect`.
 
 **Result contract:** the first line of your reply is `**GO**` or `**NO-GO**` for the head named above; then the evidence you checked. Completion condition: GO or NO-GO on head `@HEAD@`, one paragraph of reason citing at least one Evidence item by number; a finding you cannot confirm is NO-GO, and each rejected reading gets one sentence of why not.
 GOLDEN
@@ -520,6 +520,64 @@ dspec c1 109 "$NC" - 1;        drun c1
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && has "delta: a hand-named chief.md NO-GO is the last judged head, so the delta is a finding" "$(jf prompt)" "
 DELTA-JUDGE: $NC
 " || fail "chief-named NO-GO rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
+
+SANCHOR="$(cd "$HERE/../../.." && pwd)"
+# shellcheck disable=SC2016  # the inner shell expands its own arguments
+SVD="$(denv bash -c '. "$1/scripts/lib/go-gate.sh" && . "$1/scripts/lib/handover-path.sh" && r=$(go_resolve_root "$1") && s=$(go_verdict_scope "$1" "") && printf "%s|%s" "$r" "$s"' _ "$SANCHOR")"
+SROOT=${SVD%%|*}; SSCOPE=${SVD#*|}
+krec() {
+    local d="$SROOT/$SSCOPE/verdicts/$1" f
+    mkdir -p "$d"; f="$d/$2.md"
+    {
+        # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+        printf '# VERDICT %s - %s\n\nwriter-session: s\nwritten-at: 2026-11-01T00:00:00Z\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: %s\n' "$1" "$2" "$3" "$4"
+        [ -z "$5" ] || printf '%s\n' "$5"
+        printf '\n## Evidence checked\n\nclass: other\n'
+    } > "$f"
+    # shellcheck disable=SC2016  # the inner shell expands its own arguments
+    printf 'mac: %s\n' "$(denv bash -c '. "$1/scripts/lib/go-gate.sh"; go_verdict_mac "$2" "$3" "$4" < "$5"' _ "$SANCHOR" "$SSCOPE" "$1" "$2" "$f")" >> "$f"
+    printf '%s' "$f"
+}
+case "$SROOT" in "$WORK"/*) ;; *) fail "supersedes: the brief child's verdict root $SROOT escapes the work dir" ;; esac
+KF="$(krec jk301 judge "$HEAD40" 301 "nogo-cause: ci")"
+# shellcheck disable=SC2016  # the inner shell expands its own arguments
+KSHA="$(denv bash -c '. "$1/scripts/lib/go-gate.sh"; _go_sha256 < "$2"' _ "$SANCHOR" "$KF")"
+krec jd301 judge "$HEAD40" 301 "nogo-cause: defect" >/dev/null
+krec jn301 judge "$HEAD40" 301 "" >/dev/null
+krec jo301 judge "0000000000000000000000000000000000000001" 301 "nogo-cause: ci" >/dev/null
+sspec() {
+    python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); d["qid"]="js301"; d["supersedes"]=json.loads(sys.argv[3])
+if sys.argv[4] == "-":
+    d.pop("pr"); d.pop("head")
+else:
+    d["pr"]=int(sys.argv[4]); d["head"]=sys.argv[5]
+json.dump(d,open(sys.argv[2],"w"))' "$WORK/spec.json" "$WORK/$1.json" "$2" "${3:-301}" "${4:-$HEAD40}"
+}
+srun() { s_out="$(denv python3 "$SUT" "$WORK/$1.json" --chief "$CHIEF" --dispatch-json "${@:2}" 2>"$WORK/s.err")"; s_rc=$?; }
+srefused() {
+    srun "$2" "${@:3}"
+    if [ "$s_rc" = 1 ] && [ -z "$s_out" ] && grep -q 'supersedes' "$WORK/s.err" && ! grep -q 'unknown spec key' "$WORK/s.err"; then pass "supersedes: $1"; else fail "supersedes: $1 rc=$s_rc: $(cat "$WORK/s.err")"; fi
+}
+sspec s1 '["jk301"]'; srun s1
+p="$(printf '%s' "$s_out" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["prompt"])' 2>/dev/null)"
+[ "$s_rc" = 0 ] && pass "supersedes: a named ci NO-GO at the head dispatches" || fail "supersedes: rc=$s_rc: $(cat "$WORK/s.err")"
+has "supersedes: the write line pins the record by qid, name and go_record_sha256" "$p" "--supersedes jk301/judge:$KSHA"
+has "supersedes: the brief names the record's absolute path to read" "$p" "Read \`$KF\` before you rule."
+has "supersedes: the brief says the GO evidence names the qid" "$p" "your evidence names \`jk301\`"
+has "cause: the write line carries --cause" "$p" "--cause <ci|outside-code|defect>"
+has "cause: the brief says when each cause applies" "$p" "On a NO-GO, pass \`--cause ci\` when the only blocker is CI at this head"
+sspec s3 '["bad/qid"]'; srefused "a malformed qid is refused" s3
+sspec s4 '["js301"]'; srefused "the spec's own qid is refused" s4
+sspec s5 '"jk301"'; srefused "a supersedes that is not a list is refused" s5
+sspec s6 '["jk301"]' -; srefused "supersedes without pr and head is refused" s6
+srefused "supersedes with --no-persist (the judge desk) is refused" s1 --no-persist
+python3 "$SUT" "$WORK/s1.json" --chief "$CHIEF" --bucket "$WORK/sbucket" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/sverdicts" >/dev/null 2>"$WORK/s.err"; rc=$?
+if [ "$rc" = 1 ] && [ ! -e "$WORK/sbucket" ] && grep -q 'supersedes' "$WORK/s.err" && ! grep -q 'unknown spec key' "$WORK/s.err"; then pass "supersedes: the headed RESUME brief refuses the key and writes nothing"; else fail "supersedes headed rc=$rc: $(cat "$WORK/s.err")"; fi
+sspec s7 '["je301"]'; srefused "a qid holding no NO-GO for this head and PR is refused" s7
+sspec s8 '["jo301"]'; srefused "a qid whose only NO-GO is at another head is refused" s8
+sspec s9 '["jd301"]'; srefused "a qid whose NO-GO has cause defect is refused" s9
+grep -q "$SROOT/$SSCOPE/verdicts/jd301/judge.md" "$WORK/s.err" && pass "supersedes: the defect refusal names the file" || fail "supersedes: the defect refusal names no file: $(cat "$WORK/s.err")"
+sspec s10 '["jn301"]'; srefused "a qid whose NO-GO carries no cause is refused" s10
 
 python3 "$SUT" >/dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && pass "no arguments is a usage error (rc 2)" || fail "usage rc=$rc"

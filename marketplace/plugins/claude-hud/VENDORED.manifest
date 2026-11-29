@@ -1,5 +1,5 @@
 2baa6d1a07ca561e0ac8d0d6a3e3dcbd75085cbd  .claude-plugin/marketplace.json
-01df81790b323d38e21ef3f46918ef5d706d174c  .claude-plugin/plugin.json
+37b8c38950b030b98aa423d13537518d18fe3b2f  .claude-plugin/plugin.json
 1014ba78880c899e842b397cb89a878be4671f7d  .editorconfig
 0f84e752fb58bca72b25d5a1075cf598912c5c1c  .github/CODEOWNERS
 7f05038234ebcf35b4bffcf4fb2ea9e84e442b2b  .github/ISSUE_TEMPLATE/bug_report.md
@@ -75,10 +75,10 @@ fcfcbaa52bbebe5704da1bbc5ea4a1d38336edfc  dist/extra-cmd.js.map
 8b8dcea82ac0cc238afed7d46f80257b8fd78b4e  dist/git-runner.d.ts.map
 48f27033bbba57456ed6f64fb5c73005ed1131f7  dist/git-runner.js
 630f4e954d3f56ffb11f4cb0b8e1bc027a08013e  dist/git-runner.js.map
-cce247db772c2b850e05a31b409c3389cc0379d9  dist/git.d.ts
-6309bf05b3b440264852404121e97e86bcba2c9a  dist/git.d.ts.map
-ab013ac468b92fed275e2c5b42caca7d4c8bfb75  dist/git.js
-54c59e36bd1e087a3cd7e46d593ea4a492a8b35a  dist/git.js.map
+4002c7c563dee8131b5b51a13c4b267e8fe73814  dist/git.d.ts
+2832149f5b02e00f638dea0c021dae59a74be603  dist/git.d.ts.map
+ecf92f5dd62d13b7229e1c9442bbc43ee4af84d1  dist/git.js
+a976ec4f9418412ad1e32095b5bdbab2cf1ceeb9  dist/git.js.map
 b1d0edd97656155ab1426ebe0f485c919619527b  dist/i18n/en.d.ts
 510a60e350d24c4f548d7157d7942d7c1b02b59c  dist/i18n/en.d.ts.map
 a6a52d7e25d9d78bb65ddfd9f61d54ab0414481f  dist/i18n/en.js
@@ -241,7 +241,7 @@ ba918ecf0be2bc301b5ba9087470fa467d001c6f  src/effort.ts
 43166d37e172e0f80a446ef4c53b7b093317dece  src/external-usage.ts
 7818c378cdcaf8bd98b200bc7df9322a51d00391  src/extra-cmd.ts
 d4e5f1df2f0d19ad988c2bd764bdd1476437fe46  src/git-runner.ts
-11aeca18beac45eee5a02051e048bf7aa9f4ef56  src/git.ts
+b56a605bb5d2773db48fcb693d984140954f70d2  src/git.ts
 1b0b0f59bf8574de3fc88d68a7eb28a29d511e10  src/i18n/en.ts
 b4ea3086f918c5be2dbfe1e2d2a1d65cb4e778c4  src/i18n/index.ts
 2bf8ac8471a630624577c689ddf97a59dfa8fbb9  src/i18n/types.ts
@@ -295,6 +295,7 @@ d3f35ee17eb74fb5c4b9dbd9b7f241ce13246664  tests/fixtures/expected/render-basic.t
 3971283e60bcd57aec8c6c0a681a3eb6cb55fb18  tests/fixtures/transcript-render.jsonl
 f71cbc522fc5ef20b8ba1823693453f40018ebb0  tests/fixtures/transcript-ultracode.jsonl
 75bc1764b0633ce695932e9e4be6f2855481bf5b  tests/format-reset-time.test.js
+4c6ebae1f8a804d85f87e861310a0b83bc46c0ab  tests/git-cache.test.js
 5b9ba9f32174717ed27269fb3fdbcb3a27e7a6e9  tests/git-runner.test.js
 a027371e1697670d58ca6baba892ff5d4ebcb6b5  tests/git.test.js
 00efe57f6bb639e059b58955b68498304edaebbd  tests/golden.test.js
