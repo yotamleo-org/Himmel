@@ -60,9 +60,8 @@ check_tail() {
 }
 
 list=$(items < "$TEMPLATE")
-if printf '%s\n' "$list" | sed -n 1p | grep -q -- 'next --arm' \
-   && printf '%s\n' "$list" | sed -n 2p | grep -q 'HANDOFF' \
-   && printf '%s\n' "$list" | sed -n 3p | grep -q "\`touch\`"; then
+item1=$(sed -n 1p <<< "$list"); item2=$(sed -n 2p <<< "$list"); item3=$(sed -n 3p <<< "$list")
+if [[ "$item1" == *"next --arm"* && "$item2" == *HANDOFF* && "$item3" == *"\`touch\`"* ]]; then
   ok "items 1 to 3 are next --arm, the HANDOFF and the touch"
 else
   ko "items 1 to 3 are not next --arm, the HANDOFF and the touch: $(printf '%s\n' "$list" | head -n 3)"
