@@ -421,8 +421,11 @@ if [ -f "$manifest" ]; then
                 offer_fresh "$mlabel" "$mdoc"
                 if [ -n "$ftok" ] || [ "$pending" -eq 0 ]; then
                     if ! record_token "$mdoc" -; then unreadable "$mlabel"
-                    elif [ -z "$qtok" ]; then no_token "$mlabel"
-                    else quoted_send "$mlabel" "$mlane" "$lsession" "$mdoc"; fi
+                    else
+                        if held_unknown "$mdoc"; then qtok="$held"; fi
+                        if [ -z "$qtok" ]; then no_token "$mlabel"
+                        else quoted_send "$mlabel" "$mlane" "$lsession" "$mdoc"; fi
+                    fi
                     continue
                 fi
             fi
