@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# test-wording-sites.sh — every row of scripts/models/wording-sites.json still
-# points at a line the repo carries. The checks are listed in
-# scripts/models/README.md.
-#
-# Platform guard: bash 3.2+, git, jq, grep.
-# Usage: bash scripts/models/test-wording-sites.sh
 set -u
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
