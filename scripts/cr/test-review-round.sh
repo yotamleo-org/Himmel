@@ -1123,7 +1123,7 @@ gb_files() {
     for s in round free scope head head.prev delta cired verdicts; do
         [ "${2:-}" != skip-head ] || [ "$s" != head ] || continue
         f="$GB_ROUNDS_DIR/$1.$s"
-        if [ -e "$f" ]; then printf '%s %s\n' "$s" "$(cksum < "$f")"; else printf '%s absent\n' "$s"; fi
+        if [ -e "$f" ]; then printf '%s %s\n' "$s" "$(cksum < "$f")"; else printf '%s absent\n' "$s"; fi  # read-sink-ok: f is a round file under this suite's own scratch git dir
     done
 }
 gb_state() {
@@ -1131,7 +1131,7 @@ gb_state() {
     gb_files "$1"
     for s in start.bak outage; do
         f="$GB_ROUNDS_DIR/$1.$s"
-        if [ -e "$f" ]; then printf '%s %s\n' "$s" "$(cksum < "$f")"; else printf '%s absent\n' "$s"; fi
+        if [ -e "$f" ]; then printf '%s %s\n' "$s" "$(cksum < "$f")"; else printf '%s absent\n' "$s"; fi  # read-sink-ok: f is a round file under this suite's own scratch git dir
     done
 }
 gb_cat() { cat "$GB_ROUNDS_DIR/$1.$2" 2>/dev/null; }
