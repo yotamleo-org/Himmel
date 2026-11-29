@@ -911,7 +911,7 @@ sha12() {
     bash -c '. "$1"; _go_sha256 < "$2"' _ "$GO_GATE_SRC" "$1"
 }
 nul12() {
-    { sed '$d' "$1"; printf '\000'; tail -n 1 "$1"; } > "$1.nul" && mv -f "$1.nul" "$1"
+    { sed '$d' "$1"; printf '\000'; tail -n 1 "$1"; } > "$1.nul" && mv -f "$1.nul" "$1"  # read-sink-ok: a fixture record under this suite's temp root
 }
 nrg12() {
     HOME="$PINHOME" gg12 go_newest_real_go "$1" "$2" s

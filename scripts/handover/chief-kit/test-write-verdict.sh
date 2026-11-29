@@ -1334,7 +1334,7 @@ contains "33 ...by the desk check" "$out" "this is a judge desk session"
 rm -f "$root/$scope/judge-desk/sessions"; rmdir "$root/$scope/judge-desk"
 
 gg34() { ( . "$REPO/scripts/lib/go-gate.sh" && "$@" ); }
-sha34() { gg34 _go_sha256 < "$1"; }
+sha34() { gg34 _go_sha256 < "$1"; }  # read-sink-ok: a verdict record this suite wrote under its own temp root
 cause34() { gg34 go_nogo_cause "$scope" "$1" "$2" < "$scope_dir/$1/$2.md"; }
 hdr34() { gg34 go_header_lines "$1"; }
 SHA64=$(printf 'a%.0s' $(seq 1 64))
