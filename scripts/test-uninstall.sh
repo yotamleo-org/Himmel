@@ -1266,7 +1266,6 @@ else
     echo "PASS a file at the cache path is removed"
 fi
 
-# 22g. a DANGLING symlink cache outside HOME, inside the seam's fake real home: refused (c).
 RH_REAL="$TMP/rh-real-home"
 mkdir -p "$RH_REAL"
 CACHE_DANGLING="$RH_REAL/himmel-cache-dangling"
@@ -1283,7 +1282,6 @@ else
     echo "FAIL refused dangling symlink at the cache path was removed"; FAILED=$((FAILED + 1))
 fi
 
-# 22h. check (c) refuses a cache inside the real home but outside HOME; the control under HOME is removed.
 RH_CACHE="$RH_REAL/himmel-cache"
 mkdir -p "$RH_CACHE"
 printf '{"profile":"starter"}\n' > "$RH_CACHE/install-profile.json"
@@ -1312,12 +1310,7 @@ else
 fi
 
 # ── SC9: the wet-run fence refuses a live-looking $HOME ───────
-# mk_fence seeds a fixture HOME carrying the credentials marker, PLUS
-# populated telegram/bridge/cache state at the three documented removal
-# suffixes under $FENCE_HOME: gap 2, an override target inside a protected
-# location like $HOME is refused unless it names one of those three, and
-# a target outside the call's HOME but inside the real home meets real-home
-# check (c) instead of the fence this section exercises.
+# mk_fence seeds a fixture HOME carrying the credentials marker plus populated state.
 FENCE_HOME="$TMP/fencehome"
 FENCE_CHANNEL="$FENCE_HOME/.claude/channels/telegram"
 FENCE_BRIDGE="$FENCE_HOME/.claude/handover/bridge"
@@ -1606,11 +1599,7 @@ else
     echo "FAIL Documents/telegram/x was removed through the symlinked parent (!)"; FAILED=$((FAILED + 1))
 fi
 
-# ── SC14: same symlinked-ANCESTOR shape as SC13, but
-# the link target is a plain directory beside the documented targets ($SC14_HOME/elsewhere, not a
-# documented removal target) — the documented-suffix branch returns before any
-# resolved-path check, so only the outright symlinked-component refusal can
-# catch it. Must refuse identically.
+# ── SC14: same symlinked-ANCESTOR shape as SC13, the link target a plain directory.
 SC14_HOME="$TMP/sc14-fakehome"
 mkdir -p "$SC14_HOME/.claude" "$SC14_HOME/elsewhere/telegram"
 printf 'x\n' > "$SC14_HOME/elsewhere/telegram/x"
