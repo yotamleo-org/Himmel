@@ -2091,27 +2091,16 @@ stale_wake() {
 }
 
 refused_wake() {
-    local stem bucket seen old f
+    local stem bucket seen
     [ -n "$console_doc" ] || return 1
     stem="${console_doc##*/}"
     stem="${stem%.md}"
     bucket="$(realpath -m -- "$inbox")"; bucket="${bucket%/consoles/*}"  # prim-ok: the inbox was fenced at start; realpath -m resolves the bucket directory the marker is keyed on # gnu-ok: Linux-only kit (PLATFORM GUARD)
     seen="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/rm-refused-seen-$(drift_claim_key "$bucket")"
-    if [ ! -e "$seen" ]; then
-        old=""
-        for f in "$bucket"/consoles/*.wait.refused; do
-            [ -e "$f" ] || continue
-            if [ -z "$old" ] || [ "$f" -nt "$old" ]; then old="$f"; fi
-        done
-        if [ -n "$old" ]; then
-            cp -- "$old" "$seen" 2>/dev/null || true
-            if [ -e "$old.day" ]; then cp -- "$old.day" "$seen.day" 2>/dev/null || true; fi
-        fi
-    fi
     # shellcheck disable=SC2016  # the python program is single-quoted on purpose
     python3 -I -c '
 import fcntl, os, re, sys
-tsv, marker, today = sys.argv[1:4]
+tsv, marker, today, bucket = sys.argv[1:5]
 try:
     rows = [l.rstrip("\n").split("\t") for l in open(tsv) if l.strip()]
 except OSError:
@@ -2125,6 +2114,24 @@ try:
     seen = set(l.strip() for l in open(marker))
 except OSError:
     seen = set()
+    cdir = os.path.join(bucket, "consoles")
+    try:
+        names = sorted(os.listdir(cdir))
+    except OSError:
+        names = []
+    for n in names:
+        if not n.endswith(".wait.refused"):
+            continue
+        try:
+            seen.update(l.strip() for l in open(os.path.join(cdir, n)))
+        except OSError:
+            pass
+        try:
+            if open(os.path.join(cdir, n + ".day")).read().strip() == today:
+                with open(marker + ".day", "w") as f:
+                    f.write(today + "\n")
+        except OSError:
+            pass
 try:
     day = open(marker + ".day").read().strip()
 except OSError:
@@ -2150,7 +2157,7 @@ os.replace(marker + ".tmp", marker)
 if not lines:
     sys.exit(1)
 print("\n".join(lines))
-' "${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/rm-refused-$stem.tsv" "$seen" "$(date -u +%Y-%m-%d)" 2>/dev/null
+' "${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/rm-refused-$stem.tsv" "$seen" "$(date -u +%Y-%m-%d)" "$bucket" 2>/dev/null
 }
 
 lists_file="$inbox.wait.lists"

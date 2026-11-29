@@ -1068,6 +1068,7 @@ mkdir -p "$WORK/rfb/consoles" "$WORK/rfc/consoles"
 : > "$WORK/rfb/consoles/b.md"
 : > "$WORK/rfc/consoles/c.md"
 : > "$WORK/rfc/consoles/p.md"
+: > "$WORK/rfc/consoles/q.md"
 printf '# chief\n' > "$WORK/rf/chief-rf2.md"
 rf_tsv2="$TICK_STATE_DIR/rm-refused-chief-rf2.tsv"
 printf 'ABC-2\tR-1\tname the operator words for ABC-2\t1\nABC-6\tR-4\tother\t0\n' > "$rf_tsv"
@@ -1087,16 +1088,20 @@ check "(11828) a refusal new since the first chief still wakes the successor, na
     "WAKE rm-refused ABC-9@R-9 — fix: new operator ask|WAKE rm-refused-digest 1 new: ABC-10@R-10" "$(rf_wakes "$WORK/rfs3.out")"
 rf_doc="$WORK/rf/chief-rf.md"
 rf_line '2:ABC-2@R-1'
-printf 'ABC-2@R-1\nABC-6@R-4\n' > "$WORK/rfc/consoles/p.md.wait.refused"
+printf 'ABC-2@R-1\n' > "$WORK/rfc/consoles/p.md.wait.refused"
+printf 'ABC-6@R-4\n' > "$WORK/rfc/consoles/q.md.wait.refused"
+date -u +%Y-%m-%d > "$WORK/rfc/consoles/q.md.wait.refused.day"
 rf_arm "$WORK/rfc/consoles/c.md" "$WORK/rfc1.out" 4
-check "(11828) a marker left beside the predecessor's inbox is carried into the successor's bucket marker: nothing it listed wakes (rc 124)" 124 "$rc"
-check "(11828) the carried marker holds both pairs in the bucket marker" 2 "$(wc -l < "$(rf_seen "$WORK/rfc/consoles/c.md")" 2>/dev/null | tr -d ' ')"
-check "(11828) and the old marker is left as it was" "ABC-2@R-1 ABC-6@R-4" "$(paste -sd' ' "$WORK/rfc/consoles/p.md.wait.refused")"
+check "(11828) the markers left beside the predecessors' inboxes are carried into the successor's bucket marker: nothing they listed wakes (rc 124)" 124 "$rc"
+check "(11828) the carried marker holds the pairs of both old markers" 2 "$(wc -l < "$(rf_seen "$WORK/rfc/consoles/c.md")" 2>/dev/null | tr -d ' ')"
+check "(11828) the day a digest went out, found beside any old marker, is carried too" "$(date -u +%Y-%m-%d)" "$(cat "$(rf_seen "$WORK/rfc/consoles/c.md").day" 2>/dev/null)"
+check "(11828) and the old markers are left as they were" "ABC-2@R-1 ABC-6@R-4" "$(cat "$WORK/rfc/consoles/p.md.wait.refused" "$WORK/rfc/consoles/q.md.wait.refused" | paste -sd' ' -)"
 : > "$WORK/rfc/consoles/p.md.wait.refused"
-printf 'ABC-11\tR-11\tmore\t1\n' >> "$rf_tsv"
-rf_line '3:ABC-2@R-1,ABC-11@R-11'
+: > "$WORK/rfc/consoles/q.md.wait.refused"
+printf 'ABC-11\tR-11\tmore\t1\nABC-12\tR-12\tnew other\t0\n' >> "$rf_tsv"
+rf_line '4:ABC-2@R-1,ABC-11@R-11'
 rf_arm "$WORK/rfc/consoles/c.md" "$WORK/rfc2.out" 15
-check "(11828) the carry happens once: an existing bucket marker is never overwritten by the old one" "WAKE rm-refused ABC-11@R-11 — fix: more" "$(rf_wakes "$WORK/rfc2.out")"
+check "(11828) the carry happens once: an existing bucket marker is never overwritten by the old ones, and the carried day holds the digest back" "WAKE rm-refused ABC-11@R-11 — fix: more" "$(rf_wakes "$WORK/rfc2.out")"
 rl_tsv="$TICK_STATE_DIR/rm-lists-chief-rf.tsv"
 rl_line() { sed "s/capacity=UNDERFILLED:7/capacity=ok $1/" "$STUB/tick.line.orig" > "$STUB/tick.line"; }
 I="$(new_inbox rl)"
