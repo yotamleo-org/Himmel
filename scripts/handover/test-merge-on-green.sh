@@ -657,7 +657,7 @@ case "$verb" in
         # serves STUB_RUN_LIST_JSON_DEFAULT, a real green window (exported once,
         # below the fixture builder), so every pre-existing case sees a green main.
         [ "${STUB_RUN_LIST_FAIL:-0}" = "1" ] && { echo "gh: run list failed" >&2; exit 1; }
-        [ -z "${STUB_LAND_FROM:-}" ] || { mkdir -p "$STUB_LAND_TO" && cp -R "$STUB_LAND_FROM"/. "$STUB_LAND_TO"/; } || exit 1
+        [ -z "${STUB_LAND_FROM:-}" ] || [ "${STUB_LAND_ON_CHECKS:-0}" = "1" ] || { mkdir -p "$STUB_LAND_TO" && cp -R "$STUB_LAND_FROM"/. "$STUB_LAND_TO"/; } || exit 1
         [ -n "$jqexpr" ] || { echo "gh stub: 'run list' missing --jq" >&2; exit 93; }
         # A real `gh run list` without these flags returns every branch's and
         # workflow's runs, so a call that drops one must not see main's window.
@@ -826,6 +826,7 @@ case "$verb" in
             echo "gh stub: 'pr checks' needs --json name,bucket,completedAt and --jq (got '$json')" >&2; exit 93
         fi
         echo "GH_READ_TIMEOUT=${GH_READ_TIMEOUT:-unset} pr-checks" >> "$GH_LOG"
+        [ -z "${STUB_LAND_FROM:-}" ] || [ "${STUB_LAND_ON_CHECKS:-0}" != "1" ] || { mkdir -p "$STUB_LAND_TO" && cp -R "$STUB_LAND_FROM"/. "$STUB_LAND_TO"/; } || exit 1
         n=$(grep -c '^pr checks ' "$GH_LOG" 2>/dev/null || echo 1)
         if [ -n "${STUB_REQ_CHECKS_FAIL_AFTER:-}" ] && [ "${n:-1}" -gt "$STUB_REQ_CHECKS_FAIL_AFTER" ]; then
             echo "gh: checks query failed" >&2; exit 1
@@ -3824,6 +3825,13 @@ MOG_NOGO_LATE=1 MOG_NOGO="K,MAYBE,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-g
 assert_audit_has "11770-g: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
 assert_err_has "11770-g: stderr says nothing was judged" "could not be read, so nothing was judged"
 assert_err_lacks "11770-g: stderr asks for no new judge round" "for a new judge round"
+MOG_NOGO_LATE=1 STUB_LAND_ON_CHECKS=1 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" \
+    mog_nogo_run 17 "11523-nogo-during-wait: a judge NO-GO landing while a restarted required check is awaited refuses the retry → exit 17"
+assert_audit_has "11523-nogo-during-wait: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
+assert_audit_has "11523-nogo-during-wait: the wait ran" "RESTART-PROBE result=restart"
+assert_audit_lacks "11523-nogo-during-wait: no retry" "MERGE-RETRY"
+assert_err_has "11523-nogo-during-wait: stderr names the NO-GO" "verdict K holds a NO-GO for head ${GO_SHA:0:8}"
+if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 1 ]; then pass; else fail "11523-nogo-during-wait: expected exactly the one refused merge call"; fi
 
 # 7165-a — a valid GO file exists but the worker's merge line carries no --go:
 # refused before any merge call, so a merge command always shows its evidence.

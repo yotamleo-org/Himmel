@@ -171,7 +171,8 @@
 #       file than that GO (another PR or head, or a missing file); (2) any caller
 #       passed --go and it fails the same checks; (2b) the GO is valid but a judge
 #       NO-GO for the PR at or after the head stands (go-head-nogo.sh's
-#       go_head_nogo), or its verdict scope or a verdict cannot be read; (3) solo mode (git config
+#       go_head_nogo), or its verdict scope or a verdict cannot be read, also read again
+#       before the retry of a merge refused while a required check restarted; (3) solo mode (git config
 #       himmel.mergeMode) is set to a value other than 'solo', or to 'solo' under
 #       HIMMEL_CONSOLE_LEG or in the himmel clone (the PR's repo carries
 #       chief-kit/go.sh, or the anchor does and its origin does not name
@@ -2144,7 +2145,8 @@ if [ "$DRY_RUN" -eq 1 ]; then
     exit 0
 fi
 
-if [ -n "${nogo_scope:-}" ]; then
+_late_nogo_gate() {
+    [ -n "${nogo_scope:-}" ] || return 0
     nogo_rc=0
     if ! declare -F go_head_nogo >/dev/null 2>&1; then
         nogo_why="go_head_nogo is no longer loaded, so a judge NO-GO at this head cannot be ruled out"
@@ -2157,9 +2159,12 @@ if [ -n "${nogo_scope:-}" ]; then
     if [ "$nogo_rc" -ne 0 ]; then
         echo "merge-on-green: PR #$pr_num at $sha: $nogo_why — $nogo_do." >&2
         audit "REFUSED reason=policy-refused phase=chief-go-nogo-late repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
+        _merge_not_merged_row restart-nogo
+        _restart_row nogo-refused
         exit 17
     fi
-fi
+}
+_late_nogo_gate
 
 # Record the merge INTENT before executing (coderabbit): a crash or lost-record
 # between here and the MERGED line still leaves a durable trace of what was
@@ -3356,6 +3361,7 @@ _restart_pre_retry() {
     if [ "$fresh_private" != "true" ] && ! public_origin_merge_allowed "$nwo" "$fresh_default" "-restart"; then _restart_repo_changed; fi
     GH_READ_TIMEOUT="$RESTART_READ_SECS" _partial_remainder_gate
     if [ "$MERGE_ROW_REMAINDER|$MERGE_ROW_OWED|$MERGE_ROW_OWED_DUE" != "$before" ]; then _merge_intent_row; fi
+    _late_nogo_gate
 }
 
 _restart_retry() {
