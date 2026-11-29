@@ -282,7 +282,7 @@ resume_unowned_rows() {
         fi
         case "$why" in
             "OWNED "*)
-                printf 'NOTE resume-waits %s %s %s :: an open RESUME doc (%s), no live worker, no open PR; waits on %s :: next: none owed (no worker owns this wait); the wake holds the note until that event lands, then relaunch it or close %s\n' \
+                printf 'NOTE resume-waits %s %s %s :: an open RESUME doc (%s), no live worker, no open PR; waits on %s :: next: no worker action owed (no worker owns this wait); the wake holds the note until that event lands, then relaunch it or close %s\n' \
                     "$key" "$path" "$age" "${st:-status=?}" "${why#OWNED }" "$key"
                 continue ;;
         esac
