@@ -294,7 +294,8 @@ case "$order_rc" in
 esac
 if node "$HOOKS/wire-hook-bash.mjs" --check "$SETTINGS" >"$TMP/wire.out" 2>&1; then ok "R13 wire-hook-bash.mjs --check passes"
 else bad "R13 wire-hook-bash.mjs --check: $(head -c 300 "$TMP/wire.out")"; fi
-if node --test "$HOOKS/stop-queue.test.mjs" >"$TMP/sq.out" 2>&1; then ok "R13 stop-queue.test.mjs passes"
+mkdir -p "$TMP/home"
+if HOME="$TMP/home" node --test "$HOOKS/stop-queue.test.mjs" >"$TMP/sq.out" 2>&1; then ok "R13 stop-queue.test.mjs passes"
 else bad "R13 stop-queue.test.mjs fails: $(grep -m3 -E 'not ok|AssertionError' "$TMP/sq.out")"; fi
 if bash "$REPO/scripts/codex/test-codex-hook-parity.sh" >"$TMP/parity.out" 2>&1; then ok "R13 test-codex-hook-parity.sh passes"
 else bad "R13 test-codex-hook-parity.sh fails: $(grep -m3 FAIL "$TMP/parity.out")"; fi
