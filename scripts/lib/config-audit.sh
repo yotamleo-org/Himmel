@@ -17,7 +17,8 @@
 #                                                    copy, keeping the manifest sha256 and digest true;
 #                                                    names only (migrate-env.sh, after a keyring move)
 #   config-audit.sh restore <id> [--script NAME]     put a backup's set back (audited, backed up)
-#   config-audit.sh watch                            alert on a deleted, truncated or key-losing file;
+#   config-audit.sh watch                            alert on a deleted, truncated or key-losing file, once a
+#                                                    re-read agrees on the same loss;
 #                                                    on a healthy read keep a value backup of the config files;
 #                                                    a key whose value now sits under a new name is a rename:
 #                                                    one information line on stderr, no alert
@@ -89,6 +90,7 @@
 #
 # Seams (tests): HIMMEL_CONFIG_DIR (the station dir), HIMMEL_CONFIG_AUDIT_DIR,
 # HIMMEL_CONFIG_AUDIT_ENV_FILE (the .env of the set), HIMMEL_CONFIG_BACKUPS_KEEP,
+# HIMMEL_CONFIG_AUDIT_REREAD_MS (the wait before the re-read; default 2000),
 # HIMMEL_CONFIG_ALERT_CMD (replaces both alert sinks; called as `$CMD <text>`),
 # BRIDGE_ROOT, TELEGRAM_ACCESS_PATH. Under HIMMEL_TEST_FIXTURE=1 the default
 # sinks refuse unless BRIDGE_ROOT names a sandbox.
@@ -506,6 +508,13 @@ function scrub(dry, drop, secrets) {
   }
 }
 
+function rereadAgrees(snap, ps) {
+  const ms = /^[0-9]{1,5}$/.test(E.HIMMEL_CONFIG_AUDIT_REREAD_MS || "") ? parseInt(E.HIMMEL_CONFIG_AUDIT_REREAD_MS, 10) : 2000;
+  if (ms) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  const sig = (l) => JSON.stringify(l.map((p) => [p.file, p.kind, p.lost]));
+  return sig(problems(snap, snapshot()).filter(isLoss)) === sig(ps);
+}
+
 function watch(readOnly) {
   const live = snapshot();
   const snap = loadWatch();
@@ -525,6 +534,7 @@ function watch(readOnly) {
   let was = null;
   try { was = fs.readFileSync(path.join(STATE, "alerted"), "utf8").trim(); } catch {}
   if (was === fp) return [];
+  if (!rereadAgrees(snap, ps)) return [];
   appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), problems: ps, text });
   console.log("ALERT\t" + fp + "\t" + text);
   return ps;

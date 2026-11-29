@@ -330,8 +330,8 @@ if [ "$1" = "--version" ]; then echo "graphify 0.0.0"; exit 0; fi
 if [ "$1" = "cluster-only" ]; then exit 0; fi
 mkdir -p "$1/graphify-out/cache"
 printf '{}' > "$1/graphify-out/cache/t3c-chunk.json"
-echo "[graphify extract] chunk 1/2 done" >&2
 : > "$T3C_CAPPED"
+echo "[graphify extract] chunk 1/2 done" >&2
 sleep 5
 echo "[graphify extract] chunk 2/2 done" >&2
 exit 0
@@ -343,7 +343,7 @@ sleep 600 & T3C_PID=$!
 date -u +%s > "$T3C/graphify-out/.promote.lock/acquired"
 printf '%s\n' "$T3C_PID-321" > "$T3C/graphify-out/.promote.lock/owner"
 export T3C_CAPPED="$WS/t3c-capped"
-t3c_release_helper() { # <capped-file> <lock-dir> <max-tries>; non-zero when the file never appears
+t3c_release_helper() {
   local tries=0
   until [ -e "$1" ]; do
     tries=$((tries + 1))
@@ -405,9 +405,6 @@ out_j=$( env -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_MAP_BIN="$T3J/bin/graphify" PA
   && pass "T3j the preflight child saw no effort level and every graphify spawn got high" \
   || fail "T3j preflight saw '$(sort -u "$T3J/preflight.log" 2>/dev/null)', graphify saw '$(sort -u "$T3J/graphify.log" 2>/dev/null)' (rc $rc_j): $out_j"
 
-# --- T3e: the T3c helper is bounded. Against a stub that never writes the
-# capped file, the helper must give up on its own (non-zero) once its tries are
-# spent -- never run forever and hang the suite. ---
 echo "T3e: the T3c helper gives up when the capped file never appears"
 t3c_release_helper "$WS/t3e-never-written" "$WS/t3e-lock" 5 & T3E_PID=$!
 i=0
@@ -420,6 +417,15 @@ else
   [ "$rc_e3" -ne 0 ] && pass "T3e the helper exited on its own and reported failure (rc $rc_e3)" \
     || fail "T3e the helper exited 0 although the capped file never appeared"
 fi
+
+echo "T3l: the T3c stub writes its ready file before the chunk-done line the monitor kills it on"
+T3L_DIR="$WS/t3l"; mkdir -p "$T3L_DIR"
+T3C_CAPPED="$T3L_DIR/capped" PS4='+TRACE ' bash -x "$CBIN/graphify" "$T3L_DIR" 2>"$T3L_DIR/trace" >/dev/null
+t3l_ready_at=$(grep -n -m1 '^+TRACE :$' "$T3L_DIR/trace" | cut -d: -f1)
+t3l_chunk_at=$(grep -n -m1 '^+TRACE echo .*chunk 1/2 done' "$T3L_DIR/trace" | cut -d: -f1)
+{ [ -n "$t3l_ready_at" ] && [ -n "$t3l_chunk_at" ] && [ "$t3l_ready_at" -lt "$t3l_chunk_at" ]; } \
+  && pass "T3l the stub wrote its ready file before printing chunk 1/2 done" \
+  || fail "T3l the stub must write its ready file before the chunk-done line: the monitor kills it on that line (ready at trace line '$t3l_ready_at', chunk line at '$t3l_chunk_at')"
 
 # --- T3f: GRAPHIFY_PROMOTE_LOCK_LIVE_WAIT_SECONDS=abc is not a number: the
 # script warns and uses the 2700 default instead of feeding it to the wait
