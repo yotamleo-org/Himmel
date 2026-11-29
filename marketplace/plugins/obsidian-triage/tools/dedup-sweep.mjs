@@ -501,7 +501,7 @@ function writeClusterReport(vault, urlClusters, contentClusters, dryRun) {
     "type: map",
     `date: ${TODAY}`,
     "tags:",
-    "  - luna-37",
+    "  - dedup-sweep",
     "  - dedup",
     "---",
     "",

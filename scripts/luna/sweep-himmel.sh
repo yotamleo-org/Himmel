@@ -204,7 +204,7 @@ type: resource
 tags:
   - sweep
   - himmel
-  - luna-5-wedge-a
+  - sweep-wedge-a
 ai-first: true
 source: scripts/luna/sweep-himmel.sh window $SINCE..$TODAY
 ---
