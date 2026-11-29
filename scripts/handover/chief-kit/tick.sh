@@ -87,7 +87,7 @@ when HANDOVER_DIR names a global state root.
 --workers-from MANIFEST reads the leg docs from a fleet manifest
 (chief-kit/fleet-manifest.sh writes it) on every run, so a dispatch or wrap
 edits that file and a waiter forwarding the same argv needs no restart. Its
-legs join any --workers ones (a doc on both is judged once). A manifest that is
+workers join any --workers ones (a doc on both is judged once). A manifest that is
 missing or not valid schema-1 JSON fails the tick (rc 1, no TICK line) -- never
 an empty leg set that reads as every leg gone.
 
@@ -362,7 +362,7 @@ resolve here -- neither ruled held nor free: check its owner, never reclaim on
 it), CORRUPT, UNKNOWN (queue-lock status unreadable) or NOTFOUND
 (no such doc).
 
-workerset=<ok|STALE:unarmed=A+B;unlisted=C|unknown|skip> (legset= in an older tick) compares
+workerset=<ok|STALE:unarmed=A+B;unlisted=C|unknown|skip> compares
 this console's `## Live state` legs with the --workers arm. unarmed = listed in
 Live state but not in the arm; unlisted = in the arm, not held, and absent from
 Live state. STALE means the arm is out of date -- re-arm the tick with the
