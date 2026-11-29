@@ -562,13 +562,13 @@ wait_11889() {
 session11889="DEMO-nextleg-${today}B-chief"
 out11889a="$(chief new --bucket armwait)"
 token11889a="$(token_of "$out11889a")"
-arm_11889 armwait 2
+check "11889 next --arm exits 0 on the grace row" "$(arm_11889 armwait 2; echo "$?")" "0"
 check "11889 e2e: the successor starts on the grace with no hand touch and no turn end" \
     "$(wait_11889 "$tmp/work/tester-armwait-${root_digest}/launch-${session11889}.log")" "started"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armwait/DEMO-nextleg-${today}A-chief.md" "$token11889a" >/dev/null 2>&1
 out11889b="$(chief new --bucket armfill)"
 token11889b="$(token_of "$out11889b")"
-arm_11889 armfill 600
+check "11889 next --arm exits 0 on the HANDOFF-fill row" "$(arm_11889 armfill 600; echo "$?")" "0"
 handoff11889b="$root/tester/armfill/DEMO-nextleg-${today}A-chief-HANDOFF.md"
 sig11889b="$tmp/work/tester-armfill-${root_digest}/sig-${session11889}"
 sleep 3
