@@ -100,6 +100,15 @@ class Folds(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIsNone(comment_delivery(comments(('2026-11-20', text)), ['HIMMEL-900'], DONE))
 
+    def test_fr14_trailing_conditional_skips(self):
+        for text in ('This will be folded into HIMMEL-901 if CI passes.', 'Folded into HIMMEL-901 once its PR lands.'):
+            with self.subTest(text=text):
+                self.assertIsNone(comment_delivery(comments(('2026-11-20', text)), ['HIMMEL-900'], DONE))
+
+    def test_fr14b_conditional_in_the_next_sentence_does_not_skip(self):
+        body = comments(('2026-11-20', 'Folded into HIMMEL-901. Reopen it if anything is missing.'))
+        self.assertEqual(comment_delivery(body, ['HIMMEL-900'], DONE)[0], 'HIMMEL-901')
+
     def test_fr12_no_comments_section(self):
         self.assertIsNone(comment_delivery('# HIMMEL-900\n\n## Description\n\nFolded into HIMMEL-901.\n', ['HIMMEL-900'], DONE))
 
