@@ -3631,6 +3631,80 @@ _dc_data_bodies() {
     _DCNB=$out _DCBD=$bd
 }
 
+_pyd_inert() {
+    local LC_ALL=C lb rnonascii=$'[^\t\n -~]'
+    [[ $1 =~ $rnonascii ]] && return 1
+    lb=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+    interp_write_api "$lb" && return 1
+    interp_dyn_api "$lb" && return 1
+    return 0
+}
+
+_dc_py_bodies() {
+    local LC_ALL=C nl=$'\n' us=$'\037' line end='' body='' joined='' out='' bd='' on='' i=0 n
+    local -a rl=() tl=() ql=()
+    local h1='(^|[^<])<<[[:space:]]*\x27([A-Za-z_][A-Za-z0-9_]*)\x27[[:space:]]*$'
+    local h2='(^|[^<])<<[[:space:]]*"([A-Za-z_][A-Za-z0-9_]*)"[[:space:]]*$'
+    h1=${h1//\\x27/\'}
+    [ -n "$PYD_TEXTS" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do rl[${#rl[@]}]=$line; done <<< "$2"
+    while IFS= read -r line || [ -n "$line" ]; do tl[${#tl[@]}]=$line; done <<< "$1"
+    while IFS= read -r line || [ -n "$line" ]; do ql[${#ql[@]}]=$line; done <<< "$3"
+    n=${#rl[@]}
+    [ "${#tl[@]}" = "$n" ] && [ "${#ql[@]}" = "$n" ] || return 1
+    while [ "$i" -lt "$n" ]; do
+        line=${rl[i]}
+        if [ -n "$end" ]; then
+            if [ "$line" = "$end" ]; then
+                joined=$joined$body$us body='' end=''
+                out+=$nl bd+=$nl on+=$nl
+            else
+                body=$body$line$nl
+                out+=$nl bd+=${tl[i]}$nl on+=$nl
+            fi
+        else
+            case "$line" in
+                *'<<'*)
+                    if [[ $line =~ $h1 ]] || [[ $line =~ $h2 ]]; then
+                        end=${BASH_REMATCH[2]}
+                    else
+                        return 1
+                    fi
+                    ;;
+            esac
+            out+=${tl[i]}$nl bd+=$nl on+=${ql[i]}$nl
+        fi
+        i=$((i + 1))
+    done
+    [ -z "$end" ] || return 1
+    joined=${joined%"$us"}
+    while [ "${joined: -1}" = "$nl" ]; do joined=${joined%"$nl"}; done
+    [ "$joined" = "$PYD_TEXTS" ] || return 1
+    _DCNB=$out _DCBD=$bd PYD_NB=${on%"$nl"} PYD_RAW=1
+}
+
+_matched_operand() {
+    local had_noglob=0 w i=0 n=0
+    local -a fw=() ow=()
+    case $- in *f*) had_noglob=1 ;; esac
+    set -f
+    for w in $cmd_lc; do fw[n]=$w; n=$((n + 1)); done
+    for w in $cmd_n; do ow[${#ow[@]}]=$w; done
+    while [ "$i" -lt "$n" ]; do
+        case "${fw[i]}" in
+            *settings.json* | *settings.local.json* | *.claude | *.claude[!a-z0-9_.-]*)
+                w=${fw[i]}
+                [ "${#ow[@]}" != "$n" ] || w=${ow[i]}
+                printf '; matched operand: %s' "${w:0:160}"
+                break
+                ;;
+        esac
+        i=$((i + 1))
+    done
+    if [ "$had_noglob" = 1 ]; then set -f; else set +f; fi
+    return 0
+}
+
 # _dc_unquoted TEXT — _DCU is TEXT with each quoted span ('…', "…" and a
 # backslash-escaped character) written as `*`: it is literal to the shell,
 # but it may sit inside a name (`.c'l'(a)ude`), so it stands for any text and
@@ -4119,7 +4193,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     # words and redirects only. Any other consumer (a shell, an interpreter, `read`,
     # `patch`, `xargs`, ...) keeps the whole text. A parse failure keeps it too;
     # no shfmt keeps it and the deny names shfmt (SHFMT_NOTE).
-    SHFMT_NOTE=0
+    SHFMT_NOTE=0 PYD_TEXTS='' PYD_NB='' PYD_RAW=0
     hd_bsnl=$'\\\n'
     case "$cmd" in
         *"$hd_bsnl"*) ;; # a backslash-newline can join a body line into the delimiter: keep the whole text
@@ -4146,6 +4220,31 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                     if [ -n "$hd_text" ]; then
                         cmd=$hd_text
                         cmd_n=$cmd
+                    else
+                        PYD_TEXTS=$(printf '%s' "$hd_pos" | jq -r '
+                            def okname: test("^[A-Za-z_][A-Za-z0-9_]*$")
+                                and (ascii_downcase | test("^(path|bash_cmds|bash_aliases|bash_env|shellopts|bashopts|cdpath|ifs|env|commands|aliases|galiases|functions|builtins|dis_aliases|dis_builtins|reswords|dis_reswords|fpath|options)$") | not);
+                            if length > 0
+                                and all(.[]; .opaque == null and (.via | length) == 0 and all(.assigns[]?; okname)
+                                    and (if .prog == null then (.redirs | length) == 0
+                                        elif (.prog | test("^python[0-9.]*$")) then
+                                            .argv[0].raw == .prog and (.assigns | length) == 0
+                                            and all(.argv[1:][]; .t == "lit" and (.raw | test("^-[IBuEsSOq]*$")))
+                                            and (.redirs | length) == 1 and .redirs[0].hdoc == true and .redirs[0].text != null
+                                        elif (.prog | IN("cd", "ls", "cut", "cat", "echo", "node", "head", "tail", "wc", "grep", "sort", "jq")) then
+                                            .argv[0].raw == .prog
+                                            and all(.redirs[]?; .hdoc != true and (.op == ">" or .op == ">>") and .w.t == "lit"
+                                                and (.w.raw | test("^/(dev|proc)/") | not))
+                                        else false end))
+                                and any(.[]; .prog != null and (.prog | test("^python")))
+                            then [.[] | select(.prog != null and (.prog | test("^python[0-9.]*$"))) | .redirs[0].text] | join("\u001f")
+                            else empty end' 2>/dev/null) || PYD_TEXTS="" # swallow-ok: an empty text keeps the whole fold
+                        hd_rest=$PYD_TEXTS
+                        while [ -n "$hd_rest" ]; do
+                            hd_body=${hd_rest%%$'\037'*}
+                            _pyd_inert "$hd_body" || { PYD_TEXTS=''; break; }
+                            case "$hd_rest" in *$'\037'*) hd_rest=${hd_rest#*$'\037'} ;; *) break ;; esac
+                        done
                     fi
                 fi
             fi
@@ -4667,11 +4766,15 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         # spellings), the other lines are folded in full, and the two are
         # joined line by line; a fold never spans a line (AI ruling)
         if [ "$TOK" = 0 ] && [ "$tool_name" = Bash ] \
-            && _dc_data_bodies "$cmd_lc" "$cmd"; then
-            _DC_MAIN=1
-            _dc_name_fold "$_DCBD"
-            _DC_MAIN=0
-            dc_mf=$_DCF
+            && { _dc_data_bodies "$cmd_lc" "$cmd" || _dc_py_bodies "$cmd_lc" "$cmd" "$cmd_n"; }; then
+            if [ "$PYD_RAW" = 1 ]; then
+                dc_mf=$_DCBD
+            else
+                _DC_MAIN=1
+                _dc_name_fold "$_DCBD"
+                _DC_MAIN=0
+                dc_mf=$_DCF
+            fi
             _dc_name_fold "$_DCNB"
             cmd_lc=$(paste -d '\0' <(printf '%s\n' "$dc_mf") <(printf '%s\n' "$_DCF"))
         else
@@ -5149,7 +5252,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     # primary .claude dir-dest, or $cwd is itself a nested worktree a hidden
     # `../` could climb out of.
     brace_dir_dest=0
-    if has_unquoted_brace_group "$cmd_n" \
+    if has_unquoted_brace_group "${PYD_NB:-$cmd_n}" \
         && { [ "$mentions_settings" = "1" ] \
             || { [ "$write_verb" = 1 ] && { [ "$dir_dest" = "1" ] || [ -n "$nested_wt_primary" ]; }; }; }; then
         brace_dir_dest=1
@@ -5177,7 +5280,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     # spell a `..` climb denies whatever its leaf spells.
     # The whole-text search above cannot see a leaf like `sett{ings,x}.json`.
     if [ "$brace_dir_dest" = 0 ] && [ "$write_verb" = 0 ] && [ -n "$nested_wt_primary" ] \
-        && has_unquoted_brace_group "$cmd_n"; then
+        && has_unquoted_brace_group "${PYD_NB:-$cmd_n}"; then
         if [ "$TOK" = 1 ]; then
             # a word with no unquoted `{` (ST_G=0) never brace-expands: a
             # quoted jq program (`'{c:.critic, f:(.a // "")}'`) is no climb
@@ -5306,11 +5409,11 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     elif [ "$harness_dest" = "1" ]; then
         harness_deny_message "a $tool_name command" "$cmd"
     elif [ "$mentions_settings" = "0" ] && [ "$variant_dest" = "1" ]; then
-        deny_message "a $tool_name command" "$cmd" "a word can spell a live settings.json/settings.local.json (a glob, brace or bracket leaf, a Windows alias such as a trailing dot, ::\$DATA or an 8.3 name, or a recursive cp/rsync of a tree carrying .claude/settings*.json into the directory above a live .claude)"
+        deny_message "a $tool_name command" "$cmd" "a word can spell a live settings.json/settings.local.json (a glob, brace or bracket leaf, a Windows alias such as a trailing dot, ::\$DATA or an 8.3 name, or a recursive cp/rsync of a tree carrying .claude/settings*.json into the directory above a live .claude)$(_matched_operand)"
     elif [ "$mentions_settings" = "1" ]; then
-        deny_message "a $tool_name command" "$cmd" "the command text names a live settings.json/settings.local.json (worktree-relative spellings of the worktree's OWN copy are exempt; this one resolves to the primary checkout or \$HOME)"
+        deny_message "a $tool_name command" "$cmd" "the command text names a live settings.json/settings.local.json (worktree-relative spellings of the worktree's OWN copy are exempt; this one resolves to the primary checkout or \$HOME)$(_matched_operand)"
     else
-        deny_message "a $tool_name command" "$cmd" "the command targets the primary checkout's .claude/ directory itself (cp/mv/install/rsync/ln/dd/tee/truncate/tar/gtar/bsdtar/unzip, git checkout/restore, or a -t/--target-directory destination)"
+        deny_message "a $tool_name command" "$cmd" "the command targets the primary checkout's .claude/ directory itself (cp/mv/install/rsync/ln/dd/tee/truncate/tar/gtar/bsdtar/unzip, git checkout/restore, or a -t/--target-directory destination)$(_matched_operand)"
     fi
     exit 2
 fi

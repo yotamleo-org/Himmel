@@ -4487,8 +4487,71 @@ done
 HOOK="$H11_SAVED_HOOK"
 git -C "$H11" worktree remove --force "$H11WT" 2>/dev/null || true
 
-# Clean up worktree registrations before removing the sandbox (avoids
-# dangling `git worktree` admin records under SANDBOX/primary).
+# The last rows run before the worktree registrations are cleaned up below, so
+# no `git worktree` admin record dangles under SANDBOX/primary.
+T11804_CMD=$(cat <<'T11804_END'
+cd /home/user/Documents/github/himmel && REG=/home/user/Documents/luna/handovers/yotamleo/himmel/chains.json; ls -la "$REG" | cut -c20-; node scripts/handover/chief-kit/chain-state.mjs --json --registry "$REG" > /home/user/himmel_tmp/dispatch-scope/chains.json; python3 - <<'EOF'
+import json,glob,re,os
+d=json.load(open('/home/user/himmel_tmp/dispatch-scope/chains.json'))
+print({k:(len(v) if isinstance(v,(list,dict)) else v) for k,v in d.items()})
+ch=d.get('chains',[])
+members=set()
+for c in ch:
+    for t in c.get('tickets',c.get('members',[])):
+        members.add(t if isinstance(t,str) else t.get('key'))
+print('chains',len(ch),'members',len(members))
+orders={}
+for t in d.get('tickets',{}).values() if isinstance(d.get('tickets'),dict) else d.get('tickets',[]):
+    o=t.get('order') or t.get('order_check'); o=o.get('result') if isinstance(o,dict) else o
+    orders[o]=orders.get(o,0)+1
+print('order',orders)
+mir=os.path.expanduser('~/.himmel/state/jira-mirror/HIMMEL')
+linked=0;inchain=0;openl=0
+for f in glob.glob(mir+'/*.md'):
+    h=open(f,errors='replace').read(1500)
+    if 'statusCategory: "Done"' in h: continue
+    m=re.search(r'blocked_by: (.*)',h)
+    ks=re.findall(r'HIMMEL-\d+',m.group(1)) if m else []
+    if ks:
+        linked+=1
+        if os.path.basename(f)[:-3] in members: inchain+=1
+print('open tickets with blocked_by',linked,'of which in a chain',inchain)
+EOF
+T11804_END
+)
+assert_rc "11804a the ticket's python-heredoc read from the primary allows" "$HD_ALLOW" \
+    "$(bash_rc_of "$PRIMARY" "$T11804_CMD")"
+assert_rc "11804b the ticket's python-heredoc read from a worktree allows" "$HD_ALLOW" \
+    "$(bash_rc_of "$WT2" "$T11804_CMD")"
+assert_rc "11804c the ticket's python-heredoc read from a nested worktree allows" "$HD_ALLOW" \
+    "$(bash_rc_of "$PRIMARY/.claude/worktrees/feat+x" "$T11804_CMD")"
+assert_rc "11804d a real cp onto the primary settings.json after the heredoc denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11804_CMD
+cp x .claude/settings.json")"
+assert_rc "11804e a real cp into the primary .claude directory after the heredoc denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11804_CMD
+cp x .claude/")"
+msg_of() {
+    local cwd="$1" cmd="$2"
+    shift 2
+    # shellcheck disable=SC2069 # stderr only, on purpose: stdout is dropped
+    jq -n --arg cmd "$cmd" --arg cwd "$cwd" \
+        '{tool_name: "Bash", tool_input: {command: $cmd, cwd: $cwd}}' \
+        | env "$@" bash "$HOOK" 2>&1 >/dev/null
+}
+case "$(msg_of "$PRIMARY" "cp x .claude/")" in
+    *"matched operand: .claude/"*) assert_rc "11804f a directory-destination refusal names its operand" 0 0 ;;
+    *) assert_rc "11804f a directory-destination refusal names its operand" 0 1 ;;
+esac
+case "$(msg_of "$PRIMARY" "cp x .claude/settings.json")" in
+    *"matched operand: .claude/settings.json"*) assert_rc "11804g a settings-file refusal names its operand" 0 0 ;;
+    *) assert_rc "11804g a settings-file refusal names its operand" 0 1 ;;
+esac
+case "$(msg_of "$NESTED_WT" '/opt/t/plant x ~/.cl*/' HOME="$FAKEHOME")" in
+    *"matched operand: ~/.cl*/"*) assert_rc "11804h a glob-spelled refusal names the spelling it read" 0 0 ;;
+    *) assert_rc "11804h a glob-spelled refusal names the spelling it read" 0 1 ;;
+esac
+
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/primary/.claude/worktrees/feat+x" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$WT2" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/prim" 2>/dev/null || true
