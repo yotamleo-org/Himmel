@@ -179,7 +179,7 @@ if [ -n "$paired" ]; then
         trap 'stop_cases $pid_base $pid_head; wait $pid_base $pid_head; exit 143' TERM
         for side in base head; do
             probe_err="$(bash "$prun/trees/$side/${rel}run.sh" --jobs 1 2>&1 >/dev/null)"; probe_rc=$?
-            if [ "$probe_rc" != 2 ] || ! printf '%s\n' "$probe_err" | grep -qxF 'run.sh: --out <dir> is required'; then
+            if [ "$probe_rc" != 2 ] || ! grep -qxF 'run.sh: --out <dir> is required' <<< "$probe_err"; then
                 probe_sha="$snap"; [ "$side" = head ] && probe_sha="$head_sha"
                 echo "run.sh: --jobs needs a runner that knows it on both sides; the $side tree at $probe_sha predates it - no panel call made" >&2
                 exit 2

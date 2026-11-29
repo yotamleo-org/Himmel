@@ -645,7 +645,7 @@ if [ -e "$d/hold-$cid" ]; then
 fi
 [ ! -e "$d/stop-first" ] || [ "$n" -gt 1 ] || : > "$JOBS_OUT/.admit-stop"
 if [ -e "$d/hang" ]; then
-  timeout 60 sleep 60 & tp=$!
+  timeout 60 sleep 60 & tp=$!  # gnu-ok: the stub reproduces the critics' own timeout process group
   sp=""; i=0
   while [ -z "$sp" ] && [ "$i" -lt 100 ]; do sp="$(pgrep -P "$tp" | head -1)"; [ -n "$sp" ] || sleep 0.1; i=$((i + 1)); done
   echo "$sp" > "$d/sleep-$cid"
@@ -682,6 +682,7 @@ jrun() {
     bash "$RUN" --out "$JD/$n-out" --fixtures "$FIX" --key "$KEY" --no-ledger --critics codex,claude --allow-claude-api "$@" >"$JD/$n.log" 2>&1
 }
 peak() { sort -n "$JD/$1/counts" 2>/dev/null | tail -1; }
+nfiles() { local n=0 f; for f in "$@"; do [ ! -e "$f" ] || n=$((n + 1)); done; echo "$n"; }
 ONLY5="case-01,case-02,case-03,case-04,case-05"
 ONLY3="case-01,case-02,case-03"
 jstate t1 barrier; jrun t1 --only "$ONLY5" --jobs 3; rc=$?
@@ -709,7 +710,7 @@ eq "jobs T2: no --jobs: neither REVIEW_PANEL_* name is recorded as an override" 
 jstate t4; jfile t4 delay-case-01 3; jfile t4 delay-case-02 1; jfile t4 delay-case-03 2; jfile t4 delay-case-04 1; jfile t4 exit-case-04 1
 jrun t4 --only "$ONLY5" --jobs 3; rc=$?
 eq "jobs T4: --jobs 3 exits 0 and every case has its .md, .err and .rc" \
-  "$rc:$(find "$JD/t4-out" -maxdepth 1 \( -name 'case-0[1-5].md' -o -name 'case-0[1-5].err' -o -name 'case-0[1-5].rc' \) | wc -l | tr -d ' ')" "0:15"
+  "$rc:$(nfiles "$JD"/t4-out/case-0[1-5].md "$JD"/t4-out/case-0[1-5].err "$JD"/t4-out/case-0[1-5].rc)" "0:15"
 eq "jobs T4: the slowest case is scored as performed, the failing one is the only unscored" "$(jget "$JD/t4-out/scores.json" unscored)" '["case-04"]'
 eq "jobs T4: every .rc is no newer than scores.json" \
   "$(python3 -c 'import os,sys; d=sys.argv[1]; s=os.stat(d+"/scores.json").st_mtime_ns; print(all(os.stat(d+"/case-0%d.rc" % i).st_mtime_ns <= s for i in range(1, 6)))' "$JD/t4-out")" "True"
@@ -717,7 +718,7 @@ jstate t4b dirty-check; mkdir -p "$JD/t4b-out/.admit-lock"
 for f in admission-reruns.log .admit-final-streak .admit-breaker .admit-stop; do printf 'stale\n' > "$JD/t4b-out/$f"; done
 jrun t4b --only "$ONLY3" --jobs 2; rc=$?
 eq "jobs T4b: a dirty out dir: no stub call saw an old admit file, and none is left" \
-  "$rc:$([ -e "$JD/t4b/dirty-seen" ] && echo seen || echo clean):$(find "$JD/t4b-out" -maxdepth 1 \( -name admission-reruns.log -o -name '.admit-*' \) | wc -l | tr -d ' ')" "0:clean:0"
+  "$rc:$([ -e "$JD/t4b/dirty-seen" ] && echo seen || echo clean):$(nfiles "$JD"/t4b-out/admission-reruns.log "$JD"/t4b-out/.admit-*)" "0:clean:0"
 calls() { wc -l < "$JD/$1/calls-$2" 2>/dev/null | tr -d ' '; }
 rlog() { cat "$JD/$1-out/admission-reruns.log" 2>/dev/null; }
 jstate t4c dirty-check; jfile t4c refuse-case-01 1; mkdir -p "$JD/t4c-out/.admit-lock"
@@ -882,7 +883,7 @@ if [ -n "${STUB_PAR_LOG:-}" ]; then
 fi
 if [ -n "${STUB_HANG_DIR:-}" ]; then
   side="${0#*/trees/}"; side="${side%%/*}"; cid="$(basename "$(pwd)")"
-  timeout 60 sleep 60 & tp=$!
+  timeout 60 sleep 60 & tp=$!  # gnu-ok: the stub reproduces the critics' own timeout process group
   sp=""; i=0
   while [ -z "$sp" ] && [ "$i" -lt 100 ]; do sp="$(pgrep -P "$tp" | head -1)"; [ -n "$sp" ] || sleep 0.1; i=$((i + 1)); done
   echo "$sp" > "$STUB_HANG_DIR/sleep-$side-$cid"
