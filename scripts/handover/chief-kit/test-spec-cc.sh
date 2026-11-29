@@ -30,6 +30,8 @@ printf '{"allowFrom":[]}\n' > "$WORK/no-chat.json"
 export TELEGRAM_ACCESS_PATH="$WORK/access.json"
 export MERGE_BLOCK_ALERT_CMD="$WORK/sender.sh"
 export HIMMEL_TEST_FIXTURE=1
+mkdir -p "$WORK/noconf"
+export HIMMEL_CONFIG_DIR="$WORK/noconf"
 export BRIDGE_ROOT="$WORK/bridge"
 export SENT_DIR="$WORK/sent"
 export KIND_DIR="$WORK/kinds"
@@ -92,6 +94,15 @@ bash "$SUT" O-v1-0008 K-1 "$SPEC" "$SHA" "$LONGPAGE" >/dev/null 2>&1; rc=$?
 check "(h) a refused page under a path over 200 characters exits 0, the text line goes and nothing is queued" "0:$((before_sent + 1)):$before_queued" "$rc:$(sent):$(queued_lines)"
 contains "(h) the reason is in plain words and not cut at the file name" "has no spec critic file (HIMMEL-9722-design.html.critic-spec-r<n>.md); run the spec critic first" "$(last)"
 case "$(last)" in *"specs/designs"*) fail "(h) the reason carries no absolute path" ;; *) pass "(h) the reason carries no absolute path" ;; esac
+
+mkdir -p "$WORK/conf"
+printf '{"vm":{"mode":"none"},"telegram":{"chats":{"spec-copy":{"id":-1004005,"state":"out"}}}}\n' > "$WORK/conf/config.json"
+before_sent="$(sent)"; before_queued="$(queued_lines)"
+HIMMEL_CONFIG_DIR="$WORK/conf" bash "$SUT" O-v1-0009 K-1 "$SPEC" "$SHA" "$PAGE" >/dev/null 2>&1; rc=$?
+check "(i) with a spec copy group set the page goes to that group and the text line goes too" "0:$((before_sent + 1)):$((before_queued + 1))" "$rc:$(sent):$(queued_lines)"
+dm_rows="$(grep -s -c 'O-v1-0009' "$BRIDGE_ROOT/sessions/__chat__/outbox.jsonl" || true)"
+check "(i) the document line is in the group's outbox, not the operator's" "1:0" "$(grep -c document_path "$BRIDGE_ROOT/sessions/group_-1004005/outbox.jsonl"):${dm_rows:-0}"
+contains "(i) the text says the page is in the group" "the page is in this group" "$(last)"
 
 bash "$SUT" O-v1-0006 K-1 "$SPEC" >/dev/null 2>&1; rc=$?
 check "(f) too few arguments exit 2" "2" "$rc"
