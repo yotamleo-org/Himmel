@@ -181,7 +181,7 @@ mk_state() {
 }
 
 u_suite_setup() {
-U_HOME="$TMP/u-home"
+U_HOME="${U_HOME:-$TMP/u-home}"
 mkdir -p "$U_HOME"
 U_REPO="$U_HOME/u-repo"
 mkdir -p "$U_REPO/.git/hooks" "$U_REPO/scripts/machine-setup" "$U_REPO/scripts/lib" "$U_REPO/docs/setup"

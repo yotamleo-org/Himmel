@@ -26,6 +26,7 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/uninstall-suite.XXXXXX") || { echo "FAIL could 
 # shellcheck source=tests/testlib-uninstall.sh
 . "$(dirname "$CLI")/tests/testlib-uninstall.sh"
 
+U_HOME=$(mktemp -d "$TMP/u-home.XXXXXX") || exit 1
 u_suite_setup
 
 # U4f..U4l: the adopter's own hook that install displaced
