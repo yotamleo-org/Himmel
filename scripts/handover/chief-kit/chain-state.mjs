@@ -29,6 +29,7 @@
 //
 // PLATFORM GUARD: the chief kit is Linux-only. Node ESM, no dependencies.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { writeSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -253,7 +254,7 @@ if (opt.holds !== null) {
         out[key] = linksAt(key, now).filter(l => l.source !== 'jira').map(l => ({ on: l.on, until: l.until, reason: l.reason,
             owner: l.owner, clears: l.clears, status: l.status, added: l.added }));
     }
-    process.stdout.write(`${JSON.stringify(out)}\n`);
+    writeSync(1, `${JSON.stringify(out)}\n`);
     process.exit(0);
 }
 
