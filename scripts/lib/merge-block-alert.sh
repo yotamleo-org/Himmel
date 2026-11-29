@@ -105,7 +105,7 @@ merge_block_transient() {
 _mba_transient_bound() {
     local marker="$1" line re='^ppid=([0-9]{1,10}) at=([0-9]{1,12})$' rc=1 age
     [ -f "$marker" ] || return 1
-    line=$(cat "$marker" 2>/dev/null)
+    line=$(cat "$marker" 2>/dev/null)  # read-sink-ok: the marker path is built by _mba_sentinel_path from validated components
     if [[ $line =~ $re ]] && [ "${BASH_REMATCH[1]}" = "$$" ]; then
         age=$(( $(date +%s) - 10#${BASH_REMATCH[2]} ))
         if [ "$age" -ge 0 ] && [ "$age" -lt "$_MBA_TRANSIENT_TTL" ]; then rc=0; fi
