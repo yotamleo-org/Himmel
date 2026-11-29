@@ -4071,6 +4071,8 @@ assert_rc "11804-14 control: a script only named guest-exec.sh outside scripts/v
     "$(bash_rc_of "$WT2" "bash /tmp/guest-exec.sh ubuntu_new -- 'ls ~/.claude/sessions'" HOME="$T3H")"
 assert_rc "11804-15 control: a script only named append-results.sh outside chief-kit keeps the text judged and denies" 2 \
     "$(bash_rc_of "$WT2" "bash /tmp/append-results.sh /x/doc.md 'ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-16 control: a prefix assignment that swaps the host runner keeps the guest text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "HIMMEL_VMSDK=/tmp/x.py $GX 'ls ~/.claude/sessions'" HOME="$T3H")"
 JC='node /x/scripts/jira/dist/index.js comment HIMMEL-1'
 assert_rc "11804-12 jira --comment text naming the registry folder allows" 0 \
     "$(bash_rc_of "$WT2" "$JC --comment \"the guard refused ls ~/.claude/sessions\"" HOME="$T3H")"

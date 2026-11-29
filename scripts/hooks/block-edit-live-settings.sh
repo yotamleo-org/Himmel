@@ -1029,7 +1029,7 @@ mentions_t3_dir_dest() {
 }
 
 _host_text_masked() {
-    local k s=-1 sg np j script aw nm=0 out='' prev=-1
+    local k s=-1 sg np j script aw nm=0 out='' prev=-1 hasa=0
     local -a pw=() mask=()
     [ "${TOK:-0}" = 1 ] && [ "$ST_SUBST" = 0 ] || return 1
     k=0
@@ -1038,7 +1038,7 @@ _host_text_masked() {
         [ "$k" -ge "$ST_N" ] || sg=${ST_S[k]}
         if [ "$sg" != "$s" ]; then
             np=${#pw[@]}
-            if [ "$np" -gt 0 ]; then
+            if [ "$np" -gt 0 ] && [ "$hasa" = 0 ]; then
                 script=${ST_LW[pw[0]]} aw=1
                 case "$script" in bash | sh | node) if [ "$np" -gt 1 ]; then
                     case "${ST_LW[pw[1]]}" in -*) script='' ;; *) script=${ST_LW[pw[1]]} aw=2 ;; esac
@@ -1069,10 +1069,12 @@ _host_text_masked() {
                         ;;
                 esac
             fi
-            pw=()
+            pw=() hasa=0
             s=$sg
         fi
-        if [ "$k" -lt "$ST_N" ] && [ -z "${ST_RO[k]}" ] && [ "${ST_A[k]}" != 1 ]; then pw[${#pw[@]}]=$k; fi
+        if [ "$k" -lt "$ST_N" ] && [ -z "${ST_RO[k]}" ]; then
+            if [ "${ST_A[k]}" = 1 ]; then hasa=1; else pw[${#pw[@]}]=$k; fi
+        fi
         k=$((k + 1))
     done
     [ "$nm" -gt 0 ] || return 1
