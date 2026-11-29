@@ -4,12 +4,6 @@
 #
 # Usage: bash scripts/hooks/test-chain-exit-contract.sh
 #
-# Claude Code blocks a PreToolUse call on exit 2 or a JSON deny on exit 0;
-# exit 1 is logged and the call runs. The chain runner keeps that for an ordinary member: a member that
-# exits 1 does not stop the chain, and the chain itself exits 1, never 2. So a
-# guard that fails with exit 1 lets the call through, and the table in
-# scripts/hooks/CLAUDE.md must say so rather than "non-zero exit blocks".
-#
 # Exit codes: 0 all rows passed, 1 at least one failed.
 set -uo pipefail
 
