@@ -159,6 +159,15 @@ test('a ledger that exists but cannot be read opens no evidence step, and an ask
   assert.equal(plain.status, 0, plain.stdout + plain.stderr);
 });
 
+test('a ledger path under a regular file opens no evidence step either', () => {
+  const blocker = join(dir, 'ledger-parent-is-a-file');
+  writeFileSync(blocker, 'x');
+  const prev = legDoc('PROJ-77-N1-parent-file-2026-11-28.md');
+  const step = helper(join(blocker, 'ledger.jsonl'), stepLine(prev), ['--tool-use-id', 'toolu_a', '--session', 's1']);
+  assert.equal(step.status, 1, step.stdout + step.stderr);
+  assert.equal(JSON.parse(step.stdout).route.refusal, 'no-authority');
+});
+
 test('a forged row opens nothing', () => {
   const ledger = fresh();
   const missing = join(dir, 'never-written.md');

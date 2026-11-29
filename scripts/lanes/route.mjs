@@ -520,7 +520,7 @@ function parseRow(line) {
 export function readLedger(path) {
   let text;
   try { text = readFileSync(path, 'utf8'); } catch (e) {
-    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return [];
+    if (e.code === 'ENOENT') return [];
     throw e;
   }
   const rows = [];
