@@ -4955,7 +4955,7 @@ _bwimc_check_interp_body() {
                 time) [ "$_bwimc_ib_nosub" = 1 ] || break; _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
                 *=*)
                     [ "$_bwimc_ib_nosub" = 1 ] || break
-                    [[ ${_bwimc_ibc_toks[$_bwimc_ib_cw]} =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] || break
+                    [[ ${_bwimc_ibc_toks[$_bwimc_ib_cw]} =~ ^[A-Za-z_][A-Za-z0-9_]*\+?= ]] || break
                     _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
                 *) break ;;
             esac
@@ -4966,7 +4966,7 @@ _bwimc_check_interp_body() {
                     [ "$_bwimc_ib_nosub" = 1 ] && _bwimc_ib_ro=1 ;;
             esac
         fi
-        _bwimc_asg_re='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]*)+$'
+        _bwimc_asg_re='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*\+?=[^[:space:]]*[[:space:]]*)+$'
         _bwimc_asg1_re='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$'
         if [ "$_bwimc_ib_nosub" = 1 ] && [ "$_bwimc_ib_ro" = 0 ]; then
             if [[ $_bwimc_ibody_clause_sp =~ $_bwimc_asg_re ]]; then
