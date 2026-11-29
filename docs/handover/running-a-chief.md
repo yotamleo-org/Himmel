@@ -1230,7 +1230,10 @@ counts its `SENDMESSAGE` lines: send those relays first, then that line to the s
 naming every worker still unrelayed (n alone does not say which). A batch that fails or
 times out (`WAKE relay-on-live ... relay-failed rc=<n>`) prints its partial output and no
 `RELAYED` line. On `relay-failed`, relay by hand every worker with no `BUS-RELAY <label> ok` or `SENT-INBOX` line,
-then send `RELAYED <n> of <m>` yourself, n the delivered lines.
+then send `RELAYED <n> of <m>` yourself, n the delivered lines. When the batch lists idle T3 threads
+that no manifest watches, its `RELAYED` line ends ` t3-waiting=<TICKET>@<threadId>[,…]`, a snapshot at the hand-over
+(n and m never count threads); copy that suffix onto a hand-sent line. A `T3-WAITING-UNREAD rc=<n>` line is sent with `RELAYED` as it stands:
+the successor's own wake covers the threads.
 The quote-backs are the successor's to tally; you do not wait for them.
 
 **Before any hand relay, run `worker-token.sh gen <doc>`.** With a rotation pending to the
