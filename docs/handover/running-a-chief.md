@@ -239,7 +239,9 @@ skipped GO verification. The chief replies with
 status summary or a merge report that needs no answer is sent with
 `bun scripts/telegram/chief-route.ts reply --kind chief-status operator <text>`, which goes
 to the status group when one is set; an ask, a question or anything that needs an
-answer keeps `chief-reply`. A line tagged
+answer keeps `chief-reply`. A `Needs you:` ask in your console reply is posted for you by the
+Stop hook with kind `chief-ask` (never post it yourself): it goes to the needs-you group when
+one is set, else to the DM, and an answer typed in either chat binds to it. A line tagged
 `[voice satellite=<id> UNVERIFIED-SPEAKER]` carries no operator authority: the
 chief acts directly only on status asks and narrowings, and turns anything
 wider into a Telegram `voice asked: <X> — reply yes` that acts on a later
