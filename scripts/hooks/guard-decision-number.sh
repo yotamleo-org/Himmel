@@ -3,6 +3,8 @@
 # refused when it would give a decision file a number another file already holds, a number nothing reserved, or when it
 # touches a verbatim-disposition file (only `rulings-in-force.sh dispose new` and ask-question.ts write those).
 # Reads only the target path, the directory listing and the ledger next to it; never command text.
+# A security fence, so it fails closed: a missing jq or an unreadable ledger denies a write that names a decision file.
+# It has no bypass variable; the deny text names the replacement (rulings-in-force.sh next-id, or dispose new).
 set -uo pipefail
 
 here=${BASH_SOURCE[0]%/*}
