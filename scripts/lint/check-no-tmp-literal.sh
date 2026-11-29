@@ -36,6 +36,7 @@ done
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || die "cannot find the script folder"
 allow="$here/no-tmp-literal-allow.tsv"
 [ -s "$allow" ] || die "the allow list $allow is missing or empty"
+[ -r "$allow" ] || die "the allow list $allow cannot be read"
 
 top="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not in a git work tree"
 cd "$top" || die "cannot enter $top"
@@ -57,13 +58,12 @@ git -c core.quotePath=false diff "$base" "$tip" --src-prefix=a/ --dst-prefix=b/ 
 
 awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" '
     BEGIN {
-        while ((r = getline row < allowfile) > 0) {
+        while ((getline row < allowfile) > 0) {
             if (row ~ /^[ \t]*(#|$)/) continue
             split(row, f, "\t")
             nrow++; prx[nrow] = f[1]; lrx[nrow] = f[2]
         }
         close(allowfile)
-        if (r < 0) unreadable = 1
     }
     function allowed(p, t,   i) {
         for (i = 1; i <= nrow; i++) if (p ~ prx[i] && (lrx[i] == "" || t ~ lrx[i])) return 1
@@ -79,7 +79,7 @@ awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" '
             add--
             if (path != "" && path !~ /\.md$/) {
                 t = substr($0, 2)
-                flat = t; gsub(/:\/\/+/, ":URL", flat); gsub(/\/\/+/, "/", flat)
+                flat = t; gsub(/(https?|ftp|ssh|git|wss?):\/\/+/, "URL:", flat); gsub(/\/\/+/, "/", flat)
                 if (flat ~ pathre && !allowed(path, t)) { s = t; sub(/^[ \t]+/, "", s); printf "%s:%d: literal tmp path: %s\n", path, ln, s; bad = 1 }
             }
             ln++
@@ -97,10 +97,10 @@ awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" '
         if ($0 == "+++ /dev/null") path = ""
         next
     }
-    END { exit unreadable ? 2 : (bad ? 1 : 0) }
+    END { exit bad ? 1 : 0 }
 ' "$W/diff" > "$W/lines"
 rc=$?
-[ "$rc" -le 1 ] || die "awk failed or the allow list $allow cannot be read (rc=$rc)"
+[ "$rc" -le 1 ] || die "awk failed (rc=$rc)"
 
 cat "$W/lines"
 [ "$rc" -eq 1 ] || exit 0

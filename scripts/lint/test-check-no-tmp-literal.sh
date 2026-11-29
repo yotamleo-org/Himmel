@@ -88,6 +88,7 @@ mkrepo; printf 'cd /tmp\n' >> "$R/scripts/old.sh"; check; want "a bare /tmp at t
 mkrepo; printf '"/tmp"\n' >> "$R/scripts/old.sh"; check; want "a quoted /tmp refused" 1
 mkrepo; printf 'd=//tmp/x\n' >> "$R/scripts/old.sh"; check; want "a doubled slash before tmp refused" 1
 mkrepo; printf 'd=/var//tmp/x\n' >> "$R/scripts/old.sh"; check; want "a doubled slash inside /var/tmp refused" 1
+mkrepo; printf 'PATH=/usr/bin://tmp/bin\n' >> "$R/scripts/old.sh"; check; want "a doubled slash after a path-list colon refused" 1
 
 echo "== 4. only added lines are judged =="
 mkrepo; printf 'another plain line\n' >> "$R/scripts/old.sh"; check; want "a line next to an old /tmp line passes" 0
