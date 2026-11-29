@@ -961,7 +961,7 @@ if [ "$slug" = codex ]; then
         auth) echo "Error: 401 Unauthorized: not logged in, run codex login" >&2; exit 1 ;;
         ratelimit) echo "Error: HTTP 429 Too Many Requests" >&2; exit 1 ;;
         gateway)
-            echo "critic-first-pass.sh: invoke failed (rc=1) — fail-open, proceed claude-only. Raw output: /tmp/cfp-raw.x1y2z3" >&2
+            echo "critic-first-pass.sh: invoke failed (rc=1) — fail-open, proceed claude-only. Raw output: cfp-raw.x1y2z3" >&2
             echo "critic-first-pass.sh: raw tail: Error: Gateway inaccessible: service_identity_unverified (the manager environment uses C escapes)" >&2
             echo "critic-first-pass.sh: hermes gateway down (service_identity_unverified): codex did not run; do not start the unit, tell the chief" >&2
             exit 1 ;;
