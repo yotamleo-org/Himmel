@@ -120,8 +120,8 @@
 #      only --trust-reviewed <judge qid> may write it. The worker's READY text is never read.
 #   9  refused: cr-disposition.sh check found a deferred Critical or Important
 #      finding on the PR's branch with no valid disposition at <head> (it exited 1)
-#  10  refused: --trust-reviewed <qid> has a real GO for <head> but a judge's NO-GO
-#      (any qid of the PR) sits at or after <head>; or its only GO for <head> is a
+#  10  refused: --trust-reviewed <qid> has a real GO for <head> but a judge's NO-GO (any qid
+#      of the PR) sits at or after <head> that its supersedes: lines do not name; or its only GO for <head> is a
 #      `delta: no-op` verdict (write-verdict.sh --delta-noop) that go-gate.sh's
 #      go_noop_carry refuses (no real GO at the chain's root, a NO-GO at or after
 #      <head>, an over-long or cyclic chain) or delta-class.sh no longer classifies
@@ -129,8 +129,8 @@
 #      read error on that path, or an unresolvable verdict scope: a real judge must rule;
 #      also, with --repo, a --checkout <dir> that is not a readable git checkout (the
 #      NO-GO order of a fork PR cannot be read there); or, for any GO but a fix-GO, a
-#      judge's NO-GO for the PR at or after <head> that no signed real GO at <head> written
-#      after it supersedes (go_head_nogo, read after ready-check), or a failed read of it
+#      judge's NO-GO for the PR at or after <head> that no newest signed real GO at <head>
+#      names in a supersedes: line (go_head_nogo, read after ready-check), or a failed read of it
 #  11  could not evaluate, nothing was judged, no GO: ready-check.sh or cr-disposition.sh
 #      check exited with anything but 0 or 1 (2, 3, 96, 124, 127, 137 ...: GitHub refused
 #      or stalled, a tool is missing, a callee was cut), or a read this script made (the
