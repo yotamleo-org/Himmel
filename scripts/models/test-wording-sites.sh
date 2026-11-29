@@ -35,7 +35,6 @@ dupes=$(jq -r '[.sites[].id, .data_sources[].id] | group_by(.) | map(select(leng
 if [ -n "$dupes" ]; then bad "duplicate ids: $dupes"; else ok; fi
 
 STR='def s: if type == "string" and test("\\S") then . else "" end;'
-ds_ids=$(jq -r "$STR"' .data_sources[].id | s' "$INV")
 nds=$(jq '.data_sources | length' "$INV")
 j=0
 while [ "$j" -lt "$nds" ]; do
@@ -57,8 +56,7 @@ while [ "$i" -lt "$n" ]; do
   fams=$(printf '%s' "$row" | jq -r '.families | if type == "array" and length > 0 and all(.[]; IN("haiku", "sonnet", "opus", "fable", "gpt", "gemini")) then "ok" else "bad" end')
   claim=$(printf '%s' "$row" | jq -r "$STR .claim | s")
   src=$(printf '%s' "$row" | jq -r "$STR .source | s")
-  restates=$(printf '%s' "$row" | jq -r "$STR (.restates // \"\") | s")
-  restates_bad=$(printf '%s' "$row" | jq -r "$STR"' has("restates") and (.restates | s) == ""')
+  restates=$(jq -r "$STR"' (.data_sources | map(.id)) as $ids | .sites['"$i"'] | if has("restates") then ((.restates | s) as $r | if $r != "" and ($ids | index($r)) != null then "ok" else "bad" end) else "none" end' "$INV" 2>/dev/null)
   i=$((i + 1))
   if [ -z "$id" ] || [ -z "$file" ] || [ -z "$anchor" ] || [ -z "$claim" ] || [ -z "$src" ]; then
     bad "site #$i: id, file, anchor, claim and source must be non-blank strings"
@@ -70,11 +68,7 @@ while [ "$i" -lt "$n" ]; do
     *) bad "site $id: kind '$kind' is not prose, code-comment or code"; continue ;;
   esac
   if [ "$fams" != "ok" ]; then bad "site $id: families must be a non-empty list of haiku, sonnet, opus, fable, gpt, gemini"; continue; fi
-  if [ "$restates_bad" != "false" ]; then bad "site $id: restates must be a non-blank string when present"; continue; fi
-  if [ -n "$restates" ] && ! grep -qxF -- "$restates" <<< "$ds_ids"; then
-    bad "site $id: restates '$restates' names no data source"
-    continue
-  fi
+  if [ "$restates" != "ok" ] && [ "$restates" != "none" ]; then bad "site $id: restates, when present, must be the id of a data source"; continue; fi
   if [ ! -f "$ROOT/$file" ]; then bad "site $id: $file is gone"; continue; fi
   if grep -qF -- "$anchor" "$ROOT/$file"; then
     ok
