@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -11,7 +11,8 @@ const posix = process.platform !== 'win32';
 const skip = posix ? false : 'needs a POSIX git wrapper';
 const REAL_GIT = posix ? execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim() : 'git';
 const IDENTITY = ['-c', 'user.name=Test', '-c', 'user.email=test@test.com', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false'];
-const DIST_GIT = fileURLToPath(new URL('../dist/git.js', import.meta.url));
+const INHERITED_GIT_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_CEILING_DIRECTORIES'];
+const DIST_GIT =fileURLToPath(new URL('../dist/git.js', import.meta.url));
 
 function gitIn(cwd) {
   return (...args) => execFileSync(REAL_GIT, [...IDENTITY, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
@@ -26,7 +27,10 @@ async function withCountedGit(fn) {
   await writeFile(log, '');
   await writeFile(path.join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${REAL_GIT}' "$@"\n`);
   await chmod(path.join(bin, 'git'), 0o755);
-  const saved = { PATH: process.env.PATH, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME };
+  const saved = Object.fromEntries(['PATH', 'XDG_CACHE_HOME', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', ...INHERITED_GIT_ENV].map((key) => [key, process.env[key]]));
+  for (const key of INHERITED_GIT_ENV) delete process.env[key];
+  process.env.GIT_CONFIG_GLOBAL = '/dev/null';
+  process.env.GIT_CONFIG_NOSYSTEM = '1';
   process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
   process.env.XDG_CACHE_HOME = cache;
   const lines = async () => (await readFile(log, 'utf8')).split('\n').filter(Boolean);
@@ -183,6 +187,46 @@ test('a linked worktree is cached on its own HEAD and index', { skip }, async ()
   });
 });
 
+test('a directory reached through a symlink out of the repository is not served the repository cache', { skip }, async () => {
+  await withCountedGit(async () => {
+    await withRepo(async ({ dir }) => {
+      const outside = await mkdtemp(path.join(tmpdir(), 'claude-hud-gitcache-outside-'));
+      try {
+        await symlink(outside, path.join(dir, 'link'));
+        assert.equal((await getGitStatus(dir))?.branch, 'main');
+        assert.equal(await getGitStatus(path.join(dir, 'link')), null);
+      } finally {
+        await rm(outside, { recursive: true, force: true });
+      }
+    });
+  });
+});
+
+test('a named pipe where HEAD should be never hangs the redraw', { skip }, async () => {
+  await withCountedGit(async () => {
+    await withRepo(async ({ dir }) => {
+      await rm(path.join(dir, '.git', 'HEAD'));
+      execFileSync('mkfifo', [path.join(dir, '.git', 'HEAD')]);
+      const script = `import { getGitStatus } from ${JSON.stringify(DIST_GIT)}; await getGitStatus(${JSON.stringify(dir)});`;
+      const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { timeout: 8000, killSignal: 'SIGKILL', encoding: 'utf8' });
+      assert.equal(run.error, undefined, 'the redraw returned instead of waiting on the pipe');
+      assert.equal(run.status, 0);
+    });
+  });
+});
+
+for (const name of ['GIT_COMMON_DIR', 'GIT_CEILING_DIRECTORIES']) {
+  test(`${name} in the environment turns the cache off`, { skip }, async () => {
+    await withCountedGit(async ({ starts }) => {
+      await withRepo(async ({ dir }) => {
+        process.env[name] = name === 'GIT_COMMON_DIR' ? path.join(dir, '.git') : path.dirname(dir);
+        for (let i = 0; i < 3; i++) assert.equal((await getGitStatus(dir))?.branch, 'main');
+        assert.equal(await starts(), 3);
+      });
+    });
+  });
+}
+
 test('a missing, corrupt, empty, or wrongly shaped cache file falls back to git status', { skip }, async () => {
   await withCountedGit(async ({ cache, starts, reset }) => {
     await withRepo(async ({ dir }) => {
@@ -257,6 +301,7 @@ test('CPU time of one redraw on a 7,000-file worktree, cold and warm (informatio
           encoding: 'utf8',
           env: { ...process.env, LC_ALL: 'C', PATH: process.env.PATH.split(path.delimiter).slice(1).join(path.delimiter), XDG_CACHE_HOME: cache },
         });
+        assert.equal(run.status, 0, run.stderr);
         const [user, system] = run.stderr.trim().split('\n').pop().split(' ').map(Number);
         return (user + system).toFixed(2);
       };

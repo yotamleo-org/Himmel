@@ -16,7 +16,7 @@ fork_repo:            https://github.com/yotamleo/claude-hud   # public fork (HI
 upstream_repo:        https://github.com/jarrodwatts/claude-hud
 pinned_commit:        83e98cf0806d137ea94133ea4945821ede9ee420  # v0.14.1, 6 commits past cf95a32 (HIMMEL-8388)
 pinned_upstream_tree: e5d6f038055d8a3fe05bbdc2ac3c3a4de0321907  # git tree of pinned_commit (provenance)
-vendored_tree_hash:   1fc23dc4fdb5f2627e1787f1e19cb4dd97f9e8d1b67e4f4223d8c538bb3961e7  # sha256 over VENDORED.manifest
+vendored_tree_hash:   653020326dea80f28c9b48f2cbcd5a347366ad942212af8a2f955bdf38567652  # sha256 over VENDORED.manifest
 vendored_at:          2026-10-31
 ```
 
@@ -69,7 +69,9 @@ protected: editing it without bumping the pin trips the guard.
   diffs) in `${XDG_CACHE_HOME:-~/.cache}/himmel/claude-hud-git-<hash of worktree path>.json`,
   keyed on the `HEAD` file, the commit it names, the index's mtime and size, and
   `packed-refs`, and dropped after 5 s (`refreshMs`, for untracked files and unstaged edits).
-  A hit starts no git program; any unreadable or corrupt file runs git as before. Tests:
+  A hit starts no git program; any unreadable or corrupt file runs git as before. It is
+  skipped when `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR` or
+  `GIT_CEILING_DIRECTORIES` is set. Tests:
   `tests/git-cache.test.js`.
 
 - **Display config (HIMMEL-6136):** `config/himmel-config.json` sets

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createDebug } from './debug.js';
@@ -59,6 +59,7 @@ const REFRESH_MS = 5000;
 const CACHE_VERSION = 1;
 const CACHE_PREFIX = 'claude-hud-git-';
 const CACHE_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+const UNCACHEABLE_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_CEILING_DIRECTORIES'];
 
 type CachedStatus = Omit<GitStatus, 'branchUrl'>;
 
@@ -68,8 +69,13 @@ interface GitLocation {
   commonDir: string;
 }
 
+function readPlainFile(file: string): string {
+  if (!statSync(file).isFile()) throw new Error(`${file} is not a regular file`);
+  return readFileSync(file, 'utf8');
+}
+
 function locateGit(cwd: string): GitLocation | null {
-  let dir = path.resolve(cwd);
+  let dir = realpathSync(cwd);
   for (;;) {
     const dotGit = path.join(dir, '.git');
     let entry: ReturnType<typeof statSync> | null = null;
@@ -79,12 +85,12 @@ function locateGit(cwd: string): GitLocation | null {
     }
     if (entry?.isDirectory()) return { root: dir, gitDir: dotGit, commonDir: dotGit };
     if (entry?.isFile()) {
-      const target = /^gitdir: (.+)$/m.exec(readFileSync(dotGit, 'utf8'))?.[1];
+      const target = /^gitdir: (.+)$/m.exec(readPlainFile(dotGit))?.[1];
       if (!target) return null;
       const gitDir = path.resolve(dir, target.trim());
       let commonDir = gitDir;
       try {
-        commonDir = path.resolve(gitDir, readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim());
+        commonDir = path.resolve(gitDir, readPlainFile(path.join(gitDir, 'commondir')).trim());
       } catch {
       }
       return { root: dir, gitDir, commonDir };
@@ -105,13 +111,13 @@ function fileStamp(file: string): string {
 }
 
 function stateKey(location: GitLocation, lineDiffs: boolean): string {
-  const head = readFileSync(path.join(location.gitDir, 'HEAD'), 'utf8').trim();
+  const head = readPlainFile(path.join(location.gitDir, 'HEAD')).trim();
   const ref = /^ref: (.+)$/.exec(head)?.[1];
   let commit = '';
   if (ref) {
     for (const dir of [location.commonDir, location.gitDir]) {
       try {
-        commit = readFileSync(path.join(dir, ref), 'utf8').trim();
+        commit = readPlainFile(path.join(dir, ref)).trim();
         break;
       } catch {
       }
@@ -155,7 +161,7 @@ interface StatusCache {
 
 function openStatusCache(cwd: string, options: GitStatusOptions): StatusCache | null {
   const refreshMs = options.refreshMs ?? REFRESH_MS;
-  if (refreshMs <= 0 || process.env.GIT_DIR || process.env.GIT_WORK_TREE || process.env.GIT_INDEX_FILE) return null;
+  if (refreshMs <= 0 || UNCACHEABLE_ENV.some((name) => process.env[name])) return null;
   let file: string;
   let key: string;
   try {
@@ -237,7 +243,7 @@ export async function getGitStatus(cwd?: string, options: GitStatusOptions = {})
   const hit = cache?.read();
   if (hit) {
     const { branch, isDirty, ahead, behind, ...rest } = hit;
-    return { branch, isDirty, ahead, behind, branchUrl: githubRefUrl(options.repo, branch), ...rest };
+    return { branch, isDirty, ahead, behind, ...rest, branchUrl: githubRefUrl(options.repo, branch) };
   }
   return queryGitStatus(cwd, options, cache?.write);
 }
