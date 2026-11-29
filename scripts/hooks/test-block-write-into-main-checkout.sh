@@ -1623,6 +1623,12 @@ check_both "11798 r2 bash -c 'TIMEFORMAT+=\"a b c\"; for ...; do time sleep 0; d
     "$(_j11798 'bash -c '\''TIMEFORMAT+="%R wall %U"; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
 check_both "11798 ctl bash -c 'T=\"x tee primary/git-f\"; T=x tee primary/git-f' (an equal quoted value elsewhere must not hide the write) denies" block \
     "$(_j11798 "bash -c 'T=\"x tee $FIX/primary/git-f\"; T=x tee $FIX/primary/git-f'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'touch \";T=\"a primary/f\"\"' (quotes split the body differently than the clauses) denies" block \
+    "$(_j11798 "bash -c 'touch \";T=\"a $FIX/primary/f\"\"'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'touch \";x\"' from primary (a quoted bare word is no command word) denies" block \
+    "$(_j11798 "bash -c 'touch \";x\"'" "$FIX/primary")"
+check_both "11798 ctl eval 'touch \";x\"' from primary (a quoted bare word is no command word) denies" block \
+    "$(_j11798 "eval 'touch \";x\"'" "$FIX/primary")"
 check_both "11798 ctl bash -c T=\"x cp a primary/git-f\" (outer-shell quotes, the body runs cp) denies" block \
     "$(_j11798 "bash -c T=\"x cp a $FIX/primary/git-f\"" "$FIX/wt")"
 check_both "11798 ctl eval T=\"x cp a primary/git-f\" (outer-shell quotes, the body runs cp) denies" block \
