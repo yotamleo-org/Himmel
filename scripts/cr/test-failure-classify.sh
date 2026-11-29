@@ -307,4 +307,9 @@ check "54: a quoted gateway line beside a real 401 keeps the finer class" \
 HTTP 401 unauthorized')" \
     "auth"
 
+check "55: the full signature quoted mid-line after another prefix is not hermes-gateway-down" \
+    "$(classify 1 '' 'review excerpt: Error: Gateway inaccessible: start_failed')" "generic-rc-1"
+check "56: a tail: prefix that is not the cfp raw-tail prefix is not hermes-gateway-down" \
+    "$(classify 1 '' 'the tail: Error: Gateway inaccessible: start_failed')" "generic-rc-1"
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
