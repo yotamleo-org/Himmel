@@ -2652,7 +2652,8 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
       const base = await owedBase();
       try { parts = await queueOwedRequest(root, owedTo, o.consoleName!, base, text, parts, o.receiptOnly ?? false, owedTo !== chatId ? { chat: chatId, group: resolveKind(table, kind)?.group ?? "routed" } : undefined); }
       catch (e) {
-        if (!await queuedAt(owedTo)) await rm(join(root, "consoles", "owed-routes", sha256(Buffer.from(o.owedIdentity!)) + ".json"), { force: true });
+        await withOwedOutboxLock(root, async () => { if (!await queuedAt(owedTo)) await rm(join(root, "consoles", "owed-routes", sha256(Buffer.from(o.owedIdentity!)) + ".json"), { force: true }); })
+          .catch((c) => console.error(`[chief-route] owed route pin not dropped: ${c instanceof Error ? c.message : c}`));
         throw e;
       }
       requests.push(...parts.map((_, i) => `${base}-${i}`));
