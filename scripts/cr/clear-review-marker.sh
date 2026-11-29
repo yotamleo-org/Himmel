@@ -1276,9 +1276,9 @@ missing_sweep:()=>{const m=j.missingSweep;return Array.isArray(m)?"ok "+m.join("
 certify_refused:()=>{const c=JSON.parse(s).certifyRefused;return typeof c==="boolean"?(c?"1":"0"):""},
 floor_fallback_eligible:()=>String(j.floorFallbackEligible?1:0),
 exhausted_lanes:()=>(j.exhaustedLanes||[]).join(" ")};
-for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null) # swallow-ok: a field the document lacks leaves its variable empty, as the per-field reads did
+for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null)
 }
-# shellcheck disable=SC2154  # the F_ variables are set by _cr_fields_verdict through printf -v
+# shellcheck disable=SC2154
 {
 _cr_fields_verdict <<<"$verdict"
 responders=$F_responders

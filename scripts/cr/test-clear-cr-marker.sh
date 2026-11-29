@@ -4326,8 +4326,7 @@ rm -rf "$tmp"
 
 # 10d. the certify-refused extraction fails CLOSED. A node
 # failure in that one step used to leave the flag empty, and `${…:-0}` read it
-# as "no refusal". Shim node: the one verdict read dies (every field comes back
-# empty); gate 2b must still refuse first, with reason=certify-refused-unreadable.
+# as "no refusal".
 make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_ledger "$tmp" "$(avail_ok "${sha:0:8}")"

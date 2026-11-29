@@ -2831,7 +2831,7 @@ row_artifact:()=>w(j.artifact),
 row_perspective:()=>w(j.perspective),
 row_verdict:()=>w(j.verdict),
 row_polish:()=>j.earlierPolish?" [earlier polish]":""};
-for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null) # swallow-ok: a field the document lacks leaves its variable empty, as the per-field reads did
+for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null)
 }
 
 if [ "$verb" = "promote" ]; then
@@ -2954,7 +2954,7 @@ process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "
     fi
     head8="$(printf '%s' "$full_head" | cut -c1-8)"
     promoted=0 still_open=0 skip_terminal=0 warn_count=0 blank_skipped=0 write_fail=0
-    # shellcheck disable=SC2154  # the F_ variables are set by _cr_fields_decision through printf -v
+    # shellcheck disable=SC2154
     while IFS= read -r decision || [ -n "$decision" ]; do
         [ -n "$decision" ] || continue
         _cr_fields_decision <<<"$decision" || { write_fail=1; break; }
@@ -3534,7 +3534,7 @@ finding_head:()=>w(j.head),
 fu_why:()=>w(j.fu_why||""),
 finding_class:()=>w(j.class),
 finding_text:()=>w(j.text||"")};
-for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null) # swallow-ok: a field the document lacks leaves its variable empty, as the per-field reads did
+for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null)
 }
 
 ids_tmp="$(mktemp -t cr-round-ids.XXXXXX)" || exit 5
@@ -3546,7 +3546,7 @@ if ! printf '%s' "$analysis" | node -e 'let s="";process.stdin.on("data",d=>s+=d
     exit 5
 fi
 amend_rc=0
-# shellcheck disable=SC2154  # the F_ variables are set by _cr_fields_pending through printf -v
+# shellcheck disable=SC2154
 while IFS= read -r finding_identity || [ -n "$finding_identity" ]; do
     [ -n "$finding_identity" ] || continue
     _cr_fields_pending <<<"$finding_identity" || { amend_rc=5; break; }
