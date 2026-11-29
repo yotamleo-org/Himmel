@@ -305,9 +305,6 @@ assert(evaluate("luna-personal", "deepseek", "embedding").effective === "deny",
 assert(evaluate("handover-state", "openai-codex", "embedding").effective === evaluate("handover-state", "anthropic", "embedding").effective,
   "handover-state x openai-codex x embedding follows anthropic since the 2026-11-28 ruling (full himmel parity)");
 
-// 6b. openai-codex on luna + salus: salus is inference ONLY via its explicit row; the two
-//     luna corpora take every purpose via their own `*` row (parity with
-//     anthropic); every OTHER provider stays denied.
 for (const c of ["luna-personal", "luna-clippings", "salus"]) {
   const { effective, rule } = evaluate(c, "openai-codex", "inference");
   const wantPurpose = c === "salus" ? "inference" : "*";
