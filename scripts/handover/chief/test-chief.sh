@@ -535,6 +535,51 @@ out7f="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PRO
 check "7 a failed arm prints no after-next line" "$(printf '%s\n' "$out7f" | grep -c '^after-next:')" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armfail/DEMO-nextleg-${today}A-chief.md" "$token7fa" >/dev/null 2>&1
 
+cat > "$tmp/stub-arm-wait.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = --role ] && shift 2
+end=$(( $(date +%s) + 20 ))
+while [ ! -e "$3" ]; do
+    [ "$(date +%s)" -lt "$end" ] || { echo "never-started" >> "$5"; exit 0; }
+    sleep 1
+done
+echo "started" >> "$5"
+STUB
+chmod +x "$tmp/stub-arm-wait.sh"
+arm_11889() {
+    ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
+        CHIEF_HEADED_ARM="$tmp/stub-arm-wait.sh" CHIEF_WORK_DIR="$tmp/work" CHIEF_CONTEXT=1m \
+        CHIEF_SIGNAL_GRACE_SEC="$2" bash "$C" next --bucket "$1" --arm --deadline-min 60 --context standard ) >/dev/null 2>&1
+}
+wait_11889() {
+    local i
+    for i in $(seq 1 25); do
+        grep -qE '^(never-)?started$' "$1" 2>/dev/null && break
+        sleep 1
+    done
+    grep -E '^(never-)?started$' "$1" 2>/dev/null | tail -n 1
+}
+session11889="DEMO-nextleg-${today}B-chief"
+out11889a="$(chief new --bucket armwait)"
+token11889a="$(token_of "$out11889a")"
+arm_11889 armwait 2
+check "11889 e2e: the successor starts on the grace with no hand touch and no turn end" \
+    "$(wait_11889 "$tmp/work/tester-armwait-${root_digest}/launch-${session11889}.log")" "started"
+HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armwait/DEMO-nextleg-${today}A-chief.md" "$token11889a" >/dev/null 2>&1
+out11889b="$(chief new --bucket armfill)"
+token11889b="$(token_of "$out11889b")"
+arm_11889 armfill 600
+handoff11889b="$root/tester/armfill/DEMO-nextleg-${today}A-chief-HANDOFF.md"
+sig11889b="$tmp/work/tester-armfill-${root_digest}/sig-${session11889}"
+sleep 3
+check "11889 a long grace holds the signal while the HANDOFF keeps its placeholders" \
+    "$([ -e "$sig11889b" ] && echo fired || echo held)" "held"
+# shellcheck disable=SC2016 # literal Markdown backticks
+sed 's/`<[^`]*>`/`filled`/g' "$handoff11889b" > "$handoff11889b.tmp" && mv "$handoff11889b.tmp" "$handoff11889b"
+check "11889 e2e: filling the HANDOFF starts the successor with no hand touch and no turn end" \
+    "$(wait_11889 "$tmp/work/tester-armfill-${root_digest}/launch-${session11889}.log")" "started"
+HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armfill/DEMO-nextleg-${today}A-chief.md" "$token11889b" >/dev/null 2>&1
+
 # --- 8: no private-string leak -----------------------------------------
 # leak-pattern-allow: this line and the next NAME the banned words in order
 # to detect them; excluded below (by the same marker) when scanning THIS

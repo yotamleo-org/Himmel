@@ -247,12 +247,15 @@ At **{{FILL_PERCENT}} % fill, 90 k input in one turn, or `WAKE handover-budget`*
    writes the successor stub and this chief's `-HANDOFF.md` skeleton and arms
    the successor. **Name your own document, bucket, prefix and model** (continue on
    **{{MODEL}}**). The `armed:`
-   line prints the successor's signal path: step 3 touches **that**, not
-   `{{FILL_SIGNAL}}`.
+   line prints the successor's signal path, never `{{FILL_SIGNAL}}`.
 2. `next` seeds `## Live state` into the successor doc. Fill the HANDOFF by hand:
-   head, rulings made today, what wrapped. **The HANDOFF wins over this file's
-   Results tail.** The waiter mutes while you hand over: `chief-sections/waiter.md`.
-3. `touch` the signal path from step 1.
+   head, rulings made today, what wrapped, and every `` `<...>` `` placeholder.
+   **The HANDOFF wins over this file's Results tail.** The waiter mutes while
+   you hand over: `chief-sections/waiter.md`.
+3. **The successor starts by itself**: `next` fires its signal once the HANDOFF
+   holds no `` `<...>` `` placeholder, or 5 minutes after `next`
+   (`CHIEF_SIGNAL_GRACE_SEC`), whichever comes first; its `signal-fire:` line says
+   so. Never wait for your turn to end; a `touch` of the step-1 path only starts it sooner.
 4. **Re-brief every live worker before you release, never by hand.**
    `ListAgents` finds the successor; `WAKE relay-on-live` (set by `next` unless
    `--no-relay-on-live`) is the waiter's batch, else run

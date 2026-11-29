@@ -180,7 +180,9 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     chief using `chief.sh next` (relay-on-live by default unless
     `--no-relay-on-live`, and it needs `--doc`) gets `WAKE relay-on-live
     successor=<session>`, then `relay-batch.sh`'s SENDMESSAGE lines and its
-    closing `RELAYED <n> of <m>` line, once the successor's lock is held fresh;
+    closing `RELAYED <n> of <m>` line, once the successor's lock is held fresh
+    (the successor starts by itself: `next --arm` fires its signal once the HANDOFF
+    is filled or after `CHIEF_SIGNAL_GRACE_SEC`, never on your turn end);
     send each SENDMESSAGE line first (n counts them), then the `RELAYED` line to
     the successor, naming every worker still unrelayed. A batch that fails or
     times out wakes `relay-failed rc=<n>` with its partial output and no
