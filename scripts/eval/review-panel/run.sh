@@ -175,8 +175,13 @@ if [ -n "$paired" ]; then
     git -C "$top" worktree add -q --detach "$prun/trees/base" "$snap" || exit 2
     git -C "$top" worktree add -q --detach "$prun/trees/head" "$head_sha" || exit 2
     if [ "$jobs_given" = 1 ]; then
-        trap 'stop_cases $pid_base $pid_head; wait $pid_base $pid_head; exit 130' INT
-        trap 'stop_cases $pid_base $pid_head; wait $pid_base $pid_head; exit 143' TERM
+        pair_stop() {
+            stop_cases ${pid_base:+"$pid_base"} ${pid_head:+"$pid_head"}
+            wait ${pid_base:+"$pid_base"} ${pid_head:+"$pid_head"}
+            exit "$1"
+        }
+        trap 'pair_stop 130' INT
+        trap 'pair_stop 143' TERM
         for side in base head; do
             probe_err="$(bash "$prun/trees/$side/${rel}run.sh" --jobs 1 2>&1 >/dev/null)"; probe_rc=$?
             if [ "$probe_rc" != 2 ] || ! grep -qxF 'run.sh: --out <dir> is required' <<< "$probe_err"; then
@@ -195,8 +200,18 @@ if [ -n "$paired" ]; then
     }
     rc=0; n=1
     while [ "$n" -le "$repeats" ] && [ "$rc" = 0 ]; do
+        sig_pending=""
+        if [ "$jobs_given" = 1 ]; then
+            trap 'sig_pending=130' INT
+            trap 'sig_pending=143' TERM
+        fi
         sweep_side base "$n" & pid_base=$!
         sweep_side head "$n" & pid_head=$!
+        if [ "$jobs_given" = 1 ]; then
+            trap 'pair_stop 130' INT
+            trap 'pair_stop 143' TERM
+            [ -z "$sig_pending" ] || pair_stop "$sig_pending"
+        fi
         wait "$pid_base" || rc=$?
         wait "$pid_head" || rc=$?
         pid_base=""; pid_head=""

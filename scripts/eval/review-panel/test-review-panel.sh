@@ -809,7 +809,7 @@ jspawn() {
     python3 -I "$JD/spawn.py" "$pf" bash "$RUN" --out "$JD/$n-out" --fixtures "$FIX" --key "$KEY" --no-ledger --critics codex,claude --allow-claude-api "$@" >"$JD/$n.log" 2>&1 &
 }
 waitfile() { local i=0; while [ ! -s "$1" ] && [ "$i" -lt "${2:-300}" ]; do sleep 0.1; i=$((i + 1)); done; [ -s "$1" ]; }
-gone() { local i=0 p alive; while [ "$i" -lt 150 ]; do alive=0; for p in "$@"; do kill -0 "$p" 2>/dev/null && alive=1; done; [ "$alive" = 0 ] && return 0; sleep 0.1; i=$((i + 1)); done; return 1; }
+gone() { local i=0 p alive; for p in "$@"; do [ -n "$p" ] || return 1; done; while [ "$i" -lt 150 ]; do alive=0; for p in "$@"; do kill -0 "$p" 2>/dev/null && alive=1; done; [ "$alive" = 0 ] && return 0; sleep 0.1; i=$((i + 1)); done; return 1; }
 for sig in TERM INT; do
   n9="t9-$sig"; jstate "$n9" hang
   jspawn "$n9" "$JD/$n9.pid" --only case-01,case-02 --jobs 2

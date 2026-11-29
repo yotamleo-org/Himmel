@@ -80,9 +80,10 @@ README quotes no value), so a paired sweep at K takes 2K slots.
   critics, so it costs one extra codex call.
 - **Back-off.** B seconds before the first re-run and 2B before the second, with
   `REVIEW_PANEL_ADMIT_BACKOFF_SECS` the integer B from 0 to 300 (default 30).
-- **The log.** Each refusal is one line in `admission-reruns.log` in the out dir
-  (`<UTC time> <case> attempt <n> refused-at-cap <critic>`, with `final` on the
-  third), and the file is part of the bundle's v2 hash.
+- **The log.** Each refusal that is re-run is one line in `admission-reruns.log` in
+  the out dir (`<UTC time> <case> attempt <n> refused-at-cap <critic>`, with `final`
+  on the third); a refusal seen after the latch trips is not re-run and not logged.
+  The file is part of the bundle's v2 hash.
 - **The latch.** When 3 cases in a row end `final`, `.admit-breaker` is created and
   no case re-runs for the rest of the run; an unrefused case empties the streak but
   never lifts the latch. The streak is updated under a `mkdir` lock
@@ -107,8 +108,9 @@ commit:
 bash scripts/eval/review-panel/run.sh --paired <snapshot-sha> --head <pr-head> --repeats 3 --jobs 2 --out ~/.himmel/eval/review-panel/<name> --no-ledger --critics codex
 ```
 
-`--jobs 2` takes 4 slots of the API lane's admission cap (see "Several cases at
-once"); the recipe ships at K = 2 and the proof run sets the K it keeps.
+`--jobs 2` allows up to 4 slots of the API lane's admission cap at once (2 per
+side, used by a roster that makes a Claude API call per case; see "Several cases
+at once"). The recipe ships at K = 2 and the proof run sets the K it keeps.
 
 - **Only with `--paired`.** `--head`, `--repeats` and `--results` are refused
   without it, so a forgotten `--paired` never starts an unpaired paid sweep.
