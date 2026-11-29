@@ -17,7 +17,7 @@ FAILED=0
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 
-SANDBOX=$(mktemp -d "${TMPDIR:-/tmp}/chain-exit-contract.XXXXXX") || { echo "FAIL fixture: mktemp"; exit 1; }
+SANDBOX=$(mktemp -d -t chain-exit-contract.XXXXXX) || { echo "FAIL fixture: mktemp"; exit 1; }
 trap 'rm -rf "$SANDBOX"' EXIT
 mkdir -p "$SANDBOX/home"
 
