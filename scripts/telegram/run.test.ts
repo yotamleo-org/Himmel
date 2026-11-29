@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from "bun:test";
 import { buildRunArgs, DEFAULT_MODEL, detectCap, detectContentFilter, buildPrompt, isLegacyBridgeChat, killTree, REPO_ROOT, sessionEnv, spawnSpec, laneEffort, withSessionId, writeLaunchRecord } from "./run";
 import { spawn, spawnSync } from "bun";
+import { loadProfiles, type Profile } from "./profiles";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -508,6 +509,27 @@ test("T16: a bridge spawn runs dontAsk with --setting-sources \"\" and the envel
     expect(s.permissions.allow).not.toContain(`Edit(/${f.p("handovers/u/himmel/release/v9")}/**)`);
     expect(s.permissions.deny).toContain(`Edit(/${f.p("vault/.git/hooks")}/**)`);
     expect(s.permissions.deny).toContain(`Edit(/${f.p("vault/.git/config")})`);
+  } finally { f.cleanup(); }
+});
+
+test("profiles: an unprofiled chat keeps today's tools; general adds web back; front-desk has no web, no bare Bash and no auto-allowed Bash", () => {
+  const f = envelopeFixture();
+  try {
+    const profiles = loadProfiles();
+    const mcp = JSON.stringify({ mcpServers: { qmd: {} } });
+    const allowOf = (profile?: Profile) => envOf(buildRunArgs("p", undefined, undefined, undefined, mcp, { spawn: { ...DM, profile }, cwd: f.p("primary"), seams: f.seams }).cmd);
+    const none = allowOf();
+    expect(none.permissions.allow.slice(0, 7)).toEqual(["Read", "Grep", "Glob", "Bash", "WebFetch", "WebSearch", "mcp__qmd"]);
+    expect(none.sandbox.autoAllowBashIfSandboxed).toBe(true);
+    const general = allowOf(profiles.get("general"));
+    expect(general.permissions.allow).toEqual(none.permissions.allow);
+    expect(general.sandbox.autoAllowBashIfSandboxed).toBe(true);
+    const desk = allowOf(profiles.get("front-desk"));
+    for (const t of ["Bash", "WebFetch", "WebSearch", "mcp__qmd"]) expect(desk.permissions.allow).not.toContain(t);
+    expect(desk.permissions.allow).toContain("Bash(gh pr view:*)");
+    expect(desk.sandbox.autoAllowBashIfSandboxed).toBe(false);
+    expect(desk.sandbox.filesystem.allowWrite).toContain(f.p("bridge/sessions/__chat__/forward.jsonl"));
+    expect(none.sandbox.filesystem.allowWrite).not.toContain(f.p("bridge/sessions/__chat__/forward.jsonl"));
   } finally { f.cleanup(); }
 });
 

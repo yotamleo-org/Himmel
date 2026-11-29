@@ -101,9 +101,9 @@ For every other failure the launcher:
    The preflight is `scripts/lib/usage-preflight.sh` on the native lane, worker
    `sub-fallback:<kind>:<job>`, with every API-key variable removed.
 
-2. **Sends one Telegram alert** through the existing notification sender
-   (`scripts/telegram/session-status.ts notification`), type
-   `api-lane <class>`:
+2. **Sends one Telegram alert** through the bridge reply path
+   (`chief-route.ts reply --kind api-lane-alert operator`, a monitor kind the
+   router sends to the alerts chat), type `api-lane <class>`:
 
    ```text
    kind judge, account A, call-failed (exit 1): error_during_execution; fallback: off (HIMMEL_API_FALLBACK unset: default off)
@@ -138,12 +138,12 @@ For every other failure the launcher:
      after the sender exits 0, so a failed send does not mute the next failure.
      The stamp files live in `~/.himmel/state/api-lane-alerts/`.
    - The sender runs with every `ANTHROPIC_*`, `LQ_API_*` and
-     `CLAUDE_CODE_OAUTH_TOKEN` variable removed. It goes to
-     `TELEGRAM_GROUP_CHAT_ID`, or to the operator chat `TELEGRAM_CHAT_ID` when no
-     group id is set (both read from the environment, `himmel.conf` or `.env`).
-   - An alert is never dropped silently. With no chat id, with an explicitly empty
-     `TELEGRAM_GROUP_CHAT_ID` (a deliberate suppression of the send), without
-     `bun`, or when the sender fails (a timeout included), the launcher prints `claude-api: alert NOT delivered (<why>)` on stderr
+     `CLAUDE_CODE_OAUTH_TOKEN` variable removed. It names no chat: the
+     operator chat comes from access.json and the router picks the group. A
+     salus caller's line carries no content.
+   - An alert is never dropped silently. With no operator chat in access.json,
+     when the sender refuses the send (a test fixture or a test on the station),
+     without `bun`, or when the sender fails (a timeout included), the launcher prints `claude-api: alert NOT delivered (<why>)` on stderr
      and appends one row to `undelivered.jsonl` in the alert directory (kind,
      class, exit code, the redacted reason and why; never a key or a chat id). It
      writes no stamp, so the next failure alerts again.

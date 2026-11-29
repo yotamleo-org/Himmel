@@ -27,6 +27,7 @@
       "rows": [
         "telegram-bridge", "bridge-health", "bridge-persistence", "distinct-tokens", "remote-peer",
         "doctor:C30-bridge-liveness", "probe-disagree:C30-bridge-liveness", "doctor:C77-bridge-stale",
+        "doctor:C117-telegram-old-keys", "doctor:C118-sudo-chat",
         "plugin:telegram-himmel@himmel", "secret:TELEGRAM_BOT_TOKEN",
         "secret:TELEGRAM_MONITOR_BOT_TOKEN", "secret:TELEGRAM_MONITOR_CHAT_ID"
       ]

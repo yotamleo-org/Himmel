@@ -23,7 +23,7 @@ import { homedir } from "node:os";
 // instead of the himmel checkout. Sibling of vault, not a replacement: a
 // cwd-routed chat is code-repo-routed, so it gets no Obsidian filing clause
 // (see cwdForChat).
-export type GroupPolicy = { requireMention?: boolean; allowFrom?: string[]; vault?: string; cwd?: string; trustAnonymousAdmins?: boolean };
+export type GroupPolicy = { requireMention?: boolean; allowFrom?: string[]; vault?: string; cwd?: string; trustAnonymousAdmins?: boolean; mode?: "reply" };
 export type Access = { dmPolicy?: string; allowFrom?: string[]; groups?: Record<string, GroupPolicy>; defaultVault?: string };
 
 // The operator's own DM chat, or null when there is no usable one.
