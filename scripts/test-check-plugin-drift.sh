@@ -2114,7 +2114,8 @@ pin_json 1 >"$W20/m1.json"; pin_json 3 >"$W20/m3.json"
 loads1="$(drift20 "$W20/m1.json")"
 line1="$(grep '^  pin-' "$W20/out.txt")"
 loads3="$(drift20 "$W20/m3.json")"
-if [ "$loads1" -gt 0 ] && [ "$loads1" -eq "$loads3" ] && [ "$line1" = "  pin-1: BEHIND   (o/pin-1 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)" ]; then ok "token loads: $loads1 for one pinned remote and $loads3 for three"; else bad "token loads grow with the reads: $loads1 for one pinned remote, $loads3 for three"; fi
+if [ "$loads1" -gt 0 ] && [ "$loads1" -eq "$loads3" ]; then ok "token loads: $loads1 for one pinned remote and $loads3 for three"; else bad "token loads grow with the reads or never fired: $loads1 for one pinned remote, $loads3 for three"; fi
+if [ "$line1" = "  pin-1: BEHIND   (o/pin-1 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)" ]; then ok "token loads: the one-pin run reaches the same read path"; else bad "token loads: the one-pin report changed: $line1"; fi
 pins20="$(grep '^  pin-' "$W20/out.txt")"
 want20="  pin-1: BEHIND   (o/pin-1 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)
   pin-2: BEHIND   (o/pin-2 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)

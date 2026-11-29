@@ -2939,15 +2939,18 @@ c29_mkproc "$t/proc" 7001 "w9001-root" claude 'CLAUDE_CODE_CHILD_SESSION=1'
 c29_mkproc "$t/proc" 7002 "w9002-child" claude 'CLAUDE_CODE_CHILD_SESSION=1'
 c29_mkproc "$t/proc" 7003 "x" 'we) ird'
 c29_mkproc "$t/proc" 7004 "w9004-behind-odd-parent" claude 'CLAUDE_CODE_CHILD_SESSION=1'
+c29_mkproc "$t/proc" 7005 "w9005-newline-name" claude 'CLAUDE_CODE_CHILD_SESSION=1'
 printf '7001 (claude) S 1 7001 7001 0\n' > "$t/proc/7001/stat"
 printf '7002 (claude) S 7001 7001 7001 0\n' > "$t/proc/7002/stat"
 printf '7003 (we) ird) S 1 7003 7003 0\n' > "$t/proc/7003/stat"
 printf '7004 (claude) S 7003 7003 7003 0\n' > "$t/proc/7004/stat"
+printf '7005 (cl\nde) S 1 7005 7005 0\n' > "$t/proc/7005/stat"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
 rows="$(printf '%s\n' "$out" | grep -F '· pid 700')"
-if grepq "$out" 'WARN C29-child-session: 2 running claude' && [ "$rows" = "       · pid 7001 (w9001-root)
-       · pid 7004 (w9004-behind-odd-parent)" ]; then
-    pass "11819 site 1: only the two root claudes are reported, a comm with ') ' in it parsed"
+if grepq "$out" 'WARN C29-child-session: 3 running claude' && [ "$rows" = "       · pid 7001 (w9001-root)
+       · pid 7004 (w9004-behind-odd-parent)
+       · pid 7005 (w9005-newline-name)" ]; then
+    pass "11819 site 1: only the three root claudes are reported, a comm with ') ' or a newline in it parsed"
 else
     fail "11819 site 1 rows -> $(printf '%s' "$out" | grep -A3 C29)"
 fi
@@ -2958,19 +2961,21 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c29n.XXXXXX")" || { fail "11819 si
 write_settings "$t/claude" "$WRAPPER"
 c11819_wrap "$t/w" "$t/starts" cat readlink grep find sort
 c11819_proc "$t/p3" 3; c11819_proc "$t/p40" 40
-PATH="$t/w:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/p3" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color >/dev/null 2>&1
+PATH="$t/w:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/p3" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color >"$t/o3" 2>&1
 c3="$(c11819_n "$t/starts" cat)"; : > "$t/starts"
-PATH="$t/w:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/p40" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color >/dev/null 2>&1
+PATH="$t/w:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/p40" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color >"$t/o40" 2>&1
 c40="$(c11819_n "$t/starts" cat)"
-if [ "$c3" -gt 0 ] && [ "$c3" -eq "$c40" ]; then
+if ! grepq "$(cat "$t/o3" "$t/o40")" -F 'C29-child-session: no claude child-session launchers'; then
+    fail "11819 site 1: the C29 check did not run to its clean line"
+elif [ "$c3" -eq "$c40" ]; then
     pass "11819 site 1: cat starts are $c3 for 3 processes and $c40 for 40"
 else
     fail "11819 site 1: cat starts grow with the process table: 3 processes $c3, 40 processes $c40"
 fi
 rm -rf "$t"
 
-if ! find /dev/null -maxdepth 0 -printf '' >/dev/null 2>&1; then
-    echo "  SKIP  11819 site 2: this find has no -printf (the C25 cwd add-on is Linux-only)"
+if [ "$(uname -s)" != Linux ]; then
+    echo "  SKIP  11819 site 2: the C25 cwd add-on reads procfs, which is Linux-only"
     if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
 fi
 echo "== HIMMEL-11819 site 2: the C25 cwd add-on gives the same rows =="
