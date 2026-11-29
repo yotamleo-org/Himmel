@@ -179,6 +179,66 @@ run_chain_with_payload() {
     return 0
 }
 
+assume_peer_taint() {
+    local sid="$1" why="$2" s="${HOME:-}/.himmel/peer-bridge"
+    [ -d "$s" ] && [ -f "${HOME:-}/.config/himmel/peer-bridge/hmac.key" ] || return 0
+    case "$sid" in '' | *[!A-Za-z0-9-]*) printf 'antigravity-hook-adapter: %s; cannot mark invalid session id\n' "$why" >&2; return 0 ;; esac
+    [ "${#sid}" -le 64 ] || { printf 'antigravity-hook-adapter: %s; cannot mark invalid session id\n' "$why" >&2; return 0; }
+    { [ -d "$s/taint" ] || mkdir -m 700 "$s/taint"; } 2>/dev/null
+    if : > "$s/taint/$sid" 2>/dev/null; then
+        printf 'antigravity-hook-adapter: %s; peer taint assumed for session %s\n' "$why" "$sid" >&2
+    else
+        printf 'antigravity-hook-adapter: %s; cannot write the peer taint mark for session %s\n' "$why" "$sid" >&2
+    fi
+}
+
+run_post_markers() {
+    local tool="$1" mapped="" why="" payload="" built="" found="" compact="" sid="" tr=""
+    mapped="$tool"
+    [ "$tool" != "run_command" ] || mapped=Bash
+    [ "$tool" != "read_file" ] || mapped=Read
+    compact="$(printf '%s' "$INPUT" | jq -c .)" || return 0
+    sid="$(printf '%s' "$compact" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || sid=""
+    tr="$(printf '%s' "$compact" | jq -r '.transcriptPath // "" | if type == "string" then . else "" end')" || tr=""
+    # shellcheck disable=SC2016
+    built="$({ printf '%s\n' "$compact"; if [ -f "$tr" ] && [ -r "$tr" ]; then tail -c 524288 -- "$tr" 2>/dev/null; fi; } | jq -Rc --arg mt "$mapped" '
+        fromjson as $in
+        | ($in.stepIdx | if type == "number" then . else null end) as $s
+        | [inputs | fromjson?
+           | select(type == "object" and $s != null and .step_index == $s and .content != null and (.status == "DONE" or .status == "ERROR"))
+           | .content | if type == "string" then . else tojson end] as $recs
+        | ($in.toolCall.args // {}) as $a
+        | (if $mt == "Bash" then {command: ($a.CommandLine // "")}
+           elif $mt == "Read" then {file_path: ($a.Path // "")}
+           else $a end) as $ti
+        | {found: (($recs | length) > 0), payload: {
+            hook_event_name: "PostToolUse",
+            session_id: ($in.conversationId // ""),
+            tool_use_id: ($in.toolCall.id // ""),
+            tool_name: $mt,
+            tool_input: $ti,
+            tool_response: {stdout: ($recs | join("\n")), error: ($in.error // "")},
+            cwd: ($in.cwd // ""),
+            transcript_path: ($in.transcriptPath // "")
+          }}')" || { printf 'antigravity-hook-adapter: failed to translate the PostToolUse payload\n' >&2; return 0; }
+    found="$(printf '%s' "$built" | jq -r '.found')" || found=false
+    payload="$(printf '%s' "$built" | jq -c '.payload')" || { printf 'antigravity-hook-adapter: failed to read the PostToolUse payload\n' >&2; return 0; }
+    if [ "$found" != "true" ]; then
+        why="no finished transcript record for this step in '$tr' (file missing or unreadable, no record, or the record is still running)"
+    fi
+    run_chain_with_payload post "$payload" phi-read-mark.sh
+    case "$tool" in
+        edit_file | write_file) return 0 ;;
+    esac
+    if [ -n "$why" ]; then
+        assume_peer_taint "$sid" "$why"
+        printf 'antigravity-hook-adapter: %s; the token-in-output scan did not run\n' "$why" >&2
+        return 0
+    fi
+    run_chain_with_payload post "$payload" peer-taint-mark.sh
+    run_chain_with_payload post "$payload" detect-token-in-output.sh
+}
+
 case "$HOOK_EVENT" in
     Stop)
         exit 0
@@ -216,6 +276,7 @@ case "$HOOK_EVENT" in
                 }')" || exit 0
             run_chain_with_payload post "$POST_PAYLOAD" detect-dirty-primary.sh
         fi
+        [ -z "$POST_TOOL" ] || run_post_markers "$POST_TOOL"
         printf '{}\n'
         exit 0
         ;;
