@@ -179,8 +179,9 @@ CLAUDE_END_ONLY=(
                              # kit (tick.sh, ACTION ZERO) this guard exists to
                              # enforce is itself Claude-only (chief-kit/tick.sh's
                              # own header: "Linux-only... Bash 3.2-compatible" with
-                             # no Codex wiring). Not ported.
+                             # no Codex wiring). Not ported; stop-chief-telegram-reply.sh likewise.
   stop-chief-ask-mirror.sh
+  stop-chief-telegram-reply.sh
   readiness-session.sh     # deliberate: the readiness role is a native-lane (Claude Code)
                              # launch only -- headed-arm-worker.sh refuses --profile readiness
                              # on every other lane and the startup config it writes must say
