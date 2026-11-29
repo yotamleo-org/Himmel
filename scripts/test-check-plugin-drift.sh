@@ -1758,6 +1758,45 @@ api_n=$(grep -c '^tok=' "$W19/calls"); read_n=$(grep -c '^tok=ghp_DRIFTREAD01234
 if [ "$api_n" -gt 0 ] && [ "$api_n" -eq "$read_n" ]; then ok "read token: all $api_n sweep api calls carried the read token"; else bad "read token: $read_n of $api_n sweep api calls carried the read token; on main: $(grep -v '^tok=ghp_DRIFTREAD0123456789 ' "$W19/calls" | sort -u | head -5 | cut -c1-110 | tr '\n' '|')"; fi
 rm -rf "$W19"
 
+W20="$(mktemp -d -t pdrift-w20.XXXXXX)" || { bad "token-load fixtures: mktemp -d failed"; exit 1; }; mkdir -p "$W20/bin" "$W20/root"
+printf 'himmel_github_token_vm2=ghp_DRIFTREAD0123456789\n' >"$W20/root/.env"
+cat >"$W20/bin/gh" <<'GH'
+#!/usr/bin/env bash
+[ "$1" = auth ] && [ "$2" = status ] && exit 0
+case "$*" in
+  *"commits/HEAD"*) printf 'ffffeeeeddddcccc999988887777666655554444\n'; exit 0 ;;
+  *"/compare/"*) printf '3\n'; exit 0 ;;
+esac
+exit 0
+GH
+printf '#!%s\nprintf "%%s\\n" uname >> "%s"\nexec %s "$@"\n' "$BASH" "$W20/starts" "$(command -v uname)" >"$W20/bin/uname"
+chmod +x "$W20/bin/gh" "$W20/bin/uname"
+pin_json() {
+  local i sep=""; printf '{"plugins":['
+  for i in $(seq 1 "$1"); do
+    printf '%s{"name":"pin-%s","source":{"source":"url","url":"https://github.com/o/pin-%s.git","sha":"aaaabbbbccccdddd000011112222333344445555"}}' "$sep" "$i" "$i"; sep=","
+  done
+  printf ']}\n'
+}
+printf '{}' >"$W20/u.json"; printf '{"entries":[]}' >"$W20/reg.json"
+drift20() {
+  : >"$W20/starts"
+  GH_READ_ENV_ROOT="$W20/root" PATH="$W20/bin:$PATH" DRIFT_MJSON="$1" DRIFT_UPSTREAMS="$W20/u.json" DRIFT_REGISTRY="$W20/reg.json" DRIFT_KNOWN_MARKETPLACES=/dev/null bash "$SCRIPT" >"$W20/out.txt" 2>&1
+  grep -c '^uname$' "$W20/starts" || true
+}
+pin_json 1 >"$W20/m1.json"; pin_json 3 >"$W20/m3.json"
+loads1="$(drift20 "$W20/m1.json")"
+line1="$(grep '^  pin-' "$W20/out.txt")"
+loads3="$(drift20 "$W20/m3.json")"
+if [ "$loads1" -gt 0 ] && [ "$loads1" -eq "$loads3" ]; then ok "token loads: $loads1 for one pinned remote and $loads3 for three"; else bad "token loads grow with the reads or never fired: $loads1 for one pinned remote, $loads3 for three"; fi
+if [ "$line1" = "  pin-1: BEHIND   (o/pin-1 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)" ]; then ok "token loads: the one-pin run reaches the same read path"; else bad "token loads: the one-pin report changed: $line1"; fi
+pins20="$(grep '^  pin-' "$W20/out.txt")"
+want20="  pin-1: BEHIND   (o/pin-1 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)
+  pin-2: BEHIND   (o/pin-2 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)
+  pin-3: BEHIND   (o/pin-3 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)"
+if [ "$pins20" = "$want20" ] && grepq "$(cat "$W20/out.txt")" 'DRIFT DETECTED'; then ok "token loads: the report for the three pinned remotes is unchanged"; else bad "token loads: report changed: $pins20"; fi
+rm -rf "$W20"
+
 echo ""
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed."; exit 1; fi
 echo "all checks passed."

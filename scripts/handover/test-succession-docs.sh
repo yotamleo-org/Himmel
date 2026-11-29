@@ -162,7 +162,7 @@ contains 'template Handing over: the relay-on-live wake path is named' "$handing
 contains 'template Handing over: the relay run is never repeated' "$(flat "$handing")" 'never re-run it'
 contains 'template Handing over: relay-batch carries no fresh token' "$(flat "$handing")" 'carries no fresh token'
 if ! flat "$handing" | grep -iqF -- 'and the fresh one if the successor issued one'; then pass 'template Handing over: relay-batch is not said to carry the fresh token'; else fail 'template Handing over: relay-batch is not said to carry the fresh token (stale text present)'; fi
-before 'template Handing over: RELAYED goes to the successor BEFORE the lock is released' "$handing" 'RELAYED' 'release your lock'
+before 'template Handing over: RELAYED goes to the successor BEFORE the wrap' "$handing" 'RELAYED' 'chief.sh wrap'
 
 live="$(section "$CHIEF" '^## Live state'; cat "$DOCS/handover/chief-sections/live-state.md")"
 contains 'Live state: a nonce is updated only AFTER the worker quote-back' "$live" 'only after'
@@ -175,8 +175,7 @@ contains 'running-a-chief Handing over: the relay run is never repeated' "$(flat
 contains 'running-a-chief Handing over: relay-batch never carries a fresh token' "$(flat "$running")" 'never carries a fresh token'
 if ! flat "$running" | grep -iqF -- 'MAY issue one per worker session'; then pass 'running-a-chief Handing over: a successor is not said to issue the fresh token through the relay'; else fail 'running-a-chief Handing over: a successor is not said to issue the fresh token through the relay (stale text present)'; fi
 contains 'running-a-chief Handing over: the LIVE release rule keeps the did-not-quote-back exception' "$running" 'did not quote back'
-step5="$(printf '%s\n' "$handing" | awk '/^5\. \*\*/ { f = 1 } f')"
-contains 'template Handing over step 5: the LIVE release rule keeps the did-not-quote-back exception' "$step5" 'did not quote back'
+contains 'template Handing over: the successor sends any still unrelayed worker the token-chain form' "$(flat "$handing")" 'successor sends those the token-chain form'
 before 'running-a-chief Handing over: RELAYED goes to the successor BEFORE the lock is released' "$running" 'RELAYED' 'release your lock'
 
 starts="$(section "$HANDOFF" '^## How .* starts')"
@@ -367,7 +366,7 @@ contains 'waiter section: the succession wake is informational' "$waiter_doc" 'i
 contains 'waiter section: the relay-on-live wake carries the RELAYED line' "$(flat "$waiter_doc")" '`RELAYED <n> of <m>`'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'Handing over step 4: FAILED-INBOX and UNRESOLVED are relayed by hand too' "$(flat "$step4")" '`FAILED-INBOX` and `UNRESOLVED` too'
-before 'Handing over step 5: workers LIVE names as not relayed are relayed before the wrap' "$(flat "$step5")" 'Relay any worker it names as not relayed' 'wrap with'
+before 'Handing over: the last relay precedes the wrap' "$(flat "$handing")" 'your last relay' 'Wrap at once'
 succ_start="$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")"
 contains 'successor-start: n below m alone names no worker' "$succ_start" 'n below m names nobody'
 contains 'successor-start: LIVE repeats the workers the RELAYED message names as unrelayed' "$succ_start" 'names as still unrelayed'

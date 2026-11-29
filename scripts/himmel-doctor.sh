@@ -1144,19 +1144,19 @@ check_c25() {
         emit WARN C25-orphans "cannot evaluate orphaned scratchpad watchers (process scan unavailable, rc=$rc) -- this is NOT a clean bill of health" "inspect the platform scan command, then re-run"
         return
     fi
-    if [ -z "${DOCTOR_ORPHAN_SCAN_SHIM:-}" ] && [ -r /proc/self/cwd ]; then
-        local c25_dir c25_p c25_link c25_pp
-        for c25_dir in /proc/[0-9]*; do
-            [ -d "$c25_dir" ] || continue
-            c25_p="${c25_dir#/proc/}"
-            c25_link="$(readlink "$c25_dir/cwd" 2>/dev/null)" || continue
-            [ -n "$c25_link" ] || continue
-            printf '%s\n' "$c25_link" | grep -Eiq "$c25_pattern" || continue
+    local c25_proc="${HIMMEL_DOCTOR_PROC:-/proc}"
+    if { [ -z "${DOCTOR_ORPHAN_SCAN_SHIM:-}" ] || [ -n "${HIMMEL_DOCTOR_PROC:-}" ]; } && [ -r "$c25_proc/self/cwd" ]; then
+        local c25_hits c25_ent c25_p c25_link c25_pp
+        c25_hits="$({ find "$c25_proc" -mindepth 2 -maxdepth 2 -type l -name cwd -printf '%P|%l\n' 2>/dev/null | LC_ALL=C sort | grep -Ei "$c25_pattern"; } || true)"  # gnu-ok: this add-on is gated on a readable procfs, which is Linux
+        while IFS= read -r c25_ent; do
+            case "$c25_ent" in [0-9]*/cwd\|*) ;; *) continue ;; esac
+            c25_p="${c25_ent%%/cwd|*}"
+            c25_link="${c25_ent#*/cwd|}"
             c25_pp="$(printf '%s\n' "$scan" | awk -F'|' -v p="$c25_p" '$1==p {print $2; exit}')"
             case "$c25_pp" in ''|*[!0-9]*) continue ;; esac
             scan="$c25_p|$c25_pp|(cwd) $c25_link
 $scan"
-        done
+        done <<< "$c25_hits"
     fi
     local live_pids="" cands=""
     live_pids="$(printf '%s\n' "$scan" | awk -F'|' '{print $1}')"
@@ -1309,10 +1309,12 @@ _c29_table() {
     for d in "$c29_proc"/[0-9]*; do
         [ -r "$d/comm" ] || continue
         pid="${d##*/}"
-        comm="$(cat "$d/comm" 2>/dev/null)" || continue
+        comm=""
+        IFS= read -r comm < "$d/comm" 2>/dev/null || [ -n "$comm" ] || continue
         ppid=0
         if [ -r "$d/stat" ]; then
-            stat="$(cat "$d/stat" 2>/dev/null)"
+            stat=""
+            IFS= read -r -d '' stat < "$d/stat" 2>/dev/null
             read -r _ ppid _ <<< "${stat##*) }"
         fi
         printf '%s %s %s\n' "$pid" "${ppid:-0}" "$comm"

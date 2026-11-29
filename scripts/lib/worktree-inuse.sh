@@ -82,11 +82,12 @@ worktree_in_use() {
             inuse_walk_pid="$inuse_ppid"
         done
 
-        local inuse_entry inuse_pid inuse_cwd inuse_comm inuse_found_cwd=0
-        for inuse_entry in /proc/[0-9]*; do
-            inuse_pid="${inuse_entry#/proc/}"
-            # prim-ok: runs once per /proc entry on a sourced lib; canon_path forks a subshell and sources a file per call, and cd's into a cwd link it may not be allowed to enter
-            inuse_cwd=$(readlink -f "$inuse_entry/cwd" 2>/dev/null) || continue  # gnu-ok: /proc is Linux-only, where readlink -f is coreutils' own and always present
+        local inuse_entry inuse_pid inuse_cwd inuse_comm inuse_found_cwd=0 inuse_proc="${WORKTREE_INUSE_PROC:-/proc}" inuse_row
+        while IFS= read -r -d '' inuse_row; do
+            case "$inuse_row" in [0-9]*/cwd\|?*) ;; *) continue ;; esac
+            inuse_pid="${inuse_row%%/cwd|*}"
+            inuse_cwd="${inuse_row#*/cwd|}"
+            inuse_entry="$inuse_proc/$inuse_pid"
             inuse_found_cwd=1
             case "$inuse_cwd" in
                 "$inuse_path_real"|"$inuse_path_real"/*)
@@ -102,7 +103,7 @@ worktree_in_use() {
                     return 0
                     ;;
             esac
-        done
+        done < <({ cd / && find "$inuse_proc" -mindepth 2 -maxdepth 2 -type l -name cwd -printf '%P|%l\0' | LC_ALL=C sort -z; } 2>/dev/null)  # gnu-ok: /proc is Linux-only, where GNU find's -printf is always present
         if [ "$inuse_found_cwd" -eq 0 ]; then
             WORKTREE_INUSE_RESULT="in-use-scan-failed"
             WORKTREE_INUSE_DETAIL="/proc is present but no process cwd could be resolved across ANY pid, which is not how a normal scan looks -- treating this as unable to confirm the tree is free rather than trusting the rename probe, which is a known no-op on this platform. Refusing to remove '$path' out of caution."

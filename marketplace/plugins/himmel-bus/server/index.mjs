@@ -61,8 +61,9 @@ async function send({ root, proc, pid }, args) {
   if (bytes(b) > INLINE_CAP && !s) return fail('body over 1500 bytes needs s');
   if (s !== undefined && bytes(s) > MAX_SUMMARY) return fail('summary over 300 bytes');
 
-  const record = { i: ulid(), t: Date.now(), f: me.name, r: to, b };
-  if (peers[to].console === me.name) record.c = 1;
+  const target = await identity.deliveryTarget(root, peers, me.name, to, { proc });
+  const record = { i: ulid(), t: Date.now(), f: me.name, r: target, b };
+  if (peers[target].console === me.name) record.c = 1;
   if (s !== undefined) record.s = s;
   if (re !== undefined) {
     const own = (await store.scan(root, me.name)).find(rec => rec.n === re);
@@ -70,12 +71,13 @@ async function send({ root, proc, pid }, args) {
     if (own.r !== me.name || own.f !== to) return fail(`#${re} was not sent to you by ${to}`);
     record.re = own.i;
   }
-  const stamped = await store.append(root, to, record);
+  const stamped = await store.append(root, target, record);
   let note = '';
   if (record.re) {
     try { await writeAck(root, me.name, { i: record.re, re: record.i, t: record.t }); } catch (error) { note = ` (ack not recorded: ${error.message})`; }
   }
-  return { content: [{ type: 'text', text: `sent #${stamped.n} to ${to}${note}` }], structuredContent: { n: stamped.n, to } };
+  const via = target === to ? '' : ` (for ${to})`;
+  return { content: [{ type: 'text', text: `sent #${stamped.n} to ${target}${via}${note}` }], structuredContent: { n: stamped.n, to: target } };
 }
 
 async function readReportingHalt(root, name) {

@@ -247,5 +247,27 @@ out=$("$BUS" unread idler 2>&1)
 if [ "$out" = 1 ] && [ "$(cat "$curdir/idler")" = 'not json' ]; then pass "unread leaves a corrupt cursor for the hook to halt with its notice"; else fail "unread on a corrupt cursor: $out / $(cat "$curdir/idler")"; fi
 else skip_section "unread on a corrupt cursor" "$NOFLOCK_WHY"; fi
 
+echo "== send to a chief that stamped its successor =="
+if [ "$HAVE_PROC" = 1 ] && [ "$HAVE_FLOCK" = 1 ]; then
+"$BUS" register cR --role chief >/dev/null 2>&1
+"$BUS" register legR --role worker --chief cR >/dev/null 2>&1
+"$BUS" register cR2 --role chief --predecessor cR >/dev/null 2>&1
+as cR succeed cR2 >/dev/null 2>&1
+printf "FINDING late, token \`FU-N1-0000aaaa\` as sent\n" > "$tmp/late"
+out=$(as legR send cR "$tmp/late" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = "sent #1 to cR" ]; then pass "a successor not yet live leaves the record with the predecessor"; else fail "unbound successor (rc=$rc): $out"; fi
+sleep 60 & live_pid=$!
+node "$tmp/repoint.mjs" cR2 "$live_pid" "$(cut -d' ' -f22 "/proc/$live_pid/stat")"
+out=$(as legR send cR "$tmp/late" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = "sent #1 to cR2 (for cR)" ]; then pass "a late record for the predecessor reaches its live successor"; else fail "redirect (rc=$rc): $out"; fi
+if [ "$("$BUS" tip cR 2>&1)" = 1 ]; then pass "the predecessor's log gains nothing, so it takes no turn"; else fail "predecessor tip: $("$BUS" tip cR 2>&1)"; fi
+got=$(GOT_FILE="$tmp/got" lib "const r = (await store.scan(root, 'cR2')).at(-1); if (r) await (await import('node:fs/promises')).writeFile(process.env.GOT_FILE, r.b); process.stdout.write(r ? r.f + ' ' + r.r : '(no record)');")
+if [ "$got" = "legR cR2" ] && cmp -s "$tmp/late" "$tmp/got"; then pass "the redirected record keeps its sender and its body byte for byte, token included"; else fail "redirected record: $got"; fi
+out=$(as cR2 send cR "$tmp/late" 2>&1); rc=$?
+kill "$live_pid" 2>/dev/null; wait "$live_pid" 2>/dev/null
+if [ "$rc" -eq 0 ] && [ "$out" = "sent #2 to cR" ]; then pass "a chief's record to its predecessor is never redirected"; else fail "chief to predecessor (rc=$rc): $out"; fi
+elif [ "$HAVE_PROC" = 1 ]; then skip_section "send redirect along a successor stamp" "$NOFLOCK_WHY"
+else skip_section "send redirect along a successor stamp" "$NOPROC_WHY"; fi
+
 [ "$failures" -eq 0 ] || { echo "FAILED: $failures"; exit 1; }
 echo "all passed"

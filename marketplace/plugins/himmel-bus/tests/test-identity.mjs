@@ -258,6 +258,38 @@ test('adopt refuses a console that does not succeed the old one', async t => {
   assert.equal((await identity.loadPeers(root)).worker.console, 'con');
 });
 
+const stamped = links => ({ w: { role: 'worker', console: 'A' }, ...Object.fromEntries(
+  Object.entries(links).map(([name, next]) => [name, next ? { role: 'chief', successor: next } : { role: 'chief' }])) });
+
+test('deliveryTarget: a two-chief stamp cycle returns the addressed chief, bounded', async t => {
+  const { root } = await fixture(t);
+  for (const name of ['A', 'B']) await identity.register(root, name, { role: 'chief' });
+  const proc = await fakeProc(t, [P(1, 0, 'init', 1)]);
+  let timer;
+  const hung = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('stamp walk did not end')), 3000); });
+  try {
+    assert.equal(await Promise.race([identity.deliveryTarget(root, stamped({ A: 'B', B: 'A' }), 'w', 'A', { proc }), hung]), 'A');
+  } finally { clearTimeout(timer); }
+});
+
+test('deliveryTarget: A then gone B then live C lands at C', async t => {
+  const { root } = await fixture(t);
+  for (const name of ['A', 'B', 'C']) await identity.register(root, name, { role: 'chief' });
+  const both = await fakeProc(t, [P(1, 0, 'init', 1), P(150, 1, 'claude', 1500), P(160, 1, 'claude', 1600)]);
+  await identity.bind(root, 'B', 150, { proc: both });
+  await identity.bind(root, 'C', 160, { proc: both });
+  const bGone = await fakeProc(t, [P(1, 0, 'init', 1), P(160, 1, 'claude', 1600)]);
+  assert.equal(await identity.deliveryTarget(root, stamped({ A: 'B', B: 'C', C: null }), 'w', 'A', { proc: bGone }), 'C');
+});
+
+test('deliveryTarget: A then live B then unbound C lands at B', async t => {
+  const { root } = await fixture(t);
+  for (const name of ['A', 'B', 'C']) await identity.register(root, name, { role: 'chief' });
+  const proc = await fakeProc(t, [P(1, 0, 'init', 1), P(150, 1, 'claude', 1500)]);
+  await identity.bind(root, 'B', 150, { proc });
+  assert.equal(await identity.deliveryTarget(root, stamped({ A: 'B', B: 'C', C: null }), 'w', 'A', { proc }), 'B');
+});
+
 async function chained(t, root) {
   const all = await fakeProc(t, [...chain, P(150, 1, 'claude', 1500), P(160, 1, 'claude', 1600)]);
   await bound(root, all);

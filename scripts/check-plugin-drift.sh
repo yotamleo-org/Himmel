@@ -104,6 +104,7 @@ if [ -f "$ROOT/scripts/lib/gh-read.sh" ]; then
   # shellcheck source=lib/gh-read.sh
   . "$ROOT/scripts/lib/gh-read.sh"
   export GH_READ_QUIET=1 DRIFT_GH_READ="$ROOT/scripts/lib/gh-read.sh"
+  gh_read_init
 else
   gh_read() { gh "$@"; }
 fi

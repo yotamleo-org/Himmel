@@ -224,6 +224,18 @@ export async function succeed(root, name, next) {
   });
 }
 
+export async function deliveryTarget(root, peers, from, to, { proc = '/proc' } = {}) {
+  if (canonRole(peers[from]?.role) === 'chief' || canonRole(peers[to]?.role) !== 'chief') return to;
+  let target = to;
+  const seen = new Set([to]);
+  for (let at = peers[to].successor; at && !seen.has(at) && seen.size <= MAX_HOPS; at = peers[at]?.successor) {
+    seen.add(at);
+    if (canonRole(peers[at]?.role) !== 'chief') break;
+    if (await status(root, at, { proc }) === 'live') target = at;
+  }
+  return target;
+}
+
 export async function adopt(root, name, next, { proc = '/proc' } = {}) {
   checkName(next);
   return update(root, name, async peer => {
