@@ -4843,6 +4843,17 @@ Bypass: `WORKER_SESSION_CONTEXT_HANDOFF_OK=1` (old name
 `.claude/settings.json` (PreToolUse and PreCompact) and `.codex/hooks.json`
 (PreToolUse only; Codex transcripts carry no claude-hud snapshot, so there it
 fails open).
+
+**The restore gate.** A worker launched with `HIMMEL_WORKER_RESTORE_GATE=1`
+(set by `headed-arm-worker.sh` for a brief worker in this checkout with a chief
+name) is gated after every compaction, before the mode check and whatever the
+mode: until the rows after the newest compaction boundary hold a non-refused
+`HIMMEL-RESTORE v1` hook row and error-free Reads covering every line of the
+two files it names, only the hand-off calls and a Read of those two files
+pass. It fails open, with a line in `<HIMMEL_WORKER_RESTORE_DIR>/gate.log`,
+only on a transcript it cannot open or no `jq`. Bypass:
+`WORKER_RESTORE_GATE_OK=1` in the launching shell. Reference:
+`docs/internals/worker-context-guard.md`, "The restore after a compaction".
 Suite: `scripts/hooks/test-guard-worker-context-handoff.sh`.
 
 ### `guard-agent-model.sh` — Fable model-override deny on Agent
@@ -5911,6 +5922,13 @@ only the tick's `denials=` field.
   It does so only while the page still carries that ts, and only when the tail
   starts 5 min or more before the page's own window (`win=` on the page record).
   It never writes `.ack`.
+- **No-session retire.** A page that is still un-acked 30 min on, whose label is a
+  worktree slug (`<type>+<name>`) that no process of this station holds (no process
+  has its cwd in `worktrees/<slug>`), gets the same `.wack` with `by=waiter-no-session`
+  before the chief wake and the operator page. Liveness fails open: a label that is
+  not a slug (`himmel#<hex>`, a worker label), a process table that cannot be read, and
+  a process of ours whose cwd or state cannot be read leave the page on the chief-first
+  path above.
 - **Records.** Before the send, the waiter writes `<key>.page` (worker, count, class,
   timestamp) to `${HIMMEL_DENIAL_ACK_DIR:-~/.himmel/state/denial-acks}` (dir 0700,
   files 0600; format in `denial-ack-lib.sh`). The key is the worker label reduced to
@@ -6536,7 +6554,7 @@ opposite ways — this script's pin NARROWS what a human-only,
 `CLAUDECODE`-self-refusing sanctioned script may touch, while merge-on-green's WIDENS a
 boundary an agent runs under.
 **Protection source.** The widened public-origin gate is satisfied by classic branch protection, by an effective ruleset, or by both, per `HIMMEL_PROTECTION_SOURCE` in `merge-on-green.sh`: `classic`, `ruleset`, `either` (default) or `both` (both must pass). Like `HIMMEL_PUBLIC_ORIGIN_NWO` it is a fixed literal in the script, never an env seam (`ruleset`/`either` are widening choices; an ambient variable must not steer a merge gate) — an adopter chooses by editing the line, and an unknown value refuses (exit 12, `unknown-protection-source=<value>`). Classic = `enforce_admins` on AND a non-empty required-status-checks list (unchanged). Ruleset = `rules/branches/<base>` carries at least one required status check AND every contributing ruleset (`rulesets/<id>`) is `enforcement: active` with an EMPTY `bypass_actors` — any bypass actor (admin `RepositoryRole`, `pull_request` or `always` mode) refuses, since it can merge past the required checks; an API error, null/non-array field or zero checks refuses too. `either` reads classic first and never touches the ruleset endpoints when classic passes. Both call sites (guard 2b and the fresh pre-merge re-read) share one function, and each success writes `PROTECTION-OK[-PREMERGE] source=classic|ruleset|classic+ruleset detail=…` to the audit log. With the live yotamleo-org/Himmel ruleset (`protect-main`, admin bypass `pull_request`) the ruleset path refuses and classic protection carries the merge; relaxing that bypass is an operator call.
-`merge-on-green.sh` exits 18 (GitHub-blocked) on a fresh pre-merge `BLOCKED` + `REVIEW_REQUIRED` policy read after green checks, an explicit GitHub base-branch policy / required-check / ruleset rejection at merge time, or `check-ci.sh` exit 5 (a required check never reported, or the required set is unreadable) — once, with one operator DM per (repo, PR, head) and no poll or retry (exit 17 is the policy refusal: no GO, a GO path naming another PR or head, or a solo-mode refusal when `himmel.mergeMode` is set); if no automation identity can satisfy the required review, the merge is a human admin action; on this repo the operator relaxed `protect-main` on 2026-09-09.
+`merge-on-green.sh` exits 18 (GitHub-blocked) on a fresh pre-merge `BLOCKED` + `REVIEW_REQUIRED` policy read after green checks, an explicit GitHub base-branch policy / required-check / ruleset rejection at merge time, or `check-ci.sh` exit 5 (a required check never reported, or the required set is unreadable) — once, with one operator DM per (repo, PR, head) and no poll or retry, except one wait and one retry at the same head when a required check restarted at the merge call (exit 17 is the policy refusal: no GO, a GO path naming another PR or head, or a solo-mode refusal when `himmel.mergeMode` is set); if no automation identity can satisfy the required review, the merge is a human admin action; on this repo the operator relaxed `protect-main` on 2026-09-09.
 The Jira auto-transition is opt-in per merge: without `--jira-transition` `merge-on-green.sh` merges, then only records `jira-transition=skip=partial key=<KEY> status-unchanged` on the `MERGED` audit line and posts the PR body's `Remaining:` line as a Jira comment — the ticket status is never changed — so the caller decides (a worker reads its brief's `completes-ticket: yes|no` line, `docs/handover/worker-preface.md` § Shipping); with the flag it comments and transitions the ticket named by the PR title's `[PROJ-N]` tag (never an Epic — a Story is transitioned like a Task; any unreadable step degrades to a `skip=…` result, never a failed merge). It used to fire on every merge and closed a ticket whose sibling work was still owed, which no "no other open PR" heuristic can detect, so it stays opt-in rather than heuristic. A PR carrying two ticket tags transitions only the first.
 It also exits 17 (`policy-refused phase=chief-go`) when `HIMMEL_CONSOLE_LEG` is set — exported by `chief-kit/headed-arm-worker.sh` into every chief-spawned worker — and `go_gate` (`scripts/lib/go-gate.sh`, shared with `block-unresolved-cr-merge.sh`'s chief-GO gate and with `go.sh`; see there) finds `<handover_root>/.locks/go/<pr>.<certified head sha>` missing or not carrying `head=<that sha>` (a broken/truncated `go-gate.sh` refuses too: `phase=chief-go-lib-missing` / `chief-go-symbol-missing`); the gate runs before the marker clear and before `--dry-run`, so a refused worker mutates nothing and a dry run reports the refusal, and the merge itself pins `--match-head-commit` to that same certified sha; a chief-spawned worker's merge must also pass `--go <that GO file>` (same directory and basename as the file `go_gate` verified, so another PR's or head's file or a missing path exits 17 with `phase=chief-go-flag`) and prints a `GO evidence:` line, so the merge command shows the review it relies on; only the chief writes it, via `chief-kit/go.sh` (which refuses under the marker), and `scripts/chokepoints.json` registers the marker so a per-call `HIMMEL_CONSOLE_LEG=` prefix is denied. A `--judge` worker is the same `HIMMEL_CONSOLE_LEG=1` process, so it is blocked from writing its own `GO` by this exact same gate — Guard E needs no judge marker for that; the judge is a worker (design §3.2). A later change added a separate `HIMMEL_CONSOLE_JUDGE=1` marker for a different job, the write fence below.
 

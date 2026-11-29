@@ -1,0 +1,19 @@
+workers.json	state repo 98610ebbdd (the WL wave 2 briefs, 2026-11-09 11:17:28 +0100), one entry per brief header	2026-11-29
+mirror/HIMMEL/	the live Jira mirror, each file restored to 2026-11-09T11:17:28+01:00 (its fixture_source front-matter key says how)	2026-11-29
+fixture-expect.tsv	status and labels at 2026-11-09T11:17:28+01:00, from the Jira changelog (jira history --json)	2026-11-29
+status-events.jsonl	~/.himmel/state/status-events.jsonl, the merge rows of the fixture keys up to 2026-11-09T11:17:28+01:00	2026-11-29
+bodies.json	{pr: body}, gh pr view <n> --json body of each partial PR, read 2026-11-29	2026-11-29
+files.tsv	<pr> TAB <path>, git show --name-only of each partial PR squash commit on origin/main (subject ends (#<n>)), read 2026-11-29	2026-11-29
+design-step-corpus.tsv	Plan step 1 of open tickets in the live Jira mirror read 2026-11-29 (every design-step hit, 9559 from mirror/, and 20 non-hits that name design, minerva, mock or spec); the 11-09 hit list was not recorded	2026-11-29
+plans/HIMMEL-9597-ponytail-to-ledger.md	state repo 98610ebbdd:handovers/yotamleo/himmel/specs/plans/HIMMEL-9597-ponytail-to-ledger.md (as it stood at the 11-09 cut)	2026-11-29
+briefed-control.txt	the wave 2 workers whose 11-09 doc (bucket or archive/2026-11) shows a READY or LIVE bullet naming a PR newer than every partial PR of its keys, none of whose keys is one of the eight cases or carries a class-trigger label in fixture-expect.tsv	2026-11-29
+make-repo.sh	builds the fixture git repo from files.tsv plus the named tracked paths and the SQ1-SQ3 commits	2026-11-29
+synthetic/HIMMEL-9556-path.md	synthetic: the PR #5010 body with its bare go.sh written as the full path scripts/handover/chief-kit/go.sh, the label override control (R6)	2026-11-29
+synthetic/	each other synthetic file says why it is synthetic in itself: a fixture_synthetic front-matter key (mirror copies), a _synthetic key (JSON and the first JSONL line), or a first-line HTML comment (plans)	2026-11-29
+(every file)	redacted for the leak gate: the home directory is written /home/fixture/, and the operator chat id 1000000000	2026-11-29
+(every file)	redacted for the no-tmp-literal lint: the system temp, var-temp and shared-memory directories in quoted text are written TMP_DIR, VAR_TMP_DIR and DEV_SHM_DIR	2026-11-29
+(every file)	redacted for the version-timing-words lint: a version name right after a timing word in quoted text loses its leading v	2026-11-29
+bodies.json	PR #4961 loses the backticks around one guest-exec go.sh example, so the tree scan of settings-allow.test.mjs does not read it as a printed chief command	2026-11-29
+bodies.json	PRs #4363 and #4988 quote a loop and a service with the words the WS5 T13(b) invariant reads as new always-on surface; they are written while-True and service there	2026-11-29
+mirror/HIMMEL/HIMMEL-9470.md	the hyphenated name of the luna refresh tick is written with spaces, since the tick's own suite allows only its callers to name it	2026-11-29
+(every file)	redacted for the api-lane auto-caller scan: the API account variable is written HIMMEL_API_ACCT, its choice lists use slashes, and the graph-readiness helper a hyphen	2026-11-29

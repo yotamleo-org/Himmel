@@ -246,13 +246,12 @@ At **{{FILL_PERCENT}} % fill, 90 k input in one turn, or `WAKE handover-budget`*
 1. `/chief next --arm --doc "{{STATE_DIR}}/{{SESSION_NAME}}.md" --bucket {{BUCKET}} --prefix {{PREFIX}} --model '{{MODEL}}'`
    writes the successor stub and this chief's `-HANDOFF.md` skeleton and arms
    the successor. **Name your own document, bucket, prefix and model** (continue on
-   **{{MODEL}}**). The `armed:`
-   line prints the successor's signal path: step 3 touches **that**, not
-   `{{FILL_SIGNAL}}`.
+   **{{MODEL}}**).
 2. `next` seeds `## Live state` into the successor doc. Fill the HANDOFF by hand:
    head, rulings made today, what wrapped. **The HANDOFF wins over this file's
    Results tail.** The waiter mutes while you hand over: `chief-sections/waiter.md`.
-3. `touch` the signal path from step 1.
+3. The successor starts itself once no `` `<...>` `` is left in the HANDOFF, or
+   in 5 min; a `touch` of the `armed:` signal path only starts it sooner.
 4. **Re-brief every live worker before you release, never by hand.**
    `ListAgents` finds the successor; `WAKE relay-on-live` (set by `next` unless
    `--no-relay-on-live`) is the waiter's batch, else run
@@ -261,17 +260,15 @@ At **{{FILL_PERCENT}} % fill, 90 k input in one turn, or `WAKE handover-budget`*
    record prints `SENDMESSAGE` (successor, worker's token) for a Live-state
    worker, `NOT-IN-LIVE-STATE` for one not in it: relay each **yourself**.
    `FAILED-INBOX` and `UNRESOLVED` too; on `relay-failed`, any undelivered.
-   Never re-run it (it resends). It carries no fresh token: native and claudex
-   workers are not rotated; `--fresh` hands one. Then send the successor
-   `RELAYED <n> of <m>` naming any still unrelayed.
-5. **Re-arm the muted waiter once, read nothing, end your turn; the successor's
-   `LIVE` wakes you, then release your lock and stop**: it alone
-   confirms ACTION ZERO completed and names workers that did not quote back,
-   and why. Relay any worker it names as not relayed, then
-   wrap with **one** command (writes `WRAPPED`, releases the lock):
+   Quote only the token its row prints. Never re-run it (it resends). It carries
+   no fresh token: native and claudex workers are not rotated; `--fresh` hands one. Then send the successor
+   `RELAYED <n> of <m>` naming any still unrelayed: your last relay (the
+   successor sends those the token-chain form; this list beats the block's
+   `AFTER RELAYED` line).
+5. **Wrap at once**, then stop: **one** command (writes `WRAPPED`, releases the lock):
    `bash scripts/handover/chief/chief.sh wrap "{{STATE_DIR}}/{{SESSION_NAME}}.md" <release-token> '<one line>'`.
-   It refuses (exit 4) while a subagent of yours
-   runs: wait, persist the verdict with `write-verdict.sh`, re-run.
+   Exit 4 means a subagent of yours runs: persist its verdict with
+   `write-verdict.sh` once it returns, then re-run. A worker's later bus record goes to your successor once it is live.
 
 Write every bullet below with
 `bash scripts/handover/chief-kit/append-results.sh <doc> '<text>'`. A bullet

@@ -29,6 +29,7 @@ REPO_ROOT="$(cd "$HOOKS_DIR/../.." && pwd)"
 # shellcheck disable=SC1091
 . "$HOOKS_DIR/../lib/override-env.sh"
 scrub_override_env
+unset HIMMEL_MAINTAINER_ACTION
 RECORDER="$HOOKS_DIR/record-hook-integrity.sh"
 LAUNCHER="$HOOKS_DIR/run-hook-with-bash.js"
 PLUGIN_LAUNCHER="$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js"
@@ -47,6 +48,8 @@ command -v node >/dev/null 2>&1 || { echo "SKIP: node not on PATH"; exit 0; }
 T="$(mktemp -d "${TMPDIR:-/tmp}/himmel-hook-rewrite-integrity.XXXXXX")"
 T="$(canon_path "$T")" || { echo "setup: canon_path failed for the fixture root" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
+export HOME="$T/home"
+mkdir -p "$HOME"
 PROJECT="$T/project"
 OUT_DIR="$T/out"
 mkdir -p "$PROJECT/scripts/hooks"
@@ -175,6 +178,65 @@ if [ "$rc_wt" -eq 0 ] && [ "$(printf '%s' "$audit_lines" | tr -d ' ')" = "1" ] &
   ok "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 lets the tampered guard run in a linked worktree, with one audit line"
 else
   bad "worktree bypass: expected rc=0 + 1 audit line, got rc=$rc_wt lines=$audit_lines err=$(cat "$BYPASS_ERR")"
+fi
+UPKEEP_LOG="$HOME/.himmel/state/upkeep-requests.jsonl"
+upkeep_count() { if [ -f "$UPKEEP_LOG" ]; then wc -l <"$UPKEEP_LOG" | tr -d ' '; else echo 0; fi; }
+if [ "$(tail -n 1 "$BYPASS_AUDIT" 2>/dev/null | jq -r '.via // "none"')" = "launching-shell" ]; then
+  ok "the honoured bypass's audit row names its route (via=launching-shell)"
+else
+  bad "audit row via: expected launching-shell, got $(tail -n 1 "$BYPASS_AUDIT" 2>/dev/null)"
+fi
+if [ "$(upkeep_count)" = "1" ] && [ "$(tail -n 1 "$UPKEEP_LOG" | jq -c 'del(.ts, .host)')" = '{"v":1,"source":"maintainer-use","kind":"hook-bypass","class":"hook-edit","reason":"pinned-hook","outcome":"honoured","via":"launching-shell"}' ]; then
+  ok "the honoured bypass writes one upkeep row (source, class, reason, outcome, via)"
+else
+  bad "upkeep row: expected 1 row of the fixed shape, got $(upkeep_count): $(cat "$UPKEEP_LOG" 2>/dev/null)"
+fi
+if [ "$(tail -n 1 "$UPKEEP_LOG" | jq -r '(.host | type == "string" and length > 0) and (.ts | type == "string")')" = "true" ]; then
+  ok "the upkeep row carries the registry envelope's host and ts"
+else
+  bad "upkeep row lacks a host or ts: $(tail -n 1 "$UPKEEP_LOG")"
+fi
+cp "$BYPASS_AUDIT" "$T/audit.one"
+(cd "$WT" && printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$WT" HIMMEL_HOOK_INTEGRITY_DIR="$OUT_DIR" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 HIMMEL_MAINTAINER_ACTION=hook-edit \
+  node "$LAUNCHER" --optional "$WT/scripts/hooks/fake-guard.sh" >"$BYPASS_OUT" 2>"$BYPASS_ERR")
+if [ "$(tail -n 1 "$BYPASS_AUDIT" | jq -r '.via // "none"')" = "hook-edit" ] && [ "$(tail -n 1 "$UPKEEP_LOG" | jq -r '.via // "none"')" = "hook-edit" ] && [ "$(upkeep_count)" = "2" ]; then
+  ok "a session carrying the maintainer action names hook-edit on both rows"
+else
+  bad "maintainer via: expected hook-edit on the audit and upkeep rows (2 upkeep rows), got $(upkeep_count): $(tail -n 1 "$UPKEEP_LOG" 2>/dev/null)"
+fi
+cp "$T/audit.one" "$BYPASS_AUDIT"
+(cd "$PROJECT" && printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$PROJECT" HIMMEL_HOOK_INTEGRITY_DIR="$OUT_DIR" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 \
+  node "$LAUNCHER" --optional "$GUARD" >"$BYPASS_OUT" 2>"$BYPASS_ERR")
+if [ "$?" -eq 2 ] && [ "$(upkeep_count)" = "2" ]; then
+  ok "a refused bypass (the primary checkout) writes no upkeep row"
+else
+  bad "refused bypass: expected rc=2 and still 2 upkeep rows, got $(upkeep_count)"
+fi
+rm -f "$UPKEEP_LOG"
+if command -v timeout >/dev/null 2>&1 && mkfifo "$UPKEEP_LOG" 2>/dev/null; then
+  exec 7<>"$UPKEEP_LOG"
+  (cd "$WT" && printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$WT" HIMMEL_HOOK_INTEGRITY_DIR="$OUT_DIR" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 \
+    timeout 20 node "$LAUNCHER" --optional "$WT/scripts/hooks/fake-guard.sh" >"$BYPASS_OUT" 2>"$BYPASS_ERR")
+  rc_fifo=$?
+  fifo_row=""
+  read -r -t 1 fifo_row <&7 || true
+  exec 7<&-
+  if [ "$rc_fifo" -eq 0 ] && [ -z "$fifo_row" ]; then
+    ok "a FIFO with a reader attached receives no upkeep row"
+  else
+    bad "FIFO with a reader: expected rc=0 and no row on the pipe, got rc=$rc_fifo row=$fifo_row"
+  fi
+  cp "$T/audit.one" "$BYPASS_AUDIT"
+  (cd "$WT" && printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$WT" HIMMEL_HOOK_INTEGRITY_DIR="$OUT_DIR" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 \
+    timeout 20 node "$LAUNCHER" --optional "$WT/scripts/hooks/fake-guard.sh" >"$BYPASS_OUT" 2>"$BYPASS_ERR")
+  rc_fifo=$?
+  rm -f "$UPKEEP_LOG"
+  if [ "$rc_fifo" -eq 0 ]; then
+    ok "a FIFO planted at the upkeep log does not stall an honoured bypass"
+  else
+    bad "FIFO at the upkeep log: expected rc=0, got rc=$rc_fifo (124 = the hook hung)"
+  fi
+  cp "$T/audit.one" "$BYPASS_AUDIT"
 fi
 
 # The worktree, "linked" and the audit sink come

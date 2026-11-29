@@ -23,7 +23,9 @@ unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_NAME HANDOVER_DIR CLAUDE_CONFIG_DIR \
     CONTEXT_FILL_TRANSCRIPT CLAUDE_CODE_SESSION_ID CLAUDE_PID \
     HIMMEL_WORKER_SESSION_CONTEXT_MODE HIMMEL_WORKER_SESSION_AUTOCOMPACT CLAUDE_CODE_AUTO_COMPACT_WINDOW \
     HIMMEL_WORKER_SESSION_CONTEXT_SHARE WORKER_SESSION_CONTEXT_HANDOFF_OK HIMMEL_WORKER \
-    GUARD_CONTEXT_HANDOFF_BRIEF_LINT BRIEF_LINT_JIRA_CLI BRIEF_LINT_MIRROR GUARD_TEST_CORE
+    GUARD_CONTEXT_HANDOFF_BRIEF_LINT BRIEF_LINT_JIRA_CLI BRIEF_LINT_MIRROR GUARD_TEST_CORE \
+    HIMMEL_WORKER_RESTORE_GATE HIMMEL_WORKER_RESTORE_DIR HIMMEL_WORKER_CONTRACT HIMMEL_WORKER_CONTRACT_SHA256 \
+    WORKER_RESTORE_GATE_OK
 unset HIMMEL_LEG_CONTEXT_MODE HIMMEL_LEG_CONTEXT_SHARE HIMMEL_LEG_AUTOCOMPACT # old-term-ok
 [ -f "$HOOK" ] || { echo "hook not found: $HOOK" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
@@ -990,6 +992,264 @@ worker context checkpoint (mode compact): this session is at 90 % context fill (
 GOLD
 )"
 if [ "$(WORKER_SESSION_MODE=compact deny_text "$LS")" = "$GOLDEN" ]; then ok "10776 T1.ctl: the compact deny is byte-identical to the base's"; else bad "10776 T1.ctl: the compact deny changed"; fi
+
+echo "== the restore gate: HIMMEL_WORKER_RESTORE_GATE=1 holds a compacted worker until both restore files are read =="
+FX="$HOOKS/../handover/test-compact-restore-fixtures"
+RESTORE_PY="$HOOKS/../handover/compact-restore.py"
+GBASE="$T/restore-base"; mkdir -p "$GBASE"; chmod 700 "$GBASE"
+GC="$T/gate-contract.md"
+{
+    # shellcheck disable=SC2016  # literal Markdown backticks
+    printf '# PROJ-1 gate fixture brief\n\n> **You are N88.** Your RETASK token is `TEST-GEN1`; your chief is **`T-chief`**.\n\n'
+    i=1; while [ "$i" -le 140 ]; do
+        printf '%d. Contract clause %d: keep the head at the pinned sha, carry every ruling whole, run the named suites.\n' "$i" "$i"; i=$((i + 1))
+    done
+} > "$GC"
+GSHA="$( (sha256sum "$GC" 2>/dev/null || shasum -a 256 "$GC") | cut -d' ' -f1)"
+GDOC="$DIR/PROJ-1-N88-gate-2026-11-28.md"
+gdoc() { { cat "$GC"; printf '\n## Results (newest at the bottom)\n\n- 10:00 LIVE — working\n'; for b in "$@"; do printf '%s\n' "$b"; done; } > "$GDOC"; }
+grow() { jq -c "${2:-.}" "$FX/$1.json"; }
+gsession() { session "load $GDOC and continue"; }
+gboundary() { grow compact-boundary >> "$TR"; grow compact-summary >> "$TR"; }
+grestore() {
+    local rd="$1"; shift
+    printf '{"session_id":"s","transcript_path":"%s","cwd":"%s","hook_event_name":"SessionStart","source":"compact"}' "$TR" "$REPO" |
+        env HIMMEL_CONSOLE_NAME=T-chief HIMMEL_WORKER_CONTRACT="$GC" HIMMEL_WORKER_CONTRACT_SHA256="$GSHA" \
+            HIMMEL_WORKER_RESTORE_DIR="$rd" HIMMEL_WORKER_RESTORE_GATE=1 HANDOVER_DIR="$T/handovers" "$@" \
+            python3 -I "$RESTORE_PY" --doc "$GDOC" > "$T/gate-hdr" 2> "$T/gate-hdr.err"
+}
+ghook() { jq -c --rawfile h "${1:-$T/gate-hdr}" '.attachment.content = $h | .attachment.stdout = $h' "$FX/session-start-hook-success.json" >> "$TR"; }
+hdr_path() { sed -n "s/^$1: //p" "$T/gate-hdr"; }
+lines_of() { awk 'END { print NR }' "$1"; }
+gread() {
+    local p="$1" id="$2" s="${3:-1}" n="${4:-}" t="${5:-}" cap="${6:-false}" err="${7:-false}"
+    [ -n "$n" ] || n="$(lines_of "$p")"; [ -n "$t" ] || t="$n"
+    jq -c --arg p "$p" --arg id "$id" --argjson s "$s" \
+        '(.message.content[] | select(.type == "tool_use")) |= (.id = $id | .input = (if $s > 1 then {file_path: $p, offset: $s} else {file_path: $p} end))' \
+        "$FX/read-whole-use.json" >> "$TR"
+    jq -c --arg p "$p" --arg id "$id" --argjson s "$s" --argjson n "$n" --argjson t "$t" --argjson cap "$cap" --argjson err "$err" \
+        '(.message.content[] | select(.type == "tool_result")) |= (.tool_use_id = $id | if $err then .is_error = true else . end)
+         | .toolUseResult.file.filePath = $p | .toolUseResult.file.startLine = $s | .toolUseResult.file.numLines = $n
+         | .toolUseResult.file.totalLines = $t
+         | if $cap then .toolUseResult.file.truncatedByTokenCap = true else del(.toolUseResult.file.truncatedByTokenCap) end' \
+        "$FX/read-whole-result.json" >> "$TR"
+}
+greal() {
+    jq -c --arg p "$2" '(.message.content[] | select(.type == "tool_use")) |= (.input.file_path = $p)' "$FX/$1-use.json" >> "$TR"
+    jq -c --arg p "$2" '.toolUseResult.file.filePath = $p' "$FX/$1-result.json" >> "$TR"
+}
+read_call() { jq -cn --arg p "$1" --arg t "$TR" --arg w "$REPO" '{tool_name:"Read",tool_input:{file_path:$p},transcript_path:$t,cwd:$w}'; }
+GATE_ON="HIMMEL_WORKER_RESTORE_GATE=1"
+check_g() { local WORKER_SESSION_MODE=''; check "$@" "$GATE_ON" "HIMMEL_WORKER_RESTORE_DIR=$GR"; }
+check_gh() { check "$@" "$GATE_ON" "HIMMEL_WORKER_RESTORE_DIR=$GR"; }
+gate_text() { local WORKER_SESSION_MODE="${GT_MODE:-}"; deny_text "$1" "$GATE_ON" "HIMMEL_WORKER_RESTORE_DIR=$GR"; }
+EDIT="$(write_call Edit "$T/notes.md")"
+GAPPEND="$(bash_call "bash scripts/handover/chief-kit/append-results.sh $GDOC \"BLOCKED — restore read failed\"")"
+fill 10
+
+GR="$GBASE/W1"; gdoc; gsession; gboundary; grestore "$GR"
+GCOPY="$(hdr_path contract)"; GPACK="$(hdr_path pack)"
+has "gate setup: the real restore wrote its gated header" "Every other tool call is refused until you have." "$(cat "$T/gate-hdr")"
+if [ -s "$GCOPY" ] && [ -s "$GPACK" ]; then ok "gate setup: the restore wrote both files it names"; else bad "gate setup: no restore files: $(cat "$T/gate-hdr" "$T/gate-hdr.err")"; fi
+cp "$T/gate-hdr" "$T/gate-hdr-w1"
+
+echo "-- before the restore row --"
+check_g "a boundary with no restore row denies an Edit" block "$EDIT"
+t_none="$(gate_text "$EDIT")"
+has "the no-restore deny prints the exact BLOCKED command with the doc" "append-results.sh' '$GDOC' 'BLOCKED — restore after compaction did not run'" "$t_none"
+has "... and the absolute script path" "bash '$(cd "$HOOKS/../handover/chief-kit" && pwd)/append-results.sh'" "$t_none"
+has "... and the gate's bypass" "WORKER_RESTORE_GATE_OK=1" "$t_none"
+check_g "before the restore row, the bare append-results.sh BLOCKED call passes" allow "$GAPPEND"
+
+echo "-- before the reads --"
+ghook
+cp "$TR" "$T/gate-hook-only.jsonl"
+check_g "a restore row with no reads denies an Edit" block "$EDIT"
+check_g "... allows a Read of the contract copy" allow "$(read_call "$GCOPY")"
+check_g "... allows a Read of the pack" allow "$(read_call "$GPACK")"
+check_g "... allows a bare append-results.sh call" allow "$GAPPEND"
+check_gh "... allows a bare append-results.sh call in handoff mode" allow "$GAPPEND"
+G88R="$DIR/PROJ-1-N88b-gate-2026-11-28-RESUME.md"; resume_doc "$G88R" yes
+setmap "$(basename "$G88R")" 1 - 0 'brief-lint: <c>: no Prior art'
+fill 90
+check_gh "... and past the threshold in handoff mode beside a fixable RESUME, which a gated worker cannot read to fix" allow "$GAPPEND"
+rm -f "$G88R"; resetmap; fill 10
+check_g "... allows SendMessage" allow "$(tool_call SendMessage)"
+t_shut="$(gate_text "$EDIT")"
+has "the before-the-reads deny names the contract copy" "$GCOPY" "$t_shut"
+has "... and the pack" "$GPACK" "$t_shut"
+has "... and how to read on after a stopped read" "offset set to the last line number it returned" "$t_shut"
+hasnt "... and names no chief" "T-chief" "$t_shut"
+echo "-- everything else is denied while gated --"
+check_g "a Read of another path is denied" block "$(read_call "$T/notes.md")"
+check_g "a Grep is denied" block "$(tool_call Grep)"
+check_g "a bare non-hand-off bash call is denied" block "$LS"
+check_gh "in handoff mode, a bare bash scripts/x.sh (the self-check case) is denied" block "$(bash_call 'bash scripts/x.sh')"
+check_g "a Read of a path that only starts with the contract copy's path is denied" block "$(read_call "$GCOPY.extra")"
+
+echo "-- after both reads --"
+gread "$GCOPY" toolu_gate_c1
+cp "$TR" "$T/gate-one-read.jsonl"
+check_g "one whole read of the contract copy alone keeps it shut" block "$EDIT"
+gread "$GPACK" toolu_gate_p1
+cp "$TR" "$T/gate-open.jsonl"
+check_g "the restore row and two whole reads allow the Edit" allow "$EDIT"
+check_g "... and a Grep" allow "$(tool_call Grep)"
+check_g "... and an ordinary bash call" allow "$LS"
+gsession
+{
+    grow compact-boundary '.isMeta = false | .compactMetadata.preCompactDiscoveredTools = [] | .compactMetadata.precomputed = false'
+    grow compact-summary
+    jq -c --rawfile h "$T/gate-hdr-w1" '.attachment.content = $h | .attachment.stdout = $h | .attachment.hookKinds = ["command"] | .rendered = [{content: $h}] | .renderedRole = "system"' "$FX/session-start-hook-success.json"
+} >> "$TR"
+gread "$GCOPY" toolu_gate_c1; gread "$GPACK" toolu_gate_p1
+check_g "with the station-only keys added (hookKinds, rendered, isMeta, compactMetadata extras), both reads still open it" allow "$EDIT"
+
+echo "-- coverage (C11) --"
+cp "$T/gate-hook-only.jsonl" "$TR"; gread "$GCOPY" toolu_gate_c1; gread "$GPACK" toolu_gate_p1 1 "" "" false true
+check_g "C11: an errored read of the pack keeps it shut" block "$EDIT"
+cp "$T/gate-hook-only.jsonl" "$TR"; gread "$GCOPY" toolu_gate_c1
+gp="$(lines_of "$GPACK")"
+gread "$GPACK" toolu_gate_p1 1 2 "$gp"; gread "$GPACK" toolu_gate_p2 4 "$((gp - 3))" "$gp"
+check_g "C11: reads of the pack leaving line 3 unread keep it shut" block "$EDIT"
+cp "$T/gate-hook-only.jsonl" "$TR"; gread "$GCOPY" toolu_gate_c1
+gread "$GPACK" toolu_gate_p1 1 2 "$gp"; gread "$GPACK" toolu_gate_p2 3 "$((gp - 2))" "$((gp + 5))"
+check_g "C11: two reads reporting different totalLines keep it shut" block "$EDIT"
+cp "$T/gate-hook-only.jsonl" "$TR"; gread "$GCOPY" toolu_gate_c1
+gread "$GPACK" toolu_gate_p1 1 2 "$gp"; gread "$GPACK" toolu_gate_p2 3 "$((gp - 2))" "$gp"
+check_g "C11: two reads that together cover every line open it" allow "$EDIT"
+cp "$T/gate-hook-only.jsonl" "$TR"; gread "$GCOPY" toolu_gate_c1; greal read-capped "$GPACK"; greal read-continued "$GPACK"
+check_g "C11/Y5: task 0's real token-capped read and its continuation with offset open it" allow "$EDIT"
+cp "$T/gate-hook-only.jsonl" "$TR"; gread "$GCOPY" toolu_gate_c1; greal read-capped "$GPACK"
+check_g "C11: the token-capped read alone keeps it shut" block "$EDIT"
+cp "$T/gate-hook-only.jsonl" "$TR"; gread "$GCOPY" toolu_gate_c1; greal read-capped "$GPACK"
+gread "$GPACK" toolu_gate_p3 251 157 407
+check_g "Y5: after a token-capped read of lines 1-250, a read from 251 leaves the cut line 250 unread and keeps it shut" block "$EDIT"
+
+echo "-- the restore directory as the transcript spells it --"
+GR="$GBASE/W\"q"; gdoc; gsession; gboundary; grestore "$GR"; ghook
+gread "$(hdr_path contract)" toolu_gate_cq; gread "$(hdr_path pack)" toolu_gate_pq
+check_g "a restore directory with a quote (escaped in the transcript): both reads open it" allow "$EDIT"
+GR="$GBASE/W1"; cp "$T/gate-open.jsonl" "$TR"
+GR='' check_g "with no HIMMEL_WORKER_RESTORE_DIR, both reads still open it" allow "$EDIT"
+GR="$GBASE/W1"
+
+echo "-- two boundaries --"
+cp "$T/gate-open.jsonl" "$TR"; gboundary
+grestore "$GR"; ghook
+has "two boundaries: the second restore takes the next ordinal" "HIMMEL-RESTORE v1 n=2" "$(sed -n 1p "$T/gate-hdr")"
+check_g "two boundaries: the first restore read, the second not read -> an Edit is denied" block "$EDIT"
+gread "$(hdr_path contract)" toolu_gate_c2; gread "$(hdr_path pack)" toolu_gate_p2
+check_g "two boundaries: both of the second restore's files read -> allowed" allow "$EDIT"
+cp "$T/gate-open.jsonl" "$TR"; gboundary
+check_g "two boundaries: the first restore read, no restore row after the second -> an Edit is denied" block "$EDIT"
+
+echo "-- a false boundary (C10) --"
+cp "$T/gate-open.jsonl" "$TR"
+jq -c --slurpfile b "$FX/compact-boundary.json" '.toolUseResult = {type: "text", quoted: $b[0]}' "$FX/tool-result-quoting-boundary.json" >> "$TR"
+grow tool-result-quoting-boundary >> "$TR"
+check_g "C10 (control): after the two reads, a tool result quoting a boundary row leaves the gate open" allow "$EDIT"
+
+echo "-- refused restores (C1, C6) --"
+GR="$GBASE/W2"; gdoc; gsession; gboundary
+grestore "$GR" HIMMEL_WORKER_CONTRACT_SHA256=0000000000000000000000000000000000000000000000000000000000000000
+has "C6 setup: an altered contract gives the real refused=contract header" "refused=contract" "$(sed -n 1p "$T/gate-hdr")"
+ghook
+check_g "C6: the refused restore row leaves the gate shut, so the next Edit is denied" block "$EDIT"
+has "C6: the deny says the restore was refused" "was refused (contract)" "$(gate_text "$EDIT")"
+check_g "C6: the bare append-results.sh call still passes" allow "$GAPPEND"
+GR="$GBASE/W3"; gdoc; gsession; gboundary
+TR_SAVE="$TR"; TR="$T/no-such-transcript.jsonl"; grestore "$GR"; TR="$TR_SAVE"
+has "C1 setup: a pack the restore cannot build gives the real refused=pack header" "refused=pack" "$(sed -n 1p "$T/gate-hdr")"
+ghook
+check_g "C1: the refused=pack row leaves the gate shut, so the next Edit is denied" block "$EDIT"
+
+echo "-- an unresolved chief --"
+GR="$GBASE/W4"; gdoc "- 10:05 SUCCESSION accepted: T-other replaces T-chief"; gsession; gboundary; grestore "$GR"
+has "unresolved setup: the real header's line 1 carries unresolved" "HIMMEL-RESTORE v1 n=1 unresolved" "$(sed -n 1p "$T/gate-hdr")"
+ghook
+check_g "unresolved: before the reads, an Edit is denied" block "$EDIT"
+t_unres="$(gate_text "$EDIT")"
+hasnt "unresolved: the gate's deny names no chief (launch)" "T-chief" "$t_unres"
+hasnt "unresolved: the gate's deny names no chief (recorded)" "T-other" "$t_unres"
+has "unresolved: the gate's deny points to the restore header" "HIMMEL-RESTORE header" "$t_unres"
+gread "$(hdr_path contract)" toolu_gate_c4; gread "$(hdr_path pack)" toolu_gate_p4
+fill 90
+check_gh "unresolved: after the reads, handoff mode past the threshold denies an ordinary call" block "$LS"
+WORKER_SESSION_MODE=compact check "unresolved: after the reads, compact mode past the threshold denies an ordinary call" block "$LS" "$GATE_ON" "HIMMEL_WORKER_RESTORE_DIR=$GR"
+GT_MODE=handoff t_mode="$(gate_text "$LS")"
+has "unresolved: after the reads the deny is handoff mode's, the gate is open" "worker context hand-off (mode handoff)" "$t_mode"
+hasnt "unresolved: the open gate's mode deny names no chief (launch)" "T-chief" "$t_mode"
+hasnt "unresolved: the mode deny names no chief (recorded)" "T-other" "$t_mode"
+has "unresolved: the mode deny points to the restore header" "HIMMEL-RESTORE header" "$t_mode"
+GT_MODE=compact t_cmode="$(gate_text "$LS")"
+has "unresolved: after the reads the deny is compact mode's, the gate is open" "worker context checkpoint (mode compact)" "$t_cmode"
+hasnt "unresolved: the compact mode's stuck text names no chief" "T-other" "$t_cmode"
+has "unresolved: the compact mode's stuck text points to the restore header" "HIMMEL-RESTORE header" "$t_cmode"
+fill 10
+
+echo "-- the gate fails open only where it cannot read --"
+GR="$GBASE/W1"; cp "$T/gate-hook-only.jsonl" "$TR"
+: > "$GR/gate.log"
+check_g "an unreadable transcript passes" allow "$(jq -cn --arg t "$T/missing.jsonl" '{tool_name:"Edit",tool_input:{file_path:"x"},transcript_path:$t}')"
+if [ "$(lines_of "$GR/gate.log")" = 1 ]; then ok "... and appends one line to gate.log"; else bad "... gate.log: $(cat "$GR/gate.log")"; fi
+NOJQ="$T/nojq-bin"; mkdir -p "$NOJQ"
+for b in bash cat grep sed awk head tail cut date dirname basename tr mkdir env printf; do
+    p="$(command -v "$b" 2>/dev/null)" && [ -n "$p" ] && ln -sf "$p" "$NOJQ/$b"
+done
+: > "$GR/gate.log"
+printf '%s' "$EDIT" | env PATH="$NOJQ" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=T-chief "$GATE_ON" "HIMMEL_WORKER_RESTORE_DIR=$GR" "$(command -v bash)" "$HOOK" >/dev/null 2>&1
+rc=$?
+if [ "$rc" = 0 ]; then ok "a PATH without jq passes"; else bad "a PATH without jq: rc=$rc"; fi
+if [ "$(lines_of "$GR/gate.log")" = 1 ]; then ok "... and appends one line to gate.log"; else bad "... gate.log: $(cat "$GR/gate.log")"; fi
+cp "$T/gate-open.jsonl" "$TR"; printf '%s' '{"type":"user","message":{"content":[{"type":"tool_res' >> "$TR"
+: > "$GR/gate.log"
+check_g "a half-written last row is skipped: the gate stays open" allow "$EDIT"
+if [ "$(lines_of "$GR/gate.log")" = 0 ]; then ok "... and is not logged as unreadable"; else bad "... gate.log: $(cat "$GR/gate.log")"; fi
+
+echo "-- never gated --"
+cp "$T/gate-hook-only.jsonl" "$TR"
+check_off "with the gate flag unset, nothing is gated (control)" allow "$EDIT" "HIMMEL_WORKER_RESTORE_DIR=$GR"
+ungated_out="$(printf '%s' "$EDIT" | WORKER_SESSION_MODE='' run_worker "HIMMEL_WORKER_RESTORE_DIR=$GR" bash "$HOOK" 2>&1)"
+if [ -z "$ungated_out" ]; then ok "an ungated mode-none worker gets no output (control)"; else bad "an ungated mode-none worker printed: $ungated_out"; fi
+check_g "a subagent call (agent_id) is not gated (control)" allow "$(jq -cn --arg t "$TR" '{tool_name:"Edit",tool_input:{file_path:"x"},transcript_path:$t,agent_id:"sub-1"}')"
+check_g "a PreCompact event is not gated (control)" allow "$(pc_call)"
+check_g "the bypass WORKER_RESTORE_GATE_OK=1 passes (control)" allow "$EDIT" WORKER_RESTORE_GATE_OK=1
+check_g "WORKER_RESTORE_GATE_OK=0 keeps the gate on" block "$EDIT" WORKER_RESTORE_GATE_OK=0
+check_g "a per-call WORKER_RESTORE_GATE_OK=1 prefix is command text: denied" block "$(bash_call 'WORKER_RESTORE_GATE_OK=1 ls')"
+gsession
+check_g "a session that never compacted is not gated" allow "$EDIT"
+
+echo "-- the gate's time per call --"
+if [ -z "${EPOCHREALTIME:-}" ]; then
+    echo "  WARN the gate timing row is skipped: no EPOCHREALTIME (bash 3.2)"
+else
+    GATE_BUDGET_MS=300
+    [ "$(uname -s)" = Darwin ] && GATE_BUDGET_MS=900 # prim-ok: Darwin timing budget
+    BIG="$T/big.jsonl"
+    filler_a="$(jq -c '.message.content[0].input.command = "ls -la scripts/handover" | .message.content[0].id = "toolu_fill"' <<'ROW'
+{"type":"assistant","isSidechain":false,"message":{"role":"assistant","content":[{"type":"tool_use","id":"x","name":"Bash","input":{"command":"x"}}]}}
+ROW
+)"
+    filler_u="$(jq -cn --arg c "$(awk 'BEGIN { for (i = 0; i < 70; i++) printf "line %d of a tool result that a worker read while it worked on its ticket\\n", i }')" \
+        '{type:"user",isSidechain:false,message:{role:"user",content:[{type:"tool_result",tool_use_id:"toolu_fill",content:$c}]},toolUseResult:{stdout:$c}}')"
+    session "load $GDOC and continue"; cp "$TR" "$BIG"
+    {
+        awk -v a="$filler_a" -v u="$filler_u" -v n=53900000 'BEGIN { s = 0; while (s < n) { print a; print u; s += length(a) + length(u) + 2 } }'
+        grow compact-boundary; grow compact-summary
+    } >> "$BIG"
+    mv "$BIG" "$TR"; GR="$GBASE/W1"
+    ghook "$T/gate-hdr-w1"; gread "$GCOPY" toolu_gate_c1; gread "$GPACK" toolu_gate_p1
+    awk -v a="$filler_a" -v u="$filler_u" -v n=5200000 'BEGIN { s = 0; while (s < n) { print a; print u; s += length(a) + length(u) + 2 } }' >> "$TR"
+    echo "  the synthetic transcript: $(wc -c < "$TR" | tr -d ' ') bytes"
+    t0=${EPOCHREALTIME/./}
+    printf '%s' "$EDIT" | run_worker "$GATE_ON" "HIMMEL_WORKER_RESTORE_DIR=$GR" bash "$HOOK" >/dev/null 2>&1
+    rc=$?
+    ms=$(( (${EPOCHREALTIME/./} - t0) / 1000 ))
+    echo "  the gate's call on it: ${ms} ms (budget ${GATE_BUDGET_MS} ms)"
+    if [ "$rc" = 0 ] && [ "$ms" -lt "$GATE_BUDGET_MS" ]; then ok "the gate opens on a transcript the size of the largest stored one within ${GATE_BUDGET_MS} ms"
+    else bad "the gate on the largest-size transcript: rc=$rc in ${ms} ms (budget ${GATE_BUDGET_MS} ms)"; fi
+fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

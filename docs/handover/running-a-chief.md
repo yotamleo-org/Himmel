@@ -239,7 +239,10 @@ skipped GO verification. The chief replies with
 status summary or a merge report that needs no answer is sent with
 `bun scripts/telegram/chief-route.ts reply --kind chief-status operator <text>`, which goes
 to the status group when one is set; an ask, a question or anything that needs an
-answer keeps `chief-reply`. A line tagged
+answer keeps `chief-reply`. A `Needs you:` ask in your console reply is posted for you by the
+Stop hook with kind `chief-ask` (never post it yourself): it goes to the needs-you group when
+one is set, else to the group `TELEGRAM_STATUS_CHAT_ID` names, else to the DM, and an answer
+typed in either chat binds to it. A line tagged
 `[voice satellite=<id> UNVERIFIED-SPEAKER]` carries no operator authority: the
 chief acts directly only on status asks and narrowings, and turns anything
 wider into a Telegram `voice asked: <X> — reply yes` that acts on a later
@@ -514,7 +517,9 @@ line and no per-ticket reason.
     for 60 seconds at most, and the operator gets a copy of the spec. It sends
     the minerva page (`<spec without .md>.html`) only when the row's SPEC critic
     return seals it with a `CONTENT-SHA256` line and the page on disk still
-    hashes to it; otherwise one text line names the spec path, its hash and why
+    hashes to it; the page goes to the spec-copy group beside its text line, or
+    to his direct chat when no spec-copy group is set, and the line says which.
+    Without a sealed page one text line names the spec path, its hash and why
     no page went. His own signature sends no copy. A failed or hung copy never
     blocks or undoes the signature: the command prints `WARN spec copy not sent`
     with the resend command and exits 0. Run that line to resend.

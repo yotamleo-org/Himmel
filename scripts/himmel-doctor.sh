@@ -1703,20 +1703,20 @@ check_c25() {
     # watcher whose cmdline no longer names the scratchpad but which still
     # RUNS from one is caught too. (macOS exposes no cheap
     # per-process cwd; the cmdline scan is the whole story there.) Skipped
-    # under the shim so fixtures stay host-independent.
-    if [ -z "${DOCTOR_ORPHAN_SCAN_SHIM:-}" ] && [ -r /proc/self/cwd ]; then
-        local c25_dir c25_p c25_link c25_pp
-        for c25_dir in /proc/[0-9]*; do
-            [ -d "$c25_dir" ] || continue
-            c25_p="${c25_dir#/proc/}"
-            c25_link="$(readlink "$c25_dir/cwd" 2>/dev/null)" || continue
-            [ -n "$c25_link" ] || continue
-            printf '%s\n' "$c25_link" | grep -Eiq "$c25_pattern" || continue
+    # under the shim unless HIMMEL_DOCTOR_PROC names a fixture proc root.
+    local c25_proc="${HIMMEL_DOCTOR_PROC:-/proc}"
+    if { [ -z "${DOCTOR_ORPHAN_SCAN_SHIM:-}" ] || [ -n "${HIMMEL_DOCTOR_PROC:-}" ]; } && [ -r "$c25_proc/self/cwd" ]; then
+        local c25_hits c25_ent c25_p c25_link c25_pp
+        c25_hits="$({ find "$c25_proc" -mindepth 2 -maxdepth 2 -type l -name cwd -printf '%P|%l\n' 2>/dev/null | LC_ALL=C sort | grep -Ei "$c25_pattern"; } || true)"  # gnu-ok: this add-on is gated on a readable procfs, which is Linux
+        while IFS= read -r c25_ent; do
+            case "$c25_ent" in [0-9]*/cwd\|*) ;; *) continue ;; esac
+            c25_p="${c25_ent%%/cwd|*}"
+            c25_link="${c25_ent#*/cwd|}"
             c25_pp="$(printf '%s\n' "$scan" | awk -F'|' -v p="$c25_p" '$1==p {print $2; exit}')"
             case "$c25_pp" in ''|*[!0-9]*) continue ;; esac
             scan="$c25_p|$c25_pp|(cwd) $c25_link
 $scan"
-        done
+        done <<< "$c25_hits"
     fi
     local live_pids="" cands=""
     live_pids="$(printf '%s\n' "$scan" | awk -F'|' '{print $1}')"
@@ -1984,10 +1984,12 @@ _c29_table() {
     for d in "$c29_proc"/[0-9]*; do
         [ -r "$d/comm" ] || continue
         pid="${d##*/}"
-        comm="$(cat "$d/comm" 2>/dev/null)" || continue
+        comm=""
+        IFS= read -r comm < "$d/comm" 2>/dev/null || [ -n "$comm" ] || continue
         ppid=0
         if [ -r "$d/stat" ]; then
-            stat="$(cat "$d/stat" 2>/dev/null)"
+            stat=""
+            IFS= read -r -d '' stat < "$d/stat" 2>/dev/null
             read -r _ ppid _ <<< "${stat##*) }"
         fi
         printf '%s %s %s\n' "$pid" "${ppid:-0}" "$comm"
@@ -5338,6 +5340,15 @@ check_c60_hermes_origin() {
     esac
 }
 
+_hermes_gateway_tail() {
+    local en ac
+    en="$(systemctl --user is-enabled hermes-gateway.service 2>/dev/null)" || true
+    ac="$(systemctl --user is-active hermes-gateway.service 2>/dev/null)" || true
+    case "$en" in enabled*) printf ', then systemctl --user restart hermes-gateway.service'; return ;; esac
+    case "$ac" in active|activating) printf ', then systemctl --user restart hermes-gateway.service'; return ;; esac
+    printf '; the gateway is not enabled or running: ask the operator before starting it'
+}
+
 # --- C66-hermes-cron-hooks: scheduled jobs run without the profile's hooks ---
 # Under a managed systemd gateway each cron job runs in its own
 # `python -m cron.scheduler --external-worker-file` process. Before upstream
@@ -5346,7 +5357,7 @@ check_c60_hermes_origin() {
 # while `hermes hooks doctor` reported them healthy. Read-only: scans the
 # worker function in cron/scheduler.py, ignoring comment lines.
 check_c66_hermes_cron_hooks() {
-    local co="${DOCTOR_HERMES_CHECKOUT:-}" f body gw_pid gw_age gw_start mtime
+    local co="${DOCTOR_HERMES_CHECKOUT:-}" f body gw_pid gw_age gw_start mtime gw_tail
     if [ -z "$co" ]; then
         if [ -n "${HERMES_HOME:-}" ]; then co="$HERMES_HOME/hermes-agent"
         else co="${HOME:-}/.hermes/hermes-agent"
@@ -5374,14 +5385,15 @@ check_c66_hermes_cron_hooks() {
         fi
         mtime="$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null)" || mtime=""
         if [ -n "$gw_start" ] && [ -n "$mtime" ] && [ "$gw_start" -lt "$mtime" ]; then
+            gw_tail="$(_hermes_gateway_tail)"; gw_tail="${gw_tail#, then }"; gw_tail="${gw_tail#; }"
             emit WARN C66-hermes-cron-hooks "hermes cron worker source is fenced, but the running gateway started before $f last changed — it may still run the old, unfenced code" \
-                "systemctl --user restart hermes-gateway.service"
+                "$gw_tail"
         else
             emit OK C66-hermes-cron-hooks "hermes external cron worker registers the profile's config hooks"
         fi
     else
         emit FAIL C66-hermes-cron-hooks "hermes external cron worker at $f never registers the profile's config hooks — scheduled jobs run with no pre_tool_call guard" \
-            "hermes update (upstream 946eafdf2fe adds the registration), then systemctl --user restart hermes-gateway.service"
+            "hermes update (upstream 946eafdf2fe adds the registration)$(_hermes_gateway_tail)"
     fi
 }
 
@@ -5427,7 +5439,7 @@ check_c67_hermes_fail_open() {
     done
     if [ -n "$open" ]; then
         emit WARN C67-hermes-fail-open "parity_guard hook registered fail-open in:$open — a crashed or missing guard lets the tool call through" \
-            "re-run bash $REPO_ROOT/scripts/hermes/install-himmel-profile.sh (writes fail_closed: true), then systemctl --user restart hermes-gateway.service"
+            "re-run bash $REPO_ROOT/scripts/hermes/install-himmel-profile.sh (writes fail_closed: true)$(_hermes_gateway_tail)"
     else
         emit OK C67-hermes-fail-open "every hermes parity_guard hook fails closed (or none is wired)"
     fi

@@ -78,7 +78,7 @@ SPEC_JSON="$(jq -n --arg a "$ADAPTER" '{
         ],
         "PostToolUse": [
             {
-                "matcher": "run_command",
+                "matcher": "*",
                 "hooks": [
                     {"type": "command", "command": ("exec bash \u0027" + $a + "\u0027 --event PostToolUse"), "timeout": 30}
                 ]
