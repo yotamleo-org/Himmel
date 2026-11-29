@@ -3418,6 +3418,10 @@ _restart_wait() {
     [ "$rc" -ne 2 ] || return 0
     [ "$rc" -ne 3 ] || _restart_end_deadline
     _restart_pre_retry
+    rc=0
+    _restart_check_pr_repo || rc=$?
+    [ "$rc" -ne 2 ] || return 0
+    [ "$rc" -ne 3 ] || _restart_end_deadline
     _restart_retry
     return 0
 }

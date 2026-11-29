@@ -18,7 +18,7 @@ KP=HIMMEL
 # retained; this is the startup defense-in-depth + the CR_MERGE_GATE_OK scrub
 # for the day a sourced lib reads it.)
 unset ARMAUTOMERGE CR_MERGE_GATE_OK
-unset STUB_LAND_FROM STUB_LAND_TO STUB_LAND_ON_CHECKS MOG_NOGO MOG_NOGO_LATE nogo_scope
+unset STUB_LAND_FROM STUB_LAND_TO STUB_LAND_ON_CHECKS STUB_ON_CHECKS_CMD STUB_RESTART_TITLE_AFTER STUB_RESTART_TITLE_LATE MOG_NOGO MOG_NOGO_LATE nogo_scope
 # A chief-spawned worker's shell carries HIMMEL_CONSOLE_LEG=1, which
 # arms the chief-GO gate — ambient, it would refuse every merge case below.
 # Its own line: RC-2 below mutates the line above by exact match.
@@ -469,8 +469,11 @@ case "$verb" in
             title,state,headRefOid,baseRefName)
                 echo "GH_READ_TIMEOUT=${GH_READ_TIMEOUT:-unset} pr-view-restart" >> "$GH_LOG"
                 [ "${STUB_RESTART_FAIL:-0}" = "1" ] && { echo "gh: restart query failed" >&2; exit 1; }
+                restart_title="${STUB_RESTART_TITLE-${STUB_PR_TITLE-fix(x): HIMMEL-1 stub title}}"
+                restart_reads=$(grep -c ' pr-view-restart$' "$GH_LOG" 2>/dev/null || true)
+                if [ -n "${STUB_RESTART_TITLE_AFTER:-}" ] && [ "${restart_reads:-0}" -gt "$STUB_RESTART_TITLE_AFTER" ]; then restart_title="${STUB_RESTART_TITLE_LATE:-late title}"; fi
                 printf '%s\t%s\t%s\t%s' "${STUB_RESTART_STATE:-OPEN}" "${STUB_RESTART_HEAD:-${STUB_SHA-abc123def456}}" \
-                    "${STUB_RESTART_BASE:-${STUB_BASE-main}}" "${STUB_RESTART_TITLE-${STUB_PR_TITLE-fix(x): HIMMEL-1 stub title}}" ;;
+                    "${STUB_RESTART_BASE:-${STUB_BASE-main}}" "$restart_title" ;;
             body)
                 if [ -n "${STUB_RESTART_BODY+x}" ] && grep -q '^pr checks ' "$GH_LOG" 2>/dev/null; then
                     printf '%s' "$STUB_RESTART_BODY"

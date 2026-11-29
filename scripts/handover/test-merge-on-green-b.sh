@@ -904,6 +904,10 @@ STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 STUB_RESTART_HEAD="$rest
 assert_gh_count 1 '^pr merge ' "11523-restart-head-moved-no-poll: one merge call"
 assert_restart_row pr-changed "11523-restart-head-moved-no-poll"
 
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 STUB_RESTART_TITLE_AFTER=1 STUB_RESTART_TITLE_LATE="$restart_other_title" restart_run 14 "11523-restart-title-after-pre-retry: a title changed during the pre-retry steps never gets a second merge call"
+assert_gh_count 1 '^pr merge ' "11523-restart-title-after-pre-retry: one merge call"
+assert_restart_row pr-changed "11523-restart-title-after-pre-retry"
+
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 STUB_PRIVATE_RESTART=false restart_run 12 "11523-restart-repo-public-no-poll: the check before the retry sees a public repo"
 assert_gh_count 1 '^pr merge ' "11523-restart-repo-public-no-poll: one merge call"
 assert_restart_row repo-changed "11523-restart-repo-public-no-poll"
@@ -2025,7 +2029,7 @@ bp_setup() {
     [ "${MOG_BUMP_SIB:-$BP_BASE_VER}" = "$BP_BASE_VER" ] || [ "${MOG_BUMP_SIBCUT:-1}" = 0 ] || printf '1.0.1\n' > "$a/VERSION"
     $g -C "$a" add marketplace VERSION && $g -C "$a" commit -qm sibling && $g -C "$a" push -q origin HEAD:main || return 1
     if [ "${MOG_BUMP_LATE:-0}" = 1 ]; then
-        $g -C "$a" checkout -q -b late "$b0" || return 1
+        $g -C "$a" checkout -q -b late || return 1
         printf 'late\n' > "$a/marketplace/plugins/himmel-ops/c.txt"
         jq --arg v "$BP_V1" '.version=$v' "$a/$BP_MAN" > "$a/m.tmp" && mv "$a/m.tmp" "$a/$BP_MAN" || return 1
         printf '1.0.1\n' > "$a/VERSION"
@@ -2065,13 +2069,15 @@ bp_late_dir=$(mktemp -d -t mog-bp-late.XXXXXX) || { echo "FAIL: mktemp -d failed
 cat > "$bp_late_dir/hook.sh" <<'BPLATE'
 #!/usr/bin/env bash
 cd "$1" || exit 1
-git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null push -q -f origin late:main
+git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null push -q origin late:main
 BPLATE
 STUB_PR_TITLE='fix(x): [HIMMEL-1] restart' STUB_ON_CHECKS_CMD="$bp_late_dir/hook.sh" STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 \
     MOG_BUMP_LATE=1 MOG_BUMP_REL=1 MOG_BUMP_PR="$BP_V1" \
     bp_run 23 "11523-restart-bump-recheck: a sibling plugin cut landing during the restart wait refuses the retry → exit 23"
 assert_audit_has "11523-restart-bump-recheck: the first gate run passed" "PLUGIN-BUMP ok"
 assert_audit_has "11523-restart-bump-recheck: the retry's gate run refused" "REFUSED reason=plugin-bump"
+assert_audit_has "11523-restart-bump-recheck: the checker refused on the new base tip" "phase=check rc="
+assert_err_has "11523-restart-bump-recheck: stderr names the plugin" "himmel-ops"
 assert_audit_lacks "11523-restart-bump-recheck: no retry" "MERGE-RETRY"
 assert_gh_count 1 '^pr merge ' "11523-restart-bump-recheck: one merge call"
 assert_restart_row plugin-bump-refused "11523-restart-bump-recheck"
