@@ -170,6 +170,18 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   generator refuses the key. The generator pins each named record by its sha256 in the judge's
   `write-verdict.sh` line (`--supersedes <qid>/<name>:<sha256>`); never hash or type that line by
   hand. Rules: `docs/internals/validation-gates.md` ("A judge GO over a NO-GO at the same head").
+- **A worker's `JUDGE-REQUEST <pr> <head>` is prepared in ONE call**:
+  `bash scripts/handover/chief-kit/judge-request-prep.sh <pr> <head> --chief <your session>`
+  reads the worker's request bullet from the worker documents your fleet manifests name, checks
+  the PR is still at `<head>`, writes the spec (first free qid `j<pr><letter>`, ticket from the PR
+  title), runs `gen-judge-brief.py --dispatch-json` (which classifies the delta) and prints one
+  block: `class:` (`first`, `trust` or `finding`), `brief:` (the judge's prompt as a file) and
+  `agent-input:` (the Agent object). Pass the `agent-input` object unchanged as the Agent call;
+  do not run `delta-class.sh` or the generator first. A moved head, a PR with no request, a title
+  with no ticket key or a delta that classifies `none` exits non-zero with ONE reason line (for
+  `none` the generator's line names the `--delta-noop` write to run); fix that, never hand-build
+  the spec around it. It reads no judge-desk file and writes none, so the desk's shadow record is
+  not touched. The generator paragraph below is what it runs.
 - **Dispatch an in-process judge from the generator's object, never by hand**:
   `python3 scripts/handover/chief-kit/gen-judge-brief.py <spec.json> --chief <you> --dispatch-json`
   prints ONE Agent input object (`description`, `subagent_type: "judge-ro"`, `model`, `prompt`,
