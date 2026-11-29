@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# scripts/t3/test-waiting-threads.sh - the waiting-threads.sh helper: selection, manifest watch, gate, siblings, retire.
-# Every row reads a fixture list or a raw CLI stub; no row reads the real T3.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 WT="$HERE/waiting-threads.sh"
