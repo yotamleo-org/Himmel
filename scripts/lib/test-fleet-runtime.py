@@ -2562,12 +2562,6 @@ exit 1''')
     def test_begin_is_refused_beside_a_live_row_a_workers_sibling_holds(self):
         self.refused_beside_old_sibling('workers')
 
-    def test_begin_is_refused_beside_a_live_row_a_legs_sibling_holds(self):
-        self.refused_beside_old_sibling('legs')
-
-    def test_begin_is_refused_beside_a_live_legs_row_when_the_sibling_also_has_an_empty_workers(self):
-        self.refused_beside_old_sibling('legs', empty='workers')
-
     def test_begin_is_refused_beside_a_live_workers_row_when_the_sibling_also_has_an_empty_legs(self):
         self.refused_beside_old_sibling('workers', empty='legs')
 

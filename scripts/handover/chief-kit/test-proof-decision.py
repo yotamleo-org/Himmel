@@ -942,7 +942,7 @@ class ChiefDecision(unittest.TestCase):
         classify.chmod(0o755)
         leg = nd / f'{KP}-399-N1-live.md'
         leg.write_text('> **Writes:** none named\n# live\n')
-        (nd / 'fleet.json').write_text(json.dumps({'schema': 1, 'legs': [{'doc': str(leg), 'label': 'N1'}]}))
+        (nd / 'fleet.json').write_text(json.dumps({'schema': 1, 'workers': [{'doc': str(leg), 'label': 'N1'}]}))
         (Path(env['TICKET_STATUS_STATE_DIR']) / 'workers').mkdir(exist_ok=True)
         run_env = {**os.environ, **env, 'HANDOVER_DIR': str(nd / 'h'), 'HIMMEL_ADMISSIONS_LEDGER': str(nd / 'ledger.jsonl'),
                    'NEXT_DISPATCH_GIT_DIR': str(nd / 'git'), 'NEXT_DISPATCH_MAIN_REF': 'main', 'NEXT_DISPATCH_MIRROR': str(mirror),
@@ -1178,7 +1178,7 @@ class ChiefDecision(unittest.TestCase):
         self.assertEqual(self.open_ids(), set(steps))
 
     def test_a_step_of_the_same_ticket_under_a_lower_case_key_blocks(self):
-        step = self.add_row('Implement the missing accepted case', key='acme-9848')
+        step = self.add_row('Implement the missing accepted case', key=f'{KP.lower()}-9848')
         r = self.decide('--check')
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn(step + ' (worker: Implement the missing accepted case)', r.stderr)
@@ -1320,7 +1320,7 @@ class ChiefDecision(unittest.TestCase):
 
     def test_the_status_log_row_key_is_compared_in_any_case_and_a_slow_helper_is_could_not_read(self):
         env = self.world()
-        self.merge(77, key='acme-9848')
+        self.merge(77, key=f'{KP.lower()}-9848')
         self.body(77, self.CODE)
         r = self.decide('--check', env=env)
         self.assertNotEqual(r.returncode, 0, r.stdout)
