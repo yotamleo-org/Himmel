@@ -82,15 +82,15 @@ run "$r"
 if [ "$RC" -eq 1 ]; then pass "uv tool install <name> -> exit 1"; else fail "uv tool install <name> -> rc=$RC: $OUT"; fi
 
 echo "== 6b. PyPI install with a flag, a quoted name, a range pin =="
-for line in "pip install -U skillspector" "python -m pip install --upgrade 'skillspector'" "uv pip install \"skillspector\"" "skillspector>=2.13" "pip install --index-url https://pypi.org/simple skillspector" "pip install skillspector; pip install \"skillspector @ git+https://github.com/NVIDIA/skillspector.git@d501c0d5\""; do
+for line in "pip install -U skillspector" "python -m pip install --upgrade 'skillspector'" "uv pip install \"skillspector\"" "skillspector>=2.13" "pip install --index-url https://pypi.org/simple skillspector" "pip install skillspector; pip install \"skillspector @ git+https://github.com/NVIDIA/skillspector.git@d501c0d5\"" "skillspector@git+https://github.com/NVIDIA/skillspector.git@d501c0d5;pip install skillspector"; do
     r="$(mkrepo "v6b-$PASS-$FAIL")"
     put "$r" docs/f.md "$line"
     run "$r"
     if [ "$RC" -eq 1 ]; then pass "refused: $line"; else fail "not refused: $line (rc=$RC)"; fi
 done
 
-echo "== 6c. a longer package name, and a direct reference to GitHub, are not hits =="
-for line in "pip install skillspector-extras" "my-skillspector==1.0" "see pypi.org/project/skillspector-extras" "pip install \"skillspector @ git+https://github.com/NVIDIA/skillspector.git@d501c0d5035c2ed6385740a384d942bb05651fda\""; do
+echo "== 6c. a longer or prefixed package name is not a hit =="
+for line in "pip install skillspector-extras" "my-skillspector==1.0" "see pypi.org/project/skillspector-extras"; do
     r="$(mkrepo "v6c-$PASS-$FAIL")"
     put "$r" docs/g.md "$line"
     run "$r"

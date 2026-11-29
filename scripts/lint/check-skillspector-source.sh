@@ -11,10 +11,12 @@
 # Refused (case-insensitive): `pip install skillspector` (also `pip3`, `uv pip`,
 # `uv tool`, flags before the name, a quoted name), a version pin of the name
 # (`==`, `>=`, `<=`, `~=`, `!=`), `pypi.org/project/skillspector`. A longer name
-# that merely starts or ends with it is not a hit, and a direct reference
-# (`skillspector @ git+https://...`) is not a hit. The lint refuses the PyPI
-# name only; it does not check a git URL or rev. This script and its test carry those
-# strings as fixtures and are the only exempt files.
+# that merely starts or ends with it is not a hit. The lint refuses the PyPI
+# name only; it does not check a git URL or rev, and the `uv tool install
+# git+...` form above is the one install form it never matches (a direct
+# reference `skillspector @ git+...` is refused: write the uv form). This
+# script and its test carry those strings as fixtures and are the only exempt
+# files.
 #
 # Usage: check-skillspector-source.sh [repo-root]   (default: this checkout)
 # Exit: 0 clean · 1 findings (path:line:match) · 2 cannot evaluate
@@ -33,23 +35,9 @@ INSTALL="(pip3?|uv[[:space:]]+tool|uv[[:space:]]+pip)[[:space:]]+install${FLAGS}
 PIN="${LEAD}skillspector[[:space:]]*(==|>=|<=|~=|!=)"
 URL="pypi\\.org/project/skillspector([^A-Za-z0-9._-]|\$)"
 PATTERN="$INSTALL|$PIN|$URL"
-DIRECT_REF="skillspector[\"']?[[:space:]]*@[[:space:]]*git\\+"
 
 rc=0
 out="$(git -C "$ROOT" grep -nIiE "$PATTERN" -- . ':!scripts/lint/check-skillspector-source.sh' ':!scripts/lint/test-check-skillspector-source.sh')" || rc=$?
-if [ "$rc" -eq 0 ]; then
-    kept=""
-    while IFS= read -r line; do
-        rest="$(printf '%s\n' "$line" | tr '[:upper:]' '[:lower:]' | sed -E "s/${DIRECT_REF}[^[:space:]\"']*//")"
-        if printf '%s\n' "$rest" | grep -qE "$PATTERN"; then
-            kept="${kept}${line}"$'\n'
-        fi
-    done <<EOF
-$out
-EOF
-    out="${kept%$'\n'}"
-    [ -n "$out" ] || rc=1
-fi
 case "$rc" in
     0)
         printf '%s\n' "$out"
