@@ -3311,6 +3311,8 @@ print('same' if not bad else 'differs: ' + ','.join(bad))
 PYEOF
 node "$HERE/chain-state.mjs" --json --registry "$FX9/synthetic/registry.json" --mirror "$FX9/mirror/HIMMEL" --state "$H9/s1" --now 2026-11-09T12:00:00Z > "$H9/j.json" 2>/dev/null
 has "9722 H5: --holds gives the same hold entries as --json for the registry's keys" "$(python3 -I "$P9/h5.py" "$H9/j.json" "$(hq "$K8020,$K9475" "$FX9/mirror/HIMMEL" "$H9/s1")" "$K8020,$K9475")" "same"
+many9="$(seq -f 'HIMMEL-%g' 1 8000 | paste -sd, -)"
+has "9722 H7: a --holds answer past the 64 KiB pipe buffer arrives whole through a pipe" "$(node "$HERE/chain-state.mjs" --holds "$many9" --mirror "$FX9/mirror/HIMMEL" --state "$H9/s1" --now 2026-11-09T12:00:00Z | python3 -I -c 'import json,sys; b=sys.stdin.read(); d=json.loads(b); print("whole %d keys %d bytes" % (len(d), len(b)))' 2>&1)" "whole 8000 keys"
 
 export STUB9_CORE=NOT-CORE
 g9 r1 "$(w9 N7001 9662 "$CFG")"

@@ -254,7 +254,8 @@ if (opt.holds !== null) {
         out[key] = linksAt(key, now).filter(l => l.source !== 'jira').map(l => ({ on: l.on, until: l.until, reason: l.reason,
             owner: l.owner, clears: l.clears, status: l.status, added: l.added }));
     }
-    writeSync(1, `${JSON.stringify(out)}\n`);
+    const buf = Buffer.from(`${JSON.stringify(out)}\n`);
+    for (let off = 0; off < buf.length;) off += writeSync(1, buf, off);
     process.exit(0);
 }
 
