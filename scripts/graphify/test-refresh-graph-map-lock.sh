@@ -330,8 +330,8 @@ if [ "$1" = "--version" ]; then echo "graphify 0.0.0"; exit 0; fi
 if [ "$1" = "cluster-only" ]; then exit 0; fi
 mkdir -p "$1/graphify-out/cache"
 printf '{}' > "$1/graphify-out/cache/t3c-chunk.json"
-echo "[graphify extract] chunk 1/2 done" >&2
 : > "$T3C_CAPPED"
+echo "[graphify extract] chunk 1/2 done" >&2
 sleep 5
 echo "[graphify extract] chunk 2/2 done" >&2
 exit 0
@@ -344,15 +344,15 @@ date -u +%s > "$T3C/graphify-out/.promote.lock/acquired"
 printf '%s\n' "$T3C_PID-321" > "$T3C/graphify-out/.promote.lock/owner"
 export T3C_CAPPED="$WS/t3c-capped"
 t3c_release_helper() {
-  local ready_file="$1" lock_dir="$2" max_seconds="$3" hold_seconds="${4:-4}"
-  local deadline=$((SECONDS + max_seconds))
-  until [ -e "$ready_file" ]; do
-    [ "$SECONDS" -lt "$deadline" ] || return 1
-    sleep 0.1
+  local tries=0
+  until [ -e "$1" ]; do
+    tries=$((tries + 1))
+    [ "$tries" -le "$3" ] || return 1
+    sleep 0.2
   done
-  sleep "$hold_seconds"; rm -rf "$lock_dir"
+  sleep 4; rm -rf "$2"
 }
-t3c_release_helper "$T3C_CAPPED" "$T3C/graphify-out/.promote.lock" 120 & T3C_HELPER=$!
+t3c_release_helper "$T3C_CAPPED" "$T3C/graphify-out/.promote.lock" 150 & T3C_HELPER=$!
 out_c=$( GRAPHIFY_MAP_BIN="$CBIN/graphify" PATH="$CBIN:$PATH" GRAPHIFY_MAX_CHUNKS_PER_RUN=1 \
   GRAPHIFY_PROMOTE_LOCK_TIMEOUT_SECONDS=1 GRAPHIFY_PROMOTE_LOCK_LIVE_WAIT_SECONDS=60 \
   bash "$SCRIPT" --name t3c --corpus-root "$T3C" --backend claude \
@@ -406,26 +406,26 @@ out_j=$( env -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_MAP_BIN="$T3J/bin/graphify" PA
   || fail "T3j preflight saw '$(sort -u "$T3J/preflight.log" 2>/dev/null)', graphify saw '$(sort -u "$T3J/graphify.log" 2>/dev/null)' (rc $rc_j): $out_j"
 
 echo "T3e: the T3c helper gives up when the capped file never appears"
-t3c_release_helper "$WS/t3e-never-written" "$WS/t3e-lock" 1 & T3E_PID=$!
+t3c_release_helper "$WS/t3e-never-written" "$WS/t3e-lock" 5 & T3E_PID=$!
 i=0
 while kill -0 "$T3E_PID" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
 if kill -0 "$T3E_PID" 2>/dev/null; then
   kill "$T3E_PID" 2>/dev/null; wait "$T3E_PID" 2>/dev/null
-  fail "T3e the helper is still alive 5s after its 1 s bound -- unbounded wait"
+  fail "T3e the helper is still alive 5s after its 5-try bound (1s) -- unbounded wait"
 else
   wait "$T3E_PID"; rc_e3=$?
   [ "$rc_e3" -ne 0 ] && pass "T3e the helper exited on its own and reported failure (rc $rc_e3)" \
     || fail "T3e the helper exited 0 although the capped file never appeared"
 fi
 
-echo "T3k: the T3c helper waits out a slow stub within its seconds bound and releases the lock"
-T3K_LOCK="$WS/t3k-lock"; mkdir -p "$T3K_LOCK"
-( sleep 2; : > "$WS/t3k-ready" ) & T3K_STUB=$!
-t3c_release_helper "$WS/t3k-ready" "$T3K_LOCK" 5 0; rc_k=$?
-wait "$T3K_STUB"
-{ [ "$rc_k" -eq 0 ] && [ ! -e "$T3K_LOCK" ]; } \
-  && pass "T3k the helper outlasted the slow stub and released the lock" \
-  || fail "T3k the helper should outlast a 2 s late ready file inside a 5 s bound and release the lock (rc $rc_k, lock present: $([ -e "$T3K_LOCK" ] && echo yes || echo no))"
+echo "T3l: the T3c stub writes its ready file before the chunk-done line the monitor kills it on"
+T3L_DIR="$WS/t3l"; mkdir -p "$T3L_DIR"
+T3C_CAPPED="$T3L_DIR/capped" PS4='+TRACE ' bash -x "$CBIN/graphify" "$T3L_DIR" 2>"$T3L_DIR/trace" >/dev/null
+t3l_ready_at=$(grep -n -m1 '^+TRACE :$' "$T3L_DIR/trace" | cut -d: -f1)
+t3l_chunk_at=$(grep -n -m1 '^+TRACE echo .*chunk 1/2 done' "$T3L_DIR/trace" | cut -d: -f1)
+{ [ -n "$t3l_ready_at" ] && [ -n "$t3l_chunk_at" ] && [ "$t3l_ready_at" -lt "$t3l_chunk_at" ]; } \
+  && pass "T3l the stub wrote its ready file before printing chunk 1/2 done" \
+  || fail "T3l the stub must write its ready file before the chunk-done line: the monitor kills it on that line (ready at trace line '$t3l_ready_at', chunk line at '$t3l_chunk_at')"
 
 # --- T3f: GRAPHIFY_PROMOTE_LOCK_LIVE_WAIT_SECONDS=abc is not a number: the
 # script warns and uses the 2700 default instead of feeding it to the wait
