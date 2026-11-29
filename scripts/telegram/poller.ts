@@ -6,6 +6,7 @@ import { homedir, tmpdir } from "node:os";
 import { currentNs, hostNsFile } from "../jira/src/release/fence-ancestry";
 import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, ensureSession, readMeta, writeMeta, sessionDir, readNewLines, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
 import { classify, isTicketKey, type Route } from "./router";
+import { groupChat } from "./routes";
 import { routeToConsole, routeFleetCommand, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, kindChat, copyToAlerts, readRoutes, loadClassTable, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
 import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ReplyChatDeps } from "./reply-chat";
 import { archiveOldContext, capNote, contextBlock, forwardPath, loadProfiles, profileFor, recordTurns, takeForwards, type Profile, type Turn } from "./profiles";
@@ -1089,7 +1090,8 @@ export type SendFn = (chat_id: number, text: string, replyToMessageId?: number, 
 // that cannot be delivered (no sender, missing/oversize file, Bot API refusal) is told to
 // the chat as a text notice (never a silent drop), and the cursor still advances.
 // `expectSha256`: the digest send-file recorded; the sender refuses the file unless the bytes it holds match.
-export type SendDocFn = (chat_id: number, path: string, caption?: string, expectSha256?: string) => Promise<boolean>;
+export type SendDocFn = (chat_id: number, path: string, caption?: string, expectSha256?: string, signCopy?: boolean) => Promise<boolean>;
+export const SIGN_COPY_KIND = "spec-cc";
 export const MAX_DOC_BYTES = 50 * 1024 * 1024;
 
 // Operator decision 700: a spec or plan page reaches the operator only through the chief's
@@ -1225,8 +1227,9 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
             const refusal = tagged ? null : untaggedPageRefusal(out.document_path);
             if (refusal) await send(meta.chat_id, refusal);
             else {
-              // A group chat never receives a file, whatever the session is called (a ticket session can run in a group).
-              const ok = !s.startsWith("group_") && meta.chat_id > 0 && sendDoc ? await sendDoc(meta.chat_id, out.document_path, typeof out.caption === "string" ? out.caption : undefined, tagged ? out.sha256 : undefined) : false;
+              // A group chat never receives a file, whatever the session is called, except a checked sign copy (makeSendDoc names the group).
+              const signCopy = tagged && out.kind === SIGN_COPY_KIND && meta.chat_id < 0 && s === `group_${meta.chat_id}`;
+              const ok = (signCopy || (!s.startsWith("group_") && meta.chat_id > 0)) && sendDoc ? await sendDoc(meta.chat_id, out.document_path, typeof out.caption === "string" ? out.caption : undefined, tagged ? out.sha256 : undefined, signCopy) : false;
               if (!ok) await send(meta.chat_id, `⚠️ couldn't send the file ${basename(out.document_path)} — it may be outside the send folder, missing, over 50 MB, changed since send-file queued it, sent from a group, or refused by Telegram.`);
             }
           } else if (out) {
@@ -2582,17 +2585,19 @@ export function startFlushTimers(d: { root: string; send: SendFn; sendDoc?: Send
 
 // Queue a local file for the chat; flushOutboxes sends it via sendDocument. The line is tagged with
 // `via` and the file's sha256 so flushOutboxes can tell it from a page the bridge queued by hand.
-export async function sendFileViaOutbox(root: string, chat_id: number, document_path: string, caption?: string): Promise<void> {
+export async function sendFileViaOutbox(root: string, chat_id: number, document_path: string, caption?: string, kind?: string): Promise<void> {
   const sha256 = createHash("sha256").update(await readFile(document_path)).digest("hex");
-  await appendOutboxLine(root, chat_id, { document_path, via: SEND_FILE_VIA, sha256, ...(caption ? { caption } : {}) });
+  await appendOutboxLine(root, chat_id, { document_path, via: SEND_FILE_VIA, sha256, ...(kind ? { kind } : {}), ...(caption ? { caption } : {}) });
 }
 
 // The poller-side document sender. The poller reads files outside any tool-permission
 // hook, so it ships only what sits under <bridge root>/outgoing (where send-file copies
 // its files): the real path must be inside that directory's real path, the path itself
 // must not be a symlink, and the file must be regular and within the Bot API's 50 MB.
-export const makeSendDoc = (token: string, root: string, operatorChat: number | null, upload: typeof sendDocument = sendDocument, beforeOpen?: () => Promise<void>): SendDocFn => async (chat, path, caption, expectSha256) => {
-  if (!isAbsolute(path) || operatorChat === null || chat !== operatorChat) return false;   // a file goes to the operator's own chat only
+export const makeSendDoc = (token: string, root: string, operatorChat: number | null, upload: typeof sendDocument = sendDocument, beforeOpen?: () => Promise<void>, specCopyChat?: () => number | null): SendDocFn => async (chat, path, caption, expectSha256, signCopy) => {
+  // A file goes to the operator's own chat; a checked sign copy (decision 1695) may also go to the spec-copy group, never another group.
+  const toSpecGroup = signCopy === true && expectSha256 !== undefined && chat < 0 && chat === (specCopyChat?.() ?? null);
+  if (!isAbsolute(path) || operatorChat === null || (chat !== operatorChat && !toSpecGroup)) return false;
   let bytes: Buffer;
   let name: string;
   try {
@@ -2896,7 +2901,7 @@ export async function main(): Promise<void> {
   const FLUSH_MS = intervalEnvMs(process.env.TELEGRAM_FLUSH_MS, 1000);
   const MONITOR_FLUSH_MS = 3000;
   let monitorCfg: MonitorCfg | null = null;
-  startFlushTimers({ root, send, sendDoc: makeSendDoc(token, root, operatorChat), flushMs: FLUSH_MS, monitorMs: MONITOR_FLUSH_MS, monitor: () => monitorCfg });
+  startFlushTimers({ root, send, sendDoc: makeSendDoc(token, root, operatorChat, undefined, undefined, () => groupChat(readRoutes().chats["spec-copy"], access, "spec-copy").chat), flushMs: FLUSH_MS, monitorMs: MONITOR_FLUSH_MS, monitor: () => monitorCfg });
   startMonitoringCheck({ check: () => checkMonitoring(bridgeEnv), apply: (m) => { monitorCfg = { send: m.send, reason: m.reason, operatorChat }; } });
   // Stale chief-waiter heartbeat alert. chief-wait.sh
   // rewrites consoles/<name>.md.wait on every poll; a gap past

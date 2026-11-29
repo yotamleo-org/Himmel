@@ -236,7 +236,7 @@ async function bindAsk(root: string, msg: { chat_id: number; reply_to_message_id
     const { asks, answered } = await readAskRows(root);
     const here = asks.filter(a => a.chat === msg.chat_id || a.group === msg.chat_id);
     const isOpen = (a: AskRow) => !answered.has(a.id) && (a.console === undefined || consoles.includes(a.console));
-    const replyText = msg.reply_to_text?.replace(/^\(the [a-z][a-z0-9-]* group did not take this\)\s*/, "");
+    const replyText = msg.chat_id > 0 ? msg.reply_to_text?.replace(/^\(the [a-z][a-z0-9-]* group did not take this\)\s*/, "") : msg.reply_to_text;
     const quoted = replyText ? here.filter(a => sameQuote(a.quote, replyText)) : [];
     const pool = msg.reply_to_message_id != null ? (quoted.some(a => answered.has(a.id)) ? [] : quoted.filter(isOpen)) : here.filter(isOpen);
     if (pool.length === 1) {
@@ -2462,6 +2462,10 @@ async function checkReadPage(abs: string): Promise<{ signed: Awaited<ReturnType<
 }
 
 export async function queueFile(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false): Promise<string> {
+  return (await queueFileRouted(root, chat, path, caption, byRequest, sign)).path;
+}
+
+export async function queueFileRouted(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false): Promise<{ path: string; group: RouteGroup | null }> {
   const abs = resolve(path);
   const tooBig = (size: number) => new Error(`file is ${(size / 1048576).toFixed(1)} MB, over the Telegram 50 MB upload limit: ${path}`);
   const st = await stat(abs).catch(() => null);
@@ -2488,9 +2492,10 @@ export async function queueFile(root: string, chat: number, path: string, captio
   else await copyFile(abs, send);
   const size = (await stat(send)).size;
   if (size > MAX_SEND_BYTES) { await rm(dir, { recursive: true, force: true }); throw tooBig(size); }
+  const to = sign ? kindChat("spec-cc", chat, `${path}\n${caption ?? ""}`, { table: await loadClassTable(), access: await loadAccess(), routes: readRoutes() }) : null;
   const { sendFileViaOutbox } = await import("./poller");
-  await sendFileViaOutbox(root, chat, send, caption);
-  return send;
+  await sendFileViaOutbox(root, to?.group ? to.chat : chat, send, caption, sign ? "spec-cc" : undefined);
+  return { path: send, group: to?.group ?? null };
 }
 
 export type MsgClass = "escalate" | "monitor" | "silent";
@@ -2588,6 +2593,18 @@ async function owedDestination(chatId: number, kind: string | undefined, text: s
   catch (e) { console.error(`[chief-route] kind group not resolved, sending to the addressed chat: ${e instanceof Error ? e.message : e}`); return { chat: chatId, briefed: null }; }
 }
 
+async function pinOwedChat(root: string, identity: string, chosen: number, write: boolean): Promise<number> {
+  const path = join(root, "consoles", "owed-routes", sha256(Buffer.from(identity)) + ".json");
+  return withOwedOutboxLock(root, async () => {
+    try {
+      const pinned = JSON.parse(await readFile(path, "utf8")).chat;
+      if (Number.isSafeInteger(pinned) && pinned !== 0) return pinned as number;
+    } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") console.error(`[chief-route] owed route pin unread, using the chosen chat: ${e instanceof Error ? e.message : e}`); }
+    if (write) { await mkdir(dirname(path), { recursive: true }); await atomicWrite(path, JSON.stringify({ chat: chosen })); }
+    return chosen;
+  });
+}
+
 export async function routeReply(root: string, chatId: number, text: string, o: { kind?: string; consoleName?: string; dest: string; owedIdentity?: string; legacyIdentity?: string; receiptOnly?: boolean }): Promise<{ cls: MsgClass; parts: number; requests: string[]; owedChat: number }> {
   const kind = o.kind !== undefined && KIND_RE.test(o.kind) ? o.kind : undefined;
   const owed = Boolean(o.owedIdentity && o.consoleName);
@@ -2596,6 +2613,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
   const routed = owed ? await owedDestination(chatId, kind, text) : { chat: chatId, briefed: null };
   let owedTo = routed.chat;
   if (owedTo !== chatId && await queuedAt(chatId)) owedTo = chatId;
+  if (owed) owedTo = await pinOwedChat(root, o.owedIdentity!, owedTo, !o.receiptOnly);
   const owedBase = async (): Promise<string> => {
     const legacy = sha256(Buffer.from(`${owedTo}\0${o.consoleName}\0${o.legacyIdentity}`));
     const queuedBefore = o.legacyIdentity !== undefined && await stat(join(root, "consoles", "owed-requests", legacy + ".json")).then(() => true, () => false);
@@ -2891,7 +2909,11 @@ if (import.meta.main) {
   } else if (verb === "announce" && args.length === 1) {
     await announceConsole(args[0]);
   } else if (verb === "send-file" && args.length >= 2 && Number.isSafeInteger(Number(args[0])) && Number(args[0]) !== 0) {
-    try { console.log(`queued ${await queueFile(defaultRoot(), Number(args[0]), args[1], args.slice(2).join(" ") || undefined, byRequest, sign)}`); }
+    try {
+      const queued = await queueFileRouted(defaultRoot(), Number(args[0]), args[1], args.slice(2).join(" ") || undefined, byRequest, sign);
+      console.log(`queued ${queued.path}`);
+      if (queued.group) console.log(`sent to the ${queued.group} group`);
+    }
     catch (e) { console.error(`[chief-route] send-file refused: ${e instanceof Error ? e.message : e}`); process.exit(1); }
   } else if (verb === "critic-round-check" && args.length === 2) {
     try { await sealRound(args[0], args[1]); }

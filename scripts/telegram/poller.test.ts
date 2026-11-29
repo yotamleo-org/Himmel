@@ -3888,6 +3888,42 @@ test("a page line with only one of the two send-file fields is refused", async (
   expect(texts.length).toBe(2);
 });
 
+const SPEC_GROUP = -77;
+const groupDocRoot = async (id: number) => {
+  const r = root(); await ensureSession(r, `group_${id}`);
+  await writeMeta(r, `group_${id}`, { chat_id: id, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  mkdirSync(join(r, "outgoing"));
+  return r;
+};
+const groupFlush = async (r: string, specGroup: number | null = SPEC_GROUP) => {
+  const { makeSendDoc } = await import("./poller");
+  const texts: string[] = []; const uploads: { chat: number; body: string }[] = [];
+  const sender = makeSendDoc("123:FAKE", r, 5, (async (_t: string, c: number, src: any) => { uploads.push({ chat: c, body: Buffer.from(src.bytes).toString("utf8") }); return true; }) as any, undefined, () => specGroup);
+  await flushOutboxes(r, async (_c, t) => { texts.push(t); }, sender);
+  return { texts, uploads };
+};
+
+test("HIMMEL-11870 a sign-copy file queued to the spec-copy group is uploaded to that group", async () => {
+  const r = await groupDocRoot(SPEC_GROUP); const page = join(r, "outgoing", "spec.html"); writeFileSync(page, "<html>sign copy</html>");
+  await sendFileViaOutbox(r, SPEC_GROUP, page, "cap", "spec-cc");
+  const { texts, uploads } = await groupFlush(r);
+  expect(uploads).toEqual([{ chat: SPEC_GROUP, body: "<html>sign copy</html>" }]);
+  expect(texts).toEqual([]);
+});
+
+test("HIMMEL-11870 any other file to a group is still refused: an untagged kind, a hand-built line, another group", async () => {
+  const r = await groupDocRoot(SPEC_GROUP); const page = join(r, "outgoing", "spec.html"); writeFileSync(page, "<html>x</html>");
+  await sendFileViaOutbox(r, SPEC_GROUP, page, "cap");
+  await appendLine(join(sessionDir(r, `group_${SPEC_GROUP}`), "outbox.jsonl"), JSON.stringify({ document_path: join(r, "outgoing", "report.txt"), kind: "spec-cc" }));
+  writeFileSync(join(r, "outgoing", "report.txt"), "x");
+  const other = await groupFlush(r, -99);
+  expect(other.uploads).toEqual([]);
+  const r2 = await groupDocRoot(SPEC_GROUP); const page2 = join(r2, "outgoing", "spec.html"); writeFileSync(page2, "x");
+  await sendFileViaOutbox(r2, SPEC_GROUP, page2, undefined, "spec-cc");
+  expect((await groupFlush(r2, null)).uploads).toEqual([]);
+  expect((await groupFlush(r)).uploads).toEqual([]);
+});
+
 
 const MT0 = Date.UTC(2026, 10, 9, 12, 0, 0);
 const MIN = 60_000, HOUR = 3_600_000;

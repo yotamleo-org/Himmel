@@ -9930,3 +9930,73 @@ test("lint seal: a trace lint that cannot run is a NOTE, not a refusal, at the s
   expect(routeRun(["sign-shape", f.spec, "--lint"], shim.env)).toEqual({ code: 0, signal: null, out: "SIGN-SHAPE OK\n", err: note });
   expect(shim.runs()).toBe(2);
 });
+
+const SIGN_GROUP = -1004005;
+const signGroupConfig = tgConfig({ "spec-copy": { id: SIGN_GROUP, state: "out" } });
+const signFile = (r: string) => { const f = join(r, "page.txt"); writeFileSync(f, "sealed page"); return f; };
+
+test("HIMMEL-11870 a sign copy's file and its text line land in the same spec-copy group chat", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await kgSend(r, "spec-cc", "Copy, no action needed");
+  const queued = await queueFile(r, KG_DM, signFile(r), "cap", undefined, true);
+  const rows = chatRows(r, `group_${SIGN_GROUP}`);
+  expect(rows.map((x) => x.text ?? "document")).toEqual(["Copy, no action needed", "document"]);
+  expect(rows[1].document_path).toBe(queued);
+  expect(rows[1]).toMatchObject({ via: "send-file", kind: "spec-cc" });
+  expect(chatRows(r, "__chat__")).toEqual([]);
+}));
+
+test("HIMMEL-11870 with no spec-copy group set the sign copy's file goes to the DM as before", () => kindGroups({}, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "cap", undefined, true);
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+}));
+
+test("HIMMEL-11870 a file that is not a sign copy goes to the chat it was given, even with the spec-copy group set", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "cap");
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+}));
+
+test("HIMMEL-11870 a sign copy whose path or caption names salus never leaves the DM", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "the salus design", undefined, true);
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+}));
+
+const askOnce = (r: string, text = ASK_ONE) => routeReply(r, KG_DM, text, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc k" });
+
+test("HIMMEL-11870 a retry of an owed ask after the needs-you group changed stays in the chat it was queued to", async () => {
+  let r = "";
+  await kindGroups({ conf: KG_BOTH }, async (first) => { r = first; await askOnce(r); });
+  await kindGroups({ conf: `TELEGRAM_ALERTS_CHAT_ID=${KG_ALERTS}\nTELEGRAM_STATUS_CHAT_ID=-1009999\n` }, async () => {
+    const res = await askOnce(r);
+    expect(res.owedChat).toBe(KG_STATUS);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(1);
+    expect(chatRows(r, "group_-1009999")).toHaveLength(0);
+  });
+});
+
+test("HIMMEL-11870 a retry of an owed ask whose title gained a salus marker stays in the chat it was queued to and queues nothing twice", async () => {
+  const mirror = mkdtempSync(join(tmpdir(), "kg-mirror-")); mkdirSync(join(mirror, "HIMMEL"));
+  const ask = "Needs you: approve HIMMEL-9991. Blocks: the cut.";
+  let r = "";
+  await kindGroups({ conf: KG_BOTH, env: { HIMMEL_JIRA_MIRROR: join(mirror, "HIMMEL") } }, async (first) => {
+    r = first; writeFileSync(join(mirror, "HIMMEL", "HIMMEL-9991.md"), '---\nkey: "HIMMEL-9991"\n---\n\n# HIMMEL-9991: Export the bundle\n');
+    await askOnce(r, ask);
+  });
+  writeFileSync(join(mirror, "HIMMEL", "HIMMEL-9991.md"), '---\nkey: "HIMMEL-9991"\n---\n\n# HIMMEL-9991: Salus export: the record bundle\n');
+  await kindGroups({ conf: KG_BOTH, env: { HIMMEL_JIRA_MIRROR: join(mirror, "HIMMEL") } }, async () => {
+    const res = await askOnce(r, ask);
+    expect(res.owedChat).toBe(KG_STATUS);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(1);
+    expect(chatRows(r, "__chat__")).toHaveLength(0);
+  });
+});
+
+test("HIMMEL-11870 a reply quoting the fallback prefix binds only in the DM, never in a group", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+  const f = armInbox(r);
+  await askOnce(r);
+  const quoted = `(the needs-you group did not take this) ${ASK_ONE}`;
+  expect(await answer(r, f, "yes", { reply_to_message_id: 5151, chat_id: KG_STATUS, reply_to_text: quoted })).not.toContain("answers=1");
+  expect(await answer(r, f, "yes", { reply_to_message_id: 5151, chat_id: KG_DM, reply_to_text: quoted })).toContain("answers=1");
+}));
