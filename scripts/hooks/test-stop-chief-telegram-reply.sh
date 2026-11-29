@@ -218,9 +218,9 @@ else
 fi
 
 pad_line="$(jq -cn --arg t "$(printf '%04096d' 0)" '{type:"assistant",message:{role:"assistant",content:[{type:"text",text:$t}]}}')"
-pad() { yes "$pad_line" | head -n "$1" >> "$T"; }
+pad() { yes "$pad_line" | head -n "$1" >> "$T"; }  # read-sink-ok: $1 is a line count and $T a fixture under the suite's own mktemp dir
 new_t r11a; pad 10240; T_SAVE="$T"
-build_r1 r11a_turn; cat "$T" >> "$T_SAVE"; T="$T_SAVE"; r1_tail
+build_r1 r11a_turn; cat "$T" >> "$T_SAVE"; T="$T_SAVE"; r1_tail  # read-sink-ok: $T is a fixture the suite wrote under its own mktemp dir
 mkpayload "$T"; SECONDS=0; run_hook; el=$SECONDS
 expect_block "R11 a 40 MiB transcript with the turn at its end blocks"
 if [ "$el" -le 3 ]; then ok "R11 the 40 MiB block came within 3 s (${el}s)"; else bad "R11 the 40 MiB block took ${el}s"; fi
