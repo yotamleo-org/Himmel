@@ -360,6 +360,8 @@ assert_deny "a research TypeName spelled in another case is refused, not guessed
     "$(make_pre invoke_subagent "$(sub_args flash Research)")"
 assert_deny "a research TypeName with padding is refused, not guessed at" "worktree" \
     "$(make_pre invoke_subagent "$(sub_args flash ' research ')")"
+assert_deny "a research TypeName with a trailing newline is refused (command substitution must not strip it)" "worktree" \
+    "$(make_pre invoke_subagent "$(sub_args flash $'research\n')")"
 assert_deny "invoke_subagent with an empty Model denied" "model" \
     "$(make_pre invoke_subagent "$(sub_args '' research)")"
 assert_deny "invoke_subagent with a blank Model denied" "model" \
