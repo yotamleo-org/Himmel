@@ -776,7 +776,7 @@ restart_head_setup() {
     $g -C "$a" add restart.txt && $g -C "$a" commit -qm restart || return 1
     MOG_SETUP_SHA="$($g -C "$a" rev-parse HEAD)"
 }
-restart_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-restart.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+restart_root=$(mktemp -d -t mog-restart.XXXXXX) || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 cat > "$restart_root/sleeper.sh" <<'RESTART_SLEEPER'
 #!/usr/bin/env bash
 printf '%s\n' "$1" >> "$RESTART_SLEEP_LOG"
