@@ -103,20 +103,20 @@ merge_block_transient() {
 }
 
 _mba_transient_bound() {
-    local marker="$1" line re='^ppid=([0-9]{1,10}) at=([0-9]{1,12})$' rc=1 age
+    local marker="$1" line re='^ppid=([0-9]{1,10}) at=([0-9]{1,12})$' bound_rc=1 age
     [ -f "$marker" ] || return 1
     case "$marker" in "$(_mba_sentinel_dir)"/*) ;; *) return 1 ;; esac
     line=$(cat "$marker" 2>/dev/null)
     if [[ $line =~ $re ]] && [ "${BASH_REMATCH[1]}" = "$$" ]; then
         age=$(( $(date +%s) - 10#${BASH_REMATCH[2]} ))
-        if [ "$age" -ge 0 ] && [ "$age" -lt "$_MBA_TRANSIENT_TTL" ]; then rc=0; fi
+        if [ "$age" -ge 0 ] && [ "$age" -lt "$_MBA_TRANSIENT_TTL" ]; then bound_rc=0; fi
     fi
     rm -f "$marker" 2>/dev/null
-    return "$rc"
+    return "$bound_rc"
 }
 
 _mba_live_chief() {
-    local name="${1:-}" root guard_rc=0 inbox next nextin L hops=0 seen=" " raw age out rc=0
+    local name="${1:-}" root guard_rc=0 inbox next nextin L hops=0 seen=" " raw age out census_rc=0
     local hbre='^hb=([0-9]{1,16}) pid=[0-9]+ key=[^[:space:]]+ tick=(ok|fail|-) state=(waiting|sampling|exited)( exit=([^[:space:]]+))?$'
     if [ "${HIMMEL_TEST_FIXTURE:-}" = "1" ] && [ -z "${MERGE_WATCH_ALERT_BRIDGE_ROOT:-}" ] && [ -z "${BRIDGE_ROOT:-}" ]; then
         return 1
@@ -150,8 +150,8 @@ _mba_live_chief() {
     esac
     command -v timeout >/dev/null 2>&1 || return 1
     [ -d "${CLAUDE_SESSIONS_PROC:-/proc}" ] || return 1
-    out=$(timeout -k 5 "${MERGE_BLOCK_ALERT_TIMEOUT_SECS:-30}" bash "$_MBA_LIB_DIR/../telegram/chief-census.sh" 2>/dev/null) || rc=$?
-    [ "$rc" = 0 ] || return 1
+    out=$(timeout -k 5 "${MERGE_BLOCK_ALERT_TIMEOUT_SECS:-30}" bash "$_MBA_LIB_DIR/../telegram/chief-census.sh" 2>/dev/null) || census_rc=$?
+    [ "$census_rc" = 0 ] || return 1
     printf '%s\n' "$out" | awk -F'\t' -v n="$L" '$2 == n { f = 1 } END { exit !f }' || return 1
     printf '%s\n' "$L"
 }
