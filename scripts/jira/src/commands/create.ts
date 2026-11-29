@@ -138,7 +138,7 @@ export const FU_WHY_CODES = ['unseen-failure', 'no-check', 'vacuous-check', 'no-
  * Decisions 746, 762: a named override is a judge verdict id (two capitals, j, number, number) or a chief decision number.
  */
 const FU_OVERRIDE_SHAPE = /^(decision-[0-9]+|[A-Z]{2}-j[0-9]+-[0-9]+)$/;
-/** A hardening residual that names an override prints it into the ticket description; the override is optional. */
+/** A hardening residual prints its named override into the ticket description. */
 export function appendFuOverride(fields: Record<string, unknown>, override: string | undefined): void {
   if (override === undefined) return;
   const named = markdownToAdf(`fu-override: ${override}`);

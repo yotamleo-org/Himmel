@@ -370,7 +370,6 @@ export async function backlogAlerts(ctx: Ctx, release: string, lines: string[]):
   return alerts;
 }
 
-// The door places every request with no model call.
 export function judgeFor(_ctx: Ctx): Judge {
   return doorJudge;
 }
