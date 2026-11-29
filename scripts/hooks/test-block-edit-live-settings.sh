@@ -4487,8 +4487,6 @@ done
 HOOK="$H11_SAVED_HOOK"
 git -C "$H11" worktree remove --force "$H11WT" 2>/dev/null || true
 
-# The last rows run before the worktree registrations are cleaned up below, so
-# no `git worktree` admin record dangles under SANDBOX/primary.
 T11804_CMD=$(cat <<'T11804_END'
 cd /home/user/Documents/github/himmel && REG=/home/user/Documents/luna/handovers/yotamleo/himmel/chains.json; ls -la "$REG" | cut -c20-; node scripts/handover/chief-kit/chain-state.mjs --json --registry "$REG" > /home/user/himmel_tmp/dispatch-scope/chains.json; python3 - <<'EOF'
 import json,glob,re,os
