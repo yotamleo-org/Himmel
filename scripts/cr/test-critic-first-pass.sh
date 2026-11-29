@@ -1120,6 +1120,7 @@ rm -f "$tmp/eff.cap"
 printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHIPPED_REGISTRY="$tmp/ship-same.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug f --provider openai-codex >/dev/null 2>&1
 check "a renamed row inherits the one effort every shipped row of its model names" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
 printf '%s' '{"panel":[{"slug":"x","model":"inh/m","provider":"openai-codex","effort":"high"},{"slug":"y","model":"inh/m","provider":"openai-codex","effort":"low"}]}' > "$tmp/ship-differ.json"
+check "the fixtures this block writes parse as registries" "$(for f in shared inherit inherit-ship ship-order merged-noeff ship-same ship-differ; do node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).panel;if(!Array.isArray(p)||!p.length)process.exit(1)' "$tmp/$f.json" || echo "bad:$f"; done)" ""
 rm -f "$tmp/eff.cap"
 differ_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHIPPED_REGISTRY="$tmp/ship-differ.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug f --provider openai-codex >/dev/null 2>&1 || differ_rc=$?
 check "a renamed row over shipped rows that disagree on effort fails closed (rc 2)" "$differ_rc" "2"
