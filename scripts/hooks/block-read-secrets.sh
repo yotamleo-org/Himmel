@@ -716,8 +716,8 @@ rs_shift_glob_secret() {
         fi
         k=0
         while [ "$k" -lt "$ST_N" ]; do
-            if [ "${ST_S[k]}" = "$s" ] && [ "${ST_G[k]}" = 1 ] && [ "$k" -gt "$from" ] \
-                && { [ "$reader" = 1 ] || [ "${ST_RO[k]}" = '<' ]; } \
+            if [ "${ST_S[k]}" = "$s" ] && [ "${ST_G[k]}" = 1 ] \
+                && { { [ "$reader" = 1 ] && [ "$k" -gt "$from" ]; } || [ "${ST_RO[k]}" = '<' ]; } \
                 && rs_glob_could_be_secret "${ST_W[k]}"; then
                 eval "$nc"
                 return 0
