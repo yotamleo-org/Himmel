@@ -16,7 +16,12 @@ so the operator runs it.
    path per line: files of live workers, or anything else one-writer-per-file) and
    a spec JSON `{"HIMMEL-n": {"files": [...], "change": "...", "branchType": "fix", "completes": "yes"}}`
    for any ticket whose touched files or "The change" text the chief knows
-   better than the ticket's prose.
+   better than the ticket's prose. `completes` is **required** (`"yes"` or
+   `"no"`) when a run writes briefs, for every ticket that routes CLOUD-OK (the
+   `--classify-only` dry run needs none): a missing or other value is
+   refused with the ticket key and no brief is written. Say `yes` only when the
+   one PR finishes the ticket; `no` for a ticket other PRs also serve. A ticket
+   that needs no file or text override still needs its entry: `{"HIMMEL-n": {"completes": "yes"}}`.
 2. Dry run first (reads Jira and open PRs, writes nothing):
 
    ```bash
