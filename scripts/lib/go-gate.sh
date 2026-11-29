@@ -500,6 +500,7 @@ _go_newest_real_go() {
         rl=$(printf '%s' "$snap" | go_verdict_line /dev/stdin) || { GO_NRG_OUT="cannot read the verdict $rf"; return 2; }
         case "$rl" in '**GO** for head `'"$2"'`'|'**GO** for head `'"$2"'`.') ;; *) continue ;; esac
         if grep -qE '^(delta: no-op|bound-from: )' <<< "${snap//$'\r'/}"; then continue; fi
+        if [ -n "${4:-}" ] && ! grep -qxF -e "pr: $4" <<< "${snap//$'\r'/}"; then continue; fi
         name=${rf##*/}; name=${name%.md}
         go_verdict_mac_ok_text "$snap" "$3" "$qid" "$name" || continue
         t=$(printf '%s' "$snap" | go_written_at /dev/stdin) || { GO_NRG_OUT="cannot read the verdict $rf"; return 2; }
@@ -525,7 +526,7 @@ go_newest_real_go() {
 
 go_supersede_of() {
     local LC_ALL=C rc=0 t f hl l e q rest n s out=""
-    _go_newest_real_go "$1" "$2" "$3" || rc=$?
+    _go_newest_real_go "$1" "$2" "$3" "${4:-}" || rc=$?
     if [ "$rc" -ne 0 ]; then
         printf '%s\n' "$GO_NRG_OUT"
         return 2
@@ -626,7 +627,7 @@ go_noop_carry() {
         root=${line%% *}
         sset=""
         if [ -n "$cscope" ]; then
-            sset=$(go_supersede_of "$1/$2" "$root" "$cscope") || { printf '%s\n' "$sset"; return 2; }
+            sset=$(go_supersede_of "$1/$2" "$root" "$cscope" "$3") || { printf '%s\n' "$sset"; return 2; }
         fi
         rc=0; why=$(go_nogo_after "$1" "$3" "$4" "$root" "$sset" "$cscope") || rc=$?
         [ "$rc" -eq 0 ] || { printf '%s\n' "$why"; return "$rc"; }
