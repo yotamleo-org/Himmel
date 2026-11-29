@@ -1865,6 +1865,9 @@ scan_clause() {
             dtok="${tok//[\'\"\\]/}"
             if [ "$find_in" = 0 ]; then
                 case "$dtok" in -exec|-execdir|-ok|-okdir) find_in=1 find_body="" ;; esac
+            elif case "$dtok" in -exec|-execdir|-ok|-okdir) true ;; *) false ;; esac; then
+                scan_clause "$find_body" $((depth + 1))
+                find_body=""
             elif [ "$dtok" = ';' ] || { [ "$dtok" = + ] && [ "$prev" = '{}' ]; }; then
                 find_in=0
                 scan_clause "$find_body" $((depth + 1))

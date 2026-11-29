@@ -1058,6 +1058,8 @@ assert_rc "11550 find -ok cat .env"                        2 "$(run_in_shiftdir 
 assert_rc "11550 find -exec cat .env {} +"                 2 "$(run_in_shiftdir 'find . -exec cat .env {} +')"
 assert_rc "11550 find -exec bash -c cat .env"              2 "$(run_in_shiftdir "find . -exec bash -c 'cat .env' \\;")"
 assert_rc "11550 find -exec after another -exec"           2 "$(run_in_shiftdir 'find . -exec echo {} \; -exec cat .env \;')"
+assert_rc "11550 a redirect before the first -exec"        2 "$(run_in_shiftdir 'cd sub && find < .en* . -exec cat \;')"
+assert_rc "11550 an operand spelled -exec opens no body"   2 "$(run_in_shiftdir 'find . -name -exec -exec cat .env \;')"
 assert_rc "11550 control: a plain find"                    0 "$(run_in_shiftdir 'find .')"
 assert_rc "11550 control: cd empty && a plain find"        0 "$(run_in_shiftdir 'cd empty && find . -name notes')"
 assert_rc "11550 control: find -exec cat a non-secret"     0 "$(run_in_shiftdir 'find . -exec cat notes.txt \;')"
