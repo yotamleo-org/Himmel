@@ -278,7 +278,7 @@ gate_deny() {
 }
 
 restore_gate() {
-    local tr offs o off row filter state l1 c k p n why append_abs bypass head_note
+    local tr offs o off row filter gate_out state l1 c k p n why append_abs bypass head_note
     tr=$(printf '%s' "$input" | jq -r '.transcript_path // empty' 2>/dev/null) # swallow-ok: no path is the logged fail-open just below
     if [ -z "$tr" ] || [ ! -f "$tr" ] || [ ! -r "$tr" ]; then
         printf 'guard-worker-context-handoff: restore gate passing - no readable transcript_path (fail-open)\n' >&2
@@ -297,8 +297,9 @@ restore_gate() {
     [ -n "$off" ] || return 0
     filter='"file_path":'
     [ -z "${HIMMEL_WORKER_RESTORE_DIR:-}" ] || filter="${HIMMEL_WORKER_RESTORE_DIR}/"
+    gate_out=$(tail -c +"$((off + 1))" "$tr" | tail -n +2 | grep -F -e 'HIMMEL-RESTORE v1 n=' -e "$filter" | jq -nRr "$GATE_JQ" 2>/dev/null) # swallow-ok: an empty answer is read as shut
     IFS=$'\037' read -r state l1 c k <<EOF
-$(tail -c +"$((off + 1))" "$tr" | tail -n +2 | grep -F -e 'HIMMEL-RESTORE v1 n=' -e "$filter" | jq -nRr "$GATE_JQ" 2>/dev/null) # swallow-ok: an empty answer is read as shut
+$gate_out
 EOF
     [ -n "$state" ] || state=shut
     case "$l1" in *" unresolved"*) RESTORE_UNRESOLVED=1 ;; esac
