@@ -58,12 +58,13 @@ git -c core.quotePath=false diff "$base" "$tip" --src-prefix=a/ --dst-prefix=b/ 
 
 awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" '
     BEGIN {
-        while ((getline row < allowfile) > 0) {
+        while ((r = getline row < allowfile) > 0) {
             if (row ~ /^[ \t]*(#|$)/) continue
             split(row, f, "\t")
             nrow++; prx[nrow] = f[1]; lrx[nrow] = f[2]
         }
         close(allowfile)
+        if (r < 0) unreadable = 1
     }
     function allowed(p, t,   i) {
         for (i = 1; i <= nrow; i++) if (p ~ prx[i] && (lrx[i] == "" || t ~ lrx[i])) return 1
@@ -97,10 +98,14 @@ awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" '
         if ($0 == "+++ /dev/null") path = ""
         next
     }
-    END { exit bad ? 1 : 0 }
+    END { exit unreadable ? 3 : (bad ? 1 : 0) }
 ' "$W/diff" > "$W/lines"
 rc=$?
-[ "$rc" -le 1 ] || die "awk failed (rc=$rc)"
+case $rc in
+    0|1) ;;
+    3) die "the allow list $allow cannot be read" ;;
+    *) die "awk failed (rc=$rc)" ;;
+esac
 
 cat "$W/lines"
 [ "$rc" -eq 1 ] || exit 0
