@@ -488,7 +488,7 @@ go_nogo_cause() {
 
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 _go_newest_real_go() {
-    local LC_ALL=C rf rl snap name t newest="" nfile="" nsnap="" tie=single qid=${1##*/}
+    local LC_ALL=C rf rl snap name t hl newest="" nfile="" nsnap="" tie=single qid=${1##*/}
     GO_NRG_OUT="" GO_NRG_SNAP=""
     for rf in "$1"/*.md; do
         [ -f "$rf" ] || continue
@@ -500,7 +500,10 @@ _go_newest_real_go() {
         rl=$(printf '%s' "$snap" | go_verdict_line /dev/stdin) || { GO_NRG_OUT="cannot read the verdict $rf"; return 2; }
         case "$rl" in '**GO** for head `'"$2"'`'|'**GO** for head `'"$2"'`.') ;; *) continue ;; esac
         if grep -qE '^(delta: no-op|bound-from: )' <<< "${snap//$'\r'/}"; then continue; fi
-        if [ -n "${4:-}" ] && ! grep -qxF -e "pr: $4" <<< "${snap//$'\r'/}"; then continue; fi
+        if [ -n "${4:-}" ]; then
+            hl=$(printf '%s' "${snap//$'\r'/}" | go_header_lines /dev/stdin) || { GO_NRG_OUT="cannot read the verdict $rf"; return 2; }
+            grep -qxF -e "pr: $4" <<< "$hl" || continue
+        fi
         name=${rf##*/}; name=${name%.md}
         go_verdict_mac_ok_text "$snap" "$3" "$qid" "$name" || continue
         t=$(printf '%s' "$snap" | go_written_at /dev/stdin) || { GO_NRG_OUT="cannot read the verdict $rf"; return 2; }
