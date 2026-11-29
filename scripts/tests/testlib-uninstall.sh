@@ -241,7 +241,10 @@ STUB_EOF
 chmod 755 "$U_BIN/claude"
 }
 u_fixture() {
-    find "$U_HOME" -mindepth 1 -maxdepth 1 ! -name u-repo -exec rm -rf -- {} + || exit 1
+    for _e in "$U_HOME"/* "$U_HOME"/.[!.]*; do
+        [ "${_e##*/}" = u-repo ] && continue
+        { [ -e "$_e" ] || [ -L "$_e" ]; } && { rm -rf -- "$_e" || exit 1; }
+    done
     mk_state "$U_HOME"
     mkdir -p "$U_HOME/cwd"
     U_CACHE="$U_HOME/.claude/himmel"
