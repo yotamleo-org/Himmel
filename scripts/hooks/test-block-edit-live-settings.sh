@@ -4549,7 +4549,7 @@ assert_rc "11804p a read of the same glob-built path stays inside the exemption"
     "$(bash_rc_of "$PRIMARY" "$T11804_R" HOME="$FAKEHOME")"
 T11804_WT="$PRIMARY/.claude/worktrees/feat+x"
 T11804_SEDI='sed -i' # gnu-ok: command text fed to the hook, never run
-T11804_V="grep -c needle /tmp/x/run.log; cp -p /tmp/x/gh-read.sh $T11804_WT/scripts/lib/gh-read.sh; $T11804_SEDI 's/aa/bb/' $T11804_WT/scripts/lib/gh-read.sh; git diff --no-index /tmp/x/gh-read.sh $T11804_WT/scripts/lib/gh-read.sh | grep -c bb"
+T11804_V="grep -c needle $SANDBOX/x/run.log; cp -p $SANDBOX/x/gh-read.sh $T11804_WT/scripts/lib/gh-read.sh; $T11804_SEDI 's/aa/bb/' $T11804_WT/scripts/lib/gh-read.sh; git diff --no-index $SANDBOX/x/gh-read.sh $T11804_WT/scripts/lib/gh-read.sh | grep -c bb"
 assert_rc "11804v four ;-joined parts that edit a worktree file under .claude/worktrees allow from the primary" 0 \
     "$(bash_rc_of "$PRIMARY" "$T11804_V" HOME="$FAKEHOME")"
 assert_rc "11804w the same four parts allow from inside that worktree" 0 \
