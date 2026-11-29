@@ -816,6 +816,8 @@ assert_restart_row pending "11523-restart-still-pending"
 MOG_SLEEP_CMD="$restart_root/sleeper.sh" STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 restart_run 0 "11523-restart-sleeps: the wait sleeps 5 s per poll and 10 s once"
 assert_restart_sleeps 2 5 "11523-restart-sleeps: two 5 s sleeps"
 assert_restart_sleeps 1 10 "11523-restart-sleeps: one 10 s settle pause"
+restart_seq=$(paste -sd, "$restart_root/sleeps.log")
+if [ "$restart_seq" = "5,5,10" ]; then pass; else fail "11523-restart-sleeps: expected exactly the sleeps 5,5,10, got ${restart_seq:-none}"; fi
 
 : > "$restart_root/sleeps.log"
 MOG_SLEEP_CMD="$restart_root/sleeper.sh" MERGE_ON_GREEN_RESTART_DEADLINE_SECS=0 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=99 \
