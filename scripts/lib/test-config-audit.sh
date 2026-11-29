@@ -752,15 +752,19 @@ HIMMEL_CONFIG_AUDIT_REREAD_MS=3000 st watch 2>/dev/null; rc=$?
 wait "$wp"
 eq "15b the watch pass exits 0" 0 "$rc"
 eq "15b a half-written config.json at the first read and whole at the re-read raises no alert" 0 "$(wc -l < "$ALERTS" | tr -d ' ')"
-new_station; put_station "$V1"
-st watch 2>/dev/null
-whole=$(cat "$S10/.himmel/config.json")
-: > "$S10/.himmel/config.json"
-( sleep 1; printf '%s\n' "$whole" > "$S10/.himmel/config.json" ) & wp=$!
-HIMMEL_CONFIG_AUDIT_REREAD_MS=soon st watch 2>/dev/null; rc=$?
-wait "$wp"
-eq "15d a malformed delay keeps the default wait: the watch pass exits 0" 0 "$rc"
-eq "15d a malformed delay keeps the default wait: the repair lands inside it, no alert" 0 "$(wc -l < "$ALERTS" | tr -d ' ')"
+for bad in soon 9999999; do
+    new_station; put_station "$V1"
+    st watch 2>/dev/null; rc=$?
+    eq "15d baseline watch ($bad) exits 0" 0 "$rc"
+    whole=$(cat "$S10/.himmel/config.json")
+    : > "$S10/.himmel/config.json"
+    ( sleep 1; printf '%s\n' "$whole" > "$S10/.himmel/config.json" ) & wp=$!
+    HIMMEL_CONFIG_AUDIT_REREAD_MS=$bad st watch 2>/dev/null; rc=$?
+    wait "$wp"; wrc=$?
+    eq "15d the repair writer ($bad) exits 0" 0 "$wrc"
+    eq "15d a delay of '$bad' keeps the default wait: the watch pass exits 0" 0 "$rc"
+    eq "15d a delay of '$bad' keeps the default wait: the repair lands inside it, no alert" 0 "$(wc -l < "$ALERTS" | tr -d ' ')"
+done
 new_station; put_station "$V1"
 st watch 2>/dev/null
 printf '{"version":1}\n' > "$S10/.himmel/config.json"
