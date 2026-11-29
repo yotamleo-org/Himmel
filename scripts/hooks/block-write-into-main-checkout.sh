@@ -4965,10 +4965,6 @@ _bwimc_check_interp_body() {
             case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
                 '!'|'{'|'}'|if|then|elif|else|fi|while|until|do|done) _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
                 time) [ "$_bwimc_ib_new" = 1 ] || break; _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
-                *=*)
-                    [ "$_bwimc_ib_new" = 1 ] || break
-                    [[ ${_bwimc_ibc_toks[$_bwimc_ib_cw]} =~ ^[A-Za-z_][A-Za-z0-9_]*\+?= ]] || break
-                    _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
                 *) break ;;
             esac
         done
@@ -5010,14 +5006,6 @@ _bwimc_check_interp_body() {
                 continue
             fi
             if [ "$i" -lt "$_bwimc_ib_cw" ] || [ "$_bwimc_ib_ro" = 1 ]; then
-                if [ "$i" -lt "$_bwimc_ib_cw" ]; then
-                    case "$t" in
-                        [A-Za-z_]*=?*)
-                            _bwimc_ib_v=${t#*=}
-                            _bwimc_cd_guard "$_bwimc_ib_v"; _bwimc_check_target "$_bwimc_ib_v" "$_bwimc_ecwd"
-                            ;;
-                    esac
-                fi
                 i=$((i+1)); continue
             fi
             case "$t" in

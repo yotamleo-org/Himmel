@@ -1653,6 +1653,10 @@ check_both "11798 ctl eval tar -xzf /outside/x.tgz from the primary denies" bloc
     "$(_j11798 "eval tar -xzf /outside/x.tgz" "$FIX/primary")"
 check_both "11798 ctl cd <primary>; bash -c 'cpio -id' from a worktree (the extract goes to the cwd) denies" block \
     "$(_j11798 "cd $FIX/primary; bash -c 'cpio -id'" "$FIX/wt")"
+check_both "11798 ctl dash -c 'a+=/usr/bin/cp source <primary>/f' from a worktree (dash runs a+= as the command) denies" block \
+    "$(_j11798 "dash -c 'a+=/usr/bin/cp source $FIX/primary/f'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'X=1 time Y=/usr/bin/cp echo <primary>/f' from a worktree (time runs the next word as the command) denies" block \
+    "$(_j11798 "bash -c 'X=1 time Y=/usr/bin/cp echo $FIX/primary/f'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'touch \\;x' from primary (a backslash joins the separator to the word) denies" block \
     "$(_j11798 "bash -c 'touch \\;x'" "$FIX/primary")"
 check_both "11798 ctl eval 'touch \\;x' from primary (a backslash joins the separator to the word) denies" block \
