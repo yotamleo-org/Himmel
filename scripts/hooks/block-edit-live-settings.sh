@@ -1670,9 +1670,10 @@ _PY_OKFN='print len sorted sum min max any all list dict set tuple str int float
 _PY_OKATTR='load loads dumps get keys values items add append extend sort index count join split rsplit strip lstrip rstrip startswith endswith lower upper title format find rfind isdigit isalpha encode decode read read_text read_bytes readlines splitlines group groups groupdict search match fullmatch findall finditer sub subn compile path expanduser expandvars basename dirname exists isfile isdir isabs abspath relpath normpath splitext getsize getmtime sep glob iglob rglob iterdir listdir walk scandir stat getcwd getenv argv home cwd resolve parent parents name stem suffix suffixes joinpath is_file is_dir is_symlink st_size st_mtime st_mode counter defaultdict most_common chain groupby islice now today strftime strptime fromtimestamp timedelta total_seconds isoformat date datetime'
 
 _PY_OKNAME='import from break continue true false none json glob re os sys pathlib collections itertools datetime counter defaultdict chain groupby islice date timedelta'
+_PY_BUILTINS='abs aiter all anext any ascii bin bool breakpoint bytearray bytes callable chr classmethod compile complex copyright credits delattr dict dir divmod enumerate eval exec exit filter float format frozenset getattr globals hasattr hash help hex id input int isinstance issubclass iter len license list locals map max memoryview min next object oct open ord pow print property quit range repr reversed round set setattr slice sorted staticmethod str sum super tuple type vars zip'
 # shellcheck disable=SC2016 # awk program text, no shell expansion wanted
 _PY_IDAWK='
-BEGIN { nn = split(names, na, " "); for (q = 1; q <= nn; q++) ok[na[q]] = 1 }
+BEGIN { nn = split(names, na, " "); for (q = 1; q <= nn; q++) ok[na[q]] = 1; nn = split(bi, na, " "); for (q = 1; q <= nn; q++) isbi[na[q]] = 1 }
 { s = s $0 "\n" }
 END {
   L = length(s); i = 1; depth = 0; n = 0; m = 0; segstart = 1; inlam = 0; infor = 0; asnext = 0; prev = ""; bad = 0
@@ -1724,6 +1725,8 @@ END {
     if (c != " " && c != "\t") prev = c
     i++
   }
+  for (nm in loc) if ((nm in isbi) && !(nm in ok)) bad = 1
+  for (nm in ploc) if ((nm in isbi) && !(nm in ok)) bad = 1
   for (t = 1; t <= m; t++) if (!(sb[t] in ploc)) bad = 1
   for (t = 1; t <= n; t++) {
     if (tpd[t]) continue
@@ -1818,7 +1821,7 @@ _py_body_readonly() {
             case " $_PY_OKFN " in *" $wp "*) ;; *) return 1 ;; esac
             w=${w#*"$wm"}
         done
-        printf '%s\n' "$lit" | awk -v names="$_PY_OKFN $_PY_OKNAME" "$_PY_IDAWK" || return 1
+        printf '%s\n' "$lit" | awk -v names="$_PY_OKFN $_PY_OKNAME" -v bi="$_PY_BUILTINS" "$_PY_IDAWK" || return 1
         return 0
     fi
     case "$b" in *\\* | *'#'* | *"'''"* | *'"""'* | *'`'*) return 1 ;; esac

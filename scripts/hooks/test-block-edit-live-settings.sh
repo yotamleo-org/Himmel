@@ -4578,6 +4578,9 @@ assert_rc "11804t a builtin passed by reference as object_hook keeps the full fo
 T11804_Q=${T11804_CMD%$'\nEOF'}$'\n'$T11804_G$'\n@breakpoint\nx = 1\nEOF'
 assert_rc "11804u a builtin used as a decorator keeps the full fold and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "$T11804_Q" HOME="$FAKEHOME")"
+T11804_Q=${T11804_CMD%$'\nEOF'}$'\n'$T11804_G$'\nif len(p) > 99999:\n    breakpoint = print\nsorted(p, key=breakpoint)\nEOF'
+assert_rc "11804zb a builtin name bound only in a branch that never runs keeps the full fold and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11804_Q" HOME="$FAKEHOME")"
 T11804_T=${T11804_CMD%$'\nEOF'}$'\nprint(t"{len(ch)}")\nEOF'
 assert_rc "11804n a template string in the heredoc body keeps the full fold and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "$T11804_T")"
