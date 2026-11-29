@@ -3699,7 +3699,7 @@ _dc_py_bodies() {
     _DCNB=$out _DCBD=$bd PYD_NB=${on%"$nl"} PYD_RAW=1
 }
 
-_matched_operand() {
+_say_operand() {
     local had_noglob=0 w i=0 n=0
     local -a fw=() ow=()
     case $- in *f*) had_noglob=1 ;; esac
@@ -3711,7 +3711,7 @@ _matched_operand() {
             *settings.json* | *settings.local.json* | *.claude | *.claude[!a-z0-9_.-]*)
                 w=${fw[i]}
                 [ "${#ow[@]}" != "$n" ] || w=${ow[i]}
-                printf '; matched operand: %s' "${w:0:160}"
+                printf 'matched operand: %s\n' "${w:0:160}" >&2
                 break
                 ;;
         esac
@@ -5425,11 +5425,14 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     elif [ "$harness_dest" = "1" ]; then
         harness_deny_message "a $tool_name command" "$cmd"
     elif [ "$mentions_settings" = "0" ] && [ "$variant_dest" = "1" ]; then
-        deny_message "a $tool_name command" "$cmd" "a word can spell a live settings.json/settings.local.json (a glob, brace or bracket leaf, a Windows alias such as a trailing dot, ::\$DATA or an 8.3 name, or a recursive cp/rsync of a tree carrying .claude/settings*.json into the directory above a live .claude)$(_matched_operand)"
+        deny_message "a $tool_name command" "$cmd" "a word can spell a live settings.json/settings.local.json (a glob, brace or bracket leaf, a Windows alias such as a trailing dot, ::\$DATA or an 8.3 name, or a recursive cp/rsync of a tree carrying .claude/settings*.json into the directory above a live .claude)"
+        _say_operand
     elif [ "$mentions_settings" = "1" ]; then
-        deny_message "a $tool_name command" "$cmd" "the command text names a live settings.json/settings.local.json (worktree-relative spellings of the worktree's OWN copy are exempt; this one resolves to the primary checkout or \$HOME)$(_matched_operand)"
+        deny_message "a $tool_name command" "$cmd" "the command text names a live settings.json/settings.local.json (worktree-relative spellings of the worktree's OWN copy are exempt; this one resolves to the primary checkout or \$HOME)"
+        _say_operand
     else
-        deny_message "a $tool_name command" "$cmd" "the command targets the primary checkout's .claude/ directory itself (cp/mv/install/rsync/ln/dd/tee/truncate/tar/gtar/bsdtar/unzip, git checkout/restore, or a -t/--target-directory destination)$(_matched_operand)"
+        deny_message "a $tool_name command" "$cmd" "the command targets the primary checkout's .claude/ directory itself (cp/mv/install/rsync/ln/dd/tee/truncate/tar/gtar/bsdtar/unzip, git checkout/restore, or a -t/--target-directory destination)"
+        _say_operand
     fi
     exit 2
 fi
