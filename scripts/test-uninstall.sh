@@ -1736,6 +1736,19 @@ for _ug in "$TMP" "$UG_OUT" "$TMP/ug-link"; do
     assert_rc "UG u_suite_setup refuses a U_HOME that is not under the suite temp dir ($_ug)" 1 "$rc"
     assert_has "UG the refusal names the containment rule ($_ug)" "FAIL U_HOME is not a strict descendant" "$out"
 done
+mkdir -p "$UG_OUT/keep"
+UG_SAVE="$U_HOME"; unset U_HOME
+out=$(u_fixture ugx 2>&1); rc=$?
+U_HOME="$UG_SAVE"
+assert_rc "UG u_fixture refuses an unset U_HOME" 1 "$rc"
+assert_has "UG u_fixture names its containment rule for an unset U_HOME" "FAIL u_fixture: U_HOME is empty or not under" "$out"
+U_HOME="$UG_OUT"
+out=$(u_fixture ugx 2>&1); rc=$?
+U_HOME="$UG_SAVE"
+assert_rc "UG u_fixture refuses a U_HOME outside the suite temp dir" 1 "$rc"
+assert_has "UG u_fixture names its containment rule for a U_HOME outside" "FAIL u_fixture: U_HOME is empty or not under" "$out"
+if [ -d "$UG_OUT/keep" ]; then echo "PASS UG u_fixture left the outside directory alone"
+else echo "FAIL UG u_fixture emptied a U_HOME outside the suite temp dir"; FAILED=$((FAILED + 1)); fi
 rm -rf "$UG_OUT"
 out=$( (u_suite_setup "$TMP/u-home-control") 2>&1 ); rc=$?
 assert_rc "UG u_suite_setup accepts a U_HOME under the suite temp dir" 0 "$rc"
