@@ -4897,7 +4897,7 @@ _bwimc_check_interp_body() {
     case "$body" in
         *'>'*) : ;;
         *) case "$(printf '%s' "$body" | tr '[:upper:]' '[:lower:]')" in
-               *cp*|*mv*|*rm*|*touch*|*truncate*|*tar*|*ln*|*tee*|*sed*|*install*|*rsync*|*dd*|*cd*|*pushd*|*git*|*commit*) : ;;
+               *cp*|*mv*|*rm*|*touch*|*truncate*|*tar*|*ln*|*tee*|*sed*|*install*|*rsync*|*dd*|*cd*|*pushd*|*git*|*commit*|*mktemp*) : ;;
                *) return 0 ;;
            esac ;;
     esac
@@ -5020,6 +5020,21 @@ _bwimc_check_interp_body() {
                 continue
             fi
             if [ "$i" -lt "$_bwimc_ib_cw" ] || [ "$_bwimc_ib_ro" = 1 ]; then
+                if [ "$i" -lt "$_bwimc_ib_cw" ]; then
+                    case "$t" in
+                        [A-Za-z_]*=?*)
+                            _bwimc_ib_v=${t#*=}
+                            _bwimc_ib_chk=0
+                            case "$_bwimc_ib_v" in
+                                */*|.*) _bwimc_ib_chk=1 ;;
+                            esac
+                            if [ "$_bwimc_ib_ro" = 0 ] && [ "$_bwimc_ib_cw" -lt "$_bwimc_ibc_n" ]; then _bwimc_ib_chk=1; fi
+                            if [ "$_bwimc_ib_chk" = 1 ]; then
+                                _bwimc_cd_guard "$_bwimc_ib_v"; _bwimc_check_target "$_bwimc_ib_v" "$_bwimc_ecwd"
+                            fi
+                            ;;
+                    esac
+                fi
                 i=$((i+1)); continue
             fi
             case "$t" in

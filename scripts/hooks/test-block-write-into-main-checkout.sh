@@ -1631,6 +1631,12 @@ check_both "11798 ctl bash -c 'T=\"x tee primary/git-f\"; T=x tee primary/git-f'
     "$(_j11798 "bash -c 'T=\"x tee $FIX/primary/git-f\"; T=x tee $FIX/primary/git-f'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'touch \";T=\"a primary/f\"\"' (quotes split the body differently than the clauses) denies" block \
     "$(_j11798 "bash -c 'touch \";T=\"a $FIX/primary/f\"\"'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'GIT_WORK_TREE=<primary> GIT_DIR=<primary>/.git git reset --hard' from a worktree (a skipped assignment's value is still a path) denies" block \
+    "$(_j11798 "bash -c 'GIT_WORK_TREE=$FIX/primary GIT_DIR=$FIX/primary/.git git reset --hard'" "$FIX/wt")"
+check_both "11798 ctl eval 'GIT_WORK_TREE=<primary> GIT_DIR=<primary>/.git git reset --hard' from a worktree denies" block \
+    "$(_j11798 "eval 'GIT_WORK_TREE=$FIX/primary GIT_DIR=$FIX/primary/.git git reset --hard'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'TMPDIR=<primary>/scripts mktemp' from a worktree denies" block \
+    "$(_j11798 "bash -c 'TMPDIR=$FIX/primary/scripts mktemp'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'touch \\;x' from primary (a backslash joins the separator to the word) denies" block \
     "$(_j11798 "bash -c 'touch \\;x'" "$FIX/primary")"
 check_both "11798 ctl eval 'touch \\;x' from primary (a backslash joins the separator to the word) denies" block \
