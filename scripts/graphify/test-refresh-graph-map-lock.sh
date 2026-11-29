@@ -343,13 +343,14 @@ sleep 600 & T3C_PID=$!
 date -u +%s > "$T3C/graphify-out/.promote.lock/acquired"
 printf '%s\n' "$T3C_PID-321" > "$T3C/graphify-out/.promote.lock/owner"
 export T3C_CAPPED="$WS/t3c-capped"
-t3c_release_helper() { # <ready-file> <lock-dir> <max-seconds> [<hold-seconds>=4]; the handshake: waits on the stub's ready file for up to <max-seconds> of wall-clock time (a loaded runner stretches sleeps, never the bound), non-zero when it never appears
-  local deadline=$((SECONDS + $3))
-  until [ -e "$1" ]; do
+t3c_release_helper() {
+  local ready_file="$1" lock_dir="$2" max_seconds="$3" hold_seconds="${4:-4}"
+  local deadline=$((SECONDS + max_seconds))
+  until [ -e "$ready_file" ]; do
     [ "$SECONDS" -lt "$deadline" ] || return 1
     sleep 0.1
   done
-  sleep "${4:-4}"; rm -rf "$2"
+  sleep "$hold_seconds"; rm -rf "$lock_dir"
 }
 t3c_release_helper "$T3C_CAPPED" "$T3C/graphify-out/.promote.lock" 120 & T3C_HELPER=$!
 out_c=$( GRAPHIFY_MAP_BIN="$CBIN/graphify" PATH="$CBIN:$PATH" GRAPHIFY_MAX_CHUNKS_PER_RUN=1 \
@@ -405,8 +406,8 @@ out_j=$( env -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_MAP_BIN="$T3J/bin/graphify" PA
   || fail "T3j preflight saw '$(sort -u "$T3J/preflight.log" 2>/dev/null)', graphify saw '$(sort -u "$T3J/graphify.log" 2>/dev/null)' (rc $rc_j): $out_j"
 
 # --- T3e: the T3c helper is bounded. Against a stub that never writes the
-# capped file, the helper must give up on its own (non-zero) once its tries are
-# spent -- never run forever and hang the suite. ---
+# capped file, the helper must give up on its own (non-zero) once its seconds
+# bound is spent -- never run forever and hang the suite. ---
 echo "T3e: the T3c helper gives up when the capped file never appears"
 t3c_release_helper "$WS/t3e-never-written" "$WS/t3e-lock" 1 & T3E_PID=$!
 i=0
