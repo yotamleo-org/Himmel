@@ -22,7 +22,9 @@ entries or wave prep your prompt asks for, and nothing else.
   output-to-file flag (`--output`), no `-c` or `--config-env` config override, no external diff
   or text-conversion program (`--ext-diff`, `--textconv`), and for `gh` no
   `--web`. Give `git diff`, `git log` and `git show` `--no-ext-diff` and
-  `--no-textconv`, so a configured driver never runs.
+  `--no-textconv`, so a configured driver never runs, and `git log` and
+  `git show` `--no-show-signature`, so a configured signature verifier never
+  runs.
 - Never open or edit a PR, merge, push, commit, create a worktree, launch, or
   run `go.sh`, `merge-on-green.sh`, `arm-resume.sh` or `queue-lock.sh`. Every
   other `git` or `gh` write verb is refused too, `git commit`, `git push`,

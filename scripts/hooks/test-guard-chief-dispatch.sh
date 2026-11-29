@@ -542,7 +542,7 @@ bd_flags_ok() {
     local allow flag
     allow=$(bd_bullet "$1" "$BD_ALLOW_MARK")
     [ -n "$allow" ] || return 1
-    for flag in "no output-to-file flag (\`--output\`)" "no \`-c\` or \`--config-env\` config override" "no external diff or text-conversion program (\`--ext-diff\`, \`--textconv\`)" "for \`gh\` no \`--web\`"; do
+    for flag in "no output-to-file flag (\`--output\`)" "no \`-c\` or \`--config-env\` config override" "no external diff or text-conversion program (\`--ext-diff\`, \`--textconv\`)" "for \`gh\` no \`--web\`" "\`--no-ext-diff\` and \`--no-textconv\`" "\`--no-show-signature\`"; do
         grepq "$allow" -F -- "$flag" || return 1
     done
 }
@@ -557,7 +557,7 @@ BD_TOOLS=$(awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit
 
 BD_SCRATCH="$TMP/bd-scratch.md"
 bd_scratch() {
-    sed "$1" "$BD_REAL" > "$BD_SCRATCH" && [ -s "$BD_SCRATCH" ] && ! cmp -s "$BD_REAL" "$BD_SCRATCH"
+    sed "$1" "$BD_REAL" > "$BD_SCRATCH" && [ -s "$BD_SCRATCH" ] && { cmp -s "$BD_REAL" "$BD_SCRATCH"; [ "$?" -eq 1 ]; }
     assert_rc "control fixture differs from the real file: $1" 0 "$?"
 }
 bd_scratch 's/^\(- Read-only .*\)$/\1 git push/'
@@ -568,6 +568,8 @@ bd_scratch 's/gh pr merge/gh pr mrge/'
 bd_verbs_ok "$BD_SCRATCH"; assert_rc "control: a write verb missing from the refusal bullet is caught" 1 "$?"
 bd_scratch 's/--textconv/--textcnv/'
 bd_flags_ok "$BD_SCRATCH"; assert_rc "control: a missing barred form is caught" 1 "$?"
+bd_scratch 's/--no-show-signature/--no-show-sig/'
+bd_flags_ok "$BD_SCRATCH"; assert_rc "control: a missing no-driver flag is caught" 1 "$?"
 
 echo ""
 echo "$((pass + fail)) checks, $pass passed, $fail failed"
