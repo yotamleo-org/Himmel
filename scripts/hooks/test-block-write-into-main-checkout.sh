@@ -1637,6 +1637,10 @@ check_both "11798 ctl eval 'GIT_WORK_TREE=<primary> GIT_DIR=<primary>/.git git r
     "$(_j11798 "eval 'GIT_WORK_TREE=$FIX/primary GIT_DIR=$FIX/primary/.git git reset --hard'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'TMPDIR=<primary>/scripts mktemp' from a worktree denies" block \
     "$(_j11798 "bash -c 'TMPDIR=$FIX/primary/scripts mktemp'" "$FIX/wt")"
+check_both "11798 ctl eval export GIT_WORK_TREE=<primary> GIT_DIR=<primary>/.git; git reset --hard from a worktree (export keeps its operands in the value check) denies" block \
+    "$(_j11798 "eval export GIT_WORK_TREE=$FIX/primary GIT_DIR=$FIX/primary/.git; git reset --hard" "$FIX/wt")"
+check_both "11798 ctl eval export TMPDIR=<primary>/scripts/git-t; mktemp from a worktree denies" block \
+    "$(_j11798 "eval export TMPDIR=$FIX/primary/scripts/git-t; mktemp" "$FIX/wt")"
 check_both "11798 ctl bash -c 'touch \\;x' from primary (a backslash joins the separator to the word) denies" block \
     "$(_j11798 "bash -c 'touch \\;x'" "$FIX/primary")"
 check_both "11798 ctl eval 'touch \\;x' from primary (a backslash joins the separator to the word) denies" block \

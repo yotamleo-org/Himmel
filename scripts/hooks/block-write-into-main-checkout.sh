@@ -4976,7 +4976,7 @@ _bwimc_check_interp_body() {
             case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
                 sleep|test|'['|'[['|true|false|:|echo|printf)
                     [ "$_bwimc_ib_nosub" = 1 ] && _bwimc_ib_ro=1 ;;
-                source|.|for|export)
+                source|.|for)
                     [ "$_bwimc_ib_new" = 1 ] && _bwimc_ib_ro=1 ;;
             esac
         fi
