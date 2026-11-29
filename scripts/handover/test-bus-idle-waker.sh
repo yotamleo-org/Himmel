@@ -442,13 +442,14 @@ printf 'claude\0-n\0legX\0' > "$CNT/proc/4242/cmdline"
 count_run() {
   : > "$CNT/starts"; rm -rf "$CNT/h"; mkdir -p "$CNT/h/inbox/.cursor"
   [ "$1" = with ] && { : > "$CNT/h/inbox/legX.md"; printf 0 > "$CNT/h/inbox/.cursor/legX"; }
+  [ "$1" = link ] && { : > "$CNT/real-inbox-target.md"; ln -s "$CNT/real-inbox-target.md" "$CNT/h/inbox/legX.md"; printf 0 > "$CNT/h/inbox/.cursor/legX"; }
   PATH="$CNT/only" HANDOVER_DIR="$CNT/h" BUS_WAKER_BUS_ROOT="$CNT/broot" BUS_WAKER_PROC="$CNT/proc" \
     BUS_WAKER_QDBUS="$CNT/qdbus" BUS_WAKER_BUS="$CNT/bus" \
     "$BASH" "$WAKER" --name legX --service s --session /S --poll 0.01 --grace 20 --rewake 100 --max-polls "$2" >/dev/null 2>"$CNT/err"
   CNT_RC=$?
   CNT_N="$(wc -l < "$CNT/starts" | tr -d ' ')"
 }
-for mode in with without; do
+for mode in with without link; do
   count_run "$mode" 5; n5="$CNT_N"; rc5="$CNT_RC"; grep -q 'not found' "$CNT/err" && nf5=1 || nf5=0
   count_run "$mode" 10; n10="$CNT_N"; rc10="$CNT_RC"; grep -q 'not found' "$CNT/err" && nf10=1 || nf10=0
   diff=$((n10 - n5))
@@ -511,6 +512,18 @@ deadline_case "one message, an empty inbox file present, wakes no earlier than t
 printf 'abc\n' > "$HANDOVER_DIR/inbox/legX.md"; printf '100' > "$HANDOVER_DIR/inbox/.cursor/legX"
 BUS_N=0 run 8 0.5
 [ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "an inbox smaller than its cursor counts nothing unread: no wake" || fail "shrunken inbox woke: rc=$RUN_RC $(cat "$QLOG")"
+
+SYM="$tmp/sym"
+mkdir -p "$SYM/h/inbox/.cursor" "$SYM/target-dir-with-a-long-name-so-the-link-is-short-of-the-cursor"
+SYMTARGET="$SYM/target-dir-with-a-long-name-so-the-link-is-short-of-the-cursor/real-inbox-file.md"
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do printf 'a consumed inbox line of some length\n'; done > "$SYMTARGET"
+ln -s "$SYMTARGET" "$SYM/h/inbox/legX.md"
+wc -c < "$SYMTARGET" | tr -d ' \n' > "$SYM/h/inbox/.cursor/legX"
+HANDOVER_DIR="$SYM/h" BUS_N=0 run 8 0.5
+[ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "a symlinked inbox whose lines are all consumed wakes nothing" || fail "consumed symlinked inbox woke: $(cat "$QLOG")"
+printf 'a new line\n' >> "$SYMTARGET"
+HANDOVER_DIR="$SYM/h" BUS_N=0 run 8 0.5
+grep -qF "$FIXED" "$QLOG" && pass "a symlinked inbox is sized through the link: a new line past the cursor wakes" || fail "symlinked inbox new line did not wake (cursor $(cat "$SYM/h/inbox/.cursor/legX")): rc=$RUN_RC $(cat "$QLOG")"
 
 echo "== succession doc =="
 if grep -q 'run `bus adopt <new chief>` as the worker' "$REPO/docs/handover/worker-sections/succession.md" && grep -q 'no edge to' "$REPO/docs/handover/worker-sections/succession.md"; then pass "succession.md tells the worker to run bus adopt and why"; else fail "succession.md lacks the bus adopt instruction"; fi

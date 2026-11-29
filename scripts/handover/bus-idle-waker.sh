@@ -144,7 +144,7 @@ scan() {
         elif [ -z "$BUS_STAMP" ]; then BUS_STAMP="$line"
         else BUS_STAMP="$BUS_STAMP"$'\n'"$line"
         fi
-    done < <(stat -c '%n %s %y' -- "${files[@]}" 2>/dev/null || stat -f '%N %z %Fm' -- "${files[@]}" 2>/dev/null || printf '%s\n' "$STAT_FAILED")
+    done < <(stat -L -c '%n %s %y' -- "${files[@]}" 2>/dev/null || stat -L -f '%N %z %Fm' -- "${files[@]}" 2>/dev/null || printf '%s\n' "$STAT_FAILED")
     [ "$bus_ok" -eq 1 ] || BUS_STAMP=""
 }
 STAT_FAILED="bus-idle-waker: stat failed"
@@ -249,6 +249,7 @@ while :; do
     n="$UNREAD_N"
     now="${EPOCHREALTIME:-}"
     [ -n "$now" ] || now="$(date +%s.%N)"
+    now="${now/,/.}"
     if [ "${n:-0}" -gt 0 ]; then
         if [ "$n" != "$prev_n" ]; then wakes=0; clear_capped; fi
         prev_n="$n"
