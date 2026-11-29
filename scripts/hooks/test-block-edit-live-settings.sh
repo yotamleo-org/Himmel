@@ -4531,6 +4531,9 @@ cp x .claude/settings.json")"
 assert_rc "11804e a real cp into the primary .claude directory after the heredoc denies" 2 \
     "$(bash_rc_of "$PRIMARY" "$T11804_CMD
 cp x .claude/")"
+assert_rc "11804i a redirect onto the primary settings.json after the heredoc denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11804_CMD
+echo x > .claude/settings.json")"
 msg_of() {
     local cwd="$1" cmd="$2"
     shift 2

@@ -1664,9 +1664,11 @@ _py_heredoc_body() {
     _PYH_BODY=$body
 }
 
+_PY_RXTRA='filehandler|zipfile|tarfile|sqlite3|shelve|dbm|fileinput|mmap|logging|tempfile|builtins|operator|functools|contextlib|globals|locals|vars|__dict__|__class__|__subclasses__|__getattribute__|__getitem__|modules|methodcaller|attrgetter|redirect_|shutil|fileio|gzip|bz2|lzma|urlretrieve|dump[[:space:]]*\(|stream[[:space:]]*=|std(out|err)[[:space:]]*=([^=]|$)'
+
 _py_body_readonly() {
     local LC_ALL=C nl=$'\n' body=$1 mode=$2 ob bl b b2 lit words w ralias wp wm
-    local rextra='filehandler|zipfile|tarfile|sqlite3|shelve|dbm|fileinput|mmap|logging|tempfile|builtins|operator|functools|contextlib|globals|locals|vars|__dict__|__class__|__subclasses__|__getattribute__|__getitem__|modules|methodcaller|attrgetter|redirect_|shutil|fileio|gzip|bz2|lzma|urlretrieve|dump[[:space:]]*\(|stream[[:space:]]*=|std(out|err)[[:space:]]*=([^=]|$)' \
+    local rextra=$_PY_RXTRA \
         rfrom='(^|[;[:space:]])from[[:space:]]+[a-z0-9_.]+[[:space:]]+import' \
         rbareopen='(^|[^a-z0-9_])open($|[^a-z0-9_])' \
         rdotopen='\.[[:space:]]*open' \
@@ -3632,11 +3634,22 @@ _dc_data_bodies() {
 }
 
 _pyd_inert() {
-    local LC_ALL=C lb rnonascii=$'[^\t\n -~]'
+    local LC_ALL=C lb b2 q="'" nl=$'\n' rnonascii=$'[^\t\n -~]'
+    local ropen="open[[:space:]]*\\([^(),*]*(\\([^()]*\\)[^(),]*)*(,[[:space:]]*[$q\"][rbt]+[$q\"][[:space:]]*)?(,[[:space:]]*(encoding|errors|newline)[[:space:]]*=[[:space:]]*[$q\"][a-z0-9_-]*[$q\"][[:space:]]*)*\\)"
+    local ralias="(^|[;[:space:]])import[[:space:]][^;$nl]*[[:space:]]as[[:space:]]"
+    local rdotopen='\.[[:space:]]*open' rbareopen='(^|[^a-z0-9_])open($|[^a-z0-9_])'
     [[ $1 =~ $rnonascii ]] && return 1
     lb=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
     interp_write_api "$lb" && return 1
     interp_dyn_api "$lb" && return 1
+    [[ $lb =~ $_PY_RXTRA ]] && return 1
+    [[ $lb =~ $ralias ]] && return 1
+    [[ $lb =~ $rdotopen ]] && return 1
+    b2=$lb
+    while [[ $b2 =~ $ropen ]]; do b2=${b2/"${BASH_REMATCH[0]}"/ }; done
+    b2=$(printf '%s\n' "$b2" | sed -E "s/'[^']*'|\"[^\"]*\"/0/g")
+    [[ $b2 =~ open[[:space:]]*\( ]] && return 1
+    [[ $b2 =~ $rbareopen ]] && return 1
     return 0
 }
 
