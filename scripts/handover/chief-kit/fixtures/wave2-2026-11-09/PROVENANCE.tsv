@@ -14,3 +14,4 @@ synthetic/	each other synthetic file says why it is synthetic in itself: a fixtu
 (every file)	redacted for the no-tmp-literal lint: the system temp, var-temp and shared-memory directories in quoted text are written TMP_DIR, VAR_TMP_DIR and DEV_SHM_DIR	2026-11-29
 (every file)	redacted for the version-timing-words lint: a version name right after a timing word in quoted text loses its leading v	2026-11-29
 bodies.json	PR #4961 loses the backticks around one guest-exec go.sh example, so the tree scan of settings-allow.test.mjs does not read it as a printed chief command	2026-11-29
+bodies.json	PRs #4363 and #4988 quote a loop and a service with the words the WS5 T13(b) invariant reads as new always-on surface; they are written while-True and service there	2026-11-29
