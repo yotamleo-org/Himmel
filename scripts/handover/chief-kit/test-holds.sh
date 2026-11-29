@@ -830,12 +830,12 @@ printf 'scripts/t3tree/\n' > "$W/paths-tree"
 run hp read --repo "$R" --paths-from "$W/paths-tree"
 same "T3 a --paths-from line ending in / selects the rows under it (and not a sibling dir with the same prefix)" "$(printf '%s\n' "$OUT" | cut -f1 | sort | paste -sd, -)" "scripts/t3tree/a.sh,scripts/t3tree/sub/b.sh"
 
-printf '5050\tfeat/himmel-9504-x\tfeat(x): [PROJ-9504] t\tscripts/t3pr.sh\n5050\tfeat/himmel-9504-x\tfeat(x): [PROJ-9504] t\tscripts/t3pr-live.sh\n' > "$W/pr-files.tsv"
+printf '5050\tfeat/acme-9504-x\tfeat(x): [PROJ-9504] t\tscripts/t3pr.sh\n5050\tfeat/acme-9504-x\tfeat(x): [PROJ-9504] t\tscripts/t3pr-live.sh\n' > "$W/pr-files.tsv"
 put_row scripts/t3pr-live.sh PROJ-9599 other "$(mkdoc PROJ-9599-case.md)"
 touch "$(rowf scripts/t3pr-live.sh)"
 run env HOLDS_GH="$W/bin/gh-open" python3 -I "$SUT" sync-prs --repo "$R" --files-from "$W/pr-files.tsv"
 same "T3 sync-prs exits 0" "$RC" 0
-same "T3 sync-prs writes a pr row: key from the title, label branch:<head>, source pr, the PR number" "$(cut -f1,2,4,5 "$(rowf scripts/t3pr.sh)" | tr '\t' ' ')" "PROJ-9504 branch:feat/himmel-9504-x pr 5050"
+same "T3 sync-prs writes a pr row: key from the title, label branch:<head>, source pr, the PR number" "$(cut -f1,2,4,5 "$(rowf scripts/t3pr.sh)" | tr '\t' ' ')" "PROJ-9504 branch:feat/acme-9504-x pr 5050"
 same "T3 sync-prs leaves a file that has a live row alone" "$(cut -f1 "$(rowf scripts/t3pr-live.sh)")" PROJ-9599
 printf '5051\tfeat/no-key\tno key in the title\tscripts/t3pr2.sh\n' > "$W/pr-files2.tsv"
 run env HOLDS_GH="$W/bin/gh-open" python3 -I "$SUT" sync-prs --repo "$R" --files-from "$W/pr-files2.tsv"

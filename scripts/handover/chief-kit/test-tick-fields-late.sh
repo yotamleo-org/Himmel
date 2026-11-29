@@ -10,6 +10,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HASH='#'
 KP=HIMMEL
+kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
@@ -45,7 +46,7 @@ mk_ow 903 "In Progress" Epic
 mk_ow 904 "To Do" Task
 owa="$(ow_of "$(ow_tick)")"
 [ "$owa" = "2:$KP-901,$KP-902" ] && pass 'orphans-wip= counts the orphans and names them (Epic and To Do excluded)' || fail "orphans-wip= is '$owa'"
-owb_rows='4001\tfix: ['"$KP"'-901] x\tfix/himmel-901-x\n'
+owb_rows='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n'
 owb="$(ow_of "$(OW_PR_ROWS="$owb_rows" ow_tick)")"
 [ "$owb" = "1:$KP-902" ] && pass 'orphans-wip= drops a ticket an open PR cites' || fail "orphans-wip= with a PR is '$owb'"
 owc="$(ow_of "$(OW_GH_FAIL=1 ow_tick)")"
@@ -60,10 +61,10 @@ contains '--verbose labels orphans-wip' "$(NEXT_DISPATCH_MIRROR="$OW" NEXT_DISPA
 OW_SAVE="$OW"; OW="$W/ow-inci-mirror/HIMMEL"; mkdir -p "$OW"
 mk_ow 921 "IN CI" Task
 mk_ow 922 "IN CI" Task
-OW_MERGED_ROWS='4400\tfix: ['"$KP"'-921] x\tfix/himmel-921-x\n'
+OW_MERGED_ROWS='4400\tfix: ['"$KP"'-921] x\tfix/'"$kp"'-921-x\n'
 owi="$(ow_of "$(OW_MERGED_ROWS="$OW_MERGED_ROWS" ow_tick)")"
 [ "$owi" = "2:$KP-921,$KP-922" ] && pass 'orphans-wip= counts an IN CI ticket with a merged PR and one with no PR' || fail "orphans-wip= with IN CI tickets is '$owi'"
-owj_rows='4401\tfix: ['"$KP"'-921] y\tfix/himmel-921-y\n'
+owj_rows='4401\tfix: ['"$KP"'-921] y\tfix/'"$kp"'-921-y\n'
 owj="$(ow_of "$(OW_MERGED_ROWS="$OW_MERGED_ROWS" OW_PR_ROWS="$owj_rows" ow_tick)")"
 [ "$owj" = "1:$KP-922" ] && pass 'orphans-wip= drops an IN CI ticket an open PR cites' || fail "orphans-wip= with an IN CI open PR is '$owj'"
 owk="$(ow_of "$(OW_MERGED_FAIL=1 ow_tick)")"
@@ -209,14 +210,14 @@ printf '# chief\n\n## Live state\npool-disposition: '"$KP"'-904 question operato
 # shellcheck disable=SC2016  # the fixture expands arguments when the classifier runs
 printf '#!/bin/sh\nfor k in "$@"; do printf "%%s\\tLOCAL-NATIVE\\tstub\\n" "$k"; done\n' > "$W/pd-classify"
 chmod +x "$W/pd-classify"
-pd_rows='4001\tfix: ['"$KP"'-901] x\tfix/himmel-901-x\n'
+pd_rows='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n'
 pd_tick="$(NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS="$pd_rows" TOKEN='' bash "$SUT" --doc "$pd_doc" 2>/dev/null)"
 contains 'a real tick uses the shared pool interpretation with PR ownership and chief decisions' "$pd_tick" ' pool=3/1/2/1 '
 
 PDI="$W/pdi-mirror/HIMMEL"; mkdir -p "$PDI" "$W/ic-dir"
 cp "$PD"/*.md "$PDI"/; cp "$W/pd-mirror/HIMMEL.versions.tsv" "$W/pdi-mirror/HIMMEL.versions.tsv"
 ic_doc="$W/ic-dir/$KP-8336-chief.md"; cp "$pd_doc" "$ic_doc"
-ic_tick() { NEXT_DISPATCH_MIRROR="$PDI" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/himmel-901-x\n' TICK_STATE_DIR="$W/ic-state" TOKEN='' bash "$SUT" "$@" --doc "$ic_doc" 2>/dev/null; }
+ic_tick() { NEXT_DISPATCH_MIRROR="$PDI" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_STATE_DIR="$W/ic-state" TOKEN='' bash "$SUT" "$@" --doc "$ic_doc" 2>/dev/null; }
 not_contains 'with no versionless operator ticket the tick prints no INTAKE=' "$(ic_tick)" ' INTAKE='
 not_contains 'with no focus-chains.json the tick prints no chains=' "$(ic_tick)" ' chains='
 sed -e 's/^labels: \[\]/labels: ["operator-directed"]/' -e 's/904/905/g' "$OW/$KP-904.md" > "$PDI/$KP-905.md"
@@ -234,7 +235,7 @@ contains 'the plain tick intake: line carries the oldest age' "$(ic_tick --verbo
 printf '%s\n0\n' "$((ia_now - 3 * 3600 - 60))" > "$W/handover/inbox/N65.md.wait.intake"
 contains 'the oldest of several waiter clocks wins' "$(ic_tick)" ' INTAKE-AGE=7h'
 rm -f "$W/handover/inbox/N65.md.wait.intake"
-ic_stderr() { NEXT_DISPATCH_MIRROR="$PDI" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/himmel-901-x\n' TICK_STATE_DIR="$W/ic-state" TOKEN='' bash "$SUT" --doc "$ic_doc" >/dev/null 2>"$W/ic-err"; cat "$W/ic-err"; }
+ic_stderr() { NEXT_DISPATCH_MIRROR="$PDI" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_STATE_DIR="$W/ic-state" TOKEN='' bash "$SUT" --doc "$ic_doc" >/dev/null 2>"$W/ic-err"; cat "$W/ic-err"; }
 for ia_bad_clock in 'garbage' '18446744073709551616'; do
     printf '%s\n0\n' "$ia_bad_clock" > "$ia_clock"
     ia_bad="$(ic_tick)"; ia_rc=$?
@@ -272,7 +273,7 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     for f in "$real_scripts"/handover/*; do [ "${f##*/}" = chief-kit ] || ln -s "$f" "$sk/handover/${f##*/}"; done
     for f in "$HERE"/*; do [ "${f##*/}" = next-dispatchable.sh ] || ln -s "$f" "$sk/handover/chief-kit/${f##*/}"; done
     printf '#!/usr/bin/env bash\ncase " $* " in *" --dispositions "*) sleep 8 ;; esac\nexec bash %q "$@"\n' "$HERE/next-dispatchable.sh" > "$sk/handover/chief-kit/next-dispatchable.sh"
-    pd_slow() { NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/himmel-901-x\n' TICK_POOL_WAIT=1 TICK_STATE_DIR="$W/pd-slow-state" TOKEN='' "$_TIMEOUT_BIN" -k 2 6 bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc" 2>/dev/null; }
+    pd_slow() { NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_POOL_WAIT=1 TICK_STATE_DIR="$W/pd-slow-state" TOKEN='' "$_TIMEOUT_BIN" -k 2 6 bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc" 2>/dev/null; }
     pd_slow_out="$(pd_slow)"; pd_rc=$?
     [ "$pd_rc" -eq 0 ] && pass 'a slow pool snapshot never holds the tick past its budget' || fail "a slow pool snapshot held the tick past its 6 s budget (rc $pd_rc)"
     contains 'the tick reads pool=? until the slow snapshot lands' "$pd_slow_out" ' pool=? '
@@ -280,7 +281,7 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     contains 'the next tick counts from the finished snapshot' "$(pd_slow)" ' pool=3/1/2/1 '
     # shellcheck disable=SC2016  # the wrapper's own $vars expand when it runs, not here
     printf '#!/usr/bin/env bash\ncase " $* " in *" --dispositions "*) [ -z "${SPIN:-}" ] || { %s; } ;; esac\nexec bash %q "$@"\n' "$spin9342" "$HERE/next-dispatchable.sh" > "$sk/handover/chief-kit/next-dispatchable.sh"
-    pd_cpu9342() { rm -rf "$W/pd-cpu-state"; cpu9342 "$W/pd-cpu-line" env SPIN="$1" TOKEN= NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/himmel-901-x\n' TICK_POOL_WAIT=30 TICK_STATE_DIR="$W/pd-cpu-state" bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc"; }
+    pd_cpu9342() { rm -rf "$W/pd-cpu-state"; cpu9342 "$W/pd-cpu-line" env SPIN="$1" TOKEN= NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_POOL_WAIT=30 TICK_STATE_DIR="$W/pd-cpu-state" bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc"; }
     pd_base9342="$(pd_cpu9342 '')"
     contains 'the control tick counts from the snapshot it waited for' "$(cat "$W/pd-cpu-line")" ' pool=3/1/2/1 '
     pd_spin9342="$(pd_cpu9342 1)"
@@ -574,10 +575,10 @@ d_tick() {
     WORKERS="${3:-$KP-111-legN61 $KP-333-legN333}" STUB_DISPATCH_RUNS="$1" STUB_DISPATCH_JOBS="$2" STUB_DISPATCH_LOG="$d_log" bash "$SUT" 2>/dev/null
 }
 d_head=1111111111111111111111111111111111111111
-d_pr_rows="3768\\tfix/himmel-111-mac\\ttrue\\tme\\tfalse\\t2026-01-01T00:00:00Z\\t0\\t$d_head\\t\\n"
+d_pr_rows="3768\\tfix/${kp}-111-mac\\ttrue\\tme\\tfalse\\t2026-01-01T00:00:00Z\\t0\\t$d_head\\t\\n"
 
 : > "$d_log"
-d_late="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4001\\t$d_wf\\tfix/himmel-111-mac\\t$d_head\\t$(d_iso 6150)\\n" "9\\t3\\t$(d_iso 300)\\n")"
+d_late="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4001\\t$d_wf\\tfix/${kp}-111-mac\\t$d_head\\t$(d_iso 6150)\\n" "9\\t3\\t$(d_iso 300)\\n")"
 contains 'a run at 85 % of its job timeout lists dispatch= with the worker, elapsed/timeout and jobs done' "$d_late" 'dispatch=4001:N61:102/120m:3/9@1111111:late'
 contains 'a run at 85 % of its job timeout raises ACTION dispatch-stall' "$d_late" 'ACTION dispatch-stall 4001 N61'
 not_contains 'a run on the open PR head is not stale-head' "$d_late" 'stale-head'
@@ -587,27 +588,27 @@ if grep -q '^runs .*per_page=100' "$d_log"; then pass 'the runs list asks for th
 d_jobs="$(grep -c '^jobs ' "$d_log")"
 if [ "$d_jobs" = 1 ]; then pass 'one tick reads the jobs of each run once'; else fail "jobs reads per tick = $d_jobs, want 1"; fi
 
-d_early="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4002\\t$d_wf\\tfix/himmel-111-mac\\t$d_head\\t$(d_iso 1470)\\n" "9\\t1\\t$(d_iso 120)\\n")"
+d_early="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4002\\t$d_wf\\tfix/${kp}-111-mac\\t$d_head\\t$(d_iso 1470)\\n" "9\\t1\\t$(d_iso 120)\\n")"
 contains 'a run at 20 % of its job timeout is listed' "$d_early" 'dispatch=4002:N61:24/120m:1/9@1111111'
 not_contains 'a run at 20 % of its job timeout is not flagged late' "$d_early" ':late'
 not_contains 'a run at 20 % of its job timeout raises no ACTION dispatch-stall' "$d_early" 'ACTION dispatch-stall'
 
-d_idle="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4003\\t$d_wf\\tfix/himmel-111-mac\\t$d_head\\t$(d_iso 2400)\\n" "9\\t1\\t$(d_iso 2100)\\n")"
+d_idle="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4003\\t$d_wf\\tfix/${kp}-111-mac\\t$d_head\\t$(d_iso 2400)\\n" "9\\t1\\t$(d_iso 2100)\\n")"
 contains 'a run whose jobs have not changed state for 30 min is flagged idle' "$d_idle" 'dispatch=4003:N61:40/120m:1/9@1111111:idle'
 contains 'an idle run raises ACTION dispatch-stall' "$d_idle" 'ACTION dispatch-stall 4003 N61'
 
-d_orph="$(d_tick "4004\\t$d_wf\\tfix/himmel-333-mac\\t$d_head\\t$(d_iso 300)\\n" "9\\t1\\t$(d_iso 60)\\n")"
+d_orph="$(d_tick "4004\\t$d_wf\\tfix/${kp}-333-mac\\t$d_head\\t$(d_iso 300)\\n" "9\\t1\\t$(d_iso 60)\\n")"
 contains 'a run whose worker is WRAPPED is flagged orphan' "$d_orph" 'dispatch=4004:N333:5/120m:1/9@1111111:orphan'
 contains 'an orphan run raises ACTION dispatch-stall' "$d_orph" 'ACTION dispatch-stall 4004 N333'
 
-d_stale="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4005\\t$d_wf\\tfix/himmel-111-mac\\t2222222222222222222222222222222222222222\\t$(d_iso 300)\\n" "9\\t1\\t$(d_iso 60)\\n")"
+d_stale="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4005\\t$d_wf\\tfix/${kp}-111-mac\\t2222222222222222222222222222222222222222\\t$(d_iso 300)\\n" "9\\t1\\t$(d_iso 60)\\n")"
 contains 'a run whose head is no longer the PR head is flagged stale-head' "$d_stale" 'dispatch=4005:N61:5/120m:1/9@2222222:stale-head'
 not_contains 'a stale head alone raises no ACTION dispatch-stall' "$d_stale" 'ACTION dispatch-stall'
 
 d_other="$(d_tick "4006\\t$d_wf\\trelease/other\\t$d_head\\t$(d_iso 300)\\n" "9\\t1\\t$(d_iso 60)\\n")"
 not_contains 'a run on a branch no worker or PR owns is not listed' "$d_other" 'dispatch='
 
-d_cap="$(TICK_DISPATCH_MAX=1 STUB_PR_ROWS="$d_pr_rows" d_tick "4010\\t$d_wf\\tfix/himmel-111-mac\\t$d_head\\t$(d_iso 300)\\n4011\\t$d_wf\\tfix/himmel-111-mac\\t$d_head\\t$(d_iso 6150)\\n" "9\\t3\\t$(d_iso 300)\\n")"
+d_cap="$(TICK_DISPATCH_MAX=1 STUB_PR_ROWS="$d_pr_rows" d_tick "4010\\t$d_wf\\tfix/${kp}-111-mac\\t$d_head\\t$(d_iso 300)\\n4011\\t$d_wf\\tfix/${kp}-111-mac\\t$d_head\\t$(d_iso 6150)\\n" "9\\t3\\t$(d_iso 300)\\n")"
 contains 'under the per-tick cap the oldest run is read first, so a hung run is never crowded out by newer ones' "$d_cap" 'dispatch=4011:'
 not_contains 'under the per-tick cap a newer run does not take the slot of an older one' "$d_cap" '4010:'
 
@@ -615,7 +616,7 @@ d_none="$(d_tick '' '')"
 not_contains 'no in-flight run leaves dispatch= out of the compact line' "$d_none" 'dispatch='
 d_down="$(STUB_DISPATCH_RC=1 d_tick '' '')"
 contains 'an unreadable runs list reads dispatch=?' "$d_down" 'dispatch=?'
-d_verbose="$(STUB_PR_ROWS="$d_pr_rows" WORKERS=''"$KP"'-111-legN61' STUB_DISPATCH_RUNS="4002\\t$d_wf\\tfix/himmel-111-mac\\t$d_head\\t$(d_iso 1470)\\n" STUB_DISPATCH_JOBS="9\\t1\\t$(d_iso 120)\\n" bash "$SUT" --verbose 2>/dev/null)"
+d_verbose="$(STUB_PR_ROWS="$d_pr_rows" WORKERS=''"$KP"'-111-legN61' STUB_DISPATCH_RUNS="4002\\t$d_wf\\tfix/${kp}-111-mac\\t$d_head\\t$(d_iso 1470)\\n" STUB_DISPATCH_JOBS="9\\t1\\t$(d_iso 120)\\n" bash "$SUT" --verbose 2>/dev/null)"
 contains 'verbose labels dispatch' "$d_verbose" 'dispatch: 4002:N61:24/120m:1/9@1111111'
 
 f_dir="$W/focus6829"
@@ -1281,7 +1282,7 @@ printf '{"lastSync":"%s","total":4,"project":"HIMMEL"}\n' "$(date -u +%Y-%m-%dT%
 mkdir -p "$PH/w"; ph_w="$PH/w/$KP-901-N1-x-2026-11-15.md"
 printf '# w\n\n## Results\n- 10:00 LIVE — on it\n' > "$ph_w"
 printf '#!/usr/bin/env bash\necho "status: FRESH"\nexit 11\n' > "$PH/lock-held.sh"; chmod +x "$PH/lock-held.sh"
-printf '4999\tfeat/other\tfalse\tme\tfalse\n5001\tfeat/himmel-904-x\tfalse\tme\tfalse\n4761\tupstream/fix\tfalse\tbob\ttrue\n' > "$PH/open-prs.tsv"
+printf '4999\tfeat/other\tfalse\tme\tfalse\n5001\tfeat/'"$kp"'-904-x\tfalse\tme\tfalse\n4761\tupstream/fix\tfalse\tbob\ttrue\n' > "$PH/open-prs.tsv"
 cat > "$PH/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$PH_GH_LOG"

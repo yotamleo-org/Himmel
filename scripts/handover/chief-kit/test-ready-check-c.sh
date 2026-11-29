@@ -313,7 +313,7 @@ ANC_WF=.github/workflows/macos-cadence.yml
 ANC_PRFILE=scripts/pr-file.sh
 ANC_OLD=scripts/old-name.sh
 ANC_NEW=scripts/new-name.sh
-ANC_BRANCH=fix/himmel-7245-macos-bsd-tools
+ANC_BRANCH=fix/acme-7245-macos-bsd-tools
 git -C "$WF_REPO_ROOT" show HEAD:"$ANC_WF" > "$WFDIR/macos-cadence.yml"
 anc_blob() { printf '%s\n' "$1" | git -C "$REPO" hash-object -w --stdin; }
 anc_commit() {

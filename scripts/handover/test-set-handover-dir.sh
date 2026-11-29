@@ -185,7 +185,7 @@ GUARD_WB="$HOOKS/block-write-into-main-checkout.sh"
 . "$HOOKS/lib-fixture-root.sh"
 if ! T19_ROOT=$(fixture_root); then echo "FAIL T19 no non-temp fixture root"; FAILED=$((FAILED + 1)); T19_ROOT=""; fi
 if [ -n "$T19_ROOT" ]; then
-    T19_FIX=$(mktemp -d "$T19_ROOT/.himmel-9497-fix-XXXXXX") || exit 1
+    T19_FIX=$(mktemp -d "$T19_ROOT/.acme-9497-fix-XXXXXX") || exit 1
     trap 'rm -rf "$TMP" "$T19_FIX"' EXIT
     T19_PRI="$T19_FIX/github/himmel"
     mkdir -p "$T19_PRI/scripts/handover" "$T19_FIX/state/handovers"

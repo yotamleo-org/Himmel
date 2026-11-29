@@ -78,7 +78,7 @@ verdict() {
   printf 'mac: %s\n' "$vmac" >> "$vf"
 }
 
-BR=chore/himmel-5647-config-ui-playwright-ci
+BR=chore/acme-5647-config-ui-playwright-ci
 FHEAD=1080d424a81d7cb754e1abd312fa3d87467863b7
 SHA=$(ready_pass_repo "$REPO") || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 SHA2=$(ready_pass_repo "$REPO" 2) || { echo "FAIL: ready_pass_repo" >&2; exit 1; }

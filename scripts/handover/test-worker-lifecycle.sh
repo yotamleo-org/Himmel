@@ -74,7 +74,7 @@ git init -q "$WORK_REPO"
 HANDOVER_DIR="$TMP/state/handovers"
 mkdir -p "$HANDOVER_DIR"
 git init -q "$TMP/state"
-HANDOVER="$HANDOVER_DIR/himmel-1463.md"
+HANDOVER="$HANDOVER_DIR/acme-1463.md"
 cat > "$HANDOVER" <<EOF
 ---
 resume_cwd: $WORK_REPO

@@ -12,6 +12,7 @@
 # Run: bash scripts/handover/chief-kit/test-gen-briefs.sh
 set -u
 KP=HIMMEL
+kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 LP=LUNA
 kpfill() { sed "s/@@KP@@/$KP/g" "$1" > "$1.kp" && cat "$1.kp" > "$1" && rm -f "$1.kp"; }
 export UNGUARDED_LAUNCH_OK=1
@@ -131,8 +132,8 @@ export GEN_BRIEFS_ROUTE_CMD="$WORK/stub-route.sh" ROUTE_LOG="$WORK/route.log" RO
 
 cat > "$WORK/workers.json" <<'EOF'
 [
- {"label":"N901","keys":["@@KP@@-9001"],"slug":"plain-fix","branch":"fix/himmel-9001-plain-fix","title":"a plain fix","desc":"fix the plain thing","why":"it is broken","prior":"@@KP@@-9000 (the earlier fix). Source: `git log -3 -- scripts/x`.","writes":"scripts/x/","scope":"`scripts/x/`","scope_short":"scripts/x","commit":"fix(x): [@@KP@@-9001] fix the plain thing"},
- {"label":"N902","keys":["@@KP@@-9002","@@KP@@-9003"],"slug":"hook-fix","branch":"fix/himmel-9002-hook-fix","title":"a hook fix","desc":"fix the hook thing","why":"the hook is broken","prior":"none found (qmd jira-himmel hook thing)","writes":"scripts/hooks/h.sh","scope":"`scripts/hooks/h.sh`","scope_short":"h.sh","hook":true,"judge":true,"env":true,"commit":"fix(hooks): [@@KP@@-9002] fix the hook","extra":"GREEN controls stay."}
+ {"label":"N901","keys":["@@KP@@-9001"],"slug":"plain-fix","branch":"fix/acme-9001-plain-fix","title":"a plain fix","desc":"fix the plain thing","why":"it is broken","prior":"@@KP@@-9000 (the earlier fix). Source: `git log -3 -- scripts/x`.","writes":"scripts/x/","scope":"`scripts/x/`","scope_short":"scripts/x","commit":"fix(x): [@@KP@@-9001] fix the plain thing"},
+ {"label":"N902","keys":["@@KP@@-9002","@@KP@@-9003"],"slug":"hook-fix","branch":"fix/acme-9002-hook-fix","title":"a hook fix","desc":"fix the hook thing","why":"the hook is broken","prior":"none found (qmd jira-himmel hook thing)","writes":"scripts/hooks/h.sh","scope":"`scripts/hooks/h.sh`","scope_short":"h.sh","hook":true,"judge":true,"env":true,"commit":"fix(hooks): [@@KP@@-9002] fix the hook","extra":"GREEN controls stay."}
 ]
 EOF
 kpfill "$WORK/workers.json"
@@ -230,7 +231,7 @@ b1="$(cat "$D1" 2>/dev/null)"; b2="$(cat "$D2" 2>/dev/null)"
 has "the brief names the chief" "$b1" "HIMMEL-nextleg-2026-10-08BZ-roadmap-chief"
 has "the brief carries a nonce in the chief letter's shape" "$b1" "BZ-N901-"
 has "the brief names the base sha" "$b1" "4ccb59dd6de2eba962c75f136096cd7b721ae312"
-has "the brief names the worktree under the repo" "$b1" "$REPO/.claude/worktrees/fix+himmel-9001-plain-fix"
+has "the brief names the worktree under the repo" "$b1" "$REPO/.claude/worktrees/fix+acme-9001-plain-fix"
 has "the brief carries the handover root" "$b1" "$WORK/handovers"
 has "a two-key worker's Why lists both tickets' get commands" "$b2" "get $KP-9003"
 has "a hook worker's brief says it is launched with the bypass" "$b2" "hook-integrity bypass flag"
@@ -277,7 +278,7 @@ side="$(cat "$BUCKET/fleet.launchers.sha256" 2>/dev/null)"
 sha_of() { python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
 has "the sha256 sidecar records launcher 1 at write time" "$side" "$(sha_of "$BUCKET/launch-N901.sh")  $BUCKET/launch-N901.sh"
 has "and launcher 2" "$side" "$(sha_of "$BUCKET/launch-N902.sh")  $BUCKET/launch-N902.sh"
-has "it created both worktrees via the seam" "$(paste -sd, "$WORK/wt.log")" "fix/himmel-9001-plain-fix,fix/himmel-9002-hook-fix"
+has "it created both worktrees via the seam" "$(paste -sd, "$WORK/wt.log")" "fix/acme-9001-plain-fix,fix/acme-9002-hook-fix"
 [ -f "$WORK/workers.json.out" ] && pass "the .out file records the nonces" || fail "no .out file"
 has "nothing was launched (no signal files)" "$(ls "$WORK/w" 2>&1)" "No such file"
 
@@ -331,7 +332,7 @@ python3 "$SUT" "$WORK/short.json" --base 4ccb59d --chief BZ --bucket "$BUCKET" -
 python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --console BZ --bucket "$WORK/b-oldflag" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/oldflag.err"; rc=$?
 [ "$rc" = 2 ] && grep -q 'unrecognized arguments: --console' "$WORK/oldflag.err" && [ ! -e "$WORK/b-oldflag/launch-N901.sh" ] && pass "the retired --console flag is refused (rc 2, nothing written)" || fail "--console rc=$rc"
 
-sed 's#fix/himmel-9001-plain-fix#fix/fail-me#' "$WORK/workers.json" > "$WORK/wtfail.json"
+sed 's#fix/acme-9001-plain-fix#fix/fail-me#' "$WORK/workers.json" > "$WORK/wtfail.json"
 python3 "$SUT" "$WORK/wtfail.json" --base 4ccb59d --chief BZ --bucket "$WORK/b2" --repo "$REPO" --handover-root "$WORK/h" >/dev/null 2>"$WORK/wtfail.err"; rc=$?
 [ "$rc" = 1 ] && [ ! -e "$WORK/b2/launch-N901.sh" ] && pass "a failed worktree writes no brief for that worker" || fail "worktree failure rc=$rc"
 
@@ -523,11 +524,11 @@ EOF
 chmod +x "$WORK/ov-gh.sh"
 cat > "$WORK/ov-prs.json" <<'EOF'
 [{"number":4242,"title":"outside fix","headRefName":"contrib/x","isCrossRepository":true,"files":[{"path":"scripts/wr/a.sh"},{"path":"docs/other.md"}]},
- {"number":4243,"title":"our fix","headRefName":"fix/himmel-1-y","isCrossRepository":false,"files":[{"path":"scripts/unrelated/z.sh"}]},
- {"number":4244,"title":"the worker's own PR","headRefName":"fix/himmel-9001-plain-fix","isCrossRepository":false,"files":[{"path":"scripts/wr/a.sh"}]}]
+ {"number":4243,"title":"our fix","headRefName":"fix/acme-1-y","isCrossRepository":false,"files":[{"path":"scripts/unrelated/z.sh"}]},
+ {"number":4244,"title":"the worker's own PR","headRefName":"fix/acme-9001-plain-fix","isCrossRepository":false,"files":[{"path":"scripts/wr/a.sh"}]}]
 EOF
 cat > "$WORK/ov-none.json" <<'EOF'
-[{"number":4243,"title":"our fix","headRefName":"fix/himmel-1-y","isCrossRepository":false,"files":[{"path":"scripts/unrelated/z.sh"}]}]
+[{"number":4243,"title":"our fix","headRefName":"fix/acme-1-y","isCrossRepository":false,"files":[{"path":"scripts/unrelated/z.sh"}]}]
 EOF
 ovgen() {
     OV_FIXTURE="$2" GEN_BRIEFS_GH_CMD="$1" python3 "$SUT" "$3" --base 4ccb59d --chief BZ --bucket "$4" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >"$WORK/ov.out" 2>&1; OV_RC=$?
@@ -569,7 +570,7 @@ OV5A="$(cat "$WORK"/ov5/*-N901-plain-fix-*.md 2>/dev/null)"
 has "a failing gh still says unknown for the PRs" "$OV5A" 'Overlaps:** unknown (gh failed)'
 has "a failing gh still names the wave sibling" "$OV5A" 'worker N902 also writes scripts/x/y.sh'
 cat > "$WORK/ov-fork.json" <<'EOF'
-[{"number":4260,"title":"fork","headRefName":"fix/himmel-9001-plain-fix","isCrossRepository":true,"files":[{"path":"scripts/wr/a.sh"}]}]
+[{"number":4260,"title":"fork","headRefName":"fix/acme-9001-plain-fix","isCrossRepository":true,"files":[{"path":"scripts/wr/a.sh"}]}]
 EOF
 ovgen "$WORK/ov-gh.sh" "$WORK/ov-fork.json" "$WORK/wr.json" "$WORK/ov6"
 has "a fork PR on the same branch name still counts as an overlap" "$(cat "$WORK"/ov6/*-N901-plain-fix-*.md 2>/dev/null)" 'PR #4260 (outside contributor) also changes scripts/wr/a.sh'
@@ -851,10 +852,10 @@ rc=0; python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$W
 [ "$rc" = 0 ] && pass "RED control: an absolute --bucket works unchanged" || fail "absolute bucket rc=$rc"
 rc=0; (unset GEN_BRIEFS_NO_WT_CHECK; python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/nw" --repo "$REPO" --handover-root "$WORK/hr" --no-worktree >"$WORK/nw.out" 2>"$WORK/nw.err") || rc=$?
 [ "$rc" = 1 ] && [ ! -e "$WORK/nw/launch-N901.sh" ] && pass "--no-worktree with a missing worktree exits 1 and writes nothing" || fail "no-worktree rc=$rc"
-has "and prints the exact worktree.sh line" "$(cat "$WORK/nw.err")" "bash scripts/worktree.sh new fix/himmel-9001-plain-fix --no-prune"
+has "and prints the exact worktree.sh line" "$(cat "$WORK/nw.err")" "bash scripts/worktree.sh new fix/acme-9001-plain-fix --no-prune"
 NWREPO="$WORK/nwrepo"; git init -q "$NWREPO" && git -C "$NWREPO" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
-git -C "$NWREPO" worktree add -q "$NWREPO/.claude/worktrees/fix+himmel-9001-plain-fix" -b fix/himmel-9001-plain-fix 2>/dev/null
-git -C "$NWREPO" worktree add -q "$NWREPO/.claude/worktrees/fix+himmel-9002-hook-fix" -b fix/himmel-9002-hook-fix 2>/dev/null
+git -C "$NWREPO" worktree add -q "$NWREPO/.claude/worktrees/fix+acme-9001-plain-fix" -b fix/acme-9001-plain-fix 2>/dev/null
+git -C "$NWREPO" worktree add -q "$NWREPO/.claude/worktrees/fix+acme-9002-hook-fix" -b fix/acme-9002-hook-fix 2>/dev/null
 rc=0; (unset GEN_BRIEFS_NO_WT_CHECK; python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/hr/tester/nw2" --repo "$NWREPO" --handover-root "$WORK/hr" --no-worktree >/dev/null 2>"$WORK/nw2.err") || rc=$?
 [ "$rc" = 0 ] && pass "RED control: --no-worktree with existing worktrees works unchanged" || fail "existing worktrees rc=$rc: $(cat "$WORK/nw2.err")"
 
@@ -886,12 +887,12 @@ ADP="$WORK/adapter"; git init -q "$ADP" && git -C "$ADP" -c user.name=t -c user.
 ADPBASE="$(git -C "$ADP" rev-parse HEAD)"
 rc=0; env -u GEN_BRIEFS_WORKTREE_CMD python3 "$KIT/scripts/handover/chief-kit/gen-briefs.py" "$WORK/workers.json" --base "$ADPBASE" --chief BZ --bucket "$WORK/hr/tester/adp" --repo "$ADP" --handover-root "$WORK/hr" --work-dir "$WORK/w" --deadline 1791475000 --manifest "$WORK/hr/tester/adp/adp.fleet.json" >"$WORK/adp.out" 2>"$WORK/adp.err" || rc=$?
 [ "$rc" = 0 ] && pass "an adopted repo generates (rc 0)" || fail "adopted repo rc=$rc: $(cat "$WORK/adp.err") $(cat "$WORK/adp.out")"
-has "the adopter worktree is made by himmel's _new-worktree.sh run inside the adopter, without the install step" "$(cat "$WORK/adp-wt.log" 2>/dev/null)" "$ADP|fix/himmel-9001-plain-fix|--no-install"
-has "and so is the second worker's" "$(cat "$WORK/adp-wt.log" 2>/dev/null)" "$ADP|fix/himmel-9002-hook-fix|--no-install"
+has "the adopter worktree is made by himmel's _new-worktree.sh run inside the adopter, without the install step" "$(cat "$WORK/adp-wt.log" 2>/dev/null)" "$ADP|fix/acme-9001-plain-fix|--no-install"
+has "and so is the second worker's" "$(cat "$WORK/adp-wt.log" 2>/dev/null)" "$ADP|fix/acme-9002-hook-fix|--no-install"
 al="$(cat "$WORK/hr/tester/adp/launch-N901.sh" 2>/dev/null)"
 has "the adopter launcher names himmel's headed-arm-worker.sh and manifest" "$al" "$KIT/scripts/handover/chief-kit/headed-arm-worker.sh --fleet $WORK/hr/tester/adp/adp.fleet.json --profile worker-impl"
 lacks "and not a copy under the adopter" "$al" "$ADP/scripts/handover/chief-kit/"
-has "the adopter launcher exports the adopter worktree as WORKER_SESSION_REPO" "$al" "export WORKER_SESSION_REPO=$ADP/.claude/worktrees/fix+himmel-9001-plain-fix"
+has "the adopter launcher exports the adopter worktree as WORKER_SESSION_REPO" "$al" "export WORKER_SESSION_REPO=$ADP/.claude/worktrees/fix+acme-9001-plain-fix"
 has "the adopter launcher's manifest add uses himmel's fleet-manifest.sh" "$al" "$KIT/scripts/handover/chief-kit/fleet-manifest.sh add"
 has "the adopter brief's ticket-read line uses himmel's jira CLI" "$(cat "$WORK"/hr/tester/adp/$KP-9001-N901-plain-fix-*.md 2>/dev/null)" "node $KIT/scripts/jira/dist/index.js get $KP-9001"
 lacks "RED control: a himmel-repo launcher exports no WORKER_SESSION_REPO" "$l1" "WORKER_SESSION_REPO"
@@ -904,21 +905,21 @@ lacks "the adopter brief names no worker-graph lookup" "$AB" "worker-graph.sh"
 bash "$HERE/brief-lint.sh" "$WORK"/hr/tester/adp/$KP-9001-N901-plain-fix-*.md 2>"$WORK/lint-adp.err"; rc=$?
 [ "$rc" = 0 ] && pass "the adopter brief passes brief-lint.sh" || fail "adopter brief brief-lint rc=$rc: $(cat "$WORK/lint-adp.err")"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["worktree_mode"]="resume"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/rs-resume.json"
-git -C "$ADP" worktree remove --force "$ADP/.claude/worktrees/fix+himmel-9001-plain-fix"
+git -C "$ADP" worktree remove --force "$ADP/.claude/worktrees/fix+acme-9001-plain-fix"
 : > "$ADP_WT_LOG"
 rc=0; env -u GEN_BRIEFS_WORKTREE_CMD python3 "$KIT/scripts/handover/chief-kit/gen-briefs.py" "$WORK/rs-resume.json" --base "$ADPBASE" --chief BZ --bucket "$WORK/hr/tester/adp-rs" --repo "$ADP" --handover-root "$WORK/hr" --work-dir "$WORK/w" --deadline 1791475000 >"$WORK/adp-rs.out" 2>"$WORK/adp-rs.err" || rc=$?
-[ "$rc" = 0 ] && has "10776 G4 the adopter worktree is resumed by _new-worktree.sh --resume --no-install" "$(cat "$ADP_WT_LOG")" "$ADP|fix/himmel-9001-plain-fix|--resume|--no-install" || fail "10776 G4 rc=$rc: $(cat "$WORK/adp-rs.err")"
+[ "$rc" = 0 ] && has "10776 G4 the adopter worktree is resumed by _new-worktree.sh --resume --no-install" "$(cat "$ADP_WT_LOG")" "$ADP|fix/acme-9001-plain-fix|--resume|--no-install" || fail "10776 G4 rc=$rc: $(cat "$WORK/adp-rs.err")"
 has "10776 G4 the adopter brief says where it resumes" "$(cat "$WORK"/hr/tester/adp-rs/$KP-9001-N901-*.md 2>/dev/null)" "resumes at \`$ADPBASE\` (only-local)"
-git -C "$ADP" worktree remove --force "$ADP/.claude/worktrees/fix+himmel-9001-plain-fix"
+git -C "$ADP" worktree remove --force "$ADP/.claude/worktrees/fix+acme-9001-plain-fix"
 for word in origin none unknown; do
     t="$(unset GEN_BRIEFS_NO_WT_CHECK GEN_BRIEFS_WORKTREE_CMD; ADP_CHECK_WORD=$word python3 "$KIT/scripts/handover/chief-kit/gen-briefs.py" "$WORK/rs-resume.json" --base "$ADPBASE" --chief BZ --bucket "$WORK/hr/tester/adp-nw-$word" --repo "$ADP" --handover-root "$WORK/hr" --no-worktree 2>&1)"; rc=$?
     case "$word" in
-    none) has "10776 G5.$word: a branch nowhere is told to create it" "$t" "fix/himmel-9001-plain-fix --no-install"; lacks "10776 G5.$word: and not to resume it" "$t" "--resume" ;;
-    *) has "10776 G5.$word: the hint names resume" "$t" "fix/himmel-9001-plain-fix --resume --no-install" ;;
+    none) has "10776 G5.$word: a branch nowhere is told to create it" "$t" "fix/acme-9001-plain-fix --no-install"; lacks "10776 G5.$word: and not to resume it" "$t" "--resume" ;;
+    *) has "10776 G5.$word: the hint names resume" "$t" "fix/acme-9001-plain-fix --resume --no-install" ;;
     esac
     [ "$word" != unknown ] || has "10776 G5.unknown: says origin could not be reached" "$t" "origin could not be reached"
 done
-git -C "$ADP" worktree add -q "$ADP/.claude/worktrees/fix+himmel-9001-plain-fix" fix/himmel-9001-plain-fix
+git -C "$ADP" worktree add -q "$ADP/.claude/worktrees/fix+acme-9001-plain-fix" fix/acme-9001-plain-fix
 t="$(unset GEN_BRIEFS_NO_WT_CHECK GEN_BRIEFS_WORKTREE_CMD; python3 "$KIT/scripts/handover/chief-kit/gen-briefs.py" "$WORK/rs-resume.json" --base "$ADPBASE" --chief BZ --bucket "$WORK/hr/tester/adp-nw-ok" --repo "$ADP" --handover-root "$WORK/hr" --no-worktree 2>&1)"; rc=$?
 [ "$rc" = 0 ] && pass "10776 G6 --no-worktree with an existing resume worktree generates" || fail "10776 G6 rc=$rc: $t"
 has "10776 G6 the brief names the tip the worktree is at" "$(cat "$WORK"/hr/tester/adp-nw-ok/$KP-9001-N901-*.md 2>/dev/null)" "resumes at \`$ADPBASE\` (existing worktree)"
@@ -938,7 +939,7 @@ rc=0; HOME="$WORK/home" GEN_BRIEFS_WORKTREE_CMD="$WORK/wt.sh" GEN_BRIEFS_NO_WT_C
 PB="$(tr '\n' ' ' < "$WORK"/hr/tester/phi/$KP-9001-N901-plain-fix-*.md 2>/dev/null)"
 has "a phi-roots repo says it searches nothing" "$PB" "no notes search"
 lacks "and names no luna search" "$PB" "query -c luna"
-WTR="$WORK/wt-marked-repo"; git init -q "$WTR"; mkdir -p "$WTR/.claude/worktrees/fix+himmel-9001-plain-fix"; : > "$WTR/.claude/worktrees/fix+himmel-9001-plain-fix/.salus"
+WTR="$WORK/wt-marked-repo"; git init -q "$WTR"; mkdir -p "$WTR/.claude/worktrees/fix+acme-9001-plain-fix"; : > "$WTR/.claude/worktrees/fix+acme-9001-plain-fix/.salus"
 rc=0; GEN_BRIEFS_WORKTREE_CMD="$WORK/wt.sh" GEN_BRIEFS_NO_WT_CHECK=1 python3 "$KIT/scripts/handover/chief-kit/gen-briefs.py" "$WORK/workers.json" --base "$ADPBASE" --chief BZ --bucket "$WORK/hr/tester/wtm" --repo "$WTR" --handover-root "$WORK/hr" --work-dir "$WORK/w" --deadline 1791475000 >"$WORK/wtm.out" 2>"$WORK/wtm.err" || rc=$?
 has "a marker on the worker's own worktree (the repo unmarked) makes that worker's brief search nothing" "$(tr '\n' ' ' < "$WORK"/hr/tester/wtm/$KP-9001-N901-plain-fix-*.md 2>/dev/null)" "no notes search"
 DEN="$WORK/deny-repo"; git init -q "$DEN"; mkdir -p "$WORK/home2/.config/claude-glm"; printf '%s\n' "$DEN" > "$WORK/home2/.config/claude-glm/egress-denylist"
@@ -959,10 +960,10 @@ HOME="$WORK/home3" bash "$HERE/brief-lint.sh" "$WORK"/hr/tester/hlr/$KP-9001-N90
 [ "$rc" = 0 ] && pass "and the lint agrees (passes it)" || fail "holds-root brief brief-lint rc=$rc: $(cat "$WORK/lint-hlr.err")"
 ADP2="$WORK/adapter2"; git init -q "$ADP2"
 rc=0; (unset GEN_BRIEFS_NO_WT_CHECK; python3 "$KIT/scripts/handover/chief-kit/gen-briefs.py" "$WORK/workers.json" --base "$ADPBASE" --chief BZ --bucket "$WORK/hr/tester/adp2" --repo "$ADP2" --handover-root "$WORK/hr" --no-worktree >/dev/null 2>"$WORK/adp2.err") || rc=$?
-has "an adopter --no-worktree refusal prints himmel's _new-worktree.sh line, not a worktree.sh the adopter lacks" "$(cat "$WORK/adp2.err")" "$KIT/scripts/_new-worktree.sh fix/himmel-9001-plain-fix --no-install"
+has "an adopter --no-worktree refusal prints himmel's _new-worktree.sh line, not a worktree.sh the adopter lacks" "$(cat "$WORK/adp2.err")" "$KIT/scripts/_new-worktree.sh fix/acme-9001-plain-fix --no-install"
 [ "$rc" = 1 ] && [ ! -e "$WORK/hr/tester/adp2/launch-N901.sh" ] && pass "and exits 1 writing no launcher" || fail "adopter no-worktree refusal rc=$rc"
 rc=0; (cd "$WORK" && unset GEN_BRIEFS_NO_WT_CHECK; python3 "$KIT/scripts/handover/chief-kit/gen-briefs.py" "$WORK/workers.json" --base "$ADPBASE" --chief BZ --bucket "$WORK/hr/tester/adp3" --repo adapter --handover-root "$WORK/hr" --no-worktree >/dev/null 2>"$WORK/adp3.err") || rc=$?
-has "a relative --repo still exports an absolute worktree path" "$(cat "$WORK/hr/tester/adp3/launch-N901.sh" 2>/dev/null)" "export WORKER_SESSION_REPO=$ADP/.claude/worktrees/fix+himmel-9001-plain-fix"
+has "a relative --repo still exports an absolute worktree path" "$(cat "$WORK/hr/tester/adp3/launch-N901.sh" 2>/dev/null)" "export WORKER_SESSION_REPO=$ADP/.claude/worktrees/fix+acme-9001-plain-fix"
 
 cat > "$WORK/rm.json" <<EOF
 [
@@ -1248,8 +1249,8 @@ EOF
 kpfill "$WORK/gh-stub.sh"
 chmod +x "$WORK/gh-stub.sh"
 cat > "$WORK/pm.json" <<'EOF'
-[{"label":"N911","keys":["@@KP@@-9101"],"slug":"pm-fix","branch":"fix/himmel-9101-pm-fix","title":"a partial ticket","desc":"d","why":"w","prior":"@@KP@@-9000 (the earlier fix). Source: `git log -3 -- scripts/x`.","writes":"scripts/x/","scope":"`scripts/x/`","scope_short":"scripts/x","commit":"fix(x): [@@KP@@-9101] f"},
- {"label":"N912","keys":["@@KP@@-9103"],"slug":"pm-none","branch":"fix/himmel-9103-pm-none","title":"a clean ticket","desc":"d","why":"w","prior":"@@KP@@-9000 (the earlier fix). Source: `git log -3 -- scripts/x`.","writes":"scripts/x/","scope":"`scripts/x/`","scope_short":"scripts/x","commit":"fix(x): [@@KP@@-9103] f"}]
+[{"label":"N911","keys":["@@KP@@-9101"],"slug":"pm-fix","branch":"fix/acme-9101-pm-fix","title":"a partial ticket","desc":"d","why":"w","prior":"@@KP@@-9000 (the earlier fix). Source: `git log -3 -- scripts/x`.","writes":"scripts/x/","scope":"`scripts/x/`","scope_short":"scripts/x","commit":"fix(x): [@@KP@@-9101] f"},
+ {"label":"N912","keys":["@@KP@@-9103"],"slug":"pm-none","branch":"fix/acme-9103-pm-none","title":"a clean ticket","desc":"d","why":"w","prior":"@@KP@@-9000 (the earlier fix). Source: `git log -3 -- scripts/x`.","writes":"scripts/x/","scope":"`scripts/x/`","scope_short":"scripts/x","commit":"fix(x): [@@KP@@-9103] f"}]
 EOF
 kpfill "$WORK/pm.json"
 pm_out="$(MERGE_ROWS_GH="$WORK/mrgh-stub.sh" TICKET_STATUS_STATE_DIR="$WORK/pm-state" GEN_BRIEFS_GH_CMD="$WORK/gh-stub.sh" python3 "$SUT" "$WORK/pm.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/pm-bucket" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$WORK/pmw" --deadline 1791475000 2>&1)"; pm_rc=$?
@@ -1290,8 +1291,8 @@ same "reader: a key that is not last stays remaining" "$(rdr $KP-1 "$H- rest: de
 same "reader: a key that is not first stays remaining" "$(rdr $KP-1 "$H- rest: deferred -> slice-2 then $KP-9 too")" "remaining${T}rest: deferred -> slice-2 then $KP-9 too"
 same "reader: two keys on one line stay remaining" "$(rdr $KP-1 "$H- rest: deferred -> $KP-9, $KP-10")" "remaining${T}rest: deferred -> $KP-9, $KP-10"
 same "reader: a deferral to the ticket itself stays remaining" "$(rdr $KP-1 "$H- rest: deferred -> $KP-1")" "remaining${T}rest: deferred -> $KP-1"
-same "reader: the own key is compared upper-cased" "$(rdr himmel-1 "$H- rest: deferred -> $KP-1")" "remaining${T}rest: deferred -> $KP-1"
-same "reader: a lower-case key in the body is named upper-cased" "$(rdr $KP-1 "$H- rest: deferred -> himmel-9")" "handed-off${T}$KP-9${T}rest: deferred -> himmel-9"
+same "reader: the own key is compared upper-cased" "$(rdr "$kp"-1 "$H- rest: deferred -> $KP-1")" "remaining${T}rest: deferred -> $KP-1"
+same "reader: a lower-case key in the body is named upper-cased" "$(rdr $KP-1 "$H- rest: deferred -> ${kp}-9")" "handed-off${T}$KP-9${T}rest: deferred -> $kp-9"
 same "reader: two lines naming one ticket name it once" "$(rdr $KP-1 "$H- a: deferred -> $KP-9\n- b: deferred -> $KP-9")" "handed-off${T}$KP-9${T}a: deferred -> $KP-9; b: deferred -> $KP-9"
 same "reader: two lines naming two tickets name both in order" "$(rdr $KP-1 "$H- a: deferred -> $KP-9\n- b: deferred -> $KP-10")" "handed-off${T}$KP-9, $KP-10${T}a: deferred -> $KP-9; b: deferred -> $KP-10"
 same "reader: one handed-off line and one keyless line stay remaining" "$(rdr $KP-1 "$H- a: deferred -> $KP-9\n- b: deferred -> later")" "remaining${T}a: deferred -> $KP-9; b: deferred -> later"
@@ -1330,7 +1331,7 @@ fi
 export HIMMEL_CONFIG_DIR="$WORK/no-conf"
 ps_workers() {
     cat > "$WORK/ps-$1.json" <<PSEOF
-[{"label":"N921","keys":["$KP-9201"],"slug":"size","branch":"fix/himmel-9201-size","title":"a sized fix","desc":"d","why":"w","prior":"$KP-9000 (the earlier fix). Source: \`git log -3 -- scripts/x\`.","writes":"$2","scope":"\`$2\`","scope_short":"${2:-none}","commit":"fix(x): [$KP-9201] f"$3}]
+[{"label":"N921","keys":["$KP-9201"],"slug":"size","branch":"fix/acme-9201-size","title":"a sized fix","desc":"d","why":"w","prior":"$KP-9000 (the earlier fix). Source: \`git log -3 -- scripts/x\`.","writes":"$2","scope":"\`$2\`","scope_short":"${2:-none}","commit":"fix(x): [$KP-9201] f"$3}]
 PSEOF
 }
 psrun() { python3 "$SUT" "$WORK/ps-$1.json" --base "$PSBASE" --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/ps-bucket-$1${2:-}" --date 2026-10-08 --repo "$PS" --handover-root "$WORK/handovers" --work-dir "$WORK/psw-$1${2:-}" --deadline 1791475000 2>&1; }
@@ -1478,9 +1479,9 @@ export HIMMEL_CONFIG_DIR="$WORK/no-conf"; unset HIMMEL_FLAG_STACKED_SERIES
 SRP="$KP-9000 (the earlier fix). Source: \`git log -3 -- scripts/sa\`."
 cat > "$WORK/sr-base.json" <<SREOF
 [
- {"label":"N931","keys":["$KP-9301"],"slug":"sr-a","branch":"feat/himmel-9301-sr-a","title":"series writer","desc":"d","why":"w","prior":"$SRP","writes":"scripts/sa/a.sh","scope":"\`scripts/sa/a.sh\` completes-ticket: no","scope_short":"a.sh","commit":"feat(sa): [$KP-9301] a","series":["N932","N933"],"series_grant":{"family":"scripts/sa/","decision":388}},
- {"label":"N932","keys":["$KP-9302"],"slug":"sr-b","branch":"feat/himmel-9302-sr-b","title":"series item b","desc":"d","why":"w","prior":"$SRP","writes":"scripts/sa/b.sh","scope":"\`scripts/sa/b.sh\` completes-ticket: no","scope_short":"b.sh","commit":"feat(sa): [$KP-9302] b"},
- {"label":"N933","keys":["$KP-9303"],"slug":"sr-c","branch":"feat/himmel-9303-sr-c","title":"series item c","desc":"d","why":"w","prior":"$SRP","writes":"scripts/sa/c.sh","scope":"\`scripts/sa/c.sh\` completes-ticket: no","scope_short":"c.sh","commit":"feat(sa): [$KP-9303] c"}
+ {"label":"N931","keys":["$KP-9301"],"slug":"sr-a","branch":"feat/acme-9301-sr-a","title":"series writer","desc":"d","why":"w","prior":"$SRP","writes":"scripts/sa/a.sh","scope":"\`scripts/sa/a.sh\` completes-ticket: no","scope_short":"a.sh","commit":"feat(sa): [$KP-9301] a","series":["N932","N933"],"series_grant":{"family":"scripts/sa/","decision":388}},
+ {"label":"N932","keys":["$KP-9302"],"slug":"sr-b","branch":"feat/acme-9302-sr-b","title":"series item b","desc":"d","why":"w","prior":"$SRP","writes":"scripts/sa/b.sh","scope":"\`scripts/sa/b.sh\` completes-ticket: no","scope_short":"b.sh","commit":"feat(sa): [$KP-9302] b"},
+ {"label":"N933","keys":["$KP-9303"],"slug":"sr-c","branch":"feat/acme-9303-sr-c","title":"series item c","desc":"d","why":"w","prior":"$SRP","writes":"scripts/sa/c.sh","scope":"\`scripts/sa/c.sh\` completes-ticket: no","scope_short":"c.sh","commit":"feat(sa): [$KP-9303] c"}
 ]
 SREOF
 srmut() {
@@ -1542,7 +1543,7 @@ srbad mixed 'w[2]["scope"] ="scripts/sa/c.sh completes-ticket: yes"' "completes-
 srbad nogrant 'w[0]["series_grant"] = {"family": "scripts/sa/"}' "decision"
 srbad nograntkey 'del w[0]["series_grant"]' "decision"
 srbad compact 'w[0]["context_guard"] = "compact"' "compact mode"
-srbad fifth 'w += [dict(w[2], label="N93%d" % i, keys=["'"$KP"'-930%d" % i], slug="sr-x%d" % i, branch="feat/himmel-930%d-sr-x%d" % (i, i)) for i in (4, 5)]; w[0]["series"] = ["N932", "N933", "N934", "N935"]' "at most 4"
+srbad fifth 'w += [dict(w[2], label="N93%d" % i, keys=["'"$KP"'-930%d" % i], slug="sr-x%d" % i, branch="feat/acme-930%d-sr-x%d" % (i, i)) for i in (4, 5)]; w[0]["series"] = ["N932", "N933", "N934", "N935"]' "at most 4"
 srbad unknown 'w[0]["series"] = ["N932", "N999"]' "N999"
 srbad proofmember 'w[2]["kind"] = "proof"; w[2]["staged"] = True' "series names 'N933'"
 srbad dupkey 'w[2]["keys"] = ["'"$KP"'-9302"]' "more than once"
@@ -1583,7 +1584,7 @@ cg_mirror() {
 }
 cg_workers() {
     cat > "$CG/$1.json" <<CGEOF
-[{"label":"N941","keys":["$2"],"slug":"cg","branch":"feat/himmel-9400-cg","title":"a core fix","desc":"d","why":"w","prior":"$KP-9000 (the earlier fix). Source: \`git log -3 -- scripts/x\`.","writes":"$3","scope":"\`$3\`","scope_short":"x","commit":"feat(x): [$2] f"$4}]
+[{"label":"N941","keys":["$2"],"slug":"cg","branch":"feat/acme-9400-cg","title":"a core fix","desc":"d","why":"w","prior":"$KP-9000 (the earlier fix). Source: \`git log -3 -- scripts/x\`.","writes":"$3","scope":"\`$3\`","scope_short":"x","commit":"feat(x): [$2] f"$4}]
 CGEOF
 }
 cgrun() {
@@ -1993,7 +1994,7 @@ case "$C101" in $KP-9801-N901-wordy-*wordy-2026-10-08) pass "9537 a: the key, la
 has "9537 a: the trim is printed" "$(cat "$WORK/g98.out")" "trimmed"
 has "9537 a: the printed manifest add line names the trimmed doc" "$(cat "$WORK/g98.out")" "$C101.md"
 has "9537 a: the launcher names the trimmed doc" "$(cat "$WORK/bc101/launch-N901.sh" 2>/dev/null)" "$C101.md"
-has "9537 a: the branch is the one given" "$(cat "$WORK/bc101/$C101.md" 2>/dev/null)" "fix/himmel-9001-plain-fix"
+has "9537 a: the branch is the one given" "$(cat "$WORK/bc101/$C101.md" 2>/dev/null)" "fix/acme-9001-plain-fix"
 mk98 'w["keys"]=["'"$KP"'-9801"]; w["slug"]="s"*200' "$WORK/c102.json"
 gen98 "$WORK/c102.json" "$WORK/bc102"; rc=$?
 C102="$(basename "$(find "$WORK/bc102" -name '*-N901-*.md' -print -quit 2>/dev/null)" .md)"
@@ -2224,7 +2225,7 @@ PF_KEYS="$KP-1"
 cg_mirror $KP-1 Task Medium '[]'
 cg_mirror $KP-9801 Task Medium '["core"]'
 cat > "$CG/pf-base.json" <<PFEOF
-{"kind":"proof","label":"N941","keys":["$KP-1"],"slug":"cg","branch":"feat/himmel-9400-cg","title":"prove the thing","desc":"d","why":"w","prior":"$KP-9000 (the earlier fix). Source: \`git log -3 -- scripts/x\`.","writes":"$PF_EV","scope":"read only, the evidence goes in the bucket","scope_short":"proof","extra":"post the verdict with jira comment"}
+{"kind":"proof","label":"N941","keys":["$KP-1"],"slug":"cg","branch":"feat/acme-9400-cg","title":"prove the thing","desc":"d","why":"w","prior":"$KP-9000 (the earlier fix). Source: \`git log -3 -- scripts/x\`.","writes":"$PF_EV","scope":"read only, the evidence goes in the bucket","scope_short":"proof","extra":"post the verdict with jira comment"}
 PFEOF
 pfmk() {
     python3 -I -c 'import json,sys; w=json.load(open(sys.argv[1])); R=sys.argv[4]; exec(sys.argv[3]); json.dump([w],open(sys.argv[2],"w"))' "$CG/pf-base.json" "$CG/$1.json" "$2" "$PF_ROOT"
@@ -2343,7 +2344,7 @@ ms_workers() {
     local ks="" k ka; IFS=, read -r -a ka <<< "$2"
     for k in "${ka[@]}"; do ks="$ks\"$k\","; done
     cat > "$CG/$1.json" <<MSEOF
-[{"label":"N941","keys":[${ks%,}],"slug":"cg","branch":"feat/himmel-9400-cg","title":"a core design","desc":"d","why":"w","prior":"$KP-9000 (the earlier fix). Source: \`git log -3 -- scripts/x\`.","writes":"$3","scope":"design the thing","scope_short":"x","commit":"docs(x): [${2%%,*}] f"}]
+[{"label":"N941","keys":[${ks%,}],"slug":"cg","branch":"feat/acme-9400-cg","title":"a core design","desc":"d","why":"w","prior":"$KP-9000 (the earlier fix). Source: \`git log -3 -- scripts/x\`.","writes":"$3","scope":"design the thing","scope_short":"x","commit":"docs(x): [${2%%,*}] f"}]
 MSEOF
 }
 ms_gen() { ms_workers "$1" "$2" "$3"; cgo="$(cgrun "$1")"; rc=$?; }
@@ -2669,32 +2670,32 @@ EOF
     python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["worktree_mode"]="resume"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/rs-resume.json"
     t="$(rsgo "$WORK/rs-resume.json" "$rb" RS_X=1)"; local rc=$?
     [ "$rc" = 0 ] && pass "$id G1 a worktree_mode resume worker generates" || fail "$id G1 rc=$rc: $t"
-    has "$id G1 the stub was called as <branch> resume" "$(cat "$WT_LOG")" "fix/himmel-9001-plain-fix|resume"
-    sha="$(git -C "$REPO/.claude/worktrees/fix+himmel-9001-plain-fix" rev-parse HEAD 2>/dev/null)"
+    has "$id G1 the stub was called as <branch> resume" "$(cat "$WT_LOG")" "fix/acme-9001-plain-fix|resume"
+    sha="$(git -C "$REPO/.claude/worktrees/fix+acme-9001-plain-fix" rev-parse HEAD 2>/dev/null)"
     has "$id G1 the brief says where it resumes" "$(cat "$rb"/$KP-9001-N901-*.md 2>/dev/null)" "resumes at \`$sha\` (only-origin)"
     lacks "$id G1 and no longer claims to be cut from the base" "$(cat "$rb"/$KP-9001-N901-*.md 2>/dev/null)" "cut from"
-    rm -rf "$REPO/.claude/worktrees/fix+himmel-9001-plain-fix"
+    rm -rf "$REPO/.claude/worktrees/fix+acme-9001-plain-fix"
     t="$(rsgo "$WORK/workers.json" "$rb" RS_X=1)"; rc=$?
-    [ "$rc" = 0 ] && [ "$(cat "$WT_LOG")" = $'fix/himmel-9001-plain-fix|\nfix/himmel-9002-hook-fix|' ] && pass "$id G1.ctl no worktree_mode: the new path, called as before" || fail "$id G1.ctl rc=$rc log=$(cat "$WT_LOG"): $t"
+    [ "$rc" = 0 ] && [ "$(cat "$WT_LOG")" = $'fix/acme-9001-plain-fix|\nfix/acme-9002-hook-fix|' ] && pass "$id G1.ctl no worktree_mode: the new path, called as before" || fail "$id G1.ctl rc=$rc log=$(cat "$WT_LOG"): $t"
     has "$id G1.ctl the brief is cut from the base" "$(cat "$rb"/$KP-9001-N901-*.md 2>/dev/null)" "cut from \`4ccb59dd6de2eba962c75f136096cd7b721ae312\`"
-    rm -rf "$REPO/.claude/worktrees/fix+himmel-9001-plain-fix"
+    rm -rf "$REPO/.claude/worktrees/fix+acme-9001-plain-fix"
     python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["worktree_mode"]="bogus"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/rs-bogus.json"
     t="$(rsgo "$WORK/rs-bogus.json" "$rb" RS_X=1)"; rc=$?
     [ "$rc" = 1 ] && has "$id G2 a bad worktree_mode is refused naming the label" "$t" "N901" && [ -z "$(ls "$rb" 2>/dev/null)" ] && [ ! -s "$WT_LOG" ] && pass "$id G2 nothing written, no worktree call" || fail "$id G2 rc=$rc: $t"
     python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["inherited"]={"pr":4242,"authors":["a-person"],"mode":"resume"}; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/rs-inh.json"
     t="$(rsgo "$WORK/rs-inh.json" "$rb" RS_X=1)"; rc=$?
-    [ "$rc" = 0 ] && has "$id G3 inherited resume without worktree_mode calls resume" "$(cat "$WT_LOG")" "fix/himmel-9001-plain-fix|resume" || fail "$id G3 rc=$rc: $t"
-    rm -rf "$REPO/.claude/worktrees/fix+himmel-9001-plain-fix"
+    [ "$rc" = 0 ] && has "$id G3 inherited resume without worktree_mode calls resume" "$(cat "$WT_LOG")" "fix/acme-9001-plain-fix|resume" || fail "$id G3 rc=$rc: $t"
+    rm -rf "$REPO/.claude/worktrees/fix+acme-9001-plain-fix"
     t="$(rsgo "$WORK/rs-resume.json" "$rb" RS_BAD_SHA=1)"; rc=$?
     [ "$rc" = 1 ] && has "$id G1.sha a worktree whose HEAD is not the printed sha writes no brief" "$t" "RESUMED" && [ -z "$(ls "$rb"/$KP-9001-N901-*.md 2>/dev/null)" ] && pass "$id G1.sha refused, no brief" || fail "$id G1.sha rc=$rc: $t"
-    rm -rf "$REPO/.claude/worktrees/fix+himmel-9001-plain-fix"
+    rm -rf "$REPO/.claude/worktrees/fix+acme-9001-plain-fix"
     RSC="$WORK/rs-chk"; mkdir -p "$RSC/scripts/handover/chief-kit"; git init -q "$RSC"; : > "$RSC/scripts/handover/chief-kit/headed-arm-worker.sh"
     # shellcheck disable=SC2016  # the stand-in's body is literal text
     printf '#!/usr/bin/env bash\n[ "$2" = --check ] && echo "${RS_CHECK_WORD:-origin}"\n' > "$RSC/scripts/worktree.sh"
     t="$(unset GEN_BRIEFS_NO_WT_CHECK GEN_BRIEFS_WORKTREE_CMD; RS_CHECK_WORD=origin python3 "$SUT" "$WORK/rs-resume.json" --base 4ccb59d --chief BZ --bucket "$WORK/rs-nw" --repo "$RSC" --handover-root "$WORK/handovers" --no-worktree 2>&1)"; rc=$?
-    [ "$rc" = 1 ] && has "$id G5 a branch on origin: the hint names worktree.sh resume" "$t" "bash scripts/worktree.sh resume fix/himmel-9001-plain-fix" || fail "$id G5 plain rc=$rc: $t"
+    [ "$rc" = 1 ] && has "$id G5 a branch on origin: the hint names worktree.sh resume" "$t" "bash scripts/worktree.sh resume fix/acme-9001-plain-fix" || fail "$id G5 plain rc=$rc: $t"
     t="$(unset GEN_BRIEFS_NO_WT_CHECK GEN_BRIEFS_WORKTREE_CMD; RS_CHECK_WORD=none python3 "$SUT" "$WORK/rs-resume.json" --base 4ccb59d --chief BZ --bucket "$WORK/rs-nw2" --repo "$RSC" --handover-root "$WORK/handovers" --no-worktree 2>&1)"; rc=$?
-    [ "$rc" = 1 ] && has "$id G5 a branch nowhere: the hint names worktree.sh new" "$t" "bash scripts/worktree.sh new fix/himmel-9001-plain-fix --no-prune" || fail "$id G5 plain none rc=$rc: $t"
+    [ "$rc" = 1 ] && has "$id G5 a branch nowhere: the hint names worktree.sh new" "$t" "bash scripts/worktree.sh new fix/acme-9001-plain-fix --no-prune" || fail "$id G5 plain none rc=$rc: $t"
 }
 test_generator_resume_worktree
 

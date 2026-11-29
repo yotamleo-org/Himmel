@@ -404,22 +404,22 @@ done
 rc=0; WV_NOPR="--pr 502 --branch fix/a..b" wv q14b GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "14: a branch with .. refused rc 2" "$rc" 2
 check "14: refused --pr/--branch write nothing" "$([ -e "$scope_dir/q14b" ] && echo yes || echo no)" no
-rc=0; WV_NOPR="--pr 502 --branch fix/himmel-4928-x" wv q14c GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+rc=0; WV_NOPR="--pr 502 --branch fix/acme-4928-x" wv q14c GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "14: --pr with --branch writes rc 0" "$rc" 0
 f14="$scope_dir/q14c/judge.md"
 check "14: the pr line sits two lines after the verdict line" "$(awk '/^## Verdict/ {p=1; next} p && NF && !n {n=NR+2; next} n && NR==n {print; exit}' "$f14")" "pr: 502"
-contains "14: the branch line is recorded" "$(cat "$f14")" "branch: fix/himmel-4928-x"
+contains "14: the branch line is recorded" "$(cat "$f14")" "branch: fix/acme-4928-x"
 VPR=502; rc=0; verdict_rc q14c "$SHA_A" || rc=$?
 check "14: go_trust_verdict accepts the verdict's own PR" "$rc" 0
 
-rc=0; WV_NOPR="--branch fix/himmel-6427-x" wv q14d GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+rc=0; WV_NOPR="--branch fix/acme-6427-x" wv q14d GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "14: --branch without --pr writes a GO rc 0" "$rc" 0
 f14d="$scope_dir/q14d/judge.md"
 check "14: the branch-only record carries no pr line" "$(grep -c '^pr: ' "$f14d" 2>/dev/null)" 0
-check "14: the branch line sits where the pr line does" "$(awk '/^## Verdict/ {p=1; next} p && NF && !n {n=NR+2; next} n && NR==n {print; exit}' "$f14d")" "branch: fix/himmel-6427-x"
+check "14: the branch line sits where the pr line does" "$(awk '/^## Verdict/ {p=1; next} p && NF && !n {n=NR+2; next} n && NR==n {print; exit}' "$f14d")" "branch: fix/acme-6427-x"
 VPR=501; rc=0; verdict_rc q14d "$SHA_A" || rc=$?
 check "14: go_trust_verdict refuses a branch-only record (no merge trust)" "$([ "$rc" -ne 0 ] && echo refused || echo accepted)" refused
-rc=0; WV_NOPR="--branch fix/himmel-6427-x" wv q14e NO-GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+rc=0; WV_NOPR="--branch fix/acme-6427-x" wv q14e NO-GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "14: --branch without --pr refuses a NO-GO rc 2" "$rc" 2
 check "14: the refused branch-only NO-GO writes nothing" "$([ -e "$scope_dir/q14e" ] && echo yes || echo no)" no
 VPR=503; rc=0; verdict_rc q14c "$SHA_A" || rc=$?
@@ -995,7 +995,7 @@ rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26t GO "$N29c" --evidence-file "$evd/ty
 check "29: evidence typing an open-threads-ok: line is refused" "$rc" 2
 
 bindf() { printf '%s/q30/bind-pr9845-%s.md' "$scope_dir" "$SHA_A"; }
-rc=0; WV_NOPR="--branch fix/himmel-9845-x" wv q30 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+rc=0; WV_NOPR="--branch fix/acme-9845-x" wv q30 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "30: setup, the branch GO is written" "$rc" 0
 VPR=9845; rc=0; verdict_rc q30 "$SHA_A" || rc=$?
 check "30: control, the branch GO alone is no merge trust" "$([ "$rc" -ne 0 ] && echo refused || echo accepted)" refused

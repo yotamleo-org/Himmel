@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard: Linux bash 3.2+ (depends on /proc via claude-sessions.sh).
 KP=HIMMEL
+kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 
@@ -53,11 +54,12 @@ export OS_CALLS="$W/calls.log" OS_PRS="$W/prs.json" OS_VIEW="$W/view.json"
 : > "$OS_CALLS"
 SHA=0123456789abcdef0123456789abcdef01234567
 printf '{"state":"OPEN","mergeCommit":null}\n' > "$OS_VIEW"
-printf '[{"number":11,"headRefName":"feat/himmel-1-alpha","isCrossRepository":false,"author":{"login":"yotamleo"}},{"number":12,"headRefName":"feat/himmel-3-gamma","isCrossRepository":false,"author":{"login":"yotamleo"}}]\n' > "$OS_PRS"
+# shellcheck disable=SC2059
+printf '[{"number":11,"headRefName":"feat/'"$kp"'-1-alpha","isCrossRepository":false,"author":{"login":"yotamleo"}},{"number":12,"headRefName":"feat/'"$kp"'-3-gamma","isCrossRepository":false,"author":{"login":"yotamleo"}}]\n' > "$OS_PRS"
 
 mkcmdline 301 claude -n "$LISTED" work
 mkcmdline 302 claude -n "$UNLISTED" work
-mkcmdline 303 claude -n "luna-94" work
+mkcmdline 303 claude -n "${kp}-94" work
 pgrep_x_stub 301 302 303
 
 run() {
@@ -70,7 +72,7 @@ check "fixture: exactly two orphan lines" "$(grep -c '^# orphan ' <<< "$out")" "
 contains "fixture: names the unlisted session" "$out" "# orphan session $UNLISTED "
 contains "fixture: names the unlisted PR" "$out" "# orphan pr 12 "
 not_contains "fixture: the listed worker is not an orphan" "$out" "orphan session $LISTED"
-not_contains "fixture: a session outside the prefix is ignored" "$out" "luna-94"
+not_contains "fixture: a session outside the prefix is ignored" "$out" "${kp}-94"
 not_contains "fixture: the listed worker's PR is not an orphan" "$out" "orphan pr 11"
 
 mkdoc "- 10:00 READY 11 $SHA GREEN"
@@ -93,7 +95,8 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}],"watch":[{"pr":12}]}\n
 out=$(run --fleet "$FLEET" 2>&1)
 not_contains "watch row: its PR is tracked" "$out" "orphan pr 12"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$DOC" > "$FLEET"
-printf '[{"number":13,"headRefName":"dependabot/npm/x","isCrossRepository":false,"author":{"login":"app/dependabot"}},{"number":14,"headRefName":"feat/himmel-4-f","isCrossRepository":true,"author":{"login":"someone"}}]\n' > "$OS_PRS"
+# shellcheck disable=SC2059
+printf '[{"number":13,"headRefName":"dependabot/npm/x","isCrossRepository":false,"author":{"login":"app/dependabot"}},{"number":14,"headRefName":"feat/'"$kp"'-4-f","isCrossRepository":true,"author":{"login":"someone"}}]\n' > "$OS_PRS"
 out=$(run --fleet "$FLEET" 2>&1)
 not_contains "dependabot PR left out" "$out" "orphan pr 13"
 not_contains "fork PR left out" "$out" "orphan pr 14"
@@ -133,7 +136,7 @@ printf 'not json' > "$OS_VIEW"
 rc=0; out=$(run --fleet "$FLEET" 2>&1) || rc=$?
 check "an unreadable PR view: rc 3" "$rc" "3"
 contains "an unreadable PR view says why" "$out" "unreadable JSON"
-jq -n '[range(200) | {number: ., headRefName: "feat/himmel-1-x", isCrossRepository: false, author: {login: "a"}}]' > "$OS_PRS"
+jq -n '[range(200) | {number: ., headRefName: "feat/'"$kp"'-1-x", isCrossRepository: false, author: {login: "a"}}]' > "$OS_PRS"
 rc=0; out=$(run --fleet "$FLEET" 2>&1) || rc=$?
 check "a PR list at the 200 limit: rc 3" "$rc" "3"
 contains "a PR list at the 200 limit says so" "$out" "200 PR limit"

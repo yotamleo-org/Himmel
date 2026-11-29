@@ -6,6 +6,7 @@
 # real scheduler jobs are created.
 set -uo pipefail
 KP=HIMMEL
+kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -1923,7 +1924,7 @@ _w9_ho() {
 }
 _w9_run() { PATH="$SCHED_STUB_T17:$PATH" ARM_ISOLATION_ROOT="$W9_ROOT" bash "$ARM" --time "$(future_time)" --handover "$1" --dry-run "${@:2}" 2>&1; echo "arm-rc=$?"; }
 out=$(_w9_run "$(_w9_ho "$KP"-1332-w9.md "$W9_ROOT")")
-assert_contains "W9 himmel code arm defaults to a worktree" "would create worktree 'fix/himmel-1332-arm'" "$out"
+assert_contains "W9 himmel code arm defaults to a worktree" "would create worktree 'fix/${kp}-1332-arm'" "$out"
 out=$(_w9_run "$(_w9_ho "$KP"-1332-w10.md "$W9_ROOT" "resume_isolation: primary")")
 assert_not_contains "W10 resume_isolation: primary opts out" "would create worktree" "$out"
 assert_contains "W10 exits 0" "arm-rc=0" "$out"
@@ -1936,25 +1937,25 @@ assert_not_contains "W12 no HIMMEL ticket in the handover name is untouched" "wo
 assert_contains "W12 exits 0" "arm-rc=0" "$out"
 assert_contains "W12 the primary-without-isolation decline names its reason" "WARN arm-resume: himmel code arm resolves to the primary checkout WITHOUT worktree isolation: no HIMMEL ticket" "$out"
 out=$(_w9_run "$(_w9_ho "$KP"-1332-w13.md "$TMP/w9-other")" --cwd "$W9_ROOT")
-assert_contains "W13 --cwd naming the primary checkout defaults to a worktree" "would create worktree 'fix/himmel-1332-arm'" "$out"
+assert_contains "W13 --cwd naming the primary checkout defaults to a worktree" "would create worktree 'fix/${kp}-1332-arm'" "$out"
 assert_contains "W13 exits 0" "arm-rc=0" "$out"
 W14_HO="$HANDOVER_DIR/luna-note-w14.md"
 printf -- '---\nsession_kind: test\nticket: %s-1332\n---\n# t\n' "$KP" > "$W14_HO"
 out=$(_w9_run "$W14_HO")
-assert_contains "W14 missing resume_cwd plus a frontmatter ticket isolates" "would create worktree 'fix/himmel-1332-arm'" "$out"
+assert_contains "W14 missing resume_cwd plus a frontmatter ticket isolates" "would create worktree 'fix/${kp}-1332-arm'" "$out"
 assert_contains "W14 exits 0" "arm-rc=0" "$out"
 W15_HO="$(_w9_ho "$KP"-9915-w15.md "$W9_ROOT")"
 out=$(PATH="$SCHED_STUB_T17:$PATH" ARM_ISOLATION_ROOT="$W9_ROOT" ARM_WORKTREE_CMD="bash $WT_FAIL_STUB" bash "$ARM" --time "$(future_time)" --handover "$W15_HO" 2>&1)
 rc=$?
 assert_rc "W15 failed default worktree create exits 4" 4 "$rc"
-assert_contains "W15 names the failed branch" "worktree create failed for branch 'fix/himmel-9915-arm'" "$out"
+assert_contains "W15 names the failed branch" "worktree create failed for branch 'fix/${kp}-9915-arm'" "$out"
 out=$(_w9_run "$(_w9_ho "$KP"-1332-w16-chief.md "$W9_ROOT")")
 assert_not_contains "W16 a chief doc is untouched" "would create worktree" "$out"
 assert_not_contains "W16 a chief doc prints no isolation WARN" "WITHOUT worktree isolation" "$out"
 W17_PRIMARY=$(git -C "$(dirname "$ARM")" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
 W17_PRIMARY="${W17_PRIMARY%/.git}"
 out=$(env -u ARM_ISOLATION_ROOT PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$(_w9_ho "$KP"-1332-w17.md "$TMP/w9-other")" --cwd "$W17_PRIMARY" --dry-run 2>&1)
-assert_contains "W17 primary resolved via the git common dir isolates from a linked worktree" "would create worktree 'fix/himmel-1332-arm'" "$out"
+assert_contains "W17 primary resolved via the git common dir isolates from a linked worktree" "would create worktree 'fix/${kp}-1332-arm'" "$out"
 rm -rf "$W9_ROOT" "$TMP/w9-other" "$W14_HO"
 fi
 

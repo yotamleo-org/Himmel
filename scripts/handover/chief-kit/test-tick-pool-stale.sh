@@ -14,6 +14,7 @@
 # Run: bash scripts/handover/chief-kit/test-tick-pool-stale.sh
 set -u
 KP=HIMMEL
+kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 kpfill() { sed "s/@@KP@@/$KP/g" "$1" > "$1.kp" && cat "$1.kp" > "$1" && rm -f "$1.kp"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HASH='#'
@@ -654,7 +655,7 @@ du_rows 216 217
 du_holds "${du_in[@]}"
 check 'D9 owner: done: on a To Do key in the version with no worker and no PR holds nothing' 'no-authority done:'"$KP"'-903 has no live owner' "$(du_class 216) $(du_reason 216)"
 check 'D9 field: the no-owner done: key is listed' 'pool-unheld=1:'"$KP"'-216' "$(du_unheld)"
-printf '5003\tfeat/himmel-903-x\tfalse\tbob\tfalse\n' > "$du/open.tsv"
+printf '5003\tfeat/'"$kp"'-903-x\tfalse\tbob\tfalse\n' > "$du/open.tsv"
 du_holds "${du_in[@]}"
 check 'D9 owner: an open PR naming the key in its branch is a live owner' wake "$(du_class 216)"
 : > "$du/open.tsv"
@@ -700,7 +701,7 @@ for du_c in 'lastSync 7 h old' 'complete false' 'absent'; do
     check "D9 field: a cursor $du_c adds +?" 'pool-unheld=0+?' "$(printf '%s\n' "$du9" | grep '^pool-unheld=')"
     check "D9 mirror: a cursor $du_c reads the slice key target ?" '?' "$(du_stale)"
 done
-printf '5003\tfeat/himmel-903-x\tfalse\tbob\tfalse\n' > "$du/open.tsv"
+printf '5003\tfeat/'"$kp"'-903-x\tfalse\tbob\tfalse\n' > "$du/open.tsv"
 du_holds "${du_in[@]}"
 check 'D9 mirror: a stale mirror leaves done: unchecked even with an open PR on the key' unchecked "$(du_class 216)"
 : > "$du/open.tsv"; du_cursor 2026-11-22T11:00:00Z

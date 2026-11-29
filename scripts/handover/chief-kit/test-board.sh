@@ -83,17 +83,17 @@ STUB
 
 cat > "$W/open.json" <<JSON
 [
- {"number":2001,"title":"feat(x): [$KP-3332] slice S3","headRefName":"feat/himmel-3332-s3","isDraft":false,
+ {"number":2001,"title":"feat(x): [$KP-3332] slice S3","headRefName":"feat/acme-3332-s3","isDraft":false,
   "statusCheckRollup":[{"conclusion":"SUCCESS","status":"COMPLETED"},{"conclusion":"SUCCESS","status":"COMPLETED"},{"state":"SUCCESS"}]},
- {"number":2002,"title":"feat(y): [$KP-3340] verdict bar","headRefName":"feat/himmel-3340-bar","isDraft":false,
+ {"number":2002,"title":"feat(y): [$KP-3340] verdict bar","headRefName":"feat/acme-3340-bar","isDraft":false,
   "statusCheckRollup":[{"conclusion":"FAILURE","status":"COMPLETED"},{"conclusion":"","status":"IN_PROGRESS"}]},
- {"number":2003,"title":"feat(v): [$KP-3380] no checks yet","headRefName":"feat/himmel-3380","isDraft":false,"statusCheckRollup":[]}
+ {"number":2003,"title":"feat(v): [$KP-3380] no checks yet","headRefName":"feat/acme-3380","isDraft":false,"statusCheckRollup":[]}
 ]
 JSON
 cat > "$W/merged.json" <<JSON
 [
- {"number":1990,"title":"feat(z): [$KP-3332] S1","mergedAt":"2026-09-21T09:00:00Z","headRefName":"feat/himmel-3332-s1"},
- {"number":1995,"title":"fix(w): [$KP-3348] harden","mergedAt":"2026-09-21T10:00:00Z","headRefName":"fix/himmel-3348"}
+ {"number":1990,"title":"feat(z): [$KP-3332] S1","mergedAt":"2026-09-21T09:00:00Z","headRefName":"feat/acme-3332-s1"},
+ {"number":1995,"title":"fix(w): [$KP-3348] harden","mergedAt":"2026-09-21T10:00:00Z","headRefName":"fix/acme-3348"}
 ]
 JSON
 cat > "$W/epic.json" <<JSON

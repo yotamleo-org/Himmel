@@ -86,8 +86,8 @@ chmod +x "$WORK/bin/gh" "$WORK/bin/pgrep" "$WORK/jira-stub"
 
 cat > "$WORK/prs.json" <<'JSON'
 [
- {"number":3300,"title":"fix(x): [@@KP@@-9003] a fix","headRefName":"fix/himmel-9003-a","body":""},
- {"number":3206,"title":"feat(y): [@@KP@@-6000] other","headRefName":"feat/himmel-6000-b","body":"mentions @@KP@@-9001 only in passing"}
+ {"number":3300,"title":"fix(x): [@@KP@@-9003] a fix","headRefName":"fix/acme-9003-a","body":""},
+ {"number":3206,"title":"feat(y): [@@KP@@-6000] other","headRefName":"feat/acme-6000-b","body":"mentions @@KP@@-9001 only in passing"}
 ]
 JSON
 sed -i.kpbak "s/@@KP@@/$KP/g" "$WORK/prs.json"; rm -f "$WORK/prs.json".kpbak  # prim-ok: test fixture placeholder fill

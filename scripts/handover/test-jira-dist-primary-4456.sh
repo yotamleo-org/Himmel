@@ -40,7 +40,7 @@ EOF
 export HANDOVER_DIR="$TMP_ROOT/ho"; mkdir -p "$HANDOVER_DIR"
 export UNGUARDED_LAUNCH_OK=1
 REPO="$TMP_ROOT/repo"; mkdir -p "$REPO"
-git -C "$REPO" init -q -b feat/himmel-9004-x
+git -C "$REPO" init -q -b feat/acme-9004-x
 git -C "$REPO" config user.email t@e.x; git -C "$REPO" config user.name t
 git -C "$REPO" config commit.gpgsign false
 git -C "$REPO" commit -q --allow-empty -m "feat: [ACME-9004] seed"

@@ -10,6 +10,7 @@
 # Platform guard: POSIX bash 3.2+.
 # shellcheck disable=SC2015,SC2034,SC2153,SC2154
 KP=HIMMEL
+kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 set -uo pipefail
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
@@ -430,10 +431,10 @@ for kind in finding score usage; do
 done
 
 for kind in evidence judge-go; do
-    for row_branch in feat/himmel-100-thing other-branch ''; do
+    for row_branch in feat/"$kp"-100-thing other-branch ''; do
         printf '{"kind":"%s","branch":"%s","head":"%s","status":"ok"}\n' "$kind" "$row_branch" "$SHA" > "$LEDGER"
         rc=0; out="$(run)" || rc=$?
-        if [ "$row_branch" = feat/himmel-100-thing ]; then
+        if [ "$row_branch" = feat/"$kp"-100-thing ]; then
             check "$kind own-branch: exit 0" "$rc" "0"
             contains "$kind own-branch: check 4 passes" "$out" "[PASS] 4."
         else
@@ -441,7 +442,7 @@ for kind in evidence judge-go; do
             contains "$kind wrong-or-missing-branch: check 4 fails" "$out" "[FAIL] 4."
         fi
     done
-    printf '{"kind":"%s","branch":"feat/himmel-100-thing","head":"%s","status":"ok"}\n' "$kind" "$SHA" > "$LEDGER"
+    printf '{"kind":"%s","branch":"feat/'"$kp"'-100-thing","head":"%s","status":"ok"}\n' "$kind" "$SHA" > "$LEDGER"
     STUB_PR_BRANCH=''
     rc=0; out="$(run)" || rc=$?
     check "$kind unreadable-branch: exit 1" "$rc" "1"
@@ -450,7 +451,7 @@ for kind in evidence judge-go; do
 done
 
 reset_stubs
-printf '{"kind":"judge-go","ts":"2026-01-01T00:00:00Z","branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:q1/judge"}\n' "$SHA" > "$LEDGER"
+printf '{"kind":"judge-go","ts":"2026-01-01T00:00:00Z","branch":"feat/'"$kp"'-100-thing","head":"%s","status":"ok","source":"judge:q1/judge"}\n' "$SHA" > "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "judge-go-row: exit 0" "$rc" "0"
 contains "judge-go-row: check 4 passes" "$out" "[PASS] 4. CR ledger: 1 row(s) for $SHA with status=ok"
@@ -462,11 +463,11 @@ contains "judge-go-other-head: check 4 fails" "$out" "[FAIL] 4."
 
 rc_reviewed=1111111111111111111111111111111111111111
 carry_row() { printf '{"kind":"avail","branch":"%s","head":"%s","model":"claude","status":"ok","detail":"trivial-descendant of reviewed head %s (carried by clear-cr-marker)"}\n' "$1" "$SHA" "$rc_reviewed"; }
-{ printf '{"kind":"avail","head":"%s","model":"codex","status":"ok"}\n' "$rc_reviewed"; carry_row feat/himmel-100-thing; } > "$LEDGER"
+{ printf '{"kind":"avail","head":"%s","model":"codex","status":"ok"}\n' "$rc_reviewed"; carry_row feat/"$kp"-100-thing; } > "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "carry-row: exit 0" "$rc" "0"
 contains "carry-row: check 4 passes" "$out" "[PASS] 4."
-carry_row feat/himmel-100-thing > "$LEDGER"
+carry_row feat/"$kp"-100-thing > "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "carry-row-unreviewed: exit 1" "$rc" "1"
 contains "carry-row-unreviewed: check 4 fails" "$out" "[FAIL] 4."
@@ -479,9 +480,9 @@ seed_ledger_ok
 reset_stubs
 : > "$LEDGER"
 (cd "$REPO" && CR_LEDGER="$LEDGER" bash "$HERE/../../cr/ledger-append.sh" avail \
-    --branch feat/himmel-100-thing --head "$SHA" --model claude --status ok) || exit 1
+    --branch feat/"$kp"-100-thing --head "$SHA" --model claude --status ok) || exit 1
 (cd "$REPO" && CR_LEDGER="$LEDGER" bash "$HERE/../../cr/ledger-append.sh" avail \
-    --branch feat/himmel-100-thing --head "$SHA" --model codex --status ok) || exit 1
+    --branch feat/"$kp"-100-thing --head "$SHA" --model codex --status ok) || exit 1
 rc=0; out="$(run)" || rc=$?
 check "docs-audit critic-row: exit 0" "$rc" "0"
 contains "docs-audit critic-row: check 4 passes" "$out" "[PASS] 4."
@@ -492,9 +493,9 @@ check "no-review-record: exit 1" "$rc" "1"
 contains "no-review-record: check 4 fails" "$out" "[FAIL] 4."
 
 (cd "$REPO" && CR_LEDGER="$LEDGER" bash "$HERE/../../cr/ledger-append.sh" avail \
-    --branch feat/himmel-100-thing --head "$SHA" --model claude --status ok) || exit 1
+    --branch feat/"$kp"-100-thing --head "$SHA" --model claude --status ok) || exit 1
 (cd "$REPO" && CR_LEDGER="$LEDGER" bash "$HERE/../../cr/ledger-append.sh" avail \
-    --branch feat/himmel-100-thing --head "$SHA" --model codex --status unavailable --reason rate-limit) || exit 1
+    --branch feat/"$kp"-100-thing --head "$SHA" --model codex --status unavailable --reason rate-limit) || exit 1
 rc=0; out="$(run)" || rc=$?
 check "docs-audit critic-unavailable: exit 1" "$rc" "1"
 contains "docs-audit critic-unavailable: check 4 fails" "$out" "[FAIL] 4."
@@ -744,7 +745,7 @@ contains "coverage residual-depth-only label: names the raw-create refusal" "$ou
 
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-200\n'
-STUB_PR_BRANCH='feat/himmel-300-later-ticket'
+STUB_PR_BRANCH='feat/'"$kp"'-300-later-ticket'
 seed_deferral $KP-200
 rc=0; out="$(run)" || rc=$?
 check "coverage deferred to a ticket older than the PR's own: exit 0" "$rc" "0"
@@ -1131,7 +1132,7 @@ rc=0; out="$(run)" || rc=$?
 check "ledger: an abbreviated head spelling matches: exit 0" "$rc" "0"
 
 REVHEAD=cafebabecafebabecafebabecafebabecafebabe
-SEED_BRANCH=feat/himmel-100-thing
+SEED_BRANCH=feat/"$kp"-100-thing
 
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'

@@ -13,6 +13,7 @@
 # (see test-tick.sh); this suite renders one static page with python3.
 set -uo pipefail
 KP=HIMMEL
+kpl=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 W="$(mktemp -d "${TMPDIR:-/tmp}/tracker-test.XXXXXX")" || exit 1
@@ -950,8 +951,8 @@ printf '%s\n' '---' 'key: "'"$KP"'-409"' 'statusCategory: "To Do"' 'status: "To 
 printf '%s\n' '' '## Description' '' 'Start after '"$KP"'-409 merges.' >> "$vp/$KP-410.md"
 printf '%s\n' 'priority: 400 | rest of v1.1.3 | 9999' > "$W/vp-plan.md"
 cat > "$W/vp-prs.json" <<EOF
-[{"number":500,"title":"feat: [$KP-401] x","headRefName":"feat/himmel-401-x","headRefOid":"abc1234def5678","isDraft":false,"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"}]},
- {"number":501,"title":"fix: y","headRefName":"fix/himmel-403-y","isDraft":true,"statusCheckRollup":[{"status":"COMPLETED","conclusion":"FAILURE"}]},
+[{"number":500,"title":"feat: [$KP-401] x","headRefName":"feat/${kpl}-401-x","headRefOid":"abc1234def5678","isDraft":false,"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"}]},
+ {"number":501,"title":"fix: y","headRefName":"fix/${kpl}-403-y","isDraft":true,"statusCheckRollup":[{"status":"COMPLETED","conclusion":"FAILURE"}]},
  {"number":503,"title":"feat: [$KP-400] z","headRefName":"feat/z","isDraft":false,"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"ACTION_REQUIRED"}]},
  {"number":504,"title":"feat: [$KP-410] w","headRefName":"feat/w","isDraft":false,"statusCheckRollup":[{"status":"COMPLETED","conclusion":"STARTUP_FAILURE"}]}]
 EOF

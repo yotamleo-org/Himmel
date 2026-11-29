@@ -31,7 +31,7 @@ STUB
 chmod +x "$OUT_ANCHOR/scripts/check-ci.sh"
 out_list_goomal() { printf '[{"login":"Goomal","id":"%s"}]\n' "$GOOMAL_ID" > "$OUT_HOME/.himmel/outside-contributors.json"; }
 OUT_ROLLUP='[{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"},{"name":"lint","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-04T00:00:00Z"},{"context":"legacy-ci","state":"SUCCESS"}]'
-OUT_BRANCH=feat/himmel-100-thing
+OUT_BRANCH=feat/${kpl}-100-thing
 BASE40=2222222222222222222222222222222222222222
 row_scope() {
     local from_json=null pr_json=null src=panel-first-pass
@@ -113,7 +113,7 @@ GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 [PASS] 19. suite evidence: 0 impacted, nothing to prove
 [PASS] 20. conflicts resolved: no hand-resolved merge conflict in origin/main..${SHA:0:7}
 [WARN] 21. ticket comments of $KP-100 not checked: no worker handover doc named $KP-100-N*.md under $tmp/no-handovers
-[PASS] 22. lane gate: not owed — no worker launch record names branch feat/himmel-100-thing, so it reads as Claude-built
+[PASS] 22. lane gate: not owed — no worker launch record names branch feat/${kpl}-100-thing, so it reads as Claude-built
 ---
 The three-dot diff read (git diff origin/main...HEAD) stays the chief's own judgement — this script does not read it.
 owner-review: not-required (rule-a: yotamleo has admin permission; check at head: none)
@@ -474,7 +474,7 @@ printf 'b\n' > "$REPO/f18.txt"
 git -C "$REPO" add f18.txt
 git -C "$REPO" commit -q -m "feat: B on top of A"
 R18_B=$(git -C "$REPO" rev-parse HEAD)
-R18_BRANCH="feat/himmel-100-thing"
+R18_BRANCH="feat/${kpl}-100-thing"
 mkdir -p "$REPO/.git/cr-review-rounds/feat"
 r18_ledger() {
     printf '{"kind":"avail","ts":"2026-01-01T00:00:00Z","branch":"%s","head":"%s","model":"codex","status":"ok"}\n' "$R18_BRANCH" "$R18_A" "$R18_BRANCH" "$R18_B" > "$LEDGER"
@@ -483,7 +483,7 @@ r18_ledger() {
 SHA="$R18_B"
 reset_stubs
 r18_ledger ""
-printf '%s\n' "$R18_A" > "$REPO/.git/cr-review-rounds/feat/himmel-100-thing.head"
+printf '%s\n' "$R18_A" > "$REPO/.git/cr-review-rounds/feat/${kpl}-100-thing.head"
 R18_RC=0; R18_OUT="$(run)" || R18_RC=$?
 check "18a an unruled Important at the reviewed head, tip with its own ok row: exit 1" "$R18_RC" "1"
 contains "18a: item 18 fails" "$R18_OUT" "[FAIL] 18."
@@ -494,7 +494,7 @@ R18_RC=0; R18_OUT="$(run)" || R18_RC=$?
 check "18b the same finding ruled disproved: exit 0" "$R18_RC" "0"
 contains "18b: item 18 passes" "$R18_OUT" "[PASS] 18."
 r18_ledger ""
-rm -f "$REPO/.git/cr-review-rounds/feat/himmel-100-thing.head"
+rm -f "$REPO/.git/cr-review-rounds/feat/${kpl}-100-thing.head"
 R18_RC=0; R18_OUT="$(run)" || R18_RC=$?
 check "18c with no recorded round head, gates 4 and 4b read the tip's own rows, but gate 4c (promote --check) still refuses the unruled Important at A: exit 1" "$R18_RC" "1"
 contains "18c: item 18 fails" "$R18_OUT" "[FAIL] 18."
@@ -506,7 +506,7 @@ check "18c2 with no recorded round head and the Important ruled: exit 0" "$R18_R
 contains "18c2: item 18 passes" "$R18_OUT" "[PASS] 18."
 check "18c2 the check leaves the ledger byte-identical" "$(ledger_cksum)" "$R18_BEFORE"
 check "18c2 the check adds no ledger line" "$(ledger_lines)" "$R18_LINES"
-printf '%s\n' "$R18_A" > "$REPO/.git/cr-review-rounds/feat/himmel-100-thing.head"
+printf '%s\n' "$R18_A" > "$REPO/.git/cr-review-rounds/feat/${kpl}-100-thing.head"
 r18_ledger "disproved"
 printf 'not json\n' >> "$LEDGER"
 R18_RC=0; R18_OUT="$(run)" || R18_RC=$?
@@ -519,7 +519,7 @@ r18_ledger ""
 R18_BEFORE=$(ledger_cksum)
 run >/dev/null 2>&1 || true
 check "18f the check writes nothing to the ledger" "$(ledger_cksum)" "$R18_BEFORE"
-rm -f "$REPO/.git/cr-review-rounds/feat/himmel-100-thing.head"
+rm -f "$REPO/.git/cr-review-rounds/feat/${kpl}-100-thing.head"
 printf '{"kind":"avail","ts":"2026-01-01T00:00:00Z","branch":"%s","head":"%s","model":"codex","status":"ok"}\n' "$R18_BRANCH" "$R18_B" > "$LEDGER"
 printf '{"kind":"finding","ts":"2026-01-01T00:00:01Z","branch":"other/branch","head":"%s","model":"codex","finding_id":"codex-9","severity":"imp","file":"a.sh","line":1}\n' "$R18_B" >> "$LEDGER"
 R18_RC=0; R18_OUT="$(run)" || R18_RC=$?

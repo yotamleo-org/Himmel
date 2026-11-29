@@ -313,7 +313,7 @@ describe('C0 credentials and port', () => {
 
     test('a key that is not a bare ticket key never becomes argv', async () => {
       const { jiraArgv } = await load();
-      for (const bad of ['', '-h', '--json', 'himmel-1', 'ACME-1 --json', 'ACME-1;id', '../../x', 'http://x/y', 'HIMMEL-', 'ACME-1\n', null, 7, {}]) {
+      for (const bad of ['', '-h', '--json', 'acme-1', 'ACME-1 --json', 'ACME-1;id', '../../x', 'http://x/y', 'HIMMEL-', 'ACME-1\n', null, 7, {}]) {
         assert.throws(() => jiraArgv.get(bad), (e) => e.code === 'bad-key', `key ${JSON.stringify(bad)}`);
       }
     });
@@ -1326,7 +1326,7 @@ describe('C0 envelope', () => {
       const before = effects(w);
       const bad = [
         { type: 'label' }, { type: 'label', key: ENV_KEY }, { type: 'label', present: true },
-        { type: 'label', key: '', present: true }, { type: 'label', key: 'himmel-1', present: true }, { type: 'label', key: 'ACME-1; rm -rf /', present: true }, { type: 'label', key: 7, present: true },
+        { type: 'label', key: '', present: true }, { type: 'label', key: 'acme-1', present: true }, { type: 'label', key: 'ACME-1; rm -rf /', present: true }, { type: 'label', key: 7, present: true },
         { type: 'label', key: ENV_KEY, present: 'true' }, { type: 'label', key: ENV_KEY, present: 1 }, { type: 'label', key: ENV_KEY, present: null },
         { type: 'label', key: ENV_KEY, present: true, label: 'other-label' }, { type: 'label', key: ENV_KEY, present: true, token: w.token },
         { type: 'label', key: ENV_KEY, present: true, force: true }, { type: 'label', key: ENV_KEY, present: true, version: 'v9.9.9' },
@@ -1690,7 +1690,7 @@ describe('C0 envelope', () => {
         'an issue with an extra field': v({ catalog: [blob, { ...issue, path: '/etc/passwd' }] }),
         'an issue file with a slash': v({ catalog: [blob, { ...issue, file: 'sub/issue-1.json' }] }),
         'an issue file named ..': v({ catalog: [blob, { ...issue, file: '..' }] }),
-        'a lowercase issue key': v({ catalog: [blob, { ...issue, key: 'himmel-1' }] }),
+        'a lowercase issue key': v({ catalog: [blob, { ...issue, key: 'acme-1' }] }),
         'two copied issues': v({ catalog: [blob, issue, { ...issue, id: 'issue.second' }] }),
       };
       assert.equal(adapterRun(['--check-catalog'], catalogFields(good)).status, 0, 'the generated catalog passes the host pre-check too');

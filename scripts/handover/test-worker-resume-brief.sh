@@ -40,7 +40,7 @@ mkdir -p "$REPO"
     git add f.txt
     git commit -qm "base commit"
     git update-ref refs/remotes/origin/main refs/heads/main
-    git branch feat/himmel-2369-fixture main
+    git branch feat/acme-2369-fixture main
     git checkout -q main
 ) >/dev/null 2>&1
 
@@ -52,7 +52,7 @@ fi
 ok "fixture repo initialized"
 
 mkdir -p "$WT"
-if ! git -C "$REPO" worktree add -q "$WT" feat/himmel-2369-fixture >/dev/null 2>&1; then
+if ! git -C "$REPO" worktree add -q "$WT" feat/acme-2369-fixture >/dev/null 2>&1; then
     ko "git worktree add"
     echo "Total: pass=$pass fail=$fail"
     exit 1
@@ -76,7 +76,7 @@ WORKER_SESSION_DOC="$FIX/worker-doc.md"
 cat > "$WORKER_SESSION_DOC" <<'EOF'
 # Worker doc
 
-Working on `branch feat/himmel-2369-fixture` today.
+Working on `branch feat/acme-2369-fixture` today.
 EOF
 WORKER_SESSION_DOC_BEFORE_DRYRUN=$(cat "$WORKER_SESSION_DOC")
 
@@ -116,8 +116,8 @@ if command -v cygpath >/dev/null 2>&1; then
     done
 fi
 if [ "$wt_seen" -eq 1 ]; then ok "worktree path appears in the brief"; else ko "worktree path missing from the brief"; fi
-base_sha=$(git -C "$REPO" merge-base feat/himmel-2369-fixture origin/main)
-head_sha=$(git -C "$REPO" rev-parse feat/himmel-2369-fixture)
+base_sha=$(git -C "$REPO" merge-base feat/acme-2369-fixture origin/main)
+head_sha=$(git -C "$REPO" rev-parse feat/acme-2369-fixture)
 case "$doc_after" in
     *"$base_sha"*) ok "base SHA appears in the brief" ;;
     *) ko "base SHA missing from the brief" ;;
@@ -171,7 +171,7 @@ else
 fi
 
 case "$doc_after" in
-    *"Working on \`branch feat/himmel-2369-fixture\` today."*) ok "original doc content preserved (append-only)" ;;
+    *"Working on \`branch feat/acme-2369-fixture\` today."*) ok "original doc content preserved (append-only)" ;;
     *) ko "original doc content was lost -- doc was rewritten, not appended" ;;
 esac
 
@@ -208,7 +208,7 @@ else
     ko "negative control: absent branch expected rc=2, got $absent_rc"
 fi
 
-bash "$SCRIPT_COPY" "$AMBIG_DOC" --branch feat/himmel-2369-fixture >/dev/null 2>&1
+bash "$SCRIPT_COPY" "$AMBIG_DOC" --branch feat/acme-2369-fixture >/dev/null 2>&1
 explicit_rc=$?
 if [ "$explicit_rc" -eq 0 ]; then
     ok "--branch overrides ambiguous doc inference and succeeds"
@@ -224,7 +224,7 @@ bash "$SCRIPT_COPY" "$FIX/does-not-exist.md" >/dev/null 2>&1
 missing_rc=$?
 if [ "$missing_rc" -eq 1 ]; then ok "missing worker-doc file exits 1"; else ko "missing worker-doc file expected rc=1, got $missing_rc"; fi
 
-REMOVED_BRANCH="feat/himmel-2369-removed-wt"
+REMOVED_BRANCH="feat/acme-2369-removed-wt"
 git -C "$REPO" branch "$REMOVED_BRANCH" main >/dev/null 2>&1
 REMOVED_WT="$FIX/removed-wt"
 mkdir -p "$REMOVED_WT"
@@ -243,7 +243,7 @@ case "$removed_out" in
     *) ok "codex-1: removed-worktree case not wrongly reported as clean" ;;
 esac
 
-NOWT_BRANCH="feat/himmel-2369-no-worktree"
+NOWT_BRANCH="feat/acme-2369-no-worktree"
 git -C "$REPO" branch "$NOWT_BRANCH" main >/dev/null 2>&1
 NOWT_DOC="$FIX/worker-doc-no-worktree.md"
 # shellcheck disable=SC2016
@@ -262,7 +262,7 @@ case "$nowt_out" in
     *) ko "codex-2: Dirty-paths block does not agree with the unknown summary line" ;;
 esac
 
-TAG_BRANCH="feat/himmel-2369-tag-collide"
+TAG_BRANCH="feat/acme-2369-tag-collide"
 git -C "$REPO" branch "$TAG_BRANCH" main >/dev/null 2>&1
 TAG_WT="$FIX/tag-collide-wt"
 mkdir -p "$TAG_WT"
@@ -288,7 +288,7 @@ else
     ko "codex-3 REGRESSION: reported head SHA ('$tag_head_emitted') does not match the branch head ('$BRANCH_HEAD_SHA') -- came from the tag instead"
 fi
 
-UNREL_BRANCH="feat/himmel-2369-unrelated"
+UNREL_BRANCH="feat/acme-2369-unrelated"
 (
     cd "$REPO" || exit 1
     git checkout -q --orphan "$UNREL_BRANCH"
@@ -316,7 +316,7 @@ case "$unrel_out" in
     *) ok "codex-4: did not use the misleading 'could not resolve a base' message" ;;
 esac
 
-BASE_TAG_BRANCH="feat/himmel-2369-base-tag-collide"
+BASE_TAG_BRANCH="feat/acme-2369-base-tag-collide"
 git -C "$REPO" branch "$BASE_TAG_BRANCH" main >/dev/null 2>&1
 BASE_TAG_WT="$FIX/base-tag-collide-wt"
 mkdir -p "$BASE_TAG_WT"
@@ -384,7 +384,7 @@ case "$ro_out" in
     *) ko "codex-5: failure message does not mention a possible partial write" ;;
 esac
 
-INJECT_BRANCH="feat/himmel-2369-injection"
+INJECT_BRANCH="feat/acme-2369-injection"
 (
     cd "$REPO" || exit 1
     git checkout -qb "$INJECT_BRANCH" main
@@ -416,7 +416,7 @@ case "$inject_out" in
     *) ko "codex-2: the brief is missing the data-not-instructions label line" ;;
 esac
 
-LONGPATH_BRANCH="feat/himmel-2369-longpath"
+LONGPATH_BRANCH="feat/acme-2369-longpath"
 git -C "$REPO" branch "$LONGPATH_BRANCH" main >/dev/null 2>&1
 LONGPATH_WT="$FIX/longpath-wt"
 mkdir -p "$LONGPATH_WT"
@@ -441,8 +441,8 @@ case "$longpath_out" in
     *) ok "codex-1 (round 5): the full untruncated filename did NOT reach the brief" ;;
 esac
 
-SCAN_ORIG_BRANCH="feat/himmel-2369-scan-original"
-SCAN_NEW_BRANCH="feat/himmel-2369-scan-new"
+SCAN_ORIG_BRANCH="feat/acme-2369-scan-original"
+SCAN_NEW_BRANCH="feat/acme-2369-scan-new"
 git -C "$REPO" branch "$SCAN_ORIG_BRANCH" main >/dev/null 2>&1
 git -C "$REPO" branch "$SCAN_NEW_BRANCH" main >/dev/null 2>&1
 SCAN_DOC="$FIX/worker-doc-scan.md"
@@ -472,7 +472,7 @@ case "$scan_new_out" in
 esac
 
 # shellcheck disable=SC2016
-BT_BRANCH='feat/himmel-2369-bt`payload`test'
+BT_BRANCH='feat/acme-2369-bt`payload`test'
 git -C "$REPO" branch "$BT_BRANCH" main >/dev/null 2>&1
 if git -C "$REPO" rev-parse --verify -q "refs/heads/$BT_BRANCH" >/dev/null 2>&1; then
     ok "positive control: git accepted a branch name containing a backtick"
@@ -484,12 +484,12 @@ printf '# doc\nno branch token here (the branch has a backtick, passed explicitl
 bt_branch_out=$(bash "$SCRIPT_COPY" "$BT_DOC" --branch "$BT_BRANCH" --dry-run)
 # shellcheck disable=SC2016
 case "$bt_branch_out" in
-    *'``feat/himmel-2369-bt`payload`test``'*)
+    *'``feat/acme-2369-bt`payload`test``'*)
         ok "codex-1 (round 6): a branch name with an embedded backtick is wrapped in a widened fence, not escaped" ;;
     *) ko "codex-1 (round 6) REGRESSION: a branch name with a backtick was not safely fenced -- it can escape its code span" ;;
 esac
 
-BT_SUBJECT_BRANCH="feat/himmel-2369-bt-subject"
+BT_SUBJECT_BRANCH="feat/acme-2369-bt-subject"
 (
     cd "$REPO" || exit 1
     git checkout -qb "$BT_SUBJECT_BRANCH" main
@@ -515,7 +515,7 @@ case "$bt_subject_out" in
 esac
 
 REPO2="$TMP/repo2"
-OTHER_BRANCH="feat/himmel-2403-other"
+OTHER_BRANCH="feat/acme-2403-other"
 mkdir -p "$REPO2"
 (
     cd "$REPO2" || exit 1
@@ -578,7 +578,7 @@ fi
 APPEND_RESULTS="$SCRIPT_DIR/chief-kit/append-results.sh"
 R_DOC="$FIX/resume-src.md"
 # shellcheck disable=SC2016  # literal markdown backticks in a fixture doc
-printf '# doc\nWorking on `branch feat/himmel-2369-fixture` today.\n' > "$R_DOC"
+printf '# doc\nWorking on `branch feat/acme-2369-fixture` today.\n' > "$R_DOC"
 R_RESUME="$FIX/resume-src-RESUME.md"
 bash "$SCRIPT_COPY" "$R_DOC" --dry-run > "$R_RESUME" 2>/dev/null
 bash "$APPEND_RESULTS" "$R_RESUME" "LIVE — resumed" >/dev/null 2>&1
@@ -598,7 +598,7 @@ else
 fi
 R_HAS="$FIX/resume-has.md"
 # shellcheck disable=SC2016  # literal markdown backticks in a fixture doc
-printf '# doc\nWorking on `branch feat/himmel-2369-fixture` today.\n\n## Results (newest at the bottom)\n- 10:00 LIVE — x\n' > "$R_HAS"
+printf '# doc\nWorking on `branch feat/acme-2369-fixture` today.\n\n## Results (newest at the bottom)\n- 10:00 LIVE — x\n' > "$R_HAS"
 bash "$SCRIPT_COPY" "$R_HAS" >/dev/null 2>&1
 has_rc=$?
 heads=$(grep -cE '^## Results([[:space:]]|$)' "$R_HAS")
