@@ -160,7 +160,6 @@ FACTS = [
      []),
     ("launch refuses only an exhausted bank", "scripts/handover/chief-kit/headed-arm-worker.sh",
      ['if [ "$preflight_token" = SKIPPED-BANK ]',
-      "Any other verdict (PROCEED, BANK-STALE, BANK-UNKNOWN) falls through.",
       "lane bank exhausted (park and retry later", "fleet-size cap reached",
       "claude-opus-*", "claude-fable-*"],
      ["the usage check says the budget is spent", "A stale or unknown bank reading does not stop the launch", "(opus, fable)"],

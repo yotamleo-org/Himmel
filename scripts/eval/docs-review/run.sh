@@ -35,6 +35,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$out" ] && [ "${#cases[@]}" -gt 0 ] || { echo "usage: run.sh --out <dir> [--model m] [--cap-usd n] [--canary-only] <case>..." >&2; exit 2; }
+# billed-opt-in: HIMMEL_BILLED_OK
 [ "$canary_only" = 1 ] || [ "${HIMMEL_BILLED_OK:-}" = 1 ] ||
     { echo "run.sh: one billed api-lane call per case; set HIMMEL_BILLED_OK=1 (on-demand only), or pass --canary-only" >&2; exit 2; }
 # shellcheck source=../../lib/llm-backend.sh

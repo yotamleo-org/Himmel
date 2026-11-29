@@ -133,12 +133,26 @@ wizard_steps() {
 import re, sys
 t = open(sys.argv[1], encoding="utf-8").read()
 a = t.index("async function askQuestions(")
-body = t[a:t.index("// All-default answers", a)]
+body = t[a:t.index("\n}\n", a)]
+steps = [
+    (r"Protected Health|personal/medical|\.salus marker", "privacy"),
+    (r"telegram bridge|bridge \.env|whisper|bridge persistence", "bridge"),
+    (r"walk through secrets", "secrets"),
+    (r"askCadences|disarm any existing cadence", "cadences"),
+    (r"'profile'", "profile"),
+    (r"'scope'", "scope"),
+    (r"'vault'|\? vault path", "vault"),
+    (r"handover", "handover"),
+    (r"askLanes", "lanes"),
+    (r"always-on", "always"),
+    (r"askGraphChoices", "graph"),
+    (r"askVm", "vm"),
+    (r"askCommitRules", "commit"),
+]
 ids = []
 for line in body.split("\n"):
     if re.search(r"\bawait ask(?:[A-Z]\w*)?\s*\(", line):
-        m = re.search(r"// step: ([a-z]+)\s*$", line)
-        i = m.group(1) if m else "?"
+        i = next((n for r, n in steps if re.search(r, line)), "?")
         if not ids or ids[-1] != i:
             ids.append(i)
 print(" ".join(ids))
@@ -258,16 +272,16 @@ if [ -f "$ROOT/docs/guide/installer-journey.html" ]; then
 fi
 
 if [ -f "$ROOT/docs/guide/installer-journey.html" ]; then
-  for want in "step: extra" "" "direct" "spaced"; do
+  for want in "enum" "direct" "spaced"; do
     rm -f "$tmp/bin.js"
-    python3 -I -c 'import re,sys; t=open(sys.argv[1],encoding="utf-8").read(); q="  await ask(\x27? one more question\x27);" if sys.argv[2] == "direct" else "  await askPath (ask, \x27? one more question\x27, \x27x\x27);" if sys.argv[2] == "spaced" else "  await askEnum(ask, \x27? one more question [yes|no]\x27, [\x27yes\x27, \x27no\x27], \x27no\x27);" + (" // " + sys.argv[2] if sys.argv[2] else ""); print(re.sub(r"(\n  const scope = await askNumberedEnum[^\n]*\n)", lambda m: m.group(1) + q + "\n", t, count=1), end="")' "$BIN" "$want" > "$tmp/bin.js"
+    python3 -I -c 'import re,sys; t=open(sys.argv[1],encoding="utf-8").read(); q="  await ask(\x27? one more question\x27);" if sys.argv[2] == "direct" else "  await askPath (ask, \x27? one more question\x27, \x27x\x27);" if sys.argv[2] == "spaced" else "  await askEnum(ask, \x27? one more question [yes|no]\x27, [\x27yes\x27, \x27no\x27], \x27no\x27);" ; print(re.sub(r"(\n  const scope = await askNumberedEnum[^\n]*\n)", lambda m: m.group(1) + q + "\n", t, count=1), end="")' "$BIN" "$want" > "$tmp/bin.js"
     steps=$(wizard_steps "$tmp/bin.js" 2>/dev/null)
     if [ -z "$steps" ]; then
-      bad "control: no wizard steps came out of the fixture (${want:-no step named}); the control proved nothing"
+      bad "control: no wizard steps came out of the fixture ($want); the control proved nothing"
     elif [ "$steps" != "$(guide_steps "$ROOT/docs/guide/installer-journey.html")" ]; then
-      ok "control: a wizard with one more question (${want:-no step named}) differs from the guide"
+      ok "control: a wizard with one more question ($want) differs from the guide"
     else
-      bad "control: the STEPS check accepted a wizard with one more question (${want:-no step named})"
+      bad "control: the STEPS check accepted a wizard with one more question ($want)"
     fi
   done
 fi

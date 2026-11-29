@@ -23,6 +23,7 @@ literal is truthful even before the gate/ledger run.
 Usage:
   python scripts/luna/enrich-chat-notes.py --vault <vault-dir> [--limit N] [--dry-run]
 """
+# billed-opt-in: HIMMEL_BILLED_OK
 import argparse
 import json
 import os

@@ -58,7 +58,7 @@ comment block of a file before its first code line (purpose, usage, exit codes);
 license or copyright line; a lint suppression directive (`shellcheck`, `eslint`,
 `oxlint`, `prettier-ignore`, `@ts-…`, `noqa`, `type: ignore`, `pylint`, the leak-gate
 markers `leak-allow`, `leak-pattern-allow` and `gitleaks:allow`, and the `<name>-ok:`,
-`old-term-ok`, `billed-exempt:` and `promoted-ok` markers this repo's own lints read); a comment carrying an `http(s)` link; a `/** */`
+`old-term-ok`, `billed-exempt:`, `billed-opt-in:`, `billed-daemon:` and `promoted-ok` markers this repo's own lints read); a comment carrying an `http(s)` link; a `/** */`
 doc block. There is no keep marker. A comment about behaviour forced by an external
 dependency, platform or protocol stays by carrying the link to that constraint.
 Detection is line-based, and a shell file's quoting is tracked across lines: a heredoc

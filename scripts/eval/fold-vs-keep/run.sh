@@ -64,6 +64,7 @@ case "$ceiling" in *[!0-9]*) die "--ceiling needs an integer cost-eq, not '$ceil
 python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) > 0 else 1)' "$max_usd" 2>/dev/null || die "--max-usd needs a positive number, not '$max_usd'"
 [ -n "${arms//,/}" ] || die "--arms needs keep, fold or both"
 for a in ${arms//,/ }; do case "$a" in keep|fold) ;; *) die "--arms takes keep and fold, not '$a'" ;; esac; done
+# billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "makes real, billed model calls; set HIMMEL_BILLED_OK=1 (on-demand only)"
 tasks_file="$fixtures/tasks/$cls.json"; key="$fixtures/key/truth.json"
 [ -f "$tasks_file" ] && [ -f "$key" ] || die "no $tasks_file or $key"
