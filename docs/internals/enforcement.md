@@ -764,8 +764,8 @@ unchanged; only the launcher's own process count falls.
   deadline, which is the ceiling minus the safety margin below: each member's own
   window stays capped by `memberTimeoutMs()`, so a must-run member that does not
   decide inside its own window is still denied, and so is one that has not
-  decided by the declared deadline or has less than its 500 ms minimum window left
-  before it (denied without spawning). A caller that declares no ceiling keeps the 60 s
+  decided by the declared deadline. A member with less than its 500 ms minimum
+  window left before that deadline is denied without being spawned. A caller that declares no ceiling keeps the 60 s
   default and its `timeout` of at least 60 (the Antigravity PreToolUse entry,
   under its 60 s host timeout). See the SLO note below.
 - **Each member is bounded too, and the bound is budget-aware — warn-only

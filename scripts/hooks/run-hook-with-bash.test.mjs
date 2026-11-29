@@ -3604,7 +3604,7 @@ const ANTIGRAVITY_INSTALLER = join(REPO_ROOT, 'scripts', 'antigravity', 'install
 const ANTIGRAVITY_ADAPTER = join(REPO_ROOT, 'scripts', 'hooks', 'antigravity-hook-adapter.sh');
 
 const defaultTimeoutProblem = (timeout) => {
-  if (typeof timeout !== 'number' || !Number.isFinite(timeout)) return `timeout ${JSON.stringify(timeout)} is not a finite number`;
+  if (typeof timeout !== 'number' || !Number.isFinite(timeout)) return `timeout ${typeof timeout === 'string' ? JSON.stringify(timeout) : String(timeout)} is not a finite number`;
   return timeout * 1000 >= DEFAULT_ENTRY_TIMEOUT_MS ? null : `timeout ${timeout} is under the ${DEFAULT_ENTRY_TIMEOUT_MS / 1000} s launcher default`;
 };
 
@@ -3708,7 +3708,8 @@ test('R5: a chain with no declared ceiling needs a numeric timeout of at least t
     assert.equal(problems.length, 4, `${timeout}: ${problems.join('\n')}`);
     for (const problem of problems) assert.match(problem, reason);
   }
-  assert.match(defaultTimeoutProblem(Infinity), /not a finite number/);
+  assert.match(defaultTimeoutProblem(Infinity), /timeout Infinity is not a finite number/);
+  assert.match(defaultTimeoutProblem(null), /timeout null is not a finite number/);
 });
 
 test('R5 control: a chain with no declared ceiling and a numeric 60 s timeout is accepted', () => {
