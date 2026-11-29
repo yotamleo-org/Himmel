@@ -183,6 +183,10 @@ mk_state() {
 u_suite_setup() {
 U_HOME="${1:-$TMP/u-home}"
 mkdir -p "$U_HOME"
+case "$(cd -P -- "$U_HOME" && pwd -P)" in
+    "$(cd -P -- "$TMP" && pwd -P)"/?*) ;;
+    *) echo "FAIL U_HOME is not a strict descendant of the suite temp dir — u_fixture empties it"; exit 1 ;;
+esac
 U_REPO="$U_HOME/u-repo"
 mkdir -p "$U_REPO/.git/hooks" "$U_REPO/scripts/machine-setup" "$U_REPO/scripts/lib" "$U_REPO/docs/setup"
 cp "$(dirname "$CLI")/machine-setup/uninstall-plugins.sh" "$U_REPO/scripts/machine-setup/"
