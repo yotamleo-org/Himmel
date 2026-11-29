@@ -2817,11 +2817,9 @@ _cr_fields_decision() {
     local _rec _n
     for _n in action id row_head row_branch row_artifact row_perspective row_verdict row_polish; do
         printf -v "F_$_n" '%s' ''
-        printf -v "F_${_n}_seen" '%s' ''
     done
     while IFS= read -r -d '' _rec; do
         printf -v "F_${_rec%%=*}" '%s' "${_rec#*=}"
-        printf -v "F_${_rec%%=*}_seen" '%s' 1
     done < <(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j;try{j=JSON.parse(s)}catch(e){return}
 const w=v=>{if(typeof v!=="string")throw new TypeError("not a string");return v};
 const f={
@@ -2834,6 +2832,7 @@ row_perspective:()=>w(j.perspective),
 row_verdict:()=>w(j.verdict),
 row_polish:()=>j.earlierPolish?" [earlier polish]":""};
 for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null) # swallow-ok: a field the document lacks leaves its variable empty, as the per-field reads did
+    return 0
 }
 
 if [ "$verb" = "promote" ]; then
@@ -2959,7 +2958,7 @@ process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "
     # shellcheck disable=SC2154  # the F_ variables are set by _cr_fields_decision through printf -v
     while IFS= read -r decision || [ -n "$decision" ]; do
         [ -n "$decision" ] || continue
-        _cr_fields_decision <<<"$decision"
+        _cr_fields_decision <<<"$decision" || { write_fail=1; break; }
         action=$F_action
         id=$F_id
         row_head=$F_row_head
@@ -3537,6 +3536,7 @@ fu_why:()=>w(j.fu_why||""),
 finding_class:()=>w(j.class),
 finding_text:()=>w(j.text||"")};
 for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null) # swallow-ok: a field the document lacks leaves its variable empty, as the per-field reads did
+    return 0
 }
 
 ids_tmp="$(mktemp -t cr-round-ids.XXXXXX)" || exit 5
@@ -3551,7 +3551,7 @@ amend_rc=0
 # shellcheck disable=SC2154  # the F_ variables are set by _cr_fields_pending through printf -v
 while IFS= read -r finding_identity || [ -n "$finding_identity" ]; do
     [ -n "$finding_identity" ] || continue
-    _cr_fields_pending <<<"$finding_identity"
+    _cr_fields_pending <<<"$finding_identity" || { amend_rc=5; break; }
     finding_id=$F_finding_id
     artifact=$F_artifact
     perspective=$F_perspective

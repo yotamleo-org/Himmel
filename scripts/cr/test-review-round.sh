@@ -3,6 +3,7 @@
 # Scratch repo and scratch ledger only; the real ledger is never touched.
 # Bash 3.2-safe; no network.
 set -uo pipefail
+unset FB_DELETE FB_SETNUM
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/fixture-tempdir.sh
@@ -1132,8 +1133,11 @@ fields_equal() {
             "$refjs" "$n"
             _ref_field "$ref_js" "$doc"
             v="F_$n"; got="${!v}"
-            v="F_${n}_seen"; seen="${!v}"
-            want_seen=""; [ "$ref_rc" -ne 0 ] || want_seen=1
+            seen=""; want_seen=""
+            if [ "$fn" = _cr_fields_pending ]; then
+                v="F_${n}_seen"; seen="${!v}"
+                [ "$ref_rc" -ne 0 ] || want_seen=1
+            fi
             if [ "$got" != "$ref_val" ] || [ "$seen" != "$want_seen" ]; then
                 bad="$bad $n(got '$got' seen '$seen', want '$ref_val' seen '$want_seen')"
             fi

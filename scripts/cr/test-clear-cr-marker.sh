@@ -4326,8 +4326,8 @@ rm -rf "$tmp"
 
 # 10d. the certify-refused extraction fails CLOSED. A node
 # failure in that one step used to leave the flag empty, and `${…:-0}` read it
-# as "no refusal". Shim node: the extraction (and only it) dies; the rest of the
-# verdict reads are real, so the clean ledger below WOULD clear without the fix.
+# as "no refusal". Shim node: the one verdict read dies (every field comes back
+# empty); gate 2b must still refuse first, with reason=certify-refused-unreadable.
 make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_ledger "$tmp" "$(avail_ok "${sha:0:8}")"
@@ -4723,10 +4723,8 @@ else
             _ref_verdict_js "$_13l_n"
             _ref_field "$_js" "$_13l_doc"
             _13l_v="F_$_13l_n"; _13l_got="${!_13l_v}"
-            _13l_v="F_${_13l_n}_seen"; _13l_seen="${!_13l_v}"
-            _13l_want_seen=""; [ "$_ref_rc" -ne 0 ] || _13l_want_seen=1
-            if [ "$_13l_got" != "$_ref_val" ] || [ "$_13l_seen" != "$_13l_want_seen" ]; then
-                _13l_bad="$_13l_bad $_13l_n(got '$_13l_got' seen '$_13l_seen', want '$_ref_val' seen '$_13l_want_seen')"
+            if [ "$_13l_got" != "$_ref_val" ]; then
+                _13l_bad="$_13l_bad $_13l_n(got '$_13l_got', want '$_ref_val')"
             fi
         done
         if [ -z "$_13l_bad" ]; then pass; else fail "13l document $_13l_i: variables differ from the per-field snippets:$_13l_bad"; fi

@@ -1258,11 +1258,9 @@ _cr_fields_verdict() {
     local _rec _n
     for _n in responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes; do
         printf -v "F_$_n" '%s' ''
-        printf -v "F_${_n}_seen" '%s' ''
     done
     while IFS= read -r -d '' _rec; do
         printf -v "F_${_rec%%=*}" '%s' "${_rec#*=}"
-        printf -v "F_${_rec%%=*}_seen" '%s' 1
     done < <(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j;try{j=JSON.parse(s)}catch(e){return}
 const f={
 responders:()=>String(j.responders),
