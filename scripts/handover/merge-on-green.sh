@@ -2036,8 +2036,6 @@ _merge_contract() {
 }
 
 MERGE_INTENT_KEY=""
-# _merge_not_merged_row <reason> — this run learned for certain that PR #pr_num did not merge at $sha. The row
-# carries no contract, so no reader takes it for a merge outcome; it only retires the pre-merge row above.
 _merge_not_merged_row() {
     [ -n "$MERGE_INTENT_KEY" ] || return 0
     status_event event=merge key="$MERGE_INTENT_KEY" pr="$pr_num" head="$sha" result=not-merged stage="$1" || true
@@ -3424,8 +3422,6 @@ merge_out=$("$GH" pr merge "$pr_num" --repo "$nwo" --squash --match-head-commit 
 if [ "$merge_rc" -ne 0 ] && _is_policy_refusal "$merge_out"; then
     _restart_after_refusal
 fi
-# GitHub's explicit rejection is no pending outcome to poll: exit once (18), alert once. The one exception is a
-# refusal while a required check restarts: _restart_after_refusal waits and retries once at the same head.
 if [ "$merge_rc" -ne 0 ] && [ "$RESTART_SKIP_REFUSAL" -eq 0 ] && _is_policy_refusal "$merge_out"; then
     echo "merge-on-green: GitHub refused PR #$pr_num (gh: $merge_out). Leave the PR open; an unsatisfiable review or check rule requires a human admin action, never an automated bypass." >&2
     _merge_not_merged_row policy-refused
