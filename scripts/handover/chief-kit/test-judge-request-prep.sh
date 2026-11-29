@@ -80,6 +80,9 @@ brief2="$(printf '%s\n' "$so" | sed -n 's/^brief: //p')"
 if [ -n "$brief2" ] && [ "$brief2" != "$brief" ] && [ -s "$brief" ]; then pass "a second call gets its own run directory and leaves the first brief"; else fail "second call reused '$brief' ('$brief2')"; fi
 eq "a manifest whose workers is not a list is skipped without a traceback" "$(printf '%s\n' "$se" | grep -c Traceback)" 0
 
+has "the PR read rides scripts/lib/gh-read.sh, not a bare gh call" "$(cat "$SUT")" "\"\$GH_READ_BIN\" pr view"
+lacks "no bare gh pr view in the script" "$(grep -v '^#' "$SUT")" 'gh pr view "'
+
 prep 6502 "$H1"
 if [ "$rc" != 0 ]; then pass "moved head: non-zero"; else fail "moved head: rc 0"; fi
 has "moved head: the reason names the PR's current head" "$se" "$H2"
