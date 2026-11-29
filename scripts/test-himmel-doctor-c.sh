@@ -3270,7 +3270,7 @@ out="$(C119_UNSIGNED='' c119_run C120)"
 if grepq "$out" -F 'OK   C120-build-unsigned' && ! grepq "$out" -E '(WARN|INFO) C120'; then pass "C120 signed build prints OK"; else fail "C120 signed control -> $(printf '%s' "$out" | head -4)"; fi
 rm -rf "$c119_t"
 
-c121_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c121.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+c121_t="$(mktemp -d "$SUITE_HOME/c121.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","effort":"high","mode":"hard"},{"slug":"coderabbit","provider":"github-app","mode":"best-effort"}]}' > "$c121_t/ok.json"
 printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","mode":"hard"},{"slug":"coderabbit","provider":"github-app","mode":"best-effort"}]}' > "$c121_t/noeffort.json"
 c121_run() { HIMMEL_DOCTOR_CRITICS_JSON="$1" HIMMEL_DOCTOR_CR_LEDGER="$2" HOME="$c121_t/home" bash "$DOC" --root "$REPO_ROOT" --no-color --only C121 2>&1; }
