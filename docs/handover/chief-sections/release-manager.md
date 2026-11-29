@@ -11,11 +11,11 @@ release is declared (`jira release state <R>` prints a status other than
   prints `REQ <id>`; a duplicate of an open request returns the open one. Then
   `jira release rm-run <R>` rules every pending request and exits. It takes
   the lease, finishes any older ruling, claims, rules each request by the door's
-  fixed rules with no model call (the model judge is parked: only
-  `HIMMEL_RM_JUDGE=model` reaches it, and nothing sets that by default), applies
+  fixed rules, applies
   each request through the engine, releases the lease, and prints
   one line per request, then `RM-RUN <R> summary: N refused` when any request
-  was refused. An empty queue prints `RM-RUN <R>: nothing pending`
+  was refused. The release manager makes no model call: the model judge is
+  removed and the door places every request. An empty queue prints `RM-RUN <R>: nothing pending`
   and writes nothing. The release manager keeps STATUS, BURN-DOWN and READY.
 - **A request needs no words from you.** An INTAKE or REVERSION files for every
   filer with no `--decision`, an `operator-directed` or High ticket included, and
