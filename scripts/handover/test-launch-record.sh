@@ -22,7 +22,7 @@ echo "1. a headless run: found by its session id"
 HOME="$TMP/home" HIMMELCTL_CACHE_DIR="$C" bash "$LR" rm-judge-9163c0de bare native release-manager "$SID" opus; rc=$?
 check "exits 0" '[ "$rc" = 0 ]'
 check "the line is the headed-arm-worker format with profile lane model role session session_id launched" 'grep -Eq "^headed-arm-worker: profile=bare lane=native model=opus role=release-manager session=rm-judge-9163c0de session_id=$SID launched=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z\$" "$C/launch-logs/rm-judge-9163c0de.log"'
-check "with no route id passed the line is exactly the shape it had before the route fields, with no route_id" '[ "$(sed -E "s/launched=.*/launched=T/" "$C/launch-logs/rm-judge-9163c0de.log")" = "headed-arm-worker: profile=bare lane=native model=opus role=release-manager session=rm-judge-9163c0de session_id=$SID launched=T" ]'
+check "with no route id passed the line is exactly the shape it had before the route fields, with no route_id" '[ "$(sed -E "s/launched=[0-9TZ:-]+/launched=T/" "$C/launch-logs/rm-judge-9163c0de.log")" = "headed-arm-worker: profile=bare lane=native model=opus role=release-manager session=rm-judge-9163c0de session_id=$SID launched=T" ]'
 check "the digest reader gets the profile and the lane back by the session id" '[ "$(reader "$C" "{\"session\": \"$SID\"}")" = "bare native" ]'
 
 echo "2. a named run with no session id: found by launch name"
