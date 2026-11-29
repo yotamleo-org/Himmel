@@ -3223,7 +3223,7 @@ mt_dry() {
   local doc="$1" mt_envs=(); shift
   read -r -a mt_envs <<< "${MT_ENV-HIMMEL_CONSOLE=1}"
   env -u HIMMEL_CONSOLE -u HIMMEL_CONSOLE_LEG -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK -u HIMMEL_MAINTAINER_ACTION -u WORKER_SESSION_PROFILE ${mt_envs[@]+"${mt_envs[@]}"} \
-    bash "${MT_SCRIPT:-$SCRIPT}" --dry-run "$@" PROJ-9999-leg "$doc" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1
+    bash "${MT_SCRIPT:-$SCRIPT}" --dry-run "$@" PROJ-9999-leg "$doc" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5-5 2>&1
 }
 mt_hooks_doc="$tmp/mt-hooks.md";   fx_brief '# fixture brief' '> profile: maintainer-hooks' '> **Maintainer:** hook-edit — fixture hook fix' > "$mt_hooks_doc"
 mt_noline_doc="$tmp/mt-noline.md"; fx_brief '# fixture brief' '> profile: maintainer-hooks' > "$mt_noline_doc"
