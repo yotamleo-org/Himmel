@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # test-wording-sites.sh — every row of scripts/models/wording-sites.json still
-# points at a line the repo carries.
-#
-# A site fails when its file is gone, its anchor is no longer a substring of
-# that file, its kind or families are missing, or its `restates` names no
-# data source. A data source fails when its path is gone. An edited anchored
-# line therefore fails here until its row is re-checked and updated.
+# points at a line the repo carries. The checks are listed in
+# scripts/models/README.md.
 #
 # Platform guard: bash 3.2+, git, jq, grep.
 # Usage: bash scripts/models/test-wording-sites.sh
