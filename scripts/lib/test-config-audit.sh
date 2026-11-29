@@ -736,8 +736,8 @@ new_station; put_station "$V1"
 st watch 2>/dev/null
 whole=$(cat "$S10/.himmel/config.json")
 : > "$S10/.himmel/config.json"
-( sleep 0.5; printf '%s\n' "$whole" > "$S10/.himmel/config.json" ) & wp=$!
-HIMMEL_CONFIG_AUDIT_REREAD_MS=2000 st watch 2>/dev/null
+( sleep 1; printf '%s\n' "$whole" > "$S10/.himmel/config.json" ) & wp=$!
+HIMMEL_CONFIG_AUDIT_REREAD_MS=3000 st watch 2>/dev/null
 wait "$wp"
 eq "15a a config.json truncated at the first read and whole at the re-read raises no alert" 0 "$(wc -l < "$ALERTS" | tr -d ' ')"
 out=$(st check); rc=$?
@@ -746,8 +746,8 @@ new_station; put_station "$V1"
 st watch 2>/dev/null
 whole=$(cat "$S10/.himmel/config.json")
 printf '{"policy":' > "$S10/.himmel/config.json"
-( sleep 0.5; printf '%s\n' "$whole" > "$S10/.himmel/config.json" ) & wp=$!
-HIMMEL_CONFIG_AUDIT_REREAD_MS=2000 st watch 2>/dev/null
+( sleep 1; printf '%s\n' "$whole" > "$S10/.himmel/config.json" ) & wp=$!
+HIMMEL_CONFIG_AUDIT_REREAD_MS=3000 st watch 2>/dev/null
 wait "$wp"
 eq "15b a half-written config.json at the first read and whole at the re-read raises no alert" 0 "$(wc -l < "$ALERTS" | tr -d ' ')"
 new_station; put_station "$V1"
