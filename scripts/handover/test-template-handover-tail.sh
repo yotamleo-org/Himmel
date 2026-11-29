@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# The chief template's "Handing over" list ends at the hand-over: after the item
-# that touches the successor's signal, no item re-arms the waiter, none waits for
-# the successor's LIVE or another turn, and the last item is the one
-# `chief.sh wrap` command.
-#
 # Usage: bash scripts/handover/test-template-handover-tail.sh
 # Exit:  0 = every row passes, 1 = at least one fails.
 set -uo pipefail
