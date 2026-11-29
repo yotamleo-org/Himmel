@@ -304,6 +304,8 @@ check "a bucket override outside the fixture marker refuses the run" '[ "$rc" -e
 HIMMEL_TEST_FIXTURE='' LQ_RULINGS_BIN="$TMP/rulings-stub.sh" api_run "$TMP/out-g1i" --grant-file "$GF" --no-judge --tasks cr-fix >"$TMP/g1i.log" 2>&1; rc=$?
 check "LQ_RULINGS_BIN outside the fixture marker refuses the run" '[ "$rc" -eq 64 ] && grep -q "fixed state bucket" "$TMP/g1i.log" && [ ! -e "$APIENV" ]'
 inforce
+grant_run "$TMP/out-g1l" --tasks cr-fix,cr-fix >"$TMP/g1l.log" 2>&1; rc=$?
+check "a task named twice in --tasks is refused before any call, so two calls never share a spend id" '[ "$rc" -eq 64 ] && grep -q "listed twice" "$TMP/g1l.log" && [ ! -e "$APIENV" ]'
 printf '{"decision": 1700, "usd": 2} {bad' >"$TMP/grant-bad.json"
 api_run "$TMP/out-g1e" --grant-file "$TMP/grant-bad.json" --grant-bucket "$GB" --no-judge --tasks cr-fix >"$TMP/g1e.log" 2>&1; rc=$?
 check "a grant file with a valid object followed by malformed JSON is refused before any call" '[ "$rc" -eq 64 ] && grep -q "must be JSON" "$TMP/g1e.log" && [ ! -e "$APIENV" ]'

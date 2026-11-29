@@ -837,7 +837,7 @@ cmd_run() {
   mkdir -p "$OUT" || die "cannot create $OUT"
   OUT="$(cd "$OUT" && pwd)" || die "cannot resolve $OUT"
 
-  local tasks t cost tok r
+  local tasks t cost tok r seen
   tasks="$TASK_LIST"
   if [ -z "$tasks" ]; then
     for t in $(all_tasks); do
@@ -846,7 +846,10 @@ cmd_run() {
     done
     [ -n "$tasks" ] || die "no task in set '$SET'"
   fi
+  seen=","
   for t in $(printf '%s' "$tasks" | tr ',' ' '); do
+    case "$seen" in *",$t,"*) die "task '$t' is listed twice in --tasks" ;; esac
+    seen="$seen$t,"
     [ -f "$(prompt_of "$t")" ] || die "unknown task '$t'"
     # a real task carries its own base, checked when its repo is made
     [ -f "$TASKS/$t/task.json" ] || git -C "$REPO" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || die "base sha $BASE_SHA not in $REPO"
