@@ -22,7 +22,7 @@ is how to safely edit a hook.
 
   | event | harness | blocks | does not block |
   |---|---|---|---|
-  | PreToolUse | Claude Code, a lone hook or a `--chain` member | exit 2; a JSON deny on exit 0 | exit 1 or any other code: logged, the call runs |
+  | PreToolUse | Claude Code, a lone hook or any other `--chain` member | exit 2; a JSON deny on exit 0 | exit 1 or any other code: logged, the call runs |
   | PreToolUse | Claude Code, a `--chain` member in `MUST_RUN_CHAIN_MEMBERS` | exit 2, a JSON deny, and any other exit, signal or timeout (the runner denies) | nothing |
   | PreToolUse | Codex, through `.codex/codex-hook-adapter.sh` | exit 2 or a JSON deny, re-emitted as Codex's deny JSON | exit 1 or any other code: the adapter exits 0, the call runs |
   | UserPromptSubmit, Stop, SubagentStop | Claude Code | exit 2 (Stop and SubagentStop keep running) | any other code |
