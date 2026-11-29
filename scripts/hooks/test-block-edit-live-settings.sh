@@ -4547,6 +4547,37 @@ assert_rc "11804o a Path.copy onto a glob-built settings path keeps the full fol
 T11804_R=${T11804_CMD%$'\nEOF'}$'\nimport pathlib\np = glob.glob(os.path.expanduser("~/.cl*/sett*"))[0]\nprint(os.path.splitext(os.path.normpath(p)), os.path.getsize(p), os.path.getmtime(p), pathlib.Path(p).read_text())\nEOF'
 assert_rc "11804p a read of the same glob-built path stays inside the exemption" "$HD_ALLOW" \
     "$(bash_rc_of "$PRIMARY" "$T11804_R" HOME="$FAKEHOME")"
+T11804_WT="$PRIMARY/.claude/worktrees/feat+x"
+T11804_SEDI='sed -i' # gnu-ok: command text fed to the hook, never run
+T11804_V="grep -c needle /tmp/x/run.log; cp -p /tmp/x/gh-read.sh $T11804_WT/scripts/lib/gh-read.sh; $T11804_SEDI 's/aa/bb/' $T11804_WT/scripts/lib/gh-read.sh; git diff --no-index /tmp/x/gh-read.sh $T11804_WT/scripts/lib/gh-read.sh | grep -c bb"
+assert_rc "11804v four ;-joined parts that edit a worktree file under .claude/worktrees allow from the primary" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11804_V" HOME="$FAKEHOME")"
+assert_rc "11804w the same four parts allow from inside that worktree" 0 \
+    "$(bash_rc_of "$T11804_WT" "$T11804_V" HOME="$FAKEHOME")"
+assert_rc "11804x an in-place edit of the live settings.json beside the same parts denies" 2 \
+    "$(bash_rc_of "$T11804_WT" "$T11804_V; $T11804_SEDI 's/aa/bb/' $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11804y an rtk proxy grep with a quoted pattern ending in a dollar over a worktree path allows from the primary" 0 \
+    "$(bash_rc_of "$PRIMARY" "rtk proxy grep -n '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
+assert_rc "11804z the same grep from inside that worktree allows" 0 \
+    "$(bash_rc_of "$T11804_WT" "rtk proxy grep -n '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
+assert_rc "11804za an rtk proxy in-place edit of the live settings.json denies" 2 \
+    "$(bash_rc_of "$T11804_WT" "rtk proxy $T11804_SEDI 's/a\$/b/' $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+T11804_G='p = glob.glob(os.path.expanduser("~/.cl*/sett*"))'
+T11804_Q=${T11804_CMD%$'\nEOF'}$'\nimport pathlib\n'$T11804_G$'\nos.environ["PYTHONBREAKPOINT"] = "os." + "unlink"\nsorted(p, key=breakpoint)\nEOF'
+assert_rc "11804q a builtin hook set through os.environ and run by key= keeps the full fold and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11804_Q" HOME="$FAKEHOME")"
+T11804_Q=${T11804_CMD%$'\nEOF'}$'\n'$T11804_G$'\nsorted(p, key=breakpoint)\nEOF'
+assert_rc "11804r a builtin passed by reference as key= keeps the full fold and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11804_Q" HOME="$FAKEHOME")"
+T11804_Q=${T11804_CMD%$'\nEOF'}$'\n'$T11804_G$'\nre.sub("a", breakpoint, "b")\nEOF'
+assert_rc "11804s a builtin passed by reference as a re.sub replacement keeps the full fold and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11804_Q" HOME="$FAKEHOME")"
+T11804_Q=${T11804_CMD%$'\nEOF'}$'\n'$T11804_G$'\njson.loads("{}", object_hook=breakpoint)\nEOF'
+assert_rc "11804t a builtin passed by reference as object_hook keeps the full fold and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11804_Q" HOME="$FAKEHOME")"
+T11804_Q=${T11804_CMD%$'\nEOF'}$'\n'$T11804_G$'\n@breakpoint\nx = 1\nEOF'
+assert_rc "11804u a builtin used as a decorator keeps the full fold and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11804_Q" HOME="$FAKEHOME")"
 T11804_T=${T11804_CMD%$'\nEOF'}$'\nprint(t"{len(ch)}")\nEOF'
 assert_rc "11804n a template string in the heredoc body keeps the full fold and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "$T11804_T")"
