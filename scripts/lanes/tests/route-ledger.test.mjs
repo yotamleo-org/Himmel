@@ -1,4 +1,3 @@
-// scripts/lanes/tests/route-ledger.test.mjs — I7: every step, bypass and refusal leaves one ledger row, and no row holds prompt text.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # launch-record.sh <name> <profile> <lane> <role> [session_id] [model] [route_id] [asked_effort]
 #
-# route_id (12 hex, or none) and asked_effort follow launched=; with no route id the line says route_id=none,
-# and with no asked effort it carries no asked_effort= (the router's ask, read back by scripts/usage/usage-compute.sh).
-#
 # The launch record for a session whose launcher is not headed-arm-worker.sh. Appends the
 # one line scripts/eval/worker-digest/worker_ledger.py (_launch_lines) reads to
 # ${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/launch-logs/<name>.log, in headed-arm-worker.sh's own format:
