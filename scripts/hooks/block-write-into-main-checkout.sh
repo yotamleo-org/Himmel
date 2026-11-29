@@ -4967,14 +4967,14 @@ _bwimc_check_interp_body() {
             esac
         fi
         _bwimc_asg_re='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*\+?=[^[:space:]]*[[:space:]]*)+$'
-        _bwimc_asg1_re='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$'
+        _bwimc_asg1_re='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)\+?=(.*)$'
         if [ "$_bwimc_ib_nosub" = 1 ] && [ "$_bwimc_ib_ro" = 0 ]; then
             if [[ $_bwimc_ibody_clause_sp =~ $_bwimc_asg_re ]]; then
                 _bwimc_ib_ro=1
             elif [[ $_bwimc_ibody_clause_sp =~ $_bwimc_asg1_re ]]; then
                 _bwimc_asg_name=${BASH_REMATCH[1]}; _bwimc_asg_val=${BASH_REMATCH[2]}
-                _bwimc_asg_qre="$_bwimc_asg_name=\"([^\"]*)\""
-                _bwimc_asg_sre="$_bwimc_asg_name='([^']*)'"
+                _bwimc_asg_qre="$_bwimc_asg_name\\+?=\"([^\"]*)\""
+                _bwimc_asg_sre="$_bwimc_asg_name\\+?='([^']*)'"
                 if { [[ $_bwimc_ib_raw =~ $_bwimc_asg_qre ]] || [[ $_bwimc_ib_raw =~ $_bwimc_asg_sre ]]; } \
                     && [ "${BASH_REMATCH[1]}" = "$_bwimc_asg_val" ]; then
                     _bwimc_ib_ro=1
