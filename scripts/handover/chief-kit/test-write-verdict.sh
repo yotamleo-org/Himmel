@@ -1389,6 +1389,7 @@ contains "34: ...with the ignored note" "$(cat "$tmp/34.err")" "write-verdict: -
 check "34: ...and no supersedes: line" "$(grep -c '^supersedes:' "$scope_dir/q34nn/judge.md")" 0
 rc=0; wv q34ne0 NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --supersedes "" >/dev/null 2>"$tmp/34.err" || rc=$?
 check "34: a NO-GO with an empty --supersedes is still written rc 0" "$rc" 0
+check "34: ...with no supersedes: line" "$(grep -c '^supersedes:' "$scope_dir/q34ne0/judge.md")" 0
 WV_NOPR="--branch feat34" refused34 "--supersedes with no --pr" q34p GO "$evd/g.md" --supersedes "q34k/judge:$KSHA34"
 refused34 "--supersedes with --delta-noop" q34dn GO "$evd/g.md" --supersedes "q34k/judge:$KSHA34" --delta-noop "$SHA_B"
 rc=0; wv q34bd GO "$SHA_A" --bind --supersedes "q34k/judge:$KSHA34" >/dev/null 2>"$tmp/34.err" || rc=$?
@@ -1399,6 +1400,7 @@ refused34 "--supersedes naming the record's own qid" q34own GO "$evd/g-own.md" -
 refused34 "--supersedes naming a go-pr- qid" q34gp GO "$evd/g.md" --supersedes "go-pr-501/judge:$KSHA34"
 refused34 "a malformed entry (no sha)" q34mf GO "$evd/g.md" --supersedes "q34k/judge"
 refused34 "an empty --supersedes" q34em GO "$evd/g.md" --supersedes ""
+refused34 "an empty --supersedes beside a valid pin" q34em2 GO "$evd/g.md" --supersedes "q34k/judge:$KSHA34" --supersedes ""
 refused34 "a malformed entry (a colon for the slash)" q34mc GO "$evd/g.md" --supersedes "q34k:judge:$KSHA34"
 refused34 "a file that is not a NO-GO of K" q34nf GO "$evd/g.md" --supersedes "q34k/other:$KSHA34"
 wv q34h NO-GO "$SHA_B" --evidence-file "$evd/c-ci.md" --cause ci >/dev/null 2>&1
