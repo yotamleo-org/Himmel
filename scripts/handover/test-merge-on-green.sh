@@ -18,7 +18,7 @@ KP=HIMMEL
 # retained; this is the startup defense-in-depth + the CR_MERGE_GATE_OK scrub
 # for the day a sourced lib reads it.)
 unset ARMAUTOMERGE CR_MERGE_GATE_OK
-unset STUB_LAND_FROM STUB_LAND_TO STUB_LAND_ON_CHECKS STUB_ON_CHECKS_CMD STUB_RESTART_TITLE_AFTER STUB_RESTART_TITLE_LATE MOG_NOGO MOG_NOGO_LATE nogo_scope
+unset STUB_LAND_FROM STUB_LAND_TO STUB_LAND_ON_CHECKS STUB_ON_CHECKS_CMD STUB_LAND_ON_VIEW STUB_RESTART_TITLE_AFTER_FILES STUB_RESTART_TITLE_LATE MOG_NOGO MOG_NOGO_LATE nogo_scope
 # A chief-spawned worker's shell carries HIMMEL_CONSOLE_LEG=1, which
 # arms the chief-GO gate — ambient, it would refuse every merge case below.
 # Its own line: RC-2 below mutates the line above by exact match.
@@ -471,7 +471,9 @@ case "$verb" in
                 [ "${STUB_RESTART_FAIL:-0}" = "1" ] && { echo "gh: restart query failed" >&2; exit 1; }
                 restart_title="${STUB_RESTART_TITLE-${STUB_PR_TITLE-fix(x): HIMMEL-1 stub title}}"
                 restart_reads=$(grep -c ' pr-view-restart$' "$GH_LOG" 2>/dev/null || true)
-                if [ -n "${STUB_RESTART_TITLE_AFTER:-}" ] && [ "${restart_reads:-0}" -gt "$STUB_RESTART_TITLE_AFTER" ]; then restart_title="${STUB_RESTART_TITLE_LATE:-late title}"; fi
+                restart_files=$(grep -c 'pulls/[0-9]*/files' "$GH_LOG" 2>/dev/null || true)
+                if [ -n "${STUB_RESTART_TITLE_AFTER_FILES:-}" ] && [ "${restart_files:-0}" -ge "$STUB_RESTART_TITLE_AFTER_FILES" ]; then restart_title="${STUB_RESTART_TITLE_LATE:-late title}"; fi
+                if [ -n "${STUB_LAND_FROM:-}" ] && [ "${STUB_LAND_ON_VIEW:-0}" = "${restart_reads:-0}" ]; then { mkdir -p "$STUB_LAND_TO" && cp -R "$STUB_LAND_FROM"/. "$STUB_LAND_TO"/; } || exit 1; fi
                 printf '%s\t%s\t%s\t%s' "${STUB_RESTART_STATE:-OPEN}" "${STUB_RESTART_HEAD:-${STUB_SHA-abc123def456}}" \
                     "${STUB_RESTART_BASE:-${STUB_BASE-main}}" "$restart_title" ;;
             body)
@@ -660,7 +662,7 @@ case "$verb" in
         # serves STUB_RUN_LIST_JSON_DEFAULT, a real green window (exported once,
         # below the fixture builder), so every pre-existing case sees a green main.
         [ "${STUB_RUN_LIST_FAIL:-0}" = "1" ] && { echo "gh: run list failed" >&2; exit 1; }
-        [ -z "${STUB_LAND_FROM:-}" ] || [ "${STUB_LAND_ON_CHECKS:-0}" = "1" ] || { mkdir -p "$STUB_LAND_TO" && cp -R "$STUB_LAND_FROM"/. "$STUB_LAND_TO"/; } || exit 1
+        [ -z "${STUB_LAND_FROM:-}" ] || [ "${STUB_LAND_ON_CHECKS:-0}" = "1" ] || [ -n "${STUB_LAND_ON_VIEW:-}" ] || { mkdir -p "$STUB_LAND_TO" && cp -R "$STUB_LAND_FROM"/. "$STUB_LAND_TO"/; } || exit 1
         [ -n "$jqexpr" ] || { echo "gh stub: 'run list' missing --jq" >&2; exit 93; }
         # A real `gh run list` without these flags returns every branch's and
         # workflow's runs, so a call that drops one must not see main's window.
@@ -3843,6 +3845,11 @@ assert_err_has "11523-nogo-during-wait: stderr names the NO-GO" "verdict K holds
 if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 1 ]; then pass; else fail "11523-nogo-during-wait: expected exactly the one refused merge call"; fi
 assert_status_row "11523-nogo-during-wait: the restart row records nogo-refused" '.event == "merge-restart" and .result == "nogo-refused" and .key == "HIMMEL-1" and .pr == "77" and .head == "'"$GO_SHA"'"'
 assert_status_row "11523-nogo-during-wait: the pending merge intent is retired" '.event == "merge" and .result == "not-merged" and .stage == "restart-nogo" and .key == "HIMMEL-1" and .pr == "77" and .head == "'"$GO_SHA"'"'
+STUB_PR_TITLE='fix(x): [HIMMEL-1] restart' MOG_NOGO_LATE=1 STUB_LAND_ON_VIEW=2 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" \
+    mog_nogo_run 17 "11523-nogo-after-last-read: a judge NO-GO landing during the final PR and repo read refuses the retry → exit 17"
+assert_audit_has "11523-nogo-after-last-read: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
+assert_audit_lacks "11523-nogo-after-last-read: no retry" "MERGE-RETRY"
+if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 1 ]; then pass; else fail "11523-nogo-after-last-read: expected exactly the one refused merge call"; fi
 
 # 7165-a — a valid GO file exists but the worker's merge line carries no --go:
 # refused before any merge call, so a merge command always shows its evidence.

@@ -904,7 +904,7 @@ STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 STUB_RESTART_HEAD="$rest
 assert_gh_count 1 '^pr merge ' "11523-restart-head-moved-no-poll: one merge call"
 assert_restart_row pr-changed "11523-restart-head-moved-no-poll"
 
-STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 STUB_RESTART_TITLE_AFTER=1 STUB_RESTART_TITLE_LATE="$restart_other_title" restart_run 14 "11523-restart-title-after-pre-retry: a title changed during the pre-retry steps never gets a second merge call"
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 STUB_RESTART_TITLE_AFTER_FILES=2 STUB_RESTART_TITLE_LATE="$restart_other_title" restart_run 14 "11523-restart-title-after-pre-retry: a title changed during the pre-retry steps never gets a second merge call"
 assert_gh_count 1 '^pr merge ' "11523-restart-title-after-pre-retry: one merge call"
 assert_restart_row pr-changed "11523-restart-title-after-pre-retry"
 

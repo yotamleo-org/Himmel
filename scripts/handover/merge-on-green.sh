@@ -3369,7 +3369,6 @@ _restart_pre_retry() {
     GH_READ_TIMEOUT="$RESTART_READ_SECS" _partial_remainder_gate
     if [ "$MERGE_ROW_REMAINDER|$MERGE_ROW_OWED|$MERGE_ROW_OWED_DUE" != "$before" ]; then _merge_intent_row; fi
     _plugin_bump_gate
-    _late_nogo_gate
 }
 
 _restart_retry() {
@@ -3422,6 +3421,7 @@ _restart_wait() {
     _restart_check_pr_repo || rc=$?
     [ "$rc" -ne 2 ] || return 0
     [ "$rc" -ne 3 ] || _restart_end_deadline
+    _late_nogo_gate
     _restart_retry
     return 0
 }
