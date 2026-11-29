@@ -211,6 +211,12 @@ export function classifyTicket(t, ctx) {
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').split('-').slice(0, 6).join('-').slice(0, 40).replace(/-$/, '');
 
+function requireCompletes(key, completes) {
+  if (completes !== 'yes' && completes !== 'no') {
+    throw new Error(`${key}: no completes-ticket answer (got ${JSON.stringify(completes ?? null)}); the spec entry needs "completes": "yes" or "no", and no brief was written`);
+  }
+}
+
 // buildBrief(ticket, opts) -> string, following docs/handover/cloud-brief-template.md.
 export function buildBrief(t, o = {}) {
   const n = t.key.replace(/^HIMMEL-/, '');
@@ -223,7 +229,8 @@ export function buildBrief(t, o = {}) {
   const named = files.map((f) => `- \`${f}\`${exists(f) ? '' : ' (not on main: create it)'}`).join('\n');
   const asks = askLines(t.description);
   const coverage = asks.length ? asks.map((a) => `- ${a.replace(/^(?:\d+[.)]|[-*])\s*/, '')} — done`).join('\n') : `- ${t.title} — done`;
-  const completes = o.completes ?? 'yes';
+  const completes = o.completes;
+  requireCompletes(t.key, completes);
   const change = o.change ?? "Implement the ticket's asks above, in the named files only.";
   return `You are working in a cloud clone of the GitHub repo yotamleo/Himmel. This is a small, well-scoped task. Work only from this brief and the repo. You have no local state. Jira is reachable only through the Atlassian MCP connector (the local jira CLI is absent in the cloud), and that connector may not be enabled in your session. If the Atlassian MCP tools are listed in this session, use them; otherwise do not try a workaround, and list each skipped Jira step under a \`## Jira steps not done\` heading in the PR body so the local shepherd completes it. With the tools: read the ticket, comment, file follow-ups with the fixVersion this brief names. Either way, cite the ticket key in your commits and the PR. If the context7 MCP tools are listed in this session, use them for current library docs; otherwise WebFetch the library's own docs.
 
@@ -456,7 +463,7 @@ function main(argv) {
   const ctx = { trust: loadTrust(), held, merged, mergedUnknown, mergedTruncated, tree, treeUnknown };
   const date = new Date().toISOString().slice(0, 10);
   const launches = [];
-  if (!opt.classifyOnly) mkdirSync(opt.bucket, { recursive: true });
+  const pending = [];
 
   const batch = keys.length > 1 ? fetchTickets(keys) : null;
   for (const [i, key] of keys.entries()) {
@@ -467,15 +474,22 @@ function main(argv) {
     process.stdout.write(`${key}\t${v.class}\t${v.reason}\n`);
     if (v.class === 'CLOUD-OK') held.push(...v.files.map((file) => ({ file, why: `routed ${key} this run` })));
     let brief = null;
+    let text = null;
     if (!opt.classifyOnly) {
       if (v.class === 'CLOUD-OK') {
+        requireCompletes(key, s.completes);
         brief = join(resolve(opt.bucket), `cloud-brief-${key}.md`);
         const exists = (f) => existsSync(join(REPO, f));
-        writeFileSync(brief, buildBrief({ ...t, files: v.files }, { consoleId: opt.console, date, exists, change: s.change, branchType: s.branchType, completes: s.completes }));
+        text = buildBrief({ ...t, files: v.files }, { consoleId: opt.console, date, exists, change: s.change, branchType: s.branchType, completes: s.completes });
         launches.push(launchLine(brief));
       }
-      appendFileSync(join(opt.bucket, 'cloud-route.jsonl'), JSON.stringify({ ticket: key, class: v.class, reason: v.reason, files: v.files, brief, time: new Date().toISOString() }) + '\n');
+      pending.push({ brief, text, record: JSON.stringify({ ticket: key, class: v.class, reason: v.reason, files: v.files, brief, time: new Date().toISOString() }) + '\n' });
     }
+  }
+  if (pending.length) mkdirSync(opt.bucket, { recursive: true });
+  for (const p of pending) {
+    if (p.brief) writeFileSync(p.brief, p.text);
+    appendFileSync(join(opt.bucket, 'cloud-route.jsonl'), p.record);
   }
   if (launches.length) process.stdout.write(`\nOperator launch lines (run each in your terminal; this tool never launches):\n${launches.join('\n')}\n`);
   return 0;
