@@ -584,11 +584,18 @@ _cfp_effort_lookup() {
       const eq = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
       const parse = (txt) => { try { const p = JSON.parse(txt).panel; return Array.isArray(p) ? p : null; } catch (e) { return null; } };
       const live = (r) => r && typeof r === "object" && !r.drop;
+      const ships = parse(process.env.EL_SHIP) || [];
+      const shipOf = (r) => ships.find(s => live(s) && ((r.slug && eq(s.slug, r.slug)) || (r.model && eq(s.model, r.model))));
+      const effective = (r) => {
+        if (levels.includes(r.effort)) return r.effort;
+        const s = r.effort === undefined ? shipOf(r) : null;
+        return s && levels.includes(s.effort) ? s.effort : null;
+      };
       const find = (panel, slug, model) => {
         const bySlug = panel.find(r => live(r) && slug && eq(r.slug, slug));
         if (bySlug) return bySlug;
         const byModel = panel.filter(r => live(r) && model && eq(r.model, model));
-        if (byModel.length > 1 && new Set(byModel.map(r => String(r.effort))).size > 1) return { ambiguous: true };
+        if (byModel.length > 1 && new Set(byModel.map(effective)).size > 1) return { ambiguous: true };
         return byModel[0];
       };
       const reg = parse(process.env.EL_REG);
@@ -596,9 +603,8 @@ _cfp_effort_lookup() {
       const row = find(reg, process.env.EL_SLUG, process.env.EL_MODEL);
       if (!row) { process.stdout.write("unregistered"); process.exit(0); }
       if (row.ambiguous) { process.stdout.write("missing\tshares its model with rows that name different efforts, so --slug must say which"); process.exit(0); }
-      if (levels.includes(row.effort)) { process.stdout.write("ok\t" + row.effort); process.exit(0); }
-      const ship = row.effort === undefined ? find(parse(process.env.EL_SHIP) || [], row.slug, row.model) : null;
-      if (ship && levels.includes(ship.effort)) { process.stdout.write("ok\t" + ship.effort); process.exit(0); }
+      const eff = effective(row);
+      if (eff) { process.stdout.write("ok\t" + eff); process.exit(0); }
       process.stdout.write("missing\t" + (row.effort === undefined ? "has no effort" : "has effort \"" + String(row.effort) + "\", which is not a level"));' 2>/dev/null || printf 'missing\tthe registry could not be read\n'
 }
 _cfp_effort=""

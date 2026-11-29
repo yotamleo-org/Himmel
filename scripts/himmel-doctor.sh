@@ -6739,12 +6739,12 @@ check_c121_reviewer_effort() {
         last=""
         seen=""
         if [ -n "$ledger" ] && [ -f "$ledger" ]; then
-            seen="$(jq -Rr --arg s "$slug" 'fromjson? | select(type == "object" and .kind == "score" and .model == $s) | (.effort // "-")' "$ledger" 2>/dev/null)" || seen=""
-            last="$(printf '%s\n' "$seen" | tail -n 1)"
+            seen="$(jq -Rrn --arg s "$slug" '[inputs | fromjson? | select(type == "object" and .kind == "score" and .model == $s) | (.effort // "-")] | if length == 0 then "" else .[-1] + (if any(. != "-") then " earlier" else "" end) end' "$ledger" 2>/dev/null)" || seen=""
+            last="${seen%% *}"
         fi
         if [ -z "$last" ]; then
             good="${good:+$good, }$slug $effort (no run has recorded an effort yet)"
-        elif [ "$last" = "-" ] && grep -q -v -e '^-$' -e '^$' <<< "$seen"; then
+        elif [ "$seen" = "- earlier" ]; then
             bad="${bad:+$bad; }reviewer row '$slug' says effort $effort but its last recorded run recorded none, though an earlier run did"
         elif [ "$last" = "-" ]; then
             good="${good:+$good, }$slug $effort (its last run recorded no effort)"

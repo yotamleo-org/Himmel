@@ -1097,8 +1097,18 @@ check "a registered model under an unknown slug still gets its row's effort" "$(
 
 printf '%s' '{"panel":[{"slug":"a","model":"shared/m","provider":"openai-codex","effort":"high"},{"slug":"b","model":"shared/m","provider":"openai-codex","effort":"low"},{"slug":"c","model":"same/m","provider":"openai-codex","effort":"high"},{"slug":"d","model":"same/m","provider":"openai-codex","effort":"high"}]}' > "$tmp/shared.json"
 rm -f "$tmp/eff.cap"
-amb_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/shared.json" CFP_SHIPPED_REGISTRY="$tmp/shared.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model shared/m --slug nope --provider openai-codex >/dev/null 2>&1 || amb_rc=$?
+amb_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/shared.json" CFP_SHIPPED_REGISTRY="$tmp/shared.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model shared/m --slug nope --provider openai-codex >/dev/null 2>"$tmp/amb.err" || amb_rc=$?
 check "an unknown slug over a model shared by rows with different efforts fails closed (rc 2)" "$amb_rc" "2"
+check "the ambiguity refusal says --slug must pick a row" "$(grepq "$(cat "$tmp/amb.err")" -F 'so --slug must say which' && echo yes || echo no)" "yes"
+check "the ambiguity refusal never reaches hermes" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
+printf '%s' '{"panel":[{"slug":"e","model":"inh/m","provider":"openai-codex","effort":"high"},{"slug":"f","model":"inh/m","provider":"openai-codex"},{"slug":"g","model":"arr/m","provider":"openai-codex","effort":["high"]},{"slug":"h","model":"arr/m","provider":"openai-codex","effort":"high"}]}' > "$tmp/inherit.json"
+printf '%s' '{"panel":[{"slug":"f","model":"inh/m","provider":"openai-codex","effort":"high"}]}' > "$tmp/inherit-ship.json"
+rm -f "$tmp/eff.cap"
+printf '%s' "$DIFF" | CRITICS_JSON="$tmp/inherit.json" CFP_SHIPPED_REGISTRY="$tmp/inherit-ship.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug nope --provider openai-codex >/dev/null 2>&1
+check "shared-model rows that resolve to one effort, one inherited from the shipped row, are not ambiguous" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
+rm -f "$tmp/eff.cap"
+arr_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/inherit.json" CFP_SHIPPED_REGISTRY="$tmp/inherit-ship.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model arr/m --slug nope --provider openai-codex >/dev/null 2>&1 || arr_rc=$?
+check "an effort written as an array is not read as the level it holds (rc 2)" "$arr_rc" "2"
 rm -f "$tmp/eff.cap"
 printf '%s' "$DIFF" | CRITICS_JSON="$tmp/shared.json" CFP_SHIPPED_REGISTRY="$tmp/shared.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model same/m --slug nope --provider openai-codex >/dev/null 2>&1
 check "rows sharing a model and an effort are not ambiguous" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
@@ -1116,14 +1126,14 @@ check "an unreadable registry never reaches hermes" "$([ -e "$tmp/eff.cap" ] && 
 
 cat > "$tmp/claude-effort-launcher.sh" <<'CLEOF'
 #!/usr/bin/env bash
-printf '%s\n' "$*" > "$CLAUDE_ARGS_CAP"
+printf '[%s]' "$@" > "$CLAUDE_ARGS_CAP"
 printf '%s' '{"type":"result","is_error":false,"result":"## Critical Issues (0 found)\n## Important Issues (0 found)\n## Suggestions (0 found)\n","total_cost_usd":0,"usage":{}}'
 CLEOF
 chmod +x "$tmp/claude-effort-launcher.sh"
 rm -f "$EFF_LEDGER"
 CLAUDE_ARGS_CAP="$tmp/claude-args.cap" HIMMEL_API_LANE=on CFP_CLAUDE_API_LAUNCHER="$tmp/claude-effort-launcher.sh" CR_CLAUDE_CRITIC_EFFORT=high CR_LEDGER="$EFF_LEDGER" bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api <<< "$DIFF" >/dev/null 2>&1
 check "a claude critic run records its effort on the score row" "$(eff_score)" "high"
-check "the claude launcher is handed that same effort" "$(grepq "$(cat "$tmp/claude-args.cap" 2>/dev/null)" -F -- '--effort high' && echo yes || echo no)" "yes"
+check "the claude launcher is handed that same effort" "$(grepq "$(cat "$tmp/claude-args.cap" 2>/dev/null)" -F -- '[--effort][high]' && echo yes || echo no)" "yes"
 
 lint_out="$(REG_FILE="$HERE/critics.json" node -e '
   const j = JSON.parse(require("fs").readFileSync(process.env.REG_FILE, "utf8"));
