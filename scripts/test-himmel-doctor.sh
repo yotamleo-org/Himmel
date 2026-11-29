@@ -2933,7 +2933,7 @@ c11819_proc() {
 }
 
 echo "== HIMMEL-11819 site 1: the C29 process table gives the same rows =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c29t.XXXXXX")" || { fail "11819 site 1: mktemp -d failed"; exit 1; }
+t="$(mktemp -d -t himmel-doctor-c29t.XXXXXX)" || { fail "11819 site 1: mktemp -d failed"; exit 1; }
 write_settings "$t/claude" "$WRAPPER"
 c29_mkproc "$t/proc" 7001 "w9001-root" claude 'CLAUDE_CODE_CHILD_SESSION=1'
 c29_mkproc "$t/proc" 7002 "w9002-child" claude 'CLAUDE_CODE_CHILD_SESSION=1'
@@ -2957,7 +2957,7 @@ fi
 rm -rf "$t"
 
 echo "== HIMMEL-11819 site 1: a bigger process table starts no more programs =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c29n.XXXXXX")" || { fail "11819 site 1 count: mktemp -d failed"; exit 1; }
+t="$(mktemp -d -t himmel-doctor-c29n.XXXXXX)" || { fail "11819 site 1 count: mktemp -d failed"; exit 1; }
 write_settings "$t/claude" "$WRAPPER"
 c11819_wrap "$t/w" "$t/starts" cat readlink grep find sort
 c11819_proc "$t/p3" 3; c11819_proc "$t/p40" 40
@@ -2979,7 +2979,7 @@ if [ "$(uname -s)" != Linux ] || ! find /dev/null -maxdepth 0 -printf '' >/dev/n
     if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
 fi
 echo "== HIMMEL-11819 site 2: the C25 cwd add-on gives the same rows =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c25n.XXXXXX")" || { fail "11819 site 2: mktemp -d failed"; exit 1; }
+t="$(mktemp -d -t himmel-doctor-c25n.XXXXXX)" || { fail "11819 site 2: mktemp -d failed"; exit 1; }
 write_settings "$t/claude" "$WRAPPER"
 c11819_proc "$t/proc" 3
 for pid in 99 100 101 102; do mkdir -p "$t/proc/$pid"; done

@@ -2084,7 +2084,7 @@ api_n=$(grep -c '^tok=' "$W19/calls"); read_n=$(grep -c '^tok=ghp_DRIFTREAD01234
 if [ "$api_n" -gt 0 ] && [ "$api_n" -eq "$read_n" ]; then ok "read token: all $api_n sweep api calls carried the read token"; else bad "read token: $read_n of $api_n sweep api calls carried the read token; on main: $(grep -v '^tok=ghp_DRIFTREAD0123456789 ' "$W19/calls" | sort -u | head -5 | cut -c1-110 | tr '\n' '|')"; fi
 rm -rf "$W19"
 
-W20="$(mktemp -d "${TMPDIR:-/tmp}/pdrift-w20.XXXXXX")" || { bad "token-load fixtures: mktemp -d failed"; exit 1; }; mkdir -p "$W20/bin" "$W20/root"
+W20="$(mktemp -d -t pdrift-w20.XXXXXX)" || { bad "token-load fixtures: mktemp -d failed"; exit 1; }; mkdir -p "$W20/bin" "$W20/root"
 printf 'himmel_github_token_vm2=ghp_DRIFTREAD0123456789\n' >"$W20/root/.env"
 cat >"$W20/bin/gh" <<'GH'
 #!/usr/bin/env bash
