@@ -1876,7 +1876,7 @@ held_blocker_wake() {
     if [ -e "$heldblk_at_file" ] && [ -n "$(find "$heldblk_at_file" -mmin "-${CHIEF_WAIT_HELDBLK_SAMPLE_MIN:-5}" 2>/dev/null)" ]; then return 1; fi  # swallow-ok: an unreadable marker reads as stale, so the check runs
     : > "$heldblk_at_file" 2>/dev/null
     held="$(timeout -k 2 30 bash "$HERE/orphan-pr-check.sh" --held --doc "$console_doc" </dev/null 2>/dev/null 9>&-)" || return 1  # gnu-ok: Linux-only kit; swallow-ok: a failed hold read is no wake and no all-clear
-    if ! printf '%s\n' "$held" | grep -q 'done:\|pr:'; then rm -f "$heldblk_file" "$heldblk_seen"; return 1; fi
+    case "$held" in *done:*|*pr:*) ;; *) rm -f "$heldblk_file" "$heldblk_seen"; return 1 ;; esac
     prs="$(cd "$GATE_DIR" && timeout -k 2 30 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" pr list --state open --limit 1000 --json number,headRefName,headRefOid </dev/null 2>/dev/null 9>&-)" || return 1  # gnu-ok: Linux-only kit; swallow-ok: a failed PR read is no wake and no all-clear
     bucket="$(dirname "$console_doc")"
     mirror="$(jira_mirror_dir 2>/dev/null)" || mirror=""  # swallow-ok: no mirror dir only drops the held row's priority
