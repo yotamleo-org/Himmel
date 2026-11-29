@@ -446,7 +446,7 @@ g4_secret_path() {
         # basename, so the parent is canonicalised once and reused while the
         # same parent string repeats. The same case patterns then run on the
         # same string; a parent that cannot be canonicalised still denies.
-        # Every other shape (a symlink, a directory, a missing name) takes the
+        # Every other shape (a symlink or a missing name) takes the
         # full canonicalisation as before.
         if { [ -f "$raw" ] || { [ -d "$raw" ] && case "${raw##*/}" in ''|.|..) false ;; esac; }; } && [ ! -L "$raw" ]; then
             case "$raw" in */*) d="${raw%/*}"; [ -n "$d" ] || d=/ ;; *) d=. ;; esac
@@ -1082,12 +1082,12 @@ wrapper_flag_takes_value() {  # $1 = wrapper, $2 = its (dequoted) flag token
 g4_envish_name() {
     case "$1" in
         *[[:lower:]]*) ;;
-        PAT|PAT_*|*_PAT|*_PAT_*) return 0 ;;
+        PAT|PAT_*|*_PAT_*) return 0 ;;
     esac
     _tolower_ascii "$1"
     case "$_TOLOWER_OUT" in
         *token*|*secret*|*passw*|*apikey*|*api_key*|*credential*|*private*) return 0 ;;
-        key|*_key|*_key_*|auth|*_auth)                                      return 0 ;;
+        key|*_key|*_key_*|*_pat|auth|*_auth)                                return 0 ;;
         # Word-bounded, so COMPASS and BYPASS are not names.
         pass|pass_*|*_pass|*_pass_*)                                        return 0 ;;
     esac

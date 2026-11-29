@@ -1422,7 +1422,7 @@ seg_operand_tail() {
                 if [ "$depth" -eq 0 ]; then
                     k=0
                     while [ "$k" -lt "$ST_N" ]; do
-                        if [ "${ST_S[k]}" = "$p" ] && [ -z "${ST_RO[k]}" ]; then return 0; fi
+                        if [ "${ST_S[k]}" = "$p" ] && [ -z "${ST_RO[k]}" ] && [ "${ST_A[k]}" = 0 ]; then return 0; fi
                         k=$((k + 1))
                     done
                     return 1

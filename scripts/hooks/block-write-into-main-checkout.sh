@@ -4953,7 +4953,10 @@ _bwimc_check_interp_body() {
             case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
                 '!'|'{'|'}'|if|then|elif|else|fi|while|until|do|done) _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
                 time) [ "$_bwimc_ib_nosub" = 1 ] || break; _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
-                [A-Za-z_]*=*) [ "$_bwimc_ib_nosub" = 1 ] || break; _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
+                *=*)
+                    [ "$_bwimc_ib_nosub" = 1 ] || break
+                    [[ ${_bwimc_ibc_toks[$_bwimc_ib_cw]} =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] || break
+                    _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
                 *) break ;;
             esac
         done

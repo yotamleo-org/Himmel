@@ -1617,6 +1617,8 @@ check_both "11798 ctl bash -c 'FOO=1 cp a primary/b' denies" block \
     "$(_j11798 "bash -c 'FOO=1 cp a $FIX/primary/b'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'time cp a primary/b' denies" block \
     "$(_j11798 "bash -c 'time cp a $FIX/primary/b'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'x/y=1 sleep primary/git-b' (a path word with =, not an assignment) denies" block \
+    "$(_j11798 "bash -c 'x/y=1 sleep $FIX/primary/git-b'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'cp a b' from primary denies" block \
     "$(_j11798 "bash -c 'cp a b'" "$FIX/primary")"
 check_both "11798 ctl bash -c 'TIMEFORMAT=x; echo hi > primary/f' denies" block \
