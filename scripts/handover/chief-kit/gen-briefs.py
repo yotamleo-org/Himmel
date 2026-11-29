@@ -1618,18 +1618,25 @@ def _pr_remainder():
 BASENAME_RE = re.compile(r'(?<![\w./-])([\w.+-]+\.\w+)(?![\w/-]|\.\w)')
 
 
-def remainder_paths(text, tracked, own_keys=()):
-    reader = _pr_remainder()
+def own_text(text, own_keys=()):
+    handoff = _pr_remainder().HANDOFF_RE
     own = {k.upper() for k in own_keys}
+    keep = []
+    for seg in text.split('; '):
+        m = handoff.search(seg)
+        if not (m and m.group(1).upper() not in own):
+            keep.append(seg)
+    return '; '.join(keep)
+
+
+def remainder_paths(text, tracked, own_keys=()):
+    text = own_text(text, own_keys)
     out = list(split_reads(text, names=False)[0])
     by_name = {}
     for p in tracked or ():
         if 'fixtures' not in p.split('/')[:-1]:
             by_name.setdefault(p.rsplit('/', 1)[-1], []).append(p)
     for seg in text.split('; '):
-        m = reader.HANDOFF_RE.search(seg)
-        if m and m.group(1).upper() not in own:
-            continue
         for t in BASENAME_RE.finditer(seg):
             hits = by_name.get(t.group(1), [])
             if len(hits) == 1 and hits[0] not in out and not RUN_BEFORE_RE.search(seg[:t.start()]):
@@ -1873,8 +1880,8 @@ def _held_or_waiting(key):
     return bool(mt) and ('held' in mt[0] or phase_of(mt[0]) == 'waiting')
 
 
-def _in_series(l, workers):
-    return 'series' in l or any(l['label'] in (w.get('series') or ()) for w in workers)
+def _in_series(l, workers, dropped=()):
+    return 'series' in l or any(l['label'] in (w.get('series') or ()) for w in workers if w['label'] not in dropped)
 
 
 def build_gate(l, ctx):
@@ -1909,7 +1916,8 @@ def build_gate(l, ctx):
             clear = [a for a in _pr_remainder().live_answers(answers) if a['kind'] != 'none']
             f['rem'] = dict(clear[-1], pr=next(p for p, a in zip(prs, answers) if a is clear[-1])) if clear else {'kind': 'none', 'text': ''}
         rem = f['rem']
-        f['written'] = split_reads(rem['text'], names=False)[0] if rem else []
+        own_rem = own_text(rem['text'], keys) if rem else ''
+        f['written'] = split_reads(own_rem, names=False)[0] if rem else []
         f['rem_paths'] = []
         if rem and rem['kind'] == 'remaining':
             t = tracked()
@@ -1929,34 +1937,49 @@ def build_gate(l, ctx):
         f['plan'] = None
         if task is not None and len(plans) != 1:
             die('worker %s: plan_task %d needs one bound plan for %s under %s, found %d' % (label, task, k, os.path.join(ctx['bucket'], 'specs', 'plans'), len(plans)))
+        ptext = None
         if len(plans) > 1:
             note(k, 'more than one bound plan (%s)' % ', '.join(os.path.basename(p) for p in plans))
-        elif plans and f['changed'] is not None:
-            nt = next_task(open(plans[0], encoding='utf-8', errors='replace').read(), f['changed'], task)
-            if nt and nt[0] == 'no-task':
-                die('worker %s: plan_task %d names no task of %s' % (label, task, plans[0]))
+        elif plans:
+            try:
+                ptext = open(plans[0], encoding='utf-8', errors='replace').read()
+            except OSError as e:
+                if task is not None:
+                    die('worker %s: plan_task %d cannot be checked: %s is unreadable (%s)' % (label, task, plans[0], e.strerror or e))
+                note(k, 'bound plan unreadable (%s)' % (e.strerror or e))
+        if ptext is not None:
+            if task is not None:
+                heads = {t['n']: t['heading'] for t in _plan_tasks(ptext)}
+                if task not in heads:
+                    die('worker %s: plan_task %d names no task of %s' % (label, task, plans[0]))
+                f['task_heading'] = heads[task]
+            nt = next_task(ptext, f['changed'], task) if f['changed'] is not None else None
             if nt and nt[0] == 'mixed':
                 note(k, 'mixed plan')
             elif nt:
                 f['plan'] = dict(kind=nt[0], n=nt[1], heading=nt[2], paths=nt[3], forced=task is not None)
-            if task is not None:
-                f['task_heading'] = next(t['heading'] for t in _plan_tasks(open(plans[0], encoding='utf-8', errors='replace').read()) if t['n'] == task)
-    if 'writes' not in l:
+    filled = 'writes' not in l
+    if filled:
         fill = []
         for k in keys:
             f = facts[k]
             if f.get('skip'):
                 continue
-            got = f['written'] if f['rem'] and f['rem']['kind'] == 'remaining' else []
-            if not got and f['plan'] and f['plan']['kind'] == 'files':
-                got = f['plan']['paths']
-            fill += [p for p in got if p not in fill]
+            p = f['plan']
+            if p and p['forced'] and p['kind'] == 'files':
+                got = p['paths']
+            else:
+                got = f['written'] if f['rem'] and f['rem']['kind'] == 'remaining' else []
+                if not got and p and p['kind'] == 'files':
+                    got = p['paths']
+            f['fill'] = got
+            fill += [x for x in got if x not in fill]
         if fill:
             l['writes'] = ' '.join(fill)
             print('gen-briefs: %s Writes filled from the next step: %s' % (label, l['writes']))
     l['writes_folded'] = minerva_siblings.fold(l.get('writes', ''), ctx['hroot'], _writes_scope(l.get('writes', '')))
     paths, docs, leg = _core_paths(l, ctx)
-    design_leg = leg == 'design' and not (flag_on('stacked_series') and _in_series(l, ctx['workers']))
+    design_leg = leg == 'design' and not (flag_on('stacked_series') and _in_series(l, ctx['workers'], ctx.get('dropped', ())))
     writes = [p for _, p in holds.parse_text(holds.WRITES_LEAD + ' ' + write_paths(l['writes_folded'], ctx['hroot']), repo)]
 
     def trigger(f):
@@ -2028,6 +2051,14 @@ def build_gate(l, ctx):
         withheld.append((k, word, reason))
     if keep:
         lines += ['> **Not built here:** %s %s — %s' % w for w in withheld]
+    if filled and withheld and keep:
+        left = []
+        for k in keep:
+            left += [x for x in facts[k].get('fill', []) if x not in left]
+        if left:
+            l['writes'] = ' '.join(left)
+        else:
+            l.pop('writes', None)
     l['keys'] = keep
     l['gate_lines'] = ('\n' + '\n'.join(lines) + '\n') if lines and keep else ''
     return withheld
@@ -2041,8 +2072,8 @@ def pre_brief_pass(workers, ctx):
     ctx['merge_state'] = merge_state([] if err == 'missing' else rows)
     held = sorted({k for l in gated for k in l['keys'] if _held_or_waiting(k)})
     ctx['holds'] = _chain_holds(held) if held else {}
-    dropped = {}
-    for l in gated:
+    dropped = ctx['dropped'] = {}
+    for l in sorted(gated, key=lambda w: 'series' not in w):
         first = l['keys'][0]
         check_lane_reads(l, ctx['hroot'])
         withheld = build_gate(l, ctx)

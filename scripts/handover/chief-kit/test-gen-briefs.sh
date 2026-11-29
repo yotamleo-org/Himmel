@@ -2968,7 +2968,7 @@ l_gen l3c "$WORK/gbr.json" zero.sh --no-worktree; l_run "$LB" l3c N901; l_fired 
 
 FX9="$HERE/fixtures/wave2-2026-11-09"
 P9="$WORK/p9"; mkdir -p "$P9/mirror" "$P9/state"
-bash "$FX9/make-repo.sh" "$P9/repo" >"$P9/make-repo.log" 2>&1
+if bash "$FX9/make-repo.sh" "$P9/repo" >"$P9/make-repo.log" 2>&1; then pass "9722 T2: make-repo.sh builds the fixture repo"; else fail "9722 T2: make-repo.sh failed: $(tail -3 "$P9/make-repo.log")"; fi
 sq9="$(git -C "$P9/repo" log origin/main --format=%s 2>&1)"
 [ "$(printf '%s\n' "$sq9" | grep -c '^x (#')" = "$(( $(cut -f1 "$FX9/files.tsv" | uniq | wc -l) + 2 ))" ] && pass "9722 T2: make-repo.sh writes one (#<n>) commit per files.tsv PR plus the two plan PRs" || fail "9722 T2: make-repo.sh commits: $(tail -3 "$P9/make-repo.log")"
 has "9722 T2: make-repo.sh writes the SQ commits" "$sq9" "z2 (#9002)"
@@ -3105,10 +3105,10 @@ has "9722 T2: every mirror copy matches its 11-09 status and labels in fixture-e
 
 cat > "$P9/units.py" <<'PYEOF'
 import importlib.util, json, os, re, subprocess, sys
-here, fx, frepo = sys.argv[1:4]
+here, fx, frepo, sut = sys.argv[1:5]
 os.environ.pop('ND_GIT_DIR', None)
 os.environ.pop('ND_MAIN_REF', None)
-spec = importlib.util.spec_from_file_location('gen_briefs', os.path.join(here, 'gen-briefs.py'))
+spec = importlib.util.spec_from_file_location('gen_briefs', sut)
 gb = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gb)
 gb.repo = frepo
@@ -3149,14 +3149,14 @@ def defs(path, names):
 EIGHT = ['FILE_RE', 'PATH_TOKEN_RE', 'suffix_index', 'path_tokens', 'files_in', 'RUN_BEFORE_RE', 'WRITTEN_RE', 'split_reads', 'OWED_RE']
 nd_path = os.environ.get('ND9') or os.path.join(here, 'next-dispatchable.sh')
 nd = defs(nd_path, EIGHT + ['last_owed'])
-mine = defs(os.path.join(here, 'gen-briefs.py'), EIGHT + ['last_owed'])
+mine = defs(sut, EIGHT + ['last_owed'])
 for n in EIGHT:
     row('9722 T3 parity: %s is found once in each file and equal, comment lines aside (FU-5 folds the copies)' % n,
         nd[n] is not None and mine[n] is not None and nd[n] == mine[n], 'missing' if nd[n] is None or mine[n] is None else 'differs')
 lo_nd = (nd['last_owed'] or [None])[1:]
 lo_me = [l for l in (mine['last_owed'] or [None])[1:] if 'follow' not in l]
 row('9722 T3 parity: last_owed after its def line equals next-dispatchable\'s, the follow lines left out', lo_nd and lo_nd == lo_me, lo_me)
-src = open(os.path.join(here, 'gen-briefs.py'), encoding='utf-8').read()
+src = open(sut, encoding='utf-8').read()
 calls = [m.group(0) for m in re.finditer(r'\b(?:split_reads|files_in|path_tokens)\([^)\n]*\)', src)]
 copied = '\n'.join('\n'.join(mine[n] or []) for n in EIGHT)
 loose = [c for c in calls if 'names=False' not in c and c not in copied and not c.startswith('path_tokens(text, names')]
@@ -3183,6 +3183,8 @@ row('9722 T3 remainder_paths: the same basename unpreceded resolves (the run con
 row('9722 T3 remainder_paths: a basename two tracked files share gives nothing', gb.remainder_paths('edit dup.sh', tracked) == [])
 row('9722 T3 remainder_paths: a basename on a line handed to another ticket gives nothing', gb.remainder_paths('- go.sh polish: deferred → HIMMEL-123', tracked, ['HIMMEL-9556']) == [])
 row('9722 T3 remainder_paths: a basename on a deferred line naming the ticket itself counts', gb.remainder_paths('- go.sh polish: deferred → HIMMEL-9556', tracked, ['HIMMEL-9556']) == ['scripts/handover/chief-kit/go.sh'])
+row('9722 T3 remainder_paths: a full path on a line handed to another ticket gives nothing', gb.remainder_paths('finish the polish; - edit scripts/config-ui/other.ts: deferred → HIMMEL-123', tracked, ['HIMMEL-9556']) == [])
+row('9722 T3 own_text: a line handed to another ticket is left out, one deferred to an own key stays', gb.own_text('a; - x: deferred → HIMMEL-123; - y: deferred → HIMMEL-9556', ['HIMMEL-9556']) == 'a; - y: deferred → HIMMEL-9556')
 row('9722 T3 writes_share: a directory covers a file in it', gb.writes_share(['scripts/config-ui/'], ['scripts/config-ui/roadmap.ts']))
 row('9722 T3 writes_share: two unrelated files do not share', not gb.writes_share(['scripts/a.sh'], ['scripts/b.sh']))
 regdir = os.path.join(os.path.dirname(frepo), 'regrepo')
@@ -3278,14 +3280,14 @@ got = C([], rem=dict(kind='owed', text='line one\nline two', pr='1'), partial=Tr
 row('9722 T3 classify: a reason with a newline comes back on one line', '\n' not in got[1] and 'line one line two' in got[1], got)
 print('\n'.join(out))
 PYEOF
-u9="$(python3 -I "$P9/units.py" "$HERE" "$FX9" "$P9/repo" 2>&1)"
+u9="$(python3 -I "$P9/units.py" "$HERE" "$FX9" "$P9/repo" "$SUT" 2>&1)"
 printf '%s\n' "$u9" | grep -E '^(PASS|FAIL): ' || printf 'FAIL: 9722 T3 the readers did not load: %s\n' "$(printf '%s' "$u9" | tail -3)"
 fails=$((fails + $(printf '%s\n' "$u9" | grep -c '^FAIL: ')))
 case "$u9" in *'PASS: '*) ;; *) fails=$((fails + 1)) ;; esac
 ND9="$P9/nd-edit.sh"; sed 's/^PATH_TOKEN_RE = re.compile(r"/PATH_TOKEN_RE = re.compile(r"x/' "$HERE/next-dispatchable.sh" > "$ND9"
-has "9722 T3 parity control: a one-sided edit to the next-dispatchable copy turns the parity row RED" "$(ND9="$ND9" python3 -I "$P9/units.py" "$HERE" "$FX9" "$P9/repo" 2>&1 | grep 'parity: PATH_TOKEN_RE')" "FAIL: "
+has "9722 T3 parity control: a one-sided edit to the next-dispatchable copy turns the parity row RED" "$(ND9="$ND9" python3 -I "$P9/units.py" "$HERE" "$FX9" "$P9/repo" "$SUT" 2>&1 | grep 'parity: PATH_TOKEN_RE')" "FAIL: "
 sed 's/^def files_in(/def files_inx(/' "$HERE/next-dispatchable.sh" > "$ND9"
-has "9722 T3 parity control: a definition found zero times fails, never compares empty to empty" "$(ND9="$ND9" python3 -I "$P9/units.py" "$HERE" "$FX9" "$P9/repo" 2>&1 | grep 'parity: files_in')" "FAIL: "
+has "9722 T3 parity control: a definition found zero times fails, never compares empty to empty" "$(ND9="$ND9" python3 -I "$P9/units.py" "$HERE" "$FX9" "$P9/repo" "$SUT" 2>&1 | grep 'parity: files_in')" "FAIL: "
 unset ND9
 
 H9="$P9/h"; mkdir -p "$H9/s1" "$H9/s2" "$H9/m4"
@@ -3331,7 +3333,7 @@ has "9722 R2: 8020 gives LAST-STEP" "$o9" "NO-BRIEF N7003 HIMMEL-8020 LAST-STEP"
 has "9722 R2: the LAST-STEP reason carries the owed line and the line after it" "$o9" "Once HIMMEL-7006 publishes the cut sha"
 [ "$(printf '%s\n' "$o9" | grep -c 'NO-BRIEF .*8020 ')" = 1 ] && [ "$(printf '%s\n' "$o9" | grep -c '8020')" = 1 ] && pass "9722 R2: the 8020 reason is one physical line" || fail "9722 R2: $(printf '%s\n' "$o9" | grep -c 8020) lines"
 mkdir -p "$P9/m-held" "$P9/s-held1" "$P9/s-held2"; cp "$P9"/mirror/*.md "$P9/m-held/"; cp "$FX9/synthetic/HIMMEL-8020-held.md" "$P9/m-held/HIMMEL-8020.md"
-cp "$FX9/synthetic/chain-log.jsonl" "$P9/s-held1/chain-log.jsonl"; cp "$P9/state/status-events.jsonl" "$P9/s-held1/"; cp "$P9/state/bodies.json" "$P9/state/gh-mode" "$P9/s-held1/"
+cp "$FX9/synthetic/chain-log.jsonl" "$P9/s-held1/chain-log.jsonl"; cp "$P9/state/status-events.jsonl" "$P9/s-held1/"
 cp "$P9/state/status-events.jsonl" "$P9/s-held2/"; cat "$FX9/synthetic/hold-events.jsonl" >> "$P9/s-held2/status-events.jsonl"
 M9="$P9/m-held" S9="$P9/s-held1" g9 r2h "$(w9 N7004 8020 "$CFG")"
 has "9722 R2: 8020 held with a chain-log hold on 7006 gives WAITING wake=HIMMEL-7006" "$o9" "NO-BRIEF N7004 HIMMEL-8020 WAITING wake=HIMMEL-7006 (waits on the v1.1.3 cut, chief)"
@@ -3399,11 +3401,13 @@ has "9722 R4c: the profile is the one UI_PATH_RE picks for the filled paths" "$(
 mkdir -p "$P9/r4cp/b/specs/plans"; cp "$FX9/plans/HIMMEL-9597-ponytail-to-ledger.md" "$P9/r4cp/b/specs/plans/"
 g9 r4cp "$(w9 N7023 9597 -)"
 lacks "9722 R4c: a prose plan fills nothing" "$o9" "Writes filled"
-GR9="$P9/r4e-repo"; git init -q "$GR9" 2>/dev/null; git -C "$GR9" -c user.name=f -c user.email=f@example.invalid commit -q --allow-empty -m base
+GR9="$P9/r4e-repo"; git init -q "$GR9" 2>/dev/null; mkdir -p "$GR9/scripts/handover/chief-kit"; : > "$GR9/scripts/handover/chief-kit/headed-arm-worker.sh"
+git -C "$GR9" add -A; git -C "$GR9" -c user.name=f -c user.email=f@example.invalid commit -q -m base
 mkdir -p "$P9/r4e/b/specs/plans"; plan9 r4e plan-files-big.md HIMMEL-99105
 HIMMEL_FLAG_PR_SIZE_GATE=1 R9="$GR9" BASE9="$(git -C "$GR9" rev-parse HEAD)" g9 r4e "$(w9 N7024 99105 -)"
 has "9722 R4e: the filled Writes reach check_pr_size, which refuses them" "$o9" "Writes filled from the next step"
 has "9722 R4e: the size gate counts the filled Writes over the hard max" "$o9" "Writes project to 42 files, over the 40-file hard max"
+[ "$rc9" = 0 ] && [ -n "$(brief9 r4e N7024)" ] && pass "9722 R4e: the size warning still writes the brief" || fail "9722 R4e: rc $rc9, brief missing"
 mkdir -p "$P9/r4d/b/specs/plans"; plan9 r4d plan-files-block.md HIMMEL-99104
 g9 r4d "$(w9 N7025 99104 scripts/config-ui/gamma.ts)"
 has "9722 R4d: a partial PR with no squash commit gives no check: changed files unreadable" "$o9" "N7025 HIMMEL-99104 no check: changed files unreadable"
@@ -3434,6 +3438,26 @@ for s in plan.r2.md plan-RESUME.md plan.md.critic-plan-r1.md plan.html; do cp "$
 g9 r4y "$(w9 N7032 99101 scripts/config-ui/gamma.ts)"
 has "9722 R4y (plan P3): the plan is chosen over its .r2.md, -RESUME, critic and .html siblings" "$o9" "NO-BRIEF N7032 HIMMEL-99101 WRITES-MISS plan task 1"
 
+mkdir -p "$P9/r4uu/b/specs/plans"; plan9 r4uu plan-files-block.md HIMMEL-99104
+g9 r4uu "$(w9 N7081 99104 scripts/config-ui/gamma.ts '"plan_task":9')"
+[ "$rc9" = 1 ] && has "9722 R4u2: plan_task 9 exits 1 even when the changed files cannot be read" "$o9" "plan_task 9 names no task of" || fail "9722 R4u2: rc $rc9: $(printf '%s' "$o9" | tail -2)"
+mkdir -p "$P9/r4z/b/specs/plans/HIMMEL-99101-plan.md"
+g9 r4z "$(w9 N7082 99101 scripts/config-ui/gamma.ts)"
+has "9722 R4z: a bound plan that cannot be read gives a no check note" "$o9" "N7082 HIMMEL-99101 no check: bound plan unreadable"
+[ -n "$(brief9 r4z N7082)" ] && pass "9722 R4z: and the brief is written" || fail "9722 R4z: no brief: $(printf '%s' "$o9" | tail -2)"
+mkdir -p "$P9/r4cf/b/specs/plans"; plan9 r4cf plan-files-block.md HIMMEL-99101
+printf 'Remaining: edit scripts/config-ui/alpha.ts again\n' > "$P9/override/9101.md"
+g9 r4cf "$(w9 N7083 99101 - '"plan_task":2')"
+has "9722 R4cf: with plan_task 2 and no writes key, Writes are filled from Task 2, not the remainder" "$(brief9 r4cf N7083)" "> **Writes:** scripts/config-ui/gamma.ts scripts/config-ui/tests/gamma.test.ts"
+rm -f "$P9/override/9101.md"
+mkdir -p "$P9/m-held7"; cp "$P9"/mirror/*.md "$P9/m-held7/"; sed 's/"phase:sliced"/"held"/' "$P9/mirror/HIMMEL-99107.md" > "$P9/m-held7/HIMMEL-99107.md"
+printf 'Remaining: edit scripts/config-ui/zz.ts\n' > "$P9/override/9107.md"
+mkdir -p "$P9/r4cw/b/specs/plans"; plan9 r4cw plan-files-block.md HIMMEL-99101
+M9="$P9/m-held7" g9 r4cw "$(w9 N7084 99101,99107 -)"
+has "9722 R4cw: the held key is withheld" "$o9" "HIMMEL-99107 WAITING"
+lacks "9722 R4cw: its remainder path is not on the surviving brief's Writes" "$(brief9 r4cw N7084 | grep '^> \*\*Writes:\*\*')" "zz.ts"
+has "9722 R4cw: the surviving key's own fill stays" "$(brief9 r4cw N7084 | grep '^> \*\*Writes:\*\*')" "scripts/config-ui/beta.ts"
+rm -f "$P9/override/9107.md"
 g9 r5 "$(w9 N7033 9487 'scripts/config-ui/public/setup.js scripts/config-ui/tests/setup-multi-accounts.test.ts')"
 has "9722 R5: the 9487 shape gives WRITES-MISS remainder of PR #5016: scripts/himmel-doctor.sh" "$o9" "NO-BRIEF N7033 HIMMEL-9487 WRITES-MISS remainder of PR #5016: scripts/himmel-doctor.sh"
 
@@ -3442,7 +3466,7 @@ has "9722 R6: 9556 #5010 stays LAST-STEP" "$o9" "NO-BRIEF N7034 HIMMEL-9556 LAST
 g9 r6b "$(w9 N7035 9602 "$CFG")"
 has "9722 R6: 9602 #4997 stays LAST-STEP" "$o9" "NO-BRIEF N7035 HIMMEL-9602 LAST-STEP"
 printf '## Ticket coverage\n\n- run the station proof of scripts/x.sh: owed → operator by 2026-12-01\n' > "$P9/override/9105.md"
-mkdir -p "$P9/s-owed"; cp "$P9/state/bodies.json" "$P9/state/gh-mode" "$P9/s-owed/"; printf '{"ts":"2026-11-09T08:00:00Z","event":"merge","key":"HIMMEL-99106","pr":"9105","contract":"no","result":"noop"}\n' > "$P9/s-owed/status-events.jsonl"
+mkdir -p "$P9/s-owed"; printf '{"ts":"2026-11-09T08:00:00Z","event":"merge","key":"HIMMEL-99106","pr":"9105","contract":"no","result":"noop"}\n' > "$P9/s-owed/status-events.jsonl"
 S9="$P9/s-owed" g9 r6c "$(w9 N7036 99106 scripts/x.sh)"
 has "9722 R6: an owed body naming a path stays LAST-STEP" "$o9" "NO-BRIEF N7036 HIMMEL-99106 LAST-STEP"
 printf 'Remaining: edit scripts/config-ui/roadmap.ts\n' > "$P9/override/9105.md"
@@ -3526,14 +3550,14 @@ R16="$P9/r16"; mkdir -p "$R16/workers" "$R16/m"; cp "$P9/mirror/HIMMEL-99106.md"
 grep -E 'HIMMEL-9910[67]' "$FX9/synthetic/merge-rows-extra.jsonl" > "$R16/status-events.jsonl"
 cat > "$P9/r16.py" <<'PYEOF'
 import importlib.util, json, sys
-spec = importlib.util.spec_from_file_location('gb', sys.argv[1] + '/gen-briefs.py')
+spec = importlib.util.spec_from_file_location('gb', sys.argv[1])
 gb = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gb)
 print(sorted(gb.merge_state([json.loads(l) for l in open(sys.argv[2])])[0]))
 PYEOF
 r16a="$(TICKET_STATUS_STATE_DIR="$R16" NEXT_DISPATCH_MIRROR="$R16/m" NEXT_DISPATCH_GH_CMD="$P9/gh.sh" bash "$HERE/next-dispatchable.sh" --why-ticket "HIMMEL-$A16" --workers-dir "$R16/workers" 2>&1)"
 r16b="$(TICKET_STATUS_STATE_DIR="$R16" NEXT_DISPATCH_MIRROR="$R16/m" NEXT_DISPATCH_GH_CMD="$P9/gh.sh" bash "$HERE/next-dispatchable.sh" --why-ticket "HIMMEL-$B16" --workers-dir "$R16/workers" 2>&1)"
-has "9722 R16: merge_state's done-pending set is {A}" "$(python3 -I "$P9/r16.py" "$HERE" "$R16/status-events.jsonl" 2>&1)" "['HIMMEL-99106']"
+has "9722 R16: merge_state's done-pending set is {A}" "$(python3 -I "$P9/r16.py" "$SUT" "$R16/status-events.jsonl" 2>&1)" "['HIMMEL-99106']"
 has "9722 R16: next-dispatchable --why-ticket drops A as done-pending" "$r16a" "done-pending"
 lacks "9722 R16: and does not drop B, reopened by its newer partial" "$r16b" "done-pending"
 
@@ -3552,7 +3576,7 @@ lacks "9722 R9c/d: a writer whose every follow-on is withheld is an ordinary wor
 [ -n "$(brief9 r9c N7058)" ] && pass "9722 R9c/d: that writer is briefed" || fail "9722 R9c: $(printf '%s' "$o9" | tail -3)"
 others9="$(grep -h 'Other live workers' "$P9"/r9a/b/HIMMEL-*.md "$P9"/r8/b/HIMMEL-*.md 2>/dev/null)"
 lacks "9722 R9e: no brief's others line names a withheld worker" "$others9" "N7059 ("
-lacks "9722 R9e: (R8) nor the multi-key worker's withheld neighbour" "$others9" "N7061"
+has "9722 R9e: the surviving briefs carry an other-workers line to check" "$others9" "Other live workers"
 unset HIMMEL_FLAG_STACKED_SERIES
 
 g9 r9f '{"label":"N7062","kind":"proof","keys":["HIMMEL-9662"],"slug":"proof-9662","branch":"proof/9662","title":"proof","desc":"d","why":"w","prior":"HIMMEL-1 (prior)","scope":"proof","scope_short":"proof","writes":"'"$WORK"'/handovers/u/b/specs/audits/HIMMEL-9662-proof.md","model":"claude-sonnet-5-5"}'
@@ -3560,7 +3584,7 @@ lacks "9722 R9f: a kind proof worker on a last-step key is untouched by build_ga
 
 g9 sq1 "$(w9 N7063 9662,99103 scripts/config-ui/x.ts "$(ba 9662 'read its files')")"
 lacks "9722 SQ1: #5019's commit is found though a later body quotes (#5019)" "$o9" "changed files unreadable"
-mkdir -p "$P9/s-sq"; cp "$P9/state/bodies.json" "$P9/state/gh-mode" "$P9/s-sq/"
+mkdir -p "$P9/s-sq"
 printf '{"ts":"2026-11-09T08:00:00Z","event":"merge","key":"HIMMEL-99107","pr":"9002","contract":"no","result":"noop"}\n{"ts":"2026-11-09T08:00:00Z","event":"merge","key":"HIMMEL-99103","pr":"9001","contract":"no","result":"noop"}\n' > "$P9/s-sq/status-events.jsonl"
 S9="$P9/s-sq" g9 sq2 "$(w9 N7064 99107 scripts/config-ui/x.ts)"
 has "9722 SQ2: two subjects ending (#9002) give no check: changed files unreadable" "$o9" "N7064 HIMMEL-99107 no check: changed files unreadable"
@@ -3577,18 +3601,19 @@ printf 'down\n' > "$P9/s-sq/gh-mode"
 S9="$P9/s-sq" g9 r14 "$(w9 N7067 99103 scripts/config-ui/x.ts)"
 has "9722 R14: a partial PR whose body cannot be read gives no check: remainder unreadable" "$o9" "N7067 HIMMEL-99103 no check: remainder unreadable"
 printf 'up\n' > "$P9/s-sq/gh-mode"
-mkdir -p "$P9/s-r12"; cp "$P9/state/bodies.json" "$P9/s-r12/"; printf 'down\n' > "$P9/s-r12/gh-mode"; grep 'HIMMEL-9559' "$FX9/synthetic/merge-rows-extra.jsonl" > "$P9/s-r12/status-events.jsonl"
+mkdir -p "$P9/s-r12"; printf 'down\n' > "$P9/s-r12/gh-mode"; grep 'HIMMEL-9559' "$FX9/synthetic/merge-rows-extra.jsonl" > "$P9/s-r12/status-events.jsonl"
 STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-9559" S9="$P9/s-r12" g9 r12 "$(w9 N7068 9559 "$CFG")"
 lacks "9722 R12 (control): 9559 with a contract=no merge row and every body read failing is never DESIGN-FIRST" "$o9" "DESIGN-FIRST"
 
 KIT9="$P9/kit"; mkdir -p "$KIT9/scripts/handover/chief-kit" "$KIT9/scripts/lib"
 ROOT9="$(cd "$HERE/../../.." && pwd)"
 cp "$HERE"/*.py "$HERE"/*.sh "$HERE"/*.re "$HERE"/*.mjs "$KIT9/scripts/handover/chief-kit/" 2>/dev/null
+cp "$SUT" "$KIT9/scripts/handover/chief-kit/gen-briefs.py"
 cp -R "$ROOT9/scripts/lib/." "$KIT9/scripts/lib/"
 for d in scripts/ci docs marketplace; do ln -s "$ROOT9/$d" "$KIT9/$d"; done
 printf 'from pr_remainder_real import *\nimport pr_remainder_real as _r\nHANDOFF_RE = _r.HANDOFF_RE\ndef pr_remainder_units(body, own_keys=()):\n    return dict(kind="owed", handed=["chief", "2026-11-20"], text="SENTINEL-OWED", nowrite=True, chief_owed=[], chief_invalid=[], owed_lines=[])\ndef live_answers(a):\n    return a\n' > "$P9/pr_remainder_sentinel.py"
 cp "$KIT9/scripts/lib/pr_remainder.py" "$KIT9/scripts/lib/pr_remainder_real.py"; cp "$P9/pr_remainder_sentinel.py" "$KIT9/scripts/lib/pr_remainder.py"
-mkdir -p "$P9/s-r15"; cp "$P9/state/bodies.json" "$P9/state/gh-mode" "$P9/s-r15/"; printf '{"ts":"2026-11-09T08:00:00Z","event":"merge","key":"HIMMEL-99107","pr":"5019","contract":"no","result":"noop"}\n' > "$P9/s-r15/status-events.jsonl"
+mkdir -p "$P9/s-r15"; printf '{"ts":"2026-11-09T08:00:00Z","event":"merge","key":"HIMMEL-99107","pr":"5019","contract":"no","result":"noop"}\n' > "$P9/s-r15/status-events.jsonl"
 mkdir -p "$P9/m-r15"; sed 's/"phase:sliced"//' "$P9/mirror/HIMMEL-99107.md" > "$P9/m-r15/HIMMEL-99107.md"
 SUT9="$KIT9/scripts/handover/chief-kit/gen-briefs.py" M9="$P9/m-r15" S9="$P9/s-r15" g9 r15a "$(w9 N7069 99107 "$CFG")"
 has "9722 R15a: the owed kind is pr_remainder's (a sentinel answer gives LAST-STEP SENTINEL-OWED)" "$o9" "NO-BRIEF N7069 HIMMEL-99107 LAST-STEP SENTINEL-OWED"
@@ -3596,6 +3621,7 @@ STUB9_CS_ON=SENTINEL-WAKE GEN_BRIEFS_CHAIN_STATE="$P9/chain-stub.mjs" M9="$P9/m-
 has "9722 R15b: the wake is chain-state's (a sentinel hold gives wake=SENTINEL-WAKE)" "$o9" "wake=SENTINEL-WAKE"
 STUB9_SPEC=ok M9="$P9/m-9559" g9 r15c "$(w9 N7071 9559 "$CFG")"
 lacks "9722 R15c: the signature is spec-check's (SPEC ok briefs a phase:design key)" "$o9" "NO-BRIEF"
+[ "$rc9" = 0 ] && [ -n "$(brief9 r15c N7071)" ] && pass "9722 R15c: the SPEC ok key is briefed" || fail "9722 R15c: rc $rc9, no brief"
 mkdir -p "$P9/m-zzz"; sed 's/"phase:design"/"phase:zzz"/' "$P9/m-9559/HIMMEL-9559.md" > "$P9/m-zzz/HIMMEL-9559.md"
 STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-zzz" g9 r15d "$(w9 N7072 9559 "$CFG")"
 lacks "9722 R15d: a phase name phase.ts lacks is a label: the key is not design-first" "$o9" "NO-BRIEF"
@@ -3610,6 +3636,7 @@ mkdir -p "$P9/r10b/b/specs/plans"; printf '[%s,%s]\n' "$(w9 N7075 9662 "$CFG")" 
 : > "$WORK/wt.log"; o9="$(cd "$REPO" && GEN_BRIEFS_MIRROR="$P9/mirror" TICKET_STATUS_STATE_DIR="$P9/state" GEN_BRIEFS_GIT_DIR="$P9/repo" GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" GEN_BRIEFS_JIRA_CLI="$P9/jira.js" \
     python3 "$SUT" "$P9/r10b.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-11-29FU-recovery-chief --bucket "$P9/r10b/b" --date 2026-11-29 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$P9/r10b/w" --deadline 1791475000 --manifest "$P9/r10b/b/chief.fleet.json" 2>&1)"
 has "9722 R10b: the mixed run briefs the other worker" "$(ls "$P9/r10b/b")" "launch-N7076.sh"
+has "9722 R10b: the surviving worker reaches the worktree stub" "$(cat "$WORK/wt.log")" "feat/s-n7076"
 lacks "9722 R10b: no worktree is made for the withheld worker" "$(cat "$WORK/wt.log")" "s-n7075"
 lacks "9722 R10b: no launcher, sha line, manifest add or launch line names it" "$(ls "$P9/r10b/b"; cat "$P9"/r10b/b/*.launchers.sha256 2>/dev/null; printf '%s' "$o9" | grep -E 'fleet-manifest.sh add|launch with:')" "N7075"
 
