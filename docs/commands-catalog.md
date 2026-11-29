@@ -249,7 +249,7 @@ slash alias exists).
 | luna-vitals-extract (obsidian-triage) | Backfill salus health series for one vault time-bucket — extracts (date, metric, value) tuples via the luna-vitals CLI + an LLM prose pass, writing one per-bucket review artifact. Single-writer; never writes 50-Vitals/ directly. |
 | /grow-feed-log (obsidian-triage) | Record grow-tent feeding, watering or nutrient-label details from Telegram in the feeding log. |
 
-The long skills above (`vm`, `memory-compound`, `luna-ingest`) keep a short core `SKILL.md` and load their detail on demand from a `references/` directory next to it (`obsidian-triage/references/luna-ingest/` for `luna-ingest`).
+The long skills above (`vm`, `memory-compound`, `luna-ingest`) keep a short core `SKILL.md` and load their detail on demand from a `references/` directory next to it (`obsidian-triage/references/luna-ingest/` for `luna-ingest`). The `memory-compound` references cover the inventory, propagation review, qmd gate, lost-line gate (restore conflicts and the explained-drops file), prompt-cache cost and monthly nudge.
 
 ## Utility
 

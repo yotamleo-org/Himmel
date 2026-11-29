@@ -15,6 +15,8 @@
 # Usage: audit-memory-capture.sh                      plain audit (checks 1-5)
 #        audit-memory-capture.sh --structure          structure checks 2,4,6,7,8 (+9 WARN)
 #        audit-memory-capture.sh --lost-lines <dir>   print every line in snapshot <dir> now gone
+#        ... --lost-lines <dir> --explained <file>    drop the lines <file> explains, one
+#            `<exact lost line> :: <reason, where the fact now lives>` per entry; exit 0 when none is left
 #
 # Checks (Rev2-amended — base was PRE-Rev2, do NOT ship the plan's base as-is):
 #   1. ORPHANED DENIES (P2-13/P2-14) — a fact the model was denied and never
@@ -53,17 +55,19 @@ set -uo pipefail
 export LC_ALL=C
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { printf '%s\n' 'usage: audit-memory-capture.sh [--structure | --lost-lines <snapshot-dir>]' >&2; exit "${1:-2}"; }
+usage() { printf '%s\n' 'usage: audit-memory-capture.sh [--structure | --lost-lines <snapshot-dir> [--explained <file>]]' >&2; exit "${1:-2}"; }
 
-MODE=plain; SNAP=""
+MODE=plain; SNAP=""; EXPLAINED=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --structure) MODE=structure; shift ;;
         --lost-lines) [ $# -ge 2 ] || usage 2; MODE=lost; SNAP="$2"; shift 2 ;;
+        --explained) [ $# -ge 2 ] || usage 2; EXPLAINED="$2"; shift 2 ;;
         -h|--help) usage 0 ;;
         *) usage 2 ;;
     esac
 done
+[ -z "$EXPLAINED" ] || [ "$MODE" = lost ] || usage 2
 
 # shellcheck source=../lib/memory-slug.sh
 # shellcheck source=../lib/prim.sh
@@ -113,6 +117,7 @@ store_files() {
 # prints once; a line that only moved to another file prints nothing). ----
 if [ "$MODE" = lost ]; then
     [ -d "$SNAP" ] || { printf 'memory-capture audit: snapshot dir not found: %s\n' "$SNAP" >&2; exit 2; }
+    [ -z "$EXPLAINED" ] || [ -f "$EXPLAINED" ] || { printf 'memory-capture audit: explained-drops file not found: %s\n' "$EXPLAINED" >&2; exit 2; }
     TMP="$(tmpdir)" || exit 2
     trap 'rm -rf "$TMP"' EXIT
     body_lines() {
@@ -127,6 +132,21 @@ if [ "$MODE" = lost ]; then
     body_lines "$SNAP" | sort > "$TMP/snap" || lost_fail
     body_lines "$MEMDIR" | sort > "$TMP/cur" || lost_fail
     comm -23 "$TMP/snap" "$TMP/cur" > "$TMP/lost" || lost_fail
+    if [ -n "$EXPLAINED" ]; then
+        awk '{ base = 0
+               while ((q = index(substr($0, base + 1), " :: ")) > 0) {
+                   pos = base + q; base = pos
+                   if (substr($0, pos + 4) !~ /^[[:space:]]*$/) print substr($0, 1, pos - 1)
+               } }' \
+            "$EXPLAINED" > "$TMP/exp" || lost_fail
+        awk 'FILENAME == ARGV[1] { e[$0] = 1; next } !($0 in e)' "$TMP/exp" "$TMP/lost" > "$TMP/unexplained" || lost_fail
+        n_all="$(awk 'END{print NR+0}' "$TMP/lost")"
+        n_lost="$(awk 'END{print NR+0}' "$TMP/unexplained")"
+        cat "$TMP/unexplained"
+        printf 'memory-capture audit: %s lost line(s), %s explained, %s unexplained\n' "$n_all" "$((n_all - n_lost))" "$n_lost" >&2
+        [ "$n_lost" -eq 0 ] && exit 0
+        exit 1
+    fi
     n_lost="$(awk 'END{print NR+0}' "$TMP/lost")"
     cat "$TMP/lost"
     printf 'memory-capture audit: %s lost line(s)\n' "$n_lost" >&2

@@ -276,4 +276,30 @@ mk; printf 'x\n' > "$SN/a.md"; printf '{"n":1}\n' > "$LV/.capture-log.jsonl"
 ll "$LV" "$SN"
 assert_rc "L7 empty live store exits 1" 1 "$LL_RC"
 
+lx() { LL_OUT="$(MEMDIR="$1" LUNA_VAULT_PATH="$VAULT" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" --lost-lines "$2" --explained "$3" 2>/dev/null)"; LL_RC=$?; }
+OLDL='- [T3 hub](t3-hub.md) — old routing hooks'
+NEWL='- [T3 hub](t3-hub.md) — sharper routing hooks'
+EX="$SB/explained.txt"
+mk; printf '%s\nkeep\n' "$OLDL" > "$SN/MEMORY.md"; printf '%s\nkeep\n' "$NEWL" > "$LV/MEMORY.md"
+ll "$LV" "$SN"
+assert_rc "E1 rewritten line with no explained file exits 1" 1 "$LL_RC"
+printf '%s :: rewritten, hooks live in t3-hub.md\n' "$OLDL" > "$EX"
+lx "$LV" "$SN" "$EX"
+assert_rc "E2 rewritten line with an entry exits 0" 0 "$LL_RC"
+assert_rc "E2 prints nothing" 0 "$([ -z "$LL_OUT" ] && echo 0 || echo 1)"
+printf 'gone fact\n' >> "$SN/MEMORY.md"
+lx "$LV" "$SN" "$EX"
+assert_rc "E3 an extra unexplained line still exits 1" 1 "$LL_RC"
+assert_rc "E3 prints only the unexplained line" 0 "$([ "$LL_OUT" = "gone fact" ] && echo 0 || echo 1)"
+printf '%s ::\n%s :: \n' "$OLDL" "gone fact" > "$EX"
+lx "$LV" "$SN" "$EX"
+assert_rc "E4 an entry with no reason explains nothing" 1 "$LL_RC"
+printf 'gone fact :: dropped on purpose :: status chrome\n%s :: rewritten\n' "$OLDL" > "$EX"
+lx "$LV" "$SN" "$EX"
+assert_rc "E5 the reason may itself contain the separator" 0 "$LL_RC"
+lx "$LV" "$SN" "$SB/no-such-explained"
+assert_rc "E6 a missing explained file exits 2" 2 "$LL_RC"
+LL_OUT="$(MEMDIR="$LV" LUNA_VAULT_PATH="$VAULT" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" --explained "$EX" 2>/dev/null)"; LL_RC=$?
+assert_rc "E7 --explained without --lost-lines exits 2" 2 "$LL_RC"
+
 exit "$FAILED"
