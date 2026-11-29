@@ -1460,9 +1460,6 @@ jobs:
       - name: flag-parity changed files
         if: github.event_name == 'pull_request'
         run: bash scripts/lint/flag-parity.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/flag-parity-baseline.tsv
-      # No literal /tmp, /var/tmp or /dev/shm path on a line a PR adds under scripts/ (decision 1672).
-      # Runs from the BASE copy of the script and its allow list, so a PR cannot widen the list that
-      # judges it; the first PR, before the script is on base, runs its own copy.
       - name: no literal tmp path lint (PR range)
         if: github.event_name == 'pull_request'
         env:

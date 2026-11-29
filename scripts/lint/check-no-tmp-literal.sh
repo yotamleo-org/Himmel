@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
 #
-# check-no-tmp-literal.sh — refuse a change that ADDS a literal /tmp, /var/tmp or /dev/shm
-# path to a file under scripts/. Those paths are RAM on the station (decision 1672): a test
-# or script takes its scratch folder from TMPDIR or the himmel_tmp helper instead.
-#
-# Only ADDED lines are judged, so the paths already in the tree never trip it. An added line
-# that must name those paths matches a row of no-tmp-literal-allow.tsv, read from beside this
-# script: file regex, line regex (empty = every line of the file), reason. Markdown files are
-# not judged.
-#
 # Usage:  check-no-tmp-literal.sh --range <base> [--tip <ref>]   # <base> against <tip>, tip defaults to HEAD
 # Findings print as `path:line: literal tmp path: <text>`.
 # Exit: 0 clean · 1 findings · 2 cannot evaluate (fail-closed): git or awk failed, the base
@@ -43,7 +34,7 @@ cd "$top" || die "cannot enter $top"
 git rev-parse -q --verify "$base^{commit}" >/dev/null || die "cannot read the base $base"
 git rev-parse -q --verify "$tip^{commit}" >/dev/null || die "cannot read the tip $tip"
 
-W="$(mktemp -d "${TMPDIR:-.}/check-no-tmp-literal.XXXXXX")" || die "mktemp failed"  # prim-ok: CI runs a base copy of this script alone, without scripts/lib
+W="$(mktemp -d "${TMPDIR:-.}/check-no-tmp-literal.XXXXXX")" || die "mktemp failed"  # prim-ok: runs alone, without scripts/lib
 trap 'rm -rf "$W"' EXIT
 
 git -c core.quotePath=false diff "$base" "$tip" --name-only --diff-filter=ACMRT -- scripts > "$W/names" || die "git diff failed"

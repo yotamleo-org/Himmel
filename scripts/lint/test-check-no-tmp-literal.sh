@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
 #
-# test-check-no-tmp-literal.sh — tests for scripts/lint/check-no-tmp-literal.sh.
-#
 # Exit: 0 all passed, 1 any failed.
 
 # shellcheck disable=SC2016
