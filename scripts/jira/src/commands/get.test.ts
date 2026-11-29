@@ -246,3 +246,97 @@ describe('get browse link', () => {
     expect(printed).not.toContain('browse:');
   });
 });
+
+describe('get several keys', () => {
+  let logSpy: ReturnType<typeof vi.spyOn>;
+  let outSpy: ReturnType<typeof vi.spyOn>;
+  let errSpy: ReturnType<typeof vi.spyOn>;
+  let exitSpy: ReturnType<typeof vi.spyOn>;
+  const issueOf = (key: string, description: string | null) => ({
+    key,
+    fields: { summary: `S ${key} ${description ?? ''}`, status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null },
+  });
+  const out = () => outSpy.mock.calls.map((c) => String(c[0])).join('');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRequest.mockReset();
+    vi.unstubAllEnvs();
+    vi.stubEnv('JIRA_BASE_URL', undefined as unknown as string);
+    logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    outSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    errSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`exit ${code}`);
+    }) as never);
+  });
+  afterEach(() => {
+    outSpy.mockRestore();
+    errSpy.mockRestore();
+    exitSpy.mockRestore();
+    vi.unstubAllEnvs();
+  });
+
+  it('two keys print the marker then one frame per key, length in bytes, in argument order', async () => {
+    mockRequest
+      .mockResolvedValueOnce(issueOf('HIMMEL-1', 'plain'))
+      .mockResolvedValueOnce(issueOf('HIMMEL-2', 'café 日本'));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1', 'HIMMEL-2']);
+    const buf = Buffer.from(out(), 'utf8');
+    const marker = Buffer.from('\x1Ebatch\n');
+    expect(buf.subarray(0, marker.length).equals(marker)).toBe(true);
+    let at = marker.length;
+    const seen: Array<[string, string]> = [];
+    while (at < buf.length) {
+      const nl = buf.indexOf(0x0a, at);
+      const [k, len] = buf.subarray(at + 1, nl).toString('utf8').split(' ');
+      expect(buf[at]).toBe(0x1e);
+      const block = buf.subarray(nl + 1, nl + 1 + Number(len)).toString('utf8');
+      seen.push([k, block]);
+      at = nl + 1 + Number(len);
+    }
+    expect(at).toBe(buf.length);
+    expect(seen.map((s) => s[0])).toEqual(['HIMMEL-1', 'HIMMEL-2']);
+    expect(seen[1][1]).toContain('café 日本');
+    expect(Buffer.byteLength(seen[1][1])).toBeGreaterThan(seen[1][1].length);
+    expect(seen[0][1].endsWith('\n')).toBe(true);
+    expect(logSpy).not.toHaveBeenCalled();
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it('one key prints exactly what it prints today, with no marker', async () => {
+    mockRequest.mockResolvedValue(issueOf('HIMMEL-1', null));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1']);
+    expect(out()).toBe('');
+    expect(logSpy.mock.calls.map((c) => c[0]).join('\n')).not.toContain('\x1E');
+    expect(logSpy).toHaveBeenCalled();
+  });
+
+  it('stops at the first failed key: marker, one frame, the stderr line, exit 1, no request for the third key', async () => {
+    mockRequest
+      .mockResolvedValueOnce(issueOf('HIMMEL-1', 'a'))
+      .mockRejectedValueOnce(new Error('404 not found'))
+      .mockResolvedValueOnce(issueOf('HIMMEL-3', 'c'));
+    await expect(freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1', 'HIMMEL-2', 'HIMMEL-3'])).rejects.toThrow('exit 1');
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    const text = out();
+    expect(text.startsWith('\x1Ebatch\n\x1EHIMMEL-1 ')).toBe(true);
+    expect(text.match(/\x1EHIMMEL-/g)).toHaveLength(1);
+    expect(errSpy.mock.calls.map((c) => String(c[0])).join('')).toContain('jira: get HIMMEL-2 failed: 404 not found\n');
+  });
+
+  it('the first key failing prints the marker alone', async () => {
+    mockRequest.mockRejectedValueOnce(new Error('boom'));
+    await expect(freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1', 'HIMMEL-2'])).rejects.toThrow('exit 1');
+    expect(out()).toBe('\x1Ebatch\n');
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['--json', '--short'])('%s with two keys is a usage error with nothing on stdout', async (flag) => {
+    await expect(freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1', 'HIMMEL-2', flag])).rejects.toThrow('exit 1');
+    expect(out()).toBe('');
+    expect(logSpy).not.toHaveBeenCalled();
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+});
