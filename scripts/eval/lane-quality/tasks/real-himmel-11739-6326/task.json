@@ -1,0 +1,21 @@
+{
+  "id": "real-himmel-11739-6326",
+  "ticket": "HIMMEL-11739",
+  "pr": 6326,
+  "merge_sha": "1bb05fe8919ae33166860fddbbb4eb1e375c8e9c",
+  "base_sha": "2362e92147f156ec03db5aa701e172a0b31191d4",
+  "set": "capability",
+  "source": "bug",
+  "class": "spec-backed",
+  "why_hard": "1 code file(s), 156 changed lines; the hidden scripts/handover/chief-kit/test-critic-findings.sh must go from failing at the base to passing, checked by 13 named check(s)",
+  "tests": [
+    "scripts/handover/chief-kit/test-critic-findings.sh"
+  ],
+  "fixtures": [],
+  "exec": [
+    "scripts/handover/chief-kit/test-critic-findings.sh"
+  ],
+  "scope": [
+    "scripts/handover/chief-kit/"
+  ]
+}
