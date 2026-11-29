@@ -14,7 +14,7 @@ RPT="$HERE/graph-use-report.sh"
 FX="$HERE/fixtures/graph-use"
 QS="$(mktemp -d "${TMPDIR:-/tmp}/graph-use-qmd.XXXXXX")" || exit 1
 trap 'rm -rf "$QS"' EXIT
-source "$HERE/../lib/kp-stage.sh"
+source "$HERE/../lib/testlib-kp-stage.sh"
 kp_stage "$HERE/fixtures/graph-use-qmd" "$QS" HIMMEL || exit 1
 PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }

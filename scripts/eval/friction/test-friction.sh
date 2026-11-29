@@ -8,7 +8,7 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 FRICTION="${FRICTION_PY:-$HERE/friction.py}"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/friction-test.XXXXXX")" || { echo "test-friction: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
-source "$HERE/../lib/kp-stage.sh"
+source "$HERE/../lib/testlib-kp-stage.sh"
 FIX="$TMP/fixtures"
 kp_stage "$HERE/fixtures" "$FIX" HIMMEL || exit 1
 export HIMMEL_USER_REPORTS="$TMP/no-user-reports.jsonl"
