@@ -88,9 +88,15 @@ export function registerGet(program: Command): void {
             process.exitCode = 1;
             return;
           }
-          const block = renderIssue(issue, k).map((l) => `${l}\n`).join('');
-          process.stdout.write(`\x1E${k} ${Buffer.byteLength(block)}\n`);
-          process.stdout.write(block);
+          try {
+            const block = renderIssue(issue, k).map((l) => `${l}\n`).join('');
+            process.stdout.write(`\x1E${k} ${Buffer.byteLength(block)}\n`);
+            process.stdout.write(block);
+          } catch (err) {
+            console.error((err as Error).message);
+            process.exitCode = 1;
+            return;
+          }
         }
         return;
       }

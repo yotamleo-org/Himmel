@@ -367,6 +367,10 @@ describe('get several keys through a real pipe', () => {
         return;
       }
       res.writeHead(200, { 'content-type': 'application/json' });
+      if (key === 'TST-98') {
+        res.end(JSON.stringify({ key, fields: { summary: 'no status or type', description: null } }));
+        return;
+      }
       res.end(JSON.stringify({
         key,
         fields: { summary: [key, 'x'.repeat(20000)].join(' '), status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null },
@@ -380,9 +384,9 @@ describe('get several keys through a real pipe', () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  it('delivers every earlier frame whole, then exits non-zero, when a later key fails', async () => {
+  const runBatch = async (failKey: string, signal: string) => {
     const earlier = Array.from({ length: 40 }, (_, i) => `TST-${i + 1}`);
-    const keys = [...earlier, 'TST-99'];
+    const keys = [...earlier, failKey];
     const child = spawn(process.execPath, [distIndex, 'get', ...keys], {
       env: {
         PATH: process.env.PATH,
@@ -400,7 +404,7 @@ describe('get several keys through a real pipe', () => {
     const failed = new Promise<void>((resolve) => {
       child.stderr.on('data', (d) => {
         stderr += String(d);
-        if (stderr.includes('failed')) resolve();
+        if (stderr.includes(signal)) resolve();
       });
     });
     const closed = new Promise<number | null>((resolve) => child.on('close', (code) => resolve(code)));
@@ -431,7 +435,17 @@ describe('get several keys through a real pipe', () => {
     }
     expect(buf.length).toBeGreaterThan(65536);
     expect(seen).toEqual(earlier);
-    expect(stderr).toContain('jira: get TST-99 failed:');
     expect(code).toBe(1);
+    return stderr;
+  };
+
+  it('delivers every earlier frame whole, then exits non-zero, when a later key fails', async () => {
+    const stderr = await runBatch('TST-99', 'failed');
+    expect(stderr).toContain('jira: get TST-99 failed:');
+  });
+
+  it('delivers every earlier frame whole, then exits non-zero, when a later key cannot be rendered', async () => {
+    const stderr = await runBatch('TST-98', 'Cannot read properties');
+    expect(stderr).toContain("Cannot read properties of undefined (reading 'name')");
   });
 });
