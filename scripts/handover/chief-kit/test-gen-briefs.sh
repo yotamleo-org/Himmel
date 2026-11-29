@@ -3077,6 +3077,7 @@ g9() {
 ba() { printf '"brief_anyway":{"HIMMEL-%s":"%s"}' "$1" "$2"; }
 K8020=HIMMEL-8020; K9648=HIMMEL-9648; K9475=HIMMEL-9475; D59=HIMMEL-9559; A16=99106; B16=99107
 brief9() { cat "$P9/$1"/b/HIMMEL-*-"$2"-*.md 2>/dev/null; }
+ok9() { if [ "$rc9" = 0 ] && [ -n "$(brief9 "$2" "$3")" ]; then pass "$1"; else fail "$1: rc $rc9, no brief for $3: $(printf '%s' "$o9" | tail -2)"; fi; }
 plan9() { cp "$FX9/synthetic/$2" "$P9/$1/b/specs/plans/$3-plan.md"; }
 CFG='scripts/config-ui/public/setup.js'
 
@@ -3217,7 +3218,9 @@ row('9722 T3 next_task: 9597\'s real plan with #5021\'s files gives prose task 1
 row('9722 T3 next_task: every path changed gives None', gb.next_task(fb, ['scripts/config-ui/alpha.ts', 'scripts/config-ui/beta.ts', 'scripts/config-ui/tests/alpha.test.ts', 'scripts/config-ui/gamma.ts', 'scripts/config-ui/tests/gamma.test.ts']) is None)
 row('9722 T3 next_task: task=2 gives Task 2\'s paths', (gb.next_task(fb, [], 2) or ())[3:] == (['scripts/config-ui/gamma.ts', 'scripts/config-ui/tests/gamma.test.ts'],))
 os.environ['GEN_BRIEFS_GIT_DIR'], os.environ['GEN_BRIEFS_MAIN_REF'] = frepo, 'origin/main'
-subj = dict(reversed(l.split('\t', 1)) for l in subprocess.run(['git', '-C', frepo, 'log', '--format=%H\t%s'], capture_output=True, text=True).stdout.splitlines())
+gl = subprocess.run(['git', '-C', frepo, 'log', '--format=%H\t%s'], capture_output=True, text=True)
+subj = dict(reversed(l.split('\t', 1)) for l in gl.stdout.splitlines())
+row('9722 SQ: the fixture repo log reads, with the x (#5019) and y (#9001) subjects', gl.returncode == 0 and 'x (#5019)' in subj and 'y (#9001)' in subj, gl.stderr)
 sq = gb._git_reads()[0]
 row('9722 SQ1: #5019 maps to its x (#5019) commit though a later body quotes (#5019)', sq('5019') == subj.get('x (#5019)'), sq('5019'))
 row('9722 SQ2: two subjects ending (#9002) give no answer', sq('9002') is None, sq('9002'))
@@ -3384,8 +3387,9 @@ has "9722 R3 (spec F10): in one spec-check that exits 1, SPEC ok is briefed" "$(
 has "9722 R3 (spec F10): NO-SPEC in the same call gives DESIGN-FIRST" "$o9" "HIMMEL-99102 DESIGN-FIRST"
 has "9722 R3 (spec F10): SPEC-SIGNER-UNKNOWN in the same call gives DESIGN-UNKNOWN" "$o9" "HIMMEL-99103 DESIGN-UNKNOWN"
 
-g9 r4 "$(w9 N7019 99101 scripts/config-ui/gamma.ts)"; plan9 r4 plan-files-block.md HIMMEL-99101; g9 r4 "$(w9 N7019 99101 scripts/config-ui/gamma.ts)"
+mkdir -p "$P9/r4/b/specs/plans"; plan9 r4 plan-files-block.md HIMMEL-99101; g9 r4 "$(w9 N7019 99101 scripts/config-ui/gamma.ts)"
 has "9722 R4: Writes on Task 2 of a Files-block plan with Task 1 half done give WRITES-MISS plan task 1" "$o9" "NO-BRIEF N7019 HIMMEL-99101 WRITES-MISS plan task 1"
+[ -z "$(brief9 r4 N7019)" ] && [ ! -e "$P9/r4/b/launch-N7019.sh" ] && pass "9722 R4: N7019 gets no brief or launcher" || fail "9722 R4: N7019 was briefed"
 mkdir -p "$P9/r4p/b/specs/plans"; cp "$FX9/plans/HIMMEL-9597-ponytail-to-ledger.md" "$P9/r4p/b/specs/plans/"
 g9 r4p "$(w9 N7020 9597 'CLAUDE.md docs/internals/ponytail-convention.md')"
 has "9722 R4: 9597's prose plan is briefed with its Plan check line" "$(brief9 r4p N7020)" "> **Plan check:** next undone task 1"
@@ -3418,6 +3422,7 @@ g9 r4s "$(w9 N7026 99102 scripts/config-ui/b.py)"
 mkdir -p "$P9/r4m/b/specs/plans"; plan9 r4m plan-mixed.md HIMMEL-99103
 g9 r4m "$(w9 N7027 99103 scripts/config-ui/zeta.ts)"
 has "9722 R4m: a mixed plan is briefed with a no check: mixed plan note" "$o9" "N7027 HIMMEL-99103 no check: mixed plan"
+ok9 "9722 R4m: and N7027 is briefed" r4m N7027
 mkdir -p "$P9/r4u/b/specs/plans"; plan9 r4u plan-files-block.md HIMMEL-99101
 g9 r4u "$(w9 N7028 99101 scripts/config-ui/gamma.ts '"plan_task":9')"
 [ "$rc9" = 1 ] && has "9722 R4u: plan_task 9 exits 1 naming the worker and the plan" "$o9" "worker N7028: plan_task 9 names no task of $P9/r4u/b/specs/plans/HIMMEL-99101-plan.md" || fail "9722 R4u: rc $rc9: $o9"
@@ -3480,27 +3485,34 @@ lacks "9722 R6: a basename only on a handed-off line fills no Writes" "$o9" "Wri
 printf 'Remaining: the polish; - edit test-quota-no-hang.sh: deferred → HIMMEL-123\n' > "$P9/override/9105.md"
 M9="$P9/m-stale" S9="$P9/s-owed" g9 r6f "$(w9 N7039 99106 "$CFG")"
 lacks "9722 R6 (spec F5): a sliced worker whose only unshared basename is on a handed-off line is briefed" "$o9" "NO-BRIEF"
+ok9 "9722 R6 r6f: N7039 is briefed" r6f N7039
 printf 'Remaining: run test-quota-no-hang.sh before the merge\n' > "$P9/override/9105.md"
 M9="$P9/m-stale" S9="$P9/s-owed" g9 r6g "$(w9 N7040 99106 "$CFG")"
 lacks "9722 R6 (spec F5): a basename right after a run command is briefed" "$o9" "NO-BRIEF"
+ok9 "9722 R6 r6g: N7040 is briefed" r6g N7040
 printf 'Remaining: fix test-quota-no-hang.sh before the merge\n' > "$P9/override/9105.md"
 M9="$P9/m-stale" S9="$P9/s-owed" g9 r6h "$(w9 N7041 99106 "$CFG")"
 has "9722 R6 (spec F5): the same basename with no run command gives WRITES-MISS (the exclusion control)" "$o9" "NO-BRIEF N7041 HIMMEL-99106 WRITES-MISS"
 rm -f "$P9/override/9105.md"
 cp "$FX9/synthetic/HIMMEL-9556-path.md" "$P9/override/5010.md"
-g9 r6i "$(w9 N7042 9556 "$CFG")"
+g9 r6i "$(w9 N7042 9556 'scripts/handover/chief-kit/go.sh docs/internals/enforcement.md scripts/himmelctl/lib/adopter-profile.js')"
 lacks "9722 R6: the 9556 copy naming scripts/handover/chief-kit/go.sh is not LAST-STEP (the override's control)" "$o9" "LAST-STEP"
+ok9 "9722 R6 r6i: N7042 is briefed" r6i N7042
 rm -f "$P9/override/5010.md"
 printf 'Remaining: edit scripts/config-ui/roadmap.ts\n' > "$P9/override/9105.md"
 M9="$P9/m-stale" S9="$P9/s-owed" g9 r6j "$(w9 N7043 99106 scripts/config-ui/)"
 lacks "9722 R6: a Writes directory covering the remainder's file is briefed" "$o9" "NO-BRIEF"
+ok9 "9722 R6 r6j: N7043 is briefed" r6j N7043
 rm -f "$P9/override/9105.md"
 g9 r6k "$(w9 N7044 8349 'scripts/handover/chief-kit/chief-wait.sh scripts/config-ui/x.ts')"
 lacks "9722 R6: 8349 #5028 with chief-wait.sh in its Writes is briefed" "$o9" "NO-BRIEF N7044"
+ok9 "9722 R6 r6k: N7044 is briefed" r6k N7044
 g9 r6l "$(w9 N7045 9372 "$CFG")"
 lacks "9722 R6: 9372's Plan step 1 with no label is briefed" "$o9" "NO-BRIEF"
+ok9 "9722 R6 r6l: N7045 is briefed" r6l N7045
 g9 r6m "$(w9 N7046 99103 "$CFG")"
 lacks "9722 R6: a sliced key with no partial PR and no remainder is briefed (control)" "$o9" "NO-BRIEF N7046"
+ok9 "9722 R6 r6m: N7046 is briefed" r6m N7046
 
 cp "$P9/mirror/HIMMEL-99106.md" "$P9/m-stale/HIMMEL-99106.md"
 g9 r11 "$(w9 N7047 99106 "$CFG")"
@@ -3526,6 +3538,7 @@ lacks "9722 R7b: build_gate prints no NO-BRIEF for it" "$o9" "NO-BRIEF"
 [ "$(grep -c . "$P9/r7b/b/core-gate.jsonl" 2>/dev/null || echo 0)" -le 1 ] && pass "9722 R7b: build_gate adds no core-gate.jsonl row (only the core gate's own)" || fail "9722 R7b: $(cat "$P9/r7b/b/core-gate.jsonl")"
 STUB9_CORE=CORE STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-core" g9 r7b2 "$(w9 N7050 9559 "$CFG" "$(ba 9559 x)")"
 has "9722 R7b: with brief_anyway the core key still dies" "$o9" "HIMMEL-9559 is core"
+[ "$rc9" != 0 ] && [ -z "$(brief9 r7b2 N7050)" ] && [ ! -e "$P9/r7b2/b/launch-N7050.sh" ] && pass "9722 R7b: brief_anyway writes no brief or launcher for the core key" || fail "9722 R7b2: rc $rc9 or a brief was written"
 STUB9_CORE=exit2 STUB9_CORE_ONLY=HIMMEL-9559 M9="$P9/m-9559" g9 r7c "$(w9 N7051 9559 "$CFG")" "$(w9 N7052 99103 "$CFG")"
 has "9722 R7c: a core-check that cannot run gives DESIGN-UNKNOWN" "$o9" "NO-BRIEF N7051 HIMMEL-9559 DESIGN-UNKNOWN"
 [ -n "$(brief9 r7c N7052)" ] && pass "9722 R7c: a second worker is briefed" || fail "9722 R7c: no second brief"
@@ -3559,6 +3572,7 @@ r16a="$(TICKET_STATUS_STATE_DIR="$R16" NEXT_DISPATCH_MIRROR="$R16/m" NEXT_DISPAT
 r16b="$(TICKET_STATUS_STATE_DIR="$R16" NEXT_DISPATCH_MIRROR="$R16/m" NEXT_DISPATCH_GH_CMD="$P9/gh.sh" bash "$HERE/next-dispatchable.sh" --why-ticket "HIMMEL-$B16" --workers-dir "$R16/workers" 2>&1)"
 has "9722 R16: merge_state's done-pending set is {A}" "$(python3 -I "$P9/r16.py" "$SUT" "$R16/status-events.jsonl" 2>&1)" "['HIMMEL-99106']"
 has "9722 R16: next-dispatchable --why-ticket drops A as done-pending" "$r16a" "done-pending"
+has "9722 R16: the B run reads B" "$r16b" "HIMMEL-$B16"
 lacks "9722 R16: and does not drop B, reopened by its newer partial" "$r16b" "done-pending"
 
 export HIMMEL_FLAG_STACKED_SERIES=1
@@ -3570,7 +3584,7 @@ has "9722 R9a: the series writer is briefed" "$b9a" "> **Series:**"
 lacks "9722 R9a: the union Writes lack the withheld item's paths" "$(printf '%s' "$b9a" | grep '^> \*\*Writes:\*\*')" "b1.ts"
 X9="$P9/r9b/b/x.fleet.json" g9 r9b "$(w9 N7058 9662 scripts/config-ui/a1.ts "\"series\":[\"N7059\",\"N7060\"],$SR")" "$(w9 N7059 99107 scripts/config-ui/b1.ts)" "$(w9 N7060 99103 scripts/config-ui/c1.ts)"
 has "9722 R9b: a withheld writer dissolves its series" "$o9" "series HIMMEL-9662-N7058 dissolved: writer N7058 LAST-STEP"
-[ -n "$(brief9 r9b N7059)" ] && [ -n "$(brief9 r9b N7060)" ] && lacks "9722 R9b: each follow-on gets its own ordinary brief" "$(brief9 r9b N7059)" "> **Series:**" || fail "9722 R9b: follow-on briefs missing: $(ls "$P9/r9b/b")"
+[ -n "$(brief9 r9b N7059)" ] && [ -n "$(brief9 r9b N7060)" ] && lacks "9722 R9b: each follow-on gets its own ordinary brief" "$(brief9 r9b N7059; brief9 r9b N7060)" "> **Series:**" || fail "9722 R9b: follow-on briefs missing: $(ls "$P9/r9b/b")"
 X9="$P9/r9c/b/x.fleet.json" g9 r9c "$(w9 N7058 99107 scripts/config-ui/a1.ts "\"series\":[\"N7059\"],$SR")" "$(w9 N7059 9662 scripts/config-ui/b1.ts)"
 lacks "9722 R9c/d: a writer whose every follow-on is withheld is an ordinary worker" "$(brief9 r9c N7058)" "> **Series:**"
 [ -n "$(brief9 r9c N7058)" ] && pass "9722 R9c/d: that writer is briefed" || fail "9722 R9c: $(printf '%s' "$o9" | tail -3)"
@@ -3579,19 +3593,23 @@ lacks "9722 R9e: no brief's others line names a withheld worker" "$others9" "N70
 has "9722 R9e: the surviving briefs carry an other-workers line to check" "$others9" "Other live workers"
 unset HIMMEL_FLAG_STACKED_SERIES
 
-g9 r9f '{"label":"N7062","kind":"proof","keys":["HIMMEL-9662"],"slug":"proof-9662","branch":"proof/9662","title":"proof","desc":"d","why":"w","prior":"HIMMEL-1 (prior)","scope":"proof","scope_short":"proof","writes":"'"$WORK"'/handovers/u/b/specs/audits/HIMMEL-9662-proof.md","model":"claude-sonnet-5-5"}'
+g9 r9f '{"label":"N7062","kind":"proof","keys":["HIMMEL-9662"],"slug":"proof-9662","branch":"chore/proof-9662","title":"proof","desc":"d","why":"w","prior":"HIMMEL-1 (prior)","scope":"proof","scope_short":"proof","writes":"'"$WORK"'/handovers/u/b/specs/audits/HIMMEL-9662-proof.md","model":"claude-sonnet-5-5"}'
 lacks "9722 R9f: a kind proof worker on a last-step key is untouched by build_gate" "$o9" "NO-BRIEF"
+ok9 "9722 R9f: and N7062 is briefed" r9f N7062
 
 g9 sq1 "$(w9 N7063 9662,99103 scripts/config-ui/x.ts "$(ba 9662 'read its files')")"
 lacks "9722 SQ1: #5019's commit is found though a later body quotes (#5019)" "$o9" "changed files unreadable"
+ok9 "9722 SQ1: and N7063 is briefed" sq1 N7063
 mkdir -p "$P9/s-sq"
 printf '{"ts":"2026-11-09T08:00:00Z","event":"merge","key":"HIMMEL-99107","pr":"9002","contract":"no","result":"noop"}\n{"ts":"2026-11-09T08:00:00Z","event":"merge","key":"HIMMEL-99103","pr":"9001","contract":"no","result":"noop"}\n' > "$P9/s-sq/status-events.jsonl"
 S9="$P9/s-sq" g9 sq2 "$(w9 N7064 99107 scripts/config-ui/x.ts)"
 has "9722 SQ2: two subjects ending (#9002) give no check: changed files unreadable" "$o9" "N7064 HIMMEL-99107 no check: changed files unreadable"
 S9="$P9/s-sq" g9 sq3 "$(w9 N7065 99103 scripts/config-ui/x.ts)"
 lacks "9722 SQ3: the y (#9001) commit is found by its subject alone" "$o9" "changed files unreadable"
+ok9 "9722 SQ3: and N7065 is briefed" sq3 N7065
 GIT_DIR="$WORK/nowhere" S9="$P9/s-sq" g9 r13b "$(w9 N7065 99103 scripts/config-ui/x.ts)"
 lacks "9722 R13b: a GIT_DIR in the environment does not move the git reads" "$o9" "changed files unreadable"
+ok9 "9722 R13b: and N7065 is briefed" r13b N7065
 printf '[%s]\n' "$(w9 N7066 99103 scripts/config-ui/x.ts)" > "$P9/r13.json"
 R13="$P9/r13-repo"; git clone -q "$P9/repo" "$R13" 2>/dev/null; git -C "$R13" update-ref refs/remotes/origin/main "$(git -C "$P9/repo" rev-parse HEAD)"
 o9="$(cd "$P9" && env -u GEN_BRIEFS_GIT_DIR -u GEN_BRIEFS_MAIN_REF GEN_BRIEFS_NO_WT_CHECK=1 GEN_BRIEFS_MIRROR="$P9/mirror" TICKET_STATUS_STATE_DIR="$P9/s-sq" GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" GEN_BRIEFS_JIRA_CLI="$P9/jira.js" \
@@ -3637,6 +3655,9 @@ mkdir -p "$P9/r10b/b/specs/plans"; printf '[%s,%s]\n' "$(w9 N7075 9662 "$CFG")" 
     python3 "$SUT" "$P9/r10b.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-11-29FU-recovery-chief --bucket "$P9/r10b/b" --date 2026-11-29 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$P9/r10b/w" --deadline 1791475000 --manifest "$P9/r10b/b/chief.fleet.json" 2>&1)"
 has "9722 R10b: the mixed run briefs the other worker" "$(ls "$P9/r10b/b")" "launch-N7076.sh"
 has "9722 R10b: the surviving worker reaches the worktree stub" "$(cat "$WORK/wt.log")" "feat/s-n7076"
+has "9722 R10b: its sha line is written" "$(cat "$P9"/r10b/b/*.launchers.sha256 2>/dev/null)" "launch-N7076.sh"
+has "9722 R10b: its manifest add is printed" "$(printf '%s' "$o9" | grep 'fleet-manifest.sh add')" "N7076"
+has "9722 R10b: its launch line is printed" "$(printf '%s' "$o9" | grep 'launch with:')" "N7076"
 lacks "9722 R10b: no worktree is made for the withheld worker" "$(cat "$WORK/wt.log")" "s-n7075"
 lacks "9722 R10b: no launcher, sha line, manifest add or launch line names it" "$(ls "$P9/r10b/b"; cat "$P9"/r10b/b/*.launchers.sha256 2>/dev/null; printf '%s' "$o9" | grep -E 'fleet-manifest.sh add|launch with:')" "N7075"
 
