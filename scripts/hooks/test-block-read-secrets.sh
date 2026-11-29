@@ -1044,7 +1044,6 @@ rs_nodotcompgen() { compgen() { builtin compgen "$@" | grep -v '^\.'; return 0; 
 assert_rc "11536 a compgen that lists no dotfile keeps the deny" 2 "$(rs_nodotcompgen 'cd only && cat *')"
 assert_rc "11536 control: the same compgen still proves a clean dir" "$rs_proved" "$(rs_nodotcompgen 'cd verdicts/q1 && cat *')"
 }
-# shellcheck disable=SC2016
 {
 assert_rc "11550 cd empty && find -exec cat .en*"          2 "$(run_in_shiftdir 'cd empty && find . -exec cat .en* \;')"
 assert_rc "11550 cd empty && find -execdir cat .en*"       2 "$(run_in_shiftdir 'cd empty && find . -execdir cat .en* \;')"
