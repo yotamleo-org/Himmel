@@ -141,7 +141,7 @@ _mba_live_chief() {
     inbox=$(_mba_chief_inbox_path "$root" "$L") || return 1
     while [ "$hops" -lt 1000 ]; do
         next=""
-        IFS= read -r next < "$inbox.handover" 2>/dev/null || true
+        { IFS= read -r next < "$inbox.handover"; } 2>/dev/null || true
         next="${next#"${next%%[![:space:]]*}"}"; next="${next%"${next##*[![:space:]]}"}"
         [ -n "$next" ] || break
         nextin=$(_mba_chief_inbox_path "$root" "$next") || break

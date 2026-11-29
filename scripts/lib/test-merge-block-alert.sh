@@ -597,6 +597,7 @@ if command -v timeout >/dev/null 2>&1; then
     eq "R7: a live chief gets the block" 1 "$(chief_lines "$CASE")"
     eq "R7: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
     eq "R7: .chief holds the chief name" opsdesk "$(cat "$CASE/sentinels/octo_demo__42__$H.chief" 2>/dev/null)"
+    if grep -q 'No such file' "$CASE/err"; then fail "R7: a chief with no successor prints no file error"; else pass; fi
 
     for v in mba mwa; do
         new_case "r8$v"; chief_inbox "$CASE" opsdesk; chief_wait "$CASE" opsdesk 301 waiting; chief_census "$CASE" opsdesk
