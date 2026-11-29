@@ -2216,7 +2216,7 @@ rm -rf "$LT_ROOT"
 R4_SED='sed -i s/a/b/'  # gnu-ok: command text under test, never run
 assert_rc "11798 r4 in-place sed then grep -c \$M/* is allowed" 0 "$(run_case "$(j_bash "M=/nonexistent/luna-wt; $R4_SED \$M/tabtop.sh && grep -c foo \$M/*")")"
 if [ "$(id -u)" != 0 ]; then
-    R4_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rs-locked.XXXXXX") || exit 1
+    R4_DIR=$(mktemp -d "${TMPDIR:-$HOME}/rs-locked.XXXXXX") || exit 1
     : >"$R4_DIR/a.txt"
     mkdir "$R4_DIR/locked" || exit 1
     chmod 000 "$R4_DIR/locked" || exit 1

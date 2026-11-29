@@ -1417,7 +1417,15 @@ seg_operand_tail() {
         # shellcheck disable=SC2016 # the tokenizer's literal operator words
         case "${ST_SEP[p]}" in
             ')') depth=$((depth + 1)) ;;
-            '$(' | '(' | '<(' | '>(')
+            '(')
+                [ "$p" -ge 1 ] && [ "${ST_SEP[p - 1]}" = '$(' ] || return 1
+                k=0
+                while [ "$k" -lt "$ST_N" ]; do
+                    if [ "${ST_S[k]}" = "$p" ]; then return 1; fi
+                    k=$((k + 1))
+                done
+                depth=$((depth - 1)) ;;
+            '$(' | '<(' | '>(')
                 depth=$((depth - 1))
                 if [ "$depth" -eq 0 ]; then
                     k=0

@@ -2772,6 +2772,7 @@ for v in \
     "\$(echo git) \$S config core.pager 'scripts/c?/write-verdicts.sh'" \
     "A=\$(true) \$S \$W" \
     "G=gi; \${G}t config core.pager 'scripts/c?/write-verdicts.sh'" \
+    "G=gi; case a in (a) \${G}t config core.pager 'scripts/c?/write-verdicts.sh'; esac" \
     "GIT_EDITOR=\"\$(printf scripts/c%s/write-verdicts.sh r)\" git commit"; do
     run "11798 control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done

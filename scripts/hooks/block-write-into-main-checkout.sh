@@ -213,8 +213,8 @@
 #     is skipped for the redirect/verb candidates that call `_bwimc_cd_guard`
 #     (a worktree, the primary or any other checkout keeps the re-check; the
 #     cp/mv/ln destination-type union below is untouched). The flag survives only
-#     while every later clause's command word is a literal echo, printf, cat, tee or
-#     touch; any other word (rm, eval, `.`, a variable or brace-expanded word, a
+#     while every later clause's command word is a literal echo, printf, cat, tee,
+#     touch, sed or grep; any other word (rm, eval, `.`, a variable or brace-expanded word, a
 #     wrapper, a group) clears it. While it holds, a candidate proven plain by
 #     _bwimc_plain_word (only letters, digits and . _ - / + , @ :, optionally in one
 #     whole-word quote pair, no `..` component) is checked against the cd target and its
@@ -4867,7 +4867,6 @@ _bwimc_check_interp_body() {
         while [ "$i" -lt "$n" ]; do
             [ -n "$body" ] && body="$body "
             body="$body$(_bwimc_unq "${toks[$i]}")"
-            _bwimc_ib_raw="$_bwimc_ib_raw ${toks[$i]}"
             i=$((i+1))
         done
     else
@@ -4879,7 +4878,12 @@ _bwimc_check_interp_body() {
         done
         if [ "$cidx" -ge 0 ] && [ "$cidx" -lt "$n" ]; then
             body=$(_bwimc_unq "${toks[$cidx]}")
-            _bwimc_ib_raw="${toks[$cidx]}"
+            case "${toks[$cidx]}" in
+                "'"*"'")
+                    _bwimc_ib_raw=${toks[$cidx]#\'}
+                    _bwimc_ib_raw=${_bwimc_ib_raw%\'}
+                    case "$_bwimc_ib_raw" in *\'*) _bwimc_ib_raw="" ;; esac ;;
+            esac
         fi
     fi
     [ -n "$body" ] || return 0
@@ -4974,7 +4978,6 @@ _bwimc_check_interp_body() {
             elif [[ $_bwimc_ibody_clause_sp =~ $_bwimc_asg1_re ]]; then
                 _bwimc_asg_name=${BASH_REMATCH[1]}; _bwimc_asg_val=${BASH_REMATCH[2]}
                 _bwimc_asg_qre="$_bwimc_asg_name\\+?=\"([^\"]*)\""
-                _bwimc_asg_sre="$_bwimc_asg_name\\+?='([^']*)'"
                 _bwimc_asg_n=0
                 _bwimc_asg_pat="$_bwimc_asg_name="
                 _bwimc_asg_rest=${_bwimc_ib_raw//"$_bwimc_asg_pat"/}
@@ -4983,7 +4986,7 @@ _bwimc_check_interp_body() {
                 _bwimc_asg_rest=${_bwimc_ib_raw//"$_bwimc_asg_pat"/}
                 _bwimc_asg_n=$(( _bwimc_asg_n + (${#_bwimc_ib_raw} - ${#_bwimc_asg_rest}) / ${#_bwimc_asg_pat} ))
                 if [ "$_bwimc_asg_n" = 1 ] \
-                    && { [[ $_bwimc_ib_raw =~ $_bwimc_asg_qre ]] || [[ $_bwimc_ib_raw =~ $_bwimc_asg_sre ]]; } \
+                    && [[ $_bwimc_ib_raw =~ $_bwimc_asg_qre ]] \
                     && [ "${BASH_REMATCH[1]}" = "$_bwimc_asg_val" ]; then
                     _bwimc_ib_ro=1
                 fi
