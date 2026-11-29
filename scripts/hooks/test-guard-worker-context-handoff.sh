@@ -1178,10 +1178,12 @@ fill 90
 check_gh "unresolved: after the reads, handoff mode past the threshold denies an ordinary call" block "$LS"
 WORKER_SESSION_MODE=compact check "unresolved: after the reads, compact mode past the threshold denies an ordinary call" block "$LS" "$GATE_ON" "HIMMEL_WORKER_RESTORE_DIR=$GR"
 GT_MODE=handoff t_mode="$(gate_text "$LS")"
+has "unresolved: after the reads the deny is handoff mode's, the gate is open" "worker context hand-off (mode handoff)" "$t_mode"
 hasnt "unresolved: the open gate's mode deny names no chief (launch)" "T-chief" "$t_mode"
 hasnt "unresolved: the mode deny names no chief (recorded)" "T-other" "$t_mode"
 has "unresolved: the mode deny points to the restore header" "HIMMEL-RESTORE header" "$t_mode"
 GT_MODE=compact t_cmode="$(gate_text "$LS")"
+has "unresolved: after the reads the deny is compact mode's, the gate is open" "worker context checkpoint (mode compact)" "$t_cmode"
 hasnt "unresolved: the compact mode's stuck text names no chief" "T-other" "$t_cmode"
 has "unresolved: the compact mode's stuck text points to the restore header" "HIMMEL-RESTORE header" "$t_cmode"
 fill 10
