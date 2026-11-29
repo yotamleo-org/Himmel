@@ -3603,7 +3603,10 @@ const ANTIGRAVITY_CONFIG = join(REPO_ROOT, '.agents', 'hooks.json');
 const ANTIGRAVITY_INSTALLER = join(REPO_ROOT, 'scripts', 'antigravity', 'install-antigravity-backstop.sh');
 const ANTIGRAVITY_ADAPTER = join(REPO_ROOT, 'scripts', 'hooks', 'antigravity-hook-adapter.sh');
 
-const timeoutCoversDefault = (timeout) => typeof timeout === 'number' && timeout * 1000 >= DEFAULT_ENTRY_TIMEOUT_MS;
+const defaultTimeoutProblem = (timeout) => {
+  if (typeof timeout !== 'number' || !Number.isFinite(timeout)) return `timeout ${String(timeout)} is not a finite number`;
+  return timeout * 1000 >= DEFAULT_ENTRY_TIMEOUT_MS ? null : `timeout ${timeout} is under the ${DEFAULT_ENTRY_TIMEOUT_MS / 1000} s launcher default`;
+};
 
 function chainCeilingProblems({ settings, agents, installer, adapter }) {
   const problems = [];
@@ -3619,9 +3622,8 @@ function chainCeilingProblems({ settings, agents, installer, adapter }) {
           continue;
         }
         const declared = [...new Set([...command.matchAll(/--entry-timeout-s=(\S*)/g)].map((m) => m[1]))];
-        if (declared.length === 0 && !timeoutCoversDefault(hook.timeout)) {
-          problems.push(`${where}: no declared ceiling and timeout is under the ${floorS} s launcher default`);
-        }
+        const missing = declared.length === 0 ? defaultTimeoutProblem(hook.timeout) : null;
+        if (missing !== null) problems.push(`${where}: no declared ceiling and ${missing}`);
         for (const value of declared) {
           if (!CEILING_DIGITS.test(value) || Number(value) !== hook.timeout) problems.push(`${where}: declared --entry-timeout-s=${value} differs from its timeout`);
         }
@@ -3631,7 +3633,8 @@ function chainCeilingProblems({ settings, agents, installer, adapter }) {
   if (agents && existsSync(agents)) {
     for (const group of JSON.parse(readFileSync(agents, 'utf8'))['himmel-antigravity']?.PreToolUse || []) {
       for (const hook of group.hooks || []) {
-        if (!timeoutCoversDefault(hook.timeout)) problems.push(`antigravity config PreToolUse timeout ${hook.timeout} is under the ${floorS} s launcher default`);
+        const low = defaultTimeoutProblem(hook.timeout);
+        if (low !== null) problems.push(`antigravity config PreToolUse ${low}`);
         if (String(hook.command).includes('--entry-timeout-s')) problems.push('antigravity config PreToolUse carries --entry-timeout-s');
       }
     }
@@ -3695,7 +3698,7 @@ test('R5 (I1 mutation 3): a spelling that is only the option after quote removal
 });
 
 test('R5: a chain with no declared ceiling needs a numeric timeout of at least the launcher default', () => {
-  for (const timeout of [30, '60', undefined]) {
+  for (const [timeout, reason] of [[30, /timeout 30 is under the 60 s launcher default/], ['60', /timeout 60 is not a finite number/], [undefined, /timeout undefined is not a finite number/]]) {
     const settings = scratchSettings((hook) => {
       hook.command = hook.command.replaceAll('--entry-timeout-s=180 ', '');
       if (timeout === undefined) delete hook.timeout;
@@ -3703,8 +3706,17 @@ test('R5: a chain with no declared ceiling needs a numeric timeout of at least t
     });
     const problems = chainCeilingProblems({ settings });
     assert.equal(problems.length, 4, `${timeout}: ${problems.join('\n')}`);
-    for (const problem of problems) assert.match(problem, /no declared ceiling and timeout is under the 60 s launcher default/);
+    for (const problem of problems) assert.match(problem, reason);
   }
+  assert.match(defaultTimeoutProblem(Infinity), /not a finite number/);
+});
+
+test('R5 control: a chain with no declared ceiling and a numeric 60 s timeout is accepted', () => {
+  const settings = scratchSettings((hook) => {
+    hook.command = hook.command.replaceAll('--entry-timeout-s=180 ', '');
+    hook.timeout = 60;
+  });
+  assert.deepEqual(chainCeilingProblems({ settings }), []);
 });
 
 test('R5: a ceiling that differs only in the direct node branch is refused', () => {
@@ -3723,10 +3735,10 @@ test('R5: the Antigravity lane stays at its default under its 60 s host timeout'
   const config = JSON.parse(readFileSync(ANTIGRAVITY_CONFIG, 'utf8'));
   config['himmel-antigravity'].PreToolUse[0].hooks[0].timeout = 30;
   writeFileSync(agents, JSON.stringify(config));
-  assert.match(chainCeilingProblems({ agents }).join('\n'), /antigravity config PreToolUse timeout 30 is under the 60 s/);
+  assert.match(chainCeilingProblems({ agents }).join('\n'), /antigravity config PreToolUse timeout 30 is under the 60 s launcher default/);
   delete config['himmel-antigravity'].PreToolUse[0].hooks[0].timeout;
   writeFileSync(agents, JSON.stringify(config));
-  assert.match(chainCeilingProblems({ agents }).join('\n'), /antigravity config PreToolUse timeout undefined is under the 60 s/);
+  assert.match(chainCeilingProblems({ agents }).join('\n'), /antigravity config PreToolUse timeout undefined is not a finite number/);
   const installer = join(dir, 'install.sh');
   writeFileSync(installer, readFileSync(ANTIGRAVITY_INSTALLER, 'utf8').replace('--event PreToolUse"), "timeout": 60', '--event PreToolUse"), "timeout": 30'));
   assert.match(chainCeilingProblems({ installer }).join('\n'), /antigravity installer PreToolUse timeout 30/);
