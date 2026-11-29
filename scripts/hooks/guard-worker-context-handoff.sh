@@ -297,7 +297,7 @@ restore_gate() {
     [ -n "$off" ] || return 0
     filter='"file_path":' filter2='"filePath":'
     case "${HIMMEL_WORKER_RESTORE_DIR:-}" in
-        ''|*'"'*|*\\*) ;;
+        ''|*'"'*|*\\*|*[[:cntrl:]]*) ;;
         *) filter="${HIMMEL_WORKER_RESTORE_DIR}/" filter2="${HIMMEL_WORKER_RESTORE_DIR}/" ;;
     esac
     gate_out=$(tail -c +"$((off + 1))" "$tr" | tail -n +2 | grep -F -e 'HIMMEL-RESTORE v1 n=' -e "$filter" -e "$filter2" | jq -nRr "$GATE_JQ" 2>/dev/null) # swallow-ok: an empty answer is read as shut
@@ -309,7 +309,7 @@ EOF
     [ "$state" = open ] && return 0
     is_handoff_call
     [ "$HANDOFF_CALL" = allow ] && exit 0
-    [ "$HANDOFF_CALL" = "continue" ] && [ "$handoff_append" = 1 ] && return 0
+    [ "$HANDOFF_CALL" = "continue" ] && [ "$handoff_append" = 1 ] && exit 0
     if [ "$state" = shut ] && [ "$tool" = Read ]; then
         p=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null) # swallow-ok: no path matches neither file, so the Read stays denied
         if [ -n "$p" ] && { [ "$p" = "$c" ] || [ "$p" = "$k" ]; }; then exit 0; fi

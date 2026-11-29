@@ -1072,7 +1072,7 @@ check_gh "... allows a bare append-results.sh call in handoff mode" allow "$GAPP
 G88R="$DIR/PROJ-1-N88b-gate-2026-11-28-RESUME.md"; resume_doc "$G88R" yes
 setmap "$(basename "$G88R")" 1 - 0 'brief-lint: <c>: no Prior art'
 fill 90
-check_gh "... but past the threshold in handoff mode leaves that call to the mode, which denies it beside a fixable RESUME" block "$GAPPEND"
+check_gh "... and past the threshold in handoff mode beside a fixable RESUME, which a gated worker cannot read to fix" allow "$GAPPEND"
 rm -f "$G88R"; resetmap; fill 10
 check_g "... allows SendMessage" allow "$(tool_call SendMessage)"
 t_shut="$(gate_text "$EDIT")"
