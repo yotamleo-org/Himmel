@@ -136,6 +136,21 @@ expect 1 'rename from excluded tests into production is checked'
 case "$OUT" in *scripts/renamed.sh:1:*) ok 'rename names newly in-scope default' ;; *) bad "rename diagnostic: $OUT" ;; esac
 OUT=$(cd "$R" && bash "$GATE" --range does-not-exist 2>&1); RC=$?
 expect 2 'unreadable range fails closed'
+cr_base=$(git -C "$R" rev-parse HEAD)
+printf 'a\rb\rc\nlast\n' > "$R/scripts/blob.bin"
+git -C "$R" add .
+git -C "$R" commit -qm cr-byte
+OUT=$(cd "$R" && bash "$GATE" --range "$cr_base" 2>&1); RC=$?
+expect 0 'range with an added file holding a CR byte is evaluated'
+printf 'tool.exe\r\nx\n' > "$R/scripts/crlf.sh"
+git -C "$R" add .
+git -C "$R" commit -qm crlf-finding
+OUT=$(cd "$R" && bash "$GATE" --range "$cr_base" 2>&1); RC=$?
+expect 1 'a finding in a file with CR bytes still fails'
+case "$OUT" in *scripts/crlf.sh:1:*) ok 'CR-byte finding names file:line' ;; *) bad "CR finding diagnostic: $OUT" ;; esac
+printf 'diff --git a/scripts/blob.bin b/scripts/blob.bin\n--- a/scripts/blob.bin\n+++ b/scripts/blob.bin\n@@ -0,0 +2,2 @@\n+a\rb\n+c\n' > "$T/input.diff"
+run
+expect 0 '--diff input holding a CR byte is evaluated'
 printf 'not a diff\n' > "$T/input.diff"
 run
 expect 2 'malformed diff fails closed'
