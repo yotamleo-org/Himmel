@@ -81,7 +81,7 @@ printf '#!/usr/bin/env bash\necho "#5 [DEMO-1] stub pr (feat/x)"\n' > "$tmp/fact
 export HANDOFF_FACTS_BANK="$tmp/facts-bank.sh" HANDOFF_FACTS_PRS="$tmp/facts-prs.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/must-resume-rows.sh"
 mkdir -p "$tmp/no-mirror"
-export CHIEF_MUST_RESUME_ROWS="$tmp/must-resume-rows.sh" NEXT_DISPATCH_MIRROR="$tmp/no-mirror"
+export CHIEF_MUST_RESUME_ROWS="$tmp/must-resume-rows.sh" NEXT_DISPATCH_MIRROR="$tmp/no-mirror" HIMMEL_JIRA_MIRROR="$tmp/no-jira-mirror"
 # `next` refuses on an open PR with no live worker or queue hold (orphan-pr-check.sh):
 # an empty PR list for the whole suite keeps every case off the real gh; the orph8501 case sets its own.
 printf '[]\n' > "$tmp/orphan-prs-none.json"
@@ -3599,8 +3599,8 @@ check "9846 next with a ledger exits 0" "$rc91" "0"
 check "9846 the in-force ruling is indexed from the ledger" "$(printf '%s\n' "$d9846" | grep -cxF "901 $today alpha in force (verbatim 901-x)")" "1"
 check "10780 a ruling of the last 7 days stays" "$(printf '%s\n' "$d9846" | grep -c '^908 ')" "1"
 check "10780 a ruling whose only key is Done leaves the block" "$(printf '%s\n' "$d9846" | grep -c '^907 ')" "0"
-check "10780 the cut ruling is named on the Older in force line with its first word" "$(printf '%s\n' "$d9846" | grep -cxF 'Older in force: 906 foxtrot')" "1"
-check "10780 an older unfolded ruling is cut, and the head counts it" "$(printf '%s\n' "$d9846" | grep -c '^906 ')/$(printf '%s\n' "$d9846" | grep -c '^Rulings in force (3; left out: 2 done, 1 superseded, 1 older than 7 days;')" "0/1"
+check "10780 no Older in force line" "$(printf '%s\n' "$d9846" | grep -c '^Older in force')" "0"
+check "10780 an older unfolded ruling is cut, and the head counts it" "$(printf '%s\n' "$d9846" | grep -c '^906 ')/$(printf '%s\n' "$d9846" | grep -c '^Rulings in force (3; left out: 2 done, 1 superseded, 0 dispositions (find --ticket), 1 rules older than 7 days or past the line cap (find);')" "0/1"
 check "9846 the superseded and done rulings leave the block" "$(printf '%s\n' "$d9846" | grep -cE 'decision 90[24]|^90[24] ')" "0"
 check "9846 a ruling with no ledger row is carried" "$(printf '%s\n' "$d9846" | grep -c '^OPERATOR 11-10 YZ, decision 905: delta')" "1"
 c9846=0; for _r in $(printf '%s\n' "$d9846" | grep -m 1 '^Full original text' | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md'); do c9846=$((c9846 + $(grep -cxF -e 'OPERATOR 11-11 ZA (BINDING, decision 902): bravo, the full text of 902.' -e 'OPERATOR 11-10 YZ (BINDING, decision 904): charlie, the full text of 904.' "$root/tester/rif9846/$_r"))); done
@@ -3622,8 +3622,8 @@ mkdir -p "$root/tester/f2x9846/specs/decisions"
 printf 'OPERATOR words of 901.\n' > "$root/tester/f2x9846/specs/decisions/verbatim-decision-901-x.txt"
 bash "$rif" record --bucket "$root/tester/f2x9846" --id 901 --status in-force --date "$today" --line 'alpha in force' --path specs/decisions/verbatim-decision-901-x.txt >/dev/null
 run91 f2x9846
-check "9846 F2 current behaviour: a raw OPERATOR line inside the index paragraph absorbs the rows below it, and the ledger still indexes 901" \
-    "$(body9846 f2x9846 | grep -c '^OPERATOR 11-12 ZQ.* / 777 2026-11-01 a row whose id the ledger lacks')/$(body9846 f2x9846 | grep -c '^777 ')/$(body9846 f2x9846 | grep -cxF "901 $today alpha in force (verbatim 901-x)")" "1/0/1"
+check "11657 8b a raw OPERATOR line inside the index paragraph absorbs no row below it, the unledgered 777 row is kept after the new index, and the ledger still indexes 901" \
+    "$(body9846 f2x9846 | grep -c '^OPERATOR 11-12 ZQ.* / 777 ')/$(body9846 f2x9846 | grep -cxF 'Other verbatim paths 777 2026-11-01 a row whose id the ledger lacks (verbatim 777-x)')/$(body9846 f2x9846 | grep -cxF "901 $today alpha in force (verbatim 901-x)")" "0/1/1"
 if [ "$HOST_MODES_STICK" -eq 1 ]; then
     mk91 rc2x9846 "(46) other ruling" "-" "$dir9846"
     mkdir -p "$root/tester/rc2x9846/specs/decisions"
@@ -3651,6 +3651,57 @@ check "9846 the ruling numbered 901 itself leaves" "$(printf '%s\n' "$d9846c" | 
 check "9846 the read-all-companions duty stays with the unnumbered ruling" "$(printf '%s\n' "$d9846c" | grep '^Full original text' | grep -c 'READ ALL OF those files')" "1"
 run91 noledger9846
 check "9846 with no ledger the block is carried as today" "$(sed -n '/^## Current direction$/,/^## [^C]/p' "$root/tester/noledger9846/DEMO-nextleg-${today}C-chief.md" | grep -cxF -e 'OPERATOR 11-11 ZA (BINDING, decision 902): bravo, the full text of 902.' -e 'OPERATOR 11-10 YZ (BINDING, decision 904): charlie, the full text of 904.')" "2"
+
+mk91 rep8b "(46) other ruling" "-" "$dir9846"
+mkdir -p "$root/tester/rep8b/specs/decisions"
+printf 'OPERATOR words of 901.\n' > "$root/tester/rep8b/specs/decisions/verbatim-decision-901-x.txt"
+printf 'OPERATOR words of 950, filed and never recorded.\n' > "$root/tester/rep8b/specs/decisions/verbatim-decision-950-x.txt"
+bash "$rif" record --bucket "$root/tester/rep8b" --id 901 --status in-force --date "$today" --line 'alpha in force' --path specs/decisions/verbatim-decision-901-x.txt >/dev/null
+run91 rep8b
+doc8b="$root/tester/rep8b/DEMO-nextleg-${today}C-chief.md"
+check "11657 8b next on a bucket with an unrecorded fresh decision file exits 0" "$rc91" "0"
+check "11657 8b the report paragraph holds the count and the UNRECORDED line" "$(sed -n '/^Rulings record report: /,/^$/p' "$doc8b")" "Rulings record report: 1 problem (the first 10 lines of \`rulings-in-force.sh report --bucket $root/tester/rep8b\`):
+UNRECORDED 950 specs/decisions/verbatim-decision-950-x.txt"
+check "11657 8b the report paragraph sits just before ## Current direction" "$(awk '/^Rulings record report: /{ f = 1 } f && /^$/ { getline; print; exit }' "$doc8b")" "## Current direction"
+check "11657 8b the report is not inside the direction block" "$(body9846 rep8b | grep -c 'Rulings record report')" "0"
+mk91 rep8c "(46) other ruling" "-" "$dir9846"
+mkdir -p "$root/tester/rep8c/specs/decisions"
+for _n in $(seq 961 972); do printf 'OPERATOR words of %s.\n' "$_n" > "$root/tester/rep8c/specs/decisions/verbatim-decision-$_n-x.txt"; done
+run91 rep8c
+check "11657 8b the report paragraph holds the count and the first 10 problem lines" "$(sed -n '/^Rulings record report: /,/^$/p' "$root/tester/rep8c/DEMO-nextleg-${today}C-chief.md" | sed -n '1s/ (the first.*//p')/$(sed -n '/^Rulings record report: /,/^$/p' "$root/tester/rep8c/DEMO-nextleg-${today}C-chief.md" | grep -c '^UNRECORDED ')" "Rulings record report: 12 problems/10"
+mkdir -p "$root/tester/rep8b2"
+cp "$doc8b" "$root/tester/rep8b2/DEMO-nextleg-${today}B-chief.md"
+cp -R "$root/tester/rep8b/specs" "$root/tester/rep8b2/"
+run91 rep8b2
+check "11657 8b a second handover exits 0" "$rc91" "0"
+check "11657 8b a second handover holds one report paragraph" "$(grep -c '^Rulings record report: ' "$root/tester/rep8b2/DEMO-nextleg-${today}C-chief.md")" "1"
+check "11657 8b next writes no ledger row into the doc" "$(grep -c '^{"id"' "$doc8b")" "0"
+check "11657 8b chief.sh names the ledger file only on the path of its existence test" "$(grep -c 'rulings-in-force\.jsonl' "$C")" "1"
+# shellcheck disable=SC2016
+check "11657 8b chief.sh tests the ledger for existence and reads it only through rulings-in-force.sh" "$(grep -F '$ledger' "$C" | grep -cvF -e 'local ledger=' -e '[ -f "$ledger" ]' -e 'could not render the rulings in force from $ledger')" "0"
+mk91 ck8b "(46) other ruling" "-" "$dir9846"
+mkdir -p "$root/tester/ck8b/specs/decisions" "$tmp/mirror8b"
+printf 'OPERATOR words of 901.\n' > "$root/tester/ck8b/specs/decisions/verbatim-decision-901-x.txt"
+k8b="${_k9846}-9003"
+printf 'OPERATOR words of 960 on %s.\n' "$k8b" > "$root/tester/ck8b/specs/decisions/verbatim-decision-960-x.txt"
+bash "$rif" record --bucket "$root/tester/ck8b" --id 901 --status in-force --date "$today" --line 'alpha in force' --path specs/decisions/verbatim-decision-901-x.txt >/dev/null
+bash "$rif" record --bucket "$root/tester/ck8b" --id 960 --status in-force --date "$today" --line "india placed on $k8b" --path specs/decisions/verbatim-decision-960-x.txt --kind disposition --tickets "$k8b" >/dev/null
+printf -- '---\nkey: "%s"\nstatus: "Done"\nstatusCategory: "Done"\n---\n' "$k8b" > "$tmp/mirror8b/$k8b.md"
+HIMMEL_JIRA_MIRROR="$tmp/mirror8b"; run91 ck8b; HIMMEL_JIRA_MIRROR="$tmp/no-jira-mirror"
+check "11657 8b next writes closed-keys.txt from the Jira mirror before it renders" "$(grep -cxF "$k8b" "$root/tester/ck8b/specs/decisions/closed-keys.txt" 2>/dev/null)" "1"
+check "11657 8b a disposition whose ticket the mirror shows Done leaves the block as done" "$(body9846 ck8b | grep -c '^Rulings in force (1; left out: 1 done, 0 superseded, 0 dispositions (find --ticket),')" "1"
+long8b="signing: $(printf 'the signer rules every open finding past the round cap %.0s' $(seq 1 22))(rulings 1533, 1532, 1531)"
+mk91 fold8b "(46) other ruling" "-" "Rulings in force (3; left out: 0 done, 0 superseded, 0 dispositions (find --ticket), 0 rules older than 7 days or past the line cap (find); year 2026 unless a head shows one):
+Standing rules:
+$long8b
+
+OPERATOR 11-11 ZC (BINDING, decisions 7001, 7002, and 7003): a serial-comma list of three.
+
+$(dirn92 12100)"
+run91 fold8b
+check "11657 8b an oversize direction with no ledger is shortened" "$(body9846 fold8b | grep -c '^Full original text')" "1"
+check "11657 8b compress_direction leaves a long fold line of the earlier index uncut" "$(body9846 fold8b | grep -cxF "$long8b")" "1"
+check "11657 8b compress_direction reads the number after a serial comma" "$(body9846 fold8b | grep -c '^OPERATOR 11-11 ZC, decisions 7001, 7002, 7003: a serial-comma list of three\.$')" "1"
 
 # --- 92: a chief is named *-chief; a live *-console predecessor still resolves
 out92="$(chief new --bucket chief92)"

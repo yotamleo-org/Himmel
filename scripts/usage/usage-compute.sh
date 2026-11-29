@@ -188,7 +188,7 @@ def addz($a; $b): reduce (zero | keys[]) as $f ($a; .[$f] += ($b[$f] // 0));
             else (.turns += $r.n | .input += $r.i | .cache_read += $r.cr | .cache_create += $r.cc | .output += $r.o) end))
   | to_entries
   | map(. as $e | $e.key as $name
-        | (if ($name | test("console|chief"; "i")) then "console" elif ($name | test("judge"; "i")) then "judge" else "leg" end) as $kind
+        | (if ($name | test("-N[0-9]+[a-z]?-") | not) and (($name | test("console"; "i")) or ($name | test("-chief$"))) then "console" elif ($name | test("judge"; "i")) then "judge" else "leg" end) as $kind
         | (keyof($name)) as $k
         | ({name: $name, kind: $kind, ticket: (if $k != null then $k elif $kind == "console" then "_chief" else "_unattributed" end)} + $e.value))
 ) as $sessions
@@ -325,7 +325,7 @@ def zero: { calls: 0, i: 0, o: 0, cr: 0, c5: 0, c1: 0, nano: 0, unp: 0, models: 
         | ( $t.models | keys ) as $ms
         | { kind: "phase-cost", day: $h.day, session: $h.session, parent: $h.parent,
             lane: (if ($ms | all(startswith("claude-"))) then "claude" elif ($ms | all(startswith("gpt-"))) then "codex" else "other" end),
-            class: $h.class, model: ($ms | join(",")), phase: $h.phase, phase_rule: "v1", role_rule: "legacy-v1", usage_rule: "final-v2",
+            class: $h.class, model: ($ms | join(",")), phase: $h.phase, phase_rule: "v1", role_rule: "launch-shape-v2", usage_rule: "final-v2",
             calls: $t.calls, in: $t.i, out: $t.o, cache_read: $t.cr, cc_5m: $t.c5, cc_1h: $t.c1,
             usd: (if $t.unp == $t.calls then null else ($t.nano / 1000000000) end),
             mark: (if $t.unp > 0 then "unpriced" elif $h.whole then "counted" else "derived" end) } ) ) as $rows

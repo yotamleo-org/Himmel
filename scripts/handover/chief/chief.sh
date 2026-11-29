@@ -2208,6 +2208,16 @@ tracker_head() {
     }'
 }
 
+rulings_report_paragraph() {
+    local rep
+    [ -d "$1/specs/decisions" ] || return 0
+    rep="$(bash "$kit/rulings-in-force.sh" report --bucket "$1")" || { err "warning: could not read the rulings record report of $1; the successor doc carries none"; return 0; }
+    [ -n "$rep" ] || return 0
+    # shellcheck disable=SC2016
+    printf 'Rulings record report: %s (the first 10 lines of `rulings-in-force.sh report --bucket %s`):\n' "$(printf '%s\n' "$rep" | sed -n '$s/^report: //p')" "$1"
+    printf '%s\n' "$rep" | sed '$d' | sed -n '1,10p'
+}
+
 # The Current direction block, shortened to an index of one reading line per ruling, with the
 # full text of every ruling kept byte for byte in companion files that the line of the
 # result beginning "Full original text" names (the successor must read them in its first turn;
@@ -2234,7 +2244,8 @@ HEAD = re.compile(r"^((?:OPERATOR|CHIEF)[^(]*?) \(([^()]*(?:\{[^{}]*\}[^()]*)*)\
 DONE = re.compile(r"^(?:(?:OPERATOR|CHIEF)(?:[^:(]|(?<=\d):(?=\d))*(?:, decisions? \d[\d, ]*)?(?: \((?:carry|standing|not marked binding)\))?: |Full original text)")
 NOTE = re.compile(r"^Full original text")
 QUOTE = re.compile(r"Verbatim[^:\"\x27]{0,40}:\s*(\"[^\"]*\"|\x27[^\x27]*\x27)\.?\s*")
-LISTP = re.compile(r"\bdecisions?\s+(\d+(?:\s*(?:,|and|to|-|–)\s*\d+)*)", re.I)
+LISTP = re.compile(r"\bdecisions?\s+(\d+(?:\s*(?:,\s*and|,|and|to|-|–)\s*\d+)*)", re.I)
+INDEXP = "Rulings in force ("
 def expand(s):
     res, toks, i = [], re.findall(r"\d+|to|-|–", s), 0
     while i < len(toks):
@@ -2265,19 +2276,22 @@ def resolvable(n):
 src = sys.stdin.read().split("\n")
 def headed(l):
     return l.startswith(("OPERATOR ", "CHIEF ")) or bool(DONE.match(l))
-units, i = [], 0
+units, index, i, para = [], set(), 0, False
 while i < len(src):
+    para = bool(src[i].strip()) and (para or src[i].startswith(INDEXP))
+    if para and not src[i].startswith(("OPERATOR ", "CHIEF ")):
+        index.add(len(units))
     u = [src[i]]; i += 1
     if u[0].strip() and not u[0].startswith(">") and not DONE.match(u[0]) and u[0].startswith(("OPERATOR ", "CHIEF ")):
-        while i < len(src) and src[i].strip() and not src[i].startswith(">") and not headed(src[i]):
+        while not para and i < len(src) and src[i].strip() and not src[i].startswith((">", INDEXP)) and not headed(src[i]):
             u.append(src[i]); i += 1
     units.append(u)
 rows = []
-for u in units:
+for ui, u in enumerate(units):
     ln = u[0]
     cont = " / ".join(x.strip() for x in u[1:])
     whole = "\n".join(u)
-    if not ln.strip() or ln.startswith(">") or DONE.match(ln):
+    if not ln.strip() or ln.startswith(">") or DONE.match(ln) or ui in index:
         rows.append((ln, None, ln)); continue
     m = HEAD.match(ln) if ln.startswith(("OPERATOR ", "CHIEF ")) else None
     if m:
@@ -3316,6 +3330,7 @@ cmd_next() {
         esac
     fi
     if [ -f "$ledger" ] && [ "$dir_rc" -le 1 ]; then
+        bash "$kit/rulings-in-force.sh" closed-keys --bucket "$state_dir" >&2 || err "warning: could not refresh closed-keys.txt from the Jira mirror; the render reads the file as it was"
         if dir_in_force="$(printf '%s\n' "$predecessor_direction" | bash "$kit/rulings-in-force.sh" render --bucket "$state_dir" --recent 7)" && [ -n "$dir_in_force" ]; then
             predecessor_direction="$dir_in_force"
         else
@@ -3377,6 +3392,17 @@ cmd_next() {
         fi
     fi
     rm -f "$doc.must" "$doc.m"
+    rulings_report_paragraph "$state_dir" > "$doc.rep"
+    if [ -s "$doc.rep" ]; then
+        if awk -v rf="$doc.rep" '
+            /^## Current direction/ && !d { while ((getline l < rf) > 0) print l; print ""; d = 1 }
+            { print }' "$doc" > "$doc.r"; then
+            mv "$doc.r" "$doc" || err "warning: could not write the rulings record report into $doc"
+        else
+            err "warning: could not build the rulings record report for $doc"
+        fi
+    fi
+    rm -f "$doc.rep" "$doc.r"
     carry_operator_priority "$doc" "$OPERATOR_DIRECTED_KEYS"
     precompute_action_zero "$doc"
 

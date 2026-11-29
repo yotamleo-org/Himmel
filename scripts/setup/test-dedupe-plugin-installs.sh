@@ -40,6 +40,7 @@ esac
 EOF
 chmod +x "$T/claude"
 export HIMMEL_CLAUDE_BIN="$T/claude" STUB_LIST="$T/list.json" STUB_LOG="$T/log"
+export HIMMEL_INSTALLED_PLUGINS_JSON="$T/absent/installed_plugins.json"
 : > "$T/log"
 
 out="$(bash "$DEDUPE" 2>&1)"; rc=$?
@@ -78,6 +79,79 @@ if [[ "$log" != *"--scope user"* && "$log" != *other@himmel* ]]; then _pass "$NA
 
 NAME="--apply never creates a directory for a vanished projectPath (no leftover parents)"
 if [ ! -e "$T/gone" ]; then _pass "$NAME"; else _fail "$NAME" "$T/gone still exists"; fi
+
+cat > "$T/list2.json" <<EOF
+[
+ {"id":"$ATL","scope":"user","enabled":false},
+ {"id":"$ATL","scope":"local","enabled":true,"projectPath":"$T/wt-a"},
+ {"id":"$ATL","scope":"project","enabled":true,"projectPath":"$T/gone/a/b"},
+ {"id":"$ATL","scope":"project","enabled":true,"projectPath":"$T/gone/c"},
+ {"id":"other@himmel","scope":"project","enabled":true,"projectPath":"$T/gone/a/b"}
+]
+EOF
+cat > "$T/ip.json" <<EOF
+{"version":2,"plugins":{
+ "$ATL":[
+  {"scope":"user","installPath":"$T/cache/atl"},
+  {"scope":"local","projectPath":"$T/wt-a","installPath":"$T/cache/atl"},
+  {"scope":"project","projectPath":"$T/gone/a/b","installPath":"$T/cache/atl"},
+  {"scope":"project","projectPath":"$T/gone/c","installPath":"$T/cache/atl"}],
+ "other@himmel":[{"scope":"project","projectPath":"$T/gone/a/b","installPath":"$T/cache/o"}]}}
+EOF
+sum_before="$(cksum < "$T/ip.json")"
+: > "$T/log"
+out="$(STUB_LIST="$T/list2.json" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip.json" bash "$DEDUPE" 2>&1)"; rc=$?
+NAME="gone-path dry run lists each gone entry as removable (gone path), not skipped"
+if [ "$rc" -eq 0 ] && [[ "$out" == *"would remove (gone path)  project $T/gone/a/b"* && "$out" == *"would remove (gone path)  project $T/gone/c"* \
+   && "$out" == *"would remove  local   $T/wt-a"* && "$out" != *"would skip (stale)"* ]]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out]"; fi
+
+NAME="gone-path dry run changes neither the installed-plugins file nor makes a backup, and runs no uninstall"
+if [ "$(cksum < "$T/ip.json")" = "$sum_before" ] && ! ls "$T"/ip.json.bak-* >/dev/null 2>&1 && [ ! -s "$T/log" ]; then _pass "$NAME"; else _fail "$NAME" "log=[$(cat "$T/log")]"; fi
+
+out="$(STUB_LIST="$T/list2.json" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip.json" bash "$DEDUPE" --apply 2>&1)"; rc=$?
+NAME="gone-path --apply removes both gone entries of the plugin from the installed-plugins file"
+if [ "$rc" -eq 0 ] && [ "$(jq --arg id "$ATL" '[.plugins[$id][] | select(.projectPath // "" | test("/gone/"))] | length' "$T/ip.json")" = 0 ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out] file=[$(cat "$T/ip.json")]"; fi
+
+NAME="gone-path --apply keeps the user-scope entry, the existing-path entry and another plugin's gone entry"
+if [ "$(jq --arg id "$ATL" '[.plugins[$id][] | .scope] | sort | join(",")' "$T/ip.json")" = '"local,user"' ] \
+   && [ "$(jq '.plugins["other@himmel"] | length' "$T/ip.json")" = 1 ]; then _pass "$NAME"; else _fail "$NAME" "file=[$(cat "$T/ip.json")]"; fi
+
+NAME="gone-path --apply leaves a backup of the file as it was, and a stale entry no longer counts as stale"
+baks=("$T"/ip.json.bak-*)
+if [ "${#baks[@]}" = 1 ] && [ -f "${baks[0]}" ] && [ "$(cksum < "${baks[0]}")" = "$sum_before" ] \
+   && [[ "$out" == *"applied: removed 1, failed 0, stale 0 of 3 local/project install(s)"* && "$out" == *"pruned"* ]]; then _pass "$NAME"; else _fail "$NAME" "out=[$out]"; fi
+
+NAME="gone-path --apply still uninstalls the existing-path entry through claude from its own path"
+if [ "$(cat "$T/log")" = "$T/wt-a|plugin uninstall $ATL --scope local --keep-data" ]; then _pass "$NAME"; else _fail "$NAME" "log=[$(cat "$T/log")]"; fi
+
+mkdir -p "$T/locked/inner" || exit 2
+ln -s "$T/locked/inner" "$T/lnk" || exit 2
+chmod 000 "$T/locked" || exit 2
+cat > "$T/list3.json" <<EOF
+[
+ {"id":"$ATL","scope":"project","enabled":true,"projectPath":"$T/locked/proj"},
+ {"id":"$ATL","scope":"project","enabled":true,"projectPath":"$T/lnk/proj"}
+]
+EOF
+cat > "$T/ip3.json" <<EOF
+{"version":2,"plugins":{"$ATL":[
+ {"scope":"project","projectPath":"$T/locked/proj","installPath":"$T/cache/atl"},
+ {"scope":"project","projectPath":"$T/lnk/proj","installPath":"$T/cache/atl"}]}}
+EOF
+sum3="$(cksum < "$T/ip3.json")"
+if [ -x "$T/locked" ]; then
+    echo "SKIP  an unreachable projectPath is never pruned (this user can search a mode-000 directory)"
+else
+    out="$(STUB_LIST="$T/list3.json" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip3.json" bash "$DEDUPE" 2>&1)"
+    NAME="dry run does not list an unreachable projectPath as removable"
+    if [[ "$out" == *"would skip (unreachable)  project $T/locked/proj"* && "$out" == *"would skip (unreachable)  project $T/lnk/proj"* \
+       && "$out" != *"would remove"* ]]; then _pass "$NAME"; else _fail "$NAME" "out=[$out]"; fi
+    out="$(STUB_LIST="$T/list3.json" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip3.json" bash "$DEDUPE" --apply 2>&1)"; rc=$?
+    NAME="--apply never prunes an entry under a directory it cannot search, directly or through a symlink, and exits 1 for each"
+    if [ "$(cksum < "$T/ip3.json")" = "$sum3" ] && [[ "$out" != *pruned* ]] && [ "$rc" -eq 1 ] \
+       && [[ "$out" == *"FAIL  project $T/locked/proj"* && "$out" == *"FAIL  project $T/lnk/proj"* ]]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out] file=[$(cat "$T/ip3.json")]"; fi
+fi
+chmod 700 "$T/locked"
 
 # A real uninstall failure still exits 1.
 cat > "$T/claude-fail" <<'EOF2'
