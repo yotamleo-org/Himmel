@@ -92,7 +92,46 @@ function linkGroups(issue: MirrorIssue): { blocks: string[]; blocked_by: string[
   return g;
 }
 
-export function renderIssue(issue: MirrorIssue, comments: JiraCommentEntry[]): string {
+export interface PriorLinks { blockedBy: string[]; linkSeen: Record<string, string> }
+export interface RunContext { now: Date; lastSync: string | null }
+
+const isoSeconds = (d: Date): string => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+export function readPriorLinks(text: string): PriorLinks | null {
+  const by = /^ {2}blocked_by: (\[.*\])$/m.exec(text);
+  if (!by) return null;
+  try {
+    const blockedBy = JSON.parse(by[1]) as unknown;
+    if (!Array.isArray(blockedBy)) return null;
+    const seenLine = /^ {2}link_seen: (\{.*\})$/m.exec(text);
+    const seen = seenLine ? (JSON.parse(seenLine[1]) as Record<string, unknown>) : {};
+    const linkSeen: Record<string, string> = {};
+    for (const [key, at] of Object.entries(seen)) if (typeof at === 'string') linkSeen[key] = at;
+    return { blockedBy: blockedBy.map(String), linkSeen };
+  } catch {
+    return null;
+  }
+}
+
+function linkSeenOf(blockedBy: string[], prior: PriorLinks | null | undefined, ctx: RunContext | undefined, created: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  const stamp = ctx ? isoSeconds(ctx.now) : null;
+  const born = ctx?.lastSync != null && created !== undefined && Date.parse(created) > Date.parse(ctx.lastSync);
+  for (const key of blockedBy) {
+    if (prior) {
+      if (prior.linkSeen[key] !== undefined) out[key] = prior.linkSeen[key];
+      else if (!prior.blockedBy.includes(key) && stamp) out[key] = stamp;
+    } else if (born && stamp) out[key] = stamp;
+  }
+  return out;
+}
+
+export function renderIssue(
+  issue: MirrorIssue,
+  comments: JiraCommentEntry[],
+  prior?: PriorLinks | null,
+  ctx?: RunContext,
+): string {
   const f = issue.fields;
   const links = linkGroups(issue);
   const fm = [
@@ -113,6 +152,7 @@ export function renderIssue(issue: MirrorIssue, comments: JiraCommentEntry[]): s
     'links:',
     `  blocks: ${list(links.blocks)}`,
     `  blocked_by: ${list(links.blocked_by)}`,
+    `  link_seen: ${JSON.stringify(linkSeenOf(links.blocked_by, prior, ctx, f.created))}`,
     `  relates: ${list(links.relates)}`,
     '---',
     '',
@@ -216,9 +256,10 @@ export async function runMirror(opts: MirrorOptions, req: Req): Promise<MirrorRe
     const embedded = c?.comments ?? [];
     const comments =
       (c?.total ?? 0) === 0 ? [] : embedded.length >= (c?.total ?? 0) ? embedded : await fetchAllComments(issue.key, req);
-    const md = renderIssue(issue, comments);
     const path = join(root, `${issue.key}.md`);
-    if (existsSync(path) && readFileSync(path, 'utf8') === md) res.unchanged++;
+    const old = existsSync(path) ? readFileSync(path, 'utf8') : null;
+    const md = renderIssue(issue, comments, old === null ? null : readPriorLinks(old), { now: startedAt, lastSync });
+    if (old === md) res.unchanged++;
     else {
       writeFileAtomic(path, md);
       res.written++;
