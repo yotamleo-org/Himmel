@@ -18,8 +18,7 @@
 #                                                    names only (migrate-env.sh, after a keyring move)
 #   config-audit.sh restore <id> [--script NAME]     put a backup's set back (audited, backed up)
 #   config-audit.sh watch                            alert on a deleted, truncated or key-losing file, once a
-#                                                    re-read 2 s later agrees on the same loss (a read during
-#                                                    a writer's replace alerts nothing);
+#                                                    re-read agrees on the same loss;
 #                                                    on a healthy read keep a value backup of the config files;
 #                                                    a key whose value now sits under a new name is a rename:
 #                                                    one information line on stderr, no alert
