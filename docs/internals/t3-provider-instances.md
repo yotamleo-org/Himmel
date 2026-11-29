@@ -110,7 +110,8 @@ beside `.t3.instance_allowlist`:
 ## Limits readout: exemption
 
 T3 shows "Could not read limits." for every `claudeAgent_<profile>` instance. The
-exemption: himmel turns the readout off for these instances and keeps the feature.
+exemption is pending: himmel will turn the readout off for these instances and keep the
+feature, once T3 has the switch (below). Until then the readout stays as it is.
 
 - **Cause (read from the T3 source; the probe was not re-run):** T3 reads a Claude
   instance's limits with one `claude` process per instance (`ClaudeProvider.ts`,
