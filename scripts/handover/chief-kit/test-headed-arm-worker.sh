@@ -3258,7 +3258,7 @@ check "54b an empty reason: exit 2" "$rc" "2"
 rc=0; out="$(MT_ENV='' mt_dry "$mt_hooks_doc")" || rc=$?
 check "54b a shell without the chief marker: exit 2" "$rc" "2"
 contains "54b ... saying only the chief launches it" "$out" "chief"
-rc=0; out="$(MT_ENV='HIMMEL_CONSOLE=1 HIMMEL_CONSOLE_LEG=1' mt_dry "$mt_hooks_doc")" || rc=$?
+rc=0; out="$(MT_ENV='HIMMEL_CONSOLE=1 HIMMEL_CONSOLE_LEG=1' MT_SCRIPT="$LAUNCH_TREE/scripts/handover/chief-kit/headed-arm-worker.sh" mt_dry "$mt_hooks_doc")" || rc=$?
 check "54b a worker's shell (worker marker set): exit 2" "$rc" "2"
 rc=0; out="$(mt_dry "$mt_hooks_doc" --headless)" || rc=$?
 check "54b --headless: exit 2" "$rc" "2"
