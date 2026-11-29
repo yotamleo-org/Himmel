@@ -1729,11 +1729,14 @@ assert_not_has "SC15d spaced path -> no call falls back to user scope" \
 # No git binary is on HBIN; hook detection exercises its documented fallback.
 u_suite_setup
 
-for _ug in "$TMP" "$(dirname "$TMP")"; do
+UG_OUT=$(mktemp -d "$(dirname "$TMP")/ug.XXXXXX") || exit 1
+ln -s "$UG_OUT" "$TMP/ug-link"
+for _ug in "$TMP" "$UG_OUT" "$TMP/ug-link"; do
     out=$( (u_suite_setup "$_ug") 2>&1 ); rc=$?
     assert_rc "UG u_suite_setup refuses a U_HOME that is not under the suite temp dir ($_ug)" 1 "$rc"
     assert_has "UG the refusal names the containment rule ($_ug)" "FAIL U_HOME is not a strict descendant" "$out"
 done
+rm -rf "$UG_OUT"
 out=$( (u_suite_setup "$TMP/u-home-control") 2>&1 ); rc=$?
 assert_rc "UG u_suite_setup accepts a U_HOME under the suite temp dir" 0 "$rc"
 
