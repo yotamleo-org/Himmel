@@ -3,17 +3,6 @@
 #
 # test-check-skillspector-source.sh — tests for scripts/lint/check-skillspector-source.sh.
 #
-# Cases (each fixture is a throwaway git repo; the lint reads tracked files):
-#   1. clean tree                                          -> exit 0
-#   2. PyPI install line (pip install <name>)              -> exit 1
-#   3. PyPI pin (<name>==<version>)                        -> exit 1
-#   4. PyPI project URL                                    -> exit 1
-#   5. mixed-case PyPI install line                        -> exit 1
-#   6. uv tool install of the bare name (resolves to PyPI) -> exit 1
-#   7. GitHub form, uv tool install from git at a rev      -> exit 0
-#   8. the lint's own fixture file is exempt               -> exit 0
-#   9. the real tree passes
-#
 # Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
 set -uo pipefail

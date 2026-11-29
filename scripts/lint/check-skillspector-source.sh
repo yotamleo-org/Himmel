@@ -8,17 +8,6 @@
 # at a pinned tag or commit:
 #   uv tool install git+https://github.com/NVIDIA/skillspector.git@<rev>
 #
-# Refused (case-insensitive): `pip install skillspector` (also `pip3`, `uv pip`,
-# `uv tool`, flags before the name, a quoted name), a version pin of the name
-# (`==`, `>=`, `<=`, `~=`, `!=`), `pypi.org/project/skillspector`. A longer name
-# that merely starts or ends with it is not a hit. The lint refuses the PyPI
-# name only; it does not check a git URL or rev, and the `uv tool install
-# git+...` form above is the one install form it never matches (a pip install
-# command naming `skillspector @ git+...` is refused: write the uv form; a
-# standalone direct reference in a requirements file matches no pattern). This
-# script and its test carry those strings as fixtures and are the only exempt
-# files.
-#
 # Usage: check-skillspector-source.sh [repo-root]   (default: this checkout)
 # Exit: 0 clean · 1 findings (path:line:match) · 2 cannot evaluate
 
