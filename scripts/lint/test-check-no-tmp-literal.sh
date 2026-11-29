@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
-#
-# Exit: 0 all passed, 1 any failed.
 
 # shellcheck disable=SC2016
 set -uo pipefail

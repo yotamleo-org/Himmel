@@ -1,4 +1,3 @@
-# Added lines that may name a literal /tmp, /var/tmp or /dev/shm path.
 # Rows: file-regex <TAB> line-regex (empty = every line of the file) <TAB> reason. `#` starts a comment line.
 ^scripts/lib/test-run-guard$		the guard that refuses a test writing to those paths names them
 ^scripts/lib/himmel-tmp\.sh$		the helper that keeps scratch off those paths names them
