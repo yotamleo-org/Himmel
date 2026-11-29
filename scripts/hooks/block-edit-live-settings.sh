@@ -3654,6 +3654,9 @@ _say_operand() {
         esac
         i=$((i + 1))
     done
+    if [ "$i" -ge "$n" ] && [ -n "${tree_dest:-}" ]; then
+        printf 'matched operand: %s\n' "${tree_dest:0:160}" >&2
+    fi
     if [ "$had_noglob" = 1 ]; then set -f; else set +f; fi
     return 0
 }
@@ -5105,7 +5108,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         sd=$symlink_dest
         symlink_dest=0
         _check_one_operand "${_EH%/}/.claude/settings.json"
-        [ "$symlink_dest" = 0 ] || variant_dest=1
+        [ "$symlink_dest" = 0 ] || { variant_dest=1; tree_dest=$d; }
         symlink_dest=$sd
     }
     _check_tree_copy() {
