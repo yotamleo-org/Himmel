@@ -589,7 +589,7 @@ _cfp_effort_lookup() {
         const bySlug = ships.find(s => live(s) && r.slug && eq(s.slug, r.slug));
         if (bySlug) return bySlug;
         const byModel = ships.filter(s => live(s) && r.model && eq(s.model, r.model));
-        return byModel.length === 1 ? byModel[0] : null;
+        return new Set(byModel.map(s => levels.includes(s.effort) ? s.effort : null)).size === 1 ? byModel[0] : null;
       };
       const effective = (r) => {
         if (levels.includes(r.effort)) return r.effort;
