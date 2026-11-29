@@ -318,6 +318,14 @@ guard counts as wired on a lane when any hook entry or tool arm of that lane nam
 it in code (a comment does not count); the check does not tell which tool arms
 carry it. The other rows are read by people.
 
+The check also asserts the marker side of the peer-taint gate as a pair per lane:
+a lane that wires `peer-taint-gate.sh` must run `peer-taint-mark.sh`,
+`phi-read-mark.sh` and `detect-token-in-output.sh` on PostToolUse, or the gate
+can never trip. On Antigravity the PostToolUse entries of `.agents/hooks.json`
+must match every tool (`*`) and the adapter's `run_post_markers` must name the
+three; the payload carries no output, so the adapter reads the result from the
+transcript record of that step and assumes a peer taint when it cannot.
+
 <!-- BEGIN cli-lane-parity -->
 
 | capability | claude | codex | antigravity |

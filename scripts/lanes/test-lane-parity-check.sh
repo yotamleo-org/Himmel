@@ -16,6 +16,7 @@ WIRING="
 marketplace/plugins/himmel-ops/hooks/hooks.json
 .codex/hooks.json
 scripts/hooks/antigravity-hook-adapter.sh
+.agents/hooks.json
 docs/internals/lane-parity.md
 "
 
@@ -99,6 +100,33 @@ if [ "$rc" -eq 1 ] && grep -q 'codex wiring does not carry' <<< "$out"; then
     pass "(i) an empty codex inventory reaches the table comparison"
 else
     fail "(i) rc=$rc out=$out"
+fi
+
+r="$(fresh_root j)"
+jq '(.[] | .PostToolUse[] | .matcher) = "run_command"' "$r/.agents/hooks.json" > "$r/x" && mv "$r/x" "$r/.agents/hooks.json"
+out="$(run "$r")"; rc=$?
+if [ "$rc" -eq 1 ] && grep -q 'antigravity' <<< "$out" && grep -q 'peer-taint-mark.sh' <<< "$out"; then
+    pass "(j) an antigravity PostToolUse matcher narrower than * fails on the marker pair"
+else
+    fail "(j) rc=$rc out=$out"
+fi
+
+r="$(fresh_root k)"
+grep -v 'phi-read-mark\.sh' "$r/scripts/hooks/antigravity-hook-adapter.sh" > "$r/x" && mv "$r/x" "$r/scripts/hooks/antigravity-hook-adapter.sh"
+out="$(run "$r")"; rc=$?
+if [ "$rc" -eq 1 ] && grep -q 'antigravity' <<< "$out" && grep -q 'phi-read-mark.sh' <<< "$out"; then
+    pass "(k) an adapter that never runs the patient-data marker fails on the marker pair"
+else
+    fail "(k) rc=$rc out=$out"
+fi
+
+r="$(fresh_root l)"
+jq '.hooks.PostToolUse |= map(select(([.hooks[].command] | join(" ") | contains("peer-taint-mark.sh")) | not))' "$r/.codex/hooks.json" > "$r/x" && mv "$r/x" "$r/.codex/hooks.json"
+out="$(run "$r")"; rc=$?
+if [ "$rc" -eq 1 ] && grep -q 'codex' <<< "$out" && grep -q 'peer-taint-mark.sh' <<< "$out"; then
+    pass "(l) a codex lane with the gate and no peer marker fails on the marker pair"
+else
+    fail "(l) rc=$rc out=$out"
 fi
 
 if [ "$fails" -eq 0 ]; then echo "test-lane-parity-check: all pass"; exit 0; fi

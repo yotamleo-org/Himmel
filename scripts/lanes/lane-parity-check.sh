@@ -25,7 +25,8 @@ command -v jq >/dev/null 2>&1 || { echo "lane-parity-check: jq not on PATH" >&2;
 CLAUDE_SRC=("$ROOT/.claude/settings.json" "$ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json")
 CODEX_SRC="$ROOT/.codex/hooks.json"
 ADAPTER="$ROOT/scripts/hooks/antigravity-hook-adapter.sh"
-for f in "${CLAUDE_SRC[@]}" "$CODEX_SRC" "$ADAPTER" "$DOC"; do
+AGY_HOOKS="$ROOT/.agents/hooks.json"
+for f in "${CLAUDE_SRC[@]}" "$CODEX_SRC" "$ADAPTER" "$AGY_HOOKS" "$DOC"; do
     [ -f "$f" ] || { echo "lane-parity-check: missing input: $f" >&2; exit 2; }
 done
 
@@ -52,6 +53,18 @@ printf '%s\n' "$codex_cmds" | sed 's/.*--sandbox//' | tr '+' '\n' | names_of > "
 sed -n '/^build_claude_payload() {/,$p' "$ADAPTER" | sed -e 's/^[[:space:]]*#.*//' -e 's/[[:space:]]#.*//' | names_of > "$T/antigravity.txt"
 
 cat "$T/claude.txt" "$T/codex.txt" "$T/antigravity.txt" | sort -u > "$T/all.txt"
+
+: > "$T/claude.post.raw"
+for f in "${CLAUDE_SRC[@]}"; do
+    jq -r '.hooks.PostToolUse[]?.hooks[]?.command // empty' "$f" >> "$T/claude.post.raw" || { echo "lane-parity-check: unreadable json: $f" >&2; exit 2; }
+done
+names_of < "$T/claude.post.raw" > "$T/claude.post.txt"
+jq -r '.hooks.PostToolUse[]?.hooks[]?.command // empty' "$CODEX_SRC" | sed 's/.*--sandbox//' | tr '+' '\n' | names_of > "$T/codex.post.txt"
+if jq -e '[.[]?.PostToolUse[]?.matcher] | length > 0 and all(. == "*")' "$AGY_HOOKS" >/dev/null 2>&1; then
+    sed -n '/^run_post_markers() {/,/^}/p' "$ADAPTER" | sed -e 's/^[[:space:]]*#.*//' -e 's/[[:space:]]#.*//' | names_of > "$T/antigravity.post.txt"
+else
+    : > "$T/antigravity.post.txt"
+fi
 
 if ! grep -q '<!-- BEGIN cli-lane-parity -->' "$DOC" || ! grep -q '<!-- END cli-lane-parity -->' "$DOC"; then
     echo "lane-parity-check: anchor <!-- BEGIN/END cli-lane-parity --> missing in $DOC" >&2
@@ -138,6 +151,13 @@ sort -u "$T/rowed.txt" > "$T/rowed.sorted"
 while IFS= read -r h; do
     grep -qxF "$h" "$T/rowed.sorted" || bad "guard:$h is wired on a lane and has no row in the table"
 done < "$T/all.txt"
+
+for lane in $LANES; do
+    grep -qxF peer-taint-gate.sh "$T/$lane.txt" || continue
+    for m in peer-taint-mark.sh phi-read-mark.sh detect-token-in-output.sh; do
+        grep -qxF "$m" "$T/$lane.post.txt" || bad "marker pair [$lane]: peer-taint-gate.sh is wired but $m does not run on every PostToolUse, so the session is never marked"
+    done
+done
 
 if [ "$FAIL" -eq 0 ]; then
     echo "lane-parity-check: PASS ($ROWS rows, $GUARDS guard rows)"
