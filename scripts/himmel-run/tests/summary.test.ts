@@ -17,7 +17,7 @@ describe('extractSummary', () => {
       stdout: 'Created ACME-105\nextra noise',
       stderr: '',
       exitCode: 0,
-      summaryRegex: '^Created (HIMMEL-\\d+)',
+      summaryRegex: '^Created (ACME-\\d+)',
     });
     expect(s).toBe('ACME-105');
   });
