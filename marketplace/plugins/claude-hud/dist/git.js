@@ -1,6 +1,149 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
 import { createDebug } from './debug.js';
 import { GitTimeoutError, runGit } from './git-runner.js';
 const debug = createDebug('git');
+const REFRESH_MS = 5000;
+const CACHE_VERSION = 1;
+const CACHE_PREFIX = 'claude-hud-git-';
+const CACHE_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+function locateGit(cwd) {
+    let dir = path.resolve(cwd);
+    for (;;) {
+        const dotGit = path.join(dir, '.git');
+        let entry = null;
+        try {
+            entry = statSync(dotGit);
+        }
+        catch {
+        }
+        if (entry?.isDirectory())
+            return { root: dir, gitDir: dotGit, commonDir: dotGit };
+        if (entry?.isFile()) {
+            const target = /^gitdir: (.+)$/m.exec(readFileSync(dotGit, 'utf8'))?.[1];
+            if (!target)
+                return null;
+            const gitDir = path.resolve(dir, target.trim());
+            let commonDir = gitDir;
+            try {
+                commonDir = path.resolve(gitDir, readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim());
+            }
+            catch {
+            }
+            return { root: dir, gitDir, commonDir };
+        }
+        const parent = path.dirname(dir);
+        if (parent === dir)
+            return null;
+        dir = parent;
+    }
+}
+function fileStamp(file) {
+    try {
+        const { mtimeNs, size } = statSync(file, { bigint: true });
+        return `${mtimeNs}:${size}`;
+    }
+    catch {
+        return 'none';
+    }
+}
+function stateKey(location, lineDiffs) {
+    const head = readFileSync(path.join(location.gitDir, 'HEAD'), 'utf8').trim();
+    const ref = /^ref: (.+)$/.exec(head)?.[1];
+    let commit = '';
+    if (ref) {
+        for (const dir of [location.commonDir, location.gitDir]) {
+            try {
+                commit = readFileSync(path.join(dir, ref), 'utf8').trim();
+                break;
+            }
+            catch {
+            }
+        }
+    }
+    return [CACHE_VERSION, lineDiffs ? 'diffs' : 'plain', head, commit, fileStamp(path.join(location.gitDir, 'index')), fileStamp(path.join(location.commonDir, 'packed-refs'))].join('\n');
+}
+function isCachedStatus(value) {
+    if (typeof value !== 'object' || value === null)
+        return false;
+    const status = value;
+    const stats = status.fileStats;
+    return typeof status.branch === 'string'
+        && typeof status.isDirty === 'boolean'
+        && typeof status.ahead === 'number'
+        && typeof status.behind === 'number'
+        && (stats === undefined || (typeof stats === 'object' && stats !== null && Array.isArray(stats.trackedFiles)))
+        && (status.lineDiff === undefined || (typeof status.lineDiff === 'object' && status.lineDiff !== null));
+}
+function cacheDirectory() {
+    const base = process.env.XDG_CACHE_HOME;
+    return path.join(base && path.isAbsolute(base) ? base : path.join(homedir(), '.cache'), 'himmel');
+}
+function pruneCache(dir) {
+    for (const name of readdirSync(dir)) {
+        if (!name.startsWith(CACHE_PREFIX))
+            continue;
+        try {
+            const file = path.join(dir, name);
+            if (Date.now() - statSync(file).mtimeMs > CACHE_KEEP_MS)
+                unlinkSync(file);
+        }
+        catch {
+        }
+    }
+}
+function openStatusCache(cwd, options) {
+    const refreshMs = options.refreshMs ?? REFRESH_MS;
+    if (refreshMs <= 0 || process.env.GIT_DIR || process.env.GIT_WORK_TREE || process.env.GIT_INDEX_FILE)
+        return null;
+    let file;
+    let key;
+    try {
+        const location = locateGit(cwd);
+        if (!location)
+            return null;
+        key = stateKey(location, options.lineDiffs === true);
+        file = path.join(cacheDirectory(), `${CACHE_PREFIX}${createHash('sha256').update(location.root).digest('hex').slice(0, 32)}.json`);
+    }
+    catch (err) {
+        debug('git status cache unavailable:', err instanceof Error ? err.message : err);
+        return null;
+    }
+    return {
+        read() {
+            try {
+                const entry = JSON.parse(readFileSync(file, 'utf8'));
+                const age = Date.now() - entry.at;
+                return entry.v === CACHE_VERSION && entry.key === key && age >= 0 && age < refreshMs && isCachedStatus(entry.status)
+                    ? entry.status
+                    : null;
+            }
+            catch {
+                return null;
+            }
+        },
+        write(status) {
+            const { branchUrl: _branchUrl, ...cached } = status;
+            const temp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+            try {
+                mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+                writeFileSync(temp, JSON.stringify({ v: CACHE_VERSION, key, at: Date.now(), status: cached }), { mode: 0o600 });
+                renameSync(temp, file);
+                pruneCache(path.dirname(file));
+            }
+            catch (err) {
+                debug('git status cache write failed:', err instanceof Error ? err.message : err);
+                try {
+                    rmSync(temp, { force: true });
+                }
+                catch {
+                }
+            }
+        },
+    };
+}
 const QUIET = ['-c', 'core.quotePath=false', '--no-optional-locks'];
 /**
  * A repository's own config is as untrusted as its files, and git runs commands it names:
@@ -37,6 +180,15 @@ async function untrustedConfigOverrides(cwd) {
 export async function getGitStatus(cwd, options = {}) {
     if (!cwd)
         return null;
+    const cache = openStatusCache(cwd, options);
+    const hit = cache?.read();
+    if (hit) {
+        const { branch, isDirty, ahead, behind, ...rest } = hit;
+        return { branch, isDirty, ahead, behind, branchUrl: githubRefUrl(options.repo, branch), ...rest };
+    }
+    return queryGitStatus(cwd, options, cache?.write);
+}
+async function queryGitStatus(cwd, options, store) {
     const safe = [...QUIET, ...await untrustedConfigOverrides(cwd)];
     let output;
     try {
@@ -57,9 +209,12 @@ export async function getGitStatus(cwd, options = {}) {
         behind: parsed.behind,
         branchUrl: githubRefUrl(options.repo, branch),
     };
-    if (!parsed.dirty)
+    if (!parsed.dirty) {
+        store?.(status);
         return status;
+    }
     status.fileStats = parsed.fileStats;
+    let complete = true;
     if (options.lineDiffs) {
         try {
             // diff-index, not diff: porcelain diff refreshes stale stat data into .git/index whatever
@@ -79,8 +234,11 @@ export async function getGitStatus(cwd, options = {}) {
         }
         catch (err) {
             debug('git diff-index --numstat failed:', err instanceof Error ? err.message : err);
+            complete = false;
         }
     }
+    if (complete)
+        store?.(status);
     return status;
 }
 // A status that timed out in a large repo still leaves the branch worth showing.

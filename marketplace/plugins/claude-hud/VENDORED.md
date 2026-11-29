@@ -16,7 +16,7 @@ fork_repo:            https://github.com/yotamleo/claude-hud   # public fork (HI
 upstream_repo:        https://github.com/jarrodwatts/claude-hud
 pinned_commit:        83e98cf0806d137ea94133ea4945821ede9ee420  # v0.14.1, 6 commits past cf95a32 (HIMMEL-8388)
 pinned_upstream_tree: e5d6f038055d8a3fe05bbdc2ac3c3a4de0321907  # git tree of pinned_commit (provenance)
-vendored_tree_hash:   2480cf735aa7441909c441696c57b30683664cc6cf56959b5da0f1dc7c510503  # sha256 over VENDORED.manifest
+vendored_tree_hash:   1fc23dc4fdb5f2627e1787f1e19cb4dd97f9e8d1b67e4f4223d8c538bb3961e7  # sha256 over VENDORED.manifest
 vendored_at:          2026-10-31
 ```
 
@@ -63,6 +63,14 @@ protected: editing it without bumping the pin trips the guard.
 > makes the drift guard protect *more* upstream files, not fewer.
 
 ## Fork delta
+
+- **Per-worktree `git status` cache (HIMMEL-11821):** `getGitStatus` in `src/git.ts` (built
+  to `dist/git.js`) keeps the whole parsed status (branch, ahead/behind, file counts, line
+  diffs) in `${XDG_CACHE_HOME:-~/.cache}/himmel/claude-hud-git-<hash of worktree path>.json`,
+  keyed on the `HEAD` file, the commit it names, the index's mtime and size, and
+  `packed-refs`, and dropped after 5 s (`refreshMs`, for untracked files and unstaged edits).
+  A hit starts no git program; any unreadable or corrupt file runs git as before. Tests:
+  `tests/git-cache.test.js`.
 
 - **Display config (HIMMEL-6136):** `config/himmel-config.json` sets
   `display.showEffortLevel: true` and `display.contextValue: "both"` so the
