@@ -504,6 +504,13 @@ if grep -Eq '^supersedes:' "$EVIDENCE"; then
     echo "write-verdict: the evidence carries a supersedes: line; pass --supersedes <qid>/<name>:<sha256> and the writer checks and records it" >&2
     exit 2
 fi
+if [ "$ANSWER" = GO ]; then
+    misplaced=$(tr -d '\r' < "$EVIDENCE" | awk '/^## / { past = 1; next } past && /^(- )?[^[:space:]]+@[^[:space:]]+ follow-up:[^[:space:]]+ attest:/ { print; exit }')
+    if [ -n "$misplaced" ]; then
+        echo "write-verdict: the carry line '$misplaced' sits after the ## Verdict block ends; put it among the first lines of the evidence, above any line that starts with '## '" >&2
+        exit 2
+    fi
+fi
 # every bullet under a Non-blocking / Follow-ups / Residuals heading names a
 # HIMMEL-<n> ticket or carries `no-ticket: <reason>`; an unticketed residual is
 # refused so it cannot live only as verdict prose.

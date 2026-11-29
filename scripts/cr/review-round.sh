@@ -3219,6 +3219,27 @@ function earlierPolishRefusal(row, effective) {
 }
 '
 
+_cr_fields_decision() {
+    local _rec _n
+    for _n in action id row_head row_branch row_artifact row_perspective row_verdict row_polish; do
+        printf -v "F_$_n" '%s' ''
+    done
+    while IFS= read -r -d '' _rec; do
+        printf -v "F_${_rec%%=*}" '%s' "${_rec#*=}"
+    done < <(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j;try{j=JSON.parse(s)}catch(e){return}
+const w=v=>{if(typeof v!=="string")throw new TypeError("not a string");return v};
+const f={
+action:()=>w(j.action),
+id:()=>w(j.id),
+row_head:()=>w(j.head),
+row_branch:()=>w(j.branch),
+row_artifact:()=>w(j.artifact),
+row_perspective:()=>w(j.perspective),
+row_verdict:()=>w(j.verdict),
+row_polish:()=>j.earlierPolish?" [earlier polish]":""};
+for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null)
+}
+
 if [ "$verb" = "promote" ]; then
     if ! full_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || [ -z "$full_head" ]; then
         echo "review-round: --head $head_sha does not resolve to a commit" >&2
@@ -3339,15 +3360,17 @@ process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "
     fi
     head8="$(printf '%s' "$full_head" | cut -c1-8)"
     promoted=0 still_open=0 skip_terminal=0 warn_count=0 blank_skipped=0 write_fail=0
+    # shellcheck disable=SC2154
     while IFS= read -r decision || [ -n "$decision" ]; do
         [ -n "$decision" ] || continue
-        action="$(printf '%s' "$decision" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).action))' 2>/dev/null)" || action=""
-        id="$(printf '%s' "$decision" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).id))' 2>/dev/null)" || id=""
-        row_head="$(printf '%s' "$decision" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).head))' 2>/dev/null)" || row_head=""
-        row_branch="$(printf '%s' "$decision" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).branch))' 2>/dev/null)" || row_branch=""
-        row_artifact="$(printf '%s' "$decision" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).artifact))' 2>/dev/null)" || row_artifact=""
-        row_perspective="$(printf '%s' "$decision" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).perspective))' 2>/dev/null)" || row_perspective=""
-        row_verdict="$(printf '%s' "$decision" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).verdict))' 2>/dev/null)" || row_verdict=""
+        _cr_fields_decision <<<"$decision" || { write_fail=1; break; }
+        action=$F_action
+        id=$F_id
+        row_head=$F_row_head
+        row_branch=$F_row_branch
+        row_artifact=$F_row_artifact
+        row_perspective=$F_row_perspective
+        row_verdict=$F_row_verdict
         if [ "$action" = "skip-blank-head" ] && [ -n "$id" ]; then
             echo "skip-blank-head ${id} (blank head; the row at a real head decides)"
             blank_skipped=$((blank_skipped + 1))
@@ -3381,7 +3404,7 @@ process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "
                 still_open=$((still_open + 1))
                 ;;
             still-open-unadjudicated)
-                row_polish="$(printf '%s' "$decision" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{if(JSON.parse(s).earlierPolish) process.stdout.write(" [earlier polish]")})')" || row_polish=""
+                row_polish=$F_row_polish
                 echo "still-open ${id}@${row_head8} (unadjudicated)$row_polish"
                 still_open=$((still_open + 1))
                 ;;
@@ -3895,6 +3918,31 @@ if [ "$auto_defer" -eq 1 ] && [ "$early_close" -eq 1 ]; then
     auto_defer=0
 fi
 
+_cr_fields_pending() {
+    local _rec _n
+    for _n in finding_id artifact perspective fu_class finding_reason finding_noted finding_head fu_why finding_class finding_text; do
+        printf -v "F_$_n" '%s' ''
+        printf -v "F_${_n}_seen" '%s' ''
+    done
+    while IFS= read -r -d '' _rec; do
+        printf -v "F_${_rec%%=*}" '%s' "${_rec#*=}"
+        printf -v "F_${_rec%%=*}_seen" '%s' 1
+    done < <(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j;try{j=JSON.parse(s)}catch(e){return}
+const w=v=>{if(typeof v!=="string")throw new TypeError("not a string");return v};
+const f={
+finding_id:()=>w(j.id),
+artifact:()=>w(j.artifact),
+perspective:()=>w(j.perspective),
+fu_class:()=>w(j.fu_class),
+finding_reason:()=>w(j.reason||""),
+finding_noted:()=>w(j.noted?"1":"0"),
+finding_head:()=>w(j.head),
+fu_why:()=>w(j.fu_why||""),
+finding_class:()=>w(j.class),
+finding_text:()=>w(j.text||"")};
+for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null)
+}
+
 ids_tmp="$(mktemp -t cr-round-ids.XXXXXX)" || exit 5
 verdicts_tmp="$(mktemp -t cr-round-verdicts.XXXXXX)" || { rm -f "$ids_tmp"; exit 5; }
 if ! printf '%s' "$analysis" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const finding of JSON.parse(s).pending) process.stdout.write(JSON.stringify(finding)+"\n")})' > "$ids_tmp" \
@@ -3904,26 +3952,28 @@ if ! printf '%s' "$analysis" | node -e 'let s="";process.stdin.on("data",d=>s+=d
     exit 5
 fi
 amend_rc=0
+# shellcheck disable=SC2154
 while IFS= read -r finding_identity || [ -n "$finding_identity" ]; do
     [ -n "$finding_identity" ] || continue
-    finding_id="$(printf '%s' "$finding_identity" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).id))' 2>/dev/null)" || finding_id=""
-    artifact="$(printf '%s' "$finding_identity" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).artifact))' 2>/dev/null)" || artifact=""
-    perspective="$(printf '%s' "$finding_identity" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).perspective))' 2>/dev/null)" || perspective=""
-    fu_class="$(printf '%s' "$finding_identity" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).fu_class))' 2>/dev/null)" || fu_class=""
+    _cr_fields_pending <<<"$finding_identity" || { amend_rc=5; break; }
+    finding_id=$F_finding_id
+    artifact=$F_artifact
+    perspective=$F_perspective
+    fu_class=$F_fu_class
     # A finding may carry its own deferral reason (a pre-existing Important);
     # the rest take the round's.
-    finding_reason="$(printf '%s' "$finding_identity" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).reason||""))' 2>/dev/null)" || finding_reason=""   # swallow-ok: an empty reason takes the round's reason
+    finding_reason=$F_finding_reason
     if [ -z "$finding_id" ] || [ -z "$artifact" ] || [ -z "$perspective" ] || [ -z "$fu_class" ]; then
         amend_rc=5
         break
     fi
-    finding_noted="$(printf '%s' "$finding_identity" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).noted?"1":"0"))')" || finding_noted=""
+    finding_noted=$F_finding_noted
     if [ "$finding_noted" != 0 ] && [ "$finding_noted" != 1 ]; then
         amend_rc=5
         break
     fi
     if [ "$finding_noted" = 1 ]; then
-        finding_head="$(printf '%s' "$finding_identity" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).head))')" || { amend_rc=5; break; }
+        finding_head=$F_finding_head; [ -n "$F_finding_head_seen" ] || { amend_rc=5; break; }
         finding_note_reason="$note_reason"
         [ "$finding_head" = "$full_head" ] || finding_note_reason="$earlier_note_reason"
         if ! bash "$SCRIPT_DIR/ledger-append.sh" amend \
@@ -3940,7 +3990,7 @@ while IFS= read -r finding_identity || [ -n "$finding_identity" ]; do
     fu_why=""
     fu_why_args=()
     if [ "$fu_class" = "hardening" ]; then
-        fu_why="$(printf '%s' "$finding_identity" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).fu_why||""))')" || fu_why=""
+        fu_why=$F_fu_why
         case "$fu_why" in
             unseen-failure|no-check|vacuous-check|no-recovery|silent-rot) ;;
             *) fu_why="$fu_why_arg" ;;
@@ -3956,11 +4006,13 @@ while IFS= read -r finding_identity || [ -n "$finding_identity" ]; do
         esac
     fi
     if [ "$auto_defer" -eq 1 ]; then
-        if ! finding_class="$(printf '%s' "$finding_identity" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).class))')"; then
+        finding_class=$F_finding_class
+        finding_text=$F_finding_text
+        if [ -z "$F_finding_class_seen" ]; then
             amend_rc=5
             break
         fi
-        if ! finding_text="$(printf '%s' "$finding_identity" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).text||""))')"; then
+        if [ -z "$F_finding_text_seen" ]; then
             amend_rc=5
             break
         fi
