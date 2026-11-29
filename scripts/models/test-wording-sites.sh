@@ -34,31 +34,36 @@ ok
 dupes=$(jq -r '[.sites[].id, .data_sources[].id] | group_by(.) | map(select(length > 1) | .[0]) | .[]' "$INV")
 if [ -n "$dupes" ]; then bad "duplicate ids: $dupes"; else ok; fi
 
-ds_ids=$(jq -r '.data_sources[].id' "$INV")
-while IFS=$'\t' read -r id path; do
-  if [ -n "$path" ] && [ -f "$ROOT/$path" ]; then ok; else bad "data source $id: '$path' is not a file"; fi
-done < <(jq -r '.data_sources[] | [.id, (.path // "")] | @tsv' "$INV")
+STR='def s: if type == "string" and test("\\S") then . else "" end;'
+ds_ids=$(jq -r "$STR"' .data_sources[].id | s' "$INV")
+nds=$(jq '.data_sources | length' "$INV")
+j=0
+while [ "$j" -lt "$nds" ]; do
+  id=$(jq -r "$STR .data_sources[$j].id | s" "$INV")
+  path=$(jq -r "$STR .data_sources[$j].path | s" "$INV")
+  j=$((j + 1))
+  if [ -n "$id" ] && [ -n "$path" ] && [ -f "$ROOT/$path" ]; then ok; else bad "data source #$j ($id): '$path' is not a file"; fi
+done
 
 n=$(jq '.sites | length' "$INV")
 i=0
 while [ "$i" -lt "$n" ]; do
   row=$(jq -c ".sites[$i]" "$INV")
-  id=$(printf '%s' "$row" | jq -r '.id // ""')
-  file=$(printf '%s' "$row" | jq -r '.file // ""')
-  anchor=$(printf '%s' "$row" | jq -r '.anchor // ""')
-  kind=$(printf '%s' "$row" | jq -r '.kind // ""')
+  id=$(printf '%s' "$row" | jq -r "$STR .id | s")
+  file=$(printf '%s' "$row" | jq -r "$STR .file | s")
+  anchor=$(printf '%s' "$row" | jq -r "$STR .anchor | s")
+  multiline=$(printf '%s' "$row" | jq -r '.anchor | type == "string" and contains("\n")')
+  kind=$(printf '%s' "$row" | jq -r "$STR .kind | s")
   fams=$(printf '%s' "$row" | jq -r '.families | if type == "array" and length > 0 and all(.[]; IN("haiku", "sonnet", "opus", "fable", "gpt", "gemini")) then "ok" else "bad" end')
-  claim=$(printf '%s' "$row" | jq -r '.claim // ""')
-  src=$(printf '%s' "$row" | jq -r '.source // ""')
-  restates=$(printf '%s' "$row" | jq -r '.restates // ""')
+  claim=$(printf '%s' "$row" | jq -r "$STR .claim | s")
+  src=$(printf '%s' "$row" | jq -r "$STR .source | s")
+  restates=$(printf '%s' "$row" | jq -r "$STR (.restates // \"\") | s")
   i=$((i + 1))
   if [ -z "$id" ] || [ -z "$file" ] || [ -z "$anchor" ] || [ -z "$claim" ] || [ -z "$src" ]; then
-    bad "site #$i: id, file, anchor, claim and source are required"
+    bad "site #$i: id, file, anchor, claim and source must be non-blank strings"
     continue
   fi
-  case "$anchor" in
-    *$'\n'*) bad "site $id: anchor spans more than one line"; continue ;;
-  esac
+  if [ "$multiline" != "false" ]; then bad "site $id: anchor spans more than one line"; continue; fi
   case "$kind" in
     prose|code-comment|code) ;;
     *) bad "site $id: kind '$kind' is not prose, code-comment or code"; continue ;;
