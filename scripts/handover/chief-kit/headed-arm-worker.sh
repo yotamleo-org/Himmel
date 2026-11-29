@@ -1283,8 +1283,15 @@ if [ "$RELAY" -eq 0 ] && [ "$CONSULT" -eq 0 ] && [ -f "$DOC" ]; then
     lint_judge=""
     [ "$JUDGE" -eq 1 ] && lint_judge="--judge"
     lint_rc=0
-    prior_art_err="$(bash "$(dirname "$0")/brief-lint.sh" ${lint_core_only:+"$lint_core_only"} ${lint_judge:+"$lint_judge"} "$DOC" 2>&1)" || lint_rc=$?
+    lint_grants=()
+    for _lint_g in $MAINT_GRANTS; do [ "$_lint_g" = "-" ] || lint_grants+=("$_lint_g=1"); done
+    prior_art_err="$(env ${lint_grants[@]+"${lint_grants[@]}"} bash "$(dirname "$0")/brief-lint.sh" ${lint_core_only:+"$lint_core_only"} ${lint_judge:+"$lint_judge"} "$DOC" 2>&1)" || lint_rc=$?
     [ "$lint_rc" -eq 0 ] || _launch_refusal_note brief-lint "$prior_art_err"
+    if [ "$lint_rc" -ne 0 ]; then
+        case "$prior_art_err" in
+            *HIMMEL_HOOK_INTEGRITY_BYPASS_OK*) echo "headed-arm-worker: a brief whose Writes name files the pinned guards run launches on profile maintainer-hooks, with the line \`> **Maintainer:** hook-edit — <reason>\` (scripts/handover/chief-kit/maintainer-actions.tsv)" >&2 ;;
+        esac
+    fi
     if [ "$lint_rc" -eq 3 ] || { [ "$lint_rc" -ne 0 ] && [ "$NO_PRIOR_ART_CHECK" -eq 1 ]; }; then
         echo "headed-arm-worker: refusing launch: $prior_art_err" >&2
         exit 2

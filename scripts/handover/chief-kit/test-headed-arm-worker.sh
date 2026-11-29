@@ -3285,6 +3285,19 @@ awk -F'\t' 'BEGIN { OFS = "\t" } /^#/ { print; next } { $2 = "-"; print }' "$HER
 rc=0; out="$(MT_SCRIPT="$mt_tree/scripts/handover/chief-kit/headed-arm-worker.sh" mt_dry "$mt_hooks_doc")" || rc=$?
 check "54e a list whose grants differ from the profile's settings env: exit 2" "$rc" "2"
 contains "54e ... naming the mismatch" "$out" "settings env"
+mt_repo_root="$(cd "$HERE/../../.." && pwd)"
+mt_hookw_doc="$tmp/mt-hookw.md"
+printf '%s\n' '---' "resume_cwd: $mt_repo_root" 'description: fixture brief' '---' '> **Prior art:** none found (qmd -c jira-himmel "fixture")' '' \
+  '> profile: maintainer-hooks' '> **Maintainer:** hook-edit — fixture hook fix' '> **Writes:** scripts/hooks/block-worker-write-fence.sh' > "$mt_hookw_doc"
+mt_hookw_plain_doc="$tmp/mt-hookw-plain.md"
+printf '%s\n' '---' "resume_cwd: $mt_repo_root" 'description: fixture brief' '---' '> **Prior art:** none found (qmd -c jira-himmel "fixture")' '' \
+  '> profile: worker-impl' '> **Writes:** scripts/hooks/block-worker-write-fence.sh' > "$mt_hookw_plain_doc"
+rc=0; out="$(mt_dry "$mt_hookw_doc")" || rc=$?
+check "54f a hook-editing brief on maintainer-hooks launches from the chief's shell with no bypass in it: exit 0" "$rc" "0"
+contains "54f ... and the launch is the maintainer one" "$out" "maintainer: action=hook-edit"
+rc=0; out="$(mt_dry "$mt_hookw_plain_doc")" || rc=$?
+check "54f control: the same Writes on worker-impl with no grant is refused: exit 2" "$rc" "2"
+contains "54f ... and the refusal names profile maintainer-hooks" "$out" "maintainer-hooks"
 rc=0; out="$(mt_dry "$mt_plain_doc")" || rc=$?
 check "54d a plain worker-impl brief: exit 0" "$rc" "0"
 not_contains "54d ... prints no maintainer line" "$out" "maintainer: action="
