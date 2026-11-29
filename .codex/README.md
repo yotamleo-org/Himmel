@@ -11,7 +11,8 @@ full compat matrix.
   `run-hook.sh --sandbox <script.sh>` found from the git root of the session's
   folder (`sh -c` around `git rev-parse --show-toplevel`, so any shell Codex
   picks can run it), because Codex runs a hook command in the folder the
-  session started in, which can be a subfolder or a linked worktree. When git
+  session started in, which can be a subfolder or a linked worktree (read in
+  the codex-cli 0.172.0 source, `hooks/src/engine/command_runner.rs`). When git
   finds no checkout with the launcher (not a checkout, git missing, a
   `safe.directory` refusal, or `GIT_DIR` set in a subfolder), a PreToolUse entry
   blocks the tool call, a PostToolUse entry hands the reason back to the model,
@@ -41,7 +42,10 @@ full compat matrix.
   `codex-hook-adapter.sh` (below), because Codex blocks a tool call on a JSON
   decision on stdout (`permissionDecision:"deny"`, or the older
   `{"decision":"block"}` the entries' own fallback uses), and codex-cli 0.141.0
-  ignored the exit 2 himmel guardrails block with.
+  ignored the exit 2 himmel guardrails block with (seen live). The codex-cli
+  0.172.0 source blocks a PreToolUse call on exit 2 and lets any code other
+  than 0 or 2 through (`hooks/src/events/pre_tool_use.rs:268-291`, a source read,
+  not run live); the adapter's JSON deny blocks on both.
 - **`codex-hook-adapter.sh`** — the exit-code→JSON-decision bridge. Runs the
   named guardrail with the hook JSON on **stdin** (inherited untouched) and, when
   it exits 2 (block), re-emits the block as Codex's JSON
@@ -75,7 +79,7 @@ Confirmed against a real `codex exec` run: `.codex/hooks.json` parses (no
 `deny_unknown_fields` rejection), the guardrails **fire and block** —
 `block-read-secrets` denies a secret read (`PreToolUse Blocked`), and a benign
 command is allowed. The exit-2→`deny` translation in `codex-hook-adapter.sh` is
-what makes the block land (Codex ignores exit 2). Caveats observed live:
+what makes the block land (codex-cli 0.141.0 ignored exit 2). Caveats observed live:
 - Codex runs hooks **inside the tool sandbox**; a `read-only` sandbox suppresses
   their side effects, so the interactive default (`workspace-write`) or wider is
   needed for them to act.
