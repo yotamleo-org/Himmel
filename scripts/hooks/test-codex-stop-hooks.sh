@@ -154,9 +154,8 @@ fi
 # Gates set EXPLICITLY =0 (see ENV_CLEAN note). CLAUDE_PROJECT_DIR unset -> proves
 # run-hook.sh re-derives the repo root under Codex. cwd = REPO_ROOT (a real dir, so
 # jira-nudge's `[ -d cwd ]` precondition holds before it exits at the gate).
-# Two more explicit gates, both for telegram-session-end: an EMPTY
-# TELEGRAM_GROUP_CHAT_ID is that hook's deliberate-suppression contract
-# and must never fall back to the repo .env, and a per-run
+# Two more explicit gates, both for telegram-session-end:
+# HIMMEL_SESSION_STATUS=0 is that hook's off switch, and a per-run
 # HIMMEL_STOP_QUEUE_DIR keeps the enqueue off the operator's live queue so the
 # worker draining it is this test's own, inheriting that suppression, rather
 # than a long-lived worker from a real session.
@@ -172,7 +171,7 @@ for h in $STOP_HOOKS; do
   # off the real machine -- tests must never touch real data.
   ( cd "$REPO_ROOT" && printf '%s' "$payload" \
       | env "${ENV_CLEAN[@]}" HOME="$TMP_ROOT" HIMMEL_WHERE_ARE_WE=0 HIMMEL_JIRA_NUDGE=0 CLAUDE_END_SESSION_WIKI=0 \
-        HIMMEL_STOP_QUEUE_DIR="$TMP_ROOT/stop-queue" TELEGRAM_GROUP_CHAT_ID= \
+        HIMMEL_STOP_QUEUE_DIR="$TMP_ROOT/stop-queue" HIMMEL_SESSION_STATUS=0 \
         env -u BASH_ENV bash -c "$cmd" >"$out" 2>/dev/null ); rc=$?
   if [ "$rc" -eq 0 ]; then ok "$h smoke ($ev): exit 0 (advisory, never blocks teardown)"; else bad "$h smoke ($ev): exit 0 (got rc=$rc)"; fi
   if ! grep -q 'hookSpecificOutput' "$out" 2>/dev/null; then ok "$h smoke ($ev): no hookSpecificOutput on stdout"; else bad "$h smoke ($ev): stdout leaked hookSpecificOutput ($(cat "$out"))"; fi
