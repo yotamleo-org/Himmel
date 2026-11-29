@@ -261,7 +261,7 @@ esac
 
 echo "== L5: sentinels that cannot be set up abort the run before any suite =="
 mkdir -p "$sb/mkfail" "$sb/scripts5"
-printf '#!/usr/bin/env bash\ncase "$*" in *%s/run.*) exit 1 ;; esac\nexec %q "$@"\n' "$sb/tmproot5" "$(command -v "mktemp")" > "$sb/mkfail/mktemp"
+printf '#!/usr/bin/env bash\ncase "$*" in *%s/run.*) [ -e %q ] || { : > %q; exit 1; } ;; esac\nexec %q "$@"\n' "$sb/tmproot5" "$sb/mkfail.once" "$sb/mkfail.once" "$(command -v "mktemp")" > "$sb/mkfail/mktemp"
 chmod +x "$sb/mkfail/mktemp"
 printf '#!/usr/bin/env bash\n: > %q\nexit 0\n' "$sb/ran5" > "$sb/scripts5/test-ran.sh"
 chmod +x "$sb/scripts5/test-ran.sh"
