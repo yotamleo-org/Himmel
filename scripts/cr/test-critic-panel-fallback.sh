@@ -1051,10 +1051,10 @@ check "24r: gateway refusal: exactly one alert" "$(n_lines "$tmp/alerts24r")" "1
 check_contains "24r: the alert names codex's reason" "$(cat "$tmp/alerts24r")" "codex reason=hermes-gateway-down"
 check_contains "24s: panel avail line keeps the do-not-start words" "$(grep 'panel-availability: codex' "$tmp/err24r")" "reason=hermes-gateway-down: critic-first-pass.sh: hermes gateway down (service_identity_unverified): codex did not run; do not start the unit"
 check_not_contains "24s: the avail line is not the raw-tail line" "$(grep 'panel-availability: codex' "$tmp/err24r")" "raw tail:"
-check "24t: claude-only still refuses hermes-gateway-down (the marker's exhaustion list)" \
-    "$(grep -F 'EXHAUSTION_REASONS = new Set(' "$HERE/clear-review-marker.sh" | grep -c 'hermes-gateway-down')" "0"
-check "24t: claude-only still refuses hermes-gateway-down (the floor review's twin list)" \
-    "$(grep -F 'const EX = new Set(' "$HERE/claude-floor-review.sh" | grep -c 'hermes-gateway-down')" "0"
+check "24t: claude-only still refuses hermes-gateway-down (the marker names no such reason)" \
+    "$(grep -c 'hermes-gateway-down' "$HERE/clear-review-marker.sh")" "0"
+check "24t: claude-only still refuses hermes-gateway-down (the floor review names no such reason)" \
+    "$(grep -c 'hermes-gateway-down' "$HERE/claude-floor-review.sh")" "0"
 check "24t: both exhaustion lists still exist (the pin is not vacuous)" \
     "$(grep -F -e 'EXHAUSTION_REASONS = new Set(' "$HERE/clear-review-marker.sh" | grep -c 'quota-5h')$(grep -F -e 'const EX = new Set(' "$HERE/claude-floor-review.sh" | grep -c 'quota-5h')" "11"
 
