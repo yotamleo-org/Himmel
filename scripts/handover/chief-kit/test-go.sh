@@ -1135,7 +1135,7 @@ rc=0; wv29 defect || rc=$?
 check "D1d: the writer writes K's defect NO-GO (exit 0)" "$rc" "0"
 rc=0; wv29 ci || rc=$?
 check "D1d: the writer writes the ci re-ruling into the same file (exit 0)" "$rc" "0"
-hv29 J judge "**GO** for head \`$B29\`." "$T3_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+hv29 J judge "**GO** for head \`$B29\`." "2099-01-01T00:00:00Z" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
 check "D1d: the writer's ci re-ruling over K's defect NO-GO kept defect" "$(grep '^nogo-cause:' "$V29/K/judge.md")" "nogo-cause: defect"
 s29 "D1d: J's GO naming that re-ruled record is refused (exit 10, no GO)" "10:none"; clear29
 rm -rf "$ev29d"
