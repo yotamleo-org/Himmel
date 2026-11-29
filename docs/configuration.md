@@ -431,6 +431,7 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `check-write-hold` | an Edit/Write onto a file another live worker or open PR holds (the single-writer barrier) | auth-gated (fail-open on its own errors) | `WRITE_HOLD_OK=1` |
 | `orchestrator-inline-guard` | a top-tier parent (Fable/Opus) editing an implementation file directly past the per-PR budget | auth-gated | `INLINE_IMPL_OK=1` (audited override) / `ORCH_GUARD_DISABLE=1` (kill switch) |
 | `guard-worker-context-handoff` (also PreCompact) | a chief-spawned worker launched with the guard on, past its context threshold: every non-hand-off call and its auto-compaction | auth-gated (off by default) | `WORKER_SESSION_CONTEXT_HANDOFF_OK=1` |
+| `guard-worker-context-handoff`, the restore gate | a worker launched with `HIMMEL_WORKER_RESTORE_GATE=1`, after a compaction: every call but the hand-off calls and a Read of its two restore files, until it has read both whole | auth-gated (set by the launcher) | `WORKER_RESTORE_GATE_OK=1` |
 | `block-subagent-park` | a subagent backgrounding a Bash call or calling Monitor | auth-gated | `SUBAGENT_PARK_GUARD_DISABLE=1` |
 | `block-t3code-unwatch-open-pr` | `mcp__t3-code__unwatch_pull_request` while the PR is open | auth-gated (fail-open) | `T3CODE_UNWATCH_OK=1` |
 | `redirect-webfetch-walled-hosts` (project and *(plugin)*) | a WebFetch of a login-walled host (`x.com`, `instagram.com`, …); the deny names the fetch route | auth-gated | `HIMMEL_WEBFETCH_WALLED_OK=1` |

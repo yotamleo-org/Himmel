@@ -569,6 +569,14 @@
       "remedy": "WORKER_SESSION_CONTEXT_HANDOFF_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
+      "name": "WORKER_RESTORE_GATE_OK",
+      "hooks": [
+        "scripts/hooks/guard-worker-context-handoff.sh"
+      ],
+      "bypasses": "Lets a worker launched with the restore gate (HIMMEL_WORKER_RESTORE_GATE=1) work after a compaction before it has read its restore files (the contract copy and the pack) whole.",
+      "remedy": "WORKER_RESTORE_GATE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
       "name": "WRITE_HOLD_OK",
       "hooks": [
         "scripts/hooks/check-write-hold.sh"

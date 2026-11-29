@@ -306,7 +306,7 @@ rc=0; out="$(WORKER_SESSION_API_LANE=on WORKER_SESSION_API_ACCOUNT=E dry)" || rc
 check "W14 an account outside A-D and auto refuses (exit 2)" "$rc" "2"
 
 names="$(bash -c '. "$1"; chief_context_worker_env_unset_names' _ "$HERE/../../lib/chief-context.sh")"
-for v in HIMMEL_WORKER_CONTRACT HIMMEL_WORKER_CONTRACT_SHA256 HIMMEL_WORKER_RESTORE_DIR; do
+for v in HIMMEL_WORKER_CONTRACT HIMMEL_WORKER_CONTRACT_SHA256 HIMMEL_WORKER_RESTORE_DIR HIMMEL_WORKER_RESTORE_GATE; do
     check "W15 $v is stripped from a child launch" "$(printf '%s\n' "$names" | grep -cx "$v")" "1"
 done
 
