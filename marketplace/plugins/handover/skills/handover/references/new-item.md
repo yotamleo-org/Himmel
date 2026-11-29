@@ -2,6 +2,12 @@
 
 Load `references/resolution.md` first (shared Target Repo Resolution, Bucket Resolution, ID Derivation, Worktree Gate, Idempotent Remote Create, Template Placeholders — referenced by section name below).
 
+## Contents
+
+- `new-epic <name>`
+- `new-task <epic-id> <name>`
+- `new-standalone <name>`
+
 ## `new-epic <name>`
 
 Creates a new epic in the target repo.

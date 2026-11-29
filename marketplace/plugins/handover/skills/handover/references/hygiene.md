@@ -1,5 +1,14 @@
 # Hygiene — Stale Detection, Lingering, Triage, Consolidate, Analyse
 
+## Contents
+
+- Stale tier rules
+- Lingering detection (orthogonal to age)
+- tech-debt.md format
+- Hygiene command modes: triage, consolidate, analyse
+- Command flow — `/handover hygiene [mode]`
+- Command flow — `/handover consolidate apply <N>`
+
 ## Stale tier rules
 
 Tiers measured against UTC days since the most recent `next-session-*.md` mtime (or item dir mtime if no session files exist):

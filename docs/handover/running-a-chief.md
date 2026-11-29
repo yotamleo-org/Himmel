@@ -247,12 +247,23 @@ wider into a Telegram `voice asked: <X> — reply yes` that acts on a later
 it never changes a permission or setting either. Operator-side
 usage: [`../telegram-bridge.md`](../telegram-bridge.md#messaging-a-running-chief).
 
-The same waiter **pages the operator** when a worker's classifier
-denials reach `SHIP-STEP` or `PAUSE-RISK`: one Telegram message with the worker
-label, count and class, and nothing else. A paged worker is then **refused** on
-re-dispatch (`headed-arm-worker.sh` exits 14) until someone has looked and run
+The same waiter records a **denial page** when a worker's classifier denials
+reach `SHIP-STEP` or `PAUSE-RISK`. The page carries the worker label, count and
+class, and nothing else. A "Classifier unavailable" denial is the classifier
+failing under load, so it never counts toward a class.
+
+A page still un-acked after 30 minutes, whose worker has made no doc write or
+commit since, wakes you with `WAKE denial-stuck <worker> <class> …`. The
+operator is paged only if it is still parked 30 minutes after that wake. If the
+waiter cannot write the wake record at all, it pages the operator at once instead.
+
+A paged worker is **refused** on re-dispatch (`headed-arm-worker.sh` exits 14)
+until someone has looked and run
 `bash scripts/handover/chief-kit/ack-denial.sh <worker-label-or-doc>`;
-`--ignore-denials` overrides. Detail:
+`--ignore-denials` overrides. The one exception is a page whose denials were
+all "Classifier unavailable": the waiter acks it itself once the worker commits
+after it. It does this only when the denial log it read reaches back 5 minutes or
+more past the page's classing window. Detail:
 [`../internals/enforcement.md`](../internals/enforcement.md#log-classifier-denialsh--classifier-denial-tap).
 
 ## Dispatching workers

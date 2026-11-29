@@ -12,6 +12,15 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   a ticket key for a `ticket`, a commit sha for a `proof`, a decision id for a `ruling`. A close
   without a key is refused. The file is append-only: a close adds a row, nothing is rewritten.
   `owe.sh list --bucket <dir>` prints the open rows (`--all` adds the closed ones).
+- **A commit id must be a real commit.** A key of 7-40 hex characters is read as a commit id, and
+  `close` refuses it (exit 2) unless a commit object of the checkout that holds `owe.sh` has an id
+  starting with the key (a branch or tag named like the key does not count, and an annotated tag's
+  own id is not a commit id); copy the sha from `git log`, never type one from memory. A ticket key
+  or decision id is not checked.
+- **A wrong close key is corrected, never edited.** `bash <kit>/owe.sh correct --bucket <dir> --id <id> --field key --value <key|sha|decision id> --reason "<one line>"`
+  appends one `correct` row for a row that is already closed (exit 1 if it is open or unknown); the
+  close row is untouched, the new key follows the same commit check, and `list --all` shows the
+  newest correction's value as the row's key. Only the close key can be corrected.
 - **A proof result lands on its ticket, where the gate reads it.** A live proof that ran is one
   machine-readable ticket comment tied to its owed row: `PROOF <row-id> PASS|FAIL <YYYY-MM-DD> <artifact>`
   (row id `o<n>`, artifact one word: a path or `doc:line`). Closing a `proof` row (no `action`) needs
