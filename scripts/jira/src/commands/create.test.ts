@@ -605,11 +605,16 @@ describe('create --residual-of', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
-  it('HIMMEL-9498 DoD 1: a polish residual files nothing and exits with the message', async () => {
+  const linked = () => mockRequest.mock.calls.some((c) => c[0] === 'POST' && c[1] === '/issueLink'
+    && JSON.stringify(c[2]).includes('HIMMEL-50'));
+
+  it('HIMMEL-11001 DoD b: a polish residual files with its parent link, no override and no refusal', async () => {
     play();
-    await expect(file(...RES, '--fu-class', 'polish')).rejects.toThrow(/polish residual is not filed.*on a Jira repo.*polish-noted comment on the PR ticket.*on a local or none repo note it in the PR body.*jira link <PR ticket> <plain ticket>/s);
-    expect(created()).toBeUndefined();
-    expect(mockRequest.mock.calls.some((c) => c[0] === 'POST')).toBe(false);
+    await file(...RES, '--fu-class', 'polish');
+    const f = created()!;
+    expect(f['labels']).toEqual(expect.arrayContaining(['residual', 'fu-polish']));
+    expect(f['labels']).not.toContain('fu-override');
+    expect(linked()).toBe(true);
   });
 
   it('HIMMEL-9511 I4: --fu-class without --residual-of is refused before any request', async () => {
@@ -626,19 +631,24 @@ describe('create --residual-of', () => {
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
-  it('HIMMEL-9498 DoD 1: a polish residual is refused with a gate, a duplicate and --fu-override too', async () => {
-    play({ dup: 'HIMMEL-31' });
-    await expect(file(...RES, '--fu-class', 'polish', '--gate', 'receipt')).rejects.toThrow(/polish residual is not filed/);
-    await expect(file(...RES, '--fu-class', 'polish', '--fu-override', 'decision-762')).rejects.toThrow(/polish residual is not filed/);
-    await expect(file(...RES, '--fu-class', 'polish', '--area', 'cr scripts')).rejects.toThrow(/polish residual is not filed/);
-    expect(mockRequest.mock.calls.some((c) => c[0] === 'POST')).toBe(false);
+  it('HIMMEL-11001 DoD b: a polish residual files with a gate and with an area too', async () => {
+    play();
+    await file(...RES, '--fu-class', 'polish', '--gate', 'receipt');
+    expect(created()).toBeDefined();
+    vi.clearAllMocks();
+    play();
+    await file(...RES, '--fu-class', 'polish', '--area', 'cr scripts');
+    expect(created()).toBeDefined();
   });
 
-  it('HIMMEL-9498 DoD 2: a hardening residual with no override files nothing and names the flag', async () => {
+  it('HIMMEL-11001 DoD b: a hardening residual with no override files with its parent link and no override label', async () => {
     play();
-    await expect(file(...RES, '--fu-class', 'hardening', '--fu-why', 'no-check')).rejects.toThrow(/--fu-override/);
-    expect(created()).toBeUndefined();
-    expect(mockRequest.mock.calls.some((c) => c[0] === 'POST')).toBe(false);
+    await file(...RES, '--fu-class', 'hardening', '--fu-why', 'no-check');
+    const f = created()!;
+    expect(f['labels']).toEqual(expect.arrayContaining(['residual', 'fu-hardening', 'fu-why-no-check']));
+    expect(f['labels']).not.toContain('fu-override');
+    expect(JSON.stringify(f['description'])).not.toContain('fu-override');
+    expect(linked()).toBe(true);
   });
 
   it('HIMMEL-9498 DoD 2: a hardening residual with an unnamed override is refused too', async () => {
@@ -840,10 +850,10 @@ describe('create --residual-of placement', () => {
     expect(lands()).toBeUndefined();
   });
 
-  it('row b: polish is refused even with a gate and a frozen current', async () => {
+  it('row b: polish files with a gate and a frozen current, with no override', async () => {
     play({ frozen: true });
-    await expect(file('--fu-class', 'polish', '--gate', 'receipt')).rejects.toThrow(/polish residual is not filed/);
-    expect(created()).toBeUndefined();
+    await file('--fu-class', 'polish', '--gate', 'receipt');
+    expect(created()!['labels']).toEqual(expect.arrayContaining(['residual', 'fu-polish']));
   });
 
   it('row c: --gate receipt files into the frozen current and records the admission', async () => {
