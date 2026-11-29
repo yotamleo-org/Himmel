@@ -29,7 +29,6 @@ reg() {
 }
 reset() { rm -rf "$M" "$S"; mkdir -p "$M" "$S"; reg; }
 
-# issue <KEY> <status> [type=|parent=|labels=|versions=|bb=|seen=|title=|resolved=]...
 issue() {
     local key="$1" status="$2" type=Task parent=null labels='[]' versions='["v1"]' bb='[]' seen='{}' title='' resolved=null cat kv
     shift 2
