@@ -463,9 +463,7 @@ function main(argv) {
   const ctx = { trust: loadTrust(), held, merged, mergedUnknown, mergedTruncated, tree, treeUnknown };
   const date = new Date().toISOString().slice(0, 10);
   const launches = [];
-  const briefs = [];
-  const records = [];
-  if (!opt.classifyOnly) mkdirSync(opt.bucket, { recursive: true });
+  const pending = [];
 
   const batch = keys.length > 1 ? fetchTickets(keys) : null;
   for (const [i, key] of keys.entries()) {
@@ -476,19 +474,23 @@ function main(argv) {
     process.stdout.write(`${key}\t${v.class}\t${v.reason}\n`);
     if (v.class === 'CLOUD-OK') held.push(...v.files.map((file) => ({ file, why: `routed ${key} this run` })));
     let brief = null;
+    let text = null;
     if (!opt.classifyOnly) {
       if (v.class === 'CLOUD-OK') {
         requireCompletes(key, s.completes);
         brief = join(resolve(opt.bucket), `cloud-brief-${key}.md`);
         const exists = (f) => existsSync(join(REPO, f));
-        briefs.push([brief, buildBrief({ ...t, files: v.files }, { consoleId: opt.console, date, exists, change: s.change, branchType: s.branchType, completes: s.completes })]);
+        text = buildBrief({ ...t, files: v.files }, { consoleId: opt.console, date, exists, change: s.change, branchType: s.branchType, completes: s.completes });
         launches.push(launchLine(brief));
       }
-      records.push(JSON.stringify({ ticket: key, class: v.class, reason: v.reason, files: v.files, brief, time: new Date().toISOString() }) + '\n');
+      pending.push({ brief, text, record: JSON.stringify({ ticket: key, class: v.class, reason: v.reason, files: v.files, brief, time: new Date().toISOString() }) + '\n' });
     }
   }
-  for (const [file, text] of briefs) writeFileSync(file, text);
-  for (const rec of records) appendFileSync(join(opt.bucket, 'cloud-route.jsonl'), rec);
+  if (pending.length) mkdirSync(opt.bucket, { recursive: true });
+  for (const p of pending) {
+    if (p.brief) writeFileSync(p.brief, p.text);
+    appendFileSync(join(opt.bucket, 'cloud-route.jsonl'), p.record);
+  }
   if (launches.length) process.stdout.write(`\nOperator launch lines (run each in your terminal; this tool never launches):\n${launches.join('\n')}\n`);
   return 0;
 }
