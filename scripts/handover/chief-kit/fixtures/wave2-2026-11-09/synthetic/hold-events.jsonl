@@ -1,0 +1,2 @@
+{"_synthetic": "a status-events hold row with no chain-log row (ticket-hold.sh without --kind or --on), for H2 and the R2 wake=unnamed row"}
+{"ts":"2026-11-09T09:05:00Z","event":"hold","key":"@@KP@@-8020","result":"moved"}

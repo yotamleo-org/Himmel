@@ -1,0 +1,7 @@
+{
+ "_synthetic": "one chain over the hold keys, so the --json side of the H5 parity row has a registry to read",
+ "schema": "himmel.chain-registry/1",
+ "chains": [
+  {"id": "wave2-holds", "goal": "the hold keys of the wave 2 fixture", "members": ["@@KP@@-8020", "@@KP@@-9648", "@@KP@@-9475"]}
+ ]
+}

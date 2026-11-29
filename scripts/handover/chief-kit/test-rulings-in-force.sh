@@ -1103,6 +1103,28 @@ KU3="$W/kinds-dangling"; mkdir -p "$KU3/specs"; cp -R "$KND" "$KU3/specs/"; ln -
 same "kinds and record: a sources path that exists and cannot be read exits 3, a dangling link too" \
     "$(bash "$SUT" kinds --bucket "$KU2" --propose >/dev/null 2>&1; echo $?)/$(bash "$SUT" record --bucket "$KU2" --id 8011 --status in-force --kind disposition --tickets "${kk}-9011" >/dev/null 2>&1; echo $?)/$(bash "$SUT" kinds --bucket "$KU3" --propose >/dev/null 2>&1; echo $?)" "3/3/3"
 
+WK="$W/workarounds"; WKD="$WK/specs/decisions"; mkdir -p "$WKD"
+for n in 2001 2002 2003 2004 2005 2006 2007; do printf 'Decision %s.\n' "$n" > "$WKD/verbatim-decision-$n-x.txt"; done
+wrec() { kr record --bucket "$WK" --id "$1" --status "$2" --date "$3" --line "$4" --path "specs/decisions/verbatim-decision-$1-x.txt" >/dev/null 2>&1; }
+wrec 2001 in-force 2026-11-27 'run the gate by hand for now, the broken check is not repaired'
+wrec 2002 in-force 2026-11-27 "skip the broken gate as a workaround until ${kk}-9001 fixes it"
+wrec 2003 in-force 2026-11-27 'plain rule: every PR carries a ticket id'
+wrec 2004 in-force 2026-11-10 'a temporary override of the sweep, no fix named'
+wrec 2005 in-force 2026-11-27 'workaround kept; fix: none, the gate is meant to stay'
+wrec 2006 'superseded-by 2007' 2026-11-27 'a workaround that a later ruling replaced'
+wrec 2007 in-force 2026-11-27 'plain rule that took the place of the older one'
+same "workarounds: each flagged ruling in force is listed with its fix, a superseded or unmarked one is not, and a count ends it" \
+    "$(kr workarounds --bucket "$WK"; echo "rc=$?")" "2001 NOFIX run the gate by hand for now, the broken check is not repaired
+2002 FIX ${kk}-9001 skip the broken gate as a workaround until ${kk}-9001 fixes it
+2004 NOFIX a temporary override of the sweep, no fix named
+2005 FIX field workaround kept; fix: none, the gate is meant to stay
+workarounds: 4 flagged, 2 without a fix ticket
+rc=0"
+same "workarounds: a bucket with no flagged ruling prints nothing" "$(kr workarounds --bucket "$KC"; echo "rc=$?")" "rc=0"
+same "report: a new workaround ruling with no fix ticket is WORKAROUND; a fixed, a field-fixed and an old one are not" \
+    "$(kr report --bucket "$WK" | grep -E '^(WORKAROUND |report: )')" "WORKAROUND 2001
+report: 1 problem"
+
 printf 'not json\n' >> "$L"
 out="$(render "$blk")"; rc=$?
 same "render: an unreadable ledger row exits 3" "$rc" "3"

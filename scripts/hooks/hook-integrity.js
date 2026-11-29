@@ -542,6 +542,32 @@ function appendBypassAudit(commonDir, line) {
   }
 }
 
+function bypassVia() {
+  const action = process.env.HIMMEL_MAINTAINER_ACTION;
+  return typeof action === 'string' && /^[a-z][a-z0-9-]*$/.test(action) ? action : 'launching-shell';
+}
+
+function appendUpkeepRow(via) {
+  try {
+    const home = process.env.HOME;
+    if (!nonEmptyString(home)) return;
+    const dir = path.join(home, '.himmel', 'state');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const { O_APPEND, O_WRONLY, O_CREAT, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    const fd = fs.openSync(path.join(dir, 'upkeep-requests.jsonl'), O_APPEND | O_WRONLY | O_CREAT | (O_NOFOLLOW || 0) | (O_NONBLOCK || 0), 0o600);
+    try {
+      if (!fs.fstatSync(fd).isFile()) return;
+      fs.writeSync(fd, `${JSON.stringify({
+        v: 1, ts: new Date().toISOString(), host: os.hostname(), source: 'maintainer-use', kind: 'hook-bypass', class: 'hook-edit', reason: 'pinned-hook', outcome: 'honoured', via,
+      })}\n`);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch (_e) {
+    return;
+  }
+}
+
 function honourBypass(scriptPath, sessionId) {
   try {
     const projectDir = process.env.CLAUDE_PROJECT_DIR;
@@ -556,14 +582,18 @@ function honourBypass(scriptPath, sessionId) {
     if (!isInside(top, hook)) return false;
     const commonDir = fs.realpathSync(record.git_dir);
     if (!isLinkedWorktreeOf(commonDir, top)) return false;
-    return appendBypassAudit(commonDir, `${JSON.stringify({
+    const via = bypassVia();
+    const audited = appendBypassAudit(commonDir, `${JSON.stringify({
       ts: new Date().toISOString(),
       session: sessionNameFromProc(),
       session_id: sessionId || null,
       cwd,
       worktree: top,
       hook_paths: [hook],
+      via,
     })}\n`);
+    if (audited) appendUpkeepRow(via);
+    return audited;
   } catch (_e) {
     return false;
   }

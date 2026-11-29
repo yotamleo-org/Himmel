@@ -2631,6 +2631,89 @@ check "L1c ... and the launch reaches its target" yes "$([ -e "$l1_tree/target-r
 check "L1 control: a launch refused on every pass never reaches its target" no "$([ -e "$tmp/tree-l1-every/target-ran" ] && echo yes || echo no)"
 fi
 
+mt_dry() {
+  local doc="$1" mt_envs=(); shift
+  read -r -a mt_envs <<< "${MT_ENV-HIMMEL_CONSOLE=1}"
+  env -u HIMMEL_CONSOLE -u HIMMEL_CONSOLE_LEG -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK -u HIMMEL_MAINTAINER_ACTION -u WORKER_SESSION_PROFILE ${mt_envs[@]+"${mt_envs[@]}"} \
+    bash "${MT_SCRIPT:-$SCRIPT}" --dry-run "$@" PROJ-9999-leg "$doc" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5-5 2>&1
+}
+mt_hooks_doc="$tmp/mt-hooks.md";   fx_brief '# fixture brief' '> profile: maintainer-hooks' '> **Maintainer:** hook-edit — fixture hook fix' > "$mt_hooks_doc"
+mt_noline_doc="$tmp/mt-noline.md"; fx_brief '# fixture brief' '> profile: maintainer-hooks' > "$mt_noline_doc"
+mt_other_doc="$tmp/mt-other.md";   fx_brief '# fixture brief' '> profile: maintainer-hooks' '> **Maintainer:** upkeep-vm — fixture vm upkeep' > "$mt_other_doc"
+mt_noreason_doc="$tmp/mt-noreason.md"; fx_brief '# fixture brief' '> profile: maintainer-hooks' '> **Maintainer:** hook-edit —' > "$mt_noreason_doc"
+mt_wrongprof_doc="$tmp/mt-wrongprof.md"; fx_brief '# fixture brief' '> profile: worker-impl' '> **Maintainer:** hook-edit — fixture hook fix' > "$mt_wrongprof_doc"
+mt_plain_doc="$tmp/mt-plain.md";   fx_brief '# fixture brief' '> profile: worker-impl' > "$mt_plain_doc"
+
+rc=0; out="$(mt_dry "$mt_hooks_doc")" || rc=$?
+check "54a chief + brief naming hook-edit on maintainer-hooks: exit 0" "$rc" "0"
+contains "54a the launch prints the maintainer line (action, profile, decision, grants)" "$out" "maintainer: action=hook-edit profile=maintainer-hooks decision=1465 grants=HIMMEL_HOOK_INTEGRITY_BYPASS_OK"
+d54="$tmp/c54"; mk_launch_stubs "$d54" "PROJ-3545-N1-maint"; mkdir -p "$tmp/repo54"
+some_doc_54="$some_doc"; some_doc="$mt_hooks_doc"
+rc=0; RUN_WORKER_ARGS='' RUN_WORKER_WRAP="env -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK -u HIMMEL_MAINTAINER_ACTION HIMMEL_CONSOLE=1" \
+  run_worker "$d54" "$tmp/repo54" "PROJ-3545-N1-maint" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+some_doc="$some_doc_54"
+wait_record "$d54" || true
+check "54a real launch from the chief's shell, no bypass in it: exit 0" "$rc" "0"
+contains "54a the launch log carries the maintainer line" "$(cat "$d54/log" 2>/dev/null || true)" "maintainer: action=hook-edit profile=maintainer-hooks decision=1465 grants=HIMMEL_HOOK_INTEGRITY_BYPASS_OK"
+not_contains "54a the cost cohort's launch record stays one line without it" "$(ll_line PROJ-3545-N1-maint)" "maintainer:"
+set54="$(sed -n 's/^WORKER_SESSION_PROFILE_SETTINGS=//p' "$d54/env-record" 2>/dev/null | head -n 1)"
+check "54a the grant rides the profile's settings file, not the launching shell" "$(jq -r '.env.HIMMEL_HOOK_INTEGRITY_BYPASS_OK // "none"' "$set54" 2>/dev/null)" "1"
+
+rc=0; out="$(mt_dry "$mt_other_doc")" || rc=$?
+check "54b an action absent from the list: exit 2" "$rc" "2"
+contains "54b ... naming the list" "$out" "maintainer-actions.tsv"
+rc=0; out="$(mt_dry "$mt_noline_doc")" || rc=$?
+check "54b no Maintainer line: exit 2" "$rc" "2"
+contains "54b ... naming the missing line" "$out" "> **Maintainer:**"
+rc=0; out="$(mt_dry "$mt_noreason_doc")" || rc=$?
+check "54b an empty reason: exit 2" "$rc" "2"
+rc=0; out="$(MT_ENV='' mt_dry "$mt_hooks_doc")" || rc=$?
+check "54b a shell without the chief marker: exit 2" "$rc" "2"
+contains "54b ... saying only the chief launches it" "$out" "chief"
+rc=0; out="$(MT_ENV='HIMMEL_CONSOLE=1 HIMMEL_CONSOLE_LEG=1' MT_SCRIPT="$LAUNCH_TREE/scripts/handover/chief-kit/headed-arm-worker.sh" mt_dry "$mt_hooks_doc")" || rc=$?
+check "54b a worker's shell (worker marker set): exit 2" "$rc" "2"
+rc=0; out="$(mt_dry "$mt_hooks_doc" --headless)" || rc=$?
+check "54b --headless: exit 2" "$rc" "2"
+rc=0; out="$(mt_dry "$mt_hooks_doc" --lane claudex)" || rc=$?
+check "54b a non-native lane: exit 2" "$rc" "2"
+rc=0; out="$(mt_dry "$mt_hooks_doc" --profile maintainer-hooks,worker-docs)" || rc=$?
+check "54b the maintainer profile in a comma list: exit 2" "$rc" "2"
+rc=0; out="$(mt_dry "$mt_hooks_doc" --judge)" || rc=$?
+check "54b --judge with the maintainer profile: exit 2" "$rc" "2"
+rc=0; out="$(mt_dry "$mt_wrongprof_doc")" || rc=$?
+check "54b a Maintainer line on worker-impl: exit 2" "$rc" "2"
+contains "54b ... naming the profile to pick" "$out" "maintainer-hooks"
+
+rc=0; out="$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_MAINTAINER_ACTION HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 bash "$SCRIPT" --dry-run PROJ-9999-leg "$mt_hooks_doc" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5-5 2>&1)" || rc=$?
+check "54c the bypass-queue shell + a maintainer brief: exit 0" "$rc" "0"
+contains "54c ... launches on worker-impl" "$out" "profile=worker-impl"
+not_contains "54c ... with no maintainer line" "$out" "maintainer: action="
+rc=0; out="$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_MAINTAINER_ACTION HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 bash "$SCRIPT" --dry-run PROJ-9999-leg "$mt_wrongprof_doc" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5-5 2>&1)" || rc=$?
+check "54c the bypass-queue shell + a Maintainer line on worker-impl: exit 0" "$rc" "0"
+
+mt_tree="$tmp/mt-tree"; mk_anchorless_tree "$mt_tree"
+rm "$mt_tree/scripts/handover/chief-kit/maintainer-actions.tsv"
+awk -F'\t' 'BEGIN { OFS = "\t" } /^#/ { print; next } { $2 = "-"; print }' "$HERE/maintainer-actions.tsv" > "$mt_tree/scripts/handover/chief-kit/maintainer-actions.tsv"
+rc=0; out="$(MT_SCRIPT="$mt_tree/scripts/handover/chief-kit/headed-arm-worker.sh" mt_dry "$mt_hooks_doc")" || rc=$?
+check "54e a list whose grants differ from the profile's settings env: exit 2" "$rc" "2"
+contains "54e ... naming the mismatch" "$out" "settings env"
+mt_repo_root="$(cd "$HERE/../../.." && pwd)"
+mt_hookw_doc="$tmp/mt-hookw.md"
+printf '%s\n' '---' "resume_cwd: $mt_repo_root" 'description: fixture brief' '---' '> **Prior art:** none found (qmd -c jira-himmel "fixture")' '' \
+  '> profile: maintainer-hooks' '> **Maintainer:** hook-edit — fixture hook fix' '> **Writes:** scripts/hooks/block-worker-write-fence.sh' > "$mt_hookw_doc"
+mt_hookw_plain_doc="$tmp/mt-hookw-plain.md"
+printf '%s\n' '---' "resume_cwd: $mt_repo_root" 'description: fixture brief' '---' '> **Prior art:** none found (qmd -c jira-himmel "fixture")' '' \
+  '> profile: worker-impl' '> **Writes:** scripts/hooks/block-worker-write-fence.sh' > "$mt_hookw_plain_doc"
+rc=0; out="$(mt_dry "$mt_hookw_doc")" || rc=$?
+check "54f a hook-editing brief on maintainer-hooks launches from the chief's shell with no bypass in it: exit 0" "$rc" "0"
+contains "54f ... and the launch is the maintainer one" "$out" "maintainer: action=hook-edit"
+rc=0; out="$(mt_dry "$mt_hookw_plain_doc")" || rc=$?
+check "54f control: the same Writes on worker-impl with no grant is refused: exit 2" "$rc" "2"
+contains "54f ... and the refusal names profile maintainer-hooks" "$out" "maintainer-hooks"
+rc=0; out="$(mt_dry "$mt_plain_doc")" || rc=$?
+check "54d a plain worker-impl brief: exit 0" "$rc" "0"
+not_contains "54d ... prints no maintainer line" "$out" "maintainer: action="
+
 echo "---"
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-headed-arm-worker.sh"

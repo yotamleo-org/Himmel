@@ -272,6 +272,19 @@
 #                               bounded by CHIEF_SILENT_GO_TIMEOUT (default 900 s) and
 #                               ready-check by 90 s; the heartbeat says sampling meanwhile.
 #                               Seam: CHIEF_WAIT_SILENT_GO.
+#   WAKE held-blocker-stuck <held> <blocker> <reason>   a HELD queue row whose wake=pr:<n> or wake=done:<KEY>
+#                               names an open PR that is stuck (a judge NO-GO at its head, a red CI or no live
+#                               owner, 30 min); held and blocker read `#<pr>/<KEY>`; one line per stuck state,
+#                               High held rows first; the tick line follows. NO-GO: the newest judge verdict at
+#                               the PR's current head (<bucket>/verdicts/<q>/*.md, `pr: <n>`, `for head `<sha>``)
+#                               is a NO-GO 30 min old; a push moves the head, so a newer push is quiet. CI red:
+#                               the newest CI run at the head failed 30 min ago (<state>/tick-ciguard-runs.json,
+#                               read while 30 min fresh). No live owner: no manifest worker on the PR's ticket
+#                               without a WRAPPED, HALTED or MERGED last marker for 30 min (first seen in
+#                               <inbox>.wait.heldblk-seen). <inbox>.wait.heldblk holds the woken states; a state
+#                               that clears leaves it and wakes again if it returns. It samples at most every
+#                               CHIEF_WAIT_HELDBLK_SAMPLE_MIN (default 5) min; a failed read of the holds or the
+#                               PR list changes nothing. Seams: CHIEF_WAIT_GH, CHIEF_WAIT_HELDBLK_MIN (age bound).
 #   WAKE hold-ask <KEY> wants <path> (held by <holder>). Grant: <command>   one line per trust-path
 #                               ask the chief may grant (holds.py asks kind hold-ask-chief), on its first
 #                               sight (record <inbox>.wait.holdwoke); the tick line follows. It pages
@@ -1705,6 +1718,180 @@ held_hi_wake() {
         printf "fix merged-no-remainder: a Remaining: or deferred line in the merged PR's body, or close\n"
     fi
     return 0
+}
+heldblk_file="$inbox.wait.heldblk"
+heldblk_seen="$inbox.wait.heldblk-seen"
+heldblk_at_file="$inbox.wait.heldblk.at"
+held_blocker_wake() {
+    local held prs runs="" bucket mirror sdir min="${CHIEF_WAIT_HELDBLK_MIN:-30}" gh_cmd="${CHIEF_WAIT_GH:-$GH_READ_BIN}"
+    [ -n "$console_doc" ] && [ -r "$console_doc" ] || return 1
+    case "$min" in ''|*[!0-9]*) min=30 ;; esac
+    if [ -e "$heldblk_at_file" ] && [ -n "$(find "$heldblk_at_file" -mmin "-${CHIEF_WAIT_HELDBLK_SAMPLE_MIN:-5}" 2>/dev/null)" ]; then return 1; fi  # swallow-ok: an unreadable marker reads as stale, so the check runs
+    : > "$heldblk_at_file" 2>/dev/null
+    held="$(timeout -k 2 30 bash "$HERE/orphan-pr-check.sh" --held --doc "$console_doc" </dev/null 2>/dev/null 9>&-)" || return 1  # gnu-ok: Linux-only kit; swallow-ok: a failed hold read is no wake and no all-clear
+    case "$held" in *done:*|*pr:*) ;; *) rm -f "$heldblk_file" "$heldblk_seen"; return 1 ;; esac
+    prs="$(cd "$GATE_DIR" && timeout -k 2 30 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" pr list --state open --limit 1000 --json number,headRefName,headRefOid </dev/null 2>/dev/null 9>&-)" || return 1  # gnu-ok: Linux-only kit; swallow-ok: a failed PR read is no wake and no all-clear
+    bucket="$(dirname "$console_doc")"
+    mirror="$(jira_mirror_dir 2>/dev/null)" || mirror=""  # swallow-ok: no mirror dir only drops the held row's priority
+    sdir="${TICK_STATE_DIR:-${HOME:-}/.himmel/state}"
+    if [ -f "$sdir/tick-ciguard-runs.json" ] && [ -n "$(find "$sdir/tick-ciguard-runs.json" -mmin -30 2>/dev/null)" ]; then runs="$sdir/tick-ciguard-runs.json"; fi  # swallow-ok: an unreadable runs cache reads as none, which drops only the CI reason
+    # shellcheck disable=SC2016  # the python program is single-quoted on purpose
+    HB_HELD="$held" python3 -I -c '
+import json, os, re, sys
+bucket, mirror, runs_f, legs_f, seen_f, marker_f, now, minutes = sys.argv[1:9]
+now, lim = int(now), int(minutes) * 60
+try:
+    prs = json.loads(sys.stdin.read())
+    assert isinstance(prs, list)
+except (ValueError, AssertionError):
+    sys.exit(1)
+rows = [l.split("\t") for l in os.environ["HB_HELD"].split("\n") if l.strip()]
+KEY = re.compile(r"[A-Za-z]+-[0-9]+")
+def key_of(s):
+    m = KEY.search(s or "")
+    return m.group(0).upper() if m else ""
+cand = []
+for r in rows:
+    if len(r) < 4:
+        continue
+    subj, trig, names = r[0], r[1], r[3].split(",")
+    if trig.startswith("pr:") and trig[3:].isdigit():
+        hit = [p for p in prs if str(p.get("number")) == trig[3:]]
+    elif trig.startswith("done:") and KEY.fullmatch(trig[5:]):
+        pat = re.compile(r"(^|[^A-Za-z0-9])" + re.escape(trig[5:]) + r"([^A-Za-z0-9]|$)", re.I)
+        hit = [p for p in prs if pat.search(p.get("headRefName") or "")]
+    else:
+        continue
+    held_key = next((n for n in names if re.fullmatch(r"[A-Z]+-[0-9]+", n)), "")
+    sj = subj if subj.startswith("#") or not subj.isdigit() else "#" + subj
+    held = sj if (not held_key or sj == held_key) else sj + "/" + held_key
+    for p in hit:
+        if str(p.get("number")) in names or subj.lstrip("#") == str(p.get("number")):
+            continue
+        bk = key_of(p.get("headRefName"))
+        cand.append((held, held_key, "#%s%s" % (p["number"], "/" + bk if bk else ""), str(p["number"]), bk, p.get("headRefOid") or ""))
+def ts(s):
+    import calendar, time
+    try:
+        return calendar.timegm(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return now
+want = set(c[3] for c in cand)
+best = {}
+vdir = os.path.join(bucket, "verdicts")
+try:
+    qs = sorted(os.listdir(vdir))
+except OSError:
+    qs = []
+for q in qs:
+    if q.startswith("go-pr-") or re.match(r"dsk[0-9]", q):
+        continue
+    d = os.path.join(vdir, q)
+    try:
+        names = os.listdir(d)
+    except OSError:
+        continue
+    for n in names:
+        if not n.endswith(".md"):
+            continue
+        f = os.path.join(d, n)
+        try:
+            text = open(f, errors="replace").read(65536)
+            mt = int(os.stat(f).st_mtime)
+        except OSError:
+            continue
+        pm = re.search(r"^pr: ([0-9]+)$", text, re.M)
+        hm = re.search(r"^(.*)for head `([0-9a-f]{40})`", text, re.M)
+        if not pm or not hm or pm.group(1) not in want:
+            continue
+        k = (pm.group(1), hm.group(2))
+        if k not in best or mt >= best[k][0]:
+            best[k] = (mt, "NO-GO" in hm.group(1))
+ci = []
+if runs_f:
+    try:
+        ci = json.load(open(runs_f))
+    except (OSError, ValueError):
+        ci = []
+live = None
+try:
+    w = json.load(open(legs_f))
+    live = set()
+    for leg in (w.get("workers") or w.get("legs") or []):
+        doc = leg.get("doc") or ""
+        k = key_of(os.path.basename(doc))
+        last = ""
+        try:
+            body = open(doc, errors="replace").read().split("## Results", 1)[-1]
+            bl = [l for l in body.split("\n") if l.startswith("- ")]
+            for b in reversed(bl):
+                m = re.match(r"- (?:[0-9]{1,2}:[0-9]{2}\s+)?(?:\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-[A-Z]+|RESUMED|MERGED)(?![A-Za-z0-9_-])", b)
+                if m:
+                    last = m.group(1)
+                    break
+        except OSError:
+            pass
+        if k and last not in ("WRAPPED", "HALTED", "MERGED"):
+            live.add(k)
+except (OSError, ValueError, AttributeError):
+    live = None
+seen = {}
+try:
+    for l in open(seen_f):
+        i, _, e = l.rstrip("\n").rpartition(" ")
+        if e.isdigit():
+            seen[i] = int(e)
+except OSError:
+    pass
+stuck, seen_now = [], {}
+for held, hk, blk, num, bk, head in cand:
+    if not head:
+        continue
+    reason, cls = "", ""
+    v = best.get((num, head))
+    if v and v[1] and now - v[0] >= lim:
+        cls, reason = "judge NO-GO", "judge NO-GO at head %s, %dm old, no push since" % (head[:7], (now - v[0]) // 60)
+    if not cls:
+        runs = sorted([x for x in ci if x.get("name") == "CI" and x.get("event") == "pull_request" and x.get("head_sha") == head], key=lambda x: x.get("created_at") or "")
+        if runs and runs[-1].get("status") == "completed" and runs[-1].get("conclusion") == "failure" and now - ts(runs[-1].get("updated_at") or runs[-1].get("created_at") or "") >= lim:
+            cls, reason = "CI red", "CI red at head %s since %dm" % (head[:7], (now - ts(runs[-1].get("updated_at") or runs[-1].get("created_at") or "")) // 60)
+    if live is not None and bk and bk not in live:
+        i = "%s|%s|no live owner@%s" % (held, blk, head)
+        seen_now[i] = seen.get(i, now)
+        if not cls and now - seen_now[i] >= lim:
+            cls, reason = "no live owner", "no live owner (no worker on %s that has not WRAPPED, HALTED or MERGED), %dm" % (bk, (now - seen_now[i]) // 60)
+    if cls:
+        stuck.append(("%s|%s|%s@%s" % (held, blk, cls, head), held, hk, blk, reason))
+try:
+    with open(seen_f, "w") as f:
+        f.writelines("%s %d\n" % kv for kv in seen_now.items())
+except OSError:
+    pass
+try:
+    done = set(l.rstrip("\n") for l in open(marker_f))
+except OSError:
+    done = set()
+new = [s for s in stuck if s[0] not in done]
+try:
+    if stuck:
+        with open(marker_f, "w") as f:
+            f.writelines(s[0] + "\n" for s in stuck)
+    elif os.path.exists(marker_f):
+        os.remove(marker_f)
+except OSError:
+    pass
+def prio(k):
+    try:
+        t = open(os.path.join(mirror, k + ".md"), errors="replace").read(2048)
+    except OSError:
+        return 1
+    m = re.search(r"^priority: \"?([A-Za-z]+)", t, re.M)
+    return 0 if m and m.group(1) in ("Highest", "High", "Critical", "Blocker") else 1
+new.sort(key=lambda s: prio(s[2]) if s[2] else 1)
+for s in new:
+    print("WAKE held-blocker-stuck %s %s %s" % (s[1], s[3], s[4]))
+sys.exit(0 if new else 1)
+' "$bucket" "$mirror" "$runs" "${legs_from:-}" "$heldblk_seen" "$heldblk_file" "$(date +%s)" "$min" <<< "$prs"
 }
 closecand_file="$inbox.wait.closecand"
 close_cand_note() {
@@ -3645,6 +3832,10 @@ while :; do
             if held_hi_out="$(held_hi_wake "$(field held-hi "$tick_line")")"; then
                 printf '%s\n%s\n' "$held_hi_out" "$tick_line"
                 exit_reason='wake-held-priority'; exit 0
+            fi
+            if heldblk_out="$(held_blocker_wake)"; then
+                printf '%s\n%s\n' "$heldblk_out" "$tick_line"
+                exit_reason='wake-held-blocker'; exit 0
             fi
             resume_stale_read="" resume_stale_keys="" pool_paused=""
             case "$cap_val" in

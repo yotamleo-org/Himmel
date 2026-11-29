@@ -1,0 +1,8 @@
+{"_synthetic": "merge rows for keys and PRs the 11-09 log does not hold: the Files-block plan keys, a PR with no squash commit (R4d), a contract=yes key (R11), a contract=no row for 9559 (R12) and the done-pending parity keys (R16)"}
+{"ts":"2026-11-09T08:00:00Z","event":"merge","key":"@@KP@@-99101","pr":"9101","contract":"no","result":"noop"}
+{"ts":"2026-11-09T08:01:00Z","event":"merge","key":"@@KP@@-99102","pr":"9102","contract":"no","result":"noop"}
+{"ts":"2026-11-09T08:02:00Z","event":"merge","key":"@@KP@@-99104","pr":"9103","contract":"no","result":"noop"}
+{"ts":"2026-11-09T08:03:00Z","event":"merge","key":"@@KP@@-9559","pr":"9104","contract":"no","result":"noop"}
+{"ts":"2026-11-09T08:04:00Z","event":"merge","key":"@@KP@@-99106","pr":"9105","contract":"yes","result":"moved"}
+{"ts":"2026-11-09T08:05:00Z","event":"merge","key":"@@KP@@-99107","pr":"9106","contract":"yes","result":"moved"}
+{"ts":"2026-11-09T08:06:00Z","event":"merge","key":"@@KP@@-99107","pr":"9107","contract":"no","result":"noop"}
