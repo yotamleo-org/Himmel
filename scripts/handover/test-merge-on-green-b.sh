@@ -936,8 +936,8 @@ assert_restart_row red "11523-restart-red-from-worktree"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_MIXED=1 restart_run 14 "11523-restart-red-and-pending: a red beside a pending check ends the wait at once"
 assert_alerts 1 "11523-restart-red-and-pending: one DM"
 assert_gh_count 1 '^pr checks ' "11523-restart-red-and-pending: one probe read"
-if grep -q 'FAILED after restarting at the merge call: pr-title-lint' "$LAST_ALERT_LOG"; then pass; else fail "11523-restart-red-and-pending: the DM names the failed check and not the pending one ($(cat "$LAST_ALERT_LOG" 2>/dev/null))"; fi
-assert_audit_has "11523-restart-red-and-pending: the audit line names the failed check" "rule=required-check-failed polls=0 checks=pr-title-lint"
+if grep -q 'FAILED after restarting at the merge call: pr-title-lint$' "$LAST_ALERT_LOG"; then pass; else fail "11523-restart-red-and-pending: the DM names the failed check and not the pending one ($(cat "$LAST_ALERT_LOG" 2>/dev/null))"; fi
+assert_audit_has "11523-restart-red-and-pending: the audit line names the failed check" "rule=required-check-failed polls=0 checks=pr-title-lint repo=owner/repo"
 assert_restart_row red "11523-restart-red-and-pending"
 
 MBA_LIB_SRC="$restart_root/lib-fails.sh" STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_REQ_CHECKS_RED=1 \
