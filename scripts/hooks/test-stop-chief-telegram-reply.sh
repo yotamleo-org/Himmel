@@ -12,7 +12,7 @@ pass=0; fail=0
 ok()   { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad()  { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/stop-chief-telegram-reply-test.XXXXXX")" || { echo "setup: mktemp -d failed" >&2; exit 1; }
+TMP="$(mktemp -d -t stop-chief-telegram-reply-test.XXXXXX)" || { echo "setup: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 OUTDIR="$TMP/tasks"
 mkdir -p "$OUTDIR"
