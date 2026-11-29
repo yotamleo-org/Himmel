@@ -6716,7 +6716,7 @@ check_c121_reviewer_effort() {
         reg="$( . "$SELF_DIR/lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$REPO_ROOT/scripts/cr" 2>/dev/null )" || reg=""
         [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/cr/critics.json" 2>/dev/null)" || reg=""
     fi
-    rows="$(printf '%s' "$reg" | jq -r '.panel[]? | select(type == "object" and ((.drop // false) | not) and ((.provider // "") | test("^(github-app|claude|api$|subscription$)") | not)) | [(.slug // "-"), (.model | if type == "string" and . != "" then . else "-" end), (.effort // "-")] | @tsv' 2>/dev/null)" || rows=""
+    rows="$(printf '%s' "$reg" | jq -r '.panel[]? | select(type == "object" and ((.drop // false) | not) and ((.provider // "") | test("^(github-app|claude|api$|subscription$)") | not)) | [(.slug // "-"), (.model | if type == "string" and . != "" then . else "-" end), (if has("effort") then (.effort | if type == "string" then . else "?" end) else "-" end)] | @tsv' 2>/dev/null)" || rows=""
     if [ -z "$rows" ]; then
         emit INFO C121-reviewer-effort "no dispatched reviewer row could be read from the registry -- reviewer effort not checked"
         return 0
@@ -6739,10 +6739,12 @@ check_c121_reviewer_effort() {
         last=""
         seen=""
         if [ -n "$ledger" ] && [ -f "$ledger" ]; then
-            seen="$(jq -Rrn --arg s "$slug" '[inputs | fromjson? | select(type == "object" and .kind == "score" and .model == $s) | (if has("effort") then (.effort | tostring | if test("^[a-z]+$") then . else "?" end) else "-" end)] | if length == 0 then "" else .[-1] + (if any(. as $e | ["none","minimal","low","medium","high","xhigh","max","ultra"] | index($e)) then " earlier" else "" end) end' "$ledger" 2>/dev/null)" || seen=""
+            seen="$(jq -Rrn --arg s "$slug" '[inputs | fromjson? | select(type == "object" and .kind == "score" and .model == $s) | (if has("effort") then (.effort | tostring | if test("^[a-z]+$") then . else "?" end) else "-" end)] | if length == 0 then "" else .[-1] + (if any(. as $e | ["none","minimal","low","medium","high","xhigh","max","ultra"] | index($e)) then " earlier" else "" end) end' "$ledger" 2>/dev/null)" || seen="!"
             last="${seen%% *}"
         fi
-        if [ -z "$last" ]; then
+        if [ "$seen" = "!" ]; then
+            bad="${bad:+$bad; }reviewer row '$slug': the score ledger exists but could not be read, so its last run was not checked"
+        elif [ -z "$last" ]; then
             good="${good:+$good, }$slug $effort (no run has recorded an effort yet)"
         elif [ "$seen" = "- earlier" ]; then
             bad="${bad:+$bad; }reviewer row '$slug' says effort $effort but its last recorded run recorded none, though an earlier run did"

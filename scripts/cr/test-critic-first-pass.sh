@@ -1083,16 +1083,19 @@ badeff_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY=
 check "a row whose effort is not a level fails closed (rc 2)" "$badeff_rc" "2"
 
 rm -f "$tmp/eff.cap"
-printf '%s' "$DIFF" | CRITICS_JSON="$NOEFF_SHIPPED" CFP_SHIPPED_REGISTRY="$EFF_REG" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1
+printf '%s' "$DIFF" | CRITICS_JSON="$NOEFF_SHIPPED" CFP_SHIPPED_REGISTRY="$EFF_REG" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1; pos_rc=$?
+check "the positive run on the line above exits 0" "$pos_rc" "0"
 check "a merged row without effort falls to the shipped registry's effort" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
 
 rm -f "$tmp/eff.cap" "$EFF_LEDGER"
-printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" CR_LEDGER="$EFF_LEDGER" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model who/knows --slug whoknows --provider openai-codex >/dev/null 2>&1
+printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" CR_LEDGER="$EFF_LEDGER" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model who/knows --slug whoknows --provider openai-codex >/dev/null 2>&1; pos_rc=$?
+check "the positive run on the line above exits 0" "$pos_rc" "0"
 check "an unregistered model passes no effort" "$(cat "$tmp/eff.cap" 2>/dev/null)" "<none>"
 check "an unregistered model's score row has no effort" "$(eff_score)" "absent"
 
 rm -f "$tmp/eff.cap"
-printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug unknownslug --provider openai-codex >/dev/null 2>&1
+printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug unknownslug --provider openai-codex >/dev/null 2>&1; pos_rc=$?
+check "the positive run on the line above exits 0" "$pos_rc" "0"
 check "a registered model under an unknown slug still gets its row's effort" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
 
 printf '%s' '{"panel":[{"slug":"a","model":"shared/m","provider":"openai-codex","effort":"high"},{"slug":"b","model":"shared/m","provider":"openai-codex","effort":"low"},{"slug":"c","model":"same/m","provider":"openai-codex","effort":"high"},{"slug":"d","model":"same/m","provider":"openai-codex","effort":"high"}]}' > "$tmp/shared.json"
@@ -1101,10 +1104,15 @@ amb_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/shared.json" CFP_SHIPPED_REGI
 check "an unknown slug over a model shared by rows with different efforts fails closed (rc 2)" "$amb_rc" "2"
 check "the ambiguity refusal says --slug must pick a row" "$(grepq "$(cat "$tmp/amb.err")" -F 'so --slug must say which' && echo yes || echo no)" "yes"
 check "the ambiguity refusal never reaches hermes" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
+rm -f "$tmp/eff.cap"
+bare_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/shared.json" CFP_SHIPPED_REGISTRY="$tmp/shared.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model shared/m >/dev/null 2>"$tmp/bare.err" || bare_rc=$?
+check "a bare --model over a shared model is ambiguous even though provider inference picks a row (rc 2)" "$bare_rc" "2"
+check "the bare --model refusal is the ambiguity refusal and never reaches hermes" "$(grepq "$(cat "$tmp/bare.err")" -F 'so --slug must say which' && [ ! -e "$tmp/eff.cap" ] && echo yes || echo no)" "yes"
 printf '%s' '{"panel":[{"slug":"e","model":"inh/m","provider":"openai-codex","effort":"high"},{"slug":"f","model":"inh/m","provider":"openai-codex"},{"slug":"h","model":"arr/m","provider":"openai-codex","effort":"high"},{"slug":"g","model":"arr/m","provider":"openai-codex","effort":["high"]}]}' > "$tmp/inherit.json"
 printf '%s' '{"panel":[{"slug":"f","model":"inh/m","provider":"openai-codex","effort":"high"}]}' > "$tmp/inherit-ship.json"
 rm -f "$tmp/eff.cap"
-printf '%s' "$DIFF" | CRITICS_JSON="$tmp/inherit.json" CFP_SHIPPED_REGISTRY="$tmp/inherit-ship.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug nope --provider openai-codex >/dev/null 2>&1
+printf '%s' "$DIFF" | CRITICS_JSON="$tmp/inherit.json" CFP_SHIPPED_REGISTRY="$tmp/inherit-ship.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug nope --provider openai-codex >/dev/null 2>&1; pos_rc=$?
+check "the positive run on the line above exits 0" "$pos_rc" "0"
 check "shared-model rows that resolve to one effort, one inherited from the shipped row, are not ambiguous" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
 rm -f "$tmp/eff.cap"
 arr_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/inherit.json" CFP_SHIPPED_REGISTRY="$tmp/inherit-ship.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model arr/m --slug nope --provider openai-codex >/dev/null 2>"$tmp/arr.err" || arr_rc=$?
@@ -1113,11 +1121,13 @@ check "the array refusal is the ambiguity refusal" "$(grepq "$(cat "$tmp/arr.err
 printf '%s' '{"panel":[{"slug":"x","model":"inh/m","provider":"openai-codex","effort":"low"},{"slug":"f","model":"inh/m","provider":"openai-codex","effort":"high"},{"slug":"y","model":"inh/m","provider":"openai-codex","effort":"medium"}]}' > "$tmp/ship-order.json"
 printf '%s' '{"panel":[{"slug":"f","model":"inh/m","provider":"openai-codex"}]}' > "$tmp/merged-noeff.json"
 rm -f "$tmp/eff.cap"
-printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHIPPED_REGISTRY="$tmp/ship-order.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug f --provider openai-codex >/dev/null 2>&1
+printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHIPPED_REGISTRY="$tmp/ship-order.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug f --provider openai-codex >/dev/null 2>&1; pos_rc=$?
+check "the positive run on the line above exits 0" "$pos_rc" "0"
 check "the shipped row with the exact slug wins over an earlier row with the same model" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
 printf '%s' '{"panel":[{"slug":"x","model":"inh/m","provider":"openai-codex","effort":"high"},{"slug":"y","model":"inh/m","provider":"openai-codex","effort":"high"}]}' > "$tmp/ship-same.json"
 rm -f "$tmp/eff.cap"
-printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHIPPED_REGISTRY="$tmp/ship-same.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug f --provider openai-codex >/dev/null 2>&1
+printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHIPPED_REGISTRY="$tmp/ship-same.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug f --provider openai-codex >/dev/null 2>&1; pos_rc=$?
+check "the positive run on the line above exits 0" "$pos_rc" "0"
 check "a renamed row inherits the one effort every shipped row of its model names" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
 printf '%s' '{"panel":[{"slug":"x","model":"inh/m","provider":"openai-codex","effort":"high"},{"slug":"y","model":"inh/m","provider":"openai-codex","effort":"low"}]}' > "$tmp/ship-differ.json"
 check "the fixtures this block writes parse as registries of usable rows" "$(for f in shared inherit inherit-ship ship-order merged-noeff ship-same ship-differ; do node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).panel;if(!Array.isArray(p)||!p.length||!p.every(r=>r&&r.slug&&r.model&&r.provider))process.exit(1)' "$tmp/$f.json" || echo "bad:$f"; done)" ""
@@ -1127,7 +1137,8 @@ differ_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHI
 check "a renamed row over shipped rows that disagree on effort fails closed (rc 2)" "$differ_rc" "2"
 check "that refusal never reaches hermes" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
 rm -f "$tmp/eff.cap"
-printf '%s' "$DIFF" | CRITICS_JSON="$tmp/shared.json" CFP_SHIPPED_REGISTRY="$tmp/shared.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model same/m --slug nope --provider openai-codex >/dev/null 2>&1
+printf '%s' "$DIFF" | CRITICS_JSON="$tmp/shared.json" CFP_SHIPPED_REGISTRY="$tmp/shared.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model same/m --slug nope --provider openai-codex >/dev/null 2>&1; pos_rc=$?
+check "the positive run on the line above exits 0" "$pos_rc" "0"
 check "rows sharing a model and an effort are not ambiguous" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
 
 printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","effort":"turbo"}]}' > "$tmp/turbo.json"
@@ -1148,7 +1159,8 @@ printf '%s' '{"type":"result","is_error":false,"result":"## Critical Issues (0 f
 CLEOF
 chmod +x "$tmp/claude-effort-launcher.sh"
 rm -f "$EFF_LEDGER"
-CLAUDE_ARGS_CAP="$tmp/claude-args.cap" HIMMEL_API_LANE=on CFP_CLAUDE_API_LAUNCHER="$tmp/claude-effort-launcher.sh" CR_CLAUDE_CRITIC_EFFORT=high CR_LEDGER="$EFF_LEDGER" bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api <<< "$DIFF" >/dev/null 2>&1
+CLAUDE_ARGS_CAP="$tmp/claude-args.cap" HIMMEL_API_LANE=on CFP_CLAUDE_API_LAUNCHER="$tmp/claude-effort-launcher.sh" CR_CLAUDE_CRITIC_EFFORT=high CR_LEDGER="$EFF_LEDGER" bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api <<< "$DIFF" >/dev/null 2>&1; pos_rc=$?
+check "the positive run on the line above exits 0" "$pos_rc" "0"
 check "a claude critic run records its effort on the score row" "$(eff_score)" "high"
 check "the claude launcher is handed that same effort" "$(grepq "$(cat "$tmp/claude-args.cap" 2>/dev/null)" -F -- '[--effort][high]' && echo yes || echo no)" "yes"
 

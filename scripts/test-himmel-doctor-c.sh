@@ -3277,7 +3277,7 @@ c121_run() { HIMMEL_DOCTOR_CRITICS_JSON="$1" HIMMEL_DOCTOR_CR_LEDGER="$2" HOME="
 echo "== C121: the last run recorded the registry's effort -> OK, an older run at another effort does not matter =="
 printf '%s\n' '{"kind":"score","model":"codex","effort":"medium"}' '{"kind":"avail","model":"codex","status":"ok"}' '{"kind":"score","model":"codex","effort":"high"}' > "$c121_t/match.jsonl"
 out="$(c121_run "$c121_t/ok.json" "$c121_t/match.jsonl")"
-if grepq "$out" -F 'OK   C121-reviewer-effort' && grepq "$out" -F 'codex' && ! grepq "$out" -E '(WARN|INFO) C121'; then pass "C121 matching last run prints OK"; else fail "C121 match -> $(printf '%s' "$out" | head -4)"; fi
+if [ -s "$c121_t/match.jsonl" ] && grepq "$out" -F 'OK   C121-reviewer-effort' && grepq "$out" -F 'codex high (last run matches)' && ! grepq "$out" -E '(WARN|INFO) C121'; then pass "C121 matching last run prints OK"; else fail "C121 match -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C121: the last run recorded another effort than the registry row -> WARN naming both =="
 printf '%s\n' '{"kind":"score","model":"codex","effort":"high"}' '{"kind":"score","model":"codex","effort":"medium"}' > "$c121_t/drift.jsonl"
 out="$(c121_run "$c121_t/ok.json" "$c121_t/drift.jsonl")"
@@ -3313,6 +3313,16 @@ done
 printf '%s\n' '{"kind":"score","model":"codex","effort":false}' '{"kind":"score","model":"codex"}' > "$c121_t/false-then-none.jsonl"
 out="$(c121_run "$c121_t/ok.json" "$c121_t/false-then-none.jsonl")"
 if grepq "$out" -F 'OK   C121-reviewer-effort' && grepq "$out" -F 'last run recorded no effort' && ! grepq "$out" -F 'earlier run did'; then pass "C121 an invalid older effort is not counted as an earlier recorded one"; else fail "C121 false then none -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C121: an object-valued registry effort -> WARN, and the other rows are still read =="
+printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","effort":{"level":"high"}}]}' > "$c121_t/objeffort.json"
+out="$(c121_run "$c121_t/objeffort.json" "$c121_t/match.jsonl")"
+if grepq "$out" -F 'WARN C121-reviewer-effort' && grepq "$out" -F "'codex'" && ! grepq "$out" -E '(INFO|OK  ) C121'; then pass "C121 object effort -> WARN naming the row"; else fail "C121 object effort -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C121: an unreadable ledger -> WARN, not the absent-history OK =="
+printf '%s\n' '{"kind":"score","model":"codex","effort":"high"}' > "$c121_t/locked.jsonl"
+chmod 000 "$c121_t/locked.jsonl"
+out="$(c121_run "$c121_t/ok.json" "$c121_t/locked.jsonl")"
+chmod 600 "$c121_t/locked.jsonl"
+if [ "$(id -u)" = 0 ]; then pass "C121 unreadable ledger (skipped as root: chmod does not bind)"; elif grepq "$out" -F 'WARN C121-reviewer-effort' && grepq "$out" -F 'could not be read' && ! grepq "$out" -F 'no run has recorded'; then pass "C121 unreadable ledger -> WARN"; else fail "C121 unreadable ledger -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C121: a dispatched row with no model -> WARN naming the row =="
 printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","effort":"high"},{"slug":"modelless","provider":"openai-codex","effort":"high"}]}' > "$c121_t/nomodel.json"
 out="$(c121_run "$c121_t/nomodel.json" "$c121_t/match.jsonl")"

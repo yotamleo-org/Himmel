@@ -187,6 +187,7 @@ known_block=""
 # --provider is absent: exit 5 SKIPPED, never a hermes call (--print-prompt makes
 # no call, so it still prints).
 # node (not jq): node is a hard himmel dependency where jq is not.
+_cfp_slug_arg="${slug:-}"
 if [ -z "$provider" ] && command -v node >/dev/null 2>&1; then
     _cfp_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _cfp_reg=""  # swallow-ok: falls back to the base file below
     _cfp_base_only=0
@@ -233,7 +234,6 @@ if [ -z "$provider" ] && [ "$print_prompt" -eq 0 ]; then
     esac
 fi
 
-_cfp_slug_arg="${slug:-}"
 if [ -z "${slug:-}" ]; then
     # last /-segment, lowercased, non-alphanumerics stripped, truncated to 16
     slug="$(printf '%s' "$model" | awk -F/ '{print $NF}' | tr '[:upper:]' '[:lower:]' | tr -cd '[:alnum:]' | cut -c1-16)"
