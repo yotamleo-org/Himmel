@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2016 # cond && ok || bad: ok and bad always return 0; the snippets hold literal $ variables
+# shellcheck disable=SC2015,SC2016
 # test-minerva-scripts-resolution.sh — minerva SKILL.md carries one himmel
 # resolver block at three sites (Mode, the critic seal, Terminal), each followed
 # by its own line. The block takes the himmel checkout from HIMMEL_REPO only and
@@ -48,14 +48,12 @@ rscripts="$repo/marketplace/plugins/himmel-ops/scripts"
 homefx="$td/homefx"; mk_repo "$homefx/Documents/github/himmel"
 gitrepo="$td/gitrepo"; git init -q "$gitrepo"; mk_repo "$gitrepo"
 
-# site-lines: the line after each end marker, in order Mode, seal, Terminal.
 check "site-lines: Mode line" 'bash "$S/autonomy-mode.sh" 2>/dev/null || echo interactive' "$(last_of 1)"
 check "site-lines: seal line" 'echo "$R"' "$(last_of 2)"
 check "site-lines: Terminal line" 'bash "$S/workers.sh" 2>/dev/null || true' "$(last_of 3)"
 [ "$(last_of 1)" != "$(last_of 2)" ] && [ "$(last_of 2)" != "$(last_of 3)" ] && [ "$(last_of 1)" != "$(last_of 3)" ] \
   && echo "ok - site-lines: the three site lines are distinct" || { echo "FAIL - site-lines: the three site lines are distinct"; fails=$((fails+1)); }
 
-# set-temp (D2): HIMMEL_REPO = a fixture checkout, CLAUDE_PLUGIN_ROOT unset.
 for n in 1 2 3; do
   run_s bash "$outside" "$n" HOME="$none" HIMMEL_REPO="$repo"
   check "set-temp: site $n rc 0" "0" "$rc"
@@ -74,7 +72,6 @@ done
 run_in bash "$outside" "$(site_text 2)" HOME="$none" HIMMEL_REPO="$repo/"
 check "set-slash: the seal site prints the path without the slash" "$repo" "$out"
 
-# stops: rc 1, the hint on stderr, nothing on stdout.
 stops(){
   local name="$1" cwd="$2"; shift 2
   local n
@@ -85,42 +82,33 @@ stops(){
     check "$name: site $n stdout empty" "" "$out"
   done
 }
-# unset and empty (D3): HOME holds Documents/github/himmel, which is never taken.
 stops unset "$outside" HOME="$homefx"
 stops empty "$outside" HOME="$homefx" HIMMEL_REPO=
-# unset-in-repo: the cwd sits inside a himmel checkout, which is never taken.
 stops unset-in-repo "$gitrepo" HOME="$homefx"
-# invalid: a missing dir. relative: a bare relative name of a fixture checkout.
 stops invalid "$outside" HOME="$homefx" HIMMEL_REPO="$td/missing"
 stops relative "$td" HOME="$homefx" HIMMEL_REPO="repo"
-# cpr-no-anchor: a valid CLAUDE_PLUGIN_ROOT alone does not stand in for HIMMEL_REPO.
 cpr="$td/cpr"; mk_scripts "$cpr/scripts"
 stops cpr-no-anchor "$outside" HOME="$homefx" CLAUDE_PLUGIN_ROOT="$cpr"
 stops cpr-no-anchor-empty "$outside" HOME="$homefx" CLAUDE_PLUGIN_ROOT="$cpr" HIMMEL_REPO=
 
-# cpr-wins (I4): a valid CLAUDE_PLUGIN_ROOT and a valid HIMMEL_REPO: the plugin's scripts dir.
 for n in 1 2 3; do
   run_s bash "$outside" "$n" HOME="$none" HIMMEL_REPO="$repo" CLAUDE_PLUGIN_ROOT="$cpr"
   check "cpr-wins: site $n S is the plugin's scripts dir" "$cpr/scripts" "$out"
 done
-# cpr-invalid: a CLAUDE_PLUGIN_ROOT without autonomy-mode.sh falls to R's copy.
 badcpr="$td/badcpr"; mkdir -p "$badcpr/scripts"
 for n in 1 2 3; do
   run_s bash "$outside" "$n" HOME="$none" HIMMEL_REPO="$repo" CLAUDE_PLUGIN_ROOT="$badcpr"
   check "cpr-invalid: site $n S is R's scripts dir" "$rscripts" "$out"
 done
 
-# codex-cache-only: only the Codex plugin cache holds scripts: the block stops.
 cache_home="$td/cachehome"; mk_scripts "$cache_home/.codex/plugins/cache/himmel/himmel-ops/9.9.9/scripts"
 stops codex-cache-only "$outside" HOME="$cache_home"
 
-# parity (I2): exactly three copies, byte-identical.
 markers="$(grep -c '# >>> himmel resolver' "$skill")"
 check "parity: exactly three resolver copies" "3" "$markers"
 check "parity: copy 1 = copy 2" "$(block_of 1)" "$(block_of 2)"
 check "parity: copy 2 = copy 3" "$(block_of 2)" "$(block_of 3)"
 
-# zsh: the Claude Code Bash tool runs the user's shell; set-temp and unset again under zsh.
 if command -v zsh >/dev/null 2>&1; then
   ZSHFLAGS=1
   for n in 1 2 3; do
