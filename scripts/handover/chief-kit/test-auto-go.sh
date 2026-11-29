@@ -44,6 +44,7 @@ lacks()    { printf '%s' "$2" | grep -qF -e "$3"; case $? in
 # shellcheck disable=SC1091
 . "$HERE/testlib-ready-pass.sh"
 ready_pass_bin "$tmp/ready-bin"
+export READY_STUB_DEFAULT_BODY='## Ticket coverage\n- ask: done\n\nRemaining: the docs follow\n\nRED then GREEN: the new row failed before the change\n'
 
 # A fixture anchor: a git repo whose origin is a local bare repo at the same commit,
 # carrying the real go-gate.sh and the two allowlists check 1 reads. The real go.sh,
@@ -374,7 +375,7 @@ check    "a second run appends a second row" "$(audit_rows)" "2"
 # A keyed PR under contract no with no recorded remainder is the merge's exit 26; ready-go refuses it at check 3,
 # so no delta no-op record and no GO file exist. The same PR with `Completes ticket: yes` passes.
 export READY_STUB_TITLE='fix(x): [HIMMEL-1] a partial change'
-run --dry-run 77 "$SHA"
+READY_STUB_BODY=$'## Ticket coverage\n- ask: done\n\nRED then GREEN: the new row failed before the change\n' run --dry-run 77 "$SHA"
 esc      "contract no, no remainder" 3
 contains "contract no, no remainder: the escalation names item 17" "$OUT" "17."
 check    "contract no, no remainder: no verdict record written" "$(find "$VDIR" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"

@@ -386,7 +386,7 @@ drive_ready_check() {
     AFFECT_FN=affect_ready_check RATE_BOUND=15 XM="gql-late"
     for m in $(modes_for); do
         EXTRA_ENV="HIMMEL_REPO=$GATE_REPO"
-        run_mode ready-check.sh "$m" 8 2 bash "$script" 77 "$SHA"
+        run_mode ready-check.sh "$m" 8 2 bash "$script" --contract yes 77 "$SHA"
     done
     EXTRA_ENV=""
 }
@@ -410,7 +410,7 @@ drive_go() {
             rm -rf "$cdir/quota/quota.tsv" "$cdir/quota/blocked"
             UNSCALED_MODE=main-hung
         fi
-        run_mode go.sh "$m" "$rbound" 11 bash "$script" 77 "$SHA"
+        run_mode go.sh "$m" "$rbound" 11 bash "$script" --contract yes 77 "$SHA"
         UNSCALED_MODE=""
         if [ "$m" = main-hung ] && [ "$FULL" != 1 ]; then
             if ! grep -q ' read ' "$ROW_DIR/stub.log" 2> /dev/null; then

@@ -36,6 +36,7 @@ STUB
 # READY_STUB_BODY / READY_STUB_TITLE (set, even to empty) replace the PR body and title a suite's GO is written for;
 # the default title carries a [KEY] (ready-check item 23 fails a keyless PR), so a GO needs --contract (item 17).
 DEFAULT_BODY='## Ticket coverage\n- ask: done\n\nRED then GREEN: the new row failed before the change\n'
+[ -z "${READY_STUB_DEFAULT_BODY:-}" ] || DEFAULT_BODY="$READY_STUB_DEFAULT_BODY"
 k=HIMMEL  # the title's key is data, so it is built here
 DEFAULT_TITLE="fix(x): [$k-1] t (#1)"
 case "$*" in

@@ -137,27 +137,27 @@ for args in "" "77" "x1 $SHA" "077 $SHA" "77 ${SHA%?}" "77 ${SHA}0" "77 01234567
 done
 
 # --- 2. clean PR -------------------------------------------------------------
-run --to HIMMEL-9-worker --token BE-N1-abc 77 "$SHA"
+run --contract yes --to HIMMEL-9-worker --token BE-N1-abc 77 "$SHA"
 check "clean: exit 0" "$RC" "0"
 contains "clean: ready-check lines pass through" "$OUT" "[PASS] 4. CR ledger"
 contains "clean: READY-GO PASS" "$OUT" "READY-GO PASS"
 contains "clean: COVERAGE line" "$OUT" "COVERAGE: [PASS] 7."
 contains "clean: TRUST none" "$OUT" "TRUST: none"
 contains "clean: TICKET key and status" "$OUT" "TICKET: HIMMEL-1 In Review"
-contains "clean: NEXT is the relative form the chief allow rule matches" "$OUT" "NEXT: bash scripts/handover/chief-kit/go.sh 77 $SHA"
+contains "clean: NEXT is the relative form the chief allow rule matches" "$OUT" "NEXT: bash scripts/handover/chief-kit/go.sh --contract yes 77 $SHA"
 lacks "clean: NEXT carries no absolute path" "$OUT" "bash $HERE"
-check "clean: the NEXT line is exactly the relative GO command" "$(printf '%s\n' "$OUT" | grep '^NEXT:')" "NEXT: bash scripts/handover/chief-kit/go.sh 77 $SHA"
+check "clean: the NEXT line is exactly the relative GO command" "$(printf '%s\n' "$OUT" | grep '^NEXT:')" "NEXT: bash scripts/handover/chief-kit/go.sh --contract yes 77 $SHA"
 contains "clean: exact GO line" "$OUT" "SENDMESSAGE to=HIMMEL-9-worker :: GO 77 $SHA, token BE-N1-abc"
 
 # --- 3. no pair -> no guessed line -------------------------------------------
-run 77 "$SHA"
+run --contract yes 77 "$SHA"
 check "no pair: exit 0" "$RC" "0"
 lacks "no pair: no SENDMESSAGE to=" "$OUT" "SENDMESSAGE to="
 contains "no pair: says it skipped" "$OUT" "SENDMESSAGE skipped"
 
 FOREIGN="$tmp/foreign"; git init -q "$FOREIGN"
 RG_REPO_CWD=$(cd "$READY_REPO" && pwd -P)
-OUT=$(cd "$FOREIGN" && STUB_REPO_CWD="$RG_REPO_CWD" bash "$SCRIPT" --to worker --token tok 77 "$SHA" 2>&1); RC=$?
+OUT=$(cd "$FOREIGN" && STUB_REPO_CWD="$RG_REPO_CWD" bash "$SCRIPT" --contract yes --to worker --token tok 77 "$SHA" 2>&1); RC=$?
 check    "foreign cwd: exit 0" "$RC" "0"
 contains "foreign cwd: TRUST none, the repo read found himmel" "$OUT" "TRUST: none"
 contains "foreign cwd: the title read found the PR" "$OUT" "TICKET: HIMMEL-1 In Review"
@@ -165,7 +165,7 @@ contains "foreign cwd: the GO line is printed" "$OUT" "SENDMESSAGE to=worker :: 
 
 # --- 4. no CR-ledger row at the head -------------------------------------------
 export READY_STUB_HEAD="$SHA2"
-run --to worker --token tok 77 "$SHA2"
+run --contract yes --to worker --token tok 77 "$SHA2"
 check "no CR row: exit 4" "$RC" "4"
 contains "no CR row: ready-check names check 4" "$OUT" "[FAIL] 4."
 contains "no CR row: READY-GO FAIL" "$OUT" "READY-GO FAIL"
@@ -175,18 +175,18 @@ export READY_STUB_HEAD="$SHA"
 
 # --- 5. trust-path hit ---------------------------------------------------------
 export STUB_FILE=scripts/ci/ci-trust-paths.txt
-run --to worker --token tok 77 "$SHA"
+run --contract yes --to worker --token tok 77 "$SHA"
 check "trust hit: exit 0" "$RC" "0"
 contains "trust hit: TRUST names the path" "$OUT" "TRUST: hit scripts/ci/ci-trust-paths.txt"
 lacks "trust hit: no plain GO line" "$OUT" "SENDMESSAGE"
-contains "trust hit: routes through the judge" "$OUT" "go.sh --trust-reviewed <judge qid> 77 $SHA"
-contains "trust hit: the judge route is the relative form" "$OUT" "run: bash scripts/handover/chief-kit/go.sh --trust-reviewed <judge qid> 77 $SHA"
+contains "trust hit: routes through the judge" "$OUT" "go.sh --trust-reviewed <judge qid> --contract yes 77 $SHA"
+contains "trust hit: the judge route is the relative form" "$OUT" "run: bash scripts/handover/chief-kit/go.sh --trust-reviewed <judge qid> --contract yes 77 $SHA"
 lacks "trust hit: the judge route carries no absolute path" "$OUT" "bash $HERE"
 unset STUB_FILE
 
 # --- 6. trust list unreadable: ready-check fails it before the trust step --------------------------------------------------
 export STUB_TRUST_LIST_FAIL=1
-run --to worker --token tok 77 "$SHA"
+run --contract yes --to worker --token tok 77 "$SHA"
 check "trust refused: exit 4" "$RC" "4"
 contains "trust refused: ready-check names check 12" "$OUT" "[FAIL] 12."
 lacks "trust refused: no GO line" "$OUT" "SENDMESSAGE"
@@ -194,31 +194,31 @@ unset STUB_TRUST_LIST_FAIL
 
 # --- 7. ticket ----------------------------------------------------------------
 export STUB_JIRA_STATUS=Done
-run --to worker --token tok 77 "$SHA"
+run --contract yes --to worker --token tok 77 "$SHA"
 contains "ticket: a Done ticket shows Done" "$OUT" "TICKET: HIMMEL-1 Done"
 unset STUB_JIRA_STATUS
 export STUB_JIRA_FAIL=1
-run --to worker --token tok 77 "$SHA"
+run --contract yes --to worker --token tok 77 "$SHA"
 contains "ticket: unreadable shows UNKNOWN" "$OUT" "TICKET: HIMMEL-1 UNKNOWN"
 unset STUB_JIRA_FAIL
 export STUB_TITLE="chore: no key here"
-run --to worker --token tok 77 "$SHA"
+run --contract yes --to worker --token tok 77 "$SHA"
 contains "ticket: a key-less title shows none" "$OUT" "TICKET: none"
 unset STUB_TITLE
 
 # --- 8. --ledger ---------------------------------------------------------------
 DOC="$tmp/x-chief.md"
 printf '# c\n\n## Results\n- 10:00 LIVE - start\n' > "$DOC"
-run --ledger "$DOC" --to worker --token tok 77 "$SHA"
+run --contract yes --ledger "$DOC" --to worker --token tok 77 "$SHA"
 check "ledger: exit 0" "$RC" "0"
 contains "ledger: LEDGER line printed" "$OUT" "LEDGER: appended"
 contains "ledger: bullet in the doc" "$(cat "$DOC")" "ready-go PR 77 $SHA: ready-check PASS, trust none, ticket HIMMEL-1"
 before=$(wc -l < "$DOC")
 export READY_STUB_HEAD="$SHA2"
-run --ledger "$DOC" --to worker --token tok 77 "$SHA2"
+run --contract yes --ledger "$DOC" --to worker --token tok 77 "$SHA2"
 export READY_STUB_HEAD="$SHA"
 check "ledger: a failing run appends nothing" "$(wc -l < "$DOC")" "$before"
-run --ledger "$tmp/missing.md" 77 "$SHA"
+run --contract yes --ledger "$tmp/missing.md" 77 "$SHA"
 check "ledger: missing doc -> exit 2" "$RC" "2"
 
 # --- 9. read-only --------------------------------------------------------------
@@ -260,12 +260,12 @@ contains "refused: says it was not evaluated" "$OUT" "READY-GO: not evaluated"
 lacks    "refused: no READY-GO FAIL" "$OUT" "READY-GO FAIL"
 lacks    "refused: no [FAIL] row" "$OUT" "[FAIL]"
 lacks    "refused: no GO line" "$OUT" "SENDMESSAGE"
-STUB_GH_RL=trust run --to worker --token tok 77 "$SHA"
+STUB_GH_RL=trust run --contract yes --to worker --token tok 77 "$SHA"
 check    "refused repo view: exit 5" "$RC" "5"
 contains "refused repo view: the quota line is printed" "$OUT" "QUOTA-PAUSE"
 lacks    "refused repo view: no TRUST: refused text" "$OUT" "TRUST: refused"
 lacks    "refused repo view: no GO line" "$OUT" "SENDMESSAGE"
-run --to worker --token tok 77 "$SHA"
+run --contract yes --to worker --token tok 77 "$SHA"
 check    "control: nothing refused, still exit 0" "$RC" "0"
 unset HIMMEL_QUOTA_DIR
 
@@ -285,11 +285,11 @@ ttrun() {
     local root="$1"; shift
     : > "$TTLOG"
     OUT=$(env "$@" GH_READ_ENV_ROOT="$root" HIMMEL_SECRETS_KEYRING=off HIMMEL_CONFIG_DIR="$tmp/himmelcfg" PATH="$tmp/tt:$PATH" \
-        GH_STUB_DELEGATE="$tmp/ttdelegate" GH_STUB_READ_TOKEN="$TTREAD" GHLOG="$TTLOG" bash "${RG_SCRIPT:-$SCRIPT}" --to worker --token tok 77 "$SHA" 2>&1); RC=$?
+        GH_STUB_DELEGATE="$tmp/ttdelegate" GH_STUB_READ_TOKEN="$TTREAD" GHLOG="$TTLOG" bash "${RG_SCRIPT:-$SCRIPT}" --contract yes --to worker --token tok 77 "$SHA" 2>&1); RC=$?
 }
 trust_line() { printf '%s\n' "$OUT" | grep '^TRUST:'; }
 
-run --to worker --token tok 77 "$SHA"
+run --contract yes --to worker --token tok 77 "$SHA"
 HEALTHY_TRUST="$(trust_line)"
 ttrun "$tmp/ttroot" GH_STUB_MAINFAIL=rate
 check    "8691 main spent: ready-go exits 0" "$RC" "0"
@@ -313,7 +313,7 @@ ANCHOR_CORE="$tmp/anchor-core"
 cp -R "$ANCHOR" "$ANCHOR_CORE"
 mkdir -p "$ANCHOR_CORE/scripts/ci"
 cp "$HERE/../../ci/ci-trust-paths-core.txt" "$ANCHOR_CORE/scripts/ci/ci-trust-paths-core.txt"
-READY_GO_ANCHOR="$ANCHOR_CORE" STUB_FILE=scripts/check-ci.sh run --to worker --token tok 77 "$SHA"
+READY_GO_ANCHOR="$ANCHOR_CORE" STUB_FILE=scripts/check-ci.sh run --contract yes --to worker --token tok 77 "$SHA"
 HEALTHY_CORE_TRUST="$(trust_line)"
 check    "8691 refused read token: the healthy run reaches the core-missing refusal" "$(printf '%s' "$HEALTHY_CORE_TRUST" | grep -c 'TRUST: refused list core-missing ')" "1"
 ttrun "$tmp/ttroot" GH_STUB_READFAIL=auth STUB_FILE=scripts/check-ci.sh READY_GO_ANCHOR="$ANCHOR_CORE"
