@@ -36,12 +36,13 @@
 #                  open PR and no Live state `pool-disposition:` line with a wake=pr:<n> or a wake=done:<KEY>
 #                  whose KEY has a live owner (the grammar of chief-sections/live-state.md; the queue: line
 #                  is not read; an unreadable chief doc is unread). A wake=proof:<KEY> (the work is
-#                  finished, its proof is owed), wake=operator or wake=upstream:<what> (an outside event) also
-#                  owns the note: it raises no duty and prints its own non-blocking
-#                  `NOTE resume-waits <KEY> <doc> <age> :: <why>` row naming the event; wake=date: and
-#                  wake=file: still hold nothing. A duty is printed as
+#                  finished, its proof is owed), wake=operator or wake=upstream:<what> (an outside event) or
+#                  wake=chief:<what> (an action only the chief can do, <what> a word with no space or comma)
+#                  also owns the note: it raises no duty and prints its own non-blocking
+#                  `NOTE resume-waits <KEY> <doc> <age> :: <why>` row naming the event (a chief: row says the
+#                  chief does it); wake=date: and wake=file: still hold nothing. A duty is printed as
 #                  `DUTY resume-unowned <KEY> <doc> <age> :: <why>`; a wake=done:<label> on a worker in no
-#                  fleet manifest is named stale in <why>. The notes are a copy refreshed in the background
+#                  fleet manifest, and a wake=done:<own key> (a self-wait), are named stale in <why>. The notes are a copy refreshed in the background
 #                  (CHIEF_DUTY_SWEEP_RESUME_NOTES in tests), read only when its trailer says complete and it is
 #                  1800 s old or less. `--resume-only --doc <chief doc> --workers-from <manifest> --notes <file>`
 #                  prints only these rows from that notes output (chief.sh next refuses on one)
@@ -239,16 +240,17 @@ resume_wake_why() {
                     if (e ~ /^pr:[0-9]+$/ || e ~ /^pr-[0-9]+-merge$/) ok = 1
                     else if (e ~ /^done:[A-Z]+-[0-9]+$/) {
                         if (index(owned, " " substr(e, 6) " ")) ok = 1
+                        else if (substr(e, 6) == k) r = r "; wake=" e " is stale: it waits on its own ticket; name what it waits on, or use wake=chief:<what> when only the chief can act"
                         else r = r "; wake=" e " has no live owner: no live worker and no open PR on " substr(e, 6)
                     } else if (e ~ /^done:./) {
                         l = substr(e, 6)
                         if (index(labels, " " l " ")) r = r "; wake=" e " is not a wake: done: takes a ticket key, not a worker label"
                         else r = r "; wake=" e " is stale: no worker " l " in the fleet manifest"
-                    } else if (e ~ /^proof:[A-Z]+-[0-9]+$/ || e == "operator" || e ~ /^upstream:./) {
+                    } else if (e ~ /^proof:[A-Z]+-[0-9]+$/ || e == "operator" || e ~ /^upstream:./ || e ~ /^chief:./) {
                         w = w ", " e
                         ok = 1
                     } else if (e ~ /^(date|file):/) r = r "; wake=" e " holds nothing (decisions 1281, 1282)"
-                    else r = r "; wake=" e " is not pr:<n>, done:<KEY>, proof:<KEY>, operator or upstream:<what>"
+                    else r = r "; wake=" e " is not pr:<n>, done:<KEY>, proof:<KEY>, operator, upstream:<what> or chief:<what>"
                 }
             }
         }
@@ -281,12 +283,16 @@ resume_unowned_rows() {
             else age="$((secs / 86400))d"; fi
         fi
         case "$why" in
+            "OWNED "*chief:*)
+                printf 'NOTE resume-waits %s %s %s :: an open RESUME doc (%s), no live worker, no open PR; waits on %s :: next: the chief does it (no worker owns this wait): act on it from this session, then relaunch the note or close %s\n' \
+                    "$key" "$path" "$age" "${st:-status=?}" "${why#OWNED }" "$key"
+                continue ;;
             "OWNED "*)
                 printf 'NOTE resume-waits %s %s %s :: an open RESUME doc (%s), no live worker, no open PR; waits on %s :: next: no worker action owed (no worker owns this wait); the wake holds the note until that event lands, then relaunch it or close %s\n' \
                     "$key" "$path" "$age" "${st:-status=?}" "${why#OWNED }" "$key"
                 continue ;;
         esac
-        printf 'DUTY resume-unowned %s %s %s :: an open RESUME doc (%s), no live worker, no open PR; %s :: next: relaunch it from %s, or give it a wake on its own line in the Live state of %s: pool-disposition: %s hold <what it waits on> wake=pr:<n>|done:<KEY>|proof:<KEY>|operator|upstream:<what>\n' \
+        printf 'DUTY resume-unowned %s %s %s :: an open RESUME doc (%s), no live worker, no open PR; %s :: next: relaunch it from %s, or give it a wake on its own line in the Live state of %s: pool-disposition: %s hold <what it waits on> wake=pr:<n>|done:<KEY>|proof:<KEY>|operator|upstream:<what>|chief:<what>\n' \
             "$key" "$path" "$age" "${st:-status=?}" "${why//::/:}" "$(q "$path")" "$(q "$doc")" "$key"
     done <<< "$1"
 }
