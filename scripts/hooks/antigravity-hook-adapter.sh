@@ -180,20 +180,51 @@ run_chain_with_payload() {
 }
 
 assume_peer_taint() {
-    local sid="$1" why="$2" s="${HOME:-}/.himmel/peer-bridge"
+    local sid="$1" why="$2" step="${3:-}" s="${HOME:-}/.himmel/peer-bridge" mark=""
     [ -d "$s" ] && [ -f "${HOME:-}/.config/himmel/peer-bridge/hmac.key" ] || return 0
     case "$sid" in '' | *[!A-Za-z0-9-]*) printf 'antigravity-hook-adapter: %s; cannot mark invalid session id\n' "$why" >&2; return 0 ;; esac
     [ "${#sid}" -le 64 ] || { printf 'antigravity-hook-adapter: %s; cannot mark invalid session id\n' "$why" >&2; return 0; }
+    mark="$sid"
+    case "$step" in '' | *[!0-9]*) ;; *) mark="$sid.pending.agy-$step" ;; esac
     { [ -d "$s/taint" ] || mkdir -m 700 "$s/taint"; } 2>/dev/null
-    if : > "$s/taint/$sid" 2>/dev/null; then
-        printf 'antigravity-hook-adapter: %s; peer taint assumed for session %s\n' "$why" "$sid" >&2
+    if : > "$s/taint/$mark" 2>/dev/null; then
+        printf 'antigravity-hook-adapter: %s; peer taint assumed for session %s until the record is read\n' "$why" "$sid" >&2
     else
         printf 'antigravity-hook-adapter: %s; cannot write the peer taint mark for session %s\n' "$why" "$sid" >&2
     fi
 }
 
+resolve_deferred_taint() {
+    local s="${HOME:-}/.himmel/peer-bridge" sid="" tr="" f="" step="" payload="" captured=""
+    [ -d "$s/taint" ] || return 0
+    sid="$(printf '%s' "$INPUT" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || return 0
+    case "$sid" in '' | *[!A-Za-z0-9-]*) return 0 ;; esac
+    [ "${#sid}" -le 64 ] || return 0
+    tr="$(printf '%s' "$INPUT" | jq -r '.transcriptPath // "" | if type == "string" then . else "" end')" || return 0
+    [ -f "$tr" ] && [ -r "$tr" ] || return 0
+    for f in "$s/taint/$sid".pending.agy-*; do
+        [ -e "$f" ] || continue
+        step="${f##*.pending.agy-}"
+        case "$step" in '' | *[!0-9]*) continue ;; esac
+        # shellcheck disable=SC2016
+        payload="$(tail -c 524288 -- "$tr" 2>/dev/null | jq -nRc --argjson s "$step" --arg sid "$sid" '
+            [inputs | fromjson?
+             | select(type == "object" and .step_index == $s and .content != null and (.status == "DONE" or .status == "ERROR"))
+             | .content | if type == "string" then . else tojson end] as $recs
+            | if ($recs | length) > 0 then
+                {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
+                 tool_response: {stdout: ($recs | join("\n")), error: ""}}
+              else empty end')" || continue
+        [ -n "$payload" ] || continue
+        [ -f "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" ] || continue
+        captured="$( { printf '%s' "$payload" | run_node_launcher --chain "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
+        [ "${captured##*EXIT:}" = 0 ] && rm -f -- "$f"
+    done
+    return 0
+}
+
 run_post_markers() {
-    local tool="$1" mapped="" why="" payload="" built="" found="" compact="" sid="" tr=""
+    local tool="$1" mapped="" why="" payload="" built="" found="" compact="" sid="" tr="" step=""
     mapped="$tool"
     [ "$tool" != "run_command" ] || mapped=Bash
     [ "$tool" != "read_file" ] || mapped=Read
@@ -231,7 +262,8 @@ run_post_markers() {
         edit_file | write_file) return 0 ;;
     esac
     if [ -n "$why" ]; then
-        assume_peer_taint "$sid" "$why"
+        step="$(printf '%s' "$compact" | jq -r '.stepIdx | if type == "number" and . >= 0 and . == floor then tostring else "" end')" || step="" # swallow-ok: an unread step writes the hard taint, the fail-closed side
+        assume_peer_taint "$sid" "$why" "$step"
         printf 'antigravity-hook-adapter: %s; the token-in-output scan did not run\n' "$why" >&2
         return 0
     fi
@@ -276,11 +308,13 @@ case "$HOOK_EVENT" in
                 }')" || exit 0
             run_chain_with_payload post "$POST_PAYLOAD" detect-dirty-primary.sh
         fi
+        resolve_deferred_taint
         [ -z "$POST_TOOL" ] || run_post_markers "$POST_TOOL"
         printf '{}\n'
         exit 0
         ;;
     PreToolUse)
+        resolve_deferred_taint
         ;;
     *)
         emit_deny "antigravity-hook-adapter: unsupported hookEventName '$HOOK_EVENT' — fail closed"
