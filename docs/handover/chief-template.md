@@ -261,20 +261,14 @@ At **{{FILL_PERCENT}} % fill, 90 k input in one turn, or `WAKE handover-budget`*
    record prints `SENDMESSAGE` (successor, worker's token) for a Live-state
    worker, `NOT-IN-LIVE-STATE` for one not in it: relay each **yourself**.
    `FAILED-INBOX` and `UNRESOLVED` too; on `relay-failed`, any undelivered.
-   Quote only the token a row prints (the worker's token record), never one typed
-   from memory. Never re-run it (it resends). It carries no fresh token: native and claudex
-   workers are not rotated; `--fresh` hands one. Then send the successor
-   `RELAYED <n> of <m>` naming any still unrelayed. This is your last relay: the
-   successor confirms the succession and sends the token-chain form to any worker
-   still unrelayed once you are gone. The block's `AFTER RELAYED` line is older
-   than this list: this list wins.
-5. **Wrap at once** with **one** command (writes `WRAPPED`, releases the lock),
-   then stop and read nothing more:
+   Quote only the token its row prints. Never re-run it (it resends). It carries
+   no fresh token; `--fresh` hands one. Then send the successor
+   `RELAYED <n> of <m>` naming any still unrelayed: your last relay (the
+   successor handles the rest; this list beats the block's `AFTER RELAYED` line).
+5. **Wrap at once**, then stop: **one** command (writes `WRAPPED`, releases the lock):
    `bash scripts/handover/chief/chief.sh wrap "{{STATE_DIR}}/{{SESSION_NAME}}.md" <release-token> '<one line>'`.
-   It refuses (exit 4) while a subagent of yours runs: persist its verdict with
-   `write-verdict.sh` once it returns, then run the same command again. A bus
-   record a worker sends you after this lands with your live successor; your
-   successor's waiter then closes this window.
+   Exit 4 means a subagent of yours runs: persist its verdict with
+   `write-verdict.sh` once it returns, then re-run. Later bus records go to your successor.
 
 Write every bullet below with
 `bash scripts/handover/chief-kit/append-results.sh <doc> '<text>'`. A bullet
