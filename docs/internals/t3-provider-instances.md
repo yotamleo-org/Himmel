@@ -107,6 +107,28 @@ beside `.t3.instance_allowlist`:
   `T3_PI_BUILTIN_RELAY=1`; the default is off, with a warning, until a read-only
   check shows T3 lists such an entry.
 
+## Limits readout: exemption
+
+T3 shows "Could not read limits." for every `claudeAgent_<profile>` instance. The
+exemption: himmel turns the readout off for these instances and keeps the feature.
+
+- **Cause (read from the T3 source; the probe was not re-run):** T3 reads a Claude
+  instance's limits with one `claude` process per instance (`ClaudeProvider.ts`,
+  `probeClaudeCapabilities`), and gives the usage call 4 s (`DEFAULT_TIMEOUT_MS`).
+  A failure or timeout is reported as "Could not read limits." The probe never reads an
+  instance's `launchArgs`, so the profile settings are not the cause. Every instance
+  here carries only `launchArgs`, so all of them probe the same default Claude account
+  at once. The likely cause is that load against the 4 s limit; it is unconfirmed.
+- **Switch:** T3 has none today. `enabled: false` turns the whole provider off, and no
+  other `config` key reaches the probe. The change is offered upstream: an instance
+  `config.usageLimits: false` that leaves the readout out. Until it ships and the
+  station's T3 includes it, the readout stays as it is and this script writes nothing for it.
+- **Turning it back on:** the feature code is not touched. With the switch shipped, the
+  exemption is one `config.usageLimits` value per instance; removing it, or setting it
+  `true`, restores the readout.
+- A change to the station's live T3 settings reaches the station only through
+  `himmel-update` after a merge, never hot.
+
 ## Dry run, then apply
 
 ```bash
