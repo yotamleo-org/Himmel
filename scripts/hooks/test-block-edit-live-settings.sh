@@ -4068,13 +4068,13 @@ assert_rc "11804-10 control: append-results with a host redirect into the regist
 assert_rc "11804-11 control: guest-exec chained to a second command naming the registry denies" 2 \
     "$(bash_rc_of "$WT2" "$GX 'ls' && tee ~/.claude/sessions/x" HOME="$T3H")"
 assert_rc "11804-14 control: a script only named guest-exec.sh outside scripts/vm keeps the text judged and denies" 2 \
-    "$(bash_rc_of "$WT2" "bash /tmp/guest-exec.sh ubuntu_new -- 'ls ~/.claude/sessions'" HOME="$T3H")"
+    "$(bash_rc_of "$WT2" "bash /opt/lookalike/guest-exec.sh ubuntu_new -- 'ls ~/.claude/sessions'" HOME="$T3H")"
 assert_rc "11804-15 control: a script only named append-results.sh outside chief-kit keeps the text judged and denies" 2 \
-    "$(bash_rc_of "$WT2" "bash /tmp/append-results.sh /x/doc.md 'ls ~/.claude/sessions'" HOME="$T3H")"
+    "$(bash_rc_of "$WT2" "bash /opt/lookalike/append-results.sh /x/doc.md 'ls ~/.claude/sessions'" HOME="$T3H")"
 assert_rc "11804-16 control: a prefix assignment that swaps the host runner keeps the guest text judged and denies" 2 \
-    "$(bash_rc_of "$WT2" "HIMMEL_VMSDK=/tmp/x.py $GX 'ls ~/.claude/sessions'" HOME="$T3H")"
+    "$(bash_rc_of "$WT2" "HIMMEL_VMSDK=/opt/lookalike/x.py $GX 'ls ~/.claude/sessions'" HOME="$T3H")"
 assert_rc "11804-17 control: a runner override set in an earlier segment keeps the guest text judged and denies" 2 \
-    "$(bash_rc_of "$WT2" "export HIMMEL_VMSDK=/tmp/x.py; $GX 'ls ~/.claude/sessions'" HOME="$T3H")"
+    "$(bash_rc_of "$WT2" "export HIMMEL_VMSDK=/opt/lookalike/x.py; $GX 'ls ~/.claude/sessions'" HOME="$T3H")"
 JC='node /x/scripts/jira/dist/index.js comment HIMMEL-1'
 assert_rc "11804-12 jira --comment text naming the registry folder allows" 0 \
     "$(bash_rc_of "$WT2" "$JC --comment \"the guard refused ls ~/.claude/sessions\"" HOME="$T3H")"
