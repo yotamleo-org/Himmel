@@ -112,6 +112,17 @@ capacity, and never through the housekeeping digest. The wake prints one fix lin
 class present; clear each key by that fix. `held-hi=?` (the pool snapshot is stale,
 quota-paused or stalled) neither wakes nor resets the set; no field clears it.
 
+**`WAKE held-blocker-stuck <held> <blocker> <reason>`.** A HELD queue row of your chief
+doc whose `wake=pr:<n>` or `wake=done:<KEY>` names an open PR that is itself stuck. Held
+and blocker read `#<pr>/<KEY>`. Three stuck classes, each after 30 minutes
+(`CHIEF_WAIT_HELDBLK_MIN`): a judge NO-GO at the PR's current head with no newer push
+(a push moves the head, so a later push stays quiet); a failed CI run at that head; no
+manifest worker on the PR's ticket whose last status marker is not WRAPPED, HALTED or
+MERGED. One line per stuck state, once: the same state does not wake again while it
+stands, and a state that clears and returns wakes again. A High held row is named first.
+The tick line follows. Read the blocker's verdict or run, then fix the blocker, relaunch
+its owner, or re-rule the hold; do not read past it as a hold that is correctly waiting.
+
 `close-cand=<keys>` names To Do tickets that block others although every coverage item
 naming them in a commit of `origin/main` is done. Each new value adds one
 `close-candidate <keys>` housekeeping line, never a wake of its own (nothing is queued
@@ -180,7 +191,9 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     chief using `chief.sh next` (relay-on-live by default unless
     `--no-relay-on-live`, and it needs `--doc`) gets `WAKE relay-on-live
     successor=<session>`, then `relay-batch.sh`'s SENDMESSAGE lines and its
-    closing `RELAYED <n> of <m>` line, once the successor's lock is held fresh;
+    closing `RELAYED <n> of <m>` line, once the successor's lock is held fresh
+    (the successor starts by itself: `next --arm` fires its signal once the HANDOFF
+    is filled or after `CHIEF_SIGNAL_GRACE_SEC`, never on your turn end);
     send each SENDMESSAGE line first (n counts them), then the `RELAYED` line to
     the successor, naming every worker still unrelayed. A batch that fails or
     times out wakes `relay-failed rc=<n>` with its partial output and no

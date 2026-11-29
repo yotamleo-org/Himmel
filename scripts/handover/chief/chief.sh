@@ -143,6 +143,9 @@ then wakes the outgoing console ONCE, when the successor holds its queue lock, w
 relay-batch.sh's SENDMESSAGE lines, so the outgoing console need not ask before
 relaying. It sends nothing itself. --no-relay-on-live (next only) leaves no marker;
 --relay-on-live is the default and stays accepted.
+next --arm fires the successor's start signal itself: a detached watcher touches it
+once the HANDOFF holds no `<...>` placeholder, or CHIEF_SIGNAL_GRACE_SEC (default
+300) seconds after next, whichever comes first. A hand touch only fires it sooner.
 next appends the outgoing shift's load row to the bucket's load record
 (chief-kit/chief-load-row.sh); --reason (next only) is the handover reason it records.
 chief-kit/chief-load-report.py <bucket> prints tokens per live worker-hour and T(N) from it.
@@ -392,12 +395,12 @@ bus_note() {
     printf '%s bus: %s\n' "$(date +%F_%T)" "$2" >> "$1"
 }
 
-# do_arm <session> <doc> <fill-signal> <log> -- launch (or foreground-run,
+# do_arm <session> <doc> <fill-signal> <log> [handoff] -- launch (or foreground-run,
 # under CHIEF_ARM_FOREGROUND=1) the headed-arm target and print the armed
 # lines. deadline_epoch/model/workdir are read from the outer resolution
 # (constant for the whole invocation), not passed positionally.
 do_arm() {
-    local session="$1" doc="$2" fill_signal="$3" log="$4" arm
+    local session="$1" doc="$2" fill_signal="$3" log="$4" handoff="${5:-}" arm
     # CONSOLE_ROLE is retired (its only working value was the
     # implicit default; a relay is a worker, armed via headed-arm-worker.sh --relay,
     # never through this chief path). A chief is what chief.sh arms, so
@@ -488,6 +491,7 @@ do_arm() {
     if [ "$CONTEXT_GIVEN" -eq 1 ]; then
         export CHIEF_CONTEXT="$CHIEF_CONTEXT_RESOLVED_MODE"
     fi
+    [ -z "$handoff" ] || fire_signal_when_ready "$handoff" "$fill_signal" "$SIGNAL_GRACE_SEC"
     if [ "${CHIEF_ARM_FOREGROUND:-0}" = "1" ]; then
         bash "$arm" --role chief "$session" "$doc" "$fill_signal" "$deadline_epoch" "$log" "$model"
     elif command -v setsid >/dev/null 2>&1; then
@@ -497,6 +501,19 @@ do_arm() {
     fi
     echo "armed: name=$session doc=$doc signal=$fill_signal deadline=$deadline_epoch log=$log"
     echo "arm-log: $log"
+}
+
+fire_signal_when_ready() {
+    # shellcheck disable=SC2016
+    local w='h=$1 s=$2 end=$(( $(date +%s) + 10#$3 ))
+while [ ! -e "$s" ] && [ "$(date +%s)" -lt "$end" ] && { grep -q "\`<[^\`]*>\`" "$h" 2>/dev/null; [ "$?" -ne 1 ]; }; do sleep 2; done
+[ -e "$s" ] || : > "$s"'
+    if command -v setsid >/dev/null 2>&1; then
+        setsid nohup bash -c "$w" signal-fire "$1" "$2" "$3" </dev/null >/dev/null 2>&1 &  # t13b-ok: one detached watcher, bounded by its grace
+    else
+        nohup bash -c "$w" signal-fire "$1" "$2" "$3" </dev/null >/dev/null 2>&1 &  # t13b-ok: one detached watcher, bounded by its grace
+    fi
+    echo "signal-fire: $2 once the HANDOFF is filled, at the latest in ${3}s"
 }
 
 # The predecessor's wrap. A chief run inside its own session
@@ -842,6 +859,10 @@ done
 
 case "$DEADLINE_MIN" in
     ''|*[!0-9]*) err "--deadline-min must be a positive integer, got '$DEADLINE_MIN'"; exit 1 ;;
+esac
+SIGNAL_GRACE_SEC="${CHIEF_SIGNAL_GRACE_SEC:-300}"
+case "$SIGNAL_GRACE_SEC" in
+    ''|*[!0-9]*) err "CHIEF_SIGNAL_GRACE_SEC must be a whole number of seconds, got '$SIGNAL_GRACE_SEC'"; exit 1 ;;
 esac
 
 # --- resolve root / slug / repo (moved ahead of the project-inheritance
@@ -3641,10 +3662,10 @@ cmd_next() {
     fi
 
     if [ "$ARM" -eq 1 ]; then
-        do_arm "$session" "$doc" "$fill_signal" "$log"
+        do_arm "$session" "$doc" "$fill_signal" "$log" "$predecessor_handoff"
         # The whole tail of the outgoing chief, said once and last, and only for an armed
         # successor: a refused arm exits above, and an unarmed one never reports LIVE.
-        echo "after-next: relay (WAKE relay-on-live, else relay-batch.sh once), send RELAYED, re-arm the muted waiter once, read nothing and end your turn; on the successor's LIVE relay any worker it names as not relayed, then run chief.sh wrap and stop"
+        echo "after-next: fill the HANDOFF (the successor's signal fires itself), relay (WAKE relay-on-live, else relay-batch.sh once), send RELAYED, re-arm the muted waiter once, read nothing and end your turn; on the successor's LIVE relay any worker it names as not relayed, then run chief.sh wrap and stop"
     fi
 }
 
