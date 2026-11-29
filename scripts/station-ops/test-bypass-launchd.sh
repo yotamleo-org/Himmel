@@ -1078,7 +1078,7 @@ swap_pending() {
     rm -f "$stage"
     case $kind in
         fifo) mkfifo "$stage" ;;
-        symlink) cp "$BRIEF" "$D/swapped"; ln -s "$D/swapped" "$stage" ;;
+        symlink) cp "$BRIEF" "$D/swapped" || fail "11883: the symlink swap target was copied"; ln -s "$D/swapped" "$stage" ;;
         dangling) ln -s "$D/nowhere" "$stage" ;;
     esac
     sleep "$gap"
@@ -1095,8 +1095,8 @@ for spec in fifo:0 symlink:0 dangling:0 fifo:0.5 symlink:0.5 dangling:0.5; do
     reply "$OPERATOR" "$OPERATOR" "go $CODE"
     wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go HIMMEL-1-N1-sweep-pr1"
     wait_path "$Q/r.req.held" || fail "11883: the daemon wrote its held marker for the $kind swap"
-    rm -f "$D/dry.rc" "$D/dry.msg"
     swap_pending "$kind" "$gap"
+    rm -f "$D/dry.rc" "$D/dry.msg"
     wait_for "$Q/daemon.log" "REFUSED after go HIMMEL-1-N1-sweep-pr1 (the request changed"
     assert_contains "RED 10912: a held request swapped for a $kind is refused$tag" "REFUSED after go HIMMEL-1-N1-sweep-pr1 (the request changed since the ask)" "$(cat "$Q/daemon.log")"
     assert_absent "RED 10912: a swapped $kind launches nothing$tag" "launched" "$([ -e "$D/launch.env" ] && echo launched)"
