@@ -1088,6 +1088,21 @@ got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$ROOT/cy12u/$SC12/verdicts
 carry12 "$ROOT/cy12m" "supersedes: K/judge:@KSHA@"$'\n'"supersedes: K/judge"
 got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$ROOT/cy12m/$SC12/verdicts" J 93 "$NG" "$B12" "$ROOT/cy12m" "$NG")
 [ "${got%%|*}" = 2 ] || fail "12n: a malformed signed supersedes: line on the hop root's GO is rc 2: $got"
+brgo12() {
+    local v="$1" rf="$1/J/other.md"
+    printf '# VERDICT J - judge\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head %s%s%s.\n\nbranch: other\n%s\n\n## Evidence checked\n\ne\n' "$T3" '`' "$A12" '`' "$2" > "$rf"
+    sign12 "$v" J other "$SC12"
+}
+carry12 "$ROOT/cy12p" "pr-note: none"
+v12p="$ROOT/cy12p/$SC12/verdicts"
+brgo12 "$v12p" "supersedes: K/judge:$(sha12 "$v12p/K/judge.md")"
+got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$v12p" J 93 "$NG" "$B12" "$ROOT/cy12p" "$NG")
+[ "${got%%|*}" = 1 ] || fail "12n: a newer signed GO in the qid that names no pr: 93 never names a NO-GO of PR 93 for the carry to pass: $got"
+carry12 "$ROOT/cy12q" "supersedes: K/judge:@KSHA@"
+v12q="$ROOT/cy12q/$SC12/verdicts"
+brgo12 "$v12q" "pr-note: none"
+got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$v12q" J 93 "$NG" "$B12" "$ROOT/cy12q" "$NG")
+[ "$got" = "0|superseded K judge $A12 $T2" ] || fail "12n: a newer signed GO in the qid that names no pr: 93 does not displace PR 93's own GO naming the NO-GO: $got"
 
 # --- 12f. Structure: the carry rule is never re-inlined in go.sh or auto-go.sh
 AUTO_GO_SRC="${AUTO_GO_SRC:-$HERE/../handover/chief-kit/auto-go.sh}"
