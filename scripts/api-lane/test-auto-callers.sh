@@ -19,10 +19,6 @@ scripts/luna/graphmap-cadence.sh
     printf 'if [ -e %s ]; then echo "[semantic paused: marker present]"; %s; else echo "[semantic active]"; HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto GRAPH_CADENCE_SEMANTIC_BACKEND=claude-api %s --semantic; fi' "$q_pause" "$base" "$base"
 scripts/luna/graphmap-cadence.sh
         backend="claude-api" lane="HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto "
-scripts/lib/api-credit-state.mjs
-// routing for HIMMEL_API_ACCOUNT=auto. Of the configured accounts whose row has room for the whole
-scripts/jira/src/commands/release.ts
-    HIMMEL_API_LANE: 'on', HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: 'off', HIMMEL_API_TOOLS: '',
 scripts/lib/llm-backend.sh
         && { llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}" || [ "${HIMMEL_API_ACCOUNT:-}" = "auto" ]; }
 docs/internals/api-lane.md
@@ -177,8 +173,8 @@ else
 fi
 
 echo "TEST: check 1 and 2 rows"
-fresh; allowed_line scripts/lib/api-credit-state.mjs 'routing for HIMMEL_API_ACCOUNT=auto' >>"$T/scripts/lib/api-credit-state.mjs"
-expect_hit "a second copy of an allowed line fails" "check1-2 scripts/lib/api-credit-state.mjs:"
+fresh; allowed_line scripts/luna/graphmap-cadence.sh 'lane="HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto "' >>"$T/scripts/luna/graphmap-cadence.sh"
+expect_hit "a second copy of an allowed line fails" "check1-2 scripts/luna/graphmap-cadence.sh:"
 fresh; echo 'export HIMMEL_API_ACCOUNT=auto' >>"$T/scripts/luna/graphmap-cadence.sh"
 expect_hit "HIMMEL_API_ACCOUNT=auto in an allowed file fails" "check1-2 scripts/luna/graphmap-cadence.sh:"
 fresh; echo '# account A|B|C|auto' >>"$T/scripts/lib/llm-backend.sh"

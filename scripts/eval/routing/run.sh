@@ -117,6 +117,7 @@ for line in open(sys.argv[4], encoding="utf-8"):
     exit 0
 fi
 
+# billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "makes real, billed model calls; set HIMMEL_BILLED_OK=1 (on-demand only)"
 [ -n "$out" ] || die "--out <dir> is required"
 mkdir -p "$out" || exit 2

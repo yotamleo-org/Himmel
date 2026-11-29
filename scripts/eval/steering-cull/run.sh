@@ -53,6 +53,7 @@ case "$reps" in ''|*[!0-9]*|0|00*) die "--reps needs a positive integer, not '$r
 case "$tmo" in ''|*[!0-9]*|0|00*) die "--timeout needs a positive integer of seconds, not '$tmo'" ;; esac
 case "$ceiling" in *[!0-9]*) die "--ceiling needs an integer cost-eq, not '$ceiling'" ;; esac
 python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) > 0 else 1)' "$max_usd" 2>/dev/null || die "--max-usd needs a positive number, not '$max_usd'"
+# billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "makes real, billed model calls; set HIMMEL_BILLED_OK=1 (on-demand only)"
 python3 "$CULL" check >/dev/null || die "rows.json no longer matches its baseline fixtures (cull.py check)"
 

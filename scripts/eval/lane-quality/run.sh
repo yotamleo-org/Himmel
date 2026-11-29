@@ -137,6 +137,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 TASKS="$HERE/tasks"
 die() { echo "lane-quality: $*" >&2; exit 64; }
 usage() { sed -n '2,96p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+# billed-opt-in: HIMMEL_BILLED_OK
 need_billed() { [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "$1 makes real, billed model calls; set HIMMEL_BILLED_OK=1 (on-demand only)"; }
 has_arg() { local w=$1 a; shift; for a in "$@"; do if [ "$a" = "$w" ]; then return 0; fi; done; return 1; }
 command -v jq >/dev/null 2>&1 || die "jq is required"

@@ -191,7 +191,7 @@
       "id": "s.cost",
       "source": {
         "file": "scripts/lanes/worker-pr-open.sh",
-        "line": 146,
+        "line": 131,
         "text": "if ! raw=$(\"$HERE/worker-burn.sh\" --profile \"$profile\""
       },
       "lane": "console",
@@ -2775,7 +2775,7 @@
       "id": "m.p.write.park",
       "source": {
         "file": "marketplace/plugins/himmel-ops/scripts/ticket-standard-check.sh",
-        "line": 100,
+        "line": 99,
         "text": "echo \"parked in intake queue: $dest\""
       },
       "from": "p.write",

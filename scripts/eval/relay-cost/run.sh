@@ -40,6 +40,7 @@ case "$max_calls" in ''|*[!0-9]*|0) die "--max-calls needs a positive integer" ;
 case "$arms" in *[[:space:]]*) die "--arms is comma-separated" ;; esac
 for a in ${arms//,/ }; do case "$a" in sonnet|haiku|script|path) ;; *) die "unknown arm: $a" ;; esac; done
 case ",$arms," in *,sonnet,*|*,haiku,*)
+    # billed-opt-in: HIMMEL_BILLED_OK
     [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "the model arms make real, billed calls; set HIMMEL_BILLED_OK=1" ;;
 esac
 mkdir -p "$out" || exit 2
