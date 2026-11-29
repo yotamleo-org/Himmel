@@ -450,7 +450,7 @@ item 22 reads both. See §1 enforcement-honesty.
 
 ## Review rounds
 
-`/pr-check` counts a review round only when a panel reviewed new work. The first round reviews the whole PR. Every
+`/pr-check` counts every started round unless a give-back rule applies. The first round reviews the whole PR. Every
 later round reviews only the increment since the head the last counted round ran on (`review-round.sh start` prints
 it; the whole PR rides along as context). The increment's class decides what the round costs:
 
@@ -464,7 +464,12 @@ it; the whole PR rides along as context). The increment's class decides what the
   at the reviewed head, or a judge NO-GO), as `postcap-fixed` (also reached through free rounds), after a red CI, or
   on a judge or chief grant.
 
-A round whose panel wrote no row is given back. A refusal past the cap (exit 8) names the rethink first: split the
+A round whose panel aborted before it ran is given back (`abort`). A round whose panel exited 0 or 1 is given back by
+panel-first-pass (`abort --unanswered`) when the round spent a counter step, a non-Claude critic that this run's panel
+reported failed has an `unavailable` row with a provider-failure reason written during the round, and no critic has an
+ok or finding row at the head. At most three rounds are given back per outage; the fourth counts. A same-head re-run
+that writes no fresh `unavailable` row counts. Panel exits 2, 5 and 6 settle as before. A refusal past the cap (exit 8)
+names the rethink first: split the
 PR or narrow the change, then ask the chief for a judge NO-GO or a grant. Detail: `scripts/cr/pr-check-ref/30-step3-panel.md`.
 
 ## A judge GO over a NO-GO at the same head
