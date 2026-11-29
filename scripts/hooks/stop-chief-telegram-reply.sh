@@ -1,38 +1,4 @@
 #!/usr/bin/env bash
-# stop-chief-telegram-reply.sh — Stop hook.
-#
-# WHY: on 2026-11-16 the operator asked chief AQ on Telegram for a status; the
-# chief wrote it in its own session, its turn ended, and nothing reached the
-# operator for ten minutes. A receipt cannot show the miss: the bridge acks
-# every delivered line under the chief's name. The transcript can. At Stop this
-# hook reads the turn, and blocks it once when a delivered `WAKE telegram`
-# block held an operator line and no `chief-route.ts reply|send-file` call
-# followed it.
-#
-# The turn starts after the last stop_hook_summary in the window. With none,
-# it starts at the last user entry that has no tool_result part and is not an
-# isMeta entry the harness writes mid-turn (an isMeta peer message,
-# origin.kind "peer", does start a turn). With neither, the window is the turn.
-#
-# Delivered blocks come from two places: the waiter output file each
-# <task-notification> names (a user prompt or a queued_command attachment),
-# read only when it is a regular file and not a symlink, first 64 KiB; and a
-# `WAKE telegram` block inside any user text of the turn.
-#
-# ROUTING: wired as its own Stop entry, never through stop-queue.mjs, because
-# the block must reach Claude Code before the turn ends (as the idle guard).
-#
-# FAIL-OPEN (a workflow nudge, scripts/hooks/CLAUDE.md): every input it cannot
-# read exits 0 with no stdout. It writes no file, makes no network or model
-# call, and reads only the transcript and the output files the turn names.
-# Every subprocess shares one 8-second deadline.
-#
-# The one jq pass prints tab-separated records for the turn only, <idx> being
-# the entry's position in the window: `F <idx> <path>` an <output-file> named in
-# a user or queued prompt; `T <idx> <line>` a line of a user text holding
-# `WAKE telegram`, closed by `E <idx>`; `C <idx> <cmd>` an assistant Bash command
-# naming chief-route.ts. An output file counts when its first line is
-# `WAKE telegram` and the block under it holds an operator line.
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -113,11 +79,11 @@ JQ_PASS='
   | range($s; length) as $i
   | $r[$i] as $e
   | if $e.k == "assistant" then
-      $e.cmds[] | select(contains("chief-route.ts")) | "C\t\($i)\t\(gsub("[\n\r\t]"; " "))"
+      $e.cmds[] | select(contains("chief-route.ts")) | "reply\t\($i)\t\(gsub("[\n\r\t]"; " "))"
     elif $e.k == "user" or $e.k == "queued" then
-      ( $e.prompts[] | scan("<output-file>([^<]*)</output-file>") | "F\t\($i)\t\(.[0])" ),
+      ( $e.prompts[] | scan("<output-file>([^<]*)</output-file>") | "file\t\($i)\t\(.[0])" ),
       ( ($e.prompts + $e.results)[] | select(contains("WAKE telegram"))
-        | ((split("\n")[] | "T\t\($i)\t\(gsub("\r"; "") | gsub("\t"; " "))"), "E\t\($i)") )
+        | ((split("\n")[] | "line\t\($i)\t\(gsub("\r"; "") | gsub("\t"; " "))"), "end\t\($i)") )
     else empty end'
 
 # swallow-ok: a window jq cannot read, or one past the deadline, is let through
@@ -163,17 +129,17 @@ in_block=0
 while IFS=$'\t' read -r kind idx rest; do
     case "$idx" in ''|*[!0-9]*) continue ;; esac
     case "$kind" in
-        F)
+        file)
             [ -f "$rest" ] && [ -r "$rest" ] && [ ! -L "$rest" ] || continue
             if _bounded head -c 65536 "$rest" 2>/dev/null | file_block_has_operator; then note_block "$idx"; fi
             ;;
-        T)
+        line)
             if [ "$rest" = "WAKE telegram" ]; then in_block=1; continue; fi
             case "$rest" in ''|'WAKE '*) in_block=0; continue ;; esac
             if [ "$in_block" -eq 1 ] && is_operator_line "$rest"; then note_block "$idx"; fi
             ;;
-        E) in_block=0 ;;
-        C)
+        end) in_block=0 ;;
+        reply)
             [[ $rest =~ $REPLY_RE ]] && reply_idx="$reply_idx $idx"
             ;;
     esac

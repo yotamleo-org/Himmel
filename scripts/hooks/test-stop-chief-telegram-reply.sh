@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Suite for scripts/hooks/stop-chief-telegram-reply.sh: the Stop
-# hook that blocks a chief turn once when a delivered Telegram line got no
-# routed reply.
-#
-# Each row builds a fixture transcript in the entry shapes Claude Code writes
-# (string or array user content, assistant tool_use parts, api-request-blob
-# copies, attachment and system entries between them), plus any waiter output
-# files, then a Stop payload naming them. Every row asserts three things: the
-# hook file exists, rc is 0, and stdout is either nothing or exactly one block
-# line. Rows run with HIMMEL_CONSOLE_LEG unset. Chat ids are 1001.
-#
 # bash 3.2-safe.
 set -uo pipefail
 
