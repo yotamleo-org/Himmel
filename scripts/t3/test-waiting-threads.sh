@@ -2,7 +2,7 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 WT="$HERE/waiting-threads.sh"
-T="$(mktemp -d "${TMPDIR:-.}/waiting-threads-test.XXXXXX")" || exit 1
+T="$(mktemp -d -t waiting-threads-test.XXXXXX)" || exit 1
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
