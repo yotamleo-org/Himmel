@@ -2965,7 +2965,7 @@ PATH="$t/w:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/p3"
 c3="$(c11819_n "$t/starts" cat)"; : > "$t/starts"
 PATH="$t/w:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/p40" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color >"$t/o40" 2>&1
 c40="$(c11819_n "$t/starts" cat)"
-if ! grepq "$(cat "$t/o3" "$t/o40")" -F 'C29-child-session: no claude child-session launchers'; then
+if ! grepq "$(cat "$t/o3")" -F 'C29-child-session: no claude child-session launchers' || ! grepq "$(cat "$t/o40")" -F 'C29-child-session: no claude child-session launchers'; then
     fail "11819 site 1: the C29 check did not run to its clean line"
 elif [ "$c3" -eq "$c40" ]; then
     pass "11819 site 1: cat starts are $c3 for 3 processes and $c40 for 40"
@@ -2974,8 +2974,8 @@ else
 fi
 rm -rf "$t"
 
-if [ "$(uname -s)" != Linux ]; then
-    echo "  SKIP  11819 site 2: the C25 cwd add-on reads procfs, which is Linux-only"
+if [ "$(uname -s)" != Linux ] || ! find /dev/null -maxdepth 0 -printf '' >/dev/null 2>&1; then
+    if [ "$(uname -s)" = Linux ]; then fail "11819 site 2: this Linux host's find has no -printf, which the C25 scan needs"; else echo "  SKIP  11819 site 2: the C25 cwd add-on reads procfs, which is Linux-only"; fi
     if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
 fi
 echo "== HIMMEL-11819 site 2: the C25 cwd add-on gives the same rows =="
