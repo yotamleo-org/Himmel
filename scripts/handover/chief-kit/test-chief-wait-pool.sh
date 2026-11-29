@@ -1155,7 +1155,7 @@ printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\nLOCAL\t'"$KP"'-9002\
 printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\nLOCAL\t'"$KP"'-9005\tLow\tv2\tlater\tfiles=e.sh\n' > "$STUB/pass2.rows"
 I="$(new_inbox golden)"
 arm "$I" "$WORK/golden.out" 8
-check "(8349) a pool with no series row is byte-identical to the base golden" "same" "$(cmp -s "$WORK/golden.out" "$HERE/test-chief-wait-pool.golden" && echo same || echo differs)"
+check "(8349) a pool with no series row is byte-identical to the base golden" "same" "$(cmp -s "$WORK/golden.out" <(sed "s/@@KP@@/$KP/g" "$HERE/test-chief-wait-pool.golden") && echo same || echo differs)"
 check "(9181) the underfilled wake line names the dispatchable keys its count is of" "WAKE underfilled capacity=UNDERFILLED:7 pool=? dispatchable=3 keys=${KP}-9001,${KP}-9002,${KP}-9005" "$(head -n1 "$WORK/golden.out")"
 rm -f "$STUB/pool.rows" "$STUB/pass2.rows"
 
