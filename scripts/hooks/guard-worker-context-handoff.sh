@@ -222,6 +222,7 @@ gate_log() {
 }
 
 find_doc() {
+    # read-sink-ok: $1 is the hook input's own transcript_path, the file the guard read here before find_doc existed
     first=$(head -n 400 "$1" 2>/dev/null | jq -rc '
         select(.type == "user" and (.isMeta | not))
         | [.timestamp // "", (.message.content
