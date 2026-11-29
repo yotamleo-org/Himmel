@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Command } from 'commander';
+import { spawn } from 'node:child_process';
+import { createServer, type Server } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 vi.mock('../client.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../client.js')>();
@@ -274,6 +280,7 @@ describe('get several keys', () => {
     outSpy.mockRestore();
     errSpy.mockRestore();
     exitSpy.mockRestore();
+    process.exitCode = undefined;
     vi.unstubAllEnvs();
   });
 
@@ -317,9 +324,10 @@ describe('get several keys', () => {
       .mockResolvedValueOnce(issueOf('HIMMEL-1', 'a'))
       .mockRejectedValueOnce(new Error('404 not found'))
       .mockResolvedValueOnce(issueOf('HIMMEL-3', 'c'));
-    await expect(freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1', 'HIMMEL-2', 'HIMMEL-3'])).rejects.toThrow('exit 1');
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1', 'HIMMEL-2', 'HIMMEL-3']);
     expect(mockRequest).toHaveBeenCalledTimes(2);
-    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(process.exitCode).toBe(1);
+    expect(exitSpy).not.toHaveBeenCalled();
     const text = out();
     expect(text.startsWith('\x1Ebatch\n\x1EHIMMEL-1 ')).toBe(true);
     expect(text.match(/\x1EHIMMEL-/g)).toHaveLength(1);
@@ -328,7 +336,9 @@ describe('get several keys', () => {
 
   it('the first key failing prints the marker alone', async () => {
     mockRequest.mockRejectedValueOnce(new Error('boom'));
-    await expect(freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1', 'HIMMEL-2'])).rejects.toThrow('exit 1');
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1', 'HIMMEL-2']);
+    expect(process.exitCode).toBe(1);
+    expect(exitSpy).not.toHaveBeenCalled();
     expect(out()).toBe('\x1Ebatch\n');
     expect(mockRequest).toHaveBeenCalledTimes(1);
   });
@@ -338,5 +348,90 @@ describe('get several keys', () => {
     expect(out()).toBe('');
     expect(logSpy).not.toHaveBeenCalled();
     expect(mockRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('get several keys through a real pipe', () => {
+  const distIndex = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
+  let server: Server;
+  let port = 0;
+  let home = '';
+
+  beforeEach(async () => {
+    home = mkdtempSync(join(tmpdir(), 'get-pipe-'));
+    server = createServer((req, res) => {
+      const key = /\/issue\/([A-Z]+-\d+)/.exec(req.url ?? '')?.[1] ?? '';
+      if (key === 'TST-99') {
+        res.writeHead(404, { 'content-type': 'application/json' });
+        res.end('{"errorMessages":["Issue does not exist"]}');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        key,
+        fields: { summary: [key, 'x'.repeat(20000)].join(' '), status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null },
+      }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    port = (server.address() as { port: number }).port;
+  });
+  afterEach(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  it('delivers every earlier frame whole, then exits non-zero, when a later key fails', async () => {
+    const earlier = Array.from({ length: 40 }, (_, i) => `TST-${i + 1}`);
+    const keys = [...earlier, 'TST-99'];
+    const child = spawn(process.execPath, [distIndex, 'get', ...keys], {
+      env: {
+        PATH: process.env.PATH,
+        HOME: home,
+        NODE_ENV: 'test',
+        JIRA_BASE_URL: ['http://127.0.0.1', port].join(':'),
+        JIRA_ALLOW_HOST: ['127.0.0.1', port].join(':'),
+        JIRA_EMAIL: 'fixture@example.invalid',
+        JIRA_API_TOKEN: 'fixture-token',
+        JIRA_PROJECT_KEY: 'TST',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    const failed = new Promise<void>((resolve) => {
+      child.stderr.on('data', (d) => {
+        stderr += String(d);
+        if (stderr.includes('failed')) resolve();
+      });
+    });
+    const closed = new Promise<number | null>((resolve) => child.on('close', (code) => resolve(code)));
+    const chunks: Buffer[] = [];
+    let reading = false;
+    const drain = () => {
+      if (!reading) return;
+      const c = child.stdout.read(64) as Buffer | null;
+      if (c === null) return;
+      chunks.push(c);
+      setImmediate(drain);
+    };
+    child.stdout.on('readable', drain);
+    await failed;
+    reading = true;
+    drain();
+    const code = await closed;
+    const buf = Buffer.concat(chunks);
+    let at = Buffer.byteLength('\x1Ebatch\n');
+    expect(buf.subarray(0, at).toString()).toBe('\x1Ebatch\n');
+    const seen: string[] = [];
+    while (at < buf.length) {
+      const nl = buf.indexOf(0x0a, at);
+      const [k, len] = buf.subarray(at + 1, nl).toString('utf8').split(' ');
+      expect(buf.length).toBeGreaterThanOrEqual(nl + 1 + Number(len));
+      seen.push(k);
+      at = nl + 1 + Number(len);
+    }
+    expect(buf.length).toBeGreaterThan(65536);
+    expect(seen).toEqual(earlier);
+    expect(stderr).toContain('jira: get TST-99 failed:');
+    expect(code).toBe(1);
   });
 });

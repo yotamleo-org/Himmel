@@ -27,7 +27,7 @@ function fixVersionsLine(issue: IssueWithLabels): string | undefined {
 
 const BATCH_MARKER = '\x1Ebatch\n';
 
-async function fetchIssue(key: string): Promise<IssueWithLabels> {
+async function fetchIssue(key: string): Promise<IssueWithLabels | null> {
   try {
     return await request<IssueWithLabels>(
       'GET',
@@ -36,7 +36,7 @@ async function fetchIssue(key: string): Promise<IssueWithLabels> {
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     process.stderr.write(`jira: get ${key} failed: ${msg}\n`);
-    process.exit(1);
+    return null;
   }
 }
 
@@ -84,6 +84,10 @@ export function registerGet(program: Command): void {
         process.stdout.write(BATCH_MARKER);
         for (const k of keys) {
           const issue = await fetchIssue(k);
+          if (!issue) {
+            process.exitCode = 1;
+            return;
+          }
           const block = renderIssue(issue, k).map((l) => `${l}\n`).join('');
           process.stdout.write(`\x1E${k} ${Buffer.byteLength(block)}\n`);
           process.stdout.write(block);
@@ -96,6 +100,7 @@ export function registerGet(program: Command): void {
       // round-tripping (consistent --json payload shape regardless of
       // which display flag was used).
       const issue = await fetchIssue(key);
+      if (!issue) process.exit(1);
       if (options.json) {
         printJson(issue);
       } else if (options.short) {
