@@ -4415,9 +4415,9 @@ assert_rc "9256b5 cp into ~/.claude/projects from a scratchpad denies" 2 \
     "$(bash_rc_of "$WT2" "cp $S9SP/a.txt $S9H/.claude/projects/-home-u-Documents-github-himmel/" HOME="$S9H")"
 DR=$(. "$(dirname "${BASH_SOURCE[0]}")/../lib/himmel-tmp.sh" && himmel_tmp_home_root) || DR=''
 mkdir -p "$DR" 2>/dev/null || true
-DRRUN=$(mktemp -d "$DR/run.zzXXXXXX") || DRRUN="$DR/run.zz-missing" # prim-ok: the dir must sit under the passwd-home disk temp root, which TMPDIR does not choose
-DRSES=$(mktemp -d "$DR/session.zzXXXXXX") || DRSES="$DR/session.zz-missing" # prim-ok: as above
-DRSIB=$(mktemp -d "$DR/zzXXXXXX") || DRSIB="$DR/zz-missing" # prim-ok: as above
+DRRUN=$(mktemp -d "$DR/run.zzXXXXXX") || DRRUN="$DR/run.zz-missing"
+DRSES=$(mktemp -d "$DR/session.zzXXXXXX") || DRSES="$DR/session.zz-missing"
+DRSIB=$(mktemp -d "$DR/zzXXXXXX") || DRSIB="$DR/zz-missing"
 assert_rc "11773a cp out of a transcript into a run.* dir of the disk temp root allows" 0 \
     "$(bash_rc_of "$WT2" "cp $S9TR $DRRUN/t.jsonl" HOME="$S9H")"
 assert_rc "11773b cp out of a transcript into a session.* dir of the disk temp root allows" 0 \

@@ -159,8 +159,8 @@ fi
 
 r_root=$(. "$REPO_ROOT/scripts/lib/himmel-tmp.sh" && himmel_tmp_home_root) || r_root=''
 mkdir -p "$r_root" 2>/dev/null || true
-r_run=$(mktemp -d "$r_root/run.zzXXXXXX") || r_run="$r_root/run.zz-missing" # prim-ok: the dir must sit under the passwd-home disk temp root, which TMPDIR does not choose
-r_sib=$(mktemp -d "$r_root/zzXXXXXX") || r_sib="$r_root/zz-missing" # prim-ok: as above
+r_run=$(mktemp -d "$r_root/run.zzXXXXXX") || r_run="$r_root/run.zz-missing"
+r_sib=$(mktemp -d "$r_root/zzXXXXXX") || r_sib="$r_root/zz-missing"
 r_tmp="$tmp/r-tmp"; mkdir -p "$r_tmp"
 env HOME="$a_home" TMPDIR="$r_tmp" HIMMEL_SUITE_LOCK_HELD="$r_tmp/fake-suite-lock" \
     HIMMEL_FLOW_RUNS_LEDGER="$r_run/flow-runs.jsonl" \

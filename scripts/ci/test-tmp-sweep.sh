@@ -147,7 +147,7 @@ else
 fi
 _dr=$(. "$(dirname "$0")/../lib/himmel-tmp.sh" && himmel_tmp_home_root) || _dr=""
 mkdir -p "$_dr" 2>/dev/null || true
-run_c2=$(mktemp -d "$_dr/run.zzXXXXXX") || run_c2="" # prim-ok: the dir must sit under the passwd-home disk temp root, which TMPDIR does not choose
+run_c2=$(mktemp -d "$_dr/run.zzXXXXXX") || run_c2=""
 root_c2=""
 if [ -n "$run_c2" ] && mkdir -p "$run_c2/home"; then
     _froot2=$(HOME="$run_c2/home" fixture_root) || _froot2=""
