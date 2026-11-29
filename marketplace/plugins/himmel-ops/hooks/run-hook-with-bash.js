@@ -449,6 +449,7 @@ const MUST_RUN_CHAIN_MEMBERS = new Set([
   // Fails CLOSED; a starved run let a subagent write an operator-chain row.
   'block-subagent-release-operator.sh',
   'guard-judge-write-scope.sh',
+  'guard-decision-number.sh',
   'block-agy-salus-egress.sh',
   'block-unexpanded-file-path.sh',
   // The readiness tool allow-list: a crash, signal, overrun or exhausted entry
