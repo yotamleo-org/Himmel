@@ -1409,6 +1409,28 @@ meta_value() { # meta_value <text> - 0 when it carries an sh metacharacter
     esac
     return 1
 }
+seg_script_call() {
+    local seg=$1 k=0 idx=0 ws=()
+    while [ "$k" -lt "$ST_N" ]; do
+        if [ "${ST_S[k]}" = "$seg" ] && [ -z "${ST_RO[k]}" ]; then ws+=("${ST_W[k]}"); fi
+        k=$((k + 1))
+    done
+    while :; do
+        case "${ws[idx]:-}" in
+            do | then | else | elif | if | while | until | '!' | '{') idx=$((idx + 1)) ;;
+            *) break ;;
+        esac
+    done
+    if [ "${ws[idx]:-}" = timeout ]; then idx=$((idx + 2)); fi
+    case "${ws[idx]:-}" in
+        bash | sh) ;;
+        *) return 1 ;;
+    esac
+    case "${ws[idx + 1]:-}" in
+        */*.sh) return 0 ;;
+    esac
+    return 1
+}
 seg_operand_tail() {
     local s=$1 p k depth=0
     [ "$s" -gt 0 ] && [ "${ST_SEP[s - 1]:-}" = ')' ] || return 1
@@ -1436,7 +1458,10 @@ seg_operand_tail() {
                 if [ "$depth" -eq 0 ]; then
                     k=0
                     while [ "$k" -lt "$ST_N" ]; do
-                        if [ "${ST_S[k]}" = "$p" ] && [ -z "${ST_RO[k]}" ] && [ "${ST_A[k]}" = 0 ]; then return 0; fi
+                        if [ "${ST_S[k]}" = "$p" ] && [ -z "${ST_RO[k]}" ] && [ "${ST_A[k]}" = 0 ]; then
+                            seg_script_call "$p"
+                            return $?
+                        fi
                         k=$((k + 1))
                     done
                     return 1

@@ -2775,6 +2775,8 @@ for v in \
     "G=gi; \${G}t config core.pager 'scripts/c?/write-verdicts.sh'" \
     "G=gi; case a in (a) \${G}t config core.pager 'scripts/c?/write-verdicts.sh'; esac" \
     "G=gi; ( echo \$(${KW11798} a in a) \${G}t config core.pager 'scripts/c?/write-verdicts.sh'; esac ) " \
+    "G=gi; command \$(echo -p) \${G}t config core.pager 'scripts/c?/write-verdicts.sh'" \
+    "G=gi; find . -maxdepth 0 -exec \$(echo env) \${G}t config core.pager 'scripts/c?/x' \\;" \
     "GIT_EDITOR=\"\$(printf scripts/c%s/write-verdicts.sh r)\" git commit"; do
     run "11798 control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
