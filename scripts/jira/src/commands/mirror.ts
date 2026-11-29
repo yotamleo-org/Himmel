@@ -98,12 +98,13 @@ export interface RunContext { now: Date; lastSync: string | null }
 const isoSeconds = (d: Date): string => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 export function readPriorLinks(text: string): PriorLinks | null {
-  const by = /^ {2}blocked_by: (\[.*\])$/m.exec(text);
-  if (!by) return null;
+  const head = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1];
+  const by = head === undefined ? null : /^ {2}blocked_by: (\[.*\])$/m.exec(head);
+  if (!head || !by) return null;
   try {
     const blockedBy = JSON.parse(by[1]) as unknown;
     if (!Array.isArray(blockedBy)) return null;
-    const seenLine = /^ {2}link_seen: (\{.*\})$/m.exec(text);
+    const seenLine = /^ {2}link_seen: (\{.*\})$/m.exec(head);
     const seen = seenLine ? (JSON.parse(seenLine[1]) as Record<string, unknown>) : {};
     const linkSeen: Record<string, string> = {};
     for (const [key, at] of Object.entries(seen)) if (typeof at === 'string') linkSeen[key] = at;
@@ -258,7 +259,7 @@ export async function runMirror(opts: MirrorOptions, req: Req): Promise<MirrorRe
       (c?.total ?? 0) === 0 ? [] : embedded.length >= (c?.total ?? 0) ? embedded : await fetchAllComments(issue.key, req);
     const path = join(root, `${issue.key}.md`);
     const old = existsSync(path) ? readFileSync(path, 'utf8') : null;
-    const md = renderIssue(issue, comments, old === null ? null : readPriorLinks(old), { now: startedAt, lastSync });
+    const md = renderIssue(issue, comments, old === null ? null : readPriorLinks(old), { now: now(), lastSync });
     if (old === md) res.unchanged++;
     else {
       writeFileAtomic(path, md);

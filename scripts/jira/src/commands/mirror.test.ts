@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { formatIssueLinks } from './link.js';
 import { Command } from 'commander';
-import { runMirror, renderIssue, qmdRefresh, mirrorAgeMinutes, scrubEmails, registerMirror } from './mirror.js';
+import { runMirror, renderIssue, readPriorLinks, qmdRefresh, mirrorAgeMinutes, scrubEmails, registerMirror } from './mirror.js';
 import type { MirrorIssue, Req } from './mirror.js';
 import { mirrorState } from '../mirror-cursor.js';
 
@@ -706,6 +706,20 @@ describe('link_seen', () => {
     expect(md.split('\n').filter((l) => /^ *link_seen: \{.*\}$/.test(l))).toEqual(['  link_seen: {}']);
     const lines = md.split('\n');
     expect(lines[lines.findIndex((l) => l.startsWith('  blocked_by:')) + 1]).toBe('  link_seen: {}');
+  });
+
+  it('a link_seen line in the body of an old file is not read as the old links', () => {
+    const text = `${strip(renderIssue(blockedBy(1, [2]), []))}\n  link_seen: {"${k(2)}":"2020-01-01T00:00:00Z"}\n`;
+    expect(readPriorLinks(text)).toEqual({ blockedBy: [k(2)], linkSeen: {} });
+  });
+
+  it('a new link is stamped when its ticket is written, not when the run started', async () => {
+    const stub: Stub = { issues: [issue(1), issue(2)], pageSize: 10, calls: [] };
+    await runMirror({ root, project: 'HIMMEL', now: () => new Date('2026-11-29T08:00:00Z') }, makeReq(stub));
+    stub.issues[0] = blockedBy(1, [2]);
+    const clock = ['2026-11-29T10:00:00Z', '2026-11-29T10:07:00Z'];
+    await runMirror({ root, project: 'HIMMEL', now: () => new Date(clock.length > 1 ? clock.shift()! : clock[0]) }, makeReq(stub));
+    expect(seenOf(readFileSync(join(root, 'HIMMEL-1.md'), 'utf8'))).toEqual({ [k(2)]: '2026-11-29T10:07:00Z' });
   });
 
   it('round trip: a file the run wrote is read back as the next prior and every time is unchanged', async () => {
