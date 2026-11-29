@@ -127,7 +127,7 @@ STUB_EOF
 # restore must give back.
 new_fixture() {
   local d="$1" t
-  mkdir -p "$d/home/.claude" "$d/proj/.claude" "$d/bin" "$d/state"
+  mkdir -p "$d/home/.claude" "$d/home/proj/.claude" "$d/bin" "$d/state"
   for t in bash git jq python3 grep sed cat cp mv rm ln mkdir chmod diff wc tr head tail \
            basename dirname mktemp dd sort cut xargs date stat uname id awk cmp find \
            sha256sum readlink env ls; do
@@ -136,24 +136,24 @@ new_fixture() {
   write_stub "$d/bin" || return 1
   printf '{"env":{"OPERATOR_KEY":"keep"},"model":"opus"}\n' > "$d/home/.claude/settings.json"
   printf '# operator notes\nkeep me\n' > "$d/home/.claude/CLAUDE.md"
-  printf '{"permissions":{"allow":["Bash(ls:*)"]}}\n' > "$d/proj/.claude/settings.json"
-  git -C "$d/proj" init -q -b main || return 1
-  git -C "$d/proj" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init || return 1
-  mkdir -p "$d/proj/.git/hooks" || return 1
-  printf '#!/bin/sh\n# foreign hook\nexit 0\n' > "$d/proj/.git/hooks/pre-commit"
-  chmod 755 "$d/proj/.git/hooks/pre-commit" || return 1
+  printf '{"permissions":{"allow":["Bash(ls:*)"]}}\n' > "$d/home/proj/.claude/settings.json"
+  git -C "$d/home/proj" init -q -b main || return 1
+  git -C "$d/home/proj" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init || return 1
+  mkdir -p "$d/home/proj/.git/hooks" || return 1
+  printf '#!/bin/sh\n# foreign hook\nexit 0\n' > "$d/home/proj/.git/hooks/pre-commit"
+  chmod 755 "$d/home/proj/.git/hooks/pre-commit" || return 1
 }
 
-# snapshot <X> <out>: type+mode+symlink target+path for everything under home/ and proj/,
-# plus sha256 of each file; proj/.git is limited to hooks/ and config.
+# snapshot <X> <out>: type+mode+symlink target+path for everything under home/ (the project is home/proj),
+# plus sha256 of each file; home/proj/.git is limited to hooks/ and config.
 snapshot() {
   ( cd "$1" || exit 1
-    find home proj -mindepth 1 \
-      \( -path 'proj/.git/*' ! -path 'proj/.git/hooks' ! -path 'proj/.git/hooks/*' ! -path 'proj/.git/config' \) -prune \
+    find home -mindepth 1 \
+      \( -path 'home/proj/.git/*' ! -path 'home/proj/.git/hooks' ! -path 'home/proj/.git/hooks/*' ! -path 'home/proj/.git/config' \) -prune \
       -o -type d \
       -o -printf '%y %m %l %p\n' | sort -k3
-    find home proj -type f \
-      \( -path 'proj/.git/*' ! -path 'proj/.git/hooks' ! -path 'proj/.git/hooks/*' ! -path 'proj/.git/config' \) -prune \
+    find home -type f \
+      \( -path 'home/proj/.git/*' ! -path 'home/proj/.git/hooks' ! -path 'home/proj/.git/hooks/*' ! -path 'home/proj/.git/config' \) -prune \
       -o -type f -exec sha256sum {} + | sort -k2 ) > "$2"
 }
 
@@ -177,11 +177,11 @@ remaining() {
   grep -E '^[<>]' "$d/snap.diff" | awk '{print $NF}' | sort -u | grep -vE "$ALLOWLIST_RE" | while IFS= read -r p; do
     if [ "$STRICT" -ne 1 ]; then
       [ "$p" = home/.claude/.i-have-adhd-always ] && continue
-      [ "$p" = proj/.gitignore ] && [ "$(cat "$d/$p")" = ".claude/worktrees/" ] && continue
+      [ "$p" = home/proj/.gitignore ] && [ "$(cat "$d/$p")" = ".claude/worktrees/" ] && continue
     fi
     case "$p" in
       home/.claude/settings.json) pre="$d/pre/home-settings.json" ;;
-      proj/.claude/settings.json) pre="$d/pre/proj-settings.json" ;;
+      home/proj/.claude/settings.json) pre="$d/pre/proj-settings.json" ;;
       *) pre="" ;;
     esac
     if [ -n "$pre" ] && [ -f "$d/$p" ] && [ ! -L "$d/$p" ] \
@@ -239,7 +239,7 @@ check_green() { # <scope> <label>
   mkdir -p "$HOME/.claude/himmel"
   printf '{"role":"adopter","tier":"standard","scope":"%s","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}\n' \
     "$scope" > "$HOME/.claude/himmel/install-profile.json"
-  [ "$scope" = project ] && cwd="$X/proj"
+  [ "$scope" = project ] && cwd="$X/home/proj"
   out="$X/status.out"
   ( cd "$cwd" && env PATH="$X/bin:$ORIG_PATH" HIMMELCTL_REPO_ROOT="$R" HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel" "$REALNODE" "$R/scripts/himmelctl/bin.js" status ) > "$out" 2>&1
   rc=$?
@@ -255,7 +255,7 @@ v_adopt() { # <scope> <label> [fail-at-k]
   local scope="$1" label="$2" k="${3:-}" rc
   : > "$X/state/calls"
   rm -f "$X/state/injected"
-  ( cd "$X/proj" && env ${k:+STUB_FAIL_AT=$k} bash "$R/scripts/adopt.sh" --profile core --scope "$scope" --target "$X/proj" </dev/null ) > "$X/adopt.out" 2>&1
+  ( cd "$X/home/proj" && env ${k:+STUB_FAIL_AT=$k} bash "$R/scripts/adopt.sh" --profile core --scope "$scope" --target "$X/home/proj" </dev/null ) > "$X/adopt.out" 2>&1
   rc=$?
   if [ -n "$k" ]; then
     if [ "$(cat "$X/state/injected" 2>/dev/null)" = "$k" ]; then row ok "$label: adopt ran (rc=$rc, injected)"
@@ -266,7 +266,7 @@ v_adopt() { # <scope> <label> [fail-at-k]
 
 v_uninstall() { # <label> [extra uninstall flags]
   local label="$1" rc left n; shift
-  ( cd "$X/proj" && env HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks "$@" </dev/null ) > "$X/un.out" 2>&1
+  ( cd "$X/home/proj" && env HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks "$@" </dev/null ) > "$X/un.out" 2>&1
   rc=$?
   left="$(remaining "$X" "$X/snap.pre")"
   n="$(printf '%s' "$left" | grep -c . || true)"
@@ -302,7 +302,7 @@ run_seq() { # <id> <verbs...>   (runs in a subshell; results in $X/rows)
   snapshot "$X" "$X/snap.pre"
   mkdir -p "$X/pre"
   cp -p "$X/home/.claude/settings.json" "$X/pre/home-settings.json"
-  cp -p "$X/proj/.claude/settings.json" "$X/pre/proj-settings.json"
+  cp -p "$X/home/proj/.claude/settings.json" "$X/pre/proj-settings.json"
   STRICT=0 MUST_PASS=0
   : > "$X/rows"
   for verb in "$@"; do
