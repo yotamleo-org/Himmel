@@ -204,7 +204,7 @@ const hhmm = (d = new Date()) => `${String(d.getUTCHours()).padStart(2, "0")}:${
 
 const ASK_TEXT = /^\s*(?:\(\d+\/\d+\)\s*)?(?:\d+[.)]\s*)?Needs you:/m;
 const asksFile = (root: string) => join(root, "consoles", "asks.ndjson");
-type AskRow = { ask: string; id: number; chat: number; console?: string; at: string; quote: string };
+type AskRow = { ask: string; id: number; chat: number; group?: number; console?: string; at: string; quote: string };
 const askQuote = (text: string): string => text.split("\n", 1)[0].trim().slice(0, 200);
 const askKey = (s: string): string => s.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
 const sameQuote = (a: string, b: string): boolean => { const x = askKey(a), y = askKey(b); return x.length > 0 && y.length > 0 && (x.startsWith(y) || y.startsWith(x)); };
@@ -222,11 +222,11 @@ async function readAskRows(root: string): Promise<{ asks: AskRow[]; answered: Se
   return { asks, answered };
 }
 
-export async function recordAsk(root: string, chat: number, text: string, consoleName?: string): Promise<void> {
+export async function recordAsk(root: string, chat: number, text: string, consoleName?: string, group?: number): Promise<void> {
   if (!ASK_TEXT.test(text)) return;
   try {
     await mkdir(join(root, "consoles"), { recursive: true });
-    await appendFile(asksFile(root), JSON.stringify({ ask: randomUUID(), chat, ...(consoleName ? { console: consoleName } : {}), at: new Date().toISOString(), quote: askQuote(text) }) + "\n");
+    await appendFile(asksFile(root), JSON.stringify({ ask: randomUUID(), chat, ...(group !== undefined ? { group } : {}), ...(consoleName ? { console: consoleName } : {}), at: new Date().toISOString(), quote: askQuote(text) }) + "\n");
   } catch (e) { console.error(`[chief-route] ask not recorded: ${e instanceof Error ? e.message : e}`); }
 }
 
@@ -234,9 +234,10 @@ async function bindAsk(root: string, msg: { chat_id: number; reply_to_message_id
   const none = { tag: "", close: async () => {} };
   try {
     const { asks, answered } = await readAskRows(root);
-    const here = asks.filter(a => a.chat === msg.chat_id);
+    const here = asks.filter(a => a.chat === msg.chat_id || a.group === msg.chat_id);
     const isOpen = (a: AskRow) => !answered.has(a.id) && (a.console === undefined || consoles.includes(a.console));
-    const quoted = msg.reply_to_text ? here.filter(a => sameQuote(a.quote, msg.reply_to_text!)) : [];
+    const replyText = msg.reply_to_text?.replace(/^\(the [a-z][a-z0-9-]* group did not take this\)\s*/, "");
+    const quoted = replyText ? here.filter(a => sameQuote(a.quote, replyText)) : [];
     const pool = msg.reply_to_message_id != null ? (quoted.some(a => answered.has(a.id)) ? [] : quoted.filter(isOpen)) : here.filter(isOpen);
     if (pool.length === 1) {
       const id = pool[0].id;
@@ -438,11 +439,14 @@ export async function rememberConsoleReply(root: string, chat: number, message: 
   if (!file || typeof name !== "string" || !consoleInboxPath(root, name)) return;
   await mkdir(dirname(file), { recursive: true });
   await atomicWrite(file, JSON.stringify({ name, ...(requestId ? { request_id: requestId, request_hash: requestHash } : {}) }));
-  if (requestId && /^[a-f0-9]{64}-[0-9]+$/.test(requestId)) {
-    const index = join(root, 'consoles', 'owed-receipts');
-    await mkdir(index, { recursive: true });
-    await atomicWrite(join(index, `${chat}_${requestId}.json`), JSON.stringify({ name, message, request_id: requestId, request_hash: requestHash }));
-  }
+  if (requestId) await indexOwedReceipt(root, chat, message, name, requestId, requestHash);
+}
+
+export async function indexOwedReceipt(root: string, chat: number, message: number, name: string, requestId: string, requestHash?: string): Promise<void> {
+  if (!/^[a-f0-9]{64}-[0-9]+$/.test(requestId)) return;
+  const index = join(root, 'consoles', 'owed-receipts');
+  await mkdir(index, { recursive: true });
+  await atomicWrite(join(index, `${chat}_${requestId}.json`), JSON.stringify({ name, message, request_id: requestId, request_hash: requestHash }));
 }
 
 export const SENT_LEDGER_MAX_RECORDS = 5000;
@@ -2571,19 +2575,38 @@ export async function spoolMonitor(root: string, text: string, kind: string | un
   await appendFile(join(root, "monitor", "outbox.jsonl"), `${JSON.stringify({ text, kind, at: new Date().toISOString() })}\n`, { mode: 0o600 });
 }
 
-export async function routeReply(root: string, chatId: number, text: string, o: { kind?: string; consoleName?: string; dest: string; owedIdentity?: string; legacyIdentity?: string; receiptOnly?: boolean }): Promise<{ cls: MsgClass; parts: number; requests: string[] }> {
+const OWED_GROUP_KINDS = new Set(["chief-ask"]);
+
+type Briefed = ReturnType<typeof briefTextCounted>;
+async function owedDestination(chatId: number, kind: string | undefined, text: string): Promise<{ chat: number; briefed: Briefed | null }> {
+  if (kind === undefined || !OWED_GROUP_KINDS.has(kind)) return { chat: chatId, briefed: null };
+  try {
+    const table = await loadClassTable();
+    const briefed = briefTextCounted(text, mirrorRoot(), resolveKind(table, kind)?.["ref-word"] ?? "PR");
+    return { chat: kindChat(kind, chatId, `${text}\n${briefed.text}`, { table, access: await loadAccess(), routes: readRoutes() }).chat, briefed };
+  }
+  catch (e) { console.error(`[chief-route] kind group not resolved, sending to the addressed chat: ${e instanceof Error ? e.message : e}`); return { chat: chatId, briefed: null }; }
+}
+
+export async function routeReply(root: string, chatId: number, text: string, o: { kind?: string; consoleName?: string; dest: string; owedIdentity?: string; legacyIdentity?: string; receiptOnly?: boolean }): Promise<{ cls: MsgClass; parts: number; requests: string[]; owedChat: number }> {
+  const kind = o.kind !== undefined && KIND_RE.test(o.kind) ? o.kind : undefined;
+  const owed = Boolean(o.owedIdentity && o.consoleName);
+  const queuedAt = (chat: number) => Promise.all([`${chat}\0${o.owedIdentity}`, ...(o.legacyIdentity !== undefined ? [`${chat}\0${o.consoleName}\0${o.legacyIdentity}`] : [])]
+    .map((id) => stat(join(root, "consoles", "owed-requests", sha256(Buffer.from(id)) + ".json")).then(() => true, () => false))).then((found) => found.some(Boolean));
+  const routed = owed ? await owedDestination(chatId, kind, text) : { chat: chatId, briefed: null };
+  let owedTo = routed.chat;
+  if (owedTo !== chatId && await queuedAt(chatId)) owedTo = chatId;
   const owedBase = async (): Promise<string> => {
-    const legacy = sha256(Buffer.from(`${chatId}\0${o.consoleName}\0${o.legacyIdentity}`));
+    const legacy = sha256(Buffer.from(`${owedTo}\0${o.consoleName}\0${o.legacyIdentity}`));
     const queuedBefore = o.legacyIdentity !== undefined && await stat(join(root, "consoles", "owed-requests", legacy + ".json")).then(() => true, () => false);
-    return queuedBefore ? legacy : sha256(Buffer.from(`${chatId}\0${o.owedIdentity}`));
+    return queuedBefore ? legacy : sha256(Buffer.from(`${owedTo}\0${o.owedIdentity}`));
   };
   if (o.receiptOnly && o.owedIdentity && o.consoleName) {
     const base = await owedBase();
-    const parts = await queueOwedRequest(root, chatId, o.consoleName, base, text, [], true);
-    return { cls: 'escalate', parts: parts.length, requests: parts.map((_, i) => `${base}-${i}`) };
+    const parts = await queueOwedRequest(root, owedTo, o.consoleName, base, text, [], true);
+    return { cls: 'escalate', parts: parts.length, requests: parts.map((_, i) => `${base}-${i}`), owedChat: owedTo };
   }
   const { replyViaOutbox } = await import("./poller");
-  const kind = o.kind !== undefined && KIND_RE.test(o.kind) ? o.kind : undefined;
   let cls: MsgClass = "escalate"; let logClass: string = "escalate"; let sent = text; let capState = "ok"; let keys = 0; let queued = 0;
   let unresolved: string[] = [];
   let table: ClassTable | null = null; let groupDest: string | null = null;
@@ -2592,7 +2615,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
     const row = resolveKind(table, kind);
     cls = row?.class ?? "escalate";
     if (cls !== "silent") {
-      const b = briefTextCounted(text, mirrorRoot(), row?.["ref-word"] ?? "PR");
+      const b = routed.briefed ?? briefTextCounted(text, mirrorRoot(), row?.["ref-word"] ?? "PR");
       sent = b.text; keys = b.keys; unresolved = b.unresolved;
     }
     if (cls === "monitor" && /salus/i.test(sent)) cls = "escalate";
@@ -2604,36 +2627,38 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
     cls = "escalate"; logClass = "escalate-fallback"; sent = text; capState = "ok";
   }
   const requests: string[] = [];
+  let askGroup: number | undefined;
   if (cls === "escalate") {
     let parts = splitParts(sent);
-    if (o.owedIdentity && o.consoleName) {
+    if (owed) {
       const base = await owedBase();
-      parts = await queueOwedRequest(root, chatId, o.consoleName, base, text, parts, o.receiptOnly ?? false);
+      parts = await queueOwedRequest(root, owedTo, o.consoleName!, base, text, parts, o.receiptOnly ?? false, owedTo !== chatId ? { chat: chatId, group: resolveKind(table, kind)?.group ?? "routed" } : undefined);
       requests.push(...parts.map((_, i) => `${base}-${i}`));
+      if (owedTo !== chatId) { askGroup = owedTo; groupDest = `group:${resolveKind(table, kind)?.group}`; }
     }
     if (parts.length > 1) capState = "split";
-    if (!(o.owedIdentity && o.consoleName)) {
+    if (!owed) {
       let to: ReturnType<typeof kindChat> = { chat: chatId, group: null, state: "n/a" };
       let access: Access | null = null;
       try { access = await loadAccess(); to = kindChat(kind, chatId, `${text}\n${sent}`, { table, access, routes: readRoutes() }); }
       catch (e) { console.error(`[chief-route] kind group not resolved, sending to the addressed chat: ${e instanceof Error ? e.message : e}`); }
-      if (to.group) groupDest = `group:${to.group}`;
+      if (to.group) { groupDest = `group:${to.group}`; askGroup = to.chat; }
       else if (to.state === "invalid") groupDest = `operator-fallback:${resolveKind(table, kind)?.group}`;
       const fallback = to.group ? { chat: chatId, group: to.group, console: o.consoleName } : undefined;
       for (const part of parts) await replyViaOutbox(root, to.chat, part, o.consoleName, undefined, undefined, undefined, undefined, true, fallback, kind);
       if (access) await copyToAlerts(root, kind, chatId, sent, { table, access }, `${text}\n${sent}`);
     }
     queued = parts.length;
-    if (kind === "chief-reply" && !o.receiptOnly) for (const part of parts) await recordAsk(root, chatId, part, o.consoleName);
+    if ((kind === "chief-reply" || kind === "chief-ask") && !o.receiptOnly) for (const part of parts) await recordAsk(root, chatId, part, o.consoleName, askGroup);
   }
   if (unresolved.length) await reportUnresolved(root, chatId, unresolved, o.consoleName, replyViaOutbox);
-  if (o.receiptOnly) return { cls, parts: queued, requests };
+  if (o.receiptOnly) return { cls, parts: queued, requests, owedChat: owedTo };
   const dest = cls === "escalate" ? groupDest ?? o.dest : cls === "monitor" ? "monitor" : "none";
   try {
     await mkdir(root, { recursive: true });
     await appendFile(join(root, "route.log"), `${new Date().toISOString()} ${kind ?? "unclassified"} ${logClass} ${dest} ${sent.length} ${keys} ${capState}\n`);
   } catch (e) { console.error(`[chief-route] route log not written: ${e instanceof Error ? e.message : e}`); }
-  return { cls, parts: queued, requests };
+  return { cls, parts: queued, requests, owedChat: owedTo };
 }
 
 async function reportUnresolved(root: string, chatId: number, unresolved: string[], consoleName: string | undefined, replyViaOutbox: (root: string, chat: number, text: string, consoleName?: string) => Promise<unknown>): Promise<void> {
@@ -2701,7 +2726,7 @@ export async function withOwedOutboxLock<T>(root: string, fn: () => Promise<T>):
 }
 
 let owedTurn: Promise<unknown> = Promise.resolve();
-function queueOwedRequest(root: string, chat: number, name: string, base: string, raw: string, proposed: string[], receiptOnly: boolean): Promise<string[]> {
+function queueOwedRequest(root: string, chat: number, name: string, base: string, raw: string, proposed: string[], receiptOnly: boolean, fallback?: { chat: number; group: string }): Promise<string[]> {
   const run = owedTurn.then(async () => {
     const { replyViaOutbox } = await import("./poller");
     return withOwedOutboxLock(root, async () => {
@@ -2729,7 +2754,7 @@ function queueOwedRequest(root: string, chat: number, name: string, base: string
         const row = queued.find(row => row?.request_id === requestId);
         if (row && row.request_hash !== requestHash) throw new Error("owed content changed; reconcile its original request");
         if (!row && await owedSendReceipt(root, chat, requestId, requestHash, () => (snapshot ??= owedReceiptSnapshot(root, chat))) === null) {
-          await replyViaOutbox(root, chat, text, name, undefined, undefined, requestId, requestHash, true);
+          await replyViaOutbox(root, chat, text, name, undefined, undefined, requestId, requestHash, true, fallback ? { ...fallback, console: name } : undefined);
         }
       }
       return plan.parts;
@@ -2924,14 +2949,14 @@ if (import.meta.main) {
     const chatId = chat === "operator" ? (operatorChatId(await loadAccess()) ?? NaN) : Number(chat);
     if ((verb === "reply" || (verb === "receipt" && flags.owed !== undefined && satellite === undefined)) && Number.isSafeInteger(chatId) && chatId !== 0 && rest.length && owedOk && (flags.owed === undefined || name) && (!name || consoleInboxPath(defaultRoot(), name)) && (satellite === undefined || SATELLITE_ID.test(satellite))) {
       const owedIdentity = flags.owed === undefined ? undefined : `${await realpath(dirname(flags.doc!))}\0${flags.owed}`;
-      const { cls, parts, requests } = await routeReply(defaultRoot(), chatId, rest.join(" "), { kind: flags.kind, consoleName: name, dest: chat === "operator" ? "operator" : `chat:${chatId}`, owedIdentity, legacyIdentity: flags.owed === undefined ? undefined : `${flags.doc}\0${flags.owed}`, receiptOnly: verb === 'receipt' });
+      const { cls, parts, requests, owedChat: sentTo } = await routeReply(defaultRoot(), chatId, rest.join(" "), { kind: flags.kind, consoleName: name, dest: chat === "operator" ? "operator" : `chat:${chatId}`, owedIdentity, legacyIdentity: flags.owed === undefined ? undefined : `${flags.doc}\0${flags.owed}`, receiptOnly: verb === 'receipt' });
       console.log(cls);
       if (flags.owed !== undefined) {
         if (cls !== "escalate") { console.error(`[chief-route] owed item ${flags.owed}: the text was class ${cls}, not sent to Telegram, so there is no receipt`); process.exit(1); }
-        const ids = await awaitOwedReceipts(defaultRoot(), chatId, sha256(Buffer.from(rest.join(" "))), requests,Math.max(0, Number(process.env.CHIEF_ROUTE_RECEIPT_WAIT_SEC ?? "30")));
+        const ids = await awaitOwedReceipts(defaultRoot(), sentTo, sha256(Buffer.from(rest.join(" "))), requests,Math.max(0, Number(process.env.CHIEF_ROUTE_RECEIPT_WAIT_SEC ?? "30")));
         if (!parts || ids.length < parts) { console.error(`[chief-route] owed item ${flags.owed}: pending; ${ids.length} of ${parts} frozen parts got a send receipt, no send receipt for the rest; nothing marked delivered`); process.exit(1); }
         const id = ids[ids.length - 1];
-        await writeOwedReceipt(flags.doc!, flags.owed, id, chatId);
+        await writeOwedReceipt(flags.doc!, flags.owed, id, sentTo);
         console.log(`delivered msg=${id}`);
       }
       if (satellite !== undefined && cls !== "silent") {

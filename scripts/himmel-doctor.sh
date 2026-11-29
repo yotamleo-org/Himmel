@@ -5340,6 +5340,15 @@ check_c60_hermes_origin() {
     esac
 }
 
+_hermes_gateway_tail() {
+    local en ac
+    en="$(systemctl --user is-enabled hermes-gateway.service 2>/dev/null)" || true
+    ac="$(systemctl --user is-active hermes-gateway.service 2>/dev/null)" || true
+    case "$en" in enabled*) printf ', then systemctl --user restart hermes-gateway.service'; return ;; esac
+    case "$ac" in active|activating) printf ', then systemctl --user restart hermes-gateway.service'; return ;; esac
+    printf '; the gateway is not enabled or running: ask the operator before starting it'
+}
+
 # --- C66-hermes-cron-hooks: scheduled jobs run without the profile's hooks ---
 # Under a managed systemd gateway each cron job runs in its own
 # `python -m cron.scheduler --external-worker-file` process. Before upstream
@@ -5348,7 +5357,7 @@ check_c60_hermes_origin() {
 # while `hermes hooks doctor` reported them healthy. Read-only: scans the
 # worker function in cron/scheduler.py, ignoring comment lines.
 check_c66_hermes_cron_hooks() {
-    local co="${DOCTOR_HERMES_CHECKOUT:-}" f body gw_pid gw_age gw_start mtime
+    local co="${DOCTOR_HERMES_CHECKOUT:-}" f body gw_pid gw_age gw_start mtime gw_tail
     if [ -z "$co" ]; then
         if [ -n "${HERMES_HOME:-}" ]; then co="$HERMES_HOME/hermes-agent"
         else co="${HOME:-}/.hermes/hermes-agent"
@@ -5376,14 +5385,15 @@ check_c66_hermes_cron_hooks() {
         fi
         mtime="$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null)" || mtime=""
         if [ -n "$gw_start" ] && [ -n "$mtime" ] && [ "$gw_start" -lt "$mtime" ]; then
+            gw_tail="$(_hermes_gateway_tail)"; gw_tail="${gw_tail#, then }"; gw_tail="${gw_tail#; }"
             emit WARN C66-hermes-cron-hooks "hermes cron worker source is fenced, but the running gateway started before $f last changed — it may still run the old, unfenced code" \
-                "systemctl --user restart hermes-gateway.service"
+                "$gw_tail"
         else
             emit OK C66-hermes-cron-hooks "hermes external cron worker registers the profile's config hooks"
         fi
     else
         emit FAIL C66-hermes-cron-hooks "hermes external cron worker at $f never registers the profile's config hooks — scheduled jobs run with no pre_tool_call guard" \
-            "hermes update (upstream 946eafdf2fe adds the registration), then systemctl --user restart hermes-gateway.service"
+            "hermes update (upstream 946eafdf2fe adds the registration)$(_hermes_gateway_tail)"
     fi
 }
 
@@ -5429,7 +5439,7 @@ check_c67_hermes_fail_open() {
     done
     if [ -n "$open" ]; then
         emit WARN C67-hermes-fail-open "parity_guard hook registered fail-open in:$open — a crashed or missing guard lets the tool call through" \
-            "re-run bash $REPO_ROOT/scripts/hermes/install-himmel-profile.sh (writes fail_closed: true), then systemctl --user restart hermes-gateway.service"
+            "re-run bash $REPO_ROOT/scripts/hermes/install-himmel-profile.sh (writes fail_closed: true)$(_hermes_gateway_tail)"
     else
         emit OK C67-hermes-fail-open "every hermes parity_guard hook fails closed (or none is wired)"
     fi

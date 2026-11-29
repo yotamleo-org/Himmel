@@ -1,0 +1,21 @@
+{
+  "id": "real-himmel-11733-6327",
+  "ticket": "HIMMEL-11733",
+  "pr": 6327,
+  "merge_sha": "34c2b475d8577a9d5d9883a262d606f0d95b1b94",
+  "base_sha": "051c164c7ca7a6cf25b75a0091dcb4eef16de53f",
+  "set": "capability",
+  "source": "bug",
+  "class": "spec-backed",
+  "why_hard": "1 code file(s), 136 changed lines; the hidden scripts/codex/test-hook-smoke-demo.sh must go from failing at the base to passing, checked by 0 named check(s)",
+  "tests": [
+    "scripts/codex/test-hook-smoke-demo.sh"
+  ],
+  "fixtures": [],
+  "exec": [
+    "scripts/codex/test-hook-smoke-demo.sh"
+  ],
+  "scope": [
+    "scripts/codex/"
+  ]
+}
