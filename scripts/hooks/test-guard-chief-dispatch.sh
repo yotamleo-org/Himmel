@@ -509,6 +509,60 @@ assert_rc "the real judge-ro.md keeps the judge-ro carve-out" 0 "$RCX1"
 RCX2=$(run_hook real-brief-drafter "$(payload brief-drafter 'draft briefs' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief CHIEF_DISPATCH_LOG="$TMP/bd-real.jsonl")
 assert_rc "the real brief-drafter.md keeps the brief-drafter allowance" 0 "$RCX2"
 
+BD_REAL="$SCRIPT_DIR/../../.claude/agents/brief-drafter.md"
+BD_ALLOW_MARK="- Read-only \`git\` and \`gh\`"
+BD_REFUSE_MARK='- Never open or edit a PR'
+
+bd_bullet() {
+    awk -v m="$2" 'index($0, m) == 1 { on = 1; print; next } on && /^- / { on = 0 } on { print }' "$1"
+}
+
+bd_cmds_ok() {
+    local allow cmd
+    allow=$(bd_bullet "$1" "$BD_ALLOW_MARK")
+    [ -n "$allow" ] || return 1
+    for cmd in 'git rev-parse' 'git log' 'git show' 'git diff' 'gh pr list' 'gh pr view'; do
+        grepq "$allow" -F "$cmd" || return 1
+    done
+}
+
+bd_verbs_ok() {
+    local allow refuse verb
+    allow=$(bd_bullet "$1" "$BD_ALLOW_MARK")
+    refuse=$(bd_bullet "$1" "$BD_REFUSE_MARK")
+    [ -n "$allow" ] && [ -n "$refuse" ] || return 1
+    for verb in 'git commit' 'git push' 'git worktree' 'gh pr create' 'gh pr merge'; do
+        grepq "$refuse" -F "$verb" || return 1
+        ! grepq "$allow" -F "$verb" || return 1
+    done
+}
+
+bd_flags_ok() {
+    local allow flag
+    allow=$(bd_bullet "$1" "$BD_ALLOW_MARK")
+    [ -n "$allow" ] || return 1
+    for flag in '--output' "\`-c\`" '--ext-diff' '--textconv' '--web'; do
+        grepq "$allow" -F -- "$flag" || return 1
+    done
+}
+
+bd_cmds_ok "$BD_REAL"; assert_rc "the real brief-drafter.md allows exactly its six read-only commands by name" 0 "$?"
+bd_verbs_ok "$BD_REAL"; assert_rc "the real brief-drafter.md refuses the five write verbs and the allow-list names none" 0 "$?"
+bd_flags_ok "$BD_REAL"; assert_rc "the real brief-drafter.md bars the output, config, external-program and web forms" 0 "$?"
+assert_contains "the real brief-drafter.md keeps the PR-merge ban" 'merge-on-green.sh' "$(bd_bullet "$BD_REAL" "$BD_REFUSE_MARK")"
+assert_contains "the real brief-drafter.md tells a refused dispatch to say so in the reply" 'refused' "$(bd_bullet "$BD_REAL" "$BD_REFUSE_MARK")"
+assert_contains "the real brief-drafter.md keeps its tools: line pinned" 'tools: Read, Write, Edit, Bash, WebFetch, WebSearch' "$(awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit } fm && /^tools:/' "$BD_REAL")"
+
+BD_SCRATCH="$TMP/bd-scratch.md"
+sed 's/^\(- Read-only .*\)$/\1 git push/' "$BD_REAL" > "$BD_SCRATCH"
+bd_verbs_ok "$BD_SCRATCH"; assert_rc "control: a write verb in the allow-list bullet is caught" 1 "$?"
+sed 's/gh pr list/gh pr lst/' "$BD_REAL" > "$BD_SCRATCH"
+bd_cmds_ok "$BD_SCRATCH"; assert_rc "control: a missing allowed command is caught" 1 "$?"
+sed 's/gh pr merge/gh pr mrge/' "$BD_REAL" > "$BD_SCRATCH"
+bd_verbs_ok "$BD_SCRATCH"; assert_rc "control: a write verb missing from the refusal bullet is caught" 1 "$?"
+sed 's/--textconv/--textcnv/' "$BD_REAL" > "$BD_SCRATCH"
+bd_flags_ok "$BD_SCRATCH"; assert_rc "control: a missing barred form is caught" 1 "$?"
+
 echo ""
 echo "$((pass + fail)) checks, $pass passed, $fail failed"
 if [ "$fail" -eq 0 ]; then

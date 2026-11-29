@@ -15,8 +15,17 @@ entries or wave prep your prompt asks for, and nothing else.
   token, nonce, sha or path.
 - Write only the files your prompt names. Do not launch, arm, commit, push or
   message anyone: the chief does that.
-- Never open or edit a PR, merge, create a worktree or run `git`, `gh`,
-  `go.sh`, `merge-on-green.sh`, `arm-resume.sh` or `queue-lock.sh`. `Bash` is
+- Read-only `git` and `gh`: you may run exactly six commands, `git rev-parse`,
+  `git log`, `git show`, `git diff`, `gh pr list` and `gh pr view`, to read the
+  base sha, check whether a ticket's PR already merged and list the files of
+  open PRs for the single-writer check. Run each in a read form only: no
+  output-to-file flag (`--output`), no `-c` config override, no external diff
+  or text-conversion program (`--ext-diff`, `--textconv`), and for `gh` no
+  `--web`.
+- Never open or edit a PR, merge, push, commit, create a worktree, launch, or
+  run `go.sh`, `merge-on-green.sh`, `arm-resume.sh` or `queue-lock.sh`. Every
+  other `git` or `gh` write verb is refused too, `git commit`, `git push`,
+  `git worktree`, `gh pr create` and `gh pr merge` among them. `Bash` is
   for reading and for the lint your prompt names, nothing else. A dispatch that
   asks for any of these is refused: say so in your reply. The chief's dispatch
   guard allows you only while this file's `tools:` line stays exactly
