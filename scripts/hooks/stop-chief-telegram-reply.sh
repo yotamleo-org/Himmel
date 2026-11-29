@@ -79,7 +79,7 @@ JQ_PASS='
   | range($s; length) as $i
   | $r[$i] as $e
   | if $e.k == "assistant" then
-      $e.cmds[] | select(contains("chief-route.ts")) | "reply\t\($i)\t\(gsub("[\n\r\t]"; " "))"
+      $e.cmds[] | select(contains("chief-route.ts")) | "route\t\($i)\t\(gsub("[\n\r\t]"; " "))"
     elif $e.k == "user" or $e.k == "queued" then
       ( $e.prompts[] | scan("<output-file>([^<]*)</output-file>") | "file\t\($i)\t\(.[0])" ),
       ( ($e.prompts + $e.results)[] | select(contains("WAKE telegram"))
@@ -139,7 +139,7 @@ while IFS=$'\t' read -r kind idx rest; do
             if [ "$in_block" -eq 1 ] && is_operator_line "$rest"; then note_block "$idx"; fi
             ;;
         end) in_block=0 ;;
-        reply)
+        route)
             [[ $rest =~ $REPLY_RE ]] && reply_idx="$reply_idx $idx"
             ;;
     esac

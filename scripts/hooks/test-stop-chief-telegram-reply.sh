@@ -208,6 +208,8 @@ done
 mkpayload "$R1_T"; run_hook PATH="$NOJQ"
 expect_none "R10 jq off PATH"
 real="$(ofile r10real "WAKE telegram" "$BRIDGE_LINE")"
+new_t r10real; u_notif "$real" 10; r1_tail; mkpayload "$T"; run_hook
+expect_block "R10 the symlink's target, named by its real path, blocks"
 if ln -s "$real" "$OUTDIR/r10link.output" && [ -L "$OUTDIR/r10link.output" ]; then
     new_t r10link; u_notif "$OUTDIR/r10link.output" 10; r1_tail; mkpayload "$T"; run_hook
     expect_none "R10 an output file that is a symlink is not read"
@@ -284,9 +286,12 @@ sync_n="$(grep -E '^[[:space:]]*const SYNC_DECISION_HOOKS = ' "$HOOKS/stop-queue
 if [ "$sync_n" = 1 ]; then ok "R13 SYNC_DECISION_HOOKS names the hook once"; else bad "R13 SYNC_DECISION_HOOKS count $sync_n (want 1)"; fi
 end_n="$(sed -n '/^CLAUDE_END_ONLY=(/,/^)/p' "$REPO/scripts/codex/test-codex-hook-parity.sh" | grep -cE "^[[:space:]]*$NAME([[:space:]]|$)")"
 if [ "$end_n" = 1 ]; then ok "R13 CLAUDE_END_ONLY names the hook once"; else bad "R13 CLAUDE_END_ONLY count $end_n (want 1)"; fi
-if [ ! -r "$HOOKS/wire-hook-bash.mjs" ]; then bad "R13 wire-hook-bash.mjs is not readable"
-elif grep -q "$NAME" "$HOOKS/wire-hook-bash.mjs"; then bad "R13 EXPECTED_SCRIPT_ORDER names the hook"
-else ok "R13 EXPECTED_SCRIPT_ORDER does not name the hook"; fi
+grep -q "$NAME" "$HOOKS/wire-hook-bash.mjs"; order_rc=$?
+case "$order_rc" in
+    1) ok "R13 EXPECTED_SCRIPT_ORDER does not name the hook" ;;
+    0) bad "R13 EXPECTED_SCRIPT_ORDER names the hook" ;;
+    *) bad "R13 wire-hook-bash.mjs could not be read (grep rc=$order_rc)" ;;
+esac
 if node "$HOOKS/wire-hook-bash.mjs" --check "$SETTINGS" >"$TMP/wire.out" 2>&1; then ok "R13 wire-hook-bash.mjs --check passes"
 else bad "R13 wire-hook-bash.mjs --check: $(head -c 300 "$TMP/wire.out")"; fi
 if node --test "$HOOKS/stop-queue.test.mjs" >"$TMP/sq.out" 2>&1; then ok "R13 stop-queue.test.mjs passes"
