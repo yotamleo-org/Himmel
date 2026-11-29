@@ -1232,7 +1232,7 @@ up_run() {
     (cd "$cwd" && jq -cn --arg cmd "$cmd" '{session_id:"sess-up",tool_name:"Bash",tool_input:{command:$cmd}}' \
         | env -u ANTHROPIC_BASE_URL -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK -u HIMMEL_MAINTAINER_ACTION -u CLAUDE_PID \
             HOME="$UP_HOME" HIMMEL_WORKER=1 HIMMEL_HOOK_INTEGRITY_DIR="$UP_PINS" CLAUDE_PROJECT_DIR="$project" "$@" \
-            bash "$project/scripts/hooks/block-worker-write-fence.sh" >/dev/null 2>&1)
+            timeout 20 bash "$project/scripts/hooks/block-worker-write-fence.sh" >/dev/null 2>&1)
     echo "$?"
 }
 up_count() { if [ -f "$UP_LOG" ]; then wc -l < "$UP_LOG" | tr -d ' '; else echo 0; fi; }
@@ -1258,6 +1258,8 @@ assert_rc "upkeep: the same bypass in the primary checkout is refused" 2 \
 assert_rc "upkeep: ... and a refused bypass writes no upkeep row" 2 "$(up_count)"
 assert_rc "upkeep: with no bypass the pin-dir write is refused" 2 "$(up_run "$UP_WT" "$UP_WT" "$UP_PIN_CMD")"
 assert_rc "upkeep: ... and writes no upkeep row" 2 "$(up_count)"
+rm -f "$UP_LOG"; mkfifo "$UP_LOG"
+assert_rc "upkeep: a FIFO planted at the log does not stall an honoured bypass" 0 "$(up_run "$UP_WT" "$UP_WT" "$UP_PIN_CMD" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1)"
 rm -rf "$UP_T"
 
 if [ "$FAILED" -ne 0 ]; then
@@ -1269,7 +1271,7 @@ fi
 # means a case was silently dropped (or an early exit skipped the tail) even
 # though nothing FAILED. Update EXPECTED_CASES deliberately when adding/
 # removing a case.
-EXPECTED_CASES=258   # includes the hooks.json registration row
+EXPECTED_CASES=259   # includes the hooks.json registration row
 if [ "$CASES" -ne "$EXPECTED_CASES" ]; then
     echo "CASE-COUNT MISMATCH — ran $CASES, expected $EXPECTED_CASES"
     exit 1

@@ -1959,6 +1959,8 @@ def main():
             check_pr_size(l, a.repo, a.base, a.handover_root)
         if l.get('kind') != 'rm':
             l['writes_folded'] = minerva_siblings.fold(l.get('writes', ''), a.handover_root, _writes_scope(l.get('writes', '')))
+            if l['hook'] and l.get('lane', 'native') != 'native':
+                die('worker %s: a hook worker runs on the native lane, because profile %s is launched native only (got lane %s)' % (l['label'], HOOK_PROFILE, l['lane']))
             if l['hook'] and l.get('profile') not in (None, HOOK_PROFILE):
                 die('worker %s: a hook worker runs on profile %s, which carries the hook-integrity bypass; drop the profile key (got %s)' % (l['label'], HOOK_PROFILE, l['profile']))
             l['profile'] = HOOK_PROFILE if l['hook'] else l.get('profile') or (UI_PROFILE if UI_PATH_RE.search(write_paths(l.get('writes', ''))) else DOCS_PROFILE if docs_only(l['writes_folded']) else 'worker-impl')

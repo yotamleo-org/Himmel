@@ -29,6 +29,7 @@ REPO_ROOT="$(cd "$HOOKS_DIR/../.." && pwd)"
 # shellcheck disable=SC1091
 . "$HOOKS_DIR/../lib/override-env.sh"
 scrub_override_env
+unset HIMMEL_MAINTAINER_ACTION
 RECORDER="$HOOKS_DIR/record-hook-integrity.sh"
 LAUNCHER="$HOOKS_DIR/run-hook-with-bash.js"
 PLUGIN_LAUNCHER="$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js"
@@ -205,6 +206,19 @@ if [ "$?" -eq 2 ] && [ "$(upkeep_count)" = "2" ]; then
   ok "a refused bypass (the primary checkout) writes no upkeep row"
 else
   bad "refused bypass: expected rc=2 and still 2 upkeep rows, got $(upkeep_count)"
+fi
+if command -v timeout >/dev/null 2>&1 && command -v mkfifo >/dev/null 2>&1; then
+  rm -f "$UPKEEP_LOG"; mkfifo "$UPKEEP_LOG"
+  (cd "$WT" && printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$WT" HIMMEL_HOOK_INTEGRITY_DIR="$OUT_DIR" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 \
+    timeout 20 node "$LAUNCHER" --optional "$WT/scripts/hooks/fake-guard.sh" >"$BYPASS_OUT" 2>"$BYPASS_ERR")
+  rc_fifo=$?
+  rm -f "$UPKEEP_LOG"
+  if [ "$rc_fifo" -eq 0 ]; then
+    ok "a FIFO planted at the upkeep log does not stall an honoured bypass"
+  else
+    bad "FIFO at the upkeep log: expected rc=0, got rc=$rc_fifo (124 = the hook hung)"
+  fi
+  cp "$T/audit.one" "$BYPASS_AUDIT"
 fi
 
 # The worktree, "linked" and the audit sink come

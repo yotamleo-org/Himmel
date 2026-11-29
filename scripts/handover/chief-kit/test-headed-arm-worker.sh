@@ -3222,8 +3222,8 @@ fi
 mt_dry() {
   local doc="$1"; shift
   # shellcheck disable=SC2086  # MT_ENV is a deliberately word-split list of VAR=val assignments
-  env -u HIMMEL_CONSOLE_LEG -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK -u HIMMEL_MAINTAINER_ACTION -u WORKER_SESSION_PROFILE ${MT_ENV-HIMMEL_CONSOLE=1} \
-    bash "$SCRIPT" --dry-run "$@" PROJ-9999-leg "$doc" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1
+  env -u HIMMEL_CONSOLE -u HIMMEL_CONSOLE_LEG -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK -u HIMMEL_MAINTAINER_ACTION -u WORKER_SESSION_PROFILE ${MT_ENV-HIMMEL_CONSOLE=1} \
+    bash "${MT_SCRIPT:-$SCRIPT}" --dry-run "$@" PROJ-9999-leg "$doc" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1
 }
 mt_hooks_doc="$tmp/mt-hooks.md";   fx_brief '# fixture brief' '> profile: maintainer-hooks' '> **Maintainer:** hook-edit — fixture hook fix' > "$mt_hooks_doc"
 mt_noline_doc="$tmp/mt-noline.md"; fx_brief '# fixture brief' '> profile: maintainer-hooks' > "$mt_noline_doc"
@@ -3279,6 +3279,12 @@ not_contains "54c ... with no maintainer line" "$out" "maintainer: action="
 rc=0; out="$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_MAINTAINER_ACTION HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 bash "$SCRIPT" --dry-run PROJ-9999-leg "$mt_wrongprof_doc" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1)" || rc=$?
 check "54c the bypass-queue shell + a Maintainer line on worker-impl: exit 0" "$rc" "0"
 
+mt_tree="$tmp/mt-tree"; mk_anchorless_tree "$mt_tree"
+rm "$mt_tree/scripts/handover/chief-kit/maintainer-actions.tsv"
+awk -F'\t' 'BEGIN { OFS = "\t" } /^#/ { print; next } { $2 = "-"; print }' "$HERE/maintainer-actions.tsv" > "$mt_tree/scripts/handover/chief-kit/maintainer-actions.tsv"
+rc=0; out="$(MT_SCRIPT="$mt_tree/scripts/handover/chief-kit/headed-arm-worker.sh" mt_dry "$mt_hooks_doc")" || rc=$?
+check "54e a list whose grants differ from the profile's settings env: exit 2" "$rc" "2"
+contains "54e ... naming the mismatch" "$out" "settings env"
 rc=0; out="$(mt_dry "$mt_plain_doc")" || rc=$?
 check "54d a plain worker-impl brief: exit 0" "$rc" "0"
 not_contains "54d ... prints no maintainer line" "$out" "maintainer: action="

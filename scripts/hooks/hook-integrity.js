@@ -1059,8 +1059,8 @@ function appendUpkeepRow(via) {
     if (!nonEmptyString(home)) return;
     const dir = path.join(home, '.himmel', 'state');
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const { O_APPEND, O_WRONLY, O_CREAT, O_NOFOLLOW } = fs.constants;
-    const fd = fs.openSync(path.join(dir, 'upkeep-requests.jsonl'), O_APPEND | O_WRONLY | O_CREAT | (O_NOFOLLOW || 0), 0o600);
+    const { O_APPEND, O_WRONLY, O_CREAT, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    const fd = fs.openSync(path.join(dir, 'upkeep-requests.jsonl'), O_APPEND | O_WRONLY | O_CREAT | (O_NOFOLLOW || 0) | (O_NONBLOCK || 0), 0o600);
     try {
       fs.writeSync(fd, `${JSON.stringify({
         ts: new Date().toISOString(), source: 'maintainer-use', class: 'hook-edit', reason: 'pinned-hook', outcome: 'honoured', via,

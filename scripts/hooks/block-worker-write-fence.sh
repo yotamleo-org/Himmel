@@ -230,7 +230,7 @@ bypass_upkeep() {
     f="$HOME/.himmel/state/upkeep-requests.jsonl"
     row=$(jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" --arg reason "$reason" --arg via "$via" \
         '{ts: $ts, source: "maintainer-use", class: "hook-edit", reason: $reason, outcome: "honoured", via: $via}' 2>/dev/null) || return 0
-    ( umask 077; mkdir -p "${f%/*}" && [ ! -L "$f" ] && printf '%s\n' "$row" >> "$f" ) 2>/dev/null || true
+    ( umask 077; mkdir -p "${f%/*}" && [ ! -L "$f" ] && { [ ! -e "$f" ] || [ -f "$f" ]; } && printf '%s\n' "$row" >> "$f" ) 2>/dev/null || true
     return 0
 }
 

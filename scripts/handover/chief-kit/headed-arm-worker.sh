@@ -2625,6 +2625,14 @@ if [ -n "$PROFILE" ]; then
         echo "headed-arm-worker: refusing a maintainer launch: profile $PROFILE resolves with an env grant but is no row of scripts/handover/chief-kit/maintainer-actions.tsv" >&2
         exit 2
     fi
+    if [ -n "$MAINT_ACTION" ]; then
+        _maint_want="$(jq -cn --arg a "$MAINT_ACTION" --arg g "$MAINT_GRANTS" '{HIMMEL_MAINTAINER_ACTION: $a} + ([$g | split(" ")[] | select(. != "-" and . != "") | {(.): "1"}] | add // {})')" || exit 2
+        if ! printf '%s' "$PROFILE_JSON" | jq -e --argjson w "$_maint_want" '.env == $w' >/dev/null 2>&1; then
+            echo "headed-arm-worker: refusing a maintainer launch: the settings env profile $PROFILE resolves to is not exactly what scripts/handover/chief-kit/maintainer-actions.tsv lists for action $MAINT_ACTION ($_maint_want)" >&2
+            exit 2
+        fi
+        unset -v _maint_want
+    fi
     # The readiness role's settings are the resolver's output untouched (four keys, no hooks, exactly two grants);
     # every generic worker addition below (hooks, extra allow rules, additionalDirectories) is dropped for it.
     READINESS_RESOLVED_JSON="$PROFILE_JSON"

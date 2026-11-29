@@ -264,6 +264,9 @@ lacks "a plain worker's brief carries no Maintainer line" "$b1" "**Maintainer:**
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["hook"]=True; l[0]["profile"]="worker-docs"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/hp.json"
 rm -rf "$WORK/hp-out"; rc=0; python3 "$SUT" "$WORK/hp.json" --base 4ccb59d --chief BZ --bucket "$WORK/hp-out" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/hp.err" || rc=$?
 { [ "$rc" = 1 ] && grep -q "maintainer-hooks" "$WORK/hp.err"; } && pass "a hook worker with another explicit profile is refused, naming maintainer-hooks" || fail "hook worker + worker-docs rc=$rc: $(cat "$WORK/hp.err")"
+python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["hook"]=True; l[0]["lane"]="claudex"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/hl.json"
+rm -rf "$WORK/hl-out"; rc=0; python3 "$SUT" "$WORK/hl.json" --base 4ccb59d --chief BZ --bucket "$WORK/hl-out" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/hl.err" || rc=$?
+{ [ "$rc" = 1 ] && grep -q "native" "$WORK/hl.err"; } && pass "a hook worker on a non-native lane is refused, naming the native lane" || fail "hook worker + claudex rc=$rc: $(cat "$WORK/hl.err")"
 has "the launcher passes the real manifest to headed-arm-worker.sh" "$l1" "$REPO/scripts/handover/chief-kit/headed-arm-worker.sh --fleet $BUCKET/fleet.json --profile worker-impl --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief"
 has "the launcher passes the deadline and model" "$l1" "1791475000"
 has "the launcher is syntactically valid bash" "$(bash -n "$BUCKET/launch-N901.sh" 2>&1 && echo ok)" "ok"
