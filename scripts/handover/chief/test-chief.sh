@@ -583,7 +583,9 @@ HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armfill/DEMO-nextleg-${tod
 out11889c="$(chief new --bucket armgone)"
 token11889c="$(token_of "$out11889c")"
 check "11889 next --arm exits 0 on the removed-HANDOFF row" "$(arm_11889 armgone 4; echo "$?")" "0"
-rm -f "$root/tester/armgone/DEMO-nextleg-${today}A-chief-HANDOFF.md"
+handoff11889c="$root/tester/armgone/DEMO-nextleg-${today}A-chief-HANDOFF.md"
+check "11889 the removed-HANDOFF row removes a real HANDOFF before the signal fires" \
+    "$([ -f "$handoff11889c" ] && [ ! -e "$tmp/work/tester-armgone-${root_digest}/sig-${session11889}" ] && rm "$handoff11889c" && echo removed-unfired)" "removed-unfired"
 check "11889 e2e: a HANDOFF removed mid-wait still starts the successor at the grace" \
     "$(wait_11889 "$tmp/work/tester-armgone-${root_digest}/launch-${session11889}.log")" "started"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armgone/DEMO-nextleg-${today}A-chief.md" "$token11889c" >/dev/null 2>&1

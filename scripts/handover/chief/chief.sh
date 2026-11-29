@@ -506,7 +506,7 @@ do_arm() {
 fire_signal_when_ready() {
     # shellcheck disable=SC2016
     local w='h=$1 s=$2 end=$(( $(date +%s) + 10#$3 ))
-while [ ! -e "$s" ] && [ "$(date +%s)" -lt "$end" ] && { [ ! -f "$h" ] || grep -q "\`<[^\`]*>\`" "$h"; }; do sleep 2; done
+while [ ! -e "$s" ] && [ "$(date +%s)" -lt "$end" ] && { grep -q "\`<[^\`]*>\`" "$h" 2>/dev/null; [ "$?" -ne 1 ]; }; do sleep 2; done
 [ -e "$s" ] || : > "$s"'
     if command -v setsid >/dev/null 2>&1; then
         setsid nohup bash -c "$w" signal-fire "$1" "$2" "$3" </dev/null >/dev/null 2>&1 &  # t13b-ok: one detached watcher, bounded by its grace
