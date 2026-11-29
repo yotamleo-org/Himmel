@@ -2090,26 +2090,34 @@ stale_wake() {
     printf '%s\n' "$new"
 }
 
-refused_file="$inbox.wait.refused"
 refused_wake() {
-    local stem bucket seen
+    local stem bucket seen old f
     [ -n "$console_doc" ] || return 1
     stem="${console_doc##*/}"
     stem="${stem%.md}"
     bucket="$(realpath -m -- "$inbox")"; bucket="${bucket%/consoles/*}"  # prim-ok: the inbox was fenced at start; realpath -m resolves the bucket directory the marker is keyed on # gnu-ok: Linux-only kit (PLATFORM GUARD)
     seen="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/rm-refused-seen-$(drift_claim_key "$bucket")"
-    if [ ! -e "$seen" ] && [ -e "$refused_file" ]; then
-        cp -- "$refused_file" "$seen" 2>/dev/null || true
-        if [ -e "$refused_file.day" ]; then cp -- "$refused_file.day" "$seen.day" 2>/dev/null || true; fi
+    if [ ! -e "$seen" ]; then
+        old=""
+        for f in "$bucket"/consoles/*.wait.refused; do
+            [ -e "$f" ] || continue
+            if [ -z "$old" ] || [ "$f" -nt "$old" ]; then old="$f"; fi
+        done
+        if [ -n "$old" ]; then
+            cp -- "$old" "$seen" 2>/dev/null || true
+            if [ -e "$old.day" ]; then cp -- "$old.day" "$seen.day" 2>/dev/null || true; fi
+        fi
     fi
     # shellcheck disable=SC2016  # the python program is single-quoted on purpose
     python3 -I -c '
-import os, re, sys
+import fcntl, os, re, sys
 tsv, marker, today = sys.argv[1:4]
 try:
     rows = [l.rstrip("\n").split("\t") for l in open(tsv) if l.strip()]
 except OSError:
     sys.exit(1)
+lock = open(marker + ".lock", "a")
+fcntl.flock(lock, fcntl.LOCK_EX)
 # a row is key, ruling, reason, asks_operator and, from a newer tick, ground and remedy; an older four-column row has neither
 rows = [r + ["", ""] if len(r) == 4 else r for r in rows if len(r) in (4, 6)]
 cl = lambda s: " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", s).split())
