@@ -9,6 +9,8 @@
 - Command flow — `/handover hygiene [mode]`
 - Command flow — `/handover consolidate apply <N>`
 
+## Stale tier rules
+
 Tiers measured against UTC days since the most recent `next-session-*.md` mtime (or item dir mtime if no session files exist):
 
 | Tier | Threshold | Action surface |

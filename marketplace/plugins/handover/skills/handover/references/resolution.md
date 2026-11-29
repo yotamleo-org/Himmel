@@ -2,6 +2,8 @@
 
 Load this **first** for any mutation op (`new-epic`, `new-task`, `new-standalone`, `end-session`, `update-status`, `bucket`, `priority`, `jira-link`, `defaults`, `hygiene`, `consolidate`). It holds the repo → bucket → ID → worktree resolution every write depends on, plus the registry protocol, template placeholders, the No-ID picker, status values, and the file-path map. The op's own slice (`references/<op>.md`) references sections here by name.
 
+## Contents
+
 - Target Repo Resolution
 - Bucket Resolution, with internal specs (design / plan / decision)
 - Registry, with reading and writing the registry

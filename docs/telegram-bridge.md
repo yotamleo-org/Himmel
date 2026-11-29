@@ -222,6 +222,8 @@ Full table: [`scripts/telegram/README.md`](../scripts/telegram/README.md#break-g
 After deploying an updated bridge, restart it **at the station** on Linux:
 `bash scripts/telegram/restart-bridge.sh` (do not start a second poller).
 
+## Routing lines to their own chats
+
 Every chat is optional; a line whose chat is unset goes to your DM.
 
 1. Create the groups you want (needs you, errors, go grants, sign in requests, spec copy, front desk, direct chief, clippings), add the bridge bot and post anything in each.

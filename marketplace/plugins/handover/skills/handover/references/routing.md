@@ -2,6 +2,8 @@
 
 Reference for SKILL.md "Target Repo Resolution" section. Load only when the resolution rules in SKILL.md don't yield an unambiguous repo, or when implementing init/register.
 
+## Contents
+
 - Resolution chain
 - Step 1 — CWD match, with canonicalisation and submodules
 - Step 2 — Conversation alias match

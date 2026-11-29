@@ -467,6 +467,8 @@ it; the whole PR rides along as context). The increment's class decides what the
 A round whose panel wrote no row is given back. A refusal past the cap (exit 8) names the rethink first: split the
 PR or narrow the change, then ask the chief for a judge NO-GO or a grant. Detail: `scripts/cr/pr-check-ref/30-step3-panel.md`.
 
+## A judge GO over a NO-GO at the same head
+
 A judge NO-GO at a head vetoes every GO at that head and after it, whatever later judges say, with one exception: a
 later judge's GO may supersede it by naming that exact record. A judge writing a NO-GO records its cause with
 `write-verdict.sh --cause <ci|outside-code|defect>`, as the signed header line `nogo-cause:`: `ci` when the only

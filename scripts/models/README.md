@@ -10,6 +10,8 @@ The file holds claims, not model ids. Stale model ids are the job of the
 stale-model scan. A ruling or a routing policy is not a claim either. "Haiku is a
 leaf" is a ruling. "Haiku 5.5 is Anthropic's subagent tier" is a claim.
 
+## Schema
+
 `data_sources[]` lists the files that already hold a model fact as data. The
 inventory points at them and does not copy their values. These files are the
 routing table, the lane list, the price tables and the plugin profiles.
@@ -39,6 +41,8 @@ routing table, the lane list, the price tables and the plugin profiles.
 A line that only repeats a data source's fact gets no row. Examples are a
 per-family compaction ceiling, a price, or a tier-to-model map.
 
+## Check
+
 `bash scripts/models/test-wording-sites.sh` fails in these cases:
 
 - a site's file is gone, or its anchor is no longer in that file;
@@ -48,6 +52,8 @@ per-family compaction ceiling, a price, or a tier-to-model map.
 - a family is not one of the six listed above;
 - `restates` names no data source, or a data source path is not a file. So an
 edit to an anchored line fails CI until its row is checked and updated.
+
+## Edges
 
 - 16 site lines are also kept, word for word, in the `ALLOW` list of
   `scripts/docs/test-docs-dropped-terms.sh`, which the stale-model scan owns. They are

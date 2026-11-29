@@ -2,6 +2,8 @@
 
 Load when running any of these commands, or when troubleshooting registry state.
 
+## Contents
+
 - Registry writer (shared)
 - Pre-flight Validation (shared)
 - `/handover init`: inputs, pre-checks, bootstrap steps, idempotency

@@ -308,6 +308,8 @@ The ids above are an illustration. A group the section leaves out falls back to 
 
 The full section, every chat key filled in, is [`docs/setup/telegram.example.json`](../setup/telegram.example.json); `routes.test.ts` checks that `readRoutes` reads exactly that shape.
 
+### Reply chats
+
 A chat is a reply chat when its `telegram.chats` entry says `"state": "reply"` and access.json lists it with `"mode": "reply"`. The poller hands every message there to `reply-chat.ts` before any other route (`routeInbound`), so `/go`, `/push`, `/halt`, `/chief`, console routes and bounded runs never fire in one; a slash command gets "a command does not run in a reply group". Only the operator's own typed message counts: never another member, an anonymous admin, a post sent as the chat, a forward, a caption or a voice transcript.
 
 - A reply to a line a chief sent goes to that chief's inbox word for word, with no model. Any other line goes to `default_chief`: a `chief:<project>` alias resolves within that lineage, a plain name must be an armed inbox. It never goes to "the newest chief".
@@ -317,6 +319,8 @@ A chat is a reply chat when its `telegram.chats` entry says `"state": "reply"` a
 - An Approve / Deny tap on an afk-sudo card in a reply chat asks for the nonce and code in the private chat, since the helper takes a code only from the DM or the sudo chat.
 
 A re-routed line keeps its console in the send receipt, so a reply in its group finds the chief. The flush writes the sent ledger, `<bridge root>/sent-ledger.jsonl`: one record per delivered message with the message id, chat, kind, console, ticket, PR and the first 1 KB of text, pruned to 14 days and 5 000 records. The poller is the only process that writes it (one poller per bot token), so one in-process lock serializes its appends and its prune.
+
+### Profiles
 
 `scripts/telegram/profiles.json` ships four profiles; `telegram.chats.<key>.profile` picks one by name, and a name the file does not ship runs nothing. The DM always runs `general`. A chat with no profile (Salus, a tent group) keeps the tools, prompt and `context.md` it had.
 
@@ -333,7 +337,11 @@ A profiled run's prompt carries its last N turns (`turns.jsonl`, kept by the pol
 
 Every bounded run calls `scripts/lib/usage-preflight.sh` first. `SKIPPED-BANK` (or `SKIPPED-FLEET`) backs the session off like a usage cap; any other verdict runs.
 
+### Sudo asks
+
 The afk-sudo facts card (nonce and command) and the result go through root's notice bot to `notice_chat_id` in `/etc/himmel/afk-sudo.json` when it is set to a group id, else to `operator_id`. Only root writes that file, so no session can redirect the card. The broker takes an approval from that chat only with the operator as sender; a lockdown and an op request stay private-chat only. The bridge's Approve / Deny card goes to `needs-you`, the DM when that is not a listed reply chat. The luna bot stays out of the sudo group: doctor check `C118-sudo-chat` FAILs when `afk-sudo notice-chat-members` (run as root through the notice bot) counts more than two members.
+
+### Doctor lines
 
 `doctor-cadence.sh` sends new FAIL findings as kind `doctor-fail` (the errors group) and new WARN findings as `cadence:himmel-doctor` (alerts). Doctor check `C117-telegram-old-keys` warns while `TELEGRAM_GROUP_CHAT_ID`, `TELEGRAM_ALERTS_CHAT_ID` or `TELEGRAM_STATUS_CHAT_ID` is set.
 
