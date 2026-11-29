@@ -466,8 +466,6 @@ check "29 claude never invoked" no "$([ -e "$REC/argv" ] && echo yes || echo no)
 has "29 names the corpus" 'corpus "salus"' "$W/out"
 check "29 no provenance artifact" no "$([ -e "$R/.git/cr-floor/$HEAD_SHA.json" ] && echo yes || echo no)"
 
-# 30. claudex takes a handover-state repo (matrix: allow)
-# at the floor site too; the fixture repo doubles as the handover root.
 mk_repo 30; row codex unavailable quota
 HANDOVER_DIR="$R" HIMMEL_CLAUDE_LANE=claudex run_sut
 check "30 handover-state repo under claudex -> exit 0" 0 "$RC"

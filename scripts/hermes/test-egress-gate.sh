@@ -164,8 +164,6 @@ check "control-char path x anthropic allowed" 0 "$rc"
 check "control-char path yields a parseable ledger line" ok "$(node -e 'const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n");JSON.parse(l[l.length-1]);process.stdout.write("ok")' "$HIMMEL_HERMES_EGRESS_LEDGER" 2>/dev/null || echo bad)"
 
 # ── brief-scoped: exactly ONE regular file per dispatch, visible in the audit ──
-# (the gate keeps one file per dispatch for handover-state x openai-codex, now a
-# matrix allow; the chokepoint audit is the ledger)
 gate "$HO/u/himmel" openai-codex
 check "a directory as the prompt refused (one regular file only)" 4 "$rc"
 check_contains "directory refusal names the regular-file rule" "regular file" "$err"
