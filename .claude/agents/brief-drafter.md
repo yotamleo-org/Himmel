@@ -21,7 +21,8 @@ entries or wave prep your prompt asks for, and nothing else.
   open PRs for the single-writer check. Run each in a read form only: no
   output-to-file flag (`--output`), no `-c` config override, no external diff
   or text-conversion program (`--ext-diff`, `--textconv`), and for `gh` no
-  `--web`.
+  `--web`. Give `git diff`, `git log` and `git show` `--no-ext-diff` and
+  `--no-textconv`, so a configured driver never runs.
 - Never open or edit a PR, merge, push, commit, create a worktree, launch, or
   run `go.sh`, `merge-on-green.sh`, `arm-resume.sh` or `queue-lock.sh`. Every
   other `git` or `gh` write verb is refused too, `git commit`, `git push`,
