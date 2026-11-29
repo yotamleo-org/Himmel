@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Platform guard (posix-bash): POSIX bash 3.2+.
+#
+# check-no-tmp-literal.sh — refuse a change that ADDS a literal /tmp, /var/tmp or /dev/shm
+# path to a file under scripts/. Those paths are RAM on the station (decision 1672): a test
+# or script takes its scratch folder from TMPDIR or the himmel_tmp helper instead.
+#
+# Only ADDED lines are judged, so the paths already in the tree never trip it. An added line
+# that must name those paths matches a row of no-tmp-literal-allow.tsv, read from beside this
+# script: file regex, line regex (empty = every line of the file), reason. Markdown files are
+# not judged.
+#
+# Usage:  check-no-tmp-literal.sh --range <base> [--tip <ref>]   # <base> against <tip>, tip defaults to HEAD
+# Findings print as `path:line: literal tmp path: <text>`.
+# Exit: 0 clean · 1 findings · 2 cannot evaluate (fail-closed): git or awk failed, the base
+# is unknown, the allow list is missing, or a changed path is quoted by git
+
+set -uo pipefail
+export LC_ALL=C
+
+PATH_RE='(^|[^A-Za-z0-9_./})])(/tmp|/var/tmp|/dev/shm)([^A-Za-z0-9_-]|$)'
+
+usage() { echo "usage: check-no-tmp-literal.sh --range <base> [--tip <ref>]" >&2; exit 2; }
+die() { echo "check-no-tmp-literal: $1, cannot evaluate" >&2; exit 2; }
+
+base="" tip="HEAD"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --range) [ $# -ge 2 ] && [ -z "$base" ] || usage; base="$2"; shift 2 ;;
+        --tip)   [ $# -ge 2 ] || usage; tip="$2"; shift 2 ;;
+        *)       usage ;;
+    esac
+done
+[ -n "$base" ] || usage
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || die "cannot find the script folder"
+allow="$here/no-tmp-literal-allow.tsv"
+[ -s "$allow" ] || die "the allow list $allow is missing or empty"
+
+top="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not in a git work tree"
+cd "$top" || die "cannot enter $top"
+git rev-parse -q --verify "$base^{commit}" >/dev/null || die "cannot read the base $base"
+git rev-parse -q --verify "$tip^{commit}" >/dev/null || die "cannot read the tip $tip"
+
+W="$(mktemp -d "${TMPDIR:-.}/check-no-tmp-literal.XXXXXX")" || die "mktemp failed"  # prim-ok: CI runs a base copy of this script alone, without scripts/lib
+trap 'rm -rf "$W"' EXIT
+
+git -c core.quotePath=false diff "$base" "$tip" --name-only --diff-filter=ACMRT -- scripts > "$W/names" || die "git diff failed"
+grep -q '"' "$W/names"
+case $? in
+    0) die "git quotes a changed path (a double quote, backslash or control character in its name)" ;;
+    1) ;;
+    *) die "grep failed on the changed paths" ;;
+esac
+
+git -c core.quotePath=false diff "$base" "$tip" -U0 --text --no-color --no-ext-diff --diff-filter=ACMRT -- scripts > "$W/diff" || die "git diff failed"
+
+awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" '
+    BEGIN {
+        while ((getline row < allowfile) > 0) {
+            if (row ~ /^[ \t]*(#|$)/) continue
+            split(row, f, "\t")
+            nrow++; prx[nrow] = f[1]; lrx[nrow] = f[2]
+        }
+        close(allowfile)
+    }
+    function allowed(p, t,   i) {
+        for (i = 1; i <= nrow; i++) if (p ~ prx[i] && (lrx[i] == "" || t ~ lrx[i])) return 1
+        return 0
+    }
+    function span(s,   r) { r = s; sub(/^[^+]*\+/, "", r); sub(/[ ].*/, "", r); return r }
+    function count(r,   n, a) { n = split(r, a, ","); return n < 2 ? 1 : a[2] + 0 }
+    function first(r,   a) { split(r, a, ","); return a[1] + 0 }
+    add > 0 {
+        c = substr($0, 1, 1)
+        if (c == "-" || c == "\\") next
+        if (c == "+") {
+            add--
+            if (path != "" && path !~ /\.md$/) {
+                t = substr($0, 2)
+                if (t ~ pathre && !allowed(path, t)) { s = t; sub(/^[ \t]+/, "", s); printf "%s:%d: literal tmp path: %s\n", path, ln, s; bad = 1 }
+            }
+            ln++
+            next
+        }
+        add = 0
+    }
+    /^@@ / {
+        o = $0; sub(/^@@ /, "", o)
+        add = count(span(o)); ln = first(span(o))
+        next
+    }
+    /^\+\+\+ / {
+        path = substr($0, 7); sub(/\t$/, "", path)
+        if ($0 == "+++ /dev/null") path = ""
+        next
+    }
+    END { exit bad ? 1 : 0 }
+' "$W/diff" > "$W/lines"
+rc=$?
+[ "$rc" -le 1 ] || die "awk failed (rc=$rc)"
+
+cat "$W/lines"
+[ "$rc" -eq 1 ] || exit 0
+
+echo "check-no-tmp-literal: a literal /tmp, /var/tmp or /dev/shm path in a script or test is refused." >&2
+echo "  /tmp is RAM on the station (decision 1672). Take the scratch folder from TMPDIR or scripts/lib/himmel-tmp.sh." >&2
+echo "  A file that must name those paths gets a row, with a reason, in scripts/lint/no-tmp-literal-allow.tsv." >&2
+exit 1
