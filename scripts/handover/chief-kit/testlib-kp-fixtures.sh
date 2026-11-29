@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/testlib-kp-fixtures.sh - sourced by suites: copy a fixture tree while
-# filling the @@KP@@ (project key) and @@kp@@ (lower-case) placeholders in file names and contents.
 kp_materialize() {
     local src="$1" dst="$2" kp="$3" lo f out
     lo="$(printf '%s' "$kp" | tr '[:upper:]' '[:lower:]')"

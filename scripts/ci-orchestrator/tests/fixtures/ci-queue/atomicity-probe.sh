@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/fixtures/ci-queue/atomicity-probe.sh
-# P2.2 — O_APPEND atomicity probe (mirrors the quota-gauge probe).
+# O_APPEND atomicity probe (mirrors the quota-gauge probe).
 #
 # The ci-queue ledger design (P2.1) rests on atomic single-line O_APPEND: POSIX
 # guarantees a single write < PIPE_BUF (4096) is atomic; Windows Git Bash — the

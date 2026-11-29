@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Tests for the peer-bridge taint hooks in marketplace/plugins/himmel-ops/hooks/:
-# peer-taint-gate.sh (PreToolUse). Each row runs the hook under a temp HOME.
-# Mutation rows run a row against a temp copy of the hook with one guard removed
-# (each mutant matches its guard line exactly) and expect that row to turn red.
 # Usage: bash scripts/hooks/test-peer-taint.sh
 set -uo pipefail
 unset PEER_DESK CLAUDECODE CLAUDE_CODE_SESSION_ID

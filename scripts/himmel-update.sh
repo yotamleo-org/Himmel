@@ -1136,7 +1136,7 @@ report_pending_migrations() {
             done
         ' _ "$ROOT" 2>/dev/null || true
 
-        # shellcheck disable=SC2016 # Expansion belongs to the bounded child shell.
+        # shellcheck disable=SC2016
         "$_TIMEOUT_BIN" -k 1 10 bash -c '
             helper="$1/scripts/lib/handover-path.sh"
             script="$1/scripts/setup/migrate-renamed-names.py"

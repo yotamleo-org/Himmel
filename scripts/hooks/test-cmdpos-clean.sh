@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# test-cmdpos-clean.sh — lib-cmdpos-clean.sh's shared definitions are guard-pr-check-literal.sh's
-# command-position predicate byte for byte. guard-pr-check-literal.sh stays
-# self-contained, so its copy is the canonical one: every function or variable
-# assignment the block defines must equal the same-named definition there, in
-# the same order. A drift in either file fails here.
-#
 # Usage: bash scripts/hooks/test-cmdpos-clean.sh
 set -uo pipefail
 

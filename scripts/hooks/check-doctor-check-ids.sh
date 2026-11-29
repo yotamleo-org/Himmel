@@ -40,11 +40,6 @@
 #
 # Platform guard: any POSIX bash 3.2+. Pure git + grep/sed/comm text processing.
 #
-# Fail-closed. A silently-shadowed check is exactly the invisible failure
-# this gate exists to catch, so an infrastructure error here (an unreadable
-# staged blob, a missing run-banner anchor) refuses the commit rather than
-# waving it through. Single-run bypass: DOCTOR_CHECK_IDS_OK=1.
-#
 # Exit codes: 0 = clean, 1 = collision, drift, or a read/structure failure.
 set -uo pipefail
 

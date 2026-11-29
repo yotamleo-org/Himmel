@@ -3,8 +3,6 @@
 #
 # check-new-ticket-ids.sh — refuse a change that ADDS a tracker ticket key to a tracked file.
 #
-# A key is refused in any letter case, in a branch name or slug too, but a number followed by
-# a dot and a digit is a version and passes.
 # There is no allow list: a test file, a fixture, a changelog, a data file and a file name
 # are judged like any other text. Only ADDED lines (and an added or renamed-to file name
 # that carries a key the old name did not) are judged, so the keys already in the tree never

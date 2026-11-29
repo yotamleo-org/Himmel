@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# Tests for scripts/hooks/lib/shell-tokenize.sh and the drift
-# check that keeps its two inlined copies honest.
-#
-# The lib is NOT sourced by the hooks at runtime: its code up to st_expand is
-# copied byte-for-byte into block-edit-live-settings.sh and
-# guard-pr-check-literal.sh (hook-integrity pins launched hooks, not the libs
-# they source). This suite fails when either copy drifts from the canonical
-# file, and proves that check can fail (RED control on a mutated copy).
-#
 # Usage:
 #   bash scripts/quiet-run.sh suite -- bash scripts/hooks/test-shell-tokenize.sh
 #       run the suite; add --sync to rewrite both inlined copies from the lib

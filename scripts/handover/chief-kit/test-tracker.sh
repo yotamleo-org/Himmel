@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2059  # the ticket-key prefix is spliced into printf format text on purpose
+# shellcheck disable=SC2059
 # test-tracker.sh — Hermetic tests for tracker.py's outside-the-plan
 # sections and the ledger's unplanned count: no "Closed by roadmap" section, park-ns
 # closures render in "Parked / unplaced", and only OPEN unplanned tickets are counted.

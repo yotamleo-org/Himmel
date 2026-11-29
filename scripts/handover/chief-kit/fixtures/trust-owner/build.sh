@@ -54,8 +54,6 @@ cat > "$d/bucket/FIX-nextleg-2026-11-26A-fixture-chief.fleet.json" <<JSON
 ]}
 JSON
 
-# a second manifest of the bucket is read the same way (its doc holds no live session)
-# (its second row names a doc that is gone: grep exits 2 on it, and the live docs still have to be found)
 printf '{"schema":1,"workers":[{"doc":"%s/bucket/FIX-9-N9-legacy.md","label":"N9"},{"doc":"%s/bucket/FIX-11-N11-gone.md","label":"N11"}]}\n' "$d" "$d" > "$d/bucket/FIX-nextleg-2026-10-01A-old-chief.fleet.json"
 mk_doc FIX-9-N9-legacy.md ''
 

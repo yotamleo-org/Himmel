@@ -1,4 +1,3 @@
-// scripts/lanes/tests/fixtures/codex-appserver-stub.mjs — ACME-1678
 // Stub `codex app-server` for codex-bank-probe tests: newline-delimited
 // JSON-RPC over stdio (the framing the probe sends; the probe's reader also
 // tolerates Content-Length, but one framing is enough to exercise the wire).
@@ -58,9 +57,6 @@ process.stdin.on('data', (chunk) => {
   }
 });
 
-// A non-JSON preamble line: real servers print one, and skipping it used to
-// spin the probe's reader forever (ACME-1678). Emitting it here keeps that
-// regression covered end-to-end, not just in the parser unit test.
 if (!silent) process.stdout.write('codex app-server (stub) ready\n');
 
 function reply(message) {

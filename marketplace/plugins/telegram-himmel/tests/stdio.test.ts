@@ -1,6 +1,5 @@
 /**
- * ACME-4865: stdio contract of the telegram-himmel MCP server across the
- * SDK v1 -> v2 migration. Handwritten JSON-RPC client (no SDK object crosses a
+ * Handwritten JSON-RPC client (no SDK object crosses a
  * major). The server runs as a non-owner session (no TELEGRAM_OWN_POLLER) with
  * a dummy token, an empty temp state dir and proxy env aimed at a closed port,
  * so nothing here can reach Telegram.

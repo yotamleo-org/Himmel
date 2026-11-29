@@ -16,11 +16,6 @@
 #   a lint suppression directive
 #   a comment carrying an http(s) link
 #   a `/** */` doc block
-# Detection is line-based, with the quoting of a shell file tracked across lines: a heredoc
-# body, a Python triple-quoted string and a shell string that spans lines (single or double
-# quoted, `$'...'`, a command substitution inside a double-quoted string) are skipped. A shell
-# file whose quotes do not balance at its end is counted line by line instead, so a misread
-# string never hides a comment. A `#` inside a JS template literal that spans lines is counted.
 
 function is_js(p) { return p ~ /\.(js|mjs|cjs|ts|tsx|mts|cts)$/ }
 function is_sh(p) { return p ~ /\.(sh|bash|zsh)$/ }

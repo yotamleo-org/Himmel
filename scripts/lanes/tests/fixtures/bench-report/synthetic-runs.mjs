@@ -1,4 +1,3 @@
-// scripts/lanes/tests/fixtures/bench-report/synthetic-runs.mjs — ACME-1723 P2.7
 // A hand-built, small runs/ set used by both the golden-file generator and
 // bench-report.test.mjs. Deliberately covers: T1 reported in its own row
 // (spec §4.4), a `code` task with disagreeing reps on the luna side

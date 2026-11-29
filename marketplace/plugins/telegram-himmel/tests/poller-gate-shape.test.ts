@@ -8,7 +8,7 @@
  *
  * tests/test-telegram-poller-gate.sh already behaviourally proves the
  * bot.pid half of the gate (owner writes+removes bot.pid on shutdown, a
- * non-owner never writes it, a second owner reaps a stale one — ACME-1858)
+ * non-owner never writes it)
  * by booting the server and reading its state dir. It does NOT prove the
  * other half: that an owner actually reaches `bot.start()` and a non-owner
  * never does. A mutation that guts the owner's `await bot.start(...)` call

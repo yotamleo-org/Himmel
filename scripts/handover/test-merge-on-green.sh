@@ -164,15 +164,6 @@ case "$verb" in
         [ "${STUB_STATE_FAIL:-0}" = "1" ] && { echo "gh: api error" >&2; exit 1; }
         case "$json" in
             title)
-                # Shared by TWO callers: jira_auto_transition_on_merge's own
-                # title read (--json title -q .title, no --jq) AND the
-                # pre-merge title gate (--json title --jq '.title').
-                # Defaults to a conventional, ticketed (JIRA_PROJECT_KEY=ACME
-                # above), UNBRACKETED title — passes the title gate (so
-                # every pre-existing case, which never sets STUB_PR_TITLE, is
-                # unaffected) while carrying no `[KEY-N]` bracket tag, so
-                # jira_auto_transition's own extraction still resolves to its
-                # no-op skip by default.
                 printf '%s' "${STUB_PR_TITLE-fix(x): ACME-1 stub title}" ;;
             title,author)
                 # Guard 3c's
