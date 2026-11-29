@@ -1762,19 +1762,19 @@ contains "restore roles: ... and the gate flag" "$(cat "$d17g1/env-restore" 2>/d
 d17g2="$tmp/c17g2"; mkdir -p "$tmp/repo17g2"; ROLE_PRESET=1 role_launch "$d17g2" "PROJ-9999-adopt" "$tmp/repo17g2" claude-sonnet-5 --chief gate-chief --profile worker-impl
 check "restore roles: a brief worker on an adopted repository: full launch exit 0" "$rc" "0"
 check "restore roles: ... gets the restore hook" "$(role_hook "$d17g2/PROJ-9999-adopt.leg-settings.json")" "restore"
-not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g2/env-restore" 2>/dev/null)" "HIMMEL_WORKER_RESTORE_GATE"
+not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g2/env-restore" 2>/dev/null || echo "HIMMEL_WORKER_RESTORE_GATE=no-capture")" "HIMMEL_WORKER_RESTORE_GATE"
 d17g3="$tmp/c17g3"; ROLE_PRESET=1 role_launch "$d17g3" "PROJ-9999-nochief" "$himmel17g" claude-sonnet-5 --profile worker-impl
 check "restore roles: a brief worker with no chief name to propagate: full launch exit 0" "$rc" "0"
 check "restore roles: ... gets the restore hook" "$(role_hook "$d17g3/PROJ-9999-nochief.leg-settings.json")" "restore"
-not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g3/env-restore" 2>/dev/null)" "HIMMEL_WORKER_RESTORE_GATE"
+not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g3/env-restore" 2>/dev/null || echo "HIMMEL_WORKER_RESTORE_GATE=no-capture")" "HIMMEL_WORKER_RESTORE_GATE"
 d17g4="$tmp/c17g4"; ROLE_PRESET=1 ROLE_DOC="$doc_tier_judge" role_launch "$d17g4" "PROJ-9999-judge" "$himmel17g" "" --chief gate-chief --judge
 check "restore roles: a judge launch: full launch exit 0" "$rc" "0"
 check "restore roles: ... gets the restore hook" "$(role_hook "$d17g4/PROJ-9999-judge.leg-settings.json")" "restore"
-not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g4/env-restore" 2>/dev/null)" "HIMMEL_WORKER_RESTORE_GATE"
+not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g4/env-restore" 2>/dev/null || echo "HIMMEL_WORKER_RESTORE_GATE=no-capture")" "HIMMEL_WORKER_RESTORE_GATE"
 d17g5="$tmp/c17g5"; ROLE_PRESET=1 role_launch "$d17g5" "PROJ-9999-relayg" "$himmel17g" "" --chief gate-chief --relay
 check "restore roles: a --relay launch: full launch exit 0" "$rc" "0"
 check "restore roles: ... gets the restore hook" "$(role_hook "$d17g5/PROJ-9999-relayg.leg-settings.json")" "restore"
-not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g5/env-restore" 2>/dev/null)" "HIMMEL_WORKER_RESTORE_GATE"
+not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g5/env-restore" 2>/dev/null || echo "HIMMEL_WORKER_RESTORE_GATE=no-capture")" "HIMMEL_WORKER_RESTORE_GATE"
 
 # --- 17b-5. WORKER_SESSION_REPO_MAP=1 puts the repo map at the HEAD of the per-worker
 # preface (the turn-ending section stays last), built from the worker repo's

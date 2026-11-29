@@ -376,9 +376,11 @@ texts name no chief and point to the header.
 writes one stderr line and one line in `<HIMMEL_WORKER_RESTORE_DIR>/gate.log`.
 The gate reads no context fill.
 
-**Cost.** The gate reads from the newest boundary on, so its time stays flat
-over a long session: 62 ms on a synthetic transcript the size of the largest
-stored worker transcript (59 MB), against a budget of 300 ms per call.
+**Cost.** Each gated call scans the whole transcript once with a fixed-string
+`grep` for boundary rows, then parses only the rows after the newest boundary
+that name the restore header or a restore file. That took 62 ms on a synthetic
+transcript the size of the largest stored worker transcript (59 MB), and 54 to
+115 ms on that real transcript, against a budget of 300 ms per call.
 
 **Bypass.** Set `WORKER_RESTORE_GATE_OK=1` in the launching shell. A per-call
 prefix does not reach the hook.

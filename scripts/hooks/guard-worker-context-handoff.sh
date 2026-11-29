@@ -278,7 +278,7 @@ gate_deny() {
 }
 
 restore_gate() {
-    local tr offs o off row filter gate_out state l1 c k p n why append_abs bypass head_note
+    local tr offs o off row filter filter2 gate_out state l1 c k p n why append_abs bypass head_note
     tr=$(printf '%s' "$input" | jq -r '.transcript_path // empty' 2>/dev/null) # swallow-ok: no path is the logged fail-open just below
     if [ -z "$tr" ] || [ ! -f "$tr" ] || [ ! -r "$tr" ]; then
         printf 'guard-worker-context-handoff: restore gate passing - no readable transcript_path (fail-open)\n' >&2
@@ -295,9 +295,12 @@ restore_gate() {
         fi
     done
     [ -n "$off" ] || return 0
-    filter='"file_path":'
-    [ -z "${HIMMEL_WORKER_RESTORE_DIR:-}" ] || filter="${HIMMEL_WORKER_RESTORE_DIR}/"
-    gate_out=$(tail -c +"$((off + 1))" "$tr" | tail -n +2 | grep -F -e 'HIMMEL-RESTORE v1 n=' -e "$filter" | jq -nRr "$GATE_JQ" 2>/dev/null) # swallow-ok: an empty answer is read as shut
+    filter='"file_path":' filter2='"filePath":'
+    case "${HIMMEL_WORKER_RESTORE_DIR:-}" in
+        ''|*'"'*|*\\*) ;;
+        *) filter="${HIMMEL_WORKER_RESTORE_DIR}/" filter2="${HIMMEL_WORKER_RESTORE_DIR}/" ;;
+    esac
+    gate_out=$(tail -c +"$((off + 1))" "$tr" | tail -n +2 | grep -F -e 'HIMMEL-RESTORE v1 n=' -e "$filter" -e "$filter2" | jq -nRr "$GATE_JQ" 2>/dev/null) # swallow-ok: an empty answer is read as shut
     IFS=$'\037' read -r state l1 c k <<EOF
 $gate_out
 EOF
@@ -306,7 +309,7 @@ EOF
     [ "$state" = open ] && return 0
     is_handoff_call
     [ "$HANDOFF_CALL" = allow ] && exit 0
-    [ "$HANDOFF_CALL" = "continue" ] && [ "$handoff_append" = 1 ] && exit 0
+    [ "$HANDOFF_CALL" = "continue" ] && [ "$handoff_append" = 1 ] && return 0
     if [ "$state" = shut ] && [ "$tool" = Read ]; then
         p=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null) # swallow-ok: no path matches neither file, so the Read stays denied
         if [ -n "$p" ] && { [ "$p" = "$c" ] || [ "$p" = "$k" ]; }; then exit 0; fi

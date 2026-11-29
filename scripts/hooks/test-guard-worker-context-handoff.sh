@@ -1069,6 +1069,11 @@ check_g "... allows a Read of the contract copy" allow "$(read_call "$GCOPY")"
 check_g "... allows a Read of the pack" allow "$(read_call "$GPACK")"
 check_g "... allows a bare append-results.sh call" allow "$GAPPEND"
 check_gh "... allows a bare append-results.sh call in handoff mode" allow "$GAPPEND"
+G88R="$DIR/PROJ-1-N88b-gate-2026-11-28-RESUME.md"; resume_doc "$G88R" yes
+setmap "$(basename "$G88R")" 1 - 0 'brief-lint: <c>: no Prior art'
+fill 90
+check_gh "... but past the threshold in handoff mode leaves that call to the mode, which denies it beside a fixable RESUME" block "$GAPPEND"
+rm -f "$G88R"; resetmap; fill 10
 check_g "... allows SendMessage" allow "$(tool_call SendMessage)"
 t_shut="$(gate_text "$EDIT")"
 has "the before-the-reads deny names the contract copy" "$GCOPY" "$t_shut"
@@ -1120,6 +1125,14 @@ check_g "C11: the token-capped read alone keeps it shut" block "$EDIT"
 cp "$T/gate-hook-only.jsonl" "$TR"; gread "$GCOPY" toolu_gate_c1; greal read-capped "$GPACK"
 gread "$GPACK" toolu_gate_p3 251 157 407
 check_g "Y5: after a token-capped read of lines 1-250, a read from 251 leaves the cut line 250 unread and keeps it shut" block "$EDIT"
+
+echo "-- the restore directory as the transcript spells it --"
+GR="$GBASE/W\"q"; gdoc; gsession; gboundary; grestore "$GR"; ghook
+gread "$(hdr_path contract)" toolu_gate_cq; gread "$(hdr_path pack)" toolu_gate_pq
+check_g "a restore directory with a quote (escaped in the transcript): both reads open it" allow "$EDIT"
+GR="$GBASE/W1"; cp "$T/gate-open.jsonl" "$TR"
+GR='' check_g "with no HIMMEL_WORKER_RESTORE_DIR, both reads still open it" allow "$EDIT"
+GR="$GBASE/W1"
 
 echo "-- two boundaries --"
 cp "$T/gate-open.jsonl" "$TR"; gboundary
