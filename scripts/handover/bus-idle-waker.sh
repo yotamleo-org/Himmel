@@ -111,7 +111,7 @@ num() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }
 
 slurp() {
     READ_OUT=""
-    IFS= read -r -d '' READ_OUT 2>/dev/null < "$1"
+    IFS= read -r -d '' READ_OUT 2>/dev/null < "$1" # read-sink-ok: callers pass only the waker's own state and cursor paths, never argv
     READ_OUT="${READ_OUT%"${READ_OUT##*[!$'\n']}"}"
 }
 
