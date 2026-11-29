@@ -54,8 +54,6 @@
 # stat (size, mtime, names) of the live log, the cursor and the closed segments differs from
 # the stamp of the last numeric answer; that answer is reused while the stamp holds. A
 # missing root or a failed stat means changed: node runs every poll, as before.
-# An idle pass starts two programs on bash 5, one stat (the bus files and the inbox file together) and one sleep:
-# the handover root is read once at start, the clock is EPOCHREALTIME, and the inbox cursor and state file are builtin reads.
 set -uo pipefail
 export LC_NUMERIC=C
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -117,7 +115,7 @@ slurp() {
     READ_OUT="${READ_OUT%"${READ_OUT##*[!$'\n']}"}"
 }
 
-HANDOVER_ROOT_ONCE="$(handover_root 2>/dev/null)" || HANDOVER_ROOT_ONCE="" # swallow-ok: no handover root = no inbox to count; the root is fixed when the leg launches
+HANDOVER_ROOT_ONCE="$(handover_root 2>/dev/null)" || HANDOVER_ROOT_ONCE="" # swallow-ok: no handover root = no inbox to count
 
 scan() {
     local f line rest inbox="" files=() bus_ok=0 nbus=0
