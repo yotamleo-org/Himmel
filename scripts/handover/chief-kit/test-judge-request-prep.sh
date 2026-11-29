@@ -14,7 +14,7 @@ has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (missing '$3' in: $2)" ;; 
 lacks() { case "$2" in *"$3"*) fail "$1 (found '$3')" ;; *) pass "$1" ;; esac; }
 eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')"; fi; }
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/judge-request-prep-test.XXXXXX")" || exit 1
+WORK="$(mktemp -d -t judge-request-prep-test.XXXXXX)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HIMMEL_TEST_FIXTURE=1 HANDOVER_DIR="$WORK/handovers" USER_SLUG=u
 unset HIMMEL_BUCKET_DIR HIMMEL_BUS_NAME
