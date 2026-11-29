@@ -90,6 +90,8 @@ mkrepo; printf 'd=//tmp/x\n' >> "$R/scripts/old.sh"; check; want "a doubled slas
 mkrepo; printf 'd=/var//tmp/x\n' >> "$R/scripts/old.sh"; check; want "a doubled slash inside /var/tmp refused" 1
 mkrepo; printf 'PATH=/usr/bin://tmp/bin\n' >> "$R/scripts/old.sh"; check; want "a doubled slash after a path-list colon refused" 1
 mkrepo; printf 'PATH=/opt/git://tmp/bin\n' >> "$R/scripts/old.sh"; check; want "a scheme-like name inside a path list refused" 1
+mkrepo; printf 'PATH=bin://tmp/bin\n' >> "$R/scripts/old.sh"; check; want "an unknown scheme-like name before a doubled slash refused" 1
+mkrepo; printf 'u=file:///tmp/cache\n' >> "$R/scripts/old.sh"; check; want "a file URL into /tmp refused" 1
 
 echo "== 4. only added lines are judged =="
 mkrepo; printf 'another plain line\n' >> "$R/scripts/old.sh"; check; want "a line next to an old /tmp line passes" 0
@@ -138,7 +140,10 @@ want "a missing allow list is rc 2, not a pass" 2
 mkdir -p "$T/dirlist/no-tmp-literal-allow.tsv/sub"
 cp "$GATE" "$T/dirlist/"
 OUT="$(cd "$R" && bash "$T/dirlist/check-no-tmp-literal.sh" --range HEAD~1 2>&1)"; RC=$?
-if [ "$(awk 'BEGIN { print (getline x < "/") }' 2>/dev/null)" = "-1" ]; then
+probe="$(awk 'BEGIN { print (getline x < "/") }' 2>/dev/null)"; probe_rc=$?
+if [ "$probe_rc" -ne 0 ]; then
+    fail "the awk directory-read probe itself failed (rc=$probe_rc)"
+elif [ "$probe" = "-1" ]; then
     if [ "$RC" -eq 2 ] && has "allow list $T/dirlist/no-tmp-literal-allow.tsv cannot be read"; then pass "an allow list awk cannot read fails closed with its name"; else fail "awk read error -> rc=$RC: $OUT"; fi
 else
     pass "(this awk reads a directory as empty: the awk read-error row is skipped)"

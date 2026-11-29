@@ -19,7 +19,7 @@ set -uo pipefail
 export LC_ALL=C
 
 PATH_RE='(^|[^A-Za-z0-9_./})])(/tmp|/var/tmp|/dev/shm)([^A-Za-z0-9_-]|$)'
-URL_RE='(^|[^A-Za-z0-9_./-])[A-Za-z][A-Za-z0-9+.-]*:///*'
+URL_RE='(^|[^A-Za-z0-9_./-])([Hh][Tt][Tt][Pp][Ss]?|[Ff][Tt][Pp]|[Ss][Ss][Hh]|[Gg][Ii][Tt]|[Ww][Ss][Ss]?|[Ss]3):///*'
 
 usage() { echo "usage: check-no-tmp-literal.sh --range <base> [--tip <ref>]" >&2; exit 2; }
 die() { echo "check-no-tmp-literal: $1, cannot evaluate" >&2; exit 2; }
