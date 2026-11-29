@@ -1802,6 +1802,28 @@ HOME="$c74_t/home" HIMMEL_CONFIG_DIR="" HIMMEL_CONFIG_AUDIT_ENV_FILE="$c74_t/env
 printf 'HANDOVER_DIR=/planted-74\n' > "$c74_conf"
 out="$(c74_run)"
 if grepq "$out" -F 'WARN C74-config-keys' && grepq "$out" -F 'JIRA_EMAIL' && ! grepq "$out" -F 'planted-'; then pass "C74-config-keys lost JIRA_EMAIL -> WARN naming the key only"; else fail "C74-config-keys lost key -> $(printf '%s' "$out" | head -8)"; fi
+echo "== C74/C117 agree on a retired Telegram key: C117 names it, C74 never calls it lost =="
+c74_c117() { env -u HIMMEL_STATION_PROFILE PATH="$FAKEBIN:$PATH" HOME="$c74_t/home" HIMMEL_CONFIG_DIR="" HIMMEL_DOCTOR_BRIDGE_ENV="$c74_t/bridge.env" bash "$DOC" --root "$REPO_ROOT" --no-color --only C117 2>&1; }
+c74_reset
+rm -f "$c74_t/bridge.env"
+printf 'OPERATOR_SCRATCH_NOTE=planted-note-74\n' > "$c74_t/env"
+printf 'JIRA_EMAIL=planted-dummy-value-74\nTELEGRAM_CHAT_ID=-1001\nTELEGRAM_GROUP_CHAT_ID=-1002\n' > "$c74_conf"
+printf '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1"}}' > "$c74_pol"
+HOME="$c74_t/home" HIMMEL_CONFIG_DIR="" HIMMEL_CONFIG_AUDIT_ENV_FILE="$c74_t/env" bash "$REPO_ROOT/scripts/lib/config-audit.sh" accept >/dev/null 2>&1
+printf 'JIRA_EMAIL=planted-dummy-value-74\nTELEGRAM_CHAT_ID=-1001\n' > "$c74_conf"
+printf 'TELEGRAM_GROUP_CHAT_ID=-1002\n' > "$c74_t/bridge.env"
+out="$(c74_run)"; out117="$(c74_c117)"
+if grepq "$out" -F 'OK   C74-config-keys' && ! grepq "$out" -F 'TELEGRAM_GROUP_CHAT_ID' && grepq "$out117" -F 'WARN C117-telegram-old-keys: old Telegram chat keys are still set: TELEGRAM_GROUP_CHAT_ID'; then pass "retired TELEGRAM_GROUP_CHAT_ID gone from himmel.conf, set in the bridge env -> C117 only"; else fail "retired key -> C74: $(printf '%s' "$out" | head -4) C117: $(printf '%s' "$out117" | head -3)"; fi
+printf 'JIRA_EMAIL=planted-dummy-value-74\nTELEGRAM_CHAT_ID=-1001\nTELEGRAM_GROUP_CHAT_ID=-1002\n' > "$c74_conf"
+HOME="$c74_t/home" HIMMEL_CONFIG_DIR="" HIMMEL_CONFIG_AUDIT_ENV_FILE="$c74_t/env" bash "$REPO_ROOT/scripts/lib/config-audit.sh" accept >/dev/null 2>&1
+rm -f "$c74_t/bridge.env"
+printf 'TELEGRAM_CHAT_ID=-1001\n' > "$c74_conf"
+out="$(c74_run)"; out117="$(c74_c117)"
+if grepq "$out" -F 'WARN C74-config-keys' && grepq "$out" -F 'JIRA_EMAIL' && ! grepq "$out" -F 'TELEGRAM_GROUP_CHAT_ID' && ! grepq "$out" -F 'planted-' && grepq "$out117" -F 'OK   C117-telegram-old-keys'; then pass "a truly lost live key (JIRA_EMAIL) beside a retired one -> C74 names JIRA_EMAIL only, C117 quiet"; else fail "lost live key -> C74: $(printf '%s' "$out" | head -4) C117: $(printf '%s' "$out117" | head -3)"; fi
+printf 'JIRA_EMAIL=planted-dummy-value-74\nTELEGRAM_CHAT_ID=-1001\n' > "$c74_conf"
+HOME="$c74_t/home" HIMMEL_CONFIG_DIR="" HIMMEL_CONFIG_AUDIT_ENV_FILE="$c74_t/env" bash "$REPO_ROOT/scripts/lib/config-audit.sh" accept >/dev/null 2>&1
+out="$(c74_run)"; out117="$(c74_c117)"
+if grepq "$out" -F 'OK   C74-config-keys' && grepq "$out117" -F 'OK   C117-telegram-old-keys'; then pass "live keys only, nothing lost -> C74 and C117 both OK"; else fail "live keys -> C74: $(printf '%s' "$out" | head -4) C117: $(printf '%s' "$out117" | head -3)"; fi
 echo "== C74-config-keys: a deleted empty file keeps its row's fields in place (HIMMEL-8401) =="
 printf 'JIRA_EMAIL=planted-dummy-value-74\nHANDOVER_DIR=/planted-74\n' > "$c74_conf"
 : > "$c74_conf.local"
@@ -1891,14 +1913,14 @@ echo "== C75-config-keys: the Telegram pair names both chat ids; himmel.conf and
 c75_reset
 printf 'TELEGRAM_BOT_TOKEN=planted-bot\n' > "$c75_t/env"
 out="$(c75_run)"
-if grepq "$out" -F 'WARN C75-config-keys' && grepq "$out" -F 'TELEGRAM_CHAT_ID' && grepq "$out" -F 'TELEGRAM_GROUP_CHAT_ID' && ! grepq "$out" -F 'planted'; then pass "C75 bot token without chat ids -> WARN naming both"; else fail "C75 telegram pair -> $(printf '%s' "$out" | head -5)"; fi
+if grepq "$out" -F 'WARN C75-config-keys' && grepq "$out" -F 'TELEGRAM_CHAT_ID' && ! grepq "$out" -F 'TELEGRAM_GROUP_CHAT_ID' && ! grepq "$out" -F 'planted'; then pass "C75 bot token without a chat id -> WARN naming TELEGRAM_CHAT_ID only (the retired group key is C117's)"; else fail "C75 telegram pair -> $(printf '%s' "$out" | head -5)"; fi
 mkdir -p "$c75_t/home/.himmel"
-printf 'TELEGRAM_CHAT_ID=1\nTELEGRAM_GROUP_CHAT_ID=2\n' > "$c75_t/home/.himmel/himmel.conf"
+printf 'TELEGRAM_CHAT_ID=1\n' > "$c75_t/home/.himmel/himmel.conf"
 out="$(c75_run)"
-if grepq "$out" -F 'OK   C75-config-keys'; then pass "C75 chat ids in himmel.conf -> OK"; else fail "C75 chat ids in himmel.conf -> $(printf '%s' "$out" | head -5)"; fi
+if grepq "$out" -F 'OK   C75-config-keys' && ! grepq "$out" -F 'TELEGRAM_GROUP_CHAT_ID'; then pass "C75 TELEGRAM_CHAT_ID in himmel.conf, no group key -> OK"; else fail "C75 chat id in himmel.conf -> $(printf '%s' "$out" | head -5)"; fi
 rm -f "$c75_t/home/.himmel/himmel.conf"
 mkdir -p "$c75_t/vault/.himmel/profiles"
-printf 'TELEGRAM_CHAT_ID=1\nTELEGRAM_GROUP_CHAT_ID=2\n' > "$c75_t/vault/.himmel/profiles/p.conf"
+printf 'TELEGRAM_CHAT_ID=1\n' > "$c75_t/vault/.himmel/profiles/p.conf"
 : > "$c75_t/vault/.himmel/himmel.conf"
 ln -sf "$c75_t/vault/.himmel/himmel.conf" "$c75_t/home/.himmel/himmel.conf"
 out="$(HIMMEL_PROFILE=p c75_run)"

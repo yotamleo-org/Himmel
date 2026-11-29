@@ -34,6 +34,7 @@ prev_arg=""
 for arg in "$@"; do [ "$prev_arg" = --root ] && ROOT_OVERRIDE="$arg"; prev_arg="$arg"; done
 REPO_ROOT="$STATION_ROOT"
 [ -n "$ROOT_OVERRIDE" ] && REPO_ROOT="$(cd "$ROOT_OVERRIDE" 2>/dev/null && pwd || printf '%s' "$ROOT_OVERRIDE")"
+TELEGRAM_OLD_KEYS="TELEGRAM_GROUP_CHAT_ID TELEGRAM_ALERTS_CHAT_ID TELEGRAM_STATUS_CHAT_ID"
 # shellcheck source=/dev/null
 . "$REPO_ROOT/scripts/lib/resolve-node.sh"
 # shellcheck source=lib/cadence-format.sh
@@ -4169,16 +4170,30 @@ EOF
     if [ "$rc" -eq 0 ]; then
         [ "$unknown" -gt 0 ] || emit OK C74-config-keys "no config file lost a key since the last snapshot"
     elif [ "$rc" -eq 3 ]; then
+        local old_only=0 k kept
         while IFS=$'\t' read -r line f kind keys bk _; do
             [ "$line" = LOSS ] || continue
             [ "$keys" != - ] || keys=""
+            if [ -n "$keys" ]; then
+                kept=""
+                for k in ${keys//,/ }; do
+                    case " $TELEGRAM_OLD_KEYS " in *" $k "*) ;; *) kept="${kept:+$kept,}$k" ;; esac
+                done
+                if [ -z "$kept" ]; then old_only=$((old_only+1)); continue; fi
+                keys="$kept"
+            fi
             lost=$((lost+1))
             emit WARN C74-config-keys "$f: $kind${keys:+ ($keys)}; newest good backup: $bk" \
                 "bash $ca list, then the operator restores at their own prompt; a deliberate edit: bash $ca accept"
         done <<EOF
 $out
 EOF
-        [ "$lost" -gt 0 ] || emit INFO C74-config-keys "config-audit check reported a loss it did not name" "bash $ca check"
+        if [ "$lost" -gt 0 ]; then :
+        elif [ "$old_only" -gt 0 ]; then
+            [ "$unknown" -gt 0 ] || emit OK C74-config-keys "no config file lost a key since the last snapshot except old Telegram chat keys, which C117 owns"
+        else
+            emit INFO C74-config-keys "config-audit check reported a loss it did not name" "bash $ca check"
+        fi
     else
         emit INFO C74-config-keys "config-audit check failed (rc=$rc), so the key snapshot was not compared" "bash $ca check"
     fi
@@ -4253,7 +4268,7 @@ check_c75_keyring() {
     # Optional defaulted keys (WHISPER_MODEL, FIRECRAWL_BASE_URL) are not paired.
     local pair secret setting miss="" confdir
     confdir="$(_himmel_config_dir)"
-    for pair in JIRA_API_TOKEN:JIRA_BASE_URL TELEGRAM_BOT_TOKEN:TELEGRAM_CHAT_ID TELEGRAM_BOT_TOKEN:TELEGRAM_GROUP_CHAT_ID; do
+    for pair in JIRA_API_TOKEN:JIRA_BASE_URL TELEGRAM_BOT_TOKEN:TELEGRAM_CHAT_ID; do
         secret="${pair%%:*}"; setting="${pair##*:}"
         layer="$(printf '%s\n' "$status_out" | sed -n "s/^$secret: //p")"
         case "$layer" in
@@ -6526,7 +6541,7 @@ check_c117_telegram_old_keys() {
     local confdir key set="" envfile
     confdir="$(_himmel_config_dir)"
     envfile="${HIMMEL_DOCTOR_BRIDGE_ENV:-$HOME/.claude/channels/telegram/.env}"
-    for key in TELEGRAM_GROUP_CHAT_ID TELEGRAM_ALERTS_CHAT_ID TELEGRAM_STATUS_CHAT_ID; do
+    for key in $TELEGRAM_OLD_KEYS; do
         if grep -qsE "^[[:space:]]*(export[[:space:]]+)?${key}[[:space:]]*=[[:space:]]*[^[:space:]#]" "$confdir/himmel.conf.local" "$(_himmel_profile_conf)" "$confdir/himmel.conf" "$envfile"; then
             set="${set:+$set, }$key"
         fi
