@@ -19,7 +19,8 @@ so the operator runs it.
    better than the ticket's prose. `completes` is **required** (`"yes"` or
    `"no"`) for every ticket that routes CLOUD-OK: a missing or other value is
    refused with the ticket key and no brief is written. Say `yes` only when the
-   one PR finishes the ticket; `no` for a ticket other PRs also serve.
+   one PR finishes the ticket; `no` for a ticket other PRs also serve. A ticket
+   that needs no file or text override still needs its entry: `{"HIMMEL-n": {"completes": "yes"}}`.
 2. Dry run first (reads Jira and open PRs, writes nothing):
 
    ```bash

@@ -313,14 +313,30 @@ test('buildBrief builds completes yes and completes no as the brief line', () =>
 test('CLI: a CLOUD-OK ticket whose spec entry has no completes is refused with its key and writes no brief', () => {
   const { dir, bucket, jira, gh } = setup();
   const env = { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh };
-  for (const spec of [undefined, specFor(dir), specFor(dir, { change: 'x' })]) {
-    const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', ...(spec ? ['--spec', spec] : []), 'HIMMEL-9001'], { encoding: 'utf8', env });
+  for (const entry of [false, null, { change: 'x' }]) {
+    const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', ...(entry === false ? [] : ['--spec', specFor(dir, entry)]), 'HIMMEL-9001'], { encoding: 'utf8', env });
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stderr, /HIMMEL-9001.*completes/);
     assert.ok(!existsSync(join(bucket, 'cloud-brief-HIMMEL-9001.md')));
   }
   const dry = spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', 'HIMMEL-9001'], { encoding: 'utf8', env });
   assert.equal(dry.status, 0, dry.stderr);
+});
+
+test('CLI: a later CLOUD-OK ticket with no completes refuses the whole run before any brief or record is written', () => {
+  const { dir, bucket, gh } = setup();
+  const jira = stub(dir, 'jira2', `
+case "$2" in
+  HIMMEL-9001) printf 'HIMMEL-9001\\tTask\\tTo Do\\tsmall fix\\n\\nEdit scripts/lanes/example.sh.\\nFix versions: v1.0.1\\n';;
+  HIMMEL-9005) printf 'HIMMEL-9005\\tTask\\tTo Do\\tsecond fix\\n\\nEdit scripts/lanes/example2.sh.\\nFix versions: v1.0.1\\n';;
+  *) exit 1;;
+esac`);
+  const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', '--spec', specFor(dir, { completes: 'yes' }), 'HIMMEL-9001', 'HIMMEL-9005'], {
+    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh },
+  });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /HIMMEL-9005.*completes/);
+  assert.deepEqual(readdirSync(bucket), []);
 });
 
 test('CLI: a spec completes no writes completes-ticket: no into the brief', () => {

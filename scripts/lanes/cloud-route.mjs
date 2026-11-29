@@ -463,6 +463,8 @@ function main(argv) {
   const ctx = { trust: loadTrust(), held, merged, mergedUnknown, mergedTruncated, tree, treeUnknown };
   const date = new Date().toISOString().slice(0, 10);
   const launches = [];
+  const briefs = [];
+  const records = [];
   if (!opt.classifyOnly) mkdirSync(opt.bucket, { recursive: true });
 
   const batch = keys.length > 1 ? fetchTickets(keys) : null;
@@ -479,12 +481,14 @@ function main(argv) {
         requireCompletes(key, s.completes);
         brief = join(resolve(opt.bucket), `cloud-brief-${key}.md`);
         const exists = (f) => existsSync(join(REPO, f));
-        writeFileSync(brief, buildBrief({ ...t, files: v.files }, { consoleId: opt.console, date, exists, change: s.change, branchType: s.branchType, completes: s.completes }));
+        briefs.push([brief, buildBrief({ ...t, files: v.files }, { consoleId: opt.console, date, exists, change: s.change, branchType: s.branchType, completes: s.completes })]);
         launches.push(launchLine(brief));
       }
-      appendFileSync(join(opt.bucket, 'cloud-route.jsonl'), JSON.stringify({ ticket: key, class: v.class, reason: v.reason, files: v.files, brief, time: new Date().toISOString() }) + '\n');
+      records.push(JSON.stringify({ ticket: key, class: v.class, reason: v.reason, files: v.files, brief, time: new Date().toISOString() }) + '\n');
     }
   }
+  for (const [file, text] of briefs) writeFileSync(file, text);
+  for (const rec of records) appendFileSync(join(opt.bucket, 'cloud-route.jsonl'), rec);
   if (launches.length) process.stdout.write(`\nOperator launch lines (run each in your terminal; this tool never launches):\n${launches.join('\n')}\n`);
   return 0;
 }
