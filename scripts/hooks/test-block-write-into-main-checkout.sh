@@ -1595,8 +1595,8 @@ _r4359 "echo \$HOME=1 > ~/x (no assignment) allows" allow "echo \$HOME=1 > ~/x"
 _r4359 "no assignment: ls > ~/x allows" allow "ls > ~/x"
 
 _j11798() { jq -cn --arg c "$1" --arg d "$2" '{tool_name:"Bash",tool_input:{command:$c,cwd:$d}}'; }
-check_both "11798 r2 bash -c 'TIMEFORMAT=...; for ...; do time sleep 0; done' from primary allows" allow \
-    "$(_j11798 'bash -c '\''TIMEFORMAT="%R wall %U user %S sys"; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
+check_both "11798 r2 bash -c 'TIMEFORMAT=%R; for ...; do time sleep 0; done' from primary allows" allow \
+    "$(_j11798 'bash -c '\''TIMEFORMAT=%R; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
 check_both "11798 r3 bash -c 'source <primary>/git-x.sh && fn' from primary allows" allow \
     "$(_j11798 "bash -c 'source $FIX/primary/scripts/lib/git-x.sh && fn_x'" "$FIX/primary")"
 check_both "11798 r3 bash -c '. <primary>/git-x.sh && fn' from primary allows" allow \
@@ -1619,8 +1619,10 @@ check_both "11798 ctl bash -c 'time cp a primary/b' denies" block \
     "$(_j11798 "bash -c 'time cp a $FIX/primary/b'" "$FIX/wt")"
 check_both "11798 r2 bash -c 'FOO+=x test -e <primary>/git-b' from primary allows (a += prefix is an assignment)" allow \
     "$(_j11798 "bash -c 'FOO+=x test -e $FIX/primary/git-b'" "$FIX/primary")"
-check_both "11798 r2 bash -c 'TIMEFORMAT+=\"a b c\"; for ...; do time sleep 0; done' from primary allows (a quoted += value with spaces)" allow \
-    "$(_j11798 'bash -c '\''TIMEFORMAT+="%R wall %U"; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
+check_both "11798 r2 bash -c 'TIMEFORMAT+=%R; for ...; do time sleep 0; done' from primary allows (a += prefix, no quote in the body)" allow \
+    "$(_j11798 'bash -c '\''TIMEFORMAT+=%R; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
+check_both "11798 ctl bash -c 'TIMEFORMAT=\"%R wall\"; ...' keeps the base every-token check (a quote in the body skips no token)" block \
+    "$(_j11798 'bash -c '\''TIMEFORMAT="%R wall"; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
 check_both "11798 ctl bash -c 'T=\"x tee primary/git-f\"; T=x tee primary/git-f' (an equal quoted value elsewhere must not hide the write) denies" block \
     "$(_j11798 "bash -c 'T=\"x tee $FIX/primary/git-f\"; T=x tee $FIX/primary/git-f'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'touch \";T=\"a primary/f\"\"' (quotes split the body differently than the clauses) denies" block \

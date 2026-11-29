@@ -4789,6 +4789,16 @@ _bwimc_is_shc_cflag() {
     return 1
 }
 
+_bwimc_ib_note_quote() {
+    local v=$1
+    case "$v" in
+        \'*\'|\"*\") v=${v#?}; v=${v%?} ;;
+    esac
+    case "$v" in
+        *[\'\"]*) _bwimc_ib_q=1 ;;
+    esac
+}
+
 # _bwimc_check_interp_body CLAUSE_SP KIND: `eval "BODY"` /
 # `bash -c "BODY"` / `sh -c "BODY"` / `zsh -c "BODY"` hide a write-shaped
 # command inside a STRING argument the arms above never look at. Per the
@@ -4861,12 +4871,13 @@ _bwimc_check_interp_body() {
         [ -n "$kind" ] || return 0
         j0=$((i+1))
     fi
-    _bwimc_ib_raw=""
+    _bwimc_ib_q=0
     if [ "$kind" = eval ]; then
         i=$j0
         while [ "$i" -lt "$n" ]; do
             [ -n "$body" ] && body="$body "
             body="$body$(_bwimc_unq "${toks[$i]}")"
+            _bwimc_ib_note_quote "${toks[$i]}"
             i=$((i+1))
         done
     else
@@ -4878,12 +4889,7 @@ _bwimc_check_interp_body() {
         done
         if [ "$cidx" -ge 0 ] && [ "$cidx" -lt "$n" ]; then
             body=$(_bwimc_unq "${toks[$cidx]}")
-            case "${toks[$cidx]}" in
-                "'"*"'")
-                    _bwimc_ib_raw=${toks[$cidx]#\'}
-                    _bwimc_ib_raw=${_bwimc_ib_raw%\'}
-                    case "$_bwimc_ib_raw" in *\'*) _bwimc_ib_raw="" ;; esac ;;
-            esac
+            _bwimc_ib_note_quote "${toks[$cidx]}"
         fi
     fi
     [ -n "$body" ] || return 0
@@ -4953,12 +4959,14 @@ _bwimc_check_interp_body() {
         case "$_bwimc_ibody_clause_sp" in
             *'`'*|*'$('*|*'<('*|*'>('*) _bwimc_ib_nosub=0 ;;
         esac
+        _bwimc_ib_new=$_bwimc_ib_nosub
+        [ "$_bwimc_ib_q" = 0 ] || _bwimc_ib_new=0
         while [ "$_bwimc_ib_cw" -lt "$_bwimc_ibc_n" ]; do
             case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
                 '!'|'{'|'}'|if|then|elif|else|fi|while|until|do|done) _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
-                time) [ "$_bwimc_ib_nosub" = 1 ] || break; _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
+                time) [ "$_bwimc_ib_new" = 1 ] || break; _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
                 *=*)
-                    [ "$_bwimc_ib_nosub" = 1 ] || break
+                    [ "$_bwimc_ib_new" = 1 ] || break
                     [[ ${_bwimc_ibc_toks[$_bwimc_ib_cw]} =~ ^[A-Za-z_][A-Za-z0-9_]*\+?= ]] || break
                     _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
                 *) break ;;
@@ -4966,33 +4974,17 @@ _bwimc_check_interp_body() {
         done
         if [ "$_bwimc_ib_cw" -lt "$_bwimc_ibc_n" ]; then
             case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
-                sleep|test|'['|'[['|true|false|:|echo|printf|source|.|for|export)
+                sleep|test|'['|'[['|true|false|:|echo|printf)
                     [ "$_bwimc_ib_nosub" = 1 ] && _bwimc_ib_ro=1 ;;
+                source|.|for|export)
+                    [ "$_bwimc_ib_new" = 1 ] && _bwimc_ib_ro=1 ;;
             esac
         fi
         _bwimc_asg_re='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*\+?=[^[:space:]]*[[:space:]]*)+$'
-        _bwimc_asg1_re='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)\+?=(.*)$'
-        if [ "$_bwimc_ib_nosub" = 1 ] && [ "$_bwimc_ib_ro" = 0 ]; then
-            if [[ $_bwimc_ibody_clause_sp =~ $_bwimc_asg_re ]]; then
-                _bwimc_ib_ro=1
-            elif [[ $_bwimc_ibody_clause_sp =~ $_bwimc_asg1_re ]]; then
-                _bwimc_asg_name=${BASH_REMATCH[1]}; _bwimc_asg_val=${BASH_REMATCH[2]}
-                _bwimc_asg_qre="$_bwimc_asg_name\\+?=\"([^\"]*)\""
-                _bwimc_asg_n=0
-                _bwimc_asg_pat="$_bwimc_asg_name="
-                _bwimc_asg_rest=${_bwimc_ib_raw//"$_bwimc_asg_pat"/}
-                _bwimc_asg_n=$(( (${#_bwimc_ib_raw} - ${#_bwimc_asg_rest}) / ${#_bwimc_asg_pat} ))
-                _bwimc_asg_pat="$_bwimc_asg_name+="
-                _bwimc_asg_rest=${_bwimc_ib_raw//"$_bwimc_asg_pat"/}
-                _bwimc_asg_n=$(( _bwimc_asg_n + (${#_bwimc_ib_raw} - ${#_bwimc_asg_rest}) / ${#_bwimc_asg_pat} ))
-                if [ "$_bwimc_asg_n" = 1 ] \
-                    && [[ $_bwimc_ib_raw =~ $_bwimc_asg_qre ]] \
-                    && [ "${BASH_REMATCH[1]}" = "$_bwimc_asg_val" ]; then
-                    _bwimc_ib_ro=1
-                fi
-            fi
+        if [ "$_bwimc_ib_new" = 1 ] && [ "$_bwimc_ib_ro" = 0 ] && [[ $_bwimc_ibody_clause_sp =~ $_bwimc_asg_re ]]; then
+            _bwimc_ib_ro=1
         fi
-        if [ "$_bwimc_ib_nosub" = 1 ] && [ "$_bwimc_ecwd_unres" = 0 ] && [ "$_bwimc_ib_ro" = 0 ] && [ "$_bwimc_ib_cw" -lt "$_bwimc_ibc_n" ]; then
+        if [ "$_bwimc_ib_new" = 1 ] && [ "$_bwimc_ecwd_unres" = 0 ] && [ "$_bwimc_ib_ro" = 0 ] && [ "$_bwimc_ib_cw" -lt "$_bwimc_ibc_n" ]; then
             case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
                 */*|.|..|-*|'') ;;
                 *) _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
