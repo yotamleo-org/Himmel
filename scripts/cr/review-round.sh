@@ -2832,7 +2832,6 @@ row_perspective:()=>w(j.perspective),
 row_verdict:()=>w(j.verdict),
 row_polish:()=>j.earlierPolish?" [earlier polish]":""};
 for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null) # swallow-ok: a field the document lacks leaves its variable empty, as the per-field reads did
-    return 0
 }
 
 if [ "$verb" = "promote" ]; then
@@ -3536,7 +3535,6 @@ fu_why:()=>w(j.fu_why||""),
 finding_class:()=>w(j.class),
 finding_text:()=>w(j.text||"")};
 for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null) # swallow-ok: a field the document lacks leaves its variable empty, as the per-field reads did
-    return 0
 }
 
 ids_tmp="$(mktemp -t cr-round-ids.XXXXXX)" || exit 5
