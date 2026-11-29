@@ -118,6 +118,7 @@ current_models_ids() {
 $part"
     done
     ids="$(printf '%s\n' "$raw" | CM_RE="$(current_models_family_regex)" awk -v mode=ids "$_CM_AWK" | sort -u)"
+    [ -n "$ids" ] || { echo 'current-models: the registries yield no current id' >&2; return 2; }
     printf '%s\n' "$ids"
 }
 

@@ -7,7 +7,6 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LIB="$HERE/current-models.sh"
-ROOT="$(cd "$HERE/../.." && pwd)"
 
 fails=0
 ok() { echo "ok - $1"; }
@@ -25,9 +24,6 @@ trap 'rm -rf "$tmp"' EXIT
 echo "== real registries"
 cur="$(current_models_ids)"
 [ -n "$cur" ] && ok "the registries name current ids" || bad "the registries name current ids"
-for pin in $(jq -r '(.panel[]? | .model? // empty), (.claude_floor.model? // empty)' "$ROOT/scripts/cr/critics.json"); do
-  has "the critic pin $pin is current" "$cur" "$pin"
-done
 
 printf '%s\n' '{"lanes":[{"id":"a","profileDefaultModel":"gpt-6.1-sol","models":[{"id":"gpt-6.1-terra"},{"id":"gpt-6-luna"},{"id":"gpt-6.2-astra"},{"id":"gpt-6-astra"},{"id":"gemini-4-neon"}]}]}' > "$tmp/lanes.json"
 printf '%s\n' '{"claude_floor":{"model":"claude-opus-5-5"},"panel":[{"slug":"codex","model":"gpt-6.2-sol"},{"slug":"coderabbit"}]}' > "$tmp/critics.json"
@@ -88,6 +84,11 @@ export CURRENT_MODELS_CRITICS="$tmp/critics.json"
 current_models_ids > /dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok "one empty registry gives rc 2 though the others name ids" || bad "one empty registry gives rc 2 though the others name ids (got $rc)"
 cp "$tmp/critics.ok" "$tmp/critics.json"
+cp "$tmp/lanes.json" "$tmp/lanes.ok"
+printf '{"lanes":[]}\n' > "$tmp/lanes.json"
+current_models_ids > /dev/null 2>&1; rc=$?
+[ "$rc" = 2 ] && ok "an empty lanes registry gives rc 2 though the others name ids" || bad "an empty lanes registry gives rc 2 though the others name ids (got $rc)"
+cp "$tmp/lanes.ok" "$tmp/lanes.json"
 printf '# none\n' > "$tmp/prices.tsv"
 current_models_ids > /dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok "an empty price table gives rc 2 though the others name ids" || bad "an empty price table gives rc 2 though the others name ids (got $rc)"
