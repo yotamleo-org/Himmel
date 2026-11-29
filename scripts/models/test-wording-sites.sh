@@ -24,8 +24,8 @@ if [ ! -f "$INV" ]; then
   printf '%d passed, %d failed\n' "$pass" "$fail"
   exit 1
 fi
-if ! jq -e '.sites | type == "array" and length > 0' "$INV" >/dev/null 2>&1; then
-  bad "inventory has no sites array"
+if ! jq -e '(.sites | type == "array" and length > 0) and (.data_sources | type == "array" and length > 0)' "$INV" >/dev/null 2>&1; then
+  bad "inventory needs non-empty sites and data_sources arrays"
   printf '%d passed, %d failed\n' "$pass" "$fail"
   exit 1
 fi
@@ -36,8 +36,8 @@ if [ -n "$dupes" ]; then bad "duplicate ids: $dupes"; else ok; fi
 
 ds_ids=$(jq -r '.data_sources[].id' "$INV")
 while IFS=$'\t' read -r id path; do
-  if [ -e "$ROOT/$path" ]; then ok; else bad "data source $id: $path is gone"; fi
-done < <(jq -r '.data_sources[] | [.id, .path] | @tsv' "$INV")
+  if [ -n "$path" ] && [ -f "$ROOT/$path" ]; then ok; else bad "data source $id: '$path' is not a file"; fi
+done < <(jq -r '.data_sources[] | [.id, (.path // "")] | @tsv' "$INV")
 
 n=$(jq '.sites | length' "$INV")
 i=0
@@ -47,20 +47,24 @@ while [ "$i" -lt "$n" ]; do
   file=$(printf '%s' "$row" | jq -r '.file // ""')
   anchor=$(printf '%s' "$row" | jq -r '.anchor // ""')
   kind=$(printf '%s' "$row" | jq -r '.kind // ""')
-  fams=$(printf '%s' "$row" | jq -r '(.families // []) | length')
+  fams=$(printf '%s' "$row" | jq -r '.families | if type == "array" and length > 0 and all(.[]; IN("haiku", "sonnet", "opus", "fable", "gpt", "gemini")) then "ok" else "bad" end')
+  claim=$(printf '%s' "$row" | jq -r '.claim // ""')
   src=$(printf '%s' "$row" | jq -r '.source // ""')
   restates=$(printf '%s' "$row" | jq -r '.restates // ""')
   i=$((i + 1))
-  if [ -z "$id" ] || [ -z "$file" ] || [ -z "$anchor" ] || [ -z "$src" ]; then
-    bad "site #$i: id, file, anchor and source are required"
+  if [ -z "$id" ] || [ -z "$file" ] || [ -z "$anchor" ] || [ -z "$claim" ] || [ -z "$src" ]; then
+    bad "site #$i: id, file, anchor, claim and source are required"
     continue
   fi
+  case "$anchor" in
+    *$'\n'*) bad "site $id: anchor spans more than one line"; continue ;;
+  esac
   case "$kind" in
     prose|code-comment|code) ;;
     *) bad "site $id: kind '$kind' is not prose, code-comment or code"; continue ;;
   esac
-  if [ "$fams" -lt 1 ]; then bad "site $id: no families"; continue; fi
-  if [ -n "$restates" ] && ! printf '%s\n' "$ds_ids" | grep -qxF -- "$restates"; then
+  if [ "$fams" != "ok" ]; then bad "site $id: families must be a non-empty list of haiku, sonnet, opus, fable, gpt, gemini"; continue; fi
+  if [ -n "$restates" ] && ! grep -qxF -- "$restates" <<< "$ds_ids"; then
     bad "site $id: restates '$restates' names no data source"
     continue
   fi

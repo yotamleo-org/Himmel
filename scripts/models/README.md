@@ -43,9 +43,13 @@ per-family compaction ceiling, a price, or a tier-to-model map.
 
 ## Check
 
-`bash scripts/models/test-wording-sites.sh` fails when a site's file is
-gone, when its anchor is no longer in that file, when a required field is
-missing, or when `restates` or a data source path does not resolve. So an
+`bash scripts/models/test-wording-sites.sh` fails in these cases:
+
+- a site's file is gone, or its anchor is no longer in that file;
+- an anchor spans more than one line;
+- `id`, `file`, `anchor`, `claim` or `source` is missing;
+- a family is not one of the six listed above;
+- `restates` names no data source, or a data source path is not a file. So an
 edit to an anchored line fails CI until its row is checked and updated.
 
 ## Edges
