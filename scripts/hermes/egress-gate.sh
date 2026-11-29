@@ -16,11 +16,12 @@
 # evaluator; nothing re-implemented here) for the verdict at purpose=inference.
 #
 #   allow / allow+log -> permitted
-#   conditional       -> refused: the condition cannot be checked here, so it
-#                        fails closed (salus x local-ollama's per-run opt-in).
-#                        The one older exception, handover-state x openai-codex
-#                        (one prompt file per dispatch), is now an allow cell in
-#                        the matrix; the branch below is only a fallback.
+#   conditional       -> permitted ONLY for the one cell this gate can verify:
+#                        handover-state x openai-codex (brief-scoped — one
+#                        prompt file per dispatch, through this chokepoint).
+#                        Any other conditional cell (salus x local-ollama's
+#                        per-run opt-in) is refused: the condition cannot be
+#                        checked here, so it fails closed.
 #   deny / anything else / evaluator unreachable / unknown provider -> refused
 #
 # The gate admits exactly ONE regular file per dispatch (a directory or other
