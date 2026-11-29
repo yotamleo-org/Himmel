@@ -2092,10 +2092,16 @@ stale_wake() {
 
 refused_file="$inbox.wait.refused"
 refused_wake() {
-    local stem
+    local stem bucket seen
     [ -n "$console_doc" ] || return 1
     stem="${console_doc##*/}"
     stem="${stem%.md}"
+    bucket="$(realpath -m -- "$inbox")"; bucket="${bucket%/consoles/*}"  # prim-ok: the inbox was fenced at start; realpath -m resolves the bucket directory the marker is keyed on # gnu-ok: Linux-only kit (PLATFORM GUARD)
+    seen="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/rm-refused-seen-$(drift_claim_key "$bucket")"
+    if [ ! -e "$seen" ] && [ -e "$refused_file" ]; then
+        cp -- "$refused_file" "$seen" 2>/dev/null || true
+        if [ -e "$refused_file.day" ]; then cp -- "$refused_file.day" "$seen.day" 2>/dev/null || true; fi
+    fi
     # shellcheck disable=SC2016  # the python program is single-quoted on purpose
     python3 -I -c '
 import os, re, sys
@@ -2136,7 +2142,7 @@ os.replace(marker + ".tmp", marker)
 if not lines:
     sys.exit(1)
 print("\n".join(lines))
-' "${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/rm-refused-$stem.tsv" "$refused_file" "$(date -u +%Y-%m-%d)" 2>/dev/null
+' "${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/rm-refused-$stem.tsv" "$seen" "$(date -u +%Y-%m-%d)" 2>/dev/null
 }
 
 lists_file="$inbox.wait.lists"
