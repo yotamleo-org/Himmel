@@ -394,7 +394,7 @@ test('the end-side hooks route their detached work through the queue', () => {
   const settings = JSON.parse(readFileSync(join(HERE, '..', '..', '.claude', 'settings.json'), 'utf8'));
   const commandsFor = (event) => (settings.hooks[event] || [])
     .flatMap((b) => (b.hooks || []).map((h) => String(h.command)));
-  const SYNC_DECISION_HOOKS = ['stop-chief-idle-guard.sh'];
+  const SYNC_DECISION_HOOKS = ['stop-chief-idle-guard.sh', 'stop-chief-telegram-reply.sh'];
   const SELF_ENQUEUE_HOOKS = ['stop-chief-ask-mirror.sh'];
   const SYNC_RECORD_HOOKS = ['record-subagent-state.sh'];
   for (const event of ['Stop', 'SessionEnd']) {

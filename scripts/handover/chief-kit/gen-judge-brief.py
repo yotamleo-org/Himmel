@@ -485,6 +485,9 @@ def sub_para(paras, prefix, new):
     paras[hits[0]] = new
 
 
+CARRY_PLACEMENT = ('Carry lines go inside the `## Verdict` block, under the **GO** line, never under a heading of '
+                   'their own; write-verdict.sh refuses a GO whose carry line sits after that block ends.')
+
 CEILING_LOOKUP = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'ledger',
                                               'ceiling-lookup.sh'))
 
@@ -558,7 +561,11 @@ def render(s, a, template):
         tier_line = '> **Tier:** %s — %s: %s' % (tier_gate(model), s['tier']['category'], s['tier']['reason'])
     sub_para(paras, '> **You are the judge for', judge_para)
     sub_para(paras, '> **Tier:**', tier_line)
-    sub_para(paras, '> **The question (verbatim', '> **The question (verbatim, one line):** %s' % s['question'])
+    carry_at = [i for i, p in enumerate(paras) if p.startswith('> **Critical/Important disposition')]
+    if len(carry_at) != 1:
+        die('template drift: expected one paragraph starting %r, found %d' % ('> **Critical/Important disposition', len(carry_at)))
+    paras[carry_at[0]] += ('\n> ' + CARRY_PLACEMENT)
+    sub_para(paras, '> **The question (verbatim','> **The question (verbatim, one line):** %s' % s['question'])
     sub_para(paras, '> **Reason (why', '> **Reason (why this needs a judge, not the chief\'s own read):** %s' % s['reason'])
     sub_para(paras, '> **Prior art (required):**', '> **Prior art (required):** %s' % s['prior'])
     sub_para(paras, '<Every file, diff,', evidence_text(s))

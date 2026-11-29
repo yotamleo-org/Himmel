@@ -5732,6 +5732,45 @@ owns, so it has no `EXPECTED_SCRIPT_ORDER` row. The queue entry holds the reply 
 0600 until the job runs, the one queue entry that carries reply text rather than harness metadata. Spec:
 `scripts/hooks/test-stop-chief-ask-mirror.sh`.
 
+### `stop-chief-telegram-reply.sh` — a Telegram line a chief took gets a routed reply
+
+A `Stop` entry in `.claude/settings.json` right after the ask mirror's, through the same
+launcher. Like the idle guard it runs synchronously, never through the stop queue
+(`SYNC_DECISION_HOOKS` in `scripts/hooks/stop-queue.test.mjs`), because its block must
+reach Claude Code before the turn ends. Origin: a chief answered an operator's Telegram
+status ask only in its own session, and nothing reached the operator for ten minutes. A
+send receipt cannot show that miss, because the bridge acks every delivered line under
+the chief's name, so the hook reads the transcript.
+
+**Trigger.** The turn is read from the last 8 MiB of `transcript_path`. It starts after the
+last `stop_hook_summary` entry; only when the window holds none does it start at the last
+`user` entry with no `tool_result` part that is not `isMeta` (an `isMeta` peer message,
+`origin.kind` `peer`, still starts a turn); with neither, the window is the turn. A
+delivered block is a `WAKE telegram` line and the lines under it, up to a blank line, the
+next `WAKE ` line or the end. Blocks come from the waiter output file each
+`<task-notification>` of the turn names (a `user` prompt or a `queued_command`
+attachment; read only when it is a regular file and not a symlink, first 64 KiB, and
+counted only when its first line is `WAKE telegram`) and from
+any `user` text of the turn. A block counts when it holds an operator line
+(`[telegram from=<id> chat=<id>`, `from=__chat__` or `[voice satellite=`). The hook blocks
+when a counted block has no `Bash` call to `chief-route.ts reply` or `send-file` after it;
+`api-request-blob` copies are never read.
+
+**Once.** With `stop_hook_active` true it lets the stop through, so it blocks at most once
+in a row; a chief that owes no answer stops again. The reason is fixed text naming the
+`chief-route.ts reply --kind chief-reply` command and never quotes the line.
+
+**Exits.** No block for a worker (`HIMMEL_CONSOLE_LEG=1`), or when
+`last_assistant_message` holds `Needs you:` (the ask mirror posts that reply).
+
+**Fail-open.** Empty or non-JSON stdin, no `jq`, no or unreadable transcript, junk lines,
+and any subprocess past the shared 8 s deadline (every `jq` call, the payload read
+included, runs under it) all exit 0 with no stdout. It writes no file and makes no
+network or model call. Stop is not a `wire-hook-bash.mjs` event, so it has no
+`EXPECTED_SCRIPT_ORDER` row; Codex skips it (`CLAUDE_END_ONLY`). Spec:
+`scripts/hooks/test-stop-chief-telegram-reply.sh`, rows R1 to R15 plus R1b, R9b, R11b,
+R15b and R16.
+
 ### `chief-precompact-snapshot.sh` — snapshot a chief's Live state at compaction
 
 Wired as the repo's one `PreCompact` entry in `.claude/settings.json` (10 s

@@ -474,6 +474,13 @@ if grep -Eq '^supersedes:' "$EVIDENCE"; then
     echo "write-verdict: the evidence carries a supersedes: line; pass --supersedes <qid>/<name>:<sha256> and the writer checks and records it" >&2
     exit 2
 fi
+if [ "$ANSWER" = GO ]; then
+    misplaced=$(tr -d '\r' < "$EVIDENCE" | awk '/^## / { past = 1; next } past && /^(- )?[^[:space:]]+@[^[:space:]]+ follow-up:[^[:space:]]+ attest:/ { print; exit }')
+    if [ -n "$misplaced" ]; then
+        echo "write-verdict: the carry line '$misplaced' sits after the ## Verdict block ends; put it among the first lines of the evidence, above any line that starts with '## '" >&2
+        exit 2
+    fi
+fi
 # shellcheck source=scripts/handover/chief-kit/residual-lines.sh
 . "$(dirname "$0")/residual-lines.sh"
 unfiled=$(unfiled_residual_section_lines "$EVIDENCE")

@@ -266,8 +266,8 @@ if [ "$1" = "--version" ]; then echo "graphify 0.0.0"; exit 0; fi
 if [ "$1" = "cluster-only" ]; then exit 0; fi
 mkdir -p "$1/graphify-out/cache"
 printf '{}' > "$1/graphify-out/cache/t3c-chunk.json"
-echo "[graphify extract] chunk 1/2 done" >&2
 : > "$T3C_CAPPED"
+echo "[graphify extract] chunk 1/2 done" >&2
 sleep 5
 echo "[graphify extract] chunk 2/2 done" >&2
 exit 0
@@ -353,6 +353,15 @@ else
   [ "$rc_e3" -ne 0 ] && pass "T3e the helper exited on its own and reported failure (rc $rc_e3)" \
     || fail "T3e the helper exited 0 although the capped file never appeared"
 fi
+
+echo "T3l: the T3c stub writes its ready file before the chunk-done line the monitor kills it on"
+T3L_DIR="$WS/t3l"; mkdir -p "$T3L_DIR"
+T3C_CAPPED="$T3L_DIR/capped" PS4='+TRACE ' bash -x "$CBIN/graphify" "$T3L_DIR" 2>"$T3L_DIR/trace" >/dev/null
+t3l_ready_at=$(grep -n -m1 '^+TRACE :$' "$T3L_DIR/trace" | cut -d: -f1)
+t3l_chunk_at=$(grep -n -m1 '^+TRACE echo .*chunk 1/2 done' "$T3L_DIR/trace" | cut -d: -f1)
+{ [ -n "$t3l_ready_at" ] && [ -n "$t3l_chunk_at" ] && [ "$t3l_ready_at" -lt "$t3l_chunk_at" ]; } \
+  && pass "T3l the stub wrote its ready file before printing chunk 1/2 done" \
+  || fail "T3l the stub must write its ready file before the chunk-done line: the monitor kills it on that line (ready at trace line '$t3l_ready_at', chunk line at '$t3l_chunk_at')"
 
 t3f_live_wait() {
   local name="$1" value="$2" holder poller i=0

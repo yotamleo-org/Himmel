@@ -1329,6 +1329,38 @@ refused34 "a named record with no cause line" q34rn GO "$evd/g-mn.md" --supersed
 printf 'class: other\nclass-reason: green\n\nthe earlier judge q34kx ruled on CI alone\n' > "$evd/g-nok.md"
 refused34 "evidence that does not name K as a whole word" q34ne GO "$evd/g-nok.md" --supersedes "q34k/judge:$KSHA34"
 
+CARRY35="census-reset-1@$SHA_A follow-up:$KP-6352 attest:ci-green,no-data-loss,no-weakened-guard"
+block35() { tr -d '\r' | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p'; }
+refused35() {
+    local lbl=$1 q=$2 e=$3; shift 3
+    rc=0; wv "$q" GO "$SHA_A" --evidence-file "$e" "$@" >/dev/null 2>"$tmp/35.err" || rc=$?
+    check "35: $lbl refused rc 2" "$rc" 2
+    check "35: $lbl writes nothing" "$([ -n "$(ls -A "$scope_dir/$q" 2>/dev/null)" ] && echo yes || echo no)" no
+}
+printf 'class: other\nclass-reason: fixture\n%s\n\n## Evidence checked\n\n- all three attests hold\n' "$CARRY35" > "$evd/c35-in.md"
+rc=0; wv q35in GO "$SHA_A" --evidence-file "$evd/c35-in.md" >/dev/null 2>"$tmp/35.err" || rc=$?
+check "35: a GO with its carry line inside the Verdict block writes rc 0" "$rc" 0
+check "35: ...the stored record holds the carry line inside the Verdict block" "$(block35 < "$scope_dir/q35in/judge.md" | grep -cxF "$CARRY35")" 1
+printf 'class: other\nclass-reason: fixture\n- %s\n\n## Evidence checked\n\n- all three attests hold\n' "$CARRY35" > "$evd/c35-dash.md"
+rc=0; wv q35dash GO "$SHA_A" --evidence-file "$evd/c35-dash.md" >/dev/null 2>"$tmp/35.err" || rc=$?
+check "35: a GO with a '- ' bulleted carry line inside the block writes rc 0" "$rc" 0
+printf 'class: other\nclass-reason: fixture\n\n## Carry (on GO)\n\n%s\n' "$CARRY35" > "$evd/c35-out.md"
+refused35 "a GO with its carry line under its own heading" q35out "$evd/c35-out.md"
+contains "35: ...stderr names the misplaced line" "$(cat "$tmp/35.err")" "$CARRY35"
+printf 'class: other\nclass-reason: fixture\n\n## Carry (on GO)\n\n- %s\n' "$CARRY35" > "$evd/c35-outdash.md"
+refused35 "a GO with a bulleted carry line under its own heading" q35od "$evd/c35-outdash.md"
+printf 'class: other\nclass-reason: fixture\n%s\n\n## Carry (on GO)\n\n%s\n' "$CARRY35" "$CARRY35" > "$evd/c35-both.md"
+refused35 "a GO with a carry line inside and a second one outside" q35both "$evd/c35-both.md"
+printf 'class: other\nclass-reason: fixture\n\n## Evidence checked\n\n- no deferral is ruled\n' > "$evd/c35-none.md"
+rc=0; wv q35none GO "$SHA_A" --evidence-file "$evd/c35-none.md" >/dev/null 2>"$tmp/35.err" || rc=$?
+check "35 control: a GO with no carry lines and a heading is written rc 0" "$rc" 0
+printf 'class: other\nclass-reason: fixture\n\n## Evidence checked\n\n- a follow-up:%s-6352 is mentioned in prose, not carried\n' "$KP" > "$evd/c35-prose.md"
+rc=0; wv q35prose GO "$SHA_A" --evidence-file "$evd/c35-prose.md" >/dev/null 2>"$tmp/35.err" || rc=$?
+check "35 control: a GO whose later prose names a follow-up key is written rc 0" "$rc" 0
+printf 'class: option-parsing\n\n## Carry (on GO)\n\n%s\n' "$CARRY35" > "$evd/c35-nogo.md"
+rc=0; wv q35nogo NO-GO "$SHA_A" --evidence-file "$evd/c35-nogo.md" >/dev/null 2>"$tmp/35.err" || rc=$?
+check "35 control: a NO-GO is untouched even with a carry line under a heading, rc 0" "$rc" 0
+
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"
 exit 1

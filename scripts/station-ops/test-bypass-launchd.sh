@@ -1072,24 +1072,34 @@ assert_eq "RED 10912: the launch fields are the asked ones with symlinks planted
 stop
 
 echo "== 10912: a held request swapped for a FIFO or a symlink is refused, never read =="
-for kind in fifo symlink dangling; do
-    setup "preflight-swap-$kind"
+wait_path() { local _; for _ in $(seq 100); do [ -e "$1" ] && return 0; sleep 0.1; done; return 1; }
+swap_pending() {
+    local kind=$1 gap=$2 stage="$Q/.swap-stage"
+    rm -f "$stage"
+    case $kind in
+        fifo) mkfifo "$stage" ;;
+        symlink) cp "$BRIEF" "$D/swapped" || fail "11883: the symlink swap target was copied"; ln -s "$D/swapped" "$stage" ;;
+        dangling) ln -s "$D/nowhere" "$stage" ;;
+    esac
+    sleep "$gap"
+    mv -f "$stage" "$Q/r.req.pending"
+}
+for spec in fifo:0 symlink:0 dangling:0 fifo:0.5 symlink:0.5 dangling:0.5; do
+    kind=${spec%%:*} gap=${spec##*:}
+    tag=""; [ "$gap" = 0 ] || tag=" with the swap landing $gap s after it starts"
+    setup "preflight-swap-$kind-$gap"
     printf 'VICTIM\n' > "$D/victim"
     start
     CODE=$(ask_code r)
     echo 10 > "$D/dry.rc"; echo "fleet cap 18/18" > "$D/dry.msg"
     reply "$OPERATOR" "$OPERATOR" "go $CODE"
     wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go ACME-1-N1-sweep-pr1"
-    sleep 1
-    rm -f "$D/dry.rc" "$D/dry.msg" "$Q/r.req.pending"
-    case $kind in
-        fifo) mkfifo "$Q/r.req.pending" ;;
-        symlink) cp "$BRIEF" "$D/swapped"; ln -s "$D/swapped" "$Q/r.req.pending" ;;
-        dangling) ln -s "$D/nowhere" "$Q/r.req.pending" ;;
-    esac
+    wait_path "$Q/r.req.held" || fail "11883: the daemon wrote its held marker for the $kind swap"
+    swap_pending "$kind" "$gap"
+    rm -f "$D/dry.rc" "$D/dry.msg"
     wait_for "$Q/daemon.log" "REFUSED after go ACME-1-N1-sweep-pr1 (the request changed"
-    assert_contains "RED 10912: a held request swapped for a $kind is refused" "REFUSED after go ACME-1-N1-sweep-pr1 (the request changed since the ask)" "$(cat "$Q/daemon.log")"
-    assert_absent "RED 10912: a swapped $kind launches nothing" "launched" "$([ -e "$D/launch.env" ] && echo launched)"
+    assert_contains "RED 10912: a held request swapped for a $kind is refused$tag" "REFUSED after go ACME-1-N1-sweep-pr1 (the request changed since the ask)" "$(cat "$Q/daemon.log")"
+    assert_absent "RED 10912: a swapped $kind launches nothing$tag" "launched" "$([ -e "$D/launch.env" ] && echo launched)"
     kill "$DPID" 2>/dev/null; timeout 2 cat "$Q/r.req.pending" >/dev/null 2>&1; wait "$DPID" 2>/dev/null; DPID="" # gnu-ok: portable-timeout.sh above supplies a timeout on macOS
 done
 

@@ -79,6 +79,7 @@ CLAUDE_END_ONLY=(
   session-run-hook.ts
   stop-chief-idle-guard.sh
   stop-chief-ask-mirror.sh
+  stop-chief-telegram-reply.sh
   readiness-session.sh
   record-subagent-state.sh
 )
