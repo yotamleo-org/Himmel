@@ -19,7 +19,17 @@ does not replace this.
   `class-recurrence.sh` files or folds `restructure-class-*` tickets;
   `standards-cadence.sh` writes `<handover-root>/cr-tune/proposals-YYYY-MM-DD.md`;
   `conflicts.py week` prints two lines (the count line and `harm:`), computed from
-  the conflicts ledger, git and gh, never typed by hand.
+  the conflicts ledger, git and gh, never typed by hand. The count line ends
+  `later: reverted <n>, in a red sweep <n (#prs)>, later bugs <n> (not conflict-classed)`.
+  `harm:` names a PR only for a revert, or for a bug-origin row classed
+  `trigger:conflict` or `trigger:merge-skew`. A PR `in a red sweep` is context, not
+  harm: the sweep went red after its merge, and nothing says the conflict did it. A
+  `later bugs` row (any other class) is counted, never blamed on the conflict. No
+  count in either line holds, refuses or wakes anything.
+- **For each PR named `in a red sweep`,** read that sweep's `main-red` issue. When
+  the red was real and two changes meeting caused it, file the Bug with
+  `bug-origin: #<pr> trigger:merge-skew`, which puts the PR on the next `harm:`
+  line; when the red had another cause, do nothing.
 - **Record the result** as one `LIVE` bullet: the classes filed or folded, the
   proposals file path, and the two conflicts lines verbatim. At the second weekly
   conflicts line after S4 (the merge-on-green writer) merged, run the design's

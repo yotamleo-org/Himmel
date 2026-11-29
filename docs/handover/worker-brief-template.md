@@ -270,6 +270,10 @@ template_version: 3
 >    shown it, e.g. two scripts each correct alone, wrong together.
 >    (5) `unknown` with a found origin: anything else, e.g. a panel defect with
 >    no review on record. The reason says which.
+>    A bug that two changes meeting caused (a hand-resolved merge conflict, or
+>    two merges each correct alone that break together) takes `trigger:conflict`
+>    or `trigger:merge-skew`, which put its PR on the weekly conflict line's
+>    `harm:` list; every other class is only counted there.
 >    A slice that does not itself fix the bug writes
 >    `bug-origin: unknown unknown — slice, origin on <KEY>`.
 >    **The PR body carries a `## Ticket coverage` section**: one list line per ask of each cited ticket, each ending

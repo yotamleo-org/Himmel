@@ -25,9 +25,12 @@ backfill reads the PRs merged since --since from `gh pr list` and records each o
   week [--days N] [--repo-dir R] [--base-ref REF] [--ledger-dir L]
 
 week prints two lines from the ledger, git and one `gh run list` read, never typed by hand: the count line
-("conflicts 7d: <files> files in <prs> PRs (...); later: reverted <n>, red main <n> | unknown, bug-origin <n>; top files: ...")
-and "harm: #<pr> <why>, conflict files <f>; ..." (or "harm: none"). Reverted reads one bounded git log of REF; red main is the
-first completed ci.yml main run containing the merge commit; bug-origin is a <ledger>/bug-origin row whose origin is #<pr>.
+("conflicts 7d: <files> files in <prs> PRs (...); later: reverted <n|unknown>, in a red sweep <n (#prs)[, unchecked k]|unknown>,
+later bugs <n> (not conflict-classed); top files: ...") and "harm: #<pr> <why>, conflict files <f>; ..." (or "harm: none").
+Reverted reads one bounded git log of REF; a red sweep is the first completed ci.yml main run containing the merge commit,
+named for context only; a later bug is a <ledger>/bug-origin row whose origin is #<pr> (or that PR's merge sha) and whose class is
+not conflict-classed. harm: lists a PR only for a revert or for a bug-origin row classed trigger:conflict or trigger:merge-skew.
+week exits 0 whatever its counts: nothing reads them to refuse, hold or wake.
 
 parse_body(text) is the one reader of the PR body's `## Conflicts resolved` section, shared with ready-check (S5) and
 merge-on-green (S4): [(path, [pr numbers], note)].
@@ -53,6 +56,7 @@ GH_SECS = 30
 BACKFILL_LIMIT = 500
 NOTE_MAX = 300
 TRUST_LIST = "scripts/ci/ci-trust-paths.txt"
+CONFLICT_CLASSES = ("trigger:conflict", "trigger:merge-skew")
 
 SECTION = re.compile(r"^## Conflicts resolved[ \t]*$")
 ITEM = re.compile(r"^[-*][ \t]+`?(.+?)`?[ \t]+vs[ \t]+(#[0-9]+(?:[ \t]*,[ \t]*#[0-9]+)*)[ \t]*(?::[ \t]*(.*?))?[ \t]*$")
@@ -401,28 +405,31 @@ def cmd_week(a):
              ("outside", sum(1 for r in rows if r.get("outside"))))
     reverted = reverted_prs(a.repo_dir, a.base_ref, cutoff.strftime("%Y-%m-%dT%H:%M:%SZ"), rows) if rows else {}
     red, unchecked = red_main_prs(a.repo_dir, rows) if rows else ({}, [])
-    origin_list = [r["origin"] for r in judge_accuracy.load_ledger(bug_dir).values()]
-    origins = {int(o[1:]) for o in origin_list if re.fullmatch(r"#[0-9]+", o)}
-    shas = [o for o in origin_list if re.fullmatch(r"[0-9a-f]{7,40}", o)]
-    blamed = [n for n in prs if n in origins
-              or any((r.get("merge_commit") or "").startswith(s) for r in rows if r["pr"] == n for s in shas)]
+    bug_rows = list(judge_accuracy.load_ledger(bug_dir).values())
+    blame = {}
+    for n in prs:
+        merges = [r.get("merge_commit") or "" for r in rows if r["pr"] == n]
+        for b in bug_rows:
+            o = b["origin"]
+            if o == "#%d" % n or (re.fullmatch(r"[0-9a-f]{7,40}", o) and any(m.startswith(o) for m in merges)):
+                blame.setdefault(n, []).append(b["class"])
+    conflict_classed = {n: [c for c in cs if c in CONFLICT_CLASSES] for n, cs in blame.items()}
+    later_bugs = sum(1 for n in blame if not conflict_classed[n])
     top = sorted(files.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
-    line = "conflicts 7d: %d files in %d PRs (%s); later: reverted %s, red main %s, bug-origin %d; top files: %s" % (
+    line = "conflicts 7d: %d files in %d PRs (%s); later: reverted %s, in a red sweep %s, later bugs %d (not conflict-classed); top files: %s" % (
         len(rows), len(prs), ", ".join("%s %d" % k for k in kinds),
         "unknown" if reverted is None else len(reverted),
         "unknown" if red is None else "%d%s%s" % (len(red), " (%s)" % ", ".join("#%d" % n for n in sorted(red)) if red else "",
                                                  ", unchecked %d" % len(unchecked) if unchecked else ""),
-        len(blamed), ", ".join("%s (%d)" % kv for kv in top) or "none")
+        later_bugs, ", ".join("%s (%d)" % kv for kv in top) or "none")
     line = line.replace("conflicts 7d:", "conflicts %dd:" % a.days, 1)
     harm = []
     for n in prs:
         why = []
         if reverted and n in reverted:
             why.append("reverted by %s" % reverted[n])
-        if red and n in red:
-            why.append("red main run %s (ci.yml)" % red[n])
-        if n in blamed:
-            why.append("bug-origin")
+        for c in sorted(set(conflict_classed.get(n, []))):
+            why.append("bug-origin %s" % c)
         if why:
             fl = sorted({r.get("file", "") for r in rows if r["pr"] == n})
             harm.append("#%d %s, conflict files %s" % (n, ", ".join(why), " ".join(fl)))
