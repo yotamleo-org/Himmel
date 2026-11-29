@@ -213,8 +213,8 @@
 #     is skipped for the redirect/verb candidates that call `_bwimc_cd_guard`
 #     (a worktree, the primary or any other checkout keeps the re-check; the
 #     cp/mv/ln destination-type union below is untouched). The flag survives only
-#     while every later clause's command word is a literal echo, printf, cat, tee or
-#     touch; any other word (rm, eval, `.`, a variable or brace-expanded word, a
+#     while every later clause's command word is a literal echo, printf, cat, tee,
+#     touch, sed or grep; any other word (rm, eval, `.`, a variable or brace-expanded word, a
 #     wrapper, a group) clears it. While it holds, a candidate proven plain by
 #     _bwimc_plain_word (only letters, digits and . _ - / + , @ :, optionally in one
 #     whole-word quote pair, no `..` component) is checked against the cd target and its
@@ -2741,7 +2741,7 @@ _bwimc_ecwd_track() {
     # Anything else (a cd/pushd/popd, eval, `.`/source, a variable or brace-expanded command word,
     # a wrapper, a group) clears it, so the write is re-checked against the payload cwd.
     case "$tu" in
-        echo|printf|cat|tee|touch) ;;
+        echo|printf|cat|tee|touch|sed|grep) ;;
         *) _bwimc_ecwd_sure=0 ;;
     esac
     case "$tu" in
@@ -4789,6 +4789,16 @@ _bwimc_is_shc_cflag() {
     return 1
 }
 
+_bwimc_ib_note_quote() {
+    local v=$1 LC_ALL=C
+    case "$v" in
+        \'*\'|\"*\") v=${v#?}; v=${v%?} ;;
+    esac
+    case "$v" in
+        *[!A-Za-z0-9_./=:%+@,\ -]*) _bwimc_ib_q=1 ;;
+    esac
+}
+
 # _bwimc_check_interp_body CLAUSE_SP KIND: `eval "BODY"` /
 # `bash -c "BODY"` / `sh -c "BODY"` / `zsh -c "BODY"` hide a write-shaped
 # command inside a STRING argument the arms above never look at. Per the
@@ -4861,11 +4871,13 @@ _bwimc_check_interp_body() {
         [ -n "$kind" ] || return 0
         j0=$((i+1))
     fi
+    _bwimc_ib_q=0
     if [ "$kind" = eval ]; then
         i=$j0
         while [ "$i" -lt "$n" ]; do
             [ -n "$body" ] && body="$body "
             body="$body$(_bwimc_unq "${toks[$i]}")"
+            _bwimc_ib_note_quote "${toks[$i]}"
             i=$((i+1))
         done
     else
@@ -4875,14 +4887,17 @@ _bwimc_check_interp_body() {
             _bwimc_is_shc_cflag "$(_bwimc_unq "${toks[$i]}")" && { cidx=$((i+1)); break; }
             i=$((i+1))
         done
-        [ "$cidx" -ge 0 ] && [ "$cidx" -lt "$n" ] && body=$(_bwimc_unq "${toks[$cidx]}")
+        if [ "$cidx" -ge 0 ] && [ "$cidx" -lt "$n" ]; then
+            body=$(_bwimc_unq "${toks[$cidx]}")
+            _bwimc_ib_note_quote "${toks[$cidx]}"
+        fi
     fi
     [ -n "$body" ] || return 0
     _bwimc_ambig_check "$body"
     case "$body" in
         *'>'*) : ;;
         *) case "$(printf '%s' "$body" | tr '[:upper:]' '[:lower:]')" in
-               *cp*|*mv*|*rm*|*touch*|*truncate*|*tar*|*ln*|*tee*|*sed*|*install*|*rsync*|*dd*|*cd*|*pushd*|*git*|*commit*) : ;;
+               *cp*|*mv*|*rm*|*touch*|*truncate*|*tar*|*ln*|*tee*|*sed*|*install*|*rsync*|*dd*|*cd*|*pushd*|*git*|*commit*|*mktemp*) : ;;
                *) return 0 ;;
            esac ;;
     esac
@@ -4939,20 +4954,26 @@ _bwimc_check_interp_body() {
         # a clause with no substitution only redirects are checked. Every
         # other clause keeps the coarse every-token check.
         _bwimc_ib_cw=0; _bwimc_ib_ro=0
+        _bwimc_ib_nosub=1
+        # shellcheck disable=SC2016  # literal `$(` is the glob pattern
+        case "$_bwimc_ibody_clause_sp" in
+            *'`'*|*'$('*|*'<('*|*'>('*) _bwimc_ib_nosub=0 ;;
+        esac
+        _bwimc_ib_new=$_bwimc_ib_nosub
+        [ "$_bwimc_ib_q" = 0 ] || _bwimc_ib_new=0
         while [ "$_bwimc_ib_cw" -lt "$_bwimc_ibc_n" ]; do
             case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
                 '!'|'{'|'}'|if|then|elif|else|fi|while|until|do|done) _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
+                time) [ "$_bwimc_ib_new" = 1 ] || break; _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
                 *) break ;;
             esac
         done
         if [ "$_bwimc_ib_cw" -lt "$_bwimc_ibc_n" ]; then
             case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
                 sleep|test|'['|'[['|true|false|:|echo|printf)
-                    # shellcheck disable=SC2016  # literal `$(` is the glob pattern
-                    case "$_bwimc_ibody_clause_sp" in
-                        *'`'*|*'$('*|*'<('*|*'>('*) ;;
-                        *) _bwimc_ib_ro=1 ;;
-                    esac ;;
+                    [ "$_bwimc_ib_nosub" = 1 ] && _bwimc_ib_ro=1 ;;
+                source|.|for)
+                    [ "$_bwimc_ib_new" = 1 ] && _bwimc_ib_ro=1 ;;
             esac
         fi
         i=0
