@@ -11,7 +11,7 @@ you edit the index, record each rewritten or dropped line in
 `<snap>-explained.txt` (beside the snapshot, outside the store; create it with
 the Write tool). One entry per line:
 
-```
+```text
 <the exact old line> :: <reason, and where the fact now lives>
 ```
 
