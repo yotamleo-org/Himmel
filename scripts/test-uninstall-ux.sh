@@ -83,7 +83,7 @@ SETTINGS_JSON='{"env":{"HIMMEL_REPO":"/fixture/himmel","LUNA_VAULT_PATH":"/fixtu
 fixture() {
     FX="$TMP/fx-$1"
     FX_HOME="$FX/home"
-    FX_PROJ="$FX/proj"
+    FX_PROJ="$FX_HOME/proj"
     rm -rf "$FX"
     mkdir -p "$FX_HOME/.claude/channels/telegram" "$FX_HOME/.claude/handover/bridge/sessions/S1" \
         "$FX_HOME/.claude/himmel" "$FX_PROJ/.claude" \
@@ -250,7 +250,7 @@ else fail "W1 rows with no writer-presence entry:$w1_missing"; fi
 
 # ── M2 — the uninstaller READS the manifest (a fixture manifest re-points it)
 fixture m2
-ALT="$FX/alt-channel"
+ALT="$FX_HOME/.himmel/state/config-audit/backups"
 mkdir -p "$ALT"
 printf 'x\n' > "$ALT/access.json"
 {
@@ -261,6 +261,7 @@ out=$(cd "$FX_PROJ" && HOME="$FX_HOME" PATH="$STUB:$HBIN" HIMMEL_UNINSTALL_MANIF
     bash "$CLI" --dry-run --purge-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "M2 dry-run with a fixture manifest" 0 "$rc"
 assert_has "M2 the manifest's path is the one targeted" "DRY: rm -rf -- $ALT" "$out"
+assert_has "M2 the fixture manifest row names the relocated path" "$ALT — relocated for the M2 fixture" "$out"
 assert_not_has "M2 the built-in default path is NOT re-derived" "channels/telegram" "$out"
 
 # ── D1 — himmelctl uninstall --dry-run lists everything, changes nothing ───
@@ -296,7 +297,7 @@ run_uninstall --dry-run --skip-plugins
 assert_rc "E06 dry-run on a host without an AUR payload" 0 "$rc"
 assert_not_has "E06 no Windows logon task is listed" "logon task" "$out"
 assert_not_has "E06 the Windows task name is not named either" "HimmelTelegramBridge" "$out"
-e06_aur="$FX/no-such-aur-prefix"
+e06_aur="$FX_HOME/no-such-aur-prefix"
 awk -F'\t' -v OFS='\t' -v p="$e06_aur" '$1 == "aur-package" { $6 = p } { print }' "$MANIFEST" > "$FX/e06-manifest.tsv"
 out=$(cd "$FX_PROJ" && HOME="$FX_HOME" PATH="$STUB:$HBIN" HIMMEL_UNINSTALL_MANIFEST="$FX/e06-manifest.tsv" \
     bash "$CLI" --dry-run --skip-plugins </dev/null 2>&1); rc=$?
@@ -491,7 +492,7 @@ assert_has "F1 the un-skipped cache row is still REMOVE" "REMOVE  $FX_HOME/.clau
 # ── R1 — read-back is independent of the unwire helper's own rc ────────────
 # A helper that exits 0 without removing anything must FAIL the uninstall.
 fixture r1
-FIXREPO="$FX/repo"
+FIXREPO="$FX_HOME/repo"
 mkdir -p "$FIXREPO/scripts/lib" "$FIXREPO/scripts/machine-setup"
 cp "$SCRIPTS"/lib/unwire-*.sh "$FIXREPO/scripts/lib/"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$FIXREPO/scripts/lib/unwire-pretooluse-hooks.sh"
@@ -503,7 +504,7 @@ assert_not_has "R1 never claims completion" "Uninstall complete." "$out"
 
 # ── H1 — himmelctl passes --purge-state and --dry-run to the executor ──────
 fixture h1
-HREPO="$FX/hrepo"
+HREPO="$FX_HOME/hrepo"
 mkdir -p "$HREPO/scripts"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/uninstall-args.log"\nexit 0\n' "$FX" > "$HREPO/scripts/uninstall.sh"
 chmod 755 "$HREPO/scripts/uninstall.sh"
@@ -554,7 +555,7 @@ assert_exists "L2 nothing removed on refusal" "$FX_HOME/.claude/himmel/install-p
 # rows -- statusLine and env.HANDOVER_DIR are two of the six overwrite-prone
 # rows and, with no ledger here, are KEPT rather than attempted).
 fixture r2
-R2REPO="$FX/repo"
+R2REPO="$FX_HOME/repo"
 mkdir -p "$R2REPO/scripts/lib" "$R2REPO/scripts/machine-setup"
 cp "$SCRIPTS"/lib/unwire-*.sh "$R2REPO/scripts/lib/"
 for r2_h in statusline himmel-repo luna-vault handover-dir pretooluse-hooks; do
@@ -685,23 +686,23 @@ done
 
 fixture c4
 c_plant
-mkdir -p "$FX/vault/.himmel"
-printf 'HIMMEL_INITIATIVE=vault\n' > "$FX/vault/.himmel/himmel.conf"
-c4_sum=$(cksum < "$FX/vault/.himmel/himmel.conf")
+mkdir -p "$FX_HOME/vault/.himmel"
+printf 'HIMMEL_INITIATIVE=vault\n' > "$FX_HOME/vault/.himmel/himmel.conf"
+c4_sum=$(cksum < "$FX_HOME/vault/.himmel/himmel.conf")
 rm -f "$FX_HOME/.himmel/himmel.conf"
-ln -s "$FX/vault/.himmel/himmel.conf" "$FX_HOME/.himmel/himmel.conf"
-[ -L "$FX_HOME/.himmel/himmel.conf" ] && [ -f "$FX/vault/.himmel/himmel.conf" ] || fail "C4 setup: himmel.conf was not linked into the vault"
+ln -s "$FX_HOME/vault/.himmel/himmel.conf" "$FX_HOME/.himmel/himmel.conf"
+[ -L "$FX_HOME/.himmel/himmel.conf" ] && [ -f "$FX_HOME/vault/.himmel/himmel.conf" ] || fail "C4 setup: himmel.conf was not linked into the vault"
 run_uninstall --yes --skip-tasks --skip-plugins --purge-state
 assert_rc "C4 --purge-state with himmel.conf linked into a vault" 0 "$rc"
 assert_absent "C4 the himmel.conf link is removed" "$FX_HOME/.himmel/himmel.conf"
-assert_exists "C4 the vault target survives" "$FX/vault/.himmel/himmel.conf"
-if [ "$(cksum < "$FX/vault/.himmel/himmel.conf")" = "$c4_sum" ]; then pass "C4 the vault target is byte-identical"
+assert_exists "C4 the vault target survives" "$FX_HOME/vault/.himmel/himmel.conf"
+if [ "$(cksum < "$FX_HOME/vault/.himmel/himmel.conf")" = "$c4_sum" ]; then pass "C4 the vault target is byte-identical"
 else fail "C4 the vault target changed"; fi
 
 fixture c5
 c_plant
 rm -f "$FX_HOME/.himmel/himmel.conf"
-ln -s "$FX/vault-gone/himmel.conf" "$FX_HOME/.himmel/himmel.conf"
+ln -s "$FX_HOME/vault-gone/himmel.conf" "$FX_HOME/.himmel/himmel.conf"
 [ -L "$FX_HOME/.himmel/himmel.conf" ] && [ ! -e "$FX_HOME/.himmel/himmel.conf" ] || fail "C5 setup: himmel.conf is not a dangling link"
 run_uninstall --yes --skip-tasks --skip-plugins --purge-state
 assert_rc "C5 --purge-state with a dangling himmel.conf link" 0 "$rc"
