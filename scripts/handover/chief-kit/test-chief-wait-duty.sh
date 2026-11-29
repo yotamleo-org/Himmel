@@ -556,11 +556,11 @@ hb_reset() {
     printf '## Results\n- 05:00 LIVE — building\n' > "$WORK/N11826-HIMMEL-11826-fix-2026-11-29.md"
     printf '{"workers":[{"label":"N11826","doc":"%s","lane":"native"}]}\n' "$WORK/N11826-HIMMEL-11826-fix-2026-11-29.md" > "$manifest"
     printf '[{"number":6367,"headRefName":"fix/himmel-11826-uninstall-home","headRefOid":"%s"}]\n' "$HB_OLD" > "$WORK/prs.json"
-    export CHIEF_WAIT_GH="$STUB_GH" HIMMEL_JIRA_MIRROR="$WORK/mirror" TICK_STATE_DIR="$WORK/state" CHIEF_WAIT_HELDBLK_SAMPLE_MIN=0
+    export CHIEF_WAIT_GH="$STUB_GH" HIMMEL_JIRA_MIRROR="$WORK/mirror" TICK_STATE_DIR="$WORK/state" CHIEF_WAIT_HELDBLK_SAMPLE_MIN=0 CHIEF_WAIT_HELDBLK_MIN=30
 }
 hb_verdict() {
     mkdir -p "$WORK/verdicts/$1"
-    printf '# VERDICT %s - judge\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: 6367\n' "$1" "$2" "$3" > "$WORK/verdicts/$1/judge.md"
+    printf '# VERDICT %s - judge\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\n' "$1" "$2" "$3" "${5:-6367}" > "$WORK/verdicts/$1/judge.md"
     touch -d "$4 minutes ago" "$WORK/verdicts/$1/judge.md"
 }
 HB_Q1='#6336 HIMMEL-11773 HELD waits on 11826 wake=done:HIMMEL-11826 resume=/h/N1-RESUME.md'
@@ -637,6 +637,24 @@ if want HB8; then
     lists ""
     after_sweep 1 'a blocker with no owner, first seen now'
     lacks 'HB8 a first sight of a missing owner wakes nothing yet' "$OUT" 'WAKE held-blocker-stuck'
+fi
+
+if want HB9; then
+    hb_reset HB9 "$HB_Q1"
+    printf '[{"number":6367,"headRefName":"fix/himmel-11826-a","headRefOid":"%s"},{"number":6370,"headRefName":"fix/himmel-11826-b","headRefOid":"%s"}]\n' "$HB_NEW" "$HB_OLD" > "$WORK/prs.json"
+    hb_verdict FTj6370a NO-GO "$HB_OLD" 120 6370
+    lists ""
+    woke 1 'a second open PR of the same ticket is the stuck one'
+    contains 'HB9 the wake names the stuck one' "$OUT" 'WAKE held-blocker-stuck #6336/HIMMEL-11773 #6370/HIMMEL-11826 judge NO-GO'
+fi
+
+if want HB10; then
+    hb_reset HB10 "$HB_Q1"
+    printf '## Results\n- 05:00 WRAPPED — done\n- 05:10 a note after the wrap\n' > "$WORK/N11826-HIMMEL-11826-fix-2026-11-29.md"
+    printf '%s %s\n' "#6336/HIMMEL-11773|#6367/HIMMEL-11826|no live owner@$HB_OLD" "$(( $(date +%s) - 7200 ))" > "$inbox.wait.heldblk-seen"
+    lists ""
+    woke 1 'a note after WRAPPED does not make the worker live'
+    contains 'HB10 the reason is the missing owner' "$OUT" 'WAKE held-blocker-stuck #6336/HIMMEL-11773 #6367/HIMMEL-11826 no live owner'
 fi
 
 if [ "$fails" -ne 0 ]; then printf '%s FAILED\n' "$fails"; exit 1; fi

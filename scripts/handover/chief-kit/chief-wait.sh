@@ -1883,12 +1883,12 @@ held_blocker_wake() {
     sdir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
     if [ -f "$sdir/tick-ciguard-runs.json" ] && [ -n "$(find "$sdir/tick-ciguard-runs.json" -mmin -30 2>/dev/null)" ]; then runs="$sdir/tick-ciguard-runs.json"; fi  # swallow-ok: an unreadable runs cache reads as none, which drops only the CI reason
     # shellcheck disable=SC2016  # the python program is single-quoted on purpose
-    HB_HELD="$held" HB_PRS="$prs" python3 -I -c '
+    HB_HELD="$held" python3 -I -c '
 import json, os, re, sys
 bucket, mirror, runs_f, legs_f, seen_f, marker_f, now, minutes = sys.argv[1:9]
 now, lim = int(now), int(minutes) * 60
 try:
-    prs = json.loads(os.environ["HB_PRS"])
+    prs = json.loads(sys.stdin.read())
     assert isinstance(prs, list)
 except (ValueError, AssertionError):
     sys.exit(1)
@@ -1905,18 +1905,18 @@ for r in rows:
     if trig.startswith("pr:") and trig[3:].isdigit():
         hit = [p for p in prs if str(p.get("number")) == trig[3:]]
     elif trig.startswith("done:") and KEY.fullmatch(trig[5:]):
-        pat = re.compile(r"(^|[^A-Za-z0-9])" + re.escape(trig[5:]) + r"([^0-9]|$)", re.I)
+        pat = re.compile(r"(^|[^A-Za-z0-9])" + re.escape(trig[5:]) + r"([^A-Za-z0-9]|$)", re.I)
         hit = [p for p in prs if pat.search(p.get("headRefName") or "")]
     else:
-        continue
-    if not hit or str(hit[0].get("number")) in names or subj.lstrip("#") == str(hit[0].get("number")):
         continue
     held_key = next((n for n in names if re.fullmatch(r"[A-Z]+-[0-9]+", n)), "")
     sj = subj if subj.startswith("#") or not subj.isdigit() else "#" + subj
     held = sj if (not held_key or sj == held_key) else sj + "/" + held_key
-    p = hit[0]
-    bk = key_of(p.get("headRefName"))
-    cand.append((held, held_key, "#%s%s" % (p["number"], "/" + bk if bk else ""), str(p["number"]), bk, p.get("headRefOid") or ""))
+    for p in hit:
+        if str(p.get("number")) in names or subj.lstrip("#") == str(p.get("number")):
+            continue
+        bk = key_of(p.get("headRefName"))
+        cand.append((held, held_key, "#%s%s" % (p["number"], "/" + bk if bk else ""), str(p["number"]), bk, p.get("headRefOid") or ""))
 def ts(s):
     import calendar, time
     try:
@@ -1971,8 +1971,11 @@ try:
         try:
             body = open(doc, errors="replace").read().split("## Results", 1)[-1]
             bl = [l for l in body.split("\n") if l.startswith("- ")]
-            m = re.match(r"- (?:[0-9]{1,2}:[0-9]{2}\s+)?(?:\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-[A-Z]+|RESUMED|MERGED)", bl[-1]) if bl else None
-            last = m.group(1) if m else ""
+            for b in reversed(bl):
+                m = re.match(r"- (?:[0-9]{1,2}:[0-9]{2}\s+)?(?:\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-[A-Z]+|RESUMED|MERGED)", b)
+                if m:
+                    last = m.group(1)
+                    break
         except OSError:
             pass
         if k and last not in ("WRAPPED", "HALTED", "MERGED"):
@@ -1997,12 +2000,12 @@ for held, hk, blk, num, bk, head in cand:
         cls, reason = "judge NO-GO", "judge NO-GO at head %s, %dm old, no push since" % (head[:7], (now - v[0]) // 60)
     if not cls:
         runs = sorted([x for x in ci if x.get("name") == "CI" and x.get("event") == "pull_request" and x.get("head_sha") == head], key=lambda x: x.get("created_at") or "")
-        if runs and runs[-1].get("status") == "completed" and runs[-1].get("conclusion") == "failure" and now - ts(runs[-1].get("created_at") or "") >= lim:
-            cls, reason = "CI red", "CI red at head %s since %dm" % (head[:7], (now - ts(runs[-1]["created_at"])) // 60)
-    if not cls and live is not None and bk and bk not in live:
+        if runs and runs[-1].get("status") == "completed" and runs[-1].get("conclusion") == "failure" and now - ts(runs[-1].get("updated_at") or runs[-1].get("created_at") or "") >= lim:
+            cls, reason = "CI red", "CI red at head %s since %dm" % (head[:7], (now - ts(runs[-1].get("updated_at") or runs[-1].get("created_at") or "")) // 60)
+    if live is not None and bk and bk not in live:
         i = "%s|%s|no live owner@%s" % (held, blk, head)
         seen_now[i] = seen.get(i, now)
-        if now - seen_now[i] >= lim:
+        if not cls and now - seen_now[i] >= lim:
             cls, reason = "no live owner", "no live owner (no worker on %s that has not WRAPPED, HALTED or MERGED), %dm" % (bk, (now - seen_now[i]) // 60)
     if cls:
         stuck.append(("%s|%s|%s@%s" % (held, blk, cls, head), held, hk, blk, reason))
@@ -2026,7 +2029,7 @@ except OSError:
     pass
 def prio(k):
     try:
-        t = open(os.path.join(mirror, k + ".md")).read(2048)
+        t = open(os.path.join(mirror, k + ".md"), errors="replace").read(2048)
     except OSError:
         return 1
     m = re.search(r"^priority: \"?([A-Za-z]+)", t, re.M)
@@ -2035,7 +2038,7 @@ new.sort(key=lambda s: prio(s[2]) if s[2] else 1)
 for s in new:
     print("WAKE held-blocker-stuck %s %s %s" % (s[1], s[3], s[4]))
 sys.exit(0 if new else 1)
-' "$bucket" "$mirror" "$runs" "${legs_from:-}" "$heldblk_seen" "$heldblk_file" "$(date +%s)" "$min"
+' "$bucket" "$mirror" "$runs" "${legs_from:-}" "$heldblk_seen" "$heldblk_file" "$(date +%s)" "$min" <<< "$prs"
 }
 closecand_file="$inbox.wait.closecand"
 close_cand_note() {
