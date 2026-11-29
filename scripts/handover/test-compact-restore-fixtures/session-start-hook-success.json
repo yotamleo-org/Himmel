@@ -1,0 +1,28 @@
+{
+ "attachment": {
+  "command": "bash /work/fixture/probe/hook.sh",
+  "content": "",
+  "durationMs": 10,
+  "exitCode": 0,
+  "hookEvent": "SessionStart",
+  "hookName": "SessionStart:compact",
+  "stderr": "",
+  "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"PROBE-HOOK-OK chief VMCHIEF-A generation TEST-GEN1\"}}",
+  "toolUseID": "00000000-0000-4000-8000-0000000000b8",
+  "type": "hook_success"
+ },
+ "cwd": "/work/fixture",
+ "dataFlowOn": true,
+ "entrypoint": "cli",
+ "gitBranch": "HEAD",
+ "isSidechain": false,
+ "parentUuid": "00000000-0000-4000-8000-0000000000b7",
+ "sessionId": "00000000-0000-4000-8000-000000000001",
+ "session_id": "00000000-0000-4000-8000-000000000001",
+ "slug": "fixture",
+ "timestamp": "2026-11-28T10:00:00.000Z",
+ "type": "attachment",
+ "userType": "external",
+ "uuid": "00000000-0000-4000-8000-0000000000b9",
+ "version": "2.1.332"
+}

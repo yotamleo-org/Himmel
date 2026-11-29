@@ -4843,6 +4843,17 @@ Bypass: `WORKER_SESSION_CONTEXT_HANDOFF_OK=1` (old name
 `.claude/settings.json` (PreToolUse and PreCompact) and `.codex/hooks.json`
 (PreToolUse only; Codex transcripts carry no claude-hud snapshot, so there it
 fails open).
+
+**The restore gate.** A worker launched with `HIMMEL_WORKER_RESTORE_GATE=1`
+(set by `headed-arm-worker.sh` for a brief worker in this checkout with a chief
+name) is gated after every compaction, before the mode check and whatever the
+mode: until the rows after the newest compaction boundary hold a non-refused
+`HIMMEL-RESTORE v1` hook row and error-free Reads covering every line of the
+two files it names, only the hand-off calls and a Read of those two files
+pass. It fails open, with a line in `<HIMMEL_WORKER_RESTORE_DIR>/gate.log`,
+only on a transcript it cannot open or no `jq`. Bypass:
+`WORKER_RESTORE_GATE_OK=1` in the launching shell. Reference:
+`docs/internals/worker-context-guard.md`, "The restore after a compaction".
 Suite: `scripts/hooks/test-guard-worker-context-handoff.sh`.
 
 ### `guard-agent-model.sh` — Fable model-override deny on Agent
