@@ -17,3 +17,6 @@
 ^scripts/test-quiet-run\.sh$	qr-leak	the row that proves a run does not leak a /tmp fallback to its suite
 ^scripts/test-real-state-guard\.sh$	G1[45] |H5 |for c in "/run/user/	the rows that prove a /tmp or /dev/shm target is treated as real
 ^scripts/test-real-state-guard\.sh$	g14_home=	proves a RAM home is refused; needs a real tmpfs dir
+^scripts/hooks/block-edit-live-settings\.sh$	in /tmp/\* \| /var/tmp/\*	the scratch-copy exception names the system temp dirs it still accepts
+^scripts/eval/guard-corpus/diff$	^TEMP_ROOTS = 	the temp roots the main-checkout guard exempts, so a scratch primary there is flagged
+^scripts/eval/guard-corpus/test-guard-corpus\.sh$	/private/var/tmp/\*\)	the row that skips the deny controls when HOME sits under a temp root the guard exempts

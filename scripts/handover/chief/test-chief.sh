@@ -535,6 +535,65 @@ out7f="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PRO
 check "7 a failed arm prints no after-next line" "$(printf '%s\n' "$out7f" | grep -c '^after-next:')" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armfail/DEMO-nextleg-${today}A-chief.md" "$token7fa" >/dev/null 2>&1
 
+cat > "$tmp/stub-arm-wait.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = --role ] && shift 2
+end=$(( $(date +%s) + 20 ))
+while [ ! -e "$3" ]; do
+    [ "$(date +%s)" -lt "$end" ] || { echo "never-started" >> "$5"; exit 0; }
+    sleep 1
+done
+echo "started" >> "$5"
+STUB
+chmod +x "$tmp/stub-arm-wait.sh"
+arm_11889() {
+    ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
+        CHIEF_HEADED_ARM="$tmp/stub-arm-wait.sh" CHIEF_WORK_DIR="$tmp/work" CHIEF_CONTEXT=1m \
+        CHIEF_SIGNAL_GRACE_SEC="$2" bash "$C" next --bucket "$1" --arm --deadline-min 60 --context standard ) >/dev/null 2>&1
+}
+wait_11889() {
+    local i
+    for i in $(seq 1 25); do
+        grep -qE '^(never-)?started$' "$1" 2>/dev/null && break
+        sleep 1
+    done
+    grep -E '^(never-)?started$' "$1" 2>/dev/null | tail -n 1
+}
+session11889="DEMO-nextleg-${today}B-chief"
+out11889a="$(chief new --bucket armwait)"
+token11889a="$(token_of "$out11889a")"
+check "11889 next --arm exits 0 on the grace row" "$(arm_11889 armwait 2; echo "$?")" "0"
+check "11889 e2e: the successor starts on the grace with no hand touch and no turn end" \
+    "$(wait_11889 "$tmp/work/tester-armwait-${root_digest}/launch-${session11889}.log")" "started"
+HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armwait/DEMO-nextleg-${today}A-chief.md" "$token11889a" >/dev/null 2>&1
+out11889b="$(chief new --bucket armfill)"
+token11889b="$(token_of "$out11889b")"
+check "11889 next --arm exits 0 on the HANDOFF-fill row" "$(arm_11889 armfill 600; echo "$?")" "0"
+handoff11889b="$root/tester/armfill/DEMO-nextleg-${today}A-chief-HANDOFF.md"
+sig11889b="$tmp/work/tester-armfill-${root_digest}/sig-${session11889}"
+for _w in $(seq 1 20); do pgrep -f "signal-fire $handoff11889b" >/dev/null && break; sleep 0.5; done
+sleep 3
+check "11889 a long grace holds the signal while the HANDOFF keeps its placeholders" \
+    "$(pgrep -f "signal-fire $handoff11889b" >/dev/null && [ ! -e "$sig11889b" ] && echo held || echo fired)" "held"
+# shellcheck disable=SC2016
+sed 's/`<[^`]*>`/`filled`/g' "$handoff11889b" > "$handoff11889b.tmp" && mv "$handoff11889b.tmp" "$handoff11889b"
+check "11889 e2e: filling the HANDOFF starts the successor with no hand touch and no turn end" \
+    "$(wait_11889 "$tmp/work/tester-armfill-${root_digest}/launch-${session11889}.log")" "started"
+HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armfill/DEMO-nextleg-${today}A-chief.md" "$token11889b" >/dev/null 2>&1
+out11889c="$(chief new --bucket armgone)"
+token11889c="$(token_of "$out11889c")"
+check "11889 next --arm exits 0 on the removed-HANDOFF row" "$(arm_11889 armgone 10; echo "$?")" "0"
+handoff11889c="$root/tester/armgone/DEMO-nextleg-${today}A-chief-HANDOFF.md"
+sig11889c="$tmp/work/tester-armgone-${root_digest}/sig-${session11889}"
+check "11889 the removed-HANDOFF row removes a real HANDOFF before the signal fires" \
+    "$([ -f "$handoff11889c" ] && [ ! -e "$sig11889c" ] && rm "$handoff11889c" && echo removed-unfired)" "removed-unfired"
+sleep 3
+check "11889 a removed HANDOFF does not fire the signal before the grace" \
+    "$(pgrep -f "signal-fire $handoff11889c" >/dev/null && [ ! -e "$sig11889c" ] && echo held || echo fired)" "held"
+check "11889 e2e: a HANDOFF removed mid-wait still starts the successor at the grace" \
+    "$(wait_11889 "$tmp/work/tester-armgone-${root_digest}/launch-${session11889}.log")" "started"
+HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armgone/DEMO-nextleg-${today}A-chief.md" "$token11889c" >/dev/null 2>&1
+
 # --- 8: no private-string leak -----------------------------------------
 # leak-pattern-allow: this line and the next NAME the banned words in order
 # to detect them; excluded below (by the same marker) when scanning THIS
@@ -568,7 +627,7 @@ leak_free() {
 # every such line must carry a token this run actually saw `new` print — an
 # unrelated
 # leak, or a line that merely LOOKS token-shaped, still fails loudly.
-known_tokens=("$token1" "$token4" "$token6a" "$token6ba" "$token6da" "$token7a" "$token7fa" "$tokenInbox" "$tokenOB")
+known_tokens=("$token1" "$token4" "$token6a" "$token6ba" "$token6da" "$token7a" "$token7fa" "$token11889a" "$token11889b" "$token11889c" "$tokenInbox" "$tokenOB")
 token_residual() {
     local token
     for token in "$@"; do
