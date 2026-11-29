@@ -9953,11 +9953,29 @@ test("HIMMEL-11870 a plain --sign page with the spec-copy group set stays in the
   expect(rows[0].kind).toBeUndefined();
 }));
 
-test("HIMMEL-11870 the send-file CLI takes --kind after --sign and a plain --sign line carries no kind", async () => {
+test("HIMMEL-11870 sending straight to the spec-copy group chat id is refused, with or without salus in the caption", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  for (const caption of ["cap", "the salus design"]) {
+    await expect(queueFile(r, SIGN_GROUP, signFile(r), caption, undefined, true, "spec-cc")).rejects.toThrow("group");
+    await expect(queueFile(r, SIGN_GROUP, signFile(r), caption)).rejects.toThrow("group");
+  }
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  expect(chatRows(r, "__chat__")).toEqual([]);
+}));
+
+test("HIMMEL-11870 the send-file CLI refuses a negative chat id and queues nothing", async () => {
+  const r = root(); const f = join(r, "notes.txt"); writeFileSync(f, "n");
+  const res = await readSend(r, "--sign", "--kind", "spec-cc", String(SIGN_GROUP), f, "cap");
+  expect(res.code).not.toBe(0);
+  expect(res.err).toContain("group");
+  expect(existsSync(join(r, "sessions", `group_${SIGN_GROUP}`, "outbox.jsonl"))).toBe(false);
+  expect(res.lines).toEqual([]);
+});
+
+test("HIMMEL-11870 the send-file CLI takes --kind after --sign, and the kind is written only when the group was chosen", async () => {
   const r = root(); const f = join(r, "notes.txt"); writeFileSync(f, "n");
   const tagged = await readSend(r, "--sign", "--kind", "spec-cc", "1", f, "cap");
   expect(tagged.code).toBe(0);
-  expect(tagged.lines[0].kind).toBe("spec-cc");
+  expect(tagged.lines[0].kind).toBeUndefined();
   const plain = await readSend(r, "--sign", "1", f, "cap");
   expect(plain.code).toBe(0);
   expect(plain.lines[1].kind).toBeUndefined();
