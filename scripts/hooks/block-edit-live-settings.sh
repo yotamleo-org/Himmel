@@ -1705,7 +1705,7 @@ _py_body_readonly() {
     [[ $bl =~ $ralias ]] && return 1
     [[ $bl =~ $rdotopen ]] && return 1
     if [ "$mode" = 2 ]; then
-        rfstr="(^|[^a-z0-9_])(rf|fr|f)['\"]"
+        rfstr="(^|[^a-z0-9_])(rf|fr|tr|rt|f|t)['\"]"
         [[ $bl =~ $rfstr ]] && return 1
         case "$bl" in *\\\'* | *\\\"* | *"'''"* | *'"""'*) return 1 ;; esac
     fi

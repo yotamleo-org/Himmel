@@ -4543,6 +4543,9 @@ assert_rc "11804k a read of a path that names open stays inside the exemption" "
 T11804_F=${T11804_CMD%$'\nEOF'}$'\nprint(f"{len(ch)}")\nEOF'
 assert_rc "11804l an f-string in the heredoc body keeps the full fold and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "$T11804_F")"
+T11804_T=${T11804_CMD%$'\nEOF'}$'\nprint(t"{len(ch)}")\nEOF'
+assert_rc "11804n a template string in the heredoc body keeps the full fold and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11804_T")"
 T11804_I=${T11804_CMD%$'\nEOF'}$'\nimport time; print("x")\nEOF'
 assert_rc "11804m an import outside the short module list keeps the full fold and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "$T11804_I")"
