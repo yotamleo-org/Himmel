@@ -75,7 +75,7 @@ if [ "${#notes[@]}" -gt 0 ]; then
     FNR == 1 { fm = ($0 == "---"); inc = 0; name = FILENAME; sub(/.*\//, "", name); if (fm) next }
     fm { if ($0 == "---") fm = 0; next }
     $0 ~ /^[[:space:]]*$/ { inc = 0; next }
-    $0 ~ /^[[:space:]]*[-*][[:space:]]/ { inc = 0 }
+    $0 ~ /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/ { inc = 0 }
     $0 ~ /^[[:space:]]*([-*][[:space:]]+)?(\*\*|_)?Incident [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ { inc = 1; next }
     inc { next }
     {

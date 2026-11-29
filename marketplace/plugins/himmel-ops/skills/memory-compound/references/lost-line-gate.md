@@ -20,7 +20,7 @@ For example
 Status you drop on purpose is an entry too (`:: pure status, dropped`). The entry is
 split at its LAST ` :: `, so the reason must not contain ` :: ` (the old line may).
 An entry with no reason after the last ` :: ` explains nothing, and a line with
-no ` :: ` is ignored. A pass that rewrote no index line records no entry and runs
+no ` :: ` is ignored. A pass that rewrote or dropped no index line records no entry and runs
 the gate without `--explained`; a file named by `--explained` must exist (exit 2).
 
 **Reading the gate.** With `--explained <snap>-explained.txt`, `--lost-lines`
