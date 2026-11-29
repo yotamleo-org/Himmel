@@ -3280,7 +3280,8 @@ print('\n'.join(out))
 PYEOF
 u9="$(python3 -I "$P9/units.py" "$HERE" "$FX9" "$P9/repo" 2>&1)"
 printf '%s\n' "$u9" | grep -E '^(PASS|FAIL): ' || printf 'FAIL: 9722 T3 the readers did not load: %s\n' "$(printf '%s' "$u9" | tail -3)"
-fails=$((fails + $(printf '%s\n' "$u9" | grep -c '^FAIL: ') + $(printf '%s\n' "$u9" | grep -q '^PASS: ' || echo 1; true)))
+fails=$((fails + $(printf '%s\n' "$u9" | grep -c '^FAIL: ')))
+case "$u9" in *'PASS: '*) ;; *) fails=$((fails + 1)) ;; esac
 ND9="$P9/nd-edit.sh"; sed 's/^PATH_TOKEN_RE = re.compile(r"/PATH_TOKEN_RE = re.compile(r"x/' "$HERE/next-dispatchable.sh" > "$ND9"
 has "9722 T3 parity control: a one-sided edit to the next-dispatchable copy turns the parity row RED" "$(ND9="$ND9" python3 -I "$P9/units.py" "$HERE" "$FX9" "$P9/repo" 2>&1 | grep 'parity: PATH_TOKEN_RE')" "FAIL: "
 sed 's/^def files_in(/def files_inx(/' "$HERE/next-dispatchable.sh" > "$ND9"
@@ -3317,8 +3318,8 @@ has "9722 R1: the 9662 shape gives NO-BRIEF LAST-STEP with #5019's text" "$o9" "
 has "9722 R1: the reason quotes #5019's remainder" "$o9" "the chief's after merge"
 [ "$rc9" = 1 ] && pass "9722 R1/R10: the only worker withheld exits 1" || fail "9722 R1/R10: rc $rc9"
 has "9722 R10: an all-withheld run says no worker left to brief" "$o9" "no worker left to brief"
-left9="$(find "$P9/r1/b" -mindepth 1 -maxdepth 1 ! -name specs)"
-[ -z "$left9" ] && [ ! -e "$P9/r1/w.json.out" ] && pass "9722 R1/R10: no brief, launcher or .out row is written" || fail "9722 R1/R10: the bucket holds $(ls "$P9/r1/b")"
+left9="$(ls -A "$P9/r1/b")"
+[ "$left9" = specs ] && [ ! -e "$P9/r1/w.json.out" ] && pass "9722 R1/R10: no brief, launcher or .out row is written" || fail "9722 R1/R10: the bucket holds $(ls "$P9/r1/b")"
 [ "$(printf '%s\n' "$o9" | grep -c 'NO-BRIEF .*9662 ')" = 1 ] && [ "$(printf '%s\n' "$o9" | grep -c '9662')" = 1 ] && pass "9722 I2: the withheld key prints exactly one line" || fail "9722 I2: $(printf '%s\n' "$o9" | grep -c 9662) lines"
 g9 r1p "$(w9 N7002 9623 "$CFG")"
 has "9722 R1p: a pathless LAST-STEP reason ends with the proof-leg note" "$o9" '(a "kind": "proof" worker runs it)'
