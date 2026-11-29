@@ -3313,7 +3313,7 @@ _restart_end_red() {
     else
         block_alert "$why"
     fi
-    audit "REFUSED reason=gate-not-green phase=merge-restart-wait rule=required-check-failed polls=$RESTART_POLLS_RUN checks=$RP_NAMES repo=$nwo pr=#$pr_num sha=$sha"
+    audit "REFUSED reason=gate-not-green phase=merge-restart-wait rule=required-check-failed polls=$RESTART_POLLS_RUN checks=$RP_RED_NAMES repo=$nwo pr=#$pr_num sha=$sha"
     exit 14
 }
 

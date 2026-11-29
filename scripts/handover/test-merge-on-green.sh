@@ -596,6 +596,9 @@ case "$verb" in
                     else
                         printf '%s|%s' "${STUB_PRIVATE-true}" "${STUB_DEFAULT_BRANCH-main}"
                     fi
+                elif [ "${n:-1}" -ge 3 ] && [ "${STUB_REPO_RESTART_FAIL:-0}" = "2" ]; then
+                    printf '%s|%s' "${STUB_PRIVATE-true}" "${STUB_DEFAULT_BRANCH-main}"
+                    exit 1
                 elif [ "${n:-1}" -ge 3 ] && [ "${STUB_REPO_RESTART_FAIL:-0}" = "1" ]; then
                     echo "gh: restart repo query failed" >&2; exit 1
                 elif [ "${n:-1}" -ge 3 ] && [ -n "${STUB_PRIVATE_RESTART+x}" ]; then

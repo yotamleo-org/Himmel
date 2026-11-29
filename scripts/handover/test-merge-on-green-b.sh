@@ -916,6 +916,10 @@ STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_REPO_REST
 assert_gh_count 1 '^pr merge ' "11523-restart-repo-unreadable: one merge call"
 assert_restart_row repo-changed "11523-restart-repo-unreadable"
 
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_REPO_RESTART_FAIL=2 restart_run 12 "11523-restart-repo-fails-with-output: a failed repo read that still prints matching metadata never gets a second merge call"
+assert_gh_count 1 '^pr merge ' "11523-restart-repo-fails-with-output: one merge call"
+assert_restart_row repo-changed "11523-restart-repo-fails-with-output"
+
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_REQ_CHECKS_RED=1 restart_run 14 "11523-restart-settles-red: a restart that settles red alerts once and exits 14"
 assert_gh_count 1 '^pr merge ' "11523-restart-settles-red: one merge call"
 assert_alerts 1 "11523-restart-settles-red: one DM"
@@ -932,6 +936,8 @@ assert_restart_row red "11523-restart-red-from-worktree"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_MIXED=1 restart_run 14 "11523-restart-red-and-pending: a red beside a pending check ends the wait at once"
 assert_alerts 1 "11523-restart-red-and-pending: one DM"
 assert_gh_count 1 '^pr checks ' "11523-restart-red-and-pending: one probe read"
+if grep -q 'FAILED after restarting at the merge call: pr-title-lint' "$LAST_ALERT_LOG"; then pass; else fail "11523-restart-red-and-pending: the DM names the failed check and not the pending one ($(cat "$LAST_ALERT_LOG" 2>/dev/null))"; fi
+assert_audit_has "11523-restart-red-and-pending: the audit line names the failed check" "rule=required-check-failed polls=0 checks=pr-title-lint"
 assert_restart_row red "11523-restart-red-and-pending"
 
 MBA_LIB_SRC="$restart_root/lib-fails.sh" STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_REQ_CHECKS_RED=1 \
