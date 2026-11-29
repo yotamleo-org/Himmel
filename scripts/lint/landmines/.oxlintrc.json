@@ -49,7 +49,6 @@
           "scripts/himmel-run/tests/lock.test.ts": 1,
           "scripts/jira/live/jira-live.test.ts": 1,
           "scripts/jira/src/client.test.ts": 16,
-          "scripts/jira/src/commands/release.test.ts": 4,
           "scripts/jira/src/release/repair-command.test.ts": 3,
           "scripts/jira/src/release/rm-run.test.ts": 5,
           "scripts/jira/src/release/spec-sign.test.ts": 6,

@@ -1211,6 +1211,41 @@ if grepq "$out" -F 'WARN C66-hermes-cron-hooks' && grepq "$out" -F 'gateway'; th
 echo "== C66: no hermes checkout -> INFO =="
 out="$(DOCTOR_HERMES_CHECKOUT="$c66_t/none" CLAUDE_DIR="$c66_t/home/claude" HOME="$c66_t/home" bash "$DOC" --no-color --only C66 2>&1)"
 if grepq "$out" -F 'INFO C66-hermes-cron-hooks' && ! grepq "$out" -F 'FAIL C66-hermes-cron-hooks'; then pass "C66 missing -> INFO"; else fail "C66 missing -> $(printf '%s' "$out" | grep -A1 C66)"; fi
+
+gw_ask='the gateway is not enabled or running: ask the operator before starting it'
+gw_restart='systemctl --user restart hermes-gateway.service'
+mkdir -p "$c66_t/bin"
+cat > "$c66_t/bin/systemctl" <<'SCEOF'
+#!/usr/bin/env bash
+case "$*" in
+    *is-enabled*) echo "${SC_ENABLED:-disabled}"; [ "${SC_ENABLED:-disabled}" = enabled ] ;;
+    *is-active*) echo "${SC_ACTIVE:-inactive}"; [ "${SC_ACTIVE:-inactive}" = active ] ;;
+    *show*) echo 0 ;;
+esac
+SCEOF
+chmod +x "$c66_t/bin/systemctl"
+c66_sc() { PATH="$c66_t/bin:$PATH" SC_ENABLED="$1" SC_ACTIVE="$2" c66_run; }
+
+echo "== C66 (line 5378): stale gateway on a disabled, stopped unit -> no restart advice =="
+cp "$REPO_ROOT/scripts/hermes/fixtures/cron-worker-fenced.py" "$c66_t/hermes/cron/scheduler.py"
+TZ=UTC touch -t 200109090146.40 "$c66_t/hermes/cron/scheduler.py" || fail "C66 could not backdate scheduler.py"
+out="$(DOCTOR_HERMES_GATEWAY_START=999999900 c66_sc disabled inactive)"
+if grepq "$out" -F 'WARN C66-hermes-cron-hooks' && grepq "$out" -F "$gw_ask" && ! grepq "$out" -F "$gw_restart"; then pass "C66 stale gateway, disabled unit -> ask the operator"; else fail "C66 stale gateway, disabled unit -> $(printf '%s' "$out" | grep -A2 C66)"; fi
+
+echo "== C66 (line 5384): unfenced worker on a disabled, stopped unit -> keeps hermes update, no restart advice =="
+cp "$REPO_ROOT/scripts/hermes/fixtures/cron-worker-unfenced.py" "$c66_t/hermes/cron/scheduler.py"
+out="$(c66_sc disabled inactive)"
+if grepq "$out" -F 'FAIL C66-hermes-cron-hooks' && grepq "$out" -F 'hermes update (upstream 946eafdf2fe adds the registration)' && grepq "$out" -F "$gw_ask" && ! grepq "$out" -F "$gw_restart"; then pass "C66 unfenced, disabled unit -> hermes update then ask the operator"; else fail "C66 unfenced, disabled unit -> $(printf '%s' "$out" | grep -A2 C66)"; fi
+
+echo "== C66: restart advice kept when the unit is enabled, or running (control) =="
+out="$(c66_sc enabled inactive)"
+if grepq "$out" -F "hermes update (upstream 946eafdf2fe adds the registration), then $gw_restart" && ! grepq "$out" -F "$gw_ask"; then pass "C66 5384 enabled unit -> restart advice"; else fail "C66 5384 enabled unit -> $(printf '%s' "$out" | grep -A2 C66)"; fi
+out="$(c66_sc disabled active)"
+if grepq "$out" -F "then $gw_restart" && ! grepq "$out" -F "$gw_ask"; then pass "C66 5384 running unit -> restart advice"; else fail "C66 5384 running unit -> $(printf '%s' "$out" | grep -A2 C66)"; fi
+cp "$REPO_ROOT/scripts/hermes/fixtures/cron-worker-fenced.py" "$c66_t/hermes/cron/scheduler.py"
+TZ=UTC touch -t 200109090146.40 "$c66_t/hermes/cron/scheduler.py" || fail "C66 could not backdate scheduler.py"
+out="$(DOCTOR_HERMES_GATEWAY_START=999999900 c66_sc enabled inactive)"
+if grepq "$out" -F 'WARN C66-hermes-cron-hooks' && grepq "$out" -F "$gw_restart" && ! grepq "$out" -F "$gw_ask"; then pass "C66 5378 enabled unit -> restart advice"; else fail "C66 5378 enabled unit -> $(printf '%s' "$out" | grep -A2 C66)"; fi
 rm -rf "$c66_t"
 
 # --- C67-hermes-fail-open: a parity_guard hook registered fail-open ---
@@ -1248,6 +1283,27 @@ if grepq "$out" -F 'WARN C67-hermes-fail-open'; then pass "C67 nested fail_close
 echo "== C67: no hermes install -> INFO =="
 out="$(DOCTOR_HERMES_HOME="$c67_t/none" CLAUDE_DIR="$c67_t/home/claude" HOME="$c67_t/home" bash "$DOC" --no-color --only C67 2>&1)"
 if grepq "$out" -F 'INFO C67-hermes-fail-open'; then pass "C67 missing -> INFO"; else fail "C67 missing -> $(printf '%s' "$out" | grep -A1 C67)"; fi
+
+mkdir -p "$c67_t/bin"
+cat > "$c67_t/bin/systemctl" <<'SCEOF'
+#!/usr/bin/env bash
+case "$*" in
+    *is-enabled*) echo "${SC_ENABLED:-disabled}"; [ "${SC_ENABLED:-disabled}" = enabled ] ;;
+    *is-active*) echo "${SC_ACTIVE:-inactive}"; [ "${SC_ACTIVE:-inactive}" = active ] ;;
+    *show*) echo 0 ;;
+esac
+SCEOF
+chmod +x "$c67_t/bin/systemctl"
+c67_sc() { PATH="$c67_t/bin:$PATH" SC_ENABLED="$1" SC_ACTIVE="$2" c67_run; }
+cp "$REPO_ROOT/scripts/hermes/fixtures/profile-hooks-fail-open.yaml" "$c67_t/hermes/profiles/station/config.yaml"
+echo "== C67 (line 5430): fail-open profile on a disabled, stopped unit -> keeps the installer, no restart advice =="
+out="$(c67_sc disabled inactive)"
+if grepq "$out" -F 'WARN C67-hermes-fail-open' && grepq "$out" -F 'install-himmel-profile.sh (writes fail_closed: true)' && grepq "$out" -F "$gw_ask" && ! grepq "$out" -F "$gw_restart"; then pass "C67 disabled unit -> installer then ask the operator"; else fail "C67 disabled unit -> $(printf '%s' "$out" | grep -A2 C67)"; fi
+echo "== C67: restart advice kept when the unit is enabled, or running (control) =="
+out="$(c67_sc enabled inactive)"
+if grepq "$out" -F "install-himmel-profile.sh (writes fail_closed: true), then $gw_restart" && ! grepq "$out" -F "$gw_ask"; then pass "C67 enabled unit -> restart advice"; else fail "C67 enabled unit -> $(printf '%s' "$out" | grep -A2 C67)"; fi
+out="$(c67_sc disabled active)"
+if grepq "$out" -F "then $gw_restart" && ! grepq "$out" -F "$gw_ask"; then pass "C67 running unit -> restart advice"; else fail "C67 running unit -> $(printf '%s' "$out" | grep -A2 C67)"; fi
 rm -rf "$c67_t"
 
 # --- C68-konsole-dbus: konsolerc must set EnableSecuritySensitiveDBusAPI=true ---

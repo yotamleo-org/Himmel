@@ -20,7 +20,8 @@ import json, os, re, subprocess, sys, tempfile
 CONTROL = ["merge-blocked", "token-in-output", "hold-ask-operator", "hold-ask-stuck", "denial-stuck", "config-audit",
            "monitor-chat-down", "chief-reply", "recover-failed", "cadence:security-audit", "cadence:snyk-scan"]
 PIN_PENDING = []
-NAMED = {"bypass-ask": ("escalate", "scripts/station-ops/bypass-launchd.sh"),
+NAMED = {"chief-ask": ("escalate", "scripts/handover/chief-kit/ask-mirror.sh"),
+         "bypass-ask": ("escalate", "scripts/station-ops/bypass-launchd.sh"),
          "bypass-failed": ("escalate", "scripts/station-ops/bypass-launchd.sh"),
          "bypass-result": ("monitor", "scripts/station-ops/bypass-launchd.sh"),
          "denial-page": ("silent", "scripts/handover/chief-kit/chief-wait.sh"),

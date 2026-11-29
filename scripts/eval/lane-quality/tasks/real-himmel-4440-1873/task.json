@@ -6,6 +6,7 @@
   "base_sha": "9ff3e0b86f7d032595d73b27a47b2bffecadd5df",
   "set": "capability",
   "source": "proof-first",
+  "class": "ordinary",
   "why_hard": "1 code file(s), 32 changed lines; the hidden scripts/himmelctl/test/test-wizard-state.sh must go from failing at the base to passing, checked by 0 named check(s)",
   "tests": [
     "scripts/himmelctl/test/test-wizard-state.sh"
