@@ -1595,7 +1595,7 @@ _r4359 "echo \$HOME=1 > ~/x (no assignment) allows" allow "echo \$HOME=1 > ~/x"
 _r4359 "no assignment: ls > ~/x allows" allow "ls > ~/x"
 
 _j11798() { jq -cn --arg c "$1" --arg d "$2" '{tool_name:"Bash",tool_input:{command:$c,cwd:$d}}'; }
-check_both "11798 r2 bash -c 'TIMEFORMAT=%R time sleep 0' from primary allows (one clause, only safe bytes)" allow \
+check_both "11798 ctl bash -c 'TIMEFORMAT=%R time sleep 0' from primary keeps the base value check (a relative assignment value resolves into the primary)" block \
     "$(_j11798 "bash -c 'TIMEFORMAT=%R time sleep 0'" "$FIX/primary")"
 check_both "11798 r3 bash -c 'source <primary>/git-x.sh' from primary allows (one clause, only safe bytes)" allow \
     "$(_j11798 "bash -c 'source $FIX/primary/scripts/lib/git-x.sh'" "$FIX/primary")"
@@ -1621,9 +1621,9 @@ check_both "11798 ctl bash -c 'FOO=1 cp a primary/b' denies" block \
     "$(_j11798 "bash -c 'FOO=1 cp a $FIX/primary/b'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'time cp a primary/b' denies" block \
     "$(_j11798 "bash -c 'time cp a $FIX/primary/b'" "$FIX/wt")"
-check_both "11798 r2 bash -c 'FOO+=x test -e <primary>/git-b' from primary allows (a += prefix is an assignment)" allow \
+check_both "11798 ctl bash -c 'FOO+=x test -e <primary>/git-b' from primary keeps the base value check" block \
     "$(_j11798 "bash -c 'FOO+=x test -e $FIX/primary/git-b'" "$FIX/primary")"
-check_both "11798 r2 bash -c 'TIMEFORMAT+=%R time sleep 0' from primary allows (a += prefix, one clause, only safe bytes)" allow \
+check_both "11798 ctl bash -c 'TIMEFORMAT+=%R time sleep 0' from primary keeps the base value check" block \
     "$(_j11798 "bash -c 'TIMEFORMAT+=%R time sleep 0'" "$FIX/primary")"
 check_both "11798 ctl bash -c 'TIMEFORMAT=\"%R wall\"; ...' keeps the base every-token check (a quote in the body skips no token)" block \
     "$(_j11798 'bash -c '\''TIMEFORMAT="%R wall"; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
@@ -1641,6 +1641,12 @@ check_both "11798 ctl eval export GIT_WORK_TREE=<primary> GIT_DIR=<primary>/.git
     "$(_j11798 "eval export GIT_WORK_TREE=$FIX/primary GIT_DIR=$FIX/primary/.git; git reset --hard" "$FIX/wt")"
 check_both "11798 ctl eval export TMPDIR=<primary>/scripts/git-t; mktemp from a worktree denies" block \
     "$(_j11798 "eval export TMPDIR=$FIX/primary/scripts/git-t; mktemp" "$FIX/wt")"
+check_both "11798 ctl eval GIT_WORK_TREE=primary from the primary's parent (a relative assignment value is still checked) denies" block \
+    "$(_j11798 "eval GIT_WORK_TREE=primary" "$FIX")"
+check_both "11798 ctl eval time GIT_WORK_TREE=primary from the primary's parent denies" block \
+    "$(_j11798 "eval time GIT_WORK_TREE=primary" "$FIX")"
+check_both "11798 ctl eval GIT_WORK_TREE=primary; export GIT_WORK_TREE; git --git-dir=<worktree> checkout -f from the primary's parent denies" block \
+    "$(_j11798 "eval GIT_WORK_TREE=primary; export GIT_WORK_TREE; git --git-dir=$FIX/primary/.git/worktrees/wt checkout -f" "$FIX")"
 check_both "11798 ctl bash -c 'touch \\;x' from primary (a backslash joins the separator to the word) denies" block \
     "$(_j11798 "bash -c 'touch \\;x'" "$FIX/primary")"
 check_both "11798 ctl eval 'touch \\;x' from primary (a backslash joins the separator to the word) denies" block \

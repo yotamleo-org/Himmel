@@ -4980,10 +4980,6 @@ _bwimc_check_interp_body() {
                     [ "$_bwimc_ib_new" = 1 ] && _bwimc_ib_ro=1 ;;
             esac
         fi
-        _bwimc_asg_re='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*\+?=[^[:space:]]*[[:space:]]*)+$'
-        if [ "$_bwimc_ib_new" = 1 ] && [ "$_bwimc_ib_ro" = 0 ] && [[ $_bwimc_ibody_clause_sp =~ $_bwimc_asg_re ]]; then
-            _bwimc_ib_ro=1
-        fi
         if [ "$_bwimc_ib_new" = 1 ] && [ "$_bwimc_ecwd_unres" = 0 ] && [ "$_bwimc_ib_ro" = 0 ] && [ "$_bwimc_ib_cw" -lt "$_bwimc_ibc_n" ]; then
             case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
                 */*|.|..|-*|''|*[\{\}\*\?\[~\$\`\'\"\\]*) ;;
@@ -5024,14 +5020,7 @@ _bwimc_check_interp_body() {
                     case "$t" in
                         [A-Za-z_]*=?*)
                             _bwimc_ib_v=${t#*=}
-                            _bwimc_ib_chk=0
-                            case "$_bwimc_ib_v" in
-                                */*|.*) _bwimc_ib_chk=1 ;;
-                            esac
-                            if [ "$_bwimc_ib_ro" = 0 ] && [ "$_bwimc_ib_cw" -lt "$_bwimc_ibc_n" ]; then _bwimc_ib_chk=1; fi
-                            if [ "$_bwimc_ib_chk" = 1 ]; then
-                                _bwimc_cd_guard "$_bwimc_ib_v"; _bwimc_check_target "$_bwimc_ib_v" "$_bwimc_ecwd"
-                            fi
+                            _bwimc_cd_guard "$_bwimc_ib_v"; _bwimc_check_target "$_bwimc_ib_v" "$_bwimc_ecwd"
                             ;;
                     esac
                 fi
