@@ -179,6 +179,12 @@ repos:
         files: (package\.json|package-lock\.json|npm-shrinkwrap\.json|bun\.lock|yarn\.lock|pnpm-lock\.yaml|\.(ts|tsx|js|jsx|mjs|cjs|mts|cts))$
         pass_filenames: false
 
+      - id: skillspector-source
+        name: SkillSpector installs only from the NVIDIA GitHub source, never the PyPI name (malicious clone)
+        entry: bash scripts/lint/check-skillspector-source.sh
+        language: system
+        pass_filenames: false
+
       - id: operator-voice
         name: no time estimate in an operator-bound template or message source
         entry: bash scripts/lint/check-operator-voice.sh
