@@ -12,7 +12,7 @@ import time
 import unittest
 from unittest import mock
 
-KP = "HIMMEL"
+KP = "ACME"
 
 os.environ['HIMMEL_CORE_CHECK_BATCH'] = 'off'
 HERE = Path(__file__).resolve().parent

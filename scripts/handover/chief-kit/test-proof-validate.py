@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-KP = 'HIMMEL'
+KP = 'ACME'
 
 HERE = Path(__file__).resolve().parent
 HANG_GUARD_SECS = 60

@@ -49,7 +49,7 @@ class LoopbackFlow(unittest.TestCase):
 
             def do_GET(self):
                 owner.requests.append(dict(method='GET', path=self.path))
-                if self.path == '/rest/api/3/project/HIMMEL/versions':
+                if self.path == '/rest/api/3/project/ACME/versions':
                     body = [{'id': '1', 'name': 'v1', 'released': False, 'description': 'frozen: 2026-11-16\nfrozen-keys: ACME-1'}]
                 elif self.path == '/rest/api/3/issue/ACME-9848/transitions':
                     body = {'transitions': [{'id': i, 'name': n, 'to': {'name': n}} for i, n in owner.TRANSITIONS.get(owner.status, [])]}
