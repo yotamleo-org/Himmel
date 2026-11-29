@@ -1,0 +1,305 @@
+#!/usr/bin/env bash
+# bash 3.2-safe.
+set -uo pipefail
+
+HOOKS="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HOOKS/../.." && pwd)"
+HOOK="$HOOKS/stop-chief-telegram-reply.sh"
+
+command -v jq >/dev/null 2>&1 || { echo "SKIP: no jq on PATH"; exit 0; }
+
+pass=0; fail=0
+ok()   { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
+bad()  { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
+
+TMP="$(mktemp -d -t stop-chief-telegram-reply-test.XXXXXX)" || { echo "setup: mktemp -d failed" >&2; exit 1; }
+trap 'rm -rf "$TMP"' EXIT
+OUTDIR="$TMP/tasks"
+mkdir -p "$OUTDIR"
+P="$TMP/payload.json"
+
+AQ_LINE2='- 08:30 from=__chat__ (operator upd 240464007): operator is BACK at keyboard. Send any owed asks/sudo codes now and a short status (16AP readiness answer, 5431 conflict, 5470 review, N6412).'
+BRIDGE_LINE='- 08:30 [telegram from=1001 chat=1001] status?'
+SCRIPT_LINE='- 07:00Z [steering-cull] 2 steering notes culled'
+REPLY_CMD="bun \"$REPO/scripts/telegram/chief-route.ts\" reply --kind chief-reply operator \"status\""
+
+add() { printf '%s\n' "$1" >> "$T"; }
+notif_text() {
+    printf '<task-notification>\n<task-id>b%s</task-id>\n<tool-use-id>toolu_%s</tool-use-id>\n<output-file>%s</output-file>\n<status>completed</status>\n<summary>Background command "chief-wait" completed (exit code 0)</summary>\n</task-notification>' "$2" "$2" "$1"
+}
+u_notif() {
+    add "$(jq -cn --arg t "$(notif_text "$1" "${2:-1}")" \
+        '{type:"user",message:{role:"user",content:$t},origin:{kind:"task-notification"},promptSource:"system",turnOrigin:"task_notification"}')"
+}
+blob_notif() {
+    add "$(jq -cn --arg t "$(notif_text "$1" "${2:-1}")" \
+        '{type:"api-request-blob",hash:"h1",message:{role:"user",content:[{type:"text",text:$t}]}}')"
+}
+queued_notif() {
+    add "$(jq -cn --arg t "$(notif_text "$1" "${2:-1}")" \
+        '{type:"attachment",attachment:{type:"queued_command",prompt:$t,commandMode:"task-notification",origin:{kind:"task-notification"}}}')"
+}
+u_prompt() { add "$(jq -cn --arg t "$1" '{type:"user",message:{role:"user",content:$t},promptSource:"user"}')"; }
+u_result() {
+    add "$(jq -cn --arg t "$1" \
+        '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:"toolu_r",content:$t}]},sourceToolAssistantUUID:"a1"}')"
+}
+a_bash() {
+    add "$(jq -cn --arg c "$1" \
+        '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",id:"toolu_b",name:"Bash",input:{command:$c,description:"d"}}]}}')"
+}
+a_text() { add "$(jq -cn --arg t "$1" '{type:"assistant",message:{role:"assistant",content:[{type:"text",text:$t}]}}')"; }
+blob_bash() {
+    add "$(jq -cn --arg c "$1" \
+        '{type:"api-request-blob",hash:"h2",message:{role:"assistant",content:[{type:"tool_use",id:"toolu_x",name:"Bash",input:{command:$c}}]}}')"
+}
+att_hook() { add '{"type":"attachment","attachment":{"type":"hook_success","hookName":"PostToolUse:Bash","content":""}}'; }
+summary()  { add '{"type":"system","subtype":"stop_hook_summary","hookCount":3,"hookInfos":[],"hookErrors":[],"preventedContinuation":false,"stopReason":"","hasOutput":false,"level":"suggestion"}'; }
+after_stop() {
+    add '{"type":"system","subtype":"turn_duration","isMeta":false,"durationMs":1000,"messageCount":4}'
+    add '{"type":"queue-operation","operation":"dequeue"}'
+}
+meta_skill() {
+    add "$(jq -cn --arg t "$1" \
+        '{type:"user",isMeta:true,sourceToolUseID:"toolu_s",message:{role:"user",content:[{type:"text",text:("Base directory for this skill: /x\n\n" + $t)}]}}')"
+}
+meta_peer() {
+    add "$(jq -cn --arg t "$1" '{type:"user",isMeta:true,origin:{kind:"peer"},turnOrigin:"peer",message:{role:"user",content:$t}}')"
+}
+
+ofile() {
+    local f="$OUTDIR/$1.output"; shift
+    printf '%s\n' "$@" > "$f"
+    printf '%s' "$f"
+}
+new_t() { T="$TMP/$1.jsonl"; : > "$T"; }
+
+mkpayload() {
+    jq -cn --arg tp "$1" --argjson sa "${2:-false}" --arg lm "${3:-The status is written above.}" \
+        '{session_id:"s-10258",transcript_path:$tp,cwd:"/x",permission_mode:"default",hook_event_name:"Stop",stop_hook_active:$sa,last_assistant_message:$lm}' > "$P"
+}
+run_hook() {
+    OUT="$(env -u HIMMEL_CONSOLE_LEG "$@" bash "$HOOK" < "$P" 2>"$TMP/err")"
+    RC=$?
+}
+expect_block() {
+    if [ ! -f "$HOOK" ]; then bad "$1 (hook missing)"; return; fi
+    if [ "$RC" -ne 0 ]; then bad "$1 (rc=$RC)"; return; fi
+    if [ "$(printf '%s\n' "$OUT" | grep -c '')" = 1 ] \
+        && printf '%s' "$OUT" | jq -e '(keys == ["decision","reason"]) and .decision == "block" and (.reason | type) == "string"' >/dev/null 2>&1; then
+        ok "$1"
+    else
+        bad "$1 (stdout: $(printf '%s' "$OUT" | head -c 200))"
+    fi
+}
+expect_none() {
+    if [ ! -f "$HOOK" ]; then bad "$1 (hook missing)"; return; fi
+    if [ "$RC" -ne 0 ]; then bad "$1 (rc=$RC)"; return; fi
+    if [ -z "$OUT" ]; then ok "$1"; else bad "$1 (stdout: $(printf '%s' "$OUT" | head -c 200))"; fi
+}
+
+r1_head() {
+    a_text "Previous turn done."
+    summary
+    after_stop
+    u_notif "$1" 7
+    blob_notif "$1" 7
+}
+r1_body() {
+    a_bash "grep -E \"^WAKE|absorbed\" $1"
+    att_hook
+    u_result "WAKE telegram"
+    a_bash "tail -4 /home/op/.claude/handover/bridge/consoles/AQ-chief.md"
+    att_hook
+    u_result "$(printf '%s\n%s' "$SCRIPT_LINE" "$AQ_LINE2")"
+    a_bash "gh pr view 5431 --json state"
+    u_result '{"state":"OPEN"}'
+    a_bash "bash scripts/handover/chief-kit/chief-wait.sh /home/op/inbox.md --doc /x/AQ-chief.md --token t"
+    u_result "Command running in background with ID: b8"
+}
+r1_tail() { a_text "Status: 5431 conflict open, 5470 in review, N6412 running."; }
+build_r1() {
+    local of
+    of="$(ofile "$1" "WAKE telegram" "$AQ_LINE2")"
+    new_t "$1"
+    r1_head "$of"
+    r1_body "$of"
+}
+
+echo "== stop-chief-telegram-reply =="
+
+build_r1 r1; r1_tail; mkpayload "$T"; run_hook
+expect_block "R1 the 11-16 turn with no routed reply blocks"
+R1_T="$T"
+
+build_r1 r1b; blob_bash "$REPLY_CMD"; r1_tail; mkpayload "$T"; run_hook
+expect_block "R1b a blob-only chief-route reply does not count"
+
+build_r1 r2; a_bash "$REPLY_CMD"; u_result "sent msg=9001"; r1_tail; mkpayload "$T"; run_hook
+expect_none "R2 a chief-route reply after the wake lets the stop through"
+
+mkpayload "$R1_T" true; run_hook
+expect_none "R3 stop_hook_active true lets the stop through"
+mkpayload "$R1_T"; run_hook HIMMEL_CONSOLE_LEG=1
+expect_none "R3 HIMMEL_CONSOLE_LEG=1 (a worker) lets the stop through"
+mkpayload "$R1_T" false "Status below.
+1. Needs you: approve 5431"; run_hook
+expect_none "R3 a reply holding Needs you: lets the stop through"
+
+of="$(ofile r4 "WAKE telegram" "$BRIDGE_LINE")"
+new_t r4; a_text "Previous."; summary; after_stop
+u_prompt "carry on"; a_bash "$REPLY_CMD"; u_result "sent"; queued_notif "$of" 4; r1_tail
+mkpayload "$T"; run_hook
+expect_block "R4 a reply before the wake does not count"
+
+of="$(ofile r5 "WAKE telegram" "$SCRIPT_LINE")"
+new_t r5; u_notif "$of" 5
+a_bash "tail -4 /home/op/inbox.md"; u_result "$(printf '%s\n%s' "- 06:10 [telegram from=1001 chat=1001] old question" "$SCRIPT_LINE")"
+r1_tail; mkpayload "$T"; run_hook
+expect_none "R5 a script-only wake and an inbox tail do not block"
+
+row_form() {
+    local of
+    of="$(ofile "$1" "WAKE telegram" "$2")"
+    new_t "$1"; u_notif "$of" 6; a_bash "git status"; u_result "clean"; r1_tail
+    mkpayload "$T"; run_hook
+}
+row_form r6a "$BRIDGE_LINE";                                                   expect_block "R6 bridge form [telegram from= chat=] blocks"
+row_form r6b "- 08:30 from=__chat__ (operator upd 1): status?";                expect_block "R6 relay form from=__chat__ blocks"
+row_form r6c "- 08:30 [voice satellite=assist_satellite.s1 UNVERIFIED-SPEAKER] status?"; expect_block "R6 voice form [voice satellite= blocks"
+of="$(ofile r6d "WAKE telegram" "$BRIDGE_LINE")"
+new_t r6d; u_notif "$of" 6; a_bash "bun \"$REPO/scripts/telegram/chief-route.ts\" send-file 1001 /x/report.html"; u_result "sent"; r1_tail
+mkpayload "$T"; run_hook
+expect_none "R6 chief-route send-file after the wake counts as a reply"
+
+of="$(ofile r7 "WAKE telegram" "$BRIDGE_LINE")"
+new_t r7; u_notif "$of" 7; r1_tail; mkpayload "$T"; run_hook
+expect_block "R7 an output-file wake with no Bash blocks"
+
+new_t r8; u_prompt "$(printf 'WAKE telegram\n%s' "$BRIDGE_LINE")"; r1_tail; mkpayload "$T"; run_hook
+expect_block "R8 a stream wake in the prompt text blocks"
+
+of="$(ofile r9a "WAKE telegram" "$BRIDGE_LINE")"
+of2="$(ofile r9b "WAKE tick" "workers=N1:FRESH")"
+new_t r9; u_notif "$of" 91; a_text "Seen."; u_notif "$of2" 92; a_text "Tick seen."
+mkpayload "$T"; run_hook
+expect_none "R9 a new turn with only a tick wake does not block"
+
+of="$(ofile r9c "WAKE telegram" "$BRIDGE_LINE")"
+new_t r9b; u_notif "$of" 93; a_text "Seen."; summary
+a_bash "git status"; u_result "clean"; a_text "Done."
+mkpayload "$T"; run_hook
+expect_none "R9b a wake before the last stop_hook_summary does not block"
+
+OUT="$(env -u HIMMEL_CONSOLE_LEG bash "$HOOK" < /dev/null 2>/dev/null)"; RC=$?
+expect_none "R10 empty stdin"
+printf 'not json' > "$P"; run_hook
+expect_none "R10 a payload that is not JSON"
+printf '{"session_id":"s","hook_event_name":"Stop","stop_hook_active":false}' > "$P"; run_hook
+expect_none "R10 no transcript_path"
+mkpayload "$TMP/no-such-transcript.jsonl"; run_hook
+expect_none "R10 a missing transcript"
+new_t r10junk; printf 'junk\n{not json\n42\n"str"\n' > "$T"; mkpayload "$T"; run_hook
+expect_none "R10 a transcript of junk lines"
+NOJQ="$TMP/nojq-bin"; mkdir -p "$NOJQ"
+for tool in bash env date tail head wc cat timeout grep tr dirname sleep; do
+    tp="$(command -v "$tool" 2>/dev/null)" && ln -s "$tp" "$NOJQ/$tool"
+done
+mkpayload "$R1_T"; run_hook PATH="$NOJQ"
+expect_none "R10 jq off PATH"
+real="$(ofile r10real "WAKE telegram" "$BRIDGE_LINE")"
+new_t r10real; u_notif "$real" 10; r1_tail; mkpayload "$T"; run_hook
+expect_block "R10 the symlink's target, named by its real path, blocks"
+if ln -s "$real" "$OUTDIR/r10link.output" && [ -L "$OUTDIR/r10link.output" ]; then
+    new_t r10link; u_notif "$OUTDIR/r10link.output" 10; r1_tail; mkpayload "$T"; run_hook
+    expect_none "R10 an output file that is a symlink is not read"
+else
+    bad "R10 setup: the symlink fixture could not be made"
+fi
+
+pad_line="$(jq -cn --arg t "$(printf '%04096d' 0)" '{type:"assistant",message:{role:"assistant",content:[{type:"text",text:$t}]}}')"
+pad() { yes "$pad_line" | head -n "$1" >> "$T"; }  # read-sink-ok: $1 is a line count and $T a fixture under the suite's own mktemp dir
+new_t r11a; pad 10240; T_SAVE="$T"
+build_r1 r11a_turn; cat "$T" >> "$T_SAVE"; T="$T_SAVE"; r1_tail  # read-sink-ok: $T is a fixture the suite wrote under its own mktemp dir
+mkpayload "$T"; SECONDS=0; run_hook; el=$SECONDS
+expect_block "R11 a 40 MiB transcript with the turn at its end blocks"
+if [ "$el" -le 3 ]; then ok "R11 the 40 MiB block came within 3 s (${el}s)"; else bad "R11 the 40 MiB block took ${el}s"; fi
+of="$(ofile r11b "WAKE telegram" "$BRIDGE_LINE")"
+new_t r11b; pad 2048; u_notif "$of" 11; pad 8192; r1_tail
+mkpayload "$T"; SECONDS=0; run_hook; el=$SECONDS
+expect_none "R11 a notification more than 8 MiB before the end is not seen (${el}s)"
+of="$(ofile r11c "WAKE telegram" "$BRIDGE_LINE")"
+new_t r11c; u_notif "$of" 12; r1_tail; mkpayload "$T"; run_hook
+expect_block "R11 a 2 KiB transcript keeps its first line"
+
+if command -v timeout >/dev/null 2>&1; then
+    SLOW="$TMP/slow-bin"; mkdir -p "$SLOW"
+    printf '#!/bin/sh\nexec sleep 30\n' > "$SLOW/jq"; chmod +x "$SLOW/jq"
+    mkpayload "$R1_T"; SECONDS=0; run_hook PATH="$SLOW:$PATH"; el=$SECONDS
+    expect_none "R11b a hanging jq gives no stdout"
+    if [ "$el" -lt 10 ]; then ok "R11b the hook returned inside 10 s (${el}s)"; else bad "R11b the hook took ${el}s with a hanging jq"; fi
+else
+    printf '  SKIP R11b: no timeout binary on PATH\n'
+fi
+
+secret="ghp_""ABCDEFGHIJKLMNOPQRST"
+of="$(ofile r12 "WAKE telegram" "- 08:30 [telegram from=1001 chat=1001] $secret SECRETWORD")"
+new_t r12; u_notif "$of" 13; r1_tail; mkpayload "$T"; run_hook
+expect_block "R12 a line holding a token still blocks"
+case "$OUT" in
+    *ghp_*|*SECRETWORD*) bad "R12 the reason quotes the operator line" ;;
+    *) ok "R12 the reason quotes nothing of the line" ;;
+esac
+
+of="$(ofile r14 "WAKE telegram" "$BRIDGE_LINE")"
+new_t r14; a_text "Previous."; summary; after_stop
+u_prompt "check the PRs"; a_bash "gh pr list"; u_result "6378 OPEN"; queued_notif "$of" 14; r1_tail
+mkpayload "$T"; run_hook
+expect_block "R14 a queued_command notification with an operator line blocks"
+
+of="$(ofile r15 "WAKE telegram" "$BRIDGE_LINE")"
+new_t r15; u_notif "$of" 15; a_bash "git status"; u_result "clean"; meta_skill "Run the checks."; r1_tail
+mkpayload "$T"; run_hook
+expect_block "R15 a Skill-body isMeta entry does not start the turn"
+
+of="$(ofile r15b1 "WAKE telegram" "$BRIDGE_LINE")"
+of2="$(ofile r15b2 "WAKE telegram" "- 09:10 [telegram from=1001 chat=1001] and the CI?")"
+new_t r15b; u_notif "$of" 151; a_bash "$REPLY_CMD"; u_result "sent"; a_text "Answered."
+meta_peer "LIVE from worker N1"; a_bash "git status"; u_result "clean"; queued_notif "$of2" 152; r1_tail
+mkpayload "$T"; run_hook
+expect_block "R15b an isMeta peer message starts the turn when no summary is in the window"
+
+of="$(ofile r16a "WAKE telegram" "$BRIDGE_LINE")"
+of2="$(ofile r16b "WAKE telegram" "- 09:10 [telegram from=1001 chat=1001] and the CI?")"
+new_t r16; u_notif "$of" 161; a_bash "$REPLY_CMD"; u_result "sent"; a_text "Answered."; summary; after_stop
+meta_peer "LIVE from worker N1"; queued_notif "$of2" 162; r1_tail
+mkpayload "$T"; run_hook
+expect_block "R16 a queued wake after a summary and a peer message blocks"
+
+SETTINGS="$REPO/.claude/settings.json"
+NAME="stop-chief-telegram-reply.sh"
+stop_n="$(jq --arg n "/$NAME" '[.hooks.Stop[]?.hooks[]?.command | select(contains($n))] | length' "$SETTINGS" 2>/dev/null)"
+all_n="$(jq --arg n "/$NAME" '[.hooks[][]?.hooks[]?.command | select(contains($n))] | length' "$SETTINGS" 2>/dev/null)"
+if [ "$stop_n" = 1 ] && [ "$all_n" = 1 ]; then ok "R13 settings.json wires the hook once, under Stop only"
+else bad "R13 settings.json wiring count Stop=$stop_n all=$all_n (want 1 and 1)"; fi
+sync_n="$(grep -E '^[[:space:]]*const SYNC_DECISION_HOOKS = ' "$HOOKS/stop-queue.test.mjs" | grep -o "'$NAME'" | grep -c '')"
+if [ "$sync_n" = 1 ]; then ok "R13 SYNC_DECISION_HOOKS names the hook once"; else bad "R13 SYNC_DECISION_HOOKS count $sync_n (want 1)"; fi
+end_n="$(sed -n '/^CLAUDE_END_ONLY=(/,/^)/p' "$REPO/scripts/codex/test-codex-hook-parity.sh" | grep -cE "^[[:space:]]*$NAME([[:space:]]|$)")"
+if [ "$end_n" = 1 ]; then ok "R13 CLAUDE_END_ONLY names the hook once"; else bad "R13 CLAUDE_END_ONLY count $end_n (want 1)"; fi
+grep -q "$NAME" "$HOOKS/wire-hook-bash.mjs"; order_rc=$?
+case "$order_rc" in
+    1) ok "R13 EXPECTED_SCRIPT_ORDER does not name the hook" ;;
+    0) bad "R13 EXPECTED_SCRIPT_ORDER names the hook" ;;
+    *) bad "R13 wire-hook-bash.mjs could not be read (grep rc=$order_rc)" ;;
+esac
+if node "$HOOKS/wire-hook-bash.mjs" --check "$SETTINGS" >"$TMP/wire.out" 2>&1; then ok "R13 wire-hook-bash.mjs --check passes"
+else bad "R13 wire-hook-bash.mjs --check: $(head -c 300 "$TMP/wire.out")"; fi
+mkdir -p "$TMP/home"
+if HOME="$TMP/home" node --test "$HOOKS/stop-queue.test.mjs" >"$TMP/sq.out" 2>&1; then ok "R13 stop-queue.test.mjs passes"
+else bad "R13 stop-queue.test.mjs fails: $(grep -m3 -E 'not ok|AssertionError' "$TMP/sq.out")"; fi
+if bash "$REPO/scripts/codex/test-codex-hook-parity.sh" >"$TMP/parity.out" 2>&1; then ok "R13 test-codex-hook-parity.sh passes"
+else bad "R13 test-codex-hook-parity.sh fails: $(grep -m3 FAIL "$TMP/parity.out")"; fi
+
+echo
+echo "stop-chief-telegram-reply: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
