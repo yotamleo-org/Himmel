@@ -3289,10 +3289,14 @@ echo "== C121: no run has recorded an effort yet -> OK that says so, never WARN 
 printf '%s\n' '{"kind":"score","model":"codex"}' > "$c121_t/old.jsonl"
 out="$(c121_run "$c121_t/ok.json" "$c121_t/old.jsonl")"
 if grepq "$out" -F 'OK   C121-reviewer-effort' && grepq "$out" -F 'last run recorded no effort' && ! grepq "$out" -E 'WARN C121'; then pass "C121 no recorded effort -> OK saying so"; else fail "C121 no recorded run -> $(printf '%s' "$out" | head -4)"; fi
-echo "== C121: the newest run recorded no effort, an older run did -> OK that says the last run recorded none =="
+echo "== C121: the newest run recorded no effort, an older run did -> WARN, the older run does not hide it =="
 printf '%s\n' '{"kind":"score","model":"codex","effort":"high"}' '{"kind":"score","model":"codex"}' > "$c121_t/newer-unpinned.jsonl"
 out="$(c121_run "$c121_t/ok.json" "$c121_t/newer-unpinned.jsonl")"
-if grepq "$out" -F 'OK   C121-reviewer-effort' && grepq "$out" -F 'last run recorded no effort' && ! grepq "$out" -F 'last run matches'; then pass "C121 newest run without effort is not hidden by an older matching run"; else fail "C121 newer unpinned -> $(printf '%s' "$out" | head -4)"; fi
+if grepq "$out" -F 'WARN C121-reviewer-effort' && grepq "$out" -F 'recorded none' && ! grepq "$out" -F 'last run matches'; then pass "C121 newest run without effort is not hidden by an older matching run"; else fail "C121 newer unpinned -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C121: a model that is not a string -> WARN naming the row =="
+printf '%s' '{"panel":[{"slug":"badmodel","model":true,"provider":"openai-codex","effort":"high"}]}' > "$c121_t/badmodel.json"
+out="$(c121_run "$c121_t/badmodel.json" "$c121_t/match.jsonl")"
+if grepq "$out" -F 'WARN C121-reviewer-effort' && grepq "$out" -F "'badmodel'" && ! grepq "$out" -E 'OK   C121'; then pass "C121 non-string model -> WARN"; else fail "C121 bad model -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C121: a dispatched row with no model -> WARN naming the row =="
 printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","effort":"high"},{"slug":"modelless","provider":"openai-codex","effort":"high"}]}' > "$c121_t/nomodel.json"
 out="$(c121_run "$c121_t/nomodel.json" "$c121_t/match.jsonl")"

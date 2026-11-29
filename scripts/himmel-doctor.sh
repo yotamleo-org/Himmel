@@ -6709,14 +6709,14 @@ check_c120_build_unsigned() {
 
 check_c121_reviewer_effort() {
     command -v jq >/dev/null 2>&1 || { emit INFO C121-reviewer-effort "jq not on PATH -- reviewer effort not checked"; return 0; }
-    local reg ledger common rows slug model effort last bad="" good=""
+    local reg ledger common rows slug model effort last seen bad="" good=""
     if [ -n "${HIMMEL_DOCTOR_CRITICS_JSON:-}" ]; then
         reg="$(cat "$HIMMEL_DOCTOR_CRITICS_JSON" 2>/dev/null)" || reg=""  # swallow-ok: an unreadable registry reads as no registry below
     else
         reg="$( . "$SELF_DIR/lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$REPO_ROOT/scripts/cr" 2>/dev/null )" || reg=""  # swallow-ok: falls back to the shipped file below
         [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/cr/critics.json" 2>/dev/null)" || reg=""  # swallow-ok: an unreadable registry reads as no registry below
     fi
-    rows="$(printf '%s' "$reg" | jq -r '.panel[]? | select(type == "object" and ((.drop // false) | not) and ((.provider // "") | test("^(github-app|claude|api$|subscription$)") | not)) | [(.slug // "-"), ((.model // "") | if . == "" then "-" else . end), (.effort // "-")] | @tsv' 2>/dev/null)" || rows=""
+    rows="$(printf '%s' "$reg" | jq -r '.panel[]? | select(type == "object" and ((.drop // false) | not) and ((.provider // "") | test("^(github-app|claude|api$|subscription$)") | not)) | [(.slug // "-"), (.model | if type == "string" and . != "" then . else "-" end), (.effort // "-")] | @tsv' 2>/dev/null)" || rows=""
     if [ -z "$rows" ]; then
         emit INFO C121-reviewer-effort "no dispatched reviewer row could be read from the registry -- reviewer effort not checked"
         return 0
@@ -6737,11 +6737,15 @@ check_c121_reviewer_effort() {
             *) bad="${bad:+$bad; }reviewer row '$slug' has no effort level in the registry (found '${effort/#-/nothing}')"; continue ;;
         esac
         last=""
+        seen=""
         if [ -n "$ledger" ] && [ -f "$ledger" ]; then
-            last="$(jq -Rr --arg s "$slug" 'fromjson? | select(type == "object" and .kind == "score" and .model == $s) | (.effort // "-")' "$ledger" 2>/dev/null | tail -n 1)" || last=""
+            seen="$(jq -Rr --arg s "$slug" 'fromjson? | select(type == "object" and .kind == "score" and .model == $s) | (.effort // "-")' "$ledger" 2>/dev/null)" || seen=""
+            last="$(printf '%s\n' "$seen" | tail -n 1)"
         fi
         if [ -z "$last" ]; then
             good="${good:+$good, }$slug $effort (no run has recorded an effort yet)"
+        elif [ "$last" = "-" ] && grep -q -v -e '^-$' -e '^$' <<< "$seen"; then
+            bad="${bad:+$bad; }reviewer row '$slug' says effort $effort but its last recorded run recorded none, though an earlier run did"
         elif [ "$last" = "-" ]; then
             good="${good:+$good, }$slug $effort (its last run recorded no effort)"
         elif [ "$last" != "$effort" ]; then
