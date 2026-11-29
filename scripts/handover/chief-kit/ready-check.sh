@@ -1484,9 +1484,9 @@ core_key() {
     esac
 }
 if [ "$ONLY7" -eq 0 ]; then
-    core_lib="$(cd "$SELF_DIR/../../lib" 2>/dev/null && pwd)"  # swallow-ok: no lib dir fails the item as unread just below
-    core_list="$(cd "$SELF_DIR/../.." 2>/dev/null && pwd)/ci/core-paths.txt"  # swallow-ok: an unresolved tree leaves a path that is not a file, which fails the item below
-    core_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty' 2>/dev/null) || core_title=""  # swallow-ok: an unreadable title fails the item just below
+    core_lib="$(cd "$SELF_DIR/../../lib" && pwd)"
+    core_list="$(cd "$SELF_DIR/../.." && pwd)/ci/core-paths.txt"
+    core_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty')
     core_out=""; core_rc=0; core_keys=""
     if [ -z "$core_title" ]; then
         core_out="FAIL unread (cannot read the PR title)"
@@ -1495,7 +1495,7 @@ if [ "$ONLY7" -eq 0 ]; then
     else
         core_keys=$(
             # shellcheck source=/dev/null
-            . "$core_lib/ticket-status.sh" 2>/dev/null  # swallow-ok: declare -F on the next line decides, rc 70 is unreadable
+            . "$core_lib/ticket-status.sh" || exit 70
             declare -F ticket_keys_from_title >/dev/null || exit 70
             ticket_keys_from_title "$core_title"
         ) || core_rc=$?
@@ -1507,7 +1507,7 @@ if [ "$ONLY7" -eq 0 ]; then
             core_out="FAIL unread (cannot read the title's keys with $core_lib/ticket-status.sh)"
         elif [ -z "${files_json:-}" ]; then
             core_out="FAIL unread (cannot read the PR's files)"
-        elif ! core_prev=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty' 2>/dev/null); then  # swallow-ok: a failed read fails the item as unread on the next line
+        elif ! core_prev=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty'); then
             core_out="FAIL unread (cannot read the PR's renamed files)"
         elif [ ! -f "$core_list" ]; then
             core_out="FAIL unread (no core list at $core_list)"
@@ -1516,7 +1516,7 @@ $core_prev"); then
             core_out="FAIL unread (a PR path holds a comma, which --paths cannot carry: $core_comma)"
         elif [ ! -f "$core_lib/jira-project.sh" ] || ! core_mirror=$(
             # shellcheck source=/dev/null
-            . "$core_lib/jira-project.sh" 2>/dev/null && jira_mirror_dir) || [ -z "$core_mirror" ]; then  # swallow-ok: an unloadable lib or empty answer fails the item as unread on the next line
+            . "$core_lib/jira-project.sh" && jira_mirror_dir) || [ -z "$core_mirror" ]; then
             core_out="FAIL unread (cannot resolve the Jira mirror with $core_lib/jira-project.sh)"
         else
             core_paths=$(printf '%s\n%s\n' "$files_json" "$core_prev" | awk 'NF { printf "%s%s", s, $0; s = "," }')
