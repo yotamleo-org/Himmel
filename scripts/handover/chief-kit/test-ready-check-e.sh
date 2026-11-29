@@ -112,6 +112,7 @@ GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 [PASS] 5. branch: Platforms tested (needed=1), Security reviewed (needed=1) — attested where needed
 [PASS] 6. every commit subject carries a ticket ID
 [PASS] 7. ticket coverage: every ask is done or deferred to an open ticket
+[PASS] 23. core: NOT-CORE
 [PASS] 9. no plugin files touched — version bump not applicable
 [PASS] 10. no workflow files touched — workflow_dispatch run not applicable
 [PASS] 11. the PR adds no files — added-but-unwired not applicable
@@ -418,11 +419,12 @@ check "17c contract yes needs no remainder: exit 0" "$R17_RC" "0"
 contains "17c: item 17 passes" "$R17_OUT" "[PASS] 17."
 RUN_FLAGS="--contract no --require-contract"
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='chore: no ticket key in this title' run)" || R17_RC=$?
-check "17d a title with no key is not a partial merge: exit 0" "$R17_RC" "0"
+check "17d a title with no key is not a partial merge: item 23 alone fails it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])"
 contains "17d: item 17 passes as not applicable" "$R17_OUT" "[PASS] 17."
 # the merge's key reader, not a grep of the title: a bare KEY-n without brackets is no key
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='feat(x): HIMMEL-100 thing without brackets' run)" || R17_RC=$?
-check "17e an unbracketed key is no key to the merge, so no remainder is read: exit 0" "$R17_RC" "0"
+check "17e an unbracketed key is no key to the merge, so no remainder is read: item 23 alone fails it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])"
+contains "17e: item 17 passes as not applicable" "$R17_OUT" "[PASS] 17."
 R17_HANDED='## Ticket coverage\n- ask one: done\n- ask two: deferred \xe2\x86\x92 HIMMEL-2\n'
 R17_RC=0; R17_OUT="$(STUB_BODY="$R17_HANDED" run)" || R17_RC=$?
 check "17j contract no with a wholly handed-off remainder: exit 1" "$R17_RC" "1"
