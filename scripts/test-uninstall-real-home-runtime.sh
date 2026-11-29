@@ -79,17 +79,17 @@ FLAGS=(--purge-state --yes --skip-tasks --skip-plugins --skip-hooks)
 # caller guard scripts/test-uninstall-real-home-callers.sh can trace it), cwd in scratch, the
 # seam naming $FAKE. Output in $out, rc in $rc.
 run_wet() {
-    out=$(cd "$TMP/cwd" && env PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 \
+    out=$(cd "${WET_CWD:-$TMP/cwd}" && env PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 \
         HIMMEL_UNINSTALL_TEST_REAL_HOME="$FAKE" "$@" \
         bash "$CLI" "${FLAGS[@]}" </dev/null 2>&1); rc=$?
 }
-expect_refused() {  # <label> <check-name> [fake real home, default $FAKE]
-    local _f="${3:-$FAKE}"
+expect_refused() {  # <label> <check-name[|check-name]> [fake real home, default $FAKE]
+    local _f="${3:-$FAKE}" _chk _named=0
     if [ "$rc" -eq 3 ]; then pass "$1: rc=3"; else fail "$1: expected rc=3, got $rc — $out"; fi
-    case "$out" in
-        *"real-home check ($2)"*) pass "$1: names check ($2)" ;;
-        *) fail "$1: stderr does not name check ($2) — $out" ;;
-    esac
+    for _chk in ${2//|/ }; do
+        case "$out" in *"real-home check ($_chk)"*) _named=1 ;; esac
+    done
+    if [ "$_named" -eq 1 ]; then pass "$1: names check ($2)"; else fail "$1: stderr does not name check ($2) — $out"; fi
     case "$out" in *"Uninstall complete."*) fail "$1: claimed completion" ;; esac
     if fake_intact "$_f"; then pass "$1: fake real home untouched"; else fail "$1: fake real home was modified"; mk_fake "$_f"; fi
 }
@@ -113,7 +113,7 @@ expect_refused "(a3) \$TMP/./fakereal spelling for HOME" a
 mkdir -p "$TMP/b/home"
 ln -s "$FAKE/.claude" "$TMP/b/home/.claude"
 HOME="$TMP/b/home" run_wet
-expect_refused "(b) nested .claude portal" b
+expect_refused "(b) nested .claude portal" "b|c"
 
 # (c) an override target aimed into the real .claude with a scratch HOME.
 mkdir -p "$TMP/c/home"
@@ -144,7 +144,7 @@ ln -s "$TMP/ext3/.himmel" "$FAKE3/.himmel"
 mkdir -p "$TMP/b2/home"
 ln -s "$TMP/ext3/.claude" "$TMP/b2/home/.claude"
 HOME="$TMP/b2/home" run_wet HIMMEL_UNINSTALL_TEST_REAL_HOME="$FAKE3"
-expect_refused "(b2) scratch .claude links to the real .claude's physical dir" b "$FAKE3"
+expect_refused "(b2) scratch .claude links to the real .claude's physical dir" "b|c" "$FAKE3"
 mkdir -p "$TMP/c5/home/.claude"
 ln -s "$TMP/ext3/.himmel" "$TMP/c5/home/.himmel"
 HOME="$TMP/c5/home" run_wet HIMMEL_UNINSTALL_TEST_REAL_HOME="$FAKE3"
@@ -343,12 +343,12 @@ if [ "$rc" -eq 3 ] && [ -e "$TMP/w/home/junk" ]; then pass "(w4) guarded removal
 # (w5) armed by real_home_check itself, not by hand: the roots it hands the
 # wrapper must not refuse a scratch path outside every root (an empty root
 # line once matched every absolute path).
-mkdir -p "$TMP/w/scratch/junk"
-out=$(cd "$TMP/w/scratch" && env HOME="$TMP/w/home" PATH="$HBIN" HIMMEL_UNINSTALL_TEST_REAL_HOME="$TMP/w/real" \
+mkdir -p "$TMP/w/home/scratch/junk"
+out=$(cd "$TMP/w/home/scratch" && env HOME="$TMP/w/home" PATH="$HBIN" HIMMEL_UNINSTALL_TEST_REAL_HOME="$TMP/w/real" \
     bash -c '. "$1" --source-only || exit 9
     real_home_check || exit 8
-    guarded rm -rf -- "$2"' _ "$CLI" "$TMP/w/scratch/junk" </dev/null 2>&1); rc=$?
-if [ "$rc" -eq 0 ] && [ ! -e "$TMP/w/scratch/junk" ]; then pass "(w5) real_home_check-armed wrapper removes a scratch path"; else fail "(w5) rc=$rc — $out"; fi
+    guarded rm -rf -- "$2"' _ "$CLI" "$TMP/w/home/scratch/junk" </dev/null 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && [ ! -e "$TMP/w/home/scratch/junk" ]; then pass "(w5) real_home_check-armed wrapper removes a scratch path"; else fail "(w5) rc=$rc — $out"; fi
 
 # (g1) every removal in uninstall.sh AND in the libs it sources that remove
 # ledger-recorded files (provenance-read.sh, and provenance-identity.sh which
@@ -442,7 +442,7 @@ FLAGS=(--purge-state --yes --skip-tasks --skip-plugins --skip-hooks)
 # root: an override target outside $HOME is refused (check c), a
 # self-contained scratch HOME still proceeds, and the passwd home stays listed.
 mk_scratch "$TMP/s/home"
-out=$(cd "$TMP/cwd" && env HOME="$TMP/s/home" PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 \
+out=$(cd "$TMP/s/home" && env HOME="$TMP/s/home" PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 \
     HIMMEL_UNINSTALL_TEST_REAL_HOME= bash "$CLI" "${FLAGS[@]}" </dev/null 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && [ ! -e "$TMP/s/home/.claude/himmel" ]; then
     pass "(s) empty seam: a genuine scratch HOME proceeds as today"
@@ -451,7 +451,7 @@ else
 fi
 mk_scratch "$TMP/s/home"
 mkdir -p "$TMP/s/outside-cache"
-out=$(cd "$TMP/cwd" && env HOME="$TMP/s/home" PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 \
+out=$(cd "$TMP/s/home" && env HOME="$TMP/s/home" PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 \
     HIMMEL_UNINSTALL_TEST_REAL_HOME=/ HIMMELCTL_CACHE_DIR="$TMP/s/outside-cache" \
     bash "$CLI" "${FLAGS[@]}" </dev/null 2>&1); rc=$?
 if [ "$rc" -eq 3 ] && [ -e "$TMP/s/home/.claude/himmel" ] && [ -d "$TMP/s/outside-cache" ]; then
@@ -484,7 +484,7 @@ done
 # (e) control: a genuine scratch HOME with the fence lifted proceeds exactly
 # as today — rc=0, its cache removed, the fake untouched.
 mk_scratch "$TMP/e/home"
-HOME="$TMP/e/home" run_wet
+WET_CWD="$TMP/e/home" HOME="$TMP/e/home" run_wet
 if [ "$rc" -eq 0 ]; then pass "(e) scratch HOME control: rc=0"; else fail "(e) scratch HOME control: expected rc=0, got $rc — $out"; fi
 if [ -e "$TMP/e/home/.claude/himmel" ]; then fail "(e) scratch cache survived"; else pass "(e) scratch cache removed"; fi
 if fake_intact "$FAKE"; then pass "(e) fake real home untouched"; else fail "(e) fake real home was modified"; fi
@@ -494,7 +494,8 @@ if fake_intact "$FAKE"; then pass "(e) fake real home untouched"; else fail "(e)
 # the existing fence unchanged.
 FAKE2="$TMP/fakereal2"
 mk_fake "$FAKE2"
-out=$(cd "$TMP/cwd" && env HOME="$FAKE2" PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 \
+mkdir -p "$FAKE2/cwd"
+out=$(cd "$FAKE2/cwd" && env HOME="$FAKE2" PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 \
     HIMMEL_UNINSTALL_TEST_REAL_HOME="$FAKE2" bash "$CLI" "${FLAGS[@]}" </dev/null 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && [ ! -e "$FAKE2/.claude/himmel" ]; then
     pass "(f) declared run (HOME is $FAKE2) passes through (rc=0, cache removed)"

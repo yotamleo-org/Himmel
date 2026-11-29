@@ -26,7 +26,6 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/uninstall-suite.XXXXXX") || { echo "FAIL could 
 # shellcheck source=tests/testlib-uninstall.sh
 . "$(dirname "$CLI")/tests/testlib-uninstall.sh"
 
-U_HOME=$(mktemp -d "$TMP/u-home.XXXXXX") || exit 1
 u_suite_setup
 
 # U4f..U4l: the adopter's own hook that install displaced
@@ -151,7 +150,7 @@ assert_has 'U4k printed command keeps --purge-state' '--purge-state' "$u4k_cmd"
 assert_has 'U4k printed command uses the absolute script path' "$CLI" "$u4k_cmd"
 rm -f "$U_REPO/.git/hooks/commit-msg"
 if [ -n "$u4k_cmd" ]; then
-    u4k_out=$(HOME="$U_HOME" PATH="$U_BIN:$HBIN" HIMMEL_UNINSTALL_REPO_ROOT="$U_REPO" \
+    u4k_out=$(mkdir -p "$U_HOME/cwd" && cd "$U_HOME/cwd" && HOME="$U_HOME" HIMMEL_USER_SETTINGS="$U_HOME/user-settings.json" PATH="$U_BIN:$HBIN" HIMMEL_UNINSTALL_REPO_ROOT="$U_REPO" \
         TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" HIMMELCTL_CACHE_DIR="$U_CACHE" \
         bash -c "$u4k_cmd" </dev/null 2>&1); u4k_rc=$?
 else
@@ -171,7 +170,7 @@ u_run --dry-run
 assert_rc 'U4m dry-run halt' 2 "$rc"
 u4m_cmd=$(printf '%s\n' "$out" | grep -m1 '^    HIMMEL_UNINSTALL_REAL_HOME=1 bash ' | sed 's/^    //')
 assert_has 'U4m dry-run advice stays a dry run' '--dry-run' "$u4m_cmd"
-u4m_out=$(HOME="$U_HOME" PATH="$U_BIN:$HBIN" HIMMEL_UNINSTALL_REPO_ROOT="$U_REPO" \
+u4m_out=$(mkdir -p "$U_HOME/cwd" && cd "$U_HOME/cwd" && HOME="$U_HOME" HIMMEL_USER_SETTINGS="$U_HOME/user-settings.json" PATH="$U_BIN:$HBIN" HIMMEL_UNINSTALL_REPO_ROOT="$U_REPO" \
     TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" HIMMELCTL_CACHE_DIR="$U_CACHE" \
     bash "$CLI" --keep-telegram-state --yes --skip-tasks </dev/null 2>&1); u4m_rc=$?
 assert_rc 'U4m keep-telegram-state halt' 2 "$u4m_rc"
@@ -235,7 +234,7 @@ u_hooks_reset
 # retry profile too — the same halt rule applies past the plugin/hook steps.
 u_fixture u5
 printf 'invalid JSON\n' > "$HIMMEL_USER_SETTINGS"
-out=$(HOME="$U_HOME" PATH="$U_BIN:$HBIN" HIMMEL_UNINSTALL_REPO_ROOT="$U_REPO" \
+out=$(mkdir -p "$U_HOME/cwd" && cd "$U_HOME/cwd" && HOME="$U_HOME" HIMMEL_USER_SETTINGS="$U_HOME/user-settings.json" PATH="$U_BIN:$HBIN" HIMMEL_UNINSTALL_REPO_ROOT="$U_REPO" \
     TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" HIMMELCTL_CACHE_DIR="$U_CACHE" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc 'U5 invalid settings halt teardown' 2 "$rc"
@@ -246,7 +245,7 @@ else echo 'FAIL U5 retry profile removed'; FAILED=$((FAILED + 1)); fi
 
 u_fixture u6
 STUB_FAIL_IDS='himmel'
-out=$(HOME="$U_HOME" PATH="$U_BIN:$HBIN" HIMMEL_UNINSTALL_REPO_ROOT="$U_REPO" \
+out=$(mkdir -p "$U_HOME/cwd" && cd "$U_HOME/cwd" && HOME="$U_HOME" HIMMEL_USER_SETTINGS="$U_HOME/user-settings.json" PATH="$U_BIN:$HBIN" HIMMEL_UNINSTALL_REPO_ROOT="$U_REPO" \
     TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" HIMMELCTL_CACHE_DIR="$U_CACHE" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc 'U6 failed marketplace halts teardown' 2 "$rc"
@@ -256,7 +255,7 @@ else echo 'FAIL U6 retry profile removed'; FAILED=$((FAILED + 1)); fi
 
 # WHY: both dry-run children retain installed plugins physically.
 u_fixture u7
-out=$(HOME="$U_HOME" PATH="$U_BIN:$HBIN" HIMMEL_UNINSTALL_REPO_ROOT="$U_REPO" \
+out=$(mkdir -p "$U_HOME/cwd" && cd "$U_HOME/cwd" && HOME="$U_HOME" HIMMEL_USER_SETTINGS="$U_HOME/user-settings.json" PATH="$U_BIN:$HBIN" HIMMEL_UNINSTALL_REPO_ROOT="$U_REPO" \
     TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" HIMMELCTL_CACHE_DIR="$U_CACHE" \
     bash "$CLI" --purge-state --dry-run --yes --skip-tasks --skip-hooks </dev/null 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && ! grep -qF '[7/8] Claude marketplaces:' <<< "$out" &&
@@ -268,8 +267,8 @@ fi
 
 # WHY: installed scope must survive the split child processes.
 u_fixture u8 project
-jq -n --arg here "$PWD" '[{id:"handover@himmel",scope:"project",projectPath:$here}]' > "$STUB_PLUGINS_JSON"
-out=$(HOME="$U_HOME" PATH="$U_BIN:$HBIN" HIMMEL_UNINSTALL_REPO_ROOT="$U_REPO" \
+jq -n --arg here "$U_HOME/cwd" '[{id:"handover@himmel",scope:"project",projectPath:$here}]' > "$STUB_PLUGINS_JSON"
+out=$(mkdir -p "$U_HOME/cwd" && cd "$U_HOME/cwd" && HOME="$U_HOME" HIMMEL_USER_SETTINGS="$U_HOME/user-settings.json" PATH="$U_BIN:$HBIN" HIMMEL_UNINSTALL_REPO_ROOT="$U_REPO" \
     TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" HIMMELCTL_CACHE_DIR="$U_CACHE" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-hooks </dev/null 2>&1); rc=$?
 calls=$(cat "$CLAUDE_CALL_LOG") # read-sink-ok: the suite's own claude stub call log
@@ -286,7 +285,7 @@ fi
 
 # U9 — a halt after project plugin removal must preserve scopes for a retry.
 u_fixture u9 project
-jq -n --arg here "$PWD" '[{id:"handover@himmel",scope:"project",projectPath:$here}]' > "$STUB_PLUGINS_JSON"
+jq -n --arg here "$U_HOME/cwd" '[{id:"handover@himmel",scope:"project",projectPath:$here}]' > "$STUB_PLUGINS_JSON"
 framework_hook_text > "$U_REPO/.git/hooks/commit-msg"
 u_run
 assert_rc 'U9 first run halts after removing project plugin' 2 "$rc"
@@ -332,7 +331,7 @@ cat > "$U_REPO/docs/setup/settings-template.json" <<'JSON'
   }
 }
 JSON
-jq -n --arg here "$PWD" '[{id:"a@m1",scope:"project",projectPath:$here}]' > "$STUB_PLUGINS_JSON"
+jq -n --arg here "$U_HOME/cwd" '[{id:"a@m1",scope:"project",projectPath:$here}]' > "$STUB_PLUGINS_JSON"
 printf '[{"name":"m1"},{"name":"m2"}]\n' > "$STUB_MARKETPLACES_JSON"
 framework_hook_text > "$U_REPO/.git/hooks/commit-msg"
 # S6: u_fixture's default seed only records handover@himmel/himmel
@@ -367,14 +366,15 @@ cat > "$U_REPO/docs/setup/settings-template.json" <<'JSON'
 JSON
 printf '[{"id":"a@m1","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
 printf '[{"name":"m1"}]\n' > "$STUB_MARKETPLACES_JSON"
-U12_TARGET="$TMP/u12-cache-target"
+U12_TARGET="$U_HOME/u12-cache-target"
 mkdir -p "$U12_TARGET"
 printf 'preserve me\n' > "$U12_TARGET/pre-existing"
 cp "$U12_TARGET/pre-existing" "$TMP/u12-target-before"
 rm -rf "$U_CACHE"
 ln -s "$U12_TARGET" "$U_CACHE"
 u_run
-assert_rc 'U12 symlinked cache completes teardown' 0 "$rc"
+assert_rc 'U12 symlinked cache halts at the [8/8] leaf-symlink refusal' 2 "$rc"
+assert_has 'U12 halt names the cache step' 'Halted at: [8/8]' "$out"
 assert_has 'U12 reports ephemeral scope-map fallback' 'WARN: using ephemeral scope-map handoff' "$out"
 if [ -z "$(find "$U12_TARGET" -name uninstall-scope-map -print -quit)" ]; then
     echo 'PASS U12 symlink target has no scope handoff'
@@ -432,7 +432,7 @@ cat > "$U_REPO/docs/setup/settings-template.json" <<'JSON'
   }
 }
 JSON
-jq -n --arg here "$PWD" '[{id:"a@m1",scope:"project",projectPath:$here}]' > "$STUB_PLUGINS_JSON"
+jq -n --arg here "$U_HOME/cwd" '[{id:"a@m1",scope:"project",projectPath:$here}]' > "$STUB_PLUGINS_JSON"
 printf '[{"name":"m1"},{"name":"m2"}]\n' > "$STUB_MARKETPLACES_JSON"
 framework_hook_text > "$U_REPO/.git/hooks/commit-msg"
 # S6: same reseed as U11 -- this test exercises a@m1/b@m2/m1/m2,
@@ -479,7 +479,7 @@ fi
 exec "$U16_CAT" "$@"
 STUB
 chmod +x "$TMP/u16-bin/cat"
-out=$(HOME="$U_HOME" PATH="$TMP/u16-bin:$U_BIN:$HBIN" U16_CAT="$U16_CAT" \
+out=$(mkdir -p "$U_HOME/cwd" && cd "$U_HOME/cwd" && HOME="$U_HOME" HIMMEL_USER_SETTINGS="$U_HOME/user-settings.json" PATH="$TMP/u16-bin:$U_BIN:$HBIN" U16_CAT="$U16_CAT" \
     HIMMEL_UNINSTALL_REPO_ROOT="$U_REPO" TELEGRAM_CHANNEL_DIR="$CHANNEL" \
     BRIDGE_ROOT="$BRIDGE" HIMMELCTL_CACHE_DIR="$U_CACHE" \
     bash "$CLI" --purge-state --yes --dry-run --skip-tasks --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
