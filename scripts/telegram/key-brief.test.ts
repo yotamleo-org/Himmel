@@ -6,9 +6,15 @@ import { briefText, briefTextCounted, findDo } from "./key-brief";
 
 const MIRROR = join(import.meta.dir, "fixtures", "jira-mirror");
 const NOT_READ = "summary not readable on the station";
-const cut = (s: string) => (s.length > 80 ? `${s.slice(0, 79)}…` : s);
-const S9503 = cut("Visibility: the operator's Telegram gets short escalations, routine goes to monitoring");
-const S9012 = cut("Ship loop: an allowed contributor's PR gets our review with no checkout on the station");
+const S9503 = "Visibility: the operator's Telegram gets short escalations, routine goes to monitoring";
+const S9012 = "Ship loop: an allowed contributor's PR gets our review with no checkout on the station";
+
+test("a ticket title over 80 characters goes in full, with no cut mark", () => {
+  expect(S9503.length).toBeGreaterThan(80);
+  const out = briefText("HIMMEL-9503 needs you", MIRROR, "PR");
+  expect(out).toContain(S9503);
+  expect(out).not.toContain("\u2026");
+});
 
 test("a ticket key in the running text gets its summary inline", () => {
   expect(briefText("HIMMEL-9503 needs you", MIRROR, "PR")).toBe(`HIMMEL-9503 (${S9503}) needs you`);

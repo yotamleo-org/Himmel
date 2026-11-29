@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { dispatchAfkCallbacks, makeAfkSudoCallback, makeAfkSudoGate, makeAfkSudoPrompts, parseAfkSudo, type AfkSudoCallbackDeps, type AfkSudoDeps } from "./afk-sudo-route";
+import { dispatchAfkCallbacks, noticeChatFromConfig, makeAfkSudoCallback, makeAfkSudoGate, makeAfkSudoPrompts, parseAfkSudo, type AfkSudoCallbackDeps, type AfkSudoDeps } from "./afk-sudo-route";
 import { GROUP_ANONYMOUS_BOT_ID, isOperatorIdentity } from "./gate";
 import { afkTapUnlessLocked, handleInbound, ingestBatch, ingestUpdates, inboundToDelivered, type AutoGate } from "./poller";
 import { sessionDir } from "./bus";
@@ -20,6 +20,7 @@ function fake(installed = true) {
     runHelper: async (args, stdin) => { calls.push({ args, stdin }); return { code: 0, stdout: "result=ran id=abcdefgh exit=0 argv=/usr/bin/systemctl restart x.service\n" }; },
     reply: async (_chat, text) => { replies.push(text); },
     log: (l) => { logs.push(l); },
+    sudoChat: () => null,
   };
   return { deps, calls, replies, logs };
 }
@@ -1177,4 +1178,73 @@ test("the first line of each prompt the bridge sends is taken for a prompt once 
   await settle();
   expect(b.sent).toHaveLength(2);
   for (const { text } of b.sent) expect(buttons().gate(reply("ok thanks", 99, { reply_to_bot: true, reply_to_text: text.split("\n", 1)[0] }))).toBe(true);
+});
+
+const SUDO = -5333001590;
+const NEEDS_YOU = -5412364578;
+
+test("sudo chat: the operator's typed approve in the root config's sudo chat reaches the helper with that chat", async () => {
+  const { deps, calls } = fake();
+  deps.sudoChat = () => SUDO;
+  expect(makeAfkSudoGate(deps)(dm("approve abcdefgh K7QF 123456", { chat_id: SUDO }))).toBe(true);
+  await settle();
+  expect(calls).toEqual([{ args: ["approve", "abcdefgh", "--from", String(OP), "--chat", String(SUDO)], stdin: "K7QF123456\n" }]);
+});
+
+test("sudo chat unset: the same approve in that chat is consumed and refused", async () => {
+  const { deps, calls } = fake();
+  expect(makeAfkSudoGate(deps)(dm("approve abcdefgh K7QF 123456", { chat_id: SUDO }))).toBe(true);
+  await settle();
+  expect(calls).toEqual([]);
+});
+
+test("sudo chat: another sender, an anonymous admin, a sent-as-chat post or a forward there is refused", async () => {
+  for (const extra of [{ from: 999 }, { from: GROUP_ANONYMOUS_BOT_ID }, { sender_chat: SUDO }, { forwarded: true }]) {
+    const { deps, calls } = fake();
+    deps.sudoChat = () => SUDO;
+    makeAfkSudoGate(deps)(dm("approve abcdefgh K7QF 123456", { chat_id: SUDO, ...extra }));
+    await settle();
+    expect(calls, JSON.stringify(extra)).toEqual([]);
+  }
+});
+
+test("sudo chat: a lockdown or an op request stays private-chat only", async () => {
+  const { deps, calls } = fake();
+  deps.sudoChat = () => SUDO;
+  makeAfkSudoGate(deps)(dm("/afk-lockdown", { chat_id: SUDO }));
+  makeAfkSudoGate(deps)(dm("/op cron-entry action=list", { chat_id: SUDO }));
+  await settle();
+  expect(calls).toEqual([]);
+});
+
+test("button: a tap on the card in a reply group asks for the code in the private chat", async () => {
+  const b = buttons();
+  const tap = makeAfkSudoCallback({ ...b.deps, operatorId: () => OP, prompt: async (chat, text) => { b.sent.push({ chat, text }); return 77; }, answer: async () => {}, replyChat: (c) => c === NEEDS_YOU }, b.prompts);
+  expect(tap(tapOf("afk:approve:abcdefgh", { chat_id: NEEDS_YOU }))).toBe(true);
+  await settle();
+  expect(b.sent.map((s) => s.chat)).toEqual([OP]);
+  expect(b.prompts.get(OP, 77)?.id).toBe("abcdefgh");
+  expect(b.prompts.get(NEEDS_YOU, 77)).toBeNull();
+  const other = buttons();
+  const plain = makeAfkSudoCallback({ ...other.deps, operatorId: () => OP, prompt: async (chat, text) => { other.sent.push({ chat, text }); return 77; }, answer: async () => {}, replyChat: () => false }, other.prompts);
+  plain(tapOf("afk:approve:abcdefgh", { chat_id: -1009 }));
+  await settle();
+  expect(other.sent).toEqual([]);
+});
+
+test("noticeChatFromConfig reads only a JSON integer -[1-9][0-9]{0,15}; a string or anything else is unset", () => {
+  const dir = mkdtempSync(join(tmpdir(), "afk-notice-"));
+  const read = (body: string) => { const p = join(dir, "afk-sudo.json"); writeFileSync(p, body); return noticeChatFromConfig(p); };
+  expect(read('{"notice_chat_id": -5333001590}')).toBe(-5333001590);
+  expect(read('{"notice_chat_id": "-5333001590"}')).toBeNull();
+  for (const bad of ["0", "5", "-0", "-5.5", "null", "true", "[]", '"x"', "-10000000000000000", "-9007199254740992", "-9007199254740990.5", "-1000000000000001"]) expect(read(`{"notice_chat_id": ${bad}}`), bad).toBeNull();
+  expect(read('{"notice_chat_id": -1000000000000000}')).toBe(-1e15);
+  expect(read('{"other": {"notice_chat_id": -5333001590}}')).toBeNull();
+  expect(read('{"other": {"notice_chat_id": -5333001590}, "notice_chat_id": -7}')).toBe(-7);
+  expect(read('{"notice_chat_id": -7.0000000000000001}')).toBe(-7);
+  expect(read('{"notice_chat_id": -1e3}')).toBe(-1000);
+  expect(read('{"notice_chat_id": -7.5}')).toBeNull();
+  expect(read('{"notice\\u005fchat_id": -5333001590}')).toBe(-5333001590);
+  expect(read("{")).toBeNull();
+  expect(noticeChatFromConfig(join(dir, "absent.json"))).toBeNull();
 });

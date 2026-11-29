@@ -5,7 +5,6 @@ import { join } from "node:path";
 const KEY = /[A-Z][A-Z0-9]{1,9}-[0-9]+/g;
 const REF = /(?:[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_.-]+#[0-9]+/g;
 const WORKER = /N[0-9]+[a-z]*/g;
-const SUMMARY_MAX = 80;
 const TRACKER_BUDGET_MS = 1000;
 
 export type Range = [number, number];
@@ -37,8 +36,6 @@ function standalone(text: string, a: number, b: number): boolean {
   return (before === "" || before === " " || before === "\n" || before === "(") && (after === "" || /[ \n.,;:)]/.test(after));
 }
 
-const clip = (s: string) => (s.length > SUMMARY_MAX ? `${s.slice(0, SUMMARY_MAX - 1)}…` : s);
-
 function trackerTitle(key: string, deadline: number): string | null {
   const left = deadline - Date.now();
   const cli = process.env.HIMMEL_JIRA_CLI || join(import.meta.dir, "..", "jira", "dist", "index.js");
@@ -58,10 +55,10 @@ function summaryOf(mirrorRoot: string, key: string, deadline: number): string | 
   if (existsSync(file)) {
     const h1 = readFileSync(file, "utf8").split("\n").find((l) => l.startsWith(`# ${key}: `));
     const s = h1?.slice(`# ${key}: `.length).trim();
-    if (s) return clip(s);
+    if (s) return s;
   }
   const t = trackerTitle(key, deadline);
-  return t ? clip(t) : null;
+  return t;
 }
 
 const knownProject = (mirrorRoot: string, project: string) => project === process.env.JIRA_PROJECT_KEY || existsSync(join(mirrorRoot, project));
