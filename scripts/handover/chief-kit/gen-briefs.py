@@ -1120,7 +1120,6 @@ def core_log(path, rows):
 
 
 def _core_paths(l, ctx):
-    """(core-check --paths, docs-only flag, leg kind) of the folded Writes; core_worker_gate and build_gate both read it."""
     wp =write_paths(l['writes_folded']).split()
     paths = [] if wp in ([], ['none', 'named']) else wp
     # core-check refuses an absolute path: one under the handover root is a non-core Writes path, sent as a relative stand-in
@@ -1606,13 +1605,11 @@ def last_owed(body, follow=False):
 
 
 def phase_of(labels):
-    """The suffix of a key's one phase: label; '' with none, '?' with two or more (read as no label)."""
     got = [x[len('phase:'):] for x in labels if x.startswith('phase:')]
     return got[0] if len(got) == 1 else '?' if got else ''
 
 
 def _pr_remainder():
-    """scripts/lib/pr_remainder.py, the one remainder reader next-dispatchable.sh and merge-on-green.sh run."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib'))
     import pr_remainder
     return pr_remainder
@@ -1622,9 +1619,6 @@ BASENAME_RE = re.compile(r'(?<![\w./-])([\w.+-]+\.\w+)(?![\w/-]|\.\w)')
 
 
 def remainder_paths(text, tracked, own_keys=()):
-    """The paths a remainder names, for the Writes check only: split_reads' written paths, plus each bare basename that
-    names exactly one tracked file outside a fixtures/ tree. A basename on a segment pr_remainder hands to another
-    ticket, or right after a run command, never counts."""
     reader = _pr_remainder()
     own = {k.upper() for k in own_keys}
     out = list(split_reads(text, names=False)[0])
@@ -1644,8 +1638,6 @@ def remainder_paths(text, tracked, own_keys=()):
 
 
 def writes_share(writes, paths):
-    """True when a Writes path and a next-step path are equal, or one is a directory holding the other, both read
-    through the rename registry (holds.canon)."""
     def under(a, b):
         return a == b or a.startswith(b + '/')
     w = [holds.canon(p, repo).rstrip('/') for p in writes]
@@ -1658,7 +1650,6 @@ STEP_DONE_RE = re.compile(r'\(done\b|\bdone, ', re.I)
 
 
 def plan_step_one(text):
-    """Step 1 of a mirror ticket's Plan section, or None."""
     i = text.find('\n## Description')
     j = text.find('\n## Comments')
     lines = (text[i:j if j > i else None] if i >= 0 else '').splitlines()
@@ -1671,7 +1662,6 @@ def plan_step_one(text):
 
 
 def design_step(body):
-    """True when Plan step 1 is a design step that does not mark itself done; bold and backticked spans are read as blank."""
     step = plan_step_one(body)
     if step is None:
         return False
@@ -1719,9 +1709,6 @@ def _plan_tasks(plan_text):
 
 
 def next_task(plan_text, changed, task=None):
-    """(kind, n, heading, unchanged paths) of the plan's next undone task, kind files, prose or mixed; with task=<n>, that
-    task's unchanged paths, or ('no-task', n, None, []); None when nothing is left. A Files-block task decides only on
-    its own paths, the ones no other task names; a mixed plan answers ('mixed', None, None, [])."""
     tasks = _plan_tasks(plan_text)
     changed = set(changed)
     if task is not None and not any(t['n'] == task for t in tasks):
@@ -1748,9 +1735,6 @@ def next_task(plan_text, changed, task=None):
 
 
 def merge_state(rows):
-    """(done-pending keys, {key: [partial PRs]}) from the effective merge rows, by next-dispatchable's rule: the newest
-    contract-bearing row decides, so a contract=yes row clears the older partials and a newer contract=no row reopens
-    the key. None when the rows are unreadable."""
     if rows is None:
         return None
     done, partials = set(), {}
@@ -1797,9 +1781,6 @@ PROOF_LEG_NOTE = ' (a "kind": "proof" worker runs it)'
 
 def classify(labels, rem_answer, rem_written, rem_paths, has_partial, done_pending, holds, design, design_leg,
              spec_line, next_step, writes, key='<KEY>', owed_line='', spec_why=''):
-    """(class, reason): the first check of the ordered list that withholds the key, else ('build', '').
-    rem_answer is the newest answer live_answers keeps ({kind, text, pr}; None when a body could not be read);
-    next_step is a plan answer ({kind, n, heading, paths, forced}) or None."""
     phase = phase_of(labels)
     phase = '' if phase == '?' else phase
     kind = rem_answer['kind'] if rem_answer else None
@@ -1863,14 +1844,11 @@ PLAN_SKIP_RE = re.compile(r'critic|panel|\.r\d+\.md$|-RESUME|\.html$')
 
 
 def bound_plans(key, bucket):
-    """The plan files bound to a key: <bucket>/specs/plans/<KEY>-*.md, critic, panel, .r<n>.md, -RESUME and .html left out."""
     return sorted(p for p in glob.glob(os.path.join(bucket, 'specs', 'plans', key + '-*.md'))
                   if not PLAN_SKIP_RE.search(os.path.basename(p)))
 
 
 def _chain_holds(keys):
-    """{key: hold entries} from chain-state.mjs --holds, one call per mirror_dir group; a failed call gives its keys the
-    failure text, which reads as wake=unknown."""
     out, groups = {}, {}
     for k in keys:
         groups.setdefault(os.path.abspath(mirror_dir(k)), []).append(k)
@@ -1900,9 +1878,6 @@ def _in_series(l, workers):
 
 
 def build_gate(l, ctx):
-    """The pre-brief check of one worker: prints a NO-BRIEF line for each key withheld (a Brief anyway line for one
-    brief_anyway keeps), sets l['keys'] to the keys left and l['gate_lines'] for the brief, and returns the withheld
-    (key, CLASS, reason) rows. It may fill a missing Writes from the remainder or a Files-block plan."""
     label, keys = l['label'], list(l['keys'])
     _, changed_files, tracked = _git_reads()
     ms = ctx['merge_state']
@@ -2059,8 +2034,6 @@ def build_gate(l, ctx):
 
 
 def pre_brief_pass(workers, ctx):
-    """build_gate over every worker but kind rm and proof, before any write: a worker left with no key is dropped, and a
-    series loses a dropped follow-on, or dissolves when its writer is dropped. Returns the workers left."""
     gated = [l for l in workers if l.get('kind') not in ('rm', 'proof')]
     if not gated:
         return workers
@@ -2101,7 +2074,6 @@ _MERGE_ROWS = {}
 
 
 def _merge_rows():
-    """(the effective status-events rows as dicts, None) once per run, or (None, 'missing') / (None, <OSError>)."""
     log = _status_log()
     if log in _MERGE_ROWS:
         return _MERGE_ROWS[log]
@@ -2170,7 +2142,7 @@ def quiet_gh_env():
 
 def pr_body(pr, repo):
     """PR <pr>'s body, None when it could not be read. GEN_BRIEFS_GH_CMD replaces `gh` (the test seam), called as
-    `$CMD pr view <pr> --json body -q .body`. Each body is read once per run."""
+    `$CMD pr view <pr> --json body -q .body`."""
     if (pr, repo) in _BODIES:
         return _BODIES[(pr, repo)]
     try:
@@ -2187,7 +2159,6 @@ _BODIES = {}
 
 
 def _mirror_ticket(key):
-    """(labels, the whole mirror text) of a key, the file proof_missing opens; None when it cannot be read."""
     try:
         txt = open(os.path.join(mirror_dir(key), key + '.md'), encoding='utf-8', errors='replace').read()
     except OSError:
@@ -2205,8 +2176,6 @@ _GIT = {}
 
 
 def _git_reads():
-    """(squash_commit, changed_files, tracked): reads of GEN_BRIEFS_GIT_DIR (default the --repo checkout) at
-    GEN_BRIEFS_MAIN_REF (default origin/main), every GIT_* variable removed. None means the read failed."""
     if 'reads' in _GIT:
         return _GIT['reads']
     gdir = os.environ.get('GEN_BRIEFS_GIT_DIR') or repo
@@ -2222,7 +2191,6 @@ def _git_reads():
 
     @functools.lru_cache(maxsize=None)
     def squash_commit(pr):
-        """The one commit whose subject ends (#<pr>): a later body that quotes the number is no second match."""
         out =git('log', ref, '--format=%H%x09%s', '-F', '--grep', '(#%s)' % pr)
         hits = [ln.split('\t', 1)[0] for ln in (out or '').splitlines() if ln.endswith('(#%s)' % pr)]
         return hits[0] if len(hits) == 1 else None
