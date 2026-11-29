@@ -22,7 +22,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/go.sh"
-unset HIMMEL_CONSOLE_LEG CHIEF_SESSION_NAME 2>/dev/null || true
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT CHIEF_SESSION_NAME 2>/dev/null || true
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/go-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
@@ -34,6 +34,7 @@ NOWHERE32="$tmp/nowhere32"; DECOY32="$tmp/decoy32"; ROOT32="$tmp/root32"; D33="$
 # go.sh mints its GO key under $HOME/.config/himmel — keep it off
 # the operator's real key.
 export HOME="$tmp/home"; mkdir -p "$HOME"
+export HIMMELCTL_CACHE_DIR="$tmp/launch-cache"
 
 # go.sh now resolves this repo's nwo via `gh repo view` to bind
 # the GO mac. A gh stub on PATH keeps every call below hermetic (no real
@@ -195,6 +196,29 @@ check    "relay: exit 3" "$rc" "3"
 contains "relay: names the relay" "$out" "chief relay"
 check    "relay: no GO file written" "$(find "$ROOT6" -type f | wc -l | tr -d ' ')" "0"
 rm -rf "$ROOT6"
+
+FXA10="$tmp/fxa10"; FXW10="$tmp/fxw10"; ROOT10="$tmp/root10"; mkdir -p "$ROOT10"
+for fx10 in "$FXA10" "$FXW10"; do
+  mkdir -p "$fx10/scripts/handover/chief-kit" "$fx10/scripts/cr"
+  git init -q "$fx10"
+  cp -R "$HERE/../../lib" "$fx10/scripts/lib"
+  cp "$HERE/../../cr/anchor-handoff.sh" "$fx10/scripts/cr/"
+  cp "$SCRIPT" "$fx10/scripts/handover/chief-kit/go.sh"
+done
+rc=0
+# shellcheck disable=SC2016  # $1/$2 expand in the inner bash
+out10="$(unset HIMMEL_CONSOLE_JUDGE; HIMMEL_REPO="$FXA10" HANDOVER_DIR="$ROOT10" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 \
+    bash -c 'cd "$1/scripts/handover/chief-kit" && env -u HIMMEL_CONSOLE_LEG bash ./go.sh 77 "$2"' _ "$FXW10" "$SHA" 2>&1)" || rc=$?
+check    "desk: LEG stripped, marker kept: exit 3" "$rc" "3"
+contains "desk: LEG stripped, marker kept: refuses as a chief worker" "$out10" "chief-spawned worker"
+check    "desk: LEG stripped, marker kept: nothing written" "$(find "$ROOT10" -type f | wc -l | tr -d ' ')" "0"
+rc=0
+# shellcheck disable=SC2016  # $1/$2 expand in the inner bash
+out10="$(HIMMEL_REPO="$FXA10" HANDOVER_DIR="$ROOT10" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 \
+    bash -c 'cd "$1/scripts/handover/chief-kit" && v=HIMMEL_CONSOLE_JUD; env -u HIMMEL_CONSOLE_LEG -u ${v}GE_NOVERDICT bash ./go.sh 77 "$2"' _ "$FXW10" "$SHA" 2>&1)" || rc=$?
+check    "desk: LEG and marker stripped, JUDGE kept: exit 3" "$rc" "3"
+contains "desk: LEG and marker stripped, JUDGE kept: refuses as a chief worker" "$out10" "chief-spawned worker"
+check    "desk: LEG and marker stripped, JUDGE kept: nothing written" "$(find "$ROOT10" -type f | wc -l | tr -d ' ')" "0"
 
 # --- 7. "the judge is a worker" - go.sh's own gate is the worker
 # marker (HIMMEL_CONSOLE_JUDGE, only feeds guard-judge-writes.sh),
@@ -444,6 +468,9 @@ verdict "$ROOT15" J7 "**GO.**" second
 t15 "a second judge file is unparsed" J7
 mkdir -p "$ROOT15/$VSCOPE/verdicts/J8"
 t15 "an empty verdict dir" J8
+verdict "$ROOT15/lane" lane-pr83 "**GO** for head \`$SHA\`." lane
+t15 "a lane GO alone is not merge trust (I8)" lane-pr83
+contains "3832: a lane GO alone: no verdict rules GO" "$out" "rules **GO**"
 verdict "$ROOT15" "judge:J9" "**GO** for head \`$SHA\`."
 t15 "an id that is not a qid path segment" "judge:J9"
 # any judge's NO-GO for this PR at the head vetoes every trust GO
@@ -1024,37 +1051,129 @@ VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A2
 VEXTRA=$'**GO** for head `'"$B29"$'`.\n' verdict "$ROOT29" J "**GO** for head \`$S29\`." HIMMEL-1-judge-J-s
 check "8732-h: a J record at another head whose body quotes the GO line for B leaves B a no-op, and K's NO-GO at A vetoes it (exit 10, no GO)" "$(go29 "$B29")" "10:none"
 rm -f "$V29/J/HIMMEL-1-judge-J-s.md" "$V29/K/HIMMEL-1-judge-K.md" "$V29/J/delta-noop-$B29.md"
-# 9845: at the chain's root the newest verdict wins. K's NO-GO at A older than J's newest real GO at A
-# no longer vetoes the no-op GO at B; a newer one, a tie, a NO-GO at a hop below the root still do.
 T1_29=2026-11-01T00:00:00Z T2_29=2026-11-02T00:00:00Z T3_29=2026-11-03T00:00:00Z
+hv29() {
+  local f="$V29/$1/$2.md"
+  mkdir -p "$V29/$1"
+  {
+    printf '# VERDICT %s - %s\n\nwriter-session: s\n' "$1" "$2"
+    [ "$4" = - ] || printf 'written-at: %s\n' "$4"
+    printf '\n## Verdict\n\n%s\n\npr: 93\n' "$3"
+    [ -z "$5" ] || printf '%s\n' "$5"
+    printf 'model: claude-opus-5-5\neffort: high\n\nclass: other\nclass-reason: CI was not finished at this head\n\n## Evidence checked\n\n%s read K\n' "$1"
+  } > "$f"
+  [ "${6:-}" = nosign ] || vsign "$1" "$f"
+}
+sha29() { bash -c '. "$1"; _go_sha256 < "$2"' _ "$HERE/../../lib/go-gate.sh" "$1"; }
+go29s() {
+  local r=0
+  ( cd "$fx29" && HIMMEL_REPO="$fx29" READY_STUB_HEAD="$1" HANDOVER_DIR="$ROOT29" bash "$SCRIPT" --trust-reviewed J 93 "$1" >/dev/null 2>"$tmp/go29.err" ) || r=$?
+  printf '%s:%s' "$r" "$([ -e "$ROOT29/.locks/go/93.$1" ] && echo go || echo none)"
+  rm -f "$ROOT29/.locks/go/93.$1"
+}
 VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
-VWRITTEN=$T2_29 verdict "$ROOT29" J "**GO** for head \`$A29\`." HIMMEL-1-judge-J-t2
-VWRITTEN=$T1_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
-check "9845-a: a NO-GO at the root older than the newest real GO at it no longer vetoes the no-op GO" "$(go29 "$B29")" "0:go"
-VWRITTEN=$T3_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
-check "9845-b: a NO-GO at the root newer than the real GO still vetoes (exit 10, no GO)" "$(go29 "$B29")" "10:none"
-VWRITTEN=$T2_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
-check "9845-c: a NO-GO written at the same second as the real GO still vetoes (exit 10, no GO)" "$(go29 "$B29")" "10:none"
-VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
-check "9845-d: a NO-GO with no written-at stamp still vetoes (exit 10, no GO)" "$(go29 "$B29")" "10:none"
-rm -f "$V29/K/HIMMEL-1-judge-K.md" "$V29/J/HIMMEL-1-judge-J-t2.md"
-# a bind carries no new judgement: its own (newer) stamp never outranks a NO-GO written after the branch GO it binds
+hv29 K judge "**NO-GO** for head \`$A29\`." "$T1_29" "nogo-cause: ci"
+hv29 J judge-t2 "**GO** for head \`$A29\`." "$T2_29" ""
+check "9845-a: K's older ci NO-GO at the root that J's real GO there does not name vetoes the no-op GO (exit 10, no GO)" "$(go29 "$B29")" "10:none"
+hv29 J judge-t2 "**GO** for head \`$A29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+check "9845-a2: J's real GO at the root naming K's older ci NO-GO carries the no-op GO (exit 0, GO)" "$(go29s "$B29")" "0:go"
+contains "9845-a2: ...and go.sh names the superseded NO-GO" "$(cat "$tmp/go29.err")" "go: NO-GO of K (judge) at ${A29:0:8} superseded by J (written $T2_29)"
+hv29 K judge "**NO-GO** for head \`$A29\`." "$T3_29" "nogo-cause: ci"
+hv29 J judge-t2 "**GO** for head \`$A29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+check "9845-b: a named NO-GO at the root newer than the real GO still vetoes (exit 10, no GO)" "$(go29 "$B29")" "10:none"
+hv29 K judge "**NO-GO** for head \`$A29\`." "$T2_29" "nogo-cause: ci"
+hv29 J judge-t2 "**GO** for head \`$A29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+check "9845-c: a named NO-GO written at the same second as the real GO still vetoes (exit 10, no GO)" "$(go29 "$B29")" "10:none"
+hv29 K judge "**NO-GO** for head \`$A29\`." - "nogo-cause: ci"
+hv29 J judge-t2 "**GO** for head \`$A29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+check "9845-d: a named NO-GO with no written-at stamp still vetoes (exit 10, no GO)" "$(go29 "$B29")" "10:none"
+rm -f "$V29/K/judge.md" "$V29/J/judge-t2.md"
+hv29 K judge "**NO-GO** for head \`$A29\`." "$T2_29" "nogo-cause: ci"
 # shellcheck disable=SC2016  # the backticks are literal verdict-line text
 printf '# VERDICT J - judge\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head `%s`.\n\nbranch: fix/x\nmodel: claude-opus-5-5\neffort: high\n\nbody\n' "$T1_29" "$A29" > "$V29/J/branch-go.md"
 vsign J "$V29/J/branch-go.md"
 # shellcheck disable=SC2016  # the backticks are literal verdict-line text
-printf '# VERDICT J - bind-pr93-%s\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 93\nbranch: fix/x\nmodel: claude-opus-5-5\neffort: high\nbound-from: branch-go.md\n\nbody\n' "$A29" "$T3_29" "$A29" > "$V29/J/bind-pr93-$A29.md"
+printf '# VERDICT J - bind-pr93-%s\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 93\nbranch: fix/x\nmodel: claude-opus-5-5\neffort: high\nbound-from: branch-go.md\nsupersedes: K/judge:%s\n\nbody\n' "$A29" "$T3_29" "$A29" "$(sha29 "$V29/K/judge.md")" > "$V29/J/bind-pr93-$A29.md"
 vsign J "$V29/J/bind-pr93-$A29.md"
-VWRITTEN=$T2_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
-check "9845-h: a bound record stamped after K's NO-GO does not outrank it (exit 10, no GO)" "$(go29 "$B29")" "10:none"
-rm -f "$V29/K/HIMMEL-1-judge-K.md" "$V29/J/branch-go.md" "$V29/J/bind-pr93-$A29.md"
-# the root is P: J's newest real GO there is stamped T2, K's NO-GO at the hop A (T1) is not at the root
+check "9845-h: a bound record naming K, stamped after K's NO-GO, does not supersede it (exit 10, no GO)" "$(go29 "$B29")" "10:none"
+rm -f "$V29/K/judge.md" "$V29/J/branch-go.md" "$V29/J/bind-pr93-$A29.md"
 VEXTRA=$'delta: no-op\ndelta-judged: '"$P29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$A29\`." "delta-noop-$A29"
-VWRITTEN=$T2_29 verdict "$ROOT29" J "**GO** for head \`$P29\`." HIMMEL-1-judge-J-p
-VWRITTEN=$T1_29 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
+hv29 K judge "**NO-GO** for head \`$A29\`." "$T1_29" "nogo-cause: ci"
+hv29 J judge-p "**GO** for head \`$P29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
 VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
-check "9845-e: a NO-GO at a hop below the root is never outranked by the root's GO (exit 10, no GO)" "$(go29 "$B29")" "10:none"
-rm -f "$V29/K/HIMMEL-1-judge-K.md" "$V29/J/HIMMEL-1-judge-J-p.md" "$V29/J/delta-noop-$A29.md" "$V29/J/delta-noop-$B29.md"
+check "9845-e: a named NO-GO at a hop below the root still vetoes (exit 10, no GO)" "$(go29 "$B29")" "10:none"
+rm -f "$V29/K/judge.md" "$V29/J/judge-p.md" "$V29/J/delta-noop-$A29.md" "$V29/J/delta-noop-$B29.md"
+
+fx29_git checkout -q -b e29 "$B29"
+printf 'e\n' >> "$fx29/docs/c.md"; fx29_git add -A && fx29_git commit -qm e
+E29=$(fx29_git rev-parse HEAD)
+fx29_git checkout -q a29
+s29() {
+  check "$1" "$(go29s "$B29")" "$2"
+  [ -z "${3:-}" ] || contains "$1: ...refused for that reason" "$(cat "$tmp/go29.err")" "$3"
+}
+clear29() { rm -rf "$V29/K" "$V29/J"; }
+hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: ci"
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+s29 "S1: J's GO naming K's older ci NO-GO at the same head is written (exit 0, GO)" "0:go"
+contains "S1: ...and go.sh names the superseded NO-GO" "$(cat "$tmp/go29.err")" "go: NO-GO of K (judge) at ${B29:0:8} superseded by J (written $T2_29)"
+clear29
+hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: defect"
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+s29 "D1: a named defect NO-GO stands (exit 10, no GO)" "10:none" "verdict K holds a NO-GO for head ${B29:0:8} of PR 93"; clear29
+hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" ""
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+s29 "D1b: a named NO-GO with no cause line stands (exit 10, no GO)" "10:none" "verdict K holds a NO-GO for head ${B29:0:8} of PR 93"; clear29
+hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: ci" nosign
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+s29 "D1c: a named unsigned ci NO-GO stands (exit 10, no GO)" "10:none" "verdict K holds a NO-GO for head ${B29:0:8} of PR 93"; clear29
+ev29d=$(mktemp -d "/tmp/claude-$(id -u)/test-go-29.XXXXXX") || { echo "FAIL: mktemp -d for the D1d evidence" >&2; exit 1; }
+ev29="$ev29d/ev.md"
+printf 'class: other\nclass-reason: CI was not finished at this head\n\n## Evidence checked\n\n- read the checks\n' > "$ev29"
+wv29() { env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$ROOT29" HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings.tsv" \
+  bash "$HERE/write-verdict.sh" K NO-GO "$B29" --pr 93 --evidence-file "$ev29" --model claude-opus-5-5 --effort high --cause "$1" >/dev/null 2>&1; }
+rc=0; wv29 defect || rc=$?
+check "D1d: the writer writes K's defect NO-GO (exit 0)" "$rc" "0"
+rc=0; wv29 ci || rc=$?
+check "D1d: the writer writes the ci re-ruling into the same file (exit 0)" "$rc" "0"
+hv29 J judge "**GO** for head \`$B29\`." "2099-01-01T00:00:00Z" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+check "D1d: the writer's ci re-ruling over K's defect NO-GO kept defect" "$(grep '^nogo-cause:' "$V29/K/judge.md")" "nogo-cause: defect"
+s29 "D1d: J's GO naming that re-ruled record is refused (exit 10, no GO)" "10:none" "verdict K holds a NO-GO for head ${B29:0:8} of PR 93"; clear29
+rm -rf "$ev29d"
+hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: ci"
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" ""
+s29 "S2: J's GO naming nothing leaves K's same-head NO-GO standing (exit 10, no GO)" "10:none"; clear29
+hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: ci"
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: ci"$'\n'"reviewed-again: y"
+s29 "S3: K's record rewritten after J's GO (same stamp, name and cause, a fresh mac) no longer matches the pin (exit 10, no GO)" "10:none"; clear29
+hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: ci"
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+hv29 K judge-2 "**NO-GO** for head \`$B29\`." "2026-11-01T12:00:00Z" "nogo-cause: ci"
+s29 "S4: a second ci NO-GO of K at the head, older than J's GO and not named, still vetoes (exit 10, no GO)" "10:none"; clear29
+hv29 K judge "**NO-GO** for head \`$E29\`." "$T1_29" "nogo-cause: ci"
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+s29 "S5: a named NO-GO at a descendant of the head still vetoes (exit 10, no GO)" "10:none"; clear29
+hv29 K judge "**NO-GO** for head \`$B29\`." "$T2_29" "nogo-cause: ci"
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+s29 "S6: a named NO-GO stamped the same second as J's GO still vetoes (exit 10, no GO)" "10:none"; clear29
+hv29 K judge "**NO-GO** for head \`$B29\`." "$T3_29" "nogo-cause: ci"
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+s29 "S6: a named NO-GO stamped after J's GO still vetoes (exit 10, no GO)" "10:none"; clear29
+hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: ci"
+KS29=$(sha29 "$V29/K/judge.md")
+mkdir -p "$V29/J"
+# shellcheck disable=SC2016  # the backticks are literal verdict-line text
+printf '# VERDICT J - judge\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 93\nmodel: claude-opus-5-5\neffort: high\n\nsupersedes: K/judge:%s\n\n## Evidence checked\n\nJ read K\n' "$T2_29" "$B29" "$KS29" > "$V29/J/judge.md"
+vsign J "$V29/J/judge.md"
+s29 "S7: a supersedes: line in a signed GO's evidence only is never read (exit 10, no GO)" "10:none"; clear29
+hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: ci"
+hv29 J judge-a "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+hv29 J judge-b "**GO** for head \`$B29\`." "$T2_29" ""
+s29 "S8: J's two real GOs at the head tie on the newest stamp, so neither speaks (exit 10, no GO)" "10:none"; clear29
+hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: ci"
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"$'\n'"supersedes: K/judge"
+s29 "S10: a malformed second supersedes: header line refuses rather than skip (exit 10, no GO)" "10:none"; clear29
 # 9845: a branch GO (branch: and no pr:) is no trust for a PR; write-verdict.sh --bind's record beside it
 # (pr: 93, same head) is, with no second judge. Both records are shaped as the writer emits them.
 mkdir -p "$V29/Q"
@@ -1469,12 +1588,18 @@ BUS_NAME33=chief-33 go33 --doc "$D33/fx/missing.md" --contract yes 42 "$SHA"
 check "GD16: an unreadable --doc never falls back to HIMMEL_BUS_NAME" "$(line33 1)|$(nrec33)" "NOT-SENT 42 $H833 reason=no-chief-doc|0"
 
 LT33="$D33/libtree"; mkdir -p "$LT33/scripts/handover/chief-kit"
+git init -q "$LT33"
 for e in "$ANCHOR33"/scripts/*; do [ "${e##*/}" = handover ] || ln -s "$e" "$LT33/scripts/${e##*/}"; done
 for e in "$ANCHOR33"/scripts/handover/*; do [ "${e##*/}" = chief-kit ] || ln -s "$e" "$LT33/scripts/handover/${e##*/}"; done
 for e in "$ANCHOR33"/scripts/handover/chief-kit/*; do [ "${e##*/}" = go-deliver.sh ] || ln -s "$e" "$LT33/scripts/handover/chief-kit/${e##*/}"; done
 printf 'return 1\n' > "$LT33/scripts/handover/chief-kit/go-deliver.sh"
 fx33; SCRIPT33="$LT33/scripts/handover/chief-kit/go.sh" go33 --doc "$C33" --contract yes 42 "$SHA"
 check "GD17: an unloadable library -> NOT-SENT no-library, exit 0, the path last" "$(line33 1)|$rc33|${out33##*$'\n'}|$(nrec33)" "NOT-SENT 42 $H833 reason=no-library|0|$GO33|0"
+# shellcheck disable=SC2016  # the spy expands its own $4 when it runs
+printf '. %q || return 1\ngd_worker_token() { printf "%%s\\n" "${4:-<none>}" >> %q; return 1; }\n' "$ANCHOR33/scripts/handover/chief-kit/go-deliver.sh" "$D33/root.log" > "$LT33/scripts/handover/chief-kit/go-deliver.sh"
+fx33; SCRIPT33="$LT33/scripts/handover/chief-kit/go.sh" go33 --doc "$C33" --contract yes 42 "$SHA"
+EXP33=$(HANDOVER_DIR="$ROOT33"; . "$ANCHOR33/scripts/lib/handover-path.sh" && . "$ANCHOR33/scripts/lib/go-gate.sh" && go_resolve_root "$ANCHOR33")
+check "GD18: go.sh hands gd_worker_token its own resolved GO root" "$(sort -u "$D33/root.log" 2>/dev/null)|$([ -n "$EXP33" ] && echo resolved)" "$EXP33|resolved"
 
 tp33() { grep -Ev '^[[:space:]]*(#|$)' "$1" > "$D33/pat"; grep -qE -f "$D33/pat" <<< "$2" && echo yes || echo no; }
 TRUST33="$ANCHOR33/scripts/ci/ci-trust-paths.txt"; CORE33="$ANCHOR33/scripts/ci/core-paths.txt"
@@ -1485,6 +1610,53 @@ done
 check "TP1: go-deliver.sh is a core path" "$(tp33 "$CORE33" scripts/handover/chief-kit/go-deliver.sh)" "yes"
 check "TP1c: go.sh is a trust and a core path" "$(tp33 "$TRUST33" scripts/handover/chief-kit/go.sh)|$(tp33 "$CORE33" scripts/handover/chief-kit/go.sh)" "yes|yes"
 check "TP1c: a path no line names matches neither list" "$(tp33 "$TRUST33" zz/no-such-path)|$(tp33 "$CORE33" zz/no-such-path)" "no|no"
+
+S9="$(dirname "$ROOT29")/s9"; S9ROOT="$S9-root"; rm -rf "$S9"; mkdir -p "$S9/scripts/handover/chief-kit" "$S9/scripts/cr"
+git init -q "$S9"
+cp "$SCRIPT" "$S9/scripts/handover/chief-kit/go.sh"
+cp -R "$HERE/../../lib" "$S9/scripts/lib"
+cp "$HERE/../../cr/anchor-handoff.sh" "$S9/scripts/cr/anchor-handoff.sh"
+for s9 in ready-check.sh cr-disposition.sh write-verdict.sh; do
+  # shellcheck disable=SC2016  # the stub body expands at run time
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "stub output"' 'exit "${STUB_RC:-0}"' > "$S9/scripts/handover/chief-kit/$s9"
+done
+mkdir -p "$S9ROOT"
+go9() { (cd "$S9" && HANDOVER_DIR="$S9ROOT" STUB_RC=1 bash "$S9/scripts/handover/chief-kit/go.sh" 77 "$SHA" 2>&1); }
+rc=0; out=$(go9) || rc=$?
+check "S9 control: the untouched copy loads go-gate.sh and reaches ready-check, whose fail is exit 4" "$rc" "4"
+check "S9 control: ...with no cannot-load line" "$(printf '%s\n' "$out" | grep -c 'cannot load scripts/lib/go-gate.sh')" "0"
+printf '\nunset -f go_supersede_of\n' >> "$S9/scripts/lib/go-gate.sh"
+rc=0; out=$(go9) || rc=$?
+check "S9: go_supersede_of undefined after sourcing go-gate.sh -> exit 1" "$rc" "1"
+contains "S9: ...with the cannot-load line" "$out" "cannot load scripts/lib/go-gate.sh"
+rm -rf "$S9" "$S9ROOT"
+
+VPR=93; rm -rf "$V29"
+go34() {
+  local r=0
+  ( cd "$fx29" && HIMMEL_REPO="$fx29" READY_STUB_HEAD="$1" HANDOVER_DIR="$ROOT29" bash "$SCRIPT" 93 "$1" >/dev/null 2>&1 ) || r=$?
+  printf '%s:%s' "$r" "$([ -e "$ROOT29/.locks/go/93.$1" ] && echo go || echo none)"
+  rm -f "$ROOT29/.locks/go/93.$1"
+}
+check "11770-a: the plain GO at B with no verdict is written" "$(go34 "$B29")" "0:go"
+verdict "$ROOT29" K "**NO-GO** for head \`$B29\`." HIMMEL-1-judge-K
+check "11770-b: a judge NO-GO at the head refuses the plain GO (exit 10, no GO)" "$(go34 "$B29")" "10:none"
+rm -rf "$V29"
+hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: ci"
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+check "11770-c: a real GO at the head written after K's ci NO-GO and naming it supersedes it" "$(go34 "$B29")" "0:go"
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" ""
+check "11770-c2: a later real GO at the head that names nothing does not (exit 10, no GO)" "$(go34 "$B29")" "10:none"
+rm -rf "$V29"
+VWRITTEN=$T2_29 verdict "$ROOT29" K "**NO-GO** for head \`$B29\`." HIMMEL-1-judge-K
+VWRITTEN=$T1_29 verdict "$ROOT29" J "**GO** for head \`$B29\`." HIMMEL-1-judge-J
+check "11770-d: a NO-GO written after the head's GO refuses (exit 10, no GO)" "$(go34 "$B29")" "10:none"
+rm -rf "$V29"
+VWRITTEN=$T1_29 verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
+VWRITTEN=$T2_29 verdict "$ROOT29" J "**GO** for head \`$B29\`." HIMMEL-1-judge-J
+check "11770-e: a NO-GO at A and a later GO at B allow the plain GO at B" "$(go34 "$B29")" "0:go"
+check "11770-f: ...and refuse it at A (exit 10, no GO)" "$(go34 "$A29")" "10:none"
+rm -rf "$V29"
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

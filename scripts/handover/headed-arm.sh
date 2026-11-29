@@ -326,6 +326,12 @@ fi
 . "$(cd "$(dirname "$0")" && pwd)/../lib/dedupe-path.sh"
 # shellcheck source=../lib/prim.sh
 . "$(cd "$(dirname "$0")" && pwd)/../lib/prim.sh" || { echo "headed-arm: cannot load scripts/lib/prim.sh" >&2; exit 2; }
+SUBAGENT_CAPS_ENV=()
+_caps_lib="$(cd "$(dirname "$0")" && pwd)/../lib/subagent-caps.sh"
+# shellcheck source=../lib/subagent-caps.sh
+if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
+    echo "WARN headed-arm: $_caps_lib did not load; this launch carries no subagent caps" >&2
+fi
 
 # The chief parent defaults to Opus (default parent tier);
 # Fable is the escalation target, reached only via an explicit [model].
@@ -689,6 +695,12 @@ if [ "$HEADLESS" = "1" ]; then
         LAUNCH_ARGV=("$LAUNCHER" "${_chief_profile_args[@]}" "${LAUNCH_ARGV[@]:1}")
     fi
 fi
+if [ -n "${SUBAGENT_CAPS_ENV[0]:-}" ] && subagent_caps_is_haiku "$MODEL"; then
+    case "${LAUNCHER##*/}" in
+        worker-claude-launcher.sh|worker-claude-launcher-consult.sh) ;;
+        *) LAUNCH_ARGV=("$LAUNCHER" --disallowedTools Agent "${LAUNCH_ARGV[@]:1}") ;;
+    esac
+fi
 
 # Headed-arm-worker.sh sets this required value. Validate the same
 # argv array both launch branches consume, so a future renderer cannot drop or
@@ -832,8 +844,8 @@ unset UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED
 # claim lock, and konsole itself.
 if [ "$DRY_RUN" -eq 1 ]; then
     printf 'headed-arm: would exec: %s\n' "$(printf '%q ' "${LAUNCH_ARGV[@]}")"
-    printf 'headed-arm: env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR%s CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE=%s ARMAUTOMERGE=1%s%s\n' \
-        "${ROLE_ENV_UNSET:+ $ROLE_ENV_UNSET}" "$INIT" "${CHIEF_ENV[0]:+ ${CHIEF_ENV[*]}}" "${LAUNCHER_ENV:+ $LAUNCHER_ENV}"
+    printf 'headed-arm: env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR%s CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE=%s ARMAUTOMERGE=1%s%s%s\n' \
+        "${ROLE_ENV_UNSET:+ $ROLE_ENV_UNSET}" "$INIT" "${CHIEF_ENV[0]:+ ${CHIEF_ENV[*]}}" "${LAUNCHER_ENV:+ $LAUNCHER_ENV}" "${SUBAGENT_CAPS_ENV[0]:+ ${SUBAGENT_CAPS_ENV[*]}}"
     for _l in ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"}; do
         printf 'launcher-env-line: %s\n' "$_l"
     done
@@ -1159,7 +1171,7 @@ headless_fail() { # headless_fail <rc> <message>
     exit "$1"
 }
 headless_launch() {
-    local name val tok pid pids pg_rc settings="$WORKER_SESSION_PROFILE_SETTINGS" new_settings pair
+    local name val tok pid pids pg_rc settings="$WORKER_SESSION_PROFILE_SETTINGS" new_settings pair _cap
     [ -f "$settings" ] || headless_fail 2 "headless: settings file $settings is missing - it must exist before the launch"
     for name in $(compgen -e); do
         _hl_worker_var "$name" || continue
@@ -1184,10 +1196,13 @@ headless_launch() {
     for tok in ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"}; do
         _hl_set "${tok%%=*}" "${tok#*=}"
     done
+    for _cap in ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"}; do
+        _hl_set "${_cap%%=*}" "${_cap#*=}"
+    done
     # Only a launcher the operator started with the bypass hands it on; a
     # daemon spawned from a bypass shell never does.
     val=""
-    [ "${HIMMEL_HOOK_INTEGRITY_BYPASS_OK:-}" = "1" ] && val=1
+    [ "${HIMMEL_HOOK_INTEGRITY_BYPASS_OK:-}" = "1" ] && [ -z "${HIMMEL_MAINTAINER_ACTION:-}" ] && val=1
     _hl_set HIMMEL_HOOK_INTEGRITY_BYPASS_OK "$val"
     pids="$("$PGREP" -u "$(id -u)" -f '[c]laude daemon run' 2>/dev/null)"  # t13b-ok: read-only pgrep lookup of the Claude Code service, starts nothing; scoped to the launching user, never host-wide
     pg_rc=$?
@@ -1221,7 +1236,7 @@ headless_launch() {
     fleet_launch_commit || headless_fail 10 'fleet-paused: final commitment refused'
     # shellcheck disable=SC2086  # deliberately word-split env tokens, the same shape as the konsole branches.
     env -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_NAME -u FLEET_LAUNCH_MANIFEST -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_LANE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR $ROLE_ENV_UNSET \
-        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} \
+        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"} \
         "${LAUNCH_ARGV[@]}" < /dev/null >> "$LOG" 2>&1 || lrc=$?
     [ "$lrc" -eq 0 ] || headless_fail 1 "headless: the background launch for $NAME exited $lrc - see $LOG for its output"
 
@@ -1787,13 +1802,13 @@ if [ "$RECORDER" = "1" ]; then
     # same file. -a is load-bearing: without it, `script -f` TRUNCATES $LOG on
     # open, discarding whatever the outer >> already wrote there.
     TERM_ARGV=(env -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_NAME -u FLEET_LAUNCH_MANIFEST -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_LANE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR $ROLE_ENV_UNSET
-        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} SHELL="$BASH_BIN" $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} PATH="$DEDUPED_PATH"
+        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} SHELL="$BASH_BIN" $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"} PATH="$DEDUPED_PATH"
         script -q -a -f "$LOG" -c "$LAUNCH_CMD")
 else
     # shellcheck disable=SC2206  # LAUNCHER_ENV and ROLE_ENV_UNSET
     # word-split, same contract as the recorder branch above.
     TERM_ARGV=(env -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_NAME -u FLEET_LAUNCH_MANIFEST -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_LANE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR $ROLE_ENV_UNSET
-        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} PATH="$DEDUPED_PATH"
+        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"} PATH="$DEDUPED_PATH"
         "${LAUNCH_ARGV[@]}")
 fi
 
@@ -1803,12 +1818,6 @@ fi
 # process is the worker itself (runCommand execs it over the tab's shell),
 # so closing a worker - close-wrapped-worker TERMs its claude pid - closes only
 # its tab, and a crashed worker leaves only its own tab dead.
-# Returns 1 to open a window instead: the switch is off, this is a chief
-# arm, the macOS shim, no valid HIMMEL_CONSOLE_NAME to group by, or no live
-# window recorded for the chief or its predecessor chief yet (TAB_RECORD=1:
-# the window this arm opens, or adopts from a live konsole predecessor, becomes
-# the chief's window). A D-Bus failure also returns 1, with a WARN:
-# a worker is never lost to a tab.
 # The tab's shell inherits the WINDOW's environment (the first worker's), not
 # this arm's, so the tab runs a one-shot script that rebuilds this arm's env
 # with `env -i`, keeping only the tab's own terminal variables. That script
@@ -1867,19 +1876,20 @@ tab_chain_window() {
     return 1
 }
 tab_launch() {
-    local wpid sid tab_sh kv pred
-    [ "${HIMMEL_WORKER_SESSION_TABS:-0}" = "1" ] || return 1
+    local wpid sid tab_sh kv pred record=1
+    case "${HIMMEL_WORKER_SESSION_TABS:-0}" in 1) ;; join) record=0 ;; *) return 1 ;; esac
     [ "$ROLE" != "chief" ] && [ "$KONSOLE_IS_MACOS_SHIM" != "1" ] || return 1
     case "${HIMMEL_CONSOLE_NAME:-}" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
     TAB_WINDOW_FILE="$LOCKDIR/tabs-$HIMMEL_CONSOLE_NAME.window"
-    wpid="$(cat "$TAB_WINDOW_FILE" 2>/dev/null)"  # swallow-ok: no readable record means no window yet, so this arm opens one and records it
-    case "$wpid" in ''|*[!0-9]*|0|1) wpid="" ;; esac
+    wpid=""
+    if [ "$record" = 0 ]; then
+        wpid="$(tab_live_window "$HIMMEL_CONSOLE_NAME")" || wpid=""
+    elif [ -r "$TAB_WINDOW_FILE" ]; then
+        wpid="$(cat "$TAB_WINDOW_FILE")"
+        case "$wpid" in ''|*[!0-9]*|0|1) wpid="" ;; esac
+    fi
     if [ -z "$wpid" ] || ! kill -0 "$wpid" 2>/dev/null; then
-        # No live window of this chief's own: a successor chief adopts a live
-        # konsole window of its chain and records it as its own. In order: the
-        # predecessor chief.sh next named, the previous letter, then the newest
-        # live window any chief of the chain recorded.
-        TAB_RECORD=1; wpid=""
+        TAB_RECORD=$record; wpid=""
         case "${HIMMEL_CHIEF_PREDECESSOR:-}" in
             ''|*[!A-Za-z0-9._-]*) ;;
             *) wpid="$(tab_live_window "$HIMMEL_CHIEF_PREDECESSOR")" || wpid="" ;;

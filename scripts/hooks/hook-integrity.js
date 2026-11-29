@@ -1048,6 +1048,32 @@ function appendBypassAudit(commonDir, line) {
   }
 }
 
+function bypassVia() {
+  const action = process.env.HIMMEL_MAINTAINER_ACTION;
+  return typeof action === 'string' && /^[a-z][a-z0-9-]*$/.test(action) ? action : 'launching-shell';
+}
+
+function appendUpkeepRow(via) {
+  try {
+    const home = process.env.HOME;
+    if (!nonEmptyString(home)) return;
+    const dir = path.join(home, '.himmel', 'state');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const { O_APPEND, O_WRONLY, O_CREAT, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    const fd = fs.openSync(path.join(dir, 'upkeep-requests.jsonl'), O_APPEND | O_WRONLY | O_CREAT | (O_NOFOLLOW || 0) | (O_NONBLOCK || 0), 0o600);
+    try {
+      if (!fs.fstatSync(fd).isFile()) return;
+      fs.writeSync(fd, `${JSON.stringify({
+        v: 1, ts: new Date().toISOString(), host: os.hostname(), source: 'maintainer-use', kind: 'hook-bypass', class: 'hook-edit', reason: 'pinned-hook', outcome: 'honoured', via,
+      })}\n`);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch (_e) {
+    return;
+  }
+}
+
 function honourBypass(scriptPath, sessionId) {
   try {
     const projectDir = process.env.CLAUDE_PROJECT_DIR;
@@ -1062,14 +1088,18 @@ function honourBypass(scriptPath, sessionId) {
     if (!isInside(top, hook)) return false;
     const commonDir = fs.realpathSync(record.git_dir);
     if (!isLinkedWorktreeOf(commonDir, top)) return false;
-    return appendBypassAudit(commonDir, `${JSON.stringify({
+    const via = bypassVia();
+    const audited = appendBypassAudit(commonDir, `${JSON.stringify({
       ts: new Date().toISOString(),
       session: sessionNameFromProc(),
       session_id: sessionId || null,
       cwd,
       worktree: top,
       hook_paths: [hook],
+      via,
     })}\n`);
+    if (audited) appendUpkeepRow(via);
+    return audited;
   } catch (_e) {
     return false;
   }
@@ -1462,6 +1492,33 @@ function verifyRunnerLibs(runnerDir, sessionId) {
   return { ok: true };
 }
 
+const GUARD_DATA = /^scripts\/(?:harnesses\/(?:[^/]+\.json|registry\.jq)|himmelctl\/lib\/bypass-flags\.json)$/;
+const GUARD_DATA_DIRS = ['scripts/harnesses', 'scripts/himmelctl/lib'];
+const guardDataVerdicts = new Map();
+
+function verifyGuardData(sessionId) {
+  if (guardDataVerdicts.has(sessionId)) return guardDataVerdicts.get(sessionId);
+  const projectDir = process.env.CLAUDE_PROJECT_DIR;
+  const pins = recordPins(loadIntegrityRecord(sessionId)) || {};
+  const rels = new Set(Object.keys(pins).filter((rel) => GUARD_DATA.test(rel)));
+  for (const dir of GUARD_DATA_DIRS) {
+    let names = [];
+    try {
+      names = fs.readdirSync(path.join(projectDir, dir));
+    } catch (_e) {
+      continue;
+    }
+    for (const name of names) if (GUARD_DATA.test(`${dir}/${name}`)) rels.add(`${dir}/${name}`);
+  }
+  let verdict = { ok: true };
+  for (const rel of [...rels].sort()) {
+    verdict = verifyOneFile(path.join(projectDir, rel), sessionId, true);
+    if (!verdict.ok) break;
+  }
+  guardDataVerdicts.set(sessionId, verdict);
+  return verdict;
+}
+
 function verifyIntegrityUnbypassed(scriptPath, sessionId) {
   const member = verifyOneFile(scriptPath, sessionId, false);
   if (!member.ok || !member.walk) return member;
@@ -1497,7 +1554,7 @@ function verifyIntegrityUnbypassed(scriptPath, sessionId) {
       queue.push(lib);
     }
   }
-  return { ok: true };
+  return verifyGuardData(sessionId);
 }
 
 function pathLocality(scriptPath, projectDir) {

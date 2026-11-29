@@ -148,7 +148,7 @@ Names that stay as they are, and why. A rename slice and the old-term lint skip 
 | `2026-07-28-chain-ledger.md`, frozen fixtures (`*/fixtures/**`) | Recorded data. |
 | The session-name suffix `-console` | A data contract (`-chief` is accepted in addition). |
 | The initiative chain `workers.sh` / `resolve_workers` | The auto-ship step sense, not the fleet sense. |
-| The hook chain (`RUN_HOOK_CHAIN_*`, `--chain`) and `/himmel-update`'s "dependency chain" | Other senses of chain. |
+| The hook chain (`RUN_HOOK_CHAIN_*`, `--chain`) and `/himmel-ops:himmel-update`'s "dependency chain" | Other senses of chain. |
 | Lane-worker files (`stop-worker.sh`, `reconcile-workers.sh`) | Other sense of worker. |
 
 ## Who holds what
@@ -314,7 +314,7 @@ collision are not listed: they now use the new wording.
 | **judge** | A judge session or subagent that rules on one question. A review by the CR critic panel is a "panel review", and an independent check in the token-economy docs is a "validator". | `follow-judge`, the judge pass of the X follow-list scorer. It is being renamed to follow-scorer (ticket to come). | A judge session writes a verdict file for the chief. The follow-list judge pass scores one account and feeds a queue. The charter is `marketplace/plugins/obsidian-triage/tools/follow-judge-charter.md` and the queue is `_judge-queue.jsonl`. |
 | **chief** | The session that runs the shift (formerly supervisor session, console). | "Chief judge", a real title for the head judge. | The fleet docs and `/chief` mean the session. A title means the other, which is why the judge agent ids are `judge` and `judge-ro`, never `chief-judge*`. |
 | **worker** | A worker: one ticket, one worktree, one PR (formerly worker session). | A lane worker (a process on a dispatch backend: `scripts/lanes/stop-worker.sh`), a dispatched subagent worker (`internals/worker-spawn-matrix.md`), a Codex lane worker, `reconcile-workers.sh` and `max_workers`. Also `HIMMEL_WORKER`, the dispatched-lane marker, which a worker does not carry. | A bare "worker" is the fleet sense; every other sense is qualified (lane, subagent, Codex lane). Worker env names are `HIMMEL_WORKER_SESSION_*`, never `HIMMEL_WORKER_*`. |
-| **chain** | A **dependency chain**: workers that must run in order. A bare "chain" is never the fleet sense in new prose. | A serial hook chain and the hook runner's `--chain` flag; the token chain of a succession (`worker-sections/succession.md`); the handover skill's chain files (`next-session-N.md`, read by `arm-resume.sh`); `/himmel-update`'s six-item dependency chain; the dependency supply chain of package security (see the overlap map); the pin chain (`PIN_CHAIN_*`). | "Dependency chain" next to tickets or workers means the fleet sense. The `/himmel-update` docs and package security use the same two words for the other senses. Hooks, tokens and chain files always carry their qualifier. The hook sense is in `architecture.md` and `harness-compat.md`. |
+| **chain** | A **dependency chain**: workers that must run in order. A bare "chain" is never the fleet sense in new prose. | A serial hook chain and the hook runner's `--chain` flag; the token chain of a succession (`worker-sections/succession.md`); the handover skill's chain files (`next-session-N.md`, read by `arm-resume.sh`); `/himmel-ops:himmel-update`'s six-item dependency chain; the dependency supply chain of package security (see the overlap map); the pin chain (`PIN_CHAIN_*`). | "Dependency chain" next to tickets or workers means the fleet sense. The `/himmel-ops:himmel-update` docs and package security use the same two words for the other senses. Hooks, tokens and chain files always carry their qualifier. The hook sense is in `architecture.md` and `harness-compat.md`. |
 | **wave** | A **parallel wave**: a group of workers started together. | The idiom "wave … through" ("a guard must not wave it through"); a subagent wave (`MID-AGENT-WAVE` in `auto-arm-on-subagent-cap.sh`, `FIRST_WAVE` in `lane-readiness.mjs`); Argo CD sync waves. | "Parallel wave", or a wave of workers or tickets, means the fleet sense. The idiom is a verb. A subagent wave is a burst of `Agent` dispatches inside one session. |
 | **batch** | Not a fleet term any more: a group of workers started together is a parallel wave ("batch" was an earlier interim name). | `batch mode` in a scheduled script, a ledger batch row, a panel batch spec. | A fleet doc means a parallel wave. A script flag or a ledger means the other. |
 | **armed** | Arming (scheduled launch): launching a session on a schedule. | Opt-in auto-merge (`ARMAUTOMERGE`). That use of "armed" is kept on purpose. Starting a Monitor loop is no longer called arming, and the tick now runs in `chief-wait.sh`. | A session or a schedule means arming. A PR merge means the other. |
@@ -455,7 +455,7 @@ A cell names the script; `—` means the layer does not enforce it. Columns:
 | Lesson and enforcement files not agent-written | — | `block-lesson-enforcement-writes` | `block-lesson-enforcement-writes` | — | — | — |
 | No commit onto a merged PR's branch | — | `block-merged-pr-commit` | `block-merged-pr-commit` | pc `check-merged-branch` (warns) | — | — |
 | Chokepoints called bare | `block-chokepoint-env-prefix`, `guard-pr-check-literal` | `block-rogue-codex-exec` | `guard-pr-check-literal` | — | — | — |
-| Agent dispatch names a model and the right lane | `guard-agent-model` (blocks a Fable model, a `judge` tier override and Opus on a general-purpose or untyped dispatch without a `TIER:` or `ESCALATION:` line; allows a missing model) | `guard-subagent-model` (denies a missing model unless a fork; `SUBAGENT_MODEL_OK=1`), `guard-implementor-dispatch`, `guard-chief-dispatch` | — | — | — | — |
+| Agent dispatch names a model and the right lane | `guard-agent-model` (blocks a Fable model, a `judge` tier override, a critic or closure check sent as a judge, and Opus on a general-purpose or untyped dispatch without a `TIER:` or `ESCALATION:` line; allows a missing model, except for a critic or closure check sent as a judge) | `guard-subagent-model` (denies a missing model unless a fork, and a Haiku model on a type that keeps the Agent tool; `SUBAGENT_MODEL_OK=1`), `guard-implementor-dispatch`, `guard-chief-dispatch` | — | — | — | — |
 | Egress stays inside policy | `mcp-policy`, `block-backend-tier` | `block-graphify-egress`, `block-agent-native-egress` | `mcp-policy`, `block-backend-tier`, `block-terminal-write-fence` | — | — | — |
 | Worker discipline | `block-worker-askuserquestion`, `guard-worker-wakeup`, `guard-worker-context-handoff` (+ PreCompact), `block-subagent-park` | — | `guard-worker-context-handoff` | — | — | — |
 | Judge and relay writes confined | `guard-relay-writes` | `guard-judge-writes` | — | — | — | `go.sh` refuses under `HIMMEL_CONSOLE_LEG` / `HIMMEL_CONSOLE_RELAY` |
@@ -499,10 +499,12 @@ Facts only; nothing here is a proposed change.
 
 - `guard-agent-model` (settings) and `guard-subagent-model` (plugin) both read
   an `Agent` call's `model` field, but split the job. `guard-agent-model`
-  denies a blocked model (Fable) and a `judge` tier override, and
-  allows a missing model. `guard-subagent-model` denies a missing model for
-  every subagent type except a fork (`SUBAGENT_MODEL_OK=1` lets one through)
-  and never reads the model's value.
+  denies a blocked model (Fable), a `judge` tier override and a critic or
+  closure check sent as a judge, and otherwise allows a missing model. `guard-subagent-model` denies a missing model for
+  every subagent type except a fork (`SUBAGENT_MODEL_OK=1` lets one through),
+  and a Haiku model on a type that keeps the Agent tool (general-purpose,
+  claude, untyped, or an agent definition that leaves Agent available),
+  pointing at `haiku-worker`.
 - The green-CI check runs in `block-unresolved-cr-merge` (on `gh pr merge`) and
   in `merge-on-green.sh` (on its own merge); they guard two entry points to one
   action.

@@ -1,5 +1,6 @@
 ---
 description: Run `claude plugin eval` on one suite.
+disable-model-invocation: true
 argument-hint: <plugin> <suite>
 ---
 

@@ -49,7 +49,18 @@
 #                               the next good reading wakes; while that file is younger than
 #                               CHIEF_WAIT_PAUSED_REPROBE_SEC, default 300, the pool is not
 #                               probed again, so a stalled dispatcher cannot block every
-#                               sample), with the
+#                               sample. The one exception: a paused answer whose line 2 is
+#                               `# stale-gh rows=<n>`, n above 0, is kept in <inbox>.wait.ghpausedrows
+#                               and wakes `WAKE underfilled capacity=<cap> stale-gh rows=<n>
+#                               prs=snapshot:<age>s|none keys=<KEYS>` with those rows, once per new
+#                               key set (<inbox>.wait.ghpausedwake; exit wake-pool-ghpaused); it
+#                               touches no underfill marker, sends no pool-unresolved wake and
+#                               ignores a rows file older than CHIEF_WAIT_PAUSED_REPROBE_SEC. A
+#                               pause with no such line deletes the rows file, an outer kill keeps
+#                               it, and a good probe deletes both files. Each probe passes
+#                               NEXT_DISPATCH_DEADLINE below its own bound (bound minus 20 above
+#                               40 s, else half, never under 1; a smaller non-zero value in the
+#                               environment wins)), with the
 #                               priority-pool list (--priority-pool-only, plus
 #                               --doc when given; POOL-EMPTY when nothing is in
 #                               the pool), the earliest unreleased version's rows first under
@@ -373,7 +384,11 @@
 #                               doc write time): a nudge past bound one, the relaunch from the RESUME doc past
 #                               twice it, an owed row for a failed step, in a succession as in any other wait.
 #                               Its `SILENT-ACT <worker> ...` result line follows the WAKE line
-#                               (CHIEF_WAIT_SILENT_ACT replaces the helper). What the helper left undone, the
+#                               (CHIEF_WAIT_SILENT_ACT replaces the helper). When that line says live-silent
+#                               the WAKE line itself ends ` last="<its last words>" next: <command>`: the worker's
+#                               doc to read and the `SILENT-ACTED <worker> unblocked|relaunched|closed` bullet that
+#                               closes the sweep's silent-owed row (a nudge, a relaunch or a failure adds neither).
+#                               What the helper left undone, the
 #                               chief does and says which it did (chief-template.md). The tick line follows a
 #                               capped-waker wake.
 #
@@ -394,6 +409,11 @@
 # 45 s, plus a 2 s kill grace), the most hung senders can delay the WAKE block;
 # a worker past the budget still gets its page record, just no message. It pages what THIS
 # waiter saw rise: a denial that lands while no waiter runs is not paged.
+# A page still un-acked 30 min on, with no doc write or commit by its worker since, wakes
+# the chief (`WAKE denial-stuck <worker> <class> ...`); the operator's denial-stuck page goes
+# only when it is still parked 30 min after that wake. tick.sh never classes a "Classifier
+# unavailable" denial, and a page whose denials were all that kind (denial-unavail=) is acked
+# by the waiter itself once its worker commits after it.
 # closable=<n> (tick.sh: finished windows still open past
 # TICK_CLOSABLE_MIN minutes) wakes when it appears or changes; absent means none.
 # deadwin=<label>:closed|held (tick.sh: a worker window whose session died) wakes
@@ -1334,12 +1354,26 @@ page_send() {  # <text> <deadline epoch> [route kind]: the timeout is what is le
 # record is written FIRST, so the re-dispatch refusal holds even when the send
 # fails; both steps fail open. The page text is the worker label, count and class
 # only: this file never reads the denial log, only tick.sh's denials= field.
+worker_committed_since() {
+    local root ct
+    case "$1" in ''|.|..|*/*) return 1 ;; esac
+    root="${CHIEF_WAIT_WORKTREE_ROOT:-}"
+    if [ -z "$root" ]; then
+        root="$(cd "$REPO" && . "$REPO/scripts/lib/git-clean.sh" && git_env_scrub && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1  # swallow-ok: no primary checkout reads as no progress
+        root="${root%/.git}/.claude/worktrees"
+    fi
+    [ -e "$root/$1/.git" ] || return 1
+    ct="$(. "$REPO/scripts/lib/git-clean.sh" && git_env_scrub && GIT_CEILING_DIRECTORIES="$root" git -C "$root/$1" log -1 --format=%ct HEAD 2>/dev/null)" || return 1  # swallow-ok: an unreadable worktree reads as no progress
+    case "$ct" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$ct" -gt "$2" ]
+}
 denial_still_parked() {
     local pg pts label ldoc
     pg="$(denial_ack_dir)/$1.page"
     pts="$(denial_field "$pg" ts)"
     label="$(denial_field "$pg" leg | tr -cd 'A-Za-z0-9._#+-')"
     [ -n "$label" ] || label="$1"
+    ! worker_committed_since "$label" "$pts" || return 1
     ldoc="$(worker_doc_of "$label")"
     if [ -z "$ldoc" ]; then [ $(( $(stuck_now) - pts )) -le "$stuck_bound_secs" ]; return; fi
     ! doc_written_since "$ldoc" "$pts"
@@ -1351,7 +1385,7 @@ page_denials() {
         key="$(denial_key "$worker")"
         held="$(denial_unacked "$key" 2>/dev/null)" && [ "$(denial_rank "${held%% *}")" -ge "$(denial_rank "$cls")" ] && denial_still_parked "$key" && continue
         kind=denial-page
-        denial_page_write "$worker" "$n" "$cls" || kind=""
+        denial_page_write "$worker" "$n" "$cls" "win=$(( denials_window_secs / 60 ))" || kind=""
         # A native worker launched with Remote Control is answered from the
         # Claude app; name its session. No such session found (claudex, unprofiled): the plain text.
         rc_name="$(rc_session_for "$worker")"
@@ -1422,33 +1456,65 @@ ticket_of_doc() {
     t="$(basename "${1:-x}" | grep -oE '^[A-Z][A-Z0-9]*-[0-9]+')" || t="its ticket"
     printf '%s' "$t"
 }
+chief_window_secs=1800
+denials_window_secs="${TICK_DENIALS_WINDOW_MIN:-30}"
+case "$denials_window_secs" in ''|*[!0-9]*) denials_window_secs=30 ;; esac
+denials_window_secs=$(( 10#$denials_window_secs * 60 ))
+denials_skew_secs=300
 page_denials_stuck() {
-    local d pg key label pts now end ldoc ticket rc_name act cutover
-    declare -F denial_stuck_claim >/dev/null || return 0
+    local d pg key label pts now end ldoc ticket rc_name act cutover unav reach win cls cf chief_at woke=1
+    declare -F denial_stuck_claim >/dev/null || return 1
     d="$(denial_ack_dir)"
-    [ -d "$d" ] || return 0
+    [ -d "$d" ] || return 1
     cutover="$(denial_stuck_cutover)"
     now="$(stuck_now)"
+    unav="$(field denial-unavail "$tick_line")"
+    reach="${unav##*@}"
+    case "$unav" in *@*) ;; *) reach="" ;; esac
+    case "$reach" in ''|*[!0-9]*) unav=",," ;; *) unav=",$(printf '%s' "${unav%@*}" | tr -cd 'A-Za-z0-9._#+,-')," ;; esac
     for pg in "$d"/*.page; do
         [ -r "$pg" ] || continue
         key="$(basename "$pg" .page)"
         denial_unacked "$key" >/dev/null || continue
         pts="$(denial_field "$pg" ts)"
+        label="$(denial_field "$pg" leg | tr -cd 'A-Za-z0-9._#+-')"
+        [ -n "$label" ] || label="$key"
+        case "$unav" in
+            *",$label,"*)
+                win="$(denial_field "$pg" win)"
+                case "$win" in ''|*[!0-9]*) win=$(( denials_window_secs / 60 )) ;; esac
+                if [ "$reach" -le $(( pts - 10#$win * 60 - denials_skew_secs )) ] && worker_committed_since "$label" "$pts" && denial_waiter_ack "$key" "$pts"; then continue; fi ;;
+        esac
         [ -z "$cutover" ] || [ "$pts" -gt "$cutover" ] || continue
         [ $(( now - pts )) -ge "$stuck_secs" ] || continue
         denial_still_parked "$key" || continue
-        label="$(denial_field "$pg" leg | tr -cd 'A-Za-z0-9._#+-')"
-        [ -n "$label" ] || label="$key"
+        cls="$(denial_field "$pg" class)"
         ldoc="$(worker_doc_of "$label")"
         ticket="$(ticket_of_doc "$ldoc")"
+        cf="$d/$key.$pts.chief"
+        if [ ! -e "$cf" ]; then
+            if printf '%s\n' "$now" 2>/dev/null > "$cf.$$" && [ -s "$cf.$$" ] && ln "$cf.$$" "$cf" 2>/dev/null; then  # swallow-ok: a marker that cannot be written falls through to the operator page
+                rm -f "$cf.$$"
+                printf 'WAKE denial-stuck %s %s parked %s min on %s. Review it, then: bash %s/ack-denial.sh %s (the operator is paged if it is still parked in %s min)\n' \
+                    "$label" "$cls" $(( (now - pts) / 60 )) "$ticket" "$HERE" "$label" $(( chief_window_secs / 60 ))
+                woke=0
+                continue
+            fi
+            rm -f "$cf.$$" 2>/dev/null
+            [ ! -s "$cf" ] || continue
+        else
+            chief_at="$(sed -n 1p "$cf" 2>/dev/null)"  # swallow-ok: an unreadable wake time falls back to the marker's mtime
+            case "$chief_at" in ''|*[!0-9]*) chief_at="$(stat -c %Y "$cf" 2>/dev/null)" || chief_at="$now" ;; esac  # gnu-ok: Linux-only kit; swallow-ok: no mtime holds the window open this pass
+            [ $(( now - chief_at )) -ge "$chief_window_secs" ] || continue
+        fi
         rc_name="$(rc_session_for "$label")"
         act="run ack-denial.sh $label"
         [ -z "$rc_name" ] || act="open the Remote Control session $rc_name in the Claude app, or run ack-denial.sh $label"
         denial_stuck_claim "$key" "$pts" || continue
         end=$(( $(date +%s) + page_timeout ))
-        page_send "Worker $label on $ticket has been parked 30 min by a classifier denial ($(denial_field "$pg" class)). Blocks: $ticket. Do: $act" "$end" denial-stuck
+        page_send "Worker $label on $ticket has been parked $(( (now - pts) / 60 )) min by a classifier denial ($cls) and the chief has not cleared it. Blocks: $ticket. Do: $act" "$end" denial-stuck
     done
-    return 0
+    return "$woke"
 }
 
 # rc_session_for: <worker label> - prints the Remote Control session name of the live
@@ -1477,11 +1543,15 @@ rc_session_for() {
 # probe may have read a transient empty pool, and the streak never re-woke on it.
 underfill_file="$inbox.wait.underfill"
 pool_paused_file="$inbox.wait.poolpaused"
+ghpaused_rows_file="$inbox.wait.ghpausedrows"
+ghpaused_seen_file="$inbox.wait.ghpausedwake"
+ghpaused_fresh=""
 unowned_file="$inbox.wait.unowned"
 unowned_none_streak=0
 dispatch_cmd="${CHIEF_WAIT_DISPATCH:-$HERE/next-dispatchable.sh}"
 pool_probe() { # [timeout secs] sets pool_lf (the dispatch flags), pool_out (the priority-pool pass) and pool_sig (its sorted key set)
-    local budget="${1:-${CHIEF_WAIT_DISPATCH_TIMEOUT:-420}}" paused_age
+    local budget="${1:-${CHIEF_WAIT_DISPATCH_TIMEOUT:-420}}" paused_age deadline=() secs
+    ghpaused_fresh=""
     pool_lf=(); pool_out=""; pool_sig=""; pool_summary=""; pool_counts=""; pool_unresolved=""; pool_keys=""; pool_dispatch=""; pool_left=""
     [ -r "$dispatch_cmd" ] || return 0
     if [ -e "$pool_paused_file" ]; then
@@ -1492,15 +1562,29 @@ pool_probe() { # [timeout secs] sets pool_lf (the dispatch flags), pool_out (the
     [ -z "$console_doc" ] || pool_lf+=(--doc "$console_doc")  # its Live state `priority:` line ranks tier 1
     [ -z "$legs_from" ] || pool_lf+=(--workers-from "$legs_from")  # live workers' files must reach the collision check
     pool_paused=""
-    pool_out="$(timeout -k 2 "$budget" bash "$dispatch_cmd" --priority-pool-only --dispositions "${pool_lf[@]}" </dev/null 2>/dev/null 9>&-)"; pool_rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the rc is kept and read below, a pause or a timeout is paused, any other failure drops its rows
+    case "$budget" in
+        ''|0|*[!0-9]*) ;;
+        *)  secs=$((10#$budget / 2)); [ "$((10#$budget))" -le 40 ] || secs=$((10#$budget - 20))
+            [ "$secs" -ge 1 ] || secs=1
+            case "${NEXT_DISPATCH_DEADLINE:-}" in ''|*[!0-9]*) ;; *) [ "$((10#$NEXT_DISPATCH_DEADLINE))" -eq 0 ] || [ "$((10#$NEXT_DISPATCH_DEADLINE))" -ge "$secs" ] || secs=$((10#$NEXT_DISPATCH_DEADLINE)) ;; esac
+            deadline=(env "NEXT_DISPATCH_DEADLINE=$secs") ;;
+    esac
+    pool_out="$(${deadline[@]+"${deadline[@]}"} timeout -k 2 "$budget" bash "$dispatch_cmd" --priority-pool-only --dispositions "${pool_lf[@]}" </dev/null 2>/dev/null 9>&-)"; pool_rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the rc is kept and read below, a pause or a timeout is paused, any other failure drops its rows
     case "$pool_rc" in 124|137) pool_paused=1 ;; esac
     case "$pool_out" in '# quota-pause '*|'# gh-stall '*) pool_paused=1 ;; esac
     if [ -n "$pool_paused" ]; then
+        case "$pool_rc" in
+            124|137) ;;
+            *)  case "$(printf '%s\n' "$pool_out" | sed -n 2p)" in
+                    '# stale-gh rows='[1-9]*) printf '%s\n' "$pool_out" > "$ghpaused_rows_file" 2>/dev/null && ghpaused_fresh=1 ;;
+                    *) rm -f "$ghpaused_rows_file" ;;
+                esac ;;
+        esac
         pool_out=""
         printf 'pool=paused\n' > "$pool_paused_file" 2>/dev/null  # swallow-ok: the marker is informational, the pause holds without it
         return 1
     fi
-    if [ "$pool_rc" -eq 0 ]; then rm -f "$pool_paused_file"; else pool_out=""; fi
+    if [ "$pool_rc" -eq 0 ]; then rm -f "$pool_paused_file" "$ghpaused_rows_file" "$ghpaused_seen_file"; else pool_out=""; fi
     pool_summary="$(printf '%s\n' "$pool_out" | DOC='' bash "$HERE/tick.sh" --pool-dispositions --doc "$console_doc" 2>/dev/null)" || pool_summary=""  # swallow-ok: an unavailable interpreter keeps the legacy underfill wake, never an all-clear
     pool_keys="$(printf '%s\n' "$pool_summary" | sed -n 's/^# pool-keys //p')"  # a stacked-series row names its tickets here, joined to its row by line number
     pool_sig="$(printf '%s\n' "$pool_out" | awk -v pk="$pool_keys" '
@@ -1539,6 +1623,22 @@ pool_view() { # stdin: the pool pass; stdout: its ticket rows grouped under a '#
             for (i = 1; i <= NR; i++) if (kind[i] == "series") { if (!hs++) print "# dispatchable as one series worker"; print line[i] }
             for (i = first; i <= NR; i++) if (kind[i] == "rest") print line[i]
         }'
+}
+ghpaused_wake() {
+    local age mtime keys head
+    [ -n "${pool_paused:-}" ] && [ -e "$ghpaused_rows_file" ] || return 1
+    if [ -z "$ghpaused_fresh" ]; then
+        mtime="$(stat -c %Y "$ghpaused_rows_file")" || return 1  # gnu-ok: Linux-only kit
+        age=$(( $(date +%s) - mtime ))
+        [ "$age" -le "${CHIEF_WAIT_PAUSED_REPROBE_SEC:-300}" ] || return 1
+    fi
+    keys="$(awk -F'\t' '$NF == "stale-gh" { print $2 }' "$ghpaused_rows_file" | sort -u)"
+    [ -n "$keys" ] || return 1
+    set_wake "$keys" "$ghpaused_seen_file" 10080 || return 1
+    head="$(sed -n 2p "$ghpaused_rows_file")"
+    printf 'WAKE underfilled capacity=%s stale-gh rows=%s prs=%s keys=%s\n%s\n' "$cap_val" "$(printf '%s\n' "$head" | sed -n 's/^# stale-gh rows=\([0-9]*\).*/\1/p')" "${head##* prs=}" "$(printf '%s\n' "$keys" | paste -sd, -)" "$tick_line"
+    cat "$ghpaused_rows_file"
+    printf '# stale-gh rows are read from the Jira mirror while GitHub is paused: a hint, not a launch order; with prs=none no open PR was checked\n'
 }
 # underfill_wake: prints the WAKE block for the pool pool_probe just read and succeeds. A
 # pool-unresolved block whose unresolved lines match the last one woken (or digested) is
@@ -1731,6 +1831,35 @@ relaunch_wake() {
     case ",$1," in *',?,'*) items="$(printf '%s\n' "$fired" "$(cat "$relaunch_file" 2>/dev/null)" | awk 'NF && !seen[$0]++')" ;; esac  # swallow-ok: no marker yet adds nothing to keep
     set_wake "$items" "$relaunch_file" "${CHIEF_WAIT_RELAUNCH_REWAKE_MIN:-60}" || return 1
     printf '%s\n' "$fired" | awk 'NF { i = index($0, ":"); print "WAKE relaunch-owed " substr($0, 1, i - 1) " " substr($0, i + 1) }'
+}
+heldhi_file="$inbox.wait.heldhi"
+held_hi_wake() {
+    local keys n shown
+    case "$1" in
+        '?') return 1 ;;
+        '') rm -f "$heldhi_file"; return 1 ;;
+    esac
+    keys="$(printf '%s\n' "$1" | tr ',' '\n')"
+    set_wake "$keys" "$heldhi_file" "${CHIEF_WAIT_HELDHI_REWAKE_MIN:-$(rule_rewake held-hi)}" || return 1
+    n="$(printf '%s\n' "$keys" | grep -c .)"
+    shown="$(printf '%s\n' "$keys" | head -n 10 | paste -sd, -)"
+    [ "$n" -le 10 ] || shown="$shown +$((n - 10)) more"
+    printf 'WAKE held-priority n=%s %s\n' "$n" "$shown"
+    if grep -q '^# held-hi [^ ]* no-scope ' "$hb_file.tickout"; then
+        printf 'fix no-scope: a readiness: comment with a Writes: line, or close; --why-ticket <KEY> names every gate\n'
+    fi
+    if grep -q '^# held-hi [^ ]* merged-no-remainder ' "$hb_file.tickout"; then
+        printf "fix merged-no-remainder: a Remaining: or deferred line in the merged PR's body, or close\n"
+    fi
+    return 0
+}
+closecand_file="$inbox.wait.closecand"
+close_cand_note() {
+    [ -n "$1" ] && [ "$housekeeping_secs" -ne 0 ] || return 1
+    [ ! -f "$closecand_file" ] || [ "$1" != "$(cat "$closecand_file")" ] || return 1
+    if housekeeping_add close-candidate "$1"; then return 0; fi
+    printf '%s\n' "$1" > "$closecand_file"
+    return 1
 }
 unowned_aged_file="$inbox.wait.unowned-aged"
 unowned_aged_wake() {
@@ -1961,27 +2090,50 @@ stale_wake() {
     printf '%s\n' "$new"
 }
 
-refused_file="$inbox.wait.refused"
 refused_wake() {
-    local stem
+    local stem bucket seen sdir
     [ -n "$console_doc" ] || return 1
     stem="${console_doc##*/}"
     stem="${stem%.md}"
+    bucket="$(realpath -m -- "$inbox")"; bucket="${bucket%/consoles/*}"  # prim-ok: the inbox was fenced at start; realpath -m resolves the bucket directory the marker is keyed on # gnu-ok: Linux-only kit (PLATFORM GUARD)
+    sdir="${TICK_STATE_DIR:-${HOME:-}/.himmel/state}"
+    seen="$sdir/rm-refused-seen-$(drift_claim_key "$bucket")"
     # shellcheck disable=SC2016  # the python program is single-quoted on purpose
     python3 -I -c '
-import os, re, sys
-tsv, marker, today = sys.argv[1:4]
+import fcntl, os, re, sys
+tsv, marker, today, bucket = sys.argv[1:5]
 try:
     rows = [l.rstrip("\n").split("\t") for l in open(tsv) if l.strip()]
 except OSError:
     sys.exit(1)
+lock = open(marker + ".lock", "a")
+fcntl.flock(lock, fcntl.LOCK_EX)
 # a row is key, ruling, reason, asks_operator and, from a newer tick, ground and remedy; an older four-column row has neither
 rows = [r + ["", ""] if len(r) == 4 else r for r in rows if len(r) in (4, 6)]
 cl = lambda s: " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", s).split())
 try:
-    seen = set(l.strip() for l in open(marker))
+    held = [l.strip() for l in open(marker) if l.strip()]
 except OSError:
-    seen = set()
+    held = []
+    cdir = os.path.join(bucket, "consoles")
+    try:
+        names = sorted(os.listdir(cdir))
+    except OSError:
+        names = []
+    for n in names:
+        if not n.endswith(".wait.refused"):
+            continue
+        try:
+            held.extend(l.strip() for l in open(os.path.join(cdir, n)) if l.strip())
+        except OSError:
+            pass
+        try:
+            if open(os.path.join(cdir, n + ".day")).read().strip() == today:
+                with open(marker + ".day", "w") as f:
+                    f.write(today + "\n")
+        except OSError:
+            pass
+seen = set(held)
 try:
     day = open(marker + ".day").read().strip()
 except OSError:
@@ -2000,14 +2152,14 @@ if other and day != today:
     woke += other
     with open(marker + ".day", "w") as f:
         f.write(today + "\n")
-keep = [pair(r) for r in rows if pair(r) in seen or pair(r) in woke]
+keep = list(dict.fromkeys(held + woke))[-5000:]
 with open(marker + ".tmp", "w") as f:
     f.write("".join(p + "\n" for p in keep))
 os.replace(marker + ".tmp", marker)
 if not lines:
     sys.exit(1)
 print("\n".join(lines))
-' "${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/rm-refused-$stem.tsv" "$refused_file" "$(date -u +%Y-%m-%d)" 2>/dev/null
+' "$sdir/rm-refused-$stem.tsv" "$seen" "$(date -u +%Y-%m-%d)" "$bucket" 2>/dev/null
 }
 
 lists_file="$inbox.wait.lists"
@@ -3500,7 +3652,7 @@ silent_emit() { # <label> <signal> <detail>: prints the WAKE line and succeeds w
     if grep -qxF -- "$key" "$silent_file" 2>/dev/null; then  # swallow-ok: no marker yet reads empty, so the first sight wakes
         act_line="$(silent_act "$label" "$signal" "$m")"
         case "$act_line" in ''|*' done'|*' none'|*' fresh'|*' busy') return 1 ;; esac
-        printf 'WAKE worker-silent %s signal=%s silent=%sm\n' "$label" "$signal" "$(( ( $(date +%s) - m ) / 60 ))"
+        printf 'WAKE worker-silent %s signal=%s silent=%sm%s\n' "$label" "$signal" "$(( ( $(date +%s) - m ) / 60 ))" "$(silent_next "$label" "$act_line")"
         printf '%s\n' "$act_line"
         silent_failed_note "$label" "$m" "$act_line"
         return 0
@@ -3511,9 +3663,17 @@ silent_emit() { # <label> <signal> <detail>: prints the WAKE line and succeeds w
     [ -z "$console_doc" ] || bash "$HERE/append-results.sh" "$console_doc" "WORKER-SILENT $label signal=$signal$detail: $act; the chief was woken" >/dev/null 2>&1 9>&- || true  # swallow-ok: a doc that cannot take the bullet still wakes and pages
     page_send "WORKER-SILENT $label signal=$signal$detail - $act" $(( $(date +%s) + page_timeout )) worker-silent
     act_line="$(silent_act "$label" "$signal" "$m")"
-    printf 'WAKE worker-silent %s signal=%s%s\n' "$label" "$signal" "$detail"
+    printf 'WAKE worker-silent %s signal=%s%s%s\n' "$label" "$signal" "$detail" "$(silent_next "$label" "$act_line")"
     [ -z "$act_line" ] || printf '%s\n' "$act_line"
     silent_failed_note "$label" "$m" "$act_line"
+}
+silent_next() {
+    local last wdoc
+    case "$2" in *' live-silent'*) ;; *) return 0 ;; esac
+    last="$(printf '%s' "$2" | sed -n 's/.* \(last="[^"]*"\).*/\1/p')"
+    wdoc="$(worker_doc_of "$1")"
+    [ -z "$wdoc" ] || wdoc="$(printf '%q' "$wdoc")"
+    printf '%s next: read %s, check its blocked step against its brief, do it, then bash %s/append-results.sh %s "SILENT-ACTED %s unblocked|relaunched|closed: <what you did>"' "${last:+ $last}" "${wdoc:-its doc}" "$(printf '%q' "$HERE")" "$(printf '%q' "$console_doc")" "$1"
 }
 silent_failed_note() {
     case "$3" in *' helper-failed '*) printf '%s helper-failed %s\n' "$1" "$2" >> "$silent_file" 2>/dev/null ;; esac
@@ -3790,7 +3950,7 @@ while :; do
             hold_out=""
             case "$(field hreg "$tick_line")" in ''|'?'|*/*/0) ;; *) hold_out="$(page_hold_asks)" || hold_out="" ;; esac
             if [ -n "$hold_out" ]; then printf '%s\n%s\n' "$hold_out" "$tick_line"; exit_reason='wake-hold-ask'; exit 0; fi
-            page_denials_stuck
+            if denial_out="$(page_denials_stuck)"; then printf '%s\n%s\n' "$denial_out" "$tick_line"; exit_reason='wake-denial-stuck'; exit 0; fi
             # a capped waker on a doc quiet past the bound: wake the chief, alert the operator
             if silent_out="$(silent_wake)"; then
                 printf '%s\n%s\n' "$silent_out" "$tick_line"
@@ -3800,7 +3960,12 @@ while :; do
                 printf '%s\n%s\n' "$relaunch_out" "$tick_line"
                 exit_reason='wake-relaunch-owed'; exit 0
             fi
-            resume_stale_read="" resume_stale_keys=""
+            if close_cand_note "$(field close-cand "$tick_line")"; then exit_reason='wake-close-candidate'; exit 0; fi
+            if held_hi_out="$(held_hi_wake "$(field held-hi "$tick_line")")"; then
+                printf '%s\n%s\n' "$held_hi_out" "$tick_line"
+                exit_reason='wake-held-priority'; exit 0
+            fi
+            resume_stale_read="" resume_stale_keys="" pool_paused=""
             case "$cap_val" in
                 UNDERFILLED:*)
                     if [ ! -e "$underfill_file" ]; then
@@ -3812,6 +3977,7 @@ while :; do
                     elif underfill_repool; then
                         if underfill_wake; then exit_reason='wake-pool'; exit 0; fi
                     fi
+                    if ghpaused_wake; then exit_reason='wake-pool-ghpaused'; exit 0; fi
                     if resume_stale_out="$(resume_stale_wake)"; then
                         printf 'WAKE resume-stale %s\n%s\n' "$resume_stale_out" "$tick_line"
                         exit_reason='wake-resume-stale'; exit 0

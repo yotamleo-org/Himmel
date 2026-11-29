@@ -98,10 +98,11 @@ sealed scope and reports).
 
 **The sealed scope is not a write fence.** A worker's write onto a file another
 live worker or open PR holds is denied, and the deny says how to ask the chief. A
-write onto a free file outside the brief's `Writes` passes: it is claimed, recorded
+write onto a free file outside the brief's `Writes` passes, a trust path excepted in a
+repo with `scripts/ci/ci-trust-paths.txt` (its first write waits for a grant): it is claimed, recorded
 and named on the PR's `outside-writes:` line, so scope creep is refused by review
 and `## Ticket coverage`, not at the write. A `holds.py grant` lets one worker write
-one held file and widens nothing else; only a token-bearing revision widens the scope.
+one held file or free trust path and widens nothing else; only a token-bearing revision widens the scope.
 
 **Completion condition (required alongside the block):** every
 brief this token protects must also state its own completion condition
@@ -272,6 +273,18 @@ by any same-uid session. It is tracked as a backlog ticket (search Jira, the
 icebox project included, for RETASK plaintext token), the recorded disposition
 of the panel finding that raised it (`deferred`, not `disproved` — the finding
 is correct).
+
+**Where a worker's current token lives.** For a worker whose brief `gen-briefs.py` or `drift-brief.py`
+wrote, `chief-kit/worker-token.sh` is the one owner. Its record (`worker-tokens.jsonl` in the worker
+doc's bucket) holds generations only, never a token or a digest of one: each token is derived from the
+chief's GO key per worker doc and generation, so the GO key is the secret to guard. A rotation becomes
+current only through the worker's own `SUCCESSION accepted` bullet naming its chief, or the chief's
+`set` after a quote-back it saw. `relay-batch.sh`, `go-batch.sh` and `auto-go.sh` ask
+`worker-token.sh current` first and fall back to the `## Live state` span and the brief only when the
+worker has no usable record. For a live worker with a usable record, `chief.sh next` writes `@record`
+(no token) in place of a missing span or a well-formed `NONCE-UNKNOWN` span. `worker-token.sh`
+refuses inside a chief-spawned worker or relay. A same-uid process that can read the GO key can derive
+any generation, the same class as forging a GO mac (a ceilings-ledger row).
 
 **Unchanged:** the EXPANSION/REDIRECT/narrowing semantics
 themselves, and every rule in §1–§3; this adds a succession path, it does not

@@ -175,15 +175,16 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `config-audit` | escalate | `scripts/lib/config-audit.sh` | A session changed .env: JIRA_API_TOKEN. Blocks: nothing. Do: check it was you, else restore the file from its backup |
 | `hold-ask-operator` | escalate | `scripts/handover/chief-kit/chief-wait.sh` | A worker on a ticket needs a settings or CI file: .github/workflows/ci.yml. Blocks: that worker. Do: in a real terminal, run: bash scripts/handover/chief-kit/go.sh grant the-ticket |
 | `hold-ask-stuck` | escalate | `scripts/handover/chief-kit/chief-wait.sh` | A file ask waited 30 min: a worker wants .github/workflows/ci.yml, held by another ticket. Blocks: that worker. Do: in a real terminal, run: bash scripts/handover/chief-kit/go.sh grant the-ticket |
-| `denial-stuck` | escalate | `scripts/handover/chief-kit/chief-wait.sh` | A worker N4992b has been parked 30 min by a classifier denial (PAUSE-RISK). Blocks: its ticket. Do: open the session in Remote Control, or run ack-denial.sh with the label |
+| `denial-stuck` | escalate | `scripts/handover/chief-kit/chief-wait.sh` | A worker N4992b has been parked 61 min by a classifier denial (PAUSE-RISK) and the chief has not cleared it. Blocks: its ticket. Do: open the session in Remote Control, or run ack-denial.sh with the label |
 | `monitor-chat-down` | escalate | `scripts/telegram/poller.ts` | The monitoring group is getting no messages (unset); 3 are kept on the station. Blocks: routine monitoring only. Do: check the two monitoring lines in the bridge env file and that the monitoring bot is in its group, then restart the bridge |
 | `recover-failed` | escalate | `scripts/station-ops/recover.sh` | Reboot recovery failed: the bridge did not come back. Blocks: every Telegram message. Do: run systemctl --user restart telegram-bridge.service |
 | `bypass-ask` | escalate | `scripts/station-ops/bypass-launchd.sh` | A chief asked to launch a worker with a bypass: it wants settings access for one ticket. Blocks: that launch. Do: reply go 4821 to launch it, or no 4821 to refuse; the ask expires in 6 h |
 | `bypass-failed` | escalate | `scripts/station-ops/bypass-launchd.sh` | A bypass launch you approved failed (rc 1): the worker did not start. Blocks: that worker. Do: read the launch log in the bypass queue, then ask the chief to relaunch it |
 | `chief-reply` | escalate | `docs/handover/running-a-chief.md` | A chief's reply to the operator, sent through chief-route.ts; ticket keys and PR numbers carry their plain words; a key whose title cannot be read stays bare (see title-unresolved). |
+| `chief-ask` | escalate | `scripts/handover/chief-kit/ask-mirror.sh` | A `Needs you:` ask the Stop hook posts from a chief's console reply, or an owed operator notice `owed-service.py` sends. It is an owed send, so its group row decides the chat: the needs-you chat (else `TELEGRAM_STATUS_CHAT_ID`), else the DM; a request already queued to the DM stays there on retry, and a group that has not taken it after three sends is replaced by one send to the DM with the prefix `(the <group> group did not take this)`. The receipt, the `DELIVERED` line and the ask record (`asks.ndjson`, with the group id) follow that chat, and an answer typed in the group or in the DM binds to the ask. |
 | `hold-ask-chief` | silent | `scripts/handover/chief-kit/chief-wait.sh` | A worker wants scripts/cr/critic-panel.sh, held by another ticket. Blocks: that worker. Do: in a real terminal, run: bash scripts/handover/chief-kit/go.sh grant the-ticket |
 | `api-lane-call-failed` | silent | `scripts/api-lane/claude-api.sh` | An API call failed for a reason the chief can handle (a per-call budget cap, a timeout, an error exit); the launcher appends one line to the chief's bridge inbox and sends nothing to any chat. With no armed chief inbox it pages the operator as before. A rejected account (credit gone, key invalid) is not this kind: it still pages the operator. |
-| `denial-page` | silent | `scripts/handover/chief-kit/chief-wait.sh` | A session was parked by classifier denials; chief-wait handles it, and `denial-stuck` escalates after 30 minutes, so nothing is sent to any chat. |
+| `denial-page` | silent | `scripts/handover/chief-kit/chief-wait.sh` | A session was parked by classifier denials; chief-wait handles it, so nothing is sent to any chat. A page still parked after 30 minutes wakes the chief, and `denial-stuck` escalates to the operator 30 minutes after that wake, or at once if the waiter cannot record the wake. |
 | `title-unresolved` | monitor | `scripts/telegram/chief-route.ts` | A line sent through chief-route.ts named a ticket key whose title could not be read on the station. The line keeps the bare key. One report per line names such keys, ten at most, and counts the rest. A report that names a salus key goes to the operator chat instead. |
 | `worker-silent` | silent | `scripts/handover/chief-kit/chief-wait.sh` | A worker went silent; the chief handles it, so nothing is sent to any chat. |
 | `denied-launch` | monitor | `scripts/handover/chief-kit/denied-launch-alert.sh` | A worker launch was denied by the classifier; details stay on the station log. |
@@ -237,7 +238,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:snyk-scan` | escalate | `scripts/security/snyk-scan-cadence.sh` | snyk-scan: the scan found high findings. Cause: high-findings. Blocks: nothing yet. Do: read the scan log and decide which finding to fix |
 | `cadence:graph-key-*` | escalate | `scripts/graphify/semantic-update.sh` | graph-key-A: account A API key rejected. Cause: HTTP 401 or 403 from the provider. Blocks: the semantic graph update for that account. Do: rotate that account's key file, or remove the account from the route |
 | `cadence:graph-semantic-*` | monitor | `scripts/graphify/graph-cadence.sh` | Any `cadence:graph-semantic-*` kind: a scheduled worker of that family reported a failure. |
-| `cadence:vm-maintain-login-*` | monitor | `scripts/vm/vm-maintain.sh` | Any `cadence:vm-maintain-login-*` kind: a scheduled worker of that family reported a failure. |
+| `cadence:vm-maintain-login-*` | escalate | `scripts/vm/vm-maintain.sh` | Any `cadence:vm-maintain-login-*` kind: a test VM is signed out of an account, which only the operator can sign back in. |
 | `cadence:grafana-Flow_run_truncated` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Flow run truncated. |
 | `cadence:grafana-Flow_run_error` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Flow run error. |
 | `cadence:grafana-Flow_run_stalled` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Flow run stalled. |
@@ -256,10 +257,19 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:grafana-Scheduled_eval_has_no_ledger_series` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Scheduled eval has no ledger series. |
 | `cadence:grafana-DatasourceNoData` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: DatasourceNoData. |
 | `chief-status` | escalate | `docs/handover/running-a-chief.md` | A chief's status summary or merge report that needs no answer. |
-| `spec-cc` | escalate | `scripts/handover/chief-kit/spec-cc.sh` | The operator's copy of a core spec the chief signed, when no page could be sent. |
+| `spec-cc` | escalate | `scripts/handover/chief-kit/spec-cc.sh` | The operator's copy of a core spec the chief signed: one text line, and the sealed page when one could be sent. The page file goes to the same `spec-copy` chat (the poller sends a file to a group only for a sha256-checked `send-file --sign --kind spec-cc` line, and only to the `spec-copy` chat; a plain `--sign` page stays in the DM, and `send-file` refuses a group chat id outright), or to the DM when none is set. |
 | `spec-signer` | escalate | `scripts/handover/chief-kit/spec-signer-alert.sh` | Who now signs the specs of a scope, or that the operator's signature was recorded. |
 | `bridge-dispatch-failed` | escalate | `scripts/telegram/poller.ts` | Every dispatch for one session keeps failing with the same error. |
 | `chief-heartbeat-stale` | escalate | `scripts/telegram/poller.ts` | A running chief's wait heartbeat has gone stale. |
+| `critic-floor-only` | monitor | `scripts/cr/critic-panel.sh` | No non-Claude critic answered, so the Claude floor reviewed the PR and its review counts. |
+| `critic-no-review` | escalate | `scripts/cr/critic-panel.sh` | No critic reviewed the PR (the Claude floor failed too, or a critic ran on the subscription and its review was dropped). |
+| `doctor-fail` | escalate | `scripts/doctor-cadence.sh` | A new himmel-doctor FAIL; a new WARN still goes as `cadence:himmel-doctor`. |
+| `auth-expired` | escalate | `docs/internals/telegram-bridge.md` | A login on the station expired. No sender passes this kind yet. |
+| `pair-request` | escalate | `docs/internals/telegram-bridge.md` | A Telegram user asked to pair with the bridge. No sender passes this kind yet. |
+| `route-ping` | monitor | `scripts/telegram/routes.ts` | The test line `routes.ts ping` sends to each configured group. |
+| `session-end` | monitor | `scripts/telegram/session-status.ts` | A Claude session ended (the SessionEnd hook). |
+| `session-notification` | monitor | `scripts/telegram/session-status.ts` | A Claude session waits at its own prompt (the Notification hook). |
+| `api-lane-alert` | monitor | `scripts/api-lane/claude-api.sh` | An API lane call was refused or rejected and no chief inbox took it. |
 
 A message with no kind is an `unclassified` escalate and goes to the operator chat. That is deliberate in one place: `chief-wait.sh` sends a denial page with no kind when it could not write the page record, so a page that could not be remembered is never made quiet. `bypass-launchd.sh` names a kind on every line it sends: `bypass-ask` for the go-or-no ask, `bypass-failed` for a failed launch, and `bypass-result` for every verdict and refusal.
 
@@ -267,15 +277,75 @@ Every `monitor` row also carries an `on-alert` field that says what should happe
 
 ### Chats by group
 
-Every `escalate` row also names a `group`, which picks the chat for a line addressed to the operator's DM. `kindChat` in `chief-route.ts` decides it, both for `chief-route.ts reply` and for the poller's own notices.
+Every `escalate` row also names a `group`, which picks the chat for a line addressed to the operator's DM. `kindChat` in `chief-route.ts` decides it, both for `chief-route.ts reply` and for the poller's own notices. A sender never names a chat: it passes `--kind` and the chat `operator`.
 
 | Group | Chat | Kinds |
 |---|---|---|
-| `asks` | the operator's DM, always: the answers are read only there | `chief-reply`, `hold-ask-operator`, `hold-ask-stuck`, `denial-stuck`, `bypass-ask`, `version-approval`, `spec-cc`, `spec-signer` |
-| `alerts` | `TELEGRAM_ALERTS_CHAT_ID`, else the DM | `token-in-output`, `config-audit`, `merge-blocked`, `recover-failed`, `monitor-chat-down`, `cadence:security-audit`, `cadence:snyk-scan`, `cadence:graph-key-*`, `bypass-failed`, `bridge-dispatch-failed`, `chief-heartbeat-stale` |
-| `status` | `TELEGRAM_STATUS_CHAT_ID`, else the DM | `chief-status`, `afk-grant-expired` |
+| `dm` | the chat the line was addressed to | `chief-reply` |
+| `needs-you` | the `needs-you` chat, else `TELEGRAM_STATUS_CHAT_ID`, else the DM | `chief-ask`, `hold-ask-operator`, `hold-ask-stuck`, `denial-stuck`, `version-approval`, `spec-signer`, `merge-blocked`, `token-in-output`, `config-audit`, `chief-status`, `afk-grant-expired` |
+| `errors` | the `errors` chat, else `TELEGRAM_ALERTS_CHAT_ID`, else the DM | `recover-failed`, `bridge-dispatch-failed`, `chief-heartbeat-stale`, `monitor-chat-down`, `bypass-failed`, `cadence:security-audit`, `cadence:snyk-scan`, `cadence:graph-key-*`, `critic-no-review`, `doctor-fail` |
+| `go-grants` | the `go-grants` chat, else the DM | `bypass-ask` |
+| `sign-in` | the `sign-in` chat, else the DM | `cadence:vm-maintain-login-*`, `auth-expired`, `pair-request` |
+| `spec-copy` | the `spec-copy` chat, else the DM | `spec-cc` |
 
-The two keys are read from `himmel.conf.local`, then `himmel.conf`, and never from the process environment. A valid value is a negative group id that is not in access.json `groups`; anything else goes to the DM. For a value that is set but not valid, the route log records `operator-fallback:<group>` (a re-routed line is `group:<group>`). A conf file that exists but cannot be read, and every layer under it, sets no group. A kind group is never in the access list, so nothing sent there reaches a chief. A line with no kind or an unlisted kind, a line addressed to another chat, a line that names salus, an owed send and a file all stay where they were addressed. When Telegram does not take a re-routed line, the poller queues it to the DM with the prefix `(the alerts group did not take this)` or the status one. `bun scripts/telegram/chief-route.ts kind-groups [--json]` shows each group's key, value, state and chat. Routing in `chief-route.ts` takes effect at the next send; the poller's fallback and notices take effect after a bridge restart.
+Every `monitor` kind goes to the alerts chat, which is the monitoring chat (`TELEGRAM_MONITOR_BOT_TOKEN` / `TELEGRAM_MONITOR_CHAT_ID` in the bridge env). The alerts chat also gets a copy of each `escalate` line with a class row that was addressed to the DM, through the same monitoring spool. A chief's reply, an owed send, a file, a line addressed to another chat, a line that names salus, a silent kind and the monitor-down notice are never copied, and a copy that cannot be queued never stops the line itself.
+
+The chats come from the `telegram` section of `~/.himmel/config.json` (`HIMMEL_CONFIG_DIR` moves it), which only the operator writes:
+
+```json
+"telegram": {
+  "default_chief": "chief:himmel",
+  "chats": {
+    "needs-you":    { "id": -1001234567001, "state": "reply" },
+    "errors":       { "id": -1001234567002, "state": "reply" },
+    "spec-copy":    { "id": -1001234567005, "state": "out" },
+    "front-desk":   { "id": -1001234567006, "profile": "front-desk" }
+  }
+}
+```
+
+The ids above are an illustration. A group the section leaves out falls back to the old key for it (`TELEGRAM_ALERTS_CHAT_ID` fills `errors`, `TELEGRAM_STATUS_CHAT_ID` fills `needs-you`), read from `himmel.conf.local`, then `himmel.conf`, and never from the process environment. A valid chat is a negative group id that access.json `groups` does not list, or one it lists with `"mode": "reply"` when the section also says `"state": "reply"`; anything else goes to the DM. A config.json that cannot be read or parsed, or whose `telegram` section is malformed, sets no group from any layer. For a chat that is set but not valid, the route log records `operator-fallback:<group>` (a re-routed line is `group:<group>`). A conf file that exists but cannot be read, and every layer under it, sets no old key. A line with no kind or an unlisted kind, a line addressed to another chat, a line that names salus, an owed send of any kind but `chief-ask` and a file all stay where they were addressed; a `chief-ask` that names salus (in its text or an expanded ticket title) stays in the DM too. When Telegram does not take a re-routed line, the poller queues it to the DM with the prefix `(the <group> group did not take this)`.
+
+The full section, every chat key filled in, is [`docs/setup/telegram.example.json`](../setup/telegram.example.json); `routes.test.ts` checks that `readRoutes` reads exactly that shape.
+
+### Reply chats
+
+A chat is a reply chat when its `telegram.chats` entry says `"state": "reply"` and access.json lists it with `"mode": "reply"`. The poller hands every message there to `reply-chat.ts` before any other route (`routeInbound`), so `/go`, `/push`, `/halt`, `/chief`, console routes and bounded runs never fire in one; a slash command gets "a command does not run in a reply group". Only the operator's own typed message counts: never another member, an anonymous admin, a post sent as the chat, a forward, a caption or a voice transcript.
+
+- A reply to a line a chief sent goes to that chief's inbox word for word, with no model. Any other line goes to `default_chief`: a `chief:<project>` alias resolves within that lineage, a plain name must be an armed inbox. It never goes to "the newest chief".
+- A line with a code in it (an afk-sudo line, a six-digit word, a nonce and a code) is held and never reaches a chief.
+- `approve <PR> <sha>` answers an outside-approve request in a reply chat as in the DM.
+- `go-grants` forwards nothing: `bypass-launchd.sh` reads `go CODE` / `no CODE` from the inbound journal, from the DM or the go-grants chat, sender = operator, not forwarded, not sent as the chat.
+- An Approve / Deny tap on an afk-sudo card in a reply chat asks for the nonce and code in the private chat, since the helper takes a code only from the DM or the sudo chat.
+
+A re-routed line keeps its console in the send receipt, so a reply in its group finds the chief. The flush writes the sent ledger, `<bridge root>/sent-ledger.jsonl`: one record per delivered message with the message id, chat, kind, console, ticket, PR and the first 1 KB of text, pruned to 14 days and 5 000 records. The poller is the only process that writes it (one poller per bot token), so one in-process lock serializes its appends and its prune.
+
+### Profiles
+
+`scripts/telegram/profiles.json` ships four profiles; `telegram.chats.<key>.profile` picks one by name, and a name the file does not ship runs nothing. The DM always runs `general`. A chat with no profile (Salus, a tent group) keeps the tools, prompt and `context.md` it had.
+
+| Profile | Handler | Tools | Context per turn |
+|---|---|---|---|
+| `general` | bounded run | Read, Grep, Glob, Bash, WebFetch, WebSearch, qmd | the last 10 turns and the note |
+| `front-desk` | bounded run | Read, Grep, Glob and `gh pr view/list/checks`, `git log/status`; no web, no edits, no auto-allowed Bash | the last 20 turns and the note |
+| `chief-inbox` | no model: appends to the replied-to, `/chief`-named or default chief's inbox | — | the replied-to line |
+| `clip` | no model: runs `telegram-clip.mjs`, answers `saved: <title>` | — | the message only |
+
+A profile only narrows: `loadProfiles` refuses a tool that an unprofiled run does not have (`Bash`, `WebFetch`, `WebSearch` or a `Bash(<prefix>:*)` rule), and `bridgeEnvelope` takes the allow list from the profile. The cwd is the same, so vault mode is not triggered. Under `--setting-sources ""` no CLAUDE.md loads, user or project (only the auto-memory `MEMORY.md` did, in a probe against a local capture server), so a profile's rules ride in the prompt.
+
+A profiled run's prompt carries its last N turns (`turns.jsonl`, kept by the poller, each turn at most 2 000 characters) and the note `context.md`, which the run may rewrite and the poller cuts to 8 KB, oldest lines first. On first use an oversized `context.md` is copied whole to `<bridge root>/memory-archive/`. A front-desk run that needs a chief appends `{"forward":"chief","why":"..."}` to the session's `forward.jsonl` (writable only for that profile); after a clean run the poller sends the operator's own lines, unchanged, to `default_chief` tagged `[front-desk, not operator]`.
+
+Every bounded run calls `scripts/lib/usage-preflight.sh` first. `SKIPPED-BANK` (or `SKIPPED-FLEET`) backs the session off like a usage cap; any other verdict runs.
+
+### Sudo asks
+
+The afk-sudo facts card (nonce and command) and the result go through root's notice bot to `notice_chat_id` in `/etc/himmel/afk-sudo.json` when it is set to a group id, else to `operator_id`. Only root writes that file, so no session can redirect the card. The broker takes an approval from that chat only with the operator as sender; a lockdown and an op request stay private-chat only. The bridge's Approve / Deny card goes to `needs-you`, the DM when that is not a listed reply chat. The luna bot stays out of the sudo group: doctor check `C118-sudo-chat` FAILs when `afk-sudo notice-chat-members` (run as root through the notice bot) counts more than two members.
+
+### Doctor lines
+
+`doctor-cadence.sh` sends new FAIL findings as kind `doctor-fail` (the errors group) and new WARN findings as `cadence:himmel-doctor` (alerts). Doctor check `C117-telegram-old-keys` warns while `TELEGRAM_GROUP_CHAT_ID`, `TELEGRAM_ALERTS_CHAT_ID` or `TELEGRAM_STATUS_CHAT_ID` is set.
+
+`bun scripts/telegram/routes.ts show [--json]` shows each group's chat, state and source, the two-way chats and the default chief; `chief-route.ts kind-groups [--json]` prints the same rows. `routes.ts discover` runs getChat, with the bridge's own bot token, on the chat ids the poller logged as `gated out chat <id>` and on the session dirs, and prints the config section, the access.json lines, the monitoring env line and the root sudo step to paste; it writes nothing and starts no second poller. `routes.ts ping` sends one `route-ping` line to each configured group and one to the alerts chat. Routing in `chief-route.ts` takes effect at the next send; the poller's fallback and notices take effect after a bridge restart.
 
 
 ## Ops runbook

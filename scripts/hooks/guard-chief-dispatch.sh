@@ -178,6 +178,10 @@ case "$subagent_type" in
         agent_pinned "$subagent_type" 'Read, Bash' && exit 0
         agent_pinned "$subagent_type" 'Read, Bash, Write' && exit 0
         agent_pinned "$subagent_type" 'Read, Bash, Write, WebFetch, WebSearch' && exit 0 ;;
+    closure-writer)
+        agent_pinned "$subagent_type" 'Read, Edit' && exit 0 ;;
+    closure-critic)
+        agent_pinned "$subagent_type" 'Read, Bash, Write' && exit 0 ;;
     brief-drafter)
         if agent_pinned "$subagent_type" 'Read, Write, Edit, Bash' \
             || agent_pinned "$subagent_type" 'Read, Write, Edit, Bash, WebFetch, WebSearch'; then
@@ -195,7 +199,7 @@ grepq "$text" -Eqi '\.claude/worktrees|clean-garden\.sh|git worktree|/worktree|c
 pr_open_match=0
 grepq "$text" -Eqi 'gh pr create|open (the |a )pr([^[:alnum:]_]|$)|gh pr edit' && pr_open_match=1
 cr_gate_match=0
-grepq "$text" -Eqi '/pr-check|pr-check|cr-clean|clear-cr-marker|clear-review-marker|coderabbit' && cr_gate_match=1
+grepq "$text" -Eqi '/pr-check|pr-check|cr-clean|clear-review-marker|coderabbit' && cr_gate_match=1
 family_count=$((worktree_match + pr_open_match + cr_gate_match))
 
 # ---- chief detection (see header) ----

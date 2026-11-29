@@ -179,6 +179,66 @@ run_chain_with_payload() {
     return 0
 }
 
+assume_peer_taint() {
+    local sid="$1" why="$2" s="${HOME:-}/.himmel/peer-bridge"
+    [ -d "$s" ] && [ -f "${HOME:-}/.config/himmel/peer-bridge/hmac.key" ] || return 0
+    case "$sid" in '' | *[!A-Za-z0-9-]*) printf 'antigravity-hook-adapter: %s; cannot mark invalid session id\n' "$why" >&2; return 0 ;; esac
+    [ "${#sid}" -le 64 ] || { printf 'antigravity-hook-adapter: %s; cannot mark invalid session id\n' "$why" >&2; return 0; }
+    { [ -d "$s/taint" ] || mkdir -m 700 "$s/taint"; } 2>/dev/null
+    if : > "$s/taint/$sid" 2>/dev/null; then
+        printf 'antigravity-hook-adapter: %s; peer taint assumed for session %s\n' "$why" "$sid" >&2
+    else
+        printf 'antigravity-hook-adapter: %s; cannot write the peer taint mark for session %s\n' "$why" "$sid" >&2
+    fi
+}
+
+run_post_markers() {
+    local tool="$1" mapped="" why="" payload="" built="" found="" compact="" sid="" tr=""
+    mapped="$tool"
+    [ "$tool" != "run_command" ] || mapped=Bash
+    [ "$tool" != "read_file" ] || mapped=Read
+    compact="$(printf '%s' "$INPUT" | jq -c .)" || return 0
+    sid="$(printf '%s' "$compact" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || sid=""
+    tr="$(printf '%s' "$compact" | jq -r '.transcriptPath // "" | if type == "string" then . else "" end')" || tr=""
+    # shellcheck disable=SC2016
+    built="$({ printf '%s\n' "$compact"; if [ -f "$tr" ] && [ -r "$tr" ]; then tail -c 524288 -- "$tr" 2>/dev/null; fi; } | jq -Rc --arg mt "$mapped" '
+        fromjson as $in
+        | ($in.stepIdx | if type == "number" then . else null end) as $s
+        | [inputs | fromjson?
+           | select(type == "object" and $s != null and .step_index == $s and .content != null and (.status == "DONE" or .status == "ERROR"))
+           | .content | if type == "string" then . else tojson end] as $recs
+        | ($in.toolCall.args // {}) as $a
+        | (if $mt == "Bash" then {command: ($a.CommandLine // "")}
+           elif $mt == "Read" then {file_path: ($a.Path // "")}
+           else $a end) as $ti
+        | {found: (($recs | length) > 0), payload: {
+            hook_event_name: "PostToolUse",
+            session_id: ($in.conversationId // ""),
+            tool_use_id: ($in.toolCall.id // ""),
+            tool_name: $mt,
+            tool_input: $ti,
+            tool_response: {stdout: ($recs | join("\n")), error: ($in.error // "")},
+            cwd: ($in.cwd // ""),
+            transcript_path: ($in.transcriptPath // "")
+          }}')" || { printf 'antigravity-hook-adapter: failed to translate the PostToolUse payload\n' >&2; return 0; }
+    found="$(printf '%s' "$built" | jq -r '.found')" || found=false
+    payload="$(printf '%s' "$built" | jq -c '.payload')" || { printf 'antigravity-hook-adapter: failed to read the PostToolUse payload\n' >&2; return 0; }
+    if [ "$found" != "true" ]; then
+        why="no finished transcript record for this step in '$tr' (file missing or unreadable, no record, or the record is still running)"
+    fi
+    run_chain_with_payload post "$payload" phi-read-mark.sh
+    case "$tool" in
+        edit_file | write_file) return 0 ;;
+    esac
+    if [ -n "$why" ]; then
+        assume_peer_taint "$sid" "$why"
+        printf 'antigravity-hook-adapter: %s; the token-in-output scan did not run\n' "$why" >&2
+        return 0
+    fi
+    run_chain_with_payload post "$payload" peer-taint-mark.sh
+    run_chain_with_payload post "$payload" detect-token-in-output.sh
+}
+
 case "$HOOK_EVENT" in
     Stop)
         exit 0
@@ -216,6 +276,7 @@ case "$HOOK_EVENT" in
                 }')" || exit 0
             run_chain_with_payload post "$POST_PAYLOAD" detect-dirty-primary.sh
         fi
+        [ -z "$POST_TOOL" ] || run_post_markers "$POST_TOOL"
         printf '{}\n'
         exit 0
         ;;
@@ -309,6 +370,56 @@ is_under_dir() {
     esac
 }
 
+SCOPE_GUARD_READY=0 SCOPE_GUARD_FILES="" SCOPE_GUARD_DIRS=""
+scope_guard_paths() {
+    [ "$SCOPE_GUARD_READY" = 1 ] && return 0
+    SCOPE_GUARD_READY=1
+    local nl=$'\n' h="${HOME:-}" d="" c="" n="" f="" p="" top="" dirs=""
+    [ -n "$h" ] && dirs="$h/.config/claude-codex$nl$h/.config/claude-glm$nl"
+    [ -n "${CLAUDE_GLM_CONFIG_DIR:-}" ] && dirs="$dirs$CLAUDE_GLM_CONFIG_DIR$nl"
+    while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        for c in "${d%/}" "$(canon_path "$d")"; do
+            [ -n "$c" ] || continue
+            SCOPE_GUARD_DIRS="$SCOPE_GUARD_DIRS$c$nl"
+            for n in phi-roots egress-denylist; do
+                SCOPE_GUARD_FILES="$SCOPE_GUARD_FILES$c/$n$nl"
+                f="$(canon_path "$c/$n")" && SCOPE_GUARD_FILES="$SCOPE_GUARD_FILES$f$nl"
+            done
+            for top in "${h%/}" "$HOME_REAL"; do
+                [ -n "$top" ] || continue
+                p="$c"
+                while p="${p%/*}"; [ -n "$p" ] && [ "$p" != "$top" ] && is_under_dir "$p" "$top"; do
+                    SCOPE_GUARD_DIRS="$SCOPE_GUARD_DIRS$p$nl"
+                done
+            done
+        done
+    done <<<"$dirs"
+    SCOPE_GUARD_FILES="$nl$(lower_str "$SCOPE_GUARD_FILES")$nl"
+    SCOPE_GUARD_DIRS="$nl$(lower_str "$SCOPE_GUARD_DIRS")$nl"
+}
+
+check_self_protect_scope() {
+    local full="$1" real="$2" real_lc="$3" full_lc="$3" nl=$'\n' cand=""
+    [ "$full" = "$real" ] || full_lc="$(lower_str "${full%/}")"
+    for cand in "$real_lc" "$full_lc"; do
+        case "${cand##*/}" in
+            .salus|.salus-profile)
+                emit_deny "antigravity-hook-adapter: self-protect denies modifying a salus scope marker ($real; use read_file to inspect)"
+                ;;
+        esac
+    done
+    scope_guard_paths
+    for cand in "$real_lc" "$full_lc"; do
+        case "$SCOPE_GUARD_FILES$SCOPE_GUARD_DIRS" in
+            *"$nl$cand$nl"*)
+                emit_deny "antigravity-hook-adapter: self-protect denies modifying a PHI root list or its directory ($real; use read_file to inspect)"
+                ;;
+        esac
+    done
+    return 0
+}
+
 check_self_protect_path() {
     local raw="$1" full="$1" real="" real_lc=""
     [ -n "$raw" ] || emit_deny "antigravity-hook-adapter: empty file path — fail closed"
@@ -322,6 +433,7 @@ check_self_protect_path() {
     esac
     real="$(canon_path "$full")" || emit_deny "antigravity-hook-adapter: cannot canonicalize path '$raw' — fail closed"
     real_lc="$(lower_str "$real")"
+    check_self_protect_scope "$full" "$real" "$real_lc"
 
     case "$real_lc" in
         */.agents|*/.agents/*)
@@ -421,6 +533,7 @@ build_claude_payload() {
             tool_name: $mt,
             tool_input: $ti,
             cwd: ($in.cwd // ""),
+            workspace_paths: (if $in | has("workspacePaths") then $in.workspacePaths else [] end),
             transcript_path: ($in.transcriptPath // "")
           }'
 }
@@ -467,7 +580,7 @@ mcp_allowed_set() {
 
 run_mcp_gate() {
     local srv="$1" tool="$2" mode="$3" payload=""
-    local -a chain=(mcp-policy.sh block-backend-tier.sh)
+    local -a chain=(block-agy-salus-egress.sh mcp-policy.sh block-backend-tier.sh)
     [ -n "$srv" ] && [ -n "$tool" ] || emit_deny "antigravity-hook-adapter: malformed MCP tool name '$RAW_TOOL' — fail closed"
     case "$srv" in
         *[!A-Za-z0-9.-]*)
@@ -534,6 +647,7 @@ case "$RAW_TOOL" in
             block-antigravity-read-fence.sh \
             block-read-secrets.sh \
             block-graphify-egress.sh \
+            block-agy-salus-egress.sh \
             read-clamp.sh \
             block-destructive-commands.sh \
             block-git-stash.sh \
@@ -566,6 +680,7 @@ case "$RAW_TOOL" in
         esac
         PAYLOAD="$(build_claude_payload Read file)" || emit_deny "antigravity-hook-adapter: failed to translate read_file payload"
         run_chain_with_payload gate "$PAYLOAD" \
+            block-unexpanded-file-path.sh \
             block-antigravity-read-fence.sh \
             block-read-secrets.sh \
             read-clamp.sh \
@@ -577,6 +692,7 @@ case "$RAW_TOOL" in
         check_self_protect_path "$EDIT_PATH"
         PAYLOAD="$(build_claude_payload Edit file)" || emit_deny "antigravity-hook-adapter: failed to translate edit_file payload"
         run_chain_with_payload gate "$PAYLOAD" \
+            block-unexpanded-file-path.sh \
             block-edit-on-main.sh \
             block-edit-live-settings.sh \
             block-lesson-enforcement-writes.sh \
@@ -591,6 +707,7 @@ case "$RAW_TOOL" in
         check_self_protect_path "$WRITE_PATH"
         PAYLOAD="$(build_claude_payload Write file)" || emit_deny "antigravity-hook-adapter: failed to translate write_file payload"
         run_chain_with_payload gate "$PAYLOAD" \
+            block-unexpanded-file-path.sh \
             block-edit-on-main.sh \
             block-edit-live-settings.sh \
             block-lesson-enforcement-writes.sh \
@@ -608,11 +725,19 @@ case "$RAW_TOOL" in
     list_resources|read_resource)
         PAYLOAD="$(build_claude_payload "$RAW_TOOL" raw)" || emit_deny "antigravity-hook-adapter: failed to translate $RAW_TOOL payload"
         run_chain_with_payload gate "$PAYLOAD" \
+            block-agy-salus-egress.sh \
             block-antigravity-read-fence.sh \
             peer-taint-gate.sh
         exit 0
         ;;
-    search_web|send_message|ask_question|exit_plan_mode|update_steps)
+    search_web|send_message|ask_question)
+        PAYLOAD="$(build_claude_payload "$RAW_TOOL" raw)" || emit_deny "antigravity-hook-adapter: failed to translate $RAW_TOOL payload"
+        run_chain_with_payload gate "$PAYLOAD" \
+            block-agy-salus-egress.sh \
+            peer-taint-gate.sh
+        exit 0
+        ;;
+    exit_plan_mode|update_steps)
         PAYLOAD="$(build_claude_payload "$RAW_TOOL" raw)" || emit_deny "antigravity-hook-adapter: failed to translate $RAW_TOOL payload"
         run_chain_with_payload gate "$PAYLOAD" peer-taint-gate.sh
         exit 0

@@ -824,7 +824,7 @@ of `adopt.sh`, and never asked as a question.
 > ```
 > (Needs Node 18+ with npm, OR bun; see [§1](#1-required-environment).)
 
-To **update** an existing checkout later, run `/himmel-update` (or `bash scripts/himmel-update.sh`):
+To **update** an existing checkout later, run `bash scripts/himmel-update.sh` (inside Claude Code, once `himmel-ops` is installed, `/himmel-ops:himmel-update` runs the same engine):
 `git pull` is what delivers himmel updates; marketplace `autoUpdate` does not.
 See [`updating.md`](updating.md).
 
@@ -1036,7 +1036,7 @@ bash scripts/setup-hooks.sh --guardrail-mode project
 ```
 
 A bare `bash scripts/setup-hooks.sh` installs the git hooks and only *prints* the
-current mode. `/himmel-update` reports if a global block's baked node path drifts.
+current mode. `/himmel-ops:himmel-update` reports if a global block's baked node path drifts.
 
 After setup, fill in your `.env` values; see the per-variable walkthrough in
 [§1 Required `.env` values](#required-env-values-per-variable-walkthrough), or
@@ -1435,7 +1435,7 @@ profiles in `scripts/lanes/plugin-profiles.json`), `himmel-bus`, `humanizer`
 and `i-have-adhd`; `plugin-profile.sh list` prints the whole tier.
 
 An on-demand enable is a LIVE toggle only: an opt-in reconcile
-(`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via `/himmel-update`) writes the
+(`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via `/himmel-ops:himmel-update`) writes the
 template's `enabledPlugins` map verbatim and turns it back off; see the
 floor-reapply note below, which now applies to this tier too. To keep one on
 permanently on **this** machine, record `"<spec>": true` in
@@ -1510,7 +1510,7 @@ Turn any of these back on with one command
 > pre-lean 31-plugin default. Use the per-plugin commands above to opt any of
 > those NOT INSTALLED plugins back in.
 
-> **Note:** the floor is re-applied on every `/himmel-update` by
+> **Note:** the floor is re-applied on every `/himmel-ops:himmel-update` by
 > `scripts/machine-setup/reconcile-enabled-plugins.sh`, a **whitelist**
 > reconciler, not the additive-only installer above: anything `true` in your
 > live `enabledPlugins` that isn't `true` in the template is forced back to

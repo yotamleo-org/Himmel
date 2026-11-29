@@ -293,6 +293,7 @@ const MEMBERS = {
   'guard-memory-capture.sh': `sleep 3`,
   // The bare-qmd-query fence is must-run too.
   'block-bare-qmd-query.sh': `sleep 3`,
+  'block-agy-salus-egress.sh': `sleep 3`,
   // A must-run member that CRASHES (not a timeout) — named like
   // a real must-run guard so MUST_RUN_CHAIN_MEMBERS fires, exits 1 the way a
   // `set -u` abort or a failed `.` source would.
@@ -689,6 +690,7 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
   assert.deepEqual(
     [...MUST_RUN_CHAIN_MEMBERS].sort(),
     [
+      'block-agy-salus-egress.sh',
       'block-bank-lift-writes.sh',
       'block-bare-qmd-query.sh',
       'block-chokepoint-env-prefix.sh',
@@ -702,8 +704,10 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'block-rogue-claude-schedule.sh',
       'block-subagent-release-operator.sh',
       'block-tail-pipe-on-gates.sh',
+      'block-unexpanded-file-path.sh',
       'block-write-into-main-checkout.sh',
       'check-cr-marker-on-pr-create.sh',
+      'guard-decision-number.sh',
       'guard-judge-write-scope.sh',
       'guard-memory-capture.sh',
       'guard-pr-check-literal.sh',
@@ -775,6 +779,19 @@ test('a must-run member over its budget DENIES the chain instead of being skippe
     assert.equal(rows[0].member, 'block-read-secrets.sh');
     assert.equal(rows[0].budget, 500);
     assert.equal(typeof rows[0].elapsed, 'number');
+  });
+});
+
+test('an overrunning salus egress floor denies even when a sibling emitted allow JSON', () => {
+  withChain((dir) => {
+    const result = spawnSync(
+      process.execPath,
+      [LAUNCHER, '--chain', join(dir, 'allow.sh'), join(dir, 'block-agy-salus-egress.sh')],
+      { encoding: 'utf8', input: PAYLOAD, env: { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500' } },
+    );
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /DENY block-agy-salus-egress\.sh .*must-run guard did not evaluate this call/);
+    assert.equal(ran(dir, 'allow.sh'), true);
   });
 });
 
@@ -1244,6 +1261,44 @@ test('a starved block-bare-qmd-query.sh DENIES the chain instead of being skippe
     assert.match(result.stderr, /DENY block-bare-qmd-query\.sh \(budget=500ms/);
     assert.equal(ran(dir, 'allow.sh'), false, 'a starved bare-qmd-query guard must deny, not skip past it');
   });
+});
+
+const UNEXPANDED_GUARD = join(HERE, 'block-unexpanded-file-path.sh');
+function unexpandedHangingJqRun(extraEnv = {}) {
+  let out;
+  withChain((dir) => {
+    writeFileSync(join(dir, 'jq'), '#!/bin/sh\nexec sleep 3\n');
+    chmodSync(join(dir, 'jq'), 0o755);
+    const env = {
+      ...process.env,
+      PATH: `${dir}:${process.env.PATH}`,
+      RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500',
+      RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl'),
+      ...extraEnv,
+    };
+    if (!('UNEXPANDED_FILE_PATH_OK' in extraEnv)) delete env.UNEXPANDED_FILE_PATH_OK;
+    const result = spawnSync(process.execPath, [LAUNCHER, '--chain', UNEXPANDED_GUARD, join(dir, 'allow.sh')], {
+      encoding: 'utf8',
+      input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: '/tmp/x', content: 'x' } }),
+      env,
+    });
+    out = { result, laterRan: ran(dir, 'allow.sh') };
+  });
+  return out;
+}
+
+test('a block-unexpanded-file-path.sh whose jq hangs DENIES the chain instead of being skipped', () => {
+  const run = unexpandedHangingJqRun();
+  assert.equal(run.result.status, 2, run.result.stderr);
+  assert.match(run.result.stderr, /DENY block-unexpanded-file-path\.sh \(budget=500ms/);
+  assert.equal(run.laterRan, false, 'a hung long-path guard must deny, not skip past it');
+});
+
+test('UNEXPANDED_FILE_PATH_OK=1 in the launcher env reaches the long-path guard as a chain member', () => {
+  const run = unexpandedHangingJqRun({ UNEXPANDED_FILE_PATH_OK: '1' });
+  assert.equal(run.result.status, 0, run.result.stderr);
+  assert.doesNotMatch(run.result.stderr, /block-unexpanded-file-path/);
+  assert.equal(run.laterRan, true, 'the switched-off guard lets the chain reach the next member');
 });
 
 // A must-run member that crashes (exits with anything other
@@ -3162,6 +3217,7 @@ function bypassEnv(fx, projectDir) {
     CLAUDE_PROJECT_DIR: projectDir,
     HIMMEL_HOOK_INTEGRITY_DIR: fx.integrityDir,
     HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '1',
+    HOME: join(fx.root, 'home'),
   };
 }
 
@@ -4297,4 +4353,267 @@ test('readiness residuals: the real guard is allowed for its two tools and denie
     assert.equal(deny.status, 2, `${args[0]} Bash`);
     assert.match(deny.stdout, /readiness tool-deny: not-allowed/);
   }
+});
+
+const SIGNALS_OFF = { RUN_HOOK_CHAIN_SLOW_LOAD_RATIO: '1000', RUN_HOOK_CHAIN_SLOW_PACE_MS: '600000' };
+const SLOW_PACE = { RUN_HOOK_CHAIN_SLOW_LOAD_RATIO: '1000', RUN_HOOK_CHAIN_SLOW_PACE_MS: '200' };
+const LOAD_ONLY = { RUN_HOOK_CHAIN_SLOW_LOAD_RATIO: '0', RUN_HOOK_CHAIN_SLOW_PACE_MS: '600000' };
+const SLOW_WINDOW = { RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '2000', RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: '2000' };
+const SLOW_ADVISORIES = [['adv-slow-1.sh', 'sleep 0.3'], ['adv-slow-2.sh', 'sleep 0.3'], ['adv-slow-3.sh', 'sleep 0.3']];
+
+function withSlowChain(members, fn) {
+  const dir = makeTmpDir('hook-bash-slow-');
+  const cleanup = () => rmSync(dir, { recursive: true, force: true });
+  let out;
+  try {
+    for (const [name, body] of members) {
+      writeFileSync(join(dir, name), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-${name}"\n${body}\n`);
+      chmodSync(join(dir, name), 0o755);
+    }
+    out = fn(dir, members.map(([name]) => join(dir, name)));
+  } catch (err) {
+    cleanup();
+    throw err;
+  }
+  if (out && typeof out.then === 'function') return out.finally(cleanup);
+  cleanup();
+  return out;
+}
+
+function slowEnv(dir, env) {
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('RUN_HOOK_CHAIN_')));
+  return { ...inherited, RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl'), RUN_HOOK_CHAIN_RUN_LOG: join(dir, 'runs.jsonl'), ...env };
+}
+
+function runDeclared(dir, paths, { option = null, env = {} } = {}) {
+  const args = [LAUNCHER, '--chain', ...(option ? [option] : []), ...paths];
+  const result = spawnSync(process.execPath, args, { encoding: 'utf8', input: PAYLOAD, env: slowEnv(dir, env) });
+  const rows = jsonlRows(join(dir, 'runs.jsonl'));
+  return { result, row: rows.length ? rows[rows.length - 1] : null };
+}
+
+const memberEntry = (row, name) => (row && Array.isArray(row.members) ? row.members.find((m) => m.member === name) : undefined);
+
+test('R1: a slow chain that declares its ceiling lets an ordinary allowed call through', () => {
+  withSlowChain([...SLOW_ADVISORIES, ['block-read-secrets.sh', 'sleep 2.5']], (dir, paths) => {
+    const env = { ...SLOW_WINDOW, ...SLOW_PACE };
+    const { result, row } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(row.host.stretched, 1);
+    assert.equal(row.host.declaredS, 61);
+    const entry = memberEntry(row, 'block-read-secrets.sh');
+    assert.equal(entry.stretched, true);
+    assert.equal(entry.budget, 8000);
+    assert.equal(entry.baseBudget, 2000);
+  });
+});
+
+test('R1-N: a must-run guard that refuses on a slow host stays refused, with its own reason', () => {
+  const body = "sleep 2.5; printf 'secret read refused by the guard\\n' >&2; exit 2";
+  withSlowChain([...SLOW_ADVISORIES, ['block-read-secrets.sh', body]], (dir, paths) => {
+    const { result } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env: { ...SLOW_WINDOW, ...SLOW_PACE } });
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /secret read refused by the guard/);
+    assert.doesNotMatch(result.stderr, /did not evaluate this call/);
+  });
+});
+
+test('R1-C: a must-run guard that crashes on a slow host stays refused', () => {
+  withSlowChain([...SLOW_ADVISORIES, ['block-read-secrets.sh', 'sleep 2.5; exit 1']], (dir, paths) => {
+    const { result, row } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env: { ...SLOW_WINDOW, ...SLOW_PACE } });
+    assert.equal(result.status, 2, result.stderr);
+    assert.ok(row, `no run row: ${result.stderr}`);
+    const entry = memberEntry(row, 'block-read-secrets.sh');
+    assert.equal(entry.outcome, 'deny');
+    assert.equal(entry.reason, 'CRASH');
+    assert.equal(row.host.stretched, 1);
+  });
+});
+
+test('R2: on a fast host a declared chain keeps today\'s window', () => {
+  const advisories = [['adv-fast-1.sh', ':'], ['adv-fast-2.sh', ':'], ['adv-fast-3.sh', ':']];
+  withSlowChain([...advisories, ['block-read-secrets.sh', 'sleep 2.5']], (dir, paths) => {
+    const { result, row } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env: { ...SLOW_WINDOW, ...SIGNALS_OFF } });
+    assert.equal(result.status, 2, result.stderr);
+    assert.ok(row, `no run row: ${result.stderr}`);
+    const entry = memberEntry(row, 'block-read-secrets.sh');
+    assert.equal(entry.reason, 'ETIMEDOUT');
+    assert.equal(entry.budget, 2000);
+    assert.equal(row.host.stretched, 0);
+  });
+});
+
+test('R2b: a chain with no declared ceiling keeps today\'s window at a slow pace', () => {
+  withSlowChain([...SLOW_ADVISORIES, ['block-read-secrets.sh', 'sleep 2.5']], (dir, paths) => {
+    const { result, row } = runDeclared(dir, paths, { env: { ...SLOW_WINDOW, ...SLOW_PACE } });
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /DENY block-read-secrets\.sh \(budget=2000ms /);
+    assert.equal(memberEntry(row, 'block-read-secrets.sh').reason, 'ETIMEDOUT');
+    assert.ok(row.host, 'the run row carries a host field');
+    assert.equal(row.host.declaredS, null);
+    assert.equal(row.host.stretched, 0);
+    assert.equal(row.host.loadRatio, null);
+  });
+});
+
+test('R3: with no earlier member the load signal stretches a declared chain', () => {
+  withSlowChain([['block-read-secrets.sh', 'sleep 2.5']], (dir, paths) => {
+    const { result, row } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env: { ...SLOW_WINDOW, ...LOAD_ONLY } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(typeof row.host.loadRatio, 'number');
+    assert.equal(row.host.stretched, 1);
+  });
+});
+
+test('R3-N: a must-run guard stretched by load that refuses stays refused, with its own reason', () => {
+  const body = "sleep 2.5; printf 'refused under load\\n' >&2; exit 2";
+  withSlowChain([['block-read-secrets.sh', body]], (dir, paths) => {
+    const { result } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env: { ...SLOW_WINDOW, ...LOAD_ONLY } });
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /refused under load/);
+    assert.doesNotMatch(result.stderr, /did not evaluate this call/);
+  });
+});
+
+function runWithLateStdin(args, env, delayMs) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, args, { env });
+    let stderr = '';
+    child.stdout.resume();
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    const timer = setTimeout(() => child.stdin.end(PAYLOAD), delayMs);
+    const hang = setTimeout(() => child.kill('SIGKILL'), 15000);
+    child.on('close', (status) => {
+      clearTimeout(timer);
+      clearTimeout(hang);
+      resolve({ status, stderr });
+    });
+  });
+}
+
+async function retryFlakyAsync(fn, expectedMessages, attempts = 3) {
+  const messages = Array.isArray(expectedMessages) ? expectedMessages : [expectedMessages];
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      await fn();
+      return;
+    } catch (err) {
+      if (!(err instanceof assert.AssertionError) || !messages.some((m) => err.message.includes(m)) || i === attempts) throw err;
+    }
+  }
+}
+
+test('R4: a stretched window never passes the declared deadline, measured from process start', async () => {
+  const late = 'the chain ended later than its declared deadline';
+  await retryFlakyAsync(() => withSlowChain([...SLOW_ADVISORIES, ['block-read-secrets.sh', 'sleep 30']], async (dir, paths) => {
+    const env = slowEnv(dir, { ...SLOW_WINDOW, ...SLOW_PACE, RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: '57000' });
+    const started = Date.now();
+    const result = await runWithLateStdin([LAUNCHER, '--chain', '--entry-timeout-s=61', ...paths], env, 1000);
+    const wall = Date.now() - started;
+    assert.equal(result.status, 2, result.stderr);
+    assert.ok(wall < 15000, `hang guard: the chain ran ${wall}ms`);
+    const rows = jsonlRows(join(dir, 'runs.jsonl'));
+    const row = rows[rows.length - 1];
+    assert.ok(row, `no run row: ${result.stderr}`);
+    assert.ok(row.host.preClockMs >= 900, `stdin was held back 1 s, preClockMs=${row.host.preClockMs}`);
+    assert.ok(row.elapsed + row.host.preClockMs <= 4700, `${late}: elapsed=${row.elapsed} preClockMs=${row.host.preClockMs}`);
+  }), [late, 'stdin was held back']);
+});
+
+test('R4b: on a fast host a declared chain still ends by its declared deadline, whatever the entry default', async () => {
+  const late = 'the chain ended later than its declared deadline';
+  await retryFlakyAsync(() => withSlowChain([['block-read-secrets.sh', 'sleep 30']], async (dir, paths) => {
+    const env = slowEnv(dir, {
+      ...SIGNALS_OFF,
+      RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '10000',
+      RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS: '180000',
+      RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: '57000',
+    });
+    const result = await runWithLateStdin([LAUNCHER, '--chain', '--entry-timeout-s=61', ...paths], env, 0);
+    assert.equal(result.status, 2, result.stderr);
+    const rows = jsonlRows(join(dir, 'runs.jsonl'));
+    const row = rows[rows.length - 1];
+    assert.ok(row, `no run row: ${result.stderr}`);
+    assert.equal(row.host.stretched, 0);
+    const entry = memberEntry(row, 'block-read-secrets.sh');
+    assert.ok(['ETIMEDOUT', 'ENTRY_DEADLINE'].includes(entry.reason), `denied by the deadline: reason=${entry.reason}`);
+    assert.ok(entry.budget < 4000, `the window is capped by the declared deadline: budget=${entry.budget}`);
+    assert.ok(row.elapsed + row.host.preClockMs <= 4700, `${late}: elapsed=${row.elapsed} preClockMs=${row.host.preClockMs}`);
+  }), late);
+});
+
+test('R6: the load read and the slow signal never throw', () => {
+  const { readLoadRatio, hostSlow } = require('./run-hook-with-bash.js');
+  assert.equal(typeof readLoadRatio, 'function', 'readLoadRatio is exported');
+  assert.equal(typeof hostSlow, 'function', 'hostSlow is exported');
+  const boom = () => { throw new Error('boom'); };
+  assert.equal(readLoadRatio({ loadavg: boom, availableParallelism: () => 4 }), null);
+  assert.equal(readLoadRatio({ loadavg: () => [8, 0, 0], cpus: boom }), null);
+  assert.equal(readLoadRatio({ loadavg: () => [3, 0, 0] }), 3);
+  assert.equal(readLoadRatio({ loadavg: () => [8, 0, 0], availableParallelism: () => 4 }), 2);
+  const throwingCtx = { get loadRatio() { throw new Error('boom'); } };
+  assert.equal(hostSlow(throwingCtx, { paceSamples: [], memberTimings: [], pace: null }), false);
+  const st = {
+    paceSamples: [10],
+    memberTimings: [{ basename: 'adv.sh', elapsedMs: 15000, startedAt: 0 }, { basename: 'b.sh', elapsedMs: 10, startedAt: 0 }],
+    pace: null,
+  };
+  assert.equal(hostSlow({ loadRatio: null }, st), false);
+  assert.equal(st.pace, null, 'a skipped member is not a pace sample');
+});
+
+test('R6 chain: a failed load read never counts as slow, even at load mark 0', () => {
+  withSlowChain([['block-read-secrets.sh', 'sleep 2.5']], (dir, paths) => {
+    const stub = join(dir, 'loadavg-throws.cjs');
+    writeFileSync(stub, "require('node:os').loadavg = () => { throw new Error('stubbed loadavg'); };\n");
+    const env = { ...SLOW_WINDOW, ...LOAD_ONLY, NODE_OPTIONS: `--require "${stub}"` };
+    const { result, row } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env });
+    assert.equal(result.status, 2, result.stderr);
+    assert.ok(row, `no run row: ${result.stderr}`);
+    const entry = memberEntry(row, 'block-read-secrets.sh');
+    assert.equal(entry.reason, 'ETIMEDOUT');
+    assert.equal(entry.budget, 2000);
+    assert.equal(row.host.loadRatio, null);
+    assert.equal(row.host.stretched, 0);
+  });
+});
+
+test('R7: every other spelling of the ceiling option is refused before any member runs', () => {
+  withSlowChain([['allow.sh', ':']], (dir, [member]) => {
+    const spellings = [
+      ...['60', '0', 'abc', '601', '0180', '1e2', '0x78', '+180', '180.0', '$X'].map((v) => ['--chain', `--entry-timeout-s=${v}`, member]),
+      ['--chain', '--entry-timeout"-s=180"', member],
+      ['--entry-timeout-s=180', member],
+      ['--entry-timeout-s=180', '--chain', member],
+      ['--chain', '--entry-timeout-s=180', '--entry-timeout-s=180', member],
+      ['--chain', '--lifecycle', '--entry-timeout-s=180', member],
+      ['--chain', '--entry-timeout-s=180', '--lifecycle', member],
+      ['--chain', '--entry-timeout-s', '180', member],
+      ['--chain', member, '--entry-timeout-s=180'],
+    ];
+    for (const args of spellings) {
+      const result = spawnSync(process.execPath, [LAUNCHER, ...args], { encoding: 'utf8', input: PAYLOAD, env: slowEnv(dir, SIGNALS_OFF) });
+      assert.equal(result.status, 2, `${args.join(' ')}: ${result.stderr}`);
+      assert.match(result.stderr, /entry-timeout/, args.join(' '));
+      assert.equal(ran(dir, 'allow.sh'), false, `${args.join(' ')} ran a member`);
+    }
+  });
+});
+
+test('R8: after a stretch, a later fast must-run member is judged against the declared deadline', () => {
+  const members = [
+    ['block-read-secrets.sh', 'sleep 2.5'],
+    ['adv-fast.sh', ':'],
+    ['block-destructive-commands.sh', ':'],
+  ];
+  withSlowChain(members, (dir, paths) => {
+    const env = { ...SLOW_WINDOW, ...LOAD_ONLY, RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS: '3000' };
+    const { result, row } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(ran(dir, 'block-destructive-commands.sh'), true);
+    const second = memberEntry(row, 'block-destructive-commands.sh');
+    assert.equal(second.outcome, 'allow');
+    assert.equal(second.stretched, undefined);
+    assert.ok(second.budget >= 500, `budget=${second.budget}`);
+  });
 });

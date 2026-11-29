@@ -530,12 +530,13 @@ standing_nogo() {
     done
     [ "$maxi" -lt 0 ] || STANDING="verdict ${SQ[$maxi]} ruled NO-GO at ${SH[$maxi]:0:8}"
 }
-STANDING=""
+STANDING=""; NO_JUDGE=0
 if [ -z "$NEED" ]; then
     standing_nogo
     [ -z "$STANDING" ] || NEED="a standing judge NO-GO ($STANDING)"
 fi
 if [ -z "$NEED" ]; then
+    NO_JUDGE=1
     add_check 5 pass "no judge required"
 else
     # a GO at the head: any qid failing for another reason than "no GO at this head" (a NO-GO, an
@@ -631,7 +632,9 @@ if printf '%s\n' "$MSGS" | tr -d '\r' | grep -q '^Fixes-main-red:'; then
 fi
 add_check 8 pass
 
-TOKEN=$(gd_worker_token "$DOC" "$WORKER" "$WORKER_DOC") || fail 9 "no usable RETASK token for $WORKER in the chief doc's Live state or its brief"
+TRC=0; TOKEN=$(gd_worker_token "$DOC" "$WORKER" "$WORKER_DOC" "$ROOT") || TRC=$?
+[ "$TRC" -ne 2 ] || fail 9 "the token record for $WORKER is unreadable"
+[ "$TRC" -eq 0 ] || fail 9 "no usable RETASK token for $WORKER in the token record, the chief doc's Live state or its brief"
 
 if [ "$DRY" -eq 1 ]; then
     write_audit would-go || { echo "auto-go: cannot write the audit row to $AUDIT - no answer given" >&2; exit 1; }
@@ -669,6 +672,11 @@ if [ -n "$CARRY_FROM" ]; then
     WV=$(bash "$HERE/write-verdict.sh" "$GO_QID" GO "$SHA" --pr "$PR" --delta-noop "$CARRY_FROM" --evidence-file "$EVD/evidence.md" --model auto-go --effort script 2>&1) || WV_RC=$?
     rm -rf "$EVD"
     [ "$WV_RC" -eq 0 ] || fail 9 "write-verdict.sh --delta-noop exit $WV_RC: $(first_line "$WV")"
+fi
+if [ "$NO_JUDGE" -eq 1 ]; then
+    QIDS=$(go_pr_qids "$VERDICTS" "$PR" "$SHA") || fail 5 "$QIDS"
+    standing_nogo
+    [ -z "$STANDING" ] || fail 5 "a standing judge NO-GO landed after check 5 ($STANDING)"
 fi
 # b. the GO file: go.sh re-runs ready-check and every gate of its own
 GO_RC=0

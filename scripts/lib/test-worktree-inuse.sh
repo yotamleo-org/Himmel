@@ -289,6 +289,82 @@ case "$(uname -s)" in
         kill "$T11_HOLDER" 2>/dev/null
         wait "$T11_HOLDER" 2>/dev/null
 
+        t19_root="$TMPDIR_ROOT/t19"
+        t19_real="$t19_root/real/wt"
+        mkdir -p "$t19_real/sub" "$t19_root/w"
+        touch "$t19_real/.git"
+        ln -s "$t19_root/real" "$t19_root/link"
+        t19_log="$t19_root/starts"
+        for t19_prog in readlink find sort cat tr cut awk grep mv; do
+            t19_bin="$(command -v "$t19_prog" 2>/dev/null)" || continue
+            printf '#!%s\nprintf "%%s\\n" %s >> "%s"\nexec %s "$@"\n' "$BASH" "$t19_prog" "$t19_log" "$t19_bin" > "$t19_root/w/$t19_prog"
+            chmod +x "$t19_root/w/$t19_prog"
+        done
+        t19_table() {
+            local root="$1" i
+            for i in $(seq 1 "$2"); do
+                mkdir -p "$root/$((5000 + i))"
+                ln -s "/nonexistent/t19/$i" "$root/$((5000 + i))/cwd"
+            done
+        }
+        t19_run() {
+            (
+                PATH="$t19_root/w:$PATH"
+                WORKTREE_INUSE_PROC="$1" worktree_in_use "$2"
+                printf '%s|%s|%s\n' "$?" "$WORKTREE_INUSE_RESULT" "$WORKTREE_INUSE_DETAIL"
+            )
+        }
+        t19_n() { grep -c "^$1\$" "$t19_log" || true; }
+
+        t19_table "$t19_root/p3" 3
+        t19_table "$t19_root/p80" 80
+        : > "$t19_log"
+        t19_a="$(t19_run "$t19_root/p3" "$t19_root/link/wt")"
+        t19_r3="$(t19_n readlink)"; t19_n3="$(t19_n find)"
+        : > "$t19_log"
+        t19_b="$(t19_run "$t19_root/p80" "$t19_root/link/wt")"
+        t19_r80="$(t19_n readlink)"; t19_n80="$(t19_n find)"
+        if [ "$t19_r3" -eq "$t19_r80" ] && [ "$t19_n3" -eq "$t19_n80" ]; then
+            pass "T19: readlink starts $t19_r3 and find starts $t19_n3 for 3 and for 80 processes"
+        else
+            fail "T19: starts grow with the process table: readlink $t19_r3 then $t19_r80, find $t19_n3 then $t19_n80"
+        fi
+        case "$t19_a$t19_b" in
+            "1||1||") pass "T19: no holder in either table -> free (rc 1)" ;;
+            *) fail "T19: expected free for both tables, got '$t19_a' and '$t19_b'" ;;
+        esac
+
+        t19_table "$t19_root/ph" 5
+        mkdir -p "$t19_root/ph/99" "$t19_root/ph/100"
+        t19_phys="$(cd "$t19_real" 2>/dev/null && pwd -P)"
+        ln -s "$t19_phys/sub" "$t19_root/ph/99/cwd"
+        ln -s "$t19_phys" "$t19_root/ph/100/cwd"
+        printf 'sleep\0 30\0' > "$t19_root/ph/99/cmdline"
+        printf 'tail\0-f\0' > "$t19_root/ph/100/cmdline"
+        : > "$t19_log"
+        t19_h="$(t19_run "$t19_root/ph" "$t19_root/link/wt")"
+        case "$t19_h" in
+            "0|in-use-confirmed|Process 100 has its working directory at '$t19_phys', inside '$t19_root/link/wt'"*"Holder command: (tail -f )."*)
+                pass "T19: a holder reached through a symlinked path is named, the lower pid in string order first" ;;
+            *) fail "T19: holder answer changed: $t19_h" ;;
+        esac
+        t19_c="$(t19_n readlink)"
+        if [ "$t19_c" -eq 0 ]; then pass "T19: the scan itself starts no readlink"; else fail "T19: readlink started $t19_c times"; fi
+        t19_nl="$t19_root/nl/a
+b"
+        mkdir -p "$t19_nl"
+        touch "$t19_nl/.git"
+        t19_table "$t19_root/pn" 3
+        mkdir -p "$t19_root/pn/101"
+        ln -s "$(cd "$t19_nl" && pwd -P)" "$t19_root/pn/101/cwd"
+        printf 'tail\0-f\0' > "$t19_root/pn/101/cmdline"
+        t19_h="$(t19_run "$t19_root/pn" "$t19_nl")"
+        case "$t19_h" in
+            "0|in-use-confirmed|Process 101 "*) pass "T19: a holder whose worktree path holds a newline is found" ;;
+            *) fail "T19: newline path holder missed: $t19_h" ;;
+        esac
+        unset -f t19_table t19_run t19_n
+
         unset -f wait_cwd
         ;;
     *)

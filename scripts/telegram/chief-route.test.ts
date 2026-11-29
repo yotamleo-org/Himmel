@@ -722,7 +722,7 @@ test("R1.2 an unknown kind, a malformed kind, an unknown cadence worker and an u
   }
 });
 
-test("R1.4 replay 11-07: the operator gets the 4 controls, the spool the 3 monitor lines, the 6 silent lines nothing", async () => {
+test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, the spool the 2 monitor lines and a copy of each classified one bar the sign-in line, the 6 silent lines nothing", async () => {
   const replay = readFileSync(join(FIX, "replay-11-07.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { time: string; kind?: string; expect: string; text: string });
   expect(replay).toHaveLength(13);
   const real = JSON.parse(readFileSync(TABLE, "utf8"));
@@ -735,9 +735,8 @@ test("R1.4 replay 11-07: the operator gets the 4 controls, the spool the 3 monit
     expect(x.out.trim()).toBe(l.expect);
   }
   const queued = operatorOutbox(r).map((m) => m.text);
-  expect(queued).toHaveLength(4);
-  expect(spool(r)).toHaveLength(3);
-  expect(spool(r).map((m) => m.kind)).toEqual(["cadence:vault-stall", "cadence:vm-maintain-login-himmel-claudex", "cache-health"]);
+  expect(queued).toHaveLength(5);
+  expect(spool(r).map((m) => m.kind)).toEqual(["cadence:vault-stall", "cache-health", "merge-blocked", "token-in-output", "hold-ask-operator"]);
   for (const t of [...queued, ...spool(r).map((m) => m.text)]) plainWords(t);
   expect(routeLog(r)).toHaveLength(13);
   const before = JSON.parse(JSON.stringify(real));
@@ -745,8 +744,8 @@ test("R1.4 replay 11-07: the operator gets the 4 controls, the spool the 3 monit
   const dir = mkdtempSync(join(tmpdir(), "chief-route-table-")); const s1Table = join(dir, "s1.json"); writeFileSync(s1Table, JSON.stringify(before));
   const s1 = root();
   for (const l of replay) await route([...(l.kind ? ["--kind", l.kind] : []), "operator", l.text], { r: s1, table: s1Table });
-  expect(operatorOutbox(s1)).toHaveLength(6);
-  expect(spool(s1)).toHaveLength(3);
+  expect(operatorOutbox(s1)).toHaveLength(7);
+  expect(spool(s1)).toHaveLength(7);
 });
 
 test("R1.5 the cap: 900 characters of merge-blocked go out whole, over the cap and never cut; a long Do: step and chief-reply go uncut", async () => {
@@ -948,7 +947,7 @@ test("R1.9 a monitor kind whose text names salus lands in the operator outbox an
 test("R1.10 --chief X --kind Y and --kind Y --satellite Z both parse; operator resolves through the fixture access.json; no operator exits 1", async () => {
   const a = await route(["--chief", NAME, "--kind", "merge-blocked", "operator", "Merge refused. Blocks: x. Do: y"]);
   expect(a.code).toBe(0);
-  expect(operatorOutbox(a.r)).toEqual([{ text: "Merge refused. Blocks: x. Do: y", console: NAME, format: true }]);
+  expect(operatorOutbox(a.r)).toEqual([{ text: "Merge refused. Blocks: x. Do: y", kind: "merge-blocked", console: NAME, format: true }]);
   const b = await route(["--kind", "merge-blocked", "--satellite", "assist_satellite.kitchen", "operator", "Merge refused. Blocks: x. Do: y"], { env: { HA_URL: "", HA_TOKEN: "" } });
   expect(b.err).not.toContain("usage:");
   expect(b.err).toContain("could not speak");
@@ -4945,7 +4944,7 @@ test("shared fixture refuses escaping ancestors before creating directories", as
 });
 
 const cappedKey = "HIMMEL-10205";
-const cappedFixture = async (options: { specFindings?: string; planFindings?: string; rounds?: number; historical?: string; status?: boolean; specText?: string; planText?: string; pageName?: string } = {}) => {
+const cappedFixture = async (options: { specFindings?: string; planFindings?: string; rounds?: number; historical?: string; status?: boolean; specText?: string; firstSpecText?: string; planText?: string; pageName?: string } = {}) => {
   const { buildRoundFixture } = await import("./testlib-capped-fold.ts");
   const r = root();
   const specText = options.specText ?? fixtureSpecText.replace("# HIMMEL", "Key: HIMMEL-10205\n\n# HIMMEL").replace("## Alternatives considered", "Reference: HIMMEL-8626 remains a body reference.\n\n## Alternatives considered");
@@ -4958,7 +4957,8 @@ const cappedFixture = async (options: { specFindings?: string; planFindings?: st
       reads: ["spec", ...(kind === "plan" ? ["plan"] : []), { path: `specs/designs/${options.pageName ?? "page.html"}`, text: "<h1>Review page</h1>\n" },
         { path: "specs/designs/estimate.json", text: '{"median_seq":1,"sigma":0.1,"dod":{"passed":true}}\n' }] };
   }));
-  const f = await buildRoundFixture({ scratchRoot: r, key: cappedKey, specText, planText, returns });
+  if (options.firstSpecText !== undefined) (returns[1] as { rewrite?: { spec: string } }).rewrite = { spec: specText };
+  const f = await buildRoundFixture({ scratchRoot: r, key: cappedKey, specText: options.firstSpecText ?? specText, planText, returns });
   return { ...f, r, args: { key: cappedKey, spec: f.spec, plan: f.plan,
     specReturn: f.verdicts.filter(p => p.includes("critic-spec-")).at(-1)!, planReturn: f.verdicts.filter(p => p.includes("critic-plan-")).at(-1)! } };
 };
@@ -5961,6 +5961,11 @@ test("D1 declaredTickets: plain, flow, comma and annotated scalars, with commas 
   expect(shared.declaredTickets(`---\ntickets: ${a}\nother: 1\n---\n# T\n`)).toEqual([a]);
   expect(shared.declaredTickets(`---\ntitle: x\ntickets: [${a}, ${b}]\n---\n`)).toEqual([a, b]);
   expect(shared.declaredTickets(`---\ntickets: ${a}\n---`)).toEqual([a]);
+  expect(read(`ticket: ${a}`), "S3: the singular key").toEqual([a]);
+  expect(read(`ticket: ${a}\ntickets: ${a}`), "S3: both spellings agree").toEqual([a]);
+  expect(read(`ticket: ${a}, ${b}`), "S3: a singular comma list").toEqual([a, b]);
+  expect(read(`ticket: ${b}, ${a}\ntickets: ${a}, ${b}`), "S3: the order is the tickets: line's").toEqual([a, b]);
+  expect(read(`ticket: ${a}, ${b}\ntickets: ${b}, ${a}`), "S3: the order is the tickets: line's, either way").toEqual([b, a]);
   const maximum = Array.from({ length: 4096 }, (_, i) => t2Key(100000 + i));
   expect(read(`tickets: [${maximum.join(", ")}]`)).toEqual(maximum);
   expect(read(`tickets: [${[...maximum, t2Key(200000)].join(", ")}]`)).toBeNull();
@@ -5997,6 +6002,9 @@ test("D5 declaredTickets refuses a key inside an annotation, nested or unbalance
   expect(shared.declaredTickets(`---\ntickets: ${a}\ntickets: ${b}\n---\n# T\n`), "a second tickets: line").toBeNull();
   expect(shared.declaredTickets(`---\ntickets: ${a}\ntickets: ${a}\n---\n# T\n`)).toBeNull();
   expect(shared.declaredTickets(`---\ntickets: ${a}\ntickets:\n---\n# T\n`)).toBeNull();
+  expect(read(`ticket: ${a}\ntickets: ${b}`), "S3: ticket: and tickets: disagree").toBeNull();
+  expect(read(`ticket: ${a}\nticket: ${b}`), "S3: two ticket: lines").toBeNull();
+  expect(read(`ticket: ${a} (see ${b})`), "S3: a singular line naming a key in its annotation").toBeNull();
   expect(shared.declaredTickets(`---\ntickets: ${a}\n  tickets: ${b}\n---\n# T\n`), "an indented line is not a second declaration").toEqual([a]);
   expect(shared.declaredTickets(`---\ntitle: x\n---\n# T\n`), "no tickets line").toBeNull();
   expect(shared.declaredTickets(`# T\n\ntickets: ${a}\n`), "no front matter").toBeNull();
@@ -6974,6 +6982,7 @@ const X3_ROUTE_KEEP = [
   "const manifestFile = (specs: string) => join(ledgerDirOf(specs), \"manifest.json\");",
   "  await appendFile(join(root, \"monitor\", \"outbox.jsonl\"), `${JSON.stringify({ text, kind, at: new Date().toISOString() })}\\n`, { mode: 0o600 });",
   "      const file = join(root, \"sessions\", chat < 0 ? `group_${chat}` : \"__chat__\", \"outbox.jsonl\");",
+  "export const sentLedgerPath = (root: string): string => join(root, \"sent-ledger.jsonl\");",
 ] as const;
 const X3_LIB_KEEP = ["  if (await stat(join(ledgerDirOf(specsRoot), 'manifest.json')).then(() => true, () => false)) await roundSeed(specsRoot);"] as const;
 const x3Imports = (text: string) => [...text.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']\.\.\/jira\/src\/release\/pinned\.ts["']/g)]
@@ -7308,6 +7317,21 @@ test("F3 v2 findings: a hidden indented heading, an unrated count, a duplicate i
   editLedger(known, rows => { rows.filter(r => r.row === "round" && r.critic === "plan").at(-1)!.findings[0].class = "reopens"; });
   expect(await c3Message(c3Kind(known, "plan", knownPolicy)), "a closure class other than out-of-closure").toBe("capped-fold: ledger findings do not agree or are blocking");
 }, S1B);
+
+test("HIMMEL-11726 a recap or status bullet whose parenthetical opens on a disposition and names no severity is recap text; a severity in it still makes it a finding heading", async () => {
+  const route = await c3Route(); const policy = route.v2Policy([cappedKey]);
+  const recap = ["Round-4 dispositions checked:", "- **R4-F1** (ceiling, D7): holds for the ACP route, with a ceilings-ledger row and F6, and dimension 8 is met there.",
+    "- **R4-F2:** the three reach paths are in D2, I1, the Metric and D6. It holds.", "- **F53** (fixed; not reopened)", "- **F54** (fixed.)", "- **F55** (fixed. Not reopened)", "  - **R3-F2** (deferred → HIMMEL-11000) owned there"].join("\n");
+  const f = await cappedFixture(); await c3Edit(f, "spec", text => text.replace("SPEC FINDINGS 1", `${recap}\nSPEC FINDINGS 1`));
+  await c3Expect(f, "spec", await c3Kind(f, "spec", policy), 5, 0, [["F1", "minor"]]);
+  await c3Expect(f, "spec", await c3Kind(f, "spec", route.v1Policy), 5, 0, [["F1", "minor"]]);
+  for (const line of ["- **R4-F1** (ceiling; major) the old finding is open again", "- **F53** (fixed; operator-critical: spend-grant) reserved", "  - **F9** (deferred; Minor) a hidden heading",
+    "- **F9** (blocking) a blocking finding", "- **F9** (unrated) an unrated finding", "- **F9** (Ceiling, nit) a nit", "- **F9** (fixed an unclosed heading",
+    "- **F9** (fixed (D7); major) a nested parenthetical", "- **F9** (fixed-point overflow) a compound word", "- **F9** (fixed.point) a dotted compound"]) {
+    const bad = await cappedFixture(); await c3Edit(bad, "spec", text => text.replace("SPEC FINDINGS 1", `${line}\nSPEC FINDINGS 1`));
+    expect(await c3Message(c3Kind(bad, "spec", policy)), line).toBe(c3Heading(line));
+  }
+});
 
 test("F9 v2 headings: a closure major is nonblocking yet never carries, and the same closure return with a minor carries", async () => {
   const route = await c3Route(); const policy = route.v2Policy([cappedKey]);
@@ -8673,6 +8697,13 @@ test("T-G1, T-G2, T-G1b, T-G4, T-G5: sign-shape refuses the shapes the signer ca
   expect(signShape().code, "usage").toBe(2);
 });
 
+test("S4: sign-shape reads a ticket: line like a tickets: line", () => {
+  const disagree = signShape(shapeFile("HIMMEL-1-j.md", `---\nticket: HIMMEL-1\ntickets: HIMMEL-99\n---\n${shapeSpec(null)}`));
+  expect(disagree.code, "ticket: and tickets: disagree").toBe(3);
+  expect(disagree.out).toContain("HIMMEL-1-j.md: the tickets line does not parse");
+  expect(signShape(shapeFile("HIMMEL-1-k.md", `---\nticket: HIMMEL-1\n---\n${shapeSpec(null)}`)), "a ticket:-only spec").toEqual({ code: 0, signal: null, out: "SIGN-SHAPE OK\n", err: "" });
+});
+
 test("T-G3: sign-shape and the signer agree on every row of the shared table", async () => {
   const { RESIDUAL_ROWS } = await import("../jira/src/release/test-residual-fixtures.ts");
   const { checkResiduals } = await import("../jira/src/release/spec-sign.ts");
@@ -8703,15 +8734,125 @@ test("T-G3: sign-shape and the signer agree on every row of the shared table", a
 
 test("T-T5: v1, v2, the signer's binding and sign-shape agree on one tickets table", async () => {
   const { declaredTickets } = await import("../jira/src/release/pinned.ts");
-  const rows: [string, boolean][] = [[cappedKey, true], [`${cappedKey} (a title)`, true], [`[${cappedKey}]`, true], [`${cappedKey} ()`, true], [`${cappedKey} (Relates: HIMMEL-2)`, false]];
-  const got = await Promise.all(rows.map(async ([tickets]) => {
-    const specText = `---\ntickets: ${tickets}\n---\n` + fixtureSpecText.replace(/^---\ntickets: .*\n---\n/, "").replace("## Alternatives considered", "Reference: HIMMEL-8626 remains a body reference.\n\n## Alternatives considered");
-    const f = await cappedFixture({ specText });
+  const rows: [string, boolean][] = [[`tickets: ${cappedKey}`, true], [`tickets: ${cappedKey} (a title)`, true], [`tickets: [${cappedKey}]`, true], [`tickets: ${cappedKey} ()`, true],
+    [`tickets: ${cappedKey} (Relates: HIMMEL-2)`, false], [`ticket: ${cappedKey}`, true]];
+  const got = await Promise.all(rows.map(async ([line]) => {
+    const specText = `---\n${line}\n---\n` + fixtureSpecText.replace(/^---\ntickets: .*\n---\n/, "").replace("## Alternatives considered", "Reference: HIMMEL-8626 remains a body reference.\n\n## Alternatives considered");
+    const f = await cappedFixture({ specText, ...(line.startsWith("ticket:") ? { firstSpecText: specText.replace(line, `tickets: ${cappedKey}`) } : {}) });
     const declares = (r: P1Run) => !/(?:tickets|header) must declare only/.test(r.err);
     const signer = JSON.stringify(declaredTickets(specText)) === JSON.stringify([cappedKey]);
-    return [declares(p1Fold(f.args)), declares(p1Cli("--keys", cappedKey, ...p1Flags(f.args).slice(2))), signer, signShape(f.spec).code === 0];
+    const v1 = p1Fold(f.args); const v2 = p1Cli("--keys", cappedKey, ...p1Flags(f.args).slice(2));
+    if (line.startsWith("ticket:")) for (const run of [v1, v2]) expect(run, `${line}: the fold itself passes`).toMatchObject({ code: 0, err: "" });
+    return [declares(v1), declares(v2), signer, signShape(f.spec).code === 0];
   }));
   expect(got).toEqual(rows.map(([, ok]) => [ok, ok, ok, ok]));
+});
+
+test("S1, S2, N4: the capped fold reads a plan's ticket: line on --key and --keys, and refuses ticket: and tickets: that disagree", async () => {
+  const plan = (front: string) => `---\n${front}\n---\nKey: ${cappedKey}\n${fixturePlanText}`;
+  const s1 = await cappedFixture({ planText: plan(`ticket: ${cappedKey}`) });
+  expect(p1Fold(s1.args), "S1: a singular ticket: line naming the key passes --key").toMatchObject({ code: 0, err: "" });
+  expect(v2Cli((await cappedFixture()).args), "S2 control: --keys accepts a plan with no ticket: line").toMatchObject({ code: 0, err: "" });
+  const s2 = await cappedFixture({ planText: plan("ticket: HIMMEL-99") });
+  expect(v2Cli(s2.args), "S2: a singular ticket: line naming another key refuses --keys").toMatchObject({ code: 1, out: "", err: p1Line(`capped-fold: tickets must declare only ${cappedKey}`) });
+  const n4 = await cappedFixture({ planText: plan(`ticket: ${cappedKey}\ntickets: HIMMEL-99`) });
+  for (const run of [p1Fold(n4.args), v2Cli(n4.args)]) expect(run, "N4: the two spellings disagree on both routes").toMatchObject({ code: 1, out: "", err: p1Line(`capped-fold: tickets must declare only ${cappedKey}`) });
+});
+
+const CC_VARIANTS = ["carry", "findingsClosure", "writerBetween", "unsealedClosure", "bodyChanged", "noAnchor", "keysChanged"] as const;
+const ccBuild = async (variant: typeof CC_VARIANTS[number]) => {
+  const f = await (await b1Lib()).buildClosureCarryFixture(realpathSync(root()), { variant });
+  const key = /^(HIMMEL-\d+)/.exec(basename(f.spec))![1];
+  const planReturn = b1Kind(f, "plan").at(-1)!; const specReturn = b1Kind(f, "spec").at(-1)!;
+  const A = [...readFileSync(planReturn, "utf8").matchAll(/^CONTENT-SHA256 ([0-9a-f]{64}) (.+)$/gm)].find(m => resolve(dirname(planReturn), m[2]) === f.spec)![1];
+  const snapshot = join(dirname(f.ledgerPath), key, A);
+  return { ...f, key, A, S: sha(readFileSync(f.spec, "utf8")), snapshot, args: { key, spec: f.spec, plan: f.plan, specReturn, planReturn } };
+};
+const ccRefusal = (spec: string) => p1Line(`capped-fold: seal provenance disagrees: ${spec}`);
+let ccCarryPassed: Promise<void> | null = null;
+const ccSiblingPasses = () => {
+  ccCarryPassed ??= ccBuild("carry").then(f => { expect(v2Cli(f.args), "sibling: the carry build passes C1").toMatchObject({ code: 0, err: "" }); });
+  return ccCarryPassed;
+};
+
+test("closure-carry fixture: each variant's spec ledger differs from carry in the one shape its name says", async () => {
+  const route = await import("./chief-route"); const { declaredTickets } = await t2Pinned();
+  const bodyOf = (text: string) => text.replace(/^---\n[\s\S]*?\n---(?:\n|$)/, "");
+  const tails: Record<string, (string | number)[][]> = {};
+  for (const variant of CC_VARIANTS) {
+    const f = await ccBuild(variant);
+    const rows = readFileSync(f.ledgerPath, "utf8").trim().split("\n").map(l => JSON.parse(l));
+    const name = (s: string | undefined) => s === f.A ? "A" : s === f.S ? "S" : "other";
+    tails[variant] = rows.filter(r => r.row === "round" && r.critic === "spec")
+      .map(r => [r.round, r.mode, r.verdict, name(route.roundBefore(rows, "spec", Number(r.round) + 1).sealed.find((s: any) => s.read_path === f.spec)?.read_sha)]);
+    const older = readFileSync(f.snapshot, "utf8"); const current = readFileSync(f.spec, "utf8");
+    expect(f.A === f.S, `${variant}: A and S differ`).toBe(false);
+    expect(bodyOf(current) === bodyOf(older), `${variant}: the body after the front matter`).toBe(variant !== "bodyChanged");
+    expect(JSON.stringify(declaredTickets(current)?.sort()) === JSON.stringify(declaredTickets(older)?.sort()), `${variant}: the declared key set`).toBe(variant !== "keysChanged");
+    expect(declaredTickets(older), `${variant}: A declares its key`).toEqual([f.key]);
+    for (const v of f.verdicts) expect(readFileSync(v, "utf8"), `${variant}: ${basename(v)}`).not.toMatch(/^(Key|Reviewed):/m);
+  }
+  const full = (rounds: number[], sealed: string) => rounds.map(round => [round, "full", "SPEC FINDINGS 1", sealed]);
+  const carry = [...full([1, 2, 3, 4, 5], "A"), [6, "closure", "SPEC CLEAN", "S"]];
+  expect(tails).toEqual({
+    carry, bodyChanged: carry, keysChanged: carry,
+    findingsClosure: [...full([1, 2, 3, 4, 5], "A"), [6, "closure", "SPEC FINDINGS 1", "S"]],
+    writerBetween: [...full([1, 2, 3, 4], "A"), ...full([5], "other"), [6, "closure", "SPEC CLEAN", "S"]],
+    unsealedClosure: [...full([1, 2, 3, 4, 5], "A"), [6, "closure", "SPEC CLEAN", "other"], [7, "closure", "SPEC CLEAN", "S"]],
+    noAnchor: [...full([1, 2, 3, 4, 5], "other"), [6, "closure", "SPEC CLEAN", "S"]],
+  });
+});
+
+test("C1: a plan seal on spec A carries across a CLEAN spec closure that changed only the front matter, and the proof pins the A snapshot", async () => {
+  const shared = await t2Pinned(); const f = await ccBuild("carry");
+  const run = v2Cli(f.args);
+  expect(run.err).toBe(""); expect(run.code).toBe(0);
+  const proof = JSON.parse(run.out);
+  expect(shared.validateCappedLedgerProofShape(proof)).toEqual(proof);
+  expect(proof.carried.map((c: any) => [c.kind, c.finding_id, c.round])).toEqual([["plan", "P5", 5]]);
+  expect(proof.spec).toEqual({ path: f.spec, sha256: f.S });
+  expect(proof.pins).toContainEqual({ role: "artifact", path: f.spec, sha256: f.S });
+  expect(proof.pins).toContainEqual({ role: "snapshot", path: f.snapshot, sha256: f.A });
+});
+
+test("N1, N2, N3, N9, N10, N11: a carry shape that differs from C1 in one way keeps the seal refusal", async () => {
+  await ccSiblingPasses();
+  for (const variant of ["findingsClosure", "writerBetween", "unsealedClosure", "bodyChanged", "noAnchor"] as const) {
+    const f = await ccBuild(variant);
+    expect(v2Cli(f.args), variant).toMatchObject({ code: 1, out: "", err: ccRefusal(f.spec) });
+  }
+  const keys = await ccBuild("keysChanged");
+  const both = p1Cli("--keys", `${keys.key},HIMMEL-9832`, ...p1Flags(keys.args).slice(2));
+  expect(both, "N11: the key list changed, run over the two keys S declares").toMatchObject({ code: 1, out: "", err: ccRefusal(keys.spec) });
+});
+
+test("N5, N7, N8: a carried seal keeps the snapshot, quote and ledger checks", async () => {
+  const n5 = await ccBuild("carry"); expect(v2Cli(n5.args), "N5 control").toMatchObject({ code: 0 });
+  rmSync(n5.snapshot);
+  expect(v2Cli(n5.args), "N5: the snapshot of A is gone").toMatchObject({ code: 1, out: "", err: p1Line(`ENOENT: no such file or directory, realpath '${n5.snapshot}'`) });
+  const n7 = await ccBuild("carry"); expect(v2Cli(n7.args), "N7 control").toMatchObject({ code: 0 });
+  await editCappedReturn(n7, n7.args.planReturn, text => text.replace(`READ-SHA256 ${n7.A} ${n7.spec}`, `READ-SHA256 ${"f".repeat(64)} ${n7.spec}`));
+  expect(v2Cli(n7.args), "N7: the quote does not name A").toMatchObject({ code: 1, out: "", err: p1Line(`capped-fold: missing/conflicting critic READ quote: ${n7.spec}`) });
+  const n8 = await ccBuild("carry"); expect(v2Cli(n8.args), "N8 control").toMatchObject({ code: 0 });
+  const { returnSha } = await import("./chief-route"); const planSum = returnSha(readFileSync(n8.args.planReturn, "utf8"));
+  editLedger(n8, rows => { const r = rows.find(x => x.row === "seal" && x.return_sha === planSum && x.read_path === n8.spec && x.read_sha === n8.A)!; r.read_sha = n8.S; });
+  expect(v2Cli(n8.args), "N8: the ledger seal row does not record A").toMatchObject({ code: 1, out: "", err: ccRefusal(n8.spec) });
+});
+
+test("closure carry: spec bodies are compared as bytes, so distinct malformed UTF-8 that decodes alike does not carry", async () => {
+  const route = await import("./chief-route"); const f = await ccBuild("carry");
+  const rows = await route.cappedLedger(f.specsRoot, f.key, route.cappedReader(f.specsRoot, f.key));
+  const older = readFileSync(f.snapshot); const current = readFileSync(f.spec);
+  expect(route.closureCarries(rows, f.spec, { sha: f.A, bytes: older }, { sha: f.S, bytes: current }), "control: the carry bytes carry").toBe(true);
+  const [badOlder, badCurrent] = [Buffer.concat([older, Buffer.from([0xff])]), Buffer.concat([current, Buffer.from([0xfe])])];
+  expect(badOlder.toString("utf8").slice(-1) === badCurrent.toString("utf8").slice(-1), "the two tails decode alike").toBe(true);
+  expect(route.closureCarries(rows, f.spec, { sha: f.A, bytes: badOlder }, { sha: f.S, bytes: badCurrent })).toBe(false);
+});
+
+test("N6: the closure carry is v2-only", async () => {
+  const route = await c3Route(); const f = await ccBuild("carry"); const policy = route.v2Policy([f.key]);
+  await c3Kind(f, "plan", policy);
+  expect(await c3Message(c3Kind(f, "plan", { ...policy, closureReads: false })), "the carry under a non-closure-reads policy").toBe(`capped-fold: seal provenance disagrees: ${f.spec}`);
 });
 
 test("T-C1: FINDING_LINE is the one imported grammar with the base source", async () => {
@@ -9240,20 +9381,22 @@ test("short answer: an older block file is refused as not newer", async () => {
   await refusedWith(critical(true, t.specs, "C1", 1442, "a1"), t.specs, "is not newer than the latest round");
 });
 
-import { routeReply, queueFile, kindChat, readKindGroupKeys } from "./chief-route";
+import { routeReply, queueFile, kindChat, readKindGroupKeys, copyToAlerts, loadClassTable, owedSendReceipt } from "./chief-route";
 
 const KG_DM = 7;
 const KG_ALERTS = -1001111;
 const KG_STATUS = -1002222;
 const KG_LISTED = -1007;
+const KG_REPLY = -1008;
 
-type KgOpts = { conf?: string; local?: string; env?: Record<string, string> };
+type KgOpts = { conf?: string; local?: string; env?: Record<string, string>; config?: string; groups?: Record<string, object> };
 async function kindGroups<T>(o: KgOpts, run: (r: string, dir: string) => Promise<T>): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), "kg-conf-"));
   if (o.conf !== undefined) writeFileSync(join(dir, "himmel.conf"), o.conf);
   if (o.local !== undefined) writeFileSync(join(dir, "himmel.conf.local"), o.local);
+  if (o.config !== undefined) writeFileSync(join(dir, "config.json"), o.config);
   const access = join(dir, "access.json");
-  writeFileSync(access, JSON.stringify({ allowFrom: [String(KG_DM)], groups: { [String(KG_LISTED)]: {} } }));
+  writeFileSync(access, JSON.stringify({ allowFrom: [String(KG_DM)], groups: { [String(KG_LISTED)]: {}, [String(KG_REPLY)]: { mode: "reply" }, ...o.groups } }));
   const vars: Record<string, string> = { HIMMEL_CONFIG_DIR: dir, TELEGRAM_ACCESS_PATH: access, ...o.env };
   const saved = Object.entries(vars).map(([k]) => [k, process.env[k]] as const);
   Object.assign(process.env, vars);
@@ -9261,68 +9404,72 @@ async function kindGroups<T>(o: KgOpts, run: (r: string, dir: string) => Promise
   finally { for (const [k, v] of saved) { if (v === undefined) Reflect.deleteProperty(process.env, k); else process.env[k] = v; } }
 }
 const KG_BOTH = `TELEGRAM_ALERTS_CHAT_ID=${KG_ALERTS}\nTELEGRAM_STATUS_CHAT_ID=${KG_STATUS}\n`;
+const tgConfig = (chats: Record<string, unknown>, extra: Record<string, unknown> = {}) => JSON.stringify({ vm: { mode: "none" }, telegram: { default_chief: "chief:himmel", chats, ...extra } });
 type KgRow = { text?: string; console?: string; fallback_chat?: number; fallback_group?: string; fallback_console?: string; document_path?: string; request_id?: string };
 const chatRows = (r: string, session: string): KgRow[] => lines(join(r, "sessions", session, "outbox.jsonl")).map((l) => JSON.parse(l));
 const kgSend = (r: string, kind: string, text = `${kind} line`, chat = KG_DM) => routeReply(r, chat, text, { kind, consoleName: NAME, dest: "operator" });
+const kgShow = async (): Promise<{ group: string; chat: number | null; state: string; from: string | null; value: string | null }[]> => {
+  const p = Bun.spawn(["bun", CLI, "kind-groups", "--json"], { env: { ...process.env }, stdout: "pipe" });
+  return JSON.parse(await new Response(p.stdout).text());
+};
 
-test("kind groups K3: with both groups set, an ask, an alert and a status line land in three chats", () => kindGroups({ conf: KG_BOTH }, async (r) => {
-  await kgSend(r, "chief-reply"); await kgSend(r, "token-in-output"); await kgSend(r, "chief-status");
+test("kind groups K3: with both old keys set, an ask, an error and a needs-you line land in three chats", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+  await kgSend(r, "chief-reply"); await kgSend(r, "recover-failed"); await kgSend(r, "chief-status");
   expect(chatRows(r, "__chat__").map((x) => x.text)).toEqual(["chief-reply line"]);
-  expect(chatRows(r, `group_${KG_ALERTS}`).map((x) => x.text)).toEqual(["token-in-output line"]);
+  expect(chatRows(r, `group_${KG_ALERTS}`).map((x) => x.text)).toEqual(["recover-failed line"]);
   expect(chatRows(r, `group_${KG_STATUS}`).map((x) => x.text)).toEqual(["chief-status line"]);
   const log = routeLog(r);
-  expect(log[1]).toContain(" group:alerts ");
-  expect(log[2]).toContain(" group:status ");
+  expect(log[1]).toContain(" group:errors ");
+  expect(log[2]).toContain(" group:needs-you ");
 }));
 
 test("kind groups K3: himmel.conf.local wins over himmel.conf and an empty local value falls through", () => kindGroups({ conf: KG_BOTH, local: "TELEGRAM_ALERTS_CHAT_ID=-1003333\nTELEGRAM_STATUS_CHAT_ID=\n" }, async (r) => {
-  await kgSend(r, "token-in-output"); await kgSend(r, "chief-status");
+  await kgSend(r, "recover-failed"); await kgSend(r, "chief-status");
   expect(chatRows(r, "group_-1003333")).toHaveLength(1);
   expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(1);
 }));
 
 test("kind groups K5: an override that cannot be read sets no group, so the base file never routes in its place", () => kindGroups({ conf: KG_BOTH }, async (r, dir) => {
   mkdirSync(join(dir, "himmel.conf.local"));
-  await kgSend(r, "token-in-output");
+  await kgSend(r, "recover-failed");
   expect(chatRows(r, "__chat__")).toHaveLength(1);
   expect(chatRows(r, `group_${KG_ALERTS}`)).toHaveLength(0);
 }));
 
 test("kind groups K5: an override that is a dangling link sets no group either", () => kindGroups({ conf: KG_BOTH }, async (r, dir) => {
   symlinkSync(join(dir, "gone"), join(dir, "himmel.conf.local"));
-  await kgSend(r, "token-in-output");
+  await kgSend(r, "recover-failed");
   expect(chatRows(r, "__chat__")).toHaveLength(1);
   expect(chatRows(r, `group_${KG_ALERTS}`)).toHaveLength(0);
 }));
 
 test("kind groups K4: with no groups set, the same three land in the DM", () => kindGroups({}, async (r) => {
-  await kgSend(r, "chief-reply"); await kgSend(r, "token-in-output"); await kgSend(r, "chief-status");
+  await kgSend(r, "chief-reply"); await kgSend(r, "recover-failed"); await kgSend(r, "chief-status");
   expect(chatRows(r, "__chat__")).toHaveLength(3);
 }));
 
 test("kind groups K5: a positive, non-numeric or access-listed id falls back to the DM, logged and shown invalid", async () => {
-  for (const bad of ["12345", "abc", String(KG_LISTED), "-0", "-99999999999999999999"]) {
+  for (const bad of ["12345", "abc", String(KG_LISTED), String(KG_REPLY), "-0", "-99999999999999999999"]) {
     await kindGroups({ conf: `TELEGRAM_ALERTS_CHAT_ID=${bad}\n` }, async (r) => {
-      await kgSend(r, "token-in-output");
+      await kgSend(r, "recover-failed");
       expect(chatRows(r, "__chat__"), bad).toHaveLength(1);
-      expect(routeLog(r)[0]).toContain(" operator-fallback:alerts ");
-      const p = Bun.spawn(["bun", CLI, "kind-groups", "--json"], { env: { ...process.env }, stdout: "pipe" });
-      const rows = JSON.parse(await new Response(p.stdout).text());
-      expect(rows.map((x: { group: string }) => x.group)).toEqual(["asks", "alerts", "status"]);
-      expect(rows[0]).toMatchObject({ key: null, state: "fixed", chat: KG_DM });
-      expect(rows[1]).toMatchObject({ key: "TELEGRAM_ALERTS_CHAT_ID", value: bad, state: "invalid", chat: KG_DM });
-      expect(rows[2]).toMatchObject({ state: "unset", chat: KG_DM });
+      expect(routeLog(r)[0]).toContain(" operator-fallback:errors ");
+      const rows = await kgShow();
+      expect(rows.map((x) => x.group)).toEqual(["dm", "needs-you", "errors", "go-grants", "sign-in", "spec-copy", "alerts", "front-desk", "direct-chief", "clippings"]);
+      expect(rows[0]).toMatchObject({ state: "fixed", chat: KG_DM });
+      expect(rows[2]).toMatchObject({ from: "TELEGRAM_ALERTS_CHAT_ID", value: bad, state: "invalid", chat: KG_DM });
+      expect(rows[1]).toMatchObject({ state: "unset", chat: KG_DM });
     });
   }
 });
 
 test("kind groups K6: a line addressed to another chat stays there", () => kindGroups({ conf: KG_BOTH }, async (r) => {
-  await kgSend(r, "token-in-output", "x line", -999);
+  await kgSend(r, "recover-failed", "x line", -999);
   expect(chatRows(r, "group_-999")).toHaveLength(1);
 }));
 
 test("kind groups K7: a salus line never re-routes", () => kindGroups({ conf: KG_BOTH }, async (r) => {
-  await kgSend(r, "token-in-output", "a Salus record leaked");
+  await kgSend(r, "recover-failed", "a Salus record leaked");
   expect(chatRows(r, "__chat__")).toHaveLength(1);
   expect(chatRows(r, `group_${KG_ALERTS}`)).toHaveLength(0);
 }));
@@ -9338,21 +9485,272 @@ test("kind groups K8: owed sends, the ask record and send-file stay in the DM", 
   await queueFile(r, KG_DM, doc);
   expect(chatRows(r, "__chat__").some((x) => x.document_path)).toBe(true);
   expect(chatRows(r, `group_${KG_ALERTS}`)).toHaveLength(0);
+  expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
 }));
 
-test("kind groups K9: a re-routed row carries no chief binding; the DM row keeps it", () => kindGroups({ conf: KG_BOTH }, async (r) => {
-  await kgSend(r, "token-in-output"); await kgSend(r, "chief-reply");
+test("HIMMEL-11857 an owed Needs-you ask of kind chief-ask is queued to the needs-you group, not the DM; its ask row names the group and a yes typed there binds to it", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+  const f = armInbox(r);
+  const res = await routeReply(r, KG_DM, ASK_ONE, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc k" });
+  expect(chatRows(r, "__chat__")).toHaveLength(0);
+  const sent = chatRows(r, `group_${KG_STATUS}`);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].request_id).toBeTruthy();
+  expect(res.owedChat).toBe(KG_STATUS);
+  expect(lines(join(r, "consoles", "asks.ndjson")).map((l) => JSON.parse(l))).toMatchObject([{ chat: KG_DM, group: KG_STATUS }]);
+  expect(await answer(r, f, "yes", { chat_id: KG_STATUS })).toContain("answers=1");
+}));
+
+test("HIMMEL-11857 an owed chief-ask with no needs-you group set goes to the DM as today, and chief-reply stays in the DM beside a group", async () => {
+  await kindGroups({}, async (r) => {
+    const res = await routeReply(r, KG_DM, ASK_ONE, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc k" });
+    expect(chatRows(r, "__chat__")).toHaveLength(1);
+    expect(res.owedChat).toBe(KG_DM);
+    expect(lines(join(r, "consoles", "asks.ndjson")).map((l) => JSON.parse(l).group)).toEqual([undefined]);
+  });
+  await kindGroups({ conf: KG_BOTH }, async (r) => {
+    await routeReply(r, KG_DM, ASK_TWO, { kind: "chief-reply", consoleName: NAME, dest: "operator", owedIdentity: "doc k2" });
+    expect(chatRows(r, "__chat__")).toHaveLength(1);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
+  });
+});
+
+test("HIMMEL-11857 an owed chief-ask already queued to the DM stays there when a needs-you group is set before its retry", async () => {
+  const send = (r: string) => routeReply(r, KG_DM, ASK_ONE, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc k" });
+  let r = "";
+  await kindGroups({}, async (first) => { r = first; await send(r); });
+  await kindGroups({ conf: KG_BOTH }, async () => {
+    const res = await send(r);
+    expect(res.owedChat).toBe(KG_DM);
+    expect(chatRows(r, "__chat__")).toHaveLength(1);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
+  });
+});
+
+test("HIMMEL-11857 an owed chief-ask whose expanded ticket title names salus stays in the DM", async () => {
+  const mirror = mkdtempSync(join(tmpdir(), "kg-mirror-")); mkdirSync(join(mirror, "HIMMEL"));
+  writeFileSync(join(mirror, "HIMMEL", "HIMMEL-9990.md"), '---\nkey: "HIMMEL-9990"\n---\n\n# HIMMEL-9990: Salus export: the record bundle\n');
+  await kindGroups({ conf: KG_BOTH, env: { HIMMEL_JIRA_MIRROR: join(mirror, "HIMMEL") } }, async (r) => {
+    const res = await routeReply(r, KG_DM, "Needs you: approve HIMMEL-9990. Blocks: the cut.", { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc s" });
+    expect(chatRows(r, "__chat__").map((x) => x.text).join(" ")).toMatch(/salus export/i);
+    expect(res.owedChat).toBe(KG_DM);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
+  });
+});
+
+test("HIMMEL-11857 an owed chief-ask the needs-you group does not take reaches the DM with a prefix after three failed sends, and its receipt is found under the group chat", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+  armInbox(r);
+  await routeReply(r, KG_DM, ASK_ONE, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc f" });
+  const outbox = join(r, "sessions", `group_${KG_STATUS}`, "outbox.jsonl");
+  const row = JSON.parse(lines(outbox)[0]);
+  const calls: Array<[number, string]> = [];
+  const send = async (chat: number, text: string) => { calls.push([chat, text]); return chat === KG_DM ? 5151 : undefined; };
+  await flushOutboxes(r, send);
+  expect(calls.map((c) => c[0])).toEqual([KG_STATUS]);
+  writeFileSync(`${outbox}.retry-${row.request_id}`, JSON.stringify({ attempts: 1, next: 0 }));
+  await flushOutboxes(r, send);
+  expect(calls.map((c) => c[0])).toEqual([KG_STATUS, KG_STATUS]);
+  writeFileSync(`${outbox}.retry-${row.request_id}`, JSON.stringify({ attempts: 2, next: 0 }));
+  await flushOutboxes(r, send);
+  expect(calls.map((c) => c[0])).toEqual([KG_STATUS, KG_STATUS, KG_STATUS, KG_DM]);
+  expect(calls[3][1]).toBe(`(the needs-you group did not take this) ${row.text}`);
+  expect(await owedSendReceipt(r, KG_STATUS, row.request_id, row.request_hash)).toBe(5151);
+}));
+
+test("HIMMEL-11857 a reply quoting the DM fallback copy of an ask, prefix and all, binds to the ask", async () => {
+  await kindGroups({}, async (r) => {
+    const f = armInbox(r);
+    await routeReply(r, KG_DM, ASK_ONE, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc p" });
+    const line = await answer(r, f, "yes", { reply_to_message_id: 5151, chat_id: KG_DM, reply_to_text: `(the needs-you group did not take this) ${ASK_ONE}` });
+    expect(line).toContain("answers=1");
+  });
+});
+
+test("HIMMEL-11857 reply --owed --kind chief-ask waits for its receipt in the needs-you group and writes DELIVERED with that chat", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+  heartbeat(r);
+  const doc = join(r, "chief.md"); writeFileSync(doc, "# chief\n- 10:00 OWED ask-1 pick one\n");
+  const p = Bun.spawn(["bun", CLI, "reply", "--chief", NAME, "--owed", "ask-1", "--doc", doc, "--kind", "chief-ask", "operator", ASK_ONE], {
+    env: { ...process.env, BRIDGE_ROOT: r, CHIEF_ROUTE_RECEIPT_WAIT_SEC: "20" }, stdout: "pipe", stderr: "pipe",
+  });
+  const out = new Response(p.stdout).text();
+  const outbox = join(r, "sessions", `group_${KG_STATUS}`, "outbox.jsonl");
+  for (let i = 0; i < 100 && !(existsSync(outbox) && readFileSync(outbox, "utf8").trim()); i++) await new Promise((res) => setTimeout(res, 100));
+  await flushOutboxes(r, async () => 4242);
+  expect(await p.exited).toBe(0);
+  expect(await out).toContain("delivered msg=4242");
+  expect(readFileSync(doc, "utf8")).toMatch(new RegExp(`\\n- \\d\\d:\\d\\dZ DELIVERED ask-1 msg=4242 chat=${KG_STATUS}\\n$`));
+}));
+
+test("kind groups K9: a re-routed row keeps its chief binding and kind, so a reply in the group knows its chief", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+  await kgSend(r, "recover-failed"); await kgSend(r, "chief-reply");
   const [alert] = chatRows(r, `group_${KG_ALERTS}`);
-  expect(alert).not.toHaveProperty("console");
-  expect(alert).toMatchObject({ fallback_chat: KG_DM, fallback_group: "alerts", fallback_console: NAME });
+  expect(alert).toMatchObject({ console: NAME, kind: "recover-failed" });
+  expect(alert).toMatchObject({ fallback_chat: KG_DM, fallback_group: "errors", fallback_console: NAME });
   expect(chatRows(r, "__chat__")[0].console).toBe(NAME);
 }));
 
 test("kind groups K10: the process environment never sets a group chat", () => kindGroups({ env: { TELEGRAM_ALERTS_CHAT_ID: String(KG_ALERTS) } }, async (r) => {
-  await kgSend(r, "token-in-output");
+  await kgSend(r, "recover-failed");
   expect(chatRows(r, "__chat__")).toHaveLength(1);
   expect(readKindGroupKeys(mkdtempSync(join(tmpdir(), "kg-empty-")))).toEqual({});
-  expect(kindChat("token-in-output", KG_DM, "x", { table: null, access: { allowFrom: [String(KG_DM)] }, keys: {} }).chat).toBe(KG_DM);
+  expect(kindChat("token-in-output", KG_DM, "x", { table: null, access: { allowFrom: [String(KG_DM)] }, routes: { chats: {}, defaultChief: null, problem: null } }).chat).toBe(KG_DM);
+}));
+
+const ROUTE_IDS: Record<string, number> = { "needs-you": -1004001, errors: -1004002, "go-grants": -1004003, "sign-in": -1004004, "spec-copy": -1004005 };
+const ROUTE_KINDS: Record<string, string> = { "needs-you": "merge-blocked", errors: "critic-no-review", "go-grants": "bypass-ask", "sign-in": "auth-expired", "spec-copy": "spec-cc" };
+
+test("routes R1: each group in the config section resolves to its chat, and the section wins over the old keys", () =>
+  kindGroups({ conf: KG_BOTH, groups: { [String(ROUTE_IDS["go-grants"])]: { mode: "reply" } }, config: tgConfig(Object.fromEntries(Object.entries(ROUTE_IDS).map(([g, id]) => [g, { id, state: g === "spec-copy" ? "out" : "reply" }]))) }, async (r) => {
+    for (const [group, kind] of Object.entries(ROUTE_KINDS)) await kgSend(r, kind, `${group} line Do: x`);
+    for (const [group, id] of Object.entries(ROUTE_IDS)) {
+      expect(chatRows(r, `group_${id}`).map((x) => x.text), group).toEqual([`${group} line Do: x`]);
+      expect(chatRows(r, `group_${id}`)[0].fallback_group).toBe(group);
+    }
+    expect(chatRows(r, "__chat__")).toEqual([]);
+    expect(chatRows(r, `group_${KG_ALERTS}`)).toEqual([]);
+    expect(routeLog(r).map((l) => l.split(" ")[3])).toEqual(Object.keys(ROUTE_KINDS).map((g) => `group:${g}`));
+  }));
+
+test("routes R1: an old key fills only the group the section leaves unset, and a string id is read the same as a number", () =>
+  kindGroups({ conf: KG_BOTH, config: tgConfig({ "needs-you": { id: String(ROUTE_IDS["needs-you"]) }, errors: { state: "reply" } }) }, async (r) => {
+    await kgSend(r, "merge-blocked"); await kgSend(r, "recover-failed");
+    expect(chatRows(r, `group_${ROUTE_IDS["needs-you"]}`)).toHaveLength(1);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
+    expect(chatRows(r, `group_${KG_ALERTS}`)).toHaveLength(1);
+    const rows = await kgShow();
+    expect(rows[1]).toMatchObject({ group: "needs-you", from: "config.json", state: "ok" });
+    expect(rows[2]).toMatchObject({ group: "errors", from: "TELEGRAM_ALERTS_CHAT_ID", state: "ok", chat: KG_ALERTS });
+  }));
+
+test("routes R2: a listed chat takes routed lines only when the config and access.json both say reply", async () => {
+  const cases: [string, Record<string, object>, Record<string, object>, boolean][] = [
+    ["config reply + access reply", { errors: { id: KG_REPLY, state: "reply" } }, {}, true],
+    ["config reply + access two-way", { errors: { id: KG_LISTED, state: "reply" } }, {}, false],
+    ["config out + access reply", { errors: { id: KG_REPLY, state: "out" } }, {}, false],
+    ["no config state + access reply", { errors: { id: KG_REPLY } }, {}, false],
+    ["config reply, not listed", { errors: { id: -1004999, state: "reply" } }, {}, true],
+  ];
+  for (const [name, chats, groups, routed] of cases) {
+    await kindGroups({ config: tgConfig(chats), groups }, async (r) => {
+      await kgSend(r, "recover-failed");
+      const id = (chats.errors as { id: number }).id;
+      expect(chatRows(r, `group_${id}`).length, name).toBe(routed ? 1 : 0);
+      expect(chatRows(r, "__chat__").length, name).toBe(routed ? 0 : 1);
+      if (!routed) expect(routeLog(r)[0], name).toContain(" operator-fallback:errors ");
+    });
+  }
+});
+
+test("routes R2: a go-grants chat that is not a listed reply chat falls back to the DM, because nothing there could answer", async () => {
+  for (const groups of [{}, { "-1004003": {} }]) {
+    await kindGroups({ config: tgConfig({ "go-grants": { id: -1004003, state: "reply" } }), groups }, async (r) => {
+      await kgSend(r, "bypass-ask", "A chief asked. Do: reply go 4821");
+      expect(chatRows(r, "group_-1004003")).toHaveLength(0);
+      expect(chatRows(r, "__chat__")).toHaveLength(1);
+      expect(routeLog(r)[0]).toContain(" operator-fallback:go-grants ");
+    });
+  }
+});
+
+test("routes R3: a config.json that cannot be parsed sets no group from any layer, and show names the problem", async () => {
+  for (const bad of ["{not json", JSON.stringify({ telegram: [] }), JSON.stringify({ telegram: { chats: "x" } })]) {
+    await kindGroups({ conf: KG_BOTH, config: bad }, async (r) => {
+      await kgSend(r, "recover-failed"); await kgSend(r, "merge-blocked");
+      expect(chatRows(r, "__chat__"), bad).toHaveLength(2);
+      const p = Bun.spawn(["bun", join(import.meta.dir, "routes.ts"), "show"], { env: { ...process.env }, stdout: "pipe", stderr: "pipe" });
+      expect(await new Response(p.stdout).text(), bad).toContain("problem: config.json");
+    });
+  }
+});
+
+test("routes R3: a missing config.json, or one with no telegram section, still lets the old keys route", async () => {
+  for (const config of [undefined, JSON.stringify({ vm: { mode: "none" } })]) {
+    await kindGroups({ conf: KG_BOTH, config }, async (r) => {
+      await kgSend(r, "recover-failed");
+      expect(chatRows(r, `group_${KG_ALERTS}`), String(config)).toHaveLength(1);
+    });
+  }
+});
+
+test("routes R4: an entry that is not an object, or an id that is not a group id, falls back to the DM", async () => {
+  for (const errors of [-1004002 as unknown, { id: 5 }, { id: "x" }, { id: [1] }]) {
+    await kindGroups({ config: tgConfig({ errors }) }, async (r) => {
+      await kgSend(r, "recover-failed");
+      expect(chatRows(r, "__chat__"), JSON.stringify(errors)).toHaveLength(1);
+      expect(routeLog(r)[0]).toContain(" operator-fallback:errors ");
+    });
+  }
+});
+
+test("routes R5: kind-groups and routes.ts show print the same rows, with the two-way chats and the default chief", () =>
+  kindGroups({ config: tgConfig({ "front-desk": { id: KG_LISTED, profile: "front-desk" }, clippings: { id: -1004010, profile: "clip" } }) }, async () => {
+    const rows = await kgShow();
+    const p = Bun.spawn(["bun", join(import.meta.dir, "routes.ts"), "show", "--json"], { env: { ...process.env }, stdout: "pipe" });
+    expect(JSON.parse(await new Response(p.stdout).text())).toEqual(rows);
+    expect(rows.find((x) => x.group === "front-desk")).toMatchObject({ state: "ok", chat: KG_LISTED, profile: "front-desk" });
+    expect(rows.find((x) => x.group === "clippings")).toMatchObject({ state: "unlisted", chat: -1004010 });
+    expect(rows.find((x) => x.group === "direct-chief")).toMatchObject({ state: "unset", chat: null });
+    const t = Bun.spawn(["bun", CLI, "kind-groups"], { env: { ...process.env }, stdout: "pipe" });
+    const text = await new Response(t.stdout).text();
+    expect(text).toContain("needs-you chat=7 state=unset (its lines go to the DM)");
+    expect(text).toContain("default_chief=chief:himmel");
+  }));
+
+test("alerts copy C1: an escalate line with a class row addressed to the DM is copied to the alerts spool after its own send", () =>
+  kindGroups({ conf: KG_BOTH }, async (r) => {
+    await kgSend(r, "recover-failed", "Reboot recovery failed. Blocks: x. Do: y");
+    await kgSend(r, "merge-blocked", "Merge refused. Blocks: x. Do: y");
+    expect(spool(r).map((x) => [x.kind, x.text])).toEqual([["recover-failed", "Reboot recovery failed. Blocks: x. Do: y"], ["merge-blocked", "Merge refused. Blocks: x. Do: y"]]);
+    expect(chatRows(r, `group_${KG_ALERTS}`)).toHaveLength(1);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(1);
+  }));
+
+test("alerts copy C1: a DM-bound line with no group set is copied too", () => kindGroups({}, async (r) => {
+  await kgSend(r, "token-in-output", "A credential leaked. Do: rotate it");
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+  expect(spool(r).map((x) => x.kind)).toEqual(["token-in-output"]);
+}));
+
+test("alerts copy C2: a chief reply, a line to another chat, a salus line, an unclassified line, a silent kind, an owed send and a file are never copied", () =>
+  kindGroups({ conf: KG_BOTH }, async (r) => {
+    await kgSend(r, "chief-reply", "Needs you: pick one");
+    await kgSend(r, "recover-failed", "x line", -999);
+    await kgSend(r, "recover-failed", "a Salus record failed");
+    await kgSend(r, "no-such-kind", "unclassified line");
+    await routeReply(r, KG_DM, "unkinded line", { consoleName: NAME, dest: "operator" });
+    await kgSend(r, "worker-silent", "silent line");
+    await routeReply(r, KG_DM, "status owed", { kind: "chief-status", consoleName: NAME, dest: "operator", owedIdentity: "doc k" });
+    const doc = join(r, "note.txt"); writeFileSync(doc, "hello\n");
+    await queueFile(r, KG_DM, doc);
+    expect(spool(r)).toEqual([]);
+    expect(chatRows(r, "group_-999")).toHaveLength(1);
+  }));
+
+test("alerts copy C2: a salus word in the raw text blocks the copy even when the routed text drops it", async () => {
+  const table = await loadClassTable();
+  const r = root();
+  expect(await copyToAlerts(r, "recover-failed", KG_DM, "routed text", { table, access: { allowFrom: [String(KG_DM)] } }, "raw SALUS text\nrouted text")).toBe(false);
+  expect(await copyToAlerts(r, "monitor-chat-down", KG_DM, "down", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(false);
+  expect(await copyToAlerts(r, "recover-failed", KG_DM, "copied", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(true);
+  expect(await copyToAlerts(r, "bypass-ask", KG_DM, "reply go 4821 to launch it", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(false);
+  expect(await copyToAlerts(r, "auth-expired", KG_DM, "sign in", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(false);
+  const bare = { cap: 400, rows: [{ kind: "x-go", class: "escalate" as const, group: "go-grants" }, { kind: "x-sign", class: "escalate" as const, group: "sign-in" }, { kind: "x-err", class: "escalate" as const, group: "errors" }] };
+  const open = { table: bare, access: { allowFrom: [String(KG_DM)] } };
+  expect(await copyToAlerts(r, "x-go", KG_DM, "any text", open)).toBe(false);
+  expect(await copyToAlerts(r, "x-sign", KG_DM, "any text", open)).toBe(false);
+  expect(await copyToAlerts(r, "x-err", KG_DM, "any text", open)).toBe(true);
+  expect(spool(r).map((x) => x.text)).toEqual(["copied", "any text"]);
+});
+
+test("alerts copy C3: a copy that cannot be written never stops or changes the main send", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+  mkdirSync(r, { recursive: true });
+  writeFileSync(join(r, "monitor"), "not a directory");
+  const spy = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const out = await kgSend(r, "recover-failed", "Reboot recovery failed. Do: y");
+    expect(out.cls).toBe("escalate");
+  } finally { spy.mockRestore(); }
+  expect(chatRows(r, `group_${KG_ALERTS}`).map((x) => x.text)).toEqual(["Reboot recovery failed. Do: y"]);
+  expect(routeLog(r)[0]).toContain(" group:errors ");
 }));
 
 const LINT_REFUSAL = "reads bytes the signer's trace lint refuses";
@@ -9532,3 +9930,170 @@ test("lint seal: a trace lint that cannot run is a NOTE, not a refusal, at the s
   expect(routeRun(["sign-shape", f.spec, "--lint"], shim.env)).toEqual({ code: 0, signal: null, out: "SIGN-SHAPE OK\n", err: note });
   expect(shim.runs()).toBe(2);
 });
+
+const SIGN_GROUP = -1004005;
+const signGroupConfig = tgConfig({ "spec-copy": { id: SIGN_GROUP, state: "out" } });
+const signFile = (r: string) => { const f = join(r, "page.txt"); writeFileSync(f, "sealed page"); return f; };
+
+test("HIMMEL-11870 a sign copy's file and its text line land in the same spec-copy group chat", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await kgSend(r, "spec-cc", "Copy, no action needed");
+  const queued = await queueFile(r, KG_DM, signFile(r), "cap", undefined, true, "spec-cc");
+  const rows = chatRows(r, `group_${SIGN_GROUP}`);
+  expect(rows.map((x) => x.text ?? "document")).toEqual(["Copy, no action needed", "document"]);
+  expect(rows[1].document_path).toBe(queued);
+  expect(rows[1]).toMatchObject({ via: "send-file", kind: "spec-cc" });
+  expect(chatRows(r, "__chat__")).toEqual([]);
+}));
+
+test("HIMMEL-11870 a plain --sign page with the spec-copy group set stays in the operator DM and carries no spec-cc kind", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "cap", undefined, true);
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  const rows = chatRows(r, "__chat__");
+  expect(rows).toHaveLength(1);
+  expect(rows[0].kind).toBeUndefined();
+}));
+
+test("HIMMEL-11870 a relative sign-copy path that resolves into a salus directory never reaches the group", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  const dir = join(r, "salus-export"); mkdirSync(dir); writeFileSync(join(dir, "page.txt"), "sealed page");
+  const before = process.cwd();
+  process.chdir(dir);
+  try { await queueFile(r, KG_DM, "page.txt", "cap", undefined, true, "spec-cc"); }
+  finally { process.chdir(before); }
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+}));
+
+test("HIMMEL-11870 a sign-copy path reached through a symlinked salus directory never reaches the group", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  const real = join(r, "salus-export"); mkdirSync(real); writeFileSync(join(real, "page.txt"), "sealed page");
+  const link = join(r, "exports"); symlinkSync(real, link);
+  await queueFile(r, KG_DM, join(link, "page.txt"), "cap", undefined, true, "spec-cc");
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+}));
+
+test("HIMMEL-11870 sending straight to the spec-copy group chat id is refused, with or without salus in the caption", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  for (const caption of ["cap", "the salus design"]) {
+    await expect(queueFile(r, SIGN_GROUP, signFile(r), caption, undefined, true, "spec-cc")).rejects.toThrow("group");
+    await expect(queueFile(r, SIGN_GROUP, signFile(r), caption)).rejects.toThrow("group");
+  }
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  expect(chatRows(r, "__chat__")).toEqual([]);
+}));
+
+test("HIMMEL-11870 the send-file CLI refuses a negative chat id and queues nothing", async () => {
+  const r = root(); const f = join(r, "notes.txt"); writeFileSync(f, "n");
+  const res = await readSend(r, "--sign", "--kind", "spec-cc", String(SIGN_GROUP), f, "cap");
+  expect(res.code).not.toBe(0);
+  expect(res.err).toContain("group");
+  expect(existsSync(join(r, "sessions", `group_${SIGN_GROUP}`, "outbox.jsonl"))).toBe(false);
+  expect(res.lines).toEqual([]);
+});
+
+test("HIMMEL-11870 the send-file CLI takes --kind after --sign, and the kind is written only when the group was chosen", async () => {
+  const r = root(); const f = join(r, "notes.txt"); writeFileSync(f, "n");
+  const tagged = await readSend(r, "--sign", "--kind", "spec-cc", "1", f, "cap");
+  expect(tagged.code).toBe(0);
+  expect(tagged.lines[0].kind).toBeUndefined();
+  const plain = await readSend(r, "--sign", "1", f, "cap");
+  expect(plain.code).toBe(0);
+  expect(plain.lines[1].kind).toBeUndefined();
+  const bad = await readSend(r, "--sign", "--kind", "Not A Kind", "1", f);
+  expect(bad.code).not.toBe(0);
+});
+
+test("HIMMEL-11870 an unrelated kind on a --sign page also stays in the operator DM", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "cap", undefined, true, "chief-ask");
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+}));
+
+test("HIMMEL-11870 --kind spec-cc without --sign never reaches the group", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "cap", undefined, false, "spec-cc");
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+}));
+
+test("HIMMEL-11870 with no spec-copy group set the sign copy's file goes to the DM as before", () => kindGroups({}, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "cap", undefined, true, "spec-cc");
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+}));
+
+test("HIMMEL-11870 a file that is not a sign copy goes to the chat it was given, even with the spec-copy group set", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "cap");
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+}));
+
+test("HIMMEL-11870 a sign copy whose path or caption names salus never leaves the DM", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  await queueFile(r, KG_DM, signFile(r), "the salus design", undefined, true, "spec-cc");
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+}));
+
+const askOnce = (r: string, text = ASK_ONE) => routeReply(r, KG_DM, text, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc k" });
+
+test("HIMMEL-11870 a retry of an owed ask after the needs-you group changed stays in the chat it was queued to", async () => {
+  let r = "";
+  await kindGroups({ conf: KG_BOTH }, async (first) => { r = first; await askOnce(r); });
+  await kindGroups({ conf: `TELEGRAM_ALERTS_CHAT_ID=${KG_ALERTS}\nTELEGRAM_STATUS_CHAT_ID=-1009999\n` }, async () => {
+    const res = await askOnce(r);
+    expect(res.owedChat).toBe(KG_STATUS);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(1);
+    expect(chatRows(r, "group_-1009999")).toHaveLength(0);
+  });
+});
+
+test("HIMMEL-11870 a retry that finds a plan queued before pins existed pins its chat, so a later group change keeps the ask there", async () => {
+  let r = "";
+  await kindGroups({ conf: KG_BOTH }, async (first) => {
+    r = first; await askOnce(r);
+    rmSync(join(r, "consoles", "owed-routes"), { recursive: true });
+    await askOnce(r);
+  });
+  await kindGroups({ conf: `TELEGRAM_ALERTS_CHAT_ID=${KG_ALERTS}\nTELEGRAM_STATUS_CHAT_ID=-1009999\n` }, async () => {
+    const res = await askOnce(r);
+    expect(res.owedChat).toBe(KG_STATUS);
+    expect(chatRows(r, "group_-1009999")).toHaveLength(0);
+  });
+});
+
+test("HIMMEL-11870 an owed ask whose first attempt queued nothing follows the group set at its retry", async () => {
+  let r = "";
+  await kindGroups({ conf: KG_BOTH }, async (first) => {
+    r = first; mkdirSync(join(r, "consoles")); writeFileSync(join(r, "consoles", "owed-requests"), "not a directory");
+    await expect(askOnce(r)).rejects.toThrow();
+    rmSync(join(r, "consoles", "owed-requests"));
+  });
+  await kindGroups({ conf: `TELEGRAM_ALERTS_CHAT_ID=${KG_ALERTS}\nTELEGRAM_STATUS_CHAT_ID=-1009999\n` }, async () => {
+    const res = await askOnce(r);
+    expect(res.owedChat).toBe(-1009999);
+    expect(chatRows(r, "group_-1009999")).toHaveLength(1);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
+  });
+});
+
+test("HIMMEL-11870 a retry of an owed ask whose title gained a salus marker stays in the chat it was queued to and queues nothing twice", async () => {
+  const mirror = mkdtempSync(join(tmpdir(), "kg-mirror-")); mkdirSync(join(mirror, "HIMMEL"));
+  const ask = "Needs you: approve HIMMEL-9991. Blocks: the cut.";
+  let r = "";
+  await kindGroups({ conf: KG_BOTH, env: { HIMMEL_JIRA_MIRROR: join(mirror, "HIMMEL") } }, async (first) => {
+    r = first; writeFileSync(join(mirror, "HIMMEL", "HIMMEL-9991.md"), '---\nkey: "HIMMEL-9991"\n---\n\n# HIMMEL-9991: Export the bundle\n');
+    await askOnce(r, ask);
+  });
+  writeFileSync(join(mirror, "HIMMEL", "HIMMEL-9991.md"), '---\nkey: "HIMMEL-9991"\n---\n\n# HIMMEL-9991: Salus export: the record bundle\n');
+  await kindGroups({ conf: KG_BOTH, env: { HIMMEL_JIRA_MIRROR: join(mirror, "HIMMEL") } }, async () => {
+    const res = await askOnce(r, ask);
+    expect(res.owedChat).toBe(KG_STATUS);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(1);
+    expect(chatRows(r, "__chat__")).toHaveLength(0);
+  });
+});
+
+test("HIMMEL-11870 a reply quoting the fallback prefix binds only in the DM, never in a group", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+  const f = armInbox(r);
+  await askOnce(r);
+  const quoted = `(the needs-you group did not take this) ${ASK_ONE}`;
+  expect(await answer(r, f, "yes", { reply_to_message_id: 5151, chat_id: KG_STATUS, reply_to_text: quoted })).not.toContain("answers=1");
+  expect(await answer(r, f, "yes", { reply_to_message_id: 5151, chat_id: KG_DM, reply_to_text: quoted })).toContain("answers=1");
+}));

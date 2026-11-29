@@ -1,6 +1,7 @@
 ---
 name: roadmap-clips
 description: Use when the operator wants a cross-source roadmap from the luna vault — writes a 60-Maps/ note. Proposals only.
+argument-hint: "[--vault <path>] [--dry-run]"
 ---
 
 # roadmap-clips — cross-source roadmap synthesis

@@ -2,13 +2,35 @@
 
 The full text of every rule that root `CLAUDE.md` now carries condensed.
 Root `CLAUDE.md` keeps each rule's directive and its enforcer; the prose below is
-the prior wording, verbatim, kept for reference. It is not preloaded.
+the prior wording, kept for reference, plus the detail a condensed rule needs to be
+read correctly (for example what the Git-workflow approval is). It is not preloaded.
 
 ## RULES
 
 ### Git workflow
 - Feature work in git worktrees; never edit or commit on main. [enforced: block-edit-on-main]
 - All changes via PR, ≥1 approval, no direct push. [enforced: no-push-to-main]
+  - For a PR the repo owner authors (every chief worker's PR), the approval is the chief's signed
+    GO: the GO file `merge-on-green.sh --go` checks for the PR at its head. It is not a GitHub
+    review.
+    - Main requires no review count: the branch protection's `required_pull_request_reviews` is null,
+      and the `pull_request` ruleset sets `required_approving_review_count: 0` while requiring
+      resolved threads. So a worker never tells the operator its PR "needs an approval". It sends
+      READY to its chief.
+    - Outside and bot PRs (Dependabot included) do need a code-owner approval, through the required
+      `codeowner-review-gate` check.
+    - merge-on-green enforces the chief-worker GO only when `HIMMEL_CONSOLE_LEG` is set (exported
+      by `headed-arm-worker.sh`)
+      or `--go` is passed. A T3 thread worker whose instance does not set `HIMMEL_CONSOLE_LEG` has
+      neither, so the chief merges its PR itself.
+    - A PR that touches a path in `scripts/ci/ci-trust-paths.txt` merges only on a trust-reviewed
+      GO. merge-on-green and the `gh pr merge` hook (`block-unresolved-cr-merge.sh`) check this for
+      every caller.
+    - The cross-model review is the /pr-check panel, recorded in the local CR ledger
+      (`<git-common-dir>/cr-critic-scores.jsonl`).
+    - The CodeRabbit review is best effort. `check-ci.sh` prints a NOTE on any CodeRabbit state
+      other than success, and nothing waits on it. The thread and body-findings gates still apply to
+      what it posts.
 - Conventional commits; **every commit and every PR carries a ticket ID**.
   Retro-filing is fine; search Jira and extend an existing ticket before
   re-filing. [enforced: conventional-commit-msg]
@@ -63,9 +85,25 @@ delegates every implementation chunk downward. Work above your tier? Return it. 
 top-tier parent is the anti-pattern** — exception and budget in the hook header. [enforced: orchestrator-inline-guard]
 
 Invariants (not model-tuned): spawn depth and concurrency are capped by
-`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` / `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`
-— read the env; unset means the harness default applies, so treat it as a cap
-you did not choose. **Haiku does NOT spawn.** **Single-writer** — many readers,
+`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` / `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`.
+Every himmel launcher (worker-claude-launcher.sh, headed-arm.sh, arm-resume.sh,
+chief.sh's printed chief line) sets them from `scripts/lib/subagent-caps.sh`:
+spawn depth **2** (main → child → grandchild; the measured nested-vs-flat
+overhead is 1.63-1.84×, against a harness default of 3) and concurrency **20**
+(the harness default, written out; no measurement supports a lower one). A
+session started any other way runs at the harness defaults unless its own
+environment sets the two variables. A `claude --cloud` session reads only its
+cloud environment's variables, so its caps are set there.
+**Haiku is a leaf and never spawns.** Haiku 5.5 is Anthropic's subagent tier
+under an Opus/Sonnet lead, not an orchestrator; orchestration is
+DEFER in the Haiku 5.5 eval; and the built-in Explore a child would call runs on
+the main conversation's model, so a Haiku spawn escalates cost upward. Fan out
+flat from the parent instead. `guard-subagent-model.sh` denies an Agent dispatch
+on model haiku whose type keeps the Agent tool (general-purpose, claude, untyped,
+or a project or user agent definition that leaves Agent available)
+and names `haiku-worker` (`.claude/agents/haiku-worker.md`, Agent disallowed); a
+launcher whose session model is Haiku passes `--disallowedTools Agent`.
+[enforced: guard-subagent-model] **Single-writer** — many readers,
 ONE writer, never fan parallel writes at one shared artifact. **salus dev/impl
 work may route to the six harnesses operator decision 1375 (R2) approved —
 Gemini (antigravity-t3), Cursor, xAI/Grok, Copilot, Anthropic (Claude tiers) and

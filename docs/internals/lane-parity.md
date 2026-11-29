@@ -28,9 +28,9 @@ Codex / Cursor / Copilot read the generated
 not all kept in lockstep today; the two tested columns (rule-projection
 freshness, guard-firing pointers) are where the drift becomes visible.
 
-**The index shows the merge-trust verdict; it is NOT the trust gate.** The
-merge-trust column is a view of the verdict the lane gate in
-[`validation-gates.md`](validation-gates.md) gives. This index only checks
+**The index shows the lane verdict; it is NOT the trust gate.** The lane
+verdict, which is not merge trust (the chief's GO is), is given by the lane gate in
+[`validation-gates.md`](validation-gates.md); the lane-verdict column is a view of it. This index only checks
 that the column exists for every non-native lane. "Row green" is a composite,
 not a trust ruling.
 
@@ -101,7 +101,7 @@ Every index cell carries a token from this FIXED vocabulary.
   not yet resolved. No cell carries it today.
 - `asserted-only` -- a doc-asserted column (skills/cmds, vault/memory), not
   tested.
-- `gate-owned` -- the merge-trust column, filled by the lane gate in
+- `gate-owned` -- the lane-verdict column, filled by the lane gate in
   [`validation-gates.md`](validation-gates.md), not by this index.
 - `native` -- the lane runs the native Claude Code ruleset/hooks directly (the
   baseline).
@@ -112,13 +112,13 @@ Every index cell carries a token from this FIXED vocabulary.
 
 Column status: **rule projection** + **guardrail firing** are the two TESTED
 columns (cells carry `tested:<path>` / `GAP` / `pending:`); **skills/cmds** +
-**vault/memory** = `asserted-only`; **merge-trust** = `gate-owned`. A row is
+**vault/memory** = `asserted-only`; **lane verdict** = `gate-owned`. A row is
 `tested`-green only when every deny-guard cell in its row of the guard x lane
 sub-table below is `tested:<path>` -- no `GAP`, no `pending:`.
 
 ## Lane-parity index
 
-| Lane | Rule projection | Guardrail firing | Skills/cmds | Vault/memory | Merge-trust |
+| Lane | Rule projection | Guardrail firing | Skills/cmds | Vault/memory | Lane verdict |
 |---|---|---|---|---|---|
 | main-claude | `native` (CLAUDE.md) | `native` (hooks + classifier) | `native` | `native` | `native` (baseline) |
 | codex-direct | `tested:scripts/agents-md/generate.mjs` (AGENTS.md gen + gated) | `tested:scripts/hooks/test-codex-run-hook.sh` | `asserted-only` | `asserted-only` | `gate-owned` |
@@ -211,7 +211,7 @@ redirect and the peer-taint gate stay in force wherever a himmel hook runs.
 |---|---|---|
 | main-claude (workers, chiefs, repo agents) | WebFetch and WebSearch; every repo agent file names both on its `tools:` line | the project allow rule and the `Agent(web-fetch)` deny are owed to B15 (settings.json) |
 | codex-direct | hosted `web_search`, cached, on by default | himmel sets nothing; live mode is the operator's `~/.codex/config.toml` choice |
-| antigravity-t3 | `search_web` only | the `read_url_content` adapter arm is OPEN: its URL argument key is unread without a live thread; the adapter denies an unlisted tool |
+| antigravity-t3 | `search_web` only; none in a salus vault | the `read_url_content` adapter arm is OPEN: its URL argument key is unread without a live thread; the adapter denies an unlisted tool. In a salus vault `block-agy-salus-egress.sh` refuses `search_web` |
 | hermes-main | `web_search` and `web_extract` via the parity_guard allowlist | unchanged |
 | copilot / cursor | `deferred`: none by design (`--deny-url "*"`) | a guarded bulk lane |
 
@@ -318,6 +318,18 @@ guard counts as wired on a lane when any hook entry or tool arm of that lane nam
 it in code (a comment does not count); the check does not tell which tool arms
 carry it. The other rows are read by people.
 
+The check also asserts the marker side of the peer-taint gate as a pair per lane:
+a lane that wires `peer-taint-gate.sh` must run `peer-taint-mark.sh`,
+`phi-read-mark.sh` and `detect-token-in-output.sh` in its PostToolUse wiring, or
+the gate can never trip (the check does not compare matchers on Claude or Codex).
+On Antigravity the PostToolUse entries of `.agents/hooks.json` must match every
+tool (`*`) and run the adapter, and the adapter's `run_post_markers` must name the
+three. The payload carries no output, so the adapter reads the result from the
+finished (DONE or ERROR) transcript record of that step, bounded to the last
+512 KiB, and assumes a peer taint when it cannot. `edit_file` and `write_file`
+return no output: only the patient-data marker runs for them, and a missing
+record never taints them.
+
 <!-- BEGIN cli-lane-parity -->
 
 | capability | claude | codex | antigravity |
@@ -341,6 +353,7 @@ carry it. The other rows are read by people.
 | `guard:auto-approve-safe-bash.sh` | has | has | structural: fail-open approver, not a deny-guard; the adapter allows a clean pass by default |
 | `guard:auto-arm-on-cap.sh` | has | has | structural: watchdog on the Claude subscription cap, fail-open by design, no Antigravity analog |
 | `guard:block-agent-native-egress.sh` | has | gap-ticketed: .codex/hooks.json: add block-agent-native-egress.sh to the mcp__.* chain | structural: MCP server agent-native is not on the adapter allowlist |
+| `guard:block-agy-salus-egress.sh` | structural: a salus vault's own .claude/hooks/block-cloud-egress.sh is the Claude session's egress floor | gap-ticketed: a Codex session in a salus vault has no egress floor yet; the Codex lane's salus work owns it | has |
 | `guard:block-antigravity-read-fence.sh` | structural: fences the Antigravity home and oauth token, a path Claude Code does not have | structural: fences the Antigravity home and oauth token, a path Codex does not have | has |
 | `guard:block-backend-tier.sh` | has | has | has |
 | `guard:block-bank-lift-writes.sh` | has | has | has |
@@ -369,6 +382,7 @@ carry it. The other rows are read by people.
 | `guard:block-tail-pipe-on-gates.sh` | has | gap-ticketed: .codex/hooks.json: add block-tail-pipe-on-gates.sh to the Bash chain | has |
 | `guard:block-terminal-write-fence.sh` | structural: the auto-mode classifier fences external writes on the Claude lane | has | has |
 | `guard:block-token-shaped-web-query.sh` | has | structural: no WebSearch or WebFetch tool call to match: Codex reads the web through hosted web_search only | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add block-token-shaped-web-query.sh to the search_web chain, which today runs only peer-taint-gate.sh, and to the read_url_content arm once it lands |
+| `guard:block-unexpanded-file-path.sh` | has | structural: Codex sends no file_path, its edits are apply_patch only | has |
 | `guard:block-unresolved-cr-merge.sh` | has | gap-ticketed: .codex/hooks.json: add block-unresolved-cr-merge.sh to the Bash chain | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add block-unresolved-cr-merge.sh to the run_command chain |
 | `guard:block-vault-sweep.sh` | has | structural: POC, off by default, measured on the Claude lane before another lane gets it | structural: POC, off by default, measured on the Claude lane before another lane gets it |
 | `guard:block-worker-askuserquestion.sh` | has | structural: AskUserQuestion is a Claude tool the other lanes do not have | structural: AskUserQuestion is a Claude tool; the adapter denies an unlisted tool |
@@ -380,6 +394,7 @@ carry it. The other rows are read by people.
 | `guard:guard-bus-store.sh` | has | gap-ticketed: .codex/hooks.json: add guard-bus-store.sh to the Bash chain | has |
 | `guard:guard-chief-dispatch.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
 | `guard:guard-chief-foreground.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
+| `guard:guard-decision-number.sh` | has | structural: Codex sends no file_path, its edits are apply_patch only, so this file_path guard has nothing to read there | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add guard-decision-number.sh to the edit_file and write_file chains |
 | `guard:guard-identical-denied-retry.sh` | has | has | has |
 | `guard:guard-implementor-dispatch.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
 | `guard:guard-judge-write-scope.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
@@ -399,6 +414,7 @@ carry it. The other rows are read by people.
 | `guard:orchestrator-inline-guard.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
 | `guard:peer-taint-gate.sh` | has | has | has |
 | `guard:read-clamp.sh` | has | has | has |
+| `guard:record-subagent-state.sh` | has | structural: a recorder, not a deny-guard; it records Claude Code subagents for the chief wrap check, which reads only Claude sessions | structural: a recorder, not a deny-guard; it records Claude Code subagents for the chief wrap check, which reads only Claude sessions |
 | `guard:redirect-webfetch-walled-hosts.sh` | has | structural: no URL-fetch tool: Codex reads the web through hosted web_search only | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the read_url_content arm is open, add the walled-host redirect when it lands |
 | `guard:require-quiet-run.sh` | has | has | has |
 | `guard:steer-t3-tool-calls.sh` | has | gap-ticketed: .codex/hooks.json: add steer-t3-tool-calls.sh to the t3-code MCP chain for the thread-status steer check (the background-id check is Claude Code's own task ids and does not apply) | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add steer-t3-tool-calls.sh to the t3-code MCP chain for the thread-status steer check (the background-id check is Claude Code's own task ids and does not apply) |

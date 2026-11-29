@@ -156,12 +156,12 @@ Decision 850: only `ciguard=OVER:concurrent-jobs` holds a dispatch (`monitors.md
    `bash {{REPO}}/scripts/lib/qmd-bounded.sh query -c luna "prior art"`.
 2. **Collision check:** queued workers' files must be disjoint (**single-writer**).
 3. **Name an explicit model**; raise *effort* before tier.
-4. Launch: `setsid nohup bash "{{KIT}}/headed-arm-worker.sh" --profile worker-impl --fleet "<this file's stem>.fleet.json"
+4. Launch: `since=$(date +%s)`, then `setsid nohup bash "{{KIT}}/headed-arm-worker.sh" --profile worker-impl --fleet "<this file's stem>.fleet.json"
    <session-name> "<brief>" <signal-file> <deadline-epoch> <log> <model>
-   >>"<log>.launcher.out" 2>&1 &`. Then touch `<signal-file>` and run
-   `bash "{{KIT}}/launch-confirm.sh" <session-name> <log>`. Never report the
-   worker as running until it prints `LAUNCH-CONFIRMED`. A refusal lands as a
-   `LAUNCH-REFUSED` line in `<log>` and in this inbox. `--no-profile` replaces `--profile` when the brief pastes the preface.
+   >>"<log>.launcher.out" 2>&1 &`. Touch `<signal-file>`, run
+   `bash "{{KIT}}/launch-confirm.sh" --since "$since" <session-name> <log>` (tool timeout 250000 ms).
+   Report it running only on `LAUNCH-CONFIRMED`. A refusal is a
+   `LAUNCH-REFUSED` line in `<log>` and this inbox. `--no-profile` replaces `--profile` when the brief pastes the preface.
 5. Record the launch log path.
 6. File every follow-up with `jira create --follow-up-of <KEY>`.
 
@@ -214,7 +214,7 @@ bare `clean.sh` sweep for a worker. long-running.txt: `run_in_background` (a sho
 
 - **Operator messages are additive**; pivot only on a halt or redirect. [prose]
 - **Before idling**, disposition every listed/dropped key: dispatch, slice, close or
-  question. In `## Live state`: `pool-disposition: <KEY> slice|close|question|hold|park <named target> [authority=|wake=]` (target: key, PR n, decision n). [prose]
+  question. In `## Live state`: `pool-disposition: <KEY> slice|close|question|hold|park <named target> [authority=|wake=pr:<n>|wake=done:<KEY>]` (target: key, PR n, decision n; a date holds nothing). [prose]
 - **A worker's BLOCKED, permission prompt, or question comes to the chief first** —
   say so in every brief. **One session = one worktree.** [prose]
 - **Impacted suites, not directory sweeps:** a brief names every suite
@@ -261,17 +261,15 @@ At **{{FILL_PERCENT}} % fill, 90 k input in one turn, or `WAKE handover-budget`*
    record prints `SENDMESSAGE` (successor, worker's token) for a Live-state
    worker, `NOT-IN-LIVE-STATE` for one not in it: relay each **yourself**.
    `FAILED-INBOX` and `UNRESOLVED` too; on `relay-failed`, any undelivered.
-   Never re-run it (it resends). It carries no fresh token: native and claudex
-   workers are not rotated; `--fresh` hands one. Then send the successor
-   `RELAYED <n> of <m>` naming any still unrelayed.
-5. **Re-arm the muted waiter once, read nothing, end your turn; the successor's
-   `LIVE` wakes you, then release your lock and stop**: it alone
-   confirms ACTION ZERO completed and names workers that did not quote back,
-   and why. Relay any worker it names as not relayed, then
-   wrap with **one** command (writes `WRAPPED`, releases the lock):
+   Quote only the token its row prints. Never re-run it (it resends). It carries
+   no fresh token: native and claudex workers are not rotated; `--fresh` hands one. Then send the successor
+   `RELAYED <n> of <m>` naming any still unrelayed: your last relay (the
+   successor sends those the token-chain form; this list beats the block's
+   `AFTER RELAYED` line).
+5. **Wrap at once**, then stop: **one** command (writes `WRAPPED`, releases the lock):
    `bash scripts/handover/chief/chief.sh wrap "{{STATE_DIR}}/{{SESSION_NAME}}.md" <release-token> '<one line>'`.
-   It refuses (exit 4) while a subagent of yours
-   runs: wait, persist the verdict with `write-verdict.sh`, re-run.
+   Exit 4 means a subagent of yours runs: persist its verdict with
+   `write-verdict.sh` once it returns, then re-run. A worker's later bus record goes to your successor once it is live.
 
 Write every bullet below with
 `bash scripts/handover/chief-kit/append-results.sh <doc> '<text>'`. A bullet

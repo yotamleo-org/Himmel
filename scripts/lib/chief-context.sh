@@ -23,6 +23,8 @@
 #
 # Functions:
 #   chief_context_valid <value>            -- rc 0 iff value is 1m|standard
+#   chief_context_is_chief                 -- rc 0 iff the calling shell holds the chief
+#                                                marker and no worker marker
 #   chief_context_model_is_fable <model>   -- rc 0 iff model is Fable-family
 #   chief_context_model_takes_1m_suffix <model>
 #                                             -- rc 0 iff the model needs [1m] to
@@ -53,6 +55,10 @@ chief_context_valid() {
         1m|standard) return 0 ;;
         *) return 1 ;;
     esac
+}
+
+chief_context_is_chief() {
+    [ "${HIMMEL_CONSOLE:-}" = "1" ] && [ -z "${HIMMEL_CONSOLE_LEG:-}" ]
 }
 
 # Fable-FAMILY match, not a literal string -- fable, fable-5, claude-fable-5,
@@ -237,12 +243,18 @@ chief_context_worker_env_unset_names() {
         WORKER_SESSION_PROFILE_NO_SETTING_SOURCES \
         WORKER_SESSION_ID \
         WORKER_SESSION_REMOTE_CONTROL \
+        WORKER_SESSION_CODE_MODE \
         WORKER_SESSION_DOC \
         WORKER_SESSION_PROFILE_READINESS \
         HIMMEL_READINESS \
         HIMMEL_WORKER_SESSION_PROFILE \
         WORKER_SESSION_CLAUDE_BIN \
         HIMMEL_LEAN_WORKER_SESSION \
+        HIMMEL_WORKER_CONTRACT \
+        HIMMEL_WORKER_CONTRACT_SHA256 \
+        HIMMEL_WORKER_RESTORE_DIR \
+        HIMMEL_HOOK_INTEGRITY_BYPASS_OK \
+        HIMMEL_MAINTAINER_ACTION \
         WORKER_SESSION_EFFORT \
         HEADED_ARM_UNAME \
         HEADED_ARM_REQUIRED_AUTOCOMPACT \
@@ -270,6 +282,7 @@ chief_context_launch_seam_env_names() {
         WORKER_SESSION_PROFILE_NO_SETTING_SOURCES \
         WORKER_SESSION_ID \
         WORKER_SESSION_REMOTE_CONTROL \
+        WORKER_SESSION_CODE_MODE \
         WORKER_SESSION_CLAUDE_BIN \
         HEADED_ARM_LAUNCHER \
         HEADED_ARM_LAUNCHER_ENV \

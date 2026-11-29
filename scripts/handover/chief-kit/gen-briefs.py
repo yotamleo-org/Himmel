@@ -21,8 +21,9 @@ writes (a string copied from the ticket's Writes text;
 ONLY this field supplies the brief's Writes paths, never scope or prior. An absolute path under --handover-root (a bucket file)
 stays on the line; any other absolute path is dropped. Missing writes leaves an
 empty Writes line, which the brief-lint run below refuses; `none named` explicitly
-means no writes. scope and prior also appear on Writes note, which holds nothing), hook (true: the launcher exports
-the hook-integrity bypass, the brief says so; brief-lint refuses a brief whose Writes
+means no writes. scope and prior also appear on Writes note, which holds nothing), hook (true: the brief
+names profile maintainer-hooks and the hook-edit Maintainer line, and the launcher arms that profile,
+which carries the hook-integrity bypass; brief-lint refuses a brief whose Writes
 name a file the pinned guards run unless hook is true; default false), judge (true: the
 chief runs an opus judge before GO; default false), env (true: the ticket touches CI, infra or the
 environment, so the RED-first contract requires a fixture copied from the real environment; default
@@ -49,7 +50,8 @@ lane the printed add line passes as --lane; default native, the lane of the
 launchers written here; a lane other than native or claudex may not name a path under the
 handover root, that worker cannot read it). A worker's completes-ticket answer is one value: an explicit `completes` key (yes|no), else the
 description's trailing `Completes ticket: yes|no` line, else the LAST `completes-ticket: yes|no` in the scope
-(yes when none states it); sources that disagree are refused naming the label. It becomes
+(a worker other than kind proof or kind rm that states none is refused naming the label; a proof worker that states none is no);
+sources that disagree are refused naming the label. It becomes
 the brief line `> **Completes ticket:** yes|no`, which the merge script reads through --worker-doc to bind the merge.
 The Ship step follows that value; any other value after `completes-ticket:` (partial, a typo)
 is refused, since it would otherwise fall through to the closing merge.
@@ -80,7 +82,7 @@ Each follow-on item's add-item also carries its worker's own text: --scope (its 
 one --do-not per "Do not|Never touch|edit|change" sentence of it, and --commit-text (its commit); series-next.sh start prints them.
 series_grant is {family, decision}: family is non-blank single-line text, decision a positive integer (the operator decision that
 granted the family); a series without both is refused. A series is also refused when the items state different completes-ticket
-values (a ticket that states none counts as yes), when a worker's context_guard is compact (its unlock needs a pushed checkpoint
+values, when a worker's context_guard is compact (its unlock needs a pushed checkpoint
 an unpublished item never has; the values are compact|handoff), when a label is unknown, repeated or already a series writer, when
 a ticket key appears twice, when --manifest is not in the bucket (next-dispatchable.sh reads series/ beside the manifest), and
 when a ledger for the sid already exists. Every refusal comes before anything is written.
@@ -147,7 +149,9 @@ the handover root is refused. Output files, in the bucket: the brief
 `<KEY>-<label>-<slug>-<date>.md`, the launcher `launch-<label>.sh`, and
 `<input>.out` (the input plus each worker's nonce and doc stem). With --manifest,
 each launcher's sha256 is appended to `<manifest stem>.launchers.sha256` beside
-the manifest (sha256sum format), which Telegram /launch-worker checks.
+the manifest (sha256sum format), which Telegram /launch-worker checks. The manifest must be a
+plain file in the bucket, for every worker: the fleet runtime refuses any other, so a manifest
+outside the bucket, or a symlink, is refused before anything is written.
 
 context_1m (a non-blank one-line reason; native lane only, never with ab_arm): the brief gets `> **Context:** 1m — operator-ruling: <reason>`, the line
 headed-arm-worker.sh requires for WORKER_SESSION_CONTEXT=1m, and the launcher exports WORKER_SESSION_CONTEXT=1m. Without the key neither is written
@@ -161,15 +165,33 @@ removed, no launcher is written for it, and the run exits 1 with lint's reason.
 Each worker's RETASK token is generation 1 of the token record (worker-token.sh mint, with HANDOVER_DIR set to --handover-root); where the
 record refuses (a worker or relay), the token is random and unrecorded.
 
-Exit: 0 ok; 1 a worker is invalid, a worktree or its token mint failed, or brief-lint refused a brief (nothing kept for it); 2 usage.
+The pre-brief check: before anything is written, every worker but kind rm and proof is checked per key, and a key
+with nothing to build is withheld with one `NO-BRIEF <label> <KEY> <CLASS> <reason>` line, first match wins: DONE-PENDING (the
+newest contract-bearing merge row is contract=yes), WAITING (the held label; the wake comes from chain-state.mjs --holds,
+GEN_BRIEFS_CHAIN_STATE replaces it), LAST-STEP (phase:last-step, unless the newest remainder is remaining work naming a written
+path, or an owed remainder), WAITING (phase:waiting), DESIGN-FIRST or DESIGN-UNKNOWN (phase:design, or no phase label and a design
+Plan step 1, with no SPEC ok from release spec-check; a key with a merged partial PR is never one; the line ends with a design-leg
+workers.json fragment), WRITES-MISS (the Writes share no path with the newest remainder or the next undone task of a Files-block
+plan bound as <bucket>/specs/plans/<KEY>-*.md; a prose plan only adds a `> **Plan check:**` line). Changed files come from the
+squash commit in GEN_BRIEFS_GIT_DIR at GEN_BRIEFS_MAIN_REF (defaults: --repo and origin/main). An input that cannot be read is
+no check, with a note. A worker left with no key gets nothing written; the keys left carry `> **Not built here:**` lines.
+A worker with no writes key gets its Writes from the newest remainder's written paths or the Files-block next task.
+plan_task (a positive integer) names the bound plan task the brief builds (`> **Plan task:**`); a task the single bound plan
+lacks stops the run. brief_anyway ({"<KEY>": "<reason>"}, keys of the worker, a reason of at most 200 characters with no
+backtick) keeps a key against every class with a `> **Brief anyway:**` line in the run and the brief; the core gate still runs.
+
+Exit: 0 ok; 1 a worker is invalid, a worktree or its token mint failed, brief-lint refused a brief (nothing kept for it), every
+worker was withheld (no worker left to brief), or a plan_task names no task; 2 usage.
 """
-import argparse, contextlib, fcntl, hashlib, importlib.util, json, os, re, secrets, shlex, subprocess, sys, tempfile
+import argparse, contextlib, fcntl, functools, glob, hashlib, importlib.util, json, os, re, secrets, shlex, subprocess, sys, tempfile
 from datetime import date as _date, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from salus_marked import salus_marked, is_adapter  # noqa: E402
 import holds  # noqa: E402  the one parser of a Writes line, and the one grant-path rule
 import minerva_siblings  # noqa: E402
 import proof_staging  # noqa: E402
+
+repo =os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
 
 
 REQUIRED = ['label', 'keys', 'slug', 'branch', 'title', 'desc', 'why', 'prior', 'scope', 'scope_short', 'commit']
@@ -190,6 +212,8 @@ HOOK_LINE = ("> - **Native lane.** You are launched with the hook-integrity bypa
              "that flag covers ONLY the integrity pin and the worker write fence's pin-dir and anchor fences. No other `*_OK=1` bypass. Probe a guard only by feeding JSON to the worktree "
              "copy (as its test file does); keep payloads in fixture files, never on your own Bash command line.")
 PLAIN_LINE = "> - **Native lane, no bypass.**"
+HOOK_PROFILE = 'maintainer-hooks'
+HOOK_PROFILE_LINES = "\n> profile: %s\n\n> **Maintainer:** hook-edit — %s edits pinned hooks\n"
 JUDGE_LINE = ("This touches a guard/gate, so the chief runs an opus judge before GO. If your diff touches a pattern in "
               "`scripts/ci/ci-trust-paths.txt`, say so in READY (trust-reviewed GO).")
 ENV_LINE = ("This ticket touches CI, infra or the environment: one test row's fixture must be copied from the real environment "
@@ -572,6 +596,8 @@ def validate(worker, i, repo):
                 die('worker %s: kind proof refuses %s (a proof leg opens no PR and writes no repo file)' % (worker['label'], k))
         if completes_of(worker) == 'yes':
             die('worker %s: a proof brief never completes its ticket; the chief validates and closes fully proven work' % worker['label'])
+        if completes_of(worker) is None:
+            worker['completes'] = 'no'
         worker.setdefault('commit', PROOF_COMMIT)
         worker.setdefault('live_test', {'none': PROOF_LIVE_TEST})
     if resume and not worker.get('prior'):
@@ -630,7 +656,10 @@ def validate(worker, i, repo):
     for v in COMPLETES_ANY_RE.findall(worker['scope']):
         if v.lower() not in ('yes', 'no'):
             die('worker %s: scope states completes-ticket: %s; the value must be yes or no' % (worker['label'], v))
-    completes_of(worker)
+    if completes_of(worker) is None:
+        die('worker %s (%s): no completes-ticket answer; every shipping worker states one, so set "completes": "yes" if its PR finishes the ticket, '
+            'or "no" if the ticket spans further PRs or this leg does not finish it (a design leg); no brief or launcher was written'
+            % (worker['label'], ', '.join(worker['keys'])))
     removal = worker.get('platform_removal')
     if removal is not None and not isinstance(removal, bool):
         die('worker %s: platform_removal must be the JSON boolean true or false, not %r' % (worker['label'], removal))
@@ -653,6 +682,18 @@ def validate(worker, i, repo):
         validate_inherited(worker)
     if worker.get('worktree_mode', 'new') not in ('new', 'resume'):
         die('worker %s: worktree_mode must be new or resume, not %r' % (worker['label'], worker['worktree_mode']))
+    task = worker.get('plan_task')
+    if 'plan_task' in worker and (isinstance(task, bool) or not isinstance(task, int) or task < 1):
+        die('worker %s: plan_task must be a positive integer (the bound plan task the brief builds), not %r' % (worker['label'], task))
+    if 'brief_anyway' in worker:
+        anyway = worker['brief_anyway']
+        if not isinstance(anyway, dict) or not anyway:
+            die('worker %s: brief_anyway must be a non-empty map of {"<KEY>": "<reason>"}' % worker['label'])
+        for k, why in anyway.items():
+            if k not in worker['keys']:
+                die('worker %s: brief_anyway names %s, which is not one of its keys' % (worker['label'], k))
+            if not isinstance(why, str) or not why.strip() or len(why) > 200 or GRANT_FIELD_BAD_CHAR_RE.search(why):
+                die('worker %s: the brief_anyway reason for %s must be non-blank, at most 200 characters, with no backtick or control character' % (worker['label'], k))
     check_proof(worker)
     if proof:
         check_staging(worker, repo)
@@ -1081,6 +1122,27 @@ def core_log(path, rows):
         die('cannot write the core gate log %s (%s); a decision that cannot be recorded is not made' % (path, e), 2)
 
 
+def _core_paths(l, ctx):
+    wp =write_paths(l['writes_folded']).split()
+    paths = [] if wp in ([], ['none', 'named']) else wp
+    # core-check refuses an absolute path: one under the handover root is a non-core Writes path, sent as a relative stand-in
+    # (a .md reads as docs); any other absolute token names no path and keeps the leg off the design bypass. Same mapping as brief-lint.sh.
+    hroot = os.path.realpath(ctx['hroot']) if ctx.get('hroot') else ''
+    stray_absolute = False
+    for tok in re.findall(r'[\w.+@/-]+', _writes_scope(l['writes_folded'])):
+        tok = tok.rstrip('.,;:)]')
+        if not tok.startswith('/'):
+            continue
+        if hroot and os.path.normpath(tok) == tok.rstrip('/') and os.path.commonpath((hroot, os.path.realpath(tok))) == hroot:
+            q = 'state/' + os.path.basename(tok.rstrip('/'))
+            if q not in paths:
+                paths.append(q)
+        else:
+            stray_absolute = True
+    design = docs_only(l['writes_folded']) and not stray_absolute
+    return paths, design, None if not paths else 'design' if design and all(p.startswith('state/') for p in paths) else 'build'
+
+
 def core_worker_gate(l, ctx):
     # The spec section 3 refusal for one worker; sets l['core_lines'] for the brief. The caller runs it for every build worker.
     label = l['label']
@@ -1107,24 +1169,7 @@ def core_worker_gate(l, ctx):
     groups = {}
     for k in keys:
         groups.setdefault(os.path.abspath(mirror_dir(k)), []).append(k)  # absolute: the CLI runs from its own checkout
-    wp = write_paths(l['writes_folded']).split()
-    paths = [] if wp in ([], ['none', 'named']) else wp
-    # core-check refuses an absolute path: one under the handover root is a non-core Writes path, sent as a relative stand-in
-    # (a .md reads as docs); any other absolute token names no path and keeps the leg off the design bypass. Same mapping as brief-lint.sh.
-    hroot = os.path.realpath(ctx['hroot']) if ctx.get('hroot') else ''
-    stray_absolute = False
-    for tok in re.findall(r'[\w.+@/-]+', _writes_scope(l['writes_folded'])):
-        tok = tok.rstrip('.,;:)]')
-        if not tok.startswith('/'):
-            continue
-        if hroot and os.path.normpath(tok) == tok.rstrip('/') and os.path.commonpath((hroot, os.path.realpath(tok))) == hroot:
-            q = 'state/' + os.path.basename(tok.rstrip('/'))
-            if q not in paths:
-                paths.append(q)
-        else:
-            stray_absolute = True
-    design = docs_only(l['writes_folded']) and not stray_absolute
-    l['leg_kind'] = None if not paths else 'design' if design and all(p.startswith('state/') for p in paths) else 'build'
+    paths, design, l['leg_kind'] = _core_paths(l, ctx)
     verdict = {}
     for mdir, ks in groups.items():
         r, why = run_jira(cli, ['release', 'core-check', '--paths', ','.join(paths)] + (['--docs-only'] if design else []) + ['--mirror', mdir, '--key'] + ks)
@@ -1295,7 +1340,7 @@ def writer_round_gate(l, ctx):
             m = re.search(r'\b(?:spec|plan) round (\d+): closure\b', str(s.get('why', '')))
             if not m:
                 die('worker %s: chief-route.ts round-status %s says next=closure but names no closure round: %s' % (label, key, out.strip()[:300]))
-            lines.append('> **Round:** %s writer round %s is a closure check: dispatch the critic with chief-route.ts closure-pack' % (key, m.group(1)))
+            lines.append('> **Round:** %s writer round %s is a closure check: dispatch the critic with chief-route.ts closure-pack as general-purpose on sonnet at high effort with an EFFORT: line, never a judge agent' % (key, m.group(1)))
         elif nxt != 'full':
             die('worker %s: chief-route.ts round-status %s gave next=%r, not full, closure or none' % (label, key, nxt))
     if lines:
@@ -1340,7 +1385,7 @@ def plan_series(workers):
             die('worker %s: a series names ticket %s more than once; every item is one ticket' % (label, ', '.join(dup)))
         if len(items) > SERIES_MAX:
             die('worker %s: a series holds at most %d items; its tickets make %d' % (label, SERIES_MAX, len(items)))
-        values = {completes_of(m) or 'yes' for m in members}
+        values = {completes_of(m) for m in members}
         if len(values) > 1:
             die('worker %s: the series mixes completes-ticket values (%s); a series carries one, so run the ticket whose value differs outside it' % (label, ', '.join(sorted(values))))
         for m in members:
@@ -1415,7 +1460,7 @@ def sonnet_ceiling_profile(profile):
 
 
 def completes_line(worker):
-    return '\n> **Completes ticket:** %s\n' % (completes_of(worker) or 'yes')
+    return '\n> **Completes ticket:** %s\n' % completes_of(worker)
 
 
 def ship_completes(worker, lane='native'):
@@ -1479,13 +1524,594 @@ def render_rm_brief(l, ctx):
     return out + '\n'
 
 
-def partial_merge_prs(keys, unread=None):
-    """The PR numbers of every merged contract=no (partial) merge row of these keys, oldest first.
-    The rows are written by merge-on-green.sh; the funnel's own rows carry no contract and never match."""
-    state = os.environ.get('TICKET_STATUS_STATE_DIR') or os.path.join(os.environ.get('HOME') or '/tmp', '.himmel', 'state')
-    prs, seen = [], set()
+FILE_RE = re.compile(r"(?<![\w./-])((?:scripts|docs|marketplace|plugins|templates|tools|\.claude|\.github|\.codex)/[\w.+@-]+(?:/[\w.+@-]+)*/?|CLAUDE\.md|AGENTS\.md|README\.md|package\.json|package-lock\.json|bun\.lock|uv\.lock|pyproject\.toml|\.gitignore|\.pre-commit-config\.yaml)")
+
+
+PATH_TOKEN_RE = re.compile(r"(?<![\w./~-])([\w.+@-]+(?:/[\w.+@-]+)*\.[A-Za-z0-9]{1,8})(?![\w/-]|\.\w)")
+
+
+@functools.lru_cache(maxsize=None)
+def suffix_index():
+    index = {}
     try:
-        log = os.path.join(state, 'status-events.jsonl')
+        listed = subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'ls-tree', '-r', '-z', '--name-only', os.environ['ND_MAIN_REF']],
+                                capture_output=True, text=True, errors='replace', timeout=60, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        print('# warn: path-suffix resolution off (git ls-tree failed)')
+        return index
+    for path in filter(None, listed.split('\0')):
+        parts = path.split('/')
+        for n in range(len(parts)):
+            index.setdefault('/'.join(parts[n:]), []).append(path)
+    return index
+
+
+def path_tokens(text, names=True):
+    found = [(m.start(), m.end(), m.group(1)) for m in FILE_RE.finditer(text)]
+    spans = [(start, end) for start, end, _ in found]
+    for m in PATH_TOKEN_RE.finditer(text) if names else ():
+        if any(m.start() < end and m.end() > start for start, end in spans):
+            continue
+        hits = suffix_index().get(m.group(1), [])
+        if len(hits) == 1:
+            found.append((m.start(), m.end(), hits[0]))
+    return found
+
+
+def files_in(text, names=True):
+    out = []
+    for _, _, path in path_tokens(text, names):
+        f = re.sub(r'[.,;:)\]-]+$', '', path)
+        if f and not f.endswith('/') and os.path.isdir(os.path.join(repo, f)):
+            f += '/'
+        if f and f not in out:
+            out.append(f)
+    return out
+
+
+RUN_BEFORE_RE = re.compile(r"(?<![\w/.-])(?:(?:re-?)?run(?:s|ning)?(?:\s+(?:bash|sh|zsh|node|python3?))?|bash|sh|zsh|node|python3?)(?:\s+-[\w=-]+)*\s*[`\"'(]?$", re.I)
+
+
+WRITTEN_RE = re.compile(r'(?<![\w/.-])(?:edit|fix|change|modify|modifies|patch|add|extend|write|rewrite|remove|delete|rename|update|replace|refactor|touch|teach|wire|move|port|implement)(?:e?s|ing|ed)?(?![\w/-])'
+                        r'|(?<![\w/.-])(?:fail|crash|error|bug|regress|refus|deni|hang|stall)\w*|(?<![\w/.-])(?:wrong|broken)(?![\w/-])', re.I)
+
+
+def split_reads(text, names=True):
+    run, written = set(), set()
+    for line in text.splitlines():
+        for start, end, _ in path_tokens(line, names):
+            if RUN_BEFORE_RE.search(line[:start]):
+                run.update(files_in(line[start:end], names))
+        if WRITTEN_RE.search(line):
+            written.update(files_in(line, names))
+    named = files_in(text, names)
+    reads = [f for f in named if f in run and f not in written]
+    return [f for f in named if f not in reads], reads
+
+
+OWED_RE = re.compile(r'stays open|still open|owed|must-fix|remaining slice|next slice', re.I)
+
+
+def last_owed(body, follow=False):
+    i = body.find('\n## Comments')
+    hit = ''
+    follow_line = None
+    for line in (body[i:].splitlines() if i >= 0 else []):
+        if follow and follow_line == '' and line.strip():
+            follow_line = line.strip()
+        if OWED_RE.search(line):
+            hit = line.strip()
+            follow_line = '' if follow else None
+    if follow and hit and follow_line:
+        return hit[:160] + ' ' + follow_line[:160]
+    return hit[:160]
+
+
+def phase_of(labels):
+    got = [x[len('phase:'):] for x in labels if x.startswith('phase:')]
+    return got[0] if len(got) == 1 else '?' if got else ''
+
+
+def _pr_remainder():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib'))
+    import pr_remainder
+    return pr_remainder
+
+
+BASENAME_RE = re.compile(r'(?<![\w./-])([\w.+-]+\.\w+)(?![\w/-]|\.\w)')
+
+
+def own_text(text, own_keys=()):
+    handoff = _pr_remainder().HANDOFF_RE
+    own = {k.upper() for k in own_keys}
+    keep = []
+    for seg in text.split('; '):
+        m = handoff.search(seg)
+        if not (m and m.group(1).upper() not in own):
+            keep.append(seg)
+    return '; '.join(keep)
+
+
+def remainder_paths(text, tracked, own_keys=()):
+    text = own_text(text, own_keys)
+    out = list(split_reads(text, names=False)[0])
+    by_name = {}
+    for p in tracked or ():
+        if 'fixtures' not in p.split('/')[:-1]:
+            by_name.setdefault(p.rsplit('/', 1)[-1], []).append(p)
+    for seg in text.split('; '):
+        for t in BASENAME_RE.finditer(seg):
+            hits = by_name.get(t.group(1), [])
+            if len(hits) == 1 and hits[0] not in out and not RUN_BEFORE_RE.search(seg[:t.start()]):
+                out.append(hits[0])
+    return out
+
+
+def writes_share(writes, paths):
+    def under(a, b):
+        return a == b or a.startswith(b + '/')
+    w = [holds.canon(p, repo).rstrip('/') for p in writes]
+    n = [holds.canon(p, repo).rstrip('/') for p in paths]
+    return any(under(a, b) or under(b, a) for a in w for b in n)
+
+
+DESIGN_STEP_RE = re.compile(r'^\W*(?:design|minerva)\b|\b(?:design|minerva) (?:worker|leg|pass|first)\b|\bminerva (?:spec|design)\b|\bmock-?up\b.*\b(?:approv|sign)', re.I)
+STEP_DONE_RE = re.compile(r'\(done\b|\bdone, ', re.I)
+
+
+def plan_step_one(text):
+    i = text.find('\n## Description')
+    j = text.find('\n## Comments')
+    lines = (text[i:j if j > i else None] if i >= 0 else '').splitlines()
+    for n, line in enumerate(lines):
+        if re.fullmatch(r'Plan:?\s*', line.strip()):
+            nxt = next((x for x in lines[n + 1:] if x.strip()), '')
+            m = re.match(r'\s*1[.)]\s+(.*)', nxt)
+            return m.group(1).strip() if m else None
+    return None
+
+
+def design_step(body):
+    step = plan_step_one(body)
+    if step is None:
+        return False
+    t = re.sub(r'\*\*[^*]*\*\*|`[^`]*`', ' ', step)
+    return bool(DESIGN_STEP_RE.search(t)) and not STEP_DONE_RE.search(t)
+
+
+TASK_HEAD_RE = re.compile(r'^#{2,3}\s+Task\s+(\d+)\b')
+FILES_HEAD_RE = re.compile(r'^\s*\*\*Files:\*\*\s*$')
+FILES_ITEM_RE = re.compile(r'^\s*-\s*(?:Create|Modify|Test):\s*`?([^`\s]+)`?')
+ACTION_RE = re.compile(WRITTEN_RE.pattern.split('|(?<![\\w/.-])(?:fail', 1)[0], re.I)
+
+
+def _plan_tasks(plan_text):
+    tasks, cur = [], None
+    for line in plan_text.splitlines():
+        m = TASK_HEAD_RE.match(line)
+        if m:
+            cur = {'n': int(m.group(1)), 'heading': line.lstrip('#').strip(), 'lines': []}
+            tasks.append(cur)
+        elif re.match(r'^#{1,2}\s', line):
+            cur = None
+        elif cur is not None:
+            cur['lines'].append(line)
+    for t in tasks:
+        t['files'] = None
+        for n, line in enumerate(t['lines']):
+            if FILES_HEAD_RE.match(line):
+                t['files'] = []
+                for item in t['lines'][n + 1:]:
+                    m = FILES_ITEM_RE.match(item)
+                    if m:
+                        p = re.sub(r':[\d,-]+$', '', m.group(1).rstrip('.,;'))
+                        if p not in t['files']:
+                            t['files'].append(p)
+                    elif item.strip():
+                        break
+                break
+        if t['files'] is None:
+            t['prose'] = []
+            for line in t['lines']:
+                if ACTION_RE.search(line):
+                    t['prose'] += [p for p in files_in(line, names=False) if p not in t['prose']]
+    return tasks
+
+
+def next_task(plan_text, changed, task=None):
+    tasks = _plan_tasks(plan_text)
+    changed = set(changed)
+    if task is not None and not any(t['n'] == task for t in tasks):
+        return ('no-task', task, None, [])
+    if not tasks:
+        return None
+    blocks = [t['files'] is not None for t in tasks]
+    if any(blocks) and not all(blocks):
+        return ('mixed', None, None, [])
+    kind = 'files' if all(blocks) else 'prose'
+    named = {id(t): (t['files'] if kind == 'files' else t['prose']) for t in tasks}
+    if task is not None:
+        t = next(t for t in tasks if t['n'] == task)
+        left = [p for p in named[id(t)] if p not in changed]
+        return (kind, t['n'], t['heading'], left) if left else None
+    for t in tasks:
+        mine = named[id(t)]
+        if kind == 'files':
+            mine = [p for p in mine if not any(p in named[id(o)] for o in tasks if o is not t)]
+        left = [p for p in mine if p not in changed]
+        if left:
+            return (kind, t['n'], t['heading'], left)
+    return None
+
+
+def merge_state(rows):
+    if rows is None:
+        return None
+    done, partials = set(), {}
+    for r in rows:
+        if not (isinstance(r, dict) and r.get('event') == 'merge' and r.get('contract') in ('yes', 'no')):
+            continue
+        k = str(r.get('key', '')).upper()
+        if r['contract'] == 'yes':
+            done.add(k)
+            partials.pop(k, None)
+        else:
+            done.discard(k)
+            if str(r.get('pr', '')).isdigit():
+                prs = partials.setdefault(k, [])
+                if str(r['pr']) not in prs:
+                    prs.append(str(r['pr']))
+    return done, partials
+
+
+def _wake(holds_, key, waiting):
+    record = 'record one: ticket-hold.sh %s --reason <why> --owner <who> --kind gate --on <KEY>' % key
+    lift = ('; once the wait is over, clear phase:waiting (worker-jira-status.sh --event phase-label) or set brief_anyway'
+            if waiting else '')
+    if holds_ is None or isinstance(holds_, str):
+        return 'wake=unknown (chain-state failed%s)' % (': ' + holds_ if holds_ else '')
+
+    def newest(status):
+        got = [h for h in holds_ if h.get('status') == status]
+        return max(reversed(got), key=lambda h: h.get('added') or '') if got else None
+    h = newest('open') or newest('unknown')
+    if h:
+        on = h.get('on') or h.get('until')
+        if not on:
+            return 'wake=unnamed (%s%s)' % (record, lift)
+        return 'wake=%s (%s, %s)%s' % (on, h.get('reason') or '-', h.get('owner') or '-', ' (unknown key)' if h.get('status') == 'unknown' else '')
+    h = newest('cleared')
+    if h:
+        return 'wake=cleared (%s): release the hold (ticket-hold.sh %s --release)%s' % (h.get('clears'), key, lift)
+    return 'wake=unnamed (%s%s)' % (record, lift) if waiting else 'wake=unnamed'
+
+
+PROOF_LEG_NOTE = ' (a "kind": "proof" worker runs it)'
+
+
+def classify(labels, rem_answer, rem_written, rem_paths, has_partial, done_pending, holds, design, design_leg,
+             spec_line, next_step, writes, key='<KEY>', owed_line='', spec_why=''):
+    phase = phase_of(labels)
+    phase = '' if phase == '?' else phase
+    kind = rem_answer['kind'] if rem_answer else None
+    text = rem_answer['text'] if rem_answer else ''
+    stale = kind == 'remaining' and bool(rem_written)
+
+    def done_pending_check():
+        return 'the newest contract-bearing merge row is contract=yes' if done_pending else None
+
+    def held_check():
+        return _wake(holds, key, waiting=False) if 'held' in labels else None
+
+    def last_step_check():
+        if kind != 'owed' and not (phase == 'last-step' and not stale):
+            return None
+        reason = text or owed_line or 'phase:last-step'
+        return reason + (PROOF_LEG_NOTE if not files_in(reason, names=False) else '')
+
+    def waiting_check():
+        return _wake(holds, key, waiting=True) if phase == 'waiting' else None
+
+    def design_check():
+        if not (phase == 'design' or (phase == '' and design)) or has_partial is not False or design_leg:
+            return None
+        verb = spec_line.split()[0] if spec_line else ''
+        if spec_line is None:
+            return ('design-unknown', 'the signature cannot be read: %s' % (spec_why or 'no answer'))
+        if verb in CORE_VERBS:
+            return None
+        if spec_line.startswith('SPEC ok'):
+            return None
+        if verb == 'SPEC-SIGNER-UNKNOWN':
+            return ('design-unknown', spec_line)
+        return ('design-first', '%s and %s' % ('phase:design' if phase == 'design' else 'Plan step 1 is a design step', spec_line))
+
+    def writes_miss_check():
+        step = next_step if next_step and next_step.get('forced') else None
+        if step is None and kind == 'remaining' and rem_paths:
+            step = {'paths': rem_paths, 'why': 'remainder of PR #%s' % rem_answer.get('pr', '?')}
+        if step is None and next_step and next_step.get('kind') == 'files':
+            step = next_step
+        if not step or not writes or step.get('kind') == 'prose' or writes_share(writes, step['paths']):
+            return None
+        why = step.get('why') or 'plan task %s (%s)' % (step['n'], step['heading'])
+        return '%s: %s' % (why, ' '.join(step['paths']))
+
+    for cls, check in (('done-pending', done_pending_check), ('held', held_check), ('last-step', last_step_check),
+                       ('waiting', waiting_check), ('design', design_check), ('writes-miss', writes_miss_check)):
+        got = check()
+        if got is None:
+            continue
+        if isinstance(got, tuple):
+            cls, got = got
+        return cls, ' '.join(str(got).split())
+    return 'build', ''
+
+
+CLASS_WORDS = {'done-pending': 'DONE-PENDING', 'held': 'WAITING', 'last-step': 'LAST-STEP', 'waiting': 'WAITING',
+               'design-first': 'DESIGN-FIRST', 'design-unknown': 'DESIGN-UNKNOWN', 'writes-miss': 'WRITES-MISS'}
+PLAN_SKIP_RE = re.compile(r'critic|panel|\.r\d+\.md$|-RESUME|\.html$')
+
+
+def bound_plans(key, bucket):
+    return sorted(p for p in glob.glob(os.path.join(bucket, 'specs', 'plans', key + '-*.md'))
+                  if not PLAN_SKIP_RE.search(os.path.basename(p)))
+
+
+def _chain_holds(keys):
+    out, groups = {}, {}
+    for k in keys:
+        groups.setdefault(os.path.abspath(mirror_dir(k)), []).append(k)
+    cs = os.environ.get('GEN_BRIEFS_CHAIN_STATE') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'chain-state.mjs')
+    for mdir, ks in groups.items():
+        argv = ['node', cs, '--holds', ','.join(ks), '--mirror', mdir]
+        if os.environ.get('TICKET_STATUS_STATE_DIR'):
+            argv += ['--state', os.environ['TICKET_STATUS_STATE_DIR']]
+        try:
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=20)
+            got = json.loads(r.stdout) if r.returncode == 0 else None
+            why = '' if isinstance(got, dict) else 'exit %d: %s' % (r.returncode, ' '.join(r.stderr.split())[:200])
+        except (OSError, subprocess.SubprocessError, ValueError) as e:
+            got, why = None, ' '.join(str(e).split())[:200]
+        for k in ks:
+            out[k] = got.get(k, []) if isinstance(got, dict) else why or 'no answer'
+    return out
+
+
+def _held_or_waiting(key):
+    mt = _mirror_ticket(key)
+    return bool(mt) and ('held' in mt[0] or phase_of(mt[0]) == 'waiting')
+
+
+def _in_series(l, workers, dropped=()):
+    return 'series' in l or any(l['label'] in (w.get('series') or ()) for w in workers if w['label'] not in dropped)
+
+
+def build_gate(l, ctx):
+    label, keys = l['label'], list(l['keys'])
+    _, changed_files, tracked = _git_reads()
+    ms = ctx['merge_state']
+    facts = {}
+
+    def note(k, why):
+        print('gen-briefs: %s %s no check: %s' % (label, k, why))
+    for k in keys:
+        f = facts[k] = {}
+        mt = _mirror_ticket(k)
+        if mt is None:
+            note(k, 'mirror unreadable')
+            f['skip'] = True
+            continue
+        f['labels'], f['body'] = mt
+        if phase_of(f['labels']) == '?':
+            print('gen-briefs: warn: %s %s carries more than one phase: label; read as none' % (label, k), file=sys.stderr)
+        if ms is None:
+            note(k, 'merge rows unreadable')
+            f['has_partial'], f['done'], prs = None, False, []
+        else:
+            prs = ms[1].get(k, [])
+            f['has_partial'], f['done'] = bool(prs), k in ms[0]
+        answers = [pr_units(pr, ctx['repo'], keys) for pr in prs]
+        if any(a is None for a in answers):
+            note(k, 'remainder unreadable')
+            f['rem'] = None
+        else:
+            clear = [a for a in _pr_remainder().live_answers(answers) if a['kind'] != 'none']
+            f['rem'] = dict(clear[-1], pr=next(p for p, a in zip(prs, answers) if a is clear[-1])) if clear else {'kind': 'none', 'text': ''}
+        rem = f['rem']
+        own_rem = own_text(rem['text'], keys) if rem else ''
+        f['written'] = split_reads(own_rem, names=False)[0] if rem else []
+        f['rem_paths'] = []
+        if rem and rem['kind'] == 'remaining':
+            t = tracked()
+            if t is None:
+                note(k, 'tracked paths unreadable')
+            f['rem_paths'] = remainder_paths(rem['text'], t or [], keys)
+        f['changed'] = set()
+        for pr in prs:
+            c = changed_files(pr)
+            if c is None:
+                note(k, 'changed files unreadable')
+                f['changed'] = None
+                break
+            f['changed'].update(c)
+        plans = bound_plans(k, ctx['bucket'])
+        task = l.get('plan_task') if k == keys[0] else None
+        f['plan'] = None
+        if task is not None and len(plans) != 1:
+            die('worker %s: plan_task %d needs one bound plan for %s under %s, found %d' % (label, task, k, os.path.join(ctx['bucket'], 'specs', 'plans'), len(plans)))
+        ptext = None
+        if len(plans) > 1:
+            note(k, 'more than one bound plan (%s)' % ', '.join(os.path.basename(p) for p in plans))
+        elif plans:
+            try:
+                ptext = open(plans[0], encoding='utf-8', errors='replace').read()
+            except OSError as e:
+                if task is not None:
+                    die('worker %s: plan_task %d cannot be checked: %s is unreadable (%s)' % (label, task, plans[0], e.strerror or e))
+                note(k, 'bound plan unreadable (%s)' % (e.strerror or e))
+        if ptext is not None:
+            if task is not None:
+                heads = {t['n']: t['heading'] for t in _plan_tasks(ptext)}
+                if task not in heads:
+                    die('worker %s: plan_task %d names no task of %s' % (label, task, plans[0]))
+                f['task_heading'] = heads[task]
+            nt = next_task(ptext, f['changed'], task) if f['changed'] is not None else None
+            if nt and nt[0] == 'mixed':
+                note(k, 'mixed plan')
+            elif nt:
+                f['plan'] = dict(kind=nt[0], n=nt[1], heading=nt[2], paths=nt[3], forced=task is not None)
+    filled = 'writes' not in l
+    if filled:
+        fill = []
+        for k in keys:
+            f = facts[k]
+            if f.get('skip'):
+                continue
+            p = f['plan']
+            if p and p['forced'] and p['kind'] == 'files':
+                got = p['paths']
+            else:
+                got = f['written'] if f['rem'] and f['rem']['kind'] == 'remaining' else []
+                if not got and p and p['kind'] == 'files':
+                    got = p['paths']
+            f['fill'] = got
+            fill += [x for x in got if x not in fill]
+        if fill:
+            l['writes'] = ' '.join(fill)
+            print('gen-briefs: %s Writes filled from the next step: %s' % (label, l['writes']))
+    l['writes_folded'] = minerva_siblings.fold(l.get('writes', ''), ctx['hroot'], _writes_scope(l.get('writes', '')))
+    paths, docs, leg = _core_paths(l, ctx)
+    design_leg = leg == 'design' and not (flag_on('stacked_series') and _in_series(l, ctx['workers'], ctx.get('dropped', ())))
+    writes = [p for _, p in holds.parse_text(holds.WRITES_LEAD + ' ' + write_paths(l['writes_folded'], ctx['hroot']), repo)]
+
+    def trigger(f):
+        ph = phase_of(f['labels'])
+        ph = '' if ph == '?' else ph
+        return (ph == 'design' or (ph == '' and design_step(f['body']))) and f['has_partial'] is False
+    spec, groups = {}, {}
+    for k in keys:
+        if not facts[k].get('skip') and not design_leg and trigger(facts[k]):
+            groups.setdefault(os.path.abspath(mirror_dir(k)), []).append(k)
+    cli = jira_cli() if groups else None
+    for mdir, ks in groups.items():
+        r, why = run_jira(cli, ['release', 'core-check', '--paths', ','.join(paths)] + (['--docs-only'] if docs else []) + ['--mirror', mdir, '--key'] + ks)
+        if r is None or r.returncode != 0:
+            for k in ks:
+                spec[k] = (None, why or 'core-check exited %d' % r.returncode)
+            continue
+        got = per_key_lines(r.stdout, ks)
+        notcore = []
+        for k in ks:
+            if k not in got:
+                spec[k] = (None, 'core-check printed no line for %s' % k)
+            elif got[k].split()[0] == 'NOT-CORE':
+                notcore.append(k)
+            else:
+                spec[k] = (got[k], '')
+        if not notcore:
+            continue
+        r, why = run_jira(cli, ['release', 'spec-check', '--mirror', mdir] + notcore)
+        if r is None or r.returncode not in (0, 1):
+            for k in notcore:
+                spec[k] = (None, why or 'spec-check exited %d' % r.returncode)
+            continue
+        got = per_key_lines(r.stdout, notcore, spec=True)
+        for k in notcore:
+            spec[k] = (got[k], '') if k in got else (None, 'spec-check printed no line for %s' % k)
+    keep, lines, withheld = [], [], []
+    for k in keys:
+        f = facts[k]
+        if f.get('skip'):
+            keep.append(k)
+            continue
+        sp = spec.get(k, (None, ''))
+        cls, reason = classify(f['labels'], f['rem'], f['written'], f['rem_paths'], f['has_partial'], f['done'],
+                               ctx['holds'].get(k, []), design_step(f['body']), design_leg, sp[0], f['plan'], writes,
+                               key=k, owed_line=last_owed(f['body'], follow=True), spec_why=sp[1])
+        if f.get('task_heading'):
+            lines.append('> **Plan task:** %d — %s' % (l['plan_task'], f['task_heading']))
+        if cls == 'build':
+            keep.append(k)
+            p = f['plan']
+            if p and p['kind'] == 'prose' and writes and not writes_share(writes, p['paths']):
+                line = '> **Plan check:** next undone task %d (%s) still names %s; Writes name %s' % (p['n'], p['heading'], ' '.join(p['paths']), ' '.join(writes))
+                lines.append(line)
+                print(line)
+            continue
+        word = CLASS_WORDS[cls]
+        if k in l.get('brief_anyway', {}):
+            line = '> **Brief anyway:** %s %s — %s' % (k, word, l['brief_anyway'][k])
+            lines.append(line)
+            print(line)
+            keep.append(k)
+            continue
+        if cls == 'design-first':
+            slug = l['slug']
+            reason += ' design-leg: ' + json.dumps({'keys': [k], 'title': l['title'], 'slug': slug, 'writes': '%s/specs/designs/%s-%s.md %s/specs/plans/%s-%s-plan.md' % (
+                ctx['bucket'], k, slug, ctx['bucket'], k, slug), 'tier': {'category': 'design'}})
+        print('NO-BRIEF %s %s %s %s' % (label, k, word, reason))
+        withheld.append((k, word, reason))
+    if keep:
+        lines += ['> **Not built here:** %s %s — %s' % w for w in withheld]
+    if filled and withheld and keep:
+        left = []
+        for k in keep:
+            left += [x for x in facts[k].get('fill', []) if x not in left]
+        if left:
+            l['writes'] = ' '.join(left)
+        else:
+            l.pop('writes', None)
+    l['keys'] = keep
+    l['gate_lines'] = ('\n' + '\n'.join(lines) + '\n') if lines and keep else ''
+    return withheld
+
+
+def pre_brief_pass(workers, ctx):
+    gated = [l for l in workers if l.get('kind') not in ('rm', 'proof')]
+    if not gated:
+        return workers
+    rows, err = _merge_rows()
+    ctx['merge_state'] = merge_state([] if err == 'missing' else rows)
+    held = sorted({k for l in gated for k in l['keys'] if _held_or_waiting(k)})
+    ctx['holds'] = _chain_holds(held) if held else {}
+    dropped = ctx['dropped'] = {}
+    for l in sorted(gated, key=lambda w: 'series' not in w):
+        first = l['keys'][0]
+        check_lane_reads(l, ctx['hroot'])
+        withheld = build_gate(l, ctx)
+        if not l['keys']:
+            dropped[l['label']] = (first, withheld[0][1])
+    if not dropped:
+        return workers
+    for l in workers:
+        if 'series' not in l or l.get('kind') == 'rm':
+            continue
+        if l['label'] in dropped:
+            print('series %s-%s dissolved: writer %s %s' % (dropped[l['label']][0], l['label'], l['label'], dropped[l['label']][1]))
+        else:
+            l['series'] = [s for s in l['series'] if s not in dropped]
+            if not l['series']:
+                del l['series']
+    left = [l for l in workers if l['label'] not in dropped]
+    if not left:
+        die('no worker left to brief')
+    return left
+
+
+def _status_log():
+    state = os.environ.get('TICKET_STATUS_STATE_DIR') or os.path.join(os.environ.get('HOME') or '/tmp', '.himmel', 'state')
+    return os.path.join(state, 'status-events.jsonl')
+
+
+_MERGE_ROWS = {}
+
+
+def _merge_rows():
+    log = _status_log()
+    if log in _MERGE_ROWS:
+        return _MERGE_ROWS[log]
+    try:
         open(log).close()
         # the log without a pre-merge row whose PR did not merge
         try:  # the helper bounds its GitHub reads, not parsing a large log: a timeout reads as an unreadable log
@@ -1495,24 +2121,42 @@ def partial_merge_prs(keys, unread=None):
             raise OSError('merge-rows-effective timed out')
         if eff.returncode != 0:
             raise OSError(eff.stderr.strip() or 'merge-rows-effective failed')
+        rows = []
         for line in eff.stdout.splitlines():
             try:
                 r = json.loads(line)
             except ValueError:
                 continue
-            if not isinstance(r, dict) or r.get('event') != 'merge' or r.get('contract') != 'no' or r.get('key') not in keys:
-                continue
-            pr = str(r.get('pr', ''))
-            if pr.isdigit() and pr not in seen:
-                seen.add(pr)
-                prs.append(pr)
+            if isinstance(r, dict):
+                rows.append(r)
+        got = (rows, None)
     except FileNotFoundError:
+        got = (None, 'missing')
+    except OSError as e:
+        got = (None, e)
+    _MERGE_ROWS[log] = got
+    return got
+
+
+def partial_merge_prs(keys, unread=None):
+    """The PR numbers of every merged contract=no (partial) merge row of these keys, oldest first.
+    The rows are written by merge-on-green.sh; the funnel's own rows carry no contract and never match."""
+    prs, seen = [], set()
+    rows, err = _merge_rows()
+    if err == 'missing':
         if unread is not None:
             unread.append('status log missing')
-    except OSError as e:
-        print('gen-briefs: warn: %s is unreadable (%s): the brief cannot name merged partial PRs' % (os.path.join(state, 'status-events.jsonl'), e.strerror or e), file=sys.stderr)
+    elif err is not None:
+        print('gen-briefs: warn: %s is unreadable (%s): the brief cannot name merged partial PRs' % (_status_log(), err.strerror or err), file=sys.stderr)
         if unread is not None:
             unread.append('status log unreadable')
+    for r in rows or ():
+        if r.get('event') != 'merge' or r.get('contract') != 'no' or r.get('key') not in keys:
+            continue
+        pr = str(r.get('pr', ''))
+        if pr.isdigit() and pr not in seen:
+            seen.add(pr)
+            prs.append(pr)
     return prs
 
 
@@ -1533,12 +2177,71 @@ def quiet_gh_env():
 def pr_body(pr, repo):
     """PR <pr>'s body, None when it could not be read. GEN_BRIEFS_GH_CMD replaces `gh` (the test seam), called as
     `$CMD pr view <pr> --json body -q .body`."""
+    if (pr, repo) in _BODIES:
+        return _BODIES[(pr, repo)]
     try:
         r = subprocess.run(gh_read_argv() + ['pr', 'view', pr, '--json', 'body', '-q', '.body'], cwd=repo, capture_output=True, text=True, timeout=30,
                            env=quiet_gh_env())
+        body = r.stdout if r.returncode == 0 else None
     except (OSError, subprocess.SubprocessError):
+        body = None
+    _BODIES[(pr, repo)] = body
+    return body
+
+
+_BODIES = {}
+
+
+def _mirror_ticket(key):
+    try:
+        txt = open(os.path.join(mirror_dir(key), key + '.md'), encoding='utf-8', errors='replace').read()
+    except OSError:
         return None
-    return r.stdout if r.returncode == 0 else None
+    m = re.match(r'---\n(.*?)\n---\n', txt, re.S)
+    got = re.search(r'^labels: (.*)$', m.group(1), re.M) if m else None
+    try:
+        labels = json.loads(got.group(1)) if got else []
+    except ValueError:
+        labels = []
+    return [x for x in labels if isinstance(x, str)] if isinstance(labels, list) else [], txt
+
+
+_GIT = {}
+
+
+def _git_reads():
+    if 'reads' in _GIT:
+        return _GIT['reads']
+    gdir = os.environ.get('GEN_BRIEFS_GIT_DIR') or repo
+    ref = os.environ.get('GEN_BRIEFS_MAIN_REF') or 'origin/main'
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+
+    def git(*args):
+        try:
+            r = subprocess.run(['git', '-C', gdir] + list(args), capture_output=True, text=True, errors='replace', timeout=60, env=env)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return r.stdout if r.returncode == 0 else None
+
+    @functools.lru_cache(maxsize=None)
+    def squash_commit(pr):
+        out =git('log', ref, '--format=%H%x09%s', '-F', '--grep', '(#%s)' % pr)
+        hits = [ln.split('\t', 1)[0] for ln in (out or '').splitlines() if ln.endswith('(#%s)' % pr)]
+        return hits[0] if len(hits) == 1 else None
+
+    @functools.lru_cache(maxsize=None)
+    def changed_files(pr):
+        sha = squash_commit(pr)
+        out = git('show', '--name-only', '--format=', sha) if sha else None
+        return None if out is None else [p for p in out.splitlines() if p]
+
+    @functools.lru_cache(maxsize=None)
+    def tracked():
+        out = git('ls-tree', '-r', '-z', '--name-only', ref)
+        return None if out is None else [p for p in out.split('\0') if p]
+
+    _GIT['reads'] = (squash_commit, changed_files, tracked)
+    return _GIT['reads']
 
 
 def pr_remaining(pr, repo, own_keys=()):
@@ -1664,7 +2367,7 @@ template_version: 3
 {hookline} `cd` into the worktree, never EnterWorktree.
 > - **Reporting:** BLOCKED / permission prompt / question → the chief first (SendMessage). Never stop on AskUserQuestion. Doc bullets record plain facts; token quote-backs go in your SendMessage reply.
 > - **Shape denials:** rewrite as one literal command, retry once. Edit files with the Edit tool; a script that must name a seam variable, `unset` or `-u` goes in a file run as `python3 -I <file>`, never a heredoc or `perl -pi` on the command line.
-{abline}{ctx1mline}{tierline}{legline}{liveline}{ctline}{seriesline}{coreline}{proofline}
+{abline}{ctx1mline}{maintline}{tierline}{legline}{liveline}{ctline}{seriesline}{coreline}{gatelines}{proofline}
 > **Why (read the ticket(s) first, including comments: {gets}):** {why}
 
 > **Prior art:** {prior}
@@ -1702,10 +2405,11 @@ template_version: 3
            legline=('\n> **Leg kind:** %s\n' % l['leg_kind']) if l.get('leg_kind') else '',
            liveline=('\n%s\n' % l['live_line']) if l.get('live_line') else '',
            shipct=ship_completes(l, l.get('lane', 'native'))[0], shipmerge=ship_completes(l, l.get('lane', 'native'))[1],
-           ctline=completes_line(l), seriesline=series_lines(l), coreline=l.get('core_lines', ''), grants=grants_block(l), partialblock=partial_merge_block(keys, ctx['repo']),
+           ctline=completes_line(l), seriesline=series_lines(l), coreline=l.get('core_lines', ''), gatelines=l.get('gate_lines', ''), grants=grants_block(l), partialblock=partial_merge_block(keys, ctx['repo']),
            inhblock=(INHERITED_BLOCK.format(pr=l['inherited']['pr'], authors=', '.join(l['inherited']['authors']), mode=l['inherited']['mode']) + '\n') if l.get('inherited') else '',
            vmline=(VM_LINE + '\n') if VM_RE.search(' '.join(str(l.get(k, '')) for k in ('title', 'desc', 'why', 'prior', 'scope', 'extra'))) else '',
            uiline=(UI_LINE + '\n') if l['profile'] == UI_PROFILE else '',
+           maintline=(HOOK_PROFILE_LINES % (HOOK_PROFILE, keys[0])) if l['hook'] else '',
            ctx1mline=('\n> **Context:** 1m — operator-ruling: %s\n' % l['context_1m'].strip()) if l.get('context_1m') else '',
            abline=('\n> **Context:** ab-%s — operator-ruling: the operator sanctioned this A/B arm\n' % l['ab_arm']) if l.get('ab_arm') else '')
     if l.get('kind') == 'proof':
@@ -1715,7 +2419,6 @@ template_version: 3
             kw['proofline'] += ('\n> **Staging needed before launch:** the chief set staged: true for: %s\n'
                                 '> Before step 2, check each is in place (a credential or token on the guest, a GO file at its path, a launch with the named flag). '
                                 'One that is not is a FINDING to the chief; do not work around it.\n') % '; '.join(staging_text(n) for n in _STAGING[l['label']])
-        kw['ctline'] = '\n> **Completes ticket:** no\n'
         contract = re.sub(r'\{(doc|keys|extra|envline)\}', lambda g: vals[g.group(1)], PROOF_CONTRACT) + '\n'
         scope = PROOF_SCOPE.format(writes=kw['scope_line'], others=others, also=also) + '\n'
     else:
@@ -1809,12 +2512,20 @@ def render_rm_launcher(l, ctx, doc):
         # The RM brief has no Prior art line, and headed-arm-worker.sh sets the RM env itself.
         'setsid nohup bash %s --profile release-manager --rm-release %s --no-prior-art-check --chief %s %s %s "$W/sig-%s" %s "$W/%s.log" %s > "$W/%s.launch.out" 2>&1 &' % (  # t13b-ok: prints the chief's launch line, nothing starts here
             q(ctx['kit'] + '/scripts/handover/chief-kit/headed-arm-worker.sh') + (' --fleet ' + q(ctx['manifest']) if ctx.get('manifest') else ''), q(l['release']), q(ctx['chief']), q(stem), q(doc), stem, q(ctx['deadline']), stem, q(l['model']), stem),
-        'sleep 12',
+    ] + arm_result_lines(stem)
+    return '\n'.join(lines) + '\n'
+
+
+def arm_result_lines(stem):
+    return [
+        'arm_pid=$!',
+        'arm_i=0; while [ "$arm_i" -lt 60 ] && kill -0 "$arm_pid" 2>/dev/null; do sleep 1; arm_i=$((arm_i + 1)); done',
         'tail -n 2 "$W/%s.launch.out"' % stem,
+        'arm_rc=0; kill -0 "$arm_pid" 2>/dev/null || { wait "$arm_pid"; arm_rc=$?; }',
+        '[ "$arm_rc" -eq 0 ] || { echo "REFUSED sig-%s rc=$arm_rc"; exit "$arm_rc"; }' % stem,
         'touch "$W/sig-%s"' % stem,
         'echo "fired sig-%s"' % stem,
     ]
-    return '\n'.join(lines) + '\n'
 
 
 def render_launcher(l, ctx, doc):
@@ -1828,8 +2539,6 @@ def render_launcher(l, ctx, doc):
     model_label = l['model'] if model_arg else 'lane default'
     lines = ['#!/usr/bin/env bash',
              '# Chief launch: %s %s (%s). Generated by gen-briefs.py; it prints, you run it.' % (n, ' '.join(l['keys']), model_label)]
-    if l['hook']:
-        lines.append('export HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1  # %s edits pinned hooks; the ticket requires a bypass launch' % l['keys'][0])
     if l.get('ab_arm'):
         lines.append('export WORKER_SESSION_AUTOCOMPACT_AB=%s  # A/B arm %s' % ('400000' if l['ab_arm'] == '400k' else '200000', l['ab_arm']))
     if l.get('effort'):
@@ -1848,11 +2557,7 @@ def render_launcher(l, ctx, doc):
         'setsid nohup bash %s%s --profile %s --chief %s %s %s "$W/sig-%s" %s "$W/%s.log"%s > "$W/%s.launch.out" 2>&1 &' % (  # t13b-ok: emitted launch line for one worker, bounded by its deadline
             q(ctx['kit'] + '/scripts/handover/chief-kit/headed-arm-worker.sh') + (' --fleet ' + q(ctx['manifest']) if ctx.get('manifest') else ''), lane_arg, q(l['profile']), q(ctx['chief']), q(stem), q(doc), stem, q(ctx['deadline']), stem, model_arg, stem),
         # stderr stays in launch.out: a launch refused for an overlapping write hold exits 2 and prints its holder line there
-        'sleep 12',
-        'tail -n 2 "$W/%s.launch.out"' % stem,
-        'touch "$W/sig-%s"' % stem,
-        'echo "fired sig-%s"' % stem,
-    ]
+    ] + arm_result_lines(stem)
     return '\n'.join(lines) + '\n'
 
 
@@ -1876,6 +2581,8 @@ def main():
     except SystemExit as e:
         sys.exit(2 if e.code else 0)
     a.repo = os.path.abspath(a.repo)  # the launcher runs from any cwd, so its worktree paths must be absolute
+    global repo
+    repo = a.repo
     if a.chief is None:
         ap.error('the following arguments are required: --chief')
 
@@ -1905,8 +2612,6 @@ def main():
     branches = [l['branch'] for l in workers if l.get('kind') != 'rm']
     if len(set(branches)) != len(branches):
         die('duplicate worker branches (two workers would share one worktree)')
-    if any('series' in l and l.get('kind') != 'rm' for l in workers) and flag_on('stacked_series'):
-        workers = plan_series(workers)
 
     work_dir = a.work_dir or os.path.join(os.environ.get('XDG_RUNTIME_DIR') or '/tmp', 'himmel-chief', 'gen-briefs')
     deadline = a.deadline or str(int(datetime.now().timestamp()) + 43200)
@@ -1918,11 +2623,20 @@ def main():
     a.bucket = resolve_bucket(a.bucket, a.handover_root, a.repo)
     ctx['bucket'] = a.bucket
     refuse_git_bucket(a.bucket, a.handover_root)
+    workers = ctx['workers'] = pre_brief_pass(workers, ctx)
+    if any('series' in l and l.get('kind') != 'rm' for l in workers) and flag_on('stacked_series'):
+        workers = ctx['workers'] = plan_series(workers)
+    if a.manifest:
+        runtime = "; the fleet runtime refuses a launch whose manifest is not a plain file in the worker doc's directory, so every launch would be refused"
+        if os.path.realpath(os.path.dirname(os.path.abspath(a.manifest))) != os.path.realpath(a.bucket):
+            series = [l['series_plan']['sid'] for l in workers if l.get('series_plan')]
+            die('--manifest %s is not in the bucket %s%s%s' % (a.manifest, a.bucket, runtime, (
+                '; next-dispatchable.sh reads series ledgers beside the manifest, so it would never see the ledger of series %s' % ', '.join(series)) if series else ''))
+        if os.path.islink(a.manifest):
+            die('--manifest %s is a symlink%s' % (a.manifest, runtime))
     for l in workers:
         sp = l.get('series_plan')
         if sp:
-            if a.manifest and os.path.realpath(os.path.dirname(os.path.abspath(a.manifest))) != os.path.realpath(a.bucket):
-                die('--manifest %s is not in the bucket %s; next-dispatchable.sh reads series ledgers beside the manifest, so it would never see the ledger of series %s' % (a.manifest, a.bucket, sp['sid']))
             sp['ledger'] =os.path.join(a.bucket, 'series', sp['sid'] + '.json')
             if os.path.exists(sp['ledger']):
                 die('series ledger %s already exists; pick a new series or remove it' % sp['ledger'])
@@ -1940,7 +2654,11 @@ def main():
             check_pr_size(l, a.repo, a.base, a.handover_root)
         if l.get('kind') != 'rm':
             l['writes_folded'] = minerva_siblings.fold(l.get('writes', ''), a.handover_root, _writes_scope(l.get('writes', '')))
-            l['profile'] =l.get('profile') or (UI_PROFILE if UI_PATH_RE.search(write_paths(l.get('writes', ''))) else DOCS_PROFILE if docs_only(l['writes_folded']) else 'worker-impl')
+            if l['hook'] and l.get('lane', 'native') != 'native':
+                die('worker %s: a hook worker runs on the native lane, because profile %s is launched native only (got lane %s)' % (l['label'], HOOK_PROFILE, l['lane']))
+            if l['hook'] and l.get('profile') not in (None, HOOK_PROFILE):
+                die('worker %s: a hook worker runs on profile %s, which carries the hook-integrity bypass; drop the profile key (got %s)' % (l['label'], HOOK_PROFILE, l['profile']))
+            l['profile'] = HOOK_PROFILE if l['hook'] else l.get('profile') or (UI_PROFILE if UI_PATH_RE.search(write_paths(l.get('writes', ''))) else DOCS_PROFILE if docs_only(l['writes_folded']) else 'worker-impl')
         rm = l.get('kind') == 'rm'
         l['model'] = l.get('model') or (RM_MODEL if rm else LANE_MODELS.get(l.get('lane', 'native'), DEFAULT_MODEL))
         if l.get('ab_arm') and l.get('lane', 'native') == 'native' and l['model'].startswith('claude-sonnet-5') and sonnet_ceiling_profile(l['profile']):
@@ -2044,7 +2762,8 @@ def main():
             # launchers written above are native headed-arm-worker launches unless the worker says otherwise.
             arm = (' --arm ' + shlex.quote(l['ab_arm'])) if l.get('ab_arm') else ''
             print('bash scripts/handover/chief-kit/fleet-manifest.sh add %s %s --lane %s%s --pending' % (shlex.quote(a.manifest), shlex.quote(os.path.join(a.bucket, l['stem'] + '.md')), shlex.quote(l.get('lane', 'native')), arm))
-        print('launch with: ' + '; '.join('bash %s/launch-%s.sh' % (a.bucket, l['label']) for l in workers))
+        for l in workers:
+            print('launch with: bash %s/launch-%s.sh' % (a.bucket, l['label']))
 
 
 if __name__ == '__main__':

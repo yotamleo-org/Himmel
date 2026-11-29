@@ -98,7 +98,7 @@ case "${1:-}" in
         # runner per worker per night makes that a harmless double DM at worst.
         if [ ! -e "$sentinel" ]; then
             mark_rc=0
-            send_then_mark "$sentinel" "$worker: $reason. Cause: $cause. Do: $todo. Log: $log" "cadence:$(_slug "$worker")" || mark_rc=$?
+            send_then_mark "$sentinel" "$worker: $reason. Cause: $cause. Do: $todo. Log: $log" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" || mark_rc=$?
             if [ "$mark_rc" = 0 ]; then
                 rm -f "$send_failed_mark" 2>/dev/null
             elif [ "$mark_rc" = 77 ]; then

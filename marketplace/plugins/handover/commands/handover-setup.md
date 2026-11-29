@@ -1,6 +1,7 @@
 ---
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Skill
 description: First-time handover bootstrap — pick where handover state lives, persist HANDOVER_DIR to .env, then init/register.
+disable-model-invocation: true
 argument-hint: "[handover-dir]"
 ---
 

@@ -1,6 +1,7 @@
 ---
 name: luna-upgrade-all
 description: Discover and upgrade many luna-second-brain vaults to the current himmel template — dry-run first, per-vault confirm.
+argument-hint: "[--roots <dir[,dir]>] [--registry <path>] [--template-dir <path>] [--porcelain]"
 ---
 
 # luna-upgrade-all — multi-vault upgrade sweep
@@ -17,8 +18,8 @@ Do NOT reimplement any merge, backup, or classification logic here.
 ## Invocation surfaces
 
 - **User prompt:** `/luna-upgrade-all [--roots <dirs>] [--registry <path>]
-  [--template-dir <path>] [--porcelain]` — handled by the thin wrapper at
-  `.claude/commands/luna-upgrade-all.md` which delegates here.
+  [--template-dir <path>] [--porcelain]` — the skill answers to
+  its own name.
 - **Programmatic Skill-tool dispatch (no headless
   claude):** `Skill { skill: "obsidian-triage:luna-upgrade-all", args: "<flags...>" }`.
 

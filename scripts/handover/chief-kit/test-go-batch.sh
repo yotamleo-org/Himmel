@@ -9,7 +9,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/go-batch.sh"
-unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY CHIEF_SESSION_NAME 2>/dev/null || true
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_RELAY CHIEF_SESSION_NAME 2>/dev/null || true
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/go-batch-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
@@ -94,6 +94,9 @@ mkchief "$tmp/chief.md" "N1 N2 N3 N4 N5"
 mkdir -p "$VERD/J102"
 printf '# VERDICT J102 - judge\n\nwriter-session: x\nwritten-at: 2026-11-25T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 102\n\nevidence\nmac: 00\n' "$H102" > "$VERD/J102/judge.md"
 
+mkdir -p "$HANDOVER_DIR/lane/$SCOPE/verdicts/lane-pr103"
+printf '# VERDICT lane-pr103 - lane\n\nwriter-session: x\nwritten-at: 2026-11-25T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 103\nmodel: claude-opus-5-5\neffort: high\nlane-rubric: R1-R4\n\nevidence\nmac: 00\n' "$H103" > "$HANDOVER_DIR/lane/$SCOPE/verdicts/lane-pr103/lane.md"
+
 FIX="$tmp/fix"; mkdir -p "$FIX/bus" "$FIX/running"
 cat > "$tmp/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -164,6 +167,8 @@ contains "1 ordinary PR is sent" "$OUT" "GO-SENT 101 ${H101:0:8} to N1"
 contains "1 trust PR is sent with the judge qid" "$OUT" "GO-SENT 102 ${H102:0:8} to N2"
 contains "1 trust PR names its qid" "$OUT" "qid=J102"
 contains "1 no verdict is held and named" "$OUT" "HOLD 103 ${H103:0:8} no judge verdict at head"
+check "1 I8: the lane GO for 103's head is no qid, so go.sh never ran for 103" "$(grep -c '^pr=103 ' "$FIX/go.log")" "0"
+check "1 I8: no qid names the lane verdict" "$(grep -c 'qid=lane-pr103' <<< "$OUT")" "0"
 contains "1 stale head is held and named" "$OUT" "HOLD 104 ${H104:0:8} stale head: the worker's READY names ${H104OLD:0:8}"
 contains "1 contract disagreement is held and named" "$OUT" "HOLD 105 ${H105:0:8} contract: the brief says no, the PR body says yes"
 contains "1 summary" "$OUT" "go-batch: 2 GO, 3 held"
@@ -251,6 +256,21 @@ reset
 OUT=$(HIMMEL_CONSOLE_LEG=1 bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
 check "8 a chief-spawned worker is refused" "$RC" "3"
 check "8 and nothing ran" "$(wc -l < "$FIX/go.log" | tr -d ' ')" "0"
+
+reset
+OUT=$(env -u HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
+check "8 desk (LEG unset, marker set) is refused" "$RC" "3"
+contains "8 desk refusal is the chief-worker one" "$OUT" "chief-spawned worker"
+check "8 desk: no go.sh ran" "$(wc -l < "$FIX/go.log" | tr -d ' ')" "0"
+check "8 desk: no GO written" "$(find "$HANDOVER_DIR/.locks/go" -type f | wc -l | tr -d ' ')" "0"
+check "8 desk: nothing sent" "$(find "$FIX/bus" -type f | wc -l | tr -d ' ')" "0"
+reset
+OUT=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_JUDGE=1 bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
+check "8 judge (LEG and marker unset, JUDGE=1) is refused" "$RC" "3"
+contains "8 judge refusal is the chief-worker one" "$OUT" "chief-spawned worker"
+check "8 judge: no go.sh ran" "$(wc -l < "$FIX/go.log" | tr -d ' ')" "0"
+check "8 judge: no GO written" "$(find "$HANDOVER_DIR/.locks/go" -type f | wc -l | tr -d ' ')" "0"
+check "8 judge: nothing sent" "$(find "$FIX/bus" -type f | wc -l | tr -d ' ')" "0"
 
 reset
 jq -n '[range(0;200) | {number:(1000+.), headRefOid:"1111111111111111111111111111111111111111", baseRefName:"main", isDraft:true, body:"", files:[]}]' > "$FIX/prs.json"
@@ -423,6 +443,57 @@ OUT=$(PATH="$tmp/rbin:$tmp/ghbin:$PATH" READY_STUB_HEAD="$RSHA" HIMMEL_REPO="$RR
     bash "$SCRIPT" --doc "$tmp/chief-real.md" --fleet "$tmp/fleet-real.json" 2>&1); RC=$?
 contains "GB1c the real go.sh writes the GO and go-batch sends it" "$OUT" "GO-SENT 140 ${RSHA:0:8} to N40"
 check "GB1c exactly one bus record for the PR" "$(grep -c 'send wk-9140-' "$FIX/sends.log" 2>/dev/null)" "1"
+
+WT="$HERE/worker-token.sh"
+rworker N41 41 yes "CJ-N41-stale" 241; rworker N42 42 yes "CJ-N42-b0" 242
+mkdir -p "$tmp/docs-bad" "$tmp/docs-km"
+printf '# t\n\n> **Completes ticket:** yes\n\n> %s\n\n## Results\n- 10:00 READY 243 %s GREEN\n' "$(RETASK CJ-N43-b0)" "$(printf '%040d' 243)" > "$tmp/docs-bad/wk-9243-N43-record-2026-11-25.md"
+printf '# t\n\n> **Completes ticket:** yes\n\n> %s\n\n## Results\n- 10:00 READY 244 %s GREEN\n' "$(RETASK CJ-N44-b0)" "$(printf '%040d' 244)" > "$tmp/docs-km/wk-9244-N44-record-2026-11-25.md"
+D41="$tmp/docs/wk-9241-N41-remainder-2026-11-25.md"; D42="$tmp/docs/wk-9242-N42-remainder-2026-11-25.md"
+D43="$tmp/docs-bad/wk-9243-N43-record-2026-11-25.md"; D44="$tmp/docs-km/wk-9244-N44-record-2026-11-25.md"
+REC41=$(bash "$WT" mint "$D41" CJ-N41 2>/dev/null)
+bash "$WT" mint "$D43" CJ-N43 >/dev/null 2>&1
+BADREC=$(find "$tmp/docs-bad" -name '*.jsonl'); rm -f "$BADREC"; mkdir "$BADREC"
+mkdir -p "$tmp/home2"; HOME="$tmp/home2" bash "$WT" mint "$D44" CJ-N44 >/dev/null 2>&1
+check "11407 fixture: the record token is the record's current" "$(bash "$WT" current "$D41" 2>/dev/null)|$([ -n "$REC41" ] && echo minted)" "$REC41|minted"
+check "11407 fixture: the replaced record is unreadable (exit 6)" "$(bash "$WT" current "$D43" >/dev/null 2>&1; echo $?)" "6"
+check "11407 fixture: the other-key record reads keymismatch" "$(bash "$WT" gen "$D44" 2>/dev/null)" "current=1 pending=-:- state=keymismatch"
+printf '{"workers":[{"label":"N41","doc":"%s","lane":"native"},{"label":"N42","doc":"%s","lane":"native"},{"label":"N43","doc":"%s","lane":"native"},{"label":"N44","doc":"%s","lane":"native"}]}\n' \
+    "$D41" "$D42" "$D43" "$D44" > "$tmp/fleet-rec.json"
+printf '# chief\n\n## Live state\n\nworkers: `N41:NONCE-UNKNOWN:lock-N41:1` `N42:NONCE-UNKNOWN:lock-N42:1` `N43:NONCE-UNKNOWN:lock-N43:1` `N44:NONCE-UNKNOWN:lock-N44:1`\nqueue: none\n\n## Results\n' > "$tmp/chief-rec.md"
+jq -n --arg clean "$CLEAN_BODY" '
+    def pr($n): {number:$n, title:("fix(x): [HIMMEL-9" + ($n|tostring) + "] t"), headRefOid:("0" * 37 + ($n|tostring)), baseRefName:"main", isDraft:false, body:$clean, files:[{path:"scripts/r.sh"}]};
+    [pr(241), pr(242), pr(243), pr(244)]' > "$FIX/prs.json"
+reset
+OUT=$(bash "$SCRIPT" --doc "$tmp/chief-rec.md" --fleet "$tmp/fleet-rec.json" 2>&1); RC=$?
+contains "11407 GB1 span NONCE-UNKNOWN, a stale brief token, record current: the GO quotes the record token" "$(msg_of 41)" "Your token \`$REC41\`."
+contains "11407 GB1c no record row: the brief token as today" "$(msg_of 42)" 'Your token `CJ-N42-b0`.'
+contains "11407 GB2 an unreadable record: NO-TOKEN naming the record" "$OUT" "NO-TOKEN 243 N43 (token record unreadable)"
+check "11407 GB2 no GO file for the unreadable record's PR" "$(find "$HANDOVER_DIR/.locks/go" -name '243.*' | wc -l | tr -d ' ')" "0"
+contains "11407 GB2c keymismatch: the brief token" "$OUT" 'Your token `CJ-N44-b0`.'
+mkdir -p "$HANDOVER_DIR/b4"
+D45="$HANDOVER_DIR/b4/wk-9245-N45-root-2026-11-25.md"
+REC45=$(bash "$WT" mint "$D45" CJ-N45 2>/dev/null)
+printf '# t\n\n> %s\n\n## Results\n' "$(RETASK CJ-N45-stale)" > "$D45"
+ROOT45="$HANDOVER_DIR"
+GB4=$( . "$HERE/go-deliver.sh" || exit 9; HANDOVER_DIR="$ROOT45/b4" gd_worker_token "$tmp/chief-rec.md" N45 "$D45" "$ROOT45" )
+GB4c=$( . "$HERE/go-deliver.sh" || exit 9; HANDOVER_DIR="$ROOT45/b4" gd_worker_token "$tmp/chief-rec.md" N45 "$D45" )
+check "11407 GB4 the caller's root, not an inherited HANDOVER_DIR, keys the record token" "$GB4|$([ -n "$REC45" ] && echo minted)" "$REC45|minted"
+check "11407 GB4c control: under another inherited root the same record derives another token" "$([ -n "$GB4c" ] && [ "$GB4c" != "$REC45" ] && echo differs)" "differs"
+SPY5="$tmp/m5/scripts/handover/chief-kit"
+mkdir -p "$SPY5"; ln -s "$HERE/../../lib" "$tmp/m5/scripts/lib"; ln -s "$HERE/../../cr" "$tmp/m5/scripts/cr"
+for f in "$HERE"/*.sh; do [ "$(basename "$f")" = go-deliver.sh ] || ln -s "$f" "$SPY5/$(basename "$f")"; done
+printf '. %q || return 1\ngd_worker_token() { printf "%%s\\n" "${4:-<none>}" >> %q; return 1; }\n' "$HERE/go-deliver.sh" "$tmp/m5/root.log" > "$SPY5/go-deliver.sh"
+bash "$SPY5/go-batch.sh" --dry-run --doc "$tmp/chief-rec.md" --fleet "$tmp/fleet-rec.json" >/dev/null 2>&1
+EXP5=$(go_resolve_root "$ANCHOR")
+check "11407 GB5 go-batch.sh hands gd_worker_token its own resolved GO root" "$(sort -u "$tmp/m5/root.log" 2>/dev/null)|$([ -n "$EXP5" ] && echo resolved)" "$EXP5|resolved"
+REF3="$tmp/m3/scripts/handover/chief-kit"
+mkdir -p "$REF3"; ln -s "$HERE/../../lib" "$tmp/m3/scripts/lib"
+for f in "$HERE"/*.sh; do [ "$(basename "$f")" = worker-token.sh ] || ln -s "$f" "$REF3/$(basename "$f")"; done
+printf '#!/usr/bin/env bash\n: > %q\nexit 3\n' "$tmp/m3/called" > "$REF3/worker-token.sh"
+GB3=$( . "$REF3/go-deliver.sh" || exit 9; gd_worker_token "$tmp/chief-rec.md" N41 "$D41"; echo "rc=$?" )
+check "11407 GB3 a record read refused in a worker or relay (exit 3): the brief token as today" "$GB3|$([ -e "$tmp/m3/called" ] && echo asked)" "CJ-N41-stale
+rc=0|asked"
 
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]

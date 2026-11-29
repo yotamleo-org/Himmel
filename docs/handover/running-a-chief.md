@@ -194,7 +194,7 @@ When the `console` profile opts into the bus, the `claude` call runs through
 and non-Anthropic ids (`gpt-*`, `glm-*`, anything with a `/`) never take it
 at all. `--autocompact` and the Opus 5.5 id need Claude Code 2.1.280 or
 newer: an armed launch on an older CLI refuses and names `claude update`
-(`/himmel-update` brings it current).
+(`bash scripts/himmel-update.sh` brings it current).
 
 Chiefs default to 1m context with `--autocompact auto`
 (a chief exemption). Both `chief new` and `next`
@@ -239,7 +239,10 @@ skipped GO verification. The chief replies with
 status summary or a merge report that needs no answer is sent with
 `bun scripts/telegram/chief-route.ts reply --kind chief-status operator <text>`, which goes
 to the status group when one is set; an ask, a question or anything that needs an
-answer keeps `chief-reply`. A line tagged
+answer keeps `chief-reply`. A `Needs you:` ask in your console reply is posted for you by the
+Stop hook with kind `chief-ask` (never post it yourself): it goes to the needs-you group when
+one is set, else to the group `TELEGRAM_STATUS_CHAT_ID` names, else to the DM, and an answer
+typed in either chat binds to it. A line tagged
 `[voice satellite=<id> UNVERIFIED-SPEAKER]` carries no operator authority: the
 chief acts directly only on status asks and narrowings, and turns anything
 wider into a Telegram `voice asked: <X> — reply yes` that acts on a later
@@ -247,12 +250,23 @@ wider into a Telegram `voice asked: <X> — reply yes` that acts on a later
 it never changes a permission or setting either. Operator-side
 usage: [`../telegram-bridge.md`](../telegram-bridge.md#messaging-a-running-chief).
 
-The same waiter **pages the operator** when a worker's classifier
-denials reach `SHIP-STEP` or `PAUSE-RISK`: one Telegram message with the worker
-label, count and class, and nothing else. A paged worker is then **refused** on
-re-dispatch (`headed-arm-worker.sh` exits 14) until someone has looked and run
+The same waiter records a **denial page** when a worker's classifier denials
+reach `SHIP-STEP` or `PAUSE-RISK`. The page carries the worker label, count and
+class, and nothing else. A "Classifier unavailable" denial is the classifier
+failing under load, so it never counts toward a class.
+
+A page still un-acked after 30 minutes, whose worker has made no doc write or
+commit since, wakes you with `WAKE denial-stuck <worker> <class> …`. The
+operator is paged only if it is still parked 30 minutes after that wake. If the
+waiter cannot write the wake record at all, it pages the operator at once instead.
+
+A paged worker is **refused** on re-dispatch (`headed-arm-worker.sh` exits 14)
+until someone has looked and run
 `bash scripts/handover/chief-kit/ack-denial.sh <worker-label-or-doc>`;
-`--ignore-denials` overrides. Detail:
+`--ignore-denials` overrides. The one exception is a page whose denials were
+all "Classifier unavailable": the waiter acks it itself once the worker commits
+after it. It does this only when the denial log it read reaches back 5 minutes or
+more past the page's classing window. Detail:
 [`../internals/enforcement.md`](../internals/enforcement.md#log-classifier-denialsh--classifier-denial-tap).
 
 ## Dispatching workers
@@ -302,6 +316,9 @@ setsid nohup bash scripts/handover/chief-kit/headed-arm-worker.sh --profile work
 bash scripts/handover/chief-kit/launch-confirm.sh --since "$since" <session-name> <log>
 ```
 
+Run the `launch-confirm.sh` call with a Bash tool timeout of at least 250000 ms: its window is 240 s, and the tool's
+default 120 s would end it first.
+
 The launcher writes the signal file itself once the launch passes its checks; a launch that cannot write it is refused with a `LAUNCH-REFUSED` line.
 
 `--fleet` names the chief's own manifest. Without it, a managed worker is
@@ -320,7 +337,8 @@ the real launch passes them too. The launcher opens each attempt with a `LAUNCH-
 and closes an exit-0 attempt with `LAUNCH-OK`. `launch-confirm.sh` reads only
 the attempt that started at or after `--since`, the epoch taken just before
 the launch, so an earlier attempt or session never decides it. It waits up to
-60 s for that attempt to end `LAUNCH-OK` with a claude session named
+240 s by default (`--secs` sets it; the waiter's relaunch of a silent worker passes 60), since a managed launch
+runs two fleet admissions and each can wait its turn for the admission lock, for that attempt to end `LAUNCH-OK` with a claude session named
 `<session-name>` running. It prints `LAUNCH-CONFIRMED <session> pid=<pid>`, or exits 1
 with a `LAUNCH-UNCONFIRMED` line on stderr, in the log and in your inbox. Never
 report a worker as running until it confirms.
@@ -499,7 +517,9 @@ line and no per-ticket reason.
     for 60 seconds at most, and the operator gets a copy of the spec. It sends
     the minerva page (`<spec without .md>.html`) only when the row's SPEC critic
     return seals it with a `CONTENT-SHA256` line and the page on disk still
-    hashes to it; otherwise one text line names the spec path, its hash and why
+    hashes to it; the page goes to the spec-copy group beside its text line, or
+    to his direct chat when no spec-copy group is set, and the line says which.
+    Without a sealed page one text line names the spec path, its hash and why
     no page went. His own signature sends no copy. A failed or hung copy never
     blocks or undoes the signature: the command prints `WARN spec copy not sent`
     with the resend command and exits 0. Run that line to resend.
@@ -587,8 +607,11 @@ helper kind.
 | Ticket audit (still open, fixed or partial) | `ticket-auditor` | `sonnet` | `medium` |
 | Per-page docs review | `page-reviewer` | `sonnet` | `medium` |
 | A specified edit list ending in a machine check | `edit-runner` | `haiku` | `medium` |
-| A verdict-grade judge call | `judge`, `judge-ro` | `opus` | `high` |
+| Other bulk or mechanical Haiku work (a Haiku child never spawns) | `haiku-worker` | `haiku` | `medium` |
+| A verdict-grade judge call (never a spec or plan critic round or a closure check) | `judge`, `judge-ro` | `opus` | `high` |
 | Comment cleanup (`/no-comments`) | `comment-sicko` | `sonnet` | `medium` |
+| A closure round's writer (applies the findings in place) | `closure-writer` | `sonnet` | `medium` |
+| A closure round's critic (spec or plan, both kinds; never a judge, decision 1606) | `closure-critic` | `sonnet` | `high` |
 | The one hard call | `general-purpose` | `fable` | `high` |
 
 Dispatch a helper by its agent name (`subagent_type`) and still pass its
@@ -596,7 +619,7 @@ Dispatch a helper by its agent name (`subagent_type`) and still pass its
 `edit-runner` without `model: haiku` loses the Haiku exemption in
 `guard-implementor-dispatch.sh`. A named agent's row matches the `model:` and `effort:` lines in its
 `.claude/agents/<name>.md` frontmatter (`test-guard-agent-model.sh` checks it).
-Only the hard-call row stays on `general-purpose`. The Fable deny in
+Only the hard-call row of this table stays on `general-purpose`. A spec or plan critic round or a closure check is not a judge call: dispatch it as `general-purpose` on `sonnet` at high (minerva Stage 2 and Stage 4); `guard-agent-model.sh` denies one sent as `judge` or `judge-ro` on any model. The Fable deny in
 `guard-agent-model.sh` reads the dispatch's `model`, so a `model: fable` agent
 definition would skip the `ESCALATION:` check. Pass `model: fable` and the
 `ESCALATION:` line on each such dispatch.
@@ -865,8 +888,10 @@ environment. Unset, every launch is unchanged.
   fails (a `WARN: tab launch` line in its launch log), on macOS, for chief
   arms, and when `HIMMEL_CONSOLE_NAME` is unset.
 - A bypass-granted launch from the bypass launch service (or its hand-started
-  daemon) never becomes or joins the shared workers window: it always opens its
-  own window.
+  daemon) joins an existing shared workers window as a tab, with the granted
+  flags only in that tab's command (`HIMMEL_WORKER_SESSION_TABS=join`). It never
+  creates the shared window: with none open it opens a window of its own, which
+  is never recorded and never adopted by a later launch or chief.
 - The window keeps the first worker's `HIMMEL-` tab title, so the KWin rule
   that places new `HIMMEL-` windows still matches it.
 - Limits: two workers dispatched at the same instant before any window exists
@@ -972,7 +997,11 @@ the paginated files API.
 
 `check-write-hold.sh` denies a worker's write onto a file another live worker or an
 open PR holds. A write onto a free file outside the worker's `Writes` passes: it is
-claimed, recorded, and named on the PR's `outside-writes:` line for review. The
+claimed, recorded, and named on the PR's `outside-writes:` line for review. In a
+repo that carries `scripts/ci/ci-trust-paths.txt`, a free trust path is the
+exception: its first write is denied until a grant. The deny prints your grant
+command for a trust path, and says only the operator grants a settings file or CI
+workflow. The
 register is `holds.py`, under `~/.himmel/state/holds`.
 
 **`HOLD-ASK <path> <key>`** is a worker telling you the deny stopped it: `<key>` wants
@@ -1263,17 +1292,47 @@ line from the outside: exit 7 means the predecessor still has a live subagent;
 retry once it finishes. Every judge subagent persists its verdict with
 `write-verdict.sh` under `verdicts/<qid>/`, trust path or not, and the HANDOFF
 lists the open judge subagents (`next` fills in the children still running), so a
-successor reads a verdict instead of re-running the judge.
+successor reads a verdict instead of re-running the judge. A child that ended
+without a stop record clears when the session's turn ends; end the turn, then
+re-run the wrap. No hook may block SubagentStop: a blocked stop keeps the child
+running after its record says it stopped.
 
-How a live subagent is detected from outside its session: Claude Code writes
-`<projects>/<proj>/<session>/subagents/agent-<id>.meta.json` when it launches a
-child, and appends a `queue-operation` enqueue of the child's
-`<task-notification>` (carrying `<task-id><id></task-id>`) to the parent
-transcript the moment the child stops, whether or not the parent ever reads it.
-A child with a registry entry and no later completion record is running. A
-foreground child completes with its `tool_result` instead. The process tree
-cannot see a subagent (it is not a process), and the `tasks/<id>.output` links
-outlive the child.
+How a live subagent is detected from outside its session: the hook
+`scripts/hooks/record-subagent-state.sh` writes the session's own record,
+`~/.himmel/state/subagent-state/<session-id>.jsonl`, from Claude Code's
+documented hook events.
+
+- A child opens on SubagentStart and on the Agent tool's launch.
+- It closes on SubagentStop and on the Agent tool's return or failure.
+- Each turn's Stop closes that process's calls. It closes everything of that
+  process once its background tasks hold nothing agent-like.
+- A process that is gone has its children closed by the next such sweep.
+
+`live-subagents.sh` reads that record and never the transcript, and prints
+`live-subagents-source=record`.
+
+While a task that is not a shell or monitor stays listed, the hold lasts until
+that task ends, and the refusal names its type.
+
+A session whose record does not start at its own startup, or whose checkout no
+longer wires the hook, falls back to the transcript reader. That covers a
+session started before the hooks were wired, a session outside a himmel
+checkout, and one whose worktree moved to a branch without the hook. The reader
+answers only on the Claude Code versions it was probed on and otherwise says
+unknown, and unknown refuses the wrap. Such a session on a newer Claude Code is
+closed by hand by the operator, once `/tasks` in it shows nothing running.
+
+A record line that cannot be read makes the answer unknown. Move the record
+aside, and the session is read as having none.
+
+A failed or late launch line leaves a marker named for the session, in
+`/run/user/<uid>/himmel-subagent-poison/` and in
+`/tmp/himmel-subagent-poison-<uid>/`. While it exists the answer is unknown.
+Remove it from both once `/tasks` in the session shows nothing running. A record
+also stops counting when the session's checkout edits the recorder script under
+it, or stops wiring it.
+
+The process tree cannot see a subagent: it is not a process.
 
 The HANDOFF is the successor's only required read. Written properly, the succession
 does not need the predecessor's transcript at all.
@@ -1630,6 +1689,97 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
 - **Act only on the stem ticket's PR.** A path A thread may open a PR only for the ticket
   key in its doc stem. Merge or review only a PR whose title carries that key; any other
   PR a T3 thread opens is not yours to act on.
+
+### A T3 coordinator runs as fresh short sessions
+
+A coordinator is a T3 thread that routes events and status for a chief (a sub-chief). It keeps its state in a
+file and runs as short fresh sessions. A long thread woken on a timer resends its whole context on every wake
+and compacts in place. The tool forms are in
+[`t3-tool-call-rules.md`](../internals/t3-tool-call-rules.md#coordinator-schedules-and-wakes).
+
+- **One address, one state file, one writer.** A coordinator has one current T3 address and one short Markdown
+  state file in the state bucket. The file holds owners and routing, ticket and child handles, pending actions
+  with their action keys, the consumed event ids, the last completed sweep and the current **owner
+  generation**. Only the coordinator thread writes it. The one exception is the chief, which assigns the
+  generation between owners.
+- **Every turn reads, acts once, checkpoints and ends.** A turn reads the file before it acts. A missing or
+  unreadable file, or a brief whose generation is retired, stale or missing, sends the supervising chief a
+  blocker and ends before acting or writing. A brief whose event id is already among the consumed ids ends
+  without acting: it is a duplicate delivery. Otherwise the turn does one bounded unit: one event and at most
+  four lookups, with one latest item per lookup and at most 3,000 characters per item. A scheduled run's one
+  activity sweep takes one of those four slots. Use metadata projections; larger or unbounded reads go to the
+  work's owner. The checkpoint replaces the file atomically:
+  write a temp file in the same directory, then rename it over the state file.
+- **Pending actions.** Before an external action, checkpoint a pending action key derived from the event and
+  the target. Record the resulting handle once the action is confirmed. Where a T3 operation takes a
+  `clientRequestId`, derive it from that key; T3 deduplicates only within one caller scope, and a fresh
+  session can change the scope. Before retrying an uncertain outcome, reconcile it against the identifiable
+  target. An outcome that cannot be resolved keeps its key and goes to the chief as a blocker.
+- **Wakes are fresh.** A schedule uses `freshSession: true`; the thread-tools guard refuses a bound interval
+  without it (rule `non-fresh-bound-interval`). Prefer an event wherever one exists. Peers and the owners of
+  delegated workers relay a terminal result or status change with `t3_thread_send`, `mode: "queue"` and
+  `freshContext: true`. The brief starts with a stable event id, then gives the absolute state-file path and
+  the current generation. Operator and recovery requests reach the coordinator the same way, through you.
+  The full-context `scripts/t3/t3-send.sh` wake above is for the other chief roles.
+- **The chief owns delegation.** The coordinator creates no T3 delegate or PR watch and carries no background
+  work across turns. You own any durable T3 delegation and its automatic completion notice. You relay the
+  result to the coordinator as a queued fresh send, with the child task id as the event id. Automatic parent
+  notifications then land on your address, never the coordinator's.
+- **Hand off by context, never compact.** At a work boundary the handoff trigger is 100,000 resident input
+  tokens, or the lane's documented pre-compaction threshold if that is lower. Read it with
+  `bash scripts/context-fill.sh --warn-at <threshold>`. At the trigger, checkpoint, verify the checkpoint, and
+  queue a fresh continuation on the same address carrying the state-file path, the generation and the pending
+  handle; then end. A T3 Claude session with no HUD snapshot gets exit 4 and no fresh count: finish at most
+  one bounded unit and end. Queue a continuation then only if the unit made progress or has a specific next
+  action. After one continuation without progress on a handle, stop and report the blocker. If the
+  continuation cannot be queued, send the chief a blocker with the pending handle and checkpoint path through
+  the usual chief route, then end.
+- **Cutover to a new address.** Pause the legacy schedule in T3 and stop routing to the old address. The
+  current parent collects outstanding child returns or hands their delivery to an authorized owner. Queue one
+  retirement turn on the old address with the current generation: in that turn the old writer checkpoints its
+  work and marks its generation retired. Confirm the turn completed and the marker is written, then publish
+  the new generation and address to the authorized senders and the schedule owner. A late turn on the old
+  address carries the old generation, which was fixed at enqueue, and exits before acting. Reconcile the old
+  address's T3 activity and its routed child results against the consumed ids. Replay only the missing ids at
+  the new address. The first fresh run there reads the state back and confirms it owns the write.
+- **Replay by id.** The checkpointed consumed-id list is the acknowledgement; queue acceptance alone is not.
+  On a coordinator blocker, an ordinary relay or an explicit recovery request, compare the accepted inbound
+  events in the coordinator's T3 activity with the consumed ids. Match each brief's event id to its delivery
+  run id and status, including direct peer sends and runs that ended successfully without a consumed id. A
+  missing id with no queued or running delivery is replayed once, with the same event id and the current
+  generation. A second terminal delivery that is still unconsumed is a blocker. The coordinator may drop
+  consumed ids only after you have reconciled them and no retry or cutover delivery is pending.
+
+#### Event-only coordinator recovery
+
+A coordinator with a fresh schedule finds a lost event itself. Each scheduled run makes one bounded sweep of its
+own inbound activity and sends you the missing event ids (the sweep is in
+[`t3-tool-call-rules.md`](../internals/t3-tool-call-rules.md#coordinator-schedules-and-wakes)). A coordinator
+with no fresh schedule (event-only) has no automatic recovery during a quiet period: an inbound event whose
+wake ends before its checkpoint stays unconsumed until the next relay or your explicit recovery request runs
+the replay comparison above.
+
+#### A finished top-level T3 thread does not wake its launcher
+
+A worker that a chief or coordinator opens with a top-level T3 launch can end its turn without waking the
+launcher. T3's completion wake goes to the parent of a real `delegate_task` child. A top-level launch is not a
+child, so its turn end wakes no one, and the result waits until someone looks. Baseline on T3 server 0.1.13, 2026-11-28, in a
+disposable project with no schedule or peers:
+
+| Row | Setup | Seen | Result |
+|---|---|---|---|
+| `test-launch-turn-end-wake` | An idle launcher opens a top-level worker that answers one marker line and ends without sending | 0 launcher runs in the 120 s after the worker's turn end | RED |
+| `test-delegate-completion-control` | A chief-role parent runs `delegate_task` with a child that answers one marker line | 1 parent run, quoting the child's line, within 120 s | pass |
+
+- **Until T3 ships the wake, keep the fallback.** Every brief and relay to a top-level worker ends with "report
+  to the launching thread with `t3_thread_send`, never end silently". The coordinator checks each live worker
+  thread on every wake, and its capped `freshSession: true` sweep stays on. A threadless tracking row, such as
+  a pending adoption row, counts for neither the empty-work test nor the thread checks.
+- **T3 owns the fix.** The requirement goes to T3 in
+  [discussion #15148](https://github.com/pingdotgg/t3code/discussions/15148): an enrolled launcher gets a
+  queued, fresh wake carrying the run's final line on every turn boundary, with replay and a blocker when it is
+  not acknowledged. Adopting it on a supported pin, and retiring the fallback for proven routes, waits on that
+  pin and its live proof; recording this baseline removes no fallback.
 
 ## See also
 

@@ -343,5 +343,5 @@ path and exits 2 if at least one path denies, 0 if all allow.
 **Delivery note.** The Claude-lane half of this fence ships via the
 himmel-ops plugin `hooks.json` (`scripts/hooks/block-lesson-enforcement-writes.sh`),
 the same delivery path as `block-docker-privesc`/`block-merged-pr-commit`:
-it is live only after `/himmel-update` (marketplace
+it is live only after `/himmel-ops:himmel-update` (marketplace
 re-sync) + a fresh session, not immediately on merge.

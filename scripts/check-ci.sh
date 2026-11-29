@@ -103,7 +103,9 @@
 #       within --grace / gh error on the probe or the watch / thread-state
 #       query failed or returned a malformed page / PR head moved during the run
 #       / the review-body-findings reader could not evaluate (infra failure
-#       or an anti-drift canary — both fail closed here, see coderabbit-body-findings.sh)
+#       or an anti-drift canary — both fail closed here, see coderabbit-body-findings.sh;
+#       a drifted body at a PRIOR head passes only on the chief's signed
+#       cr-disposition.sh drift record at this exact head)
 #       (CodeRabbit's own commit status never lands here: unreadable, paged,
 #       absent and every other non-success state are advisory)
 #   3 — checks green but the review state blocks the merge: unresolved review
@@ -130,7 +132,8 @@
 #       reported too (a status carries no app id to verify); the
 #       refusal names that "status-only producer" cause. A
 #       required check that is FAILED exits 1, as any red does. Each of these prints one MERGE-BLOCKED
-#       line naming the rule and sends ONE operator DM per (repo, PR, head)
+#       line naming the rule and sends ONE operator DM per (repo, PR, head),
+#       except a worker's own pre-GO red
 #       (scripts/lib/merge-block-alert.sh); a delivery failure never changes the
 #       exit code. Sits ABOVE 3 in severity: 3 is "fix the review state and
 #       re-run", 5 is "a rule GitHub enforces blocks this until it changes".
@@ -594,7 +597,7 @@ CR_ARMED=0
 CR_STATE=$(cr_app_state "$PWD")
 [ "$CR_STATE" = armed ] && CR_ARMED=1
 
-# The ONE merge-block alert: a MERGE-BLOCKED line + one operator DM.
+# The ONE merge-block alert: a MERGE-BLOCKED line + one operator DM, except a worker's own pre-GO red (merge-block-alert.sh).
 # shellcheck source=scripts/lib/merge-block-alert.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "$0")" && pwd)/lib/merge-block-alert.sh"
@@ -760,7 +763,7 @@ _fail_count() {
 # either, so neither is waited on past --grace. `gh pr checks --watch` knows
 # nothing about the required set, which is why a required check that never
 # registers used to read as green (or wait out --max-wait twice).
-_alert() { merge_watch_alert "${owner:-?}/${repo:-?}" "${num:-?}" "${head0:-}" "$@"; }
+_alert() { local f=(); [ "${1:-}" = --red ] && { f=(--red); shift; }; merge_watch_alert ${f[@]+"${f[@]}"} "${owner:-?}/${repo:-?}" "${num:-?}" "${head0:-}" "$@"; }
 
 # The pure classifier (_required_normalize, _has_producer_ids, _required_status,
 # _join_by_status) is shared with the Jira status derive.
@@ -814,13 +817,18 @@ _required_rows() {
     pr_rows "$DECIDE_TTL"
 }
 
+# _ci_ran_jobs <reqs> <rows> — rc 0 when a required check's row passed; a red with none is billing-shaped, sent without --red.
+_ci_ran_jobs() {
+    awk -F'\t' 'NR == FNR { if ($1 != "") req[$1] = 1; next } $1 == "pass" && ($2 in req) { f = 1 } END { exit !f }' \
+        <(printf '%s\n' "$1") <(printf '%s\n' "$2")
+}
+
 # _producer_rows — "<bucket>\t<name>\t<app id>\t<started_at>\t<id>" for every
 # check run on the head. `gh pr checks --json` exposes no app id, so a
 # producer-pinned requirement is read from the check-runs API instead.
 # --paginate: a busy head has more than one page of runs, and an
 # unread page would read as "missing". `id` lets the caller judge only the
-# LATEST run of a name: this REST list returns EVERY run ever
-# created for the sha, including ones a re-run or a close/reopen superseded.
+# LATEST run of a name (what this list returns: above `_required_status` in scripts/lib/required-checks.sh).
 # started_at is carried for diagnostics only — ordering uses `id` alone (see
 # `_required_status`).
 _producer_rows() {
@@ -966,7 +974,9 @@ required_gate() {
         if [ -n "$failed" ]; then
             echo "check-ci: checks FAILED — required check(s) failed: $failed" >&2
             _job_log_hint
-            _alert "required check(s) FAILED: $failed — the base branch requires them, so this PR cannot merge until they pass (no merge was tried)"
+            local red=()
+            _ci_ran_jobs "$reqs" "$rows" && red=(--red)
+            _alert ${red[@]+"${red[@]}"} "required check(s) FAILED: $failed — the base branch requires them, so this PR cannot merge until they pass (no merge was tried)"
             _threads_at_exit 1
             exit 1
         fi
@@ -1030,7 +1040,10 @@ _red_alert() {
     rows=$(_required_rows) || return 0
     if _has_producer_ids "$reqs"; then prows=$(_producer_rows) || return 0; fi
     failed=$(_join_by_status fail "$(_required_status "$reqs" "$rows" "$prows")")
-    [ -z "$failed" ] || _alert "required check(s) FAILED: $failed — the base branch requires them, so this PR cannot merge until they pass (no merge was tried)"
+    [ -n "$failed" ] || return 0
+    local red=()
+    _ci_ran_jobs "$reqs" "$rows" && red=(--red)
+    _alert ${red[@]+"${red[@]}"} "required check(s) FAILED: $failed — the base branch requires them, so this PR cannot merge until they pass (no merge was tried)"
 }
 
 red_exit() {
@@ -1930,6 +1943,15 @@ _cr_outside_gate() {
             echo "check-ci: ${ctx}could not read the outside-diff findings of CodeRabbit's review body on head $gate_head of PR #$num (query/parse failure) — cannot evaluate the gate; re-run" >&2
             exit 2 ;;
         2)
+            if [ "$gate_head" != "$head0" ] && _cr_drift_body "$gate_head"; then
+                if _cr_drift_ruled "$gate_head"; then
+                    echo "check-ci: NOTE — CodeRabbit's review body $_cdr_body on prior head $gate_head of PR #$num shows format drift; the chief's disposition at head $head0 covers its outside-diff findings: $_cdr_out" >&2
+                    return 0
+                fi
+                echo "check-ci: ${ctx}CodeRabbit's review body $_cdr_body on head $gate_head of PR #$num lists outside-diff findings the parser cannot fully read (format drift) — cannot evaluate the gate; check the PR body manually. The chief may record a disposition of each finding at this head ($_cdr_out):
+      scripts/handover/chief-kit/cr-disposition.sh drift $num $head0 $gate_head --body $_cdr_body --source chief --finding <fixed@<sha>|disproved|follow-up:<KEY>> [--finding ...]" >&2
+                exit 2
+            fi
             echo "check-ci: ${ctx}CodeRabbit's review body on head $gate_head of PR #$num lists outside-diff findings the parser cannot fully read (format drift) — cannot evaluate the gate; check the PR body manually" >&2
             exit 2 ;;
         *)
@@ -1977,6 +1999,66 @@ _cr_outside_gate() {
         exit 3
     fi
     body_outside_note=" (outside-diff dispositioned=$n_ok (crit=$c imp=$i sug=$s))"
+}
+
+_cr_drift_body() {
+    local json uid
+    _cdr_body=""
+    uid=$(cr_signal_bot_id)
+    json=$(_cbf_reviews_json "$owner" "$repo" "$num") || return 1
+    _cdr_body=$(printf '%s' "$json" | jq -r --argjson uid "$uid" --arg head "$1" "$_CBF_JQ_DEFS$_CBF_JQ_SELECT | \$chosen" 2>/dev/null) || return 1
+    [ -n "$_cdr_body" ] || return 1
+    _cdr_body=$(printf '%s' "$_cdr_body" | _cbf_sha256_12) || { _cdr_body=""; return 1; }
+    [ "${#_cdr_body}" -eq 12 ]
+}
+
+_cr_drift_ruled() {
+    local common ledger branch row disp src attest mac want fid="cr-drift-$_cdr_body"
+    _cdr_out=""
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { _cdr_out="no git dir, so no CR ledger"; return 1; }
+    ledger="$common/cr-critic-scores.jsonl"
+    [ -f "$ledger" ] || { _cdr_out="no CR ledger at $ledger"; return 1; }
+    branch=$(pr_view --json headRefName -q .headRefName 2>/dev/null) || { _cdr_out="cannot read PR #$num's head branch"; return 1; }
+    [ -n "$branch" ] || { _cdr_out="cannot read PR #$num's head branch"; return 1; }
+    row=$(LEDGER="$ledger" BRANCH="$branch" PR="$num" SHA="$head0" PH="$1" ID="$fid" AMEND_AUTH="$_CR_LEDGER_AMEND_AUTH" node -e '
+const fs=require("fs"),e=process.env;
+const rows=[];
+for(const l of fs.readFileSync(e.LEDGER,"utf8").split("\n")){ try{rows.push(JSON.parse(l))}catch{} }
+let d=null;
+for(const a of require(e.AMEND_AUTH).filterRows(rows)){
+  if(!a||a.kind!=="amend"||!a.set||typeof a.set!=="object"||typeof a.set.disposition!=="string") continue;
+  if(a.branch===e.BRANCH&&a.target_head===e.PH&&a.finding_id===e.ID&&a.pr===Number(e.PR)&&a.head===e.SHA) d=a;
+}
+if(d) console.log([d.set.disposition,d.source,(d.attest||[]).join(","),d.mac].map(x=>String(x||"-").replace(/[\t\n]/g," ")).join("\t"));
+' 2>/dev/null) || { _cdr_out="cannot read the CR ledger at $ledger"; return 1; }
+    [ -n "$row" ] || { _cdr_out="no chief drift record for PR #$num at head $head0 for the body $_cdr_body at $1"; return 1; }
+    IFS=$'\t' read -r disp src attest mac <<<"$row"
+    [ "$attest" != "-" ] || attest=""
+    case "$src" in console:*) ;; *) _cdr_out="the drift record at head $head0 is not the chief's (source '$src')"; return 1 ;; esac
+    case "$disp" in drift:?*) ;; *) _cdr_out="the drift record at head $head0 is not a drift disposition"; return 1 ;; esac
+    want=$(. "$(cd "$(dirname "$0")" && pwd)/lib/go-gate.sh" && go_msg_mac himmel-disposition-v1 "$num|$head0|$branch|$fid|$1|$disp|$src|$attest") || want=""
+    if [ -z "$want" ] || [ "$want" != "$mac" ]; then
+        _cdr_out="the chief drift record at head $head0 carries no valid mac"; return 1
+    fi
+    local f fix ph anc
+    while IFS= read -r f; do
+        case "$f" in fixed@*) ;; *) continue ;; esac
+        fix=${f#fixed@}
+        case "$fix" in ''|*[!0-9a-f]*) _cdr_out="the chief drift record names a bad fixed sha '$f'"; return 1 ;; esac
+        fix=$(git rev-parse --verify --quiet "$fix^{commit}") || { _cdr_out="fixed sha in '$f' does not resolve here"; return 1; }
+        anc=1
+        [ "$fix" = "$1" ] && anc=0
+        if [ "$anc" -ne 0 ] && ph=$(git rev-parse --verify --quiet "$1^{commit}"); then
+            git merge-base --is-ancestor "$fix" "$ph" 2>/dev/null; anc=$?
+        fi
+        case "$anc" in
+            0) _cdr_out="fixed sha in '$f' is not after the drifted head $1"; return 1 ;;
+            1) ;;
+            *) _cdr_out="cannot tell whether the fixed sha in '$f' is after $1 (git merge-base exit $anc)"; return 1 ;;
+        esac
+        git merge-base --is-ancestor "$fix" "$head0" 2>/dev/null || { _cdr_out="fixed sha in '$f' is not on head $head0"; return 1; }
+    done <<<"$(printf '%s\n' "${disp#drift:}" | tr ',' '\n')"
+    _cdr_out="${disp#drift:} ($src)"
 }
 
 # _cbg_note — appended to the success line when non-blocking body findings

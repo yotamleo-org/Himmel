@@ -66,7 +66,7 @@ export USER_SLUG=tuser
 export HIMMEL_VERDICT_MODEL=test-model HIMMEL_VERDICT_EFFORT=high
 export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "$HIMMEL_CEILINGS_LEDGER" in "$tmp"/*) ;; *) echo "FAIL: the ceilings ledger escapes the temp dir"; exit 1 ;; esac
-unset HIMMEL_BUCKET_DIR
+unset HIMMEL_BUCKET_DIR HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_JUDGE_QID
 # the writer signs with the GO key under $HOME/.config/himmel; a
 # scratch HOME with a fixed key keeps the run off the operator's real one.
 KEYHOME="$tmp/home"
@@ -268,8 +268,8 @@ check "7: the real NO-GO is what the parser reads" "$rc" 2
 # --- 8. a chief worker is refused -----------------------------------------
 rc=0; env HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$root" USER_SLUG=tuser bash "$SCRIPT" q8 GO "$SHA_A" --evidence-file "$ev" --pr 501 >/dev/null 2>&1 || rc=$?
 check "8: a chief worker is refused rc 3" "$rc" 3
-rc=0; env -u HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HANDOVER_DIR="$root" USER_SLUG=tuser bash "$SCRIPT" q8 GO "$SHA_A" --evidence-file "$ev" --pr 501 >/dev/null 2>&1 || rc=$?
-check "8: a judge session (worker + judge marker) may write" "$rc" 0
+rc=0; env -u HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=q8 HANDOVER_DIR="$root" USER_SLUG=tuser bash "$SCRIPT" q8 GO "$SHA_A" --evidence-file "$ev" --pr 501 >/dev/null 2>&1 || rc=$?
+check "8: a judge session (worker + judge marker, bound to its qid) may write" "$rc" 0
 rc=0; env -u HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY=1 HANDOVER_DIR="$root" USER_SLUG=tuser bash "$SCRIPT" q11 NO-GO "$SHA_A" --evidence-file "$ev" --pr 501 >/dev/null 2>&1 || rc=$?
 check "8: a chief relay is refused rc 3" "$rc" 3
 check "8: nothing written for the relay" "$([ -e "$scope_dir/q11" ] && echo yes || echo no)" no
@@ -1172,6 +1172,253 @@ rc=0; wv q31 GO "$J26" --evidence-file "$evd/j26.md" >/dev/null 2>&1 || rc=$?
 check "31: setup, the judged GO is written" "$rc" 0
 rc=0; out=$(cd "$nowhere31" && HIMMEL_REPO="$fx" wv q31 GO "$N26" --evidence-file "$evd/noop26.md" --delta-noop "$J26" 2>&1) || rc=$?
 check "31: --delta-noop from a non-repo cwd classifies in HIMMEL_REPO rc 0" "$rc" 0
+
+mk32="refusing - HIMMEL_CONSOLE_JUDGE_NOVERDICT is set (a judge desk writes no verdict); nothing written"
+wvm() {
+    env -u HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=jq1 \
+        HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 HANDOVER_DIR="$root" USER_SLUG=tuser CLAUDE_CODE_SESSION_ID=sess-4689 \
+        bash "$SCRIPT" "$@"
+}
+gone32() { [ -e "$scope_dir/$1" ] && echo written || echo none; }
+rc=0; out=$(wvm q32a GO "$SHA_A" --evidence-file "$ev" --pr 501 2>&1) || rc=$?
+check "32 row 1: a GO under the marker is refused rc 3" "$rc" 3
+contains "32 row 1: ...with the marker's text" "$out" "$mk32"
+check "32 row 1: ...and no verdicts/q32a/ exists" "$(gone32 q32a)" none
+printf '## Verdict\n\nnot a verdict\n' > "$evd/bad32.md"
+rc=0; out=$(wvm q32b GO "$SHA_A" --evidence-file "$evd/bad32.md" --pr 501 2>&1) || rc=$?
+check "32 row 2: a malformed evidence file under the marker is rc 3, not 2" "$rc" 3
+contains "32 row 2: ...with the marker's text" "$out" "$mk32"
+rc=0; out=$(wvm q32b GO "$SHA_A" --no-such-flag 2>&1) || rc=$?
+check "32 row 2: an unknown flag under the marker is rc 3, not 2" "$rc" 3
+contains "32 row 2: ...with the marker's text" "$out" "$mk32"
+check "32 row 2: ...and no verdicts/q32b/ exists" "$(gone32 q32b)" none
+refused32() {
+    rc=0; out=$(wvm q32c "$@" 2>&1) || rc=$?
+    check "32 row 3: refused rc 3 ($*)" "$rc" 3
+    contains "32 row 3: ...with the marker's text ($*)" "$out" "$mk32"
+}
+refused32 NO-GO "$SHA_A" --evidence-file "$ev" --pr 501
+refused32 GO "$SHA_A" --evidence-file "$ev" --pr 501 --delta-noop "$SHA_B"
+refused32 NO-GO "$SHA_A" --evidence-file "$ev" --pr 501 --bind-reviewed "$SHA_B"
+refused32 GO "$SHA_A" --bind --pr 501
+check "32 row 3: ...and no verdicts/q32c/ exists" "$(gone32 q32c)" none
+printf '#!/usr/bin/env bash\nbash %q q32d GO %s --evidence-file %q --pr 501\n' "$SCRIPT" "$SHA_A" "$ev" > "$tmp/gen32.sh"
+rc=0; out=$(env -u HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=jq1 \
+    HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 HANDOVER_DIR="$root" USER_SLUG=tuser bash "$tmp/gen32.sh" 2>&1) || rc=$?
+check "32 row 4: the writer run from a generated script under the marker is refused rc 3" "$rc" 3
+contains "32 row 4: ...with the marker's text" "$out" "$mk32"
+check "32 row 4: ...and no verdicts/q32d/ exists" "$(gone32 q32d)" none
+kit32="$tmp/kit32"
+mkdir -p "$kit32/scripts/handover/chief-kit" "$kit32/scripts/cr" || { echo "FAIL: 32 setup" >&2; exit 1; }
+cp "$HERE/write-verdict.sh" "$kit32/scripts/handover/chief-kit/"
+printf 'echo reached > %q\nexit 2\n' "$tmp/ah32.reached" > "$kit32/scripts/cr/anchor-handoff.sh"
+rc=0; out=$(env -u HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=jq1 \
+    HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 bash "$kit32/scripts/handover/chief-kit/write-verdict.sh" q32e GO "$SHA_A" 2>&1) || rc=$?
+check "32 row 5: a handoff stub that would exit 2 is never reached under the marker (rc 3)" "$rc" 3
+check "32 row 5: ...the stub did not run" "$([ -e "$tmp/ah32.reached" ] && echo ran || echo not-run)" not-run
+rc=0; out=$(env -i PATH="$PATH" HOME="$HOME" HANDOVER_DIR="$root" USER_SLUG=tuser HIMMEL_VERDICT_MODEL=m HIMMEL_VERDICT_EFFORT=high \
+    HIMMEL_CEILINGS_LEDGER="$HIMMEL_CEILINGS_LEDGER" bash "$SCRIPT" dsk6139a GO "$SHA_A" --evidence-file "$ev" --pr 501 2>&1) || rc=$?
+check "32 row 7: a dsk qid with no judge variables is refused rc 3" "$rc" 3
+contains "32 row 7: ...with the dsk text" "$out" "refusing - dsk qids are the judge desk's and are never written"
+check "32 row 7: ...and no verdicts/dsk6139a/ exists" "$(gone32 dsk6139a)" none
+mkdir -p "$root/$scope/judge-desk" || { echo "FAIL: 32 registry setup" >&2; exit 1; }
+printf 'sess-desk-32\n' > "$root/$scope/judge-desk/sessions"
+wvs() {
+    env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_JUDGE_QID -u HIMMEL_CONSOLE_RELAY \
+        HANDOVER_DIR="$root" USER_SLUG=tuser "$@"
+}
+rc=0; out=$(wvs CLAUDE_CODE_SESSION_ID=sess-desk-32 bash "$SCRIPT" q32h GO "$SHA_A" --evidence-file "$ev" --pr 501 2>&1) || rc=$?
+check "32 row 8: a listed desk session is refused rc 3" "$rc" 3
+contains "32 row 8: ...with the desk-session text" "$out" "refusing - this is a judge desk session; nothing written"
+check "32 row 8: ...and no verdicts/q32h/ exists" "$(gone32 q32h)" none
+rc=0; out=$(wvs CLAUDE_CODE_SESSION_ID=sess-desk-32 bash "$SCRIPT" q32r GO "$SHA_A" --evidence-file "$ev" --pr 501 --repo other/repo 2>&1) || rc=$?
+check "32 row 8: a listed desk session with --repo other/repo is still refused rc 3" "$rc" 3
+contains "32 row 8: ...with the desk-session text (--repo)" "$out" "refusing - this is a judge desk session; nothing written"
+check "32 row 8: ...nothing in the harness bucket" "$(gone32 q32r)" none
+check "32 row 8: ...nothing in the adopted bucket" "$([ -e "$root/tuser/other--repo/verdicts/q32r" ] && echo written || echo none)" none
+rc=0; out=$(wvs HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 CLAUDE_CODE_SESSION_ID=sess-4689 bash "$SCRIPT" q32n GO "$SHA_A" --evidence-file "$ev" --pr 501 2>&1) || rc=$?
+check "32 row 8: a judge session with no qid binding is refused rc 3" "$rc" 3
+contains "32 row 8: ...with the no-qid text" "$out" "refusing - a judge session with no qid binding writes no verdict; nothing written"
+check "32 row 8: ...and no verdicts/q32n/ exists" "$(gone32 q32n)" none
+rc=0; out=$(wvs HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=q32p CLAUDE_CODE_SESSION_ID=sess-4689 bash "$SCRIPT" q32p GO "$SHA_A" --evidence-file "$ev" --pr 501 2>&1) || rc=$?
+check "32 row 8: an unlisted session with a qid passes to the existing gates (rc 0)" "$rc" 0
+rc=0; out=$(wvs HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=q32k CLAUDE_CODE_SESSION_ID=sess-4689 bash "$SCRIPT" q32k GO "$SHA_A" --evidence-file "$ev" --pr 501 2>&1) || rc=$?
+check "32 row 14: a console judge with no marker writes its verdict rc 0" "$rc" 0
+check "32 row 14: ...the record exists" "$([ -f "$scope_dir/q32k/judge.md" ] && echo yes || echo no)" yes
+rc=0; verdict_rc q32k "$SHA_A" || rc=$?
+check "32 row 14: ...and go_trust_verdict accepts it" "$rc" 0
+rm -rf "$root/$scope/judge-desk"
+mkdir -p "$root/$scope/judge-desk/sessions" || { echo "FAIL: 32 unreadable-registry setup" >&2; exit 1; }
+rc=0; out=$(wvs HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=q32u CLAUDE_CODE_SESSION_ID=sess-4689 bash "$SCRIPT" q32u GO "$SHA_A" --evidence-file "$ev" --pr 501 2>&1) || rc=$?
+check "32 row 8: a registry that cannot be read refuses rc 3" "$rc" 3
+contains "32 row 8: ...naming the unreadable registry" "$out" "judge-desk/sessions cannot be read"
+check "32 row 8: ...and no verdicts/q32u/ exists" "$(gone32 q32u)" none
+rmdir "$root/$scope/judge-desk/sessions" "$root/$scope/judge-desk" || { echo "FAIL: 32 unreadable-registry teardown" >&2; exit 1; }
+reg32="$root/$scope/judge-desk/sessions"
+{ mkdir -p "$root/$scope/judge-desk" "$tmp/grep32" && printf 'sess-desk-32\n' > "$reg32" && [ -f "$reg32" ] && [ -r "$reg32" ]; } \
+    || { echo "FAIL: 32 grep-error setup" >&2; exit 1; }
+# shellcheck disable=SC2016  # the stub's own $@, $a and $reg expand when it runs
+printf '#!/usr/bin/env bash\nreg=%q\nfor a in "$@"; do [ "$a" != "$reg" ] || { : > %q; exit 2; }; done\nexec %q "$@"\n' \
+    "$reg32" "$tmp/grep32.ran" "$(command -v grep)" > "$tmp/grep32/grep" && chmod +x "$tmp/grep32/grep" \
+    || { echo "FAIL: 32 grep stub setup" >&2; exit 1; }
+rc=0; out=$(PATH="$tmp/grep32:$PATH" wvs HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=q32g CLAUDE_CODE_SESSION_ID=sess-4689 bash "$SCRIPT" q32g GO "$SHA_A" --evidence-file "$ev" --pr 501 2>&1) || rc=$?
+check "32 row 8: the registry lookup reached the failing grep" "$([ -e "$tmp/grep32.ran" ] && echo ran || echo not-run)" ran
+check "32 row 8: a registry lookup that errors on a readable file refuses rc 3" "$rc" 3
+contains "32 row 8: ...naming the unreadable registry (lookup error)" "$out" "judge-desk/sessions cannot be read"
+check "32 row 8: ...and no verdicts/q32g/ exists" "$(gone32 q32g)" none
+rm -f "$reg32" "$tmp/grep32/grep" "$tmp/grep32.ran"
+rmdir "$root/$scope/judge-desk" "$tmp/grep32"
+
+lane_dir="$root/lane/$scope/verdicts"
+lane_rc() {
+    (
+        unset HIMMEL_CONSOLE_LEG
+        export HANDOVER_DIR="$root"
+        # shellcheck source=scripts/lib/handover-path.sh
+        # shellcheck disable=SC1091
+        . "$REPO/scripts/lib/handover-path.sh" || exit 9
+        # shellcheck source=scripts/lib/go-gate.sh
+        # shellcheck disable=SC1091
+        . "$REPO/scripts/lib/go-gate.sh" || exit 9
+        r=$(go_resolve_root "$REPO") || exit 8
+        go_trust_verdict "$r/lane" "$1" "$2" "$REPO" 501 >/dev/null
+    )
+}
+rc=0; out=$(wv lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane 2>&1) || rc=$?
+check "33 a lane GO is written rc 0" "$rc" 0
+check "33 ...at <root>/lane/<user>/<bucket>/verdicts/lane-pr501/lane.md" "${out##*$'\n'}" "$lane_dir/lane-pr501/lane.md"
+contains "33 ...with the lane-rubric header line" "$(cat "$lane_dir/lane-pr501/lane.md" 2>/dev/null)" $'\nlane-rubric: R1-R4\n'
+rc=0; lane_rc lane-pr501 "$SHA_A" || rc=$?
+check "33 ...signed, so go_trust_verdict over the lane root accepts it" "$rc" 0
+check "33 ...and nothing is written under the merge-trust verdicts/" "$([ -e "$scope_dir/lane-pr501" ] && echo written || echo none)" none
+rc=0; verdict_rc lane-pr501 "$SHA_A" || rc=$?
+check "33 ...so the merge-trust reader finds no GO for lane-pr501" "$rc" 2
+evl="$evd/evidence-lane-nogo.md"
+printf 'class: other\nclass-reason: lane rubric R2 failed\n\n## Evidence checked\n\n- R2 read\n' > "$evl"
+rc=0; out=$(wv lane-pr501 NO-GO "$SHA_B" --evidence-file "$evl" --lane 2>&1) || rc=$?
+check "33 a lane NO-GO for another head is written rc 0" "$rc" 0
+rc=0; out=$(wv lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane 2>&1) || rc=$?
+check "33 a GO beside a NO-GO for another head is written rc 0" "$rc" 0
+check "33 ...to lane-<head>.md, so the veto stays" "${out##*$'\n'}" "$lane_dir/lane-pr501/lane-$SHA_A.md"
+lane_refused() {
+    local label="$1" want="$2" why="$3" r=0
+    shift 3
+    out=$(wv "$@" 2>&1) || r=$?
+    check "33 refused: $label rc $want" "$r" "$want"
+    contains "33 refused: $label, by its own test" "$out" "$why"
+}
+L33_QID="--lane needs the qid lane-pr<n> with <n> the --pr number"
+L33_FLAG="--lane records the lane verdict of a himmel PR under its own name"
+lane_refused "a --lane qid that is not lane-pr<n>" 2 "$L33_QID" q33 GO "$SHA_A" --evidence-file "$ev" --lane
+lane_refused "a --lane qid whose number is not --pr" 2 "$L33_QID" lane-pr502 GO "$SHA_A" --evidence-file "$ev" --lane
+lane_refused "--lane with --judge" 2 "$L33_FLAG" lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane --judge other
+lane_refused "--lane with --delta-noop" 2 "$L33_FLAG" lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane --delta-noop "$SHA_B"
+lane_refused "--lane with --repo" 2 "$L33_FLAG" lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane --repo acme/widget
+lane_refused "--lane with --bind" 2 "$L33_FLAG" lane-pr501 GO "$SHA_A" --lane --bind
+lane_refused "a lane-pr qid without --lane" 2 "names a lane verdict, written only with --lane" lane-pr501 GO "$SHA_A" --evidence-file "$ev"
+check "33 ...and the qid without --lane wrote nothing under verdicts/" "$([ -e "$scope_dir/lane-pr501" ] && echo written || echo none)" none
+rc=0; out=$(env -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$root" USER_SLUG=tuser \
+    bash "$SCRIPT" lane-pr501 GO "$SHA_B" --evidence-file "$ev" --lane --pr 501 2>&1) || rc=$?
+check "33 refused: a chief worker that is not a judge rc 3" "$rc" 3
+root33="$tmp/root33"; mkdir -p "$root33"; ln -s "$root33" "$root33/lane"
+rc=0; out=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$root33" USER_SLUG=tuser CLAUDE_CODE_SESSION_ID=sess-4689 \
+    bash "$SCRIPT" lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane --pr 501 2>&1) || rc=$?
+check "33 refused: <root>/lane a symlink to the root rc 4" "$rc" 4
+check "33 ...and nothing under <root>/<user>/<bucket>/verdicts/" "$([ -e "$root33/$scope/verdicts" ] && echo written || echo none)" none
+rm -f "$root33/lane"
+mkdir -p "$root/$scope/judge-desk" && printf 'sess-desk-33\n' > "$root/$scope/judge-desk/sessions"
+rc=0; out=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$root" USER_SLUG=tuser CLAUDE_CODE_SESSION_ID=sess-desk-33 \
+    bash "$SCRIPT" lane-pr501 GO "$SHA_B" --evidence-file "$ev" --lane --pr 501 2>&1) || rc=$?
+check "33 refused: a judge desk session with --lane rc 3" "$rc" 3
+contains "33 ...by the desk check" "$out" "this is a judge desk session"
+rm -f "$root/$scope/judge-desk/sessions"; rmdir "$root/$scope/judge-desk"
+
+gg34() { ( . "$REPO/scripts/lib/go-gate.sh" && "$@" ); }
+sha34() { gg34 _go_sha256 < "$1"; }  # read-sink-ok: a verdict record this suite wrote under its own temp root
+cause34() { gg34 go_nogo_cause "$scope" "$1" "$2" < "$scope_dir/$1/$2.md"; }
+hdr34() { gg34 go_header_lines "$1"; }
+SHA64=$(printf 'a%.0s' $(seq 1 64))
+printf 'class: other\nclass-reason: CI was still running at this head\n\n## Evidence checked\n\n- read the checks\n' > "$evd/c-ci.md"
+for c in ci outside-code defect; do
+    rc=0; wv "q34c-$c" NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --cause "$c" >/dev/null 2>"$tmp/34.err" || rc=$?
+    check "34: --cause $c on a class-other NO-GO writes rc 0" "$rc" 0
+    check "34: ...its header carries nogo-cause: $c" "$(hdr34 "$scope_dir/q34c-$c/judge.md" | grep '^nogo-cause:')" "nogo-cause: $c"
+done
+check "34: a writer-made ci NO-GO reads ci through go_nogo_cause" "$(cause34 q34c-ci judge)" ci
+lowered34() {
+    rc=0; wv "$2" NO-GO "$SHA_A" --evidence-file "$3" --cause "$4" >/dev/null 2>"$tmp/34.err" || rc=$?
+    check "34: $1 is written rc 0" "$rc" 0
+    check "34: $1 records nogo-cause: defect" "$(hdr34 "$scope_dir/$2/judge.md" | grep '^nogo-cause:')" "nogo-cause: defect"
+    contains "34: $1 prints the lowering note" "$(cat "$tmp/34.err")" "write-verdict: --cause $4 recorded as defect"
+}
+lowered34 "--cause bogus" q34b "$evd/c-ci.md" bogus
+printf 'class: shell-parsing\n\n## Evidence checked\n\n- read the parser\n' > "$evd/c-shell.md"
+lowered34 "--cause ci with a defect class" q34d "$evd/c-shell.md" ci
+printf 'class: other\nclass-reason: ci\nfinding: scripts/x.sh:3-4\n\n## Evidence checked\n\n- read\n' > "$evd/c-find.md"
+lowered34 "--cause ci with a finding: line" q34f "$evd/c-find.md" ci
+printf 'class: other\r\nclass-reason: ci\r\nfinding: scripts/x.sh:3\r\n' > "$evd/c-findcr.md"
+lowered34 "--cause ci with a CRLF finding: line" q34g "$evd/c-findcr.md" ci
+wv q34m NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --cause defect >/dev/null 2>&1
+lowered34 "a ci re-ruling into the same file as a defect NO-GO (M1)" q34m "$evd/c-ci.md" ci
+check "34: ...the re-ruled record still reads defect" "$(cause34 q34m judge)" defect
+printf 'class: other\nclass-reason: green now\n\nq34k ruled NO-GO on CI alone; every check is green at this head\n' > "$evd/g.md"
+rc=0; wv q34gc GO "$SHA_A" --evidence-file "$evd/g.md" --cause ci >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: --cause on a GO writes rc 0" "$rc" 0
+contains "34: ...with the ignored note" "$(cat "$tmp/34.err")" "write-verdict: --cause ignored on a GO"
+check "34: ...and no nogo-cause: line" "$(grep -c '^nogo-cause:' "$scope_dir/q34gc/judge.md")" 0
+refused34() {
+    local lbl=$1 q=$2 a=$3 e=$4; shift 4
+    rc=0; wv "$q" "$a" "$SHA_A" --evidence-file "$e" "$@" >/dev/null 2>"$tmp/34.err" || rc=$?
+    check "34: $lbl refused rc 2" "$rc" 2
+    check "34: $lbl writes nothing" "$([ -n "$(ls -A "$scope_dir/$q" 2>/dev/null)" ] && echo yes || echo no)" no
+}
+printf 'class: other\nclass-reason: x\nnogo-cause: ci\n' > "$evd/e-cause.md"
+refused34 "evidence carrying nogo-cause:" q34ec NO-GO "$evd/e-cause.md"
+printf 'class: other\nclass-reason: x\nsupersedes: q34k/judge:%s\n\nq34k\n' "$SHA64" > "$evd/e-sup.md"
+refused34 "evidence carrying supersedes:" q34es GO "$evd/e-sup.md"
+
+wv q34k NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --cause ci >/dev/null 2>&1
+KSHA34=$(sha34 "$scope_dir/q34k/judge.md")
+rc=0; out=$(wv q34j GO "$SHA_A" --evidence-file "$evd/g.md" --supersedes "q34k/judge:$KSHA34" 2>"$tmp/34.err") || rc=$?
+check "34: --supersedes naming K's ci NO-GO by its sha writes the GO rc 0" "$rc" 0
+check "34: ...the header paragraph keeps pr: first and carries the supersedes: line" "$(hdr34 "$scope_dir/q34j/judge.md" | sed -n '1p;/^supersedes:/p')" "pr: 501"$'\n'"supersedes: q34k/judge:$KSHA34"
+check "34: ...go_supersede_of reads the writer-made record" "$(gg34 go_supersede_of "$scope_dir/q34j" "$SHA_A" "$scope" | sed -n 2p)" "q34k judge $KSHA34"
+rc=0; wv q34nn NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --supersedes "bad entry" >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: a NO-GO with --supersedes is written rc 0, even with an entry no GO check would pass (H1)" "$rc" 0
+contains "34: ...with the ignored note" "$(cat "$tmp/34.err")" "write-verdict: --supersedes ignored on a NO-GO"
+check "34: ...and no supersedes: line" "$(grep -c '^supersedes:' "$scope_dir/q34nn/judge.md")" 0
+rc=0; wv q34ne0 NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --supersedes "" >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: a NO-GO with an empty --supersedes is still written rc 0" "$rc" 0
+check "34: ...with no supersedes: line" "$(grep -c '^supersedes:' "$scope_dir/q34ne0/judge.md")" 0
+WV_NOPR="--branch feat34" refused34 "--supersedes with no --pr" q34p GO "$evd/g.md" --supersedes "q34k/judge:$KSHA34"
+refused34 "--supersedes with --delta-noop" q34dn GO "$evd/g.md" --supersedes "q34k/judge:$KSHA34" --delta-noop "$SHA_B"
+rc=0; wv q34bd GO "$SHA_A" --bind --supersedes "q34k/judge:$KSHA34" >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: --supersedes with --bind refused rc 2" "$rc" 2
+contains "34: ...naming --supersedes" "$(cat "$tmp/34.err")" "--supersedes"
+printf 'class: other\nclass-reason: green\n\nq34own and q34k\n' > "$evd/g-own.md"
+refused34 "--supersedes naming the record's own qid" q34own GO "$evd/g-own.md" --supersedes "q34own/judge:$KSHA34"
+refused34 "--supersedes naming a go-pr- qid" q34gp GO "$evd/g.md" --supersedes "go-pr-501/judge:$KSHA34"
+refused34 "a malformed entry (no sha)" q34mf GO "$evd/g.md" --supersedes "q34k/judge"
+refused34 "an empty --supersedes" q34em GO "$evd/g.md" --supersedes ""
+refused34 "an empty --supersedes beside a valid pin" q34em2 GO "$evd/g.md" --supersedes "q34k/judge:$KSHA34" --supersedes ""
+refused34 "a malformed entry (a colon for the slash)" q34mc GO "$evd/g.md" --supersedes "q34k:judge:$KSHA34"
+refused34 "a file that is not a NO-GO of K" q34nf GO "$evd/g.md" --supersedes "q34k/other:$KSHA34"
+wv q34h NO-GO "$SHA_B" --evidence-file "$evd/c-ci.md" --cause ci >/dev/null 2>&1
+printf 'class: other\nclass-reason: green\n\nq34h is at another head\n' > "$evd/g-h.md"
+refused34 "a NO-GO for another head" q34oh GO "$evd/g-h.md" --supersedes "q34h/judge:$(sha34 "$scope_dir/q34h/judge.md")"
+refused34 "a sha that does not match (K changed after the brief)" q34sm GO "$evd/g.md" --supersedes "q34k/judge:$SHA64"
+wv q34s NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --cause ci --judge a >/dev/null 2>&1
+wv q34s NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --cause ci --judge b >/dev/null 2>&1
+printf 'class: other\nclass-reason: green\n\nq34s ruled on CI alone\n' > "$evd/g-s.md"
+refused34 "a second NO-GO of K at this head left unnamed (A7)" q34us GO "$evd/g-s.md" --supersedes "q34s/a:$(sha34 "$scope_dir/q34s/a.md")"
+rc=0; wv q34bs GO "$SHA_A" --evidence-file "$evd/g-s.md" --supersedes "q34s/a:$(sha34 "$scope_dir/q34s/a.md")" --supersedes "q34s/b:$(sha34 "$scope_dir/q34s/b.md")" >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: naming both of K's NO-GOs at the head writes rc 0" "$rc" 0
+printf 'class: other\nclass-reason: green\n\nq34m and q34n\n' > "$evd/g-mn.md"
+refused34 "a named record with nogo-cause: defect" q34rd GO "$evd/g-mn.md" --supersedes "q34m/judge:$(sha34 "$scope_dir/q34m/judge.md")"
+wv q34n NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" >/dev/null 2>&1
+refused34 "a named record with no cause line" q34rn GO "$evd/g-mn.md" --supersedes "q34n/judge:$(sha34 "$scope_dir/q34n/judge.md")"
+printf 'class: other\nclass-reason: green\n\nthe earlier judge q34kx ruled on CI alone\n' > "$evd/g-nok.md"
+refused34 "evidence that does not name K as a whole word" q34ne GO "$evd/g-nok.md" --supersedes "q34k/judge:$KSHA34"
 
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"

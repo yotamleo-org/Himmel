@@ -18,15 +18,22 @@
 #      (a) bad staged frontmatter + a clean unstaged edit on disk -> flagged
 #      (b) clean staged frontmatter + a bad unstaged edit on disk -> not flagged
 #  11. no-description  : a comment-only description (`# TODO`) counts as empty
-#  12. description ok  : real text followed by a trailing `# comment` stays clean
+#  12. description cut : real text followed by a trailing `# comment` is not
+#                        [no-description] but is [desc-truncated]
 #  13. name-mismatch   : a quoted name: with trailing whitespace still matches
 #  14. description ok  : a quoted value holding ` # ` (`" # TODO"`) is not a comment
 #      (b) an empty quoted value plus a trailing comment is still empty
 #  15. tab in path     : a path containing a TAB is linted by its real path
+#  Y1-Y10 description parse check ([desc-truncated], [desc-yaml-error],
+#      [desc-yaml-unchecked]); every row runs with CI unset except Y6.
+#  C1-C6 [ref-no-contents]: a reference file over 100 lines with no contents
+#      heading in its first 30 lines gets the advisory; allowlisted ones do not.
 #
 # Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
 set -uo pipefail
+
+unset CI SKILL_LINT_PYTHON
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -308,10 +315,7 @@ OUT11="$(bash "$LINT" "$COMMENTDESC" 2>&1)"; EC11=$?
 if [ "$EC11" -eq 1 ]; then pass "exit 1 on comment-only description"; else fail "expected exit 1, got $EC11" "$OUT11"; fi
 assert_contains "[no-description] tag present for comment-only value" "no-description" "$OUT11"
 
-# ---------------------------------------------------------------------------
-# Case 12: real description text plus a trailing comment stays clean
-# ---------------------------------------------------------------------------
-printf '\nCase 12: description with real text and a trailing comment stays clean\n'
+printf '\nCase 12: description with real text and a trailing comment is not empty, but is cut\n'
 
 mkdir -p "$TMP_ROOT/trailing-comment-skill"
 TRAILDESC="$TMP_ROOT/trailing-comment-skill/SKILL.md"
@@ -325,7 +329,9 @@ description: real text # note
 EOF
 
 OUT12="$(bash "$LINT" "$TRAILDESC" 2>&1)"; EC12=$?
-if [ "$EC12" -eq 0 ]; then pass "description with real text plus a trailing comment stays clean"; else fail "expected exit 0, got $EC12" "$OUT12"; fi
+if [ "$EC12" -eq 1 ]; then pass "description with real text plus a trailing comment exits 1 (cut by the parse check)"; else fail "expected exit 1, got $EC12" "$OUT12"; fi
+assert_not_contains "a trailing comment is not [no-description]" "no-description" "$OUT12"
+assert_contains "a trailing comment is [desc-truncated]" "[desc-truncated]" "$OUT12"
 
 # ---------------------------------------------------------------------------
 # Case 13: a quoted name: with trailing whitespace still matches the parent dir
@@ -554,6 +560,473 @@ assert_contains "--changed reports the spaced path" "spaced name.md" "$OUT18J"
 (cd "$CH" && git rm -q ".claude/commands/spaced name.md" && git -c user.name=t -c user.email=t@t commit -q -m deleted)
 OUT18K="$(cd "$CH" && SKILL_LINT_WARN_BYTES=100 SKILL_LINT_FAIL_BYTES=200 bash "$LINT" --changed HEAD~1..HEAD 2>&1)"; EC18K=$?
 if [ "$EC18K" -eq 0 ]; then pass "--changed over a deletion exits 0"; else fail "expected exit 0, got $EC18K" "$OUT18K"; fi
+
+printf '\nRows Y1-Y10: [desc-truncated] / [desc-yaml-error]\n'
+
+YD="$TMP_ROOT/yaml"
+mkdir -p "$YD/bus" "$YD/gh-pr-checks" "$YD/plain" "$YD/quoted" "$YD/block" "$YD/hint" "$YD/cmds" "$YD/bad" "$YD/bool" "$YD/empty"
+
+cat > "$YD/bus/SKILL.md" <<'EOF'
+---
+name: bus
+description: Use when you hold or send himmel-bus messages (bus #n from <name>, send/read tools, bus wait) — the protocol in short.
+---
+
+body
+EOF
+cat > "$YD/gh-pr-checks/SKILL.md" <<'EOF'
+---
+name: gh-pr-checks
+description: CI/check status for a specific PR ("is PR N passing", "CI status for #97"). Needs a PR number. Not Jira or local checks.
+---
+
+body
+EOF
+cat > "$YD/cmds/clip-relevance-weekly.md" <<'EOF'
+---
+description: Weekly clip-relevance pass: propose at most five himmel changes from clips and failure records. Files nothing.
+argument-hint: (none)
+---
+
+body
+EOF
+cat > "$YD/plain/SKILL.md" <<'EOF'
+---
+name: plain
+description: Use when you want a plain description with no hash in it at all.
+---
+
+body
+EOF
+cat > "$YD/quoted/SKILL.md" <<'EOF'
+---
+name: quoted
+description: "Use when you hold messages (bus #n from <name>) — quoted, so the hash stays."
+---
+
+body
+EOF
+cat > "$YD/block/SKILL.md" <<'EOF'
+---
+name: block
+description: >
+  First line of a block scalar.
+
+  Second paragraph with a # x inside it.
+---
+
+body
+EOF
+cat > "$YD/hint/SKILL.md" <<'EOF'
+---
+name: hint
+description: Use when you want a good description beside a broken neighbour.
+argument-hint: [--a] [--b]
+---
+
+body
+EOF
+cat > "$YD/bad/SKILL.md" <<'EOF'
+---
+name: bad
+description: a: b
+---
+
+body
+EOF
+cat > "$YD/bool/SKILL.md" <<'EOF'
+---
+name: bool
+description: true
+---
+
+body
+EOF
+cat > "$YD/empty/SKILL.md" <<'EOF'
+---
+name: empty
+description:
+---
+
+body
+EOF
+
+ylint() { env -u CI bash "$LINT" "$@" 2>&1; }
+
+OUTY1="$(ylint "$YD/bus/SKILL.md")"; ECY1=$?
+if [ "$ECY1" -eq 1 ]; then pass "Y1: an unquoted ' #' description exits 1"; else fail "Y1: expected exit 1, got $ECY1" "$OUTY1"; fi
+assert_contains "Y1: [desc-truncated] reports the cut" "[desc-truncated]" "$OUTY1"
+
+OUTY2A="$(ylint "$YD/bus/SKILL.md")"
+OUTY2B="$(ylint "$YD/gh-pr-checks/SKILL.md")"
+OUTY2C="$(ylint "$YD/cmds/clip-relevance-weekly.md")"
+assert_contains "Y2: base himmel-bus bus file is [desc-truncated]" "[desc-truncated]" "$OUTY2A"
+assert_contains "Y2: base gh-pr-checks file is [desc-truncated]" "[desc-truncated]" "$OUTY2B"
+assert_contains "Y2: base clip-relevance-weekly command is [desc-yaml-error]" "[desc-yaml-error]" "$OUTY2C"
+
+OUTY3="$(ylint "$YD/plain/SKILL.md")"; ECY3=$?
+if [ "$ECY3" -eq 0 ]; then pass "Y3 control: a description with no # passes"; else fail "Y3 control: expected exit 0, got $ECY3" "$OUTY3"; fi
+
+OUTY4A="$(ylint "$YD/quoted/SKILL.md")"; ECY4A=$?
+if [ "$ECY4A" -eq 0 ]; then pass "Y4 control: a quoted description holding ' #' passes"; else fail "Y4 control: expected exit 0, got $ECY4A" "$OUTY4A"; fi
+OUTY4B="$(ylint "$YD/block/SKILL.md")"; ECY4B=$?
+if [ "$ECY4B" -eq 0 ]; then pass "Y4 control: a block scalar holding ' # x' over a blank line passes"; else fail "Y4 control: expected exit 0, got $ECY4B" "$OUTY4B"; fi
+
+OUTY5A="$(ylint "$YD/bad/SKILL.md")"; ECY5A=$?
+if [ "$ECY5A" -eq 1 ]; then pass "Y5: 'description: a: b' exits 1"; else fail "Y5: expected exit 1, got $ECY5A" "$OUTY5A"; fi
+assert_contains "Y5: 'a: b' is [desc-yaml-error]" "[desc-yaml-error]" "$OUTY5A"
+OUTY5B="$(ylint "$YD/bool/SKILL.md")"
+assert_contains "Y5: 'description: true' is [desc-yaml-error] not text" "[desc-yaml-error]" "$OUTY5B"
+assert_contains "Y5: 'description: true' says it is not text" "not text" "$OUTY5B"
+OUTY5C="$(ylint "$YD/empty/SKILL.md")"
+assert_contains "Y5: an empty 'description:' is [desc-yaml-error]" "[desc-yaml-error]" "$OUTY5C"
+
+cat > "$YD/stub-noyaml.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "stub: No module named yaml" >&2
+exit 3
+EOF
+cat > "$YD/stub-crash.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "stub: Traceback boom" >&2
+exit 1
+EOF
+chmod +x "$YD/stub-noyaml.sh" "$YD/stub-crash.sh"
+
+OUTY6A="$(env CI=true SKILL_LINT_PYTHON="$YD/stub-noyaml.sh" bash "$LINT" "$YD/plain/SKILL.md" 2>&1)"; ECY6A=$?
+if [ "$ECY6A" -eq 2 ]; then pass "Y6: no PyYAML under CI=true exits 2"; else fail "Y6: expected exit 2, got $ECY6A" "$OUTY6A"; fi
+assert_contains "Y6: no PyYAML prints [desc-yaml-unchecked]" "[desc-yaml-unchecked]" "$OUTY6A"
+OUTY6B="$(env -u CI SKILL_LINT_PYTHON="$YD/stub-noyaml.sh" bash "$LINT" "$YD/plain/SKILL.md" 2>&1)"; ECY6B=$?
+if [ "$ECY6B" -eq 0 ]; then pass "Y6: no PyYAML with CI unset keeps the status (0)"; else fail "Y6: expected exit 0, got $ECY6B" "$OUTY6B"; fi
+assert_contains "Y6: no PyYAML with CI unset still prints [desc-yaml-unchecked]" "[desc-yaml-unchecked]" "$OUTY6B"
+OUTY6C="$(env -u CI SKILL_LINT_PYTHON="$YD/stub-crash.sh" bash "$LINT" "$YD/plain/SKILL.md" 2>&1)"; ECY6C=$?
+if [ "$ECY6C" -eq 2 ]; then pass "Y6: a helper that exits 1 makes the run exit 2"; else fail "Y6: expected exit 2, got $ECY6C" "$OUTY6C"; fi
+assert_contains "Y6: the helper's stderr is printed" "Traceback boom" "$OUTY6C"
+
+OUTY7="$(ylint "$YD/hint/SKILL.md")"; ECY7=$?
+if [ "$ECY7" -eq 0 ]; then pass "Y7 control: a broken argument-hint beside a good description passes"; else fail "Y7 control: expected exit 0, got $ECY7" "$OUTY7"; fi
+
+OUTY8="$(ylint "$YD/plain/SKILL.md" "$YD/bus/SKILL.md" "$YD/bad/SKILL.md")"; ECY8=$?
+if [ "$ECY8" -eq 1 ]; then pass "Y8: several files, the second and third are checked (exit 1)"; else fail "Y8: expected exit 1, got $ECY8" "$OUTY8"; fi
+assert_contains "Y8: the second file's block names its own path" "$YD/bus/SKILL.md:" "$OUTY8"
+assert_contains "Y8: the third file's block names its own path" "$YD/bad/SKILL.md:" "$OUTY8"
+assert_not_contains "Y8: the clean first file gets no block" "$YD/plain/SKILL.md:" "$OUTY8"
+assert_contains "Y8: two files with findings count as 2 issues" "2 issue(s)" "$OUTY8"
+
+mkdir -p "$YD/cline" "$YD/blanks"
+cat > "$YD/cline/SKILL.md" <<'EOF'
+---
+name: cline
+description: Use when you want a description followed by a comment line.
+  #97 starts a comment line, so YAML drops the rest of the description
+---
+
+body
+EOF
+printf -- '---\nname: blanks\ndescription: aa\n\n\n\n\n\n\n  cc #x\n---\n\nbody\n' > "$YD/blanks/SKILL.md"
+
+OUTY9="$(ylint "$YD/cline/SKILL.md")"; ECY9=$?
+if [ "$ECY9" -eq 1 ]; then pass "Y9: an indented comment line after a plain description is a cut"; else fail "Y9: expected exit 1, got $ECY9" "$OUTY9"; fi
+assert_contains "Y9: the cut is [desc-truncated]" "[desc-truncated]" "$OUTY9"
+OUTY10="$(ylint "$YD/blanks/SKILL.md")"; ECY10=$?
+if [ "$ECY10" -eq 1 ]; then pass "Y10: blank lines in a plain scalar do not hide a trailing ' #' cut"; else fail "Y10: expected exit 1, got $ECY10" "$OUTY10"; fi
+assert_contains "Y10: the cut is [desc-truncated]" "[desc-truncated]" "$OUTY10"
+
+printf '\nRows S1-S5: [frontmatter-yaml-error] (whole command header parses as YAML)\n'
+
+cat > "$YD/cmds/s1-unquoted-hint.md" <<'EOF'
+---
+description: A command whose header a strict YAML reader rejects whole.
+argument-hint: [--dry-run] [--base <branch>]
+---
+
+body
+EOF
+cat > "$YD/cmds/s2-quoted-hint.md" <<'EOF'
+---
+description: The same command with the hint quoted.
+argument-hint: "[--dry-run] [--base <branch>]"
+---
+
+body
+EOF
+cat > "$YD/cmds/s4-both-bad.md" <<'EOF'
+---
+description: a: b
+argument-hint: [--a] [--b]
+---
+
+body
+EOF
+
+OUTS1="$(ylint "$YD/cmds/s1-unquoted-hint.md")"; ECS1=$?
+if [ "$ECS1" -eq 1 ]; then pass "S1: an unquoted multi-bracket argument-hint exits 1"; else fail "S1: expected exit 1, got $ECS1" "$OUTS1"; fi
+assert_contains "S1: the finding is [frontmatter-yaml-error]" "[frontmatter-yaml-error]" "$OUTS1"
+
+OUTS2="$(ylint "$YD/cmds/s2-quoted-hint.md")"; ECS2=$?
+if [ "$ECS2" -eq 0 ]; then pass "S2 control: the quoted argument-hint exits 0"; else fail "S2 control: expected exit 0, got $ECS2" "$OUTS2"; fi
+
+OUTS3="$(ylint "$YD/hint/SKILL.md")"
+assert_not_contains "S3 control: a SKILL.md with the same broken hint is not flagged" "[frontmatter-yaml-error]" "$OUTS3"
+
+OUTS4="$(ylint "$YD/cmds/s4-both-bad.md")"
+assert_contains "S4: a bad description still reports [desc-yaml-error]" "[desc-yaml-error]" "$OUTS4"
+assert_not_contains "S4: the same break is not reported twice" "[frontmatter-yaml-error]" "$OUTS4"
+
+printf -- '---\ndescription: An unterminated header.\n\nbody never closes the header\n' > "$YD/cmds/s6-unterminated.md"
+printf -- '---\nnull\n---\n\nbody\n' > "$YD/cmds/s7-null.md"
+printf -- '---\n---\n\nbody\n' > "$YD/cmds/s8-empty.md"
+
+OUTS6="$(ylint "$YD/cmds/s6-unterminated.md")"; ECS6=$?
+if [ "$ECS6" -eq 1 ]; then pass "S6: a command header with no closing --- exits 1"; else fail "S6: expected exit 1, got $ECS6" "$OUTS6"; fi
+assert_contains "S6: the finding is [frontmatter-yaml-error]" "[frontmatter-yaml-error]" "$OUTS6"
+
+OUTS7="$(ylint "$YD/cmds/s7-null.md")"; ECS7=$?
+if [ "$ECS7" -eq 1 ]; then pass "S7: a header that parses to null exits 1"; else fail "S7: expected exit 1, got $ECS7" "$OUTS7"; fi
+assert_contains "S7: the finding is [frontmatter-yaml-error]" "[frontmatter-yaml-error]" "$OUTS7"
+
+OUTS8="$(ylint "$YD/cmds/s8-empty.md")"; ECS8=$?
+if [ "$ECS8" -eq 0 ]; then pass "S8 control: an empty header exits 0"; else fail "S8 control: expected exit 0, got $ECS8" "$OUTS8"; fi
+
+S5_PY="$TMP_ROOT/s5-strict-parse.py"
+cat > "$S5_PY" <<'EOF'
+import glob, sys, yaml
+
+root = sys.argv[1]
+bad = []
+for pat in (".claude/commands/*.md", "marketplace/plugins/*/commands/*.md"):
+    for path in sorted(glob.glob(root + "/" + pat)):
+        lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+        if not lines or lines[0].rstrip() != "---":
+            continue
+        end = next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), None)
+        if end is None:
+            continue
+        try:
+            yaml.safe_load("\n".join(lines[1:end]) + "\n")
+        except yaml.YAMLError:
+            bad.append(path[len(root) + 1:])
+print(" ".join(bad))
+sys.exit(1 if bad else 0)
+EOF
+OUTS5="$(python3 -I "$S5_PY" "$REPO_ROOT" 2>&1)"; ECS5=$?
+if [ "$ECS5" -eq 0 ]; then pass "S5: every real command header parses as strict YAML"; else fail "S5: command headers a strict YAML reader rejects:" "$OUTS5"; fi
+
+printf '\nRows R1-R3: [redirect-only]\n'
+
+RD="$TMP_ROOT/redirect/commands"
+mkdir -p "$RD"
+cat > "$RD/r1-wrap.md" <<'EOF'
+---
+description: Use foo:bar.
+---
+
+Some text.
+EOF
+cat > "$RD/r2-twin.md" <<'EOF'
+---
+description: A command that only dispatches to its own skill.
+---
+
+Skill { skill: "p:r2-twin" }
+EOF
+cat > "$RD/r2-invoke.md" <<'EOF'
+---
+description: A command that only invokes its own skill.
+---
+
+Invoke the `p:r2-invoke` skill and follow its runbook for: $ARGUMENTS
+EOF
+cat > "$RD/r3-step.md" <<'EOF'
+---
+description: Update the harness, then the vault, in one run.
+---
+
+1. Run `bash scripts/himmel-update.sh`.
+2. Then upgrade the vault:
+
+```
+Skill { skill: "obsidian-triage:luna-upgrade", args: "$ARGUMENTS" }
+```
+
+3. Report both results.
+EOF
+
+OUTR1="$(ylint "$RD/r1-wrap.md")"; ECR1=$?
+if [ "$ECR1" -eq 1 ]; then pass "R1: a pointer-only description exits 1"; else fail "R1: expected exit 1, got $ECR1" "$OUTR1"; fi
+assert_contains "R1: [redirect-only] names the target" "[redirect-only] r1-wrap only points at foo:bar" "$OUTR1"
+OUTR2="$(ylint "$RD/r2-twin.md")"; ECR2=$?
+if [ "$ECR2" -eq 1 ]; then pass "R2: a same-name Skill dispatch exits 1"; else fail "R2: expected exit 1, got $ECR2" "$OUTR2"; fi
+assert_contains "R2: [redirect-only] names the same-name skill" "[redirect-only] r2-twin only points at p:r2-twin" "$OUTR2"
+OUTR2B="$(ylint "$RD/r2-invoke.md")"
+assert_contains "R2: an 'Invoke the' same-name skill is [redirect-only]" "[redirect-only] r2-invoke only points at p:r2-invoke" "$OUTR2B"
+OUTR3="$(ylint "$RD/r3-step.md")"; ECR3=$?
+if [ "$ECR3" -eq 0 ]; then pass "R3 control: a command invoking a different skill among real steps passes"; else fail "R3 control: expected exit 0, got $ECR3" "$OUTR3"; fi
+
+printf '\nRows M1-M4: manual-only commands\n'
+
+M_MANUAL=".claude/commands/afk-shift.md .claude/commands/clean.md .claude/commands/clip-relevance-weekly.md .claude/commands/context-hop.md .claude/commands/cr-learnings-refresh.md .claude/commands/cr-tune.md .claude/commands/end-session-wiki-setup.md .claude/commands/graph-publish.md .claude/commands/graph-refresh.md .claude/commands/handover-arm-resume.md .claude/commands/handover-commit.md .claude/commands/handover-pr-merge.md .claude/commands/handover-pr-open.md .claude/commands/handover-resume.md .claude/commands/luna-backfill.md .claude/commands/morning-report.md .claude/commands/pipeline-cadence.md .claude/commands/plugin-eval.md .claude/commands/profile.md .claude/commands/stop.md .claude/commands/upstream-file.md marketplace/plugins/handover/commands/handover-setup.md marketplace/plugins/himmel-ops/commands/cloud-route.md marketplace/plugins/himmel-ops/commands/fanout.md marketplace/plugins/himmel-ops/commands/himmel-report.md marketplace/plugins/himmel-ops/commands/himmel-update-all.md marketplace/plugins/himmel-ops/commands/himmel-update.md marketplace/plugins/obsidian-triage/commands/deepen-subject.md marketplace/plugins/obsidian-triage/commands/migrate-clip-lifecycle.md marketplace/plugins/obsidian-triage/commands/synthesize-stubs.md"
+M_MODEL=".claude/commands/backlog-reconcile.md .claude/commands/check-ci.md .claude/commands/chief.md .claude/commands/claude-md-audit.md .claude/commands/clean_garden.md .claude/commands/cr-scores.md .claude/commands/drift-fix.md .claude/commands/fork-resync.md .claude/commands/handover-flush.md .claude/commands/handover-link.md .claude/commands/handover-resume-armed.md .claude/commands/lanes.md .claude/commands/pr-check.md .claude/commands/prose-audit.md .claude/commands/quiet-run.md .claude/commands/retitle.md .claude/commands/shell-lint.md .claude/commands/skill-find.md .claude/commands/worktree.md marketplace/plugins/himmel-ops/commands/chief.md marketplace/plugins/himmel-ops/commands/himmel-doctor.md marketplace/plugins/obsidian-triage/commands/archive-clips.md marketplace/plugins/obsidian-triage/commands/harvest-clips.md marketplace/plugins/obsidian-triage/commands/ig-media-enrich.md marketplace/plugins/obsidian-triage/commands/read-link.md marketplace/plugins/obsidian-triage/commands/synthesize-clips.md marketplace/plugins/obsidian-triage/commands/triage-clips.md marketplace/plugins/obsidian-triage/commands/watch-youtube.md marketplace/plugins/obsidian-triage/commands/x-media-enrich.md marketplace/plugins/claude-hud/commands/configure.md marketplace/plugins/claude-hud/commands/setup.md"
+
+m_manual() {
+    awk 'NR==1 && /^---[[:space:]]*$/ { f=1; next }
+         f && /^---[[:space:]]*$/ { exit }
+         f && /^disable-model-invocation:[[:space:]]*["'"'"']?true["'"'"']?[[:space:]]*$/ { hit=1; exit }
+         END { exit !hit }' "$1"
+}
+
+M1_BAD=""
+for _m in $M_MANUAL; do
+    m_manual "$REPO_ROOT/$_m" || M1_BAD="$M1_BAD $_m"
+done
+if [ -z "$M1_BAD" ]; then pass "M1: every manual-class command carries disable-model-invocation: true"; else fail "M1: manual-class commands without the field:" "$M1_BAD"; fi
+
+M2_BAD=""
+for _m in $M_MODEL; do
+    [ -f "$REPO_ROOT/$_m" ] || { M2_BAD="$M2_BAD $_m(missing)"; continue; }
+    m_manual "$REPO_ROOT/$_m" && M2_BAD="$M2_BAD $_m"
+done
+if [ -z "$M2_BAD" ]; then pass "M2 control: no model-class or vendored command carries the field"; else fail "M2 control: model-class commands with the field:" "$M2_BAD"; fi
+
+if m_manual "$REPO_ROOT/.claude/commands/pr-check.md"; then fail "M3 control: pr-check.md carries the field (the initiative prcheck step runs it)"; else pass "M3 control: pr-check.md stays model-invocable"; fi
+
+M4_MEMBERS=""
+for _f in "$REPO_ROOT"/.claude/commands/*.md "$REPO_ROOT"/marketplace/plugins/*/commands/*.md; do
+    [ -f "$_f" ] || continue
+    m_manual "$_f" && M4_MEMBERS="$M4_MEMBERS $(basename "$_f" .md)"
+done
+
+m4_scan() {
+    awk -v members="$M4_MEMBERS" -v ls="$2" -v fname="$1" '
+        BEGIN { n = split(members, M, " ") }
+        function tokhit(w,   rest, i, c) {
+            sub(/^[^a-z0-9_.\/-]+/, "", w)
+            if (substr(w, 1, 1) != "/") return 0
+            rest = substr(w, 2)
+            if (rest ~ /^(himmel-ops|handover|obsidian-triage):/) sub(/^[^:]*:/, "", rest)
+            for (i = 1; i <= n; i++) {
+                if (substr(rest, 1, length(M[i])) != M[i]) continue
+                c = substr(rest, length(M[i]) + 1, 1)
+                if (c == "" || c !~ /[a-z0-9_-]/) return 1
+            }
+            return 0
+        }
+        function within6(s,   A, m, j, c) {
+            sub(/^[[:space:]]+/, "", s)
+            m = split(s, A, /[[:space:]]+/)
+            c = 0
+            for (j = 1; j <= m && c < 6; j++) {
+                if (A[j] == "") continue
+                c++
+                if (tokhit(A[j])) return 1
+            }
+            return 0
+        }
+        {
+            line = tolower($0)
+            sub(/^[[:space:]]+/, "", line)
+            hit = 0
+            nf = split(line, F, /[[:space:]]+/)
+            if (ls == 1 && tokhit(F[1])) hit = 1
+            tail = ""
+            for (k = nf; k >= 1 && !hit; k--) {
+                w = F[k]; sub(/^[^a-z0-9]+/, "", w)
+                if (w ~ /^[0-9]+[.)]$/ && within6(tail)) hit = 1
+                tail = F[k] " " tail
+            }
+            rest = line; pre = ""
+            while (!hit && match(rest, /run/)) {
+                b = (RSTART == 1) ? pre : substr(rest, RSTART - 1, 1)
+                a = substr(rest, RSTART + 3, 1)
+                if ((b == "" || b !~ /[a-z0-9_-]/) && (a == "" || a !~ /[a-z0-9_]/) && within6(substr(rest, RSTART + 3))) hit = 1
+                pre = "n"
+                rest = substr(rest, RSTART + 3)
+            }
+            if (hit) print fname ":" NR ": " $0
+        }' "$1"
+}
+
+M4_ALL="scripts/luna/pipeline-cadence.sh scripts/upstreams/drift-fix-cadence.sh scripts/hooks/auto-arm-on-cap.sh scripts/hooks/auto-arm-on-subagent-cap.sh scripts/hooks/stop-chief-idle-guard.sh scripts/hooks/block-merged-pr-commit.sh scripts/hooks/inject-worktree-nudge.sh scripts/guardrails/guard-gh.sh .claude/commands/afk-shift.md docs/handover/afk-mode.md docs/handover/chief-template.md docs/handover/running-a-chief.md"
+M4_LINESTART=" docs/handover/chief-template.md docs/handover/running-a-chief.md scripts/hooks/auto-arm-on-cap.sh scripts/hooks/auto-arm-on-subagent-cap.sh scripts/hooks/stop-chief-idle-guard.sh scripts/hooks/block-merged-pr-commit.sh scripts/hooks/inject-worktree-nudge.sh scripts/guardrails/guard-gh.sh "
+
+M4_HITS=""
+M4_MISSING=""
+for _m in $M4_ALL; do
+    _ls=0
+    case "$M4_LINESTART" in *" $_m "*) _ls=1 ;; esac
+    { [ -f "$REPO_ROOT/$_m" ] && [ -r "$REPO_ROOT/$_m" ]; } || { M4_MISSING="$M4_MISSING $_m"; continue; }
+    _m4out="$(m4_scan "$REPO_ROOT/$_m" "$_ls")" || { M4_MISSING="$M4_MISSING $_m(scan-failed)"; continue; }
+    M4_HITS="$M4_HITS$_m4out"
+done
+if [ -n "$M4_MISSING" ]; then fail "M4 control: a listed file is missing or unreadable:" "$M4_MISSING"; fi
+if [ -n "$M4_HITS" ]; then fail "M4 control: a run step names a manual-only command:" "$M4_HITS"
+elif [ -z "$M4_MISSING" ]; then pass "M4 control: no run step in the unattended and chief files names one of the $(printf '%s' "$M4_MEMBERS" | wc -w | tr -d ' ') manual-only commands"; fi
+
+M4F="$TMP_ROOT/m4"
+mkdir -p "$M4F"
+# shellcheck disable=SC2016
+printf '%s\n' \
+    '3. **Impl:** Stop-check: before EACH dispatch, run `bash scripts/afk/stop-marker.sh check` (silent; rc=0 = stop marker present, rc=1 = clear). Operator-triggered via `/stop` (soft).' \
+    '   - `Edit filter` — re-run `/stop` with different flags.' \
+    'Recovery reads /stop-marker state; run `/handover-resume-armed`.' > "$M4F/green.md"
+# shellcheck disable=SC2016
+printf '%s\n' 'Then run `/stop --hard` now.' 'PROMPT="Run /stop to completion."' > "$M4F/run.md"
+# shellcheck disable=SC2016
+printf '%s\n' '2. Ask the operator for `/himmel-ops:stop`.' '  echo "4. Context if you need it: /stop surfaces it"' > "$M4F/list.md"
+# shellcheck disable=SC2016
+printf '%s\n' '  `/stop` halts the shift.' > "$M4F/start.md"
+_m4_saved="$M4_MEMBERS"
+M4_MEMBERS="stop handover-resume"
+OUTM4G="$(m4_scan "$M4F/green.md" 1)"
+if [ -z "$OUTM4G" ]; then pass "M4: /stop far after run (afk-mode.md:147 shape), re-run and /handover-resume-armed are not hits"; else fail "M4: unexpected hit" "$OUTM4G"; fi
+OUTM4R="$(m4_scan "$M4F/run.md" 0)"
+assert_contains "M4: run within six words is a hit" "run.md:1" "$OUTM4R"
+assert_contains "M4: a quoted prompt opening with Run is a hit (drift-fix-cadence.sh shape)" "run.md:2" "$OUTM4R"
+OUTM4L="$(m4_scan "$M4F/list.md" 0)"
+assert_contains "M4: a list number then a prefixed token is a hit" "list.md:1" "$OUTM4L"
+assert_contains "M4: a list number inside an echo string is a hit (auto-arm-on-cap.sh:534 shape)" "list.md:2" "$OUTM4L"
+OUTM4S0="$(m4_scan "$M4F/start.md" 0)"
+OUTM4S1="$(m4_scan "$M4F/start.md" 1)"
+if [ -z "$OUTM4S0" ]; then pass "M4: the line-start form is off outside its files"; else fail "M4: line-start hit outside its files" "$OUTM4S0"; fi
+assert_contains "M4: the line-start form is a hit in its files" "start.md:1" "$OUTM4S1"
+M4_MEMBERS="$_m4_saved"
+
+printf '\nRows C1-C6: [ref-no-contents]\n'
+
+ref_fixture() {
+    mkdir -p "$(dirname "$1")"
+    { printf '# Long reference\n\n'; [ -n "${3:-}" ] && printf '%s' "$3"; seq 1 "$2" | sed 's/^/line /'; } > "$1"
+}
+RF="$TMP_ROOT/refs/.claude/skills/demo/references"
+ref_fixture "$RF/long.md" 118
+ref_fixture "$RF/listed.md" 114 $'## Contents\n\n- Part one\n- Part two\n'
+ref_fixture "$RF/short.md" 98
+ref_fixture "$RF/late.md" 118
+printf '## Contents\n' >> "$RF/late.md"
+
+OUTC1="$(bash "$LINT" "$RF/long.md" 2>&1)"; ECC1=$?
+assert_contains "C1: a 120-line reference with no contents list gets the advisory" "[ref-no-contents]" "$OUTC1"
+if [ "$ECC1" -eq 0 ]; then pass "C1: the advisory leaves the exit status 0"; else fail "C1: expected exit 0, got $ECC1" "$OUTC1"; fi
+OUTC2="$(bash "$LINT" "$RF/listed.md" 2>&1)"; ECC2=$?
+assert_not_contains "C2: a 120-line reference with a contents list is silent" "[ref-no-contents]" "$OUTC2"
+if [ "$ECC2" -eq 0 ]; then pass "C2: exits 0"; else fail "C2: expected exit 0, got $ECC2" "$OUTC2"; fi
+OUTC3="$(bash "$LINT" "$RF/short.md" 2>&1)"
+assert_not_contains "C3: a 100-line reference needs no contents list" "[ref-no-contents]" "$OUTC3"
+OUTC4="$(bash "$LINT" "$RF/late.md" 2>&1)"
+assert_contains "C4: a contents heading after line 30 does not count" "[ref-no-contents]" "$OUTC4"
+
+RR="$TMP_ROOT/refrepo"
+mkdir -p "$RR/.claude/skills/demo"
+printf -- '---\nname: demo\ndescription: a demo skill\n---\n' > "$RR/.claude/skills/demo/SKILL.md"
+ref_fixture "$RR/.claude/skills/demo/upstream.md" 118
+printf '# reasons\n.claude/skills/demo/upstream.md\tvendored verbatim\n' > "$RR/allow.txt"
+(cd "$RR" && git init -q)
+OUTC5A="$(cd "$RR" && SKILL_LINT_SIZE_ALLOWLIST="$RR/none.txt" bash "$LINT" 2>&1)"
+assert_contains "C5: the full-tree scan finds a long reference file" "upstream.md:" "$OUTC5A"
+OUTC5B="$(cd "$RR" && SKILL_LINT_SIZE_ALLOWLIST="$RR/allow.txt" bash "$LINT" 2>&1)"
+assert_not_contains "C5: an allowlisted vendored reference is silent" "[ref-no-contents]" "$OUTC5B"
+
+assert_not_contains "C6: the real tree prints no [ref-no-contents]" "[ref-no-contents]" "$OUT9"
 
 # ---------------------------------------------------------------------------
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

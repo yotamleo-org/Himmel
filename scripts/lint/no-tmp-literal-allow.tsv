@@ -1,0 +1,19 @@
+# Rows: file-regex <TAB> line-regex (empty = every line of the file) <TAB> reason. `#` starts a comment line.
+^scripts/lib/test-run-guard$		the guard that refuses a test writing to those paths names them
+^scripts/lib/himmel-tmp\.sh$		the helper that keeps scratch off those paths names them
+^scripts/tmp-reap\.sh$		the reaper that clears old scratch from those paths names them
+^scripts/test-tmp-reap\.sh$		the reaper's test builds fixtures under those paths
+^scripts/ci/tmp-sweep\.sh$		the RAM check names the paths it measures
+^scripts/ci/test-tmp-sweep\.sh$		the RAM check's test builds fixtures under those paths
+^scripts/lint/check-no-tmp-literal\.sh$		this lint names the paths it refuses
+^scripts/lint/test-check-no-tmp-literal\.sh$		this lint's test adds fixture lines that name them
+^scripts/lint/no-tmp-literal-allow\.tsv$		this list holds the patterns that name them
+^scripts/ci/run-shell-tests\.sh$	failing it rather than running it in /tmp	the refusal message names the path it will not use
+^scripts/ci/test-run-shell-tests-parallel\.sh$	[Pp]2[12]	the rows that prove no lane root sits under /tmp
+^scripts/lib/subagent-caps\.sh$	CLAUDE_CODE_TMPDIR=/tmp	claude's own scratch folder, until its move lands
+^scripts/lib/test-subagent-caps\.sh$	CLAUDE_CODE_TMPDIR=/tmp|scratch in /tmp	the rows that check claude's own scratch folder, until its move lands
+^scripts/lib/test-subagent-caps\.sh$	for r in // |/dev/shm|stat -f -c %T /tmp|himmel-caps-probe|on the tmpfs /tmp	the rows that prove a RAM-backed temp root is refused
+^scripts/quiet-run\.sh$	refusing rather than using /tmp	the refusal message names the path it will not use
+^scripts/test-quiet-run\.sh$	qr-leak	the row that proves a run does not leak a /tmp fallback to its suite
+^scripts/test-real-state-guard\.sh$	G1[45] |H5 |for c in "/run/user/	the rows that prove a /tmp or /dev/shm target is treated as real
+^scripts/test-real-state-guard\.sh$	g14_home=	proves a RAM home is refused; needs a real tmpfs dir

@@ -1845,7 +1845,7 @@ wait_record "$d36f" || true
 if cmp -s "$d36f/record.unset" "$d36f/record" && [ -s "$d36f/record" ]; then echo "ok - 36f LINES unset vs '': terminal argv byte-identical"
 else echo "FAIL - 36f LINES unset vs '': terminal argv differs"; fails=$((fails+1)); fi
 not_contains "36f LINES '': no empty argv element" "$(grep -Fx "''" "$d36f/record" 2>/dev/null || true)" "''"
-check "36f LINES '': argv element count includes launch-context scrub" "$(wc -l < "$d36f/record" | tr -d ' ')" "45"
+check "36f LINES '': argv element count includes launch-context scrub and the subagent caps" "$(wc -l < "$d36f/record" | tr -d ' ')" "47"
 
 # 36e: the spaced value reaches the terminal argv as ONE element.
 d36e="$tmp/c36e"; mk_lines_stub "$d36e" "HIMMEL-lines36e"
@@ -1941,6 +1941,14 @@ check "36k a launch from inside a worker drops all four API-lane names" "$(run36
 check "36k control: a chief launch (no HIMMEL_CONSOLE_LEG) is unchanged" "$(run36k -u HIMMEL_CONSOLE_LEG "${LANE36K[@]}" | tr '\n' ' ')" "HIMMEL_API_ACCOUNT=A HIMMEL_API_LANE=on WORKER_SESSION_API_ACCOUNT=A WORKER_SESSION_API_LANE=on "
 check "36k control: a launcher-env line still carries the lane from a worker-side wrapper" \
   "$(run36k HIMMEL_CONSOLE_LEG=1 HEADED_ARM_LAUNCHER_ENV_LINES=HIMMEL_API_LANE=on)" "HIMMEL_API_LANE=on"
+
+bypass36m() {
+  printf '{}\n' > "$d36k/settings.json"
+  run36k "$@" >/dev/null
+  jq -r '.env.HIMMEL_HOOK_INTEGRITY_BYPASS_OK' "$d36k/settings.json" 2>/dev/null || echo MISSING
+}
+check "36m a launch from a maintainer session does not hand the bypass on" "$(bypass36m HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 HIMMEL_MAINTAINER_ACTION=hook-edit)" ""
+check "36m control: the operator's bypass shell (no maintainer marker) hands it on" "$(bypass36m -u HIMMEL_MAINTAINER_ACTION HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1)" "1"
 
 # --- 37. RED control: a mutant that always takes the RECORDER=1 branch
 # must fail case 36's "no script(1) wrapper" assertion for the DEFAULT

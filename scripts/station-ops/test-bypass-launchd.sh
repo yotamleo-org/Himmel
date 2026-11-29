@@ -192,6 +192,35 @@ assert_eq "the operator's no code launches nothing" "no-launch r.req.no" \
 assert_absent "no GRANT line without a go code" "GRANT" "$(cat "$Q/daemon.log")"
 stop
 
+echo "== the go-grants reply group takes the operator's go =="
+GG=-5194193080
+setup go-grants
+mkdir -p "$D/himmel"
+printf '{"telegram": {"chats": {"go-grants": {"id": %s, "state": "reply"}}}}\n' "$GG" > "$D/himmel/config.json"
+printf '{"allowFrom": ["%s"], "groups": {"%s": {"mode": "reply", "allowFrom": ["%s"]}}}\n' "$OPERATOR" "$GG" "$OPERATOR" > "$D/access.json"
+start HIMMEL_CONFIG_DIR="$D/himmel"
+CODE=$(ask_code r)
+reply 1087968824 "$GG" "go $CODE"
+printf '{"from": %s, "chat_id": %s, "sender_chat": %s, "text": "go %s", "forwarded": false}\n' "$OPERATOR" "$GG" "$GG" "$CODE" >> "$D/bridge/inbound.jsonl"
+reply "$OPERATOR" "$GG" "go $CODE" true
+sleep 1
+assert_eq "an anonymous admin's, a sent-as-chat or a forwarded go in go-grants launches nothing" "no-launch r.req.pending" \
+    "$([ -e "$D/launch.env" ] && echo launched || echo no-launch) $(cd "$Q" && ls r.req.*)"
+reply "$OPERATOR" "$GG" "go $CODE"
+wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+assert_contains "the operator's typed go CODE in go-grants launches" "LAUNCHED HIMMEL-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
+stop
+setup go-grants-unlisted
+mkdir -p "$D/himmel"
+printf '{"telegram": {"chats": {"go-grants": {"id": %s, "state": "reply"}}}}\n' "$GG" > "$D/himmel/config.json"
+start HIMMEL_CONFIG_DIR="$D/himmel"
+CODE=$(ask_code r)
+reply "$OPERATOR" "$GG" "go $CODE"
+sleep 1
+assert_eq "a go-grants chat not listed in access.json as a reply group launches nothing" "no-launch r.req.pending" \
+    "$([ -e "$D/launch.env" ] && echo launched || echo no-launch) $(cd "$Q" && ls r.req.*)"
+stop
+
 echo "== refusals before any ask =="
 setup refusals
 start
@@ -404,6 +433,7 @@ refusal() {
 }
 refusal "R2 an invented flag" r2 "flag NOT_A_HOOK_GUARD_OK is not in bypass-flags.json" flags=NOT_A_HOOK_GUARD_OK
 refusal "R4 a floor flag" r4 "flag ROGUE_SCHEDULE_OK is floor" flags=ROGUE_SCHEDULE_OK
+refusal "R4 the long-path switch is floor" r4b "flag UNEXPANDED_FILE_PATH_OK is floor" flags=UNEXPANDED_FILE_PATH_OK
 refusal "R5 a decision flag with no decision" r5 "SKIP_SECURITY_REVIEW needs decision=" flags=SKIP_SECURITY_REVIEW
 refusal "R6 a name that is not a switch" r6 "flag BWIMC_ENGINE is not a switch" flags=BWIMC_ENGINE
 refusal "R7 six flags" r7 "more than 5 flags" flags=DESTRUCTIVE_OK,GIT_STASH_OK,AGENTS_MD_OK,BRANCH_NAME_OK,CHIEF_FG_OK,DOC_GUARD_OK
@@ -1278,7 +1308,7 @@ wait_for "$Q/daemon.log" "start pid="
 code=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $code"
 wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
-assert_absent "RED 11169: a recorded worker_tabs=1 never puts the tabs switch in a child that carries granted bypass flags" "HIMMEL_WORKER_SESSION_TABS" "$(cat "$D/launch.fullenv" 2>/dev/null)"
+assert_eq "RED 11164: a recorded worker_tabs=1 reaches a granted child as join-only, never as 1" "HIMMEL_WORKER_SESSION_TABS=join" "$(grep '^HIMMEL_WORKER_SESSION_TABS=' "$D/launch.fullenv" 2>/dev/null)"
 assert_eq "11169: the child still carries its granted flag, exactly 1" "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1" "$(grep -x 'HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1' "$D/launch.fullenv" 2>/dev/null)"
 assert_absent "11164: and the pin's own name never joins the child" "worker_tabs=" "$(cat "$D/launch.fullenv" 2>/dev/null)"
 stop
@@ -1307,7 +1337,7 @@ start HIMMEL_WORKER_SESSION_TABS=1
 code=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $code"
 wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
-assert_absent "RED 11169: a hand-start launch with a granted registry flag never inherits the operator shell's tabs switch" "HIMMEL_WORKER_SESSION_TABS" "$(cat "$D/launch.fullenv" 2>/dev/null)"
+assert_eq "RED 11164: a hand-start launch with a granted registry flag turns the operator shell's tabs switch into join-only" "HIMMEL_WORKER_SESSION_TABS=join" "$(grep '^HIMMEL_WORKER_SESSION_TABS=' "$D/launch.fullenv" 2>/dev/null)"
 assert_eq "11169: the hand-start child still carries its granted flag, exactly 1" "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1" "$(grep -x 'HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1' "$D/launch.fullenv" 2>/dev/null)"
 stop
 setup tabs-handstart-billed
@@ -1315,8 +1345,15 @@ start HIMMEL_WORKER_SESSION_TABS=1
 code=$(ask_code r flags=HIMMEL_BILLED_OK decision=921)
 reply "$OPERATOR" "$OPERATOR" "go $code"
 wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
-assert_absent "RED 11169: a hand-start launch granted HIMMEL_BILLED_OK (not in the registry) never inherits the tabs switch" "HIMMEL_WORKER_SESSION_TABS" "$(cat "$D/launch.fullenv" 2>/dev/null)"
+assert_eq "RED 11164: a hand-start launch granted HIMMEL_BILLED_OK (not in the registry) gets join-only too" "HIMMEL_WORKER_SESSION_TABS=join" "$(grep '^HIMMEL_WORKER_SESSION_TABS=' "$D/launch.fullenv" 2>/dev/null)"
 assert_eq "11169: the billed child still carries its granted flag, exactly 1" "HIMMEL_BILLED_OK=1" "$(grep -x 'HIMMEL_BILLED_OK=1' "$D/launch.fullenv" 2>/dev/null)"
+stop
+setup tabs-handstart-off
+start HIMMEL_WORKER_SESSION_TABS=0
+code=$(ask_code r)
+reply "$OPERATOR" "$OPERATOR" "go $code"
+wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+assert_eq "11164: a hand-start shell with the switch off reaches the child unchanged, never as 1 or join" "HIMMEL_WORKER_SESSION_TABS=0" "$(grep '^HIMMEL_WORKER_SESSION_TABS=' "$D/launch.fullenv" 2>/dev/null)"
 stop
 
 echo "-- the session environment is data, checked, and a failure refuses before the ask (N2) --"

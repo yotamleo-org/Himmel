@@ -1211,6 +1211,41 @@ if grepq "$out" -F 'WARN C66-hermes-cron-hooks' && grepq "$out" -F 'gateway'; th
 echo "== C66: no hermes checkout -> INFO =="
 out="$(DOCTOR_HERMES_CHECKOUT="$c66_t/none" CLAUDE_DIR="$c66_t/home/claude" HOME="$c66_t/home" bash "$DOC" --no-color --only C66 2>&1)"
 if grepq "$out" -F 'INFO C66-hermes-cron-hooks' && ! grepq "$out" -F 'FAIL C66-hermes-cron-hooks'; then pass "C66 missing -> INFO"; else fail "C66 missing -> $(printf '%s' "$out" | grep -A1 C66)"; fi
+
+gw_ask='the gateway is not enabled or running: ask the operator before starting it'
+gw_restart='systemctl --user restart hermes-gateway.service'
+mkdir -p "$c66_t/bin"
+cat > "$c66_t/bin/systemctl" <<'SCEOF'
+#!/usr/bin/env bash
+case "$*" in
+    *is-enabled*) echo "${SC_ENABLED:-disabled}"; [ "${SC_ENABLED:-disabled}" = enabled ] ;;
+    *is-active*) echo "${SC_ACTIVE:-inactive}"; [ "${SC_ACTIVE:-inactive}" = active ] ;;
+    *show*) echo 0 ;;
+esac
+SCEOF
+chmod +x "$c66_t/bin/systemctl"
+c66_sc() { PATH="$c66_t/bin:$PATH" SC_ENABLED="$1" SC_ACTIVE="$2" c66_run; }
+
+echo "== C66 (line 5378): stale gateway on a disabled, stopped unit -> no restart advice =="
+cp "$REPO_ROOT/scripts/hermes/fixtures/cron-worker-fenced.py" "$c66_t/hermes/cron/scheduler.py"
+TZ=UTC touch -t 200109090146.40 "$c66_t/hermes/cron/scheduler.py" || fail "C66 could not backdate scheduler.py"
+out="$(DOCTOR_HERMES_GATEWAY_START=999999900 c66_sc disabled inactive)"
+if grepq "$out" -F 'WARN C66-hermes-cron-hooks' && grepq "$out" -F "$gw_ask" && ! grepq "$out" -F "$gw_restart"; then pass "C66 stale gateway, disabled unit -> ask the operator"; else fail "C66 stale gateway, disabled unit -> $(printf '%s' "$out" | grep -A2 C66)"; fi
+
+echo "== C66 (line 5384): unfenced worker on a disabled, stopped unit -> keeps hermes update, no restart advice =="
+cp "$REPO_ROOT/scripts/hermes/fixtures/cron-worker-unfenced.py" "$c66_t/hermes/cron/scheduler.py"
+out="$(c66_sc disabled inactive)"
+if grepq "$out" -F 'FAIL C66-hermes-cron-hooks' && grepq "$out" -F 'hermes update (upstream 946eafdf2fe adds the registration)' && grepq "$out" -F "$gw_ask" && ! grepq "$out" -F "$gw_restart"; then pass "C66 unfenced, disabled unit -> hermes update then ask the operator"; else fail "C66 unfenced, disabled unit -> $(printf '%s' "$out" | grep -A2 C66)"; fi
+
+echo "== C66: restart advice kept when the unit is enabled, or running (control) =="
+out="$(c66_sc enabled inactive)"
+if grepq "$out" -F "hermes update (upstream 946eafdf2fe adds the registration), then $gw_restart" && ! grepq "$out" -F "$gw_ask"; then pass "C66 5384 enabled unit -> restart advice"; else fail "C66 5384 enabled unit -> $(printf '%s' "$out" | grep -A2 C66)"; fi
+out="$(c66_sc disabled active)"
+if grepq "$out" -F "then $gw_restart" && ! grepq "$out" -F "$gw_ask"; then pass "C66 5384 running unit -> restart advice"; else fail "C66 5384 running unit -> $(printf '%s' "$out" | grep -A2 C66)"; fi
+cp "$REPO_ROOT/scripts/hermes/fixtures/cron-worker-fenced.py" "$c66_t/hermes/cron/scheduler.py"
+TZ=UTC touch -t 200109090146.40 "$c66_t/hermes/cron/scheduler.py" || fail "C66 could not backdate scheduler.py"
+out="$(DOCTOR_HERMES_GATEWAY_START=999999900 c66_sc enabled inactive)"
+if grepq "$out" -F 'WARN C66-hermes-cron-hooks' && grepq "$out" -F "$gw_restart" && ! grepq "$out" -F "$gw_ask"; then pass "C66 5378 enabled unit -> restart advice"; else fail "C66 5378 enabled unit -> $(printf '%s' "$out" | grep -A2 C66)"; fi
 rm -rf "$c66_t"
 
 # --- C67-hermes-fail-open: a parity_guard hook registered fail-open ---
@@ -1248,6 +1283,27 @@ if grepq "$out" -F 'WARN C67-hermes-fail-open'; then pass "C67 nested fail_close
 echo "== C67: no hermes install -> INFO =="
 out="$(DOCTOR_HERMES_HOME="$c67_t/none" CLAUDE_DIR="$c67_t/home/claude" HOME="$c67_t/home" bash "$DOC" --no-color --only C67 2>&1)"
 if grepq "$out" -F 'INFO C67-hermes-fail-open'; then pass "C67 missing -> INFO"; else fail "C67 missing -> $(printf '%s' "$out" | grep -A1 C67)"; fi
+
+mkdir -p "$c67_t/bin"
+cat > "$c67_t/bin/systemctl" <<'SCEOF'
+#!/usr/bin/env bash
+case "$*" in
+    *is-enabled*) echo "${SC_ENABLED:-disabled}"; [ "${SC_ENABLED:-disabled}" = enabled ] ;;
+    *is-active*) echo "${SC_ACTIVE:-inactive}"; [ "${SC_ACTIVE:-inactive}" = active ] ;;
+    *show*) echo 0 ;;
+esac
+SCEOF
+chmod +x "$c67_t/bin/systemctl"
+c67_sc() { PATH="$c67_t/bin:$PATH" SC_ENABLED="$1" SC_ACTIVE="$2" c67_run; }
+cp "$REPO_ROOT/scripts/hermes/fixtures/profile-hooks-fail-open.yaml" "$c67_t/hermes/profiles/station/config.yaml"
+echo "== C67 (line 5430): fail-open profile on a disabled, stopped unit -> keeps the installer, no restart advice =="
+out="$(c67_sc disabled inactive)"
+if grepq "$out" -F 'WARN C67-hermes-fail-open' && grepq "$out" -F 'install-himmel-profile.sh (writes fail_closed: true)' && grepq "$out" -F "$gw_ask" && ! grepq "$out" -F "$gw_restart"; then pass "C67 disabled unit -> installer then ask the operator"; else fail "C67 disabled unit -> $(printf '%s' "$out" | grep -A2 C67)"; fi
+echo "== C67: restart advice kept when the unit is enabled, or running (control) =="
+out="$(c67_sc enabled inactive)"
+if grepq "$out" -F "install-himmel-profile.sh (writes fail_closed: true), then $gw_restart" && ! grepq "$out" -F "$gw_ask"; then pass "C67 enabled unit -> restart advice"; else fail "C67 enabled unit -> $(printf '%s' "$out" | grep -A2 C67)"; fi
+out="$(c67_sc disabled active)"
+if grepq "$out" -F "then $gw_restart" && ! grepq "$out" -F "$gw_ask"; then pass "C67 running unit -> restart advice"; else fail "C67 running unit -> $(printf '%s' "$out" | grep -A2 C67)"; fi
 rm -rf "$c67_t"
 
 # --- C68-konsole-dbus: konsolerc must set EnableSecuritySensitiveDBusAPI=true ---
@@ -3004,5 +3060,214 @@ c102_want "H10 a malformed list keeps push and PR on the lane line" 'codex: git-
 c102_cfg "{$c102_net}"; out="$(c102_run)"
 c102_lacks "H10 no lane_grants_hosts -> no hosts line" ' hosts:'
 rm -rf "$c102_t"
+
+c104_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c104.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+mkdir -p "$c104_t/home" "$c104_t/t3/userdata/providers/antigravity/h1/config"
+printf '{"providerInstances":{}}\n' > "$c104_t/t3/userdata/settings.json"
+printf '{}\n' > "$c104_t/t3/userdata/providers/antigravity/h1/config/skills.json"
+cat > "$c104_t/agy" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$C104_ARGV"
+case "$1" in
+    --list) printf '%s\n' "${C104_LIST_OUT-design}"; exit "${C104_LIST_RC:-0}" ;;
+    --check)
+        [ -z "${C104_CHECK_ERR:-}" ] || printf '%s\n' "$C104_CHECK_ERR" >&2
+        [ -z "${C104_CHECK_OUT:-}" ] || printf '%s\n' "$C104_CHECK_OUT"
+        exit "${C104_CHECK_RC:-0}" ;;
+esac
+exit 9
+STUB
+chmod +x "$c104_t/agy"
+c104_hash() { (cd "$c104_t/t3" && find . -type f | sort | while IFS= read -r f; do cksum "$f"; done) | cksum; }
+c104_prep() { : > "$c104_t/argv"; c104_before="$(c104_hash)"; }
+c104_run() {
+    C104_ARGV="$c104_t/argv" HIMMEL_DOCTOR_AGY_PROFILES="$c104_t/agy" T3CODE_HOME="$c104_t/t3" HOME="$c104_t/home" \
+        bash "$DOC" --no-color --only C104 --root "$REPO_ROOT" 2>&1
+}
+c104_clean() {
+    local g
+    grep -q -v -x -E -e '--list' -e '--check --profile [A-Za-z0-9._-]+' "$c104_t/argv"; g=$?
+    if [ "$g" = 1 ] && [ "$(c104_hash)" = "$c104_before" ]; then
+        pass "$1: only --list/--check, T3 home unchanged"
+    else
+        fail "$1: argv=$(tr '\n' '|' < "$c104_t/argv") home $([ "$(c104_hash)" = "$c104_before" ] && echo same || echo CHANGED)"
+    fi
+}
+C104_NOTSET_LINE='NOT OK antigravity_design; home missing; hooks.json lacks himmel-antigravity-backstop; pinned checkout not fetched; skills.json is not a regular file; mcp_config.json is not a regular file'
+
+echo "== C104 D-OK: --check rc 0 -> OK, profile home current =="
+c104_prep; out="$(C104_CHECK_RC=0 C104_CHECK_OUT='OK antigravity_design' c104_run)"
+if grepq "$out" -F 'OK   C104-agy-profiles: antigravity_design: profile home current' && ! grepq "$out" -E '(WARN|INFO) C104'; then
+    pass "D-OK -> OK row"
+else
+    fail "D-OK -> $(printf '%s' "$out" | grep -A1 C104)"
+fi
+c104_clean D-OK
+
+echo "== C104 D-STALE: --check rc 1, another first reason -> WARN with the line and the --apply fix =="
+c104_prep; out="$(C104_CHECK_RC=1 C104_CHECK_OUT='NOT OK antigravity_design; skills.json differs from what apply would write' c104_run)"
+if grepq "$out" -F 'WARN C104-agy-profiles: NOT OK antigravity_design; skills.json differs from what apply would write' \
+    && grepq "$out" -F 'antigravity-profiles.sh --apply --profile design'; then
+    pass "D-STALE -> WARN"
+else
+    fail "D-STALE -> $(printf '%s' "$out" | grep -A1 C104)"
+fi
+c104_clean D-STALE
+
+echo "== C104 D-NOTSET: --check rc 1, first reason home missing (C1's line) -> INFO =="
+c104_prep; out="$(C104_CHECK_RC=1 C104_CHECK_OUT="$C104_NOTSET_LINE" c104_run)"
+if grepq "$out" -F 'INFO C104-agy-profiles: antigravity_design: not set up on this station' && ! grepq "$out" 'WARN C104'; then
+    pass "D-NOTSET -> INFO"
+else
+    fail "D-NOTSET -> $(printf '%s' "$out" | grep -A1 C104)"
+fi
+c104_clean D-NOTSET
+
+echo "== C104 D-LISTFAIL: --list non-zero -> one WARN naming the rc, no --check =="
+c104_prep; out="$(C104_LIST_RC=2 C104_LIST_OUT='' c104_run)"
+if [ "$(printf '%s\n' "$out" | grep -c 'WARN C104-agy-profiles')" = 1 ] && grepq "$out" -F 'rc=2' && ! grep -q -- '--check' "$c104_t/argv"; then
+    pass "D-LISTFAIL -> one WARN, no --check"
+else
+    fail "D-LISTFAIL -> $(printf '%s' "$out" | grep -A1 C104) argv=$(tr '\n' '|' < "$c104_t/argv")"
+fi
+c104_clean D-LISTFAIL
+
+echo "== C104 D-OTHER: --check rc 96 -> WARN naming the rc and the first stderr line =="
+c104_prep; out="$(C104_CHECK_RC=96 C104_CHECK_ERR='antigravity-profiles.sh: seam(s) T3_AP_BACKSTOP differ from this session - refusing' c104_run)"
+if grepq "$out" 'WARN C104-agy-profiles' && grepq "$out" -F 'rc=96' && grepq "$out" -F 'seam(s) T3_AP_BACKSTOP differ' && ! grepq "$out" 'OK   C104'; then
+    pass "D-OTHER -> WARN with rc and stderr"
+else
+    fail "D-OTHER -> $(printf '%s' "$out" | grep -A1 C104)"
+fi
+c104_clean D-OTHER
+rm -rf "$c104_t"
+
+echo "== C104 D-REAL: the real helper on an empty HOME and T3 home -> INFO, nothing written =="
+c104r_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c104r.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+mkdir -p "$c104r_t/home" "$c104r_t/t3"
+c104r_snap() { find "$c104r_t/home" "$c104r_t/t3" | sort | while IFS= read -r f; do ls -ld "$f"; done; }
+c104r_before="$(c104r_snap)"
+out="$(env -u HIMMEL_DOCTOR_AGY_PROFILES -u T3_AP_REGISTRY -u T3_AP_PLUGIN_PROFILES -u T3_AP_BACKSTOP -u T3_AP_ADAPTER -u HIMMEL_AGY_SKILL_CACHE -u HIMMEL_PRIMARY_ROOT HOME="$c104r_t/home" T3CODE_HOME="$c104r_t/t3" bash "$DOC" --no-color --only C104 --root "$REPO_ROOT" 2>&1)"
+if grepq "$out" -F 'INFO C104-agy-profiles: antigravity_design: not set up on this station' && [ "$(c104r_snap)" = "$c104r_before" ]; then
+    pass "D-REAL -> INFO, HOME and T3 home unchanged"
+else
+    fail "D-REAL -> $(printf '%s' "$out" | grep -A1 C104) snapshot $([ "$(c104r_snap)" = "$c104r_before" ] && echo same || echo CHANGED)"
+fi
+rm -rf "$c104r_t"
+
+echo "== C117: an old Telegram chat key still set -> WARN; none -> OK =="
+c117_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c117.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+mkdir -p "$c117_t/conf" "$c117_t/home"
+: > "$c117_t/bridge.env"
+c117_run() { env -u HIMMEL_STATION_PROFILE HIMMEL_CONFIG_DIR="$c117_t/conf" HIMMEL_DOCTOR_BRIDGE_ENV="$c117_t/bridge.env" HOME="$c117_t/home" bash "$DOC" --no-color --only C117 2>&1; }
+out="$(c117_run)"
+if grepq "$out" -F 'C117-telegram-old-keys: no old Telegram chat key is set'; then pass "C117 none set -> OK"; else fail "C117 none set -> $(printf '%s' "$out" | grep -A1 C117)"; fi
+printf 'TELEGRAM_ALERTS_CHAT_ID=-1001\n' > "$c117_t/conf/himmel.conf"
+printf 'TELEGRAM_GROUP_CHAT_ID=-1002\n' > "$c117_t/bridge.env"
+out="$(c117_run)"
+if grepq "$out" -F 'WARN C117-telegram-old-keys: old Telegram chat keys are still set: TELEGRAM_GROUP_CHAT_ID, TELEGRAM_ALERTS_CHAT_ID'; then pass "C117 old keys set -> WARN naming each"; else fail "C117 old keys set -> $(printf '%s' "$out" | grep -A1 C117)"; fi
+rm -rf "$c117_t"
+
+echo "== C118: the sudo chat's member count =="
+c118_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c118.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+printf '#!/bin/sh\ncat "%s/answer"\n' "$c118_t" > "$c118_t/helper"; chmod +x "$c118_t/helper"
+c118_run() { HIMMEL_DOCTOR_AFK_CONFIG="$c118_t/afk.json" HIMMEL_DOCTOR_AFK_HELPER="$c118_t/helper" bash "$DOC" --no-color --only C118 2>&1; }
+printf '{"operator_id": 7, "notice_chat_id": 0}\n' > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'INFO C118-sudo-chat: no sudo chat is set'; then pass "C118 unset -> INFO"; else fail "C118 unset -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf '{"operator_id": 7, "notice_chat_id": -5333001590}\n' > "$c118_t/afk.json"
+printf 'result=members chat=-5333001590 count=2\n' > "$c118_t/answer"
+out="$(c118_run)"
+if grepq "$out" -F 'C118-sudo-chat: the sudo chat has 2 members (you and the sudo bot)'; then pass "C118 two members -> OK"; else fail "C118 two members -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf 'result=members chat=-5333001590 count=3\n' > "$c118_t/answer"
+out="$(c118_run)"
+if grepq "$out" -F 'FAIL C118-sudo-chat: the sudo chat -5333001590 has 3 members'; then pass "C118 three members -> FAIL"; else fail "C118 three members -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf 'result=no-notice-bot\n' > "$c118_t/answer"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: the sudo chat'"'"'s member count could not be read (result=no-notice-bot)'; then pass "C118 unreadable -> WARN"; else fail "C118 unreadable -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf '{"operator_id": 7, "notice_chat_id": "-5333001590"}\n' > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: notice_chat_id in' && grepq "$out" -F 'is not a JSON integer'; then pass "C118 string id -> WARN, treated as unset"; else fail "C118 string id -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+for ok in -7.0000000000000001 -1e3; do
+    printf '{"operator_id": 7, "notice_chat_id": %s}\n' "$ok" > "$c118_t/afk.json"
+    printf 'result=members chat=-7 count=2\n' > "$c118_t/answer"
+    out="$(c118_run)"
+    if grepq "$out" -F 'C118-sudo-chat: the sudo chat has 2 members'; then pass "C118 $ok is read as an integer, as the broker and the bridge read it"; else fail "C118 $ok -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+done
+for bad in -1000000000000001 -9007199254740990.5 -9007199254740992 -7.5; do
+    printf '{"operator_id": 7, "notice_chat_id": %s}\n' "$bad" > "$c118_t/afk.json"
+    out="$(c118_run)"
+    if grepq "$out" -F 'WARN C118-sudo-chat: notice_chat_id in' && grepq "$out" -F 'is not a JSON integer'; then pass "C118 $bad (past the 10^15 bound or fractional) -> WARN"; else fail "C118 $bad -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+done
+printf '{"operator_id": 7, "notice_chat_id": -1000000000000000}\n' > "$c118_t/afk.json"
+printf 'result=members chat=-1000000000000000 count=2\n' > "$c118_t/answer"
+out="$(c118_run)"
+if grepq "$out" -F 'C118-sudo-chat: the sudo chat has 2 members'; then pass "C118 -1000000000000000 (the bound itself) is accepted"; else fail "C118 at the bound -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf '{"operator_id": 7, "notice_chat_id": -5333001590}{"x"' > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: cannot read or parse the sudo config'; then pass "C118 a valid object then malformed JSON -> WARN unverified"; else fail "C118 object then garbage -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+: > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: cannot read or parse the sudo config'; then pass "C118 empty config -> WARN unverified"; else fail "C118 empty config -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf '[1]\n' > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: cannot read or parse the sudo config'; then pass "C118 non-object config -> WARN unverified"; else fail "C118 non-object config -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf '{"operator_id": 7, "notice_chat_id": -5333001590' > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: cannot read or parse the sudo config' && grepq "$out" -F 'so the sudo chat is unverified'; then pass "C118 malformed config -> WARN unverified"; else fail "C118 malformed config -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+if grepq "$out" -F 'no sudo chat is set'; then fail "C118 malformed config is not reported as unset"; else pass "C118 malformed config is not reported as unset"; fi
+rm -f "$c118_t/afk.json"; mkdir "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: cannot read or parse the sudo config'; then pass "C118 unreadable config -> WARN unverified"; else fail "C118 unreadable config -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+rmdir "$c118_t/afk.json"; printf '{"operator_id": 7}\n' > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'INFO C118-sudo-chat: no sudo chat is set'; then pass "C118 readable config without the key -> INFO unset"; else fail "C118 no key -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+rm -rf "$c118_t"
+c119_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c119.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+c119_b="$c119_t/root/u/himmel"
+unset C119_RC C119_BUCKET C119_DETAIL C119_UNSIGNED
+mkdir -p "$c119_b" "$c119_t/home" "$c119_t/claude" "$c119_t/mirror"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/usr/bin/env bash' '[ -z "${C119_RC:-}" ] || exit "$C119_RC"' 'rc=0' \
+    'for k in "$@"; do case " ${C119_UNSIGNED:-} " in *" $k "*) echo "NO-SPEC $k${C119_DETAIL:+ with detail}"; rc=1 ;; *) echo "SPEC ok $k /s/$k-spec.md O-R1-$k" ;; esac; done' 'exit $rc' > "$c119_t/probe"
+chmod +x "$c119_t/probe"
+c119_ready() { printf '# T — a design leg — worker N1\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE x\n- 10:00 LIVE — READY-TO-SIGN spec=/s/a.md plan=/s/p.md spec-return=/s/r1 plan-return=/s/r2 keys=%s spec-sha=a plan-sha=b\n\n## Later notes\n\n- 11:00 LIVE — READY-TO-SIGN keys=FIXT-1005 is a note under another heading\n' "$2" > "$c119_b/$1.md"; }
+c119_mirror() { printf -- '---\nkey: "%s"\nstatus: "%s"\nstatusCategory: "%s"\nlabels: %s\n---\n\n# %s: t\n' "$1" "$2" "$3" "$4" "$1" > "$c119_t/mirror/$1.md"; }
+c119_run() { HIMMEL_BUCKET_DIR="${C119_BUCKET:-$c119_b}" HIMMEL_JIRA_MIRROR="$c119_t/mirror" HIMMEL_DOCTOR_SPEC_CHECK_PROBE="$c119_t/probe" HOME="$c119_t/home" CLAUDE_DIR="$c119_t/claude" bash "$DOC" --root "$REPO_ROOT" --no-color --only "$1" 2>&1; }
+echo "== C119: a READY-TO-SIGN worker bullet whose key spec-check reads NO-SPEC -> WARN naming the key and the document =="
+c119_ready FIXT-1001-N1-design-2026-11-28 FIXT-1001,FIXT-1002
+printf '# CH — CHIEF\n\n## Results\n\n- 09:00 LIVE — FIXT-1003 is READY-TO-SIGN keys=FIXT-1003\n' > "$c119_b/HIMMEL-nextleg-chief.md"
+out="$(C119_UNSIGNED='FIXT-1001 FIXT-1003 FIXT-1005' c119_run C119)"
+if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-1001' && grepq "$out" -F 'FIXT-1001-N1-design-2026-11-28' && ! grepq "$out" -E 'FIXT-(1002|1003|1005)'; then pass "C119 WARN names the unsigned key and its document, not the signed key, a chief doc's prose or a bullet under another heading"; else fail "C119 unsigned READY -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C119: spec-check prints detail after NO-SPEC -> still WARN =="
+out="$(C119_DETAIL=1 C119_UNSIGNED='FIXT-1001' c119_run C119)"
+if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-1001' && ! grepq "$out" -F 'OK   C119'; then pass "C119 NO-SPEC line with trailing detail is still reported"; else fail "C119 NO-SPEC detail -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C119: a READY-TO-SIGN bullet that names no key is INFO, never OK =="
+mkdir -p "$c119_t/nokey"
+printf '# T — worker\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN spec=/s/a.md\n' > "$c119_t/nokey/scratch-note.md"
+out="$(C119_BUCKET="$c119_t/nokey" C119_UNSIGNED='' c119_run C119)"
+if grepq "$out" -F 'INFO C119-unsigned-ready' && grepq "$out" -F 'name no valid ticket key' && ! grepq "$out" -E '(OK  |WARN) C119'; then pass "C119 keyless bullet -> INFO not judged"; else fail "C119 keyless bullet -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C119: a keyless bullet beside a signed keyed one is INFO, never OK =="
+mkdir -p "$c119_t/mixed"
+printf '# T — worker\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN spec=/s/a.md\n- 10:05 LIVE — READY-TO-SIGN keys=FIXT-1007\n' > "$c119_t/mixed/scratch-note.md"
+out="$(C119_BUCKET="$c119_t/mixed" C119_UNSIGNED='' c119_run C119)"
+if grepq "$out" -F 'INFO C119-unsigned-ready' && ! grepq "$out" -E '(OK  |WARN) C119'; then pass "C119 keyless plus signed bullet -> INFO only, no OK"; else fail "C119 mixed bullets -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C119: control: every READY-TO-SIGN key is signed -> OK, nothing named =="
+out="$(C119_UNSIGNED='' c119_run C119)"
+if grepq "$out" -F 'OK   C119-unsigned-ready' && ! grepq "$out" -E '(WARN|INFO) C119'; then pass "C119 signed design prints OK and names nothing"; else fail "C119 signed control -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C119: spec-check that cannot answer is INFO, never OK =="
+out="$(C119_RC=2 c119_run C119)"
+if grepq "$out" -F 'INFO C119-unsigned-ready' && ! grepq "$out" -E '(OK  |WARN) C119'; then pass "C119 failed spec-check -> INFO not judged"; else fail "C119 spec-check rc 2 -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C120: a core ticket in phase:build with no sign record -> WARN naming the key =="
+c119_mirror FIXT-2001 'In Progress' 'In Progress' '["phase:build","core"]'
+c119_mirror FIXT-2002 'In Progress' 'In Progress' '["phase:build","core"]'
+c119_mirror FIXT-2003 'In Progress' 'In Progress' '["phase:build","standalone"]'
+c119_mirror FIXT-2004 'Done' 'Done' '["phase:build","core"]'
+out="$(C119_UNSIGNED='FIXT-2001 FIXT-2003 FIXT-2004' c119_run C120)"
+if grepq "$out" -F 'WARN C120-build-unsigned' && grepq "$out" -F 'FIXT-2001' && ! grepq "$out" -E 'FIXT-(2002|2003|2004)'; then pass "C120 WARN names only the open core phase:build key with no sign record"; else fail "C120 false-done build -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C120: control: every core phase:build ticket is signed -> OK =="
+out="$(C119_UNSIGNED='' c119_run C120)"
+if grepq "$out" -F 'OK   C120-build-unsigned' && ! grepq "$out" -E '(WARN|INFO) C120'; then pass "C120 signed build prints OK"; else fail "C120 signed control -> $(printf '%s' "$out" | head -4)"; fi
+rm -rf "$c119_t"
 
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

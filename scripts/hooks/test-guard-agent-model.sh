@@ -374,6 +374,70 @@ case "$ftxt" in
     *"general-purpose"*) bad "a full judge refusal must not steer to a critic dispatch - got: $ftxt" ;;
     *) ok "full judge refusal does not mention a critic dispatch" ;;
 esac
+
+echo "== a critic round or closure check never runs on a judge agent, on any model =="
+check "spec critic on judge + opus -> deny" block "$(described 'Spec critic round 2 PROJ-1' "$(agent judge opus "x"$'\n'"$JBL")")"
+check "plan critic on judge-ro + opus -> deny" block "$(described 'Plan critic r1 PROJ-1' "$(agent judge-ro opus "x"$'\n'"$JBL")")"
+check "spec closure check on judge + opus -> deny" block "$(described 'Spec closure check round 6' "$(agent judge opus 'x')")"
+check "final spec closure r6 on judge-ro + opus -> deny" block "$(described 'Final spec closure r6 PROJ-1' "$(agent judge-ro opus 'x')")"
+check "round-2 spec critic on judge + claude-opus-5-5 -> deny" block "$(described 'Round-2 spec critic PROJ-1' "$(agent judge claude-opus-5-5 'x')")"
+check "critic: 3 plan r2 on judge + opus -> deny" block "$(described 'Critic: 3 plan r2' "$(agent judge opus 'x')")"
+check "critic round 1 on the spec, judge + opus -> deny" block "$(described 'Critic round 1 on the spec' "$(agent judge opus 'x')")"
+check "spec critic on judge + haiku -> deny" block "$(described 'Spec critic r1' "$(agent judge haiku 'x')")"
+check "spec critic on judge with no model -> deny" block "$(described 'Spec critic r1' "$(agent judge '' 'x')")"
+check "spec critic on judge + sonnet + DELTA-JUDGE -> deny (a critic is no delta judge)" block \
+    "$(described 'Spec critic r1' "$(agent judge sonnet "$DM")")"
+check "spec critic on general-purpose + sonnet -> allow" allow "$(described 'Spec critic round 2 PROJ-1' "$(agent general-purpose sonnet 'x')")"
+check "spec closure check on general-purpose + haiku -> allow" allow "$(described 'Spec closure check round 6' "$(agent general-purpose haiku 'x')")"
+ctxt="$(deny_text "$(described 'Spec critic round 2 PROJ-1' "$(agent judge opus 'x')")")"
+needs "a critic on judge + opus -> text names general-purpose, sonnet, high effort and the bypass" "$ctxt" \
+    "subagent_type: general-purpose" "model: sonnet" "high effort" "EFFORT: <reason>" "ESCALATION: <reason>" "minerva"
+case "$ctxt" in
+    *"Fable is retired"*) bad "a critic refusal must not carry the Fable judge preamble - got: $ctxt" ;;
+    *) ok "a critic refusal carries no Fable judge preamble" ;;
+esac
+check "spec critic on judge + opus + ESCALATION reason -> allow (the bypass)" allow \
+    "$(described 'Spec critic r1' "$(agent judge opus "$MARK")")"
+caud="$(described 'Spec critic r1' "$(agent judge opus "$MARK")" | bash "$HOOK" 2>&1 >/dev/null)"
+case "$caud" in
+    "agent-model-escalation: "*critic*"one hard call"*) ok "a bypassed critic echoes its ESCALATION reason on stderr" ;;
+    *) bad "no audit line for a bypassed critic - got: $caud" ;;
+esac
+check "spec critic on judge + opus + placeholder ESCALATION -> deny" block \
+    "$(described 'Spec critic r1' "$(agent judge opus $'x\nESCALATION: n/a')")"
+silent "generator judge 'Judge <qid> on <KEY>' on opus -> unchanged, no output" \
+    "$(described 'Judge abj1a on PROJ-1' "$(agent judge opus "x"$'\n'"$JBL")")"
+silent "a judge whose description merely names plan-critic changes -> unchanged, no output" \
+    "$(described 'Judge plan-critic changes' "$(agent judge opus "x"$'\n'"$JBL")")"
+silent "trust judge PR 6100 on judge-ro + opus -> unchanged, no output" \
+    "$(described 'Trust judge PR 6100' "$(agent judge-ro opus "x"$'\n'"$JBL")")"
+silent "judge KEY closure spiral (a judge, not a closure check) -> unchanged, no output" \
+    "$(described 'Judge PROJ-1 closure spiral' "$(agent judge opus "x"$'\n'"$JBL")")"
+check "a judge whose prompt only says closure check -> unchanged allow" allow \
+    "$(agent judge opus $'judge the PR that changes the closure check\nand report findings')"
+CHARTER_S=$'Red-team this design spec. You are adversarial: find problems, do not\nrubber-stamp.'
+CHARTER_P=$'Red-team this implementation plan. You are adversarial. Check ONLY these'
+PACK=$'CLOSURE-CHECK PROJ-1 spec r5 0123456789ab\n\n## open blocking findings'
+check "a critic labelled 'Judge spec critic round 2' with the spec charter in its prompt -> deny" block \
+    "$(described 'Judge spec critic round 2' "$(agent judge opus "$CHARTER_S")")"
+check "a critic labelled 'Review plan round 2' with the plan charter in its prompt -> deny" block \
+    "$(described 'Review plan round 2' "$(agent judge opus "$CHARTER_P")")"
+check "a closure pack's CLOSURE-CHECK line on judge-ro, any description -> deny" block \
+    "$(described 'Review spec round 6' "$(agent judge-ro opus "x"$'\n'"$PACK")")"
+silent "a judge on the critical finding (critical is not critic) -> unchanged, no output" \
+    "$(described 'Rule on the critical finding' "$(agent judge-ro opus "x"$'\n'"$JBL")")"
+silent "a closure checklist audit (not a closure check) -> unchanged, no output" \
+    "$(described 'Closure checklist audit' "$(agent judge opus "x"$'\n'"$JBL")")"
+silent "a judge whose prompt quotes a charter diff line (+Red-team ...) -> unchanged, no output" \
+    "$(described 'Judge PR 6300' "$(agent judge opus "$JBL"$'\n'"+Red-team this design spec. You are adversarial")")"
+silent "a judge whose prompt mentions the charter mid-line -> unchanged, no output" \
+    "$(described 'Judge PR 6300' "$(agent judge opus "$JBL"$'\n'"the charter opens: Red-team this design spec.")")"
+silent "a judge whose prompt has a diff context line ( Red-team ...) -> unchanged, no output" \
+    "$(described 'Judge PR 6300' "$(agent judge opus "$JBL"$'\n'" Red-team this design spec. You are adversarial")")"
+check "a closure pack line with a CRLF ending on judge -> deny" block \
+    "$(described 'Review spec round 6' "$(agent judge opus $'x\nCLOSURE-CHECK PROJ-1 spec r5 0123456789ab\r\n\n## open blocking findings')")"
+check "a plural 'Closure checks' description on judge -> deny" block \
+    "$(described 'Closure checks for PROJ-1' "$(agent judge opus 'x')")"
 btxt="$(deny_text "$(agent general-purpose fable 'do the review')")"
 needs "fable with no ESCALATION line -> text names the line and the dispatch that keeps fable" "$btxt" \
     "keep model: fable" "ESCALATION: <reason>" "line of its own"
@@ -494,6 +558,57 @@ if jq -e '(.blocked_model_patterns | type == "array" and length > 0) and (.min_r
 else
     bad "shipped policy missing, unparseable or malformed: $POLICY"
 fi
+echo "== closure helpers: closure-writer is Sonnet only, closure-critic is Sonnet with an Opus rescue =="
+CCMARK=$'CLOSURE-CHECK KEY-1 spec r7 0123456789ab\nESCALATION: one hard call, the plan has a cross-section regression'
+CCWEAK=$'check it\nESCALATION: n/a'
+check "closure-writer on opus -> deny" block "$(agent closure-writer opus 'x')"
+check "closure-writer on claude-opus-5-5 -> deny" block "$(agent closure-writer claude-opus-5-5 'x')"
+check "closure-writer on opus[1m] -> deny" block "$(agent closure-writer 'opus[1m]' 'x')"
+check "closure-writer on haiku -> deny (Sonnet only)" block "$(agent closure-writer haiku 'x')"
+check "closure-writer on opus with a usable ESCALATION line -> deny (no rescue)" block "$(agent closure-writer opus "$CCMARK")"
+check "closure-writer on opus with a TIER line -> deny (no rescue)" block "$(agent closure-writer opus $'x\nTIER: one hard call, needs Opus')"
+check "closure-writer on fable with a usable ESCALATION line -> deny (no rescue)" block "$(agent closure-writer fable "$CCMARK")"
+check "closure-writer on sonnet -> allow" allow "$(agent closure-writer sonnet 'x')"
+check "closure-writer on claude-sonnet-5-5 -> allow" allow "$(agent closure-writer claude-sonnet-5-5 'x')"
+check "closure-writer with no model -> allow (guard-subagent-model.sh owns that refusal)" allow "$(agent closure-writer '' 'x')"
+silent "closure-writer on sonnet -> no output" "$(agent closure-writer sonnet 'x')"
+check "closure-critic on opus, no ESCALATION line -> deny" block "$(agent closure-critic opus 'x')"
+check "closure-critic on opus, TIER line only -> deny" block "$(agent closure-critic opus $'x\nTIER: one hard call, needs Opus')"
+check "closure-critic on opus, placeholder ESCALATION reason -> deny" block "$(agent closure-critic opus "$CCWEAK")"
+check "closure-critic on opus, usable ESCALATION line -> allow" allow "$(agent closure-critic opus "$CCMARK")"
+check "closure-critic on claude-opus-5-5, usable ESCALATION line -> allow" allow "$(agent closure-critic claude-opus-5-5 "$CCMARK")"
+check "closure-critic on haiku with a usable ESCALATION line -> deny (the rescue is Opus only)" block "$(agent closure-critic haiku "$CCMARK")"
+check "closure-critic on fable with a usable ESCALATION line -> deny (the rescue is Opus only)" block "$(agent closure-critic fable "$CCMARK")"
+check "closure-critic on sonnet, no TIER or EFFORT line -> allow" allow "$(agent closure-critic sonnet 'x')"
+check "closure-critic with no model -> allow (guard-subagent-model.sh owns that refusal)" allow "$(agent closure-critic '' 'x')"
+silent "closure-critic on sonnet -> no output" "$(agent closure-critic sonnet 'x')"
+silent "closure-critic on sonnet at its own frontmatter effort (high) -> no output" \
+    "$(jq -cn '{tool_name:"Agent",tool_input:{subagent_type:"closure-critic",model:"sonnet",effort:"high",description:"d",prompt:"x"}}')"
+cc_err="$(agent closure-critic opus "$CCMARK" | bash "$HOOK" 2>&1 >/dev/null)"
+case "$cc_err" in
+    *"agent-model-escalation"*"closure-critic"*"ESCALATION reason: one hard call, the plan has a cross-section regression"*) ok "a rescued closure-critic echoes its ESCALATION reason on stderr" ;;
+    *) bad "a rescued closure-critic echoes nothing auditable - got: $cc_err" ;;
+esac
+cw_out="$(agent closure-writer opus 'x' | bash "$HOOK" 2>/dev/null)"
+cw_reason="$(printf '%s' "$cw_out" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)"
+case "$cw_reason" in
+    *"model: sonnet"*) ok "the closure-writer deny names model: sonnet" ;;
+    *) bad "the closure-writer deny does not name model: sonnet - got: $cw_reason" ;;
+esac
+cc_out="$(agent closure-critic opus 'x' | bash "$HOOK" 2>/dev/null)"
+cc_reason="$(printf '%s' "$cc_out" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)"
+case "$cc_reason" in
+    *"model: sonnet"*"ESCALATION:"*) ok "the closure-critic deny names model: sonnet and the ESCALATION line" ;;
+    *) bad "the closure-critic deny does not name sonnet and the ESCALATION line - got: $cc_reason" ;;
+esac
+check "judge-ro described as a closure check, no ESCALATION line -> still deny (decision 1606)" block \
+    "$(jq -cn '{tool_name:"Agent",tool_input:{subagent_type:"judge-ro",model:"opus",description:"closure check of the spec",prompt:"x"}}')"
+check "judge described as a closure check, no ESCALATION line -> still deny (decision 1606)" block \
+    "$(jq -cn '{tool_name:"Agent",tool_input:{subagent_type:"judge",model:"opus",description:"closure round 7 critic",prompt:"x"}}')"
+check "judge-ro on a CLOSURE-CHECK prompt line, no ESCALATION line -> still deny (decision 1606)" block \
+    "$(agent judge-ro opus $'CLOSURE-CHECK KEY-1 plan r7 0123456789ab\nreview it')"
+check "a name that only contains closure-writer is not the pinned type" allow "$(agent my-closure-writer opus 'x')"
+
 # The hook finds its policy relative to itself, so a sandboxed copy with its own
 # policy exercises the data-driven path without a test-only env seam.
 SB="$(mktemp -d -t guard-agent-model-sb.XXXXXX)" || { echo "failed to create temporary directory" >&2; exit 1; }
@@ -518,7 +633,17 @@ polset "{\"blocked_model_patterns\":[\"$FABLE_RE\"],\"min_reason_chars\":4,\"pla
 check "policy min_reason_chars is honoured (4)" allow "$(agent general-purpose fable $'x\nESCALATION: real')"
 polset '{"blocked_model_patterns":["("],"min_reason_chars":10,"placeholder_reasons":[]}'
 check "invalid regex in policy -> allow (fail-open)" allow "$(agent general-purpose fable 'x')"
+polset '{"blocked_model_patterns":["^(claude-)?opus"],"min_reason_chars":10,"placeholder_reasons":[]}'
+check "policy blocks opus: an ordinary general-purpose dispatch on opus is denied (control: the pattern is live)" block "$(agent general-purpose opus 'x')"
+check "policy blocks opus: a closure-critic on opus with a usable ESCALATION line is allowed (the marker overrides a blocked model)" allow "$(agent closure-critic opus "$CCMARK")"
+check "policy blocks opus: a closure-critic on opus with no ESCALATION line is denied" block "$(agent closure-critic opus 'x')"
+case "$(agent closure-critic haiku "$CCMARK" | bash "$HOOK" 2>/dev/null)" in
+    *"add a prompt line of its own"*) bad "a usable ESCALATION line on haiku: the deny still tells the caller to add one" ;;
+    *"usable but cannot rescue it"*) ok "a usable ESCALATION line on haiku: the deny says it cannot rescue it, with no add-a-line advice" ;;
+    *) bad "a usable ESCALATION line on haiku: the deny does not say it cannot rescue it" ;;
+esac
 polset '{"blocked_model_patterns":[],"min_reason_chars":10,"placeholder_reasons":[]}'
+check "policy blocks nothing: a closure-critic on opus with a usable ESCALATION line is allowed" allow "$(agent closure-critic opus "$CCMARK")"
 silent "policy without warn_model_patterns -> opus general-purpose is silent" "$(agent general-purpose opus 'x')"
 polset '{"blocked_model_patterns":[],"warn_model_patterns":["^sonnet$"],"min_reason_chars":10,"placeholder_reasons":[]}'
 warn "warn_model_patterns is DATA: listed sonnet -> warn" "$(agent general-purpose sonnet 'x')"

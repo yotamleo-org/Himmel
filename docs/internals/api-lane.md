@@ -17,7 +17,7 @@ feature's own switch.
 |---|---|---|
 | `scripts/api-lane/judge-call.sh` | API lane | always (a chief's verdict question) |
 | `scripts/api-lane/bulk-call.sh` | API lane | always |
-| `jira release rm-run` (release manager) | none: the model judge is parked and the door places each request with no call; the rest of this row is the parked judge's route (`HIMMEL_RM_JUDGE=model`) | only in the himmel repo with `judge` mapped in `roles.json` (see [The role map](#the-role-map)); there the launcher's fallback is off, and a failed lane call, a policy refusal included, makes `rm-run` rule the batch once on the subscription itself; a timed-out call ends the run |
+| `jira release rm-run` (release manager) | none: the model judge is removed and the door places each request with no call | never: `rm-run` makes no model call |
 | `scripts/cr/critic-first-pass.sh` (claude critic) | no standing row: the panel has no claude row, and the `claude_floor` critic (codex out of quota, with a loud alert from the panel) runs on the subscription, not the API lane; a claude row an adopter adds in `critics.local.json` is the only critic route here | provider `claude-api` for that adopter row; with the lane off, the refusal sends no alert (the lane is off by design) and the critic is skipped; a critic never runs on the subscription, for any refusal or failure; a policy refusal (exit 2 with the launcher's `claude-api: policy refusal:` line) makes the critic print `claude critic BROKE` and exit 1, never a clean skip |
 | `scripts/graphify/graph-cadence.sh --semantic` | `claude-cli` when run bare; the armed `graph-publish-himmel` runner passes `claude-api` on auto | `GRAPH_CADENCE_SEMANTIC_BACKEND=claude-api` |
 | `scripts/cleanup/steering-cull-cadence.sh` | `claude-cli` | `STEERING_CULL_BACKEND=claude-api`, or `arm --backend claude-api --api-account A\|B\|C\|D` |
@@ -101,9 +101,9 @@ For every other failure the launcher:
    The preflight is `scripts/lib/usage-preflight.sh` on the native lane, worker
    `sub-fallback:<kind>:<job>`, with every API-key variable removed.
 
-2. **Sends one Telegram alert** through the existing notification sender
-   (`scripts/telegram/session-status.ts notification`), type
-   `api-lane <class>`:
+2. **Sends one Telegram alert** through the bridge reply path
+   (`chief-route.ts reply --kind api-lane-alert operator`, a monitor kind the
+   router sends to the alerts chat), type `api-lane <class>`:
 
    ```text
    kind judge, account A, call-failed (exit 1): error_during_execution; fallback: off (HIMMEL_API_FALLBACK unset: default off)
@@ -138,12 +138,12 @@ For every other failure the launcher:
      after the sender exits 0, so a failed send does not mute the next failure.
      The stamp files live in `~/.himmel/state/api-lane-alerts/`.
    - The sender runs with every `ANTHROPIC_*`, `LQ_API_*` and
-     `CLAUDE_CODE_OAUTH_TOKEN` variable removed. It goes to
-     `TELEGRAM_GROUP_CHAT_ID`, or to the operator chat `TELEGRAM_CHAT_ID` when no
-     group id is set (both read from the environment, `himmel.conf` or `.env`).
-   - An alert is never dropped silently. With no chat id, with an explicitly empty
-     `TELEGRAM_GROUP_CHAT_ID` (a deliberate suppression of the send), without
-     `bun`, or when the sender fails (a timeout included), the launcher prints `claude-api: alert NOT delivered (<why>)` on stderr
+     `CLAUDE_CODE_OAUTH_TOKEN` variable removed. It names no chat: the
+     operator chat comes from access.json and the router picks the group. A
+     salus caller's line carries no content.
+   - An alert is never dropped silently. With no operator chat in access.json,
+     when the sender refuses the send (a test fixture or a test on the station),
+     without `bun`, or when the sender fails (a timeout included), the launcher prints `claude-api: alert NOT delivered (<why>)` on stderr
      and appends one row to `undelivered.jsonl` in the alert directory (kind,
      class, exit code, the redacted reason and why; never a key or a chat id). It
      writes no stamp, so the next failure alerts again.
@@ -196,7 +196,7 @@ The API call's own row and its reservation are settled as before.
 
 ### The native release judge row (parked)
 
-The release judge is parked: the door places requests with no model call, so this writer fires only under `HIMMEL_RM_JUDGE=model`.
+The model release judge is removed: the door places requests with no model call, so nothing writes this row any more. The rest of this section describes the removed judge's row.
 
 `launches.jsonl` has a second writer: the release judge's subscription run (`liveJudge` in
 `scripts/jira/src/commands/release.ts`) appends one `kind=judge` row per run, after the call returns. It is not

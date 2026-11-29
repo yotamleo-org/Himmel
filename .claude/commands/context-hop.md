@@ -1,6 +1,7 @@
 ---
 description: Hop to a fresh session near context limit.
-argument-hint: [--message "what to pick up"] [--delay <minutes>] [--print] [--dry-run] [--force]
+disable-model-invocation: true
+argument-hint: '[--message "what to pick up"] [--delay <minutes>] [--print] [--dry-run] [--force]'
 ---
 
 Operator-invoked context-hop: writes a snapshot to the handover root then either prints the command to run manually (`--print`) or schedules a relaunch via `arm-resume.sh` (default).

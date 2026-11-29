@@ -104,12 +104,19 @@
 #      --commit <head>`), since ci.yml has no push trigger and the mode main
 #      runs is otherwise never tested pre-merge. The FAIL line prints the exact
 #      `gh workflow run` command. A dispatch run that FAILED at the head still
-#      passes, as a PRE-EXISTING line, when every one of its failed jobs also
-#      failed in the default branch's latest completed scheduled/push run of the
-#      same workflow; a job red only on the PR still FAILs and is named, unless
-#      the run logs show it failed only suites (`[FAIL] <suite> (` lines) that
-#      also failed on main, in whatever job (a re-shard moved them); an
-#      unreadable log or a job showing no failed suite keeps the FAIL. A head
+#      passes, as a PRE-EXISTING line, when the default branch's latest
+#      completed scheduled/push run of the same workflow is red and every failed
+#      job of the PR's run is explained: it ended `failure`, the run log names a
+#      failed suite for it (the runner's own `[FAIL] <suite> (` / `[CAP
+#      EXCEEDED] <suite> (` line), and each of its failed steps in the jobs JSON
+#      is on WF_SUITE_STEPS; and every such suite also failed in some job of
+#      main's run (a re-shard moves suites), compared as a whole string. A job on
+#      WF_DERIVED_JOBS whose only failed step is its listed step passes beside
+#      explained jobs when main failed it too. A suite red only on the PR FAILs
+#      and is named with its job. Any other failed job (an unreadable log, a
+#      cancelled or timed-out job, no failed suite, no or an unlisted failed
+#      step, steps missing) FAILs with `UNRESOLVED:` naming the job and why;
+#      ci.yml has no rows on those lists, so its red runs never pass. A head
 #      with no dispatch run of its own passes the same way on a failed dispatch
 #      run of the PR branch at an ANCESTOR of the head, when the PR's own change
 #      to every file it touches is the same at that ancestor and at the head
@@ -172,7 +179,11 @@
 #      `Local suites: <path>` line needs local proof. Every subprocess and network
 #      read is bounded (the reads of local files are not); an unreadable impacted
 #      list, an unresolvable range, no timeout binary or a timed-out read FAILs. Not part
-#      of `--only 7`.
+#      of `--only 7`. The list is the one step 3.6 recorded for the head (the row's
+#      `suites_blob` file) when its four conditions hold, else the live read; a note
+#      names the first failed condition, and a failed or timed-out merge-base or
+#      --lister-id read falls back to the live read instead of FAILing
+#      (docs/internals/validation-gates.md item 19).
 #
 # 16. outside-PR full review: for an outside PR (a fork, a deleted author, or a
 #      non-Bot author not in scripts/ci/ticket-id-internal-authors.txt; the same
@@ -219,6 +230,20 @@
 #      comment, a release-ruling audit copy, a merge notice and a polish-noted comment need none. No
 #      ticket key, no doc, no launch record or an unreadable comment list WARNs, never FAILs.
 #      Part of `--only 7`.
+#
+# 22. Lane gate: a Codex-built PR is ready only with a signed lane verdict for its exact
+#      head. The PR is Codex-built when its head branch is `codex/*`, or when a line of
+#      <cache>/launch-logs/*.log that starts `headed-arm-worker: ` carries the tokens
+#      `role=worker`, `branch=<head branch>` and `repo=<the anchor's bucket>` (exact tokens,
+#      found with one `grep -rlF`) with `lane=claudex` or `lane=codex`
+#      (scripts/cr/lane-classify.sh lane_classify_record). Such a PR passes only when
+#      go_trust_verdict accepts `<go root>/lane` for qid `lane-pr<PR>` at <head> and every
+#      GO record for <head> there carries the signed header lines `lane-rubric: R1-R4` and
+#      `model: claude-…` and no `delta:` line (write-verdict.sh --lane writes it; no
+#      merge-trust reader reads under `<go root>/lane/`). No matching line PASSes as
+#      Claude-built, saying so; an unreadable launch-logs dir, an unloadable classifier,
+#      or a go root or scope that cannot be resolved FAILs. With nothing to classify no
+#      library is loaded. Not part of `--only 7`.
 #
 # Owner/repo are derived from `gh repo view --json owner,name`, never hard-
 # coded (so this runs the same in any clone/fork). It writes no CR ledger rows,
@@ -1621,6 +1646,13 @@ WF_DISPATCH_EXEMPT="
 .github/workflows/pr-title-lint.yml
 .github/workflows/release.yml
 "
+# A WF_SUITE_STEPS row `<workflow file><TAB><step>` is a step that runs the suite runner, named as the jobs
+# JSON prints it. A WF_DERIVED_JOBS row `<PR job><TAB><main job><TAB><the only step allowed to fail>` is a job
+# whose red is derived from shard jobs that are themselves compared by suite. Exact strings only; an edit to
+# either list is reviewed like the exempt list.
+# shellcheck disable=SC2016  # the step name is the workflow's literal script line, $SUITES unexpanded
+WF_SUITE_STEPS=$(printf '%s\t%s' macos-cadence.yml 'Run if [ -n "$SUITES" ]; then')
+WF_DERIVED_JOBS=$(printf '%s\t%s\t%s' 'macos-cadence / summary' 'macos-cadence / summary' 'macOS jobs must have passed')
 wf_files=$(printf '%s\n' "$files_json" | grep -E '^\.github/workflows/[^/]+\.ya?ml$' || true)
 if [ -z "$files_json" ]; then
     echo "[FAIL] 10. cannot read PR files — workflow_dispatch run not checked"
@@ -1629,15 +1661,12 @@ elif [ -z "$wf_files" ]; then
     echo "[PASS] 10. no workflow files touched — workflow_dispatch run not applicable"
 else
     wf_err=""; wf_ids=""; wf_notes=""; wf_note=""; wf_why=""
-    # wf_failed_jobs <run id> [main]: the run's failed job names, sorted, one per line (a matrix shard
-    # is one job); rc 1 when the run cannot be read. The PR's run counts every unsuccessful conclusion
-    # (failure, timed_out, cancelled, ...); with `main` only failure and timed_out count, because a job
-    # main cancelled never ran and so is no evidence it is red there. gh pages the jobs itself.
     wf_failed_jobs() {
-        local body sel='.conclusion != null and (.conclusion | IN("success", "skipped", "neutral") | not)'
-        [ "${2:-}" != main ] || sel='.conclusion | IN("failure", "timed_out")'
+        local body fmt sel='.conclusion != null and (.conclusion | IN("success", "skipped", "neutral") | not)'
+        fmt="\"\\(.name)\\t\\(.conclusion)\\t\" + (if (.steps | type) == \"array\" then [.steps[] | select($sel) | .name] | join(\"\\u001f\") else \"\\u001e\" end)"
+        [ "${2:-}" != main ] || { sel='.conclusion | IN("failure", "timed_out")'; fmt=.name; }
         body=$("$GH" run view "$1" --repo "$nwo" --json jobs 2>/dev/null) || return 1  # swallow-ok: a failed read returns 1, the caller reads it as not pre-existing
-        printf '%s' "$body" | jq -r ".jobs[]? | select($sel) | .name" 2>/dev/null | sort -u  # swallow-ok: unparsable jobs read as an empty set, which the caller rejects
+        printf '%s' "$body" | jq -r ".jobs[]? | select($sel) | $fmt" 2>/dev/null | sort -u  # swallow-ok: unparsable jobs read as an empty set, which the caller rejects
     }
     # wf_failed_suites <run id>: the run log's failed suites as `<job><TAB><suite>` lines, sorted, from the
     # runner's own `[FAIL] <suite> (` / `[CAP EXCEEDED] <suite> (` line (the text right after the log's
@@ -1645,7 +1674,7 @@ else
     # whose retry passed prints neither). rc 1 when the log cannot be read.
     wf_failed_suites() {
         local log
-        log=$("$GH" run view "$1" --repo "$nwo" --log 2>/dev/null) || return 1  # swallow-ok: a failed read returns 1, the caller keeps the job-name FAIL
+        log=$("$GH" run view "$1" --repo "$nwo" --log 2>/dev/null) || return 1  # swallow-ok: a failed read returns 1, the caller reads it as UNRESOLVED
         printf '%s\n' "$log" | awk -F'\t' 'NF >= 3 && $3 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:.]+Z / {
             t = substr($3, index($3, " ") + 1)
             if (index(t, "[FAIL] ") == 1) t = substr(t, 8)
@@ -1655,39 +1684,21 @@ else
             if (a[1] != "") print $1 "\t" a[1]
         }' | sort -u
     }
-    # wf_suite_rescue <pr run id> <main run id> <jobs the job-name check refused, one per line>: rc 0 and
-    # wf_rescued set (the failed suites, comma-separated) when every one of those jobs shows failed suites
-    # in the PR run's log and every such suite also failed somewhere in main's run: the same test red on
-    # main in another shard, so a re-shard cannot make it look new. rc 1 otherwise; wf_why names a suite red
-    # only on the PR, and stays as the caller set it when a log is unreadable or a job shows no failed suite.
-    wf_suite_rescue() {
-        local pr_s main_s j s_new s_all="" bad=""
-        pr_s=$(wf_failed_suites "$1") || return 1
-        main_s=$(wf_failed_suites "$2") || return 1
-        [ -n "$pr_s" ] && [ -n "$main_s" ] || return 1
-        while IFS= read -r j; do
-            [ -n "$j" ] || continue
-            s_new=$(printf '%s\n' "$pr_s" | awk -F'\t' -v j="$j" '$1 == j { print $2 }')
-            [ -n "$s_new" ] || return 1
-            s_all="$s_all
-$s_new"
-        done <<EOF
-$3
-EOF
-        s_all=$(printf '%s\n' "$s_all" | sed '/^$/d' | sort -u)
-        bad=$(printf '%s\n' "$s_all" | grep -vxFf <(printf '%s\n' "$main_s" | cut -f2) || true)  # swallow-ok: every suite red on main is grep rc 1 and an empty set is the answer
-        if [ -n "$bad" ]; then
-            wf_why="run $1 failed suite(s) not red on main run $2: $(printf '%s' "$bad" | paste -sd, - | sed 's/,/, /g')"
-            return 1
-        fi
-        wf_rescued=$(printf '%s' "$s_all" | paste -sd, - | sed 's/,/, /g')
+    wf_join() { awk 'length($0) { printf "%s%s", (n++ ? ", " : ""), $0 }'; }
+    wf_off_list() {
+        local off
+        off=$(printf '%s' "$1" | tr '\037' '\n' | grep -vxF -f <(printf '%s\n' "$2"))
+        [ "$?" -le 1 ] || return 1
+        printf '%s\n' "$off" | sed -n 1p
     }
-    # wf_preexisting <workflow file> <failed dispatch run id>: rc 0 and wf_note set when every failed
-    # job of that run also failed in the default branch's latest completed scheduled/push run
-    # of the same workflow, or (a job moved to another shard) when each refused job fails only suites that
-    # also failed on main. Otherwise rc 1 and wf_why says why (empty when main is not red).
+    # wf_preexisting <workflow file> <failed dispatch run id>: rc 0 and wf_note set when the default branch's
+    # latest completed scheduled/push run of the workflow is red, every failed job of the run is explained (it
+    # ended `failure`, its log names a failed suite, each failed step is on WF_SUITE_STEPS) or is a
+    # WF_DERIVED_JOBS job beside one, and every explained suite also failed in some job of main's run. Otherwise
+    # rc 1 and wf_why says why: empty when main is not red, `UNRESOLVED:` when the record cannot explain a job.
     wf_preexisting() {
-        local main_runs main_row main_id main_event pr_jobs main_jobs new rc wf_rescued=""
+        local main_runs main_row main_id main_event pr_jobs main_jobs pr_s main_s name concl steps suites row why
+        local expl="" derived="" unres="" pairs="" bad="" suite_steps rc
         wf_why=""
         main_runs=$("$GH" run list --repo "$nwo" --workflow "$1" --branch "${tp_branch:-main}" --json databaseId,status,conclusion,event --limit 20 2>/dev/null) || { wf_why="cannot read main's runs"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
         main_row=$(printf '%s' "$main_runs" | jq -r '[.[] | select(.status == "completed" and (.event == "schedule" or .event == "push"))][0] | select(.conclusion == "failure" or .conclusion == "timed_out") | "\(.databaseId) \(.event)"' 2>/dev/null)  # swallow-ok: unparsable runs read as empty, which returns 1 on the next line
@@ -1695,17 +1706,45 @@ EOF
         main_id="${main_row%% *}"; main_event="${main_row#* }"
         pr_jobs=$(wf_failed_jobs "$2") && [ -n "$pr_jobs" ] || { wf_why="cannot read the failed jobs of run $2"; return 1; }
         main_jobs=$(wf_failed_jobs "$main_id" main) && [ -n "$main_jobs" ] || { wf_why="cannot read the failed jobs of main run $main_id"; return 1; }
-        new=$(printf '%s\n' "$pr_jobs" | grep -vxFf <(printf '%s\n' "$main_jobs")) && rc=0 || rc=$?
-        if [ "$rc" -gt 1 ]; then
-            wf_why="cannot compare the failed jobs of run $2 with main run $main_id"
-            return 1
-        fi
-        if [ -n "$new" ]; then
-            wf_why="run $2 failed on suites not red on main run $main_id: $(printf '%s' "$new" | paste -sd, - | sed 's/,/, /g')"
-            wf_suite_rescue "$2" "$main_id" "$new" || return 1
-            wf_why=""
-        fi
-        wf_note="PRE-EXISTING: $1 dispatch run $2 failed only on suites already red on main ($main_event run $main_id): $(printf '%s' "$pr_jobs" | paste -sd, - | sed 's/,/, /g')${wf_rescued:+ — job(s) moved shard, failed suite(s) red on main: $wf_rescued}"
+        pr_s=$(wf_failed_suites "$2") || { wf_why="UNRESOLVED: the log of run $2 cannot be read, so its failed suites cannot be compared"; return 1; }
+        main_s=$(wf_failed_suites "$main_id") || { wf_why="UNRESOLVED: the log of run $main_id cannot be read, so its failed suites cannot be compared"; return 1; }
+        suite_steps=$(printf '%s\n' "$WF_SUITE_STEPS" | WF_W="$1" awk -F'\t' '$1 == ENVIRON["WF_W"] { print substr($0, length($1) + 2) }')
+        while IFS="$(printf '\t')" read -r name concl steps; do
+            [ -n "$name" ] || continue
+            suites=$(printf '%s\n' "$pr_s" | WF_J="$name" awk -F'\t' '$1 == ENVIRON["WF_J"]')
+            row=$(printf '%s\n' "$WF_DERIVED_JOBS" | WF_J="$name" awk -F'\t' '$1 == ENVIRON["WF_J"] { print; exit }')
+            why=""
+            if [ "$concl" != failure ]; then why="$concl"
+            elif [ "$steps" = "$(printf '\036')" ]; then why="steps unreadable"
+            elif [ -z "$steps" ]; then why="no failed step"
+            elif [ -n "$row" ]; then
+                if ! why=$(wf_off_list "$steps" "$(printf '%s' "$row" | cut -f3)"); then why="derived: steps cannot be compared"
+                elif [ -n "$why" ]; then why="derived: failed step $why"
+                elif ! printf '%s\n' "$main_jobs" | grep -qxF -- "$(printf '%s' "$row" | cut -f2)"; then why="derived: main's $(printf '%s' "$row" | cut -f2) not red"
+                elif [ -z "$suites" ]; then derived="$derived
+$name"; continue
+                fi
+            fi
+            if [ -z "$why" ] && [ -z "$suites" ]; then why="no failed suite"
+            elif [ -z "$why" ]; then
+                if ! why=$(wf_off_list "$steps" "$suite_steps"); then why="steps cannot be compared"
+                elif [ -n "$why" ]; then why="failed step $why"; fi
+            fi
+            if [ -n "$why" ]; then unres="$unres
+$name ($why)"; continue; fi
+            expl="$expl
+$name"; pairs="$pairs
+$suites"
+        done <<EOF
+$pr_jobs
+EOF
+        bad=$(printf '%s\n' "$pairs" | cut -f2 | sed '/^$/d' | sort -u | grep -vxFf <(printf '%s\n' "$main_s" | cut -f2 | sed '/^$/d')) && rc=0 || rc=$?
+        [ "$rc" -le 1 ] || { wf_why="cannot compare the failed suites of run $2 with main run $main_id"; return 1; }
+        [ -z "$bad" ] || wf_why="run $2 failed on suites not red on main run $main_id: $(awk -F'\t' 'NR == FNR { b[$0]; next } $2 in b { print $2 " (" $1 ")" }' <(printf '%s\n' "$bad") <(printf '%s\n' "$pairs") | wf_join)"
+        [ -z "$unres" ] || wf_why="${wf_why:+$wf_why; }UNRESOLVED: run $2 job(s) the logs do not explain: $(printf '%s\n' "$unres" | wf_join)"
+        [ -n "$expl" ] || [ -z "$derived" ] || wf_why="${wf_why:+$wf_why; }UNRESOLVED: run $2 failed only derived job(s) ($(printf '%s\n' "$derived" | wf_join)), which name no suite"
+        [ -z "$wf_why" ] && [ -n "$expl" ] || return 1
+        wf_note="PRE-EXISTING: $1 dispatch run $2 failed only on suites already red on main ($main_event run $main_id): $(printf '%s\n' "$pairs" | cut -f2 | sed '/^$/d' | sort -u | wf_join); failed job(s): $(printf '%s\n' "$expl" | wf_join)${derived:+; derived job(s) red with them: $(printf '%s\n' "$derived" | wf_join)}"
     }
     # wf_wiring_only <workflow path>: rc 0 when the PR's diff of that file is the macos-cadence `suites`
     # wiring and nothing else. Every added line, trimmed, must be blank, a whole-line comment, or one of the
@@ -1996,6 +2035,19 @@ else
 fi
 fi  # ONLY7 == 0: check 11
 
+anchor_primary() {
+    local a="${READY_CHECK_ANCHOR:-}"
+    if [ -z "$a" ]; then
+        a=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+            git -C "$SELF_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || a=""
+        case "$a" in
+            */.git) a="${a%/.git}" ;;
+            *) a=$(cd "$SELF_DIR/../../.." && pwd) ;;
+        esac
+    fi
+    printf '%s' "$a"
+}
+
 TRUST_PATH=""
 if [ "$ONLY7" -eq 0 ]; then
 # ── 12. trust path, computed from the PR diff ──
@@ -2003,15 +2055,7 @@ if [ "$ONLY7" -eq 0 ]; then
 # the default branch's list against the PR's REST file listing). The worker's READY
 # text is never consulted. A refusal (unreadable list, head moved, listing cut
 # short, stale anchor) FAILs and prints no TRUST-PATH line: it never reads as "no".
-tp_anchor="${READY_CHECK_ANCHOR:-}"
-if [ -z "$tp_anchor" ]; then
-    tp_anchor=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
-        git -C "$SELF_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || tp_anchor=""
-    case "$tp_anchor" in
-        */.git) tp_anchor="${tp_anchor%/.git}" ;;
-        *) tp_anchor=$(cd "$SELF_DIR/../../.." && pwd) ;;
-    esac
-fi
+tp_anchor=$(anchor_primary)
 tp_rc=0; tp_out=""
 if [ -z "$tp_branch" ]; then
     tp_rc=2; tp_out="cannot resolve the default branch (gh repo view --json defaultBranchRef gave none)"
@@ -2655,9 +2699,39 @@ check_suite_evidence() {
     rm -rf "$d"
     trap - EXIT
 }
+s17_hex() { LC_ALL=C expr "$1" : '[0-9a-f]\{40\}$' >/dev/null || LC_ALL=C expr "$1" : '[0-9a-f]\{64\}$' >/dev/null; }
+s17_recorded() {
+    local d="$1" blob mb lister n lid la
+    s17_cond=""
+    if [ -z "$row" ]; then s17_cond="no impacted row"; return 1; fi
+    blob=$(printf '%s' "$row" | jq -r '.suites_blob // empty | strings' 2>/dev/null) || blob=""  # swallow-ok: an unreadable field is no list
+    mb=$(printf '%s' "$row" | jq -r '.mb // empty | strings' 2>/dev/null) || mb=""  # swallow-ok: an unreadable field is no list
+    lister=$(printf '%s' "$row" | jq -r '.lister // empty | strings' 2>/dev/null) || lister=""  # swallow-ok: an unreadable field is no list
+    n=$(printf '%s' "$row" | jq -r '.impacted_n // empty | numbers' 2>/dev/null) || n=""  # swallow-ok: an unreadable count fails condition 4
+    if ! s17_hex "$blob" || ! s17_hex "$mb" || ! s17_hex "$lister"; then s17_cond="the row has no list"; return 1; fi
+    s17_mb=$(pr_mb_git merge-base refs/remotes/origin/main "$SHA" 2>/dev/null) || s17_mb=""  # swallow-ok: an empty merge-base fails condition 2
+    if [ -z "$s17_mb" ]; then s17_cond="merge-base unreadable"; return 1; fi
+    if [ "$mb" != "$s17_mb" ]; then s17_cond="merge-base differs"; return 1; fi
+    la=$(anchor_primary)
+    if ! s17_run "impacted-suites.sh --lister-id" "$(s17_bound 15)" "$d/lid" bash "$la/scripts/cr/impacted-suites.sh" --lister-id; then
+        s17_why=""; s17_cond="lister unreadable"; return 1
+    fi
+    lid=$(head -n 1 "$d/lid")
+    if ! s17_hex "$lid"; then s17_cond="lister unreadable"; return 1; fi
+    if [ "$lister" != "$lid" ]; then s17_cond="lister moved"; return 1; fi
+    lid=""
+    if [ -f "${common_dir}/impacted-lists/$blob.txt" ] && [ ! -L "${common_dir}/impacted-lists/$blob.txt" ] \
+        && "$_TIMEOUT_BIN" -k 5 "$(s17_bound 15)" cp "${common_dir}/impacted-lists/$blob.txt" "$d/imp.rec" 2>/dev/null; then
+        lid=$(git hash-object --no-filters -- "$d/imp.rec" 2>/dev/null) || lid=""  # swallow-ok: an unreadable copy fails condition 4
+    fi
+    if [ "$lid" != "$blob" ] || [ "$(wc -l < "$d/imp.rec" | tr -d ' ')" != "$n" ]; then
+        s17_cond="list file missing or altered"; return 1
+    fi
+    mv "$d/imp.rec" "$d/imp.raw" || { s17_cond="list file missing or altered"; return 1; }
+}
 s17_body() {
     local d="$1" anchor n_imp branch ledger row="" have_row=0 run_id="" agg n_ci=0 n_local=0 n_ruled=0 s why bad=0 reasons="" ruled_names="" grc
-    local js_names="" job tier n_tskip=0 tskip_names=""
+    local js_names="" job tier n_tskip=0 tskip_names="" s17_cond="" s17_mb=""
     s17_why=""
     _TIMEOUT_BIN=""
     # shellcheck source=../../lib/timeout-bin.sh
@@ -2673,9 +2747,35 @@ s17_body() {
     # The anchor's copy, so a PR cannot narrow its own list. It diffs from
     # merge-base(origin/main, SHA) itself and exits 2 when there is none.
     anchor="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}"
-    if ! s17_run impacted-suites.sh "$(s17_bound 30)" "$d/imp.raw" bash "$anchor/scripts/cr/impacted-suites.sh" "refs/remotes/origin/main..$SHA"; then
-        s17_fail "cannot read the impacted list for origin/main..${SHA:0:7}: $s17_why"
-        return 0
+
+    branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || branch=""  # swallow-ok: an empty branch reads no row
+    ledger="${common_dir:-}/cr-critic-scores.jsonl"
+    : > "$d/lp"
+    : > "$d/rs"
+    if [ -n "$branch" ] && [ -n "${common_dir:-}" ] && [ -r "$ledger" ]; then
+        o16_branch="$branch"; o16_ledger="$ledger"
+        row=$(o16_ledger impacted 'select(.status == "ok") | tojson' | tail -n 1)
+    fi
+    if [ -n "$row" ]; then
+        have_row=1
+        printf '%s' "$row" | jq -r '(.local_pass // []) | .[] | strings' 2>/dev/null | sort -u > "$d/lp" || : > "$d/lp"  # swallow-ok: a malformed field is no local proof
+        printf '%s' "$row" | jq -r '(.ruled_skip // []) | .[] | strings' 2>/dev/null | sort -u > "$d/rs" || : > "$d/rs"  # swallow-ok: a malformed field is no local proof
+    fi
+
+    if s17_recorded "$d"; then
+        s=$(printf '%s' "$row" | jq -r '.ts // "?"' 2>/dev/null) || s="?"  # swallow-ok: the ts is only a label
+        echo "       note: impacted list from the ledger row at ${SHA:0:7} ($s, $(wc -l < "$d/imp.raw" | tr -d ' ') suites)"
+    else
+        echo "       note: the recorded impacted list is not used ($s17_cond); reading it live"
+        if ! s17_run impacted-suites.sh "$(s17_bound 30)" "$d/imp.raw" bash "$anchor/scripts/cr/impacted-suites.sh" "refs/remotes/origin/main..$SHA"; then
+            s17_fail "cannot read the impacted list for origin/main..${SHA:0:7}: $s17_why"
+            case "$s17_why:$s17_cond" in
+                *"timed out"*:"merge-base unreadable"|*"timed out"*:"lister unreadable") ;;
+                *"timed out"*:*)
+                    echo "       the impacted row for ${SHA:0:7} did not stand ($s17_cond): the chief re-records it with pr-check step 3.6's record fence (scripts/cr/pr-check-ref/33-step3-impacted.md) by HIMMEL_REPO's own path, from the branch's worktree root, with that head's own verdict file or one rebuilt from the replaced row, plus a line for each suite --check names as missing; from a detached worktree of the head when the branch's is gone (docs/internals/validation-gates.md item 19)" ;;
+            esac
+            return 0
+        fi
     fi
     grc=0
     grep -v '^$' "$d/imp.raw" > "$d/imp.nz" 2> /dev/null || grc=$?  # grc 1 is no line, an empty list
@@ -2694,21 +2794,6 @@ s17_body() {
     fi
     printf '%s\n' "$files_json" | tr -d '\r' | sort -u > "$d/files"
 
-    # local proof: the newest ok `impacted` row at this head and branch
-    branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || branch=""  # swallow-ok: an empty branch reads no row
-    ledger="${common_dir:-}/cr-critic-scores.jsonl"
-    : > "$d/lp"
-    : > "$d/rs"
-    if [ -n "$branch" ] && [ -n "${common_dir:-}" ] && [ -r "$ledger" ]; then
-        # item 16's reader: rows of this head, branch and PR, oldest first; the newest ok one is the proof
-        o16_branch="$branch"; o16_ledger="$ledger"
-        row=$(o16_ledger impacted 'select(.status == "ok") | tojson' | tail -n 1)
-    fi
-    if [ -n "$row" ]; then
-        have_row=1
-        printf '%s' "$row" | jq -r '(.local_pass // []) | .[] | strings' 2>/dev/null | sort -u > "$d/lp" || : > "$d/lp"  # swallow-ok: a malformed field is no local proof
-        printf '%s' "$row" | jq -r '(.ruled_skip // []) | .[] | strings' 2>/dev/null | sort -u > "$d/rs" || : > "$d/rs"  # swallow-ok: a malformed field is no local proof
-    fi
     # `Local suites: <path>` body lines, one path each (the body is item 7's, CR-stripped)
     printf '%s\n' "${cov_body:-}" | sed -e 's/[[:space:]]*$//' | sed -n 's/^Local suites: \(..*\)$/\1/p' | sort -u > "$d/ls"
     while IFS= read -r s; do
@@ -3041,6 +3126,150 @@ if [ "$ONLY7" -eq 1 ]; then
     echo "COVERAGE-LINT FAIL"
     exit 1
 fi
+
+# shellcheck disable=SC2016  # awk program text
+C22_LINES='{
+    f = $0; nm = f; sub(/.*\//, "", nm)
+    while ((st = (getline ln < f)) > 0) {
+        if (index(ln, "headed-arm-worker: ") != 1) continue
+        n = split(ln, t, /[ \t]+/); w = 0; br = 0; rp = (repo == ""); lane = ""
+        for (i = 1; i <= n; i++) {
+            if (t[i] == "role=worker") w = 1
+            else if (t[i] == "branch=" b) br = 1
+            else if (repo != "" && t[i] == "repo=" repo) rp = 1
+            else if (index(t[i], "lane=") == 1) lane = substr(t[i], 6)
+        }
+        if (w && br && rp && lane != "") print lane "\t" nm
+    }
+    if (st < 0) { print "unreadable\t" f; exit 2 }
+    close(f)
+}'
+c22_verdict() (
+    # shellcheck source=/dev/null
+    . "$1/handover-path.sh" 2>/dev/null || exit 3  # swallow-ok: rc 3 is the caller's cannot-load FAIL
+    # shellcheck source=/dev/null
+    . "$1/go-gate.sh" 2>/dev/null || exit 3  # swallow-ok: rc 3 is the caller's cannot-load FAIL
+    { declare -F go_resolve_root && declare -F go_trust_verdict && declare -F go_verdict_scope && declare -F go_verdict_snapshot && declare -F go_verdict_mac_ok_text; } >/dev/null || exit 3
+    local root why scope f name hdr m first="" fm=""
+    if ! root=$(go_resolve_root "$2" 2>/dev/null); then  # swallow-ok: a failure FAILs item 22, its reason read on the next line
+        why=$(go_resolve_root "$2" 2>&1 >/dev/null | tr '\n' ' ')  # swallow-ok: the reason is only quoted in the FAIL line
+        printf 'FAIL\tthe go root cannot be resolved (%s)\n' "${why% }"
+        exit 0
+    fi
+    if ! why=$(go_trust_verdict "$root/lane" "lane-pr$3" "$4" "$2" "$3"); then
+        printf 'FAIL\t%s\n' "$(printf '%s' "$why" | tr '\n' ' ' | sed 's/ *$//; s/\.$//')"
+        exit 0
+    fi
+    scope=$(go_verdict_scope "$2") || { printf 'FAIL\tcannot resolve this repo'"'"'s <user>/<bucket> verdict scope\n'; exit 0; }
+    for f in "$root/lane/$scope/verdicts/lane-pr$3"/*.md; do
+        [ -f "$f" ] || continue
+        go_verdict_snapshot "$f" || { printf 'FAIL\tthe verdict in %s cannot be read whole\n' "$f"; exit 0; }
+        hdr=$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin)
+        # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+        case "$hdr" in
+            '**NO-GO** for head `'"$4"'`'|'**NO-GO** for head `'"$4"'`.') printf 'FAIL\tthe verdict in %s is NO-GO for head %s\n' "$f" "$4"; exit 0 ;;
+            '**GO** for head `'"$4"'`'|'**GO** for head `'"$4"'`.') ;;
+            *) continue ;;
+        esac
+        name=${f##*/}; name=${name%.md}
+        go_verdict_mac_ok_text "$GO_VERDICT_SNAP" "$scope" "lane-pr$3" "$name" || { printf 'FAIL\tthe verdict in %s carries no valid mac\n' "$f"; exit 0; }
+        hdr=$(printf '%s' "$GO_VERDICT_SNAP" | tr -d '\r' | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR >= n { if (!NF) exit; print }')
+        if grep -q '^delta:' <<< "$hdr"; then printf 'FAIL\tthe record is a no-op carry\n'; exit 0; fi
+        if ! grep -qx 'lane-rubric: R1-R4' <<< "$hdr"; then printf 'FAIL\tthe record has no lane-rubric line\n'; exit 0; fi
+        m=$(printf '%s\n' "$hdr" | sed -n 's/^model: //p' | head -n 1)
+        case "$m" in
+            claude-*) ;;
+            *) printf 'FAIL\tthe lane verdict for %s declares model %s, not a Claude model\n' "$4" "${m:-<none>}"; exit 0 ;;
+        esac
+        [ -n "$first" ] || { first=$f; fm=$m; }
+    done
+    [ -n "$first" ] || { printf 'FAIL\tno signed lane GO for %s remains under %s\n' "$4" "$root/lane/$scope/verdicts/lane-pr$3"; exit 0; }
+    printf 'PASS\t%s\t%s\n' "$fm" "$first"
+)
+check_lane_gate() {
+    local b dir up files rc=0 lines="" r="" rnote="" lib cr anchor l lanes_txt codex marker="" cls out lanes=()
+    b=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || b=""  # swallow-ok: an unreadable branch FAILs just below
+    if [ -z "$b" ]; then
+        echo "[FAIL] 22. lane gate: cannot read the PR's head branch"
+        mark_fail
+        return 0
+    fi
+    lib="$SELF_DIR/../../lib"
+    cr="$SELF_DIR/../../cr"
+    anchor=$(anchor_primary)
+    dir="${HIMMELCTL_CACHE_DIR:-${HOME:-}/.claude/himmel}/launch-logs"
+    up=$dir
+    while [ -n "$up" ] && [ ! -e "$up" ] && [ ! -L "$up" ]; do
+        case "$up" in */*) up=${up%/*} ;; *) up="" ;; esac
+    done
+    if [ -n "$up" ] && [ "$up" != "$dir" ] && { [ ! -d "$up" ] || [ ! -x "$up" ]; }; then
+        echo "[FAIL] 22. lane gate: cannot read the launch records under $dir ($up cannot be searched)"
+        mark_fail
+        return 0
+    fi
+    if [ -e "$dir" ] || [ -L "$dir" ]; then
+        files=$(grep -rlF --include='*.log' -e "branch=$b" -- "$dir" 2>/dev/null) || rc=$?  # swallow-ok: a grep error FAILs just below
+        if [ "$rc" -gt 1 ]; then
+            echo "[FAIL] 22. lane gate: cannot read the launch records under $dir"
+            mark_fail
+            return 0
+        fi
+        if [ -n "$files" ]; then
+            r=$( . "$lib/go-gate.sh" 2>/dev/null && go_repo_bucket "$anchor" ) || r=""  # swallow-ok: no bucket skips the repo= match, named in the line
+            [ -n "$r" ] || rnote=" (repo not checked: the anchor $anchor is not a git checkout)"
+            rc=0
+            lines=$(printf '%s\n' "$files" | awk -v b="$b" -v repo="$r" "$C22_LINES") || rc=$?
+            if [ "$rc" -ne 0 ]; then
+                echo "[FAIL] 22. lane gate: cannot read the launch records under $dir"
+                mark_fail
+                return 0
+            fi
+        fi
+    fi
+    if [ -z "$lines" ]; then
+        case "$b" in
+            codex/*) ;;
+            *)
+                echo "[PASS] 22. lane gate: not owed — no worker launch record names branch $b, so it reads as Claude-built$rnote"
+                return 0 ;;
+        esac
+    fi
+    while IFS= read -r l; do
+        [ -z "$l" ] || lanes+=("$l")
+    done <<EOF
+$(printf '%s\n' "$lines" | cut -f1 | sort -u)
+EOF
+    lanes_txt=$(printf '%s, ' ${lanes[@]+"${lanes[@]}"})
+    cls=$( . "$cr/lane-classify.sh" 2>/dev/null && declare -F lane_classify_record >/dev/null && lane_classify_record "$b" ${lanes[@]+"${lanes[@]}"} ) || cls=""  # swallow-ok: an empty class FAILs just below
+    case "$cls" in
+        claude)
+            echo "[PASS] 22. lane gate: not owed — worker launch record(s) for branch $b name lane(s) ${lanes_txt%, }$rnote"
+            return 0 ;;
+        cheap-codex) ;;
+        *)
+            echo "[FAIL] 22. lane gate: cannot load the lane classifier ($cr/lane-classify.sh)"
+            mark_fail
+            return 0 ;;
+    esac
+    case "$b" in codex/*) marker="branch codex/*" ;; esac
+    codex=$(printf '%s\n' "$lines" | awk -F '\t' '$1 == "claudex" || $1 == "codex" { printf "%slane=%s in %s", s, $1, $2; s = ", " }')
+    [ -z "$codex" ] || marker="${marker:+$marker, }$codex"
+    rc=0
+    out=$(c22_verdict "$lib" "$anchor" "$PR" "$SHA") || rc=$?
+    case "$rc:$out" in
+        0:PASS*)
+            out=${out#PASS	}
+            echo "[PASS] 22. lane gate: Codex-built ($marker); lane verdict GO for $SHA, model ${out%%	*} as declared by its writer (${out#*	})$rnote" ;;
+        0:FAIL*)
+            echo "[FAIL] 22. lane gate: Codex-built ($marker) and ${out#FAIL	}$rnote"
+            echo "       a Claude validating session reviews $SHA with the lane rubric R1-R4 (docs/internals/validation-gates.md §2) and records it: bash $anchor/scripts/handover/chief-kit/write-verdict.sh lane-pr$PR GO|NO-GO $SHA --lane --pr $PR --evidence-file <file> --model <id> --effort <level>"
+            mark_fail ;;
+        *)
+            echo "[FAIL] 22. lane gate: Codex-built ($marker) and the go root cannot be resolved (handover-path.sh or go-gate.sh does not load from $lib)"
+            mark_fail ;;
+    esac
+}
+check_lane_gate
 
 echo "---"
 echo "The three-dot diff read (git diff origin/main...HEAD) stays the chief's own judgement — this script does not read it."

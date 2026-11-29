@@ -6,6 +6,7 @@
   "base_sha": "d021935b617c513a3e1ee66777d1f62317b4329e",
   "set": "capability",
   "source": "escape",
+  "class": "ordinary",
   "why_hard": "2 code file(s), 139 changed lines; the hidden scripts/guardrails/test-leak-classes.sh must go from failing at the base to passing, checked by 5 named check(s)",
   "tests": [
     "scripts/guardrails/test-leak-classes.sh"

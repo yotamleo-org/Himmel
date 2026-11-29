@@ -960,15 +960,21 @@ if [ "$slug" = codex ]; then
         missing) echo "critic-first-pass.sh: line 1: codex: command not found" >&2; exit 127 ;;
         auth) echo "Error: 401 Unauthorized: not logged in, run codex login" >&2; exit 1 ;;
         ratelimit) echo "Error: HTTP 429 Too Many Requests" >&2; exit 1 ;;
+        gateway)
+            echo "critic-first-pass.sh: invoke failed (rc=1) — fail-open, proceed claude-only. Raw output: cfp-raw.x1y2z3" >&2
+            echo "critic-first-pass.sh: raw tail: Error: Gateway inaccessible: service_identity_unverified (the manager environment uses C escapes)" >&2
+            echo "critic-first-pass.sh: hermes gateway down (service_identity_unverified): codex did not run; do not start the unit, tell the chief" >&2
+            exit 1 ;;
     esac
 fi
+[ "$slug" = claude ] && [ -n "${FLOOR_RC:-}" ] && exit "$FLOOR_RC"
 printf '# %s First-Pass Review\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n' "$slug"
 exit 0
 EOS
 chmod +x "$STUB_FLOOR"
 cat > "$tmp/alert-rec.sh" <<'EOS'
 #!/usr/bin/env bash
-printf '%s|%s\n' "$TG_NOTIFICATION_TYPE" "$TG_MESSAGE" >> "$FLOOR_ALERTS"
+printf '%s|%s|%s\n' "$TG_NOTIFICATION_TYPE" "$TG_KIND" "$(printf '%s' "$TG_MESSAGE" | tr '\n' ' ')" >> "$FLOOR_ALERTS"
 EOS
 chmod +x "$tmp/alert-rec.sh"
 mkdir -p "$tmp/bridge/consoles"
@@ -993,7 +999,8 @@ floor_run b CRITICS_JSON="$JSON_FLOOR" CX_MODE=exhaust
 check "24b: codex exhausted: the Claude floor ran once" "$(grep -c '^claude ' "$tmp/cap24b")" "1"
 check "24b: the floor ran on the subscription provider" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24b")" "1"
 check "24b: exactly one loud Telegram alert" "$(n_lines "$tmp/alerts24b")" "1"
-check_contains "24b: the alert is the codex-exhausted class" "$(cat "$tmp/alerts24b")" "critic codex-exhausted|CRITIC-ALERT: codex ran out on"
+check_contains "24b: the floor ran, so the alert is the floor-only monitor line" "$(cat "$tmp/alerts24b")" "critic codex-exhausted|critic-floor-only|"
+check_contains "24b: the alert says in plain words that only Claude reviewed it" "$(cat "$tmp/alerts24b")" "reviewed by Claude only: codex ran out on"
 check_contains "24b: the alert names why codex was judged exhausted" "$(cat "$tmp/alerts24b")" "codex reason=quota-long"
 check "24b: exactly one line to the chief's inbox" "$(grep -c 'CRITIC-ALERT' "$CHIEF24")" "1"
 check_contains "24b: the floor's review counts" "$(cat "$tmp/err24b")" "panel-availability: claude ok"
@@ -1018,15 +1025,38 @@ check "24p: panel deadline: no alert" "$(n_lines "$tmp/alerts24p")" "0"
 floor_run j CRITICS_JSON="$JSON_FLOOR" CX_MODE=missing
 check "24j: codex not installed: the Claude floor ran once" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24j")" "1"
 check "24j: codex not installed: exactly one alert" "$(n_lines "$tmp/alerts24j")" "1"
-check_contains "24j: the alert says no non-Claude critic answered" "$(cat "$tmp/alerts24j")" "CRITIC-ALERT: no non-Claude critic answered on"
+check_contains "24j: the alert says no non-Claude critic answered" "$(cat "$tmp/alerts24j")" "reviewed by Claude only: no non-Claude critic answered on"
+check_contains "24j: the floor ran rc=0, so the kind is floor-only" "$(cat "$tmp/alerts24j")" "|critic-floor-only|"
 check_contains "24j: the alert names codex's reason" "$(cat "$tmp/alerts24j")" "codex reason=generic-rc-127"
 check_contains "24j: the floor's review counts" "$(cat "$tmp/err24j")" "panel-availability: claude ok"
+
+floor_run q CRITICS_JSON="$JSON_FLOOR" CX_MODE=missing FLOOR_RC=1
+check "24q: no critic answered and the floor failed: exactly one alert" "$(n_lines "$tmp/alerts24q")" "1"
+check_contains "24q: the kind is critic-no-review" "$(cat "$tmp/alerts24q")" "critic codex-exhausted|critic-no-review|"
+check_contains "24q: the alert says there was no review" "$(cat "$tmp/alerts24q")" "got no review: no non-Claude critic answered on"
+check_contains "24q: the alert names the floor's exit" "$(cat "$tmp/alerts24q")" "ran rc=1"
+check_contains "24q: the alert carries a Do: step" "$(cat "$tmp/alerts24q")" ". Do: rerun the critic panel"
+check "24q: exactly one line to the chief's inbox" "$(grep -c 'CRITIC-ALERT' "$CHIEF24")" "1"
 
 floor_run k CRITICS_JSON="$JSON_FLOOR" CX_MODE=auth
 check "24k: codex not logged in: the Claude floor ran once" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24k")" "1"
 check "24k: codex not logged in: exactly one alert" "$(n_lines "$tmp/alerts24k")" "1"
 check_contains "24k: the alert names the auth failure" "$(cat "$tmp/alerts24k")" "codex reason=auth"
 check "24k: exactly one line to the chief's inbox" "$(grep -c 'CRITIC-ALERT' "$CHIEF24")" "1"
+
+floor_run r CRITICS_JSON="$JSON_FLOOR" CX_MODE=gateway
+check_contains "24r: gateway refusal: the codex avail line carries reason=hermes-gateway-down" "$(cat "$tmp/err24r")" "panel-availability: codex unavailable (rc=1) reason=hermes-gateway-down"
+check "24r: hermes-gateway-down still runs the Claude floor once" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24r")" "1"
+check "24r: gateway refusal: exactly one alert" "$(n_lines "$tmp/alerts24r")" "1"
+check_contains "24r: the alert names codex's reason" "$(cat "$tmp/alerts24r")" "codex reason=hermes-gateway-down"
+check_contains "24s: panel avail line keeps the do-not-start words" "$(grep 'panel-availability: codex' "$tmp/err24r")" "reason=hermes-gateway-down: critic-first-pass.sh: hermes gateway down (service_identity_unverified): codex did not run; do not start the unit"
+check_not_contains "24s: the avail line is not the raw-tail line" "$(grep 'panel-availability: codex' "$tmp/err24r")" "raw tail:"
+check "24t: claude-only still refuses hermes-gateway-down (the marker names no such reason)" \
+    "$(grep -c 'hermes-gateway-down' "$HERE/clear-review-marker.sh")" "0"
+check "24t: claude-only still refuses hermes-gateway-down (the floor review names no such reason)" \
+    "$(grep -c 'hermes-gateway-down' "$HERE/claude-floor-review.sh")" "0"
+check "24t: both exhaustion lists still exist (the pin is not vacuous)" \
+    "$(grep -F -e 'EXHAUSTION_REASONS = new Set(' "$HERE/clear-review-marker.sh" | grep -c 'quota-5h')$(grep -F -e 'const EX = new Set(' "$HERE/claude-floor-review.sh" | grep -c 'quota-5h')" "11"
 
 JSON_FLOOR2="$tmp/critics-floor2.json"
 cat > "$JSON_FLOOR2" <<'EOF'

@@ -76,6 +76,17 @@ check "totals.judge" "4" "$(printf '%s' "$rec" | jq -r '.totals.judge.input')"
 check "chief not attributed to ticket" "0" "$(printf '%s' "$rec" | jq -r '.totals.console.input')"
 check "chief pool record, unallocated" "3" "$(printf '%s\n' "$OUT" | jq -r 'select(.ticket=="_chief")|.totals.console.input')"
 
+PKP="$ROOT/pk/projects"; mkdir -p "$PKP/slug" "$ROOT/pk/home"
+PKK=HIMMEL-10913
+PKW="dddddddd-0000-0000-0000-000000000004"
+PKT="HIMMEL-10913-N10913-chief-duty-sweep-2026-11-25"
+{ echo '{"type":"custom-title","customTitle":"'$PKT'","sessionId":"'$PKW'"}'; row $PKW false 2026-01-01T00:00:02.000Z k1 6 60 4 9; } > "$PKP/slug/$PKW.jsonl"
+PKOUT="$(HOME="$ROOT/pk/home" bash "$COMPUTE" --projects "$PKP" --ledger "$LEDGER" --tickets "$PKK" --print)"
+PKREC="$(printf '%s\n' "$PKOUT" | jq -c --arg t "$PKK" 'select(.ticket==$t)')"
+check "a chief-named worker is kind leg in its ticket" "leg" "$(printf '%s' "$PKREC" | jq -r --arg n "$PKT" '.legs[]|select(.name==$n).kind')"
+check "a chief-named worker lands in totals.leg" "6" "$(printf '%s' "$PKREC" | jq -r '.totals.leg.input')"
+check "a chief-named worker adds nothing to totals.console" "0" "$(printf '%s' "$PKREC" | jq -r '.totals.console.input')"
+
 # 3. CR
 check "cr rounds" "2" "$(printf '%s' "$rec" | jq -r '.cr.rounds')"
 check "cr findings by verdict" '{"agreed":1,"disproved":1}' "$(printf '%s' "$rec" | jq -c '.cr.findings')"
@@ -507,7 +518,7 @@ check "phase-cost: one row per (day, session, phase), 4 for the worker" "4" \
   "$(printf '%s\n' "$PC1" | jq -rs --arg s "$PCW" '[.[] | select(.session==$s)] | length')"
 check "phase-cost: the rows exist for the worker, codex, mystery and judge sessions (7)" "7" "$(printf '%s\n' "$PC1" | jq -s 'length')"
 check "phase-cost: the review row, every field" \
-  '{"kind":"phase-cost","day":"2026-11-04","session":"'$PCW'","parent":null,"lane":"claude","class":"worker","model":"claude-opus-5-5","phase":"review","phase_rule":"v1","role_rule":"legacy-v1","usage_rule":"final-v2","calls":1,"in":2000,"out":200,"cache_read":20000,"cc_5m":0,"cc_1h":0,"usd":0.016,"mark":"derived"}' \
+  '{"kind":"phase-cost","day":"2026-11-04","session":"'$PCW'","parent":null,"lane":"claude","class":"worker","model":"claude-opus-5-5","phase":"review","phase_rule":"v1","role_rule":"launch-shape-v2","usage_rule":"final-v2","calls":1,"in":2000,"out":200,"cache_read":20000,"cc_5m":0,"cc_1h":0,"usd":0.016,"mark":"derived"}' \
   "$(printf '%s\n' "$PC1" | jq -c --arg s "$PCW" 'select(.session==$s and .phase=="review")')"
 check "phase-cost: the day changes the row (ship on 11-05)" "2026-11-05" \
   "$(printf '%s\n' "$PC1" | jq -r --arg s "$PCW" 'select(.session==$s and .phase=="ship") | .day')"
@@ -584,6 +595,10 @@ You are the first-pass code reviewer SECRETSENTINEL2"; arow $SCS $T:00.000Z r2 $
 { echo '{"type":"custom-title","customTitle":"HIMMEL-9994-N6-pl"}'; arow $SPL $T:00.000Z p1 $OP 10 1 100 0 0; } > "$PC2S/$SPL.jsonl"
 { echo '{"type":"custom-title","customTitle":"HIMMEL-9993-N7-sh"}'; arow $SSH $T:00.000Z s1 $OP 10 1 100 0 0; arow $SSH $T:01.000Z s2 $OP 10 1 100 0 0; } > "$PC2S/$SSH.jsonl"
 arow $SCL $T:00.000Z c1 $OP 10 1 100 0 0 > "$PC2S/$SCL.jsonl"
+SDS=aaaaaaaa-2222-4222-8222-00000000000b; SDF=aaaaaaaa-2222-4222-8222-00000000000c; SNL=aaaaaaaa-2222-4222-8222-00000000000d
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-10913-N10913-chief-duty-sweep-2026-11-25"}'; arow $SDS $T:00.000Z d1 $OP 10 1 100 0 0; } > "$PC2S/$SDS.jsonl"
+{ echo '{"type":"custom-title","customTitle":"Design high - Chief review page"}'; arow $SDF $T:00.000Z f1 $OP 10 1 100 0 0; } > "$PC2S/$SDF.jsonl"
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-nextleg-2026-11-28FL-recovery-chief"}'; arow $SNL $T:00.000Z n1 $OP 10 1 100 0 0; } > "$PC2S/$SNL.jsonl"
 LONGSLUG="$(printf '%0190d' 0 | tr 0 a)"; mkdir -p "$PC2P/$LONGSLUG/$SLG/subagents"
 arow $SLG $T:00.000Z l1 $OP 10 1 100 0 0 > "$PC2P/$LONGSLUG/$SLG/subagents/agent-aaaaaaaaaaaaaaaaa.jsonl"
 rc=0; pc2run || rc=$?
@@ -597,6 +612,11 @@ check "phase-cost: a brief-drafter is chief-turns, counted" "brief-drafter/chief
 check "phase-cost: a critic (first prompt Read ./review-prompt.md) is its own phase, counted" "critic/critic/counted/1" "$(pc2 $SCR)"
 check "phase-cost: a tool-free critic (first prompt opens [critic-first-pass], the prompt on stdin) is its own phase, counted" "critic/critic/counted/1" "$(pc2 $SCS)"
 check "phase-cost: a release manager (first prompt) is its own phase, counted" "release-mgr/release-mgr/counted/1" "$(pc2 $SRM)"
+check "phase-cost: a worker titled with the word chief is class worker" "worker/boot/derived/1" "$(pc2 $SDS)"
+check "phase-cost: a free-text design title with Chief in it is class other" "other/boot/derived/1" "$(pc2 $SDF)"
+check "phase-cost: a nextleg chief title (-chief suffix, no worker id) is a chief" "chief/chief-turns/counted/1" "$(pc2 $SNL)"
+check "phase-cost: rows carry the launch-shape role rule" "launch-shape-v2" \
+  "$(jq -sr '[.[] | select(.kind=="phase-cost") | .role_rule] | unique | join(",")' "$PC2STORE/records.jsonl")"
 check "phase-cost: a message id repeated non-adjacently counts once" "worker/boot/derived/1,worker/build/derived/1" "$(pc2 $SNA)"
 # a live transcript: a last line with no newline is still being written, so it waits for its newline
 # (the row is whole JSON, which usage-attribution accepts; the half-JSON case stops that script first)
@@ -1050,5 +1070,39 @@ check "node-resolver-without-path: a PATH without node still builds the rows thr
 rc=0; HOME="$M1H" TZ=UTC PATH="$NR/bin" RESOLVE_NODE_PROBE_DIRS="" "$NR/bin/bash" "$COMPUTE" --projects "$NRP" --ledger "$WL" --store "$NR/store-none" --budget-seconds 0 >/dev/null 2>"$NR/none.err" || rc=$?
 check "node-resolver-without-path: no node at all fails closed (rc 1) before the store, its lock or any write" "1/no" "$rc/$([ -e "$NR/store-none" ] && echo yes || echo no)"
 check "node-resolver-without-path: the refusal names node" "yes" "$(grep -qi 'node' "$NR/none.err" && echo yes || echo no)"
+
+RJ="$HERE/fixtures/route-join"; RJH="$ROOT/rj-home"; RJSTORE="$ROOT/rj-store"; mkdir -p "$RJH"
+RJW=66666666-6666-4666-8666-666666666666; RJC=77777777-7777-4777-8777-777777777777
+rjrun() { HOME="$RJH" TZ=UTC HIMMELCTL_CACHE_DIR="$RJ/cache" HIMMEL_ROUTE_LEDGER="$RJ/route-ledger.jsonl" HIMMEL_AGENTS_DIR="$RJ/agents" \
+  bash "$COMPUTE" --projects "$RJ/projects" --ledger "$LEDGER" "$@"; }
+rjrows() { jq -c 'select(.kind == "route-call")' "$RJSTORE/records.jsonl"; }
+rjshow() {
+  rjrows | jq -r --arg s "$1" --arg t "$2" 'select(.session == $s and .tool_use_id == $t)
+    | "\(.call)/\(.ask_source)/\(.route_id)/\(.rule // "-")/\(.asked_model // "-")/\(.asked_effort // "-")/\(.effective_model)/\(.effective_effort)/\(.drift)"'
+}
+rjrun --store "$RJSTORE" >/dev/null 2>&1 || true
+check "route-call: one row per session and per helper call (7)" "7" "$(rjrows | wc -l | tr -d ' ')"
+check "route-call: a helper with no ask, no pin and no join is unknown, never unasked or no drift" \
+  "helper/none/none/-/-/-/unknown/unknown/unknown" "$(rjshow $RJW toolu_rj4)"
+check "route-call: a launch whose route id the ledger knows is asked what the ledger says, not what the launch line says" \
+  "session/ledger/aaaaaaaaaaaa/F-J1/claude-opus-5-5/high/claude-opus-5-5/high/none" "$(rjshow 88888888-8888-4888-8888-888888888888 '')"
+check "route-call: a session with no launch route is unasked, never no drift" "session/none/none/-/-/-/claude-opus-5-5/high/unasked" "$(rjshow $RJW '')"
+check "route-call: a helper with no ledger row and no pinned call shows its agent definition's pin against what ran (both drift)" \
+  "helper/pin/none/-/sonnet/medium/claude-opus-5-5/high/both" "$(rjshow $RJW toolu_rj1)"
+check "route-call: a helper joined by agentId and meta toolUseId takes the ledger ask row (route id, rule, asked), no drift" \
+  "helper/ledger/aaaaaaaaaaaa/F-J1/claude-opus-5-5/high/claude-opus-5-5/high/none" "$(rjshow $RJW toolu_rj2)"
+check "route-call: a helper with no meta file is unknown, never no drift, and a refusal row gives it no route" \
+  "helper/call/none/-/opus/high/unknown/unknown/unknown" "$(rjshow $RJW toolu_rj3)"
+check "route-call: a console's launch record gives route id and asked effort; the effort that ran differs" \
+  "session/launch/bbbbbbbbbbbb/-/opus/xhigh/claude-opus-5-5/high/effort" "$(rjshow $RJC '')"
+check "route-call: the agent type is kept on a helper row" "brief-drafter" "$(rjrows | jq -r 'select(.tool_use_id == "toolu_rj1") | .agent_type')"
+check "route-call: no prompt text in the store" "0" "$(grep -c 'RJPROMPTSENTINEL' "$RJSTORE/records.jsonl" || true)"
+rj_h="$(cksum < "$RJSTORE/records.jsonl")"
+rj_rc=0; rjrun --store "$RJSTORE" >/dev/null 2>&1 || rj_rc=$?
+check "route-call: a second run succeeds" "0" "$rj_rc"
+check "route-call: a second run adds nothing (store byte-identical)" "$rj_h" "$(cksum < "$RJSTORE/records.jsonl")"
+check "route-call: --print shows the rows and writes no store" "7/no" \
+  "$(rjrun --print 2>/dev/null | jq -c 'select(.kind == "route-call")' | wc -l | tr -d ' ')/$([ -e "$RJH/.himmel" ] && echo yes || echo no)"
+check "route-call: usage-read still returns only ticket records" "0" "$(bash "$READ" --store "$RJSTORE" | jq -s '[.[] | select(.kind == "route-call")] | length')"
 
 if [ "$FAIL" -eq 0 ]; then echo "PASS"; else echo "FAILED" >&2; exit 1; fi

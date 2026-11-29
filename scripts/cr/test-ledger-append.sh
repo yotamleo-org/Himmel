@@ -1859,6 +1859,23 @@ check "T5b a missing list file is refused" "$(imp_rc --local-pass-file "$tmp/nop
 check "T5b one list flag without the other is refused" "$(imp_rc --local-pass-file "$LPF")" "2"
 check "T5b the refusals wrote nothing" "$(( $(wc -l < "$RS5" | tr -d ' ') - n_before ))" "1"
 
+L1L="$tmp/impacted-l1.jsonl"; : > "$L1L"
+printf 'scripts/a/test-a.sh\n' > "$LPF"; : > "$RSF"
+l1_rc() { CR_LEDGER="$L1L" bash "$LA" impacted --branch b --head "$A40" --impacted 3 --unverdicted 0 --skip 1 --rc 0 --local-pass-file "$LPF" --ruled-skip-file "$RSF" "$@" >/dev/null 2>&1; echo $?; }
+L1_GOLDEN='{"kind":"impacted","branch":"b","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","impacted_n":3,"unverdicted_n":0,"skip_n":1,"rc":0,"status":"ok","local_pass":["scripts/a/test-a.sh"],"ruled_skip":[]}'
+check "L1 no list flags: accepted" "$(l1_rc)" "0"
+check "L1 no list flags: the row equals main's golden row apart from ts" "$(tail -n 1 "$L1L" | jq -c 'del(.ts)')" "$L1_GOLDEN"
+D64=$(printf 'd%.0s' $(seq 64))
+check "L1 all three flags (40 and 64 hex): accepted" "$(l1_rc --suites-blob "$C40" --mb "$B40" --lister "$D64")" "0"
+check "L1 all three flags: the row carries them" "$(tail -n 1 "$L1L" | jq -c '[.suites_blob,.mb,.lister,.impacted_n,.local_pass]')" "[\"$C40\",\"$B40\",\"$D64\",3,[\"scripts/a/test-a.sh\"]]"
+l1_n=$(wc -l < "$L1L" | tr -d ' ')
+check "L1 one flag alone is refused" "$(l1_rc --suites-blob "$C40")" "2"
+check "L1 two flags without the third are refused" "$(l1_rc --suites-blob "$C40" --mb "$B40")" "2"
+check "L1 a short hex value is refused" "$(l1_rc --suites-blob "$C40" --mb "$B40" --lister abc123)" "2"
+check "L1 an upper-case hex value is refused" "$(l1_rc --suites-blob "$C40" --mb "$(printf '%s' "$B40" | tr b B)" --lister "$D64")" "2"
+check "L1 a path-shaped value is refused" "$(l1_rc --suites-blob ../x --mb "$B40" --lister "$D64")" "2"
+check "L1 the refusals wrote nothing" "$(wc -l < "$L1L" | tr -d ' ')" "$l1_n"
+
 # ── T1.45: security-audit rows (the verdict follows the counts) ──
 SA="$tmp/security-audit.jsonl"; : > "$SA"
 GCD="$(git rev-parse --path-format=absolute --git-common-dir)"
@@ -1925,5 +1942,21 @@ CR_LEDGER="$RK" bash "$LA" amend --branch b --head RKH1 --id cr-od-rk1 --set lin
 check "a plain amend stores a numeric line" "$(tail -n1 "$RK" | jq -r '.set.line|type')" "number"
 check "a plain amend does not say rekeyed" "$(grep -c rekeyed "$tmp/amend-plain.err")" "0"
 check "the usage text names the rekey verb" "$(bash "$LA" bogus 2>&1 | grep -c 'rekey')" "1"
+
+LB="$tmp/label-head.jsonl"; : > "$LB"
+CR_LEDGER="$LB" bash "$LA" finding --branch b --head HIMMEL-10772-spec-r1 --model codex --id r1-codex-1 --severity high --file f --line 3 --verdict agreed --artifact spec 2>"$tmp/label.err"
+check "a label head reads back whole from the stored row" "$(jq -r '.head' "$LB")" "HIMMEL-10772-spec-r1"
+check "a label head is named whole in the finding confirmation" "$(sed -n 's/^ledger-append.sh: appended finding r1-codex-1 at \([^ ]*\) .*/\1/p' "$tmp/label.err")" "HIMMEL-10772-spec-r1"
+CR_LEDGER="$LB" bash "$LA" avail --branch b --head HIMMEL-11543-spec-r5 --model codex --status ok --artifact spec
+CR_LEDGER="$LB" bash "$LA" avail --branch b --head HIMMEL-11543-spec-r5 --model codex --status ok --artifact spec 2>"$tmp/label-dup.err"
+check "a label head avail dedup exits 0" "$?" "0"
+check "a label head is named whole in the avail dedup note" "$(sed -n 's/.* at head \([^ ]*\) already exists.*/\1/p' "$tmp/label-dup.err")" "HIMMEL-11543-spec-r5"
+CR_LEDGER="$LB" bash "$LA" avail --branch b --head HIMMEL-11543-spec-r5 --model codex --status unavailable --reason later-failure --artifact spec 2>"$tmp/label-down.err"
+check "a label head avail downgrade exits 0" "$?" "0"
+check "a label head is named whole in the avail downgrade note" "$(sed -n 's/.* at head \([^ ]*\) would DOWNGRADE.*/\1/p' "$tmp/label-down.err")" "HIMMEL-11543-spec-r5"
+SHA40="0123456789abcdef0123456789abcdef01234567"
+CR_LEDGER="$LB" bash "$LA" finding --branch b --head "$SHA40" --model codex --id r1-codex-2 --severity high --file f --line 3 --verdict agreed 2>"$tmp/sha.err"
+check "a commit head still reads back whole from the stored row" "$(jq -r 'select(.finding_id=="r1-codex-2").head' "$LB")" "$SHA40"
+check "a 40-hex head is still shortened to 8 in the confirmation" "$(sed -n 's/^ledger-append.sh: appended finding r1-codex-2 at \([^ ]*\) .*/\1/p' "$tmp/sha.err")" "01234567"
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

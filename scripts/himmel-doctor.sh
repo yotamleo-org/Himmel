@@ -615,7 +615,7 @@ EOF_PINS
         done
     fi
     if [ "${#hooks_files[@]}" -eq 0 ]; then
-        emit INFO C13-plugin-hooks "himmel-ops hooks.json not found (skipped)" "run /himmel-update or verify the himmel-ops plugin install"
+        emit INFO C13-plugin-hooks "himmel-ops hooks.json not found (skipped)" "run bash \"$REPO_ROOT/scripts/himmel-update.sh\" or verify the himmel-ops plugin install"
         return
     fi
     local missing="" cmd rel target
@@ -631,9 +631,9 @@ $(jq -r '(.hooks // {}) | to_entries[] | .value[]? | .hooks[]? | .command // emp
 EOF_CMDS
     done
     if [ -n "$missing" ]; then
-        emit WARN C13-plugin-hooks "himmel-ops hooks.json references missing checkout hook(s):$missing - guarded [ -f ] wrappers will silently no-op" "run /himmel-update or restore the missing script(s), then re-run"
+        emit WARN C13-plugin-hooks "himmel-ops hooks.json references missing checkout hook(s):$missing - guarded [ -f ] wrappers will silently no-op" "run /himmel-ops:himmel-update or restore the missing script(s), then re-run"
     elif [ -n "$unverified" ]; then
-        emit WARN C13-plugin-hooks "pinned himmel-ops install(s) have no hooks/hooks.json, cannot verify:$unverified" "run /himmel-update to reinstall the plugin"
+        emit WARN C13-plugin-hooks "pinned himmel-ops install(s) have no hooks/hooks.json, cannot verify:$unverified" "run /himmel-ops:himmel-update to reinstall the plugin"
     elif [ -n "$stale" ]; then
         emit INFO C13-plugin-hooks "served himmel-ops $served_ver hooks resolve; skipped stale registry pin(s) older than the served plugin:$stale" "remove each stale pin: $stale_fix"
     else
@@ -801,7 +801,7 @@ file_issue() {
 # --- C15: enabled-plugin drift beyond the lean floor ----------------
 # Read-only WARN: surfaces plugins enabled beyond the lean template floor (the
 # ad-hoc /plugin drift that costs context at session start). Never mutates — it
-# tells the operator what /himmel-update's reconcile WOULD disable so a plugin
+# tells the operator what /himmel-ops:himmel-update's reconcile WOULD disable so a plugin
 # they intentionally want isn't lost: keep it by adding it to settings.local.json.
 # The lean floor = template-`true` plugins; settings.local.json `true` entries
 # also count as intentionally-kept (never reported as drift).
@@ -895,7 +895,7 @@ check_c15() {
     local list; list="$(printf '%s' "$drift" | paste -sd, - 2>/dev/null | sed 's/,/, /g')"
     [ -n "$list" ] || list="$(printf '%s' "$drift" | tr '\n' ' ')"
     emit WARN C15-plugins "$count plugin(s) enabled beyond the lean floor (context cost at session start): $list" \
-        "reclaim: bash \"$REPO_ROOT/scripts/machine-setup/reconcile-enabled-plugins.sh\" (or set HIMMEL_RECONCILE_PLUGINS=1 so /himmel-update enforces it). Keep any you want by adding \"<plugin>\": true to ~/.claude/settings.local.json first."
+        "reclaim: bash \"$REPO_ROOT/scripts/machine-setup/reconcile-enabled-plugins.sh\" (or set HIMMEL_RECONCILE_PLUGINS=1 so /himmel-ops:himmel-update enforces it). Keep any you want by adding \"<plugin>\": true to ~/.claude/settings.local.json first."
 }
 
 # --- C17: dependency readiness -- enabled skills vs their required API keys ----
@@ -1703,20 +1703,20 @@ check_c25() {
     # watcher whose cmdline no longer names the scratchpad but which still
     # RUNS from one is caught too. (macOS exposes no cheap
     # per-process cwd; the cmdline scan is the whole story there.) Skipped
-    # under the shim so fixtures stay host-independent.
-    if [ -z "${DOCTOR_ORPHAN_SCAN_SHIM:-}" ] && [ -r /proc/self/cwd ]; then
-        local c25_dir c25_p c25_link c25_pp
-        for c25_dir in /proc/[0-9]*; do
-            [ -d "$c25_dir" ] || continue
-            c25_p="${c25_dir#/proc/}"
-            c25_link="$(readlink "$c25_dir/cwd" 2>/dev/null)" || continue
-            [ -n "$c25_link" ] || continue
-            printf '%s\n' "$c25_link" | grep -Eiq "$c25_pattern" || continue
+    # under the shim unless HIMMEL_DOCTOR_PROC names a fixture proc root.
+    local c25_proc="${HIMMEL_DOCTOR_PROC:-/proc}"
+    if { [ -z "${DOCTOR_ORPHAN_SCAN_SHIM:-}" ] || [ -n "${HIMMEL_DOCTOR_PROC:-}" ]; } && [ -r "$c25_proc/self/cwd" ]; then
+        local c25_hits c25_ent c25_p c25_link c25_pp
+        c25_hits="$({ find "$c25_proc" -mindepth 2 -maxdepth 2 -type l -name cwd -printf '%P|%l\n' 2>/dev/null | LC_ALL=C sort | grep -Ei "$c25_pattern"; } || true)"  # gnu-ok: this add-on is gated on a readable procfs, which is Linux
+        while IFS= read -r c25_ent; do
+            case "$c25_ent" in [0-9]*/cwd\|*) ;; *) continue ;; esac
+            c25_p="${c25_ent%%/cwd|*}"
+            c25_link="${c25_ent#*/cwd|}"
             c25_pp="$(printf '%s\n' "$scan" | awk -F'|' -v p="$c25_p" '$1==p {print $2; exit}')"
             case "$c25_pp" in ''|*[!0-9]*) continue ;; esac
             scan="$c25_p|$c25_pp|(cwd) $c25_link
 $scan"
-        done
+        done <<< "$c25_hits"
     fi
     local live_pids="" cands=""
     live_pids="$(printf '%s\n' "$scan" | awk -F'|' '{print $1}')"
@@ -1984,10 +1984,12 @@ _c29_table() {
     for d in "$c29_proc"/[0-9]*; do
         [ -r "$d/comm" ] || continue
         pid="${d##*/}"
-        comm="$(cat "$d/comm" 2>/dev/null)" || continue
+        comm=""
+        IFS= read -r comm < "$d/comm" 2>/dev/null || [ -n "$comm" ] || continue
         ppid=0
         if [ -r "$d/stat" ]; then
-            stat="$(cat "$d/stat" 2>/dev/null)"
+            stat=""
+            IFS= read -r -d '' stat < "$d/stat" 2>/dev/null
             read -r _ ppid _ <<< "${stat##*) }"
         fi
         printf '%s %s %s\n' "$pid" "${ppid:-0}" "$comm"
@@ -3628,7 +3630,7 @@ check_c40_qmd_vec() {
     if [ -f "$qd_pidfile" ] && [ -f "$qd_stamp" ] && [ "$qd_pidfile" -ot "$qd_stamp" ] \
         && [ -n "$qd_pid" ] && kill -0 "$qd_pid" 2>/dev/null; then
         emit WARN C40-qmd-vec "the qmd daemon on $url is older than the installed qmd build (it started before $qd_stamp was written) -- it serves the old code from memory, so its vector-index status cannot be trusted" \
-            "restart it onto the new build: bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh --recycle-if-stale $qd_stamp (stops only the process the pid file names, and only if that process is the HTTP server that wrote it; /himmel-update runs the same command)"  # t13b-ok: doctor remedy text naming the existing script, starts nothing
+            "restart it onto the new build: bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh --recycle-if-stale $qd_stamp (stops only the process the pid file names, and only if that process is the HTTP server that wrote it; /himmel-ops:himmel-update runs the same command)"  # t13b-ok: doctor remedy text naming the existing script, starts nothing
         return
     fi
     instr="$(printf '%s' "$init_json" | jq -r '.result.instructions // ""' 2>/dev/null)"
@@ -5338,6 +5340,15 @@ check_c60_hermes_origin() {
     esac
 }
 
+_hermes_gateway_tail() {
+    local en ac
+    en="$(systemctl --user is-enabled hermes-gateway.service 2>/dev/null)" || true
+    ac="$(systemctl --user is-active hermes-gateway.service 2>/dev/null)" || true
+    case "$en" in enabled*) printf ', then systemctl --user restart hermes-gateway.service'; return ;; esac
+    case "$ac" in active|activating) printf ', then systemctl --user restart hermes-gateway.service'; return ;; esac
+    printf '; the gateway is not enabled or running: ask the operator before starting it'
+}
+
 # --- C66-hermes-cron-hooks: scheduled jobs run without the profile's hooks ---
 # Under a managed systemd gateway each cron job runs in its own
 # `python -m cron.scheduler --external-worker-file` process. Before upstream
@@ -5346,7 +5357,7 @@ check_c60_hermes_origin() {
 # while `hermes hooks doctor` reported them healthy. Read-only: scans the
 # worker function in cron/scheduler.py, ignoring comment lines.
 check_c66_hermes_cron_hooks() {
-    local co="${DOCTOR_HERMES_CHECKOUT:-}" f body gw_pid gw_age gw_start mtime
+    local co="${DOCTOR_HERMES_CHECKOUT:-}" f body gw_pid gw_age gw_start mtime gw_tail
     if [ -z "$co" ]; then
         if [ -n "${HERMES_HOME:-}" ]; then co="$HERMES_HOME/hermes-agent"
         else co="${HOME:-}/.hermes/hermes-agent"
@@ -5374,14 +5385,15 @@ check_c66_hermes_cron_hooks() {
         fi
         mtime="$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null)" || mtime=""
         if [ -n "$gw_start" ] && [ -n "$mtime" ] && [ "$gw_start" -lt "$mtime" ]; then
+            gw_tail="$(_hermes_gateway_tail)"; gw_tail="${gw_tail#, then }"; gw_tail="${gw_tail#; }"
             emit WARN C66-hermes-cron-hooks "hermes cron worker source is fenced, but the running gateway started before $f last changed — it may still run the old, unfenced code" \
-                "systemctl --user restart hermes-gateway.service"
+                "$gw_tail"
         else
             emit OK C66-hermes-cron-hooks "hermes external cron worker registers the profile's config hooks"
         fi
     else
         emit FAIL C66-hermes-cron-hooks "hermes external cron worker at $f never registers the profile's config hooks — scheduled jobs run with no pre_tool_call guard" \
-            "hermes update (upstream 946eafdf2fe adds the registration), then systemctl --user restart hermes-gateway.service"
+            "hermes update (upstream 946eafdf2fe adds the registration)$(_hermes_gateway_tail)"
     fi
 }
 
@@ -5427,7 +5439,7 @@ check_c67_hermes_fail_open() {
     done
     if [ -n "$open" ]; then
         emit WARN C67-hermes-fail-open "parity_guard hook registered fail-open in:$open — a crashed or missing guard lets the tool call through" \
-            "re-run bash $REPO_ROOT/scripts/hermes/install-himmel-profile.sh (writes fail_closed: true), then systemctl --user restart hermes-gateway.service"
+            "re-run bash $REPO_ROOT/scripts/hermes/install-himmel-profile.sh (writes fail_closed: true)$(_hermes_gateway_tail)"
     else
         emit OK C67-hermes-fail-open "every hermes parity_guard hook fails closed (or none is wired)"
     fi
@@ -5707,13 +5719,13 @@ check_c62_oxlint_runner() {
 
 # --- C63-claude-cli: claude below the chief-launch floor ------
 # The floor is the one constant in scripts/lib/claude-version.sh, shared with the
-# launch preflight and himmel update. Read-only; /himmel-update does the upgrade.
+# launch preflight and himmel update. Read-only; /himmel-ops:himmel-update does the upgrade.
 check_c63_claude_cli() {
     local bin="${DOCTOR_CLAUDE_BIN:-claude}" rc=0
     claude_floor_check "$bin" || rc=$?
     case "$rc" in
         0) emit OK C63-claude-cli "Claude Code $CLAUDE_FLOOR_INSTALLED meets the chief-launch minimum $CLAUDE_MIN_VERSION" ;;
-        1) emit WARN C63-claude-cli "Claude Code $CLAUDE_FLOOR_INSTALLED is below the minimum $CLAUDE_MIN_VERSION that chief and worker launches need" "claude update  (or /himmel-update)" ;;
+        1) emit WARN C63-claude-cli "Claude Code $CLAUDE_FLOOR_INSTALLED is below the minimum $CLAUDE_MIN_VERSION that chief and worker launches need" "claude update  (or /himmel-ops:himmel-update)" ;;
         *) emit INFO C63-claude-cli "claude CLI not found or its version unreadable — floor not checked" ;;
     esac
 }
@@ -6437,6 +6449,264 @@ check_c103_bypass_launcher() {
     fi
 }
 
+check_c104_agy_profiles() {
+    local prog="${HIMMEL_DOCTOR_AGY_PROFILES:-$REPO_ROOT/scripts/t3/antigravity-profiles.sh}"
+    local err names rc p out first reason
+    [ -f "$prog" ] || return 0
+    err="$(mktemp "${TMPDIR:-/tmp}/c104.XXXXXX" 2>/dev/null)" || { emit WARN C104-agy-profiles "mktemp failed -- the Antigravity profiles were not read"; return 0; }
+    names="$(bash "$prog" --list 2>"$err")"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+        emit WARN C104-agy-profiles "antigravity-profiles.sh --list failed rc=$rc: $(head -n 1 "$err")" "run it to see why: bash $prog --list"
+        rm -f "$err"
+        return 0
+    fi
+    for p in $names; do
+        out="$(bash "$prog" --check --profile "$p" 2>"$err")"; rc=$?
+        first="${out%%$'\n'*}"
+        case "$rc" in
+            0) emit OK C104-agy-profiles "antigravity_$p: profile home current" ;;
+            1)
+                reason="${first#"NOT OK antigravity_$p; "}"
+                if [ "$reason" != "$first" ] && [ "${reason%%;*}" = "home missing" ]; then
+                    emit INFO C104-agy-profiles "antigravity_$p: not set up on this station" "/himmel-ops:himmel-update with the agy_design_profile flag on, if you use Gemini design threads"
+                else
+                    emit WARN C104-agy-profiles "$first" "bash scripts/t3/antigravity-profiles.sh --apply --profile $p (operator) or /himmel-ops:himmel-update"
+                fi
+                ;;
+            *) emit WARN C104-agy-profiles "antigravity_$p: --check exited rc=$rc: $(head -n 1 "$err")" "run: bash $prog --check --profile $p" ;;
+        esac
+    done
+    rm -f "$err"
+}
+
+check_c105_memory_truth() {
+    local script="$SELF_DIR/memory/check-memory-truth.sh" out rc n unchecked
+    if [ ! -f "$script" ]; then
+        emit INFO C105-memory-truth "check not run: $script is missing"
+        return 0
+    fi
+    out="$(cd "$REPO_ROOT" && MEMORY_TRUTH_REPO="${MEMORY_TRUTH_REPO:-$REPO_ROOT}" bash "$script" 2>&1)"; rc=$?
+    case "$rc" in
+        0) emit OK C105-memory-truth "no memory note names a repo path missing on main or waits on a closed ticket" ;;
+        1)
+            n="$(printf '%s\n' "$out" | grep -cE '^(dead-path|closed-wait) ')"
+            unchecked=""
+            if grep -q '^memory-truth: Jira mirror missing or unreadable' <<< "$out"; then
+                unchecked="; the waited-on tickets were not checked (Jira mirror missing or unreadable)"
+            fi
+            emit WARN C105-memory-truth "$n memory note finding(s): a repo path missing on main, or a wait on a ticket the Jira mirror shows Done$unchecked" \
+                "bash $script lists them; correct each note against main and set its verified: date (docs/operator-conventions.md, Memory & CLAUDE.md hygiene)" ;;
+        *) emit INFO C105-memory-truth "check not run: ${out%%$'\n'*}" ;;
+    esac
+}
+
+check_c106_untracked_agent_files() {
+    local files n list prefix root_q
+    if ! prefix="$(git -C "$REPO_ROOT" rev-parse --show-prefix 2>/dev/null)" || [ -n "$prefix" ]; then
+        emit INFO C106-untracked-agent-files "check not run: $REPO_ROOT is not the top of a git checkout"
+        return 0
+    fi
+    if ! files="$(git -C "$REPO_ROOT" ls-files --others -- .agents/skills .agents/rules .agents/workflows .codex/agents .codex/skills 2>/dev/null)"; then
+        emit INFO C106-untracked-agent-files "check not run: git could not list the untracked files under $REPO_ROOT"
+        return 0
+    fi
+    if [ -z "$files" ]; then
+        emit OK C106-untracked-agent-files "no untracked file under .agents/skills, .agents/rules, .agents/workflows, .codex/agents or .codex/skills"
+        return 0
+    fi
+    n="$(printf '%s\n' "$files" | grep -c .)"
+    list="$(printf '%s\n' "$files" | head -8 | paste -sd ' ' -)"
+    [ "$n" -le 8 ] || list="$list ... (+$((n - 8)) more)"
+    root_q=$(printf '%q' "$REPO_ROOT")
+    emit WARN C106-untracked-agent-files "$n untracked file(s) in a folder Codex or Antigravity loads from, so no review has seen them: $list" \
+        "git -C $root_q ls-files --others -- .agents/skills .agents/rules .agents/workflows .codex/agents .codex/skills lists them all; read each, delete only the ones that are stale copies or point at a missing script, and keep one you wrote on purpose by tracking it in a PR (the doctor never edits them)"
+}
+
+check_c117_telegram_old_keys() {
+    local confdir key set="" envfile
+    confdir="$(_himmel_config_dir)"
+    envfile="${HIMMEL_DOCTOR_BRIDGE_ENV:-$HOME/.claude/channels/telegram/.env}"
+    for key in TELEGRAM_GROUP_CHAT_ID TELEGRAM_ALERTS_CHAT_ID TELEGRAM_STATUS_CHAT_ID; do
+        if grep -qsE "^[[:space:]]*(export[[:space:]]+)?${key}[[:space:]]*=[[:space:]]*[^[:space:]#]" "$confdir/himmel.conf.local" "$(_himmel_profile_conf)" "$confdir/himmel.conf" "$envfile"; then
+            set="${set:+$set, }$key"
+        fi
+    done
+    if [ -n "$set" ]; then
+        emit WARN C117-telegram-old-keys "old Telegram chat keys are still set: $set; the telegram section of ~/.himmel/config.json now picks every chat" \
+            "run bun scripts/telegram/routes.ts show, move each chat into telegram.chats in ~/.himmel/config.json, then remove the old keys (TELEGRAM_ALERTS_CHAT_ID fills errors and TELEGRAM_STATUS_CHAT_ID fills needs-you only until then)"
+    else
+        emit OK C117-telegram-old-keys "no old Telegram chat key is set"
+    fi
+}
+
+check_c118_sudo_chat() {
+    local cfg="${HIMMEL_DOCTOR_AFK_CONFIG:-/etc/himmel/afk-sudo.json}" helper="${HIMMEL_DOCTOR_AFK_HELPER:-/usr/local/libexec/himmel/afk-sudo}" chat out n jq_rc
+    if [ -e "$cfg" ]; then
+        chat=$(jq -r 'if type != "object" then error("not an object") else .notice_chat_id | if . == null then "0" elif type == "number" and . == floor then floor | tostring else "bad" end end' "$cfg" 2>/dev/null)
+        jq_rc=$?
+        [ "$jq_rc" -eq 0 ] && [ -n "$chat" ] || {
+            emit WARN C118-sudo-chat "cannot read or parse the sudo config $cfg, so the sudo chat is unverified" "check the file is readable and valid JSON: sudoedit $cfg"
+            return 0
+        }
+    else
+        chat=0
+    fi
+    case "$chat" in
+        0) emit INFO C118-sudo-chat "no sudo chat is set (notice_chat_id in $cfg): the sudo facts card goes to your private chat"; return 0 ;;
+    esac
+    if ! [[ $chat =~ ^-[1-9][0-9]{0,15}$ ]] || [ "$chat" -lt -1000000000000000 ]; then
+        emit WARN C118-sudo-chat "notice_chat_id in $cfg is not a JSON integer like -5333001590, so it is treated as unset and the sudo facts card goes to your private chat" "write it as a bare negative number, not a string: sudoedit $cfg"
+        return 0
+    fi
+    if [ ! -x "$helper" ]; then
+        emit WARN C118-sudo-chat "the sudo chat is set but the afk-sudo helper is not installed, so its members cannot be counted" "re-install afk-sudo as root: sudo bash scripts/lib/afk-sudo/install.sh $(id -un)"
+        return 0
+    fi
+    if [ -n "${HIMMEL_DOCTOR_AFK_HELPER:-}" ]; then out=$("$helper" notice-chat-members 2>/dev/null)
+    else out=$(sudo -n "$helper" notice-chat-members 2>/dev/null); fi
+    n=$(printf '%s\n' "$out" | sed -n 's/^result=members .*count=\([0-9][0-9]*\)$/\1/p' | head -n 1)
+    if [ -z "$n" ]; then
+        emit WARN C118-sudo-chat "the sudo chat's member count could not be read (${out:-no answer from the helper})" "re-install afk-sudo as root so the helper has notice-chat-members: sudo bash scripts/lib/afk-sudo/install.sh $(id -un)"
+    elif [ "$n" -gt 2 ]; then
+        emit FAIL C118-sudo-chat "the sudo chat $chat has $n members: anyone there but you and the sudo bot can read a nonce" "remove every other member from the sudo asks group, the luna bot included"
+    else
+        emit OK C118-sudo-chat "the sudo chat has $n members (you and the sudo bot)"
+    fi
+}
+
+_c119_no_spec() {
+    local out="" rc=0 pk cli node_bin mirror k
+    if [ -n "${HIMMEL_DOCTOR_SPEC_CHECK_PROBE:-}" ]; then
+        out="$(bash "$HIMMEL_DOCTOR_SPEC_CHECK_PROBE" "$@" 2>/dev/null)" || rc=$?  # swallow-ok: a failed read prints UNREAD below, never a clean answer
+    else
+        load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY >/dev/null 2>&1 || true
+        pk="${JIRA_PROJECT_KEY:-}"
+        cli="$REPO_ROOT/scripts/jira/dist/index.js"
+        [ -f "$cli" ] || cli="$STATION_ROOT/scripts/jira/dist/index.js"
+        node_bin="$(resolve_node 2>/dev/null)" || { echo "UNREAD node was not found"; return 1; }
+        { [ -n "$pk" ] && [ -f "$cli" ]; } || { echo "UNREAD needs JIRA_PROJECT_KEY and the built jira CLI"; return 1; }
+        mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""  # swallow-ok: no mirror path leaves the CLI's own default
+        out="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 30} "$node_bin" "$cli" release spec-check ${mirror:+--mirror "$mirror"} "$@" 2>/dev/null)" || rc=$?  # swallow-ok: a failed read prints UNREAD below, never a clean answer
+    fi
+    if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then echo "UNREAD spec-check exited $rc"; return 1; fi
+    for k in "$@"; do
+        grep -qE "^(SPEC ok|SPEC-STALE|NO-SPEC|SPEC-NEEDS-OPERATOR|SPEC-SIGNER-UNKNOWN) $k( |\$)" <<< "$out" \
+            || { echo "UNREAD spec-check printed no line for $k"; return 1; }
+    done
+    printf '%s\n' "$out" | sed -n 's/^NO-SPEC \([A-Z][A-Z0-9]*-[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p'
+}
+
+_c119_report() {
+    local id="$1" what="$2" pairs="$3" remedy="$4" n list
+    n="$(printf '%s\n' "$pairs" | grep -c .)"
+    list="$(printf '%s\n' "$pairs" | head -20 | awk -F'\t' '{ printf "%s%s (%s)", (NR > 1 ? "; " : ""), $1, $2 }')"
+    [ "$n" -le 20 ] || list="$list; +$((n - 20)) more"
+    emit WARN "$id" "$n $what: $list" "$remedy"
+}
+
+check_c119_unsigned_ready() {
+    local root buckets="" b doc stem bullets bl keys k pairs="" unsigned="" allkeys res rc line key got nokey=0
+    if [ -n "${HIMMEL_BUCKET_DIR:-}" ]; then
+        buckets="$HIMMEL_BUCKET_DIR"
+    else
+        load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
+        root="$(doctor_handover_root 2>/dev/null)" || root=""
+        [ -z "$root" ] || buckets="$(ls -d "$root"/*/himmel 2>/dev/null)"  # swallow-ok: no bucket reads as nothing to judge
+    fi
+    if [ -z "$buckets" ]; then
+        emit INFO C119-unsigned-ready "no handover bucket resolved -- READY-TO-SIGN bullets not checked"
+        return 0
+    fi
+    while IFS= read -r b; do
+        [ -d "$b" ] || continue
+        for doc in "$b"/*.md; do
+            [ -f "$doc" ] || continue
+            case "${doc##*/}" in *-chief.md | *.triage.md) continue ;; esac
+            bullets="$(awk '/^## / { r = ($0 ~ /^## Results([^A-Za-z0-9]|$)/); next } r && /^- / && /READY-TO-SIGN/' "$doc" 2>/dev/null)"  # swallow-ok: an unreadable document holds no bullet we can name
+            [ -n "$bullets" ] || continue
+            stem="${doc##*/}"; stem="${stem%.md}"
+            while IFS= read -r bl; do
+                keys="$(sed -nE 's/.*(^|[[:space:]])keys=([^[:space:]]+).*/\2/p' <<< "$bl")"
+                if [ -z "$keys" ] && [[ $stem =~ ^([A-Z][A-Z0-9]*-[0-9]+)- ]]; then keys="${BASH_REMATCH[1]}"; fi
+                got=0
+                for k in $(printf '%s' "$keys" | tr ',' ' '); do
+                    [[ $k =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || continue
+                    pairs="$pairs$k"$'\t'"$stem"$'\n'
+                    got=1
+                done
+                [ "$got" = 1 ] || nokey=$((nokey + 1))
+            done <<< "$bullets"
+        done
+    done <<< "$buckets"
+    pairs="$(printf '%s' "$pairs" | LC_ALL=C sort -u)"
+    [ "$nokey" -eq 0 ] || emit INFO C119-unsigned-ready "$nokey READY-TO-SIGN bullet(s) name no valid ticket key (in a keys= field or the document name) -- not judged"
+    if [ -z "$pairs" ]; then
+        [ "$nokey" -gt 0 ] || emit OK C119-unsigned-ready "no worker document holds a READY-TO-SIGN bullet"
+        return 0
+    fi
+    allkeys="$(printf '%s\n' "$pairs" | cut -f1 | LC_ALL=C sort -u | tr '\n' ' ')"
+    # shellcheck disable=SC2086  # the keys are validated words
+    res="$(_c119_no_spec $allkeys)"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+        emit INFO C119-unsigned-ready "READY-TO-SIGN bullets found but not judged: ${res#UNREAD }"
+        return 0
+    fi
+    while IFS= read -r key; do
+        [ -n "$key" ] || continue
+        while IFS= read -r line; do unsigned="$unsigned$line"$'\n'; done < <(printf '%s\n' "$pairs" | awk -F'\t' -v k="$key" '$1 == k')
+    done <<< "$res"
+    unsigned="${unsigned%$'\n'}"
+    if [ -z "$unsigned" ]; then
+        [ "$nokey" -gt 0 ] || emit OK C119-unsigned-ready "every design marked READY-TO-SIGN has a sign record"
+        return 0
+    fi
+    _c119_report C119-unsigned-ready "design(s) marked READY-TO-SIGN have no sign record (spec-check NO-SPEC)" "$unsigned" \
+        "route each key to the live signing chief with a SIGN-REQUEST (the main chief when none is live); bash scripts/himmel-doctor.sh --only C119 lists them again"
+}
+
+check_c120_build_unsigned() {
+    local mirror f labels cat key pairs="" allkeys res rc nospec="" k
+    mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""  # swallow-ok: no mirror path reads as no mirror below
+    if [ -z "$mirror" ] || [ ! -d "$mirror" ] || ! compgen -G "$mirror/*.md" >/dev/null; then
+        emit INFO C120-build-unsigned "no Jira mirror to read phase:build tickets from -- not judged" \
+            "build the mirror (docs/internals/jira-plugin.md), then re-run"
+        return 0
+    fi
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        labels="$(sed -n '2,/^---[[:space:]]*$/p' "$f" | sed -n 's/^labels:[[:space:]]*//p' | head -n 1)"
+        cat="$(sed -n '2,/^---[[:space:]]*$/p' "$f" | sed -n 's/^statusCategory:[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' | head -n 1)"
+        case "$labels" in *'"phase:build"'*'"core"'* | *'"core"'*'"phase:build"'*) ;; *) continue ;; esac
+        [ "$cat" != Done ] || continue
+        key="$(sed -n '2,/^---[[:space:]]*$/p' "$f" | sed -n 's/^key:[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' | head -n 1)"
+        [[ $key =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || continue
+        pairs="$pairs$key"$'\n'
+    done < <(grep -rlE --include='*.md' '^labels: \[.*"phase:build"' "$mirror" 2>/dev/null)  # swallow-ok: no match reads as no build ticket
+    pairs="$(printf '%s' "$pairs" | LC_ALL=C sort -u)"
+    if [ -z "$pairs" ]; then
+        emit OK C120-build-unsigned "no open core ticket is in phase:build"
+        return 0
+    fi
+    allkeys="$(printf '%s\n' "$pairs" | tr '\n' ' ')"
+    # shellcheck disable=SC2086  # the keys are validated words
+    res="$(_c119_no_spec $allkeys)"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+        emit INFO C120-build-unsigned "core phase:build tickets found but not judged: ${res#UNREAD }"
+        return 0
+    fi
+    while IFS= read -r k; do
+        [ -n "$k" ] || continue
+        nospec="$nospec$k"$'\t'"phase:build, core"$'\n'
+    done <<< "$res"
+    nospec="${nospec%$'\n'}"
+    if [ -z "$nospec" ]; then
+        emit OK C120-build-unsigned "every open core ticket in phase:build has a sign record"
+        return 0
+    fi
+    _c119_report C120-build-unsigned "core ticket(s) in phase:build have no sign record (spec-check NO-SPEC), so the build may rest on a claim nobody signed" "$nospec" \
+        "read each ticket's sign claim, then get the design signed (SIGN-REQUEST to the live signing chief, else the main chief) or move the ticket back to phase:design"
+}
+
 # --- check dispatch: --only selector + bounded parallel heavy checks ---
 # Profile (OVERLORD8, 2026-10-14, full cold run 189 s): C42 67 s, C23 60 s, C40 27 s,
 # C7 19 s; the other ~60 checks 8 s together. C42/C23 delegate to scripts that fork
@@ -6609,6 +6879,13 @@ run_check C100 check_c100_fleet
 run_check C101 check_c101_guard_refusals
 run_check C102 check_c102_lane_grants
 run_check C103 check_c103_bypass_launcher
+run_check C104 check_c104_agy_profiles
+run_check C105 check_c105_memory_truth
+run_check C106 check_c106_untracked_agent_files
+run_check C117 check_c117_telegram_old_keys
+run_check C118 check_c118_sudo_chat
+run_check C119 check_c119_unsigned_ready
+run_check C120 check_c120_build_unsigned
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

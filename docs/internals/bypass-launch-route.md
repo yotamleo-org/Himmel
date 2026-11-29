@@ -112,8 +112,11 @@ shell): `EDIT_LIVE_SETTINGS_OK` (a live settings edit outlives the launch),
 operator-chain row), `MAIN_REF_TRANSACTION_OK` (a commit on local main),
 `DOCKER_PRIVESC_OK` (root-equivalent), `READ_SECRETS_OK`, `ROGUE_SCHEDULE_OK`
 (arms a scheduler entry whose launch outlives this one), `HOOKSPATH_OK` (a wrong
-`core.hooksPath` silently skips every git hook) and `EDIT_ON_MAIN_OK` (edits the
-primary checkout, which holds the daemon and the live hooks). Six more floor rows
+`core.hooksPath` silently skips every git hook), `EDIT_ON_MAIN_OK` (edits the
+primary checkout, which holds the daemon and the live hooks) and
+`UNEXPANDED_FILE_PATH_OK` (it turns off the raw-path check every file guard behind
+it relies on, so a go would grant the other floor guards' targets by a padded
+path). Six more floor rows
 name switches outside the registry: `GH_ADMIN_MERGE_OK`,
 `GRAPHIFY_SALUS_LOCAL_OK` and the four offline-mode switches
 `SECURITY_REVIEW_NO_FETCH`, `PLATFORMS_TESTED_NO_FETCH`,
@@ -351,7 +354,7 @@ without it), pins `HOME`, `PATH` (system directories only), the operator id file
 test seams. The script takes `HOME` from the passwd entry and refuses a different one, ignores its own test seams, and
 runs every child (launcher, preflight, fleet manifest, sender) from an empty environment plus an allowlist: `HOME`,
 `USER`, `LOGNAME`, `PATH` (system directories, then your `~/.local/bin` and `~/.bun/bin`), a shaped `LANG`,
-the runtime dir, `HANDOVER_DIR` when pinned, `HIMMEL_WORKER_SESSION_TABS` when pinned (`worker_tabs=1`) but never for a launch that carries granted bypass flags, which always opens its own window and never joins or becomes the shared workers window (the daemon decides, in the service and in hand-start mode alike: it strips the switch from the child whenever any flag is granted, `HIMMEL_BILLED_OK` included), the two bridge paths, a pinned bus address, the granted flags and the
+the runtime dir, `HANDOVER_DIR` when pinned, `HIMMEL_WORKER_SESSION_TABS` when pinned (`worker_tabs=1`), set to `join` for a launch that carries granted bypass flags (the daemon decides, in the service and in hand-start mode alike: any granted flag, `HIMMEL_BILLED_OK` included, turns a switch of `1` into `join`; such a launch joins an existing shared workers window as a tab, with the flags only in that tab's command, and never creates, records or gets adopted as that window: with none open it opens a window of its own), the two bridge paths, a pinned bus address, the granted flags and the
 worker effort and API names. The session names a headed terminal needs (`DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`,
 `XDG_SESSION_TYPE`, `XDG_CURRENT_DESKTOP`) are read by name as data and checked (`DISPLAY` must equal logind's;
 the Wayland socket must exist; `XAUTHORITY` must be a file you own); a failed check, or no graphical session at all,

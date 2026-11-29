@@ -72,6 +72,7 @@ export NEXT_DISPATCH_JIRA_CLI="$WORK/stub-jira/index.js"
 # empty, pool.fail makes the call fail with no output.
 cat > "$STUB/dispatch.sh" <<'EOF'
 #!/usr/bin/env bash
+printf '%s %s\n' "${NEXT_DISPATCH_DEADLINE:-unset}" "$*" >> "$STUB/deadlines"
 case " $* " in
     *" --priority-pool-only "*)
         echo x >> "$STUB/calls"
@@ -726,11 +727,158 @@ mkdir -p "$WORK/t7b-quota"
 printf '#!/usr/bin/env bash\ncase "$*" in *rateLimit* | "api -i user"*) printf "HTTP/2.0 403 Forbidden\\r\\nX-Ratelimit-Remaining: 0\\r\\n\\r\\n"; exit 1 ;; esac\nexit 0\n' > "$WORK/gh-out"
 chmod +x "$WORK/gh-out"
 I="$(new_inbox t7b-real)"
-CHIEF_WAIT_DISPATCH="$HERE/next-dispatchable.sh" NEXT_DISPATCH_GH_CMD="$WORK/gh-out" HIMMEL_QUOTA_DIR="$WORK/t7b-quota" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 \
-    timeout 10 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/t7b-real.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
-check "(T7b) the real dispatcher paused on quota gives no underfill wake (rc 124)" "124" "$rc"
+CHIEF_WAIT_DISPATCH="$HERE/next-dispatchable.sh" NEXT_DISPATCH_GH_CMD="$WORK/gh-out" HIMMEL_QUOTA_DIR="$WORK/t7b-quota" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHIEF_WAIT_PAUSED_REPROBE_SEC=300 \
+    timeout 30 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/t7b-real.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+check "(T7b) the real dispatcher paused on quota wakes with stale rows (rc 0)" "0" "$rc"
+check "(T7b) the wake names the stale rows" "1" "$(grep -c '^WAKE underfilled capacity=UNDERFILLED:7 stale-gh rows=[1-9][0-9]* prs=none keys=' "$WORK/t7b-real.out")"
+check "(T7b) with exit reason wake-pool-ghpaused" "1" "$(grep -c 'exit=wake-pool-ghpaused$' "$I.wait")"
 check "(T7b) and no underfill marker" "no" "$([ -e "$I.wait.underfill" ] && echo yes || echo no)"
 check "(T7b) the real dispatcher's pause is read as paused" "pool=paused" "$(cat "$I.wait.poolpaused" 2>/dev/null)"
+I="$(new_inbox t7b-real-off)"
+NEXT_DISPATCH_STALE_BUDGET=0 CHIEF_WAIT_DISPATCH="$HERE/next-dispatchable.sh" NEXT_DISPATCH_GH_CMD="$WORK/gh-out" HIMMEL_QUOTA_DIR="$WORK/t7b-quota" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHIEF_WAIT_PAUSED_REPROBE_SEC=300 \
+    timeout 10 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/t7b-real-off.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+check "(t7b-real-off) with no stale pass the paused pool wakes nothing (rc 124)" "124" "$rc"
+check "(t7b-real-off) and is read as paused" "pool=paused" "$(cat "$I.wait.poolpaused" 2>/dev/null)"
+
+st_line='# gh-stall GH-STALL github read timed out after 80s token=main caller=next-dispatchable nothing-was-judged'
+st_paused() {
+    local k
+    {
+        printf '%s\n# stale-gh rows=%d skipped=open-prs,merged-prs,merge-rows,classify,resume,live-blockers prs=none\n' "$st_line" "$#"
+        for k in "$@"; do printf 'LOCAL?\tHIMMEL-%s\tMedium\tv1\tt\tfiles=a.sh\tstale-gh\n' "$k"; done
+    } > "$STUB/pool.paused"
+}
+st_arm() {
+    CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHIEF_WAIT_PAUSED_REPROBE_SEC="$4" arm "$1" "$WORK/$2.out" "$3"
+}
+st_old=$(( $(date +%s) - 2000 ))
+rm -f "$STUB/pool.rows"
+st_paused 9001 9002 9003
+I="$(new_inbox stale-wake)"
+st_arm "$I" stale-wake 15 300
+check "(stale-wake) an underfilled first sample with stale rows wakes (rc 0)" "0" "$rc"
+check "(stale-wake) the wake line" "WAKE underfilled capacity=UNDERFILLED:7 stale-gh rows=3 prs=none keys=HIMMEL-9001,HIMMEL-9002,HIMMEL-9003" "$(sed -n 1p "$WORK/stale-wake.out")"
+check "(stale-wake) the block lists the three rows" "3" "$(grep -c 'stale-gh$' "$WORK/stale-wake.out")"
+check "(stale-wake) no pool-unresolved wake and no dispatchable count" "0" "$(grep -cE '^WAKE pool-unresolved|dispatchable=' "$WORK/stale-wake.out")"
+check "(stale-exit) the exit reason is wake-pool-ghpaused" "1" "$(grep -c 'exit=wake-pool-ghpaused$' "$I.wait")"
+check "(stale-nomarker) no underfill marker" "no" "$([ -e "$I.wait.underfill" ] && echo yes || echo no)"
+check "(stale-nomarker) the pool-paused file reads exactly pool=paused" "pool=paused" "$(cat "$I.wait.poolpaused" 2>/dev/null)"
+st_c0="$(calls)"
+st_arm "$I" stale-once 4 300
+check "(stale-once) the same stale set does not wake again (rc 124)" "124" "$rc"
+check "(stale-once) read from the rows file, with no new probe" "$st_c0" "$(calls)"
+st_paused 9001 9002
+st_arm "$I" stale-shrink 4 0
+check "(stale-shrink) a shrunk set does not wake (rc 124)" "124" "$rc"
+st_paused 9001 9002 9004
+st_arm "$I" stale-grow 15 0
+check "(stale-shrink) a new key wakes" "0" "$rc"
+printf '%s\n' "$st_line" > "$STUB/pool.paused"
+st_arm "$I" stale-drop 4 0
+check "(stale-drop) a pause with no stale line deletes the rows file" "no" "$([ -e "$I.wait.ghpausedrows" ] && echo yes || echo no)"
+check "(stale-drop) and does not wake (rc 124)" "124" "$rc"
+
+I="$(new_inbox stale-kill)"
+st_paused 9001
+cp "$STUB/pool.paused" "$I.wait.ghpausedrows"; cp "$STUB/pool.paused" "$WORK/stale-kill.rows"
+touch -d "@$st_old" "$I.wait.ghpausedrows"  # gnu-ok: Linux-only kit
+rm -f "$STUB/pool.paused"; : > "$STUB/pool.slow"
+CHIEF_WAIT_DISPATCH_TIMEOUT=1 st_arm "$I" stale-kill 5 0
+rm -f "$STUB/pool.slow"
+check "(stale-kill-keeps) an outer kill keeps the rows file byte for byte" same "$(cmp -s "$I.wait.ghpausedrows" "$WORK/stale-kill.rows" && echo same || echo changed)"
+check "(stale-kill-keeps) and a rows file past the window does not wake (rc 124)" "124" "$rc"
+
+I="$(new_inbox stale-old)"
+st_paused 9001
+cp "$STUB/pool.paused" "$I.wait.ghpausedrows"; printf 'pool=paused\n' > "$I.wait.poolpaused"
+touch -d "@$st_old" "$I.wait.ghpausedrows"  # gnu-ok: Linux-only kit
+st_arm "$I" stale-old 4 300
+check "(stale-old-rows) a rows file older than the window wakes nothing (rc 124)" "124" "$rc"
+check "(stale-old-rows) and records no woken set" "no" "$([ -e "$I.wait.ghpausedwake" ] && echo yes || echo no)"
+touch "$I.wait.ghpausedrows" "$I.wait.poolpaused"
+st_arm "$I" stale-old-ctl 15 300
+check "(stale-old-rows) control: the same file, fresh, wakes (rc 0)" "0" "$rc"
+
+I="$(new_inbox stale-repool)"
+st_paused 9001 9002 9003
+printf 'HIMMEL-9001\n' > "$I.wait.underfill"; touch -d "@$st_old" "$I.wait.underfill"  # gnu-ok: Linux-only kit
+st_arm "$I" stale-repool 15 300
+check "(stale-repool) a paused repool probe with stale rows wakes (rc 0)" "0" "$rc"
+check "(stale-repool) with the stale line" "1" "$(grep -c '^WAKE underfilled capacity=UNDERFILLED:7 stale-gh rows=3 prs=none ' "$WORK/stale-repool.out")"
+check "(stale-repool) the underfill marker keeps its age" "$st_old" "$(stat -c %Y "$I.wait.underfill" 2>/dev/null)"  # gnu-ok: Linux-only kit
+check "(stale-repool) and its key set" "HIMMEL-9001" "$(sed -n 1p "$I.wait.underfill" 2>/dev/null)"
+
+I="$(new_inbox stale-good)"
+st_paused 9001
+st_arm "$I" stale-good1 15 300
+rm -f "$STUB/pool.paused"
+printf 'LOCAL\tHIMMEL-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
+CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHIEF_WAIT_PAUSED_REPROBE_SEC=0 run_to_wake "$WORK/stale-good2.out" /dev/null "$I" --workers N1.md
+check "(stale-good) after a stale wake the next good reading wakes" "0:1" "$rc:$(wakes "$WORK/stale-good2.out")"
+check "(stale-good) and removes the rows and woken-set files" "no no" "$([ -e "$I.wait.ghpausedrows" ] && echo yes || echo no) $([ -e "$I.wait.ghpausedwake" ] && echo yes || echo no)"
+rm -f "$STUB/pool.rows"
+
+st_paused 9001
+sed 's/capacity=UNDERFILLED:7/capacity=ok/' "$STUB/tick.line" > "$STUB/tick.line.ok"
+cp "$STUB/tick.line" "$STUB/tick.line.saved"; cp "$STUB/tick.line.ok" "$STUB/tick.line"
+I="$(new_inbox stale-watch)"
+: > "$I.wait.pool"; touch -d "@$st_old" "$I.wait.pool"  # gnu-ok: Linux-only kit
+st_arm "$I" stale-watch 4 300
+check "(stale-watch) a stale pause on a full fleet stays quiet (rc 124)" "124" "$rc"
+cp "$STUB/tick.line.saved" "$STUB/tick.line"
+rm -f "$STUB/pool.paused" "$STUB/tick.line.ok" "$STUB/tick.line.saved"
+
+printf 'LOCAL\tHIMMEL-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
+st_deadline() { grep -- '--priority-pool-only' "$STUB/deadlines" 2>/dev/null | head -n 1 | cut -d' ' -f1; }
+st_first() {
+    local name="$1"; shift
+    : > "$STUB/deadlines"
+    I="$(new_inbox "$name")"
+    env "$@" CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 timeout 15 bash "$WAIT" "$I" --workers N1.md > /dev/null 2>&1  # gnu-ok: Linux-only kit
+    st_deadline
+}
+check "(stale-deadline-env) a first sample passes 400" "400" "$(st_first dl-first)"
+check "(stale-deadline-env) the second pass gets none" "unset" "$(grep -v -- '--priority-pool-only' "$STUB/deadlines" | head -n 1 | cut -d' ' -f1)"
+check "(stale-deadline-env) a smaller environment value wins" "10" "$(st_first dl-ten NEXT_DISPATCH_DEADLINE=10)"
+check "(stale-deadline-env) a zero in the environment is ignored" "400" "$(st_first dl-zero NEXT_DISPATCH_DEADLINE=0)"
+st_repool() {
+    : > "$STUB/deadlines"
+    I="$(new_inbox "$1")"
+    printf 'HIMMEL-9999\n' > "$I.wait.underfill"; touch -d "@$st_old" "$I.wait.underfill"  # gnu-ok: Linux-only kit
+    CHIEF_WAIT_REPOOL_TIMEOUT="$2" CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 timeout 15 bash "$WAIT" "$I" --workers N1.md > /dev/null 2>&1  # gnu-ok: Linux-only kit
+    st_deadline
+}
+check "(stale-deadline-env) a repool probe passes 100" "100" "$(st_repool dl-repool 120)"
+check "(stale-deadline-env) a one-second repool bound passes 1, never 0" "1" "$(st_repool dl-one 1)"
+check "(stale-deadline-env) an unbounded probe (bound 0) passes none" "unset" "$(st_repool dl-nobound 0)"
+rm -f "$STUB/pool.rows" "$STUB/deadlines"
+
+st_tag="cwf$$"
+cat > "$WORK/gh-files-stall" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in *rateLimit* | "api -i user"*) printf 'HTTP/2.0 200 OK\r\nX-Ratelimit-Remaining: 4000\r\n\r\n{}\n'; exit 0 ;; esac
+case "$*" in
+    */files*) exec -a "cw-files-$CW_TAG" sleep 60 ;;
+    *merged*) ;;
+    *headRefName*) printf '4601\tfix(x): an open change\tfix/q-open\n' ;;
+    "pr list"*) echo 4601 ;;
+esac
+exit 0
+EOF
+chmod +x "$WORK/gh-files-stall"
+mkdir -p "$WORK/stale-real-quota"
+I="$(new_inbox stale-repool-real)"
+printf 'HIMMEL-9999\n' > "$I.wait.underfill"; touch -d "@$st_old" "$I.wait.underfill"  # gnu-ok: Linux-only kit
+st_t0=$(date +%s)
+CW_TAG="$st_tag" CHIEF_WAIT_DISPATCH="$HERE/next-dispatchable.sh" NEXT_DISPATCH_GH_CMD="$WORK/gh-files-stall" HIMMEL_QUOTA_DIR="$WORK/stale-real-quota" \
+    CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHIEF_WAIT_PAUSED_REPROBE_SEC=300 CHIEF_WAIT_REPOOL_TIMEOUT=30 \
+    timeout 40 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/stale-repool-real.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+st_secs=$(( $(date +%s) - st_t0 ))
+check "(stale-repool-real) the waiter wakes (rc 0)" "0" "$rc"
+check "(stale-repool-real) with the stale line" "1" "$(grep -c '^WAKE underfilled capacity=UNDERFILLED:7 stale-gh rows=[1-9]' "$WORK/stale-repool-real.out")"
+check "(stale-repool-real) inside the repool bound (${st_secs}s)" yes "$([ "$st_secs" -le 30 ] && echo yes)"
+check "(stale-repool-real) the rows file holds the dispatcher's rows" yes "$(grep -q 'HIMMEL-.*stale-gh$' "$I.wait.ghpausedrows" 2>/dev/null && echo yes)"
+pkill -f "cw-files-$st_tag" 2>/dev/null
 
 # --- (lp) the plain current-version rows are pool rows: 2 labelled heads and 5 plain tickets fill 7 of 7 ----
 M="$WORK/mirror-lp/HIMMEL"; mkdir -p "$M"
@@ -873,10 +1021,15 @@ rf_arm() {
     else wait "$pid"; rc=$?; fi
 }
 rf_wakes() { grep '^WAKE ' "$1" | paste -sd'|' -; }
+rf_seen() {
+    local b
+    b="$(cd "${1%/consoles/*}" && pwd -P)"
+    printf '%s/rm-refused-seen-%s-%s' "$TICK_STATE_DIR" "${b//[!A-Za-z0-9._-]/_}" "$(printf '%s' "$b" | cksum | cut -d' ' -f1)"
+}
 printf 'ABC-2\tR-1\tname the operator words for ABC-2\t1\nABC-5\tR-2\tthe ask needs decision 9\t1\nABC-6\tR-4\tother\t0\n' > "$rf_tsv"
 rf_line '3:ABC-2@R-1,ABC-5@R-2'
 I="$(new_inbox rf)"
-date -u +%Y-%m-%d > "$I.wait.refused.day"  # a digest already went out today: only the operator pairs wake here
+date -u +%Y-%m-%d > "$(rf_seen "$I").day"  # a digest already went out today: only the operator pairs wake here
 rf_arm "$I" "$WORK/rf1.out" 15
 check "(9853) one wake per new operator refused ask: one line per pair, naming key, ruling and fix" \
     "WAKE rm-refused ABC-2@R-1 — fix: name the operator words for ABC-2|WAKE rm-refused ABC-5@R-2 — fix: the ask needs decision 9" \
@@ -891,11 +1044,11 @@ rf_line '4:ABC-2@R-1,ABC-5@R-2,ABC-7@R-3'
 rf_arm "$I" "$WORK/rf4.out" 15
 check "(9853) a new operator pair wakes once, naming only itself" "WAKE rm-refused ABC-7@R-3 — fix: new ask" "$(rf_wakes "$WORK/rf4.out")"
 printf 'ABC-8\tR-5\tunknown key\t?\n' >> "$rf_tsv"
-rm -f "$I.wait.refused.day"
+rm -f "$(rf_seen "$I").day"
 rf_line '5:ABC-2@R-1,ABC-5@R-2,ABC-7@R-3'
 rf_arm "$I" "$WORK/rf5.out" 15
 check "(9853) a pair whose operator status is unknown is neither woken nor digested" "WAKE rm-refused-digest 1 new: ABC-6@R-4" "$(rf_wakes "$WORK/rf5.out")"
-check "(9853) and stays out of the marker until its status is known" 0 "$(grep -c '^ABC-8@' "$I.wait.refused" 2>/dev/null)"
+check "(9853) and stays out of the marker until its status is known" 0 "$(grep -c '^ABC-8@' "$(rf_seen "$I")" 2>/dev/null)"
 
 I="$(new_inbox rfd)"
 : > "$rf_tsv"
@@ -908,7 +1061,54 @@ printf 'ABC-126\tR-126\tother\t0\n' >> "$rf_tsv"
 rf_line '26:'
 rf_arm "$I" "$WORK/rfd2.out" 4
 check "(9853) a second run the same day sends no digest (rc 124)" 124 "$rc"
-check "(9853) the held-back pair stays out of the marker for the next day's digest" 0 "$(grep -c '^ABC-126@' "$I.wait.refused" 2>/dev/null)"
+check "(9853) the held-back pair stays out of the marker for the next day's digest" 0 "$(grep -c '^ABC-126@' "$(rf_seen "$I")" 2>/dev/null)"
+
+mkdir -p "$WORK/rfb/consoles" "$WORK/rfc/consoles"
+: > "$WORK/rfb/consoles/a.md"
+: > "$WORK/rfb/consoles/b.md"
+: > "$WORK/rfc/consoles/c.md"
+: > "$WORK/rfc/consoles/p.md"
+: > "$WORK/rfc/consoles/q.md"
+printf '# chief\n' > "$WORK/rf/chief-rf2.md"
+rf_tsv2="$TICK_STATE_DIR/rm-refused-chief-rf2.tsv"
+printf 'ABC-2\tR-1\tname the operator words for ABC-2\t1\nABC-6\tR-4\tother\t0\n' > "$rf_tsv"
+cp "$rf_tsv" "$rf_tsv2"
+rf_line '2:ABC-2@R-1'
+rf_arm "$WORK/rfb/consoles/a.md" "$WORK/rfs1.out" 15
+check "(11828) the first chief sees the operator pair and the digest" \
+    "WAKE rm-refused ABC-2@R-1 — fix: name the operator words for ABC-2|WAKE rm-refused-digest 1 new: ABC-6@R-4" "$(rf_wakes "$WORK/rfs1.out")"
+rm -f "$(rf_seen "$WORK/rfb/consoles/a.md").day"
+rf_doc="$WORK/rf/chief-rf2.md"
+rf_arm "$WORK/rfb/consoles/b.md" "$WORK/rfs2.out" 4
+check "(11828) a successor chief on the same bucket is not woken by what the first chief saw (rc 124)" 124 "$rc"
+printf 'ABC-9\tR-9\tnew operator ask\t1\nABC-10\tR-10\tnew other\t0\n' >> "$rf_tsv2"
+rf_line '3:ABC-2@R-1,ABC-9@R-9'
+rf_arm "$WORK/rfb/consoles/b.md" "$WORK/rfs3.out" 15
+check "(11828) a refusal new since the first chief still wakes the successor, naming only the new ones" \
+    "WAKE rm-refused ABC-9@R-9 — fix: new operator ask|WAKE rm-refused-digest 1 new: ABC-10@R-10" "$(rf_wakes "$WORK/rfs3.out")"
+rf_doc="$WORK/rf/chief-rf.md"
+rf_line '2:ABC-2@R-1'
+rf_arm "$WORK/rfb/consoles/a.md" "$WORK/rfs4.out" 4
+rf_doc="$WORK/rf/chief-rf2.md"
+rf_line '3:ABC-2@R-1,ABC-9@R-9'
+rf_arm "$WORK/rfb/consoles/b.md" "$WORK/rfs5.out" 4
+check "(11828) a run by one chief does not drop the pairs another chief on the bucket already reported (rc 124)" 124 "$rc"
+rf_doc="$WORK/rf/chief-rf.md"
+rf_line '2:ABC-2@R-1'
+printf 'ABC-2@R-1\n' > "$WORK/rfc/consoles/p.md.wait.refused"
+printf 'ABC-6@R-4\n' > "$WORK/rfc/consoles/q.md.wait.refused"
+date -u +%Y-%m-%d > "$WORK/rfc/consoles/q.md.wait.refused.day"
+rf_arm "$WORK/rfc/consoles/c.md" "$WORK/rfc1.out" 4
+check "(11828) the markers left beside the predecessors' inboxes are carried into the successor's bucket marker: nothing they listed wakes (rc 124)" 124 "$rc"
+check "(11828) the carried marker holds the pairs of both old markers" 2 "$(wc -l < "$(rf_seen "$WORK/rfc/consoles/c.md")" 2>/dev/null | tr -d ' ')"
+check "(11828) the day a digest went out, found beside any old marker, is carried too" "$(date -u +%Y-%m-%d)" "$(cat "$(rf_seen "$WORK/rfc/consoles/c.md").day" 2>/dev/null)"
+check "(11828) and the old markers are left as they were" "ABC-2@R-1 ABC-6@R-4" "$(cat "$WORK/rfc/consoles/p.md.wait.refused" "$WORK/rfc/consoles/q.md.wait.refused" | paste -sd' ' -)"
+: > "$WORK/rfc/consoles/p.md.wait.refused"
+: > "$WORK/rfc/consoles/q.md.wait.refused"
+printf 'ABC-11\tR-11\tmore\t1\nABC-12\tR-12\tnew other\t0\n' >> "$rf_tsv"
+rf_line '4:ABC-2@R-1,ABC-11@R-11'
+rf_arm "$WORK/rfc/consoles/c.md" "$WORK/rfc2.out" 15
+check "(11828) the carry happens once: an existing bucket marker is never overwritten by the old ones, and the carried day holds the digest back" "WAKE rm-refused ABC-11@R-11 — fix: more" "$(rf_wakes "$WORK/rfc2.out")"
 rl_tsv="$TICK_STATE_DIR/rm-lists-chief-rf.tsv"
 rl_line() { sed "s/capacity=UNDERFILLED:7/capacity=ok $1/" "$STUB/tick.line.orig" > "$STUB/tick.line"; }
 I="$(new_inbox rl)"
@@ -1201,6 +1401,142 @@ check "T11: the waiter's CI read goes out on the read token" "ghp_CWREAD01234567
 t11_wait main "$T11/noroot"
 check "T11 RED control: with no read token configured the READY still wakes" "ci=GREEN" "$(printf '%s\n' "$t11_out" | grep -oE 'ci=[A-Z]+')"
 check "T11 RED control: its CI read goes out on main, as today" "main pr checks 77" "$(cat "$T11/main.log")"
+
+rm -f "$STUB/pool.rows" "$STUB/dispositions" "$STUB/pool.intake"
+hh_line() {
+    local cap="$1" extra="${2:-}"
+    shift; [ "$#" -eq 0 ] || shift
+    {
+        printf 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=15/15 capacity=%s gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none%s\n' "$cap" "${extra:+ $extra}"
+        [ "$#" -eq 0 ] || printf '%s\n' "$@"
+    } > "$STUB/tick.line"
+}
+hh_s1='# held-hi HIMMEL-1 no-scope prio=High age=2d ver=-'
+hh_s2='# held-hi HIMMEL-2 merged-no-remainder prio=High age=2d ver=-'
+hh_wakes() { grep -c '^WAKE held-priority' "$1" 2>/dev/null; }
+hh_quiet() { if [ -e "$1" ]; then echo present; else echo absent; fi; }
+hh_first() {
+    I="$(new_inbox "hh-$1")"
+    hh_line FULL 'held-hi=HIMMEL-1' "$hh_s1"
+    arm "$I" "$WORK/hh-$1.first" 20
+}
+hh_first w1
+check '(10944 W1) at full capacity a held key wakes' '0:WAKE held-priority n=1 HIMMEL-1' "$rc:$(grep '^WAKE ' "$WORK/hh-w1.first" | head -n 1)"
+check '(10944 W1) the wake names the no-scope fix' 1 "$(grep -c '^fix no-scope: a readiness: comment with a Writes: line, or close; --why-ticket <KEY> names every gate$' "$WORK/hh-w1.first")"
+check '(10944 W1) and writes neither the housekeeping buffer nor the digest' 'absent:absent' "$(hh_quiet "$I.wait.housekeeping"):$(hh_quiet "$I.wait.digest")"
+arm_quiet "$I" "$WORK/hh-w2.out" 8
+check '(10944 W2) the same set inside the window does not wake' '124:0:absent:absent' "$rc:$(hh_wakes "$WORK/hh-w2.out"):$(hh_quiet "$I.wait.housekeeping"):$(hh_quiet "$I.wait.digest")"
+CHIEF_WAIT_HELDHI_REWAKE_MIN=0 arm "$I" "$WORK/hh-w3.out" 20
+check '(10944 W3) past the rewake window the same set wakes again' '0:1' "$rc:$(hh_wakes "$WORK/hh-w3.out")"
+hh_first w4
+hh_line FULL 'held-hi=HIMMEL-1,HIMMEL-2' "$hh_s1" "$hh_s2"
+arm "$I" "$WORK/hh-w4.out" 20
+check '(10944 W4) a key new to the set wakes at once' '0:WAKE held-priority n=2 HIMMEL-1,HIMMEL-2' "$rc:$(grep '^WAKE ' "$WORK/hh-w4.out" | head -n 1)"
+check '(10944 W9) a set with both classes prints both fix lines' '1:1' "$(grep -c '^fix no-scope: ' "$WORK/hh-w4.out"):$(grep -c "^fix merged-no-remainder: a Remaining: or deferred line in the merged PR's body, or close$" "$WORK/hh-w4.out")"
+touch -d '5 minutes ago' "$I.wait.heldhi"
+hh_mtime="$(stat -c %Y "$I.wait.heldhi" 2>/dev/null)"  # gnu-ok: Linux-only kit
+for hh_set in HIMMEL-2,HIMMEL-1 HIMMEL-1; do
+    hh_line FULL "held-hi=$hh_set" "$hh_s1"
+    arm_quiet "$I" "$WORK/hh-w8.out" 8
+    check "(10944 W8) $hh_set inside the window does not wake" '124:0' "$rc:$(hh_wakes "$WORK/hh-w8.out")"
+done
+check '(10944 W8) the marker holds the shrunk set and keeps its clock' "$KP-1:$hh_mtime" "$(cat "$I.wait.heldhi" 2>/dev/null):$(stat -c %Y "$I.wait.heldhi" 2>/dev/null)"  # gnu-ok: Linux-only kit
+hh_first w5
+touch -d '5 minutes ago' "$I.wait.heldhi"
+hh_mtime="$(stat -c %Y "$I.wait.heldhi" 2>/dev/null)"  # gnu-ok: Linux-only kit
+hh_line FULL 'held-hi=?'
+arm_quiet "$I" "$WORK/hh-w5.out" 8
+check '(10944 W5) an unknown set neither wakes nor touches the marker' "124:0:$KP-1:$hh_mtime" "$rc:$(hh_wakes "$WORK/hh-w5.out"):$(cat "$I.wait.heldhi" 2>/dev/null):$(stat -c %Y "$I.wait.heldhi" 2>/dev/null)"  # gnu-ok: Linux-only kit
+hh_line FULL
+arm_quiet "$I" "$WORK/hh-w6.out" 8
+check '(10944 W6) an absent field removes the marker without a wake' '124:0:absent' "$rc:$(hh_wakes "$WORK/hh-w6.out"):$(hh_quiet "$I.wait.heldhi")"
+I="$(new_inbox hh-w7)"
+hh_line UNDERFILLED:3 'held-hi=HIMMEL-1' "$hh_s1"
+arm "$I" "$WORK/hh-w7.out" 20
+check '(10944 W7) an underfilled fleet wakes the same way' '0:WAKE held-priority n=1 HIMMEL-1' "$rc:$(grep '^WAKE ' "$WORK/hh-w7.out" | head -n 1)"
+I="$(new_inbox hh-w10)"
+hh_line FULL 'held-hi=HIMMEL-1,HIMMEL-2,HIMMEL-3,HIMMEL-4,HIMMEL-5,HIMMEL-6,HIMMEL-7,HIMMEL-8,HIMMEL-9,HIMMEL-10,HIMMEL-11,HIMMEL-12'
+arm "$I" "$WORK/hh-w10.out" 20
+check '(10944) a long set names ten keys and counts the rest' 'WAKE held-priority n=12 HIMMEL-1,HIMMEL-2,HIMMEL-3,HIMMEL-4,HIMMEL-5,HIMMEL-6,HIMMEL-7,HIMMEL-8,HIMMEL-9,HIMMEL-10 +2 more' "$(grep '^WAKE ' "$WORK/hh-w10.out" | head -n 1)"
+I="$(new_inbox hh-c5)"
+hh_line FULL 'close-cand=HIMMEL-102'
+arm_quiet "$I" "$WORK/hh-c5.out" 8
+check '(10944 C5) a close candidate queues one housekeeping line and no wake' '124:0:1' "$rc:$(grep -c '^WAKE ' "$WORK/hh-c5.out"):$(grep -c "^close-candidate $KP-102\$" "$I.wait.housekeeping" 2>/dev/null)"
+arm_quiet "$I" "$WORK/hh-c5b.out" 8
+check '(10944 C5) the same value is queued once' 1 "$(grep -c '^close-candidate ' "$I.wait.housekeeping" 2>/dev/null)"
+hh_line FULL 'close-cand=HIMMEL-102,HIMMEL-103'
+arm_quiet "$I" "$WORK/hh-c5c.out" 8
+check '(10944 C5) a changed value is queued again, still without a wake' '124:2' "$rc:$(grep -c '^close-candidate ' "$I.wait.housekeeping" 2>/dev/null)"
+
+du="$WORK/du"; DUM="$du/mirror/HIMMEL"; mkdir -p "$du/rel/v1.1.3" "$du/state" "$du/quota" "$DUM"
+printf '{}\n' > "$du/rel/v1.1.3/release.json"
+printf 'v1.1.3\tfalse\t\n' > "$du/mirror/HIMMEL.versions.tsv"
+printf '{"lastSync":"2026-11-22T11:00:00Z"}\n' > "$DUM/.cursor.json"
+: > "$du/open.tsv"; printf '{"schema":1,"workers":[]}\n' > "$du/manifest.json"
+du_now=2026-11-22T12:00:00Z du_stem=HIMMEL-nextleg-2026-11-22DU-roadmap-chief
+du_doc="$du/$du_stem.md"; du_file="$du/state/pool-holds-$du_stem.json"
+du_mk() { printf '%s\n' '# chief' '' 'release: v1.1.3' '' '## Live state' "$@" '' '## Results' > "$du_doc"; }
+du_rows() { local k; for k in "$@"; do printf '# disposition HIMMEL-%s listed LOCAL\n' "$k"; done > "$STUB/dispositions"; }
+cat > "$du/gh" <<'EOF'
+#!/usr/bin/env bash
+[ "$(cat "$DU_GH/gh.mode")" = ok ] || exit 1
+printf '{"data":{"repository":{"p5002":{"__typename":"PullRequest","state":"%s"}}}}\n' "$(cat "$DU_GH/gh.state")"
+EOF
+chmod +x "$du/gh"; printf 'ok\n' > "$du/gh.mode"; printf 'OPEN\n' > "$du/gh.state"
+sed 's/capacity=UNDERFILLED:7/capacity=ok/' "$STUB/tick.line" > "$STUB/du.line"
+printf '#!/usr/bin/env bash\ncat "%s/du.line"\n' "$STUB" > "$STUB/du-tick.sh"
+du_env() { env TICK_NOW="$du_now" TICK_STATE_DIR="$du/state" HIMMEL_RELEASE_STATE_DIR="$du/rel" NEXT_DISPATCH_MIRROR="$DUM" \
+    TICK_GH_CMD="$du/gh" HIMMEL_QUOTA_DIR="$du/quota" JIRA_PROJECT_KEY="$KP" DU_GH="$du" "$@"; }
+du_holds() {
+    jq -n --arg t "$du_now" '{ts: $t, status: "OK", asks_operator_keys: [], words_records: []}' > "$du/state/release-state-$du_stem.json"
+    du_env bash "$HERE/tick.sh" --pool-holds --doc "$du_doc" --open-prs "$du/open.tsv" --workers-from "$du/manifest.json" > /dev/null 2>&1
+}
+du_arm() {
+    du_env CHIEF_WAIT_TICK="$STUB/du-tick.sh" HOUSEKEEPING_DIGEST_SECS=30 timeout "$2" bash "$WAIT" "$du_inbox" --doc "$du_doc" --workers N1.md > "$1" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit
+}
+du_wakes() { printf '%s:%s' "$rc" "$(grep -c '^WAKE ' "$1")"; }
+
+du_inbox="$(new_inbox du-arrive)"
+du_mk "pool-disposition: HIMMEL-301 hold x wake=pr:5002"; du_rows 301
+du_holds; du_arm "$WORK/du-a1.out" 6
+check '(10775 arrival) a line held by an open pr: wake gives no pool-unresolved wake' '124:0' "$(du_wakes "$WORK/du-a1.out")"
+printf 'MERGED\n' > "$du/gh.state"; du_holds; du_arm "$WORK/du-a2.out" 8
+check '(10775 arrival) the PR merging wakes once, naming the key' '0:1:1' "$(du_wakes "$WORK/du-a2.out"):$(grep -c 'HIMME[L]-301' "$WORK/du-a2.out")"
+du_holds; du_arm "$WORK/du-a3.out" 6
+check '(10775 arrival) the unchanged re-run does not wake' '124:0' "$(du_wakes "$WORK/du-a3.out")"
+
+du_inbox="$(new_inbox du-date)"
+du_mk "pool-disposition: HIMMEL-7006 hold HIMMEL-7006 wake=date:2026-11-24 (AY 11-22, v1.1.3 cut chain)" \
+    "pool-disposition: HIMMEL-9917 slice HIMMEL-9917 wake=date:2026-11-23 (AY 11-22 AU audit: audit the code rows)" \
+    "pool-disposition: HIMMEL-8620 slice decision 1210 wake=date:2026-11-23 - split follow-up HIMMEL-10713"
+du_rows 7006 9917 8620
+du_holds; du_arm "$WORK/du-d1.out" 8
+check '(10775 date-only) the D1 lines wake once, listing the no-authority keys and not the sliced key' '0:1:1:1:0' \
+    "$(du_wakes "$WORK/du-d1.out"):$(grep -c '^# pool-unresolved no-authority HIMME[L]-7006 ' "$WORK/du-d1.out"):$(grep -c '^# pool-unresolved no-authority HIMME[L]-9917 ' "$WORK/du-d1.out"):$(grep -c 'HIMME[L]-8620' "$WORK/du-d1.out")"
+du_holds; du_arm "$WORK/du-d2.out" 6
+check '(10775 date-only) the same tick re-run does not wake' '124:0' "$(du_wakes "$WORK/du-d2.out")"
+
+du_inbox="$(new_inbox du-flap)"
+du_mk "pool-disposition: HIMMEL-302 hold x wake=pr:5002"; du_rows 302; printf 'OPEN\n' > "$du/gh.state"
+du_fl=""
+for du_r in 1:fail 2:fail 3:ok 4:ok; do
+    printf '%s\n' "${du_r#*:}" > "$du/gh.mode"; du_holds; du_arm "$WORK/du-f${du_r%%:*}.out" 6
+    du_fl="${du_fl:+$du_fl }$(du_wakes "$WORK/du-f${du_r%%:*}.out")"
+    printf '%s\n' "$(DOC='' du_env bash "$HERE/tick.sh" --pool-dispositions --doc "$du_doc" < "$STUB/dispositions" 2>/dev/null | grep '^# pool-unresolved ')" > "$WORK/du-f${du_r%%:*}.blk"
+done
+check '(10775 flap) run 1: the unread PR reads unchecked' 1 "$(grep -c '^# pool-unresolved unchecked HIMME[L]-302 PR 5002 unread: ' "$WORK/du-f1.blk")"
+check '(10775 flap) run 2: the same block' "$(cat "$WORK/du-f1.blk")" "$(cat "$WORK/du-f2.blk")"
+check '(10775 flap) runs 3 and 4: the read recovers, the line is decided: an empty block' ':' "$(cat "$WORK/du-f3.blk"):$(cat "$WORK/du-f4.blk")"
+check '(10775 flap) fail, fail, ok, ok wakes once, on run 1' '0:1 124:0 124:0 124:0' "$du_fl"
+
+du_inbox="$(new_inbox du-aged)"
+du_mk "pool-disposition: HIMMEL-303 hold x wake=date:2026-11-25"; du_rows 303
+du_holds; touch -d '31 minutes ago' "$du_file"; du_arm "$WORK/du-h1.out" 8  # gnu-ok: Linux-only kit
+check '(10775 aged) a holds file 31 min old wakes once, its give-up line unchecked' '0:1:1' \
+    "$(du_wakes "$WORK/du-h1.out"):$(grep -c '^# pool-unresolved unchecked HIMME[L]-303 the holds file is older than 30 min: ' "$WORK/du-h1.out")"
+touch -d '35 minutes ago' "$du_file"; du_arm "$WORK/du-h2.out" 6  # gnu-ok: Linux-only kit
+check '(10775 aged) the same file at 35 min does not wake again (H5: a stable reason)' '124:0' "$(du_wakes "$WORK/du-h2.out")"
+rm -f "$STUB/dispositions"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

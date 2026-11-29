@@ -2851,4 +2851,172 @@ out="$(c101_run "$t/rows.dir")"
 if grepq "$out" 'INFO C101-guard-refusals'; then pass "C101 a path that is no readable file is not judged"; else fail "C101 unreadable -> $out"; fi
 rm -rf "$t"
 
+echo "== C105 (HIMMEL-11656): the doctor counts memory notes that point at dead paths or closed work =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c105.XXXXXX")" || { fail "C105: mktemp -d failed"; exit 1; }
+mkdir -p "$t/mem" "$t/mirror/HIMMEL"
+c105_run() { env MEMDIR="${1-$t/mem}" MEMORY_TRUTH_REPO= MEMORY_TRUTH_REF=HEAD MEMORY_TRUTH_MIRROR="$t/mirror" JIRA_PROJECT_KEY=HIMMEL CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C105 --no-color 2>&1; }
+printf -- '---\nname: live\n---\n\nRun scripts/himmel-doctor.sh now.\n' > "$t/mem/live.md"
+out="$(c105_run)"
+if grepq "$out" 'OK   C105-memory-truth' && ! grepq "$out" 'WARN C105'; then pass "C105 a note naming a path on main -> OK"; else fail "C105 live path -> $out"; fi
+printf -- '---\nname: dead\n---\n\nRun scripts/no-such-dir-c105/gone.sh now.\nWork waits on HIMMEL-9.\n' > "$t/mem/dead.md"
+printf -- '---\nkey: "HIMMEL-9"\nstatusCategory: "Done"\n---\n' > "$t/mirror/HIMMEL/HIMMEL-9.md"
+out="$(c105_run)"
+if grepq "$out" -F 'WARN C105-memory-truth: 2 memory note finding(s)' && grepq "$out" -F 'check-memory-truth.sh lists them'; then pass "C105 a dead path and a closed wait -> WARN counting 2"; else fail "C105 dead path -> $out"; fi
+mv "$t/mirror" "$t/mirror.gone"
+out="$(c105_run)"
+if grepq "$out" -F 'WARN C105-memory-truth: 1 memory note finding(s)' && grepq "$out" -F 'the waited-on tickets were not checked'; then pass "C105 a dead path with no mirror -> WARN that names the unchecked tickets"; else fail "C105 no mirror -> $out"; fi
+mv "$t/mirror.gone" "$t/mirror"
+out="$(c105_run "$t/no-store")"
+if grepq "$out" 'INFO C105-memory-truth: check not run' && ! grepq "$out" 'OK   C105'; then pass "C105 no memory store -> INFO, not OK"; else fail "C105 no store -> $out"; fi
+rm -rf "$t"
+
+echo "== C106 (HIMMEL-11561): the doctor lists untracked files in the Codex and Antigravity discovery folders =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c106.XXXXXX")" || { fail "C106: mktemp -d failed"; exit 1; }
+mkdir -p "$t/repo" "$t/home" "$t/claude" "$t/plain"
+ln -s "$REPO_ROOT/scripts" "$t/repo/scripts"
+ln -s "$REPO_ROOT/scripts" "$t/plain/scripts"
+git -C "$t/repo" init -q
+c106_run() { env CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "${1-$t/repo}" --only C106 --no-color 2>&1; }
+mkdir -p "$t/repo/.agents/skills/kept"
+printf -- '---\nname: kept\n---\n' > "$t/repo/.agents/skills/kept/SKILL.md"
+git -C "$t/repo" add .agents/skills/kept/SKILL.md
+out="$(c106_run)"
+if grepq "$out" 'OK   C106-untracked-agent-files' && ! grepq "$out" 'WARN C106'; then pass "C106 only a tracked skill -> OK"; else fail "C106 tracked skill -> $out"; fi
+mkdir -p "$t/repo/.agents/skills/source-command-planted"
+printf -- '---\nname: planted\n---\n' > "$t/repo/.agents/skills/source-command-planted/SKILL.md"
+out="$(c106_run)"
+if grepq "$out" 'WARN C106-untracked-agent-files: 1 untracked file' && grepq "$out" -F '.agents/skills/source-command-planted/SKILL.md'; then pass "C106 a planted untracked skill folder -> WARN naming the file"; else fail "C106 planted skill -> $out"; fi
+if [ -f "$t/repo/.agents/skills/source-command-planted/SKILL.md" ]; then pass "C106 leaves the planted file in place"; else fail "C106 removed the planted file"; fi
+printf '%s\n' '.agents/skills/source-command-*/' '.codex/*' > "$t/repo/.gitignore"
+mkdir -p "$t/repo/.codex/agents" "$t/repo/.agents/workflows" "$t/repo/.agents/rules" "$t/repo/.codex/skills/graphify"
+printf 'x\n' > "$t/repo/.codex/agents/gemini-subagent.toml"
+printf 'x\n' > "$t/repo/.agents/workflows/graphify.md"
+printf 'x\n' > "$t/repo/.agents/rules/graphify.md"
+printf 'x\n' > "$t/repo/.codex/skills/graphify/SKILL.md"
+out="$(c106_run)"
+if grepq "$out" 'WARN C106-untracked-agent-files: 5 untracked file' && grepq "$out" -F '.codex/agents/gemini-subagent.toml' && grepq "$out" -F '.agents/workflows/graphify.md' && grepq "$out" -F '.agents/rules/graphify.md' && grepq "$out" -F '.codex/skills/graphify/SKILL.md'; then pass "C106 gitignored files in all five folders are listed too"; else fail "C106 five folders -> $out"; fi
+rm -rf "$t/repo/.agents/skills/source-command-planted" "$t/repo/.codex" "$t/repo/.agents/workflows" "$t/repo/.agents/rules"
+out="$(c106_run)"
+if grepq "$out" 'OK   C106-untracked-agent-files' && ! grepq "$out" 'WARN C106'; then pass "C106 planted files removed -> OK"; else fail "C106 after removal -> $out"; fi
+out="$(c106_run "$t/plain")"
+if grepq "$out" 'INFO C106-untracked-agent-files: check not run' && ! grepq "$out" 'OK   C106'; then pass "C106 a root that is no git checkout -> INFO, not OK"; else fail "C106 no checkout -> $out"; fi
+mkdir -p "$t/repo/sub"
+ln -s "$REPO_ROOT/scripts" "$t/repo/sub/scripts"
+out="$(c106_run "$t/repo/sub")"
+if grepq "$out" -F 'INFO C106-untracked-agent-files: check not run: ' && grepq "$out" -F 'is not the top of a git checkout' && ! grepq "$out" 'OK   C106'; then pass "C106 a root inside a checkout, not at its top -> INFO, not OK"; else fail "C106 nested root -> $out"; fi
+printf 'x\n' > "$t/repo/.agents/skills/kept/stray.md"
+printf 'not an index' > "$t/repo/.git/index"
+out="$(c106_run)"
+if grepq "$out" -F 'INFO C106-untracked-agent-files: check not run: ' && grepq "$out" -F 'git could not list the untracked files' && ! grepq "$out" 'OK   C106'; then pass "C106 a git that cannot list files -> INFO, not OK"; else fail "C106 corrupt index -> $out"; fi
+rm -rf "$t"
+
+c11819_wrap() {
+    local wd="$1" lg="$2" prog real; shift 2
+    mkdir -p "$wd"; : > "$lg"
+    for prog in "$@"; do
+        real="$(command -v "$prog" 2>/dev/null)" || continue
+        printf '#!%s\nprintf "%%s\\n" %s >> "%s"\nexec %s "$@"\n' "$BASH" "$prog" "$lg" "$real" > "$wd/$prog"
+        chmod +x "$wd/$prog"
+    done
+}
+c11819_n() { grep -c "^$2\$" "$1" || true; }
+c11819_proc() {
+    local root="$1" i
+    mkdir -p "$root/self"; ln -sfn "$root" "$root/self/cwd"
+    for i in $(seq 1 "$2"); do
+        mkdir -p "$root/$((8000 + i))"
+        printf 'bash\n' > "$root/$((8000 + i))/comm"
+        printf '%s (bash) S 1 1 1 0 -1\n' "$((8000 + i))" > "$root/$((8000 + i))/stat"
+        printf 'bash\0' > "$root/$((8000 + i))/cmdline"
+        : > "$root/$((8000 + i))/environ"
+    done
+}
+
+echo "== HIMMEL-11819 site 1: the C29 process table gives the same rows =="
+t="$(mktemp -d -t himmel-doctor-c29t.XXXXXX)" || { fail "11819 site 1: mktemp -d failed"; exit 1; }
+write_settings "$t/claude" "$WRAPPER"
+c29_mkproc "$t/proc" 7001 "w9001-root" claude 'CLAUDE_CODE_CHILD_SESSION=1'
+c29_mkproc "$t/proc" 7002 "w9002-child" claude 'CLAUDE_CODE_CHILD_SESSION=1'
+c29_mkproc "$t/proc" 7003 "x" 'we) ird'
+c29_mkproc "$t/proc" 7004 "w9004-behind-odd-parent" claude 'CLAUDE_CODE_CHILD_SESSION=1'
+c29_mkproc "$t/proc" 7005 "w9005-newline-name" claude 'CLAUDE_CODE_CHILD_SESSION=1'
+printf '7001 (claude) S 1 7001 7001 0\n' > "$t/proc/7001/stat"
+printf '7002 (claude) S 7001 7001 7001 0\n' > "$t/proc/7002/stat"
+printf '7003 (we) ird) S 1 7003 7003 0\n' > "$t/proc/7003/stat"
+printf '7004 (claude) S 7003 7003 7003 0\n' > "$t/proc/7004/stat"
+printf '7005 (cl\nde) S 1 7005 7005 0\n' > "$t/proc/7005/stat"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+rows="$(printf '%s\n' "$out" | grep -F '· pid 700')"
+if grepq "$out" 'WARN C29-child-session: 3 running claude' && [ "$rows" = "       · pid 7001 (w9001-root)
+       · pid 7004 (w9004-behind-odd-parent)
+       · pid 7005 (w9005-newline-name)" ]; then
+    pass "11819 site 1: only the three root claudes are reported, a comm with ') ' or a newline in it parsed"
+else
+    fail "11819 site 1 rows -> $(printf '%s' "$out" | grep -A3 C29)"
+fi
+rm -rf "$t"
+
+echo "== HIMMEL-11819 site 1: a bigger process table starts no more programs =="
+t="$(mktemp -d -t himmel-doctor-c29n.XXXXXX)" || { fail "11819 site 1 count: mktemp -d failed"; exit 1; }
+write_settings "$t/claude" "$WRAPPER"
+c11819_wrap "$t/w" "$t/starts" cat readlink grep find sort
+c11819_proc "$t/p3" 3; c11819_proc "$t/p40" 40
+PATH="$t/w:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/p3" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color >"$t/o3" 2>&1
+c3="$(c11819_n "$t/starts" cat)"; : > "$t/starts"
+PATH="$t/w:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/p40" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color >"$t/o40" 2>&1
+c40="$(c11819_n "$t/starts" cat)"
+if ! grepq "$(cat "$t/o3")" -F 'C29-child-session: no claude child-session launchers' || ! grepq "$(cat "$t/o40")" -F 'C29-child-session: no claude child-session launchers'; then
+    fail "11819 site 1: the C29 check did not run to its clean line"
+elif [ "$c3" -eq "$c40" ]; then
+    pass "11819 site 1: cat starts are $c3 for 3 processes and $c40 for 40"
+else
+    fail "11819 site 1: cat starts grow with the process table: 3 processes $c3, 40 processes $c40"
+fi
+rm -rf "$t"
+
+if [ "$(uname -s)" != Linux ] || ! find /dev/null -maxdepth 0 -printf '' >/dev/null 2>&1; then
+    if [ "$(uname -s)" = Linux ]; then fail "11819 site 2: this Linux host's find has no -printf, which the C25 scan needs"; else echo "  SKIP  11819 site 2: the C25 cwd add-on reads procfs, which is Linux-only"; fi
+    if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
+fi
+echo "== HIMMEL-11819 site 2: the C25 cwd add-on gives the same rows =="
+t="$(mktemp -d -t himmel-doctor-c25n.XXXXXX)" || { fail "11819 site 2: mktemp -d failed"; exit 1; }
+write_settings "$t/claude" "$WRAPPER"
+c11819_proc "$t/proc" 3
+for pid in 99 100 101 102; do mkdir -p "$t/proc/$pid"; done
+ln -s /home/x/.claude/projects/s9/work "$t/proc/99/cwd"
+ln -s /home/x/.claude-glm/projects/s1/work "$t/proc/100/cwd"
+ln -s /home/x/plain/dir "$t/proc/101/cwd"
+ln -s /home/x/.claude/projects/s2/work "$t/proc/102/cwd"
+cat > "$t/ps-table" <<'PS'
+99|9001|sleep 60
+100|9002|sleep 60
+101|9003|sleep 60
+102|1|sleep 60
+PS
+printf '#!/bin/sh\ncat "%s"\n' "$t/ps-table" > "$t/shim"; chmod +x "$t/shim"
+run25() { PATH="${1:-$PATH}" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" DOCTOR_ORPHAN_SCAN_SKIP=0 DOCTOR_ORPHAN_SCAN_SHIM="$t/shim" \
+    HIMMEL_DOCTOR_PROC="$t/proc" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1; }
+out="$(run25)"
+want25='· pid 99 (parent pid 9001 is dead): (cwd) /home/x/.claude/projects/s9/work       · pid 102 (parent pid 1 is dead): (cwd) /home/x/.claude/projects/s2/work       · pid 100 (parent pid 9002 is dead): (cwd) /home/x/.claude-glm/projects/s1/work'
+if grepq "$out" 'WARN C25-orphans: 3 orphaned' && grepq "$out" -F "$want25"; then
+    pass "11819 site 2: the three scratchpad holders are reported in the old order"
+else
+    fail "11819 site 2 rows -> $(printf '%s' "$out" | grep -A5 C25)"
+fi
+
+echo "== HIMMEL-11819 site 2: a bigger process table starts no more programs =="
+c11819_wrap "$t/w" "$t/starts" readlink grep find sort
+run25 "$t/w:$PATH" >/dev/null
+r3="$(c11819_n "$t/starts" readlink)"; g3="$(c11819_n "$t/starts" grep)"; : > "$t/starts"
+c11819_proc "$t/proc" 60
+run25 "$t/w:$PATH" >/dev/null
+r60="$(c11819_n "$t/starts" readlink)"; g60="$(c11819_n "$t/starts" grep)"
+if [ "$r3" -eq "$r60" ] && [ "$g3" -eq "$g60" ]; then
+    pass "11819 site 2: readlink starts $r3, grep starts $g3 for 7 and for 64 processes"
+else
+    fail "11819 site 2: starts grow with the process table: readlink $r3 then $r60, grep $g3 then $g60"
+fi
+rm -rf "$t"
+
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

@@ -697,6 +697,20 @@ if ! [ "$HIMMEL_ROOT" -ef "$anchor" ] && [ "$verified_delegate" = no ]; then
     hand_off_to_anchor
 fi
 
+step0_head_loaded=no
+if [ "$pr_mode" = 0 ]; then
+    # shellcheck source=scripts/cr/pr-check-step0-head.sh
+    # shellcheck disable=SC1091
+    if . "$SCRIPT_DIR/pr-check-step0-head.sh" 2>/dev/null; then
+        step0_head_loaded=yes
+        if [ -n "$branch" ] && ! step0_left="$(step0_head_clear "$branch")"; then
+            echo "pr-check-context: WARNING - could not clear the step 0 head record: $step0_left is still there; remove it" >&2
+        fi
+    else
+        echo "pr-check-context: WARNING - cannot load $SCRIPT_DIR/pr-check-step0-head.sh, so no step 0 head record was cleared or written; this checkout is incomplete and its panel-first-pass.sh cannot run either - update it" >&2
+    fi
+fi
+
 # guardrails/lib.sh gives default_branch (main OR master).
 # shellcheck source=../guardrails/lib.sh
 # shellcheck disable=SC1091
@@ -880,7 +894,7 @@ scripts/telegram/chief-route.ts scripts/telegram/key-brief.ts scripts/telegram/b
 scripts/telegram/lockdown.ts scripts/telegram/peer-notify-route.ts
 scripts/telegram/chief-heartbeat-watch.ts
 scripts/telegram/router.ts scripts/telegram/auto-action.ts scripts/telegram/telegram-api.ts scripts/telegram/session-status.ts
-scripts/telegram/log-timestamp.ts scripts/telegram/gate.ts scripts/telegram/afk-sudo-route.ts scripts/telegram/run.ts
+scripts/telegram/log-timestamp.ts scripts/telegram/gate.ts scripts/telegram/afk-sudo-route.ts scripts/telegram/run.ts scripts/telegram/routes.ts scripts/telegram/reply-chat.ts scripts/telegram/profiles.ts scripts/telegram/profiles.json
 scripts/jira/src/release/pinned.ts scripts/jira/src/release/verbatim.ts scripts/jira/src/release/fence-ancestry.ts scripts/jira/src/env-file.ts scripts/jira/src/handover-root.ts scripts/jira/src/release/paths.ts scripts/jira/src/release/sign-lint.ts
 scripts/telegram/triage.ts scripts/telegram/transcribe.ts
 scripts/telegram/huge-diff-guard.ts
@@ -919,7 +933,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/telegram/auto-action.ts' ':(top)scripts/telegram/telegram-api.ts'
     ':(top)scripts/telegram/session-status.ts'
     ':(top)scripts/telegram/log-timestamp.ts' ':(top)scripts/telegram/gate.ts' ':(top)scripts/telegram/afk-sudo-route.ts'
-    ':(top)scripts/telegram/run.ts' ':(top)scripts/telegram/triage.ts'
+    ':(top)scripts/telegram/run.ts' ':(top)scripts/telegram/triage.ts' ':(top)scripts/telegram/routes.ts' ':(top)scripts/telegram/reply-chat.ts' ':(top)scripts/telegram/profiles.ts' ':(top)scripts/telegram/profiles.json'
     ':(top)scripts/jira/src/release/pinned.ts'
     ':(top)scripts/jira/src/release/verbatim.ts'
     ':(top)scripts/jira/src/release/fence-ancestry.ts'
@@ -1212,6 +1226,10 @@ fi
 no_marker_review=no
 if { [ "$anchor_lane" = adopter ] && [ ! -f "$marker" ]; } || [ "$pr_mode" = 1 ]; then
     no_marker_review=yes
+fi
+
+if [ "$step0_head_loaded" = yes ] && ! step0_head_write "$branch" "$head"; then
+    echo "pr-check-context: WARNING - could not write the step 0 head record ($(step0_head_path "$branch")); pass --head $head to panel-first-pass.sh" >&2
 fi
 
 # Repo + branch FIRST, so the reviewer sees what this run is

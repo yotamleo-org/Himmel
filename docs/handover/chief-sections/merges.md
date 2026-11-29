@@ -100,10 +100,12 @@ head (delta no-op records included) and retries a plain GO that `go.sh` refuses
 for a trust path (exit 8) once with it; fast-forwards the primary checkout once
 before any `go.sh` runs (a checkout that cannot is exit 1, no GO written); runs each
 `go.sh` with `--no-deliver` and sends each worker its GO line itself, through `go-deliver.sh`,
-with its token: the one in your `workers:` span when it is usable
-(dash-joined parts such as `CJ-N1-b07851f7`, never `NONCE-UNKNOWN`), else the first backticked value of
-the last `> **RETASK:**` line of its brief above `## Results`. `auto-go.sh` follows the same two rules: it
-escalates at check 9 when neither source is usable, and its GO carries `--jira-transition` only for a
+with its token: first the token record's (`worker-token.sh current <doc>`); only when the worker has
+no usable record, the one in your `workers:` span when it is usable
+(dash-joined parts such as `CJ-N1-b07851f7`, never `NONCE-UNKNOWN` or `@record`), else the first backticked value of
+the last `> **RETASK:**` line of its brief above `## Results`. A record that cannot be read prints
+`NO-TOKEN <pr> <label> (token record unreadable)` and never falls back. `auto-go.sh` follows the same rules: it
+escalates at check 9 when no source is usable or the record cannot be read, and its GO carries `--jira-transition` only for a
 contract-yes merge (a PR body that owes proof or lists `Remaining:` is contract no, and the GO message
 says `contract no: <why>`). It never writes a
 GO file itself: `go.sh` does, and re-runs `ready-check.sh` and every gate. Each PR
@@ -188,10 +190,17 @@ trust-reviewed GO.
 **Judge beside CI.** A worker sends `JUDGE-REQUEST <pr> <head>` when its head
 enters the final CI run, after the local `/pr-check` round is clean. Dispatch
 the trust or docs judge on that head then, in parallel with CI, rather than at
-`READY`; `READY <pr> <head> GREEN` follows CI green. Any push after the judge
+`READY`; `READY <pr> <head> GREEN` follows CI green. For a Codex-lane worker
+(`--lane claudex`, or a `codex/*` branch) also dispatch the lane judge: a Claude
+validating session that reviews the head with the lane rubric R1-R4
+(`docs/internals/validation-gates.md` §2) and records it with
+`write-verdict.sh lane-pr<n> GO|NO-GO <head> --lane --pr <n> …`, apart from the
+trust verdict (a lane GO is never merge trust). Ready-check item 22 holds the GO
+until that verdict exists at the exact head. Any push after the judge
 needs a fresh judge and a fresh GO: the trust-reviewed GO is still checked at
 the exact head, so nothing is weakened. A READY whose head has no judge
-dispatched (no request came, or it was lost): dispatch the judge now, before any GO.
+dispatched (no request came, or it was lost): dispatch the judge now, before any GO;
+a `FAIL 22` at READY means dispatch the lane judge now.
 
 **Anchor behind `origin`.** A trust-path PR needs the anchor checkout to hold
 `origin`'s HEAD, so the gate it runs is current. `merge-on-green.sh` now

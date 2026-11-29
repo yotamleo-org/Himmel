@@ -55,9 +55,9 @@ assert_empty() {
   fi
 }
 
-ANTIGRAVITY_ONLY="block-terminal-write-fence.sh block-antigravity-read-fence.sh"
-ANTIGRAVITY_REQUIRED="block-edit-on-main.sh block-read-secrets.sh block-antigravity-read-fence.sh block-graphify-egress.sh block-backend-tier.sh block-docker-privesc.sh block-rogue-claude-schedule.sh block-merged-pr-commit.sh block-terminal-write-fence.sh block-edit-live-settings.sh block-chokepoint-env-prefix.sh block-rogue-codex-exec.sh require-quiet-run.sh block-tail-pipe-on-gates.sh block-jira-compound-write.sh block-write-into-main-checkout.sh guard-t3-thread-tools.sh block-t3code-unwatch-open-pr.sh mcp-policy.sh peer-taint-gate.sh peer-taint-resume.sh record-primary-baseline.sh detect-dirty-primary.sh record-hook-integrity.sh"
-ANTIGRAVITY_POST_EXEMPT="detect-token-in-output.sh peer-taint-mark.sh phi-read-mark.sh"
+ANTIGRAVITY_ONLY="block-terminal-write-fence.sh block-antigravity-read-fence.sh block-agy-salus-egress.sh"
+ANTIGRAVITY_REQUIRED="block-unexpanded-file-path.sh block-edit-on-main.sh block-read-secrets.sh block-antigravity-read-fence.sh block-graphify-egress.sh block-backend-tier.sh block-docker-privesc.sh block-rogue-claude-schedule.sh block-merged-pr-commit.sh block-terminal-write-fence.sh block-edit-live-settings.sh block-chokepoint-env-prefix.sh block-rogue-codex-exec.sh require-quiet-run.sh block-tail-pipe-on-gates.sh block-jira-compound-write.sh block-write-into-main-checkout.sh guard-t3-thread-tools.sh block-t3code-unwatch-open-pr.sh mcp-policy.sh peer-taint-gate.sh peer-taint-resume.sh record-primary-baseline.sh detect-dirty-primary.sh record-hook-integrity.sh block-agy-salus-egress.sh detect-token-in-output.sh peer-taint-mark.sh phi-read-mark.sh"
+ANTIGRAVITY_POST_EXEMPT=""
 
 echo "== antigravity hook inventory parity =="
 
@@ -115,6 +115,7 @@ for (const ev of ["PreToolUse", "PostToolUse"]) {
       if (!String(h.command || "").includes("antigravity-hook-adapter.sh")) lines.push("BADCMD " + ev);
       if (!String(h.command || "").includes("--git-common-dir")) lines.push("NOPRIMARY " + ev);
     }
+    if (ev === "PostToolUse" && g.matcher !== "*") lines.push("POST-MATCHER " + String(g.matcher));
   }
 }
 
@@ -214,7 +215,8 @@ assert_empty "every Antigravity-wired guardrail exists under scripts/hooks/" "$(
 assert_empty "no Antigravity-only guardrail outside allowlist" "$(field ORPHAN)"
 assert_empty "no stale ANTIGRAVITY_ONLY allowlist entry" "$(field STALE-ALLOW)"
 assert_empty "every required invariant guardrail is wired on Antigravity" "$(field UNPORTED)"
-assert_empty "PostToolUse output-body-dependent guards stay explicitly exempt" "$(field STALE-EXEMPT)"
+assert_empty "no PostToolUse marker is left exempt while the adapter carries it" "$(field STALE-EXEMPT)"
+assert_empty "PostToolUse fires for every tool (matcher *), not only run_command" "$(field POST-MATCHER)"
 assert_empty "every Claude PreToolUse Bash guard is wired or explicitly exempted" "$(field CLAUDE-BASH-MISSING)"
 assert_empty "no stale Claude PreToolUse Bash exemption entry" "$(field STALE-CLAUDE-BASH-EXEMPT)"
 assert_empty ".agents/skills.json excludes pr-check" "$(field PRCHECK-NOT-EXCLUDED)"

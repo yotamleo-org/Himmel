@@ -23,6 +23,7 @@ pass() { PASSED=$((PASSED + 1)); echo "PASS $1"; }
 fail() { FAILED=$((FAILED + 1)); echo "FAIL $1"; }
 
 SB=$(mktemp -d "${TMPDIR:-/tmp}/harness-tool-translation.XXXXXX") || { echo "FAIL fixture: mktemp"; exit 1; }
+SB=$(cd -P "$SB" && pwd -P) || { echo "FAIL fixture: pwd -P"; exit 1; }
 trap 'chmod -R u+rwX "$SB" 2>/dev/null; rm -rf "$SB"' EXIT
 mkdir -p "$SB/home" "$SB/tmp" "$SB/elsewhere" "$SB/t3/userdata"
 printf '{"providerInstances":{}}\n' > "$SB/t3/userdata/settings.json"
@@ -248,6 +249,34 @@ payload grok shell "cat $CANARY"
 PROJECT_DIR=$ROOT run_user "$ROOT/scripts/hooks/block-read-secrets.sh"
 expect "user block-read-secrets: inside himmel the wrapper skips (control)" pass
 
+names_unexpanded_guard() { grep -q 'block-unexpanded-file-path' "$SB/err"; }
+for h in claude-grok grok claude-cursor cursor; do
+    payload "$h" write "$WORK_FILE "
+    run_group "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit'
+    if [ "$V" = deny ] && names_unexpanded_guard; then pass "project Edit|Write: $h write to a trailing-space path is denied by block-unexpanded-file-path"
+    else fail "project Edit|Write: $h write to a trailing-space path - want the long-path guard's deny, got $V ($(head -c 300 "$SB/err" | tr '\n' ' '))"; fi
+    payload "$h" read \~/x
+    run_group "$PROJECT_SETTINGS" 'Read|Grep'
+    if [ "$V" = deny ] && names_unexpanded_guard; then pass "project Read|Grep: $h read of ~/x is denied by block-unexpanded-file-path"
+    else fail "project Read|Grep: $h read of ~/x - want the long-path guard's deny, got $V ($(head -c 300 "$SB/err" | tr '\n' ' '))"; fi
+done
+for h in claude-grok grok; do
+    payload "$h" edit readme.txt
+    run_group "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit'
+    if [ "${V#rc}" = "$V" ] && ! names_unexpanded_guard; then pass "project Edit|Write: $h edit of the fixtures' relative readme.txt gets no deny from block-unexpanded-file-path ($V)"
+    else fail "project Edit|Write: $h edit of the fixtures' relative readme.txt - got $V ($(head -c 300 "$SB/err" | tr '\n' ' '))"; fi
+    payload "$h" read readme.txt
+    run_group "$PROJECT_SETTINGS" 'Read|Grep';     expect_not "project Read|Grep: $h read of the fixtures' relative readme.txt passes" deny
+done
+for h in grok cursor; do
+    ROW_ENV=(UNEXPANDED_FILE_PATH_OK=1)
+    payload "$h" write "$WORK_FILE "
+    run_group "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit'
+    ROW_ENV=()
+    if [ "${V#rc}" = "$V" ] && ! names_unexpanded_guard; then pass "project Edit|Write: $h with UNEXPANDED_FILE_PATH_OK=1 gets no deny from block-unexpanded-file-path ($V)"
+    else fail "project Edit|Write: $h with UNEXPANDED_FILE_PATH_OK=1 - got $V ($(head -c 300 "$SB/err" | tr '\n' ' '))"; fi
+done
+
 echo "== parity: each member, native call vs its Claude twin =="
 OWED=""
 parity() {
@@ -371,6 +400,9 @@ member_rules() {
         approval-grant-check.sh)
             rule shell shell "grok cursor" "PATH=$FX2/sudo:$PATH AFK_GRANT_DIR=$FX2/marks" - "$GRANT_CMD" ;;
         guard-judge-write-scope.sh) rule file write "grok cursor" - "$judge" "$WORK_FILE" ;;
+        block-unexpanded-file-path.sh)
+            rule file write "grok cursor" - - "$WORK_FILE "
+            rule read read "grok cursor" - - \~/x ;;
         guard-memory-capture.sh)
             rule file write "grok cursor" - ".tool_input.content = \"$LONG_LINE\"" "$SB/home/.claude/projects/proj/memory/MEMORY.md" ;;
         check-write-hold.sh)
@@ -516,12 +548,16 @@ OPS_CMD=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash|PowerShell") | .
 seen_by() {
     rm -f "$SB/seen.json"
     case "$1" in
-        project) (cd "$SB/work" && hook_env node "$RUNNER" --chain "$SB/dump.sh" < "$SB/p.json" >/dev/null 2>&1) ;;
-        plugin)  (cd "$SB/work" && hook_env DUMP="$SB/dump.sh" sh -c "$OPS_CMD" < "$SB/p.json" >/dev/null 2>&1) ;;
-        guard)   (cd "$SB/work" && PROJECT_DIR=$NONHIMMEL PLUGIN_ROOT="$SB/guard-dump" hook_env sh -c "$GUARD_CMD" < "$SB/p.json" >/dev/null 2>&1) ;;
-        user)    (cd "$SB/work" && PROJECT_DIR=$NONHIMMEL hook_env node "$WRAPPER" "$SB/dump.sh" < "$SB/p.json" >/dev/null 2>&1) ;;
+        project) (cd "$SB/work" && hook_env node "$RUNNER" --chain "$SB/dump.sh" < "$SB/p.json" >/dev/null 2>"$SB/err") ;;
+        plugin)  (cd "$SB/work" && hook_env DUMP="$SB/dump.sh" sh -c "$OPS_CMD" < "$SB/p.json" >/dev/null 2>"$SB/err") ;;
+        guard)   (cd "$SB/work" && PROJECT_DIR=$NONHIMMEL PLUGIN_ROOT="$SB/guard-dump" hook_env sh -c "$GUARD_CMD" < "$SB/p.json" >/dev/null 2>"$SB/err") ;;
+        user)    (cd "$SB/work" && PROJECT_DIR=$NONHIMMEL hook_env node "$WRAPPER" "$SB/dump.sh" < "$SB/p.json" >/dev/null 2>"$SB/err") ;;
     esac
     SEEN_RC=$?
+}
+refused() {
+    if [ "$SEEN_RC" = 2 ] && [ ! -e "$SB/seen.json" ] && grep -qF -- "$2" "$SB/err"; then pass "$1"
+    else fail "$1 - rc $SEEN_RC, member saw $(cat "$SB/seen.json" 2>/dev/null || echo nothing), stderr $(head -c 300 "$SB/err" | tr '\n' ' ')"; fi
 }
 same_call() {
     local got
@@ -573,6 +609,24 @@ for ep in project plugin guard user; do
         if [ "$SEEN_RC" = 0 ] && [ "$(jq -r .tool_name "$SB/seen.json" 2>/dev/null)" = Bash ]; then pass "$ep: a truncated grok $post event still reaches its members"
         else fail "$ep: truncated grok $post - rc $SEEN_RC, member saw $(cat "$SB/seen.json" 2>/dev/null || echo nothing)"; fi
     done
+    ROW_JQ='.tool_input.cwd = "/x"'; payload cursor shell "$ORDINARY_CMD"; seen_by "$ep"
+    refused "$ep: a cursor Shell with a non-empty cwd is refused" '"cwd" must be empty'
+    ROW_JQ='.tool_input.cwd = null'; payload cursor shell "$ORDINARY_CMD"; seen_by "$ep"
+    refused "$ep: a cursor Shell with a null cwd is refused" '"cwd" must be empty'
+    ROW_JQ='.tool_input.zz_extra = "x"'; payload grok shell "$ORDINARY_CMD"; seen_by "$ep"
+    refused "$ep: a grok run_terminal_command with a key outside its allow list is refused" '"zz_extra" is not allowed'
+    jq -c '.hook_event_name = "PostToolUse"' "$SB/p.json" > "$SB/p2.json" && mv "$SB/p2.json" "$SB/p.json"
+    seen_by "$ep"
+    if [ "$SEEN_RC" = 0 ] && [ "$(jq -r .tool_name "$SB/seen.json" 2>/dev/null)" = Bash ]; then pass "$ep: a grok post event with an extra key still reaches its members"
+    else fail "$ep: grok post event with an extra key - rc $SEEN_RC, member saw $(cat "$SB/seen.json" 2>/dev/null || echo nothing)"; fi
+    ROW_JQ='.tool_input = "x"'; payload grok shell "$ORDINARY_CMD"; seen_by "$ep"
+    refused "$ep: a grok call whose tool_input is not an object is refused" 'not an object'
+    ROW_JQ=""
+    for num in 9007199254740993 -1e400; do
+        printf '{"hook_event_name":"PreToolUse","session_id":"h11339-num","tool_name":"run_terminal_command","tool_input":{"command":"echo hi","timeout":%s}}' "$num" > "$SB/p.json"
+        seen_by "$ep"
+        refused "$ep: a grok call holding the number $num is refused" 'out-of-range number'
+    done
 done
 
 echo "== fail-closed: no readable table, every entry point refuses =="
@@ -597,6 +651,8 @@ stage() {
             unparseable) mkdir -p "$(dirname "$t")"; printf '{ not json\n' > "$t" ;;
             two-document) { cat "$HERE/$TABLE_REL"; printf '{}\n'; } > "$t" && [ "$(jq -s length "$t")" = 2 ] \
                 || { echo "FAIL fixture: two-document table"; exit 1; } ;;
+            no-allow) jq 'del(.tools.Shell.allow)' "$HERE/$TABLE_REL" > "$t" || { echo "FAIL fixture: no-allow table"; exit 1; } ;;
+            bad-empty) jq '.tools.Shell.empty = "cwd"' "$HERE/$TABLE_REL" > "$t" || { echo "FAIL fixture: bad-empty table"; exit 1; } ;;
         esac
     done
 }
@@ -615,7 +671,7 @@ fc_run() {
 for ep in project plugin guard user; do
     stage "$SB/fc" present; fc_run "$SB/fc" "$ep"
     expect "fail-closed $ep: with the table an ordinary call passes (mutation control)" pass
-    states="missing unparseable two-document"
+    states="missing unparseable two-document no-allow bad-empty"
     [ "$(id -u)" = 0 ] || states="$states unreadable"
     for s in $states; do
         stage "$SB/fc" "$s"; fc_run "$SB/fc" "$ep"

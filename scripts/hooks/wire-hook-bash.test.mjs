@@ -286,17 +286,7 @@ test('refuses a missing owned hook script without writing', () => {
 
     const result = invoke(fixture);
     assert.equal(result.status, 1);
-    // Install-when-missing makes the wirer TOLERANT of a missing
-    // owned script (the size check alone no longer refuses this fixture — the
-    // shortfall is fully explained by the one script removed above). It is
-    // still refused, but via a DIFFERENT gate: auto-arm-on-subagent-cap.sh is
-    // a PostToolUse script, and install only knows how to insert into
-    // hooks.SessionStart, so there is no preceding SessionStart entry to
-    // anchor it after — installMissingEntries refuses rather than guessing a
-    // location. See the dedicated install tests below for the case this
-    // capability DOES handle (a missing SessionStart script with a present
-    // anchor).
-    assert.match(result.stderr, /cannot install auto-arm-on-subagent-cap\.sh: no preceding EXPECTED_SCRIPT_ORDER script is present in hooks\.SessionStart to anchor after/);
+    assert.match(result.stderr, /script inventory mismatch: expected auto-arm-on-subagent-cap\.sh, found record-subagent-state\.sh/);
     assert.equal(readFileSync(fixture, 'utf8'), before);
   });
 });
@@ -625,6 +615,43 @@ test('a chain that moves check-write-hold.sh off the last place is refused', () 
   });
 });
 
+const UNEXPANDED = 'block-unexpanded-file-path.sh';
+const FILE_CHAINS = ['Edit|Write|MultiEdit|NotebookEdit', 'Read|Grep'];
+
+test('block-unexpanded-file-path.sh is the first member of both file-tool chains, in both halves, exactly once', () => {
+  const groups = JSON.parse(readFileSync(SETTINGS, 'utf8')).hooks.PreToolUse
+    .filter((g) => g.hooks.some((h) => String(h.command).includes(UNEXPANDED)));
+  assert.deepEqual(groups.map((g) => g.matcher).sort(), [...FILE_CHAINS].sort());
+  for (const g of groups) {
+    const commands = g.hooks.filter((h) => String(h.command).includes(UNEXPANDED));
+    assert.equal(commands.length, 1, `${g.matcher}: one command names the guard`);
+    const halves = commands[0].command.split('; else ').map(chainMembers);
+    assert.equal(halves.length, 2, `${g.matcher}: the command has an if and an else half`);
+    for (const half of halves) {
+      assert.equal(half[0], UNEXPANDED, `${g.matcher}: the guard runs first`);
+      assert.equal(half.filter((s) => s === UNEXPANDED).length, 1, `${g.matcher}: the guard appears once per half`);
+    }
+  }
+});
+
+test('a chain that moves block-unexpanded-file-path.sh to second place is refused', () => {
+  withFixture((fixture) => {
+    const settings = JSON.parse(readFileSync(fixture, 'utf8'));
+    const group = settings.hooks.PreToolUse.find((g) => g.matcher === FILE_CHAINS[0]);
+    const hook = group.hooks.find((h) => String(h.command).includes(UNEXPANDED));
+    const second = chainMembers(hook.command.split('; else ')[0])[1];
+    assert.ok(second, 'the chain has a member after the guard');
+    hook.command = hook.command
+      .replaceAll(`scripts/hooks/${UNEXPANDED}`, '@@FIRST@@')
+      .replaceAll(`scripts/hooks/${second}`, `scripts/hooks/${UNEXPANDED}`)
+      .replaceAll('@@FIRST@@', `scripts/hooks/${second}`);
+    writeFileSync(fixture, `${JSON.stringify(settings, null, 2)}\n`);
+    const result = invoke('--check', fixture);
+    assert.notEqual(result.status, 0, 'the guard in second place must be refused');
+    assert.match(result.stderr, /script inventory mismatch: expected block-unexpanded-file-path\.sh, found /);
+  }, { wired: true });
+});
+
 test('still refuses an impostor scripts/hooks/*.sh script under an owned event', () => {
   withFixture((fixture) => {
     const settings = JSON.parse(readFileSync(fixture, 'utf8'));
@@ -759,5 +786,47 @@ test('an unrecognised .sh under a foreign event key is left untouched (isolation
     const stopCommands = after.hooks.Stop.flatMap((g) => g.hooks).map((h) => h.command);
     assert.ok(stopCommands.includes(planted),
       'the unrecognised .sh under the foreign Stop key was left byte-identical');
+  });
+});
+
+function withDeclaredBashChain(edit, check) {
+  withFixture((fixture) => {
+    const settings = JSON.parse(readFileSync(fixture, 'utf8'));
+    const group = settings.hooks.PreToolUse.find((g) => g.matcher === 'Bash' && g.hooks.some((h) => String(h.command).includes('--chain "')));
+    const hook = group.hooks.find((h) => String(h.command).includes('--chain "'));
+    edit(hook);
+    writeFileSync(fixture, `${JSON.stringify(settings, null, 2)}\n`);
+    check(invoke('--check', fixture));
+  }, { wired: true });
+}
+
+const declare = (value) => (hook) => { hook.command = hook.command.replaceAll('--chain "', `--chain --entry-timeout-s=${value} "`); };
+
+test('R5-N: a declared ceiling that differs from its entry timeout is refused by --check', () => {
+  withDeclaredBashChain((hook) => { declare('180')(hook); hook.timeout = 60; }, (result) => {
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.match(result.stderr, /--entry-timeout-s=180/);
+    assert.match(result.stderr, /timeout 60/);
+  });
+});
+
+test('R5-N control: a declared ceiling equal to its entry timeout is accepted', () => {
+  withDeclaredBashChain((hook) => { declare('180')(hook); hook.timeout = 180; }, (result) => {
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /already wired; no change needed/);
+  });
+});
+
+test('R5-N: a ceiling outside the one grammar is refused by --check', () => {
+  withDeclaredBashChain((hook) => { declare('0180')(hook); hook.timeout = 180; }, (result) => {
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.match(result.stderr, /entry-timeout-s/);
+  });
+  withDeclaredBashChain((hook) => {
+    hook.command = hook.command.replace(/(--chain "[^"]+") /g, '$1 --entry-timeout-s=180 ');
+    hook.timeout = 180;
+  }, (result) => {
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.match(result.stderr, /entry-timeout-s/);
   });
 });

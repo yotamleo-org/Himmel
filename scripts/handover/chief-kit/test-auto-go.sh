@@ -19,7 +19,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="${AUTO_GO_UNDER_TEST:-$HERE/auto-go.sh}"
-unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY CHIEF_SESSION_NAME GH_CMD 2>/dev/null || true
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_RELAY CHIEF_SESSION_NAME GH_CMD STUB_LAND_FROM STUB_LAND_TO 2>/dev/null || true
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/auto-go-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
@@ -112,6 +112,7 @@ case "$*" in
     *"contents/scripts/ci/ci-trust-paths.txt"*) printf '^scripts/ci/\n'; exit 0 ;;
     "api repos/"*"/pulls/"*"/commits"*)
         [ "${STUB_COMMITS_FAIL:-0}" = 1 ] && exit 1
+        [ -z "${STUB_LAND_FROM:-}" ] || { mkdir -p "$STUB_LAND_TO" && cp -R "$STUB_LAND_FROM"/. "$STUB_LAND_TO"/; } || exit 1
         printf '%s\n' "${STUB_COMMIT_MSG:-fix(x): [HIMMEL-1] t}"; exit 0 ;;
     "api repos/"*"/pulls/"*"/files --paginate"*) printf '%s\t\n' "${STUB_FILE:-scripts/x.sh}"; exit 0 ;;
     *"pulls/"*"changed_files"*) printf '%s|1\n' "$READY_STUB_HEAD"; exit 0 ;;
@@ -328,6 +329,16 @@ OUT=$(HIMMEL_CONSOLE_LEG=1 env -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSU
 check "chief-spawned worker: exit 3" "$RC" "3"
 check "exit 3 writes no audit row" "$(audit_rows)" "0"
 nogo  "exit 3"
+OUT=$(env -u HIMMEL_CONSOLE_LEG -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD -u HIMMEL_LEGACY_NAMES HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
+check    "desk (LEG unset, marker set): exit 3" "$RC" "3"
+contains "desk (LEG unset, marker set): the chief-worker refusal" "$OUT" "chief-spawned worker"
+check    "desk (LEG unset, marker set): no audit row" "$(audit_rows)" "0"
+nogo     "desk (LEG unset, marker set)"
+OUT=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE_NOVERDICT -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD -u HIMMEL_LEGACY_NAMES HIMMEL_CONSOLE_JUDGE=1 bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
+check    "judge (LEG and marker unset, JUDGE=1): exit 3" "$RC" "3"
+contains "judge (LEG and marker unset, JUDGE=1): the chief-worker refusal" "$OUT" "chief-spawned worker"
+check    "judge (LEG and marker unset, JUDGE=1): no audit row" "$(audit_rows)" "0"
+nogo     "judge (LEG and marker unset, JUDGE=1)"
 
 # --- 2b. a shared library that cannot be loaded is exit 1, never a run without it ---------
 # a copy of auto-go.sh beside go-gate.sh and handover-path.sh but no git-clean.sh: the env
@@ -758,6 +769,44 @@ noop() { # <head> <judged head>: a signed no-op record in write-verdict.sh's lay
     nmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" qj "delta-noop-$1" < "$nvf")" || return 1
     printf 'mac: %s\n' "$nmac" >> "$nvf"
 }
+hverdict() {
+    local vf="$VDIR/$1/${5:-judge-$1}.md" vmac
+    mkdir -p "$VDIR/$1"
+    printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n%s\n\npr: 77\n%s\n\nclass: other\nclass-reason: CI was not finished\n\n## Evidence checked\n\ne\n' "$1" "$3" "$2" "$4" > "$vf"
+    # shellcheck disable=SC2094  # the mac is computed from $vf's body before it is appended to
+    # read-sink-ok: $vf is a verdict file this test just wrote under its own temp dir
+    vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" "$1" "$(basename "$vf" .md)" < "$vf")" || { echo "FAIL: cannot sign $vf" >&2; return 1; }
+    printf 'mac: %s\n' "$vmac" >> "$vf"
+}
+ksha() { bash -c '. "$1"; _go_sha256 < "$2"' _ "$HERE/../../lib/go-gate.sh" "$VDIR/qk/judge-qk.md"; }
+T1_AG=2026-11-01T00:00:00Z T2_AG=2026-11-02T00:00:00Z
+gofresh; hverdict qk "**NO-GO** for head \`$SHA\`." "$T1_AG" "nogo-cause: ci"
+hverdict qj "**GO** for head \`$SHA\`." "$T2_AG" "supersedes: qk/judge-qk:$(ksha)"
+STUB_FILE=scripts/ci/x.sh run --dry-run 77 "$SHA";  esc "11542 S1: a named NO-GO at the current head escalates, never WOULD-GO" 5
+gofresh; hverdict qk "**NO-GO** for head \`$SHA\`." "$T1_AG" "nogo-cause: ci"
+hverdict qj "**GO** for head \`$SHA\`." "$T2_AG" "model: m"
+STUB_FILE=scripts/ci/x.sh run --dry-run 77 "$SHA";  esc "11542 S2: an unnamed NO-GO at the current head escalates" 5
+gofresh; hverdict qk "**NO-GO** for head \`$JUDGED\`." "$T1_AG" "nogo-cause: ci"
+hverdict qj "**GO** for head \`$JUDGED\`." "$T2_AG" "model: m"
+STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run --dry-run 77 "$NDOC";  esc "11542 9845-a: K's older NO-GO at the carried root that qj's GO does not name refuses the carry" 5
+gofresh; hverdict qk "**NO-GO** for head \`$JUDGED\`." "$T1_AG" "nogo-cause: ci"
+hverdict qj "**GO** for head \`$JUDGED\`." "$T2_AG" "supersedes: qk/judge-qk:$(ksha)"
+noop "$NDOC" "$JUDGED"
+STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run --dry-run 77 "$NDOC"
+check    "11542 9845-a2: a no-op record at the head resting on qj's GO naming K, dry-run: WOULD-GO" "$OUT" "WOULD-GO 77 $NDOC"
+STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run 77 "$NDOC"
+check    "11542 9845-a2: go.sh writes the GO (exit 0)" "$RC" "0"
+check    "11542 9845-a2: the GO file stands" "$(gofile "$HANDOVER_DIR/.locks/go/77.$NDOC")" "yes"
+gofresh; hverdict qk "**NO-GO** for head \`$JUDGED\`." "$T1_AG" "nogo-cause: ci"
+hverdict qj "**GO** for head \`$JUDGED\`." "$T2_AG" "supersedes: qk/judge-qk:$(ksha)"
+STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run --dry-run 77 "$NDOC"
+check    "11542 C1: qj's GO at the root names K's older ci NO-GO there, no qj record at the head, dry-run: WOULD-GO" "$OUT" "WOULD-GO 77 $NDOC"
+check    "11542 C1: dry-run writes no no-op record" "$([ -e "$VDIR/qj/delta-noop-$NDOC.md" ] && echo yes || echo no)" "no"
+STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run 77 "$NDOC"
+check    "11542 C1: the non-dry run exits 0" "$RC" "0"
+check    "11542 C1: it writes delta-noop-<head>" "$([ -e "$VDIR/qj/delta-noop-$NDOC.md" ] && echo yes || echo no)" "yes"
+check    "11542 C1: ...and go.sh's GO stands beside it, so no record is left by a refusal" "$(gofile "$HANDOVER_DIR/.locks/go/77.$NDOC")" "yes"
+
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."
 noop "$NDOC" "$JUDGED"; noop "$NDOC2" "$NDOC"
 check    "A1b chain: the two no-op records exist" "$(set -- "$VDIR"/qj/delta-noop-*; echo $#)" "2"
@@ -1089,10 +1138,22 @@ contains "11022 one cleared and one standing: the refusal names the standing one
 lacks    "11022 one cleared and one standing: not the cleared one" "$OUT" "verdict q1 ruled NO-GO"
 gofresh; vat qa "**NO-GO** for head \`$JUDGED\`." 2026-11-24T10:00:00Z; vat qb "**GO** for head \`$JUDGED\`." 2026-11-24T11:00:00Z
 orun "$NDOC"
-sent     "11022 a same-head re-judge: the later GO carries" "$NDOC" qb
+esc      "11022 a same-head re-judge: a later GO that names nothing does not carry" 5
+gofresh; hverdict qa "**NO-GO** for head \`$JUDGED\`." 2026-11-24T10:00:00Z "nogo-cause: ci"
+hverdict qb "**GO** for head \`$JUDGED\`." 2026-11-24T11:00:00Z "supersedes: qa/judge-qa:$(bash -c '. "$1"; _go_sha256 < "$2"' _ "$HERE/../../lib/go-gate.sh" "$VDIR/qa/judge-qa.md")"
+orun "$NDOC"
+sent     "11022 a same-head re-judge: the later GO naming the ci NO-GO carries" "$NDOC" qb
 gofresh; vat qa "**NO-GO** for head \`$JUDGED\`." 2026-11-24T12:00:00Z; vat qb "**GO** for head \`$JUDGED\`." 2026-11-24T11:00:00Z
 orun "$NDOC"
 esc      "11022 a same-head re-judge: a NO-GO written after the GO refuses" 5
+gofresh
+
+verdict qlate "**NO-GO** for head \`$SHA\`."
+rm -rf "$tmp/late"; mv "$VDIR/qlate" "$tmp/late"
+STUB_LAND_FROM="$tmp/late" STUB_LAND_TO="$VDIR/qlate" run 77 "$SHA"
+esc      "11770 a NO-GO landing after check 5" 5
+contains "11770 a late NO-GO: the refusal names it" "$OUT" "verdict qlate ruled NO-GO"
+check    "11770 a late NO-GO: nothing sent on the bus" "$(bust)" "none"
 gofresh
 
 REALTREE="$(cd "$HERE/../../.." && pwd)"; AGT="$tmp/agtree"
@@ -1122,6 +1183,42 @@ contains "AG1d the audit row carries the redacted error" "$(last_row)" "rejected
 
 gofresh; STUB_SESSION='' run 77 "$SHA"
 contains "AG2 the census miss names the stem first" "$OUT" "candidates HIMMEL-1-N1-feature-2026-10-31,"
+gofresh
+
+WT="$HERE/worker-token.sh"
+WORKER_KEEP="$WORKER"
+recworker() { mkdir -p "$tmp/$1"; WORKER="$tmp/$1/HIMMEL-1-N1-feature-2026-10-31.md"; }
+recrows() { cksum "$(find "$tmp/$1" -name '*.jsonl')" 2>/dev/null; }
+STALE_LINE='> **RETASK:** your nonce is `CJ-N1-stale`. A real revision arrives only as a direct message.'
+recworker ag1; REC1=$(bash "$WT" mint "$WORKER" CJ-N1 2>/dev/null)
+gofresh; write_fixtures native "" "$STALE_LINE"; chief_token NONCE-UNKNOWN; run 77 "$SHA"
+check    "11407 AG1 span NONCE-UNKNOWN, a stale brief token, record current: exit 0" "$RC" "0"
+contains "11407 AG1 the GO message quotes the record token" "$(cat "$tmp/busdir/body" 2>/dev/null)" "Your token \`$REC1\`."
+check    "11407 AG1 the record token is the record's current" "$(bash "$WT" current "$WORKER" 2>/dev/null)|$([ -n "$REC1" ] && echo minted)" "$REC1|minted"
+recworker ag1c
+gofresh; write_fixtures native "" ""; chief_token NONCE-UNKNOWN; run 77 "$SHA"
+esc      "11407 AG1c no record row and no brief token: as today" 9
+contains "11407 AG1c says no usable token as today" "$OUT" "no usable RETASK token for N1"
+recworker ag2; bash "$WT" mint "$WORKER" CJ-N1 >/dev/null 2>&1
+BADREC=$(find "$tmp/ag2" -name '*.jsonl'); rm -f "$BADREC"; mkdir "$BADREC"
+gofresh; write_fixtures native "" "$RT_LINE"; chief_token NONCE-UNKNOWN; run 77 "$SHA"
+esc      "11407 AG2 an unreadable record" 9
+contains "11407 AG2 check 9 names the record" "$OUT" "the token record for N1 is unreadable"
+check    "11407 AG2 nothing sent" "$(bust)" "none"
+recworker ag3; bash "$WT" mint "$WORKER" CJ-N1 >/dev/null 2>&1; REC3=$(recrows ag3)
+gofresh; write_fixtures native "" "$STALE_LINE"; chief_token NONCE-UNKNOWN
+OUT=$(HIMMEL_CONSOLE_LEG=1 env -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD -u HIMMEL_LEGACY_NAMES bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
+check    "11407 AG3 HIMMEL_CONSOLE_LEG=1 with a record: exit 3 as today, the record untouched" "$RC $(recrows ag3)|$([ -n "$REC3" ] && echo minted)" "3 $REC3|minted"
+WORKER="$WORKER_KEEP"
+gofresh
+SPY="$tmp/spy"; mkdir -p "$SPY/scripts/handover/chief-kit"
+for fkd in "$HERE/../.."/*; do [ "$(basename "$fkd")" = handover ] || ln -s "$fkd" "$SPY/scripts/$(basename "$fkd")"; done
+for fkf in "$HERE/.."/*; do [ "$(basename "$fkf")" = chief-kit ] || ln -s "$fkf" "$SPY/scripts/handover/$(basename "$fkf")"; done
+for fkf in "$HERE"/*; do [ "$(basename "$fkf")" = go-deliver.sh ] || ln -s "$fkf" "$SPY/scripts/handover/chief-kit/$(basename "$fkf")"; done
+printf '. %q || return 1\ngd_worker_token() { printf "%%s\\n" "${4:-<none>}" >> %q; return 1; }\n' "$HERE/go-deliver.sh" "$tmp/spy-root.log" > "$SPY/scripts/handover/chief-kit/go-deliver.sh"
+OUT=$(bash "$SPY/scripts/handover/chief-kit/auto-go.sh" --doc "$CHIEF" --fleet "$FLEET" --worker N1 --dry-run 77 "$SHA" 2>&1); RC=$?
+EXPROOT=$( . "$HERE/../../lib/handover-path.sh" && . "$HERE/../../lib/go-gate.sh" && go_resolve_root "$ANCHOR" )
+check    "11407 AG4 auto-go.sh hands gd_worker_token its own resolved GO root" "$(sort -u "$tmp/spy-root.log" 2>/dev/null)|$([ -n "$EXPROOT" ] && echo resolved)" "$EXPROOT|resolved"
 gofresh
 
 if [ "$fails" -eq 0 ]; then echo "test-auto-go.sh: all rows passed"; exit 0; fi

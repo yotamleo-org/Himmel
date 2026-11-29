@@ -29,8 +29,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `Read, Bash`, and to the same lines with `Grep, Glob` after `Read`. You write the file by hand only when the judge's reply reports a
   refused write.
 - **A judge whose verdict never landed is re-dispatched by code**: `chief.sh
-  next` reads the outgoing session's subagent registry (the one
-  `live-subagents.sh` reads). For every `judge-ro` call whose description is the
+  next` reads the outgoing session's subagent registry
+  (`<projects>/<proj>/<session>/subagents/agent-<id>.meta.json`). For every `judge-ro` call whose description is the
   generator's `Judge <qid> on <KEY>` and whose `verdicts/<qid>/` holds no file
   written since that dispatch (a reused qid keeps its older verdicts), it writes `JUDGE-OWED <qid> — <description> — brief: <transcript>` into the
   successor's pre-computed ACTION ZERO block. A `judge-ro` call with any other
@@ -84,6 +84,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   stays on the 5-minute cache TTL (prediction table:
   `docs/internals/prompt-cache.md`). After each judge, append its ledger row:
   `bash scripts/eval/judge-cache-row.sh --ledger <ledger> <agent-*.jsonl>`.
+  A spec or plan critic round or a closure check is not a judge: dispatch it as `general-purpose` on `sonnet` at high (`guard-agent-model.sh` denies it on a judge agent).
 - **A judge reads the PR at its head sha, never FETCH_HEAD**: parallel
   judges share one checkout and each `git fetch` overwrites `FETCH_HEAD`. Tell the
   judge to check `gh pr view <N> --json headRefOid` equals the dispatched head,
@@ -91,7 +92,11 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   never a refspec fetch: the primary-checkout guard refuses it), then read with
   `git diff origin/main...<sha>` and `git show <sha>:<path>`; never FETCH_HEAD.
 - **Start an ordinary first or trust judge at Opus**: Sonnet is only for the
-  re-judge of a later push whose delta classifies `finding` (below). Escalate only
+  re-judge of a later push whose delta classifies `finding` (below). The generator sets the
+  effort too: an Opus first judge of a PR whose diff from its merge base with origin/main touches
+  no path of origin/main's trust list and no file under a hooks/ directory runs at effort medium
+  (operator ruling, 2026-11-28); a trust-path or hooks judge, a delta judge and any judge whose
+  diff cannot be read keep high. Escalate only
   when a judge returns above-my-tier
   (`bash scripts/handover/chief-kit/judge-ladder.sh next-tier <tier>`; Fable's next
   rung is the operator). Spend each convening with `judge-ladder.sh convene <seat>
@@ -126,8 +131,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   resolves before the classifier. The fallback is
   `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh` with the same arguments;
   it matches no allow rule, so in auto mode the classifier decides it. If both spellings are
-  refused, dispatch an ordinary judge (no `delta_class` key, the default model), never a
-  `finding` brief: the class is `none`. The writer re-runs the classifier, refuses
+  refused, dispatch an ordinary judge with `"delta_class": "none"` (Opus), never a
+  `finding` brief. The writer re-runs the classifier, refuses
   (exit 2) unless it prints `none`, and signs `delta: no-op`, `delta-judged: <sha>` and
   `delta-class: none` into `verdicts/<qid>/delta-noop-<head>.md`. The judged head must carry the
   qid's signed GO; a no-op is never itself a judged head, so each later push is classified against
@@ -141,14 +146,42 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   (it echoes `agent-model-delta-judge: …` on stderr). The marker rescues Sonnet only: haiku and
   fable stay denied. The first full judge of a PR keeps Opus, and so does a delta that prints
   `trust`: the guard only reads the declaration and cannot check the class, so the chief does.
-  **Do not pick the model by hand**: put `"delta_class": "<what delta-class.sh printed>"` in the
-  `gen-judge-brief.py` spec (`finding` or `trust`; a first judge omits it). `finding` runs on
-  Sonnet and carries the `DELTA-JUDGE: <head>` line (it needs `pr` and `head`, takes no `tier`,
-  and refuses another model); `trust` and no key keep Opus.
-  **A re-judge after a class NO-GO reuses that NO-GO's qid** (write the GO into the qid that holds
-  the current NO-GO, as `judge-<head>.md` beside it): the panel route reads the GO's
+  **Do not pick the model by hand**: `gen-judge-brief.py` classifies a re-judge itself. For a spec
+  with `pr` and `head` it finds the PR's last real judge record on another head in the harness
+  bucket (no-op and chief-go records skipped) and runs
+  `delta-class.sh --qid <its qid> <that head> <head>` in the current checkout, so run it in the
+  checkout that holds both commits. Leave `delta_class` out: `finding` runs on Sonnet with the
+  `DELTA-JUDGE: <head>` line (takes no `tier`, refuses another model), `trust` keeps Opus, and
+  `none` is refused with the `--delta-noop` line to run instead. A delta after a NO-GO that prints
+  `none` counts as `finding`, since a NO-GO head cannot carry a no-op. A declared
+  `"delta_class": "finding"` that the classifier prints as `trust` is refused.
+  `"delta_class": "none"` is only for the fallback above, when both no-op spellings are refused: it
+  dispatches an Opus judge and is refused when the classifier prints `trust` or `finding`. With no
+  earlier judged head, or records it cannot read, the spec is used as given (a first judge keeps
+  Opus).
+  **A re-judge at a later head after a class NO-GO reuses that NO-GO's qid** (write the GO into the
+  qid that holds the current NO-GO, as `judge-<head>.md` beside it): the panel route reads the GO's
   `layer-decision:` line only from a qid that holds a current NO-GO, so a GO in a fresh qid is not
   read.
+  **A re-judge at the SAME head, meant to supersede a NO-GO there**, goes through `--dispatch-json`
+  with the NO-GO's qid in the spec's `supersedes` list and a **fresh qid** of its own (a qid never
+  flips its own NO-GO). It works only when that NO-GO was written with `--cause ci` or
+  `--cause outside-code`; a `defect` NO-GO, or one with no cause, stands until a new head, and the
+  generator refuses the key. The generator pins each named record by its sha256 in the judge's
+  `write-verdict.sh` line (`--supersedes <qid>/<name>:<sha256>`); never hash or type that line by
+  hand. Rules: `docs/internals/validation-gates.md` ("A judge GO over a NO-GO at the same head").
+- **A worker's `JUDGE-REQUEST <pr> <head>` is prepared in ONE call**:
+  `bash scripts/handover/chief-kit/judge-request-prep.sh <pr> <head> --chief <your session>`
+  reads the worker's request bullet from the worker documents your fleet manifests name, checks
+  the PR is still at `<head>`, writes the spec (first free qid `j<pr><letter>`, ticket from the PR
+  title), runs `gen-judge-brief.py --dispatch-json` (which classifies the delta) and prints one
+  block: `class:` (`first`, `trust` or `finding`), `brief:` (the judge's prompt as a file) and
+  `agent-input:` (the Agent object). Pass the `agent-input` object unchanged as the Agent call;
+  do not run `delta-class.sh` or the generator first. A moved head, a PR with no request, a title
+  with no ticket key or a delta that classifies `none` exits non-zero with ONE reason line (for
+  `none` the generator's line names the `--delta-noop` write to run); fix that, never hand-build
+  the spec around it. It reads no judge-desk file and writes none, so the desk's shadow record is
+  not touched. The generator paragraph below is what it runs.
 - **Dispatch an in-process judge from the generator's object, never by hand**:
   `python3 scripts/handover/chief-kit/gen-judge-brief.py <spec.json> --chief <you> --dispatch-json`
   prints ONE Agent input object (`description`, `subagent_type: "judge-ro"`, `model`, `prompt`,
@@ -170,16 +203,33 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
 - **A deferred Critical or Important finding needs a disposition before GO**:
   past the round cap such a finding is never dropped. `go.sh` runs
   `cr-disposition.sh check <pr> <head>` and refuses (exit 9) while any
-  Critical/Important on the PR's branch is deferred with no valid row at that head.
-  The judge rules one of two, which the chief (never the worker) records with
-  `bash scripts/handover/chief-kit/cr-disposition.sh record <pr> <head> <fid>@<finding head> fix-here|follow-up:<KEY> --source judge:<qid>|chief [--attest ci-green --attest no-data-loss --attest no-weakened-guard]`:
-  (a) **fix-here**: fixed in this PR, so the finding's own ledger verdict must
-  read fixed or disproved; (b) **follow-up:<KEY>**: merge now with the follow-up
-  ticket already filed, and only if the merge cannot break main. The record must
-  carry all three attests (CI green at the head, no data loss, no weakened guard)
-  or it is refused. **Who decides:** a Critical always needs a judge verdict
-  (`judge:<qid>`, a signed GO at the same head whose verdict carries the line
-  `<fid>@<finding head> <disposition>`); an Important on a trust-path PR
-  needs one too; any other Important may take `chief`.
+  Critical/Important on the PR's branch is deferred with no valid disposition at that head.
+  Each one is (a) **fix-here**: fixed in this PR, so the finding's own ledger verdict must
+  read fixed or disproved; or (b) **follow-up:<KEY>**: merge now with the follow-up
+  ticket already filed, and only if the merge cannot break main (CI green at the
+  head, no data loss, no weakened guard). **Who decides:** a Critical always needs a
+  judge; an Important on a trust-path PR needs one too; any other Important may take
+  the chief.
+  - **A judge rules a follow-up in its own verdict.** Its signed GO at the head carries,
+    inside `## Verdict` (above the first `## ` heading of its evidence), one line per
+    deferral it rules: `<fid>@<fhead> follow-up:<KEY> attest:ci-green,no-data-loss,no-weakened-guard`.
+    `cr-disposition.sh check` finds that line itself in the GO of any qid that rules GO
+    at the head, unless a judge holds a NO-GO for the PR at or after it. The chief writes
+    no row for a judge's ruling and never a row in a judge's name.
+  - **Brief the judge with the deferral:** copy `<fid>@<fhead>` from the check's `[OPEN]`
+    line and the finding's deferred key into the judge's question in that line's form.
+  - **When you persist a judge's record by hand** (its write was refused, above), the
+    evidence file is the judge's evidence verbatim, without its verdict line, with its
+    ruling lines kept above the first `## ` heading; add no ruling line the judge did not
+    write. If the classifier refuses that write, re-dispatch the judge to persist its own
+    record.
+  - **The chief still records** `fix-here`, and a follow-up for an Important off a trust
+    path, with `bash scripts/handover/chief-kit/cr-disposition.sh record <pr> <head> <fid>@<finding head> fix-here|follow-up:<KEY> --source chief [--attest ci-green --attest no-data-loss --attest no-weakened-guard]`
+    (a follow-up needs all three attests or it is refused).
+  - **Coverage only:** when `ready-check.sh` item 7 refuses a deferral's key because its
+    carry rule does not reach it (an earlier-head finding with a finding row at a later
+    head), record a `--source chief` follow-up row with the three attests. Item 7 reads it
+    for the key. It is coverage, not the disposition: it never clears a Critical or a
+    trust-path Important by itself, and it does not block a judge's ruling.
   A `WAKE ready … disposition=open:<n>` already ran that same check at the
   READY head (`ok` = it passes): open findings need their disposition before GO.

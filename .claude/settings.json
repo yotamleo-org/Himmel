@@ -252,7 +252,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/read-clamp.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/read-clamp.sh\"; fi",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-unexpanded-file-path.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/read-clamp.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-unexpanded-file-path.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/read-clamp.sh\"; fi",
             "timeout": 60
           }
         ]
@@ -262,7 +262,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-judge-write-scope.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-live-settings.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-memory-capture.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-bank-lift-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-himmel-config-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-relay-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-bus-store.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-write-hold.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-judge-write-scope.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-live-settings.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-memory-capture.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-bank-lift-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-himmel-config-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-relay-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-bus-store.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-write-hold.sh\"; fi",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-unexpanded-file-path.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-judge-write-scope.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-live-settings.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-memory-capture.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-bank-lift-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-himmel-config-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-relay-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-bus-store.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-decision-number.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-write-hold.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-unexpanded-file-path.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-judge-write-scope.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-live-settings.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-memory-capture.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-bank-lift-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-himmel-config-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-relay-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-bus-store.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-decision-number.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-write-hold.sh\"; fi",
             "timeout": 60
           }
         ]
@@ -304,6 +304,16 @@
             "type": "command",
             "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-agent-model.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-agent-model.sh\"; fi",
             "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; fi",
+            "timeout": 10
           }
         ]
       },
@@ -430,6 +440,16 @@
           {
             "type": "command",
             "command": "bun \"$CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts\" subagent-end",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; fi",
             "timeout": 10
           }
         ]
@@ -569,6 +589,15 @@
         "hooks": [
           {
             "type": "command",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; fi",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/scripts/trust/shadow-ledger.mjs\" heartbeat",
             "timeout": 10
           }
@@ -602,6 +631,37 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; fi; exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; fi; exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; fi; exit 0",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PostToolUseFailure": [
@@ -632,6 +692,16 @@
             "type": "command",
             "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/read-clamp-failure.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/read-clamp-failure.sh\"; fi",
             "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; fi",
+            "timeout": 10
           }
         ]
       }

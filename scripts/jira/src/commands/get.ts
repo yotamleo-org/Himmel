@@ -25,31 +25,88 @@ function fixVersionsLine(issue: IssueWithLabels): string | undefined {
   return `Fix versions: ${versions.map((v) => v.name).join(', ')}`;
 }
 
+const BATCH_MARKER = '\x1Ebatch\n';
+
+async function fetchIssue(key: string): Promise<IssueWithLabels | null> {
+  try {
+    return await request<IssueWithLabels>(
+      'GET',
+      `/issue/${key}?fields=summary,status,issuetype,parent,assignee,description,labels,fixVersions,versions,priority${sectorField() ? `,${sectorField()}` : ''}`,
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    process.stderr.write(`jira: get ${key} failed: ${msg}\n`);
+    return null;
+  }
+}
+
+function renderIssue(issue: IssueWithLabels, key: string): string[] {
+  // Distinguish "field not returned by API" (undefined, possible
+  // when field-level perms hide description from this user) from
+  // "issue genuinely has no body" (null). Both render the header,
+  // but undefined gets a stderr hint so the operator knows to use
+  // --json or check perms.
+  if (issue.fields.description === undefined) {
+    process.stderr.write(
+      `jira: get ${key} returned no description field (field perms? try --json to confirm)\n`,
+    );
+  }
+  const lines = [formatIssueWithDescription(issue)];
+  const ll = labelsLine(issue);
+  if (ll) lines.push(ll);
+  if (issue.fields.priority) lines.push(`Priority: ${issue.fields.priority.name}`);
+  const fvl = fixVersionsLine(issue);
+  if (fvl) lines.push(fvl);
+  const sector = sectorOf(issue.fields as Record<string, unknown>);
+  if (sector) lines.push(`Sector: ${sector}`);
+  const browse = browseLine(issue.key ?? key);
+  if (browse) lines.push(browse);
+  return lines;
+}
+
 export function registerGet(program: Command): void {
   program
-    .command('get <key>')
-    .description('Get a Jira issue (with description body by default)')
+    .command('get <key...>')
+    .description(
+      'Get a Jira issue (with description body by default); several keys print a length-framed batch, stopping at the first failure',
+    )
     .option('--json', 'Output raw JSON')
     .option(
       '--short',
       'Suppress the description body (one-line header only — backward-compatible with the old header-only output)',
     )
-    .action(async (key: string, options: { json?: boolean; short?: boolean }) => {
+    .action(async (keys: string[], options: { json?: boolean; short?: boolean }) => {
+      if (keys.length > 1) {
+        if (options.json || options.short) {
+          process.stderr.write('jira: get with several keys does not take --json or --short\n');
+          process.exit(1);
+        }
+        process.stdout.write(BATCH_MARKER);
+        for (const k of keys) {
+          const issue = await fetchIssue(k);
+          if (!issue) {
+            process.exitCode = 1;
+            return;
+          }
+          try {
+            const block = renderIssue(issue, k).map((l) => `${l}\n`).join('');
+            process.stdout.write(`\x1E${k} ${Buffer.byteLength(block)}\n`);
+            process.stdout.write(block);
+          } catch (err) {
+            console.error((err as Error).message);
+            process.exitCode = 1;
+            return;
+          }
+        }
+        return;
+      }
+      const key = keys[0];
       // Always fetch description from the API. Output flag controls
       // display only, so --short still gets the field for --json
       // round-tripping (consistent --json payload shape regardless of
       // which display flag was used).
-      let issue: IssueWithLabels;
-      try {
-        issue = await request<IssueWithLabels>(
-          'GET',
-          `/issue/${key}?fields=summary,status,issuetype,parent,assignee,description,labels,fixVersions,versions,priority${sectorField() ? `,${sectorField()}` : ''}`,
-        );
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        process.stderr.write(`jira: get ${key} failed: ${msg}\n`);
-        process.exit(1);
-      }
+      const issue = await fetchIssue(key);
+      if (!issue) process.exit(1);
       if (options.json) {
         printJson(issue);
       } else if (options.short) {
@@ -58,26 +115,7 @@ export function registerGet(program: Command): void {
         // scripts/handover/pr-open.sh. Never append the labels line here.
         console.log(formatIssue(issue));
       } else {
-        // Distinguish "field not returned by API" (undefined, possible
-        // when field-level perms hide description from this user) from
-        // "issue genuinely has no body" (null). Both render the header,
-        // but undefined gets a stderr hint so the operator knows to use
-        // --json or check perms.
-        if (issue.fields.description === undefined) {
-          process.stderr.write(
-            `jira: get ${key} returned no description field (field perms? try --json to confirm)\n`,
-          );
-        }
-        console.log(formatIssueWithDescription(issue));
-        const ll = labelsLine(issue);
-        if (ll) console.log(ll);
-        if (issue.fields.priority) console.log(`Priority: ${issue.fields.priority.name}`);
-        const fvl = fixVersionsLine(issue);
-        if (fvl) console.log(fvl);
-        const sector = sectorOf(issue.fields as Record<string, unknown>);
-        if (sector) console.log(`Sector: ${sector}`);
-        const browse = browseLine(issue.key ?? key);
-        if (browse) console.log(browse);
+        for (const l of renderIssue(issue, key)) console.log(l);
       }
     });
 }

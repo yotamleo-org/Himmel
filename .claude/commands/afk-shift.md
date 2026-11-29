@@ -1,6 +1,7 @@
 ---
 description: AFK shift over Jira tickets.
-argument-hint: [--limit N] [--project KEY] [--status STATUS] [--priority ORDER]
+disable-model-invocation: true
+argument-hint: "[--limit N] [--project KEY] [--status STATUS] [--priority ORDER]"
 ---
 
 Pulls the top-N tickets from Jira matching the operator's filter, emits a

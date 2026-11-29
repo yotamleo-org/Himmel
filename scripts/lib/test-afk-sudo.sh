@@ -244,7 +244,8 @@ fail = os.path.exists(failf) and open(failf).read().strip() in rec["url"]
 n = len(os.listdir(d))
 json.dump(rec, open(os.path.join(d, "%03d.json" % n), "w"))
 # A failure answers as the Bot API does (its documented error body); the reason a notice failed is read from it.
-print(json.dumps({"ok": False, "error_code": 401, "description": "Unauthorized"} if fail else {"ok": True, "result": {"message_id": 100 + n}}))
+members = rec["url"].endswith("/getChatMemberCount") and int(open(failf + "-members").read() if os.path.exists(failf + "-members") else "2")
+print(json.dumps({"ok": False, "error_code": 401, "description": "Unauthorized"} if fail else {"ok": True, "result": members if members else {"message_id": 100 + n}}))
 FAKETG
 chmod +x "$tmp/fakecurl/curl"
 export AFK_SUDO_CURL="$tmp/fakecurl/curl"
@@ -328,6 +329,7 @@ assert_contains "the ledger holds the request row" '"event": "request"' "$(ledge
 assert_contains "the ledger holds the code-check row" '"result": "approved"' "$(ledger)"
 assert_contains "the ledger holds the exit status" '"exit": 7' "$(ledger)"
 assert_absent "the ledger never holds the code" "$c" "$(ledger)"
+
 assert_contains "status reports the run" "result=ran:7" "$(h 4 status "$id")"
 out=$(approve 4 "$id" "$c")
 assert_contains "approving the same id again finds nothing" "result=no-pending" "$out"
@@ -337,6 +339,68 @@ out=$(req 5); id2=$(rid "$out")
 out=$(approve 6 "$id2" "$c")
 assert_contains "the used code cannot approve a new request" "result=replay" "$out"
 assert_contains "the command did not run again" "1" "$(runs)"
+
+echo "== notice_chat_id: the facts card goes to the sudo chat, which takes the operator's approval =="
+SUDO_CHAT=-5333001590
+approve_in() { printf '%s %s\n' "$(state_nonce "$2")" "$3" | AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) python3 -I "$HELPER" approve "$2" --from "$4" --chat "$5" 2>&1; }
+new_root sudo-chat
+python3 -I -c 'import json, sys; p = sys.argv[1]; c = json.load(open(p)); c["notice_chat_id"] = int(sys.argv[2]); json.dump(c, open(p, "w"))' "$R/etc/himmel/afk-sudo.json" "$SUDO_CHAT"
+out=$(req 0); id=$(rid "$out")
+assert_eq "with notice_chat_id set, the facts card goes to the sudo chat" "$SUDO_CHAT" "$(tg notice sendMessage chat_id)"
+assert_contains "the facts card there carries the nonce" "nonce <b>$(state_nonce "$id")</b>" "$(tg notice sendMessage text)"
+out=$(approve_in 3 "$id" "$(code 3)" 999 "$SUDO_CHAT")
+assert_contains "another sender in the sudo chat is refused" "result=not-operator" "$out"
+assert_eq "and nothing ran" "0" "$(runs)"
+out=$(approve_in 4 "$id" "$(code 3)" "$OP" -1009)
+assert_contains "a third chat is refused as not the operator's chat while the request is pending" "result=not-operator" "$out"
+assert_contains "and the request is still pending" "result=pending" "$(h 5 status "$id")"
+assert_eq "and nothing ran either" "0" "$(runs)"
+out=$(approve_in 33 "$id" "$(code 33)" "$OP" "$SUDO_CHAT")
+assert_contains "the operator's approval from the sudo chat runs the command" "result=ran" "$out"
+assert_eq "the command ran once" "1" "$(runs)"
+new_root sudo-chat-string
+python3 -I -c 'import json, sys; p = sys.argv[1]; c = json.load(open(p)); c["notice_chat_id"] = sys.argv[2]; json.dump(c, open(p, "w"))' "$R/etc/himmel/afk-sudo.json" "$SUDO_CHAT"
+out=$(req 0); id=$(rid "$out")
+assert_eq "a notice_chat_id written as a string is unset: the facts card goes to operator_id" "$OP" "$(tg notice sendMessage chat_id)"
+out=$(approve_in 3 "$id" "$(code 3)" "$OP" "$SUDO_CHAT")
+assert_contains "and an approval from that chat is refused" "result=not-operator" "$out"
+literal_notice() {
+    local file="$R/etc/himmel/afk-sudo.json" body
+    body=$(cat "$file")
+    printf '%s, "notice_chat_id": %s}\n' "${body%\}*}" "$1" > "$file"
+}
+for badnum in -1000000000000001 -9007199254740990.5 -7.5; do
+    new_root "sudo-chat-bound${badnum#-}"
+    literal_notice "$badnum"
+    out=$(req 0); id=$(rid "$out")
+    assert_eq "a notice_chat_id of $badnum is unset: the facts card goes to operator_id" "$OP" "$(tg notice sendMessage chat_id)"
+done
+for pair in -7.0000000000000001:-7 -1e3:-1000; do
+    new_root "sudo-chat-num${pair%%:*}"
+    literal_notice "${pair%%:*}"
+    out=$(req 0); id=$(rid "$out")
+    assert_eq "a notice_chat_id of ${pair%%:*} is read as ${pair##*:}, as the bridge reads it" "${pair##*:}" "$(tg notice sendMessage chat_id)"
+done
+new_root sudo-chat-edge
+python3 -I -c 'import json, sys; p = sys.argv[1]; c = json.load(open(p)); c["notice_chat_id"] = json.loads(sys.argv[2]); json.dump(c, open(p, "w"))' "$R/etc/himmel/afk-sudo.json" "-1000000000000000"
+out=$(req 0); id=$(rid "$out")
+assert_eq "a notice_chat_id of exactly -10^15 is the sudo chat" "-1000000000000000" "$(tg notice sendMessage chat_id)"
+new_root sudo-chat-unset
+out=$(req 0); id=$(rid "$out")
+assert_eq "with notice_chat_id unset, the facts card goes to operator_id" "$OP" "$(tg notice sendMessage chat_id)"
+out=$(approve_in 3 "$id" "$(code 3)" "$OP" "$SUDO_CHAT")
+assert_contains "with it unset, an approval from that chat is refused" "result=not-operator" "$out"
+assert_eq "and nothing ran" "0" "$(runs)"
+out=$(approve_in 33 "$id" "$(code 33)" "$OP" "$OP")
+assert_contains "the operator's own chat still approves" "result=ran" "$out"
+assert_eq "notice-chat-members with no sudo chat says unset" "result=unset" "$(h 40 notice-chat-members)"
+new_root sudo-chat-count
+python3 -I -c 'import json, sys; p = sys.argv[1]; c = json.load(open(p)); c["notice_chat_id"] = int(sys.argv[2]); json.dump(c, open(p, "w"))' "$R/etc/himmel/afk-sudo.json" "$SUDO_CHAT"
+assert_eq "notice-chat-members reads the sudo chat's count as root" "result=members chat=$SUDO_CHAT count=2" "$(h 0 notice-chat-members)"
+assert_eq "and asks the Bot API for that chat" "$SUDO_CHAT" "$(tg notice getChatMemberCount chat_id)"
+printf 3 > "$tmp/tg-fail-members"
+assert_eq "a third member shows in the count" "result=members chat=$SUDO_CHAT count=3" "$(h 0 notice-chat-members)"
+rm -f "$tmp/tg-fail-members"
 
 echo "== no code, a wrong code and an expired id all deny =="
 new_root deny
@@ -500,6 +564,7 @@ FAKESUDO
 cat > "$FAKE/curl" <<'FAKECURL'
 #!/bin/sh
 printf '%s\n' "$@" > "$CURL_ARGS"
+{ printf '%s\n' "$@"; echo '--CALL--'; } >> "$CURL_ARGS.all"
 cat > "$CURL_STDIN"
 # CURL_HTTP_ERR: Telegram answers 400; only curl's --fail turns that into a non-zero exit.
 for a in "$@"; do [ -n "${CURL_HTTP_ERR:-}" ] && [ "$a" = -fsS ] && exit 22; done
@@ -524,6 +589,7 @@ echo "== a grant ask gets its Approve card in the chief's bridge chat =="
 : > "$tmp/curl.args"
 card() {
     PATH="$FAKE:$PATH" TELEGRAM_ENV="${CARD_ENV:-$tmp/bridge.env}" CURL_ARGS="$tmp/curl.args" CURL_STDIN="$tmp/curl.stdin" \
+        HIMMEL_CONFIG_DIR="${CARD_CONF:-$tmp/no-conf}" TELEGRAM_ACCESS_PATH="${CARD_ACCESS:-$tmp/no-access.json}" \
         HIMMEL_CONSOLE_NAME="${CARD_CHIEF-AO-roadmap-chief}" bash "$REPO_ROOT/scripts/lib/afk-sudo-request" "$@" 2>&1
 }
 card_out=$(card --card abcdefgh --operator 4242 --session S1); card_rc=$?
@@ -544,6 +610,20 @@ card_out=$(CARD_ENV="$tmp/no-such.env" card --card abcdefgh --operator 4242 --se
 assert_eq "no bridge token: --card exits 5" 5 "$card_rc"
 assert_contains "no bridge token: --card says the card was not sent" "card for abcdefgh not sent" "$card_out"
 
+echo "== the Approve card goes to the needs-you reply group, the DM when that is not a listed reply group =="
+NY=-5412364578
+mkdir -p "$tmp/ny-conf"
+printf '{"telegram": {"chats": {"needs-you": {"id": %s, "state": "reply"}}}}\n' "$NY" > "$tmp/ny-conf/config.json"
+printf '{"allowFrom": ["4242"], "groups": {"%s": {"mode": "reply"}}}\n' "$NY" > "$tmp/ny-access.json"
+: > "$tmp/curl.args"
+card_out=$(CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/ny-access.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
+assert_eq "--card exits 0 once the card is in needs-you" 0 "$card_rc"
+assert_contains "with needs-you set, the card goes there" "chat_id=$NY" "$(cat "$tmp/curl.args")"
+printf '{"allowFrom": ["4242"]}\n' > "$tmp/ny-unlisted.json"
+: > "$tmp/curl.args"
+card_out=$(CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/ny-unlisted.json" card --card abcdefgh --operator 4242 --session S1)
+assert_contains "needs-you not listed as a reply group: the card goes to the DM" "chat_id=4242" "$(cat "$tmp/curl.args")"
+
 echo "== HIMMEL-10735: the grant card says in plain words what it grants =="
 card_text() { awk '/^text=/{f=1; sub(/^text=/, "")} /^--data-urlencode$/{f=0} f' "$tmp/curl.args"; }
 LONGCMD='node /srv/app/scripts/jira/dist/index.js record-decision --keys 6395,6396,6397,6398 --move-out v1.1.3 --reason batch'
@@ -557,9 +637,59 @@ assert_eq "RED HIMMEL-10735: card line 1 carries the reply shape" "AFK grant abc
 assert_eq "RED HIMMEL-10735: card line 2 is the agent's claim, shown literally" 'The agent says: Moves 72 tickets out of v1.1.3 $(whoami) `id` <b>x</b> & more' "$(printf '%s\n' "$text" | sed -n 2p)"
 cmdline=$(printf '%s\n' "$text" | sed -n 3p)
 assert_contains "RED HIMMEL-10735: card line 3 marks the command unverified" "Command (unverified): \$ node /srv/app" "$cmdline"
-shown=${cmdline#'Command (unverified): $ '}; shown=${shown%…}
-if [ "$shown" != "$cmdline" ] && [ "${cmdline%…}" != "$cmdline" ] && [[ $LONGCMD == "$shown "* ]]; then pass "RED HIMMEL-10735: a cut command ends at a word boundary"; else fail "RED HIMMEL-10735: a cut command ends at a word boundary" "$cmdline"; fi
-if [ "${#text}" -le 420 ]; then pass "RED HIMMEL-10735: the card is at most 420 characters (${#text})"; else fail "RED HIMMEL-10735: the card is at most 420 characters" "${#text}"; fi
+assert_eq "the card shows the whole command, never cut" "Command (unverified): \$ $LONGCMD" "$cmdline"
+HUGE=$(head -c 6000 /dev/zero | tr '\0' 'x')
+: > "$tmp/curl.args"; : > "$tmp/curl.args.all"
+card_out=$(card --card abcdefgh --operator 4242 --session S1 --desc "$HUGE" --cmd "echo $HUGE"); card_rc=$?
+assert_eq "a 6000-character description and command: the card is still sent" 0 "$card_rc"
+assert_eq "the overflow goes first, as 2 + 3 follow-up messages, then the card" 6 "$(grep -c '^--CALL--$' "$tmp/curl.args.all")"
+text=$(card_text)
+assert_eq "the card itself stays under Telegram's limit" 1 "$([ "${#text}" -lt 3000 ] && echo 1 || echo 0)"
+assert_contains "the card names where the full text is" "the full text is in the messages above" "$text"
+rebuilt() {
+    case "$1" in
+        desc) grep '^text=AFK grant abcdefgh, the agent says (in full): ' "$tmp/curl.args.all" | sed 's/^text=AFK grant abcdefgh, the agent says (in full): //' | tr -d '\n' ;;
+        cmd) grep '^text=AFK grant abcdefgh, command (unverified, in full): [$] ' "$tmp/curl.args.all" | sed 's/^text=AFK grant abcdefgh, command (unverified, in full): [$] //' | tr -d '\n' ;;
+    esac
+}
+chunk_stats() {
+    case "$1" in
+        desc) grep '^text=AFK grant abcdefgh, the agent says (in full): ' "$tmp/curl.args.all" | sed 's/^text=AFK grant abcdefgh, the agent says (in full): //' ;;
+        cmd) grep '^text=AFK grant abcdefgh, command (unverified, in full): [$] ' "$tmp/curl.args.all" | sed 's/^text=AFK grant abcdefgh, command (unverified, in full): [$] //' ;;
+    esac | perl -CSD -ne 'chomp; $n++; $m = length($_) if length($_) > $m; END { print "$n $m" }'
+}
+for kind in desc cmd; do
+    read -r cn cm <<<"$(chunk_stats "$kind")"
+    assert_eq "$kind: the overflow is more than one chunk" 1 "$([ "${cn:-0}" -gt 1 ] && echo 1 || echo 0)"
+    assert_eq "$kind: no overflow chunk is over 3000 characters" 1 "$([ "${cm:-9999}" -le 3000 ] && echo 1 || echo 0)"
+done
+assert_eq "the follow-ups rebuild the whole description exactly" "$HUGE" "$(rebuilt desc)"
+assert_eq "the follow-ups rebuild the whole command exactly" "echo $HUGE" "$(rebuilt cmd)"
+assert_eq "the last curl call is the card, with the Approve button" 1 "$(grep -c 'afk:approve:abcdefgh' "$tmp/curl.args")"
+MB="a$(printf 'é%.0s' $(seq 1 4000))"
+: > "$tmp/curl.args"; : > "$tmp/curl.args.all"
+card_out=$(LC_ALL=C card --card abcdefgh --operator 4242 --session S1 --desc "$MB" --cmd "echo $MB"); card_rc=$?
+assert_eq "a multi-byte description and command under LC_ALL=C: the card is still sent" 0 "$card_rc"
+assert_eq "multi-byte: every message is valid UTF-8, so no chunk cuts a character" 0 "$(grep '^text=' "$tmp/curl.args.all" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; echo $?)"
+assert_eq "multi-byte: the card text is valid UTF-8" 0 "$(card_text | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; echo $?)"
+for kind in desc cmd; do
+    read -r cn cm <<<"$(chunk_stats "$kind")"
+    assert_eq "multi-byte $kind: more than one chunk, none over 3000 characters" 1 "$([ "${cn:-0}" -gt 1 ] && [ "${cm:-9999}" -le 3000 ] && echo 1 || echo 0)"
+done
+assert_eq "multi-byte: the follow-ups rebuild the description exactly" "$MB" "$(rebuilt desc)"
+assert_eq "multi-byte: the follow-ups rebuild the command exactly" "echo $MB" "$(rebuilt cmd)"
+mkdir -p "$tmp/chunkfail"
+real_perl=$(command -v perl)
+cat > "$tmp/chunkfail/perl" <<SH
+#!/bin/sh
+case "\$*" in *'print "\$1\\0"'*) "$real_perl" "\$@"; exit 1 ;; esac
+exec "$real_perl" "\$@"
+SH
+chmod +x "$tmp/chunkfail/perl"
+: > "$tmp/curl.args"; : > "$tmp/curl.args.all"
+card_out=$(PATH="$tmp/chunkfail:$PATH" card --card abcdefgh --operator 4242 --session S1 --desc "$HUGE" --cmd "echo $HUGE"); card_rc=$?
+assert_eq "a failing chunker fails the request visibly: --card exits 5" 5 "$card_rc"
+assert_eq "and no card claiming the full text was sent above goes out" 0 "$(grep -c 'afk:approve:abcdefgh\|the full text is in the messages above' "$tmp/curl.args.all")"
 : > "$tmp/curl.args"
 card_out=$(card --card abcdefgh --operator 4242 --session S1 --desc $'first line\nsecond line SECONDLINE' --cmd $'echo one\necho TWOLINE'); card_rc=$?
 text=$(card_text)
@@ -577,6 +707,11 @@ assert_eq "RED HIMMEL-10735: a forged command line cannot be drawn: the card sti
 : > "$tmp/curl.args"
 card_out=$(card --card abcdefgh --operator 4242 --session S1); card_rc=$?
 assert_absent "an older hook's card, with no description, adds no claim line" "The agent says" "$(card_text)"
+: > "$tmp/curl.args"
+card_out=$(card --card abcdefgh --operator 4242 --session S1 --desc "" --cmd ""); card_rc=$?
+assert_eq "an empty description and command: the card is still sent" 0 "$card_rc"
+assert_absent "an empty description adds no claim line" "The agent says" "$(card_text)"
+assert_absent "an empty command adds no command line" "Command (unverified)" "$(card_text)"
 card_out=$(CURL_HTTP_ERR=1 card --card abcdefgh --operator 4242 --session S1); card_rc=$?
 assert_eq "Telegram refuses the card (HTTP 400): --card exits 5" 5 "$card_rc"
 card_out=$(CURL_HTTP_ERR=1 card --notify 'one line' --operator 4242); card_rc=$?
@@ -1172,6 +1307,48 @@ expect_rule main-history git push -fu origin main
 expect_rule none git push -u origin feature
 expect_rule none git push origin main
 expect_rule none git push --force origin refs/heads/feat/x:refs/heads/feat/y
+expect_rule none bash scripts/handover/brief-lint.sh push -f main
+# shellcheck disable=SC2016
+expect_rule main-history bash -c 'g=git; $g push -f origin main'
+expect_rule main-history bash -c "g'i't push --force origin main"
+expect_rule main-history bash -c "g'h' api -X DELETE repos/o/r/git/refs/heads/main"
+expect_rule main-history bash -c "g'h' repo delete o/r"
+nrt() { timeout 20 python3 -I -c'import sys; sys.path.insert(0, sys.argv[1]); import never_remote as n; print(n.check(sys.argv[4:], [sys.argv[3]], sys.argv[2], "/home/op") or "none")' "$LIB" /work "$@"; }
+expect_text() { local want=$1 label=$2 got; shift 2; got=$(nrt "$@"); if [ "$got" = "$want" ]; then pass "floor $want: $label"; else fail "floor $want: $label" "$got"; fi; }
+expect_text none "a brief whose lines name git push, a :: word and main apart" $'A git push is never retried.\nWrite the SWEEP line :: sites=a\nmerge into main\n' bash scripts/handover/brief-lint.sh b.md
+expect_text main-history "a script line that force-pushes main" $'set -e\ngit push -f origin main\n' bash s.sh
+expect_text main-history "a script that pushes its arguments" $'git push "$@"\n' bash s.sh -f origin main
+expect_text main-history "a script that pushes a variable set on another line" $'B=main\ngit push -f origin "$B"\n' bash s.sh
+expect_text main-history "a script line that runs on past a backslash" $'git push -f \\\norigin main\n' bash s.sh
+expect_text main-history "a script whose git runs on past a backslash" $'git \\\npush --force origin main\n' bash s.sh
+expect_rule main-history bash -c $'git \\\npush --force origin main'
+expect_text main-history "a script whose backslash and newline split the word git" $'gi\\\nt push -f origin main\n' bash s.sh
+expect_text main-history "a script whose comment ends in a backslash before a force push" $'# note\\\ngit push -f origin main\n' bash s.sh
+# shellcheck disable=SC2016
+expect_rule none bash scripts/handover/brief-lint.sh '$x' push -f main
+# shellcheck disable=SC2016
+expect_rule main-history bash -c '"$g" push -f origin main'
+# shellcheck disable=SC2016
+expect_rule main-history bash -c 'true;$g push -f origin main'
+expect_text main-history "a script whose assignment of main runs on past a backslash" $'B=ma\\\nin\ngit push -f origin "$B"\n' bash s.sh
+# shellcheck disable=SC2016
+expect_rule main-history bash -c 'out=$(git push -f origin main)'
+# shellcheck disable=SC2016
+expect_rule main-history bash -c 'echo "$(git push --force origin main)"'
+expect_text main-history "a script line that captures a force push in a command substitution" $'out=$(git push -f origin main)\n' bash s.sh
+expect_text main-history "a python file that runs a force push" $'import os\nos.system("git push -f origin main")\n' python3 p.py
+expect_text main-history "a script whose quoted multi-word value carries the force and main" $'X="--force origin main"\ngit push $X\n' bash s.sh
+expect_text main-history "a script whose array carries the force and main" $'a=(-f origin main)\ngit push "${a[@]}"\n' bash s.sh
+expect_text main-history "a script whose for loop binds main" $'for b in main master; do\n  git push -f origin "$b"\ndone\n' bash s.sh
+expect_text main-history "a script whose set binds the force and main" $'set -- -f origin main\ngit push "$@"\n' bash s.sh
+expect_text main-history "a script whose read binds main" $'read b <<< main\ngit push -f origin "$b"\n' bash s.sh
+expect_text main-history "a script whose array of the force and main spans lines" $'args=(\n  --force\n  origin main\n)\ngit push "${args[@]}"\n' bash s.sh
+expect_text main-history "xargs that force-pushes a branch it reads from stdin" $'main\n' xargs git push --force origin
+expect_text none "a git commit whose message file names push, -f and main" $'docs: a push with -f to main is refused\n' git commit -F msg.txt
+# shellcheck disable=SC2016
+expect_rule main-history bash -c 'env -- "$g" push -f origin main'
+expect_rule main-history bash -c "eval '\"\$g\" push -f origin main'"
+expect_text main-history "a script that runs a computed program under a wrapper" $'timeout -s KILL 5 "$g" push -f origin main\n' bash s.sh
 expect_rule approval-system cat /etc/himmel/afk-sudo.json
 expect_rule approval-system rm /usr/local/libexec/himmel/afk-sudo
 expect_rule approval-system tee /etc/sudoers

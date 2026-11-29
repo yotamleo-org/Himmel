@@ -225,6 +225,33 @@ check "(ws1) the exit reason is logged" "yes" "$(grep -q 'exit=wake-worker-silen
 check "(ws1) the acting helper ran once for the worker, with its signal and silent minutes" "1" "$(grep -cE -- "--doc $WD --fleet $WM --bucket $WORK/ws1 --chief chief --signal capped-waker N1 1[12][0-9]$" "$STUB/silent-act.log" 2>/dev/null || true)"
 check "(ws1) its result line follows the wake line" "SILENT-ACT N1 stub-ran" "$(sed -n 2p "$WORK/ws1.out")"
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
+KIT="$(cd "$(dirname "$WAIT")" && pwd)"
+ws_fleet ws1n "2 hours ago"
+ws_tick "N1:capped"
+printf 'SILENT-ACT N1 live-silent owed=o7 last="the hook data file is stale; run bash fix.sh"\n' > "$STUB/silent-act.next"
+CHIEF_WAIT_WORKER_SILENT_MIN=30 start "$I" "$WORK/ws1n.out" --doc "$WD" --workers-from "$WM"
+wait_exit "$WPID"
+if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
+ws1n_wake="$(head -n1 "$WORK/ws1n.out")"
+check "(ws1n) the wake line still names the worker and the signal first" "WAKE worker-silent N1 signal=capped-waker" "$(printf '%s\n' "$ws1n_wake" | cut -d' ' -f1-4)"
+check "(ws1n) the wake line quotes the worker's last words" "1" "$(printf '%s\n' "$ws1n_wake" | grep -cF 'last="the hook data file is stale; run bash fix.sh"')"
+check "(ws1n) the wake line names the next command: the worker's doc and the chief doc bullet that records the act" "1" "$(printf '%s\n' "$ws1n_wake" | grep -cF -e " next: read $(printf '%q' "$WL"), check its blocked step against its brief, do it, then bash $(printf '%q' "$KIT")/append-results.sh $(printf '%q' "$WD") \"SILENT-ACTED N1 unblocked|relaunched|closed: <what you did>\"")"
+check "(ws1n) the SILENT-ACT result line still follows the wake line" "1" "$(sed -n 2p "$WORK/ws1n.out" | grep -c '^SILENT-ACT N1 live-silent')"
+ws_fleet "ws1q dir" "2 hours ago"
+ws_tick "N1:capped"
+printf 'SILENT-ACT N1 live-silent owed=o7 last="stuck"\n' > "$STUB/silent-act.next"
+CHIEF_WAIT_WORKER_SILENT_MIN=30 start "$I" "$WORK/ws1q.out" --doc "$WD" --workers-from "$WM"
+wait_exit "$WPID"
+if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
+check "(ws1q) a path with a space is shell-quoted in the next command, for the worker doc and the chief doc" "1" "$(head -n1 "$WORK/ws1q.out" | grep -cF -e " next: read $(printf '%q' "$WL"), check its blocked step against its brief, do it, then bash $(printf '%q' "$KIT")/append-results.sh $(printf '%q' "$WD") \"SILENT-ACTED N1")"
+ws_fleet ws1m "2 hours ago"
+ws_tick "N1:capped"
+printf 'SILENT-ACT N1 nudged\n' > "$STUB/silent-act.next"
+CHIEF_WAIT_WORKER_SILENT_MIN=30 start "$I" "$WORK/ws1m.out" --doc "$WD" --workers-from "$WM"
+wait_exit "$WPID"
+if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
+check "(ws1m) a nudged worker's wake line carries no next command" "0" "$(head -n1 "$WORK/ws1m.out" | grep -c ' next: ')"
+check "(ws1m) nor last words" "0" "$(head -n1 "$WORK/ws1m.out" | grep -c ' last=')"
 # the state is unchanged: a re-arm repeats neither the wake, the page nor the bullet
 CHIEF_WAIT_WORKER_SILENT_MIN=30 timeout -k 5 3 bash "$WAIT" "$I" --doc "$WD" --workers-from "$WM" > "$WORK/ws2.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
 check "(ws2) a re-arm on an unchanged silent worker keeps waiting" "124" "$rc"
@@ -648,8 +675,20 @@ den_case() {
     local c="$1" label="$2" dm="$3" ak="$4" noff="$5" poff="${6:-0}" B P dir key
     B="$(date +%s)"; P=$((B + poff)); dir="$WORK/den-$c"; mkdir -p "$dir/acks" "$dir/w"
     key="$(printf '%s' "$label" | tr -c 'A-Za-z0-9._#+-' '_')"
-    printf 'leg=%s\ncount=1\nclass=PAUSE-RISK\nts=%s\n' "$label" "$P" > "$dir/acks/$key.page"
+    printf 'leg=%s\ncount=1\nclass=%s\nts=%s\n%s' "$label" "${DEN_CLASS:-PAUSE-RISK}" "$P" "${DEN_WIN:+win=$DEN_WIN
+}" > "$dir/acks/$key.page"
     [ "$ak" = none ] || printf 'leg=%s\ncount=1\nclass=PAUSE-RISK\nts=%s\n' "$label" $((P + ak)) > "$dir/acks/$key.ack"
+    [ -z "${DEN_CHIEF:-}" ] || printf '%s\n' $((P + noff - DEN_CHIEF)) > "$dir/acks/$key.$P.chief"
+    [ -z "${DEN_CHIEF_LINK:-}" ] || ln -s "$dir/nowhere/marker" "$dir/acks/$key.$P.chief"
+    if [ -n "${DEN_CHIEF_EMPTY:-}" ]; then : > "$dir/acks/$key.$P.chief"; touch -d "@$((P + noff - DEN_CHIEF_EMPTY))" "$dir/acks/$key.$P.chief"; fi  # gnu-ok: Linux-only kit
+    if [ -n "${DEN_LEFTOVER:-}" ]; then
+        git init -q "$dir/wt"; mkdir -p "$dir/wt/$label"
+        GIT_COMMITTER_DATE="@$((P + 600))" GIT_AUTHOR_DATE="@$((P + 600))" git -C "$dir/wt" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m primary
+    fi
+    if [ -n "${DEN_COMMIT:-}" ]; then
+        git init -q "$dir/wt/$label"
+        GIT_COMMITTER_DATE="@$((P + DEN_COMMIT))" GIT_AUTHOR_DATE="@$((P + DEN_COMMIT))" git -C "$dir/wt/$label" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m progress
+    fi
     if [ "${DEN_CUTOVER:-seed}" = seed ]; then printf '%s\n' $((B - 172800)) > "$dir/acks/.stuck-cutover"; fi
     if [ "${DEN_CUTOVER:-seed}" = empty ]; then : > "$dir/acks/.stuck-cutover"; fi
     printf '# chief\n\n## Results\n' > "$dir/chief.md"
@@ -657,40 +696,88 @@ den_case() {
     if [ "$dm" = none ]; then touch -d "@$((P - 3600))" "$dir/w/PROJ-9503-N1-a.md"; else touch -d "@$((P + dm))" "$dir/w/PROJ-9503-N1-a.md"; fi  # gnu-ok: Linux-only kit
     printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$dir/w/PROJ-9503-N1-a.md" > "$dir/chief.fleet.json"
     reset_stub
+    [ -z "${DEN_UNAVAIL:-}" ] || sed -i "s/ denials=none/ denial-unavail=$label@$((P - ${DEN_REACH:-7200})) denials=none/" "$STUB/tick.line"  # gnu-ok: Linux-only kit
     I_SEED="$(new_inbox "$c")"
     DEN_NOW=$((P + noff))
-    HIMMEL_DENIAL_ACK_DIR="$dir/acks" CHIEF_WAIT_PAGE_CMD="$STUB/pagek.sh" HIMMEL_TEST_FIXTURE="${DEN_FIXTURE:-1}" CHIEF_WAIT_NOW="$DEN_NOW" stuck_run "$c" --doc "$dir/chief.md" --workers-from "$dir/chief.fleet.json"
+    [ -z "${DEN_RO:-}" ] || chmod 500 "$dir/acks"
+    HIMMEL_DENIAL_ACK_DIR="$dir/acks" CHIEF_WAIT_WORKTREE_ROOT="$dir/wt" CHIEF_WAIT_PAGE_CMD="$STUB/pagek.sh" HIMMEL_TEST_FIXTURE="${DEN_FIXTURE:-1}" CHIEF_WAIT_NOW="$DEN_NOW" stuck_run "$c" --doc "$dir/chief.md" --workers-from "$dir/chief.fleet.json"
+    [ -z "${DEN_RO:-}" ] || chmod 700 "$dir/acks"
     unset I_SEED
 }
+den_wake() { grep '^WAKE denial-stuck ' "$WORK/$1.out" 2>/dev/null | cut -d' ' -f1-4 | paste -sd, -; }
+den_acked_by() { cat "$WORK/den-$1/acks/$2".*.wack 2>/dev/null | sed -n 's/^by=//p'; }
 den_case dn1 N1 none none 1860
-check "(R4.2) a manifest denial unacked at minute 31 with no doc write pages denial-stuck once" "denial-stuck" "$(pk_kinds)"
-check "(R4.4) the denial-stuck text names the worker, the ticket, the class and the ack command" "denial-stuck|Worker N1 on PROJ-9503 has been parked 30 min by a classifier denial (PAUSE-RISK). Blocks: PROJ-9503. Do: run ack-denial.sh N1" "$(cat "$STUB/pagek" 2>/dev/null)"
+check "(11765) a manifest denial unacked at minute 31 with no doc write wakes the chief and pages the operator nothing" "WAKE denial-stuck N1 PAUSE-RISK:0" "$(den_wake dn1):$(pk_n)"
+check "(11765) ... and records the chief's wake beside the page" "yes" "$(grep -qE '^[0-9]+$' "$WORK/den-dn1/acks/N1.$(sed -n 's/^ts=//p' "$WORK/den-dn1/acks/N1.page").chief" && echo yes)"
+DEN_CHIEF=1800 den_case dn1o N1 none none 3660
+check "(11765) the same denial still unacked 30 min after the chief's wake pages the operator denial-stuck once" "denial-stuck" "$(pk_kinds)"
+check "(R4.4) the denial-stuck text names the worker, the ticket, the class and the ack command" "denial-stuck|Worker N1 on PROJ-9503 has been parked 61 min by a classifier denial (PAUSE-RISK) and the chief has not cleared it. Blocks: PROJ-9503. Do: run ack-denial.sh N1" "$(cat "$STUB/pagek" 2>/dev/null)"
+DEN_CHIEF=600 den_case dn1w N1 none none 3660
+check "(11765) a chief woken only 10 minutes ago still has its window: the operator is paged nothing" "0" "$(pk_n)"
 den_case dn2 N1 600 none 1860
-check "(R4.2) the same denial with a doc write at minute 10 pages nothing" "0" "$(pk_n)"
+check "(R4.2) the same denial with a doc write at minute 10 pages nothing" "0:" "$(pk_n):$(den_wake dn2)"
+DEN_COMMIT=600 DEN_CHIEF=1800 den_case dn2c N9 none none 3660
+check "(11765) a worker in no manifest with a commit after its denial is not parked: no page, no wake" "0:" "$(pk_n):$(den_wake dn2c)"
+check "(11765) ... and a real-reason record is never waiter-acked" "" "$(den_acked_by dn2c N9)"
+DEN_UNAVAIL=1 DEN_COMMIT=600 den_case dn12 N9 none none 900
+check "(11765) a record whose denials are all Classifier unavailable is waiter-acked on a commit after the page" "waiter-progress" "$(den_acked_by dn12 N9)"
+check "(11765) ... and nothing pages or wakes" "0:" "$(pk_n):$(den_wake dn12)"
+DEN_UNAVAIL=1 DEN_COMMIT=600 DEN_CLASS=SHIP-STEP den_case dn12s N9 none none 900
+check "(11765) an all-unavailable SHIP-STEP record is waiter-acked on a commit after the page" "waiter-progress" "$(den_acked_by dn12s N9)"
+DEN_COMMIT=600 DEN_CLASS=SHIP-STEP den_case dn12m N9 none none 900
+check "(11765) a SHIP-STEP record with a real reason among its denials is not waiter-acked on the same commit" "" "$(den_acked_by dn12m N9)"
+DEN_UNAVAIL=1 DEN_COMMIT=-600 den_case dn12p N9 none none 1860
+check "(11765) an all-unavailable record with only a commit before the page is not acked, and wakes the chief" ":WAKE denial-stuck N9" "$(den_acked_by dn12p N9):$(den_wake dn12p | cut -d' ' -f1-3)"
+DEN_UNAVAIL=1 den_case dn12n N9 none none 900
+check "(11765) an all-unavailable record with no commit at all is not acked" "" "$(den_acked_by dn12n N9)"
+DEN_UNAVAIL=1 DEN_REACH=600 DEN_COMMIT=600 den_case dn12r N9 none none 900
+check "(11765) a tail that starts inside the page's 30-minute window proves nothing: not acked" "" "$(den_acked_by dn12r N9)"
+DEN_UNAVAIL=1 DEN_LEFTOVER=1 den_case dn12g N9 none none 900
+check "(11765) a leftover worktree directory never borrows the enclosing repo's commit: not acked" ":yes" "$(den_acked_by dn12g N9):$([ -n "$(git -C "$WORK/den-dn12g/wt" log -1 --format=%ct 2>/dev/null)" ] && echo yes)"
+DEN_UNAVAIL=1 DEN_REACH=2400 DEN_COMMIT=600 TICK_DENIALS_WINDOW_MIN=60 den_case dn12w N9 none none 900
+check "(11765) with a 60-minute denial window, a tail reaching back 40 minutes proves nothing: not acked" "" "$(den_acked_by dn12w N9)"
+DEN_UNAVAIL=1 DEN_REACH=1860 DEN_COMMIT=600 den_case dn12k N9 none none 900
+check "(11765) a tail starting just one minute before the window leaves no room for hook skew: not acked" "" "$(den_acked_by dn12k N9)"
+DEN_UNAVAIL=1 DEN_REACH=2400 DEN_COMMIT=600 DEN_WIN=60 den_case dn12v N9 none none 900
+check "(11765) a page classed in a 60-minute window keeps it even when the waiter's default is 30: a 40-minute reach proves nothing" "" "$(den_acked_by dn12v N9)"
+DEN_UNAVAIL=1 DEN_REACH=2400 DEN_COMMIT=600 den_case dn12x N9 none none 900
+check "(11765) control: the same 40-minute reach covers the default 30-minute window: acked" "waiter-progress" "$(den_acked_by dn12x N9)"
+DEN_CHIEF_LINK=1 den_case dn1l N1 none none 1860
+check "(11765) a dangling entry at the chief-wake marker path never drops the record: the operator is paged" "denial-stuck" "$(pk_kinds)"
+if [ "$(id -u)" = 0 ]; then
+    pass "(11765) an unwritable ack dir pages the operator: skipped as root, where chmod does not bind"
+else
+    DEN_RO=1 den_case dn1r N1 none none 1860
+    check "(11765) an ack dir the waiter cannot write never drops the record: the operator is paged" "denial-stuck" "$(pk_kinds | cut -d, -f1)"
+fi
+DEN_CHIEF_EMPTY=600 den_case dn1e N1 none none 3660
+check "(11765) an empty chief-wake marker written 10 minutes ago still holds the chief's window" "0" "$(pk_n)"
 den_case dn3 himmel#81843b5d none none 1860
-check "(R4.2) the 04:41 label himmel#81843b5d (no manifest row) unacked at minute 31 pages exactly one denial-stuck" "denial-stuck" "$(pk_kinds)"
+check "(11765) the 04:41 label himmel#81843b5d (no manifest row) unacked at minute 31 wakes the chief once" "WAKE denial-stuck himmel#81843b5d PAUSE-RISK:0" "$(den_wake dn3):$(pk_n)"
+DEN_CHIEF=1800 den_case dn3o himmel#81843b5d none none 3660
+check "(R4.2) ... and 30 min after the chief's wake pages exactly one denial-stuck" "denial-stuck" "$(pk_kinds)"
 den_case dn4 himmel#81843b5d none 600 1860
-check "(R4.2) the same label acked at minute 10 pages nothing" "0" "$(pk_n)"
+check "(R4.2) the same label acked at minute 10 pages nothing" "0:" "$(pk_n):$(den_wake dn4)"
 den_case dn5 N1 none none 600
-check "(R4.2) a denial 10 minutes old pages nothing" "0" "$(pk_n)"
-DEN_FIXTURE=0 den_case dn6 N1 none none 0 -1860
-check "(R4.6) a denial: CHIEF_WAIT_NOW without HIMMEL_TEST_FIXTURE=1 is ignored, the 31-minute denial pages denial-stuck" "denial-stuck" "$(pk_kinds)"
-den_case dn6c N1 none none 0 -1860
+check "(R4.2) a denial 10 minutes old pages nothing" "0:" "$(pk_n):$(den_wake dn5)"
+DEN_FIXTURE=0 DEN_CHIEF=1800 den_case dn6 N1 none none 0 -3660
+check "(R4.6) a denial: CHIEF_WAIT_NOW without HIMMEL_TEST_FIXTURE=1 is ignored, the 61-minute denial pages denial-stuck" "denial-stuck" "$(pk_kinds)"
+DEN_CHIEF=1800 den_case dn6c N1 none none 0 -3660
 check "(R4.6) control: with HIMMEL_TEST_FIXTURE=1 the same value is honoured and nothing pages" "0" "$(pk_n)"
 
 den_case dn7 N9 none none 108000
-check "(R4.2) a stale record (30 hours) whose worker is in no fleet manifest does not page" "0" "$(pk_n)"
-den_case dn8 N9 none none 1860
-check "(R4.2) control: the same unresolved worker at 31 minutes pages denial-stuck" "denial-stuck" "$(pk_kinds)"
+check "(R4.2) a stale record (30 hours) whose worker is in no fleet manifest does not page" "0:" "$(pk_n):$(den_wake dn7)"
+DEN_CHIEF=1800 den_case dn8 N9 none none 3660
+check "(R4.2) control: the same unresolved worker 30 min after the chief's wake pages denial-stuck" "denial-stuck" "$(pk_kinds)"
 DEN_CUTOVER=none den_case dn9 N1 none none 1860
-check "(R4.2) a page record that exists before the first stuck scan never pages" "0" "$(pk_n)"
+check "(R4.2) a page record that exists before the first stuck scan never pages" "0:" "$(pk_n):$(den_wake dn9)"
 check "(R4.2) the first scan records its cutover beside the page records" "yes" "$([ -s "$WORK/den-dn9/acks/.stuck-cutover" ] && echo yes)"
 DEN_CUTOVER=empty den_case dn11 N1 none none 1860
 check "(R4.2) an interrupted writer's empty cutover file is repaired, so a record from before it still does not page" "0:yes" "$(pk_n):$(grep -qE '^[0-9]+$' "$WORK/den-dn11/acks/.stuck-cutover" && echo yes)"
 den_case dn10 N1 none none 1860
-check "(R4.2) the first waiter pages the denial once" "denial-stuck" "$(pk_kinds)"
-I_SEED="$(new_inbox dn10b)" HIMMEL_DENIAL_ACK_DIR="$WORK/den-dn10/acks" CHIEF_WAIT_PAGE_CMD="$STUB/pagek.sh" HIMMEL_TEST_FIXTURE=1 CHIEF_WAIT_NOW="$DEN_NOW" stuck_run dn10b --doc "$WORK/den-dn10/chief.md" --workers-from "$WORK/den-dn10/chief.fleet.json"
-check "(R4.2) a second inbox on the same station does not page the same record again" "0" "$(pk_n)"
+check "(11765) the first waiter wakes its chief once" "WAKE denial-stuck N1 PAUSE-RISK" "$(den_wake dn10)"
+I_SEED="$(new_inbox dn10b)" HIMMEL_DENIAL_ACK_DIR="$WORK/den-dn10/acks" CHIEF_WAIT_WORKTREE_ROOT="$WORK/den-dn10/wt" CHIEF_WAIT_PAGE_CMD="$STUB/pagek.sh" HIMMEL_TEST_FIXTURE=1 CHIEF_WAIT_NOW="$DEN_NOW" stuck_run dn10b --doc "$WORK/den-dn10/chief.md" --workers-from "$WORK/den-dn10/chief.fleet.json"
+check "(R4.2) a second inbox on the same station does not wake or page the same record again" "0:" "$(pk_n):$(den_wake dn10b)"
 
 # vmismatch= wakes only as a positive count; 0 and ? stay out of the key.
 reset_stub

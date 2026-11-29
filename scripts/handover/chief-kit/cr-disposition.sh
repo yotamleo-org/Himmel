@@ -13,6 +13,22 @@
 #       fix-here|follow-up:<KEY> --source judge:<qid>|chief \
 #       [--attest ci-green,no-data-loss,no-weakened-guard]
 #   cr-disposition.sh check <pr> <head-sha> [--trust-path yes|no] [--repo <owner/repo>]
+#   cr-disposition.sh drift <pr> <head-sha> <prior-head> --body <digest> --source chief \
+#       --finding fixed@<sha>|disproved|follow-up:<KEY> [--finding ...]
+#
+# drift is the chief's ruling on a CodeRabbit review body at <prior-head> that
+# the parser cannot read (format drift), so no per-finding row can clear it.
+# <digest> is the 12-hex digest check-ci prints for the exact body it read, so
+# an edited or replacement body needs a new ruling. The chief reads the body
+# and gives one --finding per outside-diff finding in it. A fixed sha must be
+# on <head-sha> and, when <prior-head> resolves here, neither <prior-head> nor
+# one of its ancestors. It
+# writes a finding row cr-drift-<digest> at <prior-head> (ledger-append.sh
+# finding, a no-op when one is there) and a signed disposition row on it,
+# set.disposition = drift:<finding>,<finding>,... at <head-sha>. check-ci
+# (_cr_drift_ruled) accepts the drift only on the latest such row for this PR,
+# <head-sha>, <prior-head> and <digest> with a valid mac and a chief source; a
+# record never carries to another head or another body.
 #
 # record appends one ledger row (through ledger-append.sh disposition) to
 # <git-common-dir>/cr-critic-scores.jsonl:
@@ -29,6 +45,14 @@
 # names a KEY the jira CLI finds, and comes from a judge when the finding is a
 # Critical or the PR is a trust path. A judge source counts only when that qid's
 # signed verdict rules GO on <head-sha> for this PR (go_trust_verdict).
+# A finding the rows leave open, whose latest row is neither fix-here nor
+# unsigned, and that carries a deferred_to (a diff finding, perspective off), is
+# also cleared by a judge's own signed GO: a record of any qid go_trust_verdict
+# accepts at <head-sha>, not a delta no-op, whose ## Verdict block holds the line
+#   <fid>@<finding head> follow-up:<KEY> attest:ci-green,no-data-loss,no-weakened-guard
+# with <KEY> equal to the finding's deferred_to and known to Jira. A NO-GO for the
+# PR at or after <head-sha> (go_nogo_after) vetoes every such ruling, and a root,
+# scope, directory or record that route cannot read whole is exit 2.
 # --repo <owner/repo> reads the judge verdicts from that adopted repo's bucket (where
 # write-verdict.sh --repo writes them); without it, today's harness bucket.
 # The head-branch read rides the read token through scripts/lib/gh-read.sh, main when none is set.
@@ -37,7 +61,7 @@
 # Exit codes: 0 recorded / PASS, 1 check refused, 2 usage or cannot evaluate (a head-branch
 #             read GitHub refused or that stalled past CR_DISPOSITION_GH_TIMEOUT also prints the
 #             one QUOTA-PAUSE / GH-STALL line and, on a check, leaves a quota marker),
-#             3 record from a chief worker or relay.
+#             3 record or drift from a chief worker or relay.
 #
 # Platform guard: POSIX bash 3.2+.
 set -u
@@ -45,15 +69,29 @@ set -u
 usage() {
     echo "usage: cr-disposition.sh record <pr> <head-sha> <finding_id>@<finding_head> fix-here|follow-up:<KEY> --source judge:<qid>|chief [--attest ci-green,no-data-loss,no-weakened-guard]" >&2
     echo "       cr-disposition.sh check <pr> <head-sha> [--trust-path yes|no] [--repo <owner/repo>]" >&2
+    echo "       cr-disposition.sh drift <pr> <head-sha> <prior-head> --body <digest> --source chief --finding fixed@<sha>|disproved|follow-up:<KEY> [--finding ...]" >&2
 }
 ATTEST_ALL="ci-green,no-data-loss,no-weakened-guard"
+DRIFT_ID=""
 
 VERB="${1:-}"; shift 2>/dev/null || true
-case "$VERB" in record|check) ;; *) usage; exit 2 ;; esac
+case "$VERB" in record|check|drift) ;; *) usage; exit 2 ;; esac
 PR="${1:-}"; SHA="${2:-}"; shift 2 2>/dev/null || { usage; exit 2; }
 case "$PR" in ''|0*|*[!0123456789]*) usage; exit 2 ;; esac
 case "$SHA" in *[!0123456789abcdef]*) usage; exit 2 ;; esac
 [ "${#SHA}" -eq 40 ] || { usage; exit 2; }
+PH=""
+case "$VERB" in
+    drift)
+        PH="${1:-}"; shift 2>/dev/null || true
+        case "$PH" in *[!0123456789abcdef]*) usage; exit 2 ;; esac
+        [ "${#PH}" -eq 40 ] && [ "$PH" != "$SHA" ] || { usage; exit 2; }
+        [ "${1:-}" = --body ] || { usage; exit 2; }
+        DRIFT_ID="${2:-}"
+        case "$DRIFT_ID" in *[!0123456789abcdef]*) usage; exit 2 ;; esac
+        [ "${#DRIFT_ID}" -eq 12 ] || { usage; exit 2; }
+        DRIFT_ID="cr-drift-$DRIFT_ID"; shift 2 ;;
+esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ANCHOR="$(cd "$HERE/../../.." && pwd)"
@@ -135,6 +173,81 @@ disp_mac() {  # <finding_id> <target_head> <disposition> <source> <attest>
     go_msg_mac himmel-disposition-v1 "$PR|$SHA|$BRANCH|$1|$2|$3|$4|$5"
 }
 
+refuse_worker() {
+    if chief_worker; then
+        echo "cr-disposition: refusing - this is a chief-spawned worker; a judge or the chief records a disposition" >&2
+        exit 3
+    fi
+    case "$(printf '%s' "${HIMMEL_CONSOLE_RELAY:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
+        ''|0|false|off|no) ;;
+        *) echo "cr-disposition: refusing - this is a chief relay; only the chief records a disposition" >&2; exit 3 ;;
+    esac
+}
+
+chief_source() {
+    printf 'console:%s' "$(printf '%s' "${CHIEF_SESSION_NAME:-${USER:-unknown}@$(hostname 2>/dev/null || uname -n)}" | tr -c 'A-Za-z0-9._@-' '_')"  # swallow-ok: hostname is only a label fallback
+}
+
+drift_findings_ok() {
+    local list="$1" f fix ph anc
+    DRIFT_WHY=""
+    [ -n "$list" ] || { DRIFT_WHY="no --finding given"; return 1; }
+    while IFS= read -r f; do
+        case "$f" in
+            disproved) ;;
+            follow-up:*)
+                printf '%s' "${f#follow-up:}" | grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$' \
+                    || { DRIFT_WHY="follow-up needs a Jira key like PROJ-1 (got '$f')"; return 1; } ;;
+            fixed@*)
+                fix=$(printf '%s' "${f#fixed@}" | grep -xE '[0-9a-f]{7,40}') || { DRIFT_WHY="fixed needs a 7-40 hex sha (got '$f')"; return 1; }
+                fix=$(git -C "$GATE_DIR" rev-parse --verify --quiet "$fix^{commit}") \
+                    || { DRIFT_WHY="fixed sha in '$f' does not resolve in $GATE_DIR"; return 1; }
+                anc=1
+                [ "$fix" = "$PH" ] && anc=0
+                if [ "$anc" -ne 0 ] && ph=$(git -C "$GATE_DIR" rev-parse --verify --quiet "$PH^{commit}"); then
+                    git -C "$GATE_DIR" merge-base --is-ancestor "$fix" "$ph" 2>/dev/null; anc=$?
+                fi
+                case "$anc" in
+                    0) DRIFT_WHY="fixed sha in '$f' is not after the drifted head $PH"; return 1 ;;
+                    1) ;;
+                    *) DRIFT_WHY="cannot tell whether the fixed sha in '$f' is after $PH (git merge-base exit $anc)"; return 1 ;;
+                esac
+                git -C "$GATE_DIR" merge-base --is-ancestor "$fix" "$SHA" 2>/dev/null \
+                    || { DRIFT_WHY="fixed sha in '$f' is not on head $SHA"; return 1; } ;;
+            *) DRIFT_WHY="a finding is fixed@<sha>, disproved or follow-up:<KEY> (got '$f')"; return 1 ;;
+        esac
+    done <<EOF
+$(printf '%s\n' "$list" | tr ',' '\n')
+EOF
+}
+
+if [ "$VERB" = drift ]; then
+    SRC="" FINDINGS=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --source) SRC="${2:-}"; shift 2 2>/dev/null || shift "$#" ;;
+            --finding)
+                case "${2:-}" in ''|*,*|*[[:space:]]*) usage; exit 2 ;; esac
+                FINDINGS="${FINDINGS:+$FINDINGS,}$2"; shift 2 ;;
+            *) usage; exit 2 ;;
+        esac
+    done
+    refuse_worker
+    [ "$SRC" = chief ] || { echo "cr-disposition: a drift disposition is the chief's ruling: --source chief" >&2; exit 2; }
+    drift_findings_ok "$FINDINGS" || { echo "cr-disposition: $DRIFT_WHY - nothing was written" >&2; exit 2; }
+    SRC=$(chief_source); DISP="drift:$FINDINGS"
+    MAC=$(disp_mac "$DRIFT_ID" "$PH" "$DISP" "$SRC" "") || {
+        echo "cr-disposition: cannot sign the row (GO key at $(go_key_file) unreadable)" >&2; exit 2; }
+    CR_LEDGER="$LEDGER" bash "$ANCHOR/scripts/cr/ledger-append.sh" finding --branch "$BRANCH" --head "$PH" \
+        --model coderabbit-outside --id "$DRIFT_ID" --severity sug --file "(review body)" --line 0 \
+        --text "CodeRabbit's review body at $PH shows format drift; the chief read it by hand" --verdict agreed >/dev/null || exit 2
+    CR_LEDGER="$LEDGER" bash "$ANCHOR/scripts/cr/ledger-append.sh" disposition --branch "$BRANCH" --head "$SHA" \
+        --id "$DRIFT_ID" --target-head "$PH" --disposition "$DISP" --source "$SRC" --attest "" \
+        --pr "$PR" --mac "$MAC" || exit 2
+    echo "cr-disposition: recorded $DISP for the drifted body ${DRIFT_ID#cr-drift-} at $PH on PR #$PR at $SHA ($SRC)"
+    exit 0
+fi
+
 if [ "$VERB" = record ]; then
     FKEY="${1:-}"; DISP="${2:-}"; shift 2 2>/dev/null || { usage; exit 2; }
     SRC="" ATTEST=""
@@ -145,14 +258,7 @@ if [ "$VERB" = record ]; then
             *) usage; exit 2 ;;
         esac
     done
-    if chief_worker; then
-        echo "cr-disposition: refusing - this is a chief-spawned worker; a judge or the chief records a disposition" >&2
-        exit 3
-    fi
-    case "$(printf '%s' "${HIMMEL_CONSOLE_RELAY:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
-        ''|0|false|off|no) ;;
-        *) echo "cr-disposition: refusing - this is a chief relay; only the chief records a disposition" >&2; exit 3 ;;
-    esac
+    refuse_worker
     FID="${FKEY%@*}"; FHEAD="${FKEY##*@}"
     case "$FKEY" in *@*) ;; *) usage; exit 2 ;; esac
     [ -n "$FID" ] && [ "${#FHEAD}" -eq 40 ] || { usage; exit 2; }
@@ -169,7 +275,7 @@ if [ "$VERB" = record ]; then
     esac
     case "$SRC" in
         chief|console)
-            SRC="console:$(printf '%s' "${CHIEF_SESSION_NAME:-${USER:-unknown}@$(hostname 2>/dev/null || uname -n)}" | tr -c 'A-Za-z0-9._@-' '_')" ;;  # swallow-ok: hostname is only a label fallback
+            SRC=$(chief_source) ;;
         judge:*) go_trust_id_ok "${SRC#judge:}" || { usage; exit 2; } ;;
         *) usage; exit 2 ;;
     esac
@@ -202,29 +308,42 @@ jira_get() {
     fi
 }
 
-# judge_ruled <qid> <"fid@fhead disposition"> - a GO verdict for $SHA under the
-# judge's directory names this finding and this disposition on a line of its
-# own. A file counts only when its verdict line (the first under ## Verdict,
-# as go_trust_verdict parses it) is GO at $SHA, its pr: line (two lines below
-# it) names $PR, and its mac checks. The ruling counts only inside ## Verdict.
 judge_ruled() {
-    local scope f snap line name
+    local scope f snap text line name keys=""
     scope=$(go_verdict_scope "$ANCHOR" "$VREPO") || return 1
     for f in "$ROOT/$scope/verdicts/$1"/*.md; do
         [ -f "$f" ] || continue
-        snap=$(tr -d '\r' < "$f") || continue
-        line=$(printf '%s\n' "$snap" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF { print; exit }')
+        go_verdict_snapshot "$f" || continue
+        snap=$GO_VERDICT_SNAP
+        line=$(printf '%s' "$snap" | go_verdict_line /dev/stdin) || continue
         case "$line" in "**GO** for head \`$SHA\`"|"**GO** for head \`$SHA\`.") ;; *) continue ;; esac
         name=${f##*/}; name=${name%.md}
         go_verdict_mac_ok_text "$snap" "$scope" "$1" "$name" || continue
-        [ "$(printf '%s\n' "$snap" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR == n { print; exit }')" = "pr: $PR" ] || continue
-        printf '%s\n' "$snap" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } /^## / { p = 0 } p' | grep -qxF -e "$2" -e "- $2" && return 0
+        text=$(printf '%s' "$snap" | tr -d '\r')
+        [ "$(printf '%s\n' "$text" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR == n { print; exit }')" = "pr: $PR" ] || continue
+        if [ "${3:-}" != d1 ]; then
+            printf '%s\n' "$text" | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p' | grep -qxF -e "$2" -e "- $2" && return 0
+            continue
+        fi
+        ! printf '%s\n' "$text" | grep -qx 'delta: no-op' || continue
+        keys="$keys$(printf '%s\n' "$text" | D1_PRE="$2 follow-up:" D1_SUF=" attest:$ATTEST_ALL" awk '
+            /^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 }
+            !p { next }
+            {
+                l = $0; pre = ENVIRON["D1_PRE"]; suf = ENVIRON["D1_SUF"]
+                if (substr(l, 1, 2) == "- ") l = substr(l, 3)
+                if (length(l) <= length(pre) + length(suf)) next
+                if (substr(l, 1, length(pre)) != pre || substr(l, length(l) - length(suf) + 1) != suf) next
+                k = substr(l, length(pre) + 1, length(l) - length(pre) - length(suf))
+                if (k ~ /^[A-Z][A-Z0-9]*-[0-9]+$/) print k
+            }')"$'\n'
     done
-    return 1
+    [ "${3:-}" = d1 ] || return 1
+    keys=$(printf '%s' "$keys" | awk 'NF && !seen[$0]++')
+    [ -n "$keys" ] || return 1
+    printf '%s\n' "$keys"
 }
 
-# One TSV line per open crit/imp: id, finding head, sev, then the latest
-# disposition row for this PR at SHA (disposition, source, attest, mac) or "-".
 ROWS=$(LEDGER="$LEDGER" BRANCH="$BRANCH" PR="$PR" SHA="$SHA" AMEND_AUTH="$ANCHOR/scripts/cr/ledger-amend-auth.js" node -e '
 const fs=require("fs"),e=process.env,SEP=String.fromCharCode(31);
 const rows=[];
@@ -257,6 +376,7 @@ for(const [k,o] of findings){
   const f=[o.finding_id,k.split(SEP)[1],sev];
   if(d) f.push(d.set.disposition,d.source,(d.attest||[]).join(","),d.mac);
   else f.push("-","-","-","-");
+  f.push(o.deferred_to||"-",k.split(SEP)[3],k.split(SEP)[4]);
   // read collapses empty tab fields, so an empty one travels as "-".
   console.log(f.map(x=>String(x||"-").replace(/[\t\n]/g," ")).join("\t"));
 }
@@ -264,23 +384,63 @@ for(const [k,o] of findings){
 
 # shellcheck source=scripts/lib/handover-path.sh
 # shellcheck disable=SC1091
-ROOT=""
+ROOT="" ROOT_WHY=""
 if . "$HERE/../../lib/handover-path.sh" 2>/dev/null; then
-    ROOT=$(go_resolve_root "$ANCHOR" 2>/dev/null) || ROOT=""  # swallow-ok: empty ROOT fails every judge source closed
+    ROOT=$(go_resolve_root "$ANCHOR" 2>/dev/null) || { ROOT_WHY=$(go_resolve_root "$ANCHOR" 2>&1 >/dev/null); ROOT=""; }  # swallow-ok: empty ROOT fails every judge source closed
 fi
-bad=0 n=0
+VC_BUILT=0 VC_ERR="" VC_VETO="" VC_VDIR="" VC_SCOPE=""
+VC_QIDS=()
+verdict_context() {
+    local scope vdir q f r qids
+    [ "$VC_BUILT" -eq 0 ] || { [ -z "$VC_ERR" ]; return; }
+    VC_BUILT=1
+    if [ -z "$ROOT" ]; then
+        VC_ERR="cannot resolve the handover root (${ROOT_WHY:-go_resolve_root printed no reason}) to read the judge verdicts at this head"
+        return 1
+    fi
+    if ! scope=$(go_verdict_scope "$ANCHOR" "$VREPO"); then
+        VC_ERR="cannot resolve the <user>/<bucket> verdict scope for repo '${VREPO:-this harness}' under $ROOT"
+        return 1
+    fi
+    vdir="$ROOT/$scope/verdicts"
+    VC_VDIR=$vdir VC_SCOPE=$scope
+    r=0; VC_VETO=$(go_nogo_after "$vdir" "$PR" "$GATE_DIR" "$SHA") || r=$?
+    case "$r" in
+        0) VC_VETO="" ;;
+        1) q=$(printf '%s\n' "$VC_VETO" | sed -n 's/^verdict \([^ ]*\) holds a NO-GO .*/\1/p')
+           VC_VETO="judge ${q:-?} holds a NO-GO for PR $PR at or after $SHA" ;;
+        *) VC_ERR="$VC_VETO"; return 1 ;;
+    esac
+    r=0; qids=$(go_pr_qids "$vdir" "$PR" "$SHA") || r=$?
+    [ "$r" -eq 0 ] || { VC_ERR="$qids"; return 1; }
+    while IFS= read -r q; do
+        [ -n "$q" ] || continue
+        for f in "$vdir/$q"/*.md; do
+            [ -e "$f" ] || continue
+            go_verdict_snapshot "$f" || {
+                VC_ERR="the verdict record $f cannot be read whole (unreadable, empty or holds a NUL byte), so it may be a NO-GO"
+                return 1; }
+        done
+        go_trust_verdict "$ROOT" "$q" "$SHA" "$ANCHOR" "$PR" "$VREPO" >/dev/null && VC_QIDS+=("$q")
+    done <<EOF
+$qids
+EOF
+    return 0
+}
+
+bad=0 n=0 OUT=""
 TAB=$(printf '\t')
-while IFS="$TAB" read -r fid fhead sev disp src attest mac; do
+while IFS="$TAB" read -r fid fhead sev disp src attest mac dto art persp; do
     [ -n "$fid" ] || continue
     [ "$attest" != "-" ] || attest=""
     n=$((n + 1))
-    why=""
+    why="" block=0
     if [ "$disp" = "-" ]; then
         why="deferred with no judge or chief disposition at this head (cr-disposition.sh record)"
     elif ! want=$(disp_mac "$fid" "$fhead" "$disp" "$src" "$attest") || [ "$want" != "$mac" ]; then
-        why="its disposition row carries no valid mac"
+        why="its disposition row carries no valid mac" block=1
     elif [ "$disp" = fix-here ]; then
-        why="the ruling is fix-here: fix it in this PR and amend the finding fixed"
+        why="the ruling is fix-here: fix it in this PR and amend the finding fixed" block=1
     elif [ "$attest" != "$ATTEST_ALL" ]; then
         why="follow-up without all three attests ($ATTEST_ALL)"
     else
@@ -307,15 +467,58 @@ while IFS="$TAB" read -r fid fhead sev disp src attest mac; do
             [ "$(printf '%s\n' "$out" | head -n 1 | cut -f1)" = "$key" ] || why="follow-up ticket $key does not exist"
         fi
     fi
+    if [ -n "$why" ] && [ "$block" -eq 0 ] && [ "$dto" != "-" ] && [ "$art" = diff ] && [ "$persp" = off ]; then
+        [ "$disp" != "-" ] || why="no disposition row at this head"
+        if ! verdict_context; then
+            echo "cr-disposition: $VC_ERR (not a GitHub wait: repair the path or re-persist the record)" >&2
+            exit 2
+        fi
+        dkey=$(printf '%s' "$dto" | tr '[:lower:]' '[:upper:]')
+        vwhy="no judge GO at this head carries $fid@$fhead follow-up:$dkey attest:$ATTEST_ALL (brief the judge with the deferred key)"
+        hit="" other=""
+        for q in ${VC_QIDS[@]+"${VC_QIDS[@]}"}; do
+            if [ -n "$VC_VETO" ]; then
+                r=0; qset=$(go_supersede_of "$VC_VDIR/$q" "$SHA" "$VC_SCOPE") || r=$?
+                if [ "$r" -ne 0 ]; then
+                    echo "cr-disposition: $qset (not a GitHub wait: repair the path or re-persist the record)" >&2
+                    exit 2
+                fi
+                r=0; qwhy=$(go_nogo_after "$VC_VDIR" "$PR" "$GATE_DIR" "$SHA" "$qset" "$VC_SCOPE") || r=$?
+                case "$r" in
+                    0) ;;
+                    1) continue ;;
+                    *) echo "cr-disposition: $qwhy (not a GitHub wait: repair the path or re-persist the record)" >&2
+                       exit 2 ;;
+                esac
+            fi
+            keys=$(judge_ruled "$q" "$fid@$fhead" d1) || continue
+            if printf '%s\n' "$keys" | grep -qxF -e "$dkey"; then hit=$q; break; fi
+            [ -n "$other" ] || other="judge $q rules follow-up:$(printf '%s\n' "$keys" | head -n 1) but the finding is deferred to $dkey"
+        done
+        if [ -n "$hit" ]; then
+            out=$(jira_get "$dkey") || out=""
+            if [ "$(printf '%s\n' "$out" | head -n 1 | cut -f1)" = "$dkey" ]; then
+                OUT="${OUT}[OK] $sev $fid@$fhead: follow-up:$dkey (verdict:$hit)"$'\n'
+                continue
+            fi
+            vwhy="follow-up ticket $dkey does not exist"
+        elif [ -n "$other" ]; then
+            vwhy="$other"
+        elif [ -n "$VC_VETO" ]; then
+            vwhy="$VC_VETO"
+        fi
+        why="$why; $vwhy"
+    fi
     if [ -n "$why" ]; then
-        echo "[OPEN] $sev $fid@$fhead: $why"
+        OUT="${OUT}[OPEN] $sev $fid@$fhead: $why"$'\n'
         bad=$((bad + 1))
     else
-        echo "[OK] $sev $fid@$fhead: $disp ($src)"
+        OUT="${OUT}[OK] $sev $fid@$fhead: $disp ($src)"$'\n'
     fi
 done <<EOF
 $ROWS
 EOF
+printf '%s' "$OUT"
 if [ "$bad" -gt 0 ]; then
     echo "DISPOSITION FAIL ($bad of $n open Critical/Important finding(s) on $BRANCH)"
     exit 1

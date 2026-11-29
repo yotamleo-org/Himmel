@@ -259,7 +259,6 @@ assert_rc "x-judge-ro does not match the judge-ro carve-out" 2 "$RC7F"
 FT="$TMP/tree"
 mkdir -p "$FT/scripts/hooks" "$FT/scripts/lib" "$FT/.claude/agents"
 cp "$HOOK" "$FT/scripts/hooks/"
-cp "$SCRIPT_DIR/../lib/env-alias.sh" "$SCRIPT_DIR/../lib/legacy-names.sh" "$FT/scripts/lib/"
 agent_md() { printf -- '---\nname: %s\ntools: %s\nmodel: opus\n---\n\nbody\n' "$1" "$2" > "$FT/.claude/agents/$1.md"; }
 run_tree() { HOOK="$FT/scripts/hooks/guard-chief-dispatch.sh"; run_hook "$@"; }
 
@@ -315,6 +314,34 @@ agent_md console-judge-ro 'Read, Grep, Glob, Bash'
 RC7L=$(run_tree tree-old-id "$(payload console-judge-ro 'judge' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)
 assert_rc "console-judge-ro (old id, even with a read-only agent file) gets no read-only carve-out" 2 "$RC7L"
 rm -f "$FT/.claude/agents/console-judge-ro.md"
+
+RCCW=$(run_hook closure-writer-repo "$(payload closure-writer 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)
+assert_rc "chief + closure-writer (the repo's own agent file) + ship-flow markers allowed" 0 "$RCCW"
+RCCC=$(run_hook closure-critic-repo "$(payload closure-critic 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)
+assert_rc "chief + closure-critic (the repo's own agent file) + ship-flow markers allowed" 0 "$RCCC"
+
+agent_md closure-writer 'Read, Edit'
+assert_rc "closure-writer pinning Read/Edit allowed" 0 "$(run_tree tree-clw-ok "$(payload closure-writer 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+agent_md closure-writer 'Read, Edit, Write'
+assert_rc "closure-writer that also grants Write gets no carve-out" 2 "$(run_tree tree-clw-write "$(payload closure-writer 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+agent_md closure-writer 'Read, Edit, Bash'
+assert_rc "closure-writer that also grants Bash gets no carve-out" 2 "$(run_tree tree-clw-bash "$(payload closure-writer 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+agent_md closure-writer 'Read, Bash, Write'
+assert_rc "closure-writer with the critic's tools line gets no carve-out" 2 "$(run_tree tree-clw-critic-tools "$(payload closure-writer 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+rm -f "$FT/.claude/agents/closure-writer.md"
+assert_rc "closure-writer with no agent file gets no carve-out" 2 "$(run_tree tree-clw-missing "$(payload closure-writer 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+
+agent_md closure-critic 'Read, Bash, Write'
+assert_rc "closure-critic pinning Read/Bash/Write allowed" 0 "$(run_tree tree-ccr-ok "$(payload closure-critic 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+agent_md closure-critic 'Read, Bash, Write, Edit'
+assert_rc "closure-critic that also grants Edit gets no carve-out" 2 "$(run_tree tree-ccr-edit "$(payload closure-critic 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+agent_md closure-critic 'Read, Edit'
+assert_rc "closure-critic with the writer's tools line gets no carve-out" 2 "$(run_tree tree-ccr-writer-tools "$(payload closure-critic 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+rm -f "$FT/.claude/agents/closure-critic.md"
+assert_rc "closure-critic with no agent file gets no carve-out" 2 "$(run_tree tree-ccr-missing "$(payload closure-critic 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+
+RCCX=$(run_hook x-closure-writer "$(payload x-closure-writer 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)
+assert_rc "x-closure-writer does not match the closure-writer carve-out" 2 "$RCCX"
 
 # brief-drafter is allowed by exact subagent type, only while its
 # agent file pins one tools: line, Read, Write, Edit, Bash. The prompt text
@@ -481,6 +508,70 @@ RCX1=$(run_hook real-judge-ro "$(payload judge-ro 'judge' "$SHIP_FLOW_PROMPT")" 
 assert_rc "the real judge-ro.md keeps the judge-ro carve-out" 0 "$RCX1"
 RCX2=$(run_hook real-brief-drafter "$(payload brief-drafter 'draft briefs' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief CHIEF_DISPATCH_LOG="$TMP/bd-real.jsonl")
 assert_rc "the real brief-drafter.md keeps the brief-drafter allowance" 0 "$RCX2"
+
+BD_REAL="$SCRIPT_DIR/../../.claude/agents/brief-drafter.md"
+BD_ALLOW_MARK="- Read-only \`git\` and \`gh\`"
+BD_REFUSE_MARK='- Never open or edit a PR'
+
+bd_bullet() {
+    awk -v m="$2" 'index($0, m) == 1 { on = 1; print; next } on && !/^ / { on = 0 } on { print }' "$1" | tr '\n' ' ' | tr -s ' '
+}
+
+bd_cmds_ok() {
+    local allow cmd
+    allow=$(bd_bullet "$1" "$BD_ALLOW_MARK")
+    [ -n "$allow" ] || return 1
+    for cmd in 'git rev-parse' 'git log' 'git show' 'git diff' 'gh pr list' 'gh pr view'; do
+        grepq "$allow" -F "$cmd" || return 1
+    done
+}
+
+bd_verbs_ok() {
+    local allow refuse verb
+    allow=$(bd_bullet "$1" "$BD_ALLOW_MARK")
+    refuse=$(bd_bullet "$1" "$BD_REFUSE_MARK")
+    [ -n "$allow" ] && [ -n "$refuse" ] || return 1
+    for verb in 'git commit' 'git push' 'git worktree' 'gh pr create' 'gh pr merge'; do
+        grepq "$refuse" -F "$verb" || return 1
+        grepq "$allow" -F "$verb"
+        [ "$?" -eq 1 ] || return 1
+    done
+}
+
+bd_flags_ok() {
+    local allow flag
+    allow=$(bd_bullet "$1" "$BD_ALLOW_MARK")
+    [ -n "$allow" ] || return 1
+    for flag in "no output-to-file flag (\`--output\`)" "no \`-c\` or \`--config-env\` config override" "no external diff or text-conversion program (\`--ext-diff\`, \`--textconv\`)" "for \`gh\` no \`--web\`" "\`--no-ext-diff\` and \`--no-textconv\`" "\`--no-show-signature\`" "an inline \`--format\` string with no \`%G\` signature placeholder"; do
+        grepq "$allow" -F -- "$flag" || return 1
+    done
+}
+
+bd_cmds_ok "$BD_REAL"; assert_rc "the real brief-drafter.md names its six read-only commands" 0 "$?"
+bd_verbs_ok "$BD_REAL"; assert_rc "the real brief-drafter.md refuses the five write verbs and the allow-list names none" 0 "$?"
+bd_flags_ok "$BD_REAL"; assert_rc "the real brief-drafter.md bars the output, config, external-program and web forms" 0 "$?"
+assert_contains "the real brief-drafter.md keeps the PR-merge ban" 'merge-on-green.sh' "$(bd_bullet "$BD_REAL" "$BD_REFUSE_MARK")"
+assert_contains "the real brief-drafter.md tells a refused dispatch to say so in the reply" 'say so in your reply' "$(bd_bullet "$BD_REAL" "$BD_REFUSE_MARK")"
+BD_TOOLS=$(awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit } fm && /^tools:/' "$BD_REAL")
+[ "$BD_TOOLS" = 'tools: Read, Write, Edit, Bash, WebFetch, WebSearch' ]; assert_rc "the real brief-drafter.md keeps its one tools: line exactly pinned" 0 "$?"
+
+BD_SCRATCH="$TMP/bd-scratch.md"
+bd_scratch() {
+    sed "$1" "$BD_REAL" > "$BD_SCRATCH" && [ -s "$BD_SCRATCH" ] && { cmp -s "$BD_REAL" "$BD_SCRATCH"; [ "$?" -eq 1 ]; }
+    assert_rc "control fixture differs from the real file: $1" 0 "$?"
+}
+bd_scratch 's/^\(- Read-only .*\)$/\1 git push/'
+bd_verbs_ok "$BD_SCRATCH"; assert_rc "control: a write verb in the allow-list bullet is caught" 1 "$?"
+bd_scratch 's/gh pr list/gh pr lst/'
+bd_cmds_ok "$BD_SCRATCH"; assert_rc "control: a missing allowed command is caught" 1 "$?"
+bd_scratch 's/gh pr merge/gh pr mrge/'
+bd_verbs_ok "$BD_SCRATCH"; assert_rc "control: a write verb missing from the refusal bullet is caught" 1 "$?"
+bd_scratch 's/--textconv/--textcnv/'
+bd_flags_ok "$BD_SCRATCH"; assert_rc "control: a missing barred form is caught" 1 "$?"
+bd_scratch 's/--no-show-signature/--no-show-sig/'
+bd_flags_ok "$BD_SCRATCH"; assert_rc "control: a missing no-driver flag is caught" 1 "$?"
+bd_scratch "s/an inline \`--format\` string with no \`%G\` signature placeholder/a format/"
+bd_flags_ok "$BD_SCRATCH"; assert_rc "control: a missing signature-placeholder bar is caught" 1 "$?"
 
 echo ""
 echo "$((pass + fail)) checks, $pass passed, $fail failed"

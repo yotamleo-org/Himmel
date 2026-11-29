@@ -27,6 +27,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=tests/testlib-headed-arm-worker.sh
 . "$HERE/tests/testlib-headed-arm-worker.sh" || { printf 'FAIL - %s (tests/testlib-headed-arm-worker.sh missing, unreadable or failing to load)\n' "$(basename "$0")"; exit 1; }
 
+unset HEADED_ARM_REPO WORKER_SESSION_REPO WORKER_SESSION_ID WORKER_SESSION_REMOTE_CONTROL \
+  WORKER_SESSION_DOC WORKER_SESSION_ATTEMPT_ID WORKER_SESSION_PROFILE HIMMEL_CONSOLE_LEG
+
 # Row 48f reads the konsole env-record of a --lane claudex launch. This is that launch, the one section 16 of
 # test-headed-arm-worker.sh asserts on, run here so the record exists in this part; a launch that left no record fails the part.
 d16="$tmp/c16"; mk_launch_stubs "$d16" "PROJ-5555-worker"; mkdir -p "$tmp/repo16"
@@ -780,6 +783,84 @@ rc=0; out="$(bash "$SCRIPT" --dry-run --headless --profile worker-impl PROJ-8320
 check "48q dry-run --headless --profile: exit 0" "$rc" "0"
 not_contains "48q dry-run --headless --profile: no Remote Control" "$out" "remote-control="
 
+shim_env48="$tmp/shim-env48"
+cat > "$shim_env48" <<'EOF_SHIM48'
+#!/usr/bin/env bash
+printf "[%s]" "$@" > "$(dirname "$0")/env48-out"
+printf " code=%s entry=%s\n" "${CLAUDE_CODE_EXPERIMENTAL_CODE_MODE-unset}" "${CLAUDE_CODE_ENTRYPOINT-unset}" >> "$(dirname "$0")/env48-out"
+EOF_SHIM48
+chmod 755 "$shim_env48"
+rm -f "$tmp/env48-out"; rc=0
+(unset WORKER_SESSION_REMOTE_CONTROL CLAUDE_CODE_EXPERIMENTAL_CODE_MODE; WORKER_SESSION_CODE_MODE=1 CLAUDE_CODE_ENTRYPOINT=sdk-ts WORKER_SESSION_CLAUDE_BIN="$shim_env48" \
+  WORKER_SESSION_PROFILE_SETTINGS='' WORKER_SESSION_PROFILE_PREFACE='' WORKER_SESSION_PROFILE_MCP_CONFIG='' \
+  bash "$SHIM" --model claude-sonnet-5 "load doc") || rc=$?
+check "48s shim: WORKER_SESSION_CODE_MODE=1 launch exits 0" "$rc" "0"
+check "48s shim: WORKER_SESSION_CODE_MODE=1 sets the Code Mode var, drops the inherited entrypoint, argv unchanged" \
+  "$(cat "$tmp/env48-out" 2>/dev/null || true)" "[--model][claude-sonnet-5][load doc] code=1 entry=unset"
+rm -f "$tmp/env48-out"; rc=0
+(unset WORKER_SESSION_REMOTE_CONTROL WORKER_SESSION_CODE_MODE; CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 CLAUDE_CODE_ENTRYPOINT=sdk-ts WORKER_SESSION_CLAUDE_BIN="$shim_env48" \
+  WORKER_SESSION_PROFILE_SETTINGS='' WORKER_SESSION_PROFILE_PREFACE='' WORKER_SESSION_PROFILE_MCP_CONFIG='' \
+  bash "$SHIM" --model claude-sonnet-5 "load doc") || rc=$?
+check "48t shim: a launch without the switch exits 0" "$rc" "0"
+check "48t shim: WORKER_SESSION_CODE_MODE unset -> an inherited Code Mode var is dropped, entrypoint untouched" \
+  "$(cat "$tmp/env48-out" 2>/dev/null || true)" "[--model][claude-sonnet-5][load doc] code=unset entry=sdk-ts"
+rm -f "$tmp/env48-out"; rc=0
+WORKER_SESSION_CODE_MODE=1 WORKER_SESSION_REMOTE_CONTROL=PROJ-9999-leg WORKER_SESSION_CLAUDE_BIN="$shim_env48" \
+  WORKER_SESSION_PROFILE_SETTINGS='' WORKER_SESSION_PROFILE_PREFACE='' WORKER_SESSION_PROFILE_MCP_CONFIG='' \
+  bash "$SHIM" --model m "load doc" >/dev/null 2>&1 || rc=$?
+check "48u shim: Code Mode beside Remote Control is refused (exit 2)" "$rc" "2"
+check "48u shim: nothing is exec'd" "$([ -e "$tmp/env48-out" ] && echo ran || echo none)" "none"
+rc=0; rm -f "$tmp/lane48-argv"
+(unset WORKER_SESSION_REMOTE_CONTROL; WORKER_SESSION_CODE_MODE=1 WORKER_SESSION_CLAUDE_BIN="$tmp/lanebin48/claude-codex" \
+  WORKER_SESSION_PROFILE_SETTINGS='' WORKER_SESSION_PROFILE_PREFACE='' WORKER_SESSION_PROFILE_MCP_CONFIG='' \
+  bash "$SHIM" --model m "load doc") >/dev/null 2>&1 || rc=$?
+check "48v shim: Code Mode on a claude-codex lane is refused (exit 2)" "$rc" "2"
+check "48v shim: claude-codex is never exec'd" "$([ -e "$tmp/lane48-argv" ] && echo ran || echo none)" "none"
+rc=0; out="$(bash "$SCRIPT" --dry-run --code-mode --profile worker-impl PROJ-8320-cm some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
+check "48w dry-run --code-mode native --profile: exit 0" "$rc" "0"
+contains "48w dry-run --code-mode: reports code-mode=1" "$out" "code-mode=1"
+not_contains "48w dry-run --code-mode: no Remote Control" "$out" "remote-control="
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-8320-cm some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
+check "48x dry-run without --code-mode: exit 0" "$rc" "0"
+not_contains "48x dry-run without --code-mode: no code-mode= (off by default)" "$out" "code-mode="
+for case48 in no-profile claudex headless relay; do
+  case "$case48" in
+    no-profile) args48=(--no-profile) ;;
+    claudex) args48=(--lane claudex --profile worker-impl) ;;
+    headless) args48=(--headless --profile worker-impl) ;;
+    relay) args48=(--relay) ;;
+  esac
+  rc=0
+  out="$(bash "$SCRIPT" --dry-run --code-mode "${args48[@]}" PROJ-8320-cm some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
+  check "48y dry-run --code-mode ${args48[*]}: refused (exit 2)" "$rc" "2"
+  contains "48y dry-run --code-mode ${args48[*]}: refused by the Code Mode guard" "$out" "refusing --code-mode"
+done
+d48cm="$tmp/c48cm"; mk_launch_stubs "$d48cm" "PROJ-8320-cm"; mkdir -p "$tmp/repo48cm"
+rc=0
+IMPL_GUARD_OK='' WORKER_SESSION_REMOTE_CONTROL='' \
+HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
+HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
+KONSOLE_CMD="$d48cm/konsole" PGREP_CMD="$d48cm/pgrep" \
+WORKER_SESSION_REPO="$tmp/repo48cm" HEADED_ARM_LOCK_DIR="$d48cm/locks" HEADED_ARM_PROC="$d48cm/proc" \
+  bash "$SCRIPT" --code-mode --profile worker-impl "PROJ-8320-cm" "$some_doc" "$d48cm/signal-never" "$PAST" "$d48cm/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+wait_record "$d48cm" || true
+check "48z full --code-mode launch: exit 0" "$rc" "0"
+contains "48z full --code-mode launch: WORKER_SESSION_CODE_MODE=1 reaches the launched env" "$(cat "$d48cm/env-record" 2>/dev/null || true)" "WORKER_SESSION_CODE_MODE=1"
+not_contains "48z full --code-mode launch: no Remote Control" "$(cat "$d48cm/env-record" 2>/dev/null || true)" "WORKER_SESSION_REMOTE_CONTROL"
+not_contains "48z full plain launch (48d): no Code Mode" "$(cat "$d48/env-record" 2>/dev/null || true)" "WORKER_SESSION_CODE_MODE"
+d48cx="$tmp/c48cx"; mk_launch_stubs "$d48cx" "PROJ-8320-cx"; mkdir -p "$tmp/repo48cx"
+rc=0
+IMPL_GUARD_OK='' WORKER_SESSION_REMOTE_CONTROL='' WORKER_SESSION_CODE_MODE=1 \
+HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
+HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
+KONSOLE_CMD="$d48cx/konsole" PGREP_CMD="$d48cx/pgrep" \
+WORKER_SESSION_REPO="$tmp/repo48cx" HEADED_ARM_LOCK_DIR="$d48cx/locks" HEADED_ARM_PROC="$d48cx/proc" \
+  bash "$SCRIPT" --profile worker-impl "PROJ-8320-cx" "$some_doc" "$d48cx/signal-never" "$PAST" "$d48cx/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+wait_record "$d48cx" || true
+check "48z ambient WORKER_SESSION_CODE_MODE without --code-mode: exit 0" "$rc" "0"
+not_contains "48z ambient WORKER_SESSION_CODE_MODE is scrubbed from a plain launch" "$(cat "$d48cx/env-record" 2>/dev/null || true)" "WORKER_SESSION_CODE_MODE"
+contains "48z ambient case keeps Remote Control" "$(cat "$d48cx/env-record" 2>/dev/null || true)" "WORKER_SESSION_REMOTE_CONTROL=PROJ-8320-cx"
+
 # --- 49. single-writer barrier: a worker launch carries its holder key, seeds its file holds and refuses an overlap ----
 # The wrapper sets HIMMEL_HOLD_KEY/_DOC/_LABEL for a worker that implements; headed-arm.sh seeds them (its own suite
 # proves the seed rows). Here: the env reaches the launched process, and a refusal or a pre-launch refusal leaves no row.
@@ -1070,6 +1151,12 @@ b="$(lr_n)"; why51 PROJ-9625-N7-stamp 'fleet-runtime: fleet-paused: reservation 
 check "9625-cause fleet-admission: a stamp refusal is not recorded as a pause" "$(( $(lr_n) - b ))|$(lr_last .cause)" "1|fleet-admission"
 b="$(lr_n)"; why51 PROJ-9625-N8-paused 'fleet-runtime: fleet-paused: fleet-paused or reservation generation changed' >/dev/null
 check "9625-cause fleet-paused: a real pause is recorded as one" "$(( $(lr_n) - b ))|$(lr_last .cause)" "1|fleet-paused"
+b="$(lr_n)"; why51 PROJ-9625-N9-fleet-paused-fix 'fleet-runtime: fleet-paused: reservation admission lock is not held by preflight' 'bank-preflight: failed to write reservation metadata (expires/pid) for worker=PROJ-9625-N9-fleet-paused-fix — refusing admission rather than proceed with an unprotected slot' >/dev/null
+check "P1 a refusal naming a worker called fleet-paused is not recorded as a pause" "$(( $(lr_n) - b ))|$(lr_last .cause)" "1|fleet-admission"
+b="$(lr_n)"; why51 PROJ-9625-N10-writer 'fleet-runtime: fleet-paused: writer lock timeout' 'bank-preflight: fleet-paused (managed control unavailable or paused)' >/dev/null
+check "P1b a check that failed for another reason is not recorded as a pause" "$(( $(lr_n) - b ))|$(lr_last .cause)" "1|fleet-admission"
+b="$(lr_n)"; why51 PROJ-9625-N11-pause 'fleet-runtime: fleet-paused: fleet-paused' 'bank-preflight: fleet-paused (managed control unavailable or paused)' >/dev/null
+check "P1c the runtime's own pause line is recorded as a pause" "$(( $(lr_n) - b ))|$(lr_last .cause)" "1|fleet-paused"
 b="$(lr_n)"; rc=0; t51 "$SKIPPED_BANK_PREFLIGHT" PROJ-9625-N4-bank "$doc9625_ok" >/dev/null 2>&1 || rc=$?
 lr_expect bank-exhausted bank-exhausted 11 "$rc" "$b"
 rm -rf "${HIMMEL_FLEET_SLOTS:?}/PROJ-9625-N4-bank"
@@ -1473,6 +1560,40 @@ else
   dry53 blocked/gone
   cd "$cwd53" || exit 1
   refused53 q 'inaccessible path relative to worktrees'
+  locked53="$shaped53/locked53"
+  mkdir "$locked53" || exit 1
+  trap 'chmod 700 "$blocked53" "$locked53"; rm -rf "$tmp"' EXIT
+  chmod 000 "$locked53" || exit 1
+  ln -s "$shaped53" "$tmp53/via53" || exit 1
+  cd "$tmp53/via53" || exit 1
+  check "53r precondition: the caller's PWD names the symlink" "$PWD" "$tmp53/via53"
+  dry53 locked53/gone
+  refused53 r 'relative path from a symlinked caller'
+  dry53 ../r53/locked53/gone
+  refused53 s '.. from a symlinked caller back into the worktree folder'
+  cd "$cwd53" || exit 1
+  dry53 "$tmp53/via53/locked53/gone"
+  refused53 r 'absolute path through an unshaped symlink'
+  dry53 "$tmp53/via53/blocked/gone"
+  refused53 q 'link to an inaccessible folder reached through an unshaped symlink'
+  cd "$shaped53" || exit 1
+  dry53 ../../../blocked53/gone
+  cd "$cwd53" || exit 1
+  check "53s .. out of the worktree folder dry-run exits 0" "$rc53" 0
+  contains "53s .. out of the worktree folder leaves the session folder derived" "$out53" "$derived53"
+  cd "$shaped53" || exit 1
+  dry53 ../r53/locked53/gone
+  cd "$cwd53" || exit 1
+  refused53 s 'control: .. that stays in the worktree folder'
+  for path53 in "$blocked53/.cache/himmel/verdicts/q-wt//scratch" \
+    "$blocked53/.cache//himmel/verdicts/q-wt/scratch" \
+    "$tmp53/home53/.cache/himmel/verdicts/q-wt//scratch"; do
+    dry53 "$path53"
+    check "53t ${path53#"$tmp53"/} dry-run exits 0" "$rc53" 0
+    contains "53t ${path53#"$tmp53"/} leaves the session folder derived" "$out53" "$derived53"
+  done
+  chmod 700 "$locked53" || exit 1
+  trap 'chmod 700 "$blocked53"; rm -rf "$tmp"' EXIT
 fi
 chmod 700 "$blocked53" || exit 1
 trap 'rm -rf "$tmp"' EXIT

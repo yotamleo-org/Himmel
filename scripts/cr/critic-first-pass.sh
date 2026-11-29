@@ -687,7 +687,7 @@ _cfp_claude_invoke() {
                 rm -rf "$_cc_dir"
                 # shellcheck source=scripts/cr/critic-alert.sh
                 . "$SCRIPT_DIR/critic-alert.sh"
-                critic_loud_alert subscription-used "the claude-api launcher ran critic ${slug:-?} ($model) on the Claude subscription despite HIMMEL_API_FALLBACK=off, head ${CR_TARGET_HEAD:-$_cc_head}${CR_TARGET_PR:+, PR #$CR_TARGET_PR}; its review is dropped."
+                critic_loud_alert subscription-used critic-no-review "the claude-api launcher ran critic ${slug:-?} ($model) on the Claude subscription despite HIMMEL_API_FALLBACK=off, head ${CR_TARGET_HEAD:-$_cc_head}${CR_TARGET_PR:+, PR $CR_TARGET_PR}; its review is dropped. Blocks: that critic's review. Do: check the API lane account the critic should use, then rerun the critic panel"
                 echo "critic-first-pass.sh: claude critic BROKE (the launcher ran on the subscription) — not a clean no-op" >&2
                 : > "$pf.sub-used"
                 return 1
@@ -823,6 +823,15 @@ _cfp_emit_raw_diag() {
     fi
 }
 
+_cfp_emit_gateway_remedy() {
+    _cgr_line="$(grep -m 1 '^Error: Gateway inaccessible: [^ ]' <<< "$1")" || return 0
+    _cgr_code="${_cgr_line#Error: Gateway inaccessible: }"
+    _cgr_code="${_cgr_code%%[ (]*}"
+    case "$_cgr_code" in ''|*[!a-z_]*) _cgr_code=unknown ;; esac
+    [ "${#_cgr_code}" -le 30 ] || _cgr_code=unknown
+    printf 'critic-first-pass.sh: hermes gateway down (%s): codex did not run; do not start the unit, tell the chief\n' "$_cgr_code" >&2
+}
+
 # Keep the critic's raw response and write ONE `score` ledger row
 # for a COMPLETED run (rc 0 and rc 4 — the model answered). A clean 0/0/0
 # verdict used to leave no raw output and no row: the one verdict that can carry
@@ -911,6 +920,7 @@ if [ "$rc" -ne 0 ] || [ -z "$(printf '%s' "$raw" | tr -d '[:space:]')" ]; then
         echo "critic-first-pass.sh: invoke failed (rc=$rc) — fail-open, proceed claude-only. mktemp failed; raw output follows on stderr:" >&2
         printf '%s\n' "$raw" >&2
     fi
+    _cfp_emit_gateway_remedy "$raw"
     exit 1
 fi
 

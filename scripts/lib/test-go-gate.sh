@@ -59,6 +59,7 @@ SPELLINGS='
 '
 
 unset -f chief_worker go_gate 2>/dev/null || true
+unset HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT
 # shellcheck source=/dev/null
 if ! . "$GO_GATE_SRC" 2>/dev/null || ! declare -F chief_worker >/dev/null 2>&1; then
     fail "cannot source $GO_GATE_SRC or it does not define chief_worker -- this is the RED-before-fix case"
@@ -177,7 +178,7 @@ for row in $SPELLINGS; do
     exp_truthy="${row##*|}"
     val="${val#\"}"; val="${val%\"}"
     rc=0
-    HANDOVER_DIR="$ROOT" HIMMEL_CONSOLE_LEG="$val" _as_claude bash "$GO_SCRIPT" 77 "$SHA" >/dev/null 2>&1 || rc=$?
+    USER_SLUG=u HANDOVER_DIR="$ROOT" HIMMEL_CONSOLE_LEG="$val" _as_claude bash "$GO_SCRIPT" 77 "$SHA" >/dev/null 2>&1 || rc=$?
     if [ "$exp_truthy" -eq 1 ]; then
         if [ "$rc" -ne 3 ]; then
             fail "go.sh HIMMEL_CONSOLE_LEG='$val' expected refusal (rc 3), got rc=$rc"
@@ -209,7 +210,7 @@ rc=0; out=$(gate 91 "$SHA") || rc=$?
 case "$out" in *mac*) ;; *) fail "4a: refusal does not name the mac as the cause: $out" ;; esac
 
 # 4b. A real chief GO written by go.sh passes.
-rc=0; HANDOVER_DIR="$GROOT" bash "$GO_SCRIPT" 92 "$SHA" >/dev/null 2>&1 || rc=$?
+rc=0; USER_SLUG=u HANDOVER_DIR="$GROOT" bash "$GO_SCRIPT" 92 "$SHA" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 0 ] || fail "4b: go.sh could not write a GO (rc=$rc)"
 rc=0; out=$(gate 92 "$SHA") || rc=$?
 [ "$rc" -eq 0 ] || fail "4b: a real chief GO was refused (rc=$rc): $out"
@@ -393,6 +394,20 @@ got=$(sc_scope "$SCW" "$SCC")
 [ "$got" = "envuser/scoperepo" ] || fail "8a: linked-worktree anchor did not take USER_SLUG from the primary's .env (got '$got')"
 got=$(sc_scope "$SCN" "$SCC")
 [ "$got" = "anchor-name/scopenoenv" ] || fail "8b: the user-slug fallback ran in the caller's cwd, not the anchor's (got '$got')"
+# shellcheck disable=SC2016
+sc_bucket() { env -i HOME="$SCHOME" PATH="$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 bash -c '. "$1"; go_repo_bucket "$2"' _ "$GO_GATE_SRC" "$1" 2>/dev/null; }
+SCX="$ROOT/Himmel_X"; SCXW="$ROOT/hx-wt"
+mkdir -p "$SCX"; sc_git -C "$SCX" init -q; sc_git -C "$SCX" config user.name "Anchor Name"
+sc_git -C "$SCX" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+sc_git -C "$SCX" worktree add -q "$SCXW" -b hxwt
+got=$(sc_bucket "$SCX")
+[ "$got" = "himmel-x" ] || fail "8c: go_repo_bucket of the primary Himmel_X is not himmel-x (got '$got')"
+got=$(sc_bucket "$SCXW")
+[ "$got" = "himmel-x" ] || fail "8c: go_repo_bucket of a linked worktree does not name its repo (got '$got')"
+got=$(sc_scope "$SCXW" "$SCC")
+[ "$got" = "anchor-name/himmel-x" ] || fail "8c: go_verdict_scope's bucket for the linked worktree changed (got '$got')"
+rc=0; sc_bucket "$ROOT/no-such-repo" >/dev/null || rc=$?
+[ "$rc" -ne 0 ] || fail "8c: go_repo_bucket of a directory that is no git checkout printed a bucket"
 
 # --- 9. change ids, the br-* mac domain, local-git trust paths --
 G9="$ROOT/g9"; mkdir -p "$G9/.locks/go"
@@ -871,49 +886,208 @@ printf '# VERDICT K - judge\n\n**NO-GO** for head `%s`.\n\npr: 93\n' "$A12" > "$
 got=$(gg12 go_nogo_after "$D12" 93 "$NG" "$B12")
 [ "${got%%|*}" = 2 ] || fail "12 drift: a NO-GO with no Verdict heading is rc 2, never skipped: $got"
 
-# --- 12g. 9845: the newest verdict at the judged head wins (go_real_go_time, go_nogo_after's cutoff)
 rec12t() {  # <verdicts-dir> <qid> <name> <verdict line> <pr> <written-at> [<extra lines>] - a stamped unsigned record
     mkdir -p "$1/$2"
     printf '# VERDICT %s - judge\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n%s\n\npr: %s\n%s\n## Evidence checked\n\ne\n' "$2" "$6" "$4" "$5" "${7:-}" > "$1/$2/$3.md"
 }
-T1=2026-11-01T00:00:00Z T2=2026-11-02T00:00:00Z T3=2026-11-03T00:00:00Z
-sign12() {  # <verdicts-dir> <qid> <name> - append write-verdict.sh's mac line, scope s
-    printf 'mac: %s\n' "$(HOME="$PINHOME" bash -c '. "$1"; go_verdict_mac s "$2" "$3" < "$4"' _ "$GO_GATE_SRC" "$2" "$3" "$1/$2/$3.md")" >> "$1/$2/$3.md"
+rec12h() {
+    mkdir -p "$1/$2"
+    {
+        printf '# VERDICT %s - judge\n\nwriter-session: s\n' "$2"
+        [ "$5" = - ] || printf 'written-at: %s\n' "$5"
+        printf '\n## Verdict\n\n%s\n\npr: %s\n' "$4" "${8:-93}"
+        [ -z "$6" ] || printf '%s\n' "$6"
+        printf '\n## Evidence checked\n\n%s\n' "$7"
+    } > "$1/$2/$3.md"
 }
-gt12() {  # <qid-dir> <head> - go_real_go_time under scope s with the pinned key
-    HOME="$PINHOME" gg12 go_real_go_time "$1" "$2" s
+T1=2026-11-01T00:00:00Z T2=2026-11-02T00:00:00Z T3=2026-11-03T00:00:00Z
+SHA64=$(printf 'a%.0s' $(seq 1 64))
+sign12() {
+    local verdicts_dir="$1" qid="$2" name="$3" scope="${4:-s}"
+    local record="$verdicts_dir/$qid/$name.md"
+    printf 'mac: %s\n' "$(HOME="$PINHOME" bash -c '. "$1"; go_verdict_mac "$5" "$2" "$3" < "$4"' _ "$GO_GATE_SRC" "$qid" "$name" "$record" "$scope")" >> "$record"
+}
+sha12() {
+    bash -c '. "$1"; _go_sha256 < "$2"' _ "$GO_GATE_SRC" "$1"
+}
+nul12() {
+    { sed '$d' "$1"; printf '\000'; tail -n 1 "$1"; } > "$1.nul" && mv -f "$1.nul" "$1"  # read-sink-ok: a fixture record under this suite's temp root
+}
+nrg12() {
+    HOME="$PINHOME" gg12 go_newest_real_go "$1" "$2" s
+}
+ggh12() {
+    local o r=0 t="$1" s="$2"
+    shift 2
+    o=$(HOOK_T="$t" HOOK_S="$s" HOME="$PINHOME" bash -c '. "$1"; eval "_real_snap() $(declare -f go_verdict_snapshot | sed 1d)"
+        go_verdict_snapshot() { local hr=0; _real_snap "$@" || hr=$?; if [ "$1" = "$HOOK_T" ]; then cp "$HOOK_S" "$HOOK_T"; fi; return "$hr"; }
+        shift; "$@"' _ "$GO_GATE_SRC" "$@") || r=$?
+    printf '%s|%s' "$r" "$o"
 }
 N12="$ROOT/n12g/verdicts"
 rec12t "$N12" J real1 "**GO** for head \`$A12\`." 93 "$T2"; sign12 "$N12" J real1
 rec12t "$N12" J real2 "**GO** for head \`$A12\`." 93 "$T1"; sign12 "$N12" J real2
 rec12t "$N12" J noop "**GO** for head \`$A12\`." 93 "$T3" "delta: no-op"$'\n'"delta-judged: $P12"; sign12 "$N12" J noop
 rec12t "$N12" J other "**GO** for head \`$B12\`." 93 "$T3"; sign12 "$N12" J other
-got=$(gt12 "$N12/J" "$A12")
-[ "$got" = "0|$T2" ] || fail "12g: go_real_go_time is the newest signed real GO at the head, a no-op GO and another head's GO never counting: $got"
-got=$(gt12 "$N12/J" "$S12")
-[ "$got" = "0|" ] || fail "12g: go_real_go_time names nothing for a head with no real GO: $got"
+got=$(nrg12 "$N12/J" "$A12")
+[ "$got" = "0|$T2 $N12/J/real1.md single" ] || fail "12g: go_newest_real_go is the newest signed real GO at the head, a no-op GO and another head's GO never counting: $got"
+got=$(nrg12 "$N12/J" "$S12")
+[ "$got" = "0|" ] || fail "12g: go_newest_real_go names nothing for a head with no real GO: $got"
 rec12t "$N12" J planted "**GO** for head \`$A12\`." 93 "$T3"
-got=$(gt12 "$N12/J" "$A12")
-[ "$got" = "0|$T2" ] || fail "12g 9845-codex-1: an unsigned GO with a later stamp never supplies the cutoff: $got"
+got=$(nrg12 "$N12/J" "$A12")
+[ "$got" = "0|$T2 $N12/J/real1.md single" ] || fail "12g 9845-codex-1: an unsigned GO with a later stamp never speaks: $got"
 rec12t "$N12" J bound "**GO** for head \`$A12\`." 93 "$T3" "bound-from: real1.md"; sign12 "$N12" J bound
-got=$(gt12 "$N12/J" "$A12")
-[ "$got" = "0|$T2" ] || fail "12g 9845-codex-2: a bound record's own time never supplies the cutoff: $got"
+got=$(nrg12 "$N12/J" "$A12")
+[ "$got" = "0|$T2 $N12/J/real1.md single" ] || fail "12g 9845-codex-2: a bound record never speaks: $got"
 rec12t "$N12" K unstamped "**GO** for head \`$A12\`." 93 "x"; sign12 "$N12" K unstamped
-got=$(gt12 "$N12/K" "$A12")
-[ "$got" = "0|" ] || fail "12g: a real GO with no valid written-at stamp gives no cutoff: $got"
-cut12() {  # <label> <NO-GO head> <NO-GO written-at, or - for none> <cutoff> <asked head> <want rc>
+got=$(nrg12 "$N12/K" "$A12")
+[ "$got" = "0|" ] || fail "12g: a real GO with no valid written-at stamp never speaks: $got"
+rec12t "$N12" J tied "**GO** for head \`$A12\`." 93 "$T2"; sign12 "$N12" J tied
+got=$(nrg12 "$N12/J" "$A12")
+case "$got" in "0|$T2 "*" tie") ;; *) fail "12g: two signed real GOs sharing the newest stamp read tie: $got" ;; esac
+got=$(gg12 go_written_at "$N12/J/real1.md")
+got2=$(bash -c '. "$1"; go_written_at /dev/stdin < "$2"' _ "$GO_GATE_SRC" "$N12/J/real1.md")
+[ "$got" = "0|$T2" ] && [ "$got2" = "$T2" ] || fail "12g: go_written_at reads a file and stdin alike: $got / $got2"
+
+H12="$ROOT/h12/verdicts"
+rec12h "$H12" K judge "**NO-GO** for head \`$A12\`." "$T1" "nogo-cause: ci" "class: other"$'\n'"nogo-cause: outside-code"
+got=$(gg12 go_header_lines "$H12/K/judge.md")
+[ "$got" = "0|pr: 93"$'\n'"nogo-cause: ci" ] || fail "12h: go_header_lines prints the paragraph after the verdict line, never the evidence: $got"
+got=$(bash -c '. "$1"; go_record_sha256 < "$2"' _ "$GO_GATE_SRC" "$H12/K/judge.md")
+[ -n "$got" ] && [ "$got" = "$(sha12 "$H12/K/judge.md")" ] || fail "12h: go_record_sha256 is the sha256 of the snapshot's bytes: $got"
+for e in "K|judge|$SHA64" "K-2.x|judge-${A12}|$SHA64"; do
+    rc=0; bash -c '. "$1"; IFS="|" read -r a b c <<< "$2"; go_supersede_entry_ok "$a" "$b" "$c"' _ "$GO_GATE_SRC" "$e" || rc=$?
+    [ "$rc" -eq 0 ] || fail "12h: go_supersede_entry_ok refuses the good entry '$e'"
+done
+UP64=$(printf '%s' "$SHA64" | tr a-f A-F)
+for e in "-K|judge|$SHA64" "K|ju:dge|$SHA64" "K|ju/dge|$SHA64" "K:x|judge|$SHA64" "|judge|$SHA64" "K||$SHA64" "K|judge|$UP64" "K|judge|${SHA64:0:63}" "K|judge|${SHA64}:"; do
+    rc=0; bash -c '. "$1"; IFS="|" read -r a b c <<< "$2"; go_supersede_entry_ok "$a" "$b" "$c"' _ "$GO_GATE_SRC" "$e" || rc=$?
+    [ "$rc" -ne 0 ] || fail "12h: go_supersede_entry_ok accepts the bad entry '$e'"
+done
+NR12="$ROOT/nr12/verdicts"
+rec12 "$NR12" K a "**NO-GO** for head \`$A12\`." 93
+rec12 "$NR12" K b "**NO-GO** for head \`$B12\`." 93
+rec12 "$NR12" K c "**GO** for head \`$A12\`." 93
+rec12 "$NR12" K d "**NO-GO** for head \`$A12\`." 94
+got=$(gg12 go_nogo_records "$NR12/K" 93)
+[ "$got" = "0|$NR12/K/a.md $A12"$'\n'"$NR12/K/b.md $B12" ] || fail "12h: go_nogo_records lists PR 93's NO-GOs with their heads, never a GO or another PR's: $got"
+got=$(gg12 go_nogo_records "$ROOT/nr12-none/K" 93)
+[ "$got" = "0|" ] || fail "12h: go_nogo_records of a missing qid lists nothing: $got"
+rec12 "$NR12" K e "**NO-GO** for head \`$A12\`. see the notes" 93
+got=$(gg12 go_nogo_records "$NR12/K" 93)
+[ "${got%%|*}" = 2 ] || fail "12h: go_nogo_records on a drifted verdict line is rc 2: $got"
+
+CA12="$ROOT/ca12/verdicts"
+nc12() {
+    HOME="$PINHOME" bash -c '. "$1"; go_nogo_cause s K "$2" < "$3"' _ "$GO_GATE_SRC" "$1" "$CA12/K/$1.md"
+}
+for c in ci outside-code defect bogus; do
+    rec12h "$CA12" K "c-$c" "**NO-GO** for head \`$A12\`." "$T1" "nogo-cause: $c" "class: other"; sign12 "$CA12" K "c-$c"
+done
+rec12h "$CA12" K c-none "**NO-GO** for head \`$A12\`." "$T1" "" "class: other"; sign12 "$CA12" K c-none
+rec12h "$CA12" K c-unsigned "**NO-GO** for head \`$A12\`." "$T1" "nogo-cause: ci" "class: other"
+rec12h "$CA12" K c-edited "**NO-GO** for head \`$A12\`." "$T1" "nogo-cause: ci" "class: other"; sign12 "$CA12" K c-edited
+sed 's/^class: other$/class: other, edited/' "$CA12/K/c-edited.md" > "$CA12/K/c-edited.tmp" && mv -f "$CA12/K/c-edited.tmp" "$CA12/K/c-edited.md"
+rec12h "$CA12" K c-evidence "**NO-GO** for head \`$A12\`." "$T1" "" "class: other"$'\n'"nogo-cause: ci"; sign12 "$CA12" K c-evidence
+rec12h "$CA12" K c-nul "**NO-GO** for head \`$A12\`." "$T1" "nogo-cause: ci" "class: other"; sign12 "$CA12" K c-nul; nul12 "$CA12/K/c-nul.md"
+for row in c-ci:ci c-outside-code:outside-code c-defect:defect c-bogus:defect c-none:defect c-unsigned:defect c-edited:defect c-evidence:defect c-nul:defect; do
+    got=$(nc12 "${row%%:*}")
+    [ "$got" = "${row#*:}" ] || fail "12c: go_nogo_cause of ${row%%:*} wants ${row#*:}: '$got'"
+done
+
+SO12="$ROOT/so12/verdicts"
+rec12h "$SO12" K judge "**NO-GO** for head \`$A12\`." "$T1" "nogo-cause: ci" "class: other"; sign12 "$SO12" K judge
+KSHA12=$(sha12 "$SO12/K/judge.md")
+rec12h "$SO12" J judge "**GO** for head \`$A12\`." "$T2" "supersedes: K/judge:$KSHA12" "J reads K"; sign12 "$SO12" J judge
+got=$(HOME="$PINHOME" gg12 go_supersede_of "$SO12/J" "$A12" s)
+[ "$got" = "0|$T2"$'\n'"K judge $KSHA12" ] || fail "12o: go_supersede_of prints the GO's stamp, then each named record: $got"
+rec12h "$SO12" J1 judge "**GO** for head \`$A12\`." "$T2" "" "J1 reads K"; sign12 "$SO12" J1 judge
+got=$(HOME="$PINHOME" gg12 go_supersede_of "$SO12/J1" "$A12" s)
+[ "$got" = "0|" ] || fail "12o: a GO that names nothing supersedes nothing: $got"
+rec12h "$SO12" J2 judge "**GO** for head \`$A12\`." "$T2" "" "supersedes: K/judge:$KSHA12"; sign12 "$SO12" J2 judge
+got=$(HOME="$PINHOME" gg12 go_supersede_of "$SO12/J2" "$A12" s)
+[ "$got" = "0|" ] || fail "12o: a supersedes: line in the evidence is never read: $got"
+rec12h "$SO12" J3 judge "**GO** for head \`$A12\`." "$T2" "supersedes: K/judge:$KSHA12" "J3 reads K"
+got=$(HOME="$PINHOME" gg12 go_supersede_of "$SO12/J3" "$A12" s)
+[ "$got" = "0|" ] || fail "12o: an unsigned GO supersedes nothing: $got"
+rec12h "$SO12" J4 a "**GO** for head \`$A12\`." "$T2" "supersedes: K/judge:$KSHA12" "J4 reads K"; sign12 "$SO12" J4 a
+rec12h "$SO12" J4 b "**GO** for head \`$A12\`." "$T2" "" "J4 again"; sign12 "$SO12" J4 b
+got=$(HOME="$PINHOME" gg12 go_supersede_of "$SO12/J4" "$A12" s)
+[ "$got" = "0|" ] || fail "12o: a tie in the newest stamp supersedes nothing: $got"
+rec12h "$SO12" J5 judge "**GO** for head \`$A12\`." "$T2" "supersedes: K/judge:$KSHA12"$'\n'"supersedes: K/judge:${KSHA12:0:60}" "J5 reads K"; sign12 "$SO12" J5 judge
+got=$(HOME="$PINHOME" gg12 go_supersede_of "$SO12/J5" "$A12" s)
+[ "${got%%|*}" = 2 ] || fail "12o: a malformed signed supersedes: line is rc 2: $got"
+SOR12="$ROOT/so12r/verdicts"
+rec12h "$SOR12" J judge "**GO** for head \`$A12\`." "$T2" "supersedes: K/other:$SHA64" "J reads K"; sign12 "$SOR12" J judge
+cp "$SO12/J/judge.md" "$ROOT/so12-J.orig"
+got=$(ggh12 "$SO12/J/judge.md" "$SOR12/J/judge.md" go_supersede_of "$SO12/J" "$A12" s)
+cp "$ROOT/so12-J.orig" "$SO12/J/judge.md"
+[ "$got" = "0|$T2"$'\n'"K judge $KSHA12" ] || fail "12o M4: go_supersede_of prints the verified snapshot's lines, not a rewritten file's: $got"
+
+ks12() {
+    local d="$ROOT/ks12-$1/verdicts"
+    rec12h "$d" K judge "**NO-GO** for head \`$2\`." "$3" "$4" "class: other"
+    [ "${5:-}" = nosign ] || sign12 "$d" K judge
+    printf '%s' "$d"
+}
+na12() {
+    got=$(HOME="$PINHOME" gg12 go_nogo_after "$2" 93 "$NG" "$A12" "$3" "${5-s}")
+    [ "${got%%|*}" = "$4" ] || fail "12s ($1): go_nogo_after with a set wants rc $4: $got"
+}
+d=$(ks12 skip "$A12" "$T1" "nogo-cause: ci"); s=$(sha12 "$d/K/judge.md")
+na12 skip "$d" "$T2"$'\n'"K judge $s" 0
+[ "$got" = "0|superseded K judge $A12 $T2" ] || fail "12s skip: a skipped record prints its superseded line: $got"
+na12 "name mismatch" "$d" "$T2"$'\n'"K other $s" 1
+na12 "qid mismatch" "$d" "$T2"$'\n'"L judge $s" 1
+na12 "sha mismatch" "$d" "$T2"$'\n'"K judge $SHA64" 1
+na12 "no scope" "$d" "$T2"$'\n'"K judge $s" 1 ""
+na12 "a set naming nothing" "$d" "$T2" 1
+d=$(ks12 outside "$A12" "$T1" "nogo-cause: outside-code"); na12 outside-code "$d" "$T2"$'\n'"K judge $(sha12 "$d/K/judge.md")" 0
+d=$(ks12 defect "$A12" "$T1" "nogo-cause: defect"); na12 defect "$d" "$T2"$'\n'"K judge $(sha12 "$d/K/judge.md")" 1
+d=$(ks12 nocause "$A12" "$T1" ""); na12 "no cause" "$d" "$T2"$'\n'"K judge $(sha12 "$d/K/judge.md")" 1
+d=$(ks12 unsigned "$A12" "$T1" "nogo-cause: ci" nosign); na12 unsigned "$d" "$T2"$'\n'"K judge $(sha12 "$d/K/judge.md")" 1
+d=$(ks12 tie "$A12" "$T2" "nogo-cause: ci"); na12 tie "$d" "$T2"$'\n'"K judge $(sha12 "$d/K/judge.md")" 1
+d=$(ks12 newer "$A12" "$T3" "nogo-cause: ci"); na12 newer "$d" "$T2"$'\n'"K judge $(sha12 "$d/K/judge.md")" 1
+d=$(ks12 unstamped "$A12" - "nogo-cause: ci"); na12 unstamped "$d" "$T2"$'\n'"K judge $(sha12 "$d/K/judge.md")" 1
+d=$(ks12 descendant "$B12" "$T1" "nogo-cause: ci"); na12 "named at a descendant" "$d" "$T2"$'\n'"K judge $(sha12 "$d/K/judge.md")" 1
+d=$(ks12 unreadable "$A12" "$T1" "nogo-cause: ci"); s=$(sha12 "$d/K/judge.md"); nul12 "$d/K/judge.md"
+na12 "unreadable named record" "$d" "$T2"$'\n'"K judge $s" 2
+d=$(ks12 snap "$A12" "$T1" "nogo-cause: ci"); s=$(sha12 "$d/K/judge.md")
+dr=$(ks12 snap-rewrite "$A12" "$T1" "nogo-cause: defect")
+got=$(ggh12 "$d/K/judge.md" "$dr/K/judge.md" go_nogo_after "$d" 93 "$NG" "$A12" "$T2"$'\n'"K judge $s" s)
+[ "$got" = "0|superseded K judge $A12 $T2" ] || fail "12s M4: K rewritten after its snapshot leaves the skip decided by the snapshot: $got"
+
+cut12() {
     local d="$ROOT/c12g-$1/verdicts"
     if [ "$3" = - ]; then rec12 "$d" K judge "**NO-GO** for head \`$2\`." 93
     else rec12t "$d" K judge "**NO-GO** for head \`$2\`." 93 "$3"; fi
-    got=$(gg12 go_nogo_after "$d" 93 "$NG" "$5" "$4")
-    [ "${got%%|*}" = "$6" ] || fail "12g NO-GO ($1): go_nogo_after with cutoff $4 wants rc $6: $got"
+    got=$(HOME="$PINHOME" gg12 go_nogo_after "$d" 93 "$NG" "$5" "$4" s)
+    [ "${got%%|*}" = "$6" ] || fail "12g NO-GO ($1): go_nogo_after with the bare stamp '$4' wants rc $6: $got"
 }
-cut12 older "$A12" "$T1" "$T2" "$A12" 0
+cut12 older "$A12" "$T1" "$T2" "$A12" 1
 cut12 tie "$A12" "$T2" "$T2" "$A12" 1
 cut12 newer "$A12" "$T3" "$T2" "$A12" 1
 cut12 unstamped "$A12" - "$T2" "$A12" 1
 cut12 descendant "$B12" "$T1" "$T2" "$A12" 1
 cut12 nocutoff "$A12" "$T1" "" "$A12" 1
+
+SC12=$(USER_SLUG=u gg12 go_verdict_scope "$NG"); SC12=${SC12#0|}
+carry12() {
+    local v="$1/$SC12/verdicts" ks
+    rec12h "$v" K judge "**NO-GO** for head \`$A12\`." "$T1" "nogo-cause: ci" "class: other"; sign12 "$v" K judge "$SC12"
+    ks=$(sha12 "$v/K/judge.md")
+    rec12h "$v" J judge "**GO** for head \`$A12\`." "$T2" "${2//@KSHA@/$ks}" "J reads K"; sign12 "$v" J judge "$SC12"
+    rec12h "$v" J "delta-noop-$B12" "**GO** for head \`$B12\`." "$T3" "delta: no-op"$'\n'"delta-judged: $A12" "no-op"
+}
+carry12 "$ROOT/cy12" "supersedes: K/judge:@KSHA@"
+got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$ROOT/cy12/$SC12/verdicts" J 93 "$NG" "$B12" "$ROOT/cy12" "$NG")
+[ "$got" = "0|superseded K judge $A12 $T2" ] || fail "12n: go_noop_carry carries past the named NO-GO at the chain root and prints its superseded line: $got"
+carry12 "$ROOT/cy12u" "pr-note: none"
+got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$ROOT/cy12u/$SC12/verdicts" J 93 "$NG" "$B12" "$ROOT/cy12u" "$NG")
+[ "${got%%|*}" = 1 ] || fail "12n: go_noop_carry never carries past an unnamed NO-GO at the chain root: $got"
+carry12 "$ROOT/cy12m" "supersedes: K/judge:@KSHA@"$'\n'"supersedes: K/judge"
+got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$ROOT/cy12m/$SC12/verdicts" J 93 "$NG" "$B12" "$ROOT/cy12m" "$NG")
+[ "${got%%|*}" = 2 ] || fail "12n: a malformed signed supersedes: line on the hop root's GO is rc 2: $got"
 
 # --- 12f. Structure: the carry rule is never re-inlined in go.sh or auto-go.sh
 AUTO_GO_SRC="${AUTO_GO_SRC:-$HERE/../handover/chief-kit/auto-go.sh}"
@@ -950,7 +1124,7 @@ r2=0; wait "$p2" || r2=$?
 n=$(find "$GK2H/.config/himmel" -type f 2>/dev/null | wc -l | tr -d ' ')
 [ "$n" = 1 ] || fail "GK2: want exactly one key file after concurrent calls, found $n"
 gk2key=$(cat "$GK2K" 2>/dev/null)
-rc=0; HOME="$GK2H" HANDOVER_DIR="$GROOT" bash "$GO_SCRIPT" 94 "$SHA" >/dev/null 2>&1 || rc=$?
+rc=0; USER_SLUG=u HOME="$GK2H" HANDOVER_DIR="$GROOT" bash "$GO_SCRIPT" 94 "$SHA" >/dev/null 2>&1 || rc=$?
 want=$(printf 'himmel-go-v2|o/r|94|%s' "$SHA" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$gk2key" 2>/dev/null | awk '{print $NF}')
 [ "$rc" -eq 0 ] && [ -n "$gk2key" ] && [ "$(sed -n 's/^mac=//p' "$GROOT/.locks/go/94.$SHA" 2>/dev/null)" = "$want" ] \
     || fail "GK2c: go.sh (rc=$rc) did not sign with the key go_key_ensure minted"
@@ -958,6 +1132,86 @@ GK3H="$ROOT/gk3"; mkdir -p "$GK3H/.config/himmel"; : > "$GK3H/.config/himmel/go-
 rc=0; err=$(gk "$GK3H" 2>&1 >/dev/null) || rc=$?
 [ "$rc" -eq 1 ] && [ "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" = 1 ] && [ ! -s "$GK3H/.config/himmel/go-hmac.key" ] \
     || fail "GK3: want rc 1, one stderr line and the key untouched (rc=$rc: $err)"
+
+# shellcheck disable=SC2016  # $1 expands in the inner bash
+cw13() { env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_JUDGE_NOVERDICT "$@" bash -c '. "$1"; chief_worker' _ "$GO_GATE_SRC"; }
+rc=0; cw13 HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 || rc=$?
+[ "$rc" -eq 0 ] || fail "13 row 9: chief_worker with HIMMEL_CONSOLE_LEG unset and the marker set wants rc 0, got $rc"
+rc=0; cw13 HIMMEL_CONSOLE_JUDGE=1 || rc=$?
+[ "$rc" -eq 0 ] || fail "13 row 9: chief_worker with HIMMEL_CONSOLE_LEG and the marker unset and HIMMEL_CONSOLE_JUDGE=1 wants rc 0, got $rc"
+rc=0; cw13 || rc=$?
+[ "$rc" -eq 1 ] || fail "13 row 9: chief_worker with all three unset wants rc 1, got $rc"
+rc=0; cw13 HIMMEL_CONSOLE_JUDGE=0 HIMMEL_CONSOLE_JUDGE_NOVERDICT=0 || rc=$?
+[ "$rc" -eq 1 ] || fail "13 row 9: chief_worker with HIMMEL_CONSOLE_JUDGE=0 and the marker 0 wants rc 1, got $rc"
+DQ13="$ROOT/dq13/verdicts"
+rec12 "$DQ13" dsk6139a judge "**GO** for head \`$A12\`." 93; sign12 "$DQ13" dsk6139a judge
+got=$(gg12 go_pr_qids "$DQ13" 93 "$A12")
+[ "$got" = "0|" ] || fail "13 row 11: go_pr_qids lists no dsk qid at the head: $got"
+rec12 "$DQ13" J judge "**GO** for head \`$A12\`." 93; sign12 "$DQ13" J judge
+got=$(gg12 go_pr_qids "$DQ13" 93 "$A12")
+[ "$got" = "0|J" ] || fail "13 row 11: a chief qid beside dsk6139a lists only the chief qid: $got"
+TV13="$ROOT/tv13"; SC13=$(sc_scope "$SCP" "$SCC")
+[ "$SC13" = "envuser/scoperepo" ] || fail "13 row 12 setup: the scope fixture resolves '$SC13'"
+for q13 in dsk6139a J; do
+    rec12 "$TV13/$SC13/verdicts" "$q13" judge "**GO** for head \`$A12\`." 93; sign12 "$TV13/$SC13/verdicts" "$q13" judge "$SC13"
+done
+# shellcheck disable=SC2016  # $1.. expand in the inner bash
+tv13() { ( cd "$SCC" && env -i HOME="$PINHOME" PATH="$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    bash -c '. "$1"; go_trust_verdict "$2" "$3" "$4" "$5" 93' _ "$GO_GATE_SRC" "$TV13" "$1" "$A12" "$SCP" ); }
+rc=0; out=$(tv13 J) || rc=$?
+[ "$rc" -eq 0 ] || fail "13 row 12 control: the signed chief qid's record is accepted (rc $rc: $out)"
+rc=0; out=$(tv13 dsk6139a) || rc=$?
+[ "$rc" -eq 2 ] || fail "13 row 12: go_trust_verdict refuses a signed dsk6139a GO, want rc 2, got $rc"
+case "$out" in *"a dsk qid is the judge desk's and never merge trust"*) ;; *) fail "13 row 12: the refusal names the dsk reason: $out" ;; esac
+
+H14="$ROOT/h14/verdicts"
+hn14() {
+    local o r=0
+    o=$(HOME="$PINHOME" bash -c '. "$1"; . "$2"; shift 2; go_head_nogo "$@"' _ "$GO_GATE_SRC" "$HERE/go-head-nogo.sh" "$H14" 93 "$NG" "$1" s) || r=$?  # read-sink-ok: sources this suite's own go-gate.sh and go-head-nogo.sh
+    printf '%s|%s' "$r" "$o"
+}
+k14() {
+    rec12h "$H14" K "$1" "**NO-GO** for head \`$2\`." "$3" "nogo-cause: ${4:-ci}" "class: other" "${5:-93}"; sign12 "$H14" K "$1"
+}
+j14() {
+    rec12h "$H14" "$1" "$2" "**GO** for head \`$B12\`." "$3" "$4" "$1 read K" "${5:-93}"
+    [ "${6:-}" = nosign ] || sign12 "$H14" "$1" "$2"
+}
+got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14 control: no verdict, no NO-GO: $got"
+k14 judge "$B12" "$T2"; KS14=$(sha12 "$H14/K/judge.md")
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a NO-GO at the head stands: $got"
+case "$got" in *"verdict K holds a NO-GO"*) ;; *) fail "14: the refusal names the NO-GO qid: $got" ;; esac
+j14 J real "$T3" "supersedes: K/judge:$KS14"
+got=$(hn14 "$B12"); [ "$got" = "0|superseded K judge $B12 $T3" ] || fail "14: another qid's signed real GO at the head, newer than the NO-GO and naming it, supersedes it: $got"
+j14 J real "$T3" ""
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a newer signed real GO that names nothing does not supersede the NO-GO: $got"
+j14 J real "$T2" "supersedes: K/judge:$KS14"
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a GO stamped the same second as the NO-GO does not supersede it: $got"
+j14 J real "$T3" "supersedes: K/judge:$KS14" 93 nosign
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: an unsigned newer GO does not supersede the NO-GO: $got"
+j14 J real "$T3" "delta: no-op"$'\n'"delta-judged: $A12"$'\n'"supersedes: K/judge:$KS14"
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a newer no-op GO does not supersede the NO-GO: $got"
+rm -rf "$H14"; k14 judge "$B12" "$T2" defect
+j14 J real "$T3" "supersedes: K/judge:$(sha12 "$H14/K/judge.md")"
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a named defect NO-GO is never superseded: $got"
+rm -rf "$H14"; k14 judge "$B12" "$T2"
+got=$(hn14 "$A12"); [ "${got%%|*}" = 1 ] || fail "14: a NO-GO at a later head stands at the earlier head: $got"
+rm -rf "$H14"; k14 judge "$A12" "$T2"
+got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: a NO-GO at an earlier head is not this rule's (auto-go's standing_nogo reads it): $got"
+rm -rf "$H14"; k14 judge "$B12" "$T2" ci 94
+got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: a NO-GO for another PR does not hold this PR: $got"
+rm -rf "$H14"; k14 judge "$B12" "$T2"; KS14=$(sha12 "$H14/K/judge.md")
+j14 J other "$T3" "supersedes: K/judge:$KS14" 94
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a newer signed GO for another PR at the head does not supersede this PR's NO-GO: $got"
+j14 J mine "$T3" "supersedes: K/judge:$KS14"
+got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: this PR's newer signed GO in the same qid, naming the NO-GO, still supersedes it: $got"
+rm -rf "$H14"; k14 one "$B12" "$T1"; k14 two "$B12" "$T2"
+j14 J real "2026-11-02T12:00:00Z" "supersedes: K/one:$(sha12 "$H14/K/one.md")"
+j14 L real "$T3" "supersedes: K/two:$(sha12 "$H14/K/two.md")"
+got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: two qids' GOs each naming one of K's NO-GOs supersede both: $got"
+rm -rf "$H14/L"; j14 L real "$T3" "supersedes: K/two:$(sha12 "$H14/K/two.md")"
+rm -rf "$H14/J"; j14 J real "2026-11-01T12:00:00Z" "supersedes: K/one:$(sha12 "$H14/K/one.md")"
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: the union is read at the oldest contributing GO stamp, so a record newer than it stands (fails closed): $got"
 
 if [ "$FAIL" -eq 0 ]; then
     echo "PASS: test-go-gate.sh"

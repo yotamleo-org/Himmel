@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # skill-lint.sh — in-tree SKILL.md frontmatter hygiene gate.
 #
-# A v1 regression guard, not a platform: four mechanically-checkable rules
-# over the repo-owned SKILL.md corpus (frontmatter presence, name==dirname,
-# no duplicate name, body size cap). Description-length policy is NOT this script's job —
-# that is the existing `skill-description-cap` pre-commit hook
+# A v1 regression guard, not a platform: mechanically-checkable rules over the
+# repo-owned SKILL.md corpus (frontmatter presence, name==dirname, no
+# duplicate name, body size cap) plus one description check: each description
+# is parsed as YAML and must read whole (a ` #` or a second `: ` in a plain
+# value cuts it or breaks it). Description-LENGTH policy is NOT this script's
+# job — that is the existing `skill-description-cap` pre-commit hook
 # (scripts/lanes/skill-cost.mjs --max-desc 120), which is vendoring-aware;
 # duplicating it here would be a second, weaker length policy.
 #
@@ -13,9 +15,12 @@
 #   .claude/skills/*/SKILL.md
 #   plugins/himmel-gh/skills/*/SKILL.md
 #   plugins/himmel-jira/skills/*/SKILL.md
-# Slash-command bodies are in scope for the SIZE check only:
+# Slash-command bodies get the SIZE check, the description parse check and
+# the [redirect-only] check (they carry no name:/directory contract):
 #   marketplace/plugins/*/commands/*.md
 #   .claude/commands/*.md
+# Reference files (any other .md at any depth under a skill directory of the
+# four skill roots above) get only the [ref-no-contents] check.
 # Deliberately out of scope: .agents/skills/** (generated Codex-compat
 # mirror), the bench-scorecard test fixture, and any externally-sourced
 # marketplace skill not vendored in this repo.
@@ -42,6 +47,37 @@
 #   [name-mismatch]   `name:` does not equal the skill's parent directory name.
 #   [dup-name]        two or more scanned SKILL.md files share the same
 #                     `name:` value (routing collision risk).
+#   [redirect-only]   a command file only points at a skill: its description
+#                     is only `Use <plugin>:<skill>.` (optionally after
+#                     `Wrapper; `), or its body invokes a skill of its own
+#                     name (`Skill { skill: "<plugin>:<name>"` or ``Invoke the
+#                     `<plugin>:<name>` skill``). Delete it: the skill answers
+#                     to its own name. Exit 1.
+#
+#   [desc-truncated]  a plain `description:` reads shorter as YAML than it is
+#                     written (a ` #` starts a YAML comment, so the model sees
+#                     half of it): quote the value. Exit 1.
+#   [desc-yaml-error] the `description:` does not parse as YAML, or parses as
+#                     a non-string or empty value (`true`, `123`, a date):
+#                     quote the value. Exit 1. Both rows come from
+#                     scripts/lint/skill-desc-yaml.py, run once after the
+#                     per-file loop as `"$SKILL_LINT_PYTHON" -I` (default
+#                     python3) over every scanned file, and printed as their
+#                     own `<path>:` block.
+#   [frontmatter-yaml-error]
+#                     a COMMAND file's whole frontmatter does not parse as a
+#                     YAML mapping (an unquoted `argument-hint: [--a] [--b]`
+#                     is the usual break; Claude Code tolerates it, a strict
+#                     reader drops the header): quote the value. Exit 1. Same
+#                     helper and run as the description rows; SKILL.md headers
+#                     are not checked here, and a description that already
+#                     failed is reported once, as [desc-yaml-error].
+#   [desc-yaml-unchecked]
+#                     PyYAML is not importable (helper exit 3): the parse rows
+#                     are skipped, with a stderr note. Exit 2 when CI=true (CI
+#                     fails closed), otherwise the status is unchanged. Any
+#                     other helper failure (a missing interpreter, a traceback)
+#                     prints the helper's stderr and exits 2.
 #
 #   [size-fail]       body is MORE than SKILL_LINT_FAIL_BYTES (default 20000)
 #                     bytes (exactly 20000 passes, 20001 fails; bytes, not
@@ -54,10 +90,18 @@
 #                     unchanged. Both thresholds are env-overridable integers
 #                     (at most 15 digits).
 #
+#   [ref-no-contents] a reference file is over 100 lines and none of its
+#                     first 30 lines is a `Contents` or `Table of contents`
+#                     heading: a model that reads only the top misses the
+#                     rest. Add a `## Contents` list of its sections at the
+#                     top. Advisory: printed, exit code unchanged.
+#
 # Upstream-owned bodies (vendored/forked, so trimming them would only drift
 # from upstream) and bodies owned by another ticket are exempt via
 # SKILL_LINT_SIZE_ALLOWLIST (default scripts/lint/skill-size-allowlist.txt):
 # one `<repo-relative path><TAB><reason>` per line, `#` comments allowed.
+# A vendored reference file listed there is exempt from [ref-no-contents]:
+# it stays as upstream wrote it.
 #
 # Note on [dup-name] scope: duplicates are detected only within the set of
 # files actually scanned this run (the full tree by default, or the staged/
@@ -66,7 +110,8 @@
 # tests self-contained. CI runs this script over the full tree, so a
 # duplicate introduced against an unstaged sibling is still caught there.
 #
-# Exit: 0 = clean, 1 = findings, 2 = usage error.
+# Exit: 0 = clean, 1 = findings, 2 = usage error, or the description parse
+# helper could not check (it failed, or PyYAML is missing under CI=true).
 # bash 3.2-safe (no arrays); POSIX ERE only.
 
 set -uo pipefail
@@ -135,6 +180,37 @@ _fm_description() {
     ' "$1"
 }
 
+_redirect_target() {
+    awk -v name="$2" -v desc="$3" '
+        function chk(line, re, off, tail,   t, p) {
+            while (match(line, re)) {
+                t = substr(line, RSTART + off, RLENGTH - off - tail)
+                p = t; sub(/^[^:]*:/, "", p)
+                if (p == name) { print t; return 1 }
+                line = substr(line, RSTART + RLENGTH)
+            }
+            return 0
+        }
+        BEGIN {
+            if (desc ~ /^(Wrapper; )?[Uu]se [a-z0-9-]+:[a-z0-9-]+\.?$/) {
+                t = desc; sub(/^(Wrapper; )?[Uu]se /, "", t); sub(/\.$/, "", t)
+                print t; exit
+            }
+        }
+        NR == 1 && /^---[[:space:]]*$/ { fm = 1; next }
+        fm && /^---[[:space:]]*$/ { fm = 0; next }
+        fm { next }
+        chk($0, "Skill \\{ skill: \"[a-z0-9-]+:[A-Za-z0-9_-]+\"", 16, 1) { exit }
+        chk($0, "Invoke the `[a-z0-9-]+:[A-Za-z0-9_-]+` skill", 12, 7) { exit }
+    ' "$1"
+}
+
+_has_contents() {
+    awk 'NR > 30 { exit }
+         tolower($0) ~ /^#+[[:space:]]+(table of )?contents[[:space:]]*$/ { found = 1; exit }
+         END { exit !found }' "$1"
+}
+
 # True if $1 opens with a `---` / `---` frontmatter block.
 _has_frontmatter() {
     _first_line="$(head -n1 "$1" 2>/dev/null)"
@@ -152,7 +228,12 @@ CHANGED=""
 # working-tree file. Not TAB-delimited pairs: a path can hold a TAB.
 FILES=""
 STAGE_TMP=""
-_cleanup_stage_tmp() { [ -n "$STAGE_TMP" ] && rm -rf "$STAGE_TMP" 2>/dev/null; :; }
+YAML_ERR=""
+_cleanup_stage_tmp() {
+    [ -n "$STAGE_TMP" ] && rm -rf "$STAGE_TMP" 2>/dev/null
+    [ -n "$YAML_ERR" ] && rm -f "$YAML_ERR" 2>/dev/null
+    :
+}
 trap _cleanup_stage_tmp EXIT
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -171,6 +252,10 @@ done
 
 # In-scope path patterns (ERE, matched against a repo-root-relative path).
 IN_SCOPE_RE='^(marketplace/plugins/[^/]+/skills/[^/]+/SKILL\.md|\.claude/skills/[^/]+/SKILL\.md|plugins/(himmel-gh|himmel-jira)/skills/[^/]+/SKILL\.md|marketplace/plugins/[^/]+/commands/[^/]+\.md|\.claude/commands/[^/]+\.md)$'
+REF_RE='(^|/)(marketplace/plugins/[^/]+/skills|\.claude/skills|plugins/(himmel-gh|himmel-jira)/skills)/[^/]+/(.+/)?[^/]+\.md$'
+_is_ref() {
+    [ "$(basename "$1")" != "SKILL.md" ] && [[ "$1" =~ $REF_RE ]]
+}
 
 WARN_BYTES="${SKILL_LINT_WARN_BYTES:-16000}"
 FAIL_BYTES="${SKILL_LINT_FAIL_BYTES:-20000}"
@@ -201,7 +286,7 @@ if [ -n "$CHANGED" ]; then
     fi
     while IFS= read -r _f; do
         [ -n "$_f" ] || continue
-        [[ "$_f" =~ $IN_SCOPE_RE ]] || continue
+        [[ "$_f" =~ $IN_SCOPE_RE ]] || _is_ref "$_f" || continue
         [ -f "$_root/$_f" ] || continue
         FILES="$FILES$_root/$_f"$'\n'"$_root/$_f"$'\n'
     done <<EOF
@@ -221,7 +306,7 @@ elif [ "$STAGED" -eq 1 ]; then
     }
     while IFS= read -r _f; do
         [ -n "$_f" ] || continue
-        [[ "$_f" =~ $IN_SCOPE_RE ]] || continue
+        [[ "$_f" =~ $IN_SCOPE_RE ]] || _is_ref "$_f" || continue
         _dest="$STAGE_TMP/$_f"
         mkdir -p "$(dirname "$_dest")"
         if ! (cd "$_root" && git show ":$_f") > "$_dest" 2>/dev/null; then
@@ -246,6 +331,20 @@ elif [ "$EXPLICIT" -eq 0 ]; then
             [ -f "$_f" ] && FILES="$FILES$_f"$'\n'"$_f"$'\n'
         done
     done
+    for _d in \
+        "$_root"/marketplace/plugins/*/skills/* \
+        "$_root"/.claude/skills/* \
+        "$_root"/plugins/himmel-gh/skills/* \
+        "$_root"/plugins/himmel-jira/skills/*
+    do
+        [ -d "$_d" ] || continue
+        _refs="$(find "$_d" -type f -name '*.md' ! -name SKILL.md | LC_ALL=C sort)"
+        while IFS= read -r _f; do
+            [ -n "$_f" ] && FILES="$FILES$_f"$'\n'"$_f"$'\n'
+        done <<EOF
+$_refs
+EOF
+    done
 fi
 
 ALLOWLIST="${SKILL_LINT_SIZE_ALLOWLIST:-$_root/scripts/lint/skill-size-allowlist.txt}"
@@ -258,9 +357,13 @@ if [ -f "$ALLOWLIST" ]; then
 fi
 
 CHECKED=0
+REF_CHECKED=0
 MISSING=0
 ISSUE_FILES=0
 NAMES=""   # newline-separated "name<TAB>file" for the dup-name pass
+DESC_DISPLAY=""
+COUNTED=$'\n'
+HELPER_FAIL=0
 
 while IFS= read -r f && IFS= read -r content_src; do
     [ -n "$f" ] || continue
@@ -270,15 +373,25 @@ while IFS= read -r f && IFS= read -r content_src; do
         MISSING=$((MISSING + 1))
         continue
     fi
+    _rel="${f#"$_root"/}"
+    if _is_ref "$_rel"; then
+        REF_CHECKED=$((REF_CHECKED + 1))
+        case "$ALLOWED" in *$'\n'"$_rel"$'\n'*) continue ;; esac
+        _lines="$(awk 'END { print NR }' "$content_src")"
+        if [ "$_lines" -gt 100 ] && ! _has_contents "$content_src"; then
+            printf '%s:\n  [ref-no-contents] %s lines and no contents heading in the first 30 lines — add a ## Contents list of its sections at the top, or allowlist a vendored file in scripts/lint/skill-size-allowlist.txt\n' "$f" "$_lines"
+        fi
+        continue
+    fi
+    set -- "$@" "$content_src"
+    DESC_DISPLAY="$DESC_DISPLAY$f"$'\n'
     CHECKED=$((CHECKED + 1))
     file_issues=0
     file_report=""
 
-    # Command bodies get the size check only: they carry no name:/dir contract.
     _is_command=0
     [ "$(basename "$f")" = "SKILL.md" ] || _is_command=1
 
-    _rel="${f#"$_root"/}"
     _bytes="$(wc -c < "$content_src" | tr -d '[:space:]')"
     _allowed=0
     case "$ALLOWED" in *$'\n'"$_rel"$'\n'*) _allowed=1 ;; esac
@@ -292,7 +405,12 @@ while IFS= read -r f && IFS= read -r content_src; do
     fi
 
     if [ "$_is_command" -eq 1 ]; then
-        :
+        _cname="$(basename "$f" .md)"
+        _redir="$(_redirect_target "$content_src" "$_cname" "$(_fm_description "$content_src")")"
+        if [ -n "$_redir" ]; then
+            file_report="$file_report  [redirect-only] $_cname only points at $_redir — delete it; the target answers to /$_redir"$'\n'
+            file_issues=$((file_issues + 1))
+        fi
     elif ! _has_frontmatter "$content_src"; then
         file_report="$file_report  [no-frontmatter] file does not open with a ---/--- frontmatter block"$'\n'
         file_issues=$((file_issues + 1))
@@ -320,12 +438,51 @@ while IFS= read -r f && IFS= read -r content_src; do
 
     if [ "$file_issues" -gt 0 ]; then
         ISSUE_FILES=$((ISSUE_FILES + 1))
+        COUNTED="$COUNTED$((CHECKED - 1))"$'\n'
         printf '%s:\n' "$f"
         printf '%s' "$file_report"
     fi
 done <<EOF
 $FILES
 EOF
+
+if [ "$CHECKED" -gt 0 ]; then
+    _helper="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/skill-desc-yaml.py"
+    _py="${SKILL_LINT_PYTHON:-python3}"
+    YAML_ERR="$(mktemp "${TMPDIR:-/tmp}/skill-lint-yaml.XXXXXX")" || {
+        printf 'skill-lint: could not create a scratch file\n' >&2; exit 2
+    }
+    _yout="$("$_py" -I "$_helper" "$@" 2>"$YAML_ERR")"; _yrc=$?
+    case "$_yrc" in
+        0)
+            _last=""
+            while IFS=$'\t' read -r _yi _ytag _ymsg; do
+                case "$_yi" in *[!0-9]*|'') continue ;; esac
+                if [ "$_yi" != "$_last" ]; then
+                    _last="$_yi"
+                    _ydisp="$(printf '%s' "$DESC_DISPLAY" | awk -v n="$_yi" 'NR==n+1{print; exit}')"
+                    printf '%s:\n' "$_ydisp"
+                    case "$COUNTED" in
+                        *$'\n'"$_yi"$'\n'*) ;;
+                        *) ISSUE_FILES=$((ISSUE_FILES + 1)); COUNTED="$COUNTED$_yi"$'\n' ;;
+                    esac
+                fi
+                printf '  %s %s\n' "$_ytag" "$_ymsg"
+            done <<EOF
+$_yout
+EOF
+            ;;
+        3)
+            printf 'skill-lint: [desc-yaml-unchecked] PyYAML not importable by %s; description parse rows skipped\n' "$_py" >&2
+            [ "${CI:-}" = "true" ] && HELPER_FAIL=1
+            ;;
+        *)
+            printf 'skill-lint: the description parse helper failed (exit %s):\n' "$_yrc" >&2
+            cat "$YAML_ERR" >&2
+            HELPER_FAIL=1
+            ;;
+    esac
+fi
 
 # [dup-name] pass — over the same scanned set collected above.
 _dup_names="$(printf '%s' "$NAMES" | awk -F'\t' '{print $1}' | sort | uniq -d)"
@@ -341,8 +498,12 @@ $_dup_names
 EOF
 fi
 
-if [ "$EXPLICIT" -eq 1 ] && [ "$CHECKED" -eq 0 ] && [ "$MISSING" -gt 0 ]; then
+if [ "$EXPLICIT" -eq 1 ] && [ $((CHECKED + REF_CHECKED)) -eq 0 ] && [ "$MISSING" -gt 0 ]; then
     printf 'skill-lint: none of the named files exist (%d missing) — checked nothing\n' "$MISSING" >&2
+    exit 2
+fi
+
+if [ "$HELPER_FAIL" -eq 1 ]; then
     exit 2
 fi
 
@@ -350,4 +511,4 @@ if [ "$ISSUE_FILES" -gt 0 ]; then
     printf 'skill-lint: %d issue(s) found — fix before committing\n' "$ISSUE_FILES"
     exit 1
 fi
-printf 'skill-lint: clean (%d file(s) checked)\n' "$CHECKED"
+printf 'skill-lint: clean (%d file(s) checked)\n' $((CHECKED + REF_CHECKED))

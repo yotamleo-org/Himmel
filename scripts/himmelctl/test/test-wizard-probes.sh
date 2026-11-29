@@ -1395,8 +1395,7 @@ echo "ok: settings-hooks (wiring-pretooluse) present/degraded/absent"
 
 # User scope, no user-layer markers, the project layer (the checkout's
 # .claude/settings.json) wires the whole trio -> present (not red), and the detail says
-# wiring the user layer too runs each guard twice (doctor C81). Partial / empty project
-# layers and a partial user layer keep their old verdicts.
+# wiring the user layer too runs each guard twice (doctor C81).
 sh_uhome="$work/sh-uhome"; mkdir -p "$sh_uhome/.claude"
 printf '{}' > "$sh_uhome/.claude/settings.json"
 sh_user_probe() { # <repoRoot dir> <user HOME dir>
@@ -1417,8 +1416,11 @@ outSHb=$(sh_user_probe "$sh_absent" "$sh_uhome")
 echo "$outSHb" | jq -e '.actual == "absent"' >/dev/null \
   || fail "user scope, empty user layer, no project trio must stay absent (got: $outSHb)"
 outSHc=$(sh_user_probe "$sh_present" "$sh_degraded")
-echo "$outSHc" | jq -e '.actual == "degraded"' >/dev/null \
-  || fail "a partial user layer stays degraded even when the project wires the trio (got: $outSHc)"
+echo "$outSHc" | jq -e '.actual == "present" and (.detail | contains("project") and contains("C81"))' >/dev/null \
+  || fail "a partial user layer reads present when the project wires the trio (got: $outSHc)"
+outSHg=$(sh_user_probe "$sh_absent" "$sh_degraded")
+echo "$outSHg" | jq -e '.actual == "degraded"' >/dev/null \
+  || fail "a partial user layer stays degraded when the project does NOT wire the trio (got: $outSHg)"
 sh_corrupt="$work/sh-corrupt"; mkdir -p "$sh_corrupt/.claude"
 printf '{not json' > "$sh_corrupt/.claude/settings.json"
 outSHd=$(sh_user_probe "$sh_present" "$sh_corrupt")
@@ -7062,6 +7064,17 @@ cr_variant "$cr_fix/upstream-watch.txt" healthy > "$cr_cur"
 grep -q '\[exit rc=10\]' "$cr_cur" || fail "cadence-runs-upstream-watch: the fixture must carry the real rc=10 stamp"
 run_cr upstream-watch | jq -e '.actual == "present"' >/dev/null || fail "cadence-runs-upstream-watch: rc=10 is success and must read present"
 echo "ok: cadence-runs-upstream-watch — rc=10 (delta found, handled) reads present"
+
+cr_variant "$cr_fix/qmd.txt" healthy | sed -E 's/\[exit rc=0\]/[exit rc=75]/' > "$cr_cur"
+grep -q '\[exit rc=75\]' "$cr_cur" || fail "cadence-runs-qmd: the busy fixture must carry the rc=75 stamp"
+outCRb=$(run_cr qmd)
+echo "$outCRb" | jq -e '.actual == "present"' >/dev/null \
+  || fail "cadence-runs-qmd: the classified busy exit rc=75 must read present (got: $outCRb)"
+cr_variant "$cr_fix/qmd.txt" healthy | sed -E 's/\[exit rc=0\]/[exit rc=3]/' > "$cr_cur"
+outCRf=$(run_cr qmd)
+echo "$outCRf" | jq -e '.actual == "degraded" and (.detail | contains("rc=3"))' >/dev/null \
+  || fail "cadence-runs-qmd: a failed update rc=3 must still read degraded (got: $outCRf)"
+echo "ok: cadence-runs-qmd — busy rc=75 reads present, failure rc=3 reads degraded"
 
 # the captured graphmap output carries a real failing publish run (rc=3): only that task is named, the healthy ones are not.
 sed -E "s/\(last write: [0-9-]+ [0-9:]+\)/(last write: $cr_fresh)/" "$cr_fix/graphmap.txt" > "$cr_cur"

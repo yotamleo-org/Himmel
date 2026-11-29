@@ -403,8 +403,9 @@ HEADED_ARM_UNAME="${HEADED_ARM_UNAME:-$(uname -s 2>/dev/null)}"
 export HEADED_ARM_UNAME
 
 usage() {
-    echo "usage: headed-arm-worker.sh [--dry-run] [--headless] [--fleet <manifest>] [--ignore-denials] [--no-prior-art-check] [--lane native|claudex|openrouter|deepseek] (--profile <name[,name...]> | --no-profile) [--relay] [--judge] [--consult] [--rm-release <R>] [--chief <name>] [--rewrite-chief] [--context-guard compact|handoff|none] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model]" >&2
+    echo "usage: headed-arm-worker.sh [--dry-run] [--headless] [--code-mode] [--fleet <manifest>] [--ignore-denials] [--no-prior-art-check] [--lane native|claudex|openrouter|deepseek] (--profile <name[,name...]> | --no-profile) [--relay] [--judge] [--consult] [--rm-release <R>] [--chief <name>] [--rewrite-chief] [--context-guard compact|handoff|none] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model]" >&2
     echo "  --rewrite-chief: a brief that names another chief than --chief / HIMMEL_CONSOLE_NAME is refused; with this flag an unrun brief's chief name and RETASK nonce are rewritten in place to the launching chief instead" >&2
+    echo "  --code-mode: opt this one worker into Claude Code's experimental Code Mode (CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 for its claude only); a plain native --profile worker only, and it runs without Remote Control, which Code Mode cannot share a session with" >&2
     echo "  --context-guard: the worker context guard (default none = off, except a Sonnet launch on a profile that sets one: worker-impl hands off, worker-eval compacts); see docs/internals/worker-context-guard.md" >&2
 }
 
@@ -563,6 +564,7 @@ READONLY_ROLE=0   # judge, consult or release manager: no implementation permiss
 NO_PROFILE=0
 IGNORE_DENIALS=0
 NO_PRIOR_ART_CHECK=0
+CODE_MODE=0
 # shellcheck source=scripts/lib/env-alias.sh
 # shellcheck disable=SC1091
 . "$_csg_dir/../../lib/env-alias.sh"
@@ -588,6 +590,7 @@ while :; do
         --no-profile) NO_PROFILE=1; shift ;;
         --no-prior-art-check) NO_PRIOR_ART_CHECK=1; shift ;;
         --headless) HEADLESS=1; shift ;;
+        --code-mode) CODE_MODE=1; shift ;;
         --fleet)
             if [ "$#" -lt 2 ] || [ -z "${2:-}" ]; then usage; exit 2; fi
             FLEET_MANIFEST="$2"; shift 2 ;;
@@ -997,6 +1000,83 @@ if [ -z "$PROFILE" ] && [ "$NO_PROFILE" -eq 0 ]; then
     exit 2
 fi
 
+MAINT_ACTION="" MAINT_GRANTS="" MAINT_DECISION="" MAINT_PROFILE=""
+_maint_dir="$(cd "$(dirname "$0")" && pwd)"
+_maint_list="$_maint_dir/maintainer-actions.tsv"
+# shellcheck source=scripts/lib/chief-context.sh
+# shellcheck disable=SC1091
+. "$_maint_dir/../../lib/chief-context.sh"
+_maint_row() {
+    [ -r "$_maint_list" ] || return 0
+    awk -F'\t' -v c="$1" -v v="$2" '/^#/ || NF < 6 { next } $c == v { print; exit }' "$_maint_list"
+}
+_maint_holds_grants() {
+    local g
+    [ "$1" != "-" ] || return 1
+    for g in $1; do [ "${!g:-}" = "1" ] || return 1; done
+}
+_maint_refuse() { echo "headed-arm-worker: refusing a maintainer launch: $*" >&2; exit 2; }
+_maint_text="" _maint_act=""
+if [ -n "$PROFILE" ] && [ -f "$DOC" ]; then
+    _maint_text="$(head -n 60 "$DOC" | grep -E '^[>* -]*\*\*Maintainer:\*\*' | head -n 1)"  # read-sink-ok: DOC is the handover doc this launcher was asked to arm; swallow-ok: no match is a brief with no Maintainer line
+fi
+if [ -n "$_maint_text" ]; then
+    _maint_re='^[>* -]*\*\*Maintainer:\*\*[[:space:]]+([A-Za-z0-9][A-Za-z0-9-]*)[[:space:]]+—[[:space:]]+(.*[^[:space:]])[[:space:]]*$'
+    if [[ $_maint_text =~ $_maint_re ]]; then _maint_act="${BASH_REMATCH[1]}"; fi
+fi
+_maint_hit="" _maint_p=""
+for _maint_p in ${PROFILE//,/ }; do
+    [ -z "$(_maint_row 6 "$_maint_p")" ] || _maint_hit="$_maint_p"
+done
+if [ -n "$_maint_hit" ] && [ "$PROFILE" != "$_maint_hit" ]; then
+    _maint_refuse "profile \"$_maint_hit\" cannot be composed in a profile list (got: $PROFILE)"
+elif [ -n "$_maint_hit" ]; then
+    _maint_prow="$(_maint_row 6 "$_maint_hit")"
+    _maint_row_act="$(printf '%s' "$_maint_prow" | cut -f1)"
+    _maint_row_grants="$(printf '%s' "$_maint_prow" | cut -f2)"
+    if _maint_holds_grants "$_maint_row_grants"; then
+        echo "headed-arm-worker: profile $_maint_hit replaced by worker-impl: the launching shell already holds the grant of action $_maint_row_act (the bypass-queue route), so the session carries no maintainer marker" >&2
+        PROFILE="worker-impl"
+    else
+        chief_context_is_chief || _maint_refuse "profile $_maint_hit is launched only by the chief (HIMMEL_CONSOLE=1 and no HIMMEL_CONSOLE_LEG in the launching shell)"
+        if [ "$JUDGE" -ne 0 ] || [ "$RELAY" -ne 0 ] || [ "$CONSULT" -ne 0 ] || [ "$RM" -ne 0 ] || [ "$HEADLESS" -ne 0 ] || [ "$LANE" != "native" ]; then
+            _maint_refuse "profile $_maint_hit is a native, headed, plain launch only (not --lane $LANE, --judge, --relay, --consult, a release manager or --headless)"
+        fi
+        [ -n "$_maint_text" ] || _maint_refuse "profile $_maint_hit needs the brief line \`> **Maintainer:** $_maint_row_act — <reason>\` in its first 60 lines"
+        [ -n "$_maint_act" ] || _maint_refuse "the brief's Maintainer line is not \`> **Maintainer:** <action> — <reason>\` with a reason"
+        if [ "$_maint_act" != "$_maint_row_act" ]; then
+            if [ -z "$(_maint_row 1 "$_maint_act")" ]; then
+                _maint_refuse "action \"$_maint_act\" is not on the reviewed list scripts/handover/chief-kit/maintainer-actions.tsv"
+            fi
+            _maint_refuse "the brief's action \"$_maint_act\" does not match profile $_maint_hit, whose action is $_maint_row_act"
+        fi
+        MAINT_ACTION="$_maint_row_act" MAINT_GRANTS="$_maint_row_grants" MAINT_PROFILE="$_maint_hit"
+        MAINT_DECISION="$(printf '%s' "$_maint_prow" | cut -f3)"
+    fi
+elif [ -n "$_maint_text" ]; then
+    _maint_arow="$(_maint_row 1 "$_maint_act")"
+    if [ -n "$_maint_arow" ] && _maint_holds_grants "$(printf '%s' "$_maint_arow" | cut -f2)"; then
+        :
+    elif [ -z "$_maint_act" ]; then
+        _maint_refuse "the brief's Maintainer line is not \`> **Maintainer:** <action> — <reason>\` with a reason"
+    elif [ -z "$_maint_arow" ]; then
+        _maint_refuse "action \"$_maint_act\" is not on the reviewed list scripts/handover/chief-kit/maintainer-actions.tsv"
+    else
+        _maint_refuse "the brief names action $_maint_act, so its profile line must be $(printf '%s' "$_maint_arow" | cut -f6) (got: $PROFILE)"
+    fi
+fi
+unset -v _maint_text _maint_re _maint_hit _maint_p _maint_prow _maint_row_act _maint_row_grants _maint_arow _maint_dir
+
+if [ "$CODE_MODE" -eq 1 ]; then
+    case ",$PROFILE," in *,readiness,*) _cm_readiness=1 ;; *) _cm_readiness=0 ;; esac
+    if [ "$LANE" != "native" ] || [ -z "$PROFILE" ] || [ "$NO_PROFILE" -ne 0 ] || [ "$CONSULT" -ne 0 ] || [ "$JUDGE" -ne 0 ] \
+        || [ "$RELAY" -ne 0 ] || [ "$RM" -ne 0 ] || [ "$HEADLESS" -ne 0 ] || [ "$_cm_readiness" -ne 0 ]; then
+        echo "headed-arm-worker: refusing --code-mode: it is for a plain, headed, native --profile worker only (not --lane $LANE, --no-profile, --consult, --judge, --relay, a release manager, --headless or the readiness role)" >&2
+        exit 2
+    fi
+    unset -v _cm_readiness
+fi
+
 # The readiness role: the profile named exactly `readiness`, a native, headed, non-consult launch of
 # a regular front-matter doc named readiness-<VERSION>.md. Every other shape refuses here, BEFORE anything is minted,
 # written or acquired. Only this block turns READINESS on; the rest of the file keys on it.
@@ -1203,8 +1283,15 @@ if [ "$RELAY" -eq 0 ] && [ "$CONSULT" -eq 0 ] && [ -f "$DOC" ]; then
     lint_judge=""
     [ "$JUDGE" -eq 1 ] && lint_judge="--judge"
     lint_rc=0
-    prior_art_err="$(bash "$(dirname "$0")/brief-lint.sh" ${lint_core_only:+"$lint_core_only"} ${lint_judge:+"$lint_judge"} "$DOC" 2>&1)" || lint_rc=$?
+    lint_grants=()
+    for _lint_g in $MAINT_GRANTS; do [ "$_lint_g" = "-" ] || lint_grants+=("$_lint_g=1"); done
+    prior_art_err="$(env ${lint_grants[@]+"${lint_grants[@]}"} bash "$(dirname "$0")/brief-lint.sh" ${lint_core_only:+"$lint_core_only"} ${lint_judge:+"$lint_judge"} "$DOC" 2>&1)" || lint_rc=$?
     [ "$lint_rc" -eq 0 ] || _launch_refusal_note brief-lint "$prior_art_err"
+    if [ "$lint_rc" -ne 0 ]; then
+        case "$prior_art_err" in
+            *HIMMEL_HOOK_INTEGRITY_BYPASS_OK*) echo "headed-arm-worker: a brief whose Writes name files the pinned guards run launches on profile maintainer-hooks, with the line \`> **Maintainer:** hook-edit — <reason>\` (scripts/handover/chief-kit/maintainer-actions.tsv)" >&2 ;;
+        esac
+    fi
     if [ "$lint_rc" -eq 3 ] || { [ "$lint_rc" -ne 0 ] && [ "$NO_PRIOR_ART_CHECK" -eq 1 ]; }; then
         echo "headed-arm-worker: refusing launch: $prior_art_err" >&2
         exit 2
@@ -1376,17 +1463,17 @@ fi
 # worktree, a ~/.cache path and a doc with no resume_cwd are untouched, and no
 # resolvable root (nothing to guard) launches as before. Runs before --dry-run's
 # exit, like the denial gate above, so a dry-run predicts the refusal.
-_worker_phys_path() { # <path> -> physical path on stdout; a missing tail is kept verbatim
-    local p="$1" tail="" base
+_worker_phys_path() { # <path> [enter] -> physical ancestor plus tail. Enter mode climbs past inaccessible folders.
+    local p="$1" tail="" base q=""
     case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
-    while [ ! -d "$p" ]; do
+    while if [ "${2:-}" = enter ]; then ! q="$(cd -P -- "$p" 2>/dev/null && pwd -P)"; else [ ! -d "$p" ]; fi; do # swallow-ok: a failed probe climbs to the parent
         base="${p##*/}"
         [ -n "$base" ] || { p="${p%/}"; [ -n "$p" ] || break; continue; }
         tail="/$base$tail"
         p="${p%/*}"
         [ -n "$p" ] || p="/"
     done
-    p="$(cd -P "$p" 2>/dev/null && pwd -P)" || return 1
+    if [ "${2:-}" = enter ]; then p="$q"; else p="$(cd -P "$p" 2>/dev/null && pwd -P)" || return 1; fi
     [ "$p" = "/" ] && p=""
     printf '%s%s\n' "$p" "$tail"
 }
@@ -1404,10 +1491,7 @@ if [ -n "$_worker_rcwd" ]; then
     _worker_rcwd_phys="$(_worker_phys_path "$_worker_rcwd")" || _worker_rcwd_failed=1
     _worker_rcwd_shape="$_worker_rcwd_phys"
     if [ "$_worker_rcwd_failed" -eq 1 ]; then
-        case "$_worker_rcwd" in
-            /*) _worker_rcwd_shape="$_worker_rcwd" ;;
-            *) _worker_rcwd_shape="$PWD/$_worker_rcwd" ;;
-        esac
+        _worker_rcwd_shape="$(_worker_phys_path "$_worker_rcwd" enter)"
     fi
     case "$_worker_rcwd_shape" in
         */.cache/himmel/verdicts//scratch|*/.cache/himmel/verdicts/*/*/scratch)
@@ -1433,9 +1517,9 @@ if [ -n "$_worker_rcwd" ] && [ -n "$_worker_vroot" ]; then
         esac
     fi
 fi
-# A worktree-shaped resume_cwd must name a live Git toplevel. The raw .claude
-# spelling supplies its branch hint. Other shapes use the physical path when
-# available, and exempt judge scratch. Both checks run before the dry-run report.
+# Before dry-run, worktree-shaped paths must name a live Git toplevel. The raw .claude
+# spelling supplies its branch hint. Other shapes exempt judge scratch and use the
+# physical path or the deepest enterable ancestor plus the rest as written.
 # shellcheck source=../../lib/git-clean.sh
 . "$HERE/../../lib/git-clean.sh"
 if [ -d "$_worker_rcwd_phys" ]; then
@@ -1746,7 +1830,7 @@ unset -v _worker_env_scrub
 # HIMMEL_READINESS too: it is the readiness guard's role marker (scripts/hooks/guard-readiness-tools.sh), so an ambient or
 # inherited claim must never reach a worker; only the readiness block below sets it, to exactly 1.
 for _worker_env_scrub in \
-    WORKER_SESSION_PROFILE_SETTINGS WORKER_SESSION_PROFILE_PREFACE WORKER_SESSION_PROFILE_MCP_CONFIG WORKER_SESSION_PROFILE_NO_SETTING_SOURCES WORKER_SESSION_ID WORKER_SESSION_REMOTE_CONTROL \
+    WORKER_SESSION_PROFILE_SETTINGS WORKER_SESSION_PROFILE_PREFACE WORKER_SESSION_PROFILE_MCP_CONFIG WORKER_SESSION_PROFILE_NO_SETTING_SOURCES WORKER_SESSION_ID WORKER_SESSION_REMOTE_CONTROL WORKER_SESSION_CODE_MODE \
     WORKER_SESSION_PROFILE_READINESS WORKER_SESSION_RENDER_ARGV HIMMEL_READINESS; do
     unset -v "$_worker_env_scrub"
     worker_env_drop_token "$_worker_env_scrub"
@@ -1804,6 +1888,7 @@ for _worker_env_scrub in $(chief_context_worker_env_unset_names); do
         WORKER_SESSION_API_LANE|WORKER_SESSION_API_ACCOUNT) [ -z "${HIMMEL_CONSOLE_LEG:-}" ] && continue ;;
         # the chief's chosen context mode is launch input, read below.
         HIMMEL_WORKER_SESSION_CONTEXT_MODE) continue ;;
+        HIMMEL_HOOK_INTEGRITY_BYPASS_OK) [ -z "${HIMMEL_MAINTAINER_ACTION:-}" ] && continue ;;
         WORKER_SESSION_PROFILE_SETTINGS|WORKER_SESSION_PROFILE_PREFACE|WORKER_SESSION_PROFILE_MCP_CONFIG) continue ;;
         HEADED_ARM_LAUNCHER_ENV) continue ;;
         # cleared at start-up and rewritten from the HANDOVER_DIR propagation on, so scrubbing it here would drop HANDOVER_DIR's line.
@@ -2543,6 +2628,18 @@ if [ -n "$PROFILE" ]; then
         echo "headed-arm-worker: --profile $PROFILE: resolver produced no settings JSON" >&2
         exit 2
     fi
+    if [ -z "$MAINT_ACTION" ] && printf '%s' "$PROFILE_JSON" | jq -e 'has("env")' >/dev/null 2>&1; then
+        echo "headed-arm-worker: refusing a maintainer launch: profile $PROFILE resolves with an env grant but is no row of scripts/handover/chief-kit/maintainer-actions.tsv" >&2
+        exit 2
+    fi
+    if [ -n "$MAINT_ACTION" ]; then
+        _maint_want="$(jq -cn --arg a "$MAINT_ACTION" --arg g "$MAINT_GRANTS" '{HIMMEL_MAINTAINER_ACTION: $a} + ([$g | split(" ")[] | select(. != "-" and . != "") | {(.): "1"}] | add // {})')" || exit 2
+        if ! printf '%s' "$PROFILE_JSON" | jq -e --argjson w "$_maint_want" '.env == $w' >/dev/null 2>&1; then
+            echo "headed-arm-worker: refusing a maintainer launch: the settings env profile $PROFILE resolves to is not exactly what scripts/handover/chief-kit/maintainer-actions.tsv lists for action $MAINT_ACTION ($_maint_want)" >&2
+            exit 2
+        fi
+        unset -v _maint_want
+    fi
     # The readiness role's settings are the resolver's output untouched (four keys, no hooks, exactly two grants);
     # every generic worker addition below (hooks, extra allow rules, additionalDirectories) is dropped for it.
     READINESS_RESOLVED_JSON="$PROFILE_JSON"
@@ -2865,16 +2962,30 @@ EOF_CS_FILES
     # reasoning as the profile/mcp resolution above: a jq failure here must
     # fail the same way either way.
     if [ "$LANE" = "native" ]; then
-        # %q shell-quotes PROFILE_CONTRACT (log dir + worker name are caller
-        # args): the generated command is re-parsed
+        # %q shell-quotes the restore script and doc paths (caller-derived
+        # paths): the generated command is re-parsed
         # by a DIFFERENT shell when the hook fires, so an unescaped quote or
         # $(...) in the path would break out of it.
-        _worker_contract_cmd="$(printf 'cat %q' "$PROFILE_CONTRACT")"
-        if ! PROFILE_JSON="$(printf '%s' "$PROFILE_JSON" | jq --arg cmd "$_worker_contract_cmd" \
-            '.hooks.SessionStart = ((.hooks.SessionStart // []) + [{matcher:"compact", hooks:[{type:"command", command:$cmd, timeout:10}]}])')"; then
+        if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ]; then
+            _restore_base="$XDG_RUNTIME_DIR" _restore_leaf="himmel-restore"
+        else
+            _restore_base="/tmp" _restore_leaf="himmel-restore-$(id -u)"
+        fi
+        if ! _restore_base="$(cd "$_restore_base" && pwd -P)"; then
+            echo "headed-arm-worker: --profile $PROFILE: cannot resolve the restore base $_restore_base" >&2
+            exit 2
+        fi
+        WORKER_RESTORE_DIR="$_restore_base/$_restore_leaf/$NAME"
+        _restore_doc="$(cd "$(dirname "$DOC")" 2>/dev/null && pwd -P)" || _restore_doc="$(dirname "$DOC")" # swallow-ok: a dry run may name a doc that does not exist
+        _restore_doc="$_restore_doc/$(basename "$DOC")"
+        _worker_contract_cmd="$(printf 'python3 -I %q --doc %q' "$(cd "$HERE/.." && pwd -P)/compact-restore.py" "$_restore_doc")"
+        if ! PROFILE_JSON="$(printf '%s' "$PROFILE_JSON" | jq --arg cmd "$_worker_contract_cmd" --arg rule "Read(/$WORKER_RESTORE_DIR/**)" \
+            '.hooks.SessionStart = ((.hooks.SessionStart // []) + [{matcher:"compact", hooks:[{type:"command", command:$cmd, timeout:60}]}])
+             | .permissions.allow = ((.permissions.allow // []) + [$rule])')"; then
             echo "headed-arm-worker: --profile $PROFILE: cannot add compact-hook to settings JSON" >&2
             exit 2
         fi
+        unset -v _restore_base _restore_leaf _restore_doc
         # Stop hook: an idle lock-holding worker keeps the prompt cache warm or
         # wraps (docs/handover/worker-sections/cache-keepalive.md). A consult is
         # a read-only one-question session with its own lifecycle: no hook.
@@ -2921,7 +3032,11 @@ EOF_CS_FILES
     # value.
     if [ "$LANE" = "native" ] && [ "$CONSULT" -eq 0 ] && [ "$HEADLESS" -eq 0 ] \
         && [ "$JUDGE" -eq 0 ] && [ "$RELAY" -eq 0 ] && [ "$RM" -eq 0 ] && [ "$READINESS" -eq 0 ]; then
-        worker_propagate_env WORKER_SESSION_REMOTE_CONTROL "$NAME"
+        if [ "$CODE_MODE" -eq 1 ]; then
+            worker_propagate_env WORKER_SESSION_CODE_MODE 1
+        else
+            worker_propagate_env WORKER_SESSION_REMOTE_CONTROL "$NAME"
+        fi
     fi
     # A consult's launcher is the entry beside the canonical shim:
     # an absolute `#!/bin/bash -p` that strips the bash startup variables and
@@ -3137,10 +3252,14 @@ EOF_WORKER_DRY_LINES
     if [ -n "$PROFILE" ]; then
         # ` remote-control=<name>` ends this line (not a new line, so the
         # report keeps its line count) only when the shim will pass --remote-control.
-        printf 'headed-arm-worker: profile=%s settings=%s preface=%s contract=%s lean=%s mcp=%s mcp-config=%s autocompact=%s prompt=%s%s\n' \
+        printf 'headed-arm-worker: profile=%s settings=%s preface=%s contract=%s lean=%s mcp=%s mcp-config=%s autocompact=%s prompt=%s%s%s\n' \
             "$PROFILE" "$PROFILE_SETTINGS" "$WORKER_SESSION_PROFILE_PREFACE" "$PROFILE_CONTRACT" "$HIMMEL_LEAN_WORKER_SESSION" \
             "$MCP_NAMES_JSON" "${WORKER_SESSION_PROFILE_MCP_CONFIG:-<none>}" "$RESOLVED_AUTOCOMPACT" "$WORKER_LAUNCH_IDENTITY" \
-            "${WORKER_SESSION_REMOTE_CONTROL:+ remote-control=$WORKER_SESSION_REMOTE_CONTROL}"
+            "${WORKER_SESSION_REMOTE_CONTROL:+ remote-control=$WORKER_SESSION_REMOTE_CONTROL}" \
+            "${WORKER_SESSION_CODE_MODE:+ code-mode=$WORKER_SESSION_CODE_MODE}"
+    fi
+    if [ -n "$MAINT_ACTION" ]; then
+        printf 'headed-arm-worker: maintainer: action=%s profile=%s decision=%s grants=%s\n' "$MAINT_ACTION" "$MAINT_PROFILE" "$MAINT_DECISION" "$MAINT_GRANTS"
     fi
     # Printed ONLY for an Opus/Fable model that cleared the tier gate above;
     # absent for Sonnet/Haiku, matching the argv-report guarantee pattern above.
@@ -3204,6 +3323,29 @@ if [ -n "$PROFILE" ]; then
             exit 2
         fi
         chmod 600 "$PROFILE_CONTRACT" 2>/dev/null || true
+    fi
+    if [ -n "${WORKER_RESTORE_DIR:-}" ] && [ "$READINESS" -eq 0 ] && [ "$LANE_CHANNEL" != "file" ]; then
+        for _restore_d in "${WORKER_RESTORE_DIR%/*}" "$WORKER_RESTORE_DIR"; do
+            mkdir -m 700 "$_restore_d" 2>/dev/null || true # swallow-ok: an existing directory is checked on the next line
+            if [ -L "$_restore_d" ] || [ ! -d "$_restore_d" ] || [ ! -O "$_restore_d" ] \
+                || [ "$(stat -c %a "$_restore_d" 2>/dev/null || stat -f %Lp "$_restore_d" 2>/dev/null)" != "700" ]; then # swallow-ok: GNU then BSD stat; an unread mode is not 700 and refuses
+                echo "headed-arm-worker: --profile $PROFILE: refusing the restore directory $_restore_d: it must be a directory you own with mode 700" >&2
+                exit 2
+            fi
+        done
+        unset -v _restore_d
+        _restore_sha="$( { sha256sum "$PROFILE_CONTRACT" 2>/dev/null || shasum -a 256 "$PROFILE_CONTRACT"; } | awk '{print $1}')" # swallow-ok: sha256sum else shasum; an empty hash refuses next
+        if [ -z "$_restore_sha" ]; then
+            echo "headed-arm-worker: --profile $PROFILE: cannot hash the contract $PROFILE_CONTRACT" >&2
+            exit 2
+        fi
+        worker_env_drop_token HIMMEL_WORKER_CONTRACT
+        worker_propagate_env HIMMEL_WORKER_CONTRACT "$PROFILE_CONTRACT"
+        worker_env_drop_token HIMMEL_WORKER_CONTRACT_SHA256
+        worker_propagate_env HIMMEL_WORKER_CONTRACT_SHA256 "$_restore_sha"
+        worker_env_drop_token HIMMEL_WORKER_RESTORE_DIR
+        worker_propagate_env HIMMEL_WORKER_RESTORE_DIR "$WORKER_RESTORE_DIR"
+        unset -v _restore_sha
     fi
     # A worker on an adopted repo copies the preface's ship steps from a cwd that
     # is not a himmel checkout, where the relative `bash scripts/...` forms do not
@@ -3326,10 +3468,11 @@ if [ -f "$BANK_PREFLIGHT" ]; then
     # then appended to the log as before.
     _pf_err="$(mktemp "${TMPDIR:-/tmp}/headed-arm-worker-pf.XXXXXX" 2>/dev/null)" || _pf_err=""  # swallow-ok: without it the stderr goes to the log and a duplicate reads as the cap, as before
     preflight_token="$(CADENCE_USAGE_WORKER="$NAME" CADENCE_USAGE_LANE="$LANE_BANK_GATE" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_CALLER_PID="$$" FLEET_RESERVE_TTL="$_arm_fleet_ttl" bash "$BANK_PREFLIGHT" 2>>"${_pf_err:-$LOG}")"
-    _pf_dup=0 _pf_why=""
+    _pf_dup=0 _pf_why="" _pf_paused=0
     if [ -n "$_pf_err" ]; then
         cat "$_pf_err" >> "$LOG" 2>/dev/null  # swallow-ok: a log that cannot be appended to is not a reason to stop the launch
         grep -q 'refusing as a duplicate declared launch' "$_pf_err" 2>/dev/null && _pf_dup=1
+        grep -Eq '^fleet-runtime: fleet-paused: fleet-paused( |$)' "$_pf_err" 2>/dev/null && _pf_paused=1
         if ! grep -Eq 'at/over (its own )?cap .*— skipping worker=' "$_pf_err" 2>/dev/null; then
             _pf_why="$(grep -E '^fleet-runtime: fleet-paused:|^bank-preflight: .*(refusing|fleet-paused|could not acquire)' "$_pf_err" | awk '{ printf "%s%s", sep, $0; sep = "; " }')"
         fi
@@ -3349,10 +3492,11 @@ if [ -f "$BANK_PREFLIGHT" ]; then
             # older refused one that left it); the preflight line above says who holds it and when it lapses.
             echo "$(date +%F_%T) headed-arm-worker: refusing to launch $NAME - a fleet reservation for this worker already exists (the fleet has room; the preflight line above names the holder and when it lapses)" >> "$LOG"
         elif [ -n "$_pf_why" ]; then
-            case "${_pf_why//fleet-runtime: fleet-paused: /}" in
-                *fleet-paused*) _launch_refusal_note fleet-paused "$_pf_why" ;;
-                *) _launch_refusal_note fleet-admission "$_pf_why" ;;
-            esac
+            if [ "$_pf_paused" -eq 1 ]; then
+                _launch_refusal_note fleet-paused "$_pf_why"
+            else
+                _launch_refusal_note fleet-admission "$_pf_why"
+            fi
             echo "$(date +%F_%T) headed-arm-worker: refusing to launch $NAME - fleet admission refused, not the fleet cap: $_pf_why" >> "$LOG"
         else
             _launch_refusal_note fleet-cap
@@ -3439,8 +3583,6 @@ if [ -n "$_ll_cache" ]; then
     [ "$RELAY" -eq 1 ] && _ll_role=relay
     [ "$JUDGE" -eq 1 ] && _ll_role=judge
     [ "$CONSULT" -eq 1 ] && _ll_role=consult
-    # a consult line also names the chief that launched it; every other role's line
-    # keeps its exact key set (the cost cohort reader and test 28c pin it).
     _ll_asker=""
     [ "$CONSULT" -eq 1 ] && _ll_asker=" chief=${CHIEF_FLAG:-unknown}"
     # an A/B arm launch also records its arm; every other line keeps its key set.
@@ -3449,12 +3591,32 @@ if [ -n "$_ll_cache" ]; then
     # minted one) beside profile and lane: the opening-size reader joins on it.
     _ll_sid=""
     [ -z "$_worker_sid" ] || _ll_sid=" session_id=$_worker_sid"
+    _ll_where="" _ll_br="" _ll_rp="" _ll_why=""
+    _ll_br_re='^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$'
+    if [ -z "${HEADED_ARM_REPO:-}" ]; then
+        _ll_why="the worker runs in no checkout of its own"
+    else
+        _ll_br=$(git_env_scrub; ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 10} git -C "$HEADED_ARM_REPO" symbolic-ref --quiet --short HEAD 2>/dev/null) || _ll_br="" # swallow-ok: an unread branch is the WARN just below
+        if [ -z "$_ll_br" ]; then
+            _ll_why="no branch checked out in $HEADED_ARM_REPO"
+        elif ! [[ $_ll_br =~ $_ll_br_re ]]; then
+            _ll_why="branch '$_ll_br' is outside [A-Za-z0-9][A-Za-z0-9._/-]{0,199}"
+        else
+            _ll_rp=$( . "$HERE/../../lib/go-gate.sh" 2>/dev/null && go_repo_bucket "$HEADED_ARM_REPO" ) || _ll_rp="" # swallow-ok: no bucket is the WARN just below
+            if [ -n "$_ll_rp" ]; then _ll_where=" branch=$_ll_br repo=$_ll_rp"; else _ll_why="the repo of $HEADED_ARM_REPO has no bucket"; fi
+        fi
+    fi
+    [ -z "$_ll_why" ] || echo "$(date +%F_%T) headed-arm-worker: WARN launch record has no branch ($_ll_why)" >> "$LOG"
     if ! ( umask 077 && mkdir -p "$_ll_cache/launch-logs" && \
-        printf 'headed-arm-worker: profile=%s lane=%s model=%s role=%s session=%s%s launched=%s%s\n' \
-            "${PROFILE:-none}" "$LANE" "${MODEL:-default}" "$_ll_role" "$NAME" "$_ll_sid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_ll_asker" \
+        printf 'headed-arm-worker: profile=%s lane=%s model=%s role=%s session=%s%s%s launched=%s%s\n' \
+            "${PROFILE:-none}" "$LANE" "${MODEL:-default}" "$_ll_role" "$NAME" "$_ll_sid" "$_ll_where" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_ll_asker" \
             >> "$_ll_cache/launch-logs/$NAME.log" ) 2>/dev/null; then
         echo "$(date +%F_%T) headed-arm-worker: WARN launch record NOT written under $_ll_cache/launch-logs (the cost cohort cannot see this launch)" >> "$LOG"
     fi
+fi
+
+if [ -n "$MAINT_ACTION" ]; then
+    echo "$(date +%F_%T) headed-arm-worker: maintainer: action=$MAINT_ACTION profile=$MAINT_PROFILE decision=$MAINT_DECISION grants=$MAINT_GRANTS" >> "$LOG"
 fi
 
 # the pid and session id of a headless worker exist only after

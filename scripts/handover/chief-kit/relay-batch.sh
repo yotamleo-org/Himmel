@@ -15,7 +15,10 @@
 # <worker doc>`), or the span nonce when the record has none (exit 1) or was not
 # consulted (exit 3) and the nonce is usable. Where a token must be quoted and none
 # is usable: `UNRESOLVED <label> (no usable token)`; any other record exit:
-# `UNRESOLVED <label> (token record unreadable)`. Both send nothing.
+# `UNRESOLVED <label> (token record unreadable: rc=<exit> <worker-token's last line>)`, or
+# `rc=- cannot write <file>` when worker-token's stderr cannot be captured, so it never ran.
+# Both send nothing. A worker left to a hand relay (no live session, or not in Live state)
+# has its line end `, quoting `<token>`` when the record (or a usable span) gives one.
 #   claudex workers (--claudex): delivered now through inbox-send.sh --token, the
 #     chief's existing authorised channel (it refuses outside a chief).
 #   native workers, when the chief has a bus identity (HIMMEL_BUS_NAME): the relay IS
@@ -43,8 +46,7 @@
 #   A rotation already pending to this successor is offered again the same way, with or
 #   without the flag, for a worker in Live state or only in the manifest.
 # What it never does: mint a token by hand, adopt one, write a worker's Live state entry,
-# or send LIVE. The successor sends LIVE on this run's RELAYED line; the quote-back tally
-# is informational.
+# or send LIVE.
 # A worker with no manifest row has no doc to resolve: it is listed as
 # `SKIPPED <label> (no manifest row)` for a hand relay. A worker whose session is not
 # exactly one live `claude -n <name>` process (candidates: its full doc stem, then
@@ -111,12 +113,12 @@ wrapped() {
 }
 manifest="${doc%.md}.fleet.json"
 moved="${manifest%.json}.moved.json"
+rb_dir="$(tmpdir)" || { echo "relay-batch: mktemp failed, nothing sent" >&2; exit 1; }
+trap 'rm -rf "$rb_dir"' EXIT
 if [ -f "$moved" ]; then
-    both_dir="$(tmpdir)" || { echo "relay-batch: mktemp failed, cannot read $moved" >&2; exit 1; }
-    trap 'rm -rf "$both_dir"' EXIT
     own="$manifest"; [ -f "$own" ] || own="$moved"
-    if jq --slurpfile m "$moved" "$JQ_W"'(W // []) as $o | .workers = $o + [$m[0].workers[] | select(.doc as $x | any($o[]; .doc == $x) | not)] | del(.legs)' "$own" > "$both_dir/fleet.json"; then
-        manifest="$both_dir/fleet.json"
+    if jq --slurpfile m "$moved" "$JQ_W"'(W // []) as $o | .workers = $o + [$m[0].workers[] | select(.doc as $x | any($o[]; .doc == $x) | not)] | del(.legs)' "$own" > "$rb_dir/fleet.json"; then
+        manifest="$rb_dir/fleet.json"
     else
         echo "relay-batch: cannot merge $moved into $own, nothing sent" >&2; exit 1
     fi
@@ -127,32 +129,46 @@ fresh_wanted() {
     return 1
 }
 wtoken="$HERE/worker-token.sh"
+wt_why=""
+wt_err() {
+    local e
+    e="$(tail -n 1 "$rb_dir/err" 2>/dev/null)" || e=""  # swallow-ok: no stderr falls back to the stdout line
+    [ -n "$e" ] || e="$(printf '%s\n' "$1" | tail -n 1)"
+    printf '%s' "$e"
+}
+wt_ready() { : 2>/dev/null > "$rb_dir/err"; }
 record_token() {
-    local t trc=0
-    t="$(bash "$wtoken" current "$1" 2>/dev/null)" || trc=$?  # swallow-ok: every exit is handled below
+    local t trc=0 e
+    wt_ready || { qtok=""; wt_why="rc=- cannot write $rb_dir/err"; return 1; }
+    t="$(bash "$wtoken" current "$1" 2>"$rb_dir/err")" || trc=$?  # swallow-ok: every exit is handled below
     case "$trc" in
         0) qtok="$t" ;;
         1|3) qtok=""; if gd_token_usable "$2"; then qtok="$2"; fi ;;
-        *) qtok=""; return 1 ;;
+        *) qtok=""; e="$(wt_err "$t")"; wt_why="rc=$trc${e:+ $e}"; return 1 ;;
     esac
 }
 record_pending() {
-    local out trc=0
-    out="$(bash "$wtoken" gen "$1" 2>/dev/null)" || trc=$?  # swallow-ok: every exit is handled below
+    local out trc=0 e
+    wt_ready || { wt_why="rc=- cannot write $rb_dir/err"; return 2; }
+    out="$(bash "$wtoken" gen "$1" 2>"$rb_dir/err")" || trc=$?  # swallow-ok: every exit is handled below
     case "$trc" in
         0) case "$out" in *" pending="[0-9]*":$successor state=ok") return 0 ;; esac; return 1 ;;
         1|3) return 1 ;;
-        *) return 2 ;;
+        *) e="$(wt_err "$out")"; wt_why="rc=$trc${e:+ $e}"; return 2 ;;
     esac
+}
+hand_quote() {
+    # shellcheck disable=SC2016  # the backticks are literal token delimiters
+    if record_token "$1" "$2" && [ -n "$qtok" ]; then printf ', quoting `%s`' "$qtok"; fi
 }
 offer_fresh() {
     local out trc=0
     ftok=""
-    out="$(bash "$wtoken" rotate "$2" --to "$successor" 2>&1)" || trc=$?
-    out="$(printf '%s\n' "$out" | tail -n 1)"
-    if [ "$trc" -eq 0 ]; then ftok="$out"; else echo "FRESH-REFUSED $1 (${out#worker-token: })"; fi
+    wt_ready || { echo "FRESH-REFUSED $1 (cannot write $rb_dir/err)"; return 0; }
+    out="$(bash "$wtoken" rotate "$2" --to "$successor" 2>"$rb_dir/err")" || trc=$?
+    if [ "$trc" -eq 0 ]; then ftok="$out"; else out="$(wt_err "$out")"; echo "FRESH-REFUSED $1 (${out#worker-token: })"; fi
 }
-unreadable() { echo "UNRESOLVED $1 (token record unreadable) — relay by hand"; }
+unreadable() { echo "UNRESOLVED $1 (token record unreadable: $wt_why) — relay by hand"; }
 no_token() { echo "UNRESOLVED $1 (no usable token) — relay by hand"; }
 quoted_send() {
     if [ "$2" = claudex ]; then
@@ -175,7 +191,7 @@ relay_text() {
     [ -z "${2:-}" ] || tok="$tok Your fresh token \`$2\`: adopt it as your token."
     printf 'SUCCESSION relay from %s: your chief is now %s.%s This is an S1 relay: accept it and keep working your sealed scope. Write your quote-back in your very next tool batch, with no ListAgents, also while wrapping. Your quote-back (no reply needed) is a Results bullet containing exactly the following, with nothing after it on that line: SUCCESSION accepted: %s replaces %s\n' "$sender" "$successor" "$tok" "$successor" "$sender"
 }
-not_in_live() { echo "NOT-IN-LIVE-STATE $1 ($2) — in the fleet manifest, not in ## Live state workers:; relay by hand if it is live"; }
+not_in_live() { echo "NOT-IN-LIVE-STATE $1 ($2) — in the fleet manifest, not in ## Live state workers:; relay by hand if it is live$(hand_quote "$2" -)"; }
 notice_text() { printf 'SUCCESSION bus record from %s: your chief is now %s (no token here; the S1 relay quoting your token is the instruction).%s\n' "$sender" "$successor" "${1:-}"; }
 notice_dir=""; notice_t0=0
 # send_notice <label> <session>: a claudex worker's bus record, sent as soon as its inbox
@@ -339,7 +355,7 @@ EOR
         resolve_session "$ldoc"
     fi
     if [ "$hits" -ne 1 ]; then
-        echo "UNRESOLVED $label (candidates: ${cands#,}; $hits live match(es), nothing sent) — relay by hand"
+        echo "UNRESOLVED $label (candidates: ${cands#,}; $hits live match(es), nothing sent) — relay by hand$(hand_quote "$ldoc" "$nonce")"
         continue
     fi
     wanted=0; if fresh_wanted "$label"; then wanted=1; fi

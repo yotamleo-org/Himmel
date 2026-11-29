@@ -70,9 +70,10 @@ echo "==== FIXTURE CONTROL (the seeded files ARE what a wet uninstall removes) =
 # also the alarm for the manifest gaining an override env var for these rows.
 ctl="$td/ctlhome"
 seed_home "$ctl"
-ctl_out=$( cd "$td/cwd" && env -u CLAUDE_CONFIG_DIR HOME="$ctl" HIMMEL_UNINSTALL_REAL_HOME=1 \
-  HIMMEL_USER_SETTINGS="$ctl/.claude/settings.json" TELEGRAM_CHANNEL_DIR="$td/none" BRIDGE_ROOT="$td/noneb" \
-  HIMMELCTL_CACHE_DIR="$td/nonec" \
+mkdir -p "$ctl/cwd"
+ctl_out=$( cd "$ctl/cwd" && env -u CLAUDE_CONFIG_DIR HOME="$ctl" HIMMEL_UNINSTALL_REAL_HOME=1 \
+  HIMMEL_USER_SETTINGS="$ctl/.claude/settings.json" TELEGRAM_CHANNEL_DIR="$ctl/.claude/channels/telegram" BRIDGE_ROOT="$ctl/.claude/handover/bridge" \
+  HIMMELCTL_CACHE_DIR="$ctl/.claude/himmel" \
   bash "$repo_root/scripts/uninstall.sh" --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1 ) || true
 printf '%s\n' "$ctl_out" | grep -q '\[6/8\] Unwiring' && check "control: [6/8] ran against the fixture" yes yes || check "control: [6/8] ran against the fixture" no yes
 # S6: hud config is one of the six ledger-decided rows. This

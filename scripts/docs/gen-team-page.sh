@@ -54,6 +54,12 @@ NOT_ROLES = {
         "a chief helper agent: it reviews one docs page for the chief; it holds no seat in a shift",
     ".claude/agents/edit-runner.md":
         "a chief helper agent: it applies an edit list for the chief; it holds no seat in a shift",
+    ".claude/agents/closure-writer.md":
+        "a chief helper agent: it applies one closure round's findings to a spec or plan in place; it holds no seat in a shift",
+    ".claude/agents/closure-critic.md":
+        "a chief helper agent: it red-teams one spec or plan for a closure round; it holds no seat in a shift",
+    ".claude/agents/haiku-worker.md":
+        "a tool agent: any session dispatches it for Haiku leaf work that cannot spawn; it holds no seat in a shift",
     "docs/handover/consult-preface.md":
         "a one-question helper the chief starts when a worker needs a skill its profile lacks; "
         "it answers that worker's question and stops, so it is part of the worker's ask, not a seat",
@@ -118,7 +124,7 @@ ROLES = [
         "title": "The release manager",
         "claims": ["docs/handover/rm-preface.md"],
         "job": s("docs/handover/rm-preface.md", "Your job: you rule every placement"),
-        "tier": r("scripts/jira/src/commands/release.ts", r"'--model', '([a-z0-9-]+)'"),
+        "tier": s("docs/handover/chief-sections/release-manager.md", "The release manager makes no model call"),
         "may": [s("docs/handover/chief-sections/release-manager.md", "STATUS, BURN-DOWN and READY")],
         "never": [s("docs/handover/rm-preface.md", "You do not implement, open or push a PR")],
         "runs": [s("docs/handover/chief-sections/release-manager.md", "No release-manager session waits between batches")],

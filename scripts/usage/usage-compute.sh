@@ -188,7 +188,7 @@ def addz($a; $b): reduce (zero | keys[]) as $f ($a; .[$f] += ($b[$f] // 0));
             else (.turns += $r.n | .input += $r.i | .cache_read += $r.cr | .cache_create += $r.cc | .output += $r.o) end))
   | to_entries
   | map(. as $e | $e.key as $name
-        | (if ($name | test("console|chief"; "i")) then "console" elif ($name | test("judge"; "i")) then "judge" else "leg" end) as $kind
+        | (if ($name | test("-N[0-9]+[a-z]?-") | not) and (($name | test("console"; "i")) or ($name | test("-chief$"))) then "console" elif ($name | test("judge"; "i")) then "judge" else "leg" end) as $kind
         | (keyof($name)) as $k
         | ({name: $name, kind: $kind, ticket: (if $k != null then $k elif $kind == "console" then "_chief" else "_unattributed" end)} + $e.value))
 ) as $sessions
@@ -325,7 +325,7 @@ def zero: { calls: 0, i: 0, o: 0, cr: 0, c5: 0, c1: 0, nano: 0, unp: 0, models: 
         | ( $t.models | keys ) as $ms
         | { kind: "phase-cost", day: $h.day, session: $h.session, parent: $h.parent,
             lane: (if ($ms | all(startswith("claude-"))) then "claude" elif ($ms | all(startswith("gpt-"))) then "codex" else "other" end),
-            class: $h.class, model: ($ms | join(",")), phase: $h.phase, phase_rule: "v1", role_rule: "legacy-v1", usage_rule: "final-v2",
+            class: $h.class, model: ($ms | join(",")), phase: $h.phase, phase_rule: "v1", role_rule: "launch-shape-v2", usage_rule: "final-v2",
             calls: $t.calls, in: $t.i, out: $t.o, cache_read: $t.cr, cc_5m: $t.c5, cc_1h: $t.c1,
             usd: (if $t.unp == $t.calls then null else ($t.nano / 1000000000) end),
             mark: (if $t.unp > 0 then "unpriced" elif $h.whole then "counted" else "derived" end) } ) ) as $rows
@@ -415,6 +415,118 @@ def ukey: if test("^[A-Za-z0-9.-][A-Za-z0-9._-]{0,99}$") then . else null end;
 | ( if ($wins | length) == 0 and ($gone | length) > 0 then [ { day: "removed", units: [] } ] else $wins end )
 | to_entries[] | .value + { gone: (if .key == 0 then $gone else [] end) }' "$WORK/inv.txt" > "$WORK/windows.jsonl" \
   || die "cannot plan the windows"
+
+RLEDGER="${HIMMEL_ROUTE_LEDGER:-$STORE/route-ledger.jsonl}"
+RLAUNCH="${HIMMELCTL_CACHE_DIR:-${HOME}/.claude/himmel}/launch-logs"
+RAGENTS="${HIMMEL_AGENTS_DIR:-$HERE/../../.claude/agents}"
+echo '{"by_tool":{},"by_route":{}}' > "$WORK/rj-ledger.json"
+if [ -f "$RLEDGER" ]; then
+  # shellcheck disable=SC2016  # jq's own $vars
+  jq -Rn '[inputs | fromjson? | select(type == "object" and .event == "ask" and (.route_id | type) == "string")] as $a
+    | { by_tool: ($a | map(select((.tool_use_id // "") != "") | { key: .tool_use_id, value: { route_id, rule, model, effort } }) | from_entries),
+        by_route: ($a | map({ key: .route_id, value: { rule, model, effort } }) | from_entries) }' "$RLEDGER" > "$WORK/rj-ledger.json" \
+    || die "cannot read the route ledger $RLEDGER"
+fi
+{ cat "$RLAUNCH"/*.log 2>/dev/null || true; } | jq -Rn '[inputs | select(test("session_id=[0-9a-f-]{36}"))
+  | { sid: capture("session_id=(?<s>[0-9a-f-]{36})").s, route_id: (capture("route_id=(?<r>[0-9a-f]{12}|none)").r // "none"),
+      asked_effort: (capture("asked_effort=(?<e>[a-z]+)").e // null), model: (capture(" model=(?<m>[^ ]+)").m // null) }]
+  | reduce .[] as $r ({}; .[$r.sid] = $r)' > "$WORK/rj-launch.json" || die "cannot read the launch records in $RLAUNCH"
+: > "$WORK/pins.tsv"
+for p in "$RAGENTS"/*.md; do
+  [ -f "$p" ] || continue
+  pm=""; pe=""; pin=0
+  while IFS= read -r pl || [ -n "$pl" ]; do
+    if [ "$pl" = "---" ]; then pin=$((pin + 1)); [ "$pin" -lt 2 ] || break; continue; fi
+    [ "$pin" = 1 ] || continue
+    case "$pl" in model:*) pm="${pl#model:}" ;; effort:*) pe="${pl#effort:}" ;; esac
+  done < "$p"
+  printf '%s\t%s\t%s\n' "$(basename "$p" .md)" "$(printf '%s' "$pm" | tr -d ' \r')" "$(printf '%s' "$pe" | tr -d ' \r')" >> "$WORK/pins.tsv"
+done
+jq -Rn '[inputs | split("\t") | { key: .[0], value: { m: (if .[1] == "" then null else .[1] end), e: (if .[2] == "" then null else .[2] end) } }] | from_entries' \
+  "$WORK/pins.tsv" > "$WORK/rj-pins.json" || die "cannot read the agent definitions in $RAGENTS"
+if [ "$PRINT" != 1 ] && [ -f "$FILE" ]; then
+  # shellcheck disable=SC2016  # jq's own $vars
+  jq -n 'reduce (inputs | select(.kind == "route-call")) as $r ({}; .[$r.session + "|" + $r.tool_use_id] = ($r | tojson))' "$FILE" > "$WORK/rlast.json" \
+    || die "cannot read the stored route-call rows in $FILE"
+else echo '{}' > "$WORK/rlast.json"; fi
+
+last_eff() {
+  local out
+  out="$({ grep -a '"type":"assistant"' "$1" || true; } | tail -n 40 \
+    | jq -Rc 'fromjson? | select((.message | type) == "object" and .message.model != null and .message.model != "<synthetic>") | { m: .message.model, e: (.effort // .perTurnEffort // null), ts: (.timestamp // "") }' \
+    | tail -n 1)"
+  [ -n "$out" ] || out=null
+  printf '%s' "$out"
+}
+
+# shellcheck disable=SC2016  # jq's own $vars
+ROUTE_ROWS_JQ='
+def lc: ascii_downcase;
+def drift($am; $ae; $em; $ee):
+  if $em == "unknown" or ($ae != null and $ee == "unknown") then "unknown"
+  elif $am == null and $ae == null then "unasked"
+  else (($am != null) and (($em | lc | contains($am | lc)) | not)) as $md
+    | (($ae != null) and ($ee != $ae)) as $ed
+    | if $md and $ed then "both" elif $md then "model" elif $ed then "effort" else "none" end end;
+def mk($day; $tu; $call; $at; $src; $rid; $rule; $am; $ae; $eff):
+  ($eff.m // "unknown") as $em | ($eff.e // "unknown") as $ee
+  | { kind: "route-call", day: $day, session: $session, tool_use_id: $tu, call: $call }
+    + (if $at then { agent_type: $at } else {} end)
+    + { ask_source: $src, route_id: $rid }
+    + (if $rule then { rule: $rule } else {} end)
+    + (if $am then { asked_model: $am } else {} end) + (if $ae then { asked_effort: $ae } else {} end)
+    + { effective_model: $em, effective_effort: $ee, drift: drift($am; $ae; $em; $ee) };
+( $launch[$session] ) as $l
+| ( if $l == null or $l.model == null or $l.model == "default" then null else $l.model end ) as $lm
+| ( if $l != null and $l.route_id != "none" then $led.by_route[$l.route_id] else null end ) as $lr
+| ( if $lr != null then mk(($top.ts // "")[0:10]; ""; "session"; null; "ledger"; $l.route_id; $lr.rule; $lr.model; $lr.effort; $top)
+    else mk(($top.ts // "")[0:10]; ""; "session"; null; (if $l then "launch" else "none" end); ($l.route_id // "none"); null; $lm; ($l.asked_effort // null); $top) end ),
+  ( $calls[] as $c
+    | ( $led.by_tool[$c.id // ""] ) as $r
+    | ( $pins[($c.st // $c.meta_type // "")] ) as $pin
+    | ( $c.st // (if $c.meta_type == "" then null else $c.meta_type end) ) as $at
+    | if $r != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "ledger"; $r.route_id; $r.rule; $r.model; $r.effort; $c.eff)
+      elif $c.model != null or $c.effort != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "call"; "none"; null; $c.model; $c.effort; $c.eff)
+      elif $pin != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "pin"; "none"; null; $pin.m; $pin.e; $c.eff)
+      else mk($c.ts[0:10]; $c.id; "helper"; $at; "none"; "none"; null; null; null; $c.eff) end )'
+
+route_unit() {
+  local u="$1" top base c id agent meta eff atype
+  top="$(jq -r --arg u "$u" '.[] | select(.unit == $u) | .files[] | select(.sub | not) | .rel' "$WORK/wunits.json" | head -n 1)"
+  [ -n "$top" ] && [ -f "$PROJECTS/$top" ] || return 0
+  base="$PROJECTS/${top%.jsonl}/subagents"
+  # shellcheck disable=SC2016  # jq's own $vars
+  { grep -a -E '"name":"(Agent|Task)"|"agentId"' "$PROJECTS/$top" || true; } | jq -Rn '[inputs | fromjson?] as $es
+    | ( [ $es[] | select(.type == "assistant") | . as $e | (.message.content | arrays)[] | select(type == "object" and .type == "tool_use" and (.name == "Agent" or .name == "Task"))
+          | { id: .id, st: (.input.subagent_type // null), model: (.input.model // null), effort: (.input.effort // null), ts: ($e.timestamp // "") } ] ) as $uses
+    | ( [ $es[] | . as $e | (.toolUseResult | objects | .agentId) as $a | select($a != null) | (.message.content | arrays)[] | select(type == "object" and .type == "tool_result")
+          | { key: .tool_use_id, value: $a } ] | from_entries ) as $res
+    | [ $uses[] | . + { agent: ($res[.id] // null) } ]' > "$WORK/rcalls.json" || die "cannot read the helper calls in $top"
+  : > "$WORK/rcalls2.jsonl"
+  while IFS= read -r c; do
+    id="$(jq -r .id <<<"$c")"; agent="$(jq -r '.agent // ""' <<<"$c")"; eff=null; atype=""
+    meta="$base/agent-$agent.meta.json"
+    if [[ "$agent" =~ ^[A-Za-z0-9_-]+$ ]] && [ -f "$meta" ] && [ -f "$base/agent-$agent.jsonl" ] \
+      && [ "$(jq -r '.toolUseId // ""' "$meta" 2>/dev/null || true)" = "$id" ]; then
+      eff="$(last_eff "$base/agent-$agent.jsonl")"
+      atype="$(jq -r '.agentType // ""' "$meta" 2>/dev/null || true)"
+    fi
+    jq -c --argjson e "$eff" --arg t "$atype" '. + { eff: $e, meta_type: $t }' <<<"$c" >> "$WORK/rcalls2.jsonl"
+  done < <(jq -c '.[]' "$WORK/rcalls.json")
+  jq -nc --arg session "$u" --argjson top "$(last_eff "$PROJECTS/$top")" --slurpfile calls "$WORK/rcalls2.jsonl" \
+    --slurpfile led "$WORK/rj-ledger.json" --slurpfile launch "$WORK/rj-launch.json" --slurpfile pinsf "$WORK/rj-pins.json" \
+    '$led[0] as $led | $launch[0] as $launch | $pinsf[0] as $pins | $calls as $calls | '"$ROUTE_ROWS_JQ" >> "$WORK/rrows-raw.jsonl" \
+    || die "cannot build the route-call rows of $u"
+}
+
+route_window() {
+  local u
+  : > "$WORK/rrows-raw.jsonl"
+  while IFS= read -r u; do route_unit "$u"; done < <(jq -r '.[].unit' "$WORK/wunits.json")
+  # shellcheck disable=SC2016  # jq's own $vars
+  jq -c --slurpfile last "$WORK/rlast.json" 'select($last[0][.session + "|" + .tool_use_id] != tojson)' "$WORK/rrows-raw.jsonl" > "$WORK/rrows.jsonl" \
+    || die "cannot compare the route-call rows"
+}
 
 added=0; kept=0; phase_added=0
 : > "$WORK/print.jsonl"
@@ -562,7 +674,8 @@ build_window() {
       added=$((added + j)); kept=$((kept + $(wc -l < "$WORK/records.jsonl" | tr -d ' ') - j))
     fi
   fi
-  cat "$WORK/tappend.jsonl" "$WORK/wrows.jsonl" > "$WORK/append.jsonl"
+  route_window
+  cat "$WORK/tappend.jsonl" "$WORK/wrows.jsonl" "$WORK/rrows.jsonl" > "$WORK/append.jsonl"
   commit
   cp "$WORK/ck-new.json" "$WORK/ck-in.json"
   nrows="$(wc -l < "$WORK/wrows.jsonl" | tr -d ' ')"; phase_added=$((phase_added + nrows))
