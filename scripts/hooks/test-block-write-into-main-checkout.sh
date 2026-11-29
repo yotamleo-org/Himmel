@@ -1595,12 +1595,16 @@ _r4359 "echo \$HOME=1 > ~/x (no assignment) allows" allow "echo \$HOME=1 > ~/x"
 _r4359 "no assignment: ls > ~/x allows" allow "ls > ~/x"
 
 _j11798() { jq -cn --arg c "$1" --arg d "$2" '{tool_name:"Bash",tool_input:{command:$c,cwd:$d}}'; }
-check_both "11798 r2 bash -c 'TIMEFORMAT=%R; for ...; do time sleep 0; done' from primary allows" allow \
-    "$(_j11798 'bash -c '\''TIMEFORMAT=%R; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
-check_both "11798 r3 bash -c 'source <primary>/git-x.sh && fn' from primary allows" allow \
+check_both "11798 r2 bash -c 'TIMEFORMAT=%R time sleep 0' from primary allows (one clause, only safe bytes)" allow \
+    "$(_j11798 "bash -c 'TIMEFORMAT=%R time sleep 0'" "$FIX/primary")"
+check_both "11798 r3 bash -c 'source <primary>/git-x.sh' from primary allows (one clause, only safe bytes)" allow \
+    "$(_j11798 "bash -c 'source $FIX/primary/scripts/lib/git-x.sh'" "$FIX/primary")"
+check_both "11798 r3 bash -c '. <primary>/git-x.sh' from primary allows (one clause, only safe bytes)" allow \
+    "$(_j11798 "bash -c '. $FIX/primary/scripts/lib/git-x.sh'" "$FIX/primary")"
+check_both "11798 ctl bash -c 'source <primary>/git-x.sh && fn' keeps the base every-token check (a separator in the body)" block \
     "$(_j11798 "bash -c 'source $FIX/primary/scripts/lib/git-x.sh && fn_x'" "$FIX/primary")"
-check_both "11798 r3 bash -c '. <primary>/git-x.sh && fn' from primary allows" allow \
-    "$(_j11798 "bash -c '. $FIX/primary/scripts/lib/git-x.sh && fn_x'" "$FIX/primary")"
+check_both "11798 ctl bash -c 'TIMEFORMAT=%R; for ...; do time sleep 0; done' keeps the base every-token check (a separator in the body)" block \
+    "$(_j11798 'bash -c '\''TIMEFORMAT=%R; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
 mkdir -p "$FIX/scratch11798"
 _sed11798="sed -i 's/a/b/' f1.sh"  # gnu-ok: command text under test, never run
 check_both "11798 r8 cd scratch; in-place sed; grep (session cwd primary) allows" allow \
@@ -1619,14 +1623,18 @@ check_both "11798 ctl bash -c 'time cp a primary/b' denies" block \
     "$(_j11798 "bash -c 'time cp a $FIX/primary/b'" "$FIX/wt")"
 check_both "11798 r2 bash -c 'FOO+=x test -e <primary>/git-b' from primary allows (a += prefix is an assignment)" allow \
     "$(_j11798 "bash -c 'FOO+=x test -e $FIX/primary/git-b'" "$FIX/primary")"
-check_both "11798 r2 bash -c 'TIMEFORMAT+=%R; for ...; do time sleep 0; done' from primary allows (a += prefix, no quote in the body)" allow \
-    "$(_j11798 'bash -c '\''TIMEFORMAT+=%R; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
+check_both "11798 r2 bash -c 'TIMEFORMAT+=%R time sleep 0' from primary allows (a += prefix, one clause, only safe bytes)" allow \
+    "$(_j11798 "bash -c 'TIMEFORMAT+=%R time sleep 0'" "$FIX/primary")"
 check_both "11798 ctl bash -c 'TIMEFORMAT=\"%R wall\"; ...' keeps the base every-token check (a quote in the body skips no token)" block \
     "$(_j11798 'bash -c '\''TIMEFORMAT="%R wall"; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
 check_both "11798 ctl bash -c 'T=\"x tee primary/git-f\"; T=x tee primary/git-f' (an equal quoted value elsewhere must not hide the write) denies" block \
     "$(_j11798 "bash -c 'T=\"x tee $FIX/primary/git-f\"; T=x tee $FIX/primary/git-f'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'touch \";T=\"a primary/f\"\"' (quotes split the body differently than the clauses) denies" block \
     "$(_j11798 "bash -c 'touch \";T=\"a $FIX/primary/f\"\"'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'touch \\;x' from primary (a backslash joins the separator to the word) denies" block \
+    "$(_j11798 "bash -c 'touch \\;x'" "$FIX/primary")"
+check_both "11798 ctl eval 'touch \\;x' from primary (a backslash joins the separator to the word) denies" block \
+    "$(_j11798 "eval 'touch \\;x'" "$FIX/primary")"
 check_both "11798 ctl bash -c 'touch{,victim}' from primary (a brace-expanded word is no literal command word) denies" block \
     "$(_j11798 "bash -c 'touch{,victim}'" "$FIX/primary")"
 check_both "11798 ctl bash -c 'touch \";x\"' from primary (a quoted bare word is no command word) denies" block \
