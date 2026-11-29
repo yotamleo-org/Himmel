@@ -1387,6 +1387,8 @@ rc=0; wv q34nn NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --supersedes "bad e
 check "34: a NO-GO with --supersedes is written rc 0, even with an entry no GO check would pass (H1)" "$rc" 0
 contains "34: ...with the ignored note" "$(cat "$tmp/34.err")" "write-verdict: --supersedes ignored on a NO-GO"
 check "34: ...and no supersedes: line" "$(grep -c '^supersedes:' "$scope_dir/q34nn/judge.md")" 0
+rc=0; wv q34ne0 NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --supersedes "" >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: a NO-GO with an empty --supersedes is still written rc 0" "$rc" 0
 WV_NOPR="--branch feat34" refused34 "--supersedes with no --pr" q34p GO "$evd/g.md" --supersedes "q34k/judge:$KSHA34"
 refused34 "--supersedes with --delta-noop" q34dn GO "$evd/g.md" --supersedes "q34k/judge:$KSHA34" --delta-noop "$SHA_B"
 rc=0; wv q34bd GO "$SHA_A" --bind --supersedes "q34k/judge:$KSHA34" >/dev/null 2>"$tmp/34.err" || rc=$?

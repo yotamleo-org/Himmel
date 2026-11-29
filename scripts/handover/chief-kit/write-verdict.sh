@@ -220,7 +220,7 @@ case "$QID" in
     dsk[0-9]*) echo "write-verdict: refusing - dsk qids are the judge desk's and are never written" >&2; exit 3 ;;
 esac
 shift 3
-LANE=0 EVIDENCE="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody="" CAUSE="" CAUSE_SET=0 SUPERSEDES="" SUP_LINES=""
+LANE=0 EVIDENCE="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody="" CAUSE="" CAUSE_SET=0 SUPERSEDES="" SUP_LINES="" SUP_EMPTY=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --bind) PRBIND=1; shift ;;
@@ -244,7 +244,7 @@ while [ "$#" -gt 0 ]; do
         --evidence-file) [ "$#" -ge 2 ] || usage; EVIDENCE=$2; shift 2 ;;
         --judge) [ "$#" -ge 2 ] || usage; NAME=$2; NAME_SET=1; shift 2 ;;
         --cause) [ "$#" -ge 2 ] || usage; CAUSE=$2; CAUSE_SET=1; shift 2 ;;
-        --supersedes) [ "$#" -ge 2 ] && [ -n "$2" ] || usage; SUPERSEDES="$SUPERSEDES$2"$'\n'; shift 2 ;;
+        --supersedes) [ "$#" -ge 2 ] || usage; [ -n "$2" ] || SUP_EMPTY=1; SUPERSEDES="$SUPERSEDES$2"$'\n'; shift 2 ;;
         *) usage ;;
     esac
 done
@@ -264,9 +264,13 @@ if [ "$ANSWER" = GO ] && [ "$CAUSE_SET" -eq 1 ]; then
 fi
 if [ "$ANSWER" = NO-GO ] && [ -n "$SUPERSEDES" ]; then
     echo "write-verdict: --supersedes ignored on a NO-GO" >&2
-    SUPERSEDES=""
+    SUPERSEDES="" SUP_EMPTY=0
 fi
 if [ -n "$SUPERSEDES" ]; then
+    if [ "$SUP_EMPTY" -eq 1 ]; then
+        echo "write-verdict: --supersedes needs <qid>/<name>:<sha256> (got an empty value)" >&2
+        exit 2
+    fi
     if [ "$PRBIND" -eq 1 ] || [ -n "$DNOOP" ]; then
         echo "write-verdict: --supersedes is refused with --bind or --delta-noop: only a judged GO names the NO-GO it replaces" >&2
         exit 2

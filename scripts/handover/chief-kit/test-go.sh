@@ -1110,6 +1110,7 @@ E29=$(fx29_git rev-parse HEAD)
 fx29_git checkout -q a29
 s29() {
   check "$1" "$(go29s "$B29")" "$2"
+  [ -z "${3:-}" ] || contains "$1: ...refused for that reason" "$(cat "$tmp/go29.err")" "$3"
 }
 clear29() { rm -rf "$V29/K" "$V29/J"; }
 hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: ci"
@@ -1119,13 +1120,13 @@ contains "S1: ...and go.sh names the superseded NO-GO" "$(cat "$tmp/go29.err")" 
 clear29
 hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: defect"
 hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
-s29 "D1: a named defect NO-GO stands (exit 10, no GO)" "10:none"; clear29
+s29 "D1: a named defect NO-GO stands (exit 10, no GO)" "10:none" "verdict K holds a NO-GO for head ${B29:0:8} of PR 93"; clear29
 hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" ""
 hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
-s29 "D1b: a named NO-GO with no cause line stands (exit 10, no GO)" "10:none"; clear29
+s29 "D1b: a named NO-GO with no cause line stands (exit 10, no GO)" "10:none" "verdict K holds a NO-GO for head ${B29:0:8} of PR 93"; clear29
 hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: ci" nosign
 hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
-s29 "D1c: a named unsigned ci NO-GO stands (exit 10, no GO)" "10:none"; clear29
+s29 "D1c: a named unsigned ci NO-GO stands (exit 10, no GO)" "10:none" "verdict K holds a NO-GO for head ${B29:0:8} of PR 93"; clear29
 ev29d=$(mktemp -d "/tmp/claude-$(id -u)/test-go-29.XXXXXX") || { echo "FAIL: mktemp -d for the D1d evidence" >&2; exit 1; }
 ev29="$ev29d/ev.md"
 printf 'class: other\nclass-reason: CI was not finished at this head\n\n## Evidence checked\n\n- read the checks\n' > "$ev29"
@@ -1137,7 +1138,7 @@ rc=0; wv29 ci || rc=$?
 check "D1d: the writer writes the ci re-ruling into the same file (exit 0)" "$rc" "0"
 hv29 J judge "**GO** for head \`$B29\`." "2099-01-01T00:00:00Z" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
 check "D1d: the writer's ci re-ruling over K's defect NO-GO kept defect" "$(grep '^nogo-cause:' "$V29/K/judge.md")" "nogo-cause: defect"
-s29 "D1d: J's GO naming that re-ruled record is refused (exit 10, no GO)" "10:none"; clear29
+s29 "D1d: J's GO naming that re-ruled record is refused (exit 10, no GO)" "10:none" "verdict K holds a NO-GO for head ${B29:0:8} of PR 93"; clear29
 rm -rf "$ev29d"
 hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: ci"
 hv29 J judge "**GO** for head \`$B29\`." "$T2_29" ""
