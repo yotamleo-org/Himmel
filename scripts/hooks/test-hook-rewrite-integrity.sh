@@ -47,6 +47,8 @@ command -v node >/dev/null 2>&1 || { echo "SKIP: node not on PATH"; exit 0; }
 T="$(mktemp -d "${TMPDIR:-/tmp}/himmel-hook-rewrite-integrity.XXXXXX")"
 T="$(canon_path "$T")" || { echo "setup: canon_path failed for the fixture root" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
+export HOME="$T/home"
+mkdir -p "$HOME"
 PROJECT="$T/project"
 OUT_DIR="$T/out"
 mkdir -p "$PROJECT/scripts/hooks"
@@ -175,6 +177,34 @@ if [ "$rc_wt" -eq 0 ] && [ "$(printf '%s' "$audit_lines" | tr -d ' ')" = "1" ] &
   ok "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 lets the tampered guard run in a linked worktree, with one audit line"
 else
   bad "worktree bypass: expected rc=0 + 1 audit line, got rc=$rc_wt lines=$audit_lines err=$(cat "$BYPASS_ERR")"
+fi
+UPKEEP_LOG="$HOME/.himmel/state/upkeep-requests.jsonl"
+upkeep_count() { if [ -f "$UPKEEP_LOG" ]; then wc -l <"$UPKEEP_LOG" | tr -d ' '; else echo 0; fi; }
+if [ "$(tail -n 1 "$BYPASS_AUDIT" 2>/dev/null | jq -r '.via // "none"')" = "shell-flag" ]; then
+  ok "the honoured bypass's audit row names its route (via=shell-flag)"
+else
+  bad "audit row via: expected shell-flag, got $(tail -n 1 "$BYPASS_AUDIT" 2>/dev/null)"
+fi
+if [ "$(upkeep_count)" = "1" ] && [ "$(tail -n 1 "$UPKEEP_LOG" | jq -c 'del(.ts)')" = '{"source":"maintainer-use","class":"hook-edit","reason":"pinned-hook","outcome":"honoured","via":"shell-flag"}' ]; then
+  ok "the honoured bypass writes one upkeep row (source, class, reason, outcome, via)"
+else
+  bad "upkeep row: expected 1 row of the fixed shape, got $(upkeep_count): $(cat "$UPKEEP_LOG" 2>/dev/null)"
+fi
+cp "$BYPASS_AUDIT" "$T/audit.one"
+(cd "$WT" && printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$WT" HIMMEL_HOOK_INTEGRITY_DIR="$OUT_DIR" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 HIMMEL_MAINTAINER_ACTION=hook-edit \
+  node "$LAUNCHER" --optional "$WT/scripts/hooks/fake-guard.sh" >"$BYPASS_OUT" 2>"$BYPASS_ERR")
+if [ "$(tail -n 1 "$BYPASS_AUDIT" | jq -r '.via // "none"')" = "hook-edit" ] && [ "$(tail -n 1 "$UPKEEP_LOG" | jq -r '.via // "none"')" = "hook-edit" ] && [ "$(upkeep_count)" = "2" ]; then
+  ok "a session carrying the maintainer action names hook-edit on both rows"
+else
+  bad "maintainer via: expected hook-edit on the audit and upkeep rows (2 upkeep rows), got $(upkeep_count): $(tail -n 1 "$UPKEEP_LOG" 2>/dev/null)"
+fi
+cp "$T/audit.one" "$BYPASS_AUDIT"
+(cd "$PROJECT" && printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$PROJECT" HIMMEL_HOOK_INTEGRITY_DIR="$OUT_DIR" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 \
+  node "$LAUNCHER" --optional "$GUARD" >"$BYPASS_OUT" 2>"$BYPASS_ERR")
+if [ "$?" -eq 2 ] && [ "$(upkeep_count)" = "2" ]; then
+  ok "a refused bypass (the primary checkout) writes no upkeep row"
+else
+  bad "refused bypass: expected rc=2 and still 2 upkeep rows, got $(upkeep_count)"
 fi
 
 # The worktree, "linked" and the audit sink come

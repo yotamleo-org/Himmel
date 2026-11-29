@@ -255,7 +255,15 @@ lacks "an unflagged worker's brief does not" "$b1" "copied from the real environ
 
 l1="$(cat "$BUCKET/launch-N901.sh" 2>/dev/null)"; l2="$(cat "$BUCKET/launch-N902.sh" 2>/dev/null)"
 lacks "a plain worker's launcher has NO bypass export" "$l1" "HIMMEL_HOOK_INTEGRITY_BYPASS_OK"
-has "a hook worker's launcher exports the bypass" "$l2" "export HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1"
+lacks "a hook worker's launcher exports no bypass (the profile carries it)" "$l2" "HIMMEL_HOOK_INTEGRITY_BYPASS_OK"
+has "a hook worker's launcher picks the maintainer-hooks profile" "$l2" "--profile maintainer-hooks"
+has "a hook worker's brief carries the profile line" "$b2" "> profile: maintainer-hooks"
+has "a hook worker's brief carries the hook-edit Maintainer line" "$b2" "> **Maintainer:** hook-edit — HIMMEL-9002 edits pinned hooks"
+lacks "a plain worker's brief carries no profile line" "$b1" "profile: maintainer"
+lacks "a plain worker's brief carries no Maintainer line" "$b1" "**Maintainer:**"
+python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["hook"]=True; l[0]["profile"]="worker-docs"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/hp.json"
+rm -rf "$WORK/hp-out"; rc=0; python3 "$SUT" "$WORK/hp.json" --base 4ccb59d --chief BZ --bucket "$WORK/hp-out" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/hp.err" || rc=$?
+{ [ "$rc" = 1 ] && grep -q "maintainer-hooks" "$WORK/hp.err"; } && pass "a hook worker with another explicit profile is refused, naming maintainer-hooks" || fail "hook worker + worker-docs rc=$rc: $(cat "$WORK/hp.err")"
 has "the launcher passes the real manifest to headed-arm-worker.sh" "$l1" "$REPO/scripts/handover/chief-kit/headed-arm-worker.sh --fleet $BUCKET/fleet.json --profile worker-impl --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief"
 has "the launcher passes the deadline and model" "$l1" "1791475000"
 has "the launcher is syntactically valid bash" "$(bash -n "$BUCKET/launch-N901.sh" 2>&1 && echo ok)" "ok"
@@ -2839,8 +2847,8 @@ gout="$(gb1_run N905 "$KP-9005" false 1)"; grc=$?
 { [ "$grc" = 1 ] && case "$gout" in *'brief-lint refuses the brief'*) true ;; *) false ;; esac && [ ! -e "$WORK/gb1-bucket-N905/$KP-9005-N905-gb1-n905-2026-10-08.md" ]; } \
     && pass "GB1 a hook:false worker writing a guard-run lib is refused under an inherited bypass, no brief kept" || fail "GB1 hook:false rc=$grc: $gout"
 gout="$(gb1_run N906 "$KP-9006" true '')"; grc=$?
-{ [ "$grc" = 0 ] && grep -Fq 'export HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1' "$WORK/gb1-bucket-N906/launch-N906.sh" 2>/dev/null; } \
-    && pass "GB1 the same worker with hook:true generates under a blank bypass and its launcher exports it" || fail "GB1 hook:true rc=$grc: $gout"
+{ [ "$grc" = 0 ] && grep -Fq -- '--profile maintainer-hooks' "$WORK/gb1-bucket-N906/launch-N906.sh" 2>/dev/null && ! grep -Fq 'HIMMEL_HOOK_INTEGRITY_BYPASS_OK' "$WORK/gb1-bucket-N906/launch-N906.sh" 2>/dev/null; } \
+    && pass "GB1 the same worker with hook:true generates under a blank bypass and its launcher arms the profile that carries it" || fail "GB1 hook:true rc=$grc: $gout"
 
 G="$WORK/g10356"; mkdir -p "$G"
 GS=HIMMEL-9001-N901-plain-fix-2026-10-08

@@ -1000,6 +1000,73 @@ if [ -z "$PROFILE" ] && [ "$NO_PROFILE" -eq 0 ]; then
     exit 2
 fi
 
+MAINT_ACTION="" MAINT_GRANTS="" MAINT_DECISION="" MAINT_PROFILE=""
+_maint_dir="$(cd "$(dirname "$0")" && pwd)"
+_maint_list="$_maint_dir/maintainer-actions.tsv"
+# shellcheck source=scripts/lib/chief-context.sh
+# shellcheck disable=SC1091
+. "$_maint_dir/../../lib/chief-context.sh"
+_maint_row() {
+    [ -r "$_maint_list" ] || return 0
+    awk -F'\t' -v c="$1" -v v="$2" '/^#/ || NF < 6 { next } $c == v { print; exit }' "$_maint_list"
+}
+_maint_holds_grants() {
+    local g
+    [ "$1" != "-" ] || return 1
+    for g in $1; do [ "${!g:-}" = "1" ] || return 1; done
+}
+_maint_refuse() { echo "headed-arm-worker: refusing a maintainer launch: $*" >&2; exit 2; }
+_maint_text="" _maint_act=""
+if [ -n "$PROFILE" ] && [ -f "$DOC" ]; then
+    _maint_text="$(head -n 60 "$DOC" | grep -E '^[>* -]*\*\*Maintainer:\*\*' | head -n 1)"  # read-sink-ok: DOC is the handover doc this launcher was asked to arm; swallow-ok: no match is a brief with no Maintainer line
+fi
+if [ -n "$_maint_text" ]; then
+    _maint_re='^[>* -]*\*\*Maintainer:\*\*[[:space:]]+([A-Za-z0-9][A-Za-z0-9-]*)[[:space:]]+—[[:space:]]+(.*[^[:space:]])[[:space:]]*$'
+    if [[ $_maint_text =~ $_maint_re ]]; then _maint_act="${BASH_REMATCH[1]}"; fi
+fi
+_maint_hit="" _maint_p=""
+for _maint_p in ${PROFILE//,/ }; do
+    [ -z "$(_maint_row 6 "$_maint_p")" ] || _maint_hit="$_maint_p"
+done
+if [ -n "$_maint_hit" ] && [ "$PROFILE" != "$_maint_hit" ]; then
+    _maint_refuse "profile \"$_maint_hit\" cannot be composed in a profile list (got: $PROFILE)"
+elif [ -n "$_maint_hit" ]; then
+    _maint_prow="$(_maint_row 6 "$_maint_hit")"
+    _maint_row_act="$(printf '%s' "$_maint_prow" | cut -f1)"
+    _maint_row_grants="$(printf '%s' "$_maint_prow" | cut -f2)"
+    if _maint_holds_grants "$_maint_row_grants"; then
+        echo "headed-arm-worker: profile $_maint_hit replaced by worker-impl: the launching shell already holds the grant of action $_maint_row_act (the bypass-queue route), so the session carries no maintainer marker" >&2
+        PROFILE="worker-impl"
+    else
+        chief_context_is_chief || _maint_refuse "profile $_maint_hit is launched only by the chief (HIMMEL_CONSOLE=1 and no HIMMEL_CONSOLE_LEG in the launching shell)"
+        if [ "$JUDGE" -ne 0 ] || [ "$RELAY" -ne 0 ] || [ "$CONSULT" -ne 0 ] || [ "$RM" -ne 0 ] || [ "$HEADLESS" -ne 0 ] || [ "$LANE" != "native" ]; then
+            _maint_refuse "profile $_maint_hit is a native, headed, plain launch only (not --lane $LANE, --judge, --relay, --consult, a release manager or --headless)"
+        fi
+        [ -n "$_maint_text" ] || _maint_refuse "profile $_maint_hit needs the brief line \`> **Maintainer:** $_maint_row_act — <reason>\` in its first 60 lines"
+        [ -n "$_maint_act" ] || _maint_refuse "the brief's Maintainer line is not \`> **Maintainer:** <action> — <reason>\` with a reason"
+        if [ "$_maint_act" != "$_maint_row_act" ]; then
+            if [ -z "$(_maint_row 1 "$_maint_act")" ]; then
+                _maint_refuse "action \"$_maint_act\" is not on the reviewed list scripts/handover/chief-kit/maintainer-actions.tsv"
+            fi
+            _maint_refuse "the brief's action \"$_maint_act\" does not match profile $_maint_hit, whose action is $_maint_row_act"
+        fi
+        MAINT_ACTION="$_maint_row_act" MAINT_GRANTS="$_maint_row_grants" MAINT_PROFILE="$_maint_hit"
+        MAINT_DECISION="$(printf '%s' "$_maint_prow" | cut -f3)"
+    fi
+elif [ -n "$_maint_text" ]; then
+    _maint_arow="$(_maint_row 1 "$_maint_act")"
+    if [ -n "$_maint_arow" ] && _maint_holds_grants "$(printf '%s' "$_maint_arow" | cut -f2)"; then
+        :
+    elif [ -z "$_maint_act" ]; then
+        _maint_refuse "the brief's Maintainer line is not \`> **Maintainer:** <action> — <reason>\` with a reason"
+    elif [ -z "$_maint_arow" ]; then
+        _maint_refuse "action \"$_maint_act\" is not on the reviewed list scripts/handover/chief-kit/maintainer-actions.tsv"
+    else
+        _maint_refuse "the brief names action $_maint_act, so its profile line must be $(printf '%s' "$_maint_arow" | cut -f6) (got: $PROFILE)"
+    fi
+fi
+unset -v _maint_text _maint_re _maint_hit _maint_p _maint_prow _maint_row_act _maint_row_grants _maint_arow _maint_dir
+
 if [ "$CODE_MODE" -eq 1 ]; then
     case ",$PROFILE," in *,readiness,*) _cm_readiness=1 ;; *) _cm_readiness=0 ;; esac
     if [ "$LANE" != "native" ] || [ -z "$PROFILE" ] || [ "$NO_PROFILE" -ne 0 ] || [ "$CONSULT" -ne 0 ] || [ "$JUDGE" -ne 0 ] \
@@ -2554,6 +2621,10 @@ if [ -n "$PROFILE" ]; then
         echo "headed-arm-worker: --profile $PROFILE: resolver produced no settings JSON" >&2
         exit 2
     fi
+    if [ -z "$MAINT_ACTION" ] && printf '%s' "$PROFILE_JSON" | jq -e 'has("env")' >/dev/null 2>&1; then
+        echo "headed-arm-worker: refusing a maintainer launch: profile $PROFILE resolves with an env grant but is no row of scripts/handover/chief-kit/maintainer-actions.tsv" >&2
+        exit 2
+    fi
     # The readiness role's settings are the resolver's output untouched (four keys, no hooks, exactly two grants);
     # every generic worker addition below (hooks, extra allow rules, additionalDirectories) is dropped for it.
     READINESS_RESOLVED_JSON="$PROFILE_JSON"
@@ -3172,6 +3243,9 @@ EOF_WORKER_DRY_LINES
             "${WORKER_SESSION_REMOTE_CONTROL:+ remote-control=$WORKER_SESSION_REMOTE_CONTROL}" \
             "${WORKER_SESSION_CODE_MODE:+ code-mode=$WORKER_SESSION_CODE_MODE}"
     fi
+    if [ -n "$MAINT_ACTION" ]; then
+        printf 'headed-arm-worker: maintainer: action=%s profile=%s decision=%s grants=%s\n' "$MAINT_ACTION" "$MAINT_PROFILE" "$MAINT_DECISION" "$MAINT_GRANTS"
+    fi
     # Printed ONLY for an Opus/Fable model that cleared the tier gate above;
     # absent for Sonnet/Haiku, matching the argv-report guarantee pattern above.
     if [ -n "$TIER_GATE" ]; then
@@ -3524,6 +3598,10 @@ if [ -n "$_ll_cache" ]; then
             >> "$_ll_cache/launch-logs/$NAME.log" ) 2>/dev/null; then
         echo "$(date +%F_%T) headed-arm-worker: WARN launch record NOT written under $_ll_cache/launch-logs (the cost cohort cannot see this launch)" >> "$LOG"
     fi
+fi
+
+if [ -n "$MAINT_ACTION" ]; then
+    echo "$(date +%F_%T) headed-arm-worker: maintainer: action=$MAINT_ACTION profile=$MAINT_PROFILE decision=$MAINT_DECISION grants=$MAINT_GRANTS" >> "$LOG"
 fi
 
 # the pid and session id of a headless worker exist only after
