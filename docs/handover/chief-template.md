@@ -262,7 +262,7 @@ At **{{FILL_PERCENT}} % fill, 90 k input in one turn, or `WAKE handover-budget`*
    worker, `NOT-IN-LIVE-STATE` for one not in it: relay each **yourself**.
    `FAILED-INBOX` and `UNRESOLVED` too; on `relay-failed`, any undelivered.
    Quote only the token its row prints. Never re-run it (it resends). It carries
-   no fresh token; `--fresh` hands one. Then send the successor
+   no fresh token: native and claudex workers are not rotated; `--fresh` hands one. Then send the successor
    `RELAYED <n> of <m>` naming any still unrelayed: your last relay (the
    successor sends those the token-chain form; this list beats the block's
    `AFTER RELAYED` line).
