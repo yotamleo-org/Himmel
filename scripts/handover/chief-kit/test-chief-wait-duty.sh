@@ -541,5 +541,138 @@ if want D37; then
     quiet 3 'both lines are gone'
 fi
 
+HB_OLD='0985760999270180a28128fdadce8bf4cdebe88f'
+HB_NEW='b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6'
+STUB_GH="$STUB/gh.sh"
+printf '#!/usr/bin/env bash\ncase "$*" in *"pr list"*) cat "$WORK/prs.json" ;; esac\n' > "$STUB_GH"
+chmod +x "$STUB_GH"
+hb_reset() {
+    reset "$1"
+    rm -rf "$WORK/verdicts" "$WORK/mirror" "$WORK/state" "$WORK/prs.json" "$WORK"/N*.md
+    mkdir -p "$WORK/verdicts" "$WORK/mirror" "$WORK/state"
+    printf '# chief\n\n## Live state\nqueue: %s\n' "$2" > "$chief"
+    printf -- '---\nkey: "HIMMEL-11773"\npriority: "High"\n---\n' > "$WORK/mirror/HIMMEL-11773.md"
+    printf -- '---\nkey: "HIMMEL-9000"\npriority: "Medium"\n---\n' > "$WORK/mirror/HIMMEL-9000.md"
+    printf '## Results\n- 05:00 LIVE — building\n' > "$WORK/N11826-HIMMEL-11826-fix-2026-11-29.md"
+    printf '{"workers":[{"label":"N11826","doc":"%s","lane":"native"}]}\n' "$WORK/N11826-HIMMEL-11826-fix-2026-11-29.md" > "$manifest"
+    printf '[{"number":6367,"headRefName":"fix/himmel-11826-uninstall-home","headRefOid":"%s"}]\n' "$HB_OLD" > "$WORK/prs.json"
+    export CHIEF_WAIT_GH="$STUB_GH" HIMMEL_JIRA_MIRROR="$WORK/mirror" TICK_STATE_DIR="$WORK/state" CHIEF_WAIT_HELDBLK_SAMPLE_MIN=0 CHIEF_WAIT_HELDBLK_MIN=30
+}
+hb_verdict() {
+    mkdir -p "$WORK/verdicts/$1"
+    printf '# VERDICT %s - judge\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\n' "$1" "$2" "$3" "${5:-6367}" > "$WORK/verdicts/$1/judge.md"
+    touch -d "$4 minutes ago" "$WORK/verdicts/$1/judge.md"
+}
+HB_Q1='#6336 HIMMEL-11773 HELD waits on 11826 wake=done:HIMMEL-11826 resume=/h/N1-RESUME.md'
+
+if want HB1; then
+    hb_reset HB1 "$HB_Q1"; hb_verdict FTj6367a NO-GO "$HB_OLD" 120
+    lists ""
+    woke 1 'a held row whose blocker holds a NO-GO at its head'
+    contains 'HB1 the wake names the held row and its blocker' "$OUT" 'WAKE held-blocker-stuck #6336/HIMMEL-11773 #6367/HIMMEL-11826 '
+    contains 'HB1 the wake names the reason' "$OUT" 'judge NO-GO'
+    check 'HB1 exactly one such line' 1 "$(printf '%s\n' "$OUT" | grep -c '^WAKE held-blocker-stuck ')"
+    contains 'HB1 the tick line follows' "$OUT" 'TICK 03:00'
+fi
+
+if want HB2; then
+    hb_reset HB2 "$HB_Q1"; hb_verdict FTj6367a NO-GO "$HB_OLD" 120
+    printf '[{"number":6367,"headRefName":"fix/himmel-11826-uninstall-home","headRefOid":"%s"}]\n' "$HB_NEW" > "$WORK/prs.json"
+    lists ""
+    after_sweep 1 'a push newer than the NO-GO'
+    lacks 'HB2 a blocker pushed after its NO-GO wakes nothing' "$OUT" 'WAKE held-blocker-stuck'
+fi
+
+if want HB3; then
+    hb_reset HB3 "$HB_Q1"; hb_verdict FTj6367a NO-GO "$HB_OLD" 5
+    lists ""
+    after_sweep 1 'a NO-GO five minutes old'
+    lacks 'HB3 a NO-GO younger than 30 min wakes nothing' "$OUT" 'WAKE held-blocker-stuck'
+fi
+
+if want HB4; then
+    hb_reset HB4 "$HB_Q1"; hb_verdict FTj6367a NO-GO "$HB_OLD" 120
+    lists ""
+    woke 1 'the first sight'
+    contains 'HB4 the first sight wakes' "$OUT" 'WAKE held-blocker-stuck'
+    after_sweep 2 'the same stuck state again'
+    lacks 'HB4 the same stuck state wakes once' "$OUT" 'WAKE held-blocker-stuck'
+fi
+
+if want HB5; then
+    hb_reset HB5 "#7000 HIMMEL-9000 HELD wake=pr:6368 resume=/h/N2-RESUME.md | $HB_Q1"
+    printf '[{"number":6367,"headRefName":"fix/himmel-11826-uninstall-home","headRefOid":"%s"},{"number":6368,"headRefName":"fix/himmel-9001-x","headRefOid":"%s"}]\n' "$HB_OLD" "$HB_NEW" > "$WORK/prs.json"
+    hb_verdict FTj6367a NO-GO "$HB_OLD" 120
+    mkdir -p "$WORK/verdicts/FTj6368a"
+    printf '## Verdict\n\n**NO-GO** for head `%s`.\n\npr: 6368\n' "$HB_NEW" > "$WORK/verdicts/FTj6368a/judge.md"
+    touch -d '120 minutes ago' "$WORK/verdicts/FTj6368a/judge.md"
+    printf '## Results\n- 05:00 LIVE — building\n' > "$WORK/N9001-HIMMEL-9001-x-2026-11-29.md"
+    printf '{"workers":[{"label":"N11826","doc":"%s","lane":"native"},{"label":"N9001","doc":"%s","lane":"native"}]}\n' "$WORK/N11826-HIMMEL-11826-fix-2026-11-29.md" "$WORK/N9001-HIMMEL-9001-x-2026-11-29.md" > "$manifest"
+    lists ""
+    woke 1 'two held rows, the High one second in the doc'
+    check 'HB5 two lines, High held row first' '#6336/HIMMEL-11773' "$(printf '%s\n' "$OUT" | grep '^WAKE held-blocker-stuck ' | sed -n '1s/^WAKE held-blocker-stuck \([^ ]*\) .*/\1/p')"
+    check 'HB5 the Medium row second' '#7000/HIMMEL-9000' "$(printf '%s\n' "$OUT" | grep '^WAKE held-blocker-stuck ' | sed -n '2s/^WAKE held-blocker-stuck \([^ ]*\) .*/\1/p')"
+fi
+
+if want HB6; then
+    hb_reset HB6 "$HB_Q1"
+    printf '[{"name":"CI","event":"pull_request","head_sha":"%s","status":"completed","conclusion":"failure","created_at":"%s"}]\n' "$HB_OLD" "$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)" > "$WORK/state/tick-ciguard-runs.json"
+    lists ""
+    woke 1 'a blocker whose CI is red at its head'
+    contains 'HB6 the reason is the red CI' "$OUT" 'WAKE held-blocker-stuck #6336/HIMMEL-11773 #6367/HIMMEL-11826 CI red'
+fi
+
+if want HB7; then
+    hb_reset HB7 "$HB_Q1"
+    printf '{"workers":[]}\n' > "$manifest"
+    printf '%s %s\n' "#6336/HIMMEL-11773|#6367/HIMMEL-11826|no live owner@$HB_OLD" "$(( $(date +%s) - 7200 ))" > "$inbox.wait.heldblk-seen"
+    lists ""
+    woke 1 'a blocker with no live owner for two hours'
+    contains 'HB7 the reason is the missing owner' "$OUT" 'WAKE held-blocker-stuck #6336/HIMMEL-11773 #6367/HIMMEL-11826 no live owner'
+fi
+
+if want HB8; then
+    hb_reset HB8 "$HB_Q1"
+    printf '{"workers":[]}\n' > "$manifest"
+    lists ""
+    after_sweep 1 'a blocker with no owner, first seen now'
+    lacks 'HB8 a first sight of a missing owner wakes nothing yet' "$OUT" 'WAKE held-blocker-stuck'
+fi
+
+if want HB9; then
+    hb_reset HB9 "$HB_Q1"
+    printf '[{"number":6367,"headRefName":"fix/himmel-11826-a","headRefOid":"%s"},{"number":6370,"headRefName":"fix/himmel-11826-b","headRefOid":"%s"}]\n' "$HB_NEW" "$HB_OLD" > "$WORK/prs.json"
+    hb_verdict FTj6370a NO-GO "$HB_OLD" 120 6370
+    lists ""
+    woke 1 'a second open PR of the same ticket is the stuck one'
+    contains 'HB9 the wake names the stuck one' "$OUT" 'WAKE held-blocker-stuck #6336/HIMMEL-11773 #6370/HIMMEL-11826 judge NO-GO'
+fi
+
+if want HB10; then
+    hb_reset HB10 "$HB_Q1"
+    printf '## Results\n- 05:00 WRAPPED — done\n- 05:10 a note after the wrap\n' > "$WORK/N11826-HIMMEL-11826-fix-2026-11-29.md"
+    printf '%s %s\n' "#6336/HIMMEL-11773|#6367/HIMMEL-11826|no live owner@$HB_OLD" "$(( $(date +%s) - 7200 ))" > "$inbox.wait.heldblk-seen"
+    lists ""
+    woke 1 'a note after WRAPPED does not make the worker live'
+    contains 'HB10 the reason is the missing owner' "$OUT" 'WAKE held-blocker-stuck #6336/HIMMEL-11773 #6367/HIMMEL-11826 no live owner'
+fi
+
+if want HB11; then
+    hb_reset HB11 "$HB_Q1"
+    printf '[{"name":"CI","event":"pull_request","head_sha":"%s","status":"completed","conclusion":"failure","created_at":"%s","updated_at":"%s"}]\n' "$HB_OLD" "$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)" "$(date -u -d '1 minute ago' +%Y-%m-%dT%H:%M:%SZ)" > "$WORK/state/tick-ciguard-runs.json"
+    lists ""
+    after_sweep 1 'a CI run created long ago that failed a minute ago'
+    lacks 'HB11 a CI failure under 30 min old wakes nothing' "$OUT" 'WAKE held-blocker-stuck'
+fi
+
+if want HB12; then
+    hb_reset HB12 "$HB_Q1"
+    printf '## Results\n- 05:00 WRAPPED_UP the notes\n' > "$WORK/N11826-HIMMEL-11826-fix-2026-11-29.md"
+    printf '%s %s\n' "#6336/HIMMEL-11773|#6367/HIMMEL-11826|no live owner@$HB_OLD" "$(( $(date +%s) - 7200 ))" > "$inbox.wait.heldblk-seen"
+    lists ""
+    after_sweep 1 'a bullet that only starts with the letters WRAPPED'
+    lacks 'HB12 a longer word is no status marker, the worker stays live' "$OUT" 'WAKE held-blocker-stuck'
+fi
+
 if [ "$fails" -ne 0 ]; then printf '%s FAILED\n' "$fails"; exit 1; fi
 echo ALL PASS
