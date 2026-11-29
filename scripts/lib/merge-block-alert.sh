@@ -1,31 +1,42 @@
 #!/usr/bin/env bash
-# scripts/lib/merge-block-alert.sh — the ONE operator alert for "GitHub blocks
-# this merge".
+# scripts/lib/merge-block-alert.sh — the ONE alert for "GitHub blocks this merge".
 #
 # WHY: a merge/CI-watch path that GitHub blocks (a required check FAILED or never
-# reported, a required review outstanding, a ruleset refusing) used to end in a
-# generic exit and silence — or, worse, a retry. Every such path now fails fast
-# and calls merge_block_alert ONCE, which prints one `MERGE-BLOCKED` line naming
-# the rule and sends ONE Telegram DM to the operator through the existing bridge
-# reply path (scripts/telegram/chief-route.ts reply -> replyViaOutbox), so the
-# alert lands in the same outbox every other bridge reply uses — no new session
-# format.
+# reported, a required review outstanding, a ruleset refusing) fails fast and calls
+# merge_block_alert ONCE. It always prints one `MERGE-BLOCKED` line naming the
+# rule, then reaches exactly one recipient:
+#   1. nobody, for a transient exit-5 read check-ci marked for this head (below);
+#   2. the chief that owns the PR, when the runner is a chief worker and that
+#      chief is LIVE (_mba_live_chief): the block is appended to its bridge inbox;
+#   3. otherwise the operator, ONE Telegram DM through the bridge reply path
+#      (scripts/telegram/chief-route.ts reply -> replyViaOutbox).
 #
 #   merge_block_alert <owner/repo> <pr-number> <head-sha> <rule text...>
 #
 # Always returns 0. A delivery failure NEVER changes the caller's exit code: the
 # alert is an addition to the verdict, not part of it.
 #
-# Dedupe: one DM per (repo, PR, head). The sentinel is created atomically
-# (noclobber) BEFORE the send so two racing watchers cannot both send, and is
-# removed again if the send fails so a later run may retry — the operator still
-# receives at most one. A new head is a new PR state and alerts again.
+# Transient marker: check-ci calls `merge_block_transient set|clear <repo> <pr>
+# <head>` around its required-set gate. `set` writes <key>.transient
+# (`ppid=<check-ci's $PPID> at=<epoch>`) just before a transient exit 5. Only the
+# exit-5 rule reads it, and only when ppid equals this process's $$ (the
+# merge-on-green shell that ran check-ci) and the marker is under
+# _MBA_TRANSIENT_TTL seconds old. Any marker read is deleted. A broken binding
+# costs a page, never silence.
+#
+# Dedupe: one recipient per (repo, PR, head). <key> (operator) and <key>.chief
+# (the chief told, holding its name) are created atomically (noclobber) BEFORE
+# the send so racing watchers cannot both send; a failed send removes its marker
+# so a later run retries. A told chief that is no longer live hands the head to
+# the operator. A new head is a new PR state and alerts again.
 #
 # Seams (hermetic suites; a caller who can set these can already set PATH):
 #   MERGE_BLOCK_ALERT_DIR   sentinel directory (default <git common dir>/himmel-merge-block-alert)
 #   MERGE_BLOCK_ALERT_CMD   replaces the sender; called as `$CMD <chat_id> <text>`
 #   TELEGRAM_ACCESS_PATH    access.json to read the operator id from (gate.ts's own override)
-#   MERGE_BLOCK_ALERT_TIMEOUT_SECS  bound on the sender or the bun send (default 30)
+#   MERGE_BLOCK_ALERT_TIMEOUT_SECS  bound on the sender, the bun send or the census (default 30)
+#   MERGE_WATCH_ALERT_BRIDGE_ROOT, CLAUDE_SESSIONS_PROC, CLAUDE_SESSIONS_PGREP
+#                           the bridge root and census seams _mba_live_chief reads
 #
 # Under HIMMEL_TEST_FIXTURE=1 the DEFAULT sender refuses unless BRIDGE_ROOT names
 # a sandbox — a suite that reaches this by accident must not DM the operator
@@ -242,15 +253,14 @@ merge_block_alert() {
 # stops the same way, unsent; its pre-GO call without --red falls through to merge_block_alert. The chief route below
 # applies ONLY post-GO (MERGE_WATCH_POST_GO=1, set by merge-on-green.sh around its check-ci call).
 #
-# When this worker is chief-spawned (chief_worker(), from go-gate.sh) AND its
-# chief's session name is known (HIMMEL_CONSOLE_NAME — exported into every
-# worker by the launcher since the launcher gained that export), the alert is appended to that
-# chief's own bridge inbox instead: the chief is already watching the PR,
-# so an operator page mid-work is a false alarm. No chief name, or the
-# chief's inbox was never armed (routeToConsole's own rule in
-# scripts/telegram/chief-route.ts: append only to a file that already
-# exists, never create one) -> falls through to merge_block_alert, i.e.
-# today's behaviour, one operator DM.
+# When this worker is chief-spawned (chief_worker(), from go-gate.sh), its
+# chief's session name is known (HIMMEL_CONSOLE_NAME) AND that chief is live
+# (_mba_live_chief: armed inbox, fresh waiter heartbeat, listed by the session
+# census), the alert is appended to the live chief's inbox instead: the chief is
+# already watching the PR, so an operator page mid-work is a false alarm.
+# No name, or no live chief (an inbox file outlives its chief) -> falls through to
+# merge_block_alert, which pages the operator once. A pre-GO call without --red
+# falls through with _mba_operator_only=1, so it never reaches the chief.
 #
 #   merge_watch_alert [--red] <owner/repo> <pr-number> <head-sha> <rule text...>
 #
@@ -365,11 +375,13 @@ merge_watch_alert() {
             echo "MERGE-BLOCKED ${repo}#${pr} @${short:-unknown-head}: ${rule}" >&2
             return 0
         fi
+        local _mba_operator_only=1
     elif chief_worker; then
-        local key
-        if mkdir -p "$(_mba_sentinel_dir)" 2>/dev/null && key=$(_mba_sentinel_path "$repo" "$pr" "$head" .watch); then
+        local key L
+        if L=$(_mba_live_chief "${HIMMEL_CONSOLE_NAME:-}") && [ -n "$L" ] \
+            && mkdir -p "$(_mba_sentinel_dir)" 2>/dev/null && key=$(_mba_sentinel_path "$repo" "$pr" "$head" .watch); then
             if ( set -o noclobber; : > "$key" ) 2>/dev/null; then
-                if _mba_route_chief "$repo" "$pr" "${HIMMEL_CONSOLE_NAME:-}" "MERGE-BLOCKED ${repo}#${pr} @${short}: ${rule}"; then
+                if _mba_route_chief "$repo" "$pr" "$L" "MERGE-BLOCKED ${repo}#${pr} @${short}: ${rule}"; then
                     echo "MERGE-BLOCKED ${repo}#${pr} @${short:-unknown-head}: ${rule}" >&2
                     return 0
                 fi

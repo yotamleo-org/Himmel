@@ -29,6 +29,7 @@
 ^scripts/handover/(console|chief)-kit/go\.sh$
 ^scripts/handover/chief-kit/go-deliver\.sh$
 ^scripts/lanes/lib/claude-sessions\.sh$
+^scripts/telegram/chief-census\.sh$
 ^marketplace/plugins/himmel-bus/bin/bus$
 ^marketplace/plugins/himmel-bus/lib/
 # The scripted GO: auto-go.sh repeats the chief's GO checks and, from slice A1b, writes the GO.

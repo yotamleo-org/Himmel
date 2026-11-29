@@ -3841,5 +3841,5 @@ if [ "$(cat "$STUBDIR/producers-seq-count" 2>/dev/null)" = 2 ]; then pass "11274
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 292 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 292"; exit 1; fi
+if [ "$COUNT" -ne 297 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 297"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1
