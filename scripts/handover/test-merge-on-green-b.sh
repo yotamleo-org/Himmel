@@ -923,7 +923,7 @@ assert_restart_row repo-changed "11523-restart-repo-fails-with-output"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_REQ_CHECKS_RED=1 restart_run 14 "11523-restart-settles-red: a restart that settles red alerts once and exits 14"
 assert_gh_count 1 '^pr merge ' "11523-restart-settles-red: one merge call"
 assert_alerts 1 "11523-restart-settles-red: one DM"
-if grep -q 'FAILED after restarting' "$LAST_ALERT_LOG"; then pass; else fail "11523-restart-settles-red: the DM lacks 'FAILED after restarting' ($(cat "$LAST_ALERT_LOG" 2>/dev/null))"; fi
+if grep -q 'FAILED after restarting' "$LAST_ALERT_LOG"; then pass; else fail "11523-restart-settles-red: the DM lacks 'FAILED after restarting' ($(cat "$LAST_ALERT_LOG" 2>/dev/null))"; fi # read-sink-ok: the suite's own alert-log fixture file
 assert_audit_has "11523-restart-settles-red: audited" "rule=required-check-failed"
 assert_audit_lacks "11523-restart-settles-red: no refusal line" "rule=github-refusal"
 assert_restart_row red "11523-restart-settles-red"
@@ -936,7 +936,7 @@ assert_restart_row red "11523-restart-red-from-worktree"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_MIXED=1 restart_run 14 "11523-restart-red-and-pending: a red beside a pending check ends the wait at once"
 assert_alerts 1 "11523-restart-red-and-pending: one DM"
 assert_gh_count 1 '^pr checks ' "11523-restart-red-and-pending: one probe read"
-if grep -q 'FAILED after restarting at the merge call: pr-title-lint$' "$LAST_ALERT_LOG"; then pass; else fail "11523-restart-red-and-pending: the DM names the failed check and not the pending one ($(cat "$LAST_ALERT_LOG" 2>/dev/null))"; fi
+if grep -q 'FAILED after restarting at the merge call: pr-title-lint$' "$LAST_ALERT_LOG"; then pass; else fail "11523-restart-red-and-pending: the DM names the failed check and not the pending one ($(cat "$LAST_ALERT_LOG" 2>/dev/null))"; fi # read-sink-ok: the suite's own alert-log fixture file
 assert_audit_has "11523-restart-red-and-pending: the audit line names the failed check" "rule=required-check-failed polls=0 checks=pr-title-lint repo=owner/repo"
 assert_restart_row red "11523-restart-red-and-pending"
 
