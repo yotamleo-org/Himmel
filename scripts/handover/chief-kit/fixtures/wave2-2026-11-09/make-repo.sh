@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# make-repo.sh <dir>: build the git repo the HIMMEL-9722 rows read changed files and tracked paths from.
-# One squash commit per PR of files.tsv (subject `x (#<pr>)`), the tracked files the remainder basenames
-# resolve to, the synthetic plan PRs, and the squash-lookup cases SQ1-SQ3; origin/main points at the head.
 set -uo pipefail
 dir="$1"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
