@@ -1061,7 +1061,7 @@ export function registerCreate(program: Command): void {
     .option('--new-reason <why>', 'Why a new ticket is needed although an open one repeats it (same --follow-up-of / --residual-of parent, a close title, or the same topic worded differently in the title and What section): without it the filing is refused and names the open ticket to extend with jira comment')
     .option('--fu-class <class>', 'Residual class: polish, escape or hardening (filing is never limited); a residual of a declared project is placed by the door from its priority, and --gate means the current version; the class routes it only for a project no declared release names (docs/release/follow-up-triage.md). Applies only with --residual-of')
     .option('--fu-why <code>', 'Why a hardening residual is one (' + FU_WHY_CODES.join('|') + '); required with --fu-class hardening')
-    .option('--fu-override <id>', 'An optional named override for a hardening residual: a judge verdict id (XX-jNNNN-N) or decision-N; printed into the ticket as an unverified label')
+    .option('--fu-override <id>', 'An optional named override for a hardening residual: a judge verdict id (XX-jNNNN-N) or decision-N; the fu-override label is added and the id is printed into the ticket description, unverified')
     .option('--class <id>', 'Residual class id, stamped as the class-<id> label')
     .option('--area <name>', 'Residual area; an open residual with the same class and area is commented on instead of filing a new one')
     .option('--not-chief-miss', 'Chief session only (HIMMEL_CONSOLE=1): this Bug is not about a miss of the chief\'s own, so it carries no chief-miss label')

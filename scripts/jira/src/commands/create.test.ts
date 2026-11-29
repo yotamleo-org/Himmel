@@ -606,7 +606,7 @@ describe('create --residual-of', () => {
   });
 
   const linked = () => mockRequest.mock.calls.some((c) => c[0] === 'POST' && c[1] === '/issueLink'
-    && JSON.stringify(c[2]).includes('HIMMEL-50'));
+    && JSON.stringify(c[2]).includes('HIMMEL-50') && JSON.stringify(c[2]).includes('HIMMEL-77'));
 
   it('HIMMEL-11001 DoD b: a polish residual files with its parent link, no override and no refusal', async () => {
     play();
