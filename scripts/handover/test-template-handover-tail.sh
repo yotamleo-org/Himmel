@@ -26,7 +26,7 @@ items() {
 
 check_tail() {
   local label="$1" list touch total after last bad
-  list=$(items < "$2")
+  list=$(items)
   total=$(printf '%s\n' "$list" | grep -c .)
   touch=$(printf '%s\n' "$list" | grep -n "\`touch\`" | head -n 1 | cut -d: -f1)
   if [ -z "$touch" ]; then
@@ -61,10 +61,10 @@ else
   ko "items 1 to 3 are not next --arm, the HANDOFF and the touch: $(printf '%s\n' "$list" | head -n 3)"
 fi
 
-check_tail "chief-template.md" "$TEMPLATE"
+check_tail "chief-template.md" < "$TEMPLATE"
 
 neg_pass=$pass neg_fail=$fail
-check_tail "negative control" <(cat <<'NEG_EOF'
+check_tail "negative control" >/dev/null <<'NEG_EOF'
 ## Handing over
 
 1. `/chief next --arm --doc x`
@@ -77,14 +77,13 @@ check_tail "negative control" <(cat <<'NEG_EOF'
 
 Write every bullet below with
 NEG_EOF
-) >/dev/null
 caught=$(( fail - neg_fail ))
 pass=$neg_pass fail=$neg_fail
 if [ "$caught" -eq 2 ]; then ok "negative control: the old item 5 fails the re-arm and the LIVE-wait rows"
 else ko "negative control: the old item 5 failed $caught of the 2 rows it must fail"; fi
 
 neg_pass=$pass neg_fail=$fail
-check_tail "wait-only control" <(cat <<'WAIT_EOF'
+check_tail "wait-only control" >/dev/null <<'WAIT_EOF'
 ## Handing over
 
 1. `/chief next --arm --doc x`
@@ -93,7 +92,6 @@ check_tail "wait-only control" <(cat <<'WAIT_EOF'
 4. Wait until the successor confirms the succession.
 5. `bash scripts/handover/chief/chief.sh wrap "x.md" <release-token> '<one line>'`.
 WAIT_EOF
-) >/dev/null
 caught=$(( fail - neg_fail ))
 pass=$neg_pass fail=$neg_fail
 if [ "$caught" -eq 1 ]; then ok "wait-only control: a wait with no LIVE and no re-arm still fails the wait row"
