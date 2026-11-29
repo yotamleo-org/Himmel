@@ -184,11 +184,6 @@ _fr_resolve() {
     printf '%s%s\n' "${d%/}" "$rest"
 }
 
-# _fr_under_tmp_root <path> -- 0 when <path> sits inside a root a suite may point
-# a ledger at: its own TMPDIR, the system temp dir, or a run.* or session.* dir of
-# the passwd home's himmel_tmp, where run-shell-tests and quiet-run anchor suite
-# temp (a fixture may narrow TMPDIR below it). The match needs "<root>/"; the
-# root comes from the passwd entry, so a scratch HOME never moves it.
 _fr_under_tmp_root() {
     local res root r h
     res=$(_fr_resolve "${1:-}") || return 1

@@ -670,8 +670,6 @@ def main(argv):
               file=sys.stderr)
         return 2
 
-    # Not under TMPDIR: block-write-into-main-checkout.sh exempts the real temp
-    # roots, so a scratch primary there is never guarded.
     scratch_root = os.path.join(os.path.expanduser("~"), ".cache", "himmel-guard-corpus")
     try:
         os.makedirs(scratch_root, exist_ok=True)
