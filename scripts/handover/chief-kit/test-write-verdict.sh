@@ -1421,7 +1421,7 @@ printf 'class: other\nclass-reason: green\n\nthe earlier judge q34kx ruled on CI
 refused34 "evidence that does not name K as a whole word" q34ne GO "$evd/g-nok.md" --supersedes "q34k/judge:$KSHA34"
 
 CARRY35="census-reset-1@$SHA_A follow-up:HIMMEL-6352 attest:ci-green,no-data-loss,no-weakened-guard"
-block35() { tr -d '\r' < "$1" | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p'; }
+block35() { tr -d '\r' | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p'; }
 refused35() {
     local lbl=$1 q=$2 e=$3; shift 3
     rc=0; wv "$q" GO "$SHA_A" --evidence-file "$e" "$@" >/dev/null 2>"$tmp/35.err" || rc=$?
@@ -1431,7 +1431,7 @@ refused35() {
 printf 'class: other\nclass-reason: fixture\n%s\n\n## Evidence checked\n\n- all three attests hold\n' "$CARRY35" > "$evd/c35-in.md"
 rc=0; wv q35in GO "$SHA_A" --evidence-file "$evd/c35-in.md" >/dev/null 2>"$tmp/35.err" || rc=$?
 check "35: a GO with its carry line inside the Verdict block writes rc 0" "$rc" 0
-check "35: ...the stored record holds the carry line inside the Verdict block" "$(block35 "$scope_dir/q35in/judge.md" | grep -cxF "$CARRY35")" 1
+check "35: ...the stored record holds the carry line inside the Verdict block" "$(block35 < "$scope_dir/q35in/judge.md" | grep -cxF "$CARRY35")" 1
 printf 'class: other\nclass-reason: fixture\n- %s\n\n## Evidence checked\n\n- all three attests hold\n' "$CARRY35" > "$evd/c35-dash.md"
 rc=0; wv q35dash GO "$SHA_A" --evidence-file "$evd/c35-dash.md" >/dev/null 2>"$tmp/35.err" || rc=$?
 check "35: a GO with a '- ' bulleted carry line inside the block writes rc 0" "$rc" 0
