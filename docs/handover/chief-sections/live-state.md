@@ -201,4 +201,16 @@ Read on demand from `chief-template.md` `## Live state`. Moved verbatim from the
 
 A `pool-disposition:` row tagged `proof` goes to a `kind: proof` worker: `chief-sections/proof-rows.md`.
 
+**A paused ticket's wake lives on its own `pool-disposition:` line.** One grammar, read by the tick, the
+chief board and `chief-duty-sweep.sh`: a line of `## Live state` that starts `pool-disposition: <KEY> <verb>`
+(`<verb>` one of `slice`, `close`, `question`, `hold`, `park`) and carries a token `wake=<event>[,<event>]`, an
+event being `pr:<n>` (or `pr-<n>-merge`), `done:<KEY>`, `date:<YYYY-MM-DD>` or `file:<absolute path>`. Only a `pr:`
+event, or a `done:<KEY>` whose KEY has a live owner (a live worker or an open PR naming it), is a wake target, so a
+ticket cannot wake on its own key; `date:` and `file:` hold nothing (decisions 1281, 1282). Prose on the `queue:` line is never read as a wake. An open RESUME doc
+(an `open-resume-notes.sh` NOTE row) whose ticket has no live worker, no open PR and no such line is a
+`DUTY resume-unowned <KEY> <doc> <age>`, and a `wake=done:<label>` that names a worker label instead of a ticket key
+is named in that duty: stale when no fleet manifest holds the label. `chief.sh next` refuses with exit 13 while any
+such duty is open and names each key; relaunch it, or write
+`pool-disposition: <KEY> hold <what it waits on> wake=pr:<n>|done:<KEY>`, then retry.
+
 A per-version ruling outlives its chief in the readiness record. Write it with `scripts/handover/chief-kit/readiness.sh append <version> <KEY> a|b|c|d --evidence <text> [--blocker <KEY or decision>]` and read it with `readiness.sh read <version>`; rows land in `release/<version>/readiness.jsonl`. `tick.sh --pool-dispositions --doc` reads the record: the tick carries `blocked=<n> chief-sign=<n>[:<age>] rows-stale=<n>` after `chief-owed=`, and a live c or d row counts its key as disposed, except an invalid line, a held key, and a key carrying a CLOSE-OR-DISPATCH drift row whose readiness row names a bare decision number: those stay unresolved.
