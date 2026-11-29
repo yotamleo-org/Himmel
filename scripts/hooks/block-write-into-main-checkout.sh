@@ -4975,7 +4975,15 @@ _bwimc_check_interp_body() {
                 _bwimc_asg_name=${BASH_REMATCH[1]}; _bwimc_asg_val=${BASH_REMATCH[2]}
                 _bwimc_asg_qre="$_bwimc_asg_name\\+?=\"([^\"]*)\""
                 _bwimc_asg_sre="$_bwimc_asg_name\\+?='([^']*)'"
-                if { [[ $_bwimc_ib_raw =~ $_bwimc_asg_qre ]] || [[ $_bwimc_ib_raw =~ $_bwimc_asg_sre ]]; } \
+                _bwimc_asg_n=0
+                _bwimc_asg_pat="$_bwimc_asg_name="
+                _bwimc_asg_rest=${_bwimc_ib_raw//"$_bwimc_asg_pat"/}
+                _bwimc_asg_n=$(( (${#_bwimc_ib_raw} - ${#_bwimc_asg_rest}) / ${#_bwimc_asg_pat} ))
+                _bwimc_asg_pat="$_bwimc_asg_name+="
+                _bwimc_asg_rest=${_bwimc_ib_raw//"$_bwimc_asg_pat"/}
+                _bwimc_asg_n=$(( _bwimc_asg_n + (${#_bwimc_ib_raw} - ${#_bwimc_asg_rest}) / ${#_bwimc_asg_pat} ))
+                if [ "$_bwimc_asg_n" = 1 ] \
+                    && { [[ $_bwimc_ib_raw =~ $_bwimc_asg_qre ]] || [[ $_bwimc_ib_raw =~ $_bwimc_asg_sre ]]; } \
                     && [ "${BASH_REMATCH[1]}" = "$_bwimc_asg_val" ]; then
                     _bwimc_ib_ro=1
                 fi

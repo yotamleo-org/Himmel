@@ -1619,8 +1619,12 @@ check_both "11798 ctl bash -c 'time cp a primary/b' denies" block \
     "$(_j11798 "bash -c 'time cp a $FIX/primary/b'" "$FIX/wt")"
 check_both "11798 r2 bash -c 'FOO+=x test -e <primary>/git-b' from primary allows (a += prefix is an assignment)" allow \
     "$(_j11798 "bash -c 'FOO+=x test -e $FIX/primary/git-b'" "$FIX/primary")"
-check_both "11798 r2 bash -c 'TF+=\"a b c\"; for ...; do time sleep 0; done' from primary allows (a quoted += value with spaces)" allow \
-    "$(_j11798 'bash -c '\''TF+="%R wall %U"; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
+check_both "11798 r2 bash -c 'TIMEFORMAT+=\"a b c\"; for ...; do time sleep 0; done' from primary allows (a quoted += value with spaces)" allow \
+    "$(_j11798 'bash -c '\''TIMEFORMAT+="%R wall %U"; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
+check_both "11798 r2 bash -c with a single-quoted TIMEFORMAT+= value from primary allows" allow \
+    "$(_j11798 "bash -c \"TIMEFORMAT+='%R wall %U'; for c in a b; do time sleep 0; done\"" "$FIX/primary")"
+check_both "11798 ctl bash -c 'T=\"x tee primary/git-f\"; T=x tee primary/git-f' (an equal quoted value elsewhere must not hide the write) denies" block \
+    "$(_j11798 "bash -c 'T=\"x tee $FIX/primary/git-f\"; T=x tee $FIX/primary/git-f'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'x/y=1 sleep primary/git-b' (a path word with =, not an assignment) denies" block \
     "$(_j11798 "bash -c 'x/y=1 sleep $FIX/primary/git-b'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'cp a b' from primary denies" block \
