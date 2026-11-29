@@ -22,6 +22,8 @@ FAILED=0
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/armrr.XXXXXX") || exit 1
 TMP=$(cd "$TMP" && pwd -P)
 trap 'rm -rf "$TMP"' EXIT
+mkdir "$TMP/session.suite" || exit 1
+export HIMMEL_TMP_ROOT="$TMP" TMPDIR="$TMP/session.suite"
 
 ok()   { echo "PASS $1"; }
 fail() { echo "FAIL $1${2:+ — $2}"; FAILED=$((FAILED + 1)); }

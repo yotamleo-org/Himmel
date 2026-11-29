@@ -4413,6 +4413,37 @@ assert_rc "9256b4 f= assignment then grep of a transcript allows" 0 \
     "$(bash_rc_of "$WT2" "f=$S9TR; grep x \"\$f\"" HOME="$S9H")"
 assert_rc "9256b5 cp into ~/.claude/projects from a scratchpad denies" 2 \
     "$(bash_rc_of "$WT2" "cp $S9SP/a.txt $S9H/.claude/projects/-home-u-Documents-github-himmel/" HOME="$S9H")"
+DR=$(. "$(dirname "${BASH_SOURCE[0]}")/../lib/himmel-tmp.sh" && himmel_tmp_home_root) || DR=''
+mkdir -p "$DR" 2>/dev/null || true
+DRRUN=$(mktemp -d "$DR/run.zzXXXXXX") || DRRUN="$DR/run.zz-missing"
+DRSES=$(mktemp -d "$DR/session.zzXXXXXX") || DRSES="$DR/session.zz-missing"
+DRSIB=$(mktemp -d "$DR/zzXXXXXX") || DRSIB="$DR/zz-missing"
+assert_rc "11773a cp out of a transcript into a run.* dir of the disk temp root allows" 0 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DRRUN/t.jsonl" HOME="$S9H")"
+assert_rc "11773b cp out of a transcript into a session.* dir of the disk temp root allows" 0 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DRSES/t.jsonl" HOME="$S9H")"
+assert_rc "11773c cp out of a transcript into a sibling dir of the disk temp root denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DRSIB/t.jsonl" HOME="$S9H")"
+assert_rc "11773d cp out of a transcript onto the disk temp root itself denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DR/" HOME="$S9H")"
+assert_rc "11773e cp out of a transcript into a .claude path under a run.* dir denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DRRUN/.claude/t.jsonl" HOME="$S9H")"
+assert_rc "11773f cp from a run.* dir onto the live settings.json denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $DRRUN/t.jsonl $S9SET" HOME="$S9H")"
+DROUT=/usr/bin
+DRLNK="$DR/run.zzln$$"
+ln -s "$DROUT" "$DRLNK" 2>/dev/null || true
+ln -s "$DROUT/env" "$DRRUN/abc.jsonl" 2>/dev/null || true
+assert_rc "11773g cp into a run.* dir that is a symlink out of the disk temp root denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DRLNK/t.jsonl" HOME="$S9H")"
+assert_rc "11773h cp into a run.* dir holding a same-named symlink out of the disk temp root denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DRRUN/" HOME="$S9H")"
+assert_rc "11773i cp into a suffixless run dir of the disk temp root denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DR/run/t.jsonl" HOME="$S9H")"
+assert_rc "11773j cp into a run. name with an empty suffix denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DR/run./t.jsonl" HOME="$S9H")"
+rm -f "$DRLNK" "$DRRUN/abc.jsonl"
+rmdir "$DRRUN" "$DRSES" "$DRSIB" 2>/dev/null || true
 assert_rc "9256b6 cp of a transcript onto the ~/.claude directory itself denies" 2 \
     "$(bash_rc_of "$WT2" "cp $S9TR $S9H/.claude" HOME="$S9H")"
 assert_rc "9256b7 mv of a transcript out of ~/.claude/projects denies" 2 \

@@ -685,4 +685,19 @@ else
   fail "P20: mktemp failed"
 fi
 
+echo "== P21: every lane and sentinel root is a run dir under the disk temp root, never /tmp =="
+p21_hits=$(grep -nE 'mktemp[^|]*"/tmp/' "$(cd "$(dirname "$0")" && pwd)/run-shell-tests.sh"); p21_rc=$?
+if [ "$p21_rc" -eq 1 ] && [ -z "$p21_hits" ]; then pass "P21: run-shell-tests.sh makes no temp root under literal /tmp"; else fail "P21: literal /tmp roots remain: $p21_hits"; fi
+
+echo "== P22: two runs with different TMPDIRs share one machine-wide suite lock =="
+p22_lib="$(cd "$(dirname "$0")" && pwd)/../lib/himmel-tmp.sh"
+# shellcheck disable=SC2016  # the child shell expands $1
+p22_a="$(env -u HIMMEL_TMP_ROOT TMPDIR=/nonexistent-a bash -c '. "$1" && himmel_suite_lock_dir scripts' _ "$p22_lib" 2>/dev/null)"
+# shellcheck disable=SC2016  # the child shell expands $1
+p22_b="$(env -u HIMMEL_TMP_ROOT TMPDIR=/nonexistent-b HIMMEL_TMP_ROOT=/nonexistent-c bash -c '. "$1" && himmel_suite_lock_dir scripts' _ "$p22_lib" 2>/dev/null)"
+if [ -n "$p22_a" ] && [ "$p22_a" = "$p22_b" ]; then pass "P22: the default lock is the same for two TMPDIRs and HIMMEL_TMP_ROOTs ($p22_a)"; else fail "P22: lock dirs differ: [$p22_a] vs [$p22_b]"; fi
+case "$p22_a" in /nonexistent-*|/tmp/*) fail "P22: the default lock [$p22_a] follows TMPDIR or sits in /tmp" ;; *) pass "P22: the default lock follows neither TMPDIR nor HIMMEL_TMP_ROOT" ;; esac
+# shellcheck disable=SC2016  # a literal $_scan_key is the text searched for
+if grep -q 'himmel_suite_lock_dir "\$_scan_key"' "$(cd "$(dirname "$0")" && pwd)/run-shell-tests.sh"; then pass "P22: the runner takes its default lock from himmel_suite_lock_dir"; else fail "P22: the runner does not use himmel_suite_lock_dir"; fi
+
 rst_tally

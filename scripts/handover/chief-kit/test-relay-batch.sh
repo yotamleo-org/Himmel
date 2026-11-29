@@ -670,4 +670,74 @@ check "a moved row is still relayed" "send DEMO-40-N90-lett-2026-10-28" "$(cat "
 check "a moved row counts in the tally" "1" "$(printf '%s\n' "$outm" | grep -c '^RELAYED 1 of 1$')"
 rm -f "${PDOC%.md}.fleet.moved.json"
 
+KEY=HIMMEL
+unset RELAY_BATCH_T3_WAITING RELAY_BATCH_T3_BUDGET WAITING_THREADS_LIST WAITING_THREADS_PROJECT T3_SEND_BIN T3_SEND_PROJECT
+TDOC="$WORK/DEMO-nextleg-2026-10-08T-chief.md"
+# shellcheck disable=SC2016  # the backticks are literal Live state markers
+printf '# chief\n\n## Live state\n\nworkers: `N7:tok-seven:lock7:11`\nqueue: none\n\n## Results\n' > "$TDOC"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N7","lane":"native"}]}\n' "$LEG1" > "${TDOC%.md}.fleet.json"
+census DEMO-1-N7-alpha
+TW="$WORK/tw-stub.sh"
+cat > "$TW" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$WORK/tw.calls"
+[ ! -f "$WORK/tw.err" ] || cat "$WORK/tw.err" >&2
+[ ! -f "$WORK/tw.out" ] || cat "$WORK/tw.out"
+[ ! -f "$WORK/tw.sleep" ] || exec sleep "\$(cat "$WORK/tw.sleep")"
+exit "\$(cat "$WORK/tw.rc" 2>/dev/null || echo 0)"
+EOF
+tw_reset() { rm -f "$WORK/tw.calls" "$WORK/tw.err" "$WORK/tw.out" "$WORK/tw.sleep" "$WORK/tw.rc"; }
+last_line() { printf '%s\n' "$1" | tail -n 1; }
+export RELAY_BATCH_T3_TIMEOUT=3
+tw_reset
+outbase="$(RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 2>&1)"
+BASE_LAST="$(last_line "$outbase")"
+check "a run with no waiting thread ends with the plain tally" "RELAYED 1 of 1" "$BASE_LAST"
+
+printf '%s\t%s\t%s\t%s\n' "$KEY-901" "019e:aa:1" "run:thread:019e:aa:1:ordinal:2" "2026-11-28T10:00:00Z" > "$WORK/tw.out"
+printf '%s\t%s\t%s\t%s\n' "$KEY-902" "019e:bb:2" "run:thread:019e:bb:2:ordinal:1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$WORK/tw.out"
+outr1="$(RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 2>&1)"
+check "(R1) two rows, one of them a second old, are named in the last line" "$BASE_LAST t3-waiting=$KEY-901@019e:aa:1,$KEY-902@019e:bb:2" "$(last_line "$outr1")"
+suffix="$(last_line "$outr1" | sed 's/.* t3-waiting=//')"
+check "(R1) each pair splits at its one @" "$KEY-901 019e:aa:1|$KEY-902 019e:bb:2" "$(printf '%s\n' "$suffix" | tr ',' '\n' | sed 's/@/ /' | paste -sd'|' -)"
+check "(R1) the helper was given --doc" "--doc $TDOC" "$(head -n 1 "$WORK/tw.calls")"
+
+tw_reset
+outr2="$(RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 2>&1)"
+check "(R2) a helper that prints nothing: the plain tally" "$BASE_LAST" "$(last_line "$outr2")"
+echo 3 > "$WORK/tw.rc"
+outr2b="$(RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 2>&1)"
+check "(R2) exit 3: the plain tally and no unread line" "$BASE_LAST|0" "$(last_line "$outr2b")|$(printf '%s\n' "$outr2b" | grep -c '^T3-WAITING-UNREAD')"
+echo 4 > "$WORK/tw.rc"; printf 'off bucket=x project=y\n' > "$WORK/tw.out"
+outr2c="$(RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 2>&1)"
+check "(R2) exit 4: the plain tally, no unread line and no off line" "$BASE_LAST|0|0" "$(last_line "$outr2c")|$(printf '%s\n' "$outr2c" | grep -c '^T3-WAITING-UNREAD')|$(printf '%s\n' "$outr2c" | grep -c '^off bucket')"
+
+tw_reset
+echo 2 > "$WORK/tw.rc"; printf 'SECRETTITLE on stderr\n' > "$WORK/tw.err"; printf '%s\t%s\t%s\t%s\n' "$KEY-901" a run:a:1 2026-11-28T10:00:00Z > "$WORK/tw.out"
+outr3="$(RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 2>&1)"
+check "(R3) exit 2: the unread line comes just before the plain tally" "T3-WAITING-UNREAD rc=2|$BASE_LAST" "$(printf '%s\n' "$outr3" | tail -n 2 | paste -sd'|' -)"
+check "(R3) no title text and no discarded row in the output" "0" "$(printf '%s\n' "$outr3" | grep -c 'SECRETTITLE\|run:a:1')"
+
+tw_reset
+printf '%s\t%s\t%s\t%s\n' "$KEY-901" a run:a:1 2026-11-28T10:00:00Z > "$WORK/tw.out"; echo 6 > "$WORK/tw.sleep"
+outr4="$(RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 2>&1)"
+check "(R4) a helper that prints a row then outlasts the timeout: unread rc=124 and no suffix" "T3-WAITING-UNREAD rc=124|$BASE_LAST" "$(printf '%s\n' "$outr4" | tail -n 2 | paste -sd'|' -)"
+
+tw_reset
+outr5="$(RELAY_BATCH_T3_BUDGET=1 RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 2>&1)"
+check "(R5) a spent budget never runs the helper and reports rc=124" "no|T3-WAITING-UNREAD rc=124|$BASE_LAST" "$([ -e "$WORK/tw.calls" ] && echo yes || echo no)|$(printf '%s\n' "$outr5" | tail -n 2 | paste -sd'|' -)"
+RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 >/dev/null 2>&1
+check "(R5 control) with the default budget the same helper runs" "yes" "$([ -e "$WORK/tw.calls" ] && echo yes || echo no)"
+
+mkdir -p "$WORK/sentinel" "$WORK/rb6/himmel"
+printf '#!/usr/bin/env bash\ntouch "%s/sentinel/called"\nexit 1\n' "$WORK" > "$WORK/sentinel/t3"; chmod +x "$WORK/sentinel/t3"
+outr6="$(T3_SEND_BIN="$WORK/sentinel/t3" bash "$RB" "$TDOC" --successor S11 2>&1)"
+check "(R6) the real helper, a bucket that is not the project's: the plain tally, no unread line, no T3 call" "$BASE_LAST|0|no" "$(last_line "$outr6")|$(printf '%s\n' "$outr6" | grep -c '^T3-WAITING-UNREAD')|$([ -e "$WORK/sentinel/called" ] && echo yes || echo no)"
+HDOC="$WORK/rb6/himmel/chief.md"
+cp "$TDOC" "$HDOC"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N7","lane":"native"}]}\n' "$LEG1" > "${HDOC%.md}.fleet.json"
+WAITING_THREADS_PROJECT='echo /x/himmel' T3_SEND_BIN="$WORK/sentinel/t3" bash "$RB" "$HDOC" --successor S11 >/dev/null 2>&1
+check "(R6 control) a bucket named like the project reaches the T3 call" "yes" "$([ -e "$WORK/sentinel/called" ] && echo yes || echo no)"
+unset RELAY_BATCH_T3_TIMEOUT
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

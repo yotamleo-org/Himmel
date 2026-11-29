@@ -56,11 +56,16 @@
 # A WRAPPED worker (queue lock free and its newest marker bullet WRAPPED) is finished: it is
 # neither relayed nor counted, whether or not the Live state still lists it. The run ends
 # with `RELAYED <n> of <m>`: n workers delivered, m the manifest's non-lockless, non-wrapped
-# workers (the live fleet), so a tick can flag drift.
+# workers (the live fleet), so a tick can flag drift. When scripts/t3/waiting-threads.sh --doc <chief doc> lists
+# idle T3 work threads that name a ticket and that no manifest watches, the last line ends
+# ` t3-waiting=<TICKET>@<threadId>[,<TICKET>@<threadId>...]`: a snapshot at the hand-over with no idle floor, and
+# n and m never count threads. A failed or timed-out read prints `T3-WAITING-UNREAD rc=<n>` before the last line.
 #
 # Seams (tests): INBOX_SEND replaces inbox-send.sh; RELAY_BATCH_CENSUS is a script
 # printing claude_sessions-format census lines; RELAY_BATCH_BUS replaces the bus CLI;
 # RELAY_BATCH_BUS_TIMEOUT is the one deadline for all bus sends (seconds, default 15).
+# The waiting-threads read: RELAY_BATCH_T3_WAITING replaces the helper, RELAY_BATCH_T3_TIMEOUT bounds it (default 15 s)
+# and RELAY_BATCH_T3_BUDGET (default 55) minus the seconds already spent caps that bound; under 2 s it is skipped as rc 124.
 # Exit: 0 ok (skips are not errors); 1 a claudex delivery failed; 2 usage.
 # PLATFORM GUARD: Linux-only kit, bash 3.2-safe; needs jq.
 set -uo pipefail
@@ -432,5 +437,31 @@ if [ -f "$manifest" ]; then
         printf '%s\n' "$lrows"
     fi
 fi
-echo "RELAYED $sent of $total"
+t3w_budget="${RELAY_BATCH_T3_BUDGET:-55}"; case "$t3w_budget" in ''|*[!0-9]*) t3w_budget=55 ;; esac
+t3w_cap="${RELAY_BATCH_T3_TIMEOUT:-15}"; case "$t3w_cap" in ''|*[!0-9]*) t3w_cap=15 ;; esac
+t3w_t=$(( 10#$t3w_budget - SECONDS ))
+[ "$t3w_t" -le "$((10#$t3w_cap))" ] || t3w_t="$((10#$t3w_cap))"
+t3w_out=""; t3w_rc=124
+if [ "$t3w_t" -ge 2 ]; then
+    t3w_out="$(timeout -k 2 "$t3w_t" bash "${RELAY_BATCH_T3_WAITING:-$HERE/../../t3/waiting-threads.sh}" --doc "$doc" </dev/null 2>/dev/null)"; t3w_rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the helper's exit code is read below, stderr carries no list text by design
+fi
+t3w_suffix=""
+case "$t3w_rc" in
+    0)
+        while IFS=$'\t' read -r t3w_tk t3w_id t3w_run t3w_upd; do
+            [ -n "$t3w_tk" ] || continue
+            case "$t3w_tk$t3w_id$t3w_run$t3w_upd" in *[!A-Za-z0-9:%._-]*) continue ;; esac
+            t3w_suffix="${t3w_suffix:+$t3w_suffix,}$t3w_tk@$t3w_id"
+        done <<EOF
+$t3w_out
+EOF
+        ;;
+    3|4) ;;
+    *) echo "T3-WAITING-UNREAD rc=$t3w_rc" ;;
+esac
+if [ -n "$t3w_suffix" ]; then
+    echo "RELAYED $sent of $total t3-waiting=$t3w_suffix"
+else
+    echo "RELAYED $sent of $total"
+fi
 exit "$rc"

@@ -189,6 +189,22 @@
 #   WAKE t3-relay ask-resolve <label> t3_kind is ask. The waiter takes no READY or resolve action on such a row (no worker-ready,
 #                               ready or resolve wake, no ready-check, worker-event or auto-go; auto_go on or off), so the chief
 #                               sees the attempt and nothing runs. Once per bullet; the tick line follows and its key is saved.
+#   WAKE t3-waiting <TICKET> <threadId> run=<latestRunId> since=<updatedAt>   with --doc (see t3_waiting_step): the last
+#                               step of a sampled pass, never in handover mode. scripts/t3/waiting-threads.sh --doc <doc> lists the
+#                               T3 work threads that name a not-Done ticket of this project, are idle after a run and that no
+#                               manifest watches; a run idle for CHIEF_WAIT_T3_WAITING_MIN_IDLE seconds (default 900, measured from
+#                               the earlier of its updatedAt and this inbox's first sighting of it) wakes once per (thread, run)
+#                               per inbox, so a successor's inbox wakes again. One block holds every new row, then the tick line;
+#                               its key is not saved. The line carries ids only, never a title. Seams: CHIEF_WAIT_T3_WAITING (the
+#                               helper), CHIEF_WAIT_T3_WAITING_TIMEOUT (default 15). A run that stubs tick.sh (CHIEF_WAIT_TICK)
+#                               calls the helper only through an explicit CHIEF_WAIT_T3_WAITING.
+#   WAKE t3-waiting unread rc=<n>  the helper failed (exit 2, any other exit but 3 and 4, or a timeout) on three passes in a
+#                               row: once per streak; a failed read leaves the seen and pending files as they were.
+#   digest t3-waiting off bucket=<b> project=<p>  the helper exited 4 (the bucket is not the T3 project's): one housekeeping
+#                               line per inbox. Exit 3 (no T3 CLI) is silent.
+#                               State files: <inbox>.wait.t3waiting.seen (`<threadId> <runId>` per woken pair, never pruned),
+#                               .pending (`<threadId> <runId> <first-seen epoch> <misses>`; a pair absent for three passes in
+#                               a row is dropped), .fail (the failure streak), .off (the digest marker).
 #   WAKE worker-renudge <label> <go-owed|answer-owed> waited=<m>m n=<k> hold=<hold id> [id=<id> head=<sha>] [t3=ask]
 #                               with --workers-from: a worker still owed a GO or an answer (chief_owed_state, scripts/lib/
 #                               chief-owed.sh), again once per 30-minute slot of this inbox, with no cap on k. A slot
@@ -3448,6 +3464,81 @@ $out
 EOF
     [ -n "$woke" ]
 }
+t3w_seen="$inbox.wait.t3waiting.seen"
+t3w_pending="$inbox.wait.t3waiting.pending"
+t3w_fail="$inbox.wait.t3waiting.fail"
+t3w_off="$inbox.wait.t3waiting.off"
+t3_waiting_step() {
+    local out rc tmo floor now n line tk id run upd first misses base ue pair
+    local listed=$'\n' wakes="" newseen="" newpend=""
+    [ -n "$console_doc" ] || return 1
+    [ -z "${CHIEF_WAIT_TICK:-}" ] || [ -n "${CHIEF_WAIT_T3_WAITING:-}" ] || return 1
+    tmo="${CHIEF_WAIT_T3_WAITING_TIMEOUT:-15}"; case "$tmo" in ''|*[!0-9]*) tmo=15 ;; esac
+    tmo=$(( 10#$tmo )); [ "$tmo" -gt 0 ] || tmo=15
+    floor="${CHIEF_WAIT_T3_WAITING_MIN_IDLE:-900}"; case "$floor" in ''|*[!0-9]*) floor=900 ;; esac
+    out="$(timeout -k 2 "$tmo" bash "${CHIEF_WAIT_T3_WAITING:-$REPO/scripts/t3/waiting-threads.sh}" --doc "$console_doc" </dev/null 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the helper's exit code is read below, stderr carries no list text by design
+    case "$rc" in
+        0) rm -f "$t3w_fail" ;;
+        3) rm -f "$t3w_fail"; return 1 ;;
+        4)
+            rm -f "$t3w_fail"
+            [ ! -e "$t3w_off" ] || return 1
+            : > "$t3w_off" 2>/dev/null
+            line="${out%%$'\n'*}"
+            case "$line" in 'off bucket='*' project='*) housekeeping_add t3-waiting "$line"; return ;; esac
+            return 1 ;;
+        *)
+            n=""; [ ! -r "$t3w_fail" ] || IFS= read -r n < "$t3w_fail"; case "$n" in ''|*[!0-9]*) n=0 ;; esac
+            n=$(( 10#$n + 1 )); printf '%s\n' "$n" > "$t3w_fail" 2>/dev/null
+            [ "$n" -eq 3 ] || return 1
+            printf 'WAKE t3-waiting unread rc=%s\n' "$rc"
+            return 0 ;;
+    esac
+    now="$(date +%s)"
+    while IFS=$'\t' read -r tk id run upd; do
+        [ -n "$tk" ] || continue
+        case "$tk$id$run$upd" in *[!A-Za-z0-9:%._-]*) continue ;; esac
+        pair="$id $run"
+        listed="$listed$pair"$'\n'
+        grep -qxF -- "$pair" "$t3w_seen" 2>/dev/null && continue
+        first="$(awk -v p="$pair" '$1 " " $2 == p { print $3; exit }' "$t3w_pending" 2>/dev/null)"  # swallow-ok: no pending file reads empty, a first sighting
+        case "$first" in ''|*[!0-9]*) first="$now" ;; esac
+        base="$first"
+        ue="$(date -u -d "$upd" +%s 2>/dev/null)" || ue=""  # gnu-ok: Linux-only kit; swallow-ok: an unparseable updatedAt leaves the first sighting alone as the idle start
+        case "$ue" in ''|*[!0-9]*) ;; *) [ "$ue" -ge "$base" ] || base="$ue" ;; esac
+        if [ $(( now - base )) -ge "$floor" ]; then
+            wakes="${wakes}WAKE t3-waiting $tk $id run=$run since=$upd
+"
+            newseen="$newseen$pair
+"
+        else
+            newpend="$newpend$id $run $first 0
+"
+        fi
+    done <<EOF
+$out
+EOF
+    if [ -r "$t3w_pending" ]; then
+        while IFS=' ' read -r id run first misses; do
+            [ -n "$id" ] || continue
+            case "$listed" in *$'\n'"$id $run"$'\n'*) continue ;; esac
+            grep -qxF -- "$id $run" "$t3w_seen" 2>/dev/null && continue
+            misses=$(( 10#${misses:-0} + 1 ))
+            [ "$misses" -lt 3 ] || continue
+            newpend="$newpend$id $run $first $misses
+"
+        done < "$t3w_pending"
+    fi
+    if [ -n "$newpend" ]; then
+        printf '%s' "$newpend" > "$t3w_pending.tmp" 2>/dev/null && mv -f "$t3w_pending.tmp" "$t3w_pending" 2>/dev/null
+    else
+        rm -f "$t3w_pending"
+    fi
+    [ -n "$wakes" ] || return 1
+    printf '%s' "$wakes"
+    printf '%s' "$newseen" >> "$t3w_seen" 2>/dev/null
+    return 0
+}
 ask_file="$inbox.wait.askrow"
 ask_row_wake() {
     local label ldoc bullet rest kind sum
@@ -4423,6 +4514,10 @@ while :; do
     fi
     if [ -z "$handover_live" ] && housekeeping_flush; then
         exit_reason='wake-housekeeping'; exit 0
+    fi
+    if [ -z "$handover_live" ] && [ -n "$renudge_sampled" ] && t3w_out="$(t3_waiting_step)"; then
+        printf '%s\n%s\n' "$t3w_out" "$tick_line"
+        exit_reason='wake-t3-waiting'; exit 0
     fi
     heartbeat waiting
     stream_stop_point
