@@ -506,12 +506,17 @@ try {
     let lifecycle = false;
     let optional = false;
     let failClosed = false;
+    let entryTimeout = false;
     let i = 0;
     while (i < words.length && bare(words[i]).startsWith('--')) {
       const flag = bare(words[i]);
       if (flag === '--chain') chain = true;
       else if (flag === '--lifecycle') lifecycle = true;
-      else if (flag === '--optional') optional = true;
+      else if (flag.startsWith('--entry-timeout-s')) {
+        const seconds = /^--entry-timeout-s=([1-9][0-9]*)$/.exec(flag);
+        if (!seconds || +seconds[1] < 61 || +seconds[1] > 600 || entryTimeout || bare(words[i - 1] || '') !== '--chain') bad(flag);
+        entryTimeout = true;
+      } else if (flag === '--optional') optional = true;
       else if (flag === '--fail-closed-when') {
         if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(bare(words[i + 1] || ''))) bad(words[i + 1] || flag);
         failClosed = true;
@@ -524,6 +529,7 @@ try {
     if (failClosed && !optional) bad('--fail-closed-when');
     if (chain && (optional || failClosed)) bad('--chain');
     if (lifecycle && !chain) bad('--lifecycle');
+    if (lifecycle && entryTimeout) bad('--entry-timeout-s');
     for (const word of chain ? rest : [rest[0]]) {
       if (word.startsWith('${CLAUDE_PLUGIN_ROOT}') || word.startsWith('"${CLAUDE_PLUGIN_ROOT}')) continue;
       const hit = PROJECT.map((re) => word.match(re)).find(Boolean);

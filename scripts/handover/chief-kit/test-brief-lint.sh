@@ -1637,6 +1637,19 @@ g22 g22g "$(gw_cmd '--fail-closed-when A=1 "$CLAUDE_PROJECT_DIR/scripts/hooks/gu
 g22 g22h "$(gw_cmd '--chain --optional "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22h --chain with --optional is refused" 'cannot read hook command'
 g22 g22i "$(gw_cmd '--optional --fail-closed-when "A=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_refused "G22i.ctl the plugin's quoted flag value is read, and the member after it" "$tmp/g22i.md" 'scripts/lib/g-lib.sh (run by scripts/hooks/guard-g.sh)'
 g22 g22d "$(gw_cmd '"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh" startup')"; g_refused "G22d an argument word after a single member is an argument" "$tmp/g22d.md" 'scripts/lib/g-lib.sh (run by scripts/hooks/guard-g.sh)'
+g22 g22j "$(gw_cmd '--chain --entry-timeout-s=180 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_refused "G22j --chain --entry-timeout-s=180 is read, and the member after it" "$tmp/g22j.md" 'scripts/lib/g-lib.sh (run by scripts/hooks/guard-g.sh)'
+g22 g22k "$(gw_cmd '--chain --entry-timeout-s=61 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_refused "G22k the declared ceiling's low bound 61 is read" "$tmp/g22k.md" 'scripts/lib/g-lib.sh (run by scripts/hooks/guard-g.sh)'
+g22 g22l "$(gw_cmd '--chain --entry-timeout-s=600 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_refused "G22l the declared ceiling's high bound 600 is read" "$tmp/g22l.md" 'scripts/lib/g-lib.sh (run by scripts/hooks/guard-g.sh)'
+g22 g22m "$(gw_cmd '--chain --entry-timeout-s=60 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22m a ceiling under 61 is refused" 'cannot read hook command'
+g22 g22n "$(gw_cmd '--chain --entry-timeout-s=601 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22n a ceiling over 600 is refused" 'cannot read hook command'
+g22 g22o "$(gw_cmd '--chain --entry-timeout-s=0180 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22o a leading-zero ceiling is refused" 'cannot read hook command'
+g22 g22p "$(gw_cmd '--chain --entry-timeout-s=1e2 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22p a non-digit ceiling is refused" 'cannot read hook command'
+g22 g22q "$(gw_cmd '--chain --entry-timeout-s 180 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22q a ceiling in a separate word is refused" 'cannot read hook command'
+g22 g22r "$(gw_cmd '--chain --entry-timeout-s=180 --entry-timeout-s=180 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22r a repeated ceiling is refused" 'cannot read hook command'
+g22 g22s "$(gw_cmd '--entry-timeout-s=180 --chain "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22s a ceiling before --chain is refused" 'cannot read hook command'
+g22 g22t "$(gw_cmd '--entry-timeout-s=180 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22t a ceiling on a lone hook is refused" 'cannot read hook command'
+g22 g22u "$(gw_cmd '--chain --lifecycle --entry-timeout-s=180 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22u a ceiling after --lifecycle is refused" 'cannot read hook command'
+g22 g22v "$(gw_cmd '--chain --entry-timeout-s=180 --lifecycle "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22v a ceiling together with --lifecycle is refused" 'cannot read hook command'
 
 CW_G26="$tmp/cwd-g26"; mk_gw "$CW_G26" || exit 1
 rm -f "$CW_G26/scripts/hooks/guard-g.sh"; ln -s guard-g.sh "$CW_G26/scripts/hooks/guard-g.sh"

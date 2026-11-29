@@ -792,8 +792,10 @@ test('an unrecognised .sh under a foreign event key is left untouched (isolation
 function withDeclaredBashChain(edit, check) {
   withFixture((fixture) => {
     const settings = JSON.parse(readFileSync(fixture, 'utf8'));
-    const group = settings.hooks.PreToolUse.find((g) => g.matcher === 'Bash' && g.hooks.some((h) => String(h.command).includes('--chain "')));
-    const hook = group.hooks.find((h) => String(h.command).includes('--chain "'));
+    const chainWord = /--chain (?:--entry-timeout-s=[0-9]+ )?"/;
+    const group = settings.hooks.PreToolUse.find((g) => g.matcher === 'Bash' && g.hooks.some((h) => chainWord.test(String(h.command))));
+    const hook = group.hooks.find((h) => chainWord.test(String(h.command)));
+    hook.command = hook.command.replaceAll(/--chain --entry-timeout-s=[0-9]+ "/g, '--chain "');
     edit(hook);
     writeFileSync(fixture, `${JSON.stringify(settings, null, 2)}\n`);
     check(invoke('--check', fixture));

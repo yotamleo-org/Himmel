@@ -686,7 +686,8 @@ normal suite load is worse than 600 s):
 | **synchronous external call** | `60` | the hook itself blocks on `gh`, `at`/`crontab`, or ≥2 `py_armor` calls (each capped at `PY_ARMOR_TIMEOUT`, default 10 s) |
 
 Both tiers size a **single** hook. A `--chain` entry is bounded as
-a unit, so it takes `60` once it has several members regardless of their tier —
+a unit, so it takes `60` once it has several members regardless of their tier
+(`180`, declared, on the four Claude Code PreToolUse chains) —
 the bound has to cover them serially, or the tail of the chain is skipped
 fail-open. See the dispatcher section below.
 
@@ -756,10 +757,13 @@ unchanged; only the launcher's own process count falls.
   chain, never taken as the max of its members: the members' 15 s fast-guard
   bound would become a 15 s budget for all ten of them, and a single slow member
   could burn it before the later security guards ever ran — a PreToolUse timeout
-  fails OPEN, so those guards would be silently skipped. The multi-member chains
-  sit at `60` for that reason (28× the measured p95, and no added worst-case wall
-  clock: the `*`-matcher `auto-arm-on-cap.sh` entry already bounds every tool call
-  at 60 s). See the SLO note below.
+  fails OPEN, so those guards would be silently skipped. The four Claude Code
+  PreToolUse chains declare `--entry-timeout-s=180` and carry `"timeout": 180`
+  (R5 in `run-hook-with-bash.test.mjs` keeps the two equal): a must-run guard
+  gets more time when the host is slow, and a call is denied for time alone only
+  at the declared deadline. A caller that declares no ceiling keeps the 60 s
+  default and its `timeout` of at least 60 (the Antigravity PreToolUse entry,
+  under its 60 s host timeout). See the SLO note below.
 - **Each member is bounded too, and the bound is budget-aware — warn-only
   members share the clock, must-run members get their own window capped by an
   entry-safe deadline.** The entry timeout alone still lets one
@@ -784,7 +788,7 @@ unchanged; only the launcher's own process count falls.
   itself would have denied. So a must-run member's window is *also* capped, by
   an entry-safe deadline: `min(memberTimeoutMs(), entryDeadline − now)`, where
   `entryDeadline` is the entry's own `timeout` (`RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS`,
-  default 60 s) minus a safety margin
+  default 60 s for a chain that declares no ceiling) minus a safety margin
   (`RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS`, default 5 s) for the launcher's own
   start-up and exit overhead. When even the 500 ms floor cannot fit before that
   deadline, the launcher denies **without spawning the member**, fail-closed,

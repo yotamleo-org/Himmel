@@ -7,10 +7,12 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
+import { classifyCommand } from './wire-hook-bash.mjs';
 
 const require = createRequire(import.meta.url);
 const {
   DEFAULT_CHAIN_BUDGET_MS,
+  DEFAULT_ENTRY_TIMEOUT_MS,
   MIN_MEMBER_TIMEOUT_MS,
   MUST_RUN_CHAIN_MEMBERS,
   memberTimeoutMs,
@@ -3594,6 +3596,113 @@ test('every non-lifecycle --chain member wired in settings.json and every plugin
     [],
     `unclassified --chain member(s) — add to MUST_RUN_CHAIN_MEMBERS or to ADVISORY_CHAIN_MEMBERS with a reason: ${unclassified.join(', ')}`,
   );
+});
+
+const CEILING_DIGITS = /^[1-9][0-9]*$/;
+const ANTIGRAVITY_CONFIG = join(REPO_ROOT, '.agents', 'hooks.json');
+const ANTIGRAVITY_INSTALLER = join(REPO_ROOT, 'scripts', 'antigravity', 'install-antigravity-backstop.sh');
+const ANTIGRAVITY_ADAPTER = join(REPO_ROOT, 'scripts', 'hooks', 'antigravity-hook-adapter.sh');
+
+function chainCeilingProblems({ settings, agents, installer, adapter }) {
+  const problems = [];
+  const floorS = DEFAULT_ENTRY_TIMEOUT_MS / 1000;
+  if (settings && existsSync(settings)) {
+    for (const group of JSON.parse(readFileSync(settings, 'utf8')).hooks?.PreToolUse || []) {
+      for (const hook of group.hooks || []) {
+        const command = hook.command;
+        if (typeof command !== 'string' || !command.includes('run-hook-with-bash.js') || !command.includes('--chain') || command.includes('--chain --lifecycle')) continue;
+        const where = `settings PreToolUse chain (matcher ${group.matcher}, first member ${(command.match(/hooks\/([A-Za-z0-9._-]+\.sh)/) || [])[1]}, timeout ${hook.timeout})`;
+        if (classifyCommand(command).kind !== 'owned') {
+          problems.push(`${where}: not in the wirer's owned form`);
+          continue;
+        }
+        const declared = command.match(/--entry-timeout-s=(\S*)/);
+        if (declared === null) {
+          if (hook.timeout * 1000 < floorS * 1000) problems.push(`${where}: no declared ceiling and timeout is under the ${floorS} s launcher default`);
+        } else if (!CEILING_DIGITS.test(declared[1]) || Number(declared[1]) !== hook.timeout) {
+          problems.push(`${where}: declared --entry-timeout-s=${declared[1]} differs from its timeout`);
+        }
+      }
+    }
+  }
+  if (agents && existsSync(agents)) {
+    for (const group of JSON.parse(readFileSync(agents, 'utf8'))['himmel-antigravity']?.PreToolUse || []) {
+      for (const hook of group.hooks || []) {
+        if (hook.timeout * 1000 < DEFAULT_ENTRY_TIMEOUT_MS) problems.push(`antigravity config PreToolUse timeout ${hook.timeout} is under the ${floorS} s launcher default`);
+        if (String(hook.command).includes('--entry-timeout-s')) problems.push('antigravity config PreToolUse carries --entry-timeout-s');
+      }
+    }
+  }
+  if (installer && existsSync(installer)) {
+    const literal = readFileSync(installer, 'utf8').match(/--event PreToolUse"\), "timeout": ([0-9]+)/);
+    if (literal === null) problems.push('antigravity installer: the PreToolUse timeout literal was not found');
+    else if (Number(literal[1]) * 1000 < DEFAULT_ENTRY_TIMEOUT_MS) problems.push(`antigravity installer PreToolUse timeout ${literal[1]} is under the ${floorS} s launcher default`);
+  }
+  if (adapter && existsSync(adapter) && readFileSync(adapter, 'utf8').includes('--entry-timeout-s')) problems.push('antigravity adapter names --entry-timeout-s');
+  return problems;
+}
+
+function scratchSettings(mutate) {
+  const dir = makeTmpDir('chain-ceiling-');
+  const settings = JSON.parse(readFileSync(SETTINGS_PATH, 'utf8'));
+  for (const group of settings.hooks.PreToolUse) {
+    for (const hook of group.hooks) {
+      if (hook.command.includes('run-hook-with-bash.js') && hook.command.includes('--chain') && !hook.command.includes('--chain --lifecycle')) mutate(hook, group);
+    }
+  }
+  const file = join(dir, 'settings.json');
+  writeFileSync(file, JSON.stringify(settings));
+  return file;
+}
+
+const REAL_CEILING_FILES = { settings: SETTINGS_PATH, agents: ANTIGRAVITY_CONFIG, installer: ANTIGRAVITY_INSTALLER, adapter: ANTIGRAVITY_ADAPTER };
+
+test('R5: every --chain caller keeps its declared ceiling within its host timeout (real files)', () => {
+  assert.deepEqual(chainCeilingProblems(REAL_CEILING_FILES), []);
+});
+
+test('R5: four Claude Code PreToolUse chains are checked, and each declares 180 s under a 180 s timeout', () => {
+  const seen = [];
+  scratchSettings((hook) => { seen.push({ declared: hook.command.match(/--entry-timeout-s=(\S*)/)?.[1], timeout: hook.timeout }); });
+  assert.equal(seen.length, 4);
+  for (const entry of seen) assert.deepEqual(entry, { declared: '180', timeout: 180 });
+});
+
+test('R5 (I1 mutation 2): a declared ceiling under the old timeout is refused, naming each entry', () => {
+  const settings = scratchSettings((hook, group) => {
+    hook.command = hook.command.replaceAll(/--chain (?:--entry-timeout-s=\S* )?"/g, '--chain --entry-timeout-s=180 "');
+    hook.timeout = group.matcher === 'Bash' ? 63 : 60;
+  });
+  const problems = chainCeilingProblems({ settings });
+  assert.equal(problems.length, 4, problems.join('\n'));
+  for (const problem of problems) assert.match(problem, /--entry-timeout-s=180 differs from its timeout/);
+  assert.ok(problems.some((p) => /timeout 63\)/.test(p)) && problems.some((p) => /timeout 60\)/.test(p)));
+});
+
+test('R5 (I1 mutation 3): a spelling that is only the option after quote removal is not owned', () => {
+  const settings = scratchSettings((hook, group) => {
+    if (group.matcher !== 'Bash') return;
+    hook.command = hook.command.replaceAll(/--chain (?:--entry-timeout-s=\S* )?"/g, '--chain --entry-timeout"-s=600" "');
+    hook.timeout = 600;
+  });
+  const problems = chainCeilingProblems({ settings });
+  assert.equal(problems.length, 1, problems.join('\n'));
+  assert.match(problems[0], /matcher Bash.*not in the wirer's owned form/);
+});
+
+test('R5: the Antigravity lane stays at its default under its 60 s host timeout', () => {
+  const dir = makeTmpDir('chain-ceiling-agy-');
+  const agents = join(dir, 'hooks.json');
+  const config = JSON.parse(readFileSync(ANTIGRAVITY_CONFIG, 'utf8'));
+  config['himmel-antigravity'].PreToolUse[0].hooks[0].timeout = 30;
+  writeFileSync(agents, JSON.stringify(config));
+  assert.match(chainCeilingProblems({ agents }).join('\n'), /antigravity config PreToolUse timeout 30 is under the 60 s/);
+  const installer = join(dir, 'install.sh');
+  writeFileSync(installer, readFileSync(ANTIGRAVITY_INSTALLER, 'utf8').replace('--event PreToolUse"), "timeout": 60', '--event PreToolUse"), "timeout": 30'));
+  assert.match(chainCeilingProblems({ installer }).join('\n'), /antigravity installer PreToolUse timeout 30/);
+  const adapter = join(dir, 'adapter.sh');
+  writeFileSync(adapter, `${readFileSync(ANTIGRAVITY_ADAPTER, 'utf8')}\n# --entry-timeout-s=180\n`);
+  assert.match(chainCeilingProblems({ adapter }).join('\n'), /adapter names --entry-timeout-s/);
 });
 
 // ---- exact-identity incident rows and the per-chain run log -------------------
