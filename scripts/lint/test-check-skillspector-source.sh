@@ -71,7 +71,7 @@ run "$r"
 if [ "$RC" -eq 1 ]; then pass "uv tool install <name> -> exit 1"; else fail "uv tool install <name> -> rc=$RC: $OUT"; fi
 
 echo "== 6b. PyPI install with a flag, a quoted name, a range pin =="
-for line in "pip install -U skillspector" "python -m pip install --upgrade 'skillspector'" "uv pip install \"skillspector\"" "skillspector>=2.13" "pip install --index-url https://pypi.org/simple skillspector" "pip install skillspector; pip install \"skillspector @ git+https://github.com/NVIDIA/skillspector.git@d501c0d5\"" "skillspector@git+https://github.com/NVIDIA/skillspector.git@d501c0d5;pip install skillspector"; do
+for line in "pip install -U skillspector" "python -m pip install --upgrade 'skillspector'" "uv pip install \"skillspector\"" "skillspector>=2.13" "pip install --index-url https://pypi.org/simple skillspector" "pip install skillspector; pip install \"skillspector @ git+https://github.com/NVIDIA/skillspector.git@d501c0d5\"" "skillspector@git+https://github.com/NVIDIA/skillspector.git@d501c0d5;pip install skillspector" "pip install \"skillspector @ git+https://github.com/NVIDIA/skillspector.git@d501c0d5\""; do
     r="$(mkrepo "v6b-$PASS-$FAIL")"
     put "$r" docs/f.md "$line"
     run "$r"
