@@ -2764,15 +2764,18 @@ function queueOwedRequest(root: string, chat: number, name: string, base: string
           await atomicWrite(owedPinPath(root, identity), JSON.stringify({ chat }));
         }
         try { await atomicWrite(planPath, JSON.stringify(plan)); }
-        catch (e) { if (identity !== undefined) await rm(owedPinPath(root, identity), { force: true }).catch(() => {}); throw e; }
-      }
-      if (!created && !receiptOnly && identity !== undefined && await readOwedPin(root, identity) === null) {
-        await mkdir(dirname(owedPinPath(root, identity)), { recursive: true });
-        await atomicWrite(owedPinPath(root, identity), JSON.stringify({ chat }));
+        catch (e) {
+          if (identity !== undefined) await rm(owedPinPath(root, identity), { force: true }).catch((c) => console.error(`[chief-route] owed route pin not removed after a failed plan write: ${c instanceof Error ? c.message : c}`));
+          throw e;
+        }
       }
       if (plan.raw_hash !== requestHash) throw new Error('owed content changed; reconcile its original request');
       if (!Array.isArray(plan.parts) || !plan.parts.length || !plan.parts.every(p => typeof p === 'string')) throw new Error('invalid owed parts plan; reconcile ' + planPath);
       if (receiptOnly) return plan.parts;
+      if (!created && identity !== undefined && await readOwedPin(root, identity) === null) {
+        await mkdir(dirname(owedPinPath(root, identity)), { recursive: true });
+        await atomicWrite(owedPinPath(root, identity), JSON.stringify({ chat }));
+      }
       const file = join(root, "sessions", chat < 0 ? `group_${chat}` : "__chat__", "outbox.jsonl");
       const queued = (await readFile(file, "utf8").catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return ""; throw e; })).split("\n")
         .map(line => { try { return JSON.parse(line); } catch { return null; } });
