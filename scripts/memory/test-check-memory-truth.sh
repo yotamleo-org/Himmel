@@ -89,6 +89,11 @@ fresh; note ordered.md '- Incident 2026-09-22: the merge gate failed and
 1. Read scripts/handover/console/console.sh before a hand-over.'
 run
 ok "T4b an ordered item ends the incident" has "$out" "dead-path ordered.md:7 scripts/handover/console/console.sh"
+fresh; note marks.md '+ Incident 2026-09-22: the merge gate failed and
+  docs/mergeable.yml was missing.
+1. Incident 2026-09-23: scripts/handover/console/console.sh is gone.'
+run
+assert_rc "T4b a plus or ordered Incident item is skipped like a dash one" 0 "$rc"
 
 echo "== T5 placeholders, globs, URLs, ignored files, prose and paths outside the repo are not repo paths"
 fresh; note shapes.md 'See `scripts/<name>.sh`, scripts/hooks/*.sh, https://example.com/scripts/nope.sh, ~/scripts/nope.sh and /opt/scripts/nope.sh; luna 30-Resources/Tech/x.md.
