@@ -23,6 +23,8 @@
 #
 # Functions:
 #   chief_context_valid <value>            -- rc 0 iff value is 1m|standard
+#   chief_context_is_chief                 -- rc 0 iff the calling shell holds the chief
+#                                                marker and no worker marker
 #   chief_context_model_is_fable <model>   -- rc 0 iff model is Fable-family
 #   chief_context_model_takes_1m_suffix <model>
 #                                             -- rc 0 iff the model needs [1m] to
@@ -53,6 +55,10 @@ chief_context_valid() {
         1m|standard) return 0 ;;
         *) return 1 ;;
     esac
+}
+
+chief_context_is_chief() {
+    [ "${HIMMEL_CONSOLE:-}" = "1" ] && [ -z "${HIMMEL_CONSOLE_LEG:-}" ]
 }
 
 # Fable-FAMILY match, not a literal string -- fable, fable-5, claude-fable-5,
