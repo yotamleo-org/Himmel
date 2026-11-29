@@ -939,29 +939,25 @@ gw_run() {
     _gw_rc=$?
     echo "$_gw_rc|$(classify_failure "$_gw_rc" "$tmp/gw.out" "$tmp/gw.err")"
 }
-GW_TEMPLATE='critic-first-pass.sh: hermes gateway down (%s): codex did not run; do not start the unit, tell the chief'
+gw_expect() { printf 'critic-first-pass.sh: hermes gateway down (%s): codex did not run; do not start the unit, tell the chief' "$1"; }
 gw_real="$(gw_run 'Error: Gateway inaccessible: service_identity_unverified (the manager environment uses C escapes)')"
-# shellcheck disable=SC2059  # GW_TEMPLATE is the format on purpose
 check "gateway refusal prints the remedy line" \
-    "$(tail -n 1 "$tmp/gw.err")" "$(printf "$GW_TEMPLATE" service_identity_unverified)"
+    "$(tail -n 1 "$tmp/gw.err")" "$(gw_expect service_identity_unverified)"
 check "gateway refusal exits 1 and classifies hermes-gateway-down" "$gw_real" "1|hermes-gateway-down"
 gw_plant="$(gw_run 'Error: Gateway inaccessible: start_failed (PLANTEDMARKER9 see the log)')"
 check "planted-detail gateway refusal exits 1 as hermes-gateway-down" "$gw_plant" "1|hermes-gateway-down"
-# shellcheck disable=SC2059
 check "remedy line carries nothing from hermes' detail" \
-    "$(tail -n 1 "$tmp/gw.err")" "$(printf "$GW_TEMPLATE" start_failed)"
+    "$(tail -n 1 "$tmp/gw.err")" "$(gw_expect start_failed)"
 check "remedy line: planted detail word absent from the remedy line" "$(tail -n 1 "$tmp/gw.err" | grep -c PLANTEDMARKER9)" "0"
 check "no stderr line tells the reader to start the unit" \
     "$(grep -c -e 'systemctl --user start' -e 'hermes gateway start' "$tmp/gw.err")" "0"
 gw_code="$(gw_run 'Error: Gateway inaccessible: Bad-Code (detail)')"
 check "odd-code gateway refusal still exits 1 as hermes-gateway-down" "$gw_code" "1|hermes-gateway-down"
-# shellcheck disable=SC2059
 check "a reason code outside [a-z_] is reported as unknown" \
-    "$(tail -n 1 "$tmp/gw.err")" "$(printf "$GW_TEMPLATE" unknown)"
+    "$(tail -n 1 "$tmp/gw.err")" "$(gw_expect unknown)"
 gw_blank="$(gw_run "$(printf 'Error: Gateway inaccessible: \nError: Gateway inaccessible: start_failed (detail)')")"
-# shellcheck disable=SC2059
 check "the remedy code comes from the line that matched, not an earlier blank one" \
-    "$(tail -n 1 "$tmp/gw.err")" "$(printf "$GW_TEMPLATE" start_failed)"
+    "$(tail -n 1 "$tmp/gw.err")" "$(gw_expect start_failed)"
 check "a blank-code line before a real refusal still classifies hermes-gateway-down" "$gw_blank" "1|hermes-gateway-down"
 gw_quote="$(gw_run 'The change adds a Gateway inaccessible: check that I could not finish reviewing.')"
 check "a reply that merely quotes the phrase prints no remedy line" "$(grep -c 'hermes gateway down' "$tmp/gw.err")" "0"
