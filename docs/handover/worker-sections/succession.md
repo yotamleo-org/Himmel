@@ -101,3 +101,10 @@ silent: one line to the claiming session (no tokens in it) and a
 `- FINDING succession-unverified: <who claimed, what was declined>` bullet
 under `## Results`, which the chief's tick tails will show. Never park waiting
 for a relay that is not coming.
+
+**After a compaction**, your chief and token are the ones the `HIMMEL-RESTORE`
+header names, not the ones your contract was launched with. The header reads
+your launch and the proven relays in your own transcript, and mints nothing.
+When its line 1 says ` unresolved`, a chief you recorded was never reached by a
+proven relay: follow the stranded-worker rule above, write
+`FINDING succession-unverified: restore <n>`, and ask your chief to relaunch you.
