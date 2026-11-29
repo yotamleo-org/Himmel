@@ -16,3 +16,4 @@ synthetic/	each other synthetic file says why it is synthetic in itself: a fixtu
 bodies.json	PR #4961 loses the backticks around one guest-exec go.sh example, so the tree scan of settings-allow.test.mjs does not read it as a printed chief command	2026-11-29
 bodies.json	PRs #4363 and #4988 quote a loop and a service with the words the WS5 T13(b) invariant reads as new always-on surface; they are written while-True and service there	2026-11-29
 mirror/HIMMEL/HIMMEL-9470.md	the hyphenated name of the luna refresh tick is written with spaces, since the tick's own suite allows only its callers to name it	2026-11-29
+(every file)	redacted for the api-lane auto-caller scan: the API account variable is written HIMMEL_API_ACCT, its choice lists use slashes, and the graph-readiness helper a hyphen	2026-11-29

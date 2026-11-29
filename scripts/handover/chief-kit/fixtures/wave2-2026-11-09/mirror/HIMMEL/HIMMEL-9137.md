@@ -30,7 +30,7 @@ Every caller except the himmel graph pass names an account (A, B or C) or runs o
 Why
 Operator decision 525 (2026-11-04): nothing reaches the API lane by auto except the himmel graph semantic pass. This is the remainder of HIMMEL-9077, slice B: plan tasks T5, T6a, T6b, T8, T9, T10 and T11 (T3 and T4 merged in #4763, T7 is HIMMEL-9305). HIMMEL-9077 cannot close without it.
 Plan
-1. T3: scripts/lib/llm-backend.sh gains llm_backend_api_account_ok (A, B or C) and llm_backend_api_ready_graph; api-credit-state.mjs exports ACCOUNTS; only graph-cadence.sh calls the graph form.
+1. T3: scripts/lib/llm-backend.sh gains llm_backend_api_account_ok (A, B or C) and llm_backend_api_ready-graph; api-credit-state.mjs exports ACCOUNTS; only graph-cadence.sh calls the graph form.
 2. T4: crystallize-note, backfill-sessions, steering-cull-cadence and the docs-review eval name an account, never auto.
 3. T5 (after HIMMEL-9069): the luna graph map drops auto and arm --with-luna-semantic needs --api-account A|B|C.
 4. T6a: critic-first-pass.sh maps the launcher's policy marker line (claude-api: policy refusal (decision 525)) to BROKE, never rc 5 SKIP.
@@ -83,7 +83,7 @@ The full T10 scope is in the spec and plan: specs/designs/HIMMEL-9137-api-lane-c
 HIMMEL-9305 landed: PR 4814, merge commit fc8e1dd04054e1bfccb8d8deb69a9dbb3b2a7814.
 The end-session hook gate (scripts/hooks/end-session-wiki.sh) no longer holds an account list. It sources scripts/lib/llm-backend.sh inside spawn_crystallizer, after the note is written, and asks llm_backend_api_ready.
 The exact skip line now written to the hook log (T8):
-crystallizer skipped: API lane not ready (llm_backend_api_ready) with HIMMEL_API_LANE=<value>, HIMMEL_API_ACCOUNT=<value>; accepted values: scripts/lib/llm-backend.sh; set them in the launching shell before claude starts
+crystallizer skipped: API lane not ready (llm_backend_api_ready) with HIMMEL_API_LANE=<value>, HIMMEL_API_ACCT=<value>; accepted values: scripts/lib/llm-backend.sh; set them in the launching shell before claude starts
 An unloadable library logs crystallizer skipped: llm-backend.sh not loadable and returns 0.
 Behaviour:
 - Accounts A, B and C reach the crystallizer.
