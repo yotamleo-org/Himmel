@@ -6562,6 +6562,139 @@ check_c118_sudo_chat() {
     fi
 }
 
+_c119_no_spec() {
+    local out="" rc=0 pk cli node_bin mirror k
+    if [ -n "${HIMMEL_DOCTOR_SPEC_CHECK_PROBE:-}" ]; then
+        out="$(bash "$HIMMEL_DOCTOR_SPEC_CHECK_PROBE" "$@" 2>/dev/null)" || rc=$?  # swallow-ok: a failed read prints UNREAD below, never a clean answer
+    else
+        load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY >/dev/null 2>&1 || true
+        pk="${JIRA_PROJECT_KEY:-}"
+        cli="$REPO_ROOT/scripts/jira/dist/index.js"
+        [ -f "$cli" ] || cli="$STATION_ROOT/scripts/jira/dist/index.js"
+        node_bin="$(resolve_node 2>/dev/null)" || { echo "UNREAD node was not found"; return 1; }
+        { [ -n "$pk" ] && [ -f "$cli" ]; } || { echo "UNREAD needs JIRA_PROJECT_KEY and the built jira CLI"; return 1; }
+        mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""  # swallow-ok: no mirror path leaves the CLI's own default
+        out="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 30} "$node_bin" "$cli" release spec-check ${mirror:+--mirror "$mirror"} "$@" 2>/dev/null)" || rc=$?  # swallow-ok: a failed read prints UNREAD below, never a clean answer
+    fi
+    if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then echo "UNREAD spec-check exited $rc"; return 1; fi
+    for k in "$@"; do
+        grep -qE "^(SPEC ok|SPEC-STALE|NO-SPEC|SPEC-NEEDS-OPERATOR|SPEC-SIGNER-UNKNOWN) $k( |\$)" <<< "$out" \
+            || { echo "UNREAD spec-check printed no line for $k"; return 1; }
+    done
+    printf '%s\n' "$out" | sed -n 's/^NO-SPEC \([A-Z][A-Z0-9]*-[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p'
+}
+
+_c119_report() {
+    local id="$1" what="$2" pairs="$3" remedy="$4" n list
+    n="$(printf '%s\n' "$pairs" | grep -c .)"
+    list="$(printf '%s\n' "$pairs" | head -20 | awk -F'\t' '{ printf "%s%s (%s)", (NR > 1 ? "; " : ""), $1, $2 }')"
+    [ "$n" -le 20 ] || list="$list; +$((n - 20)) more"
+    emit WARN "$id" "$n $what: $list" "$remedy"
+}
+
+check_c119_unsigned_ready() {
+    local root buckets="" b doc stem bullets bl keys k pairs="" unsigned="" allkeys res rc line key got nokey=0
+    if [ -n "${HIMMEL_BUCKET_DIR:-}" ]; then
+        buckets="$HIMMEL_BUCKET_DIR"
+    else
+        load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
+        root="$(doctor_handover_root 2>/dev/null)" || root=""
+        [ -z "$root" ] || buckets="$(ls -d "$root"/*/himmel 2>/dev/null)"  # swallow-ok: no bucket reads as nothing to judge
+    fi
+    if [ -z "$buckets" ]; then
+        emit INFO C119-unsigned-ready "no handover bucket resolved -- READY-TO-SIGN bullets not checked"
+        return 0
+    fi
+    while IFS= read -r b; do
+        [ -d "$b" ] || continue
+        for doc in "$b"/*.md; do
+            [ -f "$doc" ] || continue
+            case "${doc##*/}" in *-chief.md | *.triage.md) continue ;; esac
+            bullets="$(awk '/^## / { r = ($0 ~ /^## Results([^A-Za-z0-9]|$)/); next } r && /^- / && /READY-TO-SIGN/' "$doc" 2>/dev/null)"  # swallow-ok: an unreadable document holds no bullet we can name
+            [ -n "$bullets" ] || continue
+            stem="${doc##*/}"; stem="${stem%.md}"
+            while IFS= read -r bl; do
+                keys="$(sed -nE 's/.*(^|[[:space:]])keys=([^[:space:]]+).*/\2/p' <<< "$bl")"
+                if [ -z "$keys" ] && [[ $stem =~ ^([A-Z][A-Z0-9]*-[0-9]+)- ]]; then keys="${BASH_REMATCH[1]}"; fi
+                got=0
+                for k in $(printf '%s' "$keys" | tr ',' ' '); do
+                    [[ $k =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || continue
+                    pairs="$pairs$k"$'\t'"$stem"$'\n'
+                    got=1
+                done
+                [ "$got" = 1 ] || nokey=$((nokey + 1))
+            done <<< "$bullets"
+        done
+    done <<< "$buckets"
+    pairs="$(printf '%s' "$pairs" | LC_ALL=C sort -u)"
+    [ "$nokey" -eq 0 ] || emit INFO C119-unsigned-ready "$nokey READY-TO-SIGN bullet(s) name no valid ticket key (in a keys= field or the document name) -- not judged"
+    if [ -z "$pairs" ]; then
+        [ "$nokey" -gt 0 ] || emit OK C119-unsigned-ready "no worker document holds a READY-TO-SIGN bullet"
+        return 0
+    fi
+    allkeys="$(printf '%s\n' "$pairs" | cut -f1 | LC_ALL=C sort -u | tr '\n' ' ')"
+    # shellcheck disable=SC2086  # the keys are validated words
+    res="$(_c119_no_spec $allkeys)"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+        emit INFO C119-unsigned-ready "READY-TO-SIGN bullets found but not judged: ${res#UNREAD }"
+        return 0
+    fi
+    while IFS= read -r key; do
+        [ -n "$key" ] || continue
+        while IFS= read -r line; do unsigned="$unsigned$line"$'\n'; done < <(printf '%s\n' "$pairs" | awk -F'\t' -v k="$key" '$1 == k')
+    done <<< "$res"
+    unsigned="${unsigned%$'\n'}"
+    if [ -z "$unsigned" ]; then
+        [ "$nokey" -gt 0 ] || emit OK C119-unsigned-ready "every design marked READY-TO-SIGN has a sign record"
+        return 0
+    fi
+    _c119_report C119-unsigned-ready "design(s) marked READY-TO-SIGN have no sign record (spec-check NO-SPEC)" "$unsigned" \
+        "route each key to the live signing chief with a SIGN-REQUEST (the main chief when none is live); bash scripts/himmel-doctor.sh --only C119 lists them again"
+}
+
+check_c120_build_unsigned() {
+    local mirror f labels cat key pairs="" allkeys res rc nospec="" k
+    mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""  # swallow-ok: no mirror path reads as no mirror below
+    if [ -z "$mirror" ] || [ ! -d "$mirror" ] || ! compgen -G "$mirror/*.md" >/dev/null; then
+        emit INFO C120-build-unsigned "no Jira mirror to read phase:build tickets from -- not judged" \
+            "build the mirror (docs/internals/jira-plugin.md), then re-run"
+        return 0
+    fi
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        labels="$(sed -n '2,/^---[[:space:]]*$/p' "$f" | sed -n 's/^labels:[[:space:]]*//p' | head -n 1)"
+        cat="$(sed -n '2,/^---[[:space:]]*$/p' "$f" | sed -n 's/^statusCategory:[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' | head -n 1)"
+        case "$labels" in *'"phase:build"'*'"core"'* | *'"core"'*'"phase:build"'*) ;; *) continue ;; esac
+        [ "$cat" != Done ] || continue
+        key="$(sed -n '2,/^---[[:space:]]*$/p' "$f" | sed -n 's/^key:[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' | head -n 1)"
+        [[ $key =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || continue
+        pairs="$pairs$key"$'\n'
+    done < <(grep -rlE --include='*.md' '^labels: \[.*"phase:build"' "$mirror" 2>/dev/null)  # swallow-ok: no match reads as no build ticket
+    pairs="$(printf '%s' "$pairs" | LC_ALL=C sort -u)"
+    if [ -z "$pairs" ]; then
+        emit OK C120-build-unsigned "no open core ticket is in phase:build"
+        return 0
+    fi
+    allkeys="$(printf '%s\n' "$pairs" | tr '\n' ' ')"
+    # shellcheck disable=SC2086  # the keys are validated words
+    res="$(_c119_no_spec $allkeys)"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+        emit INFO C120-build-unsigned "core phase:build tickets found but not judged: ${res#UNREAD }"
+        return 0
+    fi
+    while IFS= read -r k; do
+        [ -n "$k" ] || continue
+        nospec="$nospec$k"$'\t'"phase:build, core"$'\n'
+    done <<< "$res"
+    nospec="${nospec%$'\n'}"
+    if [ -z "$nospec" ]; then
+        emit OK C120-build-unsigned "every open core ticket in phase:build has a sign record"
+        return 0
+    fi
+    _c119_report C120-build-unsigned "core ticket(s) in phase:build have no sign record (spec-check NO-SPEC), so the build may rest on a claim nobody signed" "$nospec" \
+        "read each ticket's sign claim, then get the design signed (SIGN-REQUEST to the live signing chief, else the main chief) or move the ticket back to phase:design"
+}
+
 # --- check dispatch: --only selector + bounded parallel heavy checks ---
 # Profile (OVERLORD8, 2026-10-14, full cold run 189 s): C42 67 s, C23 60 s, C40 27 s,
 # C7 19 s; the other ~60 checks 8 s together. C42/C23 delegate to scripts that fork
@@ -6739,6 +6872,8 @@ run_check C105 check_c105_memory_truth
 run_check C106 check_c106_untracked_agent_files
 run_check C117 check_c117_telegram_old_keys
 run_check C118 check_c118_sudo_chat
+run_check C119 check_c119_unsigned_ready
+run_check C120 check_c120_build_unsigned
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

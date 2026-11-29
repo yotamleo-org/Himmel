@@ -374,6 +374,65 @@ has "resume-unowned: done: on a live worker label is not the grammar" "wake=done
 ru_live "pool-disposition: HIMMEL-9301 park until february wake=date:2027-02-01"
 sweep
 has "resume-unowned: a date wake holds nothing" "wake=date:2027-02-01 holds nothing" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 park waits on a file wake=file:/x/y"
+sweep
+has "resume-unowned: a file wake still raises the duty" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
+has "resume-unowned: a file wake still holds nothing" "wake=file:/x/y holds nothing" "$OUT"
+hasnt "resume-unowned: a file wake prints no waits row" "NOTE resume-waits" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold finished, proof owed wake=proof:HIMMEL-9301"
+sweep
+hasnt "resume-unowned: wake=proof:<KEY> owns the note" "DUTY resume-unowned" "$OUT"
+has "resume-unowned: wake=proof:<KEY> prints its own non-blocking row" "NOTE resume-waits HIMMEL-9301 $RN 3d :: " "$OUT"
+has "resume-unowned: the proof row names the event" "waits on proof:HIMMEL-9301" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold finished, proof owed on another ticket wake=proof:HIMMEL-9500"
+sweep
+hasnt "resume-unowned: wake=proof:<KEY> on another key owns the note" "DUTY resume-unowned" "$OUT"
+has "resume-unowned: the proof row names the other key" "waits on proof:HIMMEL-9500" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold waits on the operator wake=operator"
+sweep
+hasnt "resume-unowned: wake=operator owns the note" "DUTY resume-unowned" "$OUT"
+has "resume-unowned: wake=operator prints its own non-blocking row" "NOTE resume-waits HIMMEL-9301 $RN 3d :: " "$OUT"
+has "resume-unowned: the operator row names the event" "waits on operator" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold waits on a release wake=upstream:skillspector-release"
+sweep
+hasnt "resume-unowned: wake=upstream:<what> owns the note" "DUTY resume-unowned" "$OUT"
+has "resume-unowned: wake=upstream:<what> prints its own non-blocking row" "NOTE resume-waits HIMMEL-9301 $RN 3d :: " "$OUT"
+has "resume-unowned: the upstream row names the event" "waits on upstream:skillspector-release" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold waits wake=date:2027-02-01,proof:HIMMEL-9301"
+sweep
+hasnt "resume-unowned: a proof event beside a date event owns the note" "DUTY resume-unowned" "$OUT"
+has "resume-unowned: the row names only the event that owns" "waits on proof:HIMMEL-9301 ::" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold waits wake=operator wake=upstream:x"
+sweep
+has "resume-unowned: two wake tokens print one row naming both events" "waits on operator, upstream:x ::" "$OUT"
+check "resume-unowned: two events print one row" "1" "$(printf '%s\n' "$OUT" | grep -c '^NOTE resume-waits ')"
+ru_live "pool-disposition: HIMMEL-9301 hold waits wake=proof:himmel-9301"
+sweep
+has "resume-unowned: a proof event with a malformed key still raises the duty" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
+has "resume-unowned: the malformed proof event is named" "wake=proof:himmel-9301 is not pr:<n>" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold waits wake=upstream:"
+sweep
+has "resume-unowned: an empty upstream event still raises the duty" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold waits wake=operator:now"
+sweep
+has "resume-unowned: operator with a suffix still raises the duty" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 wake=operator"
+sweep
+has "resume-unowned: an owning event on a line with no verb still raises the duty" "has no slice|close|question|hold|park verb" "$OUT"
+hasnt "resume-unowned: and prints no waits row" "NOTE resume-waits" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold waits wake=operator"
+printf '[{"number":103,"headRefName":"fix/himmel-9301-x","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H2" > "$WORK/w/prs.json"
+sweep
+hasnt "resume-unowned: a note owned by an open PR prints no waits row" "NOTE resume-waits" "$OUT"
+printf '[]\n' > "$WORK/w/prs.json"
+ru_live "pool-disposition: HIMMEL-9301 hold waits wake=operator"
+RO_OUT="$(CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" TICK_STATE_DIR="$WORK/w/state" bash "$SWEEP" --resume-only --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --notes "$WORK/w/notes.txt" 2>&1)"; RO_RC=$?
+check "resume-unowned: --resume-only with an operator wake exits 0" 0 "$RO_RC"
+check "resume-unowned: --resume-only with an operator wake leaves chief.sh's filter no row" "0" "$(printf '%s\n' "$RO_OUT" | awk '/^DUTY resume-unowned /' | grep -c .)"
+check "resume-unowned: --resume-only with an operator wake still prints the waits row" "1" "$(printf '%s\n' "$RO_OUT" | grep -c '^NOTE resume-waits ')"
+ru_live "queue: HIMMEL-9301 HELD wake=operator resume=$RN"
+RO_OUT="$(CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" TICK_STATE_DIR="$WORK/w/state" bash "$SWEEP" --resume-only --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --notes "$WORK/w/notes.txt" 2>&1)"
+check "resume-unowned: --resume-only with no pool-disposition line still raises the row chief.sh refuses on" "1" "$(printf '%s\n' "$RO_OUT" | awk '/^DUTY resume-unowned /' | grep -c .)"
 printf '# chief\n\n## Results\npool-disposition: HIMMEL-9301 hold waits on PR 555 wake=pr:555\n' > "$CHIEF"
 sweep
 has "resume-unowned: a pool-disposition line outside the Live state is not read" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
