@@ -9,7 +9,8 @@
 # then one summary line. It only reports: no note is written, moved or deleted.
 #
 # A body line starting "Incident YYYY-MM-DD:" (optionally after "- " or "**")
-# records what once went wrong, not what to do, so it is not judged.
+# records what once went wrong, not what to do, so it is not judged; nor is
+# any line of its paragraph, up to the next blank line.
 # A note whose file name marks it sensitive (secret, token, credential,
 # password, keyring, private, keys, env) is never opened, only counted; a
 # symlink is never followed.
@@ -71,9 +72,11 @@ if [ "${#notes[@]}" -gt 0 ]; then
         for (i = 2; i < n; i++) { d = d "/" part[i]; have[d] = 1 }
         next
     }
-    FNR == 1 { fm = ($0 == "---"); name = FILENAME; sub(/.*\//, "", name); if (fm) next }
+    FNR == 1 { fm = ($0 == "---"); inc = 0; name = FILENAME; sub(/.*\//, "", name); if (fm) next }
     fm { if ($0 == "---") fm = 0; next }
-    $0 ~ /^[[:space:]]*([-*][[:space:]]+)?(\*\*|_)?Incident [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ { next }
+    $0 ~ /^[[:space:]]*$/ { inc = 0; next }
+    $0 ~ /^[[:space:]]*([-*][[:space:]]+)?(\*\*|_)?Incident [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ { inc = 1; next }
+    inc { next }
     {
         line = $0; off = 0
         while (match(line, /[A-Za-z0-9._@+-]+(\/[A-Za-z0-9._@+-]+)+\/?/)) {

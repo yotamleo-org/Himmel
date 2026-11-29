@@ -140,7 +140,7 @@ check lists each note line naming a repo path missing on main (`dead-path`) and
 each "wait on" / "sync with" ticket the Jira mirror shows Done (`closed-wait`);
 it only reports. Hand each listed note to its reader batch: the synthesis
 corrects it against main, keeps the old fact as a line starting
-`Incident YYYY-MM-DD:` (the check skips those), and sets `verified:` in its
+`Incident YYYY-MM-DD:` (the check skips its paragraph), and sets `verified:` in its
 front matter (docs/operator-conventions.md). The doctor shows the same count as
 `C105-memory-truth`. Then read
 `$MEMDIR/MEMORY.md` and list the topic files (`$MEMDIR/*.md`, excluding

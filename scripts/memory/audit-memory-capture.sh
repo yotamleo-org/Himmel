@@ -315,6 +315,7 @@ function finish(   i, j, mk, found, text, src, rest, m, t, s0, l0, q, last, off,
 }
 FILENAME == LIST { exist[$0] = 1; ord[++nl] = $0; next }
 {
+    sub(/\r$/, "")
     fn = FILENAME; sub(/^\.\//, "", fn)
     if (fn != cur) { if (cur != "") finish(); cur = fn; n = 0; split("", line) }
     line[++n] = $0

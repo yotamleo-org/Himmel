@@ -194,6 +194,12 @@ assert_has "A4 old modified WARNs" "STALE: old.md" "$ST_OUT"
 assert_lacks "A4 fresh modified silent" "STALE: new.md" "$ST_OUT"
 assert_has "A4 missing modified prints unknown" "unknown" "$ST_OUT"
 
+D="$(ms a4crlf)"; printf -- '- [crlf](crlf.md) — h\n' > "$D/MEMORY.md"
+printf -- '---\r\nname: crlf\r\nmetadata:\r\n  type: user\r\n  modified: 2020-01-01\r\n---\r\nbody\r\n' > "$D/crlf.md"
+st "$D" --structure
+assert_has "A4 a CRLF note's modified parses" "STALE: crlf.md modified 2020-01-01" "$ST_OUT"
+assert_lacks "A4 a CRLF note is not unknown" "unknown" "$ST_OUT"
+
 # A5: invalid UTF-8 is sized and scanned.
 D="$(ms a5)"; printf -- '- [inv](inv.md) — h\n' > "$D/MEMORY.md"
 { printf '\377\376 [d](dead-inv.md)\n'; fill 9000; } > "$D/inv.md"
