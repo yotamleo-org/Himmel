@@ -6,12 +6,15 @@ code: the agent gets the ticket text and the tree at the commit's first parent
 (the base), and acceptance is the merged version of that test, kept hidden.
 
   candidates  list merged changes that could be tasks, one JSON object per line
+              (--class <name> keeps one class: many-file, spec-backed, bug-fix, ordinary)
   emit        write task directories for chosen merge commits
   validate    keep a task only if its hidden tests fail at the base and pass at the merge
   accept      (called by a task's accept.sh) run the hidden tests over a tree
 
 Each command takes --help. The source is tagged from the ticket: bug (Jira type
-Bug), escape (a post-merge escape or regression), else proof-first.
+Bug), escape (a post-merge escape or regression), else proof-first. The class is
+the answer of scripts/lanes/build-class.mjs, the module the router uses, for the
+change's code-file count, ticket type and spec lookup in --specs (or LQ_SPECS_DIR).
 
 Hidden files are stored gzipped as tasks/<id>/hidden/<path>.ref.gz (mtime 0, so a
 re-emit is byte-identical): CI never discovers them as suites, the qmd index
@@ -45,6 +48,12 @@ NOT_CHECK = re.compile(r"^(echo|printf|bash|sh|cp|mv|rm|mkdir|cat|trap|local|exp
                        r"|grep|sed|awk|jq|git|exit|return|die|fail|bad|warn|log|note|info|err|error|python3|node|env"
                        r"|timeout|touch|chmod|ln|tee|sleep|eval|exec|set|unset|mk\w*|write\w*)$")
 DATE = "2026-01-01T00:00:00Z"
+CLASSES = ("many-file", "spec-backed", "bug-fix", "ordinary")
+CLASS_MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "lanes", "build-class.mjs")
+
+
+class ClassModuleError(Exception):
+    pass
 
 
 def git(repo, *args, text=True):
@@ -103,7 +112,22 @@ def changed(repo, sha):
     return rows
 
 
-def describe(repo, sha, mirror, trust, max_files, max_lines):
+def class_module(*args):
+    try:
+        r = subprocess.run(["node", CLASS_MODULE, *args], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise ClassModuleError("the class module did not run (%s)" % type(e).__name__)
+    if r.returncode != 0:
+        raise ClassModuleError("the class module exited %d: %s" % (r.returncode, r.stderr.strip()))
+    return r.stdout.strip()
+
+
+def class_of(key, typ, code_files, mirror, specs):
+    spec = class_module("--ticket", key, "--mirror", mirror, "--specs", specs)
+    return class_module("--code-files", str(code_files), "--type", typ, "--spec", spec)
+
+
+def describe(repo, sha, mirror, specs, trust, max_files, max_lines):
     """The candidate record for one commit, or None when it is not a task."""
     subject = git(repo, "log", "-1", "--format=%s", sha).strip()
     m = SUBJECT.match(subject)
@@ -128,7 +152,8 @@ def describe(repo, sha, mirror, trust, max_files, max_lines):
     summary, description, typ = ticket_meta(mirror, key)
     return {"merge_sha": git(repo, "rev-parse", sha).strip(), "base_sha": git(repo, "rev-parse", "%s^" % sha).strip(),
             "ticket": key, "pr": pr, "subject": subject, "tests": tests, "fixtures": fixtures, "code": sorted(code),
-            "lines": lines, "source": source_of(typ, summary, description), "has_ticket_text": bool(summary)}
+            "lines": lines, "source": source_of(typ, summary, description), "has_ticket_text": bool(summary),
+            "class": class_of(key, typ, len(code), mirror, specs)}
 
 
 def cmd_candidates(a):
@@ -141,10 +166,10 @@ def cmd_candidates(a):
         if a.limit and n >= a.limit:
             break
         try:
-            rec = describe(a.repo, sha, a.mirror, trust, a.max_files, a.max_lines)
+            rec = describe(a.repo, sha, a.mirror, a.specs, trust, a.max_files, a.max_lines)
         except subprocess.CalledProcessError:
             continue
-        if rec:
+        if rec and (not a.cls or rec["class"] == a.cls):
             print(json.dumps(rec))
             n += 1
     return 0
@@ -187,7 +212,7 @@ def cmd_emit(a):
     trust = trust_patterns(a.repo, "HEAD")
     rc = 0
     for sha in a.sha:
-        rec = describe(a.repo, sha, a.mirror, trust, a.max_files, a.max_lines)
+        rec = describe(a.repo, sha, a.mirror, a.specs, trust, a.max_files, a.max_lines)
         if not rec:
             print("emit: %s is not a candidate" % sha, file=sys.stderr)
             rc = 1
@@ -222,8 +247,8 @@ def cmd_emit(a):
         why = ("%d code file(s), %d changed lines; the hidden %s must go from failing at the base to passing,"
                " checked by %d named check(s)" % (len(rec["code"]), rec["lines"], ", ".join(rec["tests"]), len(names)))
         modes = git(a.repo, "ls-tree", rec["merge_sha"], "--", *(rec["tests"] + rec["fixtures"])).splitlines()
-        task = {"id": tid, "pr": rec["pr"], "merge_sha": rec["merge_sha"],
-                "base_sha": rec["base_sha"], "set": a.set, "source": rec["source"], "why_hard": why,
+        task = {"id": tid, "ticket": rec["ticket"], "pr": rec["pr"], "merge_sha": rec["merge_sha"],
+                "base_sha": rec["base_sha"], "set": a.set, "source": rec["source"], "class": rec["class"], "why_hard": why,
                 "tests": rec["tests"], "fixtures": rec["fixtures"],
                 "exec": sorted(l.split("\t", 1)[1] for l in modes if l.startswith("100755 ")),
                 "scope": scope_of(rec["code"] + rec["tests"] + rec["fixtures"])}
@@ -367,12 +392,15 @@ def main(argv):
     c.add_argument("--since", help="only commits after this git date, e.g. 30.days")
     c.add_argument("--limit", type=int, default=0, help="stop after this many candidates (default: no limit)")
     c.add_argument("--mirror", help="Jira mirror directory of <KEY>.md files (default: the project resolver's)")
+    c.add_argument("--specs", help="directory of design specs whose tickets: line names a ticket (default: LQ_SPECS_DIR)")
+    c.add_argument("--class", dest="cls", choices=CLASSES, help="list only changes of this class")
     c.add_argument("--max-files", type=int, default=6, help="most files a change may touch (default: 6)")
     c.add_argument("--max-lines", type=int, default=400, help="most changed lines (default: 400)")
 
     e = sub.add_parser("emit", help="write task directories for chosen merge commits")
     e.add_argument("--repo", default=".", help="source repository (default: .)")
     e.add_argument("--mirror", help="Jira mirror directory (default: the project resolver's)")
+    e.add_argument("--specs", help="as for candidates")
     e.add_argument("--tasks-dir", required=True, help="directory the task directories are written under")
     e.add_argument("--sha", action="append", required=True, help="a merge commit to emit (repeatable)")
     e.add_argument("--set", default="capability", choices=["capability", "regression"], help="task set (default: capability)")
@@ -396,7 +424,16 @@ def main(argv):
         if a.mirror is None:
             print("mine-tasks: no Jira mirror: project resolver failed", file=sys.stderr)
             return 2
-    return {"candidates": cmd_candidates, "emit": cmd_emit, "validate": cmd_validate, "accept": cmd_accept}[a.cmd](a)
+    if a.cmd in ("candidates", "emit"):
+        a.specs = a.specs or os.environ.get("LQ_SPECS_DIR")
+        if not a.specs:
+            print("mine-tasks: no specs directory: pass --specs or set LQ_SPECS_DIR", file=sys.stderr)
+            return 2
+    try:
+        return {"candidates": cmd_candidates, "emit": cmd_emit, "validate": cmd_validate, "accept": cmd_accept}[a.cmd](a)
+    except ClassModuleError as e:
+        print("mine-tasks: %s" % e, file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

@@ -6,14 +6,16 @@ import { homedir, tmpdir } from "node:os";
 import { currentNs, hostNsFile } from "../jira/src/release/fence-ancestry";
 import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, ensureSession, readMeta, writeMeta, sessionDir, readNewLines, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
 import { classify, isTicketKey, type Route } from "./router";
-import { routeToConsole, routeFleetCommand, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberConsoleReply, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, kindChat, readKindGroupKeys, loadClassTable, type KindGroup, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
+import { routeToConsole, routeFleetCommand, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, kindChat, copyToAlerts, readRoutes, loadClassTable, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
+import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ReplyChatDeps } from "./reply-chat";
+import { archiveOldContext, capNote, contextBlock, forwardPath, loadProfiles, profileFor, recordTurns, takeForwards, type Profile, type Turn } from "./profiles";
 import { dispatchAutoAction, describeEnabledOps, KNOWN_OPS, CONFIRM_OPS, BREAK_GLASS_OPS, appendAuditLine, type RunScriptFn, type AuditFields } from "./auto-action";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { getUpdates, getMe, sendMessage, sendDocument, sendChatAction, answerCallbackQuery, getFile, downloadFile, redactChatId } from "./telegram-api";
 import { installTimestampedLogging } from "./log-timestamp";
 import { lockdownEnabled } from "./lockdown";
 import { cwdForChat, isAllowed, isGroupAllowed, isOperatorIdentity, loadAccess, operatorChatId, requireMentionForChat, vaultForChat, type Access } from "./gate";
-import { runSession, buildPrompt, isLegacyBridgeChat, BASH_BIN, REPO_ROOT, type BridgeSpawn, type BusPaths, type PermissionMode } from "./run";
+import { runSession, buildPrompt, isLegacyBridgeChat, BASH_BIN, REPO_ROOT, type BridgeSpawn, type BusPaths, type PermissionMode, type PromptContext } from "./run";
 import { classifyForSpawn, type TriageVerdict, type TriageModelOverride, type ModelOverride } from "./triage";
 import { transcribe } from "./transcribe";
 import { makeAfkSudoGate, makeAfkSudoCallback, makeAfkSudoPrompts, dispatchAfkCallbacks, operatorIdFromConfig, helperInstalled, spawnHelper } from "./afk-sudo-route";
@@ -304,6 +306,13 @@ export function parseModelTag(text: string): { model: ModelOverride | null; rest
 export type NotifyChatFn = (chatId: number, text: string) => Promise<void>;
 
 export type InboundRunFn = (session: string, modelOverride?: ModelOverride, explicit?: boolean) => Promise<void>;
+
+export type ChatRoutes = { reply: (msg: DeliveredMsg) => Promise<boolean>; noModel?: (msg: DeliveredMsg) => Promise<boolean> };
+export async function routeInbound(msg: DeliveredMsg, chatRoutes: ChatRoutes, inbound: (msg: DeliveredMsg) => Promise<void>): Promise<void> {
+  if (await chatRoutes.reply(msg)) return;
+  if (await chatRoutes.noModel?.(msg)) return;
+  await inbound(msg);
+}
 
 export type RequireMentionFn = (chatId: number) => boolean;
 
@@ -687,7 +696,7 @@ async function sendOwedPart(root: string, chat: number, out: OwedOut, retryPath:
         try {
           const id = await send(chat, out.text, out.reply_to_message_id, out.markup, out.format === true);
           if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
-            await rememberConsoleReply(root, chat, id, out.console, out.request_id, out.request_hash);
+            await rememberSent(root, chat, id, { console: out.console, kind: "chief-reply", text: out.text, requestId: out.request_id, requestHash: out.request_hash });
             received = id;
           }
         } catch (e) { logRedacted("[poller] owed send pending " + out.request_id + ": " + e); }
@@ -706,7 +715,8 @@ async function sendOwedPart(root: string, chat: number, out: OwedOut, retryPath:
 async function queueGroupFallback(root: string, out: { text?: string; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown }, messageId: unknown): Promise<void> {
   const dm = out.fallback_chat;
   if (typeof messageId === "number" || typeof dm !== "number" || !Number.isSafeInteger(dm) || dm <= 0) return;
-  const text = `(the ${out.fallback_group === "status" ? "status" : "alerts"} group did not take this) ${out.text ?? ""}`;
+  const group = typeof out.fallback_group === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(out.fallback_group) ? out.fallback_group : "routed";
+  const text = `(the ${group} group did not take this) ${out.text ?? ""}`;
   await replyViaOutbox(root, dm, text, typeof out.fallback_console === "string" ? out.fallback_console : undefined, undefined, undefined, undefined, undefined, true);
 }
 
@@ -741,7 +751,7 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
         const bytes = Buffer.byteLength(ln + "\n", "utf8");
         const rowStart = pos;
         if (ln.trim()) {
-          let out: { text?: string; console?: string; request_id?: string; request_hash?: string; reply_to_message_id?: number; markup?: object; format?: boolean; document_path?: string; caption?: string; via?: unknown; sha256?: unknown; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown } | null = null;
+          let out: { text?: string; kind?: unknown; console?: string; request_id?: string; request_hash?: string; reply_to_message_id?: number; markup?: object; format?: boolean; document_path?: string; caption?: string; via?: unknown; sha256?: unknown; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown } | null = null;
           try { out = JSON.parse(ln); } catch {}
           if (out && (out.request_id !== undefined || out.request_hash !== undefined)) {
             if (!(typeof out.console === "string" && consoleInboxPath(root, out.console) && typeof out.request_id === "string" && /^[a-f0-9]{64}-[0-9]+$/.test(out.request_id)
@@ -778,7 +788,7 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
             }
           } else if (out) {
             const messageId = await send(meta.chat_id, out.text ?? "", out.reply_to_message_id, out.markup, out.format === true);
-            if (out.console && typeof messageId === "number") await rememberConsoleReply(root, meta.chat_id, messageId, out.console);
+            if (typeof messageId === "number") await rememberSent(root, meta.chat_id, messageId, { console: out.console, kind: typeof out.kind === "string" ? out.kind : undefined, text: out.text ?? "" });
             await queueGroupFallback(root, out, messageId);
           }
           if (blocked) await atomicWrite(sentPath, sentHash);
@@ -1010,7 +1020,65 @@ async function resolveTelegramProfileSettings(cwd: string, lanesDir: string): Pr
   return settings === null ? undefined : JSON.stringify(settings);
 }
 
-export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: string, cwd: string, permissionMode?: PermissionMode, lane?: undefined, modelOverride?: string, settings?: string, observe?: undefined, extraEnv?: Record<string, string>, mcpConfig?: string, bridgeSpawn?: BridgeSpawn) => Promise<RunResult> = runSession, deadlineMs: number = RUN_DEADLINE_MS, notify?: NotifyFn, maxRetries: number = MAX_RETRIES, vaultFor?: VaultForFn, isHeld: (s: string) => boolean = () => false, cwdFor?: CwdForFn, lanesDir: string = join(REPO_ROOT, "scripts", "lanes"), access?: Access | null, legacyFor: (chat: number | null) => boolean = isLegacyBridgeChat): RunFn {
+export type ProfileRunDeps = { profileOf?: (chat: number | null) => Profile | null; preflight?: () => Promise<string> };
+type ProfileRun = { profile: Profile | null; skip: boolean; ctx?: PromptContext; outboxBefore: number; startedAt: number; inTurns: Turn[]; operatorWords: string[] };
+
+async function prepareProfileRun(root: string, sd: string, session: string, chat: number | null, deps: ProfileRunDeps): Promise<ProfileRun> {
+  const found = deps.profileOf?.(chat) ?? null;
+  const outboxBefore = await stat(join(sd, "outbox.jsonl")).then((s) => s.size, () => 0);
+  const base = { outboxBefore, startedAt: Date.now(), inTurns: [], operatorWords: [] };
+  if (!found) return { ...base, profile: null, skip: false };
+  if (found.handler !== "run") return { ...base, profile: null, skip: true };
+  await archiveOldContext(root, sd, session);
+  const lines = (await readFile(join(sd, "inbox.pending.jsonl"), "utf8").catch(() => "")).split("\n").flatMap((l) => {
+    try { const o = JSON.parse(l); return typeof o.text === "string" ? [o as { text: string; operator?: boolean }] : []; } catch { return []; }
+  });
+  const block = await contextBlock(sd, found);
+  return {
+    ...base, profile: found, skip: false,
+    ctx: { profile: found.name, rules: found.rules, ...block, ...(found.forward ? { forward: forwardPath(sd) } : {}) },
+    inTurns: lines.map((l) => ({ who: "in" as const, text: l.text })),
+    operatorWords: lines.filter((l) => l.operator === true).map((l) => l.text),
+  };
+}
+
+const BANK_HELD = new Set(["SKIPPED-BANK", "SKIPPED-FLEET"]);
+async function profileRunGate(pr: ProfileRun, deps: ProfileRunDeps): Promise<RunResult | null> {
+  if (pr.skip) return { code: 0, capped: false, pid: 0, tail: "this chat's profile runs no model" };
+  const verdict = deps.preflight ? await deps.preflight() : "PROCEED";
+  return BANK_HELD.has(verdict) ? { code: 1, capped: true, pid: 0, tail: `usage preflight: ${verdict}; the run waits` } : null;
+}
+
+async function runReplies(root: string, sd: string, chat: number | null, pr: ProfileRun): Promise<Turn[]> {
+  const file = join(sd, "outbox.jsonl");
+  const size = await stat(file).then((s) => s.size, () => 0);
+  const texts = size >= pr.outboxBefore
+    ? (await readFile(file).catch(() => Buffer.alloc(0))).subarray(pr.outboxBefore).toString("utf8").split("\n").flatMap((l) => { try { const o = JSON.parse(l); return typeof o.text === "string" && o.text ? [o.text as string] : []; } catch { return []; } })
+    : chat === null ? [] : (await sentSince(root, chat, pr.startedAt)).map((r) => r.text);
+  return texts.map((text) => ({ who: "out" as const, text }));
+}
+
+async function finishProfileRun(root: string, sd: string, chat: number | null, pr: ProfileRun, ok: boolean): Promise<void> {
+  if (!pr.profile) return;
+  const forwards = pr.profile.forward ? await takeForwards(sd) : [];
+  if (!ok) return;
+  await recordTurns(sd, [...pr.inTurns, ...await runReplies(root, sd, chat, pr)], pr.profile.turns);
+  await capNote(sd);
+  const op = operatorChatId(await loadAccess().catch(() => null));
+  if (!forwards.length || chat === null || op === null || !pr.operatorWords.length) return;
+  const why = forwards.map((f) => f.why).filter(Boolean).join("; ");
+  await toDefaultChief(root, readRoutes().defaultChief, { from: op, chat_id: chat }, `[front-desk, not operator] ${pr.operatorWords.join("\n")}${why ? `\n(front desk: ${why})` : ""}`, (c, t, n) => replyViaOutbox(root, c, t, n));
+}
+
+export const usagePreflight = async (): Promise<string> => {
+  const p = Bun.spawn([BASH_BIN, join(REPO_ROOT, "scripts", "lib", "usage-preflight.sh")], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+  const timer = setTimeout(() => p.kill(), 60_000);
+  const out = await new Response(p.stdout).text().finally(() => clearTimeout(timer));
+  await p.exited;
+  return out.trim().split("\n").at(-1)?.trim() || "PROCEED";
+};
+
+export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: string, cwd: string, permissionMode?: PermissionMode, lane?: undefined, modelOverride?: string, settings?: string, observe?: undefined, extraEnv?: Record<string, string>, mcpConfig?: string, bridgeSpawn?: BridgeSpawn) => Promise<RunResult> = runSession, deadlineMs: number = RUN_DEADLINE_MS, notify?: NotifyFn, maxRetries: number = MAX_RETRIES, vaultFor?: VaultForFn, isHeld: (s: string) => boolean = () => false, cwdFor?: CwdForFn, lanesDir: string = join(REPO_ROOT, "scripts", "lanes"), access?: Access | null, legacyFor: (chat: number | null) => boolean = isLegacyBridgeChat, profileRun: ProfileRunDeps = {}): RunFn {
   const retryAt = () => new Date(Date.now() + RETRY_MS).toISOString();
   const noticed = new Set<string>();
   const safeNotify = async (session: string, retryAtIso: string, kind: NotifyKind) => {
@@ -1082,6 +1150,7 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
     const settings = await resolveTelegramProfileSettings(sessionCwd, lanesDir);
     const mcpConfig = await resolveTelegramMcpConfig(repoCwd, lanesDir);
     const chat = parked?.chat_id ?? null;
+    const pr = await prepareProfileRun(root, sd, session, chat, profileRun);
     const legacy = legacyFor(chat);
     const spawnMode = legacy && permissionMode === "dontAsk" ? "bypassPermissions" : permissionMode;
     if (lockdownEnabled(root)) return;
@@ -1090,12 +1159,15 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
     const res = await runAndSettle(root, session, async () => {
       if (existsSync(join(sd, "stop"))) { stoppedAtSpawn = true; return Promise.resolve({ code: 0, capped: false, pid: 0, tail: "stopped by operator" }); }
       if (lockdownEnabled(root)) { lockedAtSpawn = true; return Promise.resolve({ code: 0, capped: false, pid: 0, tail: "locked, reset at the station" }); }
+      const held = await profileRunGate(pr, profileRun);
+      if (held) return held;
       const releaseWrite = chat !== null && chat === operatorChatId(access) && await pendingAllOperator(sd);
-      const bridgeSpawn: BridgeSpawn = { session, chat, routed: !!routedCwd, releaseWrite, legacy };
-      return withDeadline(runImpl(buildPrompt(session, paths, filingVault, !!routedCwd, parked?.chat_id), sessionCwd, spawnMode, undefined, modelOverride, settings, undefined, { ...(extraEnv ?? {}), HIMMEL_BRIDGE_CHAT: String(chat ?? ""), ...(legacy ? { HIMMEL_BRIDGE_LEGACY: "1" } : {}) }, mcpConfig, bridgeSpawn), deadlineMs);
+      const bridgeSpawn: BridgeSpawn = { session, chat, routed: !!routedCwd, releaseWrite, legacy, profile: pr.profile ?? undefined };
+      return withDeadline(runImpl(buildPrompt(session, paths, filingVault, !!routedCwd, parked?.chat_id, pr.ctx), sessionCwd, spawnMode, undefined, modelOverride, settings, undefined, { ...(extraEnv ?? {}), HIMMEL_BRIDGE_CHAT: String(chat ?? ""), ...(legacy ? { HIMMEL_BRIDGE_LEGACY: "1" } : {}) }, mcpConfig, bridgeSpawn), deadlineMs);
     }, undefined, retryAt);
     const logHead = `[${new Date().toISOString()}] session=${session} code=${res.code} capped=${res.capped} blocked=${res.blocked ?? false} pid=${res.pid}\n`;
     await atomicWrite(join(sd, "run.log"), logHead + (res.tail ?? "(no output captured — run hung or was killed at the deadline)") + "\n");
+    await finishProfileRun(root, sd, chat, pr, res.code === 0 && !res.capped && !stoppedAtSpawn && !lockedAtSpawn);
     if (stoppedAtSpawn) { await settleStopped(); return; }
     if (lockedAtSpawn) {
       noticed.delete(session);
@@ -1354,29 +1426,34 @@ async function sessionsList(root: string): Promise<string[]> {
   try { return await readdir(join(root, "sessions")); } catch { return []; }
 }
 
-export type NoticeFallback = { chat: number; group: KindGroup; console?: string };
-export async function replyViaOutbox(root: string, chat_id: number, text: string, consoleName?: string, replyToMessageId?: number, markup?: object, requestId?: string, requestHash?: string, format?: boolean, fallback?: NoticeFallback): Promise<void> {
-  await appendOutboxLine(root, chat_id, { text, ...(format ? { format: true } : {}),...(consoleName ? { console: consoleName } : {}), ...(requestId ? { request_id: requestId, request_hash: requestHash } : {}), ...(Number.isSafeInteger(replyToMessageId) && replyToMessageId! > 0 ? { reply_to_message_id: replyToMessageId } : {}), ...(markup ? { markup } : {}), ...(fallback ? { fallback_chat: fallback.chat, fallback_group: fallback.group, ...(fallback.console ? { fallback_console: fallback.console } : {}) } : {}) });
+export type NoticeFallback = { chat: number; group: string; console?: string };
+export async function replyViaOutbox(root: string, chat_id: number, text: string, consoleName?: string, replyToMessageId?: number, markup?: object, requestId?: string, requestHash?: string, format?: boolean, fallback?: NoticeFallback, kind?: string): Promise<void> {
+  await appendOutboxLine(root, chat_id, { text, ...(kind ? { kind } : {}), ...(format ? { format: true } : {}),...(consoleName ? { console: consoleName } : {}), ...(requestId ? { request_id: requestId, request_hash: requestHash } : {}), ...(Number.isSafeInteger(replyToMessageId) && replyToMessageId! > 0 ? { reply_to_message_id: replyToMessageId } : {}), ...(markup ? { markup } : {}), ...(fallback ? { fallback_chat: fallback.chat, fallback_group: fallback.group, ...(fallback.console ? { fallback_console: fallback.console } : {}) } : {}) });
 }
 
-const noticeDeps = async () => ({ table: await loadClassTable(), access: await loadAccess(), keys: readKindGroupKeys() });
-const queueNotice = (root: string, dm: number, to: ReturnType<typeof kindChat>, text: string): Promise<void> =>
-  replyViaOutbox(root, to.chat, text, undefined, undefined, undefined, undefined, undefined, undefined, to.group ? { chat: dm, group: to.group } : undefined);
+type NoticeDeps = Awaited<ReturnType<typeof noticeDeps>>;
+const noticeDeps = async () => ({ table: await loadClassTable(), access: await loadAccess(), routes: readRoutes() });
+const queueNotice = async (root: string, dm: number, to: ReturnType<typeof kindChat>, text: string, kind: string, deps: NoticeDeps): Promise<void> => {
+  await replyViaOutbox(root, to.chat, text, undefined, undefined, undefined, undefined, undefined, undefined, to.group ? { chat: dm, group: to.group } : undefined);
+  await copyToAlerts(root, kind, dm, text, deps);
+};
 
 export function makeHeartbeatAlert(root: string, dm: () => number | null, route: typeof kindChat): AlertFn {
   return async (name, ageSec) => {
     const chat = dm(), kindChat = route;
     if (chat === null) { console.error(`[poller] console ${name}'s wait heartbeat is stale (${ageSec}s) but there is no operator chat to alert`); return; }
     const text = `⚠️ chief "${name}"'s wait heartbeat has been stale for ${ageSec}s while its session is still running — the background waiter may have been silently killed. Check it.`;
-    await queueNotice(root, chat, kindChat("chief-heartbeat-stale", chat, text, await noticeDeps()), text);
+    const deps = await noticeDeps();
+    await queueNotice(root, chat, kindChat("chief-heartbeat-stale", chat, text, deps), text, "chief-heartbeat-stale", deps);
   };
 }
 export function makeRepeatedFailureAlert(root: string, dm: () => number | null, route: typeof kindChat): RepeatedFailureAlert {
   return async (session, error, count) => {
     const chat = dm(), kindChat = route;
     if (chat === null) { logRedacted(`[poller] ${session} failed ${count}x with the same error but there is no operator chat to alert`); return; }
-    const text = `⚠️ bridge: every dispatch for ${session} has failed ${count} times in a row with the same error, and it keeps retrying:\n${error.slice(0, 500)}\nIf this names plugin-profiles or another module, restart-bridge.sh may clear it; check the poller log.`;
-    await queueNotice(root, chat, kindChat("bridge-dispatch-failed", chat, text, await noticeDeps()), text);
+    const text = `⚠️ bridge: every dispatch for ${session} has failed ${count} times in a row with the same error, and it keeps retrying:\n${error}\nIf this names plugin-profiles or another module, restart-bridge.sh may clear it; check the poller log.`;
+    const deps = await noticeDeps();
+    await queueNotice(root, chat, kindChat("bridge-dispatch-failed", chat, text, deps), text, "bridge-dispatch-failed", deps);
   };
 }
 
@@ -1445,7 +1522,8 @@ async function noteMonitorDown(root: string, dir: string, nowMs: number, chat: n
   await atomicWrite(marker, `${Math.floor(nowMs / 1000)}\n`).catch(() => {});
   try {
     const text = monitorChatDownText(reason, pending);
-    await queueNotice(root, chat, kindChat("monitor-chat-down", chat, text, await noticeDeps()), text);
+    const deps = await noticeDeps();
+    await queueNotice(root, chat, kindChat("monitor-chat-down", chat, text, deps), text, "monitor-chat-down", deps);
   }
   catch (e) { monitorLastNoticeAt.delete(root); await unlink(marker).catch(() => {}); throw e; }
 }
@@ -1576,7 +1654,9 @@ export async function main(): Promise<void> {
   const vaultFor: VaultForFn = (chatId) => vaultForChat(access, chatId);
   const cwdFor: CwdForFn = (chatId) => cwdForChat(access, chatId);
   let isHeldRef: (s: string) => boolean = () => false;
-  const runFn = makeRunFn(root, repoCwd, undefined, undefined, notify, undefined, vaultFor, (s) => isHeldRef(s), cwdFor, undefined, access);
+  const profiles = loadProfiles();
+  const profileOf = (chat: number | null) => profileFor(chat, access, readRoutes(), profiles);
+  const runFn = makeRunFn(root, repoCwd, undefined, undefined, notify, undefined, vaultFor, (s) => isHeldRef(s), cwdFor, undefined, access, undefined, { profileOf, preflight: usagePreflight });
   const repeatedFailureAlert = makeRepeatedFailureAlert(root, () => operatorChatId(access), kindChat);
   const dispatch = makeDispatcher(runFn, undefined, repeatedFailureAlert);
   await reconcile(root, isAlive);
@@ -1655,11 +1735,29 @@ export async function main(): Promise<void> {
       return ok ? mid : null;
     },
     answer: (id, text) => answerCallbackQuery(token, id, text),
+    replyChat: (chat) => chat < 0 && replyGroupOf(chat, access, readRoutes()) !== null,
   }, afkPrompts);
   const configRestore = makeConfigRestoreGate({ access: () => access, enrolled: configRestoreEnrolled, run: spawnConfigRestore, reply: (chat: number, text: string) => replyViaOutbox(root, chat, text), log: logRedacted });
   const peerReply = makeLegacyPeerReply({ root, operatorChat: () => operatorChatId(access), reply: (chat, text) => replyViaOutbox(root, chat, text) });
   const autoGate: AutoGate = { enabledOps, authorize: (from, chat_id) => isAllowed(access, from) && allow(from, chat_id), fire: autoFire, afkSudo, configRestore, peerReply };
   const consoleGate: ConsoleRouteGate = { authorize: autoGate.authorize, reply: (chat, text, name, replyTo) => replyViaOutbox(root, chat, text, name, replyTo) };
+  const replyDeps: ReplyChatDeps = { root, access: () => access, routes: readRoutes, gate: consoleGate, locked: () => lockdownEnabled(root), log: logRedacted };
+  const chatRoutes: ChatRoutes = {
+    reply: async (msg) => {
+      const group = msg.chat_id < 0 ? replyGroupOf(msg.chat_id, access, readRoutes()) : null;
+      if (!group) return false;
+      await dispatchReplyChat(replyDeps, msg, group);
+      return true;
+    },
+    noModel: async (msg) => {
+      const p = profileOf(msg.chat_id);
+      if (!p || p.handler === "run") return false;
+      if (p.handler === "chief-inbox") await dispatchChiefInbox(replyDeps, msg);
+      else if (p.handler === "clip") await dispatchClip(replyDeps, msg, vaultForChat(access, msg.chat_id), spawnClip);
+      else await refuseProfile(replyDeps, msg, p.name);
+      return true;
+    },
+  };
   const chiefTap = makeChiefTap({
     root,
     authorize: autoGate.authorize,
@@ -1725,7 +1823,7 @@ export async function main(): Promise<void> {
     const notifiedChats = new Set<number>();
     await ingestBatch(
       root,
-      (i) => handleInbound(root, inboundToDelivered(i), coalesce, autoGate, undefined, (from, chat_id, sender_chat) => isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate),
+      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, undefined, (from, chat_id, sender_chat) => isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate)),
       (i) => {
         if (notifiedChats.has(i.chat_id)) {
           logRedacted(`[poller] drop notice suppressed (chat already notified this batch) for update ${i.update_id} chat ${redactChatId(i.chat_id)}`);

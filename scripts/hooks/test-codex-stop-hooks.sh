@@ -134,7 +134,7 @@ for h in $STOP_HOOKS; do
   payload="$(stop_payload "$REPO_ROOT" "" "$ev")"
   ( cd "$REPO_ROOT" && printf '%s' "$payload" \
       | env "${ENV_CLEAN[@]}" HOME="$TMP_ROOT" HIMMEL_WHERE_ARE_WE=0 HIMMEL_JIRA_NUDGE=0 CLAUDE_END_SESSION_WIKI=0 \
-        HIMMEL_STOP_QUEUE_DIR="$TMP_ROOT/stop-queue" TELEGRAM_GROUP_CHAT_ID= \
+        HIMMEL_STOP_QUEUE_DIR="$TMP_ROOT/stop-queue" HIMMEL_SESSION_STATUS=0 \
         env -u BASH_ENV bash -c "$cmd" >"$out" 2>/dev/null ); rc=$?
   if [ "$rc" -eq 0 ]; then ok "$h smoke ($ev): exit 0 (advisory, never blocks teardown)"; else bad "$h smoke ($ev): exit 0 (got rc=$rc)"; fi
   if ! grep -q 'hookSpecificOutput' "$out" 2>/dev/null; then ok "$h smoke ($ev): no hookSpecificOutput on stdout"; else bad "$h smoke ($ev): stdout leaked hookSpecificOutput ($(cat "$out"))"; fi

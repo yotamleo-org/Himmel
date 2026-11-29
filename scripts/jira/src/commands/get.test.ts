@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Command } from 'commander';
+import { spawn } from 'node:child_process';
+import { createServer, type Server } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 vi.mock('../client.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../client.js')>();
@@ -244,5 +250,202 @@ describe('get browse link', () => {
     await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
     const printed = logSpy.mock.calls.map((c) => c[0]).join('\n');
     expect(printed).not.toContain('browse:');
+  });
+});
+
+describe('get several keys', () => {
+  let logSpy: ReturnType<typeof vi.spyOn>;
+  let outSpy: ReturnType<typeof vi.spyOn>;
+  let errSpy: ReturnType<typeof vi.spyOn>;
+  let exitSpy: ReturnType<typeof vi.spyOn>;
+  const issueOf = (key: string, description: string | null) => ({
+    key,
+    fields: { summary: `S ${key} ${description ?? ''}`, status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null },
+  });
+  const out = () => outSpy.mock.calls.map((c) => String(c[0])).join('');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRequest.mockReset();
+    vi.unstubAllEnvs();
+    vi.stubEnv('JIRA_BASE_URL', undefined as unknown as string);
+    logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    outSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    errSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`exit ${code}`);
+    }) as never);
+  });
+  afterEach(() => {
+    outSpy.mockRestore();
+    errSpy.mockRestore();
+    exitSpy.mockRestore();
+    process.exitCode = undefined;
+    vi.unstubAllEnvs();
+  });
+
+  it('two keys print the marker then one frame per key, length in bytes, in argument order', async () => {
+    mockRequest
+      .mockResolvedValueOnce(issueOf('ACME-1', 'plain'))
+      .mockResolvedValueOnce(issueOf('ACME-2', 'café 日本'));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', 'ACME-2']);
+    const buf = Buffer.from(out(), 'utf8');
+    const marker = Buffer.from('\x1Ebatch\n');
+    expect(buf.subarray(0, marker.length).equals(marker)).toBe(true);
+    let at = marker.length;
+    const seen: Array<[string, string]> = [];
+    while (at < buf.length) {
+      const nl = buf.indexOf(0x0a, at);
+      const [k, len] = buf.subarray(at + 1, nl).toString('utf8').split(' ');
+      expect(buf[at]).toBe(0x1e);
+      const block = buf.subarray(nl + 1, nl + 1 + Number(len)).toString('utf8');
+      seen.push([k, block]);
+      at = nl + 1 + Number(len);
+    }
+    expect(at).toBe(buf.length);
+    expect(seen.map((s) => s[0])).toEqual(['ACME-1', 'ACME-2']);
+    expect(seen[1][1]).toContain('café 日本');
+    expect(Buffer.byteLength(seen[1][1])).toBeGreaterThan(seen[1][1].length);
+    expect(seen[0][1].endsWith('\n')).toBe(true);
+    expect(logSpy).not.toHaveBeenCalled();
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it('one key prints exactly what it prints today, with no marker', async () => {
+    mockRequest.mockResolvedValue(issueOf('ACME-1', null));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    expect(out()).toBe('');
+    expect(logSpy.mock.calls.map((c) => c[0]).join('\n')).not.toContain('\x1E');
+    expect(logSpy).toHaveBeenCalled();
+  });
+
+  it('stops at the first failed key: marker, one frame, the stderr line, exit 1, no request for the third key', async () => {
+    mockRequest
+      .mockResolvedValueOnce(issueOf('ACME-1', 'a'))
+      .mockRejectedValueOnce(new Error('404 not found'))
+      .mockResolvedValueOnce(issueOf('ACME-3', 'c'));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', 'ACME-2', 'ACME-3']);
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+    expect(process.exitCode).toBe(1);
+    expect(exitSpy).not.toHaveBeenCalled();
+    const text = out();
+    expect(text.startsWith('\x1Ebatch\n\x1EACME-1 ')).toBe(true);
+    expect(text.match(/\x1EACME-/g)).toHaveLength(1);
+    expect(errSpy.mock.calls.map((c) => String(c[0])).join('')).toContain('jira: get ACME-2 failed: 404 not found\n');
+  });
+
+  it('the first key failing prints the marker alone', async () => {
+    mockRequest.mockRejectedValueOnce(new Error('boom'));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', 'ACME-2']);
+    expect(process.exitCode).toBe(1);
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(out()).toBe('\x1Ebatch\n');
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['--json', '--short'])('%s with two keys is a usage error with nothing on stdout', async (flag) => {
+    await expect(freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', 'ACME-2', flag])).rejects.toThrow('exit 1');
+    expect(out()).toBe('');
+    expect(logSpy).not.toHaveBeenCalled();
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('get several keys through a real pipe', () => {
+  const distIndex = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
+  let server: Server;
+  let port = 0;
+  let home = '';
+
+  beforeEach(async () => {
+    home = mkdtempSync(join(tmpdir(), 'get-pipe-'));
+    server = createServer((req, res) => {
+      const key = /\/issue\/([A-Z]+-\d+)/.exec(req.url ?? '')?.[1] ?? '';
+      if (key === 'TST-99') {
+        res.writeHead(404, { 'content-type': 'application/json' });
+        res.end('{"errorMessages":["Issue does not exist"]}');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      if (key === 'TST-98') {
+        res.end(JSON.stringify({ key, fields: { summary: 'no status or type', description: null } }));
+        return;
+      }
+      res.end(JSON.stringify({
+        key,
+        fields: { summary: [key, 'x'.repeat(20000)].join(' '), status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null },
+      }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    port = (server.address() as { port: number }).port;
+  });
+  afterEach(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  const runBatch = async (failKey: string, signal: string) => {
+    const earlier = Array.from({ length: 40 }, (_, i) => `TST-${i + 1}`);
+    const keys = [...earlier, failKey];
+    const child = spawn(process.execPath, [distIndex, 'get', ...keys], {
+      env: {
+        PATH: process.env.PATH,
+        HOME: home,
+        NODE_ENV: 'test',
+        JIRA_BASE_URL: ['http://127.0.0.1', port].join(':'),
+        JIRA_ALLOW_HOST: ['127.0.0.1', port].join(':'),
+        JIRA_EMAIL: 'fixture@example.invalid',
+        JIRA_API_TOKEN: 'fixture-token',
+        JIRA_PROJECT_KEY: 'TST',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    const failed = new Promise<void>((resolve) => {
+      child.stderr.on('data', (d) => {
+        stderr += String(d);
+        if (stderr.includes(signal)) resolve();
+      });
+    });
+    const closed = new Promise<number | null>((resolve) => child.on('close', (code) => resolve(code)));
+    const chunks: Buffer[] = [];
+    let reading = false;
+    const drain = () => {
+      if (!reading) return;
+      const c = child.stdout.read(64) as Buffer | null;
+      if (c === null) return;
+      chunks.push(c);
+      setImmediate(drain);
+    };
+    child.stdout.on('readable', drain);
+    await failed;
+    reading = true;
+    drain();
+    const code = await closed;
+    const buf = Buffer.concat(chunks);
+    let at = Buffer.byteLength('\x1Ebatch\n');
+    expect(buf.subarray(0, at).toString()).toBe('\x1Ebatch\n');
+    const seen: string[] = [];
+    while (at < buf.length) {
+      const nl = buf.indexOf(0x0a, at);
+      const [k, len] = buf.subarray(at + 1, nl).toString('utf8').split(' ');
+      expect(buf.length).toBeGreaterThanOrEqual(nl + 1 + Number(len));
+      seen.push(k);
+      at = nl + 1 + Number(len);
+    }
+    expect(buf.length).toBeGreaterThan(65536);
+    expect(seen).toEqual(earlier);
+    expect(code).toBe(1);
+    return stderr;
+  };
+
+  it('delivers every earlier frame whole, then exits non-zero, when a later key fails', async () => {
+    const stderr = await runBatch('TST-99', 'failed');
+    expect(stderr).toContain('jira: get TST-99 failed:');
+  });
+
+  it('delivers every earlier frame whole, then exits non-zero, when a later key cannot be rendered', async () => {
+    const stderr = await runBatch('TST-98', 'Cannot read properties');
+    expect(stderr).toContain("Cannot read properties of undefined (reading 'name')");
   });
 });

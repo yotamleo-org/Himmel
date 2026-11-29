@@ -704,6 +704,44 @@ noop() {
     nmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" qj "delta-noop-$1" < "$nvf")" || return 1
     printf 'mac: %s\n' "$nmac" >> "$nvf"
 }
+hverdict() {
+    local vf="$VDIR/$1/${5:-judge-$1}.md" vmac
+    mkdir -p "$VDIR/$1"
+    printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n%s\n\npr: 77\n%s\n\nclass: other\nclass-reason: CI was not finished\n\n## Evidence checked\n\ne\n' "$1" "$3" "$2" "$4" > "$vf"
+    # shellcheck disable=SC2094  # the mac is computed from $vf's body before it is appended to
+    # read-sink-ok: $vf is a verdict file this test just wrote under its own temp dir
+    vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" "$1" "$(basename "$vf" .md)" < "$vf")" || { echo "FAIL: cannot sign $vf" >&2; return 1; }
+    printf 'mac: %s\n' "$vmac" >> "$vf"
+}
+ksha() { bash -c '. "$1"; _go_sha256 < "$2"' _ "$HERE/../../lib/go-gate.sh" "$VDIR/qk/judge-qk.md"; }
+T1_AG=2026-11-01T00:00:00Z T2_AG=2026-11-02T00:00:00Z
+gofresh; hverdict qk "**NO-GO** for head \`$SHA\`." "$T1_AG" "nogo-cause: ci"
+hverdict qj "**GO** for head \`$SHA\`." "$T2_AG" "supersedes: qk/judge-qk:$(ksha)"
+STUB_FILE=scripts/ci/x.sh run --dry-run 77 "$SHA";  esc "11542 S1: a named NO-GO at the current head escalates, never WOULD-GO" 5
+gofresh; hverdict qk "**NO-GO** for head \`$SHA\`." "$T1_AG" "nogo-cause: ci"
+hverdict qj "**GO** for head \`$SHA\`." "$T2_AG" "model: m"
+STUB_FILE=scripts/ci/x.sh run --dry-run 77 "$SHA";  esc "11542 S2: an unnamed NO-GO at the current head escalates" 5
+gofresh; hverdict qk "**NO-GO** for head \`$JUDGED\`." "$T1_AG" "nogo-cause: ci"
+hverdict qj "**GO** for head \`$JUDGED\`." "$T2_AG" "model: m"
+STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run --dry-run 77 "$NDOC";  esc "11542 9845-a: K's older NO-GO at the carried root that qj's GO does not name refuses the carry" 5
+gofresh; hverdict qk "**NO-GO** for head \`$JUDGED\`." "$T1_AG" "nogo-cause: ci"
+hverdict qj "**GO** for head \`$JUDGED\`." "$T2_AG" "supersedes: qk/judge-qk:$(ksha)"
+noop "$NDOC" "$JUDGED"
+STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run --dry-run 77 "$NDOC"
+check    "11542 9845-a2: a no-op record at the head resting on qj's GO naming K, dry-run: WOULD-GO" "$OUT" "WOULD-GO 77 $NDOC"
+STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run 77 "$NDOC"
+check    "11542 9845-a2: go.sh writes the GO (exit 0)" "$RC" "0"
+check    "11542 9845-a2: the GO file stands" "$(gofile "$HANDOVER_DIR/.locks/go/77.$NDOC")" "yes"
+gofresh; hverdict qk "**NO-GO** for head \`$JUDGED\`." "$T1_AG" "nogo-cause: ci"
+hverdict qj "**GO** for head \`$JUDGED\`." "$T2_AG" "supersedes: qk/judge-qk:$(ksha)"
+STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run --dry-run 77 "$NDOC"
+check    "11542 C1: qj's GO at the root names K's older ci NO-GO there, no qj record at the head, dry-run: WOULD-GO" "$OUT" "WOULD-GO 77 $NDOC"
+check    "11542 C1: dry-run writes no no-op record" "$([ -e "$VDIR/qj/delta-noop-$NDOC.md" ] && echo yes || echo no)" "no"
+STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run 77 "$NDOC"
+check    "11542 C1: the non-dry run exits 0" "$RC" "0"
+check    "11542 C1: it writes delta-noop-<head>" "$([ -e "$VDIR/qj/delta-noop-$NDOC.md" ] && echo yes || echo no)" "yes"
+check    "11542 C1: ...and go.sh's GO stands beside it, so no record is left by a refusal" "$(gofile "$HANDOVER_DIR/.locks/go/77.$NDOC")" "yes"
+
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."
 noop "$NDOC" "$JUDGED"; noop "$NDOC2" "$NDOC"
 check    "A1b chain: the two no-op records exist" "$(set -- "$VDIR"/qj/delta-noop-*; echo $#)" "2"
@@ -1005,7 +1043,11 @@ contains "11022 one cleared and one standing: the refusal names the standing one
 lacks    "11022 one cleared and one standing: not the cleared one" "$OUT" "verdict q1 ruled NO-GO"
 gofresh; vat qa "**NO-GO** for head \`$JUDGED\`." 2026-11-24T10:00:00Z; vat qb "**GO** for head \`$JUDGED\`." 2026-11-24T11:00:00Z
 orun "$NDOC"
-sent     "11022 a same-head re-judge: the later GO carries" "$NDOC" qb
+esc      "11022 a same-head re-judge: a later GO that names nothing does not carry" 5
+gofresh; hverdict qa "**NO-GO** for head \`$JUDGED\`." 2026-11-24T10:00:00Z "nogo-cause: ci"
+hverdict qb "**GO** for head \`$JUDGED\`." 2026-11-24T11:00:00Z "supersedes: qa/judge-qa:$(bash -c '. "$1"; _go_sha256 < "$2"' _ "$HERE/../../lib/go-gate.sh" "$VDIR/qa/judge-qa.md")"
+orun "$NDOC"
+sent     "11022 a same-head re-judge: the later GO naming the ci NO-GO carries" "$NDOC" qb
 gofresh; vat qa "**NO-GO** for head \`$JUDGED\`." 2026-11-24T12:00:00Z; vat qb "**GO** for head \`$JUDGED\`." 2026-11-24T11:00:00Z
 orun "$NDOC"
 esc      "11022 a same-head re-judge: a NO-GO written after the GO refuses" 5

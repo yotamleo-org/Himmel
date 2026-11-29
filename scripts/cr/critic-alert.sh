@@ -1,56 +1,52 @@
 #!/usr/bin/env bash
 # critic-alert.sh — the loud Telegram alert for a Claude critic (decision 1084).
 #
-#   critic_loud_alert <class> <message...>
+#   critic_loud_alert <class> <kind> <message...>
 #
 # Sent EVERY time, never deduplicated: a Claude critic that runs because codex is
 # exhausted, and a critic that tried to use the subscription, are both events the
-# operator must see each time they happen. Same sender as the api-lane alert
-# (scripts/api-lane/claude-api.sh send_alert): TG_REPO_NAME, TG_NOTIFICATION_TYPE
-# "critic <class>" and TG_MESSAGE through scripts/telegram/session-status.ts
-# notification, with every API key variable removed from its environment.
-# The line always goes to stderr as well, so a failed send is never silent, and
-# one line goes to the chief's bridge inbox (_cra_route_chief below).
+# operator must see each time they happen. <kind> is the router's message kind:
+# critic-floor-only when the Claude floor reviewed the PR (a monitor line, the alerts
+# chat), critic-no-review when no critic answered (an escalate line, the errors group).
+# The line goes through the bridge reply path (merge-block-alert.sh _mba_send ->
+# chief-route.ts reply --kind <kind> <operator chat>), whole: the router splits a long
+# line into parts. A salus repo's line carries no content. Every API key variable is
+# removed from the sender's environment. The line always goes to stderr as well, so a
+# failed send is never silent, and one line goes to the chief's bridge inbox
+# (_cra_route_chief below).
 #
 # Seam: CR_CRITIC_ALERT_CMD replaces the sender; it runs as `$CMD notification`
-# with the TG_* variables in its environment (the HIMMEL_API_ALERT_CMD shape).
-# An explicitly empty TELEGRAM_GROUP_CHAT_ID suppresses the send. A test on the
-# station never sends: test-run-guard exit 77 stops the default sender.
+# with TG_REPO_NAME, TG_NOTIFICATION_TYPE ("critic <class>"), TG_KIND and TG_MESSAGE
+# in its environment (the HIMMEL_API_ALERT_CMD shape). The default sender refuses a
+# test fixture or a test on the station (_mba_send's own guards).
 #
 # Sourceable: functions only, always returns 0. bash 3.2-safe.
 
 _cra_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 critic_loud_alert() {
-    local class="${1:-alert}" msg repo_name env_root repo
-    shift || true
-    msg="$(printf '%s' "$*" | tr '\000-\037' ' ' | sed -E 's/sk-ant-[A-Za-z0-9_-]+/[key]/g')"
-    msg="${msg:0:400}"
+    local class="${1:-alert}" kind="${2:-critic-no-review}" msg text repo_name
+    shift 2 || shift $#
+    msg="$(printf '%s' "$*" | tr '\000-\011\013-\037' ' ' | sed -E 's/sk-ant-[A-Za-z0-9_-]+/[key]/g')"
     echo "CRITIC-ALERT ($class): $msg" >&2
-    repo="$(cd "$_cra_dir/../.." && pwd)"
     repo_name="$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")"  # swallow-ok: the repo name only labels the message
-    env_root="$(cd "$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.." 2>/dev/null && pwd)"  # swallow-ok: an empty root falls back to the repo below
+    text="$msg"
+    case "$(printf '%s' "$repo_name" | tr '[:upper:]' '[:lower:]')" in
+        *salus*) text="A critic alert ($class) in $repo_name: content redacted (salus)" ;;
+    esac
     (
         for v in $(compgen -e); do
             case "$v" in ANTHROPIC_*|LQ_API_*|CLAUDE_CODE_OAUTH_TOKEN) unset "$v" ;; esac
         done
-        export TG_REPO_NAME="$repo_name" TG_NOTIFICATION_TYPE="critic $class" TG_MESSAGE="CRITIC-ALERT: $msg"
+        export TG_REPO_NAME="$repo_name" TG_NOTIFICATION_TYPE="critic $class" TG_KIND="$kind" TG_MESSAGE="$text"
         [ -z "${CR_CRITIC_ALERT_CMD:-}" ] || exec "$CR_CRITIC_ALERT_CMD" notification
-        if [ "${TELEGRAM_GROUP_CHAT_ID+set}" = set ] && [ -z "$TELEGRAM_GROUP_CHAT_ID" ]; then exit 0; fi
-        command -v bun >/dev/null 2>&1 || exit 0
-        _cra_guard=0
-        bash "$repo/scripts/lib/test-run-guard" check --quiet --tool bun critic-alert || _cra_guard=$?
-        [ "$_cra_guard" != 77 ] || exit 0
-        # shellcheck source=scripts/lib/load-dotenv.sh
-        { [ -r "$repo/scripts/lib/load-dotenv.sh" ] && . "$repo/scripts/lib/load-dotenv.sh"; } 2>/dev/null &&
-            load_dotenv --root "${env_root:-$repo}" TELEGRAM_GROUP_CHAT_ID 2>/dev/null
-        [ -n "${TELEGRAM_GROUP_CHAT_ID:-}" ] || exit 0
-        export TELEGRAM_GROUP_CHAT_ID
-        # shellcheck source=scripts/lib/timeout-bin.sh
-        { [ -r "$repo/scripts/lib/timeout-bin.sh" ] && . "$repo/scripts/lib/timeout-bin.sh"; } 2>/dev/null
-        exec ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 30} bun run "$repo/scripts/telegram/session-status.ts" notification
+        # shellcheck source=scripts/lib/merge-block-alert.sh
+        . "$_cra_dir/../lib/merge-block-alert.sh" || exit 1
+        chat="$(_mba_operator_chat)" || exit 1
+        [ -n "$chat" ] || exit 1
+        _mba_send "$chat" "$text" "$kind"
     ) </dev/null >/dev/null 2>&1 || echo "critic-alert: the Telegram send failed (the CRITIC-ALERT line above stands)" >&2
-    _cra_route_chief "$msg" || echo "critic-alert: no chief inbox reached (HIMMEL_CONSOLE_NAME unset or its inbox absent)" >&2
+    _cra_route_chief "$(printf '%s' "$msg" | tr '\n' ' ')" || echo "critic-alert: no chief inbox reached (HIMMEL_CONSOLE_NAME unset or its inbox absent)" >&2
     return 0
 }
 

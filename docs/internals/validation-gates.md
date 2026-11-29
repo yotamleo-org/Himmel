@@ -467,6 +467,30 @@ it; the whole PR rides along as context). The increment's class decides what the
 A round whose panel wrote no row is given back. A refusal past the cap (exit 8) names the rethink first: split the
 PR or narrow the change, then ask the chief for a judge NO-GO or a grant. Detail: `scripts/cr/pr-check-ref/30-step3-panel.md`.
 
+A judge NO-GO at a head vetoes every GO at that head and after it, whatever later judges say, with one exception: a
+later judge's GO may supersede it by naming that exact record. A judge writing a NO-GO records its cause with
+`write-verdict.sh --cause <ci|outside-code|defect>`, as the signed header line `nogo-cause:`: `ci` when the only
+blocker is CI not finished or not green at that head, `outside-code` when it lies outside the diff (a ticket record,
+say), `defect` for anything in the diff. Only a `ci` or `outside-code` NO-GO can be superseded. A `defect` NO-GO, one
+with no cause line (every NO-GO written before the option), an unsigned one and an edited one stand until a new head.
+
+The re-judge is dispatched through `gen-judge-brief.py --dispatch-json` with the NO-GO's qid in the spec's
+`supersedes` key and a fresh qid of its own. The generator lists that qid's NO-GO records at the head, hashes each and
+refuses unless every one carries a supersedable cause; it renders each as `--supersedes <qid>/<name>:<sha256>` on the
+judge's `write-verdict.sh` line. The writer refuses the GO if a named record's bytes changed since the brief, if its
+cause is not supersedable, if the qid holds another NO-GO at the head that the GO does not name, or if the GO's
+evidence does not name the qid; otherwise it signs one `supersedes:` header line per record. `go.sh --trust-reviewed`,
+the no-op carry (`go_noop_carry`, which auto-go runs too), the plain-GO and merge-time NO-GO read (`go_head_nogo`) and
+`cr-disposition.sh` skip a same-head NO-GO only when a newest real signed GO at that head names it, its bytes and
+cause still match and it is strictly older than that GO; `go.sh` prints `go: NO-GO of <qid> (<name>) at <head8>
+superseded by <qid> (written <t>)`. No GO supersedes a NO-GO it does not name, and a GO written later is not one that
+saw the NO-GO. auto-go escalates a named NO-GO at the PR's current head and carries past one at an earlier root of a
+no-op chain, as `go.sh` does.
+
+The supersede is safe for a `ci` NO-GO only because merge-on-green's CI gate still blocks a red head, and a red caused
+by a defect in the diff stays red at that head. A NO-GO's stamp is unsigned only on an unsigned NO-GO, which is never
+supersedable.
+
 ## Correcting a finding's line token in the ledger
 
 `ledger-append.sh rekey --head <sha> --id <finding-id> --line <token> [--file <path>] --reason <text>`

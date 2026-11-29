@@ -3984,6 +3984,15 @@ test("kind groups K11: a fallback row Telegram does not take is queued once to t
   expect(kgRows(r, "__chat__")).toHaveLength(1);
 });
 
+test("kind groups K11: the fallback prefix names the group the row was routed to, and an odd name reads as routed", async () => {
+  for (const [group, prefix] of [["errors", "errors"], ["needs-you", "needs-you"], ["sign-in", "sign-in"], ["Bad Name!", "routed"], [7, "routed"]] as const) {
+    const r = root();
+    await appendOutboxLine(r, KG_ALERTS, { text: "line", fallback_chat: 7, fallback_group: group });
+    await flushOutboxes(r, async () => undefined);
+    expect(kgRows(r, "__chat__").map((x) => x.text), String(group)).toEqual([`(the ${prefix} group did not take this) line`]);
+  }
+});
+
 test("kind groups K11: a delivered fallback row and an ordinary failing row add nothing", async () => {
   const r = root();
   await appendOutboxLine(r, KG_ALERTS, { text: "delivered", fallback_chat: 7, fallback_group: "alerts" });
@@ -4005,9 +4014,12 @@ test("kind groups K12: the heartbeat, dispatch-failure and monitor-down notices 
       const r = root();
       await makeHeartbeatAlert(r, () => 7, kindChat)("chief-x", 999);
       await makeRepeatedFailureAlert(r, () => 7, kindChat)("group_1", "boom", 5);
+      const spooled = () => readFileSync(join(r, "monitor", "outbox.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).kind);
+      expect(spooled(), String(set)).toEqual(["chief-heartbeat-stale", "bridge-dispatch-failed"]);
       mkdirSync(join(r, "monitor"), { recursive: true });
       writeFileSync(join(r, "monitor", "outbox.jsonl"), JSON.stringify({ text: "m", at: "2020-01-01T00:00:00Z" }) + "\n");
       await flushMonitor(r, null, Date.parse("2026-01-01T00:00:00Z"), { operatorChat: 7, reason: "unset" });
+      expect(spooled(), "the monitor-down notice is never copied to the chat that is down").toEqual([undefined]);
       const rows = kgRows(r, set ? `group_${KG_ALERTS}` : "__chat__");
       expect(rows, String(set)).toHaveLength(3);
       expect(rows.map((x) => x.fallback_chat)).toEqual(set ? [7, 7, 7] : [undefined, undefined, undefined]);

@@ -192,6 +192,35 @@ assert_eq "the operator's no code launches nothing" "no-launch r.req.no" \
 assert_absent "no GRANT line without a go code" "GRANT" "$(cat "$Q/daemon.log")"
 stop
 
+echo "== the go-grants reply group takes the operator's go =="
+GG=-5194193080
+setup go-grants
+mkdir -p "$D/himmel"
+printf '{"telegram": {"chats": {"go-grants": {"id": %s, "state": "reply"}}}}\n' "$GG" > "$D/himmel/config.json"
+printf '{"allowFrom": ["%s"], "groups": {"%s": {"mode": "reply", "allowFrom": ["%s"]}}}\n' "$OPERATOR" "$GG" "$OPERATOR" > "$D/access.json"
+start HIMMEL_CONFIG_DIR="$D/himmel"
+CODE=$(ask_code r)
+reply 1087968824 "$GG" "go $CODE"
+printf '{"from": %s, "chat_id": %s, "sender_chat": %s, "text": "go %s", "forwarded": false}\n' "$OPERATOR" "$GG" "$GG" "$CODE" >> "$D/bridge/inbound.jsonl"
+reply "$OPERATOR" "$GG" "go $CODE" true
+sleep 1
+assert_eq "an anonymous admin's, a sent-as-chat or a forwarded go in go-grants launches nothing" "no-launch r.req.pending" \
+    "$([ -e "$D/launch.env" ] && echo launched || echo no-launch) $(cd "$Q" && ls r.req.*)"
+reply "$OPERATOR" "$GG" "go $CODE"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
+assert_contains "the operator's typed go CODE in go-grants launches" "LAUNCHED ACME-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
+stop
+setup go-grants-unlisted
+mkdir -p "$D/himmel"
+printf '{"telegram": {"chats": {"go-grants": {"id": %s, "state": "reply"}}}}\n' "$GG" > "$D/himmel/config.json"
+start HIMMEL_CONFIG_DIR="$D/himmel"
+CODE=$(ask_code r)
+reply "$OPERATOR" "$GG" "go $CODE"
+sleep 1
+assert_eq "a go-grants chat not listed in access.json as a reply group launches nothing" "no-launch r.req.pending" \
+    "$([ -e "$D/launch.env" ] && echo launched || echo no-launch) $(cd "$Q" && ls r.req.*)"
+stop
+
 echo "== refusals before any ask =="
 setup refusals
 start

@@ -7,7 +7,13 @@
 # each docs/internals/ page a user page names. Release notes and the rename
 # table are history and exempt. A page fails when a line names a dropped
 # platform (Windows, WSL, PowerShell, Git Bash, MSYS, schtasks), the dropped
-# GLM or kimi lane, or a model id that is no longer current.
+# GLM or kimi lane, or a model that is no longer current.
+#
+# The model check has a wider scope: also every docs/internals/ page, every
+# CLAUDE.md, and the skill and agent files under marketplace/. "Current" is
+# not listed here: scripts/lib/current-models.sh reads it from the lane,
+# critic and price registries, so a re-pin makes the old id fail with no edit
+# to this file.
 #
 #   PENDING  pages held for a later sweep; the list only shrinks. A pending
 #            page that is now clean fails too, so its entry is removed in the
@@ -27,7 +33,7 @@ set -u
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck disable=SC2016
-PATTERN='Windows|\b(WSL|wsl)2?\b|PowerShell|powershell|\bpwsh\b|\.ps1\b|[Gg]it[- ]?[Bb]ash|\b(MSYS|msys)|%LOCALAPPDATA%|\$LOCALAPPDATA|schtasks|winget|cygwin|\b(GLM|glm|Z\.ai|zai-glm|kimi|Kimi|moonshot)\b|gpt-5\.[0-9]|gpt-6-(sol|astra)\b|GPT-5\.[0-9]|GPT-6 (Sol|Astra)|claude-(opus|sonnet|haiku)-4|\b(Haiku|Sonnet|Opus)[- ]4\.[0-9]|\b(Fable|Opus|Sonnet)[- ]5[.-]?([^.0-9-]|$)|claude-(opus|sonnet|fable)-5[.-]?([^.0-9-]|$)|ox-alpha'
+PATTERN='Windows|\b(WSL|wsl)2?\b|PowerShell|powershell|\bpwsh\b|\.ps1\b|[Gg]it[- ]?[Bb]ash|\b(MSYS|msys)|%LOCALAPPDATA%|\$LOCALAPPDATA|schtasks|winget|cygwin|\b(GLM|glm|Z\.ai|zai-glm|kimi|Kimi|moonshot)\b|ox-alpha'
 
 PENDING='
 '
@@ -364,6 +370,62 @@ docs/internals/lane-parity.md	| hermes-main (DEFAULT; engine gpt-6.1-sol; GLM re
 docs/internals/lane-parity.md	- **hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed).** himmel's CC
 docs/internals/lane-parity.md	engines (gpt-6.1-sol + GLM, removed as a lane but still fenced) the `himmel_agent` profile is pointed
 docs/configuration.md	dormant lane's opt-in). The GLM lane was removed, registry row included
+docs/evals/README.md	| `codex:gpt-6.1-sol` | required: must pass before every merge | **80.1%** | 79.2 to 81.1 | 78.7 to 81.5 | as of 2026-11-11, n = 6,968 ruled findings over 2,053 PRs |
+docs/evals/README.md	| How far can the lane-quality judge be trusted? (arms `gpt-6.1-sol`) | **kappa 0.00**: graders agreed on 5 of 7 runs, model-graded (no human label) by Anthropic and Google, tie-breaker DeepSeek sided with grader 1 in 0 and grader 2 in 2 of 2 disagreements; the stored judge flipped its verdict on 3 of 7 runs judged twice | no interval | as of 2026-10-27, n = 7 runs |
+docs/evals/README.md	| When the required reviewer flags something, is it right? | **80.1%** of `codex:gpt-6.1-sol` findings ruled right (recorded dispositions) | Wilson 79.2 to 81.1; by PR 78.7 to 81.5 | as of 2026-11-11, n = 6,968 ruled findings over 2,053 PRs |
+docs/evals/review-panel.md	## Before and after: the gpt-6.1-sol re-pin
+docs/evals/review-panel.md	| `codex:gpt-6.1-sol` | 9,717 | 2,297 | 5,584 | 1,384 | 2,700 | 49 | 80.1% | 78.7–81.5 |
+docs/evals/review-panel.md	`codex:gpt-6.1-sol`). A slug with no responding model on record stays bare
+docs/evals/review-panel.md	gpt-6.1-sol also *misses* more, is not visible here at all; it is what the
+docs/handover/afk-mode.md	harness. The Fable 5.1 version was declined because it lacked that line (see
+docs/handover/running-a-chief.md	- On the native lane, a standard-context launch of a model in the Sonnet 5.0
+docs/hermes-runbook.md	| **`himmel_agent` main tier** | A full-control orchestrator (Codex / gpt-6.1-sol) carrying `parity_guard`. It does real engineering / research / vault work. | **Alpha - guard parity now tests green; still treat as experimental until more live mileage.** |
+docs/hermes-runbook.md	  main-tier orchestrator (Codex / gpt-6.1-sol): a generalist that does real
+docs/hermes-runbook.md	  only** (Codex / gpt-6.1-sol) with **no free fallback** (`fallback_providers: []`).
+docs/hermes-runbook.md	> `openai-codex` provider, today `gpt-6.1-sol`** (the impl profiles; the CR critic pins its
+docs/hermes-runbook.md	print(get_model_context_length('gpt-6.1-sol', provider='openai-codex',
+docs/internals/lane-calibration.md	2026-11-11; Fable 5.1 was $10 / $50). That is twice the Opus 5.5 rate for
+docs/internals/lane-calibration.md	already present at `high`. At `low` its scores sat close to Fable 5.1 at higher
+docs/internals/lane-calibration.md	- **A worker** (`headed-arm-worker.sh --lane claudex`) runs `gpt-6.1-sol` by
+docs/internals/lane-calibration.md	`claude-fable-5-1`.
+docs/internals/lane-calibration.md	| `claude-fable-5-1[1m]` | `claude-fable-5-1` | `Fable 5.1` | **no — silently stripped** |
+docs/internals/lane-calibration.md	`claude-fable-5-1`. Fable 5.2's `[1m]` handling and its plain-launch
+docs/internals/lane-calibration.md	  Claude subscription, changing effort mid-session keeps the cache (Fable 5.1 needs
+docs/internals/lane-calibration.md	| `claudex` — claudex lane (claude-codex over CLIProxyAPI) | impl | launcher default model `gpt-6.2-sol` (a headed worker started by `headed-arm-worker.sh` runs that script's own default, `gpt-6.1-sol`); launcher default `xhigh` (decision 223); a brief's `effort` key or `WORKER_SESSION_EFFORT` overrides it per dispatch; never `ultra`/`max` | 900000 — declared window raised by operator ruling (2026-08-17) alongside `hermes-oneshot`; the CLIProxyAPI path itself is UNMEASURED at 900k (see below) — the launcher's `CODEX_CONTEXT_WINDOW` default stays 272000 (its own code warns past the ~372k backend ceiling it has evidence for), so a caller opts UP toward 900k per-dispatch and accepts the risk | codex | live — calibrated; `dispatch-lane.sh` accepts it once 5 consecutive verified passes exist (`readiness.passesRequired`) |
+docs/internals/lane-calibration.md	| codex gpt-6.1-sol | 14/14 | not priceable (see below) | 11.8 | 112 | 10 | 4.43 / 4.86 / 3.71 / 4.00 |
+docs/internals/lane-calibration.md	| `fable[1m]` (alias) | `claude-fable-5-1` | `Fable 5.1` | **no — silently stripped** |
+docs/internals/lane-calibration.md	Fable 5.1 and Anthropic's Fable 5.1 prompting guide's instruction to re-run
+docs/internals/lane-calibration.md	`gpt-6.1-sol` (provider `openai-codex`) again since 2026-10-04,
+docs/internals/lane-calibration.md	  `gpt-6.1-sol` slug, so its `cost_usd` ($0.14-$0.96 per run) is not a bill. The
+docs/internals/lane-calibration.md	harder design or debugging work. Use the same brief structure for GPT-6.1 and
+docs/internals/lane-calibration.md	### Lane-fit eval: Haiku 5.5 vs Sonnet 5.5 vs codex gpt-6.1-sol (2026-10-08)
+docs/internals/lane-calibration.md	| `--model claude-fable-5-1` (plain) | 1000000 |
+docs/internals/lane-calibration.md	  moved back to `gpt-6.1-sol`; the numbers above expired with it. Nothing in
+docs/internals/lane-calibration.md	  on Fable 5.1 and later, Opus 5.5, Sonnet 5.5 and Haiku 5.5 with an API key or a
+docs/internals/lane-calibration.md	over a level tuned on Fable 5.1. The `fable` lane's sweep is still open; see
+docs/internals/lane-calibration.md	plain-launch table below were measured on Fable 5.1. Fable 5.2's rows are
+docs/internals/lane-calibration.md	Pro, Max or Ultra plan a saved `claude-fable-5-1` setting moves to the alias on
+docs/internals/lane-calibration.md	row. Fable 5.1 stays available as a legacy model.
+docs/internals/lane-calibration.md	than carry over a level tuned on Fable 5.1 or Opus 5.5. Most of the gain is
+docs/internals/lane-calibration.md	while the lane used GPT-6.1 Sol. An explicitly exported value still wins.
+docs/internals/lane-parity.md	| deny-guard | codex-direct | antigravity-t3 | hermes-main (gpt-6.1-sol) |
+docs/internals/prompt-cache.md	0.05× of base input on Opus 5.5 and Sonnet 5.5, 0.025× on Fable 5.2 and Fable 5.1, 0.1× on
+docs/internals/prompt-cache.md	  not independently verified here): on Fable 5.1, Opus 5.5, Sonnet 5.5 and
+docs/internals/safeguard-false-positives.md	above come from the Fable 5.1 guide. The Fable 5.2 guide does not repeat them
+docs/internals/safeguard-false-positives.md	Lean-invoke reference: three named mitigations, from Anthropic's Fable 5.1
+docs/internals/usage-records.md	A model with no price row is never priced as another model: a `gpt-6.1-sol` call is
+docs/launchers.md	to `gpt-6.1-sol` or another supported GPT-6 model to run an earlier version.
+docs/operator-conventions.md	- **Name "mannered prose" as an anti-pattern.** Anthropic's Fable 5.1
+docs/setup/new-machine.md	first run of that version moves a saved `"claude-fable-5-1"` to the `fable` alias.
+docs/setup/new-machine.md	| provider auth | Merge/verify the providers your lanes need in `~/.hermes/auth.json` (e.g. the `openai-codex` provider for gpt-6.1-sol one-shots) | A fresh login may create fewer providers than your primary machine has. |
+docs/setup/new-machine.md	stripped `[1m]` when this was measured on Fable 5.1 (Fable 5.2 is unmeasured),
+docs/tool-adoption/registry.md	| hermes-agent (Nous) — CR-critic + alpha main tier | agent runtime (D-adjacent — separate agent under himmel orchestration) | rubric pass + ADR comment, 2026-06-11; free routes WIRED 2026-06-12 (live route SUPERSEDED 2026-06-24 → Codex, today `gpt-6.1-sol`); additive `himmel_agent` main-tier profile (**alpha**, 2026-06-24); CR-critic lane wired into `/pr-check`; route table + new-user how-to `docs/hermes-runbook.md`; `luna 30-Resources/Tech/nousresearch-hermes-agent.md`; install `~/.hermes`; unused read-only junior tier removed 2026-10-27 | pilot-pending | A cross-family reviewer in `/pr-check`, and an alpha main tier that does real work on Codex without burning Max quota or operator babysitting; zero `parity_guard` fence violations | `source-read-mandatory` (prompts leave the machine to the configured provider; mitigation: the in-house fail-closed `parity_guard.py` pre-tool guard — secret-read fence, self-protection, catastrophic-shell blocks — authored + read locally) | rubric-pass ADR comment |
+docs/tool-adoption/rubric.md	Claude tier, a GPT release such as GPT-6.1 Sol) can flip it: a terse-output
+docs/tooling-catalog.md	| Codex T3 thread (`codex-t3`) | T3 Code thread with the Codex provider and GPT-6.2 Sol or Astra; GPT-6.1 and GPT-6 models remain selectable; guarded `.codex/hooks.json` surface; no headless dispatch block |
+docs/tooling-catalog.md	  full-history copy); still, every subagent turn is a separate `gpt-6.1-sol`
+docs/tooling-catalog.md	`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`,
+docs/tooling-catalog.md	override, so a per-dispatch effort **downgrade does reach `gpt-6.1-sol`** (proxy
+README.md	| **Required reviewer agreement** | **80.1%** | Author agreed with 5,584 of 6,968 ruled `codex:gpt-6.1-sol` findings across 2,053 PRs (95% CI 78.7–81.5%, [`evals`](docs/evals/README.md)). |
 EOF
 ALLOW="${ALLOW%$'\n'}"
 
@@ -372,33 +434,61 @@ fail=0
 ok() { pass=$((pass + 1)); echo "ok - $*"; }
 bad() { fail=$((fail + 1)); echo "not ok - $*"; }
 
-for sample in 'runs on Windows' 'under WSL2' 'pinned gpt-5.5' 'gpt-6-sol' 'claude-haiku-4-5' 'Opus 4.8' 'the GLM lane' 'a Fable 5 parent' 'stealth/ox-alpha' 'under wsl' 'use powershell' 'in git-bash'; do
+for sample in 'runs on Windows' 'under WSL2' 'the GLM lane' 'stealth/ox-alpha' 'under wsl' 'use powershell' 'in git-bash'; do
   grep -q -E "$PATTERN" <<< "$sample" || bad "pattern misses its own sample '$sample'"
 done
-for sample in 'Fable 5.1' 'Opus 5.5.' 'claude-opus-5-5' 'gpt-6.1-sol' 'a Linux host' 'two usage windows'; do
+for sample in 'a Linux host' 'two usage windows'; do
   if grep -q -E "$PATTERN" <<< "$sample"; then
     bad "pattern flags the current term '$sample'"
   fi
+done
+
+# shellcheck source=../lib/current-models.sh
+. "$ROOT/scripts/lib/current-models.sh" || { echo "not ok - cannot source current-models.sh"; exit 1; }
+for sample in 'pinned gpt-5.5' 'gpt-6-sol' 'claude-haiku-4-5' 'Opus 4.8' 'a Fable 5 parent'; do
+  [ -n "$(printf '%s\n' "$sample" | current_models_stale)" ] || bad "model check misses its own sample '$sample'"
+done
+current_ids="$(current_models_ids)" || { echo "not ok - the registries name no current model"; exit 1; }
+for sample in $current_ids 'a Linux host'; do
+  [ -z "$(printf '%s\n' "$sample" | current_models_stale)" ] || bad "model check flags the current term '$sample'"
 done
 
 in_list() { grep -q -x -F "$1" <<< "$2"; }
 
 tmp=$(mktemp -d -t docs-dropped-terms.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
+
+mkdir "$tmp/repin"
+printf '%s\n' '{"lanes":[{"id":"a","models":[{"id":"gpt-6.2-sol"}]}]}' > "$tmp/repin/lanes.json"
+printf '%s\n' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol"}]}' > "$tmp/repin/critics.json"
+printf 'gpt-6.2-sol\t2\t10\n' > "$tmp/repin/prices.tsv"
+repin_scan() { printf 'pinned gpt-6.2-sol\n' | CURRENT_MODELS_LANES="$tmp/repin/lanes.json" CURRENT_MODELS_CRITICS="$tmp/repin/critics.json" CURRENT_MODELS_PRICES="$tmp/repin/prices.tsv" current_models_stale; }
+if repin_out=$(repin_scan) && [ -z "$repin_out" ]; then ok "before a re-pin the pinned id is current"; else bad "before a re-pin the pinned id is flagged or the scan failed"; fi
+printf '%s\n' '{"panel":[{"slug":"codex","model":"gpt-6.3-sol"}]}' > "$tmp/repin/critics.json"
+if repin_out=$(repin_scan) && [ -n "$repin_out" ]; then ok "a re-pinned registry makes gpt-6.2-sol stale"; else bad "a re-pinned registry leaves gpt-6.2-sol current or the scan failed"; fi
 printf '%s\n' "$ALLOW" | grep -v '^$' > "$tmp/allow"
 
 git -C "$ROOT" ls-files docs README.md site | grep -v '^docs/internals/' | grep -E '\.(md|mdx|html|astro)$' > "$tmp/user"
 (cd "$ROOT" && xargs grep -ohE 'internals/[A-Za-z0-9_./-]+\.md' < "$tmp/user") \
   | sed 's#.*internals/#docs/internals/#' | sort -u > "$tmp/linked"
 cat "$tmp/user" "$tmp/linked" > "$tmp/scope"
+git -C "$ROOT" ls-files 'docs/internals/*.md' '*CLAUDE.md' 'marketplace/*/skills/*' 'marketplace/*/agents/*' > "$tmp/extra" \
+  || bad "git ls-files failed: the model scan would fall back to the old scope"
+cat "$tmp/extra" "$tmp/scope" | grep -E '\.(md|mdx|html|astro)$' | sort -u > "$tmp/model-scope"
 : > "$tmp/hits"
 : > "$tmp/pages"
 while IFS= read -r page; do
   case $page in docs/release/* | docs/migration/renamed-identifiers.md) continue ;; esac
   [ -f "$ROOT/$page" ] || continue
   echo "$page" >> "$tmp/pages"
+  grep -x -F -q "$page" "$tmp/scope" || continue
   grep -h -E "$PATTERN" "$ROOT/$page" | awk -v f="$page" '{ print f "\t" $0 }' >> "$tmp/hits"
-done < "$tmp/scope"
+done < <(sort -u "$tmp/model-scope")
+pages_arr=()
+while IFS= read -r page; do pages_arr+=("$page"); done < "$tmp/pages"
+(cd "$ROOT" && current_models_stale "${pages_arr[@]}") > "$tmp/stale-models" \
+  || bad "the stale-model scan could not run: a registry or a page is unreadable"
+awk -F '\t' '{ line = substr($0, length($1) + length($2) + length($3) + 4); print $1 "\t" line }' "$tmp/stale-models" | sort -u >> "$tmp/hits"
 
 awk -F '\t' -v found="$tmp/found" -v stale="$tmp/stale" '
   NR == FNR { file[NR] = $1; text[NR] = substr($0, length($1) + 2); n = NR; next }
@@ -429,7 +519,7 @@ if [ -s "$tmp/stale" ]; then
   bad "ALLOW entries no line carries any more (listed above): drop or update them"
 fi
 for page in $PENDING; do
-  in_list "$page" "$(cat "$tmp/scope")" || bad "PENDING names $page, which is out of scope"
+  in_list "$page" "$(cat "$tmp/model-scope")" || bad "PENDING names $page, which is out of scope"
 done
 
 PWSH_CALL=$'(^|[^A-Za-z0-9_.-])["\']?(pwsh|powershell)(\\.exe)?["\']?[[:space:]]+(-[A-Za-z]+([[:space:]]|$)|[^[:space:]]*\\.ps1)|(spawn|spawnSync|exec|execSync|execFile|execFileSync)\\([[:space:]]*.(pwsh|powershell)(\\.exe)?.[,)]'

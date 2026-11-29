@@ -526,7 +526,7 @@ _cfp_claude_invoke() {
                 rm -rf "$_cc_dir"
                 # shellcheck source=scripts/cr/critic-alert.sh
                 . "$SCRIPT_DIR/critic-alert.sh"
-                critic_loud_alert subscription-used "the claude-api launcher ran critic ${slug:-?} ($model) on the Claude subscription despite HIMMEL_API_FALLBACK=off, head ${CR_TARGET_HEAD:-$_cc_head}${CR_TARGET_PR:+, PR #$CR_TARGET_PR}; its review is dropped."
+                critic_loud_alert subscription-used critic-no-review "the claude-api launcher ran critic ${slug:-?} ($model) on the Claude subscription despite HIMMEL_API_FALLBACK=off, head ${CR_TARGET_HEAD:-$_cc_head}${CR_TARGET_PR:+, PR $CR_TARGET_PR}; its review is dropped. Blocks: that critic's review. Do: check the API lane account the critic should use, then rerun the critic panel"
                 echo "critic-first-pass.sh: claude critic BROKE (the launcher ran on the subscription) — not a clean no-op" >&2
                 : > "$pf.sub-used"
                 return 1

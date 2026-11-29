@@ -15,6 +15,8 @@
 # Needs gitleaks; CI shards put the pinned binary on PATH. Run:
 #   bash scripts/handover/chief-kit/test-handover-token-grammar.sh
 set -u
+KP=HIMMEL
+kp=himmel
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
 CONFIG="$ROOT/templates/luna-second-brain/.gitleaks.toml"
@@ -81,7 +83,7 @@ else if (a[0] === 'live-test') process.stdout.write(require('fs').readFileSync(p
 else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
 STUBEOF
 export GEN_BRIEFS_JIRA_CLI="$WORK/stub-jira/index.js" LT_NONE="$HERE/../../jira/src/fixtures/live-test-none.json"
-printf '%s\n' '[{"label":"N901","keys":["ACME-9001"],"slug":"plain-fix","branch":"fix/acme-9001-plain-fix","title":"a plain fix","desc":"fix the plain thing","why":"it is broken","prior":"ACME-9000 (the earlier fix). Source: `git log -3 -- scripts/x`.","writes":"none named","scope":"`scripts/x/`","scope_short":"scripts/x","commit":"fix(x): [ACME-9001] fix the plain thing"}]' > "$WORK/workers.json"
+printf '%s\n' '[{"label":"N901","keys":["@@KP@@-9001"],"slug":"plain-fix","branch":"fix/@@kp@@-9001-plain-fix","title":"a plain fix","desc":"fix the plain thing","why":"it is broken","prior":"@@KP@@-9000 (the earlier fix). Source: `git log -3 -- scripts/x`.","writes":"none named","scope":"`scripts/x/`","scope_short":"scripts/x","completes":"yes","commit":"fix(x): [@@KP@@-9001] fix the plain thing"}]' | sed "s/@@KP@@/$KP/g; s/@@kp@@/$kp/g" > "$WORK/workers.json"
 n=0
 for letter in "" ABC; do
     n=$((n + 1)); mkdir -p "$WORK/repo$n"

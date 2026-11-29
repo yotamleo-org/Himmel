@@ -3,6 +3,13 @@
 Moved verbatim out of `SKILL.md` "Safety rails". Read before touching `ubuntu_new` snapshots,
 cloning `himmel-ar-N`, or rebuilding the golden image.
 
+- The baseline snapshot is `suite-ready-v4`, and why the three older snapshots are kept
+- What v4 adds over v3, as the default
+- `suite-ready-v4` vs `suite-ready-v4-auth`
+- The golden image is snapshotted unpersonalised
+- Reading the newest good snapshot from `newest-good.tsv`
+- No GUI in the guest
+
 - **The baseline snapshot is `suite-ready-v4`; all three older snapshots are
   kept, deliberately.** Three image-level facts, not incident colour —
   introduced at v2/v3 and carried forward unchanged into v4:

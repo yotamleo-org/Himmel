@@ -166,6 +166,21 @@ case "$plain" in *"WARN C15-plugins: 3 plugin(s) enabled beyond the lean floor"*
 case "$plain" in *"Cause: C33-graph-stale follows from the failing graph cadence"*) pass "doctor alert names the knock-on cause" ;; *) fail "doctor alert names the knock-on cause (got: $plain)" ;; esac
 case "$plain" in *". Do: trim enabledPlugins to the lean set. Log: $STATE/last-run.log") pass "doctor alert ends in the next step and the log" ;; *) fail "doctor alert ends in the next step and the log (got: $plain)" ;; esac
 rm -f "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel.x"
+
+rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
+doctor_out "" "C99-base"; run_cad_ok "the split baseline run"
+cat > "$W/send-kind.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$HIMMEL_ALERT_KIND" "$1" >> "$SENT"
+SH
+chmod +x "$W/send-kind.sh"
+: > "$SENT"
+doctor_out "C1-new" "C99-base C2-new"
+CADENCE_ALERT_SEND_CMD="$W/send-kind.sh" run_cad; check "the split run exits 0" 0 "$?"
+check "a FAIL and a WARN send two lines" 2 "$(sent_n)"
+case "$(grep '^doctor-fail|' "$SENT")" in *"FAIL C1-new: broken"*) pass "the new FAIL goes out as doctor-fail" ;; *) fail "the new FAIL goes out as doctor-fail (got: $(cat "$SENT"))" ;; esac
+case "$(grep '^cadence:himmel-doctor|' "$SENT")" in *"WARN C2-new: iffy"*) pass "the new WARN goes out as cadence:himmel-doctor" ;; *) fail "the new WARN goes out as cadence:himmel-doctor (got: $(cat "$SENT"))" ;; esac
+case "$(grep '^doctor-fail|' "$SENT")" in *"C2-new"*) fail "the FAIL line carries no WARN" ;; *) pass "the FAIL line carries no WARN" ;; esac
 rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
 doctor_out "" "C99-base"; run_cad_ok "the backoff baseline run"
 mkdir -p "$HOME/.himmel/state/cadence-alert-sent"; : > "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel-backoff.x"
@@ -240,6 +255,52 @@ run_cad_ok "the retry run"
 check "the next run retries the undelivered alert" 1 "$(sent_n)"
 case "$(tail -1 "$SENT")" in *C55-new*) pass "the retried alert names the finding" ;; *) fail "the retried alert names the finding" ;; esac
 case "$(cat "$STATE/alerted.tsv")" in *C55-new*) pass "a delivered send advances the baseline" ;; *) fail "a delivered send advances the baseline" ;; esac
+cat > "$W/send-warn-down.sh" <<'SH'
+#!/usr/bin/env bash
+[ "$HIMMEL_ALERT_KIND" = cadence:himmel-doctor ] && [ -e "$WARN_DOWN" ] && exit 1
+printf '%s|%s\n' "$HIMMEL_ALERT_KIND" "$1" >> "$SENT"
+SH
+chmod +x "$W/send-warn-down.sh"
+rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
+doctor_out "" "C99-base"; run_cad_ok "the per-kind baseline run"
+doctor_out "C1-new" "C99-base C2-new"
+export WARN_DOWN="$W/warn-down"; : > "$WARN_DOWN"
+CADENCE_ALERT_SEND_CMD="$W/send-warn-down.sh" run_cad
+check "a WARN send that fails makes the run exit 1" 1 "$?"
+check "the FAIL went out in that run" 1 "$(grep -c '^doctor-fail|' "$SENT")"
+rm -f "$WARN_DOWN"; : > "$SENT"
+CADENCE_ALERT_SEND_CMD="$W/send-warn-down.sh" run_cad_ok "the run after the WARN sender recovers"
+check "the next run re-sends only the WARN" 1 "$(sent_n)"
+case "$(cat "$SENT")" in "cadence:himmel-doctor|"*"C2-new"*) pass "the re-sent line is the WARN" ;; *) fail "the re-sent line is the WARN (got: $(cat "$SENT"))" ;; esac
+if [ "$(id -u)" -ne 0 ]; then
+    rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
+    doctor_out "" "C99-base"; run_cad_ok "the unreadable-baseline run's baseline"
+    before="$(cat "$STATE/alerted.tsv")"
+    doctor_out "C1-new" "C99-base C2-new"
+    : > "$WARN_DOWN"; chmod 000 "$STATE/alerted.tsv"
+    CADENCE_ALERT_SEND_CMD="$W/send-warn-down.sh" run_cad
+    check "a baseline that cannot be read makes the run exit 1" 1 "$?"
+    chmod 600 "$STATE/alerted.tsv"; rm -f "$WARN_DOWN"
+    check "a baseline read error publishes nothing: the old baseline stays" "$before" "$(cat "$STATE/alerted.tsv")"
+fi
+mkdir -p "$W/mvfail"
+cat > "$W/mvfail/mv" <<'SH'
+#!/bin/sh
+for last; do :; done
+case "$last" in */alerted.tsv) exit 1 ;; esac
+exec /bin/mv "$@"
+SH
+chmod +x "$W/mvfail/mv"
+rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
+doctor_out "" "C99-base"; run_cad_ok "the publish-failure baseline run"
+before="$(cat "$STATE/alerted.tsv")"
+doctor_out "C1-new" "C99-base"
+PATH="$W/mvfail:$PATH" run_cad
+check "a baseline that cannot be published makes the run exit 1" 1 "$?"
+check "and the old baseline stays" "$before" "$(cat "$STATE/alerted.tsv")"
+check "the failed-publish run did send the alert" 1 "$(sent_n)"
+: > "$SENT"; run_cad_ok "the run after the publish recovers"
+check "the next run re-sends the alert whose baseline was not published" 1 "$(sent_n)"
 CADENCE_ALERT_SEND_CMD="$W/send-fail.sh" CADENCE_ALERT_DEDUPE_DIR="$W/sent-rc" CADENCE_ALERT_FILE="$W/a-rc.log" bash "$P/scripts/luna/cadence-alert.sh" fail legy why /x.log 2>/dev/null
 check "a failed send exits 0 by default" 0 "$?"
 CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 CADENCE_ALERT_SEND_CMD="$W/send-fail.sh" CADENCE_ALERT_DEDUPE_DIR="$W/sent-rc" CADENCE_ALERT_FILE="$W/a-rc.log" bash "$P/scripts/luna/cadence-alert.sh" fail legy why /x.log 2>/dev/null

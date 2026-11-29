@@ -186,7 +186,7 @@ holds_maintenance() {
 }
 
 cmd_run() (
-    local root out keys new="" k sev lock_rc id detail="" item new_n=0 shown=0 knock_on=0 todo="" cause="" graph_alerts="" delivered=1
+    local root out keys new="" k sev lock_rc id detail="" item new_n=0 shown=0 knock_on=0 todo="" cause="" graph_alerts="" delivered=1 want kind failed_sevs=""
     local sent_dir="${CADENCE_ALERT_DEDUPE_DIR:-${HOME:-}/.himmel/state/cadence-alert-sent}"
     root="$(resolve_primary)" || { echo "doctor-cadence: cannot resolve the primary checkout" >&2; return 2; }
     mkdir -p "$STATE_DIR" || return 2
@@ -217,10 +217,13 @@ cmd_run() (
     printf '%s\n' "$keys" | sed '/^$/d' > "$kf"
     doctor_state_publish "$STATE_DIR" "$kf" \
         "$(grep -c '^FAIL ' "$kf")" "$(grep -c '^WARN ' "$kf")" || true
+    for want in FAIL WARN; do
+    new="" detail="" new_n=0 shown=0 todo="" cause="" knock_on=0
     while IFS= read -r k; do
         [ -n "$k" ] || continue
         [ "$first" -eq 0 ] && grep -qxF "$k" "$STATE_DIR/alerted.tsv" && continue
         sev="${k%% *}"
+        [ "$sev" = "$want" ] || continue
         [ "$first" -eq 1 ] && [ "$sev" != FAIL ] && continue
         new="${new:+$new, }$k"
         new_n=$((new_n + 1))
@@ -240,13 +243,28 @@ cmd_run() (
         [ "$knock_on" -eq 1 ] && cause="C33-graph-stale follows from the failing graph cadence and clears when that runs clean"
         bash "$root/scripts/luna/cadence-alert.sh" clear himmel-doctor
         [ "$shown" -lt "$new_n" ] && detail="$detail; +$((new_n - shown)) more, see $out"
-        CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 bash "$root/scripts/luna/cadence-alert.sh" fail himmel-doctor "$new_n new finding$([ "$new_n" -eq 1 ] || echo s): $detail" "$out" \
+        kind=""; [ "$want" = FAIL ] && kind=doctor-fail
+        CADENCE_ALERT_KIND="$kind" CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 bash "$root/scripts/luna/cadence-alert.sh" fail himmel-doctor "$new_n new finding$([ "$new_n" -eq 1 ] || echo s): $detail" "$out" \
             "${cause:-a doctor check reports a problem it did not at the previous run}" \
-            "${todo:-run bash scripts/himmel-doctor.sh and read the lines for the ids above}" || delivered=0
+            "${todo:-run bash scripts/himmel-doctor.sh and read the lines for the ids above}" || { delivered=0; failed_sevs="$failed_sevs $want"; }
     fi
+    done
     [ "$first" -eq 0 ] && file_persisting_warns "$root" "$keys" "$out"
-    if [ "$delivered" -eq 0 ]; then rm -f "$kf"; return 1; fi
-    mv -f "$kf" "$STATE_DIR/alerted.tsv"
+    if [ "$delivered" -eq 0 ]; then
+        local merged src grep_rc
+        merged="$(mktemp "$STATE_DIR/.keys.XXXXXX")" || { rm -f "$kf"; return 1; }
+        for want in FAIL WARN; do
+            src="$kf"
+            case "$failed_sevs" in *" $want"*) src="$STATE_DIR/alerted.tsv" ;; esac
+            [ -f "$src" ] || continue
+            grep "^$want " "$src" >> "$merged"; grep_rc=$?
+            [ "$grep_rc" -le 1 ] || { rm -f "$merged" "$kf"; return 1; }
+        done
+        mv -f "$merged" "$STATE_DIR/alerted.tsv" || rm -f "$merged"
+        rm -f "$kf"
+        return 1
+    fi
+    mv -f "$kf" "$STATE_DIR/alerted.tsv" || { rm -f "$kf"; return 1; }
     return 0
 )
 

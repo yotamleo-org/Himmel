@@ -476,8 +476,12 @@ test('a failed call alerts once and falls back; a failing fallback returns its o
 });
 
 const BUDGET_CAP = JSON.stringify({ type: 'result', is_error: true, subtype: 'error_max_budget_usd', result: 'budget' });
+const BRIDGES_TOP = mkdtempSync(join(tmpdir(), 'claude-api-bridges-'));
+const BRIDGES = join(BRIDGES_TOP, '.claude', 'worktrees', 'bridges');
+mkdirSync(BRIDGES, { recursive: true });
+process.on('exit', () => rmSync(BRIDGES_TOP, { recursive: true, force: true }));
 const chiefBridge = (f, names, ageSecs = 5) => {
-  const root = join(f.dir, 'bridge');
+  const root = mkdtempSync(join(BRIDGES, 'bridge-'));
   mkdirSync(join(root, 'consoles'), { recursive: true });
   for (const n of names) {
     writeFileSync(join(root, 'consoles', `${n}.md`), '');
@@ -748,14 +752,18 @@ test('HIMMEL_API_FALLBACK unset or any value but on is off: no fallback, no sub-
   assert.equal(fbCalls(g), 1, 'on no longer runs the fallback');
 });
 
-function routeFixture(dotenv) {
+function routeFixture(access, dotenv) {
   const f = fixture();
   const bin = join(f.dir, 'bin');
   mkdirSync(bin);
   const sent = join(f.dir, 'sent.log');
-  writeFileSync(join(bin, 'bun'), `#!/bin/bash\n{ echo "chat=$TELEGRAM_GROUP_CHAT_ID"; echo "args=$*"; echo "msg=$TG_MESSAGE"; } >> '${sent}'\nexit "\${BUN_RC:-0}"\n`, { mode: 0o700 });
+  writeFileSync(join(bin, 'bun'), `#!/bin/bash\n{ echo "args=$*"; } >> '${sent}'\nexit "\${BUN_RC:-0}"\n`, { mode: 0o700 });
+  if (access !== undefined) {
+    mkdirSync(join(f.dir, '.claude', 'channels', 'telegram'), { recursive: true });
+    writeFileSync(join(f.dir, '.claude', 'channels', 'telegram', 'access.json'), JSON.stringify(access));
+  }
   if (dotenv !== undefined) writeFileSync(join(f.dir, '.env'), dotenv);
-  const go = (extra = {}) => f.run(f.good, { HIMMEL_API_KIND: 'eval', HIMMEL_API_ACCOUNT: 'E', HIMMEL_API_ALERT_CMD: undefined, HIMMEL_API_ALERT_ENV_ROOT: f.dir,
+  const go = (extra = {}) => f.run(f.good, { HIMMEL_API_KIND: 'eval', HIMMEL_API_ACCOUNT: 'E', HIMMEL_API_ALERT_CMD: undefined,
     PATH: `${bin}:${process.env.PATH}`, ...extra });
   const sends = () => (existsSync(sent) ? readFileSync(sent, 'utf8') : '');
   const stamps = () => readdirSync(join(f.dir, 'alerts')).filter((n) => !n.endsWith('.jsonl'));
@@ -766,46 +774,36 @@ function routeFixture(dotenv) {
   return { f, go, sends, stamps, undelivered };
 }
 
-test('an alert with no group chat id goes to the operator chat (TELEGRAM_CHAT_ID); a group id still wins', () => {
-  const op = routeFixture('TELEGRAM_CHAT_ID=1234567\n');
+test('an alert goes to the operator chat in access.json as the api-lane-alert kind, and a chat id in .env is never read', () => {
+  const op = routeFixture({ allowFrom: ['1234567'] }, 'TELEGRAM_CHAT_ID=1111111\nTELEGRAM_GROUP_CHAT_ID=-7654321\n');
   assert.equal(op.go().status, 2);
-  assert.match(op.sends(), /^chat=1234567$/m);
-  assert.match(op.sends(), /^args=run .*scripts\/telegram\/session-status\.ts notification$/m);
+  assert.match(op.sends(), /^args=.*\/telegram\/chief-route\.ts reply --kind api-lane-alert 1234567 kind eval, account \?, refused \(exit 2\): /m);
+  assert.doesNotMatch(op.sends(), /7654321|1111111/);
   assert.equal(op.stamps().length, 1, 'a delivered alert stamps the hour');
   assert.equal(op.undelivered().length, 0);
-  const grp = routeFixture('TELEGRAM_CHAT_ID=1234567\nTELEGRAM_GROUP_CHAT_ID=-7654321\n');
-  assert.equal(grp.go().status, 2);
-  assert.match(grp.sends(), /^chat=-7654321$/m);
 });
 
-test('an alert with no chat id at all is never dropped silently: stderr, one undelivered row, no stamp, the next failure alerts again', () => {
+test('an alert with no operator chat is never dropped silently: stderr, one undelivered row, no stamp, the next failure alerts again', () => {
   const none = routeFixture();
   const r = none.go();
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /claude-api: alert NOT delivered \(no TELEGRAM_GROUP_CHAT_ID or TELEGRAM_CHAT_ID\)/);
+  assert.match(r.stderr, /claude-api: alert NOT delivered \(no operator chat in access\.json\)/);
   assert.equal(none.sends(), '', 'a sender ran with no chat id');
   assert.deepEqual(none.stamps(), [], 'an undelivered alert stamped the hour');
   const [row] = none.undelivered();
   assert.equal(row.class, 'refused');
   assert.equal(row.rc, 2);
   assert.match(row.reason, /HIMMEL_API_ACCOUNT must be/);
-  assert.equal(row.why, 'no TELEGRAM_GROUP_CHAT_ID or TELEGRAM_CHAT_ID');
+  assert.equal(row.why, 'no operator chat in access.json');
   assert.match(none.go().stderr, /alert NOT delivered/);
   assert.equal(none.undelivered().length, 2, 'the second failure inside the hour was not recorded');
   keyNowhere(none.f, r);
-  const quiet = routeFixture('TELEGRAM_CHAT_ID=1234567\n');
-  const q = quiet.go({ TELEGRAM_GROUP_CHAT_ID: '' });
-  assert.match(q.stderr, /alert NOT delivered \(TELEGRAM_GROUP_CHAT_ID is set empty: suppressed\)/);
-  assert.equal(quiet.sends(), '');
-  assert.deepEqual(quiet.stamps(), []);
-  assert.equal(quiet.undelivered().length, 1);
-  assert.ok(!readFileSync(join(quiet.f.dir, 'alerts', 'undelivered.jsonl'), 'utf8').includes('1234567'), 'a chat id reached the record');
-  const dotQuiet = routeFixture('TELEGRAM_CHAT_ID=1234567\nTELEGRAM_GROUP_CHAT_ID=\n');
-  assert.match(dotQuiet.go().stderr, /alert NOT delivered \(TELEGRAM_GROUP_CHAT_ID is set empty: suppressed\)/);
-  assert.equal(dotQuiet.sends(), '', 'an empty group id in .env reached the operator chat');
-  assert.deepEqual(dotQuiet.stamps(), []);
-  assert.equal(dotQuiet.undelivered().length, 1);
-  const failed = routeFixture('TELEGRAM_CHAT_ID=1234567\n');
+  const fixtureRun = routeFixture({ allowFrom: ['1234567'] });
+  assert.match(fixtureRun.go({ HIMMEL_TEST_FIXTURE: '1', BRIDGE_ROOT: undefined }).stderr, /alert NOT delivered \(the sender refused the send/);
+  assert.equal(fixtureRun.sends(), '');
+  assert.deepEqual(fixtureRun.stamps(), []);
+  assert.equal(fixtureRun.undelivered().length, 1);
+  const failed = routeFixture({ allowFrom: ['1234567'] });
   assert.match(failed.go({ BUN_RC: '124' }).stderr, /alert NOT delivered \(the sender exited 124\)/);
   assert.deepEqual(failed.stamps(), []);
   assert.equal(failed.undelivered()[0].why, 'the sender exited 124');

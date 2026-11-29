@@ -781,3 +781,176 @@ exit 1`);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /gh-read: read token missing or unreadable/, 'the read helper ran: it names the missing read token');
 });
+
+import * as route from '../cloud-route.mjs';
+
+const JIRA_STUB = `#!/usr/bin/env node
+const fs = require('node:fs');
+const [, , op, ...keys] = process.argv;
+const dir = process.env.JIRA_STUB_DIR;
+fs.appendFileSync(dir + '/count', [op, ...keys].join(' ') + '\\n');
+const mode = process.env.JIRA_STUB_MODE || 'batch';
+const block = (k) => { try { return fs.readFileSync(dir + '/fix/' + k + '.txt'); } catch { return null; } };
+const fail = (k) => { process.stderr.write('jira: get ' + k + ' failed: 404\\n'); process.exitCode = 1; };
+if (keys.length === 1) {
+  const b = block(keys[0]);
+  if (b === null) fail(keys[0]); else process.stdout.write(b);
+} else if (mode === 'old') {
+  process.stderr.write("error: too many arguments for 'get'. Expected 1 argument but got " + keys.length + ".\\n");
+  process.exitCode = 1;
+} else if (mode === 'empty') {
+} else if (mode === 'kill') {
+  const b = block(keys[0]) ?? Buffer.alloc(0);
+  fs.writeSync(1, Buffer.concat([Buffer.from('\\x1Ebatch\\n\\x1E' + keys[0] + ' ' + b.length + '\\n'), b.subarray(0, Math.floor(b.length / 2))]));
+  process.kill(process.pid, 'SIGKILL');
+} else {
+  process.stdout.write('\\x1Ebatch\\n');
+  for (const k of keys) {
+    const b = block(k);
+    if (b === null) { fail(k); break; }
+    process.stdout.write(Buffer.concat([Buffer.from('\\x1E' + k + ' ' + b.length + '\\n'), b]));
+  }
+}
+`;
+
+const tkt = (key, { status = 'To Do', title = 'a ticket', body = '' } = {}) => `${key}\tTask\t${status}\t${title}\n\n${body}\n`;
+
+function classifyRun(keys, fixtures, mode, extra = {}) {
+  const { dir, bucket, gh } = setup();
+  const sd = join(dir, 'stubdir');
+  mkdirSync(join(sd, 'fix'), { recursive: true });
+  writeFileSync(join(sd, 'count'), '');
+  for (const [k, v] of Object.entries(fixtures)) if (v !== null) writeFileSync(join(sd, 'fix', `${k}.txt`), v);
+  const jira = stub(dir, 'jira-stub', '');
+  writeFileSync(jira, JIRA_STUB);
+  const r = spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', ...keys], {
+    encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh, CLOUD_ROUTE_CACHE_DIR: join(dir, 'cache'), JIRA_STUB_DIR: sd, JIRA_STUB_MODE: mode, ...extra },
+  });
+  const starts = readFileSync(join(sd, 'count'), 'utf8').split('\n').filter(Boolean);
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr, starts };
+}
+
+function bothWays(keys, fixtures, batchMode = 'batch') {
+  const perKey = classifyRun(keys, fixtures, 'old');
+  const batch = classifyRun(keys, fixtures, batchMode);
+  assert.equal(batch.stdout, perKey.stdout, `stdout differs\n--- batch\n${batch.stdout}\n--- per key\n${perKey.stdout}`);
+  assert.equal(batch.status, perKey.status);
+  return { perKey, batch };
+}
+
+const GOLDEN_KEYS = Array.from({ length: 8 }, (_, i) => `ACME-910${i + 1}`);
+const goldenFixtures = (pad = '') => Object.fromEntries([
+  { title: `small fix${pad}`, body: `Edit scripts/lanes/example.sh.${pad}` },
+  { title: 'same file again', body: 'Edit scripts/lanes/example.sh.' },
+  { title: `big one${pad}`, body: `Asks:\n1. a scripts/b.sh\n2. b\n3. c\n4. d\n${pad}` },
+  { title: 'guard', body: 'Edit scripts/hooks/x.sh.' },
+  { status: 'Done', title: 'closed', body: 'Edit scripts/lanes/other.sh.' },
+  { title: 'trust', body: `Edit scripts/ci/thing.sh.${pad}` },
+  { title: 'another small fix', body: 'Edit scripts/lanes/second.sh.' },
+  { title: 'vault', body: 'Read the luna vault and edit scripts/lanes/third.sh.' },
+].map((o, i) => [GOLDEN_KEYS[i], tkt(GOLDEN_KEYS[i], o)]));
+
+test('classify: 20 keys start the Jira CLI once', () => {
+  const keys = Array.from({ length: 20 }, (_, i) => `ACME-92${String(i).padStart(2, '0')}`);
+  const fx = Object.fromEntries(keys.map((k, i) => [k, tkt(k, { body: `Edit scripts/lanes/file${i}.sh.` })]));
+  const r = classifyRun(keys, fx, 'batch');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.split('\n').filter(Boolean).length, 20);
+  assert.equal(r.starts.length, 1, r.starts.join('\n'));
+  assert.equal(r.starts[0].split(' ').length, 21, 'one start, all 20 keys on it');
+});
+
+test('classify golden: 8 keys over every class print the same on the per-key and the batch path', () => {
+  const { perKey, batch } = bothWays(GOLDEN_KEYS, goldenFixtures());
+  const classes = new Set(batch.stdout.split('\n').filter(Boolean).map((l) => l.split('\t')[1]));
+  for (const c of ['CLOUD-OK', 'LOCAL-NATIVE', 'HOOK-BYPASS', 'BLOCKED']) assert.ok(classes.has(c), `${c} in ${[...classes]}`);
+  assert.match(batch.stdout, /overlaps scripts\/lanes\/example\.sh \(routed ACME-9101 this run\)/);
+  assert.equal(perKey.starts.length, 9, 'the old build costs the batch try plus one start per key');
+  assert.equal(batch.starts.length, 1);
+});
+
+test('classify golden with multi-byte text: same output, one start, so the batch was used and not the fallback', () => {
+  const { batch } = bothWays(GOLDEN_KEYS, goldenFixtures(' — → 日本'));
+  assert.equal(batch.starts.length, 1);
+});
+
+test('classify edge: a key failing mid-run prints the keys before it, ends at it, and is never read twice', () => {
+  const fx = goldenFixtures();
+  fx['ACME-9104'] = null;
+  const { perKey, batch } = bothWays(GOLDEN_KEYS, fx);
+  assert.equal(batch.status, 1);
+  assert.equal(batch.stdout.split('\n').filter(Boolean).length, 3);
+  assert.equal(batch.starts.length, 1, batch.starts.join('\n'));
+  assert.ok(!batch.starts.some((l) => l === 'get ACME-9104'));
+  assert.ok(perKey.starts.length > 1);
+});
+
+test('classify edge: the first key failing prints nothing, exits 1, one start', () => {
+  const fx = goldenFixtures();
+  fx['ACME-9101'] = null;
+  const { batch } = bothWays(GOLDEN_KEYS, fx);
+  assert.equal(batch.status, 1);
+  assert.equal(batch.stdout, '');
+  assert.equal(batch.starts.length, 1);
+});
+
+test('classify edge: an old build (exit 1, empty stdout) takes the per-key path', () => {
+  const r = classifyRun(GOLDEN_KEYS, goldenFixtures(), 'old');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.starts.length, 9);
+  assert.equal(r.starts[0].split(' ').length, 9);
+});
+
+test('classify edge: empty stdout with exit 0 takes the per-key path', () => {
+  const { batch } = bothWays(GOLDEN_KEYS, goldenFixtures(), 'empty');
+  assert.equal(batch.starts.length, 9);
+});
+
+test('classify edge: a block holding a separator-shaped line cannot start a frame', () => {
+  const fx = goldenFixtures();
+  fx['ACME-9101'] = tkt('ACME-9101', { title: 'small fix', body: 'Edit scripts/lanes/example.sh.\n\x1EACME-9102 5\nmore' });
+  const { batch } = bothWays(GOLDEN_KEYS, fx);
+  assert.equal(batch.starts.length, 1);
+});
+
+test('classify edge: a run of one key is one start with no batch', () => {
+  const { batch } = bothWays(['ACME-9101'], goldenFixtures());
+  assert.deepEqual(batch.starts, ['get ACME-9101']);
+});
+
+test('classify edge: a killed batch (signal, half a frame on stdout) falls back to the per-key path before any verdict', () => {
+  const { batch } = bothWays(GOLDEN_KEYS, goldenFixtures(), 'kill');
+  assert.equal(batch.starts.length, 9);
+});
+
+test('classify: a 3 MB batch classifies through the batch path with one start', () => {
+  const fx = goldenFixtures();
+  fx['ACME-9103'] = tkt('ACME-9103', { title: 'large', body: `Edit scripts/lanes/example.sh.\n${'lorem ipsum dolor sit amet\n'.repeat(Math.ceil((3 * 1024 * 1024) / 27))}` });
+  assert.ok(fx['ACME-9103'].length > 3 * 1024 * 1024);
+  const batch = classifyRun(GOLDEN_KEYS, fx, 'batch');
+  assert.equal(batch.status, 0, batch.stderr);
+  assert.equal(batch.stdout.split('\n').filter(Boolean).length, 8);
+  assert.match(batch.stdout, /^ACME-9103\tCLOUD-OK\t/m);
+  assert.equal(batch.starts.length, 1);
+});
+
+test('parseBatch: frames are taken by byte length; a wrong shape is not ok', () => {
+  assert.equal(typeof route.parseBatch, 'function');
+  const frame = (k, s) => { const b = Buffer.from(s); return Buffer.concat([Buffer.from(`\x1E${k} ${b.length}\n`), b]); };
+  const marker = Buffer.from('\x1Ebatch\n');
+  const good = Buffer.concat([marker, frame('A-1', 'café 日本\n'), frame('B-2', '\x1EA-1 99\nx\n')]);
+  const r = route.parseBatch(good, ['A-1', 'B-2']);
+  assert.equal(r.ok, true);
+  assert.equal(r.blocks.get('A-1'), 'café 日本\n');
+  assert.equal(r.blocks.get('B-2'), '\x1EA-1 99\nx\n');
+  const bad = {
+    'out-of-order key': Buffer.concat([marker, frame('B-2', 'x\n'), frame('A-1', 'y\n')]),
+    'repeated key': Buffer.concat([marker, frame('A-1', 'x\n'), frame('A-1', 'y\n')]),
+    'length past the end': Buffer.concat([marker, Buffer.from('\x1EA-1 500\nshort\n')]),
+    'trailing bytes': Buffer.concat([marker, frame('A-1', 'x\n'), frame('B-2', 'y\n'), Buffer.from('junk')]),
+    'no marker': Buffer.concat([frame('A-1', 'x\n'), frame('B-2', 'y\n')]),
+    'empty': Buffer.alloc(0),
+  };
+  for (const [name, buf] of Object.entries(bad)) assert.equal(route.parseBatch(buf, ['A-1', 'B-2']).ok, false, name);
+});

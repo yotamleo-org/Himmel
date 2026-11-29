@@ -26,6 +26,8 @@
 #  15. tab in path     : a path containing a TAB is linted by its real path
 #  Y1-Y10 description parse check ([desc-truncated], [desc-yaml-error],
 #      [desc-yaml-unchecked]); every row runs with CI unset except Y6.
+#  C1-C6 [ref-no-contents]: a reference file over 100 lines with no contents
+#      heading in its first 30 lines gets the advisory; allowlisted ones do not.
 #
 # Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
@@ -933,6 +935,43 @@ OUTM4S1="$(m4_scan "$M4F/start.md" 1)"
 if [ -z "$OUTM4S0" ]; then pass "M4: the line-start form is off outside its files"; else fail "M4: line-start hit outside its files" "$OUTM4S0"; fi
 assert_contains "M4: the line-start form is a hit in its files" "start.md:1" "$OUTM4S1"
 M4_MEMBERS="$_m4_saved"
+
+printf '\nRows C1-C6: [ref-no-contents]\n'
+
+ref_fixture() {
+    mkdir -p "$(dirname "$1")"
+    { printf '# Long reference\n\n'; [ -n "${3:-}" ] && printf '%s' "$3"; seq 1 "$2" | sed 's/^/line /'; } > "$1"
+}
+RF="$TMP_ROOT/refs/.claude/skills/demo/references"
+ref_fixture "$RF/long.md" 118
+ref_fixture "$RF/listed.md" 114 $'## Contents\n\n- Part one\n- Part two\n'
+ref_fixture "$RF/short.md" 98
+ref_fixture "$RF/late.md" 118
+printf '## Contents\n' >> "$RF/late.md"
+
+OUTC1="$(bash "$LINT" "$RF/long.md" 2>&1)"; ECC1=$?
+assert_contains "C1: a 120-line reference with no contents list gets the advisory" "[ref-no-contents]" "$OUTC1"
+if [ "$ECC1" -eq 0 ]; then pass "C1: the advisory leaves the exit status 0"; else fail "C1: expected exit 0, got $ECC1" "$OUTC1"; fi
+OUTC2="$(bash "$LINT" "$RF/listed.md" 2>&1)"; ECC2=$?
+assert_not_contains "C2: a 120-line reference with a contents list is silent" "[ref-no-contents]" "$OUTC2"
+if [ "$ECC2" -eq 0 ]; then pass "C2: exits 0"; else fail "C2: expected exit 0, got $ECC2" "$OUTC2"; fi
+OUTC3="$(bash "$LINT" "$RF/short.md" 2>&1)"
+assert_not_contains "C3: a 100-line reference needs no contents list" "[ref-no-contents]" "$OUTC3"
+OUTC4="$(bash "$LINT" "$RF/late.md" 2>&1)"
+assert_contains "C4: a contents heading after line 30 does not count" "[ref-no-contents]" "$OUTC4"
+
+RR="$TMP_ROOT/refrepo"
+mkdir -p "$RR/.claude/skills/demo"
+printf -- '---\nname: demo\ndescription: a demo skill\n---\n' > "$RR/.claude/skills/demo/SKILL.md"
+ref_fixture "$RR/.claude/skills/demo/upstream.md" 118
+printf '# reasons\n.claude/skills/demo/upstream.md\tvendored verbatim\n' > "$RR/allow.txt"
+(cd "$RR" && git init -q)
+OUTC5A="$(cd "$RR" && SKILL_LINT_SIZE_ALLOWLIST="$RR/none.txt" bash "$LINT" 2>&1)"
+assert_contains "C5: the full-tree scan finds a long reference file" "upstream.md:" "$OUTC5A"
+OUTC5B="$(cd "$RR" && SKILL_LINT_SIZE_ALLOWLIST="$RR/allow.txt" bash "$LINT" 2>&1)"
+assert_not_contains "C5: an allowlisted vendored reference is silent" "[ref-no-contents]" "$OUTC5B"
+
+assert_not_contains "C6: the real tree prints no [ref-no-contents]" "[ref-no-contents]" "$OUT9"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -1460,6 +1460,31 @@ jobs:
       - name: flag-parity changed files
         if: github.event_name == 'pull_request'
         run: bash scripts/lint/flag-parity.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/flag-parity-baseline.tsv
+      - name: no literal tmp path lint (PR range)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE_SHA" ] || ! git cat-file -e "$BASE_SHA^{commit}"; then
+            echo "no-tmp-literal lint: PR base missing or unreachable" >&2
+            exit 2
+          fi
+          if ! git rev-parse -q --verify HEAD^2 > /dev/null; then
+            echo "no-tmp-literal lint: checkout is not a merge commit, cannot tell the PR's own lines" >&2
+            exit 2
+          fi
+          gate="$GITHUB_WORKSPACE"
+          if git cat-file -e "$BASE_SHA:scripts/lint/check-no-tmp-literal.sh" 2>/dev/null; then
+            gate="$RUNNER_TEMP/base-no-tmp-lint"
+            for p in scripts/lint/check-no-tmp-literal.sh scripts/lint/no-tmp-literal-allow.tsv; do
+              mkdir -p "$gate/$(dirname "$p")"
+              if ! git show "$BASE_SHA:$p" > "$gate/$p" || [ ! -s "$gate/$p" ]; then
+                echo "no-tmp-literal lint: $p absent at base" >&2
+                exit 2
+              fi
+            done
+          fi
+          bash "$gate/scripts/lint/check-no-tmp-literal.sh" --range HEAD^1
       # Advisory, never gating. Names the docs pages the change touches
       # and the remark rows the judge's docs-reviewer run applies to them, and checks
       # the rules table's shape. The review itself is the judge's skill run (no model

@@ -301,3 +301,24 @@ test("a 400 that is not an entity refusal is not resent", async () => {
   expect(await sendMessage("T", 1, "Hello **x**", c.f, async () => {}, undefined, undefined, undefined, true)).toBe(false);
   expect(c.bodies.length).toBe(1);
 });
+
+test("a caption over the Bot API limit is not cut: the head rides the document, the rest follows as a message", async () => {
+  const { captionParts, sendDocument } = await import("./telegram-api");
+  const caption = `${"word ".repeat(300)}tail-of-the-caption`;
+  const [head, rest] = captionParts(caption);
+  expect(head!.length).toBeLessThanOrEqual(1024);
+  expect(`${head} ${rest}`.replace(/\s+/g, " ")).toBe(caption.replace(/\s+/g, " "));
+  expect(captionParts("short")).toEqual(["short", ""]);
+  expect(captionParts(undefined)).toEqual([undefined, ""]);
+  const calls: { method: string; caption?: string; text?: string }[] = [];
+  const f = (async (url: string, init: { body: FormData | string }) => {
+    const method = String(url).split("/").pop()!;
+    if (init.body instanceof FormData) calls.push({ method, caption: String(init.body.get("caption") ?? "") });
+    else calls.push({ method, text: JSON.parse(String(init.body)).text });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 5 } }));
+  }) as unknown as typeof fetch;
+  expect(await sendDocument("T", 1, { name: "a.txt", bytes: new TextEncoder().encode("x").buffer as ArrayBuffer }, caption, f, async () => {})).toBe(true);
+  expect(calls.map((c) => c.method)).toEqual(["sendDocument", "sendMessage"]);
+  expect(calls[0].caption).toBe(head);
+  expect(calls[1].text).toContain("tail-of-the-caption");
+});

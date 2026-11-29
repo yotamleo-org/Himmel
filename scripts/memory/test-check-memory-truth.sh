@@ -15,7 +15,10 @@ assert_rc() { if [ "$3" = "$2" ]; then echo "PASS $1 (rc=$3)"; else echo "FAIL $
 has() { grep -qF -- "$2" <<< "$1"; }
 lacks() { ! grep -qF -- "$2" <<< "$1"; }
 
-mkdir -p "$REPO/scripts/handover/chief" "$REPO/docs" "$MIRROR/HIMMEL"
+mkdir -p "$REPO/scripts/handover/chief" "$REPO/docs" "$MIRROR/HIMMEL" "$REPO/scripts/lanes/lib" "$REPO/scripts/cr"
+printf '%s\n' '{"lanes":[{"id":"a","models":[{"id":"gpt-6.2-sol"}]}]}' > "$REPO/scripts/lanes/lanes.json"
+printf '%s\n' '{"claude_floor":{"model":"claude-opus-5-5"},"panel":[{"slug":"codex","model":"gpt-6.2-sol"}]}' > "$REPO/scripts/cr/critics.json"
+printf 'claude-opus-5-5\t4\t20\ngpt-6.2-sol\t2\t10\n' > "$REPO/scripts/lanes/lib/model-prices.tsv"
 printf 'x\n' > "$REPO/scripts/handover/chief/chief.sh"
 printf 'x\n' > "$REPO/docs/guide.md"
 printf 'x\n' > "$REPO/README.md"
@@ -59,6 +62,45 @@ fresh; note hist.md 'Run `scripts/handover/chief/chief.sh next`.
 Incident 2026-09-22: the old console script path failed with No such file; scripts/handover/console/console.sh is gone.'
 run
 assert_rc "T4 rc" 0 "$rc"
+
+echo "== T4b an Incident paragraph is skipped to its blank line, and no further"
+fresh; note wrap.md 'Incident 2026-09-22: the merge gate failed and
+docs/mergeable.yml was missing from the checkout, so it stayed red.'
+run
+assert_rc "T4b a wrapped incident line names nothing" 0 "$rc"
+fresh; note wrap2.md 'Incident 2026-09-22: the merge gate failed and
+docs/mergeable.yml was missing.
+
+Read scripts/handover/console/console.sh after the blank line.'
+run
+assert_rc "T4b a path after the blank line is judged" 1 "$rc"
+ok "T4b only the later path is reported" has "$out" "dead-path wrap2.md:8 scripts/handover/console/console.sh"
+ok "T4b the wrapped path is not" lacks "$out" "mergeable.yml"
+fresh; note items.md '- Incident 2026-09-22: the merge gate failed and
+  docs/mergeable.yml was missing.
+- Read scripts/handover/console/console.sh before a hand-over.'
+run
+assert_rc "T4b the next list item is judged" 1 "$rc"
+ok "T4b only the later item is reported" has "$out" "dead-path items.md:7 scripts/handover/console/console.sh"
+ok "T4b the wrapped path of the incident item is not" lacks "$out" "mergeable.yml"
+fresh; note plus.md '- Incident 2026-09-22: the merge gate failed and
+  docs/mergeable.yml was missing.
++ Read scripts/handover/console/console.sh before a hand-over.'
+run
+ok "T4b a plus item ends the incident" has "$out" "dead-path plus.md:7 scripts/handover/console/console.sh"
+fresh; note ordered.md '- Incident 2026-09-22: the merge gate failed and
+  docs/mergeable.yml was missing.
+1. Read scripts/handover/console/console.sh before a hand-over.'
+run
+ok "T4b an ordered item ends the incident" has "$out" "dead-path ordered.md:7 scripts/handover/console/console.sh"
+fresh; note marks.md '+ Incident 2026-09-22: the merge gate failed and
+  docs/mergeable.yml was missing.
+1. Incident 2026-09-23: scripts/handover/console/console.sh is gone.'
+run
+assert_rc "T4b a plus or ordered Incident item is skipped like a dash one" 0 "$rc"
+fresh; note nocolon.md '- Incident 2026-09-22 follow-up: read scripts/handover/console/console.sh first.'
+run
+assert_rc "T4b an Incident date with no colon is not an incident line" 1 "$rc"
 
 echo "== T5 placeholders, globs, URLs, ignored files, prose and paths outside the repo are not repo paths"
 fresh; note shapes.md 'See `scripts/<name>.sh`, scripts/hooks/*.sh, https://example.com/scripts/nope.sh, ~/scripts/nope.sh and /opt/scripts/nope.sh; luna 30-Resources/Tech/x.md.
@@ -127,5 +169,35 @@ out="$(MEMDIR="$MEM" MEMORY_TRUTH_REPO="$REPO" MEMORY_TRUTH_REF=main MEMORY_TRUT
 assert_rc "T11 a dead path still reports without the mirror" 1 "$rc"
 ok "T11 the dead path is listed" has "$out" "dead-path dead.md:5 scripts/handover/console/console.sh"
 ok "T11 the unchecked tickets are still named" has "$out" "tickets were not checked"
+
+echo "== T12 a note naming a retired model id is reported; a current id, an Incident line and a quoted line are not"
+fresh; note models.md 'Run the critics on gpt-5.6-sol.
+Pin the critic to gpt-6.2-sol.
+Incident 2026-09-22: the critic ran on gpt-5.6-sol and timed out.
+> gpt-6.1-sol said: retry.
+Then Opus 4.8 and claude-opus-5-5.'
+run
+assert_rc "T12 rc" 1 "$rc"
+ok "T12 the retired id is reported" has "$out" "stale-model models.md:5 gpt-5.6-sol"
+ok "T12 a prose name of an old model is reported" has "$out" "stale-model models.md:9 claude-opus-4-8"
+ok "T12 the current id is not" lacks "$out" "models.md:6"
+ok "T12 the Incident line is not" lacks "$out" "models.md:7"
+ok "T12 a quoted line is not" lacks "$out" "models.md:8"
+ok "T12 a current Claude id is not" lacks "$out" "claude-opus-5-5"
+ok "T12 the summary counts the two findings" has "$out" "2 finding(s)"
+
+echo "== T13 a re-pinned registry makes the id the note names stale"
+fresh; note pin.md 'Critics run on gpt-6.2-sol.'
+run
+assert_rc "T13 rc before the re-pin" 0 "$rc"
+sed -i.bak 's/gpt-6.2-sol/gpt-6.3-sol/' "$REPO/scripts/cr/critics.json" && rm -f "$REPO/scripts/cr/critics.json.bak"
+g commit -qam repin
+run
+assert_rc "T13 rc after the re-pin" 1 "$rc"
+ok "T13 the old pin is reported" has "$out" "stale-model pin.md:5 gpt-6.2-sol"
+g rm -q -f scripts/cr/critics.json && g commit -qm 'drop critics'
+run
+assert_rc "T13 a missing registry on the ref is a setup error" 2 "$rc"
+ok "T13 names the missing registry" has "$out" "cannot read the model registry scripts/cr/critics.json"
 
 if [ "$FAILED" -eq 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; exit 1; fi

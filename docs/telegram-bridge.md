@@ -222,6 +222,16 @@ Full table: [`scripts/telegram/README.md`](../scripts/telegram/README.md#break-g
 After deploying an updated bridge, restart it **at the station** on Linux:
 `bash scripts/telegram/restart-bridge.sh` (do not start a second poller).
 
+Every chat is optional; a line whose chat is unset goes to your DM.
+
+1. Create the groups you want (needs you, errors, go grants, sign in requests, spec copy, front desk, direct chief, clippings), add the bridge bot and post anything in each.
+2. Run `bun scripts/telegram/routes.ts discover`. It prints the `telegram` section for `~/.himmel/config.json`, the access.json `groups` lines, the monitor env line and the root sudo line. Paste them yourself; the example with every key is [`docs/setup/telegram.example.json`](setup/telegram.example.json).
+3. Restart the bridge, then `bun scripts/telegram/routes.ts show` and `routes.ts ping`.
+
+In a **reply** chat (needs you, errors, go grants, sign in) your typed reply to a chief's line goes to that chief word for word, and any other line to `default_chief`. No command or run starts there, and a line with a code in it is held. `go CODE` in go grants answers the bypass ask. In **front desk** a narrow run answers from recorded state and passes anything for a chief on in your own words; **direct chief** sends what you type to a chief with no model; **clippings** saves each message as a clip and answers `saved: <title>`. The DM keeps web search and its tools. Detail: [reply chats](internals/telegram-bridge.md#reply-chats), [profiles](internals/telegram-bridge.md#profiles).
+
+The afk-sudo facts card goes to the sudo asks group once `notice_chat_id` is set in `/etc/himmel/afk-sudo.json` (`sudoedit`, then re-install afk-sudo as root). Keep only you and the sudo bot in that group; the bridge bot stays out ([sudo asks](internals/telegram-bridge.md#sudo-asks)).
+
 ## The one-poller-per-token trap
 
 Telegram allows exactly **one** `getUpdates` consumer per bot token. Do not

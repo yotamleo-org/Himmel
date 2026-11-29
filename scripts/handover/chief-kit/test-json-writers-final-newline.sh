@@ -11,6 +11,8 @@
 # Run: bash scripts/handover/chief-kit/test-json-writers-final-newline.sh
 # shellcheck disable=SC2015  # A && B || C is intentional in the pass/fail reporting lines, as in test-gen-briefs.sh
 set -u
+KP=HIMMEL
+kp=himmel
 HERE="$(cd "$(dirname "$0")" && pwd)"
 GEN="${GEN_BRIEFS:-$HERE/gen-briefs.py}"
 MANIFEST="$HERE/fleet-manifest.sh"
@@ -44,9 +46,10 @@ export GEN_BRIEFS_JIRA_CLI="$WORK/stub-jira/index.js" LT_NONE="$HERE/../../jira/
 
 cat > "$WORK/workers.json" <<'EOF'
 [
- {"label":"N901","keys":["ACME-9001"],"slug":"plain-fix","branch":"fix/acme-9001-plain-fix","title":"a plain fix","desc":"fix the plain thing","why":"it is broken","prior":"none found (qmd jira-himmel plain thing)","writes":"none named","scope":"`scripts/x/`","scope_short":"scripts/x","commit":"fix(x): [ACME-9001] fix the plain thing"}
+ {"label":"N901","keys":["@@KP@@-9001"],"slug":"plain-fix","branch":"fix/@@kp@@-9001-plain-fix","title":"a plain fix","desc":"fix the plain thing","why":"it is broken","prior":"none found (qmd jira-himmel plain thing)","writes":"none named","scope":"`scripts/x/`","scope_short":"scripts/x","completes":"yes","commit":"fix(x): [@@KP@@-9001] fix the plain thing"}
 ]
 EOF
+sed -i.bak "s/@@KP@@/$KP/g; s/@@kp@@/$kp/g" "$WORK/workers.json"; rm -f "$WORK/workers.json.bak"
 
 out="$(python3 "$GEN" "$WORK/workers.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/bucket" --date 2026-10-08 --repo "$WORK/repo" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1)" \
     && pass "gen-briefs.py generates a fixture workers file" || fail "gen-briefs.py failed: $out"

@@ -164,13 +164,15 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     CURL_MARK="$ROOT_TMP/curl-fired"
     CURL_ARGS="$ROOT_TMP/curl-args"
     rm -f "$CURL_MARK" "$CURL_ARGS"
-    cat > "$STUB_DIR/curl" <<CURLEOF
+    mkdir -p "$CASE_HOME/.claude/channels/telegram"
+    printf '{"allowFrom":["4242"]}' > "$CASE_HOME/.claude/channels/telegram/access.json"
+    cat > "$STUB_DIR/bun" <<CURLEOF
 #!/usr/bin/env bash
 printf '%s\n' "\$@" > "$CURL_ARGS"
 : > "$CURL_MARK"
 sleep 12
 CURLEOF
-    chmod +x "$STUB_DIR/curl"
+    chmod +x "$STUB_DIR/bun"
     TMPDIR_8B="$ROOT_TMP/tmpdir-8b"
     mkdir -p "$TMPDIR_8B"
     _t0=$(date +%s)
@@ -178,19 +180,19 @@ CURLEOF
         -u HIMMEL_INITIATIVE -u HIMMEL_INITIATIVE_AFK -u HIMMEL_AFK \
         HOME="$CASE_HOME" USERPROFILE="$CASE_HOME" PATH="$STUB_DIR:$PATH" \
         TMPDIR="$TMPDIR_8B" HIMMEL_STOP_QUEUE_OFF=1 \
-        HIMMEL_JIRA_NUDGE=1 TELEGRAM_BOT_TOKEN=t TELEGRAM_CHAT_ID=c \
+        HIMMEL_JIRA_NUDGE=1 BRIDGE_ROOT="$ROOT_TMP/bridge-8b" \
         bash "$HOOK" >/dev/null 2>&1
     _rc=$?
     _elapsed=$(( $(date +%s) - _t0 ))
     _w=0; while [ ! -f "$CURL_MARK" ] && [ "$_w" -lt 10 ]; do sleep 1; _w=$((_w + 1)); done
-    rm -f "$STUB_DIR/curl"
+    rm -f "$STUB_DIR/bun"
     if [ "$_rc" -eq 0 ] && [ "$_elapsed" -lt 10 ] && [ -f "$CURL_MARK" ]; then
-        pass "relay detached + fired (returns fast AND curl was launched)"
+        pass "relay detached + fired (returns fast AND the bridge send was launched)"
     else
         fail "relay detached + fired (rc=$_rc elapsed=${_elapsed}s marker=$([ -f "$CURL_MARK" ] && echo Y || echo N))"
     fi
-    if grep -q 'ACME-123' "$CURL_ARGS" 2>/dev/null; then
-        pass "relayed message carries the ticket (payload survived the temp-file roundtrip)"
+    if grep -q 'ACME-123' "$CURL_ARGS" 2>/dev/null && grep -qx 'jira-nudge' "$CURL_ARGS" && grep -qx '4242' "$CURL_ARGS"; then
+        pass "relayed message carries the ticket, the jira-nudge kind and the operator chat (payload survived the temp-file roundtrip)"
     else
         fail "relayed message carries the ticket (args: $(cat "$CURL_ARGS" 2>/dev/null))"
     fi

@@ -62,8 +62,8 @@ for n, line in enumerate(raw.split("\n"), 1):
         continue
     try:
         row = json.loads(line)
-        if not isinstance(row, dict) or row.get("op") not in ("add", "close"):
-            raise ValueError("not an add or close row")
+        if not isinstance(row, dict) or row.get("op") not in ("add", "close", "correct"):
+            raise ValueError("not an add, close or correct row")
     except ValueError as e:
         print(f"waiting-ask-drift: {ledger} line {n} is unreadable: {e}", file=sys.stderr); sys.exit(2)
     if row["op"] == "add" and isinstance(row.get("id"), str):

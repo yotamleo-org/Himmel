@@ -209,6 +209,8 @@ new_scratch() {
   make_fake_gh "$state" >/dev/null
   mkdir -p "$state/empty-root" "$state/handover" "$state/home/.himmel" "$state/stubbin"
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/curl.log"\nexit 0\n' "$state" > "$state/stubbin/curl"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/bun.log"\nexit 0\n' "$state" > "$state/stubbin/bun"
+  chmod +x "$state/stubbin/bun"
   printf '#!/bin/sh\nexit 1\n' > "$state/stubbin/secret-tool"
   chmod +x "$state/stubbin/curl" "$state/stubbin/secret-tool"
   jq -n --arg path "$state/empty-root" \
@@ -593,13 +595,17 @@ report="$(report_path "$state")"
 assert_has "$(cat "$report" 2>/dev/null)" "ggml-org/llama.cpp#99" "own-org: outside item is reported (control, not a blanket drop)"
 assert_not_has "$(cat "$report" 2>/dev/null)" "yotamleo-org/Himmel" "own-org: no own-org item in the report"
 assert_eq 0 "$(cat "$state/curl.log" 2>/dev/null | grep -c 'api.telegram.org')" "delta run: zero Telegram calls reach curl"
+assert_eq 0 "$(cat "$state/bun.log" 2>/dev/null | grep -c 'chief-route.ts reply')" "delta run with no operator chat: nothing reaches the bridge"
 
-echo "== test: the stub curl catches a configured send (control) =="
+echo "== test: a configured operator chat gets the line through the bridge as upstream-watch (control) =="
 state=$(new_scratch)
 base_world > "$state/world.json"
-out=$(TELEGRAM_BOT_TOKEN=tok TELEGRAM_CHAT_ID=1 run_watch "$state" 2>&1); rc=$?
+mkdir -p "$state/home/.claude/channels/telegram"
+printf '{"allowFrom":["1"]}' > "$state/home/.claude/channels/telegram/access.json"
+out=$(TELEGRAM_BOT_TOKEN=tok TELEGRAM_CHAT_ID=-5 BRIDGE_ROOT="$state/bridge" run_watch "$state" 2>&1); rc=$?
 assert_eq 10 "$rc" "stub control: delta exit code"
-assert_eq 1 "$(grep -c 'api.telegram.org' "$state/curl.log" 2>/dev/null || true)" "stub control: a configured send is caught by the stub curl (the guard is live)"
+assert_eq 1 "$(grep -c 'chief-route.ts reply --kind upstream-watch 1 upstream-watch: ' "$state/bun.log" 2>/dev/null || true)" "stub control: one upstream-watch line to the operator chat through the bridge"
+assert_eq 0 "$(cat "$state/curl.log" 2>/dev/null | grep -c 'api.telegram.org')" "stub control: nothing curls Telegram, and TELEGRAM_CHAT_ID is never read"
 
 echo
 if [ "$fails" -eq 0 ]; then

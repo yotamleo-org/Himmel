@@ -36,7 +36,13 @@ Optional: pr + head (a 40-hex sha; the change under review), tickets (ticket key
 evidence (list of {item, for}), completion (default: the PR merge-question shape),
 description, model (default claude-opus-5-5), do_not, delta_class (trust, finding, or none when
 the `delta: no-op` write was refused; usually left out, see below), escalation_reason (a
-Fable judge's one-call reason, --dispatch-json only).
+Fable judge's one-call reason, --dispatch-json only), supersedes (a list of qids whose NO-GOs for
+the PR at the head this re-judge reads; --dispatch-json only, never --no-persist; pr and head
+required). Each named qid's NO-GO records are listed, hashed and their cause read through
+go-gate.sh (one bash child); the spec is refused unless every one carries a ci or outside-code
+cause, and each renders as `--supersedes <qid>/<name>:<sha256>` on the judge's write-verdict.sh
+line, with the record's absolute path to read. Every rendered write line carries
+`--cause <ci|outside-code|defect>` with the sentence saying when each applies.
 
 The delta is classified here. For a spec with pr and head, the generator finds the PR's last
 real judge record on another head in the harness bucket's verdicts (no-op and chief-go records
@@ -77,7 +83,7 @@ DEFAULT_MODEL = 'claude-opus-5-5'
 DELTA_MODEL = 'claude-sonnet-5-5'
 REQUIRED = ['qid', 'ticket', 'question', 'reason', 'prior', 'tier']
 KNOWN = set(REQUIRED) | {'pr', 'head', 'tickets', 'author_doc', 'attack', 'evidence', 'completion',
-                         'description', 'model', 'do_not', 'delta_class', 'escalation_reason'}
+                         'description', 'model', 'do_not', 'delta_class', 'escalation_reason', 'supersedes'}
 BLIND = ('conclusion', 'verdict', 'disposition', 'recommendation', 'recommended', 'finding_status')
 AGENT_ALIASES = {'claude-opus-5-5': 'opus', 'opus': 'opus', 'claude-sonnet-5-5': 'sonnet', 'sonnet': 'sonnet',
                  'claude-fable-5-2': 'fable', 'fable': 'fable'}
@@ -153,6 +159,17 @@ def validate(s):
         die('pr must be a PR number')
     if bool(s.get('pr')) != bool(s.get('head')):
         die('pr and head go together (the judge reads the PR at that head)')
+    if 'supersedes' in s:
+        sup = s['supersedes']
+        if not isinstance(sup, list) or not sup:
+            die('supersedes must be a non-empty list of the qids whose same-head NO-GOs the re-judge reads')
+        if not (s.get('pr') and s.get('head')):
+            die('supersedes needs pr and head: it names NO-GOs for that PR at that head')
+        for q in sup:
+            if not isinstance(q, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', q) or q.startswith('go-pr-'):
+                die('supersedes qid %r is not a judge qid ([A-Za-z0-9][A-Za-z0-9._-]*, never go-pr-*)' % (q,))
+            if q == s['qid']:
+                die('supersedes names the spec\'s own qid %r: a re-judge meant to supersede takes a fresh qid' % q)
     for k in ('description', 'completion', 'do_not', 'model'):
         if s.get(k) is not None and (not isinstance(s[k], str) or not s[k].strip()):
             die('%s must be non-blank text when given' % k)
@@ -320,6 +337,59 @@ def judge_effort():
 
 NO_PERSIST = 'Do not run judge-dir.sh or write-verdict.sh, and write no file: your reply is the verdict.'
 
+SUPERSEDE_CHILD = r'''
+. "$1/scripts/lib/go-gate.sh" && . "$1/scripts/lib/handover-path.sh" || { echo "cannot load go-gate.sh" >&2; exit 3; }
+r=$(go_resolve_root "$1") && s=$(go_verdict_scope "$1" "") || { echo "cannot resolve the verdict root and scope" >&2; exit 3; }
+pr=$2 head=$3
+shift 3
+for q in "$@"; do
+    recs=$(go_nogo_records "$r/$s/verdicts/$q" "$pr") || { printf '%s\n' "$recs" >&2; exit 3; }
+    while IFS= read -r l; do
+        [ -n "$l" ] || continue
+        f=${l% *}; nh=${l##* }
+        [ "$nh" = "$head" ] || continue
+        name=${f##*/}; name=${name%.md}
+        go_verdict_snapshot "$f" || { printf 'cannot read the verdict %s whole\n' "$f" >&2; exit 3; }
+        snap=$GO_VERDICT_SNAP
+        sha=$(printf '%s' "$snap" | go_record_sha256) || { printf 'cannot hash the verdict %s\n' "$f" >&2; exit 3; }
+        c=$(printf '%s' "$snap" | go_nogo_cause "$s" "$q" "$name")
+        printf '%s\t%s\t%s\t%s\t%s\n' "$q" "$f" "$name" "$sha" "$c"
+    done <<< "$recs"
+done
+'''
+
+
+def resolve_supersedes(s):
+    """The records the re-judge supersedes: [(qid, path, name, sha256)], refusing unless each named qid holds a
+    NO-GO for the PR at the head and every one of them carries a ci or outside-code cause."""
+    try:
+        r = subprocess.run(['bash', '-c', SUPERSEDE_CHILD, '_', ANCHOR, str(s['pr']), s['head']] + list(s['supersedes']),
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                           timeout=120)
+    except (OSError, subprocess.SubprocessError) as e:
+        die('supersedes: the go-gate.sh child failed (%s)' % e.__class__.__name__)
+    if r.returncode != 0:
+        die('supersedes: the go-gate.sh child failed (exit %d): %s' % (r.returncode, r.stderr.strip()))
+    rows = [l.split('\t') for l in r.stdout.splitlines() if l]
+    if any(len(x) != 5 or not x[1].startswith('/') for x in rows):
+        die('supersedes: the go-gate.sh child printed a line that is not <qid> <absolute path> <name> <sha256> <cause>')
+    out = []
+    for q in s['supersedes']:
+        mine = [x for x in rows if x[0] == q]
+        if not mine:
+            die('supersedes: %s holds no NO-GO for head %s on PR %s, so there is nothing to supersede'
+                % (q, s['head'], s['pr']))
+        for _, path, name, sha, cause in mine:
+            if cause not in ('ci', 'outside-code'):
+                die('supersedes: the NO-GO of %s in %s has cause %s: only a ci or outside-code NO-GO can be '
+                    'superseded, a defect (or no cause line) stands until a new head' % (q, path, cause))
+            out.append((q, path, name, sha))
+    return out
+
+
+CAUSE_TEXT = ('On a NO-GO, pass `--cause ci` when the only blocker is CI at this head, `outside-code` when it lies '
+              'outside the diff, else `defect`.')
+
 
 def persist_text(s, no_persist):
     if no_persist:
@@ -327,17 +397,24 @@ def persist_text(s, no_persist):
     if not (s.get('pr') and s.get('head')):
         return ('**Persist:** this question names no PR head, so no verdict file can record it: your verdict '
                 'is your reply, and your parent persists it.')
-    return ('**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and '
+    sup = s.get('_supersedes') or []
+    text = ('**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and '
             '`verdicts/%s/` is what its successor reads): make your scratch dir with '
             '`bash <primary checkout>/scripts/judge-dir.sh %s`, write your evidence to one file in it with the Write '
             'tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the '
             'verdict line left out, then run '
             '`bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh %s <GO|NO-GO> %s --pr %s '
-            '--evidence-file <your evidence file> --model %s --effort %s` and put the path it prints in your reply. '
+            '--evidence-file <your evidence file> --model %s --effort %s --cause <ci|outside-code|defect>%s` and put '
+            'the path it prints in your reply. '
             '`<primary checkout>` is the directory holding the `.git` that '
             '`git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your '
-            'reply under your GUARD RULE, never re-spelled.'
-            % (s['qid'], s['pr'], s['qid'], s['head'], s['pr'], model_of(s), s['_effort']))
+            'reply under your GUARD RULE, never re-spelled. %s'
+            % (s['qid'], s['pr'], s['qid'], s['head'], s['pr'], model_of(s), s['_effort'],
+               ''.join(' --supersedes %s/%s:%s' % (q, name, sha) for q, _, name, sha in sup), CAUSE_TEXT))
+    for q, path, _, _ in sup:
+        text += (' Read `%s` before you rule. If you rule GO, your evidence names `%s` and says why its NO-GO no '
+                 'longer holds at this head.' % (path, q))
+    return text
 
 
 SEARCH_ALONE = ('Send each search as its own tool call, with no other call in the same response: '
@@ -538,6 +615,14 @@ def main():
     validate(spec)
     if spec.get('escalation_reason') is not None and not a.dispatch_json:
         die('escalation_reason is only read with --dispatch-json (a headed judge session takes no Agent model)')
+    if spec.get('supersedes') is not None:
+        if not a.dispatch_json:
+            die('supersedes is refused on the headed RESUME brief: only --dispatch-json renders the judge\'s '
+                'write-verdict.sh line that carries the pin')
+        if a.no_persist:
+            die('supersedes is refused with --no-persist (the judge desk): that judge writes no verdict, so it '
+                'cannot carry the pin')
+        spec['_supersedes'] = resolve_supersedes(spec)
     alias = agent_alias(spec) if a.dispatch_json else None
     letter = a.letter
     if letter is None:

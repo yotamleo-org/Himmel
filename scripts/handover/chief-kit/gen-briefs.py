@@ -49,7 +49,8 @@ lane the printed add line passes as --lane; default native, the lane of the
 launchers written here; a lane other than native or claudex may not name a path under the
 handover root, that worker cannot read it). A worker's completes-ticket answer is one value: an explicit `completes` key (yes|no), else the
 description's trailing `Completes ticket: yes|no` line, else the LAST `completes-ticket: yes|no` in the scope
-(yes when none states it); sources that disagree are refused naming the label. It becomes
+(a worker other than kind proof or kind rm that states none is refused naming the label; a proof worker that states none is no);
+sources that disagree are refused naming the label. It becomes
 the brief line `> **Completes ticket:** yes|no`, which the merge script reads through --worker-doc to bind the merge.
 The Ship step follows that value; any other value after `completes-ticket:` (partial, a typo)
 is refused, since it would otherwise fall through to the closing merge.
@@ -80,7 +81,7 @@ Each follow-on item's add-item also carries its worker's own text: --scope (its 
 one --do-not per "Do not|Never touch|edit|change" sentence of it, and --commit-text (its commit); series-next.sh start prints them.
 series_grant is {family, decision}: family is non-blank single-line text, decision a positive integer (the operator decision that
 granted the family); a series without both is refused. A series is also refused when the items state different completes-ticket
-values (a ticket that states none counts as yes), when a worker's context_guard is compact (its unlock needs a pushed checkpoint
+values, when a worker's context_guard is compact (its unlock needs a pushed checkpoint
 an unpublished item never has; the values are compact|handoff), when a label is unknown, repeated or already a series writer, when
 a ticket key appears twice, when --manifest is not in the bucket (next-dispatchable.sh reads series/ beside the manifest), and
 when a ledger for the sid already exists. Every refusal comes before anything is written.
@@ -551,6 +552,8 @@ def validate(worker, i, repo):
                 die('worker %s: kind proof refuses %s (a proof leg opens no PR and writes no repo file)' % (worker['label'], k))
         if completes_of(worker) == 'yes':
             die('worker %s: a proof brief never completes its ticket; the chief validates and closes fully proven work' % worker['label'])
+        if completes_of(worker) is None:
+            worker['completes'] = 'no'
         worker.setdefault('commit', PROOF_COMMIT)
         worker.setdefault('live_test', {'none': PROOF_LIVE_TEST})
     if resume and not worker.get('prior'):
@@ -609,7 +612,10 @@ def validate(worker, i, repo):
     for v in COMPLETES_ANY_RE.findall(worker['scope']):
         if v.lower() not in ('yes', 'no'):
             die('worker %s: scope states completes-ticket: %s; the value must be yes or no' % (worker['label'], v))
-    completes_of(worker)
+    if completes_of(worker) is None:
+        die('worker %s (%s): no completes-ticket answer; every shipping worker states one, so set "completes": "yes" if its PR finishes the ticket, '
+            'or "no" if the ticket spans further PRs or this leg does not finish it (a design leg); no brief or launcher was written'
+            % (worker['label'], ', '.join(worker['keys'])))
     removal = worker.get('platform_removal')
     if removal is not None and not isinstance(removal, bool):
         die('worker %s: platform_removal must be the JSON boolean true or false, not %r' % (worker['label'], removal))
@@ -1282,7 +1288,7 @@ def plan_series(workers):
             die('worker %s: a series names ticket %s more than once; every item is one ticket' % (label, ', '.join(dup)))
         if len(items) > SERIES_MAX:
             die('worker %s: a series holds at most %d items; its tickets make %d' % (label, SERIES_MAX, len(items)))
-        values = {completes_of(m) or 'yes' for m in members}
+        values = {completes_of(m) for m in members}
         if len(values) > 1:
             die('worker %s: the series mixes completes-ticket values (%s); a series carries one, so run the ticket whose value differs outside it' % (label, ', '.join(sorted(values))))
         for m in members:
@@ -1351,7 +1357,7 @@ def sonnet_ceiling_profile(profile):
 
 
 def completes_line(worker):
-    return '\n> **Completes ticket:** %s\n' % (completes_of(worker) or 'yes')
+    return '\n> **Completes ticket:** %s\n' % completes_of(worker)
 
 
 def ship_completes(worker, lane='native'):
@@ -1641,7 +1647,6 @@ template_version: 3
             kw['proofline'] += ('\n> **Staging needed before launch:** the chief set staged: true for: %s\n'
                                 '> Before step 2, check each is in place (a credential or token on the guest, a GO file at its path, a launch with the named flag). '
                                 'One that is not is a FINDING to the chief; do not work around it.\n') % '; '.join(staging_text(n) for n in _STAGING[l['label']])
-        kw['ctline'] = '\n> **Completes ticket:** no\n'
         contract = re.sub(r'\{(doc|keys|extra|envline)\}', lambda g: vals[g.group(1)], PROOF_CONTRACT) + '\n'
         scope = PROOF_SCOPE.format(writes=kw['scope_line'], others=others, also=also) + '\n'
     else:

@@ -84,7 +84,7 @@ export ENVELOPE="$W/envelope.json" HIMMEL_CLAUDE_BIN="$FAKE" CFP_CLAUDE_API_LAUN
 ALERTS="$W/critic-alerts.log"
 cat > "$W/alert-rec.sh" <<'EOF'
 #!/usr/bin/env bash
-printf '%s|%s\n' "$TG_NOTIFICATION_TYPE" "$TG_MESSAGE" >> "$ALERTS"
+printf '%s|%s|%s\n' "$TG_NOTIFICATION_TYPE" "$TG_KIND" "$TG_MESSAGE" >> "$ALERTS"
 EOF
 chmod +x "$W/alert-rec.sh"
 export HIMMEL_API_LANE=on CR_CRITIC_ALERT_CMD="$W/alert-rec.sh" ALERTS
@@ -412,6 +412,8 @@ has "13c stderr names BROKE" "claude critic BROKE" "$W/err"
 check "13c the subscription review is not used" "" "$(cat "$W/out")"
 check "13c exactly one loud Telegram alert" 1 "$(alerts)"
 has "13c the alert says the subscription was used" "subscription" "$ALERTS"
+has "13c the alert is a no-review escalation" "critic subscription-used|critic-no-review|" "$ALERTS"
+has "13c the alert carries a Do: step" ". Do: check the API lane account" "$ALERTS"
 check "13c exactly one line to the chief's inbox" 1 "$(chief_lines)"
 fresh_rec 13d; reset_alerts; mkdir -p "$W/alerts.13d"
 printf '%s\n' '#!/usr/bin/env bash' "echo \"called key=\${ANTHROPIC_API_KEY:+set}\" >> \"$REC/sub-claude\"" 'exit 0' > "$W/sub-claude.sh"; chmod +x "$W/sub-claude.sh"

@@ -1242,6 +1242,93 @@ check "33 refused: a judge desk session with --lane rc 3" "$rc" 3
 contains "33 ...by the desk check" "$out" "this is a judge desk session"
 rm -f "$root/$scope/judge-desk/sessions"; rmdir "$root/$scope/judge-desk"
 
+gg34() { ( . "$REPO/scripts/lib/go-gate.sh" && "$@" ); }
+sha34() { gg34 _go_sha256 < "$1"; }  # read-sink-ok: a verdict record this suite wrote under its own temp root
+cause34() { gg34 go_nogo_cause "$scope" "$1" "$2" < "$scope_dir/$1/$2.md"; }
+hdr34() { gg34 go_header_lines "$1"; }
+SHA64=$(printf 'a%.0s' $(seq 1 64))
+printf 'class: other\nclass-reason: CI was still running at this head\n\n## Evidence checked\n\n- read the checks\n' > "$evd/c-ci.md"
+for c in ci outside-code defect; do
+    rc=0; wv "q34c-$c" NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --cause "$c" >/dev/null 2>"$tmp/34.err" || rc=$?
+    check "34: --cause $c on a class-other NO-GO writes rc 0" "$rc" 0
+    check "34: ...its header carries nogo-cause: $c" "$(hdr34 "$scope_dir/q34c-$c/judge.md" | grep '^nogo-cause:')" "nogo-cause: $c"
+done
+check "34: a writer-made ci NO-GO reads ci through go_nogo_cause" "$(cause34 q34c-ci judge)" ci
+lowered34() {
+    rc=0; wv "$2" NO-GO "$SHA_A" --evidence-file "$3" --cause "$4" >/dev/null 2>"$tmp/34.err" || rc=$?
+    check "34: $1 is written rc 0" "$rc" 0
+    check "34: $1 records nogo-cause: defect" "$(hdr34 "$scope_dir/$2/judge.md" | grep '^nogo-cause:')" "nogo-cause: defect"
+    contains "34: $1 prints the lowering note" "$(cat "$tmp/34.err")" "write-verdict: --cause $4 recorded as defect"
+}
+lowered34 "--cause bogus" q34b "$evd/c-ci.md" bogus
+printf 'class: shell-parsing\n\n## Evidence checked\n\n- read the parser\n' > "$evd/c-shell.md"
+lowered34 "--cause ci with a defect class" q34d "$evd/c-shell.md" ci
+printf 'class: other\nclass-reason: ci\nfinding: scripts/x.sh:3-4\n\n## Evidence checked\n\n- read\n' > "$evd/c-find.md"
+lowered34 "--cause ci with a finding: line" q34f "$evd/c-find.md" ci
+printf 'class: other\r\nclass-reason: ci\r\nfinding: scripts/x.sh:3\r\n' > "$evd/c-findcr.md"
+lowered34 "--cause ci with a CRLF finding: line" q34g "$evd/c-findcr.md" ci
+wv q34m NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --cause defect >/dev/null 2>&1
+lowered34 "a ci re-ruling into the same file as a defect NO-GO (M1)" q34m "$evd/c-ci.md" ci
+check "34: ...the re-ruled record still reads defect" "$(cause34 q34m judge)" defect
+printf 'class: other\nclass-reason: green now\n\nq34k ruled NO-GO on CI alone; every check is green at this head\n' > "$evd/g.md"
+rc=0; wv q34gc GO "$SHA_A" --evidence-file "$evd/g.md" --cause ci >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: --cause on a GO writes rc 0" "$rc" 0
+contains "34: ...with the ignored note" "$(cat "$tmp/34.err")" "write-verdict: --cause ignored on a GO"
+check "34: ...and no nogo-cause: line" "$(grep -c '^nogo-cause:' "$scope_dir/q34gc/judge.md")" 0
+refused34() {
+    local lbl=$1 q=$2 a=$3 e=$4; shift 4
+    rc=0; wv "$q" "$a" "$SHA_A" --evidence-file "$e" "$@" >/dev/null 2>"$tmp/34.err" || rc=$?
+    check "34: $lbl refused rc 2" "$rc" 2
+    check "34: $lbl writes nothing" "$([ -n "$(ls -A "$scope_dir/$q" 2>/dev/null)" ] && echo yes || echo no)" no
+}
+printf 'class: other\nclass-reason: x\nnogo-cause: ci\n' > "$evd/e-cause.md"
+refused34 "evidence carrying nogo-cause:" q34ec NO-GO "$evd/e-cause.md"
+printf 'class: other\nclass-reason: x\nsupersedes: q34k/judge:%s\n\nq34k\n' "$SHA64" > "$evd/e-sup.md"
+refused34 "evidence carrying supersedes:" q34es GO "$evd/e-sup.md"
+
+wv q34k NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --cause ci >/dev/null 2>&1
+KSHA34=$(sha34 "$scope_dir/q34k/judge.md")
+rc=0; out=$(wv q34j GO "$SHA_A" --evidence-file "$evd/g.md" --supersedes "q34k/judge:$KSHA34" 2>"$tmp/34.err") || rc=$?
+check "34: --supersedes naming K's ci NO-GO by its sha writes the GO rc 0" "$rc" 0
+check "34: ...the header paragraph keeps pr: first and carries the supersedes: line" "$(hdr34 "$scope_dir/q34j/judge.md" | sed -n '1p;/^supersedes:/p')" "pr: 501"$'\n'"supersedes: q34k/judge:$KSHA34"
+check "34: ...go_supersede_of reads the writer-made record" "$(gg34 go_supersede_of "$scope_dir/q34j" "$SHA_A" "$scope" | sed -n 2p)" "q34k judge $KSHA34"
+rc=0; wv q34nn NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --supersedes "bad entry" >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: a NO-GO with --supersedes is written rc 0, even with an entry no GO check would pass (H1)" "$rc" 0
+contains "34: ...with the ignored note" "$(cat "$tmp/34.err")" "write-verdict: --supersedes ignored on a NO-GO"
+check "34: ...and no supersedes: line" "$(grep -c '^supersedes:' "$scope_dir/q34nn/judge.md")" 0
+rc=0; wv q34ne0 NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --supersedes "" >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: a NO-GO with an empty --supersedes is still written rc 0" "$rc" 0
+check "34: ...with no supersedes: line" "$(grep -c '^supersedes:' "$scope_dir/q34ne0/judge.md")" 0
+WV_NOPR="--branch feat34" refused34 "--supersedes with no --pr" q34p GO "$evd/g.md" --supersedes "q34k/judge:$KSHA34"
+refused34 "--supersedes with --delta-noop" q34dn GO "$evd/g.md" --supersedes "q34k/judge:$KSHA34" --delta-noop "$SHA_B"
+rc=0; wv q34bd GO "$SHA_A" --bind --supersedes "q34k/judge:$KSHA34" >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: --supersedes with --bind refused rc 2" "$rc" 2
+contains "34: ...naming --supersedes" "$(cat "$tmp/34.err")" "--supersedes"
+printf 'class: other\nclass-reason: green\n\nq34own and q34k\n' > "$evd/g-own.md"
+refused34 "--supersedes naming the record's own qid" q34own GO "$evd/g-own.md" --supersedes "q34own/judge:$KSHA34"
+refused34 "--supersedes naming a go-pr- qid" q34gp GO "$evd/g.md" --supersedes "go-pr-501/judge:$KSHA34"
+refused34 "a malformed entry (no sha)" q34mf GO "$evd/g.md" --supersedes "q34k/judge"
+refused34 "an empty --supersedes" q34em GO "$evd/g.md" --supersedes ""
+refused34 "an empty --supersedes beside a valid pin" q34em2 GO "$evd/g.md" --supersedes "q34k/judge:$KSHA34" --supersedes ""
+refused34 "a malformed entry (a colon for the slash)" q34mc GO "$evd/g.md" --supersedes "q34k:judge:$KSHA34"
+refused34 "a file that is not a NO-GO of K" q34nf GO "$evd/g.md" --supersedes "q34k/other:$KSHA34"
+wv q34h NO-GO "$SHA_B" --evidence-file "$evd/c-ci.md" --cause ci >/dev/null 2>&1
+printf 'class: other\nclass-reason: green\n\nq34h is at another head\n' > "$evd/g-h.md"
+refused34 "a NO-GO for another head" q34oh GO "$evd/g-h.md" --supersedes "q34h/judge:$(sha34 "$scope_dir/q34h/judge.md")"
+refused34 "a sha that does not match (K changed after the brief)" q34sm GO "$evd/g.md" --supersedes "q34k/judge:$SHA64"
+wv q34s NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --cause ci --judge a >/dev/null 2>&1
+wv q34s NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --cause ci --judge b >/dev/null 2>&1
+printf 'class: other\nclass-reason: green\n\nq34s ruled on CI alone\n' > "$evd/g-s.md"
+refused34 "a second NO-GO of K at this head left unnamed (A7)" q34us GO "$evd/g-s.md" --supersedes "q34s/a:$(sha34 "$scope_dir/q34s/a.md")"
+rc=0; wv q34bs GO "$SHA_A" --evidence-file "$evd/g-s.md" --supersedes "q34s/a:$(sha34 "$scope_dir/q34s/a.md")" --supersedes "q34s/b:$(sha34 "$scope_dir/q34s/b.md")" >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: naming both of K's NO-GOs at the head writes rc 0" "$rc" 0
+printf 'class: other\nclass-reason: green\n\nq34m and q34n\n' > "$evd/g-mn.md"
+refused34 "a named record with nogo-cause: defect" q34rd GO "$evd/g-mn.md" --supersedes "q34m/judge:$(sha34 "$scope_dir/q34m/judge.md")"
+wv q34n NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" >/dev/null 2>&1
+refused34 "a named record with no cause line" q34rn GO "$evd/g-mn.md" --supersedes "q34n/judge:$(sha34 "$scope_dir/q34n/judge.md")"
+printf 'class: other\nclass-reason: green\n\nthe earlier judge q34kx ruled on CI alone\n' > "$evd/g-nok.md"
+refused34 "evidence that does not name K as a whole word" q34ne GO "$evd/g-nok.md" --supersedes "q34k/judge:$KSHA34"
+
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"
 exit 1

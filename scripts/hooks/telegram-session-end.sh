@@ -6,14 +6,14 @@
 # fire-and-forget and matches this repo's existing "notify operator at session
 # end" convention alongside end-session-wiki.sh / jira-nudge-on-end.sh /
 # refresh-where-are-we-on-end.sh). Composes a CONCISE status (repo/branch, a
-# best-effort last-assistant summary, any /mergepub line) and relays it to the
-# operator's Telegram GROUP via TELEGRAM_GROUP_CHAT_ID + the existing
-# sendMessage() HTTP client (scripts/telegram/telegram-api.ts, via
-# scripts/telegram/session-status.ts) — never reinvents the HTTP client.
+# best-effort last-assistant summary, any /mergepub line) and hands it to the
+# bridge router as the monitor kind session-end (the alerts chat), through
+# scripts/telegram/session-status.ts.
 #
-# Silent no-op (hard requirement): TELEGRAM_GROUP_CHAT_ID unset/blank -> exit
-# 0, nothing sent. Never errors, never blocks session teardown — same failure
-# posture as every other SessionEnd hook in this repo.
+# Silent no-op (hard requirement): HIMMEL_SESSION_STATUS=0, a legacy
+# TELEGRAM_GROUP_CHAT_ID set empty, no monitoring chat configured, or no operator
+# chat in access.json -> exit 0, nothing sent. Never errors, never blocks session
+# teardown — same failure posture as every other SessionEnd hook in this repo.
 #
 # Salus/PHI guard: if the session's repo NAME matches /salus/i (the operator's
 # medical vault/repo), transcript content (last-assistant text) is NEVER READ
@@ -88,20 +88,8 @@ REASON="$(printf '%s' "$PAYLOAD" | jq -r '.reason // "other"')"
 [ -n "$SESSION_CWD" ] || exit 0
 [ -d "$SESSION_CWD" ] || exit 0
 
-ENV_ROOT="$( cd "$SESSION_CWD" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)/.." 2>/dev/null && pwd )"
-[ -n "$ENV_ROOT" ] || ENV_ROOT="$SESSION_CWD"
-
-if [ "${TELEGRAM_GROUP_CHAT_ID+set}" = "set" ] && [ -z "$TELEGRAM_GROUP_CHAT_ID" ]; then
-    exit 0
-fi
-
-if [ -r "$HOOK_LIB/load-dotenv.sh" ]; then
-    # shellcheck source=/dev/null
-    . "$HOOK_LIB/load-dotenv.sh"
-    load_dotenv --root "$ENV_ROOT" TELEGRAM_GROUP_CHAT_ID 2>/dev/null || true
-fi
-
-[ -n "${TELEGRAM_GROUP_CHAT_ID:-}" ] || exit 0
+[ "${HIMMEL_SESSION_STATUS:-}" != 0 ] || exit 0
+if [ "${TELEGRAM_GROUP_CHAT_ID+set}" = set ] && [ -z "$TELEGRAM_GROUP_CHAT_ID" ]; then exit 0; fi
 
 REMOTE_URL="$(git -C "$SESSION_CWD" remote get-url origin 2>/dev/null || true)"
 if [ -n "$REMOTE_URL" ]; then
@@ -127,7 +115,6 @@ fi
 detach_run env \
     TG_REPO_NAME="$REPO_NAME" TG_BRANCH="$BRANCH" TG_REASON="$REASON" \
     TG_LAST_ASSISTANT="$LAST_ASSISTANT" TG_MERGEPUB_LINE="$MERGEPUB_LINE" \
-    TELEGRAM_GROUP_CHAT_ID="$TELEGRAM_GROUP_CHAT_ID" \
     bun run "$ROOT/scripts/telegram/session-status.ts" sessionend
 
 exit 0

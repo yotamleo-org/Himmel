@@ -81,7 +81,7 @@ case "${1:-}" in
         sentinel="$dedupe_dir/$(_slug "$worker").$(_hash "$reason")"
         if [ ! -e "$sentinel" ]; then
             mark_rc=0
-            send_then_mark "$sentinel" "$worker: $reason. Cause: $cause. Do: $todo. Log: $log" "cadence:$(_slug "$worker")" || mark_rc=$?
+            send_then_mark "$sentinel" "$worker: $reason. Cause: $cause. Do: $todo. Log: $log" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" || mark_rc=$?
             if [ "$mark_rc" = 0 ]; then
                 rm -f "$send_failed_mark" 2>/dev/null
             elif [ "$mark_rc" = 77 ]; then

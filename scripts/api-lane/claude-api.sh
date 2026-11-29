@@ -26,9 +26,9 @@
 # OFF by default. Failure path (docs/internals/api-lane.md): a refusal (exit 2), a rejected account (exit 6)
 #        or any other non-zero call exit still happens first, then sends ONE Telegram alert (kind, account, class,
 #        exit code, one-line reason, never the key; one per kind and class per hour; never for the decision-525 auto
-#        refusal, which only appends one line to <alert dir>/policy-refusals.jsonl and never falls back) to the group
-#        chat, or to TELEGRAM_CHAT_ID when no group id is set (a call-failed alert goes to a chief's bridge inbox instead,
-#        when one is armed; only a refused or rejected one, or no armed chief, pages the operator); an alert with no chat id is a stderr line and one
+#        refusal, which only appends one line to <alert dir>/policy-refusals.jsonl and never falls back) as the monitor
+#        kind api-lane-alert, which the router sends to the alerts chat (a call-failed alert goes to a chief's bridge inbox instead,
+#        when one is armed; only a refused or rejected one, or no armed chief, reaches the operator); an alert with no operator chat is a stderr line and one
 #        <alert dir>/undelivered.jsonl row, never a stamp. Only with HIMMEL_API_FALLBACK=on does it then re-run the same prompt
 #        once as a subscription `claude -p`: native auth (every API-key variable removed), the same model,
 #        permission mode, tool grant and budget cap, --output-format json. The fallback runs only when the native
@@ -150,7 +150,7 @@ chief_inbox_alert() {
 }
 
 send_alert() {
-  local class="$1" rc="$2" reason="$3" decision="$4" dir stamp account msg repo_name env_root sent why="" undelivered
+  local class="$1" rc="$2" reason="$3" decision="$4" dir stamp account msg repo_name sent why="" undelivered
   dir="${HIMMEL_API_ALERT_DIR:-${HOME:-/tmp}/.himmel/state/api-lane-alerts}"
   stamp="$dir/$KIND_SAFE.$class"
   undelivered="$dir/undelivered.jsonl"
@@ -168,31 +168,30 @@ send_alert() {
     return 0
   fi
   repo_name="$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")"
-  env_root="$(cd "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.." 2>/dev/null && pwd)"
+  case "$(printf '%s' "$repo_name" | tr '[:upper:]' '[:lower:]')" in
+    *salus*) msg="An API lane alert ($class) in $repo_name: content redacted (salus)" ;;
+  esac
   (
     for v in $(compgen -e); do
       case "$v" in ANTHROPIC_*|LQ_API_*|CLAUDE_CODE_OAUTH_TOKEN) unset "$v" ;; esac
     done
-    export TG_REPO_NAME="$repo_name" TG_NOTIFICATION_TYPE="api-lane $class" TG_MESSAGE="$msg"
+    export TG_REPO_NAME="$repo_name" TG_NOTIFICATION_TYPE="api-lane $class" TG_KIND=api-lane-alert TG_MESSAGE="$msg"
     [ -z "${HIMMEL_API_ALERT_CMD:-}" ] || exec "$HIMMEL_API_ALERT_CMD" notification
-    if [ "${TELEGRAM_GROUP_CHAT_ID+set}" = set ] && [ -z "$TELEGRAM_GROUP_CHAT_ID" ]; then exit 73; fi
-    # shellcheck source=scripts/lib/load-dotenv.sh
-    { [ -r "$REPO/scripts/lib/load-dotenv.sh" ] && . "$REPO/scripts/lib/load-dotenv.sh"; } 2>/dev/null &&
-      load_dotenv --root "${HIMMEL_API_ALERT_ENV_ROOT:-${env_root:-$REPO}}" TELEGRAM_GROUP_CHAT_ID TELEGRAM_CHAT_ID 2>/dev/null
-    if [ "${TELEGRAM_GROUP_CHAT_ID+set}" = set ] && [ -z "$TELEGRAM_GROUP_CHAT_ID" ]; then exit 73; fi
-    [ -n "${TELEGRAM_GROUP_CHAT_ID:-}" ] || TELEGRAM_GROUP_CHAT_ID="${TELEGRAM_CHAT_ID:-}"
-    [ -n "$TELEGRAM_GROUP_CHAT_ID" ] || exit 74
-    export TELEGRAM_GROUP_CHAT_ID
+    # shellcheck source=scripts/lib/merge-block-alert.sh
+    . "$REPO/scripts/lib/merge-block-alert.sh" || exit 76
+    chat="$(_mba_operator_chat)" || chat=""
+    [ -n "$chat" ] || exit 74
     command -v bun >/dev/null 2>&1 || exit 75
-    if command -v timeout >/dev/null 2>&1; then exec timeout 30 bun run "$REPO/scripts/telegram/session-status.ts" notification; fi
-    exec bun run "$REPO/scripts/telegram/session-status.ts" notification
+    _mba_send "$chat" "$msg" api-lane-alert || exit $?
+    [ "${_MBA_REFUSED:-0}" != 1 ] || exit 73
   ) </dev/null >/dev/null 2>&1
   sent=$?
   case "$sent" in
     0) touch "$stamp" 2>/dev/null ;;
-    73) why="TELEGRAM_GROUP_CHAT_ID is set empty: suppressed" ;;
-    74) why="no TELEGRAM_GROUP_CHAT_ID or TELEGRAM_CHAT_ID" ;;
+    73) why="the sender refused the send (a test fixture or a test on the station)" ;;
+    74) why="no operator chat in access.json" ;;
     75) why="bun not on PATH" ;;
+    76) why="the sender library did not load" ;;
     *) why="the sender exited $sent" ;;
   esac
   [ -n "$why" ] || return 0

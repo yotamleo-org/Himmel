@@ -69,10 +69,12 @@ export USER_SLUG=u
 VBUCKET="$(basename "$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
 VSCOPE="u/$VBUCKET"
 verdict() {
-  local vf="$1/$VSCOPE/verdicts/$2/${6:-$KP-1-judge-$2}.md" vmac
+  local vf="$1/$VSCOPE/verdicts/$2/${6:-$KP-1-judge-$2}.md" vmac wa="" hl=""
   mkdir -p "$1/$VSCOPE/verdicts/$2"
-  printf '# VERDICT %s - judge\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\n\n%s\n\n## Evidence checked\n\n%s\n' \
-    "$2" "$3" "$4" "${5:-reason}" "${7:-e}" > "$vf"
+  [ -z "${8:-}" ] || wa="written-at: $8"$'\n\n'
+  [ -z "${9:-}" ] || hl="$9"$'\n'
+  printf '# VERDICT %s - judge\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\n%s\n%s\n\n## Evidence checked\n\n%s\n' \
+    "$2" "$wa" "$3" "$4" "$hl" "${5:-reason}" "${7:-e}" > "$vf"
   # shellcheck disable=SC2094  # the read finishes before the append below
   vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" "$2" "$(basename "$vf" .md)" < "$vf")" || return 1  # read-sink-ok: the test's own verdict fixture under its temp dir
   printf 'mac: %s\n' "$vmac" >> "$vf"
@@ -590,6 +592,36 @@ verdict "$HDIR" JV8 "**NO-GO** for head \`$DESC\`." 93
 chk 93 "$SHA" --trust-path yes
 check "14 R10 (b): a NO-GO at a descendant of the head vetoes it -> exit 1" "$rc" "1"
 both_open "14 R10 (b)"
+
+T1_14=2026-11-01T00:00:00Z T2_14=2026-11-02T00:00:00Z
+k14() {
+  rm -rf "$VD/JVK"
+  verdict "$HDIR" JVK "**NO-GO** for head \`$SHA\`." 93 reason judge e "$T1_14" "nogo-cause: ci"
+  KS14=$(bash -c '. "$1"; _go_sha256 < "$2"' _ "$HERE/../../lib/go-gate.sh" "$VD/JVK/judge.md")
+}
+t14_reset; k14
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "$D1BOTH" judge e "$T2_14" "supersedes: JVK/judge:$KS14"
+chk 93 "$SHA" --trust-path yes
+check    "14 R14 (a): J's ruling counts when J's GO names K's ci same-head NO-GO -> exit 0" "$rc" "0"
+contains "14 R14 (a): t14-imp is cleared by JVJ" "$out" "[OK] imp t14-imp@$FHEAD: follow-up:$KP-6352 (verdict:JVJ)"
+t14_reset; k14
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "$D1BOTH" judge e "$T2_14"
+chk 93 "$SHA" --trust-path yes
+check    "14 R14 (b): J's ruling is refused when J's GO names nothing -> exit 1" "$rc" "1"
+contains "14 R14 (b): the reason names K's NO-GO" "$out" "judge JVK holds a NO-GO for PR 93 at or after $SHA"
+both_open "14 R14 (b)"
+t14_reset; k14
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 reason judge e "$T2_14" "supersedes: JVK/judge:$KS14"
+verdict "$HDIR" JVL "**GO** for head \`$SHA\`." 93 "$D1BOTH" judge e "$T2_14"
+chk 93 "$SHA" --trust-path yes
+check    "14 R14 (c): L's ruling is refused while K's NO-GO stands for L, though J's GO names it -> exit 1" "$rc" "1"
+both_open "14 R14 (c)"
+t14_reset; k14
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "$D1BOTH" judge e "$T2_14" "supersedes: JVK/judge:$KS14"$'\n'"supersedes: JVK/judge"
+chk 93 "$SHA" --trust-path yes
+check    "14 R14 (d): J's GO with a malformed signed supersedes: line -> exit 2" "$rc" "2"
+contains "14 R14 (d): it says it is not a GitHub wait" "$out" "(not a GitHub wait"
+rm -rf "$VD/JVK" "$VD/JVJ" "$VD/JVL"
 
 t14_reset; chief_rows; jv2
 gos --trust-reviewed JV2 93 "$SHA"

@@ -7,8 +7,10 @@
 # that posture and additionally detaches so it never adds latency before the
 # operator-facing prompt renders.
 #
-# Silent no-op (hard requirement): TELEGRAM_GROUP_CHAT_ID unset/blank -> exit
-# 0, nothing sent.
+# The line goes to the bridge router as the monitor kind session-notification
+# (the alerts chat), through scripts/telegram/session-status.ts. Silent no-op:
+# HIMMEL_SESSION_STATUS=0, a legacy TELEGRAM_GROUP_CHAT_ID set empty, no
+# monitoring chat configured, or no operator chat in access.json -> nothing sent.
 #
 # Salus/PHI guard: if the session's repo NAME matches /salus/i, the
 # notification message text is NEVER forwarded to the relay (cleared before
@@ -60,20 +62,8 @@ MESSAGE="$(printf '%s' "$PAYLOAD" | jq -r '.message // empty')"
 [ -n "$SESSION_CWD" ] || exit 0
 [ -d "$SESSION_CWD" ] || exit 0
 
-ENV_ROOT="$( cd "$SESSION_CWD" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)/.." 2>/dev/null && pwd )"
-[ -n "$ENV_ROOT" ] || ENV_ROOT="$SESSION_CWD"
-
-if [ "${TELEGRAM_GROUP_CHAT_ID+set}" = "set" ] && [ -z "$TELEGRAM_GROUP_CHAT_ID" ]; then
-    exit 0
-fi
-
-if [ -r "$HOOK_LIB/load-dotenv.sh" ]; then
-    # shellcheck source=/dev/null
-    . "$HOOK_LIB/load-dotenv.sh"
-    load_dotenv --root "$ENV_ROOT" TELEGRAM_GROUP_CHAT_ID 2>/dev/null || true
-fi
-
-[ -n "${TELEGRAM_GROUP_CHAT_ID:-}" ] || exit 0
+[ "${HIMMEL_SESSION_STATUS:-}" != 0 ] || exit 0
+if [ "${TELEGRAM_GROUP_CHAT_ID+set}" = set ] && [ -z "$TELEGRAM_GROUP_CHAT_ID" ]; then exit 0; fi
 
 REMOTE_URL="$(git -C "$SESSION_CWD" remote get-url origin 2>/dev/null || true)"
 if [ -n "$REMOTE_URL" ]; then
@@ -89,7 +79,6 @@ esac
 
 detach_run env \
     TG_REPO_NAME="$REPO_NAME" TG_NOTIFICATION_TYPE="$NOTIFICATION_TYPE" TG_MESSAGE="$MESSAGE" \
-    TELEGRAM_GROUP_CHAT_ID="$TELEGRAM_GROUP_CHAT_ID" \
     bun run "$ROOT/scripts/telegram/session-status.ts" notification
 
 exit 0

@@ -6,7 +6,7 @@
 # This reads the fleet manifest, the worker docs' Results tails, the open PRs, the CI runs cache, the
 # verdicts, the Jira mirror (through the dispatcher's dispositions) and owed.jsonl, and prints
 #   DUTY <kind> <id> :: <why> :: next: <command>
-# for each of eleven kinds:
+# for each of twelve kinds:
 #   go-owed        a standing READY (no FINDING, HALTED, BLOCKED, PARKED-*, WRAPPED or MERGED after
 #                  it) at the PR's current head, with no GO file
 #   merge-owed     the GO file exists (10 min old or more), the PR is open at that head, and the
@@ -32,6 +32,15 @@
 #                  three fields only (a field that is not a plain token prints as non-token, an empty one
 #                  as -). It is printed once; a row of the same class dated inside 24 h of that wake folds
 #                  into it, and a later one wakes again
+#   resume-unowned an open RESUME doc (an open-resume-notes.sh NOTE row) whose ticket has no live worker, no
+#                  open PR and no Live state `pool-disposition:` line with a wake=pr:<n> or a wake=done:<KEY>
+#                  whose KEY has a live owner (the grammar of chief-sections/live-state.md; the queue: line
+#                  is not read; an unreadable chief doc is unread), printed as
+#                  `DUTY resume-unowned <KEY> <doc> <age> :: <why>`; a wake=done:<label> on a worker in no
+#                  fleet manifest is named stale in <why>. The notes are a copy refreshed in the background
+#                  (CHIEF_DUTY_SWEEP_RESUME_NOTES in tests), read only when its trailer says complete and it is
+#                  1800 s old or less. `--resume-only --doc <chief doc> --workers-from <manifest> --notes <file>`
+#                  prints only these rows from that notes output (chief.sh next refuses on one)
 # A clean fleet prints nothing and exits 0. An input that cannot be read prints one
 #   DUTY? <source> unread
 # line and the kinds that depend on it are left out: an unread input never adds an item.
@@ -51,7 +60,7 @@
 # It writes nothing else: no GO, verdict, message, bucket file or Jira row.
 #
 # Seams (tests): CHIEF_DUTY_SWEEP_NOW (epoch), _PRS (a `gh pr list` JSON file), _RUNS (the CI runs
-# cache), _GO_ROOT, _MIRROR, _DISPOSITIONS (dispatcher output), _GH, _DELTA (delta-class.sh), _OWE,
+# cache), _GO_ROOT, _MIRROR, _DISPOSITIONS (dispatcher output), _RESUME_NOTES (open-resume-notes.sh output), _GH, _DELTA (delta-class.sh), _OWE,
 # TICK_STATE_DIR, CANCEL_RUNS_PACE_STATE, HIMMEL_GUARD_REFUSALS_LOG, HIMMEL_LEDGERS_JSON.
 # Exit 0, or 2 on a usage error. Linux-only kit; bash 3.2-safe apart from flock.
 # shellcheck disable=SC2031  # bucket, anchor and gh_bin are assigned once in the main shell; the pipelines below only read them
@@ -63,11 +72,14 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 git_env_scrub
 
 usage() { echo "usage: chief-duty-sweep.sh --doc <chief doc> --workers-from <fleet manifest> [--bucket <dir>]
-       chief-duty-sweep.sh --silent-only --doc <chief doc>" >&2; exit 2; }
-doc="" from="" bucket="" silent_only=0
+       chief-duty-sweep.sh --silent-only --doc <chief doc>
+       chief-duty-sweep.sh --resume-only --doc <chief doc> --workers-from <fleet manifest> --notes <open-resume-notes output>" >&2; exit 2; }
+doc="" from="" bucket="" silent_only=0 resume_only=0 notes_file=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --silent-only) silent_only=1; shift ;;
+        --resume-only) resume_only=1; shift ;;
+        --notes) [ "$#" -ge 2 ] || usage; notes_file="$2"; shift 2 ;;
         --doc) [ "$#" -ge 2 ] || usage; doc="$2"; shift 2 ;;
         --workers-from) [ "$#" -ge 2 ] || usage; from="$2"; shift 2 ;;
         --bucket) [ "$#" -ge 2 ] || usage; bucket="$2"; shift 2 ;;
@@ -76,6 +88,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ -n "$doc" ] || usage
 [ -n "$from" ] || [ "$silent_only" = 1 ] || usage
+[ "$resume_only" = 0 ] || [ -n "$notes_file" ] || usage
 [ -n "$bucket" ] || bucket="$(dirname "$doc")"
 if [ -d "$bucket" ]; then bucket="$(cd "$bucket" && pwd)"; fi
 q() { printf '%q' "$1"; }
@@ -131,6 +144,34 @@ if ! jq -e '.workers | type == "array" and all(.[]; type == "object" and all((.l
     fleet_ok=0
 fi
 
+ticket_key() { printf '%s' "$1" | grep -oiE '[a-z]+-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]'; }  # swallow-ok: a name with no key reads as no key
+last_bullet() {
+    local body
+    body=$(sed -n '/^## Results/,$p' "$1" 2>/dev/null)  # swallow-ok: an unreadable doc reads as no bullet
+    [ -n "$body" ] || body=$(sed -n 'p' "$1" 2>/dev/null)  # swallow-ok: a doc with no Results heading is scanned whole
+    printf '%s\n' "$body" | sed -nE '/^- /p' | tail -n 1 | tr '\t' ' '
+}
+bullet_marker() {
+    printf '%s' "$1" | sed -nE 's/^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-[A-Z]+|RESUMED|MERGED)([^A-Za-z0-9-].*)?$/\3/p'  # swallow-ok: a bullet with no marker reads as none
+}
+owners=""
+while IFS=$'\t' read -r label ldoc lane; do
+    [ -n "$label" ] || continue
+    okey=$(ticket_key "$(basename "$ldoc")")
+    if [ -f "$ldoc" ] && [ -r "$ldoc" ]; then
+        lb=$(last_bullet "$ldoc"); om=$(bullet_marker "$lb")
+    else
+        lb=""; om=""
+    fi
+    owners="$owners$(printf '%s\t%s\t%s\t%s\t%s' "$okey" "$label" "$ldoc" "${om:--}" "$lb")"$'\n'
+done <<< "$fleet_rows"
+live_owner() {
+    printf '%s' "$owners" | awk -F'\t' -v k="$1" '$1 == k && $4 !~ /^(WRAPPED|HALTED|MERGED)$/ { print; exit }'
+}
+any_owner() {
+    printf '%s' "$owners" | awk -F'\t' -v k="$1" '$1 == k { print; exit }'
+}
+
 proj_repo="$REPO"
 if [ -f "$doc" ]; then
     # shellcheck disable=SC2016
@@ -167,6 +208,92 @@ read_prs() {
     return 0
 }
 if read_prs; then prs_ok=1; else unread "prs"; fi
+
+notes_complete() {
+    printf '%s\n' "$1" | awk -F'\t' '
+        index($0, "# open-notes: ") == 1 { tr++; at = NR; line = $0 }
+        $1 == "NOTE" { n++ }
+        $1 == "UNVERIFIED" { u++ }
+        { last = NR }
+        END {
+            if (tr != 1 || at != last) exit 1
+            if (line !~ /^# open-notes: complete n=[0-9]+ unverified=[0-9]+ merge_hidden=[0-9]+ mirror_cursor_age_min=([0-9]+|-)$/) exit 1
+            split(line, f, " "); if (f[4] != "n=" (n + 0) || f[5] != "unverified=" (u + 0)) exit 1
+        }'
+}
+resume_wake_why() {
+    printf '%s\n' "$2" | awk -v k="$1" -v labels=" $3 " -v owned="$4" '
+        $1 == k {
+            seen = 1
+            if ($2 !~ /^(slice|close|question|hold|park)$/) { r = r "; its pool-disposition line has no slice|close|question|hold|park verb"; next }
+            for (i = 3; i <= NF; i++) {
+                if ($i !~ /^wake=/) continue
+                n = split(substr($i, 6), ev, ",")
+                for (j = 1; j <= n; j++) {
+                    e = ev[j]
+                    if (e == "") continue
+                    if (e ~ /^pr:[0-9]+$/ || e ~ /^pr-[0-9]+-merge$/) ok = 1
+                    else if (e ~ /^done:[A-Z]+-[0-9]+$/) {
+                        if (index(owned, " " substr(e, 6) " ")) ok = 1
+                        else r = r "; wake=" e " has no live owner: no live worker and no open PR on " substr(e, 6)
+                    } else if (e ~ /^done:./) {
+                        l = substr(e, 6)
+                        if (index(labels, " " l " ")) r = r "; wake=" e " is not a wake: done: takes a ticket key, not a worker label"
+                        else r = r "; wake=" e " is stale: no worker " l " in the fleet manifest"
+                    } else if (e ~ /^(date|file):/) r = r "; wake=" e " holds nothing (decisions 1281, 1282)"
+                    else r = r "; wake=" e " is not pr:<n> or done:<KEY>"
+                }
+            }
+        }
+        END {
+            if (ok) exit
+            if (!seen) print "no pool-disposition line with a wake in the Live state"
+            else if (r == "") print "its pool-disposition line names no wake"
+            else print substr(r, 3)
+        }'
+}
+resume_unowned_rows() {
+    local pools labels owned tag key path at st t secs age why br
+    pools=$(awk '/^## / { live = ($0 == "## Live state") } live && index($0, "pool-disposition:") == 1 { sub(/^pool-disposition:[ \t]*/, ""); print }' "$doc" 2>/dev/null) || return 1  # swallow-ok: the caller names an unreadable doc as unread
+    labels=$(printf '%s\n' "$fleet_rows" | cut -f1 | tr '\n' ' ')
+    owned=" "
+    while IFS=$'\t' read -r _ br _; do
+        [ -z "$br" ] || owned="$owned$(ticket_key "$br") "
+    done <<< "$prs_tsv"
+    owned="$owned$(printf '%s' "$owners" | awk -F'\t' '$1 != "" && $4 !~ /^(WRAPPED|HALTED|MERGED)$/ { printf "%s ", $1 }')"
+    while IFS=$'\t' read -r tag key path at st _; do
+        [ "$tag" = NOTE ] && [ -n "$key" ] || continue
+        case "$owned" in *" $key "*) continue ;; esac
+        why=$(resume_wake_why "$key" "$pools" "$labels" "$owned")
+        [ -n "$why" ] || continue
+        age="?"
+        if t=$(date -u -d "$at" +%s 2>/dev/null); then  # gnu-ok: Linux-only kit; swallow-ok: an unparseable note_at prints age ?
+            secs=$(( now - t )); [ "$secs" -ge 0 ] || secs=0
+            if [ "$secs" -lt 3600 ]; then age="$((secs / 60))m"
+            elif [ "$secs" -lt 172800 ]; then age="$((secs / 3600))h"
+            else age="$((secs / 86400))d"; fi
+        fi
+        printf 'DUTY resume-unowned %s %s %s :: an open RESUME doc (%s), no live worker, no open PR; %s :: next: relaunch it from %s, or give it a wake on its own line in the Live state of %s: pool-disposition: %s hold <what it waits on> wake=pr:<n>|done:<KEY>\n' \
+            "$key" "$path" "$age" "${st:-status=?}" "${why//::/:}" "$(q "$path")" "$(q "$doc")" "$key"
+    done <<< "$1"
+}
+emit_items() {
+    local out
+    out=$(printf '%s' "$items" | sed '/^$/d')
+    [ -n "$out" ] || return 0
+    printf '%s\n' "$out" | grep '^DUTY? ' | sort -u
+    printf '%s\n' "$out" | grep '^DUTY ' | LC_ALL=C sort
+}
+if [ "$resume_only" = 1 ]; then
+    if [ "$fleet_ok" = 1 ] && [ "$prs_ok" = 1 ]; then
+        notes=$(cat "$notes_file" 2>/dev/null) || notes=""  # swallow-ok: an unreadable notes file fails the trailer check below
+        if ! notes_complete "$notes"; then unread "resume-notes"
+        elif rows=$(resume_unowned_rows "$notes"); then add "$rows"
+        else unread "chief-doc"; fi
+    fi
+    emit_items
+    exit 0
+fi
 pr_field() {
     printf '%s\n' "$prs_tsv" | awk -F'\t' -v p="$1" -v c="$2" '$1 == p { print $c; exit }'
 }
@@ -439,16 +566,27 @@ if [ -n "$dispo" ]; then
     fi
 fi
 
-ticket_key() { printf '%s' "$1" | grep -oiE '[a-z]+-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]'; }  # swallow-ok: a name with no key reads as no key
-last_bullet() {
-    local body
-    body=$(sed -n '/^## Results/,$p' "$1" 2>/dev/null)  # swallow-ok: an unreadable doc reads as no bullet
-    [ -n "$body" ] || body=$(sed -n 'p' "$1" 2>/dev/null)  # swallow-ok: a doc with no Results heading is scanned whole
-    printf '%s\n' "$body" | sed -nE '/^- /p' | tail -n 1 | tr '\t' ' '
-}
-bullet_marker() {
-    printf '%s' "$1" | sed -nE 's/^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-[A-Z]+|RESUMED|MERGED)([^A-Za-z0-9-].*)?$/\3/p'  # swallow-ok: a bullet with no marker reads as none
-}
+notes_path="${CHIEF_DUTY_SWEEP_RESUME_NOTES:-}"
+if [ -z "$notes_path" ]; then
+    notes_path="$state/chief-duty-sweep-notes-$(printf '%s\n' "$bucket" | cksum | cut -d' ' -f1).txt"
+    if [ ! -s "$notes_path" ] || [ $(( $(date +%s) - $(stat -c %Y "$notes_path" 2>/dev/null || echo 0) )) -gt 600 ]; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, so it is refreshed
+        if mkdir "$notes_path.lock" 2>/dev/null; then  # prim-ok: Linux-only kit
+            ( timeout -k 5 120 bash "$HERE/open-resume-notes.sh" --bucket "$bucket" > "$notes_path.tmp" 2>/dev/null && mv "$notes_path.tmp" "$notes_path"; rmdir "$notes_path.lock" 2>/dev/null ) </dev/null >/dev/null 2>&1 &  # gnu-ok: Linux-only kit, GNU timeout
+            disown 2>/dev/null || true
+        else
+            [ -z "$(find "$notes_path.lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || rmdir "$notes_path.lock" 2>/dev/null  # gnu-ok: Linux-only kit; swallow-ok: losing the race to another sweep is fine
+        fi
+    fi
+fi
+if [ "$fleet_ok" = 1 ] && [ "$prs_ok" = 1 ]; then
+    notes=$(cat "$notes_path" 2>/dev/null) || notes=""  # swallow-ok: an unreadable copy is unread below
+    if [ -n "$notes" ] && [ $(( $(date +%s) - $(stat -c %Y "$notes_path" 2>/dev/null || echo 0) )) -le 1800 ] && notes_complete "$notes"; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, which is unread
+        if rows=$(resume_unowned_rows "$notes"); then add "$rows"; else unread "chief-doc"; fi
+    else
+        unread "resume-notes"
+    fi
+fi
+
 launcher_note() {
     local cause
     if [ -e "$bucket/bypass-queue/.hold" ]; then
@@ -458,24 +596,6 @@ launcher_note() {
         printf '; bypass launcher stop file'
     fi
 }
-owners=""
-while IFS=$'\t' read -r label ldoc lane; do
-    [ -n "$label" ] || continue
-    okey=$(ticket_key "$(basename "$ldoc")")
-    if [ -f "$ldoc" ] && [ -r "$ldoc" ]; then
-        lb=$(last_bullet "$ldoc"); om=$(bullet_marker "$lb")
-    else
-        lb=""; om=""
-    fi
-    owners="$owners$(printf '%s\t%s\t%s\t%s\t%s' "$okey" "$label" "$ldoc" "${om:--}" "$lb")"$'\n'
-done <<< "$fleet_rows"
-live_owner() {
-    printf '%s' "$owners" | awk -F'\t' -v k="$1" '$1 == k && $4 !~ /^(WRAPPED|HALTED|MERGED)$/ { print; exit }'
-}
-any_owner() {
-    printf '%s' "$owners" | awk -F'\t' -v k="$1" '$1 == k { print; exit }'
-}
-
 held=""; held_ok=0
 if held=$(bash "$HERE/orphan-pr-check.sh" --held --doc "$doc" 2>/dev/null); then held_ok=1; else unread "holds"; fi  # swallow-ok: a failed hold read is named as unread
 
@@ -608,11 +728,7 @@ elif [ -e "$refusal_file" ]; then
     fi
 fi
 
-out=$(printf '%s' "$items" | sed '/^$/d')
-if [ -n "$out" ]; then
-    printf '%s\n' "$out" | grep '^DUTY? ' | sort -u
-    printf '%s\n' "$out" | grep '^DUTY ' | LC_ALL=C sort
-fi
+emit_items
 [ -z "$ran" ] || printf '%s' "$ran"
 if [ -n "$refusal_woken" ]; then
     ( . "$REPO/scripts/lib/prim.sh" && { printf '%s' "$refusal_woken"; cat "$refusal_stamps" 2>/dev/null; } | awk -F'\t' '!seen[$1]++' | atomic_write "$refusal_stamps" ) 2>/dev/null  # swallow-ok: an unwritten stamp repeats the wake, never loses one

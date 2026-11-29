@@ -2,6 +2,7 @@
 # shellcheck disable=SC2015  # A && B || C intentional in check() and final assert
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; LA="$HERE/ledger-append.sh"
+KP=HIMMEL
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT; L="$tmp/ledger.jsonl"
 fails=0; check(){ [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 
@@ -1456,5 +1457,21 @@ CR_LEDGER="$RK" bash "$LA" amend --branch b --head RKH1 --id cr-od-rk1 --set lin
 check "a plain amend stores a numeric line" "$(tail -n1 "$RK" | jq -r '.set.line|type')" "number"
 check "a plain amend does not say rekeyed" "$(grep -c rekeyed "$tmp/amend-plain.err")" "0"
 check "the usage text names the rekey verb" "$(bash "$LA" bogus 2>&1 | grep -c 'rekey')" "1"
+
+LB="$tmp/label-head.jsonl"; : > "$LB"
+CR_LEDGER="$LB" bash "$LA" finding --branch b --head $KP-10772-spec-r1 --model codex --id r1-codex-1 --severity high --file f --line 3 --verdict agreed --artifact spec 2>"$tmp/label.err"
+check "a label head reads back whole from the stored row" "$(jq -r '.head' "$LB")" "$KP-10772-spec-r1"
+check "a label head is named whole in the finding confirmation" "$(sed -n 's/^ledger-append.sh: appended finding r1-codex-1 at \([^ ]*\) .*/\1/p' "$tmp/label.err")" "$KP-10772-spec-r1"
+CR_LEDGER="$LB" bash "$LA" avail --branch b --head $KP-11543-spec-r5 --model codex --status ok --artifact spec
+CR_LEDGER="$LB" bash "$LA" avail --branch b --head $KP-11543-spec-r5 --model codex --status ok --artifact spec 2>"$tmp/label-dup.err"
+check "a label head avail dedup exits 0" "$?" "0"
+check "a label head is named whole in the avail dedup note" "$(sed -n 's/.* at head \([^ ]*\) already exists.*/\1/p' "$tmp/label-dup.err")" "$KP-11543-spec-r5"
+CR_LEDGER="$LB" bash "$LA" avail --branch b --head $KP-11543-spec-r5 --model codex --status unavailable --reason later-failure --artifact spec 2>"$tmp/label-down.err"
+check "a label head avail downgrade exits 0" "$?" "0"
+check "a label head is named whole in the avail downgrade note" "$(sed -n 's/.* at head \([^ ]*\) would DOWNGRADE.*/\1/p' "$tmp/label-down.err")" "$KP-11543-spec-r5"
+SHA40="0123456789abcdef0123456789abcdef01234567"
+CR_LEDGER="$LB" bash "$LA" finding --branch b --head "$SHA40" --model codex --id r1-codex-2 --severity high --file f --line 3 --verdict agreed 2>"$tmp/sha.err"
+check "a commit head still reads back whole from the stored row" "$(jq -r 'select(.finding_id=="r1-codex-2").head' "$LB")" "$SHA40"
+check "a 40-hex head is still shortened to 8 in the confirmation" "$(sed -n 's/^ledger-append.sh: appended finding r1-codex-2 at \([^ ]*\) .*/\1/p' "$tmp/sha.err")" "01234567"
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

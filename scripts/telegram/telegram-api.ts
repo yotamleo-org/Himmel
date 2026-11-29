@@ -154,6 +154,14 @@ async function sendOneMessage(token: string, chat_id: number, text: string,
   return false;
 }
 const DOC_UPLOAD_TIMEOUT_MS = 120_000;
+const CAPTION_LIMIT = 1024;
+export function captionParts(caption: string | undefined): [string | undefined, string] {
+  if (!caption || caption.length <= CAPTION_LIMIT) return [caption, ""];
+  const head = caption.slice(0, CAPTION_LIMIT);
+  const ws = head.search(/\s\S*$/);
+  const end = ws > 0 ? ws : /[\uD800-\uDBFF]/.test(head[CAPTION_LIMIT - 1]) ? CAPTION_LIMIT - 1 : CAPTION_LIMIT;
+  return [caption.slice(0, end), caption.slice(end).trimStart()];
+}
 export type DocSource = string | { name: string; bytes: ArrayBuffer };
 export async function sendDocument(token: string, chat_id: number, source: DocSource, caption?: string,
     f: F = fetch, sleep: (ms:number)=>Promise<void> = (ms)=>Bun.sleep(ms), receipt?: (messageId: number) => void): Promise<boolean> {
@@ -164,10 +172,11 @@ export async function sendDocument(token: string, chat_id: number, source: DocSo
     try { bytes = await Bun.file(source).arrayBuffer(); }
     catch { console.error(`[telegram] sendDocument cannot read the file chat=${redactChatId(chat_id)}`); return false; }
   } else ({ name, bytes } = source);
+  const [head, rest] = captionParts(caption);
   for (let attempt = 0; attempt < 5; attempt++) {
     const form = new FormData();
     form.set("chat_id", String(chat_id));
-    if (caption) form.set("caption", caption.slice(0, 1024));
+    if (head) form.set("caption", head);
     form.set("document", new File([bytes], name));
     let res: Response;
     try {
@@ -179,6 +188,7 @@ export async function sendDocument(token: string, chat_id: number, source: DocSo
     const j: any = await res.json().catch(() => ({}));
     if (res.ok && j?.ok === true) {
       if (Number.isSafeInteger(j.result?.message_id) && j.result.message_id > 0) receipt?.(j.result.message_id);
+      if (rest && !(await sendMessage(token, chat_id, rest, f, sleep))) console.error(`[telegram] sendDocument caption overflow not delivered chat=${redactChatId(chat_id)}`);
       return true;
     }
     if (res.status === 429) { if (attempt < 4) await sleep((j?.parameters?.retry_after ?? 1) * 1000); continue; }

@@ -1515,10 +1515,18 @@ if [ -n "$_fl_why" ]; then
         _fl_result="ran rc=$_fl_rc"
     fi
     [ -r "$SCRIPT_DIR/critic-alert.sh" ] && . "$SCRIPT_DIR/critic-alert.sh"
-    if command -v critic_loud_alert >/dev/null 2>&1; then
-        critic_loud_alert codex-exhausted "$_fl_why on $_fl_where ($_fl_detail); the Claude floor $_fl_model on $_fl_provider $_fl_result"
-    else
+    _fl_key="$(printf '%s' "${REVIEW_BRANCH:-}" | grep -oiE '[a-z][a-z0-9]*-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]')"
+    _fl_subject="${CR_TARGET_PR:+PR $CR_TARGET_PR}"
+    _fl_subject="${_fl_subject:-the branch ${REVIEW_BRANCH:-?}}"
+    _fl_line="$_fl_why on $_fl_where ($_fl_detail); the Claude floor $_fl_model on $_fl_provider $_fl_result${_fl_key:+
+$_fl_key}"
+    if ! command -v critic_loud_alert >/dev/null 2>&1; then
         echo "CRITIC-ALERT (codex-exhausted): critic-alert.sh unreadable — $_fl_why on $_fl_where ($_fl_detail); the Claude floor $_fl_result" >&2
+    elif [ "$_fl_result" = "ran rc=0" ]; then
+        critic_loud_alert codex-exhausted critic-floor-only "$_fl_subject reviewed by Claude only: $_fl_line"
+    else
+        critic_loud_alert codex-exhausted critic-no-review "$_fl_subject got no review: $_fl_line
+Blocks: the merge of $_fl_subject. Do: rerun the critic panel once a non-Claude critic answers, or review it by hand"
     fi
 fi
 
