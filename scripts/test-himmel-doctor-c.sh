@@ -3297,6 +3297,13 @@ echo "== C121: a model that is not a string -> WARN naming the row =="
 printf '%s' '{"panel":[{"slug":"badmodel","model":true,"provider":"openai-codex","effort":"high"}]}' > "$c121_t/badmodel.json"
 out="$(c121_run "$c121_t/badmodel.json" "$c121_t/match.jsonl")"
 if grepq "$out" -F 'WARN C121-reviewer-effort' && grepq "$out" -F "'badmodel'" && ! grepq "$out" -E 'OK   C121'; then pass "C121 non-string model -> WARN"; else fail "C121 bad model -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C121: a score row whose effort is not a plain level -> WARN, never read as matching =="
+printf '%s\n' '{"kind":"score","model":"codex","effort":"high"}' '{"kind":"score","model":"codex","effort":42}' > "$c121_t/numeric.jsonl"
+out="$(c121_run "$c121_t/ok.json" "$c121_t/numeric.jsonl")"
+if grepq "$out" -F 'WARN C121-reviewer-effort' && ! grepq "$out" -E 'OK   C121'; then pass "C121 numeric effort in the ledger -> WARN"; else fail "C121 numeric effort -> $(printf '%s' "$out" | head -4)"; fi
+printf '%s\n' '{"kind":"score","model":"codex","effort":"high typo"}' > "$c121_t/typo.jsonl"
+out="$(c121_run "$c121_t/ok.json" "$c121_t/typo.jsonl")"
+if grepq "$out" -F 'WARN C121-reviewer-effort' && ! grepq "$out" -F 'last run matches'; then pass "C121 effort 'high typo' is not read as high"; else fail "C121 typo effort -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C121: a dispatched row with no model -> WARN naming the row =="
 printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","effort":"high"},{"slug":"modelless","provider":"openai-codex","effort":"high"}]}' > "$c121_t/nomodel.json"
 out="$(c121_run "$c121_t/nomodel.json" "$c121_t/match.jsonl")"

@@ -585,7 +585,12 @@ _cfp_effort_lookup() {
       const parse = (txt) => { try { const p = JSON.parse(txt).panel; return Array.isArray(p) ? p : null; } catch (e) { return null; } };
       const live = (r) => r && typeof r === "object" && !r.drop;
       const ships = parse(process.env.EL_SHIP) || [];
-      const shipOf = (r) => ships.find(s => live(s) && ((r.slug && eq(s.slug, r.slug)) || (r.model && eq(s.model, r.model))));
+      const shipOf = (r) => {
+        const bySlug = ships.find(s => live(s) && r.slug && eq(s.slug, r.slug));
+        if (bySlug) return bySlug;
+        const byModel = ships.filter(s => live(s) && r.model && eq(s.model, r.model));
+        return byModel.length === 1 ? byModel[0] : null;
+      };
       const effective = (r) => {
         if (levels.includes(r.effort)) return r.effort;
         const s = r.effort === undefined ? shipOf(r) : null;

@@ -6739,7 +6739,7 @@ check_c121_reviewer_effort() {
         last=""
         seen=""
         if [ -n "$ledger" ] && [ -f "$ledger" ]; then
-            seen="$(jq -Rrn --arg s "$slug" '[inputs | fromjson? | select(type == "object" and .kind == "score" and .model == $s) | (.effort // "-")] | if length == 0 then "" else .[-1] + (if any(. != "-") then " earlier" else "" end) end' "$ledger" 2>/dev/null)" || seen=""
+            seen="$(jq -Rrn --arg s "$slug" '[inputs | fromjson? | select(type == "object" and .kind == "score" and .model == $s) | (.effort // "-" | tostring | if test("^[a-z]+$") or . == "-" then . else "?" end)] | if length == 0 then "" else .[-1] + (if any(. != "-") then " earlier" else "" end) end' "$ledger" 2>/dev/null)" || seen=""
             last="${seen%% *}"
         fi
         if [ -z "$last" ]; then
