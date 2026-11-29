@@ -145,6 +145,22 @@ if [ -n "$root_c" ] && [ -d "$root_c" ]; then
 else
     fail "guard case could not stage its fixture at $root_c"
 fi
+_dr=$(. "$(dirname "$0")/../lib/himmel-tmp.sh" && himmel_tmp_home_root) || _dr=""
+mkdir -p "$_dr" 2>/dev/null || true
+run_c2=$(mktemp -d "$_dr/run.zzXXXXXX") || run_c2="" # prim-ok: the dir must sit under the passwd-home disk temp root, which TMPDIR does not choose
+root_c2=""
+if [ -n "$run_c2" ] && mkdir -p "$run_c2/home"; then
+    _froot2=$(HOME="$run_c2/home" fixture_root) || _froot2=""
+    [ -z "$_froot2" ] || root_c2=$(mktemp -d "$_froot2/.himmel-sweep-guard-fixture.XXXXXX") || root_c2=""
+fi
+if [ -n "$root_c2" ] && [ -d "$root_c2" ]; then
+    out=$(env -u HIMMEL_TMP_ROOT bash "$SWEEP" --root "$root_c2" --older-than 999999 --apply 2>&1); rc=$?
+    if [ "$rc" -eq 2 ]; then pass "a HOME inside a disk-root run dir still gets a fixture root the sweep refuses rc=2"; else fail "HOME in a run dir: fixture root $root_c2 swept rc=$rc (expected 2)"; fi
+    rmdir "$root_c2"
+else
+    fail "HOME-in-a-run-dir case could not stage its fixture"
+fi
+[ -z "$run_c2" ] || rm -rf "$run_c2"
 
 # A root whose TEXT says "tmp" only because it traverses through a
 # temp-looking directory must still be refused — the guard reads the
