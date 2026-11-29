@@ -24,8 +24,8 @@ if [ ! -f "$INV" ]; then
   printf '%d passed, %d failed\n' "$pass" "$fail"
   exit 1
 fi
-if ! jq -e '(.sites | type == "array" and length > 0) and (.data_sources | type == "array" and length > 0)' "$INV" >/dev/null 2>&1; then
-  bad "inventory needs non-empty sites and data_sources arrays"
+if ! jq -e -s 'length == 1 and (.[0] | (.sites | type == "array" and length > 0) and (.data_sources | type == "array" and length > 0))' "$INV" >/dev/null 2>&1; then
+  bad "inventory must be one JSON object with non-empty sites and data_sources arrays"
   printf '%d passed, %d failed\n' "$pass" "$fail"
   exit 1
 fi
@@ -58,6 +58,7 @@ while [ "$i" -lt "$n" ]; do
   claim=$(printf '%s' "$row" | jq -r "$STR .claim | s")
   src=$(printf '%s' "$row" | jq -r "$STR .source | s")
   restates=$(printf '%s' "$row" | jq -r "$STR (.restates // \"\") | s")
+  restates_bad=$(printf '%s' "$row" | jq -r "$STR"' has("restates") and (.restates | s) == ""')
   i=$((i + 1))
   if [ -z "$id" ] || [ -z "$file" ] || [ -z "$anchor" ] || [ -z "$claim" ] || [ -z "$src" ]; then
     bad "site #$i: id, file, anchor, claim and source must be non-blank strings"
@@ -69,6 +70,7 @@ while [ "$i" -lt "$n" ]; do
     *) bad "site $id: kind '$kind' is not prose, code-comment or code"; continue ;;
   esac
   if [ "$fams" != "ok" ]; then bad "site $id: families must be a non-empty list of haiku, sonnet, opus, fable, gpt, gemini"; continue; fi
+  if [ "$restates_bad" != "false" ]; then bad "site $id: restates must be a non-blank string when present"; continue; fi
   if [ -n "$restates" ] && ! grep -qxF -- "$restates" <<< "$ds_ids"; then
     bad "site $id: restates '$restates' names no data source"
     continue
