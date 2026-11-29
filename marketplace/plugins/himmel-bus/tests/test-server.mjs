@@ -73,6 +73,22 @@ async function run() {
     return result.isError ? text(result) : null;
   }
 
+  test('a send to a chief that stamped a live successor lands with the successor', async t => {
+    const fx = await fixture(t);
+    await identity.register(fx.root, 'con3', { role: 'chief', predecessor: 'con' });
+    await identity.bind(fx.root, 'con3', 230, { proc: fx.proc });
+    await identity.succeed(fx.root, 'con', 'con3');
+    const worker = await connect(t, fx, 'worker');
+    const sent = await worker.callTool({ name: 'send', arguments: { to: 'con', b: 'late FINDING' } });
+    assert.equal(sent.isError, undefined);
+    assert.equal(text(sent), 'sent #1 to con3 (for con)');
+    assert.deepEqual(sent.structuredContent, { n: 1, to: 'con3' });
+    assert.deepEqual(await store.scan(fx.root, 'con'), []);
+    const [rec] = await store.scan(fx.root, 'con3');
+    assert.equal(rec.f, 'worker');
+    assert.equal(rec.b, 'late FINDING');
+  });
+
   test('T1.5 a send carrying a `from` key is refused and writes nothing', async t => {
     const fx = await fixture(t);
     const client = await connect(t, fx, 'worker');
