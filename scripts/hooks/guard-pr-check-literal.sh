@@ -1409,6 +1409,30 @@ meta_value() { # meta_value <text> - 0 when it carries an sh metacharacter
     esac
     return 1
 }
+seg_operand_tail() {
+    local s=$1 p k depth=0
+    [ "$s" -gt 0 ] && [ "${ST_SEP[s - 1]:-}" = ')' ] || return 1
+    p=$((s - 1))
+    while [ "$p" -ge 0 ]; do
+        # shellcheck disable=SC2016 # the tokenizer's literal operator words
+        case "${ST_SEP[p]}" in
+            ')') depth=$((depth + 1)) ;;
+            '$(' | '(' | '<(' | '>(')
+                depth=$((depth - 1))
+                if [ "$depth" -eq 0 ]; then
+                    k=0
+                    while [ "$k" -lt "$ST_N" ]; do
+                        if [ "${ST_S[k]}" = "$p" ] && [ -z "${ST_RO[k]}" ]; then return 0; fi
+                        k=$((k + 1))
+                    done
+                    return 1
+                fi
+                ;;
+        esac
+        p=$((p - 1))
+    done
+    return 1
+}
 seg_meta() { # seg_meta <first> <end> - 0 when an executed value carries a metacharacter
     local i=$1 e=$2 w v opt c=-1 g=-1 gx='' sub='' key='' nv=0 exempt=0 rd=0 endsub=0
     local asg='^(GIT_[A-Za-z0-9_]*|EDITOR|VISUAL|PAGER)\+?=(.*)$'
@@ -1441,7 +1465,8 @@ seg_meta() { # seg_meta <first> <end> - 0 when an executed value carries a metac
     # A command word built by the shell ($VAR, ${G}t, a glob) is a name nobody
     # read: with any other metacharacter-bearing word it is denied (F3).
     if [ "$c" -ge 0 ] && { [ "${ST_X[c]:-}" = 1 ] || [ "${ST_G[c]:-}" = 1 ]; } &&
-        [ "${ST_W[c]}" != '{' ] && [ "${ST_W[c]}" != '[' ] && [ "${ST_W[c]}" != '[[' ]; then
+        [ "${ST_W[c]}" != '{' ] && [ "${ST_W[c]}" != '[' ] && [ "${ST_W[c]}" != '[[' ] &&
+        ! seg_operand_tail "${ST_S[c]}"; then
         i=$1
         while [ "$i" -lt "$e" ]; do
             if [ "$i" -ne "$c" ] && [ -z "${ST_RO[i]}" ]; then

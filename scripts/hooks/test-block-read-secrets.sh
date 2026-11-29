@@ -2211,6 +2211,29 @@ assert_rc "10862 ctl Bash ls the codex home stays allowed" 0 "$(run_case "$(j_ba
 assert_rc "10862 ctl Bash echo > codex auth (write only) stays allowed" 0 "$(run_case "$(j_bash "echo x > $LT_HOME/.codex/auth.json")")"
 rm -rf "$LT_ROOT"
 
+# shellcheck disable=SC2016 # the rows carry literal $ text, never expanded
+{
+R4_SED='sed -i s/a/b/'  # gnu-ok: command text under test, never run
+assert_rc "11798 r4 in-place sed then grep -c \$M/* is allowed" 0 "$(run_case "$(j_bash "M=/nonexistent/luna-wt; $R4_SED \$M/tabtop.sh && grep -c foo \$M/*")")"
+if [ "$(id -u)" != 0 ]; then
+    R4_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rs-locked.XXXXXX") || exit 1
+    : >"$R4_DIR/a.txt"
+    mkdir "$R4_DIR/locked"
+    chmod 000 "$R4_DIR/locked"
+    assert_rc "11798 r4 grep over a glob that matches an unreadable dir is allowed" 0 "$(run_case "$(j_bash "grep -c foo $R4_DIR/*")")"
+    chmod 700 "$R4_DIR/locked"
+    rm -rf "$R4_DIR"
+fi
+assert_rc "11798 r5 grep -Ef <(echo \"\$pat\") is allowed" 0 "$(run_case "$(j_bash 'pat=$(grep -hv ^# list.txt); for p in 1 2; do gh pr diff $p --name-only | grep -Ef <(echo "$pat"); done')")"
+assert_rc "11798 r5 echo \"\$pat\" is allowed"           0 "$(run_case "$(j_bash 'pat=abc; echo "$pat"')")"
+assert_rc "11798 r5 ctl echo \"\$GITHUB_TOKEN\" refuses" 2 "$(run_case "$(j_bash 'echo "$GITHUB_TOKEN"')")"
+assert_rc "11798 r5 ctl echo \"\$GH_PAT\" refuses"       2 "$(run_case "$(j_bash 'echo "$GH_PAT"')")"
+assert_rc "11798 r5 ctl echo \"\$GH_PAT_RO\" refuses"    2 "$(run_case "$(j_bash 'echo "$GH_PAT_RO"')")"
+assert_rc "11798 r5 ctl grep -Ef <(echo \"\$GH_PAT\") refuses" 2 "$(run_case "$(j_bash 'grep -Ef <(echo "$GH_PAT") f')")"
+assert_rc "11798 r5 ctl cat .env refuses"                2 "$(run_case "$(j_bash 'cat .env')")"
+assert_rc "11798 r5 ctl cat <(cat .env) refuses"         2 "$(run_case "$(j_bash 'cat <(cat .env)')")"
+}
+
 echo ""
 if [ "$FAILED" -eq 0 ]; then
     echo "All cases passed."

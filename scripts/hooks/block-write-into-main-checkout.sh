@@ -2741,7 +2741,7 @@ _bwimc_ecwd_track() {
     # Anything else (a cd/pushd/popd, eval, `.`/source, a variable or brace-expanded command word,
     # a wrapper, a group) clears it, so the write is re-checked against the payload cwd.
     case "$tu" in
-        echo|printf|cat|tee|touch) ;;
+        echo|printf|cat|tee|touch|sed|grep) ;;
         *) _bwimc_ecwd_sure=0 ;;
     esac
     case "$tu" in
@@ -4861,11 +4861,13 @@ _bwimc_check_interp_body() {
         [ -n "$kind" ] || return 0
         j0=$((i+1))
     fi
+    _bwimc_ib_raw=""
     if [ "$kind" = eval ]; then
         i=$j0
         while [ "$i" -lt "$n" ]; do
             [ -n "$body" ] && body="$body "
             body="$body$(_bwimc_unq "${toks[$i]}")"
+            _bwimc_ib_raw="$_bwimc_ib_raw ${toks[$i]}"
             i=$((i+1))
         done
     else
@@ -4875,7 +4877,10 @@ _bwimc_check_interp_body() {
             _bwimc_is_shc_cflag "$(_bwimc_unq "${toks[$i]}")" && { cidx=$((i+1)); break; }
             i=$((i+1))
         done
-        [ "$cidx" -ge 0 ] && [ "$cidx" -lt "$n" ] && body=$(_bwimc_unq "${toks[$cidx]}")
+        if [ "$cidx" -ge 0 ] && [ "$cidx" -lt "$n" ]; then
+            body=$(_bwimc_unq "${toks[$cidx]}")
+            _bwimc_ib_raw="${toks[$cidx]}"
+        fi
     fi
     [ -n "$body" ] || return 0
     _bwimc_ambig_check "$body"
@@ -4939,20 +4944,44 @@ _bwimc_check_interp_body() {
         # a clause with no substitution only redirects are checked. Every
         # other clause keeps the coarse every-token check.
         _bwimc_ib_cw=0; _bwimc_ib_ro=0
+        _bwimc_ib_nosub=1
+        # shellcheck disable=SC2016  # literal `$(` is the glob pattern
+        case "$_bwimc_ibody_clause_sp" in
+            *'`'*|*'$('*|*'<('*|*'>('*) _bwimc_ib_nosub=0 ;;
+        esac
         while [ "$_bwimc_ib_cw" -lt "$_bwimc_ibc_n" ]; do
             case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
                 '!'|'{'|'}'|if|then|elif|else|fi|while|until|do|done) _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
+                time) [ "$_bwimc_ib_nosub" = 1 ] || break; _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
+                [A-Za-z_]*=*) [ "$_bwimc_ib_nosub" = 1 ] || break; _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
                 *) break ;;
             esac
         done
         if [ "$_bwimc_ib_cw" -lt "$_bwimc_ibc_n" ]; then
             case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
-                sleep|test|'['|'[['|true|false|:|echo|printf)
-                    # shellcheck disable=SC2016  # literal `$(` is the glob pattern
-                    case "$_bwimc_ibody_clause_sp" in
-                        *'`'*|*'$('*|*'<('*|*'>('*) ;;
-                        *) _bwimc_ib_ro=1 ;;
-                    esac ;;
+                sleep|test|'['|'[['|true|false|:|echo|printf|source|.|for|export)
+                    [ "$_bwimc_ib_nosub" = 1 ] && _bwimc_ib_ro=1 ;;
+            esac
+        fi
+        _bwimc_asg_re='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]*)+$'
+        _bwimc_asg1_re='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$'
+        if [ "$_bwimc_ib_nosub" = 1 ] && [ "$_bwimc_ib_ro" = 0 ]; then
+            if [[ $_bwimc_ibody_clause_sp =~ $_bwimc_asg_re ]]; then
+                _bwimc_ib_ro=1
+            elif [[ $_bwimc_ibody_clause_sp =~ $_bwimc_asg1_re ]]; then
+                _bwimc_asg_name=${BASH_REMATCH[1]}; _bwimc_asg_val=${BASH_REMATCH[2]}
+                _bwimc_asg_qre="$_bwimc_asg_name=\"([^\"]*)\""
+                _bwimc_asg_sre="$_bwimc_asg_name='([^']*)'"
+                if { [[ $_bwimc_ib_raw =~ $_bwimc_asg_qre ]] || [[ $_bwimc_ib_raw =~ $_bwimc_asg_sre ]]; } \
+                    && [ "${BASH_REMATCH[1]}" = "$_bwimc_asg_val" ]; then
+                    _bwimc_ib_ro=1
+                fi
+            fi
+        fi
+        if [ "$_bwimc_ib_nosub" = 1 ] && [ "$_bwimc_ib_ro" = 0 ] && [ "$_bwimc_ib_cw" -lt "$_bwimc_ibc_n" ]; then
+            case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
+                */*|.|..|-*|'') ;;
+                *) _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
             esac
         fi
         i=0

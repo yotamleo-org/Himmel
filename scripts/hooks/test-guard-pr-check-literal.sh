@@ -2758,6 +2758,27 @@ for v in \
     run "HIMMEL-5170 j2353h control [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done
 
+K11798=/opt/himmel/scripts/handover/chief-kit/launch-confirm.sh
+# shellcheck disable=SC2016 # the rows carry literal $ text
+for v in \
+    "W=/run/user/1000/himmel-chief/gen-briefs; for s in A B; do timeout 240 bash $K11798 --since \$(( \$(date +%s) - 300 )) \$s \"\$W/\$s.log\" 2>&1 | tail -1; done" \
+    "bash $K11798 --since \$(date +%s) \$s \"\$W/\$s.log\"" \
+    "bash $K11798 --since \$(( \$(date +%s) - 300 )) \$s \$W" \
+    "ps -eo pid,etimes,args | grep -E 'review-round.sh promote|clear-review-marker'"; do
+    run "11798 operand after \$(…) [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+done
+# shellcheck disable=SC2016 # the rows carry literal $ text
+for v in \
+    "\$(echo git) \$S config core.pager 'scripts/c?/write-verdicts.sh'" \
+    "G=gi; \${G}t config core.pager 'scripts/c?/write-verdicts.sh'" \
+    "GIT_EDITOR=\"\$(printf scripts/c%s/write-verdicts.sh r)\" git commit"; do
+    run "11798 control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+done
+echo changed >>"$WT/scripts/cr/review-round.sh"
+run "11798 control [differing review-round.sh, relative call] -> deny" 2 \
+    "$(payload "bash scripts/cr/review-round.sh promote" "$WT")" "$HR"
+g -C "$WT" checkout -q -- scripts/cr/review-round.sh
+
 # ---- gate-path text in ARGUMENT position is not an invocation ------
 # Clean trees first, so a deny below can only come from the text classification.
 g -C "$WT" checkout -q -- . 2>/dev/null

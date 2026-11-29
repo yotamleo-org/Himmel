@@ -1594,6 +1594,34 @@ _r4359 "MYHOME=primary; ls > ~/x (not HOME) allows" allow "MYHOME=$_P4359; ls > 
 _r4359 "echo \$HOME=1 > ~/x (no assignment) allows" allow "echo \$HOME=1 > ~/x"
 _r4359 "no assignment: ls > ~/x allows" allow "ls > ~/x"
 
+_j11798() { jq -cn --arg c "$1" --arg d "$2" '{tool_name:"Bash",tool_input:{command:$c,cwd:$d}}'; }
+check_both "11798 r2 bash -c 'TIMEFORMAT=...; for ...; do time sleep 0; done' from primary allows" allow \
+    "$(_j11798 'bash -c '\''TIMEFORMAT="%R wall %U user %S sys"; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
+check_both "11798 r3 bash -c 'source <primary>/git-x.sh && fn' from primary allows" allow \
+    "$(_j11798 "bash -c 'source $FIX/primary/scripts/lib/git-x.sh && fn_x'" "$FIX/primary")"
+check_both "11798 r3 bash -c '. <primary>/git-x.sh && fn' from primary allows" allow \
+    "$(_j11798 "bash -c '. $FIX/primary/scripts/lib/git-x.sh && fn_x'" "$FIX/primary")"
+mkdir -p "$FIX/scratch11798"
+_sed11798="sed -i 's/a/b/' f1.sh"  # gnu-ok: command text under test, never run
+check_both "11798 r8 cd scratch; in-place sed; grep (session cwd primary) allows" allow \
+    "$(_j11798 "cd $FIX/scratch11798; $_sed11798 f2.sh; grep -c a f1.sh f2.sh" "$FIX/primary")"
+check_both "11798 r8 ctl cd scratch; cd primary; in-place sed denies" block \
+    "$(_j11798 "cd $FIX/scratch11798; cd $FIX/primary; $_sed11798" "$FIX/scratch11798")"
+check_both "11798 ctl cd primary; in-place sed (session cwd wt) denies" block \
+    "$(_j11798 "cd $FIX/primary; $_sed11798" "$FIX/wt")"
+check_both "11798 ctl in-place sed from primary denies" block \
+    "$(_j11798 "$_sed11798" "$FIX/primary")"
+check_both "11798 ctl bash -c 'source x.sh; cp a primary/b' denies" block \
+    "$(_j11798 "bash -c 'source x.sh; cp a $FIX/primary/b'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'FOO=1 cp a primary/b' denies" block \
+    "$(_j11798 "bash -c 'FOO=1 cp a $FIX/primary/b'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'time cp a primary/b' denies" block \
+    "$(_j11798 "bash -c 'time cp a $FIX/primary/b'" "$FIX/wt")"
+check_both "11798 ctl bash -c 'cp a b' from primary denies" block \
+    "$(_j11798 "bash -c 'cp a b'" "$FIX/primary")"
+check_both "11798 ctl bash -c 'TIMEFORMAT=x; echo hi > primary/f' denies" block \
+    "$(_j11798 "bash -c 'TIMEFORMAT=x; echo hi > $FIX/primary/f'" "$FIX/wt")"
+
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
