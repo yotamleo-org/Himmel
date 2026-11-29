@@ -9546,12 +9546,24 @@ test("HIMMEL-11857 an owed chief-ask the needs-you group does not take reaches t
   const send = async (chat: number, text: string) => { calls.push([chat, text]); return chat === KG_DM ? 5151 : undefined; };
   await flushOutboxes(r, send);
   expect(calls.map((c) => c[0])).toEqual([KG_STATUS]);
+  writeFileSync(`${outbox}.retry-${row.request_id}`, JSON.stringify({ attempts: 1, next: 0 }));
+  await flushOutboxes(r, send);
+  expect(calls.map((c) => c[0])).toEqual([KG_STATUS, KG_STATUS]);
   writeFileSync(`${outbox}.retry-${row.request_id}`, JSON.stringify({ attempts: 2, next: 0 }));
   await flushOutboxes(r, send);
-  expect(calls.map((c) => c[0])).toEqual([KG_STATUS, KG_STATUS, KG_DM]);
-  expect(calls[2][1]).toBe(`(the needs-you group did not take this) ${row.text}`);
+  expect(calls.map((c) => c[0])).toEqual([KG_STATUS, KG_STATUS, KG_STATUS, KG_DM]);
+  expect(calls[3][1]).toBe(`(the needs-you group did not take this) ${row.text}`);
   expect(await owedSendReceipt(r, KG_STATUS, row.request_id, row.request_hash)).toBe(5151);
 }));
+
+test("HIMMEL-11857 a reply quoting the DM fallback copy of an ask, prefix and all, binds to the ask", async () => {
+  await kindGroups({}, async (r) => {
+    const f = armInbox(r);
+    await routeReply(r, KG_DM, ASK_ONE, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc p" });
+    const line = await answer(r, f, "yes", { reply_to_message_id: 5151, chat_id: KG_DM, reply_to_text: `(the needs-you group did not take this) ${ASK_ONE}` });
+    expect(line).toContain("answers=1");
+  });
+});
 
 test("HIMMEL-11857 reply --owed --kind chief-ask waits for its receipt in the needs-you group and writes DELIVERED with that chat", () => kindGroups({ conf: KG_BOTH }, async (r) => {
   heartbeat(r);

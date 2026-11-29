@@ -236,7 +236,8 @@ async function bindAsk(root: string, msg: { chat_id: number; reply_to_message_id
     const { asks, answered } = await readAskRows(root);
     const here = asks.filter(a => a.chat === msg.chat_id || a.group === msg.chat_id);
     const isOpen = (a: AskRow) => !answered.has(a.id) && (a.console === undefined || consoles.includes(a.console));
-    const quoted = msg.reply_to_text ? here.filter(a => sameQuote(a.quote, msg.reply_to_text!)) : [];
+    const replyText = msg.reply_to_text?.replace(/^\(the [a-z][a-z0-9-]* group did not take this\)\s*/, "");
+    const quoted = replyText ? here.filter(a => sameQuote(a.quote, replyText)) : [];
     const pool = msg.reply_to_message_id != null ? (quoted.some(a => answered.has(a.id)) ? [] : quoted.filter(isOpen)) : here.filter(isOpen);
     if (pool.length === 1) {
       const id = pool[0].id;
@@ -2576,14 +2577,15 @@ export async function spoolMonitor(root: string, text: string, kind: string | un
 
 const OWED_GROUP_KINDS = new Set(["chief-ask"]);
 
-async function owedDestination(chatId: number, kind: string | undefined, text: string): Promise<number> {
-  if (kind === undefined || !OWED_GROUP_KINDS.has(kind)) return chatId;
+type Briefed = ReturnType<typeof briefTextCounted>;
+async function owedDestination(chatId: number, kind: string | undefined, text: string): Promise<{ chat: number; briefed: Briefed | null }> {
+  if (kind === undefined || !OWED_GROUP_KINDS.has(kind)) return { chat: chatId, briefed: null };
   try {
     const table = await loadClassTable();
-    const sent = briefTextCounted(text, mirrorRoot(), resolveKind(table, kind)?.["ref-word"] ?? "PR").text;
-    return kindChat(kind, chatId, `${text}\n${sent}`, { table, access: await loadAccess(), routes: readRoutes() }).chat;
+    const briefed = briefTextCounted(text, mirrorRoot(), resolveKind(table, kind)?.["ref-word"] ?? "PR");
+    return { chat: kindChat(kind, chatId, `${text}\n${briefed.text}`, { table, access: await loadAccess(), routes: readRoutes() }).chat, briefed };
   }
-  catch (e) { console.error(`[chief-route] kind group not resolved, sending to the addressed chat: ${e instanceof Error ? e.message : e}`); return chatId; }
+  catch (e) { console.error(`[chief-route] kind group not resolved, sending to the addressed chat: ${e instanceof Error ? e.message : e}`); return { chat: chatId, briefed: null }; }
 }
 
 export async function routeReply(root: string, chatId: number, text: string, o: { kind?: string; consoleName?: string; dest: string; owedIdentity?: string; legacyIdentity?: string; receiptOnly?: boolean }): Promise<{ cls: MsgClass; parts: number; requests: string[]; owedChat: number }> {
@@ -2591,7 +2593,8 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
   const owed = Boolean(o.owedIdentity && o.consoleName);
   const queuedAt = (chat: number) => Promise.all([`${chat}\0${o.owedIdentity}`, ...(o.legacyIdentity !== undefined ? [`${chat}\0${o.consoleName}\0${o.legacyIdentity}`] : [])]
     .map((id) => stat(join(root, "consoles", "owed-requests", sha256(Buffer.from(id)) + ".json")).then(() => true, () => false))).then((found) => found.some(Boolean));
-  let owedTo = owed ? await owedDestination(chatId, kind, text) : chatId;
+  const routed = owed ? await owedDestination(chatId, kind, text) : { chat: chatId, briefed: null };
+  let owedTo = routed.chat;
   if (owedTo !== chatId && await queuedAt(chatId)) owedTo = chatId;
   const owedBase = async (): Promise<string> => {
     const legacy = sha256(Buffer.from(`${owedTo}\0${o.consoleName}\0${o.legacyIdentity}`));
@@ -2612,7 +2615,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
     const row = resolveKind(table, kind);
     cls = row?.class ?? "escalate";
     if (cls !== "silent") {
-      const b = briefTextCounted(text, mirrorRoot(), row?.["ref-word"] ?? "PR");
+      const b = routed.briefed ?? briefTextCounted(text, mirrorRoot(), row?.["ref-word"] ?? "PR");
       sent = b.text; keys = b.keys; unresolved = b.unresolved;
     }
     if (cls === "monitor" && /salus/i.test(sent)) cls = "escalate";
