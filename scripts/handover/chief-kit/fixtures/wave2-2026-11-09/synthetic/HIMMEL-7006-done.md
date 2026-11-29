@@ -77,7 +77,7 @@ Add an explicit step: bump every plugin listed by git diff --name-only v1.1.2 HE
 
 ### Yotam Leopold — 2026-10-28T20:45:30.893+0100
 
-Cut checklist addition (IU chief, operator 10-28): before the v1.1.3 tag, run HIMMEL-8020 (guard refusal rates over the whole v1.1.3 window, compared with v1.1.2). The v1.1.4 entry of the same per-version series is HIMMEL-8019. HIMMEL-7584 stays as the dated 14-day after-row that closes 7130 and 7366.
+Cut checklist addition (IU chief, operator 10-28): before the 1.1.3 tag, run HIMMEL-8020 (guard refusal rates over the whole v1.1.3 window, compared with v1.1.2). The v1.1.4 entry of the same per-version series is HIMMEL-8019. HIMMEL-7584 stays as the dated 14-day after-row that closes 7130 and 7366.
 
 ### Yotam Leopold — 2026-10-28T20:48:41.463+0100
 

@@ -26,7 +26,7 @@ fixture_source: "~/.himmel/state/jira-mirror/HIMMEL/HIMMEL-8020.md, read 2026-11
 Impact
 Today the guard refusal check is a fixed 14-day window (HIMMEL-7584), so it cannot say whether a release made the guards better or worse. The operator wants one measurement per version, so each release carries its own number.
 What
-Measure the guard refusal and over-deny rates over the whole v1.1.3 window (from the v1.1.2 tag to the v1.1.3 cut), compare them with the v1.1.2 window, and record the result before the v1.1.3 tag.
+Measure the guard refusal and over-deny rates over the whole v1.1.3 window (from the v1.1.2 tag to the v1.1.3 cut), compare them with the v1.1.2 window, and record the result before the 1.1.3 tag.
 Why
 OPERATOR 10-28: "the 7584 lets make a ticket for 1.1.3 and than have another ticket for 1.1.4 hence we can eval per version and not just 14 days." HIMMEL-7584 stays as the dated 14-day after-row that closes HIMMEL-7130 and HIMMEL-7366; this ticket is the per-version series. The v1.1.4 twin is filed beside it.
 Plan
@@ -192,7 +192,7 @@ python3 -I S/render.py S/measurement.json
 render.py names the windows v1.1.3tocandidate and v1.1.3tomain; here v1.1.3tomain is the window to 45ecb0c3. Each replay row runs as:
 /usr/bin/python3 -I scripts/eval/guard-corpus/diff --base sha:6897370e987b57b3e572ab71bf9b7218f49c52a2:scripts/hooks/<guard>.sh --head sha:45ecb0c3c8ee3a75bfffe1afc23f51edb3fcd32f:scripts/hooks/<guard>.sh --corpus S/n4088/x/<guard>.jsonl --jobs 2 --timeout-run 30
 Evidence: N4840-guard-rates-evidence.zip on HIMMEL-8020 (measurement.json, replay summary and logs; no transcript content).
-Owed: the final-cut row (chief, before the v1.1.3 tag)
+Owed: the final-cut row (chief, before the 1.1.3 tag)
 Once HIMMEL-7006 publishes the cut sha, from a checkout R at that sha, with the two earlier zips unpacked as above. <cut time UTC> is the commit time of <cut sha>, converted to UTC, from the first command.
 git show -s --format='%H %cI' <cut sha>
 git log --oneline 45ecb0c3c8ee3a75bfffe1afc23f51edb3fcd32f..<cut sha> -- scripts/eval/friction/friction.py
@@ -250,7 +250,7 @@ git log --oneline 45ecb0c3c8ee3a75bfffe1afc23f51edb3fcd32f..origin/main -- scrip
 python3 -I S/measure.py R S/measurement.json v1.1.2=2026-10-10T15:20:09Z,2026-10-11T20:21:36Z v1.1.3_to_candidate=2026-10-11T20:21:36Z,2026-11-05T12:39:39Z v1.1.3_to_main=2026-10-11T20:21:36Z,2026-11-06T00:51:43Z v1.1.3_to_611cf0b7=2026-10-11T20:21:36Z,2026-10-29T20:00:22Z before_3727=2026-10-10T08:50:26Z,2026-10-24T08:50:26Z since_3727=2026-10-24T08:50:26Z,2026-11-06T00:51:43Z last_7d=2026-10-30T00:51:43Z,2026-11-06T00:51:43Z
 Each replay row ran from R as one command, for the three guards:
 /usr/bin/python3 -I scripts/eval/guard-corpus/diff --base sha:6897370e987b57b3e572ab71bf9b7218f49c52a2:scripts/hooks/<guard>.sh --head sha:8cf0f179bdca4299808428fbd372a322b576cdd4:scripts/hooks/<guard>.sh --corpus S/n4088/x/<guard>.jsonl --jobs 2 --timeout-run 30
-Owed: the final-cut row (chief, before the v1.1.3 tag)
+Owed: the final-cut row (chief, before the 1.1.3 tag)
 Once HIMMEL-7006 publishes the cut sha, from a checkout R at that sha, with the zips unpacked as above. <cut time UTC> is the commit time of <cut sha>, converted to UTC, from the first command. A non-empty log in the second command means the classifier or replay tool moved: say so beside the row.
 git show -s --format='%H %cI' <cut sha>
 git log --oneline 8cf0f179bdca4299808428fbd372a322b576cdd4..<cut sha> -- scripts/eval/friction/friction.py scripts/eval/guard-corpus/diff

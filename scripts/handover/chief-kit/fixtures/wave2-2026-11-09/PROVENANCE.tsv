@@ -12,3 +12,4 @@ synthetic/HIMMEL-9556-path.md	synthetic: the PR #5010 body with its bare go.sh w
 synthetic/	each other synthetic file says why it is synthetic in itself: a fixture_synthetic front-matter key (mirror copies), a _synthetic key (JSON and the first JSONL line), or a first-line HTML comment (plans)	2026-11-29
 (every file)	redacted for the leak gate: the home directory is written /home/fixture/, and the operator chat id 1000000000	2026-11-29
 (every file)	redacted for the no-tmp-literal lint: the system temp, var-temp and shared-memory directories in quoted text are written TMP_DIR, VAR_TMP_DIR and DEV_SHM_DIR	2026-11-29
+(every file)	redacted for the version-timing-words lint: a version name right after a timing word in quoted text loses its leading v	2026-11-29
