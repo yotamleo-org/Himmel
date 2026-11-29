@@ -7,8 +7,8 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
     the chief doc, from code: the waiter's sample tick (`TICK_BOARD_RENDER=1`) starts it detached when
     the tick's `board=` field reads `MISSING` or `STALE:<age>`, at most once per 120 s and one at a time.
     `board=` stays a tick field for you to read; it never wakes you. The operator reads the board on the
-    Chief board page of `himmelctl ui` (the config UI Fleet page). `board.mjs --out` and `--view user`
-    exit 2: there is no HTML page and no archive page.
+    Chief board page of `himmelctl ui` (the config UI Fleet page). `board.mjs` refuses the old
+    page and view options with exit 2: there is no HTML page and no archive page.
 
     **Board sections.** Write a note onto the chief's Chief board page with
     `node "<kit>/board-section.mjs" --doc "<this file>" set <id> --title <t> [--tone info|warn|ok] [--order <n>] [--expect-rev <n>] (--body <text> | --body-file <path>)`;
@@ -20,7 +20,7 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
     sidecar, 3 `--expect-rev` no longer matches the file's `rev` (nothing written; without the flag the
     last writer wins). Plain text only.
     The operator sees them as the Chief notes strip above the worker list on the Fleet page
-    (`himmelctl ui --agui`, then the Fleet page). The page polls every 5 s, so a `set` or `rm` reaches
+    (`himmelctl ui --agui`, then the Chief board page). The page polls every 5 s, so a `set` or `rm` reaches
     an open page within about 5 s with no reload (`scripts/config-ui/tests/e2e/board-sections.e2e.ts`
     proves it). Record no AG-UI URL anywhere: it carries a launch token and an ephemeral port.
 

@@ -524,7 +524,7 @@ const trend = { cost: null, exploration: null, failures: null };
 // edit or commit, read from the digest markers worker_ledger.py leaves in
 // WORKER_SESSION_DIGEST_STATE_DIR (else ~/.himmel/state/leg-digest) -- the digest's own `exploration`
 // field, not tick data. Sessions that started in the last BOARD_EXPLORATION_HOURS (24) and
-// were cut by an edit or commit: fleet median, worst 5, and a FLAG on any session over
+// were cut by an edit or commit: fleet median, worst 10, and a FLAG on any session over
 // WORKER_SESSION_EXPLORATION_FLAG_TOKENS (100000). No such session, or an unreadable dir, renders
 // nothing and never fails the render; not part of the fingerprint.
 (() => {
