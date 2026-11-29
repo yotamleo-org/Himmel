@@ -264,11 +264,12 @@ At **{{FILL_PERCENT}} % fill, 90 k input in one turn, or `WAKE handover-budget`*
    Quote only the token its row prints. Never re-run it (it resends). It carries
    no fresh token; `--fresh` hands one. Then send the successor
    `RELAYED <n> of <m>` naming any still unrelayed: your last relay (the
-   successor handles the rest; this list beats the block's `AFTER RELAYED` line).
+   successor sends those the token-chain form; this list beats the block's
+   `AFTER RELAYED` line).
 5. **Wrap at once**, then stop: **one** command (writes `WRAPPED`, releases the lock):
    `bash scripts/handover/chief/chief.sh wrap "{{STATE_DIR}}/{{SESSION_NAME}}.md" <release-token> '<one line>'`.
    Exit 4 means a subagent of yours runs: persist its verdict with
-   `write-verdict.sh` once it returns, then re-run. Later bus records go to your successor.
+   `write-verdict.sh` once it returns, then re-run. A worker's later bus record goes to your successor once it is live.
 
 Write every bullet below with
 `bash scripts/handover/chief-kit/append-results.sh <doc> '<text>'`. A bullet
