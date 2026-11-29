@@ -161,9 +161,9 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
   return (
     <BoardContext.Provider value={ctx}>
       <header className="top">
-        {selected && <a className="fleet-back" href={`#t=${encodeURIComponent(token)}`}>← Back to Fleet</a>}
+        {selected && <a className="fleet-back" href={`#t=${encodeURIComponent(token)}`}>← Back to Chief board</a>}
         <span className="brand">himmel</span>
-        <span className="run">{selected ?? "fleet"}</span>
+        <span className="run">{selected ?? "Chief board"}</span>
         <span className={`state ${error ? "error" : fleet ? "running" : "idle"}`} role="status">{error ? "stopped" : fleet ? "live" : "connecting"}</span>
         {fleet && !unavailable && <span className={`meta${error ? " stale" : ""}`}>
           <Jump to="running">{`${counts.running} running`}</Jump>
@@ -176,7 +176,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
           {` · updated ${ago(now - fleet.generatedAt)}`}
         </span>}
       </header>
-      <main className="fleet" aria-label="Fleet">
+      <main className="fleet" aria-label="Chief board">
         {error && (fleet
           ? <p className="run-error fleet-stale" role="alert">The fleet view stopped: {error}. Showing the snapshot from {ago(now - fleet.generatedAt)}.</p>
           : <p className="run-error" role="alert">The fleet view stopped: {error}.</p>)}

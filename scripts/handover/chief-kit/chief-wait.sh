@@ -110,8 +110,6 @@
 #   WAKE tracker-stale tracker=<STALE:..>  tracker= stayed STALE past
 #                               CHIEF_WAIT_TRACKER_STALE_MIN (default 30); once
 #                               per streak (the class-change wake fires only once).
-#   WAKE board-stale board=<STALE:..>  the same for board=, past
-#                               CHIEF_WAIT_BOARD_STALE_MIN (default 10).
 #   WAKE predecessor-open rc=<n>  with --doc <chief doc>: first in every sample the
 #                               waiter closes the named predecessor and every wrapped,
 #                               lock-free live session of the bucket through
@@ -484,11 +482,12 @@
 # prints no TICK line, or a bank read that fails or is not a verdict token, is
 # a failed sample: never a change, and only a streak of them wakes.
 #
-# board= (and tracker=, the same way) is asymmetric: a class move TO ok is never itself a wake (the
-# chief just rendered its own board — nothing for it to act on), only a
-# move to STALE or MISSING is. The key still saves silently on a move to ok,
-# so a later move to STALE wakes again. A sample where board moves to ok AND
-# another action field changes still wakes, naming only the other field(s).
+# tracker= (and the other class: rows of wake-rules.tsv) is asymmetric: a class move TO ok is never
+# itself a wake (nothing for the chief to act on), only a move to STALE or MISSING is. The key
+# still saves silently on a move to ok, so a later move to STALE wakes again. A sample where it
+# moves to ok AND another action field changes still wakes, naming only the other field(s).
+# board= is a tick field only: it is in no key and never wakes the chief; the
+# sample tick starts board.mjs itself (TICK_BOARD_RENDER=1, see tick.sh).
 #
 # Chief duties (needs --doc and --workers-from): after each successful sample's tick the waiter runs
 # chief-duty-sweep.sh under `timeout -k 2 <bound>` with CHIEF_DUTY_AUTORUN=0, so it sends no rerun
@@ -631,7 +630,7 @@
 # cleared when the pool resolves). First sight and any change wake at once.
 #
 # Look-only kinds (8934) never wake the chief on their own: an unowned-prs sight, a tick-fail
-# streak and a tick whose change is prs/board/tails-routine/acts only join the housekeeping buffer.
+# streak and a tick whose change is prs/tails-routine/acts only join the housekeeping buffer.
 # The next real wake (Telegram, a worker event, succession, ...) ends with a `look-only since last
 # wake:` block carrying those lines and empties them from the buffer; otherwise the window's own
 # `WAKE housekeeping` prints them. READY, BLOCKED, FINDING, Telegram, succession, GO and rulings
@@ -1098,7 +1097,7 @@ sample() {
     local f v raw bank rc owed_n t0 t1 extract
     key=""; cap_val=""; fail_step=""
     tick_stamp; t0="$ts"
-    stoppable "$hb_file.tickout" "$hb_file.tickerr" timeout -k 5 "$tick_timeout" ${cw_tick_repo:+env "REPO=$cw_tick_repo"} bash "$tick_cmd" "$@"; rc=$?  # gnu-ok: Linux-only kit
+    stoppable "$hb_file.tickout" "$hb_file.tickerr" timeout -k 5 "$tick_timeout" env TICK_BOARD_RENDER=1 ${cw_tick_repo:+"REPO=$cw_tick_repo"} bash "$tick_cmd" "$@"; rc=$?  # gnu-ok: Linux-only kit
     raw="$(<"$hb_file.tickout")"
     tick_stamp; t1="$ts"
     tick_log_add "$rc" "$t0" "$t1"
@@ -1219,7 +1218,7 @@ worker_changes_routine() { # <old key> <new key>
 tick_housekeeping() { # <changed fields> <old key> <new key>
     local f
     for f in $(printf '%s' "$1" | tr ',' ' '); do
-        case "$f" in board|tails|acts|prs) ;; *) return 1 ;; esac  # 8934: a moved PR set is look-only (a new unowned PR has its own wake)
+        case "$f" in tails|acts|prs) ;; *) return 1 ;; esac  # 8934: a moved PR set is look-only (a new unowned PR has its own wake)
     done
     worker_changes_routine "$2" "$3"
 }
@@ -1230,10 +1229,10 @@ key_field() {
     printf '%s\n' "$2" | tr '|' '\n' | sed -n "s/^$1=//p" | head -n 1
 }
 
-# drop_board_ok: <changed csv> <new key> — a board class move TO ok is never
-# itself a wake (only a move to STALE/MISSING is); strip it from a changed=
+# drop_class_ok: <changed csv> <new key> — a class: field's move TO ok (tracker, vault, cloud) is
+# never itself a wake (only a move to STALE/MISSING is); strip it from a changed=
 # list so a combined change still names its other real fields.
-drop_board_ok() {
+drop_class_ok() {
     local extract targets value
     printf '%s\n' "$1" | tr ',' '\n' | while IFS= read -r f; do
         extract="$(awk -F'\t' -v f="$f" '$1 == f {print $2}' "$HERE/wake-rules.tsv")"
@@ -2542,10 +2541,6 @@ drift_wake() {
 # the streak. The marker outlives the waiter, so a re-arm inside a streak stays quiet.
 tracker_stale_file="$inbox.wait.trackerstale"
 tracker_stale_wake() { stale_streak_wake "$1" "$tracker_stale_file" "${CHIEF_WAIT_TRACKER_STALE_MIN:-$(rule_rewake tracker)}" "$(rule_rewake tracker)"; }
-# board_stale_wake: <board= value> — the same for a board that stays stale, marker
-# <inbox>.wait.boardstale, threshold CHIEF_WAIT_BOARD_STALE_MIN (default 10).
-board_stale_file="$inbox.wait.boardstale"
-board_stale_wake() { stale_streak_wake "$1" "$board_stale_file" "${CHIEF_WAIT_BOARD_STALE_MIN:-$(rule_rewake board)}" "$(rule_rewake board)"; }
 # stale_streak_wake: <value> <marker> <minutes> <default minutes>
 stale_streak_wake() {
     local since stale_min
@@ -3897,7 +3892,7 @@ ready_mismatch_wake() {
 # r0_fold_key: <saved key> <new key> <absorbed words> — the baseline after the relay
 # absorbed those workers' wraps (words: labels and #<pr>). A field whose only difference
 # is absorbed tokens (`<word>`, `<word>:…`; `none` counts as empty) takes the new
-# value, and so do the derived worker-set fields livestate workerset board (each worker's own
+# value, and so do the derived worker-set fields livestate workerset (each worker's own
 # state is in workers=/tails=/acts=). closable= moves with time alone, so it takes the
 # new value only when it did not rise. Any other difference keeps the saved value,
 # so another worker's pending change still wakes.
@@ -3919,7 +3914,7 @@ r0_fold_key() {
         nk = split(k, kp, "|"); out = ""
         for (i = 1; i <= nk; i++) {
             f = kp[i]; sub(/=.*/, "", f); v = substr(kp[i], length(f) + 2); seen[f] = 1
-            if (f == "closable" ? num(v) <= num(sv[f]) : f ~ /^(livestate|workerset|board)$/ || strip(v) == ((f in sv) ? strip(sv[f]) : "")) out = out "|" f "=" v
+            if (f == "closable" ? num(v) <= num(sv[f]) : f ~ /^(livestate|workerset)$/ || strip(v) == ((f in sv) ? strip(sv[f]) : "")) out = out "|" f "=" v
             else if (f in sv) out = out "|" f "=" sv[f]
         }
         for (i = 1; i <= ns; i++) { f = sp[i]; sub(/=.*/, "", f); if (!(f in seen) && f != "closable" && strip(sv[f]) != "") out = out "|" sp[i] }
@@ -4411,16 +4406,6 @@ while :; do
                 printf 'WAKE tracker-stale tracker=%s\n%s\n' "$(field tracker "$tick_line")" "$tick_line"
                 exit_reason='wake-tracker-stale'; exit 0
             fi
-            if board_stale_wake "$(field board "$tick_line")"; then
-                if [ "$housekeeping_secs" -eq 0 ]; then
-                    printf 'WAKE board-stale board=%s\n%s\n' "$(field board "$tick_line")" "$tick_line"
-                    exit_reason='wake-board-stale'; exit 0
-                fi
-                if housekeeping_add board-stale "board=$(field board "$tick_line")"; then
-                    printf '%s\n' "$tick_line"
-                    exit_reason='wake-board-stale'; exit 0
-                fi
-            fi
             if budget_wake; then exit_reason='wake-handover-budget'; exit 0; fi
             if sweep_out="$(sweep_wake)"; then
                 printf '%s\n' "$sweep_out"
@@ -4439,10 +4424,10 @@ while :; do
                 # Worker requests bypass debounce; other changes require
                 # two consecutive samples off the saved key, equal or not: a
                 # key that moves on every sample (a busy repo's PR set) is
-                # still a change, not a blip. A board class move TO ok is
+                # still a change, not a blip. A class: field's move TO ok is
                 # never itself a wake (only a move to STALE/MISSING is), so
                 # it never appears in changed=; the key still saves.
-                real_changed="$(drop_board_ok "$(changed_fields "$saved" "$key")" "$key")"
+                real_changed="$(drop_class_ok "$(changed_fields "$saved" "$key")" "$key")"
                 real_changed="$(drop_denials_expiry "$real_changed" "$saved" "$key")"
                 real_changed="$(drop_holds_left "$real_changed" "$saved" "$key")"
                 real_changed="$(drop_owed_fall "$real_changed" "$saved" "$key")"

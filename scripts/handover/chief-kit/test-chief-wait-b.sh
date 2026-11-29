@@ -594,27 +594,28 @@ CHIEF_WAIT_TRACKER_STALE_MIN=08 start "$I" "$WORK/ts5.out" --workers "N1.md"
 wait_exit "$WPID"
 check "(ts5) a leading-zero threshold (08) is decimal, not an octal error" "WAKE tracker-stale tracker=STALE:3h" "$(head -n1 "$WORK/ts5.out")"
 
-# --- (bs): a board that STAYS stale re-wakes once per streak, like (ts) ---
-# <inbox>.wait.boardstale holds the epoch the streak was first seen; it wakes once
-# past CHIEF_WAIT_BOARD_STALE_MIN (default 10) and clears when board leaves STALE.
+# --- (bs): a stale board never wakes the chief. tick.sh renders the board file itself,
+# so a board that stays STALE is no chief turn: no board-stale wake, no streak marker, no housekeeping row.
+# RED control (pre-change chief-wait.sh): a streak marker 15 min old woke "WAKE board-stale".
 reset_stub; tick_line "N1:FRESH" "STALE:2h"
 I="$(new_inbox bs1)"
 printf '%s\n' "$(( $(date +%s) - 900 ))" > "$I.wait.boardstale"
-HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/bs1.out" --workers "N1.md"
+HOUSEKEEPING_DIGEST_SECS=0 timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/bs1.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+check "(bs1) a board STALE for 15 min does not wake (rc 124)" "124" "$rc"
+check "(bs1) and prints no wake line" "" "$(cat "$WORK/bs1.out")"
+rm -f "$I.wait.boardstale"
+HOUSEKEEPING_DIGEST_SECS=0 timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/bs2.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+check "(bs2) a board first seen STALE records no streak marker" "absent" "$([ -e "$I.wait.boardstale" ] && echo present || echo absent)"
+check "(bs3) and no housekeeping row names board-stale" "0" "$(cat "$I.wait.housekeeping" 2>/dev/null | grep -c 'board-stale')"
+check "(bs4) the saved key carries no board field" "0" "$(grep -c 'board=' "$I.wait.state" 2>/dev/null)"
+reset_stub; tick_line "N1:FRESH" "STALE:3m"
+I="$(new_inbox bs5)"
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/bs5.out" --workers "N1.md"
+wait_hb "$I" || fail "(bs5) no baseline heartbeat"
+tick_line "N1:FRESH" "MISSING"
 wait_exit "$WPID"
-check "(bs1) a board STALE for 15 min wakes (rc 0)" "0" "$rc"
-check "(bs1) the wake names board-stale" "WAKE board-stale board=STALE:2h" "$(head -n1 "$WORK/bs1.out")"
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/bs1b.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
-check "(bs2) the re-arm inside the same streak stays quiet" "" "$(cat "$WORK/bs1b.out")"
-check "(bs2) and is still waiting (rc 124)" "124" "$rc"
-reset_stub; tick_line "N1:FRESH" "STALE:1m"
-I="$(new_inbox bs3)"
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/bs3.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
-check "(bs3) a board first seen STALE does not re-wake yet" "" "$(cat "$WORK/bs3.out")"
-check "(bs3) but the streak is recorded" "present" "$([ -e "$I.wait.boardstale" ] && echo present)"
-reset_stub
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/bs4.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
-check "(bs4) board back to ok clears the streak marker" "absent" "$([ -e "$I.wait.boardstale" ] && echo present || echo absent)"
+check "(bs5) a board move from STALE to MISSING does not end the wait" "running" "$rc"
+stop_waiter "$WPID"
 
 # --- (pc): the waiter closes a wrapped predecessor chief -------
 # The chief doc's first line names its predecessor (`successor to <doc>.md`). The
@@ -692,14 +693,14 @@ while [ "$n" -lt 300 ] && kill -0 "$WPID" 2>/dev/null; do sleep 0.1; n=$((n + 1)
 check "(pc8) a close that hangs every sample wakes after CHIEF_WAIT_CLOSE_HANGS in a row" "WAKE predecessor-open rc=124" "$(head -n1 "$WORK/pc8.out")"
 check "(pc8) and it is marked woke, so it wakes once" "woke:$WORK/pc8/AS.md" "$(cat "$I.wait.predecessor" 2>/dev/null)"
 stop_waiter "$WPID"
-reset_stub; tick_line "N1:FRESH" "STALE:2h"
+reset_stub; tracker_line STALE:2h
 CD="$(pc_console pc9 0)"; I="$(new_inbox pc9)"
-printf '%s\n' "$(( $(date +%s) - 900 ))" > "$I.wait.boardstale"
-HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/pc9.out" --doc "$CD" --workers "N1.md"
+printf '%s\n' "$(( $(date +%s) - 2400 ))" > "$I.wait.trackerstale"
+start "$I" "$WORK/pc9.out" --doc "$CD" --workers "N1.md"
 wait_exit "$WPID"
 stop_waiter "$WPID"
-check "(pc9) a board-stale wake and a closable predecessor in one sample: the predecessor is closed" "--chief $WORK/pc9/AS.md" "$(cat "$STUB/close.calls")"
-check "(pc9) and the board-stale wake still fires in that sample" "WAKE board-stale board=STALE:2h" "$(head -n1 "$WORK/pc9.out")"
+check "(pc9) a tracker-stale wake and a closable predecessor in one sample: the predecessor is closed" "--chief $WORK/pc9/AS.md" "$(cat "$STUB/close.calls")"
+check "(pc9) and the tracker-stale wake still fires in that sample" "WAKE tracker-stale tracker=STALE:2h" "$(head -n1 "$WORK/pc9.out")"
 check "(pc9) and the close is logged" "1" "$(tail -n +4 "$CD" | grep -c 'predecessor.*AS.*closed')"
 
 cat > "$STUB/close-doc.sh" <<'EOF'

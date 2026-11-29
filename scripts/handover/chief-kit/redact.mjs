@@ -18,3 +18,5 @@ export const redact = (s) => s
     .replace(/\b[A-Za-z0-9_]+-[A-Za-z0-9_]+-pid\d+\b/g, '[lock]')
     .replace(/\bpid\d{4,}\b/g, '[pid]')
     .replace(/\b(tokens?|nonces?)(\s*[:=]?\s*)`[^`]*`/gi, '$1$2[redacted]');
+
+export const goalOf = (title) => redact(String(title || '').replace(/^[a-z]+(?:\([^)]*\))?!?:\s*/i, '').replace(/\[[A-Z][A-Z0-9]*-\d+\]\s*/g, ''));

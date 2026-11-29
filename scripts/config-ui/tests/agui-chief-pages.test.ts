@@ -36,7 +36,7 @@ test("orphans name released console, dead process and absent edge causes; a clou
   const orphan = (page as any).orphanReason;
   expect(orphan?.(rows[6], rows)).toBe("chief wrapped / lock released");
   expect(orphan?.(rows[7], rows)).toBe("chief process gone");
-  expect(orphan?.(rows[8], rows)).toBe("no console edge");
+  expect(orphan?.(rows[8], rows)).toBe("no chief edge");
   expect(orphan?.(rows[9], rows)).toBeNull();
   expect(orphan?.(rows[2], rows)).toBeNull();
 });

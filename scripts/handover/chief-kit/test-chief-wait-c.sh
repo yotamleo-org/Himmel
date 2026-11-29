@@ -388,14 +388,14 @@ check "(8934) a prs-only tick change does not wake, it joins the digest" "0:1" "
 
 reset_stub
 I="$(new_inbox d4)"
-printf '%s\n' 'tick-fail samples=3 step=tick-timeout:120s' 'unowned-prs #2575:120m TICK 03:00 payload' 'tick changed=prs usage=PROCEED' 'board-stale board=STALE:2h' > "$I.wait.housekeeping"
+printf '%s\n' 'tick-fail samples=3 step=tick-timeout:120s' 'unowned-prs #2575:120m TICK 03:00 payload' 'tick changed=prs usage=PROCEED' 'status-sweep status-sweep moved=1 wake=1' > "$I.wait.housekeeping"
 date +%s > "$I.wait.housekeeping.since"
 start "$I" "$WORK/d4.out" --workers "N1.md"
 wait_hb "$I" || fail "(8934) no baseline heartbeat"
 printf -- '- 03:10 [telegram from=1 chat=2] hello\n' >> "$I"
 wait_exit "$WPID"
 check "(8934) the telegram wake is first and carries the three look-only lines" "WAKE telegram:1:1:1" "$(head -n1 "$WORK/d4.out"):$(grep -c 'tick-fail samples=3 step=tick-timeout:120s' "$WORK/d4.out"):$(grep -c 'unowned-prs #2575:120m' "$WORK/d4.out"):$(grep -c 'tick changed=prs' "$WORK/d4.out")"
-check "(8934) the carried lines leave the buffer, board-stale stays" "board-stale board=STALE:2h" "$(cat "$I.wait.housekeeping")"
+check "(8934) the carried lines leave the buffer, status-sweep stays" "status-sweep status-sweep moved=1 wake=1" "$(cat "$I.wait.housekeeping")"
 
 reset_stub
 I="$(new_inbox d5)"
@@ -552,7 +552,7 @@ wait_hb "$I" || fail "(t) no baseline heartbeat"
 tick_line "N1:FRESH" "ok"
 wait_exit "$WPID"
 check "(t) a board move to ok alone does not wake" "running" "$rc"
-check "(t) the saved key still moved to board=ok" "yes" "$(grep -q 'board=ok' "$I.wait.state" && echo yes)"
+check "(t) the saved key carries no board field" "0" "$(grep -c 'board=' "$I.wait.state")"
 stop_waiter "$WPID"
 
 reset_stub
@@ -561,8 +561,8 @@ HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/u.out" --workers "N1.md"
 wait_hb "$I" || fail "(u) no baseline heartbeat"
 tick_line "N1:FRESH" "STALE:3m"
 wait_exit "$WPID"
-check "(u) a board move to STALE ends the wait" "0" "$rc"
-check "(u) the wake names board" "WAKE tick changed=board usage=PROCEED" "$(head -n1 "$WORK/u.out")"
+check "(u) a board move to STALE does not wake" "running" "$rc"
+stop_waiter "$WPID"
 
 reset_stub
 tick_line "N1:FRESH" "STALE:5m"

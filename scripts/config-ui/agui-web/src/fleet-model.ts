@@ -53,7 +53,7 @@ export const rowHref = (token: string, r: Row) => r.run ? runHash(token, r.run) 
 export function orphanReason(r: Row, rows: Row[]): string | null {
   if (r.role === "console" || r.role === "cloud" || r.role === "interactive" || r.state === "wrapped") return null;
   const name = chiefOf(r, rows);
-  if (!name) return "no console edge";
+  if (!name) return "no chief edge";
   const c = rows.find((s) => s.role === "console" && s.name === name);
   if (c?.state === "wrapped" || c?.lock === "released") return "chief wrapped / lock released";
   return c && isLive(c) ? null : "chief process gone";

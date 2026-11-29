@@ -350,22 +350,22 @@ test("10. console to Fleet to a run view and back: one rail, the token in the fr
   page.on("request", (r) => lines.push(r.url()));
   await page.goto(h.url.replace("/agui/#t=", "/#t="));
   const rail = page.locator("nav.pages a");
-  await expect(rail).toHaveText(["Shift", "Morning report", "Fleet", "Health", "Tool health", "Configure", "Board", "Workflow", "Cost", "Docs"]);
+  await expect(rail).toHaveText(["Shift", "Morning report", "Chief board", "Health", "Tool health", "Configure", "Board", "Workflow", "Cost", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   expect(await page.evaluate(() => location.hash)).toBe("#/config");
-  await expect(rail.filter({ hasText: "Fleet" }).locator(".st-dot")).toHaveClass(/\bok\b/);
+  await expect(rail.filter({ hasText: "Chief board" }).locator(".st-dot")).toHaveClass(/\bok\b/);
 
-  await rail.filter({ hasText: "Fleet" }).click();
+  await rail.filter({ hasText: "Chief board" }).click();
   await expect(page).toHaveURL(new RegExp(`/agui/#t=${tok}$`));
-  await expect(rail).toHaveText(["Shift", "Morning report", "Fleet", "Health", "Tool health", "Configure", "Board", "Workflow", "Cost", "Docs"]);
-  await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Fleet");
+  await expect(rail).toHaveText(["Shift", "Morning report", "Chief board", "Health", "Tool health", "Configure", "Board", "Workflow", "Cost", "Docs"]);
+  await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Chief board");
   const worker = card(page, FLEET.worker.name);
   await expand(page, FLEET.worker.name);
   await expect(worker.locator("a.fleet-link")).toHaveAttribute("href", `/#t=${tok}&page=health`);
 
   await worker.locator("a.fleet-head").click();
   await expect(page).toHaveURL(new RegExp(`&run=${FLEET.worker.run}$`));
-  await expect(rail).toHaveText(["Shift", "Morning report", "Fleet", "Health", "Tool health", "Configure", "Board", "Workflow", "Cost", "Run", "Docs"]);
+  await expect(rail).toHaveText(["Shift", "Morning report", "Chief board", "Health", "Tool health", "Configure", "Board", "Workflow", "Cost", "Run", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Run");
   await expect(page.locator(".call", { hasText: "Push" })).toBeVisible();
 
@@ -682,7 +682,7 @@ test("19. a reload keeps Fleet open live: the tab kept its token, and no request
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   await page.reload();
   expect(await page.evaluate(() => location.hash)).toBe("#/config");
-  const fleet = page.locator("nav.pages a", { hasText: "Fleet" });
+  const fleet = page.locator("nav.pages a", { hasText: "Chief board" });
   await expect(fleet).toHaveAttribute("href", `/agui/#t=${tok}`);
   await fleet.click();
   await expect(page).toHaveURL(new RegExp(`/agui/#t=${tok}$`));
@@ -702,7 +702,7 @@ test("20. a tab with no token and no session is told to log in; after signing in
     h = await bootAgui("", { fleet: true });
     const origin = new URL(h.url).origin;
     await page.goto(origin + "/");
-    const fleet = page.locator("nav.pages a", { hasText: "Fleet" });
+    const fleet = page.locator("nav.pages a", { hasText: "Chief board" });
     await fleet.click();
     await expect(page.locator("#toast")).toContainText("log in");
     await expect(page.locator("#toast")).not.toContainText("himmelctl ui");

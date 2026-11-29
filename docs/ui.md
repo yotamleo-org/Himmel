@@ -11,7 +11,7 @@ they almost always mean the first one.
 | Surface | What it is | Start it | Needs |
 |---|---|---|---|
 | Config UI | One local web app: Shift, Morning report, Fleet, Health, Tool health, Configure, Board, Workflow and Cost pages and the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
-| Chief's board | One generated HTML page: the fleet, each worker's phase, what needs the chief | `node scripts/handover/chief-kit/board.mjs --doc <chief doc> --changed` | a running himmel chief |
+| Chief board | The Fleet page: the fleet, each worker's phase, what needs the chief. `board.mjs` writes only its json, `<chief doc>.board.json` | `node scripts/handover/chief-kit/board.mjs --doc <chief doc> --changed` | a running himmel chief |
 | Roadmap tracker | One generated HTML page: release panels and a kanban by version | `python3 scripts/handover/chief-kit/tracker.py --plan-dir <dir> --out <file>` | `python3`, the Jira mirror |
 
 ## The config UI (`himmelctl ui`)
@@ -151,9 +151,9 @@ node scripts/himmelctl/bin.js ui --agui <session-id>
   sources are newer. The token is a mode-600 file, `~/.himmel/state/ui-token`, created once,
   so the URL survives restarts: `--service url` prints the bookmark, `status` and
   `uninstall` do what they say (uninstall also deletes the token file). It needs
-  `HANDOVER_DIR` in the shell that runs `install`. The board on the Fleet page is read from
-  `<chief doc>.board.json`, which every `board.mjs` render rewrites beside the doc, and
-  reaches the page within about 5 s; with no such file the route answers HTTP 503 (no board file for this console).
+  `HANDOVER_DIR` in the shell that runs `install`. The Chief board on the Fleet page is read from
+  `<chief doc>.board.json`, which the waiter's sample tick has `board.mjs` rewrite beside the doc (no chief turn does), and
+  reaches the page within about 5 s; with no such file the route answers HTTP 503 (no board file for this chief).
 - **Pages** (the left rail): `#/shift` (the Shift page, first in the rail, with a badge counting
   the rows that wait on you: a shift is the whole fleet between cuts, never one chief's run. It
   shows the chiefs with their span and PR credit, Waiting on you (links out; nothing here acts),
@@ -214,7 +214,7 @@ node scripts/himmelctl/bin.js ui --agui <session-id>
   (it needs bun and takes about a minute); if that build fails, `himmelctl ui`
   prints the config page instead, and you can build the page by hand with
   `cd scripts/config-ui/agui-web && bun install && bun run build`.
-- **The chief's board on the Fleet page.** Start `himmelctl ui` with `HANDOVER_DIR` set and open
+- **The Chief board on the Fleet page.** Start `himmelctl ui` with `HANDOVER_DIR` set and open
   `/agui/#t=<token>&console=<chief doc name>`. The page then shows the
   chief's board (the `board.mjs --json` output, served read-only and redacted at the
   token-gated `GET /api/agui/board?console=<name>`, read from the board JSON file beside the doc). **Fleet** tab: verb-led
@@ -247,16 +247,16 @@ node scripts/himmelctl/bin.js ui --agui <session-id>
 Full reference, endpoints and environment overrides:
 [scripts/config-ui/README.md](../scripts/config-ui/README.md).
 
-## The chief's board and roadmap tracker
+## The Chief board and roadmap tracker
 
 Both belong to the himmel **chief**, the long-running session that
-dispatches and watches workers ([glossary](glossary.md)). They are static HTML
-files, which the chief renders from its own state and republishes as
-artifacts; neither runs a server.
+dispatches and watches workers ([glossary](glossary.md)). The tracker is a static HTML
+file the chief renders from its own state; the board is the Fleet page above and has no HTML page.
 
-- **Board** (`board.mjs`): fleet size against the cap, each worker's phase from
-  LIVE to WRAPPED, what needs the chief, epic progress and open decisions.
-  `--changed` prints `CHANGED <path>` or `UNCHANGED <path>`.
+- **Chief board** (`board.mjs`): fleet size against the cap, each worker's phase from
+  LIVE to WRAPPED and what needs the chief. It writes only `<chief doc>.board.json`, from code, never by a
+  chief turn; `--out` and `--view user` exit 2. `--changed` prints `CHANGED <path>` or
+  `UNCHANGED <path>`.
 - **Tracker** (`tracker.py`): release panels and a kanban by Jira version and
   theme. Run `node scripts/jira/dist/index.js mirror` first; without a mirror
   it has nothing to show. The same view also lives live at `#/board` in the

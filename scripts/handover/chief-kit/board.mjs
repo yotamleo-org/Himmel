@@ -1,24 +1,20 @@
 #!/usr/bin/env node
-// board.mjs — Render the chief's progress board: the board model
-// (<chief doc stem>.board.json beside the chief doc, schema himmel.board/1) that
-// shows the fleet, every worker's phase, what needs the chief, epic progress and
-// the operator's open decisions. The AG-UI board and the Shift page serve that
-// file. With --out it also writes the same state as a self-contained HTML page
-// (and its archive); a chief that wants the page asks for it, the default writes none.
+// board.mjs — Write the chief board model: <chief doc stem>.board.json beside the chief doc
+// (schema himmel.board/1). The config UI Fleet page (himmelctl ui) serves that file; this
+// script writes nothing else. tick.sh starts it in the background when the board is missing
+// or stale (TICK_BOARD_RENDER=1, set by chief-wait.sh's sample tick), so no chief turn is
+// spent on the board.
 //
-//   node board.mjs --doc <chief doc> [--workers "<worker doc> ..."] [--out <file>] [--repo <dir>] [--changed]
+//   node board.mjs --doc <chief doc> [--workers "<worker doc> ..."] [--repo <dir>] [--json <file>] [--changed]
 //
-// --view user: the user shift board (board-user.mjs) instead of the operator board: running now,
-// waiting on you, shipped. Same reads, written to --out (default chief-shift-board.html);
-// the operator board, its archive and its json are not written.
+// --out and --view user exit 2: the HTML board, its archive page and the user shift page are
+// retired; the Fleet page is the one Chief board.
 //
-// --changed (Ask 1): still renders and writes the board file, but prints
-// one line -- `CHANGED <path>` or `UNCHANGED <path>` -- instead of the bare
-// path, so a chief can call this after every Live-state mutation (dispatch,
-// verdict, GO, MERGED, WRAPPED) and grep the answer instead of diffing the
-// file itself. The path is the HTML page when --out names one, else the board
-// file. "Changed" compares the freshness signatures (below) against what the
-// board file on disk carried before this render; it needs no HTML page.
+// --changed (Ask 1): still writes the board file, but prints one line -- `CHANGED <path>` or
+// `UNCHANGED <path>` -- instead of the bare path, so a caller can run this after every
+// Live-state mutation (dispatch, verdict, GO, MERGED, WRAPPED) and grep the answer instead of
+// diffing the file itself. "Changed" compares the freshness signatures (below) against what the
+// board file on disk carried before this write.
 //
 // Exit 3: tick.sh stalled past BOARD_TICK_TIMEOUT_MS (default 40 s); the line says so and no board is written.
 //
@@ -32,24 +28,14 @@
 // (claude-sessions.sh), read independently because tick.sh's own procs= counts
 // only HELD workers. tick.sh's `board=` field compares the fingerprint kept in
 // the board file's `freshness` object with a freshly recomputed one, so a stale
-// board is structurally visible. The board is public-ish: nonces, lock tokens and token
-// spans are redacted from everything before it is escaped.
+// board is structurally visible. Nonces, lock tokens and token spans are redacted
+// from everything written.
 //
-// Optional Live-state lines the chief may keep (chief-template.md):
-//   epics: KEY-1=4, KEY-2=2                 declared totals; merged is counted from gh
-//   decisions: first?; second?              open operator decisions, ';'-separated
-//   decisions: specs/decisions/chief-decisions-<date>.md (latest #<n>)
-//                                           the `(N) ` entries of the named bucket file(s)
-//   versions: v1.0.0, v1.0.1                one `Release <v>` panel per Jira fixVersion
-//
-// The page (written only with --out) shows live work only. WRAPPED and MERGED workers and the
-// merged PRs go to <out>-archive.html beside it: local,
-// never published, one item per line so a grep finds a ticket key, a PR or a last bullet.
-//
+// Optional Live-state line the chief may keep (chief-template.md):
+//   versions: v1.0.0, v1.0.1                one milestone entry per Jira fixVersion
 //
 // PLATFORM GUARD: The chief kit is Linux-only (tick.sh
 // reads pgrep, atq and the konsole launch logs). Node ESM, no dependencies.
-//
 //
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -59,29 +45,30 @@ import { fileURLToPath } from 'node:url';
 import { gitClean } from '../../lanes/git-clean.mjs';
 import { legacyNamesOn } from '../../lib/env-alias.mjs';
 import { readToolHealth } from '../../eval/worker-digest/tool-health.mjs';
-import { redact } from './redact.mjs';
-import { collect as collectCloud } from './cloud-liveness.mjs';
-import { goalOf, renderUserBoard } from './board-user.mjs';
+import { redact, goalOf } from './redact.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-const USAGE = 'usage: board.mjs --doc <console doc> [--workers "<worker doc> ..."] [--out <file>] [--repo <dir>] [--json <file>] [--changed] [--view user]';
+const USAGE = 'usage: board.mjs --doc <chief doc> [--workers "<worker doc> ..."] [--repo <dir>] [--json <file>] [--changed]';
 const rawArgs = process.argv.slice(2);
-// --changed (Ask 1) is the one chief step that both re-renders
-// and says whether the render moved: a boolean flag, pulled out before the
+// --changed (Ask 1) is the one step that both writes the board
+// and says whether it moved: a boolean flag, pulled out before the
 // --opt pairs below so it never consumes the next pair's value.
 const changedFlag = rawArgs.includes('--changed');
 const args = rawArgs.filter((a) => a !== '--changed');
+if (args.includes('--out') || args.includes('--view')) {
+    console.error('board.mjs no longer writes an HTML page: the chief board is the config UI Fleet page (himmelctl ui). It writes only <chief doc stem>.board.json.');
+    process.exit(2);
+}
 const opt = {};
 for (let i = 0; i < args.length; i += 2) {
-    if (!['--doc', '--workers', '--out', '--repo', '--json', '--view'].includes(args[i]) || args[i + 1] === undefined) {
+    if (!['--doc', '--workers', '--repo', '--json'].includes(args[i]) || args[i + 1] === undefined) {
         console.error(USAGE);
         process.exit(2);
     }
     opt[args[i].slice(2)] = args[i + 1];
 }
-// The user page embeds no fingerprint and writes no json, so --changed and --json have nothing to act on.
-if (!opt.doc || (opt.view !== undefined && opt.view !== 'user') || (opt.view === 'user' && (changedFlag || opt.json !== undefined))) {
+if (!opt.doc) {
     console.error(USAGE);
     process.exit(2);
 }
@@ -92,21 +79,7 @@ if (!existsSync(docPath)) {
 }
 const bucket = dirname(docPath);
 const repo = resolve(opt.repo || join(HERE, '..', '..', '..'));
-// The HTML page is opt-in: only --out writes it (and its archive). The board file is always written.
-const writePage = opt.out !== undefined;
-const outPath = resolve(opt.out || join(bucket, 'board.html'));
 const jsonPath = resolve(opt.json || join(bucket, `${basename(docPath, '.md')}.board.json`));
-
-// ---------------------------------------------------------------- redaction
-// Nonces, lock tokens and `token \`...\`` spans never reach a published page;
-// the patterns live in redact.mjs (shared with himmel-bus lib/agui.mjs). Runs BEFORE escaping.
-const esc = (s) => String(s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-// Redact BEFORE clipping: a clip that cuts a lock token in half would leave a
-// fragment the patterns no longer match.
-const safe = (s, n = Infinity) => esc(clip(redact(String(s)), n));
 
 // ---------------------------------------------------------------- chief doc
 const docText = readFileSync(docPath, 'utf8');
@@ -155,44 +128,11 @@ const liveEntries = [];
         }
     }
 }
-const epicsDeclared = liveField('epics').split(/[,\s]+/).filter(Boolean).map((e) => {
-    const m = /^([A-Z][A-Z0-9]*-\d+)=(\d+)$/.exec(e);
-    return m ? { key: m[1], total: Number(m[2]) } : null;
-}).filter(Boolean);
 // A version name lands inside a JQL string: only a plain release token is accepted.
 const versionsDeclared = liveField('versions').split(/[,\s]+/).filter((v) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v));
 // The release the release manager rules: the same plain-token rule.
 const releaseDeclared = [liveField('release')].find((v) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v)) || '';
-// Split on ';' only at parenthesis depth 0, so "A (x; y); B?" -> ["A (x; y)", "B?"].
-const splitTopLevel = (s) => {
-    const out = [];
-    let depth = 0;
-    let cur = '';
-    for (const ch of s) {
-        if (ch === '(') depth += 1;
-        else if (ch === ')') depth = Math.max(0, depth - 1);
-        if (ch === ';' && depth === 0) { out.push(cur); cur = ''; } else cur += ch;
-    }
-    out.push(cur);
-    return out;
-};
-// A `decisions:` line naming bucket decisions files lists the `(N) ` entries of
-// those files and of the line itself, never the path as one row; a named file
-// that does not exist is one row saying so.
-const numberedEntries = (text) => text.split('\n')
-    .flatMap((l) => l.split(/(?=\(\d+\) )/)).filter((e) => /^\(\d+\) /.test(e)).map((e) => e.trim());
-const decisionsLine = liveField('decisions');
-const decisionFiles = decisionsLine.match(/specs\/decisions\/(?:chief|console)-decisions-[0-9-]+\.md/g) || [];
-const fileDecisions = [
-    ...decisionFiles.flatMap((f) => (existsSync(join(bucket, f))
-        ? numberedEntries(readFileSync(join(bucket, f), 'utf8')) : [`missing decisions file: ${f}`])),
-    ...(decisionFiles.length ? numberedEntries(decisionsLine) : []),
-];
-const decisions = fileDecisions.length ? fileDecisions
-    : splitTopLevel(decisionsLine).map((d) => d.trim()).filter((d) => d && d !== 'none');
-const queueLine = liveField('queue');
 const lastGo = liveField('last GO').replace(/`/g, '');
-const consoleResults = section('## Results').filter((l) => l.startsWith('- ')).slice(-8);
 
 // ---------------------------------------------------------------- worker docs
 // A worker's label comes from worker-identity.sh, the ONE derivation the tick uses for
@@ -363,12 +303,6 @@ const gh = (ghArgs) => {
 const openPrs = gh(['pr', 'list', '--state', 'open', '--limit', '100', '--json', 'number,title,headRefName,isDraft,statusCheckRollup']);
 const since = new Date(Date.now() - 86400e3).toISOString().slice(0, 19) + 'Z';
 const mergedPrs = gh(['pr', 'list', '--state', 'merged', '--limit', '1000', '--search', `merged:>=${since}`, '--json', 'number,title,mergedAt,headRefName']);
-const epics = epicsDeclared.map((e) => {
-    const found = gh(['pr', 'list', '--state', 'merged', '--limit', '200', '--search', `${e.key} in:title`, '--json', 'number,title']);
-    const merged = found ? new Set(found.filter((p) => String(p.title).includes(`[${e.key}]`)).map((p) => p.number)).size : '?';
-    return { ...e, merged };
-});
-
 // ---------------------------------------------------------------- releases
 // One Jira CLI `list` per declared version, by the PRIMARY checkout's absolute path
 // (a worktree has no dist/). BOARD_JIRA overrides it (test seam, mirrors BOARD_TICK).
@@ -455,7 +389,6 @@ for (const n of new Set([...legInfo.values()].map((i) => i.pr).filter(Boolean)))
 }
 
 // ---------------------------------------------------------------- phases
-const LADDER = ['LIVE', 'PARKED-USAGE', 'READY-TO-OPEN', 'PR open', 'READY', 'BLOCKED','MERGED', 'WRAPPED', 'WRAPPED, window still open'];
 const labels = [...new Set([...liveLabels, ...locks.keys(), ...tails.keys(), ...legInfo.keys()])]
     .sort((a, b) => parseInt(a.slice(1), 10) - parseInt(b.slice(1), 10) || a.localeCompare(b));
 const workers = labels.map((label) => {
@@ -551,181 +484,23 @@ const now = new Date();
 const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 const consoleName = basename(docPath, '.md');
 
-// --view user (frame 15): the same reads, three sections, written to its own file. A worker waits on
-// the user for a GO (READY with its PR) or a question (BLOCKED, or a FINDING tail); a worker that
-// needs only the chief (a lost lock, an unopened PR, an open window) is not the
-// user's to act on. A READY-TO-OPEN worker (no PR yet) and a PARKED-USAGE worker (waiting on the usage
-// budget) are in no section on purpose: neither is running, and neither is the user's to answer.
-// The operator board, its archive and its json are not touched.
-if (opt.view === 'user') {
-    const owedRun = spawnSync(process.env.BOARD_BUN || 'bun', ['-e', `const { readOwed } = await import(${JSON.stringify(join(HERE, '..', '..', 'config-ui', 'board.ts'))}); console.log(JSON.stringify(readOwed(process.env)));`],
-        { encoding: 'utf8', timeout: 30000, env: { ...process.env, HIMMEL_BUCKET_DIR: bucket, HIMMEL_CHIEF_DOC: docPath } });
-    let owed;
-    try {
-        const o = JSON.parse(owedRun.stdout);
-        owed = o.state === 'ok' ? { items: o.items.filter((i) => i.actor === 'operator'), unread: (o.unread || []).join(', ') } : { items: [], unread: o.reason };
-    } catch {
-        owed = { items: [], unread: 'the owed reader did not run' };
-    }
-    const prTitle = (n) => ((openByNum.get(n) || {}).title || '');
-    const waitingLegs = workers.filter((l) => l.phase !== 'WRAPPED' && l.phase !== 'MERGED'
-        && (l.phase === 'READY' || l.phase === 'BLOCKED' || l.tail === 'FINDING'));
-    const waitingSet = new Set(waitingLegs.map((l) => l.label));
-    const running = workers.filter((l) => (l.phase === 'LIVE' || l.phase === 'PR open') && !waitingSet.has(l.label))
-        .map((l) => ({ ticket: l.ticket || 'worker session', goal: goalOf(prTitle(l.prNum)) || l.desc, tag: l.phase === 'PR open' ? 'in review' : 'building' }));
-    const waiting = [
-        ...waitingLegs.map((l) => (l.phase === 'READY'
-            ? { ticket: l.ticket, goal: goalOf(prTitle(l.prNum)) || l.desc, tag: `GO · PR #${l.prNum}` }
-            : { ticket: l.ticket, goal: goalOf(prTitle(l.prNum)) || l.desc, tag: 'question', text: l.last.replace(/^(?:\d{1,2}:\d{2}\s+)?[A-Z][A-Z-]*[A-Z]\s*[—–:-]*\s*/, '') })),
-        ...decisions.map((d) => ({ tag: 'decision', text: d })),
-        ...owed.items.map((i) => ({ ticket: i.key || '', goal: i.title, tag: i.source, text: `${i.ctx}; action: ${i.act}` })),
-    ];
-    const shipped = (mergedPrs || []).map((p) => ({ ticket: (/\[([A-Z][A-Z0-9]*-\d+)\]/.exec(p.title) || [])[1] || '', goal: goalOf(p.title), tag: `PR #${p.number}` }));
-    const userOut = resolve(opt.out || join(bucket, 'chief-shift-board.html'));
-    const userTmp = `${userOut}.tmp${process.pid}`;
-    writeFileSync(userTmp, renderUserBoard({ stamp, running, waiting, shipped, shippedNote: mergedPrs ? '' : 'merged PRs unavailable', owedUnread: owed.unread }));
-    renameSync(userTmp, userOut);
-    console.log(userOut);
-    process.exit(0);
-}
-
-// One compact card per live worker: a 25-worker fleet must fit the 15 KB page. The description
-// The description takes its bytes out of the bullet's clip, so a card never grows past its budget.
-const legCard = (l) => `<li data-label="${esc(l.label)}" data-phase="${esc(l.phase)}"${l.ci ? ` data-ci="${l.ci}"` : ''}><b>${esc(l.label)}</b> <span class="tk">${esc(l.ticket)}</span> <span class="ph">${esc(l.phase)}</span>${l.prNum ? ` <span class="pr">PR #${l.prNum}${l.ci ? ` · ${l.ci}` : ''}</span>` : ''}<p>${l.last ? safe(l.last, l.desc ? Math.max(40, 108 - Math.min(l.desc.length, 60)) : 130) : '<i>no handover bullet yet</i>'}</p>${l.desc ? `<p class="ds">${safe(l.desc, 60)}</p>` : ''}</li>`;
-const ladder = LADDER.map((p) => `<li data-ladder="${esc(p)}" data-count="${workers.filter((l) => l.phase === p).length}"><span>${esc(p)}</span><b>${workers.filter((l) => l.phase === p).length}</b></li>`).join('\n');
-const needRows = workers.filter((l) => l.needs).map((l) => {
-    const tailWhy = l.phase === 'READY' ? `READY${l.prNum ? ` · PR #${l.prNum}` : ''} — awaiting GO`
-        : l.phase === 'READY-TO-OPEN' ? 'READY-TO-OPEN — awaiting PR open'
-            : l.phase === 'BLOCKED' ? 'BLOCKED — needs a ruling'
-                : l.phase === 'WRAPPED, window still open' ? 'WRAPPED, window still open — ' + (l.closeNote || 'close the worker window')
-                    : l.tail === 'FINDING' ? 'FINDING — needs a ruling'
-                        : '';
-    // A lost/stale lock is its own rendered signal, never displaced by the tail/phase
-    // why-text above (or hidden behind its truncation): a worker can be FINDING, BLOCKED,
-    // etc. AND lock-lost at once, and the lock is the one thing the chief must never miss.
-    const lockWhy = l.lostLock ? `lock ${l.lock} — lost or stale` : '';
-    const why = [tailWhy, lockWhy].filter(Boolean).join(' · ');
-    // The bullet itself is on the worker's own card below; repeating it here doubled the page.
-    return `<li data-need="${esc(l.label)}"><b>${esc(l.label)}</b> ${esc(why)}</li>`;
-}).join('\n');
-// orphans-wip=<n[:KEY,...]> from the tick: In Progress / In Review tickets with no worker and no
-// open PR. Keys are named for n <= 5; above that only the count is known. 0, `?` and `skip` add no row.
-const orphanField = /(?:^|\s)orphans-wip=(\S*)/.exec(tickLine);
-const orphanMatch = orphanField && /^([1-9]\d*)(?::(\S+))?$/.exec(orphanField[1]);
-const orphanRows = !orphanMatch ? ''
-    : orphanMatch[2]
-        ? orphanMatch[2].split(',').filter((k) => /^[A-Z][A-Z0-9]*-\d+$/.test(k)).map((k) => `<li data-orphan="${esc(k)}"><b>${esc(k)}</b> in work, no worker, no open PR — dispatch as RESUME</li>`).join('\n')
-        : `<li data-orphans="${esc(orphanMatch[1])}"><b>${esc(orphanMatch[1])} tickets</b> in work, no worker, no open PR — run next-dispatchable.sh</li>`;
-const epicRows = epics.map((e) => {
-    const pct = e.merged === '?' ? 0 : Math.min(100, Math.round((e.merged / Math.max(1, e.total)) * 100));
-    return `<li data-epic="${esc(e.key)}" data-merged="${e.merged}" data-total="${e.total}"><b>${esc(e.key)}</b> ${e.merged}/${e.total}<div class="bar"><i style="width:${pct}%"></i></div></li>`;
-}).join('\n');
-const releasePanel = (r) => {
-    if (r.unavailable) return `<section data-release="${esc(r.version)}" data-unavailable="1"><h2>Release ${safe(r.version)}</h2><p class="none">unavailable</p></section>`;
-    const breakdown = WORKER_SESSION_STATUSES.map((st) => `<span data-status="${esc(st)}" data-count="${r.byStatus[st]}">${esc(st)} ${r.byStatus[st]}</span>`).join(' · ');
-    const blockers = r.blockers.map((b) => `<li data-blocker="${esc(b.key)}"><b>${esc(b.key)}</b> ${safe(b.title, 90)} <span class="pr">${safe(b.status)}</span></li>`).join('\n');
-    return `<section data-release="${esc(r.version)}" data-open="${r.open}" data-residual="${r.residual}"><h2>Release ${safe(r.version)}</h2><b>open ${r.open}</b> · <span class="residual">residual ${r.residual}</span><p class="status">${breakdown}</p>${blockers ? `<ul>${blockers}</ul>` : '<p class="none">no open v1-blocker tickets</p>'}</section>`;
-};
-// M4 burn-down per version, the leaks and the M1 trend (last 7 days): display only, no count gate.
-const rmPanel = (s) => {
-    if (s.unavailable) return `<section data-rm-release="${esc(s.release)}" data-unavailable="1"><h2>Release manager ${safe(s.release)}</h2><p class="none">unavailable</p></section>`;
-    const n = Number;
-    const bd = Object.entries(s.burndown).map(([v, b]) => `<li data-burndown="${esc(v)}" data-baseline-open="${n(b.baseline_open)}" data-baseline="${n(b.baseline)}"><b>${safe(v)}</b> baseline open ${n(b.baseline_open)}/${n(b.baseline)} · admitted open ${n(b.admitted_open)} · emergency open ${n(b.emergency_open)} · deferred out ${n(b.deferred_out)}</li>`);
-    const leaks = [...(s.leaks.unauthorized || []), ...(s.leaks.ruled_in_non_member || [])].map((k) => `<li data-leak="${esc(k)}"><b>${safe(k)}</b> leak</li>`);
-    const trend = Object.keys(s.trend).sort().slice(-7).map((day) => `<li data-trend="${esc(day)}">${safe(day)}: ${Object.keys(s.trend[day]).sort().map((k) => `${safe(k)} ${n(s.trend[day][k])}`).join(' · ')}</li>`);
-    return `<section data-rm-release="${esc(s.release)}" data-status="${esc(s.status)}"><h2>Release manager ${safe(s.release)} · ${safe(s.status)}</h2><ul>${[...bd, ...leaks, ...trend].join('\n')}</ul></section>`;
-};
-// The version repair's held classes: one row per class of release/<R>/repair-held.json, ten at most;
-// no file, an unreadable one or zero classes render nothing, and an answered class is gone when the repair rewrites
-// the file. Display only: not in the fingerprint, never fatal, no alert.
-const repairPanel = (() => {
-    if (!releaseDeclared) return '';
-    try {
-        const f = join(process.env.HIMMEL_RELEASE_STATE_DIR || join(bucket, 'release'), releaseDeclared, 'repair-held.json');
-        const classes = (JSON.parse(readFileSync(f, 'utf8')).classes || []).filter((c) => c && typeof c.class === 'string' && Array.isArray(c.keys)).slice(0, 10);
-        if (!classes.length) return '';
-        const rows = classes.map((c) => `<li data-repair-class="${esc(c.class)}" data-keys="${c.keys.length}"><b>${safe(c.class)}</b> ${c.keys.length} ${c.keys.length === 1 ? 'key' : 'keys'}: ${c.keys.slice(0, 5).map((k) => safe(k)).join(', ')}${c.keys.length > 5 ? ` +${c.keys.length - 5}` : ''}${typeof c.question === 'string' ? ` — ${safe(c.question, 160)}` : ''}</li>`).join('\n');
-        return `<section data-repair-release="${esc(releaseDeclared)}"><h2>Version repair — held</h2><ul>${rows}</ul></section>`;
-    } catch { return ''; }
-})();
-const prRows = (openPrs || []).map((p) => `<li data-ci="${ciOf(p)}"><b>#${p.number}</b> ${safe(p.title, 90)} <span class="pr">${ciOf(p)}${p.isDraft ? ' · draft' : ''}</span></li>`).join('\n');
-// Done work never reaches the published page: a WRAPPED or MERGED worker and the merged PRs
-// go to a local archive file beside it (written below), one self-contained line each.
+// Done work is not live: a WRAPPED or MERGED worker is counted in console.archive_legs and
+// its stage times feed the leg-time rows, but it has no row in legs.
 const doneLegs = workers.filter((l) => l.phase === 'WRAPPED' || l.phase === 'MERGED');
 const liveLegs = workers.filter((l) => l.phase !== 'WRAPPED' && l.phase !== 'MERGED');
-const archivePath = `${outPath.replace(/\.html$/, '')}-archive.html`;
-const logRows = consoleResults.map((l) => `<li>${safe(l.slice(2), 200)}</li>`).join('\n');
-const panel = (title, body, empty) => `<section><h2>${title}</h2>${body ? `<ul>${body}</ul>` : `<p class="none">${empty}</p>`}</section>`;
 
-// Cloud sessions: each session in the bucket's cloud-sessions.tsv with the
-// state cloud-liveness.mjs derives -- the same derivation as tick.sh's cloud= field. No
-// tsv, no panel. Display-only like the bank-lift line: not in the fingerprint, never fatal.
-const cloudPanel = (() => {
-    if (!existsSync(join(bucket, 'cloud-sessions.tsv'))) return '';
-    let r = { skip: true };
-    try { r = collectCloud({ bucket, repo: prRepo, ...(process.env.CLOUD_LIVENESS_NOW ? { now: Date.parse(process.env.CLOUD_LIVENESS_NOW) } : {}) }); } catch { /* unreadable: the panel says so */ }
-    if (r.skip) return `<section data-cloud-panel="unavailable"><h2>Cloud sessions</h2><p class="none">unavailable — gh or the sessions file could not be read</p></section>`;
-    const rows = r.states.map((s) => `<li data-cloud-ticket="${esc(s.ticket)}" data-state="${esc(s.state)}" data-stall="${s.stall ? 'yes' : 'no'}"><b>${esc(s.ticket)}</b> ${esc(s.state)}${s.pr ? ` · PR #${esc(s.pr)}` : ''}${s.detail ? ` — ${safe(s.detail, 140)}` : ''}</li>`).join('\n');
-    return panel('Cloud sessions', rows, 'no cloud session launched in the last 48 hours');
-})();
-
-// Usage lift: one read-only line from the lift's `show` output -- the
-// same reason source as the doctor's C34 row. BOARD_USAGE_LIFT
-// overrides the script (test seam, mirrors BOARD_LEGID/BOARD_SESSIONS).
-// Reads the usage-lift: prefix. Never renders the account or any
-// field but until/standing; not part of the fingerprint; never fatal.
-const USAGE_LIFT_BIN = process.env.BOARD_USAGE_LIFT || join(HERE, '..', '..', 'lib', 'usage-lift.sh');
-const bankLiftLine = (() => {
-    const row = (kind, text) => `<p class="sub" data-bank-lift="${kind}">weekly budget override: ${text}</p>`;
-    try {
-        let out = '';
-        try {
-            out = execFileSync('bash', [USAGE_LIFT_BIN, 'show'], { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'] });
-        } catch (e) {
-            out = e && e.stdout ? String(e.stdout) : '';
-        }
-        const lines = out.split('\n').map((l) => l.replace(/\r$/, ''));
-        let status = null;
-        for (const l of lines) { const m = /^usage-lift: (VALID|INVALID: (.+))$/.exec(l); if (m) status = m; }
-        if (!status) return row('?', 'unavailable');
-        if (lines.some((l) => /^usage-lift: none$/.test(l)) || status[2] === 'missing') return row('none', 'no lift set');
-        if (status[1] !== 'VALID') return row('invalid', `lift set but INVALID: ${safe(status[2], 40)}`);
-        let tail = '';
-        try {
-            const blocks = [[]];
-            for (const l of lines) {
-                if (/^usage-lift:/.test(l)) blocks.push([]);
-                else blocks[blocks.length - 1].push(l);
-            }
-            const js = blocks.filter((b) => b.join('').trim()).map((b) => JSON.parse(b.join('\n')));
-            // A standing policy's stored until is ignored by the validator: a window lift's binds.
-            const windows = js.filter((j) => j.standing !== true);
-            const untils = (windows.length ? windows : js).map((j) => j.until).filter((u) => typeof u === 'number' && Number.isFinite(u));
-            if (untils.length) {
-                const u = new Date(Math.min(...untils) * 1000);
-                const p2 = (n) => String(n).padStart(2, '0');
-                tail = ` until ${u.getFullYear()}-${p2(u.getMonth() + 1)}-${p2(u.getDate())} ${p2(u.getHours())}:${p2(u.getMinutes())}`;
-            }
-            tail += js.length && js.every((j) => j.standing === true) ? ' · standing' : ' · window';
-        } catch { tail = tail || ' · window'; }
-        return row('valid', `VALID${tail}`);
-    } catch { return row('?', 'unavailable'); }
-})();
-
-// The stats sections below also leave their numbers here for --json, and their full
-// tables for the archive: the live page shows only the top rows.
+// The stats sections below leave their numbers here for the board model.
 const trend = { cost: null, exploration: null, failures: null };
-const archiveTables = [];
 
 // Cost today: one line from the worker cost ledger close-wrapped-worker.sh
 // appends to (WORKER_SESSION_COST_LEDGER, else $HANDOVER_DIR/.ledger/leg-cost.jsonl). An absent
 // or unreadable ledger, or no usable row dated today, renders nothing and never fails
 // the render. Not part of the fingerprint: --changed does not move on a new ledger row.
-const costSection = (() => {
+(() => {
     try {
         const ledger = process.env.WORKER_SESSION_COST_LEDGER
             || (process.env.HANDOVER_DIR ? join(process.env.HANDOVER_DIR, '.ledger', 'leg-cost.jsonl') : '');
-        if (!ledger) return '';
+        if (!ledger) return;
         const d = new Date();
         const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         const byClass = Object.create(null);
@@ -739,13 +514,10 @@ const costSection = (() => {
             n += 1;
             total += r.cost_eq;
         }
-        if (!n) return '';
-        const fmt = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${Math.round(v / 1e3)}k` : String(Math.round(v)));
+        if (!n) return;
         const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
         trend.cost = { unit: 'cost-eq', sessions: n, total, median_by_class: Object.fromEntries(Object.keys(byClass).sort().map((c) => [redact(c), median(byClass[c])])) };
-        const per = Object.keys(byClass).sort().map((c) => `${safe(c, 20)} ${fmt(median(byClass[c]))}`).join(', ');
-        return `<section data-cost-workers="${n}"><h2>Cost today</h2><p class="sub">${n} worker session${n === 1 ? '' : 's'} · ${fmt(total)} cost-eq · median ${per}</p></section>`;
-    } catch { return ''; }
+    } catch { /* no readable ledger: trend.cost stays null */ }
 })();
 
 // Exploration cost: the weighted tokens each session spent before its first
@@ -755,7 +527,7 @@ const costSection = (() => {
 // were cut by an edit or commit: fleet median, worst 5, and a FLAG on any session over
 // WORKER_SESSION_EXPLORATION_FLAG_TOKENS (100000). No such session, or an unreadable dir, renders
 // nothing and never fails the render; not part of the fingerprint.
-const explorationSection = (() => {
+(() => {
     try {
         const dir = process.env.WORKER_SESSION_DIGEST_STATE_DIR || join(process.env.HOME || '', '.himmel', 'state', 'leg-digest');
         const hours = Number.parseInt(process.env.BOARD_EXPLORATION_HOURS || '', 10);
@@ -773,21 +545,16 @@ const explorationSection = (() => {
             const x = r && r.exploration;
             if (!x || (x.cut !== 'edit' && x.cut !== 'commit') || !Number.isFinite(x.tokens) || x.tokens < 0) continue;
             if (!(r.started_ts >= since)) continue;
-            rows.push({ id: name.slice(0, 8), model: typeof r.model === 'string' ? r.model : '?', tokens: x.tokens, reads: x.reads, searches: x.searches });
+            rows.push({ id: name.slice(0, 8), model: typeof r.model === 'string' ? r.model : '?', tokens: x.tokens });
         }
-        if (!rows.length) return '';
+        if (!rows.length) return;
         rows.sort((a, b) => b.tokens - a.tokens);
         const asc = rows.map((r) => r.tokens).reverse(), m = asc.length >> 1;
         const median = asc.length % 2 ? asc[m] : (asc[m - 1] + asc[m]) / 2;
-        const fmt = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${Math.round(v / 1e3)}k` : String(Math.round(v)));
         const over = rows.filter((r) => r.tokens > flagAt).length;
         trend.exploration = { window_h: hours > 0 ? hours : 24, flag_tokens: flagAt, sessions: rows.length, median_tokens: median, over_flag: over,
             worst: rows.slice(0, 10).map((r) => ({ session: redact(r.id), model: redact(r.model), tokens: r.tokens })) };
-        const trOf = (r) => `<tr data-session="${safe(r.id, 8)}"><td>${safe(r.id, 8)}</td><td>${safe(r.model, 40)}</td><td>${fmt(r.tokens)}</td><td>${Number.isFinite(r.reads) ? r.reads : '-'}r ${Number.isFinite(r.searches) ? r.searches : '-'}s</td><td>${r.tokens > flagAt ? 'OVER' : ''}</td></tr>`;
-        const head = '<tr><th>session</th><th>model</th><th>tokens</th><th>reads/searches</th><th>flag</th></tr>';
-        archiveTables.push(`<h2>Exploration cost — every session</h2>\n<table>${head}\n${rows.map(trOf).join('\n')}\n</table>`);
-        return `<section data-exploration="${rows.length}" data-exploration-over="${over}"><h2>Exploration cost</h2><p class="sub">${rows.length} session${rows.length === 1 ? '' : 's'} · median ${fmt(median)} tokens before first edit · ${over} over ${fmt(flagAt)}${rows.length > 5 ? ' · top 5, the rest in the archive' : ''}</p><div class="tscroll"><table>${head}\n${rows.slice(0, 5).map(trOf).join('\n')}</table></div></section>`;
-    } catch { return ''; }
+    } catch { /* no readable digest dir: trend.exploration stays null */ }
 })();
 
 // Failure classes this shift: the worker-failures
@@ -798,9 +565,7 @@ const explorationSection = (() => {
 // rows, by workers then events. A line under the table counts the memory inbox's `- `
 // lines (<bucket>/failure-loop/memory-inbox.md). No lock start or an unreadable
 // ledger reads "worker failures unavailable"; never fatal; not part of the fingerprint.
-const failuresSection = (() => {
-    const title = '<h2>Failure classes — this shift</h2>';
-    const unavailable = `<section data-failures="?">${title}<p class="none">worker failures unavailable</p></section>`;
+(() => {
     const jsonRows = (path, start) => {
         if (!existsSync(path)) return [];
         const rows = [];
@@ -818,7 +583,7 @@ const failuresSection = (() => {
                 { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'] });
         } catch (e) { lock = String(e.stdout || ''); }
         const start = (/"started":"([0-9TZ:-]+)"/.exec(lock) || [])[1];
-        if (!start) return unavailable;
+        if (!start) return;
         const home = process.env.HOME || '';
         const rows = jsonRows(process.env.HIMMEL_WORKER_SESSION_FAILURES_LEDGER || join(home, '.himmel', 'leg-failures.jsonl'), start);
         const routes = jsonRows(process.env.HIMMEL_FAILURE_ROUTES_LOG || join(home, '.himmel', 'state', 'failure-routes.log.jsonl'), start);
@@ -842,42 +607,14 @@ const failuresSection = (() => {
         let inbox = 0;
         const inboxPath = join(bucket, 'failure-loop', 'memory-inbox.md');
         if (existsSync(inboxPath)) inbox = readFileSync(inboxPath, 'utf8').split('\n').filter((l) => l.startsWith('- ')).length;
-        const inboxLine = `<p class="sub">memory inbox: ${inbox} pending</p>`;
         trend.failures = { since: start, memory_inbox: inbox, classes: [] };
-        if (!sorted.length) return `<section data-failures="0">${title}<p class="none">no worker failures this shift</p>${inboxLine}</section>`;
+        if (!sorted.length) return;
         const toolHealth = readToolHealth(process.env, new URLSearchParams({ since: start }));
         const rates = toolHealth.class_rates || {}, counts = toolHealth.class_counts || {};
         const rateOf = (cls, c) => (typeof rates[cls] === 'number' && counts[cls] === c.events ? rates[cls] : null);
         trend.failures.classes = sorted.map(([cls, c]) => ({ class: redact(cls), sessions: c.workers.size, events: c.events, rate: rateOf(cls, c),
             recovered: c.known ? c.rec / c.known : null, route: redact(route(cls)) }));
-        const trOf = ([cls, c]) => `<tr data-class="${safe(cls, 80)}"><td>${safe(cls, 80)}</td><td>${c.workers.size}</td><td>${c.events}</td><td>${rateOf(cls, c) === null ? '—' : `${(rateOf(cls, c) * 100).toFixed(1)} %`}</td><td>${c.known ? `${Math.round((c.rec / c.known) * 100)} %` : '—'}</td><td>${safe(route(cls), 60)}</td></tr>`;
-        const head = '<tr><th>class</th><th>worker sessions</th><th>events</th><th>rate</th><th>recovered</th><th>route</th></tr>';
-        archiveTables.push(`<h2>Failure classes — this shift, every class</h2>\n<table>${head}\n${sorted.map(trOf).join('\n')}\n</table>`);
-        const more = sorted.length > 5 ? `<p class="sub">top 5 of ${sorted.length} classes; the rest in the archive</p>` : '';
-        return `<section class="wide" data-failures="${sorted.length}">${title}<div class="tscroll"><table>${head}\n${sorted.slice(0, 5).map(trOf).join('\n')}\n</table></div>${more}${inboxLine}</section>`;
-    } catch { return unavailable; }
-})();
-
-// Suite flakes: this checkout's suite-flake ledger rows over the last
-// BOARD_FLAKE_DAYS (default 7) days, one row per suite, most-flaked first. The rows
-// come from the checkout's own scripts/observability/suite-flake-summary.sh (repo id
-// filtered, bounded tail); a checkout without it renders no panel. An unreadable
-// ledger reads "suite flakes unavailable"; never fatal; not part of the fingerprint.
-const flakesSection = (() => {
-    const reader = join(repo, 'scripts', 'observability', 'suite-flake-summary.sh');
-    if (!existsSync(reader)) return '';
-    const d = Number.parseInt(process.env.BOARD_FLAKE_DAYS || '', 10);
-    const days = Number.isInteger(d) && d > 0 && d <= 3650 ? d : 7;
-    const title = `<h2>Suite flakes — last ${days} days</h2>`;
-    try {
-        const out = execFileSync('bash', [reader, '--days', String(days), '--format', 'counts'],
-            { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-        if (out === '?') return `<section data-flakes="?">${title}<p class="none">suite flakes unavailable</p></section>`;
-        const rows = out.split('\n').map((l) => /^(\d+)\t(.+)$/.exec(l)).filter(Boolean).slice(0, 10);
-        if (!rows.length) return `<section data-flakes="0">${title}<p class="none">no suite flakes in the last ${days} days</p></section>`;
-        const tr = rows.map((m) => `<tr data-suite="${safe(m[2], 80)}"><td>${safe(m[2], 80)}</td><td>${m[1]}</td></tr>`).join('\n');
-        return `<section data-flakes="${rows.length}">${title}<table><tr><th>suite</th><th>flakes</th></tr>\n${tr}\n</table></section>`;
-    } catch { return `<section data-flakes="?">${title}<p class="none">suite flakes unavailable</p></section>`; }
+    } catch { /* unreadable ledger: trend.failures stays null */ }
 })();
 
 // Red main: merges on this checkout's main over the last 30 days whose body names a
@@ -895,13 +632,6 @@ const redMain = (() => {
         return { days: RED_MAIN_DAYS, merges: m ? Number(m[1]) : null };
     } catch { return { days: RED_MAIN_DAYS, merges: null }; }
 })();
-const redMainSection = (() => {
-    if (!redMain) return '';
-    const title = `<h2>Red main — last ${redMain.days} days</h2>`;
-    if (redMain.merges === null) return `<section data-red-main="?">${title}<p class="none">red-main count unavailable</p></section>`;
-    return `<section data-red-main="${redMain.merges}">${title}<p>${redMain.merges} merge${redMain.merges === 1 ? '' : 's'} named a red main</p></section>`;
-})();
-
 // CR loop, last 7 days: rounds per merged PR (distinct ledger `score` heads per merged
 // branch), preflight adoption and hits per PR (`preflight` rows' `hits[]`; n/a until the pre-round pass writes them),
 // residuals per merged PR as the CR_BEFORE baseline counted them (distinct ledger `deferred_to` keys on merged
@@ -922,7 +652,7 @@ const boardMirrorDir = () => {
     if (!out) throw new Error('jira_mirror_dir resolved nothing');
     return out;
 };
-const crLoopSection = (() => {
+(() => {
     const out = { window_days: 7, soft_cap: CR_SOFT_CAP, rounds: { prs: 0, mean: null, p90: null }, preflight: { hits: null, per_pr: null, prs: null, merged: null },
         residual: { inflow: null, outflow: null, net: null, per_merged_pr: null, labelled_share: null, outflow_note: 'outflow needs a resolved date in the mirror' },
         versions: [], restructure_open: null, before: CR_BEFORE,
@@ -1028,157 +758,45 @@ const crLoopSection = (() => {
         out.versions = [...slots].filter(([v]) => !released.has(v)).sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }))
             .map(([version, n]) => ({ version: redact(version), slots: n, over: n > CR_SOFT_CAP }));
     } catch { /* no readable mirror: residual fields stay n/a */ }
-    const na = (v, f) => (v === null ? 'n/a' : f(v));
-    const cadenceTxt = (days, stale) => (days === null ? 'never' : days + 'd') + (stale ? ' (stale)' : '');
-    const r = out.residual;
-    const dark = out.rounds.mean === null && out.preflight.per_pr === null && r.inflow === null;
-    const line = dark ? 'n/a — no readable CR ledger or Jira mirror' : `rounds/PR ${na(out.rounds.mean, (v) => v.toFixed(1))} (p90 ${na(out.rounds.p90, String)}) · preflight ${na(out.preflight.prs, String)}/${na(out.preflight.merged, String)} PRs · ${na(out.preflight.per_pr, (v) => v.toFixed(1))} hits/PR · residuals/PR ${na(r.per_merged_pr, (v) => v.toFixed(2))} (labelled ${na(r.labelled_share, (v) => Math.round(v * 100))} %) · residuals in ${na(r.inflow, String)} · out ${na(r.outflow, String)}${r.outflow === null ? ' (needs a resolved date)' : ''} · net ${na(r.net, (v) => (v > 0 ? `+${v}` : String(v)))} · restructure open ${na(out.restructure_open, String)} · cadence ${cadenceTxt(out.cadence.proposals_days, out.cadence.proposals_stale)} · restructure seen ${cadenceTxt(out.cadence.restructure_days, out.cadence.restructure_stale)} · before ${CR_BEFORE.rounds_mean}/PR, ${CR_BEFORE.residual_inflow_per_week}/wk in`;
-    const rows = out.versions.map((v) => `<li data-cr-version="${esc(v.version)}" data-over="${v.over ? 1 : 0}">${esc(v.version)} ${v.slots}/${CR_SOFT_CAP} slots${v.over ? ' — past the soft cap' : ''}</li>`).join('\n');
-    return `<section class="wide" data-cr-loop="1"><h2>CR loop (7d)</h2><p class="sub">${esc(line)}</p>${rows ? `<ul class="crv">${rows}</ul>` : ''}</section>`;
 })();
-// Versions past the soft cap, folded into --changed (and the page's meta) so a cap over-run
-// wakes a chief that waits on the board, as a CI or fleet move does; not part of board-fp.
+// Versions past the soft cap, folded into --changed so a cap over-run moves the board as a CI
+// or fleet move does; not part of board-fp.
 const capSig = (trend.cr_loop.versions || []).filter((v) => v.over).map((v) => `${v.version}=${v.slots}`).join(',');
 
 // ICE-parked follow-ups: HIMMEL keys cited as follow-ups in the last 14 days of comments
 // that now live in the icebox, from ice-followups.sh over the Jira mirror (BOARD_MIRROR is
-// the seam; local files only, no network). The panel shows only when a key is parked, to
-// keep the live page small (--json still carries count null for an unreadable mirror and 0
-// for none); never fatal; not part of the fingerprint.
-const iceFollowupsSection = (() => {
-    const title = '<h2>ICE-parked follow-ups (14d)</h2>';
-    const na = '';
-    trend.ice_followups = { count: null, keys: [] };
+// the seam; local files only, no network). count is null for an unreadable mirror and 0 for
+// none; never fatal; not part of the fingerprint.
+trend.ice_followups = { count: null, keys: [] };
+(() => {
     try {
         const dir = boardMirrorDir();
         const lines = execFileSync('bash', [join(HERE, 'ice-followups.sh'), dir],
             { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean);
         const m = /^ice-followups=(\d+)$/.exec(lines[0] || '');
-        if (!m) return na;
-        const keys = lines.slice(1).filter((k) => /^HIMMEL-\d+$/.test(k));
-        trend.ice_followups = { count: Number(m[1]), keys };
-        if (!keys.length) return na;
-        return `<section data-ice-followups="${keys.length}">${title}<p class="sub">ice-followups=${keys.length}: cited as follow-ups, now parked in ICE</p><ul>${keys.map((k) => `<li data-ice-key="${esc(k)}">${esc(k)}</li>`).join('')}</ul></section>`;
-    } catch { return na; }
+        if (!m) return;
+        trend.ice_followups = { count: Number(m[1]), keys: lines.slice(1).filter((k) => /^HIMMEL-\d+$/.test(k)) };
+    } catch { /* unreadable mirror: count stays null */ }
 })();
 
 // Classes overdue for escalation: the PROPOSE lines of `known-findings.sh --ladder`, read
 // as printed -- the ladder is never recomputed here. A `retire` proposal is not an escalation
-// and is left out. BOARD_KNOWN_FINDINGS overrides the
-// script (test seam). The panel shows only when a class is proposed; an unreadable ladder
-// renders nothing; never fatal; not part of the fingerprint.
+// and is left out. BOARD_KNOWN_FINDINGS overrides the script (test seam). An unreadable
+// ladder leaves the list empty; never fatal; not part of the fingerprint.
 const KNOWN_FINDINGS_BIN = process.env.BOARD_KNOWN_FINDINGS || join(HERE, '..', '..', 'cr', 'known-findings.sh');
-const overdueClassesSection = (() => {
-    trend.overdue_classes = [];
+trend.overdue_classes = [];
+(() => {
     try {
         const out = execFileSync('bash', [KNOWN_FINDINGS_BIN, '--ladder'], { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'ignore'] });
         for (const l of out.split('\n')) {
             const m = /^\s*PROPOSE \[([^\]]+)\] (.*?)\s*$/.exec(l.replace(/\r$/, ''));
             if (m && !/^retire\b/.test(m[2])) trend.overdue_classes.push({ id: m[1], proposal: m[2] });
         }
-        if (!trend.overdue_classes.length) return '';
-        const rows = trend.overdue_classes.map((c) => `<li data-overdue-class="${esc(c.id)}"><b>${safe(c.id, 80)}</b> ${safe(c.proposal, 240)}</li>`).join('');
-        return `<section data-overdue-classes="${trend.overdue_classes.length}"><h2>Classes overdue for escalation</h2><p class="sub">PROPOSE lines of known-findings.sh --ladder; the refresh prints the same</p><ul>${rows}</ul></section>`;
-    } catch { trend.overdue_classes = []; return ''; }
+    } catch { trend.overdue_classes = []; }
 })();
 
-const archiveHtml = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><title>Supervisor Session Board — archive</title><style>:root { color-scheme:dark; }</style></head>
-<body>
-<h1>Supervisor Session Board — archive</h1>
-<p>${safe(consoleName)} · rendered ${stamp} · local only, never published · one item per line: grep it</p>
-<h2>Done workers</h2>
-<ul>
-${doneLegs.map((l) => `<li data-archive-worker="${esc(l.label)}">${esc(l.label)} ${esc(l.ticket || '-')} ${esc(l.phase)}${l.prNum ? ` PR #${l.prNum}` : ''} — ${safe(l.last || 'no handover bullet', 400)}</li>`).join('\n')}
-</ul>
-<h2>Merged PRs</h2>
-<ul>
-${(mergedPrs || []).map((p) => `<li data-archive-pr="${p.number}">PR #${p.number} merged — ${safe(p.title, 200)}${p.mergedAt ? ` · ${safe(String(p.mergedAt).slice(0, 10))}` : ''}</li>`).join('\n')}
-</ul>
-${archiveTables.join('\n')}
-</body></html>
-`;
-
-const html = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Supervisor Session Board</title>
-<style>
-:root { --bg:#0f1318; --surface:#181d24; --text:#e6e9ed; --muted:#96a1ad; --line:#2b333d; --accent:#7aa2ff; --ok:#3fb950; --warn:#d29922; --bad:#ff7b72; color-scheme:dark; }
-:root[data-theme="light"] { --bg:#f6f7f9; --surface:#fff; --text:#1c2128; --muted:#5b6672; --line:#d9dee4; --accent:#2457c5; --ok:#1a7f37; --warn:#9a6700; --bad:#cf222e; color-scheme:light; }
-* { box-sizing: border-box; }
-body { margin:0; padding:16px; background:var(--bg); color:var(--text); font:15px/1.45 system-ui, sans-serif; overflow-wrap:anywhere; }
-main { max-width:1100px; margin:0 auto; }
-h1 { font-size:1.35rem; margin:0 0 2px; } h2 { font-size:.8rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 8px; }
-.sub { color:var(--muted); font-size:.85rem; margin:0 0 14px; }
-.banner { background:var(--surface); border:1px solid var(--bad); color:var(--bad); border-radius:8px; padding:8px 12px; margin:0 0 12px; }
-.grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap:12px; }
-section { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:12px; min-width:0; }
-ul { list-style:none; margin:0; padding:0; } li { padding:6px 0; border-top:1px solid var(--line); } li:first-child { border-top:0; }
-.none { color:var(--muted); margin:0; }
-.ladder li { display:flex; justify-content:space-between; gap:8px; padding:3px 0; } .ladder li[data-count="0"] { opacity:.45; }
-.fleet { font-size:1.6rem; font-weight:650; } .fleet small { font-size:.85rem; color:var(--muted); font-weight:400; }
-.idle { color:var(--warn); font-weight:600; }
-.tk, .pr, li[data-label] p { color:var(--muted); font-size:.85rem; } li[data-label] p { margin:2px 0 0; } .ph { color:var(--accent); font-weight:600; }
-li[data-phase="BLOCKED"] .ph, li[data-phase="WRAPPED, window still open"] .ph, li[data-ci="failing"] .pr { color:var(--bad); } li[data-phase="WRAPPED"] .ph, li[data-phase="MERGED"] .ph, li[data-ci="green"] .pr { color:var(--ok); } li[data-ci="pending"] .pr { color:var(--warn); }
-.bar { height:6px; background:var(--line); border-radius:3px; margin-top:4px; } .bar i { display:block; height:100%; background:var(--accent); border-radius:3px; }
-.wide { grid-column:1 / -1; }
-table { width:100%; border-collapse:collapse; font-size:.85rem; } th, td { text-align:left; padding:4px 6px; border-top:1px solid var(--line); } th { color:var(--muted); font-weight:500; }
-.tscroll { overflow-x:auto; } .tscroll table { width:max-content; min-width:100%; }
-li[data-over="1"] { color:var(--warn); font-weight:600; }
-[data-failures] td:first-child { word-break:normal; overflow-wrap:normal; }
-[data-failures] th:nth-child(n+2):nth-child(-n+5), [data-failures] td:nth-child(n+2):nth-child(-n+5) { text-align:right; white-space:nowrap; }
-</style>
-</head>
-<body>
-<main>
-<h1>Supervisor Session Board</h1>
-<p class="sub">${safe(consoleName)} · rendered ${stamp}${lastGo ? ` · last GO ${safe(lastGo)}` : ''}${queueLine ? ` · queue ${safe(queueLine)}` : ''}</p>
-<p class="sub" data-archive="${doneLegs.length}">${doneLegs.length} done worker${doneLegs.length === 1 ? '' : 's'} and the merged PRs are in ${safe(basename(archivePath))} (local, not published)</p>
-${fp ? '' : '<p class="banner">tick unavailable — this board has no state fingerprint and will read STALE until it is re-rendered.</p>'}
-${labelFailure ? `<p class="banner" data-banner="labels-unavailable">worker labels unavailable — ${safe(labelFailure)}; the workers below may be missing or incomplete, not an empty fleet.</p>` : ''}
-<div class="grid">
-<section>
-<h2>Fleet</h2>
-${fleetOk ? `<div class="fleet" data-fleet="${fleetLive}/${fleetCap}">${fleetLive}<small>/${fleetCap} workers live</small></div>${idle ? `<div class="idle" data-idle="${idle}">${idle} idle slot${idle === 1 ? '' : 's'} — underfilled</div>` : ''}` : '<p class="none">fleet unavailable</p>'}
-${pool ? `<p class="sub" data-pool="${poolSig}">Current version: ${pool.open} open · ${pool.in_flight} in flight · ${pool.dispositioned} dispositioned · ${pool.undispositioned} undispositioned</p>` : '<p class="none">version pool unavailable</p>'}
-<p class="sub">subscription usage budget ${safe(usage || '?')} · gql ${safe(field.gql || '?')}</p>
-${bankLiftLine}
-</section>
-<section>
-<h2>Phase ladder</h2>
-<ul class="ladder">
-${ladder}
-</ul>
-</section>
-${costSection}
-${explorationSection}
-${failuresSection}
-${flakesSection}
-${redMainSection}
-${crLoopSection}
-${iceFollowupsSection}
-${overdueClassesSection}
-${panel('Needs the supervisor session', [needRows, orphanRows].filter(Boolean).join('\n'),'nothing waiting on the supervisor session')}
-${panel('Open operator decisions', decisions.map((d) => `<li>${safe(d)}</li>`).join('\n'), 'none recorded (Live state decisions:)')}
-${epics.length ? panel('Epics — merged / total', epicRows, '') : ''}${releases.map((r) => `\n${releasePanel(r)}`).join('')}${rmState ? `\n${rmPanel(rmState)}` : ''}${repairPanel ? `\n${repairPanel}` : ''}
-<section class="wide">
-<h2>Worker sessions</h2>
-${liveLegs.length ? `<ul>${liveLegs.map(legCard).join('\n')}</ul>` : `<p class="none">${labelFailure ? 'worker-session labels unavailable' : 'no live worker sessions'}</p>`}
-</section>
-${cloudPanel}
-${panel('Open PRs', prRows, openPrs ? 'none open' : 'gh unavailable')}
-${panel('Supervisor session log — newest last', logRows, 'no Results yet')}
-</div>
-</main>
-</body>
-</html>
-`;
-
-// ---------------------------------------------------------------- --json model
-// himmel.board/1: the reads above as data, for the always-on UI to render. Fields are
+// ---------------------------------------------------------------- board model
+// himmel.board/1: the reads above as data, for the Fleet page to render. Fields are
 // only ever added within /1; a rename or removal bumps the schema. Times are ISO with
 // the local offset, or null. Every bullet passes redact(): no nonce, no lock token.
 const p2 = (n) => String(n).padStart(2, '0');
@@ -1219,9 +837,8 @@ const githubOf = (dir) => {
         return { base: `https://github.com/${m[1]}/${m[2]}`, top };
     } catch { return null; }
 };
-// The model's extra reads (git remotes, transcripts) run only for --json.
-const bucketGh = opt.json ? githubOf(bucket) : null;
-const prGh = opt.json ? githubOf(prRepo) : null;
+const bucketGh = githubOf(bucket);
+const prGh = githubOf(prRepo);
 const briefUrl = (file) => (bucketGh && file && file.startsWith(`${bucketGh.top}/`) ? `${bucketGh.base}/blob/main/${file.slice(bucketGh.top.length + 1)}` : null);
 const PR_OPEN = /^- (?:\d{1,2}:\d{2}\s+)?LIVE\s*[-–—:]?\s*PR\s*#?\d{2,}\s+open\b/;
 const STAGES = ['dispatch', 'live', 'pr', 'ready', 'go', 'merged'];
@@ -1289,7 +906,7 @@ const milestones = releases.map((r) => (r.unavailable ? { version: r.version, un
 // Only files touched in the last 48 h are opened. A message is counted once by id, in
 // Opus-eq: input + cache_read x0.1 + cache_write x2 + output x5. Unreadable reads empty.
 const txByTitle = new Map();
-if (opt.json) try {
+try {
     const TX_DIR = process.env.BOARD_TRANSCRIPTS || join(process.env.HOME || '', '.claude', 'projects', primaryRoot().replace(/[^A-Za-z0-9]/g, '-'));
     const cutoff = Date.now() - 48 * 3600e3;
     for (const f of readdirSync(TX_DIR)) {
@@ -1435,19 +1052,10 @@ if (changedFlag && existsSync(jsonPath)) {
     try { prevFresh = JSON.parse(readFileSync(jsonPath, 'utf8')).freshness || null; } catch { prevFresh = null; } // swallow-ok: an unreadable previous board is a change
 }
 const moved = !prevFresh || Object.entries(boardModel.freshness).some(([k, v]) => (v ?? '') !== (prevFresh[k] ?? ''));
-if (writePage) {
-    const tmp = `${outPath}.tmp${process.pid}`;
-    writeFileSync(tmp, html);
-    renameSync(tmp, outPath);
-    const archiveTmp = `${archivePath}.tmp${process.pid}`;
-    writeFileSync(archiveTmp, archiveHtml);
-    renameSync(archiveTmp, archivePath);
-}
-// The AG-UI board and the Shift page read <chief doc>.board.json beside the doc, so every render refreshes it.
+// The Fleet page reads <chief doc>.board.json beside the doc; this write is the only output.
 {
     const jsonTmp = `${jsonPath}.tmp${process.pid}`;
     writeFileSync(jsonTmp, `${JSON.stringify(boardModel, null, 1)}\n`);
     renameSync(jsonTmp, jsonPath);
 }
-const shown = writePage ? outPath : jsonPath;
-console.log(changedFlag ? `${moved ? 'CHANGED' : 'UNCHANGED'} ${shown}` : shown);
+console.log(changedFlag ? `${moved ? 'CHANGED' : 'UNCHANGED'} ${jsonPath}` : jsonPath);

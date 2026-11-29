@@ -92,9 +92,9 @@ if [ "${1:-}" = --one ]; then
         ;;
     board-chief)
         j="$(mktemp "${DRA_TMP:-/tmp}/b.XXXXXX")" || exit 1
-        BOARD_TICK="$stub" node "$CK/board.mjs" --doc "$doc" --workers "" --out "$j.html" --json "$j.json" --repo "$READERS" >/dev/null 2>&1
+        BOARD_TICK="$stub" node "$CK/board.mjs" --doc "$doc" --workers "" --json "$j.json" --repo "$READERS" >/dev/null 2>&1
         printf 'board-workers\t%s\t%s\n' "$base" "$(jq -r '[.legs[].leg] | unique | join(",")' "$j.json" 2>/dev/null || echo '?')"
-        rm -f "$j" "$j.html" "$j.json"
+        rm -f "$j" "$j.json"
         ;;
     fleet-chief)
         printf 'fleet-workers\t%s\t%s\n' "$base" "$(node "$CK/fleet.mjs" --doc "$doc" --json 2>/dev/null | jq -r '[(.workers // .legs)[].label] | unique | join(",")' 2>/dev/null || echo '?')"
@@ -208,19 +208,13 @@ tickout="$(bash "$CK/tick.sh" --doc "${CONS[0]}" --token tok --workers "${WORKER
 printf '%s\n' "$tickout" | sed -n 's/^tails=//p' | head -1 | tr ',' '\n' > "$W/tails.txt"
 
 # board over ALL worker docs at once (PR extraction), stubbed tick
-BOARD_TICK="$W/bin/tickstub" node "$CK/board.mjs" --doc "${CONS[0]}" --workers "${WORKERS[*]}" --out "$W/out/all.html" --json "$W/out/all.json" --repo "$READERS" >/dev/null 2>&1
+BOARD_TICK="$W/bin/tickstub" node "$CK/board.mjs" --doc "${CONS[0]}" --workers "${WORKERS[*]}" --json "$W/out/all.json" --repo "$READERS" >/dev/null 2>&1
 wait "$bg"
 
 # ---- compare with the reference parser --------------------------------------
 cmp_out="$(python3 -I - "$EXPECT" "$W/readers.tsv" "$W/tails.txt" "$W/out/all.json" "$ABSENT" <<'PY'
-import csv, html, json, re, sys
+import csv, json, re, sys
 expect, readers, tails, board = sys.argv[1:5]
-try:
-    archive = open(board[:-5] + '-archive.html').read()
-    archived = {html.unescape(label): html.unescape(re.sub(r'<[^>]+>', '', text))
-                for label, text in re.findall(r'<li data-archive-worker="([^"]+)">(.*?)</li>', archive)}
-except OSError:
-    archived = {}
 absent = sys.argv[5].split()
 read = {}
 for ln in open(readers):
@@ -278,14 +272,8 @@ for row in csv.reader(open(expect), delimiter="\t"):
         elif board_pr is None:
             disagree(doc, "board-pr", "<no json>", pr)
         elif label not in board_pr and tail in ("WRAPPED", "MERGED"):
-            # A finished worker must be present in the archive, with its PR intact.
-            if label not in archived:
-                disagree(doc, "board-archive", "<worker absent>", label)
-            else:
-                match = re.search(r'\bPR #(\d+)\b', archived[label])
-                got = match.group(1) if match else "-"
-                if got != pr:
-                    disagree(doc, "board-archive-pr", got, pr)
+            # A finished worker is not live: the board json carries no row for it, and no archive page exists.
+            pass
         elif label not in board_pr:
             disagree(doc, "board-pr", "<worker absent>", pr)
         else:

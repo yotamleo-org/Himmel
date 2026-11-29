@@ -132,7 +132,7 @@ rm -f "$STUB/stall" "$STUB/stalled"
 # buffer delays a worker who needs a ruling. Keep setup isolated from pool rows.
 housekeeping_cases() (
     local digest_rc
-    export HOUSEKEEPING_DIGEST_SECS=2 WAIT_SWEEP_SEC=1 CHIEF_WAIT_BOARD_STALE_MIN=0
+    export HOUSEKEEPING_DIGEST_SECS=2 WAIT_SWEEP_SEC=1
     cat > "$STUB/digest-tick.sh" <<'EOF'
 #!/usr/bin/env bash
 [ ! -f "$STUB/stall" ] || { read -r stall < "$STUB/stall"; sleep "$stall"; : > "$STUB/stalled"; }
@@ -152,23 +152,25 @@ EOF
 : > "$STUB/swept"
 printf 'status-sweep moved=1 wake=1\n'
 EOF
-    sed 's/capacity=UNDERFILLED:7/capacity=ok/;s/board=ok/board=STALE:2h/;s/tails=N1:LIVE/tails=N1:ACK/' "$STUB/tick.line" > "$STUB/digest.line"
+    sed 's/capacity=UNDERFILLED:7/capacity=ok/;s/tails=N1:LIVE/tails=N1:ACK/' "$STUB/tick.line" > "$STUB/digest.line"
     export CHIEF_WAIT_TICK="$STUB/digest-tick.sh" WAIT_SWEEP_CMD="$STUB/digest-sweep.sh"
     printf '# chief\n\n## Results\n' > "$WORK/digest-chief.md"
     I="$(new_inbox digest)"
     timeout 9 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/digest.out" 2> "$WORK/digest.err"; digest_rc=$?
-    check '(8197) three housekeeping events inside one window give one wake' '0:1:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/digest.out"):$(grep -c '^WAKE housekeeping .*board-stale.*status-sweep.*tick' "$WORK/digest.out")"
-    check '(8197) the digest includes all three event payloads' '1:1:1' "$(grep -c '^board-stale board=STALE:2h' "$WORK/digest.out"):$(grep -c '^status-sweep status-sweep moved=1 wake=1' "$WORK/digest.out"):$(grep -c '^tick changed=tails ' "$WORK/digest.out")"
+    check '(8197) two housekeeping events inside one window give one wake' '0:1:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/digest.out"):$(grep -c '^WAKE housekeeping .*status-sweep.*tick' "$WORK/digest.out")"
+    check '(8197) the digest includes both event payloads and no board-stale row' '1:1:0' "$(grep -c '^status-sweep status-sweep moved=1 wake=1' "$WORK/digest.out"):$(grep -c '^tick changed=tails ' "$WORK/digest.out"):$(grep -c 'board-stale' "$WORK/digest.out")"
 
     export HOUSEKEEPING_DIGEST_SECS=30 WAIT_SWEEP_CMD="$STUB/off.sh"
     : > "$STUB/urgent"; rm -f "$STUB/samples"
     I="$(new_inbox urgent)"
+    printf '%s\n' 'status-sweep status-sweep moved=1 wake=1' > "$I.wait.housekeeping"
+    date +%s > "$I.wait.housekeeping.since"
     timeout 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/urgent.out" 2> "$WORK/urgent.err"; digest_rc=$?
     check '(8197) a BLOCKED event wakes on its first changed sample, not after the housekeeping window' '0:1' "$digest_rc:$(grep -c '^WAKE tick .*tails' "$WORK/urgent.out")"
     check '(8197) an urgent exit retains the queued housekeeping' yes "$([ -s "$I.wait.housekeeping" ] && echo yes)"
     printf '%s\n' "$(( $(date +%s) - 31 ))" > "$I.wait.housekeeping.since"
     timeout 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/resume.out" 2> "$WORK/resume.err"; digest_rc=$?
-    check '(8197) a re-arm emits the due retained digest even when the tick fails' '0:1:1' "$digest_rc:$(grep -c '^WAKE housekeeping' "$WORK/resume.out"):$(grep -c '^board-stale board=STALE:2h' "$WORK/resume.out")"
+    check '(8197) a re-arm emits the due retained digest even when the tick fails' '0:1:1' "$digest_rc:$(grep -c '^WAKE housekeeping' "$WORK/resume.out"):$(grep -c '^status-sweep status-sweep moved=1 wake=1' "$WORK/resume.out")"
 
     unset HOUSEKEEPING_DIGEST_SECS
     rm -f "$STUB/urgent" "$STUB/samples"
@@ -183,18 +185,17 @@ EOF
     rm -f "$STUB/urgent" "$STUB/samples"
     I="$(new_inbox unbatched)"
     timeout 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/unbatched.out" 2> "$WORK/unbatched.err"; digest_rc=$?
-    check '(8197) zero disables batching and preserves the original wake line' '0:WAKE board-stale board=STALE:2h' "$digest_rc:$(head -n1 "$WORK/unbatched.out")"
+    check '(8197) zero disables batching and preserves the original wake line' '0:WAKE tick changed=tails usage=PROCEED' "$digest_rc:$(head -n1 "$WORK/unbatched.out")"
 
     local digest_case digest_kind
     export HOUSEKEEPING_DIGEST_SECS=30
-    for digest_case in tick board-stale status-sweep deadline; do
+    for digest_case in tick status-sweep deadline; do
         rm -f "$STUB/samples" "$STUB/swept"
         export WAIT_SWEEP_CMD="$STUB/off.sh"
         sed 's/capacity=UNDERFILLED:7/capacity=ok/;s/tails=N1:LIVE/tails=N1:ACK/' "$STUB/tick.line" > "$STUB/digest.line"
         I="$(new_inbox "write-$digest_case")"
         digest_kind="$digest_case"
         case "$digest_case" in
-            board-stale) sed 's/board=ok/board=STALE:2h/' "$STUB/digest.line" > "$STUB/digest.new"; mv "$STUB/digest.new" "$STUB/digest.line" ;;
             status-sweep) export WAIT_SWEEP_CMD="$STUB/digest-sweep.sh" ;;
             deadline) digest_kind=tick ;;
         esac

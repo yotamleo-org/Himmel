@@ -218,11 +218,8 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     wake, and a run leaving the set does not), `owed=` (the `ACTION owed-stale=<n>:<ids>` count of keyless
     ticket rows of the owed ledger past 4 h and keyed steps past their due date until the step-due wake is delivered: the wake is `WAKE tick changed=owed` when that count rises;
     the age, an open row that is not stale and a row closed with a key never wake, and `owed=?` keeps
-    the saved count; see `owed.md`), `board=` (its class — the STALE age alone does not wake, and a
-    move TO `ok` never wakes on its own either, since that's just the chief's
-    own render; the key still saves, so a later move to STALE/MISSING wakes
-    again) and the
-    `usage-preflight.sh` verdict word. Heartbeat, procs, fill, fleet, gql and
+    the saved count; see `owed.md`), and the
+    `usage-preflight.sh` verdict word. `board=` is in no key: it never wakes a chief. Heartbeat, procs, fill, fleet, gql and
     orphans never wake (`capacity=` wakes only through `WAKE underfilled`). An idle chief therefore takes **zero** turns.
 
     **`WAKE doctor <new ids>`**: the tick runs `himmel-doctor.sh`
@@ -375,11 +372,10 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     `HIMMEL-nextleg-<date><gen>-`) that carried it; another lineage never resets it, and stems unseen for
     14 days are pruned. `age_days` is the time since its first-seen stamp. `tick.sh --pool-holds --seed-age
     <list of docs in order>` seeds the file from old docs, stamped with each doc's filename date. Blocked on
-    you (the board and the tracker) shows every unhandled line with its age, every line held on authority
+    you (the Chief board page and the tracker) shows every unhandled line with its age, every line held on authority
     with the operator's words, and a `pr:` or `done:` hold once `age_days` reaches 7.
 
-    **Housekeeping digest.** Board class changes and `board-stale`,
-    `status-sweep`, and informational `tails=`/`acts=` changes to LIVE, ACK,
+    **Housekeeping digest.** `status-sweep`, and informational `tails=`/`acts=` changes to LIVE, ACK,
     WRAPPED or MERGED wait in `<inbox>.wait.housekeeping`. The first buffered
     event starts a `HOUSEKEEPING_DIGEST_SECS` window (default **900 seconds**).
     When it ends, one `WAKE housekeeping kinds=<sorted kinds>` block carries

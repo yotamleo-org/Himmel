@@ -422,13 +422,16 @@ an accepted relay). UNCONFIRMED wins the field when both occur.
 unknown = the doc name carries no console letter or has no `legs:` line.
 
 board=<ok|STALE:<age>|MISSING|skip> is the freshness of the
-console's progress board, <console doc stem>.board.json next to the console doc (rendered
-by board.mjs -- the ACTION ZERO board step + the standing rule: on every dispatch, GO,
-MERGED and WRAPPED, re-render it). ok = the board file's freshness.board_fp
+console's progress board, <console doc stem>.board.json next to the console doc, the
+file the config UI Fleet page serves. board.mjs writes it; no chief turn does: a tick run
+with TICK_BOARD_RENDER=1 (the waiter's sample tick sets it) starts board.mjs in the
+background when the board reads MISSING or STALE, at most once per 120 s, one at a time.
+ok = the board file's freshness.board_fp
 equals the one recomputed here from what a board shows (leg locks,
 leg tails, open PRs, the queue:, last GO:, epics: and decisions: lines) -- NOT the doc's mtime,
 which every Results bullet bumps. STALE:<age> = the board shows an older state
-(age = the file's mtime); MISSING = no board was ever rendered; skip = no --doc.
+(age = the file's mtime); MISSING = no board was ever written; skip = no --doc. The
+field never wakes a chief.
 --emit-fp prints a second line, board-fp=<16 hex>, the fingerprint board.mjs
 writes into the board file -- one derivation, so the generator and this field cannot disagree.
 
@@ -3258,6 +3261,16 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
             if [ "$board_age" -ge 172800 ]; then board_summary="STALE:$((board_age / 86400))d"
             elif [ "$board_age" -ge 3600 ]; then board_summary="STALE:$((board_age / 3600))h"
             else board_summary="STALE:$((board_age / 60))m"; fi
+        fi
+    fi
+    if [ "${TICK_BOARD_RENDER:-0}" = 1 ] && [ "$board_summary" != ok ] && [ "$emit_fp" = 0 ] && [ "$tick_fast" != 1 ] \
+        && command -v node >/dev/null 2>&1 && [ -f "$HERE/board.mjs" ]; then
+        board_lock="${console_doc%.md}.board.lock"
+        board_ran="$(stat -c %Y "$board_lock" 2>/dev/null)" || board_ran=0  # gnu-ok: chief kit is Linux-only; swallow-ok: never rendered reads old
+        case "$board_ran" in '' | *[!0-9]*) board_ran=0 ;; esac
+        if [ $(( $(date +%s) - board_ran )) -ge 120 ] && touch "$board_lock" 2>/dev/null; then
+            # shellcheck disable=SC2016  # $1..$5 expand in the inner shell, not here
+            tick_detach bash -c 'setsid nohup flock -n -E 75 "$1" node "$2" --doc "$3" --repo "$4" ${5:+--workers "$5"} >/dev/null 2>&1' _ "$board_lock" "$HERE/board.mjs" "$console_doc" "$REPO" "$WORKERS" >/dev/null  # prim-ok: Linux-only nonblocking lock; the output is the board json itself
         fi
     fi
 fi
